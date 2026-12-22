@@ -16,7 +16,7 @@ use bf_picture::scene::{R_BALL as R, to_ring};
 use super::playback::{Double, double, round_shadow, splash};
 use super::tape::{
     self, CREAM, D, FACE, GLINT, INK, Made, Reel, SHADE, Shine, Sign, Sprites, U, W2, WHITE, back_out, floor_at, lerp,
-    mix, ss,
+    mix, sq, ss,
 };
 use super::vfx::{self, P2};
 
@@ -25,7 +25,6 @@ const REEL_U: f64 = 2.3;
 const REEL_R: f64 = 1.08;
 const RUN_D: f64 = 0.72;
 const FOE_U: f64 = 0.35;
-const THROWN: f64 = 0.62;
 const FROM_U: f64 = -1.75;
 const TAUT: f64 = 1.0;
 const FIRST: f64 = 2.0;
@@ -55,7 +54,7 @@ pub(super) struct Run {
 
 /// Reads one event into the runs.
 pub(super) fn read(runs: &mut Vec<Run>, e: &Event) {
-    if e.kind == "bs_start" {
+    if e.kind == "bl_start" {
         runs.push(Run {
             t0: e.f(3),
             beat: e.f(4).max(0.1),
@@ -69,9 +68,9 @@ pub(super) fn read(runs: &mut Vec<Run>, e: &Event) {
         return;
     };
     match e.kind.as_str() {
-        "bs_hit" => r.hits.push((e.t, [e.f(4), e.f(5)])),
-        "bs_snap" => r.snap = Some((e.t, [e.f(3), e.f(4)], [e.f(5), e.f(6)], e.i(7) != 0)),
-        "bs_break" => r.broke = Some(e.t),
+        "bl_hit" => r.hits.push((e.t, [e.f(4), e.f(5)])),
+        "bl_snap" => r.snap = Some((e.t, [e.f(3), e.f(4)], [e.f(5), e.f(6)], e.i(7) != 0)),
+        "bl_break" => r.broke = Some(e.t),
         _ => {}
     }
 }
@@ -125,16 +124,16 @@ impl Run {
             return lerp(
                 FROM_U - 0.25 * (1.0 - ss(TAUT, from, b)),
                 hit,
-                ((b - from) / (1.0 - HOME)).clamp(0.0, 1.0).powi(2),
+                sq(((b - from) / (1.0 - HOME)).clamp(0.0, 1.0)),
             );
         }
         let u = b.rem_euclid(1.0);
         if u < BACK {
-            hit + 0.16 * (1.0 - (1.0 - u / BACK).powi(2))
+            hit + 0.16 * (1.0 - sq(1.0 - u / BACK))
         } else if u < HOME {
             lerp(hit + 0.16, FROM_U, ss(BACK, HOME, u))
         } else {
-            lerp(FROM_U, hit, ((u - HOME) / (1.0 - HOME)).powi(2))
+            lerp(FROM_U, hit, sq((u - HOME) / (1.0 - HOME)))
         }
     }
 }
@@ -152,11 +151,6 @@ pub(super) fn foe_lift(runs: &[Run], t: f64) -> f64 {
             .filter(|g| t >= *g)
             .map_or(up, |g| up * (1.0 - ss(0.0, 0.35, t - g)))
     })
-}
-
-/// Whether the deck's belt runs at `t` (its own counter shows then).
-pub(super) fn running(runs: &[Run], t: f64) -> bool {
-    at_t(runs, t).is_some_and(|r| r.gives().is_none_or(|g| t < g))
 }
 
 // ------------------------------------------------------------------ on the canvas
@@ -618,7 +612,3 @@ pub(super) fn after(runs: &[Run], p: &PictureCtx, img: &mut Img<u8>, f: &FrameCt
         }
     }
 }
-
-/// Where the enemy is thrown to on the belt (the engine's; here for the test that they agree).
-#[cfg(test)]
-pub(super) const REACH: f64 = FOE_U + THROWN;

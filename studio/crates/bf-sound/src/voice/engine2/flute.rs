@@ -88,6 +88,14 @@ pub struct FluteParts {
     pub agc: f64,
     pub a0: f64,
     pub a1: f64,
+    /// A duct flute's (a recorder's) windway, all nothing on a flute blown across its hole. Its chiff: how much a
+    /// tongued start hisses and jumps at the tube's upper notes before the low one speaks, and for how long, s. Its lean:
+    /// how far the pitch goes with the breath (the edge is where the maker put it, no lips to turn on a swell). Its push:
+    /// the breath let into the windway at once shoves the air in the bore, so the low note is there from the start.
+    pub chiff: f64,
+    pub chiff_for: f64,
+    pub push: f64,
+    pub lean: f64,
     /// The soft limiter: the flute's level that the round's page played at full scale.
     pub full: f64,
     /// The sound's level out.
@@ -150,6 +158,10 @@ const FLUTE: FluteParts = FluteParts {
     agc: 0.03,
     a0: 1.0,
     a1: 1.6,
+    chiff: 0.0,
+    chiff_for: 0.02,
+    push: 0.0,
+    lean: 0.0,
     full: 1.0,
     gain: 1.0,
     table: None,
@@ -180,6 +192,43 @@ impl FluteParts {
         ..FLUTE
     };
 
+    /// Rc1, the bass recorder in pearwood: a windway blows straight at the edge (hardly any even harmonics), a wide
+    /// soft bore (little over the fundamental), a woody "tu" of a chiff and air in the tone, its lowest note F3.
+    pub const RC1: FluteParts = FluteParts {
+        name: "Rc1",
+        nmodes: 10,
+        q1: 26.0,
+        fq: 900.0,
+        fcut: 1500.0,
+        yoff: 0.16,
+        jgain: 8.0,
+        vmin: 0.72,
+        vmax: 1.15,
+        noise: 0.12,
+        nfc: 1800.0,
+        hiss: 0.012,
+        rad_fc: 90.0,
+        rad_lp: 6500.0,
+        att: 0.030,
+        att_set: 0.014,
+        rel: 0.07,
+        vib_cents: 5.0,
+        vib_hz: 4.6,
+        vib_wait: 0.3,
+        vib_breath: 0.06,
+        low: 53.0,
+        a0: 1.15,
+        a1: 0.7,
+        chiff: 1.0,
+        chiff_for: 0.016,
+        push: 2.4,
+        lean: 0.35,
+        full: super::recorder_tune::RC1_FULL,
+        gain: super::recorder_tune::RC1_GAIN,
+        table: super::recorder_tune::RC1,
+        ..FLUTE
+    };
+
     /// Resonance n's part of the tube's first.
     fn ratio(&self, n: usize) -> f64 {
         n as f64 * pow2(self.inh * (n as f64 - 1.0) / 1200.0)
@@ -199,6 +248,10 @@ enum Tech {
     /// Sung at this pitch (MIDI).
     Sing(f64),
     Air,
+    /// A finger trilled over an open hole: the pitch dips under the note.
+    Dips,
+    /// A spat "t" with hardly any note behind it.
+    Spat,
 }
 
 /// A flute's note: the sketch's note and its technique.
@@ -219,6 +272,8 @@ impl FNote {
             Technique::KeyClick => Tech::Click,
             Technique::Sung(k) => Tech::Sing(midi + f64::from(k)),
             Technique::AirTone => Tech::Air,
+            Technique::Flattement => Tech::Dips,
+            Technique::Sputato => Tech::Spat,
             _ => Tech::Normal,
         };
         let bend = play
@@ -242,6 +297,7 @@ impl FNote {
             tongue: match play.technique {
                 Technique::Breath => Tongue::B,
                 Technique::SoftTongue => Tongue::D,
+                Technique::BackTongue => Tongue::K,
                 _ => Tongue::T,
             },
             acc: unit(play.accent),
@@ -254,7 +310,12 @@ impl FNote {
             bend2: None,
             swell,
             swell2,
-            vib: vib_of(play, (p.vib_cents, p.vib_hz, p.vib_wait)),
+            vib: if tech == Tech::Dips {
+                // (the finger is in the hole from the note's start, on a short note too)
+                vib_of(play, (0.0, 0.0, 0.0)).or(Some(DIPS))
+            } else {
+                vib_of(play, (p.vib_cents, p.vib_hz, p.vib_wait))
+            },
             shake: false,
             flutter: play.technique == Technique::Flutter,
             growl: false,
@@ -301,6 +362,11 @@ impl FNote {
         }
     }
 }
+
+/// A finger vibrato's own depth (cents under the note), speed (Hz) and wait (s).
+const DIPS: (f64, f64, f64) = (45.0, 5.0, 0.05);
+/// How long a spat note's breath lasts, s.
+const SPAT: f64 = 0.028;
 
 /// How long a note's embouchure, set before it, waits for the note to sound before raising the jet's gain, s.
 const SET_WAIT: f64 = 0.08;
@@ -370,6 +436,8 @@ fn line_in(
     let (mut gain, mut yoff, mut noise, mut hiss, mut kp) = (fl.jgain, fl.yoff, fl.noise, fl.hiss, fl.kp);
     let (mut flut_ph, mut sing_ph, mut sing_f, mut sing_a) = (0.0, 0.0, 0.0, 0.0);
     let mut click = 0.0;
+    // the push of a tongued start: how far through its half swing, how much of one a step is, how hard
+    let (mut push_u, mut push_du, mut push) = (1.0, 0.0, 0.0);
     let mut gate_prev = 0.0;
     for k in 0..n_s {
         let now = k as f64 * dt;
@@ -396,6 +464,20 @@ fn line_in(
                 if fnn.tech == Tech::Click {
                     click = 1.0;
                 }
+                if fl.push > 0.0
+                    && !slurred
+                    && n.tongue != Tongue::B
+                    && matches!(fnn.tech, Tech::Normal | Tech::Dips | Tech::Sing(_))
+                {
+                    push_u = 0.0;
+                    push_du = 2.0 * hz(n.midi) * dt;
+                    let hard = match n.tongue {
+                        Tongue::D => 0.6,
+                        Tongue::K => 0.85,
+                        _ => 1.0,
+                    };
+                    push = fl.push * (0.6 + 0.5 * n.vel.min(1.0)) * hard;
+                }
                 idx = ni;
             }
             if let Some(i) = idx {
@@ -403,7 +485,11 @@ fn line_in(
                 let n = &fnn.n;
                 let tau = now - n.t;
                 let mode = fnn.mode(fl);
-                let (cents, _, _) = brass::note_bend(n, tau);
+                let (mut cents, _, _) = brass::note_bend(n, tau);
+                if let (Tech::Dips, Some((vc, r, d))) = (fnn.tech, n.vib) {
+                    let on = smooth((tau - d) / 0.15);
+                    cents -= vc * on * (0.5 - 0.5 * dmath::cos(2.0 * dmath::PI * r * (tau - d).max(0.0)));
+                }
                 let ftube = hz(n.midi) / fl.ratio(mode) * pow2((corr[i] + cents) / 1200.0);
                 let tb = dmath::log2(ftube);
                 let xb = smooth((now - seg_t0) / seg_tb);
@@ -448,7 +534,7 @@ fn line_in(
                         sing_a = 0.35;
                         sing_f = hz(m);
                     }
-                    Tech::Normal | Tech::Harm(_) => {}
+                    Tech::Normal | Tech::Harm(_) | Tech::Dips | Tech::Spat => {}
                 }
                 // the start: a clean tongued "tu", a breathy "hoo", or a slur's flowing breath
                 let slurred = n.slur.is_some() && i > 0 && notes[i - 1].n.tie;
@@ -482,7 +568,7 @@ fn line_in(
                     gate *= 1.0 - 0.6 * s * smooth(tau / 0.05);
                     noise *= 1.0 + 1.5 * s;
                 }
-                if let Some((vc, r, d)) = n.vib {
+                if let Some((vc, r, d)) = n.vib.filter(|_| fnn.tech != Tech::Dips) {
                     // a flute's vibrato is mostly in the breath
                     let grow = smooth((tau - d) / 0.35);
                     gate *= 1.0
@@ -495,9 +581,34 @@ fn line_in(
                     // the whoosh: a hard push that dies, the tube swept by the fingers
                     gate = smooth(tau / 0.01) * dmath::exp(-(tau / (n.dur * 0.6).max(0.05)));
                 }
+                if fnn.tech == Tech::Spat {
+                    gate *= 1.35 * dmath::exp(-(tau / SPAT) * (tau / SPAT));
+                }
                 gate_prev = gate;
                 uj_tgt = uj * gate.max(0.0);
                 tau_tgt = tj;
+                if fl.lean > 0.0 && tau <= n.dur {
+                    // more breath crosses sooner, so it sounds sharper
+                    tau_tgt *= dmath::exp(-fl.lean * dmath::ln(gate.clamp(0.6, 1.6)));
+                }
+                if fl.chiff > 0.0
+                    && !slurred
+                    && n.tongue != Tongue::B
+                    && !matches!(fnn.tech, Tech::Click | Tech::Whistle(_))
+                {
+                    // the "t": a spit of air, the jet quick enough for the tube's upper notes until the low one speaks
+                    let hard = match n.tongue {
+                        Tongue::D => 0.35,
+                        // the back of the tongue lets less air go than its tip (on a flute they sound alike)
+                        Tongue::K => 0.45 + 0.4 * n.acc,
+                        _ => 0.7 + 0.6 * n.acc + 0.3 * n.vel.min(1.0),
+                    };
+                    let hard = if fnn.tech == Tech::Spat { 1.6 } else { hard };
+                    let c = fl.chiff * hard * dmath::exp(-tau / fl.chiff_for);
+                    noise *= 1.0 + 12.0 * c;
+                    hiss *= 1.0 + 22.0 * c;
+                    tau_tgt *= 1.0 - (0.30 * c).min(0.6);
+                }
                 // the tube
                 let f1 = pow2(cur_f);
                 for (m, (mode, y)) in modes.iter_mut().zip(yn.iter_mut()).enumerate() {
@@ -565,6 +676,10 @@ fn line_in(
             if click < 0.01 {
                 click = 0.0;
             }
+        }
+        if push_u < 1.0 {
+            dp += push * dmath::sin(dmath::PI * push_u);
+            push_u += push_du;
         }
         let mut v = 0.0;
         for (mode, y) in modes.iter_mut().zip(&yn) {
@@ -659,7 +774,7 @@ fn tune(fl: &FluteParts, f: &FNote, fs: f64) -> (f64, Option<f64>) {
             tongue: Tongue::T,
             ..n.clone()
         },
-        tech: if matches!(f.tech, Tech::Sing(_)) {
+        tech: if matches!(f.tech, Tech::Sing(_) | Tech::Dips | Tech::Spat) {
             Tech::Normal
         } else {
             f.tech
@@ -721,7 +836,7 @@ fn tuned(fl: &FluteParts, f: &FNote, fs: f64) -> Tried {
         Tech::Harm(k) => 100 + k as u64,
         Tech::Whistle(k) => 200 + k as u64,
         Tech::Jet | Tech::Air | Tech::Click => return (0.0, None),
-        Tech::Normal | Tech::Sing(_) => 0,
+        Tech::Normal | Tech::Sing(_) | Tech::Dips | Tech::Spat => 0,
     };
     if let Some(t) = fl.table
         && fs == TABLE_RATE

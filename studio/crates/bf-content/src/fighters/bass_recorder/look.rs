@@ -102,13 +102,11 @@ impl Look for BassRecorderLook {
         self.k = k;
         self.play = Playback::read(p, k);
         for e in p.rec.events.iter().filter(|e| e.who() == Some(k)) {
-            if e.kind.starts_with("bs_") {
+            if e.kind.starts_with("bl_") {
                 stuck::read(&mut self.stuck, e);
             } else if e.kind.starts_with("be_") {
                 edit::read(&mut self.edit, p, k, e);
-            } else if e.kind.starts_with("bg_") {
-                hits::read(&mut self.hits, e, p.hp_x);
-            } else if e.kind == "hit" && e.s(7) == "greatest" {
+            } else if e.kind.starts_with("bg_") || (e.kind == "hit" && e.s(7) == "greatest") {
                 hits::read(&mut self.hits, e, p.hp_x);
             }
         }
@@ -136,8 +134,8 @@ impl Look for BassRecorderLook {
         }
         match e.kind.as_str() {
             "slam" => Some(1.6),
-            "bs_hit" => Some(0.9),
-            "bs_snap" => Some(2.4),
+            "bl_hit" => Some(0.9),
+            "bl_snap" => Some(2.4),
             "be_snip" => Some(1.6),
             "be_bonk" => Some(0.7),
             "be_tape" => Some(1.8),

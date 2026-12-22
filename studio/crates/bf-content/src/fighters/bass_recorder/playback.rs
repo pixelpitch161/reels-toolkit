@@ -38,7 +38,6 @@ const PENNY: [&str; 2] = ["ONE A PENNY", "TWO A PENNY"];
 struct Take {
     id: i64,
     size: f64,
-    kind: i64,
     t_wind: f64,
     t_due: f64,
     t_go: Option<f64>,
@@ -130,7 +129,6 @@ impl Playback {
                 size: e.f(4),
                 t_wind: e.t,
                 t_due: e.f(5),
-                kind: e.i(6),
                 ..Take::default()
             });
             return;

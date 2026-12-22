@@ -76,6 +76,21 @@ pitch (louder is sharper, softer is flat), a soft fundamental with weak even har
 playing, finger vibrato, shaded glissando, the overblown squeak, key clicks. In the band it plays melody or counter-line, not the bass line (its lowest
 note is F3).
 
-## Left to the build
+## As built (what changed on the way)
 
-Exact damages and frailty (55 to 65% wins), the double's bend off the tape's end, timings that read better on screen than on paper.
+- **Takes** home on their owner a little after the tape's end (a dodge takes a hard turn, not any turn): without it the
+  tune landed too seldom to be followed.
+- **STUCK ON REPEAT** starts on a bar of the tune, four repeats with the counter ×2, ×3, ×4 over the enemy, and the snap; the tape
+  plays through a recorder's head joint, the playhead.
+- **BAD EDIT**: shears with recorder handles; the cut is a black slot with paper edges, the halves bonk each other twice, FIXED IT!
+  The pencil's two ticks became a dashed white line.
+- **GREATEST HITS**: three ribbons hauled to one taut line, the pencil lands with THOK!, eight half-beat turns, the chart with its real
+  numbers (NO.3 -54), BUNS! It does not move during it, so it never crosses the wrapped enemy.
+- **The signs** (STOP HITTING YOURSELF, FIXED IT!, BUNS!) are carved from a recorder: a beak, a window, the word on its tube.
+- **Endings**: a win blows the spit out and plays the K.O. back a bar at a time; a loss lets its reel roll off, ticking slower and slower, and
+  the tune runs down.
+- Event names of STUCK ON REPEAT start with `bl_` (`bs_` is the Bass Trumpet's).
+
+## Left to a listening round
+
+The voice's chiff and air, and how loud the squeaks are.

@@ -46,6 +46,11 @@ pub fn mix(a: V3, b: V3, s: f64) -> V3 {
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * s)
 }
 
+/// A square.
+pub fn sq(x: f64) -> f64 {
+    x * x
+}
+
 pub fn ss(a: f64, b: f64, x: f64) -> f64 {
     let u = ((x - a) / (b - a)).clamp(0.0, 1.0);
     u * u * (3.0 - 2.0 * u)
@@ -502,9 +507,8 @@ pub fn reel<S: Surface + ?Sized>(s: &mut S, q: &Reel, shows: &dyn Fn(i64, i64) -
             let from_spoke = (off * TAU / 3.0).abs().min(1.5);
             let window = r > 0.32 && r < 0.86 && r * dmath::sin(from_spoke) > if big { 0.075 } else { 0.12 };
             let lit = (-0.5 * dx - 0.7 * dy).clamp(-1.0, 1.0);
-            let col = if r > 1.0 {
-                INK
-            } else if r < 0.10 + if big { 0.0 } else { 0.06 } {
+            let hole = if big { 0.10 } else { 0.16 };
+            let col = if r > 1.0 || r < hole {
                 INK
             } else if r < 0.24 {
                 if lit > 0.05 { mix(BRASS, WHITE, 0.35) } else { BRASS }
@@ -568,11 +572,6 @@ pub fn lamp<S: Surface + ?Sized>(s: &mut S, c: P2, on: bool) {
 }
 
 // ------------------------------------------------------------------ words
-
-/// How wide a text is, in pixels.
-pub fn wide(text: &str, scale: u32) -> f64 {
-    f64::from(text.chars().count() as i32 * font::ADV - 1) * f64::from(scale)
-}
 
 /// What a sign is made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -640,7 +639,7 @@ pub fn sign<S: Surface + ?Sized>(s: &mut S, q: &Sign<'_>) {
         } else if wood && xx < -left + beak {
             // the beak: its back slopes down to the lips
             let u = ((xx + left) as f64 / beak as f64).clamp(0.0, 1.0);
-            a += tall * (0.62 * (1.0 - u).powi(2) + 0.06 * (1.0 - u));
+            a += tall * (0.62 * sq(1.0 - u) + 0.06 * (1.0 - u));
             b -= tall * 0.16 * (1.0 - u) * (1.0 - u);
         }
         for yy in (top - 3)..=(bot + 3) {

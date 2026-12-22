@@ -5,9 +5,9 @@
 //!
 //! The deck always stands in the middle of the ring, where it fits. The recorder sits on the back run, as the playhead.
 //!
-//! Events: `bs_start` (when, a beat, the enemy's x and y, the recorder's x and y), `bs_belt` (the loop is taut),
-//! `bs_hit` (which time, from 0; x, y), `bs_snap` (x, y, the way it flies x, y, 1 when it hurt), `bs_break` (something took one
-//! of them away), `bs_end`.
+//! Events: `bl_start` (when, a beat, the enemy's x and y, the recorder's x and y), `bl_belt` (the loop is taut),
+//! `bl_hit` (which time, from 0; x, y), `bl_snap` (x, y, the way it flies x, y, 1 when it hurt), `bl_break` (something took one
+//! of them away), `bl_end`.
 
 use bf_core::event::Value;
 
@@ -104,7 +104,7 @@ pub fn fire(f: &mut Fight, k: usize) {
         done: 0,
     });
     f.ev(
-        "bs_start",
+        "bl_start",
         k as i64,
         vec![fv(t), fv(beat), fv(foe[0]), fv(foe[1]), fv(me[0]), fv(me[1])],
     );
@@ -129,7 +129,7 @@ pub fn step(f: &mut Fight, k: usize) {
             release(f, o, U);
         }
         f.balls[k].air = false;
-        f.ev("bs_break", k as i64, Vec::<Value>::new());
+        f.ev("bl_break", k as i64, Vec::<Value>::new());
         super::again(f, k);
         return;
     }
@@ -151,14 +151,14 @@ pub fn step(f: &mut Fight, k: usize) {
     ball.stun = ball.stun.max(DAZE);
     if !s.taut && b >= TAUT {
         s.taut = true;
-        f.ev("bs_belt", k as i64, Vec::<Value>::new());
+        f.ev("bl_belt", k as i64, Vec::<Value>::new());
     }
     if s.done < TIMES && b >= FIRST + s.done as f64 {
         let i = s.done;
         s.done += 1;
         let hit = geom::sub(p, geom::scale(U, f.rules.r));
         strike(f, k, DMG, "stuck", hit, U, false);
-        f.ev("bs_hit", k as i64, vec![iv(i as i64), fv(hit[0]), fv(hit[1])]);
+        f.ev("bl_hit", k as i64, vec![iv(i as i64), fv(hit[0]), fv(hit[1])]);
     }
     if snapped {
         // toward the ropes on the right, a little toward the camera
@@ -170,13 +170,13 @@ pub fn step(f: &mut Fight, k: usize) {
             f.knock(o, way, KNOCK);
         }
         f.ev(
-            "bs_snap",
+            "bl_snap",
             k as i64,
             vec![fv(p[0]), fv(p[1]), fv(way[0]), fv(way[1]), iv(i64::from(hurt))],
         );
         f.balls[k].air = false;
         f.balls[k].v = geom::scale(U, -f.rules.v);
-        f.ev("bs_end", k as i64, Vec::<Value>::new());
+        f.ev("bl_end", k as i64, Vec::<Value>::new());
         super::again(f, k);
         return;
     }

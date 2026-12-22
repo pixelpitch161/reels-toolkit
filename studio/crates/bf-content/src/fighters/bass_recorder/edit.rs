@@ -18,7 +18,7 @@ use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
 use super::tape::{
-    self, BRASS, CREAM, INK, Made, PEAR, PEAR_DARK, Sign, Sprites, W2, WHITE, back_out, lerp, mix, ss, stamp,
+    self, BRASS, CREAM, INK, Made, PEAR, PEAR_DARK, Sign, Sprites, W2, WHITE, back_out, lerp, mix, sq, ss, stamp,
 };
 use super::vfx::{self, P2};
 
@@ -386,7 +386,7 @@ fn dance(b: f64, which: f64) -> (f64, f64, f64, f64) {
     for (i, &at) in BONKS.iter().enumerate() {
         let way = if i == 0 { which } else { -which };
         let run = ss(at - 0.65, at - 0.40, b) * (1.0 - ss(at - 0.30, at, b));
-        let near = ((b - at + 0.30) / 0.30).clamp(0.0, 1.0).powi(2) * (1.0 - ss(at + 0.04, at + 0.45, b));
+        let near = sq(((b - at + 0.30) / 0.30).clamp(0.0, 1.0)) * (1.0 - ss(at + 0.04, at + 0.45, b));
         let off = ss(at, at + 0.12, b) * (1.0 - ss(at + 0.12, at + 0.8, b));
         across += -8.0 * run + (GAP * 0.5 + 1.0) * near - 6.0 * off;
         along += 17.0 * way * (near + 0.8 * run);
@@ -622,7 +622,7 @@ pub(super) fn after(runs: &[Run], p: &PictureCtx, k: usize, img: &mut Img<u8>, f
         let far = 260.0 * (1.0 - ss(0.05, 0.85, b)) + 320.0 * ss(2.35, 3.2, b);
         let snap = |at: f64| (1.0 - ((b - at) / 0.13).abs()).max(0.0);
         let wide = 0.50 + 0.12 * ss(1.45, 1.75, b);
-        let bite = 1.0 - ((b - SNIP + 0.16) / 0.16).clamp(0.0, 1.0).powi(2);
+        let bite = 1.0 - sq(((b - SNIP + 0.16) / 0.16).clamp(0.0, 1.0));
         let open = if b < SNIP {
             wide * (1.0 - 0.85 * snap(0.95).max(snap(1.3))) * bite
         } else {

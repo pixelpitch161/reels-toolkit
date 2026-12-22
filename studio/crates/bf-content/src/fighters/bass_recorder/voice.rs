@@ -1,4 +1,7 @@
-//! BASS RECORDER's voice (TEMPORARY: the flute's engine preset until the recorder's own).
+//! BASS RECORDER's voice: a bass recorder in pearwood, built from how it works on the flute engine
+//! (`bf_sound::voice::engine2::flute`, its preset Rc1). The breath goes down a windway carved to blow straight at a sharp
+//! edge: no lips to shape it, so a note starts with a breathy "t" (its chiff), hardly any even harmonics sound, and blowing
+//! harder goes sharp before it goes loud. A wide wooden bore keeps little over the fundamental, a soft, dark, hollow tone.
 
 use bf_sound::voice::engine2::flute::FluteParts;
 use bf_sound::voice::engine2::play::Play;
@@ -6,13 +9,13 @@ use bf_sound::voice::engine2::space::{Home, Space};
 use bf_sound::voice::engine2::{self, Instrument, Parts};
 use bf_sound::voice::{PpNoise, Voice};
 
-/// Its register: F3 to F5.
+/// Its register: F3 (its lowest note) to F5.
 pub const REGISTER: (i32, i32) = (53, 77);
 
 /// The instrument.
 pub static ENGINE2: Instrument = Instrument::built(
     "BASS RECORDER",
-    Parts::Flute(FluteParts::FL1),
+    Parts::Flute(FluteParts::RC1),
     Space {
         width: 0.0,
         tilt: 0.0,
