@@ -1135,7 +1135,7 @@ fn every_special_plans_on_a_real_page() {
     }
 }
 
-/// `flight_of` names the flight each of the 147 specials flies as `fire_special` fires it, in every shape of that
+/// `flight_of` names the flight each of the 150 specials flies as `fire_special` fires it, in every shape of that
 /// flight: the plan's first trace flies that flight, and none where it names none. A special shot at the aim flies
 /// that flight's own path in that shape, from the shooter's middle to the aim, cut where it stopped (a swarm's first
 /// shot too, at the nearest ball, the aimed one here); a beam's and a fan's run on to the page's edge. A copy flies

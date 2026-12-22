@@ -1,4 +1,4 @@
-//! The 49 kits (design sections 5.4 and 5.6, Appendices A and B): each fighter's normal attack, how it flies and what
+//! The 50 kits (design sections 5.4 and 5.6, Appendices A and B): each fighter's normal attack, how it flies and what
 //! it does where it lands, and its three specials, LV2, LV3 and the low special, each in one of 17 forms.
 //!
 //! The table is `table.rs`, which `studio/tools/bar_fight/make_table.py` writes from the design's tables
@@ -180,15 +180,15 @@ pub struct Kit {
 /// Each fighter's tuned power, an object of roster key to power with its keys sorted; a fighter left out has 1.0.
 const POWER_JSON: &str = include_str!("../data/power.json");
 
-/// The 49 kits in Appendix A's order, each with its power from `data/power.json`.
+/// The 50 kits in Appendix A's order, each with its power from `data/power.json`.
 ///
 /// # Panics
 /// On first use, when the compiled-in `data/power.json` is not an object of numbers (the tests read it on every
 /// build).
-pub static KITS: LazyLock<[Kit; 49]> = LazyLock::new(|| powered(POWER_JSON));
+pub static KITS: LazyLock<[Kit; 50]> = LazyLock::new(|| powered(POWER_JSON));
 
 /// The table's kits, each with its fighter's power from `json` (roster key to power), 1.0 where it has none.
-fn powered(json: &str) -> [Kit; 49] {
+fn powered(json: &str) -> [Kit; 50] {
     let powers: BTreeMap<String, f64> =
         serde_json::from_str(json).unwrap_or_else(|e| panic!("data/power.json is not an object of numbers: {e}"));
     TABLE.map(|k| Kit {
@@ -350,7 +350,7 @@ mod tests {
     }
 
     /// The table is the design's: every fighter by its roster key, once, with its attack's name, flight and landing,
-    /// then each special's name, level and form, all in the tables' order. The 49 are the fighters the app offers,
+    /// then each special's name, level and form, all in the tables' order. The 50 are the fighters the app offers,
     /// bf-content's `registry::PORTED`, which this crate cannot see.
     #[test]
     fn table_matches_csv() {
@@ -371,7 +371,7 @@ mod tests {
         let mut names: Vec<_> = KITS.iter().map(|k| k.fighter).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 49);
+        assert_eq!(names.len(), 50);
 
         let specials_csv = rows(SPECIALS_CSV);
         assert_eq!(specials_csv.len(), 3 * KITS.len());
@@ -389,18 +389,18 @@ mod tests {
         }
     }
 
-    /// The 147 specials by form, as Appendix B counts them.
+    /// The 150 specials by form, as Appendix B counts them.
     #[test]
     fn form_counts() {
         let want = [
             (Form::TwoShots, 23),
             (Form::Wave, 15),
             (Form::Fan, 14),
-            (Form::ThreeShots, 12),
+            (Form::ThreeShots, 13),
+            (Form::Crash, 11),
             (Form::BigRing, 10),
-            (Form::Crash, 10),
+            (Form::Trap, 10),
             (Form::Shield, 9),
-            (Form::Trap, 9),
             (Form::Giant, 8),
             (Form::Beam, 7),
             (Form::Freeze, 6),

@@ -23,7 +23,7 @@ use crate::ui::{Kind, Noted};
 const TEMPOS: [f64; 7] = [96.0, 104.0, 118.0, 126.0, 140.0, 156.0, 172.0];
 
 /// Matches the sample adds by hand (side A, side B, balls a side, tempo, seed), for what the rest may miss.
-const EXTRA: [(&str, &str, u8, f64, u64); 9] = [
+const EXTRA: [(&str, &str, u8, f64, u64); 10] = [
     // a K.O. at the aim (a trap goes off), chains, a special on every ball
     ("PIANO", "ALTO SAX", 3, 140.0, 1026),
     // a K.O. at the aim, at 24 bars
@@ -41,14 +41,20 @@ const EXTRA: [(&str, &str, u8, f64, u64); 9] = [
     ("SOPRILLO SAX", "DRUMS", 1, 104.0, 1036),
     // a giant's crack over a bitten note, and marks under cover written later
     ("CONTRABASS CLARINET", "BASS CLARINET", 3, 126.0, 1008),
+    // the Voice, the 50th kit: its shot and all three of its specials, MIC DROP the K.O.
+    ("VOICE", "TRUMPET", 3, 118.0, 1034),
 ];
 
-/// The sample: each kit against another, 1 to 4 a side round the tempos, then [`EXTRA`].
+/// How many kits the sample pairs by its rule, the table's first ones. A kit that came later has its own match in
+/// [`EXTRA`], so no other match's place in the sample, which tests name, ever moves.
+const PAIRED: usize = 49;
+
+/// The sample: each of the first [`PAIRED`] kits against another of them, 1 to 4 a side round the tempos, then
+/// [`EXTRA`].
 pub(super) static MATCHES: LazyLock<Vec<Match>> = LazyLock::new(|| {
-    let n = KITS.len();
-    let paired = (0..n).map(|i| {
+    let paired = (0..PAIRED).map(|i| {
         let (balls, bpm) = ((i % 4) as u8 + 1, TEMPOS[i % TEMPOS.len()]);
-        play(&KITS[i], &KITS[(7 * i + 11) % n], balls, bpm, 1000 + i as u64)
+        play(&KITS[i], &KITS[(7 * i + 11) % PAIRED], balls, bpm, 1000 + i as u64)
     });
     let extra =
         (EXTRA.iter()).map(|&(a, b, balls, bpm, seed)| play(kit(a).expect(a), kit(b).expect(b), balls, bpm, seed));
@@ -217,6 +223,15 @@ pub(super) fn picture_of(m: Arc<Match>, art: BarArt) -> BarPicture {
 /// The picture of the sample's `k`th match at 30 fps.
 fn picture(k: usize) -> BarPicture {
     picture_of(Arc::new(MATCHES[k].clone()), art(30))
+}
+
+/// Every kit has a match of its own in the sample: one of the first [`PAIRED`] by the rule, a later one in [`EXTRA`].
+#[test]
+fn every_kit_is_in_the_sample() {
+    for k in KITS.iter() {
+        let its_own = MATCHES.iter().any(|m| m.names[0] == k.fighter);
+        assert!(its_own, "{}: give it a match in EXTRA", k.fighter);
+    }
 }
 
 #[test]

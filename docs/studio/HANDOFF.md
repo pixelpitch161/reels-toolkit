@@ -721,6 +721,11 @@ then given its roster place; it has one form, everything it does is its brain fi
   try-out's numbers and it is frail, every hit on it counting 1.75 times (`FRAIL`, through the ball's `guard`).
   `ballfight pairs --only VOICE --dmg 0.45 --seeds 12`: 64%, 3% without a K.O., the K.O. at 33 s on average. ALTO
   SAX, BASS DRUM, CLARINET, CONTRABASS, FLUTE, HORN, PICCOLO, SNARE DRUM and VIOLIN beat it every time.
+- **Bar Fight.** Its kit is its four Boxing moves on the page (the 50th kit, Dec 22): the Karaoke line hops up to the
+  target word by word and the big word slams there (`Steps`, a small area), and its specials are DOO-WOP (LV2, three
+  shots, one a beat), WORD STEPS (LV3, a trap) and MIC DROP (the low special, a crash). Its shots are little lyric
+  plates (`Glyph::Lyric`, `bf-picture/src/page/looks.rs`). Its power, 0.998, was tuned alone: a win share of 0.502
+  against the other 49 at the default setting.
 - **The Classic sound lock** gained BASS TRUMPET v VOICE (the Bass Trumpet's partner moved from the PIANO to it).
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
@@ -918,7 +923,7 @@ How to write effects that pass (code: `bf-picture/src/ring/{canvas,floor_fx,fram
 
 Bar Fight is the Studio's second game, beside boxing: design `docs/studio/2026-12-17-bar-fight-design.md` (approved by
 Aedan on Dec 17, 2026; its sections 5 to 9 are the rules, its Appendices A and B, also
-`docs/studio/bar-fight/attacks.csv` and `specials.csv`, the 49 attacks and 147 specials), plan
+`docs/studio/bar-fight/attacks.csv` and `specials.csv`, the 50 attacks and 150 specials), plan
 `docs/studio/2026-12-17-bar-fight-plan.md`. Two teams of one instrument, 1 to 4 balls a side (3 by default), float on
 a page of music two phone screens wide and trade two-bar turns: the shooter aims through the first bar and its shot
 lands on the one of the second. Each side has 1000 HP split over its balls; every fighter shoots its own attack and
@@ -995,7 +1000,8 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     `kit::base_damage`, `shot.rs` and `special.rs` (shares of a plain hit's 130). Each fighter's power is in
     `bf-barfight/data/power.json`, and the team sizes' factors are `TEAM` (`play.rs`, with `scale`: the kits'
     numbers are for a K.O. on turn 13 at 3 a side); `cargo run --release -p bf-barfight --example tune` measures
-    them, and its `--write` tunes every fighter's power again.
+    them, and its `--write` tunes every fighter's power again. `-- --only <FIGHTER>` plays that fighter's pairs
+    alone, and with `--write` tunes its power alone: no match without it changes.
   - The balance spread: `bf_barfight::play::SPREAD` (0.15: each hit is times a draw between 0.85 and 1.15, so a
     pair answers its handicap smoothly). The desk's Balance aims at `bf_story::bar_balance_target`: side A wins 40
     to 60 % of the decided matches, and the mean K.O. time, a match with no K.O. counting at 61 s, comes within a
@@ -1179,10 +1185,13 @@ new fighter's fights need not match anything bit for bit. A theme is added the s
    theme in `bf-content/src/starter.rs`, as the older fighters have. Give it a Bar Fight kit too, or Bar Fight refuses
    it in plain words (`bf_barfight::BarError::NoKit`) and `bf-content/tests/bar_kits.rs` fails: its attack's row in
    `docs/studio/bar-fight/attacks.csv` and its LV2, LV3 and low special's rows in `specials.csv`, then
-   `python3 studio/tools/bar_fight/make_table.py` (count up the 49 there and in `bf-barfight/src/kit.rs`), and its
-   shots' look in `bf-picture/src/page/looks.rs`. Its Bar Fight power is 1.0 until it has a line in
-   `bf-barfight/data/power.json` (the `tune` example measures its win share; `tune --write` retunes every fighter, which
-   changes every Bar Fight match).
+   `python3 studio/tools/bar_fight/make_table.py` (count up the 50 there, in `bf-barfight/src/kit.rs` and in the tests
+   of `bf-barfight/examples/tune.rs`), its shots' look in `bf-picture/src/page/looks.rs` (its table counts too), and a
+   match of its own among the picture tests' (`EXTRA` in `bf-picture/src/page/tests.rs`). Its Bar Fight power is 1.0
+   until it has a line in `bf-barfight/data/power.json`: tune it alone, from `studio/`, with
+   `cargo run --release -p bf-barfight --example tune -- --only <FIGHTER> --write`, and see that the win share it prints
+   is between 0.47 and 0.53. Every other power stays as it is, so no other Bar Fight match changes; `--write` without
+   `--only` retunes every fighter, which changes them all.
 4. **Proof, small:** a short test file like `studio/crates/bf-sim/tests/violin_quick.rs` (its fights against 3 or 4
    different fighters run to the end and a K.O. happens in a normal share of seeds), run with
    `cargo test -p bf-sim --test <slug>_quick`; `cargo test -p bf-content` (the registry and personality tests take

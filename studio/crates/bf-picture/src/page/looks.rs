@@ -113,6 +113,8 @@ pub enum Glyph {
     Strings,
     /// A drum seen from its head.
     Drum,
+    /// A lyric plate: two bars of words on it.
+    Lyric,
 }
 
 /// What a shot leaves behind it as it flies.
@@ -172,7 +174,7 @@ impl ShotLook {
 }
 
 /// Every fighter's look, by roster key, in Appendix A's order: each echoes its attack.
-const LOOKS: [(&str, ShotLook); 49] = {
+const LOOKS: [(&str, ShotLook); 50] = {
     use Glyph as G;
     use Trail as T;
     [
@@ -269,10 +271,12 @@ const LOOKS: [(&str, ShotLook); 49] = {
         ("SYNTH", ShotLook::of(G::Plug, 14.0, T::Cable, 0.0, 1)),
         // the record, scratched back and forth
         ("TURNTABLES", ShotLook::of(G::Record, 15.0, T::Dashes, 3.0, 1)),
+        // the karaoke line, a word at a time
+        ("VOICE", ShotLook::of(G::Lyric, 15.0, T::Notes, 0.0, 1)),
     ]
 };
 
-/// The look of `fighter`'s shots (its roster key): one for each of the 49 fighters with a Bar Fight kit, each
+/// The look of `fighter`'s shots (its roster key): one for each of the 50 fighters with a Bar Fight kit, each
 /// echoing its attack in Appendix A; a plain note head for any other.
 pub fn shot_look(fighter: &str) -> ShotLook {
     (LOOKS.iter()).find(|(name, _)| *name == fighter).map_or(
@@ -683,6 +687,27 @@ fn parts(g: Glyph) -> &'static [Part] {
             Ring([0.0, 0.0], 0.62, 0.1, Ink),
             Line([-0.62, 0.0], [0.62, 0.0], 0.08, Ink),
             Line([0.0, -0.62], [0.0, 0.62], 0.08, Ink),
+        ],
+        Glyph::Lyric => &[
+            Poly(
+                &[
+                    [-0.78, -0.64],
+                    [0.78, -0.64],
+                    [0.94, -0.58],
+                    [1.0, -0.42],
+                    [1.0, 0.42],
+                    [0.94, 0.58],
+                    [0.78, 0.64],
+                    [-0.78, 0.64],
+                    [-0.94, 0.58],
+                    [-1.0, 0.42],
+                    [-1.0, -0.42],
+                    [-0.94, -0.58],
+                ],
+                Body,
+            ),
+            Line([-0.6, -0.24], [0.6, -0.24], 0.18, Ink),
+            Line([-0.6, 0.24], [0.1, 0.24], 0.18, Ink),
         ],
     }
 }
@@ -1116,7 +1141,7 @@ mod tests {
     }
 
     /// Every glyph, each once.
-    const ALL: [Glyph; 39] = {
+    const ALL: [Glyph; 40] = {
         use Glyph as G;
         [
             G::NoteHead,
@@ -1158,6 +1183,7 @@ mod tests {
             G::Rest,
             G::Strings,
             G::Drum,
+            G::Lyric,
         ]
     };
 
