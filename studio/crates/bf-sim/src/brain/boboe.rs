@@ -161,6 +161,12 @@ pub fn special(f: &Fight, k: usize) -> bool {
     s.works.is_some() || s.returns.is_some() || s.grain.is_some()
 }
 
+/// Whether fighter `k` is a BASS OBOE whose special has the enemy in hand: the enemy's own specials wait until it lets
+/// go.
+pub fn holds(f: &Fight, k: usize) -> bool {
+    on(f, k) && special(f, k) && f.balls[1 - k].held
+}
+
 /// Whether something keeps fighter `k` from moving or acting: held, grabbed, pinned, in pieces, stunned, rewinding.
 pub(super) fn hindered(f: &Fight, k: usize) -> bool {
     let b = &f.balls[k];
@@ -274,9 +280,10 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     birthday(f, k);
 }
 
-/// A decade's bell: the first moment outside a special that the enemy is 20, 40, 60 or 80.
+/// A decade's bell: the first moment outside a special that the enemy is 20, 40, 60 or 80. (On the very step the hands
+/// clap shut a special may be about to start: the bell waits to see.)
 fn birthday(f: &mut Fight, k: usize) {
-    if special(f, k) || f.winner.is_some() {
+    if special(f, k) || closing::clapped(f, k) || f.winner.is_some() {
         return;
     }
     let o = 1 - k;

@@ -8,6 +8,8 @@
 
 use bf_core::dmath::{self, PI};
 use bf_core::event::Event;
+use bf_picture::bold::hits::lost_colour;
+use bf_picture::bold::pale;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::BAYER;
 use bf_picture::img::Img;
@@ -18,7 +20,7 @@ use bf_picture::ring::state::BallState;
 use bf_picture::scene::R_BALL;
 
 use super::beard::table;
-use super::cel::{lamp, set, word};
+use super::cel::{lamp, quad, set, under, word};
 use super::clock;
 use super::kit::{P2, mix, px, ring, ss, xz};
 use super::part::{Part, Pose, Tug};
@@ -37,6 +39,10 @@ const POPS: f64 = 0.7;
 const MESH: f64 = 17.0;
 const JERK: f64 = 0.45;
 const CRADLE: f64 = 1.30;
+const BITTEN: f64 = 0.79;
+const JAMMED: f64 = 0.35;
+const OUT: f64 = -0.55;
+const SLIPS: f64 = 0.10;
 const PART: f64 = 0.42;
 const FALLS: f64 = 0.4;
 
@@ -74,6 +80,19 @@ const STEEP: f64 = 0.53;
 /// The instrument in the fighter's hands: how high the bell is on the shaft, and before it drops there.
 const BELL: f64 = 0.52;
 const RAISED: f64 = 1.75;
+/// The blow of the shut instrument that throws the enemy if no clap does: how far it is drawn back and goes on after
+/// it, in radians, how high the bell is there; seconds of the swing; quarter beats before the end of one that never
+/// came at which it is put away.
+const WOUND: f64 = 2.2;
+const FOLLOWS: f64 = 1.3;
+const OVER_HEAD: f64 = 1.55;
+const SWING: f64 = 0.10;
+const PUTS_AWAY: f64 = 3.2;
+/// The health ring round the squeezed glass: how far out it reaches, in pixels; quarter beats after the last heave
+/// until the glass is round enough for the usual one.
+const RIM_OUT: f64 = 5.0;
+const RIM_INK: V3 = [14.0, 11.0, 26.0];
+const ROUND_AGAIN: f64 = 3.6;
 /// The room while the machine runs.
 const DIM: f64 = 0.80;
 /// The enemy's beard after it: how much of it is left; quarter beats until it is whole again.
@@ -101,8 +120,8 @@ enum Cut {
 /// One THE WORKS, read off the fight.
 #[derive(Clone, Debug)]
 struct Run {
-    /// When the windups for the blow began (none if the clap threw the enemy).
-    winds: Vec<f64>,
+    /// When the windup for the blow began (none if the clap threw the enemy).
+    wind: Option<f64>,
     /// The blow, if it came; seconds of a quarter beat.
     t0: Option<f64>,
     qs: f64,
@@ -134,6 +153,29 @@ fn jerk(x: f64) -> f64 {
     1.0 - u * u * u
 }
 
+/// How far before the line of the shafts the machine has the enemy's middle at `q`.
+fn depth(q: f64) -> f64 {
+    if q >= LAST {
+        let u = ((q - LAST) / POPS).min(1.0);
+        return JAMMED + (OUT - JAMMED) * u * u;
+    }
+    if q >= JAM {
+        return BITTEN + (JAMMED - BITTEN) * jerk((q - JAM) / 2.0);
+    }
+    if q >= TEETH[2] {
+        return CRADLE + (BITTEN - CRADLE) * jerk((q - TEETH[2]) / 2.0);
+    }
+    let slip = |at: f64| {
+        let x = (q - at) / 2.0;
+        if (0.0..1.0).contains(&x) {
+            jerk(x) * (1.0 - ss(0.0, 0.5, x - JERK))
+        } else {
+            0.0
+        }
+    };
+    CRADLE - SLIPS * (slip(TEETH[0]) + slip(TEETH[1]))
+}
+
 /// How far the big wheel has turned at `q`, in teeth, if nothing cuts it short.
 fn turned(q: f64) -> f64 {
     let mut n = 0.0;
@@ -156,6 +198,15 @@ fn turned(q: f64) -> f64 {
 impl Run {
     fn q(&self, t: f64) -> f64 {
         self.t0.map_or(-99.0, |t0| (t - t0) / self.qs)
+    }
+
+    /// Which way round a blow swings that throws the enemy at `foe` toward the nip: 1 with the clock, -1 against it.
+    fn swings(&self, own: [f64; 2], foe: [f64; 2]) -> f64 {
+        let (d, to) = (
+            [foe[0] - own[0], foe[1] - own[1]],
+            [self.side * NIP - foe[0], -CRADLE - foe[1]],
+        );
+        if d[0] * to[1] - d[1] * to[0] >= 0.0 { 1.0 } else { -1.0 }
     }
 
     /// Quarter beats since it was cut short.
@@ -261,7 +312,7 @@ impl Works {
         self.runs
             .iter()
             .rev()
-            .find(|r| t >= r.winds.first().copied().or(r.t0).unwrap_or(f64::MAX))
+            .find(|r| t >= r.wind.or(r.t0).unwrap_or(f64::MAX))
     }
 
     /// The last one whose blow has come by `t`, over or not, and its quarter beat.
@@ -270,12 +321,30 @@ impl Works {
         Some((r, r.q(t)))
     }
 
-    /// How far before the line of the shafts the enemy is at `t`.
-    fn before(&self, t: f64) -> f64 {
+    /// Where the machine has the enemy on the screen's floor at `q` (a few fighters ride on in their own attack for a
+    /// moment after it has taken hold of them).
+    fn feed(r: &Run, q: f64) -> [f64; 2] {
+        let d = depth(q);
+        let to = [r.side * (NIP + 0.042 + 0.048 * (d / CRADLE).clamp(0.0, 1.0)), -d];
+        let u = (q / CLANK).clamp(0.0, 1.0);
+        [r.from[0] + (to[0] - r.from[0]) * u, r.from[1] + (to[1] - r.from[1]) * u]
+    }
+
+    /// Where the enemy is on the screen's floor at `t`.
+    fn foe_at(&self, t: f64) -> [f64; 2] {
         let i = ((t.min(self.t_ko) - self.t_fight) * self.fps).round().max(0.0) as usize;
         self.foe
             .get(i.min(self.foe.len().saturating_sub(1)))
-            .map_or(CRADLE, |p| -p[1])
+            .copied()
+            .unwrap_or([0.0; 2])
+    }
+
+    /// How far before the line of the shafts the enemy is at `t`.
+    fn before(&self, t: f64) -> f64 {
+        match self.now(t) {
+            Some((r, q)) if (0.0..LAST + POPS).contains(&q) && r.since(q).is_none() => -Self::feed(r, q)[1],
+            _ => -self.foe_at(t)[1],
+        }
     }
 
     fn machine(&self, t: f64) -> Option<(&Run, f64, Machine)> {
@@ -338,15 +407,23 @@ impl Works {
                 on(reach, y[1]),
             ))
         };
-        let Some(t0) = r.t0 else {
-            // the windup of a blow that never comes
-            let u = (t - r.winds[0]) / (r.over - r.winds[0]);
-            return hold(0.0, LEVER, [R_BALL, R_BALL], ss(0.0, 0.2, u) * (1.0 - ss(0.8, 1.0, u)));
-        };
-        let noon = dmath::atan2(r.from[1] - r.own[1], r.from[0] - r.own[0]);
+        let t0 = r.t0.unwrap_or(f64::INFINITY);
         if t < t0 {
-            return None;
+            // drawn back over its shoulder, away from where the enemy shall go, until the blow
+            let foe = self.foe_at(t);
+            let noon = dmath::atan2(foe[1] - own[1], foe[0] - own[0]);
+            let w = (t - r.wind?) / r.qs;
+            let gone = ss(0.0, 1.4, (t - r.over) / r.qs + PUTS_AWAY);
+            let u = 1.0 - ((t0 - t) / SWING).clamp(0.0, 1.0);
+            let back = (WOUND * ss(0.4, 2.8, w) + 0.14 * ss(2.8, 3.8, w)) * (1.0 - u * u);
+            let up = R_BALL + (OVER_HEAD - R_BALL) * ss(0.4, 2.8, w) * (1.0 - u);
+            let size = ss(0.0, 0.9, w) * (1.0 - gone);
+            if size <= 0.02 {
+                return None;
+            }
+            return hold(noon - r.swings(own, foe) * back, LEVER, [R_BALL, up], size);
         }
+        let noon = dmath::atan2(r.from[1] - r.own[1], r.from[0] - r.own[0]);
         if r.clap && t < t0 + WHIRL {
             return None;
         }
@@ -363,11 +440,26 @@ impl Works {
         }
         if q < CLANK {
             // swung over to the shaft, bell up, then down onto it
-            let u = ss(if r.clap { 2.0 } else { 0.6 }, 3.3, q);
-            let turn = (to - noon + PI).rem_euclid(2.0 * PI) - PI;
             let drop = ((q - 3.45) / 0.55).clamp(0.0, 1.0);
-            let up = R_BALL + (RAISED - R_BALL) * ss(2.2, 3.4, q);
-            return hold(noon + turn * u, LEVER, [R_BALL, up + (BELL - up) * drop * drop], 1.0);
+            let (from, starts, low) = if r.clap {
+                (noon, 2.0, R_BALL)
+            } else {
+                // the blow goes on past the enemy and up
+                let on = 1.0 - dmath::exp(-q / 0.35);
+                (
+                    noon + r.swings(r.own, r.from) * FOLLOWS * on,
+                    1.0,
+                    R_BALL + (OVER_HEAD - R_BALL) * on,
+                )
+            };
+            let turn = (to - from + PI).rem_euclid(2.0 * PI) - PI;
+            let up = low + (RAISED - low) * ss(starts + 0.2, 3.4, q);
+            return hold(
+                from + turn * ss(starts, 3.3, q),
+                LEVER,
+                [R_BALL, up + (BELL - up) * drop * drop],
+                1.0,
+            );
         }
         let size = 1.0 - ss(17.8, 19.0, q);
         if size <= 0.02 {
@@ -402,9 +494,11 @@ const PIT: u32 = 0;
 const TUFT: u32 = 1;
 const HELD: u32 = 2;
 const HUB: u32 = 3;
-const BITE: u32 = 4;
-const BITS: u32 = 5;
-const WORDS: u32 = 6;
+const RIM: u32 = 4;
+const BITE: u32 = 5;
+const HEALTH: u32 = 6;
+const BITS: u32 = 7;
+const WORDS: u32 = 8;
 
 impl Part for Works {
     fn read(&mut self, p: &PictureCtx, k: usize) {
@@ -419,30 +513,23 @@ impl Part for Works {
             let t = e.t;
             let at = |i: usize| xz([e.f(i), e.f(i + 1)]);
             if e.kind == "bow_wind" {
-                match self
-                    .runs
-                    .last_mut()
-                    .filter(|r| r.t0.is_none() && r.over == f64::INFINITY)
-                {
-                    Some(r) => r.winds.push(t),
-                    None => self.runs.push(Run {
-                        winds: vec![t],
-                        t0: None,
-                        qs: e.f(3) / 4.0,
-                        side: 1.0,
-                        clap: false,
-                        from: [0.0; 2],
-                        own: [0.0; 2],
-                        cut: None,
-                        over: f64::INFINITY,
-                    }),
-                }
+                self.runs.push(Run {
+                    wind: Some(t),
+                    t0: None,
+                    qs: e.f(3) / 4.0,
+                    side: 1.0,
+                    clap: false,
+                    from: [0.0; 2],
+                    own: [0.0; 2],
+                    cut: None,
+                    over: f64::INFINITY,
+                });
                 continue;
             }
             if e.kind == "bow_start" {
                 let wound = self.runs.pop_if(|r| r.t0.is_none() && r.over == f64::INFINITY);
                 self.runs.push(Run {
-                    winds: wound.map_or(Vec::new(), |r| r.winds),
+                    wind: wound.and_then(|r| r.wind),
                     t0: Some(t),
                     qs: e.f(9),
                     side: e.i(3) as f64,
@@ -465,7 +552,7 @@ impl Part for Works {
                 }
                 "bow_end" if e.i(3) != 0 => {
                     r.cut = r.t0.map(|_| (r.q(t), Cut::Broken));
-                    r.over = t + 3.2 * r.qs;
+                    r.over = t + PUTS_AWAY * r.qs;
                 }
                 "bow_end" => r.over = r.over.min(t),
                 _ => {}
@@ -476,7 +563,7 @@ impl Part for Works {
             let q = r.q(p.t_hs);
             if r.t0.is_some() && r.cut.is_none() && q < SINKS[0] {
                 r.cut = Some((q, Cut::Broken));
-                r.over = p.t_hs + 3.2 * r.qs;
+                r.over = p.t_hs + PUTS_AWAY * r.qs;
             } else {
                 r.over = r.over.min(p.t_ko + 5.0 * r.qs);
             }
@@ -502,10 +589,14 @@ impl Part for Works {
         let Some((r, q)) = self.now(t) else {
             return;
         };
+        if (0.0..LAST + POPS).contains(&q) && r.since(q).is_none() {
+            let [x, z] = Self::feed(r, q);
+            st.p = ring(x, z);
+        }
         // it sinks in between the wheels
         st.lift = lift;
         let held = r.holds(q);
-        if held || (LAST..LAST + 2.0).contains(&q) {
+        if self.ringed(t) {
             // (a ball under 0.95 of its size has no health ring round it: the teeth are there)
             st.scale = st.scale.min(0.949);
         }
@@ -518,8 +609,31 @@ impl Part for Works {
         }
     }
 
+    /// The usual star of a hit would stand right over the squeezed glass.
+    fn pops(&self, e: &Event) -> bool {
+        !matches!(e.s(7), "works" | "crunch")
+    }
+
+    /// What is inside the glass goes thin with it.
+    fn squeezes_foe(&self, t: f64) -> bool {
+        self.now(t).is_some_and(|(_, q)| (TEETH[2]..SINKS[0]).contains(&q))
+    }
+
     fn own(&self, t: f64) -> Option<Pose> {
         let (r, q) = self.now(t)?;
+        if !r.clap && r.t0.is_some() && (-4.0..2.0).contains(&q) {
+            // it crouches to swing, and shoots up with the blow
+            let k = if q < 0.0 {
+                -0.12 * ss(-3.6, -1.4, q)
+            } else {
+                0.16 * dmath::exp(-q / 0.5) * dmath::cos(2.0 * PI * q / 1.8)
+            };
+            return Some(Pose {
+                sx: 1.0 - 0.7 * k,
+                sy: 1.0 + k,
+                ..Pose::default()
+            });
+        }
         if q < CLANK || r.since(q).is_some() {
             return None;
         }
@@ -742,9 +856,13 @@ impl Part for Works {
             }
         }
         let st = &f.fs[1 - self.k];
-        if r.holds(q) && t < self.t_ko && st.vis {
-            let w = px(f.cam, xz(st.p)[0], xz(st.p)[1], R_BALL + st.lift).1;
-            out.push((w - st.air_bias - 0.05, BITE));
+        if t < self.t_ko && st.vis && self.ringed(t) {
+            let w = px(f.cam, xz(st.p)[0], xz(st.p)[1], R_BALL + st.lift).1 - st.air_bias;
+            out.push((w - 0.03, RIM));
+            if r.holds(q) {
+                out.push((w - 0.05, BITE));
+            }
+            out.push((w - 0.07, HEALTH));
         }
         if q >= 0.0 {
             out.push((front + 0.5, BITS));
@@ -753,7 +871,7 @@ impl Part for Works {
         out
     }
 
-    fn draw(&self, _p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, which: u32) {
+    fn draw(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, which: u32) {
         let t = f.t;
         let Some((r, q)) = self.now(t) else {
             return;
@@ -772,6 +890,7 @@ impl Part for Works {
             }
             HELD => {
                 if let Some((a, b)) = self.instrument(t, own) {
+                    self.smear(f.cam, fr, r, t, own);
                     let mut arr = fr.array();
                     clock::oboe_in(&mut arr, f.cam, a, b, r.side, 1.0);
                     fr.set_array(&arr, None);
@@ -784,12 +903,19 @@ impl Part for Works {
                 clock::hub(&mut arr, f.cam, [own[0], own[1], R_BALL + f.fs[self.k].lift], noon);
                 fr.set_array(&arr, None);
             }
-            BITE => {
-                if let Some((_, _, m)) = self.machine(t) {
-                    let (c, z) = px(f.cam, foe[0], foe[1], R_BALL + st.lift);
-                    let rp = R_BALL * f.cam.f / z * st.scale;
-                    let c = (c.0, c.1 + rp * (1.0 - shape[1]));
-                    m.bite(f.cam, fr, hall(foe), (c, (rp * shape[0], rp * shape[1])), z - 0.06);
+            RIM | BITE | HEALTH => {
+                let (c, z) = px(f.cam, foe[0], foe[1], R_BALL + st.lift);
+                let rp = R_BALL * f.cam.f / z * st.scale;
+                let c = (c.0, c.1 + rp * (1.0 - shape[1]));
+                let r = (rp * shape[0], rp * shape[1]);
+                match which {
+                    RIM => self.rim(p, fr, t, (c, r), z),
+                    BITE => {
+                        if let Some((_, _, m)) = self.machine(t) {
+                            m.bite(f.cam, fr, hall(foe), (c, (r.0 + RIM_OUT, r.1 + RIM_OUT)), z - 0.06);
+                        }
+                    }
+                    _ => self.health(p, fr, t, (c, r), z - 0.08),
                 }
             }
             TUFT => {
@@ -804,6 +930,99 @@ impl Part for Works {
 }
 
 impl Works {
+    /// Whether the enemy's health is drawn round its squeezed glass at `t`, in place of the round ring every ball has.
+    fn ringed(&self, t: f64) -> bool {
+        self.now(t)
+            .is_some_and(|(r, q)| (CLANK..LAST + ROUND_AGAIN).contains(&q) && r.since(q).is_none_or(|(u, _)| u < 1.2))
+    }
+
+    /// The enemy's health ring, squeezed with its glass (middle `c`, half as wide and high as `r`, `z` deep): the same
+    /// colours as the round one, so that it stays the same fighter between the wheels.
+    fn rim(&self, p: &PictureCtx, fr: &mut Frame, t: f64, (c, r): (P2, P2), z: f64) {
+        let k = 1 - self.k;
+        let col = p.col[k];
+        let q = self.now(t).map_or(0.0, |n| n.1);
+        let hp = |t: f64| (p.hp_at(k, t) / 100.0).clamp(0.0, 1.0);
+        let (now, was) = (hp(t), hp((t - 0.45).max(self.t_fight)));
+        let hot = [TEETH[2], JAM, LAST].iter().any(|at| (0.0..0.7).contains(&(q - at)));
+        // the line in the middle of the band
+        let (a, b) = (r.0 + 0.5 * RIM_OUT, r.1 + 0.5 * RIM_OUT);
+        let (w, h) = ((a + RIM_OUT).ceil() as i64, (b + RIM_OUT).ceil() as i64);
+        for y in c.1 as i64 - h..=c.1 as i64 + h {
+            for x in c.0 as i64 - w..=c.0 as i64 + w {
+                let d = (x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
+                let far = dmath::hypot(d.0 / a, d.1 / b).max(1e-6);
+                let slope = dmath::hypot(d.0 / (a * a), d.1 / (b * b)) / far;
+                let off = (far - 1.0) / slope.max(1e-6);
+                if off.abs() > 0.5 * RIM_OUT + 1.0 {
+                    continue;
+                }
+                // how far round it is from the top, with the clock
+                let round = (dmath::atan2(d.0 / a, -d.1 / b) / (2.0 * PI)).rem_euclid(1.0);
+                let tone = if off.abs() > 0.5 * RIM_OUT {
+                    RIM_INK
+                } else if hot {
+                    WHITE
+                } else if round <= now {
+                    let k = if off > 0.18 * RIM_OUT { 0.45 } else { 0.0 };
+                    mix(col, pale(col), k)
+                } else if round <= was {
+                    [255.0, 84.0, 64.0]
+                } else {
+                    lost_colour(col)
+                };
+                set(fr, x, y, tone, z - 0.04);
+            }
+        }
+    }
+
+    /// The number of its health, at the foot of the glass, over the teeth.
+    fn health(&self, p: &PictureCtx, fr: &mut Frame, t: f64, (c, r): (P2, P2), z: f64) {
+        let hp = p.hp_at(1 - self.k, t) * p.hp_x;
+        let s = format!("{}", (hp - 1e-6).ceil().max(0.0) as i64);
+        let wide = s.len() as i64 * 6 - 1;
+        let (x0, y0) = (
+            (c.0 - wide as f64 / 2.0).round() as i64,
+            (c.1 + r.1 - 10.0).round() as i64,
+        );
+        for y in y0 - 1..y0 + 8 {
+            for x in x0 - 2..x0 + wide + 2 {
+                let dark = mix(under(fr, x, y), RIM_INK, 0.75);
+                set(fr, x, y, dark, z);
+            }
+        }
+        let mut put = |x: i64, y: i64, c: V3| set(fr, x, y, c, z);
+        word(&mut put, &s, (c.0, y0 as f64 + 3.5), 1, [CREAM, CREAM]);
+    }
+
+    /// The blow's swing: two flat slices of the way its bell half has just come.
+    fn smear(&self, cam: &Cam, fr: &mut Frame, r: &Run, t: f64, own: [f64; 2]) {
+        if r.clap || !r.t0.is_some_and(|t0| (t0 - SWING..t0 + 0.08).contains(&t)) {
+            return;
+        }
+        let along = |t: f64| {
+            let (a, b) = self.instrument(t, own)?;
+            let on = |k: f64| {
+                let p: V3 = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k);
+                px(cam, p[0], p[1], p[2]).0
+            };
+            Some([on(0.74), on(1.0)])
+        };
+        let z = px(cam, own[0], own[1], R_BALL).1 + 0.02;
+        for (from, to, solid) in [(0.045, 0.02, 0.28), (0.02, 0.0, 0.55)] {
+            for i in 0..4 {
+                let at = |i: i32| along(t - from + (from - to) * f64::from(i) / 4.0);
+                let (Some(a), Some(b)) = (at(i), at(i + 1)) else {
+                    continue;
+                };
+                quad([a[0], a[1], b[1], b[0]], [[0.0; 0]; 4], &mut |x, y, _| {
+                    let c = mix(under(fr, x, y), GLASS, solid);
+                    set(fr, x, y, c, z);
+                });
+            }
+        }
+    }
+
     /// What the wheels have of the beard: what comes out below the nip, then a tuft that goes round with the teeth.
     fn tuft(&self, cam: &Cam, fr: &mut Frame, r: &Run, q: f64, m: &Machine) {
         let teeth = turned(r.cut.map_or(q, |c| c.0.min(q))).min(4.0);
@@ -1021,9 +1240,19 @@ impl Works {
             };
             word(&mut put, s, (c.0 + rattle, c.1), big, ink);
         };
-        say("CLANK", CLANK, 2.6, [-1.0, -2.15], [2, 3], [CREAM, GOLD]);
+        if !r.clap {
+            say(
+                "THOCK",
+                0.0,
+                2.6,
+                [r.side * r.from[0], r.from[1] - 1.35],
+                [2, 3],
+                [CREAM, GOLD],
+            );
+        }
+        say("CLANK", CLANK, 2.6, [1.9, 1.75], [2, 3], [CREAM, GOLD]);
         say("CRUNCH", JAM, 3.6, [-0.95, -2.25], [3, 4], [CREAM, GOLD]);
-        say("CRUNCH!", LAST, 5.0, [-0.5, -2.35], [4, 5], [WHITE, HOT]);
+        say("CRUNCH!", LAST, 5.0, [-1.7, 2.05], [4, 5], [WHITE, HOT]);
         if let Some((at, Cut::Freed(teeth))) = r.cut {
             let s = if teeth > 0 { "RRRIP" } else { "WHIRR" };
             say(s, at, 4.0, [-0.6, 2.2], [3, 4], [WHITE, [255.0, 120.0, 104.0]]);

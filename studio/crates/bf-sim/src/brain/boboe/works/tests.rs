@@ -45,7 +45,13 @@ fn fight(k: usize, other: &str, seed: u64, at: Option<f64>, mut each: impl FnMut
     let mut setup = testing::bare_setup(&p, seed);
     setup
         .rules
-        .apply(&BTreeMap::from([("rework".to_string(), Value::Int(2))]))
+        .apply(&BTreeMap::from([
+            ("rework".to_string(), Value::Int(2)),
+            (
+                "forms".to_string(),
+                Value::List(vec![Value::Int(FORM.load(std::sync::atomic::Ordering::Relaxed)); 2]),
+            ),
+        ]))
         .unwrap();
     let mut f = testing::fight(&setup, false);
     let mut sched = Schedule::new(&mut f);
@@ -177,4 +183,66 @@ fn it_lets_go_of_what_something_else_takes() {
     let end = kinds(&events, "bow_end")[0];
     assert_eq!(num(end, 1), 1.0);
     assert!((end.t - taken.unwrap()).abs() < 0.02);
+}
+
+static FORM: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(1);
+#[test]
+#[ignore]
+fn survey() {
+    if std::env::var("FORM2").is_ok() {
+        FORM.store(2, std::sync::atomic::Ordering::Relaxed);
+    }
+    let names: Vec<String> = parse_roster(include_str!("../../../../../bf-content/data/roster.json"))
+        .unwrap()
+        .into_iter()
+        .chain(parse_roster(include_str!("../../../../../bf-content/data/roster_new.json")).unwrap())
+        .map(|f| f.name)
+        .collect();
+    for name in names {
+        if name == super::super::NAME {
+            continue;
+        }
+        let (mut off, mut worst, mut at) = (0, 0.0_f64, 0.0);
+        let mut n = [0; 6];
+        let mut lost = Vec::new();
+        let mut why = String::new();
+        for (k, seed) in [(0, 1), (0, 2), (0, 3), (1, 1), (1, 2), (1, 3)] {
+            let (ev, _) = fight(k, &name, seed, Some(4.0), |f| {
+                if let Some(s) = f.brain.boboe[k].works.clone().filter(|s| s.holds) {
+                    let q = s.q(f);
+                    let b = &f.balls[k];
+                    if q < JAM && (hindered(f, k) || b.boost >= TORN_OFF) {
+                        why += &format!(
+                            "{q:.1}:b{:.1}/s{:.1}/h{}g{} ",
+                            b.boost,
+                            b.stun,
+                            u8::from(b.held),
+                            u8::from(b.grabbed)
+                        );
+                    }
+                    let d = geom::norm(geom::sub(f.balls[1 - k].p, s.feed(q)));
+                    if d > 0.15 {
+                        off += 1;
+                        if d > worst {
+                            (worst, at) = (d, q);
+                        }
+                    }
+                }
+            });
+            n[0] += kinds(&ev, "bow_wind").len();
+            n[1] += kinds(&ev, "bow_start").len();
+            n[2] += kinds(&ev, "bow_mesh").len();
+            n[3] += kinds(&ev, "bow_free").len();
+            for e in kinds(&ev, "bow_end") {
+                if num(e, 1) != 0.0 {
+                    n[4] += 1;
+                    lost.push((num(e, 2) * 10.0).round() / 10.0);
+                }
+            }
+        }
+        println!(
+            "{name:24} wind {:2} start {:2} done {:2} freed {:2} broken {:2} {lost:?}  off {off} steps, worst {worst:.2} at {at:.1} {why}",
+            n[0], n[1], n[2], n[3], n[4]
+        );
+    }
 }

@@ -9,7 +9,7 @@
 //!
 //! | q | |
 //! |---|---|
-//! | 0 to 4 | the enemy flies; the canvas opens, the wheels rise; the fighter steps to the lever |
+//! | 0 to 4 | the enemy flies, dazed; the canvas opens, the wheels rise; the fighter steps to the lever |
 //! | 4 | the enemy drops between the wheels, the lever onto its shaft |
 //! | 6, 8, 10 | a tooth each ([`DMG_TOOTH`]); the third bites the glass itself |
 //! | 12 | the crunch ([`DMG_CRUNCH`]): the wheels jam |
@@ -17,13 +17,13 @@
 //! | 16 | the last heave ([`DMG_LAST`]): the enemy pops out below and flies down the screen |
 //! | 20 to 24 | the wheels sink, the canvas closes |
 //!
-//! Until the crunch the enemy goes on with its own attacks; from there it is dazed. **A hard knock on the fighter**
-//! (a boost of [`TORN_OFF`] or more) before the crunch costs it the lever: the wheels whirl back and the enemy shoots out
+//! From the cradle to the crunch the enemy goes on with its own attacks (unless they are its footwork: [`on_foot`]);
+//! its specials wait. **A hard knock on the fighter** (a boost of [`TORN_OFF`] or more) in that time costs it the lever: the wheels whirl back and the enemy shoots out
 //! up the screen, without what the teeth hold of its beard ([`DMG_RIP`] if they hold any). If anything else takes the
 //! enemy or the fighter, the machine lets go and folds up.
 //!
 //! Events (all of fighter `k`):
-//! - `bow_wind` (seconds until the blow): no clap came, it winds up to bat the enemy (told again for each try);
+//! - `bow_wind` (seconds until the blow at the earliest): no clap came, it winds up to bat the enemy;
 //! - `bow_start` (the big wheel's side: 1 left as in the design, -1 mirrored; 1 thrown by the clap or 0 batted; the
 //!   enemy's x, y; the fighter's x, y; seconds of a quarter beat): the blow, q 0. All later times follow from it;
 //! - `bow_clank` (the enemy's x, y): it drops into the cradle, the wheels seat, the lever is on;
@@ -40,6 +40,7 @@ use super::{TUNE, carry, driven, free, from_screen, fv, hindered, iv, release, s
 use crate::brain::clamp;
 use crate::fight::{Fight, rewinding};
 use crate::geom::{self, V2};
+use crate::roster::WeaponCfg;
 
 /// Damage before the fighter's own scale, in points of 100: a tooth, the crunch, the last heave, the beard torn off.
 const DMG_TOOTH: f64 = 5.0 * TUNE;
@@ -47,11 +48,14 @@ const DMG_CRUNCH: f64 = 32.0 * TUNE;
 const DMG_LAST: f64 = 47.0 * TUNE;
 const DMG_RIP: f64 = 12.0 * TUNE;
 
-/// Beats it waits for a clap to throw the enemy, and how often it tries to bat it (a beat apart).
+/// Beats it waits for a clap to throw the enemy; how many quarter beats more it stands there with the instrument drawn
+/// back, if the enemy cannot be taken on the beat (in the middle of a hop).
 const PATIENCE: f64 = 8.0;
-const TRIES: i64 = 4;
-/// Where it stands from the enemy to bat it, how long before the blow it steps there, and its longest step for it.
+const TRIES: i64 = 16;
+/// Where it stands from the enemy to bat it, the furthest it reaches, how long before the blow it steps there, and its
+/// longest step for it.
 const BAT_FROM: f64 = 1.85;
+const BAT_REACH: f64 = 2.6;
 const BAT_STEP: f64 = 0.17;
 const BAT_WAY: f64 = 2.6;
 
@@ -96,7 +100,7 @@ const HEAVED: f64 = 22.0;
 
 /// The knock on the fighter that costs it the lever, the most a smaller one does, and the enemy's speeds: popped out
 /// below, freed above.
-const TORN_OFF: f64 = 1.0;
+const TORN_OFF: f64 = 2.0;
 const BOLTED: f64 = 0.3;
 const V_POP: f64 = 8.5;
 const V_FREE: f64 = 6.5;
@@ -123,6 +127,10 @@ pub struct Works {
     /// Where the enemy was at the blow, and whether it is ours now.
     from: V2,
     holds: bool,
+    /// Where it was put last, and whether it has moved by itself from there, held or not (a ride or a roll of its own
+    /// attack): then it is dazed.
+    at: V2,
+    strays: bool,
 }
 
 /// `x` of the way through a tooth's two quarter beats: how much of the tooth has gone by.
@@ -184,6 +192,20 @@ fn lever(q: f64) -> f64 {
     hauled + (REST - HAULED) * smooth((x - 0.5) / 0.5)
 }
 
+/// Whether fighter `o`'s own attack is its footwork (it hops, walks or whirls round a peg): between the wheels it has no
+/// ground for that.
+fn on_foot(f: &Fight, o: usize) -> bool {
+    let b = &f.balls[o];
+    b.hopper || b.walker || matches!(b.cfg.weapon, WeaponCfg::Anchor(_))
+}
+
+/// Whether fighter `o` is a VOICE on its way from word to word: nearly always in the air, but whatever takes hold of it
+/// throws it off its line, so the blow can.
+fn sings(f: &Fight, o: usize) -> bool {
+    let b = &f.balls[o];
+    crate::brain::voice::on(f, o) && b.air && !(b.held || b.grabbed || b.pinned || b.smashed > 0.0 || rewinding(f, o))
+}
+
 impl Works {
     /// The ring's point `x` across and `z` down the screen, mirrored with the machine.
     fn at(&self, x: f64, z: f64) -> V2 {
@@ -221,7 +243,7 @@ impl Works {
         let (me, foe) = (f.balls[k].p, f.balls[o].p);
         self.t0 = f.t;
         self.side = if to_screen(me)[0] <= 0.0 { 1.0 } else { -1.0 };
-        self.from = foe;
+        (self.from, self.at) = (foe, foe);
         self.holds = true;
         self.stage = Stage::Runs { next: 0 };
         // (a knock of before is not one on the lever)
@@ -276,11 +298,12 @@ impl Works {
         if self.holds {
             let b = &f.balls[k];
             let taken = b.held || b.grabbed || b.pinned || b.smashed > 0.0 || rewinding(f, k);
-            if driven(f, 1 - k) || (taken && q >= JAM) {
+            let working = (CLANK..JAM).contains(&q);
+            if driven(f, 1 - k) || (taken && !working) {
                 self.end(f, k, 1);
                 return false;
             }
-            if q < JAM && (hindered(f, k) || f.balls[k].boost >= TORN_OFF) {
+            if working && (hindered(f, k) || f.balls[k].boost >= TORN_OFF) {
                 self.torn_off(f, k, q);
                 return true;
             }
@@ -294,43 +317,41 @@ impl Works {
         true
     }
 
-    /// The windup: it steps up to the enemy and strikes on the beat; if something else has the enemy then, on the next.
+    /// The windup: it steps up to the enemy and strikes on the beat; if something else has the enemy then, on the first
+    /// quarter beat after that at which nothing does.
     fn bat(&mut self, f: &mut Fight, k: usize, tries: i64, stepped: bool) -> bool {
         let o = 1 - k;
         if hindered(f, k) {
             self.end(f, k, 1);
             return false;
         }
-        if !stepped && f.t >= self.t0 - BAT_STEP && !driven(f, o) {
+        let off = geom::sub(f.balls[k].p, f.balls[o].p);
+        let d = geom::norm(off);
+        if !stepped && f.t >= self.t0 - BAT_STEP {
             self.stage = Stage::Bat { tries, stepped: true };
-            let (me, foe) = (f.balls[k].p, f.balls[o].p);
-            let off = geom::sub(me, foe);
-            let d = geom::norm(off);
             let go = clamp(d - BAT_FROM, -0.6, BAT_WAY);
             if go.abs() > 0.1 && d > 1e-6 {
-                walk(f, k, geom::sub(me, geom::scale(off, go / d)), super::STEP_SECS);
+                let to = geom::sub(f.balls[k].p, geom::scale(off, go / d));
+                walk(f, k, to, super::STEP_SECS);
             }
         }
         if f.t < self.t0 - 1e-6 {
             return true;
         }
-        if free(f, o) {
+        if (free(f, o) || sings(f, o)) && d < BAT_REACH {
             self.blow(f, k, false);
             return true;
         }
-        if tries <= 1 {
+        if tries == 0 {
             self.end(f, k, 1);
             return false;
         }
-        self.wind(f, k, tries - 1);
+        self.t0 += f.rules.beat / 4.0;
+        self.stage = Stage::Bat {
+            tries: tries - 1,
+            stepped: false,
+        };
         true
-    }
-
-    /// Winds up for a blow a beat from now.
-    fn wind(&mut self, f: &mut Fight, k: usize, tries: i64) {
-        self.t0 = f.t + f.rules.beat;
-        self.stage = Stage::Bat { tries, stepped: false };
-        f.ev("bow_wind", k as i64, vec![fv(f.rules.beat)]);
     }
 
     /// Both balls where the machine has them.
@@ -342,7 +363,11 @@ impl Works {
         if !self.holds {
             return;
         }
-        carry(f, 1 - k, self.feed(q), q >= JAM);
+        let to = self.feed(q);
+        self.strays |= geom::norm(geom::sub(f.balls[1 - k].p, self.at)) > 0.05;
+        self.at = to;
+        let dazed = !(CLANK..JAM).contains(&q) || self.strays || on_foot(f, 1 - k);
+        carry(f, 1 - k, to, dazed);
         if q >= LAST + POPS {
             let down = self.at(0.04, 1.0);
             self.let_go(f, k, down, V_POP);
@@ -364,7 +389,7 @@ impl Works {
         }
         self.stage = Stage::Runs { next: next + 1 };
         let o = 1 - k;
-        let foe = f.balls[o].p;
+        let foe = self.at;
         let who = k as i64;
         let place = vec![fv(foe[0]), fv(foe[1])];
         let told = |n: i64| [vec![iv(n)], place.clone()].concat();
@@ -399,7 +424,7 @@ impl Works {
     fn torn_off(&mut self, f: &mut Fight, k: usize, q: f64) {
         let o = 1 - k;
         let teeth = TEETH.iter().filter(|&&at| q >= at).count();
-        let (me, foe) = (f.balls[k].p, f.balls[o].p);
+        let (me, foe) = (f.balls[k].p, self.at);
         let data = vec![iv(teeth as i64), fv(foe[0]), fv(foe[1]), fv(me[0]), fv(me[1])];
         f.ev("bow_free", k as i64, data);
         if teeth > 0 {
@@ -431,11 +456,14 @@ pub fn start(f: &mut Fight, k: usize) {
         side: 1.0,
         from: [0.0; 2],
         holds: false,
+        at: [0.0; 2],
+        strays: false,
     };
     if super::closing::clapped(f, k) && free(f, 1 - k) {
         s.blow(f, k, true);
     } else {
-        s.wind(f, k, TRIES);
+        s.t0 = f.t + f.rules.beat;
+        f.ev("bow_wind", k as i64, vec![fv(f.rules.beat)]);
     }
     f.brain.boboe[k].works = Some(s);
 }

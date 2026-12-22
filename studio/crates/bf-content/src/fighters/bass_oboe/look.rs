@@ -7,6 +7,7 @@ use std::sync::Arc;
 use bf_core::dmath;
 use bf_core::event::Event;
 use bf_core::roster::FighterCfg;
+use bf_picture::bold::HitSize;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::img::{Img, RgbF};
 use bf_picture::lighting::Lights;
@@ -209,6 +210,14 @@ impl Look for BassOboeLook {
     /// The enemy's end is part of its age: it dies at a hundred.
     fn takes_ko(&self) -> bool {
         self.parts().iter().any(|q| q.takes_ko())
+    }
+
+    fn squeezes_sprite(&self, _p: &PictureCtx, kk: usize, _st: &BallState, t: f64) -> bool {
+        kk != self.k && self.parts().iter().any(|q| q.squeezes_foe(t))
+    }
+
+    fn bold_hit_size(&self, _p: &PictureCtx, e: &Event, by_damage: HitSize) -> Option<HitSize> {
+        self.parts().iter().all(|q| q.pops(e)).then_some(by_damage)
     }
 
     fn hides_hp(&self, _p: &PictureCtx, kk: usize, t: f64) -> bool {

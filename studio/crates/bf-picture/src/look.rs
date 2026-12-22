@@ -461,6 +461,12 @@ pub trait Look: Send + Sync {
         false
     }
 
+    /// Whether fighter `k`'s instrument is squeezed as its ball is (`st.sx`, `st.sy`). Otherwise it keeps its shape
+    /// and sticks out of a ball that is squashed flat or pressed thin.
+    fn squeezes_sprite(&self, _p: &PictureCtx, _k: usize, _st: &BallState, _t: f64) -> bool {
+        false
+    }
+
     /// `ko_fx(pos)`: its K.O. spray (it lost): particles from where it shattered.
     fn ko_fx(&self, p: &PictureCtx, fx: &mut Fx, pos: V3) {
         // self.P.PA.emit(self.P.T_KO, pos, 'sparks', n=30, spread=180, speed=(0.8, 2.2))

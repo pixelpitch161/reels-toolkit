@@ -111,6 +111,7 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::recorder::holds(fight, 1 - k)
         || crate::brain::contralto::taken(fight, k, ab)
         || crate::brain::boboe::taken(fight, k, ab)
+        || crate::brain::boboe::holds(fight, 1 - k)
         || match ab.kind {
             AbilityKind::FretSlide | AbilityKind::Slingshot => !pick::can_dash(fight, k),
             AbilityKind::Runway => fight.balls[k].dive.is_some(),

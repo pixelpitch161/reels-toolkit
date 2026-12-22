@@ -129,6 +129,14 @@ pub(super) trait Part: Send + Sync {
     }
     /// More of the enemy's picture state (its glass's tint is `ball`'s).
     fn foe_state(&self, p: &PictureCtx, st: &mut BallState, t: f64) {}
+    /// Whether the enemy's instrument is squeezed with its glass ([`bf_picture::look::Look::squeezes_sprite`]).
+    fn squeezes_foe(&self, t: f64) -> bool {
+        false
+    }
+    /// Whether the usual star and rings pop at this hit of ours, or it shows it all itself.
+    fn pops(&self, e: &Event) -> bool {
+        true
+    }
     /// Whether it shows the enemy's K.O. itself ([`bf_picture::look::Look::takes_ko`]), and the beaten enemy's picture
     /// state after the bell (the ring has it shattered and unseen until this says otherwise).
     fn takes_ko(&self) -> bool {
