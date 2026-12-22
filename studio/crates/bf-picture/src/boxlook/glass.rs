@@ -1,4 +1,5 @@
-//! The glass balls: [`BallArt`] (once per video), [`Ball`] (each frame), and how the kit draws one: Boxing's own
+//! The glass balls: [`BallArt`] (once per video), [`Ball`] (each frame), [`BallOn`] (on a finished picture:
+//! [`Kit::ball_on`]), and how the kit draws one: Boxing's own
 //! ball pixels (`ring::ball::paint`, lifted from `PictureCtx::draw_ball`) at the scene's centre, radius and depth,
 //! with a depth test against what the frame already holds.
 //!
@@ -16,7 +17,7 @@ use bf_core::{dmath, py};
 use super::{Kit, View};
 use crate::camera::V3;
 use crate::config::{H, W};
-use crate::img::Img;
+use crate::img::{Img, Rgb8};
 use crate::look::{BallSprite, DrawnBall, GlassPx, Look, Tint};
 use crate::np;
 use crate::raster::Frame;
@@ -38,6 +39,13 @@ pub struct BallArt {
     pub dark: [u8; 3],
     /// (yaw centre, yaw swing, roll) in degrees: the roster's `view`.
     pub view: (f64, f64, f64),
+}
+
+impl BallArt {
+    /// Its colour times a tint.
+    fn tinted(&self, tint: Option<[f64; 3]>) -> V3 {
+        std::array::from_fn(|c| f64::from(self.color[c]) * tint.map_or(1.0, |t| t[c]))
+    }
 }
 
 /// A ball this frame.
@@ -88,6 +96,35 @@ impl Ball {
             shadow: true,
             contact: true,
             visible: true,
+        }
+    }
+}
+
+/// How a ball on a finished picture is drawn ([`Kit::ball_on`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BallOn {
+    /// As [`Ball::glow`]: lights the instrument and the rim (the soft glow round a ball in the world is the post
+    /// chain's; `text::glow_add` adds one here).
+    pub glow: f64,
+    /// The instrument's yaw in degrees; `None`: the art's own centre yaw, no wobble (there is no floor position).
+    pub yaw: Option<f64>,
+    /// Added to the art's roll (a tilt).
+    pub roll: f64,
+    /// A tint over its colour (multiplier), or `None`, as [`Ball::tint`].
+    pub tint: Option<[f64; 3]>,
+    /// How much of the ball shows over the picture: 1 all of it, 0 nothing (held to 0..1; not a number is 0).
+    pub alpha: f64,
+}
+
+impl Default for BallOn {
+    /// A ball at rest: glow 0, the art's own centre yaw and roll, no tint, solid.
+    fn default() -> BallOn {
+        BallOn {
+            glow: 0.0,
+            yaw: None,
+            roll: 0.0,
+            tint: None,
+            alpha: 1.0,
         }
     }
 }
@@ -187,7 +224,10 @@ impl Kit {
     /// instead of Boxing's 12..30, then times `ss` (2 for a ball drawn at twice its size) and held to what
     /// `sprite::render_sprite` can draw.
     pub(super) fn sprite_key(&self, art: usize, rp: f64, yaw: f64, roll: f64, ss: u32) -> SpriteKey {
-        let (lo, hi) = (f64::from(self.opts.sprite_min), f64::from(self.opts.sprite_max));
+        let (lo, hi) = (
+            f64::from(self.options().sprite_min),
+            f64::from(self.options().sprite_max),
+        );
         let r = py::round_half_even(rp * self.balls[art].look.sprite_k())
             .min(hi)
             .max(lo);
@@ -245,7 +285,7 @@ impl Kit {
             None => round_i32(rp),
         };
         patch(s, ri, W, H)?;
-        let col: V3 = std::array::from_fn(|c| f64::from(art.color[c]) * ball.tint.map_or(1.0, |t| t[c]));
+        let col = art.tinted(ball.tint);
         let yaw = ball.yaw.unwrap_or_else(|| {
             let (yc, sw, _) = art.view;
             let w = floor.to_world(x, y, h);
@@ -270,6 +310,61 @@ impl Kit {
         Some(DrawnBall { k, s, rp })
     }
 
+    /// Draws ball `art` at screen point `at`, `r` px in radius, on a finished picture: a HUD token, a card's fighter, a
+    /// ball flying off a card. Shaded exactly as [`Kit::draw`] shades a ball (glass, rim, highlight, instrument, colour
+    /// design: the same [`Kit::paint_glass`]); no shadow, no depth, no post chain. Any radius from 2 to
+    /// [`KitOptions::sprite_max`](super::KitOptions::sprite_max) (past it the glass grows and the instrument does not;
+    /// nor does it past a look's own cap, TRUMPET's at 19 px, here or in the world);
+    /// supersampled under `supersample_below`. Cut by the picture's edge, whatever the picture's size.
+    ///
+    /// Draws nothing for an art that is not the kit's, a radius that is not above 0 or a point or radius that is not
+    /// finite, as `text`'s helpers.
+    pub fn ball_on(&self, img: &mut Rgb8, art: usize, at: (f64, f64), r: f64, look: &BallOn) {
+        let Some(a) = self.balls.get(art) else {
+            return;
+        };
+        let alpha = super::text::unit(look.alpha);
+        if alpha == 0.0 || !(r.is_finite() && r > 0.0 && at.0.is_finite() && at.1.is_finite()) {
+            return;
+        }
+        let ri = round_i32(r);
+        if patch(at, ri, img.w, img.h).is_none() {
+            return;
+        }
+        let under = (alpha < 1.0).then(|| img.clone());
+        let gb = GlassBall {
+            s: at,
+            rp: r,
+            ri,
+            squash: None,
+            pc_z: 0.0,
+            col: a.tinted(look.tint),
+            glass: a.look.glass(),
+            roll: a.view.2 + look.roll,
+            glow: look.glow,
+            glow_np: false,
+            sink: 0.0,
+            air_bias: 0.0,
+        };
+        // the picture as a frame with everything on it infinitely far, so the depth test hides none of the ball
+        let (w, h) = (img.w, img.h);
+        let mut fr = Frame {
+            pil: std::mem::replace(img, Img::new(0, 0, 3)),
+            dep: Img::filled(w, h, &[f32::INFINITY]),
+            glows: Vec::new(),
+        };
+        self.paint_glass(&mut fr, art, &gb, look.yaw.unwrap_or(a.view.0), 0.0);
+        *img = fr.pil;
+        // the ball mixed over what was there; a byte it left alone stays as it is
+        if let Some(under) = under {
+            for (p, &u) in img.data.iter_mut().zip(&under.data) {
+                if *p != u {
+                    *p = np::f64_to_u8(f64::from(u) * (1.0 - alpha) + f64::from(*p) * alpha);
+                }
+            }
+        }
+    }
+
     /// Art `art`'s ball, its head worked out (`gb`, the instrument's `yaw`), painted into the frame by
     /// `ring::ball::paint` with the kit's hooks, at twice the size and box-filtered down when its radius is under
     /// `KitOptions::supersample_below`, with the depth test.
@@ -286,7 +381,7 @@ impl Kit {
     /// part of the frame): `paint` reads and writes no others, so the bytes are those of the whole frame's round
     /// trip, without its cost for every ball.
     pub(super) fn paint_glass(&self, fr: &mut Frame, art: usize, gb: &GlassBall, yaw: f64, sphere_r: f64) {
-        let ss = if gb.rp < self.opts.supersample_below { 2 } else { 1 };
+        let ss = if gb.rp < self.options().supersample_below { 2 } else { 1 };
         let mut hooks = KitGlass {
             kit: self,
             art,
