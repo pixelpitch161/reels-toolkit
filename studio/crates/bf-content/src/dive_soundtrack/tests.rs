@@ -201,8 +201,8 @@ fn steps_walk_to_the_one() {
 }
 
 /// A falling fighter's note bends down an octave from the strike into the landing: a 440 Hz note is at 440 Hz as it
-/// is struck and at 220 Hz as it lands. Every dive of a match is struck before it lands, on the faller's instrument,
-/// and a push off on the one is struck a beat before.
+/// is struck and at 220 Hz as it lands. Every dive of a match is struck before the viewer sees it land, on the faller's
+/// instrument, and a push off on the one is struck a beat before.
 #[test]
 fn dive_note_bends_down_an_octave() {
     let fall = 0.4;
@@ -224,13 +224,15 @@ fn dive_note_bends_down_an_octave() {
     let (score, _) = dive_score(&m);
     let all: Vec<&DiveNote> = score.turns.iter().flat_map(|t| &t.dives).collect();
     let mut dives = 0;
+    let seen = landings(&m);
     for t in &m.turns {
         for o in &t.outs {
             dives += 1;
+            let lands = seen.iter().find(|l| (l.0, l.1) == (o.who, o.t)).expect("its landing").2;
             let name = &m.fighters[o.who].name;
             let d = all
                 .iter()
-                .find(|d| (d.t_land - o.t).abs() < 1e-9 && &score.voices[usize::from(d.voice)] == name)
+                .find(|d| (d.t_land - lands).abs() < 1e-9 && &score.voices[usize::from(d.voice)] == name)
                 .unwrap_or_else(|| panic!("no dive note for {name} landing at {:.3} s", o.t));
             assert!(d.t_strike < d.t_land, "{d:?}");
             if let Some(struck) = strike_of(t, o.who) {
@@ -241,7 +243,7 @@ fn dive_note_bends_down_an_octave() {
     assert!(dives >= 2, "{dives} dives");
 }
 
-/// The band rests a beat on each dive, where it lands (the glass rings there): nothing of its groove sounds in the
+/// The band rests a beat on each dive, where the record lands it, on the grid: nothing of its groove sounds in the
 /// rest, only the turns' own moments (the push's kick and snare on the landing, a special's band hit, a low sting),
 /// and around the rests it plays every note as it would without the dives.
 #[test]
@@ -259,11 +261,7 @@ fn band_rests_a_beat_on_a_dive() {
         victory: None,
         ..sound.score.clone()
     };
-    let lands: Vec<f64> = score
-        .turns
-        .iter()
-        .flat_map(|t| t.dives.iter().map(|d| d.t_land))
-        .collect();
+    let lands: Vec<f64> = m.turns.iter().flat_map(|t| t.outs.iter().map(|o| o.t)).collect();
     let pops: Vec<f64> = score.turns.iter().flat_map(|t| t.pops.iter().copied()).collect();
     assert_eq!(lands, pops, "the band rests where the dives land");
     let pops: Vec<f64> = pops.into_iter().filter(|&p| p < t_ko - 0.1).collect();
@@ -620,11 +618,13 @@ fn energy(x: &[[f64; 2]], from: f64, to: f64) -> f64 {
     x[at(from)..at(to)].iter().map(|f| f[0] * f[0] + f[1] * f[1]).sum()
 }
 
-/// Every dive rings its glass on the effects bus where it lands (design section 7, Ruling 58), the K.O. dive's too:
+/// Every dive rings its glass on the effects bus where the viewer sees it land (design section 7, Ruling 58), up to half a
+/// second after the grid's time for it, where the band rests and the K.O. is; the K.O. dive's too:
 /// the K.O.'s tape stop is music only, so the K.O. dive's glass rings whole, as loud as the others', and nothing
 /// before a landing rings like it.
 #[test]
 fn every_dive_rings_its_glass() {
+    let mut late = 0;
     for name in ["squads", "free_for_all"] {
         let ff = sample(name);
         let m = fitted(&ff);
@@ -632,10 +632,12 @@ fn every_dive_rings_its_glass() {
         let t_ko = sound.show.t_ko;
         let st = build_dive_soundtrack(&m, &ff).expect("the soundtrack");
         let fx = st.stems.get("fx").expect("an effects bus");
-        let lands: Vec<f64> = sound.score.turns.iter().flat_map(|t| t.pops.iter().copied()).collect();
+        let on_grid: Vec<f64> = sound.score.turns.iter().flat_map(|t| t.pops.iter().copied()).collect();
+        let lands: Vec<f64> = landings(&m).iter().map(|l| l.2).collect();
+        late += lands.iter().zip(&on_grid).filter(|(l, g)| *l - *g > 0.1).count();
         assert!(
-            lands.iter().any(|&p| (p - t_ko).abs() < 1e-9),
-            "{name}: the K.O. dive lands at the K.O. ({t_ko:.3}): {lands:?}"
+            on_grid.iter().any(|&p| (p - t_ko).abs() < 1e-9),
+            "{name}: the K.O. dive lands at the K.O. ({t_ko:.3}): {on_grid:?}"
         );
         // each glass: (what rings in the 0.3 s before it lands, its first 0.3 s, the 0.2 s after)
         let rings: Vec<(f64, f64, f64)> = lands
@@ -670,4 +672,5 @@ fn every_dive_rings_its_glass() {
             );
         }
     }
+    assert!(late > 0, "no dive here is seen to land later than the grid has it");
 }

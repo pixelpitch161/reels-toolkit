@@ -159,6 +159,14 @@ fn lights(m: &Match, art: &DiveArt) -> [[u8; 3]; 2] {
     [0, 1].map(|s| art.rings.get(s).copied().unwrap_or(GREY))
 }
 
+/// Every dive and fall of `m`: who, when the record lands it, and when a viewer sees it land, both in the video's time (the
+/// second at the first or later: one struck late, or with a long way round to its seat, flies on past the grid's time).
+pub fn landings(m: &Match) -> Vec<(usize, f64, f64)> {
+    let fighters = Fighters::new(m, &Geo::new(m.stage));
+    let outs = m.turns.iter().flat_map(|t| &t.outs);
+    outs.map(|o| (o.who, o.t, fighters.lands_shown(o.who, o.t))).collect()
+}
+
 /// When the cover's frame is, in bars.
 const COVER: f64 = 0.58;
 
@@ -1420,6 +1428,28 @@ pub(super) mod tests {
         });
         let seen = seen.into_inner();
         assert!(seen > 40, "{seen} hit frames looked at");
+    }
+
+    /// [`landings`] says when each dive is over on the picture: a frame before it the fighter still flies, a frame after it
+    /// is in the hands; some land later than the record has it.
+    #[test]
+    fn the_landings_are_the_pictures() {
+        let (mut late, mut all) = (0, 0);
+        for m in matches() {
+            let fighters = Fighters::new(m, &Geo::new(m.stage));
+            for (who, t, shown) in landings(m) {
+                let falls = |t: f64| fighters.pose(who, picture_time(m, t)).is_some_and(|p| p.fall.is_some());
+                assert!(
+                    shown >= t && shown < t + 0.6,
+                    "fighter {who}: {t:.3}, seen at {shown:.3}"
+                );
+                assert!(falls(shown - 0.02), "fighter {who} has landed before {shown:.3}");
+                assert!(!falls(shown + 0.001), "fighter {who} still flies after {shown:.3}");
+                all += 1;
+                late += usize::from(shown > t + 0.1);
+            }
+        }
+        assert!(late > 5 && late < all, "{late} of {all} late");
     }
 
     /// The mover's ring is its side's colour also as it strikes: across the ring's own width white is only the thin edge.

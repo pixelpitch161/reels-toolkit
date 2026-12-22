@@ -23,6 +23,7 @@ use bf_core::fightfile::{FightFile, Game};
 use bf_core::grid::Grid;
 use bf_core::recording::{Array, RECORDING_FORMAT, Recording, Source};
 use bf_core::show::Show;
+use bf_picture::dive::landings;
 use bf_sound::heard;
 use bf_sound::master::Soundtrack;
 use bf_sound::music::bar::{BarScore, BarTurn, DiveNote, OtherVoice, score_dive};
@@ -138,8 +139,9 @@ pub fn dive_voices(m: &Match) -> Vec<String> {
 /// fighter's side and instrument in the opening's order.
 ///
 /// A played turn (a move, a special, a push at nobody) has its mover's instrument and steps, one push on the one
-/// and, for a special, one on each later push; every turn has its dives (a beat's rest and the glass where each
-/// lands, the falling fighter's note from its strike) and the low sting where a LOW lights in it. A round card has no
+/// and, for a special, one on each later push; every turn has its dives (a beat's rest where the record lands each; the
+/// falling fighter's note from its strike to where the viewer sees it land, and the glass there:
+/// [`bf_picture::dive::landings`]) and the low sting where a LOW lights in it. A round card has no
 /// turn of its own: its round winner's sting starts on beat 3 of its first bar. The ramp is Bar Fight's.
 pub fn dive_score(m: &Match) -> (BarScore, Vec<(u8, u8)>) {
     let voices = dive_voices(m);
@@ -152,6 +154,8 @@ pub fn dive_score(m: &Match) -> (BarScore, Vec<(u8, u8)>) {
         _ => 1.0,
     };
     let beat = m.clock.beat();
+    let seen = landings(m);
+    let shown = |who: usize, t: f64| seen.iter().find(|l| l.0 == who && l.1 == t).map_or(t, |l| l.2);
     let mut lineup = Vec::new();
     for &side in &m.order {
         for (f, x) in m.fighters.iter().enumerate().filter(|(_, x)| x.side == side) {
@@ -189,7 +193,7 @@ pub fn dive_score(m: &Match) -> (BarScore, Vec<(u8, u8)>) {
             .iter()
             .map(|o| DiveNote {
                 t_strike: strike_of(t, o.who).unwrap_or(o.t - beat).min(o.t),
-                t_land: o.t,
+                t_land: shown(o.who, o.t),
                 voice: voice(o.who),
             })
             .collect();
@@ -201,7 +205,8 @@ pub fn dive_score(m: &Match) -> (BarScore, Vec<(u8, u8)>) {
             aim_bar: (2 * t.n).saturating_sub(1) as usize,
             special,
             hits,
-            pops: dives.iter().map(|d| d.t_land).collect(),
+            pops: t.outs.iter().map(|o| o.t).collect(),
+            glass: dives.iter().map(|d| d.t_land).collect(),
             low_sting: m
                 .unlocks
                 .iter()

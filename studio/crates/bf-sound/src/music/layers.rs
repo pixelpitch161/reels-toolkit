@@ -1007,7 +1007,14 @@ impl Bed for LayeredBed {
             self.play_turn(ctx, mix, turn, t_ko)?;
         }
         let (glass, gain) = glass_of(self);
-        for &p in &pops {
+        let mut rings: Vec<f64> = score
+            .turns
+            .iter()
+            .flat_map(|turn| turn.rings().iter().copied())
+            .collect();
+        rings.retain(|&p| t_ko.is_none_or(|ko| p < ko - KICK_CLEAR));
+        rings.sort_by(f64::total_cmp);
+        for p in rings {
             mix.place("fx", &Sig::Mono(glass.clone()), p, gain, 0.0);
         }
         if let Some(ko) = t_ko {

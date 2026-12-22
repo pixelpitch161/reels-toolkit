@@ -75,7 +75,7 @@ pub struct BarScore {
 pub struct DiveNote {
     /// When the push that sends it off is struck, seconds.
     pub t_strike: f64,
-    /// When it lands in the crowd (or the hole), seconds.
+    /// When it is seen to land in the crowd (or the hole), seconds.
     pub t_land: f64,
     /// Its instrument in [`BarScore::voices`].
     pub voice: u8,
@@ -94,6 +94,9 @@ pub struct BarTurn {
     pub hits: Vec<f64>,
     /// When each ball the turn pops pops, in seconds.
     pub pops: Vec<f64>,
+    /// When the glass of each of those rings, seconds, when that is not as it pops (empty: as each pops): a dive of a
+    /// Stage Dive rests the band on the grid and rings where it is seen to land.
+    pub glass: Vec<f64>,
     /// When a side (either) unlocked its low special in the turn, if one did.
     pub low_sting: Option<f64>,
     /// The turn's place on the technique ramp, 0 to 1: how cool the shooter's riffs are, never how busy.
@@ -110,6 +113,11 @@ impl BarTurn {
     /// The bar its shot's hits land in.
     pub fn hit_bar(&self) -> usize {
         self.aim_bar + 1
+    }
+
+    /// When the glass of its pops rings.
+    pub fn rings(&self) -> &[f64] {
+        if self.glass.is_empty() { &self.pops } else { &self.glass }
     }
 }
 
@@ -255,7 +263,7 @@ pub fn score_dive(
         // the K.O. dive's glass rings whole where it lands (Ruling 58)
         let (glass, gain) = glass_of(bed);
         for turn in &score.turns {
-            for &p in turn.pops.iter().filter(|&&p| p >= ko - KICK_CLEAR) {
+            for &p in turn.rings().iter().filter(|&&p| p >= ko - KICK_CLEAR) {
                 mix.place("fx", &Sig::Mono(glass.clone()), p, gain, 0.0);
             }
         }
