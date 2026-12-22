@@ -874,8 +874,8 @@ pub(super) mod tests {
         });
     }
 
-    /// Where the kit draws each fighter on the stage is where the camera puts its pose, within 2 pixels: the middle of
-    /// what changes in the frame when that fighter alone is taken out.
+    /// Where the kit draws each fighter on the stage is where the camera puts it at the height it is drawn at (its bob
+    /// counted in), within 2 pixels.
     #[test]
     fn fighters_are_drawn_where_the_camera_puts_them() {
         let mut seen = std::sync::atomic::AtomicUsize::new(0);
@@ -899,7 +899,7 @@ pub(super) mod tests {
             );
             // (one the close view leaves out of the frame is not drawn)
             let want: Vec<_> = (0..m.fighters.len())
-                .filter_map(|f| pic.fighters.ball3(f, now.tp).map(|b| (f, b)))
+                .filter_map(|f| pic.fighters.drawn3(f, now.tp).map(|b| (f, b)))
                 .filter(|&(_, (at, r))| {
                     let ((x, y), rp) = geo::on_screen(&now.view, at, r);
                     dmath::hypot(x - x.clamp(0.0, W as f64), y - y.clamp(0.0, H as f64)) < rp
