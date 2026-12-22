@@ -2,10 +2,10 @@ format = 2
 app_version = "0.1.0"
 fighters = ["BASS RECORDER", "VIOLIN"]
 arena = "ring"
-handicap = [0.5, 1.0]
+handicap = [0.5, 0.8]
 dmg_scale = 1.0
 tempo_bpm = 140.0
-seed = 6
+seed = 5
 
 [pair_rules]
 rework = 2

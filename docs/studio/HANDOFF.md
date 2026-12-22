@@ -747,8 +747,10 @@ heart, so it tapes whatever its enemy does and plays it back at them, always to 
   instrument is Rc1 on the flute engine, a duct flute (`voice-engine-2-instruments.md`, "The bass recorder"), Flattement and
   Sputato new in `Technique`, built without a listening round and waiting for the owner's ear. Its Composer 2 sheet is in
   `composer2/idiom/flutes.rs` (a low second part under its own tune, resting through the specials).
-- **Balance.** BALANCE_LINE
-- **The Classic sound lock** CLASSIC_LINE
+- **Balance.** Its takes do 10 (100 shown) and it is frail: every hit on it counts 1.7 times (`FRAIL`). `ballfight pairs --only
+  "BASS RECORDER" --dmg 0.45 --seeds 12`: 66%, 3% without a K.O., the K.O. at 35 s on average. BASS DRUM, ORGAN, TROMBONE and
+  VIOLIN beat it every time, ALTO SAX, EUPHONIUM and SUB-CONTRABASS SAX nearly always.
+- **The Classic sound lock** gained BASS RECORDER v PIANO (the list wraps round to its first name).
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
 

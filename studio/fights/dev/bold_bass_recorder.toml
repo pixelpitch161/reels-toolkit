@@ -3,7 +3,7 @@ app_version = "0.1.0"
 fighters = ["BASS RECORDER", "TARGET DUMMY"]
 arena = "ring"
 handicap = [1.0, 1.0]
-dmg_scale = 1.0
+dmg_scale = 0.6
 tempo_bpm = 140.0
 seed = 2
 
