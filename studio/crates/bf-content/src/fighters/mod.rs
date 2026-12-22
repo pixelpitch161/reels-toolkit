@@ -72,6 +72,7 @@ pub mod snare_drum;
 pub mod soprano_sax;
 pub mod soprillo_sax;
 pub mod sub_contrabass_sax;
+pub mod vibraphone;
 
 // the developer fighters (never offered)
 pub mod bass_trumpet;
