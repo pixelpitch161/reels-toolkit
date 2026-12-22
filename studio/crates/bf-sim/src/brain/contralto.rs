@@ -147,11 +147,20 @@ enum Mode {
     Jump { from: V2, t0: f64, t1: f64 },
     /// Sitting on it: since when, and how many clips it has reeled in.
     Sit { t0: f64, reeled: usize },
-    /// The chain is taut: since when, from how far, when it yanks, the way to the enemy, the chain's length.
-    Taut { t0: f64, d0: f64, t1: f64, u: V2, len: f64 },
-    /// The enemy is on its way over: from when to when, the way to where it was, how far, the way to where it comes
-    /// down, how far, and the clips.
+    /// The chain is taut: where it sits (it holds that spot, or whatever drags it would take the enemy along too), since
+    /// when, from how far, when it yanks, the way to the enemy, the chain's length.
+    Taut {
+        at: V2,
+        t0: f64,
+        d0: f64,
+        t1: f64,
+        u: V2,
+        len: f64,
+    },
+    /// The enemy is on its way over: where it sits, from when to when, the way to where the enemy was, how far, the way
+    /// to where it comes down, how far, and the clips.
     Yank {
+        at: V2,
         t0: f64,
         t1: f64,
         u: V2,
@@ -238,6 +247,11 @@ fn inside(p: V2, lim: f64) -> V2 {
 /// Whether fighter `k` is a CONTRA-ALTO CLARINET.
 pub fn on(f: &Fight, k: usize) -> bool {
     f.balls[k].cfg.name == NAME
+}
+
+/// Whether fighter `k` has its enemy on the taut chain, or in the air over its head: nothing drags it off its spot.
+pub fn hauls(f: &Fight, k: usize) -> bool {
+    on(f, k) && matches!(f.brain.contralto[k].mode, Mode::Taut { .. } | Mode::Yank { .. })
 }
 
 /// Whether something of its own, or of the other fighter's, drives fighter `o` so that nothing else may take hold
@@ -838,6 +852,7 @@ fn act(f: &mut Fight, k: usize) {
             let u = unit(gap);
             let t1 = beat_after(f, t + SPOT * beat);
             f.brain.contralto[k].mode = Mode::Taut {
+                at: me,
                 t0: t,
                 d0: d,
                 t1,
@@ -849,18 +864,20 @@ fn act(f: &mut Fight, k: usize) {
             b.v = geom::scale(u, 1e-3);
             f.ev("ca_taut", k as i64, vec![fv(t1), fv(u[0]), fv(u[1]), fv(len)]);
         }
-        Mode::Taut { t0, d0, t1, u, len } => {
+        Mode::Taut { at, t0, d0, t1, u, len } => {
+            f.balls[k].p = at;
             let q = smooth((t - t0) / 0.12);
             let b = &mut f.balls[o];
-            b.p = geom::add(me, geom::scale(u, d0 + (len - d0) * q));
+            b.p = geom::add(at, geom::scale(u, d0 + (len - d0) * q));
             b.stun = b.stun.max(DAZE);
             if t + 1e-9 < t1 {
                 return;
             }
             let lim = f.rules.a - radius(f, o) - 0.02;
-            let (u2, down) = over_way(me, u, len.max(THROW), lim);
+            let (u2, down) = over_way(at, u, len.max(THROW), lim);
             let t2 = t1 + OVER * beat;
             f.brain.contralto[k].mode = Mode::Yank {
+                at,
                 t0: t1,
                 t1: t2,
                 u,
@@ -883,10 +900,11 @@ fn act(f: &mut Fight, k: usize) {
                     iv(n as i64),
                 ],
             );
-            let at = f.balls[o].p;
-            f.damage(k, o, DMG_YANK * TUNE, "yank", at, 0);
+            let p = f.balls[o].p;
+            f.damage(k, o, DMG_YANK * TUNE, "yank", p, 0);
         }
         Mode::Yank {
+            at,
             t0,
             t1,
             u,
@@ -895,7 +913,8 @@ fn act(f: &mut Fight, k: usize) {
             down,
             n,
         } => {
-            let (p, _) = over_at(me, u, len, u2, down, (t - t0) / (t1 - t0).max(1e-6));
+            f.balls[k].p = at;
+            let (p, _) = over_at(at, u, len, u2, down, (t - t0) / (t1 - t0).max(1e-6));
             let b = &mut f.balls[o];
             b.p = p;
             b.stun = b.stun.max(DAZE);
