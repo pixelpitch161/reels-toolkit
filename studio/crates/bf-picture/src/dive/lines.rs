@@ -2194,9 +2194,6 @@ pub(super) fn hook(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look,
         Motif::UBend => u_bend(fx, me, b, way, col, hi, age),
         _ => bellows(fx, me, b, way, col, hi, age),
     }
-    if who.is_some() {
-        fx.lane(target, b, 60.0, hi, 0.5 * (1.0 - seg(age, 0.2, 0.6)));
-    }
 }
 
 /// The points of a path from `u0` to `u1` of its length, about `step` apart.
@@ -2310,7 +2307,7 @@ fn serpent(fx: &mut Fx, me: (f64, f64), b: (f64, f64), way: f64, green: V3, silv
             .dot((9.5, 9.0), 2.3, INK);
         fx.tool(head);
     }
-    fx.pool(b, 92.0, green, 0.8 * seg(age, -0.05, 0.0) * (1.0 - seg(age, 0.1, 0.5)));
+    fx.pool(b, 60.0, green, 0.8 * seg(age, -0.05, 0.0) * (1.0 - seg(age, 0.1, 0.5)));
     fx.flash(up(b, 90.0), brass, 1.0, 100.0, age);
 }
 
@@ -2378,7 +2375,7 @@ fn u_bend(fx: &mut Fx, me: (f64, f64), b: (f64, f64), way: f64, wood: V3, pale: 
             fx.tool(key);
         }
     }
-    fx.pool(b, 96.0, pale, 0.7 * seg(age, -0.05, 0.0) * (1.0 - seg(age, 0.1, 0.5)));
+    fx.pool(b, 60.0, pale, 0.7 * seg(age, -0.05, 0.0) * (1.0 - seg(age, 0.1, 0.5)));
     if age < 0.0 {
         fx.streaks(
             line[last],
@@ -2510,7 +2507,7 @@ fn bellows(fx: &mut Fx, me: (f64, f64), b: (f64, f64), way: f64, red: V3, pale: 
     let shut = up(polar(b, way, 72.0), MID);
     fx.star(shut, 40.0, red, age, 35);
     fx.flash(shut, red, 1.3, 100.0, age);
-    fx.pool(b, 100.0, red, 0.8 * seg(age, -0.04, 0.0) * (1.0 - seg(age, 0.1, 0.5)));
+    fx.pool(b, 60.0, red, 0.8 * seg(age, -0.04, 0.0) * (1.0 - seg(age, 0.1, 0.5)));
     for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
         // the puff out of its corners as it shuts
         let u = seg(age, 0.0, 0.42);

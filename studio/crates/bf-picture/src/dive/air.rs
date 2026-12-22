@@ -850,6 +850,18 @@ mod tests {
         assert!(off(star(), &[], floor) > 150.0, "a star covers");
         assert!(off(star(), &[ring], floor) < 100.0, "but lets the ring through");
         assert!(off(tool, &[ring], floor) > 100.0, "a solid thing does not");
+        let tube = Band {
+            pts: [
+                ((AT.0 - 80.0, AT.1 + 60.0, 20.0), 60.0),
+                ((AT.0 + 80.0, AT.1 + 60.0, 20.0), 60.0),
+            ]
+            .into(),
+            col: [200.0, 40.0, 40.0],
+            core: 0.0,
+            ink: true,
+            a: 1.0,
+        };
+        assert!(off(What::Pipe(tube, 0, 1), &[ring], floor) > 100.0, "nor a tube");
         let ball = view.depth(foot.0, foot.1 + 100.0, Geo::BALL_R) as f32;
         assert!(
             off(star(), &[ring], ball) > 150.0,

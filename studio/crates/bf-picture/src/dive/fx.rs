@@ -1120,6 +1120,12 @@ mod tests {
         assert_eq!(under(MID, 3, false), low, "one shadow");
         assert!(under(200.0, 1, false) > low + 0.15, "less from higher up");
         assert_eq!(under(MID, 1, true), 1.0, "what is hot casts none");
+        // a tube casts one as a tool does
+        let mut sheet = bare.clone();
+        let mut fx = Fx::new(&mut sheet, &geo, Vec::new());
+        fx.pipe(&[((300.0, 350.0, MID), 20.0), ((400.0, 350.0, MID), 20.0)], WHITE, 0.0);
+        fx.done();
+        assert!(light(&sheet) / light(&bare) < 0.6, "a tube's shadow");
     }
 
     /// What is thrown falls, bounces and comes to rest on the boards, never under them.
