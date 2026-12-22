@@ -203,8 +203,8 @@ a note's repeats already take turns among three slightly different takes (the br
 
 ## The brass and flutes' techniques
 
-The brass engine (TRUMPET, CORNET, FLUGELHORN, HORN, MELLOPHONE, TROMBONE, EUPHONIUM, TUBA, SOUSAPHONE) and the flute
-engine (FLUTE, PICCOLO) take the winds' fields below; this is how each sounds on them.
+The brass engine (TRUMPET, CORNET, FLUGELHORN, HORN, MELLOPHONE, TROMBONE, BASS TROMBONE, EUPHONIUM, TUBA, SOUSAPHONE)
+and the flute engine (FLUTE, PICCOLO) take the winds' fields below; this is how each sounds on them.
 
 | Technique | Ask for it with | What the engine does |
 |---|---|---|
@@ -234,7 +234,7 @@ engine (FLUTE, PICCOLO) take the winds' fields below; this is how each sounds on
 | Singing while playing | `technique = Sung(n)` | flutes: a hummed note n semitones from the played one, beating against it |
 
 A brass note over the player's reliable top (MELLOPHONE 81, EUPHONIUM 72, SOUSAPHONE 56, OPHICLEIDE and BARITONE HORN
-72), or one no lip tension sounds cleanly, is played an octave down, as a player out of reach would.
+72, BASS TROMBONE 70), or one no lip tension sounds cleanly, is played an octave down, as a player out of reach would.
 
 OPHICLEIDE (Op1) and BARITONE HORN (Bh1) take the brass rows above, with these:
 
@@ -245,6 +245,11 @@ OPHICLEIDE (Op1) and BARITONE HORN (Bh1) take the brass rows above, with these:
 | Fingering (OPHICLEIDE) | `string` | semitones under the shortest tube (all keys open): 11 the whole tube (C2's harmonics), 12 the bell key shut, under 11 a key opened |
 | Mutes | `mute` | OPHICLEIDE: none taken, any mute plays the open horn; BARITONE HORN: straight, cup, harmon (stem in and out), plunger and practice; `Stopped` and `StopMute` play the open horn |
 | Vibrato | `vibrato` | none asked: OPHICLEIDE 8 cents at 5 Hz, BARITONE HORN 7 at 5.2 Hz |
+
+BASS TROMBONE (Bn1) takes every brass row above: the slide's glides, scoops, falls and doits, flutter, growl, shake and
+natural notes, and the straight, cup, harmon (stem in and out), plunger and practice mutes (`Stopped` and `StopMute`
+play the open horn). Its half valve is one of its two valves half turned. Its own vibrato is narrow, 5 cents at 5 Hz.
+Its pedals (B flat 1 and under) are played as any other note, down to E 1 or so.
 
 ## The marimba's techniques
 
