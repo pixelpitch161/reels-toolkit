@@ -14,6 +14,7 @@ use bf_core::turns::Clock;
 use super::camera::{WHOLE, Z_KO, Z_MAX, Z_MIN, landing, lands, to_page, to_screen};
 use super::*;
 use crate::boxlook::BallArt;
+use crate::boxlook::text::PANEL_EDGE;
 use crate::config::{FPS, H, NF, SAFE, W};
 use crate::look::DefaultLook;
 use crate::sprite::{Face, Mesh};
@@ -1860,6 +1861,18 @@ fn count(img: &Rgb8, [x0, y0, x1, y1]: [i32; 4], col: [u8; 3]) -> usize {
         .count()
 }
 
+/// The box `b` as the log would hold it, for [`reds`].
+fn boxed([x0, y0, x1, y1]: [i32; 4]) -> Noted {
+    Noted {
+        x0,
+        y0,
+        x1,
+        y1,
+        kind: Kind::Panel,
+        info: String::new(),
+    }
+}
+
 /// The pixels of `img` in the box `b` that are the screen's red, or near it.
 fn reds(img: &Rgb8, b: &Noted) -> usize {
     (b.y0..b.y1)
@@ -2114,11 +2127,11 @@ fn the_line_up_plays_with_the_music() {
     }
 }
 
-/// The K.O. (design 6.2, KO1): the finishing blow's number slams in big and gold with an ink edge, and the losing
-/// side's bars break and are gone.
+/// The K.O. (design 6.2, KO1): the finishing blow's number slams in big and gold with a dark edge, and the losing
+/// side's bars break, and no HP is left in them.
 #[test]
 fn ko_number_is_gold() {
-    let mut seen = 0;
+    let (mut seen, mut broken) = (0, 0);
     for (k, m) in MATCHES.iter().enumerate() {
         let Some((_, t_ko, turn)) = ko_shooter(m) else {
             continue;
@@ -2132,27 +2145,45 @@ fn ko_number_is_gold() {
         let want = format!("K.O. -{}", crate::bold::hits::shown(blow.damage, 1.0));
         let b = labelled(&log, &want).unwrap_or_else(|| panic!("{}: no {want} at frame {f}", name(m)));
         assert!(inside(b) && b.y1 - b.y0 >= 6 * 7, "{}: {b:?}", name(m));
-        let gold = count(&img, [b.x0, b.y0, b.x1, b.y1], [255, 214, 96]);
-        let ink = count(&img, [b.x0, b.y0, b.x1, b.y1], INK);
-        assert!(gold > 300 && ink > 150, "{}: {gold} gold and {ink} ink pixels", name(m));
-        // the loser's bars: there before the blow, gone once broken
+        let at = (b.y0..b.y1).flat_map(|y| (b.x0..b.x1).map(move |x| (x, y)));
+        let gold = at
+            .filter(|&(x, y)| {
+                let p = img.px(x as usize, y as usize);
+                p[0] >= 230 && (170..=235).contains(&p[1]) && p[2] <= 150
+            })
+            .count();
+        let edge = count(&img, [b.x0, b.y0, b.x1, b.y1], [16, 10, 26]);
+        assert!(
+            gold > 300 && edge > 150,
+            "{}: {gold} gold and {edge} dark pixels",
+            name(m)
+        );
+        // the loser's bars: HP in them before the blow, in the side's colour or running hot; once broken, none left
         let loser = m.winner.unwrap().other().index();
-        let row = |img: &Rgb8| {
-            let (x0, x1) = if loser == 0 { (20, 176) } else { (184, 340) };
-            (115..129)
-                .flat_map(|y| (x0 + 60..x1 - 60).map(move |x| (x, y)))
-                .filter(|&(x, y)| img.px(x, y) != [252, 249, 241])
+        let own = pic.art().colors[loser].map(f64::from);
+        let n = m.balls.iter().filter(|ball| ball.side.index() == loser).count();
+        let filled = |img: &Rgb8| {
+            let like = |p: &[u8], col: V3| (0..3).all(|k| (f64::from(p[k]) - col[k]).abs() <= 30.0);
+            (0..n)
+                .map(|j| hud::bar_box(loser, j, n))
+                .flat_map(|[x0, y0, x1, y1]| (y0..y1).flat_map(move |y| (x0..x1).map(move |x| (x, y))))
+                .map(|(x, y)| img.px(x as usize, y as usize))
+                .filter(|p| like(p, own) || like(p, skin::LOW))
                 .count()
         };
         let before = pic.frame(((t_ko - 0.2) * fps).floor() as usize);
-        assert!(row(&before) > 0, "{}: no bars before the K.O.", name(m));
+        assert!(filled(&before) > 0, "{}: no HP in the bars before the K.O.", name(m));
         let t = ((t_ko + 0.6) * fps).ceil() / fps + 1.0 / fps;
         if pic.screen.times.match_screen(t) == 1.0 {
-            assert_eq!(row(&pic.at(t).0), 0, "{}: the loser's bars stand at {t}", name(m));
+            assert_eq!(filled(&pic.at(t).0), 0, "{}: the loser's bars stand at {t}", name(m));
+            broken += 1;
         }
         seen += 1;
     }
-    assert!(seen >= 10, "{seen} K.O.s");
+    assert!(
+        seen >= 10 && broken >= 10,
+        "{seen} K.O.s, {broken} seen once the bars broke"
+    );
 }
 
 /// The winner card over the victory bars (design 6.2, WN2): the winning side's name and WINS!, every ball of the side
@@ -2312,9 +2343,10 @@ fn the_winner_card_stays_until_the_line_up() {
     );
 }
 
-/// The top bar reads the record (design 6.2, TB2): after each turn each side's total is its balls' HP as the record has
-/// it (0 once its last ball has popped); the shooter's bar is edged red through its turn, the other side's not; and a
-/// side fires only a special whose pill is lit, which goes out as it fires.
+/// The top bar reads the record (design 6.2, TB2): each side's panel is an ink panel, and after each turn its total is
+/// its balls' HP as the record has it (0 once its last ball has popped); the shooter's bar is edged red through its
+/// turn, the other side's not; and a side fires only a special whose pill is lit (or that the damage going off at that
+/// very aim made ready), whose pill is boxed in cream from the aim to the turn's end and goes out then.
 #[test]
 fn top_bar_reads_the_record() {
     let (mut totals, mut edges, mut fired) = (0, 0, 0);
@@ -2322,7 +2354,13 @@ fn top_bar_reads_the_record() {
         let pic = picture(k);
         let m = pic.record();
         let screen = |t: f64| pic.screen.times.match_screen(t) == 1.0;
-        // the side's plate: its words, and how many of its pixels are `col` in the rows `y0..y1`
+        // the top bar alone, on a plain page
+        let bar = |t: f64| {
+            let (mut img, mut log) = (Img::filled(W, H, &[200, 180, 150]), DrawLog::new());
+            pic.screen.hud.top_bar(&mut img, &mut log, &pic, t, 1.0);
+            (img, log)
+        };
+        // the words on the side's panel
         let plate = |log: &DrawLog, s: usize| -> Vec<Noted> {
             let (x0, x1) = if s == 0 { (20, 176) } else { (184, 340) };
             (log.boxes.iter())
@@ -2359,12 +2397,20 @@ fn top_bar_reads_the_record() {
             let s = m.balls[ball].side.index();
             let t = turn.t_aim + 0.1;
             if screen(t) {
-                let (img, _) = pic.at(t);
-                let red = |s: usize| {
-                    let (x0, x1) = if s == 0 { (20, 176) } else { (184, 340) };
-                    count(&img, [x0, 100, x1, 146], [255, 59, 48])
+                let (img, _) = bar(t);
+                // the rows just over the bars and just under them, where only the shooter's edge is red
+                let red = |s: usize| -> usize {
+                    let (x0, x1) = if s == 0 { (76, 174) } else { (186, 284) };
+                    [[x0, 113, x1, 115], [x0, 129, x1, 131]]
+                        .iter()
+                        .map(|&[x0, y0, x1, y1]| reds(&img, &boxed([x0, y0, x1, y1])))
+                        .sum()
                 };
                 assert!(red(s) > 20 && red(1 - s) == 0, "{}: turn {}'s shooter", name(m), turn.n);
+                // each side's panel: an ink panel's edge at its corners
+                for (x, y) in [(20, 100), (175, 100), (20, 145), (184, 100), (339, 100), (339, 145)] {
+                    assert_eq!(img.px(x, y), PANEL_EDGE, "{}: the panel at ({x}, {y})", name(m));
+                }
                 edges += 1;
             }
             if let Play::Special { level, .. } = turn.play
@@ -2375,24 +2421,43 @@ fn top_bar_reads_the_record() {
                     bf_barfight::kit::Level::Lv3 => "LV3",
                     bf_barfight::kit::Level::Low => "LOW",
                 };
-                let col = pic.art().colors[s];
-                let lit = |t: f64| {
-                    let (img, log) = pic.at(t);
+                // the pill: how light it is, and whether a cream box runs all round it
+                let pill = |t: f64| {
+                    let (img, log) = bar(t);
                     let b = plate(&log, s).into_iter().find(|b| b.info == word).unwrap();
-                    count(&img, [b.x0 - 3, b.y0 - 2, b.x1 + 3, b.y1 + 2], col) > 40
+                    let [x0, y0, x1, y1] = [b.x0 - 3, b.y0 - 2, b.x1 + 3, b.y1 + 2];
+                    let at = |x: i32, y: i32| luma(img.px(x as usize, y as usize));
+                    let body: f64 = (y0..y1)
+                        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+                        .map(|(x, y)| at(x, y))
+                        .sum();
+                    let round = (x0 - 1..=x1)
+                        .flat_map(|x| [(x, y0 - 1), (x, y1)])
+                        .chain((y0 - 1..=y1).flat_map(|y| [(x0 - 1, y), (x1, y)]));
+                    (
+                        body / f64::from((x1 - x0) * (y1 - y0)),
+                        round.into_iter().all(|(x, y)| at(x, y) > 200.0),
+                    )
                 };
+                let turn_name = format!("{}: turn {}'s {word}", name(m), turn.n);
+                // unless the damage that went off at the aim made it ready there
+                let ready_before = !(m.unlocks.iter())
+                    .any(|u| u.side == turn.side && u.level == level && (u.t - turn.t_aim).abs() < 1e-9);
+                let (light, box_) = pill(turn.t_aim - 1e-3);
                 assert!(
-                    lit(turn.t_aim - 1e-3),
-                    "{}: turn {} fires {word} unlit",
-                    name(m),
-                    turn.n
+                    !box_ && (light > 90.0) == ready_before,
+                    "{turn_name} just before the aim: {light}, boxed {box_}"
                 );
-                assert!(
-                    !lit(turn.t_aim + 1e-3),
-                    "{}: turn {}'s {word} stays lit",
-                    name(m),
-                    turn.n
-                );
+                for t in [turn.t_aim + 1e-3, turn.t_one, turn.t_end - 1e-3] {
+                    if screen(t) {
+                        let (light, box_) = pill(t);
+                        assert!(box_ && light > 90.0, "{turn_name} at {t}: {light}, boxed {box_}");
+                    }
+                }
+                if screen(turn.t_end + 1e-3) {
+                    let (light, box_) = pill(turn.t_end + 1e-3);
+                    assert!(!box_ && light < 90.0, "{turn_name} once over: {light}, boxed {box_}");
+                }
                 fired += 1;
             }
         }
@@ -2454,9 +2519,10 @@ fn numbers_show_every_hit() {
 }
 
 /// The mini-map shows the camera's view as a whole red box (R46): wherever the camera looks, at every zoom (from the
-/// whole page, which the box takes in whole, to the K.O.'s close-up), all four of its edges show inside the map's ink
-/// frame, which stays whole round it. The box's edges are where the view's are on the map (the page's corner at
-/// (22, 414), two fifteenths of a pixel a page unit), or a pixel inside the frame where the view runs past the map.
+/// whole page, which the box takes in whole, to the K.O.'s close-up), all four of its edges show inside the map's frame
+/// (an ink panel's edge), which stays whole round it. The box's edges are where the view's are on the map (the page's
+/// corner at (22, 414), two fifteenths of a pixel a page unit), or a pixel inside the frame where the view runs past
+/// the map.
 #[test]
 fn the_map_boxes_the_view() {
     let pic = picture(0);
@@ -2520,14 +2586,14 @@ fn the_map_boxes_the_view() {
                 "the view {view:?}: the box {got:?} has a gap in its edge {k}"
             );
         }
-        // the frame round it, ink all round
+        // the frame round it, the panel's edge all round
         let frame = (x0..x1)
             .flat_map(|x| [(x, y0), (x, y1 - 1)])
             .chain((y0..y1).flat_map(|y| [(x0, y), (x1 - 1, y)]));
         for (x, y) in frame {
             assert_eq!(
                 img.px(x as usize, y as usize),
-                &INK,
+                &PANEL_EDGE,
                 "the view {view:?}: the frame at ({x}, {y})"
             );
         }

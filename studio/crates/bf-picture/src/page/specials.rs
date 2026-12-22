@@ -25,8 +25,9 @@
 //!   beats after its one, never a flash. The world dims its ambient, key and side lights by it
 //!   ([`super::lit::World::dim`]), the shooter's glow and light with them, and the glass balls a little less, so the
 //!   fighters still read in the dark; the shots, the sights and the hits keep their light.
-//! - The banner names the special through its aim bar: a light plate with the words in ink and the fighter's colour
-//!   on its outer edge, on its side's edge of the safe zone under the top bar, fading in and out over an eighth.
+//! - The banner names the special through its aim bar: an ink panel with the words outlined in cream and the fighter's
+//!   colour lit on its outer edge, on its side's edge of the safe zone under the top bar, fading in and out over an
+//!   eighth.
 
 use bf_barfight::kit::{Form, Trick};
 use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W};
@@ -37,13 +38,15 @@ use bf_core::rng::Generator;
 
 use super::balls::{self, PageBall, drawn_r, glassy};
 use super::camera::to_page;
+use super::hud::{SEE, layer, shaded};
 use super::lit::{Emitter, HB, glass_lamp, lamp, lifted, vnoise};
 use super::looks::{self, ICE, INK_COL, WHITE_HOT, capsule, light_ring, shine};
 use super::shots::{
     CLEAR, SPIKE_SIZE, Settled, THIN, TRAIL_BACK, form_of, head, head_px, light_trail, span, sparks, trick_of,
 };
-use super::{Draw, INK, lengths, point_along, way_flown};
+use super::{Draw, lengths, point_along, skin, way_flown};
 use crate::bold::px;
+use crate::boxlook::text::OUTLINE;
 use crate::camera::V3;
 use crate::config::{BAYER, H, SAFE, W, ease};
 use crate::font;
@@ -55,8 +58,6 @@ use crate::ui::{DrawLog, Kind};
 pub(crate) const SCORCH: V3 = [125.0, 88.0, 56.0];
 /// A cover's fog: where the light falls on it, and in its own shade.
 const FOG: [V3; 2] = [[246.0, 245.0, 242.0], [164.0, 172.0, 198.0]];
-/// The banner's plate.
-const PLATE: [u8; 3] = [252, 249, 241];
 /// Where the banner's top stands, under the top bar and its beat dots.
 const BANNER_Y: i32 = 172;
 /// The widest the banner's words may run, in pixels.
@@ -110,13 +111,13 @@ pub(crate) fn marks(img: &mut Rgb8, d: &Draw, page: &Settled) {
 
 /// The screen frame as the marks of the turn `turn` draw on it: each pixel takes as much of a mark as shows there
 /// ([`Settled::shows`]).
-struct Under<'a, 'm> {
+struct Under<'a> {
     img: &'a mut Rgb8,
-    page: &'a Settled<'m>,
+    page: &'a Settled,
     turn: usize,
 }
 
-impl px::Surface for Under<'_, '_> {
+impl px::Surface for Under<'_> {
     fn size(&self) -> (usize, usize) {
         px::Surface::size(&*self.img)
     }
@@ -892,15 +893,6 @@ fn words(name: &str) -> (Vec<String>, u32) {
     (vec![name.to_string()], 2)
 }
 
-/// Fills the screen box from (`x0`, `y0`) to one short of (`x1`, `y1`) with `col` at strength `a`.
-fn fill(img: &mut Rgb8, [x0, y0, x1, y1]: [i32; 4], col: V3, a: f64) {
-    for y in y0.max(0)..y1.min(H as i32) {
-        for x in x0.max(0)..x1.min(W as i32) {
-            px::Surface::mix(img, x, y, col, a);
-        }
-    }
-}
-
 /// The side banner naming the special whose aim bar it is, logged as a panel and its words as a label on it, as the
 /// boxing HUD logs the words on its panels (a caption is a line of its own, which the safe-zone check names wherever
 /// it lies over a panel).
@@ -930,15 +922,17 @@ pub(crate) fn banner(img: &mut Rgb8, log: &mut DrawLog, d: &Draw) {
         Side::A => (SAFE.0, SAFE.0 + 1, SAFE.0 + BANNER_EDGE + pad_x),
         Side::B => (SAFE.2 - w, SAFE.2 - 1 - BANNER_EDGE, SAFE.2 - w + pad_x),
     };
-    let col = d.color(turn.side);
-    fill(img, [x0, y0, x0 + w, y0 + h], INK_COL, a);
-    fill(img, [x0 + 1, y0 + 1, x0 + w - 1, y0 + h - 1], looks::col(PLATE), a);
-    fill(img, [edge, y0 + 1, edge + BANNER_EDGE, y0 + h - 1], col, a);
-    for (i, mk) in masks.iter().enumerate() {
-        let x = tx0 + (text_w - mk.w as i32) / 2;
-        let y = y0 + pad_y + i as i32 * (line_h + gap);
-        font::stamp(img, mk, x, y, INK, None, false, a);
-    }
+    let col = lifted(d.color(turn.side));
+    let b = [x0, y0, x0 + w, y0 + h];
+    layer(img, a, shaded(b), |img| {
+        skin::ink_panel(img, b, SEE);
+        skin::lit_edge(img, [edge, y0 + 1, edge + BANNER_EDGE, y0 + h - 1], col);
+        for (i, mk) in masks.iter().enumerate() {
+            let x = tx0 + (text_w - mk.w as i32) / 2;
+            let y = y0 + pad_y + i as i32 * (line_h + gap);
+            font::stamp(img, mk, x, y, skin::CREAM, Some(OUTLINE), true, 1.0);
+        }
+    });
     log.note(x0, y0, x0 + w, y0 + h, Kind::Panel, "special banner");
     log.note(tx0, y0 + pad_y, tx0 + text_w, y0 + pad_y + text_h, Kind::Label, name);
 }

@@ -70,6 +70,7 @@ use super::{Draw, Mood, specials};
 use crate::config::{BAYER, H, W, lerp, ss};
 use crate::img::{Img, Rgb8};
 use crate::np;
+use crate::post;
 use crate::raster::Glow;
 
 /// A ball's middle over the paper: the balls float, their bottoms clear of the raised ink. The frame's emitters hang
@@ -126,6 +127,9 @@ const RIM: (u32, f64) = (18, 0.9);
 /// throws it; the soft copy's floor and gain. And its ambient occlusion's share of the soft copy.
 const SHADOW: (f64, f64, f64) = (0.8, 0.08, 1.7);
 const AO: f64 = 0.55;
+/// The kit's grade (its post chain's `post::grade(0.18, 1.18, 0.0, 1.0)`: contrast, saturation, black point, gamma),
+/// for the mini-map's page, which is lit on the finished frame ([`flat_view`]).
+const GRADE: (f64, f64, f64, f64) = (0.18, 1.18, 0.0, 1.0);
 
 /// A point light on or over the page: its page point and height, its light (a multiplier a channel) and its reach
 /// in page units. A frame's emitters are as strong as its mood's `glow_k` makes them ([`World::new`] applies it).
@@ -600,28 +604,24 @@ pub(crate) fn lifted(col: [f64; 3]) -> [f64; 3] {
 }
 
 /// A frame's page before light ([`Unlit::new`]): the paper's colours, the ink's singe and the cover's relief.
-pub(crate) struct Unlit<'a> {
+pub(crate) struct Unlit {
     /// The paper's colours before light, a screen pixel each: the bare page, the bites' scorch and torn rims on it, and
     /// the specials' marks.
     paper: Rgb8,
     /// What the page's steps left: the ink's singe.
-    page: Settled<'a>,
+    page: Settled,
     /// The cover's relief over the page the frame reads.
     fields: Fields,
 }
 
-impl<'a> Unlit<'a> {
+impl Unlit {
     /// The page of the world `w` before light: the bare page through its camera ([`super::paper::Paper::bare_view`]),
     /// scorched and torn where the bites reached ([`Settled::scorch`]), with the specials' marks on it if `marks`
     /// ([`specials::marks`]), and the cover's relief at the frame's time over the page it reads ([`World::seen`]).
-    fn new(w: &World<'a>, marks: bool) -> Unlit<'a> {
+    fn new(w: &World, marks: bool) -> Unlit {
         let d = w.d;
         let mut paper = d.pic.paper.bare_view(d.view);
-        let page = d.pic.scene.page.settled(d);
-        page.scorch(&mut paper);
-        if marks {
-            specials::marks(&mut paper, d, &page);
-        }
+        let page = scorched(&mut paper, d, marks);
         Unlit {
             paper,
             page,
@@ -632,8 +632,7 @@ impl<'a> Unlit<'a> {
     /// The ink's colour before light at the screen pixel (`sx`, `sy`): [`INK_ALB`], singed as far as the bites singed
     /// it there.
     fn ink(&self, sx: usize, sy: usize) -> [f64; 3] {
-        let k = self.page.singe(sx, sy);
-        std::array::from_fn(|c| INK_ALB[c] + (SINGED_INK[c] - INK_ALB[c]) * k)
+        singed(&self.page, sx, sy)
     }
 
     /// What lies at the page point (`x`, `y`): the desk (0), the paper (1) or the ink (2).
@@ -662,6 +661,66 @@ impl<'a> Unlit<'a> {
         }
         self.paper
     }
+}
+
+/// The bare page `paper` through the camera of `d` as it is at the frame's time, before light: scorched and torn where
+/// the bites reached ([`Settled::scorch`]), with the specials' marks on it if `marks` ([`specials::marks`]); and what
+/// the page's steps left, for the ink's singe.
+fn scorched(paper: &mut Rgb8, d: &Draw, marks: bool) -> Settled {
+    let page = d.pic.scene.page.settled(d);
+    page.scorch(paper);
+    if marks {
+        specials::marks(paper, d, &page);
+    }
+    page
+}
+
+/// The ink's colour before light at the screen pixel (`sx`, `sy`): [`INK_ALB`], singed as far as the bites of `page`
+/// singed it there.
+fn singed(page: &Settled, sx: usize, sy: usize) -> [f64; 3] {
+    let k = page.singe(sx, sy);
+    std::array::from_fn(|c| INK_ALB[c] + (SINGED_INK[c] - INK_ALB[c]) * k)
+}
+
+/// The page small and flat, as the frame's world `w` lights it, for the mini-map: seen through the camera `view`,
+/// `bare` the bare page through it, inside the screen box `b` (what is outside it is left as `bare`). Its colours
+/// before light are the big page's ([`scorched`]), the ink on them as much as `cover` says covers each pixel of the box
+/// (0 to 1, the box's first pixel its first), but it lies flat: no relief, and none of the balls' or the notes'
+/// shadows, so it needs nothing of the relief but its mask ([`super::relief::Relief::small`]). Its light is the
+/// frame's ([`World::light`]: the pool the camera pulls, the emitters, the heads and a lights-out's dark), dithered in
+/// steps of 5 and graded as the kit grades the frame.
+pub(crate) fn flat_view(
+    w: &World,
+    view: (f64, f64, f64),
+    bare: &Rgb8,
+    cover: impl Fn(usize, usize) -> f64,
+    [x0, y0, x1, y1]: [usize; 4],
+) -> Rgb8 {
+    let mut img = bare.clone();
+    let page = scorched(&mut img, &Draw { view, ..*w.d }, true);
+    let mut lit = Img::new(x1 - x0, y1 - y0, 3);
+    for sy in y0..y1 {
+        for sx in x0..x1 {
+            let (paper, ink, k) = (img.px(sx, sy), singed(&page, sx, sy), cover(sx - x0, sy - y0));
+            let alb = std::array::from_fn(|c| f64::from(paper[c]) + (ink[c] - f64::from(paper[c])) * k);
+            let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
+            let (light, heads, _, _) = w.light([x, y, 0.0], [0.0, 0.0, 1.0], 0.0, 0.0);
+            let bayer = BAYER[sy % 4][sx % 4];
+            for (o, c) in lit.px_mut(sx - x0, sy - y0).iter_mut().zip(eased(alb, light, heads)) {
+                *o = np::floor_dither_step(c, STEP, bayer);
+            }
+        }
+    }
+    let (contrast, sat, black, gamma) = GRADE;
+    let lit = post::grade(&lit, contrast, sat, black, gamma);
+    for sy in y0..y1 {
+        for sx in x0..x1 {
+            for (o, &c) in img.px_mut(sx, sy).iter_mut().zip(lit.px(sx - x0, sy - y0)) {
+                *o = np::clip_u8(c);
+            }
+        }
+    }
+    img
 }
 
 /// The page's colours before light through the frame's camera: the bare page, the bites scorched into it, the
