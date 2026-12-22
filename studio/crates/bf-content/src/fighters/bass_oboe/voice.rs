@@ -30,8 +30,9 @@ pub const REGISTER: (i32, i32) = (47, 77);
 
 /// Its formants: `(centre Hz, width Hz, gain)`, each lower than the English horn's.
 const FORMANTS: [(f64, f64, f64); 3] = [(780.0, 330.0, 2.0), (1900.0, 520.0, 0.75), (3100.0, 700.0, 0.14)];
-/// The vibrato's rate, in Hz.
-const VRATE: f64 = 4.6;
+/// The vibrato's rate, in Hz, and when it starts to come in, in seconds.
+const VRATE: f64 = 4.7;
+const VWAIT: f64 = 0.34;
 /// The reed noise under the whole note.
 const BREATH: f64 = 0.014;
 
@@ -58,9 +59,9 @@ pub struct Art {
 impl Art {
     /// A plain tongued note.
     pub const PLAIN: Art = Art {
-        att: 0.03,
+        att: 0.04,
         bright: 0.5,
-        vib: 0.004,
+        vib: 0.0085,
         scoop: 0.008,
         scoop_t: 0.03,
         flutter: 0.0,
@@ -85,7 +86,7 @@ impl Art {
     pub const LEGATO: Art = Art {
         att: 0.08,
         scoop: 0.0,
-        vib: 0.005,
+        vib: 0.01,
         buzz: 0.02,
         ..Art::PLAIN
     };
@@ -188,8 +189,9 @@ pub fn note_48k(midi: f64, dur: f64, vel: f64, art: &Art) -> Vec<f64> {
 
 /// `int((dur + .13) * SR)` samples at 44,100 Hz of a note at `f` Hz held for `dur` seconds at velocity `v`, played
 /// as `art` says: the harmonics up to 9 kHz weighted by the bass oboe's formants, darker the softer it is played
-/// and held back over 2 kHz by the bulb bell; a weak, hollow fundamental in the low notes; a scoop up into the
-/// pitch, a vibrato blooming from 0.3 s, the reed's buzz on the tongue, its noise under the note, and a 40 ms release.
+/// and held back over 2 kHz by the bulb bell; a weak, hollow fundamental in the low notes; every note about as loud; a
+/// scoop up into the pitch, a slow vibrato blooming from 0.34 s, the reed's buzz on the tongue, its noise under the
+/// note, and a 40 ms release.
 ///
 /// # Panics
 /// When `dur` is not a number, or so far below -0.13 s that the note has a negative number of samples.
@@ -202,14 +204,14 @@ pub fn hautbois(f: f64, dur: f64, v: f64, art: &Art) -> Vec<f64> {
         .iter()
         .map(|&t| {
             let scoop = 1.0 - art.scoop * dmath::exp(-t / art.scoop_t.max(1e-4));
-            let vib = 1.0 + art.vib * dmath::sin(w * t) * clip01((t - 0.3) / 0.3);
+            let vib = 1.0 + art.vib * dmath::sin(w * t) * clip01((t - VWAIT) / 0.3);
             let drop = art.fall * clip01((t - (dur - 0.2)) / 0.3);
             f * scoop * vib * dmath::pow(2.0, -drop / 12.0)
         })
         .collect();
     let ph: Vec<f64> = dsp::cumsum(&fr).iter().map(|&c| 2.0 * PI * c / SRF).collect();
     let mut x = vec![0.0; n];
-    let mut tot = 0.0;
+    let (mut tot, mut power) = (0.0, 0.0);
     for k in 1..48 {
         let kf = f64::from(k);
         let fk = f * kf;
@@ -233,8 +235,10 @@ pub fn hautbois(f: f64, dur: f64, v: f64, art: &Art) -> Vec<f64> {
             *o += a * dmath::sin(kf * p + shift);
         }
         tot += a;
+        power += a * a;
     }
-    let level = tot + 1e-9;
+    // mostly by the power, so its many-voiced low notes sound as loud as the high ones (within 3 dB)
+    let level = dmath::pow(tot, 0.35) * dmath::pow(1.9 * power.sqrt(), 0.65) + 1e-9;
     let seed = f * 10.0;
     assert!(seed.is_finite(), "cannot convert float {seed} to integer");
     let mut rng = Generator::new((seed as i64).rem_euclid(100_019) as u64);
@@ -291,6 +295,19 @@ mod tests {
             let end = x[x.len() - 441..].iter().fold(0.0f64, |p, v| p.max(v.abs()));
             assert!(end < 0.1 * peak, "{art:?} {end}");
         }
+    }
+
+    #[test]
+    fn its_notes_are_as_loud_from_the_bottom_to_the_top() {
+        let level = |m: i32| {
+            let x = hautbois(pp::midi_hz(f64::from(m)), 0.4, 0.7, &Art::PLAIN);
+            10.0 * dmath::log10(x[4410..15435].iter().map(|v| v * v).sum::<f64>() / 11025.0)
+        };
+        let all: Vec<f64> = (REGISTER.0..=REGISTER.1).map(level).collect();
+        let (lo, hi) = all
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+        assert!(hi - lo < 3.5, "{lo:.1} to {hi:.1} dB");
     }
 
     #[test]
