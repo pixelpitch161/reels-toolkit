@@ -1108,6 +1108,7 @@ fn hole_step(turn: &Turn, from: Sq, went: Option<Dir>) -> (f64, f64) {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use super::super::geo::on_screen;
     use super::super::places::Places;
     use super::super::tests::{cracking, every_kit, hand_made, hand_turn, matches};
     use super::*;
@@ -1166,6 +1167,41 @@ pub(super) mod tests {
         assert!(seen > 20, "{seen} dives");
     }
 
+    /// Review R2: a dive off a side goes round the fallen seated at that corner, not over them: on the screen of the whole-stage
+    /// view its ball never covers more than a sliver of one held in the hands.
+    #[test]
+    fn a_side_dive_goes_round_the_seated() {
+        let (mut seen, mut least) = (0, f64::INFINITY);
+        for (i, m) in matches().iter().chain([cracking()]).chain(every_kit()).enumerate() {
+            let geo = Geo::new(m.stage);
+            let fs = Fighters::new(m, &geo);
+            let crowd = super::super::crowd::Crowd::of(m, &geo);
+            let (x, y, _) = geo.whole();
+            let view = geo.view((x, y, 1.0), (0.0, 0.0));
+            for o in m.turns.iter().flat_map(|t| &t.outs).filter(|o| !o.hole) {
+                for k in 0..60 {
+                    let t = o.t - 1.0 + 0.03 * f64::from(k);
+                    let Some(p) = fs.flying(o.who, t) else { continue };
+                    let ((ax, ay), ar) = on_screen(&view, p, Geo::BALL_R);
+                    for h in crowd.all_held(t).iter().filter(|h| h.who != o.who) {
+                        let ((bx, by), br) = on_screen(&view, h.at, Geo::BALL_R * h.scale);
+                        let d = dmath::hypot(ax - bx, ay - by) / (ar + br);
+                        least = least.min(d);
+                        assert!(
+                            d > 0.75,
+                            "match {i} at {t:.2}: {} over {} ({d:.2} of touching)",
+                            o.who,
+                            h.who
+                        );
+                        seen += 1;
+                    }
+                }
+            }
+        }
+        println!("a diver and one held: {least:.2} of touching at the nearest, {seen} looked at");
+        assert!(seen > 200);
+    }
+
     /// A dive never jumps: at 30 frames a second, seen from the whole-stage view, no diver's ball moves more than 26
     /// pixels from one frame to the next, from setting off until it is in the hands.
     #[test]
@@ -1215,7 +1251,8 @@ pub(super) mod tests {
         println!("{seen} dives, {on_time} on time, the latest {latest:.3} s after; {most:.1} px at most");
         // (a push that comes right after another, off the back rows, has the furthest to fly in the least time)
         assert!(latest < 0.6, "a dive lands {latest:.3} s late");
-        assert!(seen > 60 && 10 * on_time > 7 * seen, "{seen} dives, {on_time} on time");
+        // (a side dive goes round the seats at the corner, not over them, which is a longer way)
+        assert!(seen > 60 && 3 * on_time > 2 * seen, "{seen} dives, {on_time} on time");
     }
 
     #[test]

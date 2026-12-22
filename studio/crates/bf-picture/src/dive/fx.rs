@@ -443,6 +443,8 @@ pub struct Fx<'a> {
     pub out: Struck,
     /// The stage's size against the sketch kit's, for the old shapes ([`Fx::flat`]).
     k: f64,
+    /// The stage's side, floor units.
+    side: f64,
     /// The fighters' balls on the stage (floor point under the middle, radius).
     pub clear: Vec<((f64, f64), f64)>,
 }
@@ -454,6 +456,7 @@ impl<'a> Fx<'a> {
             sheet,
             out: Struck::default(),
             k: geo.k(),
+            side: f64::from(geo.n) * Geo::SQ,
             clear,
         }
     }
@@ -772,7 +775,9 @@ impl<'a> Fx<'a> {
             if age >= ends {
                 continue;
             }
-            let (p, spin) = thrown(at, way, age, speed, seed.wrapping_mul(31) + i);
+            let Some((p, spin)) = thrown(at, way, age, speed, seed.wrapping_mul(31) + i, self.side) else {
+                continue;
+            };
             let long = (5.0 + 7.0 * rnd(seed, 80 + i)) * (1.0 - 0.6 * seg(age, 0.7 * ends, ends));
             let tone = [col, mix(col, WHITE, 0.35), mix(col, INK, 0.35)][(i % 3) as usize];
             let mut chip = Tool::new(Place::facing(p, spin));
@@ -973,8 +978,10 @@ impl<'a> Fx<'a> {
                 continue;
             }
             let one = seed.wrapping_mul(97) + i;
-            let (p, _) = thrown(at, Some(way), age, speed, one);
-            let (q, _) = thrown(at, Some(way), (age - 0.035).max(0.0), speed, one);
+            let fly = |age: f64| thrown(at, Some(way), age, speed, one, self.side);
+            let (Some((p, _)), Some((q, _))) = (fly(age), fly((age - 0.035).max(0.0))) else {
+                continue;
+            };
             let left = 1.0 - age / ends;
             let hot = mix(col, WHITE, left * left * left);
             let mid = |a: f64, b: f64| (a + b) / 2.0;
@@ -1004,8 +1011,9 @@ pub const STAR_S: f64 = 0.1;
 pub const DUST: V3 = [194.0, 176.0, 202.0];
 
 /// Where thing `one` thrown from `at` is `age` seconds later and how far it has turned: out over the floor (mostly toward
-/// `way`), up, down, one bounce, and still.
-fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64) -> (P3, f64) {
+/// `way`), up, down, one bounce, and still. What flies past the side or the front of the stage (`side` wide and deep) falls
+/// on, to the field, and is gone there: None.
+fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64, side: f64) -> Option<(P3, f64)> {
     let r = |i: u64| rnd(one, i);
     let ang = match way {
         Some(w) => w + (r(1) - 0.5) * 1.5,
@@ -1019,7 +1027,9 @@ fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64) -> (P3, f64)
     let land = (vh + (vh * vh + 2.0 * FALL * (h0 - 3.0)).sqrt()) / FALL;
     let vb = 0.35 * (FALL * land - vh);
     let again = 2.0 * vb / FALL;
-    let (h, out) = if age < land {
+    let on = |p: (f64, f64)| (0.0..=side).contains(&p.0) && p.1 <= side;
+    let boards = on(polar((at.0, at.1), ang, gone(land)));
+    let (h, out) = if age < land || !boards {
         (h0 + vh * age - FALL * age * age / 2.0, gone(age))
     } else {
         let b = (age - land).min(again);
@@ -1028,9 +1038,18 @@ fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64) -> (P3, f64)
             gone(land) + 0.4 * (gone(land + b) - gone(land)),
         )
     };
-    let p = polar((at.0, at.1), ang, out);
-    let spin = r(4) * dmath::TAU + (r(5) - 0.5) * 40.0 * age.min(land + again);
-    (up(p, h.max(3.0)), spin)
+    let mut p = polar((at.0, at.1), ang, out);
+    if boards && age >= land {
+        // (what bounces on the boards comes to rest on them)
+        p = (p.0.clamp(0.0, side), p.1.min(side));
+    }
+    let (rests, low) = if boards {
+        (land + again, 3.0)
+    } else {
+        (f64::INFINITY, Geo::FIELD_H)
+    };
+    let spin = r(4) * dmath::TAU + (r(5) - 0.5) * 40.0 * age.min(rests);
+    (h >= low - 1e-6 || boards).then(|| (up(p, h.max(low)), spin))
 }
 
 #[cfg(test)]
@@ -1101,10 +1120,30 @@ mod tests {
     #[test]
     fn what_is_thrown_comes_to_rest() {
         for one in 0..40 {
-            let at = |age: f64| thrown((100.0, 100.0, 42.0), None, age, 260.0, one).0;
+            let at = |age: f64| {
+                thrown((250.0, 250.0, 42.0), None, age, 260.0, one, 500.0)
+                    .expect("on the boards")
+                    .0
+            };
             assert!((0..200).all(|i| at(f64::from(i) * 0.02).2 >= 3.0));
             assert_eq!(at(3.0), at(4.0));
         }
+    }
+
+    /// What is thrown past the stage's sides or front never lies in the air there: it falls to the field and is gone.
+    #[test]
+    fn nothing_thrown_rests_in_the_air_beside_the_stage() {
+        let mut past = 0;
+        for one in 0..80 {
+            let way = if one % 2 == 0 { 0.0 } else { dmath::PI / 2.0 };
+            let at = |age: f64| thrown((450.0, 450.0, 42.0), Some(way), age, 260.0, one, 500.0);
+            if let Some((p, _)) = at(3.0) {
+                assert!(p.0 <= 500.0 && p.1 <= 500.0 && p.2 <= 3.0, "{p:?}");
+            } else {
+                past += 1;
+            }
+        }
+        assert!(past > 20, "{past} went over the edge");
     }
 
     /// No glow bleaches a ball's middle, wherever it is set and however big it is; one set on a ball still shows round it.

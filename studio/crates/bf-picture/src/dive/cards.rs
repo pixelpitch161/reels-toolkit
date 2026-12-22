@@ -312,7 +312,7 @@ impl Cards {
         }
         let a = 1.0 - seg(t, self.last, self.last + self.beat);
         // (the flash is two frames long at most)
-        (a > 0.0).then(|| (a, f64::from(u8::from(t < k + 0.06))))
+        (a > 0.0).then(|| (a, f64::from(u8::from(t < k + FLASH))))
     }
 
     /// The LED wall at the K.O. at `t`, on the wall's own page through `pen`, `size` wide and high: a deep gold, a
@@ -361,20 +361,23 @@ impl Cards {
     /// below the top bar ([`wall_words`]).
     pub(super) fn wall_name(&self, view: &View, t: f64) -> Option<(&str, WallWords, Sign, f64)> {
         let (a, _) = self.ko_light(t)?;
-        let named = t >= self.t_close;
+        let named = t >= self.t_named();
         let at = self.wall_at(view, named, self.lean[usize::from(named)])?;
         Some((self.wall_text(t), at, WALL_SIGN, a))
     }
 
-    /// Where K.O. (or the winners' name, when `named`) stands on the wall seen through `view`, leaning to `lean`: K.O. below
-    /// the top bar, the name on all of the wall the safe zone has, the bar gone.
+    /// Where K.O. (or the winners' name, when `named`) stands on the wall seen through `view`, leaning to `lean`: on
+    /// all of the wall the safe zone has, for the bar breaks and goes.
     fn wall_at(&self, view: &View, named: bool, lean: (f64, f64)) -> Option<WallWords> {
-        let (text, top) = if named {
-            (self.win_name.as_str(), 0.0)
-        } else {
-            ("K.O.", TOP_BAR)
-        };
-        wall_words(&self.geo, view, top, text, 7.0, lean)
+        let text = if named { self.win_name.as_str() } else { "K.O." };
+        wall_words(&self.geo, view, 0.0, text, if named { 7.0 } else { 10.0 }, lean)
+    }
+
+    /// When the winners' name takes K.O.'s place on the wall: as the camera has closed in on them, K.O. read by then.
+    fn t_named(&self) -> f64 {
+        self.t_ko
+            .map_or(self.t_close, |k| self.t_close.max(k + KO_READ))
+            .min(self.last)
     }
 
     /// Holds the K.O. until the last dive is in the crowd's hands, as `fighters` fly it ([`Fighters::ko_shown`]); the camera
@@ -390,7 +393,7 @@ impl Cards {
         let Some(k) = self.t_ko.filter(|_| self.winner.is_some()) else {
             return;
         };
-        for (named, from, to) in [(false, k, self.t_close.min(self.last)), (true, self.t_close, self.last)] {
+        for (named, from, to) in [(false, k, self.t_named()), (true, self.t_named(), self.last)] {
             let shots: Vec<_> = (0..)
                 .map(|i| from + 0.05 * f64::from(i))
                 .take_while(|&t| t < to)
@@ -443,7 +446,7 @@ impl Cards {
 
     /// The K.O. wall's words at `t`: K.O. until the camera has closed in on the winners, then their name.
     pub(super) fn wall_text(&self, t: f64) -> &str {
-        if t < self.t_close {
+        if t < self.t_named() {
             "K.O."
         } else {
             self.win_name.as_str()
@@ -1168,6 +1171,20 @@ impl Cards {
         if self.winners.is_empty() || self.t_close >= self.last {
             return;
         }
+        let covers = self.photo_place(keys, fighters);
+        if covers > 0.0 {
+            // no room under the name: the wall's words go up to its top
+            let was = (self.lean[1], self.photo);
+            self.lean[1].1 = -1.0;
+            if self.photo_place(keys, fighters) >= covers {
+                (self.lean[1], self.photo) = was;
+            }
+        }
+    }
+
+    /// Puts the team photo where [`Cards::plan_photo`] says, under the winners' name as it stands: how much of the winners it
+    /// covers there.
+    fn photo_place(&mut self, keys: &[CamKey], fighters: &Fighters) -> f64 {
         let step = 0.1;
         let shots = ((self.last - self.t_close) / step) as u32;
         let mut top = TOP_BAR;
@@ -1237,12 +1254,16 @@ impl Cards {
                 break;
             }
         }
-        if let Some((_, p)) = best {
-            self.photo = p;
-        }
+        let Some((covers, p)) = best else { return f64::INFINITY };
+        self.photo = p;
+        covers
     }
 }
 
+/// How long the wall flashes white at the K.O.: at most two frames, at 60 a second as at 30.
+const FLASH: f64 = 0.033;
+/// K.O. stands on the wall at least this long before the winners' name takes its place, however soon the camera closes in.
+const KO_READ: f64 = 1.0;
 /// Where on the LED wall its words may stand, most liked first ([`wall_words`]).
 const LEANS: [(f64, f64); 10] = [
     (0.0, 0.0),
@@ -1659,7 +1680,7 @@ const RETURN_STEP: f64 = 0.06;
 const RETURN_LAST_LEAVE: f64 = 0.3;
 /// How far along its way back a token has shrunk to its size on the way, and that size's radius (or the card's, if
 /// that is less): the first where every way is clear.
-const RETURN_SHRINK: f64 = 0.2;
+const RETURN_SHRINK: f64 = 0.12;
 const RETURN_R: [f64; 4] = [18.0, 14.0, 11.0, 7.5];
 
 /// When the `j`th fighter leaves the stage for the card at its turn, the last bar starting at `last`.
@@ -2509,11 +2530,11 @@ mod tests {
                                 }
                                 seen[usize::from(!opening)] += 1;
                             }
-                            // the bar, its pills among it, as it was: the line-up draws nothing over it
-                            if !flying.is_empty() {
+                            // the bar, once it has slid in, as it was: the line-up draws nothing over it
+                            if opening && t >= c.bar - 0.2 * c.beat && !flying.is_empty() {
                                 let mut img: Rgb8 = crate::img::Img::new(W, H, 3);
                                 c.draw_line_up(&mut img, &mut DrawLog::new(), t, &view(t), &fighters, &places, &paint);
-                                for y in 0..TOP_BAR as usize {
+                                for y in super::super::hud::BAR_TOP as usize..TOP_BAR as usize {
                                     for x in 0..W {
                                         assert_eq!(
                                             img.px(x, y),

@@ -40,6 +40,9 @@ pub(super) fn draw(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f64) {
         let size = if s.hits.len() > FULL { 0.72 } else { 1.0 };
         contact(fx, scene, h, blow(scene, p, s, h), col, age, size);
         skid(fx, scene, h, col, age, t);
+        if h.wall {
+            bonk(fx, scene, h, age - h.slide);
+        }
     }
     if let Some(b) = s.swap {
         // the two set off for each other's squares: light and dust where each stood
@@ -172,31 +175,40 @@ fn handed_on(fx: &mut Fx, (from, to): ((f64, f64), (f64, f64)), col: V3, age: f6
     fx.flash(at, col, 1.4, 70.0, age);
 }
 
-/// The pushed fighter sliding: light on the boards behind it, speed lines while it is fast, dust as it brakes, and the
-/// flash at the LED wall's foot when it slides into it.
+/// The pushed fighter sliding: light on the boards behind it, speed lines while it is fast and on them, dust as it brakes.
+/// All of it stays where this blow drove it, as far as its last square (or the edge it went over), whatever moves it on.
 fn skid(fx: &mut Fx, scene: &Scene, h: &Hit, col: V3, age: f64, t: f64) {
-    let start = scene.at(h.at);
-    let Some(((x, y, z), r)) = scene.fighters.ball3(h.who, t) else {
-        return;
-    };
-    // (through the air or over the edge it leaves no skid)
-    if h.path.len() + usize::from(h.out) < 2 || (z - r).abs() > 2.0 {
+    if age < 0.0 {
         return;
     }
-    let now = (x, y);
-    let gone = dist(start, now);
+    let start = scene.at(h.at);
+    let mut end = scene.at(h.path.last().copied().unwrap_or(h.at));
+    if let Some(d) = h.dir.filter(|_| h.out) {
+        end = polar(end, scene.ang(d), 0.5 * Geo::SQ);
+    }
+    let (way, far) = (angle(start, end), dist(start, end));
+    let blow_ends = t - age + h.slide;
+    // where it is on that way while the blow drives it, and then where the blow left it
+    let at = |t: f64| {
+        let t = t.min(blow_ends);
+        dist(start, scene.ball(h.who, t, end)).min(far)
+    };
+    let gone = at(t);
     if gone < 6.0 {
         return;
     }
-    let way = angle(start, now);
+    let now = polar(start, way, gone);
     fx.lane(start, now, 76.0, col, 1.0 - seg(age, 0.12, 0.6));
-    let was = scene.ball(h.who, t - 1.0 / 30.0, start);
-    let fast = (dist(was, now) / 16.0).min(1.0);
-    if fast > 0.1 && age > 0.0 {
+    let low = scene
+        .fighters
+        .ball3(h.who, t)
+        .is_some_and(|((_, _, z), r)| (z - r).abs() <= 2.0);
+    let fast = ((gone - at(t - 1.0 / 30.0)) / 16.0).min(1.0);
+    if fast > 0.1 && age > 0.0 && low {
         fx.streaks(up(now, MID), way, (34.0 + gone * 0.55).min(150.0), 34.0, col, fast);
     }
     // it scuffs up dust all the way
-    let seed = h.who as u64 * 5 + 3;
+    let seed = seed_of(h);
     for i in 0..5u32 {
         let d = 34.0 * f64::from(i) + 16.0;
         if d < gone {
@@ -208,18 +220,26 @@ fn skid(fx: &mut Fx, scene: &Scene, h: &Hit, col: V3, age: f64, t: f64) {
             }
         }
     }
-    if h.wall {
-        let bonk = age - h.slide;
-        let at = up((x, 0.0), MID);
-        fx.star(behind(at, -6.0), 46.0, WHITE, bonk, seed);
-        if (0.0..0.35).contains(&bonk) {
-            let left = 1.0 - bonk / 0.35;
-            fx.glow(at, 110.0, mix(WALL_LIGHT, WHITE, 0.4 * left), 0.8 * left);
-            fx.embers(at, dmath::PI / 2.0, bonk, 0.35, 10, 240.0, WALL_LIGHT, seed);
-            fx.pool((x, 20.0), 120.0 * eo(0.4 + bonk), WALL_LIGHT, left);
-        }
-        fx.flash((x, 24.0, 70.0), WALL_LIGHT, 3.0, 120.0, bonk);
+}
+
+/// The flash at the LED wall's foot as a pushed fighter slides into it, `bonk` seconds ago, or is pressed to it where it
+/// stands.
+fn bonk(fx: &mut Fx, scene: &Scene, h: &Hit, bonk: f64) {
+    let (x, _) = scene.at(h.path.last().copied().unwrap_or(h.at));
+    let (at, seed) = (up((x, 0.0), MID), seed_of(h));
+    fx.star(behind(at, -6.0), 46.0, WHITE, bonk, seed);
+    if (0.0..0.35).contains(&bonk) {
+        let left = 1.0 - bonk / 0.35;
+        fx.glow(at, 110.0, mix(WALL_LIGHT, WHITE, 0.4 * left), 0.8 * left);
+        fx.embers(at, dmath::PI / 2.0, bonk, 0.35, 10, 240.0, WALL_LIGHT, seed);
+        fx.pool((x, 20.0), 120.0 * eo(0.4 + bonk), WALL_LIGHT, left);
     }
+    fx.flash((x, 24.0, 70.0), WALL_LIGHT, 3.0, 120.0, bonk);
+}
+
+/// The seed of what a blow on `h` throws about.
+fn seed_of(h: &Hit) -> u64 {
+    h.who as u64 * 5 + 3
 }
 
 /// The light of the LED wall's cells as a fighter hits them.

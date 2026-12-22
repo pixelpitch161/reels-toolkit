@@ -93,33 +93,46 @@ struct Take {
 }
 
 /// Words on the LED wall as the screen shows them: the top left of their letters, a font pixel's size (whole screen
-/// pixels), their box on the screen (with their edge, if they have one), and whether they stand on two lines
-/// ([`WallWords::lines`]).
+/// pixels), their box on the screen (with their edge, if they have one), and on how many lines they
+/// stand ([`WallWords::lines`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct WallWords {
     pub at: (f64, f64),
     pub cell: f64,
     pub bx: [i32; 4],
-    pub two: bool,
+    pub rows: usize,
 }
 
 impl WallWords {
-    /// The lines `text` stands in, each with the top left of its letters: all of it, or its last word under the rest.
+    /// The lines `text` stands in, each with the top left of its letters.
     pub fn lines<'a>(&self, text: &'a str) -> Vec<(&'a str, (f64, f64))> {
-        let Some((over, under)) = text.rsplit_once(' ').filter(|_| self.two) else {
-            return vec![(text, self.at)];
-        };
+        let lines = broken(text, self.rows).unwrap_or_else(|| vec![text]);
         let wide = |s: &str| font_wide(s.chars().count());
-        let most = wide(over).max(wide(under));
-        [over, under]
-            .into_iter()
-            .zip([0.0, LINE_STEP])
-            .map(|(s, down)| {
+        let most = lines.iter().map(|s| wide(s)).fold(0.0, f64::max);
+        (0..)
+            .zip(lines)
+            .map(|(i, s)| {
                 let x = self.at.0 + ((most - wide(s)) / 2.0 * self.cell).round();
-                (s, (x, self.at.1 + down * self.cell))
+                (s, (x, self.at.1 + f64::from(i) * LINE_STEP * self.cell))
             })
             .collect()
     }
+}
+
+/// `text` on `rows` lines: all of it; its last word under the rest; the rest on two lines of its own, as even as its
+/// words let it. None when it has too few words.
+fn broken(text: &str, rows: usize) -> Option<Vec<&str>> {
+    if rows <= 1 {
+        return Some(vec![text]);
+    }
+    let (over, under) = text.rsplit_once(' ')?;
+    if rows == 2 {
+        return Some(vec![over, under]);
+    }
+    let (at, _) = over
+        .match_indices(' ')
+        .min_by_key(|&(i, _)| over[..i].chars().count().max(over[i + 1..].chars().count()))?;
+    Some(vec![&over[..at], &over[at + 1..], under])
 }
 
 /// How wide `chars` characters of the pixel font are, in font pixels; and from one line of words on the wall to the next.
@@ -142,7 +155,7 @@ pub(super) fn wall_window(geo: &Geo, view: &View, top: f64) -> (f64, f64, f64, f
 
 /// Where `text` (the pixel font, 7 pixels high) stands on the LED wall seen through `view`: in the part of it that shows
 /// below `top` ([`wall_window`]), as big as fits with its dark edge round it (half a cell), at most `most` screen pixels
-/// a font pixel in the whole-stage view, on two lines where that makes it bigger. `lean` says where in the room left it
+/// a font pixel in the whole-stage view, on two or three lines where that makes it bigger. `lean` says where in the room left it
 /// stands, across and down: (0, 0) its middle, -1 its left or its top, 1 its right or its foot. None when the wall shows
 /// too little to read it.
 pub(super) fn wall_words(
@@ -159,19 +172,20 @@ pub(super) fn wall_words(
     }
     let (w, h) = (x1 - x0 - 2.0 * WALL_PAD, y1 - y0 - 2.0 * WALL_PAD);
     let e = 0.5;
-    let fit = |mw: f64, mh: f64| {
+    let fit = |rows: usize| {
+        let lines = broken(text, rows)?;
+        let mw = font_wide(lines.iter().map(|s| s.chars().count()).max()?);
+        let mh = LINE_STEP * (lines.len() - 1) as f64 + 7.0;
         let cell = (w / (mw + 2.0 * e))
             .min(h * 0.9 / (mh + 2.0 * e))
             .min(most * view.zoom() / geo.whole().2)
             .floor();
-        (cell, mw, mh)
+        Some((cell, mw, mh, rows))
     };
-    let one = fit(font_wide(text.chars().count()), 7.0);
-    let two = text
-        .rsplit_once(' ')
-        .map(|(a, b)| fit(font_wide(a.chars().count().max(b.chars().count())), LINE_STEP + 7.0))
-        .filter(|t| t.0 > one.0);
-    let (cell, mw, mh) = two.unwrap_or(one);
+    // (the fewest lines of the biggest letters)
+    let (cell, mw, mh, rows) = (1..=3)
+        .filter_map(fit)
+        .reduce(|best, f| if f.0 > best.0 { f } else { best })?;
     if cell < 1.0 {
         return None;
     }
@@ -187,12 +201,7 @@ pub(super) fn wall_words(
         (at.0 + mw * cell + edge) as i32,
         (at.1 + mh * cell + edge) as i32,
     ];
-    Some(WallWords {
-        at,
-        cell,
-        bx,
-        two: two.is_some(),
-    })
+    Some(WallWords { at, cell, bx, rows })
 }
 
 /// Hue (degrees), saturation and brightness (0 to 1) of an RGB colour (0 to 255 a channel).
@@ -674,7 +683,7 @@ mod tests {
             let geo = Geo::new(m.stage);
             let keys = cam_plan(m, &Geo::new(m.stage));
             let banners = Banners::new(m, &geo, &keys, &Fighters::new(m, &geo));
-            let ko = m.t_ko.unwrap_or(f64::INFINITY);
+            let ko = Fighters::new(m, &geo).ko_shown(m).unwrap_or(f64::INFINITY);
             for e in &banners.takes {
                 takes += 1;
                 let Some(s) = e.showing else {
@@ -802,7 +811,9 @@ mod tests {
         {
             let geo = Geo::new(m.stage);
             let banners = Banners::new(m, &geo, &cam_plan(m, &Geo::new(m.stage)), &Fighters::new(m, &geo));
-            let Some(ko) = m.t_ko else { continue };
+            let Some(ko) = Fighters::new(m, &geo).ko_shown(m) else {
+                continue;
+            };
             for e in &banners.takes {
                 let Some(s) = e.showing.filter(|s| s.at_ko) else {
                     continue;
@@ -891,7 +902,7 @@ mod tests {
         for (i, m) in matches().iter().enumerate() {
             let geo = Geo::new(m.stage);
             let banners = Banners::new(m, &geo, &cam_plan(m, &Geo::new(m.stage)), &Fighters::new(m, &geo));
-            let ko = m.t_ko.unwrap_or(f64::INFINITY);
+            let ko = Fighters::new(m, &geo).ko_shown(m).unwrap_or(f64::INFINITY);
             for e in &banners.takes {
                 for t in [e.one - LED_BEFORE + 0.05, e.one, e.one + LED_AFTER - 0.05]
                     .into_iter()
@@ -958,8 +969,9 @@ mod tests {
             ] {
                 let view = geo.view((x, y, z), (0.0, 0.0));
                 let (x0, y0, x1, y1) = wall_window(&geo, &view, TOP_BAR);
-                for chars in [4, 14, 26] {
-                    match wall_words(&geo, &view, TOP_BAR, chars, 5.0) {
+                for text in ["K.O.", "FLUTTER TONGUE", "CONTRABASSOON + PICCOLO WIN"] {
+                    let chars = text.len();
+                    match wall_words(&geo, &view, TOP_BAR, text, 5.0, (0.0, 0.0)) {
                         Some(w) => {
                             seen += 1;
                             let b = w.bx.map(f64::from);

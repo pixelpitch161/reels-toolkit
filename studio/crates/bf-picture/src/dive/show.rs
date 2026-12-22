@@ -73,8 +73,8 @@ impl ShowNow {
         let top = wall[0].max(wall[1]).max(wall[2]).max(1.0);
         let k = (top / 150.0).min(1.3);
         // (two lamps along it, so that it lights the back row out to its corners)
-        for x in [0.2, 0.8] {
-            now.lit((x * w, 10.0, 0.2 * w), wall, 0.8 * k, 0.34 * w);
+        for x in [0.16, 0.84] {
+            now.lit((x * w, 10.0, 0.2 * w), wall, 0.74 * k, 0.34 * w);
         }
         now
     }
