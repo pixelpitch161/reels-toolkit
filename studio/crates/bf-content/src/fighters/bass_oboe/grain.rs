@@ -61,7 +61,7 @@ const SLOPE: [[f64; 2]; 5] = [
     [BURST, 0.30],
 ];
 /// The raised finger.
-const RAISED: [[f64; 2]; 4] = [[FINGER, 0.0], [22.4, 1.0], [22.8, 1.0], [TAP, 0.0]];
+const RAISED: [[f64; 2]; 5] = [[FINGER, 0.0], [21.9, 0.86], [22.6, 1.0], [23.65, 1.0], [TAP, 0.0]];
 /// How far the hands are open once the glass is gone (1 closed), and how high they start up.
 const STARTLED: [[f64; 2]; 4] = [[0.0, 1.0], [0.4, 0.12], [1.5, 0.22], [2.4, 1.0]];
 /// The hands hold it a little outside the lids' middles, this high.
@@ -285,7 +285,11 @@ impl Shot {
         }
         let hit = |at: f64, k: f64, fast: f64| {
             let u = q - at;
-            if u < 0.0 { 0.0 } else { k * dmath::exp(-fast * u) * dmath::cos(3.0 * u) }
+            if u < 0.0 {
+                0.0
+            } else {
+                k * dmath::exp(-fast * u) * dmath::cos(3.0 * u)
+            }
         };
         let sy = 1.0 - 0.10 * ss(11.5, 13.0, q) * (1.0 - ss(14.4, 15.6, q)) + 0.10 * ss(RAISE, 18.4, q)
             - 0.10 * ss(18.4, 19.3, q)
@@ -314,11 +318,15 @@ impl Shot {
             // squeezed into the neck, it swings to rest; as the glass gives it swells
             let u = q - TURN[1];
             let k = ss(-0.8, 0.0, u);
-            let w = if u > 0.0 { dmath::exp(-1.1 * u) * dmath::cos(4.4 * u) } else { 1.0 };
+            let w = if u > 0.0 {
+                dmath::exp(-1.1 * u) * dmath::cos(4.4 * u)
+            } else {
+                1.0
+            };
             let gives = ss(CRACK, BURST, q);
             let shivers = 0.02 * gives * dmath::sin(11.0 * q);
-            sx = 1.0 - k * (0.14 + 0.05 * w - 0.10 * gives) + shivers;
-            sy = 1.0 + k * (0.12 + 0.06 * w - 0.06 * gives) - shivers;
+            sx = 1.0 - k * (0.06 + 0.05 * w - 0.06 * gives) + shivers;
+            sy = 1.0 + k * (0.05 + 0.06 * w - 0.03 * gives) - shivers;
         }
         if q >= BURST {
             // blown up, then long on its way out
@@ -341,7 +349,11 @@ impl Shot {
         let out = if h == 0 { -1.0 } else { 1.0 };
         let a = dmath::atan2(half.turn[0], half.turn[1]);
         // after the turn the second hand is the upper one: it has the finger
-        let raised = if h == 1 && q < self.broken { table(&RAISED, q) } else { 0.0 };
+        let raised = if h == 1 && q < self.broken {
+            table(&RAISED, q)
+        } else {
+            0.0
+        };
         Hand {
             at: half.point(out * (TO_LID + GRIP), 0.0),
             high: HANDS + half.lift,
@@ -353,6 +365,21 @@ impl Shot {
             dim: (room + 0.5).min(1.0),
             shadow: ((3.0 + 6.0 * half.lift) as i64, (7.0 + 17.0 * half.lift) as i64),
             t,
+        }
+    }
+
+    /// Draws the hands and the lids they hold.
+    fn hold(&self, f: &FrameCtx<'_>, q: f64, room: f64, arr: &mut Img<f32>) {
+        let halves = self.halves(q);
+        let hands = [0, 1].map(|h| self.hand(h, q, f.t, room));
+        for h in [0, 1] {
+            let at = halves[h].point(if h == 0 { -TO_LID } else { TO_LID }, 0.0);
+            hands::lid(arr, f.cam, at, hands[h].point, halves[h].lift, (room + 0.45).min(1.0));
+        }
+        // the lower one first
+        let first = usize::from(halves[1].turn[1] > 0.0);
+        for h in [first, 1 - first] {
+            hands::draw(arr, f.cam, &hands[h]);
         }
     }
 
@@ -407,15 +434,9 @@ pub(super) struct Grain {
 
 /// The items' numbers.
 const CARRY: u32 = 0;
-const HUB: u32 = 1;
-const BACK: u32 = 2;
-const FRONT: u32 = 3;
-const HOLD: u32 = 4;
-const RISE: u32 = 5;
-const BLOW: u32 = 6;
-const MARKS: u32 = 7;
-const WORDS: u32 = 8;
-const FLIES: u32 = 9;
+const BACK: u32 = 1;
+const FRONT: u32 = 2;
+const AFTER: u32 = 3;
 
 impl Grain {
     /// The last one that has started by `t`, and its quarter.
@@ -424,19 +445,25 @@ impl Grain {
         Some((s, s.q(t)))
     }
 
+    /// Whether the instrument is on the picture in our hands: the ball is there, and the clock has let go of it.
+    fn shows(&self, s: &Shot, q: f64, f: &FrameCtx<'_>) -> bool {
+        let there = !self.lost || (f.fs[self.k].vis && f.t < self.t_ko);
+        s.out(q) && there && (s.clapped.is_none() || f.t - s.t0 >= WHIRL)
+    }
+
     /// How much of the dunes is left at `t`: they go with the video.
     fn left(&self, t: f64) -> f64 {
         1.0 - ss(self.home[0], self.home[0] + 0.7 * (self.home[1] - self.home[0]), t)
     }
 }
 
-/// Draws the instrument from the middle `c` of its ball, pointing `way`, `size` big.
-fn oboe(arr: &mut Img<f32>, f: &FrameCtx<'_>, c: V3, way: V3, size: f64, side: f64, dim: f64) {
+/// Draws the instrument from the middle `c` of its ball, pointing `way`, `size` big, its crook curling to `side`.
+fn oboe(arr: &mut Img<f32>, f: &FrameCtx<'_>, c: V3, (way, size): (V3, f64), side: f64, room: f64) {
     if size < 0.05 {
         return;
     }
     let end = |r: f64| std::array::from_fn(|i| c[i] + r * size * way[i]);
-    clock::oboe_in(arr, f.cam, end(-CROOK), end(BELL), side, dim);
+    clock::oboe_in(arr, f.cam, end(-CROOK), end(BELL), side, (room + 0.42).min(1.0));
 }
 
 /// The sand in the bulbs and what runs between them, over the enemy at `foe` on the screen.
@@ -454,7 +481,11 @@ fn sand(s: &Shot, glass: &mut Glass<'_>, q: f64, t: f64, foe: (P2, [f64; 2]), ar
     glass.sand(arr, 0, &from, t);
     // set down, it slops to and fro
     let u = now - TURN[1];
-    let slops = if u > 0.0 { 0.10 * dmath::exp(-0.7 * u) * dmath::sin(3.6 * u) } else { 0.0 };
+    let slops = if u > 0.0 {
+        0.10 * dmath::exp(-0.7 * u) * dmath::sin(3.6 * u)
+    } else {
+        0.0
+    };
     let tilt = s.sway(q)[0] + s.side * slops;
     let into = Lies {
         full: table(&INTO, now),
@@ -478,7 +509,12 @@ fn sand(s: &Shot, glass: &mut Glass<'_>, q: f64, t: f64, foe: (P2, [f64; 2]), ar
     let top = glass.at(-0.55, 0.0);
     let head = foe.0.1 - foe.1[1];
     let k = table(
-        &[[POUR[0], 0.0], [POUR[0] + 0.4, 1.0], [POUR[1] - 0.5, 1.0], [POUR[1] + 0.2, 0.0]],
+        &[
+            [POUR[0], 0.0],
+            [POUR[0] + 0.4, 1.0],
+            [POUR[1] - 0.5, 1.0],
+            [POUR[1] + 0.2, 0.0],
+        ],
         q,
     );
     let foot = top.1 + (head - top.1) * ((q - POUR[0]) / 0.5).min(1.0);
@@ -488,7 +524,18 @@ fn sand(s: &Shot, glass: &mut Glass<'_>, q: f64, t: f64, foe: (P2, [f64; 2]), ar
             if (dx as f64 - wob).abs() < 4.2 * k {
                 let x = top.0 as i64 + dx;
                 let g = noise3(x as f64 * 0.9, y as f64 * 0.35 - t * 60.0, 1.0);
-                paint(arr, x, y, SAND[if g > 0.62 { 5 } else if g > 0.34 { 4 } else { 3 }]);
+                paint(
+                    arr,
+                    x,
+                    y,
+                    SAND[if g > 0.62 {
+                        5
+                    } else if g > 0.34 {
+                        4
+                    } else {
+                        3
+                    }],
+                );
             }
         }
     }
@@ -516,7 +563,7 @@ fn rising(s: &Shot, f: &FrameCtx<'_>, q: f64, arr: &mut Img<f32>) {
     let up = s.halves(q)[0];
     for g in &s.rising {
         let u = (q - g.goes) / (g.there - g.goes);
-        if !(0.0..1.0).contains(&u) || q > s.broken {
+        if !(0.0..1.0).contains(&u) {
             continue;
         }
         let r = |j: u64| rnd(225, g.n * 8 + j);
@@ -566,7 +613,7 @@ fn bits(arr: &mut Img<f32>, c: P2, u: f64, (n, fast, life): (u64, f64, f64), col
 }
 
 /// The one grain: it waits under the lid, lets go, falls and lands; and the glass that cracks round it.
-fn marks(s: &Shot, f: &FrameCtx<'_>, glass: &mut Glass<'_>, q: f64, arr: &mut Img<f32>) {
+fn marks(s: &Shot, f: &FrameCtx<'_>, glass: &Glass<'_>, q: f64, arr: &mut Img<f32>) {
     let since = |at: f64| (q - at) * s.quarter;
     if (0.0..0.4).contains(&since(MEET)) {
         // the halves ring together, and the cord goes round
@@ -583,7 +630,14 @@ fn marks(s: &Shot, f: &FrameCtx<'_>, glass: &mut Glass<'_>, q: f64, arr: &mut Im
         // the cord snaps
         for (i, b) in [-0.5, 0.5].into_iter().enumerate() {
             let c = glass.at(0.0, b);
-            bits(arr, c, since(TURN[1]), (20, 190.0, 0.5), &[SAND[4], SAND[3], SAND[2]], 2 + i as u64);
+            bits(
+                arr,
+                c,
+                since(TURN[1]),
+                (20, 190.0, 0.5),
+                &[SAND[4], SAND[3], SAND[2]],
+                2 + i as u64,
+            );
         }
     }
     let blow = since(TINK);
@@ -605,7 +659,7 @@ fn marks(s: &Shot, f: &FrameCtx<'_>, glass: &mut Glass<'_>, q: f64, arr: &mut Im
         }
     }
     // the grain
-    let hangs = glass.at(2.66, -0.30 * s.side);
+    let hangs = glass.at(2.66, 0.50 * s.side);
     if q > FINGER && q < FALL[1] + 0.5 {
         let u = ((q - FALL[0]) / (FALL[1] - FALL[0])).clamp(0.0, 1.0);
         let lands = glass.surface(hangs.0, hangs.1).unwrap_or(hangs.1 + 40.0) - 1.0;
@@ -632,7 +686,10 @@ fn marks(s: &Shot, f: &FrameCtx<'_>, glass: &mut Glass<'_>, q: f64, arr: &mut Im
         }
         if q > FALL[1] {
             let v = 1.0 + 2.0 * (q - FALL[1]);
-            for (way, j) in [-1.0, 1.0].into_iter().flat_map(|w| (0..4).map(move |j| (w, f64::from(j)))) {
+            for (way, j) in [-1.0, 1.0]
+                .into_iter()
+                .flat_map(|w| (0..4).map(move |j| (w, f64::from(j))))
+            {
                 let at = (c.0 + way * (3.0 + 2.4 * j) * v, c.1 - 3.0 + 0.4 * j);
                 paint(arr, at.0.floor() as i64, at.1.floor() as i64, SAND[5]);
             }
@@ -641,6 +698,22 @@ fn marks(s: &Shot, f: &FrameCtx<'_>, glass: &mut Glass<'_>, q: f64, arr: &mut Im
     if q > CRACK {
         let u = (q - CRACK) / (BURST - CRACK);
         glass.cracks(arr, 1.05 * dmath::pow(u, 1.7));
+    }
+}
+
+/// What the blow sounds like, and what it does: nothing, big and white, that drops off at the tap.
+fn words(s: &Shot, f: &FrameCtx<'_>, q: f64, arr: &mut Img<f32>) {
+    let c = px(f.cam, 0.0, 0.0, HIGH).0;
+    let mut put = |x: i64, y: i64, col: V3| paint(arr, x, y, col);
+    if (TINK..TINK + 1.6).contains(&q) {
+        let sc = if q < TINK + 0.6 { 3 } else { 2 };
+        word(&mut put, "TINK", (c.0 + 74.0 * s.side, c.1 - 45.0), sc, STEEL);
+    }
+    if (TINK + 0.3..TAP + 1.0).contains(&q) {
+        let falls = (q - TAP).max(0.0);
+        let sc = if q < TINK + 0.8 { 5 } else { 4 - (3.0 * falls) as i64 };
+        let y = c.1 - 8.0 - 4.0 * ss(0.3, 1.3, q - TINK) + 30.0 * falls * falls;
+        word(&mut put, "0", (c.0 - 64.0 * s.side, y), sc, [WHITE, STEEL[1]]);
     }
 }
 
@@ -762,7 +835,8 @@ impl Part for Grain {
     }
 
     fn lasts(&self, t: f64) -> bool {
-        self.last(t).is_some_and(|(s, _)| s.broken < BURST || self.left(t) > 0.0)
+        self.last(t)
+            .is_some_and(|(s, _)| s.broken < BURST || self.left(t) > 0.0)
     }
 
     fn beard(&self, t: f64) -> Option<Tug> {
@@ -883,35 +957,18 @@ impl Part for Grain {
             return Vec::new();
         };
         let mut out = Vec::new();
-        let (own, foe) = (&f.fs[self.k], &f.fs[1 - self.k]);
+        let foe = &f.fs[1 - self.k];
         let near = px(f.cam, 0.0, 4.0, 1.0).1 - 1.0;
-        let ball = Age::ball(f, own).2;
-        let ours = (own.vis && f.t < self.t_ko) || !self.lost;
-        let taken = s.clapped.is_none() || (f.t - s.t0) >= WHIRL;
-        if s.out(q) && ours && taken {
-            out.push((ball - 1e-3, HUB));
-            let over = Shot::swung(q);
-            let z = if over { ball - 0.05 } else { ball + 1e-2 };
-            out.push((z, if over { BLOW } else { CARRY }));
+        if self.shows(s, q, f) && !Shot::swung(q) {
+            out.push((Age::ball(f, &f.fs[self.k]).2 + 1e-2, CARRY));
         }
-        // the glass is round the enemy, or on its way there
-        let z = if foe.vis && q >= 1.8 { Age::ball(f, foe).2 } else { near };
         if s.whole(q) {
+            // the glass is round the enemy, or on its way there
+            let z = if foe.vis && q >= 1.8 { Age::ball(f, foe).2 } else { near };
             out.push((z + 0.02, BACK));
             out.push((z - 0.01, FRONT));
-            out.push((z - 0.05, MARKS));
-            if q < 4.6 {
-                out.push((z - 0.03, RISE));
-            }
-        }
-        if s.hands_on(q) {
-            out.push((if q < BURST { z - 0.02 } else { near - 0.02 }, HOLD));
-        }
-        if q >= BURST && s.broken > BURST && s.debris(f.t) < 1.6 {
-            out.push((near - 0.01, FLIES));
-        }
-        if (TINK..25.4).contains(&q) && q < s.broken {
-            out.push((z - 0.06, WORDS));
+        } else if s.broken > BURST && (s.hands_on(q) || s.debris(f.t) < 1.6) {
+            out.push((near, AFTER));
         }
         out
     }
@@ -926,18 +983,17 @@ impl Part for Grain {
         let mut arr = fr.array();
         let arr = &mut arr;
         let glass = || Glass::new(f.cam, s.halves(q), Shot::bulge(q.min(s.broken)), room);
-        match which {
-            CARRY | BLOW => {
-                let (way, size) = s.axe(q);
-                let up = if which == BLOW { 0.25 } else { 0.0 };
-                let c = [own[0], own[1] + 0.02, HIGH + st.lift + up];
-                if which == BLOW {
-                    smear(s, f, c, q, arr);
-                }
-                let side = if which == BLOW { s.side } else { -s.side };
-                oboe(arr, f, c, way, size, side, (room + 0.42).min(1.0));
+        if which >= FRONT && self.shows(s, q, f) {
+            // the empty ball, and what is swung over it
+            hub(arr, f.cam, own, HIGH + st.lift, -PI / 2.0);
+            if Shot::swung(q) {
+                let c = [own[0], own[1] + 0.02, HIGH + 0.25 + st.lift];
+                smear(s, f, c, q, arr);
+                oboe(arr, f, c, s.axe(q), s.side, room);
             }
-            HUB => hub(arr, f.cam, own, HIGH + st.lift, -PI / 2.0),
+        }
+        match which {
+            CARRY => oboe(arr, f, [own[0], own[1], HIGH + st.lift], s.axe(q), -s.side, room),
             BACK => glass().back(arr),
             FRONT => {
                 let mut glass = glass();
@@ -946,56 +1002,26 @@ impl Part for Grain {
                 let (sx, sy) = (foe.sx.unwrap_or(1.0), foe.sy.unwrap_or(1.0));
                 let ball = ((c.0, c.1 + r * (1.0 - sy)), [r * sx, r * sy]);
                 sand(s, &mut glass, q, f.t, ball, arr);
-                let rings = (TINK..TINK + 2.0).contains(&q).then(|| 1.7 * (q - TINK));
+                let rings = (TINK..TINK + 2.0).contains(&q).then_some(1.7 * (q - TINK));
                 glass.front(arr, rings);
                 if (MEET - 0.4..TURN[1]).contains(&q) && q < s.broken {
                     glass.cord(arr, ss(MEET - 0.4, MEET + 0.3, q));
                 }
-            }
-            HOLD => {
-                for h in [0, 1] {
-                    let hand = s.hand(h, q, f.t, room);
-                    let half = s.halves(q)[h];
-                    let lid = half.point(if h == 0 { -TO_LID } else { TO_LID }, 0.0);
-                    hands::lid(arr, f.cam, lid, hand.point, half.lift, (room + 0.45).min(1.0));
+                s.hold(f, q, room, arr);
+                if q < s.broken {
+                    rising(s, f, q, arr);
+                    marks(s, f, &glass, q, arr);
+                    words(s, f, q, arr);
                 }
-                // the lower one first
-                let first = usize::from(s.halves(q)[1].turn[1] > 0.0);
-                for h in [first, 1 - first] {
-                    hands::draw(arr, f.cam, &s.hand(h, q, f.t, room));
-                }
-            }
-            RISE => rising(s, f, q, arr),
-            MARKS => {
-                let mut glass = glass();
-                if q > FINGER {
-                    // (to know where the sand's surface is)
-                    let mut none = Img::new(arr.w, arr.h, 3);
-                    let c = px(f.cam, 0.0, 0.0, HIGH).0;
-                    sand(s, &mut glass, q, f.t, (c, [1.0; 2]), &mut none);
-                }
-                marks(s, f, &mut glass, q, arr);
-            }
-            FLIES => {
-                let u = s.debris(f.t);
-                dunes::spray(f.cam, u, room, arr);
-                dunes::shards(f.cam, u, false, room, arr);
             }
             _ => {
-                let c = px(f.cam, 0.0, 0.0, HIGH).0;
-                let mut put = |x: i64, y: i64, col: V3| paint(arr, x, y, col);
-                if q < TINK + 1.6 {
-                    let sc = if q < TINK + 0.6 { 3 } else { 2 };
-                    word(&mut put, "TINK", (c.0 + 52.0 * s.side, c.1 - 40.0), sc, STEEL);
+                let u = s.debris(f.t);
+                if u < 1.6 {
+                    dunes::spray(f.cam, u, room, arr);
+                    dunes::shards(f.cam, u, false, room, arr);
                 }
-                if q >= TINK + 0.3 {
-                    // a big fat nothing, that drops off in the silence
-                    let falls = (q - 24.0).max(0.0);
-                    let sc = if q < TINK + 0.8 { 5 } else { 4 - (3.0 * falls) as i64 };
-                    let y = c.1 - 8.0 - 4.0 * ss(0.3, 1.3, q - TINK) + 30.0 * falls * falls;
-                    if sc > 0 {
-                        word(&mut put, "0", (c.0 - 64.0 * s.side, y), sc, [WHITE, STEEL[1]]);
-                    }
+                if s.hands_on(q) {
+                    s.hold(f, q, room, arr);
                 }
             }
         }

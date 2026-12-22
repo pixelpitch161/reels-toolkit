@@ -7,12 +7,14 @@
 //! hand as the hand turns. Its own axes: `u` across it (the index finger on the left, before [`Hand::mirror`]), `v`
 //! toward the finger tips, 0 the middle of the plate; units are the ring's times [`SIZE`].
 
-use bf_core::dmath;
+use std::sync::LazyLock;
+
+use bf_core::dmath::{self, PI};
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::BAYER;
 use bf_picture::img::Img;
 
-use super::cel::{Cel, Rays};
+use super::cel::{Cel, Plane};
 use super::kit::{P2, px};
 use super::vfx::rnd;
 
@@ -133,8 +135,13 @@ const THUMB: [[Joint; 4]; 2] = [
 /// How much each bone of a finger, and of the thumb, is thinner in its middle.
 const BONY: [f64; 3] = [0.026, 0.018, 0.004];
 const BONY_THUMB: [f64; 3] = [0.0, 0.022, 0.010];
-/// The raised finger: how far each joint comes up, and how far up the screen that shows it for each unit.
-const UP: [f64; 4] = [0.0, 0.30, 0.72, 1.05];
+/// The index finger raised: straight, up and out over the thumb. A unit up shows it so far up the screen.
+const RAISED: [Joint; 4] = [
+    [-0.62, -0.46, 0.55, 0.215],
+    [-0.93, -0.34, 1.00, 0.200],
+    [-1.22, -0.25, 1.38, 0.178],
+    [-1.45, -0.18, 1.70, 0.152],
+];
 const SHOWS: f64 = 0.60;
 /// Which finger that is.
 const POINTER: usize = 0;
@@ -250,15 +257,29 @@ enum Is {
     Inside,
 }
 
-/// A pixel of a hand before the light.
+/// A pixel of a hand before the light: how high it is, and where it is on the hand, or on the sleeve and how far from
+/// its hem.
 #[derive(Clone, Copy)]
 struct Dot {
+    high: f32,
+    u: f32,
+    v: f32,
+    deep: f32,
     is: Is,
-    high: f64,
-    u: f64,
-    v: f64,
     wrinkle: bool,
     nail: bool,
+}
+
+impl Dot {
+    const NONE: Dot = Dot {
+        high: LOW as f32,
+        u: 0.0,
+        v: 0.0,
+        deep: 0.0,
+        is: Is::Nothing,
+        wrinkle: false,
+        nail: false,
+    };
 }
 
 /// The bones of a hand, and its lines.
@@ -267,6 +288,10 @@ struct Bones {
     tendons: [Bone; 4],
     fingers: [[Joint; 4]; 4],
     fingers_b: [[Bone; 3]; 4],
+    /// The finger's edge shows all round it from here on along the hand.
+    edge: [f64; 4],
+    /// The box they are all in.
+    all: [[f64; 2]; 2],
     thumb: [Joint; 4],
     thumb_b: [Bone; 3],
 }
@@ -278,11 +303,11 @@ impl Bones {
             std::array::from_fn(|j| {
                 let mut q = between(OPEN[i][j], CLOSED[i][j], h.closed);
                 if i == POINTER && h.raised > 0.0 {
-                    let by = UP[j] * h.raised;
-                    q[0] -= SHOWS * by * up[0];
-                    q[1] -= SHOWS * by * up[1];
-                    q[2] += by;
-                    q[3] *= 1.0 + 0.12 * h.raised;
+                    let low = q[2];
+                    q = between(q, RAISED[j], h.raised);
+                    let by = SHOWS * (q[2] - low);
+                    q[0] -= by * up[0];
+                    q[1] -= by * up[1];
                 }
                 q
             })
@@ -297,16 +322,27 @@ impl Bones {
                 0.0,
             )
         };
+        let palm = [
+            Bone::new([0.0, -1.75, 0.30, 0.36], [0.0, -1.30, 0.34, 0.38], 0.0),
+            Bone::new([0.0, -1.25, 0.34, 0.46], [-0.02, -0.88, 0.36, 0.66], 0.0),
+            Bone::new([-0.50, -0.62, 0.38, 0.33], [0.46, -0.66, 0.36, 0.32], 0.0),
+            root(0),
+            root(1),
+            root(2),
+            root(3),
+        ];
+        let rods = palm.iter().flat_map(|b| [b.a, b.b]);
+        let joints = rods.chain(fingers.iter().chain([&thumb]).flatten().copied());
+        let far = f64::INFINITY;
+        let all = joints.fold([[far; 2], [-far; 2]], |[lo, hi], q| {
+            let r = q[3] + 0.05;
+            [
+                [lo[0].min(q[0] - r), lo[1].min(q[1] - r)],
+                [hi[0].max(q[0] + r), hi[1].max(q[1] + r)],
+            ]
+        });
         Bones {
-            palm: [
-                Bone::new([0.0, -1.75, 0.30, 0.36], [0.0, -1.30, 0.34, 0.38], 0.0),
-                Bone::new([0.0, -1.25, 0.34, 0.46], [-0.02, -0.88, 0.36, 0.66], 0.0),
-                Bone::new([-0.50, -0.62, 0.38, 0.33], [0.46, -0.66, 0.36, 0.32], 0.0),
-                root(0),
-                root(1),
-                root(2),
-                root(3),
-            ],
+            palm,
             tendons: std::array::from_fn(|i| {
                 let k = fingers[i][0];
                 Bone::new(
@@ -317,21 +353,30 @@ impl Bones {
             }),
             fingers_b: std::array::from_fn(|i| bones(&fingers[i], BONY)),
             thumb_b: bones(&thumb, BONY_THUMB),
+            edge: std::array::from_fn(|i| {
+                if i == POINTER && h.raised > 0.0 {
+                    -1.6
+                } else {
+                    fingers[i][0][1]
+                }
+            }),
             fingers,
             thumb,
+            all,
         }
     }
 
     /// The hand at a point: whether it is there, how high, its lines.
     fn dot(&self, u: f64, v: f64) -> Dot {
         let mut d = Dot {
-            is: Is::Nothing,
-            high: LOW,
-            u,
-            v,
-            wrinkle: false,
-            nail: false,
+            u: u as f32,
+            v: v as f32,
+            ..Dot::NONE
         };
+        let [lo, hi] = self.all;
+        if u < lo[0] || u > hi[0] || v < lo[1] || v > hi[1] {
+            return d;
+        }
         // the back of the hand: one smooth lump with tendons over it
         let (s, mut high) = joined(&self.palm, u, v, 0.22, 0.16);
         if s < 0.0 {
@@ -348,7 +393,7 @@ impl Bones {
             let (bones, knuckle) = if i == 4 {
                 (&self.thumb_b, 9.0)
             } else {
-                (&self.fingers_b[i], self.fingers[i][0][1])
+                (&self.fingers_b[i], self.edge[i])
             };
             let (k, kh) = if i == 4 { (0.08, 0.08) } else { (0.05, 0.05) };
             let (s, h) = joined(bones, u, v, k, kh);
@@ -361,19 +406,19 @@ impl Bones {
                 gap = true;
             }
         }
-        d.high = high.max(LOW);
+        d.high = high.max(LOW) as f32;
         if part == 0 {
             return d;
         }
         d.is = if gap { Is::Gap } else { Is::Skin };
         if part >= 2 {
-            self.lines(part - 2, &mut d);
+            self.lines(part - 2, (u, v), &mut d);
         }
         d
     }
 
     /// Wrinkles over the joints and the nail of finger `i` (4 the thumb).
-    fn lines(&self, i: usize, d: &mut Dot) {
+    fn lines(&self, i: usize, (u, v): (f64, f64), d: &mut Dot) {
         let q = if i == 4 { &self.thumb } else { &self.fingers[i] };
         let to = |a: usize, b: usize| {
             let w = [q[b][0] - q[a][0], q[b][1] - q[a][1]];
@@ -381,7 +426,7 @@ impl Bones {
             [w[0] / l, w[1] / l]
         };
         let on = |j: usize, w: [f64; 2]| {
-            let e = [d.u - q[j][0], d.v - q[j][1]];
+            let e = [u - q[j][0], v - q[j][1]];
             (e[0] * w[0] + e[1] * w[1], (e[1] * w[0] - e[0] * w[1]).abs())
         };
         if i < 4 {
@@ -416,16 +461,54 @@ impl Hand {
 
 /// Where a point is on the sleeve: across it and along it, with the sleeve trailing by `lag`.
 fn on_sleeve(u: f64, v: f64, lag: (f64, f64)) -> [f64; 2] {
-    [
-        u * lag.1 + (v - WRIST) * lag.0,
-        WRIST + (v - WRIST) * lag.1 - u * lag.0,
-    ]
+    [u * lag.1 + (v - WRIST) * lag.0, WRIST + (v - WRIST) * lag.1 - u * lag.0]
+}
+
+/// `x` rounded down.
+fn whole(x: f64) -> i64 {
+    let i = x as i64;
+    i - i64::from((i as f64) > x)
+}
+
+/// [`dmath::sin`], looked up: quick, and near enough for a fold in the cloth.
+fn wave(x: f64) -> f64 {
+    static SINE: LazyLock<Vec<f64>> = LazyLock::new(|| (0..4096).map(|i| dmath::sin(i as f64 * PI / 2048.0)).collect());
+    SINE[(x * 2048.0 / PI) as i64 as usize & 4095]
 }
 
 /// The sleeve's hem at `n` of its half width across, `us` across it.
 fn hem(us: f64, n: f64) -> f64 {
     let n = n.clamp(-1.0, 1.0);
-    -1.42 - 0.20 * (1.0 - n * n) + 0.035 * dmath::cos(us * 10.5)
+    -1.42 - 0.20 * (1.0 - n * n) + 0.035 * wave(us * 10.5 + 0.5 * PI)
+}
+
+/// Makes `d` the sleeve's where it is, at `us` across it and `vs` along it, and the dark in its mouth.
+fn sleeve([us, vs]: [f64; 2], d: &mut Dot) {
+    let m = us / table(&SLEEVE, vs);
+    if m.abs() < 1.0 {
+        let deep = hem(us, m) - vs;
+        if deep > 0.0 {
+            let fold = 0.60 * (1.0 - m * m).sqrt()
+                + 0.050 * wave(us * 8.2 + 1.1 * wave(vs * 1.7 + 0.6)) * (deep / 0.5).min(1.0)
+                + 0.035 * wave(us * 15.0 + vs * 3.1) * ((deep - 0.4) / 0.9).clamp(0.0, 1.0);
+            *d = Dot {
+                high: fold as f32,
+                u: us as f32,
+                v: vs as f32,
+                deep: deep as f32,
+                is: Is::Sleeve,
+                ..Dot::NONE
+            };
+            return;
+        }
+        if d.is == Is::Skin && deep > -1.3 * PX {
+            d.is = Is::Gap;
+        }
+    }
+    let e = [us / 0.98, (vs + 1.50) / 0.24];
+    if d.is == Is::Nothing && e[0] * e[0] + e[1] * e[1] < 1.0 {
+        d.is = Is::Inside;
+    }
 }
 
 /// Draws hand `h`: its shadow on what is there, itself, the ink round it.
@@ -450,53 +533,30 @@ pub(super) fn draw(arr: &mut Img<f32>, cam: &Cam, h: &Hand) {
     if win.w == 0 || win.h == 0 {
         return;
     }
-    let rays = Rays::new(cam, &win);
+    let plane = Plane::new(cam, h.high);
     let bones = Bones::new(h);
     let lag = (dmath::sin(h.lag * h.mirror), dmath::cos(h.lag));
     let (w, n) = (win.w as usize, (win.w * win.h) as usize);
     let mut dots = Vec::with_capacity(n);
-    let mut cloth = vec![[0.0f64; 4]; n];
-    for (i, (x, y)) in win.cells().enumerate() {
-        let q = rays.hit(x, y, h.high);
-        let (dx, dz) = (q[0] - h.at[0], q[1] - h.at[1]);
-        let u = (dx * c + dz * s) / SIZE * h.mirror;
-        let v = (dz * c - dx * s) / SIZE;
-        let near = v > -2.2 && v < 1.6 && u.abs() < 2.1;
-        let mut d = if near {
-            bones.dot(u, v)
-        } else {
-            Dot {
-                is: Is::Nothing,
-                high: LOW,
-                u,
-                v,
-                wrinkle: false,
-                nail: false,
+    // from where to where it is on every row
+    let mut rows = Vec::with_capacity(win.h as usize);
+    for y in 0..win.h {
+        let (mut from, mut to) = (win.w, 0);
+        for x in 0..win.w {
+            let q = plane.hit(win.x0 + x, win.y0 + y);
+            let (dx, dz) = (q[0] - h.at[0], q[1] - h.at[1]);
+            let u = (dx * c + dz * s) / SIZE * h.mirror;
+            let v = (dz * c - dx * s) / SIZE;
+            let mut d = bones.dot(u, v);
+            if v < -1.0 && v > -8.4 {
+                sleeve(on_sleeve(u, v, lag), &mut d);
             }
-        };
-        if v < -1.0 && v > -8.4 {
-            let [us, vs] = on_sleeve(u, v, lag);
-            let wide = table(&SLEEVE, vs);
-            let m = us / wide;
-            let edge = hem(us, m);
-            if m.abs() < 1.0 && vs < edge {
-                let deep = edge - vs;
-                let fold = 0.60 * (1.0 - m * m).max(0.0).sqrt()
-                    + 0.050 * dmath::sin(us * 8.2 + 1.1 * dmath::sin(vs * 1.7 + 0.6)) * (deep / 0.5).clamp(0.0, 1.0)
-                    + 0.035 * dmath::sin(us * 15.0 + vs * 3.1) * ((deep - 0.4) / 0.9).clamp(0.0, 1.0);
-                d.is = Is::Sleeve;
-                cloth[i] = [us, vs, deep, fold];
-            } else {
-                if d.is == Is::Skin && m.abs() < 1.0 && vs < edge + 1.3 * PX {
-                    d.is = Is::Gap;
-                }
-                let e = [us / 0.98, (vs + 1.50) / 0.24];
-                if d.is == Is::Nothing && e[0] * e[0] + e[1] * e[1] < 1.0 {
-                    d.is = Is::Inside;
-                }
+            if d.is != Is::Nothing {
+                (from, to) = (from.min(x), x + 1);
             }
+            dots.push(d);
         }
-        dots.push(d);
+        rows.push((from, to));
     }
     let is = |x: i64, y: i64| {
         let (a, b) = (x - win.x0, y - win.y0);
@@ -508,9 +568,14 @@ pub(super) fn draw(arr: &mut Img<f32>, cam: &Cam, h: &Hand) {
     };
     // what it throws on what lies under it
     if h.shadow != (0, 0) {
-        for (x, y) in win.cells() {
-            if is(x, y) == Is::Nothing && is(x - h.shadow.0, y - h.shadow.1) != Is::Nothing {
-                arr.px_mut(x as usize, y as usize).iter_mut().for_each(|v| *v *= SHADE);
+        for (y, &(from, to)) in (h.shadow.1..win.h).zip(&rows) {
+            for x in from..to {
+                let (x, y, on) = (x + h.shadow.0, y + win.y0, is(x + win.x0, y - h.shadow.1 + win.y0));
+                if on != Is::Nothing && x < win.w && is(x + win.x0, y) == Is::Nothing {
+                    arr.px_mut((x + win.x0) as usize, y as usize)
+                        .iter_mut()
+                        .for_each(|v| *v *= SHADE);
+                }
             }
         }
     }
@@ -525,7 +590,14 @@ pub(super) fn draw(arr: &mut Img<f32>, cam: &Cam, h: &Hand) {
         (-gx * LIGHT[0] - gy * LIGHT[1] + LIGHT[2]) / (gx * gx + gy * gy + 1.0).sqrt()
     };
     let four = [(1, 0), (-1, 0), (0, 1), (0, -1)];
-    for (i, (x, y)) in win.cells().enumerate() {
+    let edged = |j: usize| {
+        // (a pixel more on every side, for the ink)
+        let near = rows[j.saturating_sub(1)..(j + 2).min(rows.len())].iter();
+        let (from, to) = near.fold((win.w, 0), |a, b| (a.0.min(b.0), a.1.max(b.1)));
+        ((from - 1).max(0)..(to + 1).min(win.w)).map(move |x| (j * w + x as usize, (x, j as i64)))
+    };
+    for (i, (x, y)) in (0..rows.len()).flat_map(edged) {
+        let (x, y) = (x + win.x0, y + win.y0);
         let d = &dots[i];
         let by = BAYER[(y % 4) as usize][(x % 4) as usize] - 0.5;
         let near = |f: &dyn Fn(Is) -> bool| four.iter().any(|q| f(is(x + q.0, y + q.1)));
@@ -544,16 +616,16 @@ pub(super) fn draw(arr: &mut Img<f32>, cam: &Cam, h: &Hand) {
                 if near(&out) {
                     RIM[usize::from(!toward(&out))].map(|c| c * h.dim)
                 } else {
-                    skin(d, lit(i, &|i| dots[i].high), by, h.t).map(|c| c * h.dim)
+                    skin(d, lit(i, &|i| f64::from(dots[i].high)), by, h.t).map(|c| c * h.dim)
                 }
             }
             Is::Sleeve => {
                 let out = |q: Is| q != Is::Sleeve;
-                if near(&out) && cloth[i][2] > 0.20 {
+                if near(&out) && d.deep > 0.20 {
                     HEM[usize::from(!toward(&out))].map(|c| c * h.dim)
                 } else {
-                    let high = |j: usize| if dots[j].is == Is::Sleeve { cloth[j][3] } else { cloth[i][3] };
-                    sewn(cloth[i], lit(i, &high), by, h.t).map(|c| c * h.dim)
+                    let high = |j: usize| f64::from(if dots[j].is == Is::Sleeve { dots[j].high } else { d.high });
+                    sewn(d, lit(i, &high), by, h.t).map(|c| c * h.dim)
                 }
             }
         };
@@ -569,29 +641,31 @@ fn put(arr: &mut Img<f32>, x: i64, y: i64, c: V3) {
 /// The skin's colour in the light `l`.
 fn skin(d: &Dot, l: f64, by: f64, t: f64) -> V3 {
     if d.nail {
-        let q = ((l * 0.9 + 0.25) * 3.6).floor().clamp(1.0, 4.0) as usize;
+        let q = ((l * 0.9 + 0.25) * 3.6).clamp(1.0, 4.0) as usize;
         return [SILVER[q][0] * 0.86, SILVER[q][1] * 0.92, SILVER[q][2]];
     }
     let v = (l * 0.93 + 0.10) * 5.2 - 0.45;
-    let q = (v + by * 0.35).floor().clamp(0.0, 5.0) as usize;
+    let q = (v + by * 0.35).clamp(0.0, 5.0) as usize;
     if d.wrinkle {
         return SKIN[q.saturating_sub(2)];
     }
     // tiny stars where it is darkest
-    let (gu, gv) = ((d.u / 0.17).floor(), (d.v / 0.17).floor());
-    let cell = (gu as i64 as u64).wrapping_mul(7919) ^ (gv as i64 as u64);
-    let off = |x: f64, g: f64| ((x / 0.17 - g - 0.5) * 0.17).abs() < 0.55 * PX;
-    if q <= 1 && off(d.u, gu) && off(d.v, gv) && rnd(191, cell) < 0.34 {
+    let (u, v) = (f64::from(d.u), f64::from(d.v));
+    let (gu, gv) = (whole(u / 0.17), whole(v / 0.17));
+    let cell = (gu as u64).wrapping_mul(7919) ^ gv as u64;
+    let off = |x: f64, g: i64| ((x / 0.17 - g as f64 - 0.5) * 0.17).abs() < 0.55 * PX;
+    if q <= 1 && off(u, gu) && off(v, gv) && rnd(191, cell) < 0.34 {
         let twinkle = 0.6 + 0.4 * dmath::sin(t * 6.0 + 40.0 * rnd(192, cell));
         return [150.0 * twinkle, 176.0 * twinkle, 240.0 * twinkle];
     }
     SKIN[q]
 }
 
-/// The sleeve's colour at `[across, along, from the hem, _]` in the light `l`: a silver hem, a gold line, stars, and
+/// The sleeve's colour at `d` in the light `l`: a silver hem, a gold line, stars, and
 /// one planet sewn in gold.
-fn sewn([us, vs, deep, _]: [f64; 4], l: f64, by: f64, t: f64) -> V3 {
-    let q = ((l * 0.95 + 0.12) * 4.2 + by * 0.4).floor().clamp(0.0, 4.0) as usize;
+fn sewn(d: &Dot, l: f64, by: f64, t: f64) -> V3 {
+    let [us, vs, deep] = [d.u, d.v, d.deep].map(f64::from);
+    let q = ((l * 0.95 + 0.12) * 4.2 + by * 0.4).clamp(0.0, 4.0) as usize;
     if deep < 0.150 {
         return SILVER[q];
     }
@@ -620,13 +694,13 @@ fn sewn([us, vs, deep, _]: [f64; 4], l: f64, by: f64, t: f64) -> V3 {
         return GOLD[2];
     }
     // the stars, one in every other patch
-    let (gu, gv) = ((us / 0.20).floor(), (vs / 0.20).floor());
-    let cell = (gu as i64 as u64).wrapping_mul(7919) ^ (gv as i64 as u64);
+    let (gu, gv) = (whole(us / 0.20), whole(vs / 0.20));
+    let cell = (gu as u64).wrapping_mul(7919) ^ gv as u64;
     let r = |j: u64| rnd(193 + j, cell);
     if deep > 0.36 && r(2) < 0.52 {
-        let du = (us / 0.20 - gu - 0.2 - 0.6 * r(0)).abs() * 0.20 / PX;
-        let dv = (vs / 0.20 - gv - 0.2 - 0.6 * r(1)).abs() * 0.20 / PX;
-        let twinkle = 0.72 + 0.28 * dmath::sin(t * 7.0 + 40.0 * r(3));
+        let du = (us / 0.20 - gu as f64 - 0.2 - 0.6 * r(0)).abs() * 0.20 / PX;
+        let dv = (vs / 0.20 - gv as f64 - 0.2 - 0.6 * r(1)).abs() * 0.20 / PX;
+        let twinkle = 0.72 + 0.28 * wave(t * 7.0 + 40.0 * r(3));
         if r(2) < 0.10 && ((du < 0.6 && dv < 2.6) || (dv < 0.6 && du < 2.6)) {
             return [255.0 * twinkle, 250.0 * twinkle, 232.0 * twinkle];
         }
@@ -636,7 +710,7 @@ fn sewn([us, vs, deep, _]: [f64; 4], l: f64, by: f64, t: f64) -> V3 {
         }
     }
     let v = (l * 0.9 + 0.12) * 4.0 - 0.35;
-    CLOTH[(v + by * 0.45).floor().clamp(0.0, 4.0) as usize]
+    CLOTH[(v + by * 0.45).clamp(0.0, 4.0) as usize]
 }
 
 // ------------------------------------------------------------------ what they hold
@@ -666,18 +740,15 @@ pub(super) fn lid(arr: &mut Img<f32>, cam: &Cam, at: [f64; 2], point: f64, lift:
     if win.w == 0 || win.h == 0 {
         return;
     }
-    let rays = Rays::new(cam, &win);
-    let local = |x: i64, y: i64, h: f64| {
-        let q = rays.hit(x, y, h);
+    let planes = y.map(|y| Plane::new(cam, y));
+    let local = |x: i64, y: i64, h: usize| {
+        let q = planes[h].hit(x, y);
         let (dx, dz) = (q[0] - at[0], q[1] - at[1]);
         [dx * c + dz * s, dz * c - dx * s]
     };
     // on its top (2), its side (1), not on it (0): whether the ray passes through it between its two heights
     let on = |x: i64, z: i64| {
-        if !(win.x0..win.x0 + win.w).contains(&x) || !(win.y0..win.y0 + win.h).contains(&z) {
-            return 0;
-        }
-        let (a, b) = (local(x, z, y[1]), local(x, z, y[0]));
+        let (a, b) = (local(x, z, 1), local(x, z, 0));
         if a[0].abs() < LID[0] && a[1].abs() < LID[1] {
             return 2;
         }
@@ -698,14 +769,17 @@ pub(super) fn lid(arr: &mut Img<f32>, cam: &Cam, at: [f64; 2], point: f64, lift:
     for (x, z) in win.cells() {
         let col = match on(x, z) {
             0 => {
-                if [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| on(x + d.0, z + d.1) > 0) {
+                if [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                    .iter()
+                    .any(|d| on(x + d.0, z + d.1) > 0)
+                {
                     put(arr, x, z, INK);
                 }
                 continue;
             }
             1 => WOOD[if on(x, z + 2) == 0 { 2 } else { 1 }],
             _ => {
-                let v = local(x, z, y[1])[1];
+                let v = local(x, z, 1)[1];
                 if on(x, z - 1) < 2 || on(x - 1, z) < 2 {
                     WOOD_EDGE
                 } else if (v.abs() - LID[1] * 0.55).abs() < 0.018 {

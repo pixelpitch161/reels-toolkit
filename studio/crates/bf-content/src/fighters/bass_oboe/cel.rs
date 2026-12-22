@@ -192,6 +192,34 @@ impl Rays {
     }
 }
 
+/// The plane so far over the canvas as the pixels see it: for one height only, and much cheaper than [`Rays`].
+pub(super) struct Plane {
+    from: V3,
+    high: f64,
+    /// The way through the frame's first pixel, and what a pixel across and one down add to it.
+    way: [V3; 3],
+}
+
+impl Plane {
+    pub fn new(cam: &Cam, high: f64) -> Plane {
+        let q = cam.pixel_rays(&[0.0, 1.0, 0.0], &[0.0, 0.0, 1.0]);
+        let less = |a: V3, b: V3| std::array::from_fn(|i| a[i] - b[i]);
+        Plane {
+            from: cam.pos,
+            high,
+            way: [q[0], less(q[1], q[0]), less(q[2], q[0])],
+        }
+    }
+
+    /// The point `[x, z]` of it that the pixel sees.
+    pub fn hit(&self, x: i64, y: i64) -> [f64; 2] {
+        let (x, y) = (x as f64, y as f64);
+        let d = |i: usize| self.way[0][i] + x * self.way[1][i] + y * self.way[2][i];
+        let t = (self.high - self.from[1]) / d(1).min(-1e-6);
+        [self.from[0] + t * d(0), self.from[2] + t * d(2)]
+    }
+}
+
 /// The light on something that looks up and at the camera at `at`: 1 leaves its colours as they are.
 pub(super) fn lamp(f: &FrameCtx<'_>, at: V3) -> V3 {
     let r = ring(at[0], at[1]);

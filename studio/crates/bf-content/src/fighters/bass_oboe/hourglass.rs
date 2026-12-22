@@ -15,7 +15,7 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::config::BAYER;
 use bf_picture::img::Img;
 
-use super::cel::{Cel, Rays};
+use super::cel::{Cel, Plane};
 use super::kit::{P2, mix, px, ss};
 use super::vfx::{noise3, rnd};
 
@@ -27,9 +27,9 @@ pub(super) const POUR: [f64; 2] = [4.6, 10.0];
 pub(super) const TURN: [f64; 2] = [10.5, 16.0];
 pub(super) const RAISE: f64 = 16.6;
 pub(super) const TINK: f64 = 20.0;
-pub(super) const FINGER: f64 = 21.6;
-pub(super) const TAP: f64 = 23.0;
-pub(super) const FALL: [f64; 2] = [23.3, 28.0];
+pub(super) const FINGER: f64 = 21.2;
+pub(super) const TAP: f64 = 24.0;
+pub(super) const FALL: [f64; 2] = [24.3, 28.0];
 pub(super) const CRACK: f64 = 28.1;
 pub(super) const BURST: f64 = 32.0;
 pub(super) const FREE: f64 = 33.2;
@@ -249,10 +249,10 @@ impl<'a> Glass<'a> {
         let win = Cel::round(corners, 3.0);
         let mut dots = Vec::new();
         if win.w > 0 && win.h > 0 {
-            let rays = Rays::new(cam, &win);
+            let planes = halves.map(|q| Plane::new(cam, HIGH + q.lift));
             dots.extend(win.cells().map(|(x, y)| {
                 (0..2).find_map(|h| {
-                    let at = rays.hit(x, y, HIGH + halves[h].lift);
+                    let at = planes[h].hit(x, y);
                     let [a, b] = halves[h].cell(at);
                     let mine = if h == 0 { a < 0.0 } else { a >= 0.0 };
                     if !mine || a.abs() > LONG + 0.02 {
@@ -340,7 +340,10 @@ impl<'a> Glass<'a> {
             }
             let (x, y) = (self.win.x0 + i as i64 % w, self.win.y0 + i as i64 / w);
             if let Some((c, r)) = lies.crown {
-                let (dx, dy) = ((x as f64 + 0.5 - c.0) / (r[0] + 6.5), (y as f64 + 0.5 - c.1) / (r[1] + 6.5));
+                let (dx, dy) = (
+                    (x as f64 + 0.5 - c.0) / (r[0] + 6.5),
+                    (y as f64 + 0.5 - c.1) / (r[1] + 6.5),
+                );
                 if dx * dx + dy * dy < 1.0 && y as f64 + 0.5 > c.1 - r[1] * 0.62 {
                     self.under[i] = -9.0;
                     continue;
@@ -429,13 +432,17 @@ impl<'a> Glass<'a> {
             if win.w == 0 || win.h == 0 {
                 continue;
             }
-            let rays = Rays::new(cam, &win);
+            let plane = Plane::new(cam, 0.0);
             for (x, y) in win.cells() {
-                let p = rays.hit(x, y, 0.0);
+                let p = plane.hit(x, y);
                 let [a, b] = fall.cell(p);
                 let mine = if h == 0 { a < 0.0 } else { a >= 0.0 };
                 let far = a.abs();
-                let r = if far > LONG { super::hands::LID[0] } else { walls(a, 0.0)[0] + 0.04 };
+                let r = if far > LONG {
+                    super::hands::LID[0]
+                } else {
+                    walls(a, 0.0)[0] + 0.04
+                };
                 if mine && far < TO_LID + 0.1 && b.abs() < r && on(p) {
                     arr.px_mut(x as usize, y as usize).iter_mut().for_each(|v| *v *= SHADE);
                 }
@@ -456,7 +463,13 @@ impl<'a> Glass<'a> {
             let a = a * (1.0 + 2.0 * (1.0 - tight));
             let (p, q) = (self.at(a, -w), self.at(a, w));
             for (off, col, thick) in [(0.0, CORD[0], 1), (-1.0, CORD[1], 0)] {
-                line(arr, (p.0, p.1 + off), (q.0, q.1 + off), thick, col.map(|c| c * (0.6 + 0.4 * self.dim)));
+                line(
+                    arr,
+                    (p.0, p.1 + off),
+                    (q.0, q.1 + off),
+                    thick,
+                    col.map(|c| c * (0.6 + 0.4 * self.dim)),
+                );
             }
         }
     }
@@ -527,9 +540,7 @@ fn grains(d: &Dot, under: f64, runs: f64, (x, y): (i64, i64), t: f64) -> V3 {
     let by = BAYER[(y % 4) as usize][(x % 4) as usize] - 0.5;
     let g = 0.62 * noise3(d.a * 24.0, d.b * 24.0, 1.0) + 0.38 * rnd(202, n);
     let layer = 0.24 * dmath::sin(under * 21.0 + 2.2 * noise3(d.a * 2.2, d.b * 2.2, 8.0));
-    let v = 2.55 + (g - 0.5) * 2.1 + layer
-        - 0.42 * (under - 0.5).clamp(0.0, 2.0)
-        - 7.0 * (0.16 - d.e).clamp(0.0, 0.16)
+    let v = 2.55 + (g - 0.5) * 2.1 + layer - 0.42 * (under - 0.5).clamp(0.0, 2.0) - 7.0 * (0.16 - d.e).clamp(0.0, 0.16)
         + 0.5 * by;
     SAND[v.floor().clamp(0.0, 3.0) as usize]
 }

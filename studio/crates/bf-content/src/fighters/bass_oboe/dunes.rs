@@ -13,7 +13,7 @@ use bf_picture::config::BAYER;
 use bf_picture::img::Img;
 use bf_picture::look::FrameCtx;
 
-use super::cel::{Cel, Rays, paint, quad, times, tri};
+use super::cel::{Cel, Plane, paint, quad, times, tri};
 use super::dust::Patches;
 use super::hourglass::{HIGH, LONG, SAND, walls};
 use super::kit::{P2, px, ring, ss};
@@ -75,7 +75,12 @@ pub(super) fn shards(cam: &Cam, t: f64, lying: bool, dim: f64, arr: &mut Img<f32
         } else {
             1.0
         };
-        let size = left * if i % 4 == 0 { 0.17 + 0.12 * r(9) } else { 0.05 + 0.11 * r(9) };
+        let size = left
+            * if i % 4 == 0 {
+                0.17 + 0.12 * r(9)
+            } else {
+                0.05 + 0.11 * r(9)
+            };
         if size < 0.02 {
             continue;
         }
@@ -83,7 +88,11 @@ pub(super) fn shards(cam: &Cam, t: f64, lying: bool, dim: f64, arr: &mut Img<f32
         let corner = |j: usize, more: f64| {
             let a = spin + 2.0 * PI * j as f64 / n as f64;
             let k = (size + more) * if j % 2 == 1 { 1.0 } else { thin };
-            let y = if lies { 0.0 } else { 0.6 * size * dmath::sin(1.7 * spin + 2.0 * j as f64) };
+            let y = if lies {
+                0.0
+            } else {
+                0.6 * size * dmath::sin(1.7 * spin + 2.0 * j as f64)
+            };
             px(
                 cam,
                 at[0] + k * dmath::cos(a),
@@ -103,7 +112,11 @@ pub(super) fn shards(cam: &Cam, t: f64, lying: bool, dim: f64, arr: &mut Img<f32
         if size > 0.12 {
             fill(arr, &(0..n).map(|j| corner(j, 0.035)).collect::<Vec<_>>(), INK);
         }
-        fill(arr, &(0..n).map(|j| corner(j, 0.0)).collect::<Vec<_>>(), col.map(|c| c * dim));
+        fill(
+            arr,
+            &(0..n).map(|j| corner(j, 0.0)).collect::<Vec<_>>(),
+            col.map(|c| c * dim),
+        );
     }
 }
 
@@ -252,13 +265,13 @@ impl Dunes {
         if win.w == 0 || win.h == 0 {
             return;
         }
-        let rays = Rays::new(f.cam, &win);
+        let plane = Plane::new(f.cam, 0.0);
         let (w, h) = (win.w as usize, win.h as usize);
         // how high it lies at each pixel (none: no sand), and the lone grains
         let mut high = vec![f32::NEG_INFINITY; w * h];
         let mut fine = vec![0.0f32; w * h];
         for (i, (x, y)) in win.cells().enumerate() {
-            let at = rays.hit(x, y, 0.0);
+            let at = plane.hit(x, y);
             let q = ring(at[0], at[1]);
             if q[0].abs().max(q[1].abs()) > ROPES {
                 continue;
