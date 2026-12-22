@@ -110,8 +110,10 @@ fn the_door_only_makes_room() {
         assert!(at.windows(2).all(|w| w[1] - w[0] > 11.9 * beat), "{other}: {at:?}");
         doors += at.len();
         for t in at {
-            let next = events.iter().find(|e| e.t > t && e.kind != "gs_door").expect("something follows");
-            assert!(matches!(next.kind.as_str(), "gs_lock" | "gs_off"), "{other}: {}", next.kind);
+            // the row under way goes on: it locks (or a special takes its place)
+            let row = ["gs_lock", "gs_off", "gs_wait", "gs_fall"];
+            let next = events.iter().find(|e| e.t > t && row.contains(&e.kind.as_str()));
+            assert!(next.is_some_and(|e| e.kind != "gs_fall"), "{other} at {t}");
         }
     }
     assert!(doors >= 2, "{doors} doors");
