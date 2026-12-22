@@ -1,5 +1,6 @@
 //! The brass sheets: TRUMPET, CORNET, FLUGELHORN, HORN, MELLOPHONE, TROMBONE, BASS TRUMPET, BARITONE HORN,
-//! EUPHONIUM, TUBA, SOUSAPHONE and OPHICLEIDE, against "The brass and flutes' techniques" of the playing guide.
+//! EUPHONIUM, TUBA, SOUSAPHONE, OPHICLEIDE and CIMBASSO, against "The brass and flutes' techniques" of the playing
+//! guide.
 
 use bf_sound::voice::engine2::play::{Mute, Technique};
 
@@ -809,3 +810,106 @@ static OPHICLEIDE: Idiom = Idiom {
         MUTED,
     ],
 };
+
+/// The cimbasso: a contrabass trombone on valves, and the bass of the fight. Its part is a bass line of short, brassy
+/// stabs and long notes that swell or are struck and drop away; on its own turns it leads, in long legato leaps the
+/// valves make easy. The tongue is good for sixteenths up to about 130 beats a minute, and past that hardly at all
+/// (the double tongue is slow to speak on so big a mouthpiece, so it waits for the heavy level). It uses a lot of air:
+/// it breathes sooner than the tuba. The flutter comes easily to it, so that is its showy sound, with the half-valve
+/// smear; the pedal note swelled into a blast is its moves' own.
+///
+/// It waits here for its fighter: a sheet in [`SHEETS`] without a fighter in the roster fails the ranges' test. When the
+/// CIMBASSO is in the roster, add `&CIMBASSO` to the list and take the attribute away.
+#[cfg_attr(not(test), expect(dead_code, reason = "the CIMBASSO is not in the roster yet"))]
+static CIMBASSO: Idiom = Idiom {
+    name: "CIMBASSO",
+    tune: (37, 55),
+    top: 65,
+    centre: 45,
+    backing: Backing::BassLine,
+    back: (29, 42),
+    fastest: 0.12,
+    breath: Some(1.5),
+    light: &[
+        on(Way::Slur, Joined),
+        on(Way::Stop, Short),
+        on(Way::Swell, LongBacking),
+        on(Way::Tongue(SoftTongue), Fits::Backing),
+        only(Way::Tongue(Breath), LongBacking),
+        only(Way::Mute(Mute::Straight), Fits::Tune),
+        only(Way::Mute(Mute::Cup), Fits::Backing),
+    ],
+    middle: &[
+        on(Way::Sforzando, LongBacking),
+        on(Way::Scoop(-150.0), PhraseStart),
+        on(Way::Fall(-400.0), PhraseEnd),
+        on(Way::Doit(200.0), PhraseEnd),
+        on(Way::Vibrato(7.0), LongTune),
+    ],
+    heavy: &[
+        on(Way::Tech(Flutter), LongTune),
+        on(Way::Tech(HalfValve), Short),
+        on(Way::Glide, Joined),
+        on(Way::Tech(Growl), LongTune),
+        on(Way::Bend(-80.0), LongTune),
+        on(Way::Tech(Shake), Peak),
+        on(Way::Tongue(BackTongue), Run),
+    ],
+    heavy_hit: &[Way::Tech(Growl), Way::Scoop(-400.0)],
+    restrike: 0.8,
+    // the kinds are the design's words, not the brain's yet: to be set to the brain's own with the moves' lengths
+    reads: Reads {
+        plain_hits: &["house", "shutters"],
+        lights: &["front_up"],
+        moves: &[("MIND THE GLASS", 0.6), ("WRONG DOOR", 0.6), ("FULL HOUSE", 1.4)],
+        sounds: &[],
+        beats: &[],
+    },
+    aside: &[
+        (
+            "Harmonic",
+            "special moves only: the pedal is the blast of its moves; a written line takes the usual fingering",
+        ),
+        FINGERING,
+        (
+            "Mute Harmon",
+            "special moves only: a cimbasso player carries a contrabass trombone's straight and cup mutes",
+        ),
+        ("Mute HarmonStem", "special moves only: as the harmon"),
+        ("Plunger", "special moves only: as the harmon"),
+        PRACTICE,
+        ("Mute StopMute", "this horn plays it as the open horn"),
+        ("Mute Stopped", "this horn plays it as the open horn"),
+        MUTED,
+    ],
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fighters::cimbasso::voice::REGISTER;
+
+    /// What the list's tests ask of a sheet (`the_ranges_hold_together`,
+    /// `every_technique_of_the_playing_guide_is_on_the_sheet`), of the CIMBASSO's while it waits for its fighter.
+    #[test]
+    fn the_cimbassos_sheet_is_ready_for_its_fighter() {
+        let i = &CIMBASSO;
+        assert!(i.uses().all(|(level, u)| !u.way.showy() || level >= 1));
+        for level in [1, 2] {
+            assert!(i.uses().any(|(l, u)| l == level && u.way.showy()), "level {level}");
+        }
+        assert!(
+            i.uses()
+                .all(|(level, u)| !matches!(u.way, Way::Mute(_)) || (level == 0 && u.only))
+        );
+        assert!(REGISTER.0 - 5 <= i.tune.0 && i.top == REGISTER.1 && i.back.0 == REGISTER.0);
+        assert!(i.tune.1 - i.tune.0 >= 12 && i.top - i.tune.1 >= 5);
+        assert!((i.tune.0..=i.tune.1).contains(&i.centre));
+        assert!(i.back.1 - i.back.0 >= 9 && i.back.1 <= i.tune.1);
+        // every technique the tuba's sheet names is on this one too: the brass rows of the playing guide
+        let named = i.named();
+        for row in TUBA.named() {
+            assert!(named.contains(&row), "{row} is not on the sheet");
+        }
+    }
+}
