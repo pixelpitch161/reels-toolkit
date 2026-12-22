@@ -954,10 +954,8 @@
    "pp": "ALTO CLARINET",
    "register": [43, 72],
    "idiom": "chalumeau"
-   },
-   {
-   },
-   {
+  },
+  {
    "name": "BASS OBOE",
    "color": [20, 20, 128],
    "dark": [8, 8, 64],
