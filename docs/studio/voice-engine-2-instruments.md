@@ -625,12 +625,12 @@ by their third and fifth and by the slap of the tongue at their start, which is 
 The BASS OBOE (Hb1, 2026-12-22) came after the round too: built from how the instrument works, an octave under the oboe
 and between the English horn and the bassoon in darkness (over B2 to F5 the middle of its sound lies near 620 Hz; the
 English horn's near 720 to 740, the bassoon's near 480). The tongue leaves its wide reed gently, so a note comes in
-softly (within 3 dB of its held level after about 70 ms on the lowest, 35 to 60 on the others). Its bore's resonances are
-broad and weaken upwards, so the register is even within about 3 dB, 4.5 at the hardest breath. Its crook's resonance is
-small on purpose: a tall one (its first build had 3.5) takes a hard-blown or accented note up an octave or a twelfth.
-Its vibrato is the lip's, which bends the note its full 17 cents; the oboe's, the English horn's and the bassoons' is
-the breath's, heard at about a third of theirs. `reed.rs` holds it in tune from B2 to F5 at both sample rates, unbroken by a hard accent, even, and
-between its two sisters in brightness.
+softly (within 3 dB of its held level after about 70 ms on the lowest, 35 to 60 on the others). Its bore's resonances
+are broad and weaken upwards, so the register is even within about 3 dB, 4.5 at the hardest breath. Its crook's
+resonance is small on purpose: a tall one (its first build had 3.5) takes a hard-blown or accented note up an octave or
+a twelfth. Its vibrato is the lip's, which bends the note its full 17 cents; the oboe's, the English horn's and the
+bassoons' is the breath's, heard at about a third of theirs. `reed.rs` holds it in tune from B2 to F5 at both sample
+rates, unbroken by a hard accent, even, and between its two sisters in brightness.
 
 Checked against the sketch: the sketch's own lines through the port's line kernel (correlation 1.000000, the contrabass
 clarinet 0.99999; relative error under 5e-4, the contrabass clarinet 4e-3), and each fighter's riff of the listening
