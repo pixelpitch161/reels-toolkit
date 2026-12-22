@@ -40,6 +40,7 @@ pub mod flippers;
 pub mod foot_pedal;
 pub mod fork;
 pub mod fret_slide;
+pub mod full_house;
 pub mod full_set;
 pub mod great_serpent;
 pub mod greatest_hits;
@@ -55,6 +56,7 @@ pub mod lash;
 pub mod lights_out;
 pub mod magnet;
 pub mod melody;
+pub mod mind_glass;
 pub mod mountain;
 pub mod multiball;
 pub mod neither;
@@ -112,6 +114,7 @@ pub mod water_key;
 pub mod whip;
 pub mod word_steps;
 pub mod world;
+pub mod wrong_door;
 pub mod years;
 
 /// An ability.
@@ -375,6 +378,12 @@ pub enum AbilityKind {
     Magnet,
     /// `shredder`: CONTRA-ALTO CLARINET's NO PAPERCLIPS (a Studio kind).
     Shredder,
+    /// `mind_glass`: CIMBASSO's MIND THE GLASS (a Studio kind).
+    MindGlass,
+    /// `wrong_door`: CIMBASSO's WRONG DOOR (a Studio kind).
+    WrongDoor,
+    /// `full_house`: CIMBASSO's FULL HOUSE (a Studio kind).
+    FullHouse,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).
     Unsupported(String),
@@ -593,6 +602,12 @@ pub enum AbilitySettings {
     Magnet(magnet::MagnetCfg),
     /// Kind `shredder`.
     Shredder(shredder::ShredderCfg),
+    /// Kind `mind_glass`.
+    MindGlass(mind_glass::MindGlassCfg),
+    /// Kind `wrong_door`.
+    WrongDoor(wrong_door::WrongDoorCfg),
+    /// Kind `full_house`.
+    FullHouse(full_house::FullHouseCfg),
 }
 
 impl AbilityKind {
@@ -710,6 +725,9 @@ impl AbilityKind {
             AbilityKind::TakeANumber => "take_a_number",
             AbilityKind::Magnet => "magnet",
             AbilityKind::Shredder => "shredder",
+            AbilityKind::MindGlass => "mind_glass",
+            AbilityKind::WrongDoor => "wrong_door",
+            AbilityKind::FullHouse => "full_house",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
     }
@@ -827,6 +845,9 @@ impl AbilityKind {
             "take_a_number" if take_a_number::PORTED => AbilityKind::TakeANumber,
             "magnet" if magnet::PORTED => AbilityKind::Magnet,
             "shredder" if shredder::PORTED => AbilityKind::Shredder,
+            "mind_glass" if mind_glass::PORTED => AbilityKind::MindGlass,
+            "wrong_door" if wrong_door::PORTED => AbilityKind::WrongDoor,
+            "full_house" if full_house::PORTED => AbilityKind::FullHouse,
             other => AbilityKind::Unsupported(other.to_string()),
         }
     }
@@ -943,6 +964,9 @@ impl AbilityKind {
             AbilityKind::TakeANumber => take_a_number::REQUIRED,
             AbilityKind::Magnet => magnet::REQUIRED,
             AbilityKind::Shredder => shredder::REQUIRED,
+            AbilityKind::MindGlass => mind_glass::REQUIRED,
+            AbilityKind::WrongDoor => wrong_door::REQUIRED,
+            AbilityKind::FullHouse => full_house::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1061,6 +1085,9 @@ impl AbilityKind {
             AbilityKind::TakeANumber => take_a_number::ALLOWED,
             AbilityKind::Magnet => magnet::ALLOWED,
             AbilityKind::Shredder => shredder::ALLOWED,
+            AbilityKind::MindGlass => mind_glass::ALLOWED,
+            AbilityKind::WrongDoor => wrong_door::ALLOWED,
+            AbilityKind::FullHouse => full_house::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1185,6 +1212,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::TakeANumber => AbilitySettings::TakeANumber(take_a_number::parse(e, prefix, ab)?),
         AbilityKind::Magnet => AbilitySettings::Magnet(magnet::parse(e, prefix, ab)?),
         AbilityKind::Shredder => AbilitySettings::Shredder(shredder::parse(e, prefix, ab)?),
+        AbilityKind::MindGlass => AbilitySettings::MindGlass(mind_glass::parse(e, prefix, ab)?),
+        AbilityKind::WrongDoor => AbilitySettings::WrongDoor(wrong_door::parse(e, prefix, ab)?),
+        AbilityKind::FullHouse => AbilitySettings::FullHouse(full_house::parse(e, prefix, ab)?),
     })
 }
 
@@ -1302,6 +1332,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::TakeANumber => take_a_number::check(e, prefix, ab),
         AbilityKind::Magnet => magnet::check(e, prefix, ab),
         AbilityKind::Shredder => shredder::check(e, prefix, ab),
+        AbilityKind::MindGlass => mind_glass::check(e, prefix, ab),
+        AbilityKind::WrongDoor => wrong_door::check(e, prefix, ab),
+        AbilityKind::FullHouse => full_house::check(e, prefix, ab),
     }
 }
 

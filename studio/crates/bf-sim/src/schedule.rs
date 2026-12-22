@@ -484,6 +484,9 @@ impl Schedule {
                 if crate::brain::contralto::on(fight, k) {
                     crate::brain::contralto::beat(fight, k, self.kb);
                 }
+                if crate::brain::cimbasso::on(fight, k) {
+                    crate::brain::cimbasso::beat(fight, k, self.kb);
+                }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
                 } else if swallow::is(fight, k) {
@@ -847,6 +850,9 @@ impl Schedule {
             }
             if crate::brain::contralto::on(fight, k) {
                 crate::brain::contralto::step(fight, k, dt);
+            }
+            if crate::brain::cimbasso::on(fight, k) {
+                crate::brain::cimbasso::step(fight, k, dt);
             }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);

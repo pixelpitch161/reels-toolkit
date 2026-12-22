@@ -281,8 +281,8 @@ fn the_bassoons_keys_and_bellows_are_their_own_not_each_other() {
 // ACOUSTIC, ELECTRIC, BASS GUITAR, UKULELE, HARP and MARIMBA play on Voice Engine 2 under Composed:
 // `engine2_built.rs`
 
-// OPHICLEIDE, BARITONE HORN and BASS SAX (stage 6f), ENGLISH HORN, SUB-CONTRABASS SAX, SOPRILLO SAX, BASS TRUMPET and
-// CONTRA-ALTO CLARINET play on Voice Engine 2 under Composed:
+// OPHICLEIDE, BARITONE HORN and BASS SAX (stage 6f), ENGLISH HORN, SUB-CONTRABASS SAX, SOPRILLO SAX, BASS TRUMPET,
+// CONTRA-ALTO CLARINET and CIMBASSO play on Voice Engine 2 under Composed:
 // `engine2_built.rs`
 
 // VOICE sings on Voice Engine 2's sung engine under Composed (a voice has no FluidR3 reference to come nearer to):
