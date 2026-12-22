@@ -247,6 +247,7 @@ mod tests {
             (Form::Drop, Own::None),
             "it fires as the drop it copied"
         );
+        assert_eq!(sp.name, "BASS DROP");
         assert_eq!(p.look, look_of("TURNTABLES"), "with the TURNTABLES' power");
         assert!(!p.marked.is_empty(), "its marked square");
         // the speaker falls onto the marked square before its push lands

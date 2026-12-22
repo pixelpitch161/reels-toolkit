@@ -374,6 +374,8 @@ impl Strike {
 /// A special as it fired.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fired {
+    /// Its name: of the special an IDENTITY CRISIS copied, not its own (empty when it is its own push twice).
+    pub name: &'static str,
     /// Its form.
     pub form: Form,
     /// Its rule of its own.
@@ -398,11 +400,12 @@ pub(super) fn fired(m: &Match, i: usize) -> Option<(Fired, usize)> {
         let k = kit(&m.fighters.get(f)?.name)?;
         k.specials.iter().find(|s| s.name == name)
     };
-    let own = special(who, name).map_or(Own::None, |s| s.own);
+    let (name, own) = special(who, name).map_or(("", Own::None), |s| (s.name, s.own));
     let level = *level;
     if own != Own::CopyLast {
         return Some((
             Fired {
+                name,
                 form: *form,
                 own,
                 level,
@@ -421,6 +424,7 @@ pub(super) fn fired(m: &Match, i: usize) -> Option<(Fired, usize)> {
     Some(match copied {
         Some((f, s)) => (
             Fired {
+                name: s.name,
                 form: s.form,
                 own: s.own,
                 level,
@@ -430,6 +434,7 @@ pub(super) fn fired(m: &Match, i: usize) -> Option<(Fired, usize)> {
         ),
         None => (
             Fired {
+                name: "",
                 form: Form::TwoPushes,
                 own: Own::None,
                 level,
