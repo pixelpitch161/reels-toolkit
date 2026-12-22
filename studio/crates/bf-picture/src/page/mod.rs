@@ -36,7 +36,7 @@
 //!
 //! - `hud`: the top bar, the beat dots, the damage numbers and the K.O. number.
 //! - `minimap`: the whole page small in a bottom corner, lit by the frame's own light, with the camera's view, while
-//!   the camera is zoomed in and nothing it frames is under the map.
+//!   the camera is zoomed in and nothing it frames, nor anything a turn puts on its own side, is under the map.
 //! - `skin`: how the screen's parts are drawn: the ink panels, the bars, the pills, the pips and the light round them.
 //! - `cards`: the line-up card the video opens on (its cover) and comes back to at the end, so the last frame meets
 //!   the first, and the winner card from the victory until then.
@@ -371,15 +371,16 @@ impl BarPicture {
     /// The page lit as it is at the picture's time `p`, through the camera `view`, with the cards' parts of the world
     /// at the video's time `card_t` (`None` for the page alone), with its draw log, drawn through the kit
     /// ([`world::draw`]), in this order: the bare paper, the bites scorched into it and the marks the specials left on
-    /// it, and over them the cover in relief (printed, bitten, written, being written now and the popped balls'
-    /// rests), lit by the picture's mood with the desk round it and the fresh bites' embers on it, all of it as dim as
-    /// a lights-out has the room; the balls popping, the popped balls' glass lying on the page and flying low over it,
-    /// and the line-up card's sheet while it shows; the kit's glass balls (those standing on the page, glowing as they
-    /// shoot, frosted while frozen and sunk while weakened, dimmed by a lights-out too but less; and the card's); the
-    /// glass flying higher than they stand; then what shines through a lights-out: the sight of each turn's special
-    /// still on the page (the turn now, and the one before while its shots end), what the balls wear over their glass,
-    /// and each such turn's target ring, its shots and its hits' sparks; Boxing's glows, bloom, grade, vignette (the
-    /// mood's) and scrim; over all, the special's banner.
+    /// it, and over them the cover in relief (printed, bitten, written, being written now and the popped balls' rests),
+    /// lit by the picture's mood with the desk round it, as dim as a lights-out has the room, and on it the fresh
+    /// bites' embers, which it does not dim; the balls popping, the popped balls' glass lying on the page and flying
+    /// low over it, and the line-up card's sheet while it shows; the kit's glass balls (those standing on the page,
+    /// glowing as they shoot, frosted while frozen and sunk while weakened, dimmed by a lights-out too but less; and
+    /// the card's); the glass flying higher than they stand; then the sight of each turn's special still on the page
+    /// (the turn now, and the one before while its shots end), what the balls wear over their glass, and each such
+    /// turn's target ring, its shots and its hits' sparks, whose light shines through a lights-out, while what is solid
+    /// of them (a cover's fog, a dome's glass, ice, a charge's glyph) is dimmed as the room or the balls are; Boxing's
+    /// glows, bloom, grade, vignette (the mood's) and scrim; over all, the special's banner.
     pub(crate) fn lit(&self, p: f64, card_t: Option<f64>, view: (f64, f64, f64)) -> Lit {
         let d = Draw { pic: self, p, view };
         let (mut img, balls) = world::draw(&lit::World::new(&d, card_t));

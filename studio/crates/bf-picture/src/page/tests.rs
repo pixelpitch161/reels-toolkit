@@ -2859,7 +2859,8 @@ fn the_map_clears_what_the_camera_frames() {
         }
         // and the map gives way to nothing else (R53): where it shows none of itself from a glide's end through the
         // holds and the punch after it, though the zoom would let it show, something the camera frames there is under
-        // it
+        // it, or something a turn puts on its own side
+        let own = super::look_tests::own_side(m, &keys);
         let mut i = 0;
         while i < keys.len() {
             let mut j = i + 1;
@@ -2871,8 +2872,9 @@ fn the_map_clears_what_the_camera_frames() {
             if fade.at(keys[i].t) == 0.0 && minimap::by_zoom(keys[i].z) > 0.0 {
                 given_way += 1;
                 assert!(
-                    (on.iter())
-                        .any(|&(key, b)| (i..j).contains(&key) && minimap::hides(keys[key].view(), at(b)[0], at(b)[1])),
+                    (on.iter().map(|&(key, b)| (key, at(b))))
+                        .chain(own.iter().map(|&(key, p, _)| (key, p)))
+                        .any(|(key, [x, y])| (i..j).contains(&key) && minimap::hides(keys[key].view(), x, y)),
                     "{}: the map gives way from {} s with nothing the camera frames under it",
                     name(m),
                     keys[i].t
