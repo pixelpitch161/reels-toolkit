@@ -55,11 +55,17 @@ mod tests {
         assert_eq!(super::drawn("TROMBONE"), "TROMBONE");
         assert_eq!(super::drawn("BARITONE HORN"), "BARITONE HORN");
     }
+
     #[test]
     fn the_longest_name_is_cut_short_on_the_hud_only() {
         assert_eq!(super::hud("CONTRA-ALTO CLARINET"), "CONTRA-ALTO CL.");
         assert_eq!(super::drawn("CONTRA-ALTO CLARINET"), "CONTRA-ALTO CLARINET");
         assert_eq!(super::hud("HORN"), "FRENCH HORN");
         assert_eq!(super::hud("SUB-CONTRABASS SAX"), "SUB-CONTRABASS SAX");
+    }
+
+    #[test]
+    fn the_voice_is_drawn_as_the_mic() {
+        assert_eq!(super::drawn("VOICE"), "MIC");
     }
 }
