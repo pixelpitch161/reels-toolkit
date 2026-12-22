@@ -495,16 +495,17 @@ static ALTO_CLARINET: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Growl), Way::Scoop(-240.0), Way::Fall(-480.0)],
     restrike: 0.65,
     reads: Reads {
-        plain_hits: &["whack"],
-        lights: &["whump"],
-        // it plays its own figures in its specials: the written line rests
-        moves: &[("MUSICAL CHAIRS", 3.2), ("CHAIR REACTION", 3.6), ("FIRST CHAIR", 4.8)],
+        plain_hits: &["whack", "plop", "snap", "castors", "footrest", "sofa"],
+        lights: &["ac_wind"],
+        // its specials are tunes of their own (the written line rests from the first note of each to its last), and
+        // begin a while after they are called
+        moves: &[("MUSICAL CHAIRS", 0.3), ("CHAIR REACTION", 0.3), ("FIRST CHAIR", 0.3)],
         sounds: &[],
         beats: &[
-            ("ac_plop", 1.6),
-            ("ac_music", 7.5),
-            ("ac_row", 8.5),
-            ("ac_giant", 11.5),
+            ("ac_plop", 0.5),
+            ("ac_music", 5.0),
+            ("ac_tip", 1.0),
+            ("ac_giant", 8.0),
         ],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],

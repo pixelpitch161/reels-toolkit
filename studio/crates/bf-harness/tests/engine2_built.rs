@@ -929,7 +929,7 @@ fn repeats_differ_and_the_same_note_is_the_same() {
 }
 
 /// The stage 6f fighters: the pick's code, the fighter, its register (the roster's).
-const NEW: [(&str, &str, (i32, i32)); 7] = [
+const NEW: [(&str, &str, (i32, i32)); 8] = [
     ("Op1", "OPHICLEIDE", (36, 67)),
     ("Bh1", "BARITONE HORN", (43, 70)),
     ("Bx1", "BASS SAX", (32, 58)),
@@ -937,6 +937,7 @@ const NEW: [(&str, &str, (i32, i32)); 7] = [
     ("Sx1", "SUB-CONTRABASS SAX", (20, 46)),
     ("So1", "SOPRILLO SAX", (68, 94)),
     ("Bt1", "BASS TRUMPET", (40, 70)),
+    ("Acl1", "ALTO CLARINET", (43, 72)),
 ];
 
 #[test]
@@ -950,6 +951,7 @@ fn the_new_fighters_play_their_built_engines() {
                     "Eh1" => engine2::reed::ReedParts::EH1,
                     "Sx1" => engine2::reed::ReedParts::SX1,
                     "So1" => engine2::reed::ReedParts::SO1,
+                    "Acl1" => engine2::reed::ReedParts::ACL1,
                     _ => engine2::reed::ReedParts::BX1,
                 };
                 assert_eq!(*r, want, "{name}");

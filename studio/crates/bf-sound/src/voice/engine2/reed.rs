@@ -634,7 +634,7 @@ impl ReedParts {
     pub const ACL1: ReedParts = ReedParts {
         reed: &ALTO_CLARINET,
         drones: None,
-        vibrato: (0.0, 5.0, 0.3),
+        vibrato: (7.0, 4.8, 0.35),
     };
     /// Bc1, the bass clarinet: deep and woody.
     pub const BC1: ReedParts = ReedParts {
