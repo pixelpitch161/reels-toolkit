@@ -115,6 +115,8 @@ pub enum Glyph {
     Drum,
     /// A lyric plate: two bars of words on it.
     Lyric,
+    /// A stage microphone, head down.
+    Mic,
 }
 
 /// What a shot leaves behind it as it flies.
@@ -300,6 +302,12 @@ pub(crate) fn trap_glyph(special: &str) -> Option<Glyph> {
         "SUSTAIN" => Glyph::Beamed,
         _ => return None,
     })
+}
+
+/// What a crash special drops, by its name, where its words name a thing that is not its fighter's shot: the Voice's
+/// microphone. `None` for any other: it drops its fighter's own shot.
+pub(crate) fn crash_glyph(special: &str) -> Option<Glyph> {
+    (special == "MIC DROP").then_some(Glyph::Mic)
 }
 
 /// What a part of a glyph is painted in.
@@ -709,6 +717,17 @@ fn parts(g: Glyph) -> &'static [Part] {
             Line([-0.6, -0.24], [0.6, -0.24], 0.18, Ink),
             Line([-0.6, 0.24], [0.1, 0.24], 0.18, Ink),
         ],
+        Glyph::Mic => &[
+            Poly(&[[-0.16, -1.0], [0.16, -1.0], [0.28, 0.0], [-0.28, 0.0]], Body),
+            Line([0.0, -0.66], [0.0, -0.4], 0.12, Ink),
+            Line([-0.3, 0.02], [0.3, 0.02], 0.08, Ink),
+            Oval([0.0, 0.54], 0.46, 0.46, 0.0, Body),
+            Line([-0.38, 0.15], [0.38, 0.15], 0.16, Body),
+            Line([-0.3, 0.66], [0.12, 0.34], 0.06, Ink),
+            Line([-0.12, 0.88], [0.34, 0.52], 0.06, Ink),
+            Line([-0.12, 0.34], [0.3, 0.66], 0.06, Ink),
+            Line([-0.34, 0.52], [0.12, 0.88], 0.06, Ink),
+        ],
     }
 }
 
@@ -847,14 +866,6 @@ fn ink_edge<S: px::Surface + ?Sized>(img: &mut S, pts: &[(f64, f64)], a: f64) {
 pub(crate) fn ink_ring(img: &mut Rgb8, c: (f64, f64), r: f64, w: f64, col: V3, a: f64) {
     px::ring(img, c, r, w + 2.0, INK_COL, a);
     px::ring(img, c, r, w, col, a);
-}
-
-/// An arc of radius `r` and width `w` from the angle `a0` to `a1` (radians, clockwise from the right) in `col`, with
-/// an ink edge.
-#[allow(clippy::too_many_arguments)] // the arc's own numbers
-pub(crate) fn ink_arc(img: &mut Rgb8, c: (f64, f64), r: f64, w: f64, a0: f64, a1: f64, col: V3, a: f64) {
-    px::arc(img, c, r, w + 2.0, a0, a1, INK_COL, a);
-    px::arc(img, c, r, w, a0, a1, col, a);
 }
 
 /// A line's two ends on the screen.
@@ -1247,7 +1258,7 @@ mod tests {
     }
 
     /// Every glyph, each once.
-    const ALL: [Glyph; 40] = {
+    const ALL: [Glyph; 41] = {
         use Glyph as G;
         [
             G::NoteHead,
@@ -1290,6 +1301,7 @@ mod tests {
             G::Strings,
             G::Drum,
             G::Lyric,
+            G::Mic,
         ]
     };
 

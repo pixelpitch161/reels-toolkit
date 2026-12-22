@@ -11,11 +11,12 @@
 //!   side lights); the balls (each standing on the page, [`balls::glass`], then the line-up card's,
 //!   [`Cards::glass`](super::cards::Cards::glass)); no surfaces, solids or people (the page is the backdrop), and no
 //!   lens or beam. The kit draws it with the page's stages as its hooks ([`BarWorld`]):
-//!   - `backdrop`: the lit page ([`World::backdrop`]), the balls popping on it ([`balls::pops`]) and, while the
-//!     line-up card shows, its sheet; the depth is left far;
-//!   - `over_world`: a lights-out's dark on the balls the kit drew standing on the page ([`glass_lamp`]), then
-//!     what is drawn over them in light ([`World::over_world`]: each turn's sight, what the balls wear, each turn's
-//!     target ring, its shots and its hits' sparks); the line-up card's sheet covers them as much as it shows;
+//!   - `backdrop`: the lit page ([`World::backdrop`]), the balls popping on it ([`balls::pops`]), the popped balls'
+//!     glass on it ([`shatter::lying`]) and, while the line-up card shows, its sheet; the depth is left far;
+//!   - `over_world`: a lights-out's dark on the balls the kit drew standing on the page ([`glass_lamp`]), the glass
+//!     flying over them ([`shatter::flying`]), then what is drawn over them in light ([`World::over_world`]: each
+//!     turn's sight, what the balls wear, each turn's target ring, its shots and its hits' sparks); the line-up card's
+//!     sheet covers them as much as it shows;
 //!   - `glows`: [`World::glows`], as the world made them (each already as strong as the mood's `glow_k` makes it);
 //!   - `after_grade`: the mood's vignette in place of the kit's, each pixel times the mood's over the kit's.
 //!
@@ -26,7 +27,7 @@ use bf_core::dmath;
 
 use super::cards::CARD_Y;
 use super::lit::{World, glass_lamp};
-use super::{ShownBall, balls};
+use super::{ShownBall, balls, shatter};
 use crate::boxlook::{CrowdNow, Drawn, DrawnBall, FloorSpec, Frame, Hooks, KitOptions, Pic, PostNow, Shot, View};
 use crate::config::W;
 use crate::img::{Img, Rgb8};
@@ -133,26 +134,32 @@ struct BarWorld<'w, 'a> {
 }
 
 impl Hooks for BarWorld<'_, '_> {
-    /// The lit page, the balls popping on it and the line-up card's sheet while the card shows: the last two drawn on
-    /// the lit page's bytes (it holds whole steps of 5, and the kit cuts the backdrop to bytes after it).
+    /// The lit page, the balls popping on it, the popped balls' glass and the line-up card's sheet while the card
+    /// shows. The pops and the sheet are drawn on bytes, as the page holds whole steps of 5 and the kit cuts the
+    /// backdrop to bytes after it.
     fn backdrop(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View) {
         let (w, d) = (self.w, self.w.d);
         w.backdrop(arr);
         let mut img = bytes(arr);
         balls::pops(&mut img, d);
-        if let Some(t) = w.card_t {
-            d.pic.screen.cards.sheet(&mut img, d.pic, t);
-        }
         floats(&img, arr);
+        shatter::lying(arr, w);
+        if let Some(t) = w.card_t {
+            let mut img = bytes(arr);
+            d.pic.screen.cards.sheet(&mut img, d.pic, t);
+            floats(&img, arr);
+        }
     }
 
-    /// Over the balls the kit drew: a lights-out's dark on those standing on the page ([`dim_balls`]), then what the
-    /// world draws over them in light ([`World::over_world`]: the sights, what the balls wear, the target rings, the
-    /// shots and the hits' sparks). The line-up card's sheet covers them all as much as it shows.
+    /// Over the balls the kit drew: a lights-out's dark on those standing on the page ([`dim_balls`]), the glass flying
+    /// over them ([`shatter::flying`]), then what the world draws over them in light ([`World::over_world`]: the
+    /// sights, what the balls wear, the target rings, the shots and the hits' sparks). The line-up card's sheet covers
+    /// them all as much as it shows.
     fn over_world(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View, drawn: &[DrawnBall]) {
         let w = self.w;
         let before = (self.sheet > 0.0).then(|| arr.clone());
         dim_balls(arr, drawn, w.balls.len(), glass_lamp(w.dim));
+        shatter::flying(arr, w);
         w.over_world(arr);
         if let Some(before) = before {
             let a = self.sheet as f32;

@@ -1348,8 +1348,9 @@ const LIT_BURN_OVER_INK: f64 = 20.0;
 /// scorched an eighth on, at its turn's end, at each later aim and at the video's end, in the page's colours before
 /// light ([`page_layer`]): in the scorch's family ([`scorch_family`]), never the ink. On the page more than 6 units
 /// outside the edge of every bite landing with it, nothing changes as it bites. Each away from the balls, where the
-/// rests stand in ink. At the video's end the lit frame shows the scorch there, away from the marks too: far lighter
-/// than the ink still standing round it, darker and browner than the bare paper near it.
+/// rests stand in ink. At the video's end the lit frame (without the popped balls' glass, which may lie over a hole)
+/// shows the scorch there, away from the marks too: far lighter than the ink still standing round it, darker and browner
+/// than the bare paper near it.
 #[test]
 fn a_bite_leaves_a_scorched_hole() {
     let (mut seen, mut lit, mut beyond) = (0, 0, 0);
@@ -1357,7 +1358,8 @@ fn a_bite_leaves_a_scorched_hole() {
     // the least margins the lit frames keep: over the ink, under the paper, browner than the paper
     let mut least = [f64::INFINITY; 3];
     for (n, m) in MATCHES.iter().enumerate() {
-        let pic = picture(n);
+        let mut pic = picture(n);
+        pic.scene.shatters.clear();
         let end = picture_time(m, (pic.nf() - 1) as f64 / f64::from(FPS));
         let eighth = m.clock.bar / 8.0;
         let written: Vec<&bf_barfight::Write> = m.turns.iter().flat_map(|turn| &turn.writes).collect();

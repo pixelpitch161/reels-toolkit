@@ -1,9 +1,9 @@
 //! The balls on the page (design 5.1, 5.5, 6.2): each a glass ball the kit draws ([`glass`]: Boxing's ball with the
 //! fighter's instrument in it) at its radius through the zoom, never under [`FLOOR_R`] pixels round (a wide view still
 //! shows its instrument; ruling R66), floating over the page with its shadow under it ([`super::lit`]); the target ring
-//! closing in on the aim, a cream ring of light with four ticks and a glow ([`ring`]); a pop (the ball's ring shatters
-//! in eight shards over half a beat as a quarter rest inks in at its spot, [`pops`]; from then the rest stands there in
-//! the cover's relief, [`super::relief`]); and what happened to a ball besides damage, while it lasts. The kit's glass
+//! closing in on the aim, a cream ring of light with four ticks and a glow ([`ring`]); a pop (a quarter rest inks in at
+//! the ball's spot over half a beat, [`pops`], and from then stands there in the cover's relief, [`super::relief`]; the
+//! ball's glass is [`super::shatter`]'s); and what happened to a ball besides damage, while it lasts. The kit's glass
 //! wears the ball's turn and two of its states ([`glass`]): it glows while it shoots, from its aim to an eighth after
 //! its one ([`shooting`]), as dim as a lights-out has the room ([`super::lit::lamp`]), and lights the page round it
 //! then ([`shooters`]); it is tinted ice blue while it is frozen, until its skipped turn; and it sinks into the page
@@ -323,8 +323,8 @@ pub(crate) fn shooters(d: &Draw, standing: &[PageBall], emitters: &mut Vec<Emitt
 }
 
 /// The balls popping at the picture's time, drawn on the page under the balls still standing: where one popped (and
-/// stands on the page, [`super::cards::on_page`]), its ring's shards fly for half a beat as its rest inks in; from then
-/// the relief stands the rest, as big as the page makes it.
+/// stands on the page, [`super::cards::on_page`]), its rest inks in over half a beat; from then the relief stands the
+/// rest, as big as the page makes it. (Its glass is [`super::shatter`]'s.)
 pub(crate) fn pops(img: &mut Rgb8, d: &Draw) {
     let (m, p, z) = (d.m(), d.p, d.z());
     let lives = &d.pic.scene.lives;
@@ -340,7 +340,6 @@ pub(crate) fn pops(img: &mut Rgb8, d: &Draw) {
         if u < 1.0 {
             let c = d.at(ball.x, ball.y);
             rest(img, c, BALL_R * z, u);
-            shards(img, c, drawn_r(z), d.color(ball.side), u);
         }
     }
 }
@@ -348,21 +347,6 @@ pub(crate) fn pops(img: &mut Rgb8, d: &Draw) {
 /// A quarter rest inking in at a popped ball's spot `c` (its radius `r` on the screen), in ink at strength `a`.
 fn rest(img: &mut Rgb8, c: (f64, f64), r: f64, a: f64) {
     looks::draw_glyph(img, Glyph::Rest, Pose::at(c, 0.8 * r), INK_COL, a);
-}
-
-/// A ring of radius `r` round `c` shattered: its eight shards flying out and turning as `u` runs from 0 to 1, in
-/// `col` with an ink edge, fading.
-fn shards(img: &mut Rgb8, c: (f64, f64), r: f64, col: V3, u: f64) {
-    let w = (0.22 * r).max(2.0);
-    let piece = dmath::TAU / 8.0;
-    for k in 0..8 {
-        let (a0, a1) = (f64::from(k) * piece + 0.08, f64::from(k + 1) * piece - 0.08);
-        let mid = (a0 + a1) / 2.0;
-        let turn = if k % 2 == 0 { 0.5 } else { -0.5 } * u;
-        let out = 1.1 * r * u;
-        let at = (c.0 + out * dmath::cos(mid), c.1 + out * dmath::sin(mid));
-        looks::ink_arc(img, at, r - w / 2.0, w, a0 + turn, a1 + turn, col, 1.0 - u);
-    }
 }
 
 /// What the balls standing on the page (`standing`) wear over the kit's glass at the picture's time, drawn over `arr`:

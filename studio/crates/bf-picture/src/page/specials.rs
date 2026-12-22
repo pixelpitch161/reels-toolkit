@@ -10,14 +10,14 @@
 //!   core from the shooter to its head, the fighter's glyph there; a wave a band of light sweeping the enemy side from
 //!   the middle line, its crest white, reaching each ball on its hit, lights strung down it; a big ring three such
 //!   waves going out in rings from where it lands, lights riding the first; a crash its spot lit through the aim bar, a
-//!   cross of light, then the fighter's shot, big, falling onto it with its trail behind it, and on the one sparks and
-//!   rings of light going out to its splash; every ball the fighter's shot falling onto each ball, a ring of light
-//!   closing on it; a freeze a ring of cold light and crystals of ice flying off each ball it froze; a cover a bank of
-//!   fog in the air over each wall it writes, lit as the page is, which then rises in the relief
-//!   ([`super::relief`]); a shield a dome of glass drawn up round each ball of its side by a hoop of light, and a flash
-//!   on the one; a trap a ring of light snapping shut on each ball it caught. A giant's (bigger, and its crack), a
-//!   fan's and a swarm's shots, a chain's links and the rest's are their shots' ([`super::shots`]); what a shield, a
-//!   trap, a freeze and a shrink leave on a ball is the ball's ([`super::balls`]).
+//!   cross of light, then the fighter's shot (the Voice's MIC DROP a microphone), big, falling onto it with its trail
+//!   behind it, and on the one sparks and rings of light going out to its splash; every ball the fighter's shot falling
+//!   onto each ball, a ring of light closing on it; a freeze a ring of cold light and crystals of ice flying off each
+//!   ball it froze; a cover a bank of fog in the air over each wall it writes, lit as the page is, which then rises in
+//!   the relief ([`super::relief`]); a shield a dome of glass drawn up round each ball of its side by a hoop of light,
+//!   and a flash on the one; a trap a ring of light snapping shut on each ball it caught. A giant's (bigger, and its
+//!   crack), a fan's and a swarm's shots, a chain's links and the rest's are their shots' ([`super::shots`]); what a
+//!   shield, a trap, a freeze and a shrink leave on a ball is the ball's ([`super::balls`]).
 //! - A shield and a cover bring something to their own side and fire their fighter's shot as well, and the follow cam
 //!   goes with the shot: from the one on it mostly has their side out of its frame. So their domes and their fog come
 //!   in through the aim bar, while it still has them in it ([`comes`]).
@@ -42,7 +42,7 @@ use super::looks::{self, ICE, INK_COL, WHITE_HOT, capsule, light_ring, shine};
 use super::shots::{
     CLEAR, SPIKE_SIZE, Settled, THIN, TRAIL_BACK, form_of, head, head_px, light_trail, span, sparks, trick_of,
 };
-use super::{Draw, INK, lengths, point_along, way_flown};
+use super::{Draw, INK, ShotLook, lengths, point_along, way_flown};
 use crate::bold::px;
 use crate::camera::V3;
 use crate::config::{BAYER, H, SAFE, W, ease};
@@ -277,7 +277,7 @@ pub(crate) fn lights(d: &Draw, k: usize, heads: &mut Vec<Emitter>, emitters: &mu
         }
         Some(Form::EveryBall) => {
             for (_, fall) in drops_now(d, turn) {
-                let ((x, y), _) = fall.head(d, turn.side);
+                let ((x, y), _) = fall.head(d, d.pic.scene.looks[turn.side.index()]);
                 heads.push(light(x, y, HB, 0.3 * fall.u, 0.05 * fall.u, 45.0));
             }
         }
@@ -286,7 +286,7 @@ pub(crate) fn lights(d: &Draw, k: usize, heads: &mut Vec<Emitter>, emitters: &mu
                 return;
             };
             if let Some(fall) = crash_fall(d, turn, (x, y)) {
-                let ((x, y), _) = fall.head(d, turn.side);
+                let ((x, y), _) = fall.head(d, crash_look(d, turn));
                 heads.push(light(x, y, HB, 0.35 * fall.u, 0.08 * fall.u, 60.0));
             }
             let age = d.p - turn.t_one;
@@ -520,10 +520,10 @@ impl Fall {
         })
     }
 
-    /// The middle of its glyph (a page point), the side `side`'s fighter's, and how big that is drawn (pixels,
+    /// The middle of its glyph (a page point), for a shot that looks like `look`, and how big that is drawn (pixels,
     /// [`head_px`]). Its foot lands on the point, not its middle, so it stands clear over what it hits until it does.
-    fn head(&self, d: &Draw, side: Side) -> ((f64, f64), f64) {
-        let size = head_px(d.pic.scene.looks[side.index()].size * self.k, d.z());
+    fn head(&self, d: &Draw, look: ShotLook) -> ((f64, f64), f64) {
+        let size = head_px(look.size * self.k, d.z());
         ((self.to.0, self.to.1 - self.above - size / d.z()), size)
     }
 }
@@ -533,12 +533,12 @@ fn top_of(d: &Draw, (x, y): (f64, f64)) -> (f64, f64) {
     (x, y - drawn_r(d.z()) / d.z())
 }
 
-/// A falling shot `fall` of the side `side`'s fighter in light, coming in over the first quarter of its way: its head
-/// as a shot's is drawn ([`head`]), pointing down, and behind it the last [`TAIL`] of its own trail, ending and
-/// thinning as a shot's does, its marks still as it falls past them ([`light_trail`]).
-fn falling(arr: &mut Img<f32>, d: &Draw, side: Side, fall: &Fall, col: V3) {
-    let (look, z) = (d.pic.scene.looks[side.index()], d.z());
-    let ((x, y), size) = fall.head(d, side);
+/// A falling shot `fall` that looks like `look` in light, coming in over the first quarter of its way: its head as a
+/// shot's is drawn ([`head`]), pointing down, and behind it the last [`TAIL`] of its own trail, ending and thinning as
+/// a shot's does, its marks still as it falls past them ([`light_trail`]).
+fn falling(arr: &mut Img<f32>, d: &Draw, look: ShotLook, fall: &Fall, col: V3) {
+    let z = d.z();
+    let ((x, y), size) = fall.head(d, look);
     let (c, a) = (d.at(x, y), ease(4.0 * fall.u));
     // screen pixels a trail unit
     let unit = look.size * fall.k.min(TAIL.1) / SPIKE_SIZE * z;
@@ -572,7 +572,7 @@ fn drops(arr: &mut Img<f32>, d: &Draw, turn: &Turn, col: V3) {
         let (c, rad) = (d.at(ball.0, ball.1), r * (2.4 - 1.3 * fall.u));
         light_ring(arr, c, rad, (0.07 * r).max(0.9), col, 0.8 * fall.u);
         light_ring(arr, c, rad, (0.03 * r).max(0.5), WHITE_HOT, 0.6 * fall.u);
-        falling(arr, d, turn.side, &fall, col);
+        falling(arr, d, d.pic.scene.looks[turn.side.index()], &fall, col);
     }
 }
 
@@ -592,10 +592,26 @@ fn crash_fall(d: &Draw, turn: &Turn, (x, y): (f64, f64)) -> Option<Fall> {
     Fall::at(d.p, turn.t_one, d.bar() / 8.0, to, CRASH)
 }
 
+/// What a crash drops: a thing of its own where its words name one ([`looks::crash_glyph`]: the Voice's MIC DROP a
+/// microphone), as big as its fighter's shot, upright and with the shot's trail; else the shot itself.
+fn crash_look(d: &Draw, turn: &Turn) -> ShotLook {
+    let shot = d.pic.scene.looks[turn.side.index()];
+    let own = match &turn.play {
+        Play::Special { name, .. } => looks::crash_glyph(name),
+        _ => None,
+    };
+    own.map_or(shot, |glyph| ShotLook {
+        glyph,
+        spin: 0.0,
+        ..shot
+    })
+}
+
 /// A crash in light ([`crash_spot`]): through the aim bar its spot marked with a cross of light (the fighter's colour
-/// round a white-hot core) in a ring of light, pulsing on the beat; over the two eighths before the one the fighter's
-/// shot, big, falling onto it ([`crash_fall`], [`falling`]), the cross going out as it nears; on the one sparks flying
-/// out over the splash ([`sparks`]) and two rings of light going out to its reach ([`swell`]), an eighth apart.
+/// round a white-hot core) in a ring of light, pulsing on the beat; over the two eighths before the one what it drops
+/// ([`crash_look`]), big, falling onto it ([`crash_fall`], [`falling`]), the cross going out as it nears; on the one
+/// sparks flying out over the splash ([`sparks`]) and two rings of light going out to its reach ([`swell`]), an eighth
+/// apart.
 fn crash(arr: &mut Img<f32>, d: &Draw, turn: &Turn, col: V3) {
     let Some((x, y, reach)) = crash_spot(turn) else {
         return;
@@ -617,7 +633,7 @@ fn crash(arr: &mut Img<f32>, d: &Draw, turn: &Turn, col: V3) {
         light_ring(arr, c, 1.6 * k, (0.12 * k).max(0.8), col, 0.5 * a);
     }
     if let Some(fall) = fall {
-        falling(arr, d, turn.side, &fall, col);
+        falling(arr, d, crash_look(d, turn), &fall, col);
     }
     let age = p - turn.t_one;
     let seed = d.m().seed ^ u64::from(turn.n).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xC2A5;
