@@ -80,3 +80,14 @@ strips of itself; they slap together (110), one upside down, stay so for two bea
 right rope with the fighter stuck halfway (the ring was empty at the climax); the box over the enemy and a flight instead
 of a drag; the label on the stamp's block (a number printed under a ball is not seen); wet ink; one refused attack, not
 two bars; the body; PULLED INTO A MEETING (was MANDATORY MEETING) and NO PAPERCLIPS (was SHREDDER).
+
+## Where the build differs
+
+- The chain's links are 0.95 of a ring unit long, so four clips can be read apart. While the ball sits on the chain the
+  enemy is told to run away from it, so the chain goes tight in most rounds. The slam goes towards the camera whenever
+  there is room, so it is seen. FILED! is written under a slam.
+- An enemy that comes closer than 1.5 units and wrestles it while it sits (a grab, a hold) is held off at one clip's
+  length and thrown over the same way: without this the grabbers broke nearly every sit and the fights did not end.
+- It is frail (every hit on it counts 1.65 times) and its hits count 1.7 times the design's, for about two wins in three.
+- The award writes CONTRA-WHAT? on a note clipped to the frame, not on the plate; the pink slip reads FIRED; the VS card
+  has the note AKA THE PAPERCLIP. The HUD writes CONTRA-ALTO CL., as the whole name ran into the health number.

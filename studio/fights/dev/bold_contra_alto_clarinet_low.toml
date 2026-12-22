@@ -2,10 +2,10 @@ format = 2
 app_version = "0.1.0"
 fighters = ["CONTRA-ALTO CLARINET", "VIOLIN"]
 arena = "ring"
-handicap = [0.6, 1.0]
+handicap = [0.4, 1.0]
 dmg_scale = 1.0
 tempo_bpm = 140.0
-seed = 4
+seed = 3
 
 [pair_rules]
 rework = 2

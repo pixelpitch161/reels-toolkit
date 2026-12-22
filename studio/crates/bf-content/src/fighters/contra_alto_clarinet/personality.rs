@@ -9,7 +9,7 @@ const fn s(deg: i8, len: u8) -> Step {
 
 /// CONTRA-ALTO CLARINET's personality.
 pub static PERSONALITY: Personality = Personality {
-    home: 31, // G1, the bottom of the instrument
+    home: 30, // G flat 1, its lowest key, so the tube's seventh harmonic is its top note
     scale: [0, 2, 4, 5, 7, 9, 10],
     register: (30, 64),
     rhythms: &[

@@ -504,9 +504,9 @@ static BASS_CLARINET: Idiom = Idiom {
     aside: &[SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
 };
 
-/// The contra-alto: a bass player with a dry tongue. It slaps its short notes from the start (its lowest notes are heard
-/// by their pop), walks the bass line under the other fighter's tune, and rests where its specials play for laughs: the
-/// quiet before the magnet drags it in, and the jammed shredder.
+/// The contra-alto: a bass player with a dry tongue. It slaps its short notes once the fight has warmed up (its lowest
+/// notes are heard by their pop), walks the bass line under the other fighter's tune, and rests where its specials play
+/// for laughs: the quiet before the magnet drags it in, and the jammed shredder.
 static CONTRA_ALTO_CLARINET: Idiom = Idiom {
     name: "CONTRA-ALTO CLARINET",
     tune: (36, 54),
@@ -517,7 +517,6 @@ static CONTRA_ALTO_CLARINET: Idiom = Idiom {
     fastest: 0.115,
     breath: Some(2.0),
     light: &[
-        on(Way::Tech(Slap), Short),
         on(Way::Slur, Joined),
         on(Way::Swell, LongBacking),
         on(Way::Tongue(SoftTongue), Fits::Backing),
@@ -526,6 +525,7 @@ static CONTRA_ALTO_CLARINET: Idiom = Idiom {
         only(Way::Tech(Subtone), LongBacking),
     ],
     middle: &[
+        on(Way::Tech(Slap), Short),
         on(Way::Scoop(-150.0), Peak),
         on(Way::Fall(-330.0), PhraseEnd),
         on(Way::Doit(200.0), PhraseEnd),
