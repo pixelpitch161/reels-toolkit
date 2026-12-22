@@ -210,8 +210,9 @@ fn before(fx: &mut Fx, w: &Wave, col: V3, k: f64) {
             a * w.rise * k,
         );
     }
-    for (_, l) in w.rank(4) {
-        fx.lit(up(w.point(w.gone + 60.0, l), 110.0), col, 1.1 * w.rise * k, 120.0);
+    // (two wide ones: each light is worked out for the whole picture, and is most of what a wave costs)
+    for (_, l) in w.rank(2) {
+        fx.lit(up(w.point(w.gone + 60.0, l), 120.0), col, 1.35 * w.rise * k, 200.0);
     }
 }
 
@@ -1326,7 +1327,11 @@ fn beast(fx: &mut Fx, w: &Wave, l: f64, high: f64) {
         ),
         0.05 * dmath::sin(step * dmath::PI),
     );
-    let k = 1.1 * w.rise;
+    // (it grows out of the boards, and goes over the edge as big as it is)
+    let k = 1.1 * if w.age > 0.0 { 0.7 + 0.3 * w.rise } else { w.rise };
+    if w.rise < 0.25 && w.age > 0.0 {
+        return;
+    }
     let p = |x: f64, y: f64| (x * k * flip, y * k);
     let flap = 5.0 * dmath::sin(w.t * 13.0);
     let mut e = Tool::new(place);
