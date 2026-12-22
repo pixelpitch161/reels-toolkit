@@ -256,8 +256,8 @@ impl DivePicture {
         self.floor.draw(&mut sheet, tp, &self.fighters, colors, rings);
         let marked = sheet.clone();
         let mut struck = self.powers.draw(&mut sheet, tp, &self.fighters, colors, rings);
-        for (at, r) in (0..self.m.fighters.len()).filter_map(|f| self.fighters.ball(f, tp)) {
-            sheet.put_back(&marked, at, r * fighters::RING.0 - 1.5, r * fighters::RING.1 + 1.5);
+        for at in self.ringed(tp) {
+            sheet.put_back(&marked, at, Geo::BALL_R * fighters::RING.1 + 1.5);
         }
         for q in self.floor.open(tp) {
             sheet.put_back_square(&marked, (f64::from(q.c) * Geo::SQ, f64::from(q.r) * Geo::SQ));
@@ -268,6 +268,14 @@ impl DivePicture {
         self.floor.draw_stickies(&mut fx, tp, &self.fighters, rings);
         struck.join(fx.out);
         (sheet, struck)
+    }
+
+    /// The floor points round which the fighters' rings lie at `tp`: one who falls off the stage has none.
+    fn ringed(&self, tp: f64) -> impl Iterator<Item = (f64, f64)> + '_ {
+        let fs = &self.fighters;
+        (0..self.m.fighters.len())
+            .filter(move |&f| fs.pose(f, tp).is_some_and(|p| p.fall.is_none() && p.lift >= 0.0))
+            .filter_map(move |f| Some(fs.ball(f, tp)?.0))
     }
 
     /// The world through the camera: the place, the stage, the walls, the crowd and the balls.
@@ -2195,8 +2203,8 @@ pub(super) mod tests {
                 let (with, _) = pic.sheet(&now);
                 let mut bare = marked(&pic, &now);
                 pic.fighters.draw_rings(&mut bare, now.tp, &pic.rings);
-                for ((x, y), r) in (0..m.fighters.len()).filter_map(|f| pic.fighters.ball(f, now.tp)) {
-                    let mid = r * (fighters::RING.0 + fighters::RING.1) / 2.0;
+                for (x, y) in pic.ringed(now.tp) {
+                    let mid = Geo::BALL_R * fighters::ring_mid();
                     for a in 0..32 {
                         let a = f64::from(a) * dmath::TAU / 32.0;
                         let p = (x + mid * dmath::cos(a), y + mid * dmath::sin(a));

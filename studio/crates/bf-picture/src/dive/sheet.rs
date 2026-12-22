@@ -188,13 +188,18 @@ impl Sheet {
         px::poly(&mut Set(&mut self.gloss, set), pts, [0.0; 3], 1.0);
     }
 
-    /// Puts the band from `r0` to `r1` out round floor point `at` back as `from` has it: a fighter's ring lies there, and
-    /// what a strike painted over it is taken off before the ring is drawn.
-    pub(super) fn put_back(&mut self, from: &Sheet, at: (f64, f64), r0: f64, r1: f64) {
-        self.copy(from, (at.0 - r1, at.1 - r1), (at.0 + r1, at.1 + r1), |x, y| {
+    /// Puts the round of radius `r` at floor point `at` back as `from` has it, but matte: a fighter stands there in its
+    /// ring, and what a strike painted or lit under it is taken off before the ring is drawn, and no light glints on it.
+    pub(super) fn put_back(&mut self, from: &Sheet, at: (f64, f64), r: f64) {
+        self.copy(from, (at.0 - r, at.1 - r), (at.0 + r, at.1 + r), |x, y| {
             let (dx, dy) = (x - at.0, y - at.1);
-            (r0 * r0..=r1 * r1).contains(&(dx * dx + dy * dy))
+            dx * dx + dy * dy <= r * r
         });
+        let rim: [(f64, f64); 32] = std::array::from_fn(|i| {
+            let a = dmath::TAU * i as f64 / 32.0;
+            (at.0 + r * dmath::cos(a), at.1 + r * dmath::sin(a))
+        });
+        self.gloss(&rim, 0.0, EXP_STEP);
     }
 
     /// Puts the floor square whose corner is `(x, y)` back as `from` has it: nothing lies on a hole.
