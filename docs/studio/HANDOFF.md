@@ -790,8 +790,8 @@ enemy, and whoever stands where the open window lands is safe. It has one form, 
   times (`FRAIL`). `ballfight pairs --only CIMBASSO --dmg 0.45 --seeds 12`: 60%, 2% without a K.O., the K.O. at 32 s
   on average. Of its houses about 60% hit, 8% spare, 16% miss and 16% are knocked over the wrong way. BASS DRUM,
   DRUMS, TUBA, TURNTABLES and VIOLIN beat it every time.
-- **The Classic sound lock** has the Cimbasso in BASS RECORDER v CIMBASSO. Its line in `classic-windows.txt` is the
-  Linux one until it has been rendered on the PC. The other fighters of Dec 22 move the last pairs as they are merged.
+- **The Classic sound lock** has the Cimbasso in BASS RECORDER v CIMBASSO (the Windows line was rendered on the PC).
+  The other fighters of Dec 22 move the last pairs as they are merged.
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
 
