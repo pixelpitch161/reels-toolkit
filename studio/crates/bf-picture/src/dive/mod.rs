@@ -1281,6 +1281,77 @@ pub(super) mod tests {
         assert!(seen > 40, "{seen} hit frames looked at");
     }
 
+    /// The mover's ring is its side's colour also as it strikes: across the ring's own width white is only the thin edge.
+    #[test]
+    fn a_strikers_ring_keeps_its_colour() {
+        let seen = std::sync::atomic::AtomicUsize::new(0);
+        on_threads(10, |i| {
+            let m = &matches()[i];
+            let pic = picture(m, art(m, 30));
+            for (who, strike) in pic.fighters.strike_times().into_iter().step_by(3) {
+                let f0 = (strike * 30.0).ceil() as usize;
+                for f in [f0, f0 + 2, f0 + 5] {
+                    let t = f as f64 / 30.0;
+                    let now = pic.now(t, [0.0; 3]);
+                    let stood = pic.fighters.pose(who, now.tp);
+                    let stood = stood.filter(|p| p.fall.is_none() && p.lift.abs() < 1.0);
+                    let (Some(_), Some((at, r))) = (stood, pic.fighters.ball3(who, now.tp)) else {
+                        continue;
+                    };
+                    if now.tp < strike - 1e-6 || t >= pic.cards.on_stage().1 || pic.rings[who] == [240.0; 3] {
+                        continue;
+                    }
+                    let others: Vec<_> = (0..m.fighters.len())
+                        .filter(|&o| o != who)
+                        .filter_map(|o| pic.fighters.ball3(o, now.tp))
+                        .map(|(c, r)| geo::on_screen(&now.view, c, r))
+                        .collect();
+                    let img = pic.world(&now, &pic.led(t));
+                    // the ring's near half, a line of pixels across its width at each of eleven places
+                    let (mut own, mut white, mut all) = (0, 0, 0);
+                    for k in 1..12 {
+                        let a = dmath::PI * f64::from(k) / 12.0;
+                        let on = |out: f64| {
+                            let (x, y) = (at.0 + r * out * dmath::cos(a), at.1 + r * out * dmath::sin(a));
+                            now.view.to_screen(x, y, 0.0)
+                        };
+                        let mut line: Vec<(usize, usize)> = (0..20)
+                            .map(|s| on(1.0 + 0.01 * f64::from(s)))
+                            .filter(|s| s.0 >= 1.0 && s.0 < 359.0 && s.1 >= 153.0 && s.1 < 639.0)
+                            .filter(|s| {
+                                let clear =
+                                    |&((x, y), r): &((f64, f64), f64)| dmath::hypot(s.0 - x, s.1 - y) > 1.15 * r + 2.0;
+                                others.iter().all(clear)
+                            })
+                            .map(|s| (s.0 as usize, s.1 as usize))
+                            .collect();
+                        line.dedup();
+                        for (x, y) in line {
+                            let p = v3([0, 1, 2].map(|c| img.px(x, y)[c]));
+                            let off = (hue(p) - hue(pic.rings[who]) + 180.0).rem_euclid(360.0) - 180.0;
+                            let (hi, lo) = (p[0].max(p[1]).max(p[2]), p[0].min(p[1]).min(p[2]));
+                            own += usize::from(off.abs() <= 25.0 && hi - lo > 110.0);
+                            white += usize::from(lo > 165.0);
+                            all += 1;
+                        }
+                    }
+                    // (a ring another ball hides says nothing)
+                    if all < 25 {
+                        continue;
+                    }
+                    // (the rest is the band's dark outline)
+                    assert!(
+                        own * 2 >= all && white * 4 <= own,
+                        "match {i} frame {f}: fighter {who}'s ring: {own} of {all} pixels in its own colour, {white} white"
+                    );
+                    seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+        });
+        let seen = seen.into_inner();
+        assert!(seen > 40, "{seen} strikes looked at");
+    }
+
     /// The squares read as squares: on the empty stage of either size, neighbours differ by at least 5 of 255.
     #[test]
     fn neighbouring_squares_differ() {
