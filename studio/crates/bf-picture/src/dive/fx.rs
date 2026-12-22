@@ -306,6 +306,11 @@ impl Tool {
         self.finish(Finish::Hot)
     }
 
+    /// The last part is its own colour all over, and casts no shadow: a layer of a flame.
+    pub fn flat(&mut self) -> &mut Tool {
+        self.finish(Finish::Flat)
+    }
+
     fn finish(&mut self, finish: Finish) -> &mut Tool {
         if let Some(p) = self.parts.last_mut() {
             p.finish = finish;
@@ -993,6 +998,26 @@ impl<'a> Fx<'a> {
                     1,
                 ),
             );
+        }
+    }
+
+    // ---- solid tubes
+
+    /// A solid tube along `pts`, each with its radius there: a cable, a snake, a bent pipe. Filed in short stretches as a
+    /// [`Fx::band`] is, so it winds round a ball; no ring shows through it and it casts a shadow. `shine` is how much of
+    /// its width is a white streak, 0 for wood or rubber.
+    pub fn pipe(&mut self, pts: &[(P3, f64)], col: V3, shine: f64) {
+        let band = Band {
+            pts: pts.into(),
+            col,
+            core: shine,
+            ink: true,
+            a: 1.0,
+        };
+        for i in 0..pts.len().saturating_sub(1) {
+            let (a, b) = (pts[i].0, pts[i + 1].0);
+            let at = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0, (a.2 + b.2) / 2.0);
+            self.air(at, What::Pipe(band.clone(), i, i + 1));
         }
     }
 }
