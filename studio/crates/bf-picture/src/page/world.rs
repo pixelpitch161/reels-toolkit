@@ -101,6 +101,7 @@ pub(crate) fn draw(w: &World) -> (Rgb8, Vec<ShownBall>) {
         crowd: CrowdNow::default(),
         balls: &glass,
         shatters: &[],
+        sparks: &[],
         flares: None,
         particles: None,
         bursts: None,

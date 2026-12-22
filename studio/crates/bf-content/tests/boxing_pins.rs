@@ -2,19 +2,25 @@
 //! a change that moves a piece of the ring's drawing out of `ring` (the Boxing look kit's lifts) is seen to draw the
 //! very same frames.
 //!
-//! The pictures: the example episode (FLUTE against TROMBONE) in the original arena, the Main Event, the ice rink
-//! and the Neon Grid, each plain and bold (the bold effects with the hit effects and every opening hook, so the
-//! crowd's signs, ducks and final stretch are drawn); the rework fight of `bf-export`'s `rework_picture` test in the
-//! original arena; and the episode's fight recorded at 60 fps (as `bf-export`'s `frame_rate` test records it) in the
-//! original arena. The frames are picked by rule from each show's times, so they are the same on any PC: the
-//! count-in (+ 1/60 s, so the 60 fps picture's frame is not the 30 fps one's), the first exchange, 0.1 s after the
-//! heaviest hit, the deepest duck of the bold crowd (F25), half a bar before the K.O. (inside the final stretch,
-//! F30), the K.O., 0.5 s into the shatter, the victory (K.O. + 3 s), the glide home and the last frame.
+//! The pictures: the example episode (FLUTE against TROMBONE) in the original arena, the Main Event, the ice rink and
+//! the Neon Grid, each plain and bold (the bold effects with the hit effects and every opening hook, so the crowd's
+//! signs, ducks and final stretch are drawn); the rework fight of `bf-export`'s `rework_picture` test in the original
+//! arena; and the episode's stored recording doubled to 60 fps ([`at_60`]) in the original arena. The frames are
+//! picked by rule from each show's times, so they are the same on any PC: the count-in (+ 1/60 s, so the 60 fps
+//! picture's frame is not the 30 fps one's), the first exchange, 0.1 s after the heaviest hit, the deepest duck of the
+//! bold crowd (F25), half a bar before the K.O. (inside the final stretch, F30), the K.O., 0.5 s into the shatter, the
+//! victory (K.O. + 3 s), the glide home and the last frame.
 //!
 //! `BOXING_PINS_WRITE=1` writes `tests/data/boxing_pins.json`; otherwise the test compares against it and lists
 //! every frame that differs. The pins were written at `d12d6bd7` itself, the build branch just before Bar Fight was
 //! joined to it (1.31.0 with the Voice, no lens blur), with this test copied into a checkout of it, in the Linux
 //! container. The pins before them (`bd481cf7`, with the blur) also held on the joined tree with `LENS_BLUR` on.
+//!
+//! The 60 fps picture was at first the episode's fight simulated live at 60 fps. The fight engine's last bits depend
+//! on the platform's maths library, so that fight went another way on Windows (its K.O. frame 3001, on Linux 2911)
+//! and its pins held on Linux only. It is now made from the stored recording with sums and halvings alone, the same
+//! on every platform. All ten live 60 fps frames still matched their pins, with the other ninety, on the look kit's
+//! code (all its lifts in) just before the change.
 
 mod common;
 
@@ -25,7 +31,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use bf_content::build_picture;
 use bf_core::event::Value;
 use bf_core::fightfile::{FightFile, Opening};
-use bf_core::recording::Recording;
+use bf_core::py::round_half_even;
+use bf_core::recording::{Array, Recording};
 use bf_picture::bold::arena_fx::ArenaFx;
 use bf_picture::config::{H, W};
 use bf_picture::ring::{Picture, PictureCtx};
@@ -79,14 +86,54 @@ fn rework() -> (FightFile, Recording) {
     (ff, rec)
 }
 
-/// The episode's fight recorded at 60 fps, as `bf-export/tests/frame_rate.rs` records it (the fight file's seed).
+/// The rows of a per-frame array (`n` frames, one after another) doubled: frame `2k` is the stored frame `k`, frame
+/// `2k + 1` is `between` of the numbers of `k` and `k + 1` (the last frame's next is itself).
+fn doubled<T: Copy>(n: usize, data: &[T], between: impl Fn(T, T) -> T) -> Vec<T> {
+    let row = data.len() / n;
+    let mut out = Vec::with_capacity(2 * data.len());
+    for k in 0..n {
+        let next = (k + 1).min(n - 1);
+        let (a, b) = (&data[k * row..(k + 1) * row], &data[next * row..(next + 1) * row]);
+        out.extend_from_slice(a);
+        out.extend(a.iter().zip(b).map(|(&x, &y)| between(x, y)));
+    }
+    out
+}
+
+/// The episode's stored recording doubled to 60 fps: every per-frame array twice as long, a frame between two stored
+/// ones halfway between them for the balls' positions (`P`) and a repeat of the one before for everything else
+/// (flags, angles and ragged lists have no midpoint). No simulation, and only sums and halvings, so it is the same
+/// recording on every platform.
 fn at_60() -> (FightFile, Recording) {
-    let ff = common::EPISODE.ff.clone();
-    let seed = ff.seed.expect("the episode's seed");
-    let mut setup = bf_sim::setup_from(&ff, bf_content::roster(), seed).expect("a set-up");
-    setup.rules.fps = 60;
-    let rec = bf_sim::run(&setup, true).expect("the fight runs");
-    (ff, rec)
+    let ep = &*common::EPISODE;
+    let mut rec = ep.rec.clone();
+    assert_eq!(rec.fps, 30, "the stored episode is recorded at 30 fps");
+    rec.fps = 60;
+    // the first frame as every recording has it, `round(t_fight * fps)`: 215, not twice the stored 108 (107.6 rounded)
+    rec.f0 = round_half_even(ep.ff.grid().t_fight * 60.0) as usize;
+    let rule = rec.rules.insert("FPS".into(), Value::Int(60));
+    assert_eq!(rule, Some(Value::Int(30)), "the rule that holds the frame rate");
+    for (key, array) in &mut rec.arrays {
+        match array {
+            Array::F64 { shape, data } => {
+                *data = if key == "P" {
+                    doubled(shape[0], data, |a, b| (a + b) / 2.0)
+                } else {
+                    doubled(shape[0], data, |a, _| a)
+                };
+                shape[0] *= 2;
+            }
+            Array::I64 { shape, data } => {
+                *data = doubled(shape[0], data, |a, _| a);
+                shape[0] *= 2;
+            }
+            Array::Nested(Value::List(frames)) => {
+                *frames = frames.iter().flat_map(|f| [f.clone(), f.clone()]).collect();
+            }
+            Array::Nested(_) => panic!("{key} is not a list of frames"),
+        }
+    }
+    (ep.ff.clone(), rec)
 }
 
 /// The ten pictures, by name.

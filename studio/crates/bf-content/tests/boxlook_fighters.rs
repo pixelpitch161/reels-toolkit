@@ -68,6 +68,7 @@ fn shot<'a>(kit: &Kit, view: View, surfaces: &'a [Surface], solids: &'a [Solid],
         crowd: CrowdNow::default(),
         balls,
         shatters: &[],
+        sparks: &[],
         flares: None,
         particles: None,
         bursts: None,
@@ -276,4 +277,65 @@ fn padded_and_small_instruments_are_hidden_behind_a_block() {
             }
         }
     }
+}
+
+#[test]
+fn a_supersampled_trumpets_instrument_is_as_wide_as_at_1x() {
+    // TRUMPET's look caps its sprite at 19 px: a 15 px ball asks 12 at 1x and 24 at 2x
+    let kit = |supersample_below: f64| {
+        let arts = vec![bf_content::ball_art("TRUMPET", 0).expect("TRUMPET")];
+        Kit::new(
+            PAGE,
+            Grid::new(120.0),
+            arts,
+            KitOptions {
+                supersample_below,
+                ..KitOptions::default()
+            },
+        )
+        .expect("a kit")
+    };
+    let (ss, one) = (kit(16.0), kit(0.0));
+    let surfaces = surfaces();
+    let zoom = 15.0 / 22.0;
+    let ball = |x: f64, roll: f64| Ball {
+        yaw: Some(0.0),
+        roll,
+        shadow: false,
+        contact: false,
+        ..Ball::new(0, (x, 320.0, 22.0))
+    };
+    // the instrument's width: the columns where the ball turned half over (its instrument flipped) differs
+    let width = |kit: &Kit| {
+        let view = kit.ortho_view((360.0, 320.0), zoom, (0.0, 0.0));
+        let a = grab(kit, &shot(kit, view.clone(), &surfaces, &[], &[ball(360.0, 0.0)])).0;
+        let b = grab(kit, &shot(kit, view.clone(), &surfaces, &[], &[ball(360.0, 180.0)])).0;
+        let cols: Vec<usize> = (0..a.w)
+            .filter(|&x| {
+                (0..a.h).any(|y| {
+                    let d: f32 = (0..3).map(|c| (a.px(x, y)[c] - b.px(x, y)[c]).abs()).sum();
+                    d > 40.0
+                })
+            })
+            .collect();
+        let (lo, hi) = (cols.first().copied().unwrap_or(0), cols.last().copied().unwrap_or(0));
+        let drawn = kit.draw(&shot(kit, view, &surfaces, &[], &[ball(360.0, 0.0)]), &Planks);
+        assert!((drawn.balls[0].rp - 15.0).abs() < 1e-9);
+        (hi - lo + 1) as f64
+    };
+    let (w2, w1) = (width(&ss), width(&one));
+    assert!(w1 > 15.0, "the 1x instrument is {w1} px wide");
+    assert!((w2 - w1).abs() <= 1.0, "supersampled {w2} px, 1x {w1} px");
+    // the picture: the supersampled TRUMPET (left) next to the 1x one (right), each in its own half
+    let pic = |kit: &Kit, x: f64| {
+        let view = kit.ortho_view((360.0, 320.0), zoom, (0.0, 0.0));
+        kit.draw(&shot(kit, view, &surfaces, &[], &[ball(x, 0.0)]), &Planks).img
+    };
+    let (mut img, right) = (pic(&ss, 330.0), pic(&one, 390.0));
+    let mid = (img.w / 2) * 3;
+    for y in 0..img.h {
+        let row = y * img.w * 3;
+        img.data[row + mid..row + img.w * 3].copy_from_slice(&right.data[row + mid..row + img.w * 3]);
+    }
+    out("trumpet_supersampled_and_1x", &img);
 }

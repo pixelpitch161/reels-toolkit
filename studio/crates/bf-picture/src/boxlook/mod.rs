@@ -26,14 +26,23 @@
 //!    each with its own soft edge; the balls' contact shadows), then [`Hooks::surface_overlay`].
 //! 3. The painter, far to near (a stable sort on camera depth): the solids' faces facing the camera (each sorted at
 //!    its centre, each pixel depth-tested against what the frame holds, so a nearer surface or face hides it and a
-//!    surface wins a tie, and its depth written for what comes later), the hooks' items ([`Hooks::items`]) and the
-//!    glass balls ([`Ball`], each at its centre: Boxing's ball pixels with a depth test against what is already
-//!    drawn, so a ball behind a stage's front, under a floor or behind a wall is hidden where they cover it).
-//! 4. [`Hooks::over_world`].
+//!    surface wins a tie, and its depth written for what comes later), the people ([`Person`], each at its head's
+//!    depth less 0.3 world units as Boxing sorts its crowd, drawn by Boxing's own person: see "The crowd"), the
+//!    hooks' items ([`Hooks::items`]) and the glass balls ([`Ball`], each at its centre: Boxing's ball pixels with a
+//!    depth test against what is already drawn, so a ball behind a stage's front, under a floor or behind a wall is
+//!    hidden where they cover it).
+//! 4. [`Hooks::over_world`] (where a game draws its [`fx::trail`]s and other effects), the shatters' glass
+//!    ([`Shot::shatters`], [`Shatter`]), the sparks the game filed ([`Shot::sparks`], [`fx::sparks`]: after the
+//!    shards, as Boxing's), the particles ([`Shot::particles`], lit by the attack lights).
 //! 5. The post chain ([`PostNow`]): lens (if on), glows (the rig's beat glows, each glowing ball's glow as Boxing's,
-//!    [`Hooks::glows`]), [`Hooks::air`], clip, bloom (225, 0.22), grade (0.18, 1.18), tint, vignette (0.45, 0.55,
-//!    0.5, 0.47) x top scrim (0.45, 100, 90).
-//! 6. [`Hooks::after_grade`]; cut to bytes.
+//!    [`Hooks::glows`]), the spot's beam from its can ([`PostNow::beam`], a perspective view only), [`Hooks::air`],
+//!    clip, bloom (225, 0.22), grade (0.18, 1.18), tint, vignette (0.45, 0.55, 0.5, 0.47) x top scrim (0.45, 100,
+//!    90).
+//! 6. [`Hooks::after_grade`], the fringes ([`Shot::fringes`]), the bursts ([`Shot::bursts`]) (Boxing's `post_fx`
+//!    order); cut to bytes.
+//!
+//! The attack lights ([`Shot::flares`]) join the rig's point lights for the whole frame (the surfaces, the solids,
+//! the hooks' rig), as Boxing's join its lights.
 //!
 //! # Views
 //!
@@ -53,9 +62,106 @@
 //! also darkens the surface right under it by `0.5 x (1 - gap / (contact_fade r))`, gone once it is
 //! [`KitOptions::contact_fade`] radii clear.
 //!
-//! Still to join (the kit's later tasks): the crowd, the shatters,
-//! sparks, particles, attack lights, bursts, fringes and the spot's beam. Their inputs are in [`Shot`] already; a
-//! frame given any of them draws it without them.
+//! # The crowd
+//!
+//! [`crowd_rows`] stands people in rows as Boxing's stands do; [`Shot::people`] can hold any people the game
+//! places. Each is drawn by Boxing's own drawing of one person of its original arena's crowd (body, head, rim
+//! light, arms, phone, flashbulb), its head 0.15 world units across at its depth, hopping on the kit's beat
+//! ([`CrowdNow`]). People are lit as Boxing's are: the body is its shirt x [`Person::tone`] x (the rig's
+//! [`Rig::spill`] + [`CrowdNow::points`] x its [`Rig::points`] at the head) x `(1 + 0.9 tint)`, the tint being the
+//! attack lights' ([`Shot::flares`]) at the head. Boxing's side lights reach its crowd through the tone
+//! ([`side_tone`]); the point lights are kit-only and off by default ([`CrowdNow::points`] 0: Boxing's crowd, lit by
+//! spill, tone and flares only). A game with coloured lights over its crowd (a stage's cans) raises
+//! [`CrowdNow::points`] so they light the heads near them, each with the surfaces' falloff
+//! `0.8 / (1 + (d / r)^2)`; [`side_tone`] already stands for [`Kit::rig`]'s side lights, so a game that gives the
+//! people [`side_tone`] and raises it lights the people near those side lights by both. People write no depth and
+//! are not depth-tested: as in Boxing, the painter's order alone puts a ball dropped among them over the people
+//! behind it and under the people in front.
+//!
+//! # Effects
+//!
+//! [`fx`] has Boxing's spray of sparks ([`fx::sparks`], the spray Boxing's spark pass draws per event), its K.O.
+//! shatter at any point and time over any ground ([`Shatter`]: Boxing's flight, the shards landing on the ground the
+//! game gives under each point and bouncing off the sides of higher ground and off its walls), a trail of light
+//! ([`fx::trail`]), an LED face ([`fx::led_panel`]), a requester's held sign ([`fx::held_sign`]) and the backdrop
+//! ([`fx::sky_wall`]). Boxing's spot's beam ([`PostNow::beam`]) is Boxing's own (`ring::frame::spot_beam`).
+//!
+//! The module also has Boxing's own effects and drawing helpers as they are, for a game's hooks ([`fx::Flares`],
+//! [`fx::Bursts`], [`fx::Particles`], [`fx::Shake`], [`fx::fringe`], [`fx::px`], [`fx::blob`], [`fx::Frame`], the
+//! bold palette, [`fx::SLOWMO`], ...).
+//!
+//! # Text and panels
+//!
+//! [`text`] draws a game's own HUD and cards at Boxing's quality on the finished bytes ([`Drawn::img`]): Boxing's
+//! outlined pixel font ([`text::label()`]), its dark panels ([`text::panel`]), its big outlined text
+//! ([`text::big_text`]) and its hit numbers ([`text::draw_number`]) as they are, and five drawing helpers in the look
+//! of Boxing's HUD: a bar row ([`text::bar`]: well, lit fill, drain trail, low colour), a lit pill with text
+//! ([`text::pill`]), a lit pip ([`text::pip`]), an additive glow ([`text::glow_add`]) and a see-through panel
+//! ([`text::panel_clear`]). They take rectangles, points and colours; none is a layout. The kit has no HP bars of its
+//! own, no numbers on the balls, no VS card and no count-in: each game designs its HUD for its own view.
+//!
+//! # The hooks
+//!
+//! Each of [`Hooks`]' methods is called at the point of the frame where Boxing calls the hook it mirrors:
+//!
+//! | Hook | When | Boxing's |
+//! | --- | --- | --- |
+//! | [`Hooks::backdrop`] | before anything | the venue's far layers (`render`'s background) |
+//! | [`Hooks::surface`] | each surface's pixels, before the light | `Look::canvas_albedo` (the canvas colour) |
+//! | [`Hooks::surface_light`] | each surface's light, before it multiplies the albedo | `Look::canvas` |
+//! | [`Hooks::surface_overlay`] | over the lit surfaces | `Look::canvas_overlay` |
+//! | [`Hooks::casters`] | the shadow masks | `canvas_shadows`' casters (the posts, the skirt, the balls) |
+//! | [`Hooks::items`], [`Hooks::draw_item`] | in the painter, by depth | the arena painter's items |
+//! | [`Hooks::over_world`] | over the world, before the lens | `Look::over_ring` |
+//! | [`Hooks::glows`] | the glows, after the lens, before the bloom | `Look::glows` |
+//! | [`Hooks::air`] | before the clip and the bloom | the venue's air (`venue_air`) |
+//! | [`Hooks::after_grade`] | over the graded picture | `Look::after_grade` |
+//!
+//! # What the kit leaves to the game
+//!
+//! The rules, the fight and its timing; the camera plan ([`Kit::view`] and [`Kit::ortho_view`] take a floor point
+//! and a zoom each frame; [`Kit::zoom_to_fit`] helps); the place (the game builds its arena out of [`Surface`]s,
+//! [`Solid`]s, [`Person`]s and its hooks: the kit has no venue, ring, ropes or posts); where each ball is and how it
+//! moves (sink, squash, roll, glow, tint); when a ball shatters ([`Shatter`]) and what happens after (no reassembly,
+//! no glide home); which effects to file on a [`Shot`] and when; the attack lights' and bursts' clocks; the lens's
+//! subject ([`PostNow::lens`]); the HUD, the cards and the captions (drawn with [`text`]); the upscale to 1080 x 1920
+//! (`bf_picture::upscale3`) and the encoding.
+//!
+//! # What it costs
+//!
+//! Measured with `bf-content`'s `boxlook_sheet` `timings` (ignored: `-- --ignored --nocapture timings`): one thread,
+//! a 360 x 640 frame, each stage of [`Kit::draw`] timed through [`Kit::draw_laps`], the mean of 30 frames, eight
+//! real fighters and 300 people in the shot. Boxing's own frame (`golden_frames`' `timings`, 122 frames), measured
+//! just before and just after on the same machine: 148 to 152 ms, about 54 % of it the lens. (On a quieter run of
+//! the same machine Boxing's frame was 122 ms and the stage's 224 ms: the ratios hold.)
+//!
+//! | Stage | The stage (pitch 58, lens on) | The page (ortho 1.0, no lens) | What it scales with |
+//! | --- | --- | --- | --- |
+//! | Backdrop (`fx::sky_wall`) | 9.6 ms | 0.9 ms (none) | a ray per pixel |
+//! | Surface rays | 11.4 ms | 8.6 ms | pixels x surfaces |
+//! | `Hooks::surface` | 7.9 ms | 389 ms (the sheet's own ink: a height-map march per pixel) | the game's per-pixel work |
+//! | Shadow masks | 20.4 ms (650,000 cells) | 8.0 ms | the area the spot lights and the eye sees, at Boxing's 0.03 world units a cell |
+//! | Surface light | 37.9 ms (about 7 ms matte) | 14.9 ms | pixels; gloss ([`SurfaceOut::spec`]) costs about 60 ns a glossy pixel a light |
+//! | Dither, depth, overlay | 5.2 ms | 7.5 ms | pixels |
+//! | Solids (5) | 1.5 ms | none | a depth-tested fill per face facing the camera |
+//! | People (300) | 0.4 ms | 0.4 ms | about 1 µs each (two or three ellipses) |
+//! | Balls (8) | 3.9 ms | 2.0 ms | under 0.5 ms each; each new sprite (art, radius, 6-degree yaw step, roll) drawn once and kept |
+//! | Over the world | 1.6 ms | 1.6 ms | what the game files |
+//! | Lens | 171 ms | off | about 28 to 40 ms a blur level, one level for each of `lens::LEVELS` up to the frame's widest circle of confusion: a frame reaching from a close stage to a far field and sky runs all six; off, nothing |
+//! | Glows, beam, bloom, grade, vignette, bytes | 15.1 ms | 15.9 ms | pixels |
+//! | **The frame** | **286 ms** (115 ms without the lens) | **449 ms** (60 ms without the sheet's hook) | |
+//!
+//! So without the lens a kit frame costs about what Boxing's does (0.8 of it for the stage, 0.4 for the page with a
+//! cheap hook). With the lens on a frame whose depths span a stage, a field and a sky runs every blur level, twice
+//! the lens of a Boxing frame: Boxing's own lens (`lens::dof`), which the kit does not change (a game shortens it by
+//! a wider sharp zone round its subject, [`PostNow::lens`], or turns it off). A whole 61 s at 30 fps (1,830 frames)
+//! of the stage with the lens, its eight balls moving, on 4 threads: 129 s (70 ms a frame; 103 s on the quieter run),
+//! 215 sprites cached by its end (a sprite is `(2 r + 7)^2` RGBA bytes, about 9 KB at a radius of 20 px); 61 s of
+//! the page with the zoom sweeping from 0.5 to 1.8 (ball radii about 11 to 40 px) caches 1,065, at most about 30 KB
+//! each. A ball's roll ([`Ball::roll`]) is part of its sprite's key as it is: a game that turns it every frame draws
+//! and keeps a new sprite every frame. The worst shadow mask measured (an endless field under a spot whose
+//! cone reaches the horizon: 880,000 cells) costs 31 ms; a mask is never more than 2,400 cells a side. A [`Shatter`]
+//! takes under 1 ms to fly and holds about 650 KB (24 shards x 841 steps of four numbers).
 //!
 //! Determinism is Boxing's: `bf_core::dmath` for every sine, cosine, logarithm, exponential and `hypot`; `f64::sqrt`
 //! (correctly rounded, as Boxing's canvas pass and `v3::norm` use it) for square roots; no `HashMap` iteration;
@@ -69,19 +175,20 @@ mod post;
 mod rig;
 mod solid;
 mod surface;
+pub mod text;
 
 #[cfg(test)]
 mod tests;
 
 use bf_core::grid::Grid;
 
-pub use self::crowd::{CrowdNow, Person};
+pub use self::crowd::{CrowdNow, MAX_ROW_PLACES, Person, crowd_rows, side_tone};
 pub use self::floor::{Floor, FloorSpec, View};
-pub use self::fx::Shatter;
+pub use self::fx::{Shard, Shatter};
 pub use self::glass::{Ball, BallArt};
 pub use self::post::PostNow;
 pub use self::rig::{Rig, Spot};
-pub use self::solid::Solid;
+pub use self::solid::{Solid, fill_poly};
 pub use self::surface::{Caster, Surface, SurfaceOut, SurfacePx};
 pub use crate::camera::{Cam, V3};
 pub use crate::fx::{Bursts, Flares, Particles};
@@ -96,6 +203,38 @@ use crate::sprite::SpriteCache;
 
 /// The most ball arts a kit takes.
 pub const MAX_BALLS: usize = 8;
+
+/// The stages [`Kit::draw_laps`] names, in the order a frame first reaches them: the backdrop; the casters (the
+/// solids' faces in the world, the shadow casters, the balls as the surfaces see them); the surface pass's rays and
+/// nearest hits, the hooks' [`Hooks::surface`], the shadow masks, the light, the dither and depth (with
+/// [`Hooks::surface_light`] and the contact shadows); [`Hooks::surface_overlay`]; the painter's sort; each solid
+/// face, person, item and ball as it is drawn; everything over the world (effects, shatters, sparks, particles); then
+/// the post chain: lens, glows, beam, air and clip, bloom, grade (the grade, tint, vignette and scrim), after grade
+/// (with the fringes and bursts) and bytes.
+pub const LAPS: [&str; 22] = [
+    "backdrop",
+    "casters",
+    "surface rays",
+    "surface hooks",
+    "shadow masks",
+    "surface light",
+    "surface dither",
+    "surface overlay",
+    "painter sort",
+    "solids",
+    "people",
+    "items",
+    "balls",
+    "over the world",
+    "lens",
+    "glows",
+    "beam",
+    "air",
+    "bloom",
+    "grade",
+    "after grade",
+    "bytes",
+];
 
 /// Options. `Default` is Boxing's values.
 #[derive(Clone, Debug, PartialEq)]
@@ -176,6 +315,8 @@ pub struct Kit {
     /// The balls' instrument sprites drawn so far (a `BTreeMap` behind a lock: a sprite is a pure function of its
     /// key, so the frames are the same whichever thread draws it first).
     sprites: SpriteCache,
+    /// The 1x sprites doubled for supersampled balls whose look caps its sprite's size, under their 1x key.
+    doubled: SpriteCache,
 }
 
 impl Kit {
@@ -207,6 +348,7 @@ impl Kit {
             balls,
             opts,
             sprites: SpriteCache::new(),
+            doubled: SpriteCache::new(),
         })
     }
 
@@ -220,14 +362,35 @@ impl Kit {
         &self.opts
     }
 
+    /// How many instrument sprites the kit holds so far (each drawn once and kept for the video: one per art,
+    /// radius, 6-degree yaw step and roll asked for, plus the doubled ones of supersampled balls whose look caps its
+    /// sprite). See the module's "What it costs".
+    pub fn sprites_cached(&self) -> usize {
+        self.sprites.len() + self.doubled.len()
+    }
+
     /// The frame (see the module's "The frame's order"). Pure: the same shot gives the same bytes on any thread.
     pub fn draw(&self, shot: &Shot<'_>, hooks: &dyn Hooks) -> Drawn {
+        self.draw_laps(shot, hooks, &mut |_| {})
+    }
+
+    /// [`Kit::draw`], calling `lap` with each stage's name as the stage ends ([`LAPS`] lists them in the order
+    /// they first come; the painter's come once per thing drawn), so a caller can time the stages (the module's
+    /// "What it costs"). The kit reads no clock: the picture is [`Kit::draw`]'s, whatever `lap` does.
+    pub fn draw_laps(&self, shot: &Shot<'_>, hooks: &dyn Hooks, lap: &mut dyn FnMut(&'static str)) -> Drawn {
         let view = &shot.view;
-        let l: Lights = shot.rig.lights(view);
+        // the attack lights join the rig as point lights (Boxing's `lights`: `FL.apply(L, tc)` after the base rig);
+        // the people take them through their tint instead (see "The crowd")
+        let mut rig = shot.rig.clone();
+        if let Some((fl, tc)) = shot.flares {
+            rig.points.extend(fl.at(tc));
+        }
+        let l: Lights = rig.lights(view);
         let mut fr = Frame::new(self.opts.bg);
         // ---------------- backdrop, surfaces (per pixel)
         let (mut arr, mut depth) = (fr.array(), fr.depth());
         hooks.backdrop(&mut arr, &mut depth, view);
+        lap("backdrop");
         let world_faces: Vec<Vec<solid::WorldFace>> = shot
             .solids
             .iter()
@@ -261,9 +424,10 @@ impl Kit {
             })
             .filter(|b| b.c.iter().all(|v| v.is_finite()) && b.r.is_finite())
             .collect();
+        lap("casters");
         surface::draw(
             view,
-            &shot.rig,
+            &rig,
             &l,
             shot.t,
             shot.surfaces,
@@ -273,13 +437,16 @@ impl Kit {
             hooks,
             &mut arr,
             &mut depth,
+            lap,
         );
         hooks.surface_overlay(&mut arr, view);
         fr.set_array(&arr, Some(&depth));
         drop((arr, depth));
+        lap("surface overlay");
         // ---------------- the painter, far to near
         enum Entry {
             Face(usize, usize),
+            Person(usize),
             Item(Item),
             Ball(usize),
         }
@@ -290,6 +457,11 @@ impl Kit {
                     entries.push((view.world_depth(f.ctr), Entry::Face(si, fi)));
                 }
             }
+        }
+        // the people, at their heads less 0.3 (`items.append((d - 0.3, ('person', j)))`)
+        let crowd = self.crowd(shot);
+        for j in 0..shot.people.len() {
+            entries.push((crowd.sort_depth(j), Entry::Person(j)));
         }
         for item in hooks.items(view) {
             let (x, y, h) = item.at;
@@ -310,21 +482,55 @@ impl Kit {
         }
         // items.sort(key=lambda it: -it[0]): a stable sort, far to near, as Boxing's painter
         entries.sort_by(|a, b| (-a.0 + 0.0).total_cmp(&(-b.0 + 0.0)));
+        lap("painter sort");
         let mut drawn: Vec<DrawnBall> = Vec::new();
         for (_, e) in &entries {
             match e {
-                Entry::Ball(k) => drawn.extend(self.draw_ball(&mut fr, view, *k, &shot.balls[*k])),
-                Entry::Face(si, fi) => solid::draw_face(&mut fr, view, &l, &shot.solids[*si], &world_faces[*si][*fi]),
-                Entry::Item(item) => hooks.draw_item(item, &mut fr, view, &shot.rig),
+                Entry::Ball(k) => {
+                    drawn.extend(self.draw_ball(&mut fr, view, *k, &shot.balls[*k]));
+                    lap("balls");
+                }
+                Entry::Face(si, fi) => {
+                    solid::draw_face(&mut fr, view, &l, &shot.solids[*si], &world_faces[*si][*fi]);
+                    lap("solids");
+                }
+                Entry::Person(j) => {
+                    self.draw_person(&mut fr, shot, &crowd, *j);
+                    lap("people");
+                }
+                Entry::Item(item) => {
+                    hooks.draw_item(item, &mut fr, view, &rig);
+                    lap("items");
+                }
             }
         }
-        // ---------------- over the world
+        // ---------------- over the world: the game's effects, the shatters' glass, the sparks, the particles
         let (mut arr, mut depth) = (fr.array(), fr.depth());
         hooks.over_world(&mut arr, &mut depth, view, &drawn);
+        for &(sh, since, col) in shot.shatters {
+            fx::draw_shatter(&mut arr, &depth, view, sh, since, col);
+        }
+        // Boxing's frame: `draw_shards`, then the spark pass
+        for sp in shot.sparks {
+            fx::sparks(&mut arr, view, sp.at, sp.dt, sp.seed, sp.spark, sp.flash);
+        }
+        if let Some((pa, tc)) = shot.particles {
+            // attack lights colour the particles too: light = lambda P: 1.0 + 0.6 * FL.tint(P, tc_)
+            let light = |pts: &[V3]| -> Vec<V3> {
+                match shot.flares {
+                    Some((fl, tf)) => fl.tint(pts, tf, 1.0).iter().map(|c| c.map(|v| 1.0 + 0.6 * v)).collect(),
+                    None => vec![[1.0; 3]; pts.len()],
+                }
+            };
+            if let Some(new) = pa.draw(&arr, &view.fx_cam(), tc, Some(&light)) {
+                arr = new;
+            }
+        }
         fr.set_array(&arr, Some(&depth));
         drop((arr, depth));
+        lap("over the world");
         // ---------------- the post chain
-        let img = post::chain(self, &mut fr, shot, hooks, &drawn);
+        let img = post::chain(self, &mut fr, shot, &rig, hooks, &drawn, &mut report, lap);
         Drawn {
             img,
             balls: drawn,
@@ -341,22 +547,29 @@ pub struct Shot<'a> {
     pub rig: Rig,
     pub surfaces: &'a [Surface],
     pub solids: &'a [Solid],
-    /// The crowd. (Not drawn yet: the kit's crowd task draws them.)
+    /// The crowd, drawn in the painter (see the module's "The crowd").
     pub people: &'a [Person],
     pub crowd: CrowdNow,
     /// The balls: each drawn in the painter, its spot shadow and contact shadow on the surfaces under it.
     pub balls: &'a [Ball],
-    /// Shatters on screen: the shatter, its shard time, the ball's colour. (Not drawn yet: the effects task.)
+    /// Shatters on screen: the shatter, its shard time (`since` of [`Shatter::parts_at`]), the ball's colour (0-255):
+    /// each shard drawn as Boxing's glass over the world, after [`Hooks::over_world`].
     pub shatters: &'a [(&'a Shatter, f64, [f64; 3])],
-    /// Attack lights (`fx::Flares`) at their clock: they join the rig and tint the people, as in Boxing. (Not
-    /// drawn yet: the effects task.)
+    /// Sprays of sparks ([`fx::sparks`]), drawn over the world after the shatters' glass and before the particles, as
+    /// Boxing draws its sparks after the shards.
+    pub sparks: &'a [fx::Spray],
+    /// Attack lights (`fx::Flares`) at their clock: they join the rig as point lights for the surfaces, the solids
+    /// and [`Hooks::surface_light`] and [`Hooks::draw_item`]'s rig (Boxing's `FL.apply(L, tc)`), and tint the people
+    /// (`1 + 0.9 FL.tint(heads)`) and the particles (`1 + 0.6 FL.tint(P)`), as in Boxing.
     pub flares: Option<(&'a Flares, f64)>,
-    /// Particles (`fx::Particles`) at their clock. (Not drawn yet: the effects task.)
+    /// Particles (`fx::Particles`) at their clock, drawn over the world after the shatters (Boxing's
+    /// `FX.pa.draw(arr, cam, tc, light)`; in an ortho view through [`View`]'s stand-in perspective camera).
     pub particles: Option<(&'a Particles, f64)>,
-    /// Impact bursts (`fx::Bursts`) at their clock, after the grade. (Not drawn yet: the effects task.)
+    /// Impact bursts (`fx::Bursts`) at their clock, last of all: after the grade, [`Hooks::after_grade`] and the
+    /// fringes (Boxing's `post_fx`).
     pub bursts: Option<(&'a Bursts, f64)>,
-    /// Fringe spots after the grade: (screen x, y, radius, px, strength) (`fx::warp::fringe`). (Not drawn yet: the
-    /// effects task.)
+    /// Fringe spots after the grade and [`Hooks::after_grade`], before the bursts: (screen x, y, radius, px, strength)
+    /// (`fx::warp::fringe`).
     pub fringes: &'a [(f64, f64, f64, f64, f64)],
     pub post: PostNow,
 }
@@ -410,8 +623,8 @@ pub trait Hooks: Sync {
     fn items(&self, view: &View) -> Vec<Item> {
         Vec::new()
     }
-    /// Draws one of them (`raster::Frame::poly`, `bold::outlined_poly`, ...). A glow filed on `fr` is drawn
-    /// with the frame's glows.
+    /// Draws one of them ([`fill_poly`]: a depth-tested polygon, hidden behind nearer solids and surfaces;
+    /// `raster::Frame::poly`, `bold::outlined_poly`, ...). A glow filed on `fr` is drawn with the frame's glows.
     fn draw_item(&self, item: &Item, fr: &mut Frame, view: &View, rig: &Rig) {}
     /// Over the whole world (effects at world points: `bold::px` shapes, trails, rings), before the lens.
     /// Boxing's `Look::over_ring`.
