@@ -249,6 +249,7 @@ mod tests {
             "it fires as the drop it copied"
         );
         assert_eq!(p.look, look_of("TURNTABLES"), "with the TURNTABLES' power");
+        assert_eq!(sp.name, "BASS DROP", "by its name");
         assert!(!p.marked.is_empty(), "its marked square");
         // the speaker falls onto the marked square before its push lands
         let land = p.strikes.first().map_or(p.t_one, |s| s.t);

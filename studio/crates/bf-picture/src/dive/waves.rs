@@ -1,5 +1,5 @@
 //! The waves: the specials that roll over the whole stage from the mover to the far edge and slide everyone before them
-//! 1. All fifteen travel alike ([`Wave`]), and each is the thing its name says: a curtain of light, a rank of marching
+//! one square. All fifteen travel alike ([`Wave`]), and each is the thing its name says: a curtain of light, a rank of marching
 //! bells, a wall of fire, a keyboard's keys leaping, an elephant on heaving planks, waterspouts. Which one is told by the name
 //! of the special that fired ([`super::powers::Fired`]), so a copy of it looks like the one it copied.
 
@@ -152,6 +152,7 @@ pub(super) fn wave(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, name: &str,
     }
     let w = &Wave::new(scene, p, s, age, t);
     let kit = p.look.map_or(own, |l| vivid(l.col));
+    let first = fx.out.air.len();
     match name {
         "PICCOLO" => curtain(fx, w),
         "COMPANY FRONT" => company(fx, w),
@@ -169,6 +170,12 @@ pub(super) fn wave(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, name: &str,
         "DRUM ROLL" => drum_roll(fx, w),
         "WHITE NOISE" => noise(fx, w, kit),
         _ => water(fx, w, &tones(own), 120.0),
+    }
+    // (it passes over everyone: whose side each is on still shows)
+    for a in &mut fx.out.air[first..] {
+        if let What::Body(parts) = &mut a.what {
+            a.what = What::Passing(std::mem::take(parts));
+        }
     }
 }
 
@@ -437,7 +444,7 @@ fn company(fx: &mut Fx, w: &Wave) {
     before(fx, w, hex(0xffcf70), 0.8);
     let step = w.t * 5.0;
     let beat = step.fract();
-    let left = step as u64 % 2 == 0;
+    let left = (step as u64).is_multiple_of(2);
     let hop = 13.0 * bump(beat);
     let k = 1.12 * (0.35 + 0.65 * w.rise);
     for (i, l) in w.rank(n) {
@@ -1081,7 +1088,7 @@ fn bag_burst(fx: &mut Fx, w: &Wave) {
             rag(
                 fx,
                 Place::facing(up(q, h), w.t * 3.0 + 1.7 * i as f64),
-                (1.1 + 0.4 * rnd(91, i)) * w.rise,
+                (0.9 + 0.35 * rnd(91, i)) * w.rise,
                 w.t * 14.0 + i as f64,
             );
         }
@@ -1222,7 +1229,7 @@ fn planks(fx: &mut Fx, w: &Wave, lift: impl Fn(f64) -> f64, edge: V3, hot: f64) 
             }
             let h = h.min(room(fx, w.point(f, (l0 + l1) / 2.0), h).max(5.0));
             let c = wood[(seed % 4) as usize];
-            let c = mix(c, edge, 0.35 * (h / 90.0).min(1.0));
+            let c = mix(c, edge, (0.35 + 0.35 * hot) * (h / 90.0).min(1.0));
             // the hole it left shows dark under it
             fx.floor()
                 .poly(&w.quad(f0, f1, l0, l1), hex(0x0c0814), 0.85 * (h / 20.0).min(1.0));
@@ -1545,7 +1552,9 @@ fn strum(fx: &mut Fx, w: &Wave) {
         for i in 0..6u64 {
             let k = i as f64;
             let f = w.gone - 40.0 * k * seg(w.age, -LEAD, -0.1).max(0.25);
-            if f < 60.0 - (w.side - w.far) && i > 0 {
+            // (never between the camera and the mover)
+            let least = if w.away { 14.0 } else { 60.0 - (w.side - w.far) };
+            if f < least && i > 0 {
                 continue;
             }
             // the first is the thinnest; three plain, three wound
