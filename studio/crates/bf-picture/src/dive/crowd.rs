@@ -121,6 +121,8 @@ pub struct Crowd {
     pub catches: Vec<Catch>,
     /// When each special lands its first push (its one).
     specials: Vec<f64>,
+    /// When each turn's play strikes on its one.
+    strikes: Vec<f64>,
     /// Every dive that lands in the crowd (not a hole).
     dives: Vec<f64>,
     /// The K.O.
@@ -279,6 +281,10 @@ impl Crowd {
             geo: *geo,
             catches,
             specials,
+            strikes: (m.turns.iter())
+                .filter(|t| t.mover.is_some() && !t.events.is_empty())
+                .map(|t| t.t_one)
+                .collect(),
             dives,
             ko: fighters.ko_shown(m),
             last: (f64::from(m.clock.bars) - 1.0) * m.clock.bar,
@@ -359,6 +365,14 @@ impl Crowd {
         self.dives
             .iter()
             .map(|&d| seg(t, d - 0.2, d + 0.2) * (1.0 - seg(t, d + 0.9, d + 1.7)))
+            .fold(0.0f64, f64::max)
+    }
+
+    /// How much a strike stirs the crowd at `t`, 0 to 1.
+    fn struck(&self, t: f64) -> f64 {
+        self.strikes
+            .iter()
+            .map(|&s| seg(t, s - 0.1, s + 0.12) * (1.0 - seg(t, s + 0.6, s + 1.5)))
             .fold(0.0f64, f64::max)
     }
 
@@ -550,7 +564,7 @@ impl Crowd {
         ring_of: &dyn Fn(usize) -> V3,
     ) -> Vec<Act> {
         let (t, tp) = (now.t, now.tp);
-        let (wild, cheer) = (self.wild(tp), self.cheer(tp));
+        let (wild, cheer, struck) = (self.wild(tp), self.cheer(tp), self.struck(tp));
         let beats = t / self.beat;
         let mut acts: Vec<Act> = people
             .all
@@ -564,15 +578,19 @@ impl Crowd {
                 // a sway over two beats, some against the others; every other one hops on the beat, more when it is wild
                 let lag = 0.9 * p.ph2;
                 let way = if p.ph < 0.35 { -1.0 } else { 1.0 };
-                act.sway = way * (0.10 + 0.14 * p.ph2) * dmath::sin(dmath::PI * beats + lag);
+                act.sway = way * (0.20 + 0.18 * p.ph2) * dmath::sin(dmath::PI * beats + lag);
                 let up = dmath::sin(dmath::PI * (beats - 0.10 * p.ph)).abs();
-                let lively = wild.max(0.7 * cheer);
+                let lively = wild.max(0.7 * cheer).max(0.45 * struck);
                 act.hop = up
                     * if (i + p.row) % 2 == 0 {
-                        2.6 + 6.0 * lively
+                        3.6 + 6.0 * lively
                     } else {
-                        3.4 * lively
+                        1.4 + 3.4 * lively
                     };
+                // small waves of nodding heads run through the rows, along and back
+                let far = p.at.0 / self.geo.side() + 0.16 * p.row as f64;
+                let swell = 0.5 + 0.5 * dmath::sin(dmath::TAU * (1.3 * far - beats / 8.0));
+                act.hop += 7.0 * swell * swell * up * (1.0 - 0.6 * lively);
                 for c in self.catches.iter().filter(|c| !c.hole && tp >= c.t && tp < c.t + 1.7) {
                     // the ripple a landing sends outward
                     let d = away(p.at, c.spot);
@@ -630,7 +648,18 @@ impl Crowd {
                 }
                 // arms up: a few always, most as it gets wild, each at its own moment, pumping on the beat
                 let always = p.ph2 > 0.91 && p.row > 0;
-                let k = lift(0.95 * p.ph, 1.25 * wild.max(0.62 * cheer)).max(if always { 0.9 } else { 0.0 });
+                // (and a few more now and then, for a bar or two each)
+                let turn = dmath::sin(dmath::PI * beats / 8.0 + 40.0 * p.ph);
+                let some = if p.row > 0 {
+                    0.8 * ease((turn - 0.90) / 0.05)
+                } else {
+                    0.0
+                };
+                let k = lift(0.95 * p.ph, 1.25 * wild.max(0.62 * cheer).max(0.42 * struck)).max(if always {
+                    0.9
+                } else {
+                    some
+                });
                 if k > 0.0 {
                     let out = 0.35 * dmath::sin(dmath::PI * beats + 3.0 * p.ph2);
                     let pump = k * (0.86 + 0.14 * up);
@@ -942,7 +971,7 @@ fn burst(arr: &mut Img<f32>, view: &View, h: &Held, ring: V3) {
 
 /// A four-pointed sparkle at screen point `s`, its points `r` pixels long: a white-hot middle, points in `col` whatever
 /// they lie over, `k` bright.
-fn sparkle(arr: &mut Img<f32>, s: (f64, f64), r: f64, col: V3, k: f64) {
+pub(super) fn sparkle(arr: &mut Img<f32>, s: (f64, f64), r: f64, col: V3, k: f64) {
     if k <= 0.0 {
         return;
     }

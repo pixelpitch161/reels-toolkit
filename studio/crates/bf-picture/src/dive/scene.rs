@@ -1,13 +1,14 @@
 //! One moment of the video ([`Now`]) and what the picture draws of it inside the look kit's frame ([`Scene`]).
 
 use super::air::{RingAt, What};
-use super::crowd::Audience;
+use super::crowd::{Audience, sparkle};
 use super::festival::{self, Festival};
 use super::fx::Struck;
 use super::hud::cut_out;
 use super::led::Led;
 use super::sheet::Sheet;
 use super::show::ShowNow;
+use super::victory::Glint;
 use crate::boxlook::{Ball, BallOn, DrawnBall, Hooks, Item, Kit, Rig, SurfaceOut, SurfacePx, View};
 use crate::camera::V3;
 use crate::img::Img;
@@ -66,6 +67,8 @@ pub struct Scene<'a> {
     /// How much of its colour each of the fighters' glass holds against a blow's white, 0 to 1
     /// ([`super::fighters::Fighters::hold`]), and the colour.
     pub hold: Vec<(f64, V3)>,
+    /// The sparkles in the air round the winners.
+    pub glints: Vec<Glint>,
 }
 
 /// The keys of the strikes' shapes in the painter, from here up.
@@ -131,6 +134,16 @@ impl Hooks for Scene<'_> {
         }
         if let Some(crowd) = &self.crowd {
             crowd.over_world(arr, view);
+        }
+        for g in &self.glints {
+            let s = view.to_screen(g.at.0, g.at.1, g.at.2);
+            // (none over a ball)
+            if drawn
+                .iter()
+                .all(|d| dmath::hypot(s.0 - d.s.0, s.1 - d.s.1) > d.rp + g.r)
+            {
+                sparkle(arr, s, g.r, g.col, g.k);
+            }
         }
         self.struck.draw_glows(arr, depth, view, drawn, &self.rings);
         for d in drawn {

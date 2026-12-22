@@ -31,6 +31,7 @@ use super::banner::{TOP_BAR, WALL_SIGN, WallWords, clip, wall_words};
 use super::camera::{CamKey, cam_at};
 use super::festival;
 use super::fighters::{Fighters, seg};
+use super::fx::lerp;
 use super::geo::{Geo, Stands, on_screen};
 use super::hud::{
     Align, GOLD, INK, PLATE, Paint, READS, TOKEN_RING, VS_GOLD, WHITE, bump, cut_to, ease, ease_out, note, screen,
@@ -88,7 +89,7 @@ const BUTTONS_Y: f64 = SAFE_BUTTONS_Y as f64;
 const SAFE_BUTTONS_Y: i32 = crate::config::SAFE_BUTTONS.1;
 const BUTTONS_X: f64 = crate::config::SAFE_BUTTONS.0 as f64 - 2.0;
 /// The team photo's plate: its sides and its lowest foot.
-const PHOTO_X0: f64 = 24.0;
+const PHOTO_X0: f64 = 64.0;
 const PHOTO_X1: f64 = 296.0;
 const PHOTO_FOOT: f64 = SAFE.3 as f64 - 4.0;
 /// How wide it is for one winner alone. It has no title: the LED wall over it names the winners.
@@ -97,10 +98,16 @@ const PHOTO_ONE_W: f64 = 176.0;
 /// follows them stands.
 const BESIDE: f64 = 36.0;
 const BESIDE_UP: f64 = 39.0;
-/// A winner's ball on it.
+/// A winner's ball on it, and in a table's narrower columns.
 const PHOTO_R: f64 = 17.0;
+const TABLE_R: f64 = 15.0;
+/// How long its counts take to run up, seconds; when its star lands after that, and from how much bigger; and when a
+/// shine passes over it, by how much of its time has gone, and how long that takes.
+const COUNT_UP: f64 = 0.9;
+const STAR_DROP: (f64, f64) = (0.22, 4.0);
+const SHINE: (f64, f64) = (0.55, 1.1);
 /// Where a team photo's table of counts starts its winners' columns, from the plate's left: right of PUT OUT.
-const TABLE_X: f64 = 104.0;
+const TABLE_X: f64 = 98.0;
 const GREY: V3 = [184.0, 182.0, 200.0];
 const PALE: V3 = [200.0, 194.0, 224.0];
 
@@ -186,6 +193,8 @@ pub struct Cards {
     photo: Photo,
     /// Where on the LED wall K.O. and the winners' name stand ([`Cards::plan_wall`]).
     lean: [(f64, f64); 2],
+    /// How big a cell of each one's letters is at most: the camera moves, and the letters stay the size they are.
+    cells: [f64; 2],
     /// With a request: CALLED IT or NOT TODAY, and whether the pick won.
     answer: Option<(String, bool)>,
 }
@@ -286,6 +295,7 @@ impl Cards {
                 beside: false,
             },
             lean: [(0.0, 0.0); 2],
+            cells: [f64::INFINITY; 2],
             answer,
         };
         cards.photo.y0 = PHOTO_FOOT - cards.photo_h(false);
@@ -354,6 +364,10 @@ impl Cards {
                 0.8 * (1.0 - v) * a,
             );
         }
+        // it sinks to a deep amber as it names the winners, so that the beams and the light on them tell
+        let named = self.t_named();
+        let sunk = ease(seg(t, named - 0.5, named + 0.4)) * (1.0 - ease(seg(t, self.last - self.beat, self.last)));
+        pen.rect(x0, y0, x1 - x0, y1 - y0, WALL_SUNK, 0.46 * sunk * a);
         pen.rect(x0, y0, x1 - x0, y1 - y0, WHITE, 0.6 * fl * a);
     }
 
@@ -371,7 +385,10 @@ impl Cards {
     /// all of the wall the safe zone has, for the bar breaks and goes.
     fn wall_at(&self, view: &View, named: bool, lean: (f64, f64)) -> Option<WallWords> {
         let text = if named { self.win_name.as_str() } else { "K.O." };
-        wall_words(&self.geo, view, 0.0, text, if named { 7.0 } else { 10.0 }, lean)
+        let most = if named { 7.0 } else { 10.0 };
+        // (`wall_words` takes it for the whole-stage view)
+        let steady = (self.cells[usize::from(named)] + 0.01) * self.geo.whole().2 / view.zoom();
+        wall_words(&self.geo, view, 0.0, text, steady.min(most), lean)
     }
 
     /// When the winners' name takes K.O.'s place on the wall: as the camera has closed in on them, K.O. read by then.
@@ -401,16 +418,23 @@ impl Cards {
                 .map(|t| {
                     let view = self.geo.view(cam_at(keys, t), (0.0, 0.0));
                     let balls: Vec<_> = (0..self.sides.len())
-                        .filter_map(|f| fighters.ball3(f, t).map(|(at, r)| on_screen(&view, at, r)))
+                        .filter_map(|f| fighters.drawn3(f, t).map(|(at, r)| on_screen(&view, at, r)))
                         .collect();
                     (view, balls)
                 })
                 .collect();
+            // the winners' name keeps the size it has room for all the while
+            if named {
+                let cells = shots
+                    .iter()
+                    .filter_map(|(view, _)| Some(self.wall_at(view, named, (0.0, 0.0))?.cell));
+                self.cells[1] = cells.fold(f64::INFINITY, f64::min);
+            }
             // how much of the letters' box the balls hide, over all the shots
-            let hidden = |lean: (f64, f64)| -> f64 {
+            let hidden = |cards: &Cards, lean: (f64, f64)| -> f64 {
                 shots
                     .iter()
-                    .filter_map(|(view, balls)| Some((self.wall_at(view, named, lean)?.bx.map(f64::from), balls)))
+                    .filter_map(|(view, balls)| Some((cards.wall_at(view, named, lean)?.bx.map(f64::from), balls)))
                     .flat_map(|(b, balls)| {
                         balls.iter().map(move |&((x, y), r)| {
                             let w = b[2].min(x + r + 1.0) - b[0].max(x - r - 1.0);
@@ -420,19 +444,29 @@ impl Cards {
                     })
                     .sum()
             };
-            let mut best: Option<(f64, (f64, f64))> = None;
-            for lean in LEANS {
-                let h = hidden(lean);
-                if best.is_none_or(|b| h < b.0) {
-                    best = Some((h, lean));
+            let (mut least, mut kept) = (f64::INFINITY, self.cells);
+            loop {
+                let mut best: Option<(f64, (f64, f64))> = None;
+                for lean in LEANS {
+                    let h = hidden(self, lean);
+                    if best.is_none_or(|b| h < b.0) {
+                        best = Some((h, lean));
+                    }
+                    if h <= 0.0 {
+                        break;
+                    }
                 }
-                if h <= 0.0 {
+                let Some((h, lean)) = best else { break };
+                if h < least {
+                    (least, self.lean[usize::from(named)], kept) = (h, lean, self.cells);
+                }
+                if h <= 0.0 || !named || self.cells[1] <= 4.0 {
                     break;
                 }
+                // (a hop still reaches them: a size smaller)
+                self.cells[1] -= 1.0;
             }
-            if let Some((_, lean)) = best {
-                self.lean[usize::from(named)] = lean;
-            }
+            self.cells = kept;
         }
     }
 
@@ -579,27 +613,46 @@ impl Cards {
             }
         }
         let colw = (right - left) / self.winners.len() as f64;
+        // the counts run up as the plate stands, each winner's a moment after the one before it
+        let counted = |i: usize| {
+            let from = self.t_close + 0.3 + 0.12 * i as f64;
+            ease_out(seg(t, from, from + COUNT_UP))
+        };
+        let stars = self.t_close + 0.3 + COUNT_UP + 0.12 * (self.winners.len() - 1) as f64;
+        let ball_r = if colw >= 50.0 { PHOTO_R } else { TABLE_R };
         for (i, win) in self.winners.iter().enumerate() {
             let (pushes, outs) = stat_lines(win);
+            let up = |n: u32| (f64::from(n) * counted(i)).round() as u32;
+            let now = Winner {
+                pushes: up(win.pushes),
+                put_out: up(win.put_out),
+                ..win.clone()
+            };
+            let shown = stat_lines(&now);
             // a ball and the counts beside it stand in the middle of their column
             let long = f64::from(width(&pushes, s).max(width(&outs, s)));
             let x = left + colw * (i as f64 + 0.5) - if beside { (long + BESIDE) / 2.0 } else { 0.0 };
-            paint.big_ball(img, win.who, (x, y), PHOTO_R, self.yaw(win.who, t, paint), 1.0, a);
-            if Some(i) == best {
+            paint.big_ball(img, win.who, (x, y), ball_r, self.yaw(win.who, t, paint), 1.0, a);
+            if Some(i) == best && t >= stars {
                 let beat = 1.0 - (t / self.beat).rem_euclid(1.0);
+                let at = (x + ball_r + 1.0, y - ball_r + 2.0);
+                // it comes down from over the plate, turning, and lands with a glint
+                let fell = seg(t, stars, stars + STAR_DROP.0);
+                let far = (1.0 - fell) * (1.0 - fell);
                 star(
                     img,
-                    (x + 18.0, y - 15.0),
-                    9.5 + 1.2 * beat,
-                    -0.3,
+                    (at.0 + 14.0 * far, at.1 - 26.0 * far),
+                    (9.5 + 1.2 * beat) * (1.0 + (STAR_DROP.1 - 1.0) * far * 0.6),
+                    -0.3 + 2.4 * far,
                     VS_GOLD,
                     (0.5 + 0.4 * beat) * a,
                 );
+                glint(img, at, seg(t, stars + STAR_DROP.0, stars + STAR_DROP.0 + 0.4), a);
             }
             let (p, o) = if columns {
-                (pushes.clone(), outs.clone())
+                shown
             } else {
-                (win.pushes.to_string(), win.put_out.to_string())
+                (now.pushes.to_string(), now.put_out.to_string())
             };
             let (x, align) = if beside {
                 (x + BESIDE, Align::Left)
@@ -615,6 +668,8 @@ impl Cards {
                 &format!("{}: {pushes}, {outs}", self.names[win.who]),
             );
         }
+        let from = lerp(self.t_close, self.last, SHINE.0);
+        shine(img, (x0, y0, x1, y0 + h), seg(t, from, from + SHINE.1), a);
         if let Some((line, won)) = &self.answer {
             // the answer on a lit pill, the end ask under it
             let (y, lead) = if beside {
@@ -667,7 +722,7 @@ impl Cards {
         let colw = (PHOTO_X1 - PHOTO_X0) / self.winners.len().max(1) as f64;
         self.winners.iter().all(|w| {
             let (p, o) = stat_lines(w);
-            f64::from(width(&p, 2).max(width(&o, 2))) <= colw - 8.0
+            f64::from(width(&p, 2).max(width(&o, 2))) <= colw - 16.0
         })
     }
 
@@ -1198,7 +1253,7 @@ impl Cards {
                 top = top.max(f64::from(w.bx[3]));
             }
             for w in &self.winners {
-                if let Some((at, r)) = fighters.ball3(w.who, t) {
+                if let Some((at, r)) = fighters.drawn3(w.who, t) {
                     let ((x, y), r) = on_screen(&view, at, r);
                     stands.push([x - 1.4 * r, y - 1.05 * r, x + 1.4 * r, y + 1.9 * r]);
                 }
@@ -1285,6 +1340,8 @@ const AMBER: V3 = [255.0, 132.0, 24.0];
 pub(super) const WALL_GOLD: V3 = [246.0, 180.0, 30.0];
 const WALL_LIT: V3 = [255.0, 212.0, 84.0];
 const WALL_DEEP: V3 = [206.0, 133.0, 8.0];
+/// What it sinks toward behind the winners' name.
+const WALL_SUNK: V3 = [74.0, 42.0, 6.0];
 /// The widest a side's name is on the line-up card, and a Free For All's name's gap to its ball's ring.
 const NAME_ROOM: i32 = 148;
 const NAME_GAP: f64 = 9.0;
@@ -1346,6 +1403,48 @@ fn plate(img: &mut Rgb8, bx: (f64, f64, f64, f64), cover: f64, cols: [V3; 2], a:
 
 /// The row from which a card darkens the picture, more down to its top.
 const DARK_FROM: i32 = 56;
+
+/// A slow band of light passing over the plate `bx` as `u` goes from 0 to 1, slanting, inside its edge.
+fn shine(img: &mut Rgb8, bx: (f64, f64, f64, f64), u: f64, a: f64) {
+    if u <= 0.0 || u >= 1.0 {
+        return;
+    }
+    let (x0, y0, x1, y1) = (bx.0 + 2.0, bx.1 + 2.0, bx.2 - 2.0, bx.3 - 2.0);
+    let (wide, lean) = (26.0, 0.45);
+    let mid = lerp(x0 - wide, x1 + wide + lean * (y1 - y0), ease(u));
+    for y in y0 as usize..(y1 as usize).min(H) {
+        for x in x0 as usize..(x1 as usize).min(W) {
+            let off = (x as f64 + lean * (y as f64 - y0) - mid).abs() / wide;
+            let k = 0.34 * a * (1.0 - off).max(0.0);
+            for (v, c) in img.px_mut(x, y).iter_mut().zip([255.0, 244.0, 214.0]) {
+                *v = (f64::from(*v) + (c - f64::from(*v)) * k * (0.35 + 0.65 * f64::from(*v) / 255.0)) as u8;
+            }
+        }
+    }
+}
+
+/// The glint as the star lands at `c`: a cross of light and a thin ring, out and gone as `u` goes from 0 to 1.
+fn glint(img: &mut Rgb8, c: (f64, f64), u: f64, a: f64) {
+    if u <= 0.0 || u >= 1.0 {
+        return;
+    }
+    let (left, long) = ((1.0 - u) * a, 8.0 + 16.0 * ease_out(u));
+    let mut pen = Pen::new(img, screen());
+    pen.ring(c, 9.0 + 12.0 * ease_out(u), 1.6, VS_GOLD, 0.8 * left);
+    for (dx, dy) in [(1.0, 0.0), (0.0, 1.0)] {
+        for (r, k) in [(1.0, 0.5), (0.55, 0.9)] {
+            let (p, q) = (
+                (c.0 - dx * long * r, c.1 - dy * long * r),
+                (c.0 + dx * long * r, c.1 + dy * long * r),
+            );
+            pen.poly(
+                &[p, (c.0 + 1.3 * dy, c.1 + 1.3 * dx), q, (c.0 - 1.3 * dy, c.1 - 1.3 * dx)],
+                WHITE,
+                k * left,
+            );
+        }
+    }
+}
 
 /// The stage under a card at `t`, in `a`: darkened, with shafts of light in `cols` from the left and the right.
 fn backdrop(img: &mut Rgb8, cols: [V3; 2], t: f64, a: f64) {

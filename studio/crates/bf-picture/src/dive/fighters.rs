@@ -20,6 +20,7 @@ use bf_stagedive::world::{MoveEnd, Moved};
 use super::camera::{catch_spot, out_dir, picture_time, went};
 use super::crowd::{HELD, along, length, seat};
 use super::geo::Geo;
+use super::life::{Life, Living};
 use super::pen::mix;
 use super::places::Places;
 use super::powers::{sets_off, struck_at};
@@ -161,6 +162,8 @@ pub struct Fighters {
     /// When the fighters stand on the stage to be drawn: from landing off the line-up card until they fly back to
     /// it over the last bar (the screen draws them on the card and in flight).
     shown: (f64, f64),
+    /// What they do of their own while nothing plays.
+    life: Life,
 }
 
 /// `u` eased in and out.
@@ -246,6 +249,7 @@ impl Fighters {
             stops: stops(m),
             stop: m.clock.bar / 16.0,
             landings: Vec::new(),
+            life: Life::default(),
         };
         let mut now: Vec<Option<Sq>> = starts.iter().map(|&s| Some(s)).collect();
         let places = Places::new(m);
@@ -255,7 +259,113 @@ impl Fighters {
         for list in &mut fs.segs {
             list.sort_by(|a, b| a.t0.total_cmp(&b.t0));
         }
+        fs.live(m, &places);
         fs
+    }
+
+    /// Gives the fighters their life between the strikes ([`Life`]): still round every strike and move, a hop for the side
+    /// that put someone out, and the winners' dance.
+    fn live(&mut self, m: &Match, places: &Places) {
+        let shown = (m.clock.bar, (f64::from(m.clock.bars) - 1.0) * m.clock.bar);
+        let moving: Vec<Vec<(f64, f64)>> = (self.segs.iter())
+            .map(|l| l.iter().filter(|s| s.t1 > s.t0).map(|s| (s.t0, s.t1)).collect())
+            .collect();
+        // each turn's strikes, and until everyone they moved stands still again
+        let still: Vec<(f64, f64)> = (m.turns.iter())
+            .filter_map(|turn| {
+                let struck =
+                    (turn.events.iter()).map(|e| (struck_at(turn, e, self.beat).min(self.sets_off(turn, e)), e.t));
+                let popped = turn.pops.iter().map(|e| (e.t_strike, e.t));
+                // (a strike at nobody too)
+                let one = turn.mover.map(|_| (turn.t_one, turn.t_one));
+                let all: Vec<(f64, f64)> = struck.chain(popped).chain(one).collect();
+                let a = all.iter().map(|e| e.0).reduce(f64::min)?;
+                let b = all.iter().map(|e| e.1).fold(a, f64::max);
+                let ends = moving.iter().flatten().filter(|s| s.0 >= a - 1e-6 && s.0 <= b + 1e-6);
+                Some((a, ends.map(|s| s.1).fold(b, f64::max)))
+            })
+            .chain(self.hits.iter().map(|h| (h.t, h.t)))
+            .chain(self.strikes.iter().map(|s| (s.1, s.1)))
+            .collect();
+        let mut busy = moving;
+        for w in &self.windups {
+            busy[w.who].push((w.t0, w.t1 + 0.1));
+        }
+        for k in &self.teeters {
+            busy[k.who].push((k.t0, k.t1));
+        }
+        for &(who, a, b) in &self.spins {
+            busy[who].push((a, b));
+        }
+        let over = self.ko_shown(m).filter(|_| m.winner.is_some());
+        let winners: Vec<(usize, (f64, f64))> = (m.ko_turn.zip(m.winner))
+            .and_then(|(n, side)| {
+                let turn = m.turns.iter().find(|t| t.n == n)?;
+                let on = places.on_stage(turn.t_end - 1e-6).into_iter();
+                Some(on.filter(move |&(f, _)| m.fighters[f].side == side))
+            })
+            .into_iter()
+            .flatten()
+            .map(|(f, s)| (f, self.geo.ball_at(f64::from(s.c), f64::from(s.r))))
+            .collect();
+        // the dance starts once the last dive is in the hands and every winner stands
+        let from = over.map(|k| {
+            let ends = winners.iter().flat_map(|w| &busy[w.0]);
+            let still = ends.filter(|s| s.0 <= k).map(|s| s.1).fold(k, f64::max);
+            // (one that teeters stops doing so: it has won)
+            let teeters = self
+                .teeters
+                .iter()
+                .any(|t| t.t1 > k && winners.iter().any(|w| w.0 == t.who));
+            if teeters {
+                k + self.beat
+            } else {
+                still.min(k + 2.0 * self.beat)
+            }
+        });
+        if let Some(from) = from {
+            for t in self.teeters.iter_mut().filter(|t| winners.iter().any(|w| w.0 == t.who)) {
+                t.t1 = t.t1.min((from / self.beat - 1e-6).ceil() * self.beat);
+            }
+            self.teeters.retain(|t| t.t1 > t.t0 + 0.6 * self.beat);
+        }
+        self.life = Life::new(self.beat, shown, still, busy);
+        for o in m.turns.iter().flat_map(|t| &t.outs) {
+            let (Some(by), t) = (o.by, self.lands(o.who, o.t)) else {
+                continue;
+            };
+            let side = m.fighters[by].side;
+            if m.fighters[o.who].side == side || over.is_some_and(|k| t > k - 2.0 * self.beat) {
+                continue;
+            }
+            for f in (0..m.fighters.len()).filter(|&f| m.fighters[f].side == side) {
+                self.life.cheer(f, t);
+            }
+        }
+        if let Some(from) = from {
+            self.life.dance(winners, from);
+        }
+    }
+
+    /// The fighters' life between the strikes.
+    pub(super) fn life(&self) -> &Life {
+        &self.life
+    }
+
+    /// What fighter `f`'s life adds to its ball at `t`, in pose `p`: nothing in the air or on its way into a hole.
+    fn living(&self, f: usize, t: f64, p: &Pose) -> Living {
+        if p.fall.is_some() || p.scale < 1.0 || p.lift < 0.0 {
+            Living::default()
+        } else {
+            self.life.at(f, t)
+        }
+    }
+
+    /// Fighter `f`'s ball at `t` as [`Fighters::ball3`], lifted as it is drawn.
+    pub(super) fn drawn3(&self, f: usize, t: f64) -> Option<((f64, f64, f64), f64)> {
+        let p = self.pose(f, t)?;
+        let ((x, y, h), r) = self.ball3(f, t)?;
+        Some(((x, y, h + self.living(f, t, &p).lift), r))
     }
 
     fn turn(&mut self, m: &Match, places: &Places, turn: &Turn, starts: &[Sq], now: &mut [Option<Sq>]) {
@@ -908,11 +1018,16 @@ impl Fighters {
         for f in (0..self.segs.len()).filter(|_| self.on_stage(t)) {
             let Some(p) = self.pose(f, t) else { continue };
             let (x, y) = self.at(&p);
-            let mut ball = Ball::new(f, (x, y, Fighters::height(&p)));
+            let life = self.living(f, t, &p);
+            let mut ball = Ball::new(f, (x, y, Fighters::height(&p) + life.lift));
             let (white, squash, _) = self.fx(f, t);
+            let squash = squash * (1.0 - life.press);
             ball.scale = p.scale;
             let step = if self.rock(f, t).is_some() { 2.0 } else { ROLL_STEP };
             ball.roll = (p.angle.rem_euclid(dmath::TAU) * 180.0 / dmath::PI / step).round() * step;
+            if life.tilt != 0.0 {
+                ball.roll += (life.tilt / SWAY_STEP).round() * SWAY_STEP;
+            }
             if squash != 1.0 {
                 ball.squash = Some((1.0 + (1.0 - squash) * 0.6, squash));
             }
@@ -943,7 +1058,7 @@ impl Fighters {
                 let own = rings.get(f).copied().unwrap_or([200.0; 3]);
                 let col = mix(own, FRIENDLY, self.fx(f, t).2);
                 // a fighter in the air leaves its ring on the floor, fainter
-                let on = 1.0 - 0.5 * seg(p.lift, 0.0, Geo::SQ);
+                let on = 1.0 - 0.5 * seg(p.lift + self.living(f, t, &p).lift, 0.0, Geo::SQ);
                 // (one rocking on the edge tips out of its ring, which stays on its square)
                 let by = self.rock(f, t).map_or((0.0, 0.0), |r| r.0);
                 Some((self.geo.ball_at(p.c - by.0, p.r - by.1), col, on, self.windup(f, t)))
@@ -979,6 +1094,8 @@ const TINT: f64 = 1.15;
 const SLIDE_LEAST: f64 = 0.045;
 /// The steps a ball's turn is drawn in, degrees: each is a picture the kit keeps.
 const ROLL_STEP: f64 = 6.0;
+/// ...and those of its sway at rest, finer.
+const SWAY_STEP: f64 = 1.0;
 /// A fighter's ring on the floor, in ball radii: from where to where it glows. It ends inside the fighter's own square
 /// (half a square is 1.19 radii), so neighbours' rings never touch and none is cut by the stage's edge.
 pub(super) const RING: (f64, f64) = (1.00, 1.17);

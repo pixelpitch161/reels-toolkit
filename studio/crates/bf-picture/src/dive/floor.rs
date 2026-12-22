@@ -97,6 +97,8 @@ pub struct FloorMarks {
     knocks: Vec<(Sq, WallKind, Option<Dir>, f64)>,
     /// When the last bar starts: the marks fade from then, and the fighters have left the stage.
     last: f64,
+    /// When the marks fade for the winners' close-up, and how long that takes.
+    swept: Option<(f64, f64)>,
 }
 
 /// How long the shards of a fighter's ice lie about, seconds.
@@ -116,6 +118,9 @@ const FADED: f64 = 0.25;
 
 /// How long the marks take to fade over the last bar, in beats.
 const CLEAN_BEATS: f64 = 1.0;
+
+/// How long after the K.O. they start to fade for the winners' close-up, and how long that takes, seconds.
+const SWEPT: (f64, f64) = (0.7, 1.8);
 
 impl FloorMarks {
     /// The floor's marks in the recorded match `m` on the stage `geo`.
@@ -184,8 +189,13 @@ impl FloorMarks {
             scrapes: Vec::new(),
             knocks: Vec::new(),
             last: (f64::from(m.clock.bars) - 1.0) * m.clock.bar,
+            swept: None,
         };
         let (places, fighters) = (Places::new(m), Fighters::new(m, geo));
+        let ko = fighters
+            .ko_shown(m)
+            .filter(|k| m.winner.is_some() && k + SWEPT.0 + SWEPT.1 < marks.last);
+        marks.swept = ko.map(|k| (k + SWEPT.0, SWEPT.1));
         for (i, turn) in m.turns.iter().enumerate() {
             marks.turn(m, (&places, &fighters), i, turn);
         }
@@ -340,8 +350,16 @@ impl FloorMarks {
         (x, y + 14.0)
     }
 
-    /// How much of the marks is left at `t`: all of it until the last bar, then fading to none over its first beat.
+    /// How much of the marks is left at `t`: all of it until the last bar, then fading to none over its first beat; or
+    /// until the K.O., gone as the camera closes in on the winners.
     fn kept(&self, t: f64) -> f64 {
+        let swept = self.swept.map_or(0.0, |(from, long)| seg(t, from, from + long));
+        self.there(t) * (1.0 - swept)
+    }
+
+    /// How much of the holes is left at `t`, which stay open round the winners too: all until the last bar, then fading to
+    /// none over its first beat.
+    fn there(&self, t: f64) -> f64 {
         1.0 - seg(t, self.last, self.last + CLEAN_BEATS * self.beat)
     }
 
@@ -359,7 +377,7 @@ impl FloorMarks {
     /// [`FloorMarks::draw_air`]'s.
     pub fn draw(&self, sheet: &mut Sheet, t: f64, fighters: &Fighters, colors: &[V3], rings: &[V3]) {
         let kept = self.kept(t);
-        if kept <= 0.0 {
+        if self.there(t) <= 0.0 {
             return;
         }
         let col = |f: usize, of: &[V3]| of.get(f).copied().unwrap_or([200.0; 3]);
@@ -404,7 +422,7 @@ impl FloorMarks {
         let open: Vec<Sq> = self.open(t).collect();
         for s in self.holes.iter().filter(|s| t >= s.t0 && t < s.t1) {
             let deeper = open.contains(&Sq::new(s.sq.c, s.sq.r - 1));
-            hole(sheet, s.sq, ease_out(seg(t, s.t0, s.t0 + 0.18)), deeper, kept);
+            hole(sheet, s.sq, ease_out(seg(t, s.t0, s.t0 + 0.18)), deeper, self.there(t));
         }
         sheet.open = open;
         if t >= self.last {
@@ -416,7 +434,8 @@ impl FloorMarks {
             let Some((at, r)) = fighters.ball(f, t) else {
                 continue;
             };
-            let u = ease_out(seg(t, t0, t0 + 0.2));
+            // (it lets go of a winner)
+            let u = ease_out(seg(t, t0, t0 + 0.2)) * kept;
             let c = col(f, rings);
             // four clamps shut round it
             let reach = r * (2.1 - 0.62 * u);
@@ -435,7 +454,7 @@ impl FloorMarks {
             let Some((at, r)) = fighters.ball(f, t) else {
                 continue;
             };
-            let a = seg(t, t0, t0 + 0.2) * (1.0 - seg(t, t1, t1 + 0.3));
+            let a = seg(t, t0, t0 + 0.2) * (1.0 - seg(t, t1, t1 + 0.3)) * kept;
             ice(
                 sheet,
                 at,
@@ -1501,7 +1520,15 @@ mod tests {
             let geo = Geo::new(m.stage);
             let (marks, fighters) = (FloorMarks::new(m, &geo), Fighters::new(m, &geo));
             let n = m.fighters.len();
-            if lit(&marks, &fighters, n, marks.last - 1e-3) > 0 {
+            // (the winners stand on clean boards)
+            if let Some((from, long)) = marks.swept.filter(|_| marks.holes.is_empty()) {
+                assert_eq!(
+                    lit(&marks, &fighters, n, from + long),
+                    0,
+                    "match {i}: marks round the winners"
+                );
+            }
+            if lit(&marks, &fighters, n, marks.swept.map_or(marks.last, |s| s.0) - 1e-3) > 0 {
                 marked += 1;
             }
             let clean = marks.last + CLEAN_BEATS * marks.beat;
