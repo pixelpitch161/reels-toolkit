@@ -8,12 +8,16 @@ slide's bow at the far end (right). The model is built in that photo's pixels: x
 back at x = 0, the bell's rim at x = 718), the photo's y runs down, and z points towards the camera. The code turns
 the photo's y into y up.
 
-The parts, back to front: the tuning slide's U bend with a nickel brace and a heavy counterweight on it; inside the
-bend the two valves' extra loops (F and D), filling it; the two rotary valves side by side in the neck pipe along the
-bottom, each a fat casing with a dark cap and a bright ring facing the camera; the neck pipe running on into the
-slide's lower tube; the hand brace from the bell pipe down to the slide; the bell pipe along the top, flaring into the
-big rose-brass bell; the nickel slide behind the bell section (its plane further from the camera), with the silver
-mouthpiece on its upper tube, two braces and the bow with its rubber bumper at the far end.
+The parts, back to front: the tuning slide's U bend with a heavy nickel counterweight round its upper leg; inside
+the bend the two valves' extra loops, the big F loop behind and the D loop in front, filling it; the two rotary valves
+side by side in the neck pipe along the bottom, each a fat casing with a dark cap and a bright ring facing the camera;
+the neck pipe swinging back from the valves into the slide's lower tube; the hand brace from the bell pipe across to
+the slide; the bell pipe along the top, flaring into the big rose-brass bell; the nickel slide well behind the bell
+section (its plane far enough back that the bell's rim clears it), with the silver mouthpiece on its upper tube, two
+braces and the bow with its rubber bumper at the far end.
+
+No part passes through another except where the two are joined: every part is registered by name (PARTS) and
+check_clear() stops the build if two parts that are not joined (JOINED) come closer than GAP.
 
 Drawn for a sprite only about 55 pixels across, inside a near-white ball, so everything is fat and short:
 
@@ -24,7 +28,7 @@ Drawn for a sprite only about 55 pixels across, inside a near-white ball, so eve
   horn is not a needle;
 - posed in three-quarter view: turned 30 degrees so the bell's mouth opens towards the camera (YAW), leaned 38
   degrees so the bell and the slide point up to the right (LEAN), and centred on the smallest sphere round it, so
-  the outline fills as much of the ball as it can (about 0.3 of the sprite's circle; TROMBONE's fills 0.06).
+  the outline fills as much of the ball as it can (about 0.27 of the sprite's circle; TROMBONE's fills 0.06).
 
 Colours: rose brass for the bell (darker inside, a dark unshaded throat, an unshaded gleam down the flare where it
 faces the camera), warm yellow brass for the tubing, cool nickel silver for the slide, the braces and the
@@ -69,6 +73,9 @@ DARK_BELOW = {"bell": -0.45}
 LIT_ABOVE = 0.82  # and those nearer than this the lit shade
 
 faces = []
+# the solid parts by name, for the clearance check: each a list of ("tube", path, radii) or ("cyl", p0, p1, radius)
+# or ("bell", profile)
+PARTS = {}
 
 
 def sub(a, b):
@@ -121,11 +128,14 @@ def face(pts, mat, inside=None, out=None, two=False, emit=None):
 
 
 # --- tubes --------------------------------------------------------------------------------------------------------
-def tube(path, radius, mat="brass", sides=8, closed=False, caps=(False, False), ref=(0.0, 0.0, 1.0)):
+def tube(path, radius, mat="brass", sides=8, closed=False, caps=(False, False), ref=(0.0, 0.0, 1.0), part=None):
     """A tube along the path with a `sides`-sided section (the section carried along without twisting); radius is a
-    number or one per point. Open ends can be capped."""
+    number or one per point. Open ends can be capped. `part` names it for the clearance check (see PARTS)."""
     k = len(path)
     rs = radius if isinstance(radius, (list, tuple)) else [radius] * k
+    if part is not None:
+        PARTS.setdefault(part, []).append(("tube", list(path) + ([path[0]] if closed else []),
+                                           list(rs) + ([rs[0]] if closed else [])))
     ts = []
     for i in range(k):
         if closed:
@@ -192,13 +202,17 @@ X_BEND = 112.0  # the tuning bend's centre; its back is at x = X_BEND - R_BEND
 R_BEND = (Y_N - Y_B) / 2
 R_TUBE = 29.0  # the bell section's tubing (life about 10 px: 2.6 times)
 R_LOOP = 23.0  # the valves' loops
-Z_S = -78.0  # the slide's plane, behind the bell section
+Z_S = -236.0  # the slide's plane, behind the bell section: far enough that the bell's rim clears its upper tube
 Y_SU = 214.0  # the slide's upper tube (the mouthpiece's)
 Y_SL = 368.0  # its lower tube (the neck pipe's)
 X_REC = 384.0  # the slide's receiver end (the mouthpiece's end)
+X_LOW = 452.0  # where the neck pipe joins the slide's lower tube
 X_SL = 860.0  # where the slide's straight tubes end and its bow starts
-VALVES = (204.0, 296.0)  # the two rotary valves' x, on the neck pipe
+VALVES = (200.0, 302.0)  # the two rotary valves' x, on the neck pipe
 R_CASE = 42.0  # their casings' radius (life about 20)
+Z_CASE = (-40.0, 30.0)  # their casings' back and front
+Z_F = -42.0  # the F loop's plane, behind the valves' casings' middle
+Z_D = 24.0  # the D loop's plane, in front of the bend's tubing
 
 # --- the bell: a surface of revolution about the axis y = Y_B, z = 0 (radius against x) -----------------------------
 BELL = [(718.0, 212.0), (713.0, 200.0), (703.0, 172.0), (690.0, 142.0), (674.0, 113.0), (652.0, 89.0),
@@ -210,6 +224,8 @@ X_GLEAM = 584.0  # the flare from here to the rim carries the gleam
 GLEAM = (236.0, 158.0, 92.0)  # a streak of lit rose brass down the flare where it faces the camera (unshaded, as
 # TUBA's and BARITONE HORN's glints: the flare faces away from the renderer's light, so without it the bell is brown)
 VIEW = (0.0, math.sin(math.radians(16.0)), math.cos(math.radians(16.0)))  # towards the sprite camera
+LIP = 7.0  # the rolled rim stands this far out from the bell's last radius
+PARTS["bell"] = [("bell", [(BELL[0][0] + 2.0, BELL[0][1] + LIP)] + BELL)]
 
 
 def bell_ring(x, r):
@@ -236,77 +252,161 @@ for i in range(len(inner_prof) - 1):
         face(quad, "bell_in", away)
 face(inner[-1], None, out=(1.0, 0.0, 0.0), emit=THROAT)
 # the rolled rim: a bright lip from the inside edge out past the outer surface
-lip = bell_ring(BELL[0][0] + 2.0, BELL[0][1] + 7.0)
-lip_back = bell_ring(BELL[0][0] - 7.0, BELL[0][1] + 6.0)
+lip = bell_ring(BELL[0][0] + 2.0, BELL[0][1] + LIP)
+lip_back = bell_ring(BELL[0][0] - 7.0, BELL[0][1] + LIP - 1.0)
 for j in range(NB):
     j2 = (j + 1) % NB
     face([inner[0][j], inner[0][j2], lip[j2], lip[j]], "rim", out=(1.0, 0.0, 0.0))
     face([lip[j], lip[j2], lip_back[j2], lip_back[j]], "rim", (BELL[0][0] - 3.0, -Y_B, 0.0))
 
 # --- the bell section's tubing: the bell pipe back to the tuning bend, round it, the neck pipe forward through the two
-# valves and on, turning back into the slide's plane, into the slide's lower tube ---------------------------------
+# valves and on, swinging back into the slide's plane and into the slide's lower tube ------------------------------
 BEND = arc(X_BEND, Y_B + R_BEND, R_BEND, R_BEND, 270.0, 90.0, 10, 0.0)  # top, round the back, to the bottom
-NECK_END = [P(360.0, Y_N, 0.0), P(392.0, Y_N + 3.0, -22.0), P(420.0, Y_SL, Z_S + 18.0), P(446.0, Y_SL, Z_S)]
+NECK_END = [P(350.0, Y_N, 0.0), P(380.0, Y_N + 4.0, -30.0), P(404.0, Y_N + 12.0, -100.0), P(424.0, Y_SL - 4.0, -176.0),
+            P(X_LOW, Y_SL, Z_S)]
 SECTION = [P(300.0, Y_B), P(200.0, Y_B)] + BEND + [P(200.0, Y_N)] + NECK_END
-tube(SECTION, [31.0, 29.0] + [R_TUBE] * (len(BEND) + 1) + [R_TUBE, R_TUBE, R_TUBE * 0.95, R_TUBE * 0.95], "brass")
-# ferrules: nickel bands where the tuning slide's legs meet the section
-for x, y in ((206.0, Y_B), (150.0, Y_N)):
-    tube([P(x - 14.0, y), P(x + 14.0, y)], (31.0 if y == Y_B else R_TUBE) + 4.0, "nickel", caps=(True, True))
-# the tuning slide's brace with the heavy counterweight clamped on it
-tube([P(150.0, Y_B + 24.0, 0.0), P(150.0, Y_N - 22.0, 0.0)], 9.0, "nickel", 6, caps=(True, True))
-tube([P(150.0, Y_B + 58.0, 10.0), P(150.0, Y_N - 56.0, 10.0)], 40.0, "weight", 10, caps=(True, True))
-for y in (Y_B + 58.0, Y_N - 56.0):  # its brass end rings
-    tube([P(150.0, y - 6.0, 10.0), P(150.0, y + 6.0, 10.0)], 43.0, "brass", 10, caps=(True, True))
+tube(SECTION, [31.0, 29.0] + [R_TUBE] * (len(BEND) + 1) + [R_TUBE] * 3 + [R_TUBE * 0.95] * 2, "brass",
+     part="section")
+# a nickel ferrule where the tuning slide's upper leg meets the bell pipe
+tube([P(192.0, Y_B), P(220.0, Y_B)], 35.0, "nickel", caps=(True, True), part="section")
+# the heavy counterweight: a fat nickel sleeve with brass end rings round the tuning slide's upper leg, by the bend
+X_W = (124.0, 162.0)
+tube([P(X_W[0], Y_B), P(X_W[1], Y_B)], 42.0, "weight", 10, caps=(True, True), part="section")
+for x in X_W:
+    tube([P(x - 5.0, Y_B), P(x + 5.0, Y_B)], 45.0, "brass", 10, caps=(True, True), part="section")
 
-# --- the valves' extra loops (F and D), filling the bend: two stadiums one inside the other, behind the brace -------
-def stadium(x0, x1, y0, y1, z, r, mat="brass"):
+
+# --- the valves' extra loops (F and D), filling the bend: the big F loop behind, the D loop in front ---------------
+def stadium(x0, x1, y0, y1, z, r, part, mat="brass"):
     ry = (y1 - y0) / 2
     cy = y0 + ry
     right = arc(x1 - ry, cy, ry, ry, -90.0, 90.0, 6, z)
     left = arc(x0 + ry, cy, ry, ry, 90.0, 270.0, 6, z)
-    tube(right + left, r, mat, 8, closed=True)
+    tube(right + left, r, mat, 8, closed=True, part=part)
 
 
-stadium(48.0, 338.0, 172.0, 296.0, -34.0, R_LOOP)  # the F loop, big
-stadium(170.0, 330.0, 196.0, 268.0, -12.0, R_LOOP * 0.9)  # the D loop, smaller, nearer the camera
-# the knuckles: from each valve's top up into the loops
-for x in VALVES:
-    tube([P(x + 10.0, Y_N - 30.0, 6.0), P(x + 24.0, 268.0, -10.0)], R_LOOP * 0.85, "brass", 8)
+stadium(60.0, 270.0, 184.0, 270.0, Z_F, R_LOOP, "F loop")  # the F loop, big, behind
+stadium(110.0, 290.0, 194.0, 270.0, Z_D, R_LOOP * 0.85, "D loop")  # the D loop, smaller, in front
+# the knuckles: from each valve's casing up into its loop
+tube([P(VALVES[0], Y_N - 34.0, -30.0), P(VALVES[0], 270.0, Z_F)], R_LOOP * 0.85, "brass", 8, part="F knuckle")
+tube([P(284.0, Y_N - 34.0, 12.0), P(284.0, 251.0, Z_D)], R_LOOP * 0.8, "brass", 8, part="D knuckle")
 
 # --- the two rotary valves: casings along z on the neck pipe, a bright ring and a dark cap with a silver boss -------
-for x in VALVES:
-    tube([P(x, Y_N, -40.0), P(x, Y_N, 30.0)], R_CASE, "brass", 12, caps=(True, False))
-    tube([P(x, Y_N, 30.0), P(x, Y_N, 38.0)], R_CASE + 4.0, "silver", 12, caps=(False, False))
-    ring(P(x, Y_N, 38.0), R_CASE - 6.0, R_CASE + 4.0, (0.0, 0.0, 1.0), "silver", 12)
-    disc(P(x, Y_N, 41.0), R_CASE - 6.0, (0.0, 0.0, 1.0), "cap", 12)
-    tube([P(x, Y_N, 41.0), P(x, Y_N, 49.0)], 10.0, "silver", 6, caps=(False, True))
-# the levers: a nickel paddle under the valves for the left thumb
-tube([P(VALVES[0] - 30.0, Y_N + 56.0, 34.0), P(VALVES[1] + 30.0, Y_N + 56.0, 34.0)], 8.0, "nickel", 6,
-     caps=(True, True))
-tube([P(VALVES[1] + 30.0, Y_N + 56.0, 34.0), P(VALVES[1] + 52.0, Y_N + 20.0, 34.0)], 8.0, "nickel", 6,
-     caps=(False, True))
+for i, x in enumerate(VALVES):
+    v = "valve %d" % (i + 1)
+    tube([P(x, Y_N, Z_CASE[0]), P(x, Y_N, Z_CASE[1])], R_CASE, "brass", 12, caps=(True, False))
+    tube([P(x, Y_N, Z_CASE[1]), P(x, Y_N, Z_CASE[1] + 8.0)], R_CASE + 4.0, "silver", 12, caps=(False, False))
+    ring(P(x, Y_N, Z_CASE[1] + 8.0), R_CASE - 6.0, R_CASE + 4.0, (0.0, 0.0, 1.0), "silver", 12)
+    disc(P(x, Y_N, Z_CASE[1] + 11.0), R_CASE - 6.0, (0.0, 0.0, 1.0), "cap", 12)
+    tube([P(x, Y_N, Z_CASE[1] + 11.0), P(x, Y_N, Z_CASE[1] + 19.0)], 10.0, "silver", 6, caps=(False, True))
+    PARTS[v] = [("cyl", P(x, Y_N, Z_CASE[0]), P(x, Y_N, Z_CASE[1] + 19.0), R_CASE + 4.0)]
+# the lever: a nickel paddle under the valves for the left thumb, clear of the casings
+Y_LEV = Y_N + R_CASE + 16.0
+tube([P(VALVES[0] - 30.0, Y_LEV, 40.0), P(VALVES[1] + 30.0, Y_LEV, 40.0)], 8.0, "nickel", 6, caps=(True, True),
+     part="lever")
+tube([P(VALVES[1] + 30.0, Y_LEV, 40.0), P(VALVES[1] + 70.0, Y_N + 6.0, 40.0)], 8.0, "nickel", 6,
+     caps=(False, True), part="lever")
 
-# --- the hand brace: from the bell pipe down to the slide's upper tube ---------------------------------------------
-tube([P(352.0, Y_B + 26.0, -6.0), P(362.0, Y_SU - 14.0, Z_S + 10.0)], 9.0, "nickel", 6, caps=(True, True))
+# --- the hand brace: from the bell pipe across to the slide's upper tube --------------------------------------------
+tube([P(352.0, Y_B + 20.0, -12.0), P(360.0, Y_SU - 16.0, Z_S + 14.0)], 9.0, "nickel", 6, caps=(True, True),
+     part="hand brace")
 
 # --- the slide: behind the bell section, two nickel tubes (inner then the fatter outer slide), its bow and bumper,
 # two braces, the mouthpiece on the upper tube -------------------------------------------------------------------
-X_OUT = 476.0  # where the outer slide starts
+X_OUT = 500.0  # where the outer slide starts
 for y in (Y_SU, Y_SL):
-    tube([P(X_REC if y == Y_SU else 446.0, y, Z_S), P(X_OUT, y, Z_S)], 24.0, "nickel", 8, caps=(y == Y_SU, False))
-    tube([P(X_OUT, y, Z_S), P(X_SL, y, Z_S)], 30.0, "nickel", 8, caps=(True, False))
-    tube([P(X_OUT - 6.0, y, Z_S), P(X_OUT + 10.0, y, Z_S)], 34.0, "silver", 8, caps=(True, True))  # the lip
+    tube([P(X_REC if y == Y_SU else X_LOW, y, Z_S), P(X_OUT, y, Z_S)], 24.0, "nickel", 8, caps=(y == Y_SU, False),
+         part="slide")
+    tube([P(X_OUT, y, Z_S), P(X_SL, y, Z_S)], 30.0, "nickel", 8, caps=(True, False), part="slide")
+    tube([P(X_OUT - 6.0, y, Z_S), P(X_OUT + 10.0, y, Z_S)], 34.0, "silver", 8, caps=(True, True), part="slide")
 R_BOW = (Y_SL - Y_SU) / 2
-tube(arc(X_SL, Y_SU + R_BOW, R_BOW, R_BOW, -90.0, 90.0, 8, Z_S), 30.0, "nickel", 8)
+tube(arc(X_SL, Y_SU + R_BOW, R_BOW, R_BOW, -90.0, 90.0, 8, Z_S), 30.0, "nickel", 8, part="slide")
 tube([P(X_SL + R_BOW + 18.0, Y_SU + R_BOW, Z_S), P(X_SL + R_BOW + 36.0, Y_SU + R_BOW, Z_S)], 15.0, "rubber", 6,
-     caps=(False, True))
-for x in (430.0, 560.0):  # the inner slide's brace (the grip) and the outer slide's
-    tube([P(x, Y_SU, Z_S), P(x, Y_SL, Z_S)], 10.0 if x < 500 else 8.0, "nickel", 6)
+     caps=(False, True), part="slide")
+for x in (474.0, 580.0):  # the inner slide's brace (the grip) and the outer slide's
+    tube([P(x, Y_SU, Z_S), P(x, Y_SL, Z_S)], 10.0 if x < 500 else 8.0, "nickel", 6, part="slide")
 # the mouthpiece: shank, cup and rim pointing back along the upper tube, the cup's dark hollow facing back
 MP = [(X_REC, 16.0), (350.0, 13.0), (326.0, 17.0), (306.0, 27.0), (298.0, 29.0)]
-tube([P(x, Y_SU, Z_S) for x, _ in MP], [r for _, r in MP], "silver", 10, caps=(False, False))
+tube([P(x, Y_SU, Z_S) for x, _ in MP], [r for _, r in MP], "silver", 10, caps=(False, False), part="slide")
 disc(P(298.0, Y_SU, Z_S), 22.0, (-1.0, 0.0, 0.0), None, 10, emit=THROAT)
 ring(P(298.0, Y_SU, Z_S), 22.0, 29.0, (-1.0, 0.0, 0.0), "silver", 10)
+
+
+# --- the clearance check: no part passes through another, except where they are joined -------------------------------
+JOINED = {("section", "bell"), ("section", "valve 1"), ("section", "valve 2"), ("section", "slide"),
+          ("F knuckle", "valve 1"), ("F knuckle", "F loop"), ("D knuckle", "valve 2"), ("D knuckle", "D loop"),
+          ("F knuckle", "section"), ("D knuckle", "section"),  # the knuckles leave the neck pipe inside the casings
+          ("hand brace", "section"), ("hand brace", "slide"), ("hand brace", "bell")}
+GAP = 3.0  # the least gap, in photo px, between parts that are not joined
+
+
+def spheres(item):
+    """Balls (centre, radius) covering a part's piece: along a tube every few pixels; over a cylinder's or the bell's
+    surface (radius 0)."""
+    out = []
+    if item[0] == "tube":
+        _, path, rs = item
+        for (a, ra), (b, rb) in zip(zip(path, rs), zip(path[1:], rs[1:])):
+            n = max(1, int(math.dist(a, b) / 3.0))
+            out += [(add(a, mul(sub(b, a), t / n)), ra + (rb - ra) * t / n) for t in range(n + 1)]
+    elif item[0] == "cyl":
+        _, p0, p1, r = item
+        ax = sub(p1, p0)
+        u = unit(cross(ax, (0.0, 1.0, 0.0)))
+        v = unit(cross(ax, u))
+        for t in range(11):
+            for k in range(5):
+                rr = r * k / 4
+                for j in range(24):
+                    a = 2 * math.pi * j / 24
+                    if k == 4 or t in (0, 10):
+                        rim = add(mul(u, rr * math.cos(a)), mul(v, rr * math.sin(a)))
+                        out.append((add(add(p0, mul(ax, t / 10)), rim), 0.0))
+    else:
+        prof = sorted(item[1])
+        for (xa, ra), (xb, rb) in zip(prof, prof[1:]):
+            n = max(1, int((xb - xa) / 4.0))
+            for t in range(n + 1):
+                x, r = xa + (xb - xa) * t / n, ra + (rb - ra) * t / n
+                out += [((x, -Y_B + r * math.sin(a), r * math.cos(a)), 0.0)
+                        for a in (2 * math.pi * j / 48 for j in range(48))]
+    return out
+
+
+def clearance(item, c, r):
+    """How far the ball (c, r) is from a part's piece (negative: inside it)."""
+    if item[0] == "tube":
+        return min(math.dist(c, p) - rp - r for p, rp in spheres(item))
+    if item[0] == "cyl":
+        _, p0, p1, rc = item
+        ax = sub(p1, p0)
+        ln = math.sqrt(dot(ax, ax))
+        t = dot(sub(c, p0), ax) / ln
+        d = math.dist(c, add(p0, mul(ax, t / ln)))
+        over = max(-t, t - ln, 0.0)
+        return math.hypot(over, max(d - rc, 0.0)) - r if (over > 0 or d > rc) else -1.0
+    return 1e9  # the bell, a thin shell: measured from the points over its surface (spheres) instead
+
+
+def check_clear():
+    names = sorted(PARTS)
+    worst = []
+    for i, m in enumerate(names):
+        for n in names[i + 1:]:
+            if (m, n) in JOINED or (n, m) in JOINED:
+                continue
+            g = min(min(clearance(a, c, r) for a in PARTS[m] for c, r in spheres(b))
+                    for b in PARTS[n])
+            g = min(g, min(clearance(b, c, r) for b in PARTS[n] for a in PARTS[m] for c, r in spheres(a)))
+            worst.append((g, m, n))
+    bad = [w for w in worst if w[0] < GAP]
+    if bad:
+        raise SystemExit("parts pass through each other: " + "; ".join("%s and %s (%.1f px)" % (m, n, g)
+                                                                         for g, m, n in sorted(bad)))
+    return min(worst)
+
+
+TIGHTEST = check_clear()
 
 
 # --- pose, shade, centre, scale, write -----------------------------------------------------------------------------
@@ -398,4 +498,5 @@ with open(dst, "w", encoding="utf-8", newline="\n") as fh:
     num = r"(-?[0-9.eE+-]+)"
     text = re.sub(r"\[\s*" + num + r",\s*" + num + r",\s*" + num + r"\s*\]", r"[\1, \2, \3]", text)
     fh.write(text + "\n")
-print("BASS TROMBONE.json:", len(out_faces), "faces")
+print("BASS TROMBONE.json:", len(out_faces), "faces; the tightest gap between parts: %.1f px (%s and %s)"
+      % TIGHTEST)

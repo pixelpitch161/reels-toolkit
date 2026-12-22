@@ -39,10 +39,10 @@ numbers are along the horn.
 ## Model and previews
 
 `studio/scripts/models/bass_trombone_model.py` writes `studio/crates/bf-content/data/models/BASS TROMBONE.json`
-(1067 faces, replacing the stand-in, which was TROMBONE's model). It is the Bass Trumpet's method and file format
+(1057 faces, replacing the stand-in, which was TROMBONE's model). It is the Bass Trumpet's method and file format
 (round tubes swept along paths, a bell of revolution with its inside, a rolled rim and a dark unshaded throat),
 laid out in the main photo's pixels (x to the right, y down, z to the camera). The slide's plane is behind the bell
-section's, as on the horn. Posed, then centred and scaled into a unit sphere, so the game uses it unchanged.
+section's, as on the horn, far enough back (236 px) that the big bell's rim clears the slide's upper tube. Posed, then centred and scaled into a unit sphere, so the game uses it unchanged.
 
 Changed on purpose, so it reads in a ball about 55 px across and is never taken for TROMBONE:
 
@@ -54,10 +54,11 @@ Changed on purpose, so it reads in a ball about 55 px across and is never taken 
   (1.26 in life), so the horn is not a needle.
 - **Valves.** Two fat casings side by side in the neck pipe, each with a dark cap and a bright silver ring and boss
   facing the camera (the Bach's caps); their loops as two nested ovals filling the bend; a thumb lever below them.
-- **Counterweight.** A big nickel weight with brass end rings on the tuning slide's brace (larger than any real one).
+- **Counterweight.** A fat nickel sleeve with brass end rings round the tuning slide's upper leg, by the bend
+  (larger than any real one). The tuning slide's brace is left off: it would have to cross the loops.
 - **Pose.** Three-quarter view: turned 30 degrees so the bell's mouth opens towards the camera, leaned 38 degrees so
   the bell and the slide point up to the right, the bend down to the left; centred on the smallest sphere round it
-  (not its bounding box). It covers about 0.30 of the sprite's circle (TROMBONE 0.06; TUBA 0.32, EUPHONIUM 0.31,
+  (not its bounding box). It covers about 0.27 of the sprite's circle (TROMBONE 0.06; TUBA 0.32, EUPHONIUM 0.31,
   BASS TRUMPET 0.18).
 - **Colours.** Rose brass for the bell (226, 142, 70), its inside darker (178, 102, 54) round the dark throat,
   yellow brass for the tubing (226, 170, 74), nickel silver for the slide and braces (206, 212, 214), dark caps
@@ -72,7 +73,9 @@ with a port of the game's sprite renderer (bf-picture `sprite.rs`: its camera 16
 upper right and front, seven bands, the ink outline; the sprite 0.8 of the ball's radius, as `sprite_k` gives it) on
 a pale (216, 252, 240) disc. They are not the game's own frames.
 
-Checks: every number is finite; every vertex is within 1.0 of the origin (the farthest is 1.0); the normals are unit
+Checks: no part passes through another except where they are joined (the script registers every part and stops
+if two that are not joined come within 3 px; the tightest gap is 4 px, the thumb lever under the first valve);
+every number is finite; every vertex is within 1.0 of the origin (the farthest is 1.0); the normals are unit
 vectors pointing out of the solid.
 
 Compared with the photos and with TROMBONE on 2026-12-22:
@@ -88,3 +91,12 @@ Compared with the photos and with TROMBONE on 2026-12-22:
    rose-brass bell opening at the viewer, the slide's long grey U behind it going up to the right, the tangle of
    yellow loops with two dark valve caps at the back, filling the ball's middle; TROMBONE beside it is a thin
    diagonal line with a small gold bell.
+4. The owner saw that the valve work went through the horn's own tubing. It did: the counterweight and the tuning
+   slide's brace ran through both loops, the two loops ran through each other and into the bend, the knuckles stuck
+   out of the casings and the bell's rim cut through the slide's upper tube. Now every part is registered and the
+   build checks the gap between every two parts that are not joined. The loops were made smaller and put in two
+   planes (F behind the casings' middle, D in front of the bend), the counterweight moved onto the tuning slide's
+   upper leg as a sleeve, the brace left off, the knuckles run from inside the casings straight into their loops, the
+   slide moved back to 236 px behind the bell section, and the neck pipe swings back to it from the valves. At 56 px it
+   reads as before; it covers 0.27 of the sprite's circle (0.30 before), as the deeper horn is a little smaller in the
+   sphere.
