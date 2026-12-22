@@ -6,7 +6,7 @@
 //!
 //! The enemy is taken hold of at the first bell, so the special waits until nothing else has hold of it ([`super::taken`]).
 //!
-//! Events: `gm_start` (when, the beat, its own x, z, the enemy's x, z, the bells' frame x, z); `gm_clamp` (when it started, the
+//! Events: `gm_start` (when, the beat, its own x, z, where the enemy steps back to x, z, the bells' frame x, z); `gm_clamp` (when it started, the
 //! enemy's spot on beats 1 to 6 (six x, z, the last on the rope), the rope's way out x, z, where it falls x, z, the partner's
 //! spot on beats 1 to 6 (six x, z), where the shoes kick from x, z); `gm_step` (which stamp, x, z, the foot (0 left, 1 right), 1
 //! if it hurt); `gm_edge` (x, z); `gm_fall` (x, z, 1 if it hurt); `gm_kick` (x, z, the way x, z, 1 if it hurt); `gm_break`;
@@ -33,6 +33,9 @@ pub const FALL: f64 = 7.0;
 pub const KICK: f64 = 8.0;
 /// How far apart the partners dance.
 const APART: f64 = 2.15;
+/// How far from it the enemy is made to stand for the shoes, so that they show; the beats it has to step back there.
+const ROOM: f64 = 2.05;
+const BACK: f64 = 0.45;
 /// How far to either side of the straight way the steps go, and how far in from the rope the enemy falls.
 const SWAY: f64 = 0.32;
 const OFF_ROPE: f64 = 0.75;
@@ -58,6 +61,7 @@ pub struct Bells {
     t0: f64,
     /// Where the two stood, and the dance.
     me: V2,
+    foe: V2,
     route: Route,
     clamped: bool,
     stamped: usize,
@@ -140,6 +144,26 @@ pub fn layout(foe: V2, me: V2, lim: f64) -> Route {
     }
 }
 
+/// Where an enemy at `foe` steps back to from the first bell: a little way off `me`, straight back or as near to it as `lim` lets it.
+fn back(foe: V2, me: V2, lim: f64) -> V2 {
+    let gap = geom::sub(foe, me);
+    if geom::norm(gap) >= ROOM {
+        return foe;
+    }
+    let w = unit(gap);
+    let mut best = (geom::norm(gap), foe);
+    for turn in [0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5] {
+        let (c, s) = (dmath::cos(turn), dmath::sin(turn));
+        let way = [w[0] * c - w[1] * s, w[0] * s + w[1] * c];
+        let q = inside(geom::add(me, geom::scale(way, ROOM)), lim);
+        let far = geom::norm(geom::sub(q, me));
+        if far > best.0 + 0.05 {
+            best = (far, q);
+        }
+    }
+    best.1
+}
+
 /// Where someone who hops from spot to spot, one a beat from beat 1, is at `b` beats: each hop takes the second half of its
 /// beat and lands on the next.
 fn hop(spots: &[V2; 6], b: f64) -> V2 {
@@ -159,7 +183,8 @@ pub fn start(f: &mut Fight, k: usize) {
     let o = 1 - k;
     let (t, beat) = (f.t, f.rules.beat);
     let lim = f.rules.a - radius(f, o) - 0.02;
-    let (me, foe) = (f.balls[k].p, f.balls[o].p);
+    let (me, stood) = (f.balls[k].p, f.balls[o].p);
+    let foe = back(stood, me, lim);
     let route = layout(foe, me, lim);
     // the bells stand on its far side from the enemy, a little up the screen, inside the ropes
     let away = if geom::dot(geom::sub(me, foe), U) >= 0.0 {
@@ -171,11 +196,12 @@ pub fn start(f: &mut Fight, k: usize) {
         geom::add(me, geom::add(geom::scale(U, 0.9 * away), geom::scale(D, -1.1))),
         f.rules.a - 0.8,
     );
-    carry(f, o, foe);
+    carry(f, o, stood);
     place(f, k, me);
     f.brain.glock[k].bells = Some(Bells {
         t0: t,
         me,
+        foe: stood,
         route,
         clamped: false,
         stamped: 0,
@@ -234,7 +260,9 @@ pub fn step(f: &mut Fight, k: usize) {
         f.ev("gm_clamp", k as i64, data);
     }
     // the dance: both hop from spot to spot
-    let foe = if b >= FALL {
+    let foe = if b < BACK {
+        mix(s.foe, r.foe[0], ease(b / BACK))
+    } else if b >= FALL {
         r.fall
     } else if b >= EDGE {
         // it leans back over the ring, further and further, and goes
