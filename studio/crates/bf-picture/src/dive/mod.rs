@@ -904,11 +904,12 @@ pub(super) mod tests {
     }
 
     /// The whole-stage view of a stage `side` squares wide with everyone on it, at `t`: the world without the screen's bar
-    /// and cards.
+    /// and cards, and without the crowd, whose raised arms and phones stand before the stage's foot.
     fn whole_stage(side: u8, t: f64, kind: usize) -> (DivePicture, Now, Rgb8) {
         let mut m = matches()[kind].clone();
         m.stage = side;
-        let pic = picture(&m, art(&m, 30));
+        let mut pic = picture(&m, art(&m, 30));
+        pic.people.all.clear();
         let mut now = pic.now(t, [40.0, 20.0, 90.0]);
         let (x, y, _) = pic.geo.whole();
         now.view = pic.geo.view((x, y, 1.0), (0.0, 0.0));
@@ -1042,10 +1043,7 @@ pub(super) mod tests {
     fn the_stages_foot_is_lit() {
         on_threads(4, |i| {
             let side = 5 + i as u8;
-            let (mut pic, now, _) = whole_stage(side, 3.0, 1);
-            // the place alone: the front row's raised arms stand before the pit
-            pic.people.all.clear();
-            let img = pic.world(&now, &pic.led(3.0));
+            let (pic, now, img) = whole_stage(side, 3.0, 1);
             let (w, front) = (pic.geo.side(), pic.geo.front());
             let mean = |points: Vec<(f64, f64, f64)>| -> V3 {
                 let n = points.len() as f64;
