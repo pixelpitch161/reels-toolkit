@@ -1,18 +1,20 @@
 //! The cards (design 6.2 VS2, VS1, RN2, KO1, KO2, WN2; the kit's `vsCard13`, `card7`, `koWall13`, `photo13`):
 //!
 //! - the line-up card on bar 1 (the cover frame), a festival's headline: the stage darkened under it, each side's light
-//!   washing in from its side, STAGE DIVE over it in glowing LED lettering, the fighters as big glass balls turning slowly in
-//!   their sides' rings, VS between them, a coin that lands on beat 3 on the side that starts, and the requester's comment
-//!   pinned as boxing's card draws it; a Free For All's fighters stand left and right in turns down the card, numbered in
-//!   their drawn turn order. From beat 4 the card fades round its fighters, which leave it one after another and fly in
-//!   planned arcs to their start squares, clear of the card's words, of each other and of the bar's pills, landing as turn
-//!   1 starts, each as the stage's own ball stands there. Over the last bar the card comes back and the fighters still on
-//!   the stage fly back onto it, so the last frame meets frame 0;
-//! - the round card over the dimmed stage for a one on one's round card turn: ROUND 2 or 3, both fighters and the score;
+//!   washing in from its side, STAGE DIVE over it in glowing LED lettering, the fighters as big glass balls turning
+//!   slowly in their sides' rings, VS between them, a coin that lands on beat 3 on the side that starts, and the
+//!   requester's comment pinned as boxing's card draws it; a Free For All's fighters stand left and right in turns down
+//!   the card, numbered in their drawn turn order. From beat 4 the card fades round its fighters, which leave it one
+//!   after another and fly in planned arcs to their start squares, clear of the card's words, of each other and of the
+//!   bar's pills, landing as turn 1 starts, each as the stage's own ball stands there. Over the last bar the card comes
+//!   back and the fighters still on the stage fly back onto it, so the last frame meets frame 0;
+//! - the round card over the dimmed stage for a one on one's round card turn: ROUND 2 or 3, both fighters and the
+//!   score;
 //! - the K.O. on the LED wall (in the world): gold, flashing K.O. as the last dive lands, then naming the winners
 //!   once the camera has closed in on them;
-//! - the team photo plate under the winners' close-up, clear of the winners: each winner with the pushes it landed and the fighters it
-//!   put out, a star on the one that put out the most; with a request, CALLED IT or NOT TODAY and the end ask.
+//! - the team photo plate under the winners' close-up, clear of the winners: each winner with the pushes it landed and
+//!   the fighters it put out, a star on the one that put out the most; with a request, CALLED IT or NOT TODAY and the
+//!   end ask.
 //!
 //! The words are filed in the draw log while they stand still; none is ever outside the safe zone. The LED wall's
 //! words stand in the part of the wall the frame shows below the top bar (Ruling 40), as the specials'
@@ -125,9 +127,9 @@ struct Layout {
     bottom: f64,
 }
 
-/// Where the team photo's plate stands and how it is laid out: its sides, its top, whether the winners' name is its title
-/// (the LED wall carries it too), and whether each winner's counts stand beside its ball, not under it: a flatter plate, for
-/// one or two winners.
+/// Where the team photo's plate stands and how it is laid out: its sides, its top, whether the winners' name is its
+/// title (the LED wall carries it too), and whether each winner's counts stand beside its ball, not under it: a flatter
+/// plate, for one or two winners.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Photo {
     x0: f64,
@@ -312,9 +314,9 @@ impl Cards {
         (a > 0.0).then(|| (a, f64::from(u8::from(t < k + 0.06))))
     }
 
-    /// The LED wall at the K.O. at `t`, on the wall's own page through `pen`, `size` wide and high: a deep gold, a flash
-    /// as the last dive lands, turning rays and slow bands of brighter gold, and a wave of light running out on every
-    /// beat. Its words stand on it as [`Cards::wall_name`] says.
+    /// The LED wall at the K.O. at `t`, on the wall's own page through `pen`, `size` wide and high: a deep gold, a
+    /// flash as the last dive lands, turning rays and slow bands of brighter gold, and a wave of light running out on
+    /// every beat. Its words stand on it as [`Cards::wall_name`] says.
     pub fn draw_ko_wall(&self, pen: &mut Pen, size: (f64, f64), t: f64) {
         let Some((a, fl)) = self.ko_light(t) else {
             return;
@@ -1122,9 +1124,9 @@ impl Cards {
 
     /// Finds the team photo's place: the first where its plate stands clear of every winner with its ring all through
     /// the close-up, from the lowest up under the LED wall's words, a winner alone also with its plate to a side, then
-    /// without its title, and last (with a request, whose lines make it high) with two winners' counts beside their balls;
-    /// or, where there is none, the one that covers the least of them. `keys` is the camera, `fighters` says where the
-    /// winners stand.
+    /// without its title, and last (with a request, whose lines make it high) with two winners' counts beside their
+    /// balls; or, where there is none, the one that covers the least of them. `keys` is the camera, `fighters` says
+    /// where the winners stand.
     pub fn plan_photo(&mut self, keys: &[CamKey], fighters: &Fighters) {
         if self.winners.is_empty() || self.t_close >= self.last {
             return;

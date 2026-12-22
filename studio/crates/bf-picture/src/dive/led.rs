@@ -1,7 +1,8 @@
 //! The LED wall behind the stage ([`Led`]): a small picture, one pixel to a lamp of the wall, painted with a [`Pen`] in
 //! floor units (the wall's top left is `(0, 0)`) and laid on the wall's face in perspective, each lamp a lit cell with
-//! a dark gap round it. At rest it shows the music as bars over its lower part ([`Led::rest`]); the specials, the
-//! bumps and the K.O. paint over them, and words stand on it in lit cells ([`Led::speak`]). What it shows also lights the stage's back squares ([`Led::mean`]).
+//! a dark gap round it. At rest it shows the music as bars over its lower part ([`Led::rest`]); the specials, the bumps
+//! and the K.O. paint over them, and words stand on it in lit cells ([`Led::speak`]). What it shows also lights the
+//! stage's back squares ([`Led::mean`]).
 
 use bf_core::dmath;
 use bf_stagedive::time::VIDEO;
@@ -46,8 +47,8 @@ impl Led {
     }
 
     /// The wall at rest at time `t`: the two sides' colours (`sides`, left and right) washing over all of it, dim, with
-    /// slow bands of light crossing, and over its lower part the music's bars, jumping on the beat of `beat` seconds. It
-    /// repeats over the whole video.
+    /// slow bands of light crossing, and over its lower part the music's bars, jumping on the beat of `beat` seconds.
+    /// It repeats over the whole video.
     pub fn rest(geo: &Geo, t: f64, beat: f64, sides: [V3; 2]) -> Led {
         let mut led = Led::dark(geo);
         let turn = dmath::TAU * t / VIDEO;

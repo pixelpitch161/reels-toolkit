@@ -4,7 +4,8 @@
 //!
 //! The LED wall's words (a special's name here, the K.O. and the winners in [`super::cards`]) stand in the part of the
 //! wall the frame shows below the top bar, sized to fit it ([`wall_words`]), in lit cells on the wall's own face
-//! ([`super::led::Led::speak`]), behind whoever stands before it, and are filed in the draw log. A takeover never fills the wall with the K.O.'s gold ([`take_colour`]).
+//! ([`super::led::Led::speak`]), behind whoever stands before it, and are filed in the draw log. A takeover never fills
+//! the wall with the K.O.'s gold ([`take_colour`]).
 //!
 //! The side banner (Ruling 47) holds one place for its whole showing (as boxing's N4): the band just under the top
 //! bar, over the strip of the LED wall the camera keeps in view ([`WALL_SHOWN`]), for the takeover's whole window
@@ -112,10 +113,10 @@ pub(super) fn wall_window(geo: &Geo, view: &View, top: f64) -> (f64, f64, f64, f
     )
 }
 
-/// Where words of `chars` characters (the pixel font, 7 pixels high) stand on the LED wall seen through `view`:
-/// in the middle of the part of it that shows below `top` ([`wall_window`]), as big as fits with their dark edge round
-/// them (half a cell), at most `most` screen pixels a font pixel in the whole-stage view. None when the wall shows too little to read
-/// them.
+/// Where words of `chars` characters (the pixel font, 7 pixels high) stand on the LED wall seen through `view`: in the
+/// middle of the part of it that shows below `top` ([`wall_window`]), as big as fits with their dark edge round them
+/// (half a cell), at most `most` screen pixels a font pixel in the whole-stage view. None when the wall shows too
+/// little to read them.
 pub(super) fn wall_words(geo: &Geo, view: &View, top: f64, chars: usize, most: f64) -> Option<WallWords> {
     let (x0, y0, mut x1, y1) = wall_window(geo, view, top);
     if y1 > f64::from(SAFE_BUTTONS.1) {
@@ -324,9 +325,9 @@ impl Banners {
         (u > 0.0).then_some((e, u))
     }
 
-    /// The LED wall's takeover at `t` (`wallTake11`) on the wall's own page through `pen`, `size` wide and high: flooded
-    /// in the side's colour (never the K.O.'s gold), deeper to the sides, with turning rays, and waves of light running out
-    /// from the middle as the special strikes. Its name stands on it as [`Banners::wall_name`] says.
+    /// The LED wall's takeover at `t` (`wallTake11`) on the wall's own page through `pen`, `size` wide and high:
+    /// flooded in the side's colour (never the K.O.'s gold), deeper to the sides, with turning rays, and waves of light
+    /// running out from the middle as the special strikes. Its name stands on it as [`Banners::wall_name`] says.
     pub fn draw_led(&self, pen: &mut Pen, size: (f64, f64), t: f64, colors: &[V3], rings: &[V3]) {
         let Some((e, u)) = self.take_at(t) else {
             return;
@@ -451,8 +452,8 @@ impl Banners {
         (k > 0.0).then_some((x0 + dx, y0, x1 + dx, y1))
     }
 
-    /// The side banner (N4) at `t` on the frame `img`, its words filed in `log` while it stands still: a ribbon of
-    /// dark glass lit in its side's colour, edged with a tube of light, the fighter's ball at its head. A sheen crosses it
+    /// The side banner (N4) at `t` on the frame `img`, its words filed in `log` while it stands still: a ribbon of dark
+    /// glass lit in its side's colour, edged with a tube of light, the fighter's ball at its head. A sheen crosses it
     /// once as it lands. Its words ride on it as it flies in and out.
     pub fn draw_banner(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, paint: &Paint) {
         let Some((e, show, k, dx)) = self.flown(t) else {
@@ -483,9 +484,9 @@ impl Banners {
 /// Where the ball stands on the ribbon, from its side's end.
 const BALL_X: f64 = 21.0;
 
-/// The ribbon `wd` wide and `hgt` high under the top bar, from the left or the right, `dx` out of its place, `u` seconds
-/// after it came in: its end slanted, its glass deep at the foot and lit at the top, a bright tube along its top, its
-/// slant and its foot, light from its end behind it, a white flash as it lands and one sheen.
+/// The ribbon `wd` wide and `hgt` high under the top bar, from the left or the right, `dx` out of its place, `u`
+/// seconds after it came in: its end slanted, its glass deep at the foot and lit at the top, a bright tube along its
+/// top, its slant and its foot, light from its end behind it, a white flash as it lands and one sheen.
 fn ribbon(img: &mut Rgb8, left: bool, dx: f64, wd: f64, hgt: f64, col: V3, u: f64) {
     let y0 = TOP_BAR;
     let deep = |k: f64| tinted(col, [14.0, 10.0, 26.0], k);

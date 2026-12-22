@@ -1659,8 +1659,8 @@ pub(super) mod tests {
         assert!(seen >= 10, "{seen} K.O. walls seen");
     }
 
-    /// The K.O.'s wall is gold on the finished frame too, after the lights, the haze and the grade: its mean over the part
-    /// under the bar and beside the words, 0.2 s after the landing and later.
+    /// The K.O.'s wall is gold on the finished frame too, after the lights, the haze and the grade: its mean over the
+    /// part under the bar and beside the words, 0.1 s after the landing and later.
     #[test]
     fn the_finished_ko_wall_is_gold() {
         let mut seen = 0;
@@ -1702,9 +1702,9 @@ pub(super) mod tests {
         assert!(seen >= 6, "{seen} frames");
     }
 
-    /// Ruling 59: on the finished frames where the LED wall is at its brightest (the K.O., the winners, the takeovers) and
-    /// on the cards, every word on the screen stands out from what is round it at least 4.5 to 1: the lightest twentieth
-    /// of its box against the darkest quarter, whichever of them the letters are.
+    /// Ruling 59: on the finished frames where the LED wall is at its brightest (the K.O., the winners, the takeovers)
+    /// and on the cards, every word on the screen stands out from what is round it at least 4.5 to 1: the lightest
+    /// twentieth of its box against the darkest quarter, whichever of them the letters are.
     #[test]
     fn every_word_reads_on_the_brightest_wall() {
         let mut seen = 0;
@@ -1748,7 +1748,8 @@ pub(super) mod tests {
         assert!(seen > 300, "{seen} words");
     }
 
-    /// The team photo keeps off every winner on the stage, all through the close-up, wherever the frame has room for it.
+    /// The team photo keeps off every winner on the stage, all through the close-up, wherever the frame has room for
+    /// it.
     #[test]
     fn the_team_photo_keeps_off_the_winners() {
         for asked in [false, true] {
@@ -2067,9 +2068,9 @@ pub(super) mod tests {
         assert!(seen > 40, "{seen} tokens seen");
     }
 
-    /// Stills #13: the bar's and the cards' words are at least as big as boxing's smallest HUD words (scale 1 with
-    /// an ink edge, 9 pixels high), the pills' as big as the bar's names (scale 2, 14), the answer's and the starter's chips on
-    /// their plates at least 7; and the pills keep apart.
+    /// Stills #13: the bar's and the cards' words are at least as big as boxing's smallest HUD words (scale 1 with an
+    /// ink edge, 9 pixels high), the pills' as big as the bar's names (scale 2, 14), the answer's and the starter's
+    /// chips on their plates at least 7; and the pills keep apart.
     #[test]
     fn screen_words_are_readable() {
         let plated = ["LV2", "LV3", "LOW", "2", "3", "L"];

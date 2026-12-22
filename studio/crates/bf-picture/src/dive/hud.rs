@@ -166,10 +166,10 @@ impl Look for FromModel {
 }
 
 impl InBall {
-    /// How the instrument of each of `balls` stands in its ball, `most` the largest radius one is ever drawn for. A look
-    /// that draws its own sprite no larger than some size (TRUMPET's, 19 pixels, always side on) would stand small in
-    /// a card's ball, so `balls` gains one more, the same but drawn from the model, if the look kit has room for it (where
-    /// eight fight it has none, and their balls on the card are small enough).
+    /// How the instrument of each of `balls` stands in its ball, `most` the largest radius one is ever drawn for. A
+    /// look that draws its own sprite no larger than some size (TRUMPET's, 19 pixels, always side on) would stand small
+    /// in a card's ball, so `balls` gains one more, the same but drawn from the model, if the look kit has room for it
+    /// (where eight fight it has none, and their balls on the card are small enough).
     pub fn of(balls: &mut Vec<BallArt>, most: u32) -> Vec<InBall> {
         let mut more: Vec<(usize, BallArt)> = Vec::new();
         let mut stands = Vec::new();
@@ -332,8 +332,8 @@ fn put(s: &mut dyn Surface, m: &Img<u8>, x: i32, y: i32, col: V3, shaded: bool, 
 }
 
 /// Writes `text` (the pixel font, with `@` and `_`) at `scale`, its top at `y` and held at `x` by `align`, in `col`
-/// over a one-pixel `ink` edge (and its shadow) when given, through `pen` (whose view is the screen, or a layer of it). Its box on the
-/// screen, the edge in it.
+/// over a one-pixel `ink` edge (and its shadow) when given, through `pen` (whose view is the screen, or a layer of it).
+/// Its box on the screen, the edge in it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write(
     pen: &mut Pen,
@@ -1071,7 +1071,8 @@ fn firing(st: u8, at: f64, t: f64) -> f64 {
     if st == FIRED { 1.0 - seg(t, at, at + 0.5) } else { 0.0 }
 }
 
-/// How a pill looks in one of its states: its plate, its glow (it has no edge line: the letters fill it), its word's colour and scale.
+/// How a pill looks in one of its states: its plate, its glow (it has no edge line: the letters fill it), its word's
+/// colour and scale.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct PillLook {
     fill: (V3, V3),
@@ -1084,9 +1085,10 @@ impl PillLook {
     /// A pill in state `st` for the side colour `ring`; `small`: one letter.
     fn of(st: u8, ring: V3, small: bool) -> PillLook {
         match st {
-            // a one-letter pill (and any in a side's colour too dark for dark ink) is a light letter on a darker plate in every state: dark ink on its bright 12 px
-            // plate left the plate's light round the letter reading as another ("3" as "B"); its plate is solid and
-            // dark enough for the white letter over anything under the bar (Ruling 59)
+            // a one-letter pill (and any in a side's colour too dark for dark ink) is a light letter on a darker plate
+            // in every state: dark ink on its bright 12 px plate left the plate's light round the letter reading as
+            // another ("3" as "B"); its plate is solid and dark enough for the white letter over anything under the bar
+            // (Ruling 59)
             LIT if small || contrast(INK, ring) < LIT_CONTRAST => PillLook {
                 fill: (lit_plate(ring), lit_plate(ring)),
                 glow: 1.0,
@@ -1155,8 +1157,8 @@ fn plate(pen: &mut Pen, p: &Plate, a: f64, xs: (f64, f64)) {
     });
 }
 
-/// The jagged edge of the half of the bar that stands at the K.O. (`left`: the left one) in its side's colour `col`: its
-/// glass out to where it broke, and a hot line along the break.
+/// The jagged edge of the half of the bar that stands at the K.O. (`left`: the left one) in its side's colour `col`:
+/// its glass out to where it broke, and a hot line along the break.
 fn broken_edge(pen: &mut Pen, left: bool, col: V3) {
     let mid = W as f64 / 2.0;
     for i in 0..BAR_H as i32 {
@@ -1664,14 +1666,15 @@ mod tests {
         assert!(seen > 50, "{seen} pill changes");
     }
 
-    /// Every one-letter pill (a Free For All's "2", "3" and "L") reads as its letter at phone size in every state:
-    /// a light letter on a darker plate (the "2" of round 3 is the model). Inside the letter's box every pixel where
-    /// the font is set is the letter's colour (the side's, dimmed, while locked, white when lit, grey and small when fired),
-    /// and every other is at least [`LETTER_GAP`] darker (luma): so the plate's light never draws another letter round it
-    /// ("3" as "B"). A lit one (Ruling 59) is a white letter on a plate it stands at least 4.5 to 1 against (WCAG
-    /// contrast), over any background (drawn over black and over the win screen's gold and over white too), and the
-    /// plate is still its side's colour, for every side colour the kits have. Over the fixtures, at the start and 0.6
-    /// s after every change (past its pop and flash), before the K.O. and away from a fallen token's shards.
+    /// Every one-letter pill (a Free For All's "2", "3" and "L") reads as its letter at phone size in every state: a
+    /// light letter on a darker plate (the "2" of round 3 is the model). Inside the letter's box every pixel where the
+    /// font is set is the letter's colour (the side's, dimmed, while locked, white when lit, grey and small when
+    /// fired), and every other is at least [`LETTER_GAP`] darker (luma): so the plate's light never draws another
+    /// letter round it ("3" as "B"). A lit one (Ruling 59) is a white letter on a plate it stands at least 4.5 to 1
+    /// against (WCAG contrast), over any background (drawn over black and over the win screen's gold and over white
+    /// too), and the plate is still its side's colour, for every side colour the kits have. Over the fixtures, at the
+    /// start and 0.6 s after every change (past its pop and flash), before the K.O. and away from a fallen token's
+    /// shards.
     #[test]
     fn one_letter_pills_read_as_light_letters() {
         const LETTER_GAP: f64 = 60.0;
@@ -1768,8 +1771,8 @@ mod tests {
         assert!(lit_over > 6, "{lit_over} lit letters over gold and white");
     }
 
-    /// Every pill's word stands out from its plate at least 4.5 to 1, in every state, for every ring colour the sides wear
-    /// and some darker and paler ones; a spent one's is small.
+    /// Every pill's word stands out from its plate at least 4.5 to 1, in every state, for every ring colour the sides
+    /// wear and some darker and paler ones; a spent one's is small.
     #[test]
     fn pills_read_in_every_state() {
         let more = [
@@ -1795,8 +1798,8 @@ mod tests {
         }
     }
 
-    /// R5: a fired one-letter pill (a Free For All's) shows its own letter small and alone in its dark socket, no stroke over
-    /// it, so a "2" never reads as "Z" nor a "3" as "B".
+    /// R5: a fired one-letter pill (a Free For All's) shows its own letter small and alone in its dark socket, no
+    /// stroke over it, so a "2" never reads as "Z" nor a "3" as "B".
     #[test]
     fn fired_letters_read_as_themselves() {
         let mut seen = 0;
