@@ -14,7 +14,10 @@ pub fn carve(arr: &mut Img<f32>, s: &str, c: (f64, f64), scale: u32, a: f64) {
     }
     let m = font::text_mask(s, scale);
     let (w, h) = (m.w as i64, m.h as i64);
-    let (x0, y0) = ((c.0 - 0.5 * w as f64).round() as i64, (c.1 - 0.5 * h as f64).round() as i64);
+    let (x0, y0) = (
+        (c.0 - 0.5 * w as f64).round() as i64,
+        (c.1 - 0.5 * h as f64).round() as i64,
+    );
     let on = |x: i64, y: i64| x >= 0 && y >= 0 && x < w && y < h && m.px(x as usize, y as usize)[0] > 0;
     for y in 0..=h {
         for x in 0..=w {
@@ -103,7 +106,10 @@ pub fn clear_of(c: (f64, f64), size: (f64, f64), balls: &[(f64, f64)], r: f64) -
                     (c.0 + dx).clamp(0.5 * size.0 + 3.0, W as f64 - 0.5 * size.0 - 3.0),
                     (c.1 + sy * 11.0 * f64::from(dy)).clamp(60.0, 560.0),
                 );
-                let on = balls.iter().filter(|b| (b.0 - q.0).abs() < hw && (b.1 - q.1).abs() < hh).count();
+                let on = balls
+                    .iter()
+                    .filter(|b| (b.0 - q.0).abs() < hw && (b.1 - q.1).abs() < hh)
+                    .count();
                 let score = on as f64 * 60.0 + (q.0 - c.0).abs() + (q.1 - c.1).abs();
                 if score < best.0 - 1e-6 {
                     best = (score, q);

@@ -9,11 +9,11 @@
 use bf_core::dmath;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{self, H, W};
+use bf_picture::hull;
 use bf_picture::img::Img;
 use bf_picture::raster::Frame;
 use bf_picture::scene;
 use bf_picture::shadows::proj_point;
-use bf_picture::hull;
 
 use super::vfx;
 
@@ -471,18 +471,7 @@ impl<'a> Block<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn fill(
-        &self,
-        cam: &Cam,
-        cut: &mut Cut,
-        id: u16,
-        s: &Solid<'_>,
-        part: u8,
-        n: V3,
-        kd: f64,
-        sp: &[vfx::P2],
-        on: V3,
-    ) {
+    fn fill(&self, cam: &Cam, cut: &mut Cut, id: u16, s: &Solid<'_>, part: u8, n: V3, kd: f64, sp: &[vfx::P2], on: V3) {
         let area: f64 = (0..sp.len())
             .map(|i| {
                 let (a, b) = (sp[i], sp[(i + 1) % sp.len()]);

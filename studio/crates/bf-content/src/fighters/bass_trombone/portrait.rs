@@ -122,5 +122,7 @@ impl Portrait {
 
 /// How much of the picture the instrument covers.
 fn seen(img: &Img<u8>) -> f64 {
-    (0..img.w * img.h).filter(|i| img.px(i % img.w, i / img.w)[3] > 0).count() as f64
+    (0..img.w * img.h)
+        .filter(|i| img.px(i % img.w, i / img.w)[3] > 0)
+        .count() as f64
 }

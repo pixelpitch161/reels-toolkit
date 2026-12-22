@@ -287,13 +287,7 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
         f.ev(
             "gs_splat",
             k as i64,
-            vec![
-                fv(m.at[0]),
-                fv(m.at[1]),
-                fv(way[0]),
-                fv(way[1]),
-                iv(i64::from(hurt)),
-            ],
+            vec![fv(m.at[0]), fv(m.at[1]), fv(way[0]), fv(way[1]), iv(i64::from(hurt))],
         );
         // back at it, from the side it stopped at
         f.balls[k].v = geom::scale(way, -f.rules.v);

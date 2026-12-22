@@ -570,6 +570,7 @@ is the maths library's last places).
 | Bs2 | BARI SAX | cone, the jazz mouthpiece at 450 Hz | vibrato 15 cents at 4.8 Hz | dark and buzzy, the edge on top |
 | Cl1 | CLARINET | cylinder, the French Boehm clarinet | no vibrato | dark low notes (odd overtones), a clear top |
 | Bc1 | BASS CLARINET | cylinder, the standard bass clarinet | no vibrato | deep and woody |
+| Ca1 | CONTRA-ALTO CLARINET | cylinder, the folded metal "paperclip" (Leblanc's), a fifth under the bass clarinet: a reed a little softer than the bass clarinet's, a metal bell with a small ring at 1.8 kHz (2026-12-22, built without a round: Aedan judges it by ear) | no vibrato | deep and hollow, leaner and brighter than Cc1 |
 | Cc1 | CONTRABASS CLARINET | cylinder, a softer reed (0.55) and a lower bell (550 Hz) | no vibrato | deep and round |
 | Ob1 | OBOE | narrow cone, the French oboe | vibrato 16 cents at 5.4 Hz | nasal and bright, strong overtones from 1 to 2 kHz |
 | Bn1 | BASSOON | wide cone with its bocal, the German (Heckel) bassoon | vibrato 15 cents at 5 Hz | warm and round, reedy |
@@ -613,6 +614,12 @@ bellows. Trills, runs, repeated tonguing and multiphonics in a row are the compo
 The BASS SAX (Bx1, stage 6f) came after the round: built on the engine from how the bass saxophone works, next to the
 bari it sits under (on the same notes its octaves over 1 kHz 4 to 6 dB darker), every technique the saxophones have,
 its pads' clicks and knocks louder and slower, its harmonics (`Harmonic(2)`, `Harmonic(3)`) its altissimo.
+
+The CONTRA-ALTO CLARINET (Ca1, 2026-12-22) came after the round too: built from how the instrument works, between the
+bass clarinet and the contrabass clarinet it sits between in the choir. The tube is a cylinder closed by the reed, so
+only its odd harmonics sound (its second is at least 6 dB under its first), and its lowest notes, under 60 Hz, are heard
+by their third and fifth and by the slap of the tongue at their start, which is why its fighter's own sounds are slapped.
+`reed.rs` holds it in tune from G flat 1 to E4 at both sample rates and between its two sisters in brightness.
 
 Checked against the sketch: the sketch's own lines through the port's line kernel (correlation 1.000000, the contrabass
 clarinet 0.99999; relative error under 5e-4, the contrabass clarinet 4e-3), and each fighter's riff of the listening

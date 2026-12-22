@@ -56,13 +56,20 @@ impl End {
         // room for a gravestone on every side; the big one stands to the left or the right, as the winner is in the middle
         let mut at = from.map(|c| c.clamp(-1.75, 1.75));
         if p.win == k {
-            let (u, d) = (from[0] * NEAR[0] - from[1] * NEAR[1], from[0] * NEAR[0] + from[1] * NEAR[1]);
+            let (u, d) = (
+                from[0] * NEAR[0] - from[1] * NEAR[1],
+                from[0] * NEAR[0] + from[1] * NEAR[1],
+            );
             let (u, d) = (if u < 0.0 { -ASIDE } else { ASIDE }, d.clamp(0.1, 0.8));
             at = [(u + d) * NEAR[0], (d - u) * NEAR[1]];
         }
         let name = bf_core::roster::shown_name(&p.cfg[p.lose].name);
         let (big, fits) = lines(name, 2, ROOM);
-        let (name, size) = if fits && big.len() < 3 { (big, 2) } else { (lines(name, 1, ROOM).0, 1) };
+        let (name, size) = if fits && big.len() < 3 {
+            (big, 2)
+        } else {
+            (lines(name, 1, ROOM).0, 1)
+        };
         End {
             won: p.win == k,
             at,
@@ -95,7 +102,11 @@ impl End {
             return None;
         }
         let gone = part(self.out, self.out + 0.38, t);
-        let (w, h, th) = if self.won { (BIG.0, BIG.1, 0.5) } else { (1.75, 2.0, 0.4) };
+        let (w, h, th) = if self.won {
+            (BIG.0, BIG.1, 0.5)
+        } else {
+            (1.75, 2.0, 0.4)
+        };
         let base = Stone {
             pose: Pose::upright(self.at, 0.0, NEAR),
             w,
@@ -258,7 +269,11 @@ impl End {
                 let n = left.min(line.chars().count());
                 left -= n;
                 // (the letters keep their places while the rest of them are typed)
-                let shown: String = line.chars().enumerate().map(|(j, c)| if j < n { c } else { ' ' }).collect();
+                let shown: String = line
+                    .chars()
+                    .enumerate()
+                    .map(|(j, c)| if j < n { c } else { ' ' })
+                    .collect();
                 carve(arr, &shown, (foot.0, first + step * i as f64), self.size, a);
             }
             return;

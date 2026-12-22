@@ -502,7 +502,11 @@ fn lay(f: &Fight, k: usize, row: &Row, me: V2) -> (V2, f64, f64) {
         for i in 0..WAYS {
             let way = turned(U, dmath::TAU * i as f64 / WAYS as f64);
             let foot = geom::sub(row.plot, geom::scale(way, 0.5 * row.h + GAP));
-            let again = if came.is_some_and(|c| geom::dot(c, way) < -0.5) { 0.5 } else { 0.0 };
+            let again = if came.is_some_and(|c| geom::dot(c, way) < -0.5) {
+                0.5
+            } else {
+                0.0
+            };
             // (across the screen we would see its stones edge on)
             let thin = ASIDE * (geom::dot(way, U).abs() - 0.5).max(0.0);
             for turn in BENDS {
@@ -518,7 +522,11 @@ fn lay(f: &Fight, k: usize, row: &Row, me: V2) -> (V2, f64, f64) {
                 }
                 // (a stone that comes up under the enemy)
                 let under = stones[1..].iter().filter(|&&q| dist(q, foe) < 0.75).count() as f64;
-                let same = if bent.is_some_and(|b| (b.abs() - turn.abs()).abs() < 0.5) { SAME } else { 0.0 };
+                let same = if bent.is_some_and(|b| (b.abs() - turn.abs()).abs() < 0.5) {
+                    SAME
+                } else {
+                    0.0
+                };
                 let score = HOP * dist(post, me) + BEND * turn.abs() + again + same + thin + 0.8 * under;
                 if best.is_none_or(|(b, _, _)| score < b - 1e-9) {
                     best = Some((score, way, turn));
@@ -705,11 +713,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         row.t_lock += wait;
         row.t_tap += wait;
         row.t_hit += wait;
-        f.ev(
-            "gs_wait",
-            k as i64,
-            vec![fv(row.t_lock), fv(row.t_tap), fv(row.t_hit)],
-        );
+        f.ev("gs_wait", k as i64, vec![fv(row.t_lock), fv(row.t_tap), fv(row.t_hit)]);
     }
     if row.phase == Phase::Loose {
         // it slides to where the enemy will be, a good part of the way ahead
@@ -808,7 +812,11 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
         // nearer the camera than the enemy its stones would stand in front of it, beside it they would be seen edge on
         let low = geom::dot(u, D).max(0.0) + 0.6 * geom::dot(u, U).abs();
         // from the side the last row came from: the next one comes from another
-        let again = if came.is_some_and(|c| geom::dot(c, u) > 0.5) { 1.0 } else { 0.0 };
+        let again = if came.is_some_and(|c| geom::dot(c, u) > 0.5) {
+            1.0
+        } else {
+            0.0
+        };
         // in a corner there is no way out for it
         let corner = if spot[0].abs() > v.lim - 0.6 && spot[1].abs() > v.lim - 0.6 {
             1.0

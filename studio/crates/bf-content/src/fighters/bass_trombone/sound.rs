@@ -107,7 +107,11 @@ pub fn walk(t_tap: f64, t_hit: f64, n: usize, goal: i32) -> Vec<(f64, f64, i32)>
     (1..=last)
         .map(|i| {
             let gap = at(i + 1) - at(i);
-            let secs = if i == last { 0.86 * gap } else { (0.9 * gap).max(LEAST.min(gap)) };
+            let secs = if i == last {
+                0.86 * gap
+            } else {
+                (0.9 * gap).max(LEAST.min(gap))
+            };
             (at(i), secs, goal + (n - i) as i32)
         })
         .collect()
@@ -529,7 +533,11 @@ impl Plan<'_> {
                     let sags = j + 2 == n;
                     let play = Play {
                         accent: 0.5,
-                        bend: if sags { slide(-0.6, 0.55 * secs, 0.4 * secs) } else { None },
+                        bend: if sags {
+                            slide(-0.6, 0.55 * secs, 0.4 * secs)
+                        } else {
+                            None
+                        },
                         ..tone(m, secs, 0.7 + 0.2 * u)
                     };
                     self.horn("walk", at, play, 0.2 + 0.06 * u);
@@ -1316,7 +1324,10 @@ mod tests {
                 let gaps: Vec<f64> = line.windows(2).map(|w| w[1].0 - w[0].0).collect();
                 let (wait, run) = gaps.split_last().unwrap();
                 assert!(run.windows(2).all(|w| w[1] < w[0]), "it speeds up: {gaps:?}");
-                assert!(run.iter().all(|r| wait > r), "and the big one thinks about it: {gaps:?}");
+                assert!(
+                    run.iter().all(|r| wait > r),
+                    "and the big one thinks about it: {gaps:?}"
+                );
                 // one player: no note runs into the next
                 assert!(line.windows(2).all(|w| w[0].0 + w[0].2 <= w[1].0 + 1e-3));
                 // and the tap before it is a soft, muted one
@@ -1483,16 +1494,8 @@ mod tests {
                 &[n(i.into()), f(dir), f(0.0), f(0.0), n(4 - i64::from(i))],
             ));
         }
-        events.push(event(
-            t + 6.0 * b,
-            "gs_last",
-            &[f(0.0), f(0.0), f(1.0), f(0.0), n(2)],
-        ));
-        events.push(event(
-            t + 7.0 * b,
-            "gs_splat",
-            &[f(0.0), f(0.0), f(1.0), f(0.0), n(1)],
-        ));
+        events.push(event(t + 6.0 * b, "gs_last", &[f(0.0), f(0.0), f(1.0), f(0.0), n(2)]));
+        events.push(event(t + 7.0 * b, "gs_splat", &[f(0.0), f(0.0), f(1.0), f(0.0), n(1)]));
         let cues = plan(&events);
         let rise = notes(&cues, "rise");
         assert_eq!(rise.len(), 5, "a note for every drum");

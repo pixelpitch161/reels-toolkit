@@ -138,7 +138,11 @@ fn clear(me: V2, foe: V2, a: f64) -> V2 {
     for way in [U, geom::scale(U, -1.0), D] {
         let q = geom::scale(way, far);
         let go = geom::sub(q, me);
-        let u = clamp(geom::dot(geom::sub(foe, me), go) / geom::dot(go, go).max(1e-9), 0.0, 1.0);
+        let u = clamp(
+            geom::dot(geom::sub(foe, me), go) / geom::dot(go, go).max(1e-9),
+            0.0,
+            1.0,
+        );
         let pass = geom::norm(geom::sub(geom::add(me, geom::scale(go, u)), foe));
         // (its fingers reach down the screen)
         let far = geom::norm(geom::sub(q, foe));

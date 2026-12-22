@@ -14,8 +14,7 @@ use bf_picture::scene;
 
 use super::row::LINE;
 use super::stone::{
-    self, BEVEL, Block, CARVED, FLAT, INK, Pose, Solid, Spot, W2, block, drum, grave, mix, part, plate, spring,
-    ss, v3,
+    self, BEVEL, Block, CARVED, FLAT, INK, Pose, Solid, Spot, W2, block, drum, grave, mix, part, plate, spring, ss, v3,
 };
 
 // ------------------------------------------------------------------ the engine's numbers (keep in step)
@@ -157,7 +156,11 @@ impl Giant {
         let sleeve = Pose {
             ..p.moved([-1.15, 1.25, 1.0]).rolled(-1.1)
         };
-        out.add(Solid::new(block([0.36, 1.05, 0.34], 0.12), sleeve, folds(811, 0.9, 0.08)));
+        out.add(Solid::new(
+            block([0.36, 1.05, 0.34], 0.12),
+            sleeve,
+            folds(811, 0.9, 0.08),
+        ));
         out.add(Solid::marble(
             block([0.34, 0.3, 0.2], 0.1),
             p.moved([0.05, 0.82, 1.2]).rolled(-1.1),
@@ -320,7 +323,10 @@ fn arch(w: (f64, f64)) -> Vec<W2> {
     let side = |i: usize| {
         let u = i as f64 / N as f64;
         // straight up a little, then in to the point
-        [w.0 * dmath::cos(0.5 * PI * u * u * (1.6 - 0.6 * u)), w.1 * (0.2 + 0.8 * u)]
+        [
+            w.0 * dmath::cos(0.5 * PI * u * u * (1.6 - 0.6 * u)),
+            w.1 * (0.2 + 0.8 * u),
+        ]
     };
     let mut out = vec![[-0.86 * w.0, 0.0], [0.86 * w.0, 0.0]];
     out.extend((0..=N).map(side));
@@ -465,7 +471,11 @@ impl Run {
         let hit = part(SLAM - 0.2, SLAM, b);
         let home = ss(lift, lift + HOME, b);
         lean += 0.13 * hit * (1.0 - home);
-        let after = if self.stay.is_some() { 0.0 } else { part(lift + 0.2, lift + 0.6, b) };
+        let after = if self.stay.is_some() {
+            0.0
+        } else {
+            part(lift + 0.2, lift + 0.6, b)
+        };
         // asleep its head hangs; awake it looks up
         let bow = 0.12 + (PROUD - 0.12) * ss(0.0, 1.0, woke) + 0.5 * nod + 0.9 * after;
         let mut g = Giant {
@@ -525,7 +535,11 @@ impl Run {
             return;
         }
         let spot = self.spot(foe_at);
-        let at = if self.nod.is_some_and(|n| c.t >= n.0) { spot } else { foe_at };
+        let at = if self.nod.is_some_and(|n| c.t >= n.0) {
+            spot
+        } else {
+            foe_at
+        };
         let down = b >= SLAM;
         let k = if down && self.stay.is_none() {
             1.0 - part(END, END + 0.8, b)
@@ -597,6 +611,8 @@ impl Run {
     /// How brightly its eyes flare at `t`: at the nod.
     pub fn flare(&self, t: f64) -> f64 {
         let b = self.beat_at(t);
-        part(NOD - 0.1, NOD + 0.1, b) * (1.0 - 0.6 * part(SLAM, SLAM + 0.8, b)) * (1.0 - part(SLAM + 0.8, SLAM + 1.4, b))
+        part(NOD - 0.1, NOD + 0.1, b)
+            * (1.0 - 0.6 * part(SLAM, SLAM + 0.8, b))
+            * (1.0 - part(SLAM + 0.8, SLAM + 1.4, b))
     }
 }

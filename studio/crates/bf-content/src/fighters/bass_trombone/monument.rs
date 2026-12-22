@@ -217,7 +217,11 @@ impl Run {
                 let v = (t - end) / 0.2;
                 1.0 * v * (1.0 - v)
             };
-            let shiver = if (UP..HANG).contains(&u) { 0.03 * dmath::sin(70.0 * t) } else { 0.0 };
+            let shiver = if (UP..HANG).contains(&u) {
+                0.03 * dmath::sin(70.0 * t)
+            } else {
+                0.0
+            };
             return (y > 0.0).then_some((y, shiver));
         }
         let t1 = self.broke?;
@@ -275,7 +279,15 @@ impl Run {
         }
         // the floor breaks where it comes down
         if let Some(ts) = self.splat.filter(|&s| t >= s) {
-            row::cracks(col, c, at, &side, 0.9 * part(ts, ts + 0.06, t), 0.8 * k, (self.t0 * 977.0) as u64);
+            row::cracks(
+                col,
+                c,
+                at,
+                &side,
+                0.9 * part(ts, ts + 0.06, t),
+                0.8 * k,
+                (self.t0 * 977.0) as u64,
+            );
         }
     }
 

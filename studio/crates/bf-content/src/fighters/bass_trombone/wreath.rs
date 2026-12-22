@@ -255,7 +255,13 @@ impl Run {
                 // it bounces on the first and settles
                 l.y + 0.42 + 0.2 * dmath::exp(-2.2 * since)
             },
-            lean: if clapped { 0.0 } else if since < 0.0 { 0.25 } else { 0.75 * l.lean },
+            lean: if clapped {
+                0.0
+            } else if since < 0.0 {
+                0.25
+            } else {
+                0.75 * l.lean
+            },
             to: l.to + PI + if since < 0.0 { 2.0 * since } else { 0.0 },
             spin: l.spin + 0.6,
             ..*l
@@ -447,7 +453,11 @@ impl Run {
                     match kind {
                         Kind::Leaf => {
                             // its rib
-                            let rib = if s.part != BEVEL && s.q[1].abs() < 0.03 { 0.2 } else { 0.0 };
+                            let rib = if s.part != BEVEL && s.q[1].abs() < 0.03 {
+                                0.2
+                            } else {
+                                0.0
+                            };
                             s.stone(0.74 * v - rib)
                         }
                         Kind::Flower => {

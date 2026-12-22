@@ -128,7 +128,9 @@ impl BassTromboneLook {
         }
         let balls: Vec<(f64, f64)> = (0..10)
             .map(|i| {
-                let q = p.run.p(p.sim_i(when.0 + 0.2 * when.1 * f64::from(i / 2)), (i % 2) as usize);
+                let q = p
+                    .run
+                    .p(p.sim_i(when.0 + 0.2 * when.1 * f64::from(i / 2)), (i % 2) as usize);
                 vfx::at(f.cam, q[0], q[1], R_BALL).s
             })
             .collect();
@@ -169,7 +171,11 @@ impl Look for BassTromboneLook {
     fn setup_as(&mut self, p: &PictureCtx, k: usize, _cfg: &FighterCfg) {
         self.k = k;
         let beat = p.show.grid.beat;
-        let mine = p.rec.events.iter().filter(|e| e.kind.starts_with("gs_") && e.who() == Some(k));
+        let mine = p
+            .rec
+            .events
+            .iter()
+            .filter(|e| e.kind.starts_with("gs_") && e.who() == Some(k));
         for e in mine {
             row::read(&mut self.rows, e, beat);
             if e.kind == "gs_door" {
@@ -237,7 +243,9 @@ impl Look for BassTromboneLook {
             }
             // it laughs at the giant
             if let Some(u) = self.laughs.iter().find_map(|r| r.laughs(t)) {
-                st.lift = st.lift.max(0.16 * dmath::sin(u * 6.0 * dmath::PI).abs() * (1.0 - 0.6 * u));
+                st.lift = st
+                    .lift
+                    .max(0.16 * dmath::sin(u * 6.0 * dmath::PI).abs() * (1.0 - 0.6 * u));
             }
             return;
         }
@@ -307,7 +315,10 @@ impl Look for BassTromboneLook {
                 // dust out from under its edges, and chips off its head
                 for i in 0..7 {
                     let u = f64::from(i) / 6.0 * 2.0 - 1.0;
-                    for (a, b, out) in [(h, u * 0.5 * w, way), (0.5 * h + 0.5 * h * u, 0.5 * w * u.signum(), side)] {
+                    for (a, b, out) in [
+                        (h, u * 0.5 * w, way),
+                        (0.5 * h + 0.5 * h * u, 0.5 * w * u.signum(), side),
+                    ] {
                         let at = [foot[0] + way[0] * a + side[0] * b, foot[1] + way[1] * a + side[1] * b];
                         let s = if out == side { u.signum() } else { 1.0 };
                         let puff = Emit {
@@ -315,7 +326,8 @@ impl Look for BassTromboneLook {
                             dir: stone::way3([out[0] * s, out[1] * s]),
                             ..Emit::default()
                         };
-                        fx.pa.emit(p.fx_clock(e.t), to_world(at[0], at[1], 0.08), "puffs", &puff);
+                        fx.pa
+                            .emit(p.fx_clock(e.t), to_world(at[0], at[1], 0.08), "puffs", &puff);
                     }
                 }
                 if hit {
@@ -326,7 +338,8 @@ impl Look for BassTromboneLook {
                         col: stone(),
                         ..Emit::default()
                     };
-                    fx.pa.emit(p.fx_clock(e.t), to_world(at[0], at[1], 0.2), "chips", &chips);
+                    fx.pa
+                        .emit(p.fx_clock(e.t), to_world(at[0], at[1], 0.2), "chips", &chips);
                 }
             }
             _ => {}
@@ -458,7 +471,11 @@ impl Look for BassTromboneLook {
     }
 
     fn canvas_after(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
-        let dim = self.laughs.iter().map(|r| r.dim(c.t, self.t_end(p))).fold(0.0, f64::max);
+        let dim = self
+            .laughs
+            .iter()
+            .map(|r| r.dim(c.t, self.t_end(p)))
+            .fold(0.0, f64::max);
         if dim > 0.0 {
             let k = [1.0 - 0.52 * dim, 1.0 - 0.44 * dim, 1.0 - 0.34 * dim];
             for v in ic.iter_mut() {
@@ -584,7 +601,14 @@ impl Look for BassTromboneLook {
                 let v = u - from;
                 if (0.0..0.68).contains(&v) {
                     let s = vfx::at(f.cam, at[0], at[1], 1.75 + 0.5 * v).s;
-                    say(arr, "HA", (s.0 - 14.0 + 28.0 * i, s.1 - 4.0 * i), 2, self.foe(p), 1.0 - part(0.5, 0.68, v));
+                    say(
+                        arr,
+                        "HA",
+                        (s.0 - 14.0 + 28.0 * i, s.1 - 4.0 * i),
+                        2,
+                        self.foe(p),
+                        1.0 - part(0.5, 0.68, v),
+                    );
                 }
             }
         }
@@ -592,11 +616,25 @@ impl Look for BassTromboneLook {
             end.words(arr, f.cam, f.t);
         }
         for (t, at, what) in self.wreaths.iter().filter_map(wreath::Run::caught) {
-            self.sign(p, f, arr, what, (t, 1.4), vfx::at(f.cam, at[0] + 1.6, at[1] + 1.6, 0.0).s);
+            self.sign(
+                p,
+                f,
+                arr,
+                what,
+                (t, 1.4),
+                vfx::at(f.cam, at[0] + 1.6, at[1] + 1.6, 0.0).s,
+            );
         }
         for d in &self.doors {
             let (at, h) = d.at();
-            self.sign(p, f, arr, "NOT YET.", (d.t, 1.0), vfx::at(f.cam, at[0], at[1], h + 1.3).s);
+            self.sign(
+                p,
+                f,
+                arr,
+                "NOT YET.",
+                (d.t, 1.0),
+                vfx::at(f.cam, at[0], at[1], h + 1.3).s,
+            );
         }
         for &(t, at) in self.pardons.iter().filter(|x| (0.0..0.9).contains(&(f.t - x.0))) {
             let u = f.t - t;
@@ -636,8 +674,14 @@ fn v3_up(way: V3) -> V3 {
 
 /// Turns the ball at `s`, `rp` pixels round, to marble by `m`: what is in it stays as a relief.
 fn marble_ball(arr: &mut Img<f32>, s: (f64, f64), rp: f64, m: f64) {
-    let (x0, x1) = ((s.0 - rp).floor().max(0.0) as usize, (s.0 + rp).ceil().min(arr.w as f64) as usize);
-    let (y0, y1) = ((s.1 - rp).floor().max(0.0) as usize, (s.1 + rp).ceil().min(arr.h as f64) as usize);
+    let (x0, x1) = (
+        (s.0 - rp).floor().max(0.0) as usize,
+        (s.0 + rp).ceil().min(arr.w as f64) as usize,
+    );
+    let (y0, y1) = (
+        (s.1 - rp).floor().max(0.0) as usize,
+        (s.1 + rp).ceil().min(arr.h as f64) as usize,
+    );
     for y in y0..y1 {
         for x in x0..x1 {
             let (dx, dy) = ((x as f64 + 0.5 - s.0) / rp, (y as f64 + 0.5 - s.1) / rp);

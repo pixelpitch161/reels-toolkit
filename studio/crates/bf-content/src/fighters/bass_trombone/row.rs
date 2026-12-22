@@ -283,16 +283,18 @@ impl Row {
         let (pebble, dir) = self.place(&s, 0);
         let far = len(sub(add(pebble, dir, -REACH), s.me));
         let u = part(s.t, s.t_tap - 0.04, t);
-        if self.off.is_some_and(|o| t >= o) { 0.0 } else { (0.6 * far).min(0.7) * dmath::sin(PI * u) }
+        if self.off.is_some_and(|o| t >= o) {
+            0.0
+        } else {
+            (0.6 * far).min(0.7) * dmath::sin(PI * u)
+        }
     }
 
     /// The row's stones as it locked: when, each one's foot and size.
     pub fn sprouts(&self) -> Vec<(f64, W2, f64)> {
         let Some(s) = self.set else { return Vec::new() };
         (0..s.n)
-            .map(|i| {
-                (self.up_at(&s, i), self.place(&s, i).0, self.wide(&s, i))
-            })
+            .map(|i| (self.up_at(&s, i), self.place(&s, i).0, self.wide(&s, i)))
             .collect()
     }
 
@@ -452,9 +454,9 @@ impl Row {
         }
         // at the lock it snaps: a size too big, then right
         let snap = if sunk > 0.0 { 0.0 } else { 0.05 };
-        let flash = self.set.map_or(0.0, |s| {
-            if t < s.t { 0.0 } else { 1.0 - part(s.t, s.t + 0.2, t) }
-        });
+        let flash = self
+            .set
+            .map_or(0.0, |s| if t < s.t { 0.0 } else { 1.0 - part(s.t, s.t + 0.2, t) });
         let grave = Grave {
             at,
             way,

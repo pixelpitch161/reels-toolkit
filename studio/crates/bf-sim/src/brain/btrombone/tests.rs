@@ -86,7 +86,10 @@ fn a_row_always_has_room() {
                     let foot = geom::sub([e.f(3), e.f(4)], geom::scale(way, 0.5 * h + GAP));
                     let (pebble, dir) = place(foot, way, e.f(15), len, len);
                     let at = geom::sub(pebble, geom::scale(dir, REACH));
-                    assert!(at[0].abs() < 3.0 && at[1].abs() < 3.0, "{other}: the ball would stand at {at:?}");
+                    assert!(
+                        at[0].abs() < 3.0 && at[1].abs() < 3.0,
+                        "{other}: the ball would stand at {at:?}"
+                    );
                     post = Some(at);
                 }
                 "gs_tap" => {
@@ -125,7 +128,11 @@ fn standing_still_is_a_mistake() {
     let (events, _) = play("TARGET DUMMY", 2, 20.0, |_| {});
     let falls: Vec<&Event> = events.iter().filter(|e| e.kind == "gs_fall").collect();
     let hit = falls.iter().filter(|e| e.i(9) != 0).count();
-    assert!(falls.len() >= 6 && hit * 10 >= falls.len() * 8, "{hit} of {}", falls.len());
+    assert!(
+        falls.len() >= 6 && hit * 10 >= falls.len() * 8,
+        "{hit} of {}",
+        falls.len()
+    );
     let first = falls[0].f(8);
     assert!(falls.last().unwrap().f(8) > first, "the stones grow with the hits");
 }
@@ -152,13 +159,23 @@ fn the_last_laugh_comes_once() {
             f.balls[0].hp = f.balls[0].hp.min(20.0);
         }
     });
-    let at = |kind: &str| events.iter().filter(|e| e.kind == kind).map(|e| e.t).collect::<Vec<_>>();
+    let at = |kind: &str| {
+        events
+            .iter()
+            .filter(|e| e.kind == kind)
+            .map(|e| e.t)
+            .collect::<Vec<_>>()
+    };
     let laugh = at("gs_laugh");
     assert_eq!(laugh.len(), 1, "{laugh:?}");
     for (kind, beats) in [("gs_rock", 4.0), ("gs_nod", 7.25), ("gs_slam", 8.0), ("gs_ldone", 10.5)] {
         let t = at(kind);
         assert_eq!(t.len(), 1, "{kind}");
-        assert!((t[0] - laugh[0] - beats * beat).abs() < 0.05, "{kind} at {}", t[0] - laugh[0]);
+        assert!(
+            (t[0] - laugh[0] - beats * beat).abs() < 0.05,
+            "{kind} at {}",
+            t[0] - laugh[0]
+        );
     }
     assert_eq!(at("gs_row").len(), 2);
 }

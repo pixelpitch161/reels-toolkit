@@ -24,7 +24,7 @@ const ROSTER_DEV_JSON: &str = include_str!("../data/roster_dev.json");
 
 /// The fighters whose weapon and abilities the engine has ported, in no particular order (grows as fighters are
 /// ported).
-pub const PORTED: [&str; 52] = [
+pub const PORTED: [&str; 53] = [
     "FLUTE",
     "TROMBONE",
     "PIANO",
@@ -76,6 +76,7 @@ pub const PORTED: [&str; 52] = [
     "BASS TRUMPET",
     "VOICE",
     "BASS RECORDER",
+    "CONTRA-ALTO CLARINET",
     "BASS TROMBONE",
 ];
 
@@ -236,6 +237,7 @@ mod tests {
                 "BASS TRUMPET",
                 "VOICE",
                 "BASS RECORDER",
+                "CONTRA-ALTO CLARINET",
                 "BASS TROMBONE",
             ]
         );
