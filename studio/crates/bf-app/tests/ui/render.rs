@@ -111,10 +111,8 @@ fn the_step_table() {
         [
             "Soundtrack built",
             "Safe zone",
-            "Focus",
             "Loudness",
             "Fighters above the music",
-            "Flashes",
             "Loop point",
             "Drawing frames",
             "Encoding",
@@ -125,7 +123,7 @@ fn the_step_table() {
     assert_eq!(step_note(StepKey::Band), "");
     assert_eq!(step_note(StepKey::Encode), "");
     assert_eq!(step_note(StepKey::Frames), "", "the frame count is the job's own");
-    assert_eq!(step_note(StepKey::Verify), "Length, loop and flashes again, on the mp4");
+    assert_eq!(step_note(StepKey::Verify), "Length and loop again, on the mp4");
     // It shows before the check has run, so it says what the check looks for and never a result.
     assert_eq!(step_note(StepKey::Loudness), "The opening about as loud as the ending");
     assert_eq!(step_note(StepKey::Flashes), "At most 3 flashes in any second");
@@ -153,9 +151,9 @@ fn the_check_list_follows_the_selected_job() {
     assert!(!has(&harness, CHECKS_NOTE));
 }
 
-/// A Bar Fight video's check list is its game's (final review C, Task 21 #1): no Focus line (its page has no lens),
-/// and the beat grid and the K.O. window, with what they look for until they have run and their results after. A
-/// boxing video's is as it was (`the_step_table`).
+/// A Bar Fight video's check list is its game's (final review C, Task 21 #1): the beat grid and the K.O. window, with
+/// what they look for until they have run and their results after, and no Focus or Flashes line, as they are no longer
+/// checked. A boxing video's is as it was (`the_step_table`).
 #[test]
 fn a_bar_fight_videos_check_list_is_its_own() {
     let _gpu = gpu();
@@ -192,7 +190,12 @@ fn a_bar_fight_videos_check_list_is_its_own() {
     ] {
         assert!(has(&harness, words), "{words}");
     }
-    for words in ["Focus", "Both fighters sharp on every frame"] {
+    for words in [
+        "Focus",
+        "Both fighters sharp on every frame",
+        "Flashes",
+        "At most 3 flashes in any second",
+    ] {
         assert!(!has(&harness, words), "{words}");
     }
     drop(harness);
@@ -216,7 +219,7 @@ fn a_bar_fight_videos_check_list_is_its_own() {
     assert!(!has(&harness, "Focus"));
 }
 
-/// A Stage Dive video's check list is its own as well (Ruling 82): no Focus line, and the beat grid (its steps,
+/// A Stage Dive video's check list is its own as well (Ruling 82): no Focus or Flashes line, and the beat grid (its steps,
 /// pushes and dives on the beat) and the K.O. window, as a Bar Fight's (`a_bar_fight_videos_check_list_is_its_own`).
 #[test]
 fn a_stage_dive_videos_check_list_is_its_own() {
@@ -242,7 +245,7 @@ fn a_stage_dive_videos_check_list_is_its_own() {
     ] {
         assert!(has(&harness, words), "{words}");
     }
-    for words in ["Focus", "Every hit on its beat of the music"] {
+    for words in ["Focus", "Flashes", "Every hit on its beat of the music"] {
         assert!(!has(&harness, words), "{words}");
     }
 }
@@ -273,7 +276,6 @@ fn the_failed_job_says_what_stopped_it() {
     // Each hint has its own button, and some have none.
     for (hint, button) in [
         (FailHint::OpenInSeeds, Some("Open on the desk")),
-        (FailHint::OpenInMusic, Some("Open in Music")),
         (FailHint::CheckFolder, Some("Change folder")),
         (FailHint::InstallFfmpeg, None),
         (FailHint::None, None),
@@ -297,10 +299,6 @@ fn the_failed_job_says_what_stopped_it() {
             harness.run();
             let expected = match hint {
                 FailHint::OpenInSeeds => Action::Queue(QueueAction::OpenIn { id: OBOE, row: None }),
-                FailHint::OpenInMusic => Action::Queue(QueueAction::OpenIn {
-                    id: OBOE,
-                    row: Some(bf_app::model::desk::RecipeRow::Music),
-                }),
                 _ => Action::ChangeFolder,
             };
             assert_eq!(harness.state().log, vec![expected]);

@@ -12,14 +12,15 @@
 //! victory (K.O. + 3 s), the glide home and the last frame.
 //!
 //! `BOXING_PINS_WRITE=1` writes `tests/data/boxing_pins.json`; otherwise the test compares against it and lists
-//! every frame that differs. The pins were written with the ring's drawing as at `bd481cf7` (Bar Fight's tip), in
-//! the Linux container.
+//! every frame that differs. The pins were written at `d12d6bd7` itself, the build branch just before Bar Fight was
+//! joined to it (1.31.0 with the Voice, no lens blur), with this test copied into a checkout of it, in the Linux
+//! container. The pins before them (`bd481cf7`, with the blur) also held on the joined tree with `LENS_BLUR` on.
 //!
 //! The 60 fps picture was at first the episode's fight simulated live at 60 fps. The fight engine's last bits depend
 //! on the platform's maths library, so that fight went another way on Windows (its K.O. frame 3001, on Linux 2911)
 //! and its pins held on Linux only. It is now made from the stored recording with sums and halvings alone, the same
 //! on every platform. All ten live 60 fps frames still matched their pins, with the other ninety, on the look kit's
-//! code (all its lifts in) just before the change; only this picture's pins were then written anew.
+//! code (all its lifts in) just before the change.
 
 mod common;
 

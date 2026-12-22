@@ -253,7 +253,7 @@ pub const DEAD_AIR_CHARGE: Charge = Charge {
 pub const FOLLOW_PACE: f64 = 1.8;
 
 /// The starter rows, in roster order.
-pub const ROWS: [Starter; 50] = [
+pub const ROWS: [Starter; 51] = [
     keep("PIANO", Heavy, 1.0, 0.0, 2.8),
     hunt("DRUMS", Middle, 1.0, 0.0, 1.3, Cost::None),
     circle("VIOLIN", Light, 1.0, 1.9),
@@ -308,6 +308,8 @@ pub const ROWS: [Starter; 50] = [
     circle(super::soprillo::NAME, Light, 1.0, 1.9),
     // a rework fighter from the start: its footwork is its own (`super::btrumpet::want`), this row only its class
     circle(super::btrumpet::NAME, Middle, 1.0, 2.5),
+    // a developer fighter on the try-out workbench: a hopper, its weapon moves it (`super::voice`), this row only its class
+    circle(super::voice::NAME, Light, 1.0, 1.9),
     Starter {
         name: "TARGET DUMMY",
         class: Middle,

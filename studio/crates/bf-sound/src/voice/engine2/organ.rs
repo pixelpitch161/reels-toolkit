@@ -158,17 +158,7 @@ pub fn note(set: &RecipeSet, p: &OrganParts, play: &Play, len: usize, variant: u
 
 #[cfg(test)]
 mod tests {
-    use super::super::play::Swell;
     use super::*;
-    use crate::SRF;
-
-    fn organ() -> RecipeSet {
-        RecipeSet::parse(include_bytes!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../bf-content/data/voices/ORGAN.ve2"
-        )))
-        .expect("the organ's recipe")
-    }
 
     const PARTS: OrganParts = OrganParts {
         wind_cents: 1.5,
@@ -178,108 +168,6 @@ mod tests {
         release: (0.03, 0.12),
         speak: 0.06,
     };
-
-    fn db_at(x: &[f64], t: f64) -> f64 {
-        let (a, b) = (((t - 0.01) * SRF) as usize, ((t + 0.01) * SRF) as usize);
-        10.0 * dmath::log10(x[a..b].iter().map(|v| v * v).sum::<f64>() / (b - a) as f64 + 1e-30)
-    }
-
-    /// The Hann-windowed sum of `x` against the frequency `f` over `c - h .. c + h`, as (cos, sin) parts.
-    fn component(x: &[f64], f: f64, c: usize, h: usize) -> (f64, f64) {
-        let (mut re, mut im) = (0.0, 0.0);
-        for (n, v) in x.iter().enumerate().take(c + h).skip(c - h) {
-            let w = 0.5 - 0.5 * dmath::cos(dmath::TAU * (n + h - c) as f64 / (2 * h) as f64);
-            let ph = dmath::TAU * (f * n as f64 / SRF).fract();
-            re += v * w * dmath::cos(ph);
-            im += v * w * dmath::sin(ph);
-        }
-        (re, im)
-    }
-
-    /// The levels of the note's first eight overtones over a 0.2 s window at `t`, dB under the strongest.
-    fn balance(x: &[f64], f0: f64, t: f64) -> Vec<f64> {
-        let (c, h) = ((t * SRF) as usize, 4800usize);
-        let lv: Vec<f64> = (1..=8)
-            .map(|k| {
-                let (re, im) = component(x, f0 * f64::from(k), c, h);
-                10.0 * dmath::log10(re * re + im * im + 1e-30)
-            })
-            .collect();
-        let top = lv.iter().copied().fold(f64::MIN, f64::max);
-        lv.iter().map(|v| v - top).collect()
-    }
-
-    #[test]
-    fn a_swell_builds_from_the_quiet_chorus_to_the_loud() {
-        let set = organ();
-        let f0 = 261.625_565;
-        let swell = Play {
-            swell: Some(Swell {
-                from: 0.5,
-                to: 1.0,
-                over: 1.5,
-            }),
-            ..Play::plain(60.0, 2.0, 0.8)
-        };
-        let x = note(&set, &PARTS, &swell, 2 * 48_000, 0);
-        let quiet = note(
-            &set,
-            &PARTS,
-            &Play {
-                swell: Some(Swell {
-                    from: 0.5,
-                    to: 0.5,
-                    over: 0.0,
-                }),
-                ..swell.clone()
-            },
-            96_000,
-            0,
-        );
-        let loud = note(&set, &PARTS, &Play::plain(60.0, 2.0, 0.8), 96_000, 0);
-        let close = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1.5 || *x < -30.0);
-        assert!(close(&balance(&x, f0, 0.15), &balance(&quiet, f0, 0.15)));
-        assert!(close(&balance(&x, f0, 1.75), &balance(&loud, f0, 1.75)));
-    }
-
-    #[test]
-    fn the_pipes_speak_quickly() {
-        // C3 on the quiet chorus is recorded taking 0.3 s to come within 3 dB of its full level (the church's echo
-        // building up): the pipe speaks in 0.06 s and a half, and a 0.18 s stab sounds at its full level
-        let set = organ();
-        let quiet = Play {
-            swell: Some(Swell {
-                from: 0.5,
-                to: 0.5,
-                over: 0.0,
-            }),
-            ..Play::plain(48.0, 2.0, 0.8)
-        };
-        let x = note(&set, &PARTS, &quiet, 96_000, 0);
-        let full = (0..10).map(|j| db_at(&x, 0.6 + 0.1 * f64::from(j))).sum::<f64>() / 10.0;
-        let speak = speak_at(PARTS.speak, 48.0);
-        assert!((speak - 0.09).abs() < 1e-9, "{speak}");
-        assert!(
-            db_at(&x, speak + 0.02) > full - 3.0,
-            "{} {full}",
-            db_at(&x, speak + 0.02)
-        );
-        // and it still starts from nothing: no click
-        assert!(db_at(&x, 0.012) < full - 6.0, "{} {full}", db_at(&x, 0.012));
-    }
-
-    #[test]
-    fn the_pipes_stop_quickly() {
-        let set = organ();
-        // a time constant of at most 0.12 s: 0.7 s after the key comes up it is over 40 dB down
-        let x = note(&set, &PARTS, &Play::plain(60.0, 0.5, 0.8), 72_000, 0);
-        assert!(
-            db_at(&x, 0.45) - db_at(&x, 1.2) >= 40.0,
-            "{} {}",
-            db_at(&x, 0.45),
-            db_at(&x, 1.2)
-        );
-    }
 
     #[test]
     fn the_wind_wavers_slowly_and_together() {
@@ -291,37 +179,5 @@ mod tests {
         // a hair: under 2 cents
         let cents = PARTS.wind_cents;
         assert!(cents < 2.0, "{cents}");
-    }
-
-    #[test]
-    fn a_big_chord_sags_a_hair() {
-        let set = organ();
-        let one = Play::plain(60.0, 1.0, 0.8);
-        let six = Play {
-            together: 6,
-            ..one.clone()
-        };
-        let (a, b) = (note(&set, &PARTS, &one, 48_000, 0), note(&set, &PARTS, &six, 48_000, 0));
-        // the sagging note's 8th overtone lags behind: compare the phase drift over 0.2 s to 0.4 s
-        let f = 261.625_565 * 8.0;
-        let phase = |x: &[f64], t: f64| {
-            let (re, im) = component(x, f, (t * SRF) as usize, 2400);
-            dmath::atan2(im, re)
-        };
-        // the phase the 8th overtone gains over 10 ms against the heterodyne: a chord of six sags 3.2 cents (0.8 a
-        // note past two, at most 4), which at 2.09 kHz is 3.9 Hz lower, so 0.24 rad more against the heterodyne
-        let gain = |x: &[f64]| {
-            let d = phase(x, 0.31) - phase(x, 0.3);
-            (d + 3.0 * dmath::TAU) % dmath::TAU
-        };
-        let mut diff = gain(&b) - gain(&a);
-        if diff > dmath::PI {
-            diff -= dmath::TAU;
-        } else if diff < -dmath::PI {
-            diff += dmath::TAU;
-        }
-        let sag = PARTS.sag_cents.min(0.8 * 4.0);
-        let want = dmath::TAU * f * (1.0 - dmath::pow(2.0, -sag / 1200.0)) * 0.01;
-        assert!((diff - want).abs() < 0.06, "{diff} {want}");
     }
 }

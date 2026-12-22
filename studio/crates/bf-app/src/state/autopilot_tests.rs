@@ -935,9 +935,9 @@ fn the_pair_follows_its_job() {
     s.apply(Event::Job {
         id: job,
         update: JobUpdate::Step {
-            key: StepKey::Flashes,
+            key: StepKey::Band,
             state: StepState::Done,
-            note: Some(w("Flashes: fine.")),
+            note: Some(w("Band: fine.")),
         },
     });
     let folder = PathBuf::from("Videos").join("alto_sax_vs_horn");

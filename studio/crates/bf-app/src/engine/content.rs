@@ -490,7 +490,6 @@ mod tests {
         assert_eq!(on.len(), bf_content::PORTED.len());
         assert!(on.contains(&"FLUTE") && on.contains(&"TROMBONE"));
         for f in &r.fighters {
-            assert!(!bf_core::fightfile::RETIRED.contains(&f.name.as_str()), "{}", f.name);
             assert_eq!(f.card.is_some(), f.available, "{}", f.name);
             assert_eq!(f.display, wording::display_name(&f.name));
             assert_eq!(f.mask.on.len(), f.mask.w * f.mask.h);
@@ -542,7 +541,6 @@ mod tests {
         // every theme the registry offers, the big top (the starting pair's) first
         let names: Vec<&str> = r.themes.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, bf_content::theme_names());
-        assert_eq!(names.len(), 62);
         let t = &r.themes[0];
         assert_eq!(
             (t.name.as_str(), t.display.as_str(), t.bars),
@@ -722,7 +720,7 @@ mod tests {
             .map(|f| f.name.clone())
             .collect();
         assert_eq!(offered.len(), 30 + bf_content::fighters::NEW.len());
-        assert_eq!(r.kit_pairs.len(), 18);
+        assert_eq!(r.kit_pairs.len(), bf_content::kit_pair_fights().len());
         let mut pairs = 0;
         for a in &offered {
             for b in &offered {

@@ -13,7 +13,7 @@ use bf_core::dmath;
 
 use super::canvas::circle_angles;
 use super::floor_fx::FloorFx;
-use super::{Picture, SHARP};
+use super::{LENS_BLUR, Picture, SHARP};
 use crate::camera::{Cam, V3};
 use crate::config::{FPS, H, W, ss};
 use crate::hull::{self, Unusual};
@@ -501,11 +501,21 @@ impl Picture {
         // ---------------- lens (focus locked on the ring), glows, the spot beam, bloom, grade
         let (img32, depth) = (fr.array(), fr.depth());
         let zf = cam.depth(&[SUBJECT])[0];
-        let coc = lens::coc_map(&depth, zf, 26.0, self.sharp_at(f));
-        stage!(Stage::Coc, StagePic::F64(coc), None);
-        let mut img = match lens::dof(&img32, &coc) {
-            Some(blurred) => Pic::F64(blurred),
-            None => Pic::F32(img32),
+        let mut img = if LENS_BLUR {
+            let coc = lens::coc_map(&depth, zf, 26.0, self.sharp_at(f));
+            stage!(Stage::Coc, StagePic::F64(coc), None);
+            match lens::dof(&img32, &coc) {
+                Some(blurred) => Pic::F64(blurred),
+                None => Pic::F32(img32),
+            }
+        } else {
+            // no blur: the map is only worked out for a look at this stage
+            stage!(
+                Stage::Coc,
+                StagePic::F64(lens::coc_map(&depth, zf, 26.0, self.sharp_at(f))),
+                None
+            );
+            Pic::F32(img32)
         };
         stage!(Stage::Lens, StagePic::from(&img), None);
         p.shimmers(&mut img, &cam, t);
@@ -644,6 +654,10 @@ impl Picture {
     /// look's `focus_points`, the projectiles in flight and the shards. A frame is in focus when every value is 0.
     pub fn focus_points(&self, f: usize) -> Vec<(f64, String)> {
         let f = f.min(self.nf().saturating_sub(1));
+        if !LENS_BLUR {
+            // nothing is blurred: every subject point is sharp
+            return self.focus_offsets(f).into_iter().map(|(_, name)| (0.0, name)).collect();
+        }
         let sharp = self.sharp_at(f);
         let top = lens::LEVELS[lens::LEVELS.len() - 1];
         self.focus_offsets(f)
@@ -680,6 +694,9 @@ impl Picture {
     /// either side, so the background's blur never jumps. A picture whose subjects are all sharp already is left
     /// exactly as it is. Gives `(frames widened, widest zone)`, or `None` when nothing needed it.
     pub fn widen_focus(&mut self) -> Option<(usize, f64)> {
+        if !LENS_BLUR {
+            return None;
+        }
         let nf = self.nf();
         // the zone each frame needs: just past its farthest subject point
         let need: Vec<f64> = (0..nf)

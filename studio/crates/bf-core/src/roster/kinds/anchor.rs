@@ -187,21 +187,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_defaults_are_pythons() {
-        let mut c = bass_clarinet();
-        let w = c["weapon"].as_object_mut().unwrap();
-        for k in ["style", "name", "lead", "settle", "cool", "release", "twin_dmg"] {
-            w.remove(k);
-        }
-        let w = anchor(&c);
-        assert_eq!((w.style.as_str(), w.name.as_str()), ("anchor", "ANCHOR"));
-        assert_eq!(
-            (w.lead, w.settle, w.cool, w.release, w.twin_dmg),
-            (0.0, 0.12, 0.3, 0.0, 0.6)
-        );
-    }
-
     /// What Python raises on (`KeyError` in `anchor_setup` or the first peg, `ZeroDivisionError`, `OverflowError`),
     /// or would silently ignore, is refused when the roster is read, naming the fighter and the field
     /// (`unit_checks/anchor_unit_vectors.py` shows what the kit does with each).

@@ -28,9 +28,9 @@
 //!   Dive's draft, `DiveHealth` with `TestMatch`'s shares.
 //! - `Enqueue`: `Enqueued` with a job built from the draft, whose fight file is a short sample TOML holding the seed,
 //!   the theme, the tempo, the music settings and the two fighters with their handicaps.
-//! - `RunJob`: the ten check lines in order (each `Now`, then `Done`), with 30 `Frames` counts (every 61 frames,
+//! - `RunJob`: the game's check lines in order (each `Now`, then `Done`), with 30 `Frames` counts (every 61 frames,
 //!   `seconds` rising by 0.2) while the frames are drawn, then `Done` in `<out_root>\<left>_vs_<right>` after 6 s. A job
-//!   whose fight file's seed ends in 2 fails at the loudness check instead. `CancelJob` for the job running:
+//!   whose fight file's seed ends in 2 fails at the encode instead (ffmpeg stopping; no check stops a render). `CancelJob` for the job running:
 //!   `Cancelled`, and nothing more for it.
 //! - `ScanLibrary`: the six sample videos, placed under the asked-for folder, then a `LibraryCover` for each.
 //! - `OpenFight`, `OpenFightText`: `FightOpened` with the starting draft on seed 18433, titled
@@ -942,9 +942,8 @@ fn fight_toml(draft: &Draft) -> Option<String> {
     toml::to_string(&file).ok()
 }
 
-/// A job's answers: its game's check lines in order (a boxing job's ten), the frame counts while the frames are drawn,
-/// then `Done`; or, for a fight file whose seed ends in 2, the failed loudness check. A file that cannot be read
-/// renders all the same, as boxing.
+/// A job's answers: its game's check lines in order, the frame counts while the frames are drawn, then `Done`; or, for
+/// a fight file whose seed ends in 2, a failed encode. A file that cannot be read renders all the same, as boxing.
 /// When every sample video finishes: 2025-11-15 12:00 UTC, so the history the sample engine makes is the same each run.
 pub const SAMPLE_FINISHED_AT: u64 = 1_763_208_000;
 
@@ -996,19 +995,16 @@ fn job_items(id: JobId, fight_toml: &str, out_root: &Path) -> Vec<(Duration, Eve
                 }
                 items.push((Duration::ZERO, line(key, StepState::Done, None)));
             }
-            StepKey::Loudness if fails => {
-                items.push((
-                    TICK,
-                    line(key, StepState::Failed, Some("Opening 2.1 dB quieter than the ending")),
-                ));
+            StepKey::Encode if fails => {
+                items.push((TICK, line(key, StepState::Failed, None)));
                 items.push((
                     Duration::ZERO,
                     job(JobUpdate::Failed {
-                        headline: "Stopped at the loudness check".to_string(),
-                        detail: "The opening is 2.1 dB quieter than the ending, and the limit is 1.5 dB. Nothing was \
-                                 saved. Open it in Music to see the levels, or try another seed, then queue it again."
+                        headline: "The video could not be made".to_string(),
+                        detail: "ffmpeg stopped while it encoded the video, so nothing was saved; check that the \
+                                 drive has free space, then try again."
                             .to_string(),
-                        hint: FailHint::OpenInMusic,
+                        hint: FailHint::None,
                     }),
                 ));
                 return items;
@@ -1017,12 +1013,6 @@ fn job_items(id: JobId, fight_toml: &str, out_root: &Path) -> Vec<(Duration, Eve
                 items.push((
                     TICK,
                     line(key, StepState::Done, Some("Opening within 0.6 dB of the ending")),
-                ));
-            }
-            StepKey::Flashes => {
-                items.push((
-                    TICK,
-                    line(key, StepState::Done, Some("Busiest stretch peaks at 17% of the frame")),
                 ));
             }
             _ => items.push((TICK, line(key, StepState::Done, None))),
@@ -1060,7 +1050,7 @@ mod tests {
     use super::*;
     use crate::model::draft::Draft;
     use crate::model::library::FolderState;
-    use crate::model::queue::{FailHint, JobSpec, JobUpdate, STEP_ORDER, StepKey, StepState};
+    use crate::model::queue::{JobSpec, JobUpdate, STEP_ORDER, StepKey, StepState};
     use crate::model::shortlist::{FilterSpec, Finish, SearchState, Shortlist};
     use crate::model::{JobId, NF};
     use crate::seam::{Command, Event, sample};
@@ -1912,70 +1902,6 @@ mod tests {
             other => panic!("{other:?}"),
         }
         // It wrote nothing: not even the output folder exists.
-        assert!(!root.exists());
-    }
-
-    #[test]
-    fn a_seed_ending_in_2_fails_at_loudness() {
-        let handle = engine(Pace::Instant);
-        let root = temp_root("loudness");
-        let spec = enqueue(&handle, 18432, &root);
-        handle.send(Command::RunJob {
-            id: 2,
-            fight_toml: spec.fight_toml,
-            out_root: root.clone(),
-            speed: crate::model::EncodeChoice::Best,
-            fps: crate::model::FrameRate::Fps30,
-        });
-        let events = drain_until(&handle, |e| {
-            matches!(
-                e,
-                Event::Job {
-                    update: JobUpdate::Failed { .. },
-                    ..
-                }
-            )
-        });
-        let updates = job_updates(&events, 2);
-        assert_eq!(updates.len(), events.len());
-        match updates.last().unwrap() {
-            JobUpdate::Failed { headline, detail, hint } => {
-                assert_eq!(headline, "Stopped at the loudness check");
-                assert_eq!(
-                    detail,
-                    "The opening is 2.1 dB quieter than the ending, and the limit is 1.5 dB. Nothing was saved. Open \
-                     it in Music to see the levels, or try another seed, then queue it again."
-                );
-                assert_eq!(*hint, FailHint::OpenInMusic);
-            }
-            other => panic!("{other:?}"),
-        }
-        // The loudness line fails; nothing after it starts, no frame is drawn and nothing is done.
-        assert!(updates.iter().any(|u| matches!(
-            u,
-            JobUpdate::Step {
-                key: StepKey::Loudness,
-                state: StepState::Failed,
-                ..
-            }
-        )));
-        let started: Vec<StepKey> = updates
-            .iter()
-            .filter_map(|u| match u {
-                JobUpdate::Step {
-                    key,
-                    state: StepState::Now,
-                    ..
-                } => Some(*key),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(started, STEP_ORDER[..4].to_vec());
-        assert!(
-            !updates
-                .iter()
-                .any(|u| matches!(u, JobUpdate::Frames { .. } | JobUpdate::Done { .. }))
-        );
         assert!(!root.exists());
     }
 

@@ -672,6 +672,60 @@ pub fn bass_trumpet(base: &mut RgbF) {
     });
 }
 
+/// VOICE: rows of small stage mics, each a ball of lit mesh on a dark band and a tapering handle, every other one
+/// leaning the other way, each singing three arcs of sound out of the top of its grille.
+pub fn voice(base: &mut RgbF) {
+    const CELL: f64 = 84.0;
+    shade(base, |x, y, _| {
+        let row = (y / CELL).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { CELL / 2.0 };
+        let col = ((x + ox) / CELL).floor();
+        let (gx, gy) = (
+            (((x + ox) / CELL).fract() - 0.5) * CELL,
+            ((y / CELL).fract() - 0.5) * CELL + 6.0,
+        );
+        // the mic's way up, leaning right (or, every other one, left)
+        let flip = (col as i64 + row as i64).rem_euclid(2) == 1;
+        let a: f64 = if flip { -0.42 } else { 0.42 };
+        let (sa, ca) = (dmath::sin(a), dmath::cos(a));
+        let (u, v) = (gx * sa - gy * ca, gx * ca + gy * sa);
+        // the grille: a ball of mesh, its rim lit
+        let (hu, hv) = (u - 12.0, v);
+        let r = dmath::hypot(hu, hv);
+        if r < 10.0 {
+            if r > 8.4 {
+                return (1.0, 0.26);
+            }
+            let mesh = ((gx + gy) / 3.6).rem_euclid(1.0) < 0.3 || ((gx - gy) / 3.6).rem_euclid(1.0) < 0.3;
+            return if mesh { (1.0, 0.2) } else { (1.0, 0.09) };
+        }
+        // the band under the grille, the handle tapering down to its end, a shine along one side
+        if (-1.0..2.5).contains(&u) && v.abs() < 7.0 {
+            return (0.76, 0.0);
+        }
+        if (-27.0..-1.0).contains(&u) {
+            let half = 2.6 + 3.6 * (u + 27.0) / 26.0;
+            if v.abs() < half {
+                return if (0.25 * half..0.55 * half).contains(&v) {
+                    (1.0, 0.07)
+                } else {
+                    (0.84, 0.0)
+                };
+            }
+        }
+        // three arcs of sound out of the top of the grille
+        let off = dmath::atan2(hv, hu).abs();
+        if off < 0.6 {
+            for (i, ar) in [15.0, 19.5, 24.0].iter().enumerate() {
+                if (r - ar).abs() < 0.9 {
+                    return (1.0, 0.15 - 0.035 * i as f64);
+                }
+            }
+        }
+        (1.0, 0.0)
+    });
+}
+
 /// TARGET DUMMY (a developer fighter): rows of small bullseyes, each ring alternately lit and shaded.
 pub fn target_dummy(base: &mut RgbF) {
     shade(base, |x, y, _| {

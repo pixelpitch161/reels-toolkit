@@ -402,6 +402,10 @@ fn hand(p: &PluckedParts, t: Technique) -> Hand {
         | Technique::WhistleTone
         | Technique::JetWhistle
         | Technique::Sung(_)
+        | Technique::Falsetto
+        | Technique::Hum
+        | Technique::Fry
+        | Technique::Belt
         | Technique::Roll
         | Technique::DeadStroke
         | Technique::Rimshot

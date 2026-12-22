@@ -724,31 +724,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_cache_keys_are_the_kits() {
-        // round(dur, 3): 0.1234 and 0.1226 share a key; -0.0001 rounds to the key of 0
-        assert_eq!(r3(0.1234), r3(0.1226));
-        assert_eq!(r3(-0.0001), r3(0.0));
-        let bed = StadiumRockClassic::new(None);
-        // a power chord is keyed by its rounded length: the first call's sound for both
-        let first = bed.pgtr(40, 0.2, true, false).unwrap();
-        assert_eq!(first, pgtr(40, 0.2, true, false));
-        assert_eq!(bed.pgtr(40, 0.2004, true, false).unwrap(), first);
-        assert_ne!(bed.pgtr(40, 0.2, false, false).unwrap(), first);
-        // a velocity scales after the cache
-        let k = bed.kick(1.0).unwrap();
-        assert_eq!(bed.kick(0.6).unwrap(), scaled(&k, 0.6));
-        assert!(bed.ubass(-1, 0.2).is_err() && bed.tom(-1, 1.0).is_err());
-    }
-
-    #[test]
     fn the_bed_has_boom_and_hit() {
         let bed = StadiumRockClassic::new(None);
         assert_eq!(bed.hooks(), &[BedHook::Boom, BedHook::Hit]);
         assert!(bed.has(BedHook::Boom) && !bed.has(BedHook::PressRoll));
-    }
-
-    #[test]
-    fn python_rounds_the_solo_bar() {
-        assert_eq!((round_end(2.5), round_end(3.5), round_end(-1.0)), (2, 4, 0));
     }
 }

@@ -23,7 +23,7 @@ Bar Fight is a second game in BALLFIGHT Studio, next to boxing: two teams of flo
 **What success looks like**
 
 - From the desk, a request becomes a checked 61 s Bar Fight video as easily as a boxing one, and autopilot can make Bar Fight videos for the rows switched to it.
-- Any of the 49 fighters can play, with its own attack and its own three specials, in teams of 1 to 4.
+- Any of the 50 fighters can play, with its own attack and its own three specials, in teams of 1 to 4.
 - Every hit lands on the beat grid; the K.O. lands between 0:49 and 0:53; the video loops cleanly.
 - Fight cards range from photo finishes to stomps, and the tags make either easy to find.
 - Boxing is untouched.
@@ -36,7 +36,7 @@ This build is the whole base game for every fighter, team size and theme; arenas
 
 **Goals**
 
-- The match rules of sections 5.1 to 5.6, for all 49 fighters, teams of 1 to 4, at all 62 themes.
+- The match rules of sections 5.1 to 5.6, for all 50 fighters, teams of 1 to 4, at all 62 themes.
 - The video of section 6: the follow cam and everything on screen, on the paper and ink page.
 - The music of section 7, written by the app’s own composer and voices.
 - The desk, search, fight cards, timeline, autopilot plan and Episodes of section 8.
@@ -114,7 +114,7 @@ Turn 12’s hit falls at 0:48.8, just before the window, so turn 13 lands the K.
 
 ### 5.4 Shots (FS2, LD1 to LD8, FP1 to FP7, RG1, OS2, SL2, SD2)
 
-- Every fighter shoots its own attack from today’s fights. Appendix A lists all 49: what each attack is, how it flies and what it does when it lands. Aedan kept the table as drawn.
+- Every fighter shoots its own attack from today’s fights. Appendix A lists all 50: what each attack is, how it flies and what it does when it lands. Aedan kept the table as drawn.
 - What a shot does when it lands, eight ways: **plain hit**; **area blast** (everything inside the ring is hit); **pierce** (through a ball and on, hitting what is behind); **chain** (jumps from ball to ball); **split** (breaks into three pieces); **sticky** (stays on the ball and goes off at the start of the next turn); **makes cover** (writes new cover in front of the ball it hit); **dig** (bites deep into cover).
 - How a shot flies with no gravity, seven ways: **straight**, **curve**, **wave**, **homing**, **boomerang** (hits going and coming back), **bank** (off the page edge), **steps**. Flight time varies (a straight shot about 2 beats, a homing one about 3.5), but the first contact is always exactly on the one.
 - No range limit (RG1).
@@ -133,7 +133,7 @@ Turn 12’s hit falls at 0:48.8, just before the window, so turn 13 lands the K.
 
 ### 5.6 Specials (SP1, SX2, SU4, LO1, SH3, SV2)
 
-- Every fighter keeps its three specials from today (LV2, LV3 and the low special), each in its own shape. Appendix B lists all 147 and what each of the 17 shapes does: two shots, three shots, many shots, big ring, beam, wave, every ball, crash, giant, fan, swarm, chain, trap, freeze, shield, cover and trick.
+- Every fighter keeps its three specials from today (LV2, LV3 and the low special), each in its own shape. Appendix B lists all 150 and what each of the 17 shapes does: two shots, three shots, many shots, big ring, beam, wave, every ball, crash, giant, fan, swarm, chain, trap, freeze, shield, cover and trick.
 - **Unlocks on the clock:** LV2 at 0:12 and LV3 at 0:24, for both sides. Boxing unlocks them by damage dealt; Bar Fight uses the clock so the music can plan for them (Claude’s call, shown on the phase 1 and 5 pages and kept). A side gets its low special when its total falls under 250 (LO1).
 - **Recharge like today (SU4):** after a side fires its LV2 or LV3, that special is back two of the side’s own turns later. The low special still fires only once (Claude’s reading).
 - The ball whose turn it is fires the special, when the team brain judges this the best moment for it.
@@ -309,7 +309,7 @@ How the code is laid out, how things are drawn and the tuning numbers are the bu
 
 ## The pages this design comes from
 
-All 49 attacks are in Appendix A and all 147 specials in Appendix B; both tables are also CSV files beside the sketches (below).
+All 50 attacks are in Appendix A and all 150 specials in Appendix B; both tables are also CSV files beside the sketches (below).
 
 - [Base page: looks PL1 to PL4, music PM1 to PM4](https://claude.ai/artifact/XssgEmjiGKfQbhmKuNJCEJ)
 - [Phase 1, the game](https://claude.ai/artifact/YKvX8gmqtLBye1XhijjDx9)
@@ -324,9 +324,9 @@ All 49 attacks are in Appendix A and all 147 specials in Appendix B; both tables
 
 The sketches behind each page are in the project files under `ballfight-studio/battle-styles/shots-design/`, folders `phase1` to `phase9`, each with a README. They show every rule above in motion and are a reference, not code to port. The design folder there holds `bar-fight-attacks.csv` and `bar-fight-specials.csv`.
 
-## Appendix A: the 49 attacks
+## Appendix A: the 50 attacks
 
-Every fighter shoots its own attack from today’s fights (FS2); Aedan kept this table as drawn on the phase 3 page. How a shot flies and what it does when it lands are described in section 5.4.
+Every fighter shoots its own attack from today’s fights (FS2); Aedan kept this table as drawn on the phase 3 page; the Voice, the 50th fighter, joined after it (Dec 18), and its row is Claude’s call, from its boxing moves. How a shot flies and what it does when it lands are described in section 5.4.
 
 | Family | Fighter | Attack | Flies | Lands | Note |
 | --- | --- | --- | --- | --- | --- |
@@ -379,10 +379,11 @@ Every fighter shoots its own attack from today’s fights (FS2); Aedan kept this
 | Keys and electronic | Accordion | Bellows bite | Wave | Dig | bites through cover |
 | Keys and electronic | Synth | Patch cables | Straight | Chain | cables patch ball to ball |
 | Keys and electronic | Turntables | The ring is the record | Boomerang | Plain hit | a scratch, back and forth |
+| Voice | Voice | Karaoke line | Steps | Area (small) | hops word by word; the big word slams |
 
-## Appendix B: the 147 specials
+## Appendix B: the 150 specials
 
-Every fighter keeps its three specials from today (SX2): LV2, LV3 and the low special, each in one of 17 shapes. Aedan kept this table as drawn on the phase 5 page; the rules for specials are in section 5.6.
+Every fighter keeps its three specials from today (SX2): LV2, LV3 and the low special, each in one of 17 shapes. Aedan kept this table as drawn on the phase 5 page, and the Voice’s row, as in Appendix A, is Claude’s call; the rules for specials are in section 5.6.
 
 | Shape | What it does |
 | --- | --- |
@@ -455,3 +456,4 @@ Every fighter keeps its three specials from today (SX2): LV2, LV3 and the low sp
 | Accordion | POLKA (3 shots): bites on every beat | SQUEEZEBOX (shield): folds shut, buttons glowing | FULL BELLOWS (every ball): the bellows stretch across the page and clamp every enemy ball |
 | Synth | LFO (2 shots): the cables pulse twice as fast: two jolts | SAWTOOTH (fan): saw-wave cables whip across an area | WHITE NOISE (wave): a wave of static with glitch blocks |
 | Turntables | SCRATCH (2 shots): the record scratches out and back: two passes | REWIND (trick): undoes the damage its side took last turn | BASS DROP (crash): a giant record crashes down on a marked spot |
+| Voice | DOO-WOP (3 shots): doo, wop, sh-boom: one a beat | WORD STEPS (trap): sings a ball up a stair of words; next turn it falls | MIC DROP (crash): the mic drops head first on a marked spot |

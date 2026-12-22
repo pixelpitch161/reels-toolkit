@@ -2,12 +2,13 @@
 //! 61 s video, as [`crate::run_job`] does a boxing fight, through the same output folder, encoder and checks of the
 //! finished file.
 //!
-//! Stages, in order ([`JobEvent::Stage`]): [`stage::SOUNDTRACK`] (the soundtrack and the picture are built),
+//! Stages, in order ([`JobEvent::Stage`]): [`stage::SOUNDTRACK`] (the picture is built, and a clip's soundtrack),
 //! [`stage::CHECKS`] (a whole video only), [`stage::FRAMES`], [`stage::ENCODE`], [`stage::VERIFY`],
 //! [`stage::SAVE`]. The checks before the render: `safezone`, `levels`, `loudness`, `pushes_on_grid` and
-//! `ko_in_window` (Stage Dive's own, [`crate::checks::dive`]), `loop_picture` and `loop_audio`. Before them the end
-//! of the sound is joined to its start when the loop check of the sound would fail ([`join_loop_audio`], as
-//! boxing's render fixes it). None of the checks stops the render: a failed one is only noted ([`never_stop`]). The finished file gets the `mp4_` checks; one
+//! `ko_in_window` (Stage Dive's own, [`crate::checks::dive`]), `loop_picture` and `loop_audio`. As for boxing, a whole
+//! video's soundtrack is made beside the frames the checks draw ([`sound_beside_with`]); before its checks its end is
+//! joined to its start when the loop check of the sound would fail ([`join_loop_audio`], as boxing's render fixes it).
+//! None of the checks stops the render: a failed one is only noted ([`never_stop`]). The finished file gets the `mp4_` checks; one
 //! that fails makes the video once more (its flashes held one under the rule), and one that still fails is noted.
 //!
 //! A whole video's folder holds the mp4, `cover.png` (the line-up card, [`DivePicture::cover_frame`], scaled x3),
@@ -17,7 +18,7 @@
 //!
 //! The folder, the encode and its second try, the checks of the finished file and the save are boxing's and Bar
 //! Fight's own code ([`in_new_folder`], [`Making`]); the frames the checks before the render need are drawn as theirs
-//! are ([`check_frames`], the sound and match checks beside them [`in_turn`]). Only the soundtrack, the picture and
+//! are ([`check_frames`], with the sound and match checks beside them). Only the soundtrack, the picture and
 //! the list of checks are Stage Dive's.
 
 use std::collections::BTreeMap;
@@ -37,7 +38,7 @@ use crate::checks::dive::{dive_band_levels, dive_loudness, ko_in_window, over_ba
 use crate::checks::{CheckResult, Kept, as_wav16, check_frames, in_turn, loop_audio, never_stop};
 use crate::encode::{Ffmpeg, find_ffmpeg};
 use crate::fix::{Fixed, join_loop_audio, with_notes};
-use crate::job::{JobEvent, JobOpts, Making, frames_to_make, in_new_folder, report, stage, stopped};
+use crate::job::{JobEvent, JobOpts, Making, frames_to_make, in_new_folder, report, sound_beside_with, stage, stopped};
 use crate::output::TempFolder;
 
 /// Renders the Stage Dive `ff` from its recorded match `m` (played from the file's seed, with a K.O.) into a new
@@ -126,7 +127,8 @@ pub fn dive_pre_render(
 ) -> Result<Vec<CheckResult>, ExportError> {
     let st = build_dive_soundtrack(m, ff)?;
     let pic = build_dive_picture(Arc::clone(m), ff, 30)?;
-    Ok(dive_checks(ff, m, &pic, 30, &st, workers, cancel)?.0)
+    let sound = || sound_and_match(ff, m, &st, cancel);
+    Ok(dive_checks(&pic, 30, &sound, workers, cancel)?.0)
 }
 
 /// One Stage Dive job's inputs.
@@ -138,56 +140,93 @@ struct DiveJob<'a> {
 }
 
 impl DiveJob<'_> {
-    /// Everything between the temporary folder and the move, written into `tmp`: the soundtrack (its end joined to
-    /// its start for a whole video) and the picture; for a whole video the checks before the render; the file
-    /// ([`Making::file`]) and the files beside it ([`Making::save`]).
+    /// Everything between the temporary folder and the move, written into `tmp`: the picture and the soundtrack
+    /// (for a whole video made, its end joined to its start, beside the frames of the checks before the render); the
+    /// file ([`Making::file`]) and the files beside it ([`Making::save`]).
     fn make(&self, tmp: &mut TempFolder, stop: &dyn Fn() -> Result<(), ExportError>) -> Result<(), ExportError> {
         let (ff, on) = (self.ff, self.out.on);
         on(JobEvent::Stage(stage::SOUNDTRACK));
-        let mut st = build_dive_soundtrack(self.m, ff)?;
-        // the end of the sound brought to the level of its start, so the loop does not step (a whole video only)
-        let loop_fix = if self.out.whole {
-            join_loop_audio(&mut st.master).map(|note| Fixed {
-                name: "loop_audio",
-                note,
-            })
-        } else {
-            None
-        };
-        stop()?;
         let pic = build_dive_picture(Arc::clone(self.m), ff, self.out.fps)?;
+        stop()?;
+        // a clip has no checks: its soundtrack is made here; a whole video's is made beside the frames the checks draw
+        let mut st = if self.out.whole {
+            None
+        } else {
+            Some(build_dive_soundtrack(self.m, ff)?)
+        };
         stop()?;
 
         let mut kept = Kept::new();
         if self.out.whole {
             on(JobEvent::Stage(stage::CHECKS));
-            let (results, drew) = dive_checks(ff, self.m, &pic, self.out.fps, &st, self.out.workers, self.out.cancel)?;
+            let build = || build_dive_soundtrack(self.m, ff);
+            // the end of the sound brought to the level of its start, so the loop does not step
+            let fix = |st: &mut Soundtrack| -> Vec<Fixed> {
+                let note = join_loop_audio(&mut st.master);
+                note.map(|note| Fixed {
+                    name: "loop_audio",
+                    note,
+                })
+                .into_iter()
+                .collect()
+            };
+            let measure = |st: &Soundtrack| sound_and_match(ff, self.m, st, self.out.cancel);
+            let ((results, drew), sound_made, fixes) = sound_beside_with(&build, &fix, &measure, |sound| {
+                dive_checks(&pic, self.out.fps, sound, self.out.workers, self.out.cancel)
+            })?;
+            st = Some(sound_made);
             kept = drew;
-            let mut results = with_notes(results, loop_fix.as_slice());
+            let mut results = with_notes(results, &fixes);
             never_stop(&mut results);
             report(results, on)?;
             stop()?;
         }
 
+        let st = st.ok_or_else(ExportError::cancelled)?;
         self.out
             .file(tmp, st, &|f| Ok(pic.frame(f)), kept, &BTreeMap::new(), stop)?;
         self.out.save(tmp, ff, stop, &|| Ok(pic.cover_frame()))
     }
 }
 
-/// Every check before the render on the picture `pic` (drawn at `fps`) and the soundtrack `st`, and the frames it
-/// drew: the safe zone on a frame every 0.25 s and the loop's picture on the last 5 s and the first second, drawn as
-/// boxing's are ([`check_frames`]; a Stage Dive has no flash check), with the sound and match checks beside them
-/// ([`in_turn`]).
+/// What the checks beside the frames found, in this order: `levels`, `loudness`, `loop_audio`, `pushes_on_grid` and
+/// `ko_in_window`; or why the levels they read could not be measured.
+type BesideChecks = Result<[CheckResult; 5], ExportError>;
+
+/// The checks a Stage Dive runs beside its frames, one after another ([`in_turn`]): the levels over the band, the
+/// loudness and the loop's sound of the soundtrack `st`, and the match's own two. `None` once `cancel` is set.
+fn sound_and_match(ff: &FightFile, m: &Match, st: &Soundtrack, cancel: &AtomicBool) -> Option<BesideChecks> {
+    let measured = dive_levels(m, ff, st).and_then(|levels| Ok((over_band_aims(m, ff, st)?, levels)));
+    let (aims, levels) = match measured {
+        Ok(found) => found,
+        Err(e) => return Some(Err(e.into())),
+    };
+    let master = as_wav16(&st.master);
+    in_turn(
+        &[
+            &|| dive_band_levels(&levels, &aims),
+            &|| dive_loudness(&levels),
+            &|| loop_audio(&master),
+            &|| pushes_on_grid(m),
+            &|| ko_in_window(m),
+        ],
+        cancel,
+    )?
+    .try_into()
+    .ok()
+    .map(Ok)
+}
+
+/// Every check before the render on the picture `pic` (drawn at `fps`), and the frames it drew: the safe zone on a
+/// frame every 0.25 s and the loop's picture on the last 5 s and the first second, drawn as boxing's are
+/// ([`check_frames`]), with `sound` (the sound and match checks, [`sound_and_match`]) beside them.
 ///
 /// # Errors
-/// The levels the sound checks read cannot be measured, or `cancel` was set.
+/// The levels the sound checks read cannot be measured, or the job was cancelled.
 fn dive_checks(
-    ff: &FightFile,
-    m: &Match,
     pic: &DivePicture,
     fps: u32,
-    st: &Soundtrack,
+    sound: &(dyn Fn() -> Option<BesideChecks> + Sync),
     workers: usize,
     cancel: &AtomicBool,
 ) -> Result<(Vec<CheckResult>, Kept), ExportError> {
@@ -199,30 +238,9 @@ fn dive_checks(
             .insert(f, (img.clone(), FrameReport::default()));
         (img, log)
     };
-    // the levels over the band, the loudness and the loop's sound, and the match's own two, beside the frames
-    let beside = || -> Option<Result<Vec<CheckResult>, ExportError>> {
-        let measured = dive_levels(m, ff, st).and_then(|levels| Ok((over_band_aims(m, ff, st)?, levels)));
-        let (aims, levels) = match measured {
-            Ok(found) => found,
-            Err(e) => return Some(Err(e.into())),
-        };
-        let master = as_wav16(&st.master);
-        in_turn(
-            &[
-                &|| dive_band_levels(&levels, &aims),
-                &|| dive_loudness(&levels),
-                &|| loop_audio(&master),
-                &|| pushes_on_grid(m),
-                &|| ko_in_window(m),
-            ],
-            cancel,
-        )
-        .map(Ok)
-    };
-    let (frames, sound) =
-        check_frames(&draw, pic.nf(), fps, (0, 0), workers, cancel, beside).ok_or_else(ExportError::cancelled)?;
-    let [levels_r, loudness_r, loop_audio_r, grid_r, window_r]: [CheckResult; 5] =
-        sound?.try_into().map_err(|_| ExportError::cancelled())?;
+    let (frames, beside) =
+        check_frames(&draw, pic.nf(), fps, workers, cancel, sound).ok_or_else(ExportError::cancelled)?;
+    let [levels_r, loudness_r, loop_audio_r, grid_r, window_r] = beside?;
     let results = vec![
         frames.safezone,
         levels_r,

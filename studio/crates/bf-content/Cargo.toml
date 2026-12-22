@@ -13,7 +13,8 @@ bf-sound.workspace = true
 bf-stagedive.workspace = true
 
 # The reader for studio/reference (dev support only), its sidecars' JSON values and the exceptions list; the fight
-# engine for the pinned Boxing frames (`tests/boxing_pins.rs`: the rework fight and the 60 fps recording).
+# engine, for the Boxing fight the Bar Fight frame budget is measured against and for the pinned Boxing frames
+# (`tests/boxing_pins.rs`: the rework fight and the 60 fps recording).
 [dev-dependencies]
 bf-sim.workspace = true
 bf-testdata = { path = "../bf-testdata" }

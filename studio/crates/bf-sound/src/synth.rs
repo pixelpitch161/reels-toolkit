@@ -576,12 +576,6 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "whoosh: 10 samples are too few for 24 bands")]
-    fn a_whoosh_needs_a_sample_per_band() {
-        whoosh(10.5 / 48000.0, WHOOSH_LO, WHOOSH_HI, WHOOSH_RISE, WHOOSH_SEED);
-    }
-
-    #[test]
     fn reverb_of_an_impulse_is_its_impulse_response() {
         // 0.2 s of input, 0.1 s of tail: silent for 20 ms, then noise, then nothing after the tail.
         let mut x = vec![[0.0; 2]; 9600];

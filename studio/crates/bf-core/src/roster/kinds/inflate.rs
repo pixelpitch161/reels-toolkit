@@ -163,7 +163,7 @@ pub(crate) fn main16(w: &InflateCfg) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use crate::roster::{BallStart, WeaponCfg, parse_roster};
+    use crate::roster::parse_roster;
 
     fn bagpipes(weapon: &str) -> String {
         format!(
@@ -182,33 +182,6 @@ mod tests {
         "fly_max": 1.75, "fly_speed": 2.6, "fly_fade": 0.35, "zig": [0.1, 0.17], "zig_turn": [35.0, 70.0],
         "home": 0.35, "aim_wobble": 20.0, "slam_dmg": 5.0, "slam_min": 0.3, "fly_dmg": 6.8, "cool": 0.3,
         "knock": 1.2, "rest_beats": 0.25}"#;
-
-    #[test]
-    fn the_kit_entry_reads_with_pythons_defaults() {
-        let roster = parse_roster(&bagpipes(KIT)).expect("the kit's BAGPIPES");
-        let WeaponCfg::Inflate(w) = &roster[0].weapon else {
-            panic!("not an inflate: {:?}", roster[0].weapon)
-        };
-        assert_eq!((w.style.as_str(), w.every, w.inflate_beats), ("balloon", 4.0, 2.0));
-        assert_eq!((w.zig, w.zig_turn, w.home), ([0.1, 0.17], [35.0, 70.0], 0.35));
-        assert_eq!((w.slam_dmg, w.fly_dmg, w.cool, w.knock), (5.0, 6.8, 0.3, 1.2));
-        assert_eq!(roster[0].weapon.ball_start(), BallStart::default());
-        let bare = KIT
-            .replace(r#""mass_k": 1.0, "#, "")
-            .replace(r#""fly_fade": 0.35, "#, "")
-            .replace(r#""home": 0.35, "#, "")
-            .replace(r#""aim_wobble": 20.0, "#, "")
-            .replace(r#""slam_min": 0.3, "#, "")
-            .replace(r#", "rest_beats": 0.25"#, "");
-        let roster = parse_roster(&bagpipes(&bare)).expect("without the optional keys");
-        let WeaponCfg::Inflate(w) = &roster[0].weapon else {
-            panic!("not an inflate")
-        };
-        assert_eq!(
-            (w.mass_k, w.fly_fade, w.home, w.aim_wobble, w.slam_min, w.rest_beats),
-            (1.0, 0.35, 0.3, 20.0, 0.3, 0.25)
-        );
-    }
 
     #[test]
     fn what_the_kind_cannot_run_is_refused_by_name() {

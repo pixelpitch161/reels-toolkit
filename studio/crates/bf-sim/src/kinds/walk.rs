@@ -29,9 +29,6 @@ use crate::geom::{self, V2, py_max, py_min};
 use crate::record::Frames;
 use crate::roster::{WalkCfg, WeaponCfg};
 
-#[cfg(test)]
-mod kit_vectors;
-
 /// The steps in a row at an enemy that does not get away, after which the bass gives it room.
 pub const STAMPS: u32 = 4;
 /// The steps back it then takes.

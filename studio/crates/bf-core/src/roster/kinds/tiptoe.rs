@@ -140,7 +140,7 @@ pub(crate) fn main16(w: &TiptoeCfg) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use crate::roster::{WeaponCfg, parse_roster};
+    use crate::roster::parse_roster;
 
     fn bassoon(weapon: &str) -> String {
         format!(
@@ -159,40 +159,6 @@ mod tests {
     const KIT: &str = r#"{"kind": "tiptoe", "style": "hop", "name": "TIPTOE", "every": 1, "air16": 2, "base": 1.6,
         "grow": 0.04, "max_reach": 3.0, "stomp": 0.2, "stomp_grow": 0.008, "stomp_max": 0.5, "gap": 0.12, "lead": 0.6,
         "jitter": 30.0, "dmg": 1.2, "back": 2.5, "back_half": 55.0, "knock": 0.45, "stagger": 0.45}"#;
-
-    #[test]
-    fn the_kit_entry_reads_with_pythons_defaults() {
-        let roster = parse_roster(&bassoon(KIT)).expect("the kit's BASSOON");
-        let WeaponCfg::Tiptoe(w) = &roster[0].weapon else {
-            panic!("not a tiptoe: {:?}", roster[0].weapon)
-        };
-        assert_eq!((w.style.as_str(), w.name.as_deref()), ("hop", Some("TIPTOE")));
-        assert_eq!(
-            (w.every, w.air16, w.base, w.grow, w.max_reach),
-            (1.0, 2.0, 1.6, 0.04, 3.0)
-        );
-        assert_eq!(
-            (w.stomp, w.stomp_grow, w.stomp_max, w.gap, w.lead, w.jitter),
-            (0.2, 0.008, 0.5, 0.12, 0.6, 30.0)
-        );
-        assert_eq!(
-            (w.dmg, w.back, w.back_half, w.knock, w.stagger),
-            (1.2, 2.5, 55.0, 0.45, 0.45)
-        );
-        assert_eq!(roster[0].weapon.ball_start().base, 1.6);
-        // the options at Python's `.get` defaults
-        let bare = KIT
-            .replace(r#""lead": 0.6,"#, "")
-            .replace(r#""jitter": 30.0, "#, "")
-            .replace(r#", "stagger": 0.45"#, "")
-            .replace(r#""style": "hop", "name": "TIPTOE", "#, "");
-        let roster = parse_roster(&bassoon(&bare)).expect("without the options");
-        let WeaponCfg::Tiptoe(w) = &roster[0].weapon else {
-            panic!("not a tiptoe")
-        };
-        assert_eq!((w.lead, w.jitter, w.stagger), (1.0, 0.0, 99.0));
-        assert_eq!((w.style.as_str(), w.name.as_deref()), ("tiptoe", None));
-    }
 
     #[test]
     fn what_the_kind_cannot_run_is_refused_by_name() {

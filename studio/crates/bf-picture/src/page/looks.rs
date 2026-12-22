@@ -1,25 +1,30 @@
-//! How Bar Fight's shots look (design 5.4, SL2): each fighter's shot is an ink-drawn shape ([`Glyph`]) in the
-//! fighter's colour with an ink edge, flying with a trail ([`Trail`]), each look echoing its attack in Appendix A
-//! ([`shot_look`]): Trumpet's three note blasts, Bass Trumpet's spinning hammer, Synth's patch cable.
+//! How Bar Fight's shots look (design 5.4, SL2): each fighter's shot is a shape ([`Glyph`]) flying with a trail
+//! ([`Trail`]), each look echoing its attack in Appendix A ([`shot_look`]): Trumpet's three note blasts, Bass Trumpet's
+//! spinning hammer, Synth's patch cable. In flight a shot is drawn in light (R66, the Bar Fight look plan): its glyph
+//! white-hot inside and the fighter's colour at its rim and in a halo round it, its ink details cut dark through the
+//! light ([`light_glyph`]), its trail as capsules of light ([`super::shots::light_trail`]).
 //!
-//! Here too is the ink the page's things are drawn in: crisp pixel shapes (`bold::px`) with an edge of the page's own
-//! ink ([`INK`](super::INK)), every size in screen pixels.
+//! Here too are the page's two ways of drawing: in ink, crisp pixel shapes (`bold::px`) with an edge of the page's own
+//! ink ([`INK`](super::INK)); and in light, added to the frame's picture before its clip ([`capsule`],
+//! [`light_ring`], [`light_glyph`]). Every size is in screen pixels.
 
 use bf_core::dmath;
 
-use super::{INK, PAPER};
+use super::INK;
 use crate::bold::pale;
 use crate::bold::px;
 use crate::camera::V3;
-use crate::img::Rgb8;
+use crate::img::{Img, Rgb8};
 
 /// The page's ink as a drawing colour.
 pub(crate) const INK_COL: V3 = col(INK);
-/// The paper as a drawing colour.
-pub(crate) const PAPER_COL: V3 = col(PAPER);
 
-/// Ice: a frozen ball's outline and the shards a freeze throws off.
+/// Ice's light: a frozen ball's rim and a freeze's burst.
 pub(crate) const ICE: V3 = [196.0, 232.0, 248.0];
+/// A crystal of ice ([`crystal`]): its half turned to the light, its half turned from it, and its dark edge.
+pub(crate) const CRYSTAL: [V3; 3] = [[250.0, 254.0, 255.0], [160.0, 200.0, 240.0], [44.0, 60.0, 96.0]];
+/// White-hot: the middle of a light (look spike 2's cores).
+pub(crate) const WHITE_HOT: V3 = [255.0, 250.0, 235.0];
 
 /// A colour of bytes as a drawing colour.
 pub(crate) const fn col(c: [u8; 3]) -> V3 {
@@ -108,6 +113,8 @@ pub enum Glyph {
     Strings,
     /// A drum seen from its head.
     Drum,
+    /// A lyric plate: two bars of words on it.
+    Lyric,
 }
 
 /// What a shot leaves behind it as it flies.
@@ -167,7 +174,7 @@ impl ShotLook {
 }
 
 /// Every fighter's look, by roster key, in Appendix A's order: each echoes its attack.
-const LOOKS: [(&str, ShotLook); 49] = {
+const LOOKS: [(&str, ShotLook); 50] = {
     use Glyph as G;
     use Trail as T;
     [
@@ -264,10 +271,12 @@ const LOOKS: [(&str, ShotLook); 49] = {
         ("SYNTH", ShotLook::of(G::Plug, 14.0, T::Cable, 0.0, 1)),
         // the record, scratched back and forth
         ("TURNTABLES", ShotLook::of(G::Record, 15.0, T::Dashes, 3.0, 1)),
+        // the karaoke line, a word at a time
+        ("VOICE", ShotLook::of(G::Lyric, 15.0, T::Notes, 0.0, 1)),
     ]
 };
 
-/// The look of `fighter`'s shots (its roster key): one for each of the 49 fighters with a Bar Fight kit, each
+/// The look of `fighter`'s shots (its roster key): one for each of the 50 fighters with a Bar Fight kit, each
 /// echoing its attack in Appendix A; a plain note head for any other.
 pub fn shot_look(fighter: &str) -> ShotLook {
     (LOOKS.iter()).find(|(name, _)| *name == fighter).map_or(
@@ -679,6 +688,27 @@ fn parts(g: Glyph) -> &'static [Part] {
             Line([-0.62, 0.0], [0.62, 0.0], 0.08, Ink),
             Line([0.0, -0.62], [0.0, 0.62], 0.08, Ink),
         ],
+        Glyph::Lyric => &[
+            Poly(
+                &[
+                    [-0.78, -0.64],
+                    [0.78, -0.64],
+                    [0.94, -0.58],
+                    [1.0, -0.42],
+                    [1.0, 0.42],
+                    [0.94, 0.58],
+                    [0.78, 0.64],
+                    [-0.78, 0.64],
+                    [-0.94, 0.58],
+                    [-1.0, 0.42],
+                    [-1.0, -0.42],
+                    [-0.94, -0.58],
+                ],
+                Body,
+            ),
+            Line([-0.6, -0.24], [0.6, -0.24], 0.18, Ink),
+            Line([-0.6, 0.24], [0.1, 0.24], 0.18, Ink),
+        ],
     }
 }
 
@@ -743,7 +773,7 @@ impl Pose {
 
 /// Draws the glyph `g` on `img` as `pose` says, in `col` with an ink edge a pixel wide, at strength `a`: every part's
 /// edge in ink first, then every part in its paint, so the parts join cleanly.
-pub(crate) fn draw_glyph(img: &mut Rgb8, g: Glyph, pose: Pose, col: V3, a: f64) {
+pub(crate) fn draw_glyph<S: px::Surface + ?Sized>(img: &mut S, g: Glyph, pose: Pose, col: V3, a: f64) {
     let Pose { c, size, turn, flip } = pose;
     if !(size > 0.0 && size.is_finite() && c.0.is_finite() && c.1.is_finite() && turn.is_finite()) || a <= 0.0 {
         return;
@@ -806,23 +836,11 @@ pub(crate) fn draw_glyph(img: &mut Rgb8, g: Glyph, pose: Pose, col: V3, a: f64) 
 }
 
 /// The ink a pixel round the polygon `pts`: the polygon in ink, and its outline two pixels wide.
-fn ink_edge(img: &mut Rgb8, pts: &[(f64, f64)], a: f64) {
+fn ink_edge<S: px::Surface + ?Sized>(img: &mut S, pts: &[(f64, f64)], a: f64) {
     px::poly(img, pts, INK_COL, a);
     let mut ring = pts.to_vec();
     ring.extend(pts.first());
     px::polyline(img, &ring, 2.4, INK_COL, a);
-}
-
-/// A filled polygon in `col` with an ink edge a pixel wide.
-pub(crate) fn ink_poly(img: &mut Rgb8, pts: &[(f64, f64)], col: V3, a: f64) {
-    ink_edge(img, pts, a);
-    px::poly(img, pts, col, a);
-}
-
-/// A disc of radius `r` (screen pixels) round `c` in `col`, with an ink edge a pixel wide.
-pub(crate) fn ink_disc(img: &mut Rgb8, c: (f64, f64), r: f64, col: V3, a: f64) {
-    px::disc(img, c, r + 1.0, INK_COL, a);
-    px::disc(img, c, r, col, a);
 }
 
 /// A ring of radius `r` and width `w` (screen pixels) round `c` in `col`, with an ink edge a pixel wide on both sides.
@@ -831,24 +849,381 @@ pub(crate) fn ink_ring(img: &mut Rgb8, c: (f64, f64), r: f64, w: f64, col: V3, a
     px::ring(img, c, r, w, col, a);
 }
 
-/// A line `w` pixels wide in `col`, with an ink edge a pixel wide.
-pub(crate) fn ink_line(img: &mut Rgb8, p: (f64, f64), q: (f64, f64), w: f64, col: V3, a: f64) {
-    px::line(img, p, q, w + 2.0, INK_COL, a);
-    px::line(img, p, q, w, col, a);
-}
-
-/// Lines `w` pixels wide through `pts` in `col`, with an ink edge a pixel wide (all the edge first).
-pub(crate) fn ink_polyline(img: &mut Rgb8, pts: &[(f64, f64)], w: f64, col: V3, a: f64) {
-    px::polyline(img, pts, w + 2.0, INK_COL, a);
-    px::polyline(img, pts, w, col, a);
-}
-
 /// An arc of radius `r` and width `w` from the angle `a0` to `a1` (radians, clockwise from the right) in `col`, with
 /// an ink edge.
 #[allow(clippy::too_many_arguments)] // the arc's own numbers
 pub(crate) fn ink_arc(img: &mut Rgb8, c: (f64, f64), r: f64, w: f64, a0: f64, a1: f64, col: V3, a: f64) {
     px::arc(img, c, r, w + 2.0, a0, a1, INK_COL, a);
     px::arc(img, c, r, w, a0, a1, col, a);
+}
+
+/// A line's two ends on the screen.
+pub(crate) type Seg = ((f64, f64), (f64, f64));
+
+/// Adds `col` times `k` to the pixel `px`: light.
+pub(crate) fn shine(px: &mut [f32], col: V3, k: f64) {
+    for (o, c) in px.iter_mut().zip(col) {
+        *o += (c * k) as f32;
+    }
+}
+
+/// Mixes `col` into the pixel `px` by `k` (0 to 1): what stands before what the light falls on.
+pub(crate) fn blend(px: &mut [f32], col: V3, k: f64) {
+    for (o, c) in px.iter_mut().zip(col) {
+        *o += ((c - f64::from(*o)) * k) as f32;
+    }
+}
+
+/// A crystal of ice, drawn as every solid thing in the ring is, crisp with a dark edge: from the middle of its foot at
+/// `foot` it points the way `dir` (a unit vector), `long` pixels to its tip and `half` to each side at its foot, its
+/// half turned to the light (up on the left, as the balls' highlights) white and the other blue ([`CRYSTAL`]); as lit
+/// as `room` says, at strength `k`.
+pub(crate) fn crystal<S: px::Surface + ?Sized>(
+    img: &mut S,
+    foot: (f64, f64),
+    dir: (f64, f64),
+    (long, half): (f64, f64),
+    room: f64,
+    k: f64,
+) {
+    let at = |up: f64, out: f64| {
+        let (u, v) = (up * long, out * half);
+        (foot.0 + dir.0 * u - dir.1 * v, foot.1 + dir.1 * u + dir.0 * v)
+    };
+    // its shoulders, where it narrows to its tip
+    let shoulder = |side: f64| at(0.6, 0.75 * side);
+    let (tip, mid) = (at(1.0, 0.0), at(0.0, 0.0));
+    let shape = [at(0.0, 1.0), shoulder(1.0), tip, shoulder(-1.0), at(0.0, -1.0)];
+    let [lit, shade, edge] = CRYSTAL.map(|c| c.map(|v| v * room));
+    px::polyline(img, &shape, 2.0, edge, 0.8 * k);
+    px::poly(img, &shape, shade, k);
+    let side = if 0.6 * dir.1 - 0.8 * dir.0 > 0.0 { 1.0 } else { -1.0 };
+    px::poly(img, &[at(0.0, side), shoulder(side), tip, mid], lit, k);
+}
+
+/// Adds `col` times `k` to the pixel (`x`, `y`) of `arr`.
+fn add(arr: &mut Img<f32>, x: usize, y: usize, col: V3, k: f64) {
+    shine(arr.px_mut(x, y), col, k);
+}
+
+/// Calls `f` with each pixel of `arr` whose middle lies within `reach` of the screen point `c`, where that middle lies
+/// from `c` (across and down) and how far.
+pub(crate) fn around(arr: &mut Img<f32>, c: (f64, f64), reach: f64, mut f: impl FnMut(&mut [f32], (f64, f64), f64)) {
+    let Some((x0, y0, x1, y1)) = cut(arr, c.0 - reach, c.1 - reach, c.0 + reach, c.1 + reach) else {
+        return;
+    };
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let (dx, dy) = (x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
+            let d = (dx * dx + dy * dy).sqrt();
+            if d <= reach {
+                f(arr.px_mut(x, y), (dx, dy), d);
+            }
+        }
+    }
+}
+
+/// The pixels of `arr` round the box from (`x0`, `y0`) to (`x1`, `y1`) (screen pixels, any order of the corners'
+/// sizes), cut to the picture: its first and last column and row; `None` where that is nothing.
+fn cut(arr: &Img<f32>, x0: f64, y0: f64, x1: f64, y1: f64) -> Option<(usize, usize, usize, usize)> {
+    if !(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite()) {
+        return None;
+    }
+    let (xa, ya) = (x0.floor().max(0.0), y0.floor().max(0.0));
+    let (xb, yb) = (x1.ceil().min(arr.w as f64 - 1.0), y1.ceil().min(arr.h as f64 - 1.0));
+    (xb >= xa && yb >= ya).then_some((xa as usize, ya as usize, xb as usize, yb as usize))
+}
+
+/// Adds a capsule of light to `arr` (look spike 2's `capsule`): each pixel `col` times `k` times how much of it lies
+/// within `r` of the segment from `a` to `b` (its middle's distance, give or take half a pixel). Capsules add up where
+/// they overlap.
+pub(crate) fn capsule(arr: &mut Img<f32>, a: (f64, f64), b: (f64, f64), r: f64, col: V3, k: f64) {
+    if !(r > 0.0 && k > 0.0) {
+        return;
+    }
+    let reach = r + 1.0;
+    let Some((x0, y0, x1, y1)) = cut(
+        arr,
+        a.0.min(b.0) - reach,
+        a.1.min(b.1) - reach,
+        a.0.max(b.0) + reach,
+        a.1.max(b.1) + reach,
+    ) else {
+        return;
+    };
+    let (vx, vy) = (b.0 - a.0, b.1 - a.1);
+    let long = vx * vx + vy * vy;
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let (dx, dy) = (x as f64 + 0.5 - a.0, y as f64 + 0.5 - a.1);
+            let u = if long > 0.0 {
+                ((dx * vx + dy * vy) / long).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let (ex, ey) = (dx - u * vx, dy - u * vy);
+            let c = (r + 0.5 - (ex * ex + ey * ey).sqrt()).clamp(0.0, 1.0);
+            if c > 0.0 {
+                add(arr, x, y, col, k * c);
+            }
+        }
+    }
+}
+
+/// Adds a tapering capsule of light to `arr`, as [`capsule`] adds one: `r` round from `a` to the share `from` of the
+/// way to `b` (0 to 1), then narrowing evenly to `r thin` round at `b`, each pixel as much of `col` times `k` as lies
+/// within that of the point across from it on the segment. One capsule, so no light adds up where pieces would meet.
+#[allow(clippy::too_many_arguments)] // a taper's own numbers
+pub(crate) fn taper(arr: &mut Img<f32>, a: (f64, f64), b: (f64, f64), r: f64, from: f64, thin: f64, col: V3, k: f64) {
+    if k > 0.0 {
+        tapered(arr, a, b, (r, from, thin), |px, c| shine(px, col, k * c));
+    }
+}
+
+/// Mixes a stroke of `col` into `arr` by `k`, `r` pixels round at `a` and narrowing evenly to `r thin` round at `b`:
+/// a needle of ice.
+pub(crate) fn streak(arr: &mut Img<f32>, (a, b): Seg, r: f64, thin: f64, col: V3, k: f64) {
+    if k > 0.0 {
+        tapered(arr, a, b, (r, 0.0, thin), |px, c| blend(px, col, k * c));
+    }
+}
+
+/// Calls `f` with each pixel of `arr` that some of the tapering capsule from `a` to `b` covers, and how much of the
+/// pixel it covers: `r` round to the share `from` of the way, then narrowing evenly to `r thin` ([`taper`]).
+fn tapered(
+    arr: &mut Img<f32>,
+    a: (f64, f64),
+    b: (f64, f64),
+    (r, from, thin): (f64, f64, f64),
+    mut f: impl FnMut(&mut [f32], f64),
+) {
+    if r.is_nan() || r <= 0.0 {
+        return;
+    }
+    let reach = r + 1.0;
+    let Some((x0, y0, x1, y1)) = cut(
+        arr,
+        a.0.min(b.0) - reach,
+        a.1.min(b.1) - reach,
+        a.0.max(b.0) + reach,
+        a.1.max(b.1) + reach,
+    ) else {
+        return;
+    };
+    let (vx, vy) = (b.0 - a.0, b.1 - a.1);
+    let long = vx * vx + vy * vy;
+    let from = from.clamp(0.0, 1.0);
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let (dx, dy) = (x as f64 + 0.5 - a.0, y as f64 + 0.5 - a.1);
+            let u = if long > 0.0 {
+                ((dx * vx + dy * vy) / long).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let ru = if u <= from || from >= 1.0 {
+                r
+            } else {
+                r * (1.0 + (thin - 1.0) * (u - from) / (1.0 - from))
+            };
+            let (ex, ey) = (dx - u * vx, dy - u * vy);
+            let c = (ru + 0.5 - (ex * ex + ey * ey).sqrt()).clamp(0.0, 1.0);
+            if c > 0.0 {
+                f(arr.px_mut(x, y), c);
+            }
+        }
+    }
+}
+
+/// Adds a soft ring of light to `arr` (look spike 2's `light_ring`): round `c` at the radius `rad`, `col` times `k`
+/// at its middle and falling off as `exp(-((d - rad) / w)^2)` across it; at radius 0, a soft spot.
+pub(crate) fn light_ring(arr: &mut Img<f32>, c: (f64, f64), rad: f64, w: f64, col: V3, k: f64) {
+    if !(w > 0.0 && k > 0.0 && rad >= 0.0) {
+        return;
+    }
+    let reach = rad + 3.0 * w + 2.0;
+    let Some((x0, y0, x1, y1)) = cut(arr, c.0 - reach, c.1 - reach, c.0 + reach, c.1 + reach) else {
+        return;
+    };
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let (dx, dy) = (x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
+            let u = ((dx * dx + dy * dy).sqrt() - rad) / w;
+            let a = dmath::exp(-u * u);
+            if a > 0.01 {
+                add(arr, x, y, col, k * a);
+            }
+        }
+    }
+}
+
+/// How a glyph in light falls off at its edges, in pixels, for a glyph `size` pixels from its middle to its edge
+/// ([`Edges::of`]).
+struct Edges {
+    /// How far inside its edge a part turns white-hot.
+    ramp: f64,
+    /// How far its halo of colour reaches outside its edge.
+    halo: f64,
+    /// How wide its faint glow of colour is outside its edge: [`GLOW`] of the colour falling as `exp(-(d / glow)^2)`
+    /// `d` pixels out.
+    glow: f64,
+    /// How far past an ink part's own edge it cuts the colour, and the white.
+    cut: f64,
+    cut_hot: f64,
+    /// How far to each side of an ink part's edge its line runs where it lies on nothing lit.
+    line: f64,
+}
+
+impl Edges {
+    /// The edges of a glyph `size` pixels from its middle to its edge: its ramp, halo and glow grow with it up to 1.6,
+    /// 3 and 6 pixels, never under 0.6, 1.5 and 1.5; an ink part cuts a margin of up to a pixel round it in the colour
+    /// and two in the white, less on a small glyph.
+    fn of(size: f64) -> Edges {
+        let small = (size / 24.0).clamp(0.4, 1.0);
+        Edges {
+            ramp: (0.065 * size).clamp(0.6, 1.6),
+            halo: (0.12 * size).clamp(1.5, 3.0),
+            glow: (0.35 * size).clamp(1.5, 6.0),
+            cut: small,
+            cut_hot: 2.0 * small,
+            line: 1.0,
+        }
+    }
+}
+
+/// How strong an ink part's line is where it lies on nothing lit, a share of the glyph's colour.
+const INK_LINE: f64 = 0.8;
+/// How strong a glyph's faint glow is at its edge, a share of its colour: under a fifth, so it tints what lies round
+/// the glyph without blurring the glyph's shape.
+const GLOW: f64 = 0.19;
+
+/// The distance from `p` to the segment from `a` to `b`.
+fn seg_dist(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (vx, vy) = (b[0] - a[0], b[1] - a[1]);
+    let (dx, dy) = (p[0] - a[0], p[1] - a[1]);
+    let long = vx * vx + vy * vy;
+    let u = if long > 0.0 {
+        ((dx * vx + dy * vy) / long).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let (ex, ey) = (dx - u * vx, dy - u * vy);
+    (ex * ex + ey * ey).sqrt()
+}
+
+/// The signed distance from `p` to the polygon `pts` (negative inside it, by the even-odd rule).
+fn poly_dist(pts: &[[f64; 2]], p: [f64; 2]) -> f64 {
+    let (mut d, mut inside) = (f64::INFINITY, false);
+    for (i, &a) in pts.iter().enumerate() {
+        let b = pts[(i + 1) % pts.len()];
+        d = d.min(seg_dist(p, a, b));
+        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+            inside = !inside;
+        }
+    }
+    if inside { -d } else { d }
+}
+
+/// The signed distance from `p` to the ellipse round `m` with the half-axes `rx` and `ry`, turned `rot` (radians,
+/// clockwise): negative inside it. Exact for a circle, and near the edge of any ellipse (Inigo Quilez's bound).
+fn oval_dist(p: [f64; 2], m: [f64; 2], rx: f64, ry: f64, rot: f64) -> f64 {
+    let (rc, rs) = (dmath::cos(rot), dmath::sin(rot));
+    let (dx, dy) = (p[0] - m[0], p[1] - m[1]);
+    let (qx, qy) = (dx * rc + dy * rs, -dx * rs + dy * rc);
+    let k0 = ((qx / rx) * (qx / rx) + (qy / ry) * (qy / ry)).sqrt();
+    let k1 = ((qx / (rx * rx)) * (qx / (rx * rx)) + (qy / (ry * ry)) * (qy / (ry * ry))).sqrt();
+    if k1 > 0.0 { k0 * (k0 - 1.0) / k1 } else { -rx.min(ry) }
+}
+
+/// How far the pixel at `p` (in the glyph's own units) lies outside the part, in pixels at `size` (negative inside
+/// it): its lines as wide as [`draw_glyph`] draws them, a pixel at the least.
+fn part_dist(part: &Part, p: [f64; 2], size: f64) -> f64 {
+    let half = |w: f64| (w * size).max(1.0) / 2.0;
+    match *part {
+        Part::Poly(pts, _) => poly_dist(pts, p) * size,
+        Part::Oval(m, rx, ry, rot, _) => oval_dist(p, m, rx, ry, rot) * size,
+        Part::Line(p0, p1, w, _) => seg_dist(p, p0, p1) * size - half(w),
+        Part::Stroke(pts, w, _) => {
+            (pts.windows(2))
+                .map(|ab| seg_dist(p, ab[0], ab[1]))
+                .fold(f64::INFINITY, f64::min)
+                * size
+                - half(w)
+        }
+        Part::Ring(m, r, w, _) => {
+            let d = ((p[0] - m[0]) * (p[0] - m[0]) + (p[1] - m[1]) * (p[1] - m[1])).sqrt();
+            (d - r).abs() * size - half(w)
+        }
+    }
+}
+
+/// What a part is painted in.
+fn paint_of(part: &Part) -> Paint {
+    match *part {
+        Part::Poly(_, p) | Part::Oval(.., p) | Part::Line(.., p) | Part::Stroke(.., p) | Part::Ring(.., p) => p,
+    }
+}
+
+/// Adds the glyph `g` in light to `arr` (R66): upright at `c`, `size_px` pixels from its middle to its edge, turned
+/// `spin` radians clockwise, in `col` at strength `k` ([`light_posed`]).
+pub(crate) fn light_glyph(arr: &mut Img<f32>, glyph: Glyph, c: (f64, f64), size_px: f64, spin: f64, col: V3, k: f64) {
+    let pose = Pose {
+        turn: spin,
+        ..Pose::at(c, size_px)
+    };
+    light_posed(arr, glyph, pose, col, k);
+}
+
+/// Adds the glyph `g` in light to `arr` as `pose` says, in `col` at strength `k`: its parts in order, each part not in
+/// ink a light (white-hot inside, ramping in from its edge; `col` to its edge, in a halo round it and a faint glow
+/// beyond), each part in ink a cut through the light drawn before it (dark, with a margin round it, so its detail
+/// reads), and where an ink part lies on nothing lit, its edge a line in `col`. A pixel gets `k (rim col + hot
+/// WHITE_HOT)`.
+pub(crate) fn light_posed(arr: &mut Img<f32>, g: Glyph, pose: Pose, col: V3, k: f64) {
+    let Pose { c, size, turn, flip } = pose;
+    if !(size > 0.0 && size.is_finite() && c.0.is_finite() && c.1.is_finite() && turn.is_finite()) || k <= 0.0 {
+        return;
+    }
+    let e = Edges::of(size);
+    let reach = 1.5 * size + e.halo.max(2.5 * e.glow) + 2.0;
+    let Some((x0, y0, x1, y1)) = cut(arr, c.0 - reach, c.1 - reach, c.0 + reach, c.1 + reach) else {
+        return;
+    };
+    let (cos, sin) = (dmath::cos(turn), dmath::sin(turn));
+    let mirror = if flip { -1.0 } else { 1.0 };
+    let parts = parts(g);
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            // the pixel in the glyph's own units
+            let (dx, dy) = (x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
+            let p = [(dx * cos + dy * sin) / size, (-dx * sin + dy * cos) / size * mirror];
+            let (mut hot, mut rim) = (0.0_f64, 0.0_f64);
+            for part in parts {
+                let d = part_dist(part, p, size);
+                if paint_of(part) == Paint::Ink {
+                    let under = rim;
+                    hot *= 1.0 - (0.5 + e.cut_hot - d).clamp(0.0, 1.0);
+                    rim *= 1.0 - (0.5 + e.cut - d).clamp(0.0, 1.0);
+                    let line = (1.0 - d.abs() / e.line).clamp(0.0, 1.0) * (1.0 - under);
+                    rim = rim.max(INK_LINE * line);
+                } else {
+                    hot = hot.max(((0.5 - d) / e.ramp).clamp(0.0, 1.0));
+                    let halo = if d <= 0.0 {
+                        1.0
+                    } else {
+                        let (f, g) = ((1.0 - d / e.halo).max(0.0), d / e.glow);
+                        let glow = if g < 2.5 { GLOW * dmath::exp(-g * g) } else { 0.0 };
+                        (f * f).max(glow)
+                    };
+                    rim = rim.max(halo);
+                }
+            }
+            if hot > 0.0 || rim > 0.0 {
+                let light: V3 = std::array::from_fn(|i| rim * col[i] + hot * WHITE_HOT[i]);
+                add(arr, x, y, light, k);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -871,22 +1246,75 @@ mod tests {
         assert_eq!(shot_look("TARGET DUMMY").glyph, Glyph::NoteHead);
     }
 
-    /// Every glyph draws something in its colour and in ink, at a small and a big size, turned or not.
+    /// Every glyph, each once.
+    const ALL: [Glyph; 40] = {
+        use Glyph as G;
+        [
+            G::NoteHead,
+            G::Eighth,
+            G::Beamed,
+            G::Star,
+            G::Bolt,
+            G::Ring,
+            G::Disc,
+            G::Blade,
+            G::Hammer,
+            G::Cup,
+            G::Hat,
+            G::Leaf,
+            G::Flame,
+            G::Bubble,
+            G::Wave,
+            G::Key,
+            G::Record,
+            G::Spark,
+            G::Lance,
+            G::Drill,
+            G::Snake,
+            G::Anchor,
+            G::Pick,
+            G::Mallet,
+            G::Stick,
+            G::Plug,
+            G::Pipe,
+            G::Chord,
+            G::Fork,
+            G::Bag,
+            G::Kettle,
+            G::Bellows,
+            G::Hornet,
+            G::Coil,
+            G::Cloud,
+            G::Bell,
+            G::Rest,
+            G::Strings,
+            G::Drum,
+            G::Lyric,
+        ]
+    };
+
+    /// Every glyph draws in light (R66): on black (64 x 64), each adds light, white-hot at its core (a channel at 235
+    /// or more), and no two light the same pixels: of the pixels either lights (a channel over 40), fewer than 0.8
+    /// both light.
     #[test]
-    fn every_glyph_draws() {
+    fn every_glyph_draws_in_light() {
         let col = [200.0, 40.0, 40.0];
-        for &(_, look) in &LOOKS {
-            for (size, turn) in [(4.0, 0.0), (14.0, 1.0)] {
-                let mut img = Rgb8::filled(40, 40, &PAPER);
-                let pose = Pose::facing((20.0, 20.0), size, turn * 3.0);
-                draw_glyph(&mut img, look.glyph, pose, col, 1.0);
-                let inked = img.data.chunks(3).filter(|p| p[0] < 60).count();
-                let coloured = img.data.chunks(3).filter(|p| p == &[200, 40, 40]).count();
-                assert!(inked > 0, "{:?} at {size}", look.glyph);
+        let lit: Vec<(Glyph, Vec<bool>)> = (ALL.iter())
+            .map(|&g| {
+                let mut arr: Img<f32> = Img::new(64, 64, 3);
+                light_glyph(&mut arr, g, (32.0, 32.0), 24.0, 0.0, col, 1.0);
+                let top = arr.data.iter().fold(0.0_f32, |a, &v| a.max(v));
+                assert!(top >= 235.0, "{g:?}: its core reaches {top}");
+                (g, arr.data.chunks(3).map(|p| p.iter().any(|&v| v > 40.0)).collect())
+            })
+            .collect();
+        for (i, (a, on_a)) in lit.iter().enumerate() {
+            for (b, on_b) in &lit[i + 1..] {
+                let both = on_a.iter().zip(on_b).filter(|&(x, y)| *x && *y).count();
+                let either = on_a.iter().zip(on_b).filter(|&(x, y)| *x || *y).count();
                 assert!(
-                    coloured > 0 || look.glyph == Glyph::Record,
-                    "{:?} at {size}",
-                    look.glyph
+                    (both as f64) < 0.8 * either as f64,
+                    "{a:?} and {b:?} light {both} of the same {either} pixels"
                 );
             }
         }

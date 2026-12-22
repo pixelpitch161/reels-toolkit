@@ -11,8 +11,8 @@
 //! as the desk's search resumes) and runs `bf_story::search` a [`CHUNK`] at a time until the command's seeds are
 //! checked (the plan's other slider, [`FIND_SEEDS`] by default), with `FindProgress { step: Search, done: fits, total: checked }`
 //! after each chunk. It saves the cache when it ends (never over a cache that got further). `Found.fits` are the
-//! rows the desk's list shows with these filters ([`search::rows`], `show_outside` off), best first, at most
-//! [`WANT_FITS`]; its captions are the app's own for the pair, as `DescribeFight` drafts them.
+//! rows the desk's list shows with these filters ([`search::rows`], `show_outside` off), best first, every one
+//! found (no cap: the owner, Dec 18, 2026, "the autopilot still stops at 60"); its captions are the app's own for the pair, as `DescribeFight` drafts them.
 //!
 //! **Pausing.** `PauseFinding(true)` cuts a running balance (it runs again from the start when the find goes on) or
 //! the running chunk (what it checked is kept, so nothing is lost), and the find waits; `PauseFinding(false)` lets
@@ -44,8 +44,6 @@ use crate::model::take::Frame;
 use crate::seam::{Command, Event, FindStep, IntroPlan};
 use crate::store::shortlist_cache::{load_shortlist, save_shortlist};
 
-/// A find answers with at most this many fights, the best that pass its filters.
-pub const WANT_FITS: usize = 60;
 /// The seeds a find checks by default (from seed 1, the cached ones included).
 pub const FIND_SEEDS: u64 = 8_192;
 
@@ -462,7 +460,7 @@ impl Worker {
                 // cut by a pause or a stop: `go_on` says which; nothing is said of a chunk cut short
                 SearchEnd::Stopped => {}
                 SearchEnd::Full | SearchEnd::OutOfSeeds => {
-                    let fits = fitting(&candidates).min(WANT_FITS) as u64;
+                    let fits = fitting(&candidates) as u64;
                     self.progress(ctx, FindStep::Search, fits, next_seed - 1);
                 }
             }
@@ -471,8 +469,7 @@ impl Worker {
         if self.stopped(ctx) {
             return self.stopped_event();
         }
-        let mut fits = rows(&candidates, filters, t_fight, hp_x, game);
-        fits.truncate(WANT_FITS);
+        let fits = rows(&candidates, filters, t_fight, hp_x, game);
         Event::Found {
             run: self.run,
             pair: self.pair,
@@ -572,7 +569,7 @@ mod tests {
         };
         assert_eq!((run, pair, handicap, stats), (3, 1, KIT, None));
         assert!(places.is_empty(), "a boxing find fills no places");
-        assert!(!fits.is_empty() && fits.len() <= WANT_FITS, "{}", fits.len());
+        assert!(!fits.is_empty(), "{}", fits.len());
         // the find checks the seeds it was given, however many fit before
         assert_eq!(checked, TEST_SEEDS, "{} fit", fits.len());
         for f in &fits {

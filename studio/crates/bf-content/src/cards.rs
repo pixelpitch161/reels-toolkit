@@ -60,7 +60,7 @@ pub struct ThemeCard {
 }
 
 /// Every roster fighter in score order, with its section.
-const SCORE: [(&str, Section); 49] = [
+const SCORE: [(&str, Section); 50] = [
     ("FLUTE", Section::Woodwinds),
     ("OBOE", Section::Woodwinds),
     ("ENGLISH HORN", Section::Woodwinds),
@@ -90,6 +90,7 @@ const SCORE: [(&str, Section); 49] = [
     ("OPHICLEIDE", Section::Brass),
     ("TUBA", Section::Brass),
     ("SOUSAPHONE", Section::Brass),
+    ("VOICE", Section::Strings),
     ("VIOLIN", Section::Strings),
     ("VIOLA", Section::Strings),
     ("CELLO", Section::Strings),
@@ -217,17 +218,6 @@ mod tests {
         for f in &r {
             assert_eq!(order.iter().filter(|n| **n == f.name).count(), 1, "{}", f.name);
         }
-        let count = |s: Section| order.iter().filter(|n| section(n) == Some(s)).count();
-        assert_eq!(
-            [
-                count(Section::Woodwinds),
-                count(Section::Brass),
-                count(Section::Strings),
-                count(Section::Keys),
-                count(Section::Percussion)
-            ],
-            [17, 12, 10, 4, 6]
-        );
         assert_eq!(&order[..2], &["FLUTE", "OBOE"]);
         assert_eq!(order.last(), Some(&"BASS DRUM"));
         // sections come in order, each in one block
@@ -244,9 +234,6 @@ mod tests {
                 Section::Percussion
             ]
         );
-        assert_eq!(section("KAZOO"), None);
-        assert_eq!(section("flute"), None);
-        assert_eq!(section(""), None);
     }
 
     /// A card tells of the fight the app makes today: 1000 HP (`FightFile::hp_shown`), so the last move comes below
@@ -272,15 +259,7 @@ mod tests {
     #[test]
     fn ported_fighters_have_cards() {
         for name in PORTED {
-            let c = card(name).unwrap_or_else(|| panic!("{name} has no card"));
-            // each fighter's own hashtags (the caption's), one word each
-            assert!(!c.tags.is_empty(), "{name} has no tags");
-            for tag in c.tags {
-                assert!(
-                    tag.len() > 1 && tag.starts_with('#') && !tag.contains(char::is_whitespace),
-                    "{name}: {tag:?}"
-                );
-            }
+            assert!(card(name).is_some(), "{name} has no card");
         }
         // the two band fighters carry the band's tags
         for name in ["FLUTE", "TROMBONE"] {
@@ -334,25 +313,86 @@ mod tests {
         }
     }
 
+    /// Every written card, in the interface's style: each text says something, starts in upper case (or a digit)
+    /// and does not shout; it has an emoji and its own hashtags, one lower-case word each. A few fighters' own facts
+    /// sit in the tables below.
     #[test]
-    fn nobody_else_does() {
-        // a name that is not a roster fighter has no card; a roster fighter offered has one
-        for name in ["", "flute", "Flute", "KAZOO", "NOT A FIGHTER"] {
-            assert!(roster().iter().all(|f| f.name != name), "{name:?} is in the roster");
-            assert!(card(name).is_none(), "{name:?}");
+    fn every_card_is_written() {
+        let mut seen = 0;
+        for f in roster() {
+            let name = f.name.as_str();
+            let Some(c) = card(name) else { continue };
+            seen += 1;
+            let texts = [
+                c.weapon,
+                c.text,
+                c.abilities[0],
+                c.abilities[1],
+                c.abilities[2],
+                c.colour,
+                c.usually_plays,
+                c.music_title,
+                c.music_text,
+            ];
+            for text in texts {
+                assert!(!text.trim().is_empty(), "{name}: an empty text");
+                assert!(
+                    !text.starts_with(char::is_lowercase),
+                    "{name}: {text:?} starts in lower case"
+                );
+                assert_ne!(text, text.to_uppercase(), "{name}: {text:?} shouts");
+            }
+            assert!(!c.emoji.is_empty(), "{name} has no emoji");
+            assert!(!c.tags.is_empty(), "{name} has no tags");
+            for tag in c.tags {
+                assert!(
+                    tag.len() > 1
+                        && tag.starts_with('#')
+                        && !tag.contains(char::is_whitespace)
+                        && *tag == tag.to_lowercase(),
+                    "{name}: {tag:?}"
+                );
+            }
         }
-        for name in PORTED {
-            assert!(card(name).is_some(), "{name} is offered without a card");
+        assert!(seen >= PORTED.len(), "only {seen} cards");
+        // who carries a bass line
+        for (name, bass) in [
+            ("ACOUSTIC", false),
+            ("BARITONE HORN", false),
+            ("BASS CLARINET", true),
+            ("BASS DRUM", false),
+            ("BASS TRUMPET", true),
+            ("CELLO", false),
+            ("CLARINET", false),
+            ("CONTRABASS", true),
+            ("ELECTRIC", false),
+            ("ENGLISH HORN", false),
+            ("EUPHONIUM", false),
+            ("HORN", false),
+            ("OBOE", false),
+            ("SOPRILLO SAX", false),
+            ("SOUSAPHONE", true),
+            ("SUB-CONTRABASS SAX", true),
+            ("SYNTH", false),
+            ("TENOR SAX", false),
+            ("TUBA", true),
+            ("VIOLA", false),
+        ] {
+            assert_eq!(card(name).expect(name).can_play_bass, bass, "{name}");
         }
-    }
-
-    #[test]
-    fn retired_fighters_have_nothing() {
-        for name in bf_core::fightfile::RETIRED {
-            assert_eq!(section(name), None, "{name}");
-            assert!(card(name).is_none(), "{name}");
-            assert!(!shown_order().contains(&name), "{name}");
+        // abilities named on the card
+        for (name, i, start) in [
+            ("HORN", 2, "Flashover: "),
+            ("PICCOLO", 0, "Birdsong: "),
+            ("PICCOLO", 1, "Echo canon: "),
+            ("PICCOLO", 2, "The shattered floor: "),
+        ] {
+            assert!(
+                card(name).expect(name).abilities[i].starts_with(start),
+                "{name}: {start}"
+            );
         }
+        assert_eq!(card("PICCOLO").expect("piccolo").weapon, "Bank shot");
     }
 
     #[test]

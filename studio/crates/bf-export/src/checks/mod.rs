@@ -3,17 +3,22 @@
 //!
 //! | Check | Python | Passes when |
 //! | --- | --- | --- |
-//! | [`focus`] | `kit/checks.py focus()` | the subject's circle of confusion is 0 px on every frame |
 //! | [`safezone`] | `reelkit/safezone.py check()` | every caption, label and panel is inside the safe zone |
 //! | [`levels`] | `reelkit/levels.py` | the loudness is even from frame 0 (opening, dips, spread, build) |
 //! | [`band`] | `kit/checks.py band()` | each fighter is louder than the bed in its own band while it plays |
 //! | [`loudness`] | `kit/checks.py loudness()` | always (the kit measures it and sets no limit) |
-//! | [`flash`] | `reelkit/flashcheck.py analyse()` | no second holds more than 3 general flashes |
 //! | [`loop_picture`], [`loop_audio`] | `reelkit/loopcheck.py` | the loop point is the file boundary |
 //! | [`bar::hits_on_grid`], [`bar::ko_in_window`] | (Bar Fight's own) | every hit on the beat grid; the K.O. between 0:49 and 0:53 |
+//! | [`focus`] | `kit/checks.py focus()` | the subject's circle of confusion is 0 px on every frame |
+//! | [`flash`] | `reelkit/flashcheck.py analyse()` | no second holds more than 3 general flashes |
 //!
-//! A Bar Fight video passes the same checks on its page and its sound, but the focus, with its own two after them
-//! ([`bar::pre_render`]).
+//! **What a render runs.** A boxing video ([`pre_render`]): all but Bar Fight's own two and the last two. A Bar Fight
+//! video ([`bar::pre_render`]): the same checks on its page and its sound, then its own two. Focus and flashes are no
+//! longer run in either game (the owner, Dec 18, 2026: they are redundant): the lens blur is gone, so nothing is ever
+//! out of focus, and every frame given to ffmpeg passes through the flash guard (`crate::fix::FlashGuard`), so the
+//! flash rule holds by construction. They stay here for the tools and the Python comparisons. The loop checks stay: a
+//! fight's last frame and its first can still be far apart, and their result is what has the loop point joined
+//! (`crate::fix`).
 //!
 //! Stage Dive's own checks (the K.O. window, the pushes on the beat grid, its loudness and levels) are in [`dive`].
 //!
@@ -35,13 +40,12 @@ use bf_content::ContentError;
 use bf_core::dmath;
 use bf_core::fightfile::FightFile;
 use bf_core::show::Show;
+use bf_picture::Rgb8;
 use bf_picture::ring::{FrameReport, Picture};
 use bf_picture::ui::DrawLog;
-use bf_picture::{Gray32, Rgb8};
 use bf_sound::dsp;
 use bf_sound::master::Soundtrack;
 use bf_sound::wav::sample_i16;
-use bf_story::Story;
 
 pub mod band;
 pub mod bar;
@@ -352,18 +356,15 @@ pub fn never_stop(results: &mut [CheckResult]) {
 /// What one drawn frame gives the checks.
 struct Drawn {
     log: Option<DrawLog>,
-    lum: Option<Gray32>,
     rgb: Option<Rgb8>,
 }
 
-/// Every check a video passes before its one full render, in the kit's order: `focus`, `safezone`, `levels`,
-/// `band`, `loudness`, `flash`, `loop_picture`, `loop_audio`.
+/// Every check a video passes before its one full render, in the kit's order: `safezone`, `levels`, `band`,
+/// `loudness`, `loop_picture`, `loop_audio`.
 ///
-/// The frames the picture checks need (a frame every 0.25 s for the safe zone, the busiest stretch for the
-/// flashes, the last 5 s and the first second for the loop: 673 frames of the example episode) are drawn once,
-/// on `workers` threads (at least one); the sound checks run beside them. The results do not depend on
-/// `workers`. `story` is the fight's story (its first uses of the abilities place the flash check's stretch) and
-/// `plan` the fighters' bands and the bed's buses ([`BandPlan::of`]).
+/// The frames the picture checks need (a frame every 0.25 s for the safe zone, the last 5 s and the first second
+/// for the loop) are drawn once, on `workers` threads (at least one); the sound checks run beside them. The
+/// results do not depend on `workers`. `plan` is the fighters' bands and the bed's buses ([`BandPlan::of`]).
 ///
 /// A frame that cannot be drawn (a panic in a look) fails the checks that needed it, with the frame named.
 ///
@@ -374,13 +375,35 @@ pub fn pre_render(
     pic: &Picture,
     st: &Soundtrack,
     show: &Show,
-    story: &Story,
     plan: &BandPlan,
     workers: usize,
     cancel: &AtomicBool,
 ) -> Option<Vec<CheckResult>> {
-    pre_render_with(&|f| pic.frame_logged(f), pic, st, show, story, plan, workers, cancel)
+    let sound = || sound_checks(st, show, plan, cancel);
+    pre_render_with(&|f| pic.frame_logged(f), pic, &sound, show, workers, cancel)
 }
+
+/// The sound checks of [`pre_render`] on the soundtrack `st`, in the kit's order: `levels`, `band`, `loudness`,
+/// `loop_audio`; `None` once `cancel` is set (looked at between them).
+pub fn sound_checks(st: &Soundtrack, show: &Show, plan: &BandPlan, cancel: &AtomicBool) -> Option<[CheckResult; 4]> {
+    let master = as_wav16(&st.master);
+    in_turn(
+        &[
+            &|| levels(&master),
+            &|| band_of(st, show, plan),
+            &|| loudness(&master, show),
+            &|| loop_audio(&master),
+        ],
+        cancel,
+    )?
+    .try_into()
+    .ok()
+}
+
+/// What gives [`pre_render_keeping`] the sound checks' results ([`sound_checks`]), run beside the frames: the job
+/// builds and fixes the soundtrack in it too, so the sound is made while the frames are drawn. `None` stops the
+/// checks (cancelled, or the soundtrack could not be made, which the job then says).
+pub type SoundChecks<'a> = dyn Fn() -> Option<[CheckResult; 4]> + Sync + 'a;
 
 /// The frames [`pre_render_keeping`] drew, by number, each with its report: frame `f` exactly as
 /// `pic.frame_reported(f)` gives it.
@@ -394,16 +417,14 @@ pub struct Checked {
     pub count_in_outside: bool,
 }
 
-/// [`pre_render`] that also gives back every frame it drew (673 of the example episode's 1,830, about 465 MB), so
+/// [`pre_render`] that also gives back every frame it drew (424 of a 61 s video at 30 fps), so
 /// the render can use them instead of drawing them again. A frame is a pure function of its number, so the video
 /// made from them is the same file. The results are [`pre_render`]'s; a frame that could not be drawn is not
 /// kept.
 pub fn pre_render_keeping(
     pic: &Picture,
-    st: &Soundtrack,
+    sound: &SoundChecks<'_>,
     show: &Show,
-    story: &Story,
-    plan: &BandPlan,
     workers: usize,
     cancel: &AtomicBool,
 ) -> Option<Checked> {
@@ -429,7 +450,7 @@ pub fn pre_render_keeping(
             .insert(f, (img.clone(), report));
         (img, log)
     };
-    let results = pre_render_with(&draw, pic, st, show, story, plan, workers, cancel)?;
+    let results = pre_render_with(&draw, pic, sound, show, workers, cancel)?;
     Some(Checked {
         results,
         kept: kept.into_inner().unwrap_or_else(|e| e.into_inner()),
@@ -443,42 +464,18 @@ pub fn pre_render_keeping(
 fn pre_render_with(
     draw_frame: &(dyn Fn(usize) -> (Rgb8, DrawLog) + Sync),
     pic: &Picture,
-    st: &Soundtrack,
+    sound: &SoundChecks<'_>,
     show: &Show,
-    story: &Story,
-    plan: &BandPlan,
     workers: usize,
     cancel: &AtomicBool,
 ) -> Option<Vec<CheckResult>> {
-    let cfg = &pic.ctx().cfg;
-    let rec = &pic.ctx().rec;
-    let span = flash_span(
-        show,
-        story,
-        [rec.move_shown(0, &cfg[0].low.name), rec.move_shown(1, &cfg[1].low.name)],
-    );
-    let (frames, sound) = check_frames(draw_frame, pic.nf(), show.grid.fps, span, workers, cancel, || {
-        // the sound checks and the camera maths, beside the frames
-        let master = as_wav16(&st.master);
-        in_turn(
-            &[
-                &|| focus(pic),
-                &|| levels(&master),
-                &|| band_of(st, show, plan),
-                &|| loudness(&master, show),
-                &|| loop_audio(&master),
-            ],
-            cancel,
-        )
-    })?;
-    let [focus_r, levels_r, band_r, loudness_r, loop_audio_r]: [CheckResult; 5] = sound.try_into().ok()?;
+    let (frames, [levels_r, band_r, loudness_r, loop_audio_r]) =
+        check_frames(draw_frame, pic.nf(), show.grid.fps, workers, cancel, sound)?;
     Some(vec![
-        focus_r,
         frames.safezone,
         levels_r,
         band_r,
         loudness_r,
-        frames.flash,
         frames.loop_picture,
         loop_audio_r,
     ])
@@ -500,31 +497,27 @@ pub(crate) fn in_turn(checks: &[&dyn Fn() -> CheckResult], cancel: &AtomicBool) 
 /// What the picture checks found in the frames [`check_frames`] drew.
 pub(crate) struct FrameChecks {
     pub(crate) safezone: CheckResult,
-    pub(crate) flash: CheckResult,
     pub(crate) loop_picture: CheckResult,
 }
 
 /// The picture checks of a video of `nf` frames at `fps`, with `beside` (the sound checks) run on this thread
 /// meanwhile, and what `beside` gave.
 ///
-/// The frames the picture checks need (a frame every 0.25 s for the safe zone, the frames `span` for the flashes,
-/// the last 5 s and the first second for the loop) are drawn once by `draw_frame`, on `workers` threads (at least
-/// one); the results do not depend on `workers`. A frame that cannot be drawn (a panic) fails the checks that
-/// needed it, with the frame named.
+/// The frames the picture checks need (a frame every 0.25 s for the safe zone, the last 5 s and the first second for
+/// the loop) are drawn once by `draw_frame`, on `workers` threads (at least one); the results do not depend on
+/// `workers`. A frame that cannot be drawn (a panic) fails the checks that needed it, with the frame named.
 ///
-/// `None` when `beside` gives `None`, or once `cancel` is set: it is looked at before each frame is started, and
-/// `beside` looks at it itself ([`in_turn`]).
+/// `None` when `beside` gives `None`, or once `cancel` is set: it is looked at before each frame is started and
+/// before `beside`, which then looks at it itself ([`in_turn`]).
 pub(crate) fn check_frames<T>(
     draw_frame: &(dyn Fn(usize) -> (Rgb8, DrawLog) + Sync),
     nf: usize,
     fps: u32,
-    span: (usize, usize),
     workers: usize,
     cancel: &AtomicBool,
     beside: impl FnOnce() -> Option<T>,
 ) -> Option<(FrameChecks, T)> {
     let cancelled = || cancel.load(Ordering::SeqCst);
-    let (f0, f1) = (span.0.min(nf), span.1.min(nf));
     let safe = safezone::frames(nf, fps);
     let nt = ((loopcheck::TAIL_S * f64::from(fps)) as usize).min(nf);
     let nh = ((loopcheck::HEAD_S * f64::from(fps)) as usize).min(nf);
@@ -534,7 +527,6 @@ pub(crate) fn check_frames<T>(
     let todo: Vec<usize> = safe_set
         .iter()
         .copied()
-        .chain(f0..f1)
         .chain(loop_frames.iter().copied())
         .collect::<BTreeSet<usize>>()
         .into_iter()
@@ -544,7 +536,6 @@ pub(crate) fn check_frames<T>(
         match catch_unwind(AssertUnwindSafe(|| draw_frame(f))) {
             Ok((rgb, log)) => Ok(Drawn {
                 log: safe_set.contains(&f).then_some(log),
-                lum: (f0..f1).contains(&f).then(|| flash::rel_lum(&rgb)),
                 rgb: loop_set.contains(&f).then_some(rgb),
             }),
             Err(payload) => Err(panic_text(payload)),
@@ -566,12 +557,16 @@ pub(crate) fn check_frames<T>(
                 }
             });
         }
+        // the sound checks, beside the frames
+        if cancelled() {
+            return None;
+        }
         beside()
     });
     if cancelled() {
         return None;
     }
-    let mut drawn = drawn.into_inner().unwrap_or_else(|e| e.into_inner());
+    let drawn = drawn.into_inner().unwrap_or_else(|e| e.into_inner());
     let beside = beside?;
 
     // The first frame of `frames` that could not be drawn, as the failed result of the check `name`.
@@ -594,7 +589,6 @@ pub(crate) fn check_frames<T>(
         "Safe zone",
         &safe.iter().map(|&(_, f)| f).collect::<Vec<_>>(),
     );
-    let flash_broken = broken("flash", "Flashes", &(f0..f1).collect::<Vec<_>>());
     let loop_broken = broken("loop_picture", "Loop point (picture)", &loop_frames);
 
     let safe_r = safe_broken.unwrap_or_else(|| {
@@ -610,15 +604,6 @@ pub(crate) fn check_frames<T>(
             .collect();
         safezone(&logs)
     });
-    let flash_r = flash_broken.unwrap_or_else(|| {
-        let lum: Vec<Gray32> = (f0..f1)
-            .filter_map(|f| match drawn.get_mut(&f) {
-                Some(Ok(d)) => d.lum.take(),
-                _ => None,
-            })
-            .collect();
-        flash::flash_from_at(&lum, f0, fps as usize)
-    });
     let loop_r = loop_broken.unwrap_or_else(|| {
         let pics: Vec<Rgb8> = loop_frames
             .iter()
@@ -632,7 +617,6 @@ pub(crate) fn check_frames<T>(
     });
     let frames = FrameChecks {
         safezone: safe_r,
-        flash: flash_r,
         loop_picture: loop_r,
     };
     Some((frames, beside))
@@ -730,50 +714,59 @@ mod tests {
         let show = Show::new(&rec, &ff).unwrap();
         let pic = bf_content::build_picture(Arc::clone(&rec), &ff).unwrap();
         let st = bf_content::build_soundtrack(&rec, &ff).unwrap();
-        let cfg = &pic.ctx().cfg;
-        let lows = [cfg[0].low.name.as_str(), cfg[1].low.name.as_str()];
-        let sheet = bf_story::BeatSheet::series([&cfg[0], &cfg[1]]);
-        let story = bf_story::story(&rec, &show.grid, &sheet, lows);
         let plan = BandPlan::of(&ff).unwrap();
-        // Frame 0 is one of the safe zone's and of the loop's, frame 1300 one of the flash stretch's; every
-        // other frame is a grey picture with one caption inside the safe zone.
+        // Frame 0 is one of the safe zone's and of the loop's; every other frame is a grey picture with one
+        // caption inside the safe zone.
         let stand_in = |f: usize| -> (Rgb8, DrawLog) {
-            assert!(f != 0 && f != 1300, "the look of frame {f} lost its footing.");
+            assert!(f != 0, "the look of frame {f} lost its footing.");
             let mut log = DrawLog::new();
             log.note(100, 100, 200, 120, bf_picture::ui::Kind::Caption, "FLUTE");
             (Rgb8::filled(36, 64, &[90, 90, 90]), log)
         };
-        let rs = pre_render_with(&stand_in, &pic, &st, &show, &story, &plan, 4, &AtomicBool::new(false))
-            .expect("not cancelled");
+        let rs = pre_render_with(
+            &stand_in,
+            &pic,
+            &|| sound_checks(&st, &show, &plan, &AtomicBool::new(false)),
+            &show,
+            4,
+            &AtomicBool::new(false),
+        )
+        .expect("not cancelled");
         let by_name = |name: &str| rs.iter().find(|r| r.name == name).unwrap();
-        for (name, frame) in [
-            ("safezone", "frame 0 (at 0.00 s)"),
-            ("flash", "frame 1300 (at 43.33 s)"),
-        ] {
-            let r = by_name(name);
-            assert!(!r.pass && r.summary.contains(frame), "{}", r.summary);
-            assert!(
-                r.summary.contains("lost its footing), so this check did not run"),
-                "{}",
-                r.summary
-            );
-            assert!(r.summary.ends_with('.') && !r.summary.contains(". "), "{}", r.summary);
-        }
+        let r = by_name("safezone");
+        assert!(!r.pass && r.summary.contains("frame 0 (at 0.00 s)"), "{}", r.summary);
+        assert!(
+            r.summary.contains("lost its footing), so this check did not run"),
+            "{}",
+            r.summary
+        );
+        assert!(r.summary.ends_with('.') && !r.summary.contains(". "), "{}", r.summary);
         let r = by_name("loop_picture");
         assert!(
             !r.pass && r.summary.contains("frame 0 (at 0.00 s) could not be drawn"),
             "{}",
             r.summary
         );
-        // the camera maths and the sound checks ran all the same
-        for name in ["focus", "levels", "band", "loudness", "loop_audio"] {
+        // the sound checks ran all the same
+        for name in ["levels", "band", "loudness", "loop_audio"] {
             assert!(by_name(name).pass, "{}", by_name(name).summary);
         }
-        assert_eq!(rs.len(), 8);
+        // focus and flashes are no longer run (the owner, Dec 18, 2026)
+        assert_eq!(
+            rs.iter().map(|r| r.name).collect::<Vec<_>>(),
+            ["safezone", "levels", "band", "loudness", "loop_picture", "loop_audio"]
+        );
         // with every frame drawn the stand-in's pictures pass
         let calm = |_: usize| stand_in(1);
-        let rs =
-            pre_render_with(&calm, &pic, &st, &show, &story, &plan, 4, &AtomicBool::new(false)).expect("not cancelled");
+        let rs = pre_render_with(
+            &calm,
+            &pic,
+            &|| sound_checks(&st, &show, &plan, &AtomicBool::new(false)),
+            &show,
+            4,
+            &AtomicBool::new(false),
+        )
+        .expect("not cancelled");
         assert!(rs.iter().all(|r| r.pass), "{rs:?}");
     }
 

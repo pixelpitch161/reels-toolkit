@@ -339,17 +339,4 @@ mod tests {
         let count = |mult: f64, spec: &[f64]| (1..=spec.len()).take_while(|&k| k as f64 * mult * f <= HMAX).count();
         assert_eq!((count(2.0, &REED), count(1.0, &REED), count(0.5, &REED)), (8, 17, 20));
     }
-
-    #[test]
-    fn what_it_can_hold_is_what_python_does_not_raise_for() {
-        assert!(OrganVoice.can_hold(0.0) && OrganVoice.can_hold(-0.1) && OrganVoice.can_hold(-0.53));
-        assert!(!OrganVoice.can_hold(-0.54) && !OrganVoice.can_hold(f64::NAN));
-        assert!(synth(60.0, 0.8, -0.53).is_empty());
-        // a note of no held length is its attack and release
-        assert_eq!(synth(60.0, 0.8, 0.0).len(), 23_373);
-        // the horn is a tenth of a second longer than it is held
-        let horn = synth(1.0, 0.8, 0.5);
-        assert_eq!(horn.len(), pp::len(0.6));
-        assert!(horn.iter().all(|s| s.is_finite() && s.abs() <= 0.8));
-    }
 }

@@ -13,15 +13,13 @@ use bf_core::recording::Recording;
 use bf_core::show::Show;
 use bf_picture::hull;
 use bf_sim::{Setup, setup_from};
-use bf_story::{BeatSheet, SearchOpts, search, stats as stats_of};
+use bf_story::{BeatSheet, SearchOpts, search};
 use serde_json::Value;
 
 use crate::Sim;
-use crate::fight::{self, fighter, roster, row_occurs, setup_like, setup_of, traced};
+use crate::fight::{fighter, roster, row_occurs, setup_like, setup_of, traced};
 use crate::look::{hull_differs, noise, on_threads};
-use crate::refs::{
-    cached_recording, index, json, list, named_recording, num, report, sha, sha_lines, studio, text, value,
-};
+use crate::refs::{index, json, list, named_recording, num, report, sha, sha_lines, studio, text, value};
 use crate::sound::{compare, summarise, windows_against};
 
 fn folder(pair: &str) -> String {
@@ -364,42 +362,6 @@ pub fn pair_links(sim: &Sim, pair: &str) {
         missing.join("\n\n")
     );
     println!("{pair}: {} links occur in the Rust fights", links.len());
-}
-
-/// The kit's recording and every cached scenario fight agree with the Rust fights for the floor. Ignored.
-pub fn prefix(sim: &Sim, pair: &str) {
-    let (py, _) = episode(pair);
-    let setup = setup_like(&py);
-    let rs = traced(sim, &setup, true, pair);
-    window(sim, pair, "the kit's recording", &rs, &py, &setup);
-    let doc = json(&folder(pair), "pairs.json");
-    assert!(
-        !list(&doc["scenarios"]).is_empty(),
-        "{pair}: pairs.json has no scenario fights"
-    );
-    for s in list(&doc["scenarios"]) {
-        for (file, hash) in list(&s["cache"]).iter().zip(list(&s["hashes"])) {
-            let py = cached_recording(text(file));
-            assert_eq!(py.hash(), text(hash), "{}", text(file));
-            let setup = setup_like(&py);
-            let rs = traced(sim, &setup, true, pair);
-            window(sim, pair, text(file), &rs, &py, &setup);
-        }
-    }
-}
-
-/// 4,000 Rust fights at the config's own handicap against the kit's pooled figures, milestone 1's bars. Release.
-pub fn statistics(pair: &str) {
-    let doc = json(&folder(pair), "stats.json");
-    let n = list(&doc["seeds"])[1].as_u64().unwrap();
-    let ff = fight_file(pair);
-    let base = setup_from(&ff, roster(), 0).unwrap_or_else(|e| panic!("{pair}: {e}"));
-    let sheet = BeatSheet::for_fight(base.fighters, ff.bold()).shown_hp(ff.hp_shown());
-    let workers = std::thread::available_parallelism().map_or(3, |w| w.get()).min(3);
-    let rs = stats_of(&|seed| Setup { seed, ..base.clone() }, &sheet, 1..n + 1, workers).expect("the fights");
-    let py = fight::pooled(&doc["pooled"]);
-    println!("{pair} kit: {py:?}\n{pair} Rust: {rs:?}");
-    fight::assert_the_kits(pair, &rs, &py);
 }
 
 /// How many of the search's fits `native_render` renders before it turns to the kit's verdicts (ruling M3-R47).

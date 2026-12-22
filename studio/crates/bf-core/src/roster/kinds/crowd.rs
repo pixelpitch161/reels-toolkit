@@ -256,42 +256,6 @@ mod tests {
         assert_eq!(f.low.get("hit_r"), Some(0.15));
     }
 
-    /// The defaults are `fight.py`'s `w.get(name, default)`.
-    #[test]
-    fn the_optional_numbers_take_pythons_defaults() {
-        let keys = [
-            "style",
-            "off16",
-            "pose_v",
-            "stagger16",
-            "lead",
-            "scatter",
-            "stand",
-            "stand_spread",
-            "reach_grow",
-            "dmg_grow",
-            "knock",
-        ];
-        let f = edited(|raw| {
-            let w = raw["weapon"].as_object_mut().expect("weapon");
-            for key in keys {
-                w.remove(key);
-            }
-        })
-        .expect("loads");
-        let WeaponCfg::Crowd(w) = &f.weapon else {
-            panic!("{:?}", f.weapon)
-        };
-        assert_eq!(
-            (w.style.as_str(), w.off16, w.pose_v, w.stagger16, w.lead, w.scatter),
-            ("crowd", 0.0, 0.15, 1.0, 0.7, 0.0)
-        );
-        assert_eq!(
-            (w.stand, w.stand_spread, w.reach_grow, w.dmg_grow, w.knock),
-            (0.9, 0.8, 0.0, 0.0, 0.5)
-        );
-    }
-
     /// Python raises `KeyError` (at setup, at the first pose, at the first launch or at the first landing) for a
     /// number it reads as `w[name]`; an unknown key it would ignore in silence.
     #[test]

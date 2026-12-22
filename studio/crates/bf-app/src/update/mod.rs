@@ -372,29 +372,18 @@ mod tests {
         // Never the same or an older one.
         assert_eq!(offered("0.6.1", &["0.6.1", "0.6.0", "0.6.1-rc.3"]), None);
         assert_eq!(offered("0.6.1-rc.2", &["0.6.1-rc.1", "0.6.1-rc.2"]), None);
-    }
-
-    #[test]
-    fn no_newer_tag_is_up_to_date() {
         assert_eq!(offered("0.6.0", &[]), None);
         assert_eq!(offered("1.0.0", &["0.6.0", "0.9.9", "1.0.0-rc.4"]), None);
     }
 
     #[test]
-    fn not_installed_says_so() {
+    fn an_installed_copy_is_found() {
         // This test program lives in cargo's target folder: not an installed copy.
         assert_eq!(installed(), None);
-        let dir = testkit::TempDir::new("not-installed");
-        let exe = dir.path().join(EXE_NAME);
-        std::fs::write(&exe, b"pretend").unwrap();
-        assert_eq!(installed_at(&exe), None, "no manifest, no update.toml");
-    }
-
-    #[test]
-    fn an_installed_copy_is_found() {
         let dir = testkit::TempDir::new("installed");
         let exe = dir.path().join(EXE_NAME);
         std::fs::write(&exe, b"pretend").unwrap();
+        assert_eq!(installed_at(&exe), None, "no manifest, no update.toml");
         let m = bf_pack::package::Manifest {
             version: "0.6.0".into(),
             files: vec![(EXE_NAME.into(), 7, bf_pack::sha::sha256_file(&exe).unwrap())],

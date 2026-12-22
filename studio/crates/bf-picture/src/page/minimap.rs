@@ -10,10 +10,11 @@
 use bf_barfight::Match;
 use bf_barfight::page::BALL_R;
 
+use super::balls::{self, drawn_r};
 use super::camera::{CamKey, PUSH, WHOLE, Z_MIN, to_page, to_screen};
 use super::hud::{RED, note, number_foot, rect};
 use super::looks::INK_COL;
-use super::{BarPicture, Draw, cards, paper};
+use super::{BarPicture, Draw, paper};
 use crate::bold::px;
 use crate::config::{H, W, ease, lerp};
 use crate::img::Rgb8;
@@ -39,11 +40,11 @@ pub(crate) fn by_zoom(z: f64) -> f64 {
 }
 
 /// Whether the map hides the ball standing at the page point (`x`, `y`) through the camera `view` (ruling R53): any of
-/// the ball's disc under it, or the foot of the damage number that jumps off the ball.
+/// the ball's disc as it is drawn ([`drawn_r`]) under it, or the foot of the damage number that jumps off the ball.
 pub(crate) fn hides(view: (f64, f64, f64), x: f64, y: f64) -> bool {
     let [x0, y0, x1, y1] = MAP.map(f64::from);
     let (sx, sy) = to_screen(view, x, y);
-    let r = BALL_R * view.2;
+    let r = drawn_r(view.2);
     // from the ball's middle to the map's nearest point
     let (dx, dy) = (sx - sx.clamp(x0, x1), sy - sy.clamp(y0, y1));
     let (fx, fy) = number_foot(view, x, y);
@@ -133,11 +134,9 @@ impl MiniMap {
         let d = Draw { pic, p, view: VIEW };
         pic.scene.page.settle(&mut page, &d).ink(&mut page, &d);
         let [x0, y0, x1, y1] = MAP;
-        for (i, b) in pic.m.balls.iter().enumerate() {
-            if !cards::on_page(pic, i, p) || pic.scene.lives.popped(i).is_some_and(|t| t <= p) {
-                continue;
-            }
-            let c = to_screen(VIEW, b.x, b.y);
+        // each ball standing, as big as the page is small (the floor is the screen's, not the map's)
+        for b in balls::on_page(&d) {
+            let c = to_screen(VIEW, b.at.0, b.at.1);
             let r = (BALL_R * VIEW.2).max(2.0);
             px::disc(&mut page, c, r + 1.0, INK_COL, 1.0);
             px::disc(&mut page, c, r, pic.art.colors[b.side.index()].map(f64::from), 1.0);

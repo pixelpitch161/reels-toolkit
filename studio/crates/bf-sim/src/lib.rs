@@ -109,13 +109,6 @@ pub(crate) mod testing {
         Recording::read(&reference(rel)).unwrap_or_else(|e| panic!("{e}"))
     }
 
-    /// The kit's stories of the reference recordings (`stories.json`).
-    pub(crate) fn stories() -> serde_json::Value {
-        let path = reference("stories.json");
-        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-    }
-
     /// The example fight file (FLUTE against TROMBONE, the episode the reference recordings come from).
     pub(crate) fn example_fight_file() -> FightFile {
         FightFile::parse(include_str!("../../../fights/flute_vs_trombone.toml")).expect("the example parses")

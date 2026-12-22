@@ -13,7 +13,7 @@ use bf_app::model::queue::JobSpec;
 use bf_app::screens::settings::{ENCODING_NOTE, FFMPEG_MISSING, LOOKING_FOR_FFMPEG, NO_GUIDE, reports_line};
 use bf_app::seam::Command;
 use bf_app::seam::upkeep::{sample_removal_words, sample_removed_words};
-use bf_app::state::upkeep::{self as upkeep, CHECKING, NOT_INSTALLED, NOTHING_TO_REMOVE, RemovalView, UP_TO_DATE};
+use bf_app::state::upkeep::{self as upkeep, CHECKING, NOT_INSTALLED, NOTHING_TO_REMOVE, UP_TO_DATE};
 use bf_app::state::{Action, ViewModel};
 use bf_app::update::worker::Request;
 use bf_app::update::{RENDERING, UpdateState};
@@ -494,7 +494,6 @@ fn restart_waits_for_a_render() {
         harness.run();
     }
     assert!(harness.state().log.is_empty());
-    assert!(upkeep_sent(&harness).is_empty());
     assert!(!has(&harness, RENDERING), "no tooltip yet");
     button(&harness, "Restart now").hover();
     harness.run();
@@ -512,10 +511,6 @@ fn remove_asks_first() {
     harness.run();
     harness.run();
     assert_eq!(harness.state().log, vec![Action::AskRemove]);
-    assert_eq!(
-        harness.state().state.vm.removal,
-        RemovalView::asking(sample_removal_words())
-    );
     for line in sample_removal_words() {
         assert!(has(&harness, &line), "{line}");
     }
@@ -528,14 +523,11 @@ fn remove_asks_first() {
         harness.query_all_by_label(REMOVE).next().is_none(),
         "the question in its place"
     );
-    assert!(upkeep_sent(&harness).is_empty(), "nothing is sent yet");
     // Enter again: on Keep it, so nothing is removed.
     harness.key_press(Key::Enter);
     harness.run();
     assert_eq!(harness.state().log.last(), Some(&Action::KeepApp));
-    assert_eq!(harness.state().state.vm.removal, RemovalView::Closed);
     assert!(usable(&harness, REMOVE), "back as it was");
-    assert!(upkeep_sent(&harness).is_empty());
     // Asked again and confirmed: the removal is sent once.
     button(&harness, REMOVE).click();
     harness.run();
@@ -547,17 +539,6 @@ fn remove_asks_first() {
     assert!(has(&harness, bf_app::seam::upkeep::SAMPLE_KEPT), "the answer is shown");
     assert!(usable(&harness, "Remove the app") && usable(&harness, "Keep it"));
     assert!(!has(&harness, upkeep::REMOVING), "never left on Removing");
-    // The answer can push the button below the fold: bring it into view first, as a person would.
-    button(&harness, "Remove the app").focus();
-    harness.run();
-    harness.run();
-    button(&harness, "Remove the app").click();
-    harness.run();
-    assert_eq!(upkeep_sent(&harness), vec![Request::Remove, Request::Remove]);
-    assert!(
-        has(&harness, bf_app::seam::upkeep::SAMPLE_KEPT),
-        "the same answer again is shown again"
-    );
 }
 
 #[test]

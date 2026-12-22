@@ -30,6 +30,7 @@ pub mod tells;
 mod tests;
 pub mod tuba;
 pub mod violin;
+pub mod voice;
 
 use bf_core::dmath;
 
@@ -165,6 +166,8 @@ pub struct State {
     pub piccolo: [piccolo::State; 2],
     /// What a BASS TRUMPET on the try-out workbench remembers, per fighter.
     pub btrumpet: [btrumpet::State; 2],
+    /// What a VOICE on the try-out workbench remembers, per fighter.
+    pub voice: [voice::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
 }
@@ -190,6 +193,7 @@ impl State {
             violin_sp: [violin::specials::Sp::default(), violin::specials::Sp::default()],
             piccolo: [piccolo::State::default(), piccolo::State::default()],
             btrumpet: [btrumpet::State::default(), btrumpet::State::default()],
+            voice: [voice::State::default(), voice::State::default()],
             alto: [alto::State::default(), alto::State::default()],
         }
     }

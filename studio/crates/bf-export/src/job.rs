@@ -18,8 +18,9 @@
 //! 465 MB) and given to ffmpeg in their turn instead of being drawn twice: a frame is a pure function of its
 //! number, so the file is the same.
 //!
-//! A Bar Fight's job ([`crate::bar_job`]) makes its folder, its file and the files beside it with the same code
-//! ([`in_new_folder`], [`Making`]); only its soundtrack, its picture and its checks before the render are its own.
+//! A Bar Fight's job ([`crate::bar_job`]) makes its folder, its soundtrack beside the check frames, its file and the
+//! files beside it with the same code ([`in_new_folder`], [`sound_beside`], [`Making`]); only what its sound and its
+//! picture are built from and its checks before the render are its own.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -29,19 +30,21 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use bf_content::{build_picture, build_soundtrack};
+use bf_content::{ContentError, build_picture, build_soundtrack};
 use bf_core::fightfile::FightFile;
 use bf_core::recording::Recording;
+use bf_core::show::Show;
 use bf_picture::Rgb8;
 #[cfg(test)]
 use bf_picture::config::FPS;
 use bf_picture::ring::{FrameReport, Picture, upscale3};
 use bf_sound::master::Soundtrack;
 use bf_sound::wav::wav16_bytes;
-use bf_story::{BeatSheet, story};
 
 use crate::checks::flash::LIMIT;
-use crate::checks::{BandPlan, CheckResult, Checked, Kept, flash_span, never_stop, panic_text, pre_render_keeping};
+use crate::checks::{
+    BandPlan, CheckResult, Checked, Kept, SoundChecks, never_stop, panic_text, pre_render_keeping, sound_checks,
+};
 use crate::encode::{ENCODING_NOTE, EncodeSpeed, Encoder, Ffmpeg, find_ffmpeg};
 use crate::fix::{Fixed, FlashGuard, fix_frames, fix_sound, with_notes};
 use crate::output::{TempFolder, caption_text, clip_folder_name, folder_stem, png_bytes, prepare_root, taken};
@@ -52,7 +55,7 @@ use crate::{ExportError, output};
 pub mod stage {
     /// The soundtrack is built.
     pub const SOUNDTRACK: &str = "soundtrack";
-    /// The checks before the render (a whole video only): focus, safe zone, levels, band, loudness, flashes, loop.
+    /// The checks before the render (a whole video only): safe zone, levels, band, loudness, loop.
     pub const CHECKS: &str = "checks";
     /// The frames are drawn and given to ffmpeg.
     pub const FRAMES: &str = "frames";
@@ -273,6 +276,66 @@ pub(crate) fn in_new_folder(
     }
 }
 
+/// The soundtrack a whole video's checks made beside the frames, with the fixes it took, or why it could not be made.
+type SoundMade = Result<(Soundtrack, Vec<Fixed>), ExportError>;
+
+/// Runs the checks before a whole video's render, `check`, while its soundtrack is made, all of it beside the frames
+/// the checks draw: `build` builds it, the sound that would fail a check is fixed ([`fix_sound`]) and then checked
+/// ([`sound_checks`]), in the closure given to `check`. Gives what `check` gave, the soundtrack and its fixes.
+/// Boxing's and Bar Fight's jobs make their soundtrack here; Stage Dive's, whose fix and checks of the sound are its
+/// own, in [`sound_beside_with`].
+///
+/// # Errors
+/// Why the soundtrack could not be made (before anything `check` says of it), then `check`'s own error.
+pub(crate) fn sound_beside<C>(
+    build: &(dyn Fn() -> Result<Soundtrack, ContentError> + Sync),
+    show: &Show,
+    plan: &BandPlan,
+    cancel: &AtomicBool,
+    check: impl FnOnce(&SoundChecks<'_>) -> Result<C, ExportError>,
+) -> Result<(C, Soundtrack, Vec<Fixed>), ExportError> {
+    sound_beside_with(
+        build,
+        &|st| fix_sound(st, show, plan),
+        &|st| sound_checks(st, show, plan, cancel),
+        check,
+    )
+}
+
+/// [`sound_beside`] with the fix and the checks of the sound given: `fix` puts right what it can of the soundtrack
+/// `build` built and says what it changed, then `measure` checks it (`None`: cancelled).
+///
+/// # Errors
+/// As [`sound_beside`].
+pub(crate) fn sound_beside_with<S, C>(
+    build: &(dyn Fn() -> Result<Soundtrack, ContentError> + Sync),
+    fix: &(dyn Fn(&mut Soundtrack) -> Vec<Fixed> + Sync),
+    measure: &(dyn Fn(&Soundtrack) -> Option<S> + Sync),
+    check: impl FnOnce(&(dyn Fn() -> Option<S> + Sync)) -> Result<C, ExportError>,
+) -> Result<(C, Soundtrack, Vec<Fixed>), ExportError> {
+    let made: Mutex<Option<SoundMade>> = Mutex::new(None);
+    let sound = || -> Option<S> {
+        let built = build().map(|mut st| {
+            let fixed = fix(&mut st);
+            (st, fixed)
+        });
+        let results = match &built {
+            Ok((st, _)) => measure(st),
+            Err(_) => None,
+        };
+        *made.lock().unwrap_or_else(|e| e.into_inner()) = Some(built.map_err(ExportError::from));
+        results
+    };
+    let checked = check(&sound);
+    let built = made.into_inner().unwrap_or_else(|e| e.into_inner());
+    if let Some(Err(e)) = built {
+        return Err(e);
+    }
+    let checked = checked?;
+    let (st, fixes) = built.and_then(Result::ok).ok_or_else(ExportError::cancelled)?;
+    Ok((checked, st, fixes))
+}
+
 /// One job's inputs.
 struct Job<'a> {
     ff: &'a FightFile,
@@ -286,31 +349,22 @@ struct Job<'a> {
 impl Job<'_> {
     /// Everything between the temporary folder and the move, written into `tmp`.
     ///
-    /// Whatever a check would fail is fixed first where it can be ([`crate::fix`]): the picture's focus, the
-    /// sound (the fighters above the music, the loudness, the loop point), and on the frames the checks drew the
-    /// loop point and the flashes. Every frame is given to ffmpeg through a [`FlashGuard`] ([`Making::file`]).
+    /// Whatever a check would fail is fixed first where it can be ([`crate::fix`]): the sound (the fighters above
+    /// the music, the loudness, the loop point), and on the frames the checks drew the loop point. Every frame is
+    /// given to ffmpeg through a [`FlashGuard`] ([`Making::file`]), so the flash rule holds without a check of its own
+    /// (none has run since 2026-12-18, nor a focus check: there is no lens blur since 1.30.0).
     fn make(&self, tmp: &mut TempFolder, stop: &dyn Fn() -> Result<(), ExportError>) -> Result<(), ExportError> {
         let (ff, rec, on) = (self.ff, self.rec, self.out.on);
         on(JobEvent::Stage(stage::SOUNDTRACK));
-        let mut st = build_soundtrack(rec, ff)?;
-        stop()?;
         let mut pic = build_picture(Arc::clone(self.pic_rec), ff)?;
-        // a subject the lens would blur is kept sharp (the clip too, so it looks like the video)
-        let focus_fix = pic.widen_focus().map(|(frames, widest)| Fixed {
-            name: "focus",
-            note: format!(
-                "The lens was kept sharp on the fighters automatically on {frames} frames (its sharp zone widened to \
-                 {:.0} % of the focus depth at most).",
-                100.0 * widest
-            ),
-        });
         stop()?;
-        // the sound that would fail a check is fixed before the render
-        let mut fixes: Vec<Fixed> = focus_fix.into_iter().collect();
-        if self.out.whole {
-            let plan = BandPlan::of(ff)?;
-            fixes.extend(fix_sound(&mut st, &pic.ctx().show, &plan));
-        }
+        // a clip has no checks: its soundtrack is made here; a whole video's is made (and fixed) beside the
+        // frames the checks draw
+        let mut st = if self.out.whole {
+            None
+        } else {
+            Some(build_soundtrack(rec, ff)?)
+        };
         stop()?;
 
         // the frames the checks drew: the video takes them instead of drawing them again; `fixed` holds the ones
@@ -319,7 +373,13 @@ impl Job<'_> {
         let mut fixed = BTreeMap::new();
         if self.out.whole {
             on(JobEvent::Stage(stage::CHECKS));
-            let (checked, span) = self.check(&pic, &st)?;
+            let plan = BandPlan::of(ff)?;
+            let build = || build_soundtrack(rec, ff);
+            let (checked, sound_made, mut fixes) =
+                sound_beside(&build, &pic.ctx().show, &plan, self.out.cancel, |sound| {
+                    self.check(&pic, sound)
+                })?;
+            let st = st.insert(sound_made);
             let mut results = checked.results;
             kept = checked.kept;
             if checked.count_in_outside && results.iter().any(|r| r.name == "safezone" && !r.pass) {
@@ -332,11 +392,11 @@ impl Job<'_> {
                     note: "The count-in was kept inside the safe zone automatically before the render.".into(),
                 });
                 drop(kept);
-                let (again, _) = self.check(&pic, &st)?;
+                let again = self.check(&pic, &|| sound_checks(st, &pic.ctx().show, &plan, self.out.cancel))?;
                 (results, kept) = (again.results, again.kept);
             }
             let fps = pic.ctx().show.grid.fps as usize;
-            let (frame_fixes, changed) = fix_frames(&mut results, &mut kept, pic.nf(), span, fps);
+            let (frame_fixes, changed) = fix_frames(&mut results, &mut kept, pic.nf(), fps);
             fixes.extend(frame_fixes);
             fixed = changed;
             let mut results = with_notes(results, &fixes);
@@ -346,6 +406,7 @@ impl Job<'_> {
             stop()?;
         }
 
+        let st = st.ok_or_else(ExportError::cancelled)?;
         self.out.file(tmp, st, &|f| draw(&pic, f), kept, &fixed, stop)?;
         self.out.save(tmp, ff, stop, &|| {
             let f = pic.card().cover_frame();
@@ -353,23 +414,10 @@ impl Job<'_> {
         })
     }
 
-    /// Every check before the render on the picture `pic` and the soundtrack `st`, the frames they drew, and the
-    /// flash check's stretch.
-    fn check(
-        &self,
-        pic: &Picture,
-        st: &bf_sound::master::Soundtrack,
-    ) -> Result<(Checked, (usize, usize)), ExportError> {
-        let cfg = &pic.ctx().cfg;
-        let show = &pic.ctx().show;
-        let sheet = BeatSheet::for_fight([&cfg[0], &cfg[1]], self.ff.bold()).shown_hp(self.ff.hp_shown());
-        let rec = &pic.ctx().rec;
-        let lows = [rec.move_shown(0, &cfg[0].low.name), rec.move_shown(1, &cfg[1].low.name)];
-        let story = story(self.pic_rec, &show.grid, &sheet, lows);
-        let plan = BandPlan::of(self.ff)?;
-        let checked = pre_render_keeping(pic, st, show, &story, &plan, self.out.workers, self.out.cancel)
-            .ok_or_else(ExportError::cancelled)?;
-        Ok((checked, flash_span(show, &story, lows)))
+    /// Every check before the render on the picture `pic` and the soundtrack `sound` checks, and the frames they drew.
+    fn check(&self, pic: &Picture, sound: &SoundChecks<'_>) -> Result<Checked, ExportError> {
+        pre_render_keeping(pic, sound, &pic.ctx().show, self.out.workers, self.out.cancel)
+            .ok_or_else(ExportError::cancelled)
     }
 }
 

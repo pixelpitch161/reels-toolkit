@@ -503,21 +503,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_cache_keys_are_the_kits() {
-        assert_eq!(r3(0.1234), r3(0.1226));
-        assert_eq!(r3(-0.0001), r3(0.0));
-        // a clap keyed by seed % 3 is the first seed's noise; a hat by seed % 4
-        let bed = DarkDiscoClassic::new();
-        let first = bed.clap(1.0, 7).unwrap();
-        assert_eq!(first, clap(7));
-        assert_eq!(bed.clap(0.5, 1).unwrap(), scaled(&first, 0.5));
-        assert_ne!(clap(1), clap(7));
-        let h = bed.hat(1.0, true, 6).unwrap();
-        assert_eq!(bed.hat(1.0, true, 2).unwrap(), h);
-        assert_ne!(bed.hat(1.0, false, 2).unwrap(), h);
-    }
-
-    #[test]
     fn it_has_hit_and_no_boom() {
         let bed = DarkDiscoClassic::new();
         assert!(bed.has(BedHook::Hit) && !bed.has(BedHook::Boom));

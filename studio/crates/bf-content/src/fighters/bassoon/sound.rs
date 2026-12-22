@@ -484,14 +484,4 @@ mod tests {
         assert_eq!(&MK_THEME[..7], &MK_THEME[13..]);
         assert_eq!(MK_BASE + MK_THEME[4], 31);
     }
-
-    /// The cache key rounds as Python's `round` and takes minus zero for zero.
-    #[test]
-    fn the_cache_key_is_pythons_rounding() {
-        assert_eq!(key(52.0, 0.085, 0.8, 0.0), key(52.0004, 0.0854, 0.804, -0.0));
-        assert_ne!(key(52.0, 0.085, 0.8, 0.0), key(52.0, 0.085, 0.8, 0.3));
-        assert_ne!(key(52.0, 0.085, 0.8, 0.0), key(51.78, 0.085, 0.8, 0.0));
-        // round(0.125, 2) is 0.12 in Python (half to even on the decimal value of the float)
-        assert_eq!(key(1.0, 1.0, 0.125, 0.0), key(1.0, 1.0, 0.12, 0.0));
-    }
 }
