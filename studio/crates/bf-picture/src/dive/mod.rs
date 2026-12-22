@@ -992,7 +992,14 @@ pub(super) mod tests {
     fn the_stage_is_the_brightest_thing() {
         on_threads(8, |i| {
             let (side, kind) = (5 + (i % 4) as u8, [1, 4][i / 4]);
-            let (pic, now, img) = whole_stage(side, 3.0, kind);
+            let (pic, mut now, _) = whole_stage(side, 3.0, kind);
+            // the light follows the camera: here it is the one of the whole-stage view
+            let (x, y, _) = pic.geo.whole();
+            now.show = ShowNow::new(&pic.kit, &pic.geo, pic.sides, now.t, now.beat, now.show.wall, (x, y));
+            if let Some((at, k)) = pic.fighters.mover(now.tp) {
+                now.show.follow(at, k);
+            }
+            let img = pic.world(&now, &pic.led(now.t));
             let (w, u) = (pic.geo.side(), pic.geo.side() / 700.0);
             let luma = |s: (f64, f64)| {
                 let p = mean_at(&img, s, 0);
