@@ -763,6 +763,69 @@ pub fn bass_recorder(base: &mut RgbF) {
     });
 }
 
+/// CONTRA-ALTO CLARINET: rows of paperclips, every other one the other way up, their wire lit along one side; one in
+/// each few is linked into the next.
+pub fn contra_alto_clarinet(base: &mut RgbF) {
+    const CELL: f64 = 96.0;
+    /// The distance from `(u, v)` to a paperclip's wire, 62 long and 28 wide, its bite at the left.
+    fn wire(u: f64, v: f64) -> f64 {
+        // runs along it, from where to where, and the bends that join them
+        let run = |y: f64, a: f64, b: f64| dmath::hypot((u - u.clamp(a, b)).abs(), v - y);
+        let bend = |cx: f64, cy: f64, r: f64, right: bool| {
+            if (u > cx) == right {
+                (dmath::hypot(u - cx, v - cy) - r).abs()
+            } else {
+                f64::MAX
+            }
+        };
+        [
+            run(13.0, -18.0, 14.0),
+            bend(-18.0, 0.0, 13.0, false),
+            run(-13.0, -18.0, 20.5),
+            bend(20.5, -2.5, 10.5, true),
+            run(8.0, -13.0, 20.5),
+            bend(-13.0, 0.5, 7.5, false),
+            run(-7.0, -13.0, 12.0),
+        ]
+        .into_iter()
+        .fold(f64::MAX, f64::min)
+    }
+    shade(base, |x, y, _| {
+        let row = (y / CELL).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { CELL / 2.0 };
+        let col = ((x + ox) / CELL).floor();
+        let (gx, gy) = (
+            (((x + ox) / CELL).fract() - 0.5) * CELL,
+            ((y / CELL).fract() - 0.5) * CELL,
+        );
+        let flip = (col as i64 + row as i64).rem_euclid(2) == 1;
+        let a: f64 = if flip { 0.7 } else { -0.7 };
+        let (sa, ca) = (dmath::sin(a), dmath::cos(a));
+        let clip = |gx: f64, gy: f64| {
+            let (u, v) = (gx * ca + gy * sa, -gx * sa + gy * ca);
+            wire(u, if flip { -v } else { v })
+        };
+        let d = clip(gx, gy);
+        if d < 2.6 {
+            // lit from above: the wire's upper side catches the light
+            return if clip(gx - 1.2, gy - 1.6) < clip(gx + 1.2, gy + 1.6) {
+                (0.82, 0.0)
+            } else {
+                (1.0, 0.24)
+            };
+        }
+        // its shadow on the paper, and the paper's rules
+        if clip(gx - 3.0, gy - 5.0) < 2.8 {
+            return (0.84, 0.0);
+        }
+        if (y / 24.0).fract() < 0.07 {
+            (0.95, 0.0)
+        } else {
+            (1.0, 0.0)
+        }
+    });
+}
+
 /// TARGET DUMMY (a developer fighter): rows of small bullseyes, each ring alternately lit and shaded.
 pub fn target_dummy(base: &mut RgbF) {
     shade(base, |x, y, _| {

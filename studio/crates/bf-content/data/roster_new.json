@@ -874,6 +874,22 @@
    "pp": "BASS RECORDER",
    "register": [53, 77],
    "idiom": "lead"
+  },
+  {
+   "name": "CONTRA-ALTO CLARINET",
+   "color": [255, 208, 244],
+   "dark": [140, 84, 128],
+   "corner": "blue",
+   "view": [12, 12, 0],
+   "weapon": {"kind": "paperclips", "style": "paperclips", "name": "SEE ATTACHED"},
+   "abilities": {
+    "unlock1": {"name": "TAKE A NUMBER", "kind": "take_a_number", "every_bars": 5},
+    "unlock2": {"name": "PULLED INTO A MEETING", "kind": "magnet", "every_bars": 6},
+    "low": {"name": "NO PAPERCLIPS", "kind": "shredder"}
+   },
+   "pp": "CONTRA-ALTO CLARINET",
+   "register": [30, 64],
+   "idiom": "slap"
   }
  ]
 }
