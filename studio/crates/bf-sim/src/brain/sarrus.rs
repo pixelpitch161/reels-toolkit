@@ -75,6 +75,8 @@ const FLICK: f64 = 0.62;
 /// The spin, beats after the bite: when the tail lands, when it has come all the way round.
 const SWAT: f64 = 1.0;
 const ROUND: f64 = 1.85;
+/// How fast it goes after an enemy its tail would not reach, while it spins (units a second).
+const HIPS: f64 = 2.6;
 /// A bite that misses an enemy this near that has slipped behind it: the tail comes round for them this soon.
 const BEHIND: f64 = 2.2;
 const BACK_AT: f64 = 0.6;
@@ -317,6 +319,8 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
     }
     let s = &f.brain.sarrus[k];
     let mine = match ab.kind {
+        // it only comes alive once
+        AbilityKind::Meteor if s.alive => return true,
         AbilityKind::Meteor => true,
         AbilityKind::Hatchling | AbilityKind::Amber => {
             if f.t < s.t_done + APART * f.rules.beat {
@@ -389,7 +393,9 @@ fn ready(f: &mut Fight, k: usize) {
     s.ready = true;
     s.bones = BONES;
     s.hp = hp;
-    s.planned = -1;
+    // its first stride lands on beat 1, its first bite on beat 3
+    s.planned = 0;
+    s.bar = 1;
     s.t_rope = f64::NEG_INFINITY;
     s.t_off = f64::NEG_INFINITY;
     s.t_slam = f64::NEG_INFINITY;
@@ -874,6 +880,10 @@ fn act(f: &mut Fight, k: usize, dt: f64) {
                 let least = if whip { 0.1 } else { 0.5 };
                 let want = clamp(to, least * dmath::PI, 1.35 * dmath::PI);
                 phi += clamp(want - phi, -6.0 * dt, 6.0 * dt);
+                // it swings its hips after an enemy that is getting out of reach
+                let short = d - (ROOT + BONE * f.brain.sarrus[k].bones as f64 + radius(f, o) - 0.1);
+                let step = clamp(short, 0.0, HIPS * dt);
+                f.balls[k].p = inside(f, geom::add(me, geom::scale(unit(q), step)), 0.65);
             } else if !hit {
                 hit = true;
                 let n = f.brain.sarrus[k].bones;

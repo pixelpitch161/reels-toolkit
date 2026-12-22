@@ -160,7 +160,7 @@ pub(super) fn word(c: (f64, f64), s: &str, sc: i32, top: Rgb, low: Rgb, slant: f
     for (i, ch) in s.chars().enumerate() {
         let Some(g) = font::glyph(ch) else { continue };
         // each letter hops a little off the line
-        let hop = if i % 2 == 0 { -0.6 } else { 0.6 } * f64::from(sc);
+        let hop = if i % 2 == 0 { -0.5 } else { 0.5 };
         for (gy, row) in g.iter().enumerate() {
             for (gx, on) in row.iter().enumerate() {
                 if *on {
@@ -200,7 +200,7 @@ pub(super) fn slam(c: (f64, f64), s: &str, sc: i32, top: Rgb, low: Rgb, t: f64, 
     let fits = (6 * s.chars().count() as i32 - 1) * (sc + 1) < 340;
     let big = if a < 0.05 && fits { sc + 1 } else { sc };
     let up = 5.0 * ease(a / life);
-    let cv = word((c.0, c.1 - up), s, big, top, low, 0.35);
+    let cv = word((c.0, c.1 - up), s, big, top, low, 0.2);
     let gone = ((a - 0.75 * life) / (0.25 * life)).clamp(0.0, 1.0);
     Some(Prop {
         cv,

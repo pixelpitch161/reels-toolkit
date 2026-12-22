@@ -16,7 +16,7 @@ use super::canvas::{Canvas, Rgb};
 use super::poses as ps;
 use super::props::{Prop, dog_bone, ease, floor_disc, lerp, lerp2, puff, rig_scale, rnd, screen, seed, slam, vfx};
 use super::rig::{self, Built, IDLE, OUT, Part, Pose, Stand};
-use super::track::{W2, drawn};
+use super::track::{D, U, W2, drawn};
 
 /// The eggshell: lit, shade, its speckles.
 const SHELL: [Rgb; 3] = [[250, 246, 220], [206, 198, 160], [92, 134, 0]];
@@ -25,6 +25,8 @@ const SIZE: [f64; 3] = [0.58, 0.66, 0.72];
 /// Seconds it tumbles when it is thrown off, and beats until the egg is out.
 const TUMBLE: f64 = 0.34;
 const LAID: f64 = 0.55;
+/// Seconds after the K.O. scene starts that the winner lays its last egg, and that it hatches.
+pub(super) const LAST: [f64; 2] = [1.0, 2.6];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
@@ -36,6 +38,8 @@ enum Kind {
     Off,
     /// Into its parent's ribs.
     In,
+    /// Beside its parent, which has won.
+    Cheer,
 }
 
 /// A stretch of its life: from `from` to `to`, `t0` to `t1`.
@@ -62,8 +66,10 @@ pub(super) struct Hatch {
     /// Its nips, and the POP: when, where.
     nips: Vec<f64>,
     pop: Option<(f64, W2)>,
-    /// Whether its parent was alive when it was laid.
+    /// Whether it hatches alive: its parent was when it was laid.
     green: bool,
+    /// Laid after its parent has won: this one stays.
+    last: bool,
 }
 
 /// Reads fighter `k`'s eggs.
@@ -87,6 +93,7 @@ pub(super) fn read(p: &PictureCtx, k: usize) -> Vec<Hatch> {
                 nips: Vec::new(),
                 pop: None,
                 green,
+                last: false,
             });
             continue;
         }
@@ -122,6 +129,33 @@ pub(super) fn read(p: &PictureCtx, k: usize) -> Vec<Hatch> {
             "sx_pop" => h.pop = Some((t, [e.f(3), e.f(4)])),
             _ => {}
         }
+    }
+    let (t0, crack) = (p.t_hs + LAST[0], p.t_hs + LAST[1]);
+    if k == p.win && crack + 2.0 < p.show.grid.t_glide {
+        // it has won: one more egg, in front of its feet, and what comes out of it is alive
+        let me = p.fighter(k, crack).p;
+        let at = |right: f64, near: f64| -> W2 { std::array::from_fn(|i| me[i] + U[i] * right + D[i] * near) };
+        let egg = at(0.95, 1.0);
+        out.push(Hatch {
+            at: egg,
+            t0,
+            crack,
+            n: SIZE.len() - 1,
+            beat: p.show.grid.beat,
+            segs: vec![Seg {
+                kind: Kind::Cheer,
+                from: egg,
+                to: at(1.45, 0.8),
+                t0: crack,
+                t1: crack + 0.3,
+                home: false,
+                bone: false,
+            }],
+            nips: Vec::new(),
+            pop: None,
+            green: true,
+            last: true,
+        });
     }
     out
 }
@@ -210,7 +244,7 @@ impl Hatch {
 
     /// Whether it is over and drawn no more.
     fn gone(&self, t: f64, t_hs: f64) -> bool {
-        t < self.t0 || t >= t_hs + 1.2 || self.seg(t).is_some_and(|s| s.kind == Kind::In && t >= s.t1)
+        t < self.t0 || !self.last && t >= t_hs + 1.2 || self.seg(t).is_some_and(|s| s.kind == Kind::In && t >= s.t1)
     }
 
     /// Where it stands at `t` and how high it is off the floor, with the enemy at `foe` and its parent at `me`.
@@ -220,6 +254,16 @@ impl Hatch {
         Some(match s.kind {
             Kind::Run => (lerp2(s.from, s.to, u), 0.16 * dmath::sin(PI * u)),
             Kind::Trip => (s.from, 0.0),
+            // out it jumps, and on the spot on every beat
+            Kind::Cheer => {
+                let b = (t / self.beat).rem_euclid(1.0);
+                let hop = if u < 1.0 {
+                    0.7 * u * (1.0 - u) * 4.0
+                } else {
+                    0.30 * 4.0 * b * (1.0 - b)
+                };
+                (lerp2(s.from, s.to, u), hop)
+            }
             Kind::Leap => {
                 let gap = [foe[0] - s.from[0], foe[1] - s.from[1]];
                 let l = (gap[0] * gap[0] + gap[1] * gap[1]).sqrt().max(1e-6);
@@ -390,6 +434,20 @@ impl Hatch {
                 let down = ease(u / 0.18) * (1.0 - ease((u - 0.72) / 0.28));
                 st.pose = IDLE.to(&ps::CHIN, down);
             }
+            Kind::Cheer => {
+                yaw = 0.35;
+                legs(&mut st, 1.6, yaw, 0.0);
+                // its first ROAR, and one on every other beat
+                let b = ((t - s.t0) / self.beat).rem_euclid(2.0);
+                let call = ease(b / 0.2) * (1.0 - ease((b - 0.7) / 0.4));
+                let arms = dmath::sin(ph * TAU * 2.0);
+                let calm = Pose {
+                    arm: [20.0 + 60.0 * arms, 60.0],
+                    tail: [10.0, 4.0, 14.0 * dmath::sin(ph * TAU), 4.0],
+                    ..IDLE
+                };
+                st.pose = calm.to(&ps::ROAR, call);
+            }
             Kind::Leap => {
                 yaw = toward(s.from, foe);
                 legs(&mut st, 0.8, yaw, 0.3);
@@ -408,7 +466,7 @@ impl Hatch {
                 };
                 yaw = side_on(drawn(dmath::atan2(-a[1], -a[0])));
                 rim = Some(screen(cam, [foe[0] + a[0] * 0.92, foe[1] + a[1] * 0.92], R + them.lift));
-                let near = a[0] * super::track::D[0] + a[1] * super::track::D[1] >= -0.15;
+                let near = a[0] * D[0] + a[1] * D[1] >= -0.15;
                 z = vfx::at(cam, foe[0], foe[1], them.paint_h.unwrap_or(R + them.lift)).z
                     + if near { -0.12 } else { 0.12 };
                 let bit = self.nips.iter().rev().find(|x| **x <= t).map_or(9.0, |x| t - x);

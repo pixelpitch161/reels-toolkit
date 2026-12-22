@@ -737,14 +737,14 @@ pub fn sarrusophone(base: &mut RgbF) {
     }
     /// How far `q` is outside a print that points along +x.
     fn print(q: (f64, f64)) -> f64 {
-        let heel = stroke(q, (-13.0, 0.0), (-3.0, 0.0), 5.0, 6.5);
-        let toes = [(23.0, 0.0), (15.0, 15.5), (15.0, -15.5)]
+        let heel = stroke(q, (-15.0, 0.0), (-3.0, 0.0), 7.0, 8.5);
+        let toes = [(26.0, 0.0), (17.0, 18.0), (17.0, -18.0)]
             .into_iter()
-            .map(|to| stroke(q, (-2.0, to.1 * 0.18), to, 5.0, 1.0));
+            .map(|to| stroke(q, (-1.0, to.1 * 0.22), to, 7.0, 2.2));
         toes.fold(heel, f64::min)
     }
-    const STEP: f64 = 64.0;
-    const ROW: f64 = 104.0;
+    const STEP: f64 = 70.0;
+    const ROW: f64 = 116.0;
     // the way they walk: up to the right
     let (c, sn) = (dmath::cos(-0.42), dmath::sin(-0.42));
     shade(base, |x, y, _| {
@@ -759,11 +759,11 @@ pub fn sarrusophone(base: &mut RgbF) {
         );
         let d = print(q);
         if d < 0.0 {
-            return if d > -1.6 { (0.70, 0.0) } else { (0.80, 0.0) };
+            return if d > -1.8 { (0.52, 0.0) } else { (0.66, 0.0) };
         }
         // the light catches the lower right lip of the hollow
-        if print((q.0 - 1.7, q.1 - 1.7)) < 0.0 {
-            return (1.0, 0.24);
+        if print((q.0 - 1.9, q.1 - 1.9)) < 0.0 {
+            return (1.0, 0.30);
         }
         // a bone in the rock between two rows, every third step
         if (step as i64 + 2 * row as i64).rem_euclid(3) == 0 {

@@ -28,7 +28,7 @@ const RUN: f64 = 5.2;
 const PAT: f64 = 0.25;
 /// How long it lies when it falls over (beats), and after how many steps it does.
 const TRIP: f64 = 0.75;
-const TRIP_AT: usize = 5;
+const TRIP_AT: usize = 3;
 /// How near it must be to jump (to the enemy's rim), and the beats the jump takes.
 const LEAP: f64 = 1.1;
 const LEAP_BEATS: f64 = 0.5;

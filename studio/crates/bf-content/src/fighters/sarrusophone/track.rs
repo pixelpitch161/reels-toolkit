@@ -489,7 +489,11 @@ impl Script {
         s.keys.retain(|q| q.t < p.t_ko);
         if k == p.win {
             s.key(p.t_ko + 0.02, 0.3, IDLE, Ease::Both);
-            let mut t = p.t_hs + 0.35;
+            // it lays one more egg (`super::hatch`), and roars again when what is in it does
+            let egg = p.t_hs + super::hatch::LAST[0];
+            s.key(egg + 0.02, 0.18, ps::SQUAT, Ease::Both);
+            s.key(egg + 0.55, 0.2, IDLE, Ease::Snap);
+            let mut t = p.t_hs + 3.4;
             while t + 1.7 < g.t_glide {
                 s.key(t, 0.25, ps::GULP, Ease::Out);
                 s.key(t + 0.3, 0.16, ps::ROAR, Ease::Snap);
@@ -754,11 +758,7 @@ impl Track {
                 let ago = (j as f64 * 0.022 * HZ).round() as usize;
                 yaws[i.saturating_sub(ago)] + PI
             });
-            let bite = within(&s.bites, t).map_or(0.0, |(t0, t1)| {
-                let hit = t1.min(t0 + 0.2);
-                let _ = hit;
-                Ease::Both.at((t - t0) / 0.07)
-            });
+            let bite = within(&s.bites, t).map_or(0.0, |(t0, _)| Ease::Both.at((t - t0) / 0.07));
             let hurt = s.hurts.iter().rev().find(|h| h.0 <= t).map_or(0.0, |h| {
                 let a = t - h.0;
                 if a < 0.05 { 0.75 } else { 0.0 }

@@ -20,6 +20,8 @@ use bf_sound::synth;
 use bf_sound::traits::{Bed, Played, Sound};
 use bf_sound::voice::engine2::play::{Bend, Play, Swell, Technique};
 
+use super::hatch::LAST;
+
 /// The name the part's errors carry.
 const H: &str = "SARRUSOPHONE";
 /// The lowest root of its stomps, and the root its bones ring from.
@@ -600,6 +602,23 @@ impl Sound for SarrusophoneSound {
                     say(mix, x, t, 0.36);
                 }
                 _ => {}
+            }
+        }
+        let (t0, crack) = (ctx.show.t_hs + LAST[0], ctx.show.t_hs + LAST[1]);
+        if ctx.show.win == k && crack + 2.0 < ctx.show.grid.t_glide {
+            // it has won, and lays one more egg: this one ROARS as well as it can
+            let pop = slide(260.0, 620.0, 0.12, |u| (1.0 - u) * synth::clip(u * 30.0, 0.0, 1.0));
+            fx(mix, pop, t0 + 0.3, 0.12, pan);
+            for dt in [0.9, 0.62, 0.42, 0.28, 0.18, 0.1] {
+                fx(mix, clack(1700.0, 0.03), crack - dt, 0.05, pan);
+            }
+            fx(mix, synth::hat(0.08, true), crack, 0.08, pan);
+            fx(mix, clack(2100.0, 0.06), crack, 0.09, pan);
+            for (dt, g) in [(0.1, 0.12), (2.0 * beat, 0.08)] {
+                let cry = slide(1150.0, 640.0, 0.42, |u| {
+                    synth::clip(u * 12.0, 0.0, 1.0) * (1.0 - u) * (0.7 + 0.3 * dmath::sin(u * 95.0))
+                });
+                fx(mix, cry, crack + dt, g, pan);
             }
         }
         Ok(())
