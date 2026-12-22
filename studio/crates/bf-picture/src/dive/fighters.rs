@@ -670,7 +670,7 @@ impl Fighters {
         let (mut white, mut sq, mut red) = (0.0f64, 1.0, 0.0f64);
         for h in self.hits.iter().filter(|h| h.who == f) {
             white = white.max(flash(t, h.t, 0.24));
-            sq *= 1.0 - 0.16 * flash(t, h.t, 0.3);
+            sq *= 1.0 - SQUASH * flash(t, h.t, 0.3);
             if h.friendly {
                 let k = flash(t, h.t, 0.6);
                 // it blinks as it fades
@@ -683,12 +683,12 @@ impl Fighters {
             }
         }
         for &(_, s) in self.strikes.iter().filter(|s| s.0 == f) {
-            sq *= 1.0 + 0.12 * flash(t, s, 0.3);
+            sq *= 1.0 + 0.08 * flash(t, s, 0.3);
         }
         for &(_, b) in self.bonks.iter().filter(|b| b.0 == f) {
-            sq *= 1.0 - 0.2 * flash(t, b, 0.3);
+            sq *= 1.0 - SQUASH * flash(t, b, 0.3);
         }
-        (white, sq, red)
+        (white, sq.clamp(1.0 - SQUASH, 1.0 + SQUASH), red)
     }
 
     /// Whether the fighters stand on the stage at `t` ([`Fighters::show_between`]).
@@ -706,9 +706,31 @@ impl Fighters {
         Some((seg(t, w.t0, w.t1), flash(t, w.t1, 0.25)))
     }
 
-    /// Every fighter on the stage at `t` as the look kit draws it: who, and its ball. The mover glows as it winds up; a
-    /// fighter just pushed flashes and squashes.
-    pub fn balls(&self, t: f64) -> Vec<(usize, Ball)> {
+    /// Whether fighter `f` is in the core flash of a push: the first [`CORE`] seconds of the video's own time `now` after
+    /// it (the picture's time `t` stands still in the hit stop).
+    fn core_flash(&self, f: usize, t: f64, now: f64) -> bool {
+        self.hits
+            .iter()
+            .any(|h| h.who == f && t >= h.t && now >= h.t && now < h.t + CORE)
+    }
+
+    /// Every push that lands on a fighter: who, when, and whether its own side pushed it.
+    #[cfg(test)]
+    pub(super) fn hit_times(&self) -> Vec<(usize, f64, bool)> {
+        self.hits.iter().map(|h| (h.who, h.t, h.friendly)).collect()
+    }
+
+    /// How hot fighter `f`'s rim burns at `t`, 0 to 1: white as it is pushed and as it strikes, warming through its
+    /// wind-up. Only the rim: the ball in it keeps its colour and its instrument.
+    pub(super) fn heat(&self, f: usize, t: f64) -> f64 {
+        let wound = self.windup(f, t).map_or(0.0, |(u, flash)| (0.5 * u * u).max(flash));
+        self.fx(f, t).0.max(wound)
+    }
+
+    /// Every fighter on the stage at `t` as the look kit draws it: who, and its ball. The mover glows a little as it
+    /// winds up; a fighter just pushed squashes, and flashes for [`CORE`] seconds of the video's own time `now`. The
+    /// white of both is round the ball ([`Fighters::heat`]).
+    pub fn balls(&self, t: f64, now: f64) -> Vec<(usize, Ball)> {
         let mut out = Vec::new();
         for f in (0..self.segs.len()).filter(|_| self.on_stage(t)) {
             let Some(p) = self.pose(f, t) else { continue };
@@ -722,12 +744,15 @@ impl Fighters {
             if squash != 1.0 {
                 ball.squash = Some((1.0 + (1.0 - squash) * 0.6, squash));
             }
+            // the kit's glow lies over the whole ball: past about 0.3 it bleaches it
             let wound = self
                 .windup(f, t)
-                .map_or(0.0, |(u, flash)| (0.25 + 0.6 * u * u).max(flash));
-            ball.glow = wound.max(0.9 * white);
-            if white > 0.0 {
-                ball.tint = Some([1.0 + 0.35 * white; 3]);
+                .map_or(0.0, |(u, flash)| (0.10 + 0.16 * u * u).max(0.26 * flash));
+            ball.glow = wound.max(0.2 * white);
+            if self.core_flash(f, t, now) {
+                (ball.glow, ball.tint) = (0.35, Some([1.28; 3]));
+            } else if white > 0.0 {
+                ball.tint = Some([1.0 + (TINT - 1.0) * white; 3]);
             }
             ball.contact = p.fall.is_none();
             out.push((f, ball));
@@ -736,8 +761,8 @@ impl Fighters {
     }
 
     /// The rings under the fighters on the stage's `sheet` at `t`, each glowing in its side's colour (`rings`, by
-    /// fighter) over a dark mark; the mover's is brighter, edged in white and fills round as it winds up; a teammate
-    /// pushed by its own side blinks its ring red (CO2).
+    /// fighter) over a dark mark; the mover's fills up round to full brightness as it winds up, inside a thin white edge;
+    /// a teammate pushed by its own side blinks its ring red (CO2).
     pub fn draw_rings(&self, sheet: &mut Sheet, t: f64, rings: &[V3]) {
         for f in (0..self.segs.len()).filter(|_| self.on_stage(t)) {
             let Some(p) = self.pose(f, t).filter(|p| p.fall.is_none() && p.lift >= 0.0) else {
@@ -761,6 +786,12 @@ impl Fighters {
     }
 }
 
+/// How far a hit flattens a ball and a strike stretches it, at most: past this a ball is an egg.
+const SQUASH: f64 = 0.10;
+/// How long a pushed ball flashes to its core, seconds of the video: two frames at 30 a second.
+const CORE: f64 = 2.0 / 30.0 - 1e-6;
+/// The tint of a pushed ball after its core flash, at its strongest.
+const TINT: f64 = 1.15;
 /// The steps a ball's turn is drawn in, degrees: each is a picture the kit keeps.
 const ROLL_STEP: f64 = 6.0;
 /// A fighter's ring on the floor, in ball radii: from where to where it glows. It ends inside the fighter's own square
@@ -773,40 +804,40 @@ pub(super) fn ring_mid() -> f64 {
     (RING.0 + RING.1) / 2.0
 }
 
+/// The mover's thin white edge, in ball radii: round its band, which ends where the edge starts.
+const EDGE: (f64, f64) = (1.13, 1.17);
+
 /// One fighter's ring round floor point `at` in colour `col`, `on` strong; `windup` its wind-up and its strike's flash.
+/// The band is the side's colour all round, always: a wind-up shows as the band's brightness filling round.
 fn ring(sheet: &mut Sheet, at: (f64, f64), col: V3, on: f64, windup: Option<(f64, f64)>) {
     let r = Geo::BALL_R;
-    let (mid, wide) = (r * (RING.0 + RING.1) / 2.0, r * (RING.1 - RING.0));
     // on coloured boards its own colour reads only deeper than it is
     let low = 0.5 * col[0].min(col[1]).min(col[2]);
     let top = col[0].max(col[1]).max(col[2]).max(1.0);
     let col = col.map(|c| (c - low) * top / (top - low));
     let dark = [16.0, 11.0, 24.0];
-    // the dark mark under the ball and the band's dark outline: the ring reads on any light
+    let outer = if windup.is_some() { EDGE.0 } else { RING.1 };
+    let (mid, wide) = (r * (RING.0 + outer) / 2.0, r * (outer - RING.0));
+    let (all_mid, all_wide) = (r * (RING.0 + RING.1) / 2.0, r * (RING.1 - RING.0));
+    // the dark mark under the ball and the band's dark outline: the ring reads on any light, also on a strike's
     let mut paint = sheet.paint();
     paint.disc(at, r * 1.02, dark, 0.45 * on);
-    paint.ring(at, mid, wide + 3.0, dark, 0.85 * on);
-    paint.ring(at, mid, wide, col.map(|c| c * 0.06), on);
-    let k = if windup.is_some() { 0.6 } else { 0.9 };
+    paint.ring(at, all_mid, all_wide + 3.0, dark, 0.85 * on);
+    paint.ring(at, all_mid, all_wide, col.map(|c| c * 0.06), on);
+    sheet.unlit_ring(at, all_mid, all_wide + 1.0, 0.95 * on);
+    let k = if windup.is_some() { 0.58 } else { 0.9 };
     let mut light = sheet.light();
     light.ring(at, mid, wide, col, k * on);
     // the light it throws on the boards round it
-    light.ring(at, mid, wide + 22.0, col, 0.07 * on);
+    light.ring(at, all_mid, all_wide + 22.0, col, 0.07 * on);
     if let Some((u, flash)) = windup {
         let white = [255.0; 3];
-        light.ring(at, r * RING.1 - 0.5, 2.8, white, 0.9 * on);
+        light.ring(at, r * (EDGE.0 + EDGE.1) / 2.0, r * (EDGE.1 - EDGE.0), white, 0.85 * on);
         let top = -dmath::PI / 2.0;
-        light.arc(
-            at,
-            mid,
-            wide,
-            top,
-            top + dmath::TAU * u,
-            mix(col, white, 0.2),
-            0.45 * on,
-        );
+        light.arc(at, mid, wide, top, top + dmath::TAU * u, col, 0.4 * on);
         if flash > 0.0 {
-            light.ring(at, mid + 26.0 * (1.0 - flash), 9.0, mix(col, white, 0.5), flash * on);
+            let out = r * EDGE.1 + 26.0 * (1.0 - flash);
+            light.ring(at, out, 5.0, mix(col, white, 0.6), flash * on);
         }
     }
 }
@@ -1014,6 +1045,61 @@ pub(super) mod tests {
                 hand_turn(2, 0, 0, vec![push(2, (1, 3), (1, 4))], &[]),
             ],
         )
+    }
+
+    /// Two fighters on squares side by side, the mover's ring with its white edge among them: on the stage's sheet the
+    /// line between the squares takes no more of their light than the faint glow they throw.
+    #[test]
+    fn neighbours_rings_never_touch() {
+        assert!(RING.1.max(EDGE.1) * Geo::BALL_R <= Geo::SQ / 2.0);
+        let geo = Geo::new(5);
+        let red = [255.0, 40.0, 40.0];
+        for windup in [None, Some((0.9, 0.0))] {
+            for (c, r) in [(3.0, 2.0), (2.0, 3.0)] {
+                let mut sheet = Sheet::boards(&geo);
+                ring(&mut sheet, geo.tc(2.0, 2.0), red, 1.0, windup);
+                ring(&mut sheet, geo.tc(c, r), red, 1.0, None);
+                for k in 0..100 {
+                    let along = 200.0 + f64::from(k) + 0.5;
+                    let p = if c > r { (300.0, along) } else { (along, 300.0) };
+                    let lit = sheet.light_at(p, 1.0)[0];
+                    assert!(lit <= 45.0, "{windup:?}: light {lit} between the squares at {p:?}");
+                }
+            }
+        }
+    }
+
+    /// A pushed ball's flash: at most two frames to the core, then its tint and squash stay small.
+    #[test]
+    fn a_hits_flash_is_short_and_its_squash_small() {
+        let mut seen = 0;
+        for m in matches() {
+            let fs = Fighters::new(m, &Geo::new(m.stage));
+            for h in &fs.hits {
+                let mut core = 0;
+                for f in 0..12 {
+                    let now = ((h.t * 30.0).ceil() + f64::from(f)) / 30.0;
+                    let t = super::super::picture_time(m, now);
+                    let Some((_, ball)) = fs.balls(t, now).into_iter().find(|b| b.0 == h.who) else {
+                        continue;
+                    };
+                    let tint = ball.tint.map_or(1.0, |t| t[0]);
+                    // (a push after another in the same turn has its own core)
+                    let first = fs
+                        .hits
+                        .iter()
+                        .filter(|o| o.who == h.who && (o.t - h.t).abs() < 0.5)
+                        .count()
+                        == 1;
+                    core += u32::from(tint > TINT && first);
+                    let (sx, sy) = ball.squash.unwrap_or((1.0, 1.0));
+                    assert!((0.88 - 1e-9..=1.12 + 1e-9).contains(&sx) && (0.88 - 1e-9..=1.12 + 1e-9).contains(&sy));
+                    seen += 1;
+                }
+                assert!(core <= 2, "{core} frames of core flash");
+            }
+        }
+        assert!(seen > 100);
     }
 
     /// CO2: a teammate pushed by its own side blinks its ring red; an enemy pushed does not.

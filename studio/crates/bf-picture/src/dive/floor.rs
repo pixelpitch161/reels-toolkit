@@ -366,10 +366,7 @@ impl FloorMarks {
             crack(sheet, s.sq, seg(t, s.t0, s.t0 + 0.25), late, shake, kept);
             danger(sheet, s.sq, [true; 4], (0.30 + 0.70 * late * pulse(t, 3.2)) * kept);
         }
-        let open: Vec<Sq> = (self.holes.iter())
-            .filter(|s| t >= s.t0 && t < s.t1)
-            .map(|s| s.sq)
-            .collect();
+        let open: Vec<Sq> = self.open(t).collect();
         for s in self.holes.iter().filter(|s| t >= s.t0 && t < s.t1) {
             let deeper = open.contains(&Sq::new(s.sq.c, s.sq.r - 1));
             hole(sheet, s.sq, ease_out(seg(t, s.t0, s.t0 + 0.18)), deeper, kept);
@@ -416,6 +413,11 @@ impl FloorMarks {
     /// The middle of square `q`.
     fn mid(&self, q: Sq) -> (f64, f64) {
         self.geo.tc(f64::from(q.c), f64::from(q.r))
+    }
+
+    /// The squares that are open at `t`: nothing lies on them.
+    pub(super) fn open(&self, t: f64) -> impl Iterator<Item = Sq> + '_ {
+        self.holes.iter().filter(move |s| t >= s.t0 && t < s.t1).map(|s| s.sq)
     }
 
     /// How close cracked square `s` is to giving way at `t`, 0 to 1.
@@ -550,7 +552,9 @@ impl FloorMarks {
             })
             .chain([at(reach + 2.0, 23.0), at(reach + 2.0, -23.0)])
             .collect();
-        pen.poly(&nick, [10.0, 8.0, 14.0], a);
+        // (it takes the strip's light with it)
+        sheet.own().poly(&nick, [10.0, 8.0, 14.0], a);
+        let mut pen = sheet.paint();
         for q in nick.windows(2).take(8) {
             pen.line(q[0], q[1], 1.8, SCRATCH, 0.6 * a);
         }
@@ -1132,10 +1136,10 @@ fn hole(sheet: &mut Sheet, q: Sq, u: f64, deeper: bool, a: f64) {
     };
     let outer = mouth(-2.5);
     // the splintered edge round it, then the dark
+    sheet.own().poly(&outer, [6.0, 4.0, 11.0], a);
     let mut pen = sheet.paint();
     pen.poly(&outer, [152.0, 134.0, 164.0], 0.95 * a);
-    let open = mouth(1.0);
-    pen.poly(&open, [6.0, 4.0, 11.0], a);
+    pen.poly(&mouth(1.0), [6.0, 4.0, 11.0], a);
     if a > 0.5 {
         sheet.gloss(&outer, 0.0, 32.0);
     }

@@ -25,6 +25,8 @@ const PLANK: f64 = 25.0;
 /// The rim's light strip and the hazard stripe inside it: how wide each is, floor units.
 pub(super) const RIM: f64 = 5.0;
 const HAZARD: f64 = 9.0;
+/// How far in from an open edge the bare boards start.
+pub(super) const EDGE: f64 = RIM + HAZARD;
 /// How much of its colour a shape drawn on the sheet itself gives off as light, and how much stays to be lit.
 const OWN: (f64, f64) = (0.72, 0.4);
 /// The gloss layer's exponents are held in steps of this.
@@ -50,9 +52,18 @@ impl Sheet {
             light: Img::new(side, side, 3),
             gloss: Img::filled(side, side, &[46, 11]),
         };
+        // the planks' tones even out over each square, so only its own shade tells it from its neighbours
+        let (n, sq) = (usize::from(geo.n), Geo::SQ as usize);
+        let mut mean = vec![0.0; n * n];
+        for y in (0..side).step_by(4) {
+            for x in (0..side).step_by(4) {
+                mean[y / sq * n + x / sq] += tone(x as f64 + 0.5, y as f64 + 0.5) * 16.0 / (Geo::SQ * Geo::SQ);
+            }
+        }
         for y in 0..side {
             for x in 0..side {
-                let col = board(geo, x as f64 + 0.5, y as f64 + 0.5);
+                let even = 1.0 / mean[y / sq * n + x / sq];
+                let col = board(geo, x as f64 + 0.5, y as f64 + 0.5, even);
                 sheet.alb.px_mut(x, y).copy_from_slice(&col.map(|c| c as u8));
             }
         }
@@ -142,6 +153,13 @@ impl Sheet {
         Pen::light(&mut self.light, v)
     }
 
+    /// Takes away `k` (0 to 1) of the floor's own light on the ring of radius `r`, `w` wide, round floor point `at`: what
+    /// is lit there next shows in its own colour.
+    pub fn unlit_ring(&mut self, at: (f64, f64), r: f64, w: f64, k: f64) {
+        let v = self.page();
+        Pen::new(&mut self.light, v).ring(at, r, w, [0.0; 3], k);
+    }
+
     /// A pen whose shapes show in their own colour under any light: each covers what is there and gives off most of
     /// its colour as light; what it adds as light is added to the light.
     pub fn own(&mut self) -> Pen<'_> {
@@ -173,23 +191,35 @@ impl Sheet {
     /// Puts the band from `r0` to `r1` out round floor point `at` back as `from` has it: a fighter's ring lies there, and
     /// what a strike painted over it is taken off before the ring is drawn.
     pub(super) fn put_back(&mut self, from: &Sheet, at: (f64, f64), r0: f64, r1: f64) {
-        let (w, h) = (self.alb.w, self.alb.h);
-        let span = |c: f64, n: usize| {
-            let (a, b) = ((c - r1).floor().max(0.0), (c + r1).ceil().min(n as f64));
-            a as usize..(b.max(a)) as usize
-        };
-        for y in span(at.1, h) {
-            for x in span(at.0, w) {
-                let (dx, dy) = (x as f64 + 0.5 - at.0, y as f64 + 0.5 - at.1);
-                let d = dx * dx + dy * dy;
-                if d < r0 * r0 || d > r1 * r1 {
-                    continue;
+        self.copy(from, (at.0 - r1, at.1 - r1), (at.0 + r1, at.1 + r1), |x, y| {
+            let (dx, dy) = (x - at.0, y - at.1);
+            (r0 * r0..=r1 * r1).contains(&(dx * dx + dy * dy))
+        });
+    }
+
+    /// Puts the floor square whose corner is `(x, y)` back as `from` has it: nothing lies on a hole.
+    pub(super) fn put_back_square(&mut self, from: &Sheet, (x, y): (f64, f64)) {
+        self.copy(from, (x, y), (x + Geo::SQ, y + Geo::SQ), |_, _| true);
+    }
+
+    /// Copies the texels of `from` between the floor points `a` and `b` whose middles `which` takes.
+    fn copy(&mut self, from: &Sheet, a: (f64, f64), b: (f64, f64), which: impl Fn(f64, f64) -> bool) {
+        let to = |v: f64, n: usize| v.clamp(0.0, n as f64) as usize;
+        for y in to(a.1.floor(), self.alb.h)..to(b.1.ceil(), self.alb.h) {
+            for x in to(a.0.floor(), self.alb.w)..to(b.0.ceil(), self.alb.w) {
+                if which(x as f64 + 0.5, y as f64 + 0.5) {
+                    self.alb.px_mut(x, y).copy_from_slice(from.alb.px(x, y));
+                    self.light.px_mut(x, y).copy_from_slice(from.light.px(x, y));
+                    self.gloss.px_mut(x, y).copy_from_slice(from.gloss.px(x, y));
                 }
-                self.alb.px_mut(x, y).copy_from_slice(from.alb.px(x, y));
-                self.light.px_mut(x, y).copy_from_slice(from.light.px(x, y));
-                self.gloss.px_mut(x, y).copy_from_slice(from.gloss.px(x, y));
             }
         }
+    }
+
+    /// The mean light round floor point `p`, over a box `d` wide.
+    #[cfg(test)]
+    pub(super) fn light_at(&self, p: (f64, f64), d: f64) -> V3 {
+        self.mean(p.0, p.1, d, d).1
     }
 
     /// Lays the sheet on the stage's surface: each screen pixel takes the mean of the texels under it.
@@ -262,23 +292,33 @@ impl Surface for Sheet {
     }
 }
 
-/// The boards' colour at floor point `(x, y)`: planks running across, each its own tone, a grain along them, two
-/// screws at each joint, worn patches, every other square lighter, the edge squares a little warmer.
-fn board(geo: &Geo, x: f64, y: f64) -> V3 {
+/// The boards' brightness at floor point `(x, y)`: planks running across, each its own tone, a grain along them, worn
+/// patches.
+fn tone(x: f64, y: f64) -> f64 {
+    let plank = (y / PLANK).floor();
+    let in_plank = y - plank * PLANK;
+    let piece = ((x + 170.0 * rnd(7, plank as u64)) / 230.0).floor();
+    let tone = 0.94 + 0.12 * rnd(plank as u64 * 31 + 5, piece as u64);
+    let grain = 1.0
+        + 0.035 * dmath::sin(x * 0.045 + plank * 2.1 + 1.5 * dmath::sin(in_plank * 0.55 + piece))
+        + 0.02 * dmath::sin(in_plank * 1.9 + plank);
+    let worn = 0.05 * dmath::sin(x * 0.017 + 1.3 * dmath::sin(y * 0.011)) * dmath::sin(y * 0.021 + 0.8);
+    tone * (grain + worn)
+}
+
+/// The boards' colour at floor point `(x, y)`: the planks' [`tone`] times `even`, two screws at each joint, every other
+/// square lighter, the edge squares a little warmer.
+fn board(geo: &Geo, x: f64, y: f64, even: f64) -> V3 {
     let plank = (y / PLANK).floor();
     let in_plank = y - plank * PLANK;
     // each plank is cut to lengths, its joints out of step with its neighbours'
     let shift = 170.0 * rnd(7, plank as u64);
     let piece = ((x + shift) / 230.0).floor();
     let in_piece = x + shift - piece * 230.0;
-    let tone = 0.93 + 0.14 * rnd(plank as u64 * 31 + 5, piece as u64);
-    let grain = 1.0
-        + 0.035 * dmath::sin(x * 0.045 + plank * 2.1 + 1.5 * dmath::sin(in_plank * 0.55 + piece))
-        + 0.02 * dmath::sin(in_plank * 1.9 + plank);
-    let worn = 0.05 * dmath::sin(x * 0.017 + 1.3 * dmath::sin(y * 0.011)) * dmath::sin(y * 0.021 + 0.8);
     let (c, r) = ((x / Geo::SQ).floor(), (y / Geo::SQ).floor());
     let lighter = if (c + r) as i64 % 2 == 0 { 1.06 } else { 0.94 };
-    let mut col = BOARD.map(|v| v * tone * (grain + worn) * lighter);
+    let tone = tone(x, y) * even;
+    let mut col = BOARD.map(|v| v * tone * lighter);
     if in_plank < 1.0 || in_piece < 1.0 {
         col = mix(col, SEAM, 0.75);
     }

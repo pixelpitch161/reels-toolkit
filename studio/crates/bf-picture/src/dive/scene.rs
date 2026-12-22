@@ -6,8 +6,9 @@ use super::fx::Struck;
 use super::led::Led;
 use super::sheet::Sheet;
 use super::show::ShowNow;
-use crate::boxlook::{DrawnBall, Hooks, Item, Rig, SurfaceOut, SurfacePx, View};
+use crate::boxlook::{Ball, DrawnBall, Hooks, Item, Rig, SurfaceOut, SurfacePx, View};
 use crate::img::Img;
+use crate::look::Pic;
 use crate::raster::Frame;
 use bf_core::dmath;
 
@@ -49,6 +50,10 @@ pub struct Scene<'a> {
     pub hands: Vec<((f64, f64, f64), f64)>,
     /// What the strikes show off the boards.
     pub struck: &'a Struck,
+    /// The frame's balls, the fighters on the stage first.
+    pub balls: &'a [Ball],
+    /// How hot each of the fighters' rims burns, 0 to 1 ([`super::fighters::Fighters::heat`]).
+    pub heat: Vec<f64>,
 }
 
 /// The keys of the strikes' shapes in the painter, from here up.
@@ -101,12 +106,71 @@ impl Hooks for Scene<'_> {
         }
     }
 
-    fn glows(&self, fr: &mut Frame, view: &View, _drawn: &[DrawnBall]) {
-        self.place.glows(fr, view, &self.now.show, self.now.pulse());
+    fn over_world(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, view: &View, drawn: &[DrawnBall]) {
+        for (d, k) in self.hot(drawn) {
+            hot_rim(arr, depth, view, &self.balls[d.k], d, k);
+        }
+    }
+
+    fn glows(&self, fr: &mut Frame, view: &View, drawn: &[DrawnBall]) {
+        // the hot rims' light, outside the balls: small glows round the rim, none over the middle
+        for (d, k) in self.hot(drawn) {
+            let (rx, ry) = pressed(&self.balls[d.k], d.rp);
+            for i in 0..12 {
+                let a = dmath::TAU * f64::from(i) / 12.0;
+                let (x, y) = (d.s.0 + 1.05 * rx * dmath::cos(a), d.s.1 + 1.05 * ry * dmath::sin(a));
+                fr.glow(x, y, 0.42 * d.rp, [255.0, 232.0, 206.0], 0.24 * k);
+            }
+        }
+        self.place.glows(fr, view, self.now.pulse());
         self.struck.draw_glows(fr, view);
     }
 
     fn air(&self, img: &mut Img<f64>, view: &View) {
         self.place.air(img, view, &self.now.show, self.now.t);
+    }
+
+    fn after_grade(&self, img: &mut Pic, _view: &View, _drawn: &[DrawnBall]) {
+        self.place.lift(img);
+    }
+}
+
+impl Scene<'_> {
+    /// The drawn balls whose rims are hot, and how hot.
+    fn hot<'b>(&'b self, drawn: &'b [DrawnBall]) -> impl Iterator<Item = (&'b DrawnBall, f64)> + 'b {
+        drawn
+            .iter()
+            .filter_map(|d| self.heat.get(d.k).map(|&k| (d, k)))
+            .filter(|&(_, k)| k > 0.02)
+    }
+}
+
+/// A ball's radii across and down on the screen, squashed as it is.
+fn pressed(ball: &Ball, rp: f64) -> (f64, f64) {
+    let (sx, sy) = ball.squash.unwrap_or((1.0, 1.0));
+    (rp * sx, rp * sy)
+}
+
+/// A white-hot rim on `ball`, drawn as `d`, `k` hot (0 to 1): only its outline, where nothing stands before it.
+fn hot_rim(arr: &mut Img<f32>, depth: &Img<f32>, view: &View, ball: &Ball, d: &DrawnBall, k: f64) {
+    let (rx, ry) = pressed(ball, d.rp);
+    let own = view.depth(ball.at.0, ball.at.1, ball.at.2) as f32;
+    let span = |c: f64, r: f64, n: usize| {
+        let to = |v: f64| v.clamp(0.0, n as f64) as usize;
+        to(c - r - 2.0)..to(c + r + 3.0)
+    };
+    for y in span(d.s.1, ry, arr.h) {
+        for x in span(d.s.0, rx, arr.w) {
+            let (dx, dy) = ((x as f64 + 0.5 - d.s.0) / rx, (y as f64 + 0.5 - d.s.1) / ry);
+            // how far inside the outline, pixels
+            let deep = (1.0 - (dx * dx + dy * dy).sqrt()) * d.rp;
+            if !(0.0..2.4).contains(&deep) || depth.px(x, y)[0] != own {
+                continue;
+            }
+            let a = (k * if deep < 1.4 { 1.0 } else { 0.55 }) as f32;
+            for (o, v) in arr.px_mut(x, y).iter_mut().zip([255.0, 250.0, 238.0]) {
+                *o += (v - *o) * a;
+            }
+        }
     }
 }
