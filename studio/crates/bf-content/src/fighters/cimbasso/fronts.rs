@@ -217,7 +217,7 @@ impl Fronts {
         let near = w.blow.map_or(0.0, |b| ((t - b.0) / self.beat).clamp(0.0, 1.0));
         let dark = 1.0 - up * (0.42 + 0.2 * near);
         let e = across(u);
-        for j in 0..ic.len() {
+        for (j, light) in ic.iter_mut().enumerate() {
             let r = [c.sxp[j] - base[0], c.szp[j] - base[1]];
             let q = [r[0] * e[0] + r[1] * e[1], r[0] * u[0] + r[1] * u[1]];
             if q[0].abs() > k.half + 0.4 || q[1] < -0.1 || q[1] > k.tall + 0.15 {
@@ -228,11 +228,11 @@ impl Fronts {
             if d < 0.0 {
                 // (the one safe place: lit by `paint`)
                 let k = 1.0 + 0.5 * up;
-                for v in &mut ic[j] {
+                for v in light {
                     *v *= k;
                 }
             } else if w.house().front.at(q[0], q[1])[3] != 0 {
-                for v in &mut ic[j] {
+                for v in light {
                     *v *= dark;
                 }
             }

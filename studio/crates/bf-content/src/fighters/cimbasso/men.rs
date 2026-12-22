@@ -125,8 +125,8 @@ impl Cel {
                 if f64::from(fr.dep.data[i]) < z - 0.3 {
                     continue;
                 }
-                for c in 0..3 {
-                    fr.pil.data[i * 3 + c] = (f64::from(q[c]) * shade).clamp(0.0, 255.0) as u8;
+                for (out, c) in fr.pil.data[i * 3..i * 3 + 3].iter_mut().zip(q) {
+                    *out = (f64::from(c) * shade).clamp(0.0, 255.0) as u8;
                 }
                 fr.dep.data[i] = z as f32;
             }

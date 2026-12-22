@@ -720,6 +720,46 @@ then given its roster place; it has one form, everything it does is its brain fi
   SAX, BASS DRUM, CLARINET, CONTRABASS, FLUTE, HORN, PICCOLO, SNARE DRUM and VIOLIN beat it every time.
 - **The Classic sound lock** gained BASS TRUMPET v VOICE (the Bass Trumpet's partner moved from the PIANO to it).
 
+### The Cimbasso, a fighter born reworked (Dec 22)
+
+One of the ten fighters the owner asked for on Dec 22 with no pick rounds: its world and moves were chosen by its own
+brainstorm (five pitchers, two critics), written down in `2026-12-22-cimbasso-fighter-design.md`. The Cimbasso lives in
+two places, the opera pit and the film studio, so what it throws is **scenery**: painted house fronts that fall on the
+enemy, and whoever stands where the open window lands is safe. It has one form, everything it does is its brain file.
+
+- **The engine** is `bf-sim/src/brain/cimbasso.rs` with `cimbasso/glass.rs`, `doors.rs` and `house.rs` (tests in
+  `cimbasso/tests.rs`). HOUSE DOWN: a front comes up with a clack on the second or fourth beat, the Cimbasso drives it
+  ahead of itself, blows, and it lands a beat later on the strong beat: wood hits and throws, the window spares (its
+  shutters clap instead). An enemy that slips in close, on its own side of the front, gets the oldest gag there is: it
+  breathes IN and the house comes down over both of them, the window round the Cimbasso (`Front::back`). Every fourth
+  front hangs half way until a second note, about one in five is lined up to spare, a hard knock topples one the wrong
+  way (never two running), and every hit builds a taller house: cottage, town house, saloon, tenement, castle, palace.
+  MIND THE GLASS (two stagehands carry a pane across, the enemy goes through it into the ropes and back through the
+  second), WRONG DOOR (five doors: batted in at one, out at another, three times, then the last door falls on it) and
+  FULL HOUSE (under 250 HP: an opera house goes up storey by storey behind the far ropes and comes down over the whole
+  ring; the Cimbasso holds the one lit square). The specials go one at a time and a front that only stands folds away
+  for them. Its roster kinds (`falling_set`, `mind_glass`, `wrong_door`, `full_house`) carry only names; every number is
+  a constant in the brain files, and the picture and the sound work from its own events (`cs_*`, `cg_*`, `cd_*`,
+  `ch_*`, listed at the top of each file).
+- **The picture** is `bf-content/src/fighters/cimbasso/`: `flat.rs` draws any painted board in space with thickness,
+  a front and a back, holes and planks that drop away; `art.rs` paints the six houses and their rooms, `fronts.rs`,
+  `glass.rs`, `doors.rs` and `theatre.rs` are the four moves, `men.rs` the stagehands, `bits.rs` chips and dust. The
+  numbers it shares with the engine are copied in `nums.rs` and held to it by `bf-harness`'s `cimbasso_numbers` test.
+  What lies past the ropes breaks off there, and the shadows have a lit edge so that they read on dark floors (Neon
+  Grid). Camera facts for scenery: a front that falls up the screen keeps its painted face, one that falls toward the
+  camera shows its back (so there is a room painted there), and nothing may fall straight sideways, where it is a line.
+- **The sound.** `sound.rs` and `noises.rs` (clack, creak, slam, glass, doors, applause); its instrument is `voice.rs`,
+  Ci1 on the brass engine with every technique, built without a listening round, for the owner's ear; `braaam.rs` is
+  the film-trailer note under the falls. Its Composer 2 sheet is in `composer2/idiom/brass.rs`.
+- **The model** (`scripts/models/cimbasso_model.py`, photos and notes in `reference/models/cimbasso/`) was made from
+  seven Commons photos.
+- **Balance.** Untuned it won 97%. Its hits are about an eighth weaker and it is frail, every hit on it counting 1.7
+  times (`FRAIL`). `ballfight pairs --only CIMBASSO --dmg 0.45 --seeds 12`: 60%, 2% without a K.O., the K.O. at 32 s
+  on average. Of its houses about 60% hit, 8% spare, 16% miss and 16% are knocked over the wrong way. BASS DRUM,
+  DRUMS, TUBA, TURNTABLES and VIOLIN beat it every time.
+- **The Classic sound lock** gained CIMBASSO v PIANO. Its line in `classic-windows.txt` is the Linux one until it has
+  been rendered on the PC. The other fighters of Dec 22 will move these pairs as they are merged.
+
 ### The French Horn, the fourth reworked fighter (Dec 9)
 
 Design and the owner's picks: `2026-12-09-horn-rework-design.md` (RA1 the flamethrower, RS1 the backdraft, RR2 the

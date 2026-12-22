@@ -313,7 +313,7 @@ impl Act {
         if t < t0 {
             return None;
         }
-        let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+        let side = if i.is_multiple_of(2) { -1.0 } else { 1.0 };
         let half = [PANE, PANE2][n] + 0.26;
         let q = self.spot(n, t, beat);
         let mut at = [q[0], q[1] + side * half];
@@ -368,13 +368,13 @@ impl Act {
             pose.hands = [(-9.0 + w, 46.0 - w), (9.0 + w, 46.0 + w)];
             pose.step = Some(t * 46.0);
             pose.scared = true;
-            pose.look = (if i % 2 == 0 { -1.0 } else { 1.0 }, 0.0);
+            pose.look = (if i.is_multiple_of(2) { -1.0 } else { 1.0 }, 0.0);
             pose.lean = 7.0 * pose.look.0;
             pose.cap = 5.0;
             return pose;
         }
         // his hands are on the edge of the glass
-        let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+        let side = if i.is_multiple_of(2) { -1.0 } else { 1.0 };
         let b = self.board(n, t, beat);
         let hold = |v: f64| {
             let w = b.at(side * [PANE, PANE2][n], v, 0.0);

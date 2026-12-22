@@ -188,13 +188,13 @@ impl Theatre {
         let dark = 0.44 - 0.16 * fall;
         let e = across(a.w);
         let art = &paint().front;
-        for j in 0..ic.len() {
+        for (j, light) in ic.iter_mut().enumerate() {
             let p = [c.sxp[j], c.szp[j]];
             let q = [p[0] * e[0] + p[1] * e[1], p[0] * a.w[0] + p[1] * a.w[1] - FOOT];
             if in_hole(q) || !shaded(art, q, up) {
                 continue;
             }
-            for v in &mut ic[j] {
+            for v in light {
                 *v *= dark;
             }
         }

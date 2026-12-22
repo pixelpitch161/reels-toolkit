@@ -177,12 +177,12 @@ impl Doors {
         let Some(a) = self.act(t) else {
             return;
         };
-        for i in 0..5 {
+        for (i, &door) in DOORS.iter().enumerate() {
             let k = a.light(i, t, self.beat);
             if k <= 0.0 {
                 continue;
             }
-            let p = at_ud(DOORS[i]);
+            let p = at_ud(door);
             let open = a.open(i, t, self.beat) / WIDE;
             // shut, a strip under the door; open, a long wedge
             let reach = 0.35 + 2.9 * open.clamp(0.0, 1.0);
@@ -203,7 +203,7 @@ impl Doors {
         let Some(a) = self.act(t) else {
             return;
         };
-        for i in 0..5 {
+        for (i, door) in DOORS.iter().enumerate() {
             let Some(tl) = a.lands(i) else {
                 continue;
             };
@@ -219,7 +219,7 @@ impl Doors {
                     _ => ((r(0) - 0.5) * 2.0 * HALF, TALL, 0.0, 1.0),
                 };
                 let go = 0.1 + 0.7 * ease_out(age / 0.5);
-                let q = [DOORS[i][0] + x + dx * go, DOORS[i][1] + y + dy * go];
+                let q = [door[0] + x + dx * go, door[1] + y + dy * go];
                 out.puff(
                     at_ud(q),
                     0.1 + 0.2 * age,

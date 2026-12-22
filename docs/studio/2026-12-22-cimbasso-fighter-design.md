@@ -41,6 +41,9 @@ tallest in turn. The window moves every bar (left, right, high, low). Every four
 night: the windows are lit. Knocked hard before it blows, the front falls the wrong way, over the cimbasso itself, which stands
 in the window: no hit, a turn lost.
 
+**Pulled over (added in the build).** An enemy that slips in on the cimbasso's own side of the front was safe there, and the fast ones lived
+there. Now the cimbasso breathes in and pulls the house down over both of them: it stands in the window, the enemy is under the wood.
+
 ### Level 2: MIND THE GLASS (9 beats)
 Two workmen in white carry a big pane of glass into the ring, exactly where they should not: behind the enemy. They stop. They look at
 the cimbasso. It charges, and the enemy goes through the glass (CRASH, big hard triangles; the men still hold their hands up). Two more come with a bigger
@@ -65,8 +68,8 @@ The note is the blow: a pedal BRAAAM with a wooden slam on it. Clack (up), creak
 technique in Play: tongued, legato leaps, sforzando, double tongue, flutter, half-valve smear, growl, mutes, pedal, BRAAAM.
 
 ## Balance and arenas
-Numbers are the brain's constants; aim 55 to 65 % against the roster. Fronts bring their own light and ink outline, so they read on every floor; the
-landing shadow is floor paint through the venue hooks. `ballfight arenas --roster --only CIMBASSO` and `every_arena` before the merge.
+Numbers are the brain's constants; aim 55 to 65 % against the roster. Built: 60 % (`ballfight pairs --only CIMBASSO --dmg 0.45 --seeds 12`). Fronts bring their own light and ink outline, so they read on every floor; the
+landing shadow is floor paint through the venue hooks. The shadow has a thin lit edge, so it reads on the dark floors too (Neon Grid). `ballfight arenas --roster --only CIMBASSO` and `every_arena` before the merge.
 
 ## Considered and dropped
 The evil eye (best single picture; no near miss, no visible push), the wooden storm (a marble run and a ship; a dash with a ladder under it), a horned bomb (too near

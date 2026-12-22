@@ -143,7 +143,7 @@ pub(super) fn house(kind: usize, hole: P2, night: bool) -> House {
             let a = -w + 0.42 + (2.0 * w - 0.84) * f64::from(i) / 4.0;
             let (hw, hh) = if kind == 4 { (0.14, 0.36) } else { (0.25, 0.36) };
             if clear(a - hw - 0.1, v - 0.1, a + hw + 0.1, v + 2.0 * hh + 0.1) && fits(kind, a, v + 2.0 * hh, w, h) {
-                let on = night && (i as usize + r + kind) % 3 != 0;
+                let on = night && !(i as usize + r + kind).is_multiple_of(3);
                 pane(&mut f, [a, v + hh], hw, hh, on, &d);
             }
         }
@@ -447,7 +447,7 @@ fn castle(f: &mut Art, w: f64, h: f64, d: &Dress) {
     while v < e - 0.6 {
         for i in 0..6 {
             if (r * 7 + i * 5) % 4 != 1 {
-                let a = -w + 0.12 + i as f64 * 0.66 + if r % 2 == 0 { 0.0 } else { 0.3 };
+                let a = -w + 0.12 + i as f64 * 0.66 + if r.is_multiple_of(2) { 0.0 } else { 0.3 };
                 if a + 0.5 < w - 0.05 {
                     f.rect(
                         a,
@@ -624,7 +624,11 @@ pub(super) fn ragged(th: f64, seed: u64) -> f64 {
     let r = |j: f64| {
         let j = j.rem_euclid(n) as u64;
         let k = ((j * 7 + seed * 13 + 3) % 10) as f64 / 10.0;
-        if j % 2 == 0 { 0.66 + 0.12 * k } else { 0.92 + 0.26 * k }
+        if j.is_multiple_of(2) {
+            0.66 + 0.12 * k
+        } else {
+            0.92 + 0.26 * k
+        }
     };
     r(i) + (r(i + 1.0) - r(i)) * u
 }

@@ -151,9 +151,9 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     if g.at < 2 {
         // the men follow the enemy; it cannot back through their glass
         let to = behind(q, lim);
-        for ax in 0..2 {
-            let step = SHUFFLE * dt;
-            g.pane[ax] += clamp(to[ax] - g.pane[ax], -step, step);
+        let step = SHUFFLE * dt;
+        for (at, to) in g.pane.iter_mut().zip(to) {
+            *at += clamp(to - *at, -step, step);
         }
         let r = radius(f, o);
         let blocked = q[0] > g.pane[0] - r && q[0] < g.pane[0] + r && (q[1] - g.pane[1]).abs() < PANE + 0.5 * r;
