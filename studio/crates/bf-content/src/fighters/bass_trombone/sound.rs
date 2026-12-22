@@ -1052,6 +1052,9 @@ impl BassTromboneSound {
     }
 }
 
+/// Seconds after the hit-stop that its own gravestone shuts on it when it has lost (the picture's: `finale.rs`).
+const LID: f64 = 0.95;
+
 impl Sound for BassTromboneSound {
     fn k(&self) -> usize {
         self.k
@@ -1102,7 +1105,7 @@ impl Sound for BassTromboneSound {
         Ok(())
     }
 
-    /// It tips over like its own gravestones: three notes down, each sliding into the next, and a slab. The band's
+    /// It drops into its own grave: three notes down, each sliding into the next, and the slab that shuts it ([`LID`]). The band's
     /// silences are cut in first (every part has played by now).
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
         self.hush(ctx, mix);
@@ -1117,8 +1120,8 @@ impl Sound for BassTromboneSound {
             let x = self.horn(ctx, &play)?;
             mix.place(&bus, &Sig::Mono(x), t0 + 0.17 * j as f64, 0.26, pan);
         }
-        mix.place("fx", &Sig::Mono(slab(1.2, 41)), t0 + 0.5, 0.45, pan);
-        mix.place("fx", &Sig::Mono(debris(0.5, 10, 43)), t0 + 0.54, 0.12, pan);
+        mix.place("fx", &Sig::Mono(slab(1.2, 41)), t0 + LID, 0.45, pan);
+        mix.place("fx", &Sig::Mono(debris(0.5, 10, 43)), t0 + LID + 0.04, 0.12, pan);
         Ok(())
     }
 

@@ -102,7 +102,7 @@ impl Giant {
     }
 
     /// Where its hand hangs when it does nothing.
-    fn rest(&self) -> V3 {
+    pub fn rest(&self) -> V3 {
         self.pose().world(REST)
     }
 

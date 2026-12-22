@@ -100,6 +100,8 @@ pub struct Stone {
     /// Whether it is the big one, with the carving, and how it lies: 0 upright, 1 flat.
     pub big: bool,
     pub flat: f64,
+    /// Whether there are words over its carving.
+    pub words: bool,
 }
 
 /// Reads one event of the fighter's into the rows.
@@ -373,6 +375,7 @@ impl Row {
                 seed: (self.t0 * 1000.0) as u64 + i as u64 * 7,
                 big,
                 flat,
+                words: false,
             });
         }
         out
@@ -421,19 +424,67 @@ impl Row {
         let flash = self.set.map_or(0.0, |s| {
             if t < s.t { 0.0 } else { 1.0 - part(s.t, s.t + 0.2, t) }
         });
+        let grave = Grave {
+            at,
+            way,
+            w,
+            h,
+            sunk,
+            snap,
+            flash,
+            k,
+        };
+        let sdf = grave.paint(col, c, foe);
+        // the floor cracks round a grave that has shut on somebody
+        if let Some(f) = self.fall.filter(|f| f.how != 0 && t >= f.t) {
+            let a = (1.0 - part(f.t + 1.2 * self.beat, f.t + 2.2 * self.beat, t)) * 0.75;
+            let far = 0.75 * part(f.t, f.t + 0.06, t);
+            cracks(col, c, at, &sdf, far, a, (self.t0 * 977.0) as u64);
+        }
+    }
+}
+
+/// A grave on the floor: its middle, the way its stone falls, its size, how much of it is a hole and not a mark, how
+/// much too big it is, how bright it flashes, and how much of it shows.
+#[derive(Clone, Copy, Debug)]
+pub struct Grave {
+    pub at: W2,
+    pub way: W2,
+    pub w: f64,
+    pub h: f64,
+    pub sunk: f64,
+    pub snap: f64,
+    pub flash: f64,
+    pub k: f64,
+}
+
+impl Grave {
+    /// Painted onto the lit canvas, its edge in `foe`; how far a point is from that edge (from its middle, below zero
+    /// inside).
+    pub fn paint(self, col: &mut [V3], c: &CanvasCtx<'_>, foe: V3) -> impl Fn(W2) -> f64 + use<> {
+        let Grave {
+            at,
+            way,
+            w,
+            h,
+            sunk,
+            snap,
+            flash,
+            k,
+        } = self;
         let (hl, hw) = (0.5 * h + GAP + snap, 0.5 * w + 0.07 + snap);
         let side = [-way[1], way[0]];
         let reach = (hl * hl + hw * hw).sqrt() + 0.4;
         // where a point at the grave's bottom shows: moved up the screen
         let up = [-SLOPE * DEEP / std::f64::consts::SQRT_2; 2];
-        let sdf = |q: W2| {
+        let sdf = move |q: W2| {
             let (a, b) = (
                 (q[0] * way[0] + q[1] * way[1]).abs() - (hl - 0.16),
                 (q[0] * side[0] + q[1] * side[1]).abs() - (hw - 0.16),
             );
             (a.max(0.0) * a.max(0.0) + b.max(0.0) * b.max(0.0)).sqrt() + a.max(b).min(0.0) - 0.16
         };
-        let run = t * 1.6;
+        let run = c.t * 1.6;
         for j in 0..c.sxp.len() {
             let q = [c.sxp[j] - at[0], c.szp[j] - at[1]];
             if q[0].abs() > reach || q[1].abs() > reach {
@@ -475,17 +526,12 @@ impl Row {
                 *v = mix(*v, foe, burst * k);
             }
         }
-        // the floor cracks round a grave that has shut on somebody
-        if let Some(f) = self.fall.filter(|f| f.how != 0 && t >= f.t) {
-            let a = (1.0 - part(f.t + 1.2 * self.beat, f.t + 2.2 * self.beat, t)) * 0.75;
-            let far = 0.75 * part(f.t, f.t + 0.06, t);
-            cracks(col, c, at, &sdf, far, a, (self.t0 * 977.0) as u64);
-        }
+        sdf
     }
 }
 
 /// Dark cracks running out of an edge (`sdf` the distance from it) round `at`, `far` long.
-fn cracks(col: &mut [V3], c: &CanvasCtx<'_>, at: W2, sdf: &dyn Fn(W2) -> f64, far: f64, a: f64, seed: u64) {
+pub fn cracks(col: &mut [V3], c: &CanvasCtx<'_>, at: W2, sdf: &dyn Fn(W2) -> f64, far: f64, a: f64, seed: u64) {
     if a <= 0.01 || far <= 0.02 {
         return;
     }
@@ -541,8 +587,11 @@ impl Stone {
         let ahead = v3::cross(level, [0.0, 1.0, 0.0]);
         let own = |d: V3| [-v3::dot(d, level), v3::dot(d, ahead)];
         let (r, u) = (own(right), own(up));
-        let size = 0.43 * w.min(h);
-        let mid = 0.5 * h;
+        let (size, mid) = if self.words {
+            (0.36 * w.min(h), 0.4 * h)
+        } else {
+            (0.43 * w.min(h), 0.5 * h)
+        };
         Solid::new(
             faces,
             self.pose,

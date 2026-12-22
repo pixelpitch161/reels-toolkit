@@ -16,6 +16,7 @@ use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
 use bf_picture::scene::to_world;
 
+use super::finale::End;
 use super::laugh::{self, GROUND};
 use super::monument;
 use super::portrait::Portrait;
@@ -29,6 +30,8 @@ use super::wreath;
 /// Seconds after the K.O. that all its stone goes back into the ground.
 const REST: f64 = 0.9;
 
+/// Its own instrument on its own gravestone: its dark shade, so that it reads on the marble.
+const BURIED: V3 = [104.0, 150.0, 146.0];
 /// The low special's name.
 const LAST_LAUGH: &str = "LAST LAUGH!";
 
@@ -49,8 +52,11 @@ pub struct BassTromboneLook {
     laughs: Vec<laugh::Run>,
     /// When a drum of its own ran into it, and where.
     pardons: Vec<(f64, W2)>,
-    /// The enemy, as it is carved.
+    /// The enemy, as it is carved, and the fighter itself on its own gravestone.
     portrait: OnceLock<Portrait>,
+    own: OnceLock<Portrait>,
+    /// How the fight ends.
+    end: Option<End>,
 }
 
 /// What a painter item of its is.
@@ -63,6 +69,8 @@ enum Item {
     Drum(usize),
     /// The giant's arm.
     Arm(laugh::Giant),
+    /// The gravestone at the fight's end.
+    Last(Stone),
 }
 
 /// Across the screen, left to right, on the floor.
@@ -101,7 +109,8 @@ impl BassTromboneLook {
         let rows = self.now(t).map(|r| r.marble(t));
         let towers = self.towers.iter().map(|r| r.marble(t));
         let laughs = self.laughs.iter().map(|r| r.marble(t));
-        rows.chain(towers).chain(laughs).fold(0.0, f64::max)
+        let last = self.end.iter().map(|e| e.marble(t));
+        rows.chain(towers).chain(laughs).chain(last).fold(0.0, f64::max)
     }
 
     /// How much of the enemy is marble at `t`.
@@ -115,6 +124,26 @@ impl BassTromboneLook {
 }
 
 impl Look for BassTromboneLook {
+    /// Its own panel on the VS card ([`crate::fighters::shared::panels::bass_trombone`]).
+    fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
+        crate::fighters::shared::panels::bass_trombone(base);
+    }
+
+    /// On the bold card its gravestones fall like dominoes and get up again (24 pictures, 1.6 s round).
+    fn title_pattern_frames(&self) -> usize {
+        24
+    }
+
+    fn title_pattern_frame(
+        &self,
+        base: &mut bf_picture::img::RgbF,
+        _card: &bf_picture::title::layout::Layout,
+        i: usize,
+        n: usize,
+    ) {
+        crate::fighters::shared::panels::bass_trombone_falling(base, i, n);
+    }
+
     fn setup(&mut self, p: &PictureCtx, k: usize) {
         self.setup_as(p, k, &p.cfg[k]);
     }
@@ -133,6 +162,7 @@ impl Look for BassTromboneLook {
                 self.pardons.push((e.t, p.run.p(p.sim_i(e.t), k)));
             }
         }
+        self.end = Some(End::of(p, k));
         for r in &mut self.rows {
             r.slide(p, k);
         }
@@ -141,8 +171,28 @@ impl Look for BassTromboneLook {
         }
     }
 
+    /// It does not shatter: it is buried ([`super::finale`]).
+    fn shatters(&self) -> bool {
+        false
+    }
+
+    /// Its shatter parts, which nothing draws: chips of its marble.
+    fn shards(&self) -> Vec<String> {
+        vec!["chip".to_string(); 12]
+    }
+
+    /// Its HP number is not drawn while it is in its grave.
+    fn hides_hp(&self, _p: &PictureCtx, kk: usize, t: f64) -> bool {
+        kk == self.k && self.end.as_ref().is_some_and(|e| e.buried(t))
+    }
+
     fn state(&self, _p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
         if phase != Phase::Fight {
+            if kk == self.k
+                && let Some(end) = &self.end
+            {
+                end.falls(st, t);
+            }
             return;
         }
         if kk != self.k {
@@ -237,7 +287,7 @@ impl Look for BassTromboneLook {
 
     fn fx_setup(&self, p: &PictureCtx, fx: &mut Fx) {
         let mut ring = |t: f64, at: W2, r: f64, n: usize, hard: f64, only: Option<f64>| {
-            if t > p.t_ko + 0.05 {
+            if t > p.t_ko + 0.05 && t < p.t_hs {
                 return;
             }
             for i in 0..n {
@@ -285,6 +335,10 @@ impl Look for BassTromboneLook {
         for (t, at) in self.skyline.sprouts() {
             ring(t, at, 0.1, 2, 0.4, None);
         }
+        if let Some(end) = &self.end {
+            let (t, at) = end.thump();
+            ring(t, at, 0.95, 16, 1.2, None);
+        }
         for (t, at) in self.drums.iter().filter_map(monument::Loose::crumbles) {
             ring(t, at, 0.3, 6, 0.8, None);
         }
@@ -330,6 +384,9 @@ impl Look for BassTromboneLook {
         for r in &self.laughs {
             r.paint(col, c, self.foe_at(p, c.t), self.foe(p), self.t_end(p));
         }
+        if let Some(end) = &self.end {
+            end.paint(col, c, p.col[self.k], self.foe(p));
+        }
     }
 
     fn bold_banner_wait(&self, _p: &PictureCtx, name: &str) -> f64 {
@@ -363,8 +420,9 @@ impl Look for BassTromboneLook {
 
     fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         let (t, end, foe) = (f.t, self.t_end(p), self.foe(p));
-        for r in self.laughs.iter().filter(|r| r.shows(t, end)) {
-            let g = r.giant(t, self.foe_at(p, t), end);
+        let last = self.end.as_ref().and_then(|e| e.giant(t));
+        let laughs = self.laughs.iter().filter(|r| r.shows(t, end));
+        for g in laughs.map(|r| r.giant(t, self.foe_at(p, t), end)).chain(last) {
             if let Some(cut) = g.body(foe).cut(f.cam) {
                 cut.behind(arr, f.cam, 1.0, GROUND);
             }
@@ -395,6 +453,14 @@ impl Look for BassTromboneLook {
             let g = r.giant(f.t, self.foe_at(p, f.t), end);
             out.push((g.arm_depth(f.cam), Box::new(Item::Arm(g))));
         }
+        if let Some(end) = &self.end {
+            if let Some(g) = end.giant(f.t) {
+                out.push((g.arm_depth(f.cam), Box::new(Item::Arm(g))));
+            }
+            if let Some(s) = end.stone(f.t) {
+                out.push((s.depth(f.cam), Box::new(Item::Last(s))));
+            }
+        }
         for (i, r) in self.wreaths.iter().enumerate() {
             if r.shows(f.t) && !r.on_front_post(f.t) {
                 if let Some((_, at, y)) = r.block(f.t, self.foe_at(p, f.t), LIT, end) {
@@ -424,6 +490,16 @@ impl Look for BassTromboneLook {
                 None => return,
             },
             Some(Item::Arm(g)) => g.arm(),
+            Some(Item::Last(s)) => {
+                let pic = if p.win == self.k {
+                    (self.portrait(p), foe)
+                } else {
+                    (self.own.get_or_init(|| Portrait::of(p, self.k)), BURIED)
+                };
+                let mut b = Block::new();
+                b.add(s.solid(Some(pic)));
+                b
+            }
             None => return,
         };
         if let Some(cut) = block.cut(f.cam) {
@@ -457,6 +533,9 @@ impl Look for BassTromboneLook {
                     say(arr, "HA", (s.0 - 14.0 + 28.0 * i, s.1 - 4.0 * i), 2, self.foe(p), 1.0 - part(0.5, 0.68, v));
                 }
             }
+        }
+        if let Some(end) = &self.end {
+            end.words(arr, f.cam, f.t);
         }
         for &(t, at) in self.pardons.iter().filter(|x| (0.0..0.9).contains(&(f.t - x.0))) {
             let u = f.t - t;
