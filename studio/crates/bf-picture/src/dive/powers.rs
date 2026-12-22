@@ -493,6 +493,14 @@ pub struct Play {
     pub reach_hint: f64,
 }
 
+impl Play {
+    /// When the last of it is gone: a bar after its one, or after its last push where that comes later.
+    fn over(&self) -> f64 {
+        let last = self.strikes.last().map_or(self.t_one, |s| s.t);
+        (self.t_one + 4.0 * self.beat).max(last + 1.6)
+    }
+}
+
 /// A sticky popping: when, on whom (where it stood, the way it goes), and whose sticky.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Pop {
@@ -808,7 +816,7 @@ impl Powers {
             .collect();
         let mut fx = Fx::new(sheet, &self.geo, clear);
         for p in &self.plays {
-            if t < p.t_start || t > p.t_one + 4.0 * p.beat {
+            if t < p.t_start || t > p.over() {
                 continue;
             }
             for s in &p.strikes {
@@ -983,6 +991,7 @@ pub(super) fn links(s: &Strike) -> Vec<Sq> {
 mod tests {
     use super::*;
     use crate::dive::fx::{dist, lerp};
+    use crate::dive::shapes::{GOING, lead};
     use crate::dive::tests::{cracking, every_kit, flat_powers, lit, matches};
     use bf_stagedive::kit::KITS;
 
@@ -1038,11 +1047,11 @@ mod tests {
         }
     }
 
-    /// Two strikes of one play never have their tools out at once: the first one's goes as the second winds up, and each
-    /// has its moment after it lands (review R3, I1).
+    /// Two strikes of one play never have their tools out at once: the first one's shrinks away as the second winds up, and
+    /// each has its moment after it lands (review R3, I1).
     #[test]
     fn one_tool_at_a_time() {
-        let (mut pairs, mut both_seen) = (0, 0);
+        let (mut pairs, mut both_seen, mut shrinking) = (0, 0, 0);
         for m in every_kit().iter().chain(matches()).chain([cracking()]) {
             let geo = Geo::new(m.stage);
             let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
@@ -1069,10 +1078,17 @@ mod tests {
                 for w in p.strikes.windows(2) {
                     pairs += 1;
                     let mut seen = [false; 2];
+                    // (from when on the first one's shrinks, and by when it is gone)
+                    let next = p.look.map_or(w[1].t, |l| w[0].next_winds_up(lead(l.motif)));
                     for i in 0..40 {
                         let t = lerp(w[0].t - 0.2, w[1].t + 0.2, f64::from(i) / 39.0);
                         let now = [tools(p, &w[0], t), tools(p, &w[1], t)];
-                        assert!(now[0] == 0 || now[1] == 0, "{:?} at {t:.2}: {now:?} tools", p.look);
+                        assert!(
+                            now[0] == 0 || now[1] == 0 || t < next + GOING,
+                            "{:?} at {t:.2}: {now:?} tools",
+                            p.look
+                        );
+                        shrinking += usize::from(now[0] > 0 && (next + 0.02..next + 0.08).contains(&t));
                         seen = [seen[0] || now[0] > 0, seen[1] || now[1] > 0];
                     }
                     both_seen += usize::from(seen == [true; 2]);
@@ -1080,6 +1096,7 @@ mod tests {
             }
         }
         assert!(pairs > 20 && both_seen > 5, "{both_seen} of {pairs} pairs show both");
+        assert!(shrinking > 5, "{shrinking} tools seen on their way out");
     }
 
     /// Strike `k` of the play `p` alone, its special's gather included, drawn at `t`: how much of it shows.

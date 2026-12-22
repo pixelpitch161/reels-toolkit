@@ -499,7 +499,7 @@ fn rod(s: &mut impl Surface, pts: &[(f64, f64)], r: (f64, f64), a: f64) {
         for i in 0..steps {
             let (u0, u1) = (f64::from(i) / f64::from(steps), f64::from(i + 1) / f64::from(steps));
             let mid = r.0 + (r.1 - r.0) * (j as f64 + (u0 + u1) / 2.0) / n;
-            px::line(s, along(q[0], q[1], u0), along(q[0], q[1], u1), 2.0 * mid, INK, a);
+            runs::line(s, along(q[0], q[1], u0), along(q[0], q[1], u1), 2.0 * mid, INK, a);
         }
     }
 }
@@ -585,7 +585,7 @@ fn cast(shade: &mut Shade, form: &Form) {
         match form {
             Form::Poly(_) if grown > 0.0 => {
                 for (p, q) in pts.iter().zip(pts.iter().cycle().skip(1)) {
-                    px::line(shade, *p, *q, 2.0 * grown, INK, a);
+                    runs::line(shade, *p, *q, 2.0 * grown, INK, a);
                 }
             }
             Form::Poly(_) => runs::poly(shade, &pts, INK, a),
@@ -746,7 +746,7 @@ fn star(img: &mut Lay, c: (f64, f64), r: f64, col: V3, u: f64, seed: u64) {
         let (r0, r1) = (r * grow * (0.55 + 0.45 * u), r * grow * long * 1.25);
         if r1 > r0 {
             let at = |r: f64| (c.0 + dmath::cos(a) * r, c.1 + dmath::sin(a) * r);
-            px::line(img, at(r0), at(r1), 1.0, mix(col, WHITE, 0.6), 1.0);
+            runs::line(img, at(r0), at(r1), 1.0, mix(col, WHITE, 0.6), 1.0);
         }
     }
     if u < 0.72 {

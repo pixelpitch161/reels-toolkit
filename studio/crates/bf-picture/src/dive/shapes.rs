@@ -6,7 +6,7 @@
 use bf_core::dmath;
 use bf_stagedive::kit::Shape;
 
-use super::fx::{Fx, MID, Place, Tool, WHITE, eo, polar, seg, up};
+use super::fx::{Fx, MID, Place, Tool, WHITE, ei, eo, polar, seg, up};
 use super::pen::{INK, mix};
 use super::powers::{Look, Motif, Play, Pop, Scene, Strike, hex};
 use super::push::touch;
@@ -132,6 +132,9 @@ pub(super) fn lead(motif: Motif) -> f64 {
     }
 }
 
+/// How long a strike's tool takes to go once the play's next one winds up, seconds.
+pub(super) const GOING: f64 = 0.12;
+
 /// One strike of a fighter's own power in its own look, its lead-in ([`lead`]) starting no earlier than the mover
 /// came onto the square it strikes from ([`Strike::tool_age`]).
 pub(super) fn draw_strike(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f64) {
@@ -142,8 +145,10 @@ pub(super) fn draw_strike(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f
     if !(-0.9..1.3).contains(&age) {
         return;
     }
-    // (two strikes' tools never stand in one another: this one's goes as the next one's comes; light and dust live on)
-    fx.solid = t < s.next_winds_up(lead(look.motif));
+    // (two strikes' tools never stand in one another: this one's shrinks away as the next one's comes; light and dust
+    // live on)
+    let next = s.next_winds_up(lead(look.motif));
+    fx.solid = 1.0 - ei(seg(t, next, next + GOING));
     match look.motif.shape() {
         Shape::Shove => lines::shove(fx, scene, p, s, look, age, t),
         Shape::Stomp => rounds::stomp(fx, scene, p, s, look, age, t),
@@ -160,5 +165,5 @@ pub(super) fn draw_strike(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f
         Shape::Slick => lines::surf(fx, scene, p, s, look, age),
         Shape::Sticky => rounds::sticky(fx, scene, s, look, age, t),
     }
-    fx.solid = true;
+    fx.solid = 1.0;
 }

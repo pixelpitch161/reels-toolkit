@@ -10,7 +10,7 @@ use super::fx::{DUST, Fx, MID, Place, Tool, WHITE, bump, ei, eo, lerp, polar, se
 use super::lines::{fire, room};
 use super::pen::{INK, hex, mix};
 use super::powers::{Play, Scene, Strike, main_dir};
-use super::skin::{Skin, vivid};
+use super::skin::{Laid, Skin};
 use super::sweeps::{Tones, file, surge, tones};
 use crate::bold::px::rnd;
 use crate::camera::V3;
@@ -151,24 +151,23 @@ pub(super) fn wave(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, name: &str,
         return;
     }
     let w = &Wave::new(scene, p, s, age, t);
-    let kit = p.look.map_or(own, |l| vivid(l.col));
     let first = fx.out.air.len();
     match name {
         "PICCOLO" => curtain(fx, w),
         "COMPANY FRONT" => company(fx, w),
         "FLASHOVER" => flashover(fx, w),
         "88 KEYS" => keys(fx, w),
-        "STADIUM ECHO" => echo(fx, w, kit),
-        "ILL WIND" => gale(fx, w, kit),
+        "STADIUM ECHO" => echo(fx, w, own),
+        "ILL WIND" => gale(fx, w, own),
         "RIVER OF TUONELA" => river(fx, w),
         "BAG BURST" => bag_burst(fx, w),
-        "SCREECH" => screech(fx, w, kit),
+        "SCREECH" => screech(fx, w, own),
         "THE ELEPHANT" => elephant(fx, w),
         "47 STRINGS" => harp(fx, w),
-        "UKE-NADO" => spouts(fx, w, kit),
+        "UKE-NADO" => spouts(fx, w, own),
         "BIG STRUM" => strum(fx, w),
         "DRUM ROLL" => drum_roll(fx, w),
-        "WHITE NOISE" => noise(fx, w, kit),
+        "WHITE NOISE" => noise(fx, w, own),
         _ => water(fx, w, &tones(own), 120.0),
     }
     // (it passes over everyone: whose side each is on still shows)
@@ -266,6 +265,7 @@ fn sheet(
         cols: cols.into(),
         a,
         fade: 1.0,
+        laid: Laid::default(),
     };
     if w.across {
         // (all of it is as near)

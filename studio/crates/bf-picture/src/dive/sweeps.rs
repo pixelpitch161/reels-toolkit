@@ -14,7 +14,7 @@ use super::geo::Geo;
 use super::pen::{INK, Pen, mix};
 use super::powers::{Play, Scene, Strike, centre_of, links};
 use super::push::touch;
-use super::skin::{Skin, vivid};
+use super::skin::{Laid, Skin, vivid};
 use crate::bold::px::rnd;
 use crate::camera::V3;
 
@@ -200,7 +200,7 @@ pub(super) fn burst(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, (i, n): (u
             seed + 40,
         );
         if last {
-            fx.shock(foot, 210.0 * few, seg(age, 0.03, 0.5), col);
+            fx.shock(foot, 210.0 * few, seg(age, 0.03, 0.5), scene.ring(h.who));
             fx.dust(foot, 120.0 * few, seg(age, 0.0, 0.6), seed);
         }
     }
@@ -266,11 +266,18 @@ fn rays(fx: &mut Fx, at: P3, r: f64, u: f64, col: V3, seed: u64) {
 
 // ---- the great ring
 
-/// Where strike `s` of the big ring `p` lands: the square every hit went straight away from, else two squares the
-/// way the mover faces.
+/// Where the big ring `p` lands: the square everyone it hits went straight away from (those of its later strikes too: it
+/// is one blow, which strikes whoever goes out a beat early), else the one those of its first strike `s` did, else two
+/// squares the way the mover faces.
 pub(super) fn ring_spot(geo: &Geo, p: &Play, s: &Strike) -> Sq {
     let n = geo.n;
-    centre_of(s, 2, 4, n).unwrap_or_else(|| {
+    let all = Strike {
+        from: s.from,
+        hits: p.strikes.iter().flat_map(|s| s.hits.iter().cloned()).collect(),
+        ..Strike::default()
+    };
+    let spot = centre_of(&all, 2, 4, n).or_else(|| centre_of(s, 2, 4, n));
+    spot.unwrap_or_else(|| {
         let d = p.facing;
         Sq::new(
             (s.from.c + 2 * d.dc).clamp(0, n as i8 - 1),
@@ -416,6 +423,7 @@ fn hoop(fx: &mut Fx, at: P3, r: f64, thick: f64, lean: (f64, f64), col: V3, a: f
         cols: cols.into(),
         a: a.min(1.0),
         fade: 1.0,
+        laid: Laid::default(),
     };
     file(fx, &skin, 2);
     for i in 0..12 {
@@ -438,7 +446,9 @@ pub(super) fn line(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, ag
         return;
     }
     let me = scene.at(s.from);
-    let row = s.hits.is_empty() || s.hits.iter().any(|h| h.at.r == s.from.r);
+    // (from the hits of all its strikes: whoever goes out is struck a beat before the others)
+    let mut hits = p.strikes.iter().flat_map(|s| &s.hits).peekable();
+    let row = hits.peek().is_none() || hits.any(|h| h.at.r == s.from.r);
     let side = scene.geo.side();
     let (a, b) = if row {
         ((0.0, me.1), (side, me.1))
@@ -657,6 +667,7 @@ pub(super) fn surge(path: &[Front], high: f64, deep: f64, over: f64, t: &Tones, 
         cols: cols.into(),
         a,
         fade: 1.0,
+        laid: Laid::default(),
     }
 }
 
@@ -670,7 +681,15 @@ pub(super) fn every(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, first: boo
         return;
     }
     for (i, h) in s.hits.iter().enumerate() {
-        column(fx, scene.at(h.at), 175.0, 46.0, col, age - h.after, i as u64);
+        column(
+            fx,
+            (scene.at(h.at), scene.ring(h.who)),
+            175.0,
+            46.0,
+            col,
+            age - h.after,
+            i as u64,
+        );
     }
     let me = scene.at(s.from);
     if !first {
@@ -745,8 +764,8 @@ pub(super) fn every(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, first: boo
     fx.flash(up(me, 90.0), col, 2.0, 170.0, age);
 }
 
-/// A column of light bursting up out of the boards at `at`: it stands behind who it lifts, who stays in full view.
-fn column(fx: &mut Fx, at: (f64, f64), high: f64, r: f64, col: V3, age: f64, seed: u64) {
+/// A column of light bursting up out of the boards at `at`, whose ring colour is `side`: it stands behind who it lifts, who stays in full view.
+fn column(fx: &mut Fx, (at, side): ((f64, f64), V3), high: f64, r: f64, col: V3, age: f64, seed: u64) {
     if !(0.0..0.5).contains(&age) {
         return;
     }
@@ -776,10 +795,17 @@ fn column(fx: &mut Fx, at: (f64, f64), high: f64, r: f64, col: V3, age: f64, see
         cols: (0..CUTS).flat_map(|_| face).collect(),
         a: (2.0 * left).min(1.0),
         fade: 0.35,
+        laid: Laid::default(),
     };
     fx.air(up(foot, 0.0), What::Skin(shaft, 0, CUTS));
     let ring = 1.0 - left;
-    fx.ring3(up(at, 4.0 + 60.0 * u * ring), 94.0 + 26.0 * ring, 9.0 * left, col, left);
+    fx.ring3(
+        up(at, 4.0 + 60.0 * u * ring),
+        94.0 + 26.0 * ring,
+        9.0 * left,
+        side,
+        left,
+    );
     star_of_light(fx, at, 150.0, seg(age, 0.0, 0.5), col, seed + 5);
     fx.glow(up(foot, 0.6 * high), 100.0, col, 0.5 * left);
     fx.flash(up(at, 70.0), col, 1.5, 110.0, age);

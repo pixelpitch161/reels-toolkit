@@ -14,9 +14,11 @@
 //! `DIVE_LOOK_KITS="FLUTE,HORN"` fights only these, more often, so all their specials fire
 //! (`DIVE_LOOK_SEED=200`: others; `DIVE_LOOK_SEEDS=40`: that many fights a kit, 12 without), or with `DIVE_LOOK_FIGHTS`
 //! only those files' fights; `DIVE_LOOK_FORM=Wave` keeps the specials of one form; and `DIVE_LOOK_EACH_WAY=1` shows a
-//! special once for each way it goes. `DIVE_LOOK_WAYS=dir` writes every kit's own power going each of the eight ways, to
+//! special once for each way it goes; `DIVE_LOOK_FOE=UKULELE` fights those instead of TUBAs (whose special an IDENTITY
+//! CRISIS copies). `DIVE_LOOK_WAYS=dir` writes every kit's own power going each of the eight ways, to
 //! see what covers whom. `DIVE_LOOK` keeps the rows whose names hold one of its words.
 //! `timings` prints how long a frame takes on one thread beside Boxing's.
+//! `costs` prints what each special's frames cost beside a quiet one's.
 //! `strip` writes the camera's way through three turns or the end in small stills (`DIVE_LOOK_STRIP`).
 
 use std::path::{Path, PathBuf};
@@ -198,9 +200,10 @@ fn squads(names: &[Vec<String>; 2], seed: u64) -> (FightFile, Match) {
     (ff, m)
 }
 
-/// Two of the kit `name` against two TUBAs (a fight file's two fighters differ).
+/// Two of the kit `name` against two TUBAs (a fight file's two fighters differ), or two of `DIVE_LOOK_FOE`.
 fn against_tubas(name: &str) -> [Vec<String>; 2] {
-    let foe = if name == "TUBA" { "TROMBONE" } else { "TUBA" };
+    let foe = std::env::var("DIVE_LOOK_FOE").unwrap_or("TUBA".to_string());
+    let foe = if name == foe { "TROMBONE" } else { &foe };
     [name, foe].map(|n| vec![n.to_string(); 2])
 }
 
@@ -248,12 +251,9 @@ fn kit_fights(only: &[&str]) -> Vec<Fight> {
     if !kits.is_empty() && !form.is_empty() {
         jobs.retain(|(name, names, seed)| {
             let (_, m) = squads(names, seed.unwrap_or(0));
-            let kit = KITS.iter().find(|k| k.fighter == name).expect("a kit");
-            (m.turns.iter()).any(|t| match &t.play {
-                TurnPlay::Special { name, form: f, .. } => {
-                    form == format!("{f:?}") && kit.specials.iter().any(|s| s.name == *name)
-                }
-                _ => false,
+            // (an IDENTITY CRISIS has the form of what it copies)
+            (Powers::new(&m, &Geo::new(m.stage)).plays().iter()).any(|p| {
+                m.fighters[p.who].name == *name && p.special.is_some_and(|sp| form == format!("{:?}", sp.form))
             })
         });
     }
@@ -286,6 +286,15 @@ fn kit_fights(only: &[&str]) -> Vec<Fight> {
         assert!(made[i].set(fight).is_ok(), "made once");
     });
     made.into_iter().filter_map(|m| m.into_inner()).collect()
+}
+
+/// The frame of the video of `m` whose picture time comes nearest to `want`.
+fn frame_near(m: &Match, want: f64) -> usize {
+    let off = |f: usize| (picture_time(m, f as f64 / 30.0) - want).abs();
+    ((want * 30.0) as usize..)
+        .take(20)
+        .min_by(|&a, &b| off(a).total_cmp(&off(b)))
+        .expect("a frame")
 }
 
 /// Every kit's own power (or, `specials`, every special once) in `fights`, in their order.
@@ -435,14 +444,7 @@ fn contact_sheets(dir: &Path, name: &str, fights: &[Fight], rows: &[Row]) {
         let row = &rows[i / 4];
         let fight = &fights[row.fight];
         let want = row.t + ages[i % 4];
-        // the frame whose picture time comes nearest
-        let f = ((want * 30.0) as usize..)
-            .take(20)
-            .min_by(|&a, &b| {
-                let off = |f: usize| (picture_time(&fight.m, f as f64 / 30.0) - want).abs();
-                off(a).total_cmp(&off(b))
-            })
-            .expect("a frame");
+        let f = frame_near(&fight.m, want);
         let img = fight.pic.frame(f);
         let geo = Geo::new(fight.m.stage);
         let view = geo.view(cam_at(&cam_plan(&fight.m, &geo), f as f64 / 30.0), (0.0, 0.0));
@@ -694,6 +696,55 @@ fn timings() {
             }
             println!("  {what}: {:.2} of Boxing's", (cpu_ms() - t0) / 45.0 / one);
         }
+    }
+}
+
+/// What each special costs (`DIVE_LOOK` keeps those whose names hold one of its words; `DIVE_LOOK_KITS`, `_FORM`, `_SEED`
+/// and `_SEEDS` as for the stills): the processor time of a frame 0.1 s before its strike, at it, 0.12 s and 0.3 s after
+/// it, over that of the quiet frames of its fight, each the best of five. The number at a line's end stands for the frames'
+/// pixels, as in [`timings`].
+#[test]
+#[ignore = "timings: -- --ignored --nocapture costs"]
+fn costs() {
+    let only = std::env::var("DIVE_LOOK").unwrap_or_default().to_uppercase();
+    let only: Vec<&str> = only.split(',').filter(|s| !s.is_empty()).collect();
+    let fights = kit_fights(&[]);
+    let mut rows = strikes(&fights, true);
+    rows.retain(|r| kept(&r.name, &only));
+    let best = |pic: &DivePicture, f: usize| {
+        let once = |_| {
+            let t0 = cpu_ms();
+            let img = pic.frame(f);
+            (cpu_ms() - t0, img)
+        };
+        (0..5).map(once).min_by(|a, b| a.0.total_cmp(&b.0)).expect("five")
+    };
+    let mut lines: Vec<(f64, String)> = Vec::new();
+    for r in &rows {
+        let fight = &fights[r.fight];
+        // (a moment before the first turns' ends nothing goes on)
+        let quiet: Vec<f64> = (fight.m.turns.iter().filter(|t| t.outs.is_empty() && t.falls.is_empty()))
+            .take(5)
+            .map(|t| best(&fight.pic, frame_near(&fight.m, t.t_end - 0.1)).0)
+            .collect();
+        let quiet = quiet.iter().sum::<f64>() / quiet.len().max(1) as f64;
+        let mut pixels = 0xcbf2_9ce4_8422_2325u64;
+        let took = [-0.1, 0.0, 0.12, 0.3].map(|age| {
+            let (ms, img) = best(&fight.pic, frame_near(&fight.m, r.t + age));
+            for &v in &img.data {
+                pixels = (pixels ^ u64::from(v)).wrapping_mul(0x0100_0000_01b3);
+            }
+            ms / quiet
+        });
+        let k = took.map(|k| format!("{k:.2}")).join(" ");
+        lines.push((
+            took.iter().copied().fold(0.0, f64::max),
+            format!("{:<24} {k}  of {quiet:.1} ms ({pixels:016x})", r.name),
+        ));
+    }
+    lines.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (_, line) in lines {
+        println!("{line}");
     }
 }
 

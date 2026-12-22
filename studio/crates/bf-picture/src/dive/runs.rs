@@ -66,6 +66,83 @@ pub(super) fn poly<S: Surface + ?Sized>(s: &mut S, pts: &[(f64, f64)], col: V3, 
     }
 }
 
+/// [`px::line`], by runs: a round-ended stroke `w` wide.
+pub(super) fn line<S: Surface + ?Sized>(s: &mut S, p: (f64, f64), q: (f64, f64), w: f64, col: V3, a: f64) {
+    if w.is_nan() || w <= 0.0 || a <= 0.0 {
+        return;
+    }
+    let h = w / 2.0;
+    let Some((xa, ya, xb, yb)) = span(
+        s,
+        p.0.min(q.0) - h,
+        p.1.min(q.1) - h,
+        p.0.max(q.0) + h,
+        p.1.max(q.1) + h,
+    ) else {
+        return;
+    };
+    let (vx, vy) = (q.0 - p.0, q.1 - p.1);
+    let len2 = vx * vx + vy * vy;
+    // the long sides: from each end's middle, half the width across
+    let long = len2.sqrt();
+    let across = if long > 0.0 {
+        (-vy / long * h, vx / long * h)
+    } else {
+        (0.0, h)
+    };
+    let corners = [
+        (p.0 + across.0, p.1 + across.1),
+        (q.0 + across.0, q.1 + across.1),
+        (q.0 - across.0, q.1 - across.1),
+        (p.0 - across.0, p.1 - across.1),
+    ];
+    for y in ya..=yb {
+        let cy = f64::from(y) + 0.5;
+        // where the row crosses its two round ends and the sides of the oblong between them: it is all one run
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        for c in [p, q] {
+            let dy = cy - c.1;
+            let half = (h * h - dy * dy).max(0.0).sqrt();
+            if dy.abs() <= h {
+                (lo, hi) = (lo.min(c.0 - half), hi.max(c.0 + half));
+            }
+        }
+        let mut pj = corners[3];
+        for pi in corners {
+            if (pi.1 > cy) != (pj.1 > cy) {
+                let x = (pj.0 - pi.0) * (cy - pi.1) / (pj.1 - pi.1) + pi.0;
+                (lo, hi) = (lo.min(x), hi.max(x));
+            }
+            pj = pi;
+        }
+        if lo > hi {
+            continue;
+        }
+        // (a little wide of that, then in to the first that `px` takes)
+        let to = |v: f64| v.clamp(f64::from(xa), f64::from(xb) + 1.0) as i32;
+        let (mut from, mut past) = (to(lo.floor() - 1.0), to(hi.ceil() + 1.0));
+        let inside = |x: i32| {
+            let (px, py) = (f64::from(x) + 0.5 - p.0, cy - p.1);
+            let u = if len2 > 0.0 {
+                ((px * vx + py * vy) / len2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let (dx, dy) = (px - u * vx, py - u * vy);
+            dx * dx + dy * dy <= h * h
+        };
+        while from < past && !inside(from) {
+            from += 1;
+        }
+        while past > from && !inside(past - 1) {
+            past -= 1;
+        }
+        if from < past {
+            s.mix_run(y, from, past, col, a);
+        }
+    }
+}
+
 /// The columns from `xa` to `xb` round `mid` that `inside` takes, first and past the last: they lie side by side, about
 /// `half` to each side.
 fn about(mid: f64, half: f64, (xa, xb): (i32, i32), inside: impl Fn(i32) -> bool) -> (i32, i32) {
@@ -155,7 +232,7 @@ mod tests {
     #[test]
     fn runs_are_the_pixels_of_px() {
         let mut lit = 0;
-        for k in 0..600u64 {
+        for k in 0..750u64 {
             let r = |n: u64| rnd(77 + n, k);
             // (a third of them on whole and half pixels, where ties are)
             let snap = |v: f64| if k % 3 == 0 { (v * 2.0).round() / 2.0 } else { v };
@@ -167,11 +244,13 @@ mod tests {
             let start: Img<u8> = Img::filled(60, 50, &[40, 90, 200]);
             let draw = |runs: bool| {
                 let mut img = start.clone();
-                match (k % 4, runs) {
+                match (k % 5, runs) {
                     (0 | 1, true) => poly(&mut img, &pts, col, a),
                     (0 | 1, false) => px::poly(&mut img, &pts, col, a),
                     (2, true) => disc(&mut img, at(10), size, col, a),
                     (2, false) => px::disc(&mut img, at(10), size, col, a),
+                    (3, true) => line(&mut img, at(10), at(12), size.min(wide), col, a),
+                    (3, false) => px::line(&mut img, at(10), at(12), size.min(wide), col, a),
                     (_, true) => arc(&mut img, at(10), size, wide, 0.0, dmath::TAU, col, a),
                     (_, false) => px::arc(&mut img, at(10), size, wide, 0.0, dmath::TAU, col, a),
                 }

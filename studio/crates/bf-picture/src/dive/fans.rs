@@ -16,7 +16,7 @@ use super::feats::feather;
 use super::fx::{Fx, MID, Place, Tool, WHITE, along, bump, dist, ei, eo, lerp, polar, seg, up};
 use super::pen::{INK, mix};
 use super::powers::{Play, Scene, Strike, fan_main};
-use super::skin::{Skin, vivid};
+use super::skin::{Laid, Skin, vivid};
 use super::sweeps::own;
 use crate::bold::px::rnd;
 use crate::camera::V3;
@@ -205,6 +205,7 @@ fn turned(fx: &mut Fx, at: P3, dir: P3, outline: &[(f64, f64)], col: impl Fn(usi
                 cols: cols.into(),
                 a: 1.0,
                 fade: 1.0,
+                laid: Laid::default(),
             },
             0,
             outline.len() - 1,
