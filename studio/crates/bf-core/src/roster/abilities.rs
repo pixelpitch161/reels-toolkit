@@ -50,8 +50,10 @@ pub mod hot_pipes;
 pub mod inversion;
 pub mod joke;
 pub mod lash;
+pub mod last_laugh;
 pub mod lights_out;
 pub mod melody;
+pub mod monument;
 pub mod mountain;
 pub mod multiball;
 pub mod neither;
@@ -106,6 +108,7 @@ pub mod water_key;
 pub mod whip;
 pub mod word_steps;
 pub mod world;
+pub mod wreath;
 pub mod years;
 
 /// An ability.
@@ -355,6 +358,12 @@ pub enum AbilityKind {
     DooWop,
     /// `word_steps`: VOICE's WORD STEPS (a Studio kind).
     WordSteps,
+    /// `wreath`: BASS TROMBONE's CONDOLENCES. (a Studio kind).
+    Wreath,
+    /// `monument`: BASS TROMBONE's MIND THE STEP. (a Studio kind).
+    Monument,
+    /// `last_laugh`: BASS TROMBONE's LAST LAUGH! (a Studio kind).
+    LastLaugh,
     /// `earthquake`: VOICE's MIC DROP (a Studio kind).
     Earthquake,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
@@ -561,6 +570,12 @@ pub enum AbilitySettings {
     DooWop(doo_wop::DooWopCfg),
     /// Kind `word_steps`.
     WordSteps(word_steps::WordStepsCfg),
+    /// Kind `wreath`.
+    Wreath(wreath::WreathCfg),
+    /// Kind `monument`.
+    Monument(monument::MonumentCfg),
+    /// Kind `last_laugh`.
+    LastLaugh(last_laugh::LastLaughCfg),
     /// Kind `earthquake`.
     Earthquake(earthquake::EarthquakeCfg),
 }
@@ -673,6 +688,9 @@ impl AbilityKind {
             AbilityKind::NotAEuphonium => "not_a_euphonium",
             AbilityKind::DooWop => "doo_wop",
             AbilityKind::WordSteps => "word_steps",
+            AbilityKind::Wreath => "wreath",
+            AbilityKind::Monument => "monument",
+            AbilityKind::LastLaugh => "last_laugh",
             AbilityKind::Earthquake => "earthquake",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
@@ -784,6 +802,9 @@ impl AbilityKind {
             "not_a_euphonium" if not_a_euphonium::PORTED => AbilityKind::NotAEuphonium,
             "doo_wop" if doo_wop::PORTED => AbilityKind::DooWop,
             "word_steps" if word_steps::PORTED => AbilityKind::WordSteps,
+            "wreath" if wreath::PORTED => AbilityKind::Wreath,
+            "monument" if monument::PORTED => AbilityKind::Monument,
+            "last_laugh" if last_laugh::PORTED => AbilityKind::LastLaugh,
             "earthquake" if earthquake::PORTED => AbilityKind::Earthquake,
             other => AbilityKind::Unsupported(other.to_string()),
         }
@@ -894,6 +915,9 @@ impl AbilityKind {
             AbilityKind::NotAEuphonium => not_a_euphonium::REQUIRED,
             AbilityKind::DooWop => doo_wop::REQUIRED,
             AbilityKind::WordSteps => word_steps::REQUIRED,
+            AbilityKind::Wreath => wreath::REQUIRED,
+            AbilityKind::Monument => monument::REQUIRED,
+            AbilityKind::LastLaugh => last_laugh::REQUIRED,
             AbilityKind::Earthquake => earthquake::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
@@ -1006,6 +1030,9 @@ impl AbilityKind {
             AbilityKind::NotAEuphonium => not_a_euphonium::ALLOWED,
             AbilityKind::DooWop => doo_wop::ALLOWED,
             AbilityKind::WordSteps => word_steps::ALLOWED,
+            AbilityKind::Wreath => wreath::ALLOWED,
+            AbilityKind::Monument => monument::ALLOWED,
+            AbilityKind::LastLaugh => last_laugh::ALLOWED,
             AbilityKind::Earthquake => earthquake::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
@@ -1124,6 +1151,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::NotAEuphonium => AbilitySettings::NotAEuphonium(not_a_euphonium::parse(e, prefix, ab)?),
         AbilityKind::DooWop => AbilitySettings::DooWop(doo_wop::parse(e, prefix, ab)?),
         AbilityKind::WordSteps => AbilitySettings::WordSteps(word_steps::parse(e, prefix, ab)?),
+        AbilityKind::Wreath => AbilitySettings::Wreath(wreath::parse(e, prefix, ab)?),
+        AbilityKind::Monument => AbilitySettings::Monument(monument::parse(e, prefix, ab)?),
+        AbilityKind::LastLaugh => AbilitySettings::LastLaugh(last_laugh::parse(e, prefix, ab)?),
         AbilityKind::Earthquake => AbilitySettings::Earthquake(earthquake::parse(e, prefix, ab)?),
     })
 }
@@ -1235,6 +1265,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::NotAEuphonium => not_a_euphonium::check(e, prefix, ab),
         AbilityKind::DooWop => doo_wop::check(e, prefix, ab),
         AbilityKind::WordSteps => word_steps::check(e, prefix, ab),
+        AbilityKind::Wreath => wreath::check(e, prefix, ab),
+        AbilityKind::Monument => monument::check(e, prefix, ab),
+        AbilityKind::LastLaugh => last_laugh::check(e, prefix, ab),
         AbilityKind::Earthquake => earthquake::check(e, prefix, ab),
     }
 }

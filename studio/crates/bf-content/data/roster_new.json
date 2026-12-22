@@ -858,6 +858,22 @@
    "pp": "VOICE",
    "register": [55, 79],
    "idiom": "lead"
+  },
+  {
+   "name": "BASS TROMBONE",
+   "color": [216, 252, 240],
+   "dark": [72, 104, 98],
+   "corner": "red",
+   "view": [0, 16, 0],
+   "weapon": {"kind": "tombstone", "style": "tombstone", "name": "TOMBSTONES"},
+   "abilities": {
+    "unlock1": {"name": "CONDOLENCES.", "kind": "wreath", "every_bars": 5},
+    "unlock2": {"name": "MIND THE STEP.", "kind": "monument", "every_bars": 6},
+    "low": {"name": "LAST LAUGH!", "kind": "last_laugh"}
+   },
+   "pp": "BASS TROMBONE",
+   "register": [34, 65],
+   "idiom": "fanfare"
   }
  ]
 }
