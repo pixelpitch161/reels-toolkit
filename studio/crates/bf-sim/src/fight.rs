@@ -571,6 +571,9 @@ impl<'a> Fight<'a> {
         if v.shadow > 0.0 || v.smashed > 0.0 || v.swan.is_some() || v.dive.is_some() {
             return false;
         }
+        if crate::brain::bflute::aloft(self, vic) {
+            return false;
+        }
         if self.balls[vic].shield > 0.0 {
             let data = vec![
                 Value::Int(att as i64),

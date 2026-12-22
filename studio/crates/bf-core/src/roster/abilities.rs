@@ -40,6 +40,7 @@ pub mod flippers;
 pub mod foot_pedal;
 pub mod fork;
 pub mod fret_slide;
+pub mod full_house;
 pub mod full_set;
 pub mod great_serpent;
 pub mod greatest_hits;
@@ -56,6 +57,7 @@ pub mod last_laugh;
 pub mod lights_out;
 pub mod magnet;
 pub mod melody;
+pub mod mind_glass;
 pub mod monument;
 pub mod mountain;
 pub mod multiball;
@@ -63,11 +65,13 @@ pub mod neither;
 pub mod not_a_euphonium;
 pub mod octave;
 pub mod offbeat;
+pub mod one_drop;
 pub mod over_band;
 pub mod pedal_slide;
 pub mod pipe_box;
 pub mod prelude;
 pub mod press_box;
+pub mod private_cloud;
 pub mod queen;
 pub mod record;
 pub mod rewind;
@@ -108,6 +112,7 @@ pub mod tilt;
 pub mod tiny;
 pub mod tremolo;
 pub mod twin;
+pub mod up_and_away;
 pub mod valkyrie_ride;
 pub mod vibrato;
 pub mod water_key;
@@ -115,6 +120,7 @@ pub mod whip;
 pub mod word_steps;
 pub mod world;
 pub mod wreath;
+pub mod wrong_door;
 pub mod years;
 
 /// An ability.
@@ -384,6 +390,18 @@ pub enum AbilityKind {
     Magnet,
     /// `shredder`: CONTRA-ALTO CLARINET's NO PAPERCLIPS (a Studio kind).
     Shredder,
+    /// `mind_glass`: CIMBASSO's MIND THE GLASS (a Studio kind).
+    MindGlass,
+    /// `wrong_door`: CIMBASSO's WRONG DOOR (a Studio kind).
+    WrongDoor,
+    /// `full_house`: CIMBASSO's FULL HOUSE (a Studio kind).
+    FullHouse,
+    /// `private_cloud`: BASS FLUTE's JUST YOU (a Studio kind).
+    PrivateCloud,
+    /// `up_and_away`: BASS FLUTE's UP AND AWAY (a Studio kind).
+    UpAndAway,
+    /// `one_drop`: BASS FLUTE's ONE DROP (a Studio kind).
+    OneDrop,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).
     Unsupported(String),
@@ -608,6 +626,18 @@ pub enum AbilitySettings {
     Magnet(magnet::MagnetCfg),
     /// Kind `shredder`.
     Shredder(shredder::ShredderCfg),
+    /// Kind `mind_glass`.
+    MindGlass(mind_glass::MindGlassCfg),
+    /// Kind `wrong_door`.
+    WrongDoor(wrong_door::WrongDoorCfg),
+    /// Kind `full_house`.
+    FullHouse(full_house::FullHouseCfg),
+    /// Kind `private_cloud`.
+    PrivateCloud(private_cloud::PrivateCloudCfg),
+    /// Kind `up_and_away`.
+    UpAndAway(up_and_away::UpAndAwayCfg),
+    /// Kind `one_drop`.
+    OneDrop(one_drop::OneDropCfg),
 }
 
 impl AbilityKind {
@@ -728,6 +758,12 @@ impl AbilityKind {
             AbilityKind::TakeANumber => "take_a_number",
             AbilityKind::Magnet => "magnet",
             AbilityKind::Shredder => "shredder",
+            AbilityKind::MindGlass => "mind_glass",
+            AbilityKind::WrongDoor => "wrong_door",
+            AbilityKind::FullHouse => "full_house",
+            AbilityKind::PrivateCloud => "private_cloud",
+            AbilityKind::UpAndAway => "up_and_away",
+            AbilityKind::OneDrop => "one_drop",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
     }
@@ -848,6 +884,12 @@ impl AbilityKind {
             "take_a_number" if take_a_number::PORTED => AbilityKind::TakeANumber,
             "magnet" if magnet::PORTED => AbilityKind::Magnet,
             "shredder" if shredder::PORTED => AbilityKind::Shredder,
+            "mind_glass" if mind_glass::PORTED => AbilityKind::MindGlass,
+            "wrong_door" if wrong_door::PORTED => AbilityKind::WrongDoor,
+            "full_house" if full_house::PORTED => AbilityKind::FullHouse,
+            "private_cloud" if private_cloud::PORTED => AbilityKind::PrivateCloud,
+            "up_and_away" if up_and_away::PORTED => AbilityKind::UpAndAway,
+            "one_drop" if one_drop::PORTED => AbilityKind::OneDrop,
             other => AbilityKind::Unsupported(other.to_string()),
         }
     }
@@ -967,6 +1009,12 @@ impl AbilityKind {
             AbilityKind::TakeANumber => take_a_number::REQUIRED,
             AbilityKind::Magnet => magnet::REQUIRED,
             AbilityKind::Shredder => shredder::REQUIRED,
+            AbilityKind::MindGlass => mind_glass::REQUIRED,
+            AbilityKind::WrongDoor => wrong_door::REQUIRED,
+            AbilityKind::FullHouse => full_house::REQUIRED,
+            AbilityKind::PrivateCloud => private_cloud::REQUIRED,
+            AbilityKind::UpAndAway => up_and_away::REQUIRED,
+            AbilityKind::OneDrop => one_drop::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1088,6 +1136,12 @@ impl AbilityKind {
             AbilityKind::TakeANumber => take_a_number::ALLOWED,
             AbilityKind::Magnet => magnet::ALLOWED,
             AbilityKind::Shredder => shredder::ALLOWED,
+            AbilityKind::MindGlass => mind_glass::ALLOWED,
+            AbilityKind::WrongDoor => wrong_door::ALLOWED,
+            AbilityKind::FullHouse => full_house::ALLOWED,
+            AbilityKind::PrivateCloud => private_cloud::ALLOWED,
+            AbilityKind::UpAndAway => up_and_away::ALLOWED,
+            AbilityKind::OneDrop => one_drop::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1215,6 +1269,12 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::TakeANumber => AbilitySettings::TakeANumber(take_a_number::parse(e, prefix, ab)?),
         AbilityKind::Magnet => AbilitySettings::Magnet(magnet::parse(e, prefix, ab)?),
         AbilityKind::Shredder => AbilitySettings::Shredder(shredder::parse(e, prefix, ab)?),
+        AbilityKind::MindGlass => AbilitySettings::MindGlass(mind_glass::parse(e, prefix, ab)?),
+        AbilityKind::WrongDoor => AbilitySettings::WrongDoor(wrong_door::parse(e, prefix, ab)?),
+        AbilityKind::FullHouse => AbilitySettings::FullHouse(full_house::parse(e, prefix, ab)?),
+        AbilityKind::PrivateCloud => AbilitySettings::PrivateCloud(private_cloud::parse(e, prefix, ab)?),
+        AbilityKind::UpAndAway => AbilitySettings::UpAndAway(up_and_away::parse(e, prefix, ab)?),
+        AbilityKind::OneDrop => AbilitySettings::OneDrop(one_drop::parse(e, prefix, ab)?),
     })
 }
 
@@ -1335,6 +1395,12 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::TakeANumber => take_a_number::check(e, prefix, ab),
         AbilityKind::Magnet => magnet::check(e, prefix, ab),
         AbilityKind::Shredder => shredder::check(e, prefix, ab),
+        AbilityKind::MindGlass => mind_glass::check(e, prefix, ab),
+        AbilityKind::WrongDoor => wrong_door::check(e, prefix, ab),
+        AbilityKind::FullHouse => full_house::check(e, prefix, ab),
+        AbilityKind::PrivateCloud => private_cloud::check(e, prefix, ab),
+        AbilityKind::UpAndAway => up_and_away::check(e, prefix, ab),
+        AbilityKind::OneDrop => one_drop::check(e, prefix, ab),
     }
 }
 

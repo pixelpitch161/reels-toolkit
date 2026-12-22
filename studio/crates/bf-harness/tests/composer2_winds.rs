@@ -12,6 +12,7 @@ written::fights! {
     trombone: "TROMBONE" v "TRUMPET",
     baritone_horn: "BARITONE HORN" v "TRUMPET",
     bass_trumpet: "BASS TRUMPET" v "TRUMPET",
+    cimbasso: "CIMBASSO" v "CLARINET",
     bass_trombone: "BASS TROMBONE" v "TRUMPET",
     euphonium: "EUPHONIUM" v "CLARINET",
     sousaphone: "SOUSAPHONE" v "TRUMPET",
@@ -20,6 +21,7 @@ written::fights! {
     piccolo: "PICCOLO" v "TUBA",
     // (a fight of fifteen bars: its own tune is not in the written part, which only goes under it)
     bass_recorder: "BASS RECORDER" v "VIOLA",
+    bass_flute: "BASS FLUTE" v "OBOE",
     soprano_sax: "SOPRANO SAX" v "TROMBONE",
     alto_sax: "ALTO SAX" v "TRUMPET",
     tenor_sax: "TENOR SAX" v "TRUMPET",

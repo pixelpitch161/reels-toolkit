@@ -613,6 +613,55 @@ impl BrassParts {
         top: 74.0,
         ..TRUMPET
     };
+    /// Ci1, the modern cimbasso in F (Dec 2026): a contrabass trombone on five rotary valves. About
+    /// 3.7 m of tube, most of it a cylinder (18.5 mm across, wider than a trombone's 13.9), a trombone's bell (25 to
+    /// 29 cm) pointing straight at the listener, and a mouthpiece the size of a tuba's, blown with a cool, fast air
+    /// stream. So it has the tuba's weight of lips and depth of ring on a trombone's long cylinder and small bell:
+    /// darker and heavier than the trombone, far brighter and more focused than the tuba, and brassy early when it is
+    /// played loud. The five valves together reach the F at the bottom of its range (a line down there stays even),
+    /// and the open horn's pedal of the same F, asked for as natural note 1, is some 6 dB louder: its great low
+    /// blast. Played straight. It takes the straight, cup, harmon, plunger and practice mutes; no hand in the bell,
+    /// so a stopped note is an open one. (`Cb1` is the contrabass's pick on the bowed strings.)
+    pub const CI1: BrassParts = BrassParts {
+        name: "Ci1",
+        m0: 29.0,
+        valves: 12,
+        minpart: 1,
+        maxpart: 12,
+        nmodes: 22,
+        r1: 0.72,
+        w1: 0.28,
+        zc: 1.5e6,
+        zp: 17e6,
+        fmp: 300.0,
+        sig: 1.3,
+        fc: 620.0,
+        q0: 28.0,
+        qlo: 14.0,
+        mu: 3.6,
+        lw: 0.018,
+        lcyl: 2.6,
+        bell_fc: 440.0,
+        bell2: 0.42,
+        bell_lp: 4600.0,
+        fref: 123.0,
+        pmin: 750.0,
+        pmax: 6500.0,
+        vib_cents: 3.5,
+        vib_hz: 5.0,
+        vib_wait: 0.35,
+        amin: -0.6,
+        nalpha: 9,
+        wsettle: 0.6,
+        mute_ok: 0x07F,
+        mutes: super::brass_tune::CI1_MUTES,
+        full: super::brass_tune::CI1_FULL,
+        gain: super::brass_tune::CI1_GAIN,
+        table: super::brass_tune::CI1,
+        top: 67.0,
+        ..TRUMPET
+    };
+
     /// Bn1, the bass trombone in B flat with its two valves (the 51st fighter's, Dec 2026): the tenor trombone's length
     /// of tube (their fundamentals are the same B flat), a wider bore (14.3 mm against 13.9), the biggest mouthpiece and
     /// bell of the family, and two valves (F and G flat, both together D) beside the slide, so every note is there down
@@ -664,7 +713,7 @@ impl BrassParts {
         ..TRUMPET
     };
     /// Every pick, for the table maker and the tests.
-    pub const PICKS: [BrassParts; 13] = [
+    pub const PICKS: [BrassParts; 14] = [
         BrassParts::TP1,
         BrassParts::CO1,
         BrassParts::FH1,
@@ -677,6 +726,7 @@ impl BrassParts {
         BrassParts::OP1,
         BrassParts::BH1,
         BrassParts::BT1,
+        BrassParts::CI1,
         BrassParts::BN1,
     ];
 
@@ -3365,5 +3415,59 @@ pub(super) mod tests {
                 "{m}: Eu1 {eu:.1}, Bh1 {bh:.1}, Tb1 {tb:.1} dB"
             );
         }
+    }
+
+    /// The cimbasso (Ci1) sits on its notes from the bottom of its fighter's register to the top, soft, middling and
+    /// loud, held (vibrato off): the table's trial runs.
+    #[test]
+    fn the_cimbasso_plays_in_tune_across_its_range() {
+        let p = pick("Ci1");
+        for v in [0.4, 0.7, 1.0] {
+            for m in [29.0, 31.0, 34.0, 36.0, 41.0, 46.0, 50.0, 53.0, 58.0, 62.0, 65.0] {
+                let x = render(&p, &still(m, 1.0, v), 0, FS);
+                let c = pitch(&x, hz(m), 0.4, 0.9, FS);
+                assert!(c.abs() < 3.0, "Ci1 {m} at {v}: {c:.2} cents");
+            }
+        }
+    }
+
+    /// The cimbasso is neither a trombone nor a tuba: a trombone's cylinder and bell, wider and longer, on a tuba's
+    /// mouthpiece, so on the same notes, soft and loud, its upper harmonics (6th to 12th) stand under the trombone's
+    /// and well over the tuba's.
+    #[test]
+    fn the_cimbasso_sits_between_the_tuba_and_the_trombone() {
+        for m in [41.0, 46.0, 53.0] {
+            for v in [0.5, 0.9] {
+                let up = |name: &str| {
+                    let x = render(&pick(name), &still(m, 0.6, v), 0, FS);
+                    upper(&x, hz(m), 6, 12, 0.2, 0.5, FS)
+                };
+                let (tu, ci, tb) = (up("Tu1"), up("Ci1"), up("Tb1"));
+                assert!(
+                    ci > tu + 6.0 && ci < tb - 2.0,
+                    "{m} at {v}: Tu1 {tu:.1}, Ci1 {ci:.1}, Tb1 {tb:.1} dB"
+                );
+            }
+        }
+    }
+
+    /// The cimbasso's bottom F has two fingerings: all five valves (the player's usual, level with the notes over
+    /// it) and the open horn's pedal, asked for as natural note 1, louder and just as much in tune.
+    #[test]
+    fn the_cimbassos_pedal_is_its_great_low_blast() {
+        let p = pick("Ci1");
+        let at = |technique: Technique, m: f64| {
+            let play = Play {
+                technique,
+                ..still(m, 1.0, 0.7)
+            };
+            let x = render(&p, &play, 0, FS);
+            (db(&x, 0.3, 0.9, FS), pitch(&x, hz(m), 0.4, 0.9, FS))
+        };
+        let (line, over) = (at(Technique::Normal, 29.0), at(Technique::Normal, 31.0));
+        let pedal = at(Technique::Harmonic(1), 29.0);
+        assert!((line.0 - over.0).abs() < 3.0, "F1 {:.1}, G1 {:.1} dB", line.0, over.0);
+        assert!(pedal.0 > line.0 + 3.0, "pedal {:.1}, valves {:.1} dB", pedal.0, line.0);
+        assert!(pedal.1.abs() < 3.0, "{:.2} cents", pedal.1);
     }
 }
