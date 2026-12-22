@@ -171,15 +171,7 @@ impl Look for ContraAltoLook {
     }
 
     /// The yanked enemy goes head over heels.
-    fn ball(
-        &self,
-        p: &PictureCtx,
-        kk: usize,
-        _st: &BallState,
-        t: f64,
-        glass: [f64; 3],
-        roll: f64,
-    ) -> ([f64; 3], f64) {
+    fn ball(&self, p: &PictureCtx, kk: usize, _st: &BallState, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
         if kk != self.k
             && t < p.t_ko
             && let Some((.., turn)) = self.foe(t)
@@ -251,7 +243,11 @@ impl Look for ContraAltoLook {
 
     /// While the stamp stands on the enemy, or it lies flat, its number is not drawn.
     fn hides_hp(&self, _p: &PictureCtx, kk: usize, t: f64) -> bool {
-        kk != self.k && matches!(stamp::foe(&self.stamps, t), Some(Under::Hidden | Under::Flat(_, _, true)))
+        kk != self.k
+            && matches!(
+                stamp::foe(&self.stamps, t),
+                Some(Under::Hidden | Under::Flat(_, _, true))
+            )
     }
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
@@ -261,10 +257,7 @@ impl Look for ContraAltoLook {
         let mut items: Vec<(f64, Payload)> = vec![(f64::MAX, Box::new(Item::Floor))];
         if f.t < p.t_ko {
             if let Some((at, _)) = self.loaded(f) {
-                items.push((
-                    f.cam.depth(&[to_world(at[0], at[1], 0.4)])[0],
-                    Box::new(Item::Loaded),
-                ));
+                items.push((f.cam.depth(&[to_world(at[0], at[1], 0.4)])[0], Box::new(Item::Loaded)));
             }
             items.push((Self::depth(f.cam, &f.fs[1 - self.k]) - 0.01, Box::new(Item::Bite)));
             if meeting::shows(&self.meetings, f.t) {

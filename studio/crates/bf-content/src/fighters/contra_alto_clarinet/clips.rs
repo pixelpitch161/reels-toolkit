@@ -14,8 +14,8 @@ use bf_picture::look::FrameCtx;
 use bf_picture::scene::R_BALL as R;
 
 use super::draw::{
-    CLIP_LEN, CLIP_WIDE, Clip, INK, P2, STAMP, W2, WHITE, clear_spot, dirv, dist, dust_ring, glint, lerp, lerp_p, lerp2, line, ppu,
-    puff, px, rnd, shadow, ss, star, word,
+    CLIP_LEN, CLIP_WIDE, Clip, INK, P2, STAMP, W2, WHITE, clear_spot, dirv, dist, dust_ring, glint, lerp, lerp_p,
+    lerp2, line, ppu, puff, px, rnd, shadow, ss, star, word,
 };
 
 // ------------------------------------------------------------------ the engine's numbers (keep in step)
@@ -278,11 +278,6 @@ impl Clips {
         Some((a, q))
     }
 
-    /// Which way the fighter faces.
-    pub(super) fn facing(&self, t: f64) -> f64 {
-        self.pose(t).map_or(0.0, |(p, _)| p.th)
-    }
-
     /// The chain pulled tight at `t`, on its way over or just down.
     fn yank(&self, t: f64) -> Option<&Yank> {
         let y = self.yanks.iter().rev().find(|y| y.t0 <= t)?;
@@ -332,18 +327,13 @@ impl Clips {
             return (0.0, 1.08 + pull + 0.12 * hit, 0.9 - pull - 0.18 * hit);
         }
         // the little recoil of a flick
-        let kick = self
-            .flicks
-            .iter()
-            .rev()
-            .find(|fl| fl.t_aim <= t)
-            .map_or(0.0, |fl| {
-                if t < fl.t_go {
-                    -0.6 * (t - fl.t_aim) / (fl.t_go - fl.t_aim).max(1e-6)
-                } else {
-                    (1.0 - (t - fl.t_go) / 0.16).max(0.0)
-                }
-            });
+        let kick = self.flicks.iter().rev().find(|fl| fl.t_aim <= t).map_or(0.0, |fl| {
+            if t < fl.t_go {
+                -0.6 * (t - fl.t_aim) / (fl.t_go - fl.t_aim).max(1e-6)
+            } else {
+                (1.0 - (t - fl.t_go) / 0.16).max(0.0)
+            }
+        });
         (0.0, 1.0 + 0.07 * kick, 1.0 - 0.07 * kick)
     }
 
@@ -421,7 +411,10 @@ impl Clips {
     /// A loose clip: it slides and turns to a stop.
     fn draw_loose(&self, arr: &mut Img<f32>, f: &FrameCtx<'_>, l: &Loose) {
         let a = f.t - l.t0;
-        if a < 0.0 || l.gone.is_some_and(|(t, why)| f.t >= t + if why == 1 { 0.3 } else { 0.0 }) {
+        if a < 0.0
+            || l.gone
+                .is_some_and(|(t, why)| f.t >= t + if why == 1 { 0.3 } else { 0.0 })
+        {
             return;
         }
         let (q, th) = self.crawl(l, f.t);
@@ -515,7 +508,11 @@ impl Clips {
             let d = dist(foe, me).max(1.0);
             let u = ((me.0 - foe.0) / d, (me.1 - foe.1) / d);
             let start = (foe.0 + u.0 * (rim - 6.0), foe.1 + u.1 * (rim - 6.0));
-            let buzz = if self.taut(t).is_some() && f.f % 2 == 0 { 1.0 } else { 0.0 };
+            let buzz = if self.taut(t).is_some() && f.f % 2 == 0 {
+                1.0
+            } else {
+                0.0
+            };
             let at = |i: usize| {
                 let p = lerp_p(start, me, i as f64 / n as f64);
                 let b = if i == 0 || i == n { 0.0 } else { buzz };
@@ -601,7 +598,12 @@ impl Clips {
                 [foe[0] - y.u[0] * d + side[0] * w, foe[1] - y.u[1] * d + side[1] * w],
                 0.1 + 0.8 * a * rnd(s, 3),
             );
-            puff(arr, c, (4.0 + 4.0 * rnd(s, 4)) * (0.6 + 0.8 * a) * (1.0 - a * a), 1.0 - 0.6 * a);
+            puff(
+                arr,
+                c,
+                (4.0 + 4.0 * rnd(s, 4)) * (0.6 + 0.8 * a) * (1.0 - a * a),
+                1.0 - 0.6 * a,
+            );
         }
     }
 

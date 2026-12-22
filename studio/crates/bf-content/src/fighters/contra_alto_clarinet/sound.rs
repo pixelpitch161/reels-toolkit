@@ -653,7 +653,13 @@ impl ContraAltoSound {
         }
         let x = synth::whoosh(finale::FALLS, 400.0, 1800.0, true, seed_at(t));
         mix.place("fx", &Sig::Mono(x), t - finale::FALLS, 0.05, 0.0);
-        mix.place("fx", &Sig::Mono(synth::thud(0.35, 120.0, 46.0, seed_at(t))), t, 0.22, 0.0);
+        mix.place(
+            "fx",
+            &Sig::Mono(synth::thud(0.35, 120.0, 46.0, seed_at(t))),
+            t,
+            0.22,
+            0.0,
+        );
         self.ping(mix, t, 84.0, 0.05);
         for j in 0..2 {
             let x = synth::whoosh(0.09, 1800.0, 5200.0, true, seed_at(t) + 1 + j);
@@ -661,7 +667,13 @@ impl ContraAltoSound {
         }
         let at = t + finale::WRITE + 0.1;
         self.paper(mix, at - 0.06, 0.1, 0.08);
-        mix.place("fx", &Sig::Mono(synth::thud(0.05, 520.0, 260.0, seed_at(at))), at, 0.12, 0.0);
+        mix.place(
+            "fx",
+            &Sig::Mono(synth::thud(0.05, 520.0, 260.0, seed_at(at))),
+            at,
+            0.12,
+            0.0,
+        );
         self.ping(mix, at + 0.08, 93.0, 0.03);
         Ok(())
     }

@@ -781,7 +781,11 @@ pub fn contra_alto_clarinet(base: &mut RgbF) {
         if clip(gx - 3.0, gy - 5.0) < 2.8 {
             return (0.84, 0.0);
         }
-        if (y / 24.0).fract() < 0.07 { (0.95, 0.0) } else { (1.0, 0.0) }
+        if (y / 24.0).fract() < 0.07 {
+            (0.95, 0.0)
+        } else {
+            (1.0, 0.0)
+        }
     });
 }
 

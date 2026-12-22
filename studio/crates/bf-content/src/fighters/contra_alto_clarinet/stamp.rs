@@ -353,7 +353,9 @@ pub(super) fn floor(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize
     let cam = f.cam;
     let fade = |t0: f64, life: f64| 1.0 - ss(life - FADE, life, t - t0);
     for (i, &b) in r.blow.iter().enumerate() {
-        let Some((tb, c, _)) = b.filter(|b| t >= b.0) else { continue };
+        let Some((tb, c, _)) = b.filter(|b| t >= b.0) else {
+            continue;
+        };
         // the next number is stamped over the last
         let next = r.blow.get(i + 1).copied().flatten().map_or(f64::MAX, |n| n.0);
         let a = fade(tb, PRINT) * (1.0 - ss(0.0, 0.25, t - next));
@@ -367,8 +369,20 @@ pub(super) fn floor(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize
     }
     for &(tp, q, way, k) in &r.rolls {
         if t >= tp {
-            let way = if way[0] * U[0] + way[1] * U[1] < 0.0 { [-way[0], -way[1]] } else { way };
-            floor_print(arr, cam, &prints()[2], q, way, [0.72, 0.3], k * fade(tp, 2.4) * ss(0.0, 0.1, t - tp));
+            let way = if way[0] * U[0] + way[1] * U[1] < 0.0 {
+                [-way[0], -way[1]]
+            } else {
+                way
+            };
+            floor_print(
+                arr,
+                cam,
+                &prints()[2],
+                q,
+                way,
+                [0.72, 0.3],
+                k * fade(tp, 2.4) * ss(0.0, 0.1, t - tp),
+            );
         }
     }
     let Some(p) = r.pose(t, f.fs[1 - k].p).filter(|_| t < r.tb(AT[2]) + 0.2) else {
@@ -397,7 +411,11 @@ pub(super) fn floor(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize
             .rev()
             .find(|l| t >= l.0)
             .map_or(9.0, |l| t - l.0);
-        let m = if p.locked { 1.0 + 0.22 * (1.0 - snap / 0.08).max(0.0) } else { 1.22 };
+        let m = if p.locked {
+            1.0 + 0.22 * (1.0 - snap / 0.08).max(0.0)
+        } else {
+            1.22
+        };
         let col = if p.locked && snap < 0.07 { WHITE } else { STAMP };
         let q = foot(m);
         for i in 0..4 {
@@ -437,7 +455,14 @@ fn blots(arr: &mut Img<f32>, cam: &Cam, c: W2, age: f64, a: f64, i: usize, seed:
             let p = px(cam, q, 0.0);
             oval(arr, p, r + 1.6, 0.85 * r + 1.0, mix(STAMP, INK, 0.55), 0.8 * a);
             oval(arr, p, r + 0.8, 0.85 * r + 0.3, STAMP, 0.95 * a);
-            oval(arr, (p.0 - 0.35 * r, p.1 - 0.4 * r), 0.9, 0.8, [255.0, 170.0, 170.0], 0.9 * a);
+            oval(
+                arr,
+                (p.0 - 0.35 * r, p.1 - 0.4 * r),
+                0.9,
+                0.8,
+                [255.0, 170.0, 170.0],
+                0.9 * a,
+            );
         }
     }
 }
@@ -483,7 +508,14 @@ pub(super) fn draw(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize)
             for i in -3..=3_i32 {
                 let u = f64::from(i) / 3.0;
                 let q = corner(u, -0.4, top + 1.0);
-                line(arr, q, (q.0, q.1 - 46.0 - 12.0 * rnd(i.unsigned_abs().into(), 3)), 2.0, WHITE, 0.75);
+                line(
+                    arr,
+                    q,
+                    (q.0, q.1 - 46.0 - 12.0 * rnd(i.unsigned_abs().into(), 3)),
+                    2.0,
+                    WHITE,
+                    0.75,
+                );
             }
         }
     }
@@ -551,7 +583,10 @@ fn handle(arr: &mut Img<f32>, c: P2, give: f64) {
     let fine = |y: f64| {
         let i = layers.iter().rposition(|l| l.0 <= y).unwrap_or(0).min(layers.len() - 2);
         let u = ((y - layers[i].0) / (layers[i + 1].0 - layers[i].0)).clamp(0.0, 1.0);
-        (lerp(layers[i].1, layers[i + 1].1, u), lerp(layers[i].2, layers[i + 1].2, u))
+        (
+            lerp(layers[i].1, layers[i + 1].1, u),
+            lerp(layers[i].2, layers[i + 1].2, u),
+        )
     };
     for pass in 0..2 {
         let mut y = 0.0;
@@ -562,7 +597,13 @@ fn handle(arr: &mut Img<f32>, c: P2, give: f64) {
                 oval(arr, q, rx + 2.0, ry + 2.0, INK, 1.0);
             } else {
                 let brass = y < 3.0;
-                let tone = |i: usize| if brass { [[255.0, 236.0, 150.0], [226.0, 178.0, 70.0], [150.0, 104.0, 40.0]][i.min(2)] } else { WOOD[i] };
+                let tone = |i: usize| {
+                    if brass {
+                        [[255.0, 236.0, 150.0], [226.0, 178.0, 70.0], [150.0, 104.0, 40.0]][i.min(2)]
+                    } else {
+                        WOOD[i]
+                    }
+                };
                 oval(arr, q, rx, ry, tone(2), 1.0);
                 oval(arr, (q.0 - 0.18 * rx, q.1), 0.76 * rx, 0.92 * ry, tone(1), 1.0);
             }
@@ -609,7 +650,16 @@ pub(super) fn on_ball(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usi
             ticket().lean(arr, q, 0.12, 1.0);
         }
         if b < 0.4 {
-            star(arr, (c.0, c.1 - 13.0), 14.0, 30.0, 7, b / 0.4, (r.t0 * 60.0) as u64, WHITE);
+            star(
+                arr,
+                (c.0, c.1 - 13.0),
+                14.0,
+                30.0,
+                7,
+                b / 0.4,
+                (r.t0 * 60.0) as u64,
+                WHITE,
+            );
         }
     }
 }
@@ -628,7 +678,10 @@ pub(super) fn paper(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>) {
     let i = ((a / secs) as usize).min(2);
     let u = if i < 2 { a / secs - i as f64 } else { 0.0 };
     let far = 0.7 + 0.85 * (1.0 - dmath::exp(-3.0 * a));
-    let q = [at[0] + D[0] * far - U[0] * 0.3 * far, at[1] + D[1] * far - U[1] * 0.3 * far];
+    let q = [
+        at[0] + D[0] * far - U[0] * 0.3 * far,
+        at[1] + D[1] * far - U[1] * 0.3 * far,
+    ];
     let q = [q[0].clamp(-2.8, 2.8), q[1].clamp(-2.8, 2.8)];
     let c = px(f.cam, q, 0.22 + up[i] * 4.0 * u * (1.0 - u));
     let s = px(f.cam, q, 0.0);
@@ -666,7 +719,16 @@ pub(super) fn over(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>) {
         let a = t - tb;
         if (0.0..0.22).contains(&a) {
             let q = px(f.cam, c, 0.0);
-            star(arr, q, 46.0, if i == 2 { 96.0 } else { 72.0 }, 14, a / 0.22, (tb * 60.0) as u64, WHITE);
+            star(
+                arr,
+                q,
+                46.0,
+                if i == 2 { 96.0 } else { 72.0 },
+                14,
+                a / 0.22,
+                (tb * 60.0) as u64,
+                WHITE,
+            );
         }
     }
 }

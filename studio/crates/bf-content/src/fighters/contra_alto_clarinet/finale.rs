@@ -14,7 +14,8 @@ use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
 use super::draw::{
-    Clip, INK, P2, PAPER_LIGHT, PAPER_SHADE, STAMP, STEEL, Sheet, W2, WHITE, edge, glint, lerp, line, mix, oval, px, rnd, shadow, ss, text_w,
+    Clip, INK, P2, PAPER_LIGHT, PAPER_SHADE, STAMP, STEEL, Sheet, W2, WHITE, edge, glint, lerp, line, mix, oval, px,
+    rnd, shadow, ss, text_w,
 };
 
 /// Seconds from the end of the hit-stop to the frame's landing: the ring has just brought the winner to the middle.
@@ -51,7 +52,14 @@ fn frame() -> &'static Sheet {
     S.get_or_init(|| {
         let mut s = Sheet::new(WIDE as usize, TALL as usize, INK, 1.0);
         // the moulding: four steps of gold, lit from above
-        for (i, t) in [(1, GOLD[2]), (2, GOLD[0]), (3, GOLD[1]), (5, GOLD[1]), (6, GOLD[2]), (7, GOLD[3])] {
+        for (i, t) in [
+            (1, GOLD[2]),
+            (2, GOLD[0]),
+            (3, GOLD[1]),
+            (5, GOLD[1]),
+            (6, GOLD[2]),
+            (7, GOLD[3]),
+        ] {
             s.frame(i, i, WIDE - i, TALL - i, 2, t, 1.0);
         }
         // carved: a notch every few pixels
@@ -176,7 +184,14 @@ fn hang(p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize) {
                 let x = c.0 + s * (40.0 + 46.0 * rnd(i, 1) + 34.0 * u * rnd(i, 2));
                 let r = 5.0 * (1.0 - u) + 1.0;
                 oval(arr, (x, foot - 10.0 * u * rnd(i, 3)), r + 1.0, r, INK, 0.35 * (1.0 - u));
-                oval(arr, (x, foot - 10.0 * u * rnd(i, 3)), r, r - 1.0, [240.0, 232.0, 224.0], 1.0 - u);
+                oval(
+                    arr,
+                    (x, foot - 10.0 * u * rnd(i, 3)),
+                    r,
+                    r - 1.0,
+                    [240.0, 232.0, 224.0],
+                    1.0 - u,
+                );
             }
         }
         // a glint runs over the gold now and then
@@ -201,9 +216,23 @@ fn pen(p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize) {
     // struck out, there and back
     let u = ((a - STRIKE) / 0.2).min(1.0);
     let (l, r) = (plate.0 - 44.0, plate.0 + 44.0);
-    line(arr, (l, plate.1 + 2.0), (lerp(l, r, (u * 2.0).min(1.0)), plate.1 - 2.0), 2.4, STAMP, 1.0);
+    line(
+        arr,
+        (l, plate.1 + 2.0),
+        (lerp(l, r, (u * 2.0).min(1.0)), plate.1 - 2.0),
+        2.4,
+        STAMP,
+        1.0,
+    );
     if u > 0.5 {
-        line(arr, (r, plate.1 - 2.0), (lerp(r, l, u * 2.0 - 1.0), plate.1 + 3.0), 2.0, STAMP, 1.0);
+        line(
+            arr,
+            (r, plate.1 - 2.0),
+            (lerp(r, l, u * 2.0 - 1.0), plate.1 + 3.0),
+            2.0,
+            STAMP,
+            1.0,
+        );
     }
     if a < WRITE {
         return;
@@ -218,7 +247,11 @@ fn pen(p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize) {
         s
     });
     // it is slapped on: big, then as big as it is
-    let k = if a < WRITE + 0.1 { lerp(1.5, 1.0, (a - WRITE) / 0.1) } else { 1.0 };
+    let k = if a < WRITE + 0.1 {
+        lerp(1.5, 1.0, (a - WRITE) / 0.1)
+    } else {
+        1.0
+    };
     let c = (plate.0 + 1.0, plate.1 + 25.0);
     let half = s.size().0 as f64 / 2.0;
     if k > 1.0 {
@@ -277,13 +310,25 @@ fn floats(p: &PictureCtx, k: usize, t: f64) -> Option<(W2, f64, f64, bool)> {
 
 /// The pink slip, coming down and lying there.
 pub(super) fn draw_slip(p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize) {
-    let Some((q, h, lean, lies)) = floats(p, k, f.t) else { return };
+    let Some((q, h, lean, lies)) = floats(p, k, f.t) else {
+        return;
+    };
     let g = px(f.cam, q, 0.0);
     let c = px(f.cam, q, h);
     let a = 1.0 - ss(0.0, 0.35, f.t - p.show.grid.t_reassemble);
     let near = 1.0 - (h / HIGH).min(1.0);
-    shadow(arr, (g.0 + 2.0, g.1 + 3.0), 20.0 + 18.0 * near, 9.0 + 8.0 * near, 0.4 * near * a);
-    let flat = if lies { 0.84 } else { 0.78 + 0.22 * dmath::cos(f.t * 8.8).abs() };
+    shadow(
+        arr,
+        (g.0 + 2.0, g.1 + 3.0),
+        20.0 + 18.0 * near,
+        9.0 + 8.0 * near,
+        0.4 * near * a,
+    );
+    let flat = if lies {
+        0.84
+    } else {
+        0.78 + 0.22 * dmath::cos(f.t * 8.8).abs()
+    };
     let k = (1.0, flat);
     let s = slip();
     let (w, hh) = s.size();

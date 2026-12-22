@@ -434,7 +434,10 @@ impl Sheet {
         let (w, h) = (self.w as f64, self.h as f64);
         spans(&q, |x, y| {
             let (u, v) = inverse(q, (x as f64 + 0.5, y as f64 + 0.5));
-            let (sx, sy) = ((u * w).clamp(0.0, w - 1.0) as usize, (v * h).clamp(0.0, h - 1.0) as usize);
+            let (sx, sy) = (
+                (u * w).clamp(0.0, w - 1.0) as usize,
+                (v * h).clamp(0.0, h - 1.0) as usize,
+            );
             let (col, pa) = self.px[sy * self.w + sx];
             put(arr, x, y, col, pa * a);
         });
@@ -450,7 +453,10 @@ impl Sheet {
     /// The sheet as it is, its middle at `c`, leaning by `slope` pixels down a pixel across: its columns slide, so small
     /// letters stay whole.
     pub(super) fn lean(&self, arr: &mut Img<f32>, c: P2, slope: f64, a: f64) {
-        let (x0, y0) = (c.0.round() as i64 - self.w as i64 / 2, c.1.round() as i64 - self.h as i64 / 2);
+        let (x0, y0) = (
+            c.0.round() as i64 - self.w as i64 / 2,
+            c.1.round() as i64 - self.h as i64 / 2,
+        );
         for y in 0..self.h {
             for x in 0..self.w {
                 let (col, pa) = self.px[y * self.w + x];
@@ -604,7 +610,14 @@ pub(super) fn puff(arr: &mut Img<f32>, c: P2, r: f64, a: f64) {
     }
     oval(arr, c, r + 1.0, r + 1.0, [96.0, 88.0, 112.0], 0.45 * a);
     oval(arr, c, r, r, [196.0, 188.0, 204.0], 0.9 * a);
-    oval(arr, (c.0 - 0.25 * r, c.1 - 0.3 * r), 0.62 * r, 0.6 * r, [240.0, 235.0, 242.0], 0.9 * a);
+    oval(
+        arr,
+        (c.0 - 0.25 * r, c.1 - 0.3 * r),
+        0.62 * r,
+        0.6 * r,
+        [240.0, 235.0, 242.0],
+        0.9 * a,
+    );
 }
 
 /// A ring of dust thrown out from `at` on the floor, `age` seconds ago: `n` puffs, `reach` units far, for `life`

@@ -14,8 +14,8 @@ use bf_picture::scene::R_BALL as R;
 
 use super::clips::Clips;
 use super::draw::{
-    Clip, INK, P2, PAPER, PAPER_LIGHT, RED, STEEL, Sheet, W2, WHITE, clear_spot, dirv, dist, edge, fill, lerp, lerp_p, lerp2, line,
-    puff, put, px, rnd, shadow, ss, star, word,
+    Clip, INK, P2, PAPER, PAPER_LIGHT, RED, STEEL, Sheet, W2, WHITE, clear_spot, dirv, dist, edge, fill, lerp, lerp_p,
+    lerp2, line, puff, put, px, rnd, shadow, ss, star, word,
 };
 
 // ------------------------------------------------------------------ the engine's numbers (keep in step)
@@ -122,7 +122,8 @@ impl Run {
     /// How far the magnet has come (0 away, 1 there, a little over on the way).
     fn there(&self, t: f64) -> f64 {
         let u = ((t - self.tb(RISE)) / (self.tb(UP) - self.tb(RISE))).clamp(0.0, 1.0);
-        let come = 1.0 + 2.2 * (u - 1.0).powi(3) + 1.2 * (u - 1.0) * (u - 1.0);
+        let left = u - 1.0;
+        let come = 1.0 + 2.2 * left * left * left + 1.2 * left * left;
         let go = ((t - self.over() - 0.1) / (GO * self.beat)).clamp(0.0, 1.0);
         come * (1.0 - go * go)
     }
@@ -141,9 +142,16 @@ impl Run {
         let n = dist(a, b).max(1e-6);
         let d = ((b.0 - a.0) / n, (b.1 - a.1) / n);
         // it comes from outside the ring, and shivers while it pulls
-        let shiver = if self.pulls(f.t) { 0.8 * dmath::sin(f.t * 90.0) } else { 0.0 };
+        let shiver = if self.pulls(f.t) {
+            0.8 * dmath::sin(f.t * 90.0)
+        } else {
+            0.0
+        };
         (
-            (a.0 - d.0 * 130.0 * away - d.1 * shiver, a.1 - d.1 * 130.0 * away + d.0 * shiver),
+            (
+                a.0 - d.0 * 130.0 * away - d.1 * shiver,
+                a.1 - d.1 * 130.0 * away + d.0 * shiver,
+            ),
             d,
         )
     }
@@ -280,7 +288,12 @@ pub(super) fn floor(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize
                 me[0] - d[0] / n * (0.5 - 0.9 * a) + side[0] * 1.1 * (rnd(s, 1) - 0.5),
                 me[1] - d[1] / n * (0.5 - 0.9 * a) + side[1] * 1.1 * (rnd(s, 1) - 0.5),
             ];
-            puff(arr, px(f.cam, q, 0.1 + 0.5 * a), (3.0 + 4.0 * rnd(s, 2)) * (1.0 - a * a), 1.0 - 0.5 * a);
+            puff(
+                arr,
+                px(f.cam, q, 0.1 + 0.5 * a),
+                (3.0 + 4.0 * rnd(s, 2)) * (1.0 - a * a),
+                1.0 - 0.5 * a,
+            );
         }
     }
 }
@@ -348,7 +361,11 @@ fn horseshoe(tip: P2, d: P2, reach: f64, mut each: impl FnMut(i64, i64, f64, P2,
                 ((u).min(0.0), v - ARM.copysign(v))
             };
             let far = if u < 0.0 { reach + 1.0 } else { dmath::hypot(e.0, e.1) };
-            let far = if u < 0.0 && -u <= reach - HALF && e.1.abs() <= HALF { HALF - u } else { far };
+            let far = if u < 0.0 && -u <= reach - HALF && e.1.abs() <= HALF {
+                HALF - u
+            } else {
+                far
+            };
             if far <= reach {
                 each(x, y, far, (-(e.0 * d.0) + e.1 * n.0, -(e.0 * d.1) + e.1 * n.1), u);
             }
@@ -444,7 +461,11 @@ fn stuck(r: &Run, arr: &mut Img<f32>, f: &FrameCtx<'_>, clips: &Clips) {
     let has = clang.is_some_and(|c| c.3);
     // where clip `i` sticks: on the outside of the ends and round the enemy's far side, clear of its number
     let place = |i: usize| {
-        let mid = if has { (tip.0 + d.0 * 24.0, tip.1 + d.1 * 24.0 - 3.0) } else { tip };
+        let mid = if has {
+            (tip.0 + d.0 * 24.0, tip.1 + d.1 * 24.0 - 3.0)
+        } else {
+            tip
+        };
         let g = [2.0, -2.0, 1.45, -1.45, 2.6, -2.6, 0.95, -0.95][i % 8];
         let base = dmath::atan2(d.1, d.0) + g;
         let u = (dmath::cos(base), dmath::sin(base));
@@ -480,7 +501,11 @@ fn stuck(r: &Run, arr: &mut Img<f32>, f: &FrameCtx<'_>, clips: &Clips) {
             let v = (u * u).min(1.0);
             let mut c = lerp_p(from, to, v);
             c.1 -= 26.0 * dmath::sin(PI * v);
-            let th = if u > 0.0 { dmath::atan2(to.1 - from.1, to.0 - from.0) } else { th };
+            let th = if u > 0.0 {
+                dmath::atan2(to.1 - from.1, to.0 - from.0)
+            } else {
+                th
+            };
             let clip = Clip::new(c, th, l.red);
             if u <= 0.0 {
                 clip.shadow(arr, 3.0);
@@ -496,7 +521,11 @@ fn stuck(r: &Run, arr: &mut Img<f32>, f: &FrameCtx<'_>, clips: &Clips) {
 
 /// A clip that sticks to the magnet, or falls off it.
 fn draw_stuck(arr: &mut Img<f32>, c: P2, th: f64, red: bool, fall: f64, i: usize) {
-    let mut clip = Clip::new((c.0, c.1 + 34.0 * fall * fall), th + 2.0 * fall * if i % 2 == 0 { 1.0 } else { -1.0 }, red);
+    let mut clip = Clip::new(
+        (c.0, c.1 + 34.0 * fall * fall),
+        th + 2.0 * fall * if i % 2 == 0 { 1.0 } else { -1.0 },
+        red,
+    );
     clip.a = 1.0 - ss(0.6, 1.0, fall);
     clip.mirror = i % 2 == 1;
     clip.draw(arr);
@@ -521,7 +550,11 @@ pub(super) fn over(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize)
             let far = 0.75 * rnd(i, 4) * u;
             let d = dirv(g);
             let q = [c[0] + d[0] * far, c[1] + d[1] * far];
-            let mut p = Clip::new(px(f.cam, q, (CARTON_H - 0.6) * (1.0 - u * u)), g + 7.0 * u * (rnd(i, 5) - 0.5), i % 3 == 0);
+            let mut p = Clip::new(
+                px(f.cam, q, (CARTON_H - 0.6) * (1.0 - u * u)),
+                g + 7.0 * u * (rnd(i, 5) - 0.5),
+                i % 3 == 0,
+            );
             p.len = 31.0;
             p.wide = 15.0;
             p.wire = 1.3;
@@ -533,7 +566,11 @@ pub(super) fn over(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize)
         q.1 -= 150.0 * come * come + 150.0 * go * go;
         q.1 = q.1.max(-60.0);
         // it shakes the last ones out
-        let shake = if (BOX - 0.05..BOX + 0.3).contains(&b) { 2.5 * dmath::sin(t * 75.0) } else { 0.0 };
+        let shake = if (BOX - 0.05..BOX + 0.3).contains(&b) {
+            2.5 * dmath::sin(t * 75.0)
+        } else {
+            0.0
+        };
         carton_box(arr, (q.0, q.1 + shake), tip);
     }
     if let Some((tc, c, _, has)) = r.clang.filter(|c| t >= c.0) {
@@ -569,12 +606,32 @@ pub(super) fn words(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize
         // on the ring's side of it, clear of where the fighter stood
         let me = px(f.cam, r.drag.map_or(f.fs[k].p, |d| d.1), R);
         let s = r.side();
-        let spots = [(56.0 * s, 58.0), (124.0 * s, 30.0), (124.0 * s, 74.0), (-10.0 * s, 74.0)].map(|(x, y)| (q.0 + x, q.1 + y));
-        say(tc, "CLANG!", clear_spot(&spots, (58.0, 14.0), me), 3, 0.08 * s, [STEEL[1], STEEL[2]]);
+        let spots = [
+            (56.0 * s, 58.0),
+            (124.0 * s, 30.0),
+            (124.0 * s, 74.0),
+            (-10.0 * s, 74.0),
+        ]
+        .map(|(x, y)| (q.0 + x, q.1 + y));
+        say(
+            tc,
+            "CLANG!",
+            clear_spot(&spots, (58.0, 14.0), me),
+            3,
+            0.08 * s,
+            [STEEL[1], STEEL[2]],
+        );
     }
     if let Some((tk, _)) = r.clonk {
         let q = px(f.cam, f.fs[k].p, 0.0);
-        say(tk, "CLONK", (q.0 + 30.0 * r.side(), q.1 + 40.0), 2, -0.1 * r.side(), [[255.0, 208.0, 244.0], [232.0, 160.0, 214.0]]);
+        say(
+            tk,
+            "CLONK",
+            (q.0 + 30.0 * r.side(), q.1 + 40.0),
+            2,
+            -0.1 * r.side(),
+            [[255.0, 208.0, 244.0], [232.0, 160.0, 214.0]],
+        );
     }
 }
 

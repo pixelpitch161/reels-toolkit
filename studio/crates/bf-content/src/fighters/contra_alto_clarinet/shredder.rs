@@ -364,7 +364,10 @@ pub(super) fn slice(arr: &mut Img<f32>, s: P2, rp: f64, off: &[f64; STRIPS], wro
 }
 
 fn get(arr: &Img<f32>, x: i64, y: i64) -> V3 {
-    let (x, y) = (x.clamp(0, arr.w as i64 - 1) as usize, y.clamp(0, arr.h as i64 - 1) as usize);
+    let (x, y) = (
+        x.clamp(0, arr.w as i64 - 1) as usize,
+        y.clamp(0, arr.h as i64 - 1) as usize,
+    );
     let p = arr.px(x, y);
     std::array::from_fn(|c| f64::from(p[c]))
 }
@@ -388,7 +391,11 @@ fn portrait(p: &PictureCtx, kk: usize, rp: f64, t: f64) -> Sheet {
                 let nz = (1.0 - d * d).max(0.0).sqrt();
                 let lam = (-0.25 * dx - 0.55 * dy + nz * 0.6).clamp(0.0, 1.0);
                 let band = (lam * 4.0 + BAYER[y as usize % 4][x as usize % 4] * 0.9).floor() / 4.0;
-                let c = if r > rp - 2.0 { col } else { tone.map(|v| v * (0.7 + 0.36 * band)) };
+                let c = if r > rp - 2.0 {
+                    col
+                } else {
+                    tone.map(|v| v * (0.7 + 0.36 * band))
+                };
                 s.set(x, y, c, 1.0);
             } else if (rp + 1.7..=ring).contains(&r) {
                 // the health ring, clockwise from the top
@@ -455,8 +462,15 @@ fn shiver(r: &Run, t: f64) -> P2 {
         _ => 0.0,
     };
     // it holds its breath before the cough
-    let k = if (COUGH - 0.35..COUGH + 0.1).contains(&r.b(t)) { 2.0 } else { k };
-    ((k * dmath::sin(t * 83.0)).round(), (k * dmath::sin(t * 61.0 + 1.0)).round())
+    let k = if (COUGH - 0.35..COUGH + 0.1).contains(&r.b(t)) {
+        2.0
+    } else {
+        k
+    };
+    (
+        (k * dmath::sin(t * 83.0)).round(),
+        (k * dmath::sin(t * 61.0 + 1.0)).round(),
+    )
 }
 
 /// The machine, what is in it, what comes out of it, its sign, its lamp, the scraps and the sparks. Drawn over the ropes.
@@ -476,7 +490,12 @@ pub(super) fn machine(runs: &[Run], p: &PictureCtx, arr: &mut Img<f32>, f: &Fram
         (q.0 + 150.0 * away + sh.0, q.1 + 130.0 * away + sh.1)
     };
     let quad = |a: (f64, f64, f64), b: (f64, f64, f64), c: (f64, f64, f64), d: (f64, f64, f64)| {
-        [at(a.0, a.1, a.2), at(b.0, b.1, b.2), at(c.0, c.1, c.2), at(d.0, d.1, d.2)]
+        [
+            at(a.0, a.1, a.2),
+            at(b.0, b.1, b.2),
+            at(c.0, c.1, c.2),
+            at(d.0, d.1, d.2),
+        ]
     };
     let (l, rr) = (HALF, -HALF);
     // the case: its outline, its top, its long front (towards the camera on the right), its short side
@@ -499,7 +518,12 @@ pub(super) fn machine(runs: &[Run], p: &PictureCtx, arr: &mut Img<f32>, f: &Fram
     fill(arr, &slit, INK, 1.0);
     line(arr, slit[3], slit[2], 1.4, CASE[1], 1.0);
     // the slot with its two rows of teeth, that run past each other
-    let slot = quad((3.28, l - 0.2, TOP), (3.28, rr + 0.2, TOP), (3.78, rr + 0.2, TOP), (3.78, l - 0.2, TOP));
+    let slot = quad(
+        (3.28, l - 0.2, TOP),
+        (3.28, rr + 0.2, TOP),
+        (3.78, rr + 0.2, TOP),
+        (3.78, l - 0.2, TOP),
+    );
     fill(arr, &slot, [14.0, 10.0, 22.0], 1.0);
     let go = if r.runs(t) { t * 7.0 } else { 0.0 };
     let teeth = 26;
@@ -520,7 +544,13 @@ pub(super) fn machine(runs: &[Run], p: &PictureCtx, arr: &mut Img<f32>, f: &Fram
     let lamp_at = at(3.1 + 0.55, l - 0.02, TOP + 0.02);
     let jammed = r.jam.is_some_and(|j| t >= j.0) && t < r.over();
     let on_red = jammed && (t * 5.0).fract() < 0.6;
-    lamp(arr, fr, lamp_at, if jammed { LAMP_RED } else { LAMP_GREEN }, !jammed && r.runs(t) || on_red);
+    lamp(
+        arr,
+        fr,
+        lamp_at,
+        if jammed { LAMP_RED } else { LAMP_GREEN },
+        !jammed && r.runs(t) || on_red,
+    );
     sign(arr, at(SLOT, rr + 0.3, TOP), t, r.runs(t));
     inside(r, p, arr, f, k, &at);
     strips(r, p, arr, f, k, &on);
@@ -684,7 +714,11 @@ fn strips(r: &Run, p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usiz
         let (w, _) = s.size();
         // the end that came out first is at the bottom
         for row in 0..len as i64 {
-            let src = if i == WRONG { len as i64 - 1 - row } else { h as i64 - len as i64 + row };
+            let src = if i == WRONG {
+                len as i64 - 1 - row
+            } else {
+                h as i64 - len as i64 + row
+            };
             let dx = (sway * row as f64).round() as i64;
             for x in 0..w as i64 {
                 let q = s.get(x, src);
@@ -730,7 +764,12 @@ fn scraps(r: &Run, p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usiz
         }
         let g = PI * (0.95 + 1.1 * rnd(i, 3));
         let v = 150.0 + 190.0 * rnd(i, 4);
-        let pos = |a: f64| (c.0 + 18.0 * dmath::cos(g) + v * a * dmath::cos(g), c.1 + v * a * dmath::sin(g) + 300.0 * a * a);
+        let pos = |a: f64| {
+            (
+                c.0 + 18.0 * dmath::cos(g) + v * a * dmath::cos(g),
+                c.1 + v * a * dmath::sin(g) + 300.0 * a * a,
+            )
+        };
         let col = mix([255.0, 246.0, 190.0], [255.0, 168.0, 50.0], a / 0.34);
         line(arr, pos((a - 0.035).max(0.0)), pos(a), 2.4, col, 1.0 - 0.6 * a / 0.34);
     }
@@ -740,7 +779,10 @@ fn scraps(r: &Run, p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usiz
             if s < 0.9 * i as f64 / 5.0 {
                 continue;
             }
-            let q = (c.0 + 16.0 * (rnd(i, 7) - 0.5) + 6.0 * dmath::sin(a * 5.0 + i as f64), c.1 - 26.0 - 44.0 * a);
+            let q = (
+                c.0 + 16.0 * (rnd(i, 7) - 0.5) + 6.0 * dmath::sin(a * 5.0 + i as f64),
+                c.1 - 26.0 - 44.0 * a,
+            );
             puff(arr, q, 3.0 + 6.0 * a, 0.85 * (1.0 - a));
         }
     }
@@ -757,7 +799,11 @@ pub(super) fn over(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>) {
             let big = if a < 0.1 { lerp(1.6, 1.0, a / 0.1) } else { 1.0 };
             let c = px(f.cam, [-0.85, -0.75], 0.0);
             // it blinks with the lamp
-            let col = if (t * 5.0).fract() < 0.6 { [[255.0, 110.0, 104.0], STAMP] } else { [RED[2], RED[3]] };
+            let col = if (t * 5.0).fract() < 0.6 {
+                [[255.0, 110.0, 104.0], STAMP]
+            } else {
+                [RED[2], RED[3]]
+            };
             word(arr, "PAPER JAM!", c, 4, -0.07, big, col, 1.0 - ss(0.88, 1.0, a / life));
         }
     }
@@ -769,7 +815,12 @@ pub(super) fn over(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>) {
         }
         let b = a / r.beat - STAY;
         if (0.0..TURN + 0.3).contains(&b) {
-            glint(arr, (c.0 + 14.0, c.1 - 16.0), 12.0 * dmath::sin(PI * b / (TURN + 0.3)), 1.0);
+            glint(
+                arr,
+                (c.0 + 14.0, c.1 - 16.0),
+                12.0 * dmath::sin(PI * b / (TURN + 0.3)),
+                1.0,
+            );
         }
     }
 }
