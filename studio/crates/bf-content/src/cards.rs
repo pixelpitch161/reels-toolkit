@@ -62,7 +62,7 @@ pub struct ThemeCard {
 }
 
 /// Every roster fighter in score order, with its section.
-const SCORE: [(&str, Section); 50] = [
+const SCORE: [(&str, Section); 51] = [
     ("FLUTE", Section::Woodwinds),
     ("OBOE", Section::Woodwinds),
     ("ENGLISH HORN", Section::Woodwinds),
@@ -90,6 +90,7 @@ const SCORE: [(&str, Section); 50] = [
     ("BARITONE HORN", Section::Brass),
     ("EUPHONIUM", Section::Brass),
     ("OPHICLEIDE", Section::Brass),
+    ("CIMBASSO", Section::Brass),
     ("TUBA", Section::Brass),
     ("SOUSAPHONE", Section::Brass),
     ("VIOLIN", Section::Strings),
@@ -366,6 +367,7 @@ mod tests {
             ("BASS DRUM", false),
             ("BASS TRUMPET", true),
             ("CELLO", false),
+            ("CIMBASSO", true),
             ("CLARINET", false),
             ("CONTRABASS", true),
             ("ELECTRIC", false),

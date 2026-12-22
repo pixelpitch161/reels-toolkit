@@ -858,6 +858,22 @@
    "pp": "VOICE",
    "register": [55, 79],
    "idiom": "lead"
+  },
+  {
+   "name": "CIMBASSO",
+   "color": [176, 240, 128],
+   "dark": [72, 108, 44],
+   "corner": "red",
+   "view": [0, 16, 0],
+   "weapon": {"kind": "falling_set", "style": "falling_set", "name": "HOUSE DOWN"},
+   "abilities": {
+    "unlock1": {"name": "MIND THE GLASS", "kind": "mind_glass", "every_bars": 5},
+    "unlock2": {"name": "WRONG DOOR", "kind": "wrong_door", "every_bars": 6},
+    "low": {"name": "FULL HOUSE", "kind": "full_house"}
+   },
+   "pp": "CIMBASSO",
+   "register": [29, 65],
+   "idiom": "fanfare"
   }
  ]
 }

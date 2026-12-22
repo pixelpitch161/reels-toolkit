@@ -39,6 +39,7 @@ pub mod flippers;
 pub mod foot_pedal;
 pub mod fork;
 pub mod fret_slide;
+pub mod full_house;
 pub mod full_set;
 pub mod great_serpent;
 pub mod headstock;
@@ -52,6 +53,7 @@ pub mod joke;
 pub mod lash;
 pub mod lights_out;
 pub mod melody;
+pub mod mind_glass;
 pub mod mountain;
 pub mod multiball;
 pub mod neither;
@@ -106,6 +108,7 @@ pub mod water_key;
 pub mod whip;
 pub mod word_steps;
 pub mod world;
+pub mod wrong_door;
 pub mod years;
 
 /// An ability.
@@ -357,6 +360,12 @@ pub enum AbilityKind {
     WordSteps,
     /// `earthquake`: VOICE's MIC DROP (a Studio kind).
     Earthquake,
+    /// `mind_glass`: CIMBASSO's MIND THE GLASS (a Studio kind).
+    MindGlass,
+    /// `wrong_door`: CIMBASSO's WRONG DOOR (a Studio kind).
+    WrongDoor,
+    /// `full_house`: CIMBASSO's FULL HOUSE (a Studio kind).
+    FullHouse,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).
     Unsupported(String),
@@ -563,6 +572,12 @@ pub enum AbilitySettings {
     WordSteps(word_steps::WordStepsCfg),
     /// Kind `earthquake`.
     Earthquake(earthquake::EarthquakeCfg),
+    /// Kind `mind_glass`.
+    MindGlass(mind_glass::MindGlassCfg),
+    /// Kind `wrong_door`.
+    WrongDoor(wrong_door::WrongDoorCfg),
+    /// Kind `full_house`.
+    FullHouse(full_house::FullHouseCfg),
 }
 
 impl AbilityKind {
@@ -674,6 +689,9 @@ impl AbilityKind {
             AbilityKind::DooWop => "doo_wop",
             AbilityKind::WordSteps => "word_steps",
             AbilityKind::Earthquake => "earthquake",
+            AbilityKind::MindGlass => "mind_glass",
+            AbilityKind::WrongDoor => "wrong_door",
+            AbilityKind::FullHouse => "full_house",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
     }
@@ -785,6 +803,9 @@ impl AbilityKind {
             "doo_wop" if doo_wop::PORTED => AbilityKind::DooWop,
             "word_steps" if word_steps::PORTED => AbilityKind::WordSteps,
             "earthquake" if earthquake::PORTED => AbilityKind::Earthquake,
+            "mind_glass" if mind_glass::PORTED => AbilityKind::MindGlass,
+            "wrong_door" if wrong_door::PORTED => AbilityKind::WrongDoor,
+            "full_house" if full_house::PORTED => AbilityKind::FullHouse,
             other => AbilityKind::Unsupported(other.to_string()),
         }
     }
@@ -895,6 +916,9 @@ impl AbilityKind {
             AbilityKind::DooWop => doo_wop::REQUIRED,
             AbilityKind::WordSteps => word_steps::REQUIRED,
             AbilityKind::Earthquake => earthquake::REQUIRED,
+            AbilityKind::MindGlass => mind_glass::REQUIRED,
+            AbilityKind::WrongDoor => wrong_door::REQUIRED,
+            AbilityKind::FullHouse => full_house::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1007,6 +1031,9 @@ impl AbilityKind {
             AbilityKind::DooWop => doo_wop::ALLOWED,
             AbilityKind::WordSteps => word_steps::ALLOWED,
             AbilityKind::Earthquake => earthquake::ALLOWED,
+            AbilityKind::MindGlass => mind_glass::ALLOWED,
+            AbilityKind::WrongDoor => wrong_door::ALLOWED,
+            AbilityKind::FullHouse => full_house::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1125,6 +1152,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::DooWop => AbilitySettings::DooWop(doo_wop::parse(e, prefix, ab)?),
         AbilityKind::WordSteps => AbilitySettings::WordSteps(word_steps::parse(e, prefix, ab)?),
         AbilityKind::Earthquake => AbilitySettings::Earthquake(earthquake::parse(e, prefix, ab)?),
+        AbilityKind::MindGlass => AbilitySettings::MindGlass(mind_glass::parse(e, prefix, ab)?),
+        AbilityKind::WrongDoor => AbilitySettings::WrongDoor(wrong_door::parse(e, prefix, ab)?),
+        AbilityKind::FullHouse => AbilitySettings::FullHouse(full_house::parse(e, prefix, ab)?),
     })
 }
 
@@ -1236,6 +1266,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::DooWop => doo_wop::check(e, prefix, ab),
         AbilityKind::WordSteps => word_steps::check(e, prefix, ab),
         AbilityKind::Earthquake => earthquake::check(e, prefix, ab),
+        AbilityKind::MindGlass => mind_glass::check(e, prefix, ab),
+        AbilityKind::WrongDoor => wrong_door::check(e, prefix, ab),
+        AbilityKind::FullHouse => full_house::check(e, prefix, ab),
     }
 }
 

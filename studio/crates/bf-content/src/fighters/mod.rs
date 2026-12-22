@@ -96,7 +96,7 @@ pub const OLDER: [&str; 10] = [
 
 /// The fighters made from scratch in the Studio (no Python kit reference; `data/roster_new.json`), each with its
 /// folder here.
-pub const NEW: [&str; 20] = [
+pub const NEW: [&str; 21] = [
     "CORNET",
     "CONTRABASS CLARINET",
     "MARIMBA",
@@ -117,6 +117,7 @@ pub const NEW: [&str; 20] = [
     "SOPRILLO SAX",
     "BASS TRUMPET",
     "VOICE",
+    "CIMBASSO",
 ];
 
 /// The developer fighters (`data/roster_dev.json`), each with its folder here: in the roster so a fight file can name
@@ -221,6 +222,7 @@ pub fn entry(fighter: &str) -> Option<Entry> {
         "SUB-CONTRABASS SAX" => entry!(sub_contrabass_sax),
         "TARGET DUMMY" => entry!(target_dummy),
         "VOICE" => entry!(voice),
+        "CIMBASSO" => entry!(cimbasso),
         "BASS TRUMPET" => entry!(bass_trumpet),
         "SOPRILLO SAX" => entry!(soprillo_sax),
         _ => return None,

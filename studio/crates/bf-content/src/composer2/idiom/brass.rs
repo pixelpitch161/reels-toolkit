@@ -37,6 +37,7 @@ pub(super) static SHEETS: &[&Idiom] = &[
     &BASS_TRUMPET,
     &BARITONE_HORN,
     &EUPHONIUM,
+    &CIMBASSO,
     &TUBA,
     &SOUSAPHONE,
     &OPHICLEIDE,
@@ -817,10 +818,6 @@ static OPHICLEIDE: Idiom = Idiom {
 /// (the double tongue is slow to speak on so big a mouthpiece, so it waits for the heavy level). It uses a lot of air:
 /// it breathes sooner than the tuba. The flutter comes easily to it, so that is its showy sound, with the half-valve
 /// smear; the pedal note swelled into a blast is its moves' own.
-///
-/// It waits here for its fighter: a sheet in [`SHEETS`] without a fighter in the roster fails the ranges' test. When the
-/// CIMBASSO is in the roster, add `&CIMBASSO` to the list and take the attribute away.
-#[cfg_attr(not(test), expect(dead_code, reason = "the CIMBASSO is not in the roster yet"))]
 static CIMBASSO: Idiom = Idiom {
     name: "CIMBASSO",
     tune: (37, 55),
