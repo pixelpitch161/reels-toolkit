@@ -8,7 +8,6 @@
 
 use bf_core::dmath;
 use bf_picture::camera::{Cam, V3};
-use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, FrameCtx};
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
