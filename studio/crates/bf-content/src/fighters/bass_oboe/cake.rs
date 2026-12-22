@@ -194,7 +194,7 @@ impl Cake {
             &[[0.70, 0.82], [1.0, 0.74], [1.18, 0.54], [1.36, 0.22], [1.50, 0.0]],
             far,
         );
-        (high * (1.0 - 0.62 * w.slump) + w.up).max(0.0)
+        (high * (1.0 - 0.67 * w.slump) + w.up).max(0.0)
     }
 
     /// What is `x`, `z` from its middle and `h` high, and how much brighter than the rest of it.
@@ -355,10 +355,15 @@ impl Cake {
             .collect()
     }
 
+    /// How high the ledge the candles stand on is.
+    fn ledge(w: &Wear) -> f64 {
+        TIERS[1] * (1.0 - 0.67 * w.slump) + w.up
+    }
+
     /// The foot and the top of candle `i` at `spot` on the screen, `out` of the cake 0 to 1.
     fn stick(&self, cam: &Cam, spot: [f64; 2], i: usize, w: &Wear, out: f64) -> [P2; 2] {
         let q = self.on(spot[0] * (1.0 + 0.08 * w.slump), spot[1] * (1.0 + 0.08 * w.slump));
-        let foot = TIERS[1] + w.up - 0.16 * w.slump - 0.5 * (1.0 - out);
+        let foot = Self::ledge(w) - 0.5 * (1.0 - out);
         let lean = 0.16 * w.slump * dmath::sin(2.3 * i as f64);
         let top = foot + 0.56 * (1.0 - 0.55 * w.slump);
         [px(cam, q[0], q[1], foot).0, px(cam, q[0] + lean, q[1], top).0]
@@ -375,7 +380,11 @@ impl Cake {
     pub fn candle(&self, cam: &Cam, spot: [f64; 2], i: usize, w: &Wear, look: &Wax, fr: &mut Frame, z: f64) {
         let q = self.on(spot[0], spot[1]);
         let [a, b] = self.stick(cam, spot, i, w, look.out);
-        let hidden = |y: f64| y > px(cam, q[0], q[1], TIERS[1] + w.up - 0.16 * w.slump).0.1 + 1.0;
+        let ledge = Self::ledge(w);
+        if ledge < 0.03 {
+            return;
+        }
+        let hidden = |y: f64| y > px(cam, q[0], q[1], ledge).0.1 + 1.0;
         for y in b.1 as i64 - 2..=a.1 as i64 + 2 {
             let yy = y as f64 + 0.5;
             if hidden(yy) {
@@ -426,10 +435,10 @@ impl Cake {
             cam,
             q[0],
             q[1],
-            0.80 + 1.6 * w.up.min(0.0) - 0.5 * (1.0 - out) - 0.75 * w.slump,
+            0.80 + 1.6 * w.up.min(0.0) - 0.5 * (1.0 - out) - 0.62 * w.slump,
         )
         .0;
-        let base = px(cam, q[0], q[1], TIERS[1] + w.up - 0.2 * w.slump).0.1 as i64;
+        let base = px(cam, q[0], q[1], Self::ledge(w)).0.1 as i64;
         let (x, y) = (c.0.round() as i64, c.1.round() as i64 - 14);
         ([(x - 12, y), (x + 1, y)], base)
     }
@@ -443,6 +452,9 @@ impl Cake {
     pub fn numerals(&self, cam: &Cam, age: i64, w: &Wear, look: &Wax, fr: &mut Frame, z: f64) {
         let age = age.clamp(0, 99) as usize;
         let (corners, base) = self.sign(cam, w, look.out);
+        if Self::ledge(w) < 0.03 {
+            return;
+        }
         for ((x0, y0), n) in corners.into_iter().zip([age / 10, age % 10]) {
             let dots = DIGITS[n];
             let on = |x: i64, y: i64| {
@@ -620,12 +632,6 @@ pub(super) fn glow(lamps: &[Lamp], x: f64, z: f64) -> f64 {
             }
         })
         .sum()
-}
-
-/// How fast something that comes up through the canvas has come by `u`, 0 to 1.
-pub(super) fn heave(u: f64) -> f64 {
-    let v = 1.0 - u.clamp(0.0, 1.0);
-    1.0 - v * v * v
 }
 
 #[cfg(test)]

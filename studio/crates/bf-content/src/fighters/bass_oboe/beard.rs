@@ -10,6 +10,7 @@ use bf_picture::img::Img;
 use bf_picture::raster::Frame;
 
 use super::cel::{Cel, INK, quad, times};
+use super::fire::Flame;
 use super::kit::{P2, mix, px, ring, ss, xz};
 use super::part::Tug;
 use super::vfx::rnd;
@@ -527,6 +528,8 @@ impl Shape {
         };
         let mut out = Vec::new();
         let long = 36.0 * len;
+        // where it burnt off it glows, less and less
+        let glows = if self.tug.alight > 0.0 { 0.45 } else { 0.86 };
         for (x, y) in cel.cells() {
             let Some(h) = hair(x, y) else { continue };
             let mut c = if h.v > 0.0 { lit } else { half };
@@ -551,7 +554,7 @@ impl Shape {
                 } else if s > edge - 0.16 {
                     c = mix(c, TAN, 0.72);
                 }
-                if (s - edge).abs() < 0.05 && rnd(73, cell * 61 + (d.t * 12.0) as u64) > 0.45 {
+                if (s - edge).abs() < 0.05 && rnd(73, cell * 61 + (d.t * 12.0) as u64) > glows {
                     out.push((x, y, EMBER));
                     continue;
                 }
@@ -571,6 +574,17 @@ impl Shape {
         }
         cel.ink(INK);
         cel.lay(fr, z);
+        // the tips of the three middle locks burn, blown back the way they trail
+        for (i, big) in [(1, 1.0), (2, 1.2), (3, 0.8)] {
+            let (root, at) = (strips[i].c[0], strips[i].c[DRAWN - 1]);
+            Flame {
+                at,
+                size: self.tug.alight * big,
+                lean: (0.4 * (at.0 - root.0).clamp(-32.0, 32.0), 0.0),
+                seed: 20.0 + i as f64,
+            }
+            .draw(d.t, fr, z);
+        }
     }
 
     /// The first days of it: grey dashes under the rim.

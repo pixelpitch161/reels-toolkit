@@ -110,9 +110,10 @@ fn everybody_is_in_his_place() {
                     sat += 1;
                     assert!(geom::norm(geom::sub(foe, s.cake)) < 1e-6);
                     let (cake, gap) = (to_screen(s.cake), geom::sub(me, s.cake));
-                    assert!(cake[0].abs() < CAKE[0] + 1e-6 && cake[1].abs() < CAKE[1] + 1e-6);
+                    assert!(cake[0].abs() < CAKE[1] + 1e-6 && cake[1].abs() < CAKE_Z + 1e-6);
+                    assert!(cake[0] * to_screen(s.way)[0] > 0.0, "{cake:?}");
                     assert!((geom::dot(gap, s.way) + MARK[0]).abs() < 1e-6, "{gap:?}");
-                    assert!(geom::norm(gap) < 2.5, "{gap:?}");
+                    assert!(geom::norm(gap) < 2.9, "{gap:?}");
                     assert!(f.balls[o].held && f.balls[o].stun > 0.0);
                 }
                 if s.fire {

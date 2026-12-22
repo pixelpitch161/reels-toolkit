@@ -28,11 +28,13 @@ pub const ROPES: f64 = 24.0;
 pub const END: f64 = 28.0;
 /// The fire lets go of the enemy so much before the ropes: the last bit it flies.
 const THROW: f64 = 0.4;
-/// The cake's middle is never further from the ring's than this, across the screen and up or down it.
-pub const CAKE: V2 = [0.3, 0.9];
+/// The cake's middle is so far from the ring's on the side away from the fighter (least and most), and never further
+/// than this up or down the screen.
+pub const CAKE: V2 = [0.05, 0.55];
+pub const CAKE_Z: f64 = 0.9;
 /// The fighter's mark is so far to the side of the cake's middle and up the screen, and it has so many quarters to get
 /// there.
-pub const MARK: V2 = [2.42, 0.5];
+pub const MARK: V2 = [2.75, 0.5];
 const GOES: f64 = 2.4;
 /// The heat makes it flinch: how far, in units.
 const FLINCH: f64 = 0.16;
@@ -88,12 +90,14 @@ pub fn start(f: &mut Fight, k: usize) {
     let o = 1 - k;
     let q = f.rules.beat / 4.0;
     let (me, foe) = (f.balls[k].p, f.balls[o].p);
-    let at = to_screen(foe);
-    let at: V2 = [0, 1].map(|i| at[i].clamp(-CAKE[i], CAKE[i]));
-    let cake = from_screen(at[0], at[1]);
     // it blows from the side it is on; from the nearer ropes when it is right above or below
-    let dx = to_screen(geom::sub(me, cake))[0];
+    let (at, dx) = (to_screen(foe), to_screen(geom::sub(me, foe))[0]);
     let side = if dx.abs() > 0.3 { dx } else { at[0] }.signum();
+    let at = [
+        -side * (-side * at[0]).clamp(CAKE[0], CAKE[1]),
+        at[1].clamp(-CAKE_Z, CAKE_Z),
+    ];
+    let cake = from_screen(at[0], at[1]);
     let way = geom::scale(X, -side);
     // (the ring is a square on its corner: far out to the side there is less room up and down)
     let lim = f.rules.a - radius(f, k) - 1e-3;

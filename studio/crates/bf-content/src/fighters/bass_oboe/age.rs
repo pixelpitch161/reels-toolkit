@@ -67,8 +67,10 @@ pub(super) struct Age {
     ages: Vec<f64>,
     beard: Arc<Vec<Shape>>,
     dust: Arc<Dust>,
-    /// The scores of years: when, how many.
+    /// The scores of years: when, how many. While a cake says its age (from the first time to the second) none is
+    /// called out.
     scores: Vec<(f64, i64)>,
+    cakes: Vec<[f64; 2]>,
     ash: Option<Ash>,
 }
 
@@ -256,6 +258,12 @@ impl Part for Age {
         self.fps = p.rec_fps();
         let ours = |e: &&bf_core::event::Event| e.kind == "bo_age" && e.who() == Some(k) && e.t < p.t_ko;
         self.scores = p.rec.events.iter().filter(ours).map(|e| (e.t, e.i(3))).collect();
+        let told = p
+            .rec
+            .events
+            .iter()
+            .filter(|e| e.kind == "bor_start" && e.who() == Some(k));
+        self.cakes = told.map(|e| [e.t - 1.0, e.t + 3.0 * g.beat]).collect();
         self.ash = (p.win == k).then(|| {
             let up = g.t_reassemble + RISES * (g.t_glide - g.t_reassemble);
             Ash::new(p.t_ko, g.beat, xz(p.p_ko[1 - k]), p.col[1 - k], [g.t_reassemble, up])
@@ -439,7 +447,11 @@ impl Part for Age {
             return;
         };
         let u = f.t - t0 - WORD[0];
-        if u > WORD[1] || f.t >= p.t_ko {
+        let told = self
+            .cakes
+            .iter()
+            .any(|c| (c[0]..c[1]).contains(&t0) && f.t >= c[0] + 1.0);
+        if u > WORD[1] || f.t >= p.t_ko || told {
             return;
         }
         let sc = if u < 4.0 / 30.0 { 3 } else { 2 };

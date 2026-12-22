@@ -12,7 +12,6 @@ use std::sync::Arc;
 use bf_core::dmath::{self, PI};
 use bf_core::event::Event;
 use bf_picture::camera::{Cam, V3};
-use bf_picture::config::H;
 use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, FrameCtx};
 use bf_picture::raster::Frame;
@@ -22,7 +21,7 @@ use bf_picture::scene::R_BALL;
 
 use super::beard::{grown as beard_of, table};
 use super::cake::{Cake, Lamp, PLATE, Wax, Wear, glow, in_front, slick, torn};
-use super::cel::{lamp, paint, set, times, under, word};
+use super::cel::{lamp, paint, set, under, word};
 use super::clock::{self, WHOLE};
 use super::closing::{grown, hub};
 use super::dust::{Dust, Heap, SAND};
@@ -49,9 +48,9 @@ const SPARK: f64 = 17.0;
 const DIES: [f64; 2] = [22.6, 24.8];
 const SLUMPS: [f64; 2] = [22.4, 25.4];
 const SINKS: f64 = 25.5;
-const SHUTS: [f64; 2] = [26.7, 27.7];
+const SHUTS: [f64; 2] = [26.0, 27.2];
 /// The slick spreads, lies so long, and dries.
-const SLICK: [f64; 2] = [26.8, 28.4];
+const SLICK: [f64; 2] = [25.6, 27.4];
 const LIES: f64 = 32.0;
 const DRIES: f64 = 5.0;
 /// The closing clock has the instrument for so many seconds more ([`super::closing`]); it goes back into the ball.
@@ -61,24 +60,25 @@ const HOME: [f64; 2] = [24.8, 26.6];
 const SEAT: f64 = 0.60;
 const TOSS: f64 = 1.15;
 /// The bell's mouth is here when it blows, from the cake's middle, and the top of the crook so much higher.
-const BELL: V3 = [-1.24, 0.08, 1.02];
-const HIGHER: f64 = 0.70;
+const BELL: V3 = [-1.16, 0.06, 1.12];
+const HIGHER: f64 = 0.45;
 /// How dark the room gets.
 const ROOM: [[f64; 2]; 10] = [
     [0.0, 1.0],
-    [2.5, 0.85],
-    [5.0, 0.40],
-    [OUT, 0.36],
-    [OUT + 0.4, 0.24],
-    [RELIGHT, 0.21],
-    [RELIGHT + 0.4, 0.28],
-    [DIES[0], 0.44],
+    [2.5, 0.88],
+    [5.5, 0.52],
+    [OUT, 0.44],
+    [OUT + 0.4, 0.27],
+    [RELIGHT, 0.24],
+    [RELIGHT + 0.4, 0.38],
+    [DIES[0], 0.50],
     [SINKS, 0.80],
     [END, 1.0],
 ];
 /// The light of a flame on what is round it, and what it adds to any floor.
 const WARM: V3 = [0.72, 0.50, 0.12];
 const ORANGE: V3 = [112.0, 66.0, 14.0];
+const GAIN: f64 = 1.5;
 /// Smoke, dark and light; the breath; the soot of the fire.
 const SMOKE: [V3; 2] = [[104.0, 98.0, 130.0], [212.0, 206.0, 232.0]];
 const BREATHS: [V3; 3] = [[112.0, 116.0, 156.0], [176.0, 182.0, 214.0], [236.0, 240.0, 252.0]];
@@ -157,11 +157,11 @@ impl Show {
         } else if q < SPLAT {
             0.12 * (1.0 - ss(2.2, 3.8, q))
         } else {
-            -0.07 * dmath::sin(((q - SPLAT) / 1.2).min(1.0) * PI) - ss(SINKS, SINKS + 2.2, q)
+            -0.07 * dmath::sin(((q - SPLAT) / 1.2).min(1.0) * PI) - 0.62 * ss(SINKS, SINKS + 2.2, q)
         };
         let sinks = n.cut.map_or(0.0, |c| ss(0.0, 2.4, c - self.waits()));
         Wear {
-            up: up - 1.1 * sinks,
+            up: up - 0.62 * sinks,
             slump: 0.72 * ss(SLUMPS[0], SLUMPS[1], q).max(sinks),
             hole: ss(SPLAT, SPLAT + 0.3, q),
             bite: ss(FIRE, FIRE + 0.3, q),
@@ -342,7 +342,7 @@ impl Show {
                 add(
                     c.on(0.15 + (far - 0.4) * u, 0.0),
                     1.1,
-                    1.15 * left * (0.75 + 0.5 * u) * flicker(f64::from(k)),
+                    0.62 * left * (0.75 + 0.5 * u) * flicker(f64::from(k)),
                 );
             }
         }
@@ -687,7 +687,7 @@ impl Part for Returns {
             let warm = if lamps.is_empty() {
                 0.0
             } else {
-                (0.95 * glow(&lamps, q[0], q[1]) * 9.0 + 0.8 * (bayer(at.0, at.1) + 0.5)).floor() / 9.0
+                (GAIN * glow(&lamps, q[0], q[1]) * 9.0 + 0.8 * (bayer(at.0, at.1) + 0.5)).floor() / 9.0
             };
             // the lane the fire went down, its rim still alight
             if burnt > 0.0 {
@@ -709,17 +709,17 @@ impl Part for Returns {
             }
             if d[0].abs() < 2.2 && d[1].abs() < 2.2 {
                 let light = (0.3 * ic[j][0] + 0.5 * ic[j][1] + 0.2 * ic[j][2] + 0.8 * warm).min(1.1);
-                if let Some(c) = slick(d[0], d[1], wet, light, at) {
-                    *v = c;
-                } else if wet[0] > 0.0 && slick(d[0] - 0.05, d[1] - 0.06, wet, light, at).is_some() {
-                    *v = v.map(|c| 0.7 * c);
-                }
-                // the cake's own shadow, then the flaps it stands in
+                // the cake's own shadow, the flaps it stands in, and what is left of it
                 let shade = dmath::hypot(d[0] * s.cake.way - 0.16, d[1] - 0.14);
                 if open > 0.5 && shade < PLATE + 0.12 {
                     *v = v.map(|c| 0.66 * c);
                 }
                 *v = torn(d[0], d[1], open, *v, light);
+                if let Some(c) = slick(d[0], d[1], wet, light, at) {
+                    *v = c;
+                } else if open < 0.02 && slick(d[0] - 0.05, d[1] - 0.06, wet, light, at).is_some() {
+                    *v = v.map(|c| 0.7 * c);
+                }
             }
             if warm > 0.0 {
                 *v = std::array::from_fn(|i| v[i] + warm * (own[i] * WARM[i] + ORANGE[i]));
@@ -758,7 +758,7 @@ impl Part for Returns {
             out.push((foe - 0.004, GUEST));
         }
         if s.held(&n) > 0.02 {
-            out.push((own + 0.01, OBOE));
+            out.push((own - 0.03, OBOE));
             if f.t < self.t_ko {
                 out.push((own - 0.02, HUB));
             }
@@ -828,7 +828,7 @@ impl Part for Returns {
                 word(&mut put, what, at, sc, CREAMY);
             }
         };
-        let c = s.cake.on(1.9, 1.35);
+        let c = s.cake.on(1.65, 1.35);
         say(SPLAT, SPLAT + 3.4, "SPLAT", px(f.cam, c[0], c[1], 0.0).0, 3);
         let c = s.cake.on(0.0, -1.16);
         let at = px(f.cam, c[0], c[1], 1.0).0;
@@ -852,7 +852,7 @@ impl Show {
     /// The candles in front of its guest, or those behind it and the numerals; then their flames.
     fn draw_candles(&self, f: &FrameCtx<'_>, n: &Now, front: bool, fr: &mut Frame, z: f64) {
         let w = self.wear(n);
-        if w.up < -0.9 {
+        if w.up < -0.95 {
             return;
         }
         let flames = self.flames(n);
@@ -1003,7 +1003,7 @@ impl Show {
 
     /// What is in the air before everything: cream and crumbs, the breath, the smoke and the spark on it, embers.
     fn draw_air(&self, f: &FrameCtx<'_>, n: &Now, own: [f64; 2], fr: &mut Frame, z: f64) {
-        let (q, t) = (n.q, n.t);
+        let q = n.q;
         let way = self.cake.way;
         let at = |p: [f64; 2], y: f64| px(f.cam, p[0], p[1], y).0;
         let top = at(self.cake.at, 0.82);
@@ -1057,7 +1057,7 @@ impl Show {
         if (OUT + 0.4..RELIGHT + 0.1).contains(&q) {
             self.smoke(f.cam, n, fr, z);
         }
-        if q > RELIGHT + 0.3 {
+        if q > FIRE {
             // embers all along the fire
             let (a, b) = (at(self.cake.on(0.15, 0.0), 1.25), at(self.ropes, 1.0));
             let start = |g: [f64; 3]| {
@@ -1070,7 +1070,7 @@ impl Show {
                 life: 1.0,
                 fall: 70.0,
             };
-            all.draw((q - RELIGHT - 0.3) * self.q, start, fr, z);
+            all.draw((q - FIRE) * self.q + 0.05, start, fr, z);
         }
         if (FIRE..FIRE + 3.4).contains(&q) {
             // crumb and cream fly out behind the enemy
