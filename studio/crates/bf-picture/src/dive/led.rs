@@ -114,7 +114,7 @@ impl Led {
         Pen::new(&mut self.cells, v)
     }
 
-    /// The mean colour the wall gives off, its lower half.
+    /// The mean colour the wall gives off, its lower half: its lamps' light and the dark gaps between them.
     pub fn mean(&self) -> V3 {
         let from = self.cells.h / 2;
         let mut sum = [0.0; 3];
@@ -125,7 +125,7 @@ impl Led {
                 }
             }
         }
-        sum.map(|v| v / ((self.cells.h - from) * self.cells.w) as f64)
+        sum.map(|v| DUTY * DUTY * v / ((self.cells.h - from) * self.cells.w) as f64)
     }
 
     /// Puts `text` on the wall where the screen shows it at `at`, `cell` screen pixels to a pixel of the font, in lit

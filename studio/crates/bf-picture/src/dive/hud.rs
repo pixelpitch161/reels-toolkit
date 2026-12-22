@@ -10,7 +10,7 @@
 //!
 //! Every word is filed in the draw log while it stands still, inside the safe zone, at least as big as boxing's
 //! smallest HUD words (the font at scale 1 with an ink edge; the names, the turn's number and the pills' words at
-//! scale 2, the names where they fit). The bar runs from the safe zone's top to [`TOP_BAR`].
+//! scale 2, the names where they fit). The bar's plate runs from just above the safe zone's top to [`TOP_BAR`].
 
 use bf_core::dmath;
 use bf_stagedive::kit::Level;
@@ -34,13 +34,13 @@ use crate::img::{Img, Rgb8};
 use crate::look::Look;
 use crate::ui::{DrawLog, Kind};
 
-/// The bar's top: the safe zone's.
-pub(super) const BAR_TOP: f64 = SAFE.1 as f64;
+/// The bar's top: above the safe zone's, where its words start, so that its lit edge stands clear of them.
+pub(super) const BAR_TOP: f64 = SAFE.1 as f64 - 4.0;
 /// The bar's height.
 const BAR_H: f64 = TOP_BAR - BAR_TOP;
 /// The bar's middle, up and down.
 const BAR_MID: f64 = BAR_TOP + BAR_H / 2.0;
-/// The top of the names' row (scale 2 words, with their ink edge from the bar's top).
+/// The top of the names' row (scale 2 words, with their ink edge from the safe zone's top).
 const NAME_Y: f64 = 97.0;
 /// The names' row's middle, where a Free For All's beat dots are.
 const NAME_MID: f64 = NAME_Y + 7.0;
