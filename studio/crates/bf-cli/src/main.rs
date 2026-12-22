@@ -296,13 +296,15 @@ pub fn note(text: &str) {
 
 // ---------------------------------------------------------------- inputs
 
-/// The fight file at `path`, read, parsed and checked against what this app has (the fighters, the theme, the
-/// chords, the parts in the score), with its text.
+/// The fight file at `path`, read, parsed and checked against what this app has (its game's moves for both fighters,
+/// the fighters, the theme, the chords, the parts in the score), with its text. Every command reads its fight file here.
 pub fn load_fight_text(path: &Path) -> Result<(FightFile, String), Fail> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| Fail(format!("the fight file {} cannot be read ({e}).", path.display())))?;
     let ff = FightFile::parse(&text).map_err(|e| Fail(format!("{}: {e}.", path.display())))?;
-    bf_content::validate(&ff).map_err(|e| Fail(format!("{}: {e}.", path.display())))?;
+    bf_content::check_moves(&ff)
+        .and_then(|()| bf_content::validate(&ff))
+        .map_err(|e| Fail(format!("{}: {e}.", path.display())))?;
     Ok((ff, text))
 }
 

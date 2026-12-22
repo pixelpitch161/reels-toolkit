@@ -10,7 +10,7 @@
 //! Instagram tags when it is saved again (the Instagram text's first line is the caption).
 
 use bf_core::event::Value;
-use bf_core::fightfile::{BarSettings, Captions, FightFile, Game, Music, NameStatus, REWORK};
+use bf_core::fightfile::{BarSettings, Captions, FightFile, Game, Music, REWORK};
 use bf_sound::music::Style;
 
 use crate::model::draft::{CaptionTexts, Draft, FighterTuning, Request};
@@ -379,8 +379,7 @@ pub(crate) fn no_music_problem(fighters: &[String; 2]) -> String {
 /// Why `fighters` cannot fight in `game` when it has no moves for one of them ([`bf_content::without_moves`]): the first
 /// such fighter in [`wording::no_moves`]'s sentence. A name the roster lacks is not that: it has words of its own.
 pub(crate) fn no_moves(game: Game, fighters: &[String]) -> Option<String> {
-    let name = bf_content::without_moves(game, fighters)?;
-    (bf_content::name_status(name) == NameStatus::Known).then(|| wording::no_moves(game, name))
+    bf_content::without_moves(game, fighters).map(|name| wording::no_moves(game, name))
 }
 
 /// Why a fight file cannot be played as a Bar Fight, as the screen says it: a fighter with no Bar Fight kit by its name

@@ -6,9 +6,9 @@
 //! it of a fight file ([`check_moves`]). Nothing works the answer out for itself.
 
 use bf_barfight::BarError;
-use bf_core::fightfile::{FightFile, Game};
+use bf_core::fightfile::{FightFile, Game, NameStatus};
 
-use crate::{ContentError, available, roster};
+use crate::{ContentError, available, name_status, roster};
 
 /// Whether `game` has moves for the fighter `name` (its roster name, "FLUTE"; "VOICE" for the Mic).
 ///
@@ -25,9 +25,12 @@ pub fn has_moves(game: Game, name: &str) -> bool {
     }
 }
 
-/// The first of `fighters` that `game` has no moves for, or `None` when it has moves for all of them.
+/// The first of `fighters` that `game` has no moves for, or `None` when it has moves for all of them. A name that the
+/// roster does not hold is passed over: it is no fighter in any game, and [`crate::validate`] says so.
 pub fn without_moves(game: Game, fighters: &[String]) -> Option<&str> {
-    fighters.iter().map(String::as_str).find(|name| !has_moves(game, name))
+    (fighters.iter().map(String::as_str))
+        .filter(|name| name_status(name) == NameStatus::Known)
+        .find(|name| !has_moves(game, name))
 }
 
 /// The fighters that `game` offers: those the app offers that it has moves for, in roster order.
@@ -95,14 +98,19 @@ mod tests {
         }
     }
 
-    /// The fighter a pair fails on is named: the left one first, and nobody where both have moves.
+    /// The fighter a pair fails on is named: the left one first, and nobody where both have moves. A name the roster
+    /// does not hold is passed over: that it is no fighter is said elsewhere, and is the truer thing to say.
     #[test]
     fn the_first_fighter_without_moves_is_named() {
         let pair = |a: &str, b: &str| [a.to_string(), b.to_string()];
         assert_eq!(without_moves(Game::BarFight, &pair("FLUTE", "TUBA")), None);
         assert_eq!(without_moves(Game::BarFight, &pair("FLUTE", DUMMY)), Some(DUMMY));
-        assert_eq!(without_moves(Game::BarFight, &pair("NOBODY", DUMMY)), Some("NOBODY"));
+        assert_eq!(without_moves(Game::BarFight, &pair(DUMMY, "NOBODY")), Some(DUMMY));
         assert_eq!(without_moves(Game::Boxing, &pair("FLUTE", DUMMY)), None);
+        for game in [Game::Boxing, Game::BarFight] {
+            assert_eq!(without_moves(game, &pair("NOBODY", "TUBA")), None, "{game:?}");
+        }
+        assert_eq!(without_moves(Game::BarFight, &pair("NOBODY", DUMMY)), Some(DUMMY));
     }
 
     /// A fight file of a fighter its game has no moves for is refused by its name, on the fighters' field. The same two
@@ -122,5 +130,10 @@ mod tests {
         );
         ff.game = Game::Boxing;
         assert_eq!(check_moves(&ff), Ok(()));
+        // who is no fighter at all is `validate`'s to say
+        ff.game = Game::BarFight;
+        ff.fighters[1] = "NOBODY".to_string();
+        assert_eq!(check_moves(&ff), Ok(()));
+        assert!(crate::validate(&ff).is_err_and(|e| e.to_string().contains("NOBODY")));
     }
 }
