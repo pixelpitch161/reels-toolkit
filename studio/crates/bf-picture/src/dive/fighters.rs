@@ -46,7 +46,7 @@ const WAY: usize = 48;
 const FALL_BEATS: f64 = 0.25;
 
 /// How far a fighter stopped on an edge square rocks: degrees of lean, and floor units toward the edge.
-const ROCK: (f64, f64) = (10.0, 7.0);
+const ROCK: (f64, f64) = (10.0, 11.0);
 
 /// One stretch of a fighter's moving, from `t0` to `t1`.
 #[derive(Clone, Debug, PartialEq)]
@@ -681,17 +681,23 @@ impl Fighters {
                 pose.angle += dmath::TAU * ease(seg(t, a, b));
             }
         }
-        if let Some(k) = self.teeters.iter().find(|k| k.who == f && t >= k.t0 && t < k.t1) {
-            // out toward the edge on each beat and back between, dying away before its turn's end
-            let out = 0.5 - 0.5 * dmath::cos(dmath::TAU * (t - k.t0) / self.beat);
-            let on = seg(t, k.t0, k.t0 + 0.25 * self.beat) * seg(k.t1 - t, 0.03 * self.beat, 0.5 * self.beat);
-            let tip = on * (1.35 * out - 0.35);
-            pose.c += k.dir.0 * tip * ROCK.1 / self.geo.cw;
-            pose.r += k.dir.1 * tip * ROCK.1 / ch;
-            let side = if k.dir.0 == 0.0 { 1.0 } else { k.dir.0 };
-            pose.angle += side * tip * ROCK.0 * dmath::PI / 180.0;
+        if let Some((by, lean)) = self.rock(f, t) {
+            (pose.c, pose.r) = (pose.c + by.0, pose.r + by.1);
+            pose.angle += lean;
         }
         Some(pose)
+    }
+
+    /// How fighter `f` rocks on its edge square at `t`, if it does: how far out of its place it is, in squares, and its
+    /// lean. It tips toward the edge on each beat and back between, and stands still again by its turn's end.
+    fn rock(&self, f: usize, t: f64) -> Option<((f64, f64), f64)> {
+        let k = self.teeters.iter().find(|k| k.who == f && t >= k.t0 && t < k.t1)?;
+        let out = 0.5 + 0.5 * dmath::cos(dmath::TAU * t / self.beat);
+        let on = seg(t, k.t0, k.t0 + 0.25 * self.beat) * seg(k.t1 - t, 0.03 * self.beat, 0.5 * self.beat);
+        let tip = on * (1.35 * out - 0.35);
+        let by = tip * ROCK.1 / Geo::SQ;
+        let side = if k.dir.0 == 0.0 { 1.0 } else { k.dir.0 };
+        Some(((k.dir.0 * by, k.dir.1 * by), side * tip * ROCK.0 * dmath::PI / 180.0))
     }
 
     /// Whether fighter `f` is diving over an edge at `t`: from setting off for it until it is past it (the camera
@@ -766,9 +772,17 @@ impl Fighters {
         (white, sq.clamp(1.0 - SQUASH, 1.0 + SQUASH), red)
     }
 
-    /// Whether fighter `f` rocks on its edge square at `t`.
-    fn rocks(&self, f: usize, t: f64) -> bool {
-        self.teeters.iter().any(|k| k.who == f && t >= k.t0 && t < k.t1)
+    /// The balls of the fighters rocking on the front edge at `t`, each with how much the crowd before it feels it (0 to
+    /// 1).
+    pub(super) fn on_the_brink(&self, t: f64) -> Vec<((f64, f64, f64), f64)> {
+        self.teeters
+            .iter()
+            .filter(|k| k.dir.1 > 0.0 && t >= k.t0 && t < k.t1)
+            .filter_map(|k| {
+                let on = seg(t, k.t0, k.t0 + self.beat) * seg(k.t1 - t, 0.0, self.beat);
+                Some((self.ball3(k.who, t)?.0, on))
+            })
+            .collect()
     }
 
     /// Whether the fighters stand on the stage at `t` ([`Fighters::show_between`]).
@@ -818,7 +832,7 @@ impl Fighters {
             let mut ball = Ball::new(f, (x, y, Fighters::height(&p)));
             let (white, squash, _) = self.fx(f, t);
             ball.scale = p.scale;
-            let step = if self.rocks(f, t) { 2.0 } else { ROLL_STEP };
+            let step = if self.rock(f, t).is_some() { 2.0 } else { ROLL_STEP };
             ball.roll = (p.angle.rem_euclid(dmath::TAU) * 180.0 / dmath::PI / step).round() * step;
             if squash != 1.0 {
                 ball.squash = Some((1.0 + (1.0 - squash) * 0.6, squash));

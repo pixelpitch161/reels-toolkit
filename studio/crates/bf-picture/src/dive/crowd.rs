@@ -511,7 +511,8 @@ impl Crowd {
             sign: sign.zip(holder).map(|((r, _), i)| (i, r)),
             pulse: now.pulse(),
         };
-        show.acts = self.acts(now, people, &show.held, &diving, holder);
+        let brink = fighters.on_the_brink(tp);
+        show.acts = self.acts(now, people, &show.held, &diving, &brink, holder);
         show
     }
 
@@ -522,6 +523,7 @@ impl Crowd {
         people: &People,
         held: &[(Held, V3)],
         diving: &[Diving],
+        brink: &[((f64, f64, f64), f64)],
         holder: Option<usize>,
     ) -> Vec<Act> {
         let (t, tp) = (now.t, now.tp);
@@ -643,6 +645,10 @@ impl Crowd {
                 }
             }
         };
+        for &(b, k) in brink {
+            // the front row stretches up to a fighter that may come over the edge any moment
+            reach(b, (b.0, self.geo.front() + FIRST_ROW), 0.9 * k, 1.0, 1.0);
+        }
         for d in diving {
             if let Some(b) = d.ball {
                 reach(b, d.spot, d.ready, 1.0, 1.25);
@@ -1133,14 +1139,16 @@ mod tests {
         assert!(seen > 20, "{seen} catches");
     }
 
-    /// The crowd stays off the play: no head and no hand of it is over a fighter standing on the stage. And phones: one in
-    /// twenty at rest, about a third while a special fires, none by the fallen.
+    /// The crowd stays off the play: no head and no hand of it is over a fighter standing on the stage, not even when the
+    /// front row reaches up to one on the brink. And phones: one in twenty at rest, about a third while a special fires,
+    /// none by the fallen.
     #[test]
     fn people_never_cover_a_live_fighter() {
-        let (mut seen, mut wild, mut rest) = (0, Vec::new(), Vec::new());
+        let (mut seen, mut brinks, mut wild, mut rest) = (0, 0, Vec::new(), Vec::new());
         for (i, m) in matches().iter().take(5).enumerate() {
             each_moment(m, |pic, now, show| {
                 let view = &now.view;
+                brinks += usize::from(pic.fighters.on_the_brink(now.tp).iter().any(|b| b.1 > 0.5));
                 let live: Vec<_> = (0..m.fighters.len())
                     .filter(|&f| pic.fighters.flying(f, now.tp).is_none())
                     .filter_map(|f| pic.fighters.ball3(f, now.tp))
@@ -1181,7 +1189,7 @@ mod tests {
             });
         }
         let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
-        assert!(seen > 10_000, "{seen}");
+        assert!(seen > 10_000 && brinks > 5, "{seen} looked at, {brinks} on the brink");
         assert!((0.02..0.09).contains(&mean(&rest)), "{:.3} phones at rest", mean(&rest));
         assert!(
             (0.22..0.45).contains(&mean(&wild)),
