@@ -14,13 +14,12 @@
 //! `DIVE_LOOK_KITS="FLUTE,HORN"` fights only these, more often, so all their specials fire; and `DIVE_LOOK_FORM=Wave`
 //! keeps the specials of one form. `DIVE_LOOK_WAYS=dir` writes every kit's own power going each of the eight ways, to
 //! see what covers whom. `DIVE_LOOK` keeps the rows whose names hold one of its words.
-//! `timings` prints how long a frame takes on one thread.
+//! `timings` prints how long a frame takes on one thread beside Boxing's.
 //! `strip` writes the camera's way through three turns or the end in small stills (`DIVE_LOOK_STRIP`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Instant;
 
 use bf_core::fightfile::FightFile;
 use bf_picture::dive::DivePicture;
@@ -574,38 +573,71 @@ fn third(img: &Rgb8) -> Rgb8 {
     out
 }
 
+/// The processor time this thread has used, milliseconds (other programs on the machine do not count in it).
+fn cpu_ms() -> f64 {
+    let read = std::fs::read_to_string("/proc/thread-self/schedstat").expect("Linux's count of a thread's time");
+    let ns = read.split(' ').next().and_then(|v| v.parse::<f64>().ok());
+    ns.expect("nanoseconds") / 1e6
+}
+
+/// Boxing's picture of `fights/altosax_vs_tenorsax.toml`, whose frames are the measure.
+fn boxing() -> bf_picture::ring::Picture {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fights/altosax_vs_tenorsax.toml");
+    let ff = FightFile::parse(&std::fs::read_to_string(path).expect("the file")).expect("a fight file");
+    let seed = ff.seed.expect("the file's seed");
+    let setup = bf_sim::setup_from(&ff, bf_content::roster(), seed).expect("the set-up");
+    let rec = bf_sim::run(&setup, true).expect("the fight");
+    bf_content::build_picture(Arc::new(rec), &ff).expect("the picture")
+}
+
+/// The budget (the look plan's): over a whole fight a frame costs on average at most 1.3 times a Boxing frame, and none
+/// more than twice one. Processor time on one thread, a Boxing frame and a frame of each fight in turn, `DIVE_LOOK_EVERY`
+/// frames apart (61 when it does not say); `DIVE_LOOK=name` keeps some fights. The number at a line's end stands for its
+/// frames' pixels: it is the same before and after a change that only makes them faster.
 #[test]
 #[ignore = "timings: -- --ignored --nocapture timings"]
 fn timings() {
-    for fight in fights() {
-        let beat = fight.m.clock.bar / 4.0;
-        // the wind-ups: the whole stage in the frame, the balls on it, no cards
-        let fs: Vec<usize> = fight
-            .m
-            .turns
-            .iter()
-            .take(8)
-            .map(|t| ((t.t_one - beat) * 30.0) as usize)
-            .collect();
-        // (the first of each fills the kit's store of ball pictures)
-        for &f in &fs {
-            fight.pic.frame(f);
+    let every = std::env::var("DIVE_LOOK_EVERY").ok().and_then(|v| v.parse().ok());
+    let every: usize = every.unwrap_or(61);
+    let only = std::env::var("DIVE_LOOK").unwrap_or_default();
+    let mut fights = fights();
+    fights.retain(|f| only.is_empty() || only.split(',').any(|o| f.name.contains(o)));
+    let ring = boxing();
+    ring.frame(600);
+    let mut boxed: Vec<f64> = Vec::new();
+    let mut ours: Vec<(Vec<(f64, usize)>, u64)> = vec![(Vec::new(), 0xcbf2_9ce4_8422_2325); fights.len()];
+    let timed = |draw: &dyn Fn() -> Rgb8| {
+        let t0 = cpu_ms();
+        let img = draw();
+        (cpu_ms() - t0, img)
+    };
+    for f in (every / 2..(VIDEO * 30.0) as usize).step_by(every) {
+        boxed.push(timed(&|| ring.frame(f)).0);
+        for (fight, (ms, pixels)) in fights.iter().zip(&mut ours) {
+            let (took, img) = timed(&|| fight.pic.frame(f));
+            ms.push((took, f));
+            for &v in &img.data {
+                *pixels = (*pixels ^ u64::from(v)).wrapping_mul(0x0100_0000_01b3);
+            }
         }
-        let mut ms: Vec<f64> = fs
+    }
+    let mean = |ms: &mut dyn Iterator<Item = f64>| ms.sum::<f64>() / boxed.len() as f64;
+    let one = mean(&mut boxed.iter().copied());
+    let most = boxed.iter().copied().fold(0.0, f64::max);
+    println!("Boxing: {one:.1} ms a frame, {most:.1} at most, {} frames", boxed.len());
+    for (fight, (ms, pixels)) in fights.iter().zip(&mut ours) {
+        let all = mean(&mut ms.iter().map(|m| m.0));
+        ms.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let worst: Vec<String> = ms
             .iter()
-            .map(|&f| {
-                let t0 = Instant::now();
-                fight.pic.frame(f);
-                t0.elapsed().as_secs_f64() * 1e3
-            })
+            .take(5)
+            .map(|(took, f)| format!("{:.2} at {f}", took / one))
             .collect();
-        ms.sort_by(f64::total_cmp);
         println!(
-            "{}: a frame {:.0} ms (median of {}), {:.0} at most",
+            "{}: {all:.1} ms, {:.2} of Boxing's; the slowest {} ({pixels:016x})",
             fight.name,
-            ms[ms.len() / 2],
-            ms.len(),
-            ms[ms.len() - 1]
+            all / one,
+            worst.join(", ")
         );
     }
 }

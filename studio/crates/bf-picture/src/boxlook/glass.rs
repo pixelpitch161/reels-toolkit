@@ -12,6 +12,8 @@
 //! ball looks as it does in Boxing's ring: the highlight never moves to the middle and the instrument is never
 //! seen from above.
 
+use std::cell::Cell;
+
 use bf_core::{dmath, py};
 
 use super::{Kit, View};
@@ -398,7 +400,11 @@ impl Kit {
             return;
         };
         // the frame's part the ball can touch, as `float32` (the rest of the scratch pictures is not read)
-        let (mut arr, mut dep): (Img<f32>, Img<f32>) = (Img::new(w, h, 3), Img::new(w, h, 1));
+        // (kept from ball to ball: clearing two whole pictures for each costs more than the ball)
+        let (mut arr, mut dep) = SCRATCH.replace((EMPTY, EMPTY));
+        if (arr.w, arr.h) != (w, h) {
+            (arr, dep) = (Img::new(w, h, 3), Img::new(w, h, 1));
+        }
         for y in ya..yb {
             let (i0, i1) = (y * w + xa, y * w + xb);
             for (a, &p) in arr.data[i0 * 3..i1 * 3].iter_mut().zip(&fr.pil.data[i0 * 3..i1 * 3]) {
@@ -419,8 +425,23 @@ impl Kit {
             }
             fr.dep.data[i0..i1].copy_from_slice(&dep.data[i0..i1]);
         }
+        SCRATCH.set((arr, dep));
     }
 }
+
+thread_local! {
+    /// The scratch picture and depth [`Kit::paint_glass`] works on: what a ball left there no other reads, for each fills
+    /// the part it touches first.
+    static SCRATCH: Cell<(Img<f32>, Img<f32>)> = const { Cell::new((EMPTY, EMPTY)) };
+}
+
+/// No picture.
+const EMPTY: Img<f32> = Img {
+    w: 0,
+    h: 0,
+    c: 0,
+    data: Vec::new(),
+};
 
 /// The pixels a ball can touch on a `w x h` picture, as `(xa, ya, xb, yb)`: its patch (`ring::ball::patch`) and the
 /// square of its instrument sprite of side `sn` where `paint` puts it (`round(s) - sn / 2`), together, cut to the

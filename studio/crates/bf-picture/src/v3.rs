@@ -38,6 +38,7 @@ pub(crate) fn neg(a: V3) -> V3 {
 
 /// `np.dot(a, b)` (also `a @ b`), as the plain sum `a0 b0 + a1 b1 + a2 b2`. numpy's is fused: see the module
 /// documentation.
+#[inline]
 pub(crate) fn dot(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -47,6 +48,7 @@ pub(crate) fn dot(a: V3, b: V3) -> f64 {
 /// a0 * b0))`. numpy takes this kernel for `X @ M.T` with two rows or more, for `X @ M` with any number of rows (one
 /// included), and for `np.dot(a, b)` / `np.linalg.norm(a)` of 3-vectors (measured there on random values: every
 /// element equal, ruling M3-R30).
+#[inline]
 pub(crate) fn dot_blas(a: V3, b: V3) -> f64 {
     dmath::fma(a[2], b[2], dmath::fma(a[1], b[1], a[0] * b[0]))
 }
@@ -70,6 +72,7 @@ pub(crate) fn norm_blas(a: V3) -> f64 {
 ///   the last bit;
 /// - `np.linalg.norm(a, axis=1)` for one row of an array, and `np.sqrt((a * a).sum(1))`: numpy's own loop
 ///   (square, add along the row in order, root), with no BLAS. For these it is exact.
+#[inline]
 pub(crate) fn norm(a: V3) -> f64 {
     dot(a, a).sqrt()
 }

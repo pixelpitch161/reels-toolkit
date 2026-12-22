@@ -13,6 +13,7 @@ use super::fighters::RING;
 use super::fx::{WHITE, along};
 use super::geo::Geo;
 use super::pen::{INK, mix};
+use super::runs;
 use super::sheet::Sheet;
 use crate::bold::pale;
 use crate::bold::px::{self, Surface, rnd};
@@ -443,8 +444,8 @@ fn body(img: &mut Lay, view: &View, parts: &[Part]) {
         ids.now = i as u8 + 1;
         let pts: Vec<(f64, f64)> = f.pts.iter().map(|p| (p.0 - x0, p.1 - y0)).collect();
         match part.form {
-            Form::Poly(_) => px::poly(&mut ids, &pts, [0.0; 3], 1.0),
-            Form::Dot(..) => px::disc(&mut ids, pts[0], f.r.0, [0.0; 3], 1.0),
+            Form::Poly(_) => runs::poly(&mut ids, &pts, [0.0; 3], 1.0),
+            Form::Dot(..) => runs::disc(&mut ids, pts[0], f.r.0, [0.0; 3], 1.0),
             Form::Rod(..) => rod(&mut ids, &pts, f.r, 1.0),
         }
     }
@@ -584,9 +585,9 @@ fn cast(shade: &mut Shade, form: &Form) {
                     px::line(shade, *p, *q, 2.0 * grown, INK, a);
                 }
             }
-            Form::Poly(_) => px::poly(shade, &pts, INK, a),
+            Form::Poly(_) => runs::poly(shade, &pts, INK, a),
             Form::Rod(..) => rod(shade, &pts, (r.0 + grown, r.1 + grown), a),
-            Form::Dot(..) => px::disc(shade, pts[0], r.0 + grown, INK, a),
+            Form::Dot(..) => runs::disc(shade, pts[0], r.0 + grown, INK, a),
         }
     }
 }
@@ -748,15 +749,15 @@ fn star(img: &mut Lay, c: (f64, f64), r: f64, col: V3, u: f64, seed: u64) {
     if u < 0.72 {
         let k = if u < 0.38 { 0.92 } else { 1.12 };
         let edge = 1.0 + 1.6 / r;
-        px::poly(img, &spiky(k * edge, 0.47 * edge), INK, 1.0);
-        px::poly(
+        runs::poly(img, &spiky(k * edge, 0.47 * edge), INK, 1.0);
+        runs::poly(
             img,
             &spiky(k, 0.44),
             if u < 0.38 { mix(col, WHITE, 0.15) } else { col },
             1.0,
         );
-        px::poly(img, &spiky(k * 0.64, 0.40), mix(col, WHITE, 0.65), 1.0);
-        px::poly(img, &spiky(k * 0.48, 0.36), WHITE, 1.0);
+        runs::poly(img, &spiky(k * 0.64, 0.40), mix(col, WHITE, 0.65), 1.0);
+        runs::poly(img, &spiky(k * 0.48, 0.36), WHITE, 1.0);
     }
 }
 
@@ -931,7 +932,7 @@ fn panes(img: &mut Lay, view: &View, p: &Panes) {
         if s.len() < 3 || !known(&s) || *a <= 0.0 {
             continue;
         }
-        px::poly(img, &s, *col, *a);
+        runs::poly(img, &s, *col, *a);
         for (a, b) in round(&s) {
             px::line(img, a, b, 1.0, mix(*col, WHITE, 0.7), p.glint * (1.6 * strong).min(1.0));
         }

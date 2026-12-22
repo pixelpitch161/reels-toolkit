@@ -109,15 +109,22 @@ pub(super) fn chain(
     lap("bloom");
     let mut img64 = post::grade(&img64, 0.18, 1.18, 0.0, 1.0);
     let tint = shot.post.tint;
-    for (i, c) in img64.data.iter_mut().enumerate() {
-        *c *= tint[i % 3];
+    if tint != [1.0; 3] {
+        for px in img64.data.as_chunks_mut::<3>().0 {
+            for (c, t) in px.iter_mut().zip(tint) {
+                *c *= t;
+            }
+        }
     }
     let (vig, scrim) = (
         post::vignette(0.45, 0.55, 0.5, 0.47),
         post::top_scrim(0.45, 100.0, 90.0),
     );
-    for (i, c) in img64.data.iter_mut().enumerate() {
-        *c = np::clip(*c * vig.data[i / 3] * scrim.data[i / 3], 0.0, 255.0);
+    let dark = vig.data.iter().zip(&scrim.data);
+    for (px, (v, s)) in img64.data.as_chunks_mut::<3>().0.iter_mut().zip(dark) {
+        for c in px {
+            *c = np::clip(*c * v * s, 0.0, 255.0);
+        }
     }
     lap("grade");
     let mut pic = Pic::F64(img64);

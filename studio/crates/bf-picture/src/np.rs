@@ -31,6 +31,7 @@ pub fn hypot(x: f64, y: f64) -> f64 {
 /// `np.clip(x, lo, hi)` with both bounds given, for `float64`: numpy's loop is
 /// `if (x < lo) x = lo; if (x > hi) x = hi;`. So a NaN `x` stays NaN, and an `x` equal to a bound stays itself
 /// (`clip(-0.0, 0.0, 1.0)` is `-0.0`). If a bound is NaN the result is that NaN, as numpy gives.
+#[inline]
 pub fn clip(x: f64, lo: f64, hi: f64) -> f64 {
     if lo.is_nan() {
         return lo;
@@ -72,12 +73,14 @@ pub fn clip_f32(x: f32, lo: f32, hi: f32) -> f32 {
 /// One thing is not pinned down: for `-0.0` against `0.0` numpy answers with `b` in the vectorised part of an
 /// array and with `a` in the last few elements (its scalar tail), so the sign of a zero result depends on where
 /// the element sits. This returns `b`, as the vectorised part does. No picture depends on the sign of a zero.
+#[inline]
 pub fn maximum(a: f64, b: f64) -> f64 {
     if a.is_nan() || a > b { a } else { b }
 }
 
 /// `np.minimum(a, b)`, which is also `np.clip(a, None, b)`: the smaller value; NaN if either is NaN. Zeros of
 /// different sign: see [`maximum`].
+#[inline]
 pub fn minimum(a: f64, b: f64) -> f64 {
     if a.is_nan() || a < b { a } else { b }
 }
@@ -91,6 +94,7 @@ pub fn maximum_f32(a: f32, b: f32) -> f32 {
 /// `a.astype(np.int32)` for one `float64`: the fraction is dropped (toward zero). NaN, the infinities and every
 /// value whose whole part does not fit give `i32::MIN`: numpy leaves such casts to the processor, and that is what
 /// the x86 conversion (`cvttsd2si`) returns. C's `(int)x` in Pillow is the same instruction.
+#[inline]
 pub fn f64_to_i32(x: f64) -> i32 {
     if x > -2_147_483_649.0 && x < 2_147_483_648.0 {
         x as i32
@@ -113,6 +117,7 @@ pub fn f64_to_i64(x: f64) -> i64 {
 /// are kept, so the value wraps instead of clamping (`-1.5` is 255, `256.7` is 0, `300.5` is 44). NaN, the
 /// infinities and values beyond 32 bits give 0. This is what numpy does on the reference PC; the kit only relies
 /// on it between 0 and 255.
+#[inline]
 pub fn f64_to_u8(x: f64) -> u8 {
     f64_to_i32(x) as u8
 }
@@ -124,6 +129,7 @@ pub fn f32_to_u8(x: f32) -> u8 {
 
 /// `np.clip(x, 0, 255).astype(np.uint8)` for one `float64`: the kit's usual way from a float picture to bytes.
 /// NaN becomes 0 (the clip keeps the NaN, the cast turns it into 0).
+#[inline]
 pub fn clip_u8(x: f64) -> u8 {
     f64_to_u8(clip(x, 0.0, 255.0))
 }

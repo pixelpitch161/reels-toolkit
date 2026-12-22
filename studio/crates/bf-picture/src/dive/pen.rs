@@ -6,6 +6,7 @@ use std::f64::consts::FRAC_1_SQRT_2;
 
 use bf_core::dmath;
 
+use super::runs;
 use crate::bold::px::{self, Surface};
 use crate::camera::V3;
 use crate::config::{H, W};
@@ -88,6 +89,12 @@ impl Surface for Adding<'_> {
     fn grey(&mut self, x: i32, y: i32, k: f64) {
         self.0.grey(x, y, k);
     }
+    fn mix_run(&mut self, y: i32, from: i32, past: i32, col: V3, a: f64) {
+        self.0.add_run(y, from, past, col, a);
+    }
+    fn add_run(&mut self, y: i32, from: i32, past: i32, col: V3, a: f64) {
+        self.0.add_run(y, from, past, col, a);
+    }
 }
 
 impl<'a> Pen<'a> {
@@ -169,19 +176,19 @@ impl<'a> Pen<'a> {
     pub fn poly(&mut self, pts: &[(f64, f64)], col: V3, a: f64) {
         let v = self.v;
         let pts: Vec<(f64, f64)> = pts.iter().map(|&p| v.at(p)).collect();
-        px::poly(&mut *self.surface(), &pts, col, a);
+        runs::poly(&mut *self.surface(), &pts, col, a);
     }
 
     /// A filled disc.
     pub fn disc(&mut self, c: (f64, f64), r: f64, col: V3, a: f64) {
         let (c, r) = (self.v.at(c), r * self.v.z);
-        px::disc(&mut *self.surface(), c, r, col, a);
+        runs::disc(&mut *self.surface(), c, r, col, a);
     }
 
     /// A ring of radius `r`, `w` wide.
     pub fn ring(&mut self, c: (f64, f64), r: f64, w: f64, col: V3, a: f64) {
         let (c, r, w) = (self.v.at(c), r * self.v.z, w * self.v.z);
-        px::ring(&mut *self.surface(), c, r, w, col, a);
+        runs::arc(&mut *self.surface(), c, r, w, 0.0, dmath::TAU, col, a);
     }
 
     /// A line `w` wide with round ends.
@@ -218,7 +225,7 @@ impl<'a> Pen<'a> {
     #[allow(clippy::too_many_arguments)]
     pub fn arc(&mut self, c: (f64, f64), r: f64, w: f64, a0: f64, a1: f64, col: V3, a: f64) {
         let (c, r, w) = (self.v.at(c), r * self.v.z, w * self.v.z);
-        px::arc(&mut *self.surface(), c, r, w, a0, a1, col, a);
+        runs::arc(&mut *self.surface(), c, r, w, a0, a1, col, a);
     }
 
     /// A one-channel mask (a [`crate::font::text_mask`]) with its top left at `at`, each of its pixels a square
@@ -297,6 +304,12 @@ impl Surface for Mixing<'_> {
     }
     fn grey(&mut self, x: i32, y: i32, k: f64) {
         self.0.grey(x, y, k);
+    }
+    fn mix_run(&mut self, y: i32, from: i32, past: i32, col: V3, a: f64) {
+        self.0.mix_run(y, from, past, col, a);
+    }
+    fn add_run(&mut self, y: i32, from: i32, past: i32, col: V3, a: f64) {
+        self.0.add_run(y, from, past, col, a);
     }
 }
 

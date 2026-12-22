@@ -9,7 +9,8 @@ use bf_core::dmath;
 
 use super::air::P3;
 use super::pen::INK;
-use crate::bold::px::{self, Surface};
+use super::runs;
+use crate::bold::px::Surface;
 use crate::boxlook::View;
 use crate::camera::V3;
 use crate::ring::bayer;
@@ -120,8 +121,8 @@ pub(super) fn draw(img: &mut impl Surface, view: &View, skin: &Skin, i0: usize, 
             at((i + 1) * n + j),
         ];
         panes.now = q as u16 + 1;
-        px::poly(&mut panes, &[c[0], c[1], c[2]], [0.0; 3], 1.0);
-        px::poly(&mut panes, &[c[0], c[2], c[3]], [0.0; 3], 1.0);
+        runs::poly(&mut panes, &[c[0], c[1], c[2]], [0.0; 3], 1.0);
+        runs::poly(&mut panes, &[c[0], c[2], c[3]], [0.0; 3], 1.0);
     }
     let mut rank = vec![0usize; skin.cols.len()];
     for (k, &(_, q)) in order.iter().enumerate() {

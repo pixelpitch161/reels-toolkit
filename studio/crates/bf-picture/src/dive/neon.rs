@@ -9,6 +9,7 @@
 use bf_core::dmath;
 
 use super::pen::{INK, mix};
+use super::runs;
 use crate::bold::px::{self, Surface};
 use crate::camera::V3;
 use crate::font;
@@ -201,12 +202,12 @@ pub(super) fn halo(s: &mut dyn Surface, c: (f64, f64), r: f64, far: f64, col: V3
 pub(super) fn pip(s: &mut dyn Surface, c: (f64, f64), r: f64, col: V3, lit: f64) {
     let lit = lit.clamp(0.0, 1.0);
     halo(s, c, r, 2.0 + 1.4 * r, col, 0.8 * lit);
-    px::disc(s, c, r + 1.0, INK, 1.0);
+    runs::disc(s, c, r + 1.0, INK, 1.0);
     let off = mix([44.0, 41.0, 58.0], col, 0.12);
-    px::disc(s, c, r, mix(off, col, lit), 1.0);
+    runs::disc(s, c, r, mix(off, col, lit), 1.0);
     if r >= 2.0 {
         let hot = mix([92.0, 88.0, 112.0], mix(col, WHITE, 0.75), lit);
-        px::disc(s, (c.0 - 0.18 * r, c.1 - 0.24 * r), 0.48 * r, hot, 0.35 + 0.65 * lit);
+        runs::disc(s, (c.0 - 0.18 * r, c.1 - 0.24 * r), 0.48 * r, hot, 0.35 + 0.65 * lit);
     }
 }
 
@@ -243,10 +244,10 @@ pub(super) fn sheen(
 /// A glowing star of outer radius `r`.
 pub(super) fn star(s: &mut dyn Surface, c: (f64, f64), r: f64, rot: f64, col: V3, glow: f64) {
     halo(s, c, 0.45 * r, 1.5 * r, col, glow);
-    px::poly(s, &px::star_points(c, r + 2.2, 0.5 * r + 2.0, 5, rot), INK, 1.0);
-    px::poly(s, &px::star_points(c, r, 0.46 * r, 5, rot), col, 1.0);
+    runs::poly(s, &px::star_points(c, r + 2.2, 0.5 * r + 2.0, 5, rot), INK, 1.0);
+    runs::poly(s, &px::star_points(c, r, 0.46 * r, 5, rot), col, 1.0);
     let up = (c.0 - 0.06 * r, c.1 - 0.1 * r);
-    px::poly(
+    runs::poly(
         s,
         &px::star_points(up, 0.62 * r, 0.3 * r, 5, rot),
         mix(col, WHITE, 0.6),

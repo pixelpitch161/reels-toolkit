@@ -437,8 +437,8 @@ impl Kit {
             lap,
         );
         hooks.surface_overlay(&mut arr, view);
-        fr.set_array(&arr, Some(&depth));
-        drop((arr, depth));
+        put(&mut fr, &arr, depth);
+        drop(arr);
         lap("surface overlay");
         // ---------------- the painter, far to near
         enum Entry {
@@ -523,8 +523,8 @@ impl Kit {
                 arr = new;
             }
         }
-        fr.set_array(&arr, Some(&depth));
-        drop((arr, depth));
+        put(&mut fr, &arr, depth);
+        drop(arr);
         lap("over the world");
         // ---------------- the post chain
         let img = post::chain(self, &mut fr, shot, &rig, hooks, &drawn, &mut report, lap);
@@ -534,6 +534,15 @@ impl Kit {
             report,
         }
     }
+}
+
+/// `Frame::set_array`: the picture `arr` cut to bytes, and its `depth`, put on the frame.
+fn put(fr: &mut Frame, arr: &Img<f32>, depth: Img<f32>) {
+    for (p, &v) in fr.pil.data.iter_mut().zip(&arr.data) {
+        // (what is not a number is 0, as there)
+        *p = v.clamp(0.0, 255.0) as u8;
+    }
+    fr.dep = depth;
 }
 
 /// One frame's input.

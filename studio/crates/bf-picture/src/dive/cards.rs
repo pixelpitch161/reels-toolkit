@@ -39,6 +39,7 @@ use super::hud::{
 use super::neon::{Plate, Sign, banded, contrast, halo, legible, mask_glow, star, tube};
 use super::pen::{Pen, mix};
 use super::places::Places;
+use super::runs;
 use crate::bold::opening::look::chat_card;
 use crate::bold::opening::{OpeningFx, clean, fit, mask, width};
 use crate::bold::px::{self, Surface};
@@ -1136,8 +1137,8 @@ impl Cards {
             let d = 0.74 * out;
             let c = (if left { bx - d } else { bx + d }, y - d);
             halo(img, c, 11.0, 6.0, AMBER, 0.5 * a);
-            px::disc(img, c, 12.2, INK, a);
-            px::disc(img, c, 10.8, VS_GOLD, a);
+            runs::disc(img, c, 12.2, INK, a);
+            runs::disc(img, c, 10.8, VS_GOLD, a);
             px::ring(img, c, 10.2, 1.2, mix(VS_GOLD, WHITE, 0.6), a);
             let num = format!("{}", i + 1);
             let mut pen = Pen::new(img, screen());

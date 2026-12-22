@@ -10,7 +10,8 @@ use bf_core::dmath;
 
 use super::geo::Geo;
 use super::pen::{Pen, View, hex, mix};
-use crate::bold::px::{self, Surface, rnd};
+use super::runs;
+use crate::bold::px::{Surface, rnd};
 use crate::boxlook::{SurfaceOut, SurfacePx};
 use crate::camera::V3;
 use crate::img::{Img, Rgb8};
@@ -210,7 +211,7 @@ impl Sheet {
         }
         let as_byte = |v: f64| v.round().clamp(0.0, 255.0) as u8;
         let set = [as_byte(spec * 255.0), as_byte(exponent / EXP_STEP)];
-        px::poly(&mut Set(&mut self.gloss, set), pts, [0.0; 3], 1.0);
+        runs::poly(&mut Set(&mut self.gloss, set), pts, [0.0; 3], 1.0);
     }
 
     /// Puts the round of radius `r` at floor point `at` back as `from` has it, but matte: a fighter stands there in its
@@ -278,21 +279,40 @@ impl Sheet {
         };
         let (x0, x1) = span(x, dx, self.alb.w);
         let (y0, y1) = span(y, dy, self.alb.h);
-        let (mut alb, mut light, mut gloss, mut exp, mut area) = ([0.0; 3], [0.0; 3], 0.0, 0.0, 0.0);
+        // each row: its cut first and last texel by their part, the whole ones between them as a plain sum
+        let (tx0, tx1) = (x0 as usize, x1.ceil() as usize);
+        let first = (x1.min(tx0 as f64 + 1.0) - x0).max(0.0);
+        let last = if tx1 > tx0 + 1 { x1 - (tx1 as f64 - 1.0) } else { 0.0 };
+        let (mut sums, mut area) = ([0.0; 8], 0.0);
         for ty in y0 as usize..(y1.ceil() as usize) {
             let wy = (y1.min(ty as f64 + 1.0) - y0.max(ty as f64)).max(0.0);
-            for tx in x0 as usize..(x1.ceil() as usize) {
-                let a = wy * (x1.min(tx as f64 + 1.0) - x0.max(tx as f64)).max(0.0);
-                let i = ty * self.alb.w + tx;
-                for c in 0..3 {
-                    alb[c] += a * f64::from(self.alb.data[i * 3 + c]);
-                    light[c] += a * f64::from(self.light.data[i * 3 + c]);
+            let row = ty * self.alb.w;
+            let texels = |a: usize, b: usize| {
+                let (a, b) = (row + a, row + b);
+                let alb = self.alb.data[a * 3..b * 3].as_chunks::<3>().0;
+                let light = self.light.data[a * 3..b * 3].as_chunks::<3>().0;
+                let gloss = self.gloss.data[a * 2..b * 2].as_chunks::<2>().0;
+                let mut sum = [0u32; 8];
+                for ((p, l), g) in alb.iter().zip(light).zip(gloss) {
+                    for (s, v) in sum.iter_mut().zip([p[0], p[1], p[2], l[0], l[1], l[2], g[0], g[1]]) {
+                        *s += u32::from(v);
+                    }
                 }
-                gloss += a * f64::from(self.gloss.data[i * 2]);
-                exp += a * f64::from(self.gloss.data[i * 2 + 1]);
-                area += a;
+                sum.map(f64::from)
+            };
+            let (left, right) = (texels(tx0, tx0 + 1), texels(tx1 - 1, tx1));
+            let between = if tx1 > tx0 + 2 {
+                texels(tx0 + 1, tx1 - 1)
+            } else {
+                [0.0; 8]
+            };
+            for (k, s) in sums.iter_mut().enumerate() {
+                *s += wy * (first * left[k] + between[k] + last * right[k]);
             }
+            area += wy * (x1 - x0);
         }
+        let [r, g, b, lr, lg, lb, gloss, exp] = sums;
+        let (alb, light) = ([r, g, b], [lr, lg, lb]);
         (
             alb.map(|v| v / area),
             light.map(|v| v / area),
@@ -325,6 +345,32 @@ impl Surface for Sheet {
     fn grey(&mut self, x: i32, y: i32, k: f64) {
         self.alb.grey(x, y, k);
         self.light.grey(x, y, k);
+    }
+    fn mix_run(&mut self, y: i32, from: i32, past: i32, col: V3, a: f64) {
+        if self.grained {
+            let (from, past) = (from.max(0), past.min(self.alb.w as i32));
+            if y < 0 || y as usize >= self.alb.h || from >= past {
+                return;
+            }
+            let row = y as usize * self.alb.w;
+            let (i0, i1) = (row + from as usize, row + past as usize);
+            let keep = 1.0 - a;
+            let alb = self.alb.data[i0 * 3..i1 * 3].as_chunks_mut::<3>().0;
+            let light = self.light.data[i0 * 3..i1 * 3].as_chunks_mut::<3>().0;
+            for ((p, l), &g) in alb.iter_mut().zip(light).zip(&self.grain[i0..i1]) {
+                let k = f64::from(g) / GRAIN;
+                for c in 0..3 {
+                    p[c] = (f64::from(p[c]) * keep + col[c] * OWN.1 * k * a).clamp(0.0, 255.0) as u8;
+                    l[c] = (f64::from(l[c]) * keep + col[c] * OWN.0 * k * a).clamp(0.0, 255.0) as u8;
+                }
+            }
+            return;
+        }
+        self.alb.mix_run(y, from, past, col.map(|c| c * OWN.1), a);
+        self.light.mix_run(y, from, past, col.map(|c| c * OWN.0), a);
+    }
+    fn add_run(&mut self, y: i32, from: i32, past: i32, col: V3, a: f64) {
+        self.light.add_run(y, from, past, col, a);
     }
 }
 
