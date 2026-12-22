@@ -368,7 +368,7 @@ pub(super) fn own(runs: &[Run], t: f64) -> Option<Ball> {
     }
     if let Some((tc, ..)) = r.cough.filter(|c| t >= c.0) {
         let u = (t - tc) / ((SLAP - COUGH) * r.beat);
-        return (u < 1.0).then(|| Ball::Moved(0.85 * (1.0 - u) + 4.0 * u * (1.0 - u), 0.94, 1.08));
+        return (u < 1.0).then_some(Ball::Moved(0.85 * (1.0 - u) + 4.0 * u * (1.0 - u), 0.94, 1.08));
     }
     if r.jam.is_some_and(|j| t >= j.0) {
         return Some(Ball::Gone);
@@ -759,7 +759,7 @@ fn strips(r: &Run, p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usiz
     let (_, h) = pic.size();
     if let Some((tc, _, to)) = r.cough.filter(|c| t >= c.0) {
         let u = ((t - tc) / ((SLAP - COUGH) * r.beat)).clamp(0.0, 1.0);
-        for i in 0..STRIPS {
+        for (i, off) in OFFS.into_iter().enumerate() {
             // each on its own way, together at the end
             let v = (u * 1.12 - 0.02 * i as f64).clamp(0.0, 1.0);
             let q = [lerp(SLOT, to[0], v), lerp(y, to[1], v)];
@@ -768,7 +768,7 @@ fn strips(r: &Run, p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usiz
             let wide = pic.size().0 as f64 / STRIPS as f64;
             let apart = 1.0 + 2.3 * dmath::sin(PI * v);
             let dx = (i as f64 - 2.5) * wide * apart;
-            let dy = OFFS[i] * (1.0 + 5.0 * dmath::sin(PI * v))
+            let dy = off * (1.0 + 5.0 * dmath::sin(PI * v))
                 + 7.0 * dmath::sin(PI * v) * dmath::sin(t * 13.0 + 1.7 * i as f64);
             let th = (1.0 - v) * 5.0 * (rnd(i as u64, 3) - 0.5) + if i == WRONG { PI } else { 0.0 };
             strip_of(&pic, i).draw(arr, (c.0 + dx, c.1 + dy), (1.0, 1.0), th, 1.0);

@@ -187,7 +187,7 @@ impl Run {
             if i == 2 {
                 // up and away
                 let q = (a - DOWN[2]) / 1.0;
-                return (q < 1.0).then(|| Pose {
+                return (q < 1.0).then_some(Pose {
                     c,
                     h: AWAY * q * q,
                     label: 2,

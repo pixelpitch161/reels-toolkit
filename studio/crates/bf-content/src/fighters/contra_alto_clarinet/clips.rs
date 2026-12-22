@@ -484,6 +484,7 @@ impl Clips {
     }
 
     /// One clip of the chain from its near end to its far end, on the picture.
+    #[allow(clippy::too_many_arguments)]
     fn link(&self, arr: &mut Img<f32>, near: P2, far: P2, i: usize, red: bool, t: f64, shade: bool) {
         let d = dist(near, far);
         let th = dmath::atan2(far.1 - near.1, far.0 - near.0);
@@ -525,7 +526,7 @@ impl Clips {
             let d = dist(foe, me).max(1.0);
             let u = ((me.0 - foe.0) / d, (me.1 - foe.1) / d);
             let start = (foe.0 + u.0 * (rim - 6.0), foe.1 + u.1 * (rim - 6.0));
-            let buzz = if self.taut(t).is_some() && f.f % 2 == 0 {
+            let buzz = if self.taut(t).is_some() && f.f.is_multiple_of(2) {
                 1.0
             } else {
                 0.0

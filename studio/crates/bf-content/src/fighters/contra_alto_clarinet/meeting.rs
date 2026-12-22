@@ -531,7 +531,7 @@ fn stuck(r: &Run, arr: &mut Img<f32>, f: &FrameCtx<'_>, clips: &Clips) {
 fn draw_stuck(arr: &mut Img<f32>, c: P2, th: f64, red: bool, fall: f64, i: usize) {
     let mut clip = Clip::new(
         (c.0, c.1 + 34.0 * fall * fall),
-        th + 2.0 * fall * if i % 2 == 0 { 1.0 } else { -1.0 },
+        th + 2.0 * fall * if i.is_multiple_of(2) { 1.0 } else { -1.0 },
         red,
     );
     clip.a = 1.0 - ss(0.6, 1.0, fall);

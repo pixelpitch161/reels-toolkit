@@ -12,7 +12,7 @@ use bf_picture::font;
 use bf_picture::img::Img;
 
 #[path = "../horn/vfx.rs"]
-#[allow(dead_code)]
+#[allow(dead_code, clippy::duplicate_mod)]
 mod vfx;
 pub(super) use vfx::rnd;
 
@@ -181,7 +181,7 @@ pub(super) fn spans(pts: &[P2], mut each: impl FnMut(i64, i64)) {
             }
         }
         xs.sort_by(f64::total_cmp);
-        for w in xs.chunks_exact(2) {
+        for w in xs.as_chunks::<2>().0 {
             let xa = (w[0] - 0.5).ceil().max(0.0) as i64;
             let xb = ((w[1] - 0.5).floor() as i64).min(W as i64 - 1);
             for x in xa..=xb {
@@ -390,6 +390,7 @@ impl Sheet {
     }
 
     /// The outline of a box, `t` thick.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn frame(&mut self, x0: i64, y0: i64, x1: i64, y1: i64, t: i64, col: V3, a: f64) {
         self.rect(x0, y0, x1, y0 + t, col, a);
         self.rect(x0, y1 - t, x1, y1, col, a);
@@ -524,6 +525,7 @@ fn letter(ch: char, big: bool) -> Option<[[bool; 5]; 7]> {
 
 /// A word in solid letters: `col` with a dark edge and a pale one round that, its middle at `c`, `sc` pixels a font
 /// pixel, turned by `th`, `k` times its size, all of it kept on the picture.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn word(arr: &mut Img<f32>, s: &str, c: P2, sc: i64, th: f64, k: f64, col: [V3; 2], a: f64) {
     if a <= 0.01 {
         return;
@@ -640,6 +642,7 @@ pub(super) fn glint(arr: &mut Img<f32>, c: P2, r: f64, a: f64) {
 
 /// An impact's star: `n` wedges round `c`, from `r0` to `r1` pixels, in `col` with a dark edge, thinner as `u` goes from
 /// 0 to 1.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn star(arr: &mut Img<f32>, c: P2, r0: f64, r1: f64, n: usize, u: f64, seed: u64, col: V3) {
     let out = lerp(r0, r1, 1.0 - (1.0 - u) * (1.0 - u));
     let inn = lerp(r0 * 0.6, r1 * 0.9, u * u);
@@ -673,6 +676,7 @@ pub(super) fn puff(arr: &mut Img<f32>, c: P2, r: f64, a: f64) {
 
 /// A ring of dust thrown out from `at` on the floor, `age` seconds ago: `n` puffs, `reach` units far, for `life`
 /// seconds.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn dust_ring(arr: &mut Img<f32>, cam: &Cam, at: W2, age: f64, life: f64, n: usize, reach: f64, seed: u64) {
     if !(0.0..life).contains(&age) {
         return;

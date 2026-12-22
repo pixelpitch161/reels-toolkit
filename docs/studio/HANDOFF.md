@@ -733,24 +733,29 @@ overlooked office worker who fights with paperclips. One form; everything it doe
   the enemy drags a chain that swings; with three on, it jumps onto the chain's end and sits on it, the enemy runs on,
   the chain goes tight and the enemy is yanked over its head; an enemy that wrestles it while it sits is thrown the same
   way at arm's length), TAKE A NUMBER (a stamp bigger than a ball follows the enemy: No. 1, No. 3, DENIED, and the
-  enemy's next special after a DENIED is refused), PULLED INTO A MEETING (a box of clips, a horseshoe magnet at a back
-  rope, the enemy flies to it, and the fighter is dragged in after) and NO PAPERCLIPS (under 250 HP: the floor becomes
-  paper running into a shredder; the enemy goes in, comes out as strips, the fighter jams the machine, and it coughs the
-  enemy back striped). Its roster kinds (`paperclips`, `take_a_number`, `magnet`, `shredder`) carry only names; every
+  enemy's next special after a DENIED is refused; the fighter stands beside the stamp, so the block never hides it),
+  PULLED INTO A MEETING (a box of clips, a horseshoe magnet at a back rope, the enemy flies to it, and the fighter is
+  dragged in after; an enemy the box missed gets its clips anyway, two leap off the floor at it, so the magnet has it
+  nearly every time) and NO PAPERCLIPS (under 250 HP: the floor becomes paper running into a shredder; the clips on the
+  floor and on the enemy are spat out by the teeth, the enemy goes in, comes out as strips, the fighter jams the machine,
+  and it coughs the enemy back striped). Its roster kinds (`paperclips`, `take_a_number`, `magnet`, `shredder`) carry only names; every
   number is a constant in the brain files, and the picture and the sound work everything out from the moves' own events
   (`ca_*`, `cs_*`, `cm_*`, `cp_*`, listed at the top of each file).
 - **The picture** is `bf-content/src/fighters/contra_alto_clarinet/`: `draw.rs` the pixel kit (clips, paper, stamp
   letters), `clips.rs` the chain, `stamp.rs`, `meeting.rs`, `shredder.rs` (the paper floor is painted into the canvas
   with the canvas's own light, so it reads in every arena; the shredded ball is the enemy's own pixels cut in strips)
-  and `finale.rs` (EMPLOYEE OF THE MONTH, the pink slip, its own shards, the VS card's note). Its name is the longest of
+  and `finale.rs` (EMPLOYEE OF THE MONTH with its running gag of notes, the pink slip, its own shards, the VS card's
+  note). What the K.O. stops does not vanish with it: each move's `finish` lets its machine, magnet or stamp stand
+  through the hit-stop and leave. It brought two opt-in look hooks: `canvas_hidden` (its paint covers the floor whole,
+  so an arena's floor marks are not dimmed through it) and `hides_shard` (no splinters over the winner's portrait). Its name is the longest of
   all: two lines on the VS card (`names::card_lines`) and CONTRA-ALTO CL. on the HUD (`names::hud`).
 - **The sound** is `sound.rs` on its own voice, Ca1 on the reed engine (`reed.rs` tests it between the bass clarinet and
   the contrabass clarinet). Its chain climbs the odd partials of its closed tube, a clip a partial, and the yank brings
   the chord home.
-- **Balance.** Its hits are the design's times 1.7 (`TUNE`) and it is frail, every hit on it counting 1.65 times
-  (`FRAIL`, through the ball's `guard`). `ballfight pairs --only "CONTRA-ALTO CLARINET" --dmg 0.45 --seeds 12`: 67%, 2%
-  without a K.O., the K.O. at 33 s on average.
-- **The Classic sound lock** gained CONTRA-ALTO CLARINET v ACCORDION (the list wraps round to its first name).
+- **Balance.** Its hits are the design's times 1.7 (`TUNE`) and it is frail, every hit on it counting 1.72 times
+  (`FRAIL`, through the ball's `guard`). `ballfight pairs --only "CONTRA-ALTO CLARINET" --dmg 0.45 --seeds 12`: 64%, 2%
+  without a K.O., the K.O. at 32 s on average.
+- **The Classic sound lock** gained CONTRA-ALTO CLARINET v PIANO.
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
 

@@ -88,6 +88,11 @@ two bars; the body; PULLED INTO A MEETING (was MANDATORY MEETING) and NO PAPERCL
   there is room, so it is seen. FILED! is written under a slam.
 - An enemy that comes closer than 1.5 units and wrestles it while it sits (a grab, a hold) is held off at one clip's
   length and thrown over the same way: without this the grabbers broke nearly every sit and the fights did not end.
-- It is frail (every hit on it counts 1.65 times) and its hits count 1.7 times the design's, for about two wins in three.
-- The award writes CONTRA-WHAT? on a note clipped to the frame, not on the plate; the pink slip reads FIRED; the VS card
+- It is frail (every hit on it counts 1.72 times) and its hits count 1.7 times the design's, for about two wins in three.
+- The magnet nearly always has the enemy: when the box missed it, two clips leap off the floor and bite it just before
+  the chain points. The shredder spits out every loose clip and the enemy's chain (NO PAPERCLIPS), and the strips get a
+  whole beat in the air before they slap together.
+- When a move lands the K.O., its machine, magnet or stamp stands through the hit-stop and then leaves.
+- The award writes CONTRA-WHAT? on a note clipped to the frame, not on the plate, and then more notes over it while the
+  portrait hangs: BARI SAX?, NICE PLUMBING, THE PAPERCLIP. The pink slip reads FIRED; the VS card
   has the note AKA THE PAPERCLIP. The HUD writes CONTRA-ALTO CL., as the whole name ran into the health number.
