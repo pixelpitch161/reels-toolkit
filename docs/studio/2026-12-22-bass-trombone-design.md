@@ -151,3 +151,24 @@ far ropes, a tell may only be published once it is true, the engine has no knock
 `pacing::on_knock`), and nothing but the picture can finish a move after a K.O. Calls made for the owner, easy to change
 later: HERE LIES with the loser's name stays (it is a joke about a ball), the last move never misses completely, and the
 model is the usual modern bass trombone (two independent valves, open wrap, 9.5 inch bell).
+
+## What the critics changed after it was built (2026-12-22)
+
+Three critics (an artist, a fight designer, a director) watched the built fighter twice and argued it out between them. Where
+this differs from the text above, this is how it is.
+
+- **The row is three beats, not four**, so the fight has more of it: lock 1.125, tap 1.5, the big stone on 3. A row has 5, 6 or 7
+  stones, falls visibly one by one (62 % of the way from tap to hit is the walk, the rest the big stone's own fall), stands in a
+  curve instead of a line, never twice running with the same bend, and waits until FIGHT! has left the ring.
+- **CONDOLENCES.** gets quicker the second time (four bumps, the clap a beat earlier), and from the third a second wreath drops
+  on top of the first. SO SORRY., STILL SORRY., SO, SO SORRY.
+- **MIND THE STEP.** has three single shots (2, 3, 4) and a held breath before the last on 6; the enemy hangs over nothing until 7.
+  The drums are wider than a ball.
+- **LAST LAUGH!** lasts two bars and a half. The enemy looks up at the hand and slows, freezes at the nod on 7.25, and the hand lands on the bar line
+  at 8 and lies on it for a beat and a quarter: the enemy is flat under it. The hand itself was made again, bigger, with a real palm. It
+  never misses altogether unless something else carries the enemy off.
+- **Words are cut into marble plaques**, and the carvings on the stones are dark grooves of the enemy's own model with a
+  fighter's-choice view, because light lines on light stone could not be read.
+- **The VS card** got the hooded guest in its corner; it opens its eyes once a round.
+- Left alone on purpose: the giant's head and slit eyes, the quiet before they open, the statue's hang, MINE., the small stones
+  that knock an enemy along.

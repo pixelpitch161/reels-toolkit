@@ -790,6 +790,41 @@ overlooked office worker who fights with paperclips. One form; everything it doe
   without a K.O., the K.O. at 32 s on average.
 - **The Classic sound lock** gained BASS RECORDER v CONTRA-ALTO CLARINET (the Bass Recorder's partner moved from the PIANO to it).
 
+### The Bass Trombone, the seventh fighter born reworked (Dec 22)
+
+Another of the ten without pick rounds. Five designers put the same idea first: in Mozart's Don Giovanni the trombones play
+only when the statue of the dead Commendatore speaks. So it is THE STONE GUEST, the politest fighter in the ring, arranging
+your funeral while you are still fighting. Two rounds of critics (an artist, a fight designer, a director) took the built fighter
+apart. Design and what they changed: `2026-12-22-bass-trombone-design.md`. Boxing only; no classic form.
+
+- **The engine** is `bf-sim/src/brain/btrombone.rs` with `btrombone/wreath.rs`, `monument.rs` and `laugh.rs` (tests in
+  `btrombone/tests.rs`): TOMBSTONES (the enemy's own grave slides after it and locks, a curved row of stones shoots up from the
+  ball to it, a tap on the smallest, and they fall on each other one at a time, the biggest on beat 3; a tapped row cannot be
+  stopped; it grows with the hits it lands), CONDOLENCES. (a stone wreath thrown over the enemy like a quoit wobbles like a coin,
+  stops dead, claps flat; quicker the second time, two wreaths from the third), MIND THE STEP. (drums carry the enemy up as a
+  statue, the ball shoots the bottom ones out from under it, goes through what is left, and the enemy hangs over nothing for a beat)
+  and LAST LAUGH! (under 250 HP, once: a row falls against a hooded giant and it holds, the enemy laughs, the second row
+  wakes it, and its hand comes down on a slide for an arm; the enemy lies flat under it). It keeps to the bar line: a
+  row that would start in mid bar waits when a special is due by the next one, and `holds` keeps the enemy from starting a special
+  while it stares at the hand. Its roster kinds (`tombstone`, `wreath`, `monument`, `last_laugh`) carry only names; every number is a
+  constant in the brain files, and the picture and the sound work everything out from the moves' own events (`gs_*`, listed at the
+  top of each file).
+- **The picture** is `bf-content/src/fighters/bass_trombone/`: `stone.rs` is a small kit of real solids (convex blocks with
+  bevels, turned in space, lit by the ring's spotlight, veined, inked, with a true shadow), and everything is made of it: `row.rs`,
+  `wreath.rs`, `monument.rs`, `laugh.rs` (giant and hand), `skyline.rs` (a headstone outside the far ropes for every row that
+  lands) and `finale.rs` (HERE LIES and the loser's name; its own end is MINE.). `portrait.rs` carves the enemy's own model into the
+  stones, `words.rs` cuts words into marble plaques. The VS card's panel is a graveyard whose rows fall and get up again, and a
+  hooded figure in the corner opens its eyes once (`shared/panels.rs`). It brought opt-in look hooks to `bf-picture` (the late
+  banner of LAST LAUGH!, bodies drawn between the balls), all nothing for the others.
+- **The sound** is `sound.rs` on its own voice, Bn1 on the brass engine (`voice-engine-2-instruments.md`), built without a listening
+  round and waiting for the owner's ear. The row is a line of tongued low notes a semitone apart, one a stone; the wreath lands on a
+  three-part Amen; the drums are a chord built up and taken down; the giant's first row stops short of the low B, which a bass
+  trombone has only with its second valve, and the second row has it.
+- **Balance.** Its hits are the design's times 1.3 (`TUNE`) and it is frail, every hit on it counting 1.75 times (`FRAIL`).
+  `ballfight pairs --only "BASS TROMBONE" --dmg 0.45 --seeds 12`: 62%, 2% without a K.O., the K.O. at 39.5 s on average. BASS DRUM,
+  CLARINET and HARP beat it every time.
+- **The Classic sound lock** gained BASS TROMBONE v PIANO (the list wraps round to its first name).
+
 ### The French Horn, the fourth reworked fighter (Dec 9)
 
 Design and the owner's picks: `2026-12-09-horn-rework-design.md` (RA1 the flamethrower, RS1 the backdraft, RR2 the
