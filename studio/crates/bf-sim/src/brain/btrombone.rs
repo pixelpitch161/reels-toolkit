@@ -4,12 +4,13 @@
 //!
 //! Its standard attack is **TOMBSTONES**, a bar long. On the bar's first beat the enemy's own grave starts to slide over
 //! the floor after it ([`CHASE_V`] a second, from where the last one lay). [`LOCK`] beats later it locks, and a row of
-//! gravestones shoots up from the ball to it, small to big; the ball stops and turns to marble (it takes a third of any
-//! knock and does not dodge). [`TAP`] beats in, the ball taps the smallest stone, and each falls on the next, until on
+//! gravestones shoots up from the ball to it, small to big; the ball hops to the row's near end, wherever there is room
+//! inside the ropes for the whole of it ([`aim`]), and turns to marble (it takes a third of any knock and does not dodge). [`TAP`] beats in, the ball taps the smallest stone, and each falls on the next, until on
 //! beat [`HIT`] the biggest comes down on the grave and swats the enemy out ahead of it. A row that has been tapped falls
 //! whatever happens to the ball; before the tap a hard hit cancels it. The row grows with the hits it lands ([`size`]),
 //! and after two misses in a row the next grave is wider. If the enemy comes close while the grave is still loose, one
-//! slab shoots up between them and is shouldered over a beat later.
+//! slab shoots up between them and throws them apart, at most once in two bars, so that there is room for the row (NOT
+//! YET.).
 //!
 //! Its specials: CONDOLENCES. ([`wreath`]), MIND THE STEP. ([`monument`]) and LAST LAUGH! ([`laugh`]). They start on a
 //! bar line, one at a time, after a tapped row has fallen ([`taken`]).
@@ -17,8 +18,9 @@
 //! Every landed row raises a gravestone outside the ropes (the picture's, from [`State::hits`], which `gs_fall` tells).
 //!
 //! Events: `gs_plot` (when it locks, taps and hits, where the grave starts x, y, its width and length, 1 if it is a
-//! wide one); `gs_lock` (the grave's middle x, y, the row's way x, y, how many stones, the big one's width and height,
-//! the first stone's distance back from the big one, 1 for a slab at the door, when it taps, when it hits); `gs_tap`;
+//! wide one, how fast it slides); `gs_door` (the slab's foot x, y, its way x, y, width, height, when it sinks);
+//! `gs_lock` (the grave's middle x, y, the row's way x, y, how many stones, the big one's width and height, the first
+//! stone's distance back from the big one, when it taps, when it hits, where the ball stood x, y); `gs_tap`;
 //! `gs_fall` (the big stone's foot x, y, its way x, y, width, height, 0 missed 1 hit 2 blocked, hits landed so far,
 //! where the enemy was x, y);
 //! `gs_off` (a row cancelled before its tap). Hits: `tombstone`, `doorstep`.
@@ -52,21 +54,25 @@ pub const D: V2 = [S2, S2];
 pub const LOCK: f64 = 1.5;
 pub const TAP: f64 = 2.0;
 pub const HIT: f64 = 3.0;
-/// How fast the loose grave slides after the enemy, a second.
+/// How fast the loose grave slides after the enemy, a second; how near the enemy it may not start, how far from it it
+/// starts instead, and how fast it slides then.
 pub const CHASE_V: f64 = 4.0;
+const HUNT_NEAR: f64 = 2.5;
+const HUNT_FAR: f64 = 3.0;
+const HUNT_V: f64 = 5.0;
 /// How much of the time from the lock to the hit the grave runs ahead of the enemy.
 const LEAD: f64 = 0.6;
 /// The grave is this much longer than the big stone's foot is from its middle.
 pub const GAP: f64 = 0.1;
-/// How near the enemy sets off the slab at the door, how far from the ball it stands, and the beats until it falls.
+/// How near the enemy sets off the slab at the door, how far from the ball it stands, the beats it stands, and the beats
+/// until there may be another.
 const DOOR_NEAR: f64 = 1.75;
 const DOOR_OFF: f64 = 0.8;
 const DOOR_BEATS: f64 = 0.6;
-/// An enemy that comes past faster than this (times the shared speed) does not stop at the door.
-const DOOR_V: f64 = 1.6;
+const DOOR_REST: f64 = 8.0;
 /// The slab at the door, wide and tall.
-const DOOR_W: f64 = 1.6;
-const DOOR_H: f64 = 1.5;
+const DOOR_W: f64 = 1.5;
+const DOOR_H: f64 = 1.45;
 /// How far the big stone may twist toward the enemy as it falls (radians), and how much of a ball's radius counts as
 /// under it, to its sides and past its top.
 const TWIST: f64 = 0.26;
@@ -78,17 +84,17 @@ const UNLUCKY: usize = 2;
 const MARBLE: f64 = 0.33;
 /// A boost above this cancels a row whose stones stand (or are about to).
 const THROWN: f64 = 0.9;
-/// The knock of the big stone and of the door's slab.
-const KNOCK: f64 = 0.95;
-const KNOCK_DOOR: f64 = 0.85;
+/// The knock of the big stone, and what the door's slab gives the enemy and the ball itself.
+const KNOCK: f64 = 1.25;
+const KNOCK_DOOR: f64 = 1.0;
+const PUSH_DOOR: f64 = 0.55;
 
 /// Balance: every hit of its attacks times this, and what a hit on it counts (through the ball's `guard`).
 pub(crate) const TUNE: f64 = 1.5;
 const FRAIL: f64 = 1.6;
-/// Damage: the row's by its size, the door's slab rising and falling.
+/// Damage: the row's by its size, the door's slab.
 const DMG: [f64; 3] = [6.4, 8.2, 10.4];
-const DMG_DOOR_UP: f64 = 1.8;
-const DMG_DOOR: f64 = 4.6;
+const DMG_DOOR: f64 = 1.8;
 
 /// The row's size after `hits` landed: which size, the big stone's width and height, how many stones.
 pub fn size(hits: usize) -> (usize, f64, f64, usize) {
@@ -117,7 +123,7 @@ pub fn back(i: usize, n: usize, len: f64) -> f64 {
 /// How long the row of `n` stones may be, big stone to pebble, at least and at most.
 fn lengths(n: usize) -> (f64, f64) {
     let m = (n - 1) as f64;
-    (0.44 * m, 0.8 * m)
+    (0.6 * m, 0.86 * m)
 }
 
 /// How far from the pebble the ball's middle is when it taps it.
@@ -151,8 +157,8 @@ struct Row {
     which: usize,
     n: usize,
     len: f64,
-    /// Whether it is the single slab at the door.
-    door: bool,
+    /// How fast the loose grave slides.
+    v: f64,
 }
 
 /// What a BASS TROMBONE remembers.
@@ -161,8 +167,11 @@ pub struct State {
     ready: bool,
     /// The row under way.
     row: Option<Row>,
-    /// Where the last grave lay (the next one starts there).
+    /// Where the last grave lay (the next one starts there), and the side of the enemy its row came from.
     last: Option<V2>,
+    came: Option<V2>,
+    /// When a slab last shot up at the door.
+    door: Option<f64>,
     /// Rows landed, and missed in a row.
     pub(crate) hits: usize,
     misses: usize,
@@ -333,6 +342,14 @@ fn start(f: &mut Fight, k: usize) {
             geom::scale(unit(geom::sub(f.balls[o].p, f.balls[k].p)), 1.0),
         )
     });
+    // not from right beside the enemy: it is a hunt, and it has to be seen coming
+    let foe = f.balls[o].p;
+    let gap = geom::sub(from, foe);
+    let (from, v) = if geom::norm(gap) < HUNT_NEAR {
+        (far_from(foe, gap, f.rules.a - 0.4), HUNT_V)
+    } else {
+        (from, CHASE_V)
+    };
     let row = Row {
         phase: Phase::Loose,
         t_lock: t + LOCK * beat,
@@ -346,7 +363,7 @@ fn start(f: &mut Fight, k: usize) {
         which,
         n,
         len: 0.0,
-        door: false,
+        v,
     };
     f.ev(
         "gs_plot",
@@ -360,9 +377,55 @@ fn start(f: &mut Fight, k: usize) {
             fv(w),
             fv(h),
             iv(i64::from(wide)),
+            fv(v),
         ],
     );
     f.brain.btrombone[k].row = Some(row);
+}
+
+/// The place [`HUNT_FAR`] from the enemy at `foe`, inside `lim`, that is nearest the way `gap` from it.
+fn far_from(foe: V2, gap: V2, lim: f64) -> V2 {
+    let to = if geom::norm(gap) > 0.2 { unit(gap) } else { U };
+    let mut best = foe;
+    let mut most = f64::MIN;
+    for i in 0..16 {
+        let u = turned(to, dmath::TAU * f64::from(i) / 16.0);
+        let q = geom::add(foe, geom::scale(u, HUNT_FAR));
+        let q = [clamp(q[0], -lim, lim), clamp(q[1], -lim, lim)];
+        let score = geom::norm(geom::sub(q, foe)) + 0.3 * geom::dot(u, to);
+        if score > most + 1e-9 {
+            (best, most) = (q, score);
+        }
+    }
+    best
+}
+
+/// `v` turned by `a` radians.
+fn turned(v: V2, a: f64) -> V2 {
+    let (s, c) = (dmath::sin(a), dmath::cos(a));
+    [v[0] * c - v[1] * s, v[0] * s + v[1] * c]
+}
+
+/// The way a row falls onto a grave at `plot`: from the ball at `me`, or as near to that as leaves the ball a place
+/// `back` from the grave's middle inside `lim`. Of two ways turned as far, the one that falls toward the camera.
+fn aim(plot: V2, me: V2, back: f64, lim: f64) -> V2 {
+    let gap = geom::sub(plot, me);
+    let way = if geom::norm(gap) > 0.2 { unit(gap) } else { U };
+    let toward = if geom::dot(turned(way, 0.5), D) > geom::dot(turned(way, -0.5), D) {
+        1.0
+    } else {
+        -1.0
+    };
+    for i in 0..=24 {
+        for s in [toward, -toward] {
+            let w = turned(way, s * 0.13 * f64::from(i));
+            let post = geom::sub(plot, geom::scale(w, back));
+            if post[0].abs() <= lim && post[1].abs() <= lim {
+                return w;
+            }
+        }
+    }
+    way
 }
 
 /// The grave locks and the row stands up: from the ball to it, its way from one to the other.
@@ -370,19 +433,16 @@ fn lock(f: &mut Fight, k: usize, row: &mut Row) {
     let lim = f.rules.a - 0.25;
     let me = f.balls[k].p;
     row.plot = [clamp(row.plot[0], -lim, lim), clamp(row.plot[1], -lim, lim)];
-    let gap = geom::sub(row.plot, me);
-    row.way = if geom::norm(gap) > 0.2 { unit(gap) } else { U };
-    row.foot = geom::sub(row.plot, geom::scale(row.way, 0.5 * row.h + GAP));
-    let room = geom::norm(geom::sub(row.foot, me)) - REACH;
     let (lo, hi) = lengths(row.n);
+    let half = 0.5 * row.h + GAP;
+    row.way = aim(row.plot, me, half + lo + REACH, f.rules.a - radius(f, k));
+    row.foot = geom::sub(row.plot, geom::scale(row.way, half));
+    let room = geom::norm(geom::sub(row.foot, me)) - REACH;
     row.len = clamp(room, lo, hi);
     row.phase = Phase::Set;
-    f.brain.btrombone[k].last = Some(row.plot);
-    standing(f, k, row);
-}
-
-/// Tells the picture where the row stands.
-fn standing(f: &mut Fight, k: usize, row: &Row) {
+    let s = &mut f.brain.btrombone[k];
+    s.last = Some(row.plot);
+    s.came = Some(geom::scale(row.way, -1.0));
     f.ev(
         "gs_lock",
         k as i64,
@@ -395,36 +455,39 @@ fn standing(f: &mut Fight, k: usize, row: &Row) {
             fv(row.w),
             fv(row.h),
             fv(row.len),
-            iv(i64::from(row.door)),
             fv(row.t_tap),
             fv(row.t_hit),
+            fv(me[0]),
+            fv(me[1]),
         ],
     );
 }
 
-/// The enemy came to the door: one slab shoots up between them, and stops it.
-fn door(f: &mut Fight, k: usize, row: &mut Row) {
+/// The enemy came to the door: one slab shoots up between them and throws them apart, which is all it does.
+fn door(f: &mut Fight, k: usize) {
     let o = 1 - k;
-    let (t, beat) = (f.t, f.rules.beat);
+    let t = f.t;
     let me = f.balls[k].p;
-    row.way = unit(geom::sub(f.balls[o].p, me));
-    row.foot = geom::add(me, geom::scale(row.way, DOOR_OFF));
-    (row.w, row.h, row.n, row.len, row.door) = (DOOR_W, DOOR_H, 1, 0.0, true);
-    row.plot = geom::add(row.foot, geom::scale(row.way, 0.5 * row.h));
-    row.phase = Phase::Set;
-    row.t_lock = t;
-    // it falls on a beat, a beat or a little more from now
-    let k0 = ((t - f.rules.t_fight) / beat + DOOR_BEATS).ceil();
-    row.t_hit = f.rules.t_fight + k0 * beat;
-    row.t_tap = row.t_hit - 0.4 * beat;
-    f.brain.btrombone[k].last = Some(row.plot);
-    standing(f, k, row);
-    if reachable(f, o) {
-        let at = row.foot;
-        if f.damage(k, o, DMG_DOOR_UP * TUNE, "doorstep", at, 0) {
-            f.knock(o, row.way, 0.35);
-        }
+    let way = unit(geom::sub(f.balls[o].p, me));
+    let foot = geom::add(me, geom::scale(way, DOOR_OFF));
+    f.brain.btrombone[k].door = Some(t);
+    f.ev(
+        "gs_door",
+        k as i64,
+        vec![
+            fv(foot[0]),
+            fv(foot[1]),
+            fv(way[0]),
+            fv(way[1]),
+            fv(DOOR_W),
+            fv(DOOR_H),
+            fv(t + DOOR_BEATS * f.rules.beat),
+        ],
+    );
+    if f.damage(k, o, DMG_DOOR * TUNE, "doorstep", foot, 0) {
+        f.knock(o, way, KNOCK_DOOR);
     }
+    f.knock(k, geom::scale(way, -1.0), PUSH_DOOR);
 }
 
 /// Whether the enemy is under a stone that falls from `foot` along `way`, `w` wide and `h` tall.
@@ -452,26 +515,19 @@ fn fall(f: &mut Fight, k: usize, row: &Row) {
     let mut how = 0;
     if hit {
         let at = geom::sub(f.balls[o].p, geom::scale(way, 0.6 * radius(f, o)));
-        let (dmg, kind, kk) = if row.door {
-            (DMG_DOOR, "doorstep", KNOCK_DOOR)
-        } else {
-            (DMG[row.which], "tombstone", KNOCK)
-        };
-        how = if f.damage(k, o, dmg * TUNE, kind, at, row.which as i64) {
-            f.knock(o, way, kk);
+        how = if f.damage(k, o, DMG[row.which] * TUNE, "tombstone", at, row.which as i64) {
+            f.knock(o, way, KNOCK);
             1
         } else {
             2
         };
     }
     let s = &mut f.brain.btrombone[k];
-    if !row.door {
-        if how == 1 {
-            s.hits += 1;
-            s.misses = 0;
-        } else {
-            s.misses += 1;
-        }
+    if how == 1 {
+        s.hits += 1;
+        s.misses = 0;
+    } else {
+        s.misses += 1;
     }
     let hits = s.hits as i64;
     f.ev(
@@ -526,22 +582,26 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         let q = geom::sub([clamp(to[0], -lim, lim), clamp(to[1], -lim, lim)], row.plot);
         let d = geom::norm(q);
         if d > 1e-9 {
-            row.plot = geom::add(row.plot, geom::scale(q, (CHASE_V * dt / d).min(1.0)));
+            row.plot = geom::add(row.plot, geom::scale(q, (row.v * dt / d).min(1.0)));
         }
         let gap = geom::norm(geom::sub(f.balls[o].p, f.balls[k].p));
-        let early = t < row.t_lock - 0.3 * f.rules.beat && t > row.t_lock - (LOCK - 0.4) * f.rules.beat;
-        let calls = geom::norm(f.balls[o].v) < DOOR_V * f.rules.v;
-        if gap < DOOR_NEAR && early && calls && reachable(f, o) {
-            door(f, k, &mut row);
+        let early = t < row.t_lock - 0.35 * f.rules.beat;
+        let rested = f.brain.btrombone[k]
+            .door
+            .is_none_or(|t0| t - t0 > DOOR_REST * f.rules.beat);
+        if gap < DOOR_NEAR && early && rested && reachable(f, o) {
+            door(f, k);
         } else if t + 1e-9 >= row.t_lock {
             lock(f, k, &mut row);
         }
+        if f.winner.is_some() {
+            return;
+        }
     }
     if row.phase == Phase::Set {
-        // it slides the last bit to the pebble (or to the slab) and leans on it
+        // it hops the last bit to the pebble and leans on it
         f.brain.btrombone[k].steady = Some(MARBLE);
-        let off = if row.door { DOOR_OFF } else { row.len + REACH };
-        let spot = geom::sub(row.foot, geom::scale(row.way, off));
+        let spot = geom::sub(row.foot, geom::scale(row.way, row.len + REACH));
         let left = (row.t_tap - t).max(dt);
         let me = f.balls[k].p;
         let lim = f.rules.a - radius(f, k);
@@ -579,8 +639,8 @@ fn stand_off(s: &State) -> f64 {
 const SPOTS: usize = 24;
 
 /// What a BASS TROMBONE wants for this step (`None`: the fighter is not one): while the grave is loose, a spot the row's
-/// length from the enemy, beside it or further up the screen (a stone nearer the camera would hide the enemy), inside the
-/// ropes and not across it; while its stones stand and fall, nothing: it is marble.
+/// length from the enemy, on another side of it than the last time, rather beside it or further up the screen than nearer
+/// the camera, inside the ropes and not across it; while its stones stand and fall, nothing: it is marble.
 pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     if !on(f, k) {
         return None;
@@ -596,7 +656,7 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     if s.row.as_ref().is_some_and(|r| r.phase != Phase::Loose) || s.monument.is_some() || s.laugh.is_some() {
         return Some(still);
     }
-    let d = stand_off(s);
+    let (d, came) = (stand_off(s), s.came);
     let me = geom::sub(v.me, v.foe);
     let mut best: Option<(f64, V2)> = None;
     for i in 0..SPOTS {
@@ -607,10 +667,18 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
         let off = geom::norm(geom::sub(raw, spot));
         // nearer the camera than the enemy: its stones would stand in front of it
         let low = geom::dot(u, D).max(0.0);
+        // from the side the last row came from: the next one comes from another
+        let again = if came.is_some_and(|c| geom::dot(c, u) > 0.5) { 1.0 } else { 0.0 };
+        // in a corner there is no way out for it
+        let corner = if spot[0].abs() > v.lim - 0.6 && spot[1].abs() > v.lim - 0.6 {
+            1.0
+        } else {
+            0.0
+        };
         // the way round to it, and not through the enemy
         let round = geom::norm(geom::sub(spot, v.me));
         let through = (0.4 - geom::dot(unit(me), u)).max(0.0);
-        let score = 2.2 * off + 1.6 * low + 0.35 * round + 0.9 * through;
+        let score = 2.2 * off + 0.8 * low + 0.35 * round + 0.9 * through + 1.5 * again + 0.8 * corner;
         if best.is_none_or(|(b, _)| score < b) {
             best = Some((score, spot));
         }
@@ -620,9 +688,9 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     let gap = geom::norm(to);
     let w = Want {
         dir: if gap > 0.05 { unit(to) } else { v.tg },
-        pace: clamp(0.25 + 1.1 * gap, 0.25, 1.35),
+        pace: clamp(0.25 + 1.3 * gap, 0.25, 2.0),
         turn: 480.0,
-        accel: 7.0,
+        accel: 14.0,
         ropes: true,
     };
     Some(blocks::dodge(f, k, v, w))

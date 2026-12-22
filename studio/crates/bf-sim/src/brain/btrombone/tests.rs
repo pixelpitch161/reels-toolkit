@@ -57,7 +57,7 @@ fn the_big_stone_falls_on_its_beat() {
                 "gs_lock" => {
                     let ropes = 3.0;
                     assert!(e.f(3).abs() < ropes && e.f(4).abs() < ropes, "{} {}", e.f(3), e.f(4));
-                    due = Some(e.f(13));
+                    due = Some(e.f(12));
                 }
                 "gs_fall" => {
                     let due = due.take().expect("a row locks before it falls");
@@ -69,6 +69,50 @@ fn the_big_stone_falls_on_its_beat() {
         }
         assert!(fell >= 3, "{other}: {fell} rows fell");
     }
+}
+
+/// Every row has room for all its stones, its near end is inside the ropes, and the ball is there when it taps it.
+#[test]
+fn a_row_always_has_room() {
+    for (other, seed) in [("CLARINET", 3), ("BASS DRUM", 2), ("PICCOLO", 4), ("SNARE DRUM", 1)] {
+        let (events, _) = play(other, seed, 24.0, |_| {});
+        let mut post = None;
+        for e in &events {
+            match e.kind.as_str() {
+                "gs_lock" => {
+                    let (n, h, len) = (e.i(7), e.f(9), e.f(10));
+                    assert!(n >= 3 && len >= 0.6 * (n - 1) as f64 - 1e-9, "{other}: {n} stones in {len}");
+                    let back = 0.5 * h + GAP + len + REACH;
+                    let at = [e.f(3) - back * e.f(5), e.f(4) - back * e.f(6)];
+                    assert!(at[0].abs() < 3.0 && at[1].abs() < 3.0, "{other}: the ball would stand at {at:?}");
+                    post = Some(at);
+                }
+                "gs_tap" => {
+                    let at = post.take().expect("it locks before it taps");
+                    let off = geom::norm([e.f(3) - at[0], e.f(4) - at[1]]);
+                    assert!(off < 0.35, "{other}: it taps {off} from the pebble");
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// The slab at the door throws a close enemy off, at most once in two bars, and the row comes all the same.
+#[test]
+fn the_door_only_makes_room() {
+    let mut doors = 0;
+    for (other, seed) in [("CLARINET", 3), ("BASS DRUM", 2), ("SNARE DRUM", 1), ("CELLO", 5)] {
+        let (events, beat) = play(other, seed, 24.0, |_| {});
+        let at: Vec<f64> = events.iter().filter(|e| e.kind == "gs_door").map(|e| e.t).collect();
+        assert!(at.windows(2).all(|w| w[1] - w[0] > 7.9 * beat), "{other}: {at:?}");
+        doors += at.len();
+        for t in at {
+            let next = events.iter().find(|e| e.t > t && e.kind != "gs_door").expect("something follows");
+            assert!(matches!(next.kind.as_str(), "gs_lock" | "gs_off"), "{other}: {}", next.kind);
+        }
+    }
+    assert!(doors >= 2, "{doors} doors");
 }
 
 /// Whoever stands still is buried by nearly every row, and the rows grow with it.
@@ -107,7 +151,7 @@ fn the_last_laugh_comes_once() {
     let at = |kind: &str| events.iter().filter(|e| e.kind == kind).map(|e| e.t).collect::<Vec<_>>();
     let laugh = at("gs_laugh");
     assert_eq!(laugh.len(), 1, "{laugh:?}");
-    for (kind, beats) in [("gs_rock", 4.0), ("gs_nod", 7.5), ("gs_slam", 8.0), ("gs_ldone", 10.0)] {
+    for (kind, beats) in [("gs_rock", 4.0), ("gs_nod", 7.25), ("gs_slam", 8.0), ("gs_ldone", 10.5)] {
         let t = at(kind);
         assert_eq!(t.len(), 1, "{kind}");
         assert!((t[0] - laugh[0] - beats * beat).abs() < 0.05, "{kind} at {}", t[0] - laugh[0]);

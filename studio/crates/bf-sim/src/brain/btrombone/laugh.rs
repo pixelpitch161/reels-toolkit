@@ -2,8 +2,9 @@
 //! Stone Guest. The music stops; the stones still missing shoot up ([`RAISE`]) and a hooded giant rises behind the far
 //! corner. The ball glides to the left corner and on beat [`ROW1`] taps the left row: seven stones, the last one silent,
 //! fall against the giant, which rocks on beat [`ROCK`] (the ring shudders, a small hit) and holds. The enemy laughs. The
-//! ball glides across to the right corner and on beat [`ROW2`] taps the other row, twice as fast. On beat [`NOD`] the giant
-//! looks at the enemy and nods, which fixes the spot, and on beat [`SLAM`], a bar line, its hand comes down there.
+//! ball glides across to the right corner and on beat [`ROW2`] taps the other row, twice as fast. That wakes the giant: its
+//! hand rises and hangs over the enemy, following it, while the ball keeps well away ([`clear`]). On beat [`NOD`] the giant
+//! nods, which fixes the spot, and on beat [`SLAM`], a bar line, its hand comes down there.
 //!
 //! The giant, the stones and the hand are the picture's; the engine keeps the times, moves the ball, shudders the ring
 //! and lands the hand. Until the slam the fighter is marble: a quarter of any damage, no knock at all. Whatever happens
@@ -25,12 +26,16 @@ pub const NAME: &str = "LAST LAUGH!";
 pub const RAISE: f64 = 1.0;
 pub const ROW1: f64 = 2.0;
 pub const ROCK: f64 = 4.0;
-pub const ROW2: f64 = 6.0;
-pub const NOD: f64 = 7.5;
+pub const ROW2: f64 = 5.0;
+pub const NOD: f64 = 7.25;
 pub const SLAM: f64 = 8.0;
-pub const END: f64 = 10.0;
+pub const END: f64 = 10.5;
 /// Beats at which it leaves for the right corner, and gets there.
-pub const GLISS: (f64, f64) = (4.6, 5.6);
+pub const GLISS: (f64, f64) = (4.1, 4.9);
+/// Beats after its second tap that it minds where the enemy is, how near it lets it come, and how fast it goes (a second).
+const MIND: f64 = 0.3;
+const CLEAR: f64 = 2.4;
+const CLEAR_V: f64 = 6.0;
 /// How far from the ropes' corner it stands at either end.
 const IN: f64 = 1.05;
 /// The hand: under it, at its edge, and the shudder's reach.
@@ -38,8 +43,8 @@ pub const HAND: f64 = 1.25;
 const EDGE: f64 = 2.4;
 /// Damage: the rock, under the hand, at its edge; the slam's knock.
 const DMG_ROCK: f64 = 3.0;
-const DMG_HAND: f64 = 36.0;
-const DMG_EDGE: f64 = 20.0;
+const DMG_HAND: f64 = 30.0;
+const DMG_EDGE: f64 = 17.0;
 const KNOCK_HAND: f64 = 1.3;
 /// What a hit on the marble counts.
 const MARBLE: f64 = 0.25;
@@ -50,6 +55,8 @@ pub struct Laugh {
     t0: f64,
     beat: f64,
     me: V2,
+    /// Where the ball goes to keep away from the hand.
+    away: Option<V2>,
     told: usize,
     at: V2,
     done: bool,
@@ -68,6 +75,7 @@ pub(super) fn start(f: &mut Fight, k: usize) {
         t0: t,
         beat,
         me,
+        away: None,
         told: 0,
         at: [0.0, 0.0],
         done: false,
@@ -101,8 +109,26 @@ fn ball(b: f64, me: V2, a: f64) -> V2 {
     }
 }
 
+/// The corner to go to from `me`, away from the enemy at `foe`: the farthest from it that is not behind it.
+fn clear(me: V2, foe: V2, a: f64) -> V2 {
+    let far = std::f64::consts::SQRT_2 * a - IN;
+    let mut best = me;
+    let mut most = f64::MIN;
+    for way in [U, geom::scale(U, -1.0), D] {
+        let q = geom::scale(way, far);
+        let go = geom::sub(q, me);
+        let u = clamp(geom::dot(geom::sub(foe, me), go) / geom::dot(go, go).max(1e-9), 0.0, 1.0);
+        let pass = geom::norm(geom::sub(geom::add(me, geom::scale(go, u)), foe));
+        let score = geom::norm(geom::sub(q, foe)) + 3.0 * pass.min(1.2);
+        if score > most {
+            (best, most) = (q, score);
+        }
+    }
+    best
+}
+
 /// Its step.
-pub(super) fn step(f: &mut Fight, k: usize, _dt: f64) {
+pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
     let Some(mut l) = f.brain.btrombone[k].laugh.take() else {
         return;
     };
@@ -117,7 +143,25 @@ pub(super) fn step(f: &mut Fight, k: usize, _dt: f64) {
         f.balls[k].guard = MARBLE * FRAIL;
         if !held(f, k) {
             let lim = a - crate::fight::radius(f, k);
-            let p = ball(b, l.me, a);
+            let (now, foe) = (f.balls[k].p, f.balls[o].p);
+            let p = if b < ROW2 + MIND {
+                ball(b, l.me, a)
+            } else {
+                if l.away.is_none() && geom::norm(geom::sub(foe, now)) < CLEAR {
+                    l.away = Some(clear(now, foe, a));
+                }
+                match l.away {
+                    Some(to) => {
+                        let q = geom::sub(to, now);
+                        let d = geom::norm(q);
+                        if d < 0.1 {
+                            l.away = None;
+                        }
+                        geom::add(now, geom::scale(q, (CLEAR_V * dt / d.max(1e-9)).min(1.0)))
+                    }
+                    None => now,
+                }
+            };
             let me = &mut f.balls[k];
             me.air = true;
             me.boost = 0.0;

@@ -1,9 +1,9 @@
 //! BASS TROMBONE's level 3 special, MIND THE STEP.: the enemy is put on a monument, and the monument is taken away. The
 //! grave opens under the enemy, which turns to marble (it is held: the fight does not move it and nothing clashes with
 //! it), and is drawn to a spot with room to both sides ([`spot`]); on beat [`RISE`] stone drums shoot up under it and
-//! carry it up. Then the ball shoots through the bottom drum across the screen, from one side to the other and back, once
-//! a beat ([`SHOT`]), and each time the tower drops a floor. It leans back for a beat, and on beat [`LAST`] goes through
-//! everything that is left and the enemy.
+//! carry it up. Then the ball shoots through the bottom drum across the screen, from one side to the other and back
+//! ([`SHOT`]), and each time the tower drops a floor. It leans back for a beat, and on beat [`LAST`] goes through
+//! everything that is left. For a moment the enemy hangs there, over nothing; on beat [`DROP`] it finds the floor.
 //!
 //! The drums that are knocked out are bodies ([`Drum`]): they slide off at an angle, come back off the ropes, hurt the
 //! enemy once the tower is gone, bump the ball too (PARDON.), and crumble after [`DRUM_LIFE`] beats, or when more than
@@ -15,8 +15,8 @@
 //! Events: `gs_mon` (which telling, how many drums, the start, the beat, where the enemy stood x, y, the tower x, y, the
 //! side the ball starts from (-1 left, 1 right)); `gs_shot` (which, 1 to the right or -1 to the left, x, y, drums left);
 //! `gs_drum` (which drum, x, y, velocity x, y: knocked out, or its new way after a rope or a body, then 0 knocked out 1
-//! rope 2 enemy 3 ball); `gs_crumble` (which drum, x, y); `gs_last` (x, y, way x, y, drums that burst, 1 if it hurt);
-//! `gs_mbreak`; `gs_mdone`. Hits: `floor`, `monument`, `drum`.
+//! rope 2 enemy 3 ball); `gs_crumble` (which drum, x, y); `gs_last` (x, y, way x, y, drums that burst); `gs_splat` (x,
+//! y, way x, y, 1 if it hurt); `gs_mbreak`; `gs_mdone`. Hits: `floor`, `monument`, `drum`.
 
 use bf_core::dmath;
 use bf_core::event::Value;
@@ -27,14 +27,14 @@ use crate::geom::{self, V2};
 
 /// The special's name, as the roster gives it to unlock 2.
 pub const NAME: &str = "MIND THE STEP.";
-/// Beats from the start to the drums' rise, the shots, the last one, and the end.
+/// Beats from the start to the drums' rise, the shots, the last one, and the enemy's landing, which ends it.
 pub const RISE: f64 = 1.0;
 pub const SHOTS: usize = 4;
-pub const SHOT: [f64; SHOTS] = [2.0, 3.0, 4.0, 5.0];
-pub const LAST: f64 = 7.0;
-pub const END: f64 = 7.75;
+pub const SHOT: [f64; SHOTS] = [2.0, 3.0, 4.0, 4.5];
+pub const LAST: f64 = 6.0;
+pub const DROP: f64 = 7.0;
 /// Beats before and after its beat that a shot leaves one side and reaches the other.
-pub const RUN: f64 = 0.36;
+pub const RUN: f64 = 0.25;
 /// The drums: a tower's, the first time and later; a drum's radius.
 const DRUMS: [usize; 2] = [5, 6];
 pub const DRUM_R: f64 = 0.72;
@@ -49,8 +49,8 @@ pub const FRICTION: f64 = 1.3;
 const ROPE: f64 = 0.72;
 pub const DRUM_LIFE: f64 = 5.0;
 pub const LOOSE: usize = 3;
-/// How far to the side of the shot's own way a drum leaves (radians).
-const SKEW: f64 = 0.62;
+/// How far to the side of the shot's own way each drum leaves, down the screen above zero (radians): a fan.
+const SKEW: [f64; SHOTS] = [0.6, -0.6, 0.2, -0.95];
 /// Damage: a floor's drop, the last shot, a drum's touch; what a drum does to its own fighter; the knocks.
 const DMG_FLOOR: f64 = 1.8;
 const DMG_LAST: f64 = 16.7;
@@ -75,6 +75,8 @@ pub struct Monument {
     reach: [f64; 2],
     drums: usize,
     shots: usize,
+    /// Whether the last shot has been.
+    burst: bool,
 }
 
 /// A drum on the loose.
@@ -132,6 +134,7 @@ pub(super) fn start(f: &mut Fight, k: usize) {
         reach: [room(at, -1.0, a), room(at, 1.0, a)],
         drums,
         shots: 0,
+        burst: false,
     });
     let ball = &mut f.balls[o];
     ball.held = true;
@@ -239,7 +242,7 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
     f.brain.btrombone[k].steady = Some(0.0);
     let b = (t + 1e-9 - m.t0) / m.beat;
     f.balls[k].p = m.ball(b);
-    if b < LAST {
+    if b < DROP {
         // the enemy, a statue, slides to the tower's spot and stands there
         let u = ease(b / RISE);
         let ball = &mut f.balls[o];
@@ -264,28 +267,36 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
             return;
         }
     }
-    if b >= LAST {
-        let way = geom::scale(U, if SHOTS.is_multiple_of(2) { -m.side } else { m.side });
+    let way = geom::scale(U, if SHOTS.is_multiple_of(2) { -m.side } else { m.side });
+    if b >= LAST && !m.burst {
+        m.burst = true;
+        let left = m.drums - m.shots;
+        f.ev(
+            "gs_last",
+            k as i64,
+            vec![fv(m.at[0]), fv(m.at[1]), fv(way[0]), fv(way[1]), iv(left as i64)],
+        );
+    }
+    if b >= DROP {
         f.balls[o].p = m.at;
         release(f, k, way);
         let hurt = f.damage(k, o, DMG_LAST * TUNE, "monument", m.at, 0);
         if hurt {
             f.knock(o, way, KNOCK_LAST);
         }
-        let left = m.drums - m.shots;
         f.ev(
-            "gs_last",
+            "gs_splat",
             k as i64,
             vec![
                 fv(m.at[0]),
                 fv(m.at[1]),
                 fv(way[0]),
                 fv(way[1]),
-                iv(left as i64),
                 iv(i64::from(hurt)),
             ],
         );
-        f.balls[k].v = geom::scale(way, f.rules.v);
+        // back at it, from the side it stopped at
+        f.balls[k].v = geom::scale(way, -f.rules.v);
         f.ev("gs_mdone", k as i64, Vec::<Value>::new());
         return;
     }
@@ -295,7 +306,7 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
 /// Shot `i`, to the side `s`, knocks the bottom drum out at an angle: up the screen and down it in turn.
 fn knock_out(f: &mut Fight, k: usize, m: &Monument, i: usize, s: f64) {
     let t = f.t;
-    let turn = if i.is_multiple_of(2) { SKEW } else { -SKEW };
+    let turn = SKEW[i];
     let way = geom::add(geom::scale(U, s * dmath::cos(turn)), geom::scale(D, dmath::sin(turn)));
     let id = 10 * f.brain.btrombone[k].told[1] + i;
     let v = geom::scale(way, DRUM_V);
