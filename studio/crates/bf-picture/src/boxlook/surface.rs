@@ -421,7 +421,7 @@ impl Lit<'_> {
         let (spot, (cos0, cos1)) = (rig.spot.pos, rig.spot.cos);
         let mut nw = [[0.0, 1.0, 0.0]; BLOCK];
         for (w, normal) in nw.iter_mut().zip(self.normal) {
-            if *normal != UP {
+            if normal[2] != UP[2] || normal[0] != UP[0] || normal[1] != UP[1] {
                 *w = world_normal(*normal);
             }
         }
@@ -482,15 +482,20 @@ impl Lit<'_> {
             } else {
                 0.0
             };
-            (to[j], len[j]) = (v.map(|c| -c), dist);
+            (to[j], len[j]) = ([-v[0], -v[1], -v[2]], dist);
         }
         for j in 0..n {
-            light[j] = std::array::from_fn(|c| amb[c] * self.occlusion[j] + k[j] * spot_col[c]);
+            for c in 0..3 {
+                light[j][c] = amb[c] * self.occlusion[j] + k[j] * spot_col[c];
+            }
         }
         if shiny {
             glint(&to, &len, &mut shine);
             for j in 0..n {
-                gloss[j] = spot_col.map(|c| shine[j] * facing[j] * c);
+                let g = shine[j] * facing[j];
+                for c in 0..3 {
+                    gloss[j][c] = g * spot_col[c];
+                }
             }
         }
         for (lp, lc, r) in points.iter().copied() {

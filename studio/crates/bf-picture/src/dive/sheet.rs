@@ -253,70 +253,120 @@ impl Sheet {
         self.mean(p.0, p.1, d, d).1
     }
 
-    /// Lays the sheet on the stage's surface: each screen pixel takes the mean of the texels under it.
+    /// Lays the sheet on the stage's surface: each screen pixel takes the mean of the texels under it. The camera is never
+    /// turned, so a row of the screen lies along the sheet's rows: the rows of texels under it are added up once for all its
+    /// pixels, and each pixel adds up the columns under it.
     pub fn fill(&self, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
         let n = px.x.len();
         let mut wide = 2.0;
-        for j in 0..n {
-            // the pixel's width on the floor: how far its neighbour on the row lies
-            if j + 1 < n && px.sy[j + 1] == px.sy[j] && px.sx[j + 1] == px.sx[j] + 1 {
-                wide = px.x[j + 1] - px.x[j];
+        let mut rows = Rows::default();
+        let mut from = 0;
+        while from < n {
+            let mut past = from + 1;
+            while past < n && px.sy[past] == px.sy[from] {
+                past += 1;
             }
-            let (alb, light, gloss) = self.mean(px.x[j], px.y[j], wide, wide * TALL);
-            out.alb[j] = alb;
-            out.emit[j] = light;
-            out.spec[j] = gloss.0;
-            out.exponent[j] = gloss.1;
+            // the pixel's width on the floor: how far its neighbour on the row lies
+            if past > from + 1 {
+                wide = (px.x[past - 1] - px.x[from]) / (px.sx[past - 1] - px.sx[from]) as f64;
+            }
+            let cols = (px.x[from] - wide, px.x[past - 1] + wide);
+            self.add_rows(&mut rows, span(px.y[from], wide * TALL, self.alb.h), cols);
+            for j in from..past {
+                let (alb, light, gloss) = rows.mean(span(px.x[j], wide, self.alb.w));
+                out.alb[j] = alb;
+                out.emit[j] = light;
+                out.spec[j] = gloss.0;
+                out.exponent[j] = gloss.1;
+            }
+            from = past;
+        }
+    }
+
+    /// Adds up in `rows` the texels between the sheet's rows `y0` and `y1`, each row by how much of it lies there, in the
+    /// columns from floor `x0` to `x1`.
+    fn add_rows(&self, rows: &mut Rows, (y0, y1): (f64, f64), (x0, x1): (f64, f64)) {
+        let w = self.alb.w;
+        let from = x0.floor().clamp(0.0, w as f64 - 1.0) as usize;
+        let past = (x1.ceil().clamp(0.0, w as f64) as usize).max(from + 1);
+        rows.from = from;
+        rows.high = y1 - y0;
+        for (sums, channels) in [(&mut rows.alb, 3), (&mut rows.light, 3), (&mut rows.gloss, 2)] {
+            sums.clear();
+            sums.resize((past - from) * channels, 0.0);
+        }
+        for ty in y0 as usize..y1.ceil() as usize {
+            let part = (y1.min(ty as f64 + 1.0) - y0.max(ty as f64)) as f32;
+            let (a, b) = (ty * w + from, ty * w + past);
+            for (sums, texels) in [
+                (&mut rows.alb, &self.alb.data[a * 3..b * 3]),
+                (&mut rows.light, &self.light.data[a * 3..b * 3]),
+                (&mut rows.gloss, &self.gloss.data[a * 2..b * 2]),
+            ] {
+                for (sum, &v) in sums.iter_mut().zip(texels) {
+                    *sum += part * f32::from(v);
+                }
+            }
         }
     }
 
     /// The mean of the box `dx` by `dy` round `(x, y)`: colour, light, and (gloss, exponent).
+    #[cfg(test)]
     fn mean(&self, x: f64, y: f64, dx: f64, dy: f64) -> (V3, V3, (f64, f64)) {
-        let span = |c: f64, d: f64, n: usize| {
-            let (a, b) = ((c - d / 2.0).max(0.0), (c + d / 2.0).min(n as f64));
-            let a = a.min(n as f64 - 1e-6);
-            (a, b.max(a + 1e-6))
-        };
-        let (x0, x1) = span(x, dx, self.alb.w);
-        let (y0, y1) = span(y, dy, self.alb.h);
-        // each row: its cut first and last texel by their part, the whole ones between them as a plain sum
-        let (tx0, tx1) = (x0 as usize, x1.ceil() as usize);
-        let first = (x1.min(tx0 as f64 + 1.0) - x0).max(0.0);
-        let last = if tx1 > tx0 + 1 { x1 - (tx1 as f64 - 1.0) } else { 0.0 };
-        let (mut sums, mut area) = ([0.0; 8], 0.0);
-        for ty in y0 as usize..(y1.ceil() as usize) {
-            let wy = (y1.min(ty as f64 + 1.0) - y0.max(ty as f64)).max(0.0);
-            let row = ty * self.alb.w;
-            let texels = |a: usize, b: usize| {
-                let (a, b) = (row + a, row + b);
-                let alb = self.alb.data[a * 3..b * 3].as_chunks::<3>().0;
-                let light = self.light.data[a * 3..b * 3].as_chunks::<3>().0;
-                let gloss = self.gloss.data[a * 2..b * 2].as_chunks::<2>().0;
-                let mut sum = [0u32; 8];
-                for ((p, l), g) in alb.iter().zip(light).zip(gloss) {
-                    for (s, v) in sum.iter_mut().zip([p[0], p[1], p[2], l[0], l[1], l[2], g[0], g[1]]) {
-                        *s += u32::from(v);
-                    }
-                }
-                sum.map(f64::from)
-            };
-            let (left, right) = (texels(tx0, tx0 + 1), texels(tx1 - 1, tx1));
-            let between = if tx1 > tx0 + 2 {
-                texels(tx0 + 1, tx1 - 1)
-            } else {
-                [0.0; 8]
-            };
-            for (k, s) in sums.iter_mut().enumerate() {
-                *s += wy * (first * left[k] + between[k] + last * right[k]);
+        let mut rows = Rows::default();
+        self.add_rows(&mut rows, span(y, dy, self.alb.h), (x - dx, x + dx));
+        rows.mean(span(x, dx, self.alb.w))
+    }
+}
+
+/// The part of `n` texels that `d` round `c` covers: from where to where, never nothing.
+fn span(c: f64, d: f64, n: usize) -> (f64, f64) {
+    let (a, b) = ((c - d / 2.0).max(0.0), (c + d / 2.0).min(n as f64));
+    let a = a.min(n as f64 - 1e-6);
+    (a, b.max(a + 1e-6))
+}
+
+/// The texels under a row of the screen, added up down the sheet: a sum a column and channel.
+#[derive(Default)]
+struct Rows {
+    /// The first column.
+    from: usize,
+    /// How many rows they add up.
+    high: f64,
+    alb: Vec<f32>,
+    light: Vec<f32>,
+    gloss: Vec<f32>,
+}
+
+impl Rows {
+    /// The mean of the columns from `x0` to `x1`: colour, light, and (gloss, exponent).
+    fn mean(&self, (x0, x1): (f64, f64)) -> (V3, V3, (f64, f64)) {
+        let (a, b) = (x0 as usize, x1.ceil() as usize);
+        let (alb, light, gloss) = (
+            &self.alb.as_chunks::<3>().0[a - self.from..b - self.from],
+            &self.light.as_chunks::<3>().0[a - self.from..b - self.from],
+            &self.gloss.as_chunks::<2>().0[a - self.from..b - self.from],
+        );
+        let mut sum = [0.0f64; 8];
+        for (i, ((p, l), g)) in alb.iter().zip(light).zip(gloss).enumerate() {
+            let tx = (a + i) as f64;
+            let part = x1.min(tx + 1.0) - x0.max(tx);
+            for (s, v) in sum.iter_mut().zip([p[0], p[1], p[2], l[0], l[1], l[2], g[0], g[1]]) {
+                *s += part * f64::from(v);
             }
-            area += wy * (x1 - x0);
         }
-        let [r, g, b, lr, lg, lb, gloss, exp] = sums;
-        let (alb, light) = ([r, g, b], [lr, lg, lb]);
+        let by = 1.0 / ((x1 - x0) * self.high);
+        // (a hair off its step from the sums, the exponent is put back on it: a whole one is quick to raise to)
+        let exp = sum[7] * by * EXP_STEP;
+        let exp = if (exp - exp.round()).abs() < 1e-3 {
+            exp.round()
+        } else {
+            exp
+        };
         (
-            alb.map(|v| v / area),
-            light.map(|v| v / area),
-            (gloss / area / 255.0, (exp / area * EXP_STEP).max(1.0)),
+            [sum[0] * by, sum[1] * by, sum[2] * by],
+            [sum[3] * by, sum[4] * by, sum[5] * by],
+            (sum[6] * by / 255.0, exp.max(1.0)),
         )
     }
 }
