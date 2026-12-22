@@ -20,7 +20,7 @@ const WET: V3 = [0.42, 0.46, 0.62];
 const WATER: V3 = [0.0, 64.0, 150.0];
 const GLOW: V3 = [8.0, 46.0, 112.0];
 /// What the wet adds to such a floor.
-const SHEEN: V3 = [3.0, 15.0, 38.0];
+const SHEEN: V3 = [6.0, 34.0, 84.0];
 /// What the storm does to everything behind the balls.
 const DARK: V3 = [0.46, 0.52, 0.68];
 /// Half the width of the dry floor the flute walks on, in units.
@@ -136,7 +136,7 @@ pub(super) fn canvas(tr: &Track, k: usize, col: &mut [V3], c: &CanvasCtx<'_>, da
             k *= 0.25;
         }
         for j in 0..3 {
-            px[j] = px[j] * lerp(1.0, WET[j], k) + SHEEN[j] * k * dark;
+            px[j] = px[j] * lerp(1.0, WET[j], k) + SHEEN[j] * k.min(0.62) * dark;
         }
         if shine {
             for j in 0..3 {

@@ -488,7 +488,16 @@ pub(super) fn marks(s: &Scene, q: &Storm, sh: &mut Sheet) {
     {
         let b = s.mine();
         let hop = if s.t - t1 < 3.0 * F { 3.0 } else { 0.0 };
-        sh.say("PLIP", (b.s.0, b.s.1 + b.rp + s.ring() + 20.0 - hop), 3, LIGHT);
+        let y = b.s.1 + b.rp + s.ring() + 20.0;
+        // (an enemy that stands there moves the word aside, clear of its number)
+        let e = s.theirs();
+        let clear = e.rp + s.ring() + 40.0;
+        let x = if s.foe.vis && (e.s.1 - y).abs() < e.rp + 14.0 && (e.s.0 - b.s.0).abs() < clear {
+            e.s.0 + if e.s.0 > b.s.0 { -clear } else { clear }
+        } else {
+            b.s.0
+        };
+        sh.say("PLIP", (x, y - hop), 3, LIGHT);
     }
     let v = into(q, s.t);
     if (PLIP + 0.12..TAP).contains(&v) && s.t < q.end {
