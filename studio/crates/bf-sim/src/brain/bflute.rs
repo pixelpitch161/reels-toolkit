@@ -1,4 +1,4 @@
-//! BASS FLUTE, the 52nd fighter (Dec 22, 2026), **the umbrella**: turn a bass flute over and it is an umbrella, a long
+//! BASS FLUTE (a fighter of Dec 22, 2026), **the umbrella**: turn a bass flute over and it is an umbrella, a long
 //! silver shaft with a J for a handle, carried by a polite gentleman in a bowler hat. Design:
 //! `docs/studio/2026-12-22-bass-flute-design.md`.
 //!

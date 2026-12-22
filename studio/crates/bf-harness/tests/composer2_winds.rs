@@ -32,6 +32,7 @@ written::fights! {
     bassoon: "BASSOON" v "TRUMPET",
     contrabassoon: "CONTRABASSOON" v "CLARINET",
     bass_clarinet: "BASS CLARINET" v "TRUMPET",
+    contra_alto_clarinet: "CONTRA-ALTO CLARINET" v "TRUMPET",
     contrabass_clarinet: "CONTRABASS CLARINET" v "FLUTE",
     bagpipes: "BAGPIPES" v "TROMBONE",
 }

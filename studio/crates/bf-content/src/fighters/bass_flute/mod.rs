@@ -1,4 +1,4 @@
-//! BASS FLUTE, the 52nd fighter, born reworked (Dec 22, 2026; `docs/studio/2026-12-22-bass-flute-design.md`). Turn a
+//! BASS FLUTE, a fighter born reworked (Dec 22, 2026; `docs/studio/2026-12-22-bass-flute-design.md`). Turn a
 //! bass flute over and it is an umbrella: a long silver shaft and a J handle. A polite gentleman in a bowler hat
 //! catches the enemy with the J, pulls it close as if to share, and opens the umbrella in its face. Its moves are the
 //! engine's (`bf_sim::brain::bflute`): the standard attack HOOK AND POP, the level 2 special JUST YOU, the level 3

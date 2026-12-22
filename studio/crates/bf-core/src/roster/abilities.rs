@@ -53,6 +53,7 @@ pub mod inversion;
 pub mod joke;
 pub mod lash;
 pub mod lights_out;
+pub mod magnet;
 pub mod melody;
 pub mod mountain;
 pub mod multiball;
@@ -79,6 +80,7 @@ pub mod seven_levers;
 pub mod shatter;
 pub mod shed_skin;
 pub mod shield_charge;
+pub mod shredder;
 pub mod shrink;
 pub mod slap;
 pub mod slingshot;
@@ -99,6 +101,7 @@ pub mod suspension;
 pub mod sustain;
 pub mod swan;
 pub mod sweep;
+pub mod take_a_number;
 pub mod take_wing;
 pub mod tapping;
 pub mod tilt;
@@ -369,6 +372,12 @@ pub enum AbilityKind {
     BadEdit,
     /// `greatest_hits`: BASS RECORDER's GREATEST HITS (a Studio kind).
     GreatestHits,
+    /// `take_a_number`: CONTRA-ALTO CLARINET's TAKE A NUMBER (a Studio kind).
+    TakeANumber,
+    /// `magnet`: CONTRA-ALTO CLARINET's PULLED INTO A MEETING (a Studio kind).
+    Magnet,
+    /// `shredder`: CONTRA-ALTO CLARINET's NO PAPERCLIPS (a Studio kind).
+    Shredder,
     /// `private_cloud`: BASS FLUTE's JUST YOU (a Studio kind).
     PrivateCloud,
     /// `up_and_away`: BASS FLUTE's UP AND AWAY (a Studio kind).
@@ -587,6 +596,12 @@ pub enum AbilitySettings {
     BadEdit(bad_edit::BadEditCfg),
     /// Kind `greatest_hits`.
     GreatestHits(greatest_hits::GreatestHitsCfg),
+    /// Kind `take_a_number`.
+    TakeANumber(take_a_number::TakeANumberCfg),
+    /// Kind `magnet`.
+    Magnet(magnet::MagnetCfg),
+    /// Kind `shredder`.
+    Shredder(shredder::ShredderCfg),
     /// Kind `private_cloud`.
     PrivateCloud(private_cloud::PrivateCloudCfg),
     /// Kind `up_and_away`.
@@ -707,6 +722,9 @@ impl AbilityKind {
             AbilityKind::StuckLoop => "stuck_loop",
             AbilityKind::BadEdit => "bad_edit",
             AbilityKind::GreatestHits => "greatest_hits",
+            AbilityKind::TakeANumber => "take_a_number",
+            AbilityKind::Magnet => "magnet",
+            AbilityKind::Shredder => "shredder",
             AbilityKind::PrivateCloud => "private_cloud",
             AbilityKind::UpAndAway => "up_and_away",
             AbilityKind::OneDrop => "one_drop",
@@ -824,6 +842,9 @@ impl AbilityKind {
             "stuck_loop" if stuck_loop::PORTED => AbilityKind::StuckLoop,
             "bad_edit" if bad_edit::PORTED => AbilityKind::BadEdit,
             "greatest_hits" if greatest_hits::PORTED => AbilityKind::GreatestHits,
+            "take_a_number" if take_a_number::PORTED => AbilityKind::TakeANumber,
+            "magnet" if magnet::PORTED => AbilityKind::Magnet,
+            "shredder" if shredder::PORTED => AbilityKind::Shredder,
             "private_cloud" if private_cloud::PORTED => AbilityKind::PrivateCloud,
             "up_and_away" if up_and_away::PORTED => AbilityKind::UpAndAway,
             "one_drop" if one_drop::PORTED => AbilityKind::OneDrop,
@@ -940,6 +961,9 @@ impl AbilityKind {
             AbilityKind::StuckLoop => stuck_loop::REQUIRED,
             AbilityKind::BadEdit => bad_edit::REQUIRED,
             AbilityKind::GreatestHits => greatest_hits::REQUIRED,
+            AbilityKind::TakeANumber => take_a_number::REQUIRED,
+            AbilityKind::Magnet => magnet::REQUIRED,
+            AbilityKind::Shredder => shredder::REQUIRED,
             AbilityKind::PrivateCloud => private_cloud::REQUIRED,
             AbilityKind::UpAndAway => up_and_away::REQUIRED,
             AbilityKind::OneDrop => one_drop::REQUIRED,
@@ -1058,6 +1082,9 @@ impl AbilityKind {
             AbilityKind::StuckLoop => stuck_loop::ALLOWED,
             AbilityKind::BadEdit => bad_edit::ALLOWED,
             AbilityKind::GreatestHits => greatest_hits::ALLOWED,
+            AbilityKind::TakeANumber => take_a_number::ALLOWED,
+            AbilityKind::Magnet => magnet::ALLOWED,
+            AbilityKind::Shredder => shredder::ALLOWED,
             AbilityKind::PrivateCloud => private_cloud::ALLOWED,
             AbilityKind::UpAndAway => up_and_away::ALLOWED,
             AbilityKind::OneDrop => one_drop::ALLOWED,
@@ -1182,6 +1209,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::StuckLoop => AbilitySettings::StuckLoop(stuck_loop::parse(e, prefix, ab)?),
         AbilityKind::BadEdit => AbilitySettings::BadEdit(bad_edit::parse(e, prefix, ab)?),
         AbilityKind::GreatestHits => AbilitySettings::GreatestHits(greatest_hits::parse(e, prefix, ab)?),
+        AbilityKind::TakeANumber => AbilitySettings::TakeANumber(take_a_number::parse(e, prefix, ab)?),
+        AbilityKind::Magnet => AbilitySettings::Magnet(magnet::parse(e, prefix, ab)?),
+        AbilityKind::Shredder => AbilitySettings::Shredder(shredder::parse(e, prefix, ab)?),
         AbilityKind::PrivateCloud => AbilitySettings::PrivateCloud(private_cloud::parse(e, prefix, ab)?),
         AbilityKind::UpAndAway => AbilitySettings::UpAndAway(up_and_away::parse(e, prefix, ab)?),
         AbilityKind::OneDrop => AbilitySettings::OneDrop(one_drop::parse(e, prefix, ab)?),
@@ -1299,6 +1329,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::StuckLoop => stuck_loop::check(e, prefix, ab),
         AbilityKind::BadEdit => bad_edit::check(e, prefix, ab),
         AbilityKind::GreatestHits => greatest_hits::check(e, prefix, ab),
+        AbilityKind::TakeANumber => take_a_number::check(e, prefix, ab),
+        AbilityKind::Magnet => magnet::check(e, prefix, ab),
+        AbilityKind::Shredder => shredder::check(e, prefix, ab),
         AbilityKind::PrivateCloud => private_cloud::check(e, prefix, ab),
         AbilityKind::UpAndAway => up_and_away::check(e, prefix, ab),
         AbilityKind::OneDrop => one_drop::check(e, prefix, ab),

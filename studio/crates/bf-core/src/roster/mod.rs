@@ -27,6 +27,7 @@ pub use kinds::hammer_throw::HammerThrowCfg;
 pub use kinds::hertz::HertzCfg;
 pub use kinds::karaoke::KaraokeCfg;
 pub use kinds::levers::LeversCfg;
+pub use kinds::paperclips::PaperclipsCfg;
 pub use kinds::pick::PickCfg;
 pub use kinds::playback::PlaybackCfg;
 pub use kinds::plunger::PlungerCfg;
@@ -150,7 +151,7 @@ pub const OLDER_ABILITY_KINDS: [(&str, bool); 9] = [
 
 /// The weapon kinds of the fighters made from scratch in the Studio (no Python kit reference), each with its module's
 /// `PORTED`, as [`OLDER_WEAPON_KINDS`].
-pub const NEW_WEAPON_KINDS: [(&str, bool); 21] = [
+pub const NEW_WEAPON_KINDS: [(&str, bool); 22] = [
     ("plunger", kinds::plunger::PORTED),
     ("mallets", kinds::mallets::PORTED),
     ("swarm", kinds::swarm::PORTED),
@@ -169,13 +170,14 @@ pub const NEW_WEAPON_KINDS: [(&str, bool); 21] = [
     ("hammer_throw", kinds::hammer_throw::PORTED),
     ("karaoke", kinds::karaoke::PORTED),
     ("playback", kinds::playback::PORTED),
+    ("paperclips", kinds::paperclips::PORTED),
     ("umbrella", kinds::umbrella::PORTED),
     ("pick", kinds::pick::PORTED),
     ("triad", kinds::triad::PORTED),
 ];
 
 /// The ability kinds of the fighters made from scratch in the Studio, each with its module's `PORTED`.
-pub const NEW_ABILITY_KINDS: [(&str, bool); 56] = [
+pub const NEW_ABILITY_KINDS: [(&str, bool); 59] = [
     ("derby", abilities::derby::PORTED),
     ("stoptime", abilities::stoptime::PORTED),
     ("tremolo", abilities::tremolo::PORTED),
@@ -229,6 +231,9 @@ pub const NEW_ABILITY_KINDS: [(&str, bool); 56] = [
     ("stuck_loop", abilities::stuck_loop::PORTED),
     ("bad_edit", abilities::bad_edit::PORTED),
     ("greatest_hits", abilities::greatest_hits::PORTED),
+    ("take_a_number", abilities::take_a_number::PORTED),
+    ("magnet", abilities::magnet::PORTED),
+    ("shredder", abilities::shredder::PORTED),
     ("private_cloud", abilities::private_cloud::PORTED),
     ("up_and_away", abilities::up_and_away::PORTED),
     ("one_drop", abilities::one_drop::PORTED),
@@ -361,6 +366,8 @@ pub enum WeaponCfg {
     Karaoke(kinds::karaoke::KaraokeCfg),
     /// Kind `playback` (BASS RECORDER's PLAYBACK, a Studio kind), typed by `roster::kinds::playback`.
     Playback(kinds::playback::PlaybackCfg),
+    /// Kind `paperclips` (CONTRA-ALTO CLARINET's SEE ATTACHED, a Studio kind), typed by `roster::kinds::paperclips`.
+    Paperclips(kinds::paperclips::PaperclipsCfg),
     /// Kind `umbrella` (BASS FLUTE's HOOK AND POP, a Studio kind), typed by `roster::kinds::umbrella`.
     Umbrella(kinds::umbrella::UmbrellaCfg),
     /// Kind `pick` (BASS GUITAR's PICK TOSS, a Studio kind), typed by `roster::kinds::pick`.
@@ -655,6 +662,7 @@ impl Entry<'_> {
             }
             "karaoke" if kinds::karaoke::PORTED => Ok(WeaponCfg::Karaoke(kinds::karaoke::parse(self, w)?)),
             "playback" if kinds::playback::PORTED => Ok(WeaponCfg::Playback(kinds::playback::parse(self, w)?)),
+            "paperclips" if kinds::paperclips::PORTED => Ok(WeaponCfg::Paperclips(kinds::paperclips::parse(self, w)?)),
             "umbrella" if kinds::umbrella::PORTED => Ok(WeaponCfg::Umbrella(kinds::umbrella::parse(self, w)?)),
             "pick" if kinds::pick::PORTED => Ok(WeaponCfg::Pick(kinds::pick::parse(self, w)?)),
             "triad" if kinds::triad::PORTED => Ok(WeaponCfg::Triad(kinds::triad::parse(self, w)?)),
@@ -772,6 +780,7 @@ impl FighterCfg {
             WeaponCfg::HammerThrow(w) => kinds::hammer_throw::check(&e, w)?,
             WeaponCfg::Karaoke(w) => kinds::karaoke::check(&e, w)?,
             WeaponCfg::Playback(w) => kinds::playback::check(&e, w)?,
+            WeaponCfg::Paperclips(w) => kinds::paperclips::check(&e, w)?,
             WeaponCfg::Umbrella(w) => kinds::umbrella::check(&e, w)?,
             WeaponCfg::Pick(w) => kinds::pick::check(&e, w)?,
             WeaponCfg::Triad(w) => kinds::triad::check(&e, w)?,
@@ -866,6 +875,7 @@ impl WeaponCfg {
             WeaponCfg::HammerThrow(w) => return kinds::hammer_throw::main16(w),
             WeaponCfg::Karaoke(w) => return kinds::karaoke::main16(w),
             WeaponCfg::Playback(w) => return kinds::playback::main16(w),
+            WeaponCfg::Paperclips(w) => return kinds::paperclips::main16(w),
             WeaponCfg::Umbrella(w) => return kinds::umbrella::main16(w),
             WeaponCfg::Pick(w) => return kinds::pick::main16(w),
             WeaponCfg::Triad(w) => return kinds::triad::main16(w),
@@ -933,6 +943,7 @@ impl WeaponCfg {
             WeaponCfg::HammerThrow(w) => kinds::hammer_throw::ball_start(w),
             WeaponCfg::Karaoke(w) => kinds::karaoke::ball_start(w),
             WeaponCfg::Playback(w) => kinds::playback::ball_start(w),
+            WeaponCfg::Paperclips(w) => kinds::paperclips::ball_start(w),
             WeaponCfg::Umbrella(w) => kinds::umbrella::ball_start(w),
             WeaponCfg::Pick(w) => kinds::pick::ball_start(w),
             WeaponCfg::Triad(w) => kinds::triad::ball_start(w),
@@ -991,6 +1002,7 @@ impl WeaponCfg {
             WeaponCfg::HammerThrow(_) => "hammer_throw",
             WeaponCfg::Karaoke(_) => "karaoke",
             WeaponCfg::Playback(_) => "playback",
+            WeaponCfg::Paperclips(_) => "paperclips",
             WeaponCfg::Umbrella(_) => "umbrella",
             WeaponCfg::Pick(_) => "pick",
             WeaponCfg::Triad(_) => "triad",

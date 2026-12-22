@@ -222,7 +222,7 @@ impl FluteParts {
         table: super::brass_tune::PC1,
         ..FLUTE
     };
-    /// Bf1, the silver bass flute (the 52nd fighter's, Dec 2026): a flute built an octave down, its tube of 1.46 m bent
+    /// Bf1, the silver bass flute (a fighter of Dec 2026): a flute built an octave down, its tube of 1.46 m bent
     /// back at the head so the hands reach the keys. A wide tube on a wide mouth hole: the jet is slow to cross and
     /// slow to speak, the upper resonances soon leak out of its big holes, so it is dark and velvety; its lowest notes
     /// hardly leave the tube themselves and are heard by their second and third harmonics. The breath is loud beside
