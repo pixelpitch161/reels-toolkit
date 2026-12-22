@@ -287,7 +287,7 @@ The struck-body engine again (VIBRAPHONE Vb1), with a motor and a pedal. No two 
 | Bend | `bend` down (`cents` to -100) | a hard mallet dragged along the ringing bar: the pitch sinks as asked, a half step at most, and the note darkens and fades a little |
 | Bend up, scoop | `bend` up (to 100), `scoop` | the bar is struck with the mallet already on it, bent down, and let back up: `bend` starts on `midi` and ends over it, `scoop` ends on `midi` |
 | Roll | `technique = Roll` held for `dur`, `swell` | two mallets alternating, 8 to 11 strokes a second, the bar ringing on under them |
-| Flam | `technique = Flam` | a soft stroke just before the main one |
+| Flam, drag | `technique = Flam`, `Drag` | one or two soft strokes on the note's start, the main one 28 or 62 ms after it (as on the drums) |
 | Bowed bar | `technique = Bowed` held for `dur` (`vel` the bow's speed, `swell`) | nearly the note alone, out of nothing: it speaks in 0.2 to 0.4 s, swells, and rings on under the pedal when the bow leaves |
 | Harmonic | `technique = Harmonic(4)` (any number) | a finger on the bar's middle, struck at its end: a glassy note two octaves up |
 | Shaft click | `technique = Shaft` | the mallet's shaft on the bar's edge: a dry click |

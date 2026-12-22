@@ -26,6 +26,7 @@
 use bf_core::dmath::{self, PI};
 
 use super::play::{Bend, Mallet, Mute, Play, Swell, Technique, Vibrato};
+use super::synth_drums::{DRAG_LEAD, FLAM_LEAD};
 
 /// Which struck body, with its settings.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1542,10 +1543,18 @@ fn bar_note(p: &BarParts, play: &Play, more: &More, variant: u64, keep: usize, f
             }
         }
     }
-    if let Some(first) = asks.strokes.first().cloned().filter(|_| !more.strokes.is_empty()) {
-        // the caller's own strokes, each a little its own way
-        asks.strokes = more
-            .strokes
+    // the caller's own strokes on the bar; or a vibraphonist's grace strokes before the main one, timed as a drum's
+    let several: Vec<(f64, f64)> = match tech {
+        _ if !more.strokes.is_empty() => more.strokes.to_vec(),
+        Technique::Flam if p.vibes.is_some() => vec![(0.0, 0.4 * vel), (FLAM_LEAD, vel)],
+        Technique::Drag if p.vibes.is_some() => {
+            vec![(0.0, 0.42 * vel), (0.5 * DRAG_LEAD, 0.34 * vel), (DRAG_LEAD, vel)]
+        }
+        _ => Vec::new(),
+    };
+    if let Some(first) = asks.strokes.first().cloned().filter(|_| !several.is_empty()) {
+        // (each stroke a little its own way)
+        asks.strokes = several
             .iter()
             .filter(|(t, v)| t.is_finite() && v.is_finite())
             .map(|(t, v)| Stroke {
@@ -2642,5 +2651,20 @@ mod tests {
         let x = note_with(&VB, &rung(65.0), &more, 96_000, 0, FS);
         assert!(db(&x, 0.4, 0.5, FS) > db(&x, 0.25, 0.35, FS) + 2.0);
         assert!(db(&x, 0.3, 0.38, FS) < db(&x, 0.0, 0.1, FS));
+        // a flam and a drag: soft strokes on the note's start, the main one after them (the marimba has neither)
+        for (technique, lead) in [(Technique::Flam, FLAM_LEAD), (Technique::Drag, DRAG_LEAD)] {
+            let p = Play {
+                technique,
+                ..rung(72.0)
+            };
+            let x = ring(&VB, &p, 0, FS);
+            assert!(
+                db(&x, lead + 0.004, lead + 0.02, FS) > db(&x, 0.0, lead, FS) + 4.0,
+                "{technique:?}"
+            );
+            assert!((db(&x, 0.2, 0.4, FS) - db(&ring(&VB, &rung(72.0), 0, FS), 0.2, 0.4, FS)).abs() < 3.0);
+            let mc = &StruckParts::MC;
+            assert_eq!(ring(mc, &p, 0, FS)[..4800], ring(mc, &rung(72.0), 0, FS)[..4800]);
+        }
     }
 }

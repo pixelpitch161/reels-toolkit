@@ -520,5 +520,11 @@ static VIBRAPHONE: Idiom = Idiom {
             "the hand's damping is on the sheet as the short stopped note",
         ),
         ("As short as it goes", "the dead stroke is its short note"),
+        ("Scoop", "on the sheet as the bend let up into a phrase's first note"),
+        (
+            "Flam",
+            "left out: on bars a stroke before the beat is a grace note, which the line already has",
+        ),
+        ("Drag", "left out with the flam"),
     ],
 };

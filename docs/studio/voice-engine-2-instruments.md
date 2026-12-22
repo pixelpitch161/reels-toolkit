@@ -868,8 +868,8 @@ The marimba has none of these and is the same to the bit as before.
 Every technique, as the engine plays it (asked for as in `voice-engine-2-playing.md`, "The vibraphone's techniques"):
 strength and accents, soft, medium and hard mallets, where the bar is struck, the motor at any speed and depth or
 standing still, the pedal down, up, half way and lifted at a moment, dead strokes, a mallet or a hand stopping the
-bar, the bend, the scoop, rolls, flams, the bow, the harmonic, the shaft's click. Chords are notes at once, all on one
-motor.
+bar, the bend, the scoop, rolls, flams, drags, the bow, the harmonic, the shaft's click. Chords are notes at once, all
+on one motor.
 
 The fighter's own part under Composed (`composer2/idiom/struck.rs`): cool at first, the motor slow (3.6 waves a
 second), the long notes and the chords under the other's tune ringing, soft mallets every other phrase; then rolled

@@ -1497,6 +1497,7 @@ fn vibes_asks(base: &Play) -> Vec<(&'static str, Play)> {
         ("dead stroke", tech(Technique::DeadStroke)),
         ("roll", tech(Technique::Roll)),
         ("flam", tech(Technique::Flam)),
+        ("drag", tech(Technique::Drag)),
         ("bowed", tech(Technique::Bowed)),
         ("harmonic", tech(Technique::Harmonic(4))),
         ("shaft", tech(Technique::Shaft)),

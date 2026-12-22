@@ -707,9 +707,12 @@ mod tests {
                 "Mute Muted",
                 "As short as it goes",
                 "Bend",
+                "Scoop",
                 "Bowed",
                 "Harmonic",
                 "Shaft",
+                "Flam",
+                "Drag",
             ],
         );
         has(
