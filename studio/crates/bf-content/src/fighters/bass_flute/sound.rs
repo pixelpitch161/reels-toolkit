@@ -682,7 +682,7 @@ impl BassFluteSound {
                         technique: Technique::Harmonic(h),
                         ..Play::plain(f64::from((s[n] + up).min(79)), 0.42 * b, 0.6 + 0.07 * i as f64)
                     };
-                    d.say(note, at, 0.2)?;
+                    d.say(note, at, 0.27)?;
                 }
             }
             // CLONK: every key at once on iron, a step lower each time; then the long low sway to the next post
@@ -702,10 +702,10 @@ impl BassFluteSound {
                     let sway = Play {
                         technique: Technique::Breath,
                         bend: bend(-100.0, 0.25 * secs, 0.5 * secs),
-                        swell: swell(0.5, 1.0, 0.7 * secs),
-                        ..Play::plain(f64::from(s[0] + 12), secs, 0.7)
+                        swell: swell(0.6, 1.0, 0.5 * secs),
+                        ..Play::plain(f64::from(s[0] + 12), secs, 0.85)
                     };
-                    d.say(sway, t + 0.1, 0.24)?;
+                    d.say(sway, t + 0.1, 0.62)?;
                     d.fx(synth::whoosh(secs, 260.0, 1100.0, true, seed), t + 0.1, 0.06);
                 }
             }
@@ -737,7 +737,7 @@ impl BassFluteSound {
                     }),
                     ..Play::plain(f64::from(s[4] + 24), secs, 0.7)
                 };
-                d.say(whistle, t, 0.2)?;
+                d.say(whistle, t, 0.36)?;
             }
             "bf_fall" => {
                 let to = next(&["bf_crash", "bf_up_end"]).unwrap_or(t + 0.2);
@@ -968,6 +968,8 @@ impl Sound for BassFluteSound {
 
     /// Its name on the card: the canopy opens.
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
+        // (a frame late: the video loops from a quiet end to here, and a pop on its first sample is a step)
+        let t = t + 0.03;
         let mut d = self.desk(ctx, mix);
         let s = d.steps(t, LOW)?;
         d.pop(t, 0.9)?;

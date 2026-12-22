@@ -772,8 +772,9 @@ polite gentleman in a bowler hat. The design, how it was argued and what was cut
 - **The picture** is `bf-content/src/fighters/bass_flute/` (`mod.rs` says which file is what). The shaft of the umbrella
   is the fighter's own model, turned; the canopy is drawn from eight ribs in space (`kit.rs`), so it can open, tilt,
   turn inside out and show its lining. The beats in `cloud.rs`, `flight.rs` and `storm.rs` are the engine's: change both.
-  How high anything is, and that they leave the picture, is only the picture's. On near-black floors puddles, cloud
-  and wet floor take a light edge (`dark_floor()`).
+  How high anything is, and that they leave the picture, is only the picture's. On near-black floors puddles and cloud
+  take a light edge and the whole wet floor a blue sheen (`dark_floor()`): a wet floor only darkens, and Neon Grid is
+  dark already.
 - **The sound.** Every noise of its moves is one a flute makes: tongue rams, key slams, jet whistles, whistle tones,
   flutter and breath (`sound.rs`); a new optional hook of the `Sound` trait, `give_way`, lets it take the band down for
   the freeze and the hush. Its instrument is Bf1 on the flute engine (`voice-engine-2-instruments.md`, "The bass

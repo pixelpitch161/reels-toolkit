@@ -104,7 +104,7 @@ pub const LEVELS: &[(&str, f64, f64, f64)] = &[
     ("BASS TRUMPET", 2.6055, 0.033, 0.049),
     ("VOICE", 2.0349, 0.001, 0.007),
     ("BASS RECORDER", 3.5063, 0.073, 0.045),
-    ("BASS FLUTE", 4.5822, 0.022, 0.080),
+    ("BASS FLUTE", 3.4420, 0.014, 0.060),
 ];
 
 #[cfg(test)]
