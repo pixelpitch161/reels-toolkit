@@ -86,7 +86,9 @@ fn clonk(f: f64, seed: u64) -> Vec<f64> {
             .iter()
             .map(|(k, d, g)| g * dmath::sin(TAU * f * 2.0 * k * t) * dmath::exp(-t / d))
             .sum();
-            0.4 * ring + body.get(i).copied().unwrap_or(0.0)
+            // (its last 50 ms fade out: the thud under it is not quite over by then)
+            let end = ((n - 1 - i) as f64 / (0.05 * SRF)).min(1.0);
+            (0.4 * ring + body.get(i).copied().unwrap_or(0.0)) * end
         })
         .collect()
 }
