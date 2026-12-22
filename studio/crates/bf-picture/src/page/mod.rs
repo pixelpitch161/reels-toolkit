@@ -4,8 +4,8 @@
 //! frame is a pure function of its number, so frames render in any order and on any number of threads.
 //!
 //! - [`paper`]: the page as printed (paper, staves, clefs, the cover in ink) and bare (without the cover), drawn once
-//!   at twice the page's size and sampled through the camera: the lit page takes the bare one, the mini-map the
-//!   printed.
+//!   at twice the page's size and sampled through the camera: a video's frames take the bare one, the lit page and the
+//!   mini-map both; the printed one is the desk's Page row's.
 //! - [`preview`]: the empty page, before the first turn, for the desk's Page row.
 //! - [`camera`]: the follow cam's plan ([`cam_plan`], [`cam_at`]) and the hit stop ([`picture_time`]).
 //! - [`looks`]: how each fighter's shots look ([`shot_look`]) and the ink they and everything on the page are drawn in.
@@ -35,8 +35,9 @@
 //! screen over it all is drawn on the video's time ([`BarPicture::screen`]):
 //!
 //! - `hud`: the top bar, the beat dots, the damage numbers and the K.O. number.
-//! - `minimap`: the whole page small in a bottom corner, with the camera's view, while the camera is zoomed in and
-//!   nothing it frames is under the map.
+//! - `minimap`: the whole page small in a bottom corner, lit by the frame's own light, with the camera's view, while
+//!   the camera is zoomed in and nothing it frames is under the map.
+//! - `skin`: how the screen's parts are drawn: the ink panels, the bars, the pills, the pips and the light round them.
 //! - `cards`: the line-up card the video opens on (its cover) and comes back to at the end, so the last frame meets
 //!   the first, and the winner card from the victory until then.
 //!
@@ -69,6 +70,7 @@ pub mod preview;
 mod relief;
 mod shatter;
 mod shots;
+mod skin;
 mod specials;
 mod world;
 

@@ -2679,3 +2679,455 @@ fn mic_drop_drops_a_microphone() {
     }
     assert!(mics > 0, "no MIC DROP in the sample");
 }
+
+// The HUD and the mini-map at Boxing's quality (Task V7).
+
+use bf_barfight::kit::Level;
+
+use super::hud::{self, Hud, Pill};
+use super::{minimap, skin};
+use crate::boxlook::text::{OUTLINE, PANEL_EDGE};
+use crate::ui::{DrawLog, Kind, Noted};
+
+/// A page of plain lit paper to draw the screen's parts on.
+fn plain_page() -> Rgb8 {
+    Img::filled(W, H, &[200, 180, 150])
+}
+
+/// The top bar at the video's time `t` on a plain page, with its log.
+fn top_bar(pic: &BarPicture, t: f64) -> (Rgb8, DrawLog) {
+    let (mut img, mut log) = (plain_page(), DrawLog::new());
+    pic.screen.hud.top_bar(&mut img, &mut log, pic, t, 1.0);
+    (img, log)
+}
+
+/// The mini-map at the picture's time `p` on a plain page, the camera looking through `view`.
+fn map_at(pic: &BarPicture, p: f64, view: (f64, f64, f64)) -> Rgb8 {
+    let mut img = plain_page();
+    pic.screen.map.draw(&mut img, &mut DrawLog::new(), pic, p, view, 1.0);
+    img
+}
+
+/// The pixels of `img` in the box from (`x0`, `y0`) to one short of (`x1`, `y1`).
+fn in_box(img: &Rgb8, [x0, y0, x1, y1]: [i32; 4]) -> impl Iterator<Item = &[u8]> {
+    (y0..y1).flat_map(move |y| (x0..x1).map(move |x| img.px(x as usize, y as usize)))
+}
+
+/// Whether the pixel `c` is within `by` of `want` in every channel.
+fn near(c: &[u8], want: [f64; 3], by: f64) -> bool {
+    (0..3).all(|k| (f64::from(c[k]) - want[k]).abs() <= by)
+}
+
+/// Side `s`'s balls in their order.
+fn team(m: &Match, s: usize) -> Vec<usize> {
+    let mut balls: Vec<usize> = (0..m.balls.len()).filter(|&i| m.balls[i].side.index() == s).collect();
+    balls.sort_by_key(|&i| m.balls[i].idx);
+    balls
+}
+
+/// The label `info` in the log.
+fn label_in<'l>(log: &'l DrawLog, info: &str) -> &'l Noted {
+    (log.boxes.iter())
+        .find(|b| b.kind == Kind::Label && b.info == info)
+        .unwrap_or_else(|| panic!("no {info} logged"))
+}
+
+#[test]
+fn a_low_bar_runs_hot() {
+    // after each turn of matches of 1 to 4 a side: the bar of a ball with a quarter of its HP or less left shows its
+    // fill in LOW (within 2; however little is left, some of it shows) and none in its side's colour; a ball with more,
+    // its side's colour and no LOW; a popped one no fill at all, but a light line crossing its empty well
+    let (mut low, mut high, mut out) = (0, 0, 0);
+    for k in [0, 1, 2, 3, 13, 14, 15] {
+        let pic = picture_in(k, MOOD);
+        let m = pic.record();
+        for turn in &m.turns {
+            let t = turn.t_end - 1e-3;
+            if pic.screen.times.match_screen(t) < 1.0 || m.t_ko.is_some_and(|ko| ko <= t) {
+                continue;
+            }
+            let (img, _) = top_bar(&pic, t);
+            for s in 0..2 {
+                let own = lifted(pic.art().colors[s].map(f64::from));
+                let balls = team(m, s);
+                for (j, &ball) in balls.iter().enumerate() {
+                    let hp = turn.hp[ball] / m.balls[ball].hp0;
+                    let b = hud::bar_box(s, j, balls.len());
+                    let hot = in_box(&img, b).filter(|c| near(c, skin::LOW, 2.0)).count();
+                    let full = in_box(&img, b).filter(|c| near(c, own, 2.0)).count();
+                    let what = format!("{} after turn {}, side {s}'s ball {j} at {hp:.3}", name(m), turn.n);
+                    if hp <= 0.0 {
+                        let light = in_box(&img, b).filter(|c| luma(c) > 60.0 && luma(c) < 140.0).count();
+                        assert!(hot == 0 && full == 0 && light >= 6, "{what}: {hot} {full} {light}");
+                        out += 1;
+                    } else if hp <= 0.25 {
+                        assert!(hot >= 8 && full == 0, "{what}: {hot} hot, {full} its colour");
+                        low += 1;
+                    } else {
+                        assert!(hot == 0 && full >= 8, "{what}: {hot} hot, {full} its colour");
+                        high += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(low >= 5 && high >= 50 && out >= 5, "{low} low, {high} high, {out} out");
+}
+
+#[test]
+fn the_beat_reads_on_lit_pips() {
+    // on each of a turn's eight beats, the middle of each pip (within 2.5 pixels): the beat's now is the brightest of
+    // the eight by 40 levels or more, white-hot; on the one, the turn's fifth beat, it is red
+    let pic = picture_in(0, MOOD);
+    let turn = &pic.record().turns[1];
+    let beat = (turn.t_end - turn.t_aim) / 8.0;
+    for now in 0..8 {
+        let mut img = plain_page();
+        let t = turn.t_aim + (now as f64 + 0.5) * beat;
+        pic.screen.hud.dots(&mut img, &mut DrawLog::new(), t, 1.0);
+        let pips: Vec<[f64; 3]> = (0..8)
+            .map(|k| {
+                let (cx, cy) = (180.0 + (k as f64 - 3.5) * 13.0, 157.0);
+                let (mut sum, mut n) = ([0.0; 3], 0.0);
+                for y in 153..161 {
+                    for x in cx as i32 - 4..cx as i32 + 5 {
+                        let (dx, dy) = (f64::from(x) + 0.5 - cx, f64::from(y) + 0.5 - cy);
+                        if dx * dx + dy * dy <= 2.5 * 2.5 {
+                            for (s, &c) in sum.iter_mut().zip(img.px(x as usize, y as usize)) {
+                                *s += f64::from(c);
+                            }
+                            n += 1.0;
+                        }
+                    }
+                }
+                sum.map(|s| s / n)
+            })
+            .collect();
+        let light = |c: [f64; 3]| 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+        for (k, &pip) in pips.iter().enumerate().filter(|&(k, _)| k != now) {
+            assert!(
+                light(pips[now]) >= light(pip) + 40.0,
+                "beat {now}: pip {k} at {pip:?} against {:?}",
+                pips[now]
+            );
+        }
+        let [r, g, b] = pips[now];
+        if now == 4 {
+            assert!(r > 1.5 * g && r > 1.5 * b, "the one: {:?}", pips[now]);
+        } else {
+            assert!(b > 0.75 * r && g > 0.85 * r, "beat {now}: {:?}", pips[now]);
+        }
+    }
+}
+
+#[test]
+fn the_panels_are_see_through() {
+    // mood A: each side's panel of the top bar where nothing is drawn on it (inside, clear of the words, the bars and
+    // the pills) is three levels brighter or more with the lit page under it (the page's middle at zoom 1) than with
+    // the desk (the whole page's view), and still an ink panel: darker than 90
+    let pic = picture_in(0, MOOD_A);
+    let turn = &pic.record().turns[1];
+    let t = turn.t_aim + 0.2;
+    let inside = |view: (f64, f64, f64)| -> [f64; 2] {
+        let (mut img, mut log) = pic.draw(picture_time(pic.record(), t), view);
+        pic.screen.hud.top_bar(&mut img, &mut log, &pic, t, 1.0);
+        [[110, 134, 172, 143], [188, 134, 250, 143]].map(|b| mean(&in_box(&img, b).map(luma).collect::<Vec<f64>>()))
+    };
+    let (page, desk) = (inside((360.0, 320.0, 1.0)), inside(WHOLE));
+    for s in 0..2 {
+        assert!(
+            page[s] >= desk[s] + 3.0 && page[s] < 90.0,
+            "side {s}'s panel: {:.1} over the page, {:.1} over the desk",
+            page[s],
+            desk[s]
+        );
+    }
+}
+
+#[test]
+fn dark_sides_still_read() {
+    // a near-black side and a cream one: each name holds a pixel of luma 110 or more and pixels of the font's outline,
+    // each full bar stands 60 levels or more over an empty one's well, and each pill that is ready reads: its word a
+    // luma over 200, on an outline
+    let m = Arc::new(MATCHES[2].clone());
+    let art = BarArt {
+        colors: [[24, 20, 30], [250, 246, 236]],
+        ..art(30)
+    };
+    let pic = picture_of(m.clone(), art);
+    let well = luma(&[40, 30, 52]);
+    // just after the first turn's aim, all of the balls whole
+    let (img, log) = top_bar(&pic, m.turns[0].t_aim + 0.2);
+    for (s, side_name) in ["FLUTE", "CLARINET"].iter().enumerate() {
+        let b = label_in(&log, side_name);
+        let on = [b.x0 - 1, b.y0 - 1, b.x1 + 1, b.y1 + 1];
+        assert!(
+            in_box(&img, on).any(|c| luma(c) >= 110.0),
+            "{side_name}: no light pixel"
+        );
+        let outline = in_box(&img, on).filter(|c| *c == OUTLINE).count();
+        assert!(outline > 40, "{side_name}: {outline} pixels of outline");
+        let n = team(&m, s).len();
+        let [x0, y0, x1, y1] = hud::bar_box(s, 0, n);
+        let middle = mean(&in_box(&img, [x0, y0 + 4, x1, y1 - 4]).map(luma).collect::<Vec<f64>>());
+        assert!(middle >= well + 60.0, "{side_name}'s full bar: {middle:.1}");
+    }
+    let unlocked = (m.unlocks.iter()).find(|u| u.level == Level::Lv2).expect("an LV2").t + 0.05;
+    let (img, log) = top_bar(&pic, unlocked);
+    let words: Vec<&Noted> = log.boxes.iter().filter(|b| b.info == "LV2").collect();
+    assert_eq!(words.len(), 2);
+    for (s, b) in words.iter().enumerate() {
+        let side = [Side::A, Side::B][s];
+        if pic.screen.hud.pill(&m, side, Level::Lv2, unlocked) == Pill::Ready {
+            let light = in_box(&img, [b.x0, b.y0, b.x1, b.y1])
+                .filter(|c| luma(c) > 200.0)
+                .count();
+            assert!(light > 25, "side {s}'s LV2: {light} light pixels");
+        }
+    }
+}
+
+#[test]
+fn a_special_lights_its_pill_as_it_fires() {
+    // over every match of the sample: while a side fires a special its pill shows it active, from the turn's aim to its
+    // end, whatever the unlock time says: a low special can become ready at the very aim it is fired at (the damage
+    // left on a ball goes off there), so its pill was never lit before. Its other pills are not active then, the other
+    // side's neither, and none is active between
+    let (mut fired, mut at_the_aim) = (0, 0);
+    for m in MATCHES.iter() {
+        let hud = Hud::new(m, f64::INFINITY);
+        for turn in &m.turns {
+            let fires = match turn.play {
+                Play::Special { level, .. } => Some((turn.side, level)),
+                _ => None,
+            };
+            for t in [turn.t_aim, turn.t_aim + 1e-3, turn.t_one, turn.t_end - 1e-3] {
+                for side in [Side::A, Side::B] {
+                    for level in [Level::Lv2, Level::Lv3, Level::Low] {
+                        let active = hud.pill(m, side, level, t) == Pill::Active;
+                        assert_eq!(
+                            active,
+                            fires == Some((side, level)),
+                            "{}: turn {} at {t}: {side:?}'s {level:?}",
+                            name(m),
+                            turn.n
+                        );
+                    }
+                }
+            }
+            let Some((side, level)) = fires else {
+                continue;
+            };
+            fired += 1;
+            let unlocks_here =
+                (m.unlocks.iter()).any(|u| u.side == side && u.level == level && (u.t - turn.t_aim).abs() < 1e-9);
+            let before = hud.pill(m, side, level, turn.t_aim - 1e-6);
+            let want = if unlocks_here { Pill::Locked } else { Pill::Ready };
+            assert_eq!(before, want, "{}: turn {}'s {level:?} before its aim", name(m), turn.n);
+            at_the_aim += usize::from(unlocks_here);
+            assert_eq!(
+                hud.pill(m, side, level, turn.t_end),
+                Pill::Locked,
+                "{}: turn {}'s {level:?} once it is over",
+                name(m),
+                turn.n
+            );
+        }
+    }
+    assert!(
+        fired > 200 && at_the_aim > 0,
+        "{fired} specials, {at_the_aim} ready at their own aim"
+    );
+}
+
+#[test]
+fn the_longest_names_fit() {
+    // the two longest names, 1 and 4 a side: each is whole on its panel, inside its padding and clear of the total
+    // under it, in light letters on their outline
+    let names = ["SUB-CONTRABASS SAX", "CONTRABASS CLARINET"];
+    let [a, b] = names.map(|fighter| kit(fighter).expect(fighter));
+    for balls in [1, 4] {
+        let m = Arc::new(play(a, b, balls, 118.0, 7));
+        let art = BarArt {
+            names: names.map(String::from),
+            ..art(30)
+        };
+        let pic = picture_of(m.clone(), art);
+        let (img, log) = top_bar(&pic, m.turns[0].t_aim + 0.2);
+        let totals: Vec<&Noted> = log.boxes.iter().filter(|b| b.info == "1000").collect();
+        assert_eq!(totals.len(), 2, "{balls} a side: the totals");
+        for (s, fighter) in names.iter().enumerate() {
+            let b = label_in(&log, fighter);
+            let (x0, x1) = [(20, 176), (184, 340)][s];
+            assert!(b.x0 >= x0 + 8 && b.x1 <= x1 - 8 && b.y0 > 101, "{fighter}: {b:?}");
+            let total = totals[s];
+            assert!(b.y1 + 2 < total.y0, "{fighter} over its total: {b:?}, {total:?}");
+            // a letter of the font is 10 pixels at the least
+            let light = in_box(&img, [b.x0, b.y0, b.x1, b.y1])
+                .filter(|c| luma(c) >= 100.0)
+                .count();
+            assert!(light >= 10 * (fighter.len() - 1), "{fighter}: {light} light pixels");
+            let outline = in_box(&img, [b.x0 - 1, b.y0 - 1, b.x1 + 1, b.y1 + 1])
+                .filter(|c| *c == OUTLINE)
+                .count();
+            assert!(outline > light, "{fighter}: {outline} pixels of outline");
+        }
+    }
+}
+
+#[test]
+fn the_map_shows_the_lit_page() {
+    // the stage light (mood B), the camera over the page's right half: the map's page has a dozen levels of luma or
+    // more, and is brighter where the pool is than at the page's far corner; the bites and the pops of the match show
+    // on it, the balls still standing too
+    let pic = picture_in(3, MOOD_B);
+    let m = pic.record();
+    let view = (520.0, 330.0, 1.0);
+    let img = map_at(&pic, first_aim(&pic), view);
+    let [x0, y0, x1, y1] = minimap::MAP;
+    let inside = [x0 + 1, y0 + 1, x1 - 1, y1 - 1];
+    let levels: BTreeSet<i64> = in_box(&img, inside).map(|c| luma(c).round() as i64).collect();
+    assert!(levels.len() >= 12, "{} levels of luma", levels.len());
+    // the median round a page point, so a note there does not count
+    let round = |x: f64, y: f64| {
+        let (sx, sy) = (22 + (x * 2.0 / 15.0) as i32, 414 + (y * 2.0 / 15.0) as i32);
+        let mut lumas: Vec<f64> = in_box(&img, [sx - 4, sy - 4, sx + 5, sy + 5]).map(luma).collect();
+        lumas.sort_by(f64::total_cmp);
+        lumas[lumas.len() / 2]
+    };
+    let d = Draw {
+        pic: &pic,
+        p: first_aim(&pic),
+        view,
+    };
+    let (ax, ay) = World::new(&d, None).aim;
+    let (pool, far) = (round(ax, ay), round(45.0, 600.0));
+    assert!(pool >= far + 30.0, "the pool {pool:.1}, the far corner {far:.1}");
+    // the page changes with the match
+    let late = map_at(&pic, m.turns[m.turns.len() - 1].t_one - 0.1, view);
+    let changed = in_box(&img, inside)
+        .zip(in_box(&late, inside))
+        .filter(|(a, b)| (luma(a) - luma(b)).abs() > 25.0)
+        .count();
+    assert!(changed > 40, "{changed} pixels of the map changed by the last turn");
+}
+
+#[test]
+fn a_lights_out_dims_the_map() {
+    // the map is lit by the frame's own lights, so a lights-out has it at half its light or less, page and balls both
+    let (k, turn) = lights_out();
+    let pic = picture_in(k, MOOD);
+    let turn = &pic.record().turns[turn];
+    let beat = pic.record().clock.bar / 4.0;
+    let [x0, y0, x1, y1] = minimap::MAP;
+    let light = |p: f64| {
+        let img = map_at(&pic, p, (360.0, 320.0, 0.8));
+        mean(
+            &in_box(&img, [x0 + 2, y0 + 2, x1 - 2, y1 - 2])
+                .map(luma)
+                .collect::<Vec<f64>>(),
+        )
+    };
+    let (before, dark) = (light(turn.t_aim - 1e-3), light(turn.t_aim + 3.2 * beat));
+    assert!(
+        dark <= 0.55 * before,
+        "the map {before:.1} before, {dark:.1} in the dark"
+    );
+}
+
+#[test]
+fn the_banner_is_an_ink_panel() {
+    // halfway through the aim bar of the sample's first specials of each side: the banner's box is an ink panel's (its
+    // edge all along its top), its words light on their outline, and a bar in the side's colour stands on its outer
+    // side
+    let mut seen = BTreeSet::new();
+    let pic = picture_in(0, MOOD);
+    let m = pic.record();
+    for turn in turn_shots(m) {
+        let Play::Special { name: special, .. } = &turn.play else {
+            continue;
+        };
+        if !seen.insert(turn.side.index()) {
+            continue;
+        }
+        let d = Draw {
+            pic: &pic,
+            p: turn.t_aim + m.clock.bar / 2.0,
+            view: WHOLE,
+        };
+        let (mut img, mut log) = (plain_page(), DrawLog::new());
+        specials::banner(&mut img, &mut log, &d);
+        let b = (log.boxes.iter())
+            .find(|b| b.kind == Kind::Panel && b.info == "special banner")
+            .expect("the banner");
+        assert!(
+            (b.x0..b.x1).all(|x| img.px(x as usize, b.y0 as usize) == PANEL_EDGE),
+            "{special}'s edge"
+        );
+        let words = label_in(&log, special);
+        let on = [words.x0 - 1, words.y0 - 1, words.x1 + 1, words.y1 + 1];
+        let light = in_box(&img, on).filter(|c| luma(c) > 200.0).count();
+        let outline = in_box(&img, on).filter(|c| *c == OUTLINE).count();
+        assert!(
+            light > 100 && outline > 100,
+            "{special}: {light} light, {outline} outline"
+        );
+        let own = lifted(pic.art().colors[turn.side.index()].map(f64::from));
+        let x = if turn.side == Side::A { b.x0 + 2 } else { b.x1 - 3 };
+        let middle = img.px(x as usize, ((b.y0 + b.y1) / 2) as usize);
+        assert!(near(middle, own, 2.0), "{special}'s bar: {middle:?}");
+    }
+    assert_eq!(seen.len(), 2, "a special of each side");
+}
+
+#[test]
+fn the_screens_parts_keep_to_their_panels() {
+    // the top bar, the beat dots, the mini-map and a special's banner, each alone on a plain page at each turn's aim,
+    // through its aim bar, on its one and at its end until the K.O.: all a part draws lies on its panels as the log has
+    // them and on their drop shadows, two pixels down and right, and its words, outline and all, lie inside a panel
+    let mut drawn = [0; 4];
+    for k in [0, 1, 13] {
+        let pic = picture_in(k, MOOD);
+        let m = pic.record();
+        for turn in &m.turns {
+            for t in [turn.t_aim, turn.t_aim + 0.4, turn.t_one, turn.t_end - 1e-3] {
+                if m.t_ko.is_some_and(|ko| ko <= t) {
+                    continue;
+                }
+                let d = Draw {
+                    pic: &pic,
+                    p: picture_time(m, t),
+                    view: pic.camera(t),
+                };
+                for (part, count) in drawn.iter_mut().enumerate() {
+                    let (mut img, mut log) = (plain_page(), DrawLog::new());
+                    match part {
+                        0 => pic.screen.hud.top_bar(&mut img, &mut log, &pic, t, 1.0),
+                        1 => pic.screen.hud.dots(&mut img, &mut log, t, 1.0),
+                        2 => pic.screen.map.draw(&mut img, &mut log, &pic, d.p, d.view, 1.0),
+                        _ => specials::banner(&mut img, &mut log, &d),
+                    }
+                    let (panels, words): (Vec<Noted>, Vec<Noted>) =
+                        log.boxes.into_iter().partition(|b| b.kind == Kind::Panel);
+                    let what = format!("{} at {t}: part {part}", name(m));
+                    let holds = |b: &Noted, x: i32, y: i32, by: i32| {
+                        (b.x0..b.x1 + by).contains(&x) && (b.y0..b.y1 + by).contains(&y)
+                    };
+                    for (y, x) in (0..H as i32).flat_map(|y| (0..W as i32).map(move |x| (y, x))) {
+                        if img.px(x as usize, y as usize) != [200, 180, 150] {
+                            assert!(panels.iter().any(|b| holds(b, x, y, 2)), "{what} draws at ({x}, {y})");
+                        }
+                    }
+                    for w in &words {
+                        assert!(
+                            (panels.iter()).any(|b| holds(b, w.x0 - 1, w.y0 - 1, 0) && holds(b, w.x1, w.y1, 0)),
+                            "{what}: {w:?}"
+                        );
+                    }
+                    *count += panels.len();
+                }
+            }
+        }
+    }
+    assert!(drawn.iter().all(|&n| n > 20), "{drawn:?} panels");
+}

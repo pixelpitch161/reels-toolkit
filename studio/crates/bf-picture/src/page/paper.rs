@@ -8,9 +8,9 @@
 //! bilinear in each and mixed between them (trilinear), so the thin staff lines neither shimmer nor pop as the camera
 //! glides. At zoom 0.5 a frame is the 360 by 320 halving itself, pixel for pixel.
 //!
-//! The page is also drawn bare, with the same pyramid: the paper with its fibre and staves and none of its cover. Where
-//! a bite takes a note's ink away, a frame's pixels there move from the printed page to the bare one
-//! ([`Paper::bare_at`]), which the bite scorches ([`super::bites`]).
+//! The page is also drawn bare, with the same pyramid: the paper with its fibre and staves and none of its cover. It is
+//! the page a video's frames show, their cover standing on it in relief ([`super::relief`]), and what a bite scorches
+//! where it reached the paper ([`Paper::bare_at`], [`super::bites`]).
 
 use bf_barfight::page::{CoverPiece, PAGE_H, PAGE_W, PieceKind};
 use bf_core::dmath;
