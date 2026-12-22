@@ -732,7 +732,10 @@ pub fn bass_recorder(base: &mut RgbF) {
     const CELL: f64 = 92.0;
     shade(base, |x, y, _| {
         let row = (y / CELL).floor();
-        let (gx, gy) = ((x / CELL).fract() * CELL - CELL / 2.0, (y / CELL).fract() * CELL - CELL / 2.0);
+        let (gx, gy) = (
+            (x / CELL).fract() * CELL - CELL / 2.0,
+            (y / CELL).fract() * CELL - CELL / 2.0,
+        );
         let r = dmath::hypot(gx, gy);
         let a = dmath::atan2(gy, gx) + 0.7 * row + 1.3 * (x / CELL).floor();
         if r < 27.0 {

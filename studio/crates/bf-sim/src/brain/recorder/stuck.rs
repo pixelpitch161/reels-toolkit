@@ -29,7 +29,7 @@ pub const SIT_D: f64 = -2.1;
 /// Beats from the start: the belt taut, the first hit, then one a beat; the belt snaps a beat after the last; the end.
 pub const TAUT: f64 = 1.0;
 pub const FIRST: f64 = 2.0;
-pub const TIMES: usize = 6;
+pub const TIMES: usize = 4;
 pub const SNAP: f64 = FIRST + TIMES as f64;
 pub const END: f64 = SNAP + 1.0;
 /// Of each beat of the loop: from the hit, how long it is thrown, when the belt has jerked it back, and when the double runs in.
@@ -37,8 +37,8 @@ pub const BACK: f64 = 0.42;
 pub const HOME: f64 = 0.62;
 
 /// Damage: each time round, and all the stored knocks at once.
-const DMG: f64 = 2.6;
-const DMG_SNAP: f64 = 11.0;
+const DMG: f64 = 3.0;
+const DMG_SNAP: f64 = 14.0;
 const KNOCK: f64 = 1.7;
 /// How long it is dazed each step (it starts no attack on the belt).
 const DAZE: f64 = 0.05;

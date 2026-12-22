@@ -14,7 +14,10 @@ use bf_picture::ring::PictureCtx;
 use bf_picture::scene::{R_BALL as R, to_ring};
 
 use super::playback::{Double, double, round_shadow, splash};
-use super::tape::{self, CREAM, D, FACE, GLINT, INK, Reel, SHADE, Shine, Sprites, U, W2, WHITE, back_out, floor_at, lerp, mix, ss};
+use super::tape::{
+    self, CREAM, D, FACE, GLINT, INK, Made, Reel, SHADE, Shine, Sign, Sprites, U, W2, WHITE, back_out, floor_at, lerp,
+    mix, ss,
+};
 use super::vfx::{self, P2};
 
 // the engine's numbers (bf_sim::brain::recorder::stuck)
@@ -26,7 +29,7 @@ const THROWN: f64 = 0.62;
 const FROM_U: f64 = -1.75;
 const TAUT: f64 = 1.0;
 const FIRST: f64 = 2.0;
-const TIMES: usize = 6;
+const TIMES: usize = 4;
 const SNAP: f64 = FIRST + TIMES as f64;
 const BACK: f64 = 0.42;
 const HOME: f64 = 0.62;
@@ -91,9 +94,7 @@ impl Run {
     /// How far up the reels are (0 in the floor, 1 up).
     fn up(&self, t: f64) -> f64 {
         let rise = back_out(self.b(t) / 0.7);
-        let sink = self
-            .gives()
-            .map_or(0.0, |g| ss(0.7, SINK, (t - g) / self.beat));
+        let sink = self.gives().map_or(0.0, |g| ss(0.7, SINK, (t - g) / self.beat));
         (rise * (1.0 - sink)).max(0.0)
     }
 
@@ -121,7 +122,11 @@ impl Run {
         let hit = FOE_U - 2.0 * R + 0.06;
         if b < FIRST {
             let from = FIRST - 1.0 + HOME;
-            return lerp(FROM_U - 0.25 * (1.0 - ss(TAUT, from, b)), hit, ((b - from) / (1.0 - HOME)).clamp(0.0, 1.0).powi(2));
+            return lerp(
+                FROM_U - 0.25 * (1.0 - ss(TAUT, from, b)),
+                hit,
+                ((b - from) / (1.0 - HOME)).clamp(0.0, 1.0).powi(2),
+            );
         }
         let u = b.rem_euclid(1.0);
         if u < BACK {
@@ -143,7 +148,9 @@ fn at_t(runs: &[Run], t: f64) -> Option<&Run> {
 pub(super) fn foe_lift(runs: &[Run], t: f64) -> f64 {
     at_t(runs, t).map_or(0.0, |r| {
         let up = DECK * ss(0.3, 0.9, r.b(t));
-        r.gives().filter(|g| t >= *g).map_or(up, |g| up * (1.0 - ss(0.0, 0.35, t - g)))
+        r.gives()
+            .filter(|g| t >= *g)
+            .map_or(up, |g| up * (1.0 - ss(0.0, 0.35, t - g)))
     })
 }
 
@@ -198,8 +205,18 @@ pub(super) fn overlay(runs: &[Run], p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut 
         // the flange's edge under it
         let steps = (lo.s.1 - hi.s.1).ceil().max(1.0) as i32;
         for j in (1..=steps).rev() {
-            let col = if j == steps { INK } else { mix(tape::PEAR_DARK, INK, 0.25) };
-            disc(arr, (hi.s.0, hi.s.1 + f64::from(j)), rx + if j == steps { 1.5 } else { 0.0 }, ry + 0.5, col);
+            let col = if j == steps {
+                INK
+            } else {
+                mix(tape::PEAR_DARK, INK, 0.25)
+            };
+            disc(
+                arr,
+                (hi.s.0, hi.s.1 + f64::from(j)),
+                rx + if j == steps { 1.5 } else { 0.0 },
+                ry + 0.5,
+                col,
+            );
         }
         let fill = match gone {
             Some(_) => 0.75,
@@ -245,7 +262,18 @@ pub(super) fn overlay(runs: &[Run], p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut 
                     q.y += 0.5 * (j as f64 / f64::from(n)) * tape::arc(a);
                 }
                 tape::ribbon_shadow(arr, f.cam, &ribs, 0.35);
-                tape::ribbon(arr, &far, f.cam, &ribs, t, &Shine { speed: 6.0, ..Shine::default() }, 0.0);
+                tape::ribbon(
+                    arr,
+                    &far,
+                    f.cam,
+                    &ribs,
+                    t,
+                    &Shine {
+                        speed: 6.0,
+                        ..Shine::default()
+                    },
+                    0.0,
+                );
             }
         }
     }
@@ -266,7 +294,10 @@ fn ellipse(arr: &mut Img<f32>, f: &FrameCtx<'_>, c: W2, y: f64, r: f64, col: V3,
     let pts: Vec<P2> = (0..36)
         .map(|j| {
             let a = 2.0 * PI * f64::from(j) / 36.0;
-            (q.s.0 + r * q.ppu * dmath::cos(a), q.s.1 + 0.86 * r * q.ppu * dmath::sin(a))
+            (
+                q.s.0 + r * q.ppu * dmath::cos(a),
+                q.s.1 + 0.86 * r * q.ppu * dmath::sin(a),
+            )
         })
         .collect();
     bf_picture::ring::layer_blend(arr, &[pts], col, a, None);
@@ -373,36 +404,58 @@ fn belt(arr: &mut Img<f32>, f: &FrameCtx<'_>, roll: f64, taut: f64, hum: f64) {
     }
 }
 
-/// The playhead on the back run, with the counter on it.
+/// The playhead on the back run: a bass recorder's head joint lying across the belt, its window over the tape; it coughs on every hit.
 fn playhead(arr: &mut Img<f32>, f: &FrameCtx<'_>, r: &Run, t: f64) {
-    use bf_picture::bold::px::Surface;
     let q = floor_at(0.0, -RUN_D);
-    let c = vfx::at(f.cam, q[0], q[1], DECK);
-    let drop = 16.0 * (1.0 - ss(0.8, 1.05, r.b(t)));
-    let (cx, cy) = (c.s.0.round() as i32, (c.s.1 - drop).round() as i32);
-    let hit = r.since_hit(t).is_some_and(|a| a < 0.09);
-    let (w, h) = (23i32, 10i32);
-    for y in -h - 1..=h + 5 {
-        for x in -w - 1..=w + 1 {
-            let border = x.abs() > w || y < -h || y > h + 4;
-            let col = if border {
-                INK
-            } else if y > h {
-                [70.0, 78.0, 96.0]
-            } else if y == -h || x == -w {
-                WHITE
-            } else if x.abs() < w - 3 && y.abs() < h - 3 {
-                [14.0, 30.0, 32.0]
-            } else {
-                let k = f64::from(y + h) / f64::from(2 * h);
-                mix([222.0, 230.0, 240.0], [128.0, 138.0, 156.0], k)
-            };
-            arr.mix(cx + x, cy + y, col, 1.0);
+    let c = vfx::at(f.cam, q[0], q[1], DECK).s;
+    let since = r.since_hit(t).unwrap_or(9.0);
+    let drop = 18.0 * (1.0 - ss(0.8, 1.05, r.b(t))) + 3.0 * (1.0 - since / 0.12).max(0.0);
+    let c = (c.0, c.1 - drop - 4.0);
+    // (its shadow on the belt)
+    tape::stamp(
+        arr,
+        (c.0 + 3.0, c.1 + 9.0 + 0.5 * drop),
+        0.0,
+        (-46.0, 40.0),
+        (-7.0, 7.0),
+        &|x, y| (dmath::hypot((x + 3.0) / 43.0, y / 7.0) < 1.0).then_some([34.0, 16.0, 16.0]),
+    );
+    tape::stamp(arr, c, 0.0, (-50.0, 42.0), (-13.0, 13.0), &|x, y| {
+        // the beak on the left, a ring at each joint, the window in the middle
+        let ring = (-20.0..-16.0).contains(&x) || (33.0..38.0).contains(&x);
+        let u = ((x + 48.0) / 28.0).clamp(0.0, 1.0);
+        let (top, bot) = if ring {
+            (-11.0, 11.0)
+        } else {
+            (-9.5 + 12.0 * (1.0 - u) * (1.0 - u), 9.5 - 3.0 * (1.0 - u) * (1.0 - u))
+        };
+        if !(-49.4..=39.4).contains(&x) || y < top - 1.4 || y > bot + 1.4 {
+            return None;
         }
-    }
-    let n = r.hits.iter().filter(|x| x.0 <= t).count();
-    let ink = if hit { WHITE } else { tape::AQUA };
-    tape::letters(arr, &format!("00{n}"), (c.s.0, c.s.1 - drop), 1, ink, 1.0);
+        if !(-48.0..=38.0).contains(&x) || y < top || y > bot {
+            return Some(INK);
+        }
+        let v = (y - top) / (bot - top);
+        Some(if ring {
+            if v < 0.35 { WHITE } else { CREAM }
+        } else if (-6.0..14.0).contains(&x) && (0.16..0.66).contains(&v) {
+            if x < -3.0 {
+                // the lip, sloping down to the edge the breath splits on
+                mix(tape::PEAR, WHITE, 0.7)
+            } else {
+                [30.0, 12.0, 14.0]
+            }
+        } else if v < 0.16 {
+            mix(tape::PEAR, WHITE, 0.6)
+        } else if v > 0.80 {
+            tape::PEAR_DARK
+        } else if dmath::sin(0.5 * x + 3.0 * dmath::sin(0.6 * y)) > 0.86 {
+            mix(tape::PEAR, tape::PEAR_DARK, 0.35)
+        } else {
+            tape::PEAR
+        })
+    });
+    tape::puff(arr, (c.0 + 4.0, c.1 - 5.0), 9.0, since / 0.36);
 }
 
 // ------------------------------------------------------------------ the double, over the ring
@@ -436,13 +489,27 @@ pub(super) fn draw(runs: &[Run], p: &PictureCtx, k: usize, cache: &Sprites, f: &
         squash: (1.0 - since / 0.12).max(0.0),
         lit: if since < 0.05 { 0.8 } else { 0.0 },
         sign: !Run::rewinds(b) && b > 1.3 && since > 0.12,
+        who: 1 - k,
+        bias: -0.12,
     };
     if b > FIRST - 1.0 + HOME {
         for (lag, a) in [(0.20, 0.25), (0.10, 0.45)] {
-            double(p, k, cache, f, &mut arr, &mut depth, &Double { at: at(b - lag), a, sign: false, ..one });
+            double(
+                p,
+                cache,
+                f,
+                &mut arr,
+                &mut depth,
+                &Double {
+                    at: at(b - lag),
+                    a,
+                    sign: false,
+                    ..one
+                },
+            );
         }
     }
-    double(p, k, cache, f, &mut arr, &mut depth, &one);
+    double(p, cache, f, &mut arr, &mut depth, &one);
     fr.set_array(&arr, Some(&depth));
 }
 
@@ -462,7 +529,17 @@ pub(super) fn over(runs: &[Run], f: &FrameCtx<'_>, fr: &mut Frame, arr: &mut Img
                 let age = t - ts - 0.035 * i as f64;
                 if (0.0..0.34).contains(&age) {
                     let q = tape::add(at, way, 0.42 * i as f64);
-                    splash(arr, depth, f, fr, q, way, age / 0.34, 0.7 + 0.14 * i as f64, 40 + i as i64);
+                    splash(
+                        arr,
+                        depth,
+                        f,
+                        fr,
+                        q,
+                        way,
+                        age / 0.34,
+                        0.7 + 0.14 * i as f64,
+                        40 + i as i64,
+                    );
                 }
             }
         }
@@ -491,9 +568,26 @@ pub(super) fn after(runs: &[Run], p: &PictureCtx, img: &mut Img<u8>, f: &FrameCt
         && r.gives().is_none_or(|g| t < g)
         && b.rem_euclid(1.0) < 0.9
     {
-        let word = if i % 2 == 0 { "HOT" } else { "CROSS" };
+        let hot = i % 2 == 0;
         let pop = back_out((age / 0.10).min(1.0));
-        tape::label(img, word, front(FOE_U + 0.3, 46.0 - 8.0 * pop), 2, if i % 2 == 0 { -3.0 } else { 3.0 }, CREAM, 1.0);
+        let c = front(FOE_U + 0.2, 52.0 - 8.0 * pop);
+        tape::sign(
+            img,
+            &Sign {
+                text: if hot { "HOT" } else { "CROSS" },
+                c,
+                scale: 2,
+                rock: if hot { -3.0 } else { 3.0 },
+                made: Made::Pear,
+                holes: Some(if hot { 1 } else { 2 }),
+                a: 1.0,
+            },
+        );
+        if i > 0 {
+            // the same again: how many times now
+            let size = if age < 0.10 { 4 } else { 3 };
+            tape::letters(img, &format!("X{}", i + 1), (c.0 + 88.0, c.1 - 2.0), size, YELLOW, 1.0);
+        }
     }
     if Run::rewinds(b) {
         let c = front(-0.35, -6.0);
@@ -509,7 +603,18 @@ pub(super) fn after(runs: &[Run], p: &PictureCtx, img: &mut Img<u8>, f: &FrameCt
             let c = vfx::at(f.cam, at[0] + 0.7 * way[0], at[1] + 0.7 * way[1], 0.0).s;
             let pop = back_out((age / 0.14).min(1.0));
             let a = 1.0 - ss(0.75, 0.95, age);
-            tape::label(img, "BUNS!", (c.0, c.1 + 52.0 - 14.0 * pop), 3, 4.0, CREAM, a);
+            tape::sign(
+                img,
+                &Sign {
+                    text: "BUNS!",
+                    c: (c.0, c.1 + 56.0 - 14.0 * pop),
+                    scale: 3,
+                    rock: 4.0,
+                    made: Made::Pear,
+                    holes: Some(3),
+                    a,
+                },
+            );
         }
     }
 }

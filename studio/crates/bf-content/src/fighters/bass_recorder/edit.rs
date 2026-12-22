@@ -1,5 +1,5 @@
 //! BAD EDIT, the BASS RECORDER's level 3 special, in the picture (`bf_sim::brain::recorder::edit` fights it): the picture itself is the
-//! tape. A yellow pencil dashes a line over the enemy, giant shears with two recorders for handles close on it, and the floor, the ropes
+//! tape. A dashed line is drawn over the enemy, giant shears with two recorders for handles close on it, and the floor, the ropes
 //! and the enemy are cut in two along it. The two halves hop about on the lips of the cut, reach for each other and miss, until
 //! white splicing tape slaps them together, crooked, and for a bar the enemy skips.
 //!
@@ -17,20 +17,25 @@ use bf_picture::look::{DrawnBall, FrameCtx};
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
-use super::tape::{self, BRASS, CREAM, INK, PEAR, PEAR_DARK, Sprites, W2, WHITE, back_out, lerp, mix, ss, stamp};
+use super::tape::{
+    self, BRASS, CREAM, INK, Made, PEAR, PEAR_DARK, Sign, Sprites, W2, WHITE, back_out, lerp, mix, ss, stamp,
+};
 use super::vfx::{self, P2};
 
 // the engine's numbers (bf_sim::brain::recorder::edit)
 const SNIP: f64 = 2.0;
-const BONKS: [f64; 2] = [5.0, 6.5];
+const BONKS: [f64; 2] = [3.0, 4.5];
+const TAPE: f64 = 6.0;
 
 const YELLOW: V3 = [255.0, 214.0, 40.0];
 const STEEL: V3 = [196.0, 210.0, 226.0];
 const STEEL_DARK: V3 = [98.0, 114.0, 140.0];
-/// How wide the cut opens, in pixels; how far from the enemy it stays that wide, and where it ends.
-const GAP: f64 = 30.0;
-const WIDE: f64 = 54.0;
-const LONG: f64 = 196.0;
+/// How wide the cut opens, in pixels; how far along it stays that wide (past the ropes), and where it ends; how far the loose half slips
+/// along it.
+const GAP: f64 = 20.0;
+const WIDE: f64 = 120.0;
+const LONG: f64 = 212.0;
+const SLIP: f64 = 9.0;
 /// How far from the cut the picture moves as one piece, and where it stands still again.
 const STIFF: f64 = 100.0;
 const STILL: f64 = 205.0;
@@ -165,7 +170,10 @@ impl Line {
     }
 
     fn at(&self, s: f64, n: f64) -> P2 {
-        (self.c.0 + s * self.l.0 + n * self.n.0, self.c.1 + s * self.l.1 + n * self.n.1)
+        (
+            self.c.0 + s * self.l.0 + n * self.n.0,
+            self.c.1 + s * self.l.1 + n * self.n.1,
+        )
     }
 }
 
@@ -214,7 +222,8 @@ fn wipe(img: &mut Img<u8>, t: f64, c: P2, rr: f64) {
         };
         let raw = |x: i64, y: i64| -> Option<&[f32]> {
             let (xx, yy) = (x - b.x, y - b.y);
-            (xx >= 0 && yy >= 0 && xx < b.img.w as i64 && yy < b.img.h as i64).then(|| b.img.px(xx as usize, yy as usize))
+            (xx >= 0 && yy >= 0 && xx < b.img.w as i64 && yy < b.img.h as i64)
+                .then(|| b.img.px(xx as usize, yy as usize))
         };
         let reach = rr.ceil() as i64 + 7;
         let (cx, cy) = (c.0.round() as i64, c.1.round() as i64);
@@ -272,7 +281,7 @@ fn part(img: &mut Img<u8>, ln: &Line, gap: f64, slide: f64) {
             if n < -2.0 || s.abs() > LONG {
                 continue;
             }
-            let k = 1.0 - ss(WIDE, LONG, s.abs());
+            let k = 1.0 - ((s.abs() - WIDE) / (LONG - WIDE)).clamp(0.0, 1.0);
             let g = gap * k;
             let px = img.px_mut(x, y);
             let put = |px: &mut [u8], c: V3| {
@@ -288,13 +297,12 @@ fn part(img: &mut Img<u8>, ln: &Line, gap: f64, slide: f64) {
                 continue;
             }
             if n < g {
-                let col = if n > g - 1.8 && g > 3.0 {
-                    WHITE
-                } else if n > g - 5.0 && g > 9.0 {
-                    // the loose half's thickness
-                    mix(INK, STEEL_DARK, 0.7)
+                // nothing behind the picture; the paper's cut edge on both sides, the loose half's the thicker
+                let up = g - n;
+                let col = if up < 2.6 && g > 4.0 {
+                    if up < 1.4 { WHITE } else { [186.0, 178.0, 196.0] }
                 } else {
-                    INK
+                    [7.0, 3.0, 9.0]
                 };
                 put(px, col);
                 continue;
@@ -307,7 +315,10 @@ fn part(img: &mut Img<u8>, ln: &Line, gap: f64, slide: f64) {
                 was = n - g * stiff(was);
             }
             let q = ln.at(s - slide * k * stiff(was), was);
-            let (qx, qy) = (q.0.floor().clamp(0.0, W as f64 - 1.0), q.1.floor().clamp(0.0, H as f64 - 1.0));
+            let (qx, qy) = (
+                q.0.floor().clamp(0.0, W as f64 - 1.0),
+                q.1.floor().clamp(0.0, H as f64 - 1.0),
+            );
             px.copy_from_slice(from.px(qx as usize, qy as usize));
         }
     }
@@ -361,10 +372,10 @@ fn half(img: &mut Img<u8>, snap: &Img<u8>, ln: &Line, rr: f64, h: &Half) {
 fn dance(b: f64, which: f64) -> (f64, f64, f64, f64) {
     let a = b - SNIP;
     // knocked back by the cut
-    let kick = dmath::exp(-3.2 * a);
+    let kick = dmath::exp(-4.2 * a);
     let (mut along, mut across, mut up, mut rot) = (0.0, -9.0 * kick, 0.0, 0.34 * which * kick * dmath::cos(9.0 * a));
     // hopping, out of step
-    let calm = ss(0.5, 1.2, a);
+    let calm = ss(0.35, 0.8, a);
     let ph = b + if which > 0.0 { 0.0 } else { 0.5 };
     let hop = dmath::sin(PI * ph.rem_euclid(1.0));
     let turn = if ph.rem_euclid(2.0) < 1.0 { 1.0 } else { -1.0 };
@@ -374,7 +385,7 @@ fn dance(b: f64, which: f64) -> (f64, f64, f64, f64) {
     // the two bumps: a run-up, together (each at the wrong height), and off again
     for (i, &at) in BONKS.iter().enumerate() {
         let way = if i == 0 { which } else { -which };
-        let run = ss(at - 0.75, at - 0.42, b) * (1.0 - ss(at - 0.30, at, b));
+        let run = ss(at - 0.65, at - 0.40, b) * (1.0 - ss(at - 0.30, at, b));
         let near = ((b - at + 0.30) / 0.30).clamp(0.0, 1.0).powi(2) * (1.0 - ss(at + 0.04, at + 0.45, b));
         let off = ss(at, at + 0.12, b) * (1.0 - ss(at + 0.12, at + 0.8, b));
         across += -8.0 * run + (GAP * 0.5 + 1.0) * near - 6.0 * off;
@@ -383,8 +394,13 @@ fn dance(b: f64, which: f64) -> (f64, f64, f64, f64) {
         up *= 1.0 - near;
     }
     // worn out, before the tape
-    let tired = ss(7.2, 7.7, b);
-    (along, across, up * (1.0 - tired), rot * (1.0 - tired) + 0.10 * which * tired)
+    let tired = ss(TAPE - 0.8, TAPE - 0.3, b);
+    (
+        along,
+        across,
+        up * (1.0 - tired),
+        rot * (1.0 - tired) + 0.10 * which * tired,
+    )
 }
 
 // ------------------------------------------------------------------ the shears
@@ -392,11 +408,11 @@ fn dance(b: f64, which: f64) -> (f64, f64, f64, f64) {
 /// The shears: two steel blades on a brass screw, two bass recorders for handles. `screw` is where the screw is, `ang` the way they point,
 /// `open` how far each arm is turned from it.
 fn shears(img: &mut Img<u8>, screw: P2, ang: f64, open: f64) {
-    const LONG: f64 = 158.0;
+    const LONG: f64 = 140.0;
     for arm in [-1.0, 1.0] {
         let turn = ang + arm * open;
         // the handle, past the screw on the other side
-        stamp(img, screw, turn, (-134.0, 2.0), (-24.0, 24.0), &|x, y| {
+        stamp(img, screw, turn, (-112.0, 2.0), (-24.0, 24.0), &|x, y| {
             let far = -x;
             let mid = -arm * (3.0 + 0.055 * far);
             recorder(far - 6.0, (y - mid) * arm)
@@ -440,39 +456,40 @@ fn shears(img: &mut Img<u8>, screw: P2, ang: f64, open: f64) {
     });
 }
 
-/// A bass recorder seen from the front, `x` from its foot (0) to its head (120), `y` across it.
+/// A recorder seen from the front, `x` from its foot (0) to the tip of its beak (100), `y` across it.
 fn recorder(x: f64, y: f64) -> Option<V3> {
-    if !(-1.4..=121.4).contains(&x) {
+    if !(-1.4..=101.4).contains(&x) {
         return None;
     }
-    // the bulges at the joints, the head's end
+    // the bulges at the joints; the beak narrows, its back cut away
     let ring = |c: f64, w: f64| (1.0 - ((x - c) / w).abs()).max(0.0);
-    let wide = 5.6 + 3.2 * ring(8.0, 9.0) + 2.6 * ring(30.0, 7.0) + 2.8 * ring(84.0, 8.0) + 1.2 * ring(114.0, 9.0);
-    let v = y.abs();
-    if v > wide + 1.4 {
+    let wide = 5.8 + 3.4 * ring(6.0, 8.0) + 2.4 * ring(24.0, 6.0) + 3.0 * ring(66.0, 7.0);
+    let u = ((x - 84.0) / 16.0).clamp(0.0, 1.0);
+    let (lo, hi) = (-wide * (1.0 - 0.35 * u * u), wide * (1.0 - 1.15 * u * u));
+    if y < lo - 1.4 || y > hi + 1.4 {
         return None;
     }
-    if v > wide || !(0.0..=120.0).contains(&x) {
+    if y < lo || y > hi || !(0.0..=100.0).contains(&x) {
         return Some(INK);
     }
-    // the window it speaks through
-    if (96.0..103.0).contains(&x) && v < 2.8 {
-        return Some(if x < 98.0 { CREAM } else { INK });
+    // the window it speaks through, its pale lip toward the foot
+    if (72.0..82.0).contains(&x) && y.abs() < 3.4 {
+        return Some(if x < 74.6 { mix(PEAR, WHITE, 0.75) } else { INK });
     }
     // the cream rings of the joints
-    if [8.0, 30.0, 84.0].iter().any(|c| (x - c).abs() < 1.3) {
+    if [6.0, 24.0, 66.0].iter().any(|c| (x - c).abs() < 1.5) {
         return Some(if y < 0.0 { WHITE } else { CREAM });
     }
     // a brass key on its way down, and the finger holes
-    if (14.0..24.0).contains(&x) && (1.0..4.6).contains(&y) {
-        return Some(if y < 2.4 { mix(BRASS, WHITE, 0.4) } else { BRASS });
+    if (11.0..20.0).contains(&x) && (1.0..4.8).contains(&y) {
+        return Some(if y < 2.6 { mix(BRASS, WHITE, 0.4) } else { BRASS });
     }
-    for j in 0..5 {
-        let d = dmath::hypot(x - 40.0 - 9.0 * f64::from(j), y);
-        if d < 1.9 {
+    for j in 0..4 {
+        let d = dmath::hypot(x - 32.0 - 9.0 * f64::from(j), y);
+        if d < 2.1 {
             return Some(INK);
         }
-        if d < 2.9 {
+        if d < 3.1 {
             return Some(PEAR_DARK);
         }
     }
@@ -493,25 +510,31 @@ fn splice(img: &mut Img<u8>, c: P2, ang: f64, long: f64, wide: f64, a: f64) {
     }
     let (hx, hy) = (long / 2.0, wide / 2.0);
     let mut out: Vec<(i32, i32, V3)> = Vec::new();
-    tape::stamp_px(c, ang, (-hx - 4.0, hx + 4.0), (-hy - 2.0, hy + 2.0), &mut |px, py, x, y| {
-        let tooth = 2.4 * ((y / 4.4).rem_euclid(1.0) - 0.5).abs() * 2.0;
-        let e = hx - tooth;
-        if x.abs() > e + 1.4 || y.abs() > hy + 1.2 {
-            return;
-        }
-        let col = if x.abs() > e || y.abs() > hy {
-            INK
-        } else if y < -hy + 1.6 {
-            WHITE
-        } else if y > hy - 2.0 {
-            [172.0, 184.0, 206.0]
-        } else if ((x + 0.7 * y) / 9.0).rem_euclid(1.0) < 0.10 {
-            [214.0, 222.0, 236.0]
-        } else {
-            [240.0, 244.0, 252.0]
-        };
-        out.push((px, py, col));
-    });
+    tape::stamp_px(
+        c,
+        ang,
+        (-hx - 4.0, hx + 4.0),
+        (-hy - 2.0, hy + 2.0),
+        &mut |px, py, x, y| {
+            let tooth = 2.4 * ((y / 4.4).rem_euclid(1.0) - 0.5).abs() * 2.0;
+            let e = hx - tooth;
+            if x.abs() > e + 1.4 || y.abs() > hy + 1.2 {
+                return;
+            }
+            let col = if x.abs() > e || y.abs() > hy {
+                INK
+            } else if y < -hy + 1.6 {
+                WHITE
+            } else if y > hy - 2.0 {
+                [172.0, 184.0, 206.0]
+            } else if ((x + 0.7 * y) / 9.0).rem_euclid(1.0) < 0.10 {
+                [214.0, 222.0, 236.0]
+            } else {
+                [240.0, 244.0, 252.0]
+            };
+            out.push((px, py, col));
+        },
+    );
     for (x, y, col) in out {
         img.mix(x, y, col, a);
     }
@@ -520,7 +543,15 @@ fn splice(img: &mut Img<u8>, c: P2, ang: f64, long: f64, wide: f64, a: f64) {
 // ------------------------------------------------------------------ all of it
 
 /// Where the skips leave the enemy's print behind, over the ring.
-pub(super) fn over(runs: &[Run], p: &PictureCtx, k: usize, cache: &Sprites, f: &FrameCtx<'_>, arr: &mut Img<f32>, depth: &Img<f32>) {
+pub(super) fn over(
+    runs: &[Run],
+    p: &PictureCtx,
+    k: usize,
+    cache: &Sprites,
+    f: &FrameCtx<'_>,
+    arr: &mut Img<f32>,
+    depth: &Img<f32>,
+) {
     let t = f.t;
     for &(ts, from, _) in runs.iter().flat_map(|r| &r.skips) {
         let age = t - ts;
@@ -546,15 +577,18 @@ pub(super) fn after(runs: &[Run], p: &PictureCtx, k: usize, img: &mut Img<u8>, f
     let open = r.open(p, t);
     if r.snip.is_some() && open > 0.0 {
         // the enemy is taken out, the picture is pulled apart, and its halves are put on the lips
-        let whole = foe.filter(|_| t < r.closes(p)).map(|d| (Line::new(r, d.s), d.rp + 9.0, img.clone()));
+        let whole = foe
+            .filter(|_| t < r.closes(p))
+            .map(|d| (Line::new(r, d.s), d.rp + 9.0, img.clone()));
         if let Some((l2, rr, _)) = &whole {
             wipe(img, t, l2.c, rr + 1.0);
         }
         let gap = GAP * open;
-        part(img, &ln, gap, 0.0);
+        part(img, &ln, gap, SLIP * open.min(1.0));
         if let Some((l2, rr, snap)) = &whole {
             for which in [1.0, -1.0] {
                 let (along, across, up, rot) = dance(b, which);
+                let along = along + if which > 0.0 { SLIP * open.min(1.0) } else { 0.0 };
                 let n = if which > 0.0 { gap } else { 0.0 } - which * across;
                 let lit = r.snip.map_or(0.0, |ts| 0.8 * (1.0 - (t - ts) / 0.10).clamp(0.0, 1.0));
                 half(
@@ -589,30 +623,57 @@ pub(super) fn after(runs: &[Run], p: &PictureCtx, k: usize, img: &mut Img<u8>, f
         let snap = |at: f64| (1.0 - ((b - at) / 0.13).abs()).max(0.0);
         let wide = 0.50 + 0.12 * ss(1.45, 1.75, b);
         let bite = 1.0 - ((b - SNIP + 0.16) / 0.16).clamp(0.0, 1.0).powi(2);
-        let open = if b < SNIP { wide * (1.0 - 0.85 * snap(0.95).max(snap(1.3))) * bite } else { 0.0 };
-        let at = ln.at(-74.0 - far + 16.0 * ss(1.84, 2.0, b), 0.0);
-        shears(img, at, dmath::atan2(ln.l.1, ln.l.0), open);
+        let open = if b < SNIP {
+            wide * (1.0 - 0.85 * snap(0.95).max(snap(1.3))) * bite
+        } else {
+            0.0
+        };
+        // from the end of the line where its handles have room on the picture
+        let off = |s: f64| {
+            let q = ln.at(s, 0.0);
+            (8.0 - q.0).max(q.0 - W as f64 + 8.0).max(0.0)
+        };
+        let end = if off(-150.0) > off(150.0) + 12.0 { -1.0 } else { 1.0 };
+        let at = ln.at(-end * (62.0 + far - 14.0 * ss(1.84, 2.0, b)), 0.0);
+        shears(img, at, dmath::atan2(end * ln.l.1, end * ln.l.0), open);
     }
-    let word = |img: &mut Img<u8>, text: &str, since: f64, long: f64, scale: u32| {
+    let word = |img: &mut Img<u8>, text: &str, since: f64, long: f64, scale: u32, made: Made| {
         if (0.0..long).contains(&since) {
             let pop = back_out((since / 0.12).min(1.0));
-            let at = (c.0 + r.side * 26.0, c.1 + 74.0 - 12.0 * pop);
-            tape::label(img, text, at, scale, 4.0 * r.side, WHITE, 1.0 - ss(long - 0.15, long, since));
+            tape::sign(
+                img,
+                &Sign {
+                    text,
+                    c: (c.0 + r.side * 26.0, c.1 + 78.0 - 12.0 * pop),
+                    scale,
+                    rock: 4.0 * r.side,
+                    made,
+                    holes: None,
+                    a: 1.0 - ss(long - 0.15, long, since),
+                },
+            );
         }
     };
     if let Some(ts) = r.snip {
-        word(img, "SNIP!", t - ts, 0.75, 3);
+        word(img, "SNIP!", t - ts, 0.62, 3, Made::Pear);
     }
     for (i, &tb) in r.bonks.iter().enumerate() {
-        word(img, if i == 0 { "BONK" } else { "BONK!" }, t - tb, 0.42, 2);
+        word(img, if i == 0 { "BONK" } else { "BONK!" }, t - tb, 0.42, 2, Made::Pear);
     }
     let Some(ts) = r.tape.filter(|&ts| ts <= t) else {
         // about to be taped: the strip comes down
-        if r.broke.is_none() && b > 7.55 {
-            let u = ((b - 7.55) / 0.45).clamp(0.0, 1.0);
+        if r.broke.is_none() && b > TAPE - 0.45 {
+            let u = ((b - TAPE + 0.45) / 0.45).clamp(0.0, 1.0);
             let q = ln.at(0.0, 0.5 * GAP);
             let k = 1.0 - u * u;
-            splice(img, (q.0, q.1 - 70.0 * k), angle(&ln) + 0.9 * k, 104.0, 32.0, u.min(1.0));
+            splice(
+                img,
+                (q.0, q.1 - 70.0 * k),
+                angle(&ln) + 0.9 * k,
+                104.0,
+                32.0,
+                u.min(1.0),
+            );
         }
         return;
     };
@@ -627,7 +688,14 @@ pub(super) fn after(runs: &[Run], p: &PictureCtx, k: usize, img: &mut Img<u8>, f
         let big = 1.0 - ss(0.45, 0.62, since);
         if big > 0.02 {
             let slap = 1.0 + 0.25 * dmath::exp(-18.0 * since);
-            splice(img, d.s, angle(&l2), 104.0 * slap * lerp(0.36, 1.0, big), 32.0 * slap * lerp(0.40, 1.0, big), 1.0);
+            splice(
+                img,
+                d.s,
+                angle(&l2),
+                104.0 * slap * lerp(0.36, 1.0, big),
+                32.0 * slap * lerp(0.40, 1.0, big),
+                1.0,
+            );
         } else if off > 0.0 {
             splice(img, (d.s.0, d.s.1 - 0.42 * d.rp), angle(&l2), 38.0, 12.0, 1.0);
         }
@@ -636,7 +704,7 @@ pub(super) fn after(runs: &[Run], p: &PictureCtx, k: usize, img: &mut Img<u8>, f
             tape::play_sign(img, (d.s.0, d.s.1 - d.rp - 22.0), 8.0, 2, true, WHITE, 1.0);
         }
     }
-    word(img, "FIXED IT!", since, 1.05, 2);
+    word(img, "FIXED IT!", since, 1.05, 2, Made::White);
 }
 
 /// How the splicing tape lies: across the cut, a little off.
@@ -646,7 +714,7 @@ fn angle(ln: &Line) -> f64 {
     (if a.abs() > PI / 2.0 { a - PI * a.signum() } else { a }) + 0.10
 }
 
-/// The yellow grease pencil's dashes: cut here.
+/// Cut here: white dashes along the line.
 fn pencil(img: &mut Img<u8>, ln: &Line, b: f64) {
     if !(0.15..SNIP + 0.1).contains(&b) {
         return;
@@ -658,17 +726,20 @@ fn pencil(img: &mut Img<u8>, ln: &Line, b: f64) {
             break;
         }
         let long = (drawn - s).min(14.0);
-        stamp(img, ln.at(s, 0.0), dmath::atan2(ln.l.1, ln.l.0), (-1.4, long + 1.4), (-3.4, 3.4), &|x, y| {
-            let wave = 0.6 * dmath::sin(0.9 * x + f64::from(j));
-            let v = (y + wave).abs();
-            if v > 3.2 {
-                None
-            } else if v > 2.0 || x < 0.0 || x > long {
-                Some(INK)
-            } else {
-                Some(YELLOW)
-            }
-        });
+        stamp(
+            img,
+            ln.at(s, 0.0),
+            dmath::atan2(ln.l.1, ln.l.0),
+            (-1.6, long + 1.6),
+            (-3.2, 3.2),
+            &|x, y| {
+                Some(if y.abs() > 1.7 || x < 0.0 || x > long {
+                    INK
+                } else {
+                    WHITE
+                })
+            },
+        );
     }
 }
 
@@ -720,8 +791,12 @@ fn shift(img: &mut Img<u8>, ln: &Line, rr: f64, off: f64) {
             } else {
                 continue;
             };
-            let (fx, fy) = (from.0.floor().clamp(0.0, W as f64 - 1.0), from.1.floor().clamp(0.0, H as f64 - 1.0));
-            img.px_mut(x as usize, y as usize).copy_from_slice(snap.px(fx as usize, fy as usize));
+            let (fx, fy) = (
+                from.0.floor().clamp(0.0, W as f64 - 1.0),
+                from.1.floor().clamp(0.0, H as f64 - 1.0),
+            );
+            img.px_mut(x as usize, y as usize)
+                .copy_from_slice(snap.px(fx as usize, fy as usize));
         }
     }
 }

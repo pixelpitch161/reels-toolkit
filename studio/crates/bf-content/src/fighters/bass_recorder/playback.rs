@@ -12,7 +12,10 @@ use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
-use super::tape::{self, CREAM, D, GLINT, REC, Rib, Shine, Sprites, U, W2, WHITE, Wound, add, dist, lerp, mix, rnd, ss, unit};
+use super::tape::{
+    self, CREAM, D, GLINT, Made, REC, Rib, Shine, Sign, Sprites, U, W2, WHITE, Wound, add, dist, lerp, mix, rnd, ss,
+    unit,
+};
 use super::vfx::{self, P2};
 
 // the engine's numbers (bf_sim::brain::recorder)
@@ -24,9 +27,11 @@ const LAY: f64 = 0.06;
 const CURL_LIFE: f64 = 0.85;
 /// Seconds a word of the song stands.
 const WORD_LIFE: f64 = 0.55;
+/// The same of a line of the third bar.
+const LINE_LIFE: f64 = 0.84;
 
 /// The words of the third bar, one a slap.
-const PENNY: [&str; 8] = ["ONE", "A", "PEN", "NY", "TWO", "A", "PEN", "NY"];
+const PENNY: [&str; 2] = ["ONE A PENNY", "TWO A PENNY"];
 
 /// A take as the fight's events tell it.
 #[derive(Clone, Debug, Default)]
@@ -275,7 +280,7 @@ impl Playback {
         let (me, foe) = (f.fs[k].p, f.fs[1 - k].p);
         for x in self.out(p, t) {
             let (at, far, _) = x.place(t, me, foe);
-            let q = x.now(at, far, t, me, foe);
+            let q = x.now(1 - k, at, far, t, me, foe);
             round_shadow(arr, f, at, q.y, 0.9 * R * q.size * q.grown, 0.42);
         }
         let ribs = self.ribs(p, t, me, foe);
@@ -308,7 +313,7 @@ impl Playback {
             .map(|x| {
                 let (at, ..) = x.place(f.t, f.fs[k].p, f.fs[1 - k].p);
                 let z = vfx::at(f.cam, at[0], at[1], R).z;
-                (z - 0.12, x.id)
+                (z + bias(at, f.fs[k].p), x.id)
             })
             .collect()
     }
@@ -324,11 +329,16 @@ impl Playback {
         if x.t_go.is_some_and(|g| f.t > g + 0.05) && x.since_hit(f.t).is_none() {
             for (lag, a) in [(0.085, 0.22), (0.045, 0.4)] {
                 let (at, far, _) = x.place(f.t - lag, me, foe);
-                double(p, k, cache, f, &mut arr, &mut depth, &Double { a, sign: false, ..x.now(at, far, f.t, me, foe) });
+                let q = Double {
+                    a,
+                    sign: false,
+                    ..x.now(1 - k, at, far, f.t, me, foe)
+                };
+                double(p, cache, f, &mut arr, &mut depth, &q);
             }
         }
         let (at, far, _) = x.place(f.t, me, foe);
-        double(p, k, cache, f, &mut arr, &mut depth, &x.now(at, far, f.t, me, foe));
+        double(p, cache, f, &mut arr, &mut depth, &x.now(1 - k, at, far, f.t, me, foe));
         fr.set_array(&arr, Some(&depth));
     }
 
@@ -342,7 +352,17 @@ impl Playback {
             for (j, &(th, at, way, slap)) in x.hits.iter().enumerate() {
                 let age = t - th;
                 if (0.0..0.30).contains(&age) {
-                    splash(arr, depth, f, fr, at, way, age / 0.30, if slap { 0.5 } else { x.size }, x.id * 31 + j as i64);
+                    splash(
+                        arr,
+                        depth,
+                        f,
+                        fr,
+                        at,
+                        way,
+                        age / 0.30,
+                        if slap { 0.5 } else { x.size },
+                        x.id * 31 + j as i64,
+                    );
                 }
             }
             if let Some((tb, at, v, why)) = x.burst {
@@ -364,44 +384,74 @@ impl Playback {
         {
             // the brackets close in on it at the bell and tick on the beat
             let u = (t - p.show.grid.t_fight) / 0.35;
-            let r = b.rp + 7.0 + 22.0 * (1.0 - tape::back_out(u.clamp(0.0, 1.0))) + 1.5 * p.show.grid.beat_pulse(t, 0.05, 0.1);
+            let r = b.rp
+                + 7.0
+                + 22.0 * (1.0 - tape::back_out(u.clamp(0.0, 1.0)))
+                + 1.5 * p.show.grid.beat_pulse(t, 0.05, 0.1);
             brackets(img, b.s, r, REC);
         }
         for n in &self.notes {
             let age = t - n.t;
-            if !(0.0..WORD_LIFE).contains(&age) {
+            if !(0.0..LINE_LIFE).contains(&age) {
                 continue;
             }
-            self.word(p, img, f, n, age, foe, me);
+            if let Some(b) = me
+                && n.beat / 4 != 2
+            {
+                // it tongues the note: a breath out of the window, a big one on the *do*
+                let big = if n.degree == 0 { 7.0 } else { 4.5 };
+                tape::puff(img, (b.s.0 - 0.30 * b.rp, b.s.1 - 0.42 * b.rp), big, age / 0.34);
+            }
+            self.word(img, n, age, foe, me);
         }
     }
 
-    fn word(&self, p: &PictureCtx, img: &mut Img<u8>, f: &FrameCtx<'_>, n: &Note, age: f64, foe: Option<&DrawnBall>, me: Option<&DrawnBall>) {
-        let (_, _) = (p, f);
+    fn word(&self, img: &mut Img<u8>, n: &Note, age: f64, foe: Option<&DrawnBall>, me: Option<&DrawnBall>) {
         let bar = n.beat / 4;
         let miss = n.what == 2;
-        let (text, scale) = match (bar, n.degree) {
-            (2, _) => (PENNY[(2 * (n.beat - 8) + n.half).clamp(0, 7) as usize], 1),
-            (_, 2) => ("HOT", 1),
-            (_, 1) => ("CROSS", 1),
-            _ if miss => ("SQUEAK!", 1),
-            _ => ("BUNS!", 2),
+        // (a line of the third bar stands while its four slaps land)
+        let (text, scale, holes) = match (bar, n.degree) {
+            (2, _) if 2 * (n.beat - 8) + n.half == 0 => (PENNY[0], 1, None),
+            (2, _) if 2 * (n.beat - 8) + n.half == 4 => (PENNY[1], 1, None),
+            (2, _) => return,
+            (_, 2) => ("HOT", 1, Some(1)),
+            (_, 1) => ("CROSS", 1, Some(2)),
+            _ if miss => ("SQUEAK!", 1, None),
+            _ => ("BUNS!", 2, Some(3)),
         };
-        // over the enemy when something landed on it, over the recorder when it is its own
+        // under the enemy when something landed on it, over the recorder when it is its own
         let on_foe = !miss && (bar == 2 || n.degree == 0);
         let Some(b) = (if on_foe { foe } else { me }) else {
             return;
         };
-        let u = age / WORD_LIFE;
+        let u = age / if bar == 2 { LINE_LIFE } else { WORD_LIFE };
+        if u >= 1.0 {
+            return;
+        }
         let pop = tape::back_out((age / 0.12).min(1.0));
-        let a = 1.0 - ss(0.72, 1.0, u);
         let side = if n.degree == 1 { 1.0 } else { -1.0 };
         let c = (
-            b.s.0 + if on_foe { 0.0 } else { side * 6.0 },
-            b.s.1 + if on_foe { b.rp + 24.0 } else { -b.rp - 12.0 } - 8.0 * pop - 5.0 * u,
+            b.s.0 + if on_foe { 0.0 } else { side * 6.0 - 6.0 },
+            b.s.1 + if on_foe { b.rp + 28.0 } else { -b.rp - 18.0 } - 8.0 * pop - 5.0 * u,
         );
-        let rock = if miss { 3.0 * dmath::sin(age * 60.0) * (1.0 - u) } else { 2.0 * side };
-        tape::label(img, text, c, scale, rock, if miss { [255.0, 206.0, 60.0] } else { CREAM }, a);
+        let rock = if miss {
+            3.0 * dmath::sin(age * 60.0) * (1.0 - u)
+        } else {
+            2.0 * side
+        };
+        let made = if miss { Made::Gold } else { Made::Pear };
+        tape::sign(
+            img,
+            &Sign {
+                text,
+                c,
+                scale,
+                rock,
+                made,
+                holes,
+                a: 1.0 - ss(0.78, 1.0, u),
+            },
+        );
     }
 }
 
@@ -412,7 +462,7 @@ impl Take {
     }
 
     /// It at `t` as the double to draw.
-    fn now(&self, at: W2, far: f64, t: f64, me: W2, foe: W2) -> Double {
+    fn now(&self, who: usize, at: W2, far: f64, t: f64, me: W2, foe: W2) -> Double {
         let gone = self.t_go.is_some_and(|g| t >= g);
         // wound up at the window it grows turn by turn
         let end = self.t_go.unwrap_or(self.t_due);
@@ -434,6 +484,8 @@ impl Take {
             squash: (1.0 - landed / 0.12).max(0.0),
             lit: if landed < 0.05 { 0.8 } else { 0.0 },
             sign: gone && hit.is_none(),
+            who,
+            bias: bias(at, me),
         }
     }
 
@@ -476,11 +528,27 @@ pub(super) struct Double {
     pub squash: f64,
     pub lit: f64,
     pub sign: bool,
+    /// The fighter it is a copy of.
+    pub who: usize,
+    /// How much nearer than it is (negative) or farther it is drawn.
+    pub bias: f64,
 }
 
-/// Draws a double of fighter `k`'s enemy.
-pub(super) fn double(p: &PictureCtx, k: usize, cache: &Sprites, f: &FrameCtx<'_>, arr: &mut Img<f32>, depth: &mut Img<f32>, q: &Double) {
-    let o = 1 - k;
+/// A double in the recorder's own hands stands behind it, one on its way before everything near it.
+fn bias(at: W2, me: W2) -> f64 {
+    if tape::dist(at, me) < 1.5 { 0.9 } else { -0.12 }
+}
+
+/// Draws a double.
+pub(super) fn double(
+    p: &PictureCtx,
+    cache: &Sprites,
+    f: &FrameCtx<'_>,
+    arr: &mut Img<f32>,
+    depth: &mut Img<f32>,
+    q: &Double,
+) {
+    let o = q.who;
     let size = q.size * q.grown;
     let c = vfx::at(f.cam, q.at[0], q.at[1], R * size + q.y);
     if c.ppu <= 0.0 {
@@ -490,29 +558,27 @@ pub(super) fn double(p: &PictureCtx, k: usize, cache: &Sprites, f: &FrameCtx<'_>
     // it rolls the way it runs
     let (wx, wy) = (q.way[0] * U[0] + q.way[1] * U[1], q.way[0] * D[0] + q.way[1] * D[1]);
     let n = dmath::hypot(wx, wy).max(1e-6);
-    tape::tape_ball(
-        arr,
-        depth,
-        &Wound {
-            c: c.s,
-            r,
-            z: c.z - 0.12,
-            sx: 1.0 + 0.22 * q.squash,
-            sy: 1.0 - 0.22 * q.squash,
-            turn: tape::turn([-wy / n, wx / n, 0.0], -q.far / (R * q.size)),
-            full: q.grown,
-            a: q.a,
-            lit: q.lit,
-        },
-    );
-    if q.grown > 0.7 && q.a > 0.3 && r > 6.0 {
+    let w = Wound {
+        c: c.s,
+        r,
+        z: c.z + q.bias,
+        sx: 1.0 + 0.22 * q.squash,
+        sy: 1.0 - 0.22 * q.squash,
+        turn: tape::turn([-wy / n, wx / n, 0.0], -q.far / (R * q.size)),
+        full: q.grown,
+        a: q.a,
+        lit: q.lit,
+    };
+    tape::tape_ball(arr, depth, &w);
+    if q.a > 0.3 && r > 6.0 {
+        // the enemy's own picture on it, and its colour round it
         let (yc, sw, roll) = p.view[o];
         let yaw = yc + sw * dmath::sin(1.25 * q.at[0] + 0.45 * q.at[1]);
-        let spr = tape::model(p, cache, o, r * 0.80, yaw, roll);
-        tape::sepia(arr, depth, &spr, c.s, c.z - 0.13, q.a);
+        let spr = tape::model(p, cache, o, r * 0.74, yaw, roll);
+        tape::print(arr, depth, &w, &spr, p.col[o], ss(0.55, 0.9, q.grown));
     }
     if q.sign {
-        tape::play_sign(arr, (c.s.0 + 0.5, c.s.1 - r - 7.0), 5.0, 1, false, tape::AQUA, 1.0);
+        tape::play_sign(arr, (c.s.0 + 0.5, c.s.1 - r - 11.0), 7.0, 1, false, tape::AQUA, 1.0);
     }
 }
 
@@ -531,7 +597,17 @@ pub(super) fn round_shadow(arr: &mut Img<f32>, f: &FrameCtx<'_>, at: W2, y: f64,
 
 /// The splash of a landing: a jagged star, cream on tape brown, with loops of tape springing out of it.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn splash(arr: &mut Img<f32>, depth: &Img<f32>, f: &FrameCtx<'_>, fr: &mut Frame, at: W2, way: W2, u: f64, size: f64, seed: i64) {
+pub(super) fn splash(
+    arr: &mut Img<f32>,
+    depth: &Img<f32>,
+    f: &FrameCtx<'_>,
+    fr: &mut Frame,
+    at: W2,
+    way: W2,
+    u: f64,
+    size: f64,
+    seed: i64,
+) {
     let c = vfx::at(f.cam, at[0], at[1], R);
     if c.ppu <= 0.0 {
         return;
@@ -539,16 +615,13 @@ pub(super) fn splash(arr: &mut Img<f32>, depth: &Img<f32>, f: &FrameCtx<'_>, fr:
     let z = c.z - 0.9;
     let e = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u);
     let big = c.ppu * size;
-    let turn = dmath::atan2(
-        (way[0] * D[0] + way[1] * D[1]) * 0.8,
-        way[0] * U[0] + way[1] * U[1],
-    );
+    let turn = dmath::atan2((way[0] * D[0] + way[1] * D[1]) * 0.8, way[0] * U[0] + way[1] * U[1]);
     // the star: opens at once, then its middle opens too and it is gone
     let star = |k: f64, inner: f64| -> Vec<P2> {
         let n = 11;
         (0..2 * n)
             .map(|j| {
-                let a = turn + PI * f64::from(j) / f64::from(n);
+                let a = turn + PI * j as f64 / n as f64;
                 let long = 0.8 + 0.5 * rnd(seed as u64 + 3, j as u64);
                 let r = big * k * if j % 2 == 0 { long } else { inner };
                 (c.s.0 + r * dmath::cos(a), c.s.1 + r * dmath::sin(a) * 0.92)
@@ -556,13 +629,58 @@ pub(super) fn splash(arr: &mut Img<f32>, depth: &Img<f32>, f: &FrameCtx<'_>, fr:
             .collect()
     };
     if u < 0.45 {
-        let k = 0.55 + 0.75 * tape::back_out((u / 0.18).min(1.0));
+        let k = 0.45 + 0.62 * tape::back_out((u / 0.18).min(1.0));
         vfx::poly(arr, depth, &star(k * 1.12, 0.60), z, tape::INK, 1.0);
         vfx::poly(arr, depth, &star(k, 0.52), z - 0.01, tape::FACE, 1.0);
-        vfx::poly(arr, depth, &star(k * 0.78, 0.46), z - 0.02, if u < 0.12 { WHITE } else { GLINT }, 1.0);
-        vfx::poly(arr, depth, &star(k * 0.5, 0.40), z - 0.03, if u < 0.25 { WHITE } else { CREAM }, 1.0);
+        vfx::poly(
+            arr,
+            depth,
+            &star(k * 0.78, 0.46),
+            z - 0.02,
+            if u < 0.12 { WHITE } else { GLINT },
+            1.0,
+        );
+        vfx::poly(
+            arr,
+            depth,
+            &star(k * 0.5, 0.40),
+            z - 0.03,
+            if u < 0.25 { WHITE } else { CREAM },
+            1.0,
+        );
     }
-    // loops of tape springing out
+    // ribbons of tape springing out, curling as they go
+    if size > 0.7 && u < 0.85 {
+        let n = 8;
+        for j in 0..n {
+            let r = |q: u64| rnd(seed as u64 * 29 + 7 + j, q);
+            let a = turn + 2.0 * PI * (j as f64 + 0.7 * r(1)) / n as f64;
+            let bend = if j % 2 == 0 { 1.0 } else { -1.0 } * (0.9 + 1.5 * e);
+            let (from, to) = (big * (0.35 + 1.1 * e * u), big * (0.7 + (1.0 + 0.5 * r(2)) * e));
+            let m = 12;
+            let pt = |i: usize, off: f64| {
+                let v = i as f64 / m as f64;
+                let rr = lerp(from, to, v) + off;
+                let aa = a + bend * v * v;
+                (c.s.0 + rr * dmath::cos(aa), c.s.1 + rr * dmath::sin(aa) * 0.9)
+            };
+            for (off, wide, col) in [(0.0, 6.0, tape::INK), (0.0, 4.0, tape::FACE), (0.0, 1.0, CREAM)] {
+                for i in 0..m {
+                    vfx::seg(
+                        arr,
+                        depth,
+                        pt(i, off),
+                        pt(i + 1, off),
+                        z + 0.01,
+                        wide * (1.0 - 0.5 * u),
+                        col,
+                        1.0,
+                    );
+                }
+            }
+        }
+    }
+    // loops of it
     let n = if size > 0.9 { 7 } else { 4 };
     for j in 0..n {
         let r = |q: u64| rnd(seed as u64 * 13 + j, q);
@@ -580,14 +698,28 @@ pub(super) fn splash(arr: &mut Img<f32>, depth: &Img<f32>, f: &FrameCtx<'_>, fr:
 
 /// A burst double: curls of tape thrown up, falling, and skittering home into the recorder.
 #[allow(clippy::too_many_arguments)]
-fn curls(arr: &mut Img<f32>, depth: &Img<f32>, f: &FrameCtx<'_>, at: W2, v: W2, me: W2, age: f64, size: f64, seed: u64, why: i64) {
+fn curls(
+    arr: &mut Img<f32>,
+    depth: &Img<f32>,
+    f: &FrameCtx<'_>,
+    at: W2,
+    v: W2,
+    me: W2,
+    age: f64,
+    size: f64,
+    seed: u64,
+    why: i64,
+) {
     let n = if why == 2 { 5 } else { (5.0 + 5.0 * size) as u64 };
     let push = unit(v);
     for j in 0..n {
         let r = |q: u64| rnd(seed * 97 + j, q);
         let ang = 2.0 * PI * (j as f64 + r(1)) / n as f64;
         let sp = 1.1 + 1.4 * r(2);
-        let out = [dmath::cos(ang) * sp - 0.7 * push[0], dmath::sin(ang) * sp - 0.7 * push[1]];
+        let out = [
+            dmath::cos(ang) * sp - 0.7 * push[0],
+            dmath::sin(ang) * sp - 0.7 * push[1],
+        ];
         // out and up, then home along the floor, faster and faster
         let ta = age.min(0.34);
         let far = add(at, out, ta * (1.6 - 1.4 * ta));
@@ -601,7 +733,15 @@ fn curls(arr: &mut Img<f32>, depth: &Img<f32>, f: &FrameCtx<'_>, at: W2, v: W2, 
             continue;
         }
         let rr = (4.2 + 2.2 * r(6)) * (0.75 + 0.35 * size) * (1.0 - 0.45 * h);
-        tape::curl(arr, depth, c.s, c.z - 0.05, rr, 14.0 * age * if j % 2 == 0 { 1.0 } else { -1.0 } + 6.0 * r(7), 0.85);
+        tape::curl(
+            arr,
+            depth,
+            c.s,
+            c.z - 0.05,
+            rr,
+            14.0 * age * if j % 2 == 0 { 1.0 } else { -1.0 } + 6.0 * r(7),
+            0.85,
+        );
     }
 }
 

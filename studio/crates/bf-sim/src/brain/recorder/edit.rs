@@ -14,8 +14,8 @@ use crate::geom::V2;
 
 /// Beats from the start: the cut, the halves' two bumps, the splicing tape.
 pub const SNIP: f64 = 2.0;
-pub const BONKS: [f64; 2] = [5.0, 6.5];
-pub const TAPE: f64 = 8.0;
+pub const BONKS: [f64; 2] = [3.0, 4.5];
+pub const TAPE: f64 = 6.0;
 /// Beats after the tape at which the enemy skips back.
 pub const SKIPS: [f64; 3] = [1.0, 2.0, 3.0];
 /// How far a skip throws it back along the way it has come.
@@ -25,7 +25,7 @@ const EDGE: f64 = 1.15;
 
 const DMG_SNIP: f64 = 6.5;
 const DMG_BONK: f64 = 2.4;
-const DMG_TAPE: f64 = 10.0;
+const DMG_TAPE: f64 = 12.0;
 const KNOCK: f64 = 1.1;
 const DAZE: f64 = 0.05;
 /// How far off the recorder stands while it cuts, across the screen.
@@ -51,7 +51,11 @@ pub struct Skip {
 /// Where the recorder stands meanwhile: to the enemy's side across the screen, whichever has room.
 pub fn stand(s: &super::State, v: &View) -> Option<V2> {
     let e = s.edit.as_ref()?;
-    let side = if geom::dot(geom::sub(v.me, e.at), U) >= 0.0 { 1.0 } else { -1.0 };
+    let side = if geom::dot(geom::sub(v.me, e.at), U) >= 0.0 {
+        1.0
+    } else {
+        -1.0
+    };
     let spot = |x: f64| geom::add(e.at, geom::scale(U, x * STAND));
     let fits = |p: V2| p[0].abs() <= v.lim && p[1].abs() <= v.lim;
     Some(if fits(spot(side)) || !fits(spot(-side)) {

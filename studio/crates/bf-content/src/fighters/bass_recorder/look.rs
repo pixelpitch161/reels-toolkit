@@ -74,7 +74,8 @@ impl BassRecorderLook {
         );
         // the lamp: on while it records, off with a wink every second beat
         let lamp = at(2.42, out + 1.5);
-        let on = hits::on(&self.hits, t) || self.play.recording(p, t) && (0.5 * (t - grid.t_fight) / grid.beat).rem_euclid(1.0) < 0.72;
+        let on = hits::on(&self.hits, t)
+            || self.play.recording(p, t) && (0.5 * (t - grid.t_fight) / grid.beat).rem_euclid(1.0) < 0.72;
         tape::lamp(img, lamp, on);
     }
 }
@@ -106,7 +107,9 @@ impl Look for BassRecorderLook {
             } else if e.kind.starts_with("be_") {
                 edit::read(&mut self.edit, p, k, e);
             } else if e.kind.starts_with("bg_") {
-                hits::read(&mut self.hits, e);
+                hits::read(&mut self.hits, e, p.hp_x);
+            } else if e.kind == "hit" && e.s(7) == "greatest" {
+                hits::read(&mut self.hits, e, p.hp_x);
             }
         }
     }
@@ -203,6 +206,17 @@ impl Look for BassRecorderLook {
         }
     }
 
+    /// While it records, the REC in its name lights up on the HUD.
+    fn hud_name(&self, p: &PictureCtx, img: &mut Img<u8>, at: (i32, i32), t: f64) {
+        let grid = &p.show.grid;
+        let on = t < p.t_ko && (hits::on(&self.hits, t) || self.play.recording(p, t));
+        if on && (0.5 * (t - grid.t_fight) / grid.beat).rem_euclid(1.0) < 0.72 {
+            let x = at.0 + 5 * bf_picture::font::ADV;
+            let c = (f64::from(x + 8), f64::from(at.1 + 3));
+            tape::letters(img, "REC", c, 1, tape::REC, 1.0);
+        }
+    }
+
     fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, _log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
         if f.in_fight {
             self.play.after(p, self.k, img, f, drawn);
@@ -220,7 +234,17 @@ impl Look for BassRecorderLook {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_shard(&self, _p: &PictureCtx, arr: &mut Img<f32>, cam: &Cam, kind: &str, pos: V3, rot: f64, size: f64, _curl: f64) {
+    fn draw_shard(
+        &self,
+        _p: &PictureCtx,
+        arr: &mut Img<f32>,
+        cam: &Cam,
+        kind: &str,
+        pos: V3,
+        rot: f64,
+        size: f64,
+        _curl: f64,
+    ) {
         let (sx, sz) = (pos[0], pos[2]);
         if kind == "curl" {
             let c = vfx::at(cam, sx, sz, pos[1]);

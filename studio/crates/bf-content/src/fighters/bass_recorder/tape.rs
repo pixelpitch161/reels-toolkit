@@ -191,7 +191,13 @@ pub fn ribbon_shadow(arr: &mut Img<f32>, cam: &Cam, pts: &[Rib], k: f64) {
         .map(|w| {
             let q = |r: &Rib, u: f64| {
                 let off = 0.10 + 0.55 * r.y + 0.42 * u * r.tall;
-                vfx::at(cam, r.p[0] + off * 0.35 * D[0] + off * U[0], r.p[1] + off * 0.35 * D[1] + off * U[1], 0.0).s
+                vfx::at(
+                    cam,
+                    r.p[0] + off * 0.35 * D[0] + off * U[0],
+                    r.p[1] + off * 0.35 * D[1] + off * U[1],
+                    0.0,
+                )
+                .s
             };
             vec![q(&w[0], 0.0), q(&w[1], 0.0), q(&w[1], 1.0), q(&w[0], 1.0)]
         })
@@ -344,11 +350,68 @@ impl Wound {
 /// Draws a ball wound of tape, and stands it in the depth buffer.
 pub fn tape_ball(arr: &mut Img<f32>, depth: &mut Img<f32>, b: &Wound) {
     let mut out: Vec<(i64, i64, V3)> = Vec::new();
-    b.px(&|x, y| vfx::shows(depth, x as usize, y as usize, b.z), false, &mut |x, y, c| out.push((x, y, c)));
+    b.px(
+        &|x, y| vfx::shows(depth, x as usize, y as usize, b.z),
+        false,
+        &mut |x, y, c| out.push((x, y, c)),
+    );
     for (x, y, col) in out {
         vfx::pix(arr, depth, (x as f64 + 0.5, y as f64 + 0.5), b.z, col, b.a);
         if b.a > 0.6 {
             depth.data[y as usize * W + x as usize] = b.z as f32;
+        }
+    }
+}
+
+/// A copy of a fighter, on the ball wound at `b`: its picture printed on cream, round it a rim in its own colour, `show` (0 to 1) how much
+/// of the print has come up. `spr` is its model.
+pub fn print(arr: &mut Img<f32>, depth: &Img<f32>, b: &Wound, spr: &Img<u8>, rim: V3, show: f64) {
+    let (rx, ry) = (b.r * b.sx, b.r * b.sy);
+    if show <= 0.02 || !(rx > 2.0 && ry > 2.0) {
+        return;
+    }
+    let z = b.z - 0.01;
+    let paper = 0.80 * back_out(show);
+    let pale = mix(rim, WHITE, 0.35);
+    let thick = 3.0 / b.r;
+    let n = spr.w as i64;
+    let solid = |x: i64, y: i64| x >= 0 && y >= 0 && x < n && y < n && spr.px(x as usize, y as usize)[3] != 0;
+    for y in (b.c.1 - ry - 6.0) as i64..=(b.c.1 + ry + 6.0) as i64 {
+        for x in (b.c.0 - rx - 6.0) as i64..=(b.c.0 + rx + 6.0) as i64 {
+            let at = (x as f64 + 0.5, y as f64 + 0.5);
+            let (dx, dy) = ((at.0 - b.c.0) / rx, (at.1 - b.c.1) / ry);
+            let d = dmath::hypot(dx, dy);
+            let col = if d <= paper {
+                // the photograph: brown on cream
+                let (sx, sy) = (
+                    ((at.0 - b.c.0) / b.sx / back_out(show).max(0.1)).round() as i64 + n / 2,
+                    ((at.1 - b.c.1) / b.sy / back_out(show).max(0.1)).round() as i64 + n / 2,
+                );
+                if d > paper - 1.4 / b.r {
+                    INK
+                } else if solid(sx, sy) {
+                    let q = spr.px(sx as usize, sy as usize);
+                    let l = ((0.30 * f64::from(q[0]) + 0.59 * f64::from(q[1]) + 0.11 * f64::from(q[2])) / 255.0 * 1.2)
+                        .min(1.0);
+                    let l = (l * 4.0).floor() / 4.0;
+                    mix([46.0, 20.0, 16.0], [172.0, 100.0, 58.0], l)
+                } else if solid(sx - 1, sy) || solid(sx + 1, sy) || solid(sx, sy - 1) || solid(sx, sy + 1) {
+                    [46.0, 20.0, 16.0]
+                } else if dx + 1.3 * dy < -0.62 * paper {
+                    [255.0, 246.0, 226.0]
+                } else if dx + 1.3 * dy > 0.80 * paper {
+                    [226.0, 192.0, 150.0]
+                } else {
+                    [246.0, 222.0, 184.0]
+                }
+            } else if (1.0 - 0.5 / b.r..1.0 + thick).contains(&d) {
+                if dx + dy < -0.3 { pale } else { rim }
+            } else if (1.0 + thick..1.0 + thick + 1.5 / b.r).contains(&d) {
+                INK
+            } else {
+                continue;
+            };
+            vfx::pix(arr, depth, at, z, mix(col, WHITE, b.lit), b.a);
         }
     }
 }
@@ -434,8 +497,10 @@ pub fn reel<S: Surface + ?Sized>(s: &mut S, q: &Reel, shows: &dyn Fn(i64, i64) -
                 continue;
             }
             let a = dmath::atan2(dy, dx);
-            let part = ((a - q.rot) / TAU * 3.0).rem_euclid(1.0);
-            let window = r > 0.34 && r < 0.84 && (0.16..0.84).contains(&part);
+            // three thin spokes, big windows between them
+            let off = ((a - q.rot) / TAU * 3.0 + 0.5).rem_euclid(1.0) - 0.5;
+            let from_spoke = (off * TAU / 3.0).abs().min(1.5);
+            let window = r > 0.32 && r < 0.86 && r * dmath::sin(from_spoke) > if big { 0.075 } else { 0.12 };
             let lit = (-0.5 * dx - 0.7 * dy).clamp(-1.0, 1.0);
             let col = if r > 1.0 {
                 INK
@@ -448,7 +513,11 @@ pub fn reel<S: Surface + ?Sized>(s: &mut S, q: &Reel, shows: &dyn Fn(i64, i64) -
                     // the pack of tape: fine rings, a streak of light that stays put as the reel turns
                     let ring = ((r * q.rx / 2.6).floor() as i64).rem_euclid(2) == 0;
                     let glare = dmath::cos(2.0 * (a + 0.9));
-                    let c = if big && ring { mix(SHADE, FACE, 0.45) } else { mix(SHADE, FACE, 0.85) };
+                    let c = if big && ring {
+                        mix(SHADE, FACE, 0.45)
+                    } else {
+                        mix(SHADE, FACE, 0.85)
+                    };
                     if glare > 0.86 { mix(c, GLINT, 0.65) } else { c }
                 } else {
                     [40.0, 24.0, 30.0]
@@ -458,7 +527,11 @@ pub fn reel<S: Surface + ?Sized>(s: &mut S, q: &Reel, shows: &dyn Fn(i64, i64) -
             } else {
                 let grain = dmath::sin(9.0 * r + 3.0 * dmath::sin(a - q.rot)) > 0.75;
                 let c = mix(PEAR, WHITE, 0.22 * lit.max(0.0));
-                if big && grain { mix(c, PEAR_DARK, 0.4) } else { mix(c, PEAR_DARK, 0.5 * (-lit).max(0.0)) }
+                if big && grain {
+                    mix(c, PEAR_DARK, 0.4)
+                } else {
+                    mix(c, PEAR_DARK, 0.5 * (-lit).max(0.0))
+                }
             };
             s.mix(x as i32, y as i32, col, q.a);
         }
@@ -501,42 +574,149 @@ pub fn wide(text: &str, scale: u32) -> f64 {
     f64::from(text.chars().count() as i32 * font::ADV - 1) * f64::from(scale)
 }
 
-/// A word pressed into a strip of tape, as a label maker does it: cream letters on brown, the strip's ends cut aslant. `rock` tilts it a
-/// little (pixels up at its right end).
-pub fn label<S: Surface + ?Sized>(s: &mut S, text: &str, c: P2, scale: u32, rock: f64, ink: V3, a: f64) {
-    if a <= 0.02 || text.is_empty() {
+/// What a sign is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Made {
+    /// A piece of a recorder in pearwood: its beak, its window, the word on its tube.
+    Pear,
+    /// The same in gold.
+    Gold,
+    /// A strip of white splicing tape.
+    White,
+}
+
+/// A word's sign: what it says, its middle, its letters' size, how it tilts (pixels up at its right end).
+#[derive(Clone, Copy, Debug)]
+pub struct Sign<'a> {
+    pub text: &'a str,
+    pub c: P2,
+    pub scale: u32,
+    pub rock: f64,
+    pub made: Made,
+    /// The front finger holes under the word and how many of them are covered: the song's three notes as a child learns them.
+    pub holes: Option<u8>,
+    pub a: f64,
+}
+
+/// The letters' ink on wood.
+const BURNT: V3 = [66.0, 24.0, 18.0];
+
+/// Draws a sign: the word burnt into a piece of recorder (or written on a strip of splicing tape).
+pub fn sign<S: Surface + ?Sized>(s: &mut S, q: &Sign<'_>) {
+    if q.a <= 0.02 || q.text.is_empty() {
         return;
     }
-    let m = font::text_mask(text, scale);
-    let pad = 2 + scale as i64;
+    let m = font::text_mask(q.text, q.scale);
+    let k = i64::from(q.scale);
     let (w, h) = (m.w as i64, m.h as i64);
-    let half = (w as f64) / 2.0 + pad as f64;
-    let c = (c.0.clamp(half + 3.0, W as f64 - half - 3.0), c.1);
-    let (x0, y0) = (c.0.round() as i64 - w / 2, c.1.round() as i64 - h / 2);
-    for xx in -pad - 1..w + pad + 1 {
-        let slope = -(rock * (xx as f64 - w as f64 / 2.0) / (w as f64 / 2.0).max(1.0)).round() as i64;
-        let edge = xx == -pad - 1 || xx == w + pad;
-        for yy in -pad - 1..h + pad + 1 {
-            // the ends are cut aslant
-            let cut = (yy + pad) / 3;
-            if xx < -pad + 2 - cut.min(2) || xx > w + pad - 1 - cut.min(2) + 1 {
-                continue;
-            }
-            let (x, y) = ((x0 + xx) as i32, (y0 + yy + slope) as i32);
-            let border = edge || yy == -pad - 1 || yy == h + pad;
+    let wood = q.made != Made::White;
+    // round the letters: above, below (with the finger holes), the beak with its window on the left, the ring on the right
+    let up = 2 + k;
+    let row = if q.holes.is_some() { 5 + k } else { 0 };
+    let down = 2 + k + row;
+    let (left, right) = if wood { (7 + 8 * k, 4 + 2 * k) } else { (6 + k, 6 + k) };
+    let half = (w + left + right) as f64 / 2.0;
+    let cx = q.c.0.clamp(half + 3.0, W as f64 - half - 3.0);
+    let x0 = (cx + (left - right) as f64 / 2.0).round() as i64 - w / 2;
+    let y0 = q.c.1.round() as i64 - (h + row) / 2;
+    let (top, bot) = (-up, h + down - 1);
+    let tall = (bot - top) as f64;
+    let (lit, body, dark) = match q.made {
+        Made::Pear => (mix(PEAR, WHITE, 0.55), PEAR, PEAR_DARK),
+        Made::Gold => ([255.0, 246.0, 178.0], [255.0, 208.0, 70.0], [206.0, 134.0, 22.0]),
+        Made::White => (WHITE, [240.0, 244.0, 252.0], [176.0, 188.0, 210.0]),
+    };
+    // (from the lips: the slope, the window, a ring, the word)
+    let (beak, band) = (4 * k + 3, 6 * k + 6);
+    for xx in -left - 1..=w + right {
+        let slope = -(q.rock * (xx as f64 - w as f64 / 2.0) / (w as f64 / 2.0).max(1.0)).round() as i64;
+        // how far the tube reaches up and down here
+        let ring = wood
+            && ((-left + band..-left + band + 1 + k).contains(&xx) || (w + right - 1 - k..w + right).contains(&xx));
+        let (mut a, mut b) = (top as f64, bot as f64);
+        if ring {
+            a -= 1.0;
+            b += 1.0;
+        } else if wood && xx < -left + beak {
+            // the beak: its back slopes down to the lips
+            let u = ((xx + left) as f64 / beak as f64).clamp(0.0, 1.0);
+            a += tall * (0.62 * (1.0 - u).powi(2) + 0.06 * (1.0 - u));
+            b -= tall * 0.16 * (1.0 - u) * (1.0 - u);
+        }
+        for yy in (top - 3)..=(bot + 3) {
+            let y = yy as f64;
+            let tooth = if wood { 0 } else { ((yy - top) / 3).rem_euclid(2) * 2 };
+            let ends = xx < -left + tooth || xx >= w + right - 2 + tooth;
+            let edge = if ends || y < a || y > b {
+                let near = xx >= -left - 1 + tooth && xx < w + right - 1 + tooth && y >= a - 1.0 && y <= b + 1.0;
+                if !near {
+                    continue;
+                }
+                true
+            } else {
+                false
+            };
             let on = xx >= 0 && yy >= 0 && xx < w && yy < h && m.px(xx as usize, yy as usize)[0] != 0;
-            let col = if border {
+            let v = (y - a) / (b - a).max(1.0);
+            let hole = q.holes.and_then(|n| {
+                let gap = 5 + 4 * k;
+                (0..3i64).find_map(|j| {
+                    let (dx, dy) = (xx - (w / 2 + (j - 1) * gap), yy - (h + 2 + k));
+                    let d = dmath::hypot(dx as f64, dy as f64);
+                    let r = 1.4 + 0.8 * k as f64;
+                    (d <= r + 0.3).then(|| if j < i64::from(n) || d > r - 0.9 { BURNT } else { CREAM })
+                })
+            });
+            // the window it speaks through, below the beak: its pale lip on the word's side
+            let wx = xx - (-left + beak);
+            let window = wood && (0..2 + 2 * k).contains(&wx) && (0.24..0.60).contains(&v);
+            let col = if edge {
                 INK
             } else if on {
-                ink
-            } else if yy == -pad {
-                CREAM
-            } else if yy < h / 2 {
-                FACE
+                if q.made == Made::White {
+                    [40.0, 44.0, 66.0]
+                } else {
+                    BURNT
+                }
+            } else if let Some(c) = hole {
+                c
+            } else if window {
+                if wx > 2 * k - 1 { lit } else { INK }
+            } else if ring {
+                if v < 0.35 { WHITE } else { CREAM }
+            } else if v < 0.14 {
+                lit
+            } else if v > 0.86 {
+                dark
             } else {
-                mix(SHADE, FACE, 0.35)
+                body
             };
-            s.mix(x, y, col, a);
+            s.mix((x0 + xx) as i32, (y0 + yy + slope) as i32, col, q.a);
+        }
+    }
+}
+
+/// A breath out of the window, `u` 0 to 1: a white puff that splits in two on the lip, `r` pixels.
+pub fn puff<S: Surface + ?Sized>(s: &mut S, c: P2, r: f64, u: f64) {
+    if !(0.0..1.0).contains(&u) {
+        return;
+    }
+    let out = 1.0 - (1.0 - u) * (1.0 - u);
+    for (dx, dy, k) in [(-0.9, -1.1, 1.0), (0.95, -0.8, 0.85)] {
+        let m = (c.0 + dx * r * (0.3 + 1.3 * out), c.1 + dy * r * (0.3 + 1.5 * out));
+        let rr = r * k * (0.45 + 0.75 * out);
+        let hole = rr * ss(0.45, 1.0, u);
+        for y in (m.1 - rr - 1.0) as i32..=(m.1 + rr + 1.0) as i32 {
+            for x in (m.0 - rr - 1.0) as i32..=(m.0 + rr + 1.0) as i32 {
+                let (ex, ey) = (f64::from(x) + 0.5 - m.0, f64::from(y) + 0.5 - m.1);
+                // lumpy
+                let a = dmath::atan2(ey, ex);
+                let d = dmath::hypot(ex, ey * 1.15) * (1.0 + 0.10 * dmath::cos(5.0 * a + dx));
+                if d < rr && d >= hole {
+                    let col = if ey > 0.35 * rr { [196.0, 212.0, 230.0] } else { WHITE };
+                    s.mix(x, y, col, 0.92 * (1.0 - ss(0.6, 1.0, u)));
+                }
+            }
         }
     }
 }
@@ -594,7 +774,8 @@ pub fn arc(u: f64) -> f64 {
 /// Calls `f(px, py, x, y)` for the pixels of a box turned by `ang` about `c`: `x` along it, `y` across.
 pub fn stamp_px(c: P2, ang: f64, xs: (f64, f64), ys: (f64, f64), f: &mut dyn FnMut(i32, i32, f64, f64)) {
     let (sn, cs) = (dmath::sin(ang), dmath::cos(ang));
-    let corner = [(xs.0, ys.0), (xs.1, ys.0), (xs.1, ys.1), (xs.0, ys.1)].map(|(x, y)| (c.0 + x * cs - y * sn, c.1 + x * sn + y * cs));
+    let corner = [(xs.0, ys.0), (xs.1, ys.0), (xs.1, ys.1), (xs.0, ys.1)]
+        .map(|(x, y)| (c.0 + x * cs - y * sn, c.1 + x * sn + y * cs));
     let lo = |g: fn(&P2) -> f64| corner.iter().map(g).fold(f64::MAX, f64::min);
     let hi = |g: fn(&P2) -> f64| corner.iter().map(g).fold(f64::MIN, f64::max);
     let (xa, xb) = (lo(|q| q.0).max(0.0) as i32, hi(|q| q.0).min(W as f64 - 1.0) as i32);
@@ -611,7 +792,14 @@ pub fn stamp_px(c: P2, ang: f64, xs: (f64, f64), ys: (f64, f64), f: &mut dyn FnM
 }
 
 /// Draws a thing given in its own frame (its colour at `x` along it and `y` across, or nothing), turned by `ang` about `c`.
-pub fn stamp<S: Surface + ?Sized>(s: &mut S, c: P2, ang: f64, xs: (f64, f64), ys: (f64, f64), col: &dyn Fn(f64, f64) -> Option<V3>) {
+pub fn stamp<S: Surface + ?Sized>(
+    s: &mut S,
+    c: P2,
+    ang: f64,
+    xs: (f64, f64),
+    ys: (f64, f64),
+    col: &dyn Fn(f64, f64) -> Option<V3>,
+) {
     stamp_px(c, ang, xs, ys, &mut |px, py, x, y| {
         if let Some(q) = col(x, y) {
             s.mix(px, py, q, 1.0);
@@ -623,10 +811,17 @@ pub fn stamp<S: Surface + ?Sized>(s: &mut S, c: P2, ang: f64, xs: (f64, f64), ys
 /// pixels each way. `t` stirs it.
 pub fn tear(img: &mut Img<u8>, c: P2, up: i64, wide: i64, t: f64) {
     let (ya, yb) = ((c.1 as i64 - up).max(0), (c.1 as i64 + up).min(H as i64));
-    let (xa, xb) = ((c.0 as i64 - wide).max(0) as usize, (c.0 as i64 + wide).clamp(0, W as i64 - 1) as usize);
+    let (xa, xb) = (
+        (c.0 as i64 - wide).max(0) as usize,
+        (c.0 as i64 + wide).clamp(0, W as i64 - 1) as usize,
+    );
     for y in ya..yb {
         let n = vfx::rnd((y / 3) as u64 + 991 * (t * 60.0) as u64, 5);
-        let shift = if n > 0.55 { ((n - 0.55) * 16.0).round() as usize } else { 0 };
+        let shift = if n > 0.55 {
+            ((n - 0.55) * 16.0).round() as usize
+        } else {
+            0
+        };
         if shift == 0 {
             continue;
         }

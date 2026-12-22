@@ -84,8 +84,8 @@ pub const GIANT: f64 = 1.4;
 /// Damage: a tiny and a small take, a *do*, one slap of eight, the giant; and their knocks.
 const DMG_TINY: f64 = 2.0;
 const DMG_SMALL: f64 = 2.8;
-const DMG_TAKE: f64 = 9.0;
-const DMG_SLAP: f64 = 1.4;
+const DMG_TAKE: f64 = 10.0;
+const DMG_SLAP: f64 = 1.2;
 const DMG_GIANT: f64 = 13.0;
 /// A take met head on (the enemy turned back into its own past) hits this much harder.
 const HEAD_ON: f64 = 1.3;
@@ -97,7 +97,7 @@ const KNOCK_GIANT: f64 = 1.3;
 const SPRING: f64 = 0.75;
 
 /// Balance: every hit on it counts this many times (through the ball's `guard`).
-pub(crate) const FRAIL: f64 = 1.0;
+pub(crate) const FRAIL: f64 = 1.7;
 
 /// Its footwork: it likes to be this far from the enemy (the tape needs the room), and looks at so many places round it.
 const ROOM: f64 = 3.0;
@@ -260,6 +260,13 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
                 again || sung < 16 || sung.rem_euclid(16) != 0
             }
         })
+}
+
+/// Whether fighter `k` is a BASS RECORDER that has its enemy in hand (on the belt, cut in two, wrapped up): the enemy's own specials wait
+/// until it lets go.
+pub fn holds(f: &Fight, k: usize) -> bool {
+    let s = &f.brain.recorder[k];
+    on(f, k) && (s.stuck.is_some() || s.edit.is_some() || s.hits.as_ref().is_some_and(hits::Hits::has_it))
 }
 
 /// Whether something else holds fighter `k` (swallowed, grabbed, pinned, in pieces, rewinding).
@@ -597,11 +604,11 @@ fn fly(f: &mut Fight, k: usize, tk: &mut Take, dt: f64) -> bool {
             let to = geom::sub(foe, tk.p);
             let d = geom::norm(to);
             let have = dmath::atan2(tk.v[1], tk.v[0]);
-            let turn = if tk.missed && tk.job != Job::Stay {
+            let turn = if tk.missed {
                 0.0
             } else {
                 let want = dmath::atan2(to[1], to[0]);
-                let most = HOMING * dt * if tk.missed { 4.0 } else { 1.0 };
+                let most = HOMING * dt;
                 clamp(geom::wrap(want - have), -most, most)
             };
             let way = [dmath::cos(have + turn), dmath::sin(have + turn)];
@@ -613,22 +620,14 @@ fn fly(f: &mut Fight, k: usize, tk: &mut Take, dt: f64) -> bool {
             };
             tk.v = geom::scale(way, v);
             tk.p = geom::add(tk.p, geom::scale(tk.v, dt));
-            // the ropes: it bursts on them (the one that stays bounces and comes back)
+            // the ropes: it bursts on them
             let lim = f.rules.a - 0.5 * radius(f, o) * tk.size;
             if tk.p[0].abs() > lim || tk.p[1].abs() > lim {
-                if tk.job != Job::Stay {
-                    if !tk.missed {
-                        f.ev("br_miss", k as i64, vec![iv(tk.id)]);
-                    }
-                    burst(f, k, tk, 1);
-                    return false;
+                if !tk.missed {
+                    f.ev("br_miss", k as i64, vec![iv(tk.id)]);
                 }
-                for ax in 0..2 {
-                    if tk.p[ax].abs() > lim {
-                        tk.p[ax] = lim.copysign(tk.p[ax]);
-                        tk.v[ax] = -tk.v[ax];
-                    }
-                }
+                burst(f, k, tk, 1);
+                return false;
             }
         }
         Phase::Slap(i) => return slap(f, k, tk, i, touch),
@@ -637,16 +636,12 @@ fn fly(f: &mut Fight, k: usize, tk: &mut Take, dt: f64) -> bool {
     let q = geom::sub(foe, tk.p);
     let d = geom::norm(q);
     let wild = t > tk.t_due + WILD * beat;
-    if d < touch && !wild && !(tk.missed && tk.job == Job::Stay) {
+    if d < touch && !wild {
         return land(f, k, tk, d);
     }
     if !tk.missed && t > tk.t_due + LATE * beat {
         tk.missed = true;
         f.ev("br_miss", k as i64, vec![iv(tk.id)]);
-    }
-    // the one that stays is with its owner by the third bar, whatever happened
-    if tk.job == Job::Stay && t + 1e-9 >= tk.t_due + 2.0 * beat {
-        tk.phase = Phase::Slap(0);
     }
     true
 }
@@ -813,7 +808,10 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
         return None;
     }
     let s = &f.brain.recorder[k];
-    if let Some(spot) = stuck::stand(s).or_else(|| edit::stand(s, v)).or_else(|| hits::stand(s, v)) {
+    if let Some(spot) = stuck::stand(s)
+        .or_else(|| edit::stand(s, v))
+        .or_else(|| hits::stand(s, v))
+    {
         let to = geom::sub(spot, v.me);
         let gap = geom::norm(to);
         return Some(Want {

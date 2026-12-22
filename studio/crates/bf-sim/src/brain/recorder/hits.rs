@@ -18,10 +18,10 @@ use crate::geom::V2;
 /// Beats from the start: the tape squirts out, it has the enemy, the pencil, the first of the eight turns, the hits, the end.
 pub const BURST: f64 = 1.0;
 pub const WRAP: f64 = 2.0;
-pub const PENCIL: f64 = 6.0;
-pub const TURNS: f64 = 8.0;
-pub const AT: [f64; 3] = [12.0, 13.0, 14.0];
-pub const END: f64 = 16.0;
+pub const PENCIL: f64 = 3.0;
+pub const TURNS: f64 = 4.0;
+pub const AT: [f64; 3] = [8.0, 9.0, 10.0];
+pub const END: f64 = 12.0;
 
 const DMG_PENCIL: f64 = 5.0;
 const DMG_TURN: f64 = 0.7;
@@ -42,8 +42,14 @@ pub struct Hit {
     pub way: V2,
 }
 
-/// Keeps the three biggest, the biggest first.
+/// How much bigger one hit must be than another to stand above it in the chart (the same hit twice is one entry).
+const APART: f64 = 0.4;
+
+/// Keeps the three biggest, the biggest first, no two the same size.
 pub fn remember(best: &mut Vec<Hit>, h: Hit) {
+    if best.iter().any(|b| (b.dmg - h.dmg).abs() < APART) {
+        return;
+    }
     let i = best.iter().position(|b| h.dmg > b.dmg).unwrap_or(best.len());
     best.insert(i, h);
     best.truncate(3);
@@ -55,6 +61,8 @@ pub struct Hits {
     t0: f64,
     from: V2,
     at: V2,
+    /// The recorder's side of the enemy across the screen: 1 right, -1 left.
+    side: f64,
     burst: bool,
     wrapped: bool,
     pencil: bool,
@@ -65,22 +73,32 @@ pub struct Hits {
     chart: [Hit; 3],
 }
 
+impl Hits {
+    /// Whether the tape has the enemy.
+    pub(super) fn has_it(&self) -> bool {
+        self.burst && !self.out
+    }
+}
+
 /// Where the recorder stands: to the enemy's side across the screen, hauling.
 pub fn stand(s: &super::State, v: &View) -> Option<V2> {
     let e = s.hits.as_ref()?;
     if e.out {
         return None;
     }
-    let side = if geom::dot(geom::sub(v.me, e.at), U) >= 0.0 { 1.0 } else { -1.0 };
-    let p = geom::add(e.at, geom::scale(U, side * STAND));
+    let p = geom::add(e.at, geom::scale(U, e.side * STAND));
     Some([clamp(p[0], -v.lim, v.lim), clamp(p[1], -v.lim, v.lim)])
 }
 
-/// Where the enemy at `from` is pulled to, so that the recorder at `me` has room to haul on its own side.
-fn middle(me: V2, from: V2) -> V2 {
-    let side = if geom::dot(geom::sub(me, from), U) >= 0.0 { 1.0 } else { -1.0 };
+/// Where the enemy at `from` is pulled to, so that the recorder at `me` has room to haul on its own side, and which side that is.
+fn middle(me: V2, from: V2) -> (V2, f64) {
+    let side = if geom::dot(geom::sub(me, from), U) >= 0.0 {
+        1.0
+    } else {
+        -1.0
+    };
     let down = clamp(geom::dot(from, D), -NEAR, NEAR);
-    geom::add(geom::scale(U, -side * PAST), geom::scale(D, down))
+    (geom::add(geom::scale(U, -side * PAST), geom::scale(D, down)), side)
 }
 
 /// The roster fires it, once, low on health.
@@ -92,7 +110,7 @@ pub fn fire(f: &mut Fight, k: usize) {
     super::unlay(f, k);
     let (t, beat) = (f.t, f.rules.beat);
     let from = f.balls[1 - k].p;
-    let at = middle(f.balls[k].p, from);
+    let (at, side) = middle(f.balls[k].p, from);
     let best = &f.brain.recorder[k].best;
     let nth = |i: usize| {
         best.get(i).copied().unwrap_or(Hit {
@@ -105,6 +123,7 @@ pub fn fire(f: &mut Fight, k: usize) {
         t0: t,
         from,
         at,
+        side,
         burst: false,
         wrapped: false,
         pencil: false,
@@ -155,7 +174,7 @@ pub fn step(f: &mut Fight, k: usize) {
         }
         s.burst = true;
         s.from = f.balls[o].p;
-        s.at = middle(f.balls[k].p, s.from);
+        (s.at, s.side) = middle(f.balls[k].p, s.from);
         let ball = &mut f.balls[o];
         ball.held = true;
         ball.boost = 0.0;
@@ -195,7 +214,15 @@ pub fn step(f: &mut Fight, k: usize) {
         if last {
             release(f, o, way);
         }
-        let hurt = strike(f, k, h.dmg, "greatest", geom::sub(p, geom::scale(way, f.rules.r)), way, false);
+        let hurt = strike(
+            f,
+            k,
+            h.dmg,
+            "greatest",
+            geom::sub(p, geom::scale(way, f.rules.r)),
+            way,
+            false,
+        );
         f.ev(
             "bg_hit",
             k as i64,

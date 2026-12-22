@@ -1,8 +1,10 @@
 //! After the K.O., the BASS RECORDER's way. Lost: its reel jumps off, rolls away trailing its last tape and wobbles to rest like a coin,
-//! and its red lamp blinks slower and slower and goes out. Won: it plays the K.O. again, and again, a bar each: the loser's double
-//! gets up, the last take runs into it, HOT, CROSS, BUNS!, and the tape is wound back.
+//! and its red lamp blinks slower and slower and goes out. Won: it blows its
+//! spit out, and plays the K.O. again, and again, a bar each: the loser's double
+//! gets up, its own double runs into it, HOT, CROSS, BUNS!, and the tape is wound back.
 
 use bf_core::dmath;
+use bf_picture::bold::px::Surface;
 use bf_picture::camera::V3;
 use bf_picture::img::Img;
 use bf_picture::look::FrameCtx;
@@ -11,7 +13,7 @@ use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
 use super::playback::{Double, double, splash};
-use super::tape::{self, CREAM, Reel, Shine, Sprites, W2, add, back_out, floor_at, lerp, lerp2, ss, unit};
+use super::tape::{self, Made, Reel, Shine, Sign, Sprites, W2, add, back_out, floor_at, lerp, lerp2, ss, unit};
 use super::vfx;
 
 const YELLOW: V3 = [255.0, 206.0, 40.0];
@@ -20,6 +22,8 @@ const WORDS: [&str; 3] = ["HOT", "CROSS", "BUNS!"];
 const GO: f64 = 1.1;
 const HIT: f64 = 2.0;
 const BACK: f64 = 2.9;
+/// Seconds after the loser is gone that it blows the wet out of its windway.
+pub(super) const SPIT: f64 = 0.30;
 
 /// Where it fell, on the floor.
 fn fell(p: &PictureCtx, k: usize) -> W2 {
@@ -144,8 +148,10 @@ pub(super) fn draw(p: &PictureCtx, k: usize, cache: &Sprites, f: &FrameCtx<'_>, 
             squash: 0.4 * (1.0 - ((b - 0.7) / 0.2).abs()).max(0.0),
             lit: if b > HIT - 0.02 { 0.8 } else { 0.0 },
             sign: false,
+            who: 1 - k,
+            bias: -0.12,
         };
-        double(p, k, cache, f, &mut arr, &mut depth, &one);
+        double(p, cache, f, &mut arr, &mut depth, &one);
     }
     if b > GO {
         let u = ((b - GO) / (HIT - GO)).clamp(0.0, 1.0);
@@ -164,8 +170,10 @@ pub(super) fn draw(p: &PictureCtx, k: usize, cache: &Sprites, f: &FrameCtx<'_>, 
                     squash: 0.0,
                     lit: 0.0,
                     sign: lag == 0.0,
+                    who: k,
+                    bias: if u < 0.25 { 0.9 } else { -0.14 },
                 };
-                double(p, k, cache, f, &mut arr, &mut depth, &one);
+                double(p, cache, f, &mut arr, &mut depth, &one);
             }
         }
     }
@@ -184,7 +192,58 @@ pub(super) fn stars(p: &PictureCtx, k: usize, f: &FrameCtx<'_>, fr: &mut Frame, 
     if (0.0..1.0).contains(&u) {
         let (at, me) = stage(p, k, f);
         let way = unit([at[0] - me[0], at[1] - me[1]]);
-        splash(arr, depth, f, fr, at, way, u, 0.9 + 0.2 * (bar % 3) as f64, 80 + (bar % 3) as i64);
+        splash(
+            arr,
+            depth,
+            f,
+            fr,
+            at,
+            way,
+            u,
+            0.9 + 0.2 * (bar % 3) as f64,
+            80 + (bar % 3) as i64,
+        );
+    }
+}
+
+/// Pfft: what every recorder player does after the last note. A puff out of the window, three drops of spit on the floor.
+fn spit(p: &PictureCtx, k: usize, img: &mut Img<u8>, f: &FrameCtx<'_>) {
+    let a = f.t - p.t_hs - SPIT;
+    if !(0.0..1.4).contains(&a) {
+        return;
+    }
+    let me = f.fs[k].p;
+    let c = vfx::at(f.cam, me[0], me[1], R);
+    let rp = R * c.ppu;
+    let from = (c.s.0 - 0.30 * rp, c.s.1 - 0.42 * rp);
+    tape::puff(img, from, 11.0, a / 0.45);
+    let floor = vfx::at(f.cam, me[0], me[1], 0.0).s.1 + 6.0;
+    for (j, (out, up)) in [(-44.0, 64.0), (-62.0, 88.0), (-30.0, 104.0)].into_iter().enumerate() {
+        let s = a - 0.05 * j as f64;
+        if s <= 0.0 {
+            continue;
+        }
+        let (x, y) = (from.0 + out * s, from.1 - up * s + 260.0 * s * s);
+        let wet = y >= floor;
+        let y = y.min(floor);
+        let dry = 1.0 - ss(1.0, 1.4, a);
+        let (rx, ry): (i32, i32) = if wet { (4, 1) } else { (1, 2) };
+        for yy in -ry - 1..=ry + 1 {
+            for xx in -rx - 1..=rx + 1 {
+                let edge = xx.abs() > rx || yy.abs() > ry;
+                if edge && (xx.abs() > rx) && (yy.abs() > ry) {
+                    continue;
+                }
+                let col = if edge {
+                    [38.0, 60.0, 96.0]
+                } else if yy < 0 || (wet && xx < 0) {
+                    [255.0, 255.0, 255.0]
+                } else {
+                    [150.0, 220.0, 255.0]
+                };
+                img.mix(x.round() as i32 + xx, y.round() as i32 + yy, col, dry);
+            }
+        }
     }
 }
 
@@ -197,6 +256,7 @@ pub(super) fn after(p: &PictureCtx, k: usize, img: &mut Img<u8>, f: &FrameCtx<'_
         lost(p, k, img, f);
         return;
     }
+    spit(p, k, img, f);
     let Some((bar, b)) = replay(p, f.t) else {
         return;
     };
@@ -205,8 +265,18 @@ pub(super) fn after(p: &PictureCtx, k: usize, img: &mut Img<u8>, f: &FrameCtx<'_
     let since = (b - HIT) * p.show.grid.beat;
     if (0.0..0.7).contains(&since) {
         let pop = back_out((since / 0.12).min(1.0));
-        let scale = if bar % 3 == 2 { 3 } else { 2 };
-        tape::label(img, WORDS[bar % 3], (c.0, c.1 + 30.0 - 10.0 * pop), scale, 3.0, CREAM, 1.0 - ss(0.55, 0.7, since));
+        tape::sign(
+            img,
+            &Sign {
+                text: WORDS[bar % 3],
+                c: (c.0, c.1 + 34.0 - 10.0 * pop),
+                scale: if bar % 3 == 2 { 3 } else { 2 },
+                rock: 3.0,
+                made: Made::Pear,
+                holes: Some(bar as u8 % 3 + 1),
+                a: 1.0 - ss(0.55, 0.7, since),
+            },
+        );
     }
     if b > BACK && b < 3.9 {
         tape::play_sign(img, (c.0, c.1 - 24.0), 9.0, 2, true, YELLOW, 1.0);
