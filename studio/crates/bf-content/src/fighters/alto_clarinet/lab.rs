@@ -14,6 +14,7 @@ use bf_picture::ring::state::BallState;
 use bf_picture::scene;
 
 use super::mesh::{Mesh, Pose, Turn, add, cross, lerp, mul, sub, unit};
+use super::scenes;
 use super::seats::{self, Folding, MID, SEAT_H, Sofa};
 
 pub mod giant;
@@ -125,8 +126,6 @@ pub enum Mark {
     Chips { at: V3, age: f64, n: u64, reach: f64, seed: u64, col: V3 },
     /// Dust along the floor.
     Dust { at: V3, u: f64, r: f64, seed: u64 },
-    /// Text standing at a point, `sc` pixels a dot, hidden behind what is nearer.
-    Text { at: V3, text: String, sc: i32, col: V3 },
     /// Lines of speed behind something, from `from` to `to`.
     Whip { from: V3, to: V3, a: f64, col: V3 },
     /// A tyre mark on the floor.
@@ -193,6 +192,8 @@ pub struct Hold {
     pub scale: Option<f64>,
     /// Drawn here instead of where it is.
     pub at: Option<W2>,
+    /// Drawn this much of the way to here (0 to 1).
+    pub pull: Option<(W2, f64)>,
 }
 
 /// A ball this much smaller has no health ring and no number (`bold::hits`), which would be drawn over whatever stands
@@ -233,6 +234,9 @@ impl Hold {
         }
         if let Some(at) = self.at {
             st.p = at;
+        }
+        if let Some((to, u)) = self.pull {
+            st.p = mix2(st.p, to, u);
         }
     }
 }
@@ -388,15 +392,23 @@ impl Lab {
                 _ => {}
             }
         }
+        // whatever was under way at the K.O. ends there
+        let (mut musicals, mut rows, mut giants) = (musical::read(&mine), reaction::read(&mine), giant::read(&mine));
+        for end in (musicals.iter_mut().map(|s| &mut s.t_end))
+            .chain(rows.iter_mut().map(|s| &mut s.t_end))
+            .chain(giants.iter_mut().map(|s| &mut s.t_end))
+        {
+            *end = end.min(p.t_ko);
+        }
         Lab {
             k,
             t0: p.show.grid.t_fight,
             t_ko: p.t_ko,
             beat: p.show.grid.beat,
             shots,
-            musicals: musical::read(&mine),
-            rows: reaction::read(&mine),
-            giants: giant::read(&mine),
+            musicals,
+            rows,
+            giants,
         }
     }
 
@@ -441,12 +453,27 @@ impl Lab {
         Some((text, u))
     }
 
+    /// The time to draw at `t`: at the K.O. everything stops until the hit-stop is over.
+    fn held(&self, t: f64) -> f64 {
+        t.min(self.t_ko - 1e-4)
+    }
+
+    /// The same for a floor, which goes on after the hit-stop until it is the ring's again.
+    pub fn floor_time(&self, p: &PictureCtx, t: f64) -> f64 {
+        if t < p.t_hs { self.held(t) } else { self.t_ko + (t - p.t_hs) }
+    }
+
     /// Everything on the stage at `t`.
     pub fn stage(&self, p: &PictureCtx, t: f64) -> Stage {
         let mut out = Stage::default();
-        if t < self.t0 - 0.3 || t >= self.t_ko {
+        if t >= p.t_hs {
+            scenes::stage(p, self.k, t, &mut out);
             return out;
         }
+        if t < self.t0 - 0.3 {
+            return out;
+        }
+        let t = self.held(t);
         for m in &self.musicals {
             m.stage(p, self.k, t, &mut out);
         }
@@ -907,9 +934,10 @@ impl Lab {
 
     /// How the enemy is held at `t` (`None`: as it is).
     pub fn foe(&self, p: &PictureCtx, t: f64) -> Option<Hold> {
-        if t < self.t0 || t >= self.t_ko {
+        if t < self.t0 || t >= p.t_hs {
             return None;
         }
+        let t = self.held(t);
         let special = (self.musicals.iter().find_map(|m| m.foe(p, self.k, t)))
             .or_else(|| self.rows.iter().find_map(|r| r.foe(p, self.k, t)))
             .or_else(|| self.giants.iter().find_map(|g| g.foe(p, self.k, t)));
@@ -991,9 +1019,13 @@ impl Lab {
 
     /// How it holds itself at `t`: it crouches as it winds up, jumps with the swing.
     pub fn me(&self, p: &PictureCtx, t: f64) -> Option<Hold> {
-        if t < self.t0 || t >= self.t_ko {
+        if t < self.t0 {
             return None;
         }
+        if t >= p.t_hs {
+            return scenes::hold(p, self.k, t);
+        }
+        let t = self.held(t);
         let special = (self.musicals.iter().find_map(|m| m.me(p, self.k, t)))
             .or_else(|| self.rows.iter().find_map(|r| r.me(p, self.k, t)))
             .or_else(|| self.giants.iter().find_map(|g| g.me(p, self.k, t)));

@@ -22,6 +22,7 @@ pub mod look;
 mod mesh;
 mod paint;
 pub mod personality;
+mod scenes;
 mod seats;
 pub mod sound;
 pub mod voice;

@@ -10,7 +10,7 @@ use bf_picture::img::Img;
 use bf_picture::raster::Frame;
 
 use super::lab::{Mark, W2, world};
-use super::mesh::{INK, Pose, lerp};
+use super::mesh::{INK, Pose};
 use super::seats;
 
 type P2 = (f64, f64);
@@ -105,11 +105,6 @@ pub fn over(fr: &mut Frame, cam: &Cam, marks: &[Mark]) {
                 let (c, _) = on(cam, *at);
                 note(&mut fr.pil, c, *big, *col, *a);
             }
-            Mark::Text { at, text, sc, col } => {
-                let (c, _) = on(cam, *at);
-                let z = cam.depth(&[*at])[0];
-                stencil(fr, text, c, z, *sc, *col);
-            }
             _ => {}
         }
     }
@@ -122,23 +117,6 @@ pub fn note<S: Surface + ?Sized>(s: &mut S, c: P2, k: f64, col: V3, a: f64) {
         px::disc(s, at(0.0, 2.0), 2.3 * k + o * 0.6, col, a);
         px::line(s, at(1.7, 2.0), at(1.7, -5.5), 1.1 * k + o, col, a);
         px::line(s, at(1.7, -5.3), at(4.8, -3.0), 1.5 * k + o, col, a);
-    }
-}
-
-/// Text painted on something at depth `z`: hidden where something nearer stands, no outline.
-fn stencil(fr: &mut Frame, s: &str, c: P2, z: f64, sc: i32, col: V3) {
-    for (x, y) in dots(s, c, sc) {
-        for dy in 0..sc {
-            for dx in 0..sc {
-                let (u, v) = (x + dx, y + dy);
-                if u < 0 || v < 0 || u >= W as i32 || v >= H as i32 {
-                    continue;
-                }
-                if z - 0.25 <= f64::from(fr.dep.data[v as usize * W + u as usize]) {
-                    fr.pil.mix(u, v, col, 1.0);
-                }
-            }
-        }
     }
 }
 
@@ -316,11 +294,6 @@ pub fn ghost(fr: &mut Frame, cam: &Cam, pose: &Pose, a: f64) {
             }
         }
     }
-}
-
-/// `a` to `b`, a colour.
-pub fn blend(a: V3, b: V3, u: f64) -> V3 {
-    lerp(a, b, u)
 }
 
 /// The phone's glass, cracked at `c`: thin lines out from where the ball hit it, two rings of them, a chip in the middle.

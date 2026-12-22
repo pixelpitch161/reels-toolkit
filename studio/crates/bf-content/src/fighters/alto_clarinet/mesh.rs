@@ -57,8 +57,6 @@ pub fn lerp(a: V3, b: V3, u: f64) -> V3 {
 pub struct Turn([f64; 4]);
 
 impl Turn {
-    pub const NONE: Turn = Turn([1.0, 0.0, 0.0, 0.0]);
-
     /// `deg` degrees about `axis`.
     pub fn about(axis: V3, deg: f64) -> Turn {
         let h = deg * dmath::PI / 360.0;

@@ -18,7 +18,7 @@ use bf_picture::shadows;
 
 use super::lab::{Lab, Mark, NO_RING, Stage};
 use super::mesh::{INK, Pose, Sheet};
-use super::{paint, seats};
+use super::{paint, scenes, seats};
 
 /// What it queues among the balls: what goes behind them, and the seats.
 enum Item {
@@ -69,14 +69,14 @@ impl Look for AltoClarinetLook {
     }
 
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
-        if phase != Phase::Fight || t >= p.t_ko {
+        if phase == Phase::Rev {
             return;
         }
         let hold = if kk == self.k { self.lab.me(p, t) } else { self.lab.foe(p, t) };
         if let Some(h) = hold {
             h.put(st);
         }
-        if st.vis && st.air_bias < 2.0 && t >= p.show.grid.t_fight {
+        if st.vis && st.air_bias < 2.0 && t >= p.show.grid.t_fight && t < p.t_hs {
             let c = to_world(st.p[0], st.p[1], R + st.lift);
             if self.lab.stage(p, t).covers(c) {
                 st.scale = st.scale.min(NO_RING);
@@ -99,43 +99,35 @@ impl Look for AltoClarinetLook {
         &["whack", "clang", "crash", "fold"]
     }
 
-    fn canvas_after(&self, _p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
-        if c.in_fight {
+    fn canvas_after(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
+        if c.t < p.t_hs {
             for g in &self.lab.giants {
-                g.dim(ic, c.sxp, c.szp, c.t);
+                g.dim(ic, c.sxp, c.szp, self.lab.floor_time(p, c.t));
             }
         }
     }
 
-    fn canvas_paint(&self, _p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
-        if !c.in_fight {
-            return;
-        }
+    fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
         for m in &self.lab.musicals {
-            m.paint(col, ic, c);
+            m.paint(col, ic, c, self.lab.floor_time(p, c.t));
         }
     }
 
     fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
-        if !f.in_fight {
-            return;
-        }
+        let t = self.lab.floor_time(p, f.t);
         for m in &self.lab.musicals {
-            m.overlay(arr, f.cam, f.t);
+            m.overlay(arr, f.cam, t);
         }
         for r in &self.lab.rows {
-            r.overlay(arr, f.cam, f.t);
+            r.overlay(arr, f.cam, t);
         }
         for g in &self.lab.giants {
-            g.overlay(arr, f.cam, f.t);
+            g.overlay(arr, f.cam, t);
         }
         paint::floor(arr, f.cam, &self.stage(p, f).marks);
     }
 
     fn shadows_free(&self, p: &PictureCtx, f: &FrameCtx<'_>, spot: V3) -> Vec<Vec<(f64, f64)>> {
-        if !f.in_fight {
-            return Vec::new();
-        }
         self.stage(p, f)
             .pieces
             .iter()
@@ -148,7 +140,7 @@ impl Look for AltoClarinetLook {
     }
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
-        if !f.in_fight || self.stage(p, f).is_empty() {
+        if self.stage(p, f).is_empty() {
             return Vec::new();
         }
         // behind the balls, and right after the nearer one
@@ -191,7 +183,10 @@ impl Look for AltoClarinetLook {
     }
 
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, _drawn: &[DrawnBall]) {
-        if !f.in_fight || f.t >= p.t_ko {
+        if let Some((what, c, u)) = scenes::plate(p, self.k, f.t) {
+            paint::plate(img, what, c, 2, u);
+        }
+        if f.t < p.show.grid.t_fight || f.t >= p.t_hs {
             return;
         }
         if let Some((what, u)) = self.lab.tag(f.t) {
@@ -211,9 +206,9 @@ impl Look for AltoClarinetLook {
         f: &FrameCtx<'_>,
         _drawn: &[DrawnBall],
     ) {
-        if f.in_fight && f.t < p.t_ko {
+        if f.t < p.t_hs {
             for g in &self.lab.giants {
-                g.glass(img, f.t);
+                g.glass(img, self.lab.floor_time(p, f.t));
             }
         }
     }

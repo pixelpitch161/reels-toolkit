@@ -46,7 +46,6 @@ enum Won {
 struct Alto {
     won: Won,
     foe: W2,
-    me: W2,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -101,7 +100,6 @@ pub fn read(mine: &[&Event]) -> Vec<Show> {
                 s.alto = Some(Alto {
                     won: [Won::Enemy, Won::Me, Won::Nobody][e.i(3).clamp(0, 2) as usize],
                     foe: two(e, 3),
-                    me: two(e, 5),
                 });
             }
             "ac_whump" => s.whump = Some(e.t),
@@ -332,10 +330,6 @@ impl Show {
             });
         }
         // ---- the chair in its hand
-        let flat = Folding {
-            shut: 1.0,
-            ..Folding::default()
-        };
         let e = dir([foe[0] - me[0], foe[1] - me[1]]);
         let held = swung(FOLDING, me, e, 128.0, 1.0);
         if t < c_at {
@@ -562,23 +556,23 @@ impl Show {
     fn planks(&self, t: f64, across: f64, plank: i64) -> f64 {
         let late = across.abs() * 0.075 + 0.11 * rnd(plank.unsigned_abs() * 2 + u64::from(plank < 0), 5);
         let on = part(late, late + 0.16, (t - self.t0) / self.beat);
-        let off = part(late * 0.8, late * 0.8 + 0.12, (t - self.t_end + 0.2) / self.beat);
+        let off = part(late * 0.8, late * 0.8 + 0.12, (t - self.t_end) / self.beat);
         on * (1.0 - off)
     }
 
     /// The gym floor over the lit canvas.
-    pub fn paint(&self, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
-        if c.t < self.t0 || c.t > self.t_end + 0.6 {
+    pub fn paint(&self, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>, t: f64) {
+        if t < self.t0 || t > self.t_end + 0.6 {
             return;
         }
         // the boards jump where somebody lands on them
-        let bump = self.whump.map(|w| (c.t - w) / 0.45).filter(|u| (0.0..1.0).contains(u));
+        let bump = self.whump.map(|w| (t - w) / 0.45).filter(|u| (0.0..1.0).contains(u));
         for (j, out) in col.iter_mut().enumerate() {
             let (sx, sz) = (c.sxp[j], c.szp[j]);
             let w = world([sx, sz], 0.0);
             let row = (w[2] / 0.40).floor();
             let k = row as i64;
-            let down = self.planks(c.t, w[2], k);
+            let down = self.planks(t, w[2], k);
             if down <= 0.0 {
                 continue;
             }

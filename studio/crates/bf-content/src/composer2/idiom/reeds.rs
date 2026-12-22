@@ -500,7 +500,12 @@ static ALTO_CLARINET: Idiom = Idiom {
         // it plays its own figures in its specials: the written line rests
         moves: &[],
         sounds: &[],
-        beats: &[("ac_music", 7.5), ("ac_row", 8.5), ("ac_giant", 11.5)],
+        beats: &[
+            ("ac_plop", 1.6),
+            ("ac_music", 7.5),
+            ("ac_row", 8.5),
+            ("ac_giant", 11.5),
+        ],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
 };

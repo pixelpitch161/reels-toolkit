@@ -4,7 +4,7 @@
 
 use bf_core::dmath::{self, PI};
 use bf_core::event::Event;
-use bf_picture::camera::{Cam, V3};
+use bf_picture::camera::Cam;
 use bf_picture::img::Img;
 use bf_picture::ring::PictureCtx;
 
