@@ -1,6 +1,6 @@
 //! The specials that sweep over the stage, drawn with [`super::fx`]: what every special gathers before it strikes
 //! ([`gather`]), the bursts of the ones that push again and again ([`burst`]), the great ring ([`big_ring`]), the beam
-//! ([`line`]), the wall of sound ([`wave`]), the shock through every enemy ([`every`]) and the great bolt ([`bolt`]).
+//! ([`line`]), the shock through every enemy ([`every`]) and the great bolt ([`bolt`]).
 //! They are the biggest things on the stage, in the fighter's own colour ([`own`]); what goes out round the mover is in
 //! its ring's.
 
@@ -12,7 +12,7 @@ use super::fx::behind;
 use super::fx::{DUST, Fx, MID, Place, Tool, WHITE, along, angle, bump, dist, ei, eo, lerp, polar, seg, up};
 use super::geo::Geo;
 use super::pen::{INK, Pen, mix};
-use super::powers::{Play, Scene, Strike, centre_of, links, main_dir};
+use super::powers::{Play, Scene, Strike, centre_of, links};
 use super::push::touch;
 use super::skin::{Skin, vivid};
 use crate::bold::px::rnd;
@@ -34,15 +34,15 @@ pub(super) fn strong(col: V3, ring: V3) -> V3 {
 }
 
 /// The tones of a solid thing of light in `col`: its deep shade, its shade, itself, its light, its hottest.
-struct Tones {
-    deep: V3,
-    shade: V3,
-    col: V3,
-    light: V3,
-    hot: V3,
+pub(super) struct Tones {
+    pub deep: V3,
+    pub shade: V3,
+    pub col: V3,
+    pub light: V3,
+    pub hot: V3,
 }
 
-fn tones(col: V3) -> Tones {
+pub(super) fn tones(col: V3) -> Tones {
     let k = |r: f64, g: f64, b: f64| [col[0] * r, col[1] * g, col[2] * b];
     Tones {
         deep: mix(k(0.40, 0.30, 0.44), INK, 0.12),
@@ -54,7 +54,7 @@ fn tones(col: V3) -> Tones {
 }
 
 /// Files `skin` in stretches of `step` cuts, each at its own place among the balls.
-fn file(fx: &mut Fx, skin: &Skin, step: usize) {
+pub(super) fn file(fx: &mut Fx, skin: &Skin, step: usize) {
     let cuts = skin.pts.len() / skin.across;
     for i0 in (0..cuts.saturating_sub(1)).step_by(step) {
         let i1 = (i0 + step).min(cuts - 1);
@@ -544,10 +544,10 @@ pub(super) fn line(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, ag
     fx.shock(me, 150.0, seg(age, 0.0, 0.4), scene.ring(p.who));
 }
 
-// ---- the wall of sound
+// ---- a surge of water
 
 /// A cut through the wave at its full height: how far before its crest's foot, how high (of its height).
-const CUT: [((f64, f64), Shade); 19] = [
+pub(super) const CUT: [((f64, f64), Shade); 19] = [
     ((-190.0, 0.0), Shade::Deep),
     ((-150.0, 0.10), Shade::Deep),
     ((-120.0, 0.23), Shade::Dark),
@@ -571,7 +571,7 @@ const CUT: [((f64, f64), Shade); 19] = [
 
 /// The tone of the stretch of the wave's cut that starts at a point of [`CUT`].
 #[derive(Clone, Copy, PartialEq)]
-enum Shade {
+pub(super) enum Shade {
     Deep,
     Dark,
     Body,
@@ -581,13 +581,12 @@ enum Shade {
 }
 
 /// A point of a wave's front: where, and the way it goes there.
-type Front = ((f64, f64), (f64, f64));
+pub(super) type Front = ((f64, f64), (f64, f64));
 
 /// The surge of a wave: a rolling wall along `path`, each of its points with the way the wall goes there, `high` at its
 /// crest and `deep` times as thick as [`CUT`], its lip reaching out `over` times as far. `run` moves the light in it.
 #[allow(clippy::too_many_arguments)]
-fn surge(path: &[Front], high: f64, deep: f64, over: f64, col: V3, run: f64, a: f64) -> Skin {
-    let t = tones(col);
+pub(super) fn surge(path: &[Front], high: f64, deep: f64, over: f64, t: &Tones, run: f64, a: f64) -> Skin {
     let looped = path.len() > 2 && path[0].0 == path[path.len() - 1].0;
     let n = path.len() - 1;
     let mut pts = Vec::with_capacity(path.len() * CUT.len());
@@ -661,235 +660,6 @@ fn surge(path: &[Front], high: f64, deep: f64, over: f64, col: V3, run: f64, a: 
     }
 }
 
-/// How high the wave stands.
-const WAVE_H: f64 = 135.0;
-
-/// Wave: a wall of sound rolls over the whole stage from the mover to the far edge; everyone in front of it slides 1.
-pub(super) fn wave(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64, t: f64) {
-    if !(-0.55..1.3).contains(&age) {
-        return;
-    }
-    let d = main_dir(p, s);
-    let across = d.dc == 0;
-    let side = scene.geo.side();
-    let sign = f64::from(if across { d.dr } else { d.dc });
-    let me = scene.at(s.from);
-    let (mine, end) = (if across { me.1 } else { me.0 }, if sign > 0.0 { side } else { 0.0 });
-    // how far along its way a point is, from the mover
-    let on = |q: (f64, f64)| ((if across { q.1 } else { q.0 }) - mine) * sign;
-    let far = (end - mine) * sign;
-    // as it strikes, its foot is at the first one it moves; going away from the camera it has just rolled over them, so
-    // it does not hide them
-    let hits = s.hits.iter().map(|h| on(scene.at(h.at)));
-    let away = across && sign < 0.0;
-    let meet = if s.hits.is_empty() {
-        0.5 * far
-    } else if away {
-        hits.fold(0.0, f64::max) + 70.0
-    } else {
-        hits.fold(f64::MAX, f64::min) - 72.0
-    }
-    .clamp(10.0, far.max(20.0));
-    let stop = if away { far - 26.0 } else { far + 30.0 };
-    let gone = if age < 0.0 {
-        lerp(74.0_f64.min(meet), meet, dmath::pow(seg(age, -0.55, 0.0), 1.3))
-    } else {
-        lerp(meet, stop, seg(age, 0.0, 0.42))
-    };
-    let point = |f: f64, side: f64| {
-        let q = mine + sign * f;
-        if across { (side, q) } else { (q, side) }
-    };
-    let way = if across { (0.0, sign) } else { (sign, 0.0) };
-    let ang = dmath::atan2(way.1, way.0);
-    // up out of the boards, and down over the edge
-    let rise = eo(seg(age, -0.55, -0.2)) * (1.0 - ei(seg(age, 0.36, 0.58)));
-    let high = WAVE_H
-        * rise
-        * match (across, away) {
-            (true, false) => 1.2,
-            (true, true) => 0.62,
-            _ => 1.0,
-        };
-
-    // the boards behind it: dark and wet with light
-    let dry = 1.0 - seg(age, 0.5, 1.3);
-    let quad = |f0: f64, f1: f64, a: f64, b: f64| [point(f0, a), point(f1, a), point(f1, b), point(f0, b)];
-    let tone = tones(col);
-    let shown = gone.min(far);
-    fx.floor()
-        .poly(&quad(0.0, shown, 0.0, side), mix(INK, col, 0.18), 0.42 * dry);
-    for i in 0..26u64 {
-        let at = side * (i as f64 + rnd(51, i)) / 26.0;
-        let (f1, long) = (shown * (0.35 + 0.65 * rnd(53, i)), 50.0 + 130.0 * rnd(57, i));
-        let w = 1.5 + 3.0 * rnd(59, i);
-        let c = if i % 3 == 0 { tone.light } else { col };
-        fx.light()
-            .poly(&quad((f1 - long).max(0.0), f1, at - w, at + w), c, 0.5 * dry * dry);
-    }
-    if rise <= 0.03 {
-        return;
-    }
-    // the light it throws before it
-    fx.light()
-        .poly(&quad(gone, (gone + 90.0).min(far), 0.0, side), col, 0.10 * rise);
-    fx.light()
-        .poly(&quad(gone, (gone + 45.0).min(far), 0.0, side), col, 0.16 * rise);
-    for i in 0..4 {
-        let at = point(gone + 60.0, side * (f64::from(i) + 0.5) / 4.0);
-        fx.lit(up(at, 110.0), col, 1.1 * rise, 120.0);
-    }
-
-    // the wall itself
-    let n = usize::from(scene.geo.n) * 10;
-    let path: Vec<_> = (0..=n)
-        .map(|i| {
-            let v = i as f64 / n as f64;
-            let bend = 9.0 * dmath::sin(v * 7.0 + 3.0 * t) + 4.0 * dmath::sin(v * 19.0 - 5.0 * t);
-            (point(gone + bend, lerp(-6.0, side + 6.0, v)), way)
-        })
-        .collect();
-    // (seen along its crest it shows all its back: narrower then)
-    let deep = rise.max(0.3)
-        * if away {
-            0.6
-        } else if across {
-            0.8
-        } else {
-            0.55
-        };
-    // (coming at the camera it shows its face, under a short lip)
-    let over = match (across, away) {
-        (true, false) => 0.34,
-        (true, true) => 0.45,
-        _ => 1.0,
-    };
-    let skin = surge(&path, high, deep, over, col, t, 1.0);
-    if across {
-        // (all of it is as near)
-        fx.air(
-            up(point(gone + if away { -40.0 } else { 0.0 }, side / 2.0), 0.0),
-            What::Skin(skin, 0, n),
-        );
-    } else {
-        file(fx, &skin, 3);
-        // its cut at the stage's front: the curl itself
-        let (f, last) = (path[n].0, side + 7.0);
-        let cut = |k: f64, j: usize| {
-            let (x, h) = CUT[j].0;
-            (f.0 + way.0 * x * deep * k, last, h * high * k)
-        };
-        let flat = |q: P3| (q.0, q.2);
-        let whole: Vec<(f64, f64)> = (0..CUT.len()).map(|j| flat(cut(1.0, j))).collect();
-        fx.air((f.0, last + 6.0, 0.5 * high), cut_face(&whole, last, &tone));
-    }
-
-    // what flies off its crest: spray, sparks and notes; dust before its foot
-    let lip = |i: u64| {
-        let v = (i as f64 + 0.5) / 14.0;
-        point(gone + 46.0 * deep, side * v)
-    };
-    for i in 0..14u64 {
-        let v = (t * 2.6 + rnd(61, i)).fract();
-        let q = lip(i);
-        let fly = (q.0 + way.0 * 70.0 * v, q.1 + way.1 * 70.0 * v);
-        let h = high * (0.95 + 0.35 * bump(v)) - 60.0 * v * v;
-        if i % 2 == 0 {
-            fx.puff(up(fly, h.max(4.0)), 24.0 * rise, tone.hot, 0.15 + 0.8 * v, 200 + i);
-        }
-        // the foam that boils on it
-        let face = across && !away;
-        for k in 0..if face { 1u64 } else { 2 } {
-            let r = |m: u64| rnd(700 + i * 2 + k + 31 * (t * 8.0) as u64, m);
-            let q = point(
-                gone + if face { 18.0 } else { (10.0 + 34.0 * r(1)) * deep },
-                side * (i as f64 + 0.5 * k as f64 + 0.5 * r(2)) / 14.0,
-            );
-            let h = high * if face { 0.70 + 0.12 * r(3) } else { 0.80 + 0.16 * r(3) };
-            fx.puff(
-                up((q.0, q.1 + 4.0), h),
-                (15.0 + 15.0 * r(4)) * rise,
-                tone.hot,
-                0.1 + 0.25 * r(5),
-                720 + i * 2 + k,
-            );
-        }
-        for k in 0..2u64 {
-            let r = |m: u64| rnd(300 + i * 7 + k, m);
-            let v = (t * (2.0 + r(1)) + r(2)).fract();
-            let g = (
-                q.0 + way.0 * 120.0 * v + 30.0 * (r(3) - 0.5),
-                q.1 + way.1 * 120.0 * v + 30.0 * (r(4) - 0.5),
-            );
-            let h = high * (0.9 + 0.8 * r(5) * v) - 150.0 * v * v;
-            let mut drop = Tool::new(Place::facing(up(g, h.max(3.0)), 0.0));
-            drop.dot(
-                (0.0, 0.0),
-                (2.0 + 3.5 * r(6)) * (1.0 - 0.6 * v) * rise,
-                if k == 0 { tone.hot } else { tone.light },
-            )
-            .hot();
-            fx.tool(drop);
-        }
-        if i % 3 == 1 {
-            let bob = 16.0 * dmath::sin(t * 9.0 + i as f64);
-            let q = (q.0 - way.0 * 30.0, q.1 - way.1 * 30.0);
-            fx.note(
-                up(q, high + 26.0 + bob),
-                19.0 * rise,
-                if i % 2 == 0 { WHITE } else { tone.light },
-                0.3 * dmath::sin(t * 6.0 + i as f64),
-            );
-        }
-        let foot = (t * 3.0 + rnd(67, i)).fract();
-        let q = point(gone + 40.0 + 34.0 * foot, side * (i as f64 + 0.5) / 14.0);
-        fx.puff(up(q, 8.0), 21.0 * rise, DUST, 0.1 + 0.85 * foot, 400 + i);
-        if i % 2 == 0 {
-            fx.glow(
-                up(point(gone, side * (i as f64 + 0.5) / 14.0), high),
-                80.0,
-                col,
-                0.16 * rise,
-            );
-        }
-    }
-    // it breaks at the edge
-    if age > 0.34 {
-        for i in 0..7u64 {
-            let q = up(
-                point(far - if away { 20.0 } else { 0.0 }, side * (i as f64 + 0.5) / 7.0),
-                40.0,
-            );
-            let back = if away { ang + dmath::PI } else { ang };
-            fx.embers(q, back, age - 0.34, 0.6, 6, 380.0, tone.light, 500 + i);
-            fx.puff(q, 46.0, mix(DUST, col, 0.35), seg(age, 0.34, 0.9), 520 + i);
-        }
-    }
-}
-
-/// The open end of the wave at the stage's front: the cut `whole` at floor `y`, its shade deep in the curl.
-fn cut_face(whole: &[(f64, f64)], y: f64, t: &Tones) -> What {
-    use super::air::{Finish, Form, Part};
-    let mid = whole.iter().fold((0.0, 0.0), |s, p| {
-        (s.0 + p.0 / whole.len() as f64, s.1 + p.1 / whole.len() as f64)
-    });
-    let part = |k: f64, col: V3, finish: Finish| Part {
-        form: Form::Poly(
-            whole
-                .iter()
-                .map(|p| (lerp(mid.0, p.0, k), y, (lerp(mid.1 * 0.8, p.1, k)).max(0.5)))
-                .collect(),
-        ),
-        col,
-        finish,
-    };
-    What::Body(vec![
-        part(1.0, t.col, Finish::Plain),
-        part(0.72, t.shade, Finish::Plain),
-        part(0.45, t.deep, Finish::Plain),
-    ])
-}
-
 // ---- the shock through every enemy
 
 /// Every enemy: one great shock out of the mover over the whole stage, and a column of light up under each one it sends.
@@ -938,7 +708,7 @@ pub(super) fn every(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, first: boo
             62.0 * grown * (0.35 + 0.65 * left),
             0.42 * grown,
             0.6,
-            col,
+            &tones(col),
             t,
             (1.6 * left).min(1.0),
         );
@@ -1168,7 +938,7 @@ mod tests {
                 (polar((350.0, 350.0), an, 200.0), (dmath::cos(an), dmath::sin(an)))
             })
             .collect();
-        let skin = surge(&path, 60.0, 0.4, 0.6, [90.0, 120.0, 250.0], 3.7, 1.0);
+        let skin = surge(&path, 60.0, 0.4, 0.6, &tones([90.0, 120.0, 250.0]), 3.7, 1.0);
         let n = CUT.len();
         assert_eq!(skin.pts.len(), 21 * n);
         assert_eq!(skin.cols.len(), 20 * (n - 1));

@@ -44,6 +44,7 @@ pub mod show;
 mod skin;
 pub mod specials;
 mod sweeps;
+mod waves;
 
 use std::borrow::Cow;
 use std::fmt;

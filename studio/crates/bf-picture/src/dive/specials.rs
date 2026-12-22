@@ -1,6 +1,6 @@
 //! Each special form's own picture (design 5.8 and Appendix B; the kit's `powers11` and `over11`), in the fighter's
-//! colour: several pushes, the big ring, the line, the wave, every enemy and the chain, and what every special
-//! gathers first, are in [`super::sweeps`]; a swarm is three comets homing in; a drop falls from the sky onto its
+//! colour: several pushes, the big ring, the line, every enemy and the chain, and what every special gathers first, are
+//! in [`super::sweeps`]; the waves, each by its name, in [`super::waves`]; a swarm is three comets homing in; a drop falls from the sky onto its
 //! marked square; a giant gathers and blasts; a big fan is five blasts in a half circle; a
 //! sticky a glowing orb; a guard a bubble bursting on; a freeze an ice beam; a wall its pillars of light; and each
 //! trick its own (the leap's trail, the rewind's clock, the lights going out, the tiny push that nothing stops, the
@@ -15,6 +15,7 @@ use super::fx::{Fx, seg};
 use super::powers::{Fired, Play, Scene};
 use super::shapes::draw_strike;
 use super::sweeps::{self, GATHER};
+use super::waves;
 
 /// Draws the special `sp` fired in the play `p` at `t`. Every lead-in before a strike starts no earlier than the
 /// mover came onto the square it strikes from ([`Strike::age`]).
@@ -53,7 +54,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
         Form::Wave => {
             // (whom it reaches later the same wave carries off)
             for s in p.strikes.iter().take(1) {
-                sweeps::wave(fx, scene, p, s, big, s.age(t, 0.55), t);
+                waves::wave(fx, scene, p, s, sp.name, big, s.age(t, 0.55), t);
             }
         }
         Form::EveryEnemy => {

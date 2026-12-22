@@ -382,6 +382,8 @@ pub struct Fired {
     pub level: Level,
     /// An IDENTITY CRISIS: the special it copied (or its own push twice), drawn with the mirror's shimmer first.
     pub copy: bool,
+    /// The name of the special drawn: a copy's is that of the one it copied (its own push twice: none).
+    pub name: &'static str,
 }
 
 /// The special the turn `m.turns[i]` fired as it played, and the fighter whose power its own move used. IDENTITY
@@ -398,7 +400,7 @@ pub(super) fn fired(m: &Match, i: usize) -> Option<(Fired, usize)> {
         let k = kit(&m.fighters.get(f)?.name)?;
         k.specials.iter().find(|s| s.name == name)
     };
-    let own = special(who, name).map_or(Own::None, |s| s.own);
+    let (own, name) = special(who, name).map_or((Own::None, ""), |s| (s.own, s.name));
     let level = *level;
     if own != Own::CopyLast {
         return Some((
@@ -407,6 +409,7 @@ pub(super) fn fired(m: &Match, i: usize) -> Option<(Fired, usize)> {
                 own,
                 level,
                 copy: false,
+                name,
             },
             who,
         ));
@@ -425,6 +428,7 @@ pub(super) fn fired(m: &Match, i: usize) -> Option<(Fired, usize)> {
                 own: s.own,
                 level,
                 copy: true,
+                name: s.name,
             },
             f,
         ),
@@ -434,6 +438,7 @@ pub(super) fn fired(m: &Match, i: usize) -> Option<(Fired, usize)> {
                 own: Own::None,
                 level,
                 copy: true,
+                name: "",
             },
             who,
         ),
