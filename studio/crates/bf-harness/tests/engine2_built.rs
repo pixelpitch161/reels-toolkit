@@ -25,10 +25,10 @@
 //! - MARIMBA on the struck-body engine (Mc, the marimba round 2, 2026-12-02): the riff of the bars and drums round
 //!   (`tests/reference/struck_riffs.txt`, the sketch's own, code Ma1: the riff Aedan picked Ma1 on) keeps the octave
 //!   bands the round's Mc build gave it within 2 dB.
-//! - OPHICLEIDE, BARITONE HORN and BASS TRUMPET on the brass engine, BASS SAX, ENGLISH HORN, SUB-CONTRABASS SAX,
-//!   SOPRILLO SAX and CONTRA-ALTO CLARINET on the reed engine, BASS FLUTE on the flute engine (Op1, Bh1, Bx1, stage 6f,
-//!   and Eh1, Sx1, So1, Bt1, Ca1 and Bf1, built without a listening round, for Aedan to pick by ear): each plays its
-//!   pick, in tune across its fighter's
+//! - OPHICLEIDE, BARITONE HORN, BASS TRUMPET and CIMBASSO on the brass engine, BASS SAX, ENGLISH HORN, SUB-CONTRABASS
+//!   SAX, SOPRILLO SAX and CONTRA-ALTO CLARINET on the reed engine, BASS FLUTE on the flute engine (Op1, Bh1, Bx1,
+//!   stage 6f, and Eh1, Sx1, So1, Bt1, Ci1, Ca1 and Bf1, built without a listening round, for Aedan to pick by ear):
+//!   each plays its pick, in tune across its fighter's
 //!   register, and every technique its instrument has sounds and changes the note.
 //! - VOICE on the sung engine (Vo1, the Voice's build of 2026-12-18, built without a listening round, for Aedan to
 //!   judge by ear): it sings its plain note in tune across its fighter's register (within its own wander), every
@@ -934,7 +934,7 @@ fn repeats_differ_and_the_same_note_is_the_same() {
 }
 
 /// The stage 6f fighters: the pick's code, the fighter, its register (the roster's).
-const NEW: [(&str, &str, (i32, i32)); 9] = [
+const NEW: [(&str, &str, (i32, i32)); 10] = [
     ("Op1", "OPHICLEIDE", (36, 67)),
     ("Bh1", "BARITONE HORN", (43, 70)),
     ("Bx1", "BASS SAX", (32, 58)),
@@ -943,6 +943,7 @@ const NEW: [(&str, &str, (i32, i32)); 9] = [
     ("So1", "SOPRILLO SAX", (68, 94)),
     ("Bt1", "BASS TRUMPET", (40, 70)),
     ("Ca1", "CONTRA-ALTO CLARINET", (30, 64)),
+    ("Ci1", "CIMBASSO", (29, 65)),
     ("Bf1", "BASS FLUTE", (48, 79)),
 ];
 
@@ -1153,7 +1154,7 @@ fn asks(code: &str, base: &Play) -> Vec<(&'static str, Play)> {
         v.retain(|(what, _)| *what != "no vibrato");
     }
     match code {
-        "Op1" | "Bh1" | "Bt1" => {
+        "Op1" | "Bh1" | "Bt1" | "Ci1" => {
             v.push(("half valve (a half-opened key)", tech(Technique::HalfValve)));
             v.push((
                 "glide",
@@ -1195,7 +1196,7 @@ fn asks(code: &str, base: &Play) -> Vec<(&'static str, Play)> {
         v.push(("3rd harmonic", tech(Technique::Harmonic(3))));
         v.retain(|(what, _)| *what != "harmonic");
     }
-    if matches!(code, "Bh1" | "Bt1") {
+    if matches!(code, "Bh1" | "Bt1" | "Ci1") {
         for (what, m) in [
             ("straight mute", Mute::Straight),
             ("cup mute", Mute::Cup),
@@ -1227,9 +1228,14 @@ fn every_technique_of_the_new_fighters_sounds_and_changes_the_note() {
             assert!(rms(&diff) > 0.02 * level, "{name} {what}: the same as the plain note");
         }
         // a natural note asked for (another than the player's own for the pitch: the ophicleide's C4 on its 3rd
-        // with five keys open, not the whole tube's 4th; the baritone's A flat on its 5th with all three valves)
+        // with five keys open, not the whole tube's 4th; the baritone's A flat on its 5th with all three valves; the
+        // cimbasso's on its 6th, where its player takes the 5th)
         if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1" | "Ca1" | "Bf1") {
-            let (m, n) = if code == "Op1" { (60.0, 3) } else { (56.0, 5) };
+            let (m, n) = match code {
+                "Op1" => (60.0, 3),
+                "Ci1" => (56.0, 6),
+                _ => (56.0, 5),
+            };
             let own = engine2::play(inst, &Play::plain(m, 0.6, 0.7), 1.0, 0);
             let asked = Play {
                 technique: Technique::Harmonic(n),

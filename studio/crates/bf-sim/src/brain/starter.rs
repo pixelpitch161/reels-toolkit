@@ -253,7 +253,7 @@ pub const DEAD_AIR_CHARGE: Charge = Charge {
 pub const FOLLOW_PACE: f64 = 1.8;
 
 /// The starter rows, in roster order.
-pub const ROWS: [Starter; 54] = [
+pub const ROWS: [Starter; 55] = [
     keep("PIANO", Heavy, 1.0, 0.0, 2.8),
     hunt("DRUMS", Middle, 1.0, 0.0, 1.3, Cost::None),
     circle("VIOLIN", Light, 1.0, 1.9),
@@ -314,6 +314,8 @@ pub const ROWS: [Starter; 54] = [
     circle(super::recorder::NAME, Middle, 1.0, 2.5),
     // a rework fighter from the start: its footwork is its own (`super::contralto::want`), this row only its class
     circle(super::contralto::NAME, Middle, 1.0, 2.45),
+    // a rework fighter from the start: its footwork is its own (`super::cimbasso::want`), this row only its class
+    circle(super::cimbasso::NAME, Heavy, 1.0, 2.7),
     // a rework fighter from the start: its footwork is its own (`super::bflute::want`), this row only its class
     circle(super::bflute::NAME, Middle, 1.0, 2.5),
     Starter {
@@ -431,6 +433,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
         return w;
     }
     if let Some(w) = super::btrumpet::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::cimbasso::want(f, k, &v) {
         return w;
     }
     if let Some(w) = super::soprillo::want(f, k, &v) {

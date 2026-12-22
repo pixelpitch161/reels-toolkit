@@ -826,6 +826,74 @@ pub fn contra_alto_clarinet(base: &mut RgbF) {
     });
 }
 
+/// CIMBASSO: a street of painted house fronts, row over row, each with its gable and its small windows, and in every other one
+/// the big window lit, with a ball standing in it.
+pub fn cimbasso(base: &mut RgbF) {
+    const W: f64 = 78.0;
+    const H: f64 = 104.0;
+    shade(base, |x, y, _| {
+        let row = (y / H).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { W / 2.0 };
+        let col = ((x + ox) / W).floor();
+        let kind = (col as i64 * 2 + row as i64 * 3).rem_euclid(3);
+        // from the middle of the house, up from its foot
+        let (a, v) = ((((x + ox) / W).fract() - 0.5) * W, H - (y / H).fract() * H - 6.0);
+        let (half, wall) = (32.0, [58.0, 66.0, 52.0][kind as usize]);
+        if v < 0.0 {
+            return (0.8, 0.0);
+        }
+        let roof = match kind {
+            // a gable, a stepped gable, a saloon's false front
+            0 => wall + 30.0 - a.abs() * 0.82,
+            1 => wall + 28.0 - (a.abs() / 8.0).floor() * 7.0,
+            _ => wall + if a.abs() < 17.0 { 26.0 } else { 17.0 },
+        };
+        let over = if v > wall { half + 3.0 } else { half };
+        if a.abs() > over || v > roof {
+            return (0.8, 0.0);
+        }
+        if a.abs() > over - 2.0 || v > roof - 2.6 || (v - wall).abs() < 1.3 {
+            return (1.0, 0.24);
+        }
+        if v > wall {
+            // tiles
+            let r = (v / 6.0).floor();
+            let t = (a / 9.0 + if r as i64 % 2 == 0 { 0.0 } else { 0.5 }).rem_euclid(1.0);
+            return if (v / 6.0).fract() < 0.2 || t < 0.12 {
+                (0.8, 0.0)
+            } else {
+                (1.0, 0.05)
+            };
+        }
+        // the big window, with a ball in it in every other house
+        let (wa, wv) = (a, v - 31.0);
+        if wa.abs() < 17.0 && wv.abs() < 17.0 {
+            if wa.abs() > 14.6 || wv.abs() > 14.6 {
+                return (1.0, 0.34);
+            }
+            if (col as i64 + row as i64).rem_euclid(2) == 0 {
+                let r = dmath::hypot(wa, wv + 4.0);
+                if r < 9.6 {
+                    let glint = dmath::hypot(wa + 3.4, wv + 0.6) < 2.2;
+                    return if r > 8.0 || glint { (1.0, 0.4) } else { (1.0, 0.24) };
+                }
+                return (1.0, 0.15);
+            }
+            return if wa.abs() < 1.1 || wv.abs() < 1.1 {
+                (1.0, 0.24)
+            } else {
+                (0.7, 0.0)
+            };
+        }
+        // boards
+        if (v / 7.0).fract() < 0.14 {
+            (0.88, 0.0)
+        } else {
+            (1.0, 0.02)
+        }
+    });
+}
+
 /// BASS FLUTE: rain slanting down the whole panel, and one big umbrella seen from above keeping a round patch of it
 /// dry: eight panels in turn light and dark, scalloped between their ribs, a small bright cap in the middle.
 pub fn bass_flute(base: &mut RgbF) {

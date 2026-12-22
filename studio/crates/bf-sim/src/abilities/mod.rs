@@ -110,6 +110,7 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::recorder::taken(fight, k, ab)
         || crate::brain::recorder::holds(fight, 1 - k)
         || crate::brain::contralto::taken(fight, k, ab)
+        || crate::brain::cimbasso::taken(fight, k, ab)
         || crate::brain::bflute::taken(fight, k, ab)
         || crate::brain::bflute::hushes(fight, k)
         || match ab.kind {
@@ -188,6 +189,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::voice::fire(fight, k, ab)
         || crate::brain::recorder::fire(fight, k, ab)
         || crate::brain::contralto::fire(fight, k, ab)
+        || crate::brain::cimbasso::fire(fight, k, ab)
         || crate::brain::bflute::fire(fight, k, ab)
     {
         return;
@@ -360,6 +362,9 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         // CONTRA-ALTO CLARINET's (Studio kinds): `brain::contralto::fire` above took them for the paperclip itself, and
         // its stamp, its magnet and its shredder are its own, so a fighter that copies one gets nothing
         AbilityKind::TakeANumber | AbilityKind::Magnet | AbilityKind::Shredder => {}
+        // CIMBASSO's (Studio kinds): `brain::cimbasso::fire` above took them for the Cimbasso itself, and its scenery
+        // is its own, so a fighter that copies one gets nothing
+        AbilityKind::MindGlass | AbilityKind::WrongDoor | AbilityKind::FullHouse => {}
         // BASS FLUTE's (Studio kinds): `brain::bflute::fire` above took them for the flute itself, and its cloud, its
         // canopy and its crowd are its own, so a fighter that copies one gets nothing
         AbilityKind::PrivateCloud | AbilityKind::UpAndAway | AbilityKind::OneDrop => {}
