@@ -55,10 +55,12 @@ pub mod hot_pipes;
 pub mod inversion;
 pub mod joke;
 pub mod lash;
+pub mod last_laugh;
 pub mod lights_out;
 pub mod magnet;
 pub mod melody;
 pub mod mind_glass;
+pub mod monument;
 pub mod mountain;
 pub mod multiball;
 pub mod musical_chairs;
@@ -120,6 +122,7 @@ pub mod water_key;
 pub mod whip;
 pub mod word_steps;
 pub mod world;
+pub mod wreath;
 pub mod wrong_door;
 pub mod years;
 
@@ -370,6 +373,12 @@ pub enum AbilityKind {
     DooWop,
     /// `word_steps`: VOICE's WORD STEPS (a Studio kind).
     WordSteps,
+    /// `wreath`: BASS TROMBONE's CONDOLENCES. (a Studio kind).
+    Wreath,
+    /// `monument`: BASS TROMBONE's MIND THE STEP. (a Studio kind).
+    Monument,
+    /// `last_laugh`: BASS TROMBONE's LAST LAUGH! (a Studio kind).
+    LastLaugh,
     /// `earthquake`: VOICE's MIC DROP (a Studio kind).
     Earthquake,
     /// `stuck_loop`: BASS RECORDER's STUCK ON REPEAT (a Studio kind).
@@ -606,6 +615,12 @@ pub enum AbilitySettings {
     DooWop(doo_wop::DooWopCfg),
     /// Kind `word_steps`.
     WordSteps(word_steps::WordStepsCfg),
+    /// Kind `wreath`.
+    Wreath(wreath::WreathCfg),
+    /// Kind `monument`.
+    Monument(monument::MonumentCfg),
+    /// Kind `last_laugh`.
+    LastLaugh(last_laugh::LastLaughCfg),
     /// Kind `earthquake`.
     Earthquake(earthquake::EarthquakeCfg),
     /// Kind `stuck_loop`.
@@ -748,6 +763,9 @@ impl AbilityKind {
             AbilityKind::NotAEuphonium => "not_a_euphonium",
             AbilityKind::DooWop => "doo_wop",
             AbilityKind::WordSteps => "word_steps",
+            AbilityKind::Wreath => "wreath",
+            AbilityKind::Monument => "monument",
+            AbilityKind::LastLaugh => "last_laugh",
             AbilityKind::Earthquake => "earthquake",
             AbilityKind::StuckLoop => "stuck_loop",
             AbilityKind::BadEdit => "bad_edit",
@@ -874,6 +892,9 @@ impl AbilityKind {
             "not_a_euphonium" if not_a_euphonium::PORTED => AbilityKind::NotAEuphonium,
             "doo_wop" if doo_wop::PORTED => AbilityKind::DooWop,
             "word_steps" if word_steps::PORTED => AbilityKind::WordSteps,
+            "wreath" if wreath::PORTED => AbilityKind::Wreath,
+            "monument" if monument::PORTED => AbilityKind::Monument,
+            "last_laugh" if last_laugh::PORTED => AbilityKind::LastLaugh,
             "earthquake" if earthquake::PORTED => AbilityKind::Earthquake,
             "stuck_loop" if stuck_loop::PORTED => AbilityKind::StuckLoop,
             "bad_edit" if bad_edit::PORTED => AbilityKind::BadEdit,
@@ -999,6 +1020,9 @@ impl AbilityKind {
             AbilityKind::NotAEuphonium => not_a_euphonium::REQUIRED,
             AbilityKind::DooWop => doo_wop::REQUIRED,
             AbilityKind::WordSteps => word_steps::REQUIRED,
+            AbilityKind::Wreath => wreath::REQUIRED,
+            AbilityKind::Monument => monument::REQUIRED,
+            AbilityKind::LastLaugh => last_laugh::REQUIRED,
             AbilityKind::Earthquake => earthquake::REQUIRED,
             AbilityKind::StuckLoop => stuck_loop::REQUIRED,
             AbilityKind::BadEdit => bad_edit::REQUIRED,
@@ -1126,6 +1150,9 @@ impl AbilityKind {
             AbilityKind::NotAEuphonium => not_a_euphonium::ALLOWED,
             AbilityKind::DooWop => doo_wop::ALLOWED,
             AbilityKind::WordSteps => word_steps::ALLOWED,
+            AbilityKind::Wreath => wreath::ALLOWED,
+            AbilityKind::Monument => monument::ALLOWED,
+            AbilityKind::LastLaugh => last_laugh::ALLOWED,
             AbilityKind::Earthquake => earthquake::ALLOWED,
             AbilityKind::StuckLoop => stuck_loop::ALLOWED,
             AbilityKind::BadEdit => bad_edit::ALLOWED,
@@ -1259,6 +1286,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::NotAEuphonium => AbilitySettings::NotAEuphonium(not_a_euphonium::parse(e, prefix, ab)?),
         AbilityKind::DooWop => AbilitySettings::DooWop(doo_wop::parse(e, prefix, ab)?),
         AbilityKind::WordSteps => AbilitySettings::WordSteps(word_steps::parse(e, prefix, ab)?),
+        AbilityKind::Wreath => AbilitySettings::Wreath(wreath::parse(e, prefix, ab)?),
+        AbilityKind::Monument => AbilitySettings::Monument(monument::parse(e, prefix, ab)?),
+        AbilityKind::LastLaugh => AbilitySettings::LastLaugh(last_laugh::parse(e, prefix, ab)?),
         AbilityKind::Earthquake => AbilitySettings::Earthquake(earthquake::parse(e, prefix, ab)?),
         AbilityKind::StuckLoop => AbilitySettings::StuckLoop(stuck_loop::parse(e, prefix, ab)?),
         AbilityKind::BadEdit => AbilitySettings::BadEdit(bad_edit::parse(e, prefix, ab)?),
@@ -1385,6 +1415,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::NotAEuphonium => not_a_euphonium::check(e, prefix, ab),
         AbilityKind::DooWop => doo_wop::check(e, prefix, ab),
         AbilityKind::WordSteps => word_steps::check(e, prefix, ab),
+        AbilityKind::Wreath => wreath::check(e, prefix, ab),
+        AbilityKind::Monument => monument::check(e, prefix, ab),
+        AbilityKind::LastLaugh => last_laugh::check(e, prefix, ab),
         AbilityKind::Earthquake => earthquake::check(e, prefix, ab),
         AbilityKind::StuckLoop => stuck_loop::check(e, prefix, ab),
         AbilityKind::BadEdit => bad_edit::check(e, prefix, ab),

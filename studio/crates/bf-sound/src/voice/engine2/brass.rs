@@ -1,6 +1,7 @@
 //! Brass: the trumpet, the cornet, the flugelhorn, the horn, the mellophone, the trombone, the euphonium, the tuba
 //! and the sousaphone (`docs/studio/voice-engine-2-instruments.md`; the sketch `br.rs` and `winds.py`, Aedan's picks
-//! Tp1, Co1, Fh1, Hn1, Me1, Tb1, Eu1, Tu1 and Su1).
+//! Tp1, Co1, Fh1, Hn1, Me1, Tb1, Eu1, Tu1 and Su1); and the ones built on it since: the ophicleide, the baritone horn,
+//! the bass trumpet and the bass trombone (Op1, Bh1, Bt1, Bn1).
 //!
 //! The player's lips are a valve: a mass on a spring that the mouth's pressure squeezes shut (inward striking, which
 //! plays in tune and speaks quickly where the outward-striking model did not), letting puffs of air into the horn.
@@ -660,8 +661,59 @@ impl BrassParts {
         top: 67.0,
         ..TRUMPET
     };
+
+    /// Bn1, the bass trombone in B flat with its two valves (the 51st fighter's, Dec 2026): the tenor trombone's length
+    /// of tube (their fundamentals are the same B flat), a wider bore (14.3 mm against 13.9), the biggest mouthpiece and
+    /// bell of the family, and two valves (F and G flat, both together D) beside the slide, so every note is there down
+    /// to the pedals, where the tenor has a gap. The deep cup rings lower and the wide lips are heavier, so it is
+    /// slower to speak and darker, the fundamental some 4 dB stronger in it; but the slide and the two valves' coils
+    /// are one long cylinder, and the player has a great deal of breath to give, so pushed hard it steepens into the
+    /// blare: soft it is the darkest of the trombones, loud it rattles like the tenor. A narrow, slow vibrato on long
+    /// notes. It takes the straight, cup, harmon, plunger and practice mutes; no hand in the bell, so a stopped note
+    /// is an open one.
+    pub const BN1: BrassParts = BrassParts {
+        name: "Bn1",
+        m0: 34.0,
+        valves: 11,
+        minpart: 1,
+        maxpart: 12,
+        nmodes: 16,
+        r1: 0.74,
+        w1: 0.34,
+        zc: 2.2e6,
+        zp: 22e6,
+        fmp: 360.0,
+        sig: 1.3,
+        fc: 560.0,
+        q0: 28.0,
+        qlo: 15.0,
+        mu: 2.7,
+        lw: 0.015,
+        lcyl: 2.9,
+        bell_fc: 420.0,
+        bell2: 0.42,
+        bell_lp: 6200.0,
+        fref: 175.0,
+        pmin: 750.0,
+        pmax: 9500.0,
+        att: 0.006,
+        over: 0.3,
+        vib_cents: 5.0,
+        vib_hz: 5.0,
+        vib_wait: 0.35,
+        amin: -0.3,
+        nalpha: 7,
+        wsettle: 0.5,
+        mute_ok: 0x07F,
+        mutes: super::brass_tune::BN1_MUTES,
+        full: super::brass_tune::BN1_FULL,
+        gain: super::brass_tune::BN1_GAIN,
+        table: super::brass_tune::BN1,
+        top: 70.0,
+        ..TRUMPET
+    };
     /// Every pick, for the table maker and the tests.
-    pub const PICKS: [BrassParts; 13] = [
+    pub const PICKS: [BrassParts; 14] = [
         BrassParts::TP1,
         BrassParts::CO1,
         BrassParts::FH1,
@@ -675,6 +727,7 @@ impl BrassParts {
         BrassParts::BH1,
         BrassParts::BT1,
         BrassParts::CI1,
+        BrassParts::BN1,
     ];
 
     /// What a lowering costs the player: the valves pressed, or on a keyed horn the keys moved from the whole tube
@@ -2995,6 +3048,7 @@ pub(super) mod tests {
         for (name, a, b) in [
             ("Tp1", 67.0, 69.0),
             ("Tb1", 53.0, 58.0),
+            ("Bn1", 46.0, 41.0),
             ("Tu1", 36.0, 40.0),
             ("Tp1", 67.0, 67.0),
         ] {
@@ -3057,6 +3111,14 @@ pub(super) mod tests {
                     ..Play::plain(34.0, 0.8, 1.0)
                 },
             ),
+            (
+                "Bn1",
+                Play {
+                    accent: 1.0,
+                    ..Play::plain(34.0, 0.8, 1.0)
+                },
+            ),
+            ("Bn1", Play::plain(29.0, 0.8, 1.0)),
             ("Tu1", Play::plain(24.0, 0.8, 1.0)),
             (
                 "Su1",
@@ -3274,6 +3336,68 @@ pub(super) mod tests {
             let (tb, bt) = (up("Tb1"), up("Bt1"));
             assert!(bt > tb + 1.0, "{m}: Tb1 {tb:.1}, Bt1 {bt:.1} dB");
         }
+    }
+
+    /// The bass trombone (Bn1) sits on its notes from its pedal B flat to the top of its fighter's register, held
+    /// (vibrato off), with no gap between the pedals and the low E, where the tenor's one valve leaves one.
+    #[test]
+    fn the_bass_trombone_plays_in_tune_down_to_its_pedals() {
+        let p = pick("Bn1");
+        for m in [
+            31.0, 34.0, 35.0, 36.0, 37.0, 38.0, 39.0, 40.0, 43.0, 46.0, 50.0, 53.0, 58.0, 62.0, 65.0,
+        ] {
+            let x = render(&p, &still(m, 1.0, 0.7), 0, FS);
+            let c = pitch(&x, hz(m), 0.4, 0.9, FS);
+            assert!(c.abs() < 3.0, "Bn1 {m}: {c:.2} cents");
+        }
+        // (the tenor's ear finds no clean note there)
+        let t = tune_plain(&pick("Tb1"), 36.0, 0.7, FS);
+        assert!(t.1 >= 1.0, "{t:?}");
+    }
+
+    /// The bass trombone is not a big tenor: on the same notes its upper harmonics (6th to 12th) stand lower against
+    /// the fundamental, and it speaks later (its level reaches nine tenths of the held one later); but pushed from
+    /// soft to loud it turns to brass by as much as the tenor does.
+    #[test]
+    fn the_bass_trombone_is_darker_and_slower_than_the_trombone_and_blares() {
+        let up = |x: &[f64], m: f64| upper(x, hz(m), 6, 12, 0.3, 0.7, FS);
+        // the energy over 1.5 kHz against the whole, dB
+        let edge = |x: &[f64]| {
+            let s = seg(x, 0.3, 0.7, FS);
+            let mut h = s.to_vec();
+            hp1(&mut h, 1500.0, FS);
+            hp1(&mut h, 1500.0, FS);
+            db(&h, 0.0, 1.0, FS) - db(s, 0.0, 1.0, FS)
+        };
+        let speaks = |x: &[f64]| {
+            let held = db(x, 0.3, 0.7, FS);
+            (0..300)
+                .map(|i| f64::from(i) * 0.001)
+                .find(|t| db(x, *t, t + 0.01, FS) > held - 0.92)
+                .unwrap_or(0.3)
+        };
+        let (mut later, mut blare) = (0.0, [0.0, 0.0]);
+        for m in [41.0, 46.0, 53.0, 58.0] {
+            let of = |name: &str, v: f64| render(&pick(name), &still(m, 0.8, v), 0, FS);
+            let (tb, bn) = (of("Tb1", 0.7), of("Bn1", 0.7));
+            assert!(
+                up(&bn, m) < up(&tb, m) - 3.0,
+                "{m}: Tb1 {:.1}, Bn1 {:.1} dB",
+                up(&tb, m),
+                up(&bn, m)
+            );
+            later += (speaks(&bn) - speaks(&tb)) / 4.0;
+            for (b, name) in blare.iter_mut().zip(["Tb1", "Bn1"]) {
+                *b += (edge(&of(name, 1.0)) - edge(&of(name, 0.35))) / 4.0;
+            }
+        }
+        assert!(later > 0.003, "it speaks {:.1} ms later", later * 1000.0);
+        assert!(
+            blare[1] > blare[0] && blare[1] > 4.0,
+            "Tb1 {:.1}, Bn1 {:.1} dB",
+            blare[0],
+            blare[1]
+        );
     }
 
     /// The baritone is not a euphonium: on the same notes its upper harmonics (6th to 12th) stand higher against

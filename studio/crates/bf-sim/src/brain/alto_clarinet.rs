@@ -1,4 +1,4 @@
-//! ALTO CLARINET, the 55th fighter (Dec 22, 2026): MUSICAL CHAIRS. A player's place in a band is its "chair", and the
+//! ALTO CLARINET, the 56th fighter (Dec 22, 2026): MUSICAL CHAIRS. A player's place in a band is its "chair", and the
 //! wind bands of the 1940s debated taking the alto clarinet's away, so it brought its own.
 //!
 //! Its standard attack is **take a seat**: on the beat it hits the enemy with a chair (WHACK: a swing when they are

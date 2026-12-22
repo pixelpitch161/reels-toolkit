@@ -1,4 +1,4 @@
-# The Alto Clarinet, the 55th fighter: MUSICAL CHAIRS
+# The Alto Clarinet, the 56th fighter: MUSICAL CHAIRS
 
 Asked for by Aedan on 2026-12-22 (one thread per new fighter; the brainstorm is the thread's own, with subagents; build
 everything up to the merge, merge only on his okay). Four designers brought 79 themes and 12 worked-out kits and voted

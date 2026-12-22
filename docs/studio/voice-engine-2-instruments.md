@@ -718,6 +718,7 @@ tuned over the part heard): they play as heard.
 | Op1 | OPHICLEIDE | bass ophicleide in C: a keyed bugle, a wide cone on a deep cup, big holes under keys (stage 6f) | veiled, a little rough and vocal, uneven from key to key |
 | Bh1 | BARITONE HORN | British three-valve baritone in B flat: narrower, mostly cylindrical bore, a smaller bell (stage 6f) | brighter and lighter than the euphonium, short of the trombone |
 | Ci1 | CIMBASSO | modern cimbasso in F, a contrabass trombone on five valves: a long wide cylinder, a trombone's bell facing the listener, a tuba-size mouthpiece (built without a round) | dark but focused, brassy early, a metal edge on the loud low notes; between the tuba and the trombone |
+| Bn1 | BASS TROMBONE | B flat bass trombone, two valves beside the slide: the tenor's length of tube, a 14.3 mm bore, the biggest bell and mouthpiece (2026-12-22, built without a listening round) | darker, broader and slower to speak than the trombone; a rattling blare when pushed |
 
 ### How it is played
 
@@ -756,6 +757,15 @@ natural notes and repeated tonguing are the composition system's, made of single
   soft limiter). On the same notes the mean of its spectrum lies between the trombone's and the tuba's at every
   strength (at F2 and strength 0.7: 1050 Hz, the trombone 1460, the tuba 580). Its ear 17-77, its reliable top 67; its
   mutes sit as far under the open horn as the trombone's.
+- BASS TROMBONE (Bn1, 2026-12-22) is built the same way next to the trombone: the same tube, a wider bore (its
+  impedance and the bell's cutoff lower), a deeper, bigger cup (its ring at 360 Hz against 420), heavier and wider lips,
+  and a longer cylinder with more breath behind it, for the blare. Measured on nine notes both trombones have, F 2 to D 4,
+  soft, middling, loud and flat out: its energy centres on 382, 391, 462 and 540 Hz (Tb1 490, 506, 578, 678; Bt1 508,
+  520, 614, 752; Eu1 482 to 565; Tu1 254 to 266); its fundamental stands 4 dB higher in the note than Tb1's; it takes 18
+  to 22 ms to reach its level (Tb1 13 to 16). From soft to flat out the part over 1.5 kHz grows as Tb1's does, 12 dB
+  against 11, from a darker start. With both
+  valves every note is there from the pedals up, in tune within 3 cents from G 1 to F 4; its reliable top is 70. Its ear
+  is in `brass_tune.rs` (Bn1 22-77); its mutes stand as far under the open horn as Tb1's.
 
 Checked against the sketch: the engines play the round's riffs as one line to the sketch's numbers (correlation
 1.000000, every pick); note by note, as a fight plays them, every pick's riff within 4 cents and 1 dB of the round's

@@ -608,6 +608,12 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// Opt-in: seconds its own side banner (N4) for the move `name` waits after the move has started before it comes
+    /// in; 0 (the default) is with the move. BASS TROMBONE: LAST LAUGH! is only said once the hand has come down.
+    fn bold_banner_wait(&self, p: &PictureCtx, name: &str) -> f64 {
+        0.0
+    }
+
     /// Opt-in: the name its own hit `e` shows over its number, as HN2 names a rope slam (a name wins over ROPE
     /// SLAM when the two land together). SOPRILLO SAX: 33 CENTIMETRES' tally, which throws the enemy into a rope.
     fn hit_name(&self, p: &PictureCtx, e: &Event) -> Option<&'static str> {

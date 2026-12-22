@@ -1,4 +1,4 @@
-//! ALTO CLARINET, the 55th fighter (Dec 22, 2026; `docs/studio/2026-12-22-alto-clarinet-design.md`): MUSICAL CHAIRS. Its
+//! ALTO CLARINET, the 56th fighter (Dec 22, 2026; `docs/studio/2026-12-22-alto-clarinet-design.md`): MUSICAL CHAIRS. Its
 //! moves are the engine's (`bf_sim::brain::alto_clarinet`): the standard attack TAKE A SEAT (it hits the enemy with a
 //! chair, sits them down in it and the chair throws them out, a better seat each time), the level 2 special MUSICAL
 //! CHAIRS, the level 3 special CHAIR REACTION and the low special FIRST CHAIR.

@@ -1,4 +1,4 @@
-"""ALTO CLARINET's low-poly model for BALLFIGHT Studio (the 55th fighter, 2026-12-22).
+"""ALTO CLARINET's low-poly model for BALLFIGHT Studio (the 56th fighter, 2026-12-22).
 
 Writes studio/crates/bf-content/data/models/ALTO CLARINET.json in the format of the exported models (format 1: faces
 with P, n, rgb, spec, emit, gid, two), centred on its bounding box and scaled to fit a unit sphere, in CLARINET.json's
