@@ -792,11 +792,21 @@ static SARRUSOPHONE: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Growl), Way::Scoop(-220.0), Way::Fall(-500.0)],
     restrike: 0.75,
     reads: Reads {
-        plain_hits: &["chomp", "swat"],
+        plain_hits: &["chomp", "tail", "twang"],
         lights: &["sx_stomp"],
-        moves: &[("BABY TEETH", 0.8), ("STUCK IN AMBER", 1.0), ("METEOR SNACK", 1.4)],
-        sounds: &[],
-        beats: &[],
+        moves: &[("BABY TEETH", 0.0), ("STUCK IN AMBER", 0.0), ("METEOR SNACK", 0.0)],
+        sounds: &[("sx_pop", 0.4), ("sx_burst", 0.6), ("sx_crunch", 0.5)],
+        // the egg's drum roll, the tug of war, the drool, the turn into the bat, the wait for the meteor, a heart and
+        // a ROAR
+        beats: &[
+            ("sx_egg", 1.1),
+            ("sx_tug", 1.4),
+            ("sx_drool", 1.2),
+            ("sx_turn", 1.0),
+            ("sx_plant", 1.0),
+            ("sx_thump", 0.8),
+            ("sx_roar", 2.0),
+        ],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
 };

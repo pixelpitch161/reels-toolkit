@@ -55,6 +55,66 @@ pub(super) const CHOMP: Pose = Pose {
     heel: [70.0, 5.0],
 };
 
+/// In the air on the way to the bite: as [`CHOMP`], jaws still wide.
+pub(super) const LEAP: Pose = Pose {
+    skull: [6.0, 0.0],
+    jaw: 70.0,
+    neck: [22.0, 12.0, 4.0],
+    ..CHOMP
+};
+
+/// Teeth on teeth: nothing was there.
+pub(super) const CLACK: Pose = Pose {
+    skull: [-2.0, 0.0],
+    jaw: 22.0,
+    ..CHOMP
+};
+
+/// Letting go with a flick of the neck.
+pub(super) const FLUNG: Pose = Pose {
+    dx: 0.05,
+    dz: -0.10,
+    pitch: -6.0,
+    neck: [45.0, 50.0, 30.0],
+    nyaw: 0.0,
+    skull: [14.0, 0.0],
+    jaw: 44.0,
+    arm: [10.0, 60.0],
+    elbow: 0.10,
+    tail: [10.0, 2.0, 0.0, 0.0],
+    heel: [40.0, 15.0],
+};
+
+/// Falling over its own feet.
+pub(super) const TRIP: Pose = Pose {
+    dx: 0.15,
+    dz: -0.16,
+    pitch: -24.0,
+    neck: [-20.0, -14.0, 0.0],
+    nyaw: 0.0,
+    skull: [-18.0, 0.0],
+    jaw: 12.0,
+    arm: [-10.0, 40.0],
+    elbow: 0.14,
+    tail: [46.0, 6.0, 0.0, 0.0],
+    heel: [70.0, 30.0],
+};
+
+/// Flying through the air tail first.
+pub(super) const FLY: Pose = Pose {
+    dx: 0.0,
+    dz: 0.0,
+    pitch: 18.0,
+    neck: [10.0, -4.0, -10.0],
+    nyaw: 0.0,
+    skull: [-6.0, 0.0],
+    jaw: 40.0,
+    arm: [0.0, 10.0],
+    elbow: 0.12,
+    tail: [8.0, 6.0, 0.0, 0.0],
+    heel: [50.0, 50.0],
+};
+
 /// Spinning on the spot, the tail out.
 pub(super) const SPIN: Pose = Pose {
     dx: 0.0,
@@ -130,6 +190,34 @@ pub(super) const SQUAT: Pose = Pose {
     heel: [35.0, 40.0],
 };
 
+/// Spitting: the neck thrown forward, the jaws open.
+pub(super) const SPIT: Pose = Pose {
+    skull: [4.0, 0.0],
+    jaw: 52.0,
+    neck: [30.0, 14.0, 4.0],
+    ..CHOMP
+};
+
+/// Pushing harder. Nothing moves.
+pub(super) const STRAIN: Pose = Pose {
+    dx: 0.10,
+    dz: -0.16,
+    pitch: -16.0,
+    neck: [40.0, 30.0, -10.0],
+    skull: [-38.0, 0.0],
+    jaw: 0.0,
+    heel: [75.0, 60.0],
+    ..PUSH
+};
+
+/// An arm up for a pat.
+pub(super) const PAT: Pose = Pose {
+    arm: [55.0, 85.0],
+    skull: [-14.0, 0.0],
+    jaw: 8.0,
+    ..PUSH
+};
+
 /// Pushing with its tiny arms.
 pub(super) const PUSH: Pose = Pose {
     dx: 0.05,
@@ -158,6 +246,25 @@ pub(super) const SHOULDER: Pose = Pose {
     elbow: 0.06,
     tail: [2.0, 1.0, -40.0, -8.0],
     heel: [25.0, 25.0],
+};
+
+/// The tail wound all the way up.
+pub(super) const COIL: Pose = Pose {
+    dz: -0.14,
+    pitch: 6.0,
+    tail: [8.0, 2.0, -70.0, -13.0],
+    jaw: 12.0,
+    ..SHOULDER
+};
+
+/// It is coming back.
+pub(super) const AGHAST: Pose = Pose {
+    dz: 0.06,
+    skull: [6.0, 150.0],
+    jaw: 58.0,
+    arm: [40.0, 80.0],
+    elbow: 0.14,
+    ..SHOULDER
 };
 
 /// The tail has struck.
@@ -203,6 +310,33 @@ pub(super) const CAUGHT: Pose = Pose {
     elbow: 0.10,
     tail: [-28.0, 4.0, 0.0, 0.0],
     heel: [5.0, 65.0],
+};
+
+/// The jaws shut on the rock.
+pub(super) const CHEW: Pose = Pose {
+    neck: [70.0, 55.0, 15.0],
+    skull: [-4.0, 0.0],
+    jaw: 0.0,
+    ..CAUGHT
+};
+
+/// Between two bites of it.
+pub(super) const MUNCH: Pose = Pose {
+    neck: [74.0, 60.0, 20.0],
+    skull: [8.0, 0.0],
+    jaw: 30.0,
+    ..CAUGHT
+};
+
+/// Tiny arms, back again, and proud of them.
+pub(super) const ARMS: Pose = Pose {
+    pitch: 12.0,
+    neck: [70.0, 70.0, 20.0],
+    skull: [-6.0, 0.0],
+    jaw: 10.0,
+    arm: [40.0, 95.0],
+    elbow: 0.18,
+    ..super::rig::IDLE
 };
 
 /// Snout to the sky, swallowing.

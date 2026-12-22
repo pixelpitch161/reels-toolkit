@@ -726,6 +726,73 @@ pub fn voice(base: &mut RgbF) {
     });
 }
 
+/// SARRUSOPHONE: a dinosaur trackway. The rock lies in slow layers, and rows of three-toed prints walk over it, left
+/// foot and right foot, sunk into the stone with the light on their far edge; between them the odd bone sticks out.
+pub fn sarrusophone(base: &mut RgbF) {
+    /// How far `q` is outside a stroke from `a` (as thick as `ra`) to `b` (`rb`); negative inside.
+    fn stroke(q: (f64, f64), a: (f64, f64), b: (f64, f64), ra: f64, rb: f64) -> f64 {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let u = (((q.0 - a.0) * dx + (q.1 - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+        dmath::hypot(q.0 - a.0 - dx * u, q.1 - a.1 - dy * u) - (ra + (rb - ra) * u)
+    }
+    /// How far `q` is outside a print that points along +x.
+    fn print(q: (f64, f64)) -> f64 {
+        let heel = stroke(q, (-13.0, 0.0), (-3.0, 0.0), 5.0, 6.5);
+        let toes = [(23.0, 0.0), (15.0, 15.5), (15.0, -15.5)]
+            .into_iter()
+            .map(|to| stroke(q, (-2.0, to.1 * 0.18), to, 5.0, 1.0));
+        toes.fold(heel, f64::min)
+    }
+    const STEP: f64 = 64.0;
+    const ROW: f64 = 104.0;
+    // the way they walk: up to the right
+    let (c, sn) = (dmath::cos(-0.42), dmath::sin(-0.42));
+    shade(base, |x, y, _| {
+        let (u, v) = (x * c + y * sn, -x * sn + y * c);
+        let row = (v / ROW).floor();
+        let along = u + 37.0 * row;
+        let step = (along / STEP).floor();
+        let side = if step as i64 % 2 == 0 { -15.0 } else { 15.0 };
+        let q = (
+            (along / STEP - step - 0.5) * STEP,
+            (v / ROW - row - 0.5) * ROW + 10.0 - side,
+        );
+        let d = print(q);
+        if d < 0.0 {
+            return if d > -1.6 { (0.70, 0.0) } else { (0.80, 0.0) };
+        }
+        // the light catches the lower right lip of the hollow
+        if print((q.0 - 1.7, q.1 - 1.7)) < 0.0 {
+            return (1.0, 0.24);
+        }
+        // a bone in the rock between two rows, every third step
+        if (step as i64 + 2 * row as i64).rem_euclid(3) == 0 {
+            let w = (q.0 + 0.5 * (q.1 + side), (v / ROW - row) * ROW - 6.0);
+            let (a, b) = ((-9.0, 2.0), (9.0, -2.0));
+            let knob = |e: (f64, f64), s: f64| dmath::hypot(w.0 - e.0, w.1 - e.1 - s * 2.6) - 3.2;
+            let bone = stroke(w, a, b, 2.1, 2.1)
+                .min(knob(a, 1.0))
+                .min(knob(a, -1.0))
+                .min(knob(b, 1.0))
+                .min(knob(b, -1.0));
+            if bone < 0.0 {
+                return if w.1 < 0.6 { (1.0, 0.34) } else { (1.0, 0.18) };
+            }
+            if bone < 1.2 {
+                return (0.8, 0.0);
+            }
+        }
+        // the layers of the rock
+        let wave = 7.0 * dmath::sin(x / 61.0) + 3.0 * dmath::sin(x / 23.0 + 1.3);
+        let layer = ((y + wave) / 34.0).rem_euclid(3.0);
+        let edge = layer.fract() * 34.0;
+        if edge < 1.4 {
+            return (0.9, 0.0);
+        }
+        (1.0 - 0.035 * layer.floor(), 0.0)
+    });
+}
+
 /// TARGET DUMMY (a developer fighter): rows of small bullseyes, each ring alternately lit and shaded.
 pub fn target_dummy(base: &mut RgbF) {
     shade(base, |x, y, _| {

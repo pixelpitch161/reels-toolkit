@@ -14,13 +14,18 @@ use bf_picture::look::Look;
 use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
+mod amber;
 mod canvas;
 pub mod card;
+mod hatch;
 pub mod look;
+mod meteor;
 pub mod personality;
 mod poses;
+mod props;
 mod rig;
 pub mod sound;
+mod track;
 pub mod voice;
 
 pub use card::{CARD, card};
@@ -44,7 +49,7 @@ pub fn sound(k: usize, ff: &FightFile) -> Option<Box<dyn Sound>> {
     Some(Box::new(SarrusophoneSound::new(k)))
 }
 
-/// Its model (`data/models/SARRUSOPHONE.json`, a Conn E flat contrabass sarrusophone made from photos:
+/// Its model (`data/models/SARRUSOPHONE.json`, a French-style E flat contrabass sarrusophone made from photos:
 /// `reference/models/sarrusophone/NOTES.md`), compiled in.
 pub const MESH: Option<&str> = Some(include_str!("../../../data/models/SARRUSOPHONE.json"));
 

@@ -154,6 +154,27 @@ impl Canvas {
         }
     }
 
+    /// Turns everything drawn `q` quarter turns round frame point `c`.
+    pub fn turn(&mut self, q: i32, c: (f64, f64)) {
+        let old = self.clone();
+        self.px.fill(None);
+        let (cx, cy) = (c.0.round() as i32, c.1.round() as i32);
+        for y in old.y0..old.y0 + old.h {
+            for x in old.x0..old.x0 + old.w {
+                if let Some(col) = old.get(x, y) {
+                    let (dx, dy) = (x - cx, y - cy);
+                    let (dx, dy) = match q.rem_euclid(4) {
+                        1 => (-dy, dx),
+                        2 => (-dx, -dy),
+                        3 => (dy, -dx),
+                        _ => (dx, dy),
+                    };
+                    self.put(cx + dx, cy + dy, col);
+                }
+            }
+        }
+    }
+
     /// Every drawn pixel's colour, changed by `g`.
     pub fn recolour(&mut self, g: impl Fn(i32, i32, Rgb) -> Rgb) {
         for j in 0..self.h {
@@ -162,25 +183,6 @@ impl Canvas {
                     *c = g(self.x0 + i, self.y0 + j, *c);
                 }
             }
-        }
-    }
-
-    /// A one-pixel line of `col` round everything drawn.
-    pub fn halo(&mut self, col: Rgb) {
-        let mut edge = Vec::new();
-        for y in self.y0..self.y0 + self.h {
-            for x in self.x0..self.x0 + self.w {
-                if self.get(x, y).is_none()
-                    && [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                        .iter()
-                        .any(|&(i, j)| self.get(x + i, y + j).is_some())
-                {
-                    edge.push((x, y));
-                }
-            }
-        }
-        for (x, y) in edge {
-            self.put(x, y, col);
         }
     }
 
@@ -204,6 +206,24 @@ impl Canvas {
             fr.pil.px_mut(x, y)[..3].copy_from_slice(&c);
             fr.dep.px_mut(x, y)[0] = z as f32;
         });
+    }
+
+    /// Lays it on the frame at camera depth `z`, `a` of it (1 all): what is behind shows through the rest.
+    pub fn lay_glass(&self, fr: &mut Frame, z: f64, a: f64) {
+        self.each(|x, y, c| {
+            let d = fr.pil.px_mut(x, y);
+            for (v, s) in d.iter_mut().zip(c) {
+                *v = (f64::from(*v) * (1.0 - a) + f64::from(s) * a).round() as u8;
+            }
+            fr.dep.px_mut(x, y)[0] = z as f32;
+        });
+    }
+
+    /// The frame's pixels (`y * W + x`) it covers.
+    pub fn covers(&self) -> Vec<usize> {
+        let mut out = Vec::new();
+        self.each(|x, y, _| out.push(y * W + x));
+        out
     }
 
     /// Lays it on a float picture, `a` of it (1 all).

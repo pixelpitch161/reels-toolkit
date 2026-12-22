@@ -84,7 +84,12 @@ const UPPER_TEETH: [f64; 6] = [0.80, 0.72, 0.64, 0.56, 0.48, 0.41];
 const LOWER_TEETH: [f64; 5] = [0.72, 0.62, 0.52, 0.42, 0.33];
 
 /// The spine's joints, hips to neck (the tail grows from the first, the neck from the last).
-const SPINE: [P3; 4] = [[-0.72, 0.0, 0.18], [-0.52, 0.0, 0.50], [-0.12, 0.0, 0.71], [0.30, 0.0, 0.66]];
+const SPINE: [P3; 4] = [
+    [-0.72, 0.0, 0.18],
+    [-0.52, 0.0, 0.50],
+    [-0.12, 0.0, 0.71],
+    [0.30, 0.0, 0.66],
+];
 const NECK: [f64; 3] = [0.21, 0.18, 0.14];
 /// The left hip (the right one is its mirror), and the thigh's, the shin's and the foot's lengths.
 pub(super) const HIP: P3 = [-0.62, 0.24, 0.02];
@@ -136,10 +141,7 @@ fn pitched(v: P3, a: f64) -> P3 {
 
 /// Where the point is on the screen, in pixels from the ball's middle at `s` times the usual size, and how far away.
 pub(super) fn px(v: P3, s: f64) -> ((f64, f64), f64) {
-    (
-        (v[0] * P * s, -(v[2] * C + v[1] * S) * P * s),
-        v[1] * C - v[2] * S,
-    )
+    ((v[0] * P * s, -(v[2] * C + v[1] * S) * P * s), v[1] * C - v[2] * S)
 }
 
 /// The rig height at which a point `y` away is drawn `down` pixels under the ball's middle: where a floor point that the
@@ -251,6 +253,8 @@ pub(super) struct Stand {
     pub flash: f64,
     /// The eye's light: 1 as ever, more when it glares.
     pub glare: f64,
+    /// How big its skull is for its body (1 grown up).
+    pub big: f64,
 }
 
 impl Stand {
@@ -270,6 +274,7 @@ impl Stand {
             rock: 0.0,
             flash: 0.0,
             glare: 1.0,
+            big: 1.0,
         }
     }
 }
@@ -323,11 +328,7 @@ fn tones(u: f64, band: bool) -> [Rgb; 3] {
     if u <= 0.0 {
         return BONE;
     }
-    let base = if band {
-        [SKIN[0], SKIN[2], SKIN[2]]
-    } else {
-        SKIN
-    };
+    let base = if band { [SKIN[0], SKIN[2], SKIN[2]] } else { SKIN };
     let fresh = (1.0 - u).clamp(0.0, 1.0);
     std::array::from_fn(|i| mix(base[i], [226, 255, 150], fresh))
 }
@@ -340,6 +341,11 @@ fn grown(bone: f64, skin: f64, u: f64) -> f64 {
 }
 
 impl Built {
+    /// Where a point of its is, in pixels from the ball's middle, and how far away.
+    pub fn on_screen(&self, v: P3) -> ((f64, f64), f64) {
+        px(v, self.s)
+    }
+
     fn rod(&mut self, part: Part, a: P3, b: P3, ra: f64, rb: f64, tone: [Rgb; 3], knob: f64, bias: f64) {
         let ((pa, za), (pb, zb)) = (px(a, self.s), px(b, self.s));
         let k = P * self.s;
@@ -514,10 +520,7 @@ impl Built {
                 s0,
                 [dmath::cos(sa) * UPPER_ARM, sd * ps.elbow, dmath::sin(sa) * UPPER_ARM],
             );
-            let ha = add(
-                el,
-                [dmath::cos(ea) * FOREARM, -sd * 0.02, dmath::sin(ea) * FOREARM],
-            );
+            let ha = add(el, [dmath::cos(ea) * FOREARM, -sd * 0.02, dmath::sin(ea) * FOREARM]);
             let v = |q: P3| yawed(sub(q, c0), st.yaw);
             let tone = tones(au, false);
             m.rod(Part::Body, v(s0), v(el), 0.05, 0.04, tone, 0.0, bias);
@@ -547,7 +550,11 @@ impl Built {
             let e = rad(ps.tail[0] + ps.tail[1] * i as f64);
             let a = st.tail_yaw[i] + rad(ps.tail[2] + ps.tail[3] * i as f64);
             let l = TAIL_BONE * part;
-            let d = [dmath::cos(a) * dmath::cos(e) * l, dmath::sin(a) * dmath::cos(e) * l, dmath::sin(e) * l];
+            let d = [
+                dmath::cos(a) * dmath::cos(e) * l,
+                dmath::sin(a) * dmath::cos(e) * l,
+                dmath::sin(e) * l,
+            ];
             let to = add(q, d);
             let k = i as f64;
             if tu > 0.0 {
@@ -594,7 +601,7 @@ impl Built {
     fn skull(&mut self, root: P3, st: &Stand, su: f64) {
         let (sp, sy) = (rad(st.pose.skull[0]), st.skull_yaw);
         let jaw = st.pose.jaw;
-        let s = |v: P3| add(root, yawed(pitched(mul(v, HS), sp), sy));
+        let s = |v: P3| add(root, yawed(pitched(mul(v, HS * st.big), sp), sy));
         let j = |v: P3| s(add([HINGE.0, 0.0, HINGE.1], pitched(v, -rad(jaw))));
         self.snout = s([0.88, 0.0, 0.0]);
         self.mouth = s(add([HINGE.0, 0.0, HINGE.1], pitched([0.62, 0.0, 0.0], -rad(jaw * 0.5))));
@@ -602,8 +609,20 @@ impl Built {
         // the side of it that shows
         let near = if dmath::cos(sy) >= 0.0 { -1.0 } else { 1.0 };
         let [cl, cm, cs] = tones(su, false);
-        let skull_w = |x: f64| if x < 0.30 { 0.17 } else { 0.17 - (x - 0.30) * (0.08 / 0.58) };
-        let jaw_w = |x: f64| if x < 0.25 { 0.15 } else { 0.15 - (x - 0.25) * (0.07 / 0.53) };
+        let skull_w = |x: f64| {
+            if x < 0.30 {
+                0.17
+            } else {
+                0.17 - (x - 0.30) * (0.08 / 0.58)
+            }
+        };
+        let jaw_w = |x: f64| {
+            if x < 0.25 {
+                0.15
+            } else {
+                0.15 - (x - 0.25) * (0.07 / 0.53)
+            }
+        };
         self.solid(&JAW, &jaw_w, &j, base + 0.1, near, [cl, cm, cs]);
         for x in LOWER_TEETH {
             for sd in [-near, near] {
@@ -612,7 +631,13 @@ impl Built {
             }
         }
         if jaw > 20.0 {
-            let floor = [[0.05, -0.10, 0.02], [0.70, -0.07, 0.02], [0.70, 0.07, 0.02], [0.05, 0.10, 0.02]].map(j);
+            let floor = [
+                [0.05, -0.10, 0.02],
+                [0.70, -0.07, 0.02],
+                [0.70, 0.07, 0.02],
+                [0.05, 0.10, 0.02],
+            ]
+            .map(j);
             self.poly(Part::Head, &floor, MOUTH, false, base + 0.104);
         }
         self.solid(&SKULL, &skull_w, &s, base, near, [cl, cm, cs]);
@@ -652,7 +677,10 @@ impl Built {
         }
         if st.rock > 0.0 {
             // the rock sits in the jaws: over the lower one, behind the upper
-            let c = add(self.mouth, yawed(pitched([st.rock * 0.62, 0.0, 0.0], sp - rad(jaw * 0.5)), sy));
+            let c = add(
+                self.mouth,
+                yawed(pitched([st.rock * 0.62, 0.0, 0.0], sp - rad(jaw * 0.5)), sy),
+            );
             self.shapes.push((
                 base + 0.08,
                 Part::Head,
@@ -700,16 +728,7 @@ impl Built {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn tooth(
-        &mut self,
-        x: f64,
-        z: f64,
-        h: f64,
-        sd: f64,
-        w: &dyn Fn(f64) -> f64,
-        f: &dyn Fn(P3) -> P3,
-        dep: f64,
-    ) {
+    fn tooth(&mut self, x: f64, z: f64, h: f64, sd: f64, w: &dyn Fn(f64) -> f64, f: &dyn Fn(P3) -> P3, dep: f64) {
         let t = 0.075;
         let p = [
             f([x - t / 2.0, sd * w(x), z]),
@@ -751,6 +770,26 @@ impl Built {
             cv.recolour(|_, _, c| mix(c, [255; 3], k));
         }
     }
+}
+
+/// The skull alone, its joint with the neck at frame point `c`: `yaw` round, tipped `pitch` radians nose up, the jaw
+/// `jaw` degrees open, `su` alive.
+pub(super) fn draw_skull(cv: &mut Canvas, c: (f64, f64), s: f64, yaw: f64, pitch: f64, jaw: f64, su: f64) {
+    let mut st = Stand::new();
+    st.pose.skull = [pitch * (180.0 / dmath::PI), 0.0];
+    st.pose.jaw = jaw;
+    st.skull_yaw = yaw;
+    let mut m = Built {
+        shapes: Vec::with_capacity(90),
+        s,
+        tail: Vec::new(),
+        neck: [0.0; 3],
+        mouth: [0.0; 3],
+        snout: [0.0; 3],
+        flash: 0.0,
+    };
+    m.skull([0.0; 3], &st, su);
+    m.draw(cv, c, Part::Head, None, 0.0);
 }
 
 /// The burning meteor, radius `r` px: a lumpy brown rock with glowing cracks, in a crown of flame (`fire` 0 to 1).
