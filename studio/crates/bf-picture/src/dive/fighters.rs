@@ -2,9 +2,9 @@
 //! colour (its sprite when it has one) inside its side's ring, every move played back from the record: hops on the
 //! steps, slides square by square, throws and leaps in an arc, swaps, rolls and spins, a bounce's two moves, and the
 //! dive over the edge or into a hole. The mover's ring fills while it winds up and nothing else shows its aim (IA4:
-//! no target ring, no ghost, no thinking lines, no name). A pushed fighter's rim goes white-hot, a white ring runs out
-//! from it and it squashes a little, but it stays who it is: its own colour and instrument, its side's ring round it
-//! (red when its own side pushed it, CO2).
+//! no target ring, no ghost, no thinking lines, no name); as it strikes a pale ring runs out from its own. A pushed
+//! fighter's rim goes white-hot and it squashes a little, but it stays who it is: its own colour and instrument, its
+//! side's ring round it (red when its own side pushed it, CO2).
 //!
 //! Positions are in squares (fractions between them) and become world points through [`Geo`]. Every time here is
 //! the picture's time (the hit stop held).
@@ -714,6 +714,12 @@ impl Fighters {
         self.hits.iter().map(|h| (h.who, h.t, h.friendly)).collect()
     }
 
+    /// Every mover's strike: who, when.
+    #[cfg(test)]
+    pub(super) fn strike_times(&self) -> Vec<(usize, f64)> {
+        self.windups.iter().map(|w| (w.who, w.t1)).collect()
+    }
+
     /// How hot fighter `f`'s rim burns at `t`, 0 to 1: white as it is pushed and as it strikes, warming through its
     /// wind-up. Only the rim: the ball in it keeps its colour and its instrument.
     pub(super) fn heat(&self, f: usize, t: f64) -> f64 {
@@ -758,16 +764,25 @@ impl Fighters {
     /// fighter) over a dark mark; the mover's fills up round to full brightness as it winds up, inside a thin white edge;
     /// a teammate pushed by its own side blinks its ring red (CO2).
     pub fn draw_rings(&self, sheet: &mut Sheet, t: f64, rings: &[V3]) {
-        for f in (0..self.segs.len()).filter(|_| self.on_stage(t)) {
-            let Some(p) = self.pose(f, t).filter(|p| p.fall.is_none() && p.lift >= 0.0) else {
-                continue;
-            };
-            let at = self.at(&p);
-            let own = rings.get(f).copied().unwrap_or([200.0; 3]);
-            let col = mix(own, FRIENDLY, self.fx(f, t).2);
-            // a fighter in the air leaves its ring on the floor, fainter
-            let on = 1.0 - 0.5 * seg(p.lift, 0.0, Geo::SQ);
-            ring(sheet, at, col, on, self.windup(f, t));
+        let all: Vec<_> = (0..self.segs.len())
+            .filter(|_| self.on_stage(t))
+            .filter_map(|f| {
+                let p = self.pose(f, t).filter(|p| p.fall.is_none() && p.lift >= 0.0)?;
+                let own = rings.get(f).copied().unwrap_or([200.0; 3]);
+                let col = mix(own, FRIENDLY, self.fx(f, t).2);
+                // a fighter in the air leaves its ring on the floor, fainter
+                let on = 1.0 - 0.5 * seg(p.lift, 0.0, Geo::SQ);
+                Some((self.at(&p), col, on, self.windup(f, t)))
+            })
+            .collect();
+        // a strike's flash ring runs out under every fighter's own ring
+        for &(at, col, on, windup) in &all {
+            if let Some((_, flash)) = windup {
+                flash_ring(sheet, at, col, on, flash);
+            }
+        }
+        for (at, col, on, windup) in all {
+            ring(sheet, at, col, on, windup);
         }
     }
 
@@ -799,9 +814,9 @@ pub(super) fn ring_mid() -> f64 {
 }
 
 /// The mover's thin white edge, in ball radii: round its band, which ends where the edge starts.
-const EDGE: (f64, f64) = (1.13, 1.17);
+const EDGE: (f64, f64) = (1.145, 1.17);
 
-/// One fighter's ring round floor point `at` in colour `col`, `on` strong; `windup` its wind-up and its strike's flash.
+/// One fighter's ring round floor point `at` in colour `col`, `on` strong; `windup` its wind-up.
 /// The band is the side's colour all round, always: a wind-up shows as the band's brightness filling round.
 fn ring(sheet: &mut Sheet, at: (f64, f64), col: V3, on: f64, windup: Option<(f64, f64)>) {
     let r = Geo::BALL_R;
@@ -824,15 +839,20 @@ fn ring(sheet: &mut Sheet, at: (f64, f64), col: V3, on: f64, windup: Option<(f64
     light.ring(at, mid, wide, col, k * on);
     // the light it throws on the boards round it
     light.ring(at, all_mid, all_wide + 22.0, col, 0.07 * on);
-    if let Some((u, flash)) = windup {
+    if let Some((u, _)) = windup {
         let white = [255.0; 3];
         light.ring(at, r * (EDGE.0 + EDGE.1) / 2.0, r * (EDGE.1 - EDGE.0), white, 0.85 * on);
         let top = -dmath::PI / 2.0;
         light.arc(at, mid, wide, top, top + dmath::TAU * u, col, 0.4 * on);
-        if flash > 0.0 {
-            let out = r * EDGE.1 + 26.0 * (1.0 - flash);
-            light.ring(at, out, 5.0, mix(col, white, 0.6), flash * on);
-        }
+    }
+}
+
+/// The ring that runs out from a fighter's own as it strikes, `flash` from 1 to 0. It starts clear of the band, also
+/// while the picture holds on the hit: white against it would make the band look white.
+fn flash_ring(sheet: &mut Sheet, at: (f64, f64), col: V3, on: f64, flash: f64) {
+    if flash > 0.0 {
+        let out = Geo::BALL_R * RING.1 + 9.0 + 26.0 * (1.0 - flash);
+        sheet.light().ring(at, out, 3.5, mix(col, [255.0; 3], 0.6), flash * on);
     }
 }
 
