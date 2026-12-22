@@ -96,7 +96,7 @@ Two equal teams of one instrument float on a page of music and take two-bar turn
 - No gravity and nothing to stand on: balls float where the match puts them and never move. No knock-back, no dodging, no falls.
 - Cover is big notes and note heads printed on the page. The seed places it; the desk sets how much cover there is and the mix of the two kinds (section 8.2).
 - Shots bite cover. Holes stay to the end of the match; nothing falls.
-- One look: paper and ink (staves, notes, ink lines), with each fighter’s own colour on its balls and shots.
+- One look: paper and ink (staves, notes, ink lines), drawn at Boxing’s visual quality: a lit page, raised glossy ink, scorched bites, Boxing’s glass balls, shots in light; each fighter’s own colour on its balls and shots.
 
 ### 5.3 Turns and time (ST2, OR1, TM1)
 
@@ -167,10 +167,10 @@ A follow cam glides with every shot and never bounces to the beat, and the scree
 - **The top bar (TB2):** a bar for every ball, each side’s total beside its bars, the shooter’s bar edged red, and each side’s LV2, LV3 and LOW pills.
 - **Beat dots (TU1):** eight dots count the two bars of a turn; the fifth, the one, is red.
 - **Numbers:** damage numbers as today (the hit impact look and the Damage numbers slider); friendly fire numbers in red (CO2). No landing words, turn totals or big-moment words.
-- **A pop (PO1, PO2):** the popped ball’s ring shatters, and a rest (the music symbol) stays where it floated.
+- **A pop (PO1, PO2):** the popped ball’s ring shatters, and a rest (the music symbol) stays where it floated. Built so (the look plan, `docs/studio/2026-12-18-bar-fight-look-plan.md`): the whole glass ball breaks with its ring, and its glass lies on the page until the line-up card comes back.
 - **The K.O. (KO1):** a big gold K.O. number, and the bars break.
 - **The winner card (WN2):** a team photo: every ball of the winning side, each one’s damage, a star on the top scorer.
-- On-screen rules: no whole-screen flashes; words are ink on a light plate, or white with an ink edge; everything stays inside the phone’s safe area; the request hooks carry over (the pinned comment on the card, CALLED IT / NOT TODAY, the end ask; there is no crowd, so no sign).
+- On-screen rules: no whole-screen flashes; words are outlined as Boxing’s on Boxing-style ink panels; everything stays inside the phone’s safe area; the request hooks carry over (the pinned comment on the card, CALLED IT / NOT TODAY, the end ask; there is no crowd, so no sign).
 
 ## 7. The music (phase 8, with PM2 and PM4)
 
