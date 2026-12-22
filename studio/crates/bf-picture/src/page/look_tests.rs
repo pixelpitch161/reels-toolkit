@@ -3626,7 +3626,7 @@ fn the_card_goes_and_comes_without_a_flash() {
 fn the_longest_names_fit_on_both_cards() {
     // the two longest names, 1 to 4 a side, with no request and with the longest handle and comment a request may have:
     // on the cover and on the winner photo every word is there whole (none cut), inside the safe zone, on no other word
-    // (their outlines count) and, on the cover, on no ball
+    // (their outlines count) and, on the cover, on no ball; there each name is on two lines as big as a short name's
     let names = ["SUB-CONTRABASS SAX", "CONTRABASS CLARINET"];
     let [a, b] = names.map(|fighter| kit(fighter).expect(fighter));
     let handle = "@ABCDEFGHIJKLMNOPQRSTUVWXYZ_123";
@@ -3675,6 +3675,7 @@ fn the_longest_names_fit_on_both_cards() {
             clear(&log, &format!("the cover, {what}"));
             for name in names {
                 let b = label_in(&log, name);
+                assert!(b.y1 - b.y0 >= 28, "{what}: {name} stands {} rows high", b.y1 - b.y0);
                 for row in &pic.screen.cards.lineup.rows {
                     let off = off_box(row.at, [b.x0 - 1, b.y0 - 1, b.x1 + 1, b.y1 + 2]);
                     assert!(off > f64::from(row.r), "{what}: {name} over ball {}", row.number);

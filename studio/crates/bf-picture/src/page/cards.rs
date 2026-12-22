@@ -74,8 +74,12 @@ const CHAT_TOP: i32 = SAFE.1 + 8;
 /// The middles of the teams' columns, side A's and side B's, and of the turn order's between them.
 const COLUMN: [f64; 2] = [98.0, 262.0];
 const MIDDLE: f64 = 180.0;
-/// The widest a team's name may be on the card.
+/// A team's name on the card: the widest one line may be, and the lines of a longer name, which goes on two; the rows
+/// between its lines; and the least room between the two teams' names in a row.
 const NAME_W: i32 = 148;
+const LINE_W: i32 = 166;
+const LINE_GAP: i32 = 3;
+const NAMES_APART: i32 = 10;
 /// Where the rows of the line-up end; VS's top and height, and how much it swells on its note.
 const ROWS_END: f64 = 442.0;
 const VS_TOP: f64 = 450.0;
@@ -304,8 +308,8 @@ pub(crate) struct Row {
 pub(crate) struct LineUp {
     /// The balls in turn order.
     pub(crate) rows: Vec<Row>,
-    /// Each side's name as the card writes it, its scale and its top left.
-    names: [(String, u32, (i32, i32)); 2],
+    /// Each side's name as the card writes it.
+    names: [Name; 2],
     /// The requester's comment card's middle, for a requested fight.
     chat: Option<(i32, i32)>,
     /// When the music plays VS.
@@ -314,6 +318,28 @@ pub(crate) struct LineUp {
     stamp: [i32; 4],
     /// The sheet as it is printed, its colours before light, a pixel each of the card's rows ([`printed`]).
     sheet: Img<f32>,
+}
+
+/// A side's name on the line-up card: its scale, and its lines, each with its top left.
+struct Name {
+    scale: u32,
+    lines: Vec<(String, (i32, i32))>,
+}
+
+impl Name {
+    /// Writes the name in the colour `col`, and files it in `log` as one label, whole, round all its lines.
+    fn write(&self, f: &mut Rgb8, log: &mut DrawLog, col: [u8; 3]) {
+        let mut lines = DrawLog::new();
+        for (line, (x, y)) in &self.lines {
+            ui::label(f, &mut lines, line, *x, *y, col, self.scale, Some(OUTLINE));
+        }
+        let round = |a: [i32; 4], b: [i32; 4]| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])];
+        let on = lines.boxes.iter().map(|b| [b.x0, b.y0, b.x1, b.y1]).reduce(round);
+        let name: Vec<&str> = lines.boxes.iter().map(|b| b.info.as_str()).collect();
+        if let Some(on) = on {
+            note(log, on, Kind::Label, &name.join(" "));
+        }
+    }
 }
 
 /// The BAR FIGHT stamp: its ink, a little turned and worn, and its top left on the screen.
@@ -410,14 +436,9 @@ impl LineUp {
         let mut y = chat_h.map_or(SAFE.1 + 12, |h| CHAT_TOP + h + 10);
         let stamp = Stamp::new(m.seed, y + 19);
         y += stamp.mask.h as i32 + 8;
-        let fits = |k: usize| opening::fit(&opening::clean(&art.names[k], 40), NAME_W, &[2, 1]).1;
-        let scale = fits(0).min(fits(1));
-        let names = [0, 1].map(|k| {
-            let (name, _) = opening::fit(&opening::clean(&art.names[k], 40), NAME_W, &[scale]);
-            let x = (COLUMN[k] - f64::from(opening::width(&name, scale)) / 2.0).round() as i32;
-            (name, scale, (x, y))
-        });
-        y += 7 * scale as i32 + 4;
+        let cleaned = art.names.each_ref().map(|name| opening::clean(name, 40));
+        let (names, foot) = named(cleaned.each_ref().map(String::as_str), y);
+        y = foot + 4;
         let rule_y = y;
         y += 3 + 8;
         let n = order.len().max(1) as f64;
@@ -461,6 +482,58 @@ impl LineUp {
             stamp: stamp.bounds(),
         }
     }
+}
+
+/// The sides' `names` written from the row `top` on, each over its team's column, and the row under them. They are in
+/// twice the font's size, a long name on two lines ([`in_lines`]) as on boxing's card, so any two fighters' read on
+/// the cover; a shorter one beside it stands on the last of them, over its own rule. Where they have no room so (the
+/// widest name of all on both sides, or one longer than any there is), both are in the font's own size, cut to their
+/// columns.
+fn named(names: [&str; 2], top: i32) -> ([Name; 2], i32) {
+    let laid = |scale: u32, lines: [&[&str]; 2]| {
+        let rows = lines[0].len().max(lines[1].len());
+        let row = |j: usize| top + (7 * scale as i32 + LINE_GAP) * j as i32;
+        let names = [0, 1].map(|k| {
+            let at = |(j, line): (usize, &&str)| {
+                let w = opening::width(line, scale);
+                let x = (COLUMN[k] - f64::from(w) / 2.0).round() as i32;
+                let x = x.clamp(SAFE.0 + 1, SAFE.2 - 1 - w);
+                ((*line).to_string(), (x, row(rows - lines[k].len() + j)))
+            };
+            Name {
+                scale,
+                lines: lines[k].iter().enumerate().map(at).collect(),
+            }
+        });
+        (names, row(rows) - LINE_GAP)
+    };
+    // on every row that both are on
+    let apart = |[a, b]: &[Name; 2]| {
+        a.lines.iter().all(|(line, (x, y))| {
+            let end = x + opening::width(line, a.scale) + NAMES_APART;
+            b.lines.iter().all(|(_, at)| at.1 != *y || at.0 >= end)
+        })
+    };
+    if let [Some(a), Some(b)] = names.map(in_lines) {
+        let (names, foot) = laid(2, [&a, &b]);
+        if apart(&names) {
+            return (names, foot);
+        }
+    }
+    let [a, b] = names.map(|name| opening::fit(name, NAME_W, &[1]).0);
+    laid(1, [&[&a], &[&b]])
+}
+
+/// The lines of a name at twice the font's size: one where that fits over its column ([`NAME_W`]); else two, broken at
+/// the space that leaves them the shortest; and one for a single word. `None`: a line is wider than [`LINE_W`].
+fn in_lines(name: &str) -> Option<Vec<&str>> {
+    let widest = |lines: &Vec<&str>| lines.iter().map(|line| opening::width(line, 2)).max();
+    let whole = vec![name];
+    let broken = (name.match_indices(' '))
+        .filter(|_| widest(&whole) > Some(NAME_W))
+        .map(|(at, _)| vec![&name[..at], &name[at + 1..]])
+        .min_by_key(widest);
+    broken.or(Some(whole)).filter(|lines| widest(lines) <= Some(LINE_W))
 }
 
 /// The line-up card's sheet as it is printed, its colours before light, a pixel each of its rows: fresh paper with its
@@ -1033,17 +1106,8 @@ impl Cards {
             (e, col.map(np::clip_u8))
         };
         layer(img, a, [0, CARD_Y.0, W as i32, CARD_Y.1], |f| {
-            for ((name, scale, (x, y)), col) in lu.names.iter().zip(pic.art.colors) {
-                ui::label(
-                    f,
-                    log,
-                    name,
-                    *x,
-                    *y,
-                    skin::written(col.map(f64::from)),
-                    *scale,
-                    Some(OUTLINE),
-                );
+            for (name, col) in lu.names.iter().zip(pic.art.colors) {
+                name.write(f, log, skin::written(col.map(f64::from)));
             }
             for row in &lu.rows {
                 let ((x, y), (_, col)) = (row.number_at, lit(row.note));
@@ -1236,9 +1300,43 @@ fn off_box(c: (f64, f64), b: [i32; 4]) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use bf_barfight::kit::KITS;
     use bf_barfight::page::PAGE_H;
 
     use super::*;
+    use crate::names;
+
+    /// Any two fighters' names stand on the cover whole and in twice the font's size, on two lines at the most, inside
+    /// the safe zone with their outlines, each ending on the row over its rule, and 10 pixels or more from the other
+    /// wherever they share rows. Only the widest of all has no room beside itself.
+    #[test]
+    fn any_two_fighters_names_are_big_on_the_cover() {
+        let fighters = || KITS.iter().map(|k| names::drawn(k.fighter));
+        let mut small = Vec::new();
+        for given in fighters().flat_map(|a| fighters().map(move |b| [a, b])) {
+            let (sides, foot) = named(given, 150);
+            if sides.iter().any(|name| name.scale != 2) {
+                small.push(given);
+                continue;
+            }
+            let boxes = sides.each_ref().map(|name| {
+                let on = |(line, (x, y)): &(String, (i32, i32))| [*x, *y, x + opening::width(line, 2), y + 14];
+                name.lines.iter().map(on).collect::<Vec<_>>()
+            });
+            for (k, on) in boxes.iter().enumerate() {
+                let lines: Vec<&str> = sides[k].lines.iter().map(|(line, _)| line.as_str()).collect();
+                assert_eq!(lines.join(" "), given[k], "{given:?}");
+                assert!(on.len() <= 2 && on[0][1] >= 150, "{given:?}: {on:?}");
+                assert_eq!(on.last().map(|b| b[3]), Some(foot), "{given:?}: {on:?}");
+                assert!(on.iter().all(|b| b[0] > SAFE.0 && b[2] < SAFE.2), "{given:?}: {on:?}");
+            }
+            for [_, y0, x1, y1] in &boxes[0] {
+                let clear = |b: &[i32; 4]| b[0] - x1 >= 10 || b[1] >= *y1 || b[3] <= *y0;
+                assert!(boxes[1].iter().all(clear), "{given:?}: {boxes:?}");
+            }
+        }
+        assert_eq!(small, [["SUB-CONTRABASS SAX"; 2]]);
+    }
 
     /// Wherever on the page the winner's ball stands, the K.O.'s close-up leaves the photo's panels room, with a
     /// request's answer and end ask, with the end ask alone and with neither: each keeps to the rows they may take,
