@@ -206,6 +206,19 @@ impl Geo {
     pub(super) fn sway(&self, z: f64) -> f64 {
         0.5 * self.side() * W as f64 / FRONT_PX * (1.0 - 1.0 / z) + BESIDE
     }
+
+    /// For tests: the view `(x, y, z)` moved to where the camera could have it: no further to the side than
+    /// [`Geo::sway`], the LED wall's top behind the top bar and its strip under it.
+    #[cfg(test)]
+    pub(super) fn kept(&self, (x, y, z): (f64, f64, f64)) -> (f64, f64, f64) {
+        use super::banner::TOP_BAR;
+        let (whole, wall, span) = (self.whole(), self.wall(), 2.0 * self.side());
+        let row = |y: f64, h: f64| self.view((whole.0, y, z), (0.0, 0.0)).to_screen(whole.0, wall.y, h).1;
+        let least = halve(-span, span, |y| row(y, wall.h1) > TOP_BAR);
+        let most = halve(-span, span, |y| row(y, wall.h0) > TOP_BAR + 30.0);
+        let side = self.sway(z);
+        (x.clamp(whole.0 - side, whole.0 + side), y.clamp(least, most), z)
+    }
 }
 
 /// A ball in the world: its middle (a floor point and the height) and its radius.
