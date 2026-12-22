@@ -83,13 +83,15 @@ const SWIVEL: f64 = 0.3;
 const LEAD: f64 = 0.85;
 /// The enemy this near at the cue (centre to centre): a rally.
 const NEAR: f64 = 2.05;
-/// Beats after the time of the hit that it flies on before it gives up.
-const LATE: f64 = 0.3;
+/// Beats after the time of the hit that it flies on before it knows it flew past them, and after which it strikes the bar that
+/// sends it back.
+const LATE: f64 = 0.15;
+const AGAIN: f64 = 0.5;
 
 /// Balance: every number of its damage, times this.
-pub(crate) const TUNE: f64 = 1.0;
+pub(crate) const TUNE: f64 = 1.2;
 /// Every hit on it counts this many times (through the ball's `guard`).
-pub(crate) const FRAIL: f64 = 1.5;
+pub(crate) const FRAIL: f64 = 2.25;
 /// Damage: a phrase's hit from the front, from behind, off every bar; a rally's tap; the ball in the enemy's way; a sting.
 const DMG_FRONT: f64 = 7.5 * TUNE;
 const DMG_BACK: f64 = 10.0 * TUNE;
@@ -105,7 +107,7 @@ const KNOCK_TAP: f64 = 0.3;
 /// Seconds the enemy stands still in a hit (the picture's freeze).
 const STOP: f64 = 0.07;
 /// A boost above this throws it off its line; it starts a phrase only below [`STEADY`].
-pub const KNOCKED: f64 = 1.2;
+pub const KNOCKED: f64 = 1.6;
 const STEADY: f64 = 0.6;
 /// Beats a special may wait for its moment.
 const WAIT: f64 = 8.0;
@@ -159,6 +161,8 @@ struct Ting {
 #[derive(Clone, Debug)]
 pub struct Phrase {
     kind: Kind,
+    /// It has two beats, not three.
+    short: bool,
     /// When it was cued, when it is shot off, when its last hit is due.
     t0: f64,
     t_shot: f64,
@@ -177,6 +181,8 @@ pub struct Phrase {
     /// The false DODGE has been called; the last bar has been turned.
     dodged: bool,
     turned: bool,
+    /// The times it came back off a bar after it flew past them ([`rebound`]).
+    again: usize,
 }
 
 /// What a leg flies to.
@@ -319,6 +325,14 @@ pub fn special(f: &Fight, k: usize) -> bool {
     s.bells.is_some() || s.joust.is_some() || s.tower.is_some()
 }
 
+/// Whether fighter `k` is in the middle of a phrase whose last hit is still to come.
+fn playing(f: &Fight, k: usize) -> bool {
+    f.brain.glock[k]
+        .phrase
+        .as_ref()
+        .is_some_and(|p| p.leg.is_none_or(|l| l.what != To::Rest))
+}
+
 /// Whether fighter `k` may start a special now: none is under way, it has its feet, and nothing else has hold of the enemy (all
 /// three take the enemy along).
 fn may(f: &Fight, k: usize) -> bool {
@@ -328,6 +342,7 @@ fn may(f: &Fight, k: usize) -> bool {
         && !held(f, k)
         && !stunned(f, k)
         && f.balls[k].boost < KNOCKED
+        && !playing(f, k)
         && !f.balls[o].held
         && !driven(f, o)
 }
@@ -475,10 +490,14 @@ struct Fit<'a> {
     /// The ball, the enemy (where it will be), and the ring's half-size.
     me: V2,
     foe: V2,
+    /// Where the enemy will be while each leg is flown (the last is `foe`'s).
+    foes: [V2; 5],
     a: f64,
     /// Bars lying there already.
     bars: &'a [Bar],
     kind: Kind,
+    /// Any way will do: legs may brush past the enemy, bars may lie close and turn it sharply.
+    loose: bool,
     /// The side it should come from this time.
     side: f64,
     /// Which phrase this is: it shifts the grid of spots tried, so the bars do not always lie in the same places.
@@ -498,7 +517,8 @@ impl Fit<'_> {
         {
             return None;
         }
-        if geom::norm(geom::sub(c, self.foe)) < 1.45 {
+        let foe = self.foes[before.len()];
+        if geom::norm(geom::sub(c, foe)) < if self.loose { 1.0 } else { 1.45 } {
             return None;
         }
         let mids = self.bars.iter().map(Bar::middle);
@@ -507,7 +527,7 @@ impl Fit<'_> {
         for q in mids.chain(olds) {
             near = near.min(geom::norm(geom::sub(q, c)));
         }
-        if near < 0.75 {
+        if near < if self.loose { 0.45 } else { 0.75 } {
             return None;
         }
         let toward = geom::dot(m, D).max(0.0);
@@ -515,9 +535,23 @@ impl Fit<'_> {
     }
 
     /// What turning from the way `a` to the way `b` on a bar costs (`None`: too flat to be a bounce, or straight back).
-    fn turn(a: V2, b: V2) -> Option<f64> {
+    fn turn(&self, a: V2, b: V2) -> Option<f64> {
         let c = geom::dot(a, b);
-        (-0.9..=0.62).contains(&c).then_some(0.25 * (c + 0.2).abs())
+        let most = if self.loose { 0.85 } else { 0.62 };
+        (-most - 0.12..=most).contains(&c).then_some(0.25 * (c + 0.2).abs())
+    }
+
+    /// How near the enemy a leg from `from` along `way` may pass: a ball's width and a bit; one that starts beside the enemy
+    /// only has to lead away.
+    fn clear(&self, leg: usize, from: V2, way: V2) -> f64 {
+        let gap = geom::sub(self.foes[leg], from);
+        let d = geom::norm(gap);
+        let want: f64 = if self.loose { 0.9 } else { 1.38 };
+        if geom::dot(gap, way) <= 0.35 * d {
+            want.min(0.9 * d)
+        } else {
+            want
+        }
     }
 }
 
@@ -542,7 +576,7 @@ fn plan(fit: &Fit<'_>, n: usize, legs: &[f64]) -> Option<Path> {
                 lim,
             )
         })
-        .filter(|p| geom::norm(geom::sub(*p, fit.foe)) > 1.5)
+        .filter(|p| geom::norm(geom::sub(*p, fit.foe)) > if fit.loose { 1.25 } else { 1.5 })
         .collect();
     let mut beam = vec![Path {
         at: [[0.0; 2]; 4],
@@ -557,16 +591,19 @@ fn plan(fit: &Fit<'_>, n: usize, legs: &[f64]) -> Option<Path> {
             for &b in &spots {
                 let leg = geom::sub(b, from);
                 let len = geom::norm(leg);
-                if !(0.95..=3.1).contains(&len) || off_line(fit.foe, from, b) < 1.38 {
+                if !(0.95..=3.1).contains(&len) {
                     continue;
                 }
                 let way = geom::div(leg, len);
+                if off_line(fit.foes[i], from, b) < fit.clear(i, from, way) {
+                    continue;
+                }
                 let mut cost = p.cost + 0.5 * (len - legs[i]).abs();
                 let mut q = *p;
                 if i > 0 {
                     let before = if i == 1 { fit.me } else { p.at[i - 2] };
                     let came = unit(geom::sub(from, before));
-                    let Some(c) = Fit::turn(came, way) else {
+                    let Some(c) = fit.turn(came, way) else {
                         continue;
                     };
                     let m = mirror(came, way);
@@ -582,6 +619,9 @@ fn plan(fit: &Fit<'_>, n: usize, legs: &[f64]) -> Option<Path> {
                     if c > 0.93 {
                         continue;
                     }
+                    // close to them it backs off first, so they do not step into its line
+                    let near = clamp((2.6 - geom::norm(geom::sub(fit.foes[0], fit.me))) / 0.8, 0.0, 1.0);
+                    cost += 1.4 * near * (c + 0.15).max(0.0);
                     let hand = sight[0] * way[1] - sight[1] * way[0];
                     cost += if hand * fit.side >= 0.0 { 0.0 } else { 0.5 };
                 }
@@ -605,12 +645,12 @@ fn plan(fit: &Fit<'_>, n: usize, legs: &[f64]) -> Option<Path> {
         let before = if i == 0 { fit.me } else { p.at[i - 1] };
         let leg = geom::sub(fit.foe, from);
         let len = geom::norm(leg);
-        if !(1.75..=3.6).contains(&len) {
+        if !(if fit.loose { 1.4 } else { 1.75 }..=if fit.loose { 4.3 } else { 3.6 }).contains(&len) {
             continue;
         }
         let way = geom::div(leg, len);
         let came = unit(geom::sub(from, before));
-        let Some(c) = Fit::turn(came, way) else {
+        let Some(c) = fit.turn(came, way) else {
             continue;
         };
         let m = mirror(came, way);
@@ -626,14 +666,14 @@ fn plan(fit: &Fit<'_>, n: usize, legs: &[f64]) -> Option<Path> {
                 if face > -0.3 {
                     continue;
                 }
-                let pass = off_line(fit.foe, before, from);
+                let pass = off_line(fit.foes[i], before, from);
                 if pass > 2.0 {
                     continue;
                 }
                 cost += 1.5 * (pass - 1.45).abs();
             }
             _ => {
-                if face > 0.9 {
+                if face > 0.9 && !fit.loose {
                     continue;
                 }
                 cost += if face < -0.3 { 0.6 } else { 0.0 };
@@ -701,7 +741,7 @@ fn round(fit: &Fit<'_>, bars: &[Bar]) -> Option<(Vec<usize>, Path)> {
             return;
         }
         for (j, bar) in bars.iter().enumerate() {
-            if order.contains(&j) || off_line(fit.foe, from, bar.at) < 1.3 {
+            if order.contains(&j) || off_line(fit.foes[i], from, bar.at) < 1.3 {
                 continue;
             }
             let Some((c, m)) = turned(bar.at) else {
@@ -729,13 +769,16 @@ fn round(fit: &Fit<'_>, bars: &[Bar]) -> Option<(Vec<usize>, Path)> {
     best
 }
 
-/// Beats after the cue that a phrase of `n` tings rings them: the last ones half a beat apart, the hit on [`HIT`].
-fn beats(n: usize) -> &'static [f64] {
-    match n {
-        1 => &[1.5],
-        2 => &[1.0, 2.0],
-        3 => &[1.0, 2.0, 2.5],
-        _ => &[1.0, 1.5, 2.0, 2.5],
+/// Beats after the cue that a phrase of `n` tings rings them: the last ones half a beat apart, the hit on [`HIT`]; a `short`
+/// one's a beat earlier.
+fn beats(n: usize, short: bool) -> &'static [f64] {
+    match (n, short) {
+        (1, false) => &[1.5],
+        (2, false) => &[1.0, 2.0],
+        (3, false) => &[1.0, 2.0, 2.5],
+        (_, false) => &[1.0, 1.5, 2.0, 2.5],
+        (1, true) => &[1.0],
+        (_, true) => &[1.0, 1.5],
     }
 }
 
@@ -755,6 +798,9 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
             let which = [Special::Bells, Special::Joust, Special::Tower][usize::from(which)];
             start(f, k, which);
             return;
+        } else if !playing(f, k) && f.t < since + 4.0 * f.rules.beat {
+            // it waits for its moment, and starts nothing else a while
+            return;
         }
     }
     let at = kb.rem_euclid(4);
@@ -767,39 +813,57 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
     {
         return;
     }
-    cue(f, k, at == 2);
+    cue(f, k, at == 2, None);
 }
 
 /// Cues a phrase: the bars are chosen and tip up, and it starts to draw back. A `short` one has two beats, not three.
-fn cue(f: &mut Fight, k: usize, short: bool) {
+///
+/// `since`: the cue was then, and it is about to be shot off now, but they stepped into its way: it lays its bars anew, for the
+/// same beats. Says whether it found a way.
+fn cue(f: &mut Fight, k: usize, short: bool, since: Option<f64>) -> bool {
     let o = 1 - k;
-    let (t, beat) = (f.t, f.rules.beat);
+    let beat = f.rules.beat;
+    let t = since.unwrap_or(f.t);
+    let gone = f.t - t;
     let me = f.balls[k].p;
     let hit = if short { HIT - 1.0 } else { HIT };
     // where they will be
-    let ahead = lead(f, me, o, 0.6 * hit * beat);
+    let ahead = lead(f, me, o, 0.6 * (hit * beat - gone));
     let foe = inside(
         geom::add(f.balls[o].p, geom::scale(ahead, 0.7)),
         f.rules.a - radius(f, o) - 0.05,
     );
     let gap = geom::norm(geom::sub(f.balls[o].p, me));
     let s = &f.brain.glock[k];
-    let (count, level, side) = (s.phrases, f.balls[k].level, s.side);
+    let (level, side) = (f.balls[k].level, s.side);
+    let count = s.phrases - usize::from(since.is_some());
     let lying: Vec<Bar> = s.bars.iter().copied().filter(|b| b.struck.is_some()).collect();
     let fit = Fit {
         me,
         foe,
+        foes: [foe; 5],
         a: f.rules.a,
         bars: &lying,
         kind: Kind::Front,
+        loose: false,
         side,
         shift: count as f64,
     };
     let extra = (level - 1).clamp(0, 2) as usize;
-    let tings = if short { 1 } else { 2 + extra };
-    let every = !short && lying.len() >= 3 && (s.every_next || count % 4 == 3);
+    let tings = if short { 2 } else { 2 + extra };
+    let every = !short && since.is_none() && lying.len() >= 3 && (s.every_next || count % 4 == 3);
     let mut picked: Option<(Kind, Path, Vec<i64>)> = None;
     if every {
+        let fit = Fit {
+            foes: std::array::from_fn(|i| {
+                if i < 4 {
+                    soon(f, k, (0.8 + 0.5 * i as f64) * beat)
+                } else {
+                    foe
+                }
+            }),
+            ..fit
+        };
         let mut fresh = lying.clone();
         fresh.sort_by(|a, b| b.struck.unwrap_or(0.0).total_cmp(&a.struck.unwrap_or(0.0)));
         fresh.truncate(4);
@@ -810,8 +874,15 @@ fn cue(f: &mut Fight, k: usize, short: bool) {
             }
         }
     }
-    if picked.is_none() && gap < NEAR && !short {
-        picked = rally(&fit, geom::sub(f.balls[o].p, me)).map(|p| (Kind::Rally, p, Vec::new()));
+    if picked.is_none() && gap < NEAR && !short && since.is_none() {
+        let foe = soon(f, k, beat);
+        let near = Fit {
+            foe,
+            foes: [foe; 5],
+            loose: true,
+            ..fit
+        };
+        picked = rally(&near, geom::sub(near.foe, me)).map(|p| (Kind::Rally, p, Vec::new()));
     }
     let tries: &[(Kind, usize)] = &[
         (Kind::Dodge, tings),
@@ -823,33 +894,49 @@ fn cue(f: &mut Fight, k: usize, short: bool) {
         if picked.is_some() {
             break;
         }
-        if (kind == Kind::Dodge && (short || count % 4 != 1)) || (short && n > 1) {
+        if kind == Kind::Dodge && (short || count % 4 != 1) {
             continue;
         }
-        let at = beats(n);
+        let at = beats(n, short);
         let legs: Vec<f64> = (0..=n)
             .map(|i| {
                 let from = if i == 0 { SHOT } else { at[i - 1] };
-                best_len(at.get(i).copied().unwrap_or(HIT) - from)
+                best_len(at.get(i).copied().unwrap_or(hit) - from)
             })
             .collect();
-        // with old bars in the way of every plan: over them
-        for bars in [&lying[..], &[]] {
-            if let Some(p) = plan(&Fit { kind, bars, ..fit }, n, &legs) {
+        // with old bars in the way of every plan: over them; and any way there is, before none
+        for (bars, loose) in [(&lying[..], false), (&[], false), (&[], true)] {
+            if loose && kind == Kind::Dodge {
+                continue;
+            }
+            let foes = std::array::from_fn(|i| {
+                if i >= n {
+                    return foe;
+                }
+                let from = if i == 0 { SHOT } else { at[i - 1] };
+                soon(f, k, 0.5 * (from + at[i]) * beat - gone)
+            });
+            let fit = Fit {
+                kind,
+                foes,
+                bars,
+                loose,
+                ..fit
+            };
+            if let Some(p) = plan(&fit, n, &legs) {
                 picked = Some((kind, p, Vec::new()));
                 break;
             }
         }
     }
     let Some((kind, path, old)) = picked else {
-        return;
+        return false;
     };
-    let scale = if short { (HIT - 1.0) / HIT } else { 1.0 };
     let t_hit = t + hit * beat;
     let at: Vec<f64> = match kind {
         Kind::Every => (0..path.n).map(|i| HIT - 0.5 * (path.n - i) as f64).collect(),
         Kind::Rally => vec![1.0, 2.0],
-        _ => beats(path.n).iter().map(|b| b * scale).collect(),
+        _ => beats(path.n, short).to_vec(),
     };
     let mut data = vec![
         iv(count as i64),
@@ -911,8 +998,10 @@ fn cue(f: &mut Fight, k: usize, short: bool) {
         };
         s.bars.remove(i);
     }
-    s.phrases += 1;
-    s.side = -side;
+    if since.is_none() {
+        s.phrases += 1;
+        s.side = -side;
+    }
     if kind == Kind::Every {
         s.every_next = false;
     }
@@ -920,6 +1009,7 @@ fn cue(f: &mut Fight, k: usize, short: bool) {
     let shot = (at[0] - SHOT).clamp(0.3, at[0] * 0.6);
     s.phrase = Some(Phrase {
         kind,
+        short,
         t0: t,
         t_shot: t + shot * beat,
         t_hit,
@@ -936,8 +1026,51 @@ fn cue(f: &mut Fight, k: usize, short: bool) {
         drawn: 0.0,
         dodged: false,
         turned: false,
+        again: 0,
     });
     f.ev("gr_plan", k as i64, data);
+    true
+}
+
+/// Where the enemy will be about `secs` from now.
+fn soon(f: &Fight, k: usize, secs: f64) -> V2 {
+    let o = 1 - k;
+    let ahead = lead(f, f.balls[k].p, o, secs);
+    inside(
+        geom::add(f.balls[o].p, geom::scale(ahead, 0.8)),
+        f.rules.a - radius(f, o) - 0.05,
+    )
+}
+
+/// Whether the enemy will stand in the way of a leg from `from` to `to`, `secs` from now.
+fn blocked(f: &Fight, k: usize, from: V2, to: V2, secs: f64) -> bool {
+    let foe = soon(f, k, secs);
+    let gap = geom::sub(foe, from);
+    geom::dot(gap, geom::sub(to, from)) > 0.0 && off_line(foe, from, to) < 0.85 * TOUCH
+}
+
+/// The bars its phrase has not struck yet are not needed any more: they fall flat, their notes dead.
+fn drop_rest(f: &mut Fight, k: usize) {
+    let t = f.t;
+    let Some(q) = f.brain.glock[k].phrase.as_mut() else {
+        return;
+    };
+    let rest: Vec<i64> = q.tings.drain(q.rung..).map(|g| g.bar).collect();
+    q.taps.clear();
+    for no in rest {
+        if let Some(b) = f.brain.glock[k].bars.iter_mut().find(|b| b.no == no) {
+            b.struck = Some(t);
+            b.dead = true;
+        }
+        f.ev("gr_drop", k as i64, vec![iv(no)]);
+    }
+}
+
+/// The next beat or half beat of its phrase's count that is at least `least` beats away.
+fn next_half(f: &Fight, k: usize, least: f64) -> f64 {
+    let (t, half) = (f.t, 0.5 * f.rules.beat);
+    let t0 = f.brain.glock[k].phrase.as_ref().map_or(t, |p| p.t0);
+    t0 + ((t + 2.0 * least * half - t0) / half - 1e-6).ceil() * half
 }
 
 /// Close to the enemy: two bars behind it, one either side of its back, to spring off.
@@ -950,9 +1083,8 @@ fn rally(fit: &Fit<'_>, sight: V2) -> Option<Path> {
     let mut best: Option<Path> = None;
     for i in 0..9 {
         let a = 0.35 + 0.12 * f64::from(i);
-        for hand in [fit.side, -fit.side] {
+        for (hand, r) in [(fit.side, 2.35), (-fit.side, 2.35), (fit.side, 2.0), (-fit.side, 2.0)] {
             // it backs off to either side of the line to them, a step and a bit from where they stand
-            let r = 2.35;
             let b0 = geom::sub(fit.foe, geom::scale(turn(a * hand), r));
             let b1 = geom::sub(fit.foe, geom::scale(turn(-(a + 0.15) * hand), r));
             let m0 = geom::scale(turn(a * hand), -1.0);
@@ -1043,17 +1175,20 @@ fn ting(f: &mut Fight, k: usize, i: usize) {
         let (way, d) = aim(f, k, bar.at, leave, due);
         // it flies on past them if they are not there
         let to = geom::add(bar.at, geom::scale(way, (d - TOUCH + 0.06).max(0.5)));
-        tells::publish(
-            f,
-            k,
-            Shape::Line {
-                p0: bar.at,
-                u: way,
-                len: d + 0.8,
-                half: 0.62,
-            },
-            due + LATE * beat,
-        );
+        // they see it come, and may step out of its line; coming back off a bar behind them it is a surprise
+        if p.again == 0 {
+            tells::publish(
+                f,
+                k,
+                Shape::Line {
+                    p0: bar.at,
+                    u: way,
+                    len: d + 0.8,
+                    half: 0.62,
+                },
+                due + LATE * beat,
+            );
+        }
         (to, way, To::Foe)
     } else {
         let next = p.tings[i + 1].bar;
@@ -1148,19 +1283,38 @@ fn strike(f: &mut Fight, k: usize, way: V2, last: bool, early: bool) {
         fly(f, k, to, t + 0.5 * STOP, next.t, To::Bar);
         return;
     }
-    // it springs back, a little to the side with more floor
+    if early && p.again < again(f, k) {
+        // they stood in its way: it bounces off them, onto one more bar and back
+        drop_rest(f, k);
+        let next = next_half(f, k, 0.45);
+        rebound(f, k, geom::scale(away, -1.0), next);
+        return;
+    }
+    // it springs back, to the side with more floor: in a corner every way out leads past them
     let lim = f.rules.a - radius(f, k) - 0.05;
     let back = geom::scale(away, -1.0);
     let mut to = geom::add(me, geom::scale(back, SPRING));
-    let mut best = f64::NEG_INFINITY;
-    for a in [-0.6_f64, -0.3, 0.0, 0.3, 0.6] {
+    let mut best = f64::INFINITY;
+    for i in 0..9 {
+        let a = 0.3 * (f64::from(i) - 4.0);
         let (c, n) = (dmath::cos(a), dmath::sin(a));
         let w = [c * back[0] - n * back[1], n * back[0] + c * back[1]];
-        let q = inside(geom::add(me, geom::scale(w, SPRING)), lim);
-        let room = geom::norm(geom::sub(q, me)) - 0.3 * geom::norm(q) - 0.2 * a.abs();
-        if room > best {
-            (best, to) = (room, q);
+        for r in [0.7, 1.0, SPRING, 1.6] {
+            let q = geom::add(me, geom::scale(w, r));
+            let out = q[0].abs().max(q[1].abs());
+            if out > lim {
+                continue;
+            }
+            let gap = geom::norm(geom::sub(q, foe));
+            let cost =
+                0.25 * a.abs() + 0.5 * (r - SPRING).abs() + 0.9 * (out - 1.3).max(0.0) + 0.5 * (2.2 - gap).max(0.0);
+            if cost < best {
+                (best, to) = (cost, q);
+            }
         }
+    }
+    if best.is_infinite() {
+        to = inside(to, lim);
     }
     // back on its feet before the next beat, however late the hit came
     let next = if early { t + beat } else { p.t_hit + beat };
@@ -1186,7 +1340,22 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         .bars
         .retain(|b| b.struck.is_none_or(|s| t < s + LIE * beat));
     if f.brain.glock[k].phrase.is_some() {
-        if held(f, k) || stunned(f, k) || f.balls[k].boost > KNOCKED || f.winner.is_some() {
+        let tries = f.brain.glock[k].phrase.as_ref().map_or(0, |p| p.again);
+        if held(f, k) || stunned(f, k) || f.winner.is_some() {
+            break_off(f, k, 0);
+        } else if f.balls[k].boost > KNOCKED && tries < again(f, k) {
+            // knocked off its line: one more bar catches it and sends it back
+            let v = f.balls[k].v;
+            let way = if geom::norm(v) > 0.05 {
+                unit(v)
+            } else {
+                unit(geom::sub(f.balls[k].p, f.balls[1 - k].p))
+            };
+            drop_rest(f, k);
+            f.balls[k].boost = 0.0;
+            let next = next_half(f, k, 0.45);
+            rebound(f, k, way, next);
+        } else if f.balls[k].boost > KNOCKED {
             break_off(f, k, 0);
         } else {
             phrase(f, k);
@@ -1224,6 +1393,26 @@ fn phrase(f: &mut Fight, k: usize) {
             break_off(f, k, 0);
             return;
         };
+        if blocked(f, k, me, bar.at, 0.5 * (first.t - t)) {
+            // they stepped in front of it: it lays its bars anew, or shoots off the other way, onto a bar behind it
+            drop_rest(f, k);
+            if p.t0 < t - 1e-9 && cue(f, k, p.short, Some(p.t0)) {
+                let Some(q) = f.brain.glock[k].phrase.as_ref() else {
+                    return;
+                };
+                let first = q.tings[0];
+                let to = f.brain.glock[k]
+                    .bars
+                    .iter()
+                    .find(|b| b.no == first.bar)
+                    .map_or(me, |b| b.at);
+                fly(f, k, to, t, first.t, To::Bar);
+                return;
+            }
+            let away = unit(geom::sub(me, f.balls[o].p));
+            rebound(f, k, away, first.t);
+            return;
+        }
         // it may have been pushed: the first bar turns to where it comes from now
         if p.tings.len() > 1 && p.kind != Kind::Rally {
             let next = p.tings[1].bar;
@@ -1243,12 +1432,34 @@ fn phrase(f: &mut Fight, k: usize) {
             f.balls[k].p = mix(leg.from, leg.to, clamp(u, 0.0, 1.0));
             // the last bar turns after the enemy, until just before the ting
             let i = p.rung;
-            let aims = i + 1 == p.tings.len() || i < p.taps.len();
-            if aims && !p.turned && t + 1e-9 >= leg.t1 - SWIVEL * beat {
+            let mut last = i + 1 == p.tings.len();
+            let turns = !p.turned && t + 1e-9 >= leg.t1 - SWIVEL * beat;
+            if turns && !last && i >= p.taps.len() {
+                let next = p.tings[i + 1];
+                let to = f.brain.glock[k].bars.iter().find(|b| b.no == next.bar).map(|b| b.at);
+                if to.is_some_and(|to| blocked(f, k, leg.to, to, 0.5 * (leg.t1 + next.t) - t)) {
+                    // they stand in the way of its next leg: then this ting is the one that hits them
+                    last = true;
+                    let far = geom::norm(geom::sub(soon(f, k, leg.t1 + 0.5 * beat - t), leg.to));
+                    if let Some(q) = f.brain.glock[k].phrase.as_mut() {
+                        q.rung = i + 1;
+                        q.t_hit = leg.t1 + if far > 2.4 { 1.0 } else { 0.5 } * beat;
+                    }
+                    drop_rest(f, k);
+                    if let Some(q) = f.brain.glock[k].phrase.as_mut() {
+                        q.rung = i;
+                    }
+                }
+            }
+            let Some(p) = f.brain.glock[k].phrase.clone() else {
+                return;
+            };
+            let aims = last || i < p.taps.len();
+            if aims && turns {
                 if let Some(q) = f.brain.glock[k].phrase.as_mut() {
                     q.turned = true;
                 }
-                let due = if i + 1 == p.tings.len() { p.t_hit } else { p.taps[i] };
+                let due = if last { p.t_hit } else { p.taps[i] };
                 let (way, _) = aim(f, k, leg.to, leg.t1, due);
                 let came = unit(geom::sub(leg.to, leg.from));
                 turn(f, k, p.tings[i].bar, mirror(came, way));
@@ -1268,8 +1479,9 @@ fn phrase(f: &mut Fight, k: usize) {
                 f.ev("gr_dodge", k as i64, vec![fv(foe[0]), fv(foe[1])]);
             }
             // they walked into it
-            if u > 0.0 && u < 1.0 && gap < TOUCH - 0.12 && !f.balls[o].held && !driven(f, o) {
-                let way = unit(geom::sub(leg.to, leg.from));
+            let way = unit(geom::sub(leg.to, leg.from));
+            let into = geom::dot(geom::sub(foe, me), way) > 0.0;
+            if u > 0.0 && u < 1.0 && into && gap < TOUCH - 0.12 && !f.balls[o].held && !driven(f, o) {
                 strike(f, k, way, true, true);
                 return;
             }
@@ -1292,7 +1504,9 @@ fn phrase(f: &mut Fight, k: usize) {
                 return;
             }
             if t + 1e-9 >= leg.t1 + LATE * beat {
-                if last {
+                if last && p.again < again(f, k) {
+                    rebound(f, k, way, p.t_hit + AGAIN * beat);
+                } else if last {
                     let me = f.balls[k].p;
                     f.ev("gr_miss", k as i64, vec![fv(me[0]), fv(me[1])]);
                     f.brain.glock[k].phrase = None;
@@ -1321,6 +1535,75 @@ fn phrase(f: &mut Fight, k: usize) {
             }
         }
     }
+}
+
+/// How many times a phrase may come back ([`rebound`]).
+fn again(f: &Fight, k: usize) -> usize {
+    f.balls[k].level.clamp(1, 2) as usize
+}
+
+/// It flew past them, or bounced off them on its way to a bar: one more bar tips up ahead of it, it strikes that at `when`, and
+/// comes back at where they are then.
+fn rebound(f: &mut Fight, k: usize, way: V2, when: f64) {
+    let (t, beat) = (f.t, f.rules.beat);
+    let me = f.balls[k].p;
+    let lim = f.rules.a - radius(f, k) - 0.02;
+    let mut spot = (inside(geom::add(me, geom::scale(way, 0.5)), lim), way, 0.0);
+    let mut best = f64::INFINITY;
+    for i in 0..12 {
+        let d = 0.45 + 0.12 * f64::from(i);
+        let at = geom::add(me, geom::scale(way, d));
+        if at[0].abs() > lim || at[1].abs() > lim {
+            break;
+        }
+        let (out, far) = aim(f, k, at, when, when + 0.5 * beat);
+        let m = mirror(way, out);
+        let c = geom::add(at, geom::scale(m, OFF));
+        let e = geom::scale(perp(m), LENGTHS[2] / 2.0);
+        // how far the bar's ends stick out through the ropes
+        let over = [geom::add(c, e), geom::sub(c, e)]
+            .iter()
+            .map(|q| (q[0].abs().max(q[1].abs()) - (f.rules.a - 0.12)).max(0.0))
+            .sum::<f64>();
+        let cost = 6.0 * over + (d - 1.0).abs() + (1.7 - far).max(0.0);
+        if cost < best {
+            (best, spot) = (cost, (at, m, far));
+        }
+    }
+    let (at, m, far) = spot;
+    let due = when + if far > 2.4 { 1.0 } else { 0.5 } * beat;
+    let s = &mut f.brain.glock[k];
+    let no = s.laid;
+    s.laid += 1;
+    s.bars.push(Bar {
+        no,
+        at,
+        m,
+        len: LENGTHS[2],
+        struck: None,
+        dead: false,
+    });
+    if let Some(q) = s.phrase.as_mut() {
+        q.again += 1;
+        q.t_hit = due;
+        q.tings.push(Ting { bar: no, t: when });
+        q.turned = false;
+    }
+    f.ev(
+        "gr_again",
+        k as i64,
+        vec![
+            iv(no),
+            fv(at[0]),
+            fv(at[1]),
+            fv(m[0]),
+            fv(m[1]),
+            fv(LENGTHS[2]),
+            fv(when),
+            fv(due),
+        ],
+    );
+    fly(f, k, at, t, when, To::Bar);
 }
 
 /// Bar `no` turns to the way `m`.

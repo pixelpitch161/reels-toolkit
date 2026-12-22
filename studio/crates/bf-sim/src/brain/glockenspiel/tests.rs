@@ -77,13 +77,15 @@ fn plans_fit_the_ring_and_are_mirror_true() {
                 let fit = Fit {
                     me,
                     foe,
+                    foes: [foe; 5],
                     a,
                     bars: &[],
                     kind: Kind::Front,
+                    loose: false,
                     side: 1.0,
                     shift: f64::from(i),
                 };
-                let at = beats(n);
+                let at = beats(n, false);
                 let legs: Vec<f64> = (0..=n)
                     .map(|i| best_len(at.get(i).copied().unwrap_or(HIT) - if i == 0 { SHOT } else { at[i - 1] }))
                     .collect();
@@ -95,7 +97,8 @@ fn plans_fit_the_ring_and_are_mirror_true() {
                 for i in 0..n {
                     let from = if i == 0 { me } else { p.at[i - 1] };
                     let to = if i + 1 == n { foe } else { p.at[i + 1] };
-                    assert!(off_line(foe, from, p.at[i]) > 1.3, "a leg runs through the enemy");
+                    let clear = 1.3_f64.min(0.89 * geom::norm(geom::sub(foe, from)));
+                    assert!(off_line(foe, from, p.at[i]) > clear, "a leg runs through the enemy");
                     let (came, goes) = (unit(geom::sub(p.at[i], from)), unit(geom::sub(to, p.at[i])));
                     let m = p.m[i];
                     let back = geom::sub(came, geom::scale(m, 2.0 * geom::dot(came, m)));
@@ -165,6 +168,44 @@ fn the_tings_ring_on_their_beats_and_the_phrases_hit() {
     }
 }
 
+/// Against fighters that step aside, crowd it and knock it about: a phrase that misses comes back off one more bar, on the half
+/// beat it was announced for, and never more often than its level allows; it is never still for long.
+#[test]
+fn it_comes_back_off_one_more_bar() {
+    let (mut again, mut back) = (0, 0);
+    for foe in ["FLUTE", "CORNET", "PIANO", "TUBA"] {
+        let p = pair(foe);
+        let mut f = testing::fight(&rework(&p, 4), false);
+        let mut sched = Schedule::new(&mut f);
+        for _ in 0..4000 {
+            sched.step(&mut f);
+        }
+        let mut row = 0;
+        let mut waiting: Option<f64> = None;
+        for e in f.events.iter().filter(|e| e.fields.first() == Some(&Value::Int(0))) {
+            match e.kind.as_ref() {
+                "gr_plan" => (row, waiting) = (0, None),
+                "gr_again" => {
+                    again += 1;
+                    row += 1;
+                    assert!(row <= 2, "it came back {row} times in one phrase");
+                    waiting = Some(num(e, 7));
+                }
+                "gr_break" | "gr_drop" => waiting = None,
+                "gr_ting" => {
+                    if let Some(when) = waiting.take() {
+                        assert!((e.t - when).abs() < 0.02, "off by {}", e.t - when);
+                        back += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    println!("came back {again} times, {back} of them off the bar on its beat");
+    assert!(again >= 8 && back * 2 > again);
+}
+
 /// Each special runs from its start to its end on its own beats and lets the enemy go.
 #[test]
 fn the_specials_run_to_their_ends() {
@@ -176,12 +217,14 @@ fn the_specials_run_to_their_ends() {
         let p = pair("TARGET DUMMY");
         let mut f = testing::fight(&rework(&p, 5), false);
         let mut sched = Schedule::new(&mut f);
-        for _ in 0..600 {
-            sched.step(&mut f);
-        }
         let abs = [&p[0].unlock1, &p[0].unlock2, &p[0].low];
         let ab = abs.into_iter().find(|a| a.name == kind).expect("the special");
-        assert!(!taken(&f, 0, ab), "{kind} cannot start");
+        let mut n = 0;
+        while n < 30 || taken(&f, 0, ab) {
+            sched.step(&mut f);
+            n += 1;
+            assert!(n < 700, "{kind} never gets to start");
+        }
         assert!(fire(&mut f, 0, ab));
         let mut steps = 0;
         while seen(&f.events, end).is_empty() {
