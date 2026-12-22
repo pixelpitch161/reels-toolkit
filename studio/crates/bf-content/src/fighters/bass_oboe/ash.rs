@@ -1,5 +1,5 @@
-//! The enemy's end: it dies of old age. In the held blow its last years run by on it (97, 98, 99, 100) while it goes grey
-//! from the foot up; it stands a moment; then it falls to ash from the top down, straight, and its beard lies on the
+//! The enemy's end: it dies of old age. In the held blow its last years run by beside it (AGE 97, 98, 99, 100) while it
+//! goes grey from the foot up; it stands a moment; then it falls to ash from the top down, straight, and its beard lies on the
 //! heap. Before the video starts over, the ash goes the same way back.
 //!
 //! Points on the canvas are `[x, z, y]`: across the screen, down it toward the camera, and up.
@@ -8,14 +8,14 @@ use bf_core::dmath;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::raster::Frame;
 
-use super::cel::{Cel, INK, Rays, set, times, under, word};
+use super::cel::{Cel, INK, Rays, set, times, under};
 use super::kit::{P2, ring, ss};
 use super::part::{Mound, Tug};
 use super::vfx::{noise3, rnd};
 
 /// Quarter beats after the K.O.: the years, one each quarter, the grey over the whole ball, the last tick, the fall
 /// from and to.
-const YEARS: [&str; 4] = ["97", "98", "99", "100"];
+const YEARS: [&str; 4] = ["AGE 97", "AGE 98", "AGE 99", "AGE 100"];
 const GREY: f64 = 3.2;
 const TICK: f64 = 8.0;
 const FALLS: [f64; 2] = [8.2, 12.8];
@@ -30,7 +30,9 @@ const ASH: [V3; 4] = [
     [86.0, 80.0, 100.0],
 ];
 const SPARKLE: V3 = [255.0, 250.0, 236.0];
-const CREAM: [V3; 2] = [[255.0, 252.0, 236.0], [236.0, 214.0, 170.0]];
+/// How near the heap's middle the winner's ball may stand: beside it, behind it; and no further out than this.
+const CLEAR: [f64; 2] = [1.6, 1.4];
+const OUT: f64 = 2.3;
 
 /// The enemy's end.
 #[derive(Clone, Copy, Debug, Default)]
@@ -103,6 +105,35 @@ impl Ash {
         }
     }
 
+    /// The year that is written beside it at `t`, how big a dot of it is, and how much of it has crumbled away. The last
+    /// year jumps, and so does the last tick.
+    pub fn year(&self, t: f64) -> Option<(&'static str, i64, f64)> {
+        let q = self.now(t);
+        if !(0.0..FALLS[1]).contains(&q) || t >= self.back[0] {
+            return None;
+        }
+        let i = (q as usize).min(3);
+        let jumps = i == 3 && (q < 3.7 || (TICK..TICK + 0.7).contains(&q));
+        Some((YEARS[i], if jumps { 3 } else { 2 }, self.fallen(t)))
+    }
+
+    /// Where the winner, whose last place is `from`, comes to stand, `[x, z]`: the ring's middle, or the nearest place
+    /// beside the heap or behind it if the heap lies there.
+    pub fn leaves(&self, from: [f64; 2]) -> [f64; 2] {
+        let h = [self.at[0], self.at[1] + 0.12];
+        if h[0].abs() >= CLEAR[0] || h[1] <= -CLEAR[0] || h[1] >= CLEAR[1] {
+            return [0.0; 2];
+        }
+        let far = |a: [f64; 2], b: [f64; 2]| dmath::hypot(a[0] - b[0], a[1] - b[1]);
+        let cost = |p: [f64; 2]| far(p, [0.0; 2]) + far(p, from);
+        [[-CLEAR[0], 0.0], [CLEAR[0], 0.0], [0.0, -CLEAR[1]]]
+            .map(|d| [h[0] + d[0], h[1] + d[1]])
+            .into_iter()
+            .filter(|&p| ring(p[0], p[1]).iter().all(|v| v.abs() <= OUT))
+            .min_by(|&a, &b| cost(a).total_cmp(&cost(b)))
+            .unwrap_or([0.0; 2])
+    }
+
     /// Keeps what is on the frame where the ball (at `s`, `r` pixels big) will be drawn.
     pub fn before(&self, fr: &Frame, s: P2, r: f64) -> Before {
         let mut cel = Cel::round([(s.0 - r, s.1 - r), (s.0 + r, s.1 + r)], 5.0);
@@ -137,19 +168,6 @@ impl Ash {
                 };
                 set(fr, x, y, [g, 0.98 * g, 1.03 * g], z);
             }
-        }
-        if (0.0..FALLS[1]).contains(&q) && t < self.back[0] {
-            let i = (q as usize).min(3);
-            // the last year, and the last tick, jump
-            let jump = i == 3 && (q < 3.7 || (TICK..TICK + 0.7).contains(&q));
-            let sc = if jump { 3 } else { 2 };
-            word(
-                &mut |x, y, c| set(fr, x, y, c, z),
-                YEARS[i],
-                (s.0, s.1 + 4.0),
-                sc,
-                CREAM,
-            );
         }
         if fallen <= 0.0 {
             return;
@@ -248,8 +266,25 @@ mod tests {
         assert!(ash.fallen(21.0) > 0.0 && ash.fallen(21.0) < 1.0);
         assert_eq!((ash.fallen(21.4), ash.fallen(49.9)), (1.0, 1.0));
         assert_eq!(ash.fallen(51.0), 0.0);
+        assert_eq!(ash.year(20.25).unwrap().0, "AGE 99");
         // the heap and the beard's place on it come and go with it
         assert!(ash.tug(20.5).mound.is_none() && ash.tug(30.0).mound.is_some());
         assert_eq!((ash.chin(20.5), ash.chin(51.0)), ([0.0; 2], [0.0; 2]));
+    }
+
+    #[test]
+    fn the_winner_is_not_behind_the_heap() {
+        let ash = |at| Ash::new(20.0, 0.4, at, [0.0; 3], [50.0, 51.0]);
+        assert_eq!(ash([2.0, 0.0]).leaves([0.0, -1.0]), [0.0; 2]);
+        // a heap in the middle: he stays on his own side of it
+        assert!(ash([0.0, 0.0]).leaves([2.0, 0.3])[0] > 1.5);
+        assert!(ash([0.0, 0.0]).leaves([-2.0, 0.3])[0] < -1.5);
+        for i in 0..40 {
+            let at = [f64::from(i % 8) * 0.5 - 1.8, f64::from(i / 8) * 0.6 - 1.4];
+            let p = ash(at).leaves([1.0, -1.0]);
+            let d = [p[0] - at[0], p[1] - at[1] - 0.12];
+            assert!(d[0].abs() > 1.59 || d[1] < -1.39 || d[1] > 1.39, "{at:?} {p:?}");
+            assert!(ring(p[0], p[1]).iter().all(|v| v.abs() <= OUT));
+        }
     }
 }

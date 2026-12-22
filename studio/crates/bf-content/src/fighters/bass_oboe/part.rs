@@ -170,6 +170,11 @@ pub(super) trait Part: Send + Sync {
     fn room(&self, t: f64) -> f64 {
         1.0
     }
+    /// What it lights the two balls (and the canvas) with at `t`: where (`[x, z, y]` in the screen's floor axes), the
+    /// light, how far it reaches.
+    fn lamps(&self, t: f64) -> Vec<(V3, V3, f64)> {
+        Vec::new()
+    }
     /// Camera shakes, and more of them later.
     fn shake(&self, e: &Event) -> Option<f64> {
         None

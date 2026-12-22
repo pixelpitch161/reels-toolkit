@@ -21,7 +21,7 @@ use super::ash::{Ash, Before};
 use super::beard::{Chain, Drawn, Pull, Shape, grown};
 use super::cel::{lamp, paint, word};
 use super::dust::{Dust, Knock};
-use super::kit::{mix, px, ss, xz};
+use super::kit::{mix, px, ring, ss, xz};
 use super::part::{Mound, Part, Pose, Tug};
 use super::vfx::rnd;
 
@@ -38,6 +38,7 @@ const DUCKED: f64 = 0.125;
 /// The word for it: when after the hit, how long.
 const WORD: [f64; 2] = [0.40, 1.0];
 const BESIDE: f64 = 68.0;
+const CALLED: [V3; 2] = [[255.0, 248.0, 222.0], [222.0, 196.0, 140.0]];
 /// Glass and rim of the very old, and the age from which they turn.
 const YELLOW: V3 = [214.0, 190.0, 132.0];
 const DULL: V3 = [150.0, 148.0, 152.0];
@@ -66,8 +67,10 @@ pub(super) struct Age {
     ages: Vec<f64>,
     beard: Arc<Vec<Shape>>,
     dust: Arc<Dust>,
-    /// The scores of years: when, how many.
+    /// The scores of years: when, how many. While a cake says its age (from the first time to the second) none is
+    /// called out.
     scores: Vec<(f64, i64)>,
+    cakes: Vec<[f64; 2]>,
     ash: Option<Ash>,
 }
 
@@ -136,13 +139,13 @@ impl Age {
         let place = |i: usize, k: usize| {
             let t = self.t_fight + i as f64 / fps;
             let q = xz(p.run.p(i.min(last), k));
-            // the winner goes to the ring's middle after the bell
-            let u = if k == p.win && t > p.t_hs {
-                ease((t - p.t_hs) / 1.8)
-            } else {
-                0.0
+            // after the bell the winner goes where it stands in the end
+            let (to, u) = match self.ash {
+                _ if k != p.win || t < p.t_hs => (q, 0.0),
+                Some(a) => (a.leaves(xz(p.p_ko[k])), ease((t - p.t_hs) / 1.8)),
+                None => ([0.0; 2], ease((t - p.t_hs) / 1.8)),
             };
-            q.map(|v| v * (1.0 - u))
+            [0, 1].map(|i| q[i] + (to[i] - q[i]) * u)
         };
         let (mut ages, mut shapes, mut balls) = (Vec::new(), Vec::new(), Vec::new());
         let mut chain: Option<Chain> = None;
@@ -255,6 +258,12 @@ impl Part for Age {
         self.fps = p.rec_fps();
         let ours = |e: &&bf_core::event::Event| e.kind == "bo_age" && e.who() == Some(k) && e.t < p.t_ko;
         self.scores = p.rec.events.iter().filter(ours).map(|e| (e.t, e.i(3))).collect();
+        let told = p
+            .rec
+            .events
+            .iter()
+            .filter(|e| e.kind == "bor_start" && e.who() == Some(k));
+        self.cakes = told.map(|e| [e.t - 1.0, e.t + 3.0 * g.beat]).collect();
         self.ash = (p.win == k).then(|| {
             let up = g.t_reassemble + RISES * (g.t_glide - g.t_reassemble);
             Ash::new(p.t_ko, g.beat, xz(p.p_ko[1 - k]), p.col[1 - k], [g.t_reassemble, up])
@@ -288,6 +297,18 @@ impl Part for Age {
         } else {
             st.scale = 1.0;
             st.glow = st.glow.min(0.3);
+        }
+    }
+
+    /// The ring sends the winner to its middle: beside the ash if that lies there.
+    fn own_end(&self, p: &PictureCtx, st: &mut BallState, t: f64) {
+        if let Some(a) = &self.ash {
+            let to = a.leaves(xz(p.p_ko[self.k]));
+            let to = ring(to[0], to[1]);
+            let u = ease((t - p.t_hs) / 1.8) * (1.0 - ease((t - self.home[1]) / (p.show.grid.t_rev - self.home[1])));
+            for (v, to) in st.p.iter_mut().zip(to) {
+                *v += to * u;
+            }
         }
     }
 
@@ -395,29 +416,47 @@ impl Part for Age {
         }
     }
 
-    /// A new score of years is called out beside the enemy, on the side away from us, under the numbers.
+    /// A new score of years is called out beside the enemy, on the side away from us, under the numbers; so are its
+    /// last years.
     fn over(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
+        let foe = 1 - self.k;
+        let on = |q: [f64; 2]| px(f.cam, q[0], q[1], 0.6).0;
+        // where there is no room as it comes up, under it, and there it stays
+        let beside = |t: f64, s: &str, sc: i64| {
+            let [c, o] = [foe, self.k].map(|k| on(xz(p.fighter(k, t).p)));
+            let left = if c.0 < o.0 { -1.0 } else { 1.0 };
+            let at = on(xz(f.fs[foe].p));
+            if (76.0..W as f64 - 76.0).contains(&(c.0 + left * BESIDE)) {
+                // (a long word is further out, so that it stays clear of the ball)
+                let out = BESIDE.max(3.0 * (sc * s.len() as i64) as f64 + 28.0);
+                (at.0 + left * out, at.1 + 10.0)
+            } else {
+                (at.0, at.1 + BESIDE)
+            }
+        };
+        if let Some((year, sc, gone)) = self.ash.and_then(|a| a.year(f.t)) {
+            let mut put = |x: i64, y: i64, c: V3| {
+                if rnd(87, (y * 640 + x) as u64) >= 1.3 * gone {
+                    paint(arr, x, y, c);
+                }
+            };
+            word(&mut put, year, beside(p.t_ko, year, sc), sc, CALLED);
+            return;
+        }
         let Some(&(t0, age)) = self.scores.iter().rev().find(|s| s.0 + WORD[0] <= f.t) else {
             return;
         };
         let u = f.t - t0 - WORD[0];
-        if u > WORD[1] || f.t >= p.t_ko {
+        let told = self
+            .cakes
+            .iter()
+            .any(|c| (c[0]..c[1]).contains(&t0) && f.t >= c[0] + 1.0);
+        if u > WORD[1] || f.t >= p.t_ko || told {
             return;
         }
-        let foe = 1 - self.k;
-        let on = |q: [f64; 2]| px(f.cam, q[0], q[1], 0.6).0;
-        let mut at = on(xz(f.fs[foe].p));
         let sc = if u < 4.0 / 30.0 { 3 } else { 2 };
-        // where there is no room as it comes up, under it, and there it stays
-        let [c, o] = [foe, self.k].map(|k| on(xz(p.fighter(k, f.t - u).p)));
-        let side = if c.0 < o.0 { -BESIDE } else { BESIDE };
-        if (76.0..W as f64 - 76.0).contains(&(c.0 + side)) {
-            at = (at.0 + side, at.1 + 10.0);
-        } else {
-            at.1 += BESIDE;
-        }
         let mut put = |x: i64, y: i64, c: V3| paint(arr, x, y, c);
-        let ink = [[255.0, 248.0, 222.0], [222.0, 196.0, 140.0]];
-        word(&mut put, &format!("AGE {age}"), at, sc, ink);
+        let age = format!("AGE {age}");
+        word(&mut put, &age, beside(f.t - u, &age, sc), sc, CALLED);
     }
 }
