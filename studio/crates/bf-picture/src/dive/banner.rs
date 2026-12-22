@@ -2,9 +2,9 @@
 //! over the LED wall in its side's colour, the fighter on either side of it, and a side banner names it as boxing's
 //! do, from its side of the screen. These are the only words of the play, and never over the floor.
 //!
-//! The LED wall's words (a special's name here, the K.O. and the winners in [`super::cards`]) stand on the screen in
-//! the part of the wall the frame shows below the top bar, sized to fit it ([`wall_words`]), drawn over the world (so
-//! nothing on the stage covers them) and filed in the draw log. A takeover never fills the wall with the K.O.'s gold ([`take_colour`]).
+//! The LED wall's words (a special's name here, the K.O. and the winners in [`super::cards`]) stand in the part of the
+//! wall the frame shows below the top bar, sized to fit it ([`wall_words`]), in lit cells on the wall's own face
+//! ([`super::led::Led::speak`]), behind whoever stands before it, and are filed in the draw log. A takeover never fills the wall with the K.O.'s gold ([`take_colour`]).
 //!
 //! The side banner (Ruling 47) holds one place for its whole showing (as boxing's N4): the band just under the top
 //! bar, over the strip of the LED wall the camera keeps in view ([`WALL_SHOWN`]), for the takeover's whole window
@@ -21,9 +21,11 @@ use bf_stagedive::record::{Match, TurnPlay};
 use super::camera::{CamKey, LED_AFTER, LED_BEFORE, WALL_SHOWN, cam_at, picture_time};
 use super::fighters::{Fighters, seg};
 use super::geo::{Geo, on_screen};
-use super::hud::{GOLD, screen};
-use super::pen::{INK, Pen};
-use crate::bold::shared::{ribbon, ribbon_flash, words_x};
+use super::hud::{GOLD, Paint};
+use super::neon::{Sign, banded, sheen};
+use super::pen::{INK, Pen, mix};
+use crate::bold::px;
+use crate::bold::shared::words_x;
 use crate::boxlook::View;
 use crate::camera::V3;
 use crate::config::{SAFE, SAFE_BUTTONS, W, safe_overshoot, safe_x1};
@@ -51,7 +53,7 @@ const GOLD_HUE: f64 = 40.0;
 const GOLD_BRIGHT: f64 = 0.5;
 const GOLD_SAT: f64 = 0.25;
 /// A takeover whose colour would read as gold fills the wall with its own hue at this brightness: a deep bronze.
-const DEEP: f64 = 0.38;
+const DEEP: f64 = 0.48;
 /// Ruling 51: a side banner shows only where the LED wall's top on the screen is at most this far under the
 /// ribbon's top ([`TOP_BAR`]) in every frame of its window, so the ribbon lies over the wall.
 const OVER_WALL: f64 = 4.0;
@@ -109,17 +111,17 @@ pub(super) fn wall_window(geo: &Geo, view: &View, top: f64) -> (f64, f64, f64, f
 }
 
 /// Where words of `chars` characters (the pixel font, 7 pixels high) stand on the LED wall seen through `view`:
-/// in the middle of the part of it that shows below `top` ([`wall_window`]), as big as fits (with a one-cell edge
-/// round them when `edge`), at most `most` screen pixels a font pixel in the whole-stage view. None when the wall shows too little to read
+/// in the middle of the part of it that shows below `top` ([`wall_window`]), as big as fits with their dark edge round
+/// them (half a cell), at most `most` screen pixels a font pixel in the whole-stage view. None when the wall shows too little to read
 /// them.
-pub(super) fn wall_words(geo: &Geo, view: &View, top: f64, chars: usize, most: f64, edge: bool) -> Option<WallWords> {
+pub(super) fn wall_words(geo: &Geo, view: &View, top: f64, chars: usize, most: f64) -> Option<WallWords> {
     let (x0, y0, mut x1, y1) = wall_window(geo, view, top);
     if y1 > f64::from(SAFE_BUTTONS.1) {
         x1 = x1.min(f64::from(SAFE_BUTTONS.0));
     }
     let (mw, mh) = ((chars * 6).saturating_sub(1).max(1) as f64, 7.0);
     let (w, h) = (x1 - x0 - 2.0 * WALL_PAD, y1 - y0 - 2.0 * WALL_PAD);
-    let e = if edge { 1.0 } else { 0.0 };
+    let e = 0.5;
     let cell = (w / (mw + 2.0 * e))
         .min(h * 0.9 / (mh + 2.0 * e))
         .min(most * view.zoom() / geo.whole().2)
@@ -131,11 +133,12 @@ pub(super) fn wall_words(geo: &Geo, view: &View, top: f64, chars: usize, most: f
         ((x0 + x1) / 2.0 - mw * cell / 2.0).round(),
         ((y0 + y1) / 2.0 - mh * cell / 2.0).round(),
     );
+    let edge = (cell / 2.0).floor().max(1.0);
     let bx = [
-        (at.0 - e * cell) as i32,
-        (at.1 - e * cell) as i32,
-        (at.0 + (mw + e) * cell) as i32,
-        (at.1 + (mh + e) * cell) as i32,
+        (at.0 - edge) as i32,
+        (at.1 - edge) as i32,
+        (at.0 + mw * cell + edge) as i32,
+        (at.1 + mh * cell + edge) as i32,
     ];
     Some(WallWords { at, cell, bx })
 }
@@ -263,6 +266,13 @@ struct Filmed<'a> {
     fighters: &'a Fighters,
 }
 
+/// How words on the wall are written: white-hot cells.
+pub(super) const WALL_SIGN: Sign = Sign {
+    col: [255.0, 236.0, 196.0],
+    hot: [255.0, 252.0, 240.0],
+    glow: (0.0, 1.0),
+};
+
 /// The largest font pixel of a special's name on the wall, in screen pixels of the whole-stage view.
 const TAKE_CELL: f64 = 4.0;
 
@@ -317,9 +327,9 @@ impl Banners {
         (u > 0.0).then_some((e, u))
     }
 
-    /// The LED wall's takeover at `t` (`wallTake11`) on the wall's own page through `pen`, `size` wide and high: the
-    /// side's colour (never the K.O.'s gold) with turning rays. Its name is drawn on the screen
-    /// ([`Banners::draw_led_words`]).
+    /// The LED wall's takeover at `t` (`wallTake11`) on the wall's own page through `pen`, `size` wide and high: flooded
+    /// in the side's colour (never the K.O.'s gold), deeper to the sides, with turning rays, and waves of light running out
+    /// from the middle as the special strikes. Its name stands on it as [`Banners::wall_name`] says.
     pub fn draw_led(&self, pen: &mut Pen, size: (f64, f64), t: f64, colors: &[V3], rings: &[V3]) {
         let Some((e, u)) = self.take_at(t) else {
             return;
@@ -332,7 +342,13 @@ impl Banners {
         let my = y1 - 0.12 * size.0;
         let ring = rings.get(e.who).copied().unwrap_or([200.0; 3]);
         let own = colors.get(e.who).copied().unwrap_or(ring);
-        pen.rect(x0, y0, x1 - x0, y1 - y0, take_colour(ring), 0.9 * u);
+        let take = take_colour(ring);
+        pen.rect(x0, y0, x1 - x0, y1 - y0, take.map(|c| c * 0.55), 0.94 * u);
+        // the colour burns brightest in the middle
+        for i in 0..4 {
+            let r = far * (0.50 - 0.10 * f64::from(i));
+            pen.disc((mid, my), r, take, 0.28 * u);
+        }
         for i in 0..14 {
             let an = f64::from(i) * dmath::TAU / 14.0 + t * 0.8;
             let tri = [
@@ -344,31 +360,43 @@ impl Banners {
             if clipped.len() >= 3 {
                 pen.poly(
                     &clipped,
-                    if i % 2 == 1 { WHITE } else { take_colour(own) },
-                    (0.22 + 0.3 * boom) * u,
+                    if i % 2 == 1 {
+                        mix(ring, WHITE, 0.5)
+                    } else {
+                        mix(take, take_colour(own), 0.4)
+                    },
+                    (0.20 + 0.3 * boom) * u,
                 );
+            }
+        }
+        // the strike's waves
+        for i in 0..3 {
+            let v = seg(t, e.one + 0.12 * f64::from(i), e.one + 0.12 * f64::from(i) + 0.7);
+            if v > 0.0 && v < 1.0 {
+                pen.ring((mid, my), 0.75 * far * v, 0.035 * far, WHITE, 0.55 * (1.0 - v) * u);
             }
         }
     }
 
-    /// The takeover's name at `t` on the frame `img`, over the world (so nothing on the stage covers it): across the
-    /// part of the wall the camera `view` shows below the top bar, filed in `log` while it stands still. None while
-    /// its side banner names it.
-    pub fn draw_led_words(&self, img: &mut Rgb8, log: &mut DrawLog, view: &View, t: f64) {
-        let Some((e, u)) = self.take_at(t).filter(|(e, _)| e.showing.is_none()) else {
-            return;
-        };
-        if let Some(w) = self.name_words(e, view) {
-            Pen::new(img, screen()).words(&e.name, w.at, w.cell, WHITE, INK, u);
-            if u >= 0.999 {
-                log.note(w.bx[0], w.bx[1], w.bx[2], w.bx[3], Kind::Label, &e.name);
-            }
+    /// The name of the takeover standing at `t` on the wall the camera `view` shows, how it is written and how much of
+    /// it shows; none while its side banner names it.
+    pub(super) fn wall_name(&self, view: &View, t: f64) -> Option<(&str, WallWords, Sign, f64)> {
+        let (e, u) = self.take_at(t).filter(|(e, _)| e.showing.is_none())?;
+        Some((e.name.as_str(), self.name_words(e, view)?, WALL_SIGN, u))
+    }
+
+    /// Files the takeover's name on the wall at `t` in `log` while it stands still.
+    pub(super) fn note_wall_name(&self, log: &mut DrawLog, view: &View, t: f64) {
+        if let Some((name, w, _, u)) = self.wall_name(view, t)
+            && u >= 0.999
+        {
+            log.note(w.bx[0], w.bx[1], w.bx[2], w.bx[3], Kind::Label, name);
         }
     }
 
     /// Where the name of the special `e` stands on the wall seen through `view`.
     fn name_words(&self, e: &Take, view: &View) -> Option<WallWords> {
-        wall_words(&self.geo, view, TOP_BAR, e.name.chars().count(), TAKE_CELL, true)
+        wall_words(&self.geo, view, TOP_BAR, e.name.chars().count(), TAKE_CELL)
     }
 
     /// Where the name of the special whose one is `one` stands on the wall seen through `view`, if it is one.
@@ -426,19 +454,25 @@ impl Banners {
         (k > 0.0).then_some((x0 + dx, y0, x1 + dx, y1))
     }
 
-    /// The side banner (N4) at `t` on the frame `img`, its words filed in `log` while it stands still. Its words
-    /// ride on it as it flies in and out.
-    pub fn draw_banner(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, rings: &[V3]) {
+    /// The side banner (N4) at `t` on the frame `img`, its words filed in `log` while it stands still: a ribbon of
+    /// dark glass lit in its side's colour, edged with a tube of light, the fighter's ball at its head. A sheen crosses it
+    /// once as it lands. Its words ride on it as it flies in and out.
+    pub fn draw_banner(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, paint: &Paint) {
         let Some((e, show, k, dx)) = self.flown(t) else {
             return;
         };
         let left = !e.right;
         let (mask, wd, hgt) = sized(&e.name, e.low);
         let y = TOP_BAR;
-        let mx = |x: f64| if left { x + dx } else { W as f64 - x + dx };
-        let col = rings.get(e.who).copied().unwrap_or([200.0; 3]);
-        let body = ribbon(img, &mx, wd, y, hgt, col);
+        let col = paint.ring(e.who);
+        let u = t - show.t_in;
+        ribbon(img, left, dx, wd, hgt, col, u);
         if k > 0.0 {
+            let ball = if left { BALL_X + dx } else { W as f64 - BALL_X + dx };
+            let r = (hgt / 2.0 - 4.2).min(10.4);
+            let turn = paint.yaw(e.who);
+            let yaw = turn.0 + turn.1.max(24.0) * dmath::sin((t - e.one) * 2.4);
+            paint.big_ball(img, e.who, (ball, y + hgt / 2.0), r, yaw, 1.0, 1.0);
             let (x0, y0, x1, y1) = words_box(&mask, left, y, hgt);
             let dx = dx.round() as i32;
             font::stamp(img, &mask, x0 + dx, y0, [255, 255, 255], Some(font::OUTLINE), true, 1.0);
@@ -446,8 +480,72 @@ impl Banners {
                 log.note(x0, y0, x1, y1, Kind::Caption, &e.name);
             }
         }
-        ribbon_flash(img, &body, t - show.t_in);
     }
+}
+
+/// Where the ball stands on the ribbon, from its side's end.
+const BALL_X: f64 = 21.0;
+
+/// The ribbon `wd` wide and `hgt` high under the top bar, from the left or the right, `dx` out of its place, `u` seconds
+/// after it came in: its end slanted, its glass deep at the foot and lit at the top, a bright tube along its top, its
+/// slant and its foot, light from its end behind it, a white flash as it lands and one sheen.
+fn ribbon(img: &mut Rgb8, left: bool, dx: f64, wd: f64, hgt: f64, col: V3, u: f64) {
+    let y0 = TOP_BAR;
+    let deep = |k: f64| mix([14.0, 10.0, 26.0], col, k);
+    let flash = (1.0 - u / 0.1).clamp(0.0, 1.0);
+    // from the ribbon's own end: how far along it column `x` is, and where its slanted end is on row `y`
+    let along = |x: f64| if left { x - dx } else { W as f64 + dx - x };
+    let end = |y: f64| wd - 16.0 * (y - y0) / hgt;
+    for y in y0 as i32..((y0 + hgt) as i32 + 1).min(img.h as i32) {
+        let py = f64::from(y) + 0.5;
+        let v = (py - y0) / hgt;
+        for x in 0..W as i32 {
+            let s = along(f64::from(x) + 0.5);
+            let out = s - end(py);
+            if v >= 1.0 {
+                // its shadow
+                if out < 0.0 && s >= 0.0 {
+                    px::Surface::mix(img, x, y, INK, 0.8);
+                }
+                continue;
+            }
+            if s < -4.0 && out < 0.0 {
+                continue;
+            }
+            if out > 0.0 {
+                if out <= 1.5 {
+                    px::Surface::mix(img, x, y, INK, 0.9);
+                } else if out < 14.0 {
+                    let g = banded(1.0 - out / 14.0, x, y);
+                    px::Surface::add(img, x, y, col, 0.5 * g * g);
+                }
+                continue;
+            }
+            let row = f64::from(y) - y0;
+            let c = if row < 2.0 {
+                mix(col, WHITE, 0.45)
+            } else if row < 3.0 {
+                col
+            } else if out > -2.0 || row >= hgt - 1.0 {
+                mix(col, WHITE, 0.2)
+            } else {
+                // lit at the top, deep at the foot, brighter toward the ball's end
+                let light = 0.52 - 0.30 * v + 0.22 * (1.0 - s / 90.0).max(0.0);
+                deep(banded(light, x, y) * 0.35 + light * 0.65)
+            };
+            px::Surface::mix(img, x, y, mix(c, WHITE, 0.6 * flash), 0.97);
+        }
+    }
+    let on = |x: f64, y: f64| {
+        let s = along(x);
+        s >= -4.0 && s < end(y) - 2.0
+    };
+    let bx = if left {
+        (0.0, y0, wd + dx, y0 + hgt)
+    } else {
+        (W as f64 - wd + dx, y0, W as f64, y0 + hgt)
+    };
+    sheen(img, bx, (u - 0.22) / 0.55, 26.0, 0.55, &on);
 }
 
 /// The polygon `pts` cut to the rectangle `(x0, y0, x1, y1)` (Sutherland and Hodgman).
@@ -496,11 +594,21 @@ mod tests {
     /// The words the side banner shows at `t`, and the screen's y of the LED wall's foot then (`keys` the camera).
     type Words = Vec<(i32, i32, i32, i32)>;
 
+    /// Plain discs in grey rings.
+    fn plain() -> Paint<'static> {
+        Paint {
+            colors: &[],
+            rings: &[],
+            kit: None,
+            stands: &[],
+        }
+    }
+
     fn words_at(b: &Banners, keys: &[CamKey], geo: &Geo, t: f64) -> (Words, f64) {
         let view = geo.view(cam_at(keys, t), (0.0, 0.0));
         let mut img: Rgb8 = Img::new(W, crate::config::H, 3);
         let mut log = DrawLog::new();
-        b.draw_banner(&mut img, &mut log, t, &[[200.0; 3]; 8]);
+        b.draw_banner(&mut img, &mut log, t, &plain());
         (
             log.boxes.iter().map(|n| (n.x0, n.y0, n.x1, n.y1)).collect(),
             geo.wall_box(&view).3,
@@ -558,10 +666,11 @@ mod tests {
                             "match {i} {} at {t:.3}: the wall's top at {wall_top:.1}, the ribbon over the sky",
                             e.name
                         );
-                        let mut img: Rgb8 = Img::new(W, crate::config::H, 3);
-                        let mut wall = DrawLog::new();
-                        banners.draw_led_words(&mut img, &mut wall, &view, t);
-                        assert!(wall.boxes.is_empty(), "match {i} {} at {t:.3}: the name twice", e.name);
+                        assert!(
+                            banners.wall_name(&view, t).is_none(),
+                            "match {i} {} at {t:.3}: the name twice",
+                            e.name
+                        );
                         for &(bx0, by0, bx1, by1) in &words {
                             assert_eq!(safe_overshoot(bx0, by0, bx1, by1), 0, "match {i} {}", e.name);
                             assert!(f64::from(by0) >= TOP_BAR, "match {i} {}: below the top bar", e.name);
@@ -662,7 +771,7 @@ mod tests {
                         f += 1;
                         let mut img: Rgb8 = Img::new(W, crate::config::H, 3);
                         let mut log = DrawLog::new();
-                        banners.draw_banner(&mut img, &mut log, t, &[[200.0; 3]; 8]);
+                        banners.draw_banner(&mut img, &mut log, t, &plain());
                         let named: Vec<_> = log
                             .boxes
                             .iter()
@@ -803,7 +912,7 @@ mod tests {
                 let view = geo.view((x, y, z), (0.0, 0.0));
                 let (x0, y0, x1, y1) = wall_window(&geo, &view, TOP_BAR);
                 for chars in [4, 14, 26] {
-                    match wall_words(&geo, &view, TOP_BAR, chars, 5.0, chars != 4) {
+                    match wall_words(&geo, &view, TOP_BAR, chars, 5.0) {
                         Some(w) => {
                             seen += 1;
                             let b = w.bx.map(f64::from);

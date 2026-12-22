@@ -5,6 +5,7 @@
 //! 1080 x 1920 (`<fight>_<number>_<moment>.png`), with a contact sheet a fight at a third of the size
 //! (`<fight>_sheet.png`). `DIVE_LOOK=name,name` keeps the fights and moments whose file names hold one of the names.
 //! `DIVE_LOOK_FIGHTS=dir` looks at the fight files in another folder.
+//! `DIVE_LOOK_AT=t,t` looks at those times (seconds; `ko+0.3`: after the K.O.) instead of the moments.
 //! `timings` prints how long a frame takes on one thread.
 
 use std::path::{Path, PathBuf};
@@ -51,11 +52,25 @@ fn fights() -> Vec<Fight> {
         .collect()
 }
 
+/// The times `DIVE_LOOK_AT` names, if it is set.
+fn asked(m: &Match) -> Option<Vec<(String, f64)>> {
+    let at = std::env::var("DIVE_LOOK_AT").ok()?;
+    let time = |s: &str| match s.strip_prefix("ko") {
+        Some(after) => m.t_ko.map(|k| k + after.parse().unwrap_or(0.0)),
+        None => s.parse().ok(),
+    };
+    Some(
+        at.split(',')
+            .filter_map(|s| Some((format!("at_{s}"), time(s)?)))
+            .collect(),
+    )
+}
+
 /// The moments worth a look in `m`: a name and a time each, in time order.
 fn moments(m: &Match) -> Vec<(String, f64)> {
     let (bar, beat) = (m.clock.bar, m.clock.bar / 4.0);
     let last = (f64::from(m.clock.bars) - 1.0) * bar;
-    let mut all = vec![("lineup".to_string(), bar / 2.0), ("last".to_string(), VIDEO - 0.04)];
+    let mut all = vec![("lineup".to_string(), 0.6 * bar), ("last".to_string(), VIDEO - 0.04)];
     let mut add = |name: &str, t: Option<f64>| all.extend(t.map(|t| (name.to_string(), t)));
     let played = || m.turns.iter().filter(|t| t.mover.is_some());
     add("windup", played().next().map(|t| t.t_one - 0.6 * beat));
@@ -139,7 +154,8 @@ fn stills() {
     let only = std::env::var("DIVE_LOOK").unwrap_or_default();
     let only: Vec<&str> = only.split(',').filter(|s| !s.is_empty()).collect();
     for fight in fights() {
-        let shots: Vec<(String, usize)> = moments(&fight.m)
+        let shots: Vec<(String, usize)> = asked(&fight.m)
+            .unwrap_or_else(|| moments(&fight.m))
             .into_iter()
             .enumerate()
             .map(|(i, (name, t))| (format!("{}_{i:02}_{name}", fight.name), (t * 30.0).round() as usize))
