@@ -36,12 +36,16 @@
 //!   for Aedan to judge by ear): in tune across its fighter's register, every technique a recorder player has sounds
 //!   and changes the note, its low notes speak in time, and it is rounder than the flute (a recorder's breath cannot
 //!   push the edge as hard as a flute player's lips).
+//! - GLOCKENSPIEL on the struck engine (Gk1, the Glockenspiel's build of 2026-12-22, built without a listening round,
+//!   for Aedan to judge by ear): its riff keeps the balance it was built with, it rings in tune across its fighter's
+//!   register, every technique a glockenspiel player has sounds and changes the note, and it stays out of the band
+//!   where a phone's speaker makes steel sharp.
 //! - Every voice's repeats differ, as a player's do.
 
 use bf_sound::SRF;
 use bf_sound::dsp::fft::Fft;
 use bf_sound::voice::engine2::play::Vibrato;
-use bf_sound::voice::engine2::play::{Bend, Mute, Play, Register, Swell, Technique};
+use bf_sound::voice::engine2::play::{Bend, Mallet, Mute, Pedals, Play, Register, Swell, Technique};
 use bf_sound::voice::engine2::{self, Instrument, Parts, amp};
 
 fn instrument(name: &str) -> &'static Instrument {
@@ -839,17 +843,22 @@ fn the_wind_riffs_keep_the_sketches_balance() {
 /// The struck riffs: the riff's code in the file, the fighter, and the bands it is held to over [`ORGAN_EDGES`]: the
 /// marimba round 2's build of Mc (its scratch build with Mc's switches, `ve2_riff STRUCK` on the riff, each note as
 /// repeat = its line number, dry). The sketch's own Ma1 gave -44.08, -9.39, -5.83, -4.89, -5.93, -14.03, -23.16,
-/// -57.80, -88.47: Mc has more of its low bars' third and less of the high bars' overtones.
-const STRUCK: [(&str, &str, [f64; 9]); 1] = [("Ma1", "MARIMBA", STRUCK_ROUND[0])];
+/// -57.80, -88.47: Mc has more of its low bars' third and less of the high bars' overtones. The glockenspiel had no
+/// round: its riff is its fighter's own playing, held to the balance it was built with.
+const STRUCK: [(&str, &str, [f64; 9]); 2] = [
+    ("Ma1", "MARIMBA", STRUCK_ROUND[0]),
+    ("Gk1", "GLOCKENSPIEL", STRUCK_ROUND[1]),
+];
 #[rustfmt::skip]
-const STRUCK_ROUND: [[f64; 9]; 1] = [
+const STRUCK_ROUND: [[f64; 9]; 2] = [
     [-48.77, -10.71, -5.29, -4.56, -5.98, -17.95, -30.09, -47.71, -59.21],
+    [-64.48, -55.99, -45.85, -19.87, -4.84, -1.85, -22.87, -26.37, -45.95],
 ];
 
 /// The riff `code` of `tests/reference/struck_riffs.txt` on `inst`, mono and dry, each note as long as it rings and
 /// as the sketch's note of its number in the riff (its repeat). A line is the code, then the note's start, MIDI, held
-/// length and velocity, then the sketch's asks: `tech=` (centre, edge, roll, dead), `mute=` (muted, choked), `acc=`
-/// an accent, `swell=` from,to,over.
+/// length and velocity, then the sketch's asks: `tech=` (centre, edge, roll, dead), `mute=` (muted, choked),
+/// `mallet=` (rubber, brass), `acc=` an accent, `swell=` from,to,over.
 fn struck_riff(inst: &Instrument, code: &str) -> Vec<f64> {
     let text = include_str!("reference/struck_riffs.txt");
     let mut out = vec![0.0; (20.0 * SRF) as usize];
@@ -870,6 +879,8 @@ fn struck_riff(inst: &Instrument, code: &str) -> Vec<f64> {
                 ("tech", "dead") => play.technique = Technique::DeadStroke,
                 ("mute", "muted") => play.mute = Mute::Muted,
                 ("mute", "choked") => play.mute = Mute::Choked,
+                ("mallet", "rubber") => play.mallet = Some(Mallet::Rubber),
+                ("mallet", "brass") => play.mallet = Some(Mallet::Brass),
                 ("acc", _) => play.accent = v.parse().expect("a number"),
                 ("swell", _) => {
                     let q: Vec<f64> = v.split(',').map(|x| x.parse().expect("a number")).collect();
@@ -1537,4 +1548,121 @@ fn the_recorder_speaks_in_time_and_is_rounder_than_the_flute() {
     };
     let (r, f) = (edge(rec), edge(instrument("FLUTE")));
     assert!(r < f, "the recorder's overtones {r:.3}, the flute's {f:.3}");
+}
+
+#[test]
+fn the_glockenspiel_rings_in_tune_across_its_register() {
+    let inst = instrument("GLOCKENSPIEL");
+    assert_eq!(inst.parts, Parts::Struck(engine2::struck::StruckParts::GK1));
+    assert_eq!(inst.space.amp, None);
+    let (lo, hi) = bf_content::fighters::voice("GLOCKENSPIEL").expect("a voice").register();
+    let mut ms: Vec<i32> = (lo..=hi).step_by(4).collect();
+    ms.push(hi);
+    for m in ms {
+        for v in [0.45, 0.9] {
+            let x = engine2::play(inst, &Play::plain(f64::from(m), 1.2, v), 1.4, 0);
+            let c = cents_off(&x, f64::from(m), 0.3, 1.1);
+            assert!(c.abs() < 4.0, "GLOCKENSPIEL {m} at {v}: {c:.2} cents");
+        }
+    }
+}
+
+#[test]
+fn every_technique_of_the_glockenspiel_sounds_and_changes_the_note() {
+    let inst = instrument("GLOCKENSPIEL");
+    let base = Play::plain(84.0, 0.4, 0.7);
+    let plain = engine2::play(inst, &base, 1.6, 0);
+    let rms = |x: &[f64]| (x.iter().map(|v| v * v).sum::<f64>() / x.len().max(1) as f64).sqrt();
+    let level = rms(&plain);
+    let tech = |technique: Technique| Play {
+        technique,
+        ..base.clone()
+    };
+    let mute = |mute: Mute| Play { mute, ..base.clone() };
+    let mallet = |m: Mallet| Play {
+        mallet: Some(m),
+        ..base.clone()
+    };
+    let mut all = vec![
+        ("roll", tech(Technique::Roll)),
+        ("dead stroke", tech(Technique::DeadStroke)),
+        ("shaft", tech(Technique::Shaft)),
+        ("bowed", tech(Technique::Bowed)),
+        ("cloth", mute(Mute::Muted)),
+        ("hand", mute(Mute::Choked)),
+        ("clipped", mute(Mute::Clipped)),
+        (
+            "pedal",
+            Play {
+                pedals: Pedals {
+                    lift: Some(0.5),
+                    ..Pedals::SUSTAIN
+                },
+                ..base.clone()
+            },
+        ),
+        (
+            "a hand waved",
+            Play {
+                vibrato: Some(Vibrato {
+                    cents: 30.0,
+                    hz: 5.0,
+                    wait: 0.0,
+                }),
+                ..base.clone()
+            },
+        ),
+        (
+            "accent",
+            Play {
+                accent: 1.0,
+                ..base.clone()
+            },
+        ),
+    ];
+    all.extend(
+        [("the bar's middle", 0.0), ("the bar's end", 1.0)].map(|(what, position)| {
+            let play = Play {
+                position: Some(position),
+                ..base.clone()
+            };
+            (what, play)
+        }),
+    );
+    all.extend(
+        [
+            ("rubber", Mallet::Rubber),
+            ("brass", Mallet::Brass),
+            ("yarn", Mallet::MediumYarn),
+            ("a finger", Mallet::Hand),
+        ]
+        .map(|(what, m)| (what, mallet(m))),
+    );
+    for (what, play) in all {
+        let x = engine2::play(inst, &play, 1.6, 0);
+        assert!(x.iter().all(|v| v.is_finite()), "GLOCKENSPIEL {what}");
+        assert!(rms(&x) > level * 0.003, "GLOCKENSPIEL {what}: silent");
+        let n = x.len().min(plain.len());
+        let diff: Vec<f64> = x[..n].iter().zip(&plain).map(|(a, b)| a - b).collect();
+        assert!(
+            x.len() != plain.len() || rms(&diff) > 0.02 * level,
+            "GLOCKENSPIEL {what}: the same as the plain note"
+        );
+    }
+}
+
+/// Struck as hard as it goes with the hardest ball, on the highest note its tune takes, it keeps most of its sound under
+/// the band where a phone's speaker makes steel sharp (2.5 to 8 kHz).
+#[test]
+fn the_glockenspiel_is_not_shrill() {
+    let inst = instrument("GLOCKENSPIEL");
+    for (m, mallet) in [(77.0, None), (93.0, None), (93.0, Some(Mallet::Brass))] {
+        let play = Play {
+            mallet,
+            ..Play::plain(m, 1.0, 1.0)
+        };
+        let x = engine2::play(inst, &play, 1.4, 0);
+        let b = bands(&x, &[100.0, 2500.0, 8000.0]);
+        assert!(b[1] < b[0] - 10.0, "GLOCKENSPIEL {m} {mallet:?}: {b:?}");
+    }
 }

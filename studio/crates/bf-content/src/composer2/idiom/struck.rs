@@ -115,7 +115,7 @@ static GLOCKENSPIEL: Idiom = Idiom {
         on(Way::Tech(Technique::DeadStroke), Short),
         on(Way::Roll, PhraseEnd),
     ],
-    heavy_hit: &[Way::Octave, Way::Mallet(Mallet::Brass)],
+    heavy_hit: &[Way::Octave, Way::Roll],
     restrike: 0.6,
     reads: Reads {
         // a phrase's hit; each bar it flies off on the way there rings by itself

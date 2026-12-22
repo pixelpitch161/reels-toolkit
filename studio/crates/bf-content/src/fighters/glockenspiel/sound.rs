@@ -7,7 +7,8 @@
 //! seven notes that stops one short, a silence of the whole band, one polite tap, and the missing eighth note as the bell
 //! lands on the enemy's head.
 //!
-//! When it wins, a clockwork rooster crows three times ([`crows`]), the third on "WINS!".
+//! When it wins, "WINS!" is a flourish up the chord, and the clockwork rooster of the picture ([`super::rooster`]) comes out of
+//! its house and crows three times over the solo. On the VS card its mallets play the tune they are seen to play.
 //!
 //! What is struck is played on its own instrument (Gk1, Voice Engine 2, under Composed), let ring until a chord comes that
 //! does not hold the note ([`Pen::ring`]) and into the part's tone stage at [`HEAD`] of its level, so its strokes keep their
@@ -20,7 +21,6 @@ use bf_core::dmath::{self, PI};
 use bf_core::event::Event;
 use bf_core::harmony::HarmonyError;
 use bf_core::py::round_nd;
-use bf_core::show::Show;
 use bf_sound::mix::{Mix, Sig};
 use bf_sound::music::{ColourArgs, MusicCtx, MusicError};
 use bf_sound::synth;
@@ -29,7 +29,7 @@ use bf_sound::voice::engine2::play::{Mallet, Mute, Pedals, Play, Technique};
 
 mod specials;
 
-pub use specials::{bar_beats, beats};
+use super::{panel, rooster};
 
 /// The name the part's errors carry.
 const H: &str = "GLOCKENSPIEL";
@@ -62,14 +62,6 @@ fn seed_at(t: f64) -> u64 {
 /// Where a spot of the ring (x, z) sounds: its place across the screen.
 fn pan_of(x: f64, z: f64) -> f64 {
     ((x - z) * std::f64::consts::FRAC_1_SQRT_2 / 2.9).clamp(-1.0, 1.0) * WIDE
-}
-
-/// When the winning rooster crows: on three beats, the first whole beat after the K.O.'s freeze and the two after it (at the
-/// series' tempo the third is on "WINS!").
-pub fn crows(show: &Show) -> [f64; 3] {
-    let beat = show.grid.beat;
-    let first = ((show.t_hs + 0.05) / beat).ceil() * beat;
-    [first, first + beat, first + 2.0 * beat]
 }
 
 /// How long a stroke of note `m` at `t` may ring, s: to the first beat whose chord does not hold it, at most `most`. `None`
@@ -171,7 +163,7 @@ impl Pen<'_, '_> {
 
     /// A bar struck and let ring, until a chord comes that does not hold it.
     fn ring(&mut self, m: i32, vel: f64, mallet: Mallet, t: f64, gain: f64, pan: f64) -> Played {
-        let secs = round_nd(rings(self.ctx, m, t, 3.5)?.unwrap_or(0.4), 3);
+        let secs = round_nd(rings(self.ctx, m, t, 2.2)?.unwrap_or(0.4), 3);
         let play = Play {
             mallet: Some(mallet),
             pedals: Pedals {
@@ -245,18 +237,19 @@ impl Pen<'_, '_> {
         }
     }
 
-    /// A blow, `w` heavy (1: a slam): the low thump, the knock on top of it, and a breath of noise 10 ms behind, so the note
+    /// A blow, `w` heavy (1: a slam): the low thump, its body (what a small speaker has of it), the knock on top, and a breath of noise 10 ms behind, so the note
     /// it comes with is heard first.
     fn blow(&mut self, t: f64, w: f64, pan: f64) {
         let seed = seed_at(t);
         self.fx(
             synth::thud(0.24 + 0.26 * w, 120.0 - 25.0 * w, 42.0 - 10.0 * w, seed),
             t,
-            0.32 * w,
+            0.44 * w,
             0.5 * pan,
         );
-        self.fx(synth::thud(0.13, 420.0, 160.0, seed + 1), t, 0.17 * w, pan);
-        self.fx(synth::hat(0.2, true), t + 0.01, 0.05 * w, pan);
+        self.fx(synth::thud(0.26, 210.0, 88.0, seed + 2), t, 0.26 * w * w, 0.7 * pan);
+        self.fx(synth::thud(0.13, 420.0, 160.0, seed + 1), t, 0.24 * w, pan);
+        self.fx(synth::hat(0.2, true), t + 0.01, 0.06 * w, pan);
     }
 
     /// The theme's own big drum, where it has one.
@@ -399,27 +392,114 @@ impl GlockenspielSound {
         Ok(())
     }
 
-    /// The clockwork rooster crows three times, its bars with it: up the chord to the third, held, and down to the root.
-    fn crow(&self, pen: &mut Pen) -> Played {
+    /// "WINS!": up the chord, and the root over a big bell.
+    fn flourish(&self, pen: &mut Pen, t: f64) -> Played {
+        let s16 = pen.ctx.show.grid.s16;
+        let [r, third, fifth] = pen.triad(LOW, t)?;
+        for (j, m) in [r, third, fifth].into_iter().enumerate() {
+            let at = t + 0.5 * s16 * j as f64;
+            pen.stopped(m, 0.8 + 0.05 * j as f64, Mallet::Plastic, 0.3, at, 0.34, 0.0)?;
+        }
+        let top = t + 1.5 * s16;
+        pen.ring(r + 12, 1.0, Mallet::Brass, top, 0.44, 0.0)?;
+        pen.ring(r, 0.95, Mallet::Brass, top, 0.32, 0.0)?;
+        pen.fx(synth::chime(f64::from(r - 24), 2.4), top, 0.16, 0.0);
+        Ok(())
+    }
+
+    /// When the rooster crows: the picture's times. (It comes out only for the winner.)
+    fn crows(ctx: &MusicCtx) -> Option<[f64; 3]> {
+        let grid = &ctx.show.grid;
+        rooster::crows(ctx.show.t_ko, grid.beat, grid.t_glide)
+    }
+
+    /// The clock house comes up and its doors open; the clockwork rooster crows three times, up the chord to the third, held,
+    /// and down to the root, a roll of its bars with each; the doors fall shut.
+    fn rooster(&self, pen: &mut Pen) -> Played {
+        let Some(times) = GlockenspielSound::crows(pen.ctx) else {
+            return Ok(());
+        };
+        let first = times[0];
+        for j in 0..7 {
+            let t = first - 1.05 + 0.055 * j as f64;
+            pen.fx(synth::thud(0.025, 620.0 + 40.0 * j as f64, 380.0, 70 + j), t, 0.05, 0.0);
+        }
+        for (dt, g) in [(0.0, 0.10), (0.03, 0.08)] {
+            pen.fx(synth::thud(0.07, 340.0, 150.0, 78), first - 0.64 + dt, g, 0.0);
+            pen.fx(
+                synth::thud(0.09, 270.0, 105.0, 79),
+                times[2] + 0.76 + 0.09 + dt,
+                1.4 * g,
+                0.0,
+            );
+        }
         let beat = pen.ctx.show.grid.beat;
-        for (i, t) in crows(pen.ctx.show).into_iter().enumerate() {
+        for (i, t) in times.into_iter().enumerate() {
             let [r, third, fifth] = pen.triad(LOW - 1, t)?;
             let low5 = if fifth - 12 >= 74 { fifth - 12 } else { fifth };
             let last = i == 2;
             let calls = [low5, r.max(low5), third.max(low5), r].map(f64::from);
-            let secs = beat * if last { 1.5 } else { 0.8 };
-            let gain = 0.16 + 0.02 * i as f64;
-            pen.mix
-                .place("solo", &Sig::Mono(crow(calls, secs, seed_at(t))), t, gain, 0.0);
-            // the bars: two quick steps up and the held note, rolled; the last time the whole chord under it
-            let quick = secs * QUICK;
-            pen.stopped(low5, 0.7, Mallet::Plastic, quick, t, 0.26, 0.1)?;
-            pen.stopped(r, 0.75, Mallet::Plastic, quick, t + quick, 0.26, 0.0)?;
-            pen.ring(third, 0.95, Mallet::Brass, t + 2.0 * quick, 0.34, -0.1)?;
+            // no longer than its beak is open, and never into the next one
+            let secs = f64::min(if last { 0.72 } else { 0.56 }, 0.95 * beat);
+            pen.fx(crow(calls, secs, seed_at(t)), t, 0.24 + 0.02 * i as f64, 0.0);
+            let quick = QUICK * secs;
+            pen.roll(
+                third,
+                0.85,
+                0.6,
+                (HELD_TO - 2.0 * QUICK) * secs,
+                t + 2.0 * quick,
+                0.24,
+                0.0,
+            )?;
             if last {
-                pen.ring(r - 12, 1.0, Mallet::Brass, t + 2.0 * quick, 0.34, 0.0)?;
-                pen.ring(fifth, 0.85, Mallet::Brass, t + 2.0 * quick + 0.012, 0.22, 0.2)?;
-                pen.ring(r + 12, 0.8, Mallet::Brass, t + 2.0 * quick + 0.024, 0.20, 0.0)?;
+                pen.ring(r, 0.9, Mallet::Brass, t + HELD_TO * secs, 0.30, 0.0)?;
+                pen.ring(r - 12, 0.95, Mallet::Brass, t + HELD_TO * secs, 0.30, 0.0)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The solo makes room for each crow: down a little under it, and back.
+    fn make_room(ctx: &MusicCtx, mix: &mut Mix) {
+        const DOWN: f64 = 0.5;
+        const RAMP: f64 = 0.06;
+        let Some(times) = GlockenspielSound::crows(ctx) else {
+            return;
+        };
+        if mix.bus("solo").is_none() {
+            return;
+        }
+        let bus = mix.bus_mut("solo");
+        for t in times {
+            let (a, b) = (t - RAMP, t + 0.6);
+            let i0 = (a.max(0.0) * bf_sound::SRF) as usize;
+            let i1 = (((b + RAMP) * bf_sound::SRF) as usize).min(bus.len());
+            for (i, f) in bus.iter_mut().enumerate().take(i1).skip(i0) {
+                let at = i as f64 / bf_sound::SRF;
+                let g = 1.0 - (1.0 - DOWN) * ((at - a) / RAMP).min((b + RAMP - at) / RAMP).clamp(0.0, 1.0);
+                f[0] *= g;
+                f[1] *= g;
+            }
+        }
+    }
+
+    /// The tune its two mallets play on the VS card (`panel.rs`), from the name's slam until the doors open: a music box, soft
+    /// under the band's hits. Its eighths are the picture's (two pictures of the card's 15 a second), taken to the nearest
+    /// even part of a beat, so that it is in time with the band.
+    fn card_tune(&self, pen: &mut Pen, from: f64) -> Played {
+        let grid = &pen.ctx.show.grid;
+        let seen = 2.0 / 15.0;
+        let eighth = grid.beat / (grid.beat / seen).round().max(1.0);
+        for round in 0..4 {
+            for (picture, bar) in panel::TUNE {
+                let t = eighth * (picture + round * panel::PICTURES) as f64 / 2.0;
+                if t < from + 0.02 || t > grid.t_doors.0 {
+                    continue;
+                }
+                let m = pen.step(LOW - 3, bar, 0.0)?;
+                pen.box_note(m, 0.75, t, 0.24, 0.0)?;
+                pen.box_note(m + 12, 0.6, t, 0.11, 0.0)?;
             }
         }
         Ok(())
@@ -447,8 +527,9 @@ impl Pen<'_, '_> {
     }
 }
 
-/// The first two notes of a crow, each this much of it.
+/// The first two notes of a crow, each this much of it, and how far into it the third is held.
 const QUICK: f64 = 0.16;
+const HELD_TO: f64 = 0.80;
 
 /// A clockwork rooster's crow of `secs`: two short notes, a long one that shakes, a fall. A little pipe with a bellows behind
 /// it: a soft reed-like tone, some air, and the bellows' clack.
@@ -457,7 +538,7 @@ fn crow(notes: [f64; 4], secs: f64, seed: u64) -> Vec<f64> {
     let n = (secs * sr) as usize;
     let air = synth::bp(&synth::noise(seed, n), 1200.0, 4200.0, 2);
     let f = notes.map(synth::mtof);
-    let (a, b, c) = (QUICK, 2.0 * QUICK, 0.80);
+    let (a, b, c) = (QUICK, 2.0 * QUICK, HELD_TO);
     let mut ph = 0.0;
     (0..n)
         .map(|i| {
@@ -574,8 +655,8 @@ impl Sound for GlockenspielSound {
         for (j, (m, g)) in notes.iter().zip([0.42, 0.34, 0.24, 0.20]).enumerate() {
             pen.ring(*m, 0.95, Mallet::Brass, t + 0.012 * j as f64, g, 0.0)?;
         }
-        pen.fx(synth::thud(0.7, 90.0, 28.0, 7), t, 0.24, 0.0);
-        Ok(())
+        pen.fx(synth::thud(0.7, 90.0, 28.0, 7), t, 0.30, 0.0);
+        self.card_tune(&mut pen, t)
     }
 
     /// The count: a music box's fifth on each beat, and up the chord into FIGHT!
@@ -620,11 +701,13 @@ impl Sound for GlockenspielSound {
         Ok(())
     }
 
-    /// The winning rooster's three crows ([`crows`]).
-    fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, _tw: f64) -> Played {
+    /// "WINS!", and later the rooster.
+    fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
         specials::hush(self, ctx, mix);
         let mut pen = self.pen(ctx, mix, "solo", f64::INFINITY);
-        self.crow(&mut pen)
+        self.flourish(&mut pen, tw)?;
+        pen.bus = self.bus(ctx);
+        self.rooster(&mut pen)
     }
 
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
@@ -660,6 +743,10 @@ impl Sound for GlockenspielSound {
 
     /// Its line as a music box in eighths into the frame-0 slam.
     fn last_bar(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if ctx.show.win == self.k {
+            // (the solo has been played by now)
+            GlockenspielSound::make_room(ctx, mix);
+        }
         let bus = self.bus(ctx);
         let grid = &ctx.show.grid;
         let t30 = (grid.n_bars as f64 - 2.0) * grid.bar;

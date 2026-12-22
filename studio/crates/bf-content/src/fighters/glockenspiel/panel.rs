@@ -60,8 +60,8 @@ const SHORT: f64 = 40.0;
 const THICK: f64 = 3.0;
 /// Where the pins hold a bar, from its middle (0) to its end (1).
 const PIN: f64 = 0.552;
-/// The tune: at which picture which bar of the lower octave is struck.
-const TUNE: [(usize, usize); 7] = [(0, 4), (6, 5), (8, 4), (10, 3), (12, 2), (16, 0), (20, 0)];
+/// The tune: at which picture which bar of the lower octave is struck. (Its sound plays it from here.)
+pub(super) const TUNE: [(usize, usize); 7] = [(0, 4), (6, 5), (8, 4), (10, 3), (12, 2), (16, 0), (20, 0)];
 /// The upper mallet plays the same seven bars further up.
 const OCTAVE: usize = 7;
 /// How far from the middle of the ball its two mallets are held.
