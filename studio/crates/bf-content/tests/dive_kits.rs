@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use bf_content::{PORTED, dive_match};
 use bf_core::fightfile::FightFile;
-use bf_stagedive::kit::{KITS, kit};
+use bf_stagedive::kit::{KITS, kit, no_moves};
 
 #[test]
 fn every_row_is_a_ported_fighters() {
@@ -26,6 +26,6 @@ fn a_fighter_without_moves_is_refused_in_words() {
             .replace("\nFLUTE = ", &format!("\n\"{name}\" = "));
         let ff = FightFile::parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
         let said = dive_match(&ff, 1).expect_err(name).to_string();
-        assert!(said.contains(&format!("{name} has no Stage Dive")), "{said}");
+        assert!(said.contains(&no_moves(name)), "{said}");
     }
 }

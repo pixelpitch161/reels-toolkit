@@ -29,7 +29,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bf_core::fightfile::Game;
-use bf_stagedive::kit::{Kit, kit};
+use bf_stagedive::kit::{Kit, kit, no_moves};
 use bf_stagedive::lineup::{Formation, Kind as DiveKind, formation};
 use bf_stagedive::play::{CAUTION, Setup, WARM_UP};
 use bf_stagedive::stage::{Sq, size_for};
@@ -294,7 +294,7 @@ fn setup_of(draft: &Draft, sides: &[Vec<String>]) -> Result<Setup, String> {
     let sides: Vec<Vec<&'static Kit>> = (sides.iter())
         .map(|side| {
             (side.iter())
-                .map(|name| kit(name).ok_or_else(|| format!("{name} has no Stage Dive row yet")))
+                .map(|name| kit(name).ok_or_else(|| no_moves(name)))
                 .collect()
         })
         .collect::<Result<_, _>>()?;

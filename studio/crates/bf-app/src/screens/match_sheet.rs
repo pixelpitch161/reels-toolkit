@@ -47,7 +47,7 @@ const FILLS: [(Fill, &str); 3] = [
     (Fill::SameFamily, "Auto: same family"),
 ];
 /// What a picker's greyed fighter says on hover.
-pub const NO_ROW: &str = "Not in Stage Dive yet: it has no Stage Dive row.";
+pub const NO_ROW: &str = "Not in Stage Dive yet: it has no Stage Dive moves.";
 /// A grey for a place nobody fills yet.
 const NOBODY: [u8; 3] = [0x80, 0x80, 0x80];
 

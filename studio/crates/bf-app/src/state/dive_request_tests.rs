@@ -75,7 +75,7 @@ fn starting_a_team_request_sets_mixed_pairs_with_its_partners_locked() {
 fn starting_a_many_request_sets_a_free_for_all_of_that_many() {
     let mut s = listing();
     s.dispatch(Action::SetGame(Game::BarFight));
-    let i = row_index(&s, "Flute, Tuba, Horn, Oboe and Piano");
+    let i = row_index(&s, "Flute, Tuba, French Horn, Oboe and Piano");
     s.dispatch(Action::StartRequest(i));
     let d = &s.vm.draft;
     assert_eq!(d.game, Game::StageDive);
@@ -84,7 +84,10 @@ fn starting_a_many_request_sets_a_free_for_all_of_that_many() {
     assert_eq!(d.dive.players, 5);
     assert_eq!(d.dive.places, vec![locked("HORN"), locked("OBOE"), locked("PIANO")]);
     assert_eq!(d.dive.start, Start::Ring, "a Free For All starts from its own start");
-    assert_eq!(d.request.fight.as_deref(), Some("Flute, Tuba, Horn, Oboe and Piano"));
+    assert_eq!(
+        d.request.fight.as_deref(),
+        Some("Flute, Tuba, French Horn, Oboe and Piano")
+    );
     // Places left over from a bigger match are not kept past the ones it names.
     let mut s = listing();
     s.vm.draft.dive.places = vec![locked("VIOLIN"); 5];
@@ -100,8 +103,8 @@ fn a_stage_dive_request_that_cannot_start_starts_nothing() {
     let mut s = listing();
     let before = s.vm.draft.clone();
     for fight in [
-        "Flute, Tuba, Horn, Oboe, Piano, Organ and Harp",
-        "Flute and Kazoo vs Horn and Tuba",
+        "Flute, Tuba, French Horn, Oboe, Piano, Organ and Harp",
+        "Flute and Kazoo vs French Horn and Tuba",
     ] {
         let i = row_index(&s, fight);
         assert!(matches!(s.vm.requests.rows[i].pair, Pair::Fighters(_)), "{fight}");
@@ -110,11 +113,12 @@ fn a_stage_dive_request_that_cannot_start_starts_nothing() {
     }
     let row = |s: &AppState, fight: &str| s.vm.requests.rows[row_index(s, fight)].clone();
     assert_eq!(
-        crate::model::requests::dive_refusal(&row(&s, "Flute, Tuba, Horn, Oboe, Piano, Organ and Harp")).as_deref(),
+        crate::model::requests::dive_refusal(&row(&s, "Flute, Tuba, French Horn, Oboe, Piano, Organ and Harp"))
+            .as_deref(),
         Some("A Stage Dive holds 6 fighters at most, and this request names 7.")
     );
     assert_eq!(
-        crate::model::requests::dive_refusal(&row(&s, "Flute and Kazoo vs Horn and Tuba")).as_deref(),
+        crate::model::requests::dive_refusal(&row(&s, "Flute and Kazoo vs French Horn and Tuba")).as_deref(),
         Some("Kazoo can't play Stage Dive yet.")
     );
     // On a Stage Dive desk, Next request passes over the two (the most asked) and starts the first that can start.
@@ -302,7 +306,7 @@ fn a_stage_dive_requests_health_is_its_own_matchs() {
     };
     assert_eq!(pair, &pair_of("FLUTE", "TUBA"));
     assert_eq!((draft.dive.kind, draft.dive.players), (Kind::FreeForAll, 5));
-    let many = "Flute, Tuba, Horn, Oboe and Piano";
+    let many = "Flute, Tuba, French Horn, Oboe and Piano";
     let fx = s.apply(Event::DiveHealth {
         pair: pair_of("FLUTE", "TUBA"),
         shares: vec![0.18, 0.2, 0.22, 0.2, 0.2],

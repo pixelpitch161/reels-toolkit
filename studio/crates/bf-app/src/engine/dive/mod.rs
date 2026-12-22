@@ -36,7 +36,7 @@ mod tests {
     use std::sync::atomic::AtomicBool;
 
     use bf_core::fightfile::Game;
-    use bf_stagedive::kit::kit;
+    use bf_stagedive::kit::{kit, no_moves};
     use bf_story::Halt;
 
     use crate::engine::fill::{Tests, fill_fairest, offered, test_match};
@@ -99,7 +99,7 @@ mod tests {
                 let Err(Halt::Failed(said)) = fill_fairest(&open, &offered(), &few) else {
                     panic!("{name}: places were filled");
                 };
-                assert!(said.contains(name.as_str()), "{said}");
+                assert!(said.contains(&no_moves(name)), "{said}");
             }
         }
     }
@@ -113,7 +113,7 @@ mod tests {
             workers: 2,
             cancel: &cancel,
         };
-        let says = |said: &str| assert!(said.contains(name), "{said}");
+        let says = |said: &str| assert!(said.contains(&no_moves(name)), "{said}");
         // the card and the captions need no match
         assert!(matches!(content::describe(1, d), Event::FightInfo { .. }));
         match crate::engine::search::seeded(d, &FilterSpec::default()) {
