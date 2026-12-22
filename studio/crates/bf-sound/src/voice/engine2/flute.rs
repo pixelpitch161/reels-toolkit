@@ -84,6 +84,25 @@ pub struct FluteParts {
     pub wh_u: f64,
     pub wh_k: f64,
     pub click: f64,
+    /// Which resonance a whistle tone sounds on (the note fingered that far below it), and how much of the jet's noise
+    /// is left in it (what it grows out of).
+    pub wh_n: usize,
+    pub wh_noise: f64,
+    /// Flutter tongue: how fast the tongue rolls (Hz), how far it shuts the breath, the noise on each roll.
+    pub flut_hz: f64,
+    pub flut_dep: f64,
+    pub flut_noise: f64,
+    /// How far the heard hiss pulses with the note (the jet's noise is let out as it swings outside the edge).
+    pub husk: f64,
+    /// Singing while playing: how far the voice shakes the jet, and the hum itself heard.
+    pub sing: f64,
+    pub hum: f64,
+    /// A tongue ram: the push of the tongue into the mouth hole, how long the stopped tube rings (its sharpness).
+    pub ram: f64,
+    pub ram_q: f64,
+    /// A key's tick on its hole (a key click's knock heard at the cups), and a jet whistle's own rush sweeping up.
+    pub tick: f64,
+    pub rush: f64,
     /// The embouchure: the jet's swing held near `a0` + `a1` x strength (in jet widths), adjusting over `agc` s.
     pub agc: f64,
     pub a0: f64,
@@ -155,6 +174,18 @@ const FLUTE: FluteParts = FluteParts {
     wh_u: 0.55,
     wh_k: 1.0,
     click: 50.0,
+    wh_n: 4,
+    wh_noise: 0.15,
+    flut_hz: 26.0,
+    flut_dep: 0.6,
+    flut_noise: 1.5,
+    husk: 0.0,
+    sing: 0.35,
+    hum: 0.02,
+    ram: 60.0,
+    ram_q: 14.0,
+    tick: 0.0,
+    rush: 0.0,
     agc: 0.03,
     a0: 1.0,
     a1: 1.6,
@@ -189,6 +220,50 @@ impl FluteParts {
         full: super::brass_tune::PC1_FULL,
         gain: super::brass_tune::PC1_GAIN,
         table: super::brass_tune::PC1,
+        ..FLUTE
+    };
+    /// Bf1, the silver bass flute (a fighter of Dec 2026): a flute built an octave down, its tube of 1.46 m bent
+    /// back at the head so the hands reach the keys. A wide tube on a wide mouth hole: the jet is slow to cross and
+    /// slow to speak, the upper resonances soon leak out of its big holes, so it is dark and velvety; its lowest notes
+    /// hardly leave the tube themselves and are heard by their second and third harmonics. The breath is loud beside
+    /// the tone and pulses with it (the husk). The microphone stands at the lip plate, so its big keys tick, its
+    /// tongue ram thumps and its jet whistle rushes.
+    pub const BF1: FluteParts = FluteParts {
+        name: "Bf1",
+        q1: 36.0,
+        fq: 760.0,
+        fcut: 1300.0,
+        inh: -1.5,
+        noise: 0.5,
+        nfc: 1800.0,
+        hiss: 0.036,
+        husk: 0.85,
+        rad_fc: 340.0,
+        rad_lp: 5600.0,
+        att: 0.045,
+        batt: 0.14,
+        rel: 0.09,
+        att_set: 0.022,
+        vib_cents: 8.0,
+        vib_hz: 4.7,
+        vib_wait: 0.35,
+        vib_breath: 0.14,
+        low: 48.0,
+        wh_u: 0.62,
+        wh_n: 6,
+        wh_noise: 0.6,
+        flut_hz: 22.0,
+        flut_dep: 0.85,
+        flut_noise: 2.2,
+        sing: 0.6,
+        hum: 0.05,
+        ram: 900.0,
+        ram_q: 11.0,
+        tick: 1.2,
+        rush: 1.0,
+        full: super::brass_tune::BF1_FULL,
+        gain: super::brass_tune::BF1_GAIN,
+        table: super::brass_tune::BF1,
         ..FLUTE
     };
 
@@ -245,6 +320,8 @@ enum Tech {
     Whistle(usize),
     Jet,
     Click,
+    /// The tongue rammed into the mouth hole.
+    Ram,
     /// Sung at this pitch (MIDI).
     Sing(f64),
     Air,
@@ -267,9 +344,10 @@ impl FNote {
         let midi = play.midi.clamp(0.0, 127.0);
         let tech = match play.technique {
             Technique::Harmonic(k) => Tech::Harm(usize::from(k).clamp(2, 12)),
-            Technique::WhistleTone => Tech::Whistle(4),
+            Technique::WhistleTone => Tech::Whistle(p.wh_n),
             Technique::JetWhistle => Tech::Jet,
             Technique::KeyClick => Tech::Click,
+            Technique::Slap => Tech::Ram,
             Technique::Sung(k) => Tech::Sing(midi + f64::from(k)),
             Technique::AirTone => Tech::Air,
             Technique::Flattement => Tech::Dips,
@@ -347,6 +425,8 @@ impl FNote {
         match self.tech {
             Tech::Harm(k) => k.max(2),
             Tech::Whistle(k) => k.max(4),
+            // the stopped tube's own lowest note
+            Tech::Ram => 1,
             _ => {
                 let d = self.n.midi - p.low;
                 if d < 14.0 {
@@ -388,9 +468,13 @@ fn line(
     fs: f64,
     emb: Option<f64>,
 ) -> (Vec<f64>, Vec<f64>, f64) {
-    // two draws a step (the jet's turbulence and its hiss), one a block on a flutter
+    // two draws a step (the jet's turbulence and its hiss), one a block on a flutter, a third a step under a key's tick
+    // or a jet whistle's rush
     let flutter = notes.iter().any(|f| f.n.flutter);
-    let draws = 2 * n_s + if flutter { n_s / BLOCK + 1 } else { 0 };
+    let airs = notes
+        .iter()
+        .any(|f| (f.tech == Tech::Click && fl.tick > 0.0) || (f.tech == Tech::Jet && fl.rush > 0.0));
+    let draws = 2 * n_s + if flutter { n_s / BLOCK + 1 } else { 0 } + if airs { n_s } else { 0 };
     brass::ahead(seed, draws, |rng| line_in(fl, notes, corr, n_s, rng, fs, emb))
 }
 
@@ -438,6 +522,11 @@ fn line_in(
     let mut click = 0.0;
     // the push of a tongued start: how far through its half swing, how much of one a step is, how hard
     let (mut push_u, mut push_du, mut push) = (1.0, 0.0, 0.0);
+    // a tongue ram's push (its phase, 1 when over) and a key's tick (its level)
+    let (mut ram, mut tick) = (1.0f64, 0.0f64);
+    let mut stopped = false;
+    let mut rush = Svf::default();
+    let mut rush_a = 0.0;
     let mut gate_prev = 0.0;
     for k in 0..n_s {
         let now = k as f64 * dt;
@@ -463,6 +552,7 @@ fn line_in(
                 seg_tb = if slurred { n.glide.unwrap_or(0.008) } else { 0.004 };
                 if fnn.tech == Tech::Click {
                     click = 1.0;
+                    tick = fl.tick * (0.4 + 0.6 * n.vel.clamp(0.0, 1.2));
                 }
                 if fl.push > 0.0
                     && !slurred
@@ -478,6 +568,11 @@ fn line_in(
                     };
                     push = fl.push * (0.6 + 0.5 * n.vel.min(1.0)) * hard;
                 }
+                stopped = fnn.tech == Tech::Ram;
+                if stopped {
+                    ram = 0.0;
+                }
+                rush_a = 0.0;
                 idx = ni;
             }
             if let Some(i) = idx {
@@ -511,7 +606,7 @@ fn line_in(
                     Tech::Whistle(_) => {
                         // a whisper of a jet, barely moving: a thin pure whistle on a high resonance
                         uj *= fl.wh_u;
-                        noise *= 0.15;
+                        noise *= fl.wh_noise;
                         hiss *= 0.1;
                         kp *= fl.wh_k;
                     }
@@ -529,9 +624,9 @@ fn line_in(
                         hiss *= 5.0;
                         uj *= 0.8;
                     }
-                    Tech::Click => uj *= 0.0,
+                    Tech::Click | Tech::Ram => uj *= 0.0,
                     Tech::Sing(m) => {
-                        sing_a = 0.35;
+                        sing_a = fl.sing;
                         sing_f = hz(m);
                     }
                     Tech::Normal | Tech::Harm(_) | Tech::Dips | Tech::Spat => {}
@@ -563,10 +658,10 @@ fn line_in(
                     gate *= 1.0 - smooth((tau - n.dur) / n.rel);
                 }
                 if n.flutter {
-                    flut_ph += 26.0 * BLOCK as f64 * dt * (1.0 + 0.1 * rng.gauss());
+                    flut_ph += fl.flut_hz * BLOCK as f64 * dt * (1.0 + 0.1 * rng.gauss());
                     let s = 0.5 + 0.5 * dmath::sin(2.0 * dmath::PI * flut_ph);
-                    gate *= 1.0 - 0.6 * s * smooth(tau / 0.05);
-                    noise *= 1.0 + 1.5 * s;
+                    gate *= 1.0 - fl.flut_dep * s * smooth(tau / 0.05);
+                    noise *= 1.0 + fl.flut_noise * s;
                 }
                 if let Some((vc, r, d)) = n.vib.filter(|_| fnn.tech != Tech::Dips) {
                     // a flute's vibrato is mostly in the breath
@@ -580,6 +675,13 @@ fn line_in(
                 if fnn.tech == Tech::Jet {
                     // the whoosh: a hard push that dies, the tube swept by the fingers
                     gate = smooth(tau / 0.01) * dmath::exp(-(tau / (n.dur * 0.6).max(0.05)));
+                    if fl.rush > 0.0 {
+                        // the breath's own rush, swept up the tube from its low notes to its high ones
+                        let x = (tau / (n.dur * 0.7).max(0.05)).clamp(0.0, 1.0);
+                        rush.set(420.0 * pow2(3.2 * x), 3.5, fs);
+                        rush_a = fl.rush * smooth(tau / 0.03) * (1.0 - smooth((tau - 0.5 * n.dur) / (0.7 * n.dur)));
+                        rush_a *= 0.3 + 0.7 * n.vel.clamp(0.0, 1.2);
+                    }
                 }
                 if fnn.tech == Tech::Spat {
                     gate *= 1.35 * dmath::exp(-(tau / SPAT) * (tau / SPAT));
@@ -612,6 +714,18 @@ fn line_in(
                 // the tube
                 let f1 = pow2(cur_f);
                 for (m, (mode, y)) in modes.iter_mut().zip(yn.iter_mut()).enumerate() {
+                    if stopped {
+                        // the tongue shuts the mouth hole: a tube open at one end, odd harmonics only, soft at the
+                        // bottom (a long tube's lowest note hardly leaves it), dying in a tenth of a second or two
+                        let k = (2 * m + 1) as f64;
+                        let f = f1 * k;
+                        let r = f / fl.fcut;
+                        let y1 = [0.75, 1.0, 0.8, 0.45][m.min(3)] / (1.0 + r * r) / if m > 3 { k / 4.0 } else { 1.0 };
+                        let (f, y1) = if f > 0.45 * fs { (0.45 * fs, 0.0) } else { (f, y1) };
+                        mode.set(f, fl.ram_q * k.sqrt(), fs);
+                        *y = y1;
+                        continue;
+                    }
                     let f = f1 * fl.ratio(m + 1);
                     let x = f / fl.fq;
                     let q = (fl.q1 * (f / f1.max(1.0)).sqrt().min(2.5)) / (1.0 + x * x * 0.6);
@@ -681,6 +795,12 @@ fn line_in(
             dp += push * dmath::sin(dmath::PI * push_u);
             push_u += push_du;
         }
+        if ram < 1.0 {
+            // the tongue's push: a smooth shove of 3 ms, and back
+            dp += fl.ram * dmath::sin(2.0 * dmath::PI * ram) * notes[idx.unwrap_or(0)].n.vel.clamp(0.0, 1.2) * 1000.0
+                / fs;
+            ram += dt / 0.003;
+        }
         let mut v = 0.0;
         for (mode, y) in modes.iter_mut().zip(&yn) {
             v += y * mode.tick(dp);
@@ -689,10 +809,23 @@ fn line_in(
         wi = (wi + 1) % vl;
         v_prev = v;
         tube[k] = v;
-        let hs = hs_lp.lpt(rng.gauss()) * hiss * drive * drive;
+        let mut hs = hs_lp.lpt(rng.gauss()) * hiss * drive * drive;
+        if fl.husk > 0.0 {
+            hs *= 1.0 - fl.husk + fl.husk * (1.0 + split);
+        }
         let mut o = v + hs;
+        if tick > 0.0 {
+            o += tick * rng.gauss();
+            tick *= dmath::exp(-dt / 0.0007);
+            if tick < 1e-4 {
+                tick = 0.0;
+            }
+        }
+        if rush_a > 0.0 {
+            o += rush_a * rush.tick(rng.gauss());
+        }
         if sing_a > 0.0 {
-            o += 0.02 * drive * dmath::sin(2.0 * dmath::PI * sing_ph);
+            o += fl.hum * drive * dmath::sin(2.0 * dmath::PI * sing_ph);
         }
         out[k] = o;
     }
@@ -746,7 +879,7 @@ const TRIAL_SEED: u64 = 17;
 /// The player's ear on one note alone, held: the tube trimmed (three tries at most) until it sounds in tune, and the
 /// embouchure the note settled on in the last try (none for the techniques with no note to hold).
 fn tune(fl: &FluteParts, f: &FNote, fs: f64) -> (f64, Option<f64>) {
-    if matches!(f.tech, Tech::Jet | Tech::Air | Tech::Click) {
+    if matches!(f.tech, Tech::Jet | Tech::Air | Tech::Click | Tech::Ram) {
         return (0.0, None);
     }
     let fs_s = fs * fl.os as f64;
@@ -835,7 +968,7 @@ fn tuned(fl: &FluteParts, f: &FNote, fs: f64) -> Tried {
     let tech = match f.tech {
         Tech::Harm(k) => 100 + k as u64,
         Tech::Whistle(k) => 200 + k as u64,
-        Tech::Jet | Tech::Air | Tech::Click => return (0.0, None),
+        Tech::Jet | Tech::Air | Tech::Click | Tech::Ram => return (0.0, None),
         Tech::Normal | Tech::Sing(_) | Tech::Dips | Tech::Spat => 0,
     };
     if let Some(t) = fl.table
@@ -997,6 +1130,7 @@ mod tests {
         for (p, ms) in [
             (FluteParts::FL1, vec![72.0, 79.0, 86.0, 93.0]),
             (FluteParts::PC1, vec![74.0, 86.0, 98.0]),
+            (FluteParts::BF1, vec![48.0, 55.0, 62.0, 69.0, 76.0]),
         ] {
             for m in ms {
                 for fs in [FS, 44_100.0] {
@@ -1017,6 +1151,7 @@ mod tests {
             (FluteParts::FL1, 66.0, 0.725),
             (FluteParts::PC1, 95.0, 0.475),
             (FluteParts::PC1, 103.0, 0.875),
+            (FluteParts::BF1, 57.0, 0.625),
         ] {
             let (t, e) = (ear(&p, &Play::plain(m, 0.5, v), FS), tune_plain(&p, m, v, FS).0);
             assert!(
@@ -1034,7 +1169,11 @@ mod tests {
     /// the piccolo, between strengths 0.35 and 0.95).
     #[test]
     fn louder_is_brighter() {
-        for (p, m) in [(FluteParts::FL1, 79.0), (FluteParts::PC1, 86.0)] {
+        for (p, m) in [
+            (FluteParts::FL1, 79.0),
+            (FluteParts::PC1, 86.0),
+            (FluteParts::BF1, 60.0),
+        ] {
             let soft = render(&p, &still(m, 0.6, 0.35), 0, FS);
             let loud = render(&p, &still(m, 0.6, 0.95), 0, FS);
             let (s, l) = (
@@ -1205,7 +1344,11 @@ mod tests {
     /// 0.76, 3.0 dB under and 0.55 dB over).
     #[test]
     fn slurred_and_tied_notes_join_without_a_click() {
-        for (p, a, b) in [(FluteParts::FL1, 79.0, 83.0), (FluteParts::PC1, 86.0, 91.0)] {
+        for (p, a, b) in [
+            (FluteParts::FL1, 79.0, 83.0),
+            (FluteParts::PC1, 86.0, 91.0),
+            (FluteParts::BF1, 60.0, 64.0),
+        ] {
             let x = render(
                 &p,
                 &Play {
@@ -1272,11 +1415,53 @@ mod tests {
         }
     }
 
+    /// What the bass flute has and the others do not: its tongue ram is the stopped tube (odd harmonics of the note
+    /// asked for, over in a quarter of a second, the note itself the loudest), and with the note sung along the voice's
+    /// own pitch is there beside it.
+    #[test]
+    fn the_bass_flute_rams_and_sings() {
+        let p = FluteParts::BF1;
+        let base = Play::plain(43.0, 0.3, 1.0);
+        let ram = render(
+            &p,
+            &Play {
+                technique: Technique::Slap,
+                ..base
+            },
+            0,
+            FS,
+        );
+        let f = hz(43.0);
+        let at = |k: f64| at_hz(&ram, k * f, 0.01, 0.2, FS);
+        assert!(
+            at(1.0) > at(2.0) + 6.0,
+            "the 1st {:.1}, the 2nd {:.1}",
+            at(1.0),
+            at(2.0)
+        );
+        assert!(
+            at(3.0) > at(4.0) + 3.0,
+            "the 3rd {:.1}, the 4th {:.1}",
+            at(3.0),
+            at(4.0)
+        );
+        assert!(db(&ram, 0.0, 0.1, FS) > db(&ram, 0.25, 0.3, FS) + 12.0);
+        let low = Play::plain(60.0, 0.8, 0.8);
+        let sung = Play {
+            technique: Technique::Sung(7),
+            ..low.clone()
+        };
+        let (x, y) = (render(&p, &sung, 0, FS), render(&p, &low, 0, FS));
+        let voice = hz(67.0);
+        let more = at_hz(&x, voice, 0.3, 0.7, FS) - at_hz(&y, voice, 0.3, 0.7, FS);
+        assert!(more > 10.0, "the voice stands {more:.1} dB over the breath there");
+    }
+
     /// The same note twice is the same, another repeat its own breath; notes the round never tried (the top, the
     /// bottom, full strength with a full accent) stay finite, within full scale and never fall silent.
     #[test]
     fn repeats_differ_and_untried_notes_stay_sound() {
-        for p in [FluteParts::FL1, FluteParts::PC1] {
+        for p in [FluteParts::FL1, FluteParts::PC1, FluteParts::BF1] {
             let play = Play::plain(84.0, 0.5, 0.7);
             assert_eq!(render(&p, &play, 0, FS), render(&p, &play, 0, FS));
             assert_ne!(render(&p, &play, 0, FS), render(&p, &play, 1, FS));
@@ -1291,6 +1476,14 @@ mod tests {
             ),
             (FluteParts::FL1, Play::plain(60.0, 0.6, 0.9)),
             (FluteParts::PC1, Play::plain(108.0, 0.6, 1.0)),
+            (FluteParts::BF1, Play::plain(48.0, 0.6, 0.9)),
+            (
+                FluteParts::BF1,
+                Play {
+                    accent: 1.0,
+                    ..Play::plain(91.0, 0.6, 1.2)
+                },
+            ),
         ] {
             let x = render(&p, &play, 0, FS);
             assert!(

@@ -87,6 +87,7 @@ fighters! {
     "BAGPIPES" => bagpipes, "BARI SAX" => bari_sax, "DRUMS" => drums, "HARP" => harp, "SYNTH" => synth,
     "TURNTABLES" => turntables, "UKULELE" => ukulele, "VIOLA" => viola, "VIOLIN" => violin,
     "CORNET" => cornet,
+    "CONTRA-ALTO CLARINET" => contra_alto_clarinet,
     "CONTRABASS CLARINET" => contrabass_clarinet,
     "CONTRABASSOON" => contrabassoon,
     "MARIMBA" => marimba,
@@ -105,8 +106,10 @@ fighters! {
     "TARGET DUMMY" => target_dummy,
     "VOICE" => voice,
     "BASS RECORDER" => bass_recorder,
+    "BASS FLUTE" => bass_flute,
     "ALTO CLARINET" => alto_clarinet,
     "BASS TRUMPET" => bass_trumpet,
+    "CIMBASSO" => cimbasso,
     "SUB-CONTRABASS SAX" => sub_contrabass_sax,
     "SOPRILLO SAX" => soprillo_sax,
 }

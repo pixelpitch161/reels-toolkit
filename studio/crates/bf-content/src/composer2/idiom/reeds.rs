@@ -55,6 +55,7 @@ pub(super) static SHEETS: &[&Idiom] = &[
     &CLARINET,
     &ALTO_CLARINET,
     &BASS_CLARINET,
+    &CONTRA_ALTO_CLARINET,
     &CONTRABASS_CLARINET,
     &OBOE,
     &ENGLISH_HORN,
@@ -563,6 +564,60 @@ static BASS_CLARINET: Idiom = Idiom {
         moves: &[("SLAP TONGUE", 0.0), ("MULTIPHONICS", 0.7), ("LIGHTS OUT", 0.0)],
         sounds: &[("snip", 0.3), ("erupt", 0.5)],
         beats: &[("lights_out", 4.0)],
+    },
+    aside: &[SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
+};
+
+/// The contra-alto: a bass player with a dry tongue. It slaps its short notes once the fight has warmed up (its lowest
+/// notes are heard by their pop), walks the bass line under the other fighter's tune, and rests where its specials play
+/// for laughs: the quiet before the magnet drags it in, and the jammed shredder.
+static CONTRA_ALTO_CLARINET: Idiom = Idiom {
+    name: "CONTRA-ALTO CLARINET",
+    tune: (36, 54),
+    top: 61,
+    centre: 44,
+    backing: Backing::BassLine,
+    back: (30, 43),
+    fastest: 0.115,
+    breath: Some(2.0),
+    light: &[
+        on(Way::Slur, Joined),
+        on(Way::Swell, LongBacking),
+        on(Way::Tongue(SoftTongue), Fits::Backing),
+        only(Way::Tongue(Breath), LongBacking),
+        on(Way::Stop, Short),
+        only(Way::Tech(Subtone), LongBacking),
+    ],
+    middle: &[
+        on(Way::Tech(Slap), Short),
+        on(Way::Scoop(-150.0), Peak),
+        on(Way::Fall(-330.0), PhraseEnd),
+        on(Way::Doit(200.0), PhraseEnd),
+        on(Way::Glide, Joined),
+        on(Way::Vibrato(8.0), LongTune),
+        on(Way::Tongue(BackTongue), Run),
+    ],
+    heavy: &[
+        on(Way::Tech(Growl), LongTune),
+        on(Way::Tech(Flutter), LongTune),
+        on(Way::Scoop(-130.0), PhraseStart),
+        on(Way::Tech(Shake), Peak),
+        on(Way::Bend(-65.0), LongTune),
+        on(Way::Sforzando, LongBacking),
+    ],
+    heavy_hit: &[Way::Tech(Slap), Way::Tech(Growl), Way::Fall(-400.0)],
+    restrike: 0.6,
+    reads: Reads {
+        plain_hits: &["clip", "yank", "yankland"],
+        lights: &["ca_wind"],
+        moves: &[
+            ("TAKE A NUMBER", 0.0),
+            ("PULLED INTO A MEETING", 0.0),
+            ("NO PAPERCLIPS", 0.0),
+        ],
+        sounds: &[("cs_stamp", 0.45), ("cp_slap", 0.8)],
+        // the flight, the clang and the tiptoe; the belt; and from the crunch to the slap
+        beats: &[("cm_fly", 3.6), ("cp_lip", 0.5), ("cp_ride", 4.0)],
     },
     aside: &[SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
 };

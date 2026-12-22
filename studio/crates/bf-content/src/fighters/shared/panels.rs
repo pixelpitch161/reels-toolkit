@@ -763,6 +763,187 @@ pub fn bass_recorder(base: &mut RgbF) {
     });
 }
 
+/// CONTRA-ALTO CLARINET: rows of paperclips, every other one the other way up, their wire lit along one side; one in
+/// each few is linked into the next.
+pub fn contra_alto_clarinet(base: &mut RgbF) {
+    const CELL: f64 = 96.0;
+    /// The distance from `(u, v)` to a paperclip's wire, 62 long and 28 wide, its bite at the left.
+    fn wire(u: f64, v: f64) -> f64 {
+        // runs along it, from where to where, and the bends that join them
+        let run = |y: f64, a: f64, b: f64| dmath::hypot((u - u.clamp(a, b)).abs(), v - y);
+        let bend = |cx: f64, cy: f64, r: f64, right: bool| {
+            if (u > cx) == right {
+                (dmath::hypot(u - cx, v - cy) - r).abs()
+            } else {
+                f64::MAX
+            }
+        };
+        [
+            run(13.0, -18.0, 14.0),
+            bend(-18.0, 0.0, 13.0, false),
+            run(-13.0, -18.0, 20.5),
+            bend(20.5, -2.5, 10.5, true),
+            run(8.0, -13.0, 20.5),
+            bend(-13.0, 0.5, 7.5, false),
+            run(-7.0, -13.0, 12.0),
+        ]
+        .into_iter()
+        .fold(f64::MAX, f64::min)
+    }
+    shade(base, |x, y, _| {
+        let row = (y / CELL).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { CELL / 2.0 };
+        let col = ((x + ox) / CELL).floor();
+        let (gx, gy) = (
+            (((x + ox) / CELL).fract() - 0.5) * CELL,
+            ((y / CELL).fract() - 0.5) * CELL,
+        );
+        let flip = (col as i64 + row as i64).rem_euclid(2) == 1;
+        let a: f64 = if flip { 0.7 } else { -0.7 };
+        let (sa, ca) = (dmath::sin(a), dmath::cos(a));
+        let clip = |gx: f64, gy: f64| {
+            let (u, v) = (gx * ca + gy * sa, -gx * sa + gy * ca);
+            wire(u, if flip { -v } else { v })
+        };
+        let d = clip(gx, gy);
+        if d < 2.6 {
+            // lit from above: the wire's upper side catches the light
+            return if clip(gx - 1.2, gy - 1.6) < clip(gx + 1.2, gy + 1.6) {
+                (0.82, 0.0)
+            } else {
+                (1.0, 0.24)
+            };
+        }
+        // its shadow on the paper, and the paper's rules
+        if clip(gx - 3.0, gy - 5.0) < 2.8 {
+            return (0.84, 0.0);
+        }
+        if (y / 24.0).fract() < 0.07 {
+            (0.95, 0.0)
+        } else {
+            (1.0, 0.0)
+        }
+    });
+}
+
+/// CIMBASSO: a street of painted house fronts, row over row, each with its gable and its small windows, and in every other one
+/// the big window lit, with a ball standing in it.
+pub fn cimbasso(base: &mut RgbF) {
+    const W: f64 = 78.0;
+    const H: f64 = 104.0;
+    shade(base, |x, y, _| {
+        let row = (y / H).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { W / 2.0 };
+        let col = ((x + ox) / W).floor();
+        let kind = (col as i64 * 2 + row as i64 * 3).rem_euclid(3);
+        // from the middle of the house, up from its foot
+        let (a, v) = ((((x + ox) / W).fract() - 0.5) * W, H - (y / H).fract() * H - 6.0);
+        let (half, wall) = (32.0, [58.0, 66.0, 52.0][kind as usize]);
+        if v < 0.0 {
+            return (0.8, 0.0);
+        }
+        let roof = match kind {
+            // a gable, a stepped gable, a saloon's false front
+            0 => wall + 30.0 - a.abs() * 0.82,
+            1 => wall + 28.0 - (a.abs() / 8.0).floor() * 7.0,
+            _ => wall + if a.abs() < 17.0 { 26.0 } else { 17.0 },
+        };
+        let over = if v > wall { half + 3.0 } else { half };
+        if a.abs() > over || v > roof {
+            return (0.8, 0.0);
+        }
+        if a.abs() > over - 2.0 || v > roof - 2.6 || (v - wall).abs() < 1.3 {
+            return (1.0, 0.24);
+        }
+        if v > wall {
+            // tiles
+            let r = (v / 6.0).floor();
+            let t = (a / 9.0 + if r as i64 % 2 == 0 { 0.0 } else { 0.5 }).rem_euclid(1.0);
+            return if (v / 6.0).fract() < 0.2 || t < 0.12 {
+                (0.8, 0.0)
+            } else {
+                (1.0, 0.05)
+            };
+        }
+        // the big window, with a ball in it in every other house
+        let (wa, wv) = (a, v - 31.0);
+        if wa.abs() < 17.0 && wv.abs() < 17.0 {
+            if wa.abs() > 14.6 || wv.abs() > 14.6 {
+                return (1.0, 0.34);
+            }
+            if (col as i64 + row as i64).rem_euclid(2) == 0 {
+                let r = dmath::hypot(wa, wv + 4.0);
+                if r < 9.6 {
+                    let glint = dmath::hypot(wa + 3.4, wv + 0.6) < 2.2;
+                    return if r > 8.0 || glint { (1.0, 0.4) } else { (1.0, 0.24) };
+                }
+                return (1.0, 0.15);
+            }
+            return if wa.abs() < 1.1 || wv.abs() < 1.1 {
+                (1.0, 0.24)
+            } else {
+                (0.7, 0.0)
+            };
+        }
+        // boards
+        if (v / 7.0).fract() < 0.14 {
+            (0.88, 0.0)
+        } else {
+            (1.0, 0.02)
+        }
+    });
+}
+
+/// BASS FLUTE: rain slanting down the whole panel, and one big umbrella seen from above keeping a round patch of it
+/// dry: eight panels in turn light and dark, scalloped between their ribs, a small bright cap in the middle.
+pub fn bass_flute(base: &mut RgbF) {
+    const R: f64 = 150.0;
+    const DRY: f64 = 196.0;
+    let (w, h) = (base.w as f64, base.h as f64);
+    shade(base, |x, y, s| {
+        // the umbrella stands out from its own corner, clear of the ball
+        let (cx, cy) = if s > 0.0 {
+            (0.2 * w, 0.115 * h)
+        } else {
+            (0.8 * w, 0.885 * h)
+        };
+        let (dx, dy) = (x - cx, y - cy);
+        let r = dmath::hypot(dx, dy);
+        let a = dmath::atan2(dy, dx) + 0.2;
+        let seg = std::f64::consts::FRAC_PI_4;
+        let i = (a / seg).floor();
+        let q = a / seg - i;
+        // the rim: tips on the ribs, scalloped in between them
+        let rim = R * (1.0 - 0.34 * q * (1.0 - q) * 1.6);
+        if r < 7.0 {
+            return (1.0, 0.42);
+        }
+        if r < rim {
+            let rib = q.min(1.0 - q) * seg * r;
+            if rib < 1.6 || rim - r < 3.0 {
+                return (0.42, 0.0);
+            }
+            let lit = if (i as i64).rem_euclid(2) == 0 { 0.34 } else { 0.0 };
+            // each panel falls away from its middle, so the cloth has a fold
+            let fold = 0.05 * (1.0 - (2.0 * q - 1.0).abs()) * (r / R);
+            return (1.0, lit + fold);
+        }
+        if r < DRY {
+            return if DRY - r < 3.0 { (1.0, 0.16) } else { (1.0, 0.03) };
+        }
+        // the rain: short strokes on slanting lanes, each lane falling out of step with its neighbours
+        let (u, v) = (x + 0.36 * y, y);
+        let lane = (u / 17.0).floor();
+        let along = (v + 53.0 * (lane * 0.618).rem_euclid(1.0) * 3.0) / 74.0;
+        let fx = (u / 17.0).fract();
+        if fx < 0.13 && along.rem_euclid(1.0) < 0.42 {
+            (1.0, 0.17)
+        } else {
+            (0.86, 0.0)
+        }
+    });
+}
+
 /// TARGET DUMMY (a developer fighter): rows of small bullseyes, each ring alternately lit and shaded.
 pub fn target_dummy(base: &mut RgbF) {
     shade(base, |x, y, _| {

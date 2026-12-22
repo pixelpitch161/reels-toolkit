@@ -9,7 +9,7 @@ use crate::personality::personality;
 /// The instruments that sound one note at a time: wind, brass and bowed strings (M5). A new ordinary note of
 /// theirs ends the one before it; a piano's, a harp's or a marimba's notes ring through each other as they do on
 /// the instrument.
-pub const ONE_VOICE: [&str; 37] = [
+pub const ONE_VOICE: [&str; 40] = [
     "ALTO CLARINET",
     "ALTO SAX",
     "BAGPIPES",
@@ -17,12 +17,15 @@ pub const ONE_VOICE: [&str; 37] = [
     "BARITONE HORN",
     "BASS CLARINET",
     "BASS RECORDER",
+    "BASS FLUTE",
     "BASS SAX",
     "BASS TRUMPET",
     "BASSOON",
     "CELLO",
+    "CIMBASSO",
     "CLARINET",
     "CONTRABASS",
+    "CONTRA-ALTO CLARINET",
     "CONTRABASS CLARINET",
     "CONTRABASSOON",
     "CORNET",
