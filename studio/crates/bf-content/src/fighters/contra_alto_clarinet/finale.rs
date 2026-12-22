@@ -18,12 +18,12 @@ use super::draw::{
 };
 
 /// Seconds from the end of the hit-stop to the frame's landing: the ring has just brought the winner to the middle.
-const LANDS: f64 = 1.75;
+pub(super) const LANDS: f64 = 1.75;
 /// ... of which it falls this long.
-const FALLS: f64 = 0.32;
+pub(super) const FALLS: f64 = 0.32;
 /// Seconds after the landing: the pen strikes out, the note is slapped on.
-const STRIKE: f64 = 0.45;
-const WRITE: f64 = 0.9;
+pub(super) const STRIKE: f64 = 0.45;
+pub(super) const WRITE: f64 = 0.9;
 /// Seconds the pink slip takes to come down, and how high it starts.
 const DOWN: f64 = 2.4;
 const HIGH: f64 = 4.4;
@@ -91,11 +91,16 @@ fn frame() -> &'static Sheet {
     })
 }
 
+/// Whether there is time for the frame between the end of the hit-stop and the glide home.
+pub(super) fn has_time(t_hs: f64, t_glide: f64) -> bool {
+    t_hs + LANDS + 2.5 <= t_glide - 0.45
+}
+
 /// How far up the frame hangs at `t`, in pixels, and how squashed it is; `None` while it is not there.
 fn hangs(p: &PictureCtx, t: f64) -> Option<(f64, f64)> {
     let a = t - p.t_hs - LANDS;
     let up = p.show.grid.t_glide - 0.45;
-    if a < -FALLS || p.t_hs + LANDS + 2.5 > up || t > up + 0.4 {
+    if a < -FALLS || !has_time(p.t_hs, p.show.grid.t_glide) || t > up + 0.4 {
         return None;
     }
     if t > up {

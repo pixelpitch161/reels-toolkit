@@ -27,6 +27,7 @@ use bf_sound::traits::{Bed, Played, Sound};
 use bf_sound::voice::engine2::play::{Bend, Play, Swell, Technique};
 use bf_sound::voice::pp;
 
+use super::finale;
 use super::voice;
 
 /// The name the part's errors carry.
@@ -167,7 +168,7 @@ impl ContraAltoSound {
                 let tq = ctx.q16(go);
                 let m = self.odd(ctx, tq)?;
                 let x = self.slap(ctx, m[0], 0.16, 0.13)?;
-                mix.place(&bus, &Sig::Mono(x), tq, 0.42, pan);
+                mix.place(&bus, &Sig::Mono(x), tq, 0.33, pan);
                 self.ping(mix, go, 98.0, 0.035);
             }
             // clip after clip the odd overtones pile up, each held until the chain is gone
@@ -189,7 +190,7 @@ impl ContraAltoSound {
                         ..Play::plain(m[i] + up, held, 0.6)
                     };
                     let x = self.blow(ctx, &play, 0.1)?;
-                    mix.place(&bus, &Sig::Mono(x), at, 0.34, pan + 0.08 * i as f64);
+                    mix.place(&bus, &Sig::Mono(x), at, 0.27, pan + 0.08 * i as f64);
                     self.ping(mix, at, 88.0 + 3.0 * i as f64, 0.06);
                 }
             }
@@ -222,7 +223,7 @@ impl ContraAltoSound {
                         ..Play::plain(*mi, len, 0.9)
                     };
                     let x = self.blow(ctx, &play, 0.07)?;
-                    mix.place(&bus, &Sig::Mono(x), t, 0.42, pan + 0.08 * i as f64);
+                    mix.place(&bus, &Sig::Mono(x), t, 0.33, pan + 0.08 * i as f64);
                 }
                 let x = synth::whoosh(len, 900.0, 4200.0, true, seed_at(t));
                 mix.place("fx", &Sig::Mono(x), t, 0.05, pan);
@@ -246,7 +247,7 @@ impl ContraAltoSound {
                     ..Play::plain(m[1], (t2 - t).max(0.2), 1.0)
                 };
                 let x = self.blow(ctx, &play, 0.14)?;
-                mix.place(&bus, &Sig::Mono(x), t, 0.5, pan);
+                mix.place(&bus, &Sig::Mono(x), t, 0.39, pan);
                 mix.place(
                     "fx",
                     &Sig::Mono(synth::thud(0.1, 420.0, 160.0, seed_at(t))),
@@ -263,7 +264,7 @@ impl ContraAltoSound {
                 let tq = ctx.q16(t);
                 let m = self.odd(ctx, tq)?;
                 let x = self.slap(ctx, m[0], 0.5, 0.2)?;
-                mix.place(&bus, &Sig::Mono(x), tq, 0.62, pan);
+                mix.place(&bus, &Sig::Mono(x), tq, 0.48, pan);
                 mix.place(
                     "fx",
                     &Sig::Mono(synth::thud(0.55, 92.0, 30.0, seed_at(t))),
@@ -467,8 +468,15 @@ impl ContraAltoSound {
                     mix.place("fx", &Sig::Mono(synth::chime(up, 1.0)), t, g, 0.0);
                 }
                 mix.place("fx", &Sig::Mono(synth::crash(0.8)), t, 0.05, 0.0);
+                // it peels off and sneaks away: three soft steps, each a little further up
+                if e.i(7) != 0 {
+                    for (j, up) in [m[1], m[2], m[3]].iter().enumerate() {
+                        let x = self.slap(ctx, *up, 0.07, 0.07)?;
+                        mix.place(&bus, &Sig::Mono(x), tq + (0.25 + 0.25 * j as f64) * beat, 0.4, -pan);
+                    }
+                }
             }
-            // the tiptoe: three soft notes; then it is dragged back, its feet squeaking
+            // then it is dragged back, its feet squeaking
             "cm_drag" => {
                 let tq = ctx.q16(t);
                 let m = self.odd(ctx, tq)?;
@@ -635,13 +643,37 @@ impl ContraAltoSound {
     }
 }
 
+impl ContraAltoSound {
+    /// It has won: the gold frame thumps down round it, a pen strikes out the name on it, a note is slapped on
+    /// (`finale.rs`).
+    fn award(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        let t = ctx.show.t_hs + finale::LANDS;
+        if !finale::has_time(ctx.show.t_hs, ctx.show.grid.t_glide) {
+            return Ok(());
+        }
+        let x = synth::whoosh(finale::FALLS, 400.0, 1800.0, true, seed_at(t));
+        mix.place("fx", &Sig::Mono(x), t - finale::FALLS, 0.05, 0.0);
+        mix.place("fx", &Sig::Mono(synth::thud(0.35, 120.0, 46.0, seed_at(t))), t, 0.22, 0.0);
+        self.ping(mix, t, 84.0, 0.05);
+        for j in 0..2 {
+            let x = synth::whoosh(0.09, 1800.0, 5200.0, true, seed_at(t) + 1 + j);
+            mix.place("fx", &Sig::Mono(x), t + finale::STRIKE + 0.1 * j as f64, 0.06, 0.0);
+        }
+        let at = t + finale::WRITE + 0.1;
+        self.paper(mix, at - 0.06, 0.1, 0.08);
+        mix.place("fx", &Sig::Mono(synth::thud(0.05, 520.0, 260.0, seed_at(at))), at, 0.12, 0.0);
+        self.ping(mix, at + 0.08, 93.0, 0.03);
+        Ok(())
+    }
+}
+
 impl Sound for ContraAltoSound {
     fn k(&self) -> usize {
         self.k
     }
 
     fn bus_gain(&self) -> f64 {
-        1.4
+        1.8
     }
 
     fn send(&self) -> f64 {
@@ -704,6 +736,9 @@ impl Sound for ContraAltoSound {
                 _ => {}
             }
         }
+        if ctx.show.win == k {
+            self.award(ctx, mix)?;
+        }
         Ok(())
     }
 
@@ -725,6 +760,10 @@ impl Sound for ContraAltoSound {
             let x = self.blow(ctx, &play, 0.12)?;
             mix.place(&bus, &Sig::Mono(x), at, 0.45, pan);
             self.ping(mix, at, 94.0 - 4.0 * j as f64, 0.05);
+        }
+        // the pink slip comes down after it, a rustle each time it swings
+        for j in 0..3 {
+            self.paper(mix, t + 0.5 + 0.71 * f64::from(j), 0.3, 0.05 - 0.01 * f64::from(j));
         }
         Ok(())
     }
