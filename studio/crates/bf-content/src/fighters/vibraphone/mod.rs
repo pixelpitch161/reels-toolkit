@@ -1,8 +1,49 @@
-//! VIBRAPHONE's sound: `voice.rs` its instrument, `bars.rs` its bars as its moves strike, bow and bend them,
-//! `personality.rs` its musical personality.
+//! VIBRAPHONE, the 53rd fighter, born reworked (design `docs/studio/2026-12-22-vibraphone-design.md`): THE SANDMAN, the
+//! calmest thing in the ring. A rose-gold ball with the vibraphone in it, two mallets in one hand like its players, and a
+//! striped nightcap on the second. Its moves are the engine's (`bf_sim::brain::vibraphone`): the standard attack
+//! SLEEPWALK, the level 2 special COUNTING SHEEP, the level 3 special VIBE CHECK and the low special SWEET DREAMS.
+//!
+//! `look.rs` is its `Look`; `sound.rs` is its part, `voice.rs` its instrument, `bars.rs` its bars as its moves strike, bow
+//! and bend them, `card.rs` its card, `personality.rs` its musical personality.
+
+use std::sync::Arc;
+
+use bf_core::fightfile::FightFile;
+use bf_picture::look::Look;
+use bf_sound::traits::Sound;
+use bf_sound::voice::Voice;
 
 pub mod bars;
+pub mod card;
 pub mod personality;
+pub mod sound;
 pub mod voice;
 
+pub use card::{CARD, card};
+pub use sound::VibraphoneSound;
 pub use voice::VibraphoneVoice;
+
+/// Its look.
+pub fn look() -> Option<Box<dyn Look>> {
+    None
+}
+
+/// Its instrument voice.
+pub fn voice() -> Option<Arc<dyn Voice>> {
+    Some(Arc::new(VibraphoneVoice))
+}
+
+/// Its part on side `k` of the fight `ff`.
+pub fn sound(k: usize, ff: &FightFile) -> Option<Box<dyn Sound>> {
+    let _ = ff;
+    Some(Box::new(VibraphoneSound::new(k)))
+}
+
+/// Its model.
+pub const MESH: Option<&str> = None;
+
+/// Its music does not feed its fight.
+pub const MUSIC_FEEDS_FIGHT: bool = false;
+
+/// No extra lines.
+pub const EXTRA_LINES: &[&str] = &[];

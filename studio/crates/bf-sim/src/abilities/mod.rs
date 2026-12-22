@@ -110,6 +110,8 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::recorder::taken(fight, k, ab)
         || crate::brain::recorder::holds(fight, 1 - k)
         || crate::brain::contralto::taken(fight, k, ab)
+        || crate::brain::vibraphone::taken(fight, k, ab)
+        || crate::brain::vibraphone::holds(fight, 1 - k)
         || match ab.kind {
             AbilityKind::FretSlide | AbilityKind::Slingshot => !pick::can_dash(fight, k),
             AbilityKind::Runway => fight.balls[k].dive.is_some(),
@@ -186,6 +188,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::voice::fire(fight, k, ab)
         || crate::brain::recorder::fire(fight, k, ab)
         || crate::brain::contralto::fire(fight, k, ab)
+        || crate::brain::vibraphone::fire(fight, k, ab)
     {
         return;
     }
@@ -357,6 +360,9 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         // CONTRA-ALTO CLARINET's (Studio kinds): `brain::contralto::fire` above took them for the paperclip itself, and
         // its stamp, its magnet and its shredder are its own, so a fighter that copies one gets nothing
         AbilityKind::TakeANumber | AbilityKind::Magnet | AbilityKind::Shredder => {}
+        // VIBRAPHONE's (Studio kinds): `brain::vibraphone::fire` above took them for the Vibraphone itself, and its
+        // sheep, its bow and its dream are its own, so a fighter that copies one gets nothing
+        AbilityKind::CountingSheep | AbilityKind::VibeCheck | AbilityKind::SweetDreams => {}
         // BASS GUITAR's (Studio kinds, in its weapon's module)
         AbilityKind::FretSlide => pick::start_fret_slide(fight, k, ab),
         AbilityKind::Headstock => pick::start_headstock(fight, k, ab),

@@ -38,6 +38,7 @@ pub mod roll_charge;
 pub mod scratch_floor;
 pub mod serpent;
 pub mod slapback;
+pub mod sleepwalk;
 pub mod spotlight;
 pub mod sticks;
 pub mod surf;

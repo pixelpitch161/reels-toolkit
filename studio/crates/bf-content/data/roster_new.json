@@ -890,6 +890,22 @@
    "pp": "CONTRA-ALTO CLARINET",
    "register": [30, 64],
    "idiom": "slap"
+  },
+  {
+   "name": "VIBRAPHONE",
+   "color": [244, 184, 160],
+   "dark": [138, 90, 78],
+   "corner": "red",
+   "view": [26, 20, 0],
+   "weapon": {"kind": "sleepwalk", "style": "sleepwalk", "name": "SLEEPWALK"},
+   "abilities": {
+    "unlock1": {"name": "COUNTING SHEEP", "kind": "counting_sheep", "every_bars": 5},
+    "unlock2": {"name": "VIBE CHECK", "kind": "vibe_check", "every_bars": 6},
+    "low": {"name": "SWEET DREAMS", "kind": "sweet_dreams"}
+   },
+   "pp": "VIBRAPHONE",
+   "register": [53, 89],
+   "idiom": "mallets"
   }
  ]
 }

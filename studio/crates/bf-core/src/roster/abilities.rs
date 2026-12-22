@@ -21,6 +21,7 @@ pub mod clamp;
 pub mod company_front;
 pub mod constrict;
 pub mod copy;
+pub mod counting_sheep;
 pub mod dead_stroke;
 pub mod derby;
 pub mod detune;
@@ -99,6 +100,7 @@ pub mod suspension;
 pub mod sustain;
 pub mod swan;
 pub mod sweep;
+pub mod sweet_dreams;
 pub mod take_a_number;
 pub mod take_wing;
 pub mod tapping;
@@ -107,6 +109,7 @@ pub mod tiny;
 pub mod tremolo;
 pub mod twin;
 pub mod valkyrie_ride;
+pub mod vibe_check;
 pub mod vibrato;
 pub mod water_key;
 pub mod whip;
@@ -375,6 +378,12 @@ pub enum AbilityKind {
     Magnet,
     /// `shredder`: CONTRA-ALTO CLARINET's NO PAPERCLIPS (a Studio kind).
     Shredder,
+    /// `counting_sheep`: VIBRAPHONE's COUNTING SHEEP (a Studio kind).
+    CountingSheep,
+    /// `vibe_check`: VIBRAPHONE's VIBE CHECK (a Studio kind).
+    VibeCheck,
+    /// `sweet_dreams`: VIBRAPHONE's SWEET DREAMS (a Studio kind).
+    SweetDreams,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).
     Unsupported(String),
@@ -593,6 +602,12 @@ pub enum AbilitySettings {
     Magnet(magnet::MagnetCfg),
     /// Kind `shredder`.
     Shredder(shredder::ShredderCfg),
+    /// Kind `counting_sheep`.
+    CountingSheep(counting_sheep::CountingSheepCfg),
+    /// Kind `vibe_check`.
+    VibeCheck(vibe_check::VibeCheckCfg),
+    /// Kind `sweet_dreams`.
+    SweetDreams(sweet_dreams::SweetDreamsCfg),
 }
 
 impl AbilityKind {
@@ -710,6 +725,9 @@ impl AbilityKind {
             AbilityKind::TakeANumber => "take_a_number",
             AbilityKind::Magnet => "magnet",
             AbilityKind::Shredder => "shredder",
+            AbilityKind::CountingSheep => "counting_sheep",
+            AbilityKind::VibeCheck => "vibe_check",
+            AbilityKind::SweetDreams => "sweet_dreams",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
     }
@@ -827,6 +845,9 @@ impl AbilityKind {
             "take_a_number" if take_a_number::PORTED => AbilityKind::TakeANumber,
             "magnet" if magnet::PORTED => AbilityKind::Magnet,
             "shredder" if shredder::PORTED => AbilityKind::Shredder,
+            "counting_sheep" if counting_sheep::PORTED => AbilityKind::CountingSheep,
+            "vibe_check" if vibe_check::PORTED => AbilityKind::VibeCheck,
+            "sweet_dreams" if sweet_dreams::PORTED => AbilityKind::SweetDreams,
             other => AbilityKind::Unsupported(other.to_string()),
         }
     }
@@ -943,6 +964,9 @@ impl AbilityKind {
             AbilityKind::TakeANumber => take_a_number::REQUIRED,
             AbilityKind::Magnet => magnet::REQUIRED,
             AbilityKind::Shredder => shredder::REQUIRED,
+            AbilityKind::CountingSheep => counting_sheep::REQUIRED,
+            AbilityKind::VibeCheck => vibe_check::REQUIRED,
+            AbilityKind::SweetDreams => sweet_dreams::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1061,6 +1085,9 @@ impl AbilityKind {
             AbilityKind::TakeANumber => take_a_number::ALLOWED,
             AbilityKind::Magnet => magnet::ALLOWED,
             AbilityKind::Shredder => shredder::ALLOWED,
+            AbilityKind::CountingSheep => counting_sheep::ALLOWED,
+            AbilityKind::VibeCheck => vibe_check::ALLOWED,
+            AbilityKind::SweetDreams => sweet_dreams::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1185,6 +1212,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::TakeANumber => AbilitySettings::TakeANumber(take_a_number::parse(e, prefix, ab)?),
         AbilityKind::Magnet => AbilitySettings::Magnet(magnet::parse(e, prefix, ab)?),
         AbilityKind::Shredder => AbilitySettings::Shredder(shredder::parse(e, prefix, ab)?),
+        AbilityKind::CountingSheep => AbilitySettings::CountingSheep(counting_sheep::parse(e, prefix, ab)?),
+        AbilityKind::VibeCheck => AbilitySettings::VibeCheck(vibe_check::parse(e, prefix, ab)?),
+        AbilityKind::SweetDreams => AbilitySettings::SweetDreams(sweet_dreams::parse(e, prefix, ab)?),
     })
 }
 
@@ -1302,6 +1332,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::TakeANumber => take_a_number::check(e, prefix, ab),
         AbilityKind::Magnet => magnet::check(e, prefix, ab),
         AbilityKind::Shredder => shredder::check(e, prefix, ab),
+        AbilityKind::CountingSheep => counting_sheep::check(e, prefix, ab),
+        AbilityKind::VibeCheck => vibe_check::check(e, prefix, ab),
+        AbilityKind::SweetDreams => sweet_dreams::check(e, prefix, ab),
     }
 }
 

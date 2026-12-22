@@ -681,6 +681,7 @@ impl<'a> Fight<'a> {
             let b = &self.balls[k];
             if rewinding(self, k)
                 || b.held
+                || b.carried
                 || b.stun > 0.0
                 || b.anc.is_some()
                 || b.air
@@ -773,6 +774,7 @@ impl<'a> Fight<'a> {
             let b = &self.balls[k];
             rewinding(self, k)
                 || b.held
+                || b.carried
                 || b.shadow > 0.0
                 || b.air
                 || b.smashed > 0.0

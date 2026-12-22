@@ -31,6 +31,7 @@ pub mod tells;
 #[cfg(test)]
 mod tests;
 pub mod tuba;
+pub mod vibraphone;
 pub mod violin;
 pub mod voice;
 
@@ -174,6 +175,8 @@ pub struct State {
     pub recorder: [recorder::State; 2],
     /// What a CONTRA-ALTO CLARINET remembers, per fighter, with its specials.
     pub contralto: [contralto::State; 2],
+    /// What a VIBRAPHONE remembers, per fighter, with its specials.
+    pub vibraphone: [vibraphone::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
 }
@@ -202,6 +205,7 @@ impl State {
             voice: [voice::State::default(), voice::State::default()],
             recorder: [recorder::State::default(), recorder::State::default()],
             contralto: [contralto::State::default(), contralto::State::default()],
+            vibraphone: [vibraphone::State::default(), vibraphone::State::default()],
             alto: [alto::State::default(), alto::State::default()],
         }
     }
@@ -259,7 +263,13 @@ pub fn in_control(f: &Fight, k: usize) -> bool {
     let b = &f.balls[k];
     // a weapon that speeds its fighter up is flying it (THE EMBRACE's rush, BAGPIPES' flight): hands off
     let flown = b.vmul.is_some_and(|m| m > 1.0);
-    f.brain.on && f.brain.minds[k].row.plan.steers() && !b.hopper && !b.walker && !flown && b.boost <= staggers(f, k)
+    f.brain.on
+        && f.brain.minds[k].row.plan.steers()
+        && !b.hopper
+        && !b.walker
+        && !b.carried
+        && !flown
+        && b.boost <= staggers(f, k)
 }
 
 /// The boost above which fighter `k` has lost its footing: [`STAGGER`]. A CONTRABASSOON gets a little more than that

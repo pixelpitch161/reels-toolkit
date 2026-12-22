@@ -484,6 +484,9 @@ impl Schedule {
                 if crate::brain::contralto::on(fight, k) {
                     crate::brain::contralto::beat(fight, k, self.kb);
                 }
+                if crate::brain::vibraphone::on(fight, k) {
+                    crate::brain::vibraphone::beat(fight, k, self.kb);
+                }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
                 } else if swallow::is(fight, k) {
@@ -848,6 +851,9 @@ impl Schedule {
             if crate::brain::contralto::on(fight, k) {
                 crate::brain::contralto::step(fight, k, dt);
             }
+            if crate::brain::vibraphone::on(fight, k) {
+                crate::brain::vibraphone::step(fight, k, dt);
+            }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);
             } else if swallow::is(fight, k) {
@@ -1104,6 +1110,8 @@ impl Schedule {
         if tuonela::live(fight) {
             tuonela::step(fight);
         }
+        // whoever a VIBRAPHONE carries is where it carries it, whatever its own weapon did above
+        crate::brain::vibraphone::hold(fight);
 
         // 12. Levels and abilities (6203).
         fight.socket("abilities");

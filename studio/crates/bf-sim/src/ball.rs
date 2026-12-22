@@ -130,6 +130,10 @@ pub struct Ball<'a> {
     /// Swallowed (#32 v2, the TUBA's bell; `getattr(B, 'held', False)`): it rides inside, no clash (`move` 3133,
     /// 3181).
     pub held: bool,
+    /// Carried by a VIBRAPHONE's move (a Studio fighter's own: asleep on its road, flying off its mallet, or the
+    /// VIBRAPHONE itself on its post): `brain::vibraphone` puts it where it is after every step, so it does not fly and
+    /// does not clash; its weapon goes on.
+    pub carried: bool,
     /// The peg it whirls round (#38, ENDPIN ANCHOR; `B.anc`, `None` when it does not): `anchor_step` drives it
     /// (`move` 3137).
     pub anc: Option<Anc>,
@@ -247,6 +251,7 @@ impl<'a> Ball<'a> {
             detune_d: 0.0,
             shadow: 0.0,
             held: false,
+            carried: false,
             anc: None,
             air: false,
             hopper: false,
@@ -331,7 +336,17 @@ mod tests {
                 "{}",
                 cfg.name
             );
-            assert!(!(b.held || b.air || b.hopper || b.walking || b.walker || b.grabbed || b.pinned || b.rolling));
+            assert!(
+                !(b.held
+                    || b.carried
+                    || b.air
+                    || b.hopper
+                    || b.walking
+                    || b.walker
+                    || b.grabbed
+                    || b.pinned
+                    || b.rolling)
+            );
             assert!(b.anc.is_none() && b.swan.is_none() && b.strut.is_none() && b.dive.is_none());
             assert!(b.march.is_none() && b.last_ab.is_none() && b.vmul.is_none());
             // the older kinds' (milestone 4)
