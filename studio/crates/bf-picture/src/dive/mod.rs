@@ -29,6 +29,7 @@ pub mod fx;
 pub mod geo;
 pub mod hud;
 pub mod led;
+mod life;
 pub mod lines;
 mod neon;
 pub mod pen;
@@ -44,6 +45,7 @@ pub mod show;
 mod skin;
 pub mod specials;
 mod sweeps;
+mod victory;
 
 use std::borrow::Cow;
 use std::fmt;
@@ -74,6 +76,7 @@ use self::powers::Powers;
 use self::scene::Scene;
 use self::sheet::Sheet;
 use self::show::ShowNow;
+use self::victory::Victory;
 use crate::boxlook::{Ball, BallArt, Kit, KitError, PostNow, Shot};
 use crate::camera::V3;
 use crate::img::Rgb8;
@@ -115,6 +118,8 @@ pub struct DivePicture {
     banners: Banners,
     top_bar: TopBar,
     cards: Cards,
+    /// The winners' show, when someone wins.
+    victory: Option<Victory>,
     /// Each fighter's colour and its side's ring colour, by fighter.
     colors: Vec<V3>,
     rings: Vec<V3>,
@@ -182,6 +187,7 @@ impl DivePicture {
         cards.plan_wall(&cam, &fighters);
         cards.plan_photo(&cam, &fighters);
         Ok(DivePicture {
+            victory: Victory::new(&m, &fighters, &rings),
             place: Festival::new(&geo),
             kit: Arc::new(kit),
             boards: Sheet::boards(&geo),
@@ -253,6 +259,9 @@ impl DivePicture {
         if let Some((at, k)) = self.fighters.mover(tp) {
             show.follow(at, k);
         }
+        if let Some(v) = &self.victory {
+            show.win(&v.at, v.rgb, v.on(tp), t);
+        }
         Now {
             t,
             tp,
@@ -301,6 +310,9 @@ impl DivePicture {
         let mut fx = Fx::new(&mut sheet, &self.geo, Vec::new());
         self.floor.draw_air(&mut fx, tp, &self.fighters, rings);
         self.floor.draw_stickies(&mut fx, tp, &self.fighters, rings);
+        if let Some(v) = &self.victory {
+            v.draw(&mut fx, tp, &self.fighters);
+        }
         struck.join(fx.done());
         // (nor does a shadow lie on them)
         for q in self.floor.open(tp) {
@@ -354,6 +366,7 @@ impl DivePicture {
             balls: &balls,
             open: 1.0 - self.top_bar.shown(now.t),
             heat,
+            glints: self.victory.as_ref().map_or(Vec::new(), |v| v.glints(now.tp)),
         };
         let surfaces = self.place.surfaces();
         let shot = Shot {
@@ -916,6 +929,7 @@ pub(super) mod tests {
             pic.fighters.draw_rings(&mut sheet, now.tp, &pic.rings);
         }
         let scene = Scene {
+            glints: Vec::new(),
             kit: &pic.kit,
             place: &pic.place,
             sheet: &sheet,
@@ -1274,7 +1288,7 @@ pub(super) mod tests {
     }
 
     /// All the lamps' beams together lay at most 18 of 255 on what the bar's foot and the stage show, so no fighter is
-    /// washed out; over the bar they are stronger.
+    /// washed out, until they cross on the winners; over the bar they are stronger.
     #[test]
     fn beams_never_wash_out_a_fighter() {
         let mut over = 0.0f32;
@@ -1284,7 +1298,13 @@ pub(super) mod tests {
             for k in 0..61 {
                 let now = pic.now(f64::from(k), [40.0, 20.0, 90.0]);
                 let most = pic.place.beams_most(&now.view, &now.show, banner::TOP_BAR as usize..H);
-                assert!(most <= 18.001, "match {kind} at {k}: a beam of {most}");
+                // (on the winners, the rest of the stage dark, they are to be seen)
+                let limit = if m.t_ko.is_some_and(|ko| f64::from(k) > ko) {
+                    88.001
+                } else {
+                    18.001
+                };
+                assert!(most <= limit, "match {kind} at {k}: a beam of {most}");
                 over = over.max(pic.place.beams_most(&now.view, &now.show, 0..90));
             }
         }
@@ -1750,10 +1770,12 @@ pub(super) mod tests {
                 let mut led = Led::dark(&pic.geo);
                 let size = led.size();
                 pic.cards.draw_ko_wall(&mut led.pen(), size, f as f64 / 30.0);
+                // (deeper behind the winners' name, for the beams on them)
+                let least = if t > k + 0.5 { 125.0 } else { 195.0 };
                 let (gold, all) = share(&led, |p| {
                     // deep gold, brighter and darker where the light moves over it
                     let h = hue(p);
-                    (34.0..=50.0).contains(&h) && p[0] >= 195.0 && p[2] <= 0.5 * p[0]
+                    (32.0..=50.0).contains(&h) && p[0] >= least && p[2] <= 0.5 * p[0]
                 });
                 assert!(gold * 10 >= all * 9, "match {i} at {t:.2}: {gold} of {all} gold");
                 seen += 1;

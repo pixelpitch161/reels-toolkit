@@ -240,8 +240,6 @@ type Point = (f64, f64, f64);
 
 /// The speakers' horns.
 const HORN: V3 = [124.0, 112.0, 148.0];
-/// The most light the lamps' beams together lay on a pixel under the bar, of 255: a beam never washes out a fighter.
-const BEAM_MOST: f64 = 18.0;
 
 /// How bright the strip over the bar stands against the picture before the kit's darkening.
 const LIFT: f64 = 0.94;
@@ -1194,14 +1192,14 @@ impl Festival {
 
     /// The lamps' beams through the haze, summed: each a soft cone from its lens to the pool it throws, fading as it falls.
     /// Strong over the bar and against the sky; from the bar down, where the balls stand before the wall and on the
-    /// stage, the sum is held to [`BEAM_MOST`].
+    /// stage, the sum is held to [`ShowNow::beams`].
     fn beams(&self, view: &View, now: &ShowNow) -> Img<f32> {
         let mut sum: Img<f32> = Img::new(W, H, 3);
         for l in &now.lamps {
             self.beam_of(&mut sum, view, l);
         }
         for y in 0..sum.h {
-            let most = 110.0 + (BEAM_MOST - 110.0) * smooth(TOP_BAR - 50.0, TOP_BAR, y as f64);
+            let most = 110.0 + (now.beams - 110.0) * smooth(TOP_BAR - 50.0, TOP_BAR, y as f64);
             for px in sum.row_mut(y).as_chunks_mut::<3>().0 {
                 let top = f64::from(px[0].max(px[1]).max(px[2]));
                 if top > most {
@@ -1219,7 +1217,7 @@ impl Festival {
         let b = view.to_screen(l.aim.0, l.aim.1, 0.0);
         let (ra, rb) = (
             9.0 * self.u * view.px_per_unit(l.at.0, l.at.1, l.at.2),
-            62.0 * self.u * view.px_per_unit(l.aim.0, l.aim.1, 0.0),
+            62.0 * l.wide * self.u * view.px_per_unit(l.aim.0, l.aim.1, 0.0),
         );
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let len2 = dx * dx + dy * dy;
@@ -1243,7 +1241,7 @@ impl Festival {
                 // strong by the lens, thin over the stage
                 let k = l.k
                     * soft
-                    * (0.05 + 0.34 * (1.0 - along) * (1.0 - along) * (1.0 - along))
+                    * (0.05 + 0.13 * (1.0 - l.thin) + 0.34 * (1.0 - along) * (1.0 - along) * (1.0 - along))
                     * (1.0 - along).min(0.25)
                     * 4.0;
                 for (o, c) in img.px_mut(x, y).iter_mut().zip(col) {

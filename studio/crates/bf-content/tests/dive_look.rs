@@ -523,7 +523,8 @@ fn stills() {
 /// A stretch of the video in small stills, so the eye can follow the camera: `DIVE_LOOK_STRIP=turns` writes ten stills a
 /// turn over three turns in a row for each fight (`<fight>_turns.png`, a turn a row, 120 x 213 a still; from turn
 /// `DIVE_LOOK_TURN`, 2 when it does not say), and `DIVE_LOOK_STRIP=end` the last five seconds before the last bar and that
-/// bar, ten a row (`<fight>_end.png`).
+/// bar, ten a row (`<fight>_end.png`). `DIVE_LOOK_STRIP=12.5:0.1:20` writes twenty stills from 12.5 s on, 0.1 s apart (`ko+1:0.1:20`:
+/// from 1 s after the K.O.; `<fight>_strip.png`).
 #[test]
 #[ignore = "writes strips to look at: DIVE_LOOK_OUT=dir DIVE_LOOK_STRIP=turns or end"]
 fn strip() {
@@ -537,7 +538,17 @@ fn strip() {
         .filter(|f| only.is_empty() || only.split(',').any(|o| f.name.contains(o)))
     {
         let m = &fight.m;
-        let times: Vec<f64> = if what == "end" {
+        let own: Vec<&str> = what.split(':').collect();
+        let own = <[&str; 3]>::try_from(own).ok();
+        let times: Vec<f64> = if let Some([from, step, n]) = own {
+            let from = match from.strip_prefix("ko") {
+                Some(after) => m.t_ko.expect("a K.O.") + after.parse().unwrap_or(0.0),
+                None => from.parse().expect("a time"),
+            };
+            let step: f64 = step.parse().expect("a step");
+            let all = (0..n.parse::<u32>().expect("how many")).map(|i| from + step * f64::from(i));
+            all.filter(|t| (0.0..VIDEO).contains(t)).collect()
+        } else if what == "end" {
             let from = (f64::from(m.clock.bars) - 1.0) * m.clock.bar - 5.0;
             (0..30)
                 .map(|i| from + (VIDEO - 0.04 - from) * f64::from(i) / 29.0)
@@ -556,7 +567,8 @@ fn strip() {
             drawn[i].set(still).expect("drawn once");
         });
         let all: Vec<Rgb8> = drawn.into_iter().filter_map(|d| d.into_inner()).collect();
-        write(&dir.join(format!("{}_{what}.png", fight.name)), &sheet(&all, 10));
+        let name = if own.is_some() { "strip" } else { what.as_str() };
+        write(&dir.join(format!("{}_{name}.png", fight.name)), &sheet(&all, 10));
     }
 }
 
@@ -607,6 +619,16 @@ fn timings() {
             ms.len(),
             ms[ms.len() - 1]
         );
+        // a calm stretch and the winners' shot as the video draws them, frame after frame, nothing kept from before
+        let calm = fight.m.turns.get(1).map(|t| t.t_end - 2.0 * beat);
+        for (what, from) in [("calm", calm), ("the winners", fight.m.t_ko.map(|k| k + 3.0))] {
+            let Some(from) = from else { continue };
+            let t0 = Instant::now();
+            for k in 0..45 {
+                fight.pic.frame((from * 30.0) as usize + k);
+            }
+            println!("  {what}: {:.0} ms a frame", t0.elapsed().as_secs_f64() * 1e3 / 45.0);
+        }
     }
 }
 

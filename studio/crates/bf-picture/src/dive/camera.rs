@@ -12,7 +12,8 @@
 //!   ([`Z_HOME`] at most), so the fighters get bigger as the stage empties.
 //!
 //! At the K.O. the camera stays until the last diver is in the hands, then closes in on the winners ([`Z_KO`],
-//! [`on_winners`]) with room for the team photo's plate, and holds through the victory. Over the last bar it glides back to
+//! [`on_winners`]) with room for the team photo's plate, and glides slowly back from them through the victory
+//! ([`Watch::back`]): it never stands still there. Over the last bar it glides back to
 //! the line-up view, the whole stage, and waits there, so the video loops.
 //!
 //! Views are in floor points and the game's zoom ([`Geo::view`]); 1, the whole stage, is the widest. Each is worked out
@@ -39,6 +40,8 @@ use super::banner::TOP_BAR;
 use super::crowd::{Catch, Crowd, catch_inner};
 use super::fighters::{Fighters, RING};
 use super::geo::{BELOW, Geo};
+use super::life::HOP;
+use super::people::{FIRST_ROW, HEAD_H};
 use super::places::Places;
 use super::powers::own_shape;
 use crate::config::{H, SAFE, W, lerp};
@@ -86,6 +89,11 @@ pub const Z_CATCH: f64 = 1.35;
 /// The K.O. close-up on the winners, and the least it is unless they stand too far apart for that (Ruling 44).
 pub const Z_KO: f64 = 2.0;
 const Z_KO_LEAST: f64 = 1.4;
+/// How much of its zoom the camera's slow glide back from the winners gives up a second, and at most: about 2 to 1.6.
+const BACK_A_SECOND: f64 = 0.045;
+const BACK_MOST: f64 = 0.2;
+/// ...or this much, where that brings the crowd into the frame.
+const BACK_CROWD: f64 = 0.32;
 /// A special's name is on the LED wall from this long before its one (as [`super::banner`] draws it)...
 pub(super) const LED_BEFORE: f64 = 1.2;
 /// ...until this long after.
@@ -946,6 +954,35 @@ impl<'a> Watch<'a> {
         }
     }
 
+    /// Where the camera has glided back to by the time it leaves the winners (stop `s`, `close` its view, their middle at `p`):
+    /// they stay where they are on the screen and more of the stage comes in round them, the crowd too where they stand far
+    /// enough forward. None where there is no such view, or no time for it.
+    fn back(&self, s: &Stop, close: Shot, p: (f64, f64)) -> Option<Shot> {
+        let long = s.until - s.from;
+        let to = |most: f64| (close.z * (1.0 - (BACK_A_SECOND * long).min(most))).max(1.0);
+        if long < 0.5 || to(BACK_MOST) > 0.985 * close.z {
+            return None;
+        }
+        let mut must = self.must((s.from, s.until), (0.0, -1.0), &s.shows, true);
+        must.winners = Some(p.0);
+        let lens = Lens::new(self.geo, close.z);
+        let foot = |b: &Body| lens.stood(b, close.y).foot + 4.0;
+        for w in &mut must.whole {
+            w.1 = foot(&w.0).max(OVER_PLATE);
+        }
+        let row = lens.at(p.1 - close.y, Geo::BALL_R).1;
+        let at = |z: f64| {
+            let want = |l: &Lens| (p.0, p.1 - l.y_at(row, Geo::BALL_R));
+            fit(self.geo, z, &want, &must, 6.0 * DEAR_ZOOM).filter(|b| b.z < close.z)
+        };
+        // a little further where that brings the crowd's first rows in under them
+        let crowd = |b: &Shot| {
+            let front = self.geo.front() + FIRST_ROW - b.y;
+            Lens::new(self.geo, b.z).at(front, Geo::FIELD_H + HEAD_H).1 < H as f64 - 45.0
+        };
+        at(to(BACK_CROWD)).filter(crowd).or_else(|| at(to(BACK_MOST)))
+    }
+
     /// Home for the fighters standing on `on`: the closest view that shows each whole with a square of stage round it
     /// where there is one, with its shows.
     fn home(&self, on: &[(f64, f64)]) -> (Aim, Vec<Show>, f64) {
@@ -1253,8 +1290,19 @@ pub fn cam_plan(m: &Match, geo: &Geo) -> Vec<CamKey> {
     let mut stops = stops(m, geo, &places, &watch);
     let views = watch.views(&mut stops, m.clock.bar / 8.0);
     let mut keys: Vec<CamKey> = Vec::new();
+    // which key the camera has glided slowly back to from the winners, by when it leaves them
+    let mut back = None;
     for (s, v) in stops.iter().zip(&views) {
-        if s.until > s.from + 1e-9 {
+        if let Aim::Winners(p) = s.aim
+            && let Some(wide) = watch.back(s, *v, p)
+        {
+            keys.push(CamKey::stop(s.from, *v));
+            back = Some(keys.len());
+            keys.push(CamKey {
+                flows: true,
+                ..CamKey::stop(s.until, wide)
+            });
+        } else if s.until > s.from + 1e-9 {
             keys.extend([CamKey::stop(s.from, *v), CamKey::stop(s.until, *v)]);
         } else {
             keys.push(CamKey {
@@ -1275,6 +1323,19 @@ pub fn cam_plan(m: &Match, geo: &Geo) -> Vec<CamKey> {
             .map(|k| k as f64 / LOOK)
             .all(|t| watch.proper(cam_at(&keys, t), t));
         keys[i].flows = fine;
+    }
+    // (the winners' slow glide is given up where something would be lost on it)
+    if let Some(i) = back {
+        let (a, b) = (keys[i - 1].t, keys.get(i + 1).map_or(keys[i].t, |k| k.t));
+        let mut times = ((a * 30.0).ceil() as i64..=(b * 30.0).floor() as i64).map(|k| k as f64 / 30.0);
+        if !times.all(|t| watch.proper(cam_at(&keys, t), t)) {
+            keys[i] = CamKey::stop(
+                keys[i].t,
+                Shot {
+                    ..views[views.len() - 2]
+                },
+            );
+        }
     }
     keys
 }
@@ -1438,7 +1499,13 @@ fn stops(m: &Match, geo: &Geo, places: &Places, watch: &Watch) -> Vec<Stop> {
         } else {
             Aim::Winners((middle(winners.iter().map(|p| p.0)), middle(winners.iter().map(|p| p.1))))
         };
-        let shows = winners.iter().map(|&p| standing(p)).collect();
+        // (whole at the top of a hop too)
+        let hopping = |p: (f64, f64)| {
+            let mut b = Body::standing(p);
+            (b.h, b.ring) = (b.h + HOP.0, false);
+            (b, FOOT)
+        };
+        let shows = winners.iter().flat_map(|&p| [standing(p), hopping(p)]).collect();
         let t = (((t_ko / bar + 1e-9).floor() + 1.0) * bar).max(stops.left() + 2.0 * beat);
         // with no time to look at them the camera stays where it is until the line-up's card comes back
         if t + 2.0 * beat <= last_bar + 1e-6 {
@@ -1987,7 +2054,7 @@ mod tests {
     #[test]
     fn moves_never_halt_and_start_in_one_place() {
         // where two moves follow each other without a stop, the camera keeps moving through the key between them, unless
-        // it turns round there
+        // it turns round there (or one flowing past the winners' last view would lose something on the way)
         let (mut through, mut halts) = (0, 0);
         for (_, keys) in filmed_matches() {
             for i in 1..keys.len() - 1 {
@@ -2004,7 +2071,7 @@ mod tests {
         }
         eprintln!("flowing through {through} keys, halting at {halts}");
         assert!(
-            through > 300 && halts * 20 <= through,
+            through > 300 && halts * 15 <= through,
             "{through} through, {halts} halts"
         );
     }
@@ -2165,6 +2232,43 @@ mod tests {
         );
         none_of("the winners", &bad);
         assert!(closed > 20 && 10 * far <= closed && 20 * full <= closed);
+    }
+
+    /// The winners' shot is never still: the camera glides slowly back all through it, never as fast as a glide elsewhere,
+    /// and they stay in the same place on the screen.
+    #[test]
+    fn the_camera_glides_back_from_the_winners() {
+        let (mut gone, mut all, mut crowds) = (0, 0, 0);
+        for (m, keys) in filmed_matches() {
+            let geo = Geo::new(m.stage);
+            let Some(i) = keys
+                .iter()
+                .position(|k| m.t_ko.is_some_and(|ko| k.t > ko + 0.3) && k.z > 1.2)
+            else {
+                continue;
+            };
+            let (Some(a), Some(b)) = (keys.get(i), keys.get(i + 1)) else {
+                continue;
+            };
+            if b.t - a.t < 2.0 {
+                continue;
+            }
+            all += 1;
+            gone += usize::from(b.z < 0.96 * a.z);
+            let far =
+                geo.view(cam_at(keys, b.t), (0.0, 0.0))
+                    .to_screen(b.x, geo.front() + FIRST_ROW, Geo::FIELD_H + HEAD_H);
+            crowds += usize::from(far.1 < H as f64);
+            let mut was = cam_at(keys, a.t + 0.3).2;
+            let mut t = a.t + 0.4;
+            while b.z < a.z && t < b.t {
+                let z = cam_at(keys, t).2;
+                assert!(z < was && was - z < 0.05, "{} at {t:.2}: {was} to {z}", name(m));
+                (was, t) = (z, t + 0.1);
+            }
+        }
+        eprintln!("back from the winners in {gone} of {all}, the crowd in the frame in {crowds}");
+        assert!(all > 20 && gone * 10 >= all * 8, "{gone} of {all}");
     }
 
     #[test]
