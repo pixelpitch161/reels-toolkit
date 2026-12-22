@@ -1,4 +1,4 @@
-# SARRUSOPHONE, the 54th fighter: design (2026-12-22)
+# SARRUSOPHONE, the 55th fighter: design (2026-12-22)
 
 Aedan asked for ten new fighters at once, each designed by its own thread's team of designers instead of with him:
 "these are not brainstorms with me, so do not wait for me ... have each thread do its own brainstorming session with
@@ -68,6 +68,9 @@ names. Balance aims for the roster's middle (55 to 65% wins over the other fight
   kept it from ever biting.
 - The strides steer after the enemy, and the tail goes after an enemy it would not reach.
 - Hits on it count 1.4 times (a skeleton is brittle).
+- No two fights walk alike: its strides swerve and shorten and its throws spread a little with the fight's own dice.
+- **STUCK IN AMBER** takes hold of hoppers and walkers too, and goes before the second egg, so that every long fight
+  shows all three.
 - It comes alive **once** a fight; a second METEOR SNACK never comes.
 - The **winner's scene**: it lays one more egg, and what hatches from that one is a living, green baby with the shell for
   a hat. It roars along. The loser's skeleton falls apart, bone by bone.

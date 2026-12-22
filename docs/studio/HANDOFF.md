@@ -879,8 +879,11 @@ form; everything it does is its brain file. Boxing only.
   drop of amber sets round the enemy, the arms are too short to push it, so the tail bats the block into the ropes, and
   again as it comes back) and METEOR SNACK (under 250 HP: it catches the rock in its jaws, ploughs back under the push,
   crunches it, and it beats in its ribs as a heart while the skin grows back; ROAR, and it is alive to the end, biting
-  twice as often). The specials go one at a time and it comes alive once a fight. Its roster kinds (`trex`, `hatchling`,
-  `amber`, `meteor`) carry only names; every number is a constant in the brain files, and the picture and the sound work
+  twice as often). The specials go one at a time and it comes alive once a fight; from level 3 the first amber goes before
+  the next egg. The amber takes hold of anybody: a hopper or a walker is plucked out of its step (`pluck`), and a TUBA or
+  a CELLO in the block can neither swallow nor hold (`quiet`). Its strides and the tail's throws vary with the fight's own
+  dice (`SWAY`, `SHORT`, `WILD`), or every seed of a pair ended alike and the app's Auto-balance could not even it. Its
+  roster kinds (`trex`, `hatchling`, `amber`, `meteor`) carry only names; every number is a constant in the brain files, and the picture and the sound work
   everything out from the moves' own events (`sx_*`, listed at the top of each file). `brain/pacing.rs`' `HELD` knows its
   grips.
 - **The picture** is `bf-content/src/fighters/sarrusophone/`: a jointed skeleton, not sprites. `rig.rs` turns every bone (a
@@ -896,8 +899,8 @@ form; everything it does is its brain file. Boxing only.
   Its tail bones are a xylophone's, as in Saint-Saens' Fossils. Its Composer 2 sheet is in `composer2/idiom/reeds.rs`.
 - **Balance.** It is braced against a second broken bar in a row (`BRACED`), or quick fighters would never let it bite, and
   it is frail, every hit on it counting 1.4 times (`FRAIL`). `ballfight pairs --only SARRUSOPHONE --dmg 0.45 --seeds 12`:
-  59%, none without a K.O., the K.O. at 34 s on average. About a dozen fighters beat it every time, ALTO SAX, BASS DRUM,
-  CLARINET, CONTRA-ALTO CLARINET and TROMBONE among them.
+  62%, none without a K.O., the K.O. at 33 s on average. ALTO SAX, BASS DRUM, BASS RECORDER, CLARINET,
+  CONTRA-ALTO CLARINET, FLUTE, ORGAN and TROMBONE beat it nearly every time.
 - **The Classic sound lock** gained SARRUSOPHONE v PIANO.
 
 ### The French Horn, the fourth reworked fighter (Dec 9)

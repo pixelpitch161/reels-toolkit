@@ -210,7 +210,7 @@ impl Sound for SarrusophoneSound {
                 // ---- STOMP STOMP CHOMP
                 "sx_stomp" => {
                     let g = if alive { 1.25 } else { 1.0 };
-                    fx(mix, synth::thud(0.22, 92.0, 36.0, seed), t, 0.20 * g, pan);
+                    fx(mix, synth::thud(0.22, 92.0, 36.0, seed), t, 0.17 * g, pan);
                     fx(mix, synth::thud(0.05, 300.0, 120.0, seed + 1), t, 0.06 * g, pan);
                     if !alive {
                         // the skeleton rattles
@@ -218,7 +218,7 @@ impl Sound for SarrusophoneSound {
                         fx(mix, clack(810.0, 0.04), t + 0.06, 0.025, pan);
                     }
                     let x = self.play_note(ctx, r, 0.32 * beat, 0.85, Slap, |_| {})?;
-                    say(mix, x, t, 0.28);
+                    say(mix, x, t, 0.19);
                 }
                 "sx_wind" => {
                     let x = synth::whoosh(0.5 * beat, 180.0, 900.0, true, seed);
@@ -231,11 +231,11 @@ impl Sound for SarrusophoneSound {
                     fx(mix, clack(700.0, 0.12), t + 0.012, 0.14 * g, pan);
                     fx(mix, synth::hat(0.03, false), t, 0.08 * g, pan);
                     if what != 0 {
-                        fx(mix, synth::thud(0.24, 150.0, 48.0, seed), t, 0.26, pan);
+                        fx(mix, synth::thud(0.24, 150.0, 48.0, seed), t, 0.23, pan);
                     }
                     let up = if alive { 12 } else { 7 };
                     let x = self.play_note(ctx, r + up, 0.8 * beat, 1.0, Growl, |p| p.scoop = scoop(-220.0))?;
-                    say(mix, x, t, if what == 0 { 0.18 } else { 0.34 });
+                    say(mix, x, t, if what == 0 { 0.13 } else { 0.27 });
                 }
                 "sx_spin" => {
                     let x = synth::whoosh((e.f(4) - t).max(0.15), 300.0, 2200.0, true, seed);
@@ -247,7 +247,7 @@ impl Sound for SarrusophoneSound {
                     fx(mix, clack(480.0, 0.14), t, 0.14, pan);
                     fx(mix, synth::hat(0.05, false), t, 0.06, pan);
                     let x = self.play_note(ctx, r, 0.5 * beat, 0.9, Slap, |_| {})?;
-                    say(mix, x, t, 0.22);
+                    say(mix, x, t, 0.16);
                 }
                 // its bones are a xylophone
                 "sx_bones" => {
@@ -347,7 +347,7 @@ impl Sound for SarrusophoneSound {
                             over: 1.0 * beat,
                         });
                     })?;
-                    say(mix, x, t, 0.2);
+                    say(mix, x, t, 0.26);
                 }
                 "sx_crack" => {
                     fx(mix, synth::hat(0.08, true), t, 0.10, pan);
@@ -390,14 +390,14 @@ impl Sound for SarrusophoneSound {
                             over: 1.2 * beat,
                         });
                     })?;
-                    say(mix, x, t, 0.26);
+                    say(mix, x, t, 0.34);
                 }
                 "sx_pop" => {
                     fx(mix, slide(300.0, 1500.0, 0.07, |u| 1.0 - u), t, 0.34, pan);
                     fx(mix, synth::thud(0.35, 130.0, 40.0, seed), t, 0.28, pan);
                     fx(mix, synth::whoosh(0.4, 500.0, 3000.0, false, seed), t, 0.12, pan);
                     let x = self.play_note(ctx, r, 0.6 * beat, 1.0, Slap, |_| {})?;
-                    say(mix, x, t, 0.3);
+                    say(mix, x, t, 0.39);
                 }
                 "sx_shaken" => {
                     fx(mix, squeak(2200.0, 600.0, 0.3), t, 0.09, pan);
@@ -417,7 +417,7 @@ impl Sound for SarrusophoneSound {
                         fx(mix, x, t + (0.45 + 0.27 * f64::from(j)) * beat, 0.12, pan);
                     }
                     let x = self.play_note(ctx, r + 5, 1.2 * beat, 0.7, Growl, |_| {})?;
-                    say(mix, x, t, 0.2);
+                    say(mix, x, t, 0.26);
                 }
                 "sx_sling" => {
                     let secs = (e.f(5) - t).max(0.1);
@@ -441,7 +441,7 @@ impl Sound for SarrusophoneSound {
                             over: 0.4,
                         });
                     })?;
-                    say(mix, x, t, 0.26);
+                    say(mix, x, t, 0.34);
                 }
                 "sx_push" => match e.i(3) {
                     0 => {
@@ -450,7 +450,7 @@ impl Sound for SarrusophoneSound {
                         });
                         fx(mix, x, t, 0.05, pan);
                         let x = self.play_note(ctx, r + 12, 0.7 * beat, 0.6, Breath, |_| {})?;
-                        say(mix, x, t, 0.2);
+                        say(mix, x, t, 0.26);
                     }
                     // pat. pat.
                     i => fx(mix, clack(1100.0 + 160.0 * i as f64, 0.05), t, 0.10, pan),
@@ -471,7 +471,7 @@ impl Sound for SarrusophoneSound {
                             over: secs,
                         });
                     })?;
-                    say(mix, x, t, 0.24);
+                    say(mix, x, t, 0.31);
                 }
                 "sx_whack" => {
                     fx(mix, clack(640.0, 0.16), t, 0.34, pan);
@@ -483,7 +483,7 @@ impl Sound for SarrusophoneSound {
                         fx(mix, grind(secs, 120.0, 620.0, seed), t + 0.02, 0.13, pan);
                     }
                     let x = self.play_note(ctx, r, 0.6 * beat, 1.0, Slap, |_| {})?;
-                    say(mix, x, t, 0.32);
+                    say(mix, x, t, 0.42);
                 }
                 "sx_rebound" | "sx_scoop" => {
                     let secs = (e.f(7) - t).max(0.2);
@@ -501,7 +501,7 @@ impl Sound for SarrusophoneSound {
                                 over: 0.8 * beat,
                             });
                         })?;
-                        say(mix, x, t, 0.24);
+                        say(mix, x, t, 0.31);
                     }
                 }
                 "sx_burst" => {
@@ -513,7 +513,7 @@ impl Sound for SarrusophoneSound {
                         fx(mix, synth::chime(m, 0.3), at, 0.05, pan);
                     }
                     let x = self.play_note(ctx, r, 0.9 * beat, 1.0, Growl, |p| p.scoop = scoop(-300.0))?;
-                    say(mix, x, t, 0.32);
+                    say(mix, x, t, 0.42);
                 }
                 // ---- METEOR SNACK
                 "sx_whistle" => {
@@ -529,7 +529,7 @@ impl Sound for SarrusophoneSound {
                             over: 0.9 * beat,
                         });
                     })?;
-                    say(mix, x, t, 0.26);
+                    say(mix, x, t, 0.34);
                 }
                 "sx_catch" => {
                     fx(mix, synth::thud(0.7, 78.0, 24.0, seed), t, 0.42, pan);
@@ -551,7 +551,7 @@ impl Sound for SarrusophoneSound {
                     fx(mix, synth::thud(0.35, 140.0, 40.0, seed), t, 0.34, pan);
                     fx(mix, synth::whoosh(0.5, 2600.0, 9000.0, false, seed), t, 0.10, pan);
                     let x = self.play_note(ctx, r + 7, 0.7 * beat, 1.0, Growl, |p| p.scoop = scoop(-250.0))?;
-                    say(mix, x, t, 0.32);
+                    say(mix, x, t, 0.42);
                 }
                 "sx_gulp" => {
                     fx(
@@ -589,7 +589,7 @@ impl Sound for SarrusophoneSound {
                             over: 0.6 * beat,
                         });
                     })?;
-                    say(mix, x, t, 0.24);
+                    say(mix, x, t, 0.31);
                 }
                 "sx_eye" => fx(mix, synth::chime(self.bone(ctx, t, 8)?, 0.9), t, 0.09, pan),
                 "sx_roar" => {
@@ -599,7 +599,7 @@ impl Sound for SarrusophoneSound {
                     let x = self.play_note(ctx, r, 2.0 * beat, 1.0, Growl, |p| {
                         p.scoop = scoop(-300.0);
                     })?;
-                    say(mix, x, t, 0.36);
+                    say(mix, x, t, 0.47);
                 }
                 _ => {}
             }
