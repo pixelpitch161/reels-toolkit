@@ -20,8 +20,8 @@ use bf_picture::ring::state::BallState;
 use bf_picture::scene::R_BALL;
 
 use super::beard::{grown as beard_of, table};
-use super::cake::{Cake, Lamp, PLATE, Wax, Wear, glow, in_front, slick, torn};
-use super::cel::{lamp, paint, set, under, word};
+use super::cake::{Cake, Lamp, PLATE, Wax, Wear, glow, in_front, inside, slick, torn};
+use super::cel::{lamp, paint, set, times, under, word};
 use super::clock::{self, WHOLE};
 use super::closing::{grown, hub};
 use super::dust::{Dust, Heap, SAND};
@@ -53,15 +53,20 @@ const SHUTS: [f64; 2] = [26.0, 27.2];
 const SLICK: [f64; 2] = [25.6, 27.4];
 const LIES: f64 = 32.0;
 const DRIES: f64 = 5.0;
+/// A ball carries icing so far from it, and the track is gone after so many seconds.
+const CARRIED: f64 = 2.4;
+const TRACK: f64 = 4.0;
 /// The closing clock has the instrument for so many seconds more ([`super::closing`]); it goes back into the ball.
 const HANDED: f64 = 0.26;
 const HOME: [f64; 2] = [24.8, 26.6];
-/// How far the enemy's middle is over the canvas when it sits in the cake, less a ball's radius; how high it is tossed.
+/// How far the enemy's middle is over the canvas when it sits in the cake, less a ball's radius; how much deeper it goes
+/// in as it lands; how high it is tossed.
 const SEAT: f64 = 0.60;
+const SINKS_IN: f64 = 0.10;
 const TOSS: f64 = 1.15;
 /// The bell's mouth is here when it blows, from the cake's middle, and the top of the crook so much higher.
 const BELL: V3 = [-1.16, 0.06, 1.12];
-const HIGHER: f64 = 0.45;
+const HIGHER: f64 = 0.90;
 /// How dark the room gets.
 const ROOM: [[f64; 2]; 10] = [
     [0.0, 1.0],
@@ -92,8 +97,8 @@ const BLAZE: u32 = 1;
 const GUEST: u32 = 2;
 const FRONT: u32 = 3;
 const OBOE: u32 = 4;
-const HUB: u32 = 5;
-const AIR: u32 = 6;
+const AIR: u32 = 5;
+const SOOTY: u32 = 6;
 
 /// One HAPPY RETURNS.
 #[derive(Clone, Debug, Default)]
@@ -119,6 +124,8 @@ struct Show {
     burnt: bool,
     /// The sand that lay on the canvas when it breathed in.
     sand: Vec<Heap>,
+    /// Icing the balls have carried off the slick: when, where, and how much.
+    tracks: Vec<(f64, [f64; 2], f64)>,
 }
 
 /// Where in it a moment is.
@@ -176,7 +183,7 @@ impl Show {
     /// How far the canvas is torn open.
     fn open(&self, n: &Now) -> f64 {
         let shuts = n.cut.map_or(0.0, |c| ss(1.2, 2.6, c - self.waits()));
-        table(&[[0.0, 0.12], [0.8, 1.0], [SHUTS[0], 1.0], [SHUTS[1], 0.0]], n.q) * (1.0 - shuts)
+        table(&[[0.0, 0.55], [0.4, 1.0], [SHUTS[0], 1.0], [SHUTS[1], 0.0]], n.q) * (1.0 - shuts)
     }
 
     /// How dark the room is.
@@ -193,11 +200,11 @@ impl Show {
         let w = self.wear(n);
         if q < SPLAT {
             let u = q / SPLAT;
-            let toss = SEAT * u + TOSS * 4.0 * u * (1.0 - u);
+            let toss = (SEAT - SINKS_IN) * u + TOSS * 4.0 * u * (1.0 - u);
             return toss * n.cut.map_or(1.0, |c| 1.0 - ss(0.0, 2.0, c));
         }
         let wobble = dmath::exp(-1.4 * (q - SPLAT)) * dmath::cos(4.2 * (q - SPLAT));
-        let sits = (SEAT - 0.10 * wobble) * (1.0 - 0.62 * w.slump) + w.up;
+        let sits = (SEAT - SINKS_IN * wobble) * (1.0 - 0.62 * w.slump) + w.up;
         if let Some(c) = n.cut {
             // held no longer it drops; dead it goes down with the cake
             let falls = if self.ko.is_some() { 1.0 } else { 1.0 - ss(0.0, 2.0, c) };
@@ -206,10 +213,13 @@ impl Show {
         if q < FIRE || self.burnt {
             return sits.max(0.0);
         }
-        let u = ((q - FIRE) / (ROPES - FIRE)).min(1.0);
+        if q >= ROPES {
+            // it may come back over what is left of the cake
+            return self.over(1, n, &w);
+        }
+        let u = (q - FIRE) / (ROPES - FIRE);
         let u = u * (1.25 - 0.25 * u);
-        let flies = SEAT * (1.0 - u * u) + 2.0 * u * (1.0 - u);
-        flies.max(self.over(1, n, &w))
+        SEAT * (1.0 - u * u) + 2.0 * u * (1.0 - u)
     }
 
     /// How high what is left of the cake is under ball `who` (0 ours).
@@ -273,19 +283,26 @@ impl Show {
         [size, ss(RELIGHT + 1.0, FIRE, q)]
     }
 
+    /// Where the fire is on the screen over the cake's middle, and where it meets the ropes.
+    fn lane(&self, cam: &Cam) -> [P2; 2] {
+        let to = [self.ropes[0] - 0.30 * self.cake.way, self.cake.at[1] - 0.05];
+        [(self.cake.on(0.15, 0.0), 1.25), (to, 1.0)].map(|(p, y)| px(cam, p[0], p[1], y).0)
+    }
+
+    /// How much of the fire is torn apart.
+    fn dead(q: f64) -> f64 {
+        ((q - DIES[0]) / (DIES[1] - DIES[0])).clamp(0.0, 1.0)
+    }
+
     /// The one fire.
     fn blaze(&self, cam: &Cam, n: &Now) -> Option<Blaze> {
         let q = n.q;
         if !(RELIGHT + 0.9..DIES[1]).contains(&q) || n.cut.is_some() {
             return None;
         }
-        let at = |p: [f64; 2], y: f64| px(cam, p[0], p[1], y).0;
-        Some(Blaze {
-            from: at(self.cake.on(0.15, 0.0), 1.25),
-            to: at([self.ropes[0] - 0.30 * self.cake.way, self.cake.at[1] - 0.05], 1.0),
-            grow: table(&[[RELIGHT + 0.9, 0.0], [FIRE - 0.05, 0.52], [FIRE + 0.9, 1.45]], q),
-            dead: ((q - DIES[0]) / (DIES[1] - DIES[0])).clamp(0.0, 1.0),
-        })
+        let [from, to] = self.lane(cam);
+        let grow = table(&[[RELIGHT + 0.9, 0.0], [FIRE - 0.05, 0.52], [FIRE + 0.9, 1.45]], q);
+        Some(Blaze::new(from, to, [grow, Self::dead(q)], n.t))
     }
 
     /// The lights of all that burns.
@@ -347,6 +364,28 @@ impl Show {
             }
         }
         add(c.at, 1.9, 0.75 * left * ss(RELIGHT + 0.9, FIRE, q));
+        out
+    }
+
+    /// The icing the balls carry off the slick, worked out from where they roll.
+    fn track(&self) -> Vec<(f64, [f64; 2], f64)> {
+        let mut out = Vec::new();
+        for who in 0..2 {
+            let mut left = 0.0;
+            for (i, w) in self.balls.windows(2).enumerate() {
+                let t = self.t0 + (i + 1) as f64 / self.fps;
+                let (a, b) = (w[0][who], w[1][who]);
+                let went = dmath::hypot(b[0] - a[0], b[1] - a[1]);
+                let off = dmath::hypot(b[0] - self.cake.at[0], b[1] - self.cake.at[1]);
+                if t < self.t0 + SLICK[1] * self.q {
+                    continue;
+                }
+                left = if off < 0.9 { 1.0 } else { left - went / CARRIED };
+                if left > 0.0 && off >= 0.8 && went > 1e-3 {
+                    out.push((t, b, left));
+                }
+            }
+        }
         out
     }
 
@@ -486,7 +525,7 @@ impl Part for Returns {
                     let turn = |i: usize| if 2 * i < n { 2 * i } else { 2 * (n - 1 - i) + 1 };
                     let step = (LIGHTS[1] - LIGHTS[0]) / n as f64;
                     let last = p.sim_i(p.t_ko);
-                    let frames = ((END + 4.0) * q * fps) as usize;
+                    let frames = ((END + LIES) * q * fps) as usize;
                     let balls = (0..frames).map(|i| {
                         let j = p.sim_i(e.t + i as f64 / fps).min(last);
                         [k, 1 - k].map(|k| xz(p.run.p(j, k)))
@@ -504,6 +543,9 @@ impl Part for Returns {
                         balls: balls.collect(),
                         ..Show::default()
                     });
+                    if let Some(s) = self.shows.last_mut() {
+                        s.tracks = s.track();
+                    }
                 }
                 "bor_cake" => {
                     if let Some(s) = self.shows.last_mut() {
@@ -526,7 +568,7 @@ impl Part for Returns {
         {
             let at = (p.t_ko - s.t0) / s.q;
             s.ko = Some(p.t_ko);
-            s.burnt = at >= FIRE - 0.1 && at < FIRE + 0.5 && p.win == k;
+            s.burnt = (FIRE - 0.1..FIRE + 0.5).contains(&at) && p.win == k;
             if at < FIRE - 0.1 {
                 s.cut = Some([p.t_ko, if p.win == k { 3.5 } else { 0.5 }]);
             }
@@ -667,7 +709,7 @@ impl Part for Returns {
         }
     }
 
-    fn paint(&self, _p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
+    fn paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
         let Some((s, n)) = self.on(c.t) else { return };
         let lamps = s.lamps(&n);
         let open = s.open(&n);
@@ -679,6 +721,10 @@ impl Part for Returns {
         };
         let ember = (1.0 - (n.q - DIES[0]) / 9.0).clamp(0.0, 1.0);
         let far = s.far();
+        // on a near-black floor the light is only its own orange, and the burnt lane is ash
+        let black = p.dark_floor();
+        let orange = ORANGE.map(|c| c * (1.0 + 0.7 * black));
+        let char_ = mix([26.0, 16.0, 22.0], [74.0, 62.0, 66.0], black);
         for (j, v) in col.iter_mut().enumerate() {
             let at = (c.xs[j] as i64, c.ys[j] as i64);
             let q = xz([c.sxp[j], c.szp[j]]);
@@ -699,7 +745,7 @@ impl Part for Returns {
                     let glows = noise3(6.0 * q[0], 6.0 * q[1], 5.0 * c.t) > 0.30;
                     if e > 0.18 {
                         let k = 0.72 * burnt;
-                        *v = std::array::from_fn(|i| v[i] * (1.0 - k) + [26.0, 16.0, 22.0][i] * k);
+                        *v = mix(*v, char_, k);
                     } else if e > 0.06 && glows && ember > 0.0 {
                         *v = mix(*v, mix([90.0, 30.0, 20.0], [255.0, 130.0, 36.0], ember), 0.75);
                     } else if e > 0.0 {
@@ -715,14 +761,35 @@ impl Part for Returns {
                     *v = v.map(|c| 0.66 * c);
                 }
                 *v = torn(d[0], d[1], open, *v, light);
-                if let Some(c) = slick(d[0], d[1], wet, light, at) {
-                    *v = c;
-                } else if open < 0.02 && slick(d[0] - 0.05, d[1] - 0.06, wet, light, at).is_some() {
+                let deep = inside(d[0], d[1], wet);
+                if deep > -0.03 {
+                    *v = slick(d, deep, light, at);
+                } else if open < 0.02 && deep > -0.2 && inside(d[0] - 0.05, d[1] - 0.06, wet) > -0.03 {
                     *v = v.map(|c| 0.7 * c);
                 }
             }
             if warm > 0.0 {
-                *v = std::array::from_fn(|i| v[i] + warm * (own[i] * WARM[i] + ORANGE[i]));
+                *v = std::array::from_fn(|i| v[i] + warm * (own[i] * WARM[i] + orange[i]));
+            }
+        }
+    }
+
+    fn floor(&self, _p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+        let Some((s, n)) = self.on(f.t) else { return };
+        for (i, &(t, at, much)) in s.tracks.iter().enumerate() {
+            let old = (n.t - t) / TRACK;
+            if n.cut.is_some() || !(0.0..1.0).contains(&old) {
+                continue;
+            }
+            let c = px(f.cam, at[0], at[1], 0.0).0;
+            for (dx, dy) in (-1..=1).flat_map(|y| (-2..=2).map(move |x| (x, y))) {
+                let (x, y) = (c.0 as i64 + dx, c.1 as i64 + dy);
+                // streaky, and thinner the further it went and the older it is
+                if noise3(0.35 * x as f64, 0.35 * y as f64, 6.0) < 0.75 * much * (1.0 - old) {
+                    let col = if i % 7 == 0 { [92.0, 112.0, 200.0] } else { CREAMY[1] };
+                    let light = lamp(f, [at[0], at[1], 0.0]);
+                    paint(arr, x, y, times(col, light));
+                }
             }
         }
     }
@@ -751,17 +818,17 @@ impl Part for Returns {
                 FRONT,
             ));
         }
-        if s.blaze(f.cam, &n).is_some() {
+        if (RELIGHT + 0.9..DIES[1]).contains(&n.q) && n.cut.is_none() {
             out.push((foe + 0.008, BLAZE));
+        }
+        if (RELIGHT + 0.9..END + 7.0).contains(&n.q) && n.cut.is_none() {
+            out.push((foe + 0.009, SOOTY));
         }
         if n.q >= SPLAT && (n.q < DIES[1] || s.burnt) {
             out.push((foe - 0.004, GUEST));
         }
         if s.held(&n) > 0.02 {
             out.push((own - 0.03, OBOE));
-            if f.t < self.t_ko {
-                out.push((own - 0.02, HUB));
-            }
         }
         if n.q < END + 2.0 {
             out.push((own.min(foe) - 1.0, AIR));
@@ -781,9 +848,8 @@ impl Part for Returns {
             FRONT => s.draw_candles(f, &n, true, fr, z),
             BLAZE => {
                 if let Some(b) = s.blaze(f.cam, &n) {
-                    s.soot(f.cam, &n, &b, fr, z);
                     for (x, y) in b.cells() {
-                        burn(fr, x, y, b.heat(x as f64 + 0.5, y as f64 + 0.5, f.t), z);
+                        burn(fr, x, y, b.heat(x as f64 + 0.5, y as f64 + 0.5), z);
                     }
                 }
             }
@@ -791,6 +857,9 @@ impl Part for Returns {
             OBOE => {
                 let own = xz(f.fs[self.k].p);
                 let mut arr = fr.array();
+                if f.t < self.t_ko {
+                    hub(&mut arr, f.cam, own, R_BALL + f.fs[self.k].lift, -PI / 2.0);
+                }
                 let [crook, bell] = s.oboe(own, &n);
                 let c = px(f.cam, own[0], own[1], R_BALL).0;
                 let warm = 0.35 * glow(&s.lamps(&n), bell[0], bell[1]).min(1.0);
@@ -800,12 +869,7 @@ impl Part for Returns {
                 });
                 fr.set_array(&arr, None);
             }
-            HUB => {
-                let own = &f.fs[self.k];
-                let mut arr = fr.array();
-                hub(&mut arr, f.cam, xz(own.p), R_BALL + own.lift, -PI / 2.0);
-                fr.set_array(&arr, None);
-            }
+            SOOTY => s.soot(f.cam, &n, fr, z),
             _ => s.draw_air(f, &n, xz(f.fs[self.k].p), fr, z),
         }
     }
@@ -927,22 +991,21 @@ impl Show {
         }
     }
 
-    /// The smoke over the fire.
-    fn soot(&self, cam: &Cam, n: &Now, b: &Blaze, fr: &mut Frame, z: f64) {
+    /// The smoke over the fire, and after it.
+    fn soot(&self, cam: &Cam, n: &Now, fr: &mut Frame, z: f64) {
+        let [a, b] = self.lane(cam);
         let lumps: Vec<(P2, f64)> = (0..26)
             .filter_map(|i| {
                 let g = |j: u64| rnd(4, i * 8 + j);
                 let u = g(0);
                 let s = (n.q - RELIGHT - 0.5 - 1.6 * u - 2.5 * g(1)) * self.q;
                 let r = (5.0 + 17.0 * s + 4.0 * g(2)) * (1.25 - s).clamp(0.0, 1.0);
-                let along = |a: f64, b: f64| a + (b - a) * u;
-                let x = along(b.from.0, b.to.0) + self.cake.way * s * (40.0 + 30.0 * g(3));
-                let y = along(b.from.1, b.to.1) - 12.0 - 62.0 * s - 6.0 * g(4);
+                let x = a.0 + (b.0 - a.0) * u + self.cake.way * s * (40.0 + 30.0 * g(3));
+                let y = a.1 + (b.1 - a.1) * u - 12.0 - 62.0 * s - 6.0 * g(4);
                 (s > 0.0 && r > 2.0).then_some(((x, y), r))
             })
             .collect();
-        let _ = cam;
-        puffs(&lumps, SOOT, 1.0 - b.dead, fr, z);
+        puffs(&lumps, SOOT, 1.0 - Self::dead(n.q), fr, z);
     }
 
     /// The cream its guest sits in; then, in the fire, the enemy as a dark shape with a burning edge and flames before
@@ -988,11 +1051,11 @@ impl Show {
                 };
                 set(fr, x, y, c, z);
             }
-            if b.grow > 0.45 && r2 < 1.7 {
+            if b.runs() && r2 < 1.7 {
                 // licks that pass in front of it
                 let lick = fbm3(0.055 * px * self.cake.way - 16.0 * f.t, 0.17 * py, 6.0 * f.t + 4.0);
                 if lick > 0.57 || (py > mid.1 + 15.0 && lick > 0.46) {
-                    let heat = b.heat(px, py, f.t);
+                    let heat = b.heat(px, py);
                     if heat > 0.0 {
                         burn(fr, x, y, 0.62 * heat + 0.10, z);
                     }
@@ -1033,18 +1096,18 @@ impl Show {
         let long = dmath::hypot(mouth.0 - from.0, mouth.1 - from.1).max(1.0);
         let blows = ((mouth.0 - from.0) / long, (mouth.1 - from.1) / long);
         if (BREATH..OUT).contains(&q) {
-            self.breathe_in(f.cam, n, mouth, blows, fr, z);
+            self.breathe_in(f.cam, n, mouth, fr, z);
         }
-        if (OUT - 0.05..OUT + 1.2).contains(&q) {
+        if (OUT - 0.05..OUT + 1.6).contains(&q) {
             // one hard white puff
-            let u = (q - OUT + 0.05) / 1.25;
+            let u = (q - OUT + 0.05) / 1.65;
             let lumps: Vec<(P2, f64)> = (0..24)
                 .filter_map(|i| {
                     let g = |j: u64| rnd(9, i * 4 + j);
                     let v = g(0);
                     let out = 8.0 + (20.0 + 125.0 * v) * (1.7 * u + 0.10).min(1.0);
                     let side = (g(1) - 0.5) * (6.0 + 34.0 * v) * (1.7 * u + 0.1).min(1.0);
-                    let r = (3.0 + 7.0 * v) * dmath::pow(1.0 - u, 0.7);
+                    let r = (4.0 + 8.0 * v) * dmath::pow(1.0 - u, 0.7);
                     let c = (
                         mouth.0 + blows.0 * out - blows.1 * side,
                         mouth.1 + blows.1 * out * 0.5 + blows.0.abs() * side,
@@ -1087,7 +1150,7 @@ impl Show {
     }
 
     /// The breath in: dust and light run to the bell, with some of the sand off the canvas.
-    fn breathe_in(&self, cam: &Cam, n: &Now, mouth: P2, blows: P2, fr: &mut Frame, z: f64) {
+    fn breathe_in(&self, cam: &Cam, n: &Now, mouth: P2, fr: &mut Frame, z: f64) {
         let u = (n.q - BREATH) / (OUT - BREATH);
         let mut streak = |p: P2, u: f64, col: V3| {
             // faster the nearer it is
@@ -1095,26 +1158,19 @@ impl Show {
             let d = (p.0 - mouth.0, p.1 - mouth.1);
             let (x, y) = (mouth.0 + d.0 * k, mouth.1 + d.1 * k);
             let long = dmath::hypot(d.0, d.1).max(1.0);
-            for j in 0..(2.0 + 5.0 * u) as i64 {
+            for j in 0..(3.0 + 7.0 * u) as i64 {
                 let j = j as f64;
                 set(fr, (x + d.0 / long * j) as i64, (y + d.1 / long * j) as i64, col, z);
             }
         };
-        for i in 0..38 {
+        for i in 0..64 {
+            // out of the air over the cake and round it
             let g = |j: u64| rnd(8, i * 4 + j);
-            let (a, far) = (1.5 * g(0) - 0.75, 45.0 + 60.0 * g(1));
-            let d = (
-                blows.0 * dmath::cos(a) - blows.1 * dmath::sin(a),
-                (blows.1 * dmath::cos(a) + blows.0 * dmath::sin(a)) * 0.8,
-            );
-            let go = (0.84 * u + g(2)).rem_euclid(1.0);
-            if go < 0.84 * u + 0.35 {
-                let col = if i % 3 == 0 {
-                    [214.0, 206.0, 232.0]
-                } else {
-                    [255.0, 226.0, 170.0]
-                };
-                streak((mouth.0 + far * d.0, mouth.1 + far * d.1), go, col);
+            let p = self.cake.on(3.6 * g(0) - 1.0, 3.4 * g(1) - 1.7);
+            let go = 1.5 * u - 0.75 * g(2);
+            if (0.0..1.0).contains(&go) {
+                let col = if i % 3 == 0 { SMOKE[1] } else { [255.0, 236.0, 196.0] };
+                streak(px(cam, p[0], p[1], 0.6 + 1.2 * g(3)).0, go, col);
             }
         }
         let near = |h: &&Heap| (h.at[0] - self.cake.at[0]).abs() < 3.2;
@@ -1249,5 +1305,124 @@ fn head(c: P2, r: f64, fr: &mut Frame, z: f64) {
             };
             set(fr, c.0 as i64 + dx, c.1 as i64 + dy, col, z);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A show at 10 s on a beat of .4 s, its fire going right (`way` 1) or left (-1); the enemy flies to the ropes and
+    /// rolls back over the cake.
+    fn show(way: f64) -> Show {
+        let cake = Cake::new([-0.3 * way, 0.2], way);
+        let own = [cake.at[0] - 2.65 * way, cake.at[1] - 0.5];
+        let spots = Cake::candles(6);
+        Show {
+            t0: 10.0,
+            q: 0.1,
+            fps: 120.0,
+            lights: (0..6).map(|i| LIGHTS[0] + f64::from(i)).collect(),
+            spots,
+            years: 57,
+            ropes: [4.0 * way, 0.2],
+            from: [0.4 * way, 0.9],
+            balls: (0..700)
+                .map(|i| {
+                    let u = (f64::from(i) / 12.0 - FIRE).max(0.0) / (ROPES - FIRE);
+                    let out = 3.4 * if u < 1.0 { u } else { (1.5 - 0.5 * u).max(-0.8) };
+                    [own, cake.on(out, 0.0)]
+                })
+                .collect(),
+            cake,
+            ..Show::default()
+        }
+    }
+
+    fn at(s: &Show, q: f64) -> Now {
+        s.now(s.t0 + q * s.q).unwrap()
+    }
+
+    /// Nothing jumps: the enemy's height, the cake, the room, from one 240th of a second to the next.
+    #[test]
+    fn nothing_jumps() {
+        let mut dead = show(1.0);
+        (dead.ko, dead.burnt) = (Some(12.0), true);
+        let mut cut = show(1.0);
+        cut.cut = Some([11.1, 0.0]);
+        for s in [show(1.0), show(-1.0), dead, cut] {
+            let mut last: Option<[f64; 4]> = None;
+            for i in 0..1000 {
+                let Some(n) = s.now(s.t0 + f64::from(i) / 240.0) else {
+                    break;
+                };
+                let w = s.wear(&n);
+                let now = [s.lift(&n), w.up, w.slump, s.room(&n)];
+                if let Some(was) = last {
+                    let step = [0, 1, 2, 3]
+                        .map(|j| (now[j] - was[j]).abs())
+                        .into_iter()
+                        .fold(0.0, f64::max);
+                    assert!(step < 0.09, "{step} at {}: {was:?} {now:?}", n.q);
+                }
+                last = Some(now);
+            }
+            assert!(last.is_some_and(|l| l[0] < 0.05 && l[3] > 0.99), "{last:?}");
+        }
+    }
+
+    /// The enemy sits in the top tier, and is carried off through the air.
+    #[test]
+    fn it_sits_on_the_cake() {
+        let s = show(1.0);
+        for q in [7.0, 12.0, 19.0] {
+            assert!((s.lift(&at(&s, q)) - SEAT).abs() < 0.02);
+        }
+        assert!(s.lift(&at(&s, 2.0)) > 1.2 && s.lift(&at(&s, 21.5)) > 0.7);
+    }
+
+    /// The candles burn from their turn on until they are blown out, lean to the bell, and are one crown at the end.
+    #[test]
+    fn the_candles_have_their_turn() {
+        for way in [1.0, -1.0] {
+            let s = show(way);
+            let lit = |q: f64| s.flames(&at(&s, q)).iter().filter(|f| f.0 > 0.0).count();
+            assert_eq!([4.0, 7.5, 11.5, 13.9, 15.0].map(lit), [0, 3, 8, 8, 0]);
+            assert!(s.flames(&at(&s, 13.9)).iter().all(|f| f.1.0 * way < -8.0));
+            assert_eq!(
+                [Show::crown(&at(&s, 17.0))[0], Show::crown(&at(&s, 19.0))[0]],
+                [0.0, 1.0]
+            );
+            assert!(s.lamps(&at(&s, 15.0)).is_empty() && s.lamps(&at(&s, 21.0)).len() > 8);
+        }
+    }
+
+    /// The bell's mouth ends up at the cake on our side of it, the instrument at its true length, whichever side.
+    #[test]
+    fn the_bell_is_at_the_cake() {
+        for way in [1.0, -1.0] {
+            let s = show(way);
+            let n = at(&s, 11.0);
+            let [crook, bell] = s.oboe(s.balls[0][0], &n);
+            let d: f64 = (0..3).map(|i| (crook[i] - bell[i]) * (crook[i] - bell[i])).sum();
+            assert!((d.sqrt() - WHOLE).abs() < 1e-9);
+            assert!(((bell[0] - s.cake.at[0]) * way - BELL[0]).abs() < 0.05);
+            assert!((s.held(&n), s.held(&at(&s, 27.0))) == (1.0, 0.0));
+        }
+    }
+
+    /// A ball that rolls through the slick leaves a track that runs dry.
+    #[test]
+    fn a_ball_carries_icing_away() {
+        let mut s = show(1.0);
+        for (i, b) in s.balls.iter_mut().enumerate() {
+            // over the slick and on to the right, from quarter 30 on
+            b[0] = [s.cake.at[0] - 1.5 + 0.02 * (i as f64 - 360.0).max(0.0), 0.2];
+            b[1] = [3.0, 0.0];
+        }
+        let track = s.track();
+        assert!(!track.is_empty());
+        assert!(track.windows(2).all(|w| w[1].2 <= w[0].2 + 1e-9 || w[0].2 == 1.0));
+        assert!(track.iter().all(|q| q.1[0] - s.cake.at[0] < 0.9 + CARRIED + 0.05));
     }
 }

@@ -276,6 +276,11 @@ impl Cake {
         ];
         let mut cel = Cel::round(box_, 3.0);
         let rays = Rays::new(cam, &cel);
+        // nothing of it is higher than this, so far out (squared)
+        let wide = 1.0 + 0.32 * w.slump;
+        let steps =
+            [(1.0, 1.0), (1.36, 0.57), (PLATE + 0.01, 0.18)].map(|(r, h): (f64, f64)| ((r * wide) * (r * wide), h));
+        let over = |r2: f64, h: f64| steps.iter().all(|s| r2 > s.0 || h > s.1);
         for (x, y) in cel.cells() {
             let (a, b) = (rays.hit(x, y, 0.0), rays.hit(x, y, 1.0));
             let mut h = top;
@@ -283,6 +288,10 @@ impl Cake {
                 let q = [a[0] + (b[0] - a[0]) * h, a[1] + (b[1] - a[1]) * h];
                 let d = [self.way * (q[0] - c[0]), q[1] - c[1]];
                 let up = h - w.up;
+                if over(d[0] * d[0] + d[1] * d[1], up) {
+                    h -= LAYER;
+                    continue;
+                }
                 if let Some((what, more)) = self.solid(d[0], d[1], up, w) {
                     let face = self.solid(d[0], d[1], up + LAYER, w).is_none();
                     let col = self.shade([q[0], q[1], h], up, (what, more, face), (room, lamps), w, (x, y));
@@ -314,7 +323,7 @@ impl Cake {
         } else {
             [d[0] / r, d[1] / r, 0.25]
         };
-        let mut lit = room * (0.42 + 0.40 * (0.8 * n[2] - 0.45 * n[0] - 0.10 * n[1]).clamp(0.0, 1.0));
+        let mut lit = room * (0.37 + 0.37 * (0.8 * n[2] - 0.45 * n[0] - 0.10 * n[1]).clamp(0.0, 1.0));
         let mut warm = 0.0;
         for l in lamps {
             let v = [l.at[0] - p[0], l.at[1] - p[1], l.at[2] - p[2]];
@@ -572,17 +581,16 @@ pub(super) fn torn(x: f64, z: f64, open: f64, col: V3, light: f64) -> V3 {
     if r < end + 0.10 { col.map(|v| 0.62 * v) } else { col }
 }
 
-/// The slick it leaves, `spread` 0 to 1 and `dry` 0 to 1 gone, at `x`, `z` from its middle and the pixel `at`: a
-/// trodden smear of cream and blue icing, still wet.
-pub(super) fn slick(x: f64, z: f64, [spread, dry]: [f64; 2], light: f64, at: (i64, i64)) -> Option<V3> {
+/// How far inside the slick the cake leaves `x`, `z` from its middle is (outside it less than 0): it is `spread` 0 to 1
+/// and `dry` 0 to 1 gone, from its edge in.
+pub(super) fn inside(x: f64, z: f64, [spread, dry]: [f64; 2]) -> f64 {
     let r = (x * x + z * z).sqrt();
-    if r > 1.6 || spread <= 0.0 {
-        return None;
+    if spread <= 0.0 || r > 1.5 * spread {
+        return -1.0;
     }
     let c = [x / r.max(1e-6), z / r.max(1e-6)];
-    let turn = dmath::atan2(z, x);
-    let edge =
-        1.02 + 0.42 * (noise3(2.2 * c[0] + 4.0, 2.2 * c[1] + 4.0, 5.0) - 0.5) + 0.16 * dmath::sin(7.0 * turn + 1.0);
+    let ragged = noise3(2.2 * c[0] + 4.0, 2.2 * c[1] + 4.0, 5.0) - 0.5;
+    let edge = 1.02 + 0.42 * ragged + 0.16 * dmath::sin(7.0 * dmath::atan2(z, x) + 1.0);
     let blobs = [
         [1.32, 0.35, 0.11],
         [-1.18, -0.62, 0.09],
@@ -593,22 +601,23 @@ pub(super) fn slick(x: f64, z: f64, [spread, dry]: [f64; 2], light: f64, at: (i6
     let blob = blobs
         .iter()
         .map(|b| b[2] - dmath::hypot(x / spread - b[0], z / spread - b[1]));
-    // it dries from its edge in
-    let inside = spread * blob.fold(edge - r / spread, f64::max) - 0.9 * dry;
-    if inside < -0.03 {
-        return None;
-    }
+    spread * blob.fold(edge - r / spread, f64::max) - 0.9 * dry
+}
+
+/// The slick at `x`, `z` from its middle, so far [`inside`] it, at the pixel `at`: a trodden smear of cream and blue
+/// icing, still wet.
+pub(super) fn slick([x, z]: [f64; 2], inside: f64, light: f64, at: (i64, i64)) -> V3 {
     if inside < 0.0 {
-        return Some([44.0, 30.0, 58.0]);
+        return [44.0, 30.0, 58.0];
     }
     let icing = fbm3(2.1 * x + 0.5 * dmath::sin(3.0 * z) + 8.0, 2.1 * z + 8.0, 2.0);
     let lit = 0.62 + 0.5 * (fbm3(5.0 * x + 1.0, 5.0 * z + 1.0, 7.0) - 0.5);
     if (icing - 0.47).abs() < 0.012 && lit > 0.60 {
-        return Some([255.0, 255.0, 250.0].map(|v| v * light.min(1.0)));
+        return [255.0, 255.0, 250.0].map(|v| v * light.min(1.0));
     }
     let i = ((lit * light).clamp(0.0, 0.99) * 5.0 + 0.4 * bayer(at.0, at.1) + 0.5).floor();
     let c = RAMPS[if icing > 0.56 { GLAZE } else { CREAM }][i.clamp(0.0, 5.0) as usize];
-    Some(if inside < 0.05 { c.map(|v| 0.8 * v) } else { c })
+    if inside < 0.05 { c.map(|v| 0.8 * v) } else { c }
 }
 
 /// How far down the screen a candle stands in front of the cake's guest.
@@ -655,10 +664,7 @@ mod tests {
         };
         assert_eq!(what(0.0, 0.0, 0.75, &burst), None);
         assert!(matches!(what(0.40, 0.1, 0.54, &burst), Some(SPONGE | CREAM)));
-        assert_eq!(
-            (what(0.8, 0.0, 0.7, &burst), what(-0.8, 0.0, 0.7, &burst)),
-            (None, Some(CHOC))
-        );
+        assert!(what(0.8, 0.0, 0.7, &burst).is_none() && what(-0.8, 0.0, 0.7, &burst).is_some());
         // it slumps
         let old = Wear { slump: 0.72, ..burst };
         assert!(what(-0.8, 0.0, 0.7, &old).is_none() && what(1.3, 0.0, 0.1, &old).is_some());

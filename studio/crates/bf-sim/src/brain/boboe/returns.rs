@@ -30,11 +30,11 @@ pub const END: f64 = 28.0;
 const THROW: f64 = 0.4;
 /// The cake's middle is so far from the ring's on the side away from the fighter (least and most), and never further
 /// than this up or down the screen.
-pub const CAKE: V2 = [0.05, 0.55];
+pub const CAKE: V2 = [0.15, 0.55];
 pub const CAKE_Z: f64 = 0.9;
 /// The fighter's mark is so far to the side of the cake's middle and up the screen, and it has so many quarters to get
 /// there.
-pub const MARK: V2 = [2.75, 0.5];
+pub const MARK: V2 = [2.65, 0.5];
 const GOES: f64 = 2.4;
 /// The heat makes it flinch: how far, in units.
 const FLINCH: f64 = 0.16;

@@ -127,14 +127,13 @@ impl Flame {
             [1.0, 0.05],
         ];
         let half: [f64; SPINE] = std::array::from_fn(|i| wide * table(&shape, i as f64 / (SPINE - 1) as f64) + 0.75);
+        let falls: [f64; SPINE] = std::array::from_fn(|i| 1.0 - 0.34 * dmath::pow(i as f64 / (SPINE - 1) as f64, 1.2));
         for (x, y) in cells(&s, (wide + 3.0, 4.0)) {
             let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
             let mut heat = f64::MIN;
             for i in 0..SPINE {
-                let u = i as f64 / (SPINE - 1) as f64;
                 let d = (px - s[i].0, py - s[i].1);
-                let far = (d.0 * d.0 + d.1 * d.1).sqrt();
-                heat = heat.max(1.0 - far / half[i] - 0.34 * dmath::pow(u, 1.2));
+                heat = heat.max(falls[i] - (d.0 * d.0 + d.1 * d.1).sqrt() / half[i]);
             }
             if heat < -0.35 {
                 continue;
@@ -165,94 +164,125 @@ impl Flame {
 }
 
 /// The one fire: a body over the cake, a neck at the cake's middle and a torrent to the ropes, one field of heat.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Blaze {
     /// Over the cake's middle, and where it meets the ropes.
-    pub from: P2,
-    pub to: P2,
-    /// 0 to .45 its body fills; to 1.45 its front runs to the ropes.
-    pub grow: f64,
-    /// 0 to 1 it is torn apart, from the cake on.
-    pub dead: f64,
+    from: P2,
+    to: P2,
+    /// How far its front is, 0 to 1, and how far it is torn apart.
+    front: f64,
+    dead: f64,
+    t: f64,
+    /// Along it, from [`BACK`] on in [`ALONG`] steps to the unit: how far it is bent aside, and its half width.
+    line: Vec<[f64; 2]>,
 }
 
+/// Where it begins and ends along its way.
+const BACK: f64 = -0.38;
+const AHEAD: f64 = 1.35;
+const ALONG: f64 = 120.0;
+
 impl Blaze {
-    /// How far its front is, 0 to 1.
-    pub fn front(&self) -> f64 {
-        ((self.grow - 0.40) / 1.0).clamp(0.0, 1.0)
+    /// The fire at time `t`, from over the cake's middle to the ropes. Its body fills as `grow` goes from 0 to .45, its
+    /// front runs to the ropes until 1.45; as `dead` goes from 0 to 1 it is torn apart, from the cake on.
+    pub fn new(from: P2, to: P2, [grow, dead]: [f64; 2], t: f64) -> Blaze {
+        let body = (grow / 0.45).clamp(0.0, 1.0);
+        let line = (0..((AHEAD - BACK) * ALONG) as usize + 2).map(|i| {
+            let al = BACK + i as f64 / ALONG;
+            let bent = (fbm3(al * 4.0 - 9.0 * t, 0.5, 3.0 * t) - 0.5) * 26.0 * al.clamp(0.0, 1.2);
+            let swell = if al < 0.0 {
+                body
+            } else {
+                1.0 + 0.10 * dmath::sin(26.0 * al - 60.0 * t)
+            };
+            [
+                bent + 1.2 * al * dmath::sin(23.0 * t),
+                (table(&BODY, al) * swell).max(0.1),
+            ]
+        });
+        Blaze {
+            from,
+            to,
+            front: (grow - 0.40).clamp(0.0, 1.0),
+            dead,
+            t,
+            line: line.collect(),
+        }
+    }
+
+    /// Whether it has left the cake.
+    pub fn runs(&self) -> bool {
+        self.front > 0.05
+    }
+
+    /// Where it is a share `u` of its way to the ropes.
+    fn at(&self, u: f64) -> P2 {
+        let along = |a: f64, b: f64| a + (b - a) * u;
+        (along(self.from.0, self.to.0), along(self.from.1, self.to.1))
     }
 
     /// The pixels it may be on.
     pub fn cells(&self) -> impl Iterator<Item = (i64, i64)> + use<> {
-        let (a, b) = (self.from, self.to);
-        let back = (a.0 - 0.36 * (b.0 - a.0), a.1);
-        let to = if self.front() > 0.0 { b } else { a };
-        cells(&[back, a, to], (34.0, 62.0))
+        cells(&[self.at(-0.36), self.at(self.front)], (34.0, 62.0))
     }
 
     /// How hot the pixel at `x`, `y` is.
-    pub fn heat(&self, x: f64, y: f64, t: f64) -> f64 {
+    pub fn heat(&self, x: f64, y: f64) -> f64 {
+        const COLD: f64 = -1.0;
+        let t = self.t;
         let way = (self.to.0 - self.from.0, self.to.1 - self.from.1);
-        let long = dmath::hypot(way.0, way.1).max(1.0);
+        let long = (way.0 * way.0 + way.1 * way.1).sqrt().max(1.0);
         let e = (way.0 / long, way.1 / long);
         let d = (x - self.from.0, y - self.from.1);
         let al = (d.0 * e.0 + d.1 * e.1) / long;
         // across it, down the screen on both sides of the ring
         let across = (d.1 * e.0 - d.0 * e.1) * if e.0 < 0.0 { -1.0 } else { 1.0 };
-        if !(-0.38..1.35).contains(&al) || across.abs() > 66.0 {
-            return f64::MIN;
+        let edge = if self.front > 0.0 { 1.08 * self.front } else { -0.02 };
+        if !(BACK..AHEAD).contains(&al) || across.abs() > 66.0 || al > edge + 0.45 {
+            return COLD;
         }
-        let body = (self.grow / 0.45).clamp(0.0, 1.0);
-        let front = self.front();
-        let edge = if front > 0.0 { 1.08 * front } else { -0.02 };
+        let [bent, wide] = self.line[((al - BACK) * ALONG) as usize];
+        let v = across + bent;
         let on = al.clamp(0.0, 1.2);
-        let v = across + (fbm3(al * 4.0 - 9.0 * t, 0.5, 3.0 * t) - 0.5) * 26.0 * on + 1.2 * al * dmath::sin(23.0 * t);
-        let mut wide = table(&BODY, al);
-        if al < 0.0 {
-            wide *= body;
-        } else {
-            wide *= 1.0 + 0.10 * dmath::sin(26.0 * al - 60.0 * t);
-        }
-        let wide = wide.max(0.1);
-        let off = (v / wide).abs();
-        let mut heat = f64::MIN;
-        if off < 2.2 {
+        // (what the noise cannot make burn is not looked at closer)
+        let mut heat = 1.10
+            - dmath::pow((v / wide).abs(), 1.55)
+            - 0.22 * al.clamp(0.0, 1.0)
+            - ((al - edge + 0.10) * 6.0).clamp(0.0, 9.0);
+        if heat > -1.35 {
             let n1 = fbm3(al * 5.5 - 17.0 * t, v * 0.16, 5.0 * t) - 0.5;
             let n2 = noise3(al * 13.0 - 34.0 * t, v * 0.33 + 40.0, 7.0 * t) - 0.5;
+            heat += n1 * (0.75 + 0.75 * on) + 0.30 * n2;
             let core = (-al / 0.12).clamp(0.0, 1.0);
-            let lick = if core > 0.0 {
-                core * (1.5 * (fbm3(al * 9.0 - 12.0 * t, v * 0.09 + 2.0 * t, 4.0 * t + 11.0) - 0.5) - 0.10)
-            } else {
-                0.0
-            };
-            heat =
-                1.10 - dmath::pow(off, 1.55) - 0.22 * al.clamp(0.0, 1.0) + n1 * (0.75 + 0.75 * on) + 0.30 * n2 + lick
-                    - ((al - edge + 0.10) * 6.0).clamp(0.0, 9.0);
-            if self.dead > 0.0 {
+            if core > 0.0 {
+                heat += core * (1.5 * fbm3(al * 9.0 - 12.0 * t, v * 0.09 + 2.0 * t, 4.0 * t + 11.0) - 0.85);
+            }
+            if self.dead > 0.0 && heat > -0.1 {
                 let torn = fbm3(al * 6.0 - 6.0 * t, v * 0.12, 3.0 * t + 9.0) - 0.3;
                 heat -= self.dead * (1.1 + 1.5 * torn + 1.6 * (0.6 - al).clamp(0.0, 1.1));
             }
         }
         // heat rises: ragged tongues stand up off its upper edge
         let up = -v / wide;
-        if up > 0.4 && al > -0.30 {
+        let h = 0.62
+            - 0.62 * (up - 0.55)
+            - 0.25 * (al - 0.55).abs()
+            - ((al - edge + 0.14) * 7.0).clamp(0.0, 9.0)
+            - 1.6 * self.dead;
+        if up > 0.4 && al > -0.30 && heat < 0.50 && h > -1.35 {
             let n = fbm3(al * 7.5 - 11.0 * t, y * 0.05 + 5.5 * t, 3.0 * t + 20.0) - 0.5;
-            let h = 0.62 - 0.62 * (up - 0.55) + 2.5 * n
-                - 0.25 * (al - 0.55).abs()
-                - ((al - edge + 0.14) * 7.0).clamp(0.0, 9.0)
-                - 1.6 * self.dead;
-            heat = heat.max(h.min(0.50));
+            heat = heat.max((h + 2.5 * n).min(0.50));
         }
         // where it meets the ropes it rolls back over itself
-        if front > 0.86 {
+        if self.front > 0.86 {
             let q = ((al - 1.0) * long, across + 3.0);
             let r = dmath::hypot(0.9 * q.0, q.1);
-            let a = dmath::atan2(q.1, q.0);
-            let wave = 30.0 * ((front - 0.86) / 0.14).clamp(0.01, 1.0);
-            if r < 2.2 * wave {
-                let n = fbm3(2.4 * dmath::cos(a) + 5.0, 2.4 * dmath::sin(a) + 5.0, 7.0 * t - 0.05 * r);
-                let h = 0.95 - dmath::pow(r / wave, 1.7) + 1.9 * (n - 0.5) - 1.7 * self.dead;
-                heat = heat.max(h.min(0.80));
+            let wave = 30.0 * ((self.front - 0.86) / 0.14).clamp(0.01, 1.0);
+            let h = 0.95 - dmath::pow(r / wave, 1.7) - 1.7 * self.dead;
+            if h > -1.05 && heat < 0.80 {
+                let c = (q.0 / r.max(0.1), q.1 / r.max(0.1));
+                let n = fbm3(2.4 * c.0 + 5.0, 2.4 * c.1 + 5.0, 7.0 * t - 0.05 * r);
+                heat = heat.max((h + 1.9 * (n - 0.5)).min(0.80));
             }
         }
         heat
@@ -392,11 +422,11 @@ pub(super) fn puffs(lumps: &[(P2, f64)], tones: [V3; 3], glow: f64, fr: &mut Fra
 mod tests {
     use super::*;
 
-    /// How many pixels of a fire burn at `t` to the left and right of `x`.
-    fn sides(b: &Blaze, x: f64, t: f64) -> [usize; 2] {
+    /// How many pixels of a fire burn to the left and right of `x`.
+    fn sides(b: &Blaze, x: f64) -> [usize; 2] {
         let hot: Vec<bool> = b
             .cells()
-            .filter(|&(x, y)| burning(b.heat(x as f64, y as f64, t)).is_some())
+            .filter(|&(x, y)| burning(b.heat(x as f64, y as f64)).is_some())
             .map(|p| p.0 as f64 > x)
             .collect();
         let right = hot.iter().filter(|&&r| r).count();
@@ -406,20 +436,18 @@ mod tests {
     #[test]
     fn the_fire_runs_its_own_way_and_dies() {
         for w in [1.0, -1.0] {
-            let blaze = |grow, dead| Blaze {
-                from: (180.0, 280.0),
-                to: (180.0 + 100.0 * w, 284.0),
-                grow,
-                dead,
+            let blaze = |grow, dead, t| {
+                let to = (180.0 + 100.0 * w, 284.0);
+                sides(&Blaze::new((180.0, 280.0), to, [grow, dead], t), 180.0 + 20.0 * w)
             };
             let ahead = usize::from(w > 0.0);
             for t in [10.0, 10.3, 11.7] {
                 // first it is only over the cake
-                let s = sides(&blaze(0.40, 0.0), 180.0 + 20.0 * w, t);
+                let s = blaze(0.40, 0.0, t);
                 assert!(s[1 - ahead] > 300 && s[ahead] < 60, "{s:?}");
-                let s = sides(&blaze(1.45, 0.0), 180.0 + 20.0 * w, t);
+                let s = blaze(1.45, 0.0, t);
                 assert!(s[ahead] > 2500, "{s:?}");
-                assert_eq!(sides(&blaze(1.45, 1.0), 180.0, t).iter().sum::<usize>() / 400, 0);
+                assert!(blaze(1.45, 1.0, t).iter().sum::<usize>() < 400);
             }
         }
     }
