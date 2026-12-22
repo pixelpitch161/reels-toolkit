@@ -65,3 +65,30 @@ Measurements are in the pixels of the files in this folder. Fractions are of the
 ## 07 — bass, crook close-up
 
 - The crook seen against the light from below. It rises from a socket on the top of the body (bottom right), curves up in a deep **S** (first bend low, then a tight reverse curve) and ends in a bare, open tip at the top left. A second, thinner tube follows the same S just inside it, and the two meet at the tip. The crook is slim: ≈ 25–30 px against a body tube of about 250 px in this crop.
+
+## Model and previews
+
+`studio/scripts/models/sarrusophone_model.py` writes `studio/crates/bf-content/data/models/SARRUSOPHONE.json` (1155 faces) in the other models' frame and format. The layout and the heights are photo 01's, in its pixels (H = 1377 px = 2 units); the crook's shape, the brass and the copper inside the bell are photo 03's; the teardrop touchpieces and the domed cups with a lever arm to their middle are 05's. From left to right: the left loop tube, a dark gap with the narrow first tube standing in its shadow and the long key rod before it, the middle tube, a dark slit, the bell tube. The top bend, the small inner bend and the big bow join them the way the air runs in the notes on 01. The model is tipped 9 degrees towards the camera so the bell's dark mouth shows.
+
+Measured and kept: the bell's rim at the top and about 0.15 H above the top bend (0.16 in 01), the bell tube the widest and narrowing towards the bow, the middle tube of even width, the left tube widening downwards, two pale clamp bands under the top bend, the right hand's touchpieces halfway down over the slit and the left hand's lower down, the thumb rest on the bell tube's right.
+
+Changed on purpose, so it reads at ball size and as this fighter:
+
+- **Width.** The tubes are 2.3 to 2.8 times as thick as life and the body without the bell 2.3 times as wide (0.37 H across, 0.16 in 01), so each of the three tubes is two pixels wide or more in the fight. The bell's rim is twice life (0.28 H), and its flare starts a little lower to carry it. The gaps are drawn wide and filled with shadow, so they stay dark lines and no glass shows through.
+- **Bow.** A touch flatter than a half circle, and the inner bend sits higher above it than in 01 (as in 03), so an open eye shows between them.
+- **Crook.** About seven times as thick as life, and its S pulled in from 0.2 H to 0.13 H so the instrument can stay tall in the ball. It comes out just under the top bend, as on 02 and 03 (01's socket is lower).
+- **Double reed.** None of the photos has one, so it is made up: red thread and a pale cane fan, about ten times life size (life about 22 mm, here nearly a fifth of the instrument's height with its thread) with its flat face turned to the camera.
+- **Keys.** Two big cups at twice life, moved apart (py 612 and 1102 instead of 718 and 1055) to make room for the touchpieces; only two of the small cups on the middle tube; four and three touchpieces instead of five and five, two to three times life, each with a dark edge, spaced two whole pixels apart at ball size.
+- **Colour.** Photo 03's polished brass, not 01's tarnish: a pale stripe front-left, gold, a dark brown edge. Every face is unshaded (`emit`) with that light baked in, because the renderer's own light falls from above and leaves an upright tube at 0.6 of its colour with no shine.
+- **Centre.** The smallest ball round the model is the unit sphere, not its bounding box's middle as in the older scripts: with the reed out to the left and the bell up to the right that draws it about a sixth larger.
+- **Left out.** The bow's cup and wire cage, the stand peg, the other small cups, the short rods, the crook's brace wire and the engraving: at both sizes they were stray pixels.
+
+`render_vs_card_x3.png` is the model as the game shows it on the VS card (`ballfight frame <fight> --frame 20 --up`, the ball cropped); `render_fight_x9.png` is the ball at frame 300 (`--up`, cropped and tripled again), before its number covers the foot of it. `sarrusophone_vs_target_dummy.toml` had no K.O. for any of the first 400 seeds when these were made (the fighter's moves were not in the engine yet), so `frame` refused it: they come from a copy of that file with OPHICLEIDE in the dummy's place, seed 422.
+
+Compared with the photos on 2026-12-22 (each round first in a quick port of `sprite.rs`, at radius 46 and 17 and yaws from -18 to 18, and three times in the game itself):
+
+1. The first pass (tubes about three times life, a wide bow) had the layout but was squat: next to 01 it read as a small tuba, and the brass was cream. The tubes were slimmed to about 2.4 times, the bow narrowed with them, the top bend lowered so the bell stands clear, and the golds deepened.
+2. Next to 01 and 03 the bell's mouth was a flat copper disc, the crook covered the eye of the top bend, and the touchpieces were white scraps. The bore was made dark behind the copper, the crook moved below the clamp bands, and the touchpieces put on whole-pixel spacing. Drawn as bars on one dark plate they looked like piano keys, so they became teardrops, each with its own shadow.
+3. Enlarged, the joints at the bow and the inner bend showed slits of glass, the small cups cut the tubes into bamboo joints, and the reed (parallel sides) was a paintbrush. The bends now run into their tubes, the cups are smaller than the tubes they sit on, and the reed is a straight fan like a real one.
+4. In the game the touchpieces' arms ringed the middle tube and the big cups lost their lower edge. The arms were cut to its far half and dimmed, and the cups' shadow moved down so each is a whole disc.
+5. Now the VS card shows 03's instrument with 01's proportions: three parallel brass tubes, the paperclip bend on the left, the bell up on the right, the S crook and the reed. In the fight it is a tall bell beside a shorter loop with a pale reed on a thin crook; the crook itself is mostly outline there, and the ball's number covers the bow.
