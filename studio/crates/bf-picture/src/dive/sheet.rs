@@ -25,6 +25,8 @@ const PLANK: f64 = 25.0;
 /// The rim's light strip and the hazard stripe inside it: how wide each is, floor units.
 pub(super) const RIM: f64 = 5.0;
 const HAZARD: f64 = 9.0;
+/// How far in from an open edge the bare boards start.
+pub(super) const EDGE: f64 = RIM + HAZARD;
 /// How much of its colour a shape drawn on the sheet itself gives off as light, and how much stays to be lit.
 const OWN: (f64, f64) = (0.72, 0.4);
 /// The gloss layer's exponents are held in steps of this.
