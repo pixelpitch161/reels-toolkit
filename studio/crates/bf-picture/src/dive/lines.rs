@@ -59,6 +59,8 @@ pub(super) fn shove(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look
         ang: angle(me, target),
         len: dist(me, target),
         r: scene.geo.ball_r(),
+        // (one with its back to a wall or to another stays where it is)
+        gives: s.hits.first().is_none_or(|h| h.path.len() > 1 || h.out),
     };
     let (col, hi) = (look.col, look.hi);
     match look.motif {
@@ -119,6 +121,8 @@ struct Way {
     len: f64,
     /// A ball's radius.
     r: f64,
+    /// Whether the target gives way.
+    gives: bool,
 }
 
 impl Way {
@@ -131,6 +135,16 @@ impl Way {
     fn end(&self) -> f64 {
         (self.len - self.r).max(self.r)
     }
+
+    /// How far a thrust runs on after its target as it lands: `n` units further within a few frames, and back by
+    /// `back`. Not into one that stays where it is.
+    fn follow(&self, age: f64, n: f64, back: f64) -> f64 {
+        if self.gives {
+            n * eo(seg(age, 0.0, 0.1)) * (1.0 - ei(seg(age, 0.1, back)))
+        } else {
+            0.0
+        }
+    }
 }
 
 /// How far a thing that strikes at 0 and goes back is out: from `-lead` out by the strike, held a moment, back by
@@ -141,11 +155,6 @@ fn out_and_back(age: f64, lead: f64, hold: f64, back: f64) -> f64 {
     } else {
         1.0 - ei(seg(age, hold, back))
     }
-}
-
-/// How far a thrust runs on after its target as it lands: `n` units further within a few frames, and back by `back`.
-fn follow(age: f64, n: f64, back: f64) -> f64 {
-    n * eo(seg(age, 0.0, 0.1)) * (1.0 - ei(seg(age, 0.1, back)))
 }
 
 /// The Trumpet: its bell swings up in front of it and fires three quick blasts.
@@ -303,17 +312,20 @@ fn cobra(fx: &mut Fx, pts: &[(f64, f64)], ice: V3, age: f64) {
     // its body lies along the way it came, winding, its tail drawing in
     let long = (230.0 / total).min(head);
     let tail = head - long * (1.0 - gone);
+    let wide = 17.0 * (total / 260.0).min(1.0);
     let spot = |q: f64| {
         let (at, way) = along_path(pts, q);
         let back = (head - q) * total;
-        let wind = dmath::sin(back * 0.052 - age * 26.0) * 17.0 * (back / 50.0).min(1.0);
+        let wind = dmath::sin(back * 0.052 - age * 26.0) * wide * (back / 50.0).min(1.0);
         (polar(at, way + dmath::PI / 2.0, wind), way)
     };
+    // toward the camera it rears up, so its head comes down over whom it strikes and not behind it
+    let rear = 14.0 + 46.0 * dmath::sin(spot(1.0).1).max(0.0);
     let n = 16;
     let line: Vec<P3> = (0..=n)
         .map(|i| {
-            let q = lerp(tail, head, f64::from(i) / f64::from(n));
-            up(spot(q).0, MID - 8.0 + 14.0 * f64::from(i) / f64::from(n))
+            let k = f64::from(i) / f64::from(n);
+            up(spot(lerp(tail, head, k)).0, MID - 8.0 + rear * k)
         })
         .collect();
     let deep = mix(ice, [40.0, 120.0, 230.0], 0.5);
@@ -325,8 +337,8 @@ fn cobra(fx: &mut Fx, pts: &[(f64, f64)], ice: V3, age: f64) {
         let to = ((step.0), (step.2 - step.1) * std::f64::consts::FRAC_1_SQRT_2);
         scale.taper(
             &[(0.0, 0.0), to],
-            3.5 + 8.0 * k,
-            4.0 + 8.0 * k,
+            3.5 + 8.0 * k * k,
+            4.0 + 8.0 * k * k,
             if i % 2 == 0 { ice } else { deep },
         );
         fx.tool(scale);
@@ -338,10 +350,10 @@ fn cobra(fx: &mut Fx, pts: &[(f64, f64)], ice: V3, age: f64) {
         // the hood, the two jaws, the eye
         face.slab(
             &[(-22.0, 0.0), (-8.0, 17.0), (6.0, 12.0), (6.0, -12.0), (-8.0, -17.0)],
-            ice,
+            deep,
         )
-        .slab(&[(0.0, 11.0), (26.0, open), (4.0, 1.0)], mix(ice, WHITE, 0.4))
-        .slab(&[(0.0, -11.0), (26.0, -open), (4.0, -1.0)], ice)
+        .slab(&[(0.0, 11.0), (26.0, open), (4.0, 1.0)], ice)
+        .slab(&[(0.0, -11.0), (26.0, -open), (4.0, -1.0)], mix(ice, deep, 0.5))
         .dot((2.0, 6.0), 2.6, [230.0, 40.0, 70.0]);
         fx.tool(face);
         fx.glow(nose, 48.0, ice, 0.35 * (1.0 - gone));
@@ -400,7 +412,9 @@ fn endpin(fx: &mut Fx, w: &Way, steel: V3, dark: V3, age: f64) {
     if !(-0.2..0.7).contains(&age) {
         return;
     }
+    // (beside the line when that goes away from the camera: it would stand before its target there)
     let foot = polar(w.me, w.ang, w.r + 14.0);
+    let foot = (foot.0 + 40.0 * (-dmath::sin(w.ang)).max(0.0), foot.1);
     let down = ei(seg(age, -0.2, -0.07));
     let left = 1.0 - ei(seg(age, 0.45, 0.7));
     let h = 74.0 * (1.0 - down);
@@ -424,7 +438,7 @@ fn endpin(fx: &mut Fx, w: &Way, steel: V3, dark: V3, age: f64) {
     }
     let out = out_and_back(age, 0.07, 0.14, 0.36);
     if age > -0.07 && out > 0.0 {
-        let tip = w.r + 14.0 + (w.end() - w.r - 14.0) * out + follow(age, 58.0, 0.36);
+        let tip = w.r + 14.0 + (w.end() - w.r - 14.0) * out + w.follow(age, 58.0, 0.36);
         let mut rod = Tool::new(Place::along(w.on(tip, MID), w.ang));
         rod.rod((-(tip - w.r - 8.0), 0.0), (-10.0, 0.0), 6.5, steel)
             .metal()
@@ -488,7 +502,8 @@ fn wrecking_ball(fx: &mut Fx, w: &Way, iron: V3, shine: V3, age: f64) {
     let u = if age < 0.0 {
         ei(seg(age, -0.35, 0.0))
     } else {
-        1.0 - 0.28 * bump(seg(age, 0.0, 0.42))
+        // (not back before its own fighter's instrument)
+        1.0 - 0.28 * (1.0 - dmath::sin(w.ang).max(0.0)) * bump(seg(age, 0.0, 0.42))
     };
     const R: f64 = 27.0;
     let spot = |u: f64| w.on(lerp(-70.0, w.end() - R * 0.4, u), MID + 78.0 * bump(u));
@@ -616,7 +631,7 @@ fn lever(fx: &mut Fx, w: &Way, wood: V3, pale: V3, age: f64) {
         return;
     }
     let brass = [226.0, 176.0, 76.0];
-    let head = w.r + 6.0 + (w.end() - w.r - 10.0) * out + follow(age, 66.0, 0.42);
+    let head = w.r + 6.0 + (w.end() - w.r - 10.0) * out + w.follow(age, 66.0, 0.42);
     let shaft = head - w.r + 6.0;
     let mut piston = Tool::new(Place::along(w.on(head, MID), w.ang));
     piston
@@ -687,7 +702,8 @@ fn pick(fx: &mut Fx, w: &Way, col: V3, hi: V3, age: f64) {
 
 /// The Snare Drum: two sticks, one after the other, come down on the target.
 fn paradiddle(fx: &mut Fx, w: &Way, wood: V3, hi: V3, age: f64) {
-    let top = (w.target.0, w.target.1 + 4.0, MID * 1.75);
+    // (on the ball's upper rim as the camera sees it: its instrument stays clear)
+    let top = (w.target.0, w.target.1 - 24.0, MID + 36.0);
     for (i, side) in [1.0, -1.0].into_iter().enumerate() {
         let lands = 0.09 * i as f64;
         let a = age - lands;
@@ -710,7 +726,7 @@ fn paradiddle(fx: &mut Fx, w: &Way, wood: V3, hi: V3, age: f64) {
         stick.taper(&[hand, bead], 5.0, 2.6, wood).oval(bead, 7.5, 6.0, hi);
         fx.tool(stick);
         if a >= 0.0 {
-            fx.star((top.0 + 8.0 * side, top.1 + 4.0, top.2), 34.0, hi, a, 40 + i as u64);
+            fx.star((top.0 + 12.0 * side, top.1, top.2 + 4.0), 29.0, hi, a, 40 + i as u64);
         }
     }
     // the rim's rattle over its head

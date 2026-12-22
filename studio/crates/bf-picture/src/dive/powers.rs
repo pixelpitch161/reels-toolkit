@@ -271,6 +271,9 @@ pub struct Hit {
     pub wall: bool,
     /// How long its slide takes, seconds.
     pub slide: f64,
+    /// How long after the strike this blow lands, seconds: one the same strike has already brought somewhere (a swap, a
+    /// spin's turn) is pushed on once it is there.
+    pub after: f64,
 }
 
 /// One strike of a power or a special, read back from what it did.
@@ -280,7 +283,8 @@ pub struct Strike {
     pub t: f64,
     /// Where the mover stood.
     pub from: Sq,
-    /// When the mover came onto `from` (its last step's landing): nothing of the strike shows before it.
+    /// When the mover came onto `from` (its last step's landing), or last struck someone this strikes again: nothing of
+    /// the strike shows before it.
     pub ready: f64,
     /// The fighters it moved (the mover's own moves left out).
     pub hits: Vec<Hit>,
@@ -335,8 +339,8 @@ impl Default for Strike {
 
 impl Strike {
     /// How long after the strike `t` is (before it: below 0), as a drawing whose lead-in starts `lead` seconds before
-    /// the strike sees it: when the mover came onto its square later than that, the lead-in is pressed into the
-    /// time it had, so nothing leaves the square before the mover is on it.
+    /// the strike sees it: when the mover was ready for it later than that ([`Strike::ready`]), the lead-in is pressed
+    /// into the time it had, so nothing leaves the square before the mover is on it.
     pub fn age(&self, t: f64, lead: f64) -> f64 {
         // (the hit stop holds the picture on the strike itself)
         let age = if (t - self.t).abs() < 1e-6 { 0.0 } else { t - self.t };
@@ -561,7 +565,7 @@ fn to_middle(s: Sq, n: u8) -> Dir {
 impl Powers {
     /// The strikes in the recorded match `m` on the stage `geo`.
     pub fn new(m: &Match, geo: &Geo) -> Powers {
-        let places = Places::new(m);
+        let (places, fighters) = (Places::new(m), Fighters::new(m, geo));
         let beat = m.clock.beat();
         let mut plays = Vec::new();
         let mut pops = Vec::new();
@@ -591,7 +595,7 @@ impl Powers {
                 },
                 _ => continue,
             };
-            let play = Self::play(m, turn, (who, power), special, &places, beat);
+            let play = Self::play(m, turn, (who, power), special, (&places, &fighters), beat);
             for s in &play.strikes {
                 if let Some((on, _)) = s.stuck {
                     stuck.push((on, who));
@@ -603,30 +607,42 @@ impl Powers {
     }
 
     /// One turn's play by `who` with the power of `power` (itself, or the fighter an IDENTITY CRISIS copied), its
-    /// events grouped into strikes by when they were struck.
+    /// events grouped into strikes by when they were struck, as the fighters play it.
     fn play(
         m: &Match,
         turn: &Turn,
         (who, power): (usize, usize),
         special: Option<Fired>,
-        places: &Places,
+        (places, fighters): (&Places, &Fighters),
         beat: f64,
     ) -> Play {
         let side = m.fighters[who].side;
         let mut marked = Vec::new();
         let mut strikes: Vec<Strike> = Vec::new();
-        for e in &turn.events {
+        // when each event is struck, and when whoever it moves sets off
+        let times: Vec<(f64, f64)> = (turn.events.iter())
+            .map(|e| {
+                let off = fighters.sets_off(turn, e);
+                (struck_at(turn, e, beat).min(off), off)
+            })
+            .collect();
+        let go = |e: &TimedEvent| (e.t, on_record(turn, e));
+        for (e, &(own, off)) in turn.events.iter().zip(&times) {
             if let What::Marked(sqs) = &e.what {
                 marked.extend(sqs.iter().copied());
                 continue;
             }
-            let i = match strikes.iter().position(|s| s.t == e.t_strike) {
+            // (all of one go is one strike: whoever is not where it sets off from yet is struck after it)
+            let struck = (turn.events.iter().zip(&times))
+                .filter(|(o, _)| go(o) == go(e))
+                .fold(own, |t, (_, o)| t.min(o.0));
+            let i = match strikes.iter().position(|s| s.t == struck) {
                 Some(i) => i,
                 None => {
-                    let before = e.t_strike - 1e-6;
+                    let before = struck - 1e-6;
                     let from = places.at(who, before).unwrap_or(m.fighters[who].start);
                     strikes.push(Strike {
-                        t: e.t_strike,
+                        t: struck,
                         from,
                         ready: places.arrived(who, before).unwrap_or(f64::NEG_INFINITY),
                         ..Strike::default()
@@ -635,6 +651,7 @@ impl Powers {
                 }
             };
             let s = &mut strikes[i];
+            let after = off - struck;
             let hit = |mv: &Moved| Hit {
                 who: mv.who,
                 at: mv.path.first().copied().unwrap_or(s.from),
@@ -645,6 +662,7 @@ impl Powers {
                 out: matches!(mv.end, MoveEnd::Out { .. }),
                 wall: mv.end == MoveEnd::Wall,
                 slide: slide_s(mv.path.len(), beat),
+                after,
             };
             match &e.what {
                 What::Moved(mv) if mv.who == who => s.mover_path = mv.path.clone(),
@@ -685,6 +703,14 @@ impl Powers {
             strikes.retain(|s| keep_t.contains(&s.t));
             strikes[0].guarded.extend(guarded);
             strikes[0].marked_fighters.extend(marks);
+        }
+        // a second blow on the same fighter sets out once the first has landed, not past it on its way
+        for i in 1..strikes.len() {
+            let (before, rest) = strikes.split_at_mut(i);
+            let again = |o: &&Strike| o.hits.iter().any(|a| rest[0].hits.iter().any(|b| a.who == b.who));
+            if let Some(last) = before.iter().rev().find(again).map(|o| o.t) {
+                rest[0].ready = rest[0].ready.max(last);
+            }
         }
         let from = places.at(who, turn.t_one - 1e-6).unwrap_or(m.fighters[who].start);
         if strikes.is_empty() {
@@ -734,6 +760,7 @@ impl Powers {
             if t < p.t_start || t > p.t_one + 4.0 * p.beat {
                 continue;
             }
+            push::paths(&mut fx, &scene, p, t);
             for s in &p.strikes {
                 push::draw(&mut fx, &scene, p, s, t);
             }
@@ -898,6 +925,7 @@ pub(super) fn links(s: &Strike) -> Vec<Sq> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dive::fx::dist;
     use crate::dive::tests::{cracking, every_kit, flat_powers, lit, matches};
     use bf_stagedive::kit::KITS;
 
@@ -997,6 +1025,44 @@ mod tests {
         assert!(checked > 300 && pressed > 100, "{checked} checked, {pressed} pressed");
     }
 
+    /// Every blow of the fixtures lands where the ball it strikes is as it lands, and the ball goes on from there without
+    /// a jump: one moved twice in one go (a swap, a spin's turn) and one that quick pushes drive over the edge too.
+    #[test]
+    fn a_blow_lands_on_the_ball_it_strikes() {
+        let (mut seen, mut later) = (0, 0);
+        for m in matches().iter().chain(every_kit()) {
+            let geo = Geo::new(m.stage);
+            let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
+            for (p, s) in pw.plays().iter().flat_map(|p| p.strikes.iter().map(move |s| (p, s))) {
+                for h in s.hits.iter().filter(|h| Some(h.who) != s.thrown) {
+                    let what = format!(
+                        "{}'s blow at {:.3} + {:.3} on {}",
+                        m.fighters[p.who].name, s.t, h.after, h.who
+                    );
+                    let from = geo.tc(f64::from(h.at.c), f64::from(h.at.r));
+                    let on = |(x, y): (f64, f64)| (geo.x0..=geo.x1()).contains(&x) && y <= geo.front();
+                    let mut was = from;
+                    for i in 0..48 {
+                        let t = s.t + h.after + 1e-6 + f64::from(i) / 240.0;
+                        // (its dive over the edge is not the blow's any more)
+                        let Some((now, _)) = fs.ball(h.who, t).filter(|b| on(b.0)) else {
+                            break;
+                        };
+                        let far = dist(was, now);
+                        assert!(far < if i == 0 { 2.0 } else { 60.0 }, "{what}: {far:.0} off after {i}");
+                        was = now;
+                    }
+                    seen += 1;
+                    later += usize::from(h.after > 0.0);
+                }
+            }
+        }
+        assert!(
+            seen > 300 && later > 8,
+            "{seen} blows, {later} of them after a move of the same strike"
+        );
+    }
+
     #[test]
     fn strikes_read_back_the_record() {
         for m in matches() {
@@ -1029,6 +1095,7 @@ mod tests {
             out: false,
             wall: false,
             slide: 0.0,
+            after: 0.0,
         };
         let s = Strike {
             from: Sq::new(0, 0),
@@ -1053,6 +1120,7 @@ mod tests {
                 out: false,
                 wall: false,
                 slide: 0.0,
+                after: 0.0,
             }],
             ..Strike::default()
         };
@@ -1086,6 +1154,7 @@ mod tests {
                     out: false,
                     wall: false,
                     slide: 0.0,
+                    after: 0.0,
                 })
                 .collect(),
             ..Strike::default()

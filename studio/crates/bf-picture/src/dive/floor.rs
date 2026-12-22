@@ -176,14 +176,14 @@ impl FloorMarks {
             knocks: Vec::new(),
             last: (f64::from(m.clock.bars) - 1.0) * m.clock.bar,
         };
-        let places = Places::new(m);
+        let (places, fighters) = (Places::new(m), Fighters::new(m, geo));
         for (i, turn) in m.turns.iter().enumerate() {
-            marks.turn(m, &places, i, turn);
+            marks.turn(m, (&places, &fighters), i, turn);
         }
         marks
     }
 
-    fn turn(&mut self, m: &Match, places: &Places, i: usize, turn: &Turn) {
+    fn turn(&mut self, m: &Match, (places, fighters): (&Places, &Fighters), i: usize, turn: &Turn) {
         let later = &m.turns[i + 1..];
         let side_of = |f: usize| m.fighters.get(f).map_or(0, |x| x.side);
         // when a fighter leaves the stage after `t`, or the round ends
@@ -258,22 +258,22 @@ impl FloorMarks {
                     }
                 }
                 What::Moved(mv) if turn.mover != Some(mv.who) => {
-                    let slide = slide_s(mv.path.len(), self.beat);
+                    let (t0, slide) = (fighters.sets_off(turn, e), slide_s(mv.path.len(), self.beat));
                     if mv.end == MoveEnd::Wall
                         && let Some(last) = mv.path.last()
                     {
-                        self.bumps.push((f64::from(last.c), e.t_strike + slide));
+                        self.bumps.push((f64::from(last.c), t0 + slide));
                     }
                     // stopped by a wall in its way
                     if let ([.., a, b], MoveEnd::Stopped) = (mv.path.as_slice(), mv.end)
                         && let Some(d) = Dir::of(*a, *b)
                         && let Some(&(_, kind)) =
-                            (self.walls.iter()).find(|(s, _)| s.sq == *b + d && s.t0 < e.t_strike && s.t1 > e.t_strike)
+                            (self.walls.iter()).find(|(s, _)| s.sq == *b + d && s.t0 < t0 && s.t1 > t0)
                     {
-                        self.knocks.push((*b + d, kind, Some(d), e.t_strike + slide));
+                        self.knocks.push((*b + d, kind, Some(d), t0 + slide));
                     }
                     if mv.path.len() > 1 {
-                        self.scrapes.push((mv.path.clone(), e.t_strike, slide));
+                        self.scrapes.push((mv.path.clone(), t0, slide));
                     }
                 }
                 _ => {}
@@ -284,7 +284,15 @@ impl FloorMarks {
         }
         for o in turn.outs.iter().filter(|o| !o.hole) {
             let d = out_dir(m, &self.geo, places, turn, o);
-            self.skids.push((o.over, d, o.t - self.beat / 2.0, o.who));
+            // the edge breaks as it goes over it
+            let gone = |t: f64| {
+                let ball = fighters.ball(o.who, t);
+                ball.is_none_or(|((x, y), _)| x < self.geo.x0 || x > self.geo.x1() || y > self.geo.front())
+            };
+            let over = (0..64)
+                .map(|i| o.t - self.beat * (1.0 - f64::from(i) / 64.0))
+                .find(|&t| gone(t));
+            self.skids.push((o.over, d, over.unwrap_or(o.t), o.who));
         }
     }
 
@@ -732,8 +740,9 @@ impl FloorMarks {
             let mut cap = super::fx::Tool::new(super::fx::Place::facing((at.0, at.1 + 1.0, 12.0), 0.0));
             cap.dot((0.0, 0.0), 8.5 + 1.5 * blink, mix(c, WHITE, 0.75 * blink));
             fx.tool(cap);
-            fx.glow(up(at, 12.0), 34.0, c, 0.25 + 0.45 * blink);
-            fx.pool(at, 34.0, c, 0.5 + 0.6 * blink);
+            // (small, so the ring it is stuck beside keeps its own side's colour)
+            fx.glow(up(at, 12.0), 21.0, c, 0.3 + 0.5 * blink);
+            fx.pool(at, 26.0, c, 0.5 + 0.6 * blink);
         }
     }
 

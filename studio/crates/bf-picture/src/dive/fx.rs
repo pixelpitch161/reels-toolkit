@@ -133,6 +133,12 @@ pub fn up(p: (f64, f64), h: f64) -> P3 {
     (p.0, p.1, h)
 }
 
+/// The point `by` farther from the camera than `at`, over floor and height each, at about the same place on the screen
+/// (the camera looks down at 45 degrees): what is set there breaks out round whoever stands before it.
+pub(super) fn behind(at: P3, by: f64) -> P3 {
+    (at.0, at.1 - by, at.2 - by)
+}
+
 /// The point `u` of the way along the line through `pts`, and the line's angle there.
 pub fn along_path(pts: &[(f64, f64)], u: f64) -> ((f64, f64), f64) {
     let total: f64 = pts.windows(2).map(|w| dist(w[0], w[1])).sum();

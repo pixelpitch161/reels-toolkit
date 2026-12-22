@@ -209,7 +209,9 @@ impl Surface for Lay<'_> {
         let a = self.there(x, y, a);
         self.pil.mix(x, y, col, a);
         if a > 0.5 && x >= 0 && y >= 0 && (x as usize) < self.dep.w && (y as usize) < self.dep.h {
-            self.dep.px_mut(x as usize, y as usize)[0] = self.z;
+            // (never deeper than the boards there: what lies under them the frame darkens)
+            let z = &mut self.dep.px_mut(x as usize, y as usize)[0];
+            *z = z.min(self.z);
         }
     }
     fn add(&mut self, x: i32, y: i32, col: V3, a: f64) {

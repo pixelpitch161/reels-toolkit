@@ -7,7 +7,7 @@ use bf_stagedive::stage::Sq;
 
 use super::air::P3;
 use super::flat::{Flat, ring_reach};
-use super::fx::{Fx, MID, Place, Tool, WHITE, along, angle, bump, dist, ei, eo, lerp, polar, seg, up};
+use super::fx::{Fx, MID, Place, Tool, WHITE, along, angle, behind, bump, dist, ei, eo, lerp, polar, seg, up};
 use super::pen::{INK, mix};
 use super::powers::{Look, Motif, Play, Scene, Strike, centre_of, hex};
 use crate::camera::V3;
@@ -183,21 +183,16 @@ fn bag(fx: &mut Fx, me: (f64, f64), cloth: V3, stripe: V3, age: f64, t: f64) {
         fx.glow(up(me, MID + 20.0), 90.0, cloth, 0.3 * u);
     }
     if age >= 0.0 {
-        // torn cloth and a gust out of it
-        let at = (me.0, me.1 - 8.0, MID + 24.0);
-        fx.star(at, 92.0, stripe, age, 77);
+        // it bursts: torn cloth, and a gust out of it behind whoever stands there
+        let at = (me.0, me.1 - 44.0, MID + 34.0);
+        fx.star(behind(at, 90.0), 96.0, stripe, age, 77);
         fx.chips(at, None, age, 0.8, 9, 300.0, cloth, 21);
         fx.chips(at, None, age, 0.8, 6, 260.0, stripe, 22);
-        for i in 0..6u64 {
-            let an = i as f64 * dmath::TAU / 6.0;
+        for i in 0..7u64 {
+            let an = -dmath::PI * (i as f64 + 0.5) / 7.0;
             let u = seg(age, 0.0, 0.5);
-            fx.puff(
-                up(polar(me, an, 40.0 + 60.0 * eo(u)), MID + 26.0),
-                34.0,
-                [228.0, 214.0, 222.0],
-                u,
-                i,
-            );
+            let gust = up(polar((me.0, me.1 - 30.0), an, 46.0 + 70.0 * eo(u)), MID + 26.0);
+            fx.puff(behind(gust, 60.0), 34.0, [228.0, 214.0, 222.0], u, i);
         }
     }
 }
