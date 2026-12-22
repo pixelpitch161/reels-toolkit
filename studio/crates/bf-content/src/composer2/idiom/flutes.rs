@@ -1,4 +1,4 @@
-//! The flute sheets: FLUTE and PICCOLO, against the flutes' rows of "The brass and flutes' techniques" of the
+//! The flute sheets: FLUTE, PICCOLO and BASS RECORDER, against the flutes' rows of "The brass and flutes' techniques" of the
 //! playing guide.
 
 use bf_sound::voice::engine2::play::Technique;
@@ -6,7 +6,7 @@ use bf_sound::voice::engine2::play::Technique;
 use super::super::fight_map::Reads;
 use super::Fits::{self, Joined, LongBacking, LongTune, Peak, PhraseEnd, PhraseStart, Run, Short};
 use super::{Backing, Idiom, Way, on, only};
-use Technique::{BackTongue, Breath, Flutter, SoftTongue};
+use Technique::{BackTongue, Breath, Flattement, Flutter, SoftTongue};
 
 /// Why a technique of the guide stays off a flute's written part.
 const ASIDE: &[(&str, &str)] = &[
@@ -37,7 +37,7 @@ const ASIDE: &[(&str, &str)] = &[
 ];
 
 /// Every flute sheet.
-pub(super) static SHEETS: &[&Idiom] = &[&FLUTE, &PICCOLO];
+pub(super) static SHEETS: &[&Idiom] = &[&FLUTE, &PICCOLO, &BASS_RECORDER];
 
 static FLUTE: Idiom = Idiom {
     name: "FLUTE",
@@ -122,4 +122,66 @@ static PICCOLO: Idiom = Idiom {
         beats: &[],
     },
     aside: ASIDE,
+};
+
+/// Why a technique stays off the recorder's written part: the flutes' reasons, and its own spat "t".
+const RECORDER_ASIDE: &[(&str, &str)] = &[
+    ASIDE[0],
+    ASIDE[1],
+    ASIDE[2],
+    ASIDE[3],
+    ASIDE[4],
+    ASIDE[5],
+    (
+        "Sputato",
+        "special moves only: a spat t has hardly a note behind it to write",
+    ),
+];
+
+/// The second recorder of a consort: Hot Cross Buns is the fighter's own (its part plays it, in time with its takes), and the
+/// written line goes under it, low and mostly by step, in the warm bottom octave where a bass recorder lives.
+static BASS_RECORDER: Idiom = Idiom {
+    name: "BASS RECORDER",
+    tune: (55, 70),
+    top: 77,
+    centre: 62,
+    backing: Backing::Held,
+    back: (53, 65),
+    fastest: 0.09,
+    breath: Some(1.8),
+    light: &[
+        on(Way::Slur, Joined),
+        on(Way::Swell, LongBacking),
+        on(Way::Tongue(SoftTongue), Fits::Backing),
+        only(Way::Tongue(Breath), LongBacking),
+        on(Way::Stop, Short),
+    ],
+    middle: &[
+        // a recorder's vibrato is a finger at the edge of a hole
+        on(Way::Tech(Flattement), LongTune),
+        on(Way::Tongue(BackTongue), Run),
+        on(Way::Scoop(-90.0), Peak),
+        on(Way::Fall(-200.0), PhraseEnd),
+    ],
+    heavy: &[
+        on(Way::Tech(Flutter), LongTune),
+        on(Way::Vibrato(9.0), LongTune),
+        // the fingers shaded off the holes one by one
+        on(Way::Glide, Joined),
+        on(Way::Bend(-50.0), LongTune),
+        on(Way::Doit(150.0), PhraseEnd),
+        on(Way::Scoop(-150.0), PhraseStart),
+        on(Way::Sforzando, LongBacking),
+    ],
+    heavy_hit: &[Way::Tech(Flutter), Way::Fall(-300.0)],
+    restrike: 0.7,
+    reads: Reads {
+        plain_hits: &["take", "slap", "giant"],
+        lights: &["br_note"],
+        moves: &[("STUCK ON REPEAT", 0.0), ("BAD EDIT", 0.0), ("GREATEST HITS", 0.0)],
+        sounds: &[],
+        // each special is the tune gone wrong, from its first beat to the note that ends it
+        beats: &[("bl_start", 7.5), ("be_start", 7.0), ("bg_start", 12.0)],
+    },
+    aside: RECORDER_ASIDE,
 };
