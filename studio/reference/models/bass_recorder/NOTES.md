@@ -45,16 +45,17 @@ half-width):
 ## Model and previews
 
 `studio/scripts/models/bass_recorder_model.py` writes `studio/crates/bf-content/data/models/BASS RECORDER.json`
-(804 faces, replacing the temporary stand-in, which was the bassoon's model). The profile is the main photo's, in
+(725 faces, replacing the temporary stand-in, which was the bassoon's model). The profile is the main photo's, in
 its pixels, turned round the axis in 16 segments, in the stand-in's frame and format: built upright with the front
 (window, holes) to the camera, turned 20 degrees to the viewer's right so the key and the roundness show, tipped
-10 degrees towards the camera and leaned 25 degrees so the beak is up-left and the foot down-right; centred on its
+back 24 degrees so the front catches the light and leaned 14 degrees so the beak is up-right and the foot down-left (clear of
+the glass's highlight, which would hide the window); centred on its
 bounding box and scaled into a unit sphere, so the game uses it unchanged.
 
 - **Head.** The thickest joint. At its top the beak: the round end narrows to the tip, and everything behind a plane
   that rises from the back of the head (at py 290) to just in front of the axis at the tip is cut away (43 faces of
   end grain), with the windway's dark slot on the cut behind the tip.
-- **Window.** A black slot 0.6 of the head's width wide and 36 px tall, under it the pale labium sloping down to a
+- **Window.** A black slot 0.6 of the head's width wide and 92 px tall, under it the pale labium sloping down to a
   point (a shield, as in the photos).
 - **Rings.** Four creamy ivory rings proud of the wood: either side of the head-to-middle bulge, under the foot's
   bulge and at the bell's rim.
@@ -69,19 +70,21 @@ Decals (the holes, the window, the labium, the key) are wrapped round the wood i
 
 Changed on purpose, so it reads at ball size and as this fighter:
 
-- **Width.** Every radius is drawn 1.8 times life (`WIDE`): the recorder is about 9 times as long as its head is wide
-  (17 in life). (The brief asked for 1.6 to 1.8 times life; at 42 px long that makes it about 5 px thick, not 9.)
+- **Width.** Every radius is drawn 3.5 times life (`WIDE`): the recorder is about 4.5 times as long as its head is wide (17 in
+  life). At 1.8 it was a needle in the fight.
 - **Bocal.** Left off; the head has a direct-blown recorder's beak instead of the crook's cap.
-- **Holes.** Drawn about 1.5 times life (13 to 15 px in radius against about 5), so the row reads.
+- **Holes.** About 30 px in radius on the drawn recorder and spread a little further apart than in life, so the row reads.
 - **Window.** 0.6 of the head's width (0.35 in life) and nearly as tall as wide, so it reads as a black mark.
-- **Key.** One key only, its pad larger than life (21 px in radius).
+- **Rings.** 36 px tall (about 12 in life).
+- **Key.** One key only, its pad larger than life.
+- **Colour.** The pearwood is drawn paler than the photos' lit wood, as the sprite's light darkens everything that does not face up.
 
-`preview_400.png` and `preview_42px_x6.png` are flat-shaded previews drawn with a small standard-library rasteriser
-(orthographic from +z, light from the upper right, on the fighter's display aqua): the first at 400 px, the second at
-42 px long (supersampled, then enlarged six times). They are not the game's renderer.
+`render_vs_card_x3.png` is the model as the game shows it on the VS card (`ballfight frame
+studio/fights/dev/bass_recorder_vs_target_dummy.toml --frame 20 --up`, the ball cropped); `render_fight_x9.png` is its ball in a
+fight, enlarged nine times. In the fight it wears a tape reel and a red lamp, which the look draws.
 
-Checks: every number is finite; every vertex is within 1.0 of the origin (the farthest is 1.0); the previews cull
-faces turned away from the camera and show no gaps, so the normals point out of the solid.
+Checks: every number is finite; every vertex is within 1.0 of the origin (the farthest is 1.0); the normals point out of
+the solid.
 
 Compared with the photos on 2026-12-22:
 
@@ -95,3 +98,6 @@ Compared with the photos on 2026-12-22:
    pale labium under it, the ivory rings round the bulge at the joint, the row of six holes, the brass key and the
    belled foot. At 42 px it is a pale wooden stick leaning left with a dark window near its top, a dotted row of
    holes, a yellow fleck for the key and a flared foot.
+4. In the game's own renderer that model was a thin brown needle whose window lay under the glass's highlight. The radii went
+   to 3.5 times life, the window, rings and holes grew with them, the instrument was tipped back into the light and leaned the
+   other way. Now the beak, the black window, the holes and the brass key read at fight size.

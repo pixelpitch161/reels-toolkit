@@ -215,7 +215,7 @@ fn spit(p: &PictureCtx, k: usize, img: &mut Img<u8>, f: &FrameCtx<'_>) {
     let me = f.fs[k].p;
     let c = vfx::at(f.cam, me[0], me[1], R);
     let rp = R * c.ppu;
-    let from = (c.s.0 - 0.30 * rp, c.s.1 - 0.42 * rp);
+    let from = (c.s.0 + 0.26 * rp, c.s.1 - 0.44 * rp);
     tape::puff(img, from, 11.0, a / 0.45);
     let floor = vfx::at(f.cam, me[0], me[1], 0.0).s.1 + 6.0;
     for (j, (out, up)) in [(-44.0, 64.0), (-62.0, 88.0), (-30.0, 104.0)].into_iter().enumerate() {

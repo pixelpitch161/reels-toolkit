@@ -1,5 +1,5 @@
-//! BASS RECORDER's look. The ball is its model, a pearwood bass recorder; a reel rides on its right shoulder like a hat and turns as tape
-//! runs in, a red lamp on its left shoulder blinks while it records. `playback.rs` draws its standard attack and the
+//! BASS RECORDER's look. The ball is its model, a pearwood bass recorder; a reel rides on its left shoulder like a hat and turns as tape
+//! runs in, a red lamp on its right shoulder blinks while it records. `playback.rs` draws its standard attack and the
 //! specials' files theirs, all of it out of the tape of `tape.rs`. It shatters into curls of tape, chips of pearwood and brass keys.
 
 use bf_core::dmath;
@@ -59,7 +59,7 @@ impl BassRecorderLook {
         let grid = &p.show.grid;
         let jam = hits::jammed(&self.hits, t);
         let nod = 1.0 * grid.beat_pulse(t, 0.05, 0.12) + 2.5 * jam * dmath::sin(83.0 * t);
-        let q = at(0.82 + 0.05 * jam * dmath::sin(61.0 * t), out + 2.5 + nod);
+        let q = at(2.32 + 0.05 * jam * dmath::sin(61.0 * t), out + 2.5 + nod);
         tape::reel(
             img,
             &tape::Reel {
@@ -73,7 +73,7 @@ impl BassRecorderLook {
             &|_, _| true,
         );
         // the lamp: on while it records, off with a wink every second beat
-        let lamp = at(2.42, out + 1.5);
+        let lamp = at(0.72, out + 1.5);
         let on = hits::on(&self.hits, t)
             || self.play.recording(p, t) && (0.5 * (t - grid.t_fight) / grid.beat).rem_euclid(1.0) < 0.72;
         tape::lamp(img, lamp, on);
@@ -84,6 +84,11 @@ impl Look for BassRecorderLook {
     /// Its own panel on the VS card ([`crate::fighters::shared::panels::bass_recorder`]).
     fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
         crate::fighters::shared::panels::bass_recorder(base);
+    }
+
+    /// A long thin instrument: it fills its glass from edge to edge.
+    fn sprite_k(&self) -> f64 {
+        0.98
     }
 
     /// Its shatter parts: curls of tape, chips of pearwood, brass keys.

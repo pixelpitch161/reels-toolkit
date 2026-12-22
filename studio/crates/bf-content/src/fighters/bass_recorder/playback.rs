@@ -398,7 +398,7 @@ impl Playback {
             {
                 // it tongues the note: a breath out of the window, a big one on the *do*
                 let big = if n.degree == 0 { 7.0 } else { 4.5 };
-                tape::puff(img, (b.s.0 - 0.30 * b.rp, b.s.1 - 0.42 * b.rp), big, age / 0.34);
+                tape::puff(img, (b.s.0 + 0.26 * b.rp, b.s.1 - 0.44 * b.rp), big, age / 0.34);
             }
             self.word(img, n, age, foe, me);
         }

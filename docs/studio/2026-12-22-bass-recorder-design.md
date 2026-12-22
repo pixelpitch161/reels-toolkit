@@ -28,8 +28,8 @@ re re re re, mi re do), in the song's own harmony, so a viewer knows when the ne
 Colour **display aqua** (168, 240, 228), dark (52, 116, 110), the glow of a tape deck's display; its red REC lamp is the one red thing on it.
 Pale pearwood and glossy brown tape stand out on it. VS card: KNOWS ONE SONG. REMEMBERS EVERYTHING.
 
-The ball: the recorder lies aslant in the glass; one pearwood reel rides on its right shoulder like a hat and turns as tape runs in; a red
-lamp on the left shoulder blinks while it records.
+The ball: the recorder lies aslant in the glass; one pearwood reel rides on its left shoulder like a hat and turns as tape runs in; a red
+lamp on the right shoulder blinks while it records.
 
 ### PLAYBACK (standard)
 

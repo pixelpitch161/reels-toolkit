@@ -10,15 +10,15 @@ holes down the front, the lowest one under ONE brass key (a round pad cup with a
 joint with its turned bulge, an ivory ring, a narrow neck, a bead and the bell flaring to an ivory rim round the dark
 bore.
 
-Changed for the ball (it is seen about 42 px long): every radius is drawn WIDE (1.8) times life, the finger holes,
+Changed for the ball (it is seen about 42 px long): every radius is drawn WIDE (3.5) times life, the finger holes,
 the window and the key larger still so they read; the bocal (the bent brass crook most bass recorders blow through)
 is left off and the head is given the direct-blown beak of the smaller recorders, so it reads as a recorder at a
 glance.
 
 Axes: x runs left to right as the camera sees it, y is up, z points to the camera (the sprite camera looks from +z).
-Built upright with its front (window, holes) to +z, then turned 20 degrees to the viewer's right (YAW), tipped
-10 degrees towards the camera (TILT) and leaned 25 degrees so the beak is up-left and the foot down-right (LEAN);
-centred on its bounding box and scaled to fit a unit sphere.
+Built upright with its front (window, holes) to +z, then turned 20 degrees to the viewer's right (YAW), tipped back
+24 degrees so its front faces the light (TILT) and leaned 14 degrees so the beak is up-right and the foot down-left, clear of
+the highlight on the ball's glass (LEAN); centred on its bounding box and scaled to fit a unit sphere.
 
 Standard library only. Run: python studio/scripts/models/bass_recorder_model.py
 """
@@ -29,14 +29,14 @@ import os
 import re
 
 # colours, from the photos (lit a little brighter than life, as the other models are)
-WOOD = (226.0, 184.0, 128.0)      # pale warm pearwood
-WOOD_SH = (196.0, 150.0, 98.0)    # its shaded side, a stripe down the side away from the light
-CUT = (208.0, 162.0, 106.0)       # the beak's sloping cut, end grain
-IVORY = (246.0, 236.0, 212.0)     # the creamy rings
+WOOD = (252.0, 214.0, 160.0)      # pale warm pearwood
+WOOD_SH = (236.0, 188.0, 132.0)   # its shaded side, a stripe down the side away from the light
+CUT = (232.0, 188.0, 132.0)       # the beak's sloping cut, end grain
+IVORY = (255.0, 250.0, 234.0)     # the creamy rings
 BLACK = (22.0, 18.0, 16.0)        # the window and the windway
 LABIUM = (255.0, 242.0, 210.0)    # the labium's pale ramp
 HOLE = (40.0, 26.0, 18.0)         # the finger holes
-BRASS = (232.0, 180.0, 64.0)      # the key
+BRASS = (255.0, 200.0, 60.0)      # the key
 BORE = (34.0, 22.0, 14.0)         # the dark bore at the foot
 
 raw = []  # (points, rgb, spec, inside point or None, outward normal hint or None)
@@ -61,7 +61,7 @@ def ring_pt(r, a, y):
 
 # --- the main photo's measurements, in its pixels: py down from the photo's top, r the half-width -----------------
 # (the head's top at py 97, the bell's rim at py 1355: 1258 px long; the head 37 px in radius, the middle 27 to 24)
-WIDE = 1.8       # every radius, for the ball's size
+WIDE = 3.5       # every radius, for the ball's size
 RAISE = 8.0      # decals (holes, window, labium) stand this many photo px proud of the wood (0.012 of the unit sphere)
 
 
@@ -142,13 +142,14 @@ def wrapped(outline, a0, py0, r_life, rgb, spec, strip=6.0):
 
 
 def disc(a0, py0, r_life, rad, rgb, spec, sides=8):
-    wrapped([(rad * math.cos(2 * math.pi * (i + 0.5) / sides), rad * math.sin(2 * math.pi * (i + 0.5) / sides))
+    # (the outline's u is drawn WIDE like the radii, its v is not: round on the drawn recorder)
+    wrapped([(rad * math.cos(2 * math.pi * (i + 0.5) / sides), WIDE * rad * math.sin(2 * math.pi * (i + 0.5) / sides))
              for i in range(sides)], a0, py0, r_life, rgb, spec)
 
 
 # --- the head joint: the beak at the top, then the window, down to the bead above the joint --------------------------
 HEAD = [(97, 22.0), (102, 27.0), (114, 31.0), (140, 35.0), (175, 39.0), (190, 40.0), (196, 41.0), (205, 40.0), (300, 39.0),
-        (400, 38.0), (452, 38.0)]
+        (400, 38.0), (420, 38.0)]
 lathe(HEAD, wood, 0.45, cap_top=True)
 BEAK_TOP, BEAK_LOW = 97.0, 290.0   # the cut on the back runs from the top down to here
 
@@ -168,19 +169,19 @@ def beak_cut(p):
 
 # the window: a black slot 0.6 of the head wide, nearly as tall, with the pale labium sloping down from its lower edge
 W = 0.6 * 40.0
-wrapped([(-W, 0), (W, 0), (W, 36), (-W, 36)], 0.0, 206.0, 40.0, BLACK, 0.1)
-wrapped([(-W, 36), (W, 36), (W * 0.7, 62), (0, 74), (-W * 0.7, 62)], 0.0, 206.0, 40.0, LABIUM, 0.3)
+wrapped([(-W, 0), (W, 0), (W, 92), (-W, 92)], 0.0, 206.0, 40.0, BLACK, 0.1)
+wrapped([(-W, 92), (W, 92), (W * 0.7, 160), (0, 190), (-W * 0.7, 160)], 0.0, 206.0, 40.0, LABIUM, 0.3)
 
 # --- the joint between head and middle: an ivory ring, the turned bulge, an ivory ring ----------------------------
 IV = lambda k, row: IVORY
-lathe([(452, 38.0), (452, 44.0), (466, 44.0), (466, 40.0)], IV, 0.6)
-lathe([(466, 40.0), (500, 45.0), (535, 47.0), (560, 44.0), (572, 41.0)], wood, 0.45)
-lathe([(572, 41.0), (572, 43.0), (586, 43.0), (586, 30.0)], IV, 0.6)
+lathe([(420, 38.0), (420, 45.0), (456, 45.0), (456, 41.0)], IV, 0.6)
+lathe([(456, 41.0), (490, 46.0), (520, 46.0), (550, 41.0)], wood, 0.45)
+lathe([(550, 41.0), (550, 43.0), (586, 43.0), (586, 30.0)], IV, 0.6)
 
 # --- the middle joint: slimmer, the seven finger holes down its front -------------------------------------------
-MID = [(586, 30.0), (700, 29.0), (850, 28.0), (1000, 27.0), (1046, 27.0)]
+MID = [(586, 30.0), (700, 29.0), (850, 29.0), (1000, 28.0), (1046, 28.0)]
 lathe(MID, wood, 0.45)
-HOLES = [(656, 15.0), (712, 15.0), (768, 14.0), (884, 15.0), (940, 15.0), (996, 13.0)]   # (py, radius) in photo px
+HOLES = [(630, 8.5), (698, 8.5), (766, 8.5), (864, 8.5), (932, 8.5), (1000, 8.0)]   # (py, radius) in photo px
 
 
 def mid_r(py):
@@ -196,19 +197,19 @@ for py, rad in HOLES:
 # --- the foot joint: the bulge (the key's pad sits on it), an ivory ring, the neck, a bead, the bell flare --------
 FOOT = [(1046, 27.0), (1046, 34.0), (1070, 38.0), (1100, 38.0), (1130, 34.0), (1140, 31.0)]
 lathe(FOOT, wood, 0.45)
-lathe([(1140, 31.0), (1140, 33.0), (1152, 33.0), (1152, 24.0)], IV, 0.6)
-lathe([(1152, 24.0), (1172, 22.0), (1180, 29.0), (1196, 29.0), (1206, 22.0), (1240, 22.0), (1280, 27.0),
-       (1310, 36.0), (1332, 46.0)], wood, 0.45)
-lathe([(1332, 46.0), (1334, 50.0), (1352, 50.0), (1355, 46.0)], IV, 0.6)
-annulus(1355, 46.0, 34.0, IVORY, 0.4, -1)
+lathe([(1140, 31.0), (1140, 35.0), (1172, 35.0), (1172, 24.0)], IV, 0.6)
+lathe([(1172, 24.0), (1200, 22.0), (1240, 22.0), (1280, 27.0),
+       (1300, 34.0), (1320, 42.0)], wood, 0.45)
+lathe([(1320, 42.0), (1338, 47.0), (1352, 48.0), (1355, 45.0)], IV, 0.6)
+annulus(1355, 45.0, 34.0, IVORY, 0.4, -1)
 lathe([(1355, 34.0), (1340, 33.0)], lambda k, row: BORE, 0.1, cap_top=False)
 annulus(1340, 33.0, 0.0, BORE, 0.1, -1)
 
 # --- the key: the seventh hole under a round brass pad cup on the bulge, a short lever up the right side ----------
-KEY_PY = 1078.0
+KEY_PY = 1090.0
 KEY_A = math.radians(14)
-disc(KEY_A, KEY_PY, 38.0, 21.0, BRASS, 0.9, sides=10)
-disc(KEY_A, KEY_PY, 38.0 + 3.0, 13.0, (246.0, 206.0, 96.0), 1.0, sides=10)   # the cup's raised middle
+disc(KEY_A, KEY_PY, 38.0, 16.0, BRASS, 0.9, sides=10)
+disc(KEY_A, KEY_PY, 38.0 + 3.0, 9.0, (246.0, 206.0, 96.0), 1.0, sides=10)   # the cup's raised middle
 # the lever: from the pad up to the middle joint, on the right of the front, then a touch-piece
 lev_a = math.radians(32)
 wrapped([(-5, 0), (5, 0), (5, 60), (-5, 60)], lev_a, 990.0, 27.0 + 2.0, BRASS, 0.9)
@@ -298,14 +299,14 @@ if sum(n[i] * slope_n[i] for i in range(3)) < 0:
 faces.append({"P": ww, "rgb": BLACK, "spec": 0.1, "n": n, "two": False})
 
 # --- pose: turn, tip, lean; centre, scale, write ----------------------------------------------------------------
-YAW, TILT, LEAN = math.radians(20), math.radians(10), math.radians(25)
+YAW, TILT, LEAN = math.radians(20), math.radians(-24), math.radians(-14)
 
 
 def pose(p):
     x, y, z = p
     # turn about y: the front (+z) turns towards the viewer's right (+x)
     x, z = x * math.cos(YAW) + z * math.sin(YAW), -x * math.sin(YAW) + z * math.cos(YAW)
-    # tip about x: the top (+y) leans towards the camera (+z)
+    # tip about x: a positive TILT leans the top (+y) towards the camera (+z)
     y, z = y * math.cos(TILT) - z * math.sin(TILT), y * math.sin(TILT) + z * math.cos(TILT)
     # lean about z: the top goes to the left
     x, y = x * math.cos(LEAN) - y * math.sin(LEAN), x * math.sin(LEAN) + y * math.cos(LEAN)
