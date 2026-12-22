@@ -190,16 +190,23 @@ impl Sound for CimbassoSound {
                 }
                 // ---- MIND THE GLASS
                 "cg_start" => {
-                    fx(noises::clack(1.0, seed), t + 0.1, 0.1, pan);
+                    fx(noises::clack(1.0, seed), t + 0.1, 0.13, pan);
                     // on tiptoe, then they stand
                     for j in 0..7u64 {
                         let at = t + 0.25 * beat * (j as f64 + 1.0);
                         fx(
                             noises::clack(if j % 2 == 0 { 0.52 } else { 0.42 }, seed + j),
                             at,
-                            0.045,
+                            0.06,
                             pan,
                         );
+                    }
+                    // two sly short notes for the first two steps
+                    let tq = ctx.q16(t);
+                    let tones = Self::tones(ctx, tq)?;
+                    for (j, &m) in tones.iter().take(2).enumerate() {
+                        let x = self.note(ctx, m, 0.2 * beat, 0.8)?;
+                        mix.place(&bus, &Sig::Mono(x), tq + 0.25 * beat * j as f64, 0.24, pan);
                     }
                 }
                 "cg_dash" => {

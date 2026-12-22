@@ -173,7 +173,7 @@ impl Look for CimbassoLook {
         for (dv, &uv) in disp.iter_mut().zip(u) {
             // two straight pulls from the posts to the ball, round where it lies
             let v = if uv < uc { uv / uc } else { (1.0 - uv) / (1.0 - uc) };
-            *dv += give * v.clamp(0.0, 1.0).powf(0.85) * lift;
+            *dv += give * bf_core::dmath::pow(v.clamp(0.0, 1.0), 0.85) * lift;
         }
     }
 

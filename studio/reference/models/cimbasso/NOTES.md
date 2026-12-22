@@ -81,6 +81,10 @@ Changed on purpose, so it reads at ball size and as this fighter:
 `outline`), not the game itself: from the left, the model at 400 px; in a ball at 60 px (radius 30, x4) and at 44 px
 (radius 22, x4); and BASS TRUMPET and TUBA at 60 px for comparison.
 
+`render_vs_card_x3.png` is the model as the game shows it on the VS card (`ballfight frame
+studio/fights/dev/cimbasso_vs_target_dummy.toml --frame 20 --up`, the ball cropped); `render_fight_x9.png` is the ball
+in the same fight at frame 200 (`--up`, cropped and tripled again).
+
 Compared with the photos on 2026-12-22:
 
 1. The first pass (tubing 1.7 times life, the bundle 1.3 times wider and open like life, the bell turned left, rim

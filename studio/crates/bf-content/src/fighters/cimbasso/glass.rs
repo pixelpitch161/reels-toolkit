@@ -516,7 +516,8 @@ impl Act {
                     // it turns about its own axis as it flies, and lies flat at last
                     let spin = air * (5.0 + 9.0 * rnd(seed, id + 300)) * if id.is_multiple_of(2) { 1.0 } else { -1.0 };
                     let (s1, c1) = (dmath::sin(spin), dmath::cos(spin));
-                    let flat = ease((air / land).powi(3));
+                    let far_in = air / land;
+                    let flat = ease(far_in * far_in * far_in);
                     let pts: Vec<V3> = tri
                         .iter()
                         .map(|q| {
