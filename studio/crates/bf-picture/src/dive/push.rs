@@ -19,8 +19,14 @@ use crate::camera::V3;
 
 /// How long a blow lights the boards round whom it struck, seconds.
 const LIT_S: f64 = 0.34;
-/// The most fighters a strike pushes at once with a full contact each; past it each is smaller.
-const FULL: usize = 2;
+/// How big the contact on each of `n` fighters struck at once is: their stars never hide who stands between them.
+fn share(n: usize) -> f64 {
+    match n {
+        0 | 1 => 1.0,
+        2 => 0.8,
+        _ => 0.66,
+    }
+}
 
 /// Everything a strike's pushes show at `t` once it has landed.
 pub(super) fn draw(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f64) {
@@ -37,7 +43,8 @@ pub(super) fn draw(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f64) {
     for h in &s.hits {
         // (one the same strike has moved already is pushed on from where that brought it)
         let (col, age) = (colour(scene, p, h), age - h.after);
-        let size = if s.hits.len() > FULL { 0.72 } else { 1.0 };
+        // (one that stands fast under its guard has the glass's own star beside it)
+        let size = share(s.hits.len()) * if h.len == 0 { 0.8 } else { 1.0 };
         contact(fx, scene, h, blow(scene, p, s, h), col, age, size);
         skid(fx, scene, h, col, age, t);
         if h.wall {
@@ -61,7 +68,11 @@ pub(super) fn draw(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f64) {
     if chained {
         let row = links(s);
         for (i, q) in row.windows(2).enumerate() {
-            handed_on(fx, (scene.at(q[0]), scene.at(q[1])), scene.ring(p.who), age, i as u64);
+            // (onto one of its own side it is red, as any push of a teammate)
+            let ring = scene.ring(p.who);
+            let own = scene.on(q[1], s.t - 1e-3).is_some_and(|f| scene.ring(f) == ring);
+            let col = if own { FRIENDLY } else { ring };
+            handed_on(fx, (scene.at(q[0]), scene.at(q[1])), col, age, i as u64);
         }
     }
 }

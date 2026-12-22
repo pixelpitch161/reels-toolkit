@@ -133,15 +133,17 @@ pub(super) fn lead(motif: Motif) -> f64 {
 }
 
 /// One strike of a fighter's own power in its own look, its lead-in ([`lead`]) starting no earlier than the mover
-/// came onto the square it strikes from ([`Strike::age`]).
+/// came onto the square it strikes from ([`Strike::tool_age`]).
 pub(super) fn draw_strike(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f64) {
     let Some(look) = p.look else {
         return;
     };
-    let age = s.age(t, lead(look.motif));
+    let age = s.tool_age(t, lead(look.motif));
     if !(-0.9..1.3).contains(&age) {
         return;
     }
+    // (two strikes' tools never stand in one another: this one's goes as the next one's comes; light and dust live on)
+    fx.solid = t < s.next_winds_up(lead(look.motif));
     match look.motif.shape() {
         Shape::Shove => lines::shove(fx, scene, p, s, look, age, t),
         Shape::Stomp => rounds::stomp(fx, scene, p, s, look, age, t),
@@ -158,4 +160,5 @@ pub(super) fn draw_strike(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f
         Shape::Slick => lines::surf(fx, scene, p, s, look, age),
         Shape::Sticky => rounds::sticky(fx, scene, s, look, age, t),
     }
+    fx.solid = true;
 }

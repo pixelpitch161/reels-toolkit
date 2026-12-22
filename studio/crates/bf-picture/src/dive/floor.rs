@@ -406,6 +406,7 @@ impl FloorMarks {
             let deeper = open.contains(&Sq::new(s.sq.c, s.sq.r - 1));
             hole(sheet, s.sq, ease_out(seg(t, s.t0, s.t0 + 0.18)), deeper, kept);
         }
+        sheet.open = open;
         if t >= self.last {
             return;
         }

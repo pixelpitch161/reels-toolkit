@@ -457,8 +457,11 @@ pub struct Fx<'a> {
     sheet: &'a mut Sheet,
     /// What it has drawn off the boards so far.
     pub out: Struck,
-    /// The stage's side, floor units.
-    side: f64,
+    /// Where what is thrown can land.
+    ground: Ground,
+    /// Whether solid things ([`Fx::tool`], [`Fx::pipe`]) are drawn: not those of a strike whose play is already winding
+    /// up for its next one ([`super::shapes::draw_strike`]).
+    pub solid: bool,
     /// The fighters' balls on the stage (floor point under the middle, radius).
     pub clear: Vec<((f64, f64), f64)>,
 }
@@ -467,9 +470,13 @@ impl<'a> Fx<'a> {
     /// Draws on the stage's top `sheet`; `clear` the fighters' balls standing on it.
     pub fn new(sheet: &'a mut Sheet, geo: &Geo, clear: Vec<((f64, f64), f64)>) -> Fx<'a> {
         Fx {
-            sheet,
             out: Struck::default(),
-            side: f64::from(geo.n) * Geo::SQ,
+            ground: Ground {
+                side: f64::from(geo.n) * Geo::SQ,
+                open: sheet.open.clone(),
+            },
+            solid: true,
+            sheet,
             clear,
         }
     }
@@ -612,6 +619,13 @@ impl<'a> Fx<'a> {
     /// A solid thing: see [`Tool`]. It is sorted at its place, but before the star of the blow it strikes, and casts a
     /// shadow on the boards under it ([`Fx::done`]).
     pub fn tool(&mut self, tool: Tool) {
+        if self.solid {
+            self.loose(tool);
+        }
+    }
+
+    /// A solid thing already on its way: drawn whatever its strike does.
+    fn loose(&mut self, tool: Tool) {
         let at = behind(tool.place.at, -8.0);
         self.air(at, What::Body(tool.parts));
     }
@@ -779,7 +793,7 @@ impl<'a> Fx<'a> {
             if age >= ends {
                 continue;
             }
-            let Some((p, spin)) = thrown(at, way, age, speed, seed.wrapping_mul(31) + i, self.side) else {
+            let Some((p, spin)) = thrown(at, way, age, speed, seed.wrapping_mul(31) + i, &self.ground) else {
                 continue;
             };
             let long = (5.0 + 7.0 * rnd(seed, 80 + i)) * (1.0 - 0.6 * seg(age, 0.7 * ends, ends));
@@ -789,7 +803,31 @@ impl<'a> Fx<'a> {
                 &[(-long, -2.0), (long * 0.6, -3.0), (long, 0.5), (-long * 0.4, 3.0)],
                 tone,
             );
-            self.tool(chip);
+            self.loose(chip);
+        }
+    }
+
+    /// `n` drops of water thrown up from `at`, `age` seconds ago, as [`Fx::chips`] are; each is gone where it lands.
+    pub fn splash(&mut self, at: P3, age: f64, life: f64, n: u64, speed: f64, col: V3, seed: u64) {
+        if !(0.0..life).contains(&age) {
+            return;
+        }
+        for i in 0..n {
+            let fly = |age: f64| thrown(at, None, age, speed, seed.wrapping_mul(43) + i, &self.ground);
+            let (Some((p, _)), Some((q, _))) = (fly(age), fly((age - 0.03).max(0.0))) else {
+                continue;
+            };
+            if p.2 <= 3.5 {
+                continue;
+            }
+            let r = (3.4 + 3.6 * rnd(seed, 70 + i)) * (1.0 - 0.5 * seg(age, 0.6 * life, life));
+            let mut drop = Tool::new(Place::axis(p, (p.0 - q.0, p.1 - q.1, p.2 - q.2 + 0.01)));
+            // a round drop with its tail behind it
+            drop.taper(&[(-2.6 * r, 0.0), (0.0, 0.0)], 0.3 * r, r, col)
+                .dot((0.0, 0.0), r, col)
+                .dot((0.1 * r, 0.35 * r), 0.42 * r, WHITE)
+                .hot();
+            self.loose(drop);
         }
     }
 
@@ -982,7 +1020,7 @@ impl<'a> Fx<'a> {
                 continue;
             }
             let one = seed.wrapping_mul(97) + i;
-            let fly = |age: f64| thrown(at, Some(way), age, speed, one, self.side);
+            let fly = |age: f64| thrown(at, Some(way), age, speed, one, &self.ground);
             let (Some((p, _)), Some((q, _))) = (fly(age), fly((age - 0.035).max(0.0))) else {
                 continue;
             };
@@ -1013,6 +1051,9 @@ impl<'a> Fx<'a> {
     /// [`Fx::band`] is, so it winds round a ball; no ring shows through it and it casts a shadow. `shine` is how much of
     /// its width is a white streak, 0 for wood or rubber.
     pub fn pipe(&mut self, pts: &[(P3, f64)], col: V3, shine: f64) {
+        if !self.solid {
+            return;
+        }
         let band = Band {
             pts: pts.into(),
             col,
@@ -1109,10 +1150,25 @@ pub const STAR_S: f64 = 0.1;
 /// The stage dust's colour.
 pub const DUST: V3 = [194.0, 176.0, 202.0];
 
+/// Where what is thrown can land: the stage, `side` wide and deep, but not its open squares.
+struct Ground {
+    side: f64,
+    open: Vec<Sq>,
+}
+
+impl Ground {
+    /// Whether floor point `p` is over an open square.
+    fn hole(&self, p: (f64, f64)) -> bool {
+        let q = Sq::new((p.0 / Geo::SQ).floor() as i8, (p.1 / Geo::SQ).floor() as i8);
+        self.open.contains(&q)
+    }
+}
+
 /// Where thing `one` thrown from `at` is `age` seconds later and how far it has turned: out over the floor (mostly toward
-/// `way`), up, down, one bounce, and still. What flies past the side or the front of the stage (`side` wide and deep) falls
-/// on, to the field, and is gone there: None.
-fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64, side: f64) -> Option<(P3, f64)> {
+/// `way`), up, down, one bounce, and still. What flies past the side or the front of the stage falls on, to the field, and
+/// is gone there: None. So is what comes down in an open hole, as it goes into it.
+fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64, ground: &Ground) -> Option<(P3, f64)> {
+    let side = ground.side;
     let r = |i: u64| rnd(one, i);
     let ang = match way {
         Some(w) => w + (r(1) - 0.5) * 1.5,
@@ -1127,7 +1183,11 @@ fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64, side: f64) -
     let vb = 0.35 * (FALL * land - vh);
     let again = 2.0 * vb / FALL;
     let on = |p: (f64, f64)| (0.0..=side).contains(&p.0) && p.1 <= side;
-    let boards = on(polar((at.0, at.1), ang, gone(land)));
+    let first = polar((at.0, at.1), ang, gone(land));
+    let boards = on(first);
+    if ground.hole(first) && age >= land {
+        return None;
+    }
     let (h, out) = if age < land || !boards {
         (h0 + vh * age - FALL * age * age / 2.0, gone(age))
     } else {
@@ -1141,6 +1201,10 @@ fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64, side: f64) -
     if boards && age >= land {
         // (what bounces on the boards comes to rest on them)
         p = (p.0.clamp(0.0, side), p.1.min(side));
+        if ground.hole(p) {
+            // (its bounce takes it into a hole)
+            return None;
+        }
     }
     let (rests, low) = if boards {
         (land + again, 3.0)
@@ -1221,12 +1285,37 @@ mod tests {
         assert!(light(&sheet) / light(&bare) < 0.6, "a tube's shadow");
     }
 
+    /// A stage of five squares a side with these ones open.
+    fn stage(open: &[Sq]) -> Ground {
+        Ground {
+            side: 500.0,
+            open: open.to_vec(),
+        }
+    }
+
+    /// What comes down in an open square goes into it: nothing lies or bounces over a hole.
+    #[test]
+    fn nothing_thrown_rests_over_a_hole() {
+        let ground = stage(&[Sq::new(2, 2), Sq::new(3, 2)]);
+        let mut into = 0;
+        for one in 0..80 {
+            let at = |age: f64| thrown((190.0, 250.0, 42.0), Some(0.0), age, 260.0, one, &ground);
+            for i in 0..100 {
+                if let Some((p, _)) = at(f64::from(i) * 0.02) {
+                    assert!(p.2 > 3.0 || !ground.hole((p.0, p.1)), "{p:?} lies over a hole");
+                }
+            }
+            into += usize::from(at(3.0).is_none());
+        }
+        assert!(into > 20, "{into} went into it");
+    }
+
     /// What is thrown falls, bounces and comes to rest on the boards, never under them.
     #[test]
     fn what_is_thrown_comes_to_rest() {
         for one in 0..40 {
             let at = |age: f64| {
-                thrown((250.0, 250.0, 42.0), None, age, 260.0, one, 500.0)
+                thrown((250.0, 250.0, 42.0), None, age, 260.0, one, &stage(&[]))
                     .expect("on the boards")
                     .0
             };
@@ -1241,7 +1330,7 @@ mod tests {
         let mut past = 0;
         for one in 0..80 {
             let way = if one % 2 == 0 { 0.0 } else { dmath::PI / 2.0 };
-            let at = |age: f64| thrown((450.0, 450.0, 42.0), Some(way), age, 260.0, one, 500.0);
+            let at = |age: f64| thrown((450.0, 450.0, 42.0), Some(way), age, 260.0, one, &stage(&[]));
             if let Some((p, _)) = at(3.0) {
                 assert!(p.0 <= 500.0 && p.1 <= 500.0 && p.2 <= 3.0, "{p:?}");
             } else {

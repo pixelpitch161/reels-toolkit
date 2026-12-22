@@ -287,6 +287,12 @@ pub struct Strike {
     /// When the mover came onto `from` (its last step's landing), or last struck someone this strikes again: nothing of
     /// the strike shows before it.
     pub ready: f64,
+    /// The play's next strike, if any: when it is struck and when the mover is ready for it. Once that one winds up, no
+    /// solid thing of this one is drawn ([`Strike::next_winds_up`]).
+    pub next: Option<(f64, f64)>,
+    /// When its own tool may come: as [`Strike::ready`], but no sooner than the play's strike before it has had its
+    /// moment.
+    pub clear: f64,
     /// The fighters it moved (the mover's own moves left out).
     pub hits: Vec<Hit>,
     /// The mover's own move in it (a roll, walking on, a bounce back), its squares.
@@ -321,6 +327,8 @@ impl Default for Strike {
             t: 0.0,
             from: Sq::new(0, 0),
             ready: f64::NEG_INFINITY,
+            next: None,
+            clear: f64::NEG_INFINITY,
             hits: Vec::new(),
             mover_path: Vec::new(),
             cracked: Vec::new(),
@@ -343,9 +351,18 @@ impl Strike {
     /// the strike sees it: when the mover was ready for it later than that ([`Strike::ready`]), the lead-in is pressed
     /// into the time it had, so nothing leaves the square before the mover is on it.
     pub fn age(&self, t: f64, lead: f64) -> f64 {
+        self.age_from(t, lead, self.ready)
+    }
+
+    /// [`Strike::age`] for its power's own tool, which waits for the one before it to go.
+    pub fn tool_age(&self, t: f64, lead: f64) -> f64 {
+        self.age_from(t, lead, self.clear)
+    }
+
+    fn age_from(&self, t: f64, lead: f64, ready: f64) -> f64 {
         // (the hit stop holds the picture on the strike itself)
         let age = if (t - self.t).abs() < 1e-6 { 0.0 } else { t - self.t };
-        let room = self.t - self.ready;
+        let room = self.t - ready;
         if age >= 0.0 || room >= lead {
             age
         } else if room <= 0.0 {
@@ -353,6 +370,12 @@ impl Strike {
         } else {
             age * lead / room
         }
+    }
+
+    /// When the play's next strike starts winding up, with a lead-in of `lead` seconds: never
+    /// (infinite) for the last.
+    pub fn next_winds_up(&self, lead: f64) -> f64 {
+        self.next.map_or(f64::INFINITY, |(t, ready)| (t - lead).max(ready))
     }
 
     /// Whether it did anything to draw beyond bracing or marking.
@@ -557,6 +580,9 @@ fn path_dir(path: &[Sq]) -> Option<Dir> {
     }
 }
 
+/// How long the tool of a strike is seen after it lands, at least, before the play's next strike winds up, seconds.
+const HOLD: f64 = 0.12;
+
 /// The way toward the middle of a stage of side `n` from `s` (east from the middle itself).
 fn to_middle(s: Sq, n: u8) -> Dir {
     let mid = Sq::new((n / 2) as i8, (n / 2) as i8);
@@ -711,6 +737,17 @@ impl Powers {
             let again = |o: &&Strike| o.hits.iter().any(|a| rest[0].hits.iter().any(|b| a.who == b.who));
             if let Some(last) = before.iter().rev().find(again).map(|o| o.t) {
                 rest[0].ready = rest[0].ready.max(last);
+            }
+        }
+        // each strike has its moment before the next one winds up over it
+        for i in 1..strikes.len() {
+            let (t, before) = (strikes[i].t, strikes[i - 1].t);
+            strikes[i].clear = before + HOLD.min(0.4 * (t - before));
+        }
+        for i in 0..strikes.len() {
+            strikes[i].clear = strikes[i].clear.max(strikes[i].ready);
+            if i > 0 {
+                strikes[i - 1].next = Some((strikes[i].t, strikes[i].clear));
             }
         }
         let from = places.at(who, turn.t_one - 1e-6).unwrap_or(m.fighters[who].start);
@@ -940,7 +977,7 @@ pub(super) fn links(s: &Strike) -> Vec<Sq> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dive::fx::dist;
+    use crate::dive::fx::{dist, lerp};
     use crate::dive::tests::{cracking, every_kit, flat_powers, lit, matches};
     use bf_stagedive::kit::KITS;
 
@@ -994,6 +1031,50 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Two strikes of one play never have their tools out at once: the first one's goes as the second winds up, and each
+    /// has its moment after it lands (review R3, I1).
+    #[test]
+    fn one_tool_at_a_time() {
+        let (mut pairs, mut both_seen) = (0, 0);
+        for m in every_kit().iter().chain(matches()).chain([cracking()]) {
+            let geo = Geo::new(m.stage);
+            let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
+            let cols = vec![[200.0; 3]; m.fighters.len()];
+            let scene = Scene {
+                geo: &geo,
+                fighters: &fs,
+                colors: &cols,
+                rings: &cols,
+            };
+            let mut sheet = Sheet::black(&geo);
+            // the tools of one strike at a time (a splinter or a drop of water is no tool: it has few parts)
+            let mut tools = |p: &Play, s: &Strike, t: f64| {
+                let mut fx = Fx::new(&mut sheet, &geo, Vec::new());
+                draw_strike(&mut fx, &scene, p, s, t);
+                let tool = |a: &&crate::dive::air::Air| match &a.what {
+                    crate::dive::air::What::Body(parts) => parts.len() > 3,
+                    crate::dive::air::What::Pipe(..) => true,
+                    _ => false,
+                };
+                fx.out.air.iter().filter(tool).count()
+            };
+            for p in pw.plays() {
+                for w in p.strikes.windows(2) {
+                    pairs += 1;
+                    let mut seen = [false; 2];
+                    for i in 0..40 {
+                        let t = lerp(w[0].t - 0.2, w[1].t + 0.2, f64::from(i) / 39.0);
+                        let now = [tools(p, &w[0], t), tools(p, &w[1], t)];
+                        assert!(now[0] == 0 || now[1] == 0, "{:?} at {t:.2}: {now:?} tools", p.look);
+                        seen = [seen[0] || now[0] > 0, seen[1] || now[1] > 0];
+                    }
+                    both_seen += usize::from(seen == [true; 2]);
+                }
+            }
+        }
+        assert!(pairs > 20 && both_seen > 5, "{both_seen} of {pairs} pairs show both");
     }
 
     /// Strike `k` of the play `p` alone, its special's gather included, drawn at `t`: how much of it shows.
