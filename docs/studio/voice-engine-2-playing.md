@@ -180,7 +180,7 @@ tongue never touches the reed.
 | Fall, doit | `bend` from the note's end (`at` = `dur`) | the pitch drops (or rises) as the breath goes, over `over` |
 | Scoop | `scoop` | starts so many cents off (under it when negative), stays `at`, reaches the note over `over` |
 | Swell, sforzando | `swell` | the breath changes over the note (a sforzando: an accent with a swell from 1 down) |
-| Vibrato | `vibrato` | the jaw rocks the pitch, so many cents, so many times a second, coming in after `wait` and growing over 0.3 s (held to 400 cents and 20 Hz); `None` is the player's own (the saxophones 15 to 18 cents at 4.8 to 5.8 Hz, the oboe 16 at 5.4, the bassoons 15 and 12; the clarinets, the bagpipe and the accordion none), 0 cents none at all |
+| Vibrato | `vibrato` | the jaw rocks the pitch, so many cents, so many times a second, coming in after `wait` and growing over 0.3 s (held to 400 cents and 20 Hz); `None` is the player's own (the saxophones 15 to 18 cents at 4.8 to 5.8 Hz, the oboe 16 at 5.4, the bass oboe 17 at 4.7, the bassoons 15 and 12; the clarinets, the bagpipe and the accordion none), 0 cents none at all |
 | Tongue stop, staccato | `mute = Choked` or `Clipped` | the tongue lands back on the reed at the note's end |
 | Growl | `technique = Growl` | the throat growls into the tone: a rough buzz (97 Hz) through the breath |
 | Hummed note | `technique = Sung(n)` | the voice hums n semitones from the note into the instrument, beating against it |
@@ -197,6 +197,10 @@ tongue never touches the reed.
 
 CONTRA-ALTO CLARINET (Ca1) plays every clarinet technique above: no vibrato unless asked for, its harmonics the odd ones
 (`Harmonic(3)`, `Harmonic(5)`), its slap the short notes once a fight has warmed up.
+
+BASS OBOE (Hb1) plays every double reed's technique above (no subtone or slap: it has no single reed to damp or slap):
+its own vibrato is slow (4.7 Hz) and waits 0.34 s, so its sheet asks for no other; its long tune notes start with the
+soft tongue. Its top F is slow to speak when very soft (0.4 s at a strength of 0.05, 0.1 s from 0.25).
 
 BASS SAX (Bx1) plays every saxophone technique above: its vibrato 14 cents at 4.3 Hz, its growl's buzz at 82 Hz, its
 harmonics (`Harmonic(2)`, `Harmonic(3)`) the altissimo.

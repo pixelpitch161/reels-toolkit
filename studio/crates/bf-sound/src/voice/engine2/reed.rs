@@ -421,29 +421,41 @@ const ENGLISH_HORN: Reed = Reed {
     key_t: 0.007,
     ..BASE
 };
-/// The bass oboe, an octave under the oboe: the same narrow cone twice as long, so the tone-hole lattice cuts off near
-/// 800 Hz; a double reed between the cor anglais's and the bassoon's on a silver crook bent like a question mark, and
-/// the closed bulb of the bell, a hollow just over the cutoff that keeps the sound round and dark: warmer and hollower
-/// than the English horn, smoother and more nasal than the bassoon.
+/// The bass oboe, an octave under the oboe: the same narrow cone twice as long, so its tone holes cut off near 730 Hz;
+/// a double reed between the cor anglais's and the bassoon's that takes much air at a gentle push, on a crook bent like
+/// a question mark. The bore's resonances are broad (`qk`) and weaken fast upwards (`peak_p`), so the notes are as loud
+/// from the bottom to the top; the tongue leaves the wide reed gently (`tongue_t`), so they come in softly. The crook's
+/// own resonance stays small: with `mp_h` much over 2 a hard breath tips the notes near it up an octave or a twelfth.
+/// The closed bulb of the bell leaves two broad bands, near 850 and 1930 Hz, over a hollow bottom: warmer and darker
+/// than the English horn, clearer than the bassoon.
 const BASS_OBOE: Reed = Reed {
-    x0: 0.10,
-    regs: &[(63.0, 1.0), (75.0, 2.0), (99.0, 3.0)],
-    zeta: 0.24,
-    g_lo: 0.42,
-    g_hi: 0.75,
-    reed_f: 2200.0,
-    reed_d: 0.4,
-    fc: 800.0,
-    rad_f: 800.0,
-    breath_vibrato: true,
-    breath: 0.012,
-    form: &[(800.0, 3.0, 1.6), (1900.0, -3.0, 1.4)],
+    x0: 0.085,
+    comb: 0.5,
+    regs: &[(64.0, 1.0), (99.0, 2.0)],
+    vent_high: 0.2,
+    peak: 37.0,
+    peak_p: 0.6,
+    qk: 0.52,
+    zeta: 0.42,
+    g_lo: 0.47,
+    g_hi: 0.66,
+    reed_f: 1550.0,
+    reed_d: 0.42,
+    fc: 730.0,
+    rad_f: 540.0,
+    breath: 0.03,
+    air: 0.03,
+    keys: 0.06,
+    form: &[(240.0, 3.5, 1.6), (850.0, 9.0, 1.6), (1930.0, 7.0, 2.8)],
     lp_out: 4200.0,
-    rdir: 0.9,
-    rad2: 1.0,
+    hp_out: 45.0,
+    gain: 0.3,
+    rdir: 0.55,
+    rad2: 0.8,
     mp_f: 660.0,
-    mp_q: 2.0,
-    mp_h: 3.5,
+    mp_q: 1.4,
+    mp_h: 1.3,
+    tongue_t: 0.025,
     tkick: 0.05,
     zkick: 0.0,
     key_t: 0.008,
@@ -716,8 +728,8 @@ impl ReedParts {
         drones: None,
         vibrato: (17.0, 5.0, 0.32),
     };
-    /// Hb1, the bass oboe: the oboe an octave down, dark and round through its bulb bell, a breath vibrato slower than
-    /// the English horn's that comes in late.
+    /// Hb1, the bass oboe: the oboe an octave down, dark and round through its bulb bell, a lip vibrato (it bends the
+    /// note its full width) slower than the English horn's that comes in late.
     pub const HB1: ReedParts = ReedParts {
         reed: &BASS_OBOE,
         drones: None,
@@ -2901,7 +2913,7 @@ mod tests {
     });
 
     /// Each of Aedan's picks with a note in the middle of its range.
-    const ALL: [(ReedParts, f64); 13] = [
+    const ALL: [(ReedParts, f64); 14] = [
         (ReedParts::SS2, 72.0),
         (ReedParts::AS2, 65.0),
         (ReedParts::TS2, 57.0),
@@ -2911,6 +2923,7 @@ mod tests {
         (ReedParts::CA1, 40.0),
         (ReedParts::CC1, 34.0),
         (ReedParts::OB1, 72.0),
+        (ReedParts::HB1, 59.0),
         (ReedParts::BN1, 46.0),
         (ReedParts::CF2, 34.0),
         (ReedParts::BP1, 71.0),
@@ -2950,10 +2963,10 @@ mod tests {
 
     #[test]
     fn a_harder_breath_is_louder_and_no_darker() {
-        // the alto's, tenor's and bari's reeds already beat against the mouthpiece at a soft breath, so they grow
-        // little louder (as in the sketch), and the bagpipe's bag holds one pressure: those are no quieter
+        // the alto's, tenor's, bari's and bass oboe's reeds already beat against the mouthpiece at a soft breath, so
+        // they grow little louder (as in the sketch), and the bagpipe's bag holds one pressure: those are no quieter
         let grows = [
-            true, false, false, false, true, true, true, true, true, true, true, false, true,
+            true, false, false, false, true, true, true, true, true, false, true, true, false, true,
         ];
         for ((p, m), grows) in ALL.iter().zip(grows) {
             let soft = sound(p, &held(*m, 0.8, 0.35), 0.9, SRF);
@@ -3292,6 +3305,46 @@ mod tests {
             );
         }
         assert!(eh.vibrato.1 < ob.vibrato.1 && eh.reed.mp_f < ob.reed.mp_f);
+    }
+
+    /// The bass oboe (Hb1) between the English horn and the bassoon: in tune from its lowest B to its F5 at both rates
+    /// and never tipped over into an overtone by a hard, accented breath; as loud from the bottom to the top; darker
+    /// than the English horn and brighter than the bassoon on the notes they share; its vibrato slower than the
+    /// English horn's.
+    #[test]
+    fn the_bass_oboe_sits_between_the_english_horn_and_the_bassoon() {
+        let (eh, hb, bn) = (ReedParts::EH1, ReedParts::HB1, ReedParts::BN1);
+        let mut levels = vec![];
+        for m in [47.0, 51.0, 55.0, 59.0, 63.0, 66.0, 70.0, 73.0, 77.0] {
+            for fs in [SRF, 44100.0] {
+                let x = sound(&hb, &held(m, 1.2, 0.7), 1.3, fs);
+                let c = pitch(&x, hz_of(m), 0.5, 1.1, fs);
+                assert!(c.abs() < 5.0, "{m} at {fs}: {c:.1} cents");
+                levels.push(db(&x, 0.5, 1.1, fs));
+            }
+            let mut p = held(m, 1.0, 0.95);
+            p.accent = 1.0;
+            let x = sound(&hb, &p, 1.1, SRF);
+            let h = |n: f64| at_hz(&x, n * hz_of(m), 0.4, 0.9, SRF);
+            let own = h(1.0).max(h(3.0)) - h(2.0).max(h(4.0));
+            assert!(own > -8.0, "{m}: a hard breath plays an octave up ({own:.1} dB)");
+            assert!(h(1.0) > h(3.0) - 10.0, "{m}: a hard breath plays a twelfth up");
+        }
+        let (quiet, loud) = levels
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), l| (a.min(*l), b.max(*l)));
+        assert!(loud - quiet < 4.0, "{:.1} dB between its notes", loud - quiet);
+        let shared = [52.0, 54.0, 56.0, 58.0, 60.0, 62.0, 64.0];
+        let b = |p: &ReedParts| {
+            let one = |m: &f64| bright(&sound(p, &held(*m, 0.9, 0.5), 1.0, SRF), 0.3, 0.8, 700.0, SRF);
+            shared.iter().map(one).sum::<f64>() / shared.len() as f64
+        };
+        let (hi, mid, lo) = (b(&eh), b(&hb), b(&bn));
+        assert!(
+            lo + 1.0 < mid && mid + 1.0 < hi,
+            "over 700 Hz the English horn {hi:.1} dB, the bass oboe {mid:.1}, the bassoon {lo:.1}"
+        );
+        assert!(hb.vibrato.1 < eh.vibrato.1 && hb.reed.fc < eh.reed.fc && hb.reed.fc > bn.reed.fc);
     }
 
     /// The bass sax (Bx1, stage 6f) under the bari: in tune across its range at both rates, darker than the bari on
