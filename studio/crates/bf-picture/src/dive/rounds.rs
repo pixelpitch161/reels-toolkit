@@ -675,7 +675,7 @@ fn pipes(fx: &mut Fx, land: (f64, f64), taken: bool, look: Look, age: f64, seed:
         .into_iter()
         .enumerate()
     {
-        let late = 0.025 * ((i + 1) / 2) as f64;
+        let late = 0.025 * i.div_ceil(2) as f64;
         // the tallest is up as it strikes, and they shake
         let rise = eo(seg(age, -0.11 + late, 0.02 + late));
         let over = 14.0 * bump(seg(age, 0.0, 0.16));
@@ -1583,8 +1583,8 @@ fn kettle(fx: &mut Fx, at: (f64, f64), top: f64, look: Look, i: usize, age: f64)
         fx.tool(k);
     }
     if (-0.24..0.34).contains(&age) {
-        let (lean, away) = swing(age, 0.2, if i % 2 == 0 { 0.62 } else { dmath::PI - 0.62 }, 0.0);
-        let turned = if i % 2 == 0 { 0.6 * away } else { -0.6 * away };
+        let (lean, away) = swing(age, 0.2, if i.is_multiple_of(2) { 0.62 } else { dmath::PI - 0.62 }, 0.0);
+        let turned = if i.is_multiple_of(2) { 0.6 * away } else { -0.6 * away };
         let head = up((at.0, at.1 + 4.0), top + 64.0 + hop + 14.0 + 76.0 * away);
         mallet(fx, head, lean + turned, 84.0, 15.0, [206.0, 158.0, 96.0], look.hi);
     }
