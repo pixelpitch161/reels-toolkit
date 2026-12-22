@@ -854,13 +854,13 @@ static CIMBASSO: Idiom = Idiom {
     ],
     heavy_hit: &[Way::Tech(Growl), Way::Scoop(-400.0)],
     restrike: 0.8,
-    // the kinds are the design's words, not the brain's yet: to be set to the brain's own with the moves' lengths
     reads: Reads {
-        plain_hits: &["house", "shutters"],
-        lights: &["front_up"],
-        moves: &[("MIND THE GLASS", 0.6), ("WRONG DOOR", 0.6), ("FULL HOUSE", 1.4)],
-        sounds: &[],
-        beats: &[],
+        plain_hits: &["house", "shutter"],
+        lights: &["cs_up"],
+        moves: &[("MIND THE GLASS", 0.3), ("WRONG DOOR", 0.6), ("FULL HOUSE", 0.4)],
+        // (a blast is its own low note: the written part keeps out of its way)
+        sounds: &[("cg_dash", 0.3), ("cg_crash", 0.7), ("cd_bat", 0.3), ("cd_lit", 0.3), ("ch_storey", 0.3)],
+        beats: &[("cs_blow", 1.4), ("cs_toot", 0.8), ("cd_slam", 1.4), ("ch_blow", 3.0)],
     },
     aside: &[
         (

@@ -42,6 +42,11 @@ pub struct CimbassoLook {
 }
 
 impl Look for CimbassoLook {
+    /// Its own panel on the VS card ([`crate::fighters::shared::panels::cimbasso`]).
+    fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
+        crate::fighters::shared::panels::cimbasso(base);
+    }
+
     fn setup(&mut self, p: &PictureCtx, k: usize) {
         self.setup_as(p, k, &p.cfg[k]);
     }

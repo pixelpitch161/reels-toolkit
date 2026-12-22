@@ -26,6 +26,7 @@ mod fronts;
 mod glass;
 pub mod look;
 mod men;
+mod noises;
 pub mod nums;
 pub mod personality;
 pub mod sound;
