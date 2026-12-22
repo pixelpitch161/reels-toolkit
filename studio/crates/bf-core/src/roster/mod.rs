@@ -23,9 +23,9 @@ pub mod striker;
 pub use abilities::{AbilityCfg, AbilityKind, AbilitySettings, SlowCfg};
 pub use blade::{BladeCfg, BladeMode, MAX_FRETS0};
 pub use kinds::bumpers::BumpersCfg;
+pub use kinds::falling_set::FallingSetCfg;
 pub use kinds::hammer_throw::HammerThrowCfg;
 pub use kinds::hertz::HertzCfg;
-pub use kinds::falling_set::FallingSetCfg;
 pub use kinds::karaoke::KaraokeCfg;
 pub use kinds::levers::LeversCfg;
 pub use kinds::pick::PickCfg;
@@ -647,7 +647,9 @@ impl Entry<'_> {
                 Ok(WeaponCfg::HammerThrow(kinds::hammer_throw::parse(self, w)?))
             }
             "karaoke" if kinds::karaoke::PORTED => Ok(WeaponCfg::Karaoke(kinds::karaoke::parse(self, w)?)),
-            "falling_set" if kinds::falling_set::PORTED => Ok(WeaponCfg::FallingSet(kinds::falling_set::parse(self, w)?)),
+            "falling_set" if kinds::falling_set::PORTED => {
+                Ok(WeaponCfg::FallingSet(kinds::falling_set::parse(self, w)?))
+            }
             "pick" if kinds::pick::PORTED => Ok(WeaponCfg::Pick(kinds::pick::parse(self, w)?)),
             "triad" if kinds::triad::PORTED => Ok(WeaponCfg::Triad(kinds::triad::parse(self, w)?)),
             _ => Ok(WeaponCfg::Unsupported(kind)),

@@ -145,7 +145,11 @@ pub fn step(f: &mut Fight, k: usize) {
         } else if b < SHOVES[0] + 0.45 {
             mix(near, back(2.1), ease((b - SHOVES[0]) / 0.45))
         } else if b < SHOVES[1] {
-            mix(back(2.1), near, ease((b - SHOVES[0] - 0.45) / (SHOVES[1] - SHOVES[0] - 0.45)))
+            mix(
+                back(2.1),
+                near,
+                ease((b - SHOVES[0] - 0.45) / (SHOVES[1] - SHOVES[0] - 0.45)),
+            )
         } else {
             mix(near, back(2.3), ease((b - SHOVES[1]) / 0.6))
         };
@@ -200,7 +204,14 @@ pub fn step(f: &mut Fight, k: usize) {
                 f.brain.pacing.t_flown[o] = f64::NEG_INFINITY;
                 f.knock(o, h.out, KNOCK_BURST);
             }
-            let data = vec![fv(p[0]), fv(p[1]), fv(h.out[0]), fv(h.out[1]), fv(h.foe[0]), fv(h.foe[1])];
+            let data = vec![
+                fv(p[0]),
+                fv(p[1]),
+                fv(h.out[0]),
+                fv(h.out[1]),
+                fv(h.foe[0]),
+                fv(h.foe[1]),
+            ];
             f.ev("ch_burst", k as i64, data);
         }
     }
@@ -229,7 +240,11 @@ pub fn lump(foe: V2, spot: V2, out: V2, lim: f64, x: f64) -> V2 {
     let a0 = dmath::atan2(rel[1], rel[0]);
     let a1 = dmath::atan2(out[1], out[0]);
     let turn = geom::wrap(a1 - a0);
-    let turn = if turn >= 0.0 { turn + dmath::TAU * 0.5 } else { turn - dmath::TAU * 0.5 };
+    let turn = if turn >= 0.0 {
+        turn + dmath::TAU * 0.5
+    } else {
+        turn - dmath::TAU * 0.5
+    };
     let end = {
         let along = geom::scale(out, lim - geom::dot(foe, out));
         super::hold(geom::add(foe, along), lim)

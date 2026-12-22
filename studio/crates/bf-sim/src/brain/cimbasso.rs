@@ -198,11 +198,7 @@ pub fn at_ud(u: f64, d: f64) -> V2 {
 /// Across a front that falls along `u`: to the right on the screen.
 pub fn across(u: V2) -> V2 {
     let e = super::perp(u);
-    if geom::dot(e, U) < 0.0 {
-        geom::scale(e, -1.0)
-    } else {
-        e
-    }
+    if geom::dot(e, U) < 0.0 { geom::scale(e, -1.0) } else { e }
 }
 
 /// `p` held inside `lim` of the middle, on both axes.
@@ -226,7 +222,11 @@ pub fn window(count: usize, kind: usize) -> V2 {
     let hu = [-side, side, 0.0, side, -side][count % 5];
     let low = HOLE_H + 0.42;
     let high = (k.tall - HOLE_H - 0.95).min(2.35).max(low);
-    let hv = if count % 3 == 1 { high } else { low + 0.25 * (high - low) };
+    let hv = if count % 3 == 1 {
+        high
+    } else {
+        low + 0.25 * (high - low)
+    };
     [hu, hv]
 }
 
@@ -391,7 +391,12 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
     if kb.rem_euclid(2) != 1 || busy(f, k) || taken_hold(f, k) || stunned(f, k) || f.balls[k].boost > STEADY {
         return;
     }
-    if f.brain.cimbasso[k].front.as_ref().is_some_and(|w| t + 1e-9 < w.t0 + GONE * b) || f.winner.is_some() {
+    if f.brain.cimbasso[k]
+        .front
+        .as_ref()
+        .is_some_and(|w| t + 1e-9 < w.t0 + GONE * b)
+        || f.winner.is_some()
+    {
         return;
     }
     f.brain.cimbasso[k].due = Some(t);
@@ -502,10 +507,7 @@ fn put_up(f: &mut Fight, k: usize, t0: f64) {
 /// Where the cimbasso stands to have an enemy at `foe` under the point `want` of its front (across from its line, up
 /// the front).
 fn stand(foe: V2, u: V2, e: V2, want: V2) -> V2 {
-    geom::sub(
-        foe,
-        geom::add(geom::scale(u, REACH + want[1]), geom::scale(e, want[0])),
-    )
+    geom::sub(foe, geom::add(geom::scale(u, REACH + want[1]), geom::scale(e, want[0])))
 }
 
 /// The middle of the foot of a front standing before a cimbasso at `me`: it stands behind the window.
@@ -524,7 +526,11 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
         let gap = geom::norm(to);
         Want {
             dir: if gap > 0.06 { unit(to) } else { v.u },
-            pace: if gap > 0.06 { clamp(gap / 0.45, 0.15, burst) } else { 0.03 },
+            pace: if gap > 0.06 {
+                clamp(gap / 0.45, 0.15, burst)
+            } else {
+                0.03
+            },
             turn: 720.0,
             accel: 12.0,
             ropes: true,

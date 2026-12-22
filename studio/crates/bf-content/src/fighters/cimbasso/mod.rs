@@ -16,10 +16,10 @@ use bf_picture::look::Look;
 use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
-pub mod braaam;
-pub mod card;
 mod art;
 mod bits;
+pub mod braaam;
+pub mod card;
 mod doors;
 mod flat;
 mod fronts;

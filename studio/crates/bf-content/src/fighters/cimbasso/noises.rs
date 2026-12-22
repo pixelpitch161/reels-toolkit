@@ -103,7 +103,13 @@ pub(super) fn slam(size: f64, seed: u64) -> Vec<f64> {
     // what stood on it lands again
     for i in 0..6u64 {
         let at = 0.07 + 0.3 * rnd(seed, 40 + i);
-        knock(&mut x, at, 0.7 + 0.6 * rnd(seed, 50 + i), 0.2 * (1.0 - at), seed + 60 + i);
+        knock(
+            &mut x,
+            at,
+            0.7 + 0.6 * rnd(seed, 50 + i),
+            0.2 * (1.0 - at),
+            seed + 60 + i,
+        );
     }
     level(x)
 }
@@ -117,7 +123,12 @@ pub(super) fn creak(secs: f64, seed: u64) -> Vec<f64> {
         let rate = 16.0 + 62.0 * u * u + 9.0 * dmath::sin(t * 13.0);
         let g = (0.35 + 0.65 * u) * (0.6 + 0.8 * rnd(seed, i));
         let up = 1.0 + 0.55 * u;
-        for (f, d, a) in [(390.0, 0.017, 1.0), (735.0, 0.012, 0.8), (1290.0, 0.008, 0.6), (2350.0, 0.005, 0.4)] {
+        for (f, d, a) in [
+            (390.0, 0.017, 1.0),
+            (735.0, 0.012, 0.8),
+            (1290.0, 0.008, 0.6),
+            (2350.0, 0.005, 0.4),
+        ] {
             mode(&mut x, t, f * up * (0.97 + 0.06 * rnd(seed, i + 500)), d, a * g);
         }
         t += (0.75 + 0.5 * rnd(seed, i + 900)) / rate;
@@ -165,7 +176,9 @@ pub(super) fn twang(seed: u64) -> Vec<f64> {
     let mut x: Vec<f64> = (0..n)
         .map(|i| {
             let t = i as f64 / SRF;
-            let f = 78.0 * (1.0 + 0.55 * dmath::exp(-t / 0.05)) * (1.0 + 0.09 * dmath::exp(-t / 0.4) * dmath::sin(TAU * 11.0 * t));
+            let f = 78.0
+                * (1.0 + 0.55 * dmath::exp(-t / 0.05))
+                * (1.0 + 0.09 * dmath::exp(-t / 0.4) * dmath::sin(TAU * 11.0 * t));
             ph += f / SRF;
             let mut v = 0.0;
             for h in 1..12 {
@@ -199,7 +212,13 @@ pub(super) fn rattle(secs: f64, seed: u64) -> Vec<f64> {
     for i in 0..n {
         let u = i as f64 / n as f64;
         let g = 0.35 + 0.65 * u;
-        knock(&mut x, secs * u + 0.006 * rnd(seed, i), 0.95, g * if i % 2 == 0 { 1.0 } else { 0.6 }, seed + i);
+        knock(
+            &mut x,
+            secs * u + 0.006 * rnd(seed, i),
+            0.95,
+            g * if i % 2 == 0 { 1.0 } else { 0.6 },
+            seed + i,
+        );
     }
     level(x)
 }
@@ -207,13 +226,24 @@ pub(super) fn rattle(secs: f64, seed: u64) -> Vec<f64> {
 /// A flower pot meets the floor.
 pub(super) fn pot(seed: u64) -> Vec<f64> {
     let mut x = silence(0.6);
-    for (f, d, g) in [(880.0, 0.03, 1.0), (1430.0, 0.022, 0.8), (2210.0, 0.016, 0.7), (3350.0, 0.01, 0.5)] {
+    for (f, d, g) in [
+        (880.0, 0.03, 1.0),
+        (1430.0, 0.022, 0.8),
+        (2210.0, 0.016, 0.7),
+        (3350.0, 0.01, 0.5),
+    ] {
         mode(&mut x, 0.0, f, d, g);
     }
     puff(&mut x, 0.0, 700.0, 6000.0, 0.02, 1.2, seed);
     for i in 0..10u64 {
         let at = 0.03 + 0.22 * rnd(seed, i);
-        mode(&mut x, at, 1500.0 + 2600.0 * rnd(seed, i + 30), 0.012, 0.35 * (1.0 - 3.0 * at));
+        mode(
+            &mut x,
+            at,
+            1500.0 + 2600.0 * rnd(seed, i + 30),
+            0.012,
+            0.35 * (1.0 - 3.0 * at),
+        );
     }
     level(x)
 }

@@ -32,6 +32,8 @@ const LEAN_NEAR: f64 = -20.0;
 const LEAN_FAR: f64 = -3.0;
 /// How far from the ring's middle the ropes break off what falls over them.
 const EDGE: f64 = 2.98;
+/// How wide the lit line round its shadow is.
+const RIM: f64 = 0.06;
 /// Planks a front drops in.
 const PLANKS: usize = 9;
 
@@ -275,20 +277,30 @@ impl Fronts {
         let e = across(u);
         let up = w.told(t);
         let pulse = 0.5 + 0.5 * dmath::cos(dmath::TAU * (t - w.t0) / self.beat);
+        let (k, art) = (KINDS[w.kind], &w.house().front);
         for (j, out) in col.iter_mut().enumerate() {
             let r = [c.sxp[j] - base[0], c.szp[j] - base[1]];
             let q = [r[0] * e[0] + r[1] * e[1], r[0] * u[0] + r[1] * u[1]];
             let d = ((q[0] - w.hole[0]).abs() - HOLE_W).max((q[1] - w.hole[1]).abs() - HOLE_H);
             if d >= 0.0 {
+                // a thin line of limelight round the shadow, which a dark floor would not show
+                if q[0].abs() < k.half + 0.4 && q[1] > -0.1 && q[1] < k.tall + 0.15 && art.at(q[0], q[1])[3] != 0 {
+                    let rim = [[RIM, 0.0], [-RIM, 0.0], [0.0, RIM], [0.0, -RIM]].iter().any(|o| {
+                        art.at(q[0] + o[0], q[1] + o[1])[3] == 0 && !in_hole([q[0] + o[0], q[1] + o[1]], w.hole)
+                    });
+                    if rim {
+                        *out = mix(*out, [206.0, 255.0, 150.0], 0.5 * up);
+                    }
+                }
                 continue;
             }
             // a bright rim, and the cross of the window's bars in the light
-            let (x, k) = if d > -0.09 {
+            let (x, lit) = if d > -0.09 {
                 ([236.0, 255.0, 204.0], 0.95)
             } else {
                 ([176.0, 240.0, 128.0], 0.5 + 0.2 * pulse)
             };
-            *out = mix(*out, x, k * up);
+            *out = mix(*out, x, lit * up);
         }
     }
 
@@ -407,7 +419,11 @@ impl Front {
     /// How it stands at `t`.
     fn pose(&self, t: f64, beat: f64, own: P2) -> Pose {
         let k = KINDS[self.kind];
-        let lean = if self.u[0] + self.u[1] > 0.1 { LEAN_NEAR } else { LEAN_FAR };
+        let lean = if self.u[0] + self.u[1] > 0.1 {
+            LEAN_NEAR
+        } else {
+            LEAN_FAR
+        };
         // (seen from the other side once it is pulled over)
         let lean = if self.way(t) == self.u { lean } else { -lean };
         let up = ((t - self.t0) / RISE).clamp(0.0, 1.0);
@@ -547,12 +563,7 @@ impl Front {
         let u = self.way(t);
         let e = across(u);
         // coming up: dust along its foot
-        let place = |base: P2, a: f64, v: f64| {
-            [
-                base[0] + e[0] * a + u[0] * v,
-                base[1] + e[1] * a + u[1] * v,
-            ]
-        };
+        let place = |base: P2, a: f64, v: f64| [base[0] + e[0] * a + u[0] * v, base[1] + e[1] * a + u[1] * v];
         if let Some((tb, base)) = self.blow {
             // the note tears its shutters and a few tiles off
             let age = t - tb;
@@ -566,7 +577,16 @@ impl Front {
                         u[1] * (1.2 + 2.0 * r(1)) + e[1] * (r(2) - 0.5) * 3.0,
                     ];
                     let (size, col) = if i < 2 { (0.3, h.shutter) } else { (0.15, h.tile) };
-                    out.chip(at, 1.4 + r(3) * 2.0, vel, 2.0 + 2.0 * r(4), age, size, col, self.seed + i);
+                    out.chip(
+                        at,
+                        1.4 + r(3) * 2.0,
+                        vel,
+                        2.0 + 2.0 * r(4),
+                        age,
+                        size,
+                        col,
+                        self.seed + i,
+                    );
                 }
             }
         }
@@ -586,7 +606,12 @@ impl Front {
                     };
                     let go = 0.15 + (0.6 + 0.5 * r(1)) * bits::ease_out(age / 0.6);
                     let at = place(base, a + o[0] * go, v + o[1] * go);
-                    out.puff(at, 0.12 + 0.25 * age, (0.2 + 0.16 * r(2)) * (1.0 - age / 0.75), age / 0.6);
+                    out.puff(
+                        at,
+                        0.12 + 0.25 * age,
+                        (0.2 + 0.16 * r(2)) * (1.0 - age / 0.75),
+                        age / 0.6,
+                    );
                 }
             }
             if (0.0..1.1).contains(&age) {
@@ -598,7 +623,11 @@ impl Front {
                     if !self.over_ropes(base, a, v) || in_hole([a, v], self.hole) {
                         continue;
                     }
-                    let px = if u[0] + u[1] < 0.1 { h.front.at(a, v) } else { h.back.at(a, v) };
+                    let px = if u[0] + u[1] < 0.1 {
+                        h.front.at(a, v)
+                    } else {
+                        h.back.at(a, v)
+                    };
                     if px[3] == 0 {
                         continue;
                     }
@@ -607,7 +636,16 @@ impl Front {
                         u[1] * (1.0 + 2.2 * r(2)) + e[1] * (r(3) - 0.5) * 1.6,
                     ];
                     let col = [f64::from(px[0]), f64::from(px[1]), f64::from(px[2])];
-                    out.chip(place(base, a, v), 0.3, vel, 1.6 + 2.4 * r(4), age, 0.34 + 0.2 * r(5), col, self.seed * 7 + i);
+                    out.chip(
+                        place(base, a, v),
+                        0.3,
+                        vel,
+                        1.6 + 2.4 * r(4),
+                        age,
+                        0.34 + 0.2 * r(5),
+                        col,
+                        self.seed * 7 + i,
+                    );
                 }
             }
             if how == 1 && (0.0..1.0).contains(&age) {
@@ -623,7 +661,16 @@ impl Front {
                         _ => scale(mix(h.wall, h.tile, 0.6), 0.9),
                     };
                     let vel = [dmath::cos(th) * s, dmath::sin(th) * s];
-                    out.chip(at, 0.2, vel, 3.4 + 2.6 * r(2), age, 0.14 + 0.16 * r(3), col, self.seed * 3 + i);
+                    out.chip(
+                        at,
+                        0.2,
+                        vel,
+                        3.4 + 2.6 * r(2),
+                        age,
+                        0.14 + 0.16 * r(3),
+                        col,
+                        self.seed * 3 + i,
+                    );
                 }
             }
         }
@@ -674,7 +721,16 @@ pub(super) fn rings(arr: &mut Img<f32>, f: &FrameCtx<'_>, own: P2, age: f64, u: 
         let q = if inward { 1.0 - q } else { q };
         let r = 26.0 + 66.0 * bits::ease_out(q);
         let (thick, wide) = (6.5 * (1.0 - 0.6 * q), 0.72 - 0.16 * q);
-        px::arc(arr, from, r, thick + 2.6, ang - wide - 0.03, ang + wide + 0.03, super::flat::INK, 1.0 - q * q);
+        px::arc(
+            arr,
+            from,
+            r,
+            thick + 2.6,
+            ang - wide - 0.03,
+            ang + wide + 0.03,
+            super::flat::INK,
+            1.0 - q * q,
+        );
         px::arc(arr, from, r, thick, ang - wide, ang + wide, col, 1.0 - 0.5 * q);
     }
 }

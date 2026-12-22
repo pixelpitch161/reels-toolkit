@@ -230,8 +230,18 @@ pub(super) fn man(fr: &mut Frame, f: &FrameCtx<'_>, at: P2, h: f64, fat: bool, s
     for (i, (dx, lift)) in legs.into_iter().enumerate() {
         let foot = (dx * wide, 2.0 + lift);
         let from = body(if i == 0 { -wide * 0.75 } else { wide * 0.75 }, hip + 1.0);
-        cel.line(from, up(foot), if fat { 6.6 } else { 5.0 } * k, if i == 0 { FOLD } else { WHITE });
-        cel.line(up((foot.0 - 1.4, foot.1 - 0.6)), up((foot.0 + 1.6, foot.1 - 0.6)), 3.8 * k, BOOT);
+        cel.line(
+            from,
+            up(foot),
+            if fat { 6.6 } else { 5.0 } * k,
+            if i == 0 { FOLD } else { WHITE },
+        );
+        cel.line(
+            up((foot.0 - 1.4, foot.1 - 0.6)),
+            up((foot.0 + 1.6, foot.1 - 0.6)),
+            3.8 * k,
+            BOOT,
+        );
     }
     // his body: overalls with a bib, a fold down one side
     if fat {
@@ -239,14 +249,23 @@ pub(super) fn man(fr: &mut Frame, f: &FrameCtx<'_>, at: P2, h: f64, fat: bool, s
         cel.oval(body(-6.5, 17.0), 3.0 * k, 7.0 * k, FOLD);
         cel.oval(body(-3.5, 18.0), 3.6 * k, 9.0 * k, WHITE);
     } else {
-        cel.poly(&[body(-6.0, hip), body(6.0, hip), body(6.6, top), body(-6.6, top)], WHITE);
-        cel.poly(&[body(-6.0, hip), body(-3.6, hip), body(-4.0, top), body(-6.6, top)], FOLD);
+        cel.poly(
+            &[body(-6.0, hip), body(6.0, hip), body(6.6, top), body(-6.6, top)],
+            WHITE,
+        );
+        cel.poly(
+            &[body(-6.0, hip), body(-3.6, hip), body(-4.0, top), body(-6.6, top)],
+            FOLD,
+        );
     }
     cel.line(body(-2.6, top - 9.0), body(2.6, top - 9.0), 1.0, FOLD);
     cel.dot(body(-2.0, top - 4.0), scale(FOLD, 0.7));
     cel.dot(body(2.4, top - 4.0), scale(FOLD, 0.7));
     // his neckerchief
-    cel.poly(&[body(-5.0, neck - 1.5), body(5.0, neck - 1.5), body(0.0, neck - 7.5)], scarf);
+    cel.poly(
+        &[body(-5.0, neck - 1.5), body(5.0, neck - 1.5), body(0.0, neck - 7.5)],
+        scarf,
+    );
     // his head
     let r = if fat { 7.2 } else { 6.2 };
     let hy = neck + r - 1.0;

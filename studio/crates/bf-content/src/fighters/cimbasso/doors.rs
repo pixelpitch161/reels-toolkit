@@ -220,7 +220,12 @@ impl Doors {
                 };
                 let go = 0.1 + 0.7 * ease_out(age / 0.5);
                 let q = [DOORS[i][0] + x + dx * go, DOORS[i][1] + y + dy * go];
-                out.puff(at_ud(q), 0.1 + 0.2 * age, (0.16 + 0.14 * r(2)) * (1.0 - age / 0.7), age / 0.5);
+                out.puff(
+                    at_ud(q),
+                    0.1 + 0.2 * age,
+                    (0.16 + 0.14 * r(2)) * (1.0 - age / 0.7),
+                    age / 0.5,
+                );
             }
         }
         if let Some((ts, p)) = a.slam {
@@ -329,7 +334,11 @@ impl Act {
             .filter(|x| x.1 == i && x.0 <= t)
             .map(|x| t - x.0)
             .fold(f64::INFINITY, f64::min);
-        if last < 0.5 { 7.0 * dmath::exp(-last * 8.0) * dmath::sin(last * 42.0) } else { 0.0 }
+        if last < 0.5 {
+            7.0 * dmath::exp(-last * 8.0) * dmath::sin(last * 42.0)
+        } else {
+            0.0
+        }
     }
 
     fn draw(&self, i: usize, t: f64, beat: f64, f: &FrameCtx<'_>, fr: &mut Frame) {
@@ -369,7 +378,11 @@ impl Act {
                 || (popped && a.abs() < HALF && v < TALL - 0.02)
         };
         let face = if light > 0.0 { &set.lit } else { &set.dark };
-        let (top, under) = if tilt < 0.0 { (face, &set.back) } else { (&set.back, face) };
+        let (top, under) = if tilt < 0.0 {
+            (face, &set.back)
+        } else {
+            (&set.back, face)
+        };
         let mut p = Paint::new(top, under);
         p.floor = y < 0.0;
         p.gone = Some(&gone);
@@ -500,7 +513,10 @@ fn paint(i: usize) -> Set {
                 l.disc([w, 1.72], 0.48, INK);
                 l.disc([w, 1.72], 0.42, CREAM);
                 l.disc([w, 1.72], 0.33, [120.0, 176.0, 210.0]);
-                l.poly(&[[0.66, 1.6], [0.86, 1.95], [0.96, 1.92], [0.76, 1.54]], [230.0, 246.0, 255.0]);
+                l.poly(
+                    &[[0.66, 1.6], [0.86, 1.95], [0.96, 1.92], [0.76, 1.54]],
+                    [230.0, 246.0, 255.0],
+                );
             }
             2 => {
                 // the star's dressing room

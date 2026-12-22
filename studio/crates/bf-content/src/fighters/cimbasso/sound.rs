@@ -168,7 +168,12 @@ impl Sound for CimbassoSound {
                 }
                 "cs_slam" => {
                     let hit = e.i(3) == 1;
-                    fx(noises::slam(if hit { 1.15 } else { 1.0 }, seed), t, if hit { 0.36 } else { 0.25 }, pan);
+                    fx(
+                        noises::slam(if hit { 1.15 } else { 1.0 }, seed),
+                        t,
+                        if hit { 0.36 } else { 0.25 },
+                        pan,
+                    );
                     if hit {
                         fx(noises::clack(0.7, seed + 1), t + 0.05, 0.08, -pan);
                         fx(noises::clack(0.6, seed + 2), t + 0.13, 0.05, pan);
@@ -189,7 +194,12 @@ impl Sound for CimbassoSound {
                     // on tiptoe, then they stand
                     for j in 0..7u64 {
                         let at = t + 0.25 * beat * (j as f64 + 1.0);
-                        fx(noises::clack(if j % 2 == 0 { 0.52 } else { 0.42 }, seed + j), at, 0.045, pan);
+                        fx(
+                            noises::clack(if j % 2 == 0 { 0.52 } else { 0.42 }, seed + j),
+                            at,
+                            0.045,
+                            pan,
+                        );
                     }
                 }
                 "cg_dash" => {
@@ -203,7 +213,12 @@ impl Sound for CimbassoSound {
                 "cg_hit" => fx(synth::thud(0.2, 170.0, 62.0, seed), t, 0.16, -pan),
                 "cg_crash" => {
                     let second = e.i(3) == 2;
-                    fx(noises::glass(if second { 1.25 } else { 1.0 }, seed), t, 0.3, if second { pan } else { -pan });
+                    fx(
+                        noises::glass(if second { 1.25 } else { 1.0 }, seed),
+                        t,
+                        0.3,
+                        if second { pan } else { -pan },
+                    );
                     fx(synth::thud(0.3, 120.0, 44.0, seed), t, 0.16, -pan);
                     let tq = ctx.q16(t);
                     let r = Self::root(ctx, tq, LOW)?;
@@ -233,7 +248,12 @@ impl Sound for CimbassoSound {
                         let at = 0.25 * beat * j as f64;
                         let side = 0.35 * (j as f64 - 2.0) / 2.0;
                         fx(noises::valve(seed + j as u64), t + at - 0.02, 0.06, side);
-                        fx(noises::clack(1.0 - 0.05 * j as f64, seed + j as u64), t + at + 0.1, 0.13, side);
+                        fx(
+                            noises::clack(1.0 - 0.05 * j as f64, seed + j as u64),
+                            t + at + 0.1,
+                            0.13,
+                            side,
+                        );
                     }
                     for (j, &m) in tones.iter().take(5).enumerate() {
                         let x = self.note(ctx, m, 0.2 * beat, 0.9)?;
@@ -320,7 +340,12 @@ impl Sound for CimbassoSound {
                     let mut at = t + 0.25;
                     let mut j = 0u64;
                     while at < out - 0.04 {
-                        fx(synth::thud(0.06, 150.0 + 30.0 * (j % 2) as f64, 85.0, seed + j), at, 0.07, -pan);
+                        fx(
+                            synth::thud(0.06, 150.0 + 30.0 * (j % 2) as f64, 85.0, seed + j),
+                            at,
+                            0.07,
+                            -pan,
+                        );
                         at += 0.075;
                         j += 1;
                     }
@@ -331,7 +356,12 @@ impl Sound for CimbassoSound {
                 }
                 "ch_drop" => {
                     for j in 0..12u64 {
-                        fx(noises::clack(1.0 + 0.3 * (j % 3) as f64, seed + j), t + 0.05 * j as f64, 0.07, 0.0);
+                        fx(
+                            noises::clack(1.0 + 0.3 * (j % 3) as f64, seed + j),
+                            t + 0.05 * j as f64,
+                            0.07,
+                            0.0,
+                        );
                     }
                     fx(noises::applause(1.5, seed), t + 0.1, 0.1, 0.0);
                 }

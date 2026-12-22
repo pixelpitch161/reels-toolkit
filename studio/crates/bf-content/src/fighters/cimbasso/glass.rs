@@ -250,8 +250,8 @@ impl Act {
             let x = (t - tw) / (0.14 * beat);
             return (x < 1.0).then_some((GIVE[1] * (1.0 - x * x), 0.0));
         }
-        let first = GIVE[0] * ease_out((b - ROPE) / 0.45)
-            + 0.1 * dmath::sin((b - ROPE) * 9.0) * dmath::exp(-(b - ROPE) * 2.2);
+        let first =
+            GIVE[0] * ease_out((b - ROPE) / 0.45) + 0.1 * dmath::sin((b - ROPE) * 9.0) * dmath::exp(-(b - ROPE) * 2.2);
         let push = lerp(first, GIVE[1], ease_out((b - AGAIN + 0.12) / 0.2));
         // the cimbasso lets go before the ropes do
         let side = 1.0 - ease((b - ASIDE) / (TWANG - ASIDE - 0.05));
@@ -382,7 +382,11 @@ impl Act {
             rel(f.cam.proj(&c)[0])
         };
         pose.hands = [hold(0.5), hold(1.15)];
-        let first = if n == 0 { self.t0 + STAND * beat } else { self.t0 + AGAIN * beat };
+        let first = if n == 0 {
+            self.t0 + STAND * beat
+        } else {
+            self.t0 + AGAIN * beat
+        };
         let foe = f.fs.iter().find(|s| s.p != own).map_or(own, |s| s.p);
         if let Some(tc) = crash
             && t >= tc
@@ -396,9 +400,17 @@ impl Act {
             // they stand; they look at the cimbasso
             let on = if n == 0 { own } else { foe };
             pose.look = (toward(on), -0.4);
-            let near = if n == 0 { self.t0 + DASH * beat } else { self.t0 + ASIDE * beat };
+            let near = if n == 0 {
+                self.t0 + DASH * beat
+            } else {
+                self.t0 + ASIDE * beat
+            };
             pose.scared = t >= near;
-            pose.cap = if pose.scared { 4.0 * ease_out((t - near) / 0.08) } else { 0.0 };
+            pose.cap = if pose.scared {
+                4.0 * ease_out((t - near) / 0.08)
+            } else {
+                0.0
+            };
             pose.lean = if pose.scared { -4.0 * toward(on) } else { 0.0 };
         } else {
             pose.look = (-side * 0.8, 0.0);
@@ -414,7 +426,11 @@ impl Act {
         let (stand, sees) = if n == 0 { (STAND, DASH) } else { (AGAIN, ASIDE) };
         let b = (t - self.t0) / beat;
         let held = CARRY * (1.0 - ease((b - stand + 0.35) / 0.25)) + 0.03;
-        let bob = if b < stand { 0.05 * dmath::sin(t * 24.0).abs() } else { 0.0 };
+        let bob = if b < stand {
+            0.05 * dmath::sin(t * 24.0).abs()
+        } else {
+            0.0
+        };
         let shiver = if b > sees { 2.2 * dmath::sin(t * 90.0) } else { 0.0 };
         let y = held + bob - (TALL[n] + CARRY) * (1.0 - up);
         // it leans away from the camera
@@ -490,7 +506,8 @@ impl Act {
                         continue;
                     }
                     let a = 1.0 - (lies / 0.4).max(0.0);
-                    let slide = push * air * (1.0 - 0.18 * air) + if lies > 0.0 { 0.35 * ease_out(lies / 0.4) } else { 0.0 };
+                    let slide =
+                        push * air * (1.0 - 0.18 * air) + if lies > 0.0 { 0.35 * ease_out(lies / 0.4) } else { 0.0 };
                     let mid = [
                         from[0] + go[0] * slide + b.a[0] * m[0] * out * air,
                         (from[1] + up * air - 0.5 * g * air * air).max(0.02),
@@ -524,7 +541,16 @@ impl Act {
                     vfx::poly(arr, depth, &s, z, col, al * a);
                     for e in 0..3 {
                         let (p, q) = (s[e], s[(e + 1) % 3]);
-                        vfx::seg(arr, depth, p, q, z, 1.0, if e == 0 { [60.0, 104.0, 128.0] } else { [255.0; 3] }, 0.9 * a);
+                        vfx::seg(
+                            arr,
+                            depth,
+                            p,
+                            q,
+                            z,
+                            1.0,
+                            if e == 0 { [60.0, 104.0, 128.0] } else { [255.0; 3] },
+                            0.9 * a,
+                        );
                     }
                 }
             }
@@ -590,7 +616,13 @@ impl Act {
         if b < TRIP {
             men::man(fr, f, m.at, m.h, true, SCARVES[4], &pose, 1.0);
             let at = [m.at[0] + e[0] * go * 0.36, m.at[1] + e[1] * go * 0.36];
-            let b = Board::falling([at[0] + 0.12, at[1] + 0.12], 0.75 + m.h, [super::S2, super::S2], -8.0, 0.05);
+            let b = Board::falling(
+                [at[0] + 0.12, at[1] + 0.12],
+                0.75 + m.h,
+                [super::S2, super::S2],
+                -8.0,
+                0.05,
+            );
             p.floor = m.h < 0.0;
             draw(fr, f, &b, &p);
             return;
@@ -631,13 +663,28 @@ impl Act {
             let r = |n: u64| rnd(self.seed * 5 + 2, i * 5 + n);
             let th = dmath::TAU * r(0);
             let s = 0.4 + 0.9 * r(1);
-            out.shard(at, 0.05, [s * dmath::cos(th), s * dmath::sin(th)], 1.6 + 1.6 * r(2), age, 0.17, PALE, i + 900);
+            out.shard(
+                at,
+                0.05,
+                [s * dmath::cos(th), s * dmath::sin(th)],
+                1.6 + 1.6 * r(2),
+                age,
+                0.17,
+                PALE,
+                i + 900,
+            );
         }
         out.draw(f, arr, depth);
         let c = f.cam.to_cam(&[to_world(at[0], at[1], 0.55)]);
         let s = f.cam.proj(&c)[0];
         let rise = 9.0 * ease_out(age / 0.25);
-        word(arr, "TINK", (s.0, s.1 - rise), [255.0; 3], (1.0 - (age - 0.5) / 0.25).clamp(0.0, 1.0));
+        word(
+            arr,
+            "TINK",
+            (s.0, s.1 - rise),
+            [255.0; 3],
+            (1.0 - (age - 0.5) / 0.25).clamp(0.0, 1.0),
+        );
     }
 }
 
@@ -677,7 +724,11 @@ fn pane(half: f64, tall: f64) -> Art {
     // the light across it
     let k = tall * 0.62;
     for (x, w) in [(-half * 0.72, 0.26), (-half * 0.72 + 0.4, 0.1), (half * 0.42, 0.18)] {
-        a.sheer(&[[x, 0.0], [x + w, 0.0], [x + w + k, tall], [x + k, tall]], [255.0; 3], 0.6);
+        a.sheer(
+            &[[x, 0.0], [x + w, 0.0], [x + w + k, tall], [x + k, tall]],
+            [255.0; 3],
+            0.6,
+        );
     }
     if half > 0.6 {
         // the glazier's cross, so that nobody walks into it

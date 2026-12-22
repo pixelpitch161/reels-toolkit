@@ -193,8 +193,16 @@ pub fn step(f: &mut Fight, k: usize) {
             carry(f, o, sill(z));
             if b >= OUT[i] {
                 s.at += 1;
-                let to = if i < 2 { meet(i + 1, s.mirror) } else { at_ud(SET[0], SET[1]) };
-                f.ev("cd_out", k as i64, vec![iv(i as i64), iv(z as i64), fv(to[0]), fv(to[1])]);
+                let to = if i < 2 {
+                    meet(i + 1, s.mirror)
+                } else {
+                    at_ud(SET[0], SET[1])
+                };
+                f.ev(
+                    "cd_out",
+                    k as i64,
+                    vec![iv(i as i64), iv(z as i64), fv(to[0]), fv(to[1])],
+                );
             }
         }
         if s.at == base + 3 {
@@ -262,6 +270,10 @@ fn bat(f: &mut Fight, k: usize, s: &mut Doors, i: usize) {
     let p = f.balls[o].p;
     s.foe = p;
     let to = pair(i, s.mirror).0;
-    f.ev("cd_bat", k as i64, vec![iv(i as i64), fv(p[0]), fv(p[1]), iv(to as i64)]);
+    f.ev(
+        "cd_bat",
+        k as i64,
+        vec![iv(i as i64), fv(p[0]), fv(p[1]), iv(to as i64)],
+    );
     f.damage(k, o, DMG_BAT, "bat", p, 0);
 }

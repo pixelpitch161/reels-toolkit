@@ -276,7 +276,13 @@ impl Board {
         let o = add(add(add(of.o, of.a, a), of.v, v), of.n, of.th);
         let ax = add(scale3(of.a, side * c), of.n, s);
         let n = add(scale3(of.a, -side * s), of.n, c);
-        Board { o, a: ax, v: of.v, n, th }
+        Board {
+            o,
+            a: ax,
+            v: of.v,
+            n,
+            th,
+        }
     }
 
     /// The world point at `(a, v)` of the board, `k` out along its thickness.
@@ -336,15 +342,14 @@ struct Balls {
 
 impl Balls {
     fn of(f: &FrameCtx<'_>) -> Balls {
-        let at = f
-            .fs
-            .iter()
-            .filter(|s| s.vis && s.scale > 0.05)
-            .map(|s| {
-                let c = to_world(s.p[0], s.p[1], R + s.lift);
-                (c, cam1(f.cam, c), R * s.scale)
-            })
-            .collect();
+        let at =
+            f.fs.iter()
+                .filter(|s| s.vis && s.scale > 0.05)
+                .map(|s| {
+                    let c = to_world(s.p[0], s.p[1], R + s.lift);
+                    (c, cam1(f.cam, c), R * s.scale)
+                })
+                .collect();
         Balls { at }
     }
 

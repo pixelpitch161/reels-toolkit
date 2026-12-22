@@ -120,9 +120,8 @@ pub(super) fn house(kind: usize, hole: P2, night: bool) -> House {
         hole[1] + HOLE_H + 0.18,
     );
     // whether a feature would touch the window or its shutters
-    let clear = |a0: f64, v0: f64, a1: f64, v1: f64| {
-        a1 < hole_box.0 || a0 > hole_box.2 || v1 < hole_box.1 || v0 > hole_box.3
-    };
+    let clear =
+        |a0: f64, v0: f64, a1: f64, v1: f64| a1 < hole_box.0 || a0 > hole_box.2 || v1 < hole_box.1 || v0 > hole_box.3;
     match kind {
         0 => cottage(&mut f, w, h, &d),
         1 => town(&mut f, w, h, &d),
@@ -188,7 +187,13 @@ fn fits(kind: usize, a: f64, v: f64, w: f64, h: f64) -> bool {
 /// A small window: frame, glass (or lamp light), its cross.
 fn pane(f: &mut Art, c: P2, hw: f64, hh: f64, on: bool, d: &Dress) {
     f.rect(c[0] - hw - 0.1, c[1] - hh - 0.1, c[0] + hw + 0.1, c[1] + hh + 0.1, INK);
-    f.rect(c[0] - hw - 0.05, c[1] - hh - 0.05, c[0] + hw + 0.05, c[1] + hh + 0.05, d.trim);
+    f.rect(
+        c[0] - hw - 0.05,
+        c[1] - hh - 0.05,
+        c[0] + hw + 0.05,
+        c[1] + hh + 0.05,
+        d.trim,
+    );
     if on {
         f.lit(&quad(c[0] - hw, c[1] - hh, c[0] + hw, c[1] + hh), LAMP);
     } else {
@@ -214,7 +219,13 @@ fn doorway(f: &mut Art, a: f64, d: &Dress, arch: bool) {
         f.poly(&round([a, 0.8], 0.34, 0.44, 18), [120.0, 72.0, 44.0]);
         f.rect(a - 0.34, 0.0, a + 0.34, 0.8, [120.0, 72.0, 44.0]);
         for i in -1..=1 {
-            f.rect(a + 0.2 * f64::from(i) - 0.02, 0.0, a + 0.2 * f64::from(i) + 0.02, 1.15, INK);
+            f.rect(
+                a + 0.2 * f64::from(i) - 0.02,
+                0.0,
+                a + 0.2 * f64::from(i) + 0.02,
+                1.15,
+                INK,
+            );
         }
         return;
     }
@@ -258,11 +269,20 @@ fn cottage(f: &mut Art, w: f64, h: f64, d: &Dress) {
     f.rect(-w, 0.0, w, 0.34, INK);
     for i in 0..9 {
         let a = -w + 0.04 + f64::from(i) * 2.0 * w / 9.0;
-        let c = if i % 2 == 0 { [168.0, 158.0, 170.0] } else { [142.0, 132.0, 150.0] };
+        let c = if i % 2 == 0 {
+            [168.0, 158.0, 170.0]
+        } else {
+            [142.0, 132.0, 150.0]
+        };
         f.rect(a, 0.04, a + 2.0 * w / 9.0 - 0.06, 0.29, c);
     }
     // the red roof, in rows of tiles
-    let roof = [[-w - 0.3, eave - 0.1], [w + 0.3, eave - 0.1], [w * 0.55, h], [-w * 0.55, h]];
+    let roof = [
+        [-w - 0.3, eave - 0.1],
+        [w + 0.3, eave - 0.1],
+        [w * 0.55, h],
+        [-w * 0.55, h],
+    ];
     f.poly(&roof, INK);
     let inner = [
         [-w - 0.2, eave - 0.05],
@@ -369,7 +389,12 @@ fn saloon(f: &mut Art, w: f64, h: f64, d: &Dress) {
     f.poly(&out, INK);
     f.rect(-w - 0.07, e - 0.05, w + 0.07, h - 0.31, d.tile);
     f.poly(
-        &[[-w * 0.57, h - 0.33], [w * 0.57, h - 0.33], [w * 0.43, h - 0.05], [-w * 0.43, h - 0.05]],
+        &[
+            [-w * 0.57, h - 0.33],
+            [w * 0.57, h - 0.33],
+            [w * 0.43, h - 0.05],
+            [-w * 0.43, h - 0.05],
+        ],
         d.tile,
     );
     f.rect(-w + 0.18, e + 0.03, w - 0.18, h - 0.36, scale(d.tile, 0.66));
@@ -424,7 +449,13 @@ fn castle(f: &mut Art, w: f64, h: f64, d: &Dress) {
             if (r * 7 + i * 5) % 4 != 1 {
                 let a = -w + 0.12 + i as f64 * 0.66 + if r % 2 == 0 { 0.0 } else { 0.3 };
                 if a + 0.5 < w - 0.05 {
-                    f.rect(a, v, a + 0.5, v + 0.24, mix(d.wall, d.line, 0.4 + 0.3 * ((r + i) % 2) as f64));
+                    f.rect(
+                        a,
+                        v,
+                        a + 0.5,
+                        v + 0.24,
+                        mix(d.wall, d.line, 0.4 + 0.3 * ((r + i) % 2) as f64),
+                    );
                 }
             }
         }
@@ -436,9 +467,24 @@ fn castle(f: &mut Art, w: f64, h: f64, d: &Dress) {
     // red banners at both ends
     for s in [-1.0, 1.0] {
         let a = s * (w - 0.3);
-        f.poly(&[[a - 0.2, e - 0.44], [a + 0.2, e - 0.44], [a + 0.2, e - 1.35], [a, e - 1.15], [a - 0.2, e - 1.35]], INK);
         f.poly(
-            &[[a - 0.15, e - 0.48], [a + 0.15, e - 0.48], [a + 0.15, e - 1.24], [a, e - 1.08], [a - 0.15, e - 1.24]],
+            &[
+                [a - 0.2, e - 0.44],
+                [a + 0.2, e - 0.44],
+                [a + 0.2, e - 1.35],
+                [a, e - 1.15],
+                [a - 0.2, e - 1.35],
+            ],
+            INK,
+        );
+        f.poly(
+            &[
+                [a - 0.15, e - 0.48],
+                [a + 0.15, e - 0.48],
+                [a + 0.15, e - 1.24],
+                [a, e - 1.08],
+                [a - 0.15, e - 1.24],
+            ],
             d.shutter,
         );
         f.disc([a, e - 0.76], 0.09, GOLD);
@@ -451,7 +497,10 @@ fn palace(f: &mut Art, w: f64, h: f64, d: &Dress) {
     for (a, r, rv) in [(0.0, 0.95, 0.92), (-w + 0.42, 0.42, 0.5), (w - 0.42, 0.42, 0.5)] {
         f.poly(&round([a, e], r + 0.05, rv + 0.05, 26), INK);
         f.poly(&round([a, e], r, rv, 26), d.tile);
-        f.poly(&round([a - r * 0.32, e + rv * 0.2], r * 0.22, rv * 0.5, 14), mix(d.tile, [255.0; 3], 0.4));
+        f.poly(
+            &round([a - r * 0.32, e + rv * 0.2], r * 0.22, rv * 0.5, 14),
+            mix(d.tile, [255.0; 3], 0.4),
+        );
         f.rect(a - 0.04, e + rv, a + 0.04, e + rv + 0.2, INK);
         f.disc([a, e + rv + 0.12], 0.13, INK);
         f.disc([a, e + rv + 0.12], 0.085, GOLD);
@@ -492,7 +541,10 @@ fn room(front: &Art, w: f64, h: f64, d: &Dress, night: bool) -> Art {
         let a = -w + 0.21 + (f64::from(i) + 0.5) * step;
         let mut v = 0.55 + if i % 2 == 0 { 0.0 } else { 0.4 };
         while v < h - 0.4 {
-            b.poly(&[[a - 0.07, v], [a, v - 0.1], [a + 0.07, v], [a, v + 0.1]], mix(paper[1], CREAM, 0.6));
+            b.poly(
+                &[[a - 0.07, v], [a, v - 0.1], [a + 0.07, v], [a, v + 0.1]],
+                mix(paper[1], CREAM, 0.6),
+            );
             v += 0.8;
         }
     }
@@ -502,7 +554,12 @@ fn room(front: &Art, w: f64, h: f64, d: &Dress, night: bool) -> Art {
         b.disc([a, v], 0.31, GOLD);
         b.disc([a, v], 0.21, [150.0, 200.0, 220.0]);
         b.poly(
-            &[[a - 0.12, v - 0.08], [a + 0.02, v + 0.14], [a + 0.09, v + 0.12], [a - 0.05, v - 0.12]],
+            &[
+                [a - 0.12, v - 0.08],
+                [a + 0.02, v + 0.14],
+                [a + 0.09, v + 0.12],
+                [a - 0.05, v - 0.12],
+            ],
             [235.0, 250.0, 255.0],
         );
     }
@@ -526,7 +583,16 @@ fn frame_holes(b: &mut Art) {
     let copy = b.clone();
     let (a0, v0, a1, v1) = copy.extent();
     b.tint(|a, v, c| {
-        for (da, dv) in [(0.13, 0.0), (-0.13, 0.0), (0.0, 0.13), (0.0, -0.13), (0.1, 0.1), (-0.1, 0.1), (0.1, -0.1), (-0.1, -0.1)] {
+        for (da, dv) in [
+            (0.13, 0.0),
+            (-0.13, 0.0),
+            (0.0, 0.13),
+            (0.0, -0.13),
+            (0.1, 0.1),
+            (-0.1, 0.1),
+            (0.1, -0.1),
+            (-0.1, -0.1),
+        ] {
             let (x, y) = (a + da, v + dv);
             if copy.at(x, y)[3] == 0 && x > a0 + 0.36 && x < a1 - 0.36 && y > v0 + 0.1 && y < v1 - 0.75 {
                 return CREAM;

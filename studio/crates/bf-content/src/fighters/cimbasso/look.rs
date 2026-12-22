@@ -8,8 +8,8 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, FrameCtx, Look, Payload, Phase};
 use bf_picture::raster::Frame;
-use bf_picture::ring::{self, PictureCtx};
 use bf_picture::ring::state::BallState;
+use bf_picture::ring::{self, PictureCtx};
 use bf_picture::scene::to_world;
 
 use super::bits::Bits;
@@ -92,7 +92,8 @@ impl Look for CimbassoLook {
             if let Some(b) = self.fronts.blowing(t) {
                 // it swells and gives as it blows, and draws itself up as it breathes in
                 let x = (b.age / 0.5).clamp(0.0, 1.0);
-                let s = if b.inward { -0.13 } else { 0.16 } * bf_core::dmath::sin(bf_core::dmath::PI * x) * (1.0 - 0.4 * x);
+                let s =
+                    if b.inward { -0.13 } else { 0.16 } * bf_core::dmath::sin(bf_core::dmath::PI * x) * (1.0 - 0.4 * x);
                 st.sx = Some(1.0 + s);
                 st.sy = Some(1.0 - 0.7 * s);
             }

@@ -191,7 +191,10 @@ fn every_hit_builds_a_taller_house_and_then_the_three_tallest_take_turns() {
         for count in 0..30 {
             let [hu, hv] = window(count, kind);
             assert!(hu.abs() + HOLE_W < house.half + 1e-9, "house {kind}, front {count}");
-            assert!(hv - HOLE_H > 0.2 && hv + HOLE_H < house.tall - 0.4, "house {kind}, front {count}");
+            assert!(
+                hv - HOLE_H > 0.2 && hv + HOLE_H < house.tall - 0.4,
+                "house {kind}, front {count}"
+            );
         }
     }
 }
@@ -233,7 +236,11 @@ fn special(start: fn(&mut Fight, usize), beats: f64, end: &str, want: &[(&str, u
     assert!(!f.balls[0].air, "the cimbasso is on its feet again");
     for b in &f.balls {
         let lim = f.rules.a - f.rules.r + 1e-6;
-        assert!(b.p[0].abs() <= lim && b.p[1].abs() <= lim, "inside the ropes: {:?}", b.p);
+        assert!(
+            b.p[0].abs() <= lim && b.p[1].abs() <= lim,
+            "inside the ropes: {:?}",
+            b.p
+        );
     }
 }
 
@@ -249,7 +256,12 @@ fn wrong_door_bats_the_enemy_in_three_times_and_drops_the_last_door_on_it() {
 
 #[test]
 fn full_house_lands_on_the_enemy_and_leaves_the_cimbasso_standing_in_its_window() {
-    special(house::start, 12.2, "ch_end", &[("shove", 2), ("theatre", 1), ("burst", 1)]);
+    special(
+        house::start,
+        12.2,
+        "ch_end",
+        &[("shove", 2), ("theatre", 1), ("burst", 1)],
+    );
 }
 
 #[test]

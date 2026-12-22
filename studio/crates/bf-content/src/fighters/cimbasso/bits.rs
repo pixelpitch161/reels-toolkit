@@ -98,7 +98,19 @@ impl Bits {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn piece(&mut self, at: P2, h: f64, vel: P2, up: f64, age: f64, size: f64, col: V3, seed: u64, a: f64, inked: bool) {
+    fn piece(
+        &mut self,
+        at: P2,
+        h: f64,
+        vel: P2,
+        up: f64,
+        age: f64,
+        size: f64,
+        col: V3,
+        seed: u64,
+        a: f64,
+        inked: bool,
+    ) {
         let (y, along, still) = thrown(h, up, age);
         if still > 0.3 {
             return;
@@ -152,14 +164,19 @@ impl Bits {
                         })
                         .collect();
                     vfx::poly(arr, depth, &pts, c[2] - 0.2, DUST, *a);
-                    let up: Vec<vfx::P2> = pts.iter().map(|q| (s.0 + (q.0 - s.0) * 0.6 - rp * 0.15, s.1 + (q.1 - s.1) * 0.6 - rp * 0.2)).collect();
+                    let up: Vec<vfx::P2> = pts
+                        .iter()
+                        .map(|q| (s.0 + (q.0 - s.0) * 0.6 - rp * 0.15, s.1 + (q.1 - s.1) * 0.6 - rp * 0.2))
+                        .collect();
                     vfx::poly(arr, depth, &up, c[2] - 0.2, [255.0, 248.0, 232.0], *a);
                 }
                 Bit::Chip(pts, col, a, inked) => {
                     let c = f.cam.to_cam(pts);
                     let s = f.cam.proj(&c);
                     let z = c.iter().map(|q| q[2]).sum::<f64>() / c.len() as f64;
-                    let m = s.iter().fold((0.0, 0.0), |m, q| (m.0 + q.0 / s.len() as f64, m.1 + q.1 / s.len() as f64));
+                    let m = s.iter().fold((0.0, 0.0), |m, q| {
+                        (m.0 + q.0 / s.len() as f64, m.1 + q.1 / s.len() as f64)
+                    });
                     if *inked {
                         // its ink: the same piece a pixel bigger
                         let big: Vec<vfx::P2> = s

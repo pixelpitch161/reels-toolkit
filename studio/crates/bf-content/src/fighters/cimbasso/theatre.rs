@@ -182,17 +182,16 @@ impl Theatre {
         if up <= 0.0 {
             return;
         }
-        let fall = a.blow.map_or(0.0, |b| ((t - b) / ((SLAM - BLOW) * self.beat)).clamp(0.0, 1.0));
+        let fall = a
+            .blow
+            .map_or(0.0, |b| ((t - b) / ((SLAM - BLOW) * self.beat)).clamp(0.0, 1.0));
         let dark = 0.44 - 0.16 * fall;
         let e = across(a.w);
         let art = &paint().front;
         for j in 0..ic.len() {
             let p = [c.sxp[j], c.szp[j]];
-            let q = [
-                p[0] * e[0] + p[1] * e[1],
-                p[0] * a.w[0] + p[1] * a.w[1] - FOOT,
-            ];
-            if q[1] > up || in_hole(q) || art.at(q[0], q[1] + TALL - up.min(TALL))[3] == 0 {
+            let q = [p[0] * e[0] + p[1] * e[1], p[0] * a.w[0] + p[1] * a.w[1] - FOOT];
+            if in_hole(q) || !shaded(art, q, up) {
                 continue;
             }
             for v in &mut ic[j] {
@@ -201,7 +200,7 @@ impl Theatre {
         }
     }
 
-    /// The square, in limelight on any floor, and the dust of the slam.
+    /// The square in limelight, and a thin line of it round the shadow, which a dark floor would not show.
     pub(super) fn paint(&self, col: &mut [V3], c: &CanvasCtx<'_>) {
         let t = c.t;
         let Some(a) = self.act(t) else {
@@ -213,7 +212,21 @@ impl Theatre {
         let up = ((a.risen(t) - 3.0) / 1.0).clamp(0.0, 1.0);
         let pulse = 0.5 + 0.5 * dmath::cos(dmath::TAU * (t - a.t0) / self.beat);
         let e = across(a.w);
+        let (art, tall) = (&paint().front, a.risen(t));
         for (j, out) in col.iter_mut().enumerate() {
+            let p = [c.sxp[j], c.szp[j]];
+            let q = [p[0] * e[0] + p[1] * e[1], p[0] * a.w[0] + p[1] * a.w[1] - FOOT];
+            if tall > 0.0 && shaded(art, q, tall) {
+                // a bright line, and its glow falling off into the shadow
+                let lit = RIM.iter().find(|(wide, _)| {
+                    [[*wide, 0.0], [-wide, 0.0], [0.0, *wide]]
+                        .iter()
+                        .any(|d| !shaded(art, [q[0] + d[0], q[1] + d[1]], tall))
+                });
+                if let Some((_, k)) = lit {
+                    *out = mix(*out, [206.0, 255.0, 150.0], *k);
+                }
+            }
             let p = [c.sxp[j] - a.spot[0], c.szp[j] - a.spot[1]];
             let q = [
                 (p[0] * e[0] + p[1] * e[1]).abs() - HOLE_W,
@@ -241,7 +254,9 @@ impl Theatre {
     pub(super) fn blowing(&self, t: f64) -> Option<(f64, P2)> {
         let a = self.act(t)?;
         let age = t - a.blow?;
-        (0.0..0.95 * self.beat).contains(&age).then_some((age, [-a.w[0], -a.w[1]]))
+        (0.0..0.95 * self.beat)
+            .contains(&age)
+            .then_some((age, [-a.w[0], -a.w[1]]))
     }
 
     /// A flash over the picture on the slam.
@@ -257,6 +272,14 @@ impl Theatre {
             }
         }
     }
+}
+
+/// The light round the shadow: how far in from its edge, and how strong.
+const RIM: [(f64, f64); 4] = [(0.1, 0.85), (0.2, 0.34), (0.32, 0.22), (0.46, 0.12)];
+
+/// Whether the point `q` (across, up the front) of the floor lies in the shadow of a theatre that is `up` high so far.
+fn shaded(art: &Art, q: P2, up: f64) -> bool {
+    q[1] <= up && art.at(q[0], q[1] + TALL - up.min(TALL))[3] != 0
 }
 
 fn in_hole(q: P2) -> bool {
@@ -325,7 +348,11 @@ impl Act {
             y -= (TOPS[3] + 0.5) * (t - e) / 0.35;
         }
         let b = Board::falling(self.base(), y, self.w, tilt, THICK);
-        let (top, under) = if tilt < 0.0 { (&art.front, &art.back) } else { (&art.back, &art.front) };
+        let (top, under) = if tilt < 0.0 {
+            (&art.front, &art.back)
+        } else {
+            (&art.back, &art.front)
+        };
         let mut p = Paint::new(top, under);
         p.floor = y < 0.0;
         // (it stands behind the ropes)
@@ -358,7 +385,8 @@ impl Act {
                     return true;
                 }
             }
-            self.drop.is_some_and(|d| bits::plank_gone(a, HALF + 0.1, PLANKS, t - d))
+            self.drop
+                .is_some_and(|d| bits::plank_gone(a, HALF + 0.1, PLANKS, t - d))
         };
         let runs = under && hole.is_none_or(|(tb, _)| t < tb);
         let q = on(foe);
@@ -381,7 +409,11 @@ impl Act {
             // what one sees there is further toward the camera, pulled up over the dome
             let shift = 0.42 * h;
             let light = -(da * right + dv * toward) / r0;
-            (a + right * shift, v + toward * shift, 1.0 + (0.62 * light + 0.16 * h) * grow)
+            (
+                a + right * shift,
+                v + toward * shift,
+                1.0 + (0.62 * light + 0.16 * h) * grow,
+            )
         };
         let b = Board::falling(base, 0.0, self.w, 90.0, THICK);
         let mut p = Paint::new(&art.back, &art.front);
@@ -417,12 +449,7 @@ impl Act {
     fn bits(&self, t: f64, beat: f64, out: &mut Bits) {
         let e = across(self.w);
         let base = self.base();
-        let place = |a: f64, v: f64| {
-            [
-                base[0] + e[0] * a + self.w[0] * v,
-                base[1] + e[1] * a + self.w[1] * v,
-            ]
-        };
+        let place = |a: f64, v: f64| [base[0] + e[0] * a + self.w[0] * v, base[1] + e[1] * a + self.w[1] * v];
         // dust along its foot as each storey lands
         for (n, &ts) in self.storeys.iter().enumerate() {
             let age = t - ts - RISE;
@@ -448,14 +475,22 @@ impl Act {
                         2 => [along, far],
                         _ => [along, -far],
                     };
-                    out.puff(p, 0.1 + 0.9 * age, (0.26 + 0.24 * r(2)) * (1.0 - age / 0.95), age / 0.75);
+                    out.puff(
+                        p,
+                        0.1 + 0.9 * age,
+                        (0.26 + 0.24 * r(2)) * (1.0 - age / 0.95),
+                        age / 0.75,
+                    );
                 }
             }
             if (0.0..1.3).contains(&age) {
                 // the gable, broken off by the ropes, flies on
                 for i in 0..34u64 {
                     let r = |m: u64| rnd(47, i * 13 + m);
-                    let (a, v) = ((r(0) - 0.5) * 2.0 * HALF, if i < 26 { 6.0 + 0.9 * r(1) } else { r(1) * 6.0 });
+                    let (a, v) = (
+                        (r(0) - 0.5) * 2.0 * HALF,
+                        if i < 26 { 6.0 + 0.9 * r(1) } else { r(1) * 6.0 },
+                    );
                     let px = paint().front.at(a, v);
                     if px[3] == 0 || !over_ropes(base, self.w, a, v, 5) {
                         continue;
@@ -466,7 +501,16 @@ impl Act {
                         self.w[1] * s + e[1] * (r(3) - 0.5) * 2.4,
                     ];
                     let col = [f64::from(px[0]), f64::from(px[1]), f64::from(px[2])];
-                    out.chip(place(a, v), 0.3, vel, 2.0 + 3.0 * r(4), age, 0.4 + 0.3 * r(5), col, 700 + i);
+                    out.chip(
+                        place(a, v),
+                        0.3,
+                        vel,
+                        2.0 + 3.0 * r(4),
+                        age,
+                        0.4 + 0.3 * r(5),
+                        col,
+                        700 + i,
+                    );
                 }
             }
         }
@@ -505,7 +549,16 @@ impl Act {
                         1 => [232.0, 62.0, 90.0],
                         _ => [226.0, 112.0, 62.0],
                     };
-                    out.chip(at, 0.1, [dmath::cos(th) * s, dmath::sin(th) * s], 1.8 + 1.8 * r(2), age, 0.2, col, 900 + i);
+                    out.chip(
+                        at,
+                        0.1,
+                        [dmath::cos(th) * s, dmath::sin(th) * s],
+                        1.8 + 1.8 * r(2),
+                        age,
+                        0.2,
+                        col,
+                        900 + i,
+                    );
                 }
             }
         }
@@ -527,11 +580,18 @@ fn flower(f: &FrameCtx<'_>, fr: &mut Frame, at: P2, h: f64) {
     cel.poly(&[q(0.0, 17.0), q(8.0, 21.0), q(3.0, 14.0)], [70.0, 176.0, 84.0]);
     for i in 0..6 {
         let th = dmath::TAU * f64::from(i) / 6.0;
-        cel.disc(q(1.0 + 5.4 * dmath::cos(th), 30.0 + 5.4 * dmath::sin(th)), 3.6 * k, [238.0, 66.0, 96.0]);
+        cel.disc(
+            q(1.0 + 5.4 * dmath::cos(th), 30.0 + 5.4 * dmath::sin(th)),
+            3.6 * k,
+            [238.0, 66.0, 96.0],
+        );
     }
     cel.disc(q(1.0, 30.0), 3.4 * k, GOLD);
     cel.poly(&[q(-5.0, 0.0), q(5.0, 0.0), q(7.5, 11.0), q(-7.5, 11.0)], clay);
-    cel.poly(&[q(-5.0, 0.0), q(-2.0, 0.0), q(-3.5, 11.0), q(-7.5, 11.0)], scale(clay, 0.78));
+    cel.poly(
+        &[q(-5.0, 0.0), q(-2.0, 0.0), q(-3.5, 11.0), q(-7.5, 11.0)],
+        scale(clay, 0.78),
+    );
     cel.line(q(-8.0, 12.0), q(8.0, 12.0), 3.6 * k, mix(clay, [255.0; 3], 0.25));
     cel.paste(fr, s[0], c[0][2] - 0.3, 1.0, None);
 }
@@ -563,8 +623,26 @@ fn front() -> Art {
     let mut f = Art::new(-w - 0.12, -0.02, w + 0.12, TOPS[3] + 0.05);
     // the gable first: a blue field in a gold frame
     let gable = |g: f64| [[-2.35 + g, h], [2.35 - g, h], [0.0, TALL - 0.5 * g]];
-    f.poly(&[[-2.6, h - 0.1], [2.6, h - 0.1], [2.6, h + 0.1], [0.0, TALL + 0.18], [-2.6, h + 0.1]], INK);
-    f.poly(&[[-2.52, h], [2.52, h], [2.52, h + 0.08], [0.0, TALL + 0.1], [-2.52, h + 0.08]], GOLD);
+    f.poly(
+        &[
+            [-2.6, h - 0.1],
+            [2.6, h - 0.1],
+            [2.6, h + 0.1],
+            [0.0, TALL + 0.18],
+            [-2.6, h + 0.1],
+        ],
+        INK,
+    );
+    f.poly(
+        &[
+            [-2.52, h],
+            [2.52, h],
+            [2.52, h + 0.08],
+            [0.0, TALL + 0.1],
+            [-2.52, h + 0.08],
+        ],
+        GOLD,
+    );
     f.poly(&gable(0.45), INK);
     f.poly(&gable(0.58), NIGHT);
     // the two masks
@@ -586,7 +664,14 @@ fn front() -> Art {
         let a = s * (w - 0.25);
         f.bar([a, h], [a, TALL - 0.1], 0.1, INK);
         f.poly(&[[a, TALL - 0.08], [a, TALL - 0.62], [a - s * 0.62, TALL - 0.36]], INK);
-        f.poly(&[[a - s * 0.03, TALL - 0.16], [a - s * 0.03, TALL - 0.54], [a - s * 0.48, TALL - 0.36]], ROSE);
+        f.poly(
+            &[
+                [a - s * 0.03, TALL - 0.16],
+                [a - s * 0.03, TALL - 0.54],
+                [a - s * 0.48, TALL - 0.36],
+            ],
+            ROSE,
+        );
     }
     // the walls
     f.rect(-w - 0.06, 0.0, w + 0.06, h + 0.05, INK);
@@ -605,7 +690,11 @@ fn front() -> Art {
             f.rect(a - 0.33, v0 - 0.02, a + 0.33, v0 + tall + 0.08, SHADE);
             f.poly(&round([a, v0 + tall], 0.27, 0.2, 14), INK);
             f.rect(a - 0.27, v0, a + 0.27, v0 + tall, INK);
-            let lamp = if (i * 5 + v0 as i32) % 4 == 1 { [120.0, 90.0, 150.0] } else { LAMP };
+            let lamp = if (i * 5 + v0 as i32) % 4 == 1 {
+                [120.0, 90.0, 150.0]
+            } else {
+                LAMP
+            };
             f.lit(&round([a, v0 + tall], 0.21, 0.14, 14), lamp);
             f.lit(&quad(a - 0.21, v0 + 0.05, a + 0.21, v0 + tall), lamp);
             f.rect(a - 0.025, v0, a + 0.025, v0 + tall + 0.14, INK);
@@ -711,7 +800,13 @@ fn inside(front: &Art) -> Art {
     }
     // the window's gold frame, wide, with corner roses
     let (c, m) = (SPOT[1], SPOT[0] - FOOT);
-    for (g, col) in [(0.42, INK), (0.36, GOLD), (0.22, scale(GOLD, 0.7)), (0.14, CREAM), (0.05, INK)] {
+    for (g, col) in [
+        (0.42, INK),
+        (0.36, GOLD),
+        (0.22, scale(GOLD, 0.7)),
+        (0.14, CREAM),
+        (0.05, INK),
+    ] {
         b.rect(c - HOLE_W - g, m - HOLE_H - g, c + HOLE_W + g, m + HOLE_H + g, col);
     }
     for sa in [-1.0, 1.0] {

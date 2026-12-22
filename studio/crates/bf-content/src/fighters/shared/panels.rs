@@ -759,7 +759,11 @@ pub fn cimbasso(base: &mut RgbF) {
             // tiles
             let r = (v / 6.0).floor();
             let t = (a / 9.0 + if r as i64 % 2 == 0 { 0.0 } else { 0.5 }).rem_euclid(1.0);
-            return if (v / 6.0).fract() < 0.2 || t < 0.12 { (0.8, 0.0) } else { (1.0, 0.05) };
+            return if (v / 6.0).fract() < 0.2 || t < 0.12 {
+                (0.8, 0.0)
+            } else {
+                (1.0, 0.05)
+            };
         }
         // the big window, with a ball in it in every other house
         let (wa, wv) = (a, v - 31.0);
@@ -775,10 +779,18 @@ pub fn cimbasso(base: &mut RgbF) {
                 }
                 return (1.0, 0.15);
             }
-            return if wa.abs() < 1.1 || wv.abs() < 1.1 { (1.0, 0.24) } else { (0.7, 0.0) };
+            return if wa.abs() < 1.1 || wv.abs() < 1.1 {
+                (1.0, 0.24)
+            } else {
+                (0.7, 0.0)
+            };
         }
         // boards
-        if (v / 7.0).fract() < 0.14 { (0.88, 0.0) } else { (1.0, 0.02) }
+        if (v / 7.0).fract() < 0.14 {
+            (0.88, 0.0)
+        } else {
+            (1.0, 0.02)
+        }
     });
 }
 

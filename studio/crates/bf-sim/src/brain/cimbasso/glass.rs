@@ -114,11 +114,7 @@ pub fn start(f: &mut Fight, k: usize) {
         foe: q,
         told: t,
     });
-    f.ev(
-        "cg_start",
-        k as i64,
-        vec![fv(w[0]), fv(w[1]), fv(pane[0]), fv(pane[1])],
-    );
+    f.ev("cg_start", k as i64, vec![fv(w[0]), fv(w[1]), fv(pane[0]), fv(pane[1])]);
 }
 
 /// Where the cimbasso wants to stand before its run: on the enemy's other side from the pane.
@@ -203,7 +199,10 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         }
     }
     // the second pane waits in the open, behind the cimbasso
-    let pane2 = [lim - PUSH - 1.35, clamp(g.pane[1], -(lim - 1.7).max(0.1), (lim - 1.7).max(0.1))];
+    let pane2 = [
+        lim - PUSH - 1.35,
+        clamp(g.pane[1], -(lim - 1.7).max(0.1), (lim - 1.7).max(0.1)),
+    ];
     if g.at >= 2 && g.at < 9 {
         // the enemy's road: through the glass, to the ropes, back through the second pane, out on the other side
         let far = -(lim - 0.9);
@@ -221,7 +220,11 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
                 (b - TWANG) / (CRASH2 - TWANG),
             )
         } else {
-            super::mix(pane2, [far, pane2[1]], ease(0.5 + 0.5 * (b - CRASH2) / (FREE - CRASH2)) * 2.0 - 1.0)
+            super::mix(
+                pane2,
+                [far, pane2[1]],
+                ease(0.5 + 0.5 * (b - CRASH2) / (FREE - CRASH2)) * 2.0 - 1.0,
+            )
         };
         carry(f, o, place(q));
         // the cimbasso pushes it all the way to the ropes, leans on it, then rolls aside
@@ -230,7 +233,10 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         } else {
             let x = ease((b - ASIDE) / (TWANG - ASIDE));
             let side = if pane2[1] > 0.0 { -1.0 } else { 1.0 };
-            [lim - PUSH + 0.55 * x, q[1].clamp(-lim, lim) * (1.0 - x) + x * side * (lim - 0.3)]
+            [
+                lim - PUSH + 0.55 * x,
+                q[1].clamp(-lim, lim) * (1.0 - x) + x * side * (lim - 0.3),
+            ]
         };
         if g.at < 8 {
             dash(f, k, place(me));
