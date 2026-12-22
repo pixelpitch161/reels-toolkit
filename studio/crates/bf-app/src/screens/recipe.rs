@@ -581,7 +581,7 @@ pub fn roster(ui: &mut Ui, vm: &ViewModel, side: usize, out: &mut Vec<Action>) {
     let chip_w = ((width - CHIP_GAP * (columns as f32 - 1.0)) / columns as f32).floor();
     let counts = vm.history.uploaded_counts(&vm.draft.fighters[1 - side.min(1)]);
     // With nothing typed the roster is shown as the Match-up screen showed it: one block per section of the band
-    // (woodwinds, brass, strings, keys and electronics, percussion) under its name, in score order within each.
+    // (woodwinds, brass, strings, keys and electronics, percussion), then Misc under its name, in score order within each.
     // A name typed shows the matches best first, without the sections.
     let sectioned = vm.desk.find.trim().is_empty();
     let area = ScrollArea::vertical()
@@ -607,12 +607,13 @@ pub fn roster(ui: &mut Ui, vm: &ViewModel, side: usize, out: &mut Vec<Action>) {
 }
 
 /// The sections in the order the roster shows them.
-const SECTIONS: [Section; 5] = [
+const SECTIONS: [Section; 6] = [
     Section::Woodwinds,
     Section::Brass,
     Section::Strings,
     Section::Keys,
     Section::Percussion,
+    Section::Misc,
 ];
 
 /// `fighters` grouped by section in the roster's section order, each group in the order given; a section with no
@@ -1017,6 +1018,7 @@ mod tests {
         assert_eq!(names(Section::Brass).first(), Some(&"TRUMPET"));
         assert!(names(Section::Keys).contains(&"PIANO"));
         assert!(names(Section::Percussion).contains(&"SNARE DRUM"));
+        assert_eq!(names(Section::Misc), ["VOICE"]);
     }
 
     #[test]

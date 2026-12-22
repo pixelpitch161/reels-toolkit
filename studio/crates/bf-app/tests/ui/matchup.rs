@@ -222,7 +222,14 @@ fn the_whole_roster_is_offered_on_the_desk() {
 #[test]
 fn the_roster_shows_its_sections() {
     let _gpu = gpu();
-    let sections = ["Woodwinds", "Brass", "Strings", "Keys and electronics", "Percussion"];
+    let sections = [
+        "Woodwinds",
+        "Brass",
+        "Strings",
+        "Keys and electronics",
+        "Percussion",
+        "Misc",
+    ];
     let vm = crate::music::kit_vm("bassclarinet_vs_bassoon", Some(RecipeRow::Fighters), false);
     let mut harness = roster(vm);
     for name in sections {
