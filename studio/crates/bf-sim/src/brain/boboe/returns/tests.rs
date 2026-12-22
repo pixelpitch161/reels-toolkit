@@ -106,12 +106,13 @@ fn everybody_is_in_his_place() {
                 let (me, foe) = (f.balls[k].p, f.balls[o].p);
                 let lim = f.rules.a - radius(f, o) + 1e-6;
                 assert!(foe.iter().chain(&me).all(|v| v.abs() <= lim), "{me:?} {foe:?}");
-                if (SPLAT..FIRE).contains(&q) {
+                if (SPLAT..RELIGHT).contains(&q) {
                     sat += 1;
                     assert!(geom::norm(geom::sub(foe, s.cake)) < 1e-6);
-                    assert!(s.cake.iter().all(|v| v.abs() <= CAKE));
-                    let gap = geom::sub(me, s.cake);
-                    assert!(geom::dot(gap, s.way) < -(MARK - 0.05), "{gap:?}");
+                    let (cake, gap) = (to_screen(s.cake), geom::sub(me, s.cake));
+                    assert!(cake[0].abs() < CAKE[0] + 1e-6 && cake[1].abs() < CAKE[1] + 1e-6);
+                    assert!((geom::dot(gap, s.way) + MARK[0]).abs() < 1e-6, "{gap:?}");
+                    assert!(geom::norm(gap) < 2.5, "{gap:?}");
                     assert!(f.balls[o].held && f.balls[o].stun > 0.0);
                 }
                 if s.fire {

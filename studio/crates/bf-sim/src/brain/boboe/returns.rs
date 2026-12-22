@@ -4,8 +4,8 @@
 //! along it, every wick lights at once ([`RELIGHT`]) and all of them are one fire ([`FIRE`]), which carries the enemy
 //! off, straight away from the fighter, into the ropes ([`ROPES`]).
 //!
-//! The cake stands where the enemy was, but never so near the ropes that it would touch them or that the fighter would
-//! have no room beside it. The enemy is held and dazed from the first step until the fire throws it into the ropes. If
+//! The cake stands near where the enemy was, but never so near the ropes that it would touch them or that the fighter
+//! and its instrument would have no room beside it. The enemy is held and dazed from the first step until the fire throws it into the ropes. If
 //! something else takes the enemy or the fighter meanwhile, it lets go and the cake goes down at once.
 //!
 //! All times are quarters of a beat from the start. Events: `bor_start` (the cake's middle x, y; the side of the screen
@@ -14,7 +14,7 @@
 //! `bor_fire` (1 if it hurt); `bor_end` (0 it is over, 1 broken off; none when it kills, the fight ends there). Hits: `cake`, `candles`.
 //! What only the picture and the sound need of the times is in `bass_oboe/returns.rs` (keep in sync).
 
-use super::{X, age, carry, driven, fv, hindered, iv, release, seize, to_screen, walk};
+use super::{X, age, carry, driven, from_screen, fv, hindered, iv, release, seize, to_screen, walk};
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
 
@@ -28,10 +28,11 @@ pub const ROPES: f64 = 24.0;
 pub const END: f64 = 28.0;
 /// The fire lets go of the enemy so much before the ropes: the last bit it flies.
 const THROW: f64 = 0.4;
-/// The cake's middle is never further out than this on either of the ring's axes.
-pub const CAKE: f64 = 0.69;
-/// The fighter's mark is so far from the cake's middle, and it has so many quarters to get there.
-pub const MARK: f64 = 2.42;
+/// The cake's middle is never further from the ring's than this, across the screen and up or down it.
+pub const CAKE: V2 = [0.3, 0.9];
+/// The fighter's mark is so far to the side of the cake's middle and up the screen, and it has so many quarters to get
+/// there.
+pub const MARK: V2 = [2.42, 0.5];
 const GOES: f64 = 2.4;
 /// The heat makes it flinch: how far, in units.
 const FLINCH: f64 = 0.16;
@@ -87,13 +88,18 @@ pub fn start(f: &mut Fight, k: usize) {
     let o = 1 - k;
     let q = f.rules.beat / 4.0;
     let (me, foe) = (f.balls[k].p, f.balls[o].p);
-    let cake = foe.map(|v| v.clamp(-CAKE, CAKE));
+    let at = to_screen(foe);
+    let at: V2 = [0, 1].map(|i| at[i].clamp(-CAKE[i], CAKE[i]));
+    let cake = from_screen(at[0], at[1]);
     // it blows from the side it is on; from the nearer ropes when it is right above or below
-    let (dx, cx) = (to_screen(geom::sub(me, cake))[0], to_screen(cake)[0]);
-    let side = if dx.abs() > 0.3 { dx } else { cx }.signum();
+    let dx = to_screen(geom::sub(me, cake))[0];
+    let side = if dx.abs() > 0.3 { dx } else { at[0] }.signum();
     let way = geom::scale(X, -side);
+    // (the ring is a square on its corner: far out to the side there is less room up and down)
     let lim = f.rules.a - radius(f, k) - 1e-3;
-    let mark = geom::add(cake, geom::scale(way, -MARK)).map(|v| v.clamp(-lim, lim));
+    let x = at[0] + side * MARK[0];
+    let room = lim * std::f64::consts::SQRT_2 - x.abs();
+    let mark = from_screen(x, (at[1] - MARK[1]).clamp(-room, room));
     let run = reach(cake, way, f.rules.a - radius(f, o) - 0.05);
     let ropes = geom::add(cake, geom::scale(way, reach(cake, way, f.rules.a)));
     let years = age(f, o);

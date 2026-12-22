@@ -176,7 +176,6 @@ impl Dust {
     }
 
     /// The heaps on the canvas at `t`, the biggest first (for the specials that use the sand).
-    #[allow(dead_code)]
     pub fn heaps(&self, t: f64) -> Vec<Heap> {
         let mut sums = vec![[0.0; 3]; self.knocks];
         for (i, at) in self.lying(t) {

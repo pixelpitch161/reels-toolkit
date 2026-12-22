@@ -55,6 +55,23 @@ fn dim_hall(cam: &Cam, arr: &mut Img<f32>, room: f64) {
     }
 }
 
+/// Dims all the lights to a room `room` bright, half as much.
+fn dim_lights(l: &mut Lights, room: f64) {
+    let k = 0.5 + 0.5 * room;
+    let dim = |c: V3| c.map(|c| c * k);
+    l.amb = dim(l.amb);
+    l.sky = dim(l.sky);
+    for q in &mut l.keys {
+        q.2 = dim(q.2);
+    }
+    for q in &mut l.fills {
+        q.1 = dim(q.1);
+    }
+    for q in &mut l.points {
+        q.1 = dim(q.1);
+    }
+}
+
 /// One thing of a part's in the painter pass.
 struct Item {
     part: usize,
@@ -253,24 +270,18 @@ impl Look for BassOboeLook {
         self.parts().iter().find_map(|q| q.rope(e))
     }
 
-    /// A dimmed room dims the balls and the ropes too, half as much, so they still read.
+    /// A dimmed room dims the balls and the ropes too, half as much, so they still read. What burns lights them.
     fn light(&self, p: &PictureCtx, l: &mut Lights, t: f64) {
-        let room = self.room(t);
-        if room >= 1.0 || t < p.show.grid.t_fight {
+        if t < p.show.grid.t_fight {
             return;
         }
-        let k = 0.5 + 0.5 * room;
-        let dim = |c: V3| c.map(|c| c * k);
-        l.amb = dim(l.amb);
-        l.sky = dim(l.sky);
-        for q in &mut l.keys {
-            q.2 = dim(q.2);
+        let room = self.room(t);
+        if room < 1.0 {
+            dim_lights(l, room);
         }
-        for q in &mut l.fills {
-            q.1 = dim(q.1);
-        }
-        for q in &mut l.points {
-            q.1 = dim(q.1);
+        for (at, light, far) in self.parts().iter().flat_map(|q| q.lamps(t)) {
+            let r = super::kit::ring(at[0], at[1]);
+            l.point(to_world(r[0], r[1], at[2]), light, far);
         }
     }
 
@@ -295,10 +306,8 @@ impl Look for BassOboeLook {
     }
 
     fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
-        if c.in_fight {
-            for q in self.parts() {
-                q.paint(p, col, ic, c);
-            }
+        for (_, q) in self.drawn(p, c.t, c.in_fight) {
+            q.paint(p, col, ic, c);
         }
     }
 

@@ -546,7 +546,7 @@ fn sparks(arr: &mut Img<f32>, c: P2, u: f64, size: f64, n: usize, col: V3, turn:
 }
 
 /// What `draw` puts on the picture, shrunk to `s` of its size about `c`.
-fn grown(arr: &mut Img<f32>, c: P2, s: f64, draw: impl Fn(&mut Img<f32>)) {
+pub(super) fn grown(arr: &mut Img<f32>, c: P2, s: f64, draw: impl Fn(&mut Img<f32>)) {
     if s >= 0.999 {
         draw(arr);
         return;
