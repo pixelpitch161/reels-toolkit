@@ -14,6 +14,7 @@
 //! Determinism: only the fight's own state, its generator and `bf_core::dmath` are used.
 
 pub mod alto;
+pub mod alto_clarinet;
 pub mod bflute;
 pub mod blocks;
 pub mod btrombone;
@@ -183,6 +184,8 @@ pub struct State {
     pub bflute: [bflute::State; 2],
     /// What a BASS TROMBONE remembers, per fighter, with its specials.
     pub btrombone: [btrombone::State; 2],
+    /// What an ALTO CLARINET remembers, per fighter.
+    pub altcl: [alto_clarinet::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
 }
@@ -214,6 +217,7 @@ impl State {
             cimbasso: [cimbasso::State::default(), cimbasso::State::default()],
             bflute: [bflute::State::default(), bflute::State::default()],
             btrombone: [btrombone::State::default(), btrombone::State::default()],
+            altcl: [alto_clarinet::State::default(), alto_clarinet::State::default()],
             alto: [alto::State::default(), alto::State::default()],
         }
     }

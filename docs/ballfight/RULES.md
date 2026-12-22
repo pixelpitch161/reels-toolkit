@@ -124,6 +124,7 @@ styles, ready for crossovers and a tournament bracket.
 | VOICE (Studio, Dec 18) | rose | (232, 93, 117) | | BASS RECORDER (Studio, Dec 22) | display aqua | (168, 240, 228) |
 | CONTRA-ALTO CLARINET (Studio, Dec 22) | pink slip | (255, 208, 244) | | CIMBASSO (Studio, Dec 22) | limelight | (176, 240, 128) |
 | BASS FLUTE (Studio, Dec 22) | rain cobalt | (0, 88, 232) | | BASS TROMBONE (Studio, Dec 22) | moonstone | (216, 252, 240) |
+| ALTO CLARINET (Studio, Dec 22) | bottle green | (8, 76, 56) | | | | |
 
   Spares (Cello, later fighters): pick a colour clearly apart from all of these and add it here.
 - **Fighters:** first named = left corner (screen left), second = right. Weapon scaling: every landed hit grows the

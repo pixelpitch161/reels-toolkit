@@ -37,6 +37,7 @@ pub mod rings;
 pub mod roll;
 pub mod roll_charge;
 pub mod scratch_floor;
+pub mod seats;
 pub mod serpent;
 pub mod slapback;
 pub mod spotlight;
