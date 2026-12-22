@@ -34,9 +34,9 @@ pub const SPOT: V2 = [0.5, 0.0];
 /// How far from the cimbasso's centre a shoved enemy's is.
 const PUSH: f64 = 1.25;
 /// Damage: a shove, the theatre, the burst into the ropes; its knock.
-const DMG_SHOVE: f64 = 4.0;
-const DMG_HOUSE: f64 = 30.0;
-const DMG_BURST: f64 = 8.0;
+const DMG_SHOVE: f64 = 3.5;
+const DMG_HOUSE: f64 = 26.0;
+const DMG_BURST: f64 = 7.0;
 const KNOCK_BURST: f64 = 1.2;
 
 /// A FULL HOUSE under way.

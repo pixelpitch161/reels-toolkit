@@ -49,9 +49,9 @@ const PUSH: f64 = 1.25;
 /// When its first run starts.
 const RUN: f64 = 1.35;
 /// Damage: a bat, a door, the door that falls; the last knock.
-const DMG_BAT: f64 = 4.0;
-const DMG_DOOR: f64 = 4.5;
-const DMG_FALL: f64 = 19.0;
+const DMG_BAT: f64 = 3.5;
+const DMG_DOOR: f64 = 4.0;
+const DMG_FALL: f64 = 17.0;
 const KNOCK_FALL: f64 = 0.9;
 
 /// A WRONG DOOR under way.

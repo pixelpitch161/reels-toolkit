@@ -1,4 +1,5 @@
-//! HOUSE DOWN in the picture: the painted fronts the CIMBASSO drives ahead of it and blows over.
+//! HOUSE DOWN in the picture: the painted fronts the CIMBASSO drives ahead of it and blows over, or, on an enemy that
+//! has slipped in close, pulls down over itself.
 //!
 //! A front comes up out of the floor with a CLACK ([`RISE`]), leans back while it is driven, creaks when it is blown,
 //! goes over faster and faster and lies flat on the slam, with dust all round it. Where it will land, its shadow lies
@@ -39,7 +40,9 @@ const PLANKS: usize = 9;
 struct Front {
     t0: f64,
     kind: usize,
+    /// The way it faces as it is driven; pulled over (`back`), it falls the other way: see [`Front::way`].
     u: P2,
+    back: bool,
     hole: P2,
     hang: bool,
     night: bool,
@@ -63,6 +66,18 @@ struct Front {
 pub(super) struct Fronts {
     all: Vec<Front>,
     beat: f64,
+}
+
+/// A note of the cimbasso's that moves a front.
+pub(super) struct Blow {
+    /// Seconds since it began.
+    pub age: f64,
+    /// Where the bell points.
+    pub u: P2,
+    /// The second, short one, for a front that hangs.
+    pub toot: bool,
+    /// Breathed in: it pulls the front over.
+    pub inward: bool,
 }
 
 /// A front as it stands at a moment.
@@ -89,6 +104,7 @@ impl Fronts {
                 t0: t,
                 kind: e.i(3).clamp(0, 5) as usize,
                 u: [e.f(4), e.f(5)],
+                back: false,
                 hole: [e.f(6), e.f(7)],
                 hang: e.i(8) != 0,
                 night: e.i(9) != 0,
@@ -108,7 +124,10 @@ impl Fronts {
             return;
         };
         match e.kind.as_str() {
-            "cs_blow" => w.blow = Some((t, [e.f(3), e.f(4)])),
+            "cs_blow" => {
+                w.blow = Some((t, [e.f(3), e.f(4)]));
+                w.back = e.i(6) != 0;
+            }
             "cs_toot" => w.toot = Some(t),
             "cs_slam" => w.slam = Some((t, e.i(3), [e.f(4), e.f(5)])),
             "cs_clap" => w.clap = Some(t),
@@ -137,7 +156,7 @@ impl Fronts {
                 && t < w.gone(self.beat)
                 && let Some((_, base)) = w.blow
             {
-                let q = on(p, base, w.u);
+                let q = on(p, base, w.way(t));
                 let k = KINDS[w.kind];
                 if q[0].abs() < k.half && q[1] > 0.0 && q[1] < k.tall && !in_hole(q, w.hole) && !w.torn(q[0], q[1]) {
                     return THICK * 0.6;
@@ -160,17 +179,23 @@ impl Fronts {
         (t >= tc && t < tc + 0.3).then_some(t - tc)
     }
 
-    /// Seconds since the last blow or toot, if it is still sounding, and which way it goes.
-    pub(super) fn blowing(&self, t: f64) -> Option<(f64, P2, bool)> {
+    /// The last blow or toot, if it is still sounding.
+    pub(super) fn blowing(&self, t: f64) -> Option<Blow> {
         let w = self.at(t)?;
+        let blow = |age: f64, toot: bool| Blow {
+            age,
+            u: w.u,
+            toot,
+            inward: w.back,
+        };
         if let Some(tt) = w.toot
             && t >= tt
             && t < tt + 0.45
         {
-            return Some((t - tt, w.u, true));
+            return Some(blow(t - tt, true));
         }
         let (tb, _) = w.blow?;
-        (t >= tb && t < tb + 0.55).then_some((t - tb, w.u, false))
+        (t >= tb && t < tb + 0.55).then(|| blow(t - tb, false))
     }
 
     /// The canvas: the shadow where the front will land, with the window lit in it.
@@ -184,14 +209,15 @@ impl Fronts {
         }
         let base = w.foot(t, f_own);
         let k = KINDS[w.kind];
-        let up = ((t - w.t0) / 0.2).clamp(0.0, 1.0);
+        let up = w.told(t);
+        let u = w.way(t);
         // darker and darker as it comes down
         let near = w.blow.map_or(0.0, |b| ((t - b.0) / self.beat).clamp(0.0, 1.0));
         let dark = 1.0 - up * (0.42 + 0.2 * near);
-        let e = across(w.u);
+        let e = across(u);
         for j in 0..ic.len() {
             let r = [c.sxp[j] - base[0], c.szp[j] - base[1]];
-            let q = [r[0] * e[0] + r[1] * e[1], r[0] * w.u[0] + r[1] * w.u[1]];
+            let q = [r[0] * e[0] + r[1] * e[1], r[0] * u[0] + r[1] * u[1]];
             if q[0].abs() > k.half + 0.4 || q[1] < -0.1 || q[1] > k.tall + 0.15 {
                 continue;
             }
@@ -218,6 +244,7 @@ impl Fronts {
             return;
         };
         let landed = w.slam.map(|x| x.0);
+        let u = w.way(t);
         if let Some(ts) = landed
             && t >= ts
         {
@@ -227,11 +254,11 @@ impl Fronts {
                 && let Some((_, base)) = w.blow
             {
                 let k = KINDS[w.kind];
-                let (e, r) = (across(w.u), 0.1 + 1.25 * bits::ease_out(age / 0.42));
+                let (e, r) = (across(u), 0.1 + 1.25 * bits::ease_out(age / 0.42));
                 let wide = 0.17 * (1.0 - age / 0.5);
                 for (j, out) in col.iter_mut().enumerate() {
                     let p = [c.sxp[j] - base[0], c.szp[j] - base[1]];
-                    let q = [p[0] * e[0] + p[1] * e[1], p[0] * w.u[0] + p[1] * w.u[1]];
+                    let q = [p[0] * e[0] + p[1] * e[1], p[0] * u[0] + p[1] * u[1]];
                     let (dx, dy) = ((q[0].abs() - k.half).max(0.0), (q[1] - k.tall).max(-q[1]).max(0.0));
                     let d = dmath::hypot(dx, dy);
                     if (d - r).abs() < wide {
@@ -245,12 +272,12 @@ impl Fronts {
             return;
         }
         let base = w.foot(t, own);
-        let e = across(w.u);
-        let up = ((t - w.t0) / 0.2).clamp(0.0, 1.0);
+        let e = across(u);
+        let up = w.told(t);
         let pulse = 0.5 + 0.5 * dmath::cos(dmath::TAU * (t - w.t0) / self.beat);
         for (j, out) in col.iter_mut().enumerate() {
             let r = [c.sxp[j] - base[0], c.szp[j] - base[1]];
-            let q = [r[0] * e[0] + r[1] * e[1], r[0] * w.u[0] + r[1] * w.u[1]];
+            let q = [r[0] * e[0] + r[1] * e[1], r[0] * u[0] + r[1] * u[1]];
             let d = ((q[0] - w.hole[0]).abs() - HOLE_W).max((q[1] - w.hole[1]).abs() - HOLE_H);
             if d >= 0.0 {
                 continue;
@@ -323,6 +350,22 @@ impl Front {
         self.paint.get_or_init(|| art::house(self.kind, self.hole, self.night))
     }
 
+    /// The way it falls, or lies, at `t`.
+    fn way(&self, t: f64) -> P2 {
+        if self.back && self.blow.is_some_and(|b| t >= b.0) {
+            [-self.u[0], -self.u[1]]
+        } else {
+            self.u
+        }
+    }
+
+    /// How plainly the floor shows where it will land: faintly while it is driven, since it may yet go either way,
+    /// and fully from the blow on.
+    fn told(&self, t: f64) -> f64 {
+        let blown = self.blow.map_or(0.0, |b| ((t - b.0) / 0.08).clamp(0.0, 1.0));
+        ((t - self.t0) / 0.2).clamp(0.0, 1.0) * (0.45 + 0.55 * blown)
+    }
+
     /// When it lies flat.
     fn landed(&self, beat: f64) -> Option<f64> {
         self.slam
@@ -365,6 +408,8 @@ impl Front {
     fn pose(&self, t: f64, beat: f64, own: P2) -> Pose {
         let k = KINDS[self.kind];
         let lean = if self.u[0] + self.u[1] > 0.1 { LEAN_NEAR } else { LEAN_FAR };
+        // (seen from the other side once it is pulled over)
+        let lean = if self.way(t) == self.u { lean } else { -lean };
         let up = ((t - self.t0) / RISE).clamp(0.0, 1.0);
         let mut down = k.tall * (1.0 - bits::ease_out(up));
         if let Some(x) = self.off
@@ -415,7 +460,12 @@ impl Front {
 
     /// Whether the point `(a, v)` of a front that lies with its foot at `base` hangs over the ropes: it is broken off there.
     fn over_ropes(&self, base: P2, a: f64, v: f64) -> bool {
-        over_ropes(base, self.u, a, v, self.seed)
+        over_ropes(base, self.lies(), a, v, self.seed)
+    }
+
+    /// The way it lies in the end.
+    fn lies(&self) -> P2 {
+        self.way(f64::INFINITY)
     }
 
     /// Whether the point `(a, v)` of the front is torn away where the enemy burst through it.
@@ -433,11 +483,12 @@ impl Front {
         let h = self.house();
         let k = KINDS[self.kind];
         // the painted side shows when it falls away from the camera, the room when it falls toward it
-        let far = self.u[0] + self.u[1] < 0.1;
+        let u = self.way(t);
+        let far = u[0] + u[1] < 0.1;
         let (top, under) = if far { (&h.front, &h.back) } else { (&h.back, &h.front) };
         if !landed {
             let q = self.pose(t, beat, own);
-            let b = Board::falling(q.base, -q.down, self.u, q.tilt, THICK);
+            let b = Board::falling(q.base, -q.down, u, q.tilt, THICK);
             // (leaning back, the side on top is the one behind)
             let (top, under) = if q.tilt < 0.0 { (under, top) } else { (top, under) };
             let mut paint = Paint::new(top, under);
@@ -464,7 +515,7 @@ impl Front {
             }
             bits::plank_gone(a, half, PLANKS, t - leaves)
         };
-        let b = Board::falling(base, 0.0, self.u, if wrong { -90.0 } else { 90.0 }, THICK);
+        let b = Board::falling(base, 0.0, u, if wrong { -90.0 } else { 90.0 }, THICK);
         let (top, under) = if wrong { (under, top) } else { (top, under) };
         let mut paint = Paint::new(top, under);
         paint.gone = Some(&gone);
@@ -493,12 +544,13 @@ impl Front {
     fn bits(&self, t: f64, out: &mut Bits) {
         let h = self.house();
         let k = KINDS[self.kind];
-        let e = across(self.u);
+        let u = self.way(t);
+        let e = across(u);
         // coming up: dust along its foot
         let place = |base: P2, a: f64, v: f64| {
             [
-                base[0] + e[0] * a + self.u[0] * v,
-                base[1] + e[1] * a + self.u[1] * v,
+                base[0] + e[0] * a + u[0] * v,
+                base[1] + e[1] * a + u[1] * v,
             ]
         };
         if let Some((tb, base)) = self.blow {
@@ -510,8 +562,8 @@ impl Front {
                     let a = (r(0) - 0.5) * 2.0 * k.half;
                     let at = place(base, a, -0.1);
                     let vel = [
-                        self.u[0] * (1.2 + 2.0 * r(1)) + e[0] * (r(2) - 0.5) * 3.0,
-                        self.u[1] * (1.2 + 2.0 * r(1)) + e[1] * (r(2) - 0.5) * 3.0,
+                        u[0] * (1.2 + 2.0 * r(1)) + e[0] * (r(2) - 0.5) * 3.0,
+                        u[1] * (1.2 + 2.0 * r(1)) + e[1] * (r(2) - 0.5) * 3.0,
                     ];
                     let (size, col) = if i < 2 { (0.3, h.shutter) } else { (0.15, h.tile) };
                     out.chip(at, 1.4 + r(3) * 2.0, vel, 2.0 + 2.0 * r(4), age, size, col, self.seed + i);
@@ -546,13 +598,13 @@ impl Front {
                     if !self.over_ropes(base, a, v) || in_hole([a, v], self.hole) {
                         continue;
                     }
-                    let px = if self.u[0] + self.u[1] < 0.1 { h.front.at(a, v) } else { h.back.at(a, v) };
+                    let px = if u[0] + u[1] < 0.1 { h.front.at(a, v) } else { h.back.at(a, v) };
                     if px[3] == 0 {
                         continue;
                     }
                     let vel = [
-                        self.u[0] * (1.0 + 2.2 * r(2)) + e[0] * (r(3) - 0.5) * 1.6,
-                        self.u[1] * (1.0 + 2.2 * r(2)) + e[1] * (r(3) - 0.5) * 1.6,
+                        u[0] * (1.0 + 2.2 * r(2)) + e[0] * (r(3) - 0.5) * 1.6,
+                        u[1] * (1.0 + 2.2 * r(2)) + e[1] * (r(3) - 0.5) * 1.6,
                     ];
                     let col = [f64::from(px[0]), f64::from(px[1]), f64::from(px[2])];
                     out.chip(place(base, a, v), 0.3, vel, 1.6 + 2.4 * r(4), age, 0.34 + 0.2 * r(5), col, self.seed * 7 + i);
@@ -588,7 +640,7 @@ pub(super) fn draw_shutters(w: &Fronts, f: &FrameCtx<'_>, fr: &mut Frame) {
         return;
     };
     let art: Art = art::shutter(x.house().shutter);
-    let floor = Board::falling(base, 0.0, x.u, 90.0, THICK);
+    let floor = Board::falling(base, 0.0, x.lies(), 90.0, THICK);
     for side in [-1.0, 1.0] {
         let hinge = x.hole[0] + side * HOLE_W;
         // from flat on the wall beside the window, up and over it
@@ -605,9 +657,10 @@ pub(super) fn has_shutters(w: &Fronts, t: f64) -> bool {
     w.at(t).is_some_and(|x| x.shutters(t, w.beat).is_some())
 }
 
-/// The note that blows a front over: `n` rings of sound out of the bell at `own` toward `u`, `age` seconds after the first,
-/// drawn over everything.
-pub(super) fn rings(arr: &mut Img<f32>, f: &FrameCtx<'_>, own: P2, age: f64, u: P2, n: i32, col: V3) {
+/// The note that blows a front over: `n` rings of sound out of the bell at `own` toward `u`, `age` seconds after the
+/// first, drawn over everything. Breathed in (`inward`), they run back into the bell.
+#[expect(clippy::too_many_arguments, reason = "one drawing call")]
+pub(super) fn rings(arr: &mut Img<f32>, f: &FrameCtx<'_>, own: P2, age: f64, u: P2, n: i32, inward: bool, col: V3) {
     use bf_picture::bold::{self, px};
     let from = bold::at(f.cam, own[0], own[1], 0.7);
     let to = bold::at(f.cam, own[0] + u[0], own[1] + u[1], 0.7);
@@ -618,6 +671,7 @@ pub(super) fn rings(arr: &mut Img<f32>, f: &FrameCtx<'_>, own: P2, age: f64, u: 
             continue;
         }
         let q = a / 0.3;
+        let q = if inward { 1.0 - q } else { q };
         let r = 26.0 + 66.0 * bits::ease_out(q);
         let (thick, wide) = (6.5 * (1.0 - 0.6 * q), 0.72 - 0.16 * q);
         px::arc(arr, from, r, thick + 2.6, ang - wide - 0.03, ang + wide + 0.03, super::flat::INK, 1.0 - q * q);

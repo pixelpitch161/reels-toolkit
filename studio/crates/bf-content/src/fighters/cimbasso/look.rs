@@ -78,10 +78,10 @@ impl Look for CimbassoLook {
             self.doors.state(st, t);
         }
         if kk == self.k {
-            if let Some((age, _, _)) = self.fronts.blowing(t) {
-                // it swells and gives as it blows
-                let x = (age / 0.5).clamp(0.0, 1.0);
-                let s = 0.16 * bf_core::dmath::sin(bf_core::dmath::PI * x) * (1.0 - 0.4 * x);
+            if let Some(b) = self.fronts.blowing(t) {
+                // it swells and gives as it blows, and draws itself up as it breathes in
+                let x = (b.age / 0.5).clamp(0.0, 1.0);
+                let s = if b.inward { -0.13 } else { 0.16 } * bf_core::dmath::sin(bf_core::dmath::PI * x) * (1.0 - 0.4 * x);
                 st.sx = Some(1.0 + s);
                 st.sy = Some(1.0 - 0.7 * s);
             }
@@ -222,11 +222,11 @@ impl Look for CimbassoLook {
         bits.draw(f, arr, depth);
         self.glass.over(f, arr, depth);
         let own = f.fs[self.k].p;
-        if let Some((age, u, toot)) = self.fronts.blowing(f.t) {
-            fronts::rings(arr, f, own, age, u, if toot { 2 } else { 4 }, LIME);
+        if let Some(b) = self.fronts.blowing(f.t) {
+            fronts::rings(arr, f, own, b.age, b.u, if b.toot { 2 } else { 4 }, b.inward, LIME);
         }
         if let Some((age, u)) = self.theatre.blowing(f.t) {
-            fronts::rings(arr, f, own, age, u, 8, LIME);
+            fronts::rings(arr, f, own, age, u, 8, false, LIME);
         }
     }
 }

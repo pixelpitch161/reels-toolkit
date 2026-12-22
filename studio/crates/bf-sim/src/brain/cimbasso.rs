@@ -17,6 +17,9 @@
 //! hard (or dazed) before it blows, the front falls the wrong way, over the cimbasso, which stands in the window: no
 //! harm done, a turn lost.
 //!
+//! An enemy that has slipped in close, on its own side of the front, gets the oldest gag there is: the cimbasso breathes
+//! IN, and the house comes down over both of them, with the window round the cimbasso.
+//!
 //! A front falls one of six ways ([`WAYS`]): up or down the screen, or along one of the ropes. Never straight across
 //! it, where the ring camera (58 degrees down) would see it as a line.
 //!
@@ -24,7 +27,7 @@
 //! FULL HOUSE ([`house`]). They go one at a time and the fronts rest while one runs.
 //!
 //! Events (its own): `cs_up` (house, way x, y, window across, up, 1 hangs, 1 night, count); `cs_blow` (base x, y, 1 if
-//! it hangs); `cs_toot` (the second note); `cs_slam` (0 missed, 1 hit, 2 spared, where the enemy stands across, up,
+//! it hangs, 1 if it is pulled over); `cs_toot` (the second note); `cs_slam` (0 missed, 1 hit, 2 spared, where the enemy stands across, up,
 //! its x, y); `cs_clap` (x, y, 1 if it hurt); `cs_wrong` (base x, y); `cs_off` (it folds down for a special). Hits:
 //! `house`, `shutter`.
 
@@ -79,6 +82,8 @@ pub const BLOW: f64 = 2.0;
 pub const SLAM: f64 = 3.0;
 pub const CLAP: f64 = 3.5;
 pub const GONE: f64 = 4.0;
+/// An enemy nearer than this is not driven: the front is pulled down over both of them.
+const CLOSE: f64 = 2.4;
 /// A front that hangs: it is blown over at this beat, hangs half way, and goes at the second note.
 pub const HANG: f64 = 1.0;
 pub const TOOT: f64 = 2.5;
@@ -89,9 +94,9 @@ const HANGS: usize = 3;
 pub const SPARED: usize = 4;
 
 /// Damage: a house (and what each size more adds), the shutters.
-const DMG_HOUSE: f64 = 21.0;
-const DMG_TALLER: f64 = 1.1;
-const DMG_CLAP: f64 = 4.0;
+const DMG_HOUSE: f64 = 18.5;
+const DMG_TALLER: f64 = 1.0;
+const DMG_CLAP: f64 = 3.5;
 /// The house's knock.
 const KNOCK_HOUSE: f64 = 1.1;
 /// How much of the enemy must be under the wood (its centre may be this far outside), and how far from the window's
@@ -105,7 +110,7 @@ const KNOCKED: f64 = 1.2;
 /// It puts a front up only with its boost below this.
 const STEADY: f64 = 0.6;
 /// How frail it is: every hit on it counts this many times (through the ball's `guard`).
-pub(crate) const FRAIL: f64 = 1.0;
+pub(crate) const FRAIL: f64 = 1.7;
 
 /// Where a front is in its life.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,6 +139,8 @@ pub struct Front {
     pub hole: V2,
     /// Whether it hangs half way.
     pub hang: bool,
+    /// Pulled over instead of blown over: it falls back over the cimbasso ([`Front::u`] is turned round then).
+    pub back: bool,
     /// Where across from the cimbasso's line, and up the front, it wants the enemy.
     want: V2,
     pub phase: Phase,
@@ -155,6 +162,10 @@ pub struct State {
     landed: usize,
     /// The way the last front fell.
     last: usize,
+    /// The beat the next front goes up on, until the step after it: a special that starts on that beat goes first.
+    due: Option<f64>,
+    /// The last front fell the wrong way: it has a good grip of this one, and no knock topples it.
+    grip: bool,
     /// Its specials under way.
     glass: Option<glass::Glass>,
     doors: Option<doors::Doors>,
@@ -287,6 +298,16 @@ fn land(f: &mut Fight, k: usize, way: V2) {
     b.v = geom::scale(if geom::norm(way) > 1e-9 { unit(way) } else { U }, 0.2 * v);
 }
 
+/// Where fighter `k` expects its enemy `secs` from now: one in the middle of a hop comes down where the hop ends.
+fn ahead(f: &Fight, k: usize, secs: f64) -> V2 {
+    let o = 1 - k;
+    let hop = f.tiptoe.hop[o].as_ref().map(|h| h.p1);
+    if let Some(p) = hop.or(f.kettles.hop[o].as_ref().map(|h| h.p1)) {
+        return p;
+    }
+    geom::add(f.balls[o].p, super::lead(f, f.balls[k].p, o, secs))
+}
+
 /// `x` from 0 to 1, slow at both ends.
 fn ease(x: f64) -> f64 {
     let x = clamp(x, 0.0, 1.0);
@@ -373,11 +394,23 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
     if f.brain.cimbasso[k].front.as_ref().is_some_and(|w| t + 1e-9 < w.t0 + GONE * b) || f.winner.is_some() {
         return;
     }
-    put_up(f, k);
+    f.brain.cimbasso[k].due = Some(t);
 }
 
-/// Puts a front up: which house, which way it will fall, where its window is and where it wants the enemy.
-fn put_up(f: &mut Fight, k: usize) {
+/// The step after a beat [`beat`] chose: the front goes up, unless a special started on that beat.
+fn due_step(f: &mut Fight, k: usize) {
+    let Some(t0) = f.brain.cimbasso[k].due.filter(|&d| f.t > d + 1e-9) else {
+        return;
+    };
+    f.brain.cimbasso[k].due = None;
+    if !busy(f, k) && !taken_hold(f, k) {
+        put_up(f, k, t0);
+    }
+}
+
+/// Puts a front up, as of the beat at `t0`: which house, which way it will fall, where its window is and where it
+/// wants the enemy.
+fn put_up(f: &mut Fight, k: usize, t0: f64) {
     let o = 1 - k;
     let (count, landed, last) = {
         let s = &f.brain.cimbasso[k];
@@ -395,7 +428,10 @@ fn put_up(f: &mut Fight, k: usize) {
         (hole[0] - HOLE_W - house.half) / 2.0 - hole[0]
     };
     let lim = f.rules.a - radius(f, k);
-    let (me, foe) = (f.balls[k].p, geom::add(f.balls[o].p, super::lead(f, f.balls[k].p, o, 0.5)));
+    let (me, foe) = (f.balls[k].p, ahead(f, k, 0.5));
+    // an enemy this close would only slip round behind the front: it stands beside it instead, and pulls the house
+    // down over them both
+    let close = !spare && geom::norm(geom::sub(foe, me)) < CLOSE;
     let mut best: Option<(f64, usize, V2)> = None;
     for (i, &u) in WAYS.iter().enumerate() {
         let e = across(u);
@@ -403,7 +439,13 @@ fn put_up(f: &mut Fight, k: usize) {
             if s != side && hole[0].abs() > 0.05 {
                 continue;
             }
-            let want = if spare { [0.0, hole[1]] } else { [s, house.tall * 0.52] };
+            let want = if spare {
+                [0.0, hole[1]]
+            } else if close {
+                [s, -REACH - 0.35]
+            } else {
+                [s, house.tall * 0.52]
+            };
             let spot = stand(foe, u, e, want);
             let kept = hold(spot, lim);
             // the ground to cover, and what the ropes would keep it from; not the same way twice running
@@ -424,12 +466,13 @@ fn put_up(f: &mut Fight, k: usize) {
     s.count += 1;
     s.last = i;
     s.front = Some(Front {
-        t0: f.t,
+        t0,
         kind,
         u,
         e: across(u),
         hole,
         hang,
+        back: false,
         want,
         phase: Phase::Drive,
         base: me,
@@ -505,10 +548,11 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
         Some(w) if w.phase == Phase::Drive => {
             // where the enemy will be when the front lands, as far as it can tell
             let left = (w.t0 + SLAM * v.beat - f.t).max(0.0);
-            let foe = geom::add(v.foe, super::lead(f, v.me, 1 - k, 0.55 * left));
-            let foe = hold(foe, v.foe_lim);
+            let foe = hold(ahead(f, k, 0.55 * left), v.foe_lim);
             Some(go(hold(stand(foe, w.u, w.e, w.want), v.lim), 1.7))
         }
+        // under a house of its own it steps into the window
+        Some(w) if w.phase == Phase::Fall && w.back => Some(go(on_floor(w.hole, w.base, w.u, w.e), 1.6)),
         Some(w) if w.phase == Phase::Fall => Some(still),
         // between two fronts it finds its distance again
         _ => Some(super::blocks::circle(v, 2.7, 0.8)),
@@ -535,6 +579,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     // how much of a hit lands on it
     f.balls[k].resting = true;
     f.balls[k].guard = FRAIL;
+    due_step(f, k);
     front_step(f, k);
     glass::step(f, k, dt);
     doors::step(f, k);
@@ -553,21 +598,37 @@ fn front_step(f: &mut Fight, k: usize) {
     match w.phase {
         Phase::Drive => {
             w.base = foot(f.balls[k].p, w.u, w.e, w.hole);
-            if f.balls[k].boost > KNOCKED || stunned(f, k) || taken_hold(f, k) {
-                // knocked off its feet: the front falls the wrong way, over it
+            let grip = f.brain.cimbasso[k].grip;
+            if (f.balls[k].boost > KNOCKED && !grip) || stunned(f, k) || taken_hold(f, k) {
+                // knocked off its feet: the front falls the wrong way, over it (never two running from knocks)
                 w.phase = Phase::Wrong;
                 w.t0 = t;
+                f.brain.cimbasso[k].grip = true;
                 f.ev("cs_wrong", k as i64, vec![fv(w.base[0]), fv(w.base[1])]);
             } else {
                 press(f, o, w.base, w.u, w.e, house.half);
                 if t >= at(if w.hang { HANG } else { BLOW }) {
                     w.phase = Phase::Fall;
-                    let data = vec![fv(w.base[0]), fv(w.base[1]), iv(i64::from(w.hang))];
+                    f.brain.cimbasso[k].grip = false;
+                    let foe = ahead(f, k, 0.7 * (w.t0 + SLAM * beat - t));
+                    if pulls(on_front(foe, w.base, w.u, w.e), house, w.hole) {
+                        w.back = true;
+                        w.u = geom::scale(w.u, -1.0);
+                    }
+                    let data = vec![
+                        fv(w.base[0]),
+                        fv(w.base[1]),
+                        iv(i64::from(w.hang)),
+                        iv(i64::from(w.back)),
+                    ];
                     f.ev("cs_blow", k as i64, data);
                 }
             }
         }
         Phase::Fall => {
+            if w.back {
+                step_in(f, k, &w);
+            }
             if w.hang && !w.tooted && t >= at(TOOT) {
                 w.tooted = true;
                 f.ev("cs_toot", k as i64, vec![]);
@@ -608,10 +669,48 @@ fn front_step(f: &mut Fight, k: usize) {
     f.brain.cimbasso[k].front = Some(w);
 }
 
+/// Under a house of its own the cimbasso steps into the window, and elbows out an enemy that stands there.
+fn step_in(f: &mut Fight, k: usize, w: &Front) {
+    let o = 1 - k;
+    if taken_hold(f, k) || stunned(f, k) || f.balls[k].boost > KNOCKED {
+        return;
+    }
+    let lim = f.rules.a - radius(f, k);
+    let spot = hold(on_floor(w.hole, w.base, w.u, w.e), lim);
+    let to = geom::sub(spot, f.balls[k].p);
+    let gap = geom::norm(to);
+    if gap > 1e-6 {
+        let go = (3.2 * f.rules.dt).min(gap);
+        f.balls[k].p = geom::add(f.balls[k].p, geom::scale(to, go / gap));
+    }
+    let (me, foe) = (f.balls[k].p, f.balls[o].p);
+    let near = radius(f, k) + radius(f, o) + 0.02;
+    let off = geom::sub(foe, me);
+    let d = geom::norm(off);
+    if d < near && free(f, o) {
+        // out to the side with more wood, if it is not already well over there
+        let side = if w.hole[0] <= 0.0 { w.e } else { geom::scale(w.e, -1.0) };
+        let way = unit(geom::add(geom::scale(off, 1.0 / d.max(1e-6)), geom::scale(side, 0.6)));
+        f.balls[o].p = hold(geom::add(me, geom::scale(way, near)), f.rules.a - radius(f, o));
+    }
+}
+
 /// Where the enemy at `p` is on a front whose foot is at `base`: across from its middle, up it.
 fn on_front(p: V2, base: V2, u: V2, e: V2) -> V2 {
     let rel = geom::sub(p, base);
     [geom::dot(rel, e), geom::dot(rel, u)]
+}
+
+/// The point of the floor under the point `q` (across, up) of a front that lies along `u`.
+fn on_floor(q: V2, base: V2, u: V2, e: V2) -> V2 {
+    geom::add(base, geom::add(geom::scale(e, q[0]), geom::scale(u, q[1])))
+}
+
+/// Whether a front is pulled over backwards: the enemy will be at `q` (across, up it as it stands), where blowing it
+/// over would miss, on the cimbasso's own side of it.
+fn pulls(q: V2, house: Kind, hole: V2) -> bool {
+    let (under, open) = lies(q, house, hole);
+    !under && !open && q[1] < 0.0
 }
 
 /// Whether a point of a front (across, up) lies under its wood, and whether it lies in its window.
@@ -627,9 +726,14 @@ fn slam(f: &mut Fight, k: usize, w: &mut Front) {
     let house = KINDS[w.kind];
     let p = f.balls[o].p;
     let q = on_front(p, w.base, w.u, w.e);
-    let (under, open) = lies(q, house, w.hole);
-    let reach = !taken_hold(f, o) && f.balls[o].dive.is_none() && !f.balls[o].air;
-    let how = if open && reach {
+    let (under, open) = match lies(q, house, w.hole) {
+        // (pulled over, its window is taken: the cimbasso stands in it)
+        (_, true) if w.back => (true, false),
+        it => it,
+    };
+    // one in the middle of a hop is swept out of the air
+    let reach = !taken_hold(f, o) && f.balls[o].dive.is_none();
+    let how = if open && reach && !f.balls[o].air {
         // spared: it stands in the open window (well inside it), too surprised to move
         let r = radius(f, o);
         let (rw, rh) = ((HOLE_W - r).max(0.0), (HOLE_H - r).max(0.0));
@@ -637,7 +741,7 @@ fn slam(f: &mut Fight, k: usize, w: &mut Front) {
             clamp(q[0], w.hole[0] - rw, w.hole[0] + rw),
             clamp(q[1], w.hole[1] - rh, w.hole[1] + rh),
         ];
-        let to = geom::add(w.base, geom::add(geom::scale(w.e, c[0]), geom::scale(w.u, c[1])));
+        let to = on_floor(c, w.base, w.u, w.e);
         if free(f, o) {
             let lim = f.rules.a - r;
             f.balls[o].p = hold(to, lim);

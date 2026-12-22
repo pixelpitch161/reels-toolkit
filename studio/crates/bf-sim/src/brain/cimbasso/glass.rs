@@ -47,9 +47,9 @@ const SHUFFLE: f64 = 3.2;
 const PUSH: f64 = 1.24;
 const RUN_UP: f64 = 2.3;
 /// Damage: the push, a pane, the press into the ropes; the last knock.
-const DMG_RAM: f64 = 5.0;
-const DMG_GLASS: f64 = 14.0;
-const DMG_PRESS: f64 = 3.0;
+const DMG_RAM: f64 = 4.5;
+const DMG_GLASS: f64 = 12.5;
+const DMG_PRESS: f64 = 2.5;
 const KNOCK_OUT: f64 = 0.7;
 
 /// A MIND THE GLASS under way.
