@@ -35,7 +35,7 @@ use bf_stagedive::time::VIDEO;
 use bf_stagedive::world::MoveEnd;
 
 use super::banner::TOP_BAR;
-use super::crowd::{Crowd, catch_inner};
+use super::crowd::{Catch, Crowd, catch_inner};
 use super::fighters::{Fighters, RING};
 use super::geo::{BELOW, Geo};
 use super::places::Places;
@@ -654,6 +654,13 @@ impl<'a> Watch<'a> {
             .map(|k| o.t + k as f64 / LOOK)
             .find(|&t| flies(t))
             .map_or(o.t, |t| t + 1.0 / LOOK)
+    }
+
+    /// Where the crowd picks up the fighter of the out `o`.
+    fn picked_up(&self, o: &Out) -> Option<(f64, f64)> {
+        let late = |c: &&Catch| (c.t - o.t).abs();
+        let its = self.crowd.catches.iter().filter(|c| c.who == o.who);
+        its.min_by(|a, b| late(a).total_cmp(&late(b))).map(|c| c.spot)
     }
 
     /// The seated fallen at `t`: those the crowd is not carrying.
@@ -1348,13 +1355,8 @@ fn stops(m: &Match, geo: &Geo, places: &Places, watch: &Watch) -> Vec<Stop> {
                 .filter(|p| std::ptr::eq(*p, o) || (!p.hole && p.t >= o.t - 1e-9 && p.t < o.t + beat))
                 .collect();
             let landed = caught.iter().map(|p| watch.landed(p)).fold(o.t, f64::max);
-            let spots: Vec<(f64, f64)> = caught.iter().map(|p| catch_spot(m, geo, places, turn, p)).collect();
-            let k = spots.len() as f64;
-            let mid = (
-                spots.iter().map(|p| p.0).sum::<f64>() / k,
-                spots.iter().map(|p| p.1).sum::<f64>() / k,
-            );
-            let shows = caught
+            let mut spots: Vec<(f64, f64)> = caught.iter().map(|p| catch_spot(m, geo, places, turn, p)).collect();
+            let mut shows = caught
                 .iter()
                 .zip(&spots)
                 .map(|(p, &at)| if p.hole { standing(at) } else { (Body::hands(at), FOOT) })
@@ -1366,6 +1368,16 @@ fn stops(m: &Match, geo: &Geo, places: &Places, watch: &Watch) -> Vec<Stop> {
                 stops.come(landed, Aim::Stay, shows);
                 break;
             }
+            // one that fell into a hole: with the place where it comes out and the crowd picks it up
+            for up in caught.iter().filter(|p| p.hole).filter_map(|p| watch.picked_up(p)) {
+                spots.push(up);
+                shows.push((Body::hands(up), FOOT));
+            }
+            let k = spots.len() as f64;
+            let mid = (
+                spots.iter().map(|p| p.0).sum::<f64>() / k,
+                spots.iter().map(|p| p.1).sum::<f64>() / k,
+            );
             let aim = Aim::At {
                 p: (mid.0, mid.1, 0.0),
                 z: Z_CATCH.max(home),
@@ -2521,6 +2533,43 @@ mod tests {
             sides > 0 && pushed > 3 && closer > 3,
             "side dives {sides}, catches {pushed}, {closer} of them close in"
         );
+    }
+
+    #[test]
+    fn one_out_of_a_hole_is_picked_up_on_screen() {
+        // it falls in on the screen, and is on it again as it comes out at the stage's foot
+        let mut holes = 0;
+        for (m, keys) in filmed_matches() {
+            let geo = Geo::new(m.stage);
+            let w = watch(m, &geo);
+            let (beat, last_bar) = (m.clock.bar / 4.0, w.last_bar());
+            for turn in m
+                .turns
+                .iter()
+                .filter(|t| m.ko_turn != Some(t.n) && t.t_one < last_bar - 1e-6)
+            {
+                let Some(o) = turn.outs.iter().find(|o| o.t >= turn.t_one - 1e-9).filter(|o| o.hole) else {
+                    continue;
+                };
+                let hole = ball(&geo, o.over);
+                assert!(
+                    whole_in(&geo, &[Body::standing(hole)], cam_at(keys, o.t)),
+                    "{} turn {}: the fall out of view",
+                    name(m),
+                    turn.n
+                );
+                let done = hits(turn).map(|(e, _)| e.t).fold(w.landed(o), f64::max);
+                let up = w.picked_up(o).unwrap();
+                assert!(
+                    whole_in(&geo, &[Body::hands(up)], cam_at(keys, done + beat)),
+                    "{} turn {}: picked up out of view",
+                    name(m),
+                    turn.n
+                );
+                holes += 1;
+            }
+        }
+        assert!(holes > 3, "{holes} falls");
     }
 
     #[test]
