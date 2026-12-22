@@ -43,6 +43,8 @@ const ROW_LOW: i32 = 41;
 /// How low the band goes while the Stone Guest is up, and how fast (seconds).
 const HUSH: f64 = 0.05;
 const HUSH_SECS: f64 = 0.25;
+/// What sounds alone in that silence is turned up by this under Composed.
+const ALONE: f64 = 3.5;
 /// The same for the breath the band holds before the wreath claps shut.
 const HOLD: f64 = 0.1;
 const HOLD_SECS: f64 = 0.05;
@@ -339,6 +341,10 @@ fn applause(secs: f64, people: usize, seed: u64) -> Vec<f64> {
 enum Out {
     Own,
     Fx,
+    /// Alone in the silence of LAST LAUGH!: on the effects' bus, put in once the band is hushed. (Not on its own bus: the
+    /// mix sets a fighter's level by how far its bus stands over the band, and three seconds of horn over a band that is
+    /// silent turned it down by up to 5 dB for the rest of the fight.)
+    Alone,
 }
 
 /// What makes a sound: a note of its horn, a note of the enemy's own voice (held for so long, so hard), or samples.
@@ -456,9 +462,14 @@ impl Plan<'_> {
         }
     }
 
-    /// A stone on its own bus, so it is heard while the band is hushed.
+    /// A stone heard while the band is hushed.
     fn alone(&mut self, what: &'static str, t: f64, x: Vec<f64>, gain: f64, pan: f64) {
-        self.cue(what, t, Out::Own, Make::Stone(x), gain, pan);
+        self.cue(what, t, Out::Alone, Make::Stone(x), gain, pan);
+    }
+
+    /// A note of its horn heard while the band is hushed.
+    fn horn_alone(&mut self, what: &'static str, t: f64, play: Play, gain: f64, pan: f64) {
+        self.cue(what, t, Out::Alone, Make::Horn(Box::new(play)), gain, pan);
     }
 
     /// The root of the chord at `t`, from `low` up.
@@ -867,7 +878,7 @@ impl Plan<'_> {
         Ok(())
     }
 
-    /// LAST LAUGH!: everything before the slam is on its own bus, the only one that is not hushed.
+    /// LAST LAUGH!: everything before the slam sounds [alone](Out::Alone).
     fn last_laugh(&mut self, e: &Event) -> Result<(), MusicError> {
         let (t, beat) = (e.t, self.beat);
         let seed = seed_at(t);
@@ -888,7 +899,7 @@ impl Plan<'_> {
                             mute: Mute::Straight,
                             ..tone(m, 0.22 * beat, 0.4)
                         };
-                        self.cue("statue", at, Out::Own, Make::Horn(Box::new(stab)), 0.13 * g, wide);
+                        self.horn_alone("statue", at, stab, 0.13 * g, wide);
                     }
                 }
                 // the giant grinds up, and the stones still missing shoot up out of the ground
@@ -938,7 +949,8 @@ impl Plan<'_> {
                             ..tone(m, if end { 4.0 * step } else { step }, if end { 1.0 } else { 0.8 })
                         }
                     };
-                    self.horn("row", at, play, if which == 1 && i + 1 == ROW { 0.3 } else { 0.26 });
+                    let g = if which == 1 && i + 1 == ROW { 0.3 } else { 0.26 };
+                    self.horn_alone("row", at, play, g, self.pan);
                     let x = knock(820.0 - 380.0 * u, 0.016, seed + i as u64);
                     self.alone("domino", at, x, 0.07, side);
                 }
@@ -960,7 +972,7 @@ impl Plan<'_> {
                 let from = t0 + laugh::GLISS.0 * beat;
                 for (j, m) in [ha, ha - 3].into_iter().enumerate() {
                     let at = from + 0.32 * j as f64 * beat;
-                    self.cue("ha", at, Out::Own, Make::Enemy(m, 0.17 * beat, 0.8), 0.2, -self.pan);
+                    self.cue("ha", at, Out::Alone, Make::Enemy(m, 0.17 * beat, 0.8), 0.2, -self.pan);
                 }
                 let secs = (laugh::GLISS.1 - laugh::GLISS.0) * beat;
                 let bare = Play {
@@ -973,7 +985,7 @@ impl Plan<'_> {
                     }),
                     ..tone(root - 7, secs, 0.8)
                 };
-                self.horn("gliss", from, bare, 0.22);
+                self.horn_alone("gliss", from, bare, 0.22, self.pan);
             }
             // it nods: one tiny creak
             "gs_nod" => self.alone(
@@ -1085,17 +1097,19 @@ impl BassTromboneSound {
         }
     }
 
-    /// Every bus but its own falls to near silence through each of its [`silences`].
-    fn hush(&self, ctx: &MusicCtx, mix: &mut Mix) {
+    /// Every bus but its own falls to near silence through each of its [`silences`], and what sounds alone goes in. (The
+    /// enemy's goes silent: heard under the rows, it too would be set by how far under them it is.)
+    fn hush(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
         let quiet = silences(&self.mine(ctx), ctx.show.grid.beat, ctx.show.t_ko);
         if quiet.is_empty() {
-            return;
+            return Ok(());
         }
-        let own = self.bus(ctx);
+        let (own, foe) = (self.bus(ctx), ctx.bus_of(&ctx.cfg[1 - self.k].name));
         let names: Vec<String> = mix.bus_names().iter().map(|s| s.to_string()).collect();
         for name in names.iter().filter(|n| **n != own) {
             let b = mix.bus_mut(name);
-            for &q in &quiet {
+            for &(a, z, low, secs) in &quiet {
+                let q = (a, z, if *name == foe { 0.0 } else { low }, secs);
                 let (from, to) = ((q.0 * SRF) as usize, ((q.1 * SRF) as usize).min(b.len()));
                 for (i, s) in b.iter_mut().enumerate().take(to).skip(from) {
                     let g = hush_gain(i as f64 / SRF, q);
@@ -1104,6 +1118,51 @@ impl BassTromboneSound {
                 }
             }
         }
+        self.sounds(ctx, mix, true)
+    }
+
+    /// Its sounds in the fight, from the run's events: those that sound [alone](Out::Alone), or all the others.
+    fn sounds(&self, ctx: &MusicCtx, mix: &mut Mix, alone: bool) -> Played {
+        let plan = Plan {
+            harmony: &ctx.harmony,
+            foe: ctx.voices[1 - self.k].register(),
+            beat: ctx.show.grid.beat,
+            t_ko: ctx.show.t_ko,
+            pan: self.pan(),
+            row: None,
+            clapped: false,
+            telling: 0,
+            sorry: f64::NEG_INFINITY,
+            mon: 0.0,
+            laugh: 0.0,
+            cues: Vec::new(),
+        };
+        let own = self.bus(ctx);
+        // as loud as they were on its own bus: Composed turns that one up far more than Classic does
+        let lift = if ctx.written.is_some() { ALONE } else { 1.2 };
+        for c in plan.all(&self.mine(ctx))? {
+            if (c.out == Out::Alone) != alone {
+                continue;
+            }
+            let x = match c.make {
+                Make::Horn(play) => self.horn(ctx, &play),
+                Make::Enemy(m, secs, vel) => {
+                    let dur = round_nd(secs.max(0.05), 3);
+                    let name = &ctx.cfg[1 - self.k].pp;
+                    ctx.note(name, f64::from(m), dur, round_nd(dur + 0.2, 2), round_nd(vel, 1))
+                        .map(|x| x.to_vec())
+                }
+                Make::Stone(x) => Ok(x),
+            };
+            let x = x.map_err(|e| MusicError::new(H, format!("{}: {e}", c.what)))?;
+            let (bus, gain) = match c.out {
+                Out::Own => (own.as_str(), c.gain),
+                Out::Fx => ("fx", c.gain),
+                Out::Alone => ("fx", lift * c.gain),
+            };
+            mix.place(bus, &Sig::Mono(x), c.t, gain, c.pan);
+        }
+        Ok(())
     }
 }
 
@@ -1128,43 +1187,13 @@ impl Sound for BassTromboneSound {
     }
 
     fn play(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
-        let plan = Plan {
-            harmony: &ctx.harmony,
-            foe: ctx.voices[1 - self.k].register(),
-            beat: ctx.show.grid.beat,
-            t_ko: ctx.show.t_ko,
-            pan: self.pan(),
-            row: None,
-            clapped: false,
-            telling: 0,
-            sorry: f64::NEG_INFINITY,
-            mon: 0.0,
-            laugh: 0.0,
-            cues: Vec::new(),
-        };
-        let own = self.bus(ctx);
-        for c in plan.all(&self.mine(ctx))? {
-            let x = match c.make {
-                Make::Horn(play) => self.horn(ctx, &play),
-                Make::Enemy(m, secs, vel) => {
-                    let dur = round_nd(secs.max(0.05), 3);
-                    let name = &ctx.cfg[1 - self.k].pp;
-                    ctx.note(name, f64::from(m), dur, round_nd(dur + 0.2, 2), round_nd(vel, 1))
-                        .map(|x| x.to_vec())
-                }
-                Make::Stone(x) => Ok(x),
-            };
-            let x = x.map_err(|e| MusicError::new(H, format!("{}: {e}", c.what)))?;
-            let bus = if c.out == Out::Own { own.as_str() } else { "fx" };
-            mix.place(bus, &Sig::Mono(x), c.t, c.gain, c.pan);
-        }
-        Ok(())
+        self.sounds(ctx, mix, false)
     }
 
     /// It drops into its own grave: three notes down, each sliding into the next, and the slab that shuts it ([`LID`]). The band's
     /// silences are cut in first (every part has played by now).
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
-        self.hush(ctx, mix);
+        self.hush(ctx, mix)?;
         let (bus, pan, t0) = (self.bus(ctx), self.pan(), ctx.show.t_hs);
         let ch = ctx.harmony.chord_at(t0);
         let r = ctx.harmony.root_above(ch, LOW).map_err(bad)?;
@@ -1184,7 +1213,7 @@ impl Sound for BassTromboneSound {
     /// The winner's stinger: one step, and the low root under it; the band's silences are cut in first (every part has
     /// played by now).
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
-        self.hush(ctx, mix);
+        self.hush(ctx, mix)?;
         let r = ctx.harmony.root_above(ctx.harmony.chord_at(tw), LOW).map_err(bad)?;
         let play = Play {
             accent: 0.6,
@@ -1406,7 +1435,7 @@ mod tests {
         let events = laugh_from(t);
         let cues = plan(&events);
         for c in &cues {
-            assert_eq!(c.out == Out::Own, c.t < t + 7.99 * b, "{} at {}", c.what, c.t);
+            assert_eq!(c.out == Out::Alone, c.t < t + 7.99 * b, "{} at {}", c.what, c.t);
         }
         assert_eq!(cues.iter().filter(|c| c.what == "step").count(), 4);
         // the enemy laughs in its own voice, in its own register

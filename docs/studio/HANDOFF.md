@@ -890,7 +890,11 @@ apart. Design and what they changed: `2026-12-22-bass-trombone-design.md`. Boxin
 - **The sound** is `sound.rs` on its own voice, Bn1 on the brass engine (`voice-engine-2-instruments.md`), built without a listening
   round and waiting for the owner's ear. The row is a line of tongued low notes a semitone apart, one a stone; the wreath lands on a
   three-part Amen; the drums are a chord built up and taken down; the giant's first row stops short of the low B, which a bass
-  trombone has only with its second valve, and the second row has it.
+  trombone has only with its second valve, and the second row has it. What sounds while the band is silent (`Out::Alone`) goes on
+  the effects' bus after the hush: the mix sets a fighter's level by how far its own bus stands over the band, so three
+  seconds of horn over a silent band had turned it down by up to 5 dB for the rest of the fight. A fighter that hushes the band
+  has to do the same.
+- **The model** (`scripts/models/bass_trombone_model.py`) names its parts and stops when two that are not joined come within 3 px.
 - **Balance.** Its hits are the design's times 1.3 (`TUNE`) and it is frail, every hit on it counting 1.75 times (`FRAIL`).
   `ballfight pairs --only "BASS TROMBONE" --dmg 0.45 --seeds 12`: 61%, 2% without a K.O., the K.O. at 39 s on average. BASS DRUM,
   BASS FLUTE, CLARINET and HARP beat it every time.
