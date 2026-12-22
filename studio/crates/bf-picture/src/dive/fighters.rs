@@ -597,6 +597,13 @@ impl Fighters {
         Some(pose)
     }
 
+    /// Fighter `f`'s pose at `t` when it stands on the stage to be drawn, for a walk over all of them: `None` past the
+    /// last one.
+    pub(super) fn pose_if(&self, f: usize, t: f64) -> Option<Option<Pose>> {
+        self.segs.get(f)?;
+        Some(self.pose(f, t).filter(|_| self.on_stage(t)))
+    }
+
     /// Whether fighter `f` is diving over an edge at `t`: from setting off for the edge until early in its fall, its
     /// swing out done (the camera keeps it whole on the screen until then).
     pub(super) fn diving(&self, f: usize, t: f64) -> bool {

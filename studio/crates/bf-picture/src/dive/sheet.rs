@@ -96,6 +96,28 @@ impl Sheet {
         sheet
     }
 
+    /// A sheet with nothing on it, black and matte, for the tests that look at what is drawn alone.
+    #[cfg(test)]
+    pub(super) fn black(geo: &Geo) -> Sheet {
+        let side = geo.side() as usize;
+        Sheet {
+            alb: Img::new(side, side, 3),
+            light: Img::new(side, side, 3),
+            gloss: Img::filled(side, side, &[0, 11]),
+        }
+    }
+
+    /// What texel `(x, y)` shows by its colour and its light together, as a shape drawn with [`Sheet::own`] gave it.
+    #[cfg(test)]
+    pub(super) fn shown(&self, x: usize, y: usize) -> [u8; 3] {
+        let (a, l) = (self.alb.px(x, y), self.light.px(x, y));
+        std::array::from_fn(|c| {
+            ((f64::from(a[c]) + f64::from(l[c])) / (OWN.0 + OWN.1))
+                .round()
+                .min(255.0) as u8
+        })
+    }
+
     /// The page the pens draw on: floor units are the sheet's texels.
     fn page(&self) -> View {
         let (w, h) = (self.alb.w as f64, self.alb.h as f64);
@@ -146,6 +168,28 @@ impl Sheet {
         let as_byte = |v: f64| v.round().clamp(0.0, 255.0) as u8;
         let set = [as_byte(spec * 255.0), as_byte(exponent / EXP_STEP)];
         px::poly(&mut Set(&mut self.gloss, set), pts, [0.0; 3], 1.0);
+    }
+
+    /// Puts the band from `r0` to `r1` out round floor point `at` back as `from` has it: a fighter's ring lies there, and
+    /// what a strike painted over it is taken off before the ring is drawn.
+    pub(super) fn put_back(&mut self, from: &Sheet, at: (f64, f64), r0: f64, r1: f64) {
+        let (w, h) = (self.alb.w, self.alb.h);
+        let span = |c: f64, n: usize| {
+            let (a, b) = ((c - r1).floor().max(0.0), (c + r1).ceil().min(n as f64));
+            a as usize..(b.max(a)) as usize
+        };
+        for y in span(at.1, h) {
+            for x in span(at.0, w) {
+                let (dx, dy) = (x as f64 + 0.5 - at.0, y as f64 + 0.5 - at.1);
+                let d = dx * dx + dy * dy;
+                if d < r0 * r0 || d > r1 * r1 {
+                    continue;
+                }
+                self.alb.px_mut(x, y).copy_from_slice(from.alb.px(x, y));
+                self.light.px_mut(x, y).copy_from_slice(from.light.px(x, y));
+                self.gloss.px_mut(x, y).copy_from_slice(from.gloss.px(x, y));
+            }
+        }
     }
 
     /// Lays the sheet on the stage's surface: each screen pixel takes the mean of the texels under it.
