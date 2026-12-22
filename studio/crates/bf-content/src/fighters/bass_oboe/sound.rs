@@ -71,9 +71,10 @@ mod returns {
     pub const HOLE: f64 = 27.2;
 }
 
-/// THE LAST GRAIN's falling line: on which quarter beats, and how far over the root (the scale's nearest note); the last
+/// The quarter beats on which THE LAST GRAIN's falling line steps down: from the scale's seventh to its second. The last
 /// one is held until the TINK.
-const LINE: [(f64, i32); 6] = [(0.0, 10), (4.0, 8), (8.0, 7), (12.0, 5), (16.0, 3), (18.0, 2)];
+const LINE: [f64; 6] = [0.0, 4.0, 8.0, 12.0, 16.0, 18.0];
+const HELD: f64 = 19.8;
 /// The three bells after the glass has burst: beats from it, and how loud.
 const KNELL: [(f64, f64); 3] = [(2.0, 0.1), (4.0, 0.07), (6.0, 0.045)];
 
@@ -333,6 +334,7 @@ impl<'a> Plan<'a> {
         let (t, beat, s16) = (e.t, self.grid.beat, self.grid.s16);
         let tq = q16(t, s16);
         let [r, third, fifth] = self.triad(tq)?;
+        // the clock is two octaves over the reed
         let up = |m: i32| f64::from(m + 24);
         match e.kind.as_str() {
             "bo_walk" => {
@@ -342,8 +344,8 @@ impl<'a> Plan<'a> {
             "bo_open" => {
                 self.touches = 0;
                 let [m, h] = [self.side(0), self.side(1)];
-                self.hit("open", t, foley::wood(up(r)), 0.11, m);
-                self.hit("open", t, foley::silver(up(fifth)), 0.08, h);
+                self.hit("open", t, foley::wood(up(r)), 0.2, m);
+                self.hit("open", t, foley::silver(up(fifth)), 0.16, h);
                 self.hit("open", t, foley::air(0.12, 300.0, 1500.0, true, seed_at(t)), 0.05, 0.0);
                 self.say("open", tq, Play::plain(f64::from(fifth), 0.16, 0.55), 0.035);
             }
@@ -367,7 +369,7 @@ impl<'a> Plan<'a> {
                 } else {
                     (foley::silver(up(m)), self.side(1))
                 };
-                self.hit(what, t, x, 0.18 * push, pan);
+                self.hit(what, t, x, if what == "tick" { 0.6 } else { 0.42 } * push, pan);
                 self.say(what, tq, Play::plain(f64::from(m), 0.1, push), 0.06 * push);
             }
             "bo_touch" => {
@@ -376,12 +378,12 @@ impl<'a> Plan<'a> {
                 let m = f64::from(tones[(e.i(4) - 1).clamp(0, 5) as usize]);
                 let which = usize::from(e.i(3) == 1);
                 let x = if which == 0 { foley::wood(m) } else { foley::silver(m) };
-                self.hit("touch", t, x, 0.05 + 0.006 * e.i(4) as f64, self.side(which));
+                self.hit("touch", t, x, 0.09 + 0.01 * e.i(4) as f64, self.side(which));
             }
             "bo_pin" => {
                 for j in 0..4 {
                     let x = foley::wood(up(if j % 2 == 0 { r } else { third }));
-                    self.hit("pin", t + 0.05 * j as f64, x, 0.045 - 0.007 * j as f64, self.pan);
+                    self.hit("pin", t + 0.05 * j as f64, x, 0.08 - 0.015 * j as f64, self.pan);
                 }
             }
             "bo_turn" => self.run("turn", t, foley::ratchet(0.2, 5, up(r), true), 0.05, self.pan),
@@ -393,15 +395,15 @@ impl<'a> Plan<'a> {
                     .map_or(f64::INFINITY, |n| n.t - t);
                 let secs = (1.5 * beat).min(next).max(0.4 * beat);
                 let held = swelling(Play::plain(f64::from(r), 0.95 * secs, 0.85), 1.0, 0.35);
-                let gain = if self.busy(tq, secs) { 0.032 } else { 0.055 };
+                let gain = if self.busy(tq, secs) { 0.026 } else { 0.042 };
                 self.blow("dong", tq, held, gain);
-                self.hit("dong", t, foley::bell(f64::from(r), 0.9, third - r == 4), 0.17, 0.0);
-                self.hit("dong", t, foley::wood(up(r)), 0.1, self.side(0));
+                self.hit("dong", t, foley::bell(f64::from(r), 0.9, third - r == 4), 0.2, 0.0);
+                self.hit("dong", t, foley::wood(up(r)), 0.2, self.side(0));
                 self.hit("dong", t, synth::thud(0.25, 120.0, 45.0, seed_at(t)), 0.22, 0.0);
             }
             "bo_shut" => {
-                self.hit("clap", t, foley::wood(up(r)), 0.12, self.side(0));
-                self.hit("clap", t, foley::silver(up(r)), 0.05, self.side(1));
+                self.hit("clap", t, foley::wood(up(r)), 0.24, self.side(0));
+                self.hit("clap", t, foley::silver(up(r)), 0.12, self.side(1));
                 self.say("clap", tq, Play::plain(f64::from(r), 0.12, 0.6), 0.035);
             }
             "bo_taut" => {
@@ -425,14 +427,14 @@ impl<'a> Plan<'a> {
                     "kcot",
                     t + 0.6 * s16,
                     foley::reversed(foley::wood(up(r))),
-                    0.13,
+                    0.26,
                     self.pan,
                 );
                 let short = |m: i32| Play::plain(f64::from(m), 0.09, 0.6);
                 self.say("kcot", tq, short(fifth), 0.035);
                 self.say("kcot", tq + s16, short(r), 0.035);
             }
-            "bo_fold" => self.hit("fold", t, foley::wood(up(r - 12)), 0.05, self.pan),
+            "bo_fold" => self.hit("fold", t, foley::wood(up(r - 12)), 0.08, self.pan),
             "bo_age" => {
                 // twenty is the smallest bell, eighty the deepest; a bell has a minor third in it, so on a major chord
                 // the third is struck and its own third is the chord's fifth
@@ -440,7 +442,7 @@ impl<'a> Plan<'a> {
                 let name = if third - r == 4 { third } else { r };
                 let m = nearest(name, 72 - 5 * nth);
                 let x = foley::bell(f64::from(m), 1.0 + 0.4 * f64::from(nth), false);
-                self.hit("age", t, x, 0.12, -1.5 * self.pan);
+                self.hit("age", t, x, 0.18, -1.5 * self.pan);
             }
             _ => {}
         }
@@ -500,61 +502,61 @@ impl<'a> Plan<'a> {
                 }
                 self.run("canvas", t, foley::rip(3.6 * q, seed + 1), 0.1, 0.0);
                 let low = swelling(Play::plain(f64::from(r), 3.7 * q, 0.85), 0.35, 0.95);
-                self.note("low", tq, low, 0.05);
+                self.note("low", tq, low, 0.034);
                 // the wheels turn: a pawl on every quarter beat, until they choke, and running out after
                 for j in works::CLANK as i32 + 1..works::SHUT as i32 {
                     let (n, before) = (f64::from(j), f64::from(j) < works::BITE);
                     if before || n > works::TEETH[0] {
                         let left = 1.0 - (n - works::TEETH[0]) / (works::SHUT - works::TEETH[0]);
-                        let g = if before { 0.03 } else { 0.03 * left };
+                        let g = if before { 0.05 } else { 0.05 * left };
                         let m = f64::from(if j % 2 == 0 { r + 24 } else { fifth + 24 });
                         self.hit("wheels", self.at(n), foley::brass(m, 0.05), g, 0.0);
                     }
                 }
             }
             "bow_clank" => {
-                self.hit("clank", t, foley::brass(f64::from(r + 12), 0.4), 0.16, 0.0);
+                self.hit("clank", t, foley::brass(f64::from(r + 12), 0.4), 0.28, 0.0);
                 self.hit("clank", t, synth::thud(0.2, 140.0, 58.0, seed), 0.22, 0.0);
             }
             // a heave of the lever: the pawl lets go, the tooth lands, and the horn is a step further up the chord
             "bow_tooth" => {
                 let n = e.i(3).clamp(1, 3);
                 let m = [r, third, fifth][(n - 1) as usize];
-                self.hit("pawl", t - 0.04, foley::wood(f64::from(m + 24)), 0.07, self.pan);
-                self.hit("tooth", t, foley::brass(f64::from(m + 24), 0.22), 0.13, 0.0);
+                self.hit("pawl", t - 0.04, foley::wood(f64::from(m + 24)), 0.14, self.pan);
+                self.hit("tooth", t, foley::brass(f64::from(m + 24), 0.22), 0.22, 0.0);
                 self.hit("tooth", t, synth::thud(0.12, 160.0, 70.0, seed), 0.14, 0.0);
-                self.run("groan", t, foley::creak(0.17, 40.0, 24.0, 130.0, seed), 0.07, 0.0);
+                self.run("groan", t, foley::creak(0.17, 40.0, 24.0, 130.0, seed), 0.12, 0.0);
                 let heave = Play {
                     accent: 0.3,
                     ..Play::plain(f64::from(m), 0.16, 0.7 + 0.08 * n as f64)
                 };
-                self.note("heave", tq, heave, 0.06);
+                self.note("heave", tq, heave, 0.042);
             }
             "bow_crunch" if e.i(3) == 1 => {
-                self.hit("bite", t, foley::crunch(1.0, seed), 0.38, 0.0);
+                self.hit("bite", t, foley::crunch(1.0, seed), 0.5, 0.0);
                 let secs = 3.8 * self.q;
                 self.run(
                     "strain",
                     t + 0.05,
                     foley::creak(secs - 0.05, 18.0, 60.0, 560.0, seed),
-                    0.1,
+                    0.2,
                     0.0,
                 );
                 let growl = Play {
                     technique: Technique::Flutter,
                     ..Play::plain(f64::from(r + 6), secs, 0.9)
                 };
-                self.note("strain", tq, swelling(growl, 0.4, 1.0), 0.055);
+                self.note("strain", tq, swelling(growl, 0.4, 1.0), 0.036);
             }
             "bow_crunch" => {
-                self.hit("bite", t, foley::crunch(1.4, seed), 0.5, 0.0);
+                self.hit("bite", t, foley::crunch(1.4, seed), 0.62, 0.0);
                 self.hit("cork", t + 0.03, foley::cork(seed), 0.13, self.pan);
-                self.hit("clack", t + 0.09, foley::brass(f64::from(r + 12), 0.3), 0.15, 0.0);
+                self.hit("clack", t + 0.09, foley::brass(f64::from(r + 12), 0.3), 0.24, 0.0);
                 let home = Play {
                     accent: 0.6,
                     ..Play::plain(f64::from(r), 1.9 * self.grid.beat, 1.0)
                 };
-                self.blow("home", tq, swelling(home, 1.0, 0.4), 0.075);
+                self.blow("home", tq, swelling(home, 1.0, 0.4), 0.045);
             }
             // the broken teeth land on the canvas, one after another
             "bow_mesh" => {
@@ -562,7 +564,7 @@ impl<'a> Plan<'a> {
                 for ((n, m), g) in works::TEETH
                     .iter()
                     .zip(tones.iter().rev())
-                    .zip([0.1, 0.075, 0.055, 0.04])
+                    .zip([0.18, 0.13, 0.095, 0.07])
                 {
                     let at = self.at(*n);
                     self.hit(
@@ -572,7 +574,7 @@ impl<'a> Plan<'a> {
                         g,
                         0.4 * self.pan.signum(),
                     );
-                    self.hit("teeth", at, synth::thud(0.05, 210.0, 100.0, seed), g, 0.0);
+                    self.hit("teeth", at, synth::thud(0.05, 210.0, 100.0, seed), 0.6 * g, 0.0);
                 }
             }
             // the lever is torn out: the spring runs down
@@ -609,7 +611,7 @@ impl<'a> Plan<'a> {
                 // the enemy goes down into the cake
                 self.run("down", t, foley::air(3.9 * q, 220.0, 1500.0, false, seed), 0.07, 0.0);
                 let low = swelling(Play::plain(f64::from(r), 3.6 * q, 0.7), 0.4, 0.8);
-                self.note("low", q16(t, self.grid.s16), low, 0.045);
+                self.note("low", q16(t, self.grid.s16), low, 0.036);
                 self.hit(
                     "match",
                     self.at(LIGHT.0) - 0.1,
@@ -638,17 +640,17 @@ impl<'a> Plan<'a> {
                     slur_from: Some(f64::from(r + 12)),
                     ..Play::plain(f64::from(r), 0.95 * q, 1.0)
                 };
-                self.note("out", self.at(OUT), high, 0.065);
-                self.note("out", self.at(OUT + 1.0), low, 0.075);
+                self.note("out", self.at(OUT), high, 0.05);
+                self.note("out", self.at(OUT + 1.0), low, 0.055);
                 // dark; a spark runs back up the wick, and it is all alight again
                 self.hit("spark", self.at(SPARK), foley::scratch(0.16, seed + 4), 0.1, 0.0);
                 self.hit("relight", self.at(RELIGHT), foley::whoomp(seed + 5), 0.2, 0.0);
                 for (j, m) in self.chord_up(self.at(RELIGHT), r + 24, 3)?.into_iter().enumerate() {
                     let at = self.at(RELIGHT) + 0.03 * j as f64;
-                    self.hit("relight", at, foley::silver(f64::from(m)), 0.06, self.pan * j as f64);
+                    self.hit("relight", at, foley::silver(f64::from(m)), 0.12, self.pan * j as f64);
                 }
                 let fire = foley::fire((DIES.1 - RELIGHT) * q, (DIES.1 - DIES.0) * q, seed + 6);
-                self.run("fire", self.at(RELIGHT), fire, 0.13, 0.0);
+                self.run("fire", self.at(RELIGHT), fire, 0.2, 0.0);
                 // the horn goes home, the cake sinks, the hole shuts
                 let r = self.triad(self.at(HOME))?[0];
                 let bye = swelling(Play::plain(f64::from(r), 1.7 * q, 0.6), 0.9, 0.4);
@@ -680,7 +682,7 @@ impl<'a> Plan<'a> {
                     accent: 0.6,
                     ..Play::plain(f64::from(r), 1.1 * self.grid.beat, 1.0)
                 };
-                self.blow("one fire", q16(t, self.grid.s16), swelling(high, 1.0, 0.45), 0.075);
+                self.blow("one fire", q16(t, self.grid.s16), swelling(high, 1.0, 0.45), 0.055);
                 if e.i(3) == 1 {
                     let at = t + (ROPES - FIRE) * self.q;
                     self.hit("ropes", at, synth::thud(0.16, 160.0, 62.0, seed + 2), 0.18, 0.0);
@@ -706,13 +708,13 @@ impl<'a> Plan<'a> {
                 "candle",
                 at,
                 foley::silver(f64::from(m + 24)),
-                0.05 + 0.03 * up,
+                0.1 + 0.05 * up,
                 self.pan,
             );
             if i % every == 0 {
                 let secs = (0.8 * gap * every as f64).min(0.12);
                 let play = Play::plain(f64::from((*m).min(TOP)), secs, 0.6 + 0.25 * up);
-                self.note("candle", at, play, 0.045);
+                self.note("candle", at, play, 0.04);
             }
         }
         Ok(())
@@ -741,10 +743,10 @@ impl<'a> Plan<'a> {
                 self.hit("thoom", t, synth::thud(0.5, 92.0, 38.0, seed), 0.34, 0.0);
                 self.hit("thoom", t, foley::glass(f64::from(fifth + 24), 0.9), 0.07, 0.0);
             }
-            "bog_pour" => self.run("sand", t, foley::sand(e.f(3).max(0.1), 0.35, 1.0, seed), 0.09, 0.0),
+            "bog_pour" => self.run("sand", t, foley::sand(e.f(3).max(0.1), 0.35, 1.0, seed), 0.14, 0.0),
             "bog_turn" => {
                 let secs = e.f(3).max(0.1);
-                self.run("turn", t, foley::creak(secs, 15.0, 24.0, 240.0, seed), 0.06, 0.0);
+                self.run("turn", t, foley::creak(secs, 15.0, 24.0, 240.0, seed), 0.1, 0.0);
                 self.run("turn", t, foley::air(secs, 140.0, 620.0, true, seed + 1), 0.07, 0.0);
             }
             "bog_cork" => {
@@ -760,11 +762,11 @@ impl<'a> Plan<'a> {
                     self.pan,
                 );
             }
-            "bog_tink" => self.alone("tink", t, foley::glass(f64::from(nearest(fifth, 93)), 0.5), 0.16),
+            "bog_tink" => self.alone("tink", t, foley::glass(f64::from(nearest(fifth, 93)), 0.5), 0.34),
             "bog_tap" => self.alone("tap", t, foley::glass(f64::from(nearest(third, 84)), 0.12), 0.035),
             "bog_tick" => self.alone("last grain", t, foley::wood(f64::from(r + 24)), 0.05),
             "bog_crack" => {
-                self.run("cracks", t, foley::cracks(e.f(3).max(0.1), 16, seed), 0.13, 0.0);
+                self.run("cracks", t, foley::cracks(e.f(3).max(0.1), 16, seed), 0.3, 0.0);
                 let secs = e.f(3).max(0.1);
                 self.run("cracks", t, foley::creak(secs, 20.0, 70.0, 420.0, seed), 0.07, 0.0);
             }
@@ -776,7 +778,7 @@ impl<'a> Plan<'a> {
                     accent: 0.6,
                     ..Play::plain(f64::from(r), 1.9 * beat, 1.0)
                 };
-                self.blow("root", q16(t, self.grid.s16), swelling(root, 1.0, 0.35), 0.08);
+                self.blow("root", q16(t, self.grid.s16), swelling(root, 1.0, 0.35), 0.05);
                 for (n, g) in KNELL {
                     let at = t + n * beat;
                     let [r, third, _] = self.triad(at)?;
@@ -795,18 +797,19 @@ impl<'a> Plan<'a> {
 
     /// The slow line that falls towards the root `r` and never gets there, slurred, held into the TINK.
     fn line(&mut self, r: i32) -> Played {
+        let ch = self.harmony.chord_at(self.t0);
+        let down = self.harmony.scale_notes(r + 1, r + 11, Some(ch)).map_err(bad)?;
+        let mut steps = LINE.iter().zip(down.iter().rev()).peekable();
         let mut from = None;
-        for (i, &(n, over)) in LINE.iter().enumerate() {
-            let t = self.at(n);
-            let m = f64::from(self.step(t, r + over)?);
-            let next = LINE.get(i + 1).map_or(19.8, |l| l.0);
+        while let Some((&q, &m)) = steps.next() {
+            let next = steps.peek().map(|(q, _)| **q);
             let play = Play {
                 slur_from: from,
-                tie: i + 1 < LINE.len(),
-                ..Play::plain(m, (next - n) * self.q, 0.55)
+                tie: next.is_some(),
+                ..Play::plain(f64::from(m), (next.unwrap_or(HELD) - q) * self.q, 0.55)
             };
-            self.note("line", t, play, 0.045);
-            from = Some(m);
+            self.note("line", self.at(q), play, 0.036);
+            from = Some(f64::from(m));
         }
         Ok(())
     }
@@ -870,7 +873,7 @@ impl BassOboeSound {
     }
 
     /// `play` on its reed, `rms` loud while the note is held: the built instrument under Composed, its own synth under
-    /// Classic (which has one way to play a slur or a swell: none).
+    /// Classic.
     fn reed(&self, ctx: &MusicCtx, play: &Play, rms: f64) -> Result<Vec<f64>, MusicError> {
         let play = Play {
             dur: round_nd(play.dur, 3),
@@ -878,22 +881,31 @@ impl BassOboeSound {
             ..play.clone()
         };
         let cap = round_nd(play.dur + 0.3, 2);
-        let level = Some((play.dur, rms));
         let pp = &ctx.cfg[self.k].pp;
-        if let Some(x) = crate::fighters::clarinet::sound::built_reed(ctx, pp, &play, cap, level)? {
-            return Ok(x.to_vec());
-        }
-        let art = match &play {
-            p if p.technique == Technique::Flutter => Art::FLUTTER,
-            p if p.bend.is_some() => Art::FALL,
-            p if p.accent > 0.0 => Art::ACCENT,
-            p if p.dur < 0.2 => Art::STACCATO,
-            _ => Art::LEGATO,
+        let mut x = match crate::fighters::clarinet::sound::built_reed(ctx, pp, &play, cap, None)? {
+            Some(x) => x.to_vec(),
+            None => {
+                let art = match &play {
+                    p if p.technique == Technique::Flutter => Art::FLUTTER,
+                    p if p.bend.is_some() => Art::FALL,
+                    p if p.accent > 0.0 => Art::ACCENT,
+                    p if p.dur < 0.2 => Art::STACCATO,
+                    _ => Art::LEGATO,
+                };
+                voice::note_48k(play.midi, play.dur, play.vel, &art)
+            }
         };
-        let x = voice::note_48k(play.midi, play.dur, play.vel, &art);
+        // a double reed gets brighter far more than louder: the player's breath does the rest of a swell
+        if let Some(s) = play.swell {
+            for (j, v) in x.iter_mut().enumerate() {
+                let u = (j as f64 / (s.over * SRF)).min(1.0);
+                *v *= (s.from + (s.to - s.from) * u) / s.from.max(s.to);
+            }
+        }
         let head = ((play.dur * SRF) as usize).clamp(1, x.len());
         let level = (x[..head].iter().map(|v| v * v).sum::<f64>() / head as f64).sqrt() + 1e-9;
-        Ok(x.iter().map(|v| v * rms / level).collect())
+        x.iter_mut().for_each(|v| *v *= rms / level);
+        Ok(x)
     }
 
     /// Puts `cues` into the mix.
@@ -1057,17 +1069,17 @@ impl Sound for BassOboeSound {
             for (j, n) in YEARS.iter().enumerate() {
                 let m = f64::from(r + 24);
                 let x = if j % 2 == 0 { foley::wood(m) } else { foley::silver(m) };
-                p.hit("years", p.at(*n), x, 0.1 + 0.015 * j as f64, 0.0);
+                p.hit("years", p.at(*n), x, 0.2 + 0.03 * j as f64, 0.0);
             }
             p.hit(
                 "last tick",
                 p.at(LAST_TICK),
                 foley::wood(f64::from(third + 24)),
-                0.12,
+                0.25,
                 0.0,
             );
             let ash = foley::sand((ASH.1 - ASH.0) * p.q, 1.0, 0.2, seed_at(t_ko));
-            p.hit("ash", p.at(ASH.0), ash, 0.05, 0.0);
+            p.hit("ash", p.at(ASH.0), ash, 0.09, 0.0);
             // the quarter chime: third, root, the step between them, and the fifth below
             let [r, third, fifth] = p.triad(tw)?;
             let gap = 2.0 * p.grid.s16;
@@ -1077,7 +1089,7 @@ impl Sound for BassOboeSound {
                 if t < t_solo - 0.5 * gap {
                     let last = j == 3;
                     let play = Play::plain(f64::from(m + 12), if last { 1.9 * gap } else { 0.95 * gap }, 0.85);
-                    p.note("chime", t, play, 0.16);
+                    p.note("chime", t, play, 0.1);
                     p.hit(
                         "chime",
                         t,
@@ -1112,5 +1124,294 @@ impl Sound for BassOboeSound {
             }
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bf_core::event::Value;
+    use bf_core::harmony::{chords_for, scale};
+
+    use super::*;
+
+    const LOOP: [&str; 8] = ["Dm", "Dm", "Gm", "Gm", "Bb7", "A7", "Dm", "A7"];
+    /// A quarter beat at 140.
+    const Q: f64 = 60.0 / 140.0 / 4.0;
+
+    /// A fight in D minor at 140.
+    fn harmony() -> (Harmony, Grid) {
+        let g = Grid::new(140.0);
+        let s = |x: &[&str]| x.iter().map(|c| c.to_string()).collect::<Vec<_>>();
+        let chords = chords_for(&s(&["Dm", "A7"]), &s(&LOOP), &s(&["Bb7", "A7"]), g.n_bars);
+        let h = Harmony::new(&g, "D", scale("harmonic minor").unwrap(), chords, Some(s(&LOOP)), 2).unwrap();
+        (h, g)
+    }
+
+    /// An event of the left fighter's: whole numbers in `rest` are whole numbers.
+    fn event(t: f64, kind: &str, rest: &[f64]) -> Event {
+        let mut fields = vec![Value::Int(0)];
+        fields.extend(rest.iter().map(|v| {
+            if v.fract() == 0.0 {
+                Value::Int(*v as i64)
+            } else {
+                Value::Float(*v)
+            }
+        }));
+        Event {
+            t,
+            kind: kind.to_string(),
+            fields,
+        }
+    }
+
+    fn plan(t_ko: f64, tune: &[(f64, f64)], events: &[Event]) -> Vec<Cue> {
+        let (h, g) = harmony();
+        let mine: Vec<&Event> = events.iter().take_while(|e| e.t <= t_ko + 0.01).collect();
+        Plan::new(&h, &g, t_ko, -0.15, tune.to_vec()).all(&mine).unwrap()
+    }
+
+    /// When `c` stops sounding.
+    fn end(c: &Cue) -> f64 {
+        let secs = match &c.make {
+            Make::Reed(p) => p.dur,
+            Make::Thing(x) => x.len() as f64 / SRF,
+        };
+        (c.t + secs).min(c.stop)
+    }
+
+    /// The reed's notes called `what`.
+    fn notes(cues: &[Cue], what: &str) -> Vec<i32> {
+        cues.iter()
+            .filter(|c| c.what == what)
+            .filter_map(|c| match &c.make {
+                Make::Reed(p) => Some(p.midi as i32),
+                Make::Thing(_) => None,
+            })
+            .collect()
+    }
+
+    fn works(t: f64) -> Vec<Event> {
+        let at = |q: f64| t + q * Q;
+        let mut x = vec![
+            event(t, "bow_start", &[1.0, 1.0, 0.1, 0.2, 0.3, 0.4, Q]),
+            event(at(4.0), "bow_clank", &[]),
+        ];
+        x.extend((1..=3).map(|n| event(at(4.0 + 2.0 * f64::from(n)), "bow_tooth", &[f64::from(n)])));
+        x.push(event(at(12.0), "bow_crunch", &[1.0]));
+        x.push(event(at(16.0), "bow_crunch", &[2.0]));
+        x.push(event(at(17.0), "bow_mesh", &[]));
+        x.push(event(at(23.6), "bow_shut", &[]));
+        x.push(event(at(24.0), "bow_end", &[0.0, 24.0]));
+        x
+    }
+
+    fn returns(t: f64, candles: f64) -> Vec<Event> {
+        let at = |q: f64| t + q * Q;
+        vec![
+            event(
+                t,
+                "bor_start",
+                &[0.1, 0.2, 1.0, 45.5, candles, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            ),
+            event(at(4.0), "bor_cake", &[1.0, 46.5]),
+            event(at(20.0), "bor_fire", &[1.0]),
+            event(at(28.0), "bor_end", &[0.0]),
+        ]
+    }
+
+    fn grain(t: f64) -> Vec<Event> {
+        let at = |q: f64| t + q * Q;
+        vec![
+            event(t, "bog_start", &[Q, 1.0, 0.1, 0.2, 0.3, 0.4, 1.0]),
+            event(at(4.0), "bog_meet", &[0.1, 0.2]),
+            event(at(4.6), "bog_pour", &[5.4 * Q]),
+            event(at(10.5), "bog_turn", &[5.5 * Q, 1.0]),
+            event(at(16.0), "bog_cork", &[0.1, 0.2]),
+            event(at(16.6), "bog_raise", &[3.4 * Q]),
+            event(at(20.0), "bog_tink", &[0.1, 0.2]),
+            event(at(21.2), "bog_finger", &[2.8 * Q]),
+            event(at(24.0), "bog_tap", &[]),
+            event(at(24.3), "bog_fall", &[3.7 * Q]),
+            event(at(28.0), "bog_tick", &[]),
+            event(at(28.1), "bog_crack", &[3.9 * Q]),
+            event(at(32.0), "bog_burst", &[0.1, 0.2, 1.0]),
+            event(at(33.2), "bog_free", &[]),
+            event(at(36.0), "bog_end", &[0.0, 36.0]),
+        ]
+    }
+
+    /// Every event of the clock and of the specials that is heard is heard when it happens (the finger and the falling
+    /// grain are silent; the broken teeth fall a moment after; a special's end is its last sound's).
+    #[test]
+    fn every_event_makes_its_sound_when_it_happens() {
+        let clock = [
+            event(5.0, "bo_open", &[1.5, 1.0, 1.0, 45.5]),
+            event(5.1, "bo_walk", &[0.1, 0.2, 0.3, 0.4, 0.1]),
+            event(5.2, "bo_hand", &[1.0, 0.1, 0.2, 0.26, 5.0]),
+            event(5.5, "bo_tick", &[1.0, 0.0, 1.5]),
+            event(5.6, "bo_touch", &[0.0, 1.0, 0.1, 0.2, 3.5]),
+            event(5.7, "bo_touch", &[1.0, 6.0, 0.1, 0.2, 3.5]),
+            event(5.8, "bo_pin", &[0.1, 0.2]),
+            event(5.9, "bo_turn", &[1.5]),
+            event(6.0, "bo_tick", &[2.0, 1.0, 1.5]),
+            event(6.5, "bo_shut", &[1.0, 1.5, 0.1, 0.2, 0.3, 0.4, 5.0, 1.0]),
+            event(6.6, "bo_taut", &[0.1, 0.2, 0.31, 0.3, 0.4]),
+            event(6.9, "bo_boink", &[0.1, 0.2, 0.3, 0.4]),
+            event(7.4, "bo_shut", &[0.0, 1.5, 0.1, 0.2, 0.3, 0.4, 0.0, 0.0]),
+            event(7.9, "bo_kcot", &[0.1, 0.2, 2.5]),
+            event(8.1, "bo_fold", &[0.0, 0.1, 1.5]),
+            event(8.2, "bo_age", &[60.0, 0.1, 0.2]),
+        ];
+        let torn = [
+            event(5.0, "bow_wind", &[0.43]),
+            event(5.5, "bow_start", &[1.0, 0.0, 0.1, 0.2, 0.3, 0.4, Q]),
+            event(6.0, "bow_free", &[2.0]),
+            event(6.1, "bow_end", &[1.0, 5.6]),
+        ];
+        let quiet = ["bow_mesh", "bow_end", "bog_finger", "bog_fall", "bog_end", "bor_end"];
+        for (events, all) in [
+            (clock.to_vec(), true),
+            (torn.to_vec(), true),
+            (works(6.0), false),
+            (returns(6.0, 6.0), false),
+            (grain(6.0), false),
+        ] {
+            let cues = plan(50.0, &[], &events);
+            for e in &events {
+                let heard = cues.iter().any(|c| (c.t - e.t).abs() < 1e-6);
+                assert!(
+                    heard || (!all && quiet.contains(&e.kind.as_str())),
+                    "{} at {}",
+                    e.kind,
+                    e.t
+                );
+            }
+            assert!(cues.iter().all(|c| c.gain > 0.0 && c.gain < 0.7), "too loud");
+        }
+    }
+
+    /// The hour hand's angle is TOCK's interval: the clap closes from a fifth to a step and lands on the root.
+    #[test]
+    fn the_hands_are_heard_closing() {
+        let tock = |angle: f64| {
+            let noon = 1.5;
+            let events = [
+                event(5.0, "bo_hand", &[1.0, 0.1, noon - angle.to_radians(), 0.04, 2.0]),
+                event(5.5, "bo_tick", &[2.0, 1.0, noon]),
+            ];
+            notes(&plan(50.0, &[], &events), "tock")[0]
+        };
+        let r = notes(&plan(50.0, &[], &[event(5.5, "bo_tick", &[1.0, 0.0, 1.5])]), "tick")[0];
+        assert_eq!([tock(55.0) - r, tock(40.0) - r], [7, 3]);
+        assert!((1..=2).contains(&(tock(28.0) - r)), "{}", tock(28.0) - r);
+        let shut = event(5.5, "bo_shut", &[1.0, 1.5, 0.1, 0.2, 0.3, 0.4, 5.0, 0.0]);
+        assert_eq!(notes(&plan(50.0, &[], &[shut]), "dong"), [r]);
+    }
+
+    /// While the written tune sounds, the clock strikes and the reed is the tune's.
+    #[test]
+    fn the_clock_leaves_the_reed_to_the_tune() {
+        let events = [event(5.5, "bo_tick", &[1.0, 0.0, 1.5])];
+        assert_eq!(plan(50.0, &[(5.4, 5.7)], &events).len(), 1);
+        assert_eq!(plan(50.0, &[(4.0, 5.3)], &events).len(), 2);
+    }
+
+    /// A special sounds from its start to its end: nothing but the silences it is written with is longer than half a beat.
+    #[test]
+    fn the_specials_sound_for_their_whole_length() {
+        for (events, secs, still) in [
+            (works(6.0), 23.6, (0.0, 0.0)),
+            (returns(6.0, 4.0), 27.2, (16.0, 17.0)),
+            (returns(6.0, 9.0), 27.2, (16.0, 17.0)),
+            (grain(6.0), 33.2, (20.0, 28.0)),
+        ] {
+            let cues = plan(50.0, &[], &events);
+            let mut q = 0.0;
+            while q < secs {
+                let t = 6.0 + q * Q;
+                let near = |c: &&Cue| c.t < t + 2.0 * Q && end(c) > t;
+                let hushed = q >= still.0 && q < still.1;
+                assert!(
+                    hushed || cues.iter().any(|c| near(&c)),
+                    "{} is silent at {q}",
+                    events[0].kind
+                );
+                q += 0.5;
+            }
+        }
+    }
+
+    /// Whatever the K.O. or a break falls into, nothing starts after it and every loop and held note ends with it.
+    #[test]
+    fn the_ko_and_a_break_end_every_loop() {
+        for (events, secs) in [(works(6.0), 24.0), (returns(6.0, 9.0), 28.0), (grain(6.0), 36.0)] {
+            let mut q = 0.3;
+            while q < secs {
+                let t = 6.0 + q * Q;
+                let cues = plan(t, &[], &events);
+                assert!(cues.iter().all(|c| c.t <= t + 1e-6), "a sound after the K.O. at {q}");
+                let kind = events[0].kind.get(..3).unwrap();
+                let mut cut: Vec<Event> = events.iter().filter(|e| e.t < t).cloned().collect();
+                cut.push(event(t, &format!("{kind}_end"), &[1.0, q]));
+                let broken = plan(50.0, &[], &cut);
+                assert!(broken.iter().all(|c| c.t <= t + 1e-6), "a sound after the break at {q}");
+                for c in cues.iter().chain(&broken).filter(|c| c.stop == f64::INFINITY) {
+                    // what may ring on is struck, or the note of a blow
+                    assert!(end(c) - c.t < 1.7, "{} goes on for {}", c.what, end(c) - c.t);
+                }
+                q += 1.7;
+            }
+        }
+    }
+
+    /// THE LAST GRAIN's line falls all the way and never plays the root; the burst does.
+    #[test]
+    fn the_line_never_reaches_the_root_and_the_burst_does() {
+        for bar in 2..12 {
+            let (h, g) = harmony();
+            let t = g.bar_t(f64::from(bar));
+            let r = h.root_above(h.chord_at(t), LOW).unwrap();
+            let cues = plan(50.0, &[], &grain(t));
+            let line = notes(&cues, "line");
+            assert_eq!(line.len(), LINE.len());
+            assert!(
+                line.windows(2).all(|w| w[1] < w[0]) && line[5] > r,
+                "bar {bar}: {line:?} over {r}"
+            );
+            assert_eq!(notes(&cues, "root").len(), 1);
+        }
+    }
+
+    /// The candles climb the chord one by one, as many of them as there are, within the instrument's range.
+    #[test]
+    fn the_candles_climb() {
+        for n in 4..=9 {
+            let cues = plan(50.0, &[], &returns(6.0, f64::from(n)));
+            let lit = cues.iter().filter(|c| c.what == "candle" && c.out == Out::Fx).count();
+            assert_eq!(lit, n as usize);
+            let up = notes(&cues, "candle");
+            assert!(
+                up.windows(2).all(|w| w[1] > w[0]) && up.iter().all(|m| (LOW..=TOP).contains(m)),
+                "{up:?}"
+            );
+        }
+    }
+
+    /// From the TINK until the glass cracks everything else is gone, and comes back at once.
+    #[test]
+    fn the_last_grain_falls_in_silence() {
+        let events = grain(6.0);
+        let mine: Vec<&Event> = events.iter().collect();
+        let quiet = silences(&mine, 50.0);
+        assert_eq!(quiet, [(6.0 + 20.0 * Q, 6.0 + 28.1 * Q)]);
+        assert_eq!(silences(&mine[..7], 9.0), [(6.0 + 20.0 * Q, 9.0)]);
+        let (a, z) = quiet[0];
+        assert_eq!([hush(a - 0.01, quiet[0]), hush(z, quiet[0])], [1.0, 1.0]);
+        assert_eq!([hush(a + 0.05, quiet[0]), hush(z - 0.05, quiet[0])], [0.0, 0.0]);
+        let alone: Vec<&str> = (plan(50.0, &[], &events).iter())
+            .filter(|c| c.out == Out::Alone)
+            .map(|c| c.what)
+            .collect();
+        assert_eq!(alone, ["tink", "tap", "last grain"]);
     }
 }

@@ -203,7 +203,7 @@ pub fn rip(secs: f64, seed: u64) -> Vec<f64> {
 /// Sand running for `secs`: its grains, not a hiss, from `g0` to `g1` as loud.
 pub fn sand(secs: f64, g0: f64, g1: f64, seed: u64) -> Vec<f64> {
     let n = len(secs);
-    let fine = synth::bp(&synth::noise(seed, n), 1500.0, 4200.0, 2);
+    let fine = synth::bp(&synth::noise(seed, n), 1400.0, 4000.0, 4);
     // the grains come in little rushes: the noise's own size, slowed down to some 30 a second
     let rough: Vec<f64> = synth::noise(seed + 1, n).iter().map(|v| v.abs()).collect();
     let rush = full(synth::lp(&rough, 28.0, 2));
@@ -250,7 +250,7 @@ pub fn whoomp(seed: u64) -> Vec<f64> {
 /// A match drawn over a box: a scrape that flares and is gone.
 pub fn scratch(secs: f64, seed: u64) -> Vec<f64> {
     let n = len(secs);
-    let x = synth::bp(&synth::noise(seed, n), 1300.0, 3800.0, 2);
+    let x = synth::bp(&synth::noise(seed, n), 1300.0, 3600.0, 4);
     let grit = dice(seed + 1, n / 96 + 1);
     full(
         x.iter()
