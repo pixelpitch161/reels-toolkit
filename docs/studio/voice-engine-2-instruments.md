@@ -834,6 +834,97 @@ than its length says and a note cut short the whole note cut, repeats.
 Nothing recorded ships. The bars are built from the literature's numbers (Rossing; Fletcher and Rossing; Bork;
 Chaigne and Doutaut).
 
+## The vibraphone (fighter VIBRAPHONE)
+
+The 51st fighter's instrument, a three-octave concert vibraphone (F3 to F6), built on December 22, 2026 from how it
+works, without a listening round (for Aedan to judge by ear, as the voice was). It is the struck-body engine's second
+bar instrument (`bf-sound/src/voice/engine2/struck.rs`, `BarParts::VB1`): the marimba's bar, mallet, tube and bow with
+other numbers, and what only a vibraphone has (`VibesParts`): the motor, the pedal, the dragged bend, the harmonic.
+The marimba has none of these and is the same to the bit as before.
+
+### Working parts
+
+- **The bar.** Aluminium, its underside arched so that its first three ways of bending stand at 1 : 4 : 10 of the
+  note. Metal loses very little inside itself, so a bar hung at its still points rings for many seconds. Two papers
+  give numbers: a suspended aluminium bar at 168.7 Hz lost 0.0426% a cycle [2] (about 15 s to 60 dB down, worked out
+  from it), and a vibraphone's C4 and E4 fell as far in about 6 and 8 s (worked out from the decay rates in [1]). [1]
+  also puts the second way at 4 times the note, more than 10 dB under it on a single stroke.
+- **The mallet.** Cord or yarn wound on a rubber core: a soft, round start with no wood in it, so no knock.
+- **The tube.** A quarter-wave tube closed at the bottom under every bar, tuned to the note. It takes the bar's energy
+  and gives it to the air.
+- **The motor.** A disc on a shaft through the mouth of every tube; one motor turns them all. As the discs shut the
+  tubes and open them the note comes and goes in waves. It is a wave of loudness and colour, not of pitch: only the
+  fundamental goes through the tube, so the overtones ring on straight over it.
+- **The pedal.** A long felt bar presses on the ends of all the bars; the pedal lifts it off. Up, a note stops as it
+  is let go, down, everything rings.
+- **The hands.** Four mallets, two in each hand. A mallet head laid on a ringing bar stops it; one pressed into the
+  bar as it strikes is a dead stroke; a hard one pressed at the bar's still point and dragged towards its middle makes
+  the bar sink up to a half step (it can only sink: an upward bend is a bent bar let back up). A bass bow drawn across
+  the bar's end makes it sing. A finger on the bar's middle leaves only the way that stands still there: the harmonic,
+  two octaves up.
+
+### How it is played
+
+Every technique, as the engine plays it (asked for as in `voice-engine-2-playing.md`, "The vibraphone's techniques"):
+strength and accents, soft, medium and hard mallets, where the bar is struck, the motor at any speed and depth or
+standing still, the pedal down, up, half way and lifted at a moment, dead strokes, a mallet or a hand stopping the
+bar, the bend, the scoop, rolls, flams, drags, the bow, the harmonic, the shaft's click. Chords are notes at once, all
+on one motor.
+
+The fighter's own part under Composed (`composer2/idiom/struck.rs`): cool at first, the motor slow (3.6 waves a
+second), the long notes and the chords under the other's tune ringing, soft mallets every other phrase; then rolled
+chords, a phrase's last note sinking a half step and the motor at its own speed; by the K.O. hard mallets, octaves,
+dead strokes for the short notes and a quicker motor (6). A heavy hit is four hard mallets at once. Its moves play the
+bars by themselves (`fighters/vibraphone/bars.rs`).
+
+### The built engine (Vb1)
+
+- **The ring** (to 60 dB under its start, the motor off, the pedal down): 12.2 s at F3, 9.4 at C4, 6.7 at A4, 6.0 at
+  C5, 3.8 at C6, 3.2 at F6. The second way rings about a quarter as long (3.1 to 0.8 s), the third a tenth. Every bar
+  is within 1.3 cents. A note is worked out for at most 12 s.
+- **The tone** at a medium stroke, 30 ms in: the second way 9 dB under the note at F3, 12 at C4, 17 at C5, 34 at C6;
+  the third 28 dB under at F3 and 37 at C4, none to speak of from A4 up. Soft mallets take 5 (F3) to 23 dB (C6) off
+  the second way, hard ones add 1 to 8. The start takes 12 ms at F3 and 2 to 3 ms on the top bars.
+- **The level** over the first 0.3 s stays within 1.4 dB from F3 to F6.
+- **The motor** by itself: 4.6 waves a second, 3.5 dB deep at the bottom to 4.6 at the top. Asked for 25 cents, the
+  discs shut the tubes at every wave: 7.6 to 9.8 dB. The overtones move under 0.1 dB, and the pitch is pulled by at
+  most 1.5 cents. Every stroke starts just before the tubes are full open, so that the strike itself is full; a
+  chord's notes wave together.
+- **The pedal's felt** takes the note 40 dB down in 0.18 s at F3, 0.12 at C5, 0.09 at F6; a mallet laid on the bar
+  takes 0.12 to 0.06 s. A half pedal lies between the felt and the free bar.
+- **The bend** follows the asked curve down to exactly a half step and stops there, however far it is asked. The
+  dragging mallet takes the overtones away within a tenth to a quarter of a second, and the note fades faster under it
+  (at C4 some 5 dB lower than the free bar 0.6 s after the drag begins, 10 dB after 1.5 s).
+- **The bow** is heard (20 dB under its full tone) after 0.18 to 0.37 s and within 6 dB of it after 0.3 to 0.48 s. It
+  sings nearly the note alone, a few cents flat on the lowest bars (6 at F3, 3 at C4), as a pressed bow does, and
+  rings on when the bow leaves the bar.
+- **A roll** keeps within about 2 dB either way: a mallet that lands on the ringing bar hushes it a little first.
+  (Without that, each stroke met the ringing bar at a chance point of its swing, and a roll came and went by 15 dB.)
+- Left aside, as on the marimba: `slur_from`, `tie`, `sostenuto`, `soft`, `expression`.
+
+Its checks in `struck.rs`: in tune, the ring against the marimba's, the levels across the range, the motor's rate and
+depth, its overtone and its pitch, one motor under every bar, the pedal down, up, lifted and half way, every way of
+stopping the bar, the bend's reach and its darkening, the bow's start, swell and ring, the harmonic, even rolls,
+mallets and spots, no click and nothing folded over at any stop, bend, wave or cut (over 15 kHz the sound stays more
+than 85 dB under its peak from 0.2 s on). `engine2_built.rs` checks the fighter's own.
+
+Left for a listening round: how deep and how fast the motor turns by itself, how long the bars ring, and how hard the
+medium mallets are.
+
+### Sources
+
+1. "Discussions of sound characteristics of vibraphone by different playing techniques" (National Pingtung University
+   of Science and Technology, ICSV),
+   <https://val.npust.edu.tw/wp-content/uploads/2021/11/259-ICSV-Discussions-of-Sound-Characteristics-of-Vibraphone-by-Different-Playing-Techniques.pdf>.
+2. A study of a bar and its resonator tube (Acústica 2022, Elche, ID-187): the damping of a suspended aluminium bar
+   and of its tube, <https://www.sea-acustica.es/archivo/congresos/Elche22/ID-187.pdf>.
+
+No measurement of a motor's depth in dB was found: how deep it waves is a choice inside what the tube can give.
+
+### Licences
+
+Nothing recorded ships.
+
 ## The voice (fighter VOICE)
 
 A singer, built for the 50th fighter (2026-12-18) from how a voice works, without a listening round (for Aedan to

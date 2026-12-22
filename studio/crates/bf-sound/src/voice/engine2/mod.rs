@@ -13,7 +13,7 @@
 //! - [`brass`] (with its players' ears, [`brass_tune`]): brass, the trumpet, the cornet, the flugelhorn, the horn,
 //!   the mellophone, the trombone, the euphonium, the tuba and the sousaphone.
 //! - [`flute`]: flutes, the flute and the piccolo.
-//! - [`struck`]: struck bodies, the marimba.
+//! - [`struck`]: struck bodies, the marimba and the vibraphone (its motor, its pedal, its dragged mallet).
 //! - [`sung`]: the voice, the VOICE.
 //! - [`synth_drums`]: today's drums (the snare drum, the bass drum, the kit, the timpani) as the app has them, with
 //!   every technique built on that sound, for a note asked any way other than plain.
