@@ -431,7 +431,7 @@ impl PictureCtx {
                 st.sx = Some(sx);
                 st.sy = Some(sy);
             }
-            if t >= self.t_ko && k == self.lose {
+            if t >= self.t_ko && k == self.lose && !self.looks[self.win].takes_ko() {
                 st.glow = 1.0;
                 st.glow_np = false;
             }

@@ -1,6 +1,8 @@
 //! What one part of the BASS OBOE's look (the clock's hands, the enemy's age, a special) may do. Each part reads its
 //! own events in [`Part::read`] and answers what it needs; the look calls every part in one fixed order.
 
+use std::sync::Arc;
+
 use bf_core::event::Event;
 use bf_picture::camera::V3;
 use bf_picture::img::Img;
@@ -8,6 +10,8 @@ use bf_picture::look::{CanvasCtx, FrameCtx};
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
+
+use super::dust::Dust;
 
 /// What a part does to a ball at a moment: how high it is over the canvas, its squash about its foot (across and up
 /// the screen, 1 is none), how far toward the camera it is drawn, whether it is out of sight.
@@ -32,6 +36,16 @@ impl Default for Pose {
     }
 }
 
+/// Something round the enemy stands on: its middle, how high its flat top is and how far out that goes, and how far out
+/// its foot is. The beard lies on it and hangs over its side.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Mound {
+    pub at: [f64; 2],
+    pub high: f64,
+    pub top: f64,
+    pub foot: f64,
+}
+
 /// What a part does to the enemy's beard at a moment. Points are `[x, z, y]`: the ring's own two axes and the height.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Tug {
@@ -43,8 +57,16 @@ pub(super) struct Tug {
     pub wind: V3,
     /// What it lies on is this high (0 the canvas).
     pub floor: f64,
+    /// ... or it lies on this.
+    pub mound: Option<Mound>,
     /// How much of its length is left (torn, burnt).
     pub length: f64,
+    /// How torn its ends are (0 to 1), how much of its length is burnt at the tips (0 to 1), how big the flames on them
+    /// are (0 none, 1 a candle's), and how full of sand it is (0 to 1).
+    pub torn: f64,
+    pub burnt: f64,
+    pub alight: f64,
+    pub sandy: f64,
 }
 
 impl Default for Tug {
@@ -54,8 +76,42 @@ impl Default for Tug {
             taut: 0.0,
             wind: [0.0; 3],
             floor: 0.0,
+            mound: None,
             length: 1.0,
+            torn: 0.0,
+            burnt: 0.0,
+            alight: 0.0,
+            sandy: 0.0,
         }
+    }
+}
+
+impl Tug {
+    /// Both at once: the first pin, the straighter pull, both winds, the higher floor, the shorter beard, the worse of
+    /// everything done to it.
+    pub fn and(self, o: Tug) -> Tug {
+        Tug {
+            pin: self.pin.or(o.pin),
+            taut: self.taut.max(o.taut),
+            wind: std::array::from_fn(|i| self.wind[i] + o.wind[i]),
+            floor: self.floor.max(o.floor),
+            mound: self.mound.or(o.mound),
+            length: self.length.min(o.length),
+            torn: self.torn.max(o.torn),
+            burnt: self.burnt.max(o.burnt),
+            alight: self.alight.max(o.alight),
+            sandy: self.sandy.max(o.sandy),
+        }
+    }
+
+    /// How high what it lies on is at `x`, `z`.
+    pub fn ground(&self, x: f64, z: f64) -> f64 {
+        let on = self.mound.map_or(0.0, |m| {
+            let d = [x - m.at[0], z - m.at[1]];
+            let far = (d[0] * d[0] + d[1] * d[1]).sqrt();
+            m.high * (1.0 - ((far - m.top) / (m.foot - m.top)).clamp(0.0, 1.0))
+        });
+        self.floor.max(on)
     }
 }
 
@@ -79,6 +135,18 @@ pub(super) trait Part: Send + Sync {
         false
     }
     fn foe_end(&self, p: &PictureCtx, st: &mut BallState, t: f64) {}
+    /// The winner's own picture state after the bell (the ring has it glide to its middle, then home).
+    fn own_end(&self, p: &PictureCtx, st: &mut BallState, t: f64) {}
+    /// Whether what it draws on the canvas, among the balls and over the ring is still drawn at `t` after the bell.
+    fn lasts(&self, t: f64) -> bool {
+        false
+    }
+    /// What it does to the enemy's glass at `t` (the glass's colour, then the rim's), and what it draws on that glass
+    /// before the rim: the ball is at `s` on the screen, `r` pixels big.
+    fn glass(&self, t: f64, glass: V3, rim: V3) -> (V3, V3) {
+        (glass, rim)
+    }
+    fn on_glass(&self, t: f64, arr: &mut Img<f32>, s: (f64, f64), r: f64) {}
     /// What it does to the enemy's beard at `t`.
     fn beard(&self, t: f64) -> Option<Tug> {
         None
@@ -92,6 +160,12 @@ pub(super) trait Part: Send + Sync {
     fn hides_foe_hp(&self, t: f64) -> bool {
         false
     }
+    /// When it takes all the sand that lies on the canvas (the sand is gone from there on), and the fight's sand once it
+    /// is laid ([`super::dust::Dust::heaps`] says where it lies).
+    fn takes_dust(&self) -> Vec<f64> {
+        Vec::new()
+    }
+    fn dusted(&mut self, dust: &Arc<Dust>) {}
     /// How dark the room is at `t`: 1 as it is, 0 black (the specials dim the lights; drawn by the look).
     fn room(&self, t: f64) -> f64 {
         1.0

@@ -79,6 +79,20 @@ impl BassOboeLook {
         [&self.age, &self.closing, &self.works, &self.returns, &self.grain]
     }
 
+    /// The parts that are drawn in a frame, each with its number: all of them in the fight, after it the ones that last.
+    fn drawn(&self, p: &PictureCtx, t: f64, in_fight: bool) -> impl Iterator<Item = (usize, &dyn Part)> {
+        let after = t >= p.t_ko;
+        self.parts()
+            .into_iter()
+            .enumerate()
+            .filter(move |(_, q)| in_fight || (after && q.lasts(t)))
+    }
+
+    /// The enemy's glass and rim at `t`, from what they are without us.
+    fn on_enemy(&self, t: f64, glass: V3, rim: V3) -> (V3, V3) {
+        self.parts().iter().fold((glass, rim), |(g, r), q| q.glass(t, g, r))
+    }
+
     /// How dark the room is at `t`: 1 as it is, 0 black.
     fn room(&self, t: f64) -> f64 {
         self.parts().iter().map(|q| q.room(t)).fold(1.0, f64::min)
@@ -119,16 +133,55 @@ impl Look for BassOboeLook {
         self.grain.read(p, k);
         // the enemy's age last: its beard follows what the others do to the enemy
         self.age.read(p, k);
+        self.age
+            .follow(p, &[&self.closing, &self.works, &self.returns, &self.grain]);
+        let dust = self.age.dust();
+        self.works.dusted(dust);
+        self.returns.dusted(dust);
+        self.grain.dusted(dust);
     }
 
-    fn ball_tint(&self, _p: &PictureCtx, kk: usize, _st: &BallState, _t: f64, col: V3) -> V3 {
-        if kk == self.k { RIM } else { col }
+    fn ball(&self, _p: &PictureCtx, kk: usize, _st: &BallState, t: f64, glass: V3, roll: f64) -> (V3, f64) {
+        if kk == self.k {
+            return (glass, roll);
+        }
+        let (glass, _) = self.on_enemy(t, glass, glass);
+        (glass, roll)
+    }
+
+    fn ball_tint(&self, _p: &PictureCtx, kk: usize, _st: &BallState, t: f64, col: V3) -> V3 {
+        if kk == self.k {
+            return RIM;
+        }
+        self.on_enemy(t, col, col).1
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn ball_after_sprite(
+        &self,
+        _p: &PictureCtx,
+        kk: usize,
+        _st: &BallState,
+        t: f64,
+        arr: &mut Img<f32>,
+        s: (f64, f64),
+        rp: f64,
+    ) {
+        if kk != self.k {
+            for q in self.parts() {
+                q.on_glass(t, arr, s, rp);
+            }
+        }
     }
 
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
-        if phase == Phase::Tail && kk != self.k {
+        if phase == Phase::Tail {
             for q in self.parts() {
-                q.foe_end(p, st, t);
+                if kk == self.k {
+                    q.own_end(p, st, t);
+                } else {
+                    q.foe_end(p, st, t);
+                }
             }
         }
         if phase != Phase::Fight {
@@ -255,18 +308,15 @@ impl Look for BassOboeLook {
             if room < 1.0 {
                 dim_hall(f.cam, arr, room);
             }
-            for q in self.parts() {
-                q.floor(p, f, arr);
-            }
+        }
+        for (_, q) in self.drawn(p, f.t, f.in_fight) {
+            q.floor(p, f, arr);
         }
     }
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
-        if !f.in_fight {
-            return Vec::new();
-        }
         let mut out: Vec<(f64, Payload)> = Vec::new();
-        for (part, q) in self.parts().iter().enumerate() {
+        for (part, q) in self.drawn(p, f.t, f.in_fight) {
             for (depth, which) in q.items(p, f) {
                 out.push((depth, Box::new(Item { part, which })));
             }
@@ -281,10 +331,8 @@ impl Look for BassOboeLook {
     }
 
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, arr: &mut Img<f32>, depth: &mut Img<f32>) {
-        if f.in_fight {
-            for q in self.parts() {
-                q.over(p, f, fr, arr, depth);
-            }
+        for (_, q) in self.drawn(p, f.t, f.in_fight) {
+            q.over(p, f, fr, arr, depth);
         }
     }
 

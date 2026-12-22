@@ -6,8 +6,9 @@
 //!
 //! `look.rs` is its `Look`: it hands every hook to the parts, which each read the fight's events and draw one thing
 //! ([`part::Part`]): `clock.rs` the instrument itself, whole or taken apart into a clock's two hands (the parts draw it
-//! through this file); `closing.rs` the standard attack, `dial.rs` its clock face on the canvas; `age.rs` the enemy's age: its beard, its glass, the dust and
-//! its end at a hundred; `works.rs`, `returns.rs` and `grain.rs` the specials; `kit.rs` what they share.
+//! through this file); `closing.rs` the standard attack, `dial.rs` its clock face on the canvas; `age.rs` the enemy's age and its glass, `beard.rs` its beard,
+//! `dust.rs` the sand every hit knocks out of it, `ash.rs` its end at a hundred, `cel.rs` the tools they are drawn with;
+//! `works.rs`, `returns.rs` and `grain.rs` the specials; `kit.rs` what they share.
 //!
 //! `sound.rs` is its part, `voice.rs` its instrument, `card.rs` its card, `personality.rs` its musical personality.
 
@@ -19,10 +20,14 @@ use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
 mod age;
+mod ash;
+mod beard;
 pub mod card;
+mod cel;
 mod clock;
 mod closing;
 mod dial;
+mod dust;
 mod grain;
 mod kit;
 pub mod look;
@@ -30,6 +35,9 @@ mod part;
 pub mod personality;
 mod returns;
 pub mod sound;
+#[path = "../horn/vfx.rs"]
+#[allow(dead_code, clippy::duplicate_mod)]
+mod vfx;
 pub mod voice;
 mod works;
 

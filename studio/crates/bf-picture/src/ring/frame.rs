@@ -472,7 +472,7 @@ impl Picture {
             }
         }
         let pk = p.p_ko[p.lose];
-        if p.t_ko <= t && t < p.t_hs + 0.25 {
+        if p.t_ko <= t && t < p.t_hs + 0.25 && !p.looks[p.win].takes_ko() {
             let s = cam.wp(&[scene::to_world(pk[0], pk[1], R)])[0];
             let k = 0.9 * (1.0 - ss(p.t_ko, p.t_hs + 0.25, t));
             glow(&mut fr, s, 46.0, [255.0, 240.0, 220.0], k);
