@@ -29,9 +29,10 @@
 use bf_core::dmath;
 use bf_core::event::Value;
 
-use super::{clamp, tells, unit};
+use super::{clamp, tells, unit, voice};
 use crate::fight::{Fight, radius, rewinding, stunned};
 use crate::geom::{self, V2};
+use crate::kinds::{drill, tiptoe, walk};
 use crate::roster::{AbilityCfg, AbilityKind};
 
 pub mod amber;
@@ -75,6 +76,11 @@ const FLICK: f64 = 0.62;
 /// The spin, beats after the bite: when the tail lands, when it has come all the way round.
 const SWAT: f64 = 1.0;
 const ROUND: f64 = 1.85;
+/// How differently it does the same thing twice: a throw's way (radians either side), how far off the spot it means to
+/// stand on a stride lands (units), the shortest a stride is of its full length.
+const WILD: f64 = 0.35;
+const SWAY: f64 = 0.45;
+const SHORT: f64 = 0.82;
 /// How fast it goes after an enemy its tail would not reach, while it spins (units a second).
 const HIPS: f64 = 2.6;
 /// A bite that misses an enemy this near that has slipped behind it: the tail comes round for them this soon.
@@ -252,6 +258,8 @@ pub struct State {
     meteor: Option<meteor::Meteor>,
     /// When its last special ended.
     t_done: f64,
+    /// Whether it has slung its amber yet.
+    drooled: bool,
 }
 
 pub(super) fn fv(x: f64) -> Value {
@@ -326,6 +334,11 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
             if f.t < s.t_done + APART * f.rules.beat {
                 return true;
             }
+            // the amber's turn: the next egg waits until it has been seen once
+            let turn = f.balls[k].level >= 3 && !s.drooled;
+            if turn && matches!(ab.kind, AbilityKind::Hatchling) {
+                return true;
+            }
             true
         }
         _ => return false,
@@ -342,15 +355,15 @@ fn stopped(f: &Fight, k: usize) -> bool {
     b.held || b.grabbed || b.pinned || b.smashed > 0.0 || rewinding(f, k)
 }
 
-/// Whether nothing holds or drives fighter `o`: its teeth can hold it.
+/// Whether nothing holds or drives fighter `o`: its teeth can hold it. One that hops or walks on feet of its own can be
+/// plucked out of its step ([`pluck`]).
 fn free(f: &Fight, o: usize) -> bool {
     let b = &f.balls[o];
+    let feet = b.air || b.walking || b.walker;
     !(b.held
         || b.grabbed
         || b.pinned
-        || b.air
-        || b.walking
-        || b.walker
+        || feet && !steps(f, o)
         || b.smashed > 0.0
         || b.shadow > 0.0
         || b.anc.is_some()
@@ -360,9 +373,30 @@ fn free(f: &Fight, o: usize) -> bool {
         || rewinding(f, o))
 }
 
+/// Whether fighter `o` gets about by hops or steps (BASSOON, CONTRABASS, SOUSAPHONE, VOICE) and is on nothing bigger.
+fn steps(f: &Fight, o: usize) -> bool {
+    (tiptoe::is(f, o) || walk::is(f, o) || drill::is(f, o) || voice::on(f, o)) && f.stampede.stamp[o].is_none()
+}
+
+/// Takes fighter `o` out of the hop or the step it is in, so that it stays where it is put.
+fn pluck(f: &mut Fight, o: usize) {
+    if !steps(f, o) || !(f.balls[o].air || f.balls[o].walking) {
+        return;
+    }
+    f.tiptoe.hop[o] = None;
+    f.walk.wstep[o] = None;
+    let b = &mut f.balls[o];
+    b.air = false;
+    b.walking = false;
+    if b.march.take().is_some() {
+        f.ev("drill_off", o as i64, vec![]);
+    }
+}
+
 /// Holds the enemy at `p` for this step, dazed.
 fn keep(f: &mut Fight, o: usize, p: V2) {
     let p = inside(f, p, radius(f, o));
+    pluck(f, o);
     let b = &mut f.balls[o];
     b.p = p;
     b.boost = 0.0;
@@ -372,8 +406,11 @@ fn keep(f: &mut Fight, o: usize, p: V2) {
 /// Sends fighter `o` flying along `way` with knock `kk`: at once, whatever way it was going.
 fn fling(f: &mut Fight, o: usize, way: V2, kk: f64) {
     let v = f.rules.v;
+    // no two throws are quite alike
+    let way = dirv(ang(way) + f.rng.uniform(-WILD, WILD));
     if free(f, o) {
-        f.balls[o].v = geom::scale(unit(way), v);
+        pluck(f, o);
+        f.balls[o].v = geom::scale(way, v);
         f.balls[o].stun = 0.0;
     }
     f.knock(o, way, kk);
@@ -591,7 +628,11 @@ fn stride(f: &mut Fight, k: usize, n: i64, long: f64, winds: bool) {
     let o = 1 - k;
     let (t, t1) = (f.t, when(f, k, n as f64));
     let me = f.balls[k].p;
+    // no two strides are quite alike: where it means to stand, and how far a foot goes
+    let (off, turn) = (f.rng.uniform(0.0, SWAY), f.rng.uniform(0.0, dmath::TAU));
+    let long = long * f.rng.uniform(SHORT, 1.0);
     let foe = guess(f, o, t1 - t + if winds { f.rules.beat } else { 0.0 });
+    let foe = geom::add(foe, geom::scale(dirv(turn), off));
     // beside the enemy on the screen, on whichever side is nearer and has the room
     let mut best = (f64::MAX, me);
     for side in [1.0, -1.0] {

@@ -15,7 +15,7 @@
 //! y, when), `sx_scoop` (from x, y, to x, y, when), `sx_burst` (x, y, 1 with the enemy in it), `sx_unstuck` (broken off).
 //! Hits: `amber`, `whack`, `crack`, `burst`, `lump`.
 
-use super::{ROOT, TUNE, U, ang, between, face, fling, free, fv, guess, inside, iv, tells, unit};
+use super::{ROOT, TUNE, U, ang, between, face, fling, free, fv, guess, inside, iv, pluck, tells, unit};
 use crate::fight::{Fight, radius, stunned};
 use crate::geom::{self, V2};
 
@@ -93,6 +93,7 @@ pub fn start(f: &mut Fight, k: usize) {
     super::stop(f, k);
     let (t, beat) = (f.t, f.rules.beat);
     let me = f.balls[k].p;
+    f.brain.sarrus[k].drooled = true;
     f.brain.sarrus[k].amber = Some(Amber {
         t0: t,
         stage: Stage::Sling,
@@ -111,11 +112,23 @@ pub fn start(f: &mut Fight, k: usize) {
 
 /// The enemy in the block goes where the block goes.
 fn hold(f: &mut Fight, o: usize, at: V2) {
+    pluck(f, o);
+    quiet(f, o);
     let b = &mut f.balls[o];
     b.held = true;
     b.p = at;
     b.boost = 0.0;
     b.stun = b.stun.max(DAZE);
+}
+
+/// Stuck in the block, a TUBA swallows nobody and a CELLO takes nobody in its arms.
+fn quiet(f: &mut Fight, o: usize) {
+    if f.swallow.sw[o].as_ref().is_some_and(|s| !s.caught) {
+        f.swallow.sw[o] = None;
+    }
+    if !f.balls[o].grabbed {
+        f.grapple.gr[o] = None;
+    }
 }
 
 fn let_go(f: &mut Fight, o: usize, way: V2) {
@@ -172,6 +185,11 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
     let x = (t - s.t0) / beat + 1e-9;
     // something took hold of the T. rex, or the enemy went out of the block some other way
     let gone = s.caught && (f.balls[o].grabbed || f.balls[o].pinned || f.balls[o].smashed > 0.0);
+    if s.caught {
+        // whoever sits in the block cannot daze it by bumping into it
+        f.balls[k].stun = 0.0;
+        quiet(f, o);
+    }
     if super::stopped(f, k) || stunned(f, k) || gone {
         if s.caught {
             let_go(f, o, s.way);

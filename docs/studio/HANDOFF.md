@@ -866,7 +866,7 @@ form; everything it does is its brain file. Boxing only.
   it is frail, every hit on it counting 1.4 times (`FRAIL`). `ballfight pairs --only SARRUSOPHONE --dmg 0.45 --seeds 12`:
   59%, none without a K.O., the K.O. at 34 s on average. About a dozen fighters beat it every time, ALTO SAX, BASS DRUM,
   CLARINET, CONTRA-ALTO CLARINET and TROMBONE among them.
-- **The Classic sound lock** gained SARRUSOPHONE v PIANO (the list wraps round to its first name).
+- **The Classic sound lock** gained CIMBASSO v SARRUSOPHONE (the Cimbasso's partner moved from the PIANO to it).
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
 
