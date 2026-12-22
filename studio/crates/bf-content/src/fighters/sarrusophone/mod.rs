@@ -14,9 +14,12 @@ use bf_picture::look::Look;
 use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
+mod canvas;
 pub mod card;
 pub mod look;
 pub mod personality;
+mod poses;
+mod rig;
 pub mod sound;
 pub mod voice;
 
