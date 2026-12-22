@@ -1,8 +1,7 @@
 //! Each special form's own picture (design 5.8 and Appendix B; the kit's `powers11` and `over11`), in the fighter's
-//! colour: several pushes are its own power's look again and again, each with a burst of its colour; a big ring
-//! flies over and lands; a line is a beam across the stage; a wave sweeps to the far edge; every enemy is the
-//! shock going out over the whole stage, and a swarm three comets homing in; a drop falls from the sky onto its
-//! marked square; a giant gathers and blasts; a big fan is five blasts in a half circle; a chain a big bolt; a
+//! colour: several pushes, the big ring, the line, the wave, every enemy and the chain, and what every special
+//! gathers first, are in [`super::sweeps`]; a swarm is three comets homing in; a drop falls from the sky onto its
+//! marked square; a giant gathers and blasts; a big fan is five blasts in a half circle; a
 //! sticky a glowing orb; a guard a bubble bursting on; a freeze an ice beam; a wall its pillars of light; and each
 //! trick its own (the leap's trail, the rewind's clock, the lights going out, the tiny push that nothing stops, the
 //! feather that makes a fighter light). IDENTITY CRISIS draws the special it copied, after a mirror's shimmer. No
@@ -14,30 +13,24 @@ use bf_stagedive::stage::Sq;
 
 use super::flat::{Flat, ring_reach};
 use super::fx::{Fx, WHITE, along, angle, bump, ei, eo, lerp, polar, seg};
-use super::geo::Geo;
 use super::pen::{INK, mix};
-use super::powers::{Fired, Play, Scene, Strike, centre_of, fan_main, links, main_dir};
-use super::rounds::ellipse_ring;
+use super::powers::{Fired, Play, Scene, Strike, fan_main, main_dir};
 use super::shapes::draw_strike;
-use crate::bold::px;
+use super::sweeps::{self, GATHER};
 use crate::camera::V3;
-
-/// How long before its first strike a special gathers on its mover.
-const GATHER: f64 = 0.9;
 
 /// Draws the special `sp` fired in the play `p` at `t`. Every lead-in before a strike starts no earlier than the
 /// mover came onto the square it strikes from ([`Strike::age`]).
 pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
     let col = scene.color(p.who);
     let hi = mix(col, WHITE, 0.6);
+    let big = sweeps::own(scene, p.who);
     let me = scene.at(p.strikes.first().map_or(Sq::new(0, 0), |s| s.from));
     // the special gathers on the mover until its first strike (from when the mover is on its square), and bursts
     // out as it strikes
     let u = p.strikes.first().map_or(0.0, |s| seg(s.age(t, GATHER), -GATHER, 0.0));
     if u > 0.0 && u < 1.0 {
-        let mut flat = fx.flat();
-        flat.glow(me, 16.0 + 26.0 * u, col, 0.8);
-        flat.ring(me, 34.0 * (1.0 - u) + ring_reach(), 2.0, WHITE, u);
+        sweeps::gather(fx, me, big, GATHER * (u - 1.0));
     }
     // IDENTITY CRISIS: a mirror's shimmer on the mover before the special it copied
     if sp.copy
@@ -47,29 +40,30 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
     }
     match sp.form {
         Form::TwoPushes | Form::ThreePushes | Form::ManyPushes => {
-            for s in &p.strikes {
+            for (i, s) in p.strikes.iter().enumerate() {
                 draw_strike(fx, scene, p, s, t);
-                burst(&mut fx.flat(), scene, p, s, col, t);
+                sweeps::burst(fx, scene, p, s, (i, p.strikes.len()), big, s.age(t, 0.0));
             }
         }
         Form::BigRing => {
             for s in &p.strikes {
-                big_ring(&mut fx.flat(), scene, p, s, col, s.age(t, 0.7));
+                sweeps::big_ring(fx, scene, p, s, big, s.age(t, 0.7));
             }
         }
         Form::Line => {
             for s in &p.strikes {
-                line(&mut fx.flat(), scene, s, col, t - s.t);
+                sweeps::line(fx, scene, p, s, big, s.age(t, 0.0), t);
             }
         }
         Form::Wave => {
-            for s in &p.strikes {
-                wave(&mut fx.flat(), scene, p, s, col, s.age(t, 0.55), t);
+            // (whom it reaches later the same wave carries off)
+            for s in p.strikes.iter().take(1) {
+                sweeps::wave(fx, scene, p, s, big, s.age(t, 0.55), t);
             }
         }
         Form::EveryEnemy => {
-            for s in &p.strikes {
-                every(&mut fx.flat(), scene, p, s, col, t);
+            for (i, s) in p.strikes.iter().enumerate() {
+                sweeps::every(fx, scene, p, s, i == 0, big, s.age(t, 0.35), t);
             }
         }
         Form::Swarm => {
@@ -97,7 +91,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
         }
         Form::Chain => {
             for s in &p.strikes {
-                bolt(&mut fx.flat(), scene, s, col, s.age(t, 0.08), t);
+                sweeps::bolt(fx, scene, p, s, big, s.age(t, 0.08), t);
             }
         }
         Form::Sticky => {
@@ -131,135 +125,6 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
     }
 }
 
-/// As a strike lands: a shock out from the mover's foot in its ring colour (stills #18), whole round it, and a burst
-/// of the fighter's colour on everyone it hits.
-fn burst(fx: &mut Flat, scene: &Scene, p: &Play, s: &Strike, col: V3, t: f64) {
-    let age = t - s.t;
-    let me = scene.at(s.from);
-    let flat = scene.geo.ch / scene.geo.cw;
-    fx.shock_from(
-        scene.ball(p.who, t, me),
-        (me.0, me.1 + scene.geo.ball_r() * 0.45 + 6.0 * fx.k),
-        54.0,
-        seg(age, 0.0, 0.4),
-        scene.ring(p.who),
-        flat,
-    );
-    if (0.0..0.4).contains(&age) {
-        for h in &s.hits {
-            fx.burst(scene.at(h.at), 30.0 * bump(seg(age, 0.0, 0.4)), 9, col, 1.0);
-        }
-    }
-}
-
-/// Big ring: lands up to 4 squares away; everyone within 2 of it goes 1 outward (the kit's `ring`). A ring wave
-/// leaves the mover as it throws, and its reach shows as the wave going out from where it lands.
-fn big_ring(fx: &mut Flat, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64) {
-    let at = ring_spot(scene.geo, p, s);
-    let (sx, sy) = scene.geo.tc(f64::from(at.c), f64::from(at.r));
-    let me = scene.at(s.from);
-    let k = fx.k;
-    if (-0.7..0.0).contains(&age) {
-        let u = seg(age, -0.7, 0.0);
-        let mut q = along(me, (sx, sy - 4.0 * k), u);
-        q.1 -= 70.0 * dmath::sin(dmath::PI * u) * k;
-        fx.glow(q, 20.0, col, 0.9);
-        fx.disc(q, 5.5, col, 1.0);
-        fx.dot((q.0 - 1.5 * k, q.1 - 1.5 * k), 2.0, WHITE, 1.0);
-    }
-    // a ring wave goes out round the mover as it strikes, never while it winds up (IA4: the wind-up shows only its
-    // ring filling)
-    let v = seg(age, 0.0, 0.4);
-    if age >= 0.0 && v < 1.0 {
-        let flat = scene.geo.ch / scene.geo.cw;
-        let r = scene.geo.cw * (0.5 + 0.7 * eo(v));
-        let ring = scene.ring(p.who);
-        ellipse_ring(
-            fx,
-            me,
-            r,
-            r * flat,
-            4.0 * (1.0 - v) + 0.5,
-            ring,
-            1.0 - v,
-            0.0,
-            dmath::TAU,
-        );
-    }
-    if (0.0..1.0).contains(&age) {
-        let u = seg(age, 0.0, 0.9);
-        let a = 1.0 - u;
-        // its reach as the wave going out (stills #16: no square outlines, which read as an aim): two echoes
-        // follow the ring out over the floor
-        for j in 1..=2 {
-            let v = seg(age, 0.1 * f64::from(j), 0.9);
-            if v > 0.0 && v < 1.0 {
-                let (ex, ey) = (2.6 * scene.geo.cw * eo(v), 2.6 * scene.geo.ch * eo(v));
-                let w = (5.0 - 1.5 * f64::from(j)) * (1.0 - v) + 0.5;
-                ellipse_ring(fx, (sx, sy), ex, ey, w, col, (1.0 - v) * 0.6, 0.0, dmath::TAU);
-            }
-        }
-        let (rx, ry) = (2.6 * scene.geo.cw * eo(u), 2.6 * scene.geo.ch * eo(u));
-        ellipse_ring(fx, (sx, sy), rx, ry, 9.0 * a + 0.5, col, a, 0.0, dmath::TAU);
-        ellipse_ring(
-            fx,
-            (sx, sy),
-            rx * 0.62,
-            ry * 0.62,
-            4.0 * a,
-            WHITE,
-            a * 0.8,
-            0.0,
-            dmath::TAU,
-        );
-        for i in 0..12 {
-            let an = f64::from(i) * dmath::TAU / 12.0 + 0.2;
-            let pt = |an: f64, r: f64| (sx + dmath::cos(an) * rx * r, sy + dmath::sin(an) * ry * r);
-            let out = 1.0 + 16.0 * a * k / rx.max(1.0);
-            fx.pen.poly(
-                &[pt(an - 0.09, 1.0), pt(an, out), pt(an + 0.09, 1.0)],
-                if i % 2 == 1 { WHITE } else { col },
-                a,
-            );
-        }
-        fx.burst((sx, sy - 6.0 * k), 30.0 * bump(seg(age, 0.0, 0.4)), 12, WHITE, 1.0);
-    }
-}
-
-/// Where strike `s` of the big ring `p` lands: the square every hit went straight away from, else two squares the
-/// way the mover faces.
-fn ring_spot(geo: &Geo, p: &Play, s: &Strike) -> Sq {
-    let n = geo.n;
-    centre_of(s, 2, 4, n).unwrap_or_else(|| {
-        let d = p.facing;
-        Sq::new(
-            (s.from.c + 2 * d.dc).clamp(0, n as i8 - 1),
-            (s.from.r + 2 * d.dr).clamp(0, n as i8 - 1),
-        )
-    })
-}
-
-/// Line: both ways along its row or column, edge to edge and through walls (the kit's `beam`).
-fn line(fx: &mut Flat, scene: &Scene, s: &Strike, col: V3, age: f64) {
-    if !(0.0..0.6).contains(&age) {
-        return;
-    }
-    let me = scene.at(s.from);
-    let row = s.hits.is_empty() || s.hits.iter().any(|h| h.at.r == s.from.r);
-    let a = 1.0 - seg(age, 0.25, 0.6);
-    let w = 22.0 * (1.0 - 0.4 * seg(age, 0.0, 0.6));
-    let g = scene.geo;
-    let (p0, p1) = if row {
-        ((g.x0 - 30.0, me.1), (g.x1() + 30.0, me.1))
-    } else {
-        ((me.0, g.y0), (me.0, g.front() + 30.0))
-    };
-    fx.line(p0, p1, w, col, a * 0.9);
-    fx.thin(p0, p1, w * 0.35, WHITE, a);
-    fx.glow(me, 46.0, WHITE, a);
-    impact_col(fx, scene, s, age, col);
-}
-
 /// Stars in `col` on everyone hit, as it lands.
 fn impact_col(fx: &mut Flat, scene: &Scene, s: &Strike, age: f64, col: V3) {
     if (0.0..0.45).contains(&age) {
@@ -267,95 +132,6 @@ fn impact_col(fx: &mut Flat, scene: &Scene, s: &Strike, age: f64, col: V3) {
             fx.burst(scene.at(h.at), 30.0 * bump(seg(age, 0.0, 0.4)), 9, col, 1.0);
         }
     }
-}
-
-/// Wave: everyone in front of it slides 1 toward the far edge (the kit's `wave`).
-fn wave(fx: &mut Flat, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64, t: f64) {
-    if !(-0.55..0.55).contains(&age) {
-        return;
-    }
-    let d = main_dir(p, s);
-    let g = scene.geo;
-    let n = f64::from(g.n);
-    let u = seg(age, -0.55, 0.4);
-    let a = 1.0 - seg(age, 0.3, 0.55);
-    let k = fx.k;
-    if d.dc != 0 {
-        let c0 = f64::from(s.from.c) + 0.5 + f64::from(d.dc) * 0.5;
-        let c1 = if d.dc > 0 { n + 0.4 } else { -0.4 };
-        let x = g.x0 + g.cw * lerp(c0, c1, u);
-        let xs = g.x0 + g.cw * c0;
-        fx.pen.rect(x.min(xs), g.y0, (x - xs).abs(), g.ch * n, col, 0.16 * a);
-        for j in 0..3 {
-            let xx = x - f64::from(d.dc) * f64::from(j) * 9.0 * k;
-            let pts: Vec<(f64, f64)> = (0..=((g.ch * n + 12.0) / 6.0) as u32)
-                .map(|i| {
-                    let yy = g.y0 - 6.0 + f64::from(i) * 6.0;
-                    (
-                        xx + dmath::sin(yy * 0.09 + t * 9.0 + f64::from(j)) * 3.0 * f64::from(j + 1) * k,
-                        yy,
-                    )
-                })
-                .collect();
-            let c = if j == 0 { WHITE } else { col };
-            fx.path(
-                &pts,
-                10.0 - f64::from(j) * 2.5,
-                c,
-                a * if j == 0 { 0.9 } else { 0.7 - f64::from(j) * 0.18 },
-            );
-        }
-    } else {
-        let r0 = f64::from(s.from.r) + 0.5 + f64::from(d.dr) * 0.5;
-        let r1 = if d.dr > 0 { n + 0.4 } else { -0.4 };
-        let y = g.y0 + g.ch * lerp(r0, r1, u);
-        let ys = g.y0 + g.ch * r0;
-        fx.pen.rect(g.x0, y.min(ys), g.cw * n, (y - ys).abs(), col, 0.16 * a);
-        for j in 0..3 {
-            let yy = y - f64::from(d.dr) * f64::from(j) * 8.0 * k;
-            let pts: Vec<(f64, f64)> = (0..=((g.cw * n + 12.0) / 6.0) as u32)
-                .map(|i| {
-                    let xx = g.x0 - 6.0 + f64::from(i) * 6.0;
-                    (
-                        xx,
-                        yy + dmath::sin(xx * 0.09 + t * 9.0 + f64::from(j)) * 2.4 * f64::from(j + 1) * k,
-                    )
-                })
-                .collect();
-            let c = if j == 0 { WHITE } else { col };
-            fx.path(
-                &pts,
-                10.0 - f64::from(j) * 2.5,
-                c,
-                a * if j == 0 { 0.9 } else { 0.7 - f64::from(j) * 0.18 },
-            );
-        }
-    }
-}
-
-/// Every enemy: the shock goes out over the whole stage, and a star on each one it sends.
-fn every(fx: &mut Flat, scene: &Scene, p: &Play, s: &Strike, col: V3, t: f64) {
-    let age = s.age(t, 0.6);
-    if !(-0.6..0.7).contains(&age) {
-        return;
-    }
-    let (x, y) = scene.geo.tc(f64::from(s.from.c), f64::from(s.from.r));
-    let flat = scene.geo.ch / scene.geo.cw;
-    // round the mover: its ring colour, a lighter one between (stills #18), whole round it
-    let (ring, light) = (scene.ring(p.who), mix(scene.ring(p.who), WHITE, 0.45));
-    let me = scene.ball(p.who, t, scene.at(s.from));
-    for j in 0..3 {
-        let u = seg(age, -0.6 + f64::from(j) * 0.16, 0.35 + f64::from(j) * 0.16);
-        fx.shock_from(
-            me,
-            (x, y + 6.0 * fx.k),
-            260.0,
-            u,
-            if j == 1 { light } else { ring },
-            flat,
-        );
-    }
-    impact_col(fx, scene, s, age, col);
 }
 
 /// Swarm: three comets home in on the three nearest enemies.
@@ -515,37 +291,6 @@ fn big_fan(fx: &mut Flat, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64
     impact_col(fx, scene, s, age, col);
 }
 
-/// Chain: a big bolt jumps along the touching row; the last one flies 3.
-fn bolt(fx: &mut Flat, scene: &Scene, s: &Strike, col: V3, age: f64, t: f64) {
-    if !(-0.08..0.5).contains(&age) {
-        return;
-    }
-    let mut pts = vec![scene.at(s.from)];
-    pts.extend(links(s).into_iter().map(|q| scene.at(q)));
-    let fl = (0.65 + 0.35 * dmath::sin(t * 70.0)) * (1.0 - seg(age, 0.28, 0.5));
-    for (i, w) in pts.windows(2).enumerate() {
-        let jag: Vec<(f64, f64)> = (0..=8)
-            .map(|j| {
-                let q = f64::from(j) / 8.0;
-                let jit = if j % 8 != 0 {
-                    (px::rnd(i as u64 * 17 + (t * 30.0) as u64, j as u64) - 0.5) * 24.0 * fx.k
-                } else {
-                    0.0
-                };
-                (lerp(w[0].0, w[1].0, q) + jit * 0.5, lerp(w[0].1, w[1].1, q) + jit)
-            })
-            .collect();
-        fx.path(&jag, 7.0, col, fl);
-        for pair in jag.windows(2) {
-            fx.thin(pair[0], pair[1], 2.4, WHITE, fl);
-        }
-    }
-    for &q in &pts[1..] {
-        fx.glow(q, 34.0, col, 0.8 * fl);
-    }
-    impact_col(fx, scene, s, age, col);
-}
-
 /// Sticky: a glowing orb flies on and sticks.
 fn orb(fx: &mut Flat, scene: &Scene, s: &Strike, col: V3, age: f64, t: f64) {
     let Some((on, _)) = s.stuck else {
@@ -667,7 +412,7 @@ fn trick(fx: &mut Fx, scene: &Scene, p: &Play, own: Own, col: V3, hi: V3, t: f64
             _ => {
                 // a trick without a picture of its own: its own push
                 draw_strike(fx, scene, p, s, t);
-                burst(&mut fx.flat(), scene, p, s, col, t);
+                sweeps::burst(fx, scene, p, s, (0, 1), sweeps::own(scene, p.who), s.age(t, 0.0));
             }
         }
     }
@@ -1007,10 +752,10 @@ mod tests {
                 .take(1)
             {
                 // as its shock sets off (the leap's on landing, half a beat after its strike; EVERY ENEMY's first
-                // ring 0.6 s before it, when there is room), and just after
+                // ring 0.3 s before it, when there is room), and just after
                 let start = match (sp.form, sp.own) {
                     (_, Own::Leap) => Some(s.t + p.beat / 2.0),
-                    (Form::EveryEnemy, _) => (s.t - s.ready >= 0.6).then_some(s.t - 0.6),
+                    (Form::EveryEnemy, _) => (s.t - s.ready >= 0.35).then_some(s.t - 0.30),
                     _ => Some(s.t),
                 };
                 let late = s.t + if sp.own == Own::Leap { p.beat / 2.0 } else { 0.0 } + 0.15;
@@ -1023,7 +768,8 @@ mod tests {
                 let (_, on) = in_ring_colour(m, p.who, early, me);
                 assert!(
                     me.is_none() || on > 0,
-                    "{sp:?} at {:.2}: its ring broken round the mover",
+                    "{} {sp:?} at {:.2}: its ring broken round the mover",
+                    m.fighters[p.who].name,
                     s.t
                 );
                 *seen.entry(format!("{:?}/{:?}", sp.form, sp.own)).or_insert(0) += 1;
@@ -1170,7 +916,7 @@ mod tests {
             // the mover's own wave goes out round it in its ring colour, not the ring's grey
             let rings = vec![[30.0, 90.0, 250.0]; m.fighters.len()];
             for s in &p.strikes {
-                let at = ring_spot(&geo, &p, s);
+                let at = sweeps::ring_spot(&geo, &p, s);
                 let (sx, sy) = geo.tc(f64::from(at.c), f64::from(at.r));
                 // the wave's reach, and a little for its spikes and outline
                 let (rx, ry) = (2.6 * geo.cw + 22.0 * geo.k(), 2.6 * geo.ch + 22.0 * geo.k());
@@ -1217,7 +963,7 @@ mod tests {
             let (k, flat) = (geo.k(), geo.ch / geo.cw);
             for s in p.strikes.iter().take(1) {
                 let me = geo.ball_at(f64::from(s.from.c), f64::from(s.from.r));
-                let at = ring_spot(&geo, &p, s);
+                let at = sweeps::ring_spot(&geo, &p, s);
                 let (sx, sy) = geo.tc(f64::from(at.c), f64::from(at.r));
                 // what is drawn round the mover, where its wave would go, away from the flying ring
                 let round = |age: f64| {
@@ -1234,7 +980,8 @@ mod tests {
                     };
                     let mut sheet = Sheet::black(&geo);
                     let mut fx = Fx::new(&mut sheet, &geo, Vec::new());
-                    big_ring(&mut fx.flat(), &scene, &p, s, cols[0], age);
+                    sweeps::big_ring(&mut fx, &scene, &p, s, cols[0], age);
+                    fx.done();
                     let img = flat_sheet(&sheet, &geo);
                     (0..640usize)
                         .flat_map(|y| (0..360usize).map(move |x| (x, y)))

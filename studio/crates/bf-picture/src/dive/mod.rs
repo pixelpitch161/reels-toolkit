@@ -41,7 +41,9 @@ pub mod scene;
 pub mod shapes;
 pub mod sheet;
 pub mod show;
+mod skin;
 pub mod specials;
+mod sweeps;
 
 use std::borrow::Cow;
 use std::fmt;
@@ -240,6 +242,12 @@ impl DivePicture {
         let beat = self.m.clock.bar / 4.0;
         let cam = cam_at(&self.cam, t);
         let mut show = ShowNow::new(&self.kit, &self.geo, self.sides, t, beat, wall, (cam.0, cam.1));
+        if let Some(cue) = self.powers.cue(tp)
+            && let Some((at, _)) = self.fighters.ball(cue.who, tp)
+        {
+            let of = |all: &[V3]| all.get(cue.who).copied().unwrap_or([200.0; 3]);
+            show.answer(at, sweeps::strong(of(&self.colors), of(&self.rings)), cue);
+        }
         if let Some((at, k)) = self.fighters.mover(tp) {
             show.follow(at, k);
         }

@@ -89,6 +89,62 @@ impl ShowNow {
     }
 }
 
+/// What the show does for a special at this moment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Cue {
+    /// The mover, by its number.
+    pub who: usize,
+    /// How far the show has turned to it, 0 to 1.
+    pub k: f64,
+    /// How bright the lamps flash with its strikes, 0 to 1.
+    pub flash: f64,
+}
+
+impl Cue {
+    /// The cue `t` of a special that strikes at `strikes` (in time order): the lamps swing to its mover as it gathers and go back
+    /// a moment after its last strike, gently, flashing at each.
+    pub fn new(who: usize, strikes: &[f64], t: f64) -> Option<Cue> {
+        let (&first, &last) = (strikes.first()?, strikes.last()?);
+        let soft = |a: f64, b: f64| {
+            let u = ((t - a) / (b - a)).clamp(0.0, 1.0);
+            u * u * (3.0 - 2.0 * u)
+        };
+        let k = soft(first - 0.95, first - 0.35) * (1.0 - soft(last + 0.45, last + 1.15));
+        let flash = strikes
+            .iter()
+            .filter(|&&s| t >= s - 1e-6)
+            .map(|&s| dmath::exp(-(t - s).max(0.0) * 7.0))
+            .fold(0.0, f64::max);
+        (k > 0.0).then_some(Cue { who, k, flash })
+    }
+}
+
+impl ShowNow {
+    /// The show answers a special in `rgb` by the mover over floor point `at`: every lamp of the truss turns to its colour
+    /// and swings its beam onto it, flashing as it strikes, and the other light sinks by a fifth so its own tells.
+    pub(super) fn answer(&mut self, at: (f64, f64), rgb: V3, cue: Cue) {
+        let k = cue.k;
+        let sunk = 1.0 - 0.22 * k;
+        self.rig.amb = self.rig.amb.map(|c| c * sunk);
+        self.rig.sky = self.rig.sky.map(|c| c * sunk);
+        self.rig.spot.rgb = self.rig.spot.rgb.map(|c| c * sunk);
+        for p in &mut self.rig.points {
+            p.1 = p.1.map(|c| c * sunk);
+        }
+        let mid = (LAMPS as f64 - 1.0) / 2.0;
+        for (i, l) in self.lamps.iter_mut().enumerate() {
+            // (their pools lie side by side on it, not all on one point)
+            let to = (at.0 + 13.0 * (i as f64 - mid), at.1 + 8.0);
+            l.aim = (l.aim.0 + (to.0 - l.aim.0) * k, l.aim.1 + (to.1 - l.aim.1) * k);
+            for (c, v) in l.rgb.iter_mut().zip(rgb) {
+                *c += (v - *c) * k;
+            }
+            l.k = l.k * (1.0 - 0.15 * k) + 0.55 * cue.flash * k;
+        }
+        self.lit((at.0, at.1 + 20.0, 170.0), rgb, k * (0.8 + 0.7 * cue.flash), 120.0);
+    }
+}
+
 /// The truss's lamps: the left ones in the first side's colour, the right ones in the second's, sweeping over the stage
 /// a whole number of times in the video and brighter on the beat.
 fn lamps(geo: &Geo, sides: [[u8; 3]; 2], t: f64, beat: f64) -> Vec<Lamp> {
@@ -111,4 +167,26 @@ fn lamps(geo: &Geo, sides: [[u8; 3]; 2], t: f64, beat: f64) -> Vec<Lamp> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The show turns to a special as it gathers, flashes at each strike and goes back after the last, with no jump.
+    #[test]
+    fn the_show_turns_to_a_special_and_back() {
+        let strikes = [10.0, 10.5];
+        let k = |t: f64| Cue::new(0, &strikes, t).map_or(0.0, |c| c.k);
+        assert_eq!(k(9.0), 0.0);
+        assert_eq!((k(9.8), k(10.9)), (1.0, 1.0));
+        assert_eq!(k(11.7), 0.0);
+        for i in 0..100 {
+            let t = 8.9 + 0.03 * f64::from(i);
+            assert!((k(t + 1.0 / 30.0) - k(t)).abs() < 0.1, "a jump at {t:.2}");
+        }
+        let flash = |t: f64| Cue::new(0, &strikes, t).map_or(0.0, |c| c.flash);
+        assert!(flash(9.99) == 0.0 && flash(10.0) == 1.0 && flash(10.4) < 0.1 && flash(10.5) == 1.0);
+        assert_eq!(Cue::new(0, &[], 1.0), None);
+    }
 }
