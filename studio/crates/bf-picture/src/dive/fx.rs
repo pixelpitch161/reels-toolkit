@@ -17,19 +17,28 @@
 //!
 //! The wind-up's lit path, the contact, the skid, the dust and the streaks of whoever it pushes are drawn for every
 //! strike ([`super::push`]): a strike draws only what is its own. Lead-ins start no earlier than [`super::shapes::lead`]
-//! says. An example, a thing thrown at the first one it hits:
+//! says. The hit stop holds the frame a strike lands on (age 0): what strikes has to be there on it. An example, a thing
+//! thrown at the first one it hits (`touch` is [`super::push::touch`]):
 //!
 //! ```ignore
 //! let (me, to) = (scene.at(s.from), scene.at(s.hits[0].at));
-//! if (-0.3..0.0).contains(&age) {
-//!     let at = along(me, to, eo(seg(age, -0.3, 0.0)));                  // where it is now
-//!     let mut mallet = Tool::new(Place::along(up(at, MID), age * 24.0)); // spinning, in full view
-//!     mallet.rod((-24.0, 0.0), (10.0, 0.0), 3.0, look.hi).slab(&[(10.0, -16.0), (28.0, -16.0), (28.0, 16.0), (10.0, 16.0)], look.col);
+//! let way = angle(me, to);
+//! let blow = touch(to, way);                                     // beside the ball, not on its middle
+//! if (-0.3..0.15).contains(&age) {
+//!     // it flies out, is at the ball as the strike lands (the frame the picture holds) and springs back a little
+//!     let u = eo(seg(age, -0.3, 0.0)) - 0.4 * eo(seg(age, 0.0, 0.15));
+//!     let at = along(me, (blow.0, blow.1), u);
+//!     let mut mallet = Tool::new(Place::along(up(at, MID), way + age * 24.0)); // spinning, in full view
+//!     mallet
+//!         .rod((-40.0, 0.0), (0.0, 0.0), 3.5, look.hi)
+//!         .slab(&[(-6.0, -18.0), (14.0, -18.0), (14.0, 18.0), (-6.0, 18.0)], look.col);
 //!     fx.tool(mallet);
-//!     fx.streaks(up(at, MID), angle(me, to), 60.0, 14.0, look.hi, 1.0);  // it is fast
+//!     if age < 0.0 {
+//!         fx.streaks(up(at, MID), way, 60.0, 14.0, look.hi, 1.0); // it is fast
+//!     }
 //! }
-//! fx.shock(to, 130.0, seg(age, 0.0, 0.4), look.col);                     // a ring of light over the boards
-//! fx.flash(up(to, MID), look.col, 1.6, 120.0, age);                     // and the light it throws
+//! fx.shock(to, 130.0, seg(age, 0.0, 0.4), look.col);             // a ring of light over the boards
+//! fx.flash(blow, look.col, 1.2, 100.0, age);                     // and the light it throws
 //! ```
 
 use std::sync::Arc;
