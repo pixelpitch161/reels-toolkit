@@ -9,6 +9,7 @@ use serde_json::Value as Json;
 use crate::roster::{Entry, RosterError, join};
 
 pub mod altissimo;
+pub mod amber;
 pub mod arc;
 pub mod barrage;
 pub mod beam;
@@ -41,6 +42,7 @@ pub mod fork;
 pub mod fret_slide;
 pub mod full_set;
 pub mod great_serpent;
+pub mod hatchling;
 pub mod headstock;
 pub mod heartbeat;
 pub mod hive;
@@ -52,6 +54,7 @@ pub mod joke;
 pub mod lash;
 pub mod lights_out;
 pub mod melody;
+pub mod meteor;
 pub mod mountain;
 pub mod multiball;
 pub mod neither;
@@ -357,6 +360,12 @@ pub enum AbilityKind {
     WordSteps,
     /// `earthquake`: VOICE's MIC DROP (a Studio kind).
     Earthquake,
+    /// `hatchling`: SARRUSOPHONE's BABY TEETH (a Studio kind).
+    Hatchling,
+    /// `amber`: SARRUSOPHONE's STUCK IN AMBER (a Studio kind).
+    Amber,
+    /// `meteor`: SARRUSOPHONE's METEOR SNACK (a Studio kind).
+    Meteor,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).
     Unsupported(String),
@@ -563,6 +572,12 @@ pub enum AbilitySettings {
     WordSteps(word_steps::WordStepsCfg),
     /// Kind `earthquake`.
     Earthquake(earthquake::EarthquakeCfg),
+    /// Kind `hatchling`.
+    Hatchling(hatchling::HatchlingCfg),
+    /// Kind `amber`.
+    Amber(amber::AmberCfg),
+    /// Kind `meteor`.
+    Meteor(meteor::MeteorCfg),
 }
 
 impl AbilityKind {
@@ -674,6 +689,9 @@ impl AbilityKind {
             AbilityKind::DooWop => "doo_wop",
             AbilityKind::WordSteps => "word_steps",
             AbilityKind::Earthquake => "earthquake",
+            AbilityKind::Hatchling => "hatchling",
+            AbilityKind::Amber => "amber",
+            AbilityKind::Meteor => "meteor",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
     }
@@ -785,6 +803,9 @@ impl AbilityKind {
             "doo_wop" if doo_wop::PORTED => AbilityKind::DooWop,
             "word_steps" if word_steps::PORTED => AbilityKind::WordSteps,
             "earthquake" if earthquake::PORTED => AbilityKind::Earthquake,
+            "hatchling" if hatchling::PORTED => AbilityKind::Hatchling,
+            "amber" if amber::PORTED => AbilityKind::Amber,
+            "meteor" if meteor::PORTED => AbilityKind::Meteor,
             other => AbilityKind::Unsupported(other.to_string()),
         }
     }
@@ -895,6 +916,9 @@ impl AbilityKind {
             AbilityKind::DooWop => doo_wop::REQUIRED,
             AbilityKind::WordSteps => word_steps::REQUIRED,
             AbilityKind::Earthquake => earthquake::REQUIRED,
+            AbilityKind::Hatchling => hatchling::REQUIRED,
+            AbilityKind::Amber => amber::REQUIRED,
+            AbilityKind::Meteor => meteor::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1007,6 +1031,9 @@ impl AbilityKind {
             AbilityKind::DooWop => doo_wop::ALLOWED,
             AbilityKind::WordSteps => word_steps::ALLOWED,
             AbilityKind::Earthquake => earthquake::ALLOWED,
+            AbilityKind::Hatchling => hatchling::ALLOWED,
+            AbilityKind::Amber => amber::ALLOWED,
+            AbilityKind::Meteor => meteor::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1125,6 +1152,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::DooWop => AbilitySettings::DooWop(doo_wop::parse(e, prefix, ab)?),
         AbilityKind::WordSteps => AbilitySettings::WordSteps(word_steps::parse(e, prefix, ab)?),
         AbilityKind::Earthquake => AbilitySettings::Earthquake(earthquake::parse(e, prefix, ab)?),
+        AbilityKind::Hatchling => AbilitySettings::Hatchling(hatchling::parse(e, prefix, ab)?),
+        AbilityKind::Amber => AbilitySettings::Amber(amber::parse(e, prefix, ab)?),
+        AbilityKind::Meteor => AbilitySettings::Meteor(meteor::parse(e, prefix, ab)?),
     })
 }
 
@@ -1236,6 +1266,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::DooWop => doo_wop::check(e, prefix, ab),
         AbilityKind::WordSteps => word_steps::check(e, prefix, ab),
         AbilityKind::Earthquake => earthquake::check(e, prefix, ab),
+        AbilityKind::Hatchling => hatchling::check(e, prefix, ab),
+        AbilityKind::Amber => amber::check(e, prefix, ab),
+        AbilityKind::Meteor => meteor::check(e, prefix, ab),
     }
 }
 

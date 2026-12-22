@@ -22,6 +22,7 @@ pub mod horn;
 pub mod lab;
 pub mod pacing;
 pub mod piccolo;
+pub mod sarrus;
 pub mod soprillo;
 pub mod starter;
 pub mod subsax;
@@ -168,6 +169,8 @@ pub struct State {
     pub btrumpet: [btrumpet::State; 2],
     /// What a VOICE on the try-out workbench remembers, per fighter.
     pub voice: [voice::State; 2],
+    /// What a SARRUSOPHONE remembers, per fighter.
+    pub sarrus: [sarrus::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
 }
@@ -194,6 +197,7 @@ impl State {
             piccolo: [piccolo::State::default(), piccolo::State::default()],
             btrumpet: [btrumpet::State::default(), btrumpet::State::default()],
             voice: [voice::State::default(), voice::State::default()],
+            sarrus: [sarrus::State::default(), sarrus::State::default()],
             alto: [alto::State::default(), alto::State::default()],
         }
     }
