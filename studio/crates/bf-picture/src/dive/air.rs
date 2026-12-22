@@ -121,6 +121,17 @@ impl RingAt {
         }
     }
 
+    /// The pixels of a picture `depth` deep that show its band.
+    pub(super) fn pixels(self, depth: &Img<f32>) -> impl Iterator<Item = (usize, usize)> + '_ {
+        let to = |v: f64, n: usize| v.clamp(0.0, n as f64) as usize;
+        let reach = RING.1 + 0.1;
+        let (x0, x1) = (self.c.0 - reach * self.r.0, self.c.0 + reach * self.r.0 + 1.0);
+        let (y0, y1) = (self.c.1 - 0.3 * self.r.1, self.c.1 + reach * self.r.1 + 1.0);
+        (to(y0, depth.h)..to(y1, depth.h))
+            .flat_map(move |y| (to(x0, depth.w)..to(x1, depth.w)).map(move |x| (x, y)))
+            .filter(move |&(x, y)| self.shows(x as i32, y as i32, depth.px(x, y)[0]))
+    }
+
     /// Whether pixel `(x, y)`, where the picture is `z` deep, shows its band: nothing stands before it there.
     fn shows(&self, x: i32, y: i32, z: f32) -> bool {
         let (u, v) = (

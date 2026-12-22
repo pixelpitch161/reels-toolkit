@@ -113,6 +113,7 @@ impl Hooks for Scene<'_> {
         for (d, k) in self.hot(drawn) {
             hot_rim(arr, depth, view, &self.balls[d.k], d, k);
         }
+        self.struck.draw_glows(arr, depth, view, drawn, &self.rings);
     }
 
     fn glows(&self, fr: &mut Frame, view: &View, drawn: &[DrawnBall]) {
@@ -126,7 +127,6 @@ impl Hooks for Scene<'_> {
             }
         }
         self.place.glows(fr, view, self.now.pulse());
-        self.struck.draw_glows(fr, view, drawn);
     }
 
     fn air(&self, img: &mut Img<f64>, view: &View) {

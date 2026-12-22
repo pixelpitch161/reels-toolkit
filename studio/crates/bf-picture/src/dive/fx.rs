@@ -37,15 +37,17 @@ use std::sync::Arc;
 use bf_core::dmath;
 use bf_stagedive::stage::Sq;
 
-use super::air::{Air, Band, Finish, Form, P3, Part, What, shadows};
+use super::air::{Air, Band, Finish, Form, P3, Part, RingAt, What, shadows};
 use super::flat::Flat;
 use super::geo::Geo;
 use super::pen::{INK, Pen, mix};
 use super::sheet::Sheet;
 use super::show::ShowNow;
 use crate::bold::px::rnd;
-use crate::boxlook::{DrawnBall, Frame, Rig, View, fx::Spray};
+use crate::boxlook::{DrawnBall, Rig, View, fx::Spray};
 use crate::camera::V3;
+use crate::img::Img;
+use crate::raster;
 
 /// White.
 pub const WHITE: V3 = [255.0, 255.0, 255.0];
@@ -362,20 +364,37 @@ impl Struck {
         show.rig
     }
 
-    /// Files the glows on the frame, over which the balls in `drawn` stand: each is kept off their middles, where it would
-    /// bleach who stands there. One beside a ball ends at its middle, and one set on a ball goes round it instead.
-    pub fn draw_glows(&self, fr: &mut Frame, view: &View, drawn: &[DrawnBall]) {
+    /// Adds the glows to the painted world `arr`, `depth` deep, on which the balls in `drawn` stand: each is kept off their
+    /// middles, where it would bleach who stands there (one beside a ball ends at its middle, and one set on a ball goes
+    /// round it instead), and little of it falls on the `rings` where they show, which say whose side that one is on.
+    pub fn draw_glows(&self, arr: &mut Img<f32>, depth: &Img<f32>, view: &View, drawn: &[DrawnBall], rings: &[RingAt]) {
+        if self.glows.is_empty() {
+            return;
+        }
+        let bare: Vec<((usize, usize), V3)> = rings
+            .iter()
+            .flat_map(|ring| ring.pixels(depth))
+            .map(|(x, y)| ((x, y), std::array::from_fn(|c| f64::from(arr.px(x, y)[c]))))
+            .collect();
         for g in &self.glows {
             let k = view.px_per_unit(g.at.0, g.at.1, g.at.2);
             let s = view.to_screen(g.at.0, g.at.1, g.at.2);
             if g.k > 0.0 && k > 0.0 && s.0.is_finite() && s.1.is_finite() {
                 for (at, r, k) in kept_off(s, (g.r * k).max(1.0), g.k, drawn) {
-                    fr.glow(at.0, at.1, r, g.col, k);
+                    raster::add_glow(arr, at.0, at.1, r, g.col, k);
                 }
+            }
+        }
+        for ((x, y), was) in bare {
+            for (v, was) in arr.px_mut(x, y).iter_mut().zip(was) {
+                *v = lerp(was, f64::from(*v), GLOW_ON_RING) as f32;
             }
         }
     }
 }
+
+/// How much of a glow falls on a fighter's ring.
+const GLOW_ON_RING: f64 = 0.15;
 
 /// The glow at screen point `s`, `r` pixels in radius and `k` strong, kept off the middles of the balls in `drawn`: the
 /// glows to draw for it (where, radius, strength).
@@ -1104,6 +1123,37 @@ mod tests {
             }
         }
         assert_eq!(kept_off((10.0, 10.0), 30.0, 0.8, &drawn), [((10.0, 10.0), 30.0, 0.8)]);
+    }
+
+    /// A glow set right on a fighter's ring lights the boards round it, but leaves the ring its colour.
+    #[test]
+    fn a_ring_keeps_its_colour_under_a_glow() {
+        let geo = Geo::new(7);
+        let whole = geo.whole();
+        let view = geo.view((whole.0, whole.1, 1.0), (0.0, 0.0));
+        let foot = (350.0, 350.0);
+        let ring = RingAt::new(&view, foot);
+        let near = |out: f64| {
+            let (x, y) = view.to_screen(foot.0, foot.1 + out * Geo::BALL_R, 0.0);
+            (x as usize, y as usize)
+        };
+        let glow = Glow {
+            at: up((foot.0, foot.1 + 1.08 * Geo::BALL_R), 0.0),
+            r: 70.0,
+            col: WHITE,
+            k: 0.6,
+        };
+        let struck = Struck {
+            glows: vec![glow],
+            ..Struck::default()
+        };
+        let side = [160.0, 40.0, 220.0];
+        let mut arr = Img::filled(360, 640, &side);
+        let depth = Img::filled(360, 640, &[1e6]);
+        struck.draw_glows(&mut arr, &depth, &view, &[], &[ring]);
+        let brighter = |(x, y): (usize, usize)| arr.px(x, y)[1] - side[1];
+        assert!(brighter(near(1.08)) < 30.0, "{} on the ring", brighter(near(1.08)));
+        assert!(brighter(near(1.4)) > 60.0, "{} beside it", brighter(near(1.4)));
     }
 
     /// A strike's light is up as it lands and gone in 0.4 s.
