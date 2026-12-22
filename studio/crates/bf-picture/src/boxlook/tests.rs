@@ -250,7 +250,7 @@ fn a_larger_zoom_draws_a_point_further_from_the_centre() {
         let v = f.view((360.0, 320.0), zoom, 0.0, (0.0, 0.0));
         let s = v.to_screen(420.0, 280.0, 0.0);
         let cam = v.cam().expect("a perspective view");
-        (s.0 - cam.cx).hypot(s.1 - cam.cy)
+        dmath::hypot(s.0 - cam.cx, s.1 - cam.cy)
     };
     assert!(
         off(0.5) < off(1.0) && off(1.0) < off(1.8),
@@ -815,7 +815,7 @@ fn a_ball_looks_the_same_under_boxings_view_and_an_ortho_view() {
     let mut n = 0;
     for y in 0..a.h {
         for x in 0..a.w {
-            if (x as f64 + 0.5 - s.0).hypot(y as f64 + 0.5 - s.1) <= rp + 1.0 {
+            if dmath::hypot(x as f64 + 0.5 - s.0, y as f64 + 0.5 - s.1) <= rp + 1.0 {
                 assert_eq!(a.px(x, y), b.px(x, y), "({x}, {y})");
                 n += 1;
             }
@@ -985,7 +985,7 @@ fn eight_balls_draw_in_depth_order() {
             let (x2, y2, h2) = balls[i + 1].at;
             let s2 = v.to_screen(x2, y2, h2);
             let (dx, dy) = (s2.0 - s.0, s2.1 - s.1);
-            let l = dx.hypot(dy);
+            let l = dmath::hypot(dx, dy);
             (dx / l, dy / l)
         };
         let p = (s.0 + dir.0 * (rp - 1.0), s.1 + dir.1 * (rp - 1.0));
@@ -1019,7 +1019,7 @@ fn a_ball_behind_a_block_is_hidden_where_the_block_covers_it() {
         let s = v.to_screen(at.0, at.1, at.2);
         let rp = R_BALL / f.floor().scale() * v.px_per_unit(at.0, at.1, at.2);
         let (x, y) = ((i % crate::config::W) as f64 + 0.5, (i / crate::config::W) as f64 + 0.5);
-        (x - s.0).hypot(y - s.1) < rp - 1.0
+        dmath::hypot(x - s.0, y - s.1) < rp - 1.0
     };
     let n = crate::config::W * crate::config::H;
     for (at, hidden) in [((360.0, 266.0, 22.0), true), ((360.0, 325.0, 40.0), false)] {
@@ -1572,7 +1572,7 @@ fn the_contact_shadow_weakens_as_the_ball_rises_and_is_gone_past_contact_fade() 
                     0.0,
                 )
                 .expect("a floor pixel");
-            let r = (p.0 - at.0).hypot(p.1 - at.1) / 22.0;
+            let r = dmath::hypot(p.0 - at.0, p.1 - at.1) / 22.0;
             if (1.1..1.5).contains(&r) {
                 sum += di.expect("the surface");
                 n += 1;
@@ -1845,7 +1845,7 @@ impl Hooks for Raised {
         }
         for j in 0..px.x.len() {
             let (dx, dy) = (px.x[j] - 360.0, px.y[j] - 320.0);
-            let r = dx.hypot(dy);
+            let r = dmath::hypot(dx, dy);
             if r < 80.0 {
                 // a dome: h = 9 (1 - (r / 80)^2), its normal from the slope
                 let k = 2.0 * 9.0 / (80.0 * 80.0);
@@ -2185,7 +2185,7 @@ fn people_are_lit_by_the_rigs_spill_and_the_attack_lights() {
     let far = (0..people.len())
         .filter(|&k| f.pose(&base, &f.crowd(&base), k).is_some())
         .max_by(|&a, &b| {
-            let d = |k: usize| (people[k].at.0 - q.at.0).hypot(people[k].at.1 - q.at.1);
+            let d = |k: usize| dmath::hypot(people[k].at.0 - q.at.0, people[k].at.1 - q.at.1);
             d(a).total_cmp(&d(b))
         })
         .expect("someone");
@@ -2235,7 +2235,7 @@ fn people_take_the_rigs_point_lights_near_them() {
     let far = *shown
         .iter()
         .max_by(|&&a, &&b| {
-            let d = |k: usize| (people[k].at.0 - q.at.0).hypot(people[k].at.1 - q.at.1);
+            let d = |k: usize| dmath::hypot(people[k].at.0 - q.at.0, people[k].at.1 - q.at.1);
             d(a).total_cmp(&d(b))
         })
         .expect("someone");
@@ -2444,7 +2444,7 @@ fn a_ball_among_the_rows_is_covered_by_the_nearer_people_and_covers_the_further(
     let rp = R_BALL / f.floor().scale() * base.view.px_per_unit(200.0, 245.0, 20.0);
     let in_disc = |i: usize| {
         let (x, y) = ((i % crate::config::W) as f64 + 0.5, (i / crate::config::W) as f64 + 0.5);
-        (x - s.0).hypot(y - s.1) < rp - 2.0
+        dmath::hypot(x - s.0, y - s.1) < rp - 2.0
     };
     let is_front = |i: usize| col(&front_only, i) != col(&none, i);
     let (mut over, mut under) = (0, 0);
@@ -2622,7 +2622,7 @@ fn a_spray_lights_pixels_round_its_point_only_and_its_seed_draws_the_same_sparks
     let s = middle(&f).to_screen(at.0, at.1, at.2);
     let far = lit
         .iter()
-        .map(|&(x, y)| (x as f64 - s.0).hypot(y as f64 - s.1))
+        .map(|&(x, y)| dmath::hypot(x as f64 - s.0, y as f64 - s.1))
         .fold(0.0, f64::max);
     assert!(far < 25.0, "a spark {far} px from its point");
     // the same seed, the same sparks; another seed, others
@@ -3110,7 +3110,7 @@ fn particles_bursts_and_fringes_draw_in_both_kinds_of_view() {
                 for x in 0..crate::config::W {
                     if a.px(x, y) != b.px(x, y) {
                         assert!(
-                            (x as f64 - s.0).hypot(y as f64 - s.1) < 120.0,
+                            dmath::hypot(x as f64 - s.0, y as f64 - s.1) < 120.0,
                             "({x}, {y}) far from {s:?}"
                         );
                         n += 1;
@@ -3433,4 +3433,311 @@ fn the_fringes_come_before_the_bursts_as_in_boxings_post_fx() {
     other.bursts(&bu, &cam, 0.01);
     other.fringe(s.0, s.1, 30.0, 3.0, 1.0);
     assert!(got.data != other.to_bytes().data);
+}
+
+// ---------------------------------------------------------------- text and panels
+
+/// Boxing's two-fighter HUD on a grey frame (the right fighter's single ability row as given), for the text helpers
+/// to be held against.
+fn boxing_hud(left: &crate::ui::Fighter, right_row: crate::ui::AbilityRow) -> (Rgb8, crate::ui::Hud) {
+    use crate::ui::{Fighter, HudOptions, fight_hud};
+    let mut img: Rgb8 = Img::filled(360, 640, &[128, 128, 128]);
+    let right = Fighter::new("TROMBONE", [120.0, 240.0, 184.0], 35.0);
+    let rows_l = [crate::ui::AbilityRow::new("A")];
+    let rows_r = [right_row];
+    let hud = fight_hud(
+        &mut img,
+        &mut text::DrawLog::new(),
+        left,
+        &right,
+        Some([&rows_l, &rows_r]),
+        &HudOptions::default(),
+    );
+    (img, hud)
+}
+
+/// The kit's bar drawn over Boxing's own at `rect` leaves it as it was (Boxing's bar covers every pixel of the bar
+/// and its frame but the frame's top row, where Boxing's labels over the bar drop their shadow after it) and draws
+/// that row in ink.
+fn is_boxings_bar(ours: &Rgb8, img: &Rgb8, (x0, y0, x1, y1): (i32, i32, i32, i32)) -> bool {
+    let u = |v: i32| v as usize;
+    let top = (u(x0 - 1)..u(x1 + 1)).all(|x| ours.px(x, u(y0 - 1)) == crate::ui::INK);
+    let rest = (u(y0)..u(y1 + 1)).all(|y| (u(x0 - 1)..u(x1 + 1)).all(|x| ours.px(x, y) == img.px(x, y)));
+    let outside = (0..640).all(|y| {
+        (0..360).all(|x| {
+            let inside = (u(x0 - 1)..u(x1 + 1)).contains(&x) && (u(y0 - 1)..u(y1 + 1)).contains(&y);
+            inside || ours.px(x, y) == img.px(x, y)
+        })
+    });
+    top && rest && outside
+}
+
+#[test]
+fn a_bar_is_boxings_hp_bar_at_its_rectangle() {
+    use crate::ui::{AbilityRow, Fighter};
+    // the left bar: 60 HP of 100 with the trail at 80
+    let mut left = Fighter::new("FLUTE", [222.0, 232.0, 246.0], 60.0);
+    left.trail = Some(80.0);
+    let (img, hud) = boxing_hud(&left, AbilityRow::new("B"));
+    let (xa, xb, y0, y1) = hud.bars[0];
+    let mut ours = img.clone();
+    let mut log = text::DrawLog::new();
+    text::bar(&mut ours, &mut log, (xa, y0, xb, y1), 0.6, 0.8, [222, 232, 246], None);
+    assert!(is_boxings_bar(&ours, &img, (xa, y0, xb, y1)), "the left bar");
+    assert_eq!(
+        (
+            log.boxes[0].x0,
+            log.boxes[0].y0,
+            log.boxes[0].x1,
+            log.boxes[0].y1,
+            log.boxes[0].kind
+        ),
+        (xa - 1, y0 - 1, xb + 1, y1 + 1, text::Kind::Panel)
+    );
+    // the right bar fills from its right end: 35 HP, no trail
+    let (xa, xb, y0, y1) = hud.bars[1];
+    let mut ours = img.clone();
+    text::bar_from_right(&mut ours, &mut log, (xa, y0, xb, y1), 0.35, 0.0, [120, 240, 184], None);
+    assert!(is_boxings_bar(&ours, &img, (xa, y0, xb, y1)), "the right bar");
+    // low: 20 HP at t = 1/8 s, where Boxing's pulse is 1 and its colour [255, 96, 52]
+    let mut low = Fighter::new("FLUTE", [222.0, 232.0, 246.0], 20.0);
+    low.t = 0.125;
+    let (img, hud) = boxing_hud(&low, AbilityRow::new("B"));
+    let (xa, xb, y0, y1) = hud.bars[0];
+    let mut ours = img.clone();
+    text::bar(
+        &mut ours,
+        &mut log,
+        (xa, y0, xb, y1),
+        0.2,
+        0.0,
+        [222, 232, 246],
+        Some([255, 96, 52]),
+    );
+    assert!(is_boxings_bar(&ours, &img, (xa, y0, xb, y1)), "the low bar");
+    // out of range and not a number: empty and full; an empty rectangle draws nothing
+    let mut a = img.clone();
+    text::bar(
+        &mut a,
+        &mut log,
+        (xa, y0, xb, y1),
+        f64::NAN,
+        -1.0,
+        [222, 232, 246],
+        None,
+    );
+    assert_eq!(a.px((xa + 2) as usize, (y0 + 2) as usize), &[40, 30, 52]);
+    text::bar(&mut a, &mut log, (xa, y0, xb, y1), 7.0, 0.0, [222, 232, 246], None);
+    assert_eq!(a.px((xb - 2) as usize, (y0 + 2) as usize), &[222, 232, 246]);
+    let mut b = img.clone();
+    text::bar(&mut b, &mut log, (10, 10, 10, 20), 0.5, 0.5, [222, 232, 246], None);
+    assert!(b == img);
+    // partly off the picture: cut, never wrapped round to the far side
+    let mut c: Rgb8 = Img::filled(360, 640, &[128, 128, 128]);
+    text::bar(&mut c, &mut log, (-40, -3, 30, 3), 0.8, 0.8, [222, 232, 246], None);
+    assert_eq!(c.px(359, 0), &[128, 128, 128]);
+    assert_eq!(c.px(359, 639), &[128, 128, 128]);
+    assert_eq!(c.px(0, 1), &[222, 232, 246]);
+}
+
+#[test]
+fn a_lit_pill_is_boxings_ability_pill_and_centres_its_text() {
+    use crate::ui::{AbilityRow, Fighter};
+    // a row named by spaces draws no letters: lit, its pill alone; locked, nothing
+    let row = |on: bool| AbilityRow {
+        unlocked: on,
+        glow: if on { 1.0 } else { 0.0 },
+        ..AbilityRow::new("   ")
+    };
+    let left = Fighter::new("FLUTE", [222.0, 232.0, 246.0], 100.0);
+    let (lit, hud) = boxing_hud(&left, row(true));
+    let (bare, _) = boxing_hud(&left, row(false));
+    assert!(lit != bare);
+    // Boxing's pill round the right fighter's row (its text box from `Hud::rows`): three pixels past the text each
+    // side, a row above it and two below
+    let (x0, y0, x1, _) = hud.rows.expect("rows")[1][0];
+    let rect = (x0 - 3, y0 - 1, x1 + 3, y0 + 9);
+    let mut ours = bare.clone();
+    let mut log = text::DrawLog::new();
+    text::pill(&mut ours, &mut log, rect, "", [120, 240, 184], 1.0);
+    assert!(ours == lit, "the pill's body is Boxing's");
+    // unlit: no pill
+    let mut dark = bare.clone();
+    text::pill(&mut dark, &mut log, rect, "", [120, 240, 184], 0.0);
+    assert!(dark == bare);
+    // the text is centred and, lit, white-hot with a deep outline of the colour
+    let mut img: Rgb8 = Img::filled(360, 640, &[128, 128, 128]);
+    let mut log = text::DrawLog::new();
+    text::pill(&mut img, &mut log, (100, 200, 160, 212), "LV2", [120, 240, 184], 1.0);
+    let m = crate::font::text_mask("LV2", 1);
+    let (tx, ty) = (100 + (60 - 17) / 2, 200 + (12 - 7) / 2);
+    let (mx, my) = (0..m.w)
+        .flat_map(|x| (0..m.h).map(move |y| (x, y)))
+        .find(|&(x, y)| m.px(x, y)[0] != 0)
+        .expect("a set pixel");
+    assert_eq!(img.px(tx as usize + mx, ty as usize + my), &[255, 250, 232]);
+    let ol = [120.0 * 0.38, 240.0 * 0.38, 184.0 * 0.38].map(|v: f64| v as u8);
+    assert_eq!(img.px(tx as usize + mx - 1, ty as usize + my), &ol);
+    let noted: Vec<_> = log.boxes.iter().map(|b| (b.x0, b.y0, b.x1, b.y1, b.kind)).collect();
+    assert_eq!(
+        noted,
+        [
+            (99, 199, 161, 213, text::Kind::Panel),
+            (tx, ty, tx + 17, ty + 7, text::Kind::Label)
+        ]
+    );
+}
+
+#[test]
+fn a_pip_is_an_inked_dot_lit_by_its_colour() {
+    let grey = || -> Rgb8 { Img::filled(60, 60, &[128, 128, 128]) };
+    let col = [120, 240, 184];
+    // centred half a row down, so the pixel 4.5 px to the right of the centre lies on the ring alone
+    let c = (30.0, 30.5);
+    let (mut on, mut off) = (grey(), grey());
+    text::pip(&mut on, c, 4.0, col, 1.0);
+    text::pip(&mut off, c, 4.0, col, 0.0);
+    // the middle: Boxing's lit pip colour (col x 0.9 + 30) or its unlit [70, 64, 88]
+    assert_eq!(on.px(30, 30), &[138, 246, 195]);
+    assert_eq!(off.px(30, 30), &[70, 64, 88]);
+    // lit at the top (col x 0.9 + 60), shaded at the bottom (col x 0.55 + 6)
+    assert_eq!(on.px(30, 27), &[168, 255, 225]);
+    assert_eq!(on.px(30, 33), &[72, 138, 107]);
+    // the ink ring, a pixel wide, outside the fill
+    assert_eq!(on.px(34, 30), &crate::ui::INK);
+    assert_eq!(off.px(34, 30), &crate::ui::INK);
+    // the halo: lit, a pixel past the ring brightens toward the colour; unlit, untouched
+    assert!(on.px(35, 30)[1] > 128);
+    assert_eq!(off.px(35, 30), &[128, 128, 128]);
+    // far off untouched; nothing for a radius of 0, a point that is not a number, or off the picture
+    assert_eq!(on.px(30, 40), &[128, 128, 128]);
+    let mut none = grey();
+    text::pip(&mut none, c, 0.0, col, 1.0);
+    text::pip(&mut none, (f64::NAN, 30.0), 3.0, col, 1.0);
+    text::pip(&mut none, (-100.0, 900.0), 3.0, col, 1.0);
+    assert!(none == grey());
+}
+
+#[test]
+fn glow_add_is_boxings_glow_on_the_bytes() {
+    let mut img: Rgb8 = Img::filled(360, 640, &[20, 30, 40]);
+    for (i, v) in img.data.iter_mut().enumerate() {
+        *v = (i % 200) as u8;
+    }
+    let base = img.clone();
+    // Boxing's add_glow on a float copy, then cut to bytes
+    let mut f: Img<f64> = Img {
+        w: base.w,
+        h: base.h,
+        c: 3,
+        data: base.data.iter().map(|&v| f64::from(v)).collect(),
+    };
+    crate::raster::add_glow(&mut f, 100.4, 7.6, 18.0, [255.0, 200.0, 90.0], 0.8);
+    crate::raster::add_glow(&mut f, 355.0, 300.0, 70.0, [90.0, 200.0, 255.0], 1.3);
+    text::glow_add(&mut img, (100.4, 7.6), 18.0, [255, 200, 90], 0.8);
+    text::glow_add(&mut img, (355.0, 300.0), 70.0, [90, 200, 255], 1.3);
+    let want: Vec<u8> = f.data.iter().map(|&v| np::clip_u8(v)).collect();
+    assert!(img.data == want);
+    assert!(img != base);
+    // nothing for k 0, a point that is not a number, or off the picture
+    let mut same = base.clone();
+    text::glow_add(&mut same, (100.0, 100.0), 10.0, [255, 255, 255], 0.0);
+    text::glow_add(&mut same, (f64::NAN, 100.0), 10.0, [255, 255, 255], 1.0);
+    text::glow_add(&mut same, (-500.0, 100.0), 10.0, [255, 255, 255], 1.0);
+    assert!(same == base);
+}
+
+#[test]
+fn panel_clear_is_boxings_panel_at_alpha_1_and_shows_the_picture_under_it() {
+    let picture = || -> Rgb8 {
+        let mut img: Rgb8 = Img::filled(360, 640, &[0, 0, 0]);
+        for (i, v) in img.data.iter_mut().enumerate() {
+            *v = (i * 7 % 251) as u8;
+        }
+        img
+    };
+    let (fill, edge) = (text::PANEL_FILL, text::PANEL_EDGE);
+    for rect in [
+        (3, 2, 13, 9),
+        (40, 50, 42, 52),
+        (40, 50, 43, 52),
+        (40, 50, 42, 55),
+        (0, 0, 3, 3),
+        (300, 600, 360, 640),
+        (350, 630, 380, 660),
+    ] {
+        let (mut a, mut b) = (picture(), picture());
+        let (mut la, mut lb) = (text::DrawLog::new(), text::DrawLog::new());
+        text::panel(&mut a, &mut la, rect.0, rect.1, rect.2 - 1, rect.3 - 1, fill, edge);
+        text::panel_clear(&mut b, &mut lb, rect, fill, 1.0, edge);
+        assert!(a == b, "{rect:?}");
+        assert_eq!(la, lb, "{rect:?}");
+    }
+    // at a half: the fill shows the picture under it, the edge and the lit line are solid, outside is untouched
+    let base = picture();
+    let mut img = base.clone();
+    text::panel_clear(
+        &mut img,
+        &mut text::DrawLog::new(),
+        (100, 100, 200, 160),
+        fill,
+        0.5,
+        edge,
+    );
+    let p = base.px(150, 130);
+    let want: Vec<u8> = (0..3)
+        .map(|c| np::f64_to_u8(f64::from(p[c]) * 0.5 + f64::from(fill[c]) * 0.5))
+        .collect();
+    assert_eq!(img.px(150, 130), &want[..]);
+    assert_eq!(img.px(100, 130), &edge);
+    assert_eq!(img.px(199, 159), &edge);
+    assert_eq!(img.px(150, 101), &[40, 50, 84]);
+    // the shadow, below the box and two pixels right of it
+    let s = base.px(201, 161);
+    let want: Vec<u8> = (0..3)
+        .map(|c| np::f64_to_u8(f64::from(s[c]) * 0.5 + f64::from([6u8, 8, 18][c]) * 0.5))
+        .collect();
+    assert_eq!(img.px(201, 161), &want[..]);
+    assert_eq!(img.px(202, 162), base.px(202, 162));
+    assert_eq!(img.px(99, 130), base.px(99, 130));
+}
+
+#[test]
+fn draw_laps_names_its_stages_and_draws_draws_picture() {
+    let k = kit8(PAGE, KitOptions::default());
+    let surfaces = [top(&k)];
+    let solids = [Solid::block(300.0, 300.0, 360.0, 340.0, 0.0, 40.0, [90.0, 80.0, 70.0])];
+    let balls = [Ball::new(0, (200.0, 320.0, 22.0)), Ball::new(1, (420.0, 330.0, 22.0))];
+    let people = crowd_rows(4, 0.0, 720.0, 600.0, 20.0, 0.0, 0.0, 2, k.floor(), &|_| [1.0; 3]);
+    let mut s = with_balls(&k, middle(&k), &surfaces, &solids, &balls);
+    s.people = &people;
+    s.post.lens = Some(((360.0, 320.0, 0.0), 0.17));
+    let plain = k.draw(&s, &Paint);
+    let mut names: Vec<&'static str> = Vec::new();
+    let laps = k.draw_laps(&s, &Paint, &mut |n| names.push(n));
+    assert!(laps.img == plain.img);
+    assert_eq!(laps.balls, plain.balls);
+    // every name is one of LAPS, they come in LAPS' order, and each of the frame's stages is reached
+    let first: Vec<usize> = names
+        .iter()
+        .map(|n| LAPS.iter().position(|l| l == n).expect("a stage LAPS names"))
+        .collect();
+    for want in [
+        "backdrop",
+        "surface rays",
+        "shadow masks",
+        "solids",
+        "people",
+        "balls",
+        "lens",
+        "bloom",
+        "bytes",
+    ] {
+        assert!(names.contains(&want), "{want}");
+    }
+    assert_eq!(names.iter().filter(|n| **n == "balls").count(), 2);
+    assert_eq!(names.last(), Some(&"bytes"));
+    // after the painter, the stages come in LAPS' order
+    let post: Vec<usize> = first.iter().copied().filter(|&i| i >= 13).collect();
+    assert!(post.windows(2).all(|w| w[0] < w[1]), "{names:?}");
 }

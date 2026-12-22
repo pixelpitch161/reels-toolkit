@@ -10,8 +10,17 @@
 //!   floor of squares) on a field under a `fx::sky_wall` sunset; four balls on squares and a VIOLIN in the air past
 //!   the front edge, its soft shadow on the field. Square on from the front at pitch 45 and at Boxing's 58.
 //!
-//! Ignored: `KIT_OUT=dir cargo test --release -p bf-content --test boxlook_sheet -- --ignored` writes the PNGs
-//! (1080 x 1920) there.
+//! - **Text and panels:** the stage at Boxing's pitch with a made-up HUD drawn through `boxlook::text` (not Boxing's
+//!   HUD: a see-through panel with a label and beat pips, two bars, lit pills, a HUD glow, Boxing's panel, big text
+//!   and a hit number), each helper checked to have drawn.
+//!
+//! The look scenes are ignored: `KIT_OUT=dir cargo test --release -p bf-content --test boxlook_sheet -- --ignored`
+//! writes their PNGs (1080 x 1920) there; the text sheet runs always and writes its PNG under `KIT_OUT` too.
+//! `timings` (ignored, `-- --ignored --nocapture timings`) times each stage of `Kit::draw` on one thread for the two
+//! scenes with 8 balls and 300 people, and a whole 61 s at 30 fps on 4 threads.
+
+use std::collections::BTreeMap;
+use std::time::Instant;
 
 use bf_core::dmath;
 use bf_core::grid::Grid;
@@ -342,14 +351,29 @@ impl Hooks for Stage {
     }
 }
 
-#[test]
-#[ignore = "the look sheet: KIT_OUT=dir writes its PNGs"]
-fn the_stage() {
-    let names = ["TRUMPET", "TUBA", "FLUTE", "TROMBONE", "VIOLIN"];
-    let spec = FloorSpec {
-        size: (700.0, 700.0),
-        ball_r: 30.0,
-    };
+/// The stage's floor: 700 x 700 units, a ball 30 units.
+const STAGE_SPEC: FloorSpec = FloorSpec {
+    size: (700.0, 700.0),
+    ball_r: 30.0,
+};
+
+/// A kit for the stage at `pitch`, with the fighters `names`.
+fn stage_kit(names: &[&str], pitch: f64) -> Kit {
+    Kit::new(
+        STAGE_SPEC,
+        Grid::new(120.0),
+        arts(names),
+        KitOptions {
+            pitch,
+            ..KitOptions::default()
+        },
+    )
+    .expect("a kit")
+}
+
+/// The stage's surfaces (its top, the field round it) and solids (its body, the lit lip strip, the LED wall, two
+/// speakers).
+fn stage_world() -> ([Surface; 2], [Solid; 5]) {
     let surfaces = [
         Surface {
             key: STAGE,
@@ -375,6 +399,37 @@ fn the_stage() {
         Solid::block(10.0, -10.0, 60.0, 40.0, 0.0, 110.0, [36.0, 34.0, 40.0]),
         Solid::block(640.0, -10.0, 690.0, 40.0, 0.0, 110.0, [36.0, 34.0, 40.0]),
     ];
+    (surfaces, solids)
+}
+
+/// The stage's view (the whole stage and the air in front of it in the frame) and rig (the pool toward the front, two
+/// warm cans at the front corners) at `t`.
+fn stage_view_rig(kit: &Kit, t: f64) -> (View, Rig) {
+    let corners = [
+        (0.0, -24.0, 300.0),
+        (700.0, -24.0, 300.0),
+        (0.0, 708.0, -14.0),
+        (700.0, 708.0, -14.0),
+        (360.0, 760.0, 190.0),
+        (360.0, 980.0, -150.0),
+    ];
+    let center = (350.0, 380.0);
+    let z = kit.zoom_to_fit(center, &corners, (12, 40, 348, 610));
+    let view = kit.view(center, z, 0.0, (0.0, 0.0));
+    let mut rig = kit.rig(SIDES, t);
+    // the pool toward the front, so the VIOLIN's shadow falls lit on the field
+    rig.aim_share(kit.floor(), (350.0, 640.0), 0.6);
+    // two warm cans at the stage's front corners
+    rig.point(kit.floor(), (-30.0, 760.0, 80.0), [1.0, 0.62, 0.34], 260.0);
+    rig.point(kit.floor(), (730.0, 760.0, 80.0), [1.0, 0.62, 0.34], 260.0);
+    (view, rig)
+}
+
+#[test]
+#[ignore = "the look sheet: KIT_OUT=dir writes its PNGs"]
+fn the_stage() {
+    let names = ["TRUMPET", "TUBA", "FLUTE", "TROMBONE", "VIOLIN"];
+    let (surfaces, solids) = stage_world();
     // four on squares (one glowing), the VIOLIN in the air past the front edge
     let balls = [
         Ball::new(0, (150.0, 250.0, 30.0)),
@@ -388,33 +443,8 @@ fn the_stage() {
     ];
     let t = 0.5;
     for (name, pitch) in [("sheet_stage_45", 45.0), ("sheet_stage_58", 58.0)] {
-        let kit = Kit::new(
-            spec.clone(),
-            Grid::new(120.0),
-            arts(&names),
-            KitOptions {
-                pitch,
-                ..KitOptions::default()
-            },
-        )
-        .expect("a kit");
-        let corners = [
-            (0.0, -24.0, 300.0),
-            (700.0, -24.0, 300.0),
-            (0.0, 708.0, -14.0),
-            (700.0, 708.0, -14.0),
-            (360.0, 760.0, 190.0),
-            (360.0, 980.0, -150.0),
-        ];
-        let center = (350.0, 380.0);
-        let z = kit.zoom_to_fit(center, &corners, (12, 40, 348, 610));
-        let view = kit.view(center, z, 0.0, (0.0, 0.0));
-        let mut rig = kit.rig(SIDES, t);
-        // the pool toward the front, so the VIOLIN's shadow falls lit on the field
-        rig.aim_share(kit.floor(), (350.0, 640.0), 0.6);
-        // two warm cans at the stage's front corners
-        rig.point(kit.floor(), (-30.0, 760.0, 80.0), [1.0, 0.62, 0.34], 260.0);
-        rig.point(kit.floor(), (730.0, 760.0, 80.0), [1.0, 0.62, 0.34], 260.0);
+        let kit = stage_kit(&names, pitch);
+        let (view, rig) = stage_view_rig(&kit, t);
         let drawn = kit.draw(
             &shot(
                 t,
@@ -430,4 +460,421 @@ fn the_stage() {
         assert_eq!(drawn.balls.len(), balls.len(), "{name}");
         out(name, &drawn.img);
     }
+}
+
+// ---------------------------------------------------------------- text and panels
+
+/// A pixel rectangle `(x0, y0, x1, y1)`, ends excluded.
+type Rect = (i32, i32, i32, i32);
+
+/// The pixels of a rectangle that differ between two frames.
+fn changed(a: &Rgb8, b: &Rgb8, (x0, y0, x1, y1): Rect) -> usize {
+    let mut n = 0;
+    for y in y0.max(0)..y1.min(640) {
+        for x in x0.max(0)..x1.min(360) {
+            if a.px(x as usize, y as usize) != b.px(x as usize, y as usize) {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+#[test]
+fn the_text_helpers_draw_on_a_kit_frame() {
+    let names = ["TRUMPET", "TUBA", "FLUTE", "TROMBONE", "VIOLIN"];
+    let (surfaces, solids) = stage_world();
+    let balls = [
+        Ball::new(0, (150.0, 250.0, 30.0)),
+        Ball::new(1, (450.0, 250.0, 30.0)),
+        Ball::new(2, (250.0, 450.0, 30.0)),
+        Ball::new(3, (550.0, 550.0, 30.0)),
+        Ball::new(4, (360.0, 760.0, 160.0)),
+    ];
+    let t = 0.5;
+    let kit = stage_kit(&names, 58.0);
+    let (view, rig) = stage_view_rig(&kit, t);
+    let drawn = kit.draw(
+        &shot(
+            t,
+            view,
+            rig,
+            &surfaces,
+            &solids,
+            &balls,
+            Some(((350.0, 400.0, 0.0), 0.17)),
+        ),
+        &Stage,
+    );
+    let frame = drawn.img.clone();
+    let mut img = drawn.img;
+    let mut log = text::DrawLog::new();
+    let mut boxes: Vec<(&str, Rect)> = Vec::new();
+    // a see-through panel across the top with a label and a row of beat pips, three lit
+    text::panel_clear(&mut img, &mut log, (14, 44, 346, 84), [16, 20, 38], 0.55, [62, 74, 112]);
+    boxes.push(("panel_clear", (16, 47, 344, 82)));
+    let w = text::label(
+        &mut img,
+        &mut log,
+        "ROUND 2",
+        30,
+        52,
+        [255, 240, 214],
+        2,
+        Some(text::OUTLINE),
+    );
+    boxes.push(("label", (30, 52, 30 + w, 66)));
+    for i in 0..8 {
+        let at = (200.0 + 17.0 * f64::from(i), 59.5);
+        text::pip(&mut img, at, 4.0, [255, 198, 92], if i < 3 { 1.0 } else { 0.0 });
+    }
+    boxes.push(("pip", (194, 54, 330, 66)));
+    // two bars (the right one low and filling from its right end), a glow at the left one's end
+    text::bar(&mut img, &mut log, (20, 98, 160, 104), 0.62, 0.8, SIDES[0], None);
+    boxes.push(("bar", (20, 98, 160, 104)));
+    text::bar_from_right(
+        &mut img,
+        &mut log,
+        (200, 98, 340, 104),
+        0.2,
+        0.35,
+        SIDES[1],
+        Some([255, 96, 52]),
+    );
+    boxes.push(("bar_from_right", (200, 98, 340, 104)));
+    text::glow_add(&mut img, (20.0 + 140.0 * 0.62, 101.0), 9.0, [255, 160, 150], 0.9);
+    boxes.push(("glow_add", (100, 93, 112, 110)));
+    // lit pills under the left bar: in use, half lit, unlit
+    for (i, (tag, lit)) in [("LV2", 1.0), ("LV3", 0.45), ("LOW", 0.0)].into_iter().enumerate() {
+        let x = 20 + 30 * i as i32;
+        text::pill(&mut img, &mut log, (x, 110, x + 25, 120), tag, SIDES[0], lit);
+        boxes.push((tag, (x, 110, x + 25, 120)));
+    }
+    // Boxing's panel with a label, big text and a hit number over a ball
+    text::panel(
+        &mut img,
+        &mut log,
+        90,
+        560,
+        270,
+        590,
+        text::PANEL_FILL,
+        text::PANEL_EDGE,
+    );
+    boxes.push(("panel", (90, 560, 271, 591)));
+    text::label(
+        &mut img,
+        &mut log,
+        "TURN 3",
+        145,
+        568,
+        [255, 244, 224],
+        2,
+        Some(text::OUTLINE),
+    );
+    text::big_text(&mut img, &mut log, "GO!", 180.0, 330.0, 64.0, [255, 214, 96], 1.0);
+    let bt = log.boxes.last().expect("big_text files its box");
+    // its outline is 2 px wide and its shadow 3 px lower
+    boxes.push(("big_text", (bt.x0 - 2, bt.y0 - 2, bt.x1 + 4, bt.y1 + 5)));
+    let b = drawn.balls.iter().find(|d| d.k == 0).expect("ball 0 drawn");
+    let hit = text::draw_number(
+        &mut img,
+        &mut log,
+        b.s.0,
+        b.s.1 - b.rp - 22.0,
+        text::shown(11.6, 1.0),
+        SIDES[1],
+        1.0,
+        false,
+    );
+    boxes.push(("draw_number", (hit.0 as i32, hit.1 as i32, hit.2 as i32, hit.3 as i32)));
+    for (name, rect) in &boxes {
+        assert!(changed(&img, &frame, *rect) > 10, "{name} drew nothing at {rect:?}");
+    }
+    // the rest of the frame is the kit's: every changed pixel lies in (or by the shadows and halos of) one of the
+    // boxes, or under the TURN 3 label
+    boxes.push(("TURN 3", (145, 568, 217, 582)));
+    for y in 0..640i32 {
+        for x in 0..360i32 {
+            if img.px(x as usize, y as usize) != frame.px(x as usize, y as usize) {
+                let near =
+                    |&(_, (x0, y0, x1, y1)): &(&str, Rect)| x0 - 4 <= x && x < x1 + 4 && y0 - 4 <= y && y < y1 + 4;
+                assert!(boxes.iter().any(near), "({x}, {y}) changed outside every box");
+            }
+        }
+    }
+    let kinds = |k: text::Kind| log.boxes.iter().filter(|b| b.kind == k).count();
+    assert_eq!(kinds(text::Kind::Caption), 1);
+    assert!(kinds(text::Kind::Label) >= 6);
+    assert!(kinds(text::Kind::Panel) >= 7);
+    out("text_on_a_kit_frame", &img);
+}
+
+// ---------------------------------------------------------------- timings
+
+/// The eight fighters of the timings.
+const EIGHT: [&str; 8] = [
+    "TRUMPET",
+    "TUBA",
+    "FLUTE",
+    "TROMBONE",
+    "VIOLIN",
+    "CONTRABASS",
+    "BASS DRUM",
+    "VIOLA",
+];
+
+/// Per-stage times of the frames drawn so far (ms, summed), and how many frames.
+#[derive(Default)]
+struct Laps {
+    ms: BTreeMap<&'static str, f64>,
+    frames: usize,
+}
+
+impl Laps {
+    /// `kit.draw_laps` of the shot, each stage's time added in.
+    fn draw(&mut self, kit: &Kit, shot: &Shot<'_>, hooks: &dyn Hooks) -> Drawn {
+        let mut last = Instant::now();
+        let ms = &mut self.ms;
+        let drawn = kit.draw_laps(shot, hooks, &mut |name| {
+            let now = Instant::now();
+            *ms.entry(name).or_default() += (now - last).as_secs_f64() * 1e3;
+            last = now;
+        });
+        self.frames += 1;
+        drawn
+    }
+
+    fn print(&self, what: &str) {
+        let n = self.frames as f64;
+        let total: f64 = self.ms.values().sum::<f64>() / n;
+        println!("{what}: {} frames, one thread, mean {total:.1} ms a frame", self.frames);
+        for name in LAPS {
+            if let Some(v) = self.ms.get(name) {
+                println!("  {name:<16} {:7.2} ms", v / n);
+            }
+        }
+    }
+}
+
+/// The eight balls at time `t`: moving round loops over the floor (`w x d`), at heights from resting to high.
+fn eight_balls(t: f64, (w, d): (f64, f64), r: f64, base: f64) -> Vec<Ball> {
+    (0..8)
+        .map(|i| {
+            let a = t * 0.6 + f64::from(i) * 0.785;
+            let (x, y) = (
+                w * (0.5 + 0.36 * dmath::cos(a + 0.3 * f64::from(i))),
+                d * (0.5 + 0.34 * dmath::sin(1.3 * a)),
+            );
+            let h = base + r + r * f64::from(i % 4) * 0.9 * (0.5 + 0.5 * dmath::sin(2.0 * t + f64::from(i)));
+            Ball {
+                glow: if i == 1 { 0.6 } else { 0.0 },
+                ..Ball::new(i as usize, (x, y, h))
+            }
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "timings: -- --ignored --nocapture timings"]
+fn timings() {
+    let grid = Grid::new(120.0);
+    let t0 = Instant::now();
+    let page_kit = Kit::new(
+        FloorSpec {
+            size: (720.0, 640.0),
+            ball_r: 22.0,
+        },
+        grid.clone(),
+        arts(&EIGHT),
+        KitOptions::default(),
+    )
+    .expect("a kit");
+    let stage = stage_kit(&EIGHT, 58.0);
+    println!(
+        "two kits with eight fighters: {:.1} ms",
+        t0.elapsed().as_secs_f64() * 1e3
+    );
+    // ---- the page: straight down at 1.0, eight balls, 300 people on the desk along the page's foot
+    let page_surfaces = [
+        Surface {
+            key: PAGE,
+            h: 0.0,
+            rect: Some((0.0, 0.0, 720.0, 640.0)),
+            step: 5.0,
+        },
+        Surface {
+            key: DESK,
+            h: -40.0,
+            rect: None,
+            step: 6.0,
+        },
+    ];
+    let pf = *page_kit.floor();
+    let mut page_people = crowd_rows(3, 290.0, 650.0, 560.0, 14.0, -40.0, 0.0, 16, &pf, &|x| {
+        side_tone(SIDES, &pf, x)
+    });
+    page_people.truncate(300);
+    assert_eq!(page_people.len(), 300);
+    let mut laps = Laps::default();
+    let frames = 30;
+    for f in 0..frames {
+        let t = 0.5 + f64::from(f) / 30.0 * 4.0;
+        let view = page_kit.ortho_view((470.0, 330.0), 1.0, (0.0, 0.0));
+        let mut rig = page_kit.rig(SIDES, t);
+        rig.spot.pos = page_kit.floor().to_world(360.0 - 420.0, 320.0 - 560.0, 1250.0);
+        rig.spot.aim = page_kit.floor().to_world(360.0, 320.0, 0.0);
+        let spot = page_kit.floor().from_world(rig.spot.pos);
+        let balls = eight_balls(t, (720.0, 640.0), 22.0, 0.0);
+        let mut s = shot(t, view, rig, &page_surfaces, &[], &balls, None);
+        s.people = &page_people;
+        laps.draw(&page_kit, &s, &Page { spot });
+    }
+    laps.print("the page (ortho 1.0, no lens)");
+    println!("  sprites cached: {}", page_kit.sprites_cached());
+    // ---- the stage: Boxing's pitch, the lens on, eight balls on and over the stage, 300 people on the field
+    let (surfaces, solids) = stage_world();
+    let sf = *stage.floor();
+    let mut people = crowd_rows(5, 0.0, 700.0, 800.0, 18.0, -STAGE_H, 0.0, 10, &sf, &|x| {
+        side_tone(SIDES, &sf, x)
+    });
+    people.truncate(300);
+    assert_eq!(people.len(), 300);
+    let stage_shot = |t: f64, balls: &[Ball]| -> (View, Rig, Vec<Ball>) {
+        let (view, rig) = stage_view_rig(&stage, t);
+        (view, rig, balls.to_vec())
+    };
+    let mut laps = Laps::default();
+    for f in 0..frames {
+        let t = 0.5 + f64::from(f) / 30.0 * 4.0;
+        let (view, rig, balls) = stage_shot(t, &eight_balls(t, (700.0, 700.0), 30.0, 0.0));
+        let mut s = shot(
+            t,
+            view,
+            rig,
+            &surfaces,
+            &solids,
+            &balls,
+            Some(((350.0, 400.0, 0.0), 0.17)),
+        );
+        s.people = &people;
+        s.crowd = CrowdNow {
+            wk: 0.3,
+            ..CrowdNow::default()
+        };
+        laps.draw(&stage, &s, &Stage);
+    }
+    laps.print("the stage (pitch 58, lens on)");
+    println!("  sprites cached: {}", stage.sprites_cached());
+    // ---- the worst shadow mask: the field endless and the spot's cone reaching the horizon (no cone box), so the
+    // field's mask is cut only by what is seen of it and by the cap of 2400 cells a side
+    let endless = [
+        surfaces[0].clone(),
+        Surface {
+            rect: None,
+            ..surfaces[1].clone()
+        },
+    ];
+    let mut laps = Laps::default();
+    for f in 0..10 {
+        let t = 0.5 + f64::from(f) / 30.0 * 4.0;
+        let (view, mut rig, balls) = stage_shot(t, &eight_balls(t, (700.0, 700.0), 30.0, 0.0));
+        rig.spot.cos = (0.05, 0.1);
+        let s = shot(t, view, rig, &endless, &solids, &balls, None);
+        laps.draw(&stage, &s, &Stage);
+    }
+    laps.print("the stage, endless field, the spot's cone to the horizon, no lens");
+    // ---- the lens: its cost by the widest blur level a frame reaches (Boxing's `lens::dof`, one masked blur a
+    // level, every level up to the widest circle of confusion in the frame)
+    let pic: Img<f32> = Img::from_vec(360, 640, 3, (0..360 * 640 * 3).map(|i| (i % 251) as f32).collect());
+    for top in &bf_picture::lens::LEVELS[1..] {
+        let coc: Img<f64> = Img::from_vec(360, 640, 1, (0..360 * 640).map(|i| top * f64::from(i % 2)).collect());
+        let t = Instant::now();
+        let reps = 3;
+        for _ in 0..reps {
+            std::hint::black_box(bf_picture::lens::dof(&pic, &coc));
+        }
+        println!(
+            "lens::dof up to a circle of confusion of {top} px: {:.1} ms",
+            t.elapsed().as_secs_f64() * 1e3 / f64::from(reps)
+        );
+    }
+    // ---- a shatter
+    let t1 = Instant::now();
+    let sh = Shatter::new(9, (350.0, 350.0, 30.0), stage.floor(), &|_, _| 0.0, None);
+    println!(
+        "Shatter::new: {:.2} ms ({} shards at rest)",
+        t1.elapsed().as_secs_f64() * 1e3,
+        sh.parts_at(7.0).len()
+    );
+    // ---- a whole 61 s at 30 fps on 4 threads: the stage, its balls moving, a fresh kit (its sprite cache empty)
+    let video = stage_kit(&EIGHT, 58.0);
+    let nf = 61 * 30;
+    let t2 = Instant::now();
+    std::thread::scope(|sc| {
+        for k in 0..4 {
+            let (video, surfaces, solids, people) = (&video, &surfaces, &solids, &people);
+            sc.spawn(move || {
+                for f in (k..nf).step_by(4) {
+                    let t = f as f64 / 30.0;
+                    let (view, rig) = stage_view_rig(video, t);
+                    let balls = eight_balls(t, (700.0, 700.0), 30.0, 0.0);
+                    let mut s = shot(
+                        t,
+                        view,
+                        rig,
+                        surfaces,
+                        solids,
+                        &balls,
+                        Some(((350.0, 400.0, 0.0), 0.17)),
+                    );
+                    s.people = people;
+                    let d = video.draw(&s, &Stage);
+                    std::hint::black_box(d.img.data[0]);
+                }
+            });
+        }
+    });
+    let secs = t2.elapsed().as_secs_f64();
+    println!(
+        "61 s at 30 fps ({nf} frames) on 4 threads: {secs:.1} s ({:.1} ms a frame); sprites cached: {}",
+        secs * 1e3 / nf as f64,
+        video.sprites_cached()
+    );
+    // ---- the sprite cache under a zooming camera: the page straight down, the zoom sweeping from 0.5 to 1.8 and
+    // back over 61 s (ball radii from about 11 to 40 px), the sheet's page hooks left out (Boxing's canvas colour)
+    struct Plain;
+    impl Hooks for Plain {}
+    let zooming = Kit::new(
+        FloorSpec {
+            size: (720.0, 640.0),
+            ball_r: 22.0,
+        },
+        grid,
+        arts(&EIGHT),
+        KitOptions::default(),
+    )
+    .expect("a kit");
+    let t3 = Instant::now();
+    std::thread::scope(|sc| {
+        for k in 0..4 {
+            let (zooming, page_surfaces) = (&zooming, &page_surfaces);
+            sc.spawn(move || {
+                for f in (k..nf).step_by(4) {
+                    let t = f as f64 / 30.0;
+                    let z = 0.5 + 1.3 * (0.5 - 0.5 * dmath::cos(t / 61.0 * 2.0 * dmath::PI));
+                    let view = zooming.ortho_view((360.0, 320.0), z, (0.0, 0.0));
+                    let rig = zooming.rig(SIDES, t);
+                    let balls = eight_balls(t, (720.0, 640.0), 22.0, 0.0);
+                    let d = zooming.draw(&shot(t, view, rig, page_surfaces, &[], &balls, None), &Plain);
+                    std::hint::black_box(d.img.data[0]);
+                }
+            });
+        }
+    });
+    println!(
+        "61 s of the page zooming 0.5 to 1.8 on 4 threads: {:.1} s; sprites cached: {}",
+        t3.elapsed().as_secs_f64(),
+        zooming.sprites_cached()
+    );
 }

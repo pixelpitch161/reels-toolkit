@@ -23,6 +23,11 @@
 //! [`dive`] draws Stage Dive's videos from a recorded `bf_stagedive` match: the festival stage and its camera.
 //! [`page`] is Bar Fight's picture: one [`page::BarPicture`] is one match's video, the page of music in paper and ink
 //! seen through the follow cam, its frames pure functions of their numbers too.
+//!
+//! [`boxlook`] is the Boxing look kit: it lets another game mode draw its own arena and its own view in Boxing's art
+//! style (Boxing's camera and light, lit surfaces and solids with real shadows, the glass balls with their
+//! instruments, the crowd, the effects, the post chain, and text and panels at Boxing's quality), with none of
+//! Boxing's venues, ring or HUD layouts. Boxing never calls it, so Boxing's frames are as they were.
 
 pub mod bold;
 pub mod boxlook;

@@ -2,6 +2,21 @@
 //! ([`led_panel`]), a requester's [`held_sign`] and the backdrop [`sky_wall`]. The sparks, the shatter's flight and
 //! its glass are Boxing's own code, lifted out of `ring` (`ring::effects::spray`, `ring::shards::{shards_with,
 //! shard_tri, glass_shard}`); the rest is new kit code following Boxing's look.
+//!
+//! Boxing's own effects and drawing helpers are here as they are, for a game's hooks: the attack lights, bursts,
+//! particles and shake ([`Flares`], [`Bursts`], [`Particles`], [`Emit`], [`Shake`], [`starburst`]), the heat
+//! shimmer and colour fringe ([`shimmer_world`], [`fringe`]), the bold shapes ([`px`] on a picture; [`blob`],
+//! [`matte_blob`], [`thick_line`], [`thin_line`], [`outlined_poly`] through a perspective view's [`super::Cam`]),
+//! the bold palette and easings ([`pale`], [`deep`], [`light`], [`ease_in`], [`ease_out`], [`INK`], [`WHITE`],
+//! [`GOLD`]), the frame ([`Frame`]: `glow`, `poly`, `line`, `disc`) and the K.O.'s slow motion ([`SLOWMO`],
+//! [`SLOWMO_RATE`]).
+
+pub use crate::bold::{GOLD, INK, WHITE, deep, ease_in, ease_out, light, pale};
+pub use crate::bold::{blob, matte_blob, outlined_poly, px, thick_line, thin_line};
+pub use crate::fx::warp::{fringe, shimmer_world};
+pub use crate::fx::{Bursts, Emit, Flares, Particles, Shake, starburst};
+pub use crate::raster::Frame;
+pub use crate::ring::shards::{SLOWMO, SLOWMO_RATE};
 
 use std::cmp::Ordering;
 
@@ -11,7 +26,7 @@ use crate::camera::V3;
 use crate::config::{H, W};
 use crate::img::{Img, Rgb8};
 use crate::np;
-use crate::raster::{Frame, SKY_DEPTH};
+use crate::raster::SKY_DEPTH;
 use crate::ring::bayer;
 use crate::ring::effects::spray;
 use crate::ring::shards::{Bounds, glass_shard, shard_tri, shards_with};

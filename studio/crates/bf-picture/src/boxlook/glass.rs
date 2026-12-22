@@ -281,8 +281,11 @@ impl Kit {
     /// the drawn ball's radius in world units (shrunk by the sink; a squash shapes only its outline). A ball behind a
     /// stage's front, under a floor or behind a wall is hidden where they cover it, its instrument too. Boxing's own
     /// balls never go through this.
+    ///
+    /// Only the pixels the ball can touch go to `float32` and back (`Frame::array` and `Frame::set_array` on that
+    /// part of the frame): `paint` reads and writes no others, so the bytes are those of the whole frame's round
+    /// trip, without its cost for every ball.
     pub(super) fn paint_glass(&self, fr: &mut Frame, art: usize, gb: &GlassBall, yaw: f64, sphere_r: f64) {
-        let (mut arr, mut dep) = (fr.array(), fr.depth());
         let ss = if gb.rp < self.opts.supersample_below { 2 } else { 1 };
         let mut hooks = KitGlass {
             kit: self,
@@ -290,12 +293,37 @@ impl Kit {
             yaw,
             ss,
         };
+        let (w, h) = (fr.pil.w, fr.pil.h);
+        let sn = if ss == 2 {
+            twice_side(&mut hooks, gb)
+        } else {
+            hooks.sprite_side(gb.rp, gb.roll)
+        };
+        let Some((xa, ya, xb, yb)) = reach(gb.s, gb.ri, sn, w, h) else {
+            return;
+        };
+        // the frame's part the ball can touch, as `float32` (the rest of the scratch pictures is not read)
+        let (mut arr, mut dep): (Img<f32>, Img<f32>) = (Img::new(w, h, 3), Img::new(w, h, 1));
+        for y in ya..yb {
+            let (i0, i1) = (y * w + xa, y * w + xb);
+            for (a, &p) in arr.data[i0 * 3..i1 * 3].iter_mut().zip(&fr.pil.data[i0 * 3..i1 * 3]) {
+                *a = f32::from(p);
+            }
+            dep.data[i0..i1].copy_from_slice(&fr.dep.data[i0..i1]);
+        }
         if ss == 2 {
             twice(&mut arr, &mut dep, gb, sphere_r, &mut hooks);
         } else {
             depth_tested(&mut arr, &mut dep, gb, sphere_r, &mut hooks);
         }
-        fr.set_array(&arr, Some(&dep));
+        // back to bytes as `Frame::set_array` (`np.clip(arr, 0, 255).astype(np.uint8)`)
+        for y in ya..yb {
+            let (i0, i1) = (y * w + xa, y * w + xb);
+            for (p, &a) in fr.pil.data[i0 * 3..i1 * 3].iter_mut().zip(&arr.data[i0 * 3..i1 * 3]) {
+                *p = np::clip_u8(f64::from(a));
+            }
+            fr.dep.data[i0..i1].copy_from_slice(&dep.data[i0..i1]);
+        }
     }
 }
 
@@ -326,9 +354,7 @@ fn reach(s: (f64, f64), ri: i32, sn: i32, w: usize, h: usize) -> Option<(usize, 
 /// come back as they were.
 fn twice(arr: &mut Img<f32>, dep: &mut Img<f32>, gb: &GlassBall, sphere_r: f64, hooks: &mut KitGlass<'_>) {
     let rp2 = gb.rp * 2.0;
-    // the sprite's side in scratch pixels, and so a frame square sure to hold it: half of it, and a pixel each way
-    let sn2 = hooks.sprite_side(rp2, gb.roll);
-    let sn = if sn2 > 0 { sn2 / 2 + 4 } else { 0 };
+    let sn = twice_side(hooks, gb);
     let Some((xa, ya, xb, yb)) = reach(gb.s, gb.ri, sn, arr.w, arr.h) else {
         return;
     };
@@ -368,6 +394,13 @@ fn twice(arr: &mut Img<f32>, dep: &mut Img<f32>, gb: &GlassBall, sphere_r: f64, 
                 .fold(f32::INFINITY, f32::min);
         }
     }
+}
+
+/// The side of a frame square sure to hold a supersampled ball's instrument: the sprite's side in scratch pixels
+/// (at twice the radius), half of it, and a pixel each way.
+fn twice_side(hooks: &mut KitGlass<'_>, gb: &GlassBall) -> i32 {
+    let sn2 = hooks.sprite_side(gb.rp * 2.0, gb.roll);
+    if sn2 > 0 { sn2 / 2 + 4 } else { 0 }
 }
 
 /// `paint` with the depth test (see [`Kit::paint_glass`]), on a picture and a depth buffer of the same size.
