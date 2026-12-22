@@ -482,17 +482,21 @@ impl AppState {
     /// was set by hand, seed and captions. The draft has no base while it plays the other game, so that game is
     /// balanced afresh and its file is never written over the other game's. Flipping back with the same fighters opens
     /// the file again as it was (`reopen`), so "flipping back to Boxing finds the boxing fights again" holds for an
-    /// episode reopened too; a fighter picked or another draft opened meanwhile forgets it.
+    /// episode reopened too, whichever games the Mode row passes through on the way; a fighter picked or another draft
+    /// opened meanwhile forgets it.
     pub(super) fn set_game(&mut self, game: Game, fx: &mut Vec<Effect>) {
         if game == self.vm.draft.game {
             return;
         }
         if let Some(kept) = self.kept.take()
-            && kept.key.game == game
             && self.is_pair(&kept.key.fighters)
         {
-            self.reopen(kept, fx);
-            return;
+            if kept.key.game == game {
+                self.reopen(kept, fx);
+                return;
+            }
+            // on the way through the third game the file still waits for its own
+            self.kept = Some(kept);
         }
         let key = self.fight_key();
         let d = &mut self.vm.draft;

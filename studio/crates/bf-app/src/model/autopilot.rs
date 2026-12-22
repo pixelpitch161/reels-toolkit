@@ -1229,9 +1229,6 @@ mod tests {
         assert_eq!(themes_since(&history, 200), [s("march"), s("jazz"), s("rock")]);
     }
 
-    /// The house rules' arenas and moods are boxing's: a Bar Fight has none (its video's facts keep the draft's
-    /// leftover arena and mood), so a Bar Fight video never counts as an arena or a mood used (final review C, Task 23
-    /// #1).
     /// A Stage Dive video is no boxing video either: boxing's house rules count none of its arenas or moods (as
     /// `a_bar_fight_video_uses_no_arena_or_mood`).
     #[test]
@@ -1257,6 +1254,9 @@ mod tests {
         assert_eq!(recent_moods(&history), [s(VENUE_MOODS[2])]);
     }
 
+    /// The house rules' arenas and moods are boxing's: a Bar Fight has none (its video's facts keep the draft's
+    /// leftover arena and mood), so a Bar Fight video never counts as an arena or a mood used (final review C, Task 23
+    /// #1).
     #[test]
     fn a_bar_fight_video_uses_no_arena_or_mood() {
         let main = VENUES[1];

@@ -3133,6 +3133,60 @@ fn mode_flip_keeps_an_opened_stage_dive_file() {
     );
 }
 
+/// Ruling R56 with three games on the Mode row: an opened file waits through every game passed on the way back to its
+/// own, whichever game it is of and whichever order the row is pressed in; a fighter picked on the way forgets it.
+#[test]
+fn a_mode_flip_through_every_game_keeps_an_opened_file() {
+    let games = [Game::Boxing, Game::BarFight, Game::StageDive];
+    for own in games {
+        let others: Vec<Game> = games.into_iter().filter(|g| *g != own).collect();
+        for way in [[others[0], others[1]], [others[1], others[0]]] {
+            let mut s = ready();
+            let file = Draft {
+                game: own,
+                handicap: [1.3, 0.8],
+                base: Some("format = 2".to_string()),
+                seed: Some(20418),
+                ..s.vm.draft.clone()
+            };
+            s.open_draft(file, &mut Vec::new());
+            for game in way {
+                s.dispatch(Action::SetGame(game));
+                let d = &s.vm.draft;
+                assert_eq!(
+                    (d.game, d.base.as_deref(), d.seed),
+                    (game, None, None),
+                    "{own:?} by {way:?}"
+                );
+            }
+            s.dispatch(Action::SetGame(own));
+            let d = &s.vm.draft;
+            assert_eq!(
+                (d.game, d.handicap, d.base.as_deref(), d.seed),
+                (own, [1.3, 0.8], Some("format = 2"), Some(20418)),
+                "{own:?} by {way:?}"
+            );
+        }
+    }
+
+    // a fighter picked in the third game: the file is another match-up's
+    let mut s = ready();
+    let file = Draft {
+        base: Some("format = 2".to_string()),
+        seed: Some(20418),
+        ..s.vm.draft.clone()
+    };
+    s.open_draft(file, &mut Vec::new());
+    s.dispatch(Action::SetGame(Game::BarFight));
+    s.dispatch(Action::SetGame(Game::StageDive));
+    s.dispatch(Action::PickFighter {
+        side: 0,
+        name: "TUBA".to_string(),
+    });
+    s.dispatch(Action::SetGame(Game::Boxing));
+    assert_eq!(s.vm.draft.base, None);
+}
+
 /// Ruling R47: a kit pair's series handicap was found for boxing, so a Bar Fight never goes back to it (the
 /// balance screen shows no series line); in boxing the way back is there again.
 #[test]

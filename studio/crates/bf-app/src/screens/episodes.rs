@@ -681,6 +681,7 @@ fn side_panel(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, out: &mut Vec<Actio
 mod tests {
     use egui::{Context, RawInput};
 
+    use super::super::requests::set_now;
     use super::*;
     use crate::fixtures::drawers;
     use crate::model::draft::match_words;
@@ -743,20 +744,23 @@ mod tests {
 
     /// With Stage Dive's game chip on, its four match chips are drawn whole under the bar, inside the list's width,
     /// at the reference window (1440 wide) and the smallest (1280); the bar's own controls still fit it.
+    /// The clock is the fixtures' own, so "This week" counts the same on any day.
     #[test]
     fn the_match_chips_fit_at_1440_and_1280() {
         let (mut vm, _) = drawers::episodes();
         vm.episodes.game = Some(Game::StageDive);
         for size in [(1440.0, 836.0), (1280.0, 736.0)] {
             let right = size.0 - SIDE_W - PAD;
-            let nodes = drawn(&context(), &vm, size);
+            let ctx = context();
+            set_now(&ctx, drawers::NOW);
+            let nodes = drawn(&ctx, &vm, size);
             let find = |words: &str| {
                 (nodes.iter().find(|n| n.0 == words)).unwrap_or_else(|| panic!("{words:?} at {size:?}: {nodes:?}"))
             };
             let bar: Vec<&str> = [
                 "Search episodes",
                 "All 31",
-                "This week 3",
+                "This week 4",
                 "Boxing",
                 "Bar Fight",
                 "Stage Dive",

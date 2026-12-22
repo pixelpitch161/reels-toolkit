@@ -454,7 +454,7 @@ pub fn step_of_check(name: &str) -> Option<StepKey> {
 }
 
 /// The line of the check list a stage of the job is: the soundtrack, the frames, the encode and the check of the
-/// finished file. The checks before the render fill six lines at once, and the save has none: `None`.
+/// finished file. The checks before the render fill their lines all at once, and the save has none: `None`.
 pub fn step_of_stage(name: &str) -> Option<StepKey> {
     Some(match name {
         stage::SOUNDTRACK => StepKey::Soundtrack,
