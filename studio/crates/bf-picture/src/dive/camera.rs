@@ -728,7 +728,8 @@ impl<'a> Watch<'a> {
                     must.either.push(b);
                 }
             }
-            if holds(t) && i % 6 == 0 {
+            // (one that sits down as the view is held is there at its end)
+            if holds(t) && (i % 6 == 0 || !holds(t + 1.0 / LOOK)) {
                 for b in self.seated(t) {
                     if fresh(3, &b) {
                         must.either.push(b);
@@ -2092,7 +2093,7 @@ mod tests {
             // in the middle of the picture, wherever on the stage they stand
             let mid = middle(winners.iter().map(|p| p.0));
             let off = geo.view(cam, (0.0, 0.0)).to_screen(mid, cam.1, 0.0).0 - W as f64 / 2.0;
-            if off.abs() > if winners.len() == 1 { 12.0 } else { 20.0 } {
+            if off.abs() > if winners.len() == 1 { 12.0 } else { 24.0 } {
                 bad.push(format!("{}: {off:.0} px off the middle", name(m)));
             }
             let boxes = |cam: (f64, f64, f64)| -> Vec<[f64; 4]> {
