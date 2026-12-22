@@ -10,9 +10,9 @@
 //! - beat 3: it flips the flute over, the J forward, and draws back; the lane it will take follows the enemy, is fixed
 //!   a quarter of a beat before it goes, and shows on the floor. Nobody sidesteps the J (there is no time: a fighter
 //!   that announced a dodge would only be caught all the same); what stops it is a heavy hit before it goes;
-//! - beat 4: the J shoots out ([`CAST`]) and is there a quarter of a beat later. Far off it hooks the enemy and drags
-//!   it in; near by ([`NEAR`], the usual case) it swings it half round the flute first; if it meets nobody it catches the ropes beyond and pulls
-//!   the flute there. The next bar's pop comes where they end up.
+//! - beat 4: the J shoots out ([`CAST`]) and is there a quarter of a beat later. Near by ([`NEAR`], the usual case) it
+//!   swings the enemy round the flute, far off it drags it in; if it meets nobody it catches the ropes beyond and
+//!   pulls the flute there. The next bar's pop comes where they end up.
 //!
 //! The canopy has eight panels. A pop that lands loads [`PER_POP`] of them, a blow the canopy takes one (at most
 //! [`TOKS`] a bar); with all eight loaded the next pop is the BIG POP, and it takes them all when it lands.

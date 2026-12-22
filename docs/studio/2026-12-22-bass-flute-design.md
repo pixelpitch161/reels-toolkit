@@ -26,26 +26,28 @@ octagon of dry floor; in ONE DROP that dry patch closes, and only the sunbeam at
 | Beat | |
 |---|---|
 | 1 | **POP** in the enemy's face, thrown off the cloth, usually into the ropes. Three panels of eight turn crimson. |
-| 2 | It strolls behind the open canopy, which takes half of what comes from the front and bounces off whoever runs into it (TOK, one panel). Furls on the half. |
+| 2 | It strolls behind the open canopy, which takes a third of what comes from the front and bounces off whoever runs into it (TOK, one panel). Furls on the half. |
 | 3 | Flips over, J forward, drawn back; the lane shows on the floor. |
-| 4 | The J shoots out (up to 2.9 units) and catches the rim; the enemy comes in with two skid lines, stops a moment at the tip, and... |
+| 4 | The J shoots out and catches the rim; the enemy is swung round the flute on its hook (or comes in with two skid lines), stops a moment at the tip, and... |
 
 - **The phrase is pop, pop, pop, BIG:** with all eight panels crimson the next pop is the BIG POP (canopy half as wide again, twice the damage, across
   the whole ring); a missed one stays loaded. The enemy's own hits on the canopy load it sooner. Each panel sounds a note one step up the scale.
-- **Three ways by where the enemy is:** far, hook and drag; close, the J swings it half round the flute and then pops it; out of reach or
-  gone, the J catches the ropes beyond and zips the *flute* there, popping as it lands.
-- **Its cost:** no guard from the furl to the pop; it is frail; dragging never stops an enemy's own attack.
+- **Three ways by where the enemy is:** close (the usual case), the J swings it round the flute to the side with the most floor behind
+  it, and then pops it; far, hook and drag; gone, the J catches the ropes beyond and zips the *flute* there, popping as it lands.
+- **Its cost:** no guard from the furl to the pop; it is frail; a heavy hit before the cast knocks the hook aside.
 
 ## LV2: JUST YOU (8 beats; the hook rests)
-1 the flute breathes in and puffs a little cloud out of its lip plate; 2 to 5 it hangs over the enemy and rains on nobody else, white, grey, black,
-leaving puddles; 6 the umbrella sails over and opens above the enemy: the rain stops, it stands still, saved; 7 the umbrella goes home, the
-cloud wrings itself out like a towel; 8 SPLASH: one drop as big as a ball. *It lends you its umbrella, and takes it back.*
+1 the flute breathes in and puffs a little cloud out of its lip plate, three puffs; 2 to 4 it hangs over the enemy and rains on nobody else,
+white, grey, black, leaving puddles; 5 the umbrella sails over and opens above the enemy: the rain stops, it stands still, saved; 7 the umbrella
+is gone again ("!") and the cloud wrings itself out like a towel; 8 SPLOSH: one drop as big as a ball, and a crown of water stands up round the
+enemy. *It lends you its umbrella, and takes it back.* The next pop comes on the 1 after it.
 
 ## LV3: UP AND AWAY (12 beats)
 1 the J catches the enemy, a gust fills the canopy; 2 to 3 they rise, the enemy dangling; 4 it swings into a corner post, CLONK; 5 the gust
 doubles and carries both **out over the edge of the video**; 6 to 7 the ring is empty: the hat floats down, the enemy's health drops in the
 panel, CLONK, CLONK, and its instrument has left the music; 8 they fly in from the *other* edge with a seagull on the enemy's head; 9 the umbrella
-flips **inside out**; 10 everything stops, the gull looks at us and leaves; 11 they drop, enemy underneath; 12 the flute lands under its hat.
+flips **inside out** (FWUP!); then everything stops, three dots, the gull looks at us and leaves; 11, on the 3, they hit the floor, enemy
+underneath, and leave a crater with water in it; 12 the flute lands under its hat. Every second one flies the other way.
 
 ## LOW: ONE DROP (12 beats, once)
 1 to 3 beaten; one drop falls slowly from the top of the picture, PLIP, the first water ever to touch it; 4 it looks up and taps its tip on the

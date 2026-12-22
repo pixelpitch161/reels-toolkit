@@ -1015,6 +1015,7 @@ mod tests {
         for (p, ms) in [
             (FluteParts::FL1, vec![72.0, 79.0, 86.0, 93.0]),
             (FluteParts::PC1, vec![74.0, 86.0, 98.0]),
+            (FluteParts::BF1, vec![48.0, 55.0, 62.0, 69.0, 76.0]),
         ] {
             for m in ms {
                 for fs in [FS, 44_100.0] {
@@ -1035,6 +1036,7 @@ mod tests {
             (FluteParts::FL1, 66.0, 0.725),
             (FluteParts::PC1, 95.0, 0.475),
             (FluteParts::PC1, 103.0, 0.875),
+            (FluteParts::BF1, 57.0, 0.625),
         ] {
             let (t, e) = (ear(&p, &Play::plain(m, 0.5, v), FS), tune_plain(&p, m, v, FS).0);
             assert!(
@@ -1052,7 +1054,11 @@ mod tests {
     /// the piccolo, between strengths 0.35 and 0.95).
     #[test]
     fn louder_is_brighter() {
-        for (p, m) in [(FluteParts::FL1, 79.0), (FluteParts::PC1, 86.0)] {
+        for (p, m) in [
+            (FluteParts::FL1, 79.0),
+            (FluteParts::PC1, 86.0),
+            (FluteParts::BF1, 60.0),
+        ] {
             let soft = render(&p, &still(m, 0.6, 0.35), 0, FS);
             let loud = render(&p, &still(m, 0.6, 0.95), 0, FS);
             let (s, l) = (
@@ -1223,7 +1229,11 @@ mod tests {
     /// 0.76, 3.0 dB under and 0.55 dB over).
     #[test]
     fn slurred_and_tied_notes_join_without_a_click() {
-        for (p, a, b) in [(FluteParts::FL1, 79.0, 83.0), (FluteParts::PC1, 86.0, 91.0)] {
+        for (p, a, b) in [
+            (FluteParts::FL1, 79.0, 83.0),
+            (FluteParts::PC1, 86.0, 91.0),
+            (FluteParts::BF1, 60.0, 64.0),
+        ] {
             let x = render(
                 &p,
                 &Play {
@@ -1290,11 +1300,53 @@ mod tests {
         }
     }
 
+    /// What the bass flute has and the others do not: its tongue ram is the stopped tube (odd harmonics of the note
+    /// asked for, over in a quarter of a second, the note itself the loudest), and with the note sung along the voice's
+    /// own pitch is there beside it.
+    #[test]
+    fn the_bass_flute_rams_and_sings() {
+        let p = FluteParts::BF1;
+        let base = Play::plain(43.0, 0.3, 1.0);
+        let ram = render(
+            &p,
+            &Play {
+                technique: Technique::Slap,
+                ..base
+            },
+            0,
+            FS,
+        );
+        let f = hz(43.0);
+        let at = |k: f64| at_hz(&ram, k * f, 0.01, 0.2, FS);
+        assert!(
+            at(1.0) > at(2.0) + 6.0,
+            "the 1st {:.1}, the 2nd {:.1}",
+            at(1.0),
+            at(2.0)
+        );
+        assert!(
+            at(3.0) > at(4.0) + 3.0,
+            "the 3rd {:.1}, the 4th {:.1}",
+            at(3.0),
+            at(4.0)
+        );
+        assert!(db(&ram, 0.0, 0.1, FS) > db(&ram, 0.25, 0.3, FS) + 12.0);
+        let low = Play::plain(60.0, 0.8, 0.8);
+        let sung = Play {
+            technique: Technique::Sung(7),
+            ..low.clone()
+        };
+        let (x, y) = (render(&p, &sung, 0, FS), render(&p, &low, 0, FS));
+        let voice = hz(67.0);
+        let more = at_hz(&x, voice, 0.3, 0.7, FS) - at_hz(&y, voice, 0.3, 0.7, FS);
+        assert!(more > 10.0, "the voice stands {more:.1} dB over the breath there");
+    }
+
     /// The same note twice is the same, another repeat its own breath; notes the round never tried (the top, the
     /// bottom, full strength with a full accent) stay finite, within full scale and never fall silent.
     #[test]
     fn repeats_differ_and_untried_notes_stay_sound() {
-        for p in [FluteParts::FL1, FluteParts::PC1] {
+        for p in [FluteParts::FL1, FluteParts::PC1, FluteParts::BF1] {
             let play = Play::plain(84.0, 0.5, 0.7);
             assert_eq!(render(&p, &play, 0, FS), render(&p, &play, 0, FS));
             assert_ne!(render(&p, &play, 0, FS), render(&p, &play, 1, FS));
@@ -1309,6 +1361,14 @@ mod tests {
             ),
             (FluteParts::FL1, Play::plain(60.0, 0.6, 0.9)),
             (FluteParts::PC1, Play::plain(108.0, 0.6, 1.0)),
+            (FluteParts::BF1, Play::plain(48.0, 0.6, 0.9)),
+            (
+                FluteParts::BF1,
+                Play {
+                    accent: 1.0,
+                    ..Play::plain(91.0, 0.6, 1.2)
+                },
+            ),
         ] {
             let x = render(&p, &play, 0, FS);
             assert!(

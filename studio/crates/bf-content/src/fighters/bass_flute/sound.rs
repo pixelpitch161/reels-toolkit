@@ -110,9 +110,9 @@ fn rain(secs: f64, seed: u64, heavy: bool) -> Vec<f64> {
         }
     }
     let edge = (0.12 * SRF) as usize;
-    for i in 0..n {
-        let e = (i.min(n - 1 - i) as f64 / edge as f64).min(1.0);
-        x[i] *= e;
+    let last = x.len().saturating_sub(1);
+    for (i, v) in x.iter_mut().enumerate() {
+        *v *= (i.min(last - i) as f64 / edge as f64).min(1.0);
     }
     x
 }

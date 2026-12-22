@@ -181,7 +181,7 @@ impl Sheet {
                 }
             }
             xs.sort_by(f64::total_cmp);
-            for w in xs.chunks_exact(2) {
+            for w in xs.as_chunks::<2>().0 {
                 let xa = (w[0] - 0.5).ceil().max(0.0) as i64;
                 let xb = ((w[1] - 0.5).floor() as i64).min(W as i64 - 1);
                 for x in xa..=xb {
@@ -828,10 +828,13 @@ pub(super) const LONG: f64 = 1.16;
 /// The degrees between two of its sprites.
 const TURN: f64 = 3.0;
 
-/// The flute's sprites drawn so far, by radius in pixels, turn and whether it is mirrored; and the mirrored model.
+/// A sprite's radius in pixels, its turn and whether it is mirrored.
+type Which = (u32, i64, bool);
+
+/// The flute's sprites drawn so far, and the mirrored model.
 #[derive(Default)]
 pub(super) struct Sprites {
-    made: Mutex<BTreeMap<(u32, i64, bool), Arc<Img<u8>>>>,
+    made: Mutex<BTreeMap<Which, Arc<Img<u8>>>>,
     mirrored: Option<Mesh>,
 }
 

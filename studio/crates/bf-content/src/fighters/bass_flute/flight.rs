@@ -123,7 +123,7 @@ fn theirs(f: &Flight, v: f64, at: W2) -> Place {
         };
     }
     if v < FALL {
-        let trail = -1.0 * (1.0 - ease((v - IN - 0.4) / 0.8));
+        let trail = ease((v - IN - 0.4) / 0.8) - 1.0;
         let sway = if v < FREEZE {
             0.18 * dmath::sin((v - FLIP) * PI)
         } else {

@@ -345,7 +345,7 @@ fn against_everybody_nobody_leaves_the_ring_or_is_left_held() {
                 let many = [s.cloud.is_some(), s.flight.is_some(), s.storm.is_some()];
                 assert!(many.iter().filter(|x| **x).count() <= 1, "{who}: two specials at once");
                 let lim = f.rules.a + 0.05;
-                for i in 0..2 {
+                for (i, since) in since.iter_mut().enumerate() {
                     let b = &f.balls[i];
                     // (what a move of the enemy's does to either of them is not ours to judge)
                     if s.pull.is_some() || (i == k && s.zip.is_some()) || (s.cloud.is_none() && busy(f, k) && b.held) {
@@ -357,12 +357,12 @@ fn against_everybody_nobody_leaves_the_ring_or_is_left_held() {
                         );
                     }
                     assert!(b.p[0].is_finite() && b.v[0].is_finite(), "{who}");
-                    since[i] = match (b.held, since[i]) {
+                    *since = match (b.held, *since) {
                         (true, None) => Some(f.t),
                         (true, s) => s,
                         _ => None,
                     };
-                    if let Some(t) = since[i] {
+                    if let Some(t) = *since {
                         // (the enemy can hold itself, or it, right after)
                         assert!(f.t - t < 40.0 * f.rules.beat, "{who}: {i} is held for ever");
                     }

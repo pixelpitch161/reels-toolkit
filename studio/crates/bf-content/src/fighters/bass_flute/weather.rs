@@ -232,7 +232,7 @@ pub(super) fn sky(s: &Scene, arr: &mut Img<f32>) {
     let over = low.bloom.is_none() && s.t >= s.p.t_hs;
     let k = if over { 0.0 } else { dark(low, s.t) };
     if k > 0.0 {
-        for px in arr.data.chunks_exact_mut(3) {
+        for px in arr.data.as_chunks_mut::<3>().0 {
             for c in 0..3 {
                 px[c] *= lerp(1.0, DARK[c], k) as f32;
             }

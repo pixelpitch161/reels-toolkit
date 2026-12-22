@@ -22,8 +22,9 @@ use super::{DAZE, EARLY, PANELS, TUNE, driven, ease, free, fv, inside, iv, leave
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
 
-/// Beats from its start: everybody looks up at the drop, it lands, the tap, the crowd opens, the wall lands, it starts, the first ropes, it is over
-/// the enemy, the other ropes, it has closed round the enemy, silence, the bloom, the enemy is down, and it is over.
+/// Beats from its start: everybody looks up at the drop, it lands, the tap, the crowd opens, the wall lands, it
+/// starts, the first ropes, it is over the enemy, the other ropes, it has closed round the enemy, silence, the bloom,
+/// the enemy is down, and it is over.
 pub const LOOK: f64 = 1.0;
 pub const PLIP: f64 = 2.5;
 pub const TAP: f64 = 3.0;

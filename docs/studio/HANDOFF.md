@@ -17,11 +17,11 @@ guide (`guide\index.html` in the program folder, written with the app's own pict
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
 
-**What it can make.** Any of the 2,450 pairings (50 fighters, each against each of the other 49, either side), on any
+**What it can make.** Any of the 2,550 pairings (51 fighters, each against each of the other 50, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
 sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
 
-**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 50 names,
+**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 51 names,
 `bf_content::themes::PORTED_THEMES` 62).
 
 - **The 20 kit fighters are exact** against the Python kit: ACOUSTIC, ALTO SAX, BASS CLARINET, BASS DRUM, BASSOON,
@@ -30,12 +30,12 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 20 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 18), each with its own move set and VS
+- **The 21 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 22), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
   SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (these three arrived in version 1.10.0,
   Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), SUB-CONTRABASS SAX (Dec 9,
   see "The Sub-contrabass Sax" under the fight rework), SOPRILLO SAX (Dec 9, see "The Soprillo Sax" there), BASS
-  TRUMPET (Dec 13, see "The Bass Trumpet" there), VOICE (Dec 18, see "The Voice" there). HORN is shown as FRENCH
+  TRUMPET (Dec 13, see "The Bass Trumpet" there), VOICE (Dec 18, see "The Voice" there), BASS FLUTE (Dec 22, see "The Bass Flute" there). HORN is shown as FRENCH
   HORN (its roster key stays HORN).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
   tango, heist, horror trap, hot jazz, mambo, prog duel, second line, stadium rock.
@@ -719,6 +719,37 @@ then given its roster place; it has one form, everything it does is its brain fi
   `ballfight pairs --only VOICE --dmg 0.45 --seeds 12`: 64%, 3% without a K.O., the K.O. at 33 s on average. ALTO
   SAX, BASS DRUM, CLARINET, CONTRABASS, FLUTE, HORN, PICCOLO, SNARE DRUM and VIOLIN beat it every time.
 - **The Classic sound lock** gained BASS TRUMPET v VOICE (the Bass Trumpet's partner moved from the PIANO to it).
+
+### The Bass Flute, the fighter born reworked on Dec 22
+
+The owner asked for ten new fighters at once, each brainstormed by its own thread's subagents instead of with them and
+built up to the merge. Turn a bass flute over and it is an umbrella: a silver shaft with a J for a handle, carried by a
+polite gentleman in a bowler hat. The design, how it was argued and what was cut:
+`docs/studio/2026-12-22-bass-flute-design.md`. Boxing only (the owner's rule of Dec 22 for new fighters).
+
+- **The engine** is `bf-sim/src/brain/bflute.rs` with `bflute/cloud.rs`, `flight.rs` and `storm.rs`: HOOK AND POP (a
+  loop of one bar: the J catches the enemy on beat 4 and swings it round, and the canopy pops open in its face on the
+  1; a landed pop turns three of the eight panels crimson, a blow on the open canopy one, and with all eight the next
+  is the BIG POP), JUST YOU (a private raincloud, the lent umbrella, and one drop as big as a ball), UP AND AWAY (the
+  J carries the enemy off over the edge of the picture and back in on the other side, where the umbrella turns inside
+  out) and ONE DROP (under 250 HP: eight umbrellas as one wall, sweeping the enemy into both ropes and opening round
+  it as a flower). Its specials start on a bar's first beat, one at a time, and end just before one, so the pop is
+  always on the 1. Its roster kinds (`umbrella`, `private_cloud`, `up_and_away`, `one_drop`) carry only names; every
+  number is a constant in the brain files, and the picture and the sound work everything out from the moves' own
+  events (`bf_*`, listed at the top of each file). What the J carries is `Ball::held`.
+- **The picture** is `bf-content/src/fighters/bass_flute/` (`mod.rs` says which file is what). The shaft of the umbrella
+  is the fighter's own model, turned; the canopy is drawn from eight ribs in space (`kit.rs`), so it can open, tilt,
+  turn inside out and show its lining. The beats in `cloud.rs`, `flight.rs` and `storm.rs` are the engine's: change both.
+  How high anything is, and that they leave the picture, is only the picture's. On near-black floors puddles, cloud
+  and wet floor take a light edge (`dark_floor()`).
+- **The sound.** Every noise of its moves is one a flute makes: tongue rams, key slams, jet whistles, whistle tones,
+  flutter and breath (`sound.rs`); a new optional hook of the `Sound` trait, `give_way`, lets it take the band down for
+  the freeze and the hush. Its instrument is Bf1 on the flute engine (`voice-engine-2-instruments.md`, "The bass
+  flute"), built without a listening round and waiting for the owner's ear. Its Composer 2 sheet is in
+  `composer2/idiom/flutes.rs`.
+- **Balance.** It lands one blow a bar where others land four, so its hits are big (`TUNE` 2.42) and it is frail
+  (`FRAIL` 2). `ballfight pairs --only "BASS FLUTE" --dmg 0.45 --seeds 12`: 64%, 0% without a K.O., the K.O. at 37 s
+  on average. ALTO SAX, BARI SAX, DRUMS and FLUTE beat it every time.
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
 

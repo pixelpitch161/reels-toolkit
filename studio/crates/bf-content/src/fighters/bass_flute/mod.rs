@@ -4,10 +4,12 @@
 //! engine's (`bf_sim::brain::bflute`): the standard attack HOOK AND POP, the level 2 special JUST YOU, the level 3
 //! special UP AND AWAY and the low special ONE DROP.
 //!
-//! `look.rs` is its `Look`: the hat, the ball, what is drawn when. `kit.rs` draws the umbrella itself (the canopy, the
-//! flute as its shaft), `track.rs` reads the fight's events into what the umbrella is doing, and one file a move
-//! draws the rest: `pop.rs`, `cloud.rs`, `flight.rs`, `storm.rs`, with `weather.rs` for the wet floor and the rain.
-//! `sound.rs` is its part, `voice.rs` its instrument, `card.rs` its card, `personality.rs` its musical personality.
+//! `look.rs` is its `Look`: the ball and what is drawn when. `track.rs` reads the fight's events into what the umbrella
+//! is doing, `scene.rs` holds one frame of the fight, `hold.rs` is how it holds the umbrella then (from the shoulder to
+//! the win pose), `kit.rs` draws it (the canopy, the flute as its shaft) and `hat.rs` the hat. One file a move draws
+//! the rest: `pop.rs`, `cloud.rs`, `flight.rs`, `storm.rs`, with `weather.rs` for the wet floor, the rain and the
+//! crowd's umbrellas, and `wreck.rs` for what its own K.O. leaves behind. `sound.rs` is its part, `voice.rs` its
+//! instrument, `card.rs` its card, `personality.rs` its musical personality.
 
 use std::sync::Arc;
 
