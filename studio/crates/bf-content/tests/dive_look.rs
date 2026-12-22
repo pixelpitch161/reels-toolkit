@@ -78,6 +78,9 @@ fn moments(m: &Match) -> Vec<(String, f64)> {
     add("hole", hole.map(|o| o.t - 0.15));
     let cracked = m.turns.iter().find(|t| !t.floor.cracks.is_empty());
     add("cracked", cracked.map(|t| t.t_end - 0.1));
+    let powers = Powers::new(m, &Geo::new(m.stage));
+    let mut hits = (powers.plays().iter().flat_map(|p| &p.strikes)).flat_map(|s| s.hits.iter().map(move |h| (s.t, h)));
+    add("ledwall", hits.find(|(_, h)| h.wall).map(|(t, h)| t + h.slide + 0.06));
     let walled = m.turns.iter().find(|t| !t.floor.walls.is_empty());
     add("walls", walled.map(|t| t.t_end - 0.1));
     for t in &m.turns {
