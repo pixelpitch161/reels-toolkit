@@ -209,6 +209,16 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
             f.ev("sx_still", k as i64, vec![fv(s.t0 + CLEAR * beat)]);
         }
     }
+    // its feet are planted: an enemy that gives no way either (a dash, a rolling drum) does not press it out through the
+    // ropes. Something that holds it carries it, and it stands where it was let go.
+    if x >= WALK[1] && (s.halted || !s.caught) && f.brain.sarrus[k].stride.is_none() {
+        let feet = if s.halted { &mut s.to } else { &mut s.at };
+        if super::stopped(f, k) {
+            *feet = inside(f, f.balls[k].p, 0.7);
+        } else {
+            f.balls[k].p = *feet;
+        }
+    }
     if s.crunch.is_none() && x >= CRUNCH {
         let from = geom::add(f.balls[k].p, geom::scale(up, 1.0));
         // one of them straight at the enemy

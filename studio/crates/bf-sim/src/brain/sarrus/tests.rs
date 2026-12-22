@@ -275,3 +275,23 @@ fn meteor_snack_comes_once_at_low_health_and_leaves_it_alive() {
     assert!((f.balls[0].guard - FRAIL * SOFT).abs() < 1e-12);
     assert_eq!(seen(&f.events, "sx_whistle").len(), 1);
 }
+
+#[test]
+fn nothing_pushes_it_out_through_the_ropes_while_it_eats_the_meteor() {
+    let p = pair("TARGET DUMMY");
+    let mut f = testing::fight(&rework(&p, 3), false);
+    let mut sched = Schedule::new(&mut f);
+    f.balls[0].hp = f.rules.low_hp - 1.0;
+    until(&mut f, &mut sched, "sx_still", 1, 8_000);
+    let feet = f.balls[0].p;
+    let mut left = 8_000;
+    while seen(&f.events, "sx_roar").is_empty() {
+        // an enemy that gives no way (a ram, a rolling drum) presses it towards the ropes, all the while
+        f.balls[0].p = geom::add(f.balls[0].p, [-0.2, 0.05]);
+        sched.step(&mut f);
+        let off = geom::norm(geom::sub(f.balls[0].p, feet));
+        assert!(off < 0.3, "pushed {off} away");
+        left -= 1;
+        assert!(left > 0, "it never roars");
+    }
+}
