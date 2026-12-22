@@ -484,6 +484,15 @@ impl Schedule {
                 if crate::brain::contralto::on(fight, k) {
                     crate::brain::contralto::beat(fight, k, self.kb);
                 }
+                if crate::brain::cimbasso::on(fight, k) {
+                    crate::brain::cimbasso::beat(fight, k, self.kb);
+                }
+                if crate::brain::btrombone::on(fight, k) {
+                    crate::brain::btrombone::beat(fight, k, self.kb);
+                }
+                if crate::brain::alto_clarinet::on(fight, k) {
+                    crate::brain::alto_clarinet::beat(fight, k, self.kb);
+                }
                 if crate::brain::boboe::on(fight, k) {
                     crate::brain::boboe::beat(fight, k, self.kb);
                 }
@@ -850,6 +859,18 @@ impl Schedule {
             }
             if crate::brain::contralto::on(fight, k) {
                 crate::brain::contralto::step(fight, k, dt);
+            }
+            if crate::brain::cimbasso::on(fight, k) {
+                crate::brain::cimbasso::step(fight, k, dt);
+            }
+            if crate::brain::bflute::on(fight, k) {
+                crate::brain::bflute::step(fight, k, dt);
+            }
+            if crate::brain::btrombone::on(fight, k) {
+                crate::brain::btrombone::step(fight, k, dt);
+            }
+            if crate::brain::alto_clarinet::on(fight, k) {
+                crate::brain::alto_clarinet::step(fight, k, dt);
             }
             if crate::brain::boboe::on(fight, k) {
                 crate::brain::boboe::step(fight, k, dt);

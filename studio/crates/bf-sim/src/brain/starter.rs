@@ -253,7 +253,7 @@ pub const DEAD_AIR_CHARGE: Charge = Charge {
 pub const FOLLOW_PACE: f64 = 1.8;
 
 /// The starter rows, in roster order.
-pub const ROWS: [Starter; 54] = [
+pub const ROWS: [Starter; 58] = [
     keep("PIANO", Heavy, 1.0, 0.0, 2.8),
     hunt("DRUMS", Middle, 1.0, 0.0, 1.3, Cost::None),
     circle("VIOLIN", Light, 1.0, 1.9),
@@ -314,6 +314,14 @@ pub const ROWS: [Starter; 54] = [
     circle(super::recorder::NAME, Middle, 1.0, 2.5),
     // a rework fighter from the start: its footwork is its own (`super::contralto::want`), this row only its class
     circle(super::contralto::NAME, Middle, 1.0, 2.45),
+    // a rework fighter from the start: its footwork is its own (`super::cimbasso::want`), this row only its class
+    circle(super::cimbasso::NAME, Heavy, 1.0, 2.7),
+    // a rework fighter from the start: its footwork is its own (`super::bflute::want`), this row only its class
+    circle(super::bflute::NAME, Middle, 1.0, 2.5),
+    // a rework fighter from the start: its footwork is its own (`super::btrombone::want`), this row only its class
+    circle(super::btrombone::NAME, Heavy, 4.0, 2.9),
+    // a rework fighter from the start: its footwork is its own (`super::alto_clarinet::want`), this row only its class
+    circle(super::alto_clarinet::NAME, Middle, 1.0, 2.3),
     // a rework fighter from the start: it stands and steps on the beat (`super::boboe`), this row only its class
     circle(super::boboe::NAME, Middle, 1.0, 1.75),
     Starter {
@@ -433,7 +441,19 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
     if let Some(w) = super::btrumpet::want(f, k, &v) {
         return w;
     }
+    if let Some(w) = super::cimbasso::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::btrombone::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::alto_clarinet::want(f, k, &v) {
+        return w;
+    }
     if let Some(w) = super::soprillo::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::bflute::want(f, k, &v) {
         return w;
     }
     if let Some(w) = super::flute::want(f, k, &v) {

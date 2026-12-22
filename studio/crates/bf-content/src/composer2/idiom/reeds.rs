@@ -53,6 +53,7 @@ pub(super) static SHEETS: &[&Idiom] = &[
     &BASS_SAX,
     &SUB_CONTRABASS_SAX,
     &CLARINET,
+    &ALTO_CLARINET,
     &BASS_CLARINET,
     &CONTRA_ALTO_CLARINET,
     &CONTRABASS_CLARINET,
@@ -457,6 +458,69 @@ static CLARINET: Idiom = Idiom {
             "special moves only: the register follows the pitch; an asked-for register is CLARION's and RHAPSODY's",
         ),
     ],
+};
+
+static ALTO_CLARINET: Idiom = Idiom {
+    name: "ALTO CLARINET",
+    tune: (46, 70),
+    top: 77,
+    centre: 57,
+    // the clarinet's own way to accompany: broken chords in its low register
+    backing: Backing::Arp,
+    back: (43, 55),
+    fastest: 0.09,
+    breath: Some(2.0),
+    light: &[
+        on(Way::Slur, Joined),
+        on(Way::Swell, LongBacking),
+        on(Way::Tongue(SoftTongue), Fits::Backing),
+        only(Way::Tongue(Breath), LongBacking),
+        on(Way::Stop, Short),
+        only(Way::Tech(Subtone), Fits::Backing),
+    ],
+    middle: &[
+        on(Way::Scoop(-170.0), Peak),
+        on(Way::Fall(-380.0), PhraseEnd),
+        on(Way::Doit(230.0), PhraseEnd),
+        on(Way::Glide, Joined),
+        on(Way::Vibrato(10.0), LongTune),
+        on(Way::Tongue(BackTongue), Run),
+    ],
+    heavy: &[
+        on(Way::Tech(Growl), LongTune),
+        on(Way::Tech(Flutter), LongTune),
+        on(Way::Scoop(-150.0), PhraseStart),
+        on(Way::Tech(Shake), Peak),
+        on(Way::Bend(-80.0), LongTune),
+        on(Way::Tech(Slap), Short),
+        on(Way::Sforzando, LongBacking),
+    ],
+    heavy_hit: &[Way::Tech(Growl), Way::Scoop(-240.0), Way::Fall(-480.0)],
+    restrike: 0.65,
+    reads: Reads {
+        plain_hits: &["whack", "plop", "snap", "castors", "footrest", "sofa"],
+        lights: &["ac_wind"],
+        // its specials are tunes of their own (the written line rests from the first note of each to its last), and
+        // begin a while after they are called
+        moves: &[("MUSICAL CHAIRS", 0.3), ("CHAIR REACTION", 0.3), ("FIRST CHAIR", 0.3)],
+        sounds: &[],
+        beats: &[
+            // (where its own figures sound, so it is never two clarinets at once)
+            ("ac_whack", 0.25),
+            ("ac_plop", 0.25),
+            ("ac_out", 0.5),
+            ("ac_music", 5.0),
+            ("ac_whump", 0.5),
+            ("ac_boot", 0.5),
+            ("ac_clang", 0.5),
+            ("ac_tip", 1.0),
+            ("ac_lean", 0.5),
+            ("ac_crash", 0.75),
+            ("ac_giant", 10.0),
+            ("ac_thud", 0.5),
+        ],
+    },
+    aside: &[SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
 };
 
 static BASS_CLARINET: Idiom = Idiom {

@@ -1,5 +1,6 @@
-//! The brass sheets: TRUMPET, CORNET, FLUGELHORN, HORN, MELLOPHONE, TROMBONE, BASS TRUMPET, BARITONE HORN,
-//! EUPHONIUM, TUBA, SOUSAPHONE and OPHICLEIDE, against "The brass and flutes' techniques" of the playing guide.
+//! The brass sheets: TRUMPET, CORNET, FLUGELHORN, HORN, MELLOPHONE, TROMBONE, BASS TRUMPET, BASS
+//! TROMBONE, BARITONE HORN, EUPHONIUM, TUBA, SOUSAPHONE, OPHICLEIDE and CIMBASSO, against "The brass and flutes'
+//! techniques" of the playing guide.
 
 use bf_sound::voice::engine2::play::{Mute, Technique};
 
@@ -34,8 +35,10 @@ pub(super) static SHEETS: &[&Idiom] = &[
     &MELLOPHONE,
     &TROMBONE,
     &BASS_TRUMPET,
+    &BASS_TROMBONE,
     &BARITONE_HORN,
     &EUPHONIUM,
+    &CIMBASSO,
     &TUBA,
     &SOUSAPHONE,
     &OPHICLEIDE,
@@ -560,6 +563,80 @@ static BASS_TRUMPET: Idiom = Idiom {
     ],
 };
 
+/// The bass trombone: the bottom of the trombone choir. It walks the bass, smooth on the slide, soft and dark most of
+/// the way; its smears, falls and the plunger come in as the fight warms up, and the blare (growl, flutter, sforzando)
+/// is kept for the hardest bars. Its row of stones, its hymn, its tower and its silence are its own: the written part
+/// rests under them.
+static BASS_TROMBONE: Idiom = Idiom {
+    name: "BASS TROMBONE",
+    tune: (41, 58),
+    top: 64,
+    centre: 49,
+    backing: Backing::BassLine,
+    back: (34, 46),
+    fastest: 0.14,
+    breath: Some(2.0),
+    light: &[
+        on(Way::Slur, Joined),
+        on(Way::Swell, LongBacking),
+        on(Way::Tongue(SoftTongue), Fits::Backing),
+        only(Way::Tongue(Breath), LongBacking),
+        on(Way::Stop, Short),
+        only(Way::Mute(Mute::Cup), Fits::Backing),
+        only(Way::Mute(Mute::Straight), Fits::Tune),
+    ],
+    middle: &[
+        on(Way::Glide, Joined),
+        on(Way::Scoop(-250.0), PhraseStart),
+        on(Way::Fall(-700.0), PhraseEnd),
+        on(Way::Doit(250.0), PhraseEnd),
+        on(Way::Vibrato(8.0), LongTune),
+        on(Way::Tongue(BackTongue), Run),
+        only(Way::Wah, LongTune),
+    ],
+    heavy: &[
+        on(Way::Tech(Growl), LongTune),
+        on(Way::Tech(Flutter), LongTune),
+        on(Way::Tech(Shake), Peak),
+        on(Way::Bend(-100.0), LongTune),
+        on(Way::Sforzando, LongBacking),
+    ],
+    heavy_hit: &[Way::Tech(Flutter), Way::Fall(-700.0)],
+    restrike: 0.65,
+    reads: Reads {
+        plain_hits: &["tombstone", "doorstep"],
+        lights: &["gs_lock"],
+        moves: &[("CONDOLENCES.", 0.3), ("MIND THE STEP.", 0.3), ("LAST LAUGH!", 0.5)],
+        sounds: &[],
+        // the walk down to the slab (the slab's own hit is the written part's to mark, over its pedal); the hymn and the
+        // landing, then bump by bump to the clap; the tower to its last blast; the silence and the slam
+        beats: &[
+            ("gs_tap", 0.95),
+            ("gs_wreath", 2.4),
+            ("gs_bump", 1.0),
+            ("gs_mon", 7.9),
+            ("gs_laugh", 9.5),
+        ],
+    },
+    aside: &[
+        (
+            "HalfValve",
+            "special moves only: its two valves are there for the low notes; its smears are the slide's",
+        ),
+        NATURAL,
+        FINGERING,
+        (
+            "Mute Harmon",
+            "special moves only: its colours are the cup, the straight and the plunger",
+        ),
+        ("Mute HarmonStem", "special moves only: as the harmon"),
+        PRACTICE,
+        STOP_MUTE,
+        STOPPED,
+        MUTED,
+    ],
+};
+
 /// The baritone horn: a tenor voice of the band. Its closed triangle keeps its own whole chord over the written
 /// note of the hit.
 static BARITONE_HORN: Idiom = Idiom {
@@ -809,3 +886,108 @@ static OPHICLEIDE: Idiom = Idiom {
         MUTED,
     ],
 };
+
+/// The cimbasso: a contrabass trombone on valves, and the bass of the fight. Its part is a bass line of short, brassy
+/// stabs and long notes that swell or are struck and drop away; on its own turns it leads, in long legato leaps the
+/// valves make easy. The tongue is good for sixteenths up to about 130 beats a minute, and past that hardly at all
+/// (the double tongue is slow to speak on so big a mouthpiece, so it waits for the heavy level). It uses a lot of air:
+/// it breathes sooner than the tuba. The flutter comes easily to it, so that is its showy sound, with the half-valve
+/// smear; the pedal note swelled into a blast is its moves' own.
+static CIMBASSO: Idiom = Idiom {
+    name: "CIMBASSO",
+    tune: (37, 55),
+    top: 65,
+    centre: 45,
+    backing: Backing::BassLine,
+    back: (29, 42),
+    fastest: 0.12,
+    breath: Some(1.5),
+    light: &[
+        on(Way::Slur, Joined),
+        on(Way::Stop, Short),
+        on(Way::Swell, LongBacking),
+        on(Way::Tongue(SoftTongue), Fits::Backing),
+        only(Way::Tongue(Breath), LongBacking),
+        only(Way::Mute(Mute::Straight), Fits::Tune),
+        only(Way::Mute(Mute::Cup), Fits::Backing),
+    ],
+    middle: &[
+        on(Way::Sforzando, LongBacking),
+        on(Way::Scoop(-150.0), PhraseStart),
+        on(Way::Fall(-400.0), PhraseEnd),
+        on(Way::Doit(200.0), PhraseEnd),
+        on(Way::Vibrato(7.0), LongTune),
+    ],
+    heavy: &[
+        on(Way::Tech(Flutter), LongTune),
+        on(Way::Tech(HalfValve), Short),
+        on(Way::Glide, Joined),
+        on(Way::Tech(Growl), LongTune),
+        on(Way::Bend(-80.0), LongTune),
+        on(Way::Tech(Shake), Peak),
+        on(Way::Tongue(BackTongue), Run),
+    ],
+    heavy_hit: &[Way::Tech(Growl), Way::Scoop(-400.0)],
+    restrike: 0.8,
+    reads: Reads {
+        plain_hits: &["house", "shutter"],
+        lights: &["cs_up"],
+        moves: &[("MIND THE GLASS", 0.3), ("WRONG DOOR", 0.6), ("FULL HOUSE", 0.4)],
+        // (a blast is its own low note: the written part keeps out of its way)
+        sounds: &[
+            ("cg_dash", 0.3),
+            ("cg_crash", 0.7),
+            ("cd_bat", 0.3),
+            ("cd_lit", 0.3),
+            ("ch_storey", 0.3),
+        ],
+        beats: &[("cs_blow", 1.4), ("cs_toot", 0.8), ("cd_slam", 1.4), ("ch_blow", 3.0)],
+    },
+    aside: &[
+        (
+            "Harmonic",
+            "special moves only: the pedal is the blast of its moves; a written line takes the usual fingering",
+        ),
+        FINGERING,
+        (
+            "Mute Harmon",
+            "special moves only: a cimbasso player carries a contrabass trombone's straight and cup mutes",
+        ),
+        ("Mute HarmonStem", "special moves only: as the harmon"),
+        ("Plunger", "special moves only: as the harmon"),
+        PRACTICE,
+        ("Mute StopMute", "this horn plays it as the open horn"),
+        ("Mute Stopped", "this horn plays it as the open horn"),
+        MUTED,
+    ],
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fighters::cimbasso::voice::REGISTER;
+
+    /// What the list's tests ask of a sheet (`the_ranges_hold_together`,
+    /// `every_technique_of_the_playing_guide_is_on_the_sheet`), of the CIMBASSO's while it waits for its fighter.
+    #[test]
+    fn the_cimbassos_sheet_is_ready_for_its_fighter() {
+        let i = &CIMBASSO;
+        assert!(i.uses().all(|(level, u)| !u.way.showy() || level >= 1));
+        for level in [1, 2] {
+            assert!(i.uses().any(|(l, u)| l == level && u.way.showy()), "level {level}");
+        }
+        assert!(
+            i.uses()
+                .all(|(level, u)| !matches!(u.way, Way::Mute(_)) || (level == 0 && u.only))
+        );
+        assert!(REGISTER.0 - 5 <= i.tune.0 && i.top == REGISTER.1 && i.back.0 == REGISTER.0);
+        assert!(i.tune.1 - i.tune.0 >= 12 && i.top - i.tune.1 >= 5);
+        assert!((i.tune.0..=i.tune.1).contains(&i.centre));
+        assert!(i.back.1 - i.back.0 >= 9 && i.back.1 <= i.tune.1);
+        // every technique the tuba's sheet names is on this one too: the brass rows of the playing guide
+        let named = i.named();
+        for row in TUBA.named() {
+            assert!(named.contains(&row), "{row} is not on the sheet");
+        }
+    }
+}

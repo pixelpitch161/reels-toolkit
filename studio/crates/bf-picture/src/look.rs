@@ -267,6 +267,12 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// The colour of its WINS! when it has won, for a fighter whose own colour is too dark to read over the crowd;
+    /// `None`: its roster colour.
+    fn wins_colour(&self) -> Option<[f64; 3]> {
+        None
+    }
+
     /// The colour its name takes on the VS card, where that is not the colour the HUD writes it in
     /// ([`Look::hud_colour`], else its roster colour); the card lightens it as it lightens every name.
     fn title_name_colour(&self) -> Option<[f64; 3]> {
@@ -613,6 +619,12 @@ pub trait Look: Send + Sync {
     /// started in: `None` (the default) leaves the banner as every fighter's is.
     fn bold_banner(&self, p: &PictureCtx, name: &str, u: f64) -> Option<crate::bold::BannerPlay> {
         None
+    }
+
+    /// Opt-in: seconds its own side banner (N4) for the move `name` waits after the move has started before it comes
+    /// in; 0 (the default) is with the move. BASS TROMBONE: LAST LAUGH! is only said once the hand has come down.
+    fn bold_banner_wait(&self, p: &PictureCtx, name: &str) -> f64 {
+        0.0
     }
 
     /// Opt-in: the name its own hit `e` shows over its number, as HN2 names a rope slam (a name wins over ROPE
