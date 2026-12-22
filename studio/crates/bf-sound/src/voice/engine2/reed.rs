@@ -14,9 +14,9 @@
 //! not multiples of the register's, so the tube plays an octave (a cone) or a twelfth (a cylinder) up; on a slur across
 //! registers each resonance hands its swing to the nearest new one. What comes out is the pressure's swing rising with
 //! frequency up to the cutoff, a little breath heard directly, the pads' knocks, then the formants the bell and the
-//! mouthpiece give. The sarrusophone (Sr1) adds three things of its own, off for every other reed: the lip that
-//! opens as it is blown harder, its blades' knock each time they shut, and its wide metal cone's crests leaning over on
-//! the way to the bell.
+//! mouthpiece give. The sarrusophone (Sr1) adds four things of its own, off for every other reed: a lip that
+//! opens as it is blown harder, its two blades' knock each time they shut, the crests leaning over on their way down
+//! its wide metal cone, and low notes as loud as its high ones.
 //!
 //! The player tunes each note before playing it (a trial run at its pressure, the fingering moved until it plays in
 //! tune, and if it will not speak a little more or less breath, a firmer or looser lip, another throat, up to nine
