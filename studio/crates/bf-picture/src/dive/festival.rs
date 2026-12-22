@@ -6,16 +6,21 @@
 use bf_core::dmath;
 use bf_stagedive::time::VIDEO;
 
+use super::banner::TOP_BAR;
 use super::geo::Geo;
 use super::led::Led;
 use super::pen::{INK, hex, mix};
-use super::show::ShowNow;
+use super::sheet::{EDGE, RIM, Sheet};
+use super::show::{LENS, ShowNow};
 use crate::bold::px::rnd;
 use crate::boxlook::fx::{self, Frame};
 use crate::boxlook::{
     Floor, Img, Item, Person, Solid, Surface, SurfaceOut, SurfacePx, View, crowd_rows, fill_poly, side_tone,
 };
 use crate::camera::V3;
+use crate::config::{H, W};
+use crate::look::Pic;
+use crate::post;
 
 /// The rim's cyan.
 pub const LINE: V3 = hex(0x3ae8d8);
@@ -45,6 +50,8 @@ const TRUSS: u64 = 3;
 const LIP: u64 = 4;
 const ARRAYS: u64 = 5;
 const SUBS: u64 = 6;
+const STALLS: u64 = 7;
+const FESTOONS: u64 = 8;
 /// Keys from here on are the picture's own.
 pub const OWN: u64 = 100;
 
@@ -56,21 +63,191 @@ pub struct Festival {
     u: f64,
     /// The sky's plane.
     sky_y: f64,
+    /// The sky's horizon and scale as the whole-stage view shows it.
+    far: Far,
+    /// The field, worked out once.
+    ground: Ground,
     solids: Vec<Solid>,
     people: Vec<Person>,
 }
+
+/// The far scenery's measure: the sky's plane in the pixels of the whole-stage view, where only the strip above the LED
+/// wall's top edge shows. A point there is `(px, up)`: the screen's column and how many rows over the wall's top.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Far {
+    mid: f64,
+    /// The height of the wall's top edge on the plane.
+    base: f64,
+    /// Floor units a pixel across and a row up.
+    across: f64,
+    row: f64,
+}
+
+impl Far {
+    fn new(geo: &Geo, sky_y: f64) -> Far {
+        let whole = geo.whole();
+        let view = geo.view((whole.0, whole.1, 1.0), (0.0, 0.0));
+        let mid = geo.side() / 2.0;
+        // the height on the plane that shows on screen row `v`
+        let height = |v: f64| {
+            let (mut lo, mut hi) = (-4.0 * geo.side(), 4.0 * geo.side());
+            for _ in 0..50 {
+                let h = 0.5 * (lo + hi);
+                if view.to_screen(mid, sky_y, h).1 > v {
+                    lo = h;
+                } else {
+                    hi = h;
+                }
+            }
+            0.5 * (lo + hi)
+        };
+        let wall = geo.wall();
+        let edge = view.to_screen(mid, wall.y, wall.h1 + 9.0 * geo.side() / 700.0).1;
+        let base = height(edge);
+        Far {
+            mid,
+            base,
+            across: 1.0 / view.px_per_unit(mid, sky_y, base),
+            row: (height(edge - 40.0) - base) / 40.0,
+        }
+    }
+
+    /// The point `(px, up)` of the plane, as `x` and height.
+    fn at(&self, px: f64, up: f64) -> (f64, f64) {
+        (self.mid + (px - 180.0) * self.across, self.base + up * self.row)
+    }
+}
+
+/// The field's colour and its own light (the footlights and the stalls on it), a texel every [`Ground::CELL`] floor
+/// units: its pattern never changes, so no frame works it out again.
+#[derive(Clone, Debug, PartialEq)]
+struct Ground {
+    x0: f64,
+    y0: f64,
+    w: usize,
+    h: usize,
+    /// Colour and light.
+    texels: Vec<[f32; 6]>,
+}
+
+impl Ground {
+    const CELL: f64 = 6.0;
+
+    /// The texels from `(x0, y0)` to `(x1, y1)`, each `at` its middle.
+    fn new((x0, y0): (f64, f64), (x1, y1): (f64, f64), at: impl Fn(f64, f64) -> (V3, V3)) -> Ground {
+        let cells = |a: f64, b: f64| ((b - a) / Ground::CELL).ceil() as usize + 1;
+        let (w, h) = (cells(x0, x1), cells(y0, y1));
+        let mut texels = Vec::with_capacity(w * h);
+        for j in 0..h {
+            for i in 0..w {
+                let (a, e) = at(x0 + i as f64 * Ground::CELL, y0 + j as f64 * Ground::CELL);
+                texels.push([a[0], a[1], a[2], e[0], e[1], e[2]].map(|v| v as f32));
+            }
+        }
+        Ground { x0, y0, w, h, texels }
+    }
+
+    /// The colour and light at floor point `(x, y)`, between its four texels; past the edge, the edge's.
+    fn at(&self, x: f64, y: f64) -> (V3, V3) {
+        let split = |v: f64, n: usize| {
+            let v = v.clamp(0.0, (n - 1) as f64 - 1e-6);
+            (v as usize, (v - v.floor()) as f32)
+        };
+        let (i, u) = split((x - self.x0) / Ground::CELL, self.w);
+        let (j, v) = split((y - self.y0) / Ground::CELL, self.h);
+        let k = j * self.w + i;
+        let t = &self.texels;
+        let (a, b, c, d) = (&t[k], &t[k + 1], &t[k + self.w], &t[k + self.w + 1]);
+        let m: [f64; 6] = std::array::from_fn(|n| {
+            let (p, q) = (a[n] + (b[n] - a[n]) * u, c[n] + (d[n] - c[n]) * u);
+            f64::from(p + (q - p) * v)
+        });
+        ([m[0], m[1], m[2]], [m[3], m[4], m[5]])
+    }
+}
+
+/// The far tents: the screen column of each one's peak, its half width, how far its eave and its peak stand over the
+/// wall's top edge (whole-stage view pixels, [`Far`]).
+const TENTS: [(f64, f64, f64, f64); 5] = [
+    (76.0, 18.0, 7.0, 23.0),
+    (48.0, 12.0, 5.5, 16.0),
+    (264.0, 20.0, 7.5, 25.0),
+    (299.0, 13.0, 5.5, 17.0),
+    (229.0, 10.0, 4.5, 13.0),
+];
+/// One far tree: its middle, width and top in the whole-stage view's pixels ([`Far`]), and whether it is a fir.
+struct Tree {
+    mid: f64,
+    wide: f64,
+    top: f64,
+    fir: bool,
+}
+
+/// The treeline's back (0) or front (1) row: round crowns and firs, low where the sun stands.
+fn trees(row: u32) -> Vec<Tree> {
+    let tall = [1.25, 0.85][row as usize];
+    let mut all = Vec::new();
+    let mut px = -220.0;
+    while px < 580.0 {
+        let r = |n: u64| rnd(61 + n + 10 * u64::from(row), all.len() as u64);
+        let wide = 7.0 + 7.0 * r(0);
+        let mid = px + wide / 2.0;
+        let clear = smooth(20.0, 52.0, (mid - SUN.0).abs());
+        let fir = r(2) < 0.35;
+        let top = (3.0 + 8.5 * r(1)) * tall * clear + 1.5 + if fir { 2.5 * clear } else { 0.0 };
+        px += wide * 0.8;
+        all.push(Tree { mid, wide, top, fir });
+    }
+    all
+}
+
+/// The sun's middle and radius, in the same measure: between two lamps, half behind the wall's edge.
+const SUN: (f64, f64, f64) = (134.0, 3.0, 22.0);
 
 fn smooth(e0: f64, e1: f64, x: f64) -> f64 {
     let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
-/// A slow, smooth unevenness of the field, about 0 to 1.
-fn uneven(x: f64, y: f64) -> f64 {
-    0.5 + 0.25 * dmath::sin(x * 0.013 + 1.7 * dmath::sin(y * 0.009))
-        + 0.15 * dmath::sin(y * 0.031 + x * 0.007 + 2.0)
-        + 0.1 * dmath::sin(x * 0.071 - y * 0.053)
+/// A smooth unevenness of the field, 0 to 1: random heights on a net of `size` floor units, blended.
+fn uneven(seed: u64, x: f64, y: f64, size: f64) -> f64 {
+    let (u, v) = (x / size + 4096.0, y / size + 4096.0);
+    let (i, j) = (u.floor(), v.floor());
+    let (a, b) = (smooth(0.0, 1.0, u - i), smooth(0.0, 1.0, v - j));
+    let at = |i: f64, j: f64| rnd(seed, (i as u64) << 16 | j as u64);
+    let row = |j: f64| at(i, j) + (at(i + 1.0, j) - at(i, j)) * a;
+    row(j) + (row(j + 1.0) - row(j)) * b
 }
+
+/// `under` with light `col` over it, `k` strong: brighter toward `col`, never past white, so a coloured light keeps its
+/// colour on a bright picture.
+fn lit(under: f64, col: f64, k: f64) -> f64 {
+    under + col * k * (1.0 - under / 255.0).max(0.0)
+}
+
+/// A lamp's colour as its lens, halo and beam show it. The picture's top is dark, and a dark yellow is olive: a gold or
+/// orange lamp burns redder than its side's ring, so that it reads as gold or orange there.
+fn burning(col: V3) -> V3 {
+    let (r, g, b) = (col[0], col[1], col[2]);
+    if !(r >= g && g > b) {
+        return col;
+    }
+    let hue = 60.0 * (g - b) / (r - b);
+    // a pink or a red stays as it is
+    let k = smooth(8.0, 20.0, hue);
+    let warm = 33.0 + 0.2 * (hue - 23.0);
+    let low = 0.6 * b;
+    let gold = [r, low + (r - low) * warm / 60.0, low];
+    mix(col, gold, k)
+}
+
+/// The speakers' horns.
+const HORN: V3 = [124.0, 112.0, 148.0];
+/// The most light the lamps' beams together lay on a pixel under the bar, of 255: a beam never washes out a fighter.
+const BEAM_MOST: f64 = 18.0;
+
+/// How bright the strip over the bar stands against the picture before the kit's darkening.
+const LIFT: f64 = 0.98;
 
 /// The metal of the truss and the speakers' boxes.
 const METAL: V3 = [58.0, 54.0, 72.0];
@@ -107,15 +284,103 @@ impl Festival {
             let k = 1.1 - 0.5 * smooth(front, front + ROW * ROWS as f64, p.at.1);
             p.tone = p.tone.map(|c| c * k);
         }
+        people.extend(Festival::strollers(geo));
+        let sky_y = -600.0 * u;
         let mut place = Festival {
             geo: *geo,
             u,
-            sky_y: -600.0 * u,
+            sky_y,
+            far: Far::new(geo, sky_y),
+            ground: Festival::ground(geo),
             solids: Vec::new(),
             people,
         };
         place.solids = place.build();
         place
+    }
+
+    /// A few people on the festival ground beside the stage, dark shapes.
+    fn strollers(geo: &Geo) -> Vec<Person> {
+        let (w, u) = (geo.side(), geo.side() / 700.0);
+        (0..14)
+            .map(|k| {
+                let r = |n: u64| rnd(300 + n, k);
+                let out = 30.0 + (14.0 + 62.0 * r(0)) * u;
+                Person {
+                    at: (
+                        if k % 2 == 0 { -out } else { w + out },
+                        // most of them past the stalls, so the lit doorways show
+                        w * if k % 7 < 2 {
+                            0.22 + 0.06 * r(1)
+                        } else {
+                            0.56 + 0.42 * r(1)
+                        },
+                        Geo::FIELD_H,
+                    ),
+                    shirt: (r(2) * 12.0) as usize,
+                    tone: [0.50, 0.40, 0.52].map(|c| c * (0.6 + 0.5 * r(3))),
+                    ph: r(4),
+                    ht: 0.92 + 0.18 * r(5),
+                }
+            })
+            .collect()
+    }
+
+    /// The stalls on the festival ground: each one's middle, the line it stands on, and its half width.
+    fn stalls(geo: &Geo) -> [(f64, f64, f64); 6] {
+        let (w, u) = (geo.side(), geo.side() / 700.0);
+        [
+            (-64.0 * u, 0.15 * w, 21.0 * u),
+            (-50.0 * u, 0.35 * w, 19.0 * u),
+            (-112.0 * u, 0.02 * w, 24.0 * u),
+            (w + 60.0 * u, 0.11 * w, 20.0 * u),
+            (w + 53.0 * u, 0.30 * w, 20.0 * u),
+            (w + 44.0 * u, 0.52 * w, 17.0 * u),
+        ]
+    }
+
+    /// The field: trampled grass and mud, dark; the footlights' and the rim's light falls in the pit in front of the
+    /// stage, and the stalls' light before their doors.
+    fn ground(geo: &Geo) -> Ground {
+        let (w, u) = (geo.side(), geo.side() / 700.0);
+        let front = geo.front();
+        let stalls = Festival::stalls(geo);
+        Ground::new((-500.0 * u, -600.0 * u), (w + 500.0 * u, front + 800.0), |x, y| {
+            let rough = 0.6 * uneven(71, x, y, 120.0) + 0.4 * uneven(72, x, y, 38.0);
+            let mud = smooth(0.35, 0.7, rough + 0.25 * smooth(front + 500.0, front, y));
+            let blades = 0.8 + 0.4 * uneven(73, x, y, 11.0);
+            let alb = mix([34.0, 46.0, 40.0], [52.0, 40.0, 46.0], mud).map(|c| c * blades);
+            let mut light = [0.0; 3];
+            let mut add = |col: V3, k: f64| {
+                for (l, c) in light.iter_mut().zip(col) {
+                    *l += c * k;
+                }
+            };
+            let d = y - front;
+            let pit = if d > 0.0 { dmath::exp(-d / 60.0) } else { 0.0 };
+            if d > -20.0 {
+                // a pool under each footlight, and the strip's cyan along the stage's foot
+                let ends = smooth(-60.0, 30.0, x) * smooth(w + 60.0, w - 30.0, x);
+                let off = ((x / 50.0 - (x / 50.0).floor()) - 0.5) * 50.0;
+                let pool = 0.5 + 0.7 * dmath::exp(-(off * off) / 180.0);
+                let near = d.max(0.0);
+                add(
+                    [104.0, 48.0, 20.0],
+                    ends * pool * dmath::exp(-near / 42.0) * (0.75 + 0.5 * rough),
+                );
+                add([2.0, 40.0, 46.0], ends * dmath::exp(-near / 16.0));
+            }
+            // the sides' strips on the ground beside the stage
+            let beside = (-x).max(x - w);
+            if beside > 0.0 && y < front {
+                add([5.0, 34.0, 38.0], dmath::exp(-beside / 34.0));
+            }
+            for (sx, sy, half) in stalls {
+                let (dx, dy) = ((x - sx) / (1.5 * half), (y - sy - 0.8 * half) / (1.9 * half));
+                add([128.0, 62.0, 20.0], 0.8 * dmath::exp(-(dx * dx + dy * dy)));
+            }
+            (alb.map(|c| c * (1.0 - 0.45 * pit)), light)
+        })
     }
 
     /// The truss's towers: each one's left and right edge.
@@ -129,23 +394,23 @@ impl Festival {
         (0.72 * self.geo.side(), 0.775 * self.geo.side())
     }
 
-    /// The hanging speakers of one side (`-1` left, `1` right), top to bottom: each box's left and right edge, its
+    /// The hanging speakers beside one tower (`-1` left, `1` right), top to bottom: each box's left and right edge, its
     /// front's `y` at its top and bottom, its lower and upper height.
     fn array(&self, lr: f64) -> Vec<[f64; 6]> {
         let (w, u) = (self.geo.side(), self.u);
-        let mid = if lr < 0.0 { -82.0 * u } else { w + 82.0 * u };
-        let mut top = 0.66 * w;
-        let mut y = -14.0 * u;
-        (0..9)
+        let mid = if lr < 0.0 { -71.0 * u } else { w + 71.0 * u };
+        let mut top = 0.69 * w;
+        let mut y = -10.0 * u;
+        (0..12)
             .map(|k| {
                 // the column curves: the lower boxes lean toward the crowd in front
-                let lean = 0.6 * f64::from(k * k) * u;
+                let lean = 0.3 * f64::from(k * k) * u;
                 let h1 = top;
                 let h0 = h1 - 34.0 * u;
                 let (y1, y0) = (y, y - lean * 0.55);
                 top = h0 - 3.0 * u;
                 y = y0;
-                [mid - 30.0 * u, mid + 30.0 * u, y1, y0, h0, h1]
+                [mid - 21.0 * u, mid + 21.0 * u, y1, y0, h0, h1]
             })
             .collect()
     }
@@ -262,56 +527,84 @@ impl Festival {
         &self.people
     }
 
-    /// Where the sun stands: a point of the sky's plane behind the wall's left shoulder, and its radius.
+    /// Where the sun stands: a point of the sky's plane at the wall's top edge, left of the middle and between two lamps,
+    /// and its radius.
     fn sun(&self) -> ((f64, f64, f64), f64) {
-        ((-0.10 * self.geo.side(), self.sky_y, 62.0 * self.u), 74.0 * self.u)
+        let (x, h) = self.far.at(SUN.0, SUN.1);
+        ((x, self.sky_y, h), SUN.2 * self.far.across)
     }
 
-    /// The dusk sky and the low sun.
+    /// The dusk sky, its whole way from violet to a glowing orange inside the strip over the wall, and the sun half
+    /// set behind the wall's edge.
     pub fn backdrop(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, view: &View) {
-        let u = self.u;
         let stops: Vec<(f64, V3)> = [
-            (-80.0, hex(0xffa050)),
-            (-10.0, hex(0xff8450)),
-            (60.0, hex(0xe85a68)),
-            (140.0, hex(0xa83c84)),
-            (240.0, hex(0x5a2c80)),
-            (420.0, hex(0x281c58)),
+            (-6.0, hex(0xffbe5c)),
+            (6.0, hex(0xff9640)),
+            (17.0, hex(0xff6250)),
+            (29.0, hex(0xe03c7c)),
+            (43.0, hex(0x9a2e96)),
+            (62.0, hex(0x4a2488)),
+            (110.0, hex(0x221650)),
         ]
         .iter()
-        .map(|&(h, c)| (h * u, c))
+        .map(|&(up, c)| (self.far.at(0.0, up).1, c))
         .collect();
         fx::sky_wall(arr, depth, view, self.sky_y, &stops);
         let (at, r) = self.sun();
         let c = view.to_screen(at.0, at.1, at.2);
         let rp = r * view.px_per_unit(at.0, at.1, at.2);
+        let reach = 3.4 * rp;
         let (w, h) = (arr.w as f64, arr.h as f64);
         let row = |v: f64| v.clamp(0.0, h) as usize;
         let col = |v: f64| v.clamp(0.0, w) as usize;
-        for y in row(c.1 - rp)..row(c.1 + rp + 1.0) {
-            for x in col(c.0 - rp)..col(c.0 + rp + 1.0) {
-                let (dx, dy) = (x as f64 - c.0, y as f64 - c.1);
-                if dx * dx + dy * dy > rp * rp {
-                    continue;
-                }
-                // paler above, redder toward the ground, in bands
-                let k = (((dy / rp + 1.0) / 2.0 * 6.0).floor() / 6.0).clamp(0.0, 1.0);
-                let sun = mix(hex(0xff8a34), hex(0xff3c34), k);
-                for (o, v) in arr.px_mut(x, y).iter_mut().zip(sun) {
-                    *o = v as f32;
+        for y in row(c.1 - reach)..row(c.1 + reach + 1.0) {
+            for x in col(c.0 - reach)..col(c.0 + reach + 1.0) {
+                let (dx, dy) = ((x as f64 + 0.5 - c.0) / rp, (y as f64 + 0.5 - c.1) / rp);
+                let d = (dx * dx + dy * dy).sqrt();
+                let px = arr.px_mut(x, y);
+                // a yellow core, orange round it, a pink rim; outside it the halo, in rings
+                let band = [
+                    (0.60, [255.0, 212.0, 96.0]),
+                    (0.79, [255.0, 184.0, 70.0]),
+                    (0.92, [255.0, 142.0, 60.0]),
+                    (1.0, [255.0, 104.0, 108.0]),
+                ]
+                .into_iter()
+                .find(|b| d <= b.0);
+                match band {
+                    Some((_, sun)) => px.copy_from_slice(&sun.map(|v: f64| v as f32)),
+                    None => {
+                        let k = (1.0 - (d - 1.0) / 2.4).max(0.0);
+                        let k = (k * k * 8.0 + crate::ring::bayer(x, y)).floor() / 8.0 * 0.62;
+                        for (o, v) in px.iter_mut().zip([255.0, 138.0, 58.0]) {
+                            *o += (v - *o).max(0.0) * k as f32;
+                        }
+                    }
                 }
             }
         }
     }
 
-    /// The field: trampled grass and mud, worn to mud in front of the stage.
+    /// The field's colour and light at the surface's pixels.
     pub fn field(&self, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
-        let front = self.geo.front();
         for j in 0..px.x.len() {
-            let (x, y) = (px.x[j], px.y[j]);
-            let mud = smooth(0.35, 0.8, uneven(x, y) + 0.3 * smooth(front + 500.0, front, y));
-            let blades = 0.9 + 0.1 * dmath::sin(x * 0.083 + 2.0 * dmath::sin(y * 0.061));
-            out.alb[j] = mix([40.0, 50.0, 40.0], [52.0, 40.0, 44.0], mud).map(|c| c * blades);
+            (out.alb[j], out.emit[j]) = self.ground.at(px.x[j], px.y[j]);
+        }
+    }
+
+    /// The light strips along the stage's three open edges on its top, `pulse` the beat's: painted on this frame's
+    /// `sheet` as light.
+    pub fn draw_rims(&self, sheet: &mut Sheet, pulse: f64) {
+        let w = self.geo.side();
+        let mut light = sheet.light();
+        let glow = strip(pulse);
+        light.rect(0.0, 0.0, RIM, w - RIM, glow, 0.96);
+        light.rect(w - RIM, 0.0, RIM, w - RIM, glow, 0.96);
+        light.rect(0.0, w - RIM, w, RIM, glow, 0.96);
+        // on the boards beside them
+        for (a, k) in [(9.0, 0.10), (20.0, 0.06)] {
+            light.rect(EDGE, 0.0, a, w - EDGE, LINE, k);
+            light.rect(w - EDGE - a, 0.0, a, w - EDGE, LINE, k);
         }
     }
 
@@ -325,6 +618,8 @@ impl Festival {
             (WALL, (mid, wall.y + 1.0, 0.0)),
             (TRUSS, (mid, -16.0 * self.u + 2.0, 0.0)),
             (ARRAYS, (mid, 6.0, 0.0)),
+            (STALLS, (mid, 0.0, Geo::FIELD_H)),
+            (FESTOONS, (mid, 0.2 * w, 60.0)),
             (LIP, (mid, w + 1.0, -40.0)),
             (SUBS, (mid, w + 46.0, -40.0)),
         ]
@@ -339,79 +634,292 @@ impl Festival {
             TREES => self.draw_trees(fr, view),
             WALL => led.draw(fr, view),
             TRUSS => self.draw_truss(fr, view, now),
-            ARRAYS => self.draw_arrays(fr, view),
+            ARRAYS => self.draw_arrays(fr, view, now),
+            STALLS => self.draw_stalls(fr, view),
+            FESTOONS => self.draw_festoons(fr, view),
             LIP => self.draw_lip(fr, view, pulse),
             SUBS => self.draw_subs(fr, view),
             _ => {}
         }
     }
 
-    /// The far treeline, a few tents before it and flags over it, all dark against the sky.
+    /// The far scenery against the sunset, as the strip over the wall shows it: thin clouds lit from below, a dark
+    /// treeline, lower where the sun goes down, and pointed tents with their pennants.
     fn draw_trees(&self, fr: &mut Frame, view: &View) {
-        let u = self.u;
-        let y = self.sky_y + 6.0;
-        let base = Geo::FIELD_H - 10.0;
-        let dark = [30.0, 17.0, 44.0];
-        let (from, to) = (-1100.0 * u, self.geo.side() + 1100.0 * u);
-        let mut x = from;
-        let mut k = 0;
-        while x < to {
-            let r = |n: u64| rnd(61 + n, k);
-            let w = (34.0 + 44.0 * r(0)) * u;
-            let top = (-30.0 + 66.0 * r(1)) * u;
-            // a round crown in seven points
-            let pts: Vec<(f64, f64, f64)> = [
-                (0.0, 0.0),
-                (0.04, 0.62),
-                (0.2, 0.9),
-                (0.45, 1.0),
-                (0.72, 0.92),
-                (0.94, 0.6),
-                (1.0, 0.0),
-            ]
-            .iter()
-            .map(|&(a, b)| (x + a * w * 1.5, y, base + b * (top - base)))
-            .collect();
-            fill_poly(fr, view, &pts, mix(dark, [70.0, 30.0, 66.0], 0.5 * r(2)));
-            x += w;
-            k += 1;
+        let far = self.far;
+        let shape = |fr: &mut Frame, near: f64, pts: &[(f64, f64)], col: V3| {
+            let pts: Vec<(f64, f64, f64)> = pts
+                .iter()
+                .map(|&(px, up)| {
+                    let (x, h) = far.at(px, up);
+                    (x, self.sky_y + near, h)
+                })
+                .collect();
+            fill_poly(fr, view, &pts, col);
+        };
+        // (middle, height, half length, half thickness)
+        for (px, up, long, thick) in [
+            (212.0, 24.0, 40.0, 1.6),
+            (238.0, 28.5, 26.0, 1.3),
+            (72.0, 30.0, 34.0, 1.5),
+            (40.0, 25.0, 22.0, 1.2),
+            (170.0, 36.0, 30.0, 1.4),
+            (318.0, 31.0, 36.0, 1.7),
+            (-60.0, 27.0, 40.0, 1.6),
+            (430.0, 26.0, 44.0, 1.7),
+        ] {
+            let lens = |k: f64, down: f64| {
+                [
+                    (px - long * k, up - down),
+                    (px - 0.5 * long * k, up + thick * k - down),
+                    (px + 0.3 * long * k, up + thick * k - down),
+                    (px + long * k, up - down),
+                    (px + 0.4 * long * k, up - thick * k - down),
+                    (px - 0.4 * long * k, up - thick * k - down),
+                ]
+            };
+            shape(fr, 2.0, &lens(1.0, 0.0), [122.0, 40.0, 112.0]);
+            shape(fr, 3.0, &lens(0.8, 0.9), [255.0, 128.0, 104.0]);
         }
-        // the tents and flags on the field before them
-        for (i, at) in [-0.46, -0.27, 1.22, 1.42].into_iter().enumerate() {
-            let (x, y) = (at * self.geo.side(), self.sky_y + 40.0);
-            let (hw, top) = (54.0 * u, Geo::FIELD_H + 78.0 * u);
-            let eave = Geo::FIELD_H + 34.0 * u;
-            let warm = [[132.0, 58.0, 74.0], [92.0, 66.0, 116.0]][i % 2];
-            fill_poly(fr, view, &[(x - hw, y, eave), (x + hw, y, eave), (x, y, top)], warm);
-            let under = [
-                (x - hw, y, base),
-                (x + hw, y, base),
-                (x + hw, y, eave),
-                (x - hw, y, eave),
-            ];
-            fill_poly(fr, view, &under, mix(warm, LIGHT, 0.35));
-            let pole = [
-                (x, y, top),
-                (x + 3.0 * u, y, top),
-                (x + 3.0 * u, y, top + 58.0 * u),
-                (x, y, top + 58.0 * u),
-            ];
-            fill_poly(fr, view, &pole, dark);
-            let flag = [
-                (x + 3.0 * u, y, top + 58.0 * u),
-                (x + 34.0 * u, y, top + 48.0 * u),
-                (x + 3.0 * u, y, top + 38.0 * u),
-            ];
-            fill_poly(fr, view, &flag, [LINE, LINE2][i % 2].map(|c| c * 0.75));
+        let foot = -14.0;
+        // the land under them, down to where the field begins
+        let land = [
+            (-420.0, foot + 2.0),
+            (780.0, foot + 2.0),
+            (780.0, -110.0),
+            (-420.0, -110.0),
+        ];
+        shape(fr, 5.0, &land, [24.0, 13.0, 34.0]);
+        for (row, dark) in [(0, [84.0, 28.0, 66.0]), (1, [30.0, 14.0, 42.0])] {
+            let near = 6.0 + 6.0 * f64::from(row);
+            for t in trees(row) {
+                let (half, top) = (t.wide / 2.0, t.top);
+                let pts: Vec<(f64, f64)> = if t.fir {
+                    [
+                        (-0.72, foot),
+                        (-0.72, top * 0.30 - 1.0),
+                        (-0.32, top * 0.42),
+                        (-0.47, top * 0.46),
+                        (0.0, top),
+                        (0.47, top * 0.46),
+                        (0.32, top * 0.42),
+                        (0.72, top * 0.30 - 1.0),
+                        (0.72, foot),
+                    ]
+                    .map(|(a, up)| (t.mid + a * half, up))
+                    .to_vec()
+                } else {
+                    [
+                        (-1.35, 0.0),
+                        (-1.25, 0.55),
+                        (-0.8, 0.88),
+                        (-0.1, 1.0),
+                        (0.6, 0.9),
+                        (1.2, 0.55),
+                        (1.35, 0.0),
+                    ]
+                    .map(|(a, up)| (t.mid + a * half, foot + up * (top - foot)))
+                    .to_vec()
+                };
+                shape(fr, near, &pts, dark);
+            }
+        }
+        // the tents, lit warm inside, the side toward the sun edged in its light
+        for (i, (px, half, eave, peak)) in TENTS.into_iter().enumerate() {
+            let near = 20.0 + 3.0 * i as f64;
+            let sunny = if px < SUN.0 { 1.0 } else { -1.0 };
+            // the roof hangs in from its peak to its eaves
+            let hang = |a: f64| {
+                (
+                    px + a * half,
+                    eave + (peak - eave) * (1.0 - a.abs()) * (1.0 - 0.62 * a.abs()),
+                )
+            };
+            let ribs = [-1.0, -0.6, -0.25, 0.0, 0.25, 0.6, 1.0];
+            for (k, ab) in ribs.windows(2).enumerate() {
+                let col = [[70.0, 26.0, 70.0], [42.0, 18.0, 56.0]][k % 2];
+                let (a, b) = (hang(ab[0]), hang(ab[1]));
+                shape(fr, near, &[(a.0, eave - 0.2), a, b, (b.0, eave - 0.2)], col);
+            }
+            shape(
+                fr,
+                near,
+                &[
+                    (px - 0.88 * half, eave),
+                    (px + 0.88 * half, eave),
+                    (px + 0.88 * half, foot),
+                    (px - 0.88 * half, foot),
+                ],
+                [36.0, 16.0, 48.0],
+            );
+            for k in 0..3 {
+                let x = px + (f64::from(k) - 1.0) * 0.5 * half;
+                let w = 0.13 * half;
+                shape(
+                    fr,
+                    near + 1.0,
+                    &[
+                        (x - w, eave - 0.9),
+                        (x + w, eave - 0.9),
+                        (x + w, eave - 7.5),
+                        (x - w, eave - 7.5),
+                    ],
+                    [255.0, 176.0, 84.0],
+                );
+            }
+            let (a, b, c) = (hang(sunny), hang(0.5 * sunny), hang(0.0));
+            let lip = 0.9;
+            shape(
+                fr,
+                near + 2.0,
+                &[a, b, (b.0, b.1 - lip), (a.0, a.1 - lip)],
+                [255.0, 132.0, 92.0],
+            );
+            shape(
+                fr,
+                near + 2.0,
+                &[b, c, (c.0, c.1 - 2.0 * lip), (b.0, b.1 - lip)],
+                [255.0, 132.0, 92.0],
+            );
+            // the pole and its pennant
+            let up = peak + 0.36 * half;
+            shape(
+                fr,
+                near,
+                &[
+                    (px - 0.45, peak - 1.0),
+                    (px + 0.45, peak - 1.0),
+                    (px + 0.45, up),
+                    (px - 0.45, up),
+                ],
+                INK,
+            );
+            let flag = [(px + 0.4, up), (px + 0.5 * half, up - 1.6), (px + 0.4, up - 3.4)];
+            shape(
+                fr,
+                near + 1.0,
+                &flag,
+                [[88.0, 236.0, 224.0], [255.0, 206.0, 96.0]][i % 2],
+            );
+        }
+    }
+
+    /// The stalls on the ground beside the stage: small striped tents with a warm lit doorway.
+    fn draw_stalls(&self, fr: &mut Frame, view: &View) {
+        let u = self.u;
+        for (i, (x, y, half)) in Festival::stalls(&self.geo).into_iter().enumerate() {
+            let foot = Geo::FIELD_H;
+            let (eave, peak) = (foot + 40.0 * u, foot + 74.0 * u);
+            let cloth = [[104.0, 44.0, 66.0], [48.0, 62.0, 96.0], [98.0, 66.0, 44.0]][i % 3];
+            let pale = [92.0, 78.0, 92.0];
+            let quad = |fr: &mut Frame, near: f64, a: (f64, f64), b: (f64, f64), col: V3| {
+                let y = y + near;
+                let pts = [
+                    (x + a.0, y, a.1),
+                    (x + b.0, y, a.1),
+                    (x + b.0, y, b.1),
+                    (x + a.0, y, b.1),
+                ];
+                fill_poly(fr, view, &pts, col);
+            };
+            quad(fr, 0.0, (-half, foot), (half, eave), [38.0, 26.0, 44.0]);
+            // the doorway: bright at the counter, deeper over it, someone in it
+            let door = 0.66 * half;
+            quad(fr, 0.6, (-door, foot), (door, eave - 5.0 * u), [214.0, 112.0, 40.0]);
+            quad(
+                fr,
+                1.2,
+                (-door, foot + 11.0 * u),
+                (door, foot + 25.0 * u),
+                [255.0, 192.0, 104.0],
+            );
+            quad(
+                fr,
+                1.8,
+                (-0.2 * half, foot),
+                (0.22 * half, foot + 27.0 * u),
+                [58.0, 26.0, 34.0],
+            );
+            quad(fr, 2.4, (-door, foot), (door, foot + 10.0 * u), [92.0, 46.0, 36.0]);
+            // the roof in stripes, and its valance
+            for k in 0..6 {
+                let at = |k: i32| -1.0 + f64::from(k) / 3.0;
+                let (a, b) = (at(k), at(k + 1));
+                let col = if k % 2 == 0 { cloth } else { pale };
+                let top = |a: f64| (x + 0.12 * a * half, y - 6.0 * u, peak);
+                let low = |a: f64| (x + 1.14 * a * half, y + 7.0 * u, eave);
+                fill_poly(fr, view, &[low(a), low(b), top(b), top(a)], col);
+                let hem = |a: f64, h: f64| (x + 1.14 * a * half, y + 7.4 * u, h);
+                let drop = eave - 5.0 * u;
+                fill_poly(
+                    fr,
+                    view,
+                    &[hem(a, eave), hem(b, eave), hem((a + b) / 2.0, drop - 2.0 * u)],
+                    col.map(|c| c * 1.25),
+                );
+            }
+        }
+    }
+
+    /// The festoons: from each tower a string of bulbs hangs to a pole beside the stage. Each side's bulbs, and the
+    /// pole's top.
+    fn festoons(&self) -> [(Vec<(f64, f64, f64)>, (f64, f64, f64)); 2] {
+        let (w, u) = (self.geo.side(), self.u);
+        [-1.0, 1.0].map(|lr: f64| {
+            let out = |d: f64| if lr < 0.0 { -d * u } else { w + d * u };
+            let (from, to) = ((out(42.0), -6.0, 190.0 * u), (out(27.0), 0.62 * w, 46.0 * u));
+            let bulbs = (0..=16)
+                .map(|k| {
+                    let v = f64::from(k) / 16.0;
+                    let at = |a: f64, b: f64| a + (b - a) * v;
+                    let sag = 62.0 * u * 4.0 * v * (1.0 - v);
+                    (at(from.0, to.0), at(from.1, to.1), at(from.2, to.2) - sag)
+                })
+                .collect();
+            (bulbs, to)
+        })
+    }
+
+    fn draw_festoons(&self, fr: &mut Frame, view: &View) {
+        let u = self.u;
+        for (bulbs, (x, y, h)) in self.festoons() {
+            let pole =
+                |a: f64, b: f64, lo: f64, hi: f64| [(x + a, y, lo), (x + b, y, lo), (x + b, y, hi), (x + a, y, hi)];
+            fill_poly(
+                fr,
+                view,
+                &pole(-2.2 * u, 2.2 * u, Geo::FIELD_H, h + 5.0 * u),
+                [66.0, 50.0, 74.0],
+            );
+            for ab in bulbs.windows(2) {
+                let (a, b) = (ab[0], ab[1]);
+                let d = 1.1 * u;
+                let wire = [
+                    (a.0, a.1, a.2 + d),
+                    (b.0, b.1, b.2 + d),
+                    (b.0, b.1, b.2 - d),
+                    (a.0, a.1, a.2 - d),
+                ];
+                fill_poly(fr, view, &wire, [70.0, 46.0, 62.0]);
+            }
+            for (x, y, h) in bulbs {
+                let bulb: Vec<(f64, f64, f64)> = [(-1.0, 0.0), (0.0, 1.0), (1.0, 0.0), (0.0, -1.0)]
+                    .iter()
+                    .map(|&(a, b)| (x + 4.2 * u * a, y + 1.0, h - 4.0 * u + 4.2 * u * b))
+                    .collect();
+                fill_poly(fr, view, &bulb, [255.0, 206.0, 122.0]);
+            }
         }
     }
 
     /// The bracing between the truss's posts, and the lamps under its beam.
     fn draw_truss(&self, fr: &mut Frame, view: &View, now: &ShowNow) {
         let u = self.u;
-        let y = -16.0 * u + 0.6;
+        let y = LENS * u + 0.6;
         let brace = [86.0, 80.0, 106.0];
-        let bar = |fr: &mut Frame, a: (f64, f64), b: (f64, f64), wide: f64, col: V3| {
+        // each layer a little nearer than the one it lies on: a tie in depth is lost
+        let bar = |fr: &mut Frame, near: f64, a: (f64, f64), b: (f64, f64), wide: f64, col: V3| {
+            let y = y + near;
             let (dx, dh) = (b.0 - a.0, b.1 - a.1);
             let len = dmath::hypot(dx, dh).max(1e-9);
             let (nx, nh) = (-dh / len * wide / 2.0, dx / len * wide / 2.0);
@@ -430,7 +938,7 @@ impl Festival {
             let mut lean = false;
             while h < h1 - 1.0 {
                 let (a, b) = if lean { (x1, x0) } else { (x0, x1) };
-                bar(fr, (a, h), (b, (h + step).min(h1)), 4.0 * u, brace);
+                bar(fr, 0.0, (a, h), (b, (h + step).min(h1)), 4.0 * u, brace);
                 h += step;
                 lean = !lean;
             }
@@ -440,71 +948,90 @@ impl Festival {
         for k in 0..cells {
             let at = |i: u32| x0 + (x1 - x0) * f64::from(i) / f64::from(cells);
             let (lo, hi) = if k % 2 == 0 { (h0, h1) } else { (h1, h0) };
-            bar(fr, (at(k), lo), (at(k + 1), hi), 4.0 * u, brace);
+            bar(fr, 0.4, (at(k), lo), (at(k + 1), hi), 4.0 * u, brace);
         }
         // each lamp: its yoke, its body turned toward its aim, its lens
         for l in &now.lamps {
             let (x, _, h) = l.at;
             let r = 13.0 * u;
             let toward = ((l.aim.0 - x) / self.geo.side()).clamp(-0.6, 0.6);
-            bar(fr, (x, h0), (x, h), 5.0 * u, METAL.map(|c| c * 0.7));
+            bar(fr, 0.8, (x, h0), (x, h), 5.0 * u, METAL.map(|c| c * 0.7));
             bar(
                 fr,
+                1.2,
                 (x - toward * r * 1.4, h + r * 1.5),
                 (x, h),
                 2.0 * r,
                 INK.map(|c| c + 14.0),
             );
-            let disc: Vec<(f64, f64, f64)> = (0..12)
-                .map(|k| {
-                    let a = dmath::TAU * f64::from(k) / 12.0;
-                    (x + r * 0.95 * dmath::cos(a), y + 1.0, h + r * 0.95 * dmath::sin(a))
-                })
-                .collect();
-            fill_poly(fr, view, &disc, mix(l.rgb, [255.0; 3], 0.12 * l.k));
-        }
-    }
-
-    /// The hanging speakers' fronts: a horn between two dark cones on every box.
-    fn draw_arrays(&self, fr: &mut Frame, view: &View) {
-        for lr in [-1.0, 1.0] {
-            for [xa, xb, y1, y0, lo, hi] in self.array(lr) {
-                let at = |a: f64, b: f64| {
-                    let y = y0 + (y1 - y0) * b + 0.8;
-                    (xa + (xb - xa) * a, y, lo + (hi - lo) * b)
-                };
-                let quad = |a0, a1, b0, b1| [at(a0, b0), at(a1, b0), at(a1, b1), at(a0, b1)];
-                fill_poly(fr, view, &quad(0.05, 0.95, 0.12, 0.9), [36.0, 31.0, 50.0]);
-                fill_poly(fr, view, &quad(0.36, 0.64, 0.24, 0.78), [92.0, 82.0, 112.0]);
-                fill_poly(fr, view, &quad(0.05, 0.95, 0.88, 1.0), [120.0, 108.0, 140.0]);
+            let burn = burning(l.rgb);
+            // the lens: a dark housing's edge, its colour, a hot middle
+            for (near, k, col) in [
+                (1.6, 1.12, INK.map(|c| c + 10.0)),
+                (2.0, 0.92, burn),
+                (2.4, 0.5, mix(burn, [255.0, 244.0, 214.0], 0.55 + 0.2 * l.k)),
+            ] {
+                fill_poly(fr, view, &disc((x, y + near, h), r * k, 12), col);
             }
         }
     }
 
-    /// The stage's front: panels with their joints, the light strip along its lip and the row of footlights.
+    /// The hanging speakers' fronts: a horn between two dark cones on every box, the edges catching the lamps' colour.
+    fn draw_arrays(&self, fr: &mut Frame, view: &View, now: &ShowNow) {
+        for (lr, lamp) in [(-1.0, now.lamps.first()), (1.0, now.lamps.last())] {
+            let edge = mix([150.0, 138.0, 172.0], lamp.map_or([200.0; 3], |l| burning(l.rgb)), 0.45);
+            for [xa, xb, y1, y0, lo, hi] in self.array(lr) {
+                let at = |near: f64, a: f64, b: f64| {
+                    let y = y0 + (y1 - y0) * b + near;
+                    (xa + (xb - xa) * a, y, lo + (hi - lo) * b)
+                };
+                let quad =
+                    |near, a0, a1, b0, b1| [at(near, a0, b0), at(near, a1, b0), at(near, a1, b1), at(near, a0, b1)];
+                fill_poly(fr, view, &quad(0.6, 0.04, 0.96, 0.08, 0.92), [40.0, 34.0, 56.0]);
+                for a in [0.07, 0.69] {
+                    fill_poly(fr, view, &quad(1.0, a, a + 0.24, 0.2, 0.76), [16.0, 13.0, 24.0]);
+                }
+                fill_poly(fr, view, &quad(1.0, 0.36, 0.64, 0.2, 0.76), HORN);
+                fill_poly(fr, view, &quad(1.4, 0.43, 0.57, 0.32, 0.64), [28.0, 23.0, 38.0]);
+                fill_poly(fr, view, &quad(1.4, 0.03, 0.97, 0.88, 1.0), edge);
+            }
+        }
+    }
+
+    /// The stage's front: panels with their joints, the light strip along its lip and the row of footlights, whose warm
+    /// light washes the panels round them.
     fn draw_lip(&self, fr: &mut Frame, view: &View, pulse: f64) {
         let w = self.geo.side();
-        let y = w + 0.6;
-        let face = |x0: f64, x1: f64, h0: f64, h1: f64| [(x0, y, h0), (x1, y, h0), (x1, y, h1), (x0, y, h1)];
-        fill_poly(fr, view, &face(0.0, w, Geo::FIELD_H, -13.0), [33.0, 27.0, 45.0]);
-        let panels = 2 * u32::from(self.geo.n);
-        for k in 0..=panels {
-            let x = w * f64::from(k) / f64::from(panels);
-            let x = x.clamp(1.5, w - 1.5);
+        let face = |near: f64, x0: f64, x1: f64, h0: f64, h1: f64| {
+            let y = w + 0.6 + near;
+            [(x0, y, h0), (x1, y, h0), (x1, y, h1), (x0, y, h1)]
+        };
+        let field = Geo::FIELD_H;
+        fill_poly(fr, view, &face(0.0, 0.0, w, field, -13.0), [40.0, 29.0, 46.0]);
+        // the strip's cyan on the panels under it
+        fill_poly(fr, view, &face(0.4, 0.0, w, -21.0, -13.0), [26.0, 70.0, 80.0]);
+        for x in self.footlights() {
+            let c = 13.0;
+            fill_poly(fr, view, &face(0.4, x - c, x + c, field, -30.0), [62.0, 39.0, 44.0]);
             fill_poly(
                 fr,
                 view,
-                &face(x - 1.5, x + 1.5, Geo::FIELD_H, -13.0),
-                [15.0, 12.0, 22.0],
+                &face(0.6, x - 0.6 * c, x + 0.6 * c, field, -34.0),
+                [92.0, 50.0, 40.0],
             );
         }
-        fill_poly(fr, view, &face(0.0, w, -50.0, -47.0), [48.0, 40.0, 64.0]);
+        let panels = 2 * u32::from(self.geo.n);
+        for k in 0..=panels {
+            let x = (w * f64::from(k) / f64::from(panels)).clamp(1.5, w - 1.5);
+            fill_poly(fr, view, &face(0.8, x - 1.5, x + 1.5, field, -13.0), [15.0, 12.0, 22.0]);
+        }
+        fill_poly(fr, view, &face(0.8, 0.0, w, -26.0, -23.0), [74.0, 62.0, 92.0]);
         // the strip: white-hot in the middle of its cyan
-        let glow = mix(LINE.map(|c| c * 0.82), mix(LINE, [255.0; 3], 0.25), pulse);
-        fill_poly(fr, view, &face(0.0, w, -13.0, -0.4), glow);
+        fill_poly(fr, view, &face(1.2, 0.0, w, -13.0, -0.4), strip(pulse));
         for x in self.footlights() {
-            let c = 7.0;
-            fill_poly(fr, view, &face(x - c, x + c, -36.0 - c, -36.0 + c), hex(0xffd9a0));
+            fill_poly(fr, view, &disc((x, w + 1.8, -38.0), 9.5, 10), [22.0, 17.0, 28.0]);
+            fill_poly(fr, view, &disc((x, w + 2.2, -38.0), 7.5, 10), hex(0xffc478));
+            fill_poly(fr, view, &disc((x, w + 2.6, -38.0), 4.5, 8), hex(0xfff0d0));
         }
     }
 
@@ -515,45 +1042,66 @@ impl Festival {
 
     /// The low speakers' cones.
     fn draw_subs(&self, fr: &mut Frame, view: &View) {
-        for [xa, xb, _, y1, top] in self.subs() {
+        for [xa, xb, y0, y1, top] in self.subs() {
             let (cx, ch) = ((xa + xb) / 2.0, (Geo::FIELD_H + top) / 2.0);
             let y = y1 + 0.8;
-            let edge = [(xa, y, top - 3.0), (xb, y, top - 3.0), (xb, y, top), (xa, y, top)];
-            fill_poly(fr, view, &edge, [92.0, 84.0, 112.0]);
-            for (r, col) in [
-                (20.0, [15.0, 13.0, 22.0]),
-                (13.0, [44.0, 39.0, 56.0]),
-                (5.0, [18.0, 16.0, 26.0]),
+            // the top, lit by the footlights behind it: warm at the stage, fading to its front edge
+            for (k, col) in [
+                [176.0, 96.0, 52.0],
+                [122.0, 70.0, 52.0],
+                [82.0, 56.0, 56.0],
+                [58.0, 46.0, 60.0],
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let at = |k: f64| y0 + (y1 - y0) * k / 4.0;
+                let (a, b, h) = (at(k as f64), at(k as f64 + 1.0), top + 0.6);
+                fill_poly(
+                    fr,
+                    view,
+                    &[(xa + 1.5, a, h), (xb - 1.5, a, h), (xb - 1.5, b, h), (xa + 1.5, b, h)],
+                    col,
+                );
+            }
+            let edge = [
+                (xa, y, top - 3.0),
+                (xb, y, top - 3.0),
+                (xb, y, top + 0.6),
+                (xa, y, top + 0.6),
+            ];
+            fill_poly(fr, view, &edge, [118.0, 104.0, 140.0]);
+            for (near, r, col) in [
+                (0.4, 20.0, [15.0, 13.0, 22.0]),
+                (0.8, 13.0, [58.0, 50.0, 72.0]),
+                (1.2, 5.0, [18.0, 16.0, 26.0]),
             ] {
-                let disc: Vec<(f64, f64, f64)> = (0..14)
-                    .map(|k| {
-                        let a = dmath::TAU * f64::from(k) / 14.0;
-                        (cx + r * dmath::cos(a), y + 0.4, ch + r * dmath::sin(a))
-                    })
-                    .collect();
-                fill_poly(fr, view, &disc, col);
+                fill_poly(fr, view, &disc((cx, y + near, ch), r, 14), col);
             }
         }
     }
 
-    /// The glows the bloom catches: the sun, the lamps' lenses, the light strip and the footlights.
-    pub fn glows(&self, fr: &mut Frame, view: &View, now: &ShowNow, pulse: f64) {
+    /// The glows the bloom catches: the light strips, the footlights, the festoons' bulbs and the stalls' doorways. (The
+    /// sun's halo is the sky's own, the lamps' the air's: a glow over a bright disc bleaches it.)
+    pub fn glows(&self, fr: &mut Frame, view: &View, pulse: f64) {
         let w = self.geo.side();
-        let (sun, r) = self.sun();
-        let s = view.to_screen(sun.0, sun.1, sun.2);
-        let rp = r * view.px_per_unit(sun.0, sun.1, sun.2);
-        fr.glow(s.0, s.1, rp * 2.4, [255.0, 104.0, 40.0], 0.6);
-        for l in &now.lamps {
-            let (x, y, h) = l.at;
-            let (s, k) = (view.to_screen(x, y, h), view.px_per_unit(x, y, h));
-            fr.glow(s.0, s.1, 56.0 * self.u * k, l.rgb, 0.7 * l.k);
-            fr.glow(s.0, s.1, 11.0 * self.u * k, [255.0, 250.0, 240.0], 0.6 * l.k);
+        let warm = [255.0, 150.0, 66.0];
+        for (bulbs, _) in self.festoons() {
+            for (x, y, h) in bulbs {
+                let s = view.to_screen(x, y, h - 4.0 * self.u);
+                fr.glow(s.0, s.1, 19.0 * self.u * view.px_per_unit(x, y, h), warm, 0.34);
+            }
+        }
+        for (x, y, half) in Festival::stalls(&self.geo) {
+            let h = Geo::FIELD_H + 18.0 * self.u;
+            let s = view.to_screen(x, y, h);
+            fr.glow(s.0, s.1, 2.2 * half * view.px_per_unit(x, y, h), warm, 0.26);
         }
         // the strip's light, a row of small glows along the lip and down both sides
         let step = 25.0;
         let mut at = step / 2.0;
         while at < w {
-            for (x, y, h, k) in [(at, w, -7.0, 0.26), (0.0, at, 0.0, 0.13), (w, at, 0.0, 0.13)] {
+            for (x, y, h, k) in [(at, w, -7.0, 0.26), (-7.0, at, 0.0, 0.22), (w + 7.0, at, 0.0, 0.22)] {
                 let s = view.to_screen(x, y, h);
                 let r = 26.0 * view.px_per_unit(x, y, h);
                 fr.glow(s.0, s.1, r, LINE, k * (0.8 + 0.45 * pulse));
@@ -561,14 +1109,8 @@ impl Festival {
             at += step;
         }
         for x in self.footlights() {
-            let s = view.to_screen(x, w + 2.0, -36.0);
-            fr.glow(
-                s.0,
-                s.1,
-                26.0 * view.px_per_unit(x, w, -36.0),
-                [255.0, 176.0, 96.0],
-                0.3,
-            );
+            let s = view.to_screen(x, w + 2.0, -44.0);
+            fr.glow(s.0, s.1, 30.0 * view.px_per_unit(x, w, -44.0), warm, 0.3);
         }
     }
 
@@ -589,9 +1131,11 @@ impl Festival {
                 }
             }
         }
-        for l in &now.lamps {
-            self.beam_of(img, view, l);
+        let beams = self.beams(view, now);
+        for (px, b) in img.data.iter_mut().zip(&beams.data) {
+            *px = lit(*px, f64::from(*b), 1.0);
         }
+        self.halos(img, view, now);
         for m in 0..MOTES {
             let r = |n: u64| rnd(500 + n, m);
             // each mote drifts round its place a whole number of times in the video
@@ -610,8 +1154,55 @@ impl Festival {
         }
     }
 
-    /// One lamp's beam: a soft cone from its lens to the pool it throws, fading as it falls.
-    fn beam_of(&self, img: &mut Img<f64>, view: &View, l: &super::show::Lamp) {
+    /// The lamps' halos: light round each lens, not over it.
+    fn halos(&self, img: &mut Img<f64>, view: &View, now: &ShowNow) {
+        for l in &now.lamps {
+            let (x, y, h) = l.at;
+            let (s, px) = (view.to_screen(x, y, h), view.px_per_unit(x, y, h));
+            let (lens, reach) = (12.0 * self.u * px, 58.0 * self.u * px);
+            let col = burning(l.rgb);
+            let span = |c: f64, n: usize| {
+                let to = |v: f64| v.clamp(0.0, n as f64) as usize;
+                to(c - reach)..to(c + reach + 1.0)
+            };
+            for j in span(s.1, img.h) {
+                for i in span(s.0, img.w) {
+                    let d = dmath::hypot(i as f64 + 0.5 - s.0, j as f64 + 0.5 - s.1);
+                    if d < lens || d >= reach {
+                        continue;
+                    }
+                    let k = 1.0 - (d - lens) / (reach - lens);
+                    for (o, c) in img.px_mut(i, j).iter_mut().zip(col) {
+                        *o = lit(*o, c, 0.62 * l.k * k * k);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The lamps' beams through the haze, summed: each a soft cone from its lens to the pool it throws, fading as it falls.
+    /// Strong over the bar and against the sky; from the bar down, where the balls stand before the wall and on the
+    /// stage, the sum is held to [`BEAM_MOST`].
+    fn beams(&self, view: &View, now: &ShowNow) -> Img<f32> {
+        let mut sum: Img<f32> = Img::new(W, H, 3);
+        for l in &now.lamps {
+            self.beam_of(&mut sum, view, l);
+        }
+        for y in 0..sum.h {
+            let most = 110.0 + (BEAM_MOST - 110.0) * smooth(TOP_BAR - 50.0, TOP_BAR, y as f64);
+            for px in sum.row_mut(y).as_chunks_mut::<3>().0 {
+                let top = f64::from(px[0].max(px[1]).max(px[2]));
+                if top > most {
+                    *px = px.map(|v| (f64::from(v) * most / top) as f32);
+                }
+            }
+        }
+        sum
+    }
+
+    /// One lamp's beam added to `img`.
+    fn beam_of(&self, img: &mut Img<f32>, view: &View, l: &super::show::Lamp) {
+        let col = burning(l.rgb);
         let a = view.to_screen(l.at.0, l.at.1, l.at.2);
         let b = view.to_screen(l.aim.0, l.aim.1, 0.0);
         let (ra, rb) = (
@@ -624,9 +1215,9 @@ impl Festival {
             return;
         }
         let len = len2.sqrt();
-        let rows = |v: f64| v.clamp(0.0, img.h as f64) as usize;
-        for y in rows(a.1.min(b.1) - rb)..rows(a.1.max(b.1) + rb) {
-            for x in 0..img.w {
+        let to = |v: f64, n: usize| v.clamp(0.0, n as f64) as usize;
+        for y in to(a.1.min(b.1) - rb, img.h)..to(a.1.max(b.1) + rb, img.h) {
+            for x in to(a.0.min(b.0) - rb, img.w)..to(a.0.max(b.0) + rb + 1.0, img.w) {
                 let (px, py) = (x as f64 + 0.5 - a.0, y as f64 + 0.5 - a.1);
                 let along = (px * dx + py * dy) / len2;
                 if !(0.0..1.0).contains(&along) {
@@ -643,10 +1234,107 @@ impl Festival {
                     * (0.05 + 0.34 * (1.0 - along) * (1.0 - along) * (1.0 - along))
                     * (1.0 - along).min(0.25)
                     * 4.0;
-                for (o, c) in img.px_mut(x, y).iter_mut().zip(l.rgb) {
-                    *o += c * k;
+                for (o, c) in img.px_mut(x, y).iter_mut().zip(col) {
+                    *o += (c * k) as f32;
                 }
             }
         }
+    }
+
+    /// The strip over the bar brought back up on the graded picture: the kit darkens the top of the frame for Boxing's
+    /// captions ([`post::top_scrim`], [`post::vignette`]), and here the sunset stands there.
+    pub fn lift(&self, img: &mut Pic) {
+        let (vignette, scrim) = (
+            post::vignette(0.45, 0.55, 0.5, 0.47),
+            post::top_scrim(0.45, 100.0, 90.0),
+        );
+        // how far pixel `i` of row `y` goes back to what it was, and never past white, so no colour turns
+        let up = |v: [f64; 3], i: usize| {
+            let dark = (vignette.data[i] * scrim.data[i]).max(0.05);
+            let gain = 1.0 + (LIFT / dark - 1.0).max(0.0) * smooth(100.0, 62.0, (i / W) as f64);
+            let top = v[0].max(v[1]).max(v[2]).max(1.0);
+            v.map(|c| c * gain.min(250.0_f64.max(top) / top))
+        };
+        match img {
+            Pic::F32(a) => {
+                for (i, px) in a.data[..W * 100 * 3].as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                    *px = up(px.map(f64::from), i).map(|v| v as f32);
+                }
+            }
+            Pic::F64(a) => {
+                for (i, px) in a.data[..W * 100 * 3].as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                    *px = up(*px, i);
+                }
+            }
+        }
+    }
+}
+
+/// The strip's light, `pulse` the beat's: cyan, a little whiter on the beat.
+fn strip(pulse: f64) -> V3 {
+    mix(LINE.map(|c| c * 0.82), mix(LINE, [255.0; 3], 0.25), pulse)
+}
+
+/// An upright disc facing the crowd round `(x, y, h)`, in `n` corners.
+fn disc((x, y, h): (f64, f64, f64), r: f64, n: u32) -> Vec<(f64, f64, f64)> {
+    (0..n)
+        .map(|k| {
+            let a = dmath::TAU * f64::from(k) / f64::from(n);
+            (x + r * dmath::cos(a), y, h + r * dmath::sin(a))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+impl Festival {
+    /// What the place is made of, as floor points to look for in a frame: a treetop, a tent's peak on the left and on the
+    /// right, the middles of the hanging speakers' boxes and of their horns' edges, the festoons' bulbs, the
+    /// footlights' lenses.
+    pub(super) fn landmarks(&self) -> Vec<(&'static str, (f64, f64, f64))> {
+        let far = |px: f64, up: f64, near: f64| {
+            let (x, h) = self.far.at(px, up);
+            (x, self.sky_y + near, h)
+        };
+        let mut all = Vec::new();
+        for left in [true, false] {
+            let side = |px: f64| px > 35.0 && px < 325.0 && (px < SUN.0) == left;
+            let clear = |px: f64| TENTS.iter().all(|t| (px - t.0).abs() > t.1 + 4.0);
+            let tree = trees(1).into_iter().filter(|t| side(t.mid) && clear(t.mid));
+            // (on the left the tents hide the trees that the sun leaves standing)
+            let tree = tree.filter(|_| !left).max_by(|a, b| a.top.total_cmp(&b.top));
+            all.extend(tree.map(|tree| ("tree", far(tree.mid, tree.top, 12.0))));
+            let tent = TENTS.into_iter().filter(|t| side(t.0));
+            let tent = tent.max_by(|a, b| a.3.total_cmp(&b.3)).expect("a tent");
+            all.push(("tent", far(tent.0, tent.3, 23.0)));
+        }
+        for lr in [-1.0, 1.0] {
+            for [xa, xb, y1, y0, lo, hi] in self.array(lr) {
+                let at = |a: f64, b: f64| (xa + (xb - xa) * a, y0 + (y1 - y0) * b + 1.0, lo + (hi - lo) * b);
+                all.push(("speaker", at(0.5, 0.5)));
+                all.push(("horn", at(0.5, 0.25)));
+                all.push(("box", at(0.19, 0.48)));
+            }
+        }
+        for (bulbs, _) in self.festoons() {
+            all.extend(bulbs.into_iter().map(|(x, y, h)| ("bulb", (x, y, h - 4.0 * self.u))));
+        }
+        let w = self.geo.side();
+        // (the subs stand before the outer footlights)
+        let subs = self.subs();
+        let seen = |x: &f64| subs.iter().all(|s| *x < s[0] - 12.0 || *x > s[1] + 12.0);
+        let seen = self.footlights().filter(seen);
+        all.extend(seen.map(|x| ("footlight", (x, w + 3.0, -38.0))));
+        all
+    }
+
+    /// The most any pixel of `rows` takes from the lamps' beams together.
+    pub(super) fn beams_most(&self, view: &View, now: &ShowNow, rows: std::ops::Range<usize>) -> f32 {
+        let sum = self.beams(view, now);
+        rows.flat_map(|y| sum.row(y).to_vec()).fold(0.0, f32::max)
+    }
+
+    /// The sun's middle, a floor point.
+    pub(super) fn sun_at(&self) -> (f64, f64, f64) {
+        self.sun().0
     }
 }

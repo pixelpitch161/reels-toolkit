@@ -16,6 +16,9 @@ const SWEEPS: f64 = 7.0;
 /// The lamps on the truss.
 pub(super) const LAMPS: usize = 6;
 
+/// The line the truss's front stands on, on a stage of 7 squares: the lenses hang just before it.
+pub(super) const LENS: f64 = -16.0;
+
 /// One lamp of the truss.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lamp {
@@ -98,7 +101,7 @@ fn lamps(geo: &Geo, sides: [[u8; 3]; 2], t: f64, beat: f64) -> Vec<Lamp> {
             let x = w * (0.06 + 0.88 * u);
             let left = i < LAMPS / 2;
             Lamp {
-                at: (x, -26.0, 0.70 * w),
+                at: (x, LENS * w / 700.0 + 2.6, 0.70 * w),
                 aim: (
                     w * (0.10 + 0.80 * u + 0.17 * dmath::sin(turn)),
                     w * (0.44 + 0.22 * dmath::cos(turn * 2.0 + u)),
