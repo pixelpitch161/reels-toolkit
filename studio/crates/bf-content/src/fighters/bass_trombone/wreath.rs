@@ -1,5 +1,5 @@
-//! CONDOLENCES. (`bf_sim::brain::btrombone::wreath`) in the picture: a funeral wreath of stone leaves, berries and ribbon
-//! in the enemy's colour, thrown like a quoit. It sails over in a high arc, its ring of shadow under the enemy, comes
+//! CONDOLENCES. (`bf_sim::brain::btrombone::wreath`) in the picture: a funeral wreath of stone leaves and four pale lilies,
+//! their hearts in the enemy's colour, thrown like a quoit. It sails over in a high arc, its ring of shadow under the enemy, comes
 //! down round it, wobbles like a coin on a table, lower and faster, stops dead with one side still up, and claps flat.
 //! The enemy drags it about until it bursts into its leaves. On a corner post it hangs like a hoop at a fair.
 
@@ -10,6 +10,7 @@ use bf_picture::look::CanvasCtx;
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::{self, R_BALL};
 
+use super::row::LINE;
 use super::stone::{self, BEVEL, Block, Face, INK, Pose, Solid, Spot, W2, block, mix, part, plate, round, ss, v3};
 use super::vfx;
 
@@ -24,13 +25,13 @@ const LAND: f64 = 2.0;
 
 // ------------------------------------------------------------------ the picture's
 
-/// Leaves round the ring, in two rows, and berries.
-const LEAVES: usize = 13;
-const BERRIES: usize = 5;
+/// Leaves round the ring, in two rows, and flowers.
+const LEAVES: usize = 12;
+const FLOWERS: usize = 4;
 /// How high it flies, and how far it leans over as it lands, and holds still before the clap (radians).
 const HIGH: f64 = 3.1;
-const LEAN: f64 = 0.5;
-const HOLD: f64 = 0.27;
+const LEAN: f64 = 0.72;
+const HOLD: f64 = 0.32;
 /// Seconds its pieces fly when it bursts.
 const BURST: f64 = 0.75;
 
@@ -112,8 +113,7 @@ struct Piece {
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Leaf,
-    Berry,
-    Ribbon,
+    Flower,
 }
 
 fn lerp(a: W2, b: W2, u: f64) -> W2 {
@@ -122,14 +122,16 @@ fn lerp(a: W2, b: W2, u: f64) -> W2 {
 
 /// The pieces of a whole wreath, flat round the origin (y up).
 fn pieces() -> Vec<Piece> {
-    // a leaf: pointed at both ends, thick
+    // a leaf: blunt and thick, as they are cut in stone
     let leaf = [
-        [-0.34, 0.0],
-        [-0.17, -0.15],
-        [0.09, -0.165],
-        [0.35, 0.0],
-        [0.09, 0.165],
-        [-0.17, 0.15],
+        [-0.36, -0.07],
+        [-0.16, -0.2],
+        [0.14, -0.2],
+        [0.33, -0.06],
+        [0.33, 0.06],
+        [0.14, 0.2],
+        [-0.16, 0.2],
+        [-0.36, 0.07],
     ];
     let mut out = Vec::new();
     let flat = |a: f64, r: f64, turn: f64, tip: f64, y: f64| {
@@ -151,30 +153,18 @@ fn pieces() -> Vec<Piece> {
         for (turn, r, y) in [(0.62, RING + 0.12, 0.2), (-0.62, RING - 0.12, 0.17)] {
             let b = a + if turn > 0.0 { 0.0 } else { 0.5 * TAU / LEAVES as f64 };
             out.push(Piece {
-                faces: plate(&leaf, 0.2, 0.05),
+                faces: plate(&leaf, 0.27, 0.07),
                 pose: flat(b, r, turn, 0.24, y),
                 kind: Kind::Leaf,
             });
         }
     }
-    for i in 0..BERRIES {
-        let a = TAU * (i as f64 + 0.35) / BERRIES as f64 + 0.5 * PI;
+    for i in 0..FLOWERS {
+        let a = TAU * (i as f64 + 0.35) / FLOWERS as f64 + 0.5 * PI;
         out.push(Piece {
-            faces: plate(&round(0.13, 8, 0.0), 0.2, 0.06),
-            pose: flat(a, RING, 0.0, 0.0, 0.34),
-            kind: Kind::Berry,
-        });
-    }
-    // the ribbon: a knot and two tails, on the near side
-    let front = 0.5 * PI;
-    for (dx, turn, w, h) in [(-0.2, 0.42, 0.13, 0.36), (0.2, -0.42, 0.13, 0.36), (0.0, 0.0, 0.16, 0.12)] {
-        let tail = [[-w, -h], [w, -h], [w, h], [-w, h]];
-        let mut p = flat(front, RING + if h > 0.2 { 0.3 } else { 0.02 }, 0.0, 0.0, if h > 0.2 { 0.3 } else { 0.4 });
-        p.o = v3::add(p.o, v3::scale(p.x, dx));
-        out.push(Piece {
-            faces: plate(&tail, 0.1, 0.03),
-            pose: p.rolled(turn),
-            kind: Kind::Ribbon,
+            faces: plate(&round(0.3, 10, 0.0), 0.2, 0.08),
+            pose: flat(a, RING, 0.0, 0.0, 0.4),
+            kind: Kind::Flower,
         });
     }
     out
@@ -213,7 +203,7 @@ impl Run {
 
     /// When it bursts.
     fn gone(&self) -> f64 {
-        self.done.unwrap_or(self.t0 + 9.0 * self.beat)
+        self.done.unwrap_or(self.t0 + 7.5 * self.beat)
     }
 
     /// Where its shadow is at `t`, before it lands.
@@ -228,9 +218,9 @@ impl Run {
             .unwrap_or(self.from)
     }
 
-    /// Whether it lies round the enemy at `t` with the enemy caught in it: the time of its clonk, and the clap's.
-    pub fn caught(&self, t: f64) -> bool {
-        self.clonk.is_some_and(|c| c.2 == 1 && t >= c.0) && t < self.gone()
+    /// When it came down round the enemy, and where.
+    pub fn caught(&self) -> Option<(f64, W2)> {
+        self.clonk.filter(|c| c.2 == 1).map(|c| (c.0, c.1))
     }
 
     fn on_post(&self) -> bool {
@@ -346,7 +336,7 @@ impl Run {
                 col[j] = mix(col[j], INK, dark * k);
             }
             // scalloped with leaves; the edge in the enemy's colour once it has locked
-            let line = 1.0 - part(0.03, 0.075, d.abs());
+            let line = if d.abs() < LINE { 1.0 } else { 0.0 };
             let ang = dmath::atan2(q[1], q[0]);
             let dash = if locked {
                 1.0
@@ -408,11 +398,18 @@ impl Run {
                     match kind {
                         Kind::Leaf => {
                             // its rib
-                            let rib = if s.part != BEVEL && s.q[1].abs() < 0.03 { 0.26 } else { 0.0 };
-                            s.stone(v + 0.04 - rib)
+                            let rib = if s.part != BEVEL && s.q[1].abs() < 0.03 { 0.2 } else { 0.0 };
+                            s.stone(0.74 * v - rib)
                         }
-                        Kind::Berry => s.painted(foe, v + 0.15),
-                        Kind::Ribbon => s.painted(foe, v + 0.05),
+                        Kind::Flower => {
+                            // five petals round a heart
+                            let r = (s.q[0] * s.q[0] + s.q[1] * s.q[1]).sqrt();
+                            if r < 0.1 {
+                                return s.painted(foe, v + 0.1);
+                            }
+                            let gap = dmath::cos(5.0 * dmath::atan2(s.q[1], s.q[0])) < -0.72;
+                            s.stone(if gap { 0.3 } else { (v + 0.2).max(0.8) })
+                        }
                     }
                 }),
             ));

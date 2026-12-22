@@ -51,20 +51,21 @@ mod wreath {
     pub const LAND: f64 = 2.0;
     pub const BUMP_AT: [f64; 6] = [0.5, 1.0, 1.4, 1.75, 2.05, 2.3];
 }
-/// MIND THE STEP.'s rise, its shots, the last one, and how long before its beat a shot sets off,
+/// MIND THE STEP.'s rise, its shots, the last one, the enemy's landing, and how long before its beat a shot sets off,
 mod monument {
     pub const RISE: f64 = 1.0;
     pub const SHOTS: usize = 4;
-    pub const LAST: f64 = 7.0;
-    pub const RUN: f64 = 0.36;
+    pub const LAST: f64 = 6.0;
+    pub const DROP: f64 = 7.0;
+    pub const RUN: f64 = 0.25;
 }
 /// and LAST LAUGH!'s stones up, its rows, its long way across, and the slam.
 mod laugh {
     pub const RAISE: f64 = 1.0;
     pub const ROW1: f64 = 2.0;
-    pub const ROW2: f64 = 6.0;
+    pub const ROW2: f64 = 5.0;
     pub const SLAM: f64 = 8.0;
-    pub const GLISS: (f64, f64) = (4.6, 5.6);
+    pub const GLISS: (f64, f64) = (4.1, 4.9);
 }
 
 /// The stones of a row of LAST LAUGH!, and the one of the first row that makes no sound (counted from 0).
@@ -90,7 +91,7 @@ pub fn row_note(i: usize, root: i32) -> i32 {
 pub fn walk(t_tap: f64, t_hit: f64, n: usize, goal: i32) -> Vec<(f64, f64, i32)> {
     let at = |i: usize| {
         let u = i as f64 / (n + 1) as f64;
-        t_hit - (t_hit - t_tap) * dmath::pow(1.0 - u, 1.2)
+        t_hit - (t_hit - t_tap) * dmath::pow(1.0 - u, 1.0 + 0.6 / n as f64)
     };
     (1..=n)
         .map(|i| {
@@ -485,14 +486,14 @@ impl Plan<'_> {
             }
             // CLACK: it locks, and the stones shoot up, the small ones first
             "gs_lock" => {
-                self.row = Some((e.i(7).clamp(1, 6) as usize, e.f(13)));
+                self.row = Some((e.i(7).clamp(1, 8) as usize, e.f(12)));
                 let mut clack = knock(620.0, 0.018, seed);
                 add(&mut clack, &knock(410.0, 0.03, seed + 1), 0.012, 0.8);
                 self.stone("clack", t, levelled(clack), 0.3);
-                let n = e.i(7).clamp(1, 6) as usize;
+                let n = e.i(7).clamp(1, 8) as usize;
                 for j in 0..n {
                     let f = 1500.0 - 850.0 * j as f64 / n as f64;
-                    let at = t + (0.12 + 0.11 * j as f64) * beat;
+                    let at = t + (0.08 + 0.4 * j as f64 / n as f64) * beat;
                     self.stone("up", at, knock(f, 0.012, seed + 2 + j as u64), 0.12 + 0.03 * j as f64);
                 }
             }
@@ -742,7 +743,7 @@ impl Plan<'_> {
                 add(&mut tok, &synth::thud(0.2, 190.0, 80.0, seed + 1), 0.0, 0.7);
                 self.cue("tok", t, Out::Fx, Make::Stone(levelled(tok)), 0.46, 0.3 * way);
                 let tq = self.on(t);
-                let down = self.scale(self.mon + monument::LAST * beat, LOW)?;
+                let down = self.scale(self.mon + monument::DROP * beat, LOW)?;
                 let m = down.get(monument::SHOTS - i).copied().unwrap_or(down[0]);
                 let play = Play {
                     accent: 0.8,
@@ -773,17 +774,17 @@ impl Plan<'_> {
                 }
             }
             "gs_crumble" => self.stone("crumble", t, debris(0.25, 6, seed), 0.1),
-            // the blast through everything that is left
+            // through everything that is left: up to the fifth, and there it hangs
             "gs_last" => {
                 let tq = self.on(t);
-                let low = self.root(tq, LOW)?;
+                let low = self.root(tq + (monument::DROP - monument::LAST) * beat, LOW)?;
                 // it leans back: a slow slide down, all the way out
                 let lean = Play {
                     technique: Technique::SoftTongue,
-                    bend: slide(-6.0, 0.15 * beat, 1.05 * beat),
-                    ..tone(low + 12, 1.2 * beat, 0.6)
+                    bend: slide(-6.0, 0.1 * beat, 0.8 * beat),
+                    ..tone(low + 12, 0.95 * beat, 0.6)
                 };
-                self.horn("lean", tq - 1.7 * beat, lean, 0.22);
+                self.horn("lean", tq - 1.25 * beat, lean, 0.22);
                 // and comes back: the smear up lands on the beat
                 let run = monument::RUN * beat;
                 self.stone(
@@ -801,15 +802,31 @@ impl Plan<'_> {
                     }),
                     ..tone(m, run + secs, 1.0)
                 };
-                self.horn("smear", tq - run, smear(low + 12, 1.1 * beat), 0.3);
-                self.horn("smear", tq - run, smear(low + 19, 1.0 * beat), 0.16);
-                let blast = Play {
-                    accent: 1.0,
-                    ..tone(low, 1.3 * beat, 1.0)
+                self.horn("smear", tq - run, smear(low + 7, 0.25 * beat), 0.3);
+                self.horn("smear", tq - run, smear(low + 19, 0.22 * beat), 0.16);
+                self.stone("slab", t, slab(0.9, seed), 0.45);
+                self.after(t, 0.05, debris(0.6, 14, seed + 9), 0.17);
+            }
+            // it finds the floor: a slide down after it, and the blast
+            "gs_splat" => {
+                let tq = self.on(t);
+                let low = self.root(tq, LOW)?;
+                let secs = 0.4 * beat;
+                let fall = Play {
+                    technique: Technique::SoftTongue,
+                    mute: Mute::Cup,
+                    bend: slide(-14.0, 0.0, 0.95 * secs),
+                    ..tone(low + 26, secs, 0.7)
                 };
-                self.horn("blast", tq, blast, 0.4);
-                self.stone("slab", t, slab(1.6, seed), 0.75);
-                self.after(t, 0.05, debris(0.8, 16, seed + 9), 0.17);
+                self.horn("fall", tq - secs, fall, 0.2);
+                for (m, g) in [(low, 0.42), (low + 12, 0.2)] {
+                    let blast = Play {
+                        accent: 1.0,
+                        ..tone(m, 1.4 * beat, 1.0)
+                    };
+                    self.horn("blast", tq, blast, g);
+                }
+                self.stone("splat", t, slab(1.7, seed + 3), 0.8);
             }
             "gs_mbreak" => self.stone("sink", t, grind(0.35, 140.0, 900.0, seed), 0.1),
             _ => {}
@@ -891,6 +908,11 @@ impl Plan<'_> {
                     self.horn("row", at, play, if which == 1 && i + 1 == ROW { 0.3 } else { 0.26 });
                     let x = knock(820.0 - 380.0 * u, 0.016, seed + i as u64);
                     self.alone("domino", at, x, 0.07, side);
+                }
+                if which == 1 {
+                    // the arm grinds up, and then there is nothing
+                    let at = t0 + (laugh::ROW2 + 1.0) * beat;
+                    self.alone("arm", at, grind(0.8 * beat, 70.0, 520.0, seed + 77), 0.09, 0.0);
                 }
             }
             // it leans, and holds; the enemy laughs; and across it goes on one long slide
@@ -1222,7 +1244,6 @@ mod tests {
             f(1.6),
             f(1.6),
             f(2.0),
-            n(0),
             f(t),
             f(hit),
         ];
@@ -1249,7 +1270,7 @@ mod tests {
     fn a_row_walks_down_by_semitones_faster_and_faster_onto_the_chord() {
         let (h, g) = harmony();
         for bar in 2..12 {
-            for stones in [1, 3, 4] {
+            for stones in [1, 5, 6, 7] {
                 let t = (f64::from(bar) + 0.5) * g.bar;
                 let cues = plan(&row_of(t, 1.0, stones, 1));
                 let walk = notes(&cues, "walk");
@@ -1302,8 +1323,8 @@ mod tests {
             event(t, "gs_laugh", &[f(t), f(b), n(5), f(0.0), f(0.0)]),
             event(t + 2.0 * b, "gs_row", &[n(1)]),
             event(t + 4.0 * b, "gs_rock", &[n(1)]),
-            event(t + 6.0 * b, "gs_row", &[n(2)]),
-            event(t + 7.5 * b, "gs_nod", &[f(0.0), f(0.0)]),
+            event(t + 5.0 * b, "gs_row", &[n(2)]),
+            event(t + 7.25 * b, "gs_nod", &[f(0.0), f(0.0)]),
             event(t + 8.0 * b, "gs_slam", &[f(0.0), f(0.0), n(2)]),
         ]
     }
@@ -1382,7 +1403,7 @@ mod tests {
                     f(t + 1.5 * b),
                     f(t + 2.0 * b),
                     f(t + 5.0 * b),
-                    f(t + 9.0 * b),
+                    f(t + 7.5 * b),
                     f(0.0),
                     f(0.0),
                 ],
@@ -1394,7 +1415,7 @@ mod tests {
             events.push(event(t + (2.0 + at) * b, "gs_bump", &[n(i as i64), f(0.0), f(0.0)]));
         }
         events.push(event(t + 5.0 * b, "gs_clap", &[f(0.0), f(0.0), n(1)]));
-        events.push(event(t + 9.0 * b, "gs_wdone", &[]));
+        events.push(event(t + 7.5 * b, "gs_wdone", &[]));
         let cues = plan(&events);
         // three voices, and they come to rest on the chord
         let amen = notes(&cues, "amen");
@@ -1425,8 +1446,8 @@ mod tests {
             "gs_mon",
             &[n(0), n(5), f(t), f(b), f(0.0), f(0.0), f(0.0), f(0.0), f(1.0)],
         )];
-        for i in 0..4u32 {
-            let at = t + (2.0 + f64::from(i)) * b;
+        for (i, beat) in (0..4u32).zip([2.0, 3.0, 4.0, 4.5]) {
+            let at = t + beat * b;
             let dir = if i % 2 == 0 { -1.0 } else { 1.0 };
             events.push(event(
                 at,
@@ -1435,9 +1456,14 @@ mod tests {
             ));
         }
         events.push(event(
-            t + 7.0 * b,
+            t + 6.0 * b,
             "gs_last",
-            &[f(0.0), f(0.0), f(1.0), f(0.0), n(1), n(1)],
+            &[f(0.0), f(0.0), f(1.0), f(0.0), n(1)],
+        ));
+        events.push(event(
+            t + 7.0 * b,
+            "gs_splat",
+            &[f(0.0), f(0.0), f(1.0), f(0.0), n(1)],
         ));
         let cues = plan(&events);
         let rise = notes(&cues, "rise");
@@ -1447,7 +1473,7 @@ mod tests {
         assert_eq!(steps.len(), 4);
         assert!(steps.windows(2).all(|w| w[1].1 < w[0].1), "{steps:?}");
         let blast = notes(&cues, "blast");
-        assert!(blast[0].1 < steps[3].1);
+        assert!(blast[0].1 < steps[3].1 && (blast[0].0 - (t + 7.0 * b)).abs() < 1e-9);
         assert_eq!(
             blast[0].1.rem_euclid(12),
             h.chord_pcs(h.chord_at(blast[0].0)).unwrap()[0]
@@ -1458,7 +1484,7 @@ mod tests {
                 panic!("a smear is a note")
             };
             let s = p.scoop.expect("it slides up");
-            assert!(s.cents < 0.0 && (c.t + s.at + s.over - (t + 7.0 * b)).abs() < 0.01);
+            assert!(s.cents < 0.0 && (c.t + s.at + s.over - (t + 6.0 * b)).abs() < 0.01);
         }
         // broken off as it rises, the run stops there
         let cut = t + 1.3 * b;

@@ -20,7 +20,7 @@ use super::finale::End;
 use super::laugh::{self, GROUND};
 use super::monument;
 use super::portrait::Portrait;
-use super::row::{self, Row, Stone};
+use super::row::{self, Door, Row, Stone};
 use super::skyline::Skyline;
 use super::stone::{self, Block, DARK, LIT, MID, W2, mix, part, ramp, veins};
 use super::vfx;
@@ -31,7 +31,7 @@ use super::wreath;
 const REST: f64 = 0.9;
 
 /// Its own instrument on its own gravestone: its dark shade, so that it reads on the marble.
-const BURIED: V3 = [104.0, 150.0, 146.0];
+const BURIED: V3 = [44.0, 70.0, 86.0];
 /// The low special's name.
 const LAST_LAUGH: &str = "LAST LAUGH!";
 
@@ -42,6 +42,8 @@ pub struct BassTromboneLook {
     k: usize,
     /// Its rows of gravestones.
     rows: Vec<Row>,
+    /// The slabs that shot up at its door.
+    doors: Vec<Door>,
     /// Its wreaths.
     wreaths: Vec<wreath::Run>,
     /// Its monuments, and the drums that were shot out of them.
@@ -107,10 +109,9 @@ impl BassTromboneLook {
     /// How much of it is marble at `t`, 0 to 1.
     fn marble(&self, t: f64) -> f64 {
         let rows = self.now(t).map(|r| r.marble(t));
-        let towers = self.towers.iter().map(|r| r.marble(t));
         let laughs = self.laughs.iter().map(|r| r.marble(t));
         let last = self.end.iter().map(|e| e.marble(t));
-        rows.chain(towers).chain(laughs).chain(last).fold(0.0, f64::max)
+        rows.chain(laughs).chain(last).fold(0.0, f64::max)
     }
 
     /// How much of the enemy is marble at `t`.
@@ -154,6 +155,9 @@ impl Look for BassTromboneLook {
         let mine = p.rec.events.iter().filter(|e| e.kind.starts_with("gs_") && e.who() == Some(k));
         for e in mine {
             row::read(&mut self.rows, e, beat);
+            if e.kind == "gs_door" {
+                self.doors.push(Door::read(e));
+            }
             wreath::read(&mut self.wreaths, e);
             monument::read(&mut self.towers, &mut self.drums, e);
             self.skyline.read(e);
@@ -163,6 +167,12 @@ impl Look for BassTromboneLook {
             }
         }
         self.end = Some(End::of(p, k));
+        // the hand was the last hit: the giant stays until the victory's takes over
+        if let (Some(r), Some(end)) = (self.laughs.last_mut(), &mut self.end) {
+            if p.win == k && r.slammed().is_some_and(|s| s.0 >= p.t_ko - 0.05) {
+                r.stay = end.stays();
+            }
+        }
         for r in &mut self.rows {
             r.slide(p, k);
         }
@@ -213,6 +223,9 @@ impl Look for BassTromboneLook {
             let u = part(at - 0.1, at, t) * (1.0 - part(at, at + 0.16, t));
             st.p = [st.p[0] + 0.16 * u * way[0], st.p[1] + 0.16 * u * way[1]];
         }
+        // and hops to it as the stones come up
+        let hop = self.now(t).map(|r| r.hop(t)).fold(0.0, f64::max);
+        st.lift = st.lift.max(hop);
     }
 
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
@@ -222,12 +235,15 @@ impl Look for BassTromboneLook {
         match e.kind.as_str() {
             "gs_fall" if e.i(9) != 0 => Some(0.7),
             "gs_fall" => Some(0.3),
+            "gs_door" => Some(0.35),
+            "gs_small" => Some(0.25),
             "gs_clonk" if e.i(5) != 0 => Some(0.45),
             "gs_bump" => Some(0.12),
             "gs_clap" => Some(0.8),
             "gs_mon" => Some(0.15),
             "gs_shot" => Some(0.4),
-            "gs_last" => Some(1.0),
+            "gs_last" => Some(0.6),
+            "gs_splat" => Some(1.0),
             "gs_rock" => Some(0.8),
             "gs_slam" => Some(1.6),
             _ => None,
@@ -251,6 +267,14 @@ impl Look for BassTromboneLook {
                         fx.pa.emit(p.fx_clock(t), to_world(at[0], at[1], 0.05), "chips", &up);
                     }
                 }
+            }
+            "gs_door" => {
+                let up = Emit {
+                    n: Some(8),
+                    col: stone(),
+                    ..Emit::default()
+                };
+                fx.pa.emit(p.fx_clock(e.t), to_world(e.f(3), e.f(4), 0.1), "chips", &up);
             }
             "gs_fall" => {
                 let (foot, way) = ([e.f(3), e.f(4)], [e.f(5), e.f(6)]);
@@ -349,6 +373,7 @@ impl Look for BassTromboneLook {
         let mut out: Vec<Vec<(f64, f64)>> = self
             .now(t)
             .flat_map(|r| r.stones(t, end))
+            .chain(self.doors.iter().filter_map(|d| d.stone(t, end)))
             .filter(|s| s.flat < 0.97)
             .map(|s| s.solid(None).shadow(spot))
             .collect();
@@ -402,7 +427,7 @@ impl Look for BassTromboneLook {
             let k = r.flare(f.t);
             if k > 0.0 {
                 for s in f.cam.wp(&r.giant(f.t, self.foe_at(p, f.t), end).eye_spots()) {
-                    fr.glow(s.0, s.1, 15.0, self.foe(p), 0.9 * k);
+                    fr.glow(s.0, s.1, 9.0, self.foe(p), 0.6 * k);
                 }
             }
         }
@@ -441,6 +466,9 @@ impl Look for BassTromboneLook {
             }
         }
         let end = self.t_end(p);
+        for s in self.doors.iter().filter_map(|d| d.stone(f.t, end)) {
+            out.push((s.depth(f.cam), Box::new(Item::Stone(s, false))));
+        }
         for (i, r) in self.towers.iter().enumerate().filter(|(_, r)| r.shows(f.t, end)) {
             out.push((r.depth(f.cam, f.t), Box::new(Item::Tower(i))));
         }
@@ -521,7 +549,7 @@ impl Look for BassTromboneLook {
             let u = f.t - t;
             if t >= p.t_ko - 0.05 && (0.0..1.5).contains(&u) {
                 let pop = 4.0 * (1.0 - part(0.0, 0.12, u));
-                say(arr, LAST_LAUGH, (180.0, 186.0 - pop), 3, LIT, 1.0 - part(1.25, 1.5, u));
+                say(arr, LAST_LAUGH, (180.0, 392.0 - pop), 3, LIT, 1.0 - part(1.25, 1.5, u));
             }
         }
         if let Some(u) = self.laughs.iter().find_map(|r| r.laughs(f.t)) {
@@ -536,6 +564,19 @@ impl Look for BassTromboneLook {
         }
         if let Some(end) = &self.end {
             end.words(arr, f.cam, f.t);
+        }
+        for (t, at) in self.wreaths.iter().filter_map(wreath::Run::caught) {
+            let u = f.t - t;
+            if (0.0..1.3).contains(&u) {
+                let s = vfx::at(f.cam, at[0] + 1.35, at[1] + 1.35, 0.0).s;
+                let s = (s.0, s.1 - 4.0 * part(0.0, 0.2, u));
+                say(arr, "SO SORRY.", s, 1, LIT, 1.0 - part(1.1, 1.3, u));
+            }
+        }
+        for d in self.doors.iter().filter(|d| (0.0..0.8).contains(&(f.t - d.t))) {
+            let (u, (at, h)) = (f.t - d.t, d.at());
+            let s = vfx::at(f.cam, at[0], at[1], h + 0.35 + 0.2 * part(0.0, 0.15, u)).s;
+            say(arr, "NOT YET.", s, 1, LIT, 1.0 - part(0.6, 0.8, u));
         }
         for &(t, at) in self.pardons.iter().filter(|x| (0.0..0.9).contains(&(f.t - x.0))) {
             let u = f.t - t;

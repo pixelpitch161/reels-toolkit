@@ -4,17 +4,16 @@
 
 use bf_core::dmath;
 use bf_picture::camera::{Cam, V3};
-use bf_picture::font;
 use bf_picture::img::Img;
 use bf_picture::look::CanvasCtx;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
 
-use super::laugh::Giant;
+use super::laugh::{Giant, PROUD};
 use super::row::{self, Grave, Stone};
 use super::stone::{LIT, Pose, W2, part, spring, ss};
 use super::vfx;
-use super::words::say;
+use super::words::{carve, lines, say};
 
 /// Toward the camera, on the floor.
 const NEAR: W2 = [std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2];
@@ -24,6 +23,8 @@ const HOP: f64 = 0.34;
 const GONE: f64 = 0.52;
 const UP: f64 = 0.46;
 const LID: f64 = 0.95;
+/// How far to its side the big gravestone stands.
+const ASIDE: f64 = 2.08;
 /// Seconds the stones need to go before the balls glide home.
 const AWAY: f64 = 0.55;
 
@@ -38,19 +39,22 @@ pub struct End {
     solo: f64,
     out: f64,
     beat: f64,
-    name: String,
+    /// The enemy's name, in the lines that fit the stone.
+    name: Vec<String>,
+    /// Whether the giant is still up from LAST LAUGH!.
+    stayed: bool,
 }
 
 impl End {
     pub fn of(p: &PictureCtx, k: usize) -> End {
         let g = &p.show.grid;
         let from = p.run.p(p.sim_i(p.t_ko), p.lose);
-        // room for a gravestone on every side, the text under it, and the winner in the middle
+        // room for a gravestone on every side; the big one stands to the left or the right, as the winner is in the middle
         let mut at = from.map(|c| c.clamp(-1.75, 1.75));
-        let r = at[0].hypot(at[1]);
-        if p.win == k && r < 1.7 {
-            let way = if r > 0.2 { at.map(|c| c / r) } else { [-NEAR[0], NEAR[1]] };
-            at = way.map(|c| 1.7 * c);
+        if p.win == k {
+            let (u, d) = (from[0] * NEAR[0] - from[1] * NEAR[1], from[0] * NEAR[0] + from[1] * NEAR[1]);
+            let (u, d) = (if u < 0.0 { -ASIDE } else { ASIDE }, d.clamp(0.1, 0.8));
+            at = [(u + d) * NEAR[0], (d - u) * NEAR[1]];
         }
         End {
             won: p.win == k,
@@ -60,8 +64,16 @@ impl End {
             solo: p.t_solo,
             out: g.t_glide - AWAY,
             beat: g.beat,
-            name: bf_core::roster::shown_name(&p.cfg[p.lose].name).to_string(),
+            name: lines(bf_core::roster::shown_name(&p.cfg[p.lose].name), 1, 82.0),
+            stayed: false,
         }
+    }
+
+    /// The giant of LAST LAUGH! is still up: when the victory's takes over from it, if there is time for one.
+    pub fn stays(&mut self) -> Option<f64> {
+        let at = self.solo + 0.4;
+        self.stayed = self.giant(at).is_some();
+        self.stayed.then_some(at)
     }
 
     /// Whether anything of it shows at `t`.
@@ -75,7 +87,7 @@ impl End {
             return None;
         }
         let gone = part(self.out, self.out + 0.38, t);
-        let (w, h, th) = if self.won { (2.1, 2.35, 0.45) } else { (1.75, 2.0, 0.4) };
+        let (w, h, th) = if self.won { (2.75, 3.0, 0.5) } else { (1.75, 2.0, 0.4) };
         let base = Stone {
             pose: Pose::upright(self.at, 0.0, NEAR),
             w,
@@ -193,13 +205,14 @@ impl End {
         let b = (t - self.solo - 0.4) / self.beat;
         let last = (self.out - self.solo - 0.4) / self.beat;
         let down = part(last - 1.4, last, b);
-        let up = ss(0.0, 1.4, b) * (1.0 - down * down);
+        let up = (if self.stayed { 1.0 } else { ss(0.0, 1.4, b) }) * (1.0 - down * down);
+        let was = if self.stayed { 1.0 - ss(0.0, 1.0, b) } else { 0.0 };
         let nod = ss(2.2, 3.0, b) * (1.0 - ss(4.4, 5.4, b));
         let mut g = Giant {
             up,
-            lean: 0.1 * nod,
-            bow: 0.06 + 0.62 * nod,
-            eyes: part(1.2, 1.8, b) * (1.0 - 0.75 * nod) * (1.0 - down),
+            lean: 0.1 * nod + 0.09 * was,
+            bow: PROUD + 0.95 * nod,
+            eyes: part(1.2, 1.8, b).max(was) * (1.0 - down),
             look: 0.5 * (self.at[0] - self.at[1]).clamp(-1.0, 1.0),
             hand: [0.0; 3],
             flat: 0.0,
@@ -219,23 +232,31 @@ impl End {
             if u < 0.05 {
                 return;
             }
-            let near = |up: f64, d: f64| vfx::at(cam, self.at[0] + d * NEAR[0], self.at[1] + d * NEAR[1], up).s;
-            say(arr, "HERE LIES", near(1.76, -0.42), 1, LIT, a * part(0.05, 0.12, u));
-            let s = near(0.0, 0.62);
-            // typed out, a letter at a time
-            let n = ((u - 0.25) / 0.045).max(0.0) as usize;
-            let shown: String = self.name.chars().take(n).collect();
-            if !shown.is_empty() {
-                let full = f64::from(font::text_mask(&self.name, 1).w as u32);
-                let now = f64::from(font::text_mask(&shown, 1).w as u32);
-                say(arr, &shown, (s.0 - 0.5 * (full - now), s.1), 1, LIT, a);
+            let Some(st) = self.stone(t) else { return };
+            // on its face, from the top down: the words, its picture, its name a letter at a time
+            let on = |v: f64| {
+                let c = cam.wp(&[st.pose.world([0.0, v * st.h, -st.th])])[0];
+                (c.0, c.1)
+            };
+            let k = a * part(0.05, 0.12, u);
+            carve(arr, "HERE", on(0.85), 2, k);
+            carve(arr, "LIES", on(0.68), 2, k);
+            let foot = on(0.13);
+            let mut left = ((u - 0.25) / 0.045).max(0.0) as usize;
+            let first = foot.1 - 5.0 * (self.name.len() as f64 - 1.0);
+            for (i, line) in self.name.iter().enumerate() {
+                let n = left.min(line.chars().count());
+                left -= n;
+                // (the letters keep their places while the rest of them are typed)
+                let shown: String = line.chars().enumerate().map(|(j, c)| if j < n { c } else { ' ' }).collect();
+                carve(arr, &shown, (foot.0, first + 10.0 * i as f64), 1, a);
             }
             return;
         }
-        let u = t - self.t - LID - 0.12;
+        let u = t - self.t - LID - 0.34;
         if u >= 0.0 {
             let s = vfx::at(cam, self.at[0], self.at[1], 1.0 + 0.2 * part(0.0, 0.2, u)).s;
-            say(arr, "MINE.", (s.0, s.1 - 27.0), 2, LIT, a);
+            say(arr, "MINE.", (s.0, s.1 - 34.0), 2, LIT, a);
         }
     }
 }

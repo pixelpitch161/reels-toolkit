@@ -1,7 +1,8 @@
 //! MIND THE STEP. (`bf_sim::brain::btrombone::monument`) in the picture: an eight-sided plot opens under the enemy, stone
 //! drums shoot up and carry it, turned to marble, into the air, a statue of itself on its own monument. The ball shoots
-//! the bottom drum out from under it, again and again, and every time the tower drops a floor. The drums that were shot
-//! out slide about the ring, come back off the ropes, and crumble.
+//! the bottom drum out from under it, again and again, and every time the tower drops a floor. The last one goes through all
+//! that is left: the enemy is blown up a little way, hangs there over nothing, and drops. The drums that were shot out
+//! slide about the ring, come back off the ropes, and crumble.
 //!
 //! Heights are only here (the engine's fight is flat): [`Run::height`] lifts the enemy.
 
@@ -11,13 +12,15 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::look::CanvasCtx;
 use bf_picture::scene::{self, R_BALL};
 
+use super::row::{self, EDGE, LINE};
 use super::stone::{self, BEVEL, Block, CARVED, FLAT, INK, Pose, SIDE, Solid, Spot, W2, drum, mix, part, spring, ss};
 use super::wreath::rubble;
 
 // ------------------------------------------------------------------ the engine's numbers (keep in step)
 
 const RISE: f64 = 1.0;
-const LAST: f64 = 7.0;
+const LAST: f64 = 6.0;
+const DROP: f64 = 7.0;
 const DRUM_R: f64 = 0.72;
 const FRICTION: f64 = 1.3;
 
@@ -30,6 +33,10 @@ const G: f64 = 17.0;
 /// Seconds a broken drum's pieces fly, and a tower that is let go takes to sink.
 const BURST: f64 = 0.7;
 const SINK: f64 = 0.4;
+/// How far up the last shot blows the enemy, and the shares of the time to its landing that it goes up and hangs.
+const BLOWN: f64 = 1.35;
+const UP: f64 = 0.24;
+const HANG: f64 = 0.68;
 /// Across the screen, left to right, on the floor.
 const U: W2 = [std::f64::consts::FRAC_1_SQRT_2, -std::f64::consts::FRAC_1_SQRT_2];
 
@@ -45,6 +52,8 @@ pub struct Run {
     shots: Vec<(f64, f64, usize)>,
     /// The last: when, which way, how many drums burst.
     last: Option<(f64, W2, usize)>,
+    /// When the enemy came down.
+    splat: Option<f64>,
     /// It was let go.
     broke: Option<f64>,
 }
@@ -70,6 +79,7 @@ pub fn read(runs: &mut Vec<Run>, loose: &mut Vec<Loose>, e: &Event) {
             at: [e.f(9), e.f(10)],
             shots: Vec::new(),
             last: None,
+            splat: None,
             broke: None,
         }),
         "gs_shot" => {
@@ -80,6 +90,11 @@ pub fn read(runs: &mut Vec<Run>, loose: &mut Vec<Loose>, e: &Event) {
         "gs_last" => {
             if let Some(r) = runs.last_mut() {
                 r.last = Some((t, [e.f(5), e.f(6)], e.i(7).max(0) as usize));
+            }
+        }
+        "gs_splat" => {
+            if let Some(r) = runs.last_mut() {
+                r.splat = Some(t);
             }
         }
         "gs_mbreak" => {
@@ -119,7 +134,7 @@ impl Run {
     /// When nothing of it is left.
     fn over(&self, t_end: f64) -> f64 {
         self.last
-            .map(|l| l.0 + BURST)
+            .map(|l| l.0 + BURST.max((DROP - LAST) * self.beat))
             .or(self.broke.map(|b| b + SINK))
             .unwrap_or(t_end + SINK)
     }
@@ -133,16 +148,10 @@ impl Run {
         t >= self.t0 && self.last.is_none_or(|l| t < l.0) && self.broke.is_none_or(|b| t < b)
     }
 
-    /// How much of the enemy is marble at `t`.
+    /// How much of the enemy is marble at `t`: it is itself again as the tower goes.
     pub fn statue(&self, t: f64) -> f64 {
         let end = self.last.map(|l| l.0).or(self.broke).unwrap_or(f64::MAX);
         part(self.t0, self.t0 + 0.6 * self.beat, t) * (1.0 - part(end, end + 0.12, t))
-    }
-
-    /// How much of the fighter itself is marble: all of it while it shoots.
-    pub fn marble(&self, t: f64) -> f64 {
-        let end = self.last.map(|l| l.0).or(self.broke).unwrap_or(f64::MAX);
-        part(self.t0 + 0.9 * self.beat, self.t0 + 1.2 * self.beat, t) * (1.0 - part(end + 0.2, end + 0.4, t))
     }
 
     /// How many drums stand at `t`, and how high the lowest one's foot is.
@@ -192,20 +201,39 @@ impl Run {
             let (n, y) = self.stack(t);
             return Some(((n as f64 * h + y).max(0.0), self.sway(t, n as f64)));
         }
-        let (t1, n, up) = match (self.last, self.broke) {
-            (Some((t1, _, n)), _) => (t1, n, 3.4),
-            (_, Some(t1)) => (t1, self.stack(t1).0, 0.5),
-            _ => return None,
-        };
+        if let (Some((t1, _, n)), None) = (self.last, self.broke) {
+            // up with the blast, a moment over nothing, and down onto the floor on its beat
+            let end = self.splat.unwrap_or(t1 + (DROP - LAST) * self.beat);
+            let u = (t - t1) / (end - t1).max(0.05);
+            let (from, top) = (n as f64 * h, n as f64 * h + BLOWN);
+            let y = if u < UP {
+                let v = 1.0 - u / UP;
+                top - (top - from) * v * v
+            } else if u < 1.0 {
+                let v = part(HANG, 1.0, u);
+                top * (1.0 - v * v)
+            } else {
+                // one bounce
+                let v = (t - end) / 0.2;
+                1.0 * v * (1.0 - v)
+            };
+            let shiver = if (UP..HANG).contains(&u) { 0.03 * dmath::sin(70.0 * t) } else { 0.0 };
+            return (y > 0.0).then_some((y, shiver));
+        }
+        let t1 = self.broke?;
         let s = t - t1;
-        let y = n as f64 * h + up * s - 0.5 * G * s * s;
+        let y = self.stack(t1).0 as f64 * h + 0.5 * s - 0.5 * G * s * s;
         (s >= 0.0 && y > 0.0 && s < 1.0).then_some((y, 0.0))
     }
 
     /// The plot under it, eight-sided, in the enemy's colour, painted onto the lit canvas.
     pub fn paint(&self, col: &mut [V3], c: &CanvasCtx<'_>, foe: V3, t_end: f64) {
         let t = c.t;
-        let end = self.last.map(|l| l.0 + 0.5).or(self.broke).unwrap_or(t_end);
+        let end = self
+            .last
+            .map(|l| l.0 + (DROP - LAST) * self.beat + 0.5)
+            .or(self.broke)
+            .unwrap_or(t_end);
         if t < self.t0 || t > end + 0.35 {
             return;
         }
@@ -226,7 +254,7 @@ impl Run {
                 continue;
             }
             let d = side(q);
-            if d > 0.3 {
+            if d > 0.12 {
                 continue;
             }
             if d < 0.0 {
@@ -239,9 +267,15 @@ impl Run {
                 };
                 col[j] = mix(col[j], inside, 0.92 * k);
             }
-            let line = 1.0 - part(0.045, 0.085, d.abs());
-            let halo = 0.3 * (1.0 - part(0.0, 0.3, d.abs()));
-            col[j] = mix(col[j], foe, line.max(halo) * k);
+            if d.abs() < LINE {
+                col[j] = mix(col[j], foe, k);
+            } else if d.abs() < LINE + EDGE {
+                col[j] = mix(col[j], INK, 0.7 * k);
+            }
+        }
+        // the floor breaks where it comes down
+        if let Some(ts) = self.splat.filter(|&s| t >= s) {
+            row::cracks(col, c, at, &side, 0.9 * part(ts, ts + 0.06, t), 0.8 * k, (self.t0 * 977.0) as u64);
         }
     }
 
@@ -293,13 +327,9 @@ impl Run {
         if self.broke.is_none_or(|b| b > up) && !self.shots.is_empty() {
             out.push((up, self.at, 1.0));
         }
-        out.extend(self.last.map(|l| (l.0, self.at, 1.4)));
+        out.extend(self.last.map(|l| (l.0, self.at, 1.2)));
+        out.extend(self.splat.map(|t| (t, self.at, 1.7)));
         out
-    }
-
-    /// When the last shot comes, whether or not it did.
-    pub fn t_last(&self) -> f64 {
-        self.last.map_or(self.t0 + LAST * self.beat, |l| l.0)
     }
 }
 

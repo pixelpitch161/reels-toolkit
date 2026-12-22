@@ -53,7 +53,7 @@ pub fn sound(k: usize, ff: &FightFile) -> Option<Box<dyn Sound>> {
     Some(Box::new(BassTromboneSound::new(k)))
 }
 
-/// Its model (`data/models/BASS TROMBONE.json`), compiled in.
+/// Its model (`data/models/BASS TROMBONE.json`, made from photos: `reference/models/bass_trombone/NOTES.md`), compiled in.
 pub const MESH: Option<&str> = Some(include_str!("../../../data/models/BASS TROMBONE.json"));
 
 /// Its music does not feed its fight.

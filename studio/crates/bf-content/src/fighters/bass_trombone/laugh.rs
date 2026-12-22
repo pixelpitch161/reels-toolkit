@@ -1,7 +1,7 @@
 //! LAST LAUGH! (`bf_sim::brain::btrombone::laugh`) in the picture: the Stone Guest. A giant of marble grinds up behind the
-//! TOP corner: a hood like a gravestone, a face that is a trombone's bell with two valves for eyes, and an arm that runs
-//! out like a trombone's slide. The first row of dominoes rocks it, and it holds; the second wakes it. Its eyes light in
-//! the enemy's colour, it nods, and its hand comes down.
+//! TOP corner: a pointed hood with nothing in it but the dark, its edge flared like a trombone's bell, and an arm that runs
+//! out like a trombone's slide. The first row of dominoes rocks it, and it holds; the second wakes it. Two slits open in
+//! the dark in the enemy's colour, its hand goes up and hangs over the enemy, it nods, and the hand comes down.
 //!
 //! Its body is painted on the floor's picture, behind the far ropes; its arm and hand are a painter's item over them.
 //! [`Giant`] is how it holds itself at a moment, so that the end of a won fight can use it too.
@@ -10,21 +10,21 @@ use bf_core::dmath::{self, PI};
 use bf_core::event::Event;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::look::CanvasCtx;
-use bf_picture::ring::PictureCtx;
 use bf_picture::scene;
 
+use super::row::LINE;
 use super::stone::{
-    self, BEVEL, Block, CARVED, FLAT, INK, Pose, Solid, Spot, W2, block, drum, funnel, grave, mix, part, plate, spring,
+    self, BEVEL, Block, CARVED, FLAT, INK, Pose, Solid, Spot, W2, block, drum, grave, mix, part, plate, spring,
     ss, v3,
 };
 
 // ------------------------------------------------------------------ the engine's numbers (keep in step)
 
 const ROCK: f64 = 4.0;
-const ROW2_END: f64 = 6.9;
-const NOD: f64 = 7.5;
+const ROW2_END: f64 = 5.9;
+const NOD: f64 = 7.25;
 const SLAM: f64 = 8.0;
-const END: f64 = 10.0;
+const END: f64 = 10.5;
 
 // ------------------------------------------------------------------ the picture's
 
@@ -38,8 +38,15 @@ const DEEP: f64 = 5.4;
 const SHOULDER: V3 = [1.62, 2.35, 0.75];
 const REST: V3 = [2.35, 1.35, 1.3];
 /// Beats after the slam that it holds, and that its arm takes to come home.
-const HELD: f64 = 1.0;
+const HELD: f64 = 1.6;
 const HOME: f64 = 0.8;
+/// Beats at which its hand is up beside its head, and over the enemy; how high it hangs there; the seconds it falls.
+const RAISED: f64 = 6.5;
+const OVER: f64 = 7.0;
+const HANG: f64 = 3.3;
+const FALL: f64 = 0.11;
+/// How far its head is thrown back, so that we look into its hood.
+pub const PROUD: f64 = -0.38;
 
 /// One LAST LAUGH!.
 #[derive(Clone, Debug)]
@@ -49,6 +56,8 @@ pub struct Run {
     rock: Option<f64>,
     nod: Option<(f64, W2)>,
     slam: Option<(f64, W2, i64)>,
+    /// When the victory's giant takes over from this one, if the hand was the last hit.
+    pub stay: Option<f64>,
 }
 
 /// Reads one event into the runs (there is one at most).
@@ -60,6 +69,7 @@ pub fn read(runs: &mut Vec<Run>, e: &Event) {
             rock: None,
             nod: None,
             slam: None,
+            stay: None,
         });
         return;
     }
@@ -144,45 +154,34 @@ impl Giant {
             z: v3::sub(v3::scale(neck.z, c), v3::scale(neck.y, s)),
             ..neck
         };
-        // the hood
-        out.add(Solid::new(
-            plate(&grave(2.75, 2.55, 1.0), 0.9, 0.2),
-            head.moved([0.0, -0.35, 0.1]),
-            folds(803, 2.75, 0.05),
-        ));
-        // the bell: a funnel out of the hood, opening toward us, a little up
-        let bell = Pose {
-            o: head.world([0.0, 0.92, 0.0]),
-            x: head.x,
-            y: head.z,
-            z: v3::scale(head.y, -1.0),
-        };
-        let (r0, r1, long) = (0.62, 1.16, 0.62);
+        // the hood: a pointed arch, and in it the dark, inside an edge that flares like a bell
         let (eyes, gaze) = (self.eyes, self.look);
         out.add(Solid::new(
-            funnel(r0, r1, long, 20, 0.06),
-            bell,
+            plate(&arch(HOOD), 1.0, 0.22),
+            head.moved([0.0, -0.45, 0.1]),
             Box::new(move |s: &Spot| {
-                let v = s.bright(805);
+                let v = s.bright(803);
                 if s.part != FLAT {
-                    return s.stone(if s.part == BEVEL { v + 0.1 } else { v });
+                    return s.stone(v);
                 }
-                // into its mouth: the rim, rings going down, the dark, and the two valves
-                let (x, y) = (s.q[0], -s.q[2]);
-                let r = (x * x + y * y).sqrt() / r1;
-                if r > 0.86 {
-                    return s.stone(v + 0.22);
+                let (x, y) = (s.q[0], s.q[1] - FACE);
+                let d = in_arch(x, y);
+                if d < 0.0 {
+                    return s.stone(v + 0.05);
+                }
+                if d < 0.17 {
+                    // the flared edge, lit where it turns up
+                    return s.stone(if d < 0.05 { 0.98 } else { v + 0.12 });
+                }
+                if d < 0.25 {
+                    return s.stone(0.3);
                 }
                 for side in [-1.0, 1.0] {
-                    let (ex, ey) = (x - side * 0.43 - 0.05 * gaze, y - 0.1);
-                    let d = (ex * ex + ey * ey).sqrt();
-                    if d < 0.33 {
-                        return eye(s, ex, ey, d, eyes, foe, v);
+                    if slit(x - 0.06 * gaze, y, side, eyes) {
+                        return mix(foe, [255.0; 3], 0.3);
                     }
                 }
-                let ring = 0.5 + 0.5 * dmath::cos(26.0 * r);
-                let deep = 0.34 * dmath::pow(r, 2.2) + 0.07 * ring * r;
-                mix(s.stone((0.06 + deep).min(0.5)), foe, 0.12 * eyes * (1.0 - r))
+                INK.map(|c| 0.5 * c)
             }),
         ));
         out
@@ -195,9 +194,8 @@ impl Giant {
         let y = v3::add(v3::scale(p.y, c), v3::scale(p.z, s));
         let z = v3::sub(v3::scale(p.z, c), v3::scale(p.y, s));
         [-1.0, 1.0].map(|side: f64| {
-            let x = side * 0.43 + 0.05 * self.look;
-            let o = v3::add(p.o, v3::add(v3::scale(y, 1.02), v3::scale(z, 0.64)));
-            v3::add(o, v3::scale(p.x, x))
+            let o = v3::add(p.o, v3::add(v3::scale(y, FACE + EYE.1 - 0.45), v3::scale(z, 0.12)));
+            v3::add(o, v3::scale(p.x, side * EYE.0 + 0.06 * self.look))
         })
     }
 
@@ -292,19 +290,40 @@ impl Giant {
     }
 }
 
-/// One of its eyes, a trombone's valve: a round cap, four spokes, and the light in the middle.
-fn eye(s: &Spot, x: f64, y: f64, d: f64, lit: f64, foe: V3, v: f64) -> V3 {
-    if d > 0.25 {
-        return s.stone(v + 0.12);
-    }
-    let core = 0.13 + 0.05 * lit;
-    if d < core {
-        let glow = mix(foe, [255.0; 3], 0.55 * (1.0 - d / core));
-        return mix(s.stone(0.3), glow, lit);
-    }
-    let spoke = x.abs() < 0.032 || y.abs() < 0.032;
-    let base = s.stone(if spoke { v - 0.05 } else { 0.16 });
-    mix(base, foe, 0.55 * lit * (1.0 - (d - core) / (0.25 - core)).max(0.0))
+/// The hood: half its width at the foot, and how tall it is; the foot of the opening in it; half how wide and how tall
+/// that is; an eye's place in it, to its side and up.
+const HOOD: (f64, f64) = (1.55, 3.35);
+const FACE: f64 = 0.42;
+const DARK: (f64, f64) = (1.12, 2.25);
+const EYE: (f64, f64) = (0.42, 0.92);
+
+/// A pointed arch's outline, counter-clockwise: `w.0` half as wide and `w.1` tall.
+fn arch(w: (f64, f64)) -> Vec<W2> {
+    const N: usize = 7;
+    let side = |i: usize| {
+        let u = i as f64 / N as f64;
+        // straight up a little, then in to the point
+        [w.0 * dmath::cos(0.5 * PI * u * u * (1.6 - 0.6 * u)), w.1 * (0.2 + 0.8 * u)]
+    };
+    let mut out = vec![[-0.86 * w.0, 0.0], [0.86 * w.0, 0.0]];
+    out.extend((0..=N).map(side));
+    out.extend((0..N).rev().map(|i| [-side(i)[0], side(i)[1]]));
+    out
+}
+
+/// How far inside the hood's opening a point of its front is (below zero outside).
+fn in_arch(x: f64, y: f64) -> f64 {
+    let u = ((y / DARK.1 - 0.2) / 0.8).clamp(0.0, 1.0);
+    let half = DARK.0 * dmath::cos(0.5 * PI * u * u * (1.6 - 0.6 * u));
+    (half - x.abs()).min(y).min(0.55 * (DARK.1 - y))
+}
+
+/// Whether a point of its face is in the eye to the side `side`, open by `lit`: a slit, its inner end lower.
+fn slit(x: f64, y: f64, side: f64, lit: f64) -> bool {
+    let (ex, ey) = (side * x - EYE.0, y - EYE.1);
+    let ey = ey - 0.42 * ex;
+    let u = ex / 0.27;
+    u.abs() < 1.0 && ey.abs() < 0.13 * lit * (1.0 - u * u).sqrt()
 }
 
 /// The hand's blocks, its palm round the origin, fingers toward y, its back toward z: each where, how turned, its seed.
@@ -366,7 +385,11 @@ impl Run {
     }
 
     pub fn shows(&self, t: f64, t_end: f64) -> bool {
-        t >= self.t0 && t < (self.t0 + (END + 0.6) * self.beat).min(t_end + 0.8)
+        t >= self.t0
+            && match self.stay {
+                Some(to) => t < to,
+                None => t < (self.t0 + (END + 0.6) * self.beat).min(t_end + 0.8),
+            }
     }
 
     /// Whether the fighter is marble for it.
@@ -384,7 +407,7 @@ impl Run {
     /// When the enemy laughs at it: 0 to 1 through HA HA, else nothing.
     pub fn laughs(&self, t: f64) -> Option<f64> {
         let b = self.beat_at(t);
-        (self.rock.is_some() && (4.55..5.6).contains(&b)).then_some((b - 4.55) / 1.05)
+        (self.rock.is_some() && (4.1..5.1).contains(&b)).then_some(b - 4.1)
     }
 
     /// Where its hand will come down.
@@ -401,7 +424,12 @@ impl Run {
             let at = 0.5 * f64::from(i);
             up += 0.25 * spring(part(at, at + 0.3, b));
         }
-        let leave = (self.t0 + (SLAM + HELD + 0.55) * self.beat).min(t_end);
+        // after the slam it holds, and goes; if that was the K.O. it stays for the victory
+        let lift = self.stay.map_or(SLAM + HELD, |to| self.beat_at(to) - HOME);
+        let leave = match self.stay {
+            Some(_) => f64::MAX,
+            None => (self.t0 + (SLAM + HELD + 0.55) * self.beat).min(t_end),
+        };
         let away = part(leave, leave + 0.6, t);
         up *= 1.0 - away * away;
         // the first row: forward, back, still; the second wakes it
@@ -415,36 +443,44 @@ impl Run {
         let to = scene::to_world(foe[0], foe[1], 0.0);
         let look = (to[0] / 2.5).clamp(-1.0, 1.0);
         // one nod
-        let nod = part(NOD - 0.12, NOD + 0.08, b) - part(NOD + 0.14, NOD + 0.36, b);
-        let hit = part(SLAM - 0.28, SLAM, b);
-        let home = ss(SLAM + HELD, SLAM + HELD + HOME, b);
+        let nod = part(NOD - 0.12, NOD + 0.06, b) - part(NOD + 0.12, NOD + 0.34, b);
+        let hit = part(SLAM - 0.2, SLAM, b);
+        let home = ss(lift, lift + HOME, b);
         lean += 0.13 * hit * (1.0 - home);
-        let bow = 0.1 + 0.5 * nod + 0.04 * hit * (1.0 - home) + 0.7 * part(SLAM + HELD + 0.2, SLAM + HELD + 0.6, b);
+        let after = if self.stay.is_some() { 0.0 } else { part(lift + 0.2, lift + 0.6, b) };
+        // asleep its head hangs; awake it looks up
+        let bow = 0.12 + (PROUD - 0.12) * ss(0.0, 1.0, woke) + 0.5 * nod + 0.9 * after;
         let mut g = Giant {
             up,
             lean,
             bow,
-            eyes: woke * (1.0 - 0.8 * part(SLAM + HELD, SLAM + HELD + 0.6, b)),
+            eyes: woke * (1.0 - after),
             look: look * woke,
             hand: [0.0; 3],
             flat: 0.0,
         };
         let rest = g.rest();
+        // over the enemy until the nod, then over the place where it was going
         let spot = self.spot(foe);
-        let over = scene::to_world(spot[0], spot[1], 0.0);
-        // up beside its head, out over the spot, and down
+        let set = part(NOD, NOD + 0.2, b);
+        let at = [0, 1].map(|c| foe[c] + (spot[c] - foe[c]) * if self.nod.is_some() { set } else { 0.0 });
+        let over = scene::to_world(at[0], at[1], 0.0);
+        // up beside its head, out over the enemy, a long wait there, and down
         let ready = [rest[0] + 0.5, rest[1] + 2.1, rest[2] + 0.4];
-        let lift = ss(ROW2_END, NOD, b);
-        let reach = ss(NOD, SLAM - 0.2, b);
-        let fall = part(SLAM - 0.2, SLAM, b);
-        let mut h = v3::add(rest, v3::scale(v3::sub(ready, rest), lift));
-        let above = [over[0], 3.4, over[2] - 0.3];
+        let raise = ss(ROW2_END + 0.1, RAISED, b);
+        let reach = ss(RAISED - 0.1, OVER, b);
+        let long = FALL / self.beat;
+        let fall = part(SLAM - long, SLAM, b);
+        let mut h = v3::add(rest, v3::scale(v3::sub(ready, rest), raise));
+        // it draws up a last inch before it falls
+        let above = [over[0], HANG + 0.35 * ss(NOD + 0.1, SLAM - long, b), over[2] - 0.3];
         h = v3::add(h, v3::scale(v3::sub(above, h), reach));
         h[1] += (0.02 - h[1]) * fall * fall;
         h[2] += 0.3 * fall;
         if b >= SLAM {
             let knock = 0.12 * (1.0 - part(SLAM, SLAM + 0.3, b)) * dmath::sin(PI * part(SLAM, SLAM + 0.3, b));
-            h = [over[0], 0.02 + knock, over[2]];
+            let down = scene::to_world(spot[0], spot[1], 0.0);
+            h = [down[0], 0.02 + knock, down[2]];
             let mid = [0.5 * (h[0] + rest[0]), 2.4, 0.5 * (h[2] + rest[2])];
             // home over the ropes
             let (p, q) = (
@@ -461,17 +497,20 @@ impl Run {
     /// The hand's shadow on the floor, hunting the enemy until the nod; and the print it leaves.
     pub fn paint(&self, col: &mut [V3], c: &CanvasCtx<'_>, foe_at: W2, foe: V3, t_end: f64) {
         let b = self.beat_at(c.t);
-        let end = part(t_end, t_end + 0.3, c.t);
-        if !(ROW2_END - 0.1..END + 0.8).contains(&b) || end >= 1.0 {
+        let end = match self.stay {
+            Some(to) => part(to - 0.3, to, c.t),
+            None => part(t_end, t_end + 0.3, c.t),
+        };
+        if b < ROW2_END - 0.1 || (self.stay.is_none() && b > END + 0.8) || end >= 1.0 {
             return;
         }
         let spot = self.spot(foe_at);
         let at = if self.nod.is_some_and(|n| c.t >= n.0) { spot } else { foe_at };
         let down = b >= SLAM;
-        let k = if down {
+        let k = if down && self.stay.is_none() {
             1.0 - part(END, END + 0.8, b)
         } else {
-            part(ROW2_END - 0.1, NOD, b)
+            part(ROW2_END - 0.1, OVER, b)
         } * (1.0 - end);
         let locked = b >= NOD;
         // its axes on the floor: fingers away from the giant
@@ -488,7 +527,7 @@ impl Run {
                 continue;
             }
             let d = print(x, y);
-            if d > 0.2 {
+            if d > LINE {
                 continue;
             }
             if d < 0.0 {
@@ -501,15 +540,11 @@ impl Run {
                 };
                 col[j] = mix(col[j], INK, dark * k);
             }
-            let line = 1.0 - part(0.03, 0.075, d.abs());
-            let a = if locked && !down {
-                line.max(0.3 * (1.0 - part(0.0, 0.2, d.abs())))
-            } else if down {
-                0.6 * line * (1.0 - part(SLAM, SLAM + 0.8, b))
-            } else {
-                0.35 * line
-            };
-            col[j] = mix(col[j], foe, a * k);
+            // its edge: dashes that hunt, a whole line once it is set
+            let dash = locked || dmath::cos(9.0 * (x + y) - 8.0 * b) > 0.0;
+            if d.abs() < LINE && dash {
+                col[j] = mix(col[j], if down { mix(foe, INK, 0.35) } else { foe }, k);
+            }
         }
     }
 
@@ -528,9 +563,4 @@ impl Run {
         let b = self.beat_at(t);
         part(NOD - 0.1, NOD + 0.1, b) * (1.0 - 0.6 * part(SLAM, SLAM + 0.8, b)) * (1.0 - part(SLAM + 0.8, SLAM + 1.4, b))
     }
-}
-
-/// What the victory uses: whether a run ended before its hand came down.
-pub fn never_came(runs: &[Run], p: &PictureCtx) -> bool {
-    runs.iter().all(|r| r.slam.is_none_or(|s| s.0 > p.t_ko))
 }

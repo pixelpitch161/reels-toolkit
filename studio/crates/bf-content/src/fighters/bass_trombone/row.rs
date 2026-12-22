@@ -17,9 +17,9 @@ use super::stone::{self, INK, Pose, Solid, Spot, W2, grave, mix, part, plate, sp
 
 // ------------------------------------------------------------------ the engine's numbers (keep in step)
 
-/// How fast the loose grave slides, and how much longer it is than the big stone at each end.
-const CHASE_V: f64 = 4.0;
+/// How much longer the grave is than the big stone at each end, and how far from the pebble the ball taps it.
 const GAP: f64 = 0.1;
+const REACH: f64 = 0.86;
 
 /// How tall stone `i` of a row of `n` is, and how far behind the big one it stands.
 fn tall(i: usize, n: usize, h: f64) -> f64 {
@@ -46,6 +46,9 @@ const SMALL_GO: f64 = 0.55;
 const SLAB_GO: f64 = 1.9;
 const SHUT_GO: f64 = 0.45;
 const SINK: f64 = 0.38;
+/// Half how wide the grave's edge is drawn (two pixels), and the ink on each side of it (one).
+pub const LINE: f64 = 0.03;
+pub const EDGE: f64 = 0.028;
 /// How far a point under the floor looks moved up the screen, for each unit of its depth.
 const SLOPE: f64 = 0.84;
 
@@ -59,9 +62,12 @@ struct Set {
     w: f64,
     h: f64,
     len: f64,
-    door: bool,
     t_tap: f64,
     t_hit: f64,
+    /// Where the ball stood.
+    me: W2,
+    /// How far the row bends from its big stone back to the pebble.
+    turn: f64,
 }
 
 /// How it fell.
@@ -80,6 +86,8 @@ pub struct Row {
     from: W2,
     w: f64,
     h: f64,
+    /// How fast the loose grave slides.
+    v: f64,
     beat: f64,
     set: Option<Set>,
     tap: Option<f64>,
@@ -114,6 +122,7 @@ pub fn read(rows: &mut Vec<Row>, e: &Event, beat: f64) {
             from: [e.f(6), e.f(7)],
             w: e.f(8),
             h: e.f(9),
+            v: e.f(11),
             beat,
             set: None,
             tap: None,
@@ -137,11 +146,13 @@ pub fn read(rows: &mut Vec<Row>, e: &Event, beat: f64) {
                 w: e.f(8),
                 h: e.f(9),
                 len: e.f(10),
-                door: e.i(11) == 1,
-                t_tap: e.f(12),
-                t_hit: e.f(13),
+                t_tap: e.f(11),
+                t_hit: e.f(12),
+                me: [e.f(13), e.f(14)],
+                turn: e.f(15),
             });
         }
+        "gs_wait" => r.t_lock = e.f(3),
         "gs_tap" => r.tap = Some(t),
         "gs_fall" => {
             r.fall = Some(Fall {
@@ -209,7 +220,7 @@ impl Row {
             let q = sub([to[0].clamp(-lim, lim), to[1].clamp(-lim, lim)], at);
             let d = len(q);
             if d > 1e-9 {
-                at = add(at, q, (CHASE_V * DT / d).min(1.0));
+                at = add(at, q, (self.v * DT / d).min(1.0));
             }
             out.push((at, unit(sub(at, me))));
         }
@@ -253,15 +264,18 @@ impl Row {
         part(s.t, s.t + 0.07, t) * (1.0 - part(end + 0.12, end + 0.22, t))
     }
 
-    /// The moment the big stone comes down, and whether the enemy was under it.
-    pub fn landed(&self) -> Option<(f64, W2, W2, f64, f64, i64)> {
-        let (s, f) = (self.set?, self.fall?);
-        Some((f.t, self.foot(&s), f.way, s.w, s.h, f.how))
-    }
-
     /// The tap: when, and the way it goes.
     pub fn tapped(&self) -> Option<(f64, W2)> {
-        Some((self.tap?, self.set?.way))
+        Some((self.tap?, self.place(&self.set?, 0).1))
+    }
+
+    /// How high the ball is on its way to the pebble, as the stones shoot up: the farther it has to go, the higher.
+    pub fn hop(&self, t: f64) -> f64 {
+        let Some(s) = self.set else { return 0.0 };
+        let (pebble, dir) = self.place(&s, 0);
+        let far = len(sub(add(pebble, dir, -REACH), s.me));
+        let u = part(s.t, s.t_tap - 0.04, t);
+        if self.off.is_some_and(|o| t >= o) { 0.0 } else { (0.6 * far).min(0.7) * dmath::sin(PI * u) }
     }
 
     /// The row's stones as it locked: when, each one's foot and size.
@@ -269,14 +283,29 @@ impl Row {
         let Some(s) = self.set else { return Vec::new() };
         (0..s.n)
             .map(|i| {
-                let foot = add(self.foot(&s), s.way, -back(i, s.n, s.len));
-                (self.up_at(&s, i), foot, self.wide(&s, i))
+                (self.up_at(&s, i), self.place(&s, i).0, self.wide(&s, i))
             })
             .collect()
     }
 
     fn foot(&self, s: &Set) -> W2 {
-        add(s.plot, s.way, -(0.5 * s.h + if s.door { 0.0 } else { GAP }))
+        add(s.plot, s.way, -(0.5 * s.h + GAP))
+    }
+
+    /// Where stone `i` stands and the way it falls: the row bends evenly.
+    fn place(&self, s: &Set, i: usize) -> (W2, W2) {
+        let foot = self.foot(s);
+        let b = back(i, s.n, s.len);
+        if s.turn.abs() < 1e-6 {
+            return (add(foot, s.way, -b), s.way);
+        }
+        let (r, a) = (s.len / s.turn, s.turn * b / s.len);
+        let side = [-s.way[1], s.way[0]];
+        let (sin, cos) = (dmath::sin(a), dmath::cos(a));
+        (
+            add(add(foot, s.way, -r * sin), side, -r * (1.0 - cos)),
+            [s.way[0] * cos + side[0] * sin, s.way[1] * cos + side[1] * sin],
+        )
     }
 
     fn wide(&self, s: &Set, i: usize) -> f64 {
@@ -295,7 +324,7 @@ impl Row {
     /// When stone `i` meets the next one, as a share of the time from the tap to the fall (the notes of
     /// `sound::walk` sound then).
     fn meets(i: usize, n: usize) -> f64 {
-        1.0 - dmath::pow(1.0 - (i + 1) as f64 / (n + 1) as f64, 1.2)
+        1.0 - dmath::pow(1.0 - (i + 1) as f64 / (n + 1) as f64, 1.0 + 0.6 / n as f64)
     }
 
     /// How far each stone has tipped over at `t`, in radians: the last falls to the beat, each before it lies against
@@ -337,7 +366,6 @@ impl Row {
         if t < s.t || t > self.over_at() + 1.0 {
             return Vec::new();
         }
-        let foot = self.foot(&s);
         let lean = self.lean(&s, t);
         let mut out = Vec::new();
         for i in 0..s.n {
@@ -347,11 +375,11 @@ impl Row {
             if up <= 0.0 {
                 continue;
             }
+            let (at, way) = self.place(&s, i);
             let way = match self.fall {
                 Some(f) if big => swing(s.way, f.way, ss(0.05, 0.9, lean[i] / (0.5 * PI))),
-                _ => s.way,
+                _ => way,
             };
-            let at = add(foot, s.way, -back(i, s.n, s.len));
             let flat = part(0.0, 0.5 * PI, lean[i]);
             let th = thick(big, s.h);
             // shut into the grave as it lands; a miss lies flush
@@ -393,12 +421,7 @@ impl Row {
             return;
         }
         let (at, way, w, h, sunk) = match self.set {
-            Some(s) if t >= s.t => {
-                if s.door {
-                    return;
-                }
-                (s.plot, s.way, s.w, s.h, part(s.t, s.t + 0.09, t))
-            }
+            Some(s) if t >= s.t => (s.plot, s.way, s.w, s.h, part(s.t, s.t + 0.09, t)),
             _ => {
                 let i = ((t - self.t0) * 60.0).max(0.0) as usize;
                 let Some(&(q, w)) = self.slid.get(i.min(self.slid.len().saturating_sub(1))) else {
@@ -438,7 +461,7 @@ impl Row {
         // the floor cracks round a grave that has shut on somebody
         if let Some(f) = self.fall.filter(|f| f.how != 0 && t >= f.t) {
             let a = (1.0 - part(f.t + 1.2 * self.beat, f.t + 2.2 * self.beat, t)) * 0.75;
-            let far = 0.75 * part(f.t, f.t + 0.06, t);
+            let far = 0.6 * part(f.t, f.t + 0.06, t);
             cracks(col, c, at, &sdf, far, a, (self.t0 * 977.0) as u64);
         }
     }
@@ -491,7 +514,7 @@ impl Grave {
                 continue;
             }
             let d = sdf(q);
-            if d > 0.34 {
+            if d > 0.3 {
                 continue;
             }
             let v = &mut col[j];
@@ -511,22 +534,72 @@ impl Grave {
             }
             // its edge, in the enemy's colour, a light running round it while it hunts
             let ang = dmath::atan2(q[1], q[0]);
-            let lit = if sunk > 0.0 {
-                0.86
-            } else {
-                0.72 + 0.28 * dmath::cos(2.0 * (ang - run * 2.0))
-            };
-            let line = 1.0 - part(0.045, 0.085, d.abs());
-            let halo = 0.32 * (1.0 - part(0.0, 0.34, d.abs()));
-            let a = (line * lit).max(halo * (1.0 - sunk * 0.45)) * k;
-            let hot = mix(foe, [255.0; 3], 0.75 * flash);
-            *v = mix(*v, hot, a);
-            if flash > 0.0 {
-                let burst = flash * 0.5 * (1.0 - part(0.0, 0.3, d.max(0.0)));
-                *v = mix(*v, foe, burst * k);
+            let bright = sunk > 0.0 || dmath::cos(2.0 * (ang - run * 2.0)) > -0.2;
+            let hot = mix(foe, [255.0; 3], if flash > 0.3 { 0.7 } else { 0.0 });
+            // a hard line with ink on both sides, and one more, thrown off as it locks
+            if d.abs() < LINE {
+                *v = mix(*v, if bright { hot } else { mix(foe, INK, 0.45) }, k);
+            } else if d.abs() < LINE + EDGE {
+                *v = mix(*v, INK, 0.7 * k);
+            }
+            let out = 0.28 * (1.0 - flash);
+            if flash > 0.0 && (d - out).abs() < 0.6 * LINE {
+                *v = mix(*v, foe, k);
             }
         }
         sdf
+    }
+}
+
+/// A slab at the door: up between the balls, and down again.
+#[derive(Clone, Copy, Debug)]
+pub struct Door {
+    pub t: f64,
+    foot: W2,
+    way: W2,
+    w: f64,
+    h: f64,
+    down: f64,
+}
+
+impl Door {
+    /// Out of a `gs_door`.
+    pub fn read(e: &Event) -> Door {
+        Door {
+            t: e.t,
+            foot: [e.f(3), e.f(4)],
+            way: [e.f(5), e.f(6)],
+            w: e.f(7),
+            h: e.f(8),
+            down: e.f(9),
+        }
+    }
+
+    /// Its stone at `t`.
+    pub fn stone(&self, t: f64, t_end: f64) -> Option<Stone> {
+        let down = self.down.min(t_end);
+        if t < self.t || t > down + SINK {
+            return None;
+        }
+        let up = spring(part(self.t - 0.03, self.t + 0.07, t));
+        let gone = part(down, down + SINK, t);
+        // it rocks as they bounce off it
+        let rock = 0.1 * dmath::exp(-9.0 * (t - self.t)) * dmath::sin(34.0 * (t - self.t));
+        Some(Stone {
+            pose: Pose::upright(self.foot, -(1.0 - up) * self.h - gone * gone * (self.h + 0.2), self.way).tipped(rock),
+            w: self.w,
+            h: self.h,
+            th: thick(true, self.h),
+            seed: (self.t * 1000.0) as u64,
+            big: false,
+            flat: 0.0,
+            words: false,
+        })
+    }
+
+    /// Where it stands, and its middle on the floor's plane.
+    pub fn at(&self) -> (W2, f64) {
+        (self.foot, self.h)
     }
 }
 
@@ -535,7 +608,7 @@ pub fn cracks(col: &mut [V3], c: &CanvasCtx<'_>, at: W2, sdf: &dyn Fn(W2) -> f64
     if a <= 0.01 || far <= 0.02 {
         return;
     }
-    const N: usize = 11;
+    const N: usize = 7;
     for j in 0..c.sxp.len() {
         let q = [c.sxp[j] - at[0], c.szp[j] - at[1]];
         if q[0].abs() > 2.6 || q[1].abs() > 2.6 {
@@ -558,7 +631,7 @@ pub fn cracks(col: &mut [V3], c: &CanvasCtx<'_>, at: W2, sdf: &dyn Fn(W2) -> f64
             while e < -PI {
                 e += 2.0 * PI;
             }
-            let wide = 0.045 * (1.0 - d / long);
+            let wide = 0.04 * (1.0 - d / long);
             if d < long && (e * len(q)).abs() < wide.max(0.012) {
                 col[j] = mix(col[j], INK, a);
             }
@@ -576,10 +649,28 @@ impl Stone {
     pub fn solid<'a>(&self, carved: Option<(&'a Portrait, V3)>) -> Solid<'a> {
         let faces = plate(&grave(self.w, self.h, 1.05), self.th, 0.055);
         let seed = self.seed;
-        let Some((pic, foe)) = carved else {
-            return Solid::marble(faces, self.pose, seed);
-        };
         let (w, h) = (self.w, self.h);
+        // a line cut round the face
+        let cut = move |q: V3, v: f64| {
+            let e = rim(q, w, h);
+            if (0.13..0.18).contains(&e) {
+                v - 0.3
+            } else if (0.18..0.22).contains(&e) {
+                v + 0.12
+            } else {
+                v
+            }
+        };
+        let Some((pic, foe)) = carved else {
+            return Solid::new(
+                faces,
+                self.pose,
+                Box::new(move |s: &Spot| {
+                    let v = s.bright(seed);
+                    s.stone(if s.part == stone::CARVED { cut(s.q, v) } else { v })
+                }),
+            );
+        };
         // the carving stands upright on the screen once the stone lies on its face
         let up = way3([-1.0, -1.0]);
         let right = [1.0, 0.0, 0.0];
@@ -588,7 +679,7 @@ impl Stone {
         let own = |d: V3| [-v3::dot(d, level), v3::dot(d, ahead)];
         let (r, u) = (own(right), own(up));
         let (size, mid) = if self.words {
-            (0.36 * w.min(h), 0.4 * h)
+            (0.27 * w.min(h), 0.38 * h)
         } else {
             (0.43 * w.min(h), 0.5 * h)
         };
@@ -605,16 +696,7 @@ impl Stone {
                 if let Some(cut) = pic.at(at) {
                     return s.painted(foe, (v + cut).clamp(0.0, 1.1));
                 }
-                // a line cut round the face
-                let e = rim(s.q, w, h);
-                let v = if (0.13..0.18).contains(&e) {
-                    v - 0.3
-                } else if (0.18..0.22).contains(&e) {
-                    v + 0.12
-                } else {
-                    v
-                };
-                s.stone(v)
+                s.stone(cut(s.q, v))
             }),
         )
     }

@@ -80,10 +80,12 @@ fn a_row_always_has_room() {
         for e in &events {
             match e.kind.as_str() {
                 "gs_lock" => {
-                    let (n, h, len) = (e.i(7), e.f(9), e.f(10));
-                    assert!(n >= 3 && len >= 0.6 * (n - 1) as f64 - 1e-9, "{other}: {n} stones in {len}");
-                    let back = 0.5 * h + GAP + len + REACH;
-                    let at = [e.f(3) - back * e.f(5), e.f(4) - back * e.f(6)];
+                    let (n, h, len, way) = (e.i(7), e.f(9), e.f(10), [e.f(5), e.f(6)]);
+                    let least = APART * TIGHT[2] * (n - 1) as f64;
+                    assert!(n >= 5 && len >= least - 1e-9, "{other}: {n} stones in {len}");
+                    let foot = geom::sub([e.f(3), e.f(4)], geom::scale(way, 0.5 * h + GAP));
+                    let (pebble, dir) = place(foot, way, e.f(15), len, len);
+                    let at = geom::sub(pebble, geom::scale(dir, REACH));
                     assert!(at[0].abs() < 3.0 && at[1].abs() < 3.0, "{other}: the ball would stand at {at:?}");
                     post = Some(at);
                 }
@@ -98,14 +100,14 @@ fn a_row_always_has_room() {
     }
 }
 
-/// The slab at the door throws a close enemy off, at most once in two bars, and the row comes all the same.
+/// The slab at the door throws a close enemy off, at most once in three bars, and the row comes all the same.
 #[test]
 fn the_door_only_makes_room() {
     let mut doors = 0;
     for (other, seed) in [("CLARINET", 3), ("BASS DRUM", 2), ("SNARE DRUM", 1), ("CELLO", 5)] {
         let (events, beat) = play(other, seed, 24.0, |_| {});
         let at: Vec<f64> = events.iter().filter(|e| e.kind == "gs_door").map(|e| e.t).collect();
-        assert!(at.windows(2).all(|w| w[1] - w[0] > 7.9 * beat), "{other}: {at:?}");
+        assert!(at.windows(2).all(|w| w[1] - w[0] > 11.9 * beat), "{other}: {at:?}");
         doors += at.len();
         for t in at {
             let next = events.iter().find(|e| e.t > t && e.kind != "gs_door").expect("something follows");

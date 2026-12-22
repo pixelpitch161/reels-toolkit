@@ -112,7 +112,7 @@ pub fn veins(q: V3, seed: u64) -> f64 {
         q[2] * 1.5 + 0.7 * s,
     );
     let line = (1.0 - (2.0 * n - 1.0).abs() * 7.0).max(0.0);
-    0.1 * (warp - 0.5) - 0.3 * line * line
+    0.05 * (warp - 0.5) - 0.16 * line * line
 }
 
 /// A place on a stone being drawn.
@@ -133,9 +133,9 @@ pub struct Spot {
 impl Spot {
     /// Its brightness as plain marble: the light, the veins, a dark foot, a lit edge where it is bevelled.
     pub fn bright(&self, seed: u64) -> f64 {
-        let edge = if self.part == BEVEL { 0.2 } else { 0.0 };
-        let foot = 0.16 * (1.0 - self.w[1] / 0.3).clamp(0.0, 1.0);
-        0.16 + 0.78 * self.kd + edge + veins(self.q, seed) - foot
+        let edge = if self.part == BEVEL { 0.14 } else { 0.0 };
+        let foot = 0.12 * (1.0 - self.w[1] / 0.3).clamp(0.0, 1.0);
+        0.22 + 0.76 * self.kd + edge + veins(self.q, seed) - foot
     }
 
     /// The marble at brightness `v`, in steps with a dithered edge.
@@ -375,49 +375,6 @@ pub fn drum(r: f64, h: f64, n: usize, bevel: f64) -> Vec<Face> {
             part: f.part,
         })
         .collect()
-}
-
-/// A funnel standing on its narrow end: `r0` round at `y` 0, `r1` round at `y` `h`, `n`-sided; its top is flat.
-pub fn funnel(r0: f64, r1: f64, h: f64, n: usize, bevel: f64) -> Vec<Face> {
-    let at = |r: f64, i: usize, y: f64| {
-        let a = dmath::TAU * i as f64 / n as f64;
-        [r * dmath::cos(a), y, r * dmath::sin(a)]
-    };
-    let ring = |r: f64, y: f64| (0..n).map(|i| at(r, i, y)).collect::<Vec<V3>>();
-    let slope = v3::unit([h, r0 - r1, 0.0]);
-    let mut out = vec![
-        Face {
-            pts: ring(r1 - bevel, h),
-            n: [0.0, 1.0, 0.0],
-            part: FLAT,
-        },
-        Face {
-            pts: ring(r0, 0.0),
-            n: [0.0, -1.0, 0.0],
-            part: SIDE,
-        },
-    ];
-    for i in 0..n {
-        let a = dmath::TAU * (i as f64 + 0.5) / n as f64;
-        let (c, s) = (dmath::cos(a), dmath::sin(a));
-        out.push(Face {
-            pts: vec![at(r0, i, 0.0), at(r0, i + 1, 0.0), at(r1, i + 1, h - bevel), at(r1, i, h - bevel)],
-            n: [slope[0] * c, slope[1], slope[0] * s],
-            part: SIDE,
-        });
-        let k = std::f64::consts::FRAC_1_SQRT_2;
-        out.push(Face {
-            pts: vec![
-                at(r1, i, h - bevel),
-                at(r1, i + 1, h - bevel),
-                at(r1 - bevel, i + 1, h),
-                at(r1 - bevel, i, h),
-            ],
-            n: [k * c, k, k * s],
-            part: BEVEL,
-        });
-    }
-    out
 }
 
 /// A box of half sizes `s` round its middle, edges cut by `bevel`.

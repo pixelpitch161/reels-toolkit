@@ -23,7 +23,7 @@ pub const NAME: &str = "CONDOLENCES.";
 pub const LOCK: f64 = 1.5;
 pub const LAND: f64 = 2.0;
 pub const CLAP: f64 = 5.0;
-pub const END: f64 = 9.0;
+pub const END: f64 = 7.5;
 /// The wreath: its middle ring's radius and how far the leaves reach to either side of it.
 pub const RING: f64 = 1.22;
 pub const LEAF: f64 = 0.38;
