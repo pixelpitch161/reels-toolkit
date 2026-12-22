@@ -133,8 +133,8 @@ pub enum Mark {
     Skid { pts: Vec<W2>, a: f64 },
     /// A chair drawn in dots where one stood.
     Ghost { at: V3, turn: Turn, scale: f64, a: f64 },
-    /// A note in the air.
-    Note { at: V3, col: V3, a: f64 },
+    /// A note in the air, `big` times the small one's size.
+    Note { at: V3, col: V3, a: f64, big: f64 },
     /// The sign: ALTO! in a red octagon on a pole that stands at `at`, `u` of it up.
     Sign { at: V3, u: f64 },
 }
@@ -191,6 +191,8 @@ pub struct Hold {
     /// Drawn this much nearer than it is.
     pub bias: f64,
     pub scale: Option<f64>,
+    /// Drawn here instead of where it is.
+    pub at: Option<W2>,
 }
 
 /// A ball this much smaller has no health ring and no number (`bold::hits`), which would be drawn over whatever stands
@@ -228,6 +230,9 @@ impl Hold {
         }
         if let Some(k) = self.scale {
             st.scale *= k;
+        }
+        if let Some(at) = self.at {
+            st.p = at;
         }
     }
 }

@@ -467,6 +467,7 @@ impl Show {
                 at: world(c, y),
                 col: if b >= STOP { [150.0, 156.0, 170.0] } else { [seats::BRASS, PAPER, [120.0, 226.0, 176.0]][(i % 3) as usize] },
                 a: grown * (1.0 - gone),
+                big: 1.0,
             });
         }
     }

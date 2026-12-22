@@ -31,7 +31,7 @@ pub const GLASS: f64 = 7.5;
 pub const THUD: f64 = 10.0;
 pub const END: f64 = 11.0;
 /// How big the chair is (1 is the folding chair it fights with).
-pub const SCALE: f64 = 2.6;
+pub const SCALE: f64 = 2.25;
 /// Where it lands: the middle of the ring; where the enemy drops off the glass; where the clarinet sits.
 const AT: V2 = [0.0, 0.0];
 const DROP: V2 = [D[0] * 1.1, D[1] * 1.1];

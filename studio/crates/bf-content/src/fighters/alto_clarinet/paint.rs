@@ -101,9 +101,9 @@ pub fn over(fr: &mut Frame, cam: &Cam, marks: &[Mark]) {
                 let (c, _) = on(cam, *at);
                 px::chips(&mut fr.pil, c, *age, 0.45, *n, *reach, *seed, *col);
             }
-            Mark::Note { at, col, a } => {
+            Mark::Note { at, col, a, big } => {
                 let (c, _) = on(cam, *at);
-                px::note(&mut fr.pil, c, *col, *a);
+                note(&mut fr.pil, c, *big, *col, *a);
             }
             Mark::Text { at, text, sc, col } => {
                 let (c, _) = on(cam, *at);
@@ -112,6 +112,16 @@ pub fn over(fr: &mut Frame, cam: &Cam, marks: &[Mark]) {
             }
             _ => {}
         }
+    }
+}
+
+/// An eighth note with a dark outline, `k` times as big as the kit's.
+pub fn note<S: Surface + ?Sized>(s: &mut S, c: P2, k: f64, col: V3, a: f64) {
+    let at = |x: f64, y: f64| (c.0 + x * k, c.1 + y * k);
+    for (o, col) in [(2.0, INK), (0.0, col)] {
+        px::disc(s, at(0.0, 2.0), 2.3 * k + o * 0.6, col, a);
+        px::line(s, at(1.7, 2.0), at(1.7, -5.5), 1.1 * k + o, col, a);
+        px::line(s, at(1.7, -5.3), at(4.8, -3.0), 1.5 * k + o, col, a);
     }
 }
 
@@ -311,4 +321,30 @@ pub fn ghost(fr: &mut Frame, cam: &Cam, pose: &Pose, a: f64) {
 /// `a` to `b`, a colour.
 pub fn blend(a: V3, b: V3, u: f64) -> V3 {
     lerp(a, b, u)
+}
+
+/// The phone's glass, cracked at `c`: thin lines out from where the ball hit it, two rings of them, a chip in the middle.
+/// `u` 0 to 1: how far the cracks have run.
+pub fn cracks<S: Surface + ?Sized>(s: &mut S, c: P2, r: f64, u: f64, seed: u64, a: f64) {
+    let n = 11;
+    let ray = |i: u64, k: f64| {
+        let q = TAU * (i as f64 + 0.55 * px::rnd(seed, i)) / n as f64 + 0.10 * dmath::sin(k * 9.0 + i as f64);
+        (c.0 + dmath::cos(q) * r * k, c.1 + dmath::sin(q) * r * k)
+    };
+    for i in 0..n {
+        let far = (0.75 + 0.75 * px::rnd(seed, i + 30)) * u;
+        let steps = 5;
+        for j in 0..steps {
+            let k = |j: i32| 0.10 + (far - 0.10) * f64::from(j) / f64::from(steps);
+            let (p, q) = (ray(i, k(j)), ray(i, k(j + 1)));
+            px::line(s, (p.0 + 1.0, p.1 + 1.0), (q.0 + 1.0, q.1 + 1.0), 1.0, INK, 0.7 * a);
+            px::line(s, p, q, 1.0, [246.0, 250.0, 255.0], a);
+        }
+        for ring in [0.38, 0.72] {
+            if far > ring && px::rnd(seed, i * 7 + (ring * 10.0) as u64) > 0.25 {
+                px::line(s, ray(i, ring), ray((i + 1) % n, ring + 0.05), 1.0, [246.0, 250.0, 255.0], a);
+            }
+        }
+    }
+    px::ink_star(s, c, 9.0, 4.0, 7, 0.3, [246.0, 250.0, 255.0], a);
 }

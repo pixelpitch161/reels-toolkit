@@ -76,7 +76,7 @@ impl Look for AltoClarinetLook {
         if let Some(h) = hold {
             h.put(st);
         }
-        if st.vis && t >= p.show.grid.t_fight {
+        if st.vis && st.air_bias < 2.0 && t >= p.show.grid.t_fight {
             let c = to_world(st.p[0], st.p[1], R + st.lift);
             if self.lab.stage(p, t).covers(c) {
                 st.scale = st.scale.min(NO_RING);
@@ -99,6 +99,14 @@ impl Look for AltoClarinetLook {
         &["whack", "clang", "crash", "fold"]
     }
 
+    fn canvas_after(&self, _p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
+        if c.in_fight {
+            for g in &self.lab.giants {
+                g.dim(ic, c.sxp, c.szp, c.t);
+            }
+        }
+    }
+
     fn canvas_paint(&self, _p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
         if !c.in_fight {
             return;
@@ -118,6 +126,9 @@ impl Look for AltoClarinetLook {
         for r in &self.lab.rows {
             r.overlay(arr, f.cam, f.t);
         }
+        for g in &self.lab.giants {
+            g.overlay(arr, f.cam, f.t);
+        }
         paint::floor(arr, f.cam, &self.stage(p, f).marks);
     }
 
@@ -128,7 +139,7 @@ impl Look for AltoClarinetLook {
         self.stage(p, f)
             .pieces
             .iter()
-            .filter(|q| q.shadow)
+            .filter(|q| q.shadow && q.mesh.corners().all(|c| q.pose.of(c)[1] < 0.75 * spot[1]))
             .map(|q| {
                 let pts: Vec<V3> = q.mesh.corners().map(|c| q.pose.of(c)).map(|c| [c[0], c[1].max(0.0), c[2]]).collect();
                 shadows::proj_point(&pts, spot, 0.93)
@@ -189,6 +200,21 @@ impl Look for AltoClarinetLook {
             let (c, _) = paint::on(f.cam, to_world(st.p[0], st.p[1], R + st.lift));
             let c = (c.0, c.1 - 62.0);
             plate_with_chains(img, what, c, u);
+        }
+    }
+
+    fn after_post(
+        &self,
+        p: &PictureCtx,
+        img: &mut Img<u8>,
+        _log: &mut bf_picture::ui::DrawLog,
+        f: &FrameCtx<'_>,
+        _drawn: &[DrawnBall],
+    ) {
+        if f.in_fight && f.t < p.t_ko {
+            for g in &self.lab.giants {
+                g.glass(img, f.t);
+            }
         }
     }
 

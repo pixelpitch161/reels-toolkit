@@ -141,6 +141,8 @@ pub struct State {
     due: [Option<f64>; 3],
     /// Specials fired that wait for another move of its own to end.
     asked: [bool; 3],
+    /// No special starts before this: [`BREATH`] after the last one.
+    calm: f64,
     chairs: Option<chairs::Chairs>,
     reaction: Option<reaction::Reaction>,
     first: Option<first::First>,
@@ -282,7 +284,7 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         return false;
     };
     on(f, k)
-        && (special(f, k) || seated(f, k) || seized(f, k) || {
+        && (special(f, k) || f.t < f.brain.altcl[k].calm || seated(f, k) || seized(f, k) || {
             let late = f.brain.altcl[k].due[slot].is_some_and(|since| f.t - since > DUE * f.rules.beat);
             slot != 1 && !free(f, 1 - k) && !late
         })
@@ -290,6 +292,8 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
 
 /// Beats a special waits for the enemy to be on its feet.
 const DUE: f64 = 8.0;
+/// Beats from the end of one special to the next one at the earliest.
+const BREATH: f64 = 2.0;
 
 /// Which of its specials `ab` is: 0 level 2, 1 level 3, 2 low.
 fn slot_of(ab: &AbilityCfg) -> Option<usize> {
@@ -320,7 +324,7 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
 /// on the roster's wait already sees to that, see [`taken`]; an older fight and a stage direction can fire one at any
 /// time). The low one first.
 fn asked(f: &mut Fight, k: usize) {
-    if special(f, k) || seated(f, k) || seized(f, k) || f.winner.is_some() {
+    if special(f, k) || f.t < f.brain.altcl[k].calm || seated(f, k) || seized(f, k) || f.winner.is_some() {
         return;
     }
     let Some(slot) = [2, 0, 1].into_iter().find(|&i| f.brain.altcl[k].asked[i]) else {
@@ -695,9 +699,13 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     }
     dues(f, k);
     asked(f, k);
+    let was = special(f, k);
     chairs::step(f, k);
     reaction::step(f, k, dt);
     first::step(f, k);
+    if was && !special(f, k) {
+        f.brain.altcl[k].calm = f.t + BREATH * f.rules.beat;
+    }
     let Some(mut shot) = f.brain.altcl[k].shot.take() else {
         return;
     };

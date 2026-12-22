@@ -192,6 +192,7 @@ impl Show {
                     at: world(self.row[i].at, TALL * self.row[i].big + 0.3 + 0.9 * u),
                     col: if i % 2 == 0 { seats::BRASS } else { PAPER },
                     a: 1.0 - ss(0.6, 1.0, u),
+                    big: 1.3,
                 });
             }
             let dents = if i + 1 == N && b >= CRASH { 1 } else { 0 };
