@@ -26,8 +26,8 @@
 //!   (`tests/reference/struck_riffs.txt`, the sketch's own, code Ma1: the riff Aedan picked Ma1 on) keeps the octave
 //!   bands the round's Mc build gave it within 2 dB.
 //! - OPHICLEIDE, BARITONE HORN, BASS TRUMPET and CIMBASSO on the brass engine, BASS SAX, ENGLISH HORN, SUB-CONTRABASS
-//!   SAX and SOPRILLO SAX on the reed engine (Op1, Bh1, Bx1, stage 6f, and Eh1, Sx1, So1, Bt1 and Ci1, built
-//!   without a listening round, for Aedan to pick by ear): each plays its pick, in tune across its fighter's
+//!   SAX, SOPRILLO SAX and CONTRA-ALTO CLARINET on the reed engine (Op1, Bh1, Bx1, stage 6f, and Eh1, Sx1, So1, Bt1,
+//!   Ci1 and Ca1, built without a listening round, for Aedan to pick by ear): each plays its pick, in tune across its fighter's
 //!   register, and every technique its instrument has sounds and changes the note.
 //! - VOICE on the sung engine (Vo1, the Voice's build of 2026-12-18, built without a listening round, for Aedan to
 //!   judge by ear): it sings its plain note in tune across its fighter's register (within its own wander), every
@@ -933,7 +933,7 @@ fn repeats_differ_and_the_same_note_is_the_same() {
 }
 
 /// The stage 6f fighters: the pick's code, the fighter, its register (the roster's).
-const NEW: [(&str, &str, (i32, i32)); 8] = [
+const NEW: [(&str, &str, (i32, i32)); 9] = [
     ("Op1", "OPHICLEIDE", (36, 67)),
     ("Bh1", "BARITONE HORN", (43, 70)),
     ("Bx1", "BASS SAX", (32, 58)),
@@ -941,6 +941,7 @@ const NEW: [(&str, &str, (i32, i32)); 8] = [
     ("Sx1", "SUB-CONTRABASS SAX", (20, 46)),
     ("So1", "SOPRILLO SAX", (68, 94)),
     ("Bt1", "BASS TRUMPET", (40, 70)),
+    ("Ca1", "CONTRA-ALTO CLARINET", (30, 64)),
     ("Ci1", "CIMBASSO", (29, 65)),
 ];
 
@@ -955,6 +956,7 @@ fn the_new_fighters_play_their_built_engines() {
                     "Eh1" => engine2::reed::ReedParts::EH1,
                     "Sx1" => engine2::reed::ReedParts::SX1,
                     "So1" => engine2::reed::ReedParts::SO1,
+                    "Ca1" => engine2::reed::ReedParts::CA1,
                     _ => engine2::reed::ReedParts::BX1,
                 };
                 assert_eq!(*r, want, "{name}");
@@ -1018,7 +1020,7 @@ fn the_new_fighters_are_in_tune_across_their_registers() {
     for (code, name, (lo, hi)) in NEW {
         let inst = instrument(name);
         // the reed's ear holds a note within a few cents as it wanders (the reeds' own test allows 12)
-        let allowed = if matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1") {
+        let allowed = if matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1" | "Ca1") {
             12.0
         } else {
             3.0
@@ -1144,6 +1146,10 @@ fn asks(code: &str, base: &Play) -> Vec<(&'static str, Play)> {
         ("tongue stop", mute(Mute::Choked)),
         ("clipped", mute(Mute::Clipped)),
     ];
+    if code == "Ca1" {
+        // a clarinet's plain note has none to leave out
+        v.retain(|(what, _)| *what != "no vibrato");
+    }
     match code {
         "Op1" | "Bh1" | "Bt1" | "Ci1" => {
             v.push(("half valve (a half-opened key)", tech(Technique::HalfValve)));
@@ -1165,7 +1171,8 @@ fn asks(code: &str, base: &Play) -> Vec<(&'static str, Play)> {
             }
             v.push(("air tone", tech(Technique::AirTone)));
             v.push(("sung", tech(Technique::Sung(7))));
-            v.push(("harmonic", tech(Technique::Harmonic(2))));
+            // (a clarinet's tube sounds its odd harmonics only)
+            v.push(("harmonic", tech(Technique::Harmonic(if code == "Ca1" { 3 } else { 2 }))));
         }
     }
     if code == "Op1" {
@@ -1205,7 +1212,7 @@ fn every_technique_of_the_new_fighters_sounds_and_changes_the_note() {
         // a natural note asked for (another than the player's own for the pitch: the ophicleide's C4 on its 3rd
         // with five keys open, not the whole tube's 4th; the baritone's A flat on its 5th with all three valves; the
         // cimbasso's on its 6th, where its player takes the 5th)
-        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1") {
+        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1" | "Ca1") {
             let (m, n) = match code {
                 "Op1" => (60.0, 3),
                 "Ci1" => (56.0, 6),
@@ -1228,7 +1235,7 @@ fn every_technique_of_the_new_fighters_sounds_and_changes_the_note() {
             technique: Technique::Harmonic(1),
             ..Play::plain(f64::from(lo), 0.6, 0.7)
         };
-        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1") {
+        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1" | "Ca1") {
             let x = engine2::play(inst, &pedal, 1.0, 0);
             assert!(
                 x.iter().all(|v| v.is_finite()) && rms(&x) > level * 0.003,

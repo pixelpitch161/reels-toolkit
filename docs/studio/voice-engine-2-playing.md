@@ -195,6 +195,9 @@ tongue never touches the reed.
 | Bellows shake (ACCORDION) | `technique = Tremolo` | the bellows shaken 7 times a second |
 | Bend, wobble (ACCORDION) | `bend`, `vibrato` | the bellows pushed for a bend; a vibrato is the bellows' wobble of the level (its cents over 100 the share of the level that swings, at most 0.6) |
 
+CONTRA-ALTO CLARINET (Ca1) plays every clarinet technique above: no vibrato unless asked for, its harmonics the odd ones
+(`Harmonic(3)`, `Harmonic(5)`), its slap the short notes once a fight has warmed up.
+
 BASS SAX (Bx1) plays every saxophone technique above: its vibrato 14 cents at 4.3 Hz, its growl's buzz at 82 Hz, its
 harmonics (`Harmonic(2)`, `Harmonic(3)`) the altissimo.
 

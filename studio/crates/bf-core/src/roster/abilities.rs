@@ -54,6 +54,7 @@ pub mod inversion;
 pub mod joke;
 pub mod lash;
 pub mod lights_out;
+pub mod magnet;
 pub mod melody;
 pub mod mind_glass;
 pub mod mountain;
@@ -79,6 +80,7 @@ pub mod seven_levers;
 pub mod shatter;
 pub mod shed_skin;
 pub mod shield_charge;
+pub mod shredder;
 pub mod shrink;
 pub mod slap;
 pub mod slingshot;
@@ -99,6 +101,7 @@ pub mod suspension;
 pub mod sustain;
 pub mod swan;
 pub mod sweep;
+pub mod take_a_number;
 pub mod take_wing;
 pub mod tapping;
 pub mod tilt;
@@ -369,6 +372,12 @@ pub enum AbilityKind {
     BadEdit,
     /// `greatest_hits`: BASS RECORDER's GREATEST HITS (a Studio kind).
     GreatestHits,
+    /// `take_a_number`: CONTRA-ALTO CLARINET's TAKE A NUMBER (a Studio kind).
+    TakeANumber,
+    /// `magnet`: CONTRA-ALTO CLARINET's PULLED INTO A MEETING (a Studio kind).
+    Magnet,
+    /// `shredder`: CONTRA-ALTO CLARINET's NO PAPERCLIPS (a Studio kind).
+    Shredder,
     /// `mind_glass`: CIMBASSO's MIND THE GLASS (a Studio kind).
     MindGlass,
     /// `wrong_door`: CIMBASSO's WRONG DOOR (a Studio kind).
@@ -587,6 +596,12 @@ pub enum AbilitySettings {
     BadEdit(bad_edit::BadEditCfg),
     /// Kind `greatest_hits`.
     GreatestHits(greatest_hits::GreatestHitsCfg),
+    /// Kind `take_a_number`.
+    TakeANumber(take_a_number::TakeANumberCfg),
+    /// Kind `magnet`.
+    Magnet(magnet::MagnetCfg),
+    /// Kind `shredder`.
+    Shredder(shredder::ShredderCfg),
     /// Kind `mind_glass`.
     MindGlass(mind_glass::MindGlassCfg),
     /// Kind `wrong_door`.
@@ -707,6 +722,9 @@ impl AbilityKind {
             AbilityKind::StuckLoop => "stuck_loop",
             AbilityKind::BadEdit => "bad_edit",
             AbilityKind::GreatestHits => "greatest_hits",
+            AbilityKind::TakeANumber => "take_a_number",
+            AbilityKind::Magnet => "magnet",
+            AbilityKind::Shredder => "shredder",
             AbilityKind::MindGlass => "mind_glass",
             AbilityKind::WrongDoor => "wrong_door",
             AbilityKind::FullHouse => "full_house",
@@ -824,6 +842,9 @@ impl AbilityKind {
             "stuck_loop" if stuck_loop::PORTED => AbilityKind::StuckLoop,
             "bad_edit" if bad_edit::PORTED => AbilityKind::BadEdit,
             "greatest_hits" if greatest_hits::PORTED => AbilityKind::GreatestHits,
+            "take_a_number" if take_a_number::PORTED => AbilityKind::TakeANumber,
+            "magnet" if magnet::PORTED => AbilityKind::Magnet,
+            "shredder" if shredder::PORTED => AbilityKind::Shredder,
             "mind_glass" if mind_glass::PORTED => AbilityKind::MindGlass,
             "wrong_door" if wrong_door::PORTED => AbilityKind::WrongDoor,
             "full_house" if full_house::PORTED => AbilityKind::FullHouse,
@@ -940,6 +961,9 @@ impl AbilityKind {
             AbilityKind::StuckLoop => stuck_loop::REQUIRED,
             AbilityKind::BadEdit => bad_edit::REQUIRED,
             AbilityKind::GreatestHits => greatest_hits::REQUIRED,
+            AbilityKind::TakeANumber => take_a_number::REQUIRED,
+            AbilityKind::Magnet => magnet::REQUIRED,
+            AbilityKind::Shredder => shredder::REQUIRED,
             AbilityKind::MindGlass => mind_glass::REQUIRED,
             AbilityKind::WrongDoor => wrong_door::REQUIRED,
             AbilityKind::FullHouse => full_house::REQUIRED,
@@ -1058,6 +1082,9 @@ impl AbilityKind {
             AbilityKind::StuckLoop => stuck_loop::ALLOWED,
             AbilityKind::BadEdit => bad_edit::ALLOWED,
             AbilityKind::GreatestHits => greatest_hits::ALLOWED,
+            AbilityKind::TakeANumber => take_a_number::ALLOWED,
+            AbilityKind::Magnet => magnet::ALLOWED,
+            AbilityKind::Shredder => shredder::ALLOWED,
             AbilityKind::MindGlass => mind_glass::ALLOWED,
             AbilityKind::WrongDoor => wrong_door::ALLOWED,
             AbilityKind::FullHouse => full_house::ALLOWED,
@@ -1182,6 +1209,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::StuckLoop => AbilitySettings::StuckLoop(stuck_loop::parse(e, prefix, ab)?),
         AbilityKind::BadEdit => AbilitySettings::BadEdit(bad_edit::parse(e, prefix, ab)?),
         AbilityKind::GreatestHits => AbilitySettings::GreatestHits(greatest_hits::parse(e, prefix, ab)?),
+        AbilityKind::TakeANumber => AbilitySettings::TakeANumber(take_a_number::parse(e, prefix, ab)?),
+        AbilityKind::Magnet => AbilitySettings::Magnet(magnet::parse(e, prefix, ab)?),
+        AbilityKind::Shredder => AbilitySettings::Shredder(shredder::parse(e, prefix, ab)?),
         AbilityKind::MindGlass => AbilitySettings::MindGlass(mind_glass::parse(e, prefix, ab)?),
         AbilityKind::WrongDoor => AbilitySettings::WrongDoor(wrong_door::parse(e, prefix, ab)?),
         AbilityKind::FullHouse => AbilitySettings::FullHouse(full_house::parse(e, prefix, ab)?),
@@ -1299,6 +1329,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::StuckLoop => stuck_loop::check(e, prefix, ab),
         AbilityKind::BadEdit => bad_edit::check(e, prefix, ab),
         AbilityKind::GreatestHits => greatest_hits::check(e, prefix, ab),
+        AbilityKind::TakeANumber => take_a_number::check(e, prefix, ab),
+        AbilityKind::Magnet => magnet::check(e, prefix, ab),
+        AbilityKind::Shredder => shredder::check(e, prefix, ab),
         AbilityKind::MindGlass => mind_glass::check(e, prefix, ab),
         AbilityKind::WrongDoor => wrong_door::check(e, prefix, ab),
         AbilityKind::FullHouse => full_house::check(e, prefix, ab),
