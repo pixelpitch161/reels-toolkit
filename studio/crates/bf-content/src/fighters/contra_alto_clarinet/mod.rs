@@ -21,6 +21,7 @@ mod draw;
 pub mod look;
 mod meeting;
 pub mod personality;
+mod shredder;
 pub mod sound;
 mod stamp;
 pub mod voice;

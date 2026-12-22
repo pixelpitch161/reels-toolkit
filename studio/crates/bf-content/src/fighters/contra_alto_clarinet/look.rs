@@ -5,9 +5,9 @@
 
 use bf_core::event::Event;
 use bf_core::roster::FighterCfg;
-use bf_picture::camera::Cam;
+use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
-use bf_picture::look::{FrameCtx, Look, Payload, Phase};
+use bf_picture::look::{CanvasCtx, FrameCtx, Look, Payload, Phase};
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
@@ -16,6 +16,7 @@ use bf_picture::scene::{R_BALL as R, to_world};
 use super::clips::Clips;
 use super::draw::{Clip, W2, dist, px};
 use super::meeting;
+use super::shredder::{self, Ball};
 use super::stamp::{self, Under};
 
 /// How much nearer than it is a ball that flies over the other is drawn.
@@ -45,6 +46,7 @@ pub struct ContraAltoLook {
     pub(super) clips: Clips,
     pub(super) stamps: Vec<stamp::Run>,
     pub(super) meetings: Vec<meeting::Run>,
+    pub(super) shreds: Vec<shredder::Run>,
 }
 
 /// How far across the picture (not into it) a way on the floor goes, 0 to 1.
@@ -80,10 +82,12 @@ impl Look for ContraAltoLook {
         self.clips = Clips::default();
         self.stamps.clear();
         self.meetings.clear();
+        self.shreds.clear();
         for e in p.rec.events.iter().filter(|e| e.who() == Some(k)) {
             self.clips.read(e);
             stamp::read(&mut self.stamps, e);
             meeting::read(&mut self.meetings, e);
+            shredder::read(&mut self.shreds, e);
         }
         stamp::finish(&mut self.stamps, p, k);
     }
@@ -91,6 +95,27 @@ impl Look for ContraAltoLook {
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
         if phase != Phase::Fight || t >= p.t_ko {
             return;
+        }
+        let ball = if kk == self.k {
+            shredder::own(&self.shreds, t)
+        } else {
+            shredder::foe(&self.shreds, t)
+        };
+        match ball {
+            Some(Ball::Gone) => {
+                st.vis = false;
+                return;
+            }
+            Some(Ball::Moved(lift, sx, sy)) => {
+                st.lift = lift;
+                st.sx = Some(sx);
+                st.sy = Some(sy);
+                if lift > 0.3 {
+                    st.air_bias = st.air_bias.max(0.6);
+                }
+                return;
+            }
+            None => {}
         }
         if kk != self.k {
             match stamp::foe(&self.stamps, t) {
@@ -156,6 +181,11 @@ impl Look for ContraAltoLook {
             "cm_box" => Some(0.6),
             "cm_clang" => Some(if e.i(7) != 0 { 2.4 } else { 1.0 }),
             "cm_clonk" => Some(1.0),
+            "cp_in" => Some(0.9),
+            "cp_strip" => Some(0.5),
+            "cp_jam" => Some(1.9),
+            "cp_cough" => Some(1.0),
+            "cp_slap" => Some(2.4),
             _ => None,
         }
     }
@@ -166,8 +196,36 @@ impl Look for ContraAltoLook {
             "cs_stamp" if e.who() == Some(self.k) => Some(if e.i(3) == 2 { 1.2 } else { 0.5 }),
             "cm_clang" if e.who() == Some(self.k) => Some(1.2),
             "cm_clonk" if e.who() == Some(self.k) => Some(0.6),
+            "cp_jam" | "cp_slap" if e.who() == Some(self.k) => Some(1.0),
             "slam" => Some(0.9),
             _ => None,
+        }
+    }
+
+    /// The ruled sheet over the canvas.
+    fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
+        if c.in_fight && c.t < p.t_ko {
+            shredder::paint(&self.shreds, col, ic, c);
+        }
+    }
+
+    /// The enemy that came out of the shredder is in strips.
+    fn ball_after_sprite(
+        &self,
+        p: &PictureCtx,
+        kk: usize,
+        st: &BallState,
+        t: f64,
+        arr: &mut Img<f32>,
+        s: (f64, f64),
+        rp: f64,
+    ) {
+        if kk != self.k
+            && !st.shattered
+            && t < p.t_ko
+            && let Some((off, wrong)) = shredder::striped(&self.shreds, t)
+        {
+            shredder::slice(arr, s, rp, &off, wrong);
         }
     }
 
@@ -200,8 +258,10 @@ impl Look for ContraAltoLook {
         items
     }
 
-    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
+    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
         if f.in_fight && f.t < p.t_ko {
+            shredder::machine(&self.shreds, p, arr, f, fr, self.k);
+            shredder::over(&self.shreds, arr, f);
             self.clips.words(arr, f, self.k);
             meeting::words(&self.meetings, arr, f, self.k);
         }

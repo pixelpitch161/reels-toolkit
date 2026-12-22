@@ -373,6 +373,14 @@ impl Sheet {
         }
     }
 
+    pub(super) fn get(&self, x: i64, y: i64) -> (V3, f64) {
+        if x >= 0 && y >= 0 && x < self.w as i64 && y < self.h as i64 {
+            self.px[y as usize * self.w + x as usize]
+        } else {
+            (INK, 0.0)
+        }
+    }
+
     pub(super) fn rect(&mut self, x0: i64, y0: i64, x1: i64, y1: i64, col: V3, a: f64) {
         for y in y0..y1 {
             for x in x0..x1 {
