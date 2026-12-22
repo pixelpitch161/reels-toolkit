@@ -142,6 +142,10 @@ fn screens() -> Vec<(&'static str, ViewModel)> {
         ("desk without moves", desk::without_moves()),
         ("requests", drawers::requests()),
         ("requests open", drawers::requests_open("Flute vs Tuba")),
+        (
+            "requests without moves",
+            with_drawer(desk::without_moves(), Drawer::Requests),
+        ),
         ("to post", drawers::to_post().0),
         ("queue", with_drawer(recipe::queue(), Drawer::Queue)),
         ("episodes", in_view(drawers::episodes().0, View::Episodes)),

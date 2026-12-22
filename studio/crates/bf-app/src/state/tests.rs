@@ -3443,7 +3443,12 @@ pub(super) fn answer_all(
 /// An app whose request list arrives while it searches (version "1.25.0"): no health check starts until the
 /// search is stopped, then the list's first pair is checked. With the handle that changes the list.
 pub(super) fn checking() -> (AppState, Arc<std::sync::Mutex<crate::seam::upkeep::SampleRequests>>) {
-    let mut s = ready();
+    checking_with(sample::roster())
+}
+
+/// [`checking`] with `roster`.
+pub(super) fn checking_with(roster: Roster) -> (AppState, Arc<std::sync::Mutex<crate::seam::upkeep::SampleRequests>>) {
+    let mut s = ready_with(roster);
     s.set_health_version("1.25.0");
     test_clock(&mut s, 1_000);
     searching(&mut s);
@@ -3683,7 +3688,7 @@ fn next_request_skips_cant_make() {
 }
 
 /// The checks `CheckHealth` asked for among `effects`: each pair, and the game it is checked in.
-fn checks_in(effects: &[Effect]) -> Vec<([String; 2], Game)> {
+pub(super) fn checks_in(effects: &[Effect]) -> Vec<([String; 2], Game)> {
     sent(effects)
         .into_iter()
         .filter_map(|c| match c {

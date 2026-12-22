@@ -4,6 +4,7 @@
 
 use super::tests::*;
 use super::*;
+use crate::model::health::{self, Health};
 use crate::model::shortlist::FilterSpec;
 use crate::seam::sample;
 
@@ -303,4 +304,117 @@ fn only_a_fighter_with_moves_can_be_picked() {
     s.dispatch(Action::SetGame(Game::Boxing));
     s.dispatch(pick(1, "OBOE"));
     assert_eq!(s.vm.draft.fighters, ["FLUTE".to_string(), "OBOE".to_string()]);
+}
+
+/// A request whose pair the desk's game has no moves for is listed as ever. Where a request says what is wrong with it,
+/// it says who is Boxing only; it is no part of the checks made in that game, nor of their count, and N passes over it.
+/// In Boxing it is as it always was.
+#[test]
+fn a_request_without_moves_is_listed_and_not_checked() {
+    let (mut s, _) = checking_with(new_fighters(&["TROMBONE"]));
+    // Boxing: the list's first pair is being checked, as every pair is
+    let fight = "French Horn vs Trombone";
+    let row = s.vm.requests.rows[row_index(&s, fight)].clone();
+    let listed = s.vm.requests.listed(&s.vm.history);
+    assert_eq!(s.vm.health_of(&row), Health::Checking);
+    assert_eq!((s.vm.health.done, s.vm.health.total), (0, 8));
+    // Bar Fight, while that boxing check runs: it goes on
+    let fx = s.dispatch(Action::SetGame(Game::BarFight));
+    assert_eq!(count(&fx, is_stop_health), 0, "{fx:?}");
+    assert_eq!(
+        s.vm.requests.listed(&s.vm.history),
+        listed,
+        "every request is still listed"
+    );
+    let why = Health::CantMake {
+        reason: "Trombone is Boxing only for now.".to_string(),
+    };
+    assert_eq!(s.vm.health_of(&row), why);
+    assert_eq!(
+        health::line(&why, ["French horn", "Trombone"]),
+        "Can't make \u{b7} Trombone is Boxing only for now."
+    );
+    assert_eq!(
+        s.vm.health_in(&row, Game::Boxing),
+        Health::Checking,
+        "its boxing check runs"
+    );
+    assert_eq!((s.vm.health.done, s.vm.health.total), (0, 7), "one fewer to check");
+    // every other pair is checked in Bar Fight, then in Boxing; this one in Boxing only
+    let mut order = vec![(horn_trombone(), Game::Boxing)];
+    let mut fx = s.apply(health_answer(horn_trombone(), 0.5, 0.06));
+    while let [(pair, game)] = &checks_in(&fx)[..] {
+        order.push((pair.clone(), *game));
+        fx = s.apply(health_answer(pair.clone(), 0.5, 0.06));
+    }
+    assert_eq!(order.len(), 1 + 7 + 7, "{order:?}");
+    assert!(!order.contains(&(horn_trombone(), Game::BarFight)), "{order:?}");
+    assert_eq!((s.vm.health.done, s.vm.health.total), (7, 7));
+    // N takes the first that can be made in this game
+    s.dispatch(Action::NextRequest);
+    assert_eq!(s.vm.draft.request.fight.as_deref(), Some("Flute vs French Horn"));
+    assert_eq!(crate::state::post::next_request(&s.vm), Some(1), "and says so");
+    // started by hand, the pair is on the desk with the sentence, and nothing runs for it
+    let i = row_index(&s, fight);
+    let mut fx = s.dispatch(Action::StartRequest(i));
+    fx.extend(described(&mut s));
+    assert_eq!(s.vm.draft.fighters, horn_trombone());
+    assert_eq!(s.vm.fight_problem.as_deref(), Some(SENTENCE));
+    assert_eq!(count(&fx, makes_work), 0, "{fx:?}");
+    // in Boxing it is as it is today
+    s.dispatch(Action::SetGame(Game::Boxing));
+    assert_eq!(s.vm.fight_problem, None);
+    assert_eq!(s.vm.health_of(&row), Health::Fair { left_share: 0.5 });
+    assert_eq!((s.vm.health.done, s.vm.health.total), (8, 8));
+}
+
+/// How the desk's own pair stands is said the same way (the Balance row), and the warning that its fights may not fit
+/// the story, with its ways round, is not: there are no fights to make anyway.
+#[test]
+fn a_pair_without_moves_stands_as_boxing_only() {
+    let mut s = ready_with(new_fighters(&["TROMBONE"]));
+    described(&mut s);
+    s.dispatch(Action::SetGame(Game::BarFight));
+    described(&mut s);
+    let why = Health::CantMake {
+        reason: "Trombone is Boxing only for now.".to_string(),
+    };
+    assert_eq!(s.vm.pair_health(), why);
+    assert_eq!(crate::screens::recipe::will_not_work(&s.vm), None);
+    s.dispatch(pick(1, "TUBA"));
+    assert_ne!(s.vm.pair_health(), why);
+}
+
+/// A rematch is made in its video's game. When that game has no moves for one of the two (a video of another copy of the
+/// app), the pair is on the desk with the sentence and nothing runs for it; a rematch of the pair's boxing video is as
+/// ever.
+#[test]
+fn a_rematch_without_moves_says_so_and_starts_nothing() {
+    use crate::model::episodes::EpisodeKey;
+    use crate::model::history::FightDetails;
+    let mut s = ready_with(new_fighters(&["TROMBONE"]));
+    described(&mut s);
+    let pair = s.vm.draft.fighters.clone();
+    let mut video = |game, seed| {
+        let details = FightDetails {
+            tempo_bpm: 133.77,
+            theme: "big_top".to_string(),
+            handicap: Default::default(),
+            game,
+        };
+        let id = (s.vm.history).record_with(pair.clone(), seed, Some(details), Some("FLUTE".to_string()), 1);
+        EpisodeKey::Fight(id)
+    };
+    let (bar_fight, boxing) = (video(Game::BarFight, 7), video(Game::Boxing, 8));
+    let mut fx = s.dispatch(Action::RematchEpisode(bar_fight));
+    fx.extend(described(&mut s));
+    assert_eq!((s.vm.view, s.vm.draft.game), (View::Desk, Game::BarFight));
+    assert_eq!(s.vm.draft.fighters, pair, "the pair is kept");
+    assert_eq!(s.vm.fight_problem.as_deref(), Some(SENTENCE));
+    assert_eq!(count(&fx, makes_work), 0, "{fx:?}");
+    assert_nothing_starts(&mut s);
+    let mut fx = s.dispatch(Action::RematchEpisode(boxing));
+    fx.extend(described(&mut s));
+    assert_eq!((s.vm.draft.game, s.vm.fight_problem.as_ref()), (Game::Boxing, None));
+    assert!(count(&fx, makes_work) > 0, "{fx:?}");
 }

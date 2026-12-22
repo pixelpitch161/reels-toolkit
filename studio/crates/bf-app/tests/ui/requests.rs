@@ -8,6 +8,7 @@ use bf_app::fixtures::drawers::{self, FETCH_FAILED, LONG_COMMENT, NOW};
 use bf_app::screens::{desk, requests};
 use bf_app::state::requests::{Clock, RequestFilter};
 use bf_app::state::{Action, AppState, ViewModel};
+use bf_core::fightfile::Game;
 use egui::accesskit::Role;
 use egui::{Rect, Ui, pos2, vec2};
 use egui_kittest::Harness;
@@ -163,6 +164,28 @@ fn requests_list_most_asked_first_with_health() {
         assert!(has(&harness, chip), "{chip}");
     }
     assert_eq!(harness.unnamed_widgets(), Vec::<String>::new());
+}
+
+/// In a game that has no moves for a request's pair the request is listed as ever, and where its row says how the pair
+/// stands it says who is Boxing only. In Boxing it says what it always did.
+#[test]
+fn a_request_without_moves_says_so_in_its_row() {
+    let _gpu = gpu();
+    let shown = |game| {
+        let mut vm = drawers::requests();
+        bf_app::seam::sample::boxing_only(vm.roster.as_mut().expect("the sample roster"), &["TUBA"]);
+        vm.draft.game = game;
+        drawer(BODY, vm)
+    };
+    let (boxing, bar_fight) = (shown(Game::Boxing), shown(Game::BarFight));
+    assert_eq!(fights(&boxing), fights(&bar_fight));
+    let says = |harness: &Harness<'_, Slot>, words: &str| harness.query_all_by_label_contains(words).count();
+    let (fair, left_out) = (
+        "Fair \u{b7} Flute 47% / Tuba 53%",
+        "Can't make \u{b7} Tuba is Boxing only for now.",
+    );
+    assert_eq!((says(&boxing, fair), says(&boxing, left_out)), (1, 0));
+    assert_eq!((says(&bar_fight, fair), says(&bar_fight, left_out)), (0, 1));
 }
 
 #[test]

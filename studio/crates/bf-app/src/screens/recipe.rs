@@ -544,8 +544,12 @@ fn balls_a_side(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
 }
 
 /// When the pair will not work (US23), why, in one line: its health is Uneven or Can't make, or a finished search
-/// found no fit.
+/// found no fit. Nothing for a pair the draft's game has no moves for: no fight of it can be made anyway, and the desk
+/// says so with the ways out (`ViewModel::no_moves`).
 pub fn will_not_work(vm: &ViewModel) -> Option<String> {
+    if vm.no_moves(&vm.draft.fighters, vm.draft.game).is_some() {
+        return None;
+    }
     let h = vm.pair_health();
     if matches!(h, Health::Uneven { .. } | Health::CantMake { .. }) {
         return Some(format!("{}. The fights may not fit the story.", health_line(vm)));

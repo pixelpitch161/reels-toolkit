@@ -169,6 +169,13 @@ impl ViewModel {
         lacking.first().map(|f| wording::no_moves(game, &f.name))
     }
 
+    /// [`Self::no_moves`] in a few words, for a line of a list and a switch that cannot turn: who of `fighters` `game`
+    /// leaves out ("Trombone is Boxing only for now.").
+    pub fn left_out(&self, fighters: &[String; 2], game: Game) -> Option<String> {
+        let lacking = self.roster.as_ref()?.without_moves(fighters, game);
+        wording::left_out_by_name(&lacking, game)
+    }
+
     /// The two fighters' colours, left then right.
     pub fn colors(&self) -> [[u8; 3]; 2] {
         [0, 1].map(|side| self.fighter(side).map_or(NO_COLOR, |f| f.color))

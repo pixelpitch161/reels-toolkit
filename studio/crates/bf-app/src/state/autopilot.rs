@@ -10,6 +10,9 @@
 //! - Every pair is made in boxing until the owner sets it to Bar Fight with its row's switch (`SetGame`, for this
 //!   plan; the autopilot never sets a game itself). A Bar Fight pair is made at 3 a side with the default cover and
 //!   mix, has no arena or mood, and its health, its rematch and its finding are its Bar Fight ones.
+//! - A pair is only planned and found in a game that has moves for both its fighters (`ViewModel::no_moves`). In any
+//!   other game its row cannot be ticked (its health says who is left out), its switch does not turn, a pair typed in
+//!   is not added, no card is asked for, and a pair that a saved run has there fails with the sentence.
 //! - Start fixes the run: each pair's whole draft (`new_run_draft`), the hold of When, the next run id. Then the
 //!   finding lane finds one pair at a time (`Command::FindFights`), and each answer moves its pair on: OnWall for
 //!   Find fights, I pick; a pick of the first fight for the other two; NoFit or Failed with why. A desk balance,
@@ -39,7 +42,7 @@ use crate::model::requests::RequestRow;
 use crate::model::shortlist::{FilterSpec, SearchState};
 use crate::model::story::{self, StoryView};
 use crate::model::take::Frame;
-use crate::model::{JobId, View, balance::BalanceStats};
+use crate::model::{JobId, Notice, View, balance::BalanceStats};
 use crate::seam::{Command, Event, FindStep};
 
 /// What the Autopilot view draws from.
@@ -335,6 +338,10 @@ impl AppState {
                     .iter()
                     .any(|p| p.fighters == fighters || p.fighters == swapped);
                 if fighters[0] != fighters[1] && known(&fighters[0]) && known(&fighters[1]) && !planned {
+                    if let Some(text) = self.vm.no_moves(&fighters, self.game_of(&fighters)) {
+                        self.vm.notices.push(Notice { text });
+                        return;
+                    }
                     self.vm.autopilot.plan.added.push(fighters);
                     self.autopilot.dirty = true;
                 }
@@ -539,7 +546,8 @@ impl AppState {
     }
 
     /// `SetGame`: the plan's pair `fighters` is made in `game` for this plan, its rows read again in that game. A
-    /// row set to Bar Fight is ticked (`refresh_plan` unticks it again when it can't be made in Bar Fight either).
+    /// row set to Bar Fight is ticked (`refresh_plan` unticks it again when it can't be made in Bar Fight either). A
+    /// game without moves for the pair is refused in words, and the pair stays as it is.
     fn set_pair_game(&mut self, fighters: [String; 2], game: Game) {
         let plan = &self.vm.autopilot.plan;
         let fights: Vec<String> = (plan.rows.iter())
@@ -547,6 +555,10 @@ impl AppState {
             .map(|r| r.fight.clone())
             .collect();
         if (fights.is_empty() && !plan.added.contains(&fighters)) || self.game_of(&fighters) == game {
+            return;
+        }
+        if let Some(text) = self.vm.no_moves(&fighters, game) {
+            self.vm.notices.push(Notice { text });
             return;
         }
         match game {
@@ -800,7 +812,8 @@ impl AppState {
         shows
     }
 
-    /// Asks for the title card of each pair of the run plan (and of the run) whose card is neither here nor asked.
+    /// Asks for the title card of each pair of the run plan (and of the run) whose card is neither here nor asked; a
+    /// pair its game has no moves for has none.
     fn ask_cards(&mut self, fx: &mut Vec<Effect>) {
         let mut wanted: Vec<(u64, Draft, bool)> = Vec::new();
         if let Some(run) = &self.vm.autopilot.book.run {
@@ -820,7 +833,10 @@ impl AppState {
             wanted.push((key, self.new_run_draft(&pair.fighters, row, show), show.rematch));
         }
         for (key, draft, rematch) in wanted {
-            if self.autopilot.cards_asked.contains(&key) || self.vm.autopilot.cards.contains_key(&key) {
+            if self.autopilot.cards_asked.contains(&key)
+                || self.vm.autopilot.cards.contains_key(&key)
+                || self.vm.no_moves(&draft.fighters, draft.game).is_some()
+            {
                 continue;
             }
             self.autopilot.cards_asked.insert(key);
@@ -938,7 +954,8 @@ impl AppState {
 
     /// When no pair is being found: the first pair waiting is found (`FindFights`), with no balance when this
     /// version's health check gave numbers fed the same way or the pair is made anyway. A pair whose fighter the
-    /// roster lost, or whose request left the list, fails with why and the next is taken.
+    /// roster lost, whose request left the list, or whose game has no moves for it, fails with why and the next is
+    /// taken.
     fn find_next(&mut self, fx: &mut Vec<Effect>) {
         if self.finding() || self.vm.roster.is_none() || super::upkeep::closing(&self.vm) {
             return;
@@ -969,7 +986,7 @@ impl AppState {
                     crate::wording::display_name(name)
                 )),
                 _ if left => Some("Its request left the request list.".to_string()),
-                _ => None,
+                (Some(draft), None) => self.vm.no_moves(&draft.fighters, draft.game),
             };
             if let Some(reason) = failed {
                 if let Some(p) = self.run_pair_mut(i) {

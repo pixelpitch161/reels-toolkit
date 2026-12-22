@@ -7,6 +7,8 @@
 //!   is in Bar Fight (ruling R52); a pair the autopilot's plan has set to Bar Fight is checked in Bar Fight before
 //!   them all, as the owner asked for it. A Bar Fight is checked at its default settings (3 a side, the default cover
 //!   and mix). The count the status bar shows (`HealthView::done` of `total`) is of the checks in the desk's game.
+//! - A pair that a game has no moves for (`ViewModel::no_moves`) is never checked in it, nor counted: its health there
+//!   is Can't make, with who is Boxing only (`ViewModel::left_out`), whatever a check once said.
 //! - Only while the foreground is quiet: no balance running or measuring, no search running, no video rendering,
 //!   neither the preview nor the review wall playing. When such work starts while a check runs, the check is stopped
 //!   (`Command::StopHealth`, sent once); its pair, still without a row, is the first checked again once it is quiet.
@@ -47,7 +49,7 @@ pub struct HealthView {
     pub done: usize,
     /// How many checks the lane makes in the desk's game (the status bar's count): one for each different pair in
     /// the app the request list has, and in Bar Fight one for each other pair the autopilot's plan has set to Bar
-    /// Fight.
+    /// Fight; none for a pair the game has no moves for.
     pub total: usize,
 }
 
@@ -98,7 +100,7 @@ impl AppState {
 
     /// The checks the lane makes, in its order, each once: the pairs of the autopilot's plan set to Bar Fight, in
     /// Bar Fight; then the listed pairs in the app in the desk's game, the one a request starts in (ruling R52); then,
-    /// when that is Bar Fight, the listed pairs in boxing too.
+    /// when that is Bar Fight, the listed pairs in boxing too. A pair is left out of a game that has no moves for it.
     fn wanted_checks(&self) -> Vec<([String; 2], Game)> {
         let mut checks: Vec<([String; 2], Game)> = (self.bar_fight_pairs().into_iter())
             .filter(|p| p[0] != p[1])
@@ -118,6 +120,7 @@ impl AppState {
                 }
             }
         }
+        checks.retain(|(pair, game)| self.vm.no_moves(pair, *game).is_none());
         checks
     }
 
@@ -268,8 +271,14 @@ impl super::ViewModel {
         self.health_in(row, self.draft.game)
     }
 
-    /// A request's health in `game`: this version's check of its pair in that game, Checking while it runs.
+    /// A request's health in `game`: Can't make, and who is left out, when the game has no moves for its pair; else
+    /// this version's check of the pair in that game, Checking while it runs.
     pub fn health_in(&self, row: &RequestRow, game: Game) -> Health {
+        if let Pair::Fighters(pair) = &row.pair
+            && let Some(reason) = self.left_out(pair, game)
+        {
+            return Health::CantMake { reason };
+        }
         let h = &self.health;
         let running = h.running.as_ref().map(|pair| (pair, h.running_game));
         health_in(row, &h.book, running, &h.version, game)
