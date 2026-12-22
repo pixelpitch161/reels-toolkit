@@ -12,7 +12,7 @@ use bf_core::dmath::{self, PI};
 use bf_picture::camera::{Cam, V3};
 use bf_picture::raster::Frame;
 
-use super::cel::{Cel, Rays, set, under};
+use super::cel::{Cel, set, under};
 use super::kit::{P2, mix, px, ramp, ss};
 use super::vfx::rnd;
 
@@ -133,13 +133,12 @@ struct Wheel {
 const FINE: f64 = 0.0125;
 
 impl Wheel {
-    fn new(i: usize) -> Wheel {
-        let reach = PITCH[i] + OVER + 0.05;
+    fn new(reach: f64, spot: impl Fn(f64, f64) -> u8) -> Wheel {
         let n = (reach / FINE).ceil() as i64;
         let mut cells = Vec::with_capacity(((2 * n + 1) * (2 * n + 1)) as usize);
         for v in -n..=n {
             for u in -n..=n {
-                cells.push(spot(i, u as f64 * FINE, v as f64 * FINE));
+                cells.push(spot(u as f64 * FINE, v as f64 * FINE));
             }
         }
         Wheel { n, cells }
@@ -147,13 +146,14 @@ impl Wheel {
 
     /// What is at `p` from its shaft with the wheel turned by the angle whose cosine and sine are `cs`.
     fn at(&self, p: [f64; 2], cs: [f64; 2]) -> u8 {
-        let u = ((p[0] * cs[0] + p[1] * cs[1]) / FINE).round() as i64 + self.n;
-        let v = ((p[1] * cs[0] - p[0] * cs[1]) / FINE).round() as i64 + self.n;
+        let mid = self.n as f64 + 0.5;
+        let u = (p[0] * cs[0] + p[1] * cs[1]) / FINE + mid;
+        let v = (p[1] * cs[0] - p[0] * cs[1]) / FINE + mid;
         let w = 2 * self.n + 1;
-        if u < 0 || v < 0 || u >= w || v >= w {
+        if u < 0.0 || v < 0.0 || u >= w as f64 || v >= w as f64 {
             return 0;
         }
-        self.cells[(v * w + u) as usize]
+        self.cells[(v as i64 * w + u as i64) as usize]
     }
 }
 
@@ -208,7 +208,10 @@ fn spot(i: usize, u: f64, v: f64) -> u8 {
     is
 }
 
-static WHEELS: LazyLock<[Wheel; 2]> = LazyLock::new(|| [Wheel::new(0), Wheel::new(1)]);
+static WHEELS: LazyLock<[Wheel; 2]> =
+    LazyLock::new(|| [0, 1].map(|i| Wheel::new(PITCH[i] + OVER + 0.05, |u, v| spot(i, u, v))));
+static SLOWS: LazyLock<[Wheel; 2]> =
+    LazyLock::new(|| [0, 1].map(|i| Wheel::new(SLOW[i].r + 0.05, |u, v| slow_spot(&SLOW[i], u, v))));
 
 /// The two slower wheels in the deep: their teeth, radius, middle, how high their face is, how much they turn with the
 /// big one, how bright they are.
@@ -239,17 +242,39 @@ const SLOW: [Slow; 2] = [
     },
 ];
 
+/// Whether a slow wheel is anything at `u`, `v` from its middle: its rim with its teeth, five spokes, its hub.
+fn slow_spot(w: &Slow, u: f64, v: f64) -> u8 {
+    let (r, a) = (dmath::hypot(u, v), dmath::atan2(v, u));
+    let near = |n: f64| {
+        let s = a * n / (2.0 * PI) + 0.5;
+        (s - s.floor() - 0.5).abs() / n * 2.0 * PI
+    };
+    let rim = r > 0.80 * w.r && r < w.r + 0.05 && (r < w.r - 0.07 || near(w.n) * w.n < 0.25 * 2.0 * PI);
+    let spoke = r <= 0.82 * w.r && (dmath::sin(near(5.0)) * r < 0.06 || r < 0.20);
+    u8::from(rim || spoke)
+}
+
+/// The length of a way (this runs for every pixel).
+fn len(a: f64, b: f64) -> f64 {
+    (a * a + b * b).sqrt()
+}
+
 /// The amber light of the deep at a place.
 fn lamp(p: [f64; 2]) -> f64 {
     let (a, b) = (p[0] + 0.1, p[1] - 0.1);
     1.15 * dmath::exp(-(a * a / 3.6 + b * b / 1.7))
 }
 
+/// Whether a place is so near the hole that it matters where in it or round it it is.
+pub(super) fn near(p: [f64; 2]) -> bool {
+    p[1].abs() < HOLE[0] + 0.85 && p[0] > -PITCH[0] - HOLE[0] - 0.95 && p[0] < PITCH[1] + HOLE[1] + 1.0
+}
+
 /// How far outside the hole a place is (inside: less than 0).
 pub(super) fn outside(p: [f64; 2]) -> f64 {
     let d = [
-        dmath::hypot(p[0] + PITCH[0] + SPREAD[0], p[1]) - HOLE[0],
-        dmath::hypot(p[0] - PITCH[1] - SPREAD[1], p[1]) - HOLE[1],
+        len(p[0] + PITCH[0] + SPREAD[0], p[1]) - HOLE[0],
+        len(p[0] - PITCH[1] - SPREAD[1], p[1]) - HOLE[1],
     ];
     let h = (1.0 - (d[0] - d[1]).abs() / WAIST).max(0.0);
     d[0].min(d[1]) - h * h * WAIST * 0.25
@@ -257,7 +282,7 @@ pub(super) fn outside(p: [f64; 2]) -> f64 {
 
 /// How far outside the pitch circle of wheel `i`, whose shaft is at `c`, the place `p` is.
 fn outside_pitch(c: [f64; 2], p: [f64; 2], i: usize) -> f64 {
-    dmath::hypot(p[0] - c[0], p[1] - c[1]) - PITCH[i]
+    len(p[0] - c[0], p[1] - c[1]) - PITCH[i]
 }
 
 /// What a pixel shows, for the line drawn round things: which of them, and how high it is.
@@ -285,6 +310,7 @@ struct View<'a> {
     /// The shafts, the cosine and sine of the wheels' angles, the height of their faces, the way to the light.
     shaft: [[f64; 2]; 2],
     turn: [[f64; 2]; 2],
+    slow_turn: [[f64; 2]; 2],
     top: f64,
     light: [f64; 2],
     /// Where the leaves' edges are.
@@ -338,6 +364,10 @@ impl Machine {
 
     fn view<'a>(&'a self, shades: &'a [Shade], hall: V3) -> View<'a> {
         let turn = self.angles().map(|a| [dmath::cos(a), dmath::sin(a)]);
+        let slow_turn = SLOW.each_ref().map(|w| {
+            let a = self.turned * 2.0 * PI / f64::from(TEETH[0]) * w.turns;
+            [dmath::cos(a), dmath::sin(a)]
+        });
         let reach = [
             2.0 * (PITCH[0] + SPREAD[0] + 0.30) + 0.05,
             2.0 * (PITCH[1] + SPREAD[1] + 0.20) + 0.05,
@@ -348,6 +378,7 @@ impl Machine {
             hall,
             shaft: self.shafts(),
             turn,
+            slow_turn,
             top: self.top(),
             light: [self.side * LIGHT[0], LIGHT[1]],
             leaves: reach.map(|r| r * self.open),
@@ -372,20 +403,35 @@ impl Machine {
         )
     }
 
+    /// Where the window's pixels look, in the machine: the point of the canvas under each, and how far that moves for
+    /// each unit up. (All rays meet in the camera, so one plane gives the others.)
+    fn rays(&self, cam: &Cam, win: &Cel) -> Vec<([f64; 2], [f64; 2])> {
+        let xs: Vec<f64> = (0..win.w).map(|x| (win.x0 + x) as f64).collect();
+        let eye = self.from_floor([cam.pos[0], cam.pos[2]]);
+        let mut out = Vec::with_capacity((win.w * win.h) as usize);
+        for y in 0..win.h {
+            let (gx, gz, _) = cam.ground_hit(&xs, &vec![(win.y0 + y) as f64; xs.len()], 0.0);
+            out.extend(gx.into_iter().zip(gz).map(|(x, z)| {
+                let a = self.from_floor([x, z]);
+                (a, [(eye[0] - a[0]) / cam.pos[1], (eye[1] - a[1]) / cam.pos[1]])
+            }));
+        }
+        out
+    }
+
     /// Draws it into the canvas. `hall` is the light of the hall on it, `shades` what shades it.
     pub fn draw(&self, cam: &Cam, fr: &mut Frame, hall: V3, shades: &[Shade]) {
         if self.open <= 0.0 {
             return;
         }
         let win = self.window(cam, 6.0);
-        let rays = Rays::new(cam, &win);
         let view = self.view(shades, hall);
-        let look = |x: i64, y: i64| {
-            let (a, b) = (rays.hit(x, y, 0.0), rays.hit(x, y, 1.0));
-            let (a, b) = (self.from_floor(a), self.from_floor(b));
-            view.see(a, [b[0] - a[0], b[1] - a[1]], (x, y), under(fr, x, y))
-        };
-        let seen: Vec<Option<Seen>> = win.cells().map(|(x, y)| look(x, y)).collect();
+        let seen: Vec<Option<Seen>> = self
+            .rays(cam, &win)
+            .into_iter()
+            .zip(win.cells())
+            .map(|((a, up), (x, y))| view.see(a, up, (x, y), under(fr, x, y)))
+            .collect();
         let get = |x: i64, y: i64| {
             let (a, b) = (x - win.x0, y - win.y0);
             (a >= 0 && b >= 0 && a < win.w && b < win.h)
@@ -412,14 +458,13 @@ impl Machine {
     /// `r` pixels wide and high to each side, `z` deep.
     pub fn bite(&self, cam: &Cam, fr: &mut Frame, hall: V3, (c, r): (P2, P2), z: f64) {
         let win = Cel::round([(c.0 - r.0, c.1 - r.1), (c.0 + r.0, c.1 + r.1)], 9.0);
-        let rays = Rays::new(cam, &win);
         let view = self.view(&[], hall);
-        let tooth = |x: i64, y: i64| {
-            let (a, b) = (rays.hit(x, y, 0.0), rays.hit(x, y, 1.0));
-            let (a, b) = (self.from_floor(a), self.from_floor(b));
-            view.tooth(a, [b[0] - a[0], b[1] - a[1]], (x, y))
-        };
-        let teeth: Vec<Option<V3>> = win.cells().map(|(x, y)| tooth(x, y)).collect();
+        let teeth: Vec<Option<V3>> = self
+            .rays(cam, &win)
+            .into_iter()
+            .zip(win.cells())
+            .map(|((a, up), at)| view.tooth(a, up, at))
+            .collect();
         let get = |x: i64, y: i64| {
             let (a, b) = (x - win.x0, y - win.y0);
             (a >= 0 && b >= 0 && a < win.w && b < win.h)
@@ -472,7 +517,7 @@ impl View<'_> {
     fn face(&self, i: usize, p: [f64; 2], is: u8, at: (i64, i64)) -> V3 {
         let c = self.shaft[i];
         let d = [p[0] - c[0], p[1] - c[1]];
-        let r = dmath::hypot(d[0], d[1]).max(1e-6);
+        let r = len(d[0], d[1]).max(1e-6);
         let l = self.light;
         // brushed round the shaft: two fans of light that stand still while the wheel turns under them
         let along = ((d[0] * l[0] + d[1] * l[1]) / r).abs();
@@ -652,7 +697,9 @@ impl View<'_> {
                 let c = if k == 0.0 {
                     INK
                 } else {
-                    here.map(|c| (c * k + 16.0 * (k - 0.6)).min(255.0))
+                    // (its crest catches the light from below: on a black floor that is all there is of it)
+                    let crest = if k > 1.4 { 0.42 } else { 0.0 };
+                    std::array::from_fn(|j| (here[j] * k + 16.0 * (k - 0.6)).clamp(AMBER[j] * crest, 255.0))
                 };
                 return Some(Seen {
                     c,
@@ -671,7 +718,7 @@ impl View<'_> {
             / 3.0;
         let k = 1.0 + soft * (0.62 * v - 0.42);
         Some(Seen {
-            c: here.map(|c| (c * k).min(255.0)),
+            c: here.map(|c| (c * k + 9.0 * soft * v).min(255.0)),
             what: CANVAS,
             y: 0.0,
         })
@@ -688,7 +735,7 @@ impl View<'_> {
             let h = FLOOR * f64::from(i) / f64::from(STEPS);
             let p = on(h);
             let fog = (1.12 + 0.62 * h).clamp(0.25, 1.0);
-            let light = lamp(p) * hot;
+            let light = || lamp(p) * hot;
             if outside(p) >= 0.0 {
                 // the wall: the canvas's own thickness, then planks
                 let c = if h > -0.10 {
@@ -699,7 +746,7 @@ impl View<'_> {
                     let s = p[0] * 3.2 + 100.0;
                     let gap = s - s.floor() < 0.10;
                     let grain = 0.05 * rnd(41, s.floor() as u64);
-                    let b = (0.10 + grain + 0.62 * light * (1.15 + 0.75 * h).clamp(0.2, 1.0)).min(0.99);
+                    let b = (0.10 + grain + 0.62 * light() * (1.15 + 0.75 * h).clamp(0.2, 1.0)).min(0.99);
                     ramp(&PLANK, if gap { 0.4 * b } else { b }, x, y, 0.5)
                 };
                 return show(c, DEEP, h);
@@ -708,21 +755,21 @@ impl View<'_> {
             for i in 0..2 {
                 let d = [p[0] - self.shaft[i][0], p[1] - self.shaft[i][1]];
                 if d[0] * d[0] + d[1] * d[1] < 0.0081 && h < self.top - THICK {
-                    let b = 0.40 - 3.2 * d[0] * self.m.side + 0.25 * light;
+                    let b = 0.40 - 3.2 * d[0] * self.m.side + 0.25 * light();
                     let c = ramp(&STEEL, (b * fog).clamp(0.0, 0.99), x, y, 0.3);
                     return show(c, ROD, h);
                 }
             }
             let crosses = |y: f64| h <= y && last > y;
             if crosses(-0.42)
-                && let Some(c) = self.bridge(on(-0.42), light, at)
+                && let Some(c) = self.bridge(on(-0.42), light(), at)
             {
                 return show(c, BRIDGE, -0.42);
             }
-            for w in &SLOW {
+            for (i, w) in SLOW.iter().enumerate() {
                 for (y0, face) in [(w.y, true), (w.y - 0.05, false), (w.y - 0.10, false)] {
                     if crosses(y0)
-                        && let Some(c) = self.slow(w, on(y0), face, fog * hot, at)
+                        && let Some(c) = self.slow(i, on(y0), face, fog * hot, at)
                     {
                         return show(c, DEEP, y0);
                     }
@@ -746,7 +793,7 @@ impl View<'_> {
     /// The steel bridge under the wheels, with its screws and a ruby.
     fn bridge(&self, p: [f64; 2], light: f64, at: (i64, i64)) -> Option<V3> {
         let (u, v) = (0.80 * p[0] + 0.60 * p[1], 0.80 * p[1] - 0.60 * p[0]);
-        let end = |c: f64, r: f64| dmath::hypot(u - c, v) < r;
+        let end = |c: f64, r: f64| len(u - c, v) < r;
         if !((v.abs() < 0.13 && u.abs() < 1.6) || end(-1.2, 0.27) || end(1.15, 0.24)) {
             return None;
         }
@@ -771,22 +818,13 @@ impl View<'_> {
     }
 
     /// One of the slow wheels of the deep at `p`: its face or its side.
-    fn slow(&self, w: &Slow, p: [f64; 2], face: bool, bright: f64, at: (i64, i64)) -> Option<V3> {
+    fn slow(&self, i: usize, p: [f64; 2], face: bool, bright: f64, at: (i64, i64)) -> Option<V3> {
+        let w = &SLOW[i];
         let d = [p[0] - w.at[0], p[1] - w.at[1]];
-        let r = dmath::hypot(d[0], d[1]);
-        if r > w.r + 0.05 {
+        if SLOWS[i].at(d, self.slow_turn[i]) == 0 {
             return None;
         }
-        let a = dmath::atan2(d[1], d[0]) - self.m.turned * 2.0 * PI / f64::from(TEETH[0]) * w.turns;
-        let near = |n: f64| {
-            let s = a * n / (2.0 * PI) + 0.5;
-            (s - s.floor() - 0.5).abs() / n * 2.0 * PI
-        };
-        let rim = r > 0.80 * w.r && (r < w.r - 0.07 || near(w.n) * w.n < 0.25 * 2.0 * PI);
-        let spoke = r <= 0.82 * w.r && (dmath::sin(near(5.0)) * r < 0.06 || r < 0.20);
-        if !rim && !spoke {
-            return None;
-        }
+        let r = len(d[0], d[1]);
         let along = ((d[0] * self.light[0] + d[1] * self.light[1]) / r.max(1e-6)).abs();
         let fan = 0.30 * along * along * along * along * along * along;
         let b = w.lit * (0.42 + fan + 0.60 * lamp(p)) * bright * if face { 0.66 } else { 0.24 };

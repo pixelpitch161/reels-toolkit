@@ -24,7 +24,7 @@ use super::cel::{lamp, quad, set, under, word};
 use super::clock;
 use super::kit::{P2, mix, px, ring, ss, xz};
 use super::part::{Part, Pose, Tug};
-use super::pit::{AMBER, GREASE, INK, Machine, NIP, Shade, TOP, outside, print};
+use super::pit::{AMBER, GREASE, INK, Machine, NIP, Shade, TOP, near, outside, print};
 use super::vfx::rnd;
 
 // ------------------------------------------------------------------ the engine's numbers (keep in step)
@@ -817,6 +817,9 @@ impl Part for Works {
         if let Some((_, _, m)) = self.machine(c.t) {
             for (j, col) in col.iter_mut().enumerate() {
                 let q = m.from_floor(xz([c.sxp[j], c.szp[j]]));
+                if !near(q) {
+                    continue;
+                }
                 let far = outside(q);
                 if !(0.0..0.8).contains(&far) {
                     continue;
@@ -842,13 +845,14 @@ impl Part for Works {
         }
         // grease shows as a stain on a light floor, as a dull shine on a dark one
         let (tone, most) = if dark > 0.5 {
-            ([104.0, 86.0, 70.0], 0.55)
+            ([150.0, 122.0, 90.0], 0.62)
         } else {
             (GREASE, 0.60)
         };
         for (j, col) in col.iter_mut().enumerate() {
             let at = xz([c.sxp[j], c.szp[j]]);
-            let k = print([r.side * at[0] - NIP, at[1]]);
+            let at = [r.side * at[0] - NIP, at[1]];
+            let k = if near(at) { print(at) } else { 0.0 };
             if k > 0.0 {
                 let b = BAYER[c.ys[j] % 4][c.xs[j] % 4];
                 if left > b {
