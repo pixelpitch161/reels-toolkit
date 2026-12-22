@@ -569,6 +569,7 @@ is the maths library's last places).
 | Ts2 | TENOR SAX | cone, the jazz mouthpiece at 650 Hz | vibrato 18 cents at 5 Hz | warm with an edge |
 | Bs2 | BARI SAX | cone, the jazz mouthpiece at 450 Hz | vibrato 15 cents at 4.8 Hz | dark and buzzy, the edge on top |
 | Cl1 | CLARINET | cylinder, the French Boehm clarinet | no vibrato | dark low notes (odd overtones), a clear top |
+| Acl1 | ALTO CLARINET | cylinder in E flat, half as long again as the clarinet's, a curved metal neck, an upturned metal bell, a wider and softer reed (2026-12-22, built without a round: Aedan judges it by ear) | vibrato 7 cents at 4.8 Hz | veiled and warm, a little breath, between the clarinet and the bass clarinet |
 | Bc1 | BASS CLARINET | cylinder, the standard bass clarinet | no vibrato | deep and woody |
 | Ca1 | CONTRA-ALTO CLARINET | cylinder, the folded metal "paperclip" (Leblanc's), a fifth under the bass clarinet: a reed a little softer than the bass clarinet's, a metal bell with a small ring at 1.8 kHz (2026-12-22, built without a round: Aedan judges it by ear) | no vibrato | deep and hollow, leaner and brighter than Cc1 |
 | Cc1 | CONTRABASS CLARINET | cylinder, a softer reed (0.55) and a lower bell (550 Hz) | no vibrato | deep and round |
@@ -614,6 +615,11 @@ bellows. Trills, runs, repeated tonguing and multiphonics in a row are the compo
 The BASS SAX (Bx1, stage 6f) came after the round: built on the engine from how the bass saxophone works, next to the
 bari it sits under (on the same notes its octaves over 1 kHz 4 to 6 dB darker), every technique the saxophones have,
 its pads' clicks and knocks louder and slower, its harmonics (`Harmonic(2)`, `Harmonic(3)`) its altissimo.
+
+The ALTO CLARINET (Acl1, 2026-12-22) came after the round too: the clarinet's own engine a fifth lower, so its registers
+change a fifth lower (at the written break, sounding C sharp 4), with a softer reed (its cane rings at 2.1 kHz, the
+clarinet's higher), a lower tone-hole lattice (1150 Hz, the clarinet's 1500) and a gentle rise round 220 Hz for the
+wooden body. Darker and breathier than the clarinet, without the bass clarinet's boom, and quicker to speak than it.
 
 The CONTRA-ALTO CLARINET (Ca1, 2026-12-22) came after the round too: built from how the instrument works, between the
 bass clarinet and the contrabass clarinet it sits between in the choir. The tube is a cylinder closed by the reed, so
