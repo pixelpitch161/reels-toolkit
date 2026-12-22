@@ -13,6 +13,7 @@ use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
 use bf_picture::scene::{R_BALL as R, to_world};
+use bf_picture::ui::DrawLog;
 
 use super::act::{Act, Ball, Poses, Scene};
 use super::dream::Dream;
@@ -261,6 +262,32 @@ impl Look for VibraphoneLook {
                     }
                 }
             }
+        }
+    }
+
+    /// What sits on a ball or has it in its teeth: over its health ring, which is drawn after everything else.
+    fn after_post(
+        &self,
+        p: &PictureCtx,
+        img: &mut Img<u8>,
+        _log: &mut DrawLog,
+        f: &FrameCtx<'_>,
+        _drawn: &[DrawnBall],
+    ) {
+        if !Self::plays(p, f.t) || !self.acts().iter().any(|a| a.tops(f.t)) {
+            return;
+        }
+        let mut arr = Img::<f32>::new(img.w, img.h, img.c);
+        for (a, b) in arr.data.iter_mut().zip(&img.data) {
+            *a = f32::from(*b);
+        }
+        let s = self.scene(p, f);
+        for a in self.acts().iter().filter(|a| a.tops(f.t)) {
+            a.top(&s, &mut arr);
+        }
+        for (a, b) in arr.data.iter().zip(&mut img.data) {
+            // (a cast stops at 0 and 255 by itself)
+            *b = (a + 0.5) as u8;
         }
     }
 

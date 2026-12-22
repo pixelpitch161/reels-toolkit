@@ -211,6 +211,15 @@ pub(super) trait Act: Send + Sync {
     /// Over the finished picture (after the low-health light has dimmed it).
     fn after(&self, s: &Scene<'_>, arr: &mut Img<f32>, drawn: &[DrawnBall]) {}
 
+    /// Whether it draws anything over the balls' health rings at `t` ([`Act::top`]).
+    fn tops(&self, t: f64) -> bool {
+        false
+    }
+
+    /// Over the health rings and the hits' numbers too, only under the number in the ball: what sits on a ball, or has it in
+    /// its teeth.
+    fn top(&self, s: &Scene<'_>, arr: &mut Img<f32>) {}
+
     /// Whether ball `own`'s number is not to be read now.
     fn hides_hp(&self, t: f64, own: bool) -> bool {
         false
