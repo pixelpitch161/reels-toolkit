@@ -36,6 +36,7 @@ pub use kinds::rings::RingsCfg;
 pub use kinds::serpent::SerpentCfg;
 pub use kinds::sticks::SticksCfg;
 pub use kinds::swarm::SwarmCfg;
+pub use kinds::tombstone::TombstoneCfg;
 pub use kinds::triad::TriadCfg;
 pub use kinds::tuonela::TuonelaCfg;
 pub use kinds::umbrella::UmbrellaCfg;
@@ -152,7 +153,7 @@ pub const OLDER_ABILITY_KINDS: [(&str, bool); 9] = [
 
 /// The weapon kinds of the fighters made from scratch in the Studio (no Python kit reference), each with its module's
 /// `PORTED`, as [`OLDER_WEAPON_KINDS`].
-pub const NEW_WEAPON_KINDS: [(&str, bool); 23] = [
+pub const NEW_WEAPON_KINDS: [(&str, bool); 24] = [
     ("plunger", kinds::plunger::PORTED),
     ("mallets", kinds::mallets::PORTED),
     ("swarm", kinds::swarm::PORTED),
@@ -174,12 +175,13 @@ pub const NEW_WEAPON_KINDS: [(&str, bool); 23] = [
     ("paperclips", kinds::paperclips::PORTED),
     ("falling_set", kinds::falling_set::PORTED),
     ("umbrella", kinds::umbrella::PORTED),
+    ("tombstone", kinds::tombstone::PORTED),
     ("pick", kinds::pick::PORTED),
     ("triad", kinds::triad::PORTED),
 ];
 
 /// The ability kinds of the fighters made from scratch in the Studio, each with its module's `PORTED`.
-pub const NEW_ABILITY_KINDS: [(&str, bool); 62] = [
+pub const NEW_ABILITY_KINDS: [(&str, bool); 65] = [
     ("derby", abilities::derby::PORTED),
     ("stoptime", abilities::stoptime::PORTED),
     ("tremolo", abilities::tremolo::PORTED),
@@ -242,6 +244,9 @@ pub const NEW_ABILITY_KINDS: [(&str, bool); 62] = [
     ("private_cloud", abilities::private_cloud::PORTED),
     ("up_and_away", abilities::up_and_away::PORTED),
     ("one_drop", abilities::one_drop::PORTED),
+    ("wreath", abilities::wreath::PORTED),
+    ("monument", abilities::monument::PORTED),
+    ("last_laugh", abilities::last_laugh::PORTED),
 ];
 
 /// One fighter's roster entry.
@@ -377,6 +382,8 @@ pub enum WeaponCfg {
     FallingSet(kinds::falling_set::FallingSetCfg),
     /// Kind `umbrella` (BASS FLUTE's HOOK AND POP, a Studio kind), typed by `roster::kinds::umbrella`.
     Umbrella(kinds::umbrella::UmbrellaCfg),
+    /// Kind `tombstone` (BASS TROMBONE's TOMBSTONES, a Studio kind), typed by `roster::kinds::tombstone`.
+    Tombstone(kinds::tombstone::TombstoneCfg),
     /// Kind `pick` (BASS GUITAR's PICK TOSS, a Studio kind), typed by `roster::kinds::pick`.
     Pick(kinds::pick::PickCfg),
     /// Kind `triad` (BARITONE HORN's TRIAD, a Studio kind), typed by `roster::kinds::triad`.
@@ -674,6 +681,7 @@ impl Entry<'_> {
                 Ok(WeaponCfg::FallingSet(kinds::falling_set::parse(self, w)?))
             }
             "umbrella" if kinds::umbrella::PORTED => Ok(WeaponCfg::Umbrella(kinds::umbrella::parse(self, w)?)),
+            "tombstone" if kinds::tombstone::PORTED => Ok(WeaponCfg::Tombstone(kinds::tombstone::parse(self, w)?)),
             "pick" if kinds::pick::PORTED => Ok(WeaponCfg::Pick(kinds::pick::parse(self, w)?)),
             "triad" if kinds::triad::PORTED => Ok(WeaponCfg::Triad(kinds::triad::parse(self, w)?)),
             _ => Ok(WeaponCfg::Unsupported(kind)),
@@ -793,6 +801,7 @@ impl FighterCfg {
             WeaponCfg::Paperclips(w) => kinds::paperclips::check(&e, w)?,
             WeaponCfg::FallingSet(w) => kinds::falling_set::check(&e, w)?,
             WeaponCfg::Umbrella(w) => kinds::umbrella::check(&e, w)?,
+            WeaponCfg::Tombstone(w) => kinds::tombstone::check(&e, w)?,
             WeaponCfg::Pick(w) => kinds::pick::check(&e, w)?,
             WeaponCfg::Triad(w) => kinds::triad::check(&e, w)?,
             WeaponCfg::Unsupported(_) => {}
@@ -889,6 +898,7 @@ impl WeaponCfg {
             WeaponCfg::Paperclips(w) => return kinds::paperclips::main16(w),
             WeaponCfg::FallingSet(w) => return kinds::falling_set::main16(w),
             WeaponCfg::Umbrella(w) => return kinds::umbrella::main16(w),
+            WeaponCfg::Tombstone(w) => return kinds::tombstone::main16(w),
             WeaponCfg::Pick(w) => return kinds::pick::main16(w),
             WeaponCfg::Triad(w) => return kinds::triad::main16(w),
             WeaponCfg::Unsupported(_) => return None,
@@ -958,6 +968,7 @@ impl WeaponCfg {
             WeaponCfg::Paperclips(w) => kinds::paperclips::ball_start(w),
             WeaponCfg::FallingSet(w) => kinds::falling_set::ball_start(w),
             WeaponCfg::Umbrella(w) => kinds::umbrella::ball_start(w),
+            WeaponCfg::Tombstone(w) => kinds::tombstone::ball_start(w),
             WeaponCfg::Pick(w) => kinds::pick::ball_start(w),
             WeaponCfg::Triad(w) => kinds::triad::ball_start(w),
             WeaponCfg::Unsupported(_) => BallStart::default(),
@@ -1018,6 +1029,7 @@ impl WeaponCfg {
             WeaponCfg::Paperclips(_) => "paperclips",
             WeaponCfg::FallingSet(_) => "falling_set",
             WeaponCfg::Umbrella(_) => "umbrella",
+            WeaponCfg::Tombstone(_) => "tombstone",
             WeaponCfg::Pick(_) => "pick",
             WeaponCfg::Triad(_) => "triad",
             WeaponCfg::Unsupported(kind) => kind,
