@@ -28,6 +28,7 @@ written::fights! {
     soprillo_sax: "SOPRILLO SAX" v "TROMBONE",
     oboe: "OBOE" v "TROMBONE",
     english_horn: "ENGLISH HORN" v "TRUMPET",
+    bass_oboe: "BASS OBOE" v "TRUMPET",
     bassoon: "BASSOON" v "TRUMPET",
     contrabassoon: "CONTRABASSOON" v "CLARINET",
     bass_clarinet: "BASS CLARINET" v "TRUMPET",
