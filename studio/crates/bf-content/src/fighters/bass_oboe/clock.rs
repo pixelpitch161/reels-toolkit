@@ -516,7 +516,7 @@ fn fill(fr: &mut Img<f32>, pts: &[P2], col: V3, solid: f64) {
             })
             .collect();
         cuts.sort_by(f64::total_cmp);
-        for c in cuts.chunks_exact(2) {
+        for c in cuts.as_chunks::<2>().0 {
             let (xa, xb) = (c[0].ceil().max(0.0) as usize, c[1].floor().min(W as f64 - 1.0));
             if xb < 0.0 {
                 continue;

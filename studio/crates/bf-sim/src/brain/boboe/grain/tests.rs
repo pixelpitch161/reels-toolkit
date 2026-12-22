@@ -30,8 +30,13 @@ fn pair(k: usize, other: &str) -> [FighterCfg; 2] {
 
 /// A fight with the Bass Oboe in corner `k` whose special is fired on beat `on`, for `beats` more; `each` may meddle
 /// after every step (it is given the quarters since the start).
-fn fight(k: usize, on: i64, beats: f64, mut each: impl FnMut(&mut Fight, f64)) -> (Vec<Event>, f64) {
-    let p = pair(k, "TARGET DUMMY");
+fn fight(k: usize, on: i64, beats: f64, each: impl FnMut(&mut Fight, f64)) -> (Vec<Event>, f64) {
+    fight_with("TARGET DUMMY", k, on, beats, each)
+}
+
+/// [`fight`] with an opponent by name.
+fn fight_with(other: &str, k: usize, on: i64, beats: f64, mut each: impl FnMut(&mut Fight, f64)) -> (Vec<Event>, f64) {
+    let p = pair(k, other);
     let mut setup = testing::bare_setup(&p, 4);
     let mut forms = [Value::Int(1), Value::Int(1)];
     forms[k] = Value::Int(2);
@@ -184,4 +189,22 @@ fn it_ends_cleanly_when_it_is_broken_off() {
         // the clock goes on
         assert!(of(&events, "bo_open").iter().any(|e| e.t > end[0].t), "after {q0}");
     }
+}
+
+/// A special of the enemy's own that comes due inside the glass waits until it is out.
+#[test]
+fn the_enemys_own_special_waits_outside_the_glass() {
+    let mut due = false;
+    let (events, _) = fight_with("BASS DRUM", 0, 8, 14.0, |f, q| {
+        if !due && q > POUR[1] {
+            due = true;
+            f.balls[1].ready = [Some(f.t); 2];
+        }
+    });
+    let start = of(&events, "bog_start")[0].t;
+    let free = of(&events, "bog_free")[0].t;
+    assert_eq!(num(of(&events, "bog_end")[0], 1), 0.0);
+    let rolls = of(&events, "drum_roll");
+    assert!(rolls.iter().all(|e| e.t < start || e.t > free));
+    assert!(rolls.iter().any(|e| e.t > free), "it never came");
 }

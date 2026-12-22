@@ -161,6 +161,12 @@ pub fn special(f: &Fight, k: usize) -> bool {
     s.works.is_some() || s.returns.is_some() || s.grain.is_some()
 }
 
+/// Whether fighter `k` is a BASS OBOE whose special has the enemy in hand: the enemy's own specials wait until it lets
+/// go.
+pub fn holds(f: &Fight, k: usize) -> bool {
+    on(f, k) && special(f, k) && f.balls[1 - k].held
+}
+
 /// Whether something keeps fighter `k` from moving or acting: held, grabbed, pinned, in pieces, stunned, rewinding.
 pub(super) fn hindered(f: &Fight, k: usize) -> bool {
     let b = &f.balls[k];

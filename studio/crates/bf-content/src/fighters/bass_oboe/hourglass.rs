@@ -478,7 +478,7 @@ impl<'a> Glass<'a> {
     /// frost over the glass they have passed.
     pub fn cracks(&self, arr: &mut Img<f32>, run: f64) {
         for (_, x, y, d) in self.each() {
-            if d.e < 0.02 || d.a.abs() > run * LONG {
+            if d.e < 0.02 {
                 continue;
             }
             // splinters of frost, each its own grey
@@ -488,6 +488,9 @@ impl<'a> Glass<'a> {
                 (v + noise3(u, v, 5.0) * 1.6).floor(),
                 9.0,
             );
+            if d.a.abs() > run * LONG - 0.45 * cell {
+                continue;
+            }
             let k = 0.08 + 0.20 * cell;
             for (v, c) in arr.px_mut(x as usize, y as usize).iter_mut().zip([190.0, 214.0, 255.0]) {
                 *v = (f64::from(*v) * (1.0 - k) + c * k) as f32;

@@ -139,7 +139,14 @@ pub(super) fn flash(cam: &Cam, t: f64, arr: &mut Img<f32>) {
         let to = from + (0.7 + 1.5 * r(2)) * left;
         let wide = (0.05 + 0.10 * r(3)) * left;
         let at = |far: f64, side: f64| px(cam, far * c - side * s, far * s + side * c - 0.4, HIGH).0;
-        let kite = |k: f64| [at(from, 0.0), at(from + 0.25 * (to - from), k), at(to, 0.0), at(from + 0.25 * (to - from), -k)];
+        let kite = |k: f64| {
+            [
+                at(from, 0.0),
+                at(from + 0.25 * (to - from), k),
+                at(to, 0.0),
+                at(from + 0.25 * (to - from), -k),
+            ]
+        };
         fill(arr, &kite(wide + 0.045), SAND[3]);
         fill(arr, &kite(wide), [255.0, 253.0, 240.0]);
     }

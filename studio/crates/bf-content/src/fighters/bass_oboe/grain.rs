@@ -1029,3 +1029,102 @@ impl Part for Grain {
         fr.set_array(arr, None);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shot(side: f64) -> Shot {
+        let (t0, quarter) = (10.0, 0.107);
+        Shot {
+            t0,
+            quarter,
+            side,
+            clapped: None,
+            foe: [0.0, 1.0],
+            broken: f64::INFINITY,
+            free: t0 + FREE * quarter,
+            sways: sways(side, quarter),
+            rising: Vec::new(),
+            dunes: Dunes::default(),
+        }
+    }
+
+    /// The bell comes down on the glass's neck on the beat, from either side, and from above.
+    #[test]
+    fn the_blow_lands_in_both_corners() {
+        // (`bf_sim::brain::boboe::grain::BESIDE`: keep in sync)
+        let beside = 2.5;
+        for side in [-1.0, 1.0] {
+            let s = shot(side);
+            let bell = |q: f64| {
+                let (way, size) = s.axe(q);
+                assert_eq!(size, 1.0);
+                [beside + side * BELL * way[0], HIGH + 0.25 + BELL * way[2]]
+            };
+            let [x, y] = bell(TINK);
+            assert!((0.45..0.75).contains(&x), "{x}");
+            assert!((y - HIGH).abs() < 0.2, "{y}");
+            assert!(bell(TINK - 0.25)[1] > y + 0.8);
+            // it springs off
+            assert!(bell(TINK + 1.0)[1] > y + 0.6);
+        }
+    }
+
+    #[test]
+    fn every_grain_is_in_the_glass_before_it_pours() {
+        let rising = shot(1.0).rise(&Dust::default());
+        assert_eq!(rising.len(), RISING);
+        assert!(rising.iter().all(|r| r.goes >= 0.0 && r.there >= r.goes + 1.0));
+        assert!(rising.iter().all(|r| r.there < POUR[0]));
+    }
+
+    /// The sand leans with the turn, to the other side in the other corner, and is still when the finger taps.
+    #[test]
+    fn the_sand_leans_and_comes_to_rest() {
+        let (left, right) = (shot(-1.0), shot(1.0));
+        let most = |s: &Shot| {
+            (0..320)
+                .map(|i| s.sway(0.1 * f64::from(i))[0].abs())
+                .fold(0.0, f64::max)
+        };
+        assert!(most(&left) > 0.3);
+        for i in 0..320 {
+            let q = 0.1 * f64::from(i);
+            let (a, b) = (left.sway(q), right.sway(q));
+            assert!((a[0] + b[0]).abs() < 1e-9 && (a[1] + b[1]).abs() < 1e-9);
+        }
+        let still = left.sway(TAP);
+        assert!(still.iter().all(|a| a.abs() < 0.05), "{still:?}");
+    }
+
+    /// What the burst throws hangs in the air until the enemy is let go, and never goes back.
+    #[test]
+    fn the_shards_hang_and_then_fly() {
+        let mut s = shot(1.0);
+        for free in [s.free, s.free + 2.0] {
+            s.free = free;
+            let at = |i: i32| s.debris(s.t(BURST) + 0.005 * f64::from(i));
+            assert_eq!(at(0), 0.0);
+            for i in 0..600 {
+                let by = at(i + 1) - at(i);
+                assert!(by > 0.0 && by < 0.0051, "{by} at {i}");
+            }
+        }
+    }
+
+    /// Broken off at any quarter the halves go from where they are, and are gone in time.
+    #[test]
+    fn broken_off_the_halves_are_taken_away() {
+        for q in [1.0, 7.0, 13.0, 25.0] {
+            let mut s = shot(1.0);
+            let before = s.off(q);
+            s.broken = q;
+            let after = s.off(q + 1e-6);
+            assert!((after.0 - before.0).abs() < 1e-3 && (after.1 - before.1).abs() < 1e-3);
+            assert!(s.whole(q + 1.0) && !s.whole(q + GOES));
+            assert!(s.off(q + GOES).0 > 10.0);
+            assert!(!s.out(q + 2.0));
+        }
+    }
+}
