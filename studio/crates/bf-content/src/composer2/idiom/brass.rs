@@ -1,6 +1,6 @@
-//! The brass sheets: TRUMPET, CORNET, FLUGELHORN, HORN, MELLOPHONE, TROMBONE, BASS TRUMPET, BARITONE HORN,
-//! EUPHONIUM, TUBA, SOUSAPHONE, OPHICLEIDE and CIMBASSO, against "The brass and flutes' techniques" of the playing
-//! guide.
+//! The brass sheets: TRUMPET, CORNET, FLUGELHORN, HORN, MELLOPHONE, TROMBONE, BASS TRUMPET, BASS
+//! TROMBONE, BARITONE HORN, EUPHONIUM, TUBA, SOUSAPHONE, OPHICLEIDE and CIMBASSO, against "The brass and flutes'
+//! techniques" of the playing guide.
 
 use bf_sound::voice::engine2::play::{Mute, Technique};
 
@@ -35,6 +35,7 @@ pub(super) static SHEETS: &[&Idiom] = &[
     &MELLOPHONE,
     &TROMBONE,
     &BASS_TRUMPET,
+    &BASS_TROMBONE,
     &BARITONE_HORN,
     &EUPHONIUM,
     &CIMBASSO,
@@ -558,6 +559,80 @@ static BASS_TRUMPET: Idiom = Idiom {
         PRACTICE,
         ("Mute StopMute", "this horn plays it as the open horn"),
         ("Mute Stopped", "this horn plays it as the open horn"),
+        MUTED,
+    ],
+};
+
+/// The bass trombone: the bottom of the trombone choir. It walks the bass, smooth on the slide, soft and dark most of
+/// the way; its smears, falls and the plunger come in as the fight warms up, and the blare (growl, flutter, sforzando)
+/// is kept for the hardest bars. Its row of stones, its hymn, its tower and its silence are its own: the written part
+/// rests under them.
+static BASS_TROMBONE: Idiom = Idiom {
+    name: "BASS TROMBONE",
+    tune: (41, 58),
+    top: 64,
+    centre: 49,
+    backing: Backing::BassLine,
+    back: (34, 46),
+    fastest: 0.14,
+    breath: Some(2.0),
+    light: &[
+        on(Way::Slur, Joined),
+        on(Way::Swell, LongBacking),
+        on(Way::Tongue(SoftTongue), Fits::Backing),
+        only(Way::Tongue(Breath), LongBacking),
+        on(Way::Stop, Short),
+        only(Way::Mute(Mute::Cup), Fits::Backing),
+        only(Way::Mute(Mute::Straight), Fits::Tune),
+    ],
+    middle: &[
+        on(Way::Glide, Joined),
+        on(Way::Scoop(-250.0), PhraseStart),
+        on(Way::Fall(-700.0), PhraseEnd),
+        on(Way::Doit(250.0), PhraseEnd),
+        on(Way::Vibrato(8.0), LongTune),
+        on(Way::Tongue(BackTongue), Run),
+        only(Way::Wah, LongTune),
+    ],
+    heavy: &[
+        on(Way::Tech(Growl), LongTune),
+        on(Way::Tech(Flutter), LongTune),
+        on(Way::Tech(Shake), Peak),
+        on(Way::Bend(-100.0), LongTune),
+        on(Way::Sforzando, LongBacking),
+    ],
+    heavy_hit: &[Way::Tech(Flutter), Way::Fall(-700.0)],
+    restrike: 0.65,
+    reads: Reads {
+        plain_hits: &["tombstone", "doorstep"],
+        lights: &["gs_lock"],
+        moves: &[("CONDOLENCES.", 0.3), ("MIND THE STEP.", 0.3), ("LAST LAUGH!", 0.5)],
+        sounds: &[],
+        // the walk down to the slab (the slab's own hit is the written part's to mark, over its pedal); the hymn and the
+        // landing, then bump by bump to the clap; the tower to its last blast; the silence and the slam
+        beats: &[
+            ("gs_tap", 0.95),
+            ("gs_wreath", 2.4),
+            ("gs_bump", 1.0),
+            ("gs_mon", 7.9),
+            ("gs_laugh", 9.5),
+        ],
+    },
+    aside: &[
+        (
+            "HalfValve",
+            "special moves only: its two valves are there for the low notes; its smears are the slide's",
+        ),
+        NATURAL,
+        FINGERING,
+        (
+            "Mute Harmon",
+            "special moves only: its colours are the cup, the straight and the plunger",
+        ),
+        ("Mute HarmonStem", "special moves only: as the harmon"),
+        PRACTICE,
+        STOP_MUTE,
+        STOPPED,
         MUTED,
     ],
 };

@@ -16,6 +16,7 @@
 pub mod alto;
 pub mod bflute;
 pub mod blocks;
+pub mod btrombone;
 pub mod btrumpet;
 pub mod cimbasso;
 pub mod contralto;
@@ -180,6 +181,8 @@ pub struct State {
     pub cimbasso: [cimbasso::State; 2],
     /// What a BASS FLUTE remembers, per fighter, with its specials.
     pub bflute: [bflute::State; 2],
+    /// What a BASS TROMBONE remembers, per fighter, with its specials.
+    pub btrombone: [btrombone::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
 }
@@ -210,6 +213,7 @@ impl State {
             contralto: [contralto::State::default(), contralto::State::default()],
             cimbasso: [cimbasso::State::default(), cimbasso::State::default()],
             bflute: [bflute::State::default(), bflute::State::default()],
+            btrombone: [btrombone::State::default(), btrombone::State::default()],
             alto: [alto::State::default(), alto::State::default()],
         }
     }
