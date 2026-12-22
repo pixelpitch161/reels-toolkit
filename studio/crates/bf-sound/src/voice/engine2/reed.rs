@@ -423,10 +423,11 @@ const ENGLISH_HORN: Reed = Reed {
 };
 /// The bass oboe, an octave under the oboe: the same narrow cone twice as long, so its tone holes cut off near 730 Hz;
 /// a double reed between the cor anglais's and the bassoon's that takes much air at a gentle push, on a crook bent like
-/// a question mark. The bore's resonances are broad (`qk`) and weaken fast upwards (`peak_p`), so the notes come in
-/// softly and are as loud from the bottom to the top. The crook's own resonance stays small: with `mp_h` much over 2
-/// a hard breath tips the notes near it up an octave or a twelfth. The closed bulb of the bell leaves two broad bands,
-/// near 850 and 1930 Hz, over a hollow bottom: warmer and darker than the English horn, clearer than the bassoon.
+/// a question mark. The bore's resonances are broad (`qk`) and weaken fast upwards (`peak_p`), so the notes are as loud
+/// from the bottom to the top; the tongue leaves the wide reed gently (`tongue_t`), so they come in softly. The crook's
+/// own resonance stays small: with `mp_h` much over 2 a hard breath tips the notes near it up an octave or a twelfth.
+/// The closed bulb of the bell leaves two broad bands, near 850 and 1930 Hz, over a hollow bottom: warmer and darker
+/// than the English horn, clearer than the bassoon.
 const BASS_OBOE: Reed = Reed {
     x0: 0.085,
     comb: 0.5,
@@ -454,6 +455,7 @@ const BASS_OBOE: Reed = Reed {
     mp_f: 660.0,
     mp_q: 1.4,
     mp_h: 1.3,
+    tongue_t: 0.025,
     tkick: 0.05,
     zkick: 0.0,
     key_t: 0.008,
