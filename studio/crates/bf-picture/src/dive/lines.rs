@@ -339,8 +339,8 @@ fn cobra(fx: &mut Fx, pts: &[(f64, f64)], ice: V3, age: f64) {
         let to = ((step.0), (step.2 - step.1) * std::f64::consts::FRAC_1_SQRT_2);
         scale.taper(
             &[(0.0, 0.0), to],
-            3.5 + 8.0 * k * k,
-            4.0 + 8.0 * k * k,
+            2.2 + 9.3 * k * k,
+            2.6 + 9.4 * k * k,
             if i % 2 == 0 { ice } else { deep },
         );
         fx.tool(scale);
