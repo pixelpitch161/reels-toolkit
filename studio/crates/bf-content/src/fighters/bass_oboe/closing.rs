@@ -430,45 +430,80 @@ impl Closing {
     }
 }
 
-/// The word `s` in the small letters, `sc` pixels a dot, its middle at `c`: `ink` from the top down, ink-blue round it,
-/// eaten away from below as `left` goes from 1 to 0; `mirror`, as in a mirror.
-fn word(arr: &mut Img<f32>, s: &str, c: P2, sc: i64, ink: [V3; 2], left: f64, mirror: bool) {
-    let n = s.chars().count() as i64;
-    let (w, h) = ((6 * n - 1) * sc, 7 * sc);
-    let (hw, hh) = (w as f64 / 2.0 + 2.0, h as f64 / 2.0 + 2.0);
-    let x0 = (c.0.clamp(hw, W as f64 - hw) - w as f64 / 2.0).round() as i64;
-    let y0 = (c.1.clamp(hh, H as f64 - hh) - h as f64 / 2.0).round() as i64;
-    let rows = (left.clamp(0.0, 1.0) * 7.0).ceil() as i64;
-    let mut cells = Vec::new();
-    for (i, ch) in s.chars().enumerate() {
-        let Some(g) = font::glyph(ch) else {
-            continue;
-        };
-        for gy in 0..rows {
-            for gx in 0..5 {
-                if g[gy as usize][gx as usize] {
-                    let x = i as i64 * 6 + gx;
-                    let x = if mirror { 6 * n - 2 - x } else { x };
-                    cells.push((x0 + x * sc, y0 + gy * sc, gy));
+/// A word on the picture.
+#[derive(Clone, Copy, Debug)]
+struct Word {
+    s: &'static str,
+    /// Its middle, and how many pixels a dot of its letters is.
+    c: P2,
+    sc: i64,
+    /// Its colours from the top down.
+    ink: [V3; 2],
+    /// How much of it is left: it is eaten away from below.
+    left: f64,
+    /// Whether it is written as in a mirror.
+    mirror: bool,
+}
+
+impl Word {
+    fn new(s: &'static str, c: P2, sc: i64, ink: [V3; 2]) -> Self {
+        Self {
+            s,
+            c,
+            sc,
+            ink,
+            left: 1.0,
+            mirror: false,
+        }
+    }
+
+    /// Draws it, all of it inside the frame.
+    fn draw(&self, arr: &mut Img<f32>) {
+        let Self {
+            s,
+            c,
+            sc,
+            ink,
+            left,
+            mirror,
+        } = *self;
+        let n = s.chars().count() as i64;
+        let (w, h) = ((6 * n - 1) * sc, 7 * sc);
+        let (hw, hh) = (w as f64 / 2.0 + 2.0, h as f64 / 2.0 + 2.0);
+        let x0 = (c.0.clamp(hw, W as f64 - hw) - w as f64 / 2.0).round() as i64;
+        let y0 = (c.1.clamp(hh, H as f64 - hh) - h as f64 / 2.0).round() as i64;
+        let rows = (left.clamp(0.0, 1.0) * 7.0).ceil() as i64;
+        let mut cells = Vec::new();
+        for (i, ch) in s.chars().enumerate() {
+            let Some(g) = font::glyph(ch) else {
+                continue;
+            };
+            for gy in 0..rows {
+                for gx in 0..5 {
+                    if g[gy as usize][gx as usize] {
+                        let x = i as i64 * 6 + gx;
+                        let x = if mirror { 6 * n - 2 - x } else { x };
+                        cells.push((x0 + x * sc, y0 + gy * sc, gy));
+                    }
                 }
             }
         }
-    }
-    for &(x, y, _) in &cells {
-        for dy in -1..=sc + 1 {
-            for dx in -1..=sc {
-                dot(arr, ((x + dx) as f64, (y + dy) as f64), NIGHT);
+        for &(x, y, _) in &cells {
+            for dy in -1..=sc + 1 {
+                for dx in -1..=sc {
+                    dot(arr, ((x + dx) as f64, (y + dy) as f64), NIGHT);
+                }
             }
         }
-    }
-    for &(x, y, gy) in &cells {
-        for dy in 0..sc {
-            for dx in 0..sc {
-                dot(
-                    arr,
-                    ((x + dx) as f64, (y + dy) as f64),
-                    mix(ink[0], ink[1], gy as f64 / 6.0),
-                );
+        for &(x, y, gy) in &cells {
+            for dy in 0..sc {
+                for dx in 0..sc {
+                    dot(
+                        arr,
+                        ((x + dx) as f64, (y + dy) as f64),
+                        mix(ink[0], ink[1], gy as f64 / 6.0),
+                    );
+                }
             }
         }
     }
@@ -797,7 +832,7 @@ impl Part for Closing {
         let t = f.t;
         let mut out = Vec::new();
         let front = px(f.cam, 0.0, 4.0, 1.0).1 - 1.0;
-        if self.last(t).is_some_and(|l| self.says(l, t)) {
+        if self.last(t).is_some_and(|l| !self.words(l, f).is_empty()) {
             out.push((front, WORDS));
         }
         let Some(l) = self.now(t) else {
@@ -837,7 +872,9 @@ impl Part for Closing {
         let own = xz(f.fs[self.k].p);
         if which == WORDS {
             if let Some(l) = self.last(t) {
-                self.say(l, t, f, &mut arr);
+                for w in self.words(l, f) {
+                    w.draw(&mut arr);
+                }
             }
         } else if let Some(l) = self.now(t) {
             let c = px(f.cam, own[0], own[1], HIGH).0;
@@ -896,97 +933,79 @@ impl Closing {
             .map(|q| (q.1, (t - q.0) / life))
     }
 
-    /// Whether loop `l` has a word on the picture at `t`.
-    fn says(&self, l: &Loop, t: f64) -> bool {
-        l.ticks.iter().any(|q| (0.0..0.36).contains(&(t - q.0)))
-            || l.shut.is_some_and(|s| (0.0..0.62).contains(&(t - s.t)))
-            || l.boink.is_some_and(|b| (0.0..0.62).contains(&(t - b.0)))
-            || l.kcot.is_some_and(|q| (0.0..0.7).contains(&(t - q.0)))
-    }
-
-    /// The words of loop `l` at `t`.
-    fn say(&self, l: &Loop, t: f64, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+    /// The words of loop `l` that are on the picture now.
+    fn words(&self, l: &Loop, f: &FrameCtx<'_>) -> Vec<Word> {
+        let t = f.t;
         let own = xz(f.fs[self.k].p);
-        // how much of a word that came `tau` ago is left; none is there after the fight
-        let left = |tau: f64, life: f64| {
-            let life = life.min(self.t_end - (t - tau));
-            1.0 - ss(0.7 * life, life, tau)
-        };
-        for &(tk, m, h) in &l.ticks {
-            let tau = t - tk;
-            if !(0.0..0.36).contains(&tau) {
-                continue;
+        let mut out = Vec::new();
+        // a word that came at `t0` stands for `life` seconds, but not after the fight
+        let mut say = |t0: f64, life: f64, word: &dyn Fn(f64) -> Word| {
+            let life = life.min(self.t_end - t0);
+            let tau = t - t0;
+            if (0.0..life).contains(&tau) {
+                let left = 1.0 - ss(0.7 * life, life, tau);
+                out.push(Word { left, ..word(tau) });
             }
-            // at the hand's end, on its outer side
+        };
+        let at = |q: [f64; 2]| px(f.cam, q[0], q[1], HIGH).0;
+        for &(tk, m, h) in &l.ticks {
             let Some((a, _)) = l.bearing(h, tk + 0.08) else {
                 continue;
             };
+            // at the hand's end, on its outer side
             let (r, side) = (LEN[h] + 0.15, 0.55 * l.outward(h));
             let (co, si) = (dmath::cos(a), dmath::sin(a));
-            let c = px(f.cam, own[0] + r * co - side * si, own[1] + r * si + side * co, HIGH).0;
+            let c = at([own[0] + r * co - side * si, own[1] + r * si + side * co]);
             let (s, ink) = if m == 1 {
                 ("TICK", [WHITE, SILVER])
             } else {
                 ("TOCK", [CREAM, PALE_GOLD])
             };
-            word(
-                arr,
-                s,
-                (c.0, c.1 - 4.0 * ss(0.0, 0.1, tau)),
-                2,
-                ink,
-                left(tau, 0.36),
-                false,
-            );
+            say(tk, 0.36, &|tau| {
+                Word::new(s, (c.0, c.1 - 4.0 * ss(0.0, 0.1, tau)), 2, ink)
+            });
         }
-        if let Some(s) = l.shut {
-            let tau = t - s.t;
-            if (0.0..0.62).contains(&tau) {
-                let c = px(f.cam, s.word[0], s.word[1], HIGH).0;
-                if s.clean {
-                    let sc = if tau < 0.05 { 5 } else { 4 };
-                    // it rings: a pixel up and down
-                    let ring = (3.0 * dmath::exp(-tau / 0.12) * dmath::sin(2.0 * PI * tau / 0.1)).round();
-                    word(
-                        arr,
-                        "DONG",
-                        (c.0, c.1 + ring),
-                        sc,
-                        [CREAM, PALE_GOLD],
-                        left(tau, 0.62),
-                        false,
-                    );
-                } else if tau < 0.4 {
-                    word(arr, "TK", c, 2, [WHITE, SILVER], left(tau, 0.4), false);
-                }
-            }
+        if let Some(s) = l.shut.filter(|s| s.clean) {
+            // BOINK takes its place
+            let life = l.boink.map_or(0.62, |b| b.0 - s.t);
+            say(s.t, life, &|tau| {
+                // it rings: a pixel or two up and down
+                let ring = 3.0 * dmath::exp(-tau / 0.12) * dmath::sin(2.0 * PI * tau / 0.1);
+                let c = at(s.word);
+                Word::new(
+                    "DONG",
+                    (c.0, c.1 + ring.round()),
+                    if tau < 0.05 { 5 } else { 4 },
+                    [CREAM, PALE_GOLD],
+                )
+            });
+        } else if let Some(s) = l.shut {
+            say(s.t, 0.4, &|_| Word::new("TK", at(s.word), 2, [WHITE, SILVER]));
         }
-        if let Some((tb, at, way)) = l.boink {
-            let tau = t - tb;
-            if (0.0..0.62).contains(&tau) {
+        if let Some((tb, q, way)) = l.boink {
+            say(tb, 0.62, &|tau| {
                 // on the other side of the hands
-                let c = px(f.cam, at[0] - 2.0 * way[0], at[1] - 1.7 * way[1], HIGH).0;
-                let sc = if tau < 0.05 { 4 } else { 3 };
+                let c = at([q[0] - 2.0 * way[0], q[1] - 1.7 * way[1]]);
                 let hop = 6.0 * dmath::exp(-tau / 0.14) * dmath::sin(2.0 * PI * tau / 0.16).abs();
-                word(
-                    arr,
+                Word::new(
                     "BOINK",
                     (c.0, c.1 - hop),
-                    sc,
+                    if tau < 0.05 { 4 } else { 3 },
                     [WHITE, CREAM],
-                    left(tau, 0.62),
-                    false,
-                );
-            }
+                )
+            });
         }
-        if let Some((tk, at)) = l.kcot {
-            let tau = t - tk;
-            if (0.0..0.7).contains(&tau) {
-                let c = px(f.cam, at[0], at[1], HIGH).0;
+        if let Some((tk, q)) = l.kcot {
+            say(tk, 0.7, &|tau| {
+                let c = at(q);
                 let sway = (2.0 * dmath::sin(2.0 * PI * tau / 0.12) * (1.0 - tau / 0.7)).round();
-                word(arr, "TOCK", (c.0 + sway, c.1), 3, [WHITE, RED], left(tau, 0.7), true);
-            }
+                Word {
+                    mirror: true,
+                    ..Word::new("TOCK", (c.0 + sway, c.1), 3, [WHITE, RED])
+                }
+            });
         }
+        out
     }
 }
 

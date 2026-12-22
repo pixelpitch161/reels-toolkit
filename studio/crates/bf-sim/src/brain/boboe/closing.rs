@@ -256,6 +256,15 @@ fn rolls(f: &Fight, o: usize) -> bool {
     f.roll_charge.rl[o].as_ref().is_some_and(|rl| f.t >= rl.t0)
 }
 
+/// Where fighter `o` stands by the next beat: where it is, or at the end of the lane it rolls along. None if it rolls
+/// for longer.
+fn stands(f: &Fight, o: usize) -> Option<V2> {
+    match &f.roll_charge.rl[o] {
+        Some(rl) if f.t >= rl.t0 => (rl.t1 <= f.t + f.rules.beat).then_some(rl.p1),
+        _ => Some(f.balls[o].p),
+    }
+}
+
 /// Whether nothing can reach fighter `o` now: in the air, sunk away, in pieces, rewinding.
 fn away(f: &Fight, o: usize) -> bool {
     let b = &f.balls[o];
@@ -445,17 +454,18 @@ impl Closing {
 
     fn beat(&mut self, f: &mut Fight, k: usize, kb: i64) {
         let o = 1 - k;
-        let (me, foe) = (f.balls[k].p, f.balls[o].p);
-        let way = geom::sub(foe, me);
-        let d = geom::norm(way);
+        let me = f.balls[k].p;
         if self.phase == Phase::Kcot && steady(f, k) {
             self.fold(f, k, 0);
         }
         if matches!(self.phase, Phase::Walk | Phase::Shut) {
             let ready = kb >= self.rest && kb.rem_euclid(2) == 1 && self.catch.is_none();
-            let near = (NEAR..=FAR).contains(&d) && !hindered(f, k) && f.balls[k].boost < SKID;
-            if ready && near && !away(f, o) && !rolls(f, o) && !f.balls[o].held {
-                self.open(f, k, kb);
+            let there = stands(f, o);
+            let foe = there.unwrap_or(f.balls[o].p);
+            let way = geom::sub(foe, me);
+            let near = there.is_some() && (NEAR..=FAR).contains(&geom::norm(way));
+            if ready && near && !hindered(f, k) && f.balls[k].boost < SKID && !away(f, o) && !f.balls[o].held {
+                self.open(f, k, kb, foe);
                 return;
             }
             if self.phase == Phase::Shut && self.catch.is_none() {
@@ -471,6 +481,7 @@ impl Closing {
         if !matches!(self.phase, Phase::Open | Phase::Tick) {
             return;
         }
+        let d = geom::norm(geom::sub(f.balls[o].p, me));
         let m = kb - self.kb;
         let rolling = rolls(f, o);
         let gone = !self.inside(f, k) && !rolling && !away(f, o) && d <= FAR + LEAN_STEP;
@@ -488,11 +499,11 @@ impl Closing {
         }
     }
 
-    /// Ten past ten: noon is on the enemy, the hour hand on the side with the longer free way along the ropes.
-    fn open(&mut self, f: &mut Fight, k: usize, kb: i64) {
+    /// Ten past ten: noon is on the enemy at `foe`, the hour hand on the side with the longer free way along the ropes.
+    fn open(&mut self, f: &mut Fight, k: usize, kb: i64, foe: V2) {
         let o = 1 - k;
         let me = f.balls[k].p;
-        let noon = ang(geom::sub(f.balls[o].p, me));
+        let noon = ang(geom::sub(foe, me));
         let lim = f.rules.a - radius(f, o);
         let from = boxed_in(geom::add(me, geom::scale(dirv(noon), 1.8)), lim);
         let longest = |s: f64| {
