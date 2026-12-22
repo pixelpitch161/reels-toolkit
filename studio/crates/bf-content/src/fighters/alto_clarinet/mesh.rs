@@ -636,7 +636,7 @@ mod tests {
             let back = Turn::axes(x, y, z);
             for p in [[0.3, -1.0, 2.0], [1.0, 1.0, 1.0]] {
                 assert!(near(t.of(p), back.of(p)), "{a:?} {d}");
-                assert!(near(t.of(p), Turn::NONE.toward(t, 1.0).of(p)));
+                assert!(near(t.of(p), Turn::about([0.0, 1.0, 0.0], 0.0).toward(t, 1.0).of(p)));
             }
         }
         let both = Turn::about([1.0, 0.0, 0.0], 30.0).after(Turn::about([0.0, 1.0, 0.0], 50.0));
@@ -666,7 +666,7 @@ mod tests {
         m.brick([0.0; 3], [1.0; 3], [200.0, 100.0, 50.0], Kind::Matte);
         let mut s = Sheet::new();
         assert!(s.is_empty());
-        s.draw(&cam, &m, &Pose::new([0.0; 3], Turn::NONE, 1.0), 2, None);
+        s.draw(&cam, &m, &Pose::new([0.0; 3], Turn::about([0.0, 1.0, 0.0], 0.0), 1.0), 2, None);
         assert!(!s.is_empty());
         let mut fr = Frame::new([0.0, 0.0, 255.0]);
         s.lay(&mut fr);

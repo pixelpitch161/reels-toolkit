@@ -498,7 +498,7 @@ static ALTO_CLARINET: Idiom = Idiom {
         plain_hits: &["whack"],
         lights: &["whump"],
         // it plays its own figures in its specials: the written line rests
-        moves: &[],
+        moves: &[("MUSICAL CHAIRS", 3.2), ("CHAIR REACTION", 3.6), ("FIRST CHAIR", 4.8)],
         sounds: &[],
         beats: &[
             ("ac_plop", 1.6),

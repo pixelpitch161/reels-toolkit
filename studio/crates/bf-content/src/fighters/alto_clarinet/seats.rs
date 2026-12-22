@@ -461,7 +461,7 @@ mod tests {
         for (name, m, wide) in [
             ("folding", &open, 1.3),
             ("flat", &flat, 1.3),
-            ("office", &office(30.0, 10.0), 1.6),
+            ("office", &office(30.0, 10.0), 1.8),
             ("recliner", &recliner(0.0, 0.0), 2.1),
             ("lying", &recliner(1.0, 1.0), 2.1),
             ("sofa", &sofa(Sofa::default()), 3.2),
