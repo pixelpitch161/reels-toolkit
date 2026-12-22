@@ -250,7 +250,7 @@ fn a_larger_zoom_draws_a_point_further_from_the_centre() {
         let v = f.view((360.0, 320.0), zoom, 0.0, (0.0, 0.0));
         let s = v.to_screen(420.0, 280.0, 0.0);
         let cam = v.cam().expect("a perspective view");
-        (s.0 - cam.cx).hypot(s.1 - cam.cy)
+        dmath::hypot(s.0 - cam.cx, s.1 - cam.cy)
     };
     assert!(
         off(0.5) < off(1.0) && off(1.0) < off(1.8),
@@ -815,7 +815,7 @@ fn a_ball_looks_the_same_under_boxings_view_and_an_ortho_view() {
     let mut n = 0;
     for y in 0..a.h {
         for x in 0..a.w {
-            if (x as f64 + 0.5 - s.0).hypot(y as f64 + 0.5 - s.1) <= rp + 1.0 {
+            if dmath::hypot(x as f64 + 0.5 - s.0, y as f64 + 0.5 - s.1) <= rp + 1.0 {
                 assert_eq!(a.px(x, y), b.px(x, y), "({x}, {y})");
                 n += 1;
             }
@@ -985,7 +985,7 @@ fn eight_balls_draw_in_depth_order() {
             let (x2, y2, h2) = balls[i + 1].at;
             let s2 = v.to_screen(x2, y2, h2);
             let (dx, dy) = (s2.0 - s.0, s2.1 - s.1);
-            let l = dx.hypot(dy);
+            let l = dmath::hypot(dx, dy);
             (dx / l, dy / l)
         };
         let p = (s.0 + dir.0 * (rp - 1.0), s.1 + dir.1 * (rp - 1.0));
@@ -1019,7 +1019,7 @@ fn a_ball_behind_a_block_is_hidden_where_the_block_covers_it() {
         let s = v.to_screen(at.0, at.1, at.2);
         let rp = R_BALL / f.floor().scale() * v.px_per_unit(at.0, at.1, at.2);
         let (x, y) = ((i % crate::config::W) as f64 + 0.5, (i / crate::config::W) as f64 + 0.5);
-        (x - s.0).hypot(y - s.1) < rp - 1.0
+        dmath::hypot(x - s.0, y - s.1) < rp - 1.0
     };
     let n = crate::config::W * crate::config::H;
     for (at, hidden) in [((360.0, 266.0, 22.0), true), ((360.0, 325.0, 40.0), false)] {
@@ -1572,7 +1572,7 @@ fn the_contact_shadow_weakens_as_the_ball_rises_and_is_gone_past_contact_fade() 
                     0.0,
                 )
                 .expect("a floor pixel");
-            let r = (p.0 - at.0).hypot(p.1 - at.1) / 22.0;
+            let r = dmath::hypot(p.0 - at.0, p.1 - at.1) / 22.0;
             if (1.1..1.5).contains(&r) {
                 sum += di.expect("the surface");
                 n += 1;
@@ -1845,7 +1845,7 @@ impl Hooks for Raised {
         }
         for j in 0..px.x.len() {
             let (dx, dy) = (px.x[j] - 360.0, px.y[j] - 320.0);
-            let r = dx.hypot(dy);
+            let r = dmath::hypot(dx, dy);
             if r < 80.0 {
                 // a dome: h = 9 (1 - (r / 80)^2), its normal from the slope
                 let k = 2.0 * 9.0 / (80.0 * 80.0);
@@ -2185,7 +2185,7 @@ fn people_are_lit_by_the_rigs_spill_and_the_attack_lights() {
     let far = (0..people.len())
         .filter(|&k| f.pose(&base, &f.crowd(&base), k).is_some())
         .max_by(|&a, &b| {
-            let d = |k: usize| (people[k].at.0 - q.at.0).hypot(people[k].at.1 - q.at.1);
+            let d = |k: usize| dmath::hypot(people[k].at.0 - q.at.0, people[k].at.1 - q.at.1);
             d(a).total_cmp(&d(b))
         })
         .expect("someone");
@@ -2235,7 +2235,7 @@ fn people_take_the_rigs_point_lights_near_them() {
     let far = *shown
         .iter()
         .max_by(|&&a, &&b| {
-            let d = |k: usize| (people[k].at.0 - q.at.0).hypot(people[k].at.1 - q.at.1);
+            let d = |k: usize| dmath::hypot(people[k].at.0 - q.at.0, people[k].at.1 - q.at.1);
             d(a).total_cmp(&d(b))
         })
         .expect("someone");
@@ -2444,7 +2444,7 @@ fn a_ball_among_the_rows_is_covered_by_the_nearer_people_and_covers_the_further(
     let rp = R_BALL / f.floor().scale() * base.view.px_per_unit(200.0, 245.0, 20.0);
     let in_disc = |i: usize| {
         let (x, y) = ((i % crate::config::W) as f64 + 0.5, (i / crate::config::W) as f64 + 0.5);
-        (x - s.0).hypot(y - s.1) < rp - 2.0
+        dmath::hypot(x - s.0, y - s.1) < rp - 2.0
     };
     let is_front = |i: usize| col(&front_only, i) != col(&none, i);
     let (mut over, mut under) = (0, 0);
@@ -2622,7 +2622,7 @@ fn a_spray_lights_pixels_round_its_point_only_and_its_seed_draws_the_same_sparks
     let s = middle(&f).to_screen(at.0, at.1, at.2);
     let far = lit
         .iter()
-        .map(|&(x, y)| (x as f64 - s.0).hypot(y as f64 - s.1))
+        .map(|&(x, y)| dmath::hypot(x as f64 - s.0, y as f64 - s.1))
         .fold(0.0, f64::max);
     assert!(far < 25.0, "a spark {far} px from its point");
     // the same seed, the same sparks; another seed, others
@@ -3110,7 +3110,7 @@ fn particles_bursts_and_fringes_draw_in_both_kinds_of_view() {
                 for x in 0..crate::config::W {
                     if a.px(x, y) != b.px(x, y) {
                         assert!(
-                            (x as f64 - s.0).hypot(y as f64 - s.1) < 120.0,
+                            dmath::hypot(x as f64 - s.0, y as f64 - s.1) < 120.0,
                             "({x}, {y}) far from {s:?}"
                         );
                         n += 1;
