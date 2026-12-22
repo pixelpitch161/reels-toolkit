@@ -353,11 +353,11 @@ fn heavy(fx: &mut Fx, foot: P3, motif: Option<Motif>, col: V3, tilt: f64, k: f64
             for (dx, root, inner) in [(34.0, 10.0, shade), (0.0, -2.0, white)] {
                 for (x, y) in feathers {
                     let (r, tip) = (q(root, 34.0), q(x + dx, y));
-                    b.taper(&[r, tip], 5.0 * k, 9.0 * k, mix(inner, col, 0.30)).taper(
-                        &[along(r, tip, 0.80), tip],
-                        8.0 * k,
-                        8.0 * k,
-                        col,
+                    b.taper(&[r, tip], 5.0 * k, 9.0 * k, mix(inner, col, 0.18)).taper(
+                        &[along(r, tip, 0.84), tip],
+                        7.5 * k,
+                        5.5 * k,
+                        mix(col, WHITE, 0.25),
                     );
                 }
                 b.slab(
