@@ -101,7 +101,7 @@ const PUSH_DOOR: f64 = 0.55;
 
 /// Balance: every hit of its attacks times this, and what a hit on it counts (through the ball's `guard`).
 pub(crate) const TUNE: f64 = 1.3;
-const FRAIL: f64 = 1.6;
+const FRAIL: f64 = 1.75;
 /// Damage: the row's by its size, the door's slab.
 const DMG: [f64; 3] = [6.4, 8.2, 10.4];
 const DMG_SMALL: f64 = 2.4;

@@ -890,10 +890,8 @@
    "pp": "CONTRA-ALTO CLARINET",
    "register": [30, 64],
    "idiom": "slap"
-   },
-   {
-   },
-   {
+  },
+  {
    "name": "BASS TROMBONE",
    "color": [216, 252, 240],
    "dark": [72, 104, 98],

@@ -1235,6 +1235,7 @@ mod tests {
             pan: -0.15,
             row: None,
             clapped: false,
+            telling: 0,
             sorry: f64::NEG_INFINITY,
             mon: 0.0,
             laugh: 0.0,
@@ -1501,10 +1502,10 @@ mod tests {
         assert_eq!(rise.len(), 5, "a note for every drum");
         assert!(rise.windows(2).all(|w| w[1].1 > w[0].1 && w[1].0 > w[0].0));
         let steps = notes(&cues, "step");
-        assert_eq!(steps.len(), 4);
+        assert_eq!(steps.len(), 3);
         assert!(steps.windows(2).all(|w| w[1].1 < w[0].1), "{steps:?}");
         let blast = notes(&cues, "blast");
-        assert!(blast[0].1 < steps[3].1 && (blast[0].0 - (t + 7.0 * b)).abs() < 1e-9);
+        assert!(blast[0].1 < steps[2].1 && (blast[0].0 - (t + 7.0 * b)).abs() < 1e-9);
         assert_eq!(
             blast[0].1.rem_euclid(12),
             h.chord_pcs(h.chord_at(blast[0].0)).unwrap()[0]

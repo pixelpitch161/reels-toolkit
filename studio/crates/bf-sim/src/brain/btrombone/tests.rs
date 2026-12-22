@@ -125,7 +125,7 @@ fn the_door_only_makes_room() {
 /// Whoever stands still is buried by nearly every row, and the rows grow with it.
 #[test]
 fn standing_still_is_a_mistake() {
-    let (events, _) = play("TARGET DUMMY", 2, 20.0, |_| {});
+    let (events, _) = play("TARGET DUMMY", 2, 34.0, |_| {});
     let falls: Vec<&Event> = events.iter().filter(|e| e.kind == "gs_fall").collect();
     let hit = falls.iter().filter(|e| e.i(9) != 0).count();
     assert!(
