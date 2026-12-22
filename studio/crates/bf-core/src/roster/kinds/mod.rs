@@ -49,6 +49,7 @@ pub mod tether;
 pub mod tiptoe;
 pub mod tombstone;
 pub mod trap;
+pub mod trex;
 pub mod triad;
 pub mod tune;
 pub mod tuonela;

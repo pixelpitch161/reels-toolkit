@@ -493,6 +493,9 @@ impl Schedule {
                 if crate::brain::alto_clarinet::on(fight, k) {
                     crate::brain::alto_clarinet::beat(fight, k, self.kb);
                 }
+                if crate::brain::sarrus::on(fight, k) {
+                    crate::brain::sarrus::beat(fight, k, self.kb);
+                }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
                 } else if swallow::is(fight, k) {
@@ -868,6 +871,9 @@ impl Schedule {
             }
             if crate::brain::alto_clarinet::on(fight, k) {
                 crate::brain::alto_clarinet::step(fight, k, dt);
+            }
+            if crate::brain::sarrus::on(fight, k) {
+                crate::brain::sarrus::step(fight, k, dt);
             }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);

@@ -421,7 +421,10 @@ impl PictureCtx {
             }
             let hp = self.hp_at(k, t);
             Fighter {
-                name: crate::names::hud(&self.names[k]).to_string(),
+                name: self.looks[k]
+                    .hud_alias(self, t)
+                    .unwrap_or_else(|| crate::names::hud(&self.names[k]))
+                    .to_string(),
                 color: self.looks[k].hud_colour().unwrap_or(self.col[k]),
                 hp,
                 hp_max: 100.0,

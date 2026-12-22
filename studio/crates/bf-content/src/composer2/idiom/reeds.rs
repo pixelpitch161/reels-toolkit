@@ -1,4 +1,4 @@
-//! The reed sheets: the saxophones, the clarinets, the oboe, the English horn, the bassoons and the bagpipes, against "The reeds'
+//! The reed sheets: the saxophones, the clarinets, the oboe, the English horn, the bassoons, the sarrusophone and the bagpipes, against "The reeds'
 //! techniques" of the playing guide.
 
 use bf_sound::voice::engine2::play::Technique;
@@ -61,6 +61,7 @@ pub(super) static SHEETS: &[&Idiom] = &[
     &ENGLISH_HORN,
     &BASSOON,
     &CONTRABASSOON,
+    &SARRUSOPHONE,
     &BAGPIPES,
 ];
 
@@ -866,6 +867,67 @@ static CONTRABASSOON: Idiom = Idiom {
         beats: &[],
     },
     aside: &[NO_SUBTONE, NO_SLAP, NO_SMEAR, SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
+};
+
+/// A bassoon's reed in a saxophone's body, and the sheet has both sides: it prowls and stomps on the beat (softly
+/// tongued only while the fight is quiet, hard and dry once it heats up), and as Bechet did on it in 1924 it slaps,
+/// smears and growls, which its wide cone, its saxophone's keys and its other, single-reed mouthpiece all allow. It
+/// speaks at once for something so low, so it bites sooner than the contrabassoon, and a heavy hit gets the honk: a
+/// growl scooped up into and dropped off the end.
+static SARRUSOPHONE: Idiom = Idiom {
+    name: "SARRUSOPHONE",
+    tune: (31, 49),
+    top: 58,
+    centre: 39,
+    backing: Backing::BassLine,
+    back: (25, 37),
+    fastest: 0.12,
+    breath: Some(1.5),
+    light: &[
+        on(Way::Slur, Joined),
+        on(Way::Stop, Short),
+        only(Way::Tongue(SoftTongue), Fits::Backing),
+        only(Way::Tongue(Breath), LongBacking),
+        only(Way::Tech(Subtone), LongBacking),
+        on(Way::Swell, LongBacking),
+    ],
+    middle: &[
+        on(Way::Tech(Slap), Short),
+        on(Way::Scoop(-160.0), Peak),
+        on(Way::Fall(-400.0), PhraseEnd),
+        on(Way::Glide, Joined),
+        on(Way::Tongue(BackTongue), Run),
+        on(Way::Vibrato(15.0), LongTune),
+    ],
+    heavy: &[
+        on(Way::Tech(Growl), LongTune),
+        on(Way::Sforzando, LongBacking),
+        on(Way::Scoop(-180.0), PhraseStart),
+        on(Way::Tech(Flutter), LongTune),
+        on(Way::Tech(Shake), Peak),
+        on(Way::Bend(-80.0), LongTune),
+        on(Way::Doit(250.0), PhraseEnd),
+    ],
+    heavy_hit: &[Way::Tech(Growl), Way::Scoop(-220.0), Way::Fall(-500.0)],
+    restrike: 0.75,
+    reads: Reads {
+        plain_hits: &["chomp", "tail", "twang"],
+        lights: &["sx_stomp"],
+        moves: &[("BABY TEETH", 0.0), ("STUCK IN AMBER", 0.0), ("METEOR SNACK", 0.0)],
+        sounds: &[("sx_pop", 0.4), ("sx_burst", 0.6), ("sx_crunch", 0.5)],
+        // the egg's drum roll, the tug of war, the drool, the turn into the bat, the wait for the meteor, a heart and
+        // a ROAR
+        beats: &[
+            ("sx_egg", 1.1),
+            ("sx_tug", 1.4),
+            ("sx_drool", 1.2),
+            ("sx_turn", 1.0),
+            ("sx_plant", 1.0),
+            ("sx_thump", 0.8),
+            ("sx_roar", 2.0),
+        ],
+    },
+    aside: &[SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
 };
 
 static BAGPIPES: Idiom = Idiom {
