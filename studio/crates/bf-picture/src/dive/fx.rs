@@ -449,7 +449,7 @@ impl<'a> Fx<'a> {
         let (x, y) = (f64::from(q.c) * Geo::SQ, f64::from(q.r) * Geo::SQ);
         // (the boards take the colour first, as it is under any light: light alone would only bleach them)
         let col = lying(col);
-        let mut pen = self.sheet.own();
+        let mut pen = self.sheet.lit();
         for (ins, a) in [(3.0, 0.32), (8.0, 0.28), (15.0, 0.2), (27.0, 0.12)] {
             let side = Geo::SQ - 2.0 * ins;
             pen.rrect(x + ins, y + ins, side, side, 4.0 + ins * 0.6, col, a * k.min(1.0));
@@ -471,7 +471,7 @@ impl<'a> Fx<'a> {
         const N: u32 = 14;
         let col = lying(col);
         let step = |i: u32| r * (1.0 - f64::from(i) / f64::from(N));
-        let mut pen = self.sheet.own();
+        let mut pen = self.sheet.lit();
         for i in 0..N {
             pen.disc(at, step(i), col, 0.07 * k.min(1.5));
         }
