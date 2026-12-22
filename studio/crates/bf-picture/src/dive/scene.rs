@@ -7,6 +7,7 @@ use super::sheet::Sheet;
 use super::show::ShowNow;
 use crate::boxlook::{Ball, DrawnBall, Hooks, Item, Rig, SurfaceOut, SurfacePx, View};
 use crate::img::Img;
+use crate::look::Pic;
 use crate::raster::Frame;
 use bf_core::dmath;
 
@@ -105,11 +106,15 @@ impl Hooks for Scene<'_> {
                 fr.glow(x, y, 0.42 * d.rp, [255.0, 232.0, 206.0], 0.24 * k);
             }
         }
-        self.place.glows(fr, view, &self.now.show, self.now.pulse());
+        self.place.glows(fr, view, self.now.pulse());
     }
 
     fn air(&self, img: &mut Img<f64>, view: &View) {
         self.place.air(img, view, &self.now.show, self.now.t);
+    }
+
+    fn after_grade(&self, img: &mut Pic, _view: &View, _drawn: &[DrawnBall]) {
+        self.place.lift(img);
     }
 }
 
