@@ -16,9 +16,13 @@ use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
 pub mod card;
+mod clips;
+mod draw;
 pub mod look;
+mod meeting;
 pub mod personality;
 pub mod sound;
+mod stamp;
 pub mod voice;
 
 pub use card::{CARD, card};

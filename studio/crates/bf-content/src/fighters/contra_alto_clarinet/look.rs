@@ -1,12 +1,245 @@
-//! CONTRA-ALTO CLARINET's look (first cut: the ball alone).
+//! CONTRA-ALTO CLARINET's look: a pale pink ball with the folded silver clarinet in it, and the desk it fights with.
+//! What each move draws is in `clips.rs`, `stamp.rs`, `meeting.rs` and `shredder.rs`; here is who is in front of whom:
+//! what lies on the floor first, then the balls with the clip the fighter carries and the one that bites the enemy,
+//! then the stars and the words.
 
-use bf_picture::look::Look;
+use bf_core::event::Event;
+use bf_core::roster::FighterCfg;
+use bf_picture::camera::Cam;
+use bf_picture::img::Img;
+use bf_picture::look::{FrameCtx, Look, Payload, Phase};
+use bf_picture::raster::Frame;
+use bf_picture::ring::PictureCtx;
+use bf_picture::ring::state::BallState;
+use bf_picture::scene::{R_BALL as R, to_world};
+
+use super::clips::Clips;
+use super::draw::{Clip, W2, dist, px};
+use super::meeting;
+use super::stamp::{self, Under};
+
+/// How much nearer than it is a ball that flies over the other is drawn.
+const OVERHEAD: f64 = 3.0;
+
+/// What it hands the painter.
+enum Item {
+    /// Everything on the floor, under both balls.
+    Floor,
+    /// The magnet over the rope.
+    Magnet,
+    /// The clip at its front.
+    Loaded,
+    /// The clip on the enemy's rim, and what sticks to its glass.
+    Bite,
+    /// TAKE A NUMBER's stamp.
+    Stamp,
+    /// The stars and words, over both.
+    Over,
+}
 
 /// CONTRA-ALTO CLARINET's look.
 #[derive(Clone, Debug, Default)]
 pub struct ContraAltoLook {
     /// Its side.
     pub(super) k: usize,
+    pub(super) clips: Clips,
+    pub(super) stamps: Vec<stamp::Run>,
+    pub(super) meetings: Vec<meeting::Run>,
 }
 
-impl Look for ContraAltoLook {}
+/// How far across the picture (not into it) a way on the floor goes, 0 to 1.
+fn across(w: W2) -> f64 {
+    ((w[0] - w[1]) * std::f64::consts::FRAC_1_SQRT_2).abs().min(1.0)
+}
+
+impl ContraAltoLook {
+    /// The enemy at `t`, while the chain or the magnet has it: its lift, width, height and turn.
+    fn foe(&self, t: f64) -> Option<(f64, f64, f64, f64)> {
+        meeting::foe(&self.meetings, t, across).or_else(|| self.clips.foe(t, across))
+    }
+
+    /// The clip at its front.
+    fn loaded(&self, f: &FrameCtx<'_>) -> Option<(W2, Clip)> {
+        let turned = meeting::carried(&self.meetings, f.t, f.fs[self.k].p);
+        self.clips.loaded(f, self.k, turned)
+    }
+
+    /// How deep ball `kk` is painted.
+    fn depth(cam: &Cam, st: &BallState) -> f64 {
+        cam.depth(&[to_world(st.p[0], st.p[1], st.paint_h.unwrap_or(R + st.lift))])[0] - st.air_bias
+    }
+}
+
+impl Look for ContraAltoLook {
+    fn setup(&mut self, p: &PictureCtx, k: usize) {
+        self.setup_as(p, k, &p.cfg[k]);
+    }
+
+    fn setup_as(&mut self, p: &PictureCtx, k: usize, _cfg: &FighterCfg) {
+        self.k = k;
+        self.clips = Clips::default();
+        self.stamps.clear();
+        self.meetings.clear();
+        for e in p.rec.events.iter().filter(|e| e.who() == Some(k)) {
+            self.clips.read(e);
+            stamp::read(&mut self.stamps, e);
+            meeting::read(&mut self.meetings, e);
+        }
+        stamp::finish(&mut self.stamps, p, k);
+    }
+
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+        if phase != Phase::Fight || t >= p.t_ko {
+            return;
+        }
+        if kk != self.k {
+            match stamp::foe(&self.stamps, t) {
+                Some(Under::Hidden) => st.vis = false,
+                Some(Under::Flat(sx, sy, flat)) => {
+                    st.sx = Some(sx);
+                    st.sy = Some(sy);
+                    if flat {
+                        // (a ball under 0.95 of its size has no health ring round it)
+                        st.scale = st.scale.min(0.94);
+                    }
+                }
+                None => {}
+            }
+            if let Some((lift, sx, sy, _)) = self.foe(t) {
+                st.lift = st.lift.max(lift);
+                st.sx = Some(sx);
+                st.sy = Some(sy);
+                if self.clips.foe_flies(t) {
+                    st.air_bias = st.air_bias.max(OVERHEAD);
+                }
+            }
+            return;
+        }
+        let (lift, sx, sy) = meeting::own(&self.meetings, t).unwrap_or_else(|| self.clips.own(t));
+        st.lift = lift;
+        st.sx = Some(sx);
+        st.sy = Some(sy);
+        if lift > 0.02 {
+            st.air_bias = 0.6;
+            st.paint_h = Some(R);
+        }
+    }
+
+    /// The yanked enemy goes head over heels.
+    fn ball(
+        &self,
+        p: &PictureCtx,
+        kk: usize,
+        _st: &BallState,
+        t: f64,
+        glass: [f64; 3],
+        roll: f64,
+    ) -> ([f64; 3], f64) {
+        if kk != self.k
+            && t < p.t_ko
+            && let Some((.., turn)) = self.foe(t)
+        {
+            return (glass, roll + turn);
+        }
+        (glass, roll)
+    }
+
+    fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+        if e.who() != Some(self.k) {
+            return None;
+        }
+        match e.kind.as_str() {
+            "ca_stomp" => Some(0.5),
+            "ca_yank" => Some(0.8),
+            "ca_land" => Some(if e.i(5) >= 4 { 2.2 } else { 1.6 }),
+            "cs_stamp" => Some(if e.i(3) == 2 { 2.6 } else { 1.3 }),
+            "cm_box" => Some(0.6),
+            "cm_clang" => Some(if e.i(7) != 0 { 2.4 } else { 1.0 }),
+            "cm_clonk" => Some(1.0),
+            _ => None,
+        }
+    }
+
+    /// The stamp shakes the ropes too.
+    fn rope(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+        match e.kind.as_str() {
+            "cs_stamp" if e.who() == Some(self.k) => Some(if e.i(3) == 2 { 1.2 } else { 0.5 }),
+            "cm_clang" if e.who() == Some(self.k) => Some(1.2),
+            "cm_clonk" if e.who() == Some(self.k) => Some(0.6),
+            "slam" => Some(0.9),
+            _ => None,
+        }
+    }
+
+    /// While the stamp stands on the enemy, or it lies flat, its number is not drawn.
+    fn hides_hp(&self, _p: &PictureCtx, kk: usize, t: f64) -> bool {
+        kk != self.k && matches!(stamp::foe(&self.stamps, t), Some(Under::Hidden | Under::Flat(_, _, true)))
+    }
+
+    fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        if !f.in_fight {
+            return Vec::new();
+        }
+        let mut items: Vec<(f64, Payload)> = vec![(f64::MAX, Box::new(Item::Floor))];
+        if f.t < p.t_ko {
+            if let Some((at, _)) = self.loaded(f) {
+                items.push((
+                    f.cam.depth(&[to_world(at[0], at[1], 0.4)])[0],
+                    Box::new(Item::Loaded),
+                ));
+            }
+            items.push((Self::depth(f.cam, &f.fs[1 - self.k]) - 0.01, Box::new(Item::Bite)));
+            if meeting::shows(&self.meetings, f.t) {
+                items.push((f64::MAX / 2.0, Box::new(Item::Magnet)));
+            }
+            if let Some(d) = stamp::item(&self.stamps, f, self.k) {
+                items.push((d, Box::new(Item::Stamp)));
+            }
+        }
+        items.push((f64::MIN, Box::new(Item::Over)));
+        items
+    }
+
+    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
+        if f.in_fight && f.t < p.t_ko {
+            self.clips.words(arr, f, self.k);
+            meeting::words(&self.meetings, arr, f, self.k);
+        }
+    }
+
+    fn draw_item(&self, _p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        let Some(item) = payload.downcast_ref::<Item>() else {
+            return;
+        };
+        let mut arr = fr.array();
+        match item {
+            Item::Floor => {
+                stamp::floor(&self.stamps, &mut arr, f, self.k);
+                meeting::floor(&self.meetings, &mut arr, f, self.k);
+                self.clips.floor(&mut arr, f, self.k);
+                stamp::paper(&self.stamps, &mut arr, f);
+            }
+            Item::Magnet => meeting::magnet(&self.meetings, &mut arr, f, &self.clips),
+            Item::Loaded => {
+                if let Some((at, clip)) = self.loaded(f) {
+                    let drop = dist(px(f.cam, at, 0.0), clip.c);
+                    clip.shadow(&mut arr, drop.max(3.0));
+                    clip.draw(&mut arr);
+                }
+            }
+            Item::Bite => {
+                stamp::on_ball(&self.stamps, &mut arr, f, self.k);
+                if f.fs[1 - self.k].vis {
+                    self.clips.bite(&mut arr, f, self.k);
+                }
+            }
+            Item::Stamp => stamp::draw(&self.stamps, &mut arr, f, self.k),
+            Item::Over => {
+                stamp::over(&self.stamps, &mut arr, f);
+                self.clips.over_all(&mut arr, f, self.k);
+                meeting::over(&self.meetings, &mut arr, f, self.k);
+            }
+        }
+        fr.set_array(&arr, None);
+    }
+}

@@ -45,7 +45,7 @@ mod tests;
 pub const NAME: &str = "CONTRA-ALTO CLARINET";
 
 /// A clip's length along the chain, centre to centre; the most clips a chain may have; how many it takes to hunt.
-pub const LINK: f64 = 0.72;
+pub const LINK: f64 = 0.95;
 pub const CAP: usize = 4;
 pub const NEED: usize = 3;
 /// How many linked clips its first flick throws (until one has bitten).
@@ -72,7 +72,7 @@ const WHIP: f64 = 16.0;
 /// How near the chain's end must be for it to jump.
 const JUMP_REACH: f64 = 2.5;
 /// Beats it sits before it starts to reel a slack chain in, a clip every half beat.
-const PATIENCE: f64 = 1.0;
+const PATIENCE: f64 = 1.5;
 /// Beats the enemy runs on the spot at least, before the yank's beat.
 const SPOT: f64 = 0.45;
 /// Beats the yank carries the enemy over.
@@ -681,7 +681,8 @@ fn off(f: &mut Fight, k: usize) {
 }
 
 /// The way the enemy goes over: straight back over the fighter at `me` when there is room behind it, else turned as
-/// little as it takes; and how far behind the fighter it comes down.
+/// little as it takes, and rather towards the camera (behind the fighter, a slam is hardly seen); and how far from the
+/// fighter it comes down.
 fn over_way(me: V2, u: V2, len: f64, lim: f64) -> (V2, f64) {
     let base = dmath::atan2(-u[1], -u[0]);
     let far = len.clamp(DOWN_MIN, DOWN_MAX);
@@ -691,7 +692,8 @@ fn over_way(me: V2, u: V2, len: f64, lim: f64) -> (V2, f64) {
         // where it would come down that way, kept off the ropes
         let to = geom::sub(inside(geom::add(me, geom::scale(dirv(base + a), far)), lim), me);
         let room = geom::norm(to);
-        let cost = 0.6 * a.abs() + 3.0 * (far - room).max(0.0) + if room < DOWN_MIN { 10.0 } else { 0.0 };
+        let up = 1.0 - geom::dot(geom::scale(to, 1.0 / room.max(1e-6)), D2);
+        let cost = 0.6 * a.abs() + 0.5 * up + 3.0 * (far - room).max(0.0) + if room < DOWN_MIN { 10.0 } else { 0.0 };
         if room > 0.1 && best.is_none_or(|(c, ..)| cost < c - 1e-12) {
             best = Some((cost, geom::scale(to, 1.0 / room), room));
         }
@@ -711,7 +713,14 @@ pub fn over_at(me: V2, u0: V2, len: f64, u2: V2, down: f64, u: f64) -> (V2, f64)
     } else {
         geom::add(me, geom::scale(u2, -down * c))
     };
-    (p, 0.85 * (len + (down - len) * w) * dmath::sin(a))
+    (p, (len + (down - len) * w) * dmath::sin(a))
+}
+
+/// The enemy keeps away from a ball that sits on its chain: it runs, and pulls the chain of `left` clips straight.
+fn scare(f: &mut Fight, k: usize, left: usize) {
+    let r = radius(f, 1 - k) + LINK * left as f64 + 0.1;
+    let (c, t) = (f.balls[k].p, f.t + 2.0 * f.rules.beat);
+    tells::publish(f, k, Shape::Circle { c, r }, t);
 }
 
 /// What it does about the chain's end: the hunt's jump, the sit, the reel, the yank.
@@ -772,6 +781,7 @@ fn act(f: &mut Fight, k: usize) {
                 b.air = false;
                 b.walker = true;
                 f.brain.contralto[k].mode = Mode::Sit { t0: t, reeled: 0 };
+                scare(f, k, n);
                 f.ev("ca_stomp", k as i64, vec![fv(end[0]), fv(end[1]), iv(n as i64)]);
             }
         }
@@ -783,9 +793,12 @@ fn act(f: &mut Fight, k: usize) {
             let left = n - reeled.min(n - 1);
             // slack too long: it reels the chain in, a clip every half beat
             let due = ((t - t0) / (0.5 * beat) + 1e-6 - 2.0 * PATIENCE).floor() as i64;
-            if due >= 0 && reeled < (due as usize + 1).min(n - 1) {
+            // (the last two only when nothing else helps: a short chain is hardly seen)
+            let most = if due >= 3 { n - 1 } else { n.saturating_sub(2).max(1) };
+            if due >= 0 && reeled < (due as usize + 1).min(most) {
                 reeled += 1;
                 f.brain.contralto[k].mode = Mode::Sit { t0, reeled };
+                scare(f, k, n - reeled);
                 f.ev("ca_reel", k as i64, vec![iv((n - reeled) as i64)]);
                 return;
             }
