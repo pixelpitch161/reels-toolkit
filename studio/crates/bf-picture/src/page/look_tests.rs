@@ -11,7 +11,7 @@
 //! flash. They pin relations between regions and colour families, never one PC's pixels.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use bf_barfight::kit::{Form, KITS, Trick, kit};
 use bf_barfight::page::{BALL_R, CoverPiece, PAGE_H, PAGE_W, PieceKind};
@@ -21,7 +21,7 @@ use bf_barfight::{Match, Play, Side, Status, Turn, flight};
 use bf_core::dmath;
 use bf_core::fightfile::BarSettings;
 
-use super::balls::{self, FROST, SINK, drawn_r};
+use super::balls::{self, FROST, GLOW, SINK, drawn_r};
 use super::bites::{Bites, EMBER_S, ember};
 use super::camera::{CamKey, WHOLE, Z_KO, framed_plan, to_page, to_screen};
 use super::hud::number_foot;
@@ -31,14 +31,16 @@ use super::relief::Relief;
 use super::shatter::{self, shatters};
 use super::shots::{self, HEAD_Z, fly, form_of, head_px, sparks, trick_of};
 use super::specials::{self, Fall, sights};
-use super::tests::{MATCHES, TEMPOS, art, luma, name, picture_of, play, play_with, turn_shots};
+use super::tests::{MATCHES, TEMPOS, art, luma, name, on_every_core, picture_of, play, play_with, printed, turn_shots};
 use super::{
     BarArt, BarPicture, Draw, Glyph, MOOD, MOOD_A, MOOD_B, Mood, ShotLook, cam_at, paper, picture_time, shot_look,
     shot_pos,
 };
-use crate::boxlook::Ball;
+use crate::boxlook::{Ball, BallArt};
 use crate::config::{H, W};
 use crate::img::{Img, Rgb8};
+use crate::look::DefaultLook;
+use crate::sprite::{Face, Mesh};
 
 /// The sample's `k`th match at 30 fps, lit by `mood`.
 fn picture_in(k: usize, mood: Mood) -> BarPicture {
@@ -117,7 +119,7 @@ fn the_page_is_lit_as_the_spike_measured() {
 fn paper_round_the_middle(mood: Mood, view: (f64, f64, f64)) -> f64 {
     let pic = picture_in(0, mood);
     let (img, _) = pic.draw(first_aim(&pic), view);
-    let printed = pic.paper.view(view);
+    let printed = printed(&pic).view(view);
     let (mut sum, mut n) = (0.0, 0);
     for y in 300..340 {
         for x in 160..200 {
@@ -200,11 +202,12 @@ fn an_emitter_lights_the_page() {
     let pic = picture_in(0, MOOD);
     let p = first_aim(&pic);
     // a spot on bare paper, with bare paper 300 units below it too; the view a pixel a unit, both on the screen
+    let page = printed(&pic);
     let (x, y, view) = (0..27)
         .flat_map(|i| (0..30).map(move |j| (60.0 + 22.0 * f64::from(i), 20.0 + 10.0 * f64::from(j))))
         .find_map(|(x, y)| {
             let view = (x, y + 150.0, 1.0);
-            let printed = pic.paper.view(view);
+            let printed = page.view(view);
             (bare(&printed, view, x, y, 12.0) && bare(&printed, view, x, y + 300.0, 8.0)).then_some((x, y, view))
         })
         .expect("a spot on bare paper with bare paper 300 units below it");
@@ -546,7 +549,7 @@ fn notes_cast_their_shadows_away_from_the_key() {
         let p = first_aim(&pic);
         let view = (head.x, head.y, 1.0);
         let img = pic.draw(p, view).0;
-        let printed = pic.paper.view(view);
+        let printed = printed(&pic).view(view);
         let key = World::new(&Draw { pic: &pic, p, view }, None).key;
         let (kx, ky) = unit(key[0] - head.x, key[1] - head.y);
         // the head's outline: its points a quarter unit apart with a neighbour outside it
@@ -1340,7 +1343,7 @@ fn shot_against_paper(pic: &BarPicture, m: &Match, side: Side, z: f64) -> (Vec<f
     let view = (head.0, head.1, z);
     let light = shot_light(pic, k, p, view);
     let (img, _) = pic.draw(p, view);
-    let printed = pic.paper.view(view);
+    let printed = printed(pic).view(view);
     let c = to_screen(view, head.0, head.1);
     let from_head = |x: usize, y: usize| dmath::hypot(x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
     let near: Vec<(usize, usize)> = (0..H)
@@ -1398,7 +1401,7 @@ fn the_head_lights_the_page() {
     w.heads.clear();
     let mut dark: Img<f32> = Img::new(W, H, 3);
     w.backdrop(&mut dark);
-    let printed = pic.paper.view(view);
+    let printed = printed(&pic).view(view);
     let mut n = 0;
     for sy in 290..350 {
         for sx in 150..210 {
@@ -1435,7 +1438,7 @@ fn a_head_never_burns_the_paper() {
         });
         let mut lit: Img<f32> = Img::new(W, H, 3);
         w.backdrop(&mut lit);
-        let printed = pic.paper.view(view);
+        let printed = printed(&pic).view(view);
         let (mut paper, mut lifted) = (0, 0.0_f64);
         for sy in 0..H {
             for sx in 0..W {
@@ -1863,8 +1866,8 @@ fn glass_of(pic: &BarPicture, p: f64, ball: usize) -> Option<Ball> {
 fn a_lights_out_dims_the_shooters_glow() {
     // carried V9 review M6: the kit's glass glows in its own post chain, so a lights-out dims it through the glow the
     // page gives the kit. At the sample's lights-out's full dark (World::dim 1, from the third beat of its aim bar),
-    // its shooter's glass glows as much as it shoots (balls::shooting) times 1 - 0.75 dim, a quarter, and its light on
-    // the page (its emitter) a quarter as strong as it is in the light; before the turn aims nothing is dimmed
+    // its shooter's glass glows (GLOW) as much as it shoots (balls::shooting) times 1 - 0.75 dim, a quarter, and its
+    // light on the page (its emitter) a quarter as strong as it is in the light; before the turn aims nothing is dimmed
     let (j, k) = lights_out();
     let m = Arc::new(MATCHES[j].clone());
     let turn = &m.turns[k];
@@ -1887,7 +1890,7 @@ fn a_lights_out_dims_the_shooters_glow() {
     let g = balls::shooting(&d, ball);
     let glass = glass_of(&pic, p, ball).expect("the shooter stands");
     assert!(
-        w.dim == 1.0 && g == 1.0 && (glass.glow - 0.25 * g).abs() < 1e-12,
+        w.dim == 1.0 && g == 1.0 && (glass.glow - 0.25 * GLOW * g).abs() < 1e-12,
         "at {p}: dim {}, shooting {g}, its glass glows {}",
         w.dim,
         glass.glow
@@ -1907,7 +1910,7 @@ fn a_lights_out_dims_the_shooters_glow() {
 #[test]
 fn the_glass_wears_the_turn_and_the_states() {
     // carried V9 review M1 and M3, in balls::glass: a shooter glows from its turn's aim to an eighth after its one, in
-    // and out over a sixteenth (none a hair outside, all of it a sixteenth inside, between on the way in and out); a
+    // and out over a sixteenth (none a hair outside, all of GLOW a sixteenth inside, between on the way in and out); a
     // frozen ball is tinted FROST and a weakened one sunk SINK, each coming in over the eighth from its status and
     // going out over the eighth from the status that ends it (a thaw, a recovery): none before or after, all of it
     // between, part of it on the way in and out, and never more than an ease's step from one millisecond to the next as
@@ -1919,7 +1922,7 @@ fn the_glass_wears_the_turn_and_the_states() {
         .find(|turn| turn.ball.is_some() && turn.aim.is_some())
         .expect("a shot");
     let ball = turn.ball.expect("a shooter");
-    let glow = |p: f64| glass_of(&pic, p, ball).expect("the shooter stands").glow;
+    let glow = |p: f64| glass_of(&pic, p, ball).expect("the shooter stands").glow / GLOW;
     let end = turn.t_one + bar / 8.0;
     for (p, want) in [
         (turn.t_aim - 1e-3, Some(0.0)),
@@ -1984,6 +1987,88 @@ fn the_glass_wears_the_turn_and_the_states() {
             assert!(
                 (0..3).all(|c| (t[c] - (1.0 + (FROST[c] - 1.0) * k)).abs() < 1e-9),
                 "{t:?} at {k}"
+            );
+        }
+    }
+}
+
+/// The kit's ball art of a side in `color` and `dark` with a horn of `metal` in its glass, a third as high as it is
+/// long, or with nothing in it.
+fn horn_in(color: [u8; 3], dark: [u8; 3], metal: Option<[f64; 3]>) -> BallArt {
+    let (x, y) = if metal.is_some() { (0.6, 0.2) } else { (1e-3, 1e-3) };
+    BallArt {
+        look: Box::new(DefaultLook),
+        mesh: Mesh {
+            faces: vec![Face {
+                p: vec![[-x, -y, 0.0], [x, -y, 0.0], [x, y, 0.0], [-x, y, 0.0]],
+                n: [0.0, 0.0, 1.0],
+                rgb: metal.unwrap_or(color.map(f64::from)),
+                two: true,
+                emit: false,
+                gid: 2,
+                spec: 0.0,
+            }],
+        },
+        color,
+        dark,
+        view: (0.0, 0.0, 0.0),
+    }
+}
+
+#[test]
+fn an_instrument_reads_in_its_ball_while_it_glows() {
+    // the shooter glows, and the instrument in it still reads: at the follow cam's zooms, in the glass of a gold, a
+    // cream and a white side, whose glass is the palest, an instrument near its side's own colour stands out from the
+    // glass (the mean distance in colour between the pixels it is drawn on and the same ball's with nothing in it) at
+    // 0.8 or more of what it does while the ball rests; and the glass is 15 levels or more brighter than at rest, so
+    // the shooter still shows
+    let m = Arc::new(MATCHES[0].clone());
+    let turn = (m.turns.iter().skip(2))
+        .find(|turn| turn.ball.is_some() && turn.aim.is_some())
+        .expect("a shot");
+    let ball = turn.ball.expect("a shooter");
+    let (x, y) = (m.balls[ball].x, m.balls[ball].y);
+    // just before it aims, and as soon as it glows all it does: its shot has not left yet
+    let (rest, aims) = (turn.t_aim - 1e-3, turn.t_aim + m.clock.bar / 16.0 + 1e-3);
+    for (side, color, dark, metal) in [
+        ("gold", [255, 214, 60], [168, 124, 18], [214.0, 164.0, 52.0]),
+        ("cream", [244, 228, 190], [166, 146, 104], [178.0, 116.0, 58.0]),
+        ("white", [222, 232, 246], [120, 134, 162], [150.0, 160.0, 176.0]),
+    ] {
+        let of = |metal: Option<[f64; 3]>| {
+            let sides = BarArt {
+                colors: [color; 2],
+                darks: [dark; 2],
+                ..art(30)
+            };
+            let balls = [horn_in(color, dark, metal), horn_in(color, dark, metal)];
+            BarPicture::new(m.clone(), sides, balls).expect("a kit")
+        };
+        let (with, without) = (of(Some(metal)), of(None));
+        for z in [0.5, 0.66, 0.9] {
+            let draw = |pic: &BarPicture, p: f64| pic.draw(p, (x, y, z)).0;
+            let [at_rest, glows] = [rest, aims].map(|p| (draw(&with, p), draw(&without, p)));
+            // the ball inside its rim
+            let inner = drawn_r(z) - 3.0;
+            let inside: Vec<(usize, usize)> = (0..H)
+                .flat_map(|sy| (0..W).map(move |sx| (sx, sy)))
+                .filter(|&(sx, sy)| dmath::hypot(sx as f64 + 0.5 - 180.0, sy as f64 + 0.5 - 320.0) < inner)
+                .collect();
+            let far = |(a, b): &(Rgb8, Rgb8), (sx, sy): (usize, usize)| -> f64 {
+                let by = |c: usize| f64::from(a.px(sx, sy)[c]) - f64::from(b.px(sx, sy)[c]);
+                (0..3).map(|c| by(c) * by(c)).sum::<f64>().sqrt()
+            };
+            let on: Vec<(usize, usize)> = inside.iter().copied().filter(|&q| far(&at_rest, q) > 12.0).collect();
+            let stands = |two: &(Rgb8, Rgb8)| on.iter().map(|&q| far(two, q)).sum::<f64>() / on.len() as f64;
+            let (resting, glowing) = (stands(&at_rest), stands(&glows));
+            let light =
+                |img: &Rgb8| inside.iter().map(|&(sx, sy)| luma(img.px(sx, sy))).sum::<f64>() / inside.len() as f64;
+            let up = light(&glows.1) - light(&at_rest.1);
+            assert!(
+                on.len() >= 40 && resting >= 40.0 && glowing >= 0.8 * resting && up >= 15.0,
+                "a {side} side at z {z}: the instrument stands out by {resting:.0} at rest and {glowing:.0} while its \
+                 ball glows ({} pixels), the glass {up:.0} brighter",
+                on.len()
             );
         }
     }
@@ -2735,15 +2820,18 @@ fn one_pop(loser: Side) -> (BarPicture, (f64, f64), f64) {
 /// Paper lit by the desk lamp, flat, without the page's grain.
 const LIT_PAPER: [f64; 3] = [214.0, 205.0, 184.0];
 
-/// The popped balls' glass alone at the picture time `p` through `view`, on flat [`LIT_PAPER`]: what of it lies under
-/// the balls, then what flies over them.
+/// The popped balls' glass alone at the picture time `p` through `view`, on flat [`LIT_PAPER`] ([`glass_on`]).
 fn glass_on_paper(pic: &BarPicture, p: f64, view: (f64, f64, f64)) -> Img<f32> {
-    let paper = LIT_PAPER.map(|c| c as f32).repeat(W * H);
-    let mut arr = Img::from_vec(W, H, 3, paper);
-    let d = Draw { pic, p, view };
-    let w = World::new(&d, None);
-    shatter::lying(&mut arr, &w);
-    shatter::flying(&mut arr, &w);
+    glass_on(LIT_PAPER, &World::new(&Draw { pic, p, view }, None))
+}
+
+/// The popped balls' glass alone in the world `w`, on a flat page of the colour `under`: what of it lies under the
+/// balls, then what flies over them and a ball cracked but still whole.
+fn glass_on(under: [f64; 3], w: &World) -> Img<f32> {
+    let mut arr = Img::from_vec(W, H, 3, under.map(|c| c as f32).repeat(W * H));
+    shatter::lying(&mut arr, w);
+    shatter::flying(&mut arr, w);
+    shatter::cracked(&mut arr, w);
     arr
 }
 
@@ -2868,6 +2956,65 @@ fn a_ball_breaks_where_it_stood_and_its_glass_stays() {
 }
 
 #[test]
+fn a_lights_out_dims_the_glass() {
+    // a lights-out while the glass of a ball popped three seconds or more before lies on the page, through a view at z
+    // 0.66 on that ball's spot: just before the turn aims the glass has edges 15 levels or more brighter than the lit
+    // paper it lies on, at its full dark (World::dim 1) none brighter than it by a level; and the light the glass gives
+    // of its own, on black, is then under 0.4 of what it was
+    let (m, k, ball) = (MATCHES.iter())
+        .find_map(|m| {
+            (m.turns.iter().enumerate())
+                .filter(|(_, turn)| trick_of(m, turn) == Some(Trick::LightsOut))
+                .find_map(|(k, turn)| {
+                    let ball = pops(m)
+                        .iter()
+                        .position(|pop| pop.is_some_and(|t| t + 3.0 < turn.t_aim))?;
+                    Some((m, k, ball))
+                })
+        })
+        .expect("a lights-out over a page with glass on it");
+    let pic = picture_of(Arc::new(m.clone()), art(30));
+    let (turn, b) = (&m.turns[k], &m.balls[ball]);
+    let at = |p: f64| {
+        let d = Draw {
+            pic: &pic,
+            p,
+            view: (b.x, b.y, 0.66),
+        };
+        let w = World::new(&d, None);
+        let on = |under: [f64; 3]| -> Vec<f64> {
+            let arr = glass_on(under, &w);
+            arr.data
+                .chunks(3)
+                .map(|c| luma(&[0, 1, 2].map(|k| c[k].clamp(0.0, 255.0) as u8)))
+                .collect()
+        };
+        let paper = luma(&LIT_PAPER.map(|c| c as u8));
+        let up = on(LIT_PAPER).into_iter().fold(f64::MIN, |up, v| up.max(v - paper));
+        (w.dim, up, on([0.0; 3]).iter().sum::<f64>())
+    };
+    let (before, dark) = (at(turn.t_aim - 1e-3), at(turn.t_aim + 3.5 * m.clock.bar / 4.0));
+    let what = name(m);
+    assert_eq!(
+        (before.0, dark.0),
+        (0.0, 1.0),
+        "{what}: how dark it is before, and in the dark"
+    );
+    assert!(
+        before.1 >= 15.0 && dark.1 < 1.0,
+        "{what}: the glass's edges {:.1} levels over the paper before, {:.1} in the dark",
+        before.1,
+        dark.1
+    );
+    assert!(
+        dark.2 < 0.4 * before.2 && dark.2 > 0.0,
+        "{what}: the glass's own light {:.0} before, {:.0} in the dark",
+        before.2,
+        dark.2
+    );
+}
+
+#[test]
 fn the_cards_cover_the_glass() {
     // a match with a K.O. and more balls popped, with its glass and without it (its shatters taken out): the frames
     // differ while the page shows, but not in the winner card's panel once the card is whole, and not at all from when
@@ -2915,55 +3062,76 @@ fn the_cards_cover_the_glass() {
     }
 }
 
+/// How much brighter the K.O. of `pic`'s match makes the screen from one frame to the next over its first second, from
+/// two frames before it on (its first an even frame at 60 fps, so that every other one is a frame at 30 fps): at 60 fps
+/// and at 30, the biggest step of the mean luma and when after the K.O. it comes, and the biggest share of the screen's
+/// pixels that brighten by 20 levels or more at once. Unless `every` frame is wanted, only those of the first third of
+/// the second are drawn at 60 fps, in which the light breaks out and the camera punches in; then it only fades.
+fn ko_steps(pic: &BarPicture, every: bool) -> [(u32, f64, f64, f64); 2] {
+    let t_ko = pic.record().t_ko.expect("a K.O.");
+    let first = (t_ko * 60.0).ceil() as usize / 2 * 2;
+    // each frame once
+    let frames: BTreeMap<usize, (f64, Rgb8)> = (first - 2..=first + 60)
+        .filter(|f| every || *f <= first + 20 || f % 2 == 0)
+        .map(|f| (f, pic.at(f as f64 / 60.0).0))
+        .map(|(f, img)| (f, (mean_luma(&img), img)))
+        .collect();
+    [(60, 1), (30, 2)].map(|(fps, on)| {
+        let (mut step, mut at, mut share) = (0.0, 0.0, 0.0_f64);
+        for (f, (now, img)) in frames.iter().filter(|(f, _)| *f % on == 0) {
+            let Some((before, was)) = frames.get(&(f - on)) else {
+                continue;
+            };
+            if (now - before).abs() > step {
+                (step, at) = ((now - before).abs(), *f as f64 / 60.0 - t_ko);
+            }
+            let up = (was.data.chunks(3).zip(img.data.chunks(3)))
+                .filter(|(a, b)| luma(b) - luma(a) >= 20.0)
+                .count();
+            share = share.max(up as f64 / (W * H) as f64);
+        }
+        (fps, step, at, share)
+    })
+}
+
+/// The K.O.s of the sample whose light comes closest to a flash (`no_ko_of_the_sample_flashes` tells): the first two
+/// now, the first two while its light broke out harder, and the first by a crash, whose own light adds to it.
+const BRIGHTEST: [(&str, &str); 4] = [
+    ("OCTOBASS", "ACCORDION"),
+    ("ELECTRIC", "BARI SAX"),
+    ("TENOR SAX", "CONTRABASS"),
+    ("BASS DRUM", "MELLOPHONE"),
+];
+
 #[test]
 fn the_ko_lights_the_page_without_a_flash() {
-    // over the K.O.'s first second at 30 and 60 fps, of a K.O. by a shot and of one by a crash, whose light adds to it:
-    // under 25 % of the screen's pixels brighten by 20 levels or more from one frame to the next, and consecutive
-    // frames' mean luma differ by at most 8. Through the view of 0.1 s after it, the page within 40 units of the popped
-    // ball is 15 levels or more brighter then than a second after it. Its light (an emitter reaching 80 units over the
-    // ball) is there at the K.O., breaks out brighter once the ball has cracked and is out by 0.8 s after it, and no
-    // other pop has it
-    let by = |crash: bool| {
-        (MATCHES.iter())
-            .find(|m| {
-                (m.turns.iter()).any(|turn| Some(turn.n) == m.ko_turn && (form_of(turn) == Some(Form::Crash)) == crash)
-            })
-            .expect("a K.O.")
-    };
-    for m in [by(false), by(true)] {
+    // over the first second of the sample's brightest K.O.s, at 30 and 60 fps: under 25 % of the screen's pixels
+    // brighten by 20 levels or more from one frame to the next, and consecutive frames' mean luma differ by at most 8.
+    // Through the view of 0.1 s after it, the page within 40 units of the popped ball is 15 levels or more brighter then
+    // than a second after it. Its light (an emitter reaching 80 units over the ball) is there at the K.O., breaks out
+    // brighter once the ball has cracked and is out by 0.8 s after it. Its white glow round the ball is not there at
+    // the K.O., while the picture may be held on the cracked ball; it is there, as wide as the ball at the least, as
+    // the glass flies, and out by 0.7 s after the K.O. No other pop has either
+    for (a, b) in BRIGHTEST {
+        let m = (MATCHES.iter()).find(|m| m.names[0] == a && m.names[1] == b).expect(a);
         let pic = picture_of(Arc::new(m.clone()), art(60));
-        let t_ko = m.t_ko.expect("a K.O.");
-        let first = (t_ko * 60.0).ceil() as usize;
-        // each frame once: every other frame at 60 fps is one at 30
-        let frames: Vec<(f64, Rgb8)> = (first - 2..=first + 60)
-            .map(|f| f as f64 / 60.0)
-            .map(|t| (t, pic.at(t).0))
-            .collect();
-        for (fps, every) in [(60, 1), (30, 2)] {
-            let shown: Vec<&(f64, Rgb8)> = frames.iter().step_by(every).collect();
-            for w in shown.windows(2) {
-                let [(_, before), (t, now)] = [w[0], w[1]];
-                let up = (before.data.chunks(3).zip(now.data.chunks(3)))
-                    .filter(|(a, b)| luma(b) - luma(a) >= 20.0)
-                    .count() as f64
-                    / (W * H) as f64;
-                let step = (mean_luma(now) - mean_luma(before)).abs();
-                assert!(
-                    up < 0.25 && step <= 8.0,
-                    "{} at {fps} fps, {:.3} s after the K.O.: {up:.3} of the screen brightens, the mean by {step:.1}",
-                    name(m),
-                    t - t_ko
-                );
-            }
+        for (fps, step, at, share) in ko_steps(&pic, false) {
+            assert!(
+                share < 0.25 && step <= 8.0,
+                "{} at {fps} fps: the mean luma moves {step:.2} levels {at:.3} s after the K.O., {share:.3} of the \
+                 screen brightens at once",
+                name(m)
+            );
         }
+        let t_ko = m.t_ko.expect("a K.O.");
         let mut hits = m.turns.iter().flat_map(|turn| &turn.hits);
         let popped = hits.rfind(|h| h.popped && h.t == t_ko);
         let ball = &m.balls[popped.expect("the ball the K.O. popped").ball];
         let (x, y) = (ball.x, ball.y);
         let view = pic.camera(t_ko + 0.1);
+        let c = to_screen(view, x, y);
         let round = |after: f64| {
             let (img, _) = pic.draw(picture_time(m, t_ko + after), view);
-            let c = to_screen(view, x, y);
             let px: Vec<f64> = ring_px(c, 0.0, 40.0 * view.2)
                 .map(|(x, y)| luma(img.px(x, y)))
                 .collect();
@@ -2976,23 +3144,123 @@ fn the_ko_lights_the_page_without_a_flash() {
             "{}: the page round the popped ball {at:.1} 0.1 s after the K.O., {later:.1} a second after",
             name(m)
         );
+        // the K.O.'s light and its glow in the world at the picture's time `p`: no other light of the page reaches 80
+        // units, and no other glow round the ball is as wide as it and near white
         let lit = |p: f64| {
             let d = Draw { pic: &pic, p, view };
             let w = World::new(&d, None);
-            w.emitters.iter().filter(|e| e.r == 80.0).copied().collect::<Vec<_>>()
+            let mut glows = Vec::new();
+            w.glows(&mut glows);
+            glows.retain(|g| {
+                let (low, top) = (
+                    g.col[0].min(g.col[1]).min(g.col[2]),
+                    g.col[0].max(g.col[1]).max(g.col[2]),
+                );
+                dmath::hypot(g.x - c.0, g.y - c.1) < 1e-6 && g.r >= drawn_r(view.2) && low >= 0.8 * top && top >= 250.0
+            });
+            let light: Vec<Emitter> = w.emitters.iter().filter(|e| e.r == 80.0).copied().collect();
+            (light, glows.iter().map(|g| g.inten).fold(0.0, f64::max))
         };
-        assert_eq!(lit(t_ko - 1e-6), []);
-        let (on, out) = (lit(t_ko), lit(t_ko + 0.125));
-        assert!(on.len() == 1 && on[0].at == [x, y, HB], "{}: {on:?}", name(m));
+        let what = name(m);
+        assert_eq!(lit(t_ko - 1e-6), (vec![], 0.0), "{what}: before the K.O.");
+        let ((on, held), (out, white)) = (lit(t_ko), lit(t_ko + 0.125));
+        assert!(on.len() == 1 && on[0].at == [x, y, HB], "{what}: {on:?}");
         assert!(
             out.len() == 1 && out[0].at == on[0].at && out[0].rgb[0] > on[0].rgb[0],
-            "{}: {on:?} at the K.O., {out:?} as the glass flies",
-            name(m)
+            "{what}: {on:?} at the K.O., {out:?} as the glass flies"
         );
-        assert_eq!(lit(t_ko + 0.8 + 1e-6), [], "{}: still lit 0.8 s after", name(m));
+        assert!(
+            held == 0.0 && white >= 0.5,
+            "{what}: a white glow of {held:.2} at the K.O., of {white:.2} as the glass flies"
+        );
+        assert_eq!(lit(t_ko + 0.7 + 1e-6).1, 0.0, "{what}: still glowing 0.7 s after");
+        assert_eq!(lit(t_ko + 0.8 + 1e-6), (vec![], 0.0), "{what}: still lit 0.8 s after");
         for t in pops(m).into_iter().flatten().filter(|&t| t + 0.1 < t_ko) {
-            assert_eq!(lit(t + 0.1), [], "{}: a pop at {t} lit as the K.O.", name(m));
+            assert_eq!(lit(t + 0.1), (vec![], 0.0), "{what}: a pop at {t} lit as the K.O.");
         }
+    }
+}
+
+#[test]
+fn the_cracked_ball_shows_while_the_ko_is_held() {
+    // the picture the hit stop holds at a K.O. by a shot and at one by a crash, the beaten side in a pale side's
+    // colours, a gold one's, a grey one's and a near-black one's: on every side of the cracked ball (each quarter of
+    // it, out to 0.95 of its drawn radius) its cracks and edges show, a tenth or more of the pixels 25 levels or more
+    // darker than that quarter's brightest
+    let held = |crash: bool| {
+        (MATCHES.iter())
+            .find(|m| {
+                let turn = m.turns.iter().find(|turn| Some(turn.n) == m.ko_turn);
+                turn.is_some_and(|turn| (form_of(turn) == Some(Form::Crash)) == crash && m.t_ko == Some(turn.t_one))
+                    && m.t_ko.is_some_and(|t| picture_time(m, t + 0.02) == t)
+            })
+            .expect("a K.O. on the one")
+    };
+    let sides = [
+        ("HARP", [244, 228, 190], [166, 146, 104]),
+        ("FLUTE", [222, 232, 246], [120, 134, 162]),
+        ("TRUMPET", [255, 214, 60], [168, 124, 18]),
+        ("BASS DRUM", [128, 128, 140], [64, 64, 76]),
+        ("SUB-CONTRABASS SAX", [34, 32, 40], [14, 13, 18]),
+    ];
+    for m in [held(false), held(true)] {
+        let t_ko = m.t_ko.expect("a K.O.");
+        let mut hits = m.turns.iter().flat_map(|turn| &turn.hits);
+        let ball = &m.balls[hits.rfind(|h| h.popped && h.t == t_ko).expect("the last ball").ball];
+        for (who, color, dark) in sides {
+            let mut art = art(30);
+            art.colors[ball.side.index()] = color;
+            art.darks[ball.side.index()] = dark;
+            let pic = picture_of(Arc::new(m.clone()), art);
+            let (img, view) = (pic.at(t_ko + 0.02).0, pic.camera(t_ko + 0.02));
+            let c = to_screen(view, ball.x, ball.y);
+            for (right, below) in [(false, false), (true, false), (false, true), (true, true)] {
+                let quarter: Vec<f64> = ring_px(c, 0.0, 0.95 * drawn_r(view.2))
+                    .filter(|&(x, y)| (x as f64 + 0.5 > c.0) == right && (y as f64 + 0.5 > c.1) == below)
+                    .map(|(x, y)| luma(img.px(x, y)))
+                    .collect();
+                let bright = quarter.iter().copied().fold(0.0, f64::max);
+                let dark = quarter.iter().filter(|&&v| v <= bright - 25.0).count() as f64 / quarter.len() as f64;
+                assert!(
+                    dark >= 0.1,
+                    "{}, {who}'s ball at the K.O., right {right}, below {below}: {dark:.2} of it shows (its brightest \
+                     {bright:.0})",
+                    name(m)
+                );
+            }
+        }
+    }
+}
+
+/// Every K.O. of the sample, drawn: over its first second at 30 and 60 fps the mean luma moves at most 8 levels from one
+/// frame to the next, and under 25 % of the screen brightens by 20 levels or more. Ignored for its time (some 60 frames
+/// a K.O.). Run it by hand after a change to the K.O.'s light, the page's light or the camera's punch
+/// (`-- --ignored --nocapture` lists them, the closest to a flash first), and put its first two in [`BRIGHTEST`].
+#[test]
+#[ignore = "draws the first second of every K.O. of the sample, some 2000 frames; the quick test draws the brightest"]
+fn no_ko_of_the_sample_flashes() {
+    let kos: Vec<&Match> = MATCHES.iter().filter(|m| m.t_ko.is_some()).collect();
+    let steps = Mutex::new(Vec::new());
+    on_every_core(kos.len(), |i| {
+        let m = kos[i];
+        let by = ko_steps(&picture_of(Arc::new(m.clone()), art(60)), true);
+        let turn = m.turns.iter().find(|turn| Some(turn.n) == m.ko_turn);
+        let form = form_of(turn.expect("the K.O.'s turn"));
+        steps
+            .lock()
+            .expect("no K.O.'s check panicked")
+            .push((name(m), form, by));
+    });
+    let mut steps = steps.into_inner().expect("no K.O.'s check panicked");
+    let worst = |by: &[(u32, f64, f64, f64); 2]| by[0].1.max(by[1].1);
+    steps.sort_by(|a, b| worst(&b.2).total_cmp(&worst(&a.2)).then_with(|| a.0.cmp(&b.0)));
+    for (what, form, by) in &steps {
+        let [a, b] = by.map(|(fps, step, at, share)| format!("{fps} fps {step:.2} at {at:.3} s, share {share:.3}"));
+        println!("{what}, {form:?}: {a}; {b}");
+    }
+    assert!(steps.len() > 30, "{} K.O.s", steps.len());
+    for (what, _, by) in &steps {
+        assert!(worst(by) <= 8.0 && by.iter().all(|b| b.3 < 0.25), "{what}: {by:.2?}");
     }
 }
 
@@ -3185,6 +3453,247 @@ fn the_beat_reads_on_lit_pips() {
     }
 }
 
+/// The light `lit` has over `dark` within `reach` pixels of the point `c` and `from` or more off it: where its middle
+/// lies from `c`, each pixel by how much brighter it is, and how much light it is in all.
+fn light_round(lit: &Rgb8, dark: &Rgb8, c: (f64, f64), from: f64, reach: f64) -> ((f64, f64), f64) {
+    let (mut middle, mut all) = ((0.0, 0.0), 0.0);
+    for y in (c.1 - reach) as usize..=(c.1 + reach) as usize {
+        for x in (c.0 - reach) as usize..=(c.0 + reach) as usize {
+            let (dx, dy) = (x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
+            if (from..=reach).contains(&dmath::hypot(dx, dy)) {
+                let up = luma(lit.px(x, y)) - luma(dark.px(x, y));
+                middle = (middle.0 + up * dx, middle.1 + up * dy);
+                all += up;
+            }
+        }
+    }
+    ((middle.0 / all, middle.1 / all), all)
+}
+
+#[test]
+fn a_light_lies_round_its_point() {
+    // the light round a point and the pool of light behind a word, small and big, round points on a pixel's middle, on
+    // its corner and between: its middle is within a quarter of a pixel of the point
+    let dark: Rgb8 = Img::filled(W, H, &[20, 20, 20]);
+    for (cx, cy) in [
+        (147.5, 157.0),
+        (148.5, 157.5),
+        (180.0, 207.0),
+        (59.3, 440.8),
+        (200.7, 300.25),
+    ] {
+        for r in [5.0, 8.0, 20.0, 60.0] {
+            let mut round = dark.clone();
+            skin::hud_glow(&mut round, (cx, cy), r, [255.0; 3], 0.6);
+            let mut pool = dark.clone();
+            let on = [0, 0, W as i32, H as i32];
+            skin::pool(&mut pool, on, (cx, cy), (r, r), [255.0; 3], 0.6);
+            for (what, lit) in [("light", round), ("pool", pool)] {
+                let ((x, y), all) = light_round(&lit, &dark, (cx, cy), 0.0, r + 4.0);
+                assert!(
+                    all > 0.0 && x.abs() <= 0.25 && y.abs() <= 0.25,
+                    "the {what} of {r} pixels round ({cx}, {cy}) lies ({x:.2}, {y:.2}) off it"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_light_round_the_beat_is_centred_on_its_pip() {
+    // on each of a turn's eight beats, the light the beat's now has round its pip, past the pip's own ring: its middle
+    // is within half a pixel of the pip's, and there is as much of it on every beat (the one's red light but for its
+    // colour: compared with the others' by its red)
+    let pic = picture_in(0, MOOD);
+    let turn = &pic.record().turns[1];
+    let beat = (turn.t_end - turn.t_aim) / 8.0;
+    let dots = |now: usize| {
+        let mut img = plain_page();
+        let t = turn.t_aim + (now as f64 + 0.5) * beat;
+        pic.screen.hud.dots(&mut img, &mut DrawLog::new(), t, 1.0);
+        img
+    };
+    for now in 0..8 {
+        // the same pip while another beat, four pips off, is on
+        let (on, off) = (dots(now), dots((now + 4) % 8));
+        let c = (180.0 + (now as f64 - 3.5) * 13.0, 157.0);
+        let ((x, y), all) = light_round(&on, &off, c, 4.8, 8.6);
+        assert!(
+            all > 100.0 && x.abs() <= 0.5 && y.abs() <= 0.5,
+            "beat {now}: the light ({all:.0}) lies ({x:.2}, {y:.2}) off its pip"
+        );
+    }
+}
+
+#[test]
+fn a_bar_draws_whatever_it_is_given() {
+    // any share of HP (none, all, more than all, less than none, no number at all), on bars a pixel wide and more,
+    // whole on a small picture, over each of its edges and off it: the bar draws, the same as with the share held to
+    // 0..1
+    let shares = [
+        f64::NEG_INFINITY,
+        -0.5,
+        0.0,
+        0.01,
+        0.5,
+        1.0,
+        1.5,
+        f64::INFINITY,
+        f64::NAN,
+    ];
+    let held = |v: f64| if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) };
+    let paper: Rgb8 = Img::filled(60, 20, &[200, 180, 150]);
+    let boxes = [
+        [10, 4, 11, 16],
+        [10, 4, 12, 16],
+        [10, 4, 50, 5],
+        [10, 4, 50, 16],
+        [-10, 4, 30, 16],
+        [40, 4, 80, 16],
+        [10, -6, 50, 6],
+        [10, 14, 50, 26],
+        [-60, -30, -20, -18],
+        [65, 25, 105, 37],
+        [10, 4, 10, 16],
+        [50, 16, 10, 4],
+    ];
+    for bar in [skin::hp_bar, skin::hp_bar_from_right] {
+        for b in boxes {
+            for (hp, drain) in shares.iter().flat_map(|&hp| shares.map(|drain| (hp, drain))) {
+                for popped in [false, true] {
+                    let (mut img, mut same) = (paper.clone(), paper.clone());
+                    bar(&mut img, b, hp, drain, [230.0, 60.0, 60.0], popped);
+                    bar(&mut same, b, held(hp), held(drain), [230.0, 60.0, 60.0], popped);
+                    assert!(img == same, "{b:?} at {hp} and {drain}, popped {popped}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn only_the_bars_the_blow_emptied_break() {
+    // at every K.O. of the sample, and at two whose blow popped several balls at once (a fan's three and two), while the
+    // pieces are white-hot and still in place: the bar of each ball the blow popped is white, the most of it (its pieces
+    // have ink edges); every other bar of the beaten side was empty before the blow and stays as it was, cracked and
+    // dark, no pixel of it changed (one popped less than its drain ago goes on losing its trail). And a fifth of a
+    // second on, as the pieces fly, they are as many as the broken bars had: the side's colour over the bars and round
+    // them covers no more than those bars did
+    let fan = |a: &str, b: &str, balls, bpm, seed| play(kit(a).expect(a), kit(b).expect(b), balls, bpm, seed);
+    let fans = [
+        fan("MELLOPHONE", "EUPHONIUM", 4, 140.0, 16904),
+        fan("PICCOLO", "BARITONE HORN", 3, 118.0, 20713),
+    ];
+    let (mut kos, mut empty, mut several) = (0, 0, 0);
+    for m in MATCHES.iter().chain(&fans) {
+        let Some((_, t_ko, turn)) = ko_shooter(m) else {
+            continue;
+        };
+        let pic = picture_of(Arc::new(m.clone()), art(30));
+        let s = m.winner.expect("a K.O. has a winner").other().index();
+        let blown: BTreeSet<usize> = (turn.hits.iter())
+            .filter(|h| h.popped && h.t == t_ko && m.balls[h.ball].side.index() == s)
+            .map(|h| h.ball)
+            .collect();
+        let balls = team(m, s);
+        let [before, at, flying] = [-1e-3, 0.01, 0.2].map(|u| top_bar(&pic, t_ko + u).0);
+        let white = |img: &Rgb8, b: [i32; 4]| in_box(img, b).filter(|c| c.iter().all(|&v| v >= 235)).count();
+        let mut broken = 0;
+        for (j, ball) in balls.iter().enumerate() {
+            let b = hud::bar_box(s, j, balls.len());
+            let area = ((b[2] - b[0]) * (b[3] - b[1])) as usize;
+            let what = format!("{}: ball {ball}'s bar at the K.O.", name(m));
+            if blown.contains(ball) {
+                assert!(
+                    2 * white(&at, b) >= area,
+                    "{what}: {} of {area} pixels white",
+                    white(&at, b)
+                );
+                broken += area;
+            } else {
+                let popped = pic.scene.lives.popped(*ball).expect("popped before the K.O.");
+                let changed = in_box(&at, b).zip(in_box(&before, b)).filter(|(a, b)| a != b).count();
+                assert!(
+                    white(&at, b) == 0 && (changed == 0 || t_ko - popped < 0.4),
+                    "{what}, empty since {:.2} s: {} pixels white, {changed} changed",
+                    t_ko - popped,
+                    white(&at, b)
+                );
+                empty += 1;
+            }
+        }
+        // the side's colour edge and its name keep out of this box, on the panel's inner side and over and under it
+        let (x0, x1) = (hud::bar_box(s, 0, 1)[0], hud::bar_box(s, 0, 1)[2]);
+        let own = lifted(pic.art().colors[s].map(f64::from));
+        let pieces = in_box(&flying, [x0, 90, x1, 170]).filter(|c| near(c, own, 2.0)).count();
+        assert!(
+            pieces > 0 && pieces <= broken,
+            "{}: {pieces} pixels of pieces from bars of {broken}",
+            name(m)
+        );
+        kos += 1;
+        several += usize::from(blown.len() > 1);
+    }
+    assert!(
+        kos >= 10 && empty >= 10 && several == 2,
+        "{kos} K.O.s, {empty} bars empty before the blow, {several} blows that popped several balls"
+    );
+}
+
+#[test]
+fn each_ball_standing_has_its_bead_on_the_map() {
+    // the map through the whole-page view (its red box runs round the page's edge, clear of the balls), just before each
+    // aim of matches of 1 to 4 a side: where a ball stands (two fifteenths of the page's size) lies a bead in its side's
+    // colours, lit at its top and shaded at its foot, and none of the other side's; where one popped neither, for there
+    // its rest lies in ink
+    let (mut standing, mut out) = (0, 0);
+    for k in [0, 1, 2, 3, 13] {
+        let pic = picture_in(k, MOOD);
+        let m = pic.record();
+        // a bead's three tones, as the kit's lit pip has them
+        let tones = (pic.art().colors)
+            .map(|c| lifted(c.map(f64::from)))
+            .map(|c| [(0.9, 30.0), (0.9, 60.0), (0.55, 6.0)].map(|(k, up)| c.map(|v| (v * k + up).min(255.0))));
+        for turn in m.turns.iter().filter(|turn| m.t_ko.is_none_or(|ko| turn.t_aim < ko)) {
+            let p = turn.t_aim - 1e-3;
+            let d = Draw {
+                pic: &pic,
+                p,
+                view: WHOLE,
+            };
+            if World::new(&d, None).dim > 0.0 || p < pic.screen.times.landed {
+                continue;
+            }
+            let map = map_at(&pic, p, WHOLE);
+            for (ball, b) in m.balls.iter().enumerate() {
+                let c = (22.0 + b.x * 2.0 / 15.0, 414.0 + b.y * 2.0 / 15.0);
+                let (x, y) = (c.0.floor() as i32, c.1.floor() as i32);
+                let on = |s: usize| {
+                    in_box(&map, [x - 3, y - 3, x + 4, y + 4])
+                        .filter(|c| tones[s].iter().any(|&tone| near(c, tone, 12.0)))
+                        .count()
+                };
+                let (own, other) = (on(b.side.index()), on(1 - b.side.index()));
+                let what = format!("{} at {p:.2}: ball {ball}", name(m));
+                if pic.scene.lives.popped(ball).is_none_or(|t| p < t) {
+                    assert!(
+                        own >= 14 && other == 0,
+                        "{what} stands: {own} of its colour, {other} of the other's"
+                    );
+                    standing += 1;
+                } else {
+                    assert!(
+                        own == 0 && other == 0,
+                        "{what} popped: {own} of its colour, {other} of the other's"
+                    );
+                    out += 1;
+                }
+            }
+        }
+    }
+    assert!(standing > 100 && out > 30, "{standing} beads, {out} balls popped");
+}
+
 #[test]
 fn the_panels_are_see_through() {
     // mood A: each side's panel of the top bar where nothing is drawn on it (inside, clear of the words, the bars and
@@ -3375,6 +3884,32 @@ fn the_map_shows_the_lit_page() {
         .filter(|(a, b)| (luma(a) - luma(b)).abs() > 25.0)
         .count();
     assert!(changed > 40, "{changed} pixels of the map changed by the last turn");
+}
+
+#[test]
+fn the_maps_frame_leaves_the_clefs_whole() {
+    // each staff's clef stands from 18 to 42 page units across, four columns of the map from the page's edge: in each
+    // of them the map shows its ink, darker by far than the same column between that clef and the next, where the frame
+    // covered one it would be as dark all the way down
+    let pic = picture_in(0, MOOD);
+    // the camera's red box over the page's right half, clear of the clefs
+    let map = map_at(&pic, first_aim(&pic), (520.0, 330.0, 1.0));
+    let row = |y: f64| (414.0 + y * 2.0 / 15.0).floor() as usize;
+    for staff in 0..5 {
+        let top = 78.0 + 108.0 * f64::from(staff);
+        for x in 24..28 {
+            let darkest = |from: f64, to: f64| {
+                (row(from)..row(to))
+                    .map(|y| luma(map.px(x, y)))
+                    .fold(f64::MAX, f64::min)
+            };
+            let (ink, paper) = (darkest(top - 18.0, top + 52.0), darkest(top + 60.0, top + 86.0));
+            assert!(
+                ink <= paper - 12.0,
+                "staff {staff}, column {x}: the clef {ink:.0} on paper of {paper:.0}"
+            );
+        }
+    }
 }
 
 #[test]

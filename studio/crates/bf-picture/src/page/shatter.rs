@@ -10,14 +10,17 @@
 //!   not loop.
 //! - A piece of glass is a piece of its ball ([`pieces`]): at the pop the ball stands where it stood, cracked, and each
 //!   piece then eases into the flight that leaves its way ([`broken`]). Seen from above, its height is in its shadow,
-//!   close and crisp under a piece on the paper, further off and softer under one in the air ([`cast`]); its tumble in
-//!   how narrow it is and in the light it catches.
-//! - It is glass in its side's colour ([`paint`]): the page seen through it stained, a pale side's clear and a dark
-//!   side's smoky; the ball's coloured rim along the edges that were the ball's own; white where an edge faces the
-//!   lamp, the side's dark colour where one faces away; a streak and a glint of the lamp on it.
+//!   close and crisp under a piece on the paper, further off and softer under one in the air ([`cast`]): under the
+//!   cracked ball it lies where the ball's own did, close, and goes out only as the pieces leave. Its tumble is in how
+//!   narrow it is and in the light it catches.
+//! - It is glass in its side's colour ([`paint`]): the page seen through it stained, a pale side's clear, a grey or a
+//!   near-black side's smoked: clear in its middle too, its dark kept to its rim ([`Stain`]); the ball's coloured rim
+//!   along the edges that were the ball's own; white where an edge faces the lamp, the side's dark colour where one
+//!   faces away; a streak and a glint of the lamp on it.
 //! - The pieces up to a ball's middle over the paper are drawn with the page, under the balls and under the line-up
 //!   card's sheet, and so is every shadow ([`lying`]); those higher over the balls ([`flying`]), under the shots'
-//!   light, and the card covers them as it covers those.
+//!   light; and a ball that has cracked but not come apart yet, which the hit stop holds, over the light of the shot
+//!   that broke it ([`cracked`]), so it shows whole. The card covers them all as it covers the shots.
 //! - The K.O. is the same shatter with a light of its own ([`ko_light`]).
 
 use bf_barfight::page::{PAGE_H, PAGE_W};
@@ -25,12 +28,12 @@ use bf_barfight::{Match, Side};
 use bf_core::dmath;
 
 use super::Draw;
-use super::balls::{Lives, drawn_r};
+use super::balls::{self, Lives, PageBall, drawn_r};
 use super::lit::{Emitter, HB, World, dot3, hash2, ipow, luma, norm3};
 use super::looks::WHITE_HOT;
 use crate::boxlook::{Floor, Shatter};
 use crate::camera::V3;
-use crate::config::ss;
+use crate::config::{lerp, ss};
 use crate::img::Img;
 use crate::raster::Glow;
 
@@ -56,10 +59,15 @@ const EDGE_ON: f64 = 0.16;
 /// by side catch the light differently.
 const LEAN: f64 = 0.24;
 
-/// How much of the light its colour lacks the glass takes: `1 - STAIN (1 - col)^2` of it goes through ([`stained`]).
+/// How much of the light its colour lacks the glass takes: `STAIN (1 - col)^2` of it ([`Stain`]).
 const STAIN: f64 = 0.65;
+/// How much of its smoke, what it takes of every channel alike, the glass takes in a piece's middle, and how much at its
+/// edge; and how wide the edge is that it gathers in (pixels, as [`RIM`]'s). The page shows through the middle of a grey
+/// and of a near-black side's glass, and its dark lies round it: smoked glass, where the same smoke all over would be a
+/// chip of stone.
+const SMOKE: (f64, f64, f64) = (0.15, 1.3, 1.5);
 /// How much of the glass is its own colour rather than what lies under it; how much less of it the greyer the colour
-/// is, so that a pale side's glass stays clear; and how far toward white that own colour goes.
+/// is, so that a pale side's glass stays clear; and how far toward white that own colour goes. Smoked glass has none.
 const MILK: (f64, f64, f64) = (0.3, 0.8, 0.25);
 /// How much of the side's colour gathers in the half of a piece away from the lamp, as light does in glass.
 const GATHER: f64 = 0.22;
@@ -82,17 +90,18 @@ const GLINT: (f64, f64, f64, f64) = (1.1, 0.5, 0.9, 1.6);
 /// The most light a piece shows, as many times the lamp's own: by a K.O.'s light it flares, but not without end.
 const FLARE: f64 = 1.2;
 
-/// How the K.O.'s light breaks out ([`ko_light`]): how much of it shows through the cracks at the pop, which the hit
-/// stop holds, and how long after it all of it is out (seconds): about when the held picture lets go and the glass
-/// flies. All of it at once would hide the cracked ball, and brighten the screen too much from one frame to the next.
-const BREAK_OUT: (f64, f64) = (0.35, 0.125);
+/// How the K.O.'s light breaks out ([`ko_light`]): how much of its light on the page is there at the pop, which the hit
+/// stop holds, and how long after the pop all of it is out (picture time, seconds), as the glass flies. All of it at
+/// once would brighten the screen too much from one frame to the next. The glow over the ball is none at the pop: it
+/// would hide the cracked ball for as long as the picture is held.
+const BREAK_OUT: (f64, f64) = (0.25, 0.125);
 
 /// What a piece of glass casts on the page under it ([`cast`]): its outline, moved away from the lamp.
 struct Cast {
     /// How big, times the piece.
     size: f64,
-    /// How far away from the lamp it lies under a piece on the paper (pixels), and how much further a page unit of
-    /// the piece's height.
+    /// How far away from the lamp it lies, once the piece has left its ball, under one on the paper (pixels), and how
+    /// much further a page unit of the piece's height.
     push: (f64, f64),
     /// How soft its edge is under a piece on the paper (pixels), and how much softer a pixel of the piece's height.
     soft: (f64, f64),
@@ -227,8 +236,11 @@ pub(crate) struct Glass {
     at: [f64; 3],
     /// Which way it faces: a unit vector, up.
     n: [f64; 3],
-    /// Whose ball it is a piece of.
+    /// Whose ball it is a piece of, the page point that ball stood on, and the radius it was drawn at (page units).
     side: Side,
+    stood: ((f64, f64), f64),
+    /// How much of it is still in that ball: 1 at the pop, 0 once it has left ([`LEAVE`]).
+    home: f64,
 }
 
 /// The glass in the frame `d`, on the page and over it, the lowest piece first: every popped ball's, from the instant
@@ -253,13 +265,19 @@ fn aside(m: &Match, (x, y): (f64, f64)) -> (f64, f64) {
 }
 
 /// The pieces of the ball `ball`, `since` seconds after its pop, on the kit's flights `flight`: at the pop they make up
-/// the ball where it stood, as big as it was drawn. Each goes with the shard that leaves the way it lies from the ball's
-/// middle, its own place in the ball easing out over [`LEAVE`], while it grows to [`GROWN`] and moves [`aside`] of the
-/// balls' spots. It spins across the page as its shard does, and tumbles over as its shard spins down: one, two or three
-/// half turns in all, so it comes to rest flat.
+/// the ball where it stood, as big as it was drawn ([`balls::glass_r`]: smaller while it was weakened). Each goes with
+/// the shard that leaves the way it lies from the ball's middle, its own place in the ball easing out over [`LEAVE`],
+/// while it grows to [`GROWN`] and moves [`aside`] of the balls' spots. It spins across the page as its shard does, and
+/// tumbles over as its shard spins down: one, two or three half turns in all, so it comes to rest flat.
 fn broken(d: &Draw, ball: usize, since: f64, flight: &Shatter) -> Vec<Glass> {
-    let (b, z) = (&d.m().balls[ball], d.z());
-    let (r, seed) = (drawn_r(z), seed_of(d.m(), ball));
+    let (b, z, seed) = (&d.m().balls[ball], d.z(), seed_of(d.m(), ball));
+    let stood = PageBall {
+        ball,
+        side: b.side,
+        at: (b.x, b.y),
+        r: drawn_r(z),
+    };
+    let r = balls::glass_r(&Draw { p: d.p - since, ..*d }, &stood);
     let [first, soon, now, rested] = [0.0, 0.1, since, RESTED].map(|t| flight.parts_at(t));
     let leaves = |j: usize| dmath::atan2(soon[j].at.1 - first[j].at.1, soon[j].at.0 - first[j].at.0);
     let mut shards: Vec<usize> = (0..first.len()).collect();
@@ -307,33 +325,46 @@ fn broken(d: &Draw, ball: usize, since: f64, flight: &Shatter) -> Vec<Glass> {
                 at,
                 n,
                 side: b.side,
+                stood: (stood.at, r / z),
+                home,
             }
         })
         .collect()
 }
 
 /// Draws the glass on the page into `arr`, after the page and before the balls and the line-up card's sheet: every
-/// piece's shadow ([`cast`]), then the pieces up to a ball's middle over the paper.
+/// piece's shadow ([`cast`]), then the pieces up to a ball's middle over the paper ([`flying`] and [`cracked`] draw the
+/// rest).
 pub(crate) fn lying(arr: &mut Img<f32>, w: &World) {
     for g in &w.glass {
         cast(arr, w, g);
     }
-    for g in w.glass.iter().filter(|g| g.at[2] <= HB) {
+    for g in w.glass.iter().filter(|g| g.at[2] <= HB && g.home < 1.0) {
         paint(arr, w, g);
     }
 }
 
-/// Draws the glass flying higher than a ball's middle into `arr`, over the balls ([`lying`] draws the rest).
+/// Draws the glass flying higher than a ball's middle into `arr`, over the balls.
 pub(crate) fn flying(arr: &mut Img<f32>, w: &World) {
-    for g in w.glass.iter().filter(|g| g.at[2] > HB) {
+    for g in w.glass.iter().filter(|g| g.at[2] > HB && g.home < 1.0) {
+        paint(arr, w, g);
+    }
+}
+
+/// Draws each ball at the instant of its pop into `arr`, which the hit stop holds for a sixteenth: cracked, all its
+/// pieces still in place, over the light of the shot that broke it and of the hit, which else would hide it.
+pub(crate) fn cracked(arr: &mut Img<f32>, w: &World) {
+    for g in w.glass.iter().filter(|g| g.home >= 1.0) {
         paint(arr, w, g);
     }
 }
 
 /// The K.O.'s light at the picture's time, at its own strength ([`World::new`] makes it as strong as the mood's `glow_k`),
-/// over the ball it popped (the last, where a turn popped several at once): a white glow, `46 z / 1.4` pixels round,
-/// that goes out over 0.7 s, and for 0.8 s a light at the ball's height, 80 page units of reach, that lights the page
-/// round it. Both break out of the cracks ([`BREAK_OUT`]) and stay on their spot, so the K.O. is no flash of the screen.
+/// over the ball it popped (the last, where a turn popped several at once): for 0.8 s a light at the ball's height, 80
+/// page units of reach, that lights the page round it, and a white glow, `46 z / 1.4` pixels round, that goes out by
+/// 0.7 s. Both break out as the cracked ball flies apart ([`BREAK_OUT`]) and stay on their spot, so the K.O. is no flash
+/// of the screen. What else glows over the ball, of the glows filed before (`glows`: the hit's flash, a crash's, the
+/// shot's own), breaks out with them, so nothing glows over the cracked ball while the picture is held on it.
 pub(crate) fn ko_light(d: &Draw, emitters: &mut Vec<Emitter>, glows: &mut Vec<Glow>) {
     let m = d.m();
     let mut hits = m.turns.iter().flat_map(|turn| &turn.hits);
@@ -341,9 +372,14 @@ pub(crate) fn ko_light(d: &Draw, emitters: &mut Vec<Emitter>, glows: &mut Vec<Gl
         return;
     };
     let (ball, age) = (&m.balls[hit.ball], d.p - hit.t);
-    let out = BREAK_OUT.0 + (1.0 - BREAK_OUT.0) * (age / BREAK_OUT.1).min(1.0);
-    if (0.0..0.7).contains(&age) {
-        let (x, y) = d.at(ball.x, ball.y);
+    let out = (age / BREAK_OUT.1).clamp(0.0, 1.0);
+    let ((x, y), r) = (d.at(ball.x, ball.y), drawn_r(d.z()));
+    if age >= 0.0 {
+        for g in glows.iter_mut().filter(|g| dmath::hypot(g.x - x, g.y - y) < g.r + r) {
+            g.inten *= out;
+        }
+    }
+    if age > 0.0 && age < 0.7 {
         glows.push(Glow {
             x,
             y,
@@ -355,20 +391,45 @@ pub(crate) fn ko_light(d: &Draw, emitters: &mut Vec<Emitter>, glows: &mut Vec<Gl
     if (0.0..0.8).contains(&age) {
         emitters.push(Emitter {
             at: [ball.x, ball.y, HB],
-            rgb: [0.7, 0.66, 0.6].map(|c| c * (1.0 - age / 0.8) * out),
+            rgb: [0.7, 0.66, 0.6].map(|c| c * (1.0 - age / 0.8) * lerp(BREAK_OUT.0, 1.0, out)),
             r: 80.0,
         });
     }
 }
 
-/// What glass in the colour `col` (0 to 255) lets through of the light, a share a channel: nearly all of what the colour
-/// holds, and the less the further the colour is from it ([`STAIN`]), so gold glass is yellow, a dark side's smoky and
-/// a white side's clear.
-fn stained(col: V3) -> V3 {
-    col.map(|c| {
-        let lacks = 1.0 - c / 255.0;
-        1.0 - STAIN * lacks * lacks
-    })
+/// What a side's glass does to the light that comes through it: nearly all of what its colour holds goes through, and
+/// the less the further the colour is from it ([`STAIN`]), so gold glass is yellow, a white side's clear and a grey or a
+/// near-black side's smoky.
+struct Stain {
+    /// What its hue lets through, a share a channel: all of the channel the colour holds the most of.
+    hue: V3,
+    /// Its smoke: what it takes besides, of every channel alike.
+    smoke: f64,
+    /// How much of all it takes is smoke: near 0 for a colour and for white, near 1 for a grey and for black.
+    grey: f64,
+}
+
+impl Stain {
+    /// The glass in the colour `col` (0 to 255).
+    fn of(col: V3) -> Stain {
+        let takes = col.map(|c| STAIN * (1.0 - c / 255.0) * (1.0 - c / 255.0));
+        let (smoke, most) = (
+            takes[0].min(takes[1]).min(takes[2]),
+            takes[0].max(takes[1]).max(takes[2]),
+        );
+        Stain {
+            hue: takes.map(|t| 1.0 + smoke - t),
+            smoke,
+            grey: smoke / most.max(1e-9),
+        }
+    }
+
+    /// How much of the light goes through it, a share a channel, in a piece's middle (`rim` 0), at its edge (1) and in
+    /// between ([`SMOKE`]).
+    fn through(&self, rim: f64) -> V3 {
+        let smoke = self.smoke * lerp(SMOKE.0, SMOKE.1, rim);
+        self.hue.map(|h| h - smoke)
+    }
 }
 
 /// The way across the page from the page point `at` toward the lamp: a unit vector.
@@ -378,26 +439,27 @@ pub(crate) fn lamp_way(w: &World, at: (f64, f64)) -> (f64, f64) {
 }
 
 /// What the piece `g` casts on the page in `arr` ([`Cast`]): its [`SHADOW`], away from the lamp, which it stains
-/// ([`stained`]), and in that a spot of the light the glass gathers ([`GATHERED`]). Both lie further off, softer and
-/// weaker the higher the piece is.
+/// ([`Stain`]), and in that a spot of the light the glass gathers ([`GATHERED`]). Both lie further off, softer and
+/// weaker the higher the piece is; but while it is in its ball they lie as far off as the ball's own shadow did
+/// ([`World::ball_throw`], at the most 0.3 of the ball's radius), and from there they go out as it leaves.
 fn cast(arr: &mut Img<f32>, w: &World, g: &Glass) {
     let (z, h) = (w.d.z(), g.at[2]);
     let (lx, ly) = lamp_way(w, (g.at[0], g.at[1]));
     let (cx, cy) = w.d.at(g.at[0], g.at[1]);
-    let through = stained(w.d.color(g.side));
+    let close = w.ball_throw(g.stood.0, g.stood.1, 0.0);
+    let through = Stain::of(w.d.color(g.side)).through(0.0);
     // how much light the page gets for each of the two at its full strength, a channel
     let (dark, lit) = (through.map(|t| CLEAR * t - 1.0), through);
     for (c, change) in [(SHADOW, dark), (GATHERED, lit)] {
         let push = (c.push.0 + c.push.1 * h) * z.max(0.75);
+        let (px, py) = (
+            lerp(-lx * push, close.0 * z, g.home),
+            lerp(-ly * push, close.1 * z, g.home),
+        );
         let soft = c.soft.0 + c.soft.1 * h * z;
         let strength = c.strength.0 / (1.0 + h / c.strength.1);
         let shape: Vec<(f64, f64)> = (g.shape.iter())
-            .map(|p| {
-                (
-                    cx + (p.0 - cx) * c.size - lx * push,
-                    cy + (p.1 - cy) * c.size - ly * push,
-                )
-            })
+            .map(|p| (cx + (p.0 - cx) * c.size + px, cy + (p.1 - cy) * c.size + py))
             .collect();
         near(arr, &shape, soft, |px, at| {
             let k = strength * ((soft - at.off) / (2.0 * soft)).clamp(0.0, 1.0);
@@ -414,9 +476,9 @@ fn cast(arr: &mut Img<f32>, w: &World, g: &Glass) {
 /// `edge` how far into its bevelled edge (0 to 1) and `f` how much that edge faces the lamp (-1 to 1):
 ///
 /// ```text
-/// under stained(col)                      the page through the glass
-///   -> col made paler                     MILK of it, less for a grey side
-///   +  col GATHER max(-s, 0)              the light that gathers in it, away from the lamp
+/// under Stain(col)                        the page through the glass, clearer in the middle than at the edge
+///   -> col made paler                     MILK of it, less for a pale side, none for a grey one
+///   +  col GATHER max(-s, 0)              the light that gathers in it, away from the lamp; none for a grey side
 ///   -> col                                on the ball's own round edge, its rim
 ///   -> the side's dark colour             edge (1 - f)
 ///   -> white                              the sheen of its face and the streak across it
@@ -432,13 +494,14 @@ fn paint(arr: &mut Img<f32>, w: &World, g: &Glass) {
     let half = norm3([key[0], key[1], key[2] + 1.0]);
     let sheen = ipow(dot3(g.n, half).max(0.0), SHEEN.0);
 
-    let col = d.color(g.side);
-    let through = stained(col);
-    let (top, low) = (col[0].max(col[1]).max(col[2]), col[0].min(col[1]).min(col[2]));
-    let milk = MILK.0 * (1.0 - MILK.1 * low / top.max(1.0));
-    let own = col.map(|c| (c + (255.0 - c) * MILK.2) * lit);
+    let side = d.color(g.side);
+    let stain = Stain::of(side);
+    let (top, low) = (side[0].max(side[1]).max(side[2]), side[0].min(side[1]).min(side[2]));
+    let milk = MILK.0 * (1.0 - MILK.1 * low / top.max(1.0)) * (1.0 - stain.grey);
+    let gather = GATHER * (1.0 - stain.grey);
+    let own = side.map(|c| (c + (255.0 - c) * MILK.2) * lit);
     let deep = d.pic.art.darks[g.side.index()].map(|c| BEVEL.2 * f64::from(c) * lit);
-    let col = col.map(|c| c * lit);
+    let col = side.map(|c| c * lit);
     let white = WHITE_HOT.map(|c| c * lit);
 
     // across the piece toward the lamp: how deep it is each way from its middle, and its corner nearest the lamp
@@ -454,11 +517,12 @@ fn paint(arr: &mut Img<f32>, w: &World, g: &Glass) {
     } else {
         0.0
     };
-    let glint = GLINT.0 * (GLINT.1 + (1.0 - GLINT.1) * sheen);
+    let spark = GLINT.0 * (GLINT.1 + (1.0 - GLINT.1) * sheen);
     let wide = d.z().max(1.0);
     near(arr, &g.shape, 0.5, |px, at| {
         let cover = (0.5 - at.off).clamp(0.0, 1.0);
         let edge = (1.0 + (at.off + 0.5) / (BEVEL.0 * wide)).clamp(0.0, 1.0);
+        let through = stain.through((1.0 + (at.off + 0.5) / (SMOKE.2 * wide)).clamp(0.0, 1.0));
         let rim = if g.rim[at.edge] {
             RIM.1 * (at.off + RIM.0 * wide + 0.5).clamp(0.0, 1.0)
         } else {
@@ -466,13 +530,13 @@ fn paint(arr: &mut Img<f32>, w: &World, g: &Glass) {
         };
         let faces = at.n.0 * lx + at.n.1 * ly;
         let s = toward(at.px) / deep_px;
-        let gathered = GATHER * (-s).max(0.0) * (1.0 - edge);
+        let gathered = gather * (-s).max(0.0) * (1.0 - edge);
         let dark = (edge * (1.0 - faces)).min(1.0);
         let shine = SHEEN.1 * sheen + streak * (1.0 - ((s - STREAK.0) / STREAK.1).abs()).max(0.0);
         let bright = BEVEL.1 * edge * faces.max(0.0);
         let (gx, gy) = (at.px.0 - nearest.0, at.px.1 - nearest.1);
-        let g = (1.0 - (gx * gx + gy * gy) / GLINT.3).max(0.0);
-        let glint = glint * g * g;
+        let close = (1.0 - (gx * gx + gy * gy) / GLINT.3).max(0.0);
+        let glint = spark * close * close;
         for (c, o) in px.iter_mut().enumerate() {
             let under = f64::from(*o);
             let mut v = under * through[c];
@@ -555,8 +619,11 @@ fn near(arr: &mut Img<f32>, shape: &[(f64, f64)], reach: f64, mut f: impl FnMut(
 mod tests {
     use std::sync::Arc;
 
+    use bf_barfight::Status;
     use bf_barfight::page::BALL_R;
+    use bf_barfight::world::StatusKind;
 
+    use super::super::balls;
     use super::*;
     use crate::config::{H, W};
     use crate::page::tests::{MATCHES, art, picture_of};
@@ -593,6 +660,178 @@ mod tests {
         }
     }
 
+    /// The sample's first match of one ball a side that `loser` loses, its popped ball and when it popped (the K.O.): the
+    /// only glass on its page is that ball's.
+    fn popped(loser: Side) -> (&'static Match, usize, f64) {
+        (MATCHES.iter().filter(|m| m.balls.len() == 2))
+            .find_map(|m| {
+                let hit = m.turns.iter().flat_map(|turn| &turn.hits).find(|h| h.popped)?;
+                (m.balls[hit.ball].side == loser).then_some((m, hit.ball, hit.t))
+            })
+            .expect("a match one ball a side with a K.O.")
+    }
+
+    /// The middle of the convex `shape`, each part of it as heavy as it is big.
+    fn centre(shape: &[(f64, f64)]) -> (f64, f64) {
+        let (mut all, mut mid) = (0.0, (0.0, 0.0));
+        for (a, b) in shape.iter().zip(shape.iter().cycle().skip(1)) {
+            let by = a.0 * b.1 - a.1 * b.0;
+            all += by;
+            mid = (mid.0 + by * (a.0 + b.0) / 3.0, mid.1 + by * (a.1 + b.1) / 3.0);
+        }
+        (mid.0 / all, mid.1 / all)
+    }
+
+    /// A broken ball's shadow starts where the standing ball's was and grows only as its pieces leave. On flat paper, at
+    /// the follow cam's zooms, the middle of the dark all its pieces cast at the pop lies where the middle of the
+    /// ball's own shadow lay the instant before (within 0.05 drawn radii), 0.3 radii from under it at the most (0.31 as
+    /// whole pixels weigh it). From then on the shadow of none of its eight biggest pieces lies further off its piece
+    /// than that and two radii a second, so no picture shows it jump; and as they fly some lie further off than the
+    /// ball's did.
+    #[test]
+    fn a_broken_balls_shadow_grows_as_its_pieces_leave() {
+        for loser in [Side::A, Side::B] {
+            let (m, ball, t) = popped(loser);
+            let pic = picture_of(Arc::new(m.clone()), art(30));
+            let (x, y) = (m.balls[ball].x, m.balls[ball].y);
+            for z in [0.5, 0.66, 0.9] {
+                let (r, on) = (drawn_r(z), |p: f64| Draw {
+                    pic: &pic,
+                    p,
+                    view: (x, y, z),
+                });
+                // how far the middle of the dark `px` holds (pixels and how dark each is) lies from `c`, in drawn radii
+                let off = |px: &[((f64, f64), f64)], c: (f64, f64)| {
+                    let all: f64 = px.iter().map(|(_, dark)| dark).sum();
+                    let sum = |of: fn(&(f64, f64)) -> f64| px.iter().map(|(at, dark)| of(at) * dark).sum::<f64>();
+                    ((sum(|at| at.0) / all - c.0) / r, (sum(|at| at.1) / all - c.1) / r)
+                };
+                let shade = |w: &World, glass: &[Glass]| -> Vec<((f64, f64), f64)> {
+                    let px = on_paper(|arr| glass.iter().for_each(|g| cast(arr, w, g)));
+                    px.iter().map(|q| (q.at, -q.up)).collect()
+                };
+                let before = on(t - 1e-6);
+                let (w, c) = (World::new(&before, None), before.at(x, y));
+                let stood: Vec<((f64, f64), f64)> = (0..H)
+                    .flat_map(|sy| (0..W).map(move |sx| (sx as f64 + 0.5, sy as f64 + 0.5)))
+                    .filter(|q| dmath::hypot(q.0 - c.0, q.1 - c.1) < 3.0 * r)
+                    .map(|q| (q, w.ball_shade(x + (q.0 - c.0) / z, y + (q.1 - c.1) / z, 0.0).0))
+                    .collect();
+                let (was, d) = (off(&stood, c), on(t));
+                let w = World::new(&d, None);
+                let is = off(&shade(&w, &w.glass), c);
+                assert!(
+                    dmath::hypot(is.0 - was.0, is.1 - was.1) <= 0.05 && dmath::hypot(is.0, is.1) <= 0.31,
+                    "{loser:?} at z {z}: the broken ball's shadow lies {is:.2?} radii off, the ball's lay {was:.2?}"
+                );
+                let offs = [0.0, 1.0, 2.0, 4.0, 8.0, 16.0].map(|frames| {
+                    let d = on(t + frames / 60.0);
+                    let w = World::new(&d, None);
+                    let size = |g: &Glass| -> f64 {
+                        let next = g.shape.iter().cycle().skip(1);
+                        g.shape
+                            .iter()
+                            .zip(next)
+                            .map(|(a, b)| a.0 * b.1 - a.1 * b.0)
+                            .sum::<f64>()
+                            .abs()
+                    };
+                    let mut glass = w.glass.clone();
+                    glass.sort_by(|a, b| size(b).total_cmp(&size(a)));
+                    (glass[..8].iter())
+                        .map(|g| off(&shade(&w, std::slice::from_ref(g)), centre(&g.shape)))
+                        .map(|(x, y)| dmath::hypot(x, y))
+                        .fold(0.0, f64::max)
+                });
+                for (off, frames) in offs.iter().zip([0.0, 1.0, 2.0, 4.0, 8.0, 16.0]) {
+                    assert!(
+                        *off <= 0.31 + 2.0 * frames / 60.0,
+                        "{loser:?} at z {z}: a piece's shadow lies {off:.2} radii off it {frames} frames after the pop"
+                    );
+                }
+                assert!(
+                    offs[5] >= offs[0] + 0.1,
+                    "{loser:?} at z {z}: the shadows of flying glass stay as close as the ball's: {offs:.2?}"
+                );
+            }
+        }
+    }
+
+    /// A ball that pops while it is weakened breaks at the size it was drawn at: the glass at its pop reaches as far out
+    /// from its middle as the kit's glass ball did the instant before, within a pixel, as a plain ball's does.
+    #[test]
+    fn a_weakened_ball_breaks_at_the_size_it_was_drawn() {
+        let (m, ball, t) = popped(Side::B);
+        for weakened in [false, true] {
+            let mut m = m.clone();
+            if weakened {
+                let what = StatusKind::Weakened;
+                m.turns[0].status.push(Status { t: t - 3.0, ball, what });
+            }
+            let pic = picture_of(Arc::new(m.clone()), art(30));
+            for z in [0.5, 0.9, 1.6] {
+                let view = (m.balls[ball].x, m.balls[ball].y, z);
+                let on = |p: f64| Draw { pic: &pic, p, view };
+                let before = on(t - 1e-6);
+                let stood = balls::on_page(&before).into_iter().find(|b| b.ball == ball);
+                let r = balls::glass_r(&before, &stood.expect("it stands until it pops"));
+                assert_eq!(r < drawn_r(z), weakened, "drawn {r:.1} px round at z {z}");
+                let d = on(t);
+                let w = World::new(&d, None);
+                let c = d.at(view.0, view.1);
+                let out = (on_paper(|arr| w.glass.iter().for_each(|g| paint(arr, &w, g))).iter())
+                    .map(|q| dmath::hypot(q.at.0 - c.0, q.at.1 - c.1))
+                    .fold(0.0, f64::max);
+                assert!(
+                    (out - r).abs() <= 1.0,
+                    "weakened {weakened}, z {z}: the glass reaches {out:.1} px out, the ball was {r:.1} px round"
+                );
+            }
+        }
+    }
+
+    /// Glass flying over a standing ball is not in its shade: a piece anywhere over the ball, higher than its middle, is
+    /// drawn as with no ball there. One lying on the paper under the ball's edge is.
+    #[test]
+    fn glass_over_a_ball_is_not_in_its_shade() {
+        let (m, ball, t) = popped(Side::A);
+        let pic = picture_of(Arc::new(m.clone()), art(30));
+        let standing = &m.balls[1 - ball];
+        let d = Draw {
+            pic: &pic,
+            p: t + 0.3,
+            view: (standing.x, standing.y, 0.9),
+        };
+        let (w, mut alone) = (World::new(&d, None), World::new(&d, None));
+        assert_eq!(w.balls.len(), 1);
+        alone.balls.clear();
+        let shape = [(-6.0, -5.0), (7.0, -4.0), (3.0, 8.0)];
+        let mut under = 0;
+        for (dx, dy) in [(0.0, 0.0), (8.0, 0.0), (0.0, 12.0), (-9.0, -9.0), (16.0, 4.0)] {
+            for (h, over) in [(2.0, false), (HB + 0.1, true), (HB + 9.0, true), (HB + 40.0, true)] {
+                let at = [standing.x + dx, standing.y + dy, h];
+                let (cx, cy) = d.at(at[0], at[1]);
+                let g = Glass {
+                    shape: shape.iter().map(|&(x, y)| (cx + x, cy + y)).collect(),
+                    rim: vec![false; 3],
+                    at,
+                    n: [0.0, 0.0, 1.0],
+                    side: Side::A,
+                    stood: ((0.0, 0.0), BALL_R),
+                    home: 0.0,
+                };
+                let light = |w: &World| on_paper(|arr| paint(arr, w, &g)).iter().map(|q| q.up).sum::<f64>();
+                let (by, free) = (light(&w), light(&alone));
+                if over {
+                    assert_eq!(by, free, "a piece {h} up at ({dx}, {dy}) from the ball's middle");
+                } else {
+                    under += usize::from(by < free - 100.0);
+                }
+            }
+        }
+        assert!(under >= 3, "{under} pieces on the paper lie in the ball's shade");
+    }
+
     /// No piece comes to rest on a ball's spot, where a popped ball's rest shows: at the end of every match each piece's
     /// middle lies on the page, a ball's radius or more from where any ball stood.
     #[test]
@@ -622,16 +861,32 @@ mod tests {
         assert!(lying > 1000, "{lying} pieces");
     }
 
-    /// The glass lets its own colour through, for every shade of side: a white side's glass is clear, a near-black one's
-    /// smoky (it lets half the light through, or near it, in every channel), and a gold one's yellow.
+    /// The glass lets its own colour through, for every shade of side, in a piece's middle and at its edge: a white
+    /// side's glass is clear and a gold one's yellow, both all over; a near-black one's is smoked, its middle nearly as
+    /// clear as a pale side's and its edge letting half the light through at the most, no channel much more than another.
     #[test]
     fn glass_is_as_clear_as_its_colour_is_light() {
-        let white = stained([222.0, 232.0, 246.0]);
-        assert!(white.iter().all(|&t| t > 0.98), "{white:?}");
-        let black = stained([34.0, 32.0, 40.0]);
-        assert!(black.iter().all(|t| (0.4..0.6).contains(t)), "{black:?}");
-        let gold = stained([255.0, 214.0, 60.0]);
-        assert!(gold[0] > 0.98 && gold[1] > 0.95 && gold[2] < 0.7, "{gold:?}");
+        let glass = |col| {
+            let stain = Stain::of(col);
+            (stain.through(0.0), stain.through(1.0))
+        };
+        let white = glass([222.0, 232.0, 246.0]);
+        assert!([white.0, white.1].iter().flatten().all(|&t| t > 0.98), "{white:?}");
+        for gold in [glass([255.0, 214.0, 60.0]).0, glass([255.0, 214.0, 60.0]).1] {
+            assert!(gold[0] > 0.98 && gold[1] > 0.95 && gold[2] < 0.7, "{gold:?}");
+        }
+        let black = glass([34.0, 32.0, 40.0]);
+        assert!(black.0.iter().all(|&t| t > 0.8), "the middle: {black:?}");
+        assert!(black.1.iter().all(|t| (0.3..0.5).contains(t)), "the edge: {black:?}");
+        // no channel is lost altogether, whatever the colour
+        for col in [[0.0; 3], [255.0; 3], [255.0, 0.0, 0.0], [0.0, 0.0, 40.0]] {
+            let (middle, edge) = glass(col);
+            let all = [middle, edge];
+            assert!(
+                all.iter().flatten().all(|t| (0.1..=1.0).contains(t)),
+                "{col:?}: {all:?}"
+            );
+        }
     }
 
     /// Flat paper lit by the desk lamp, without its grain.
@@ -647,7 +902,7 @@ mod tests {
 
     /// The pixels `draw` changes of flat [`PAPER`].
     fn on_paper(draw: impl Fn(&mut Img<f32>)) -> Vec<Px> {
-        let mut arr = Img::from_vec(W, H, 3, PAPER.map(|c| c as f32).repeat(W * H));
+        let mut arr = flat(PAPER);
         draw(&mut arr);
         (0..H)
             .flat_map(|y| (0..W).map(move |x| (x, y)))
@@ -662,6 +917,77 @@ mod tests {
             .collect()
     }
 
+    /// A screen of flat paper in the colour `paper`.
+    fn flat(paper: V3) -> Img<f32> {
+        Img::from_vec(W, H, 3, paper.map(|c| c as f32).repeat(W * H))
+    }
+
+    /// A grey side's glass and a near-black one's read as smoked glass, not as chips of stone. At rest, at the follow
+    /// cam's zooms, in every piece 6 pixels deep or more: a line printed on the page under it shows through its middle
+    /// (what lies 2 pixels or more in from its edge) at 0.55 or more of its own contrast, as the median pixel has it,
+    /// better than through a coloured side's glass; and the piece's dark lies round it: the darkest pixel at its edge is
+    /// 100 levels or more darker than the median of its middle.
+    #[test]
+    fn grey_and_black_glass_is_smoked_not_stone() {
+        let line = PAPER.map(|c| 0.8 * c);
+        let (m, ball, t) = popped(Side::A);
+        let (x, y) = (m.balls[ball].x, m.balls[ball].y);
+        // how well the page shows through the middle of the pieces, and how much darker their edge is, the least of each
+        let look = |color: [u8; 3], dark: [u8; 3], z: f64| -> (f64, f64) {
+            let mut sides = art(30);
+            (sides.colors, sides.darks) = ([color; 2], [dark; 2]);
+            let pic = picture_of(Arc::new(m.clone()), sides);
+            let d = Draw {
+                pic: &pic,
+                p: t + 3.0,
+                view: (x, y, z),
+            };
+            let w = World::new(&d, None);
+            let mut worst = (f64::INFINITY, f64::INFINITY);
+            for g in &w.glass {
+                let (mut bare, mut lined) = (flat(PAPER), flat(line));
+                paint(&mut bare, &w, g);
+                paint(&mut lined, &w, g);
+                let (mut shows, mut middle, mut edge) = (vec![], vec![], f64::INFINITY);
+                let mut deep = 0.0_f64;
+                near(&mut bare, &g.shape, 0.0, |px, at| {
+                    let of = |px: &[f32]| luma(std::array::from_fn(|c| f64::from(px[c])));
+                    let (now, under) = (of(px), of(lined.px(at.px.0 as usize, at.px.1 as usize)));
+                    deep = deep.max(-at.off);
+                    if at.off <= -2.0 {
+                        shows.push((now - under) / (luma(PAPER) - luma(line)));
+                        middle.push(now);
+                    } else {
+                        edge = edge.min(now);
+                    }
+                });
+                if deep >= 3.0 {
+                    let median = |mut v: Vec<f64>| {
+                        v.sort_by(f64::total_cmp);
+                        v[v.len() / 2]
+                    };
+                    let middle = median(middle);
+                    worst = (worst.0.min(median(shows)), worst.1.min(middle - edge));
+                }
+            }
+            worst
+        };
+        for z in [0.5, 0.66, 0.9] {
+            let (tuba, _) = look([104, 92, 236], [52, 44, 140], z);
+            for (name, color, dark) in [
+                ("BASS DRUM", [128, 128, 140], [64, 64, 76]),
+                ("SUB-CONTRABASS SAX", [34, 32, 40], [14, 13, 18]),
+            ] {
+                let (shows, darker) = look(color, dark, z);
+                assert!(
+                    shows >= 0.55 && shows > tuba && darker >= 100.0,
+                    "{name} at z {z}: the page shows through at {shows:.2} (through the TUBA's glass at {tuba:.2}), the \
+                     edge {darker:.0} darker"
+                );
+            }
+        }
+    }
+
     /// The glass of a popped ball at rest, a red side's and a blue one's, each piece alone on flat paper, at the follow
     /// cam's zooms: it reads as glass lying there, never as a grey speck. Each piece lies low (its middle 6 units over
     /// the paper at the most). Of the paper's light the glass keeps the most in its side's strongest channel, 0.12 or
@@ -672,13 +998,8 @@ mod tests {
     #[test]
     fn fallen_glass_reads_as_glass() {
         for loser in [Side::A, Side::B] {
-            let (m, ball, t) = (MATCHES.iter().filter(|m| m.balls.len() == 2))
-                .find_map(|m| {
-                    let hit = m.turns.iter().flat_map(|turn| &turn.hits).find(|h| h.popped)?;
-                    let ball = &m.balls[hit.ball];
-                    (ball.side == loser).then_some((m, ball, hit.t))
-                })
-                .expect("a match one ball a side with a K.O.");
+            let (m, ball, t) = popped(loser);
+            let ball = &m.balls[ball];
             let pic = picture_of(Arc::new(m.clone()), art(30));
             for z in [0.5, 0.66, 0.9] {
                 let d = Draw {

@@ -54,6 +54,10 @@ const RING_OPEN: f64 = 1.4;
 /// A shooting ball's light on the page (look spike 2's): its reach (page units) and its strength, a share of its side's
 /// colour over 255.
 const SHOOTER: (f64, f64) = (50.0, 0.22);
+/// How much of the kit's glow a ball wears as it shoots ([`glass`]), and on the line-up card as its note sounds. The kit
+/// glows as Boxing does, for a dark ring: over a lit page all of it would bleach a gold, a cream or a white side's glass
+/// and take the instrument in it along (the TRUMPET's would keep a third of its contrast).
+pub(crate) const GLOW: f64 = 0.45;
 
 /// What a ball is while a state lasts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -243,7 +247,7 @@ pub(crate) fn stamp(img: &mut Rgb8, s: &Img<u8>, c: (f64, f64), k: f64) {
 
 /// The kit's glass ball for each ball standing on the page of the world `w` (`standing`, [`on_page`], in its order)
 /// through the kit's view `view`: in its side's art, its middle [`HB`] over its page point, as big as the page draws it
-/// ([`drawn_r`]); glowing while it shoots, from its turn's aim to an eighth after its one (in and out over a
+/// ([`drawn_r`]); glowing ([`GLOW`]) while it shoots, from its turn's aim to an eighth after its one (in and out over a
 /// sixteenth), as dim as a lights-out has the room ([`World::dim`]: the kit files the glass's glow in its own post
 /// chain, so it is dimmed here); tinted [`FROST`] while it is frozen and sunk [`SINK`] into the page while it is
 /// weakened (shrunk by 0.35 of that, so under the floor even, ruling R76), each coming in over the eighth from its
@@ -254,7 +258,7 @@ pub(crate) fn glass(w: &World, standing: &[PageBall], view: &View) -> Vec<Ball> 
     (standing.iter())
         .map(|b| {
             let (x, y) = b.at;
-            let glow = shooting(d, b.ball) * room;
+            let glow = GLOW * shooting(d, b.ball) * room;
             let (frozen, weak) = (wears(d, b.ball, State::Frozen), wears(d, b.ball, State::Weakened));
             Ball {
                 scale: b.r / (BALL_R * view.px_per_unit(x, y, HB)),

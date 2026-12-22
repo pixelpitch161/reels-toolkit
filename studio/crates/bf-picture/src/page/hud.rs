@@ -7,7 +7,8 @@
 //!   the shooter's bar edged in lit red through its turn, until the K.O.; its LV2, LV3 and LOW pills, lit while that
 //!   special is ready (LV2 and LV3 from 0:12 and 0:24 until fired, then again once the side has played a turn
 //!   without it; LOW while the side is under 250 HP and has not fired it; none from the K.O. on), and glowing in a
-//!   cream box while the side fires it. At the K.O. the losing side's bars break, and stay cracked and empty.
+//!   cream box while the side fires it. At the K.O. the bars the blow emptied break; those empty before stay as they
+//!   are, cracked and dark.
 //! - Eight beat dots under it count the turn's two bars, a dot a beat: the beat now lit, the others hollow, the fifth
 //!   (the one) red. Hidden on the line-up and from the K.O. on.
 //! - A damage number jumps off each ball a hit took HP from, in the hit impact look
@@ -30,7 +31,8 @@ use bf_core::dmath;
 
 use super::balls::drawn_r;
 use super::lit::lifted;
-use super::{BarPicture, camera, skin};
+use super::skin::{self, RED, rect};
+use super::{BarPicture, camera};
 use crate::bold::hits::{self, draw_number, shown, sized};
 use crate::bold::{self, ease_out, opening, px};
 use crate::boxlook::text::{OUTLINE, big_text};
@@ -69,8 +71,6 @@ const DOTS_STEP: f64 = 13.0;
 /// The first row of the screen clear of the top bar and the beat dots, a little under the dots: the highest a damage
 /// number's box stands, and the top of the part of the screen the camera frames what it shows into (ruling R41).
 pub(crate) const UNDER_DOTS: i32 = DOTS[3] + 3;
-/// The screen's red: the shooter's edge and the one's dot.
-pub(crate) const RED: V3 = [255.0, 59.0, 48.0];
 /// A frame of the series' 30 fps: the numbers' clock (60 fps shows the same).
 const F: f64 = 1.0 / 30.0;
 /// How long a number shows, and fades at its end; how long an older one takes to go when a newer comes on its ball.
@@ -85,8 +85,8 @@ const KO_TOP: f64 = 186.0;
 const KO_GLOW: (V3, f64, f64) = ([255.0, 200.0, 90.0], 60.0, 0.35);
 /// How far past its letters big lettering's edge reaches (left and up, right and down, its shadow's with it).
 const BIG_EDGE: [i32; 4] = [2, 2, 4, 5];
-/// How long the losing side's bars take to break, how long their pieces are white-hot and how long they fade at the
-/// end, about how wide a piece is, and how far off the bars they fly at the most (up, down and to each side).
+/// How long the bars the K.O. blow emptied take to break, how long their pieces are white-hot and how long they fade at
+/// the end, about how wide a piece is, and how far off the bars they fly at the most (up, down and to each side).
 const BREAK_S: f64 = 0.6;
 const BREAK_HOT: f64 = 3.0 * F;
 const BREAK_FADE: f64 = 8.0 * F;
@@ -141,15 +141,6 @@ pub(crate) fn layer(img: &mut Rgb8, a: f64, region: [i32; 4], draw: impl FnOnce(
                 let c = [c[0], c[1], c[2]].map(f64::from);
                 px::Surface::mix(img, x, y, c, a);
             }
-        }
-    }
-}
-
-/// The pixels `x0..x1`, `y0..y1` mixed toward `col` at strength `a`.
-pub(crate) fn rect<S: px::Surface + ?Sized>(s: &mut S, [x0, y0, x1, y1]: [i32; 4], col: V3, a: f64) {
-    for y in y0..y1 {
-        for x in x0..x1 {
-            s.mix(x, y, col, a);
         }
     }
 }
@@ -233,11 +224,11 @@ struct Num {
     base: u32,
 }
 
-/// The K.O. blow: when it lands, its number, the side it beat and until when it shows.
+/// The K.O. blow: when it lands, its number, the balls it popped (the beaten side's last) and until when it shows.
 struct Ko {
     t: f64,
     value: i64,
-    loser: Side,
+    popped: Vec<usize>,
     until: f64,
 }
 
@@ -307,15 +298,16 @@ impl Hud {
         // a stable sort: changes at one time keep the record's order
         changes.sort_by(|a, b| a.t.total_cmp(&b.t));
         // the finishing blow: the hit that popped the loser's last ball
-        let ko = (m.t_ko.zip(m.ko_turn).zip(m.winner)).and_then(|((t_ko, n), winner)| {
+        let ko = (m.t_ko.zip(m.ko_turn)).and_then(|(t_ko, n)| {
             let turn = m.turns.iter().find(|turn| turn.n == n)?;
-            let h = turn.hits.iter().rev().find(|h| h.popped && h.t == t_ko)?;
+            let pops = || turn.hits.iter().filter(|h| h.popped && h.t == t_ko);
+            let h = pops().next_back()?;
             Some((
                 h,
                 Ko {
                     t: t_ko,
                     value: shown(h.damage, 1.0),
-                    loser: winner.other(),
+                    popped: pops().map(|h| h.ball).collect(),
                     until: ko_until.min(t_ko + KO_LIFE),
                 },
             ))
@@ -518,8 +510,11 @@ impl Hud {
         let m = &pic.m;
         let since_ko = self.ko.as_ref().map(|ko| t - ko.t).filter(|&u| u >= 0.0);
         let shooter = (self.turn_at(t).filter(|_| since_ko.is_none())).and_then(|turn| turn.ball);
-        // the losing side, and how long ago its bars broke
-        let broke = since_ko.zip(self.ko.as_ref().map(|ko| ko.loser));
+        // the balls the K.O. blow popped: their bars have broken
+        let broken: &[usize] = match &self.ko {
+            Some(ko) if since_ko.is_some() => &ko.popped,
+            _ => &[],
+        };
         for (s, side) in [Side::A, Side::B].into_iter().enumerate() {
             let (x0, x1) = PLATES[s];
             let (y0, y1) = TOP;
@@ -558,7 +553,7 @@ impl Hud {
             let shown_total = shown_hp(total).to_string();
             let x = at(opening::width(&shown_total, 2));
             ui::label(f, log, &shown_total, x, y0 + 15, skin::CREAM, 2, Some(OUTLINE));
-            self.bars(f, m, s, col, t, shooter, broke.is_some_and(|(_, loser)| loser == side));
+            self.bars(f, m, s, col, t, shooter, broken);
             for (b, word, state) in pills {
                 let (ink, edge) = match state {
                     Pill::Locked => {
@@ -582,32 +577,32 @@ impl Hud {
             }
             note(log, [x0, y0, x1, y1], Kind::Panel, &format!("top bar {name}"));
         }
-        // the losing side's bars breaking, their pieces over all
-        if let Some((since, loser)) = broke.filter(|&(since, _)| since < BREAK_S) {
-            let s = loser.index();
-            let col = lifted(pic.art.colors[s].map(f64::from));
-            let n = self.team[s].len();
-            for k in 0..n {
-                shatter(f, bar_box(s, k, n), col, since, k as u64);
+        // the bars the blow emptied breaking, their pieces over all
+        if let Some(since) = since_ko.filter(|&since| since < BREAK_S) {
+            for (s, team) in self.team.iter().enumerate() {
+                let col = lifted(pic.art.colors[s].map(f64::from));
+                for (k, _) in team.iter().enumerate().filter(|(_, ball)| broken.contains(ball)) {
+                    shatter(f, bar_box(s, k, team.len()), col, since, k as u64);
+                }
             }
         }
     }
 
-    /// Side `s`'s bars at `t` on `f` in its colour `col`, the shooter's edged in lit red; from the K.O. on the losing
-    /// side's (`broken`) are empty and cracked, their pieces flying ([`shatter`]).
+    /// Side `s`'s bars at `t` on `f` in its colour `col`, the shooter's edged in lit red; those of the balls `broken`,
+    /// which the K.O. blow popped, are empty and cracked at once, what was in them flying off as pieces ([`shatter`]).
     #[allow(clippy::too_many_arguments)]
-    fn bars(&self, f: &mut Rgb8, m: &Match, s: usize, col: V3, t: f64, shooter: Option<usize>, broken: bool) {
+    fn bars(&self, f: &mut Rgb8, m: &Match, s: usize, col: V3, t: f64, shooter: Option<usize>, broken: &[usize]) {
         let n = self.team[s].len();
         let bar = if s == 0 { skin::hp_bar } else { skin::hp_bar_from_right };
         for (k, &ball) in self.team[s].iter().enumerate() {
             let hp0 = m.balls[ball].hp0.max(1e-9);
             let hp = self.hp(m, ball, t) / hp0;
-            let drain = (hp + self.draining(ball, t) / hp0).min(1.0);
-            if broken {
-                bar(f, bar_box(s, k, n), 0.0, 0.0, col, true);
+            let drain = if broken.contains(&ball) {
+                0.0
             } else {
-                bar(f, bar_box(s, k, n), hp, drain, col, hp <= 0.0);
-            }
+                hp + self.draining(ball, t) / hp0
+            };
+            bar(f, bar_box(s, k, n), hp, drain, col, hp <= 0.0);
         }
         // the shooter's red edge, two pixels wide outside the ink one, over its neighbours' frames
         if let Some(k) = self.team[s].iter().position(|&ball| shooter == Some(ball)) {

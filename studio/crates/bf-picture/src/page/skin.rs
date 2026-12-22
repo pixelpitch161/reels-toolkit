@@ -16,7 +16,6 @@
 
 use bf_core::dmath;
 
-use super::hud::{RED, rect};
 use super::lit::{STEP, lifted};
 use crate::bold::px::{self, Surface};
 use crate::boxlook::text::{self, DrawLog, PANEL_EDGE, PANEL_FILL};
@@ -26,6 +25,8 @@ use crate::img::Rgb8;
 use crate::np;
 use crate::ui::{self, round_i32};
 
+/// The screen's red: the shooter's edge, the one's beat and the camera's view on the mini-map.
+pub(crate) const RED: V3 = [255.0, 59.0, 48.0];
 /// A bar's fill at a quarter of the ball's HP or less, as Boxing's bars turn.
 pub(crate) const LOW: V3 = [255.0, 96.0, 52.0];
 /// The totals, the banner's words and the beat now.
@@ -41,7 +42,7 @@ const ONE: ([u8; 3], V3) = ([255, 92, 70], [170.0, 50.0, 46.0]);
 /// The other beats' rings, and the dark inside every ring.
 const RING: V3 = [70.0, 64.0, 88.0];
 const HOLE: V3 = [8.0, 10.0, 20.0];
-/// The light round the beat now (round the one, the screen's red).
+/// The light round the beat now (round the one, [`RED`]).
 const WARM: V3 = [255.0, 236.0, 190.0];
 /// A panel's shadow on what lies under it, and how much of it (look spike 2's drop shadow).
 const SHADOW: (V3, f64) = ([6.0, 8.0, 18.0], 0.75);
@@ -62,6 +63,15 @@ fn kit_box([x0, y0, x1, y1]: [i32; 4]) -> (i32, i32, i32, i32) {
 /// The colour `col` as bytes.
 fn bytes(col: V3) -> [u8; 3] {
     col.map(np::clip_u8)
+}
+
+/// The pixels `x0..x1`, `y0..y1` mixed toward `col` at strength `a`.
+pub(crate) fn rect<S: Surface + ?Sized>(s: &mut S, [x0, y0, x1, y1]: [i32; 4], col: V3, a: f64) {
+    for y in y0..y1 {
+        for x in x0..x1 {
+            s.mix(x, y, col, a);
+        }
+    }
 }
 
 /// A side's colour as its name is written on a panel: lifted ([`lifted`]), then paled as Boxing writes a fighter's
@@ -116,7 +126,8 @@ pub(crate) fn band(img: &mut Rgb8, [x0, y0, x1, y1]: [i32; 4], w: i32, col: V3, 
 /// fill in `col`, or [`LOW`] while the ball has a quarter of its HP or less; `hp` and `drain` are shares of the ball's
 /// whole HP, 0 to 1. A bar twice as high as Boxing's takes twice its gloss: the fill's two top rows lit and the third
 /// between, its two bottom rows shaded, and the well shaded under its top edge. A ball standing shows two columns of
-/// its bar at the least; a `popped` one's is empty and cracked across.
+/// its bar at the least; a `popped` one's is empty and cracked across. A share past either end is the end, one that is
+/// no number is none, and what of the bar lies off the picture is not drawn.
 pub(crate) fn hp_bar(img: &mut Rgb8, b: [i32; 4], hp: f64, drain: f64, col: V3, popped: bool) {
     bar_at(img, b, hp, drain, col, popped, false);
 }
@@ -134,8 +145,12 @@ fn bar_at(img: &mut Rgb8, b: [i32; 4], hp: f64, drain: f64, col: V3, popped: boo
     let w = f64::from(x1 - x0);
     let low = hp <= 0.25;
     let col = if low { LOW } else { col };
-    let hp = if popped || hp <= 0.0 { 0.0 } else { hp.max(2.0 / w) };
-    let drain = drain.clamp(hp, 1.0);
+    let hp = if popped || hp.is_nan() || hp <= 0.0 {
+        0.0
+    } else {
+        hp.max(2.0 / w).min(1.0)
+    };
+    let drain = drain.max(hp).min(1.0);
     let bar = if from_right { text::bar_from_right } else { text::bar };
     bar(img, &mut DrawLog::new(), kit_box(b), hp, drain, bytes(col), None);
     // the columns a share of the bar takes, as the kit's bar has them
@@ -155,8 +170,9 @@ fn bar_at(img: &mut Rgb8, b: [i32; 4], hp: f64, drain: f64, col: V3, popped: boo
         row(img, y0 + 1, col.map(|v| v * 0.55 + 115.0));
         row(img, y0 + 2, col.map(|v| v * 0.8 + 50.0));
         // the row over the kit's shaded one, but for the ticks that stand on both
-        for x in full.0..full.1 {
-            if img.px(x as usize, y1 as usize - 1) != ui::INK {
+        let (foot, wide, high) = (y1 - 1, img.w as i32, img.h as i32);
+        for x in full.0.max(0)..full.1.min(wide) {
+            if (0..high).contains(&foot) && img.px(x as usize, foot as usize) != ui::INK {
                 rect(
                     img,
                     [x, y1 - 2, x + 1, y1 - 1],
@@ -231,14 +247,30 @@ pub(crate) fn lit_pip(img: &mut Rgb8, c: (f64, f64), current: bool, one: bool) {
     }
 }
 
-/// A light of the radius `r` and the colour `col` round the point `c`, `k` times as strong: Boxing's glow
-/// ([`text::glow_add`]) on the finished frame.
+/// A light of the radius `r` and the colour `col` round the point `c`, `k` times as strong, on the finished frame:
+/// Boxing's glow ([`text::glow_add`]: its falloff, banded into fifths and dithered), but round the point itself, where
+/// the kit's lies round the nearest pixel's middle and so up to a pixel off a beat's pip; dithered from that point too,
+/// so it looks the same wherever it is.
 pub(crate) fn hud_glow(img: &mut Rgb8, c: (f64, f64), r: f64, col: V3, k: f64) {
-    text::glow_add(img, c, r, bytes(col), k);
+    let (mx, my) = (c.0.floor() as i32, c.1.floor() as i32);
+    let reach = r.ceil() as i32 + 1;
+    for y in my - reach..=my + reach {
+        for x in mx - reach..=mx + reach {
+            let d = dmath::hypot(f64::from(x) + 0.5 - c.0, f64::from(y) + 0.5 - c.1) / (r + 0.5);
+            let bayer = BAYER[((y - my) & 3) as usize][((x - mx) & 3) as usize];
+            img.add(x, y, col, k * falloff(d, bayer));
+        }
+    }
+}
+
+/// How strong a glow is a share `d` of its reach from its middle (none from 1 on): Boxing's falloff
+/// (`raster::glow_kernel`), banded into fifths, the dither's value `bayer` deciding which pixels take the next.
+fn falloff(d: f64, bayer: f64) -> f64 {
+    np::floor_dither(dmath::pow((1.0 - d).clamp(0.0, 1.0), 1.7), 5.0, bayer, 0.999)
 }
 
 /// A light round the box `b` in `col`, `k` times as strong at its edge and gone `r` pixels off it, kept inside the box
-/// `on` (the panel it lies on): [`hud_glow`]'s falloff, banded into fifths and dithered as it is, off a box's edge.
+/// `on` (the panel it lies on): [`hud_glow`]'s falloff off a box's edge.
 pub(crate) fn halo(img: &mut Rgb8, on: [i32; 4], [x0, y0, x1, y1]: [i32; 4], r: f64, col: V3, k: f64) {
     let off = |v: i32, lo: i32, hi: i32| f64::from((lo - v).max(v - (hi - 1)).max(0));
     let reach = r.ceil() as i32;
@@ -246,9 +278,7 @@ pub(crate) fn halo(img: &mut Rgb8, on: [i32; 4], [x0, y0, x1, y1]: [i32; 4], r: 
         for x in (x0 - reach).max(on[0])..(x1 + reach).min(on[2]) {
             let (dx, dy) = (off(x, x0, x1), off(y, y0, y1));
             let d = dmath::hypot(dx, dy) / (r + 0.5);
-            let v = dmath::pow((1.0 - d).clamp(0.0, 1.0), 1.7);
-            let v = np::floor_dither(v, 5.0, BAYER[(y & 3) as usize][(x & 3) as usize], 0.999);
-            img.add(x, y, col, k * v);
+            img.add(x, y, col, k * falloff(d, BAYER[(y & 3) as usize][(x & 3) as usize]));
         }
     }
 }
