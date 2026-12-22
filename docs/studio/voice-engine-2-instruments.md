@@ -686,7 +686,8 @@ tuned over the part heard): they play as heard.
   shut -1 dB). A key click is the pads slapped shut with no breath: the puff they push (about 2 mL in 1.5 ms) rings
   the tube at the note fingered, 18 to 36 dB under the note played. A half-opened key is its half valve.
 - **Which mutes** (stage 6f). A mute the instrument does not take plays the open horn: the ophicleide takes none, the
-  baritone horn every one but the stopping mute and the hand (its bell is upright, out of the hand's reach).
+  baritone horn every one but the stopping mute and the hand (its bell is upright, out of the hand's reach), the
+  cimbasso the same (its bell is out in front of the player).
 - **Speed.** The breath's random draws are made ahead on a second thread in the generator's own order (the tongue's
   puffs after the last tongued start not worked at all), the resonances are set again only when the tuning moves, the
   bell's filters run in one pass and the decimator and the pulse limiter's windows work four outputs at once: the
@@ -709,6 +710,7 @@ tuned over the part heard): they play as heard.
 | Pc1 | PICCOLO | silver piccolo | bright and sparkling |
 | Op1 | OPHICLEIDE | bass ophicleide in C: a keyed bugle, a wide cone on a deep cup, big holes under keys (stage 6f) | veiled, a little rough and vocal, uneven from key to key |
 | Bh1 | BARITONE HORN | British three-valve baritone in B flat: narrower, mostly cylindrical bore, a smaller bell (stage 6f) | brighter and lighter than the euphonium, short of the trombone |
+| Ci1 | CIMBASSO | modern cimbasso in F, a contrabass trombone on five valves: a long wide cylinder, a trombone's bell facing the listener, a tuba-size mouthpiece (built without a round) | dark but focused, brassy early, a metal edge on the loud low notes; between the tuba and the trombone |
 
 ### How it is played
 
@@ -739,6 +741,14 @@ natural notes and repeated tonguing are the composition system's, made of single
   reliable top 72); their mutes' levels, full scale and level out measured against Eu1's (no round). Their kits' own
   notes go through the engine under Composed: the ophicleide's barks, tongued notes, bends, flutter and key claps,
   the baritone's articulated chords, rip, growl, run and fall.
+- CIMBASSO (Ci1, 2026-12-22) was built the same way, next to the trombone, the bass trumpet and the tuba (`Cb1` is the
+  contrabass's): the trombone's horn on the open F, 2.6 m of it cylindrical, so the blare comes early; the lips of a
+  tuba's mouthpiece. Its five valves together reach down to F1 (`valves` 12), so the lowest notes are level with those
+  over them, and the open horn's pedal F1, about 6 dB louder, is there when asked for (`Harmonic(1)`): the note under
+  its BRAAAM (`fighters/cimbasso/braaam.rs`: three players, the low note on the pedal, through a horn driven past its
+  soft limiter). On the same notes the mean of its spectrum lies between the trombone's and the tuba's at every
+  strength (at F2 and strength 0.7: 1050 Hz, the trombone 1460, the tuba 580). Its ear 17-77, its reliable top 67; its
+  mutes sit as far under the open horn as the trombone's.
 
 Checked against the sketch: the engines play the round's riffs as one line to the sketch's numbers (correlation
 1.000000, every pick); note by note, as a fight plays them, every pick's riff within 4 cents and 1 dB of the round's

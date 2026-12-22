@@ -23,6 +23,7 @@ pub mod striker;
 pub use abilities::{AbilityCfg, AbilityKind, AbilitySettings, SlowCfg};
 pub use blade::{BladeCfg, BladeMode, MAX_FRETS0};
 pub use kinds::bumpers::BumpersCfg;
+pub use kinds::falling_set::FallingSetCfg;
 pub use kinds::hammer_throw::HammerThrowCfg;
 pub use kinds::hertz::HertzCfg;
 pub use kinds::karaoke::KaraokeCfg;
@@ -151,7 +152,7 @@ pub const OLDER_ABILITY_KINDS: [(&str, bool); 9] = [
 
 /// The weapon kinds of the fighters made from scratch in the Studio (no Python kit reference), each with its module's
 /// `PORTED`, as [`OLDER_WEAPON_KINDS`].
-pub const NEW_WEAPON_KINDS: [(&str, bool); 22] = [
+pub const NEW_WEAPON_KINDS: [(&str, bool); 23] = [
     ("plunger", kinds::plunger::PORTED),
     ("mallets", kinds::mallets::PORTED),
     ("swarm", kinds::swarm::PORTED),
@@ -171,13 +172,14 @@ pub const NEW_WEAPON_KINDS: [(&str, bool); 22] = [
     ("karaoke", kinds::karaoke::PORTED),
     ("playback", kinds::playback::PORTED),
     ("paperclips", kinds::paperclips::PORTED),
+    ("falling_set", kinds::falling_set::PORTED),
     ("sleepwalk", kinds::sleepwalk::PORTED),
     ("pick", kinds::pick::PORTED),
     ("triad", kinds::triad::PORTED),
 ];
 
 /// The ability kinds of the fighters made from scratch in the Studio, each with its module's `PORTED`.
-pub const NEW_ABILITY_KINDS: [(&str, bool); 59] = [
+pub const NEW_ABILITY_KINDS: [(&str, bool); 62] = [
     ("derby", abilities::derby::PORTED),
     ("stoptime", abilities::stoptime::PORTED),
     ("tremolo", abilities::tremolo::PORTED),
@@ -234,6 +236,9 @@ pub const NEW_ABILITY_KINDS: [(&str, bool); 59] = [
     ("take_a_number", abilities::take_a_number::PORTED),
     ("magnet", abilities::magnet::PORTED),
     ("shredder", abilities::shredder::PORTED),
+    ("mind_glass", abilities::mind_glass::PORTED),
+    ("wrong_door", abilities::wrong_door::PORTED),
+    ("full_house", abilities::full_house::PORTED),
     ("counting_sheep", abilities::counting_sheep::PORTED),
     ("vibe_check", abilities::vibe_check::PORTED),
     ("sweet_dreams", abilities::sweet_dreams::PORTED),
@@ -368,6 +373,8 @@ pub enum WeaponCfg {
     Playback(kinds::playback::PlaybackCfg),
     /// Kind `paperclips` (CONTRA-ALTO CLARINET's SEE ATTACHED, a Studio kind), typed by `roster::kinds::paperclips`.
     Paperclips(kinds::paperclips::PaperclipsCfg),
+    /// Kind `falling_set` (CIMBASSO's HOUSE DOWN, a Studio kind), typed by `roster::kinds::falling_set`.
+    FallingSet(kinds::falling_set::FallingSetCfg),
     /// Kind `sleepwalk` (VIBRAPHONE's SLEEPWALK, a Studio kind), typed by `roster::kinds::sleepwalk`.
     Sleepwalk(kinds::sleepwalk::SleepwalkCfg),
     /// Kind `pick` (BASS GUITAR's PICK TOSS, a Studio kind), typed by `roster::kinds::pick`.
@@ -663,6 +670,9 @@ impl Entry<'_> {
             "karaoke" if kinds::karaoke::PORTED => Ok(WeaponCfg::Karaoke(kinds::karaoke::parse(self, w)?)),
             "playback" if kinds::playback::PORTED => Ok(WeaponCfg::Playback(kinds::playback::parse(self, w)?)),
             "paperclips" if kinds::paperclips::PORTED => Ok(WeaponCfg::Paperclips(kinds::paperclips::parse(self, w)?)),
+            "falling_set" if kinds::falling_set::PORTED => {
+                Ok(WeaponCfg::FallingSet(kinds::falling_set::parse(self, w)?))
+            }
             "sleepwalk" if kinds::sleepwalk::PORTED => Ok(WeaponCfg::Sleepwalk(kinds::sleepwalk::parse(self, w)?)),
             "pick" if kinds::pick::PORTED => Ok(WeaponCfg::Pick(kinds::pick::parse(self, w)?)),
             "triad" if kinds::triad::PORTED => Ok(WeaponCfg::Triad(kinds::triad::parse(self, w)?)),
@@ -781,6 +791,7 @@ impl FighterCfg {
             WeaponCfg::Karaoke(w) => kinds::karaoke::check(&e, w)?,
             WeaponCfg::Playback(w) => kinds::playback::check(&e, w)?,
             WeaponCfg::Paperclips(w) => kinds::paperclips::check(&e, w)?,
+            WeaponCfg::FallingSet(w) => kinds::falling_set::check(&e, w)?,
             WeaponCfg::Sleepwalk(w) => kinds::sleepwalk::check(&e, w)?,
             WeaponCfg::Pick(w) => kinds::pick::check(&e, w)?,
             WeaponCfg::Triad(w) => kinds::triad::check(&e, w)?,
@@ -876,6 +887,7 @@ impl WeaponCfg {
             WeaponCfg::Karaoke(w) => return kinds::karaoke::main16(w),
             WeaponCfg::Playback(w) => return kinds::playback::main16(w),
             WeaponCfg::Paperclips(w) => return kinds::paperclips::main16(w),
+            WeaponCfg::FallingSet(w) => return kinds::falling_set::main16(w),
             WeaponCfg::Sleepwalk(w) => return kinds::sleepwalk::main16(w),
             WeaponCfg::Pick(w) => return kinds::pick::main16(w),
             WeaponCfg::Triad(w) => return kinds::triad::main16(w),
@@ -944,6 +956,7 @@ impl WeaponCfg {
             WeaponCfg::Karaoke(w) => kinds::karaoke::ball_start(w),
             WeaponCfg::Playback(w) => kinds::playback::ball_start(w),
             WeaponCfg::Paperclips(w) => kinds::paperclips::ball_start(w),
+            WeaponCfg::FallingSet(w) => kinds::falling_set::ball_start(w),
             WeaponCfg::Sleepwalk(w) => kinds::sleepwalk::ball_start(w),
             WeaponCfg::Pick(w) => kinds::pick::ball_start(w),
             WeaponCfg::Triad(w) => kinds::triad::ball_start(w),
@@ -1003,6 +1016,7 @@ impl WeaponCfg {
             WeaponCfg::Karaoke(_) => "karaoke",
             WeaponCfg::Playback(_) => "playback",
             WeaponCfg::Paperclips(_) => "paperclips",
+            WeaponCfg::FallingSet(_) => "falling_set",
             WeaponCfg::Sleepwalk(_) => "sleepwalk",
             WeaponCfg::Pick(_) => "pick",
             WeaponCfg::Triad(_) => "triad",

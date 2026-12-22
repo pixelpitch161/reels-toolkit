@@ -484,6 +484,9 @@ impl Schedule {
                 if crate::brain::contralto::on(fight, k) {
                     crate::brain::contralto::beat(fight, k, self.kb);
                 }
+                if crate::brain::cimbasso::on(fight, k) {
+                    crate::brain::cimbasso::beat(fight, k, self.kb);
+                }
                 if crate::brain::vibraphone::on(fight, k) {
                     crate::brain::vibraphone::beat(fight, k, self.kb);
                 }
@@ -850,6 +853,9 @@ impl Schedule {
             }
             if crate::brain::contralto::on(fight, k) {
                 crate::brain::contralto::step(fight, k, dt);
+            }
+            if crate::brain::cimbasso::on(fight, k) {
+                crate::brain::cimbasso::step(fight, k, dt);
             }
             if crate::brain::vibraphone::on(fight, k) {
                 crate::brain::vibraphone::step(fight, k, dt);
