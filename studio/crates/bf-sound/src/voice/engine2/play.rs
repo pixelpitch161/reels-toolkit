@@ -275,6 +275,11 @@ pub enum Technique {
     /// A voice belting: the chest voice carried high, pressed folds, the mouth tuned to the second overtone, bright
     /// and loud.
     Belt,
+    /// A recorder's finger vibrato (flattement): a finger trilled over the edge of an open hole, so the pitch dips under
+    /// the note and comes back, never above it (as wide and as fast as `vibrato` asks).
+    Flattement,
+    /// Sputato: the tongue spits a hard "t" into the windway and stops, hardly any note behind it.
+    Sputato,
 }
 
 /// An organ's registration: which stops sound, as bits of [`Stops::MANUAL`] and [`Stops::PEDAL`], and its octave
@@ -585,6 +590,8 @@ impl Play {
             Technique::Hum => 53,
             Technique::Fry => 54,
             Technique::Belt => 55,
+            Technique::Flattement => 56,
+            Technique::Sputato => 57,
         });
         match self.stops {
             Some(s) => k.extend([

@@ -346,6 +346,19 @@ const BASS_CLARINET: Reed = Reed {
     key_t: 0.008,
     ..CLARINET
 };
+/// The contra-alto clarinet (Ca1): a fifth under the bass, a fourth over the contrabass, in its folded metal form, so a
+/// little more edge than a wooden one's: its silver bell rings near 1.8 kHz (`form`).
+const CONTRA_ALTO_CLARINET: Reed = Reed {
+    regs: &[(49.0, 1.0), (65.0, 3.0), (99.0, 5.0)],
+    form: &[(1800.0, 3.5, 1.3)],
+    rad2: 1.0,
+    rdir: 0.48,
+    reed_f: 1400.0,
+    fc: 700.0,
+    rad_f: 620.0,
+    key_t: 0.009,
+    ..CLARINET
+};
 const CONTRABASS_CLARINET: Reed = Reed {
     regs: &[(44.0, 1.0), (60.0, 3.0), (99.0, 5.0)],
     rad2: 1.0,
@@ -647,6 +660,12 @@ impl ReedParts {
     /// Bc1, the bass clarinet: deep and woody.
     pub const BC1: ReedParts = ReedParts {
         reed: &BASS_CLARINET,
+        drones: None,
+        vibrato: (0.0, 5.0, 0.3),
+    };
+    /// Ca1, the contra-alto clarinet, the folded metal one ("the paperclip").
+    pub const CA1: ReedParts = ReedParts {
+        reed: &CONTRA_ALTO_CLARINET,
         drones: None,
         vibrato: (0.0, 5.0, 0.3),
     };
@@ -2882,13 +2901,14 @@ mod tests {
     });
 
     /// Each of Aedan's picks with a note in the middle of its range.
-    const ALL: [(ReedParts, f64); 12] = [
+    const ALL: [(ReedParts, f64); 13] = [
         (ReedParts::SS2, 72.0),
         (ReedParts::AS2, 65.0),
         (ReedParts::TS2, 57.0),
         (ReedParts::BS2, 46.0),
         (ReedParts::CL1, 60.0),
         (ReedParts::BC1, 46.0),
+        (ReedParts::CA1, 40.0),
         (ReedParts::CC1, 34.0),
         (ReedParts::OB1, 72.0),
         (ReedParts::BN1, 46.0),
@@ -2933,7 +2953,7 @@ mod tests {
         // the alto's, tenor's and bari's reeds already beat against the mouthpiece at a soft breath, so they grow
         // little louder (as in the sketch), and the bagpipe's bag holds one pressure: those are no quieter
         let grows = [
-            true, false, false, false, true, true, true, true, true, true, false, true,
+            true, false, false, false, true, true, true, true, true, true, true, false, true,
         ];
         for ((p, m), grows) in ALL.iter().zip(grows) {
             let soft = sound(p, &held(*m, 0.8, 0.35), 0.9, SRF);
@@ -3351,5 +3371,40 @@ mod tests {
             );
         }
         assert!(so.vibrato.1 > ss.vibrato.1 && so.reed.mp_f > ss.reed.mp_f && so.reed.tongue_t < ss.reed.tongue_t);
+    }
+
+    /// The contra-alto clarinet (Ca1) between the bass clarinet and the contrabass: in tune from its lowest G flat
+    /// (46 Hz) to E4 at both rates, a closed cylinder's odd harmonics over its even ones, and darker than the bass
+    /// clarinet, brighter than the contrabass on the notes they share.
+    #[test]
+    fn the_contra_alto_clarinet_sits_between_the_bass_and_the_contrabass() {
+        let (bc, ca, cc) = (ReedParts::BC1, ReedParts::CA1, ReedParts::CC1);
+        for m in [30.0, 33.0, 37.0, 42.0, 48.0, 53.0, 58.0, 64.0] {
+            for fs in [SRF, 44100.0] {
+                let x = sound(&ca, &held(m, 1.4, 0.7), 1.5, fs);
+                assert!(x.iter().all(|v| v.is_finite()), "{m} at {fs}");
+                let c = pitch(&x, hz_of(m), 0.6, 1.3, fs);
+                assert!(c.abs() < 12.0, "{m} at {fs}: {c:.1} cents");
+            }
+        }
+        for m in [32.0, 38.0, 44.0] {
+            let x = sound(&ca, &held(m, 1.4, 0.7), 1.5, SRF);
+            let h = |n: f64| at_hz(&x, n * hz_of(m), 0.6, 1.3, SRF);
+            assert!(
+                h(1.0) > h(2.0) + 6.0 && h(3.0) > h(2.0) + 3.0,
+                "{m}: {:.1} {:.1} {:.1}",
+                h(1.0),
+                h(2.0),
+                h(3.0)
+            );
+        }
+        for m in [38.0, 42.0, 46.0] {
+            let b = |p: &ReedParts| bright(&sound(p, &held(m, 0.9, 0.7), 1.0, SRF), 0.3, 0.8, 700.0, SRF);
+            let (hi, mid, lo) = (b(&bc), b(&ca), b(&cc));
+            assert!(
+                lo < mid && mid < hi + 1.0,
+                "{m}: over 700 Hz the bass clarinet {hi:.1} dB, the contra-alto {mid:.1}, the contrabass {lo:.1}"
+            );
+        }
     }
 }

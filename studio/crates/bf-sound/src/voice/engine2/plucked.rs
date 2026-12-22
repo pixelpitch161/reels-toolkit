@@ -406,6 +406,8 @@ fn hand(p: &PluckedParts, t: Technique) -> Hand {
         | Technique::Hum
         | Technique::Fry
         | Technique::Belt
+        | Technique::Flattement
+        | Technique::Sputato
         | Technique::Roll
         | Technique::DeadStroke
         | Technique::Rimshot
