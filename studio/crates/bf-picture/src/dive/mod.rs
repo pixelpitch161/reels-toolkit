@@ -192,6 +192,7 @@ impl DivePicture {
         let mut fighters = Fighters::new(&m, &geo);
         let (from, until) = cards.on_stage();
         fighters.show_between(from, until);
+        fighters.filmed(&cam);
         let places = Places::new(&m);
         cards.plan_flights(&cam, &fighters, &places);
         cards.wait_for_dives(&m, &fighters);
@@ -2063,6 +2064,27 @@ pub(super) mod tests {
     /// Ruling 40 and 41 at the K.O., and review R4: the wall's K.O. and then the winners' whole name stand in the part of the
     /// wall the frame shows, inside the safe zone, filed whenever at least 30 pixels of the wall show; K.O. is big, at least
     /// 28 pixels high, for a second at least, and no fighter's ball stands before its letters; no side banner from it on.
+    #[test]
+    fn ko_is_read_before_the_winners_are_named() {
+        // review R6: K.O. is whole, nothing of the bar before it, for a second at least, but where the last bar cuts it
+        let (mut whole, mut cut) = (0, 0);
+        for m in matches().iter().chain([cracking()]).chain(every_kit()) {
+            let (pic, last) = (kept(m, false), (f64::from(m.clock.bars) - 1.0) * m.clock.bar);
+            let (Some(k), Some(_)) = (pic.fighters.ko_shown(m), m.winner) else {
+                continue;
+            };
+            let named = pic.cards.t_named();
+            assert!(
+                named >= (k + hud::PIECES_GONE + 1.0).min(last) - 1e-6,
+                "{named:.2} after {k:.2}"
+            );
+            assert!(pic.top_bar.shown(k + hud::PIECES_GONE) <= 0.0);
+            (whole, cut) = (whole + 1, cut + usize::from(named >= last));
+        }
+        eprintln!("{whole} K.O.s, {cut} until the last bar");
+        assert!(whole > 20);
+    }
+
     #[test]
     fn ko_words_stand_in_the_wall_below_the_bar() {
         let mut seen = 0;

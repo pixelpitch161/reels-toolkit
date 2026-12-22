@@ -155,7 +155,7 @@ pub(super) fn wall_window(geo: &Geo, view: &View, top: f64) -> (f64, f64, f64, f
 
 /// Where `text` (the pixel font, 7 pixels high) stands on the LED wall seen through `view`: in the part of it that shows
 /// below `top` ([`wall_window`]), as big as fits with its dark edge round it (half a cell), at most `most` screen pixels
-/// a font pixel in the whole-stage view, on two or three lines where that makes it bigger. `lean` says where in the room left it
+/// a font pixel in the whole-stage view and at most `tall` of its height, on two or three lines where that makes it bigger. `lean` says where in the room left it
 /// stands, across and down: (0, 0) its middle, -1 its left or its top, 1 its right or its foot. None when the wall shows
 /// too little to read it.
 pub(super) fn wall_words(
@@ -164,6 +164,7 @@ pub(super) fn wall_words(
     top: f64,
     text: &str,
     most: f64,
+    tall: f64,
     lean: (f64, f64),
 ) -> Option<WallWords> {
     let (x0, y0, mut x1, y1) = wall_window(geo, view, top);
@@ -177,7 +178,7 @@ pub(super) fn wall_words(
         let mw = font_wide(lines.iter().map(|s| s.chars().count()).max()?);
         let mh = LINE_STEP * (lines.len() - 1) as f64 + 7.0;
         let cell = (w / (mw + 2.0 * e))
-            .min(h * 0.9 / (mh + 2.0 * e))
+            .min(h * tall / (mh + 2.0 * e))
             .min(most * view.zoom() / geo.whole().2)
             .floor();
         Some((cell, mw, mh, rows))
@@ -452,7 +453,7 @@ impl Banners {
 
     /// Where the name of the special `e` stands on the wall seen through `view`.
     fn name_words(&self, e: &Take, view: &View) -> Option<WallWords> {
-        wall_words(&self.geo, view, TOP_BAR, &e.name, TAKE_CELL, (0.0, 0.0))
+        wall_words(&self.geo, view, TOP_BAR, &e.name, TAKE_CELL, 0.9, (0.0, 0.0))
     }
 
     /// Where the name of the special whose one is `one` stands on the wall seen through `view`, if it is one.
@@ -975,7 +976,7 @@ mod tests {
                 let (x0, y0, x1, y1) = wall_window(&geo, &view, TOP_BAR);
                 for text in ["K.O.", "FLUTTER TONGUE", "CONTRABASSOON + PICCOLO WIN"] {
                     let chars = text.len();
-                    match wall_words(&geo, &view, TOP_BAR, text, 5.0, (0.0, 0.0)) {
+                    match wall_words(&geo, &view, TOP_BAR, text, 5.0, 0.9, (0.0, 0.0)) {
                         Some(w) => {
                             seen += 1;
                             let b = w.bx.map(f64::from);

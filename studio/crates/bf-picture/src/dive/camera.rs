@@ -23,7 +23,7 @@
 //! top bar, nor under the side banner; and the LED wall's strip shows while the wall speaks (Rulings 40 and 51). Where the
 //! way to a view is too long for the time there is, the glide gets more time or goes less far ([`Watch::views`]).
 //!
-//! A push shakes the picture a little, a dive's or a special's a little more ([`Shakes`]).
+//! A push shakes the picture a little, a dive's or a special's a little more, a special that hits nobody less ([`Shakes`]).
 //!
 //! The hit stop ([`picture_time`]): on the first push of each turn that pushes someone, the picture holds for a
 //! sixteenth note, then catches up over the next sixteenth. The music and the camera run on.
@@ -37,7 +37,7 @@ use bf_stagedive::time::VIDEO;
 use bf_stagedive::world::MoveEnd;
 
 use super::banner::TOP_BAR;
-use super::crowd::{Catch, Crowd, catch_inner};
+use super::crowd::{CATCH, Catch, Crowd, OUT_HELD, catch_inner};
 use super::fighters::{Fighters, RING};
 use super::geo::{BELOW, Geo};
 use super::life::HOP;
@@ -86,6 +86,8 @@ pub const Z_HOME: f64 = 1.35;
 pub const Z_TEETER: f64 = 1.4;
 /// The push in on the catching hands.
 pub const Z_CATCH: f64 = 1.35;
+/// How long a close-up on a catch or a teeter is held at least, seconds.
+const HOLD: f64 = 0.5;
 /// The K.O. close-up on the winners, and the least it is unless they stand too far apart for that (Ruling 44).
 pub const Z_KO: f64 = 2.0;
 const Z_KO_LEAST: f64 = 1.4;
@@ -276,6 +278,8 @@ struct Must {
     strict: bool,
     /// Whether the LED wall's strip shows ([`WALL_SHOWN`], Ruling 40).
     wall: bool,
+    /// ...and how much more of it than that, for the winners' name: screen pixels.
+    more: f64,
     /// Where the winners stand, across: their close-up may look there however near the stage's side that is.
     winners: Option<f64>,
 }
@@ -302,7 +306,7 @@ fn fit(geo: &Geo, z_want: f64, want: &dyn Fn(&Lens) -> (f64, f64), must: &Must, 
     let upright = |lens: &Lens, cy: f64| {
         let row = |y: f64, h: f64| lens.at(y - cy, h).1;
         row(wall.y, wall.h1) <= TOP_BAR + 3.0
-            && (!must.wall || row(wall.y, wall.h0) >= TOP_BAR + WALL_SHOWN + 0.5)
+            && (!must.wall || row(wall.y, wall.h0) >= TOP_BAR + WALL_SHOWN + must.more + 0.5)
             && row(bottom, Geo::FIELD_H) >= H as f64 - 0.5
             && !(must.strict && must.under.iter().any(|b| lens.stood(b, cy).top < must.roof))
     };
@@ -367,10 +371,29 @@ fn fitted(geo: &Geo, z_want: f64, want: &dyn Fn(&Lens) -> (f64, f64), must: &Mus
         .unwrap_or_else(|| Shot::whole(geo))
 }
 
+/// The close-up on the winners ([`close_on`]) with as much of the LED wall over them for their name as it can have ([`NAME_WALL`])
+/// without going much further off.
+fn on_winners(geo: &Geo, p: (f64, f64), z: f64, must: &Must) -> Shot {
+    let closest = close_on(geo, p, z, must);
+    let near = |s: &Shot| s.z >= (KEEPS * closest.z).max(1.5);
+    let had = plate_fits(geo, closest, must);
+    NAME_WALL
+        .into_iter()
+        .map(|more| Must { more, ..must.clone() })
+        .map(|must| (close_on(geo, p, z, &must), must))
+        .find(|(s, must)| near(s) && (!had || plate_fits(geo, *s, must)))
+        .map_or(closest, |s| s.0)
+}
+
+/// How much more of the LED wall than its strip the winners' close-up shows for their name, most liked first, screen pixels; and
+/// how much of its zoom it keeps at least for that.
+const NAME_WALL: [f64; 5] = [50.0, 42.0, 34.0, 26.0, 18.0];
+const KEEPS: f64 = 0.85;
+
 /// The close-up on the winners at zoom `z`, their middle at the floor point `p`: over the team photo's plate, or, where that
 /// brings them clearly closer, under it, at the foot of the free part of the picture (the plate looks for a place clear of
 /// them); not so close that they leave no room for it. Lower still only where they would be too small ([`Z_KO_LEAST`]).
-fn on_winners(geo: &Geo, p: (f64, f64), z: f64, must: &Must) -> Shot {
+fn close_on(geo: &Geo, p: (f64, f64), z: f64, must: &Must) -> Shot {
     let close = |z: f64, foot: f64, row: f64| {
         let mut must = must.clone();
         must.winners = Some(p.0);
@@ -381,7 +404,11 @@ fn on_winners(geo: &Geo, p: (f64, f64), z: f64, must: &Must) -> Shot {
         fit(geo, z, &want, &must, 10.0 * DEAR_ZOOM)
     };
     let big = |s: &Shot| s.z >= Z_KO_LEAST - 1e-9;
-    let mut best = close(z, OVER_PLATE, 0.5 * (TOP_BAR + WALL_SHOWN + OVER_PLATE) + 10.0);
+    let mut best = close(
+        z,
+        OVER_PLATE,
+        0.5 * (TOP_BAR + WALL_SHOWN + must.more + OVER_PLATE) + 10.0,
+    );
     if let Some(over) = best.filter(|b| b.z >= 0.9 * z) {
         return over;
     }
@@ -413,11 +440,12 @@ const PLATE_H: f64 = 96.0;
 /// of every winner.
 fn plate_fits(geo: &Geo, s: Shot, must: &Must) -> bool {
     let lens = Lens::new(geo, s.z);
-    let stood = must.whole.iter().filter(|w| w.0.ring).map(|w| lens.stood(&w.0, s.y));
+    // (at the top of a hop too)
+    let stood = must.whole.iter().map(|w| lens.stood(&w.0, s.y));
     let mut rows: Vec<(f64, f64)> = stood.map(|b| (b.top - 5.0, b.foot + 22.0)).collect();
     rows.push((FOOT - 4.0, FOOT));
     rows.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut from = TOP_BAR + WALL_SHOWN + 4.0;
+    let mut from = TOP_BAR + WALL_SHOWN + must.more + 4.0;
     rows.iter().any(|&(top, foot)| {
         let fits = top - from >= PLATE_H;
         from = from.max(foot);
@@ -551,6 +579,8 @@ struct Stop {
     near: f64,
     /// How many eighths sooner than planned the camera leaves it, for the same reason.
     early: u8,
+    /// How long it is held at least, seconds: a close-up shorter than that is not made ([`HOLD`]).
+    hold: f64,
 }
 
 impl Stop {
@@ -564,6 +594,7 @@ impl Stop {
             strict: false,
             near: 1.0,
             early: 0,
+            hold: 0.0,
         }
     }
 
@@ -593,10 +624,25 @@ impl Stops {
     /// Stay at the last stop until `t`.
     fn leave(&mut self, t: f64) {
         let t = self.grid(t);
+        let hold = self.stops.last().map_or(0.0, |s| self.grid(s.hold));
         if let Some(last) = self.stops.last_mut() {
             last.until = last.until.max(t);
-            last.latest = last.from.max(last.until - self.eighth);
+            last.latest = last.from.max(last.until - self.eighth.max(hold));
         }
+    }
+
+    /// The close-up `aim`, come to at `t` as [`Stops::come`] does and left at `leaves`, if it can be held for [`HOLD`] there;
+    /// whether it is made.
+    fn close_up(&mut self, t: f64, leaves: f64, aim: Aim, shows: &[Show]) -> bool {
+        let t = self.grid(t);
+        if self.grid(leaves) < t + HOLD - 1e-6 || t < self.left() + self.eighth - 1e-6 {
+            return false;
+        }
+        self.come(t, aim, shows.to_vec());
+        if let Some(s) = self.stops.last_mut() {
+            s.hold = HOLD;
+        }
+        true
     }
 
     /// When the camera leaves the last stop.
@@ -728,6 +774,8 @@ impl<'a> Watch<'a> {
         };
         let first = (from.max(self.m.clock.bar) * LOOK).ceil() as i64;
         let last = (until.min(self.last_bar()) * LOOK).floor() as i64;
+        // one that comes out from under the stage: whole until the hands have it
+        let out = |t: f64| self.crowd.coming_out(picture_time(self.m, t));
         let holds = |t: f64| held.1 > held.0 + 1e-9 && t >= held.0 - 1e-9 && t <= held.1 + 1e-9;
         for i in first..=last {
             let t = i as f64 / LOOK;
@@ -748,6 +796,15 @@ impl<'a> Watch<'a> {
                 }
                 if holds(t) && fresh(2, &b) {
                     must.either.push(b);
+                }
+            }
+            if strict || holds(t) {
+                for ((x, y, h), r) in out(t) {
+                    let ring = false;
+                    let b = Body { x, y, h, r, ring };
+                    if fresh(4, &b) {
+                        must.whole.push((b, H as f64 - 2.0));
+                    }
                 }
             }
             // (one that sits down as the view is held is there at its end)
@@ -783,7 +840,11 @@ impl<'a> Watch<'a> {
                 let of_winners = |s: &Stop| matches!(s.aim, Aim::Winners(_));
                 let (ko, winners) = (of_winners(&stops[i]), of_winners(&stops[i - 1]));
                 // the winners are held for a bar at least, and the camera may leave them a bar sooner
-                let (least, sooner) = if winners { (8, 8) } else { (0, 4) };
+                let (least, sooner) = if winners {
+                    (8, 8)
+                } else {
+                    ((stops[i - 1].hold / eighth - 1e-6).ceil() as i32, 4)
+                };
                 if !ko && self.fastest(p, q, b - a) > FASTEST {
                     if b + eighth <= stops[i].latest + 1e-6 {
                         stops[i].from += eighth;
@@ -839,7 +900,7 @@ impl<'a> Watch<'a> {
                         (stops[i - 1].strict, stops[i].strict) = (true, !last);
                         done = false;
                     }
-                } else if stops[i - 1].early < 2 && a - eighth >= stops[i - 1].from - 1e-6 {
+                } else if stops[i - 1].early < 2 && a - eighth >= stops[i - 1].from + f64::from(least) * eighth - 1e-6 {
                     // a diver the view it leaves cannot hold: off a little sooner, if that helps
                     let now = lost(a);
                     if now > 0 && lost(a - eighth) < now {
@@ -1356,6 +1417,10 @@ fn stops(m: &Match, geo: &Geo, places: &Places, watch: &Watch) -> Vec<Stop> {
     for turn in m.turns.iter().take_while(|t| t.t_start < last_bar - 1e-6) {
         let (ts, t1) = (turn.t_start, turn.t_one);
         stops.leave(ts - beat);
+        // when the camera is off to the next turn, or to the line-up
+        let end = if closing.is_some() { last_bar - beat } else { last_bar };
+        let next = m.turns.iter().find(|t| t.t_start > ts + 1e-6);
+        let leaves = next.map_or(end, |t| (t.t_start - beat).min(end));
         let playing = matches!(turn.play, TurnPlay::Move | TurnPlay::Special { .. } | TurnPlay::Nobody);
         let at = turn
             .mover
@@ -1463,14 +1528,20 @@ fn stops(m: &Match, geo: &Geo, places: &Places, watch: &Watch) -> Vec<Stop> {
                 to: (PLAY.0, 420.0),
                 dear: 6.0 * DEAR_ZOOM,
             };
-            stops.come((landed.max(done) + beat / 2.0).max(stops.left() + beat), aim, shows);
+            // (with no time to look at them close: only as far as brings them into the picture)
+            let at = (landed.max(done) + beat / 2.0).max(stops.left() + beat);
+            if !stops.close_up(at, leaves, aim, &shows) {
+                stops.come(at, Aim::Stay, shows);
+            }
         } else if ko {
             break;
-        } else if let Some((t, s)) = teeter(turn, places) {
+        } else if let Some((t, p)) = teeter(turn, places)
+            .map(|(t, s)| (t.unwrap_or(done).max(done), ball(geo, s)))
+            .filter(|(t, _)| stops.grid(leaves) >= stops.grid(*t) + beat + HOLD - 1e-6)
+        {
             // a glide of a beat from the grid after the play, then held
-            stops.leave(t.unwrap_or(done).max(done));
-            let p = ball(geo, s);
-            stops.come(stops.left() + beat, Aim::Teeter(p), vec![standing(p)]);
+            stops.leave(t);
+            stops.close_up(stops.left() + beat, leaves, Aim::Teeter(p), &[standing(p)]);
         } else if closing == Some(turn.n) {
             // the last play of a match nobody wins: the whole stage again before the line-up's flights
             stops.leave(done);
@@ -1484,7 +1555,9 @@ fn stops(m: &Match, geo: &Geo, places: &Places, watch: &Watch) -> Vec<Stop> {
     }
     if let (Some(t_ko), Some(n), Some(side)) = (m.t_ko, m.ko_turn, m.winner) {
         let turn = m.turns.iter().find(|t| t.n == n);
-        let landed = turn.iter().flat_map(|t| &t.outs).map(|o| watch.landed(o));
+        // (one that fell into a hole: until it is out of it and in the hands)
+        let landed = turn.iter().flat_map(|t| &t.outs);
+        let landed = landed.map(|o| watch.landed(o) + if o.hole { CATCH + OUT_HELD } else { 0.0 });
         stops.leave(landed.fold(t_ko, f64::max));
         let end_of_turn = turn.map_or(t_ko, |t| t.t_end) - 1e-6;
         let winners: Vec<(f64, f64)> = places
@@ -1614,6 +1687,8 @@ pub struct Shakes {
 /// A push's shake, and a dive's or a special's: how far, screen pixels, and how long, seconds.
 const SHAKE: (f64, f64) = (3.0, 0.25);
 const SHAKE_HARD: (f64, f64) = (5.0, 0.35);
+/// ...and a special's that strikes nobody.
+const SHAKE_MISS: (f64, f64) = (2.2, 0.28);
 
 impl Shakes {
     /// The shakes of the match `m`.
@@ -1621,6 +1696,10 @@ impl Shakes {
         let last = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
         let mut all: Vec<(f64, f64, f64)> = Vec::new();
         for turn in &m.turns {
+            if matches!(turn.play, TurnPlay::Special { .. }) && hits(turn).next().is_none() {
+                // it strikes at nobody: its weight still comes down
+                all.push((turn.t_one, SHAKE_MISS.0, SHAKE_MISS.1));
+            }
             for (k, (e, who)) in hits(turn).enumerate() {
                 let off = turn.outs.iter().any(|o| o.who == who && o.t >= e.t - 1e-9);
                 let special = k == 0 && matches!(turn.play, TurnPlay::Special { .. });
@@ -2107,10 +2186,20 @@ mod tests {
 
     #[test]
     fn shakes_only_when_struck() {
-        let mut shook = 0;
+        let (mut shook, mut missed) = (0, 0);
         for (m, _) in filmed_matches() {
             let shakes = Shakes::new(m);
-            let struck: Vec<f64> = m.turns.iter().flat_map(|t| hits(t).map(|h| h.0.t_strike)).collect();
+            let mut struck: Vec<f64> = m.turns.iter().flat_map(|t| hits(t).map(|h| h.0.t_strike)).collect();
+            // a special at nobody shakes it too, less
+            for t in m.turns.iter().filter(|t| matches!(t.play, TurnPlay::Special { .. })) {
+                if hits(t).next().is_none() && t.t_one + SHAKE_HARD.1 < (f64::from(m.clock.bars) - 1.0) * m.clock.bar {
+                    let (x, y) = shakes.shake_at(t.t_one + 1e-6);
+                    let hard = dmath::hypot(x, y);
+                    assert!((1.0..=SHAKE.0 + 0.1).contains(&hard) || struck.iter().any(|s| (s - t.t_one).abs() < 0.4));
+                    struck.push(t.t_one);
+                    missed += 1;
+                }
+            }
             let mut was = (0.0, 0.0);
             for t in times() {
                 let (x, y) = shakes.shake_at(t);
@@ -2122,7 +2211,8 @@ mod tests {
                 was = (x, y);
             }
         }
-        assert!(shook > 300, "{shook} shakes");
+        eprintln!("{shook} shakes, {missed} specials at nobody");
+        assert!(shook > 300 && missed > 3, "{shook} shakes, {missed} specials at nobody");
     }
 
     #[test]
@@ -2313,7 +2403,7 @@ mod tests {
         for (m, keys) in filmed_matches() {
             let last_bar = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
             let whole = cam_at(keys, 0.0);
-            if cam_at(keys, last_bar + 0.875 * m.clock.bar) != whole {
+            if cam_at(keys, last_bar + 0.875 * m.clock.bar + 1e-6) != whole {
                 bad.push(name(m));
             }
             if m.t_ko.is_none() {
@@ -2726,6 +2816,61 @@ mod tests {
             }
         }
         assert!(holes > 3, "{holes} falls");
+    }
+
+    #[test]
+    fn close_ups_are_held() {
+        // R1: a close-up on a catch or a teeter stands for half a second at least, or is not made
+        let (mut held, mut least) = (0, f64::INFINITY);
+        for (m, keys) in filmed_matches() {
+            let geo = Geo::new(m.stage);
+            let (places, w) = (Places::new(m), watch(m, &geo));
+            let mut all = stops(m, &geo, &places, &w);
+            w.views(&mut all, m.clock.bar / 8.0);
+            for s in all.iter().filter(|s| s.hold > 0.0) {
+                assert!(
+                    s.until - s.from >= HOLD - 1e-6,
+                    "{} at {:.2}: {:.2} s",
+                    name(m),
+                    s.from,
+                    s.until - s.from
+                );
+                assert_eq!(
+                    cam_at(keys, s.from),
+                    cam_at(keys, s.until),
+                    "{} at {:.2}",
+                    name(m),
+                    s.from
+                );
+                (held, least) = (held + 1, least.min(s.until - s.from));
+            }
+        }
+        eprintln!("{held} close-ups, {least:.2} s the shortest");
+        assert!(held > 100, "{held} close-ups");
+    }
+
+    #[test]
+    fn one_out_of_a_hole_stays_on_screen_until_it_is_held() {
+        // R2: from the fall until the hands have it, no part of it leaves the frame
+        let (mut seen, mut lost, mut outs) = (0, Vec::new(), 0);
+        for (m, keys) in filmed_matches() {
+            let geo = Geo::new(m.stage);
+            let w = watch(m, &geo);
+            outs += m.turns.iter().flat_map(|t| &t.outs).filter(|o| o.hole).count();
+            for t in on_stage_times(m) {
+                let view = geo.view(cam_at(keys, t), (0.0, 0.0));
+                for (at, r) in w.crowd.coming_out(picture_time(m, t)) {
+                    seen += 1;
+                    let b = box_of(&view, at, r, false);
+                    if !whole(&b, 0.0, H as f64) {
+                        lost.push(format!("{} at {t:.2}: {b:.0?}", name(m)));
+                    }
+                }
+            }
+        }
+        eprintln!("{outs} falls, {seen} frames of coming out");
+        none_of("one out of a hole cut by the frame", &lost);
+        assert!(outs > 3 && seen > 60, "{outs} falls, {seen} frames");
     }
 
     #[test]

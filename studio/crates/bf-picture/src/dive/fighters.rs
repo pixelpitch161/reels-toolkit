@@ -17,7 +17,7 @@ use bf_stagedive::stage::{Dir, Sq};
 use bf_stagedive::time::TurnTimes;
 use bf_stagedive::world::{MoveEnd, Moved};
 
-use super::camera::{catch_spot, out_dir, picture_time, went};
+use super::camera::{CamKey, catch_spot, out_dir, picture_time, went};
 use super::crowd::{HELD, along, length, seat};
 use super::geo::Geo;
 use super::life::{Life, Living};
@@ -345,6 +345,11 @@ impl Fighters {
         if let Some(from) = from {
             self.life.dance(winners, from);
         }
+    }
+
+    /// The camera that films them: seen from afar their life at rest is a little bigger ([`Life::filmed`]).
+    pub(super) fn filmed(&mut self, keys: &[CamKey]) {
+        self.life.filmed(keys);
     }
 
     /// The fighters' life between the strikes.
@@ -722,6 +727,23 @@ impl Fighters {
             .iter()
             .find(held)
             .map_or(tp, |h| h + self.stop + (tp - h) / 2.0)
+    }
+
+    /// When fighter `f`, which the record has out at `t` through a hole, comes over that hole.
+    pub(super) fn over_hole(&self, f: usize, t: f64) -> Option<f64> {
+        let lands = self.lands(f, t);
+        self.segs.get(f)?.iter().find_map(|s| match s.how {
+            How::Hole { dir, edge, .. } if s.t1 == lands => Some(if dir == (0.0, 0.0) { s.t0 } else { edge }),
+            _ => None,
+        })
+    }
+
+    /// The picture's time at the music's time `t` ([`super::camera::picture_time`], from the match).
+    pub(super) fn picture_time(&self, t: f64) -> f64 {
+        let s = self.stop;
+        t - (self.stops.iter())
+            .map(|h| (t - h).min(2.0 * s - (t - h)).clamp(0.0, s))
+            .sum::<f64>()
     }
 
     /// When a viewer sees the K.O. of `m`: as the last dive of its turn lands in the hands, never before the record has it.
@@ -1328,7 +1350,7 @@ pub(super) mod tests {
                         let d = dmath::hypot(ax - bx, ay - by) / (ar + br);
                         least = least.min(d);
                         assert!(
-                            d > 0.75,
+                            d >= 1.0,
                             "match {i} at {t:.2}: {} over {} ({d:.2} of touching)",
                             o.who,
                             h.who

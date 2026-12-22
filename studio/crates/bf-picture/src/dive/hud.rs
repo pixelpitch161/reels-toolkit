@@ -552,7 +552,14 @@ impl TopBar {
                     _ if crowded(&sides) => (TOKEN_X, TOKEN_STEP4),
                     _ => (TOKEN_X, TOKEN_STEP),
                 };
-                for (i, f) in (0..nf).filter(|&f| sides[f] == side).enumerate() {
+                let own: Vec<usize> = (0..nf).filter(|&f| sides[f] == side).collect();
+                for (i, &f) in own.iter().enumerate() {
+                    // (a right-hand pair stands as its name over it reads)
+                    let i = if m.kind == MatchKind::Pairs && side == 1 {
+                        own.len() - 1 - i
+                    } else {
+                        i
+                    };
                     let x = first + step * i as f64;
                     xs[f] = if side == 0 { x } else { W as f64 - x };
                 }
@@ -1906,6 +1913,25 @@ mod tests {
             }
         }
         assert!(seen > 10);
+    }
+
+    /// Review R6: a right-hand pair's tokens stand in the order its name over them has.
+    #[test]
+    fn a_pair_stands_as_its_name_reads() {
+        let mut seen = 0;
+        for m in matches().iter().filter(|m| m.kind == MatchKind::Pairs) {
+            let bar = bar_of(m, &names(m));
+            for side in 0..2 {
+                let own: Vec<usize> = (0..m.fighters.len()).filter(|&f| bar.sides[f] == side).collect();
+                assert!(
+                    own.windows(2).all(|w| bar.xs[w[0]] < bar.xs[w[1]]),
+                    "side {side}: {:?}",
+                    bar.xs
+                );
+                seen += 1;
+            }
+        }
+        assert!(seen > 0);
     }
 
     /// The bar is gone from before the K.O.'s letters well before they are read, and stands whole until then.

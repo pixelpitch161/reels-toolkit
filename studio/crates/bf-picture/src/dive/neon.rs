@@ -242,16 +242,16 @@ pub(super) fn sheen(
 }
 
 /// A glowing star of outer radius `r`.
-pub(super) fn star(s: &mut dyn Surface, c: (f64, f64), r: f64, rot: f64, col: V3, glow: f64) {
-    halo(s, c, 0.45 * r, 1.5 * r, col, glow);
-    runs::poly(s, &px::star_points(c, r + 2.2, 0.5 * r + 2.0, 5, rot), INK, 1.0);
-    runs::poly(s, &px::star_points(c, r, 0.46 * r, 5, rot), col, 1.0);
+pub(super) fn star(s: &mut dyn Surface, c: (f64, f64), r: f64, rot: f64, col: V3, glow: f64, a: f64) {
+    halo(s, c, 0.45 * r, 1.5 * r, col, glow * a);
+    runs::poly(s, &px::star_points(c, r + 2.2, 0.5 * r + 2.0, 5, rot), INK, a);
+    runs::poly(s, &px::star_points(c, r, 0.46 * r, 5, rot), col, a);
     let up = (c.0 - 0.06 * r, c.1 - 0.1 * r);
     runs::poly(
         s,
         &px::star_points(up, 0.62 * r, 0.3 * r, 5, rot),
         mix(col, WHITE, 0.6),
-        1.0,
+        a,
     );
 }
 

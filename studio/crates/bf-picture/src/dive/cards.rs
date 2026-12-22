@@ -34,8 +34,8 @@ use super::fighters::{Fighters, seg};
 use super::fx::lerp;
 use super::geo::{Geo, Stands, on_screen};
 use super::hud::{
-    Align, GOLD, INK, PLATE, Paint, READS, TOKEN_RING, VS_GOLD, WHITE, bump, cut_to, ease, ease_out, note, screen,
-    side_name, write,
+    Align, GOLD, INK, PIECES_GONE, PLATE, Paint, READS, TOKEN_RING, VS_GOLD, WHITE, bump, cut_to, ease, ease_out, note,
+    screen, side_name, write,
 };
 use super::neon::{Plate, Sign, banded, contrast, halo, legible, mask_glow, star, tube};
 use super::pen::{Pen, mix};
@@ -385,16 +385,18 @@ impl Cards {
     /// all of the wall the safe zone has, for the bar breaks and goes.
     fn wall_at(&self, view: &View, named: bool, lean: (f64, f64)) -> Option<WallWords> {
         let text = if named { self.win_name.as_str() } else { "K.O." };
-        let most = if named { 7.0 } else { 10.0 };
+        let most = if named { NAME_MOST } else { 10.0 };
         // (`wall_words` takes it for the whole-stage view)
         let steady = (self.cells[usize::from(named)] + 0.01) * self.geo.whole().2 / view.zoom();
-        wall_words(&self.geo, view, 0.0, text, steady.min(most), lean)
+        // (the name has all of the height there is)
+        let tall = if named { 1.0 } else { 0.9 };
+        wall_words(&self.geo, view, 0.0, text, steady.min(most), tall, lean)
     }
 
     /// When the winners' name takes K.O.'s place on the wall: as the camera has closed in on them, K.O. read by then.
-    fn t_named(&self) -> f64 {
+    pub(super) fn t_named(&self) -> f64 {
         self.t_ko
-            .map_or(self.t_close, |k| self.t_close.max(k + KO_READ))
+            .map_or(self.t_close, |k| self.t_close.max(k + PIECES_GONE + KO_READ))
             .min(self.last)
     }
 
@@ -416,9 +418,9 @@ impl Cards {
                 .map(|i| from + 0.05 * f64::from(i))
                 .take_while(|&t| t < to)
                 .map(|t| {
-                    let view = self.geo.view(cam_at(keys, t), (0.0, 0.0));
+                    let (view, tp) = (self.geo.view(cam_at(keys, t), (0.0, 0.0)), fighters.picture_time(t));
                     let balls: Vec<_> = (0..self.sides.len())
-                        .filter_map(|f| fighters.drawn3(f, t).map(|(at, r)| on_screen(&view, at, r)))
+                        .filter_map(|f| fighters.drawn3(f, tp).map(|(at, r)| on_screen(&view, at, r)))
                         .collect();
                     (view, balls)
                 })
@@ -645,7 +647,8 @@ impl Cards {
                     (9.5 + 1.2 * beat) * (1.0 + (STAR_DROP.1 - 1.0) * far * 0.6),
                     -0.3 + 2.4 * far,
                     VS_GOLD,
-                    (0.5 + 0.4 * beat) * a,
+                    0.5 + 0.4 * beat,
+                    a,
                 );
                 glint(img, at, seg(t, stars + STAR_DROP.0, stars + STAR_DROP.0 + 0.4), a);
             }
@@ -1228,14 +1231,23 @@ impl Cards {
             return;
         }
         let covers = self.photo_place(keys, fighters);
-        if covers > 0.0 {
-            // no room under the name: the wall's words go up to its top
-            let was = (self.lean[1], self.photo);
-            self.lean[1].1 = -1.0;
-            if self.photo_place(keys, fighters) >= covers {
-                (self.lean[1], self.photo) = was;
-            }
+        if covers <= 0.0 {
+            return;
         }
+        // no room under the name: the wall's words go up to its top, and get smaller where that is not enough
+        let mut best = (covers, self.lean[1], self.cells[1], self.photo);
+        self.lean[1].1 = -1.0;
+        loop {
+            let covers = self.photo_place(keys, fighters);
+            if covers < best.0 {
+                best = (covers, self.lean[1], self.cells[1], self.photo);
+            }
+            if covers <= 0.0 || self.cells[1] <= 3.0 || self.cells[1].is_infinite() {
+                break;
+            }
+            self.cells[1] -= 1.0;
+        }
+        (_, self.lean[1], self.cells[1], self.photo) = best;
     }
 
     /// Puts the team photo where [`Cards::plan_photo`] says, under the winners' name as it stands: how much of the winners it
@@ -1318,8 +1330,11 @@ impl Cards {
 
 /// How long the wall flashes white at the K.O.: at most two frames, at 60 a second as at 30.
 const FLASH: f64 = 0.033;
-/// K.O. stands on the wall at least this long before the winners' name takes its place, however soon the camera closes in.
-const KO_READ: f64 = 1.0;
+/// K.O. stands on the wall whole, the last piece of the top bar before it gone, at least this long before the winners' name
+/// takes its place, however soon the camera closes in.
+pub(super) const KO_READ: f64 = 1.0;
+/// The biggest cells of the winners' name, pixels of the whole-stage view.
+const NAME_MOST: f64 = 7.0;
 /// Where on the LED wall its words may stand, most liked first ([`wall_words`]).
 const LEANS: [(f64, f64); 10] = [
     (0.0, 0.0),

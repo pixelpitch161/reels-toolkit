@@ -46,7 +46,10 @@ pub(super) fn draw(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f64) {
         // (one that stands fast under its guard has the glass's own star beside it)
         let size = share(s.hits.len()) * if h.len == 0 { 0.8 } else { 1.0 };
         contact(fx, scene, h, blow(scene, p, s, h), col, age, size);
-        skid(fx, scene, h, col, age, t);
+        // (a thrown one is in the air over the boards)
+        if s.thrown != Some(h.who) {
+            skid(fx, scene, h, col, age, t);
+        }
         if h.wall {
             bonk(fx, scene, h, age - h.slide);
         }
