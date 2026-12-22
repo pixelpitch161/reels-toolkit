@@ -732,11 +732,12 @@ static BASS_OBOE: Idiom = Idiom {
         on(Way::Slur, Joined),
         on(Way::Swell, LongBacking),
         on(Way::Tongue(SoftTongue), Fits::Backing),
+        // (its long tune notes start softly too, while the fight is still quiet)
+        only(Way::Tongue(SoftTongue), LongTune),
         only(Way::Tongue(Breath), LongBacking),
         on(Way::Stop, Short),
     ],
     middle: &[
-        on(Way::Vibrato(12.0), LongTune),
         on(Way::Tongue(BackTongue), Run),
         on(Way::Scoop(-100.0), Peak),
         on(Way::Fall(-200.0), PhraseEnd),
@@ -767,6 +768,10 @@ static BASS_OBOE: Idiom = Idiom {
         KEY_CLICK,
         AIR_TONE,
         OVERBLOWN,
+        (
+            "Vibrato",
+            "every held note has the player's own already, slow and late; the one a sheet asks for is faster and sooner",
+        ),
         (
             "Growl",
             "special moves only: a growl chokes a double reed; its roughness is the flutter (its squawk is a move's)",
