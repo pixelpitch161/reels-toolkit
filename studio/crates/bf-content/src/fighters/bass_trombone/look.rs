@@ -191,10 +191,11 @@ impl Look for BassTromboneLook {
         }
         self.end = Some(End::of(p, k));
         // the hand was the last hit: the giant stays until the victory's takes over
-        if let (Some(r), Some(end)) = (self.laughs.last_mut(), &mut self.end) {
-            if p.win == k && r.slammed().is_some_and(|s| s.0 >= p.t_ko - 0.05) {
-                r.stay = end.stays();
-            }
+        if let (Some(r), Some(end)) = (self.laughs.last_mut(), &mut self.end)
+            && p.win == k
+            && r.slammed().is_some_and(|s| s.0 >= p.t_ko - 0.05)
+        {
+            r.stay = end.stays();
         }
         for r in &mut self.rows {
             r.slide(p, k);
@@ -424,10 +425,10 @@ impl Look for BassTromboneLook {
             }
         }
         for r in self.wreaths.iter().filter(|r| r.shows(t)) {
-            if let Some((b, _, y)) = r.block(t, self.foe_at(p, t), LIT, end) {
-                if y < 1.2 {
-                    all(b);
-                }
+            if let Some((b, _, y)) = r.block(t, self.foe_at(p, t), LIT, end)
+                && y < 1.2
+            {
+                all(b);
             }
         }
         out
@@ -531,10 +532,11 @@ impl Look for BassTromboneLook {
             }
         }
         for (i, r) in self.wreaths.iter().enumerate() {
-            if r.shows(f.t) && !r.on_front_post(f.t) {
-                if let Some((_, at, y)) = r.block(f.t, self.foe_at(p, f.t), LIT, end) {
-                    out.push((r.depth(f.cam, at, y), Box::new(Item::Wreath(i))));
-                }
+            if r.shows(f.t)
+                && !r.on_front_post(f.t)
+                && let Some((_, at, y)) = r.block(f.t, self.foe_at(p, f.t), LIT, end)
+            {
+                out.push((r.depth(f.cam, at, y), Box::new(Item::Wreath(i))));
             }
         }
         out
@@ -574,7 +576,7 @@ impl Look for BassTromboneLook {
         if let Some(cut) = block.cut(f.cam) {
             match payload.downcast_ref::<Item>() {
                 Some(Item::Arm(g)) if g.presses => cut.onto_frame(fr),
-                _ => cut.into_frame(fr),
+                _ => cut.paint_frame(fr),
             }
         }
     }
@@ -582,10 +584,10 @@ impl Look for BassTromboneLook {
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, depth: &mut Img<f32>) {
         // a wreath on the near corner's post hangs in front of it
         for r in self.wreaths.iter().filter(|r| r.on_front_post(f.t)) {
-            if let Some((b, _, _)) = r.block(f.t, self.foe_at(p, f.t), self.foe(p), self.t_end(p)) {
-                if let Some(cut) = b.cut(f.cam) {
-                    cut.over(arr, depth);
-                }
+            if let Some((b, _, _)) = r.block(f.t, self.foe_at(p, f.t), self.foe(p), self.t_end(p))
+                && let Some(cut) = b.cut(f.cam)
+            {
+                cut.over(arr, depth);
             }
         }
         // the banner makes way for the K.O.: if the hand was the last hit, the move says its name itself

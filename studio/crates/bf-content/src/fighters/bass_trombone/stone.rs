@@ -592,7 +592,7 @@ impl Cut {
     }
 
     /// Lays it into the frame where nothing nearer stands.
-    pub fn into_frame(&self, fr: &mut Frame) {
+    pub fn paint_frame(&self, fr: &mut Frame) {
         self.each(|x, y, c, z| {
             if z <= fr.dep.px(x, y)[0] + 0.004 {
                 let d = fr.pil.px_mut(x, y);

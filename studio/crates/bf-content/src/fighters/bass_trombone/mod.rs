@@ -27,6 +27,7 @@ pub mod sound;
 mod stone;
 #[allow(dead_code)]
 #[path = "../horn/vfx.rs"]
+#[allow(clippy::duplicate_mod)]
 mod vfx;
 pub mod voice;
 mod words;

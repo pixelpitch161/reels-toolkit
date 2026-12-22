@@ -378,7 +378,7 @@ impl Row {
         }
         let lean = self.lean(&s, t);
         let mut out = Vec::new();
-        for i in 0..s.n {
+        for (i, &lean) in lean.iter().enumerate().take(s.n) {
             let big = i + 1 == s.n;
             let (h, w) = (tall(i, s.n, s.h), self.wide(&s, i));
             let up = spring(part(self.up_at(&s, i), self.up_at(&s, i) + SHOOT, t));
@@ -387,10 +387,10 @@ impl Row {
             }
             let (at, way) = self.place(&s, i);
             let way = match self.fall {
-                Some(f) if big => swing(s.way, f.way, ss(0.05, 0.9, lean[i] / (0.5 * PI))),
+                Some(f) if big => swing(s.way, f.way, ss(0.05, 0.9, lean / (0.5 * PI))),
                 _ => way,
             };
-            let flat = part(0.0, 0.5 * PI, lean[i]);
+            let flat = part(0.0, 0.5 * PI, lean);
             let th = thick(big, s.h);
             // shut into the grave as it lands; a miss lies flush
             let missed = self.fall.is_some_and(|f| f.how == 0);
@@ -404,9 +404,9 @@ impl Row {
                 _ => f64::MAX,
             };
             let gone = part(go.min(t_end), go.min(t_end) + SINK, t);
-            let y = -(1.0 - up) * (h + 0.1) - into - gone * gone * (h.min(1.5) * dmath::cos(lean[i]).max(0.28) + 0.2);
+            let y = -(1.0 - up) * (h + 0.1) - into - gone * gone * (h.min(1.5) * dmath::cos(lean).max(0.28) + 0.2);
             out.push(Stone {
-                pose: Pose::upright(at, y, way).tipped(lean[i]),
+                pose: Pose::upright(at, y, way).tipped(lean),
                 w,
                 h,
                 th,
@@ -518,7 +518,7 @@ impl Grave {
             (a.max(0.0) * a.max(0.0) + b.max(0.0) * b.max(0.0)).sqrt() + a.max(b).min(0.0) - 0.16
         };
         let run = c.t * 1.6;
-        for j in 0..c.sxp.len() {
+        for (j, px) in col.iter_mut().enumerate() {
             let q = [c.sxp[j] - at[0], c.szp[j] - at[1]];
             if q[0].abs() > reach || q[1].abs() > reach {
                 continue;
@@ -527,7 +527,7 @@ impl Grave {
             if d > 0.3 {
                 continue;
             }
-            let v = &mut col[j];
+            let v = px;
             if d < 0.0 {
                 if sunk > 0.0 {
                     // the hole: its far wall, then its floor
@@ -619,7 +619,7 @@ pub fn cracks(col: &mut [V3], c: &CanvasCtx<'_>, at: W2, sdf: &dyn Fn(W2) -> f64
         return;
     }
     const N: usize = 7;
-    for j in 0..c.sxp.len() {
+    for (j, px) in col.iter_mut().enumerate() {
         let q = [c.sxp[j] - at[0], c.szp[j] - at[1]];
         if q[0].abs() > 2.6 || q[1].abs() > 2.6 {
             continue;
@@ -643,7 +643,7 @@ pub fn cracks(col: &mut [V3], c: &CanvasCtx<'_>, at: W2, sdf: &dyn Fn(W2) -> f64
             }
             let wide = 0.04 * (1.0 - d / long);
             if d < long && (e * len(q)).abs() < wide.max(0.012) {
-                col[j] = mix(col[j], INK, a);
+                *px = mix(*px, INK, a);
             }
         }
     }

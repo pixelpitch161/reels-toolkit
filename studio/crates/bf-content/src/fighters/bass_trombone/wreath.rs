@@ -321,7 +321,7 @@ impl Run {
                 let u = part(0.0, 1.4, since);
                 l.y = 1.3 - 0.75 * (1.0 - (1.0 - u) * (1.0 - u));
                 l.lean = 0.42 - 0.1 * u + 0.16 * (1.0 - u) * dmath::sin(9.0 * since);
-                l.to = l.to + 7.0 * (1.0 - (1.0 - u) * (1.0 - u));
+                l.to += 7.0 * (1.0 - (1.0 - u) * (1.0 - u));
                 l.spin = spin - 4.0 * (1.0 - (1.0 - u) * (1.0 - u));
             }
             1 => {
@@ -370,7 +370,7 @@ impl Run {
         let locked = self.ring.is_some_and(|r| t >= r.0);
         let k = part(self.t0, self.t0 + 0.15, t) * (1.0 - part(to - 0.05, to, t));
         let wide = LEAF * (1.35 - 0.35 * near);
-        for j in 0..c.sxp.len() {
+        for (j, px) in col.iter_mut().enumerate() {
             let q = [c.sxp[j] - at[0], c.szp[j] - at[1]];
             let r = (q[0] * q[0] + q[1] * q[1]).sqrt();
             let d = (r - RING).abs() - wide;
@@ -379,7 +379,7 @@ impl Run {
             }
             if d < 0.0 {
                 let dark = (0.35 + 0.4 * near) * (1.0 - part(-0.1, 0.0, d) * 0.6);
-                col[j] = mix(col[j], INK, dark * k);
+                *px = mix(*px, INK, dark * k);
             }
             // scalloped with leaves; the edge in the enemy's colour once it has locked
             let line = if d.abs() < LINE { 1.0 } else { 0.0 };
@@ -389,7 +389,7 @@ impl Run {
             } else {
                 0.45 + 0.35 * dmath::cos(13.0 * ang - 9.0 * t).signum()
             };
-            col[j] = mix(col[j], foe, line * dash * k);
+            *px = mix(*px, foe, line * dash * k);
         }
     }
 

@@ -252,7 +252,7 @@ impl Run {
             let e = (a / w).round() * w;
             q[0] * dmath::cos(e) + q[1] * dmath::sin(e) - r
         };
-        for j in 0..c.sxp.len() {
+        for (j, px) in col.iter_mut().enumerate() {
             let q = [c.sxp[j] - at[0], c.szp[j] - at[1]];
             if q[0].abs() > 1.9 || q[1].abs() > 1.9 {
                 continue;
@@ -269,12 +269,12 @@ impl Run {
                 } else {
                     mix(stone::DARK, INK, (0.2 + 3.0 * deep).min(0.8))
                 };
-                col[j] = mix(col[j], inside, 0.92 * k);
+                *px = mix(*px, inside, 0.92 * k);
             }
             if d.abs() < LINE {
-                col[j] = mix(col[j], foe, k);
+                *px = mix(*px, foe, k);
             } else if d.abs() < LINE + EDGE {
-                col[j] = mix(col[j], INK, 0.7 * k);
+                *px = mix(*px, INK, 0.7 * k);
             }
         }
         // the floor breaks where it comes down

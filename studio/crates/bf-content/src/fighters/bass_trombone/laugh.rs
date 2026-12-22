@@ -554,7 +554,7 @@ impl Run {
         let n = (d[0] * d[0] + d[1] * d[1]).sqrt().max(1e-6);
         let (fy, fx) = ([d[0] / n, d[1] / n], [d[1] / n, -d[0] / n]);
         let grow = if down { 1.0 } else { 1.25 - 0.25 * part(NOD, SLAM, b) };
-        for j in 0..c.sxp.len() {
+        for (j, px) in col.iter_mut().enumerate() {
             let q = scene::to_world(c.sxp[j] - at[0], c.szp[j] - at[1], 0.0);
             let (x, y) = (
                 (q[0] * fx[0] + q[2] * fx[1]) / (BIG * grow),
@@ -575,12 +575,12 @@ impl Run {
                 } else {
                     0.35 + 0.35 * part(ROW2_END, SLAM, b)
                 };
-                col[j] = mix(col[j], INK, dark * k);
+                *px = mix(*px, INK, dark * k);
             }
             // its edge: dashes that hunt, a whole line once it is set
             let dash = locked || dmath::cos(9.0 * (x + y) - 8.0 * b) > 0.0;
             if d.abs() < LINE && dash {
-                col[j] = mix(col[j], if down { mix(foe, INK, 0.35) } else { foe }, k);
+                *px = mix(*px, if down { mix(foe, INK, 0.35) } else { foe }, k);
             }
         }
     }
