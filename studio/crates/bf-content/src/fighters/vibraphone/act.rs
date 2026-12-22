@@ -220,6 +220,12 @@ pub(super) trait Act: Send + Sync {
     /// its teeth.
     fn top(&self, s: &Scene<'_>, arr: &mut Img<f32>) {}
 
+    /// How many seconds it goes on after the K.O.'s freeze, to clear away what it has in the ring (0: it is gone at once).
+    /// The fight tells it nothing any more then; its clock ([`Scene::t`]) stands still while the picture is frozen.
+    fn lasts(&self) -> f64 {
+        0.0
+    }
+
     /// Whether ball `own`'s number is not to be read now.
     fn hides_hp(&self, t: f64, own: bool) -> bool {
         false

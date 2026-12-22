@@ -9,10 +9,10 @@ use bf_picture::scene::{R_BALL as R, canvas_albedo};
 
 use super::super::act::Scene;
 use super::super::draw::{
-    BLUSH, CREAM, INK, P2, Put, W2, deep, dust_ring, fill, lerp, lerp_p, line, mix, oval, pop, put, px, shadow, sprite,
-    ss, star, tufts, word,
+    BLUSH, CREAM, INK, P2, Put, RING, W2, arc, deep, dust_ring, fill, lerp, lerp_p, line, mix, oval, pop, put, px,
+    shadow, spring, sprite, ss, star, tufts, word,
 };
-use super::flock::{RING, arc, behind, on_rope, spring, wool};
+use super::flock::{behind, on_rope, wool};
 use super::run::{DOWN, Hang, OVER, RIGHT, Run, add};
 
 /// The lamp's patch on the floor under it, half its width and half its depth (ring units: 108 by 56 pixels).

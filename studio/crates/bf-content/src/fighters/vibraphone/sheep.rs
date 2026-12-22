@@ -17,9 +17,8 @@ use bf_picture::ring::PictureCtx;
 use bf_picture::scene::{R_BALL as R, to_world};
 
 use super::act::{Act, Ball, Pose, Poses, Scene};
-use super::draw::{P2, W2, cap, deep, lerp, lerp_p, mallet, px, ss};
-use super::hands::{HEAD, Hands, Hat, Mallet, STICK, THICK, slipper};
-use flock::{RING, arc, spring};
+use super::draw::{P2, RING, W2, arc, cap, deep, lerp, lerp_p, mallet, px, spring, ss};
+use super::hands::{HEAD, Hands, Hat, Mallet, STICK, THICK, foot_at, hung};
 use run::{Fate, Run};
 
 /// Where its yarn balls lie (`bf-sim`: `brain/vibraphone.rs`, `YARN`).
@@ -120,7 +119,9 @@ impl Sheep {
         let on_mallet = || {
             let p = self.poses.at(if t < c.on { c.thrown } else { t });
             match (p.cap, Hands::stroll(s).rest) {
-                (0, Some(m)) => (m.head.0, m.head.1 - 2.0),
+                (0, Some(m)) => hung(&m, false, 0.0).at,
+                // (the K.O. leaves the last word where it was)
+                (_, Some(m)) if s.f.t >= s.p.t_hs => hung(&m, false, 0.0).at,
                 _ => px(s.cam(), p.cap_at, p.cap_h),
             }
         };
@@ -134,7 +135,7 @@ impl Sheep {
             let to = (rope.0 + 8.0 * Run::way(r.jumps[c.by].c), rope.1 - 16.0);
             return Some((
                 arc(on_mallet(), to, 38.0, u),
-                lerp(0.8, 0.65, u),
+                lerp(1.0, 0.65, u),
                 left,
                 TAU * u * if to.0 < s.me_px().0 { -1.0 } else { 1.0 },
                 true,
@@ -166,7 +167,9 @@ impl Sheep {
         let u = (t - c.off) / (0.6 * b);
         (u < 1.0).then(|| {
             let p = top(px(s.cam(), s.was(1 - s.k, c.off), R));
-            (arc(p, on_mallet(), 34.0, u), lerp(1.0, 0.8, u), left, -TAU * u, true)
+            // (nobody there to come back to: it is gone by then)
+            let k = if s.f.fs[s.k].vis { 1.0 } else { 1.0 - u * u };
+            (arc(p, on_mallet(), 34.0, u), k, left, -TAU * u, true)
         })
     }
 
@@ -187,11 +190,10 @@ impl Act for Sheep {
         self.poses.read(e);
         match e.kind.as_str() {
             "vb_yarn" => {
-                let i = e.i(3).max(1) as usize - 1;
-                self.yarn.truncate(i);
-                if let Some(&at) = YARN.get(i) {
-                    self.yarn.push(at);
-                }
+                // (they go round the four places, over the whole fight)
+                let at = YARN[(e.i(3) - 1).rem_euclid(4) as usize];
+                self.yarn.retain(|q| *q != at);
+                self.yarn.push(at);
             }
             "vs_start" => {
                 let yarn = std::mem::take(&mut self.yarn);
@@ -291,8 +293,7 @@ impl Act for Sheep {
             return out;
         };
         let id = |l: u32| 100 * i as u32 + l;
-        let fight = s.t < s.p.t_ko;
-        let foe = fight && s.f.fs[1 - s.k].vis;
+        let foe = s.f.fs[1 - s.k].vis;
         let deep_foe = Self::foe_depth(s);
         out.push((f64::MAX, id(BELOW)));
         out.push((deep(s.cam(), run::rope_at(-0.1), 0.0) + 0.5, id(QUEUE)));
@@ -303,7 +304,7 @@ impl Act for Sheep {
         if foe {
             out.push((deep_foe - 0.03, id(ON_FOE)));
         }
-        if fight && s.f.fs[s.k].vis && Self::stands(s) {
+        if s.f.fs[s.k].vis && Self::stands(s) {
             out.push((Self::me_depth(s) - 0.015, id(FEET)));
         }
         for n in 0..r.jumps.len() {
@@ -340,11 +341,9 @@ impl Act for Sheep {
                 }
             }
             FEET => {
-                let c = s.me_px();
-                let y = c.1 + s.ball_r(s.me) + 9.5;
-                let way = if s.foe_px().0 >= c.0 { 1.0 } else { -1.0 };
-                for x in [-9.0, 9.0] {
-                    slipper(arr, (c.0 + x + 2.0 * way, y), way);
+                let way = if s.foe_px().0 >= s.me_px().0 { 1.0 } else { -1.0 };
+                for x in [-12.0, 12.0] {
+                    foot_at(s, arr, (x + way, 0.0), way);
                 }
             }
             n => r.draw_flying(s, arr, n.saturating_sub(SHORN) as usize),
@@ -390,9 +389,7 @@ impl Act for Sheep {
         let Some((_, r)) = self.now(s.t) else {
             return;
         };
-        let fight = s.t < s.p.t_ko;
-        if fight
-            && s.f.fs[1 - s.k].vis
+        if s.f.fs[1 - s.k].vis
             && let Some((c, k, left, th, false)) = self.cap_at(s, r)
         {
             cap(arr, c, k, left, th, 1.0);
@@ -400,7 +397,7 @@ impl Act for Sheep {
         if let Some(w) = r.beast(s, Self::foe_depth(s)).filter(|w| w.top) {
             r.draw_beast(s, arr, &w);
         }
-        if fight && s.f.fs[s.k].vis {
+        if s.f.fs[s.k].vis {
             if let Some((head, true)) = Self::club(s, r) {
                 let c = s.me_px();
                 let d = dmath::hypot(head.0 - c.0, head.1 - c.1).max(1.0);
@@ -410,6 +407,11 @@ impl Act for Sheep {
             }
             r.draw_heart(s, arr);
         }
+    }
+
+    /// The K.O. breaks a run off as anything else does: everybody goes home.
+    fn lasts(&self) -> f64 {
+        1.6
     }
 
     fn shake(&self, e: &Event) -> Option<f64> {

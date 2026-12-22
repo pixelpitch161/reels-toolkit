@@ -43,6 +43,9 @@ pub(super) const ROSE: [V3; 3] = [[232.0, 176.0, 186.0], [255.0, 222.0, 226.0], 
 /// A bar that sounds: its top and its front.
 pub(super) const LIT: [V3; 2] = [[255.0, 250.0, 240.0], [205.0, 140.0, 150.0]];
 
+/// A health ring's width round a ball.
+pub(super) const RING: f64 = 7.0;
+
 pub(super) fn mix(a: V3, b: V3, u: f64) -> V3 {
     std::array::from_fn(|c| a[c] + (b[c] - a[c]) * u)
 }
@@ -98,6 +101,20 @@ pub(super) fn ppu(cam: &Cam, q: W2, h: f64) -> f64 {
 /// How deep the ring-frame point `q` at height `h` lies, as the painter sorts.
 pub(super) fn deep(cam: &Cam, q: W2, h: f64) -> f64 {
     vfx::at(cam, q[0], q[1], h).z
+}
+
+/// A throw from `a` to `b`, `lift` pixels over the straight way at its middle.
+pub(super) fn arc(a: P2, b: P2, lift: f64, u: f64) -> P2 {
+    let p = lerp_p(a, b, u);
+    (p.0, p.1 - 4.0 * lift * u * (1.0 - u))
+}
+
+/// A spring let go at 0: 1 and swinging to nothing, `hz` times a second.
+pub(super) fn spring(age: f64, hz: f64, damp: f64) -> f64 {
+    if age < 0.0 {
+        return 0.0;
+    }
+    dmath::exp(-damp * age) * dmath::cos(TAU * hz * age)
 }
 
 // ------------------------------------------------------------------ pixels

@@ -9,8 +9,8 @@ use bf_picture::scene::{AP, R_BALL as R, ROPE_Y};
 
 use super::super::act::Scene;
 use super::super::draw::{
-    BLUSH, CREAM, INK, P2, Put, W2, WOOL_LINE, cap, dist, dust_ring, lerp, lerp_p, lerp2, line, mix, pop, px, rnd,
-    shadow, sprite, ss, tufts, word, yarn, zed,
+    BLUSH, CREAM, INK, P2, Put, RING, W2, WOOL_LINE, arc, cap, dist, dust_ring, lerp, lerp_p, lerp2, line, mix, pop,
+    px, rnd, shadow, spring, sprite, ss, tufts, word, yarn, zed,
 };
 use super::run::{Cap, Fate, Jump, RIGHT, Run, WITNESSES, add, rope_at};
 
@@ -19,28 +19,12 @@ const FAT: [&str; 3] = ["SHEEP_52", "SHEEP_62", "SHEEP_72"];
 /// Half as high as each is, and where its head's top is from its middle.
 const TALL: [f64; 3] = [19.0, 24.0, 29.0];
 const HEAD: [P2; 3] = [(16.0, -13.0), (21.0, -18.0), (26.0, -23.0)];
-/// A health ring's width round a ball.
-pub(super) const RING: f64 = 7.0;
 /// The seconds a sheep stands on a head.
 const STAND: f64 = 0.07;
 
 /// The rope's top at a place of [`rope_at`].
 pub(super) fn on_rope(cam: &Cam, c: f64) -> P2 {
     px(cam, rope_at(c), ROPE_Y[2] - 0.03)
-}
-
-/// A throw from `a` to `b`, `lift` pixels over the straight way at its middle.
-pub(super) fn arc(a: P2, b: P2, lift: f64, u: f64) -> P2 {
-    let p = lerp_p(a, b, u);
-    (p.0, p.1 - 4.0 * lift * u * (1.0 - u))
-}
-
-/// A spring let go at 0: 1 and swinging to nothing, `hz` times a second.
-pub(super) fn spring(age: f64, hz: f64, damp: f64) -> f64 {
-    if age < 0.0 {
-        return 0.0;
-    }
-    dmath::exp(-damp * age) * dmath::cos(TAU * hz * age)
 }
 
 /// Draws what is behind the ring: nothing of it shows below the canvas' back edges.

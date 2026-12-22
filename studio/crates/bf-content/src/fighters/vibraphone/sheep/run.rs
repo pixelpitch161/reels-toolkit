@@ -207,13 +207,17 @@ impl Run {
 
     /// Where the recording has fighter `kk`.
     fn was(p: &PictureCtx, kk: usize, t: f64) -> W2 {
-        p.run.p(p.sim_i(t.clamp(p.show.grid.t_fight, p.t_ko)), kk)
+        p.run.p(p.sim_i(t.max(p.show.grid.t_fight).min(p.t_ko)), kk)
     }
 
     pub(super) fn finish(&mut self, p: &PictureCtx, k: usize, poses: &Poses) {
         self.k = k;
         self.beat = p.show.grid.beat;
         let (b, o) = (self.beat, 1 - k);
+        // (the K.O. ends it too, a moment later: its freeze holds what was)
+        if self.end.is_none() && p.t_ko.is_finite() {
+            self.end = Some(p.t_ko + 1e-3);
+        }
         let end = self.end.unwrap_or(f64::MAX);
         // a sheep comes down where the enemy is by then
         for j in &mut self.jumps {

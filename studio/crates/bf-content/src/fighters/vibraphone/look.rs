@@ -16,6 +16,7 @@ use bf_picture::scene::{R_BALL as R, to_world};
 use bf_picture::ui::DrawLog;
 
 use super::act::{Act, Ball, Poses, Scene};
+use super::draw::ss;
 use super::dream::Dream;
 use super::finale;
 use super::hands::Hands;
@@ -45,13 +46,27 @@ pub struct VibraphoneLook {
 
 impl VibraphoneLook {
     /// Its four moves, in the order they lie on each other.
-    fn acts(&self) -> [&dyn Act; 4] {
+    fn all(&self) -> [&dyn Act; 4] {
         [&self.plate, &self.dream, &self.road, &self.sheep]
     }
 
-    /// Whether its moves are on at `t`: from the bell until a moment after the hit that ends it.
-    fn plays(p: &PictureCtx, t: f64) -> bool {
-        t >= p.show.grid.t_fight && t < p.t_hs
+    /// The moves that are on at `t`: from the bell until the hit that ends it, and then as long as each needs to clear away
+    /// what it has in the ring ([`Act::lasts`]).
+    fn acts(&self, p: &PictureCtx, t: f64) -> impl Iterator<Item = &dyn Act> {
+        self.numbered(p, t).map(|(_, a)| a)
+    }
+
+    fn numbered(&self, p: &PictureCtx, t: f64) -> impl Iterator<Item = (usize, &dyn Act)> {
+        let (from, hs) = (p.show.grid.t_fight, p.t_hs);
+        self.all()
+            .into_iter()
+            .enumerate()
+            .filter(move |(_, a)| t >= from && t < hs + a.lasts())
+    }
+
+    /// The clock of its moves: it stands still while the picture is frozen on the K.O.
+    fn clock(p: &PictureCtx, t: f64) -> f64 {
+        p.fx_clock(t)
     }
 
     fn scene<'a>(&self, p: &'a PictureCtx, f: &'a FrameCtx<'a>) -> Scene<'a> {
@@ -60,7 +75,7 @@ impl VibraphoneLook {
             p,
             f,
             k: self.k,
-            t: f.t,
+            t: Self::clock(p, f.t),
             beat: p.show.grid.beat,
             me: me.p,
             foe: foe.p,
@@ -74,7 +89,7 @@ impl VibraphoneLook {
     fn ball_at(&self, p: &PictureCtx, kk: usize, t: f64) -> Ball {
         let own = kk == self.k;
         let pose = self.poses.at(t);
-        self.acts()
+        self.all()
             .iter()
             .find_map(|a| a.ball(p, t, own, &pose))
             .unwrap_or_else(|| Ball::up(if own { pose.me_z } else { pose.foe_z }))
@@ -122,10 +137,20 @@ impl Look for VibraphoneLook {
     }
 
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
-        if phase != Phase::Fight || t >= p.t_ko {
+        if phase == Phase::Tail && kk == p.win && t < p.t_hs + 0.5 {
+            // whoever won was in the air: it comes down, it does not drop out of the picture
+            let b = self.ball_at(p, kk, p.t_ko);
+            let left = 1.0 - ss(p.t_hs, p.t_hs + 0.5, t);
+            st.lift = st.lift.max(b.lift * left);
+            st.sx = Some(1.0 + (b.sx - 1.0) * left);
+            st.sy = Some(1.0 + (b.sy - 1.0) * left);
             return;
         }
-        let b = self.ball_at(p, kk, t);
+        if phase != Phase::Fight {
+            return;
+        }
+        // (the K.O.'s freeze holds the last moment)
+        let b = self.ball_at(p, kk, t.min(p.t_ko));
         if b.hidden {
             st.vis = false;
             return;
@@ -134,8 +159,10 @@ impl Look for VibraphoneLook {
             return;
         }
         st.lift = st.lift.max(b.lift);
-        st.sx = Some(b.sx);
-        st.sy = Some(b.sy);
+        if (b.sx, b.sy) != (1.0, 1.0) {
+            st.sx = Some(b.sx);
+            st.sy = Some(b.sy);
+        }
         st.scale *= b.scale;
         st.air_bias = st.air_bias.max(b.near);
         if kk == self.k && b.near > 0.0 {
@@ -145,17 +172,17 @@ impl Look for VibraphoneLook {
 
     /// Who flies turns over.
     fn ball(&self, p: &PictureCtx, kk: usize, _st: &BallState, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
-        if !Self::plays(p, t) || t >= p.t_ko {
+        if t < p.show.grid.t_fight || t >= p.t_hs {
             return (glass, roll);
         }
-        (glass, roll + self.ball_at(p, kk, t).turn)
+        (glass, roll + self.ball_at(p, kk, t.min(p.t_ko)).turn)
     }
 
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
         if e.who() != Some(self.k) {
             return None;
         }
-        self.acts().iter().find_map(|a| a.shake(e))
+        self.all().iter().find_map(|a| a.shake(e))
     }
 
     fn rope(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
@@ -165,46 +192,43 @@ impl Look for VibraphoneLook {
         if e.who() != Some(self.k) {
             return None;
         }
-        self.acts().iter().find_map(|a| a.rope(e))
+        self.all().iter().find_map(|a| a.rope(e))
     }
 
     fn rope_give(&self, p: &PictureCtx, s: usize, y: f64, t: f64, u: &[f64], disp: &mut [f64]) {
-        if Self::plays(p, t) {
-            for a in self.acts() {
-                a.rope_give(p, s, y, t, u, disp);
-            }
+        for a in self.acts(p, t) {
+            a.rope_give(p, s, y, Self::clock(p, t), u, disp);
         }
     }
 
     fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
-        Self::plays(p, t) && self.acts().iter().any(|a| a.hides_hp(t, kk == self.k))
+        self.acts(p, t).any(|a| a.hides_hp(Self::clock(p, t), kk == self.k))
     }
 
     fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
-        if Self::plays(p, c.t) {
-            for a in self.acts() {
-                a.paint(p, self.k, col, ic, c);
-            }
+        let now = CanvasCtx {
+            t: Self::clock(p, c.t),
+            ..*c
+        };
+        for a in self.acts(p, c.t) {
+            a.paint(p, self.k, col, ic, &now);
         }
     }
 
     fn canvas_hidden(&self, p: &PictureCtx, c: &CanvasCtx<'_>) -> bool {
-        Self::plays(p, c.t) && self.acts().iter().any(|a| a.hides_floor(c.t))
+        self.acts(p, c.t).any(|a| a.hides_floor(Self::clock(p, c.t)))
     }
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
         let mut items: Vec<(f64, Payload)> = Vec::new();
-        if !Self::plays(p, f.t) {
-            return items;
-        }
         let s = self.scene(p, f);
         // (the painter keeps the order of what lies equally deep)
-        for (i, a) in self.acts().iter().enumerate() {
+        for (i, a) in self.numbered(p, f.t) {
             for (d, layer) in a.layers(&s) {
                 items.push((d, Box::new(Item::Act(i, layer))));
             }
         }
-        if f.t < p.t_ko && f.fs[self.k].vis {
+        if f.fs[self.k].vis {
             let d = Self::depth(f.cam, &f.fs[self.k]);
             items.push((d + 0.02, Box::new(Item::Hands(false))));
             items.push((d - 0.02, Box::new(Item::Hands(true))));
@@ -219,10 +243,9 @@ impl Look for VibraphoneLook {
         let s = self.scene(p, f);
         let mut arr = fr.array();
         match *item {
-            Item::Act(i, layer) => self.acts()[i].draw(&s, layer, &mut arr),
+            Item::Act(i, layer) => self.all()[i].draw(&s, layer, &mut arr),
             Item::Hands(front) => self
-                .acts()
-                .iter()
+                .acts(p, f.t)
                 .find_map(|a| a.hands(&s))
                 .unwrap_or_else(|| Hands::stroll(&s))
                 .draw(&s, &mut arr, front),
@@ -237,10 +260,8 @@ impl Look for VibraphoneLook {
         }
         let draw = |arr: &mut Img<f32>| {
             let s = self.scene(p, f);
-            if Self::plays(p, f.t) {
-                for a in self.acts() {
-                    a.after(&s, arr, drawn);
-                }
+            for a in self.acts(p, f.t) {
+                a.after(&s, arr, drawn);
             }
             if p.t_ko.is_finite() && f.t >= p.t_hs {
                 finale::draw(&s, arr, drawn);
@@ -274,7 +295,8 @@ impl Look for VibraphoneLook {
         f: &FrameCtx<'_>,
         _drawn: &[DrawnBall],
     ) {
-        if !Self::plays(p, f.t) || !self.acts().iter().any(|a| a.tops(f.t)) {
+        let t = Self::clock(p, f.t);
+        if !self.acts(p, f.t).any(|a| a.tops(t)) {
             return;
         }
         let mut arr = Img::<f32>::new(img.w, img.h, img.c);
@@ -282,7 +304,7 @@ impl Look for VibraphoneLook {
             *a = f32::from(*b);
         }
         let s = self.scene(p, f);
-        for a in self.acts().iter().filter(|a| a.tops(f.t)) {
+        for a in self.acts(p, f.t).filter(|a| a.tops(t)) {
             a.top(&s, &mut arr);
         }
         for (a, b) in arr.data.iter().zip(&mut img.data) {
