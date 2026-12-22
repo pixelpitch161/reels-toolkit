@@ -10,11 +10,12 @@
 //! a pop, breaking where the ball stood and lying still to the end, under the cards) and the K.O.'s light, which is no
 //! flash. They pin relations between regions and colour families, never one PC's pixels.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bf_barfight::kit::{Form, KITS, Trick, kit};
 use bf_barfight::page::{BALL_R, CoverPiece, PAGE_H, PAGE_W, PieceKind};
+use bf_barfight::time::Clock;
 use bf_barfight::world::StatusKind;
 use bf_barfight::{Match, Play, Side, Status, Turn, flight};
 use bf_core::dmath;
@@ -22,17 +23,18 @@ use bf_core::fightfile::BarSettings;
 
 use super::balls::{self, FROST, SINK, drawn_r};
 use super::bites::{Bites, EMBER_S, ember};
-use super::camera::{WHOLE, Z_KO, to_page, to_screen};
+use super::camera::{CamKey, WHOLE, Z_KO, framed_plan, to_page, to_screen};
 use super::hud::number_foot;
 use super::lit::{BURN, Emitter, HB, World, lifted};
-use super::looks::{Pose, faces_its_way, light_glyph, light_posed};
+use super::looks::{Pose, light_posed};
 use super::relief::Relief;
 use super::shatter::{self, shatters};
 use super::shots::{self, HEAD_Z, fly, form_of, head_px, sparks, trick_of};
-use super::specials::{self, sights};
+use super::specials::{self, Fall, sights};
 use super::tests::{MATCHES, TEMPOS, art, luma, name, picture_of, play, play_with, turn_shots};
 use super::{
-    BarArt, BarPicture, Draw, Glyph, MOOD, MOOD_A, MOOD_B, Mood, cam_at, paper, picture_time, shot_look, shot_pos,
+    BarArt, BarPicture, Draw, Glyph, MOOD, MOOD_A, MOOD_B, Mood, ShotLook, cam_at, paper, picture_time, shot_look,
+    shot_pos,
 };
 use crate::boxlook::Ball;
 use crate::config::{H, W};
@@ -1106,9 +1108,9 @@ fn kit_balls_sit_where_the_page_puts_them() {
         let (p, view) = (picture_time(m, t), view.unwrap_or_else(|| pic.camera(t)));
         let lit = pic.lit(p, None, view);
         let d = Draw { pic, p, view };
-        let standing = balls::on_page(&d);
-        let glass = balls::glass(&d, &standing, &pic.kit_view(view));
-        for (b, g) in standing.iter().zip(&glass) {
+        let w = World::new(&d, None);
+        let glass = balls::glass(&w, &w.balls, &pic.kit_view(view));
+        for (b, g) in w.balls.iter().zip(&glass) {
             let (sx, sy) = to_screen(view, b.at.0, b.at.1);
             if !((0.0..W as f64).contains(&sx) && (0.0..H as f64).contains(&sy)) {
                 continue;
@@ -1130,7 +1132,7 @@ fn kit_balls_sit_where_the_page_puts_them() {
         }
         for shown in &lit.balls {
             assert!(
-                standing.iter().any(|b| b.ball == shown.ball),
+                w.balls.iter().any(|b| b.ball == shown.ball),
                 "{what}: {shown:?} is shown but does not stand on the page"
             );
         }
@@ -1624,19 +1626,7 @@ fn every_special_shows_in_light() {
             let shows = (0_u32..)
                 .map(|j| turn.t_aim + f64::from(j) * sixteenth)
                 .take_while(|&p| p < turn.t_end + m.clock.bar)
-                .any(|p| {
-                    let mut arr: Img<f32> = Img::new(W, H, 3);
-                    sights(
-                        &mut arr,
-                        &Draw {
-                            pic: &pic,
-                            p,
-                            view: WHOLE,
-                        },
-                        k,
-                    );
-                    lit_px(&arr) >= 20
-                });
+                .any(|p| lit_px(&sight_on(&pic, k, p, WHOLE, 0.0)) >= 20);
             turns += 1;
             if shows {
                 seen.insert(format!("{form:?}"));
@@ -1647,6 +1637,74 @@ fn every_special_shows_in_light() {
     }
     assert!(dark.is_empty(), "no light from {dark:?}");
     assert!(seen.len() >= 7, "{turns} turns, forms seen {seen:?}");
+}
+
+#[test]
+fn a_falling_shot_and_a_trap_give_light() {
+    // half an eighth before each hit of the sample's first every ball, and before the one of its first crash: over the
+    // spot the shot falls onto a head's light over the page, and round each of an every ball's a glow 1.4 times the
+    // size it is drawn at, as a shot's head has; a crash's has none (it would wash out a shot so big). The sample's
+    // first trap that caught a ball gives a light over that ball as it snaps shut, weaker halfway through the eighth it
+    // takes, gone after it
+    for form in [Form::EveryBall, Form::Crash] {
+        let (j, k) = first_special(form, |turn| turn.hits.iter().any(|h| h.t >= turn.t_one));
+        let pic = picture_in(j, MOOD);
+        let (m, turn) = (pic.record(), &pic.record().turns[k]);
+        let mut lands: Vec<f64> = turn.hits.iter().map(|h| h.t).filter(|&t| t >= turn.t_one).collect();
+        if form == Form::Crash {
+            lands = vec![turn.t_one];
+        }
+        for t in lands {
+            let d = Draw {
+                pic: &pic,
+                p: t - m.clock.bar / 16.0,
+                view: WHOLE,
+            };
+            let (w, falls, mut glows) = (World::new(&d, None), specials::falls(&d, k), Vec::new());
+            w.glows(&mut glows);
+            assert!(
+                !falls.is_empty(),
+                "{} turn {}: nothing falls before {t}",
+                name(m),
+                turn.n
+            );
+            for fall in falls {
+                let (c, size) = fall.seen(&d);
+                let head = (w.heads.iter()).any(|e| (e.at[0], e.at[1]) == fall.to && e.at[2] > HB && e.rgb[0] > 0.0);
+                let glow = (glows.iter()).any(|g| (g.x, g.y) == c && (g.r - 1.4 * size).abs() < 1e-9 && g.inten > 0.0);
+                assert!(
+                    head && glow == (form == Form::EveryBall),
+                    "{} turn {} before {t}: a light {head}, a glow {glow}",
+                    name(m),
+                    turn.n
+                );
+            }
+        }
+    }
+    let caught = |turn: &Turn| turn.status.iter().find(|st| st.what == StatusKind::Pending).cloned();
+    let (j, k) = first_special(Form::Trap, |turn| caught(turn).is_some());
+    let pic = picture_in(j, MOOD);
+    let (m, eighth) = (pic.record(), pic.record().clock.bar / 8.0);
+    let st = caught(&m.turns[k]).expect("a caught ball");
+    let over = [m.balls[st.ball].x, m.balls[st.ball].y, HB];
+    let snap = |u: f64| -> f64 {
+        let d = Draw {
+            pic: &pic,
+            p: st.t + u * eighth,
+            view: WHOLE,
+        };
+        let emitters = World::new(&d, None).emitters;
+        (emitters.iter().filter(|e| e.at == over && e.r == 50.0))
+            .map(|e| e.rgb.iter().sum::<f64>())
+            .sum()
+    };
+    let (shut, half, after) = (snap(0.0), snap(0.5), snap(1.0));
+    assert!(
+        shut > half && half > 0.0 && after == 0.0,
+        "{} turn {}: the snap's light {shut:.2}, then {half:.2}, then {after:.2}",
+        name(m),
+        m.turns[k].n
+    );
 }
 
 /// The sample's lights-out: its match and its turn.
@@ -1755,12 +1813,50 @@ fn lights_out_dims_without_a_flash() {
     );
 }
 
+/// The whole of a lights-out's turn, drawn: every frame of the fastest one from a beat before its aim to a beat after
+/// its dark has gone, at 60 fps, and every other one at 30; from each to the next the mean luma moves at most 8 levels.
+/// So nothing else the turn draws flashes either, between the moments `lights_out_dims_without_a_flash` draws. (The
+/// biggest step, 7.7 levels at 30 fps, is no light's: it is the camera at the aim, gliding out over the dark desk.)
+/// Ignored for its time: it draws some 230 whole frames, half a minute's work. Run it by hand after a change to what
+/// such a turn draws (`-- --ignored --nocapture` tells its numbers).
+#[test]
+#[ignore = "draws a whole turn, some 230 frames; the quick test draws its fastest moments"]
+fn a_whole_lights_out_never_flashes() {
+    let (m, k) = fast_lights_out();
+    let (turn, beat) = (&m.turns[k], m.clock.bar / 4.0);
+    let pic = picture_of(m.clone(), art(60));
+    let (from, to) = (turn.t_aim - beat, turn.t_one + 6.0 * beat);
+    let frames = 2 * (from * 30.0) as usize..=2 * (to * 30.0).ceil() as usize;
+    let means: Vec<(f64, f64)> = frames
+        .map(|f| f as f64 / 60.0)
+        .map(|t| (t, mean_luma(&pic.at(t).0)))
+        .collect();
+    let (dark, light) = (means.iter()).fold((f64::MAX, 0.0_f64), |(lo, hi), &(_, v)| (lo.min(v), hi.max(v)));
+    println!("the mean luma from {dark:.1} to {light:.1}");
+    for (fps, every) in [(60, 1), (30, 2)] {
+        let shown: Vec<(f64, f64)> = means.iter().copied().step_by(every).collect();
+        let (step, t) = (shown.windows(2))
+            .map(|w| ((w[1].1 - w[0].1).abs(), w[1].0))
+            .fold((0.0, 0.0), |worst, now| if now.0 > worst.0 { now } else { worst });
+        println!(
+            "{fps} fps: {} frames, a step of {step:.2} levels at the most, at {t:.3} s (the aim {:.3}, the one {:.3})",
+            shown.len(),
+            turn.t_aim,
+            turn.t_one
+        );
+        assert!(
+            step <= 8.0,
+            "{fps} fps: the mean luma moves {step:.1} levels at {t:.3} s"
+        );
+    }
+}
+
 /// The kit's glass ball `ball` at the picture time `p` (seen through the whole page), while it stands on the page.
 fn glass_of(pic: &BarPicture, p: f64, ball: usize) -> Option<Ball> {
     let d = Draw { pic, p, view: WHOLE };
-    let standing = balls::on_page(&d);
-    let glass = balls::glass(&d, &standing, &pic.kit_view(WHOLE));
-    (standing.iter().zip(glass)).find_map(|(b, g)| (b.ball == ball).then_some(g))
+    let w = World::new(&d, None);
+    let glass = balls::glass(&w, &w.balls, &pic.kit_view(WHOLE));
+    (w.balls.iter().zip(glass)).find_map(|(b, g)| (b.ball == ball).then_some(g))
 }
 
 #[test]
@@ -1976,7 +2072,8 @@ fn wearing(m: &Match, worn: &[(f64, usize, StatusKind)]) -> BarPicture {
 fn worn_on(pic: &BarPicture, p: f64, view: (f64, f64, f64), on: f32) -> Img<f32> {
     let d = Draw { pic, p, view };
     let mut arr = flat(on);
-    balls::states(&mut arr, &d, &balls::on_page(&d));
+    let w = World::new(&d, None);
+    balls::states(&mut arr, &w, &w.balls);
     arr
 }
 
@@ -1989,13 +2086,17 @@ fn what_a_ball_wears_reads_on_glass_and_paper() {
     // at z 0.66 on it, what it wears alone: round the ball, on paper, it has a dark edge (12 pixels or more from 1.02
     // to 1.9 drawn radii out 40 levels darker than the paper) and stands lit (12 or more 8 levels brighter); over the
     // ball it is seen through (within half the radius 0.6 or more of what lies under it still shows, from what is left
-    // there of the step from black to white), so the fighter reads. A weakened ball wears nothing: its glass shrinks
+    // there of the step from black to white), so the fighter reads. HP given back half a beat before is light alone, no
+    // dark edge: 200 pixels or more of its ring and its sharp 20 levels brighter than the paper. A weakened ball wears
+    // nothing: its glass shrinks
     let m = trumpet_tuba();
     let (p, t) = (m.turns[0].t_aim, m.turns[0].t_aim - m.clock.bar / 4.0);
+    let healed = StatusKind::Healed(80.0);
     let (x, y) = (m.balls[1].x, m.balls[1].y);
     let view = (x, y, 0.66);
     let (c, r) = (to_screen(view, x, y), drawn_r(0.66));
-    for what in [StatusKind::Frozen, StatusKind::Shield, StatusKind::Pending] {
+    for what in [StatusKind::Frozen, StatusKind::Shield, StatusKind::Pending, healed] {
+        let t = if what == healed { p - m.clock.bar / 8.0 } else { t };
         let pic = wearing(&m, &[(t, 1, what)]);
         let paper = worn_on(&pic, p, view, PAPER as f32);
         let round = |keep: &dyn Fn(f64) -> bool| {
@@ -2003,8 +2104,15 @@ fn what_a_ball_wears_reads_on_glass_and_paper() {
                 .filter(|&(x, y)| keep(luma_f(&paper, x, y) - PAPER))
                 .count()
         };
-        let (dark, lit) = (round(&|v| v <= -40.0), round(&|v| v >= 8.0));
-        assert!(dark >= 12 && lit >= 12, "{what:?}: {dark} dark pixels, {lit} lit");
+        let (dark, lit, bright) = (round(&|v| v <= -40.0), round(&|v| v >= 8.0), round(&|v| v >= 20.0));
+        assert!(
+            if what == healed {
+                bright >= 200
+            } else {
+                dark >= 12 && lit >= 12
+            },
+            "{what:?}: {dark} dark pixels, {lit} lit, {bright} of them 20 levels"
+        );
         let (black, white) = (worn_on(&pic, p, view, 0.0), worn_on(&pic, p, view, 255.0));
         let left: Vec<f64> = ring_px(c, 0.0, 0.5 * r)
             .map(|(x, y)| (luma_f(&white, x, y) - luma_f(&black, x, y)) / 255.0)
@@ -2123,36 +2231,165 @@ fn first_special(form: Form, ok: impl Fn(&Turn) -> bool) -> (usize, usize) {
 /// The light the turn `k`'s special's sight adds at the picture time `p` through `view`, on a flat picture at `on`.
 fn sight_on(pic: &BarPicture, k: usize, p: f64, view: (f64, f64, f64), on: f32) -> Img<f32> {
     let mut arr = flat(on);
-    sights(&mut arr, &Draw { pic, p, view }, k);
+    sights(&mut arr, &World::new(&Draw { pic, p, view }, None), k);
     arr
 }
 
+/// The glyph of a shot alone on a flat picture at `on`, in `col`, as a special drops it: falling at the picture time
+/// `p`, its middle and its size on the screen `at` ([`Fall::seen`]).
+fn falling_glyph(on: f32, look: ShotLook, at: ((f64, f64), f64), p: f64, col: [f64; 3]) -> Img<f32> {
+    let pose = Pose {
+        big: true,
+        ..Pose::of_shot(look, at.0, at.1, dmath::PI / 2.0, p)
+    };
+    let mut alone = flat(on);
+    light_posed(&mut alone, look.glyph, pose, col, 1.0);
+    alone
+}
+
 #[test]
-fn a_falling_shot_stands_clear_of_its_ball() {
-    // the sample's first every ball and its first crash onto a ball, a tenth of an eighth before they land, through a
-    // view at z 0.66 on the ball, their sights alone on black: the fighter's shot stands lit over the ball (40 pixels
-    // or more with a channel over 120 above 1.3 drawn radii over its middle, as far to each side), and the ball under
-    // it stays clear (no channel over 60 within 0.8 of its radius), so the instrument reads until it is hit
+fn a_falling_shot_is_seen_falling() {
+    // every shot a crash or an every ball of the sample drops, its glyph alone as each frame of its fall at 30 fps
+    // draws it through the follow cam's own view: no pixel of it (a channel over 60, drawn in white) lies over the desk
+    // above the top bar, and from half way down none lies under the top bar or the beat dots
+    let (mut n, mut bad) = (0, Vec::new());
+    for (j, m) in MATCHES.iter().enumerate() {
+        let drops: Vec<usize> = (0..m.turns.len())
+            .filter(|&k| matches!(form_of(&m.turns[k]), Some(Form::Crash | Form::EveryBall)))
+            .collect();
+        if drops.is_empty() {
+            continue;
+        }
+        let pic = picture_in(j, MOOD);
+        for k in drops {
+            let turn = &m.turns[k];
+            let first = turn.t_one - m.clock.bar / 4.0;
+            let last = (turn.hits.iter()).map(|h| h.t).fold(turn.t_one, f64::max);
+            let frames = (first * 30.0).ceil() as usize..=(last * 30.0).ceil() as usize;
+            let (mut hidden, mut desk, mut late) = (0, 0, 0);
+            for t in frames.map(|f| f as f64 / 30.0) {
+                let d = Draw {
+                    pic: &pic,
+                    p: picture_time(m, t),
+                    view: pic.camera(t),
+                };
+                for fall in specials::falls(&d, k) {
+                    let alone = falling_glyph(0.0, fall.look, fall.seen(&d), d.p, [255.0; 3]);
+                    let top = (0..W * H)
+                        .find(|i| alone.px(i % W, i / W).iter().any(|&v| v > 60.0))
+                        .map_or(H, |i| i / W) as i32;
+                    n += 1;
+                    desk += usize::from(top < hud::TOP.0);
+                    if fall.u >= 0.5 {
+                        late += 1;
+                        hidden += usize::from(top < hud::UNDER_DOTS);
+                    }
+                }
+            }
+            assert!(late > 0, "{}, turn {}: nothing falls", name(m), turn.n);
+            if hidden + desk > 0 {
+                bad.push(format!(
+                    "{}, turn {} ({:?}): {hidden} of {late} late heads under the HUD, {desk} over the desk",
+                    name(m),
+                    turn.n,
+                    form_of(turn).expect("a form")
+                ));
+            }
+        }
+    }
+    assert!(n > 300, "{n} heads drawn");
+    assert!(bad.is_empty(), "of {n} heads drawn:\n{}", bad.join("\n"));
+}
+
+#[test]
+fn a_falling_shot_comes_down_onto_its_ball() {
+    // the camera looks straight down, so a shot falls onto what it stays over: the sample's first every ball and its
+    // first crash onto a ball, their sights alone on paper through a view at z 0.66 on the ball. At a half, three
+    // quarters and nineteen twentieths of its fall its glyph stands on the ball's middle, smaller each time; and its
+    // shadow (where the sight is 6 levels or more darker than the glyph alone on the paper, 100 pixels or more within
+    // 50 of the ball) lies nearer to it each time (its middle by 3 pixels or more) and is darker (at its darkest by 8
+    // levels or more). It lands about as big as the ball (its own size for an every ball's), and on its hit it is gone
     let onto = |turn: &Turn| turn.hits.iter().any(|h| h.t == turn.t_one);
     for form in [Form::EveryBall, Form::Crash] {
         let (j, k) = first_special(form, onto);
         let pic = picture_in(j, MOOD);
         let m = pic.record();
-        let turn = &m.turns[k];
+        let (turn, falls_for) = (&m.turns[k], m.clock.bar / 4.0);
         let ball = (turn.hits.iter()).find(|h| h.t == turn.t_one).expect("a hit").ball;
-        let (x, y) = (m.balls[ball].x, m.balls[ball].y);
-        let view = (x, y, 0.66);
-        let (c, r) = (to_screen(view, x, y), drawn_r(0.66));
-        let arr = sight_on(&pic, k, turn.t_one - 0.1 * m.clock.bar / 8.0, view, 0.0);
-        let over = |(x, y): (usize, usize), v: f32| arr.px(x, y).iter().any(|&c| c > v);
-        let lit = (0..H)
-            .flat_map(|y| (0..W).map(move |x| (x, y)))
-            .filter(|&(x, y)| (y as f64) < c.1 - 1.3 * r && (x as f64 - c.0).abs() <= 1.3 * r)
-            .filter(|&at| over(at, 120.0))
-            .count();
-        assert!(lit >= 40, "{} {form:?}: {lit} pixels lit over the ball", name(m));
-        let hidden = ring_px(c, 0.0, 0.8 * r).filter(|&at| over(at, 60.0)).count();
-        assert_eq!(hidden, 0, "{} {form:?}: light on the ball before the hit", name(m));
+        let on = (m.balls[ball].x, m.balls[ball].y);
+        let view = (on.0, on.1, 0.66);
+        let c = to_screen(view, on.0, on.1);
+        let col = lifted(pic.art.colors[turn.side.index()].map(f64::from));
+        let fall_at = |p: f64| {
+            let d = Draw { pic: &pic, p, view };
+            let fall = specials::falls(&d, k).into_iter().find(|fall| fall.to == on)?;
+            Some((fall.look, fall.seen(&d)))
+        };
+        let at = |u: f64| {
+            let p = turn.t_one - (1.0 - u) * falls_for;
+            let (look, seen) = fall_at(p).unwrap_or_else(|| panic!("{} {form:?}: nothing falls at {u}", name(m)));
+            assert_eq!(seen.0, c, "{} {form:?} at {u}", name(m));
+            let paper = PAPER as f32;
+            let glyph = falling_glyph(paper, look, seen, p, col);
+            let arr = sight_on(&pic, k, p, view, paper);
+            let shade: Vec<(f64, f64, f64)> = ring_px(c, 0.0, 50.0)
+                .map(|(x, y)| (x, y, luma_f(&glyph, x, y) - luma_f(&arr, x, y)))
+                .map(|(x, y, dark)| (x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1, dark))
+                .filter(|&(_, _, dark)| dark >= 6.0)
+                .collect();
+            assert!(shade.len() >= 100, "{} {form:?} at {u}: no shadow", name(m));
+            let n = shade.len() as f64;
+            let (x, y) = shade.iter().fold((0.0, 0.0), |s, v| (s.0 + v.0 / n, s.1 + v.1 / n));
+            let darkest = shade.iter().map(|v| v.2).fold(0.0, f64::max);
+            (seen.1, dmath::hypot(x, y), darkest)
+        };
+        let [high, near, low] = [0.5, 0.75, 0.95].map(at);
+        for (a, b) in [(high, near), (near, low)] {
+            assert!(
+                b.0 < a.0 && b.1 <= a.1 - 3.0 && b.2 >= a.2 + 8.0,
+                "{} {form:?}: (size, shadow's way off, its darkest) {a:?}, then {b:?}",
+                name(m)
+            );
+        }
+        let own = pic.scene.looks[turn.side.index()].size;
+        let lands = if form == Form::Crash { BALL_R } else { own };
+        let (_, (_, last)) = fall_at(turn.t_one - 1e-9).expect("the last instant");
+        assert!(
+            (last - head_px(lands, 0.66)).abs() < 1e-3,
+            "{form:?} lands {last:.2} px big"
+        );
+        assert_eq!(
+            fall_at(turn.t_one),
+            None,
+            "{} {form:?}: still there on its hit",
+            name(m)
+        );
+    }
+}
+
+#[test]
+fn a_fall_ends_exactly_on_its_hit() {
+    // arithmetic alone, at every number of bars a match can have (24 to 44): onto each turn's one, and onto each eighth
+    // after it (an every ball's later hits). The hit stop holds the picture at exactly the one: there the shot is gone,
+    // whatever its share of the way rounds to; the instant before, it is all but down. It starts two eighths before,
+    // not an instant sooner
+    let look = shot_look("TROMBONE");
+    for bars in 24..=44 {
+        let clock = Clock::of_tempo(f64::from(bars) * 4.0 * 60.0 / 61.0);
+        assert_eq!(clock.bars, bars);
+        let eighth = clock.bar / 8.0;
+        for (n, q) in (1..=clock.max_turns()).flat_map(|n| (0..8).map(move |q| (n, q))) {
+            let t1 = clock.eighth(n, q);
+            let u = |p: f64| Fall::at(p, t1, eighth, (0.0, 0.0), look, (1.0, 2.0)).map(|fall| fall.u);
+            let t0 = t1 - 2.0 * eighth;
+            assert_eq!(
+                u(t1),
+                None,
+                "{bars} bars, turn {n}, eighth {q}: still falling on its hit"
+            );
+            assert!(u(t1.next_down()).is_some_and(|u| (0.999..=1.0).contains(&u)));
+            assert_eq!((u(t0), u(t0.next_down())), (Some(0.0), None));
+        }
     }
 }
 
@@ -2291,45 +2528,158 @@ fn iou(a: &[bool], b: &[bool]) -> f64 {
     both as f64 / either.max(1) as f64
 }
 
+/// How much of the glyph that `alone` lights (a channel over 60) is flat white in `arr` (every channel 250 or more), 0
+/// to 1.
+fn white_share(arr: &Img<f32>, alone: &Img<f32>) -> f64 {
+    let own: Vec<_> = (0..W * H)
+        .map(|i| (i % W, i / W))
+        .filter(|&(x, y)| alone.px(x, y).iter().any(|&v| v > 60.0))
+        .collect();
+    let white = (own.iter()).filter(|&&(x, y)| arr.px(x, y).iter().all(|&v| v >= 250.0));
+    white.count() as f64 / own.len().max(1) as f64
+}
+
+#[test]
+fn a_big_shot_keeps_its_colour() {
+    // light added to bright paper soon turns white, and a big shot is a lot of light: added as a shot's usually is, 60
+    // to 95% of each fighter's shot at a crash's size would be flat white on paper. Falling, as big as a crash's lands
+    // (22 page units at a wide zoom) and as it starts (36), at most 35% of any is; and so with the sample's first giant
+    // in flight. BARI SAX's, a plain disc, still is white in its middle (a fifth of its size round), and toward its rim
+    // (0.75 to 0.92 of it) at least half as saturated as its side's colour
+    let pic = picture_of(trumpet_tuba(), art(30));
+    let mid = (W as f64 / 2.0, H as f64 / 2.0);
+    let paper = PAPER as f32;
+    for side in [Side::A, Side::B] {
+        let col = lifted(pic.art.colors[side.index()].map(f64::from));
+        for size in [22.0, 36.0].map(|size| head_px(size, 0.66)) {
+            let drawn = |on: f32, fighter: &str| falling_glyph(on, shot_look(fighter), (mid, size), 1.0, col);
+            for kit in KITS.iter() {
+                let white = white_share(&drawn(paper, kit.fighter), &drawn(0.0, kit.fighter));
+                assert!(
+                    white <= 0.35,
+                    "{} {size:.1} px big: {white:.2} of it white",
+                    kit.fighter
+                );
+            }
+            let ball = drawn(paper, "BARI SAX");
+            let round = |lo: f64, hi: f64| -> [f64; 3] {
+                let px: Vec<_> = ring_px(mid, lo * size, hi * size).collect();
+                let n = px.len() as f64;
+                let sum = |c: usize| {
+                    px.iter()
+                        .map(|&(x, y)| f64::from(ball.px(x, y)[c]).min(255.0))
+                        .sum::<f64>()
+                };
+                std::array::from_fn(|c| sum(c) / n)
+            };
+            let saturation = |c: [f64; 3]| 1.0 - c[0].min(c[1]).min(c[2]) / c[0].max(c[1]).max(c[2]);
+            let (core, rim) = (round(0.0, 0.2), round(0.75, 0.92));
+            assert!(
+                core.iter().all(|&v| v >= 245.0),
+                "{side:?} {size:.1} px big: its middle {core:.0?}"
+            );
+            assert!(
+                saturation(rim) >= 0.5 * saturation(col),
+                "{side:?} {size:.1} px big: {rim:.0?} toward its rim, its side's colour {col:.0?}"
+            );
+        }
+    }
+    let (j, k) = first_special(Form::Giant, |turn| !turn.traces.is_empty());
+    let pic = picture_in(j, MOOD);
+    let (m, turn) = (pic.record(), &pic.record().turns[k]);
+    let look = shot_look(&m.names[turn.side.index()]);
+    let p = turn.t_one - m.clock.bar / 32.0;
+    let (at, way) = {
+        let head = |p: f64| shot_pos(&turn.traces[0], turn.t_one, m.clock.bar, p).expect("in flight");
+        let (now, before) = (head(p), head(p - 0.02));
+        (now, dmath::atan2(now[1] - before[1], now[0] - before[0]))
+    };
+    let d = Draw {
+        pic: &pic,
+        p,
+        view: (at[0], at[1], 0.66),
+    };
+    let mut on = flat(paper);
+    fly(&mut on, &d, k);
+    let mut alone = flat(0.0);
+    let pose = Pose::of_shot(look, mid, head_px(3.0 * look.size, 0.66), way, p);
+    light_posed(&mut alone, look.glyph, pose, [255.0; 3], 1.0);
+    let white = white_share(&on, &alone);
+    assert!(white <= 0.35, "{}'s giant: {white:.2} of it white", name(m));
+}
+
+#[test]
+fn a_shot_at_its_usual_size_is_light_alone() {
+    // TRUMPET's and TUBA's shots in flight, a pixel a unit: what each adds to paper is what it adds to black, on every
+    // pixel (within a thousandth of a level), as every shot at the size its fighter shoots it always did: only a big
+    // one hides what lies under it
+    let m = trumpet_tuba();
+    let pic = picture_of(m.clone(), art(30));
+    for side in [Side::A, Side::B] {
+        let (k, p, head, _) = mid_flight(&m, side);
+        let view = (head.0, head.1, 1.0);
+        let black = shot_light(&pic, k, p, view);
+        let mut paper = flat(PAPER as f32);
+        fly(&mut paper, &Draw { pic: &pic, p, view }, k);
+        let off = (paper.data.iter().zip(&black.data))
+            .map(|(on, off)| (on - PAPER as f32 - off).abs())
+            .fold(0.0, f32::max);
+        assert!(lit_px(&black) > 100 && off < 1e-3, "{side:?}: {off} levels apart");
+    }
+}
+
+/// How much of the light `light` reads as the glyph that `alone` holds, whose middle and size on the screen are `at`:
+/// within 1.3 of its size of its middle, the share of the pixels lit in either (a channel over 60) that are lit in
+/// both.
+fn reads_as(light: &Img<f32>, alone: &Img<f32>, (c, size): ((f64, f64), f64)) -> f64 {
+    let on = |a: &Img<f32>| -> Vec<bool> {
+        ring_px(c, 0.0, 1.3 * size)
+            .map(|(x, y)| a.px(x, y).iter().any(|&v| v > 60.0))
+            .collect()
+    };
+    iou(&on(light), &on(alone))
+}
+
 #[test]
 fn each_shot_reads_at_wide_zooms() {
     // carried ruling R77, mid-flight through a view at z 0.66 on the head (the follow cam's usual zooms run 0.5 to
     // 0.9): TRUMPET's eighth and TUBA's bell are drawn as big as at shots::HEAD_Z at the least, and clear of their
     // trails: within 1.3 of that size of the head, the pixels the shot's light lights (a channel over 60) are those its
-    // glyph alone lights there (IoU >= 0.75); and the two heads light different shapes round them (IoU < 0.8)
+    // glyph alone lights there (IoU >= 0.75); and the two heads light different shapes round them (IoU < 0.8). A
+    // special's own shots stand clearer still (IoU >= 0.9): the sample's first beam's head, once it is 150 units from
+    // the ball it left (0.93; 0.88 if its trail ran on under it, 0.78 if it did not thin before it), and what its first
+    // crash drops, four fifths down (all of it)
     let m = trumpet_tuba();
     let pic = picture_of(m.clone(), art(30));
     let z: f64 = 0.66;
     let mid = (W as f64 / 2.0, H as f64 / 2.0);
+    let colour = |pic: &BarPicture, side: Side| lifted(pic.art.colors[side.index()].map(f64::from));
+    let alone = |look: ShotLook, heading: f64, p: f64, col: [f64; 3]| {
+        let size = look.size * z.max(HEAD_Z);
+        let mut alone: Img<f32> = Img::new(W, H, 3);
+        let pose = Pose::of_shot(look, mid, size, heading, p);
+        light_posed(&mut alone, look.glyph, pose, col, 1.0);
+        (alone, size)
+    };
+    let reads = |who: &str, least: f64, light: &Img<f32>, (alone, size): (Img<f32>, f64)| {
+        let lit = lit_px(&alone);
+        assert!(lit > 60, "{who}: its glyph alone lights {lit} pixels");
+        let clear = reads_as(light, &alone, (mid, size));
+        assert!(
+            clear >= least,
+            "{who} at z {z}: its light and its glyph's alone {size:.1} px big share {clear:.2} of them"
+        );
+    };
     let masks = [Side::A, Side::B].map(|side| {
         let (k, p, head, dir) = mid_flight(&m, side);
         let look = shot_look(&m.names[side.index()]);
-        let size = look.size * z.max(HEAD_Z);
         let light = shot_light(&pic, k, p, (head.0, head.1, z));
-        let col = lifted(pic.art.colors[side.index()].map(f64::from));
-        let mut alone: Img<f32> = Img::new(W, H, 3);
-        if faces_its_way(look.glyph) {
-            let heading = dmath::atan2(dir.1, dir.0);
-            light_posed(&mut alone, look.glyph, Pose::facing(mid, size, heading), col, 1.0);
-        } else {
-            light_glyph(&mut alone, look.glyph, mid, size, 0.0, col, 1.0);
-        }
-        let near: Vec<(usize, usize)> = (0..H)
-            .flat_map(|y| (0..W).map(move |x| (x, y)))
-            .filter(|&(x, y)| dmath::hypot(x as f64 + 0.5 - mid.0, y as f64 + 0.5 - mid.1) <= 1.3 * size)
-            .collect();
-        let on = |a: &Img<f32>| -> Vec<bool> {
-            (near.iter())
-                .map(|&(x, y)| a.px(x, y).iter().any(|&v| v > 60.0))
-                .collect()
-        };
-        let (shot, glyph) = (on(&light), on(&alone));
-        let lit = glyph.iter().filter(|&&on| on).count();
-        assert!(lit > 60, "{side:?}: its glyph alone lights {lit} pixels");
-        let clear = iou(&shot, &glyph);
-        assert!(
-            clear >= 0.75,
-            "{side:?} at z {z}: the shot's light and its glyph's alone {size:.1} px big share {clear:.2} of them"
+        let heading = dmath::atan2(dir.1, dir.0);
+        reads(
+            &m.names[side.index()],
+            0.75,
+            &light,
+            alone(look, heading, p, colour(&pic, side)),
         );
         head_mask(&light, mid, dir)
     });
@@ -2338,6 +2688,35 @@ fn each_shot_reads_at_wide_zooms() {
         both < 0.8,
         "at z {z} TRUMPET's and TUBA's heads light {both:.2} of the same pixels"
     );
+
+    let (j, k) = first_special(Form::Beam, |turn| !turn.traces.is_empty());
+    let pic = picture_in(j, MOOD);
+    let (m, turn) = (pic.record(), &pic.record().turns[k]);
+    let (p, to, way) = (0_u32..)
+        .map(|f| turn.t_aim + f64::from(f) / 60.0)
+        .take_while(|&p| p < turn.t_end)
+        .find_map(|p| {
+            let view = WHOLE;
+            let (from, to, _) = specials::beam_now(&Draw { pic: &pic, p, view }, k)?;
+            let way = (to[0] - from[0], to[1] - from[1]);
+            (dmath::hypot(way.0, way.1) >= 150.0).then_some((p, to, way))
+        })
+        .expect("a beam 150 units long");
+    let light = sight_on(&pic, k, p, (to[0], to[1], z), 0.0);
+    let look = shot_look(&m.names[turn.side.index()]);
+    let head = alone(look, dmath::atan2(way.1, way.0), p, colour(&pic, turn.side));
+    reads(&format!("{}'s beam", name(m)), 0.9, &light, head);
+
+    let (j, k) = first_special(Form::Crash, |_| true);
+    let pic = picture_in(j, MOOD);
+    let (m, turn) = (pic.record(), &pic.record().turns[k]);
+    let p = turn.t_one - 0.2 * m.clock.bar / 4.0;
+    let on = |view: (f64, f64, f64)| Draw { pic: &pic, p, view };
+    let fall = specials::falls(&on(WHOLE), k).pop().expect("a fall");
+    let d = on((fall.to.0, fall.to.1, z));
+    let light = sight_on(&pic, k, p, d.view, 0.0);
+    let head = falling_glyph(0.0, fall.look, fall.seen(&d), p, colour(&pic, turn.side));
+    reads(&format!("{}'s crash", name(m)), 0.9, &light, (head, fall.seen(&d).1));
 }
 
 // A shatter at every pop, and the K.O. (Task V10).
@@ -2620,9 +2999,9 @@ fn the_ko_lights_the_page_without_a_flash() {
 #[test]
 fn mic_drop_drops_a_microphone() {
     // the Voice's MIC DROP drops a microphone, not the lyric plate its shots are; every other crash of the sample drops
-    // its fighter's own shot. Each a third of an eighth before it lands, through a view at z 0.9 on its head, its sight
-    // alone on black: of the pixels within the head's size of its middle that are lit (a channel over 60), three quarters
-    // or more are its own glyph's, and fewer the other's
+    // its fighter's own shot. Each a third of an eighth before it lands, through a view at z 0.9 on it, its sight alone
+    // on black: three quarters or more of what it lights there are its own glyph's ([`reads_as`]), and fewer the
+    // other's
     let mut mics = 0;
     for (j, m) in MATCHES.iter().enumerate() {
         for (k, turn) in m
@@ -2633,36 +3012,22 @@ fn mic_drop_drops_a_microphone() {
         {
             let pic = picture_in(j, MOOD);
             let p = turn.t_one - m.clock.bar / 24.0;
-            // its head lights the page from where it is (as high over its landing as this zoom draws it big)
-            let d = Draw {
-                pic: &pic,
-                p,
-                view: (PAGE_W / 2.0, PAGE_H / 2.0, 0.9),
+            let on = |view: (f64, f64, f64)| Draw { pic: &pic, p, view };
+            let falls = specials::falls(&on(WHOLE), k);
+            let [fall] = falls.as_slice() else {
+                panic!("{}: turn {} drops {} shots", name(m), turn.n, falls.len());
             };
-            let Some(head) = World::new(&d, None).heads.last().copied() else {
-                panic!("{}: turn {} drops nothing", name(m), turn.n);
-            };
-            let view = (head.at[0], head.at[1], 0.9);
-            let look = shot_look(&m.names[turn.side.index()]);
-            let mid = to_screen(view, head.at[0], head.at[1]);
-            let size = head_px(look.size * 2.2, view.2);
+            let d = on((fall.to.0, fall.to.1, 0.9));
             let col = lifted(pic.art.colors[turn.side.index()].map(f64::from));
-            let on = |a: &Img<f32>| -> Vec<bool> {
-                ring_px(mid, 0.0, size)
-                    .map(|(x, y)| a.px(x, y).iter().any(|&v| v > 60.0))
-                    .collect()
+            let shot = shot_look(&m.names[turn.side.index()]);
+            let mic = ShotLook {
+                glyph: Glyph::Mic,
+                spin: 0.0,
+                ..shot
             };
-            let sight = on(&sight_on(&pic, k, p, view, 0.0));
-            let like = |g: Glyph| {
-                let mut alone: Img<f32> = Img::new(W, H, 3);
-                if g == look.glyph {
-                    shots::head(&mut alone, look, mid, size, dmath::PI / 2.0, p, col, 1.0);
-                } else {
-                    light_glyph(&mut alone, g, mid, size, 0.0, col, 1.0);
-                }
-                iou(&sight, &on(&alone))
-            };
-            let (own, mic) = (like(look.glyph), like(Glyph::Mic));
+            let sight = sight_on(&pic, k, p, d.view, 0.0);
+            let at = fall.seen(&d);
+            let [own, mic] = [shot, mic].map(|look| reads_as(&sight, &falling_glyph(0.0, look, at, p, col), at));
             let voice = m.names[turn.side.index()] == "VOICE";
             mics += usize::from(voice);
             assert!(
@@ -3032,6 +3397,95 @@ fn a_lights_out_dims_the_map() {
     assert!(
         dark <= 0.55 * before,
         "the map {before:.1} before, {dark:.1} in the dark"
+    );
+}
+
+/// What the turns of `m` put on their own side's balls while the follow cam is at one of its keys `keys`, by the key's
+/// number: a page point and what is there. Read from the record: a dome's ball, from its turn's aim to an eighth after
+/// the dome stands; each wall a cover writes and the ball it stands 60 units in front of, from its turn's aim to two
+/// beats after its one; a ball that gets HP back, for a beat. The camera is at a key as it passes it and while it holds
+/// its view to the next.
+pub(super) fn own_side(m: &Match, keys: &[CamKey]) -> Vec<(usize, [f64; 2], &'static str)> {
+    let beat = m.clock.bar / 4.0;
+    let mut shows: Vec<(f64, f64, [f64; 2], &str)> = Vec::new();
+    for turn in &m.turns {
+        for st in &turn.status {
+            let at = [m.balls[st.ball].x, m.balls[st.ball].y];
+            match st.what {
+                StatusKind::Shield => shows.push((turn.t_aim, st.t + beat / 2.0, at, "a dome")),
+                StatusKind::Healed(_) => shows.push((st.t, st.t + beat, at, "a healed ball")),
+                _ => {}
+            }
+        }
+        for piece in (turn.writes.iter().map(|w| w.piece)).filter(|_| form_of(turn) == Some(Form::Cover)) {
+            let (from, to) = (turn.t_aim, turn.t_one + 2.0 * beat);
+            shows.push((from, to, [piece.x, piece.y], "a cover's wall"));
+            let behind = m
+                .balls
+                .iter()
+                .filter(|b| b.side == turn.side && b.y == piece.y && (b.x - piece.x).abs() < 60.5);
+            shows.extend(behind.map(|b| (from, to, [b.x, b.y], "a covered ball")));
+        }
+    }
+    let mut out = Vec::new();
+    for (k, key) in keys.iter().enumerate() {
+        let held = keys.get(k + 1).filter(|next| next.view() == key.view());
+        let until = held.map_or(key.t, |next| next.t);
+        out.extend(
+            (shows.iter())
+                .filter(|&&(from, to, ..)| from < until && key.t < to)
+                .map(|&(_, _, at, what)| (k, at, what)),
+        );
+    }
+    out
+}
+
+#[test]
+fn the_map_gives_way_to_what_a_turn_puts_on_a_ball() {
+    // over the sample, and fights of TURNTABLES (REWIND gives HP back) and CONTRABASS CLARINET (a cover): at no key the
+    // camera is at while it shows is a dome, a cover's wall, the ball behind it or a healed ball under the map (any of
+    // a ball's disc there, as it is drawn) with more than a quarter of the map showing, though each of the four stands
+    // in the map's corner at some of them, zoomed in to where the whole map would show. And it goes and comes as ever
+    // (`the_map_fades_with_the_zoom`): only while the camera moves, never faster than an eased fade over an eighth note
+    let extra = |fighter: &str, seeds: std::ops::Range<u64>| -> Vec<Match> {
+        let (a, b) = (kit(fighter).expect(fighter), kit("DRUMS").expect("DRUMS"));
+        seeds.map(|seed| play(a, b, 3, 118.0, seed)).collect()
+    };
+    let rewinds = extra("TURNTABLES", 0..24);
+    let covers = extra("CONTRABASS CLARINET", 0..8);
+    let [x0, y0, x1, y1] = minimap::MAP.map(f64::from);
+    let mut cornered = BTreeMap::new();
+    for m in MATCHES.iter().chain(&rewinds).chain(&covers) {
+        let (keys, framing) = framed_plan(m);
+        let fade = minimap::Fade::new(m, &keys, &framing);
+        for (k, [x, y], what) in own_side(m, &keys) {
+            let (key, shown) = (keys[k], fade.at(keys[k].t));
+            let (sx, sy) = to_screen(key.view(), x, y);
+            if dmath::hypot(sx - sx.clamp(x0, x1), sy - sy.clamp(y0, y1)) > drawn_r(key.z) {
+                continue;
+            }
+            assert!(
+                shown <= 0.25,
+                "{}: {what} at ({x}, {y}) under the map at {:.2} s, {shown:.2} of it showing",
+                name(m),
+                key.t
+            );
+            *cornered.entry(what).or_insert(0) += usize::from(minimap::by_zoom(key.z) == 1.0);
+        }
+        let most = 1.875 / (m.clock.bar / 8.0 * 30.0) + 1e-12;
+        for f in 1..1830 {
+            let (t0, t1) = (f64::from(f - 1) / 30.0, f64::from(f) / 30.0);
+            let (step, held) = (fade.at(t1) - fade.at(t0), cam_at(&keys, t0) == cam_at(&keys, t1));
+            assert!(
+                step.abs() <= most && (step == 0.0 || !held),
+                "{}: the map changes by {step:.3} at {t1:.2} s",
+                name(m)
+            );
+        }
+    }
+    assert!(
+        cornered.len() == 4 && cornered.values().all(|&n| n > 0),
+        "under the whole map: {cornered:?}"
     );
 }
 

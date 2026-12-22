@@ -19,9 +19,9 @@
 //!   wood with the page's soft drop shadow on it and the lights' sheen. The balls float [`HB`] over the paper: each
 //!   casts a soft shadow away from the key, held close under it, and darkens the page round its middle
 //!   ([`World::ball_shade`]), on the paper, the ink and the desk, and on the line-up card's sheet while the card shows.
-//! - [`World::over_world`]: what is drawn over the page and the balls as additive light: each turn's special's sight
-//!   ([`specials::sights`]; a cover's fog mixed in), what the balls wear ([`balls::states`]), then each turn's target
-//!   ring ([`balls::ring`]), its shots and its hits' sparks ([`super::shots::fly`]).
+//! - [`World::over_world`]: what is drawn over the page and the balls, its light added, what is solid of it mixed in:
+//!   each turn's special's sight ([`specials::sights`]), what the balls wear ([`balls::states`]), then each turn's
+//!   target ring ([`balls::ring`]), its shots and its hits' sparks ([`super::shots::fly`]).
 //! - [`World::glows`]: the glows the page files.
 //!
 //! The kit runs the stages as its hooks ([`super::world`]): the backdrop under the glass balls it draws, what lives on
@@ -210,7 +210,8 @@ impl<'a> World<'a> {
         let screen = &d.pic.screen;
         let sheet = card_t.map_or(0.0, |t| screen.times.sheet(t));
         let card = card_t.map_or_else(Vec::new, |t| screen.cards.balls(d.pic, t, d.view));
-        let (mut emitters, mut heads, mut glows) = lights(d, &balls);
+        let dim = specials::dim(d) * (1.0 - sheet);
+        let (mut emitters, mut heads, mut glows) = lights(d, &balls, dim);
         let shine = mood.glow_k * (1.0 - sheet);
         for e in emitters.iter_mut().chain(&mut heads) {
             e.rgb = e.rgb.map(|c| c * shine);
@@ -231,7 +232,7 @@ impl<'a> World<'a> {
             glows,
             balls,
             glass: shatter::glass(d),
-            dim: specials::dim(d) * (1.0 - sheet),
+            dim,
             sheet,
             card,
         }
@@ -342,17 +343,18 @@ impl<'a> World<'a> {
         out
     }
 
-    /// What is drawn over the page and the balls as additive light, into `arr` (0 to 255 a channel before the clip):
+    /// What is drawn over the page and the balls, into `arr` (0 to 255 a channel before the clip): its light is added,
+    /// what is solid of it (a dome's glass, ice, a charge's glyph, a big shot) mixed in over what lies there. It is
     /// each turn still on the page's special's sight ([`specials::sights`]; a cover's fog mixed in over what lies
     /// under it), what each ball standing on the page, or flying back to the line-up card, wears ([`balls::states`]),
     /// then each turn's target ring ([`balls::ring`]), its shots and its hits' sparks ([`shots::fly`]).
     pub(crate) fn over_world(&self, arr: &mut Img<f32>) {
         let d = self.d;
         for k in d.turns() {
-            specials::sights(arr, d, k);
+            specials::sights(arr, self, k);
         }
-        balls::states(arr, d, &self.balls);
-        balls::states(arr, d, &self.card);
+        balls::states(arr, self, &self.balls);
+        balls::states(arr, self, &self.card);
         for k in d.turns() {
             balls::ring(arr, d, k);
             shots::fly(arr, d, k);
@@ -558,13 +560,13 @@ impl<'a> World<'a> {
 }
 
 /// The frame `d`'s own lights at their own strength, before the mood's `glow_k`: its emitters, its shots' heads' lights
-/// and its glows. The shooters' emitters (of the balls standing on the page, `standing`, [`balls::shooters`]); each
-/// turn still on the page's aim ring glow ([`balls::ring_glow`]), its shots' heads' lights and glows and its hits'
-/// emitters and glows ([`shots::lights`]), and its special's sight's ([`specials::lights`]); and the K.O.'s emitter and
-/// glow ([`shatter::ko_light`]).
-fn lights(d: &Draw, standing: &[PageBall]) -> (Vec<Emitter>, Vec<Emitter>, Vec<Glow>) {
+/// and its glows. The shooters' emitters (of the balls standing on the page, `standing`, in a lights-out's dark `dim`,
+/// [`balls::shooters`]); each turn still on the page's aim ring glow ([`balls::ring_glow`]), its shots' heads' lights
+/// and glows and its hits' emitters and glows ([`shots::lights`]), and its special's sight's ([`specials::lights`]);
+/// and the K.O.'s emitter and glow ([`shatter::ko_light`]).
+fn lights(d: &Draw, standing: &[PageBall], dim: f64) -> (Vec<Emitter>, Vec<Emitter>, Vec<Glow>) {
     let (mut emitters, mut heads, mut glows) = (Vec::new(), Vec::new(), Vec::new());
-    balls::shooters(d, standing, &mut emitters);
+    balls::shooters(d, standing, dim, &mut emitters);
     for k in d.turns() {
         balls::ring_glow(d, k, &mut glows);
         shots::lights(d, k, &mut heads, &mut emitters, &mut glows);
@@ -585,6 +587,12 @@ pub(crate) fn lamp(dim: f64) -> f64 {
 /// stands on them that is not light itself, a dome's glass and a frozen ball's ice ([`balls::states`]): `1 - 0.5 dim`.
 pub(crate) fn glass_lamp(dim: f64) -> f64 {
     1.0 - GLASS_DIM * dim
+}
+
+/// How much of the light on the page, where the key is at its strongest, a full shadow takes away in the mood `m`, a
+/// share a channel.
+pub(super) fn full_shadow(m: &Mood) -> [f64; 3] {
+    std::array::from_fn(|c| SHADE.0 * m.key[c] / (m.amb[c] + m.key[c]))
 }
 
 /// How dark a ball's shadow with the radius `r` is `d` off its middle, 0 to 1: dark under the ball, gone 1.3 radii out.

@@ -433,9 +433,9 @@ fn flights(d: &Draw, k: usize) -> Vec<Flight> {
 
 /// The light of the turn `k`'s shots at the picture's time ([`flights`]), and its hits' sparks, added to `arr`: each
 /// way's trail ([`light_trail`]) up to behind its lead head, thinning over its last [`CLEAR`] head sizes as drawn; each
-/// head its glyph in light at its look's size (at its form's scale) through the zoom, no smaller than through
-/// [`HEAD_Z`] ([`head_px`], [`head`]); each hit's sparks for 0.6 s from its landing ([`sparks`]), in its hitter's
-/// colour.
+/// head its glyph in light at its look's size (at its form's scale; a giant's is a big one, [`Pose::big`]) through the
+/// zoom, no smaller than through [`HEAD_Z`] ([`head_px`], [`Pose::of_shot`]); each hit's sparks for 0.6 s from its
+/// landing ([`sparks`]), in its hitter's colour.
 pub(crate) fn fly(arr: &mut Img<f32>, d: &Draw, k: usize) {
     let (m, z) = (d.m(), d.z());
     for f in flights(d, k) {
@@ -449,9 +449,10 @@ pub(crate) fn fly(arr: &mut Img<f32>, d: &Draw, k: usize) {
             .collect();
         let clear = CLEAR * SPIKE_SIZE * grown(z);
         light_trail(arr, &pts, f.trail, unit * z, f.col, f.fade, clear);
-        let size = head_px(f.size, z);
+        let (size, big) = (head_px(f.size, z), f.size > f.look.size);
         for h in &f.heads {
-            head(arr, f.look, d.at(h.at[0], h.at[1]), size, h.heading, d.p, f.col, h.fade);
+            let pose = Pose::of_shot(f.look, d.at(h.at[0], h.at[1]), size, h.heading, d.p);
+            looks::light_posed(arr, f.look.glyph, Pose { big, ..pose }, f.col, h.fade);
         }
     }
     for (i, h) in m.turns[k].hits.iter().enumerate() {
@@ -463,28 +464,15 @@ pub(crate) fn fly(arr: &mut Img<f32>, d: &Draw, k: usize) {
     }
 }
 
-/// A shot's head in light, added to `arr`: the glyph of the look `look` at the screen point `c`, `size` pixels big, at
-/// the picture time `p`: spinning at its spin, else facing the way it flies (`heading`, radians clockwise from the
-/// right) if its glyph faces its way, else upright; in `col` at strength `k`. (A special's own heads are drawn with it
-/// too, [`super::specials::sights`].)
-#[allow(clippy::too_many_arguments)] // a head's own numbers
-pub(crate) fn head(
-    arr: &mut Img<f32>,
-    look: ShotLook,
-    c: (f64, f64),
-    size: f64,
-    heading: f64,
-    p: f64,
-    col: V3,
-    k: f64,
-) {
-    let g = look.glyph;
-    if look.spin != 0.0 {
-        light_glyph(arr, g, c, size, look.spin * dmath::TAU * p, col, k);
-    } else if looks::faces_its_way(g) {
-        looks::light_posed(arr, g, Pose::facing(c, size, heading), col, k);
-    } else {
-        light_glyph(arr, g, c, size, 0.0, col, k);
+/// The glow round a head drawn `size` pixels big at the screen point `c`, in its side's colour `col` made paler, as
+/// strong as `k` of it shows ([`HEAD_GLOW`]).
+pub(crate) fn head_glow(c: (f64, f64), size: f64, col: V3, k: f64) -> Glow {
+    Glow {
+        x: c.0,
+        y: c.1,
+        r: HEAD_GLOW.0 * size,
+        col: col.map(|c| c * 0.8 + 50.0),
+        inten: HEAD_GLOW.1 * k,
     }
 }
 
@@ -492,7 +480,7 @@ pub(crate) fn head(
 /// makes it as strong as the mood's `glow_k`; look spike 2's but the head's glow): each head ([`flights`]) a light
 /// [`HB`] over it, reaching 45 units, its colour over 255 times 0.35 and 0.08 more, as much as it shows, added to
 /// `heads` (the paper eases it off, [`super::lit::BURN`]), and a glow round it 1.4 times its size as drawn
-/// ([`head_px`]) in its colour made paler, a fifth as strong as it shows ([`HEAD_GLOW`]); along each trail a glow every
+/// ([`head_px`]) in its colour made paler, a fifth as strong as it shows ([`head_glow`]); along each trail a glow every
 /// 20 trail units, 1.1 times the shot's size, as strong as 0.22 times how near the head it lies; each hit for half a
 /// second a light [`HB`] over where it landed, reaching 55 units, its hitter's colour over 255 times 0.35 and 0.15
 /// more, fading as `(1 - age / 0.5)^2`, added to `emitters`, and for a fifth of a second a flash 1.5 drawn ball radii
@@ -508,14 +496,7 @@ pub(crate) fn lights(d: &Draw, k: usize, heads: &mut Vec<Emitter>, emitters: &mu
                 rgb: f.col.map(|c| (c / 255.0 * HEAD_LIGHT.1 + HEAD_LIGHT.2) * h.fade),
                 r: HEAD_LIGHT.0,
             });
-            let (x, y) = d.at(h.at[0], h.at[1]);
-            glows.push(Glow {
-                x,
-                y,
-                r: HEAD_GLOW.0 * drawn,
-                col: f.col.map(|c| c * 0.8 + 50.0),
-                inten: HEAD_GLOW.1 * h.fade,
-            });
+            glows.push(head_glow(d.at(h.at[0], h.at[1]), drawn, f.col, h.fade));
         }
         // the trail's glows, anchored to the way so they do not crawl
         let (Some(&(_, s0)), Some(&(_, s1))) = (f.pts.first(), f.pts.last()) else {

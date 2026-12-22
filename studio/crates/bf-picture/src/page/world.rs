@@ -87,7 +87,7 @@ pub(crate) fn draw(w: &World) -> (Rgb8, Vec<ShownBall>) {
     rig.points.clear();
     rig.glows.clear();
     // the balls standing on the page, then the line-up card's: each with its ball and whether it is the card's
-    let mut glass = balls::glass(d, &w.balls, &view);
+    let mut glass = balls::glass(w, &w.balls, &view);
     let mut whose: Vec<(usize, bool)> = w.balls.iter().map(|b| (b.ball, false)).collect();
     glass.extend(pic.screen.cards.glass(w, &view));
     whose.extend(w.card.iter().map(|b| (b.ball, true)));

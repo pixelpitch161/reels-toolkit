@@ -5,19 +5,23 @@
 //!   three and many shots, a beam, a wave, every ball, a fan), a crack where something heavy landed (a crash, a giant),
 //!   a ring of ink for the rest. They lie on the page as on paper, bitten notes and all; cover written over one later
 //!   hides it.
-//! - The sights are light, added over the page and the balls as the shots are ([`sights`]), each lighting the page
-//!   round it and glowing as a shot's head does ([`lights`]): a beam a wide trail of the fighter's colour with a white
-//!   core from the shooter to its head, the fighter's glyph there; a wave a band of light sweeping the enemy side from
-//!   the middle line, its crest white, reaching each ball on its hit, lights strung down it; a big ring three such
-//!   waves going out in rings from where it lands, lights riding the first; a crash its spot lit through the aim bar, a
-//!   cross of light, then the fighter's shot (the Voice's MIC DROP a microphone), big, falling onto it with its trail
-//!   behind it, and on the one sparks and rings of light going out to its splash; every ball the fighter's shot falling
-//!   onto each ball, a ring of light closing on it; a freeze a ring of cold light and crystals of ice flying off each
-//!   ball it froze; a cover a bank of fog in the air over each wall it writes, lit as the page is, which then rises in
-//!   the relief ([`super::relief`]); a shield a dome of glass drawn up round each ball of its side by a hoop of light,
-//!   and a flash on the one; a trap a ring of light snapping shut on each ball it caught. A giant's (bigger, and its
-//!   crack), a fan's and a swarm's shots, a chain's links and the rest's are their shots' ([`super::shots`]); what a
-//!   shield, a trap, a freeze and a shrink leave on a ball is the ball's ([`super::balls`]).
+//! - The sights are light, added over the page and the balls as the shots are ([`sights`]), and light the page round
+//!   them ([`lights`]: all but a cover's, which is fog and gives none): a beam a wide trail of the fighter's colour
+//!   with a white core from the shooter to its head, the fighter's glyph there; a wave a band of light sweeping the
+//!   enemy side from the middle line, its crest white, reaching each ball on its hit, lights strung down it; a big ring
+//!   three such waves going out in rings from where it lands, lights riding the first; a crash its spot lit through the
+//!   aim bar, a cross of light, then the fighter's shot (the Voice's MIC DROP a microphone), big, falling onto it, and
+//!   on the one sparks and rings of light going out to its splash; every ball the fighter's shot falling onto each
+//!   ball; a freeze a ring of cold light and crystals of ice flying off each ball it froze; a cover a bank of fog in
+//!   the air over each wall it writes, lit as the page is, which then rises in the relief ([`super::relief`]); a shield
+//!   a dome of glass drawn up round each ball of its side by a hoop of light, and a flash on the one; a trap a ring of
+//!   light snapping shut on each ball it caught. A giant's (bigger, and its crack), a fan's and a swarm's shots, a
+//!   chain's links and the rest's are their shots' ([`super::shots`]); what a shield, a trap, a freeze and a shrink
+//!   leave on a ball is the ball's ([`super::balls`]).
+//! - A shot a special drops falls as it looks from straight above, where the camera is ([`Fall`]): it stays over the
+//!   spot it lands on, big and near the camera at first, and comes down to its size there, faster and faster, the
+//!   shadow it casts sliding in under it, tightening and darkening, and a ring of light closing on it. So it needs room
+//!   on the screen round its spot alone, where a fall down the screen would come out from behind the top bar.
 //! - A shield and a cover bring something to their own side and fire their fighter's shot as well, and the follow cam
 //!   goes with the shot: from the one on it mostly has their side out of its frame. So their domes and their fog come
 //!   in through the aim bar, while it still has them in it ([`comes`]).
@@ -30,25 +34,24 @@
 //!   eighth.
 
 use bf_barfight::kit::{Form, Trick};
-use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W};
+use bf_barfight::page::{PAGE_H, PAGE_W};
 use bf_barfight::world::StatusKind;
-use bf_barfight::{Mark, Play, Side, Turn};
+use bf_barfight::{Mark, Match, Play, Side, Turn};
 use bf_core::dmath;
+use bf_core::grid::Grid;
 use bf_core::rng::Generator;
 
 use super::balls::{self, PageBall, drawn_r, glassy};
 use super::camera::to_page;
 use super::hud::{SEE, layer, shaded};
-use super::lit::{Emitter, HB, glass_lamp, lamp, lifted, vnoise};
-use super::looks::{self, ICE, INK_COL, WHITE_HOT, capsule, light_ring, shine};
-use super::shots::{
-    CLEAR, SPIKE_SIZE, Settled, THIN, TRAIL_BACK, form_of, head, head_px, light_trail, span, sparks, trick_of,
-};
-use super::{Draw, ShotLook, lengths, point_along, skin, way_flown};
+use super::lit::{self, Emitter, HB, World, glass_lamp, lamp, lifted, vnoise};
+use super::looks::{self, ICE, INK_COL, Pose, WHITE_HOT, capsule, light_posed, light_ring, shine};
+use super::shots::{CLEAR, Settled, THIN, TRAIL_BACK, form_of, head_glow, head_px, span, sparks, trick_of};
+use super::{Draw, ShotLook, lengths, point_along, shatter, skin, way_flown};
 use crate::bold::px;
 use crate::boxlook::text::OUTLINE;
 use crate::camera::V3;
-use crate::config::{BAYER, H, SAFE, W, ease};
+use crate::config::{BAYER, H, SAFE, W, ease, lerp};
 use crate::font;
 use crate::img::{Img, Rgb8};
 use crate::raster::Glow;
@@ -198,30 +201,33 @@ fn mark<S: px::Surface + ?Sized>(img: &mut S, d: &Draw, mk: &Mark, kind: MarkKin
 /// The turn `k`'s special's own sight at the picture's time in light, added to `arr` (0 to 255 a channel before the
 /// clip), by its form (for a copy, the form it fired back), in its side's colour [`lifted`]: see the module. A cover's
 /// fog and a freeze's crystals are solid: mixed in, not added.
-pub(crate) fn sights(arr: &mut Img<f32>, d: &Draw, k: usize) {
+pub(crate) fn sights(arr: &mut Img<f32>, w: &World, k: usize) {
+    let d = w.d;
     let turn = &d.m().turns[k];
     let col = lifted(d.color(turn.side));
     match form_of(turn) {
         Some(Form::Beam) => beam(arr, d, k, col),
         Some(Form::Wave) => wave(arr, d, turn, col),
-        Some(Form::EveryBall) => drops(arr, d, turn, col),
-        Some(Form::Crash) => crash(arr, d, turn, col),
+        Some(Form::EveryBall) => falls(d, k).iter().for_each(|fall| falling(arr, w, fall, col)),
+        Some(Form::Crash) => crash(arr, w, k, col),
         Some(Form::BigRing) => rings(arr, d, turn, col),
-        Some(Form::Freeze) => ice(arr, d, turn),
-        Some(Form::Cover) => fog(arr, d, turn),
-        Some(Form::Shield) => domes(arr, d, turn, col),
+        Some(Form::Freeze) => ice(arr, w, turn),
+        Some(Form::Cover) => fog(arr, w, turn),
+        Some(Form::Shield) => domes(arr, w, turn, col),
         Some(Form::Trap) => snaps(arr, d, turn, col),
         _ => {}
     }
 }
 
 /// The light the turn `k`'s special's sight gives at the picture's time, at its own strength
-/// ([`super::lit::World::new`] makes it as strong as the mood's `glow_k`), as a shot's does
-/// ([`super::shots::lights`]): a beam's head a light over it and a glow round it, as a shot's head, with two lights
-/// along it and glows every 40 pixels; a wave four lights strung down its crest; a big ring three lights riding its
-/// first ring; a crash's glyph and every ball's drops each a light over it as it falls, and a crash on the one a flash
-/// of light over its spot and its glow; a freeze a cold light over each ball it froze while its ice bursts; a shield a
-/// light over each ball its dome goes up round, as strong as the hoop that draws it up is wide, and its flash's. The
+/// ([`super::lit::World::new`] makes it as strong as the mood's `glow_k`), as a shot's does ([`super::shots::lights`]):
+/// a beam's head a light over it and a glow round it, as a shot's head, with two lights along it and glows every 40
+/// pixels; a wave four lights strung down its crest; a big ring three lights riding its first ring; each shot a special
+/// drops a light over its spot, coming down and growing stronger with it, and an every ball's a glow round it too, as a
+/// shot's head (a crash's is so big that a glow would wash its colour out); a crash on the one a flash of light over
+/// its spot and its glow; a freeze a cold light over each ball it froze while its ice bursts; a shield a light over
+/// each ball its dome goes up round, as strong as the hoop that draws it up is wide, and its flash's; a trap a light
+/// over each ball it snaps shut on, fading with the snap. A cover gives none: its fog is lit, it is no light. The
 /// heads' lights go to `heads`, the rest to `emitters`, the glows to `glows`.
 pub(crate) fn lights(d: &Draw, k: usize, heads: &mut Vec<Emitter>, emitters: &mut Vec<Emitter>, glows: &mut Vec<Glow>) {
     let turn = &d.m().turns[k];
@@ -233,6 +239,21 @@ pub(crate) fn lights(d: &Draw, k: usize, heads: &mut Vec<Emitter>, emitters: &mu
         rgb: col.map(|c| c / 255.0 * k + lift),
         r,
     };
+    for fall in falls(d, k) {
+        let ((x, y), near) = (fall.to, 1.0 - fall.up);
+        heads.push(light(
+            x,
+            y,
+            HB + HIGH * fall.up,
+            0.35 * near,
+            0.08 * near,
+            3.0 * fall.size,
+        ));
+        if form_of(turn) == Some(Form::EveryBall) {
+            let (c, size) = fall.seen(d);
+            glows.push(head_glow(c, size, col, fall.shows()));
+        }
+    }
     match form_of(turn) {
         Some(Form::Beam) => {
             let Some((from, to, a)) = beam_now(d, k) else {
@@ -245,13 +266,7 @@ pub(crate) fn lights(d: &Draw, k: usize, heads: &mut Vec<Emitter>, emitters: &mu
             }
             let look = d.pic.scene.looks[turn.side.index()];
             let (p0, p1) = (d.at(from[0], from[1]), d.at(to[0], to[1]));
-            glows.push(Glow {
-                x: p1.0,
-                y: p1.1,
-                r: 1.4 * head_px(look.size, z),
-                col: col.map(|c| c * 0.8 + 50.0),
-                inten: 0.2 * a,
-            });
+            glows.push(head_glow(p1, head_px(look.size, z), col, a));
             let long = dmath::hypot(p1.0 - p0.0, p1.1 - p0.1);
             let w = (12.0 * z).max(4.0);
             let mut s = 40.0;
@@ -276,20 +291,10 @@ pub(crate) fn lights(d: &Draw, k: usize, heads: &mut Vec<Emitter>, emitters: &mu
                 }
             }
         }
-        Some(Form::EveryBall) => {
-            for (_, fall) in drops_now(d, turn) {
-                let ((x, y), _) = fall.head(d, d.pic.scene.looks[turn.side.index()]);
-                heads.push(light(x, y, HB, 0.3 * fall.u, 0.05 * fall.u, 45.0));
-            }
-        }
         Some(Form::Crash) => {
             let Some((x, y, reach)) = crash_spot(turn) else {
                 return;
             };
-            if let Some(fall) = crash_fall(d, turn, (x, y)) {
-                let ((x, y), _) = fall.head(d, crash_look(d, turn));
-                heads.push(light(x, y, HB, 0.35 * fall.u, 0.08 * fall.u, 60.0));
-            }
             let age = d.p - turn.t_one;
             if (0.0..CRASH_LIGHT_S).contains(&age) {
                 let k = (1.0 - age / CRASH_LIGHT_S) * (1.0 - age / CRASH_LIGHT_S);
@@ -330,6 +335,11 @@ pub(crate) fn lights(d: &Draw, k: usize, heads: &mut Vec<Emitter>, emitters: &mu
                 }
             }
         }
+        Some(Form::Trap) => {
+            for (b, u) in fresh(d, turn, StatusKind::Pending) {
+                emitters.push(light(b.at.0, b.at.1, HB, 0.25 * (1.0 - u * u), 0.0, 50.0));
+            }
+        }
         Some(Form::Freeze) => {
             for (b, u) in fresh(d, turn, StatusKind::Frozen) {
                 emitters.push(Emitter {
@@ -346,13 +356,19 @@ pub(crate) fn lights(d: &Draw, k: usize, heads: &mut Vec<Emitter>, emitters: &mu
 /// How long a crash's flash lights the page round its spot after the one, and how long it glows (seconds).
 const CRASH_LIGHT_S: f64 = 0.6;
 const CRASH_FLASH_S: f64 = 0.25;
-/// The shots a special drops ([`Fall`]): how many times as big as the fighter shoots it a crash's is and each of every
-/// ball's, and how far above where it lands each starts to fall (page units).
-const CRASH: (f64, f64) = (2.2, 240.0);
-const DROP: (f64, f64) = (1.3, 160.0);
-/// How much of its trail a falling shot shows (trail units), a trail at most as big as a shot's this many times bigger,
-/// so that a crash's glyph stands out of its own ([`falling`]).
-const TAIL: (f64, f64) = (40.0, 1.4);
+/// The shots a special drops ([`Fall`]), as each lands and as it starts to fall: how far a crash's reaches from its
+/// middle (page units; as it lands about as far as a ball, whatever its fighter shoots), and how many times as big as
+/// its fighter shoots it each of an every ball's is.
+const CRASH: (f64, f64) = (22.0, 36.0);
+const DROP: (f64, f64) = (1.0, 1.9);
+/// How high over a ball's middle a shot starts to fall, for its light on the page (page units).
+const HIGH: f64 = 160.0;
+/// What a falling shot casts on the page, as it lands and as it starts to fall: how far away from the lamp its shadow
+/// lies and how far to each side its edge softens (pixels at zoom 1), and how strong it is, a share of a full shadow.
+const CAST: [(f64, f64, f64); 2] = [(2.0, 2.0, 0.9), (42.0, 9.0, 0.45)];
+/// The ring of light closing on a falling shot: how many times as far out as the shot reaches it is as it lands and as
+/// it starts to fall, and how strong it is.
+const CLOSING: (f64, f64, f64) = (1.1, 2.1, 0.8);
 
 /// How dark a lights-out has the room at the picture's time, 0 to 1 (the darkest of those still on the page): coming
 /// in over the three beats from its aim and going out over the three from two beats after its one, each eased (no
@@ -373,9 +389,62 @@ fn comes(d: &Draw, turn: &Turn) -> f64 {
     ease((d.p - turn.t_aim) / (3.0 * (d.bar() / 4.0)))
 }
 
+/// When a cover's fog has lifted ([`fog`]), in bars `bar` long: two beats after its turn's one.
+fn lifts(turn: &Turn, bar: f64) -> f64 {
+    turn.t_one + bar / 2.0
+}
+
+/// What a turn puts on its own side ([`own_side`]): the page point it is on, and from when until when its sight shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Put {
+    pub(crate) at: (f64, f64),
+    pub(crate) from: f64,
+    pub(crate) to: f64,
+}
+
+/// What the turn `turn` of the match `m` puts on its own side's balls, for the mini-map to give way to
+/// ([`super::minimap::Fade`]): a dome on each ball it shields, going up from its aim, its flash gone an eighth after
+/// its status ([`domes`]); a cover's fog, from its aim until it has lifted ([`fog`]), on each wall it writes and on
+/// each ball of its side still standing, which has one in front of it; and HP given back to a ball, for the beat from
+/// its status ([`balls::states`]).
+pub(crate) fn own_side(m: &Match, turn: &Turn) -> Vec<Put> {
+    let bar = m.clock.bar;
+    let mut out: Vec<Put> = (turn.status.iter())
+        .filter_map(|st| {
+            let (from, to) = match st.what {
+                StatusKind::Shield => (turn.t_aim, st.t + bar / 8.0),
+                StatusKind::Healed(_) => (st.t, st.t + bar / 4.0),
+                _ => return None,
+            };
+            let b = m.balls.get(st.ball)?;
+            Some(Put {
+                at: (b.x, b.y),
+                from,
+                to,
+            })
+        })
+        .collect();
+    if form_of(turn) == Some(Form::Cover) {
+        let gone = |i: usize| {
+            let mut hits = m.turns.iter().flat_map(|turn| &turn.hits);
+            hits.any(|h| h.ball == i && h.popped && h.t < turn.t_one)
+        };
+        let covered = (m.balls.iter().enumerate())
+            .filter(|&(i, b)| b.side == turn.side && !gone(i))
+            .map(|(_, b)| (b.x, b.y));
+        let walls = turn.writes.iter().map(|w| (w.piece.x, w.piece.y));
+        out.extend(covered.chain(walls).map(|at| Put {
+            at,
+            from: turn.t_aim,
+            to: lifts(turn, bar),
+        }));
+    }
+    out
+}
+
 /// A beam's line at the picture's time: where it leaves and where its head is (page points) and how much of it shows,
 /// from when it leaves until the turn ends, fading over the turn's last eighth.
-fn beam_now(d: &Draw, k: usize) -> Option<([f64; 2], [f64; 2], f64)> {
+pub(crate) fn beam_now(d: &Draw, k: usize) -> Option<([f64; 2], [f64; 2], f64)> {
     let turn = &d.m().turns[k];
     let (trace, &leaves) = (turn.traces.first()?, d.pic.scene.ways[k].first()?);
     let pts = &trace.path.pts;
@@ -389,7 +458,7 @@ fn beam_now(d: &Draw, k: usize) -> Option<([f64; 2], [f64; 2], f64)> {
 /// (a halo of the fighter's colour 0.9 of its width round, a body 0.45 and a white-hot core 0.16; the width is
 /// `12 z` pixels, 4 at the least), ending [`TRAIL_BACK`] head sizes behind the head and thinning over the [`CLEAR`]
 /// before that, as a shot's trail does, so the head's glyph stands clear (carried ruling R77); a flare where it leaves;
-/// and its head the fighter's glyph, drawn as a shot's head ([`head`], [`head_px`]).
+/// and its head the fighter's glyph, drawn as a shot's head ([`Pose::of_shot`], [`head_px`]).
 fn beam(arr: &mut Img<f32>, d: &Draw, k: usize, col: V3) {
     let Some((from, to, a)) = beam_now(d, k) else {
         return;
@@ -416,7 +485,7 @@ fn beam(arr: &mut Img<f32>, d: &Draw, k: usize, col: V3) {
         light_ring(arr, rim, 0.0, 0.7 * w, col, 0.5 * a);
         light_ring(arr, rim, 0.0, 0.3 * w, WHITE_HOT, 0.6 * a);
     }
-    head(arr, look, p1, size, heading, d.p, col, a);
+    light_posed(arr, look.glyph, Pose::of_shot(look, p1, size, heading, d.p), col, a);
 }
 
 /// Where a front keyed at (time, x) is at `t`: straight between its keys, at its first before them and its last after.
@@ -495,86 +564,106 @@ fn wave(arr: &mut Img<f32>, d: &Draw, turn: &Turn, col: V3) {
     }
 }
 
-/// A shot a special drops onto the page, falling down the screen, at the picture's time.
-struct Fall {
-    /// The page point it lands on.
-    to: (f64, f64),
-    /// How far above that it still is (page units).
-    above: f64,
-    /// How far it has come, 0 to 1.
-    u: f64,
-    /// How many times as big as its fighter shoots it.
-    k: f64,
+/// A shot a special drops onto the page, at the picture's time, as the camera sees it from straight above: over the
+/// point it lands on all the way, big while it is high, near the camera, and down to its size there as it lands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Fall {
+    /// What falls.
+    pub(crate) look: ShotLook,
+    /// The page point it lands on: a ball's middle, which from above is the ball's top, or the bare page.
+    pub(crate) to: (f64, f64),
+    /// How far through its fall it is, 0 to 1.
+    pub(crate) u: f64,
+    /// How high it still is, 1 to 0, falling faster and faster.
+    up: f64,
+    /// How far it reaches from its middle (page units).
+    size: f64,
 }
 
 impl Fall {
     /// The fall onto the page point `to` that ends at `t1`, over the two eighths (`eighth` long) before it, of a shot
-    /// `size.0` times as big as its fighter shoots it, from `size.1` page units up, faster as it falls; none before
-    /// or after it.
-    fn at(p: f64, t1: f64, eighth: f64, to: (f64, f64), size: (f64, f64)) -> Option<Fall> {
-        let u = (p - (t1 - 2.0 * eighth)) / (2.0 * eighth);
-        (0.0..1.0).contains(&u).then_some(Fall {
-            to,
-            above: size.1 * (1.0 - u * u),
-            u,
-            k: size.0,
+    /// that looks like `look` and is `size.0` page units big as it lands and `size.1` as it starts. None before it, and
+    /// none from `t1` on: the hit stop holds the picture at exactly `t1`, and there the hit shows and the shot is gone,
+    /// so it is the time that ends the fall, not how far through it the shot is (which may round to just under 1).
+    pub(crate) fn at(p: f64, t1: f64, eighth: f64, to: (f64, f64), look: ShotLook, size: (f64, f64)) -> Option<Fall> {
+        let t0 = t1 - 2.0 * eighth;
+        (t0 <= p && p < t1).then(|| {
+            let u = ((p - t0) / (2.0 * eighth)).clamp(0.0, 1.0);
+            let up = 1.0 - u * u;
+            Fall {
+                look,
+                to,
+                u,
+                up,
+                size: lerp(size.0, size.1, up),
+            }
         })
     }
 
-    /// The middle of its glyph (a page point), for a shot that looks like `look`, and how big that is drawn (pixels,
-    /// [`head_px`]). Its foot lands on the point, not its middle, so it stands clear over what it hits until it does.
-    fn head(&self, d: &Draw, look: ShotLook) -> ((f64, f64), f64) {
-        let size = head_px(look.size * self.k, d.z());
-        ((self.to.0, self.to.1 - self.above - size / d.z()), size)
+    /// Where the middle of its glyph is on the screen, and how big that is drawn (pixels, [`head_px`]).
+    pub(crate) fn seen(&self, d: &Draw) -> ((f64, f64), f64) {
+        (d.at(self.to.0, self.to.1), head_px(self.size, d.z()))
+    }
+
+    /// How much of it shows, 0 to 1: it comes in over the first half of its fall.
+    fn shows(&self) -> f64 {
+        ease(self.u / 0.45)
     }
 }
 
-/// The top of a ball as it is drawn ([`drawn_r`]), its middle at the page point (`x`, `y`): a page point.
-fn top_of(d: &Draw, (x, y): (f64, f64)) -> (f64, f64) {
-    (x, y - drawn_r(d.z()) / d.z())
-}
-
-/// A falling shot `fall` that looks like `look` in light, coming in over the first quarter of its way: its head as a
-/// shot's is drawn ([`head`]), pointing down, and behind it the last [`TAIL`] of its own trail, ending and thinning as
-/// a shot's does, its marks still as it falls past them ([`light_trail`]).
-fn falling(arr: &mut Img<f32>, d: &Draw, look: ShotLook, fall: &Fall, col: V3) {
-    let z = d.z();
-    let ((x, y), size) = fall.head(d, look);
-    let (c, a) = (d.at(x, y), ease(4.0 * fall.u));
-    // screen pixels a trail unit
-    let unit = look.size * fall.k.min(TAIL.1) / SPIKE_SIZE * z;
-    let pts: Vec<(f64, f64, f64)> = (0..=24)
-        .map(|j| {
-            // how far behind the head's middle, in pixels
-            let back = TRAIL_BACK * size + TAIL.0 * unit * (1.0 - f64::from(j) / 24.0);
-            (c.0, c.1 - back, -(fall.above * z + back) / unit)
-        })
-        .collect();
-    light_trail(arr, &pts, look.trail, unit, col, a, CLEAR * size / unit);
-    head(arr, look, c, size, dmath::PI / 2.0, d.p, col, a);
-}
-
-/// Every ball's drops at the picture's time: for each ball it hits, over the two eighths before its hit, the ball's
-/// middle on the page and the shot falling onto its top ([`top_of`]).
-fn drops_now<'t>(d: &'t Draw, turn: &'t Turn) -> impl Iterator<Item = ((f64, f64), Fall)> + 't {
-    let eighth = d.bar() / 8.0;
-    (turn.hits.iter()).filter(|h| h.t >= turn.t_one).filter_map(move |h| {
-        let b = &d.m().balls[h.ball];
-        let fall = Fall::at(d.p, h.t, eighth, top_of(d, (b.x, b.y)), DROP)?;
-        Some(((b.x, b.y), fall))
-    })
-}
-
-/// Every ball in light ([`drops_now`]): the fighter's shot falling onto each ball it hits ([`falling`]), and a ring of
-/// light closing on the ball as it nears, for no target ring is drawn on them.
-fn drops(arr: &mut Img<f32>, d: &Draw, turn: &Turn, col: V3) {
-    let r = drawn_r(d.z());
-    for (ball, fall) in drops_now(d, turn) {
-        let (c, rad) = (d.at(ball.0, ball.1), r * (2.4 - 1.3 * fall.u));
-        light_ring(arr, c, rad, (0.07 * r).max(0.9), col, 0.8 * fall.u);
-        light_ring(arr, c, rad, (0.03 * r).max(0.5), WHITE_HOT, 0.6 * fall.u);
-        falling(arr, d, d.pic.scene.looks[turn.side.index()], &fall, col);
+/// The shots the turn `k`'s special drops, at the picture's time ([`Fall`]): an every ball's the fighter's shot onto
+/// each ball it hits, landing on its hit; a crash's what it drops ([`crash_look`]) onto its spot ([`crash_spot`]),
+/// landing on the one. None for any other play.
+pub(crate) fn falls(d: &Draw, k: usize) -> Vec<Fall> {
+    let (turn, eighth) = (&d.m().turns[k], d.bar() / 8.0);
+    match form_of(turn) {
+        Some(Form::EveryBall) => {
+            let look = d.pic.scene.looks[turn.side.index()];
+            (turn.hits.iter().filter(|h| h.t >= turn.t_one))
+                .filter_map(|h| {
+                    let b = &d.m().balls[h.ball];
+                    Fall::at(
+                        d.p,
+                        h.t,
+                        eighth,
+                        (b.x, b.y),
+                        look,
+                        (DROP.0 * look.size, DROP.1 * look.size),
+                    )
+                })
+                .collect()
+        }
+        Some(Form::Crash) => (crash_spot(turn).into_iter())
+            .filter_map(|(x, y, _)| Fall::at(d.p, turn.t_one, eighth, (x, y), crash_look(d, turn), CRASH))
+            .collect(),
+        _ => Vec::new(),
     }
+}
+
+/// A falling shot in light ([`Fall`]): the shadow it casts on the page ([`CAST`]), which slides in under it from the
+/// side away from the lamp, tightening and darkening as the shot nears; a ring of light closing on it with the shot
+/// ([`CLOSING`]); and its glyph as a big shot's ([`Pose::big`]), pointing down the screen if it faces its way.
+fn falling(arr: &mut Img<f32>, w: &World, fall: &Fall, col: V3) {
+    let (d, (c, size), k) = (w.d, fall.seen(w.d), fall.shows());
+    let z = d.z().max(0.75);
+    let pose = Pose {
+        big: true,
+        ..Pose::of_shot(fall.look, c, size, dmath::PI / 2.0, d.p)
+    };
+    let [low, high] = CAST;
+    let (lx, ly) = shatter::lamp_way(w, fall.to);
+    let push = lerp(low.0, high.0, fall.up) * z;
+    let under = Pose {
+        c: (c.0 - lx * push, c.1 - ly * push),
+        ..pose
+    };
+    let soft = lerp(low.1, high.1, fall.up) * z;
+    let strength = lerp(low.2, high.2, fall.up) * k;
+    looks::shade_glyph(arr, fall.look.glyph, under, soft, lit::full_shadow(&w.mood), strength);
+    let (rad, wide) = (size * lerp(CLOSING.0, CLOSING.1, fall.up), 1.6 * z);
+    light_ring(arr, c, rad, wide.max(0.9), col, 0.8 * CLOSING.2 * k);
+    light_ring(arr, c, rad, (0.4 * wide).max(0.5), WHITE_HOT, 0.6 * CLOSING.2 * k);
+    light_posed(arr, fall.look.glyph, pose, col, k);
 }
 
 /// A crash's spot: the middle of its splash (its biggest mark) and how far it reaches, else its aim and its ring.
@@ -585,16 +674,8 @@ fn crash_spot(turn: &Turn) -> Option<(f64, f64, f64)> {
     splash.or(turn.aim.as_ref().map(|aim| (aim.x, aim.y, aim.ring)))
 }
 
-/// A crash's shot falling onto its spot (`x`, `y`) at the picture's time, over the two eighths before its one: onto the
-/// top of the ball that stands there ([`top_of`]), if its hits say it struck one there, else onto the spot.
-fn crash_fall(d: &Draw, turn: &Turn, (x, y): (f64, f64)) -> Option<Fall> {
-    let struck = (turn.hits.iter()).any(|h| (h.x - x).abs() < 1e-6 && (h.y + BALL_R - y).abs() < 1e-6);
-    let to = if struck { top_of(d, (x, y)) } else { (x, y) };
-    Fall::at(d.p, turn.t_one, d.bar() / 8.0, to, CRASH)
-}
-
 /// What a crash drops: a thing of its own where its words name one ([`looks::crash_glyph`]: the Voice's MIC DROP a
-/// microphone), as big as its fighter's shot, upright and with the shot's trail; else the shot itself.
+/// microphone), upright; else the shot itself.
 fn crash_look(d: &Draw, turn: &Turn) -> ShotLook {
     let shot = d.pic.scene.looks[turn.side.index()];
     let own = match &turn.play {
@@ -610,19 +691,20 @@ fn crash_look(d: &Draw, turn: &Turn) -> ShotLook {
 
 /// A crash in light ([`crash_spot`]): through the aim bar its spot marked with a cross of light (the fighter's colour
 /// round a white-hot core) in a ring of light, pulsing on the beat; over the two eighths before the one what it drops
-/// ([`crash_look`]), big, falling onto it ([`crash_fall`], [`falling`]), the cross going out as it nears; on the one
+/// ([`crash_look`]), big, falling onto it ([`falls`], [`falling`]), the cross going out as it nears; on the one
 /// sparks flying out over the splash ([`sparks`]) and two rings of light going out to its reach ([`swell`]), an eighth
 /// apart.
-fn crash(arr: &mut Img<f32>, d: &Draw, turn: &Turn, col: V3) {
+fn crash(arr: &mut Img<f32>, w: &World, k: usize, col: V3) {
+    let (d, turn) = (w.d, &w.d.m().turns[k]);
     let Some((x, y, reach)) = crash_spot(turn) else {
         return;
     };
     let (p, z, eighth) = (d.p, d.z(), d.bar() / 8.0);
     let c = d.at(x, y);
-    let fall = crash_fall(d, turn, (x, y));
+    let fall = falls(d, k).pop();
     if turn.t_aim <= p && p < turn.t_one {
         let near = fall.as_ref().map_or(0.0, |fall| ease(fall.u));
-        let a = ((p - turn.t_aim) / eighth).min(1.0) * (0.7 + 0.3 * pulse(p, d.bar() / 4.0)) * (1.0 - near);
+        let a = ((p - turn.t_aim) / eighth).min(1.0) * (0.7 + 0.3 * pulse(d)) * (1.0 - near);
         let (k, w) = (9.0 * z, (2.4 * z).max(1.5));
         for (p0, p1) in [
             ((c.0 - k, c.1 - k), (c.0 + k, c.1 + k)),
@@ -634,7 +716,7 @@ fn crash(arr: &mut Img<f32>, d: &Draw, turn: &Turn, col: V3) {
         light_ring(arr, c, 1.6 * k, (0.12 * k).max(0.8), col, 0.5 * a);
     }
     if let Some(fall) = fall {
-        falling(arr, d, crash_look(d, turn), &fall, col);
+        falling(arr, w, &fall, col);
     }
     let age = p - turn.t_one;
     let seed = d.m().seed ^ u64::from(turn.n).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xC2A5;
@@ -648,13 +730,11 @@ fn crash(arr: &mut Img<f32>, d: &Draw, turn: &Turn, col: V3) {
     }
 }
 
-/// How the beat pulses at the picture time `p`, beats `beat` long from 0 (Boxing's beat glows' pulse,
-/// `Grid::beat_pulse(p, 0.2, 0.12)`): 1 on each beat, falling away after it, swelling back over the 0.12 s before the
-/// next. (A charge left on a ball pulses with it too, [`balls::states`].)
-pub(crate) fn pulse(p: f64, beat: f64) -> f64 {
-    let ph = p.rem_euclid(beat);
-    let up = ((ph - (beat - 0.12)) / 0.12).clamp(0.0, 1.0);
-    dmath::exp(-ph / 0.2).max(up * up * (3.0 - 2.0 * up))
+/// How the music's beat pulses at the picture's time, as Boxing's beat glows do ([`Grid::beat_pulse`]): 1 on each beat,
+/// falling away after it, swelling back over the 0.12 s before the next. (A charge left on a ball pulses with it too,
+/// [`balls::states`].)
+pub(crate) fn pulse(d: &Draw) -> f64 {
+    Grid::new(d.m().clock.bpm).beat_pulse(d.p, 0.2, 0.12)
 }
 
 /// A big ring's rings at the picture's time: its mark (the biggest), and for each of its three rings still going out
@@ -724,8 +804,8 @@ fn fresh(d: &Draw, turn: &Turn, what: StatusKind) -> Vec<(PageBall, f64)> {
 /// A freeze in light: off each ball it froze ([`fresh`]), over the eighth from then, a ring of ice light going out with
 /// eight crystals of ice ([`looks::crystal`]) flying from the ball, every other one smaller, fading; the ice on the
 /// ball itself is the ball's ([`balls::states`]).
-fn ice(arr: &mut Img<f32>, d: &Draw, turn: &Turn) {
-    let room = glass_lamp(dim(d));
+fn ice(arr: &mut Img<f32>, w: &World, turn: &Turn) {
+    let (d, room) = (w.d, glass_lamp(w.dim));
     for (b, u) in fresh(d, turn, StatusKind::Frozen) {
         let (c, r) = (d.at(b.at.0, b.at.1), b.r);
         swell(
@@ -752,9 +832,10 @@ fn ice(arr: &mut Img<f32>, d: &Draw, turn: &Turn) {
 /// together one bank ([`Puff`]), drawn as Boxing draws smoke, in flat dithered tones that a drifting noise breaks up,
 /// lit from up on the left and blue in its own shade; mixed in over what lies under it, as lit in a lights-out as the
 /// room is ([`lamp`]).
-fn fog(arr: &mut Img<f32>, d: &Draw, turn: &Turn) {
+fn fog(arr: &mut Img<f32>, w: &World, turn: &Turn) {
+    let d = w.d;
     let (p, beat) = (d.p, d.bar() / 4.0);
-    let (come, gone) = (comes(d, turn), turn.t_one + 2.0 * beat);
+    let (come, gone) = (comes(d, turn), lifts(turn, d.bar()));
     if come <= 0.0 || p >= gone {
         return;
     }
@@ -762,20 +843,20 @@ fn fog(arr: &mut Img<f32>, d: &Draw, turn: &Turn) {
     let drift = (p - turn.t_aim) / (gone - turn.t_aim);
     let roll = if turn.side == Side::A { come - 1.0 } else { 1.0 - come } * ROLL;
     let mut bank = Vec::new();
-    for (j, w) in turn.writes.iter().enumerate() {
+    for (j, wall) in turn.writes.iter().enumerate() {
         let mut rng = Generator::from_seq(&[d.m().seed, 0xF06, u64::from(turn.n), j as u64]);
         let mut near = |k: f64| (rng.random() * 2.0 - 1.0) * k;
         for _ in 0..PUFFS {
             let (ox, oy) = (near(34.0), near(30.0));
             let (reach, way) = (26.0 + near(8.0), near(1.0));
             bank.push(Puff {
-                x: w.piece.x + ox + roll + 14.0 * way * drift,
-                y: w.piece.y + oy - 8.0 * drift,
+                x: wall.piece.x + ox + roll + 14.0 * way * drift,
+                y: wall.piece.y + oy - 8.0 * drift,
                 reach,
             });
         }
     }
-    let (seed, room) = (d.m().seed ^ u64::from(turn.n), lamp(dim(d)));
+    let (seed, room) = (d.m().seed ^ u64::from(turn.n), lamp(w.dim));
     // the pixels each wall's puffs reach, each pixel once
     let boxes: Vec<_> = bank.chunks(PUFFS).filter_map(|wall| reached(d, wall)).collect();
     for (j, &(x0, y0, x1, y1)) in boxes.iter().enumerate() {
@@ -848,8 +929,9 @@ fn lies(bank: &[Puff], x: f64, y: f64) -> (f64, f64) {
 /// by the one, from which the ball wears it ([`balls::states`]); and over the eighth from then a flash, a ring of light
 /// opening from the ball's rim out to the dome's ([`balls::DOME`] radii), the side's colour made pale ([`glassy`]) with
 /// a white-hot ring in it, fading.
-fn domes(arr: &mut Img<f32>, d: &Draw, turn: &Turn, col: V3) {
-    let (up, room) = (comes(d, turn), glass_lamp(dim(d)));
+fn domes(arr: &mut Img<f32>, w: &World, turn: &Turn, col: V3) {
+    let d = w.d;
+    let (up, room) = (comes(d, turn), glass_lamp(w.dim));
     for (b, _) in given(d, turn, StatusKind::Shield).iter().filter(|(_, t)| d.p < *t) {
         balls::dome(arr, d.at(b.at.0, b.at.1), b.r, col, up, room);
     }

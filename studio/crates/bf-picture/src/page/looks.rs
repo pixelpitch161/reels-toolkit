@@ -14,6 +14,7 @@ use super::INK;
 use crate::bold::pale;
 use crate::bold::px;
 use crate::camera::V3;
+use crate::config::ss;
 use crate::img::Img;
 
 /// The page's ink as a drawing colour.
@@ -766,6 +767,9 @@ pub(crate) struct Pose {
     /// Whether it is mirrored top to bottom before it turns: a shape that faces its way, flying leftward, keeps its top
     /// up.
     pub flip: bool,
+    /// Whether it is a big one, well over the size its fighter shoots it (a giant's, a falling one): in light it is
+    /// drawn as a solid thing then ([`light_posed`]).
+    pub big: bool,
 }
 
 impl Pose {
@@ -776,16 +780,31 @@ impl Pose {
             size,
             turn: 0.0,
             flip: false,
+            big: false,
         }
     }
 
     /// Facing the way `heading` (radians clockwise from the right), its top kept up.
     pub(crate) fn facing(c: (f64, f64), size: f64, heading: f64) -> Pose {
         Pose {
-            c,
-            size,
             turn: heading,
             flip: dmath::cos(heading) < 0.0,
+            ..Pose::at(c, size)
+        }
+    }
+
+    /// A shot's that looks like `look`, at the picture time `p`: spinning at its spin, else facing the way it flies
+    /// (`heading`) if its glyph faces its way, else upright.
+    pub(crate) fn of_shot(look: ShotLook, c: (f64, f64), size: f64, heading: f64, p: f64) -> Pose {
+        if look.spin != 0.0 {
+            Pose {
+                turn: look.spin * dmath::TAU * p,
+                ..Pose::at(c, size)
+            }
+        } else if faces_its_way(look.glyph) {
+            Pose::facing(c, size, heading)
+        } else {
+            Pose::at(c, size)
         }
     }
 }
@@ -793,7 +812,9 @@ impl Pose {
 /// Draws the glyph `g` on `img` as `pose` says, in `col` with an ink edge a pixel wide, at strength `a`: every part's
 /// edge in ink first, then every part in its paint, so the parts join cleanly.
 pub(crate) fn draw_glyph<S: px::Surface + ?Sized>(img: &mut S, g: Glyph, pose: Pose, col: V3, a: f64) {
-    let Pose { c, size, turn, flip } = pose;
+    let Pose {
+        c, size, turn, flip, ..
+    } = pose;
     if !(size > 0.0 && size.is_finite() && c.0.is_finite() && c.1.is_finite() && turn.is_finite()) || a <= 0.0 {
         return;
     }
@@ -1101,6 +1122,9 @@ const INK_LINE: f64 = 0.8;
 /// How strong a glyph's faint glow is at its edge, a share of its colour: under a fifth, so it tints what lies round
 /// the glyph without blurring the glyph's shape.
 const GLOW: f64 = 0.19;
+/// A big glyph in light ([`Pose::big`]): how far inside its edge a part turns white-hot, a share of the glyph's size,
+/// and how much of what lies under it it hides.
+const BIG: (f64, f64) = (0.8, 0.9);
 
 /// The distance from `p` to the segment from `a` to `b`.
 fn seg_dist(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
@@ -1169,6 +1193,19 @@ fn paint_of(part: &Part) -> Paint {
     }
 }
 
+/// From a screen pixel's middle to the own units of a glyph posed as `pose` says.
+fn into_glyph(pose: Pose) -> impl Fn(usize, usize) -> [f64; 2] {
+    let Pose {
+        c, size, turn, flip, ..
+    } = pose;
+    let (cos, sin) = (dmath::cos(turn), dmath::sin(turn));
+    let mirror = if flip { -1.0 } else { 1.0 };
+    move |x, y| {
+        let (dx, dy) = (x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
+        [(dx * cos + dy * sin) / size, (-dx * sin + dy * cos) / size * mirror]
+    }
+}
+
 /// Adds the glyph `g` in light to `arr` (R66): upright at `c`, `size_px` pixels from its middle to its edge, turned
 /// `spin` radians clockwise, in `col` at strength `k` ([`light_posed`]).
 pub(crate) fn light_glyph(arr: &mut Img<f32>, glyph: Glyph, c: (f64, f64), size_px: f64, spin: f64, col: V3, k: f64) {
@@ -1184,8 +1221,14 @@ pub(crate) fn light_glyph(arr: &mut Img<f32>, glyph: Glyph, c: (f64, f64), size_
 /// beyond), each part in ink a cut through the light drawn before it (dark, with a margin round it, so its detail
 /// reads), and where an ink part lies on nothing lit, its edge a line in `col`. A pixel gets `k (rim col + hot
 /// WHITE_HOT)`.
+///
+/// Drawn so, a glyph well over the size its fighter shoots it would be white nearly to its edge and lose its colour,
+/// its shine and its details in the light of the page under it. So a big one ([`Pose::big`]) is a solid thing in light
+/// ([`BIG`]): it hides most of what lies under it, its white comes in over most of its size (its shine's as ever), and
+/// it takes the colour's place instead of adding to it, `k (rim (1 - hot) col + hot WHITE_HOT)`: `col` toward its edge,
+/// paler inward, its details dark.
 pub(crate) fn light_posed(arr: &mut Img<f32>, g: Glyph, pose: Pose, col: V3, k: f64) {
-    let Pose { c, size, turn, flip } = pose;
+    let Pose { c, size, turn, big, .. } = pose;
     if !(size > 0.0 && size.is_finite() && c.0.is_finite() && c.1.is_finite() && turn.is_finite()) || k <= 0.0 {
         return;
     }
@@ -1194,15 +1237,11 @@ pub(crate) fn light_posed(arr: &mut Img<f32>, g: Glyph, pose: Pose, col: V3, k: 
     let Some((x0, y0, x1, y1)) = cut(arr, c.0 - reach, c.1 - reach, c.0 + reach, c.1 + reach) else {
         return;
     };
-    let (cos, sin) = (dmath::cos(turn), dmath::sin(turn));
-    let mirror = if flip { -1.0 } else { 1.0 };
-    let parts = parts(g);
+    let (parts, own) = (parts(g), into_glyph(pose));
     for y in y0..=y1 {
         for x in x0..=x1 {
-            // the pixel in the glyph's own units
-            let (dx, dy) = (x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
-            let p = [(dx * cos + dy * sin) / size, (-dx * sin + dy * cos) / size * mirror];
-            let (mut hot, mut rim) = (0.0_f64, 0.0_f64);
+            let p = own(x, y);
+            let (mut hot, mut rim, mut body) = (0.0_f64, 0.0_f64, 0.0_f64);
             for part in parts {
                 let d = part_dist(part, p, size);
                 if paint_of(part) == Paint::Ink {
@@ -1212,7 +1251,12 @@ pub(crate) fn light_posed(arr: &mut Img<f32>, g: Glyph, pose: Pose, col: V3, k: 
                     let line = (1.0 - d.abs() / e.line).clamp(0.0, 1.0) * (1.0 - under);
                     rim = rim.max(INK_LINE * line);
                 } else {
-                    hot = hot.max(((0.5 - d) / e.ramp).clamp(0.0, 1.0));
+                    let ramp = if big && paint_of(part) == Paint::Body {
+                        BIG.0 * size
+                    } else {
+                        e.ramp
+                    };
+                    hot = hot.max(((0.5 - d) / ramp).clamp(0.0, 1.0));
                     let halo = if d <= 0.0 {
                         1.0
                     } else {
@@ -1221,11 +1265,44 @@ pub(crate) fn light_posed(arr: &mut Img<f32>, g: Glyph, pose: Pose, col: V3, k: 
                         (f * f).max(glow)
                     };
                     rim = rim.max(halo);
+                    body = body.max((0.5 - d).clamp(0.0, 1.0));
                 }
+            }
+            if big {
+                for o in arr.px_mut(x, y) {
+                    *o *= (1.0 - BIG.1 * body * k) as f32;
+                }
+                rim *= 1.0 - hot;
             }
             if hot > 0.0 || rim > 0.0 {
                 let light: V3 = std::array::from_fn(|i| rim * col[i] + hot * WHITE_HOT[i]);
                 add(arr, x, y, light, k);
+            }
+        }
+    }
+}
+
+/// Darkens `arr` in the shadow of the glyph `g` posed as `pose` says ([`Pose`]): under its parts not in ink, its edge
+/// going `soft` pixels to each side of theirs, by the share `by` a channel at the strength `k`.
+pub(crate) fn shade_glyph(arr: &mut Img<f32>, g: Glyph, pose: Pose, soft: f64, by: V3, k: f64) {
+    let Pose { c, size, .. } = pose;
+    let reach = 1.5 * size + soft + 1.0;
+    let Some((x0, y0, x1, y1)) = cut(arr, c.0 - reach, c.1 - reach, c.0 + reach, c.1 + reach) else {
+        return;
+    };
+    let own = into_glyph(pose);
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let p = own(x, y);
+            let d = (parts(g).iter())
+                .filter(|part| paint_of(part) != Paint::Ink)
+                .map(|part| part_dist(part, p, size))
+                .fold(f64::INFINITY, f64::min);
+            let s = k * (1.0 - ss(-soft, soft, d));
+            if s > 0.0 {
+                for (o, by) in arr.px_mut(x, y).iter_mut().zip(by) {
+                    *o *= (1.0 - s * by) as f32;
+                }
             }
         }
     }

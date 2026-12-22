@@ -1015,7 +1015,7 @@ impl Cards {
             return Vec::new();
         };
         let left = 1.0 - w.sheet;
-        let mut glass = balls::glass(w.d, &w.card, view);
+        let mut glass = balls::glass(w, &w.card, view);
         for (ball, on) in glass.iter_mut().zip(&w.card) {
             let note = (self.lineup.rows.iter())
                 .find(|row| row.ball == on.ball)

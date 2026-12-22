@@ -371,9 +371,9 @@ fn stained(col: V3) -> V3 {
     })
 }
 
-/// The way across the page from the piece `g` toward the lamp: a unit vector.
-fn lamp_way(w: &World, g: &Glass) -> (f64, f64) {
-    let [x, y, _] = norm3([w.key[0] - g.at[0], w.key[1] - g.at[1], 0.0]);
+/// The way across the page from the page point `at` toward the lamp: a unit vector.
+pub(crate) fn lamp_way(w: &World, at: (f64, f64)) -> (f64, f64) {
+    let [x, y, _] = norm3([w.key[0] - at.0, w.key[1] - at.1, 0.0]);
     (x, y)
 }
 
@@ -382,7 +382,7 @@ fn lamp_way(w: &World, g: &Glass) -> (f64, f64) {
 /// weaker the higher the piece is.
 fn cast(arr: &mut Img<f32>, w: &World, g: &Glass) {
     let (z, h) = (w.d.z(), g.at[2]);
-    let (lx, ly) = lamp_way(w, g);
+    let (lx, ly) = lamp_way(w, (g.at[0], g.at[1]));
     let (cx, cy) = w.d.at(g.at[0], g.at[1]);
     let through = stained(w.d.color(g.side));
     // how much light the page gets for each of the two at its full strength, a channel
@@ -442,7 +442,7 @@ fn paint(arr: &mut Img<f32>, w: &World, g: &Glass) {
     let white = WHITE_HOT.map(|c| c * lit);
 
     // across the piece toward the lamp: how deep it is each way from its middle, and its corner nearest the lamp
-    let (lx, ly) = lamp_way(w, g);
+    let (lx, ly) = lamp_way(w, (g.at[0], g.at[1]));
     let (cx, cy) = d.at(g.at[0], g.at[1]);
     let toward = |p: (f64, f64)| (p.0 - cx) * lx + (p.1 - cy) * ly;
     let deep_px = g.shape.iter().map(|&p| toward(p).abs()).fold(1.0, f64::max);
@@ -691,7 +691,7 @@ mod tests {
                 let (mut all, mut deep, mut edged) = (vec![], 0, 0);
                 for g in &w.glass {
                     assert!(g.at[2] <= 6.0, "{loser:?}: a piece {:.1} over the paper", g.at[2]);
-                    let ((lx, ly), (cx, cy)) = (lamp_way(&w, g), d.at(g.at[0], g.at[1]));
+                    let ((lx, ly), (cx, cy)) = (lamp_way(&w, (g.at[0], g.at[1])), d.at(g.at[0], g.at[1]));
                     let toward = |p: (f64, f64)| (p.0 - cx) * lx + (p.1 - cy) * ly;
                     let glass = on_paper(|arr| paint(arr, &w, g));
                     let ends = g.shape.iter().map(|&p| toward(p));
