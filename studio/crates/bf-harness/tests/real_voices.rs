@@ -285,6 +285,8 @@ fn the_bassoons_keys_and_bellows_are_their_own_not_each_other() {
 // CONTRA-ALTO CLARINET and CIMBASSO play on Voice Engine 2 under Composed:
 // `engine2_built.rs`
 
+// BASS FLUTE plays on Voice Engine 2's flute engine under Composed: `engine2_built.rs`
+
 // VOICE sings on Voice Engine 2's sung engine under Composed (a voice has no FluidR3 reference to come nearer to):
 // `engine2_built.rs`
 
