@@ -106,6 +106,7 @@ fighters! {
     "TARGET DUMMY" => target_dummy,
     "VOICE" => voice,
     "BASS RECORDER" => bass_recorder,
+    "BASS FLUTE" => bass_flute,
     "BASS TRUMPET" => bass_trumpet,
     "CIMBASSO" => cimbasso,
     "SUB-CONTRABASS SAX" => sub_contrabass_sax,

@@ -708,6 +708,7 @@ tuned over the part heard): they play as heard.
 | Su1 | SOUSAPHONE | brass sousaphone | big, punchy and buzzy |
 | Fl1 | FLUTE | silver flute | clear and sweet, a little breath |
 | Pc1 | PICCOLO | silver piccolo | bright and sparkling |
+| Bf1 | BASS FLUTE | silver bass flute in C, its head bent back beside the body (Dec 22) | dark, soft and husky, the breath as loud as the tone |
 | Op1 | OPHICLEIDE | bass ophicleide in C: a keyed bugle, a wide cone on a deep cup, big holes under keys (stage 6f) | veiled, a little rough and vocal, uneven from key to key |
 | Bh1 | BARITONE HORN | British three-valve baritone in B flat: narrower, mostly cylindrical bore, a smaller bell (stage 6f) | brighter and lighter than the euphonium, short of the trombone |
 | Ci1 | CIMBASSO | modern cimbasso in F, a contrabass trombone on five valves: a long wide cylinder, a trombone's bell facing the listener, a tuba-size mouthpiece (built without a round) | dark but focused, brassy early, a metal edge on the loud low notes; between the tuba and the trombone |
@@ -851,6 +852,43 @@ than its length says and a note cut short the whole note cut, repeats.
 Nothing recorded ships. The bars are built from the literature's numbers (Rossing; Fletcher and Rossing; Bork;
 Chaigne and Doutaut).
 
+## The bass flute (fighter BASS FLUTE)
+
+The flute engine an octave down, built for the BASS FLUTE (2026-12-22) from how the instrument works, without a
+listening round (for Aedan to judge by ear, as the stage 6f winds were). No recording set: nothing in it was measured
+from a player.
+
+### Working parts
+
+- **The tube** is about 1.46 m long, twice the concert flute's, and wider, bent back in a U at the head so that the
+  hands reach the keys. It sounds C3 upward, and its big holes leak the high resonances early (they give out over
+  1.3 kHz, the concert flute's over 2.2 kHz), so few overtones are left: dark and velvety.
+- **The jet** has twice as far to swing in a cycle and a wide mouth hole to cross: it is slow to speak (45 ms to come
+  up, the concert flute's 25), and a hard start overblows easily.
+- **The lowest notes hardly leave the tube.** The holes and the mouth hole are small against a wave of 2.6 m, so the
+  bottom fifth is heard by its second and third harmonics, with the fundamental under them.
+- **The breath** is as loud as the tone near the player and pulses with it (each cycle cuts the jet): the husk.
+- **The keys** are large pads on a wide tube: they thump and ring it, louder against its soft tone than on any other
+  flute.
+
+### How it is played
+
+Every technique of the flutes (`voice-engine-2-playing.md`, "The brass and flutes' techniques"), and the one that is
+at its best on a low flute, the **tongue ram** (`Slap`): the tongue shut into the mouth hole stops the tube, which
+answers with a dark thump a seventh under the fingered note, odd harmonics only. Flutter tonguing is slow and deep
+(22 a second), the whistle tones sit on the high harmonics, the jet whistle rushes through a big tube, and the player
+can sing along with the note.
+
+### The built engine (Bf1)
+
+`FluteParts::BF1` in `engine2/flute.rs`; its ear's table in `brass_tune.rs` runs from C3 to G6 at every strength
+step, made by the same trial passes as the other two flutes'. In the flute engine the ram, the husk, the pad's tick
+and the jet whistle's rush are new fields that Fl1 and Pc1 leave at what they were. Checked: in tune
+within 3 cents over its register at both rates, brighter when blown harder, its notes starting on the breath and
+joining without a click, the ram's odd harmonics, the voice beside a sung note.
+
+Left for a listening round: how loud the breath should be beside the tone, the depth of the flutter, and whether the
+rams want more of the room.
 ## The vibraphone (fighter VIBRAPHONE)
 
 The 51st fighter's instrument, a three-octave concert vibraphone (F3 to F6), built on December 22, 2026 from how it

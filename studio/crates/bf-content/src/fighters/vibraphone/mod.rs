@@ -1,4 +1,4 @@
-//! VIBRAPHONE, the 54th fighter, born reworked (design `docs/studio/2026-12-22-vibraphone-design.md`): THE SANDMAN, the
+//! VIBRAPHONE, a fighter born reworked (design `docs/studio/2026-12-22-vibraphone-design.md`): THE SANDMAN, the
 //! calmest thing in the ring. A rose-gold ball with the vibraphone in it, two mallets in one hand like its players, and a
 //! striped nightcap on the second. Its moves are the engine's (`bf_sim::brain::vibraphone`): the standard attack
 //! SLEEPWALK, the level 2 special COUNTING SHEEP, the level 3 special VIBE CHECK and the low special SWEET DREAMS.

@@ -127,6 +127,9 @@ pub fn score(ctx: &MusicCtx, bed: &dyn Bed, sounds: [&dyn Sound; 2]) -> Result<M
         player::play_written(ctx, sounds, &mut mix)?;
     }
     mix.settle();
+    for s in sounds {
+        s.give_way(ctx, &mut mix)?;
+    }
     shared_events(ctx, bed, &mut mix)?;
     if ctx.written.is_some() {
         // the level window's safety net, when all the fight puts on the fighters' buses is there

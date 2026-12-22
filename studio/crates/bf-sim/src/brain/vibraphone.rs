@@ -1,4 +1,4 @@
-//! VIBRAPHONE, the 53rd fighter, born reworked (design `docs/studio/2026-12-22-vibraphone-design.md`): **THE SANDMAN**,
+//! VIBRAPHONE, a fighter born reworked (design `docs/studio/2026-12-22-vibraphone-design.md`): **THE SANDMAN**,
 //! the calmest thing in the ring. It never chases: it puts the enemy to sleep and the enemy walks to it. Its standard
 //! attack is **SLEEPWALK**: on beat 1 or 3 of a bar it lays a road of three to five bars under the enemy, one a 16th,
 //! and flicks the nightcap off its second mallet at it. An enemy on any bar when the cap comes down is asleep: it hops

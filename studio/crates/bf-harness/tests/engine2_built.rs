@@ -26,8 +26,9 @@
 //!   (`tests/reference/struck_riffs.txt`, the sketch's own, code Ma1: the riff Aedan picked Ma1 on) keeps the octave
 //!   bands the round's Mc build gave it within 2 dB.
 //! - OPHICLEIDE, BARITONE HORN, BASS TRUMPET and CIMBASSO on the brass engine, BASS SAX, ENGLISH HORN, SUB-CONTRABASS
-//!   SAX, SOPRILLO SAX and CONTRA-ALTO CLARINET on the reed engine (Op1, Bh1, Bx1, stage 6f, and Eh1, Sx1, So1, Bt1,
-//!   Ci1 and Ca1, built without a listening round, for Aedan to pick by ear): each plays its pick, in tune across its fighter's
+//!   SAX, SOPRILLO SAX and CONTRA-ALTO CLARINET on the reed engine, BASS FLUTE on the flute engine (Op1, Bh1, Bx1,
+//!   stage 6f, and Eh1, Sx1, So1, Bt1, Ci1, Ca1 and Bf1, built without a listening round, for Aedan to pick by ear):
+//!   each plays its pick, in tune across its fighter's
 //!   register, and every technique its instrument has sounds and changes the note.
 //! - VOICE on the sung engine (Vo1, the Voice's build of 2026-12-18, built without a listening round, for Aedan to
 //!   judge by ear): it sings its plain note in tune across its fighter's register (within its own wander), every
@@ -937,7 +938,7 @@ fn repeats_differ_and_the_same_note_is_the_same() {
 }
 
 /// The stage 6f fighters: the pick's code, the fighter, its register (the roster's).
-const NEW: [(&str, &str, (i32, i32)); 9] = [
+const NEW: [(&str, &str, (i32, i32)); 10] = [
     ("Op1", "OPHICLEIDE", (36, 67)),
     ("Bh1", "BARITONE HORN", (43, 70)),
     ("Bx1", "BASS SAX", (32, 58)),
@@ -947,6 +948,7 @@ const NEW: [(&str, &str, (i32, i32)); 9] = [
     ("Bt1", "BASS TRUMPET", (40, 70)),
     ("Ca1", "CONTRA-ALTO CLARINET", (30, 64)),
     ("Ci1", "CIMBASSO", (29, 65)),
+    ("Bf1", "BASS FLUTE", (48, 79)),
 ];
 
 #[test]
@@ -955,6 +957,7 @@ fn the_new_fighters_play_their_built_engines() {
         let inst = instrument(name);
         match &inst.parts {
             Parts::Brass(b) => assert_eq!(b.name, code, "{name}"),
+            Parts::Flute(f) => assert_eq!(f.name, code, "{name}"),
             Parts::Reed(r) => {
                 let want = match code {
                     "Eh1" => engine2::reed::ReedParts::EH1,
@@ -965,7 +968,7 @@ fn the_new_fighters_play_their_built_engines() {
                 };
                 assert_eq!(*r, want, "{name}");
             }
-            _ => panic!("{name} plays neither the brass nor the reed engine"),
+            _ => panic!("{name} plays neither the brass, the reed nor the flute engine"),
         }
         assert_eq!(inst.space.amp, None, "{name}");
         assert!(!inst.parts.has_recipe(), "{name}");
@@ -1168,19 +1171,34 @@ fn asks(code: &str, base: &Play) -> Vec<(&'static str, Play)> {
         }
         _ => {
             v.push(("key click", tech(Technique::KeyClick)));
-            // a double reed has no single reed for the lip to damp or the tongue to slap, a recorder has no reed
-            if !matches!(code, "Eh1" | "Rc1") {
+            // a double reed has no single reed for the lip to damp or the tongue to slap, a recorder has no reed; a
+            // flute's slap is its tongue ram
+            if !matches!(code, "Eh1" | "Rc1" | "Bf1") {
                 v.push(("subtone", tech(Technique::Subtone)));
+            }
+            if code != "Eh1" {
                 v.push(("slap", tech(Technique::Slap)));
             }
             v.push(("air tone", tech(Technique::AirTone)));
             v.push(("sung", tech(Technique::Sung(7))));
             // (a clarinet's tube sounds its odd harmonics only)
             v.push(("harmonic", tech(Technique::Harmonic(if code == "Ca1" { 3 } else { 2 }))));
+            if code == "Bf1" {
+                v.push(("whistle tone", tech(Technique::WhistleTone)));
+                v.push(("jet whistle", tech(Technique::JetWhistle)));
+            }
         }
     }
     if code == "Op1" {
         v.push(("key click", tech(Technique::KeyClick)));
+    }
+    if code == "Bf1" {
+        // the flutes' "k" is their "t" (as the round's flute tongued it), and a flute has no lip shake and no growl
+        // but the one it sings
+        v.retain(|(what, _)| !matches!(*what, "shake" | "growl") && !what.starts_with("back tongue"));
+        // (this note is a 2nd harmonic as it is, in the flute's second octave)
+        v.push(("3rd harmonic", tech(Technique::Harmonic(3))));
+        v.retain(|(what, _)| *what != "harmonic");
     }
     if matches!(code, "Bh1" | "Bt1" | "Ci1") {
         for (what, m) in [
@@ -1216,7 +1234,7 @@ fn every_technique_of_the_new_fighters_sounds_and_changes_the_note() {
         // a natural note asked for (another than the player's own for the pitch: the ophicleide's C4 on its 3rd
         // with five keys open, not the whole tube's 4th; the baritone's A flat on its 5th with all three valves; the
         // cimbasso's on its 6th, where its player takes the 5th)
-        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1" | "Ca1") {
+        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1" | "Ca1" | "Bf1") {
             let (m, n) = match code {
                 "Op1" => (60.0, 3),
                 "Ci1" => (56.0, 6),
@@ -1239,7 +1257,7 @@ fn every_technique_of_the_new_fighters_sounds_and_changes_the_note() {
             technique: Technique::Harmonic(1),
             ..Play::plain(f64::from(lo), 0.6, 0.7)
         };
-        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1" | "Ca1") {
+        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1" | "Ca1" | "Bf1") {
             let x = engine2::play(inst, &pedal, 1.0, 0);
             assert!(
                 x.iter().all(|v| v.is_finite()) && rms(&x) > level * 0.003,

@@ -491,6 +491,7 @@ mod tests {
         "WhistleTone",
         "JetWhistle",
         "KeyClick",
+        "Slap",
         "AirTone",
         "Sung",
     ];
