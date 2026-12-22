@@ -324,4 +324,13 @@ mod tests {
             crate::fighters::english_horn::voice::cor(f, 0.4, 0.8, &crate::fighters::english_horn::voice::Art::PLAIN);
         assert!(high(&bo) < high(&eh) * 0.8, "{} {}", high(&bo), high(&eh));
     }
+
+    #[test]
+    fn under_composed_the_voice_is_the_built_instrument() {
+        let inst = BassOboeVoice.engine2().expect("a Voice Engine 2 instrument");
+        assert!(std::ptr::eq(inst, &ENGINE2));
+        assert_eq!(inst.parts, Parts::Reed(ReedParts::HB1));
+        assert_eq!(inst.space.amp, None);
+        assert!(inst.space.home.is_some());
+    }
 }
