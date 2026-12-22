@@ -492,7 +492,7 @@ impl Works {
         if !(3.0..18.5).contains(&q) || r.since(q).is_some_and(|(u, _)| u > 1.5) {
             return Vec::new();
         }
-        let p = m.from_floor(foe);
+        let p = m.off_floor(foe);
         vec![Shade {
             at: [p[0] + 0.05 * m.side, p[1] + 0.13],
             r: [0.58 * s[0] + 0.07, 0.62],
@@ -816,7 +816,7 @@ impl Part for Works {
         let dark = p.dark_floor();
         if let Some((_, _, m)) = self.machine(c.t) {
             for (j, col) in col.iter_mut().enumerate() {
-                let q = m.from_floor(xz([c.sxp[j], c.szp[j]]));
+                let q = m.off_floor(xz([c.sxp[j], c.szp[j]]));
                 if !near(q) {
                     continue;
                 }
@@ -1262,10 +1262,11 @@ impl Works {
         }
     }
 
-    /// CLANK, CRUNCH and CRUNCH!, or RRRIP.
+    /// THOCK, CLANK, CRUNCH and CRUNCH!, or RRRIP.
     fn words(&self, cam: &Cam, fr: &mut Frame, r: &Run, q: f64) {
         let z = px(cam, 0.0, 4.0, 1.0).1 - 1.0;
-        let end = r.cut.map_or(f64::MAX, |c| c.0);
+        // nothing more is said once it is broken off or the fight is over
+        let end = r.cut.map_or(f64::MAX, |c| c.0).min(r.q(self.t_ko));
         let mut say = |s: &str, t0: f64, life: f64, at: [f64; 2], sc: [i64; 2], ink: [V3; 2]| {
             let u = q - t0;
             if !(0.0..life).contains(&u) || t0 > end + 1e-6 {
@@ -1285,11 +1286,12 @@ impl Works {
             word(&mut put, s, (c.0 + rattle, c.1), big, ink);
         };
         if !r.clap {
+            // farther back than the enemy flies, or it would stand on its glass
             say(
                 "THOCK",
                 0.0,
                 2.6,
-                [r.side * r.from[0], r.from[1] - 1.95],
+                [r.side * r.from[0], r.from[1].min(-CRADLE) - 1.55],
                 [2, 3],
                 [CREAM, GOLD],
             );

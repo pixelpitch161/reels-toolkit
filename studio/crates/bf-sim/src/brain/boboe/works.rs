@@ -357,7 +357,7 @@ impl Works {
     /// Both balls where the machine has them.
     fn work(&mut self, f: &mut Fight, k: usize, q: f64) {
         f.balls[k].boost = f.balls[k].boost.min(BOLTED);
-        if q >= CLANK && q < MESH + 1.0 {
+        if (CLANK..MESH + 1.0).contains(&q) {
             f.balls[k].p = self.stand(q);
         }
         if !self.holds {

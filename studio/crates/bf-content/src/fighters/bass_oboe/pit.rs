@@ -332,7 +332,7 @@ impl Machine {
     }
 
     /// The point of the screen's floor `p` in the machine.
-    pub fn from_floor(&self, p: [f64; 2]) -> [f64; 2] {
+    pub fn off_floor(&self, p: [f64; 2]) -> [f64; 2] {
         [self.side * p[0] - NIP, p[1]]
     }
 
@@ -407,12 +407,12 @@ impl Machine {
     /// each unit up. (All rays meet in the camera, so one plane gives the others.)
     fn rays(&self, cam: &Cam, win: &Cel) -> Vec<([f64; 2], [f64; 2])> {
         let xs: Vec<f64> = (0..win.w).map(|x| (win.x0 + x) as f64).collect();
-        let eye = self.from_floor([cam.pos[0], cam.pos[2]]);
+        let eye = self.off_floor([cam.pos[0], cam.pos[2]]);
         let mut out = Vec::with_capacity((win.w * win.h) as usize);
         for y in 0..win.h {
             let (gx, gz, _) = cam.ground_hit(&xs, &vec![(win.y0 + y) as f64; xs.len()], 0.0);
             out.extend(gx.into_iter().zip(gz).map(|(x, z)| {
-                let a = self.from_floor([x, z]);
+                let a = self.off_floor([x, z]);
                 (a, [(eye[0] - a[0]) / cam.pos[1], (eye[1] - a[1]) / cam.pos[1]])
             }));
         }
@@ -628,7 +628,7 @@ impl View<'_> {
                 }
                 let p = on(y);
                 let low = self.top - y >= LOWER;
-                for i in 0..2 {
+                for (i, &plate) in PLATES.iter().enumerate() {
                     let is = self.wheel(i, p);
                     let there = is & (if low { PLATE | IS_SPOKE } else { PLATE }) != 0;
                     if !there {
@@ -640,7 +640,7 @@ impl View<'_> {
                     } else {
                         self.side(p, 1.0 - f64::from(step) / 8.0, at)
                     };
-                    return Some(Seen { c, what: PLATES[i], y });
+                    return Some(Seen { c, what: plate, y });
                 }
             }
         }
