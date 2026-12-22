@@ -253,14 +253,15 @@ impl Air {
                     continue;
                 }
                 let cover = f64::from(p[3]) / 255.0;
-                let own: V3 = std::array::from_fn(|c| f64::from(p[c]));
+                // (what is dark in it is lifted: a black instrument would sink into the night behind it)
+                let own: V3 = std::array::from_fn(|c| 62.0 + f64::from(p[c]) * (193.0 / 255.0));
                 // it thins toward its foot, and its rim burns
                 let (dx, dy) = ((x as f64 + 0.5 - half) / half, (y as f64 + 0.5 - half) / half);
                 let rim = ((dx * dx + dy * dy).sqrt() - 0.72).max(0.0) * 3.0;
                 let k = a * cover * (1.0 - 0.45 * (0.5 + 0.5 * dy));
                 let (px, py) = (x0 + x as i32, y0 + y as i32);
                 img.mix(px, py, mix(own, col, 0.22), k);
-                img.add(px, py, col, a * cover * (0.10 + 0.55 * rim.min(1.0)));
+                img.add(px, py, col, a * cover * (0.04 + 0.5 * rim.min(1.0)));
             }
         }
     }

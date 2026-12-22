@@ -6,7 +6,7 @@
 use bf_core::dmath;
 use bf_stagedive::stage::Sq;
 
-use super::air::{Dome, P3, Panes};
+use super::air::{Band, Dome, P3, Panes};
 use super::fx::{
     DUST, Fx, MID, Place, Tool, WHITE, along, along_path, angle, behind, bump, dist, ei, eo, lerp, polar, seg, up,
 };
@@ -46,6 +46,15 @@ pub(super) fn burns(scene: &Scene, p: &Play) -> V3 {
     // up to full brightness, and part of what greys it taken out
     let off = lo * 0.8 * (chroma(col) / 0.35).min(1.0);
     col.map(|c| (c - off) * 250.0 / (hi - off).max(1.0))
+}
+
+/// `col`, but a violet or a blue as dark to the eye as the boards goes to a light gold: on them it would be lost.
+fn off_boards(col: V3) -> V3 {
+    if col[2] > col[1] + 60.0 && col[0] > 90.0 {
+        mix(col, [244.0, 168.0, 52.0], 0.85)
+    } else {
+        col
+    }
 }
 
 /// Cracks full of light in the boards round `at`, out to `r`, `a` strong.
@@ -565,7 +574,7 @@ pub(super) fn giant(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, 
         return;
     }
     let me = scene.at(s.from);
-    let (col, ring) = (burns(scene, p), scene.ring(p.who));
+    let (col, ring) = (off_boards(burns(scene, p)), scene.ring(p.who));
     let ang = scene.ang(main_dir(p, s));
     let grow = eo(seg(age, -0.6, -0.2));
     // it draws breath, then throws itself forward
@@ -581,9 +590,27 @@ pub(super) fn giant(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, 
     let a = grow * left;
     // (it stands behind its mover, however high it towers)
     let by = ((middle.1 + middle.2 - me.1 - 2.0) / 2.0).max(0.0);
-    fx.ghost(behind(middle, by), p.who, r, col, 0.95 * a);
-    fx.glow(middle, 1.1 * r, col, 0.5 * a);
-    fx.lit((at.0, at.1 + 60.0, 150.0), col, 1.5 * a, 240.0);
+    fx.ghost(behind(middle, by), p.who, r, col, 0.8 * a);
+    if a > 0.05 {
+        // one hard rim round it, so it stands off the night and the boards alike
+        let page = Place::facing(behind(middle, by), 0.0);
+        let rim = (0..=36).map(|i| {
+            let an = f64::from(i) * dmath::TAU / 36.0;
+            (page.point(polar((0.0, 0.0), an, 1.02 * r)), 4.0)
+        });
+        fx.band(
+            Band {
+                pts: rim.collect(),
+                col: mix(col, WHITE, 0.25),
+                core: 0.35,
+                ink: true,
+                a: a.min(1.0),
+            },
+            36,
+        );
+    }
+    fx.glow(middle, 1.1 * r, col, 0.25 * a);
+    fx.lit((at.0, at.1 + 60.0, 150.0), col, 1.1 * a, 240.0);
     // its ring, huge, over the boards
     let huge = 92.0 + 78.0 * grow;
     if a > 0.0 {
@@ -591,6 +618,14 @@ pub(super) fn giant(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, 
         fx.floor().ring(me, huge, 14.0, ring, 0.9 * a);
         fx.light().ring(me, huge, 14.0, ring, 0.5 * a);
         fx.light().ring(me, huge, 4.0, WHITE, 0.4 * a);
+    }
+    match p.look.map(|l| l.motif) {
+        Some(Motif::Hammer) => shield(fx, me, ang, col, age),
+        Some(Motif::Endpin) => {
+            let to = s.hits.first().map_or(polar(me, ang, 210.0), |h| scene.at(h.at));
+            tongue(fx, me, to, age);
+        }
+        _ => {}
     }
     if age < 0.0 {
         // the air goes in
@@ -655,6 +690,89 @@ pub(super) fn giant(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, 
         left,
     );
     fx.flash(up(polar(me, ang, 60.0), 110.0), col, 2.0, 230.0, age);
+}
+
+/// The Bass Trumpet's SHIELD CHARGE: a great round shield comes up before the mover and drives on the way `ang`.
+fn shield(fx: &mut Fx, me: (f64, f64), ang: f64, col: V3, age: f64) {
+    let size = eo(seg(age, -0.42, -0.24)) * (1.0 - ei(seg(age, 0.34, 0.5)));
+    if size < 0.05 {
+        return;
+    }
+    // drawn back, then rammed home and on after them
+    let d = 58.0 - 16.0 * bump(seg(age, -0.2, 0.0)) + 190.0 * eo(seg(age, 0.0, 0.4));
+    let at = polar(me, ang, d);
+    // (seen from its side it is narrow)
+    let (rx, ry) = (54.0 * size * (0.5 + 0.5 * dmath::sin(ang).abs()), 54.0 * size);
+    let (iron, gold) = ([186.0, 194.0, 214.0], [255.0, 206.0, 88.0]);
+    let mut tool = Tool::new(Place::facing(up(at, MID + 12.0), 0.10 * dmath::cos(ang)));
+    let slice = |a0: f64| -> Vec<(f64, f64)> {
+        let rim = (0..=6).map(|i| {
+            let a = a0 + f64::from(i) * dmath::PI / 12.0;
+            (0.84 * rx * dmath::cos(a), 0.84 * ry * dmath::sin(a))
+        });
+        [(0.0, 0.0)].into_iter().chain(rim).collect()
+    };
+    tool.oval((0.0, 0.0), rx, ry, iron)
+        .metal()
+        .oval((0.0, 0.0), 0.84 * rx, 0.84 * ry, mix(col, INK, 0.12));
+    for a in [0.0, dmath::PI] {
+        tool.slab(&slice(a), [250.0, 240.0, 220.0]);
+    }
+    for i in 0..8 {
+        let a = (f64::from(i) + 0.5) * dmath::TAU / 8.0;
+        tool.dot((0.92 * rx * dmath::cos(a), 0.92 * ry * dmath::sin(a)), 3.6 * size, gold);
+    }
+    tool.oval((0.0, 0.0), 0.32 * rx, 0.32 * ry, gold)
+        .metal()
+        .dot((-0.08 * rx, 0.10 * ry), 4.0 * size, WHITE);
+    fx.tool(tool);
+    if age >= 0.0 {
+        fx.streaks(up(at, MID), ang, 120.0, 46.0, col, 1.0 - seg(age, 0.1, 0.4));
+    }
+}
+
+/// The Bass Clarinet's SLAP TONGUE: a long pink tongue lashes out from `me`, slaps the one at `to` and snaps back.
+fn tongue(fx: &mut Fx, me: (f64, f64), to: (f64, f64), age: f64) {
+    if !(-0.16..0.4).contains(&age) {
+        return;
+    }
+    let out = if age < 0.0 {
+        eo(seg(age, -0.16, 0.0))
+    } else {
+        1.0 - ei(seg(age, 0.1, 0.4))
+    };
+    let way = angle(me, to);
+    let end = touch(to, way);
+    // it bows up over the way there and ripples as it comes back; toward the camera or away it swings out to the side
+    let aside = 60.0 * dmath::sin(way).abs();
+    let from = polar(me, way, 26.0);
+    let at = |u: f64| -> P3 {
+        let v = u * out;
+        let p = along(from, (end.0, end.1), v);
+        let wave = 12.0 * dmath::sin(9.0 * u - 30.0 * age) * u * seg(age, 0.02, 0.2);
+        (
+            p.0 + aside * bump(v),
+            p.1 + 4.0,
+            lerp(MID - 8.0, end.2, v) + 52.0 * bump(v) + wave,
+        )
+    };
+    let pink = [255.0, 116.0, 148.0];
+    let line = |half: fn(f64) -> f64| -> Vec<(P3, f64)> {
+        (0..=14)
+            .map(|i| f64::from(i) / 14.0)
+            .map(|u| (at(u), half(u)))
+            .collect()
+    };
+    fx.pipe(&line(|u| 12.0 + 7.0 * u), pink, 0.0);
+    // its tip, broad and wet, pressed flat as it slaps
+    let (tip, flat) = (at(1.0), 1.0 - seg(age, 0.0, 0.12));
+    let flat = if age < 0.0 { 0.0 } else { flat };
+    let mut end = Tool::new(Place::along(tip, way));
+    end.oval((0.0, 0.0), 22.0 - 8.0 * flat, 22.0 + 10.0 * flat, pink)
+        .rod((-16.0, 0.0), (6.0, 0.0), 2.2, [206.0, 62.0, 104.0])
+        .oval((6.0, 9.0), 4.0, 6.0, [255.0, 214.0, 224.0]);
+    fx.tool(end);
+    fx.splash(tip, age, 0.5, 6, 260.0, [170.0, 224.0, 255.0], 91);
 }
 
 /// Where a sticky charge sits beside the ball at `at`, `r` in radius, that it sends the way `dc`: where the floor's marks
@@ -770,7 +888,7 @@ const DOME_R: f64 = 88.0;
 
 /// A guard going up: a dome of glass springs up round each fighter it guards, in that fighter's ring colour, a streak of
 /// light running over it.
-pub(super) fn guard(fx: &mut Fx, scene: &Scene, s: &Strike, age: f64, t: f64) {
+pub(super) fn guard(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
     if !(0.0..0.9).contains(&age) {
         return;
     }
@@ -779,13 +897,22 @@ pub(super) fn guard(fx: &mut Fx, scene: &Scene, s: &Strike, age: f64, t: f64) {
             continue;
         };
         let ring = scene.ring(f);
+        if p.look.is_some_and(|l| l.motif == Motif::Strings) && s.guarded.len() > 1 {
+            angel(fx, at, age);
+        }
         let a = 1.0 - seg(age, 0.1, 0.5);
         // (a whole side's domes together are no brighter than one)
         let share = 1.0 / (s.guarded.len() as f64).max(1.0).sqrt();
-        fx.pool(at, 170.0, ring, 0.6 * a * share);
-        fx.shock(at, 190.0, seg(age, 0.0, 0.45), ring);
+        // (a guard that strikes too leaves the boards and the air to its blow: only its light and its glass are seen)
+        let alone = s.hits.is_empty();
+        fx.pool(at, 150.0, ring, 0.6 * a * share);
+        // the foot of its glass, a hard line of its ring's colour
+        fx.light().ring(at, DOME_R + 4.0, 8.0, ring, 0.9 * a);
+        if !alone {
+            continue;
+        }
         if s.guarded.len() == 1 {
-            fx.shock(at, 130.0, seg(age, 0.08, 0.45), mix(ring, WHITE, 0.4));
+            fx.shock(at, 190.0, seg(age, 0.0, 0.45), ring);
         }
         fx.dust(at, 100.0, seg(age, 0.0, 0.5), f as u64);
         fx.flash(up(at, 110.0), ring, 1.0 * share, 120.0, age);
@@ -810,6 +937,64 @@ pub(super) fn guard(fx: &mut Fx, scene: &Scene, s: &Strike, age: f64, t: f64) {
     }
 }
 
+/// The Harp's ANGEL WINGS: a pair of white wings with golden arms opens behind the fighter at `at`, high, and folds down
+/// round it.
+fn angel(fx: &mut Fx, at: (f64, f64), age: f64) {
+    let open = eo(seg(age, 0.0, 0.16)) * (1.0 - ei(seg(age, 0.66, 0.9)));
+    if open < 0.05 {
+        return;
+    }
+    // raised at first, then coming down round it
+    let fold = seg(age, 0.22, 0.6);
+    let fold = fold * fold * (3.0 - 2.0 * fold);
+    let (gold, white) = ([255.0, 206.0, 92.0], [250.0, 250.0, 255.0]);
+    for side in [-1.0, 1.0] {
+        let mut wing = Tool::new(Place::facing(behind(up(at, MID + 6.0), 24.0), 0.0));
+        let q = |x: f64, y: f64| (x * open * side, y * open);
+        let wrist = (lerp(66.0, 72.0, fold), lerp(62.0, 34.0, fold));
+        for row in 0..2 {
+            let n = 7 - row;
+            for j in 0..n {
+                let v = f64::from(j) / f64::from(n - 1);
+                let root = along((26.0, 10.0), wrist, v);
+                // hanging at the shoulder, straight up at the hand; all hang once it is folded
+                let a = lerp(lerp(-1.3, 1.15, v), lerp(-1.75, -0.95, v), fold);
+                let long = lerp(44.0, 66.0, v) * if row == 0 { 1.0 } else { 0.55 };
+                let (c, sn) = (dmath::cos(a), dmath::sin(a));
+                let f = |x: f64, y: f64| q(root.0 + x * long * c - y * sn, root.1 + x * long * sn + y * c);
+                let col = match (row, j % 2) {
+                    (0, 0) => white,
+                    (0, _) => [206.0, 212.0, 238.0],
+                    _ => [255.0, 238.0, 190.0],
+                };
+                wing.slab(
+                    &[
+                        f(0.0, 7.0),
+                        f(0.6, 9.5),
+                        f(0.9, 7.0),
+                        f(1.0, 0.0),
+                        f(0.9, -7.0),
+                        f(0.6, -9.5),
+                        f(0.0, -7.0),
+                    ],
+                    col,
+                );
+            }
+        }
+        wing.taper(
+            &[
+                q(22.0, 6.0),
+                q(lerp(46.0, 58.0, fold), lerp(44.0, 38.0, fold)),
+                q(wrist.0, wrist.1),
+            ],
+            8.0 * open,
+            5.5 * open,
+            gold,
+        );
+        fx.tool(wing);
+    }
+}
+
 /// The dome over a guarded fighter at `at`, up for `age` seconds, `left` seconds from going, last struck `struck` seconds
 /// ago from the way `from`: it stands in the ring colour `ring` as long as the guard holds. `k` strong, one of `n` that went up together.
 pub(super) fn dome(
@@ -827,20 +1012,25 @@ pub(super) fn dome(
     let spring = 1.0 + 0.14 * dmath::sin(seg(age, 0.0, 0.3) * dmath::PI * 1.6) * (1.0 - seg(age, 0.1, 0.4));
     let r = DOME_R * (0.84 + 0.16 * eo(seg(age, 0.0, 0.12))) * spring;
     // (several that go up together stay fainter: they overlap)
-    let fresh = (1.0 - seg(age, 0.5, 1.1)) / n.max(1) as f64;
-    let mut a = (0.34 + 0.50 * fresh) * seg(left, 0.0, 0.25);
+    // (and it clears up out of the blow it goes up with)
+    let fresh = seg(age, 0.12, 0.4) * (1.0 - seg(age, 0.6, 1.2)) / n.max(1) as f64;
+    let mut a = (0.32 + 0.36 * fresh) * (0.5 + 0.5 * seg(age, 0.05, 0.35)) * seg(left, 0.0, 0.25);
+    if n > 1 {
+        a *= 0.75;
+    }
     let mut sheen = lerp(-1.2, 1.4, seg(age, 0.08, 0.5));
     let mut crack = (0.0, 0.0);
     if let Some((since, from)) = struck.filter(|b| (0.0..1.1).contains(&b.0)) {
         let share = 1.0 / (n.max(1) as f64).sqrt();
-        a = (a + 0.5 * share * (1.0 - seg(since, 0.0, 0.6))).min(1.0);
+        // (not so strong that its light hides whoever is under it)
+        a = (a + 0.3 * share * (1.0 - seg(since, 0.0, 0.6))).min(0.75);
         crack = (seg(since, -0.03, 0.12) * (1.0 - seg(since, 0.8, 1.1)), from);
         sheen = lerp(-1.2, 1.4, seg(since, 0.1, 0.6));
         // it rings: light off its rim, splinters off where it was struck
         // (struck from the crowd's side it is low on the glass, off the fighter's face)
         let low = dmath::sin(from).max(0.0);
         let hit = up(polar(at, from, (0.82 + 0.2 * low) * DOME_R), 52.0 - 38.0 * low);
-        fx.star(hit, 60.0 - 16.0 * low, ring, since, 61);
+        fx.star(hit, 34.0, ring, since, 61);
         fx.chips(hit, Some(from), since, 0.6, 6, 280.0, mix(ring, WHITE, 0.55), 62);
         fx.flash(hit, ring, 1.6 * share, 120.0, since);
         {
