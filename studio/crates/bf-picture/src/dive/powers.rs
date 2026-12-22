@@ -397,6 +397,8 @@ impl Strike {
 /// A special as it fired.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fired {
+    /// Its name: of the special an IDENTITY CRISIS copied, not its own (empty when it is its own push twice).
+    pub name: &'static str,
     /// Its form.
     pub form: Form,
     /// Its rule of its own.
@@ -405,8 +407,6 @@ pub struct Fired {
     pub level: Level,
     /// An IDENTITY CRISIS: the special it copied (or its own push twice), drawn with the mirror's shimmer first.
     pub copy: bool,
-    /// The name of the special drawn: a copy's is that of the one it copied (its own push twice: none).
-    pub name: &'static str,
 }
 
 /// The special the turn `m.turns[i]` fired as it played, and the fighter whose power its own move used. IDENTITY
@@ -428,11 +428,11 @@ pub(super) fn fired(m: &Match, i: usize) -> Option<(Fired, usize)> {
     if own != Own::CopyLast {
         return Some((
             Fired {
+                name,
                 form: *form,
                 own,
                 level,
                 copy: false,
-                name,
             },
             who,
         ));
@@ -447,21 +447,21 @@ pub(super) fn fired(m: &Match, i: usize) -> Option<(Fired, usize)> {
     Some(match copied {
         Some((f, s)) => (
             Fired {
+                name: s.name,
                 form: s.form,
                 own: s.own,
                 level,
                 copy: true,
-                name: s.name,
             },
             f,
         ),
         None => (
             Fired {
+                name: "",
                 form: Form::TwoPushes,
                 own: Own::None,
                 level,
                 copy: true,
-                name: "",
             },
             who,
         ),

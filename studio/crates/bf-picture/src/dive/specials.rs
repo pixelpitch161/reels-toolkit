@@ -1,21 +1,20 @@
 //! Each special form's own picture (design 5.8 and Appendix B; the kit's `powers11` and `over11`), in the fighter's
 //! colour: several pushes, the big ring, the line, every enemy and the chain, and what every special gathers first, are
-//! in [`super::sweeps`]; the waves, each by its name, in [`super::waves`]; a swarm is three comets homing in; a drop falls from the sky onto its
-//! marked square; a giant gathers and blasts; a big fan is five blasts in a half circle; a
-//! sticky a glowing orb; a guard a bubble bursting on; a freeze an ice beam; a wall its pillars of light; and each
-//! trick its own (the leap's trail, the rewind's clock, the lights going out, the tiny push that nothing stops, the
-//! feather that makes a fighter light). IDENTITY CRISIS draws the special it copied, after a mirror's shimmer. No
-//! words: the name is on the LED wall and the banner.
+//! in [`super::sweeps`]; the waves, each by its name, in [`super::waves`]; the big fans, five of the thing the name says
+//! in a half circle, in [`super::fans`]; a swarm is three comets homing in; a drop falls from the sky onto its marked
+//! square; a giant gathers and blasts; a sticky a glowing orb; a guard a bubble bursting on; a freeze an ice beam; a wall
+//! its pillars of light; and each trick its own (the leap's trail, the rewind's clock, the lights going out, the tiny
+//! push that nothing stops, the feather that makes a fighter light). IDENTITY CRISIS draws the special it copied, after
+//! a mirror's shimmer. No words: the name is on the LED wall and the banner.
 
 use bf_stagedive::kit::{Form, Own};
 use bf_stagedive::stage::Sq;
 
-use super::feats;
 use super::fx::{Fx, seg};
 use super::powers::{Fired, Play, Scene};
 use super::shapes::draw_strike;
 use super::sweeps::{self, GATHER};
-use super::waves;
+use super::{fans, feats, waves};
 
 /// Draws the special `sp` fired in the play `p` at `t`. Every lead-in before a strike starts no earlier than the
 /// mover came onto the square it strikes from ([`Strike::age`]).
@@ -82,7 +81,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
         }
         Form::BigFan => {
             for s in &p.strikes {
-                feats::big_fan(fx, scene, p, s, s.age(t, 0.14));
+                fans::big_fan(fx, scene, p, s, sp.name, t);
             }
         }
         Form::Chain => {

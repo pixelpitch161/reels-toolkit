@@ -21,6 +21,7 @@ pub mod banner;
 pub mod camera;
 pub mod cards;
 pub mod crowd;
+mod fans;
 mod feats;
 pub mod festival;
 pub mod fighters;

@@ -1,4 +1,4 @@
-//! The specials' forms that are one great thing each: a big fan's five standing waves, the drop from the sky and the
+//! The specials' forms that are one great thing each: the drop from the sky and the
 //! leap, the giant's ghost, the sticky charge, the guard's glass dome, the freeze and its block of ice, the swarm's
 //! comets, the bank of fog, the tricks and IDENTITY CRISIS's mirror. Written with [`super::fx`]; which special draws which
 //! is in [`super::specials`], and what every push shows on top of them in [`super::push`].
@@ -12,7 +12,7 @@ use super::fx::{
 };
 use super::geo::Geo;
 use super::pen::{INK, mix};
-use super::powers::{Motif, Play, Scene, Strike, fan_main, main_dir};
+use super::powers::{Motif, Play, Scene, Strike, main_dir};
 use super::push::touch;
 use super::rounds::quake;
 use crate::bold::px::rnd;
@@ -80,132 +80,8 @@ fn crater(fx: &mut Fx, at: (f64, f64), r: f64, col: V3, a: f64, seed: u64) {
     }
 }
 
-/// Big fan: five great plumes of sound stand up off the boards and burst out in a half circle, like a peacock's fan, each
-/// with its eye, its light on the boards and the dust it pushes before it.
-pub(super) fn big_fan(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64) {
-    if !(-0.14..0.64).contains(&age) {
-        return;
-    }
-    let me = scene.at(s.from);
-    let col = burns(scene, p);
-    // (a pale one takes some of its side's colour, or its plumes would be plain white)
-    let col = if chroma(col) < 0.3 {
-        mix(col, scene.ring(p.who), 0.38)
-    } else {
-        col
-    };
-    let main = fan_main(p, s);
-    let grow = eo(seg(age, -0.14, 0.10)) * (1.0 + 0.10 * eo(seg(age, 0.10, 0.6)));
-    let left = 1.0 - ei(seg(age, 0.12, 0.60));
-    for (i, d) in [main.ccw().ccw(), main.ccw(), main, main.cw(), main.cw().cw()]
-        .into_iter()
-        .enumerate()
-    {
-        let ang = scene.ang(d);
-        let c = if i % 2 == 0 { col } else { mix(col, WHITE, 0.32) };
-        fx.lane(
-            polar(me, ang, 30.0),
-            polar(me, ang, 60.0 + 190.0 * grow),
-            150.0 * grow,
-            c,
-            1.0 * left,
-        );
-        plume(fx, me, ang, 236.0 * grow, c, col, left);
-        // one wave of it runs on
-        let q = seg(age, -0.02, 0.44);
-        if q > 0.0 && q < 1.0 {
-            fx.arc3(
-                up(me, 20.0 + 26.0 * q),
-                110.0 + 190.0 * eo(q),
-                ang - 0.30,
-                ang + 0.30,
-                4.0 + 13.0 * (1.0 - q),
-                mix(c, WHITE, 0.2),
-                ((1.0 - q) * 2.2).min(1.0),
-            );
-        }
-        let q = seg(age, -0.02, 0.6);
-        if q > 0.0 {
-            for k in [-0.2, 0.2] {
-                let at = polar(me, ang + k, 104.0 + 200.0 * eo(q));
-                fx.puff(up(at, 9.0 + 12.0 * q), 25.0, DUST, q, i as u64 * 3 + 2);
-            }
-            let from = up(polar(me, ang, 90.0), 30.0);
-            fx.embers(from, ang, age, 0.6, 6, 430.0, mix(c, WHITE, 0.4), 40 + i as u64);
-        }
-        // the Flugelhorn's are its own feathers
-        if matches!(p.look.map(|l| l.motif), Some(Motif::Wings)) && age > 0.0 {
-            let u = seg(age, 0.0, 0.64);
-            let v = i as f64 - 2.0;
-            let at = up(polar(me, ang + 0.16, 130.0 + 170.0 * eo(u)), 70.0 + 40.0 * bump(u));
-            feather(fx, at, ang + age * 4.0 * v, 1.0 - ei(u), mix(col, WHITE, 0.5));
-        }
-    }
-    fx.pool(me, 130.0, col, 0.9 * (1.0 - seg(age, 0.0, 0.4)));
-    fx.flash(up(me, 90.0), col, 1.2, 170.0, age);
-}
-
-/// One plume of a big fan: a leaf of light rising off the boards from the mover at `me` out to `r` along `ang`, ribbed,
-/// with an eye near its tip.
-fn plume(fx: &mut Fx, me: (f64, f64), ang: f64, r: f64, col: V3, deep: V3, a: f64) {
-    if r < 70.0 || a <= 0.0 {
-        return;
-    }
-    // a point of the leaf: `u` of the way out, `v` across it (-1 to 1); it rises as it goes, its middle highest
-    let wide = |u: f64| 0.13 * r * dmath::pow(bump(0.10 + 0.86 * dmath::pow(u, 1.5)), 0.6) * (0.5 + 1.1 * u);
-    let on = |u: f64, v: f64| -> P3 {
-        let p = polar(me, ang, lerp(48.0, r, u));
-        let p = polar(p, ang + dmath::PI / 2.0, v * wide(u));
-        up(p, 6.0 + 78.0 * u * u * (1.0 - 0.35 * v * v))
-    };
-    let leaf = |k: f64, u0: f64, u1: f64| -> Vec<P3> {
-        let side = |v: f64| (0..=9).map(move |i| (lerp(u0, u1, f64::from(i) / 9.0), v));
-        side(k)
-            .chain(side(-k).collect::<Vec<_>>().into_iter().rev())
-            .map(|(u, v)| on(u, v))
-            .collect()
-    };
-    let eye = |k: f64| -> Vec<P3> {
-        (0..14)
-            .map(|i| {
-                let w = f64::from(i) * dmath::TAU / 14.0;
-                on(0.77 + 0.13 * k * dmath::cos(w), 0.55 * k * dmath::sin(w))
-            })
-            .collect()
-    };
-    let mut panes = vec![
-        (leaf(1.0, 0.0, 1.0), col, 0.66 * a),
-        (leaf(0.62, 0.04, 0.95), mix(col, WHITE, 0.35), 0.46 * a),
-        (eye(1.0), mix(deep, INK, 0.45), 0.85 * a),
-        (eye(0.62), mix(deep, WHITE, 0.25), 0.95 * a),
-        (eye(0.28), WHITE, a),
-    ];
-    // its ribs
-    for i in 1..5 {
-        let u = 0.12 * f64::from(i);
-        for v in [-0.9, 0.9] {
-            panes.push((
-                vec![on(u, 0.0), on(u + 0.13, v), on(u + 0.17, v), on(u + 0.05, 0.0)],
-                WHITE,
-                0.4 * a,
-            ));
-        }
-    }
-    // (whoever stands in it stands before it)
-    let mid = polar(me, ang, 60.0);
-    fx.panes(
-        (mid.0, mid.1 - 34.0, 0.0),
-        Panes {
-            edge: leaf(1.0, 0.0, 1.0),
-            panes,
-            glint: 0.35,
-        },
-    );
-    fx.glow(on(0.77, 0.0), 40.0, col, 0.4 * a);
-}
-
 /// A feather with its middle at `at`, its quill turned by `roll`, about 60 long at `size` 1.
-fn feather(fx: &mut Fx, at: P3, roll: f64, size: f64, col: V3) {
+pub(super) fn feather(fx: &mut Fx, at: P3, roll: f64, size: f64, col: V3) {
     if size < 0.05 {
         return;
     }
@@ -1842,16 +1718,6 @@ mod tests {
             }
         }
         panic!("no {form:?} in the fixtures");
-    }
-
-    #[test]
-    fn a_big_fan_stands_up_five_plumes() {
-        let (_, struck) = shown(Form::BigFan, 0.05, |_| true);
-        let plumes = struck
-            .air
-            .iter()
-            .filter(|a| matches!(&a.what, What::Panes(p) if p.panes.len() > 6));
-        assert_eq!(plumes.count(), 5);
     }
 
     /// The giant is a ghost of its mover's own ball, more than twice as big, and it stands behind it.

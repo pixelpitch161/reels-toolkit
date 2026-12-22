@@ -11,9 +11,10 @@
 //! round the play from the finished frame at full scale: contact sheets of five rows, the name beside each.
 //! `DIVE_LOOK_WIDE=1` shows the whole stage at a pixel a pixel instead, four rows to a sheet;
 //! `DIVE_LOOK_AGES="-0.4,0,0.2,0.4"` four other moments; `DIVE_LOOK_POPS=1` a sticky's pop instead of its strike;
-//! `DIVE_LOOK_KITS="FLUTE,HORN"` fights only these, more often, so all their specials fire; and `DIVE_LOOK_FORM=Wave`
-//! keeps the specials of one form. With kits, `DIVE_LOOK_SEEDS=40` plays that many fights a kit (12), and
-//! `DIVE_LOOK_EACH_WAY=1` shows a special once for each way it goes. `DIVE_LOOK_WAYS=dir` writes every kit's own power going each of the eight ways, to
+//! `DIVE_LOOK_KITS="FLUTE,HORN"` fights only these, more often, so all their specials fire
+//! (`DIVE_LOOK_SEED=200`: others; `DIVE_LOOK_SEEDS=40`: that many fights a kit, 12 without), or with `DIVE_LOOK_FIGHTS`
+//! only those files' fights; `DIVE_LOOK_FORM=Wave` keeps the specials of one form; and `DIVE_LOOK_EACH_WAY=1` shows a
+//! special once for each way it goes. `DIVE_LOOK_WAYS=dir` writes every kit's own power going each of the eight ways, to
 //! see what covers whom. `DIVE_LOOK` keeps the rows whose names hold one of its words.
 //! `timings` prints how long a frame takes on one thread beside Boxing's.
 //! `strip` writes the camera's way through three turns or the end in small stills (`DIVE_LOOK_STRIP`).
@@ -235,8 +236,9 @@ fn kit_fights(only: &[&str]) -> Vec<Fight> {
     if !kits.is_empty() {
         jobs.clear();
         for k in KITS.iter().filter(|k| kits.contains(&k.fighter)) {
-            let more = std::env::var("DIVE_LOOK_SEEDS").ok().and_then(|n| n.parse().ok());
-            for seed in 100..100 + more.unwrap_or(12) {
+            let number = |name| std::env::var(name).ok().and_then(|n| n.parse::<u64>().ok());
+            let first = number("DIVE_LOOK_SEED").unwrap_or(100);
+            for seed in first..first + number("DIVE_LOOK_SEEDS").unwrap_or(12) {
                 jobs.push((k.fighter.to_string(), against_tubas(k.fighter), Some(seed)));
             }
         }
@@ -504,7 +506,11 @@ fn stills() {
             ways(&only)
         } else {
             let specials = what == "specials";
-            let fights = kit_fights(if specials { &[] } else { &only[..] });
+            let fights = if std::env::var_os("DIVE_LOOK_FIGHTS").is_some() {
+                self::fights()
+            } else {
+                kit_fights(if specials { &[] } else { &only[..] })
+            };
             let mut rows = strikes(&fights, specials);
             rows.retain(|r| kept(&r.name, &only));
             (fights, rows)
