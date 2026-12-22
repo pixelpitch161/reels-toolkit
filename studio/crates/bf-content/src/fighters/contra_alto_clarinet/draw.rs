@@ -561,11 +561,16 @@ pub(super) fn word(arr: &mut Img<f32>, s: &str, c: P2, sc: i64, th: f64, k: f64,
     sh.draw(arr, c, (k, k), th, a);
 }
 
-/// The first of the places for a word (`half` its width and height, halved) that is on the picture and clear of the ball
-/// at `ball`; else the one the ball covers least.
-pub(super) fn clear_spot(spots: &[P2], half: P2, ball: P2) -> P2 {
+/// The first of the places for a word (`half` its width and height, halved) that is on the picture and clear of the
+/// `balls` (their middles, now and later); else the one they cover least.
+pub(super) fn clear_spot(spots: &[P2], half: P2, balls: &[P2]) -> P2 {
     let on = |q: &P2| q.0 - half.0 >= 0.0 && q.0 + half.0 <= W as f64;
-    let room = |q: &P2| ((q.0 - ball.0).abs() - half.0).max((q.1 - ball.1).abs() - half.1);
+    let room = |q: &P2| {
+        balls
+            .iter()
+            .map(|b| ((q.0 - b.0).abs() - half.0).max((q.1 - b.1).abs() - half.1))
+            .fold(f64::MAX, f64::min)
+    };
     let mut best = spots[0];
     for q in spots.iter().filter(|q| on(q)) {
         if room(q) > 28.0 {
@@ -576,6 +581,45 @@ pub(super) fn clear_spot(spots: &[P2], half: P2, ball: P2) -> P2 {
         }
     }
     best
+}
+
+/// Lays the pixels of `was` back inside the four corners `q`: what covers the floor there covers what was drawn on it.
+pub(super) fn lay_back(arr: &mut Img<f32>, was: &Img<f32>, q: &[P2; 4]) {
+    let lo = |v: f64| v.floor().max(0.0) as usize;
+    let (x0, x1) = q.iter().fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p.0), a.1.max(p.0)));
+    let (y0, y1) = q.iter().fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p.1), a.1.max(p.1)));
+    for y in lo(y0)..(lo(y1) + 1).min(arr.h) {
+        for x in lo(x0)..(lo(x1) + 1).min(arr.w) {
+            let p = (x as f64 + 0.5, y as f64 + 0.5);
+            let side = |i: usize| {
+                let (a, b) = (q[i], q[(i + 1) % 4]);
+                (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0)
+            };
+            let s: [f64; 4] = std::array::from_fn(side);
+            if s.iter().all(|v| *v >= 0.0) || s.iter().all(|v| *v <= 0.0) {
+                let c = was.px(x, y);
+                arr.px_mut(x, y).copy_from_slice(c);
+            }
+        }
+    }
+}
+
+/// A clip that something spits out at `c`: it pings up in a high arc, turning over, `a` seconds after. `seed`: its way.
+pub(super) fn spat(arr: &mut Img<f32>, c: P2, a: f64, seed: u64, red: bool) {
+    const LIFE: f64 = 0.75;
+    if !(0.0..LIFE).contains(&a) {
+        return;
+    }
+    if a < 0.14 {
+        star(arr, c, 5.0, 20.0, 6, a / 0.14, seed, [255.0, 240.0, 170.0]);
+    }
+    let (vx, vy) = (-40.0 - 130.0 * rnd(seed, 1), -300.0 - 110.0 * rnd(seed, 2));
+    let at = |a: f64| (c.0 + vx * a, c.1 + vy * a + 390.0 * a * a);
+    let q = at(a);
+    line(arr, at((a - 0.06).max(0.0)), q, 1.8, WHITE, 0.6 * (1.0 - a / LIFE));
+    let mut clip = Clip::new(q, 14.0 * a + rnd(seed, 3) * TAU, red);
+    clip.a = 1.0 - ss(LIFE - 0.18, LIFE, a);
+    clip.draw(arr);
 }
 
 /// A four-pointed glint, `r` pixels from its middle to a long point.

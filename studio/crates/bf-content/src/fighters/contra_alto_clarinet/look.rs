@@ -14,8 +14,8 @@ use bf_picture::ring::state::BallState;
 use bf_picture::scene::{R_BALL as R, to_world};
 use bf_picture::title::layout::Layout;
 
-use super::clips::Clips;
-use super::draw::{Clip, W2, dist, px};
+use super::clips::{Clips, Loose};
+use super::draw::{Clip, W2, dist, lay_back, px, spat};
 use super::finale;
 use super::meeting;
 use super::shredder::{self, Ball};
@@ -28,6 +28,10 @@ const OVERHEAD: f64 = 3.0;
 enum Item {
     /// Everything on the floor, under both balls.
     Floor,
+    /// The clips on it when the fight is over.
+    Left,
+    /// The chain when the fight is over: its clips ping off.
+    Burst,
     /// The magnet over the rope.
     Magnet,
     /// The clip at its front.
@@ -60,6 +64,17 @@ impl ContraAltoLook {
     /// The enemy at `t`, while the chain or the magnet has it: its lift, width, height and turn.
     fn foe(&self, t: f64) -> Option<(f64, f64, f64, f64)> {
         meeting::foe(&self.meetings, t, across).or_else(|| self.clips.foe(t, across))
+    }
+
+    /// Whether its moves are on at `t`: from the bell until the last thing the K.O. stopped has left.
+    fn plays(p: &PictureCtx, t: f64) -> bool {
+        t >= p.show.grid.t_fight && t < p.t_hs + 1.0
+    }
+
+    /// Whether the stamp's block hides ball `kk`, its ring and its number.
+    fn blocked(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        let at = |k: usize| p.run.p(p.sim_i(t), k);
+        stamp::hides(&self.stamps, t, at(kk), at(1 - self.k))
     }
 
     /// The clip at its front.
@@ -110,6 +125,8 @@ impl Look for ContraAltoLook {
             shredder::read(&mut self.shreds, e);
         }
         stamp::finish(&mut self.stamps, p, k);
+        meeting::finish(&mut self.meetings, p.t_ko, p.t_hs);
+        shredder::finish(&mut self.shreds, p.t_ko, p.t_hs);
     }
 
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
@@ -137,6 +154,10 @@ impl Look for ContraAltoLook {
             }
             None => {}
         }
+        if self.blocked(p, kk, t) {
+            // (a ball under 0.95 of its size has no health ring round it)
+            st.scale = st.scale.min(0.94);
+        }
         if kk != self.k {
             match stamp::foe(&self.stamps, t) {
                 Some(Under::Hidden) => st.vis = false,
@@ -144,7 +165,6 @@ impl Look for ContraAltoLook {
                     st.sx = Some(sx);
                     st.sy = Some(sy);
                     if flat {
-                        // (a ball under 0.95 of its size has no health ring round it)
                         st.scale = st.scale.min(0.94);
                     }
                 }
@@ -216,14 +236,14 @@ impl Look for ContraAltoLook {
 
     /// The ruled sheet over the canvas.
     fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
-        if c.in_fight && c.t < p.t_ko {
+        if Self::plays(p, c.t) {
             shredder::paint(&self.shreds, col, ic, c);
         }
     }
 
     /// The shredder's paper covers the whole floor.
     fn canvas_hidden(&self, p: &PictureCtx, c: &CanvasCtx<'_>) -> bool {
-        c.in_fight && c.t < p.t_ko && shredder::covers(&self.shreds, c.t)
+        Self::plays(p, c.t) && shredder::covers(&self.shreds, c.t)
     }
 
     /// The enemy that came out of the shredder is in strips.
@@ -246,25 +266,20 @@ impl Look for ContraAltoLook {
         }
     }
 
-    /// While the stamp stands on the enemy, or it lies flat, its number is not drawn.
-    fn hides_hp(&self, _p: &PictureCtx, kk: usize, t: f64) -> bool {
-        kk != self.k
-            && matches!(
-                stamp::foe(&self.stamps, t),
-                Some(Under::Hidden | Under::Flat(_, _, true))
-            )
+    /// While the stamp stands on the enemy, or it lies flat, its number is not drawn; nor is a ball's behind the block.
+    fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        let under = stamp::foe(&self.stamps, t);
+        kk != self.k && matches!(under, Some(Under::Hidden | Under::Flat(_, _, true))) || self.blocked(p, kk, t)
+    }
+
+    /// Once its gold frame hangs round it, the loser's splinters do not lie on its portrait.
+    fn hides_shard(&self, p: &PictureCtx, cam: &Cam, at: V3, t: f64) -> bool {
+        p.win == self.k && finale::on_portrait(p, cam, self.k, at, t)
     }
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
-        if !f.in_fight {
-            return Vec::new();
-        }
-        let mut items: Vec<(f64, Payload)> = vec![(f64::MAX, Box::new(Item::Floor))];
-        if f.t < p.t_ko {
-            if let Some((at, _)) = self.loaded(f) {
-                items.push((f.cam.depth(&[to_world(at[0], at[1], 0.4)])[0], Box::new(Item::Loaded)));
-            }
-            items.push((Self::depth(f.cam, &f.fs[1 - self.k]) - 0.01, Box::new(Item::Bite)));
+        let mut items: Vec<(f64, Payload)> = Vec::new();
+        if Self::plays(p, f.t) {
             if meeting::shows(&self.meetings, f.t) {
                 items.push((f64::MAX / 2.0, Box::new(Item::Magnet)));
             }
@@ -272,15 +287,31 @@ impl Look for ContraAltoLook {
                 items.push((d, Box::new(Item::Stamp)));
             }
         }
+        if !f.in_fight {
+            // the clips of the floor stay there until the ring is swept, and the chain bursts
+            if f.t >= p.t_hs && f.t < finale::swept(p) {
+                items.push((f64::MAX, Box::new(Item::Left)));
+                items.push((f64::MIN, Box::new(Item::Burst)));
+            }
+            return items;
+        }
+        items.push((f64::MAX, Box::new(Item::Floor)));
+        if f.t < p.t_ko {
+            if let Some((at, _)) = self.loaded(f) {
+                items.push((f.cam.depth(&[to_world(at[0], at[1], 0.4)])[0], Box::new(Item::Loaded)));
+            }
+            items.push((Self::depth(f.cam, &f.fs[1 - self.k]) - 0.01, Box::new(Item::Bite)));
+        }
         items.push((f64::MIN, Box::new(Item::Over)));
         items
     }
 
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
-        if f.in_fight && f.t < p.t_ko {
+        if Self::plays(p, f.t) {
             shredder::machine(&self.shreds, p, arr, f, fr, self.k);
             shredder::over(&self.shreds, arr, f);
-            self.clips.words(arr, f, self.k);
+            self.clips
+                .words(arr, f, |k, t| px(f.cam, p.run.p(p.sim_i(t.min(p.t_ko)), k), R));
             meeting::words(&self.meetings, arr, f, self.k);
         }
     }
@@ -329,17 +360,42 @@ impl Look for ContraAltoLook {
         finale::part(arr, cam, kind, pos, rot, size);
     }
 
-    fn draw_item(&self, _p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+    fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
         let Some(item) = payload.downcast_ref::<Item>() else {
             return;
         };
         let mut arr = fr.array();
+        let rides = |l: &Loose| shredder::rides(&self.shreds, l, f.t);
         match item {
             Item::Floor => {
+                // the shredder's paper covers what was stamped before
+                let paper = shredder::corners(&self.shreds, f).map(|q| (q, arr.clone()));
                 stamp::floor(&self.stamps, &mut arr, f, self.k);
+                if let Some((q, was)) = &paper {
+                    stamp::paper(&self.stamps, &mut arr, f);
+                    lay_back(&mut arr, was, q);
+                }
                 meeting::floor(&self.meetings, &mut arr, f, self.k);
-                self.clips.floor(&mut arr, f, self.k);
-                stamp::paper(&self.stamps, &mut arr, f);
+                self.clips.floor(&mut arr, f, self.k, rides);
+                if paper.is_none() {
+                    stamp::paper(&self.stamps, &mut arr, f);
+                }
+            }
+            Item::Left => {
+                stamp::floor(&self.stamps, &mut arr, f, self.k);
+                let a = ((finale::swept(p) - f.t) / 0.5).clamp(0.0, 1.0);
+                self.clips.left(&mut arr, f, rides, a);
+            }
+            Item::Burst => {
+                for (i, (q, red)) in self.clips.torn(p.t_ko).into_iter().enumerate() {
+                    spat(
+                        &mut arr,
+                        px(f.cam, q, 0.3),
+                        f.t - p.t_hs - 0.03 * i as f64,
+                        60 + i as u64,
+                        red,
+                    );
+                }
             }
             Item::Magnet => meeting::magnet(&self.meetings, &mut arr, f, &self.clips),
             Item::Loaded => {
@@ -359,7 +415,8 @@ impl Look for ContraAltoLook {
             Item::Over => {
                 stamp::over(&self.stamps, &mut arr, f);
                 self.clips.over_all(&mut arr, f, self.k);
-                meeting::over(&self.meetings, &mut arr, f, self.k);
+                meeting::over(&self.meetings, &mut arr, f, self.k, &self.clips);
+                shredder::spits(&self.shreds, &mut arr, f, &self.clips);
             }
         }
         fr.set_array(&arr, None);

@@ -21,9 +21,10 @@ use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
+use super::clips::{Clips, Loose};
 use super::draw::{
     Clip, INK, P2, PAPER_LIGHT, PAPER_SHADE, RED, RULE, STAMP, STEEL, Sheet, W2, WHITE, edge, fill, glint, lerp,
-    lerp_p, line, mix, oval, puff, put, px, rnd, ss, star, text_w, word,
+    lerp_p, line, mix, oval, puff, put, px, rnd, spat, ss, star, text_w, word,
 };
 
 // ------------------------------------------------------------------ the engine's numbers (keep in step)
@@ -34,8 +35,8 @@ const TEETH: f64 = 4.5;
 const RIDE: f64 = 4.75;
 const JAM: f64 = 6.0;
 const COUGH: f64 = 7.5;
-const SLAP: f64 = 8.0;
-const END: f64 = 9.0;
+const SLAP: f64 = 8.5;
+const END: f64 = 9.5;
 const V0: f64 = 2.0;
 const V1: f64 = 8.0;
 pub(super) const STRIPS: usize = 6;
@@ -55,6 +56,8 @@ const GO: f64 = 0.8;
 /// Beats the slapped-together enemy stays in strips, and turns right in.
 const STAY: f64 = 2.1;
 const TURN: f64 = 0.35;
+/// How far along the enemy's middle is at the teeth.
+const LIP: f64 = 2.4;
 /// The strip that is upside down.
 const WRONG: usize = 3;
 /// How far apart the paper's rules are, in units.
@@ -81,6 +84,8 @@ pub(super) struct Run {
     cough: Option<(f64, W2, W2)>,
     slap: Option<(f64, W2)>,
     end: Option<f64>,
+    /// When the K.O. stopped it, if it did.
+    ko: Option<f64>,
 }
 
 /// Reads one event of the fighter's.
@@ -99,6 +104,7 @@ pub(super) fn read(runs: &mut Vec<Run>, e: &Event) {
             cough: None,
             slap: None,
             end: None,
+            ko: None,
         });
         return;
     }
@@ -118,13 +124,26 @@ pub(super) fn read(runs: &mut Vec<Run>, e: &Event) {
     }
 }
 
+/// The K.O. at `t_ko` stops the one under way: the machine stands still, and leaves when the hit-stop is over.
+pub(super) fn finish(runs: &mut [Run], t_ko: f64, t_hs: f64) {
+    if let Some(r) = runs.last_mut().filter(|r| r.end.is_none_or(|e| e >= t_ko)) {
+        r.ko = Some(t_ko);
+        r.end = Some(t_hs);
+    }
+}
+
 fn at_t(runs: &[Run], t: f64) -> Option<&Run> {
     runs.iter().rev().find(|r| r.t0 <= t)
 }
 
 impl Run {
     fn b(&self, t: f64) -> f64 {
-        (t - self.t0) / self.beat
+        (self.ko.map_or(t, |k| t.min(k)) - self.t0) / self.beat
+    }
+
+    /// Whether the K.O. has stopped it.
+    fn still(&self, t: f64) -> bool {
+        self.ko.is_some_and(|k| t >= k)
     }
 
     fn over(&self) -> f64 {
@@ -141,12 +160,19 @@ impl Run {
     /// Whether the machine runs.
     fn runs(&self, t: f64) -> bool {
         let b = self.b(t);
-        b >= BELT0 && t < self.over() && self.jam.is_none_or(|j| t < j.0)
+        b >= BELT0 && t < self.over() && !self.still(t) && self.jam.is_none_or(|j| t < j.0)
+    }
+
+    /// From where to where along its way the paper lies.
+    fn lies(&self, t: f64) -> (f64, f64) {
+        let front = -3.0 + 6.1 * ss(0.0, BELT0, self.b(t));
+        // when it is over the machine swallows the rest
+        (-3.0 + 7.0 * ss(0.0, GO * self.beat, t - self.over()), front)
     }
 
     /// How far the paper has run, in units, and how fast it runs, in units a second.
     fn paper(&self, t: f64) -> (f64, f64) {
-        let stop = self.jam.map_or(self.over(), |j| j.0);
+        let stop = self.jam.map_or(self.ko.unwrap_or(self.over()), |j| j.0);
         let u = self.b(t.min(stop)) - BELT0;
         if u <= 0.0 {
             return (0.0, 0.0);
@@ -225,14 +251,49 @@ pub(super) fn covers(runs: &[Run], t: f64) -> bool {
     at_t(runs, t).is_some_and(|r| t < r.over() + GO * r.beat)
 }
 
+/// The paper's corners on the picture, while it lies there.
+pub(super) fn corners(runs: &[Run], f: &FrameCtx<'_>) -> Option<[P2; 4]> {
+    let (tail, front) = at_t(runs, f.t)?.lies(f.t);
+    let (tail, front) = (tail.min(3.05), front.min(3.05));
+    (tail < front)
+        .then(|| [(tail, -2.93), (front, -2.93), (front, 2.93), (tail, 2.93)].map(|(x, y)| px(f.cam, [x, y], 0.0)))
+}
+
+/// How far the paper has taken a clip that lay on the floor before it ran.
+pub(super) fn rides(runs: &[Run], l: &Loose, t: f64) -> f64 {
+    runs.iter()
+        .filter(|r| l.t0 < r.t0 + BELT0 * r.beat)
+        .map(|r| r.paper(t).0)
+        .sum()
+}
+
+/// The clips the teeth spit out: those of the floor as they reach them, and the enemy's chain as it goes in.
+pub(super) fn spits(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>, clips: &Clips) {
+    let t = f.t;
+    let Some(r) = at_t(runs, t) else { return };
+    for l in &clips.loose {
+        if let Some((tg, 3)) = l.gone
+            && t >= tg
+        {
+            let q = l.at(tg).0;
+            spat(arr, px(f.cam, [3.1, q[1]], 0.7), t - tg, l.id as u64, l.red);
+        }
+    }
+    if let Some((ti, y)) = r.inn.filter(|i| t >= i.0) {
+        for (i, (q, red)) in clips.torn(ti).into_iter().enumerate() {
+            let from = [q[0].min(3.1), 0.5 * (q[1] + y)];
+            let a = t - ti - 0.05 * i as f64;
+            spat(arr, px(f.cam, from, 0.9), a, 40 + i as u64, red);
+        }
+    }
+}
+
 /// The paper over the lit canvas (`col`), in the canvas's own light `ic`, with the balls' shadows on it.
 pub(super) fn paint(runs: &[Run], col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
     let t = c.t;
     let Some(r) = at_t(runs, t) else { return };
     let (far, v) = r.paper(t);
-    let front = -3.0 + 6.1 * ss(0.0, BELT0, r.b(t));
-    // when it is over the machine swallows the rest
-    let tail = -3.0 + 7.0 * ss(0.0, GO * r.beat, t - r.over());
+    let (tail, front) = r.lies(t);
     if tail >= front {
         return;
     }
@@ -377,13 +438,21 @@ fn get(arr: &Img<f32>, x: i64, y: i64) -> V3 {
     std::array::from_fn(|c| f64::from(p[c]))
 }
 
-/// A ball as the ring draws it, on its own: glass, instrument, rim and health ring, `rp` pixels to its rim.
-fn portrait(p: &PictureCtx, kk: usize, rp: f64, t: f64) -> Sheet {
+/// A ball as the ring draws it, on its own: glass, instrument (as it looks at `q` in the ring), rim and health ring, `rp`
+/// pixels to its rim.
+fn portrait(p: &PictureCtx, f: &FrameCtx<'_>, kk: usize, rp: f64, q: W2) -> Sheet {
+    let t = f.t;
     let ring = rp + 8.6;
     let n = 2 * ring.ceil() as i64 + 1;
     let mut s = Sheet::new(n as usize, n as usize, INK, 0.0);
     let (look, col) = (&p.looks[kk], p.col[kk]);
     let glass = look.glass();
+    // (whatever tilts it in the ring, or tints its glass, does so here)
+    let (yaw, swing, roll) = p.view[kk];
+    let (glass, roll) = p
+        .looks
+        .iter()
+        .fold((glass, roll), |(g, r), l| l.ball(p, kk, &f.fs[kk], t, g, r));
     let tone: V3 = std::array::from_fn(|c| col[c] * 0.3 + glass[c] * 0.7);
     let hp = (p.hp_at(kk, t) / 100.0).clamp(0.0, 1.0);
     let m = n as f64 / 2.0;
@@ -416,8 +485,9 @@ fn portrait(p: &PictureCtx, kk: usize, rp: f64, t: f64) -> Sheet {
             }
         }
     }
-    let (yaw, _, roll) = p.view[kk];
-    let spr = p.sprite(kk, rp * look.sprite_k(), yaw, roll);
+    let yaw = yaw + swing * dmath::sin(1.25 * q[0] + 0.45 * q[1]);
+    let own = look.ball_sprite(p, kk, &f.fs[kk], t, rp, yaw).map(|o| o.sprite);
+    let spr = own.unwrap_or_else(|| p.sprite(kk, rp * look.sprite_k(), yaw, roll));
     let o = (n - spr.w as i64) / 2;
     for y in 0..spr.h {
         for x in 0..spr.w {
@@ -547,7 +617,7 @@ pub(super) fn machine(runs: &[Run], p: &PictureCtx, arr: &mut Img<f32>, f: &Fram
         }
     }
     let lamp_at = at(3.1 + 0.55, l - 0.02, TOP + 0.02);
-    let jammed = r.jam.is_some_and(|j| t >= j.0) && t < r.over();
+    let jammed = r.jam.is_some_and(|j| t >= j.0);
     let on_red = jammed && (t * 5.0).fract() < 0.6;
     lamp(
         arr,
@@ -557,9 +627,11 @@ pub(super) fn machine(runs: &[Run], p: &PictureCtx, arr: &mut Img<f32>, f: &Fram
         !jammed && r.runs(t) || on_red,
     );
     sign(arr, at(SLOT, rr + 0.3, TOP), t, r.runs(t));
-    inside(r, p, arr, f, k, &at);
-    strips(r, p, arr, f, k, &on);
-    scraps(r, p, arr, f, k, &at);
+    if !r.still(t) {
+        inside(r, p, arr, f, k, &at);
+        strips(r, p, arr, f, k, &on);
+        scraps(r, p, arr, f, k, &at);
+    }
 }
 
 /// The lamp at its end.
@@ -624,7 +696,8 @@ fn inside(r: &Run, p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usiz
             let h = lerp(R, TOP + 0.75, over) - 2.3 * ss(0.25, 1.0, u);
             let q = at(lerp(2.4, SLOT, over), y, h);
             let q = (q.0 + 1.6 * dmath::sin(t * 97.0), q.1);
-            cut_off(arr, &portrait(p, 1 - k, radius(f.cam, [SLOT, y], TOP), t), q, a, b);
+            let pic = portrait(p, f, 1 - k, radius(f.cam, [SLOT, y], TOP), [LIP, y]);
+            cut_off(arr, &pic, q, a, b);
         }
     }
     if let Some((tj, q)) = r.jam.filter(|j| t >= j.0)
@@ -642,7 +715,8 @@ fn inside(r: &Run, p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usiz
         };
         let c = at(SLOT, q[1], TOP + 0.12);
         let c = (c.0 + k2 * dmath::sin(t * 90.0), c.1 + 0.5 * k2 * dmath::sin(t * 71.0));
-        cut_off(arr, &portrait(p, k, radius(f.cam, [SLOT, q[1]], TOP), t), c, a, b);
+        let pic = portrait(p, f, k, radius(f.cam, [SLOT, q[1]], TOP), q);
+        cut_off(arr, &pic, c, a, b);
     }
 }
 
@@ -680,7 +754,8 @@ fn strips(r: &Run, p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usiz
     if r.slap.is_some_and(|s| t >= s.0) || t >= r.over() {
         return;
     }
-    let pic = portrait(p, 1 - k, radius(f.cam, [SLOT, y], TOP), t);
+    let to = r.cough.filter(|c| t >= c.0).map_or([LIP, y], |c| c.2);
+    let pic = portrait(p, f, 1 - k, radius(f.cam, [SLOT, y], TOP), to);
     let (_, h) = pic.size();
     if let Some((tc, _, to)) = r.cough.filter(|c| t >= c.0) {
         let u = ((t - tc) / ((SLAP - COUGH) * r.beat)).clamp(0.0, 1.0);
@@ -691,9 +766,10 @@ fn strips(r: &Run, p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usiz
             let hh = lerp(TOP, R, v) + 5.6 * v * (1.0 - v);
             let c = px(f.cam, q, hh);
             let wide = pic.size().0 as f64 / STRIPS as f64;
-            let apart = 1.0 + 1.5 * dmath::sin(PI * v);
+            let apart = 1.0 + 2.3 * dmath::sin(PI * v);
             let dx = (i as f64 - 2.5) * wide * apart;
-            let dy = OFFS[i] * (1.0 + 3.6 * dmath::sin(PI * v));
+            let dy = OFFS[i] * (1.0 + 5.0 * dmath::sin(PI * v))
+                + 7.0 * dmath::sin(PI * v) * dmath::sin(t * 13.0 + 1.7 * i as f64);
             let th = (1.0 - v) * 5.0 * (rnd(i as u64, 3) - 0.5) + if i == WRONG { PI } else { 0.0 };
             strip_of(&pic, i).draw(arr, (c.0 + dx, c.1 + dy), (1.0, 1.0), th, 1.0);
         }

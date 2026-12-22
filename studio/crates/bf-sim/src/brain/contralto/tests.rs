@@ -230,6 +230,33 @@ fn the_magnet_takes_both_and_lets_both_go() {
     }
 }
 
+/// An enemy that got away from the box does not get away from the magnet: the clips of the floor leap at it first.
+#[test]
+fn the_magnet_nearly_always_has_the_enemy() {
+    let (mut points, mut had, mut leapt) = (0, 0, 0);
+    for other in ["TRUMPET", "CLARINET", "FLUTE"] {
+        let p = pair(other);
+        for seed in 0..6 {
+            let mut f = testing::fight(&rework(&p, seed), false);
+            let mut sched = Schedule::new(&mut f);
+            for _ in 0..9_000 {
+                sched.step(&mut f);
+            }
+            for e in seen(&f.events, "cm_point") {
+                points += 1;
+                had += usize::from(num(e, 1) > 0.0);
+            }
+            leapt += seen(&f.events, "ca_pick").iter().filter(|e| num(e, 2) == 4.0).count();
+        }
+    }
+    assert!(points >= 10, "the magnet came {points} times");
+    assert!(
+        10 * had >= 9 * points,
+        "the magnet had the enemy {had} times of {points}"
+    );
+    assert!(leapt > 0, "no clip ever leapt");
+}
+
 /// NO PAPERCLIPS: the belt runs up and never back, and a whole one feeds the enemy in, six strips out, jams, coughs and
 /// slaps it together, and leaves both in the ring.
 #[test]
@@ -253,6 +280,10 @@ fn the_shredder_gives_both_back() {
     let at = |kind: &str| seen(&f.events, kind)[0].t;
     let order = ["cp_start", "cp_lip", "cp_in", "cp_jam", "cp_cough", "cp_slap", "cp_end"].map(at);
     assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
+    assert!(
+        f.brain.contralto[0].loose.iter().all(|l| l.t0 > order[1]),
+        "the paper took the old clips off"
+    );
     for _ in 0..30 {
         sched.step(&mut f);
     }

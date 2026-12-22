@@ -9,7 +9,9 @@
 
 use bf_core::event::Value;
 
-use super::{D2, TUNE, U2, bv, driven, fv, inside, iv, lost};
+use super::{D2, State, TUNE, U2, bv, clamp, driven, fv, inside, iv, lost, unit};
+use crate::brain::Want;
+use crate::brain::blocks::View;
 use crate::brain::tells::{self, Shape};
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
@@ -28,6 +30,10 @@ const DMG: [f64; 3] = [3.0, 3.0, 11.0];
 pub const FLAT: [f64; 3] = [0.75, 0.75, 1.0];
 /// Beats after DENIED that the refused attack drops out.
 pub const REFUSED: f64 = 2.0;
+/// Where the fighter stands meanwhile: this far beside the stamp, and a little nearer to the camera, so that the block
+/// never hides it.
+const BESIDE: f64 = 2.35;
+const NEARER: f64 = 0.45;
 
 /// A TAKE A NUMBER under way.
 #[derive(Clone, Debug)]
@@ -52,6 +58,23 @@ pub(super) fn start(f: &mut Fight, k: usize) {
         refused: false,
     });
     f.ev("cs_start", k as i64, vec![fv(t), fv(beat)]);
+}
+
+/// Its footwork: beside the stamp, on its own side of the enemy, or on the one with more room.
+pub(super) fn want(s: &State, v: &View) -> Option<Want> {
+    s.stamp.as_ref()?;
+    let (foe, me) = (geom::dot(v.foe, U2), geom::dot(v.me, U2));
+    let side = if foe.abs() > 0.8 { -foe } else { me - foe };
+    let off = geom::add(geom::scale(U2, BESIDE.copysign(side)), geom::scale(D2, NEARER));
+    let to = geom::sub(inside(geom::add(v.foe, off), v.lim), v.me);
+    let gap = geom::norm(to);
+    Some(Want {
+        dir: if gap > 0.05 { unit(to) } else { v.tg },
+        pace: clamp(gap / 0.6, 0.15, 1.3),
+        turn: 720.0,
+        accel: 12.0,
+        ropes: true,
+    })
 }
 
 /// Whether a ball at `p` is under a stamp that comes down at `c`.

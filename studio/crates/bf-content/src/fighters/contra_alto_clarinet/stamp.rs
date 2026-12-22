@@ -40,7 +40,7 @@ const HALF_D: f64 = 0.88;
 const BLOCK: f64 = 1.15;
 const SOLE: f64 = 0.24;
 /// How high it hangs before each blow, and where it comes from.
-const HANG: [f64; 3] = [3.0, 3.0, 5.4];
+const HANG: [f64; 3] = [4.2, 4.2, 5.6];
 const AWAY: f64 = 13.0;
 /// Beats: it comes in; it stays down after a blow; it is up again.
 const COME: f64 = 0.6;
@@ -69,6 +69,8 @@ pub(super) struct Run {
     blow: [Option<(f64, W2, bool)>; 3],
     refuse: Option<(f64, W2)>,
     end: Option<f64>,
+    /// When the K.O. stopped it, if it did.
+    ko: Option<f64>,
     /// The prints the wet ball leaves as it rolls: when, where, which way (on the floor), how strong.
     rolls: Vec<(f64, W2, W2, f64)>,
 }
@@ -83,6 +85,7 @@ pub(super) fn read(runs: &mut Vec<Run>, e: &Event) {
             blow: [None; 3],
             refuse: None,
             end: None,
+            ko: None,
             rolls: Vec::new(),
         });
         return;
@@ -102,6 +105,9 @@ pub(super) fn read(runs: &mut Vec<Run>, e: &Event) {
 
 /// Once all events are read: where the wet ball prints as it rolls away.
 pub(super) fn finish(runs: &mut [Run], p: &PictureCtx, k: usize) {
+    if let Some(r) = runs.last_mut().filter(|r| r.end.is_none_or(|e| e >= p.t_ko)) {
+        (r.end, r.ko) = (None, Some(p.t_ko));
+    }
     for r in runs {
         let Some((tb, _, true)) = r.blow[2] else { continue };
         let t0 = tb + FLAT[2] * r.beat;
@@ -146,8 +152,19 @@ impl Run {
         self.end.is_some_and(|te| t >= te && te < self.tb(END) - 0.02)
     }
 
-    /// The stamp at `t`, with the enemy at `foe`.
+    /// The stamp at `t`, with the enemy at `foe`: once the K.O. has stopped it, it goes up and away.
     fn pose(&self, t: f64, foe: W2) -> Option<Pose> {
+        let Some(ko) = self.ko.filter(|&k| t >= k) else {
+            return self.pose_in(t, foe);
+        };
+        let q = ((t - ko - 0.1) / 0.4).max(0.0);
+        let mut p = self.pose_in(ko - 1e-3, foe).filter(|_| q < 1.0)?;
+        p.h += AWAY * q * q;
+        Some(p)
+    }
+
+    /// The stamp at `t` while the fight runs.
+    fn pose_in(&self, t: f64, foe: W2) -> Option<Pose> {
         let b = (t - self.t0) / self.beat;
         if b < 0.0 || self.cut(t) {
             return None;
@@ -260,6 +277,19 @@ pub(super) fn foe(runs: &[Run], t: f64) -> Option<Under> {
     let q = ((a - flat) / (0.35 * r.beat)).clamp(0.0, 1.0);
     let k = (1.0 - q) * dmath::cos(q * 2.2 * PI);
     Some(Under::Flat(1.0 - 0.3 * k, 1.0 + 0.42 * k, false))
+}
+
+/// Whether the block hides a ball at `q` (the enemy is at `foe`): its health ring and its number would lie on the wood.
+pub(super) fn hides(runs: &[Run], t: f64, q: W2, foe: W2) -> bool {
+    let Some(p) = at_t(runs, t).and_then(|r| r.pose(t, foe)) else {
+        return false;
+    };
+    let d = [q[0] - p.c[0], q[1] - p.c[1]];
+    let (across, near) = (d[0] * U[0] + d[1] * U[1], d[0] * D[0] + d[1] * D[1]);
+    // on the picture, in units of a ball's width across: 0.85 up a step into it, 0.5 up a step of height
+    let up = 0.5 * (p.h - R) - 0.85 * -near;
+    let half = 0.85 * HALF_D;
+    across.abs() < HALF_U + 0.45 && near < HALF_D && up < half + 0.2 && up > -half - 0.5 * (SOLE + BLOCK) - 0.75
 }
 
 // ------------------------------------------------------------------ paper and ink

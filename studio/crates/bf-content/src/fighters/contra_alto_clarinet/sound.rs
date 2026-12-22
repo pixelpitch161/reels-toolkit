@@ -195,6 +195,26 @@ impl ContraAltoSound {
                 }
             }
             "ca_loose" => self.ping(mix, t, 91.0 + (e.i(3) % 4) as f64, 0.02),
+            // a clip the teeth spit out, and one that leaps at the enemy
+            "ca_pick" if e.i(4) == 3 => {
+                self.ping(mix, t, 97.0 + (e.i(3) % 3) as f64, 0.05);
+                mix.place(
+                    "fx",
+                    &Sig::Mono(synth::thud(0.05, 900.0, 400.0, seed_at(t))),
+                    t,
+                    0.06,
+                    pan,
+                );
+            }
+            "ca_pick" if e.i(4) == 4 => {
+                mix.place(
+                    "fx",
+                    &Sig::Mono(synth::whoosh(0.2, 900.0, 3600.0, true, seed_at(t))),
+                    t,
+                    0.05,
+                    pan,
+                );
+            }
             // it lands on the chain's end
             "ca_stomp" => {
                 mix.place(
@@ -665,16 +685,18 @@ impl ContraAltoSound {
             let x = synth::whoosh(0.09, 1800.0, 5200.0, true, seed_at(t) + 1 + j);
             mix.place("fx", &Sig::Mono(x), t + finale::STRIKE + 0.1 * j as f64, 0.06, 0.0);
         }
-        let at = t + finale::WRITE + 0.1;
-        self.paper(mix, at - 0.06, 0.1, 0.08);
-        mix.place(
-            "fx",
-            &Sig::Mono(synth::thud(0.05, 520.0, 260.0, seed_at(at))),
-            at,
-            0.12,
-            0.0,
-        );
-        self.ping(mix, at + 0.08, 93.0, 0.03);
+        for (i, tn) in finale::notes(ctx.show.t_hs, ctx.show.grid.t_glide, ctx.show.grid.beat).enumerate() {
+            let at = tn + 0.1;
+            self.paper(mix, at - 0.06, 0.1, 0.08);
+            mix.place(
+                "fx",
+                &Sig::Mono(synth::thud(0.05, 520.0, 260.0, seed_at(at))),
+                at,
+                0.12,
+                0.0,
+            );
+            self.ping(mix, at + 0.08, 93.0 - 2.0 * i as f64, 0.03);
+        }
         Ok(())
     }
 }

@@ -16,14 +16,14 @@
 //! While it sits it is planted; a knock that lifts its boost over [`KNOCKED`] throws it off the chain.
 //!
 //! Events: `ca_pose` (30 a second: what it is doing (0 free, 1 jumping, 2 sitting, 3 taut, 4 yanking, 5 in a special),
-//! which way it faces, the chain's red clips as bits, how many clips, each clip's far end x, y); `ca_wind` (when it lets
-//! go, from x, y, way x, y, how many linked clips, 1 if the first is red); `ca_bite` (where x, y, which clip of the
-//! chain it became, how many bit, 1 if it was a trap); `ca_loose` (its number, x, y, velocity x, y, 1 if red; it slides
-//! to a stop with [`SLIDE`]) and `ca_pick` (its number, why: 0 it bit, 1 it is swept up, 2 the magnet); `ca_jump` (when
-//! it lands); `ca_stomp` (x, y, clips); `ca_reel` (clips left between them); `ca_taut` (when it yanks, way to the
-//! enemy x, y, the chain's length); `ca_yank` (when it lands, way there x, y, that length, way over x, y, how far it
-//! lands, clips); `ca_land` (x, y, clips, 1 if it hurt); `ca_break` (knocked off the chain). Hits: `clip` (a bite),
-//! `yank` (the snatch), `yankland` (the slam).
+//! which way it faces, the chain's red clips as bits, how many clips, each clip's far end x, y); `ca_wind` (when it
+//! lets go, from x, y, way x, y, how many linked clips, 1 if the first is red); `ca_bite` (where x, y, which clip of
+//! the chain it became, how many bit, 1 if it was a trap); `ca_loose` (its number, x, y, velocity x, y, 1 if red; it
+//! slides to a stop with [`SLIDE`]) and `ca_pick` (its number, why: 0 it bit, 1 it is swept up, 2 the magnet has it, 3
+//! the shredder spits it out, 4 it leaps at the enemy); `ca_jump` (when it lands); `ca_stomp` (x, y, clips); `ca_reel`
+//! (clips left between them); `ca_taut` (when it yanks, way to the enemy x, y, the chain's length); `ca_yank` (when it
+//! lands, way there x, y, that length, way over x, y, how far it lands, clips); `ca_land` (x, y, clips, 1 if it hurt);
+//! `ca_break` (knocked off the chain). Hits: `clip` (a bite), `yank` (the snatch), `yankland` (the slam).
 
 use bf_core::dmath::{self, PI};
 use bf_core::event::Value;
@@ -97,7 +97,7 @@ const DAZE: f64 = 0.05;
 /// Balance: see the numbers in `docs/studio/HANDOFF.md`. Every damage number times [`TUNE`], and every hit on it
 /// counts [`FRAIL`] times.
 pub(crate) const TUNE: f64 = 1.7;
-pub(crate) const FRAIL: f64 = 1.65;
+pub(crate) const FRAIL: f64 = 1.72;
 const DMG_CLIP: f64 = 1.6;
 const DMG_TRAP: f64 = 1.2;
 const DMG_YANK: f64 = 2.5;
@@ -982,6 +982,9 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     let s = &f.brain.contralto[k];
     if let Some(w) = shredder::want(s, v).or_else(|| meeting::want(s, v)) {
         return Some(w);
+    }
+    if let Some(w) = stamp::want(s, v) {
+        return Some(blocks::dodge(f, k, v, w));
     }
     let still = Want {
         dir: v.u,

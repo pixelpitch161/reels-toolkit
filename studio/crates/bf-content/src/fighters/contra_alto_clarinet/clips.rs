@@ -87,11 +87,12 @@ struct Bite {
     n: usize,
 }
 
-/// A clip that slides to a stop and lies there. `why` it went: 0 it bit, 1 swept up, 2 the magnet.
+/// A clip that slides to a stop and lies there. `why` it went: 0 it bit, 1 swept up, 2 the magnet, 3 the shredder spat it
+/// out, 4 it leapt at the enemy.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Loose {
     pub(super) t0: f64,
-    id: i64,
+    pub(super) id: i64,
     p: W2,
     v: W2,
     pub(super) red: bool,
@@ -373,11 +374,12 @@ impl Clips {
     // -------------------------------------------------------------- on the floor
 
     /// Everything that lies on the floor at `f.t`: loose clips, the flying flick, the chain (all but the clip that
-    /// bites, drawn over the enemy), and the tracks of its feet.
-    pub(super) fn floor(&self, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize) {
+    /// bites, drawn over the enemy), and the tracks of its feet. `ride`: how far a paper that runs under a loose clip has
+    /// taken it.
+    pub(super) fn floor(&self, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize, ride: impl Fn(&Loose) -> f64) {
         let t = f.t;
         for l in &self.loose {
-            self.draw_loose(arr, f, l);
+            self.draw_loose(arr, f, l, ride(l), 1.0);
         }
         // the skid marks and the dust of an enemy that runs on the spot
         if let Some((y, q)) = self.taut(t) {
@@ -408,8 +410,15 @@ impl Clips {
         }
     }
 
-    /// A loose clip: it slides and turns to a stop.
-    fn draw_loose(&self, arr: &mut Img<f32>, f: &FrameCtx<'_>, l: &Loose) {
+    /// The loose clips when the fight is over: they stay where they are until the ring is swept (`a` 1 to 0).
+    pub(super) fn left(&self, arr: &mut Img<f32>, f: &FrameCtx<'_>, ride: impl Fn(&Loose) -> f64, a: f64) {
+        for l in &self.loose {
+            self.draw_loose(arr, f, l, ride(l), a);
+        }
+    }
+
+    /// A loose clip, `on` units along the shredder's paper: it slides and turns to a stop.
+    fn draw_loose(&self, arr: &mut Img<f32>, f: &FrameCtx<'_>, l: &Loose, on: f64, alpha: f64) {
         let a = f.t - l.t0;
         if a < 0.0
             || l.gone
@@ -418,17 +427,25 @@ impl Clips {
             return;
         }
         let (q, th) = self.crawl(l, f.t);
+        let q = [q[0] + on, q[1]];
+        // (it hops on the paper that runs under it)
+        let hop = if on > 0.0 {
+            0.12 * dmath::sin(4.0 * on + l.id as f64).abs()
+        } else {
+            0.0
+        };
         let speed = dmath::hypot(l.v[0], l.v[1]) * dmath::exp(-SLIDE * a);
-        let mut c = Clip::new(px(f.cam, q, 0.03 + 0.04 * speed.min(6.0) * 0.5), th, l.red);
+        let mut c = Clip::new(px(f.cam, q, 0.03 + 0.04 * speed.min(6.0) * 0.5 + hop), th, l.red);
+        c.a = alpha;
         if let Some((t, _)) = l.gone.filter(|g| f.t >= g.0) {
             // swept up
-            c.a = 1.0 - (f.t - t) / 0.3;
+            c.a = alpha * (1.0 - (f.t - t) / 0.3);
         }
         c.shadow(arr, 3.0 + 0.8 * speed.min(5.0));
         c.draw(arr);
         // it can bite: a glint now and then, each clip at its own time
         let g = (f.t + 0.37 * l.id as f64).rem_euclid(1.6);
-        if a > 0.4 && g < 0.2 && l.gone.is_none() {
+        if a > 0.4 && g < 0.2 && l.gone.is_none() && alpha >= 1.0 {
             let r = 6.0 * dmath::sin(PI * g / 0.2);
             glint(arr, (c.c.0 - 8.0, c.c.1 - 5.0), r, 0.95);
         }
@@ -557,6 +574,14 @@ impl Clips {
         let turn = (want - th + PI).rem_euclid(TAU) - PI;
         let shiver = 0.08 * u * dmath::sin(t * 70.0 + l.id as f64);
         (q, th + turn * ss(0.0, 0.6, u) + shiver)
+    }
+
+    /// Where the chain's clips were just before `t`, and whether each is red: when something tears them off.
+    pub(super) fn torn(&self, t: f64) -> Vec<(W2, bool)> {
+        let Some((p, q)) = self.pose(t - 0.02) else {
+            return Vec::new();
+        };
+        q.iter().enumerate().map(|(i, &q)| (q, p.red >> i & 1 != 0)).collect()
     }
 
     /// How high the chain is lifted by the magnet at `t`.
@@ -729,8 +754,9 @@ impl Clips {
         }
     }
 
-    /// The slam's word under the enemy (the hit's numbers stand over it), over the ropes too.
-    pub(super) fn words(&self, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize) {
+    /// The slam's word under the enemy (the hit's numbers stand over it), over the ropes too. `ball`: where a ball is on
+    /// the picture at a time.
+    pub(super) fn words(&self, arr: &mut Img<f32>, f: &FrameCtx<'_>, ball: impl Fn(usize, f64) -> P2) {
         let Some(l) = self.yanks.iter().rev().find_map(|y| y.land.filter(|l| l.t <= f.t)) else {
             return;
         };
@@ -741,10 +767,20 @@ impl Clips {
             let big = if a < 0.1 { lerp(1.7, 1.0, a / 0.1) } else { 1.0 };
             let gone = 1.0 - ss(0.8, 1.0, a / WORD_LIFE);
             let tilt = if (l.t * 7.0) as i64 % 2 == 0 { -0.1 } else { 0.09 };
-            // under the enemy, or beside it where that is clear of the fighter
-            let me = px(f.cam, f.fs[k].p, R);
-            let spots = [(0.0, 42.0), (96.0, 6.0), (-96.0, 6.0)].map(|(x, y)| (c.0 + x, c.1 + y));
-            let at = clear_spot(&spots, (60.0, 14.0), me);
+            // under the enemy, or beside it, where that stays clear of both for as long as it stands there
+            let spots = [
+                (0.0, 42.0),
+                (96.0, 6.0),
+                (-96.0, 6.0),
+                (62.0, 46.0),
+                (-62.0, 46.0),
+                (0.0, 74.0),
+                (112.0, 40.0),
+                (-112.0, 40.0),
+            ]
+            .map(|(x, y)| (c.0 + x, c.1 + y));
+            let balls = [0.0, 0.2, 0.4, 0.6, 0.75].map(|d| [ball(0, l.t + d), ball(1, l.t + d)]);
+            let at = clear_spot(&spots, (60.0, 14.0), balls.as_flattened());
             word(arr, "FILED!", at, 3, tilt, big, [[255.0, 92.0, 96.0], STAMP], gone);
         }
     }

@@ -1,6 +1,7 @@
-//! The end of its fights. When it wins, a gold frame drops round it in the middle of the ring: EMPLOYEE OF THE MONTH.
-//! The plate under it says BASS CLARINET; a red pen strikes that out and writes CONTRA-WHAT? over it. When it loses,
-//! its silver tubes and bent paperclips fly, and a pink slip rocks down out of the air after them.
+//! The end of its fights. When it wins, a gold frame drops round it in the middle of the ring: EMPLOYEE OF THE MONTH, a
+//! portrait at its desk with its mug and its plant. The plate under it says BASS CLARINET; a red pen strikes that out,
+//! and somebody slaps a note on: CONTRA-WHAT? Then another, and another ([`NOTES`]): nobody at the office knows what it
+//! is. When it loses, its silver tubes and bent paperclips fly, and a pink slip rocks down out of the air after them.
 //!
 //! And its note on the VS card, which says what players call it.
 
@@ -22,9 +23,14 @@ use super::draw::{
 pub(super) const LANDS: f64 = 1.75;
 /// ... of which it falls this long.
 pub(super) const FALLS: f64 = 0.32;
-/// Seconds after the landing: the pen strikes out, the note is slapped on.
-pub(super) const STRIKE: f64 = 0.45;
-pub(super) const WRITE: f64 = 0.9;
+/// Seconds after the landing: the pen strikes out, the first note is slapped on, and the beats from one to the next.
+pub(super) const STRIKE: f64 = 1.05;
+const WRITE: f64 = 1.85;
+const NEXT: f64 = 8.0;
+/// Seconds a note must have before the frame goes up again.
+const READ: f64 = 1.5;
+/// What the notes say, one over the other.
+const NOTES: [&str; 4] = ["CONTRA-WHAT?", "BARI SAX?", "NICE PLUMBING", "THE PAPERCLIP"];
 /// Seconds the pink slip takes to come down, and how high it starts.
 const DOWN: f64 = 2.4;
 const HIGH: f64 = 4.4;
@@ -38,10 +44,13 @@ const GOLD: [V3; 4] = [
 const WALL: V3 = [64.0, 86.0, 122.0];
 const SLIP: V3 = [255.0, 176.0, 212.0];
 
-/// The frame: its size, and how far over its middle the winner stands.
-const WIDE: i64 = 164;
-const TALL: i64 = 168;
-const DROP: f64 = 6.0;
+/// The frame: its size, how far over its middle the winner sits, and the top of its desk (from the frame's top).
+const WIDE: i64 = 184;
+const TALL: i64 = 190;
+const DROP: f64 = -6.0;
+const DESK: i64 = 124;
+/// The plate's middle over the frame's foot.
+const PLATE: f64 = 24.0;
 /// Where the slip comes down: in front of the winner, this far from the middle, this far to the side it burst on.
 const FRONT: f64 = 1.72;
 const ASIDE: f64 = 0.62;
@@ -78,30 +87,115 @@ fn frame() -> &'static Sheet {
         s.text_mid("EMPLOYEE OF", 13, 2, GOLD[0], 1.0);
         s.text_mid("THE MONTH", 31, 2, GOLD[0], 1.0);
         // the wall behind the winner, a studio's backdrop: lighter in the middle, in steps
-        for y in 48..TALL - 32 {
+        let foot = TALL - 40;
+        for y in 48..foot {
             for x in 9..WIDE - 9 {
-                let d = dmath::hypot((x - WIDE / 2) as f64 / 74.0, (y - 92) as f64 / 50.0);
+                let d = dmath::hypot((x - WIDE / 2) as f64 / 84.0, (y - 96) as f64 / 56.0);
                 let u = ((d * 5.0 + 0.5 * ((x + y) % 2) as f64).floor() / 5.0).min(1.0);
                 s.set(x, y, mix([150.0, 178.0, 214.0], WALL, u), 1.0);
             }
         }
-        s.frame(9, 48, WIDE - 9, TALL - 32, 1, INK, 1.0);
+        desk(&mut s, foot);
+        s.frame(9, 48, WIDE - 9, foot, 1, INK, 1.0);
         // the brass plate
-        s.rect(9, TALL - 32, WIDE - 9, TALL - 9, [44.0, 30.0, 46.0], 1.0);
-        s.rect(26, TALL - 29, WIDE - 26, TALL - 12, GOLD[1], 1.0);
-        s.rect(26, TALL - 29, WIDE - 26, TALL - 27, GOLD[0], 1.0);
-        s.rect(26, TALL - 14, WIDE - 26, TALL - 12, GOLD[2], 1.0);
-        for x in [29, WIDE - 31] {
-            s.rect(x, TALL - 22, x + 2, TALL - 20, GOLD[3], 1.0);
-        }
-        s.text_mid("BASS CLARINET", TALL - 24, 1, INK, 1.0);
+        s.rect(9, foot, WIDE - 9, TALL - 9, [44.0, 30.0, 46.0], 1.0);
+        s.rect(11, TALL - 36, WIDE - 11, TALL - 12, GOLD[1], 1.0);
+        s.rect(11, TALL - 36, WIDE - 11, TALL - 34, GOLD[0], 1.0);
+        s.rect(11, TALL - 14, WIDE - 11, TALL - 12, GOLD[2], 1.0);
+        s.text_mid("BASS CLARINET", TALL - 31, 2, INK, 1.0);
         s
     })
 }
 
+/// The desk it sits at in the portrait, down to `foot`: its mug on the left, its plant on the right.
+fn desk(s: &mut Sheet, foot: i64) {
+    let wood: [V3; 4] = [
+        [226.0, 168.0, 108.0],
+        [186.0, 126.0, 78.0],
+        [140.0, 88.0, 58.0],
+        [96.0, 56.0, 44.0],
+    ];
+    s.rect(10, DESK, WIDE - 10, DESK + 1, INK, 1.0);
+    s.rect(10, DESK + 1, WIDE - 10, DESK + 3, wood[0], 1.0);
+    s.rect(10, DESK + 3, WIDE - 10, DESK + 9, wood[1], 1.0);
+    s.rect(10, DESK + 9, WIDE - 10, DESK + 10, INK, 1.0);
+    s.rect(10, DESK + 10, WIDE - 10, foot, wood[2], 1.0);
+    for x in (22..WIDE - 12).step_by(27) {
+        s.rect(x, DESK + 10, x + 1, foot, wood[3], 1.0);
+    }
+    // the mug: No. 1, of course
+    let (x, y) = (24, DESK - 19);
+    s.rect(x + 17, y + 4, x + 24, y + 15, INK, 1.0);
+    s.rect(x + 18, y + 7, x + 21, y + 12, WALL, 1.0);
+    s.rect(x - 1, y - 1, x + 19, y + 20, INK, 1.0);
+    s.rect(x, y, x + 18, y + 19, PAPER_LIGHT, 1.0);
+    s.rect(x + 14, y, x + 18, y + 19, PAPER_SHADE, 1.0);
+    s.rect(x, y, x + 18, y + 2, [92.0, 58.0, 48.0], 1.0);
+    s.text("#1", x + 3, y + 7, 1, STAMP, 1.0);
+    // the plant: a pot, and leaves in three greens
+    let (x, y) = (WIDE - 30, DESK - 13);
+    let green: [V3; 3] = [[52.0, 128.0, 92.0], [84.0, 172.0, 104.0], [150.0, 220.0, 128.0]];
+    for pass in 0..2 {
+        for (i, (g, far)) in [(-2.5, 17.0), (-2.05, 24.0), (-1.57, 28.0), (-1.1, 24.0), (-0.65, 17.0)]
+            .into_iter()
+            .enumerate()
+        {
+            for j in 0..=(2 * far as i64) {
+                let u = j as f64 / (2.0 * far);
+                let c = (
+                    x as f64 + far * u * dmath::cos(g),
+                    y as f64 + far * u * dmath::sin(g) + 6.0 * u * u,
+                );
+                let w = 3.4 * dmath::sin(PI * (0.12 + 0.88 * u)) + if pass == 0 { 1.3 } else { 0.0 };
+                let r = w.ceil() as i64;
+                for dy in -r..=r {
+                    for dx in -r..=r {
+                        if dmath::hypot(dx as f64, dy as f64) <= w {
+                            let col = if pass == 0 {
+                                INK
+                            } else {
+                                green[(i + usize::from(dx + dy < 0)) % 3]
+                            };
+                            s.set(c.0 as i64 + dx, c.1 as i64 + dy, col, 1.0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    s.rect(x - 9, y - 1, x + 10, y + 5, INK, 1.0);
+    s.rect(x - 7, y + 5, x + 8, y + 14, INK, 1.0);
+    s.rect(x - 8, y, x + 9, y + 4, [232.0, 122.0, 82.0], 1.0);
+    s.rect(x - 6, y + 5, x + 7, y + 13, [198.0, 92.0, 66.0], 1.0);
+    s.rect(x + 3, y + 5, x + 7, y + 13, [150.0, 62.0, 56.0], 1.0);
+}
+
 /// Whether there is time for the frame between the end of the hit-stop and the glide home.
 pub(super) fn has_time(t_hs: f64, t_glide: f64) -> bool {
-    t_hs + LANDS + 2.5 <= t_glide - 0.45
+    t_hs + LANDS + WRITE + READ <= t_glide - 0.45
+}
+
+/// When each note is slapped on.
+pub(super) fn notes(t_hs: f64, t_glide: f64, beat: f64) -> impl Iterator<Item = f64> {
+    (0..NOTES.len())
+        .map(move |i| t_hs + LANDS + WRITE + NEXT * beat * i as f64)
+        .take_while(move |t| t + READ <= t_glide - 0.45)
+}
+
+/// When the clips that were left on the floor have been swept up.
+pub(super) fn swept(p: &PictureCtx) -> f64 {
+    p.show.grid.t_glide - 0.5
+}
+
+/// Whether a splinter at `at` lies on the winner's portrait at `t`.
+pub(super) fn on_portrait(p: &PictureCtx, cam: &Cam, k: usize, at: V3, t: f64) -> bool {
+    let a = t - p.t_hs - LANDS;
+    if a < 0.0 || hangs(p, t).is_none_or(|h| h.0 > 60.0) {
+        return false;
+    }
+    let me = px(cam, p.fighter(k, t).p, R);
+    let c: P2 = cam.wp(&[at])[0];
+    dmath::hypot(c.0 - me.0, c.1 - me.1) < 42.0
 }
 
 /// How far up the frame hangs at `t`, in pixels, and how squashed it is; `None` while it is not there.
@@ -169,7 +263,7 @@ fn hang(p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize) {
     // two cords it came down on
     if up > 0.5 {
         for s in [-1.0, 1.0] {
-            let x = c.0 + s * 52.0;
+            let x = c.0 + s * 60.0;
             line(arr, (x, 0.0), (x, c.1 - TALL as f64 / 2.0), 3.0, INK, 1.0);
             line(arr, (x, 0.0), (x, c.1 - TALL as f64 / 2.0), 1.4, GOLD[1], 1.0);
         }
@@ -181,7 +275,7 @@ fn hang(p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize) {
             let u = a / 0.45;
             for i in 0..12u64 {
                 let s = if i % 2 == 0 { -1.0 } else { 1.0 };
-                let x = c.0 + s * (40.0 + 46.0 * rnd(i, 1) + 34.0 * u * rnd(i, 2));
+                let x = c.0 + s * (46.0 + 50.0 * rnd(i, 1) + 34.0 * u * rnd(i, 2));
                 let r = 5.0 * (1.0 - u) + 1.0;
                 oval(arr, (x, foot - 10.0 * u * rnd(i, 3)), r + 1.0, r, INK, 0.35 * (1.0 - u));
                 oval(
@@ -197,7 +291,7 @@ fn hang(p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize) {
         // a glint runs over the gold now and then
         let g = (a / (4.0 * p.show.grid.beat)).fract() * 5.0;
         if g < 1.0 {
-            let at = (c.0 - 72.0 + 144.0 * g, c.1 - TALL as f64 / 2.0 + 6.0);
+            let at = (c.0 - 82.0 + 164.0 * g, c.1 - TALL as f64 / 2.0 + 6.0);
             glint(arr, at, 9.0 * dmath::sin(PI * g), 1.0);
         }
     }
@@ -212,15 +306,15 @@ fn pen(p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize) {
         return;
     }
     let me = px(f.cam, f.fs[k].p, R);
-    let plate = (me.0.round(), (me.1 + DROP + TALL as f64 / 2.0 - 20.0 - up).round());
+    let plate = (me.0.round(), (me.1 + DROP + TALL as f64 / 2.0 - PLATE - up).round());
     // struck out, there and back
     let u = ((a - STRIKE) / 0.2).min(1.0);
-    let (l, r) = (plate.0 - 44.0, plate.0 + 44.0);
+    let (l, r) = (plate.0 - 80.0, plate.0 + 80.0);
     line(
         arr,
         (l, plate.1 + 2.0),
         (lerp(l, r, (u * 2.0).min(1.0)), plate.1 - 2.0),
-        2.4,
+        3.4,
         STAMP,
         1.0,
     );
@@ -229,36 +323,41 @@ fn pen(p: &PictureCtx, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize) {
             arr,
             (r, plate.1 - 2.0),
             (lerp(r, l, u * 2.0 - 1.0), plate.1 + 3.0),
-            2.0,
+            2.6,
             STAMP,
             1.0,
         );
     }
-    if a < WRITE {
+    let g = &p.show.grid;
+    let shown = notes(p.t_hs, g.t_glide, g.beat).take_while(|&tn| t >= tn);
+    for (i, tn) in shown.enumerate() {
+        note(arr, i, (plate.0 + 1.0, plate.1 + 27.0), t - tn);
+    }
+}
+
+/// Note `i`, `a` seconds after it was slapped on at `c`: big, then as big as it is, held by a red clip.
+fn note(arr: &mut Img<f32>, i: usize, c: P2, a: f64) {
+    static S: OnceLock<[Sheet; NOTES.len()]> = OnceLock::new();
+    let s = &S.get_or_init(|| {
+        NOTES.map(|say| {
+            let w = text_w(say, 2) + 28;
+            let mut s = Sheet::new(w as usize, 26, PAPER_LIGHT, 1.0);
+            s.frame(0, 0, w, 26, 1, INK, 1.0);
+            s.rect(1, 23, w - 1, 25, PAPER_SHADE, 1.0);
+            s.text(say, 21, 6, 2, STAMP, 1.0);
+            s
+        })
+    })[i];
+    // each a little askew, so the ones under it show
+    let tilt = [-0.05, 0.045, -0.03, 0.025][i];
+    let c = (c.0 + [0.0, 6.0, -3.0, 2.0][i], c.1 + [0.0, 3.0, 1.0, 4.0][i]);
+    if a < 0.1 {
+        let k = lerp(1.6, 1.0, a / 0.1);
+        s.draw(arr, c, (k, k), tilt, 1.0);
         return;
     }
-    static S: OnceLock<Sheet> = OnceLock::new();
-    let s = S.get_or_init(|| {
-        let w = text_w("CONTRA-WHAT?", 2) + 28;
-        let mut s = Sheet::new(w as usize, 26, PAPER_LIGHT, 1.0);
-        s.frame(0, 0, w, 26, 1, INK, 1.0);
-        s.rect(1, 23, w - 1, 25, PAPER_SHADE, 1.0);
-        s.text("CONTRA-WHAT?", 21, 6, 2, STAMP, 1.0);
-        s
-    });
-    // it is slapped on: big, then as big as it is
-    let k = if a < WRITE + 0.1 {
-        lerp(1.5, 1.0, (a - WRITE) / 0.1)
-    } else {
-        1.0
-    };
-    let c = (plate.0 + 1.0, plate.1 + 25.0);
+    s.lean(arr, c, tilt, 1.0);
     let half = s.size().0 as f64 / 2.0;
-    if k > 1.0 {
-        s.draw(arr, c, (k, k), -0.05, 1.0);
-        return;
-    }
-    s.lean(arr, c, -0.05, 1.0);
     let mut clip = Clip::new((c.0 - half + 11.0, c.1 - 7.0), 1.75, true);
     clip.len = 26.0;
     clip.wide = 12.0;
@@ -389,9 +488,9 @@ pub(super) fn aka(side: usize) -> (RgbF, Img<f64>) {
         s
     };
     let (c, slope) = if side == 0 {
-        ((214.0, 58.0), -0.06)
+        ((214.0, 86.0), -0.06)
     } else {
-        ((146.0, 588.0), -0.06)
+        ((146.0, 533.0), -0.06)
     };
     let draw = |ground: f32| {
         let mut arr = Img::<f32>::new(w, h, 3);

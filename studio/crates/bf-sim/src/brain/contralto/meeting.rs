@@ -4,10 +4,13 @@
 //! ([`POINT`]) the enemy's chain lifts and points at the magnet like a compass needle; then the enemy flies, chain first
 //! ([`FLY`]), and hits the poles: CLANG ([`CLANG`]). Silence. The fighter turns to tiptoe away, but the steel clip it
 //! carries turns round and drags it back ([`DRAG0`]), into the enemy: CLONK ([`CLONK`]). The magnet lets go ([`END`]).
-//! With no clip on it the enemy is only near the thing, and the magnet gets nothing but clips and the fighter.
+//! An enemy that got away from the box without a clip on it gets them now: the two nearest on the floor leap at it as
+//! the magnet pulls ([`LEAP`]). Only one that something of its own moves just then stays out of it: the magnet gets
+//! nothing but clips and the fighter.
 //!
 //! Events: `cm_start` (when, the beat, the magnet x, y, its way into the ring x, y); `cm_lock` (the box's x, y);
-//! `cm_box` (x, y, clips that bit); `cm_point` (1 if it has the enemy, x, y); `cm_fly` (from x, y, to x, y); `cm_clang`
+//! `cm_box` (x, y, clips that bit); `ca_pick` with 4 (a clip of the floor leaps at the enemy, there at [`POINT`]);
+//! `cm_point` (1 if it has the enemy, x, y); `cm_fly` (from x, y, to x, y); `cm_clang`
 //! (x, y, clips, 1 if it hurt); `cm_drag` (from x, y, to x, y); `cm_clonk` (x, y, 1 if it hurt); `cm_end` (1 if it ran
 //! through). Hits: `clip` (the box), `clang`, `clonk`.
 
@@ -20,10 +23,11 @@ use crate::brain::tells::{self, Shape};
 use crate::fight::{Fight, radius, stunned};
 use crate::geom::{self, V2};
 
-/// Beats from the start: the box empties, the magnet is up, the chain points, the enemy flies, it hits, the fighter is
-/// dragged, it hits, the magnet lets go.
+/// Beats from the start: the box empties, the magnet is up, the clips leap, the chain points, the enemy flies, it hits,
+/// the fighter is dragged, it hits, the magnet lets go.
 pub const BOX: f64 = 1.0;
 pub const UP: f64 = 2.0;
+pub const LEAP: f64 = 2.5;
 pub const POINT: f64 = 3.0;
 pub const FLY: f64 = 4.0;
 pub const CLANG: f64 = 4.75;
@@ -33,8 +37,9 @@ pub const END: f64 = 7.75;
 /// Seconds before the box empties that its shadow stops, and how far from its middle it still lands on the enemy.
 const LOCK: f64 = 0.3;
 const BOX_R: f64 = 1.1;
-/// How many clips bite, at most.
+/// How many clips bite, at most; how many leap.
 const BOX_CLIPS: usize = 3;
+const LEAPERS: usize = 2;
 /// How far from the ropes the enemy's middle hangs on the poles.
 pub const HANG: f64 = 0.95;
 /// Damage: a clip of the box, the poles, the fighter.
@@ -52,6 +57,8 @@ pub struct Meeting {
     /// How far it has come.
     lock: Option<V2>,
     boxed: bool,
+    /// How many clips have leapt at the enemy, once it is time for them to.
+    leapt: Option<usize>,
     /// Whether it has the enemy, from where it flies.
     has: Option<bool>,
     from: V2,
@@ -86,6 +93,7 @@ pub(super) fn start(f: &mut Fight, k: usize) {
         into,
         lock: None,
         boxed: false,
+        leapt: None,
         has: None,
         from: [0.0; 2],
         flown: false,
@@ -127,6 +135,23 @@ fn end(f: &mut Fight, k: usize, m: &Meeting, whole: bool) {
         }
     }
     f.ev("cm_end", k as i64, vec![bv(whole)]);
+}
+
+/// The clips of the floor nearest to the enemy leap at it; says how many.
+fn leap(f: &mut Fight, k: usize) -> usize {
+    let foe = f.balls[1 - k].p;
+    let mut n = 0;
+    while n < LEAPERS {
+        let far = |l: &super::Loose| geom::norm(geom::sub(l.at, foe));
+        let loose = &f.brain.contralto[k].loose;
+        let Some(i) = (0..loose.len()).min_by(|&a, &b| far(&loose[a]).total_cmp(&far(&loose[b]))) else {
+            break;
+        };
+        let l = f.brain.contralto[k].loose.remove(i);
+        f.ev("ca_pick", k as i64, vec![iv(l.id), iv(4)]);
+        n += 1;
+    }
+    n
 }
 
 /// Its step.
@@ -176,13 +201,25 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
         }
     }
     let hang_at = geom::add(m.mag, geom::scale(m.into, HANG));
+    // an enemy without a chain: the nearest clips of the floor leap at it
+    if m.leapt.is_none() && t + 1e-9 >= b(LEAP) {
+        m.leapt = Some(0);
+        if f.brain.contralto[k].chain.q.is_empty() {
+            m.leapt = Some(leap(f, k));
+        }
+    }
     // the chain lifts and points
     if m.has.is_none() && t + 1e-9 >= b(POINT) {
-        let n = f.brain.contralto[k].chain.q.len();
-        if n > 0 && !free(f, o) && t < b(FLY) {
+        if !free(f, o) && t < b(FLY) {
             // something of its own moves it: a moment later
         } else {
-            let has = n > 0 && free(f, o);
+            let p = f.balls[o].p;
+            if free(f, o) && f.brain.contralto[k].chain.q.is_empty() {
+                let way = unit(geom::sub(m.mag, p));
+                let at = geom::add(p, geom::scale(way, radius(f, o)));
+                super::bite(f, k, at, m.leapt.unwrap_or(0), way, true, true);
+            }
+            let has = free(f, o) && !f.brain.contralto[k].chain.q.is_empty();
             m.has = Some(has);
             m.from = f.balls[o].p;
             if has {

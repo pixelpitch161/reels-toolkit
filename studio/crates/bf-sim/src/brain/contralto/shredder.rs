@@ -6,7 +6,7 @@
 //! down, and stays so for a while (the picture's).
 //!
 //! Events: `cp_start` (when, the beat, x of the teeth); `cp_lip` (x, y: the paper has brought the enemy to the teeth);
-//! `cp_in` (y); `cp_strip` (which, y); `cp_ride` (from x, y, to x, y: the fighter comes after it); `cp_jam` (x, y);
+//! `cp_in` (y; its chain comes off); `cp_strip` (which, y); `cp_ride` (from x, y, to x, y: the fighter comes after it); `cp_jam` (x, y);
 //! `cp_cough` (from x, y, to x, y); `cp_slap` (x, y, 1 if it hurt); `cp_end` (1 if it ran through). Hits: `strip`,
 //! `slap`.
 
@@ -25,8 +25,8 @@ pub const TEETH: f64 = 4.5;
 pub const RIDE: f64 = 4.75;
 pub const JAM: f64 = 6.0;
 pub const COUGH: f64 = 7.5;
-pub const SLAP: f64 = 8.0;
-pub const END: f64 = 9.0;
+pub const SLAP: f64 = 8.5;
+pub const END: f64 = 9.5;
 /// The paper's speed when it starts and at its fastest; when it must have the enemy.
 const V0: f64 = 2.0;
 const V1: f64 = 8.0;
@@ -37,6 +37,8 @@ pub const STRIP_GAP: f64 = 0.25;
 /// How far behind the teeth's rope the enemy's middle goes, and where the fighter sticks.
 const DEEP: f64 = 0.75;
 const STUCK: f64 = 0.12;
+/// How far inside the rope the teeth catch a clip.
+const SPIT: f64 = 0.15;
 /// Damage: a strip, the slap.
 const DMG_STRIP: f64 = 1.0;
 const DMG_SLAP: f64 = 11.0;
@@ -117,6 +119,18 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
     }
     let lim = a - radius(f, o);
     let run = belt(b);
+    // no paperclips: the ones on the floor ride the paper to the teeth, which spit them out
+    if b < JAM {
+        let loose = &mut f.brain.contralto[k].loose;
+        for l in loose.iter_mut() {
+            l.at[0] += run * dt;
+        }
+        let out: Vec<i64> = loose.iter().filter(|l| l.at[0] >= a - SPIT).map(|l| l.id).collect();
+        loose.retain(|l| l.at[0] < a - SPIT);
+        for id in out {
+            f.ev("ca_pick", k as i64, vec![iv(id), iv(3)]);
+        }
+    }
     if s.lip.is_none() {
         // the paper carries the enemy to the teeth
         if free(f, o) {
@@ -152,6 +166,8 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
     }
     if s.lip.is_some() && !s.went_in && b + 1e-9 >= TEETH {
         s.went_in = true;
+        // the teeth tear its chain off
+        f.brain.contralto[k].chain = super::Chain::default();
         f.ev("cp_in", k as i64, vec![fv(s.y)]);
     }
     while s.went_in && s.strips < STRIPS && t + 1e-9 >= at(TEETH + STRIP_GAP * (s.strips as f64 + 1.0)) {

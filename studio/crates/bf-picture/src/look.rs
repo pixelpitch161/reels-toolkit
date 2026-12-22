@@ -626,6 +626,12 @@ pub trait Look: Send + Sync {
         false
     }
 
+    /// Opt-in (Studio): whether a splinter of the loser's at `at` (in the world) is not drawn at `t`, because this look
+    /// has put something over the ring that hides it.
+    fn hides_shard(&self, p: &PictureCtx, cam: &Cam, at: V3, t: f64) -> bool {
+        false
+    }
+
     /// Opt-in `ball_tint(kk, st, t, col)`: ball `kk`'s colour, as its glass mix and its rim read it. Returns the
     /// colour. VIOLA: VIOLA JOKE's frozen ball.
     fn ball_tint(&self, p: &PictureCtx, kk: usize, st: &BallState, t: f64, col: V3) -> V3 {

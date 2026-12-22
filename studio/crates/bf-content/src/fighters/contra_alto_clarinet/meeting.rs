@@ -22,6 +22,7 @@ use super::draw::{
 
 const BOX: f64 = 1.0;
 const UP: f64 = 2.0;
+const LEAP: f64 = 2.5;
 const POINT: f64 = 3.0;
 const DRAG0: f64 = 5.75;
 const CLONK: f64 = 7.0;
@@ -31,7 +32,7 @@ const END: f64 = 7.75;
 
 /// Beats from the start that the magnet begins to come up; beats it takes to go.
 const RISE: f64 = 1.15;
-const GO: f64 = 0.7;
+const GO: f64 = 0.45;
 /// The carton: how high it hangs, the beats it comes in, tips over, and leaves.
 const CARTON_H: f64 = 3.6;
 const COME: f64 = 0.4;
@@ -102,6 +103,13 @@ pub(super) fn read(runs: &mut Vec<Run>, e: &Event) {
         "cm_clonk" => r.clonk = Some((t, w(3))),
         "cm_end" => r.end = Some(t),
         _ => {}
+    }
+}
+
+/// The K.O. stops the one under way: the magnet lets go when the hit-stop is over.
+pub(super) fn finish(runs: &mut [Run], t_ko: f64, t_hs: f64) {
+    if let Some(r) = runs.last_mut().filter(|r| r.end.is_none_or(|e| e >= t_ko)) {
+        r.end = Some(t_hs);
     }
 }
 
@@ -533,11 +541,46 @@ fn draw_stuck(arr: &mut Img<f32>, c: P2, th: f64, red: bool, fall: f64, i: usize
 
 // ------------------------------------------------------------------ over everything
 
+/// The clips that leap off the floor at an enemy the box missed: a high arc, over and over, onto its rim.
+fn leapers(r: &Run, arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize, clips: &Clips) {
+    let t = f.t;
+    let t0 = r.tb(LEAP);
+    if t < t0 || r.point.is_some_and(|p| t >= p.0) || t >= r.over() {
+        return;
+    }
+    let flown = clips
+        .loose
+        .iter()
+        .filter(|l| l.gone.is_some_and(|g| g.1 == 4 && (g.0 - t0).abs() < 0.05));
+    let foe = &f.fs[1 - k];
+    let to = [r.mag[0] - foe.p[0], r.mag[1] - foe.p[1]];
+    let n = dmath::hypot(to[0], to[1]).max(1e-6);
+    let rim = [foe.p[0] + to[0] / n * (R + 0.2), foe.p[1] + to[1] / n * (R + 0.2)];
+    for (i, l) in flown.enumerate() {
+        let u = ((t - t0) / ((POINT - LEAP) * r.beat)).clamp(0.0, 1.0);
+        let (q, th) = clips.crawl(l, t0);
+        let at = |u: f64| {
+            let u = u.max(0.0);
+            px(
+                f.cam,
+                lerp2(q, rim, u),
+                0.05 + (3.2 + 0.7 * i as f64) * u * (1.0 - u) + R * u,
+            )
+        };
+        let (a, c) = (at(u - 0.22), at(u));
+        line(arr, a, c, 2.0, WHITE, 0.8 * (1.0 - u * u));
+        let clip = Clip::new(c, th + (1.0 - u) * 9.0 * if i % 2 == 0 { 1.0 } else { -1.0 }, l.red);
+        clip.shadow(arr, 6.0 + 40.0 * u * (1.0 - u));
+        clip.draw(arr);
+    }
+}
+
 /// The carton and what it pours, and the two blows.
-pub(super) fn over(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize) {
+pub(super) fn over(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize, clips: &Clips) {
     let t = f.t;
     let Some(r) = at_t(runs, t) else { return };
     let b = (t - r.t0) / r.beat;
+    leapers(r, arr, f, k, clips);
     if let Some((c, tip, _)) = carton(r, t, f.fs[1 - k].p) {
         // the clips it pours
         for i in 0..14u64 {
@@ -618,13 +661,14 @@ pub(super) fn words(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize
         say(
             tc,
             "CLANG!",
-            clear_spot(&spots, (58.0, 14.0), me),
+            clear_spot(&spots, (58.0, 14.0), &[me]),
             3,
             0.08 * s,
             [STEEL[1], STEEL[2]],
         );
     }
-    if let Some((tk, _)) = r.clonk {
+    // (it goes with the magnet)
+    if let Some((tk, _)) = r.clonk.filter(|_| t < r.over() + 0.1) {
         let q = px(f.cam, f.fs[k].p, 0.0);
         say(
             tk,
