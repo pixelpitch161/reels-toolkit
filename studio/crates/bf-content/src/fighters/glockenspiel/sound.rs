@@ -22,6 +22,7 @@ use bf_core::event::Event;
 use bf_core::harmony::HarmonyError;
 use bf_core::py::round_nd;
 use bf_sound::mix::{Mix, Sig};
+use bf_sound::music::written::NoteKind;
 use bf_sound::music::{ColourArgs, MusicCtx, MusicError};
 use bf_sound::synth;
 use bf_sound::traits::{Bed, BedHook, Played, Sound};
@@ -38,8 +39,10 @@ const H: &str = "GLOCKENSPIEL";
 /// top off every stroke).
 const HEAD: f64 = 0.35;
 
-/// The longest a written note rings on, s.
+/// The longest a written note rings on, s; and one that backs the other's tune: a music box's, so its broken chords do not
+/// pile up into the loudest thing there is.
 const RING_ON: f64 = 1.2;
+const BACK_ON: f64 = 0.25;
 
 /// The lowest note of its tings, and the highest: above A6 a phone's speaker makes steel sharp.
 const LOW: i32 = 77;
@@ -163,7 +166,9 @@ impl Pen<'_, '_> {
 
     /// A bar struck and let ring, until a chord comes that does not hold it.
     fn ring(&mut self, m: i32, vel: f64, mallet: Mallet, t: f64, gain: f64, pan: f64) -> Played {
-        let secs = round_nd(rings(self.ctx, m, t, 2.2)?.unwrap_or(0.4), 3);
+        // (a low bar rings under everything that follows, so not as long as a high one)
+        let most = if m < LOW { 1.3 } else { 2.0 };
+        let secs = round_nd(rings(self.ctx, m, t, most)?.unwrap_or(0.4), 3);
         let play = Play {
             mallet: Some(mallet),
             pedals: Pedals {
@@ -176,6 +181,7 @@ impl Pen<'_, '_> {
     }
 
     /// A bar struck and stopped by the hand after `secs`.
+    #[allow(clippy::too_many_arguments)]
     fn stopped(&mut self, m: i32, vel: f64, mallet: Mallet, secs: f64, t: f64, gain: f64, pan: f64) -> Played {
         let play = Play {
             mallet: Some(mallet),
@@ -216,6 +222,7 @@ impl Pen<'_, '_> {
     }
 
     /// A roll on a bar for `secs`, swelling from `from` of its strength to all of it.
+    #[allow(clippy::too_many_arguments)]
     fn roll(&mut self, m: i32, vel: f64, from: f64, secs: f64, t: f64, gain: f64, pan: f64) -> Played {
         let play = Play {
             technique: Technique::Roll,
@@ -276,6 +283,18 @@ impl GlockenspielSound {
             bus: bus.to_string(),
             until,
         }
+    }
+
+    /// The written note `play` at `t` backs the other fighter's tune.
+    fn backs(&self, ctx: &MusicCtx, play: &Play, t: f64) -> bool {
+        let part = ctx.written.as_ref().and_then(|w| w.parts.get(self.name(ctx)));
+        part.is_some_and(|p| {
+            let at = p.notes.partition_point(|n| n.t < t - 1e-6);
+            p.notes[at..]
+                .iter()
+                .take_while(|n| n.t <= t + 1e-6)
+                .any(|n| n.play.midi == play.midi && matches!(n.kind, NoteKind::Backing | NoteKind::Restrike))
+        })
     }
 
     /// Its events to the K.O.
@@ -435,13 +454,13 @@ impl GlockenspielSound {
         }
         let beat = pen.ctx.show.grid.beat;
         for (i, t) in times.into_iter().enumerate() {
+            // its pipe calls an octave over its bars: a small bird, clear of the tune under it
             let [r, third, fifth] = pen.triad(LOW - 1, t)?;
-            let low5 = if fifth - 12 >= 74 { fifth - 12 } else { fifth };
             let last = i == 2;
-            let calls = [low5, r.max(low5), third.max(low5), r].map(f64::from);
+            let calls = [fifth, r + 12, third + 12, r + 12].map(f64::from);
             // no longer than its beak is open, and never into the next one
             let secs = f64::min(if last { 0.72 } else { 0.56 }, 0.95 * beat);
-            pen.fx(crow(calls, secs, seed_at(t)), t, 0.24 + 0.02 * i as f64, 0.0);
+            pen.fx(crow(calls, secs, seed_at(t)), t, 0.17 + 0.015 * i as f64, 0.0);
             let quick = QUICK * secs;
             pen.roll(
                 third,
@@ -449,7 +468,7 @@ impl GlockenspielSound {
                 0.6,
                 (HELD_TO - 2.0 * QUICK) * secs,
                 t + 2.0 * quick,
-                0.24,
+                0.16,
                 0.0,
             )?;
             if last {
@@ -567,7 +586,7 @@ fn crow(notes: [f64; 4], secs: f64, seed: u64) -> Vec<f64> {
             // the pipe speaks and stops with each note
             let gap = (at * len * secs / 0.010).min(1.0) * ((1.0 - at) * len * secs / 0.018).min(1.0);
             let loud = if u < b { 0.8 } else { 1.0 };
-            let tone = dmath::sin(ph) + 0.34 * dmath::sin(2.0 * ph) + 0.16 * dmath::sin(3.0 * ph);
+            let tone = dmath::sin(ph) + 0.30 * dmath::sin(2.0 * ph) + 0.10 * dmath::sin(3.0 * ph);
             let clack = air[i] * dmath::exp(-t / 0.006) * 0.8;
             (0.75 * tone + 0.35 * air[i]) * gap * loud + clack
         })
@@ -585,6 +604,12 @@ impl Sound for GlockenspielSound {
 
     fn send(&self) -> f64 {
         0.2
+    }
+
+    /// Its written notes sit 5 dB over the usual place: a struck note is loud for a moment only, and at the usual one its
+    /// tune stood 9 dB under the tings of its own bars.
+    fn written_gain(&self) -> f64 {
+        0.64
     }
 
     fn band(&self) -> (f64, f64) {
@@ -610,7 +635,7 @@ impl Sound for GlockenspielSound {
         let m = play.midi.round() as i32;
         // a grace note and a roll end with the note; a stroke rings on
         let on = if play.dur > 0.08 && play.technique != Technique::Roll {
-            rings(ctx, m, t, RING_ON)
+            rings(ctx, m, t, if self.backs(ctx, play, t) { BACK_ON } else { RING_ON })
         } else {
             Ok(None)
         };

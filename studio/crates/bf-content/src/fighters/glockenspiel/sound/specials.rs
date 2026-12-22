@@ -48,7 +48,7 @@ impl Scene<'_, '_> {
 pub(super) fn play(pen: &mut Pen, bed: &dyn Bed, mine: &[&Event]) -> Played {
     let whole = pen.until;
     for (i, e) in mine.iter().enumerate() {
-        let (stopped, scene): (&str, fn(&mut Pen, &dyn Bed, &Scene) -> Played) = match e.kind.as_str() {
+        let (stopped, scene): (&str, PlayScene) = match e.kind.as_str() {
             "gm_start" => ("gm_break", magic_bells),
             "gj_start" => ("gj_break", joust_scene),
             "gh_start" => ("gh_break", ring_the_bell),
@@ -77,6 +77,9 @@ pub(super) fn play(pen: &mut Pen, bed: &dyn Bed, mine: &[&Event]) -> Played {
     Ok(())
 }
 
+/// How a scene is played.
+type PlayScene = fn(&mut Pen, &dyn Bed, &Scene) -> Played;
+
 /// Its tune for the shoes: (step of the scale over the chord, sixteenths), four beats of a polka after Papageno's bells.
 const DANCE: [(usize, u32); 9] = [(4, 2), (4, 2), (3, 2), (3, 2), (2, 1), (3, 1), (4, 2), (2, 1), (0, 3)];
 
@@ -90,7 +93,8 @@ fn magic_bells(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
     let [r, third, fifth] = pen.triad(LOW, s.t0)?;
     for (j, m) in [r, third, fifth].into_iter().enumerate() {
         let t = s.on(0.5 * j as f64);
-        pen.ring(m, 1.0, Mallet::Brass, t, 0.42, me)?;
+        // (they ring until the polka)
+        pen.ring_for(m, 1.0, (2.0 - 0.5 * j as f64) * s.beat, t, 0.42, me)?;
         let hum = if t <= pen.until {
             synth::chime(f64::from(m - 24), 1.4)
         } else {
@@ -200,7 +204,7 @@ fn dance(pen: &mut Pen, s: &Scene, pan: f64) -> Played {
         let m = pen.step(LOW, deg, t)?;
         let vel = if at % 4 == 0 { 0.9 } else { 0.72 };
         let secs = (f64::from(len) / 4.0 * 0.8 * s.beat).max(0.06);
-        pen.stopped(m, vel, Mallet::Plastic, secs, t, 0.36, pan)?;
+        pen.stopped(m, vel, Mallet::Plastic, secs, t, 0.46, pan)?;
         at += len;
     }
     for j in 0..4 {
