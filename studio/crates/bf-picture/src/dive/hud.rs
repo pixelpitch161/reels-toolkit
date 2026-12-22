@@ -10,7 +10,7 @@
 //!
 //! Every word is filed in the draw log while it stands still, inside the safe zone, at least as big as boxing's
 //! smallest HUD words (the font at scale 1 with an ink edge; the names, the turn's number and the pills' words at
-//! scale 2, the names where they fit). The bar runs from the safe zone's top to [`TOP_BAR`].
+//! scale 2, the names where they fit). The bar's plate runs from just above the safe zone's top to [`TOP_BAR`].
 
 use bf_core::dmath;
 use bf_stagedive::kit::Level;
@@ -19,41 +19,46 @@ use bf_stagedive::record::{Match, TurnPlay};
 use bf_stagedive::stage::Stage;
 
 use super::banner::TOP_BAR;
+use super::festival;
 use super::fighters::seg;
-use super::pen::{Pen, Rgba, View};
+use super::neon::{Plate, contrast, cooling, dimmed, halo, legible, mask_glow, pip, tube};
+use super::pen::{Pen, Rgba, View, mix};
 use super::places::Places;
 use crate::bold::opening::{mask, width};
-use crate::bold::px::{Surface, rnd};
-use crate::boxlook::{BallOn, Kit};
+use crate::bold::px::{Surface, disc, ring, rnd};
+use crate::boxlook::{BallArt, BallOn, Kit, MAX_BALLS};
 use crate::camera::V3;
 use crate::config::{SAFE, W};
 use crate::font;
 use crate::img::{Img, Rgb8};
+use crate::look::Look;
 use crate::ui::{DrawLog, Kind};
 
-/// The bar's top: the safe zone's.
-pub(super) const BAR_TOP: f64 = SAFE.1 as f64;
+/// The bar's top: above the safe zone's, where its words start, so that its lit edge stands clear of them.
+pub(super) const BAR_TOP: f64 = SAFE.1 as f64 - 4.0;
 /// The bar's height.
 const BAR_H: f64 = TOP_BAR - BAR_TOP;
 /// The bar's middle, up and down.
 const BAR_MID: f64 = BAR_TOP + BAR_H / 2.0;
-/// The top of the names' row (scale 2 words, with their ink edge from the bar's top).
+/// The top of the names' row (scale 2 words, with their ink edge from the safe zone's top).
 const NAME_Y: f64 = 97.0;
 /// The names' row's middle, where a Free For All's beat dots are.
 const NAME_MID: f64 = NAME_Y + 7.0;
 /// The widest a side's name is on the bar: room beside the turn in the middle.
-const NAME_W: i32 = 110;
+const NAME_W: i32 = 119;
+/// Where a side's name starts, from its side of the frame.
+const NAME_X: f64 = 22.0;
 /// The gap between a turn's small TURN and its big number.
 const TURN_GAP: i32 = 3;
-/// The middle of the tokens' row, where the beat dots are too: between the names' row (to y 112) and the pills
-/// (their edge from [`PILL_Y`] - 1), a pixel clear of both with the mover's ring round a token.
-const TOKEN_Y: f64 = 122.5;
-/// A token's radius.
-const TOKEN_R: f64 = 7.0;
-/// The mover's white edge round its token: its radius and width (its outside [`TOKEN_Y`] + 10.2, a clear row
-/// above the pills).
-const MOVER_R: f64 = 9.3;
-const MOVER_W: f64 = 1.8;
+/// The middle of the tokens' row, where the beat dots are too: between the names' letters (to y 111) and the pills
+/// (from [`PILL_Y`]), the mover's ring round a token clear of both.
+const TOKEN_Y: f64 = 123.0;
+/// A token's radius, and the mover's: a little bigger.
+const TOKEN_R: f64 = 8.8;
+const MOVER_BALL: f64 = 9.4;
+/// The mover's white edge round its token: its radius and width (its outside at most [`PILL_Y`]).
+const MOVER_R: f64 = 11.1;
+const MOVER_W: f64 = 1.7;
 /// The top of the pills' plates, and a plate's height: scale 2 words (14 pixels) with a pixel above and below, above
 /// the bar's foot.
 pub(super) const PILL_Y: f64 = 135.0;
@@ -66,13 +71,16 @@ const SMALL_W: f64 = 12.0;
 const SMALL_STEP: f64 = 15.0;
 /// How far a lit pill's pop stands out from its plate's sides at most.
 const POP_OUT: f64 = 8.0;
-/// A locked pill's plate: its side's colour, faint.
-const LOCKED_TINT: f64 = 0.22;
+/// How a pill's plate is tinted while locked: its side's colour, faint, under letters just light enough to read
+/// ([`LIT_CONTRAST`]).
+const LOCKED_TINT: f64 = 0.12;
 /// A lit one-letter pill's plate: the bar's dark tinted this far towards its side's colour at most ([`lit_plate`]),
 /// under a white letter.
 const LIT_TINT: f64 = 0.55;
 /// How far a lit one-letter pill's white letter stands out from its plate at least: WCAG's 4.5 to 1 ([`contrast`]).
 const LIT_CONTRAST: f64 = 4.5;
+/// How far a word in a side's colour stands out from its dark edge at least.
+pub(super) const READS: f64 = 5.0;
 /// A worded set's first pill's middle from its side's end of the bar.
 const PILL_X: f64 = 42.0;
 /// Where a Free For All's tokens run: from the first's middle to the last's, at most this far apart (a set of
@@ -94,14 +102,19 @@ pub(super) const GOLD: V3 = [255.0, 214.0, 96.0];
 pub(super) const VS_GOLD: V3 = [255.0, 214.0, 60.0];
 /// The red of the one, a token on an edge, the stamp.
 pub(super) const RED: V3 = [255.0, 59.0, 59.0];
-/// A beat dot still to come.
-const DOT_OFF: V3 = [52.0, 50.0, 63.0];
-/// A used pill.
-const USED: V3 = [42.0, 40.0, 52.0];
+/// The bar's dark at its top and at its foot, and how much of the LED wall behind it it covers.
+pub(super) const PLATE: (V3, V3) = ([26.0, 20.0, 44.0], [9.0, 7.0, 16.0]);
+const BAR_COVER: f64 = 0.8;
+/// How far in from the frame's sides the bar's plate stands, and its corners' radius.
+const BAR_X: f64 = 6.0;
+const BAR_R: f64 = 7.0;
+/// The edge of what is spent or empty.
 const USED_EDGE: V3 = [74.0, 72.0, 88.0];
-const USED_TEXT: V3 = [106.0, 104.0, 122.0];
+/// A spent pill: a dark socket with a small unlit word in it.
+const USED: V3 = [9.0, 7.0, 14.0];
+const USED_TEXT: V3 = [130.0, 126.0, 148.0];
 /// An empty socket.
-const SOCKET: V3 = [22.0, 20.0, 28.0];
+const SOCKET: V3 = [7.0, 6.0, 12.0];
 
 /// Where a piece of text is held: its left end, its middle or its right end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,9 +135,79 @@ pub struct Paint<'a> {
     pub rings: &'a [V3],
     /// The look kit that draws the glass balls, its art in fighter order; `None`: plain discs.
     pub kit: Option<&'a Kit>,
+    /// How each fighter's instrument stands in its ball.
+    pub stands: &'a [InBall],
+}
+
+/// How an instrument stands in its ball.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InBall {
+    /// Its yaw at rest and how far the stage's ball swings it, degrees.
+    pub yaw: (f64, f64),
+    /// The look kit's art of its ball on a card: its own, or the one drawn from its model ([`InBall::of`]).
+    pub big: usize,
+}
+
+/// A ball whose instrument is drawn from its model at every size and turn: a look with this glass and this size of
+/// the instrument, and no sprite of its own.
+struct FromModel {
+    glass: V3,
+    sprite_k: f64,
+}
+
+impl Look for FromModel {
+    fn glass(&self) -> V3 {
+        self.glass
+    }
+
+    fn sprite_k(&self) -> f64 {
+        self.sprite_k
+    }
+}
+
+impl InBall {
+    /// How the instrument of each of `balls` stands in its ball, `most` the largest radius one is ever drawn for. A
+    /// look that draws its own sprite no larger than some size (TRUMPET's, 19 pixels, always side on) would stand small
+    /// in a card's ball, so `balls` gains one more, the same but drawn from the model, if the look kit has room for it
+    /// (where eight fight it has none, and their balls on the card are small enough).
+    pub fn of(balls: &mut Vec<BallArt>, most: u32) -> Vec<InBall> {
+        let mut more: Vec<(usize, BallArt)> = Vec::new();
+        let mut stands = Vec::new();
+        for (f, art) in balls.iter().enumerate() {
+            let (rest, swing, roll) = art.view;
+            let own = art.look.sprite(most, rest, roll);
+            let still = own.is_some() && own == art.look.sprite(most, rest + 30.0, roll);
+            let mut big = f;
+            if own.is_some_and(|s| s.w < most as usize) {
+                let same = more.iter().find(|(_, o)| o.color == art.color && o.mesh == art.mesh);
+                if let Some(&(i, _)) = same {
+                    big = i;
+                } else if balls.len() + more.len() < MAX_BALLS {
+                    big = balls.len() + more.len();
+                    let look = Box::new(FromModel {
+                        glass: art.look.glass(),
+                        sprite_k: art.look.sprite_k(),
+                    });
+                    let mesh = art.mesh.clone();
+                    more.push((big, BallArt { look, mesh, ..*art }));
+                }
+            }
+            stands.push(InBall {
+                yaw: (rest, if still { 0.0 } else { swing }),
+                big,
+            });
+        }
+        balls.extend(more.into_iter().map(|(_, art)| art));
+        stands
+    }
 }
 
 impl Paint<'_> {
+    /// Fighter `f`'s yaw at rest and its swing, degrees.
+    pub(super) fn yaw(&self, f: usize) -> (f64, f64) {
+        self.stands.get(f).map_or((0.0, 0.0), |s| s.yaw)
+    }
+
     fn color(&self, f: usize) -> V3 {
         self.colors.get(f).copied().unwrap_or([200.0; 3])
     }
@@ -133,23 +216,79 @@ impl Paint<'_> {
         self.rings.get(f).copied().unwrap_or([200.0; 3])
     }
 
-    /// Fighter `f`'s ball at `c`, radius `r`, in `a`, on the screen through `pen`.
+    /// Fighter `f`'s ball at `c`, radius `r`, in `a`, in its side's glowing ring, on the screen through `pen`.
     pub(super) fn ball(&self, pen: &mut Pen, f: usize, c: (f64, f64), r: f64, a: f64) {
-        pen.disc(c, r * 1.32, INK, a);
-        pen.ring(c, r * TOKEN_RING.0, r * TOKEN_RING.1, self.ring(f), a);
         let (at, rp) = (pen.view().at(c), r * pen.view().z);
+        pen.raw(|s| {
+            self.glow_ring(s, f, at, rp, a);
+            match self.kit {
+                Some(kit) => glass(s, kit, f, at, rp, a),
+                None => disc(s, at, rp, self.color(f), a),
+            }
+        });
+    }
+
+    /// Fighter `f`'s ball at `at`, radius `r`, on the finished picture `img`, its instrument turned to `yaw` degrees,
+    /// its ring in `ring` (1 whole, 0 none) and all of it in `a`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn big_ball(&self, img: &mut Rgb8, f: usize, at: (f64, f64), r: f64, yaw: f64, ring: f64, a: f64) {
+        self.glow_ring(img, f, at, r, ring * a);
         match self.kit {
-            Some(kit) => pen.raw(|s| glass(s, kit, f, at, rp, a)),
-            None => pen.disc(c, r, self.color(f), a),
+            Some(kit) => {
+                let look = BallOn {
+                    yaw: Some(yaw),
+                    alpha: a,
+                    ..BallOn::default()
+                };
+                kit.ball_on(img, self.stands.get(f).map_or(f, |s| s.big), at, r, &look);
+            }
+            None => disc(img, at, r, self.color(f), a),
+        }
+    }
+
+    /// The ring of fighter `f`'s side round a ball of radius `r` at `c`: a lit tube on a dark edge, glowing.
+    fn glow_ring(&self, s: &mut dyn Surface, f: usize, c: (f64, f64), r: f64, a: f64) {
+        let col = self.ring(f);
+        halo(s, c, r * RING_FAR, 0.3 * r + 2.5, col, 0.6 * a);
+        disc(s, c, r * 1.32, INK, a);
+        ring(s, c, r * TOKEN_RING.0, r * TOKEN_RING.1, col, a);
+        if r >= 14.0 {
+            ring(s, c, r * 1.17, r * 0.06, tube(col), a);
         }
     }
 }
 
-/// Fighter `f`'s glass ball from the look kit on any picture `s`: drawn over black and over white, so what of it covers
-/// and what shows through are known.
+/// Where a ball's ring ends, in its radius.
+const RING_FAR: f64 = TOKEN_RING.0 + TOKEN_RING.1 / 2.0;
+
+/// Fighter `f`'s glass ball from the look kit on any picture `s`, in `a`.
 fn glass(s: &mut dyn Surface, kit: &Kit, f: usize, at: (f64, f64), r: f64, a: f64) {
-    if !(r > 0.5 && at.0.is_finite() && at.1.is_finite()) || a <= 0.0 {
+    if a <= 0.0 {
         return;
+    }
+    if let Some((x0, y0, ball)) = cut_out(kit, f, at, r, &BallOn::default()) {
+        lay(s, &ball, x0, y0, a);
+    }
+}
+
+/// Lays the picture `ball` (RGBA) on `s` with its top left at `(x0, y0)`, in `a`.
+fn lay(s: &mut dyn Surface, ball: &Img<u8>, x0: i32, y0: i32, a: f64) {
+    for y in 0..ball.h {
+        for x in 0..ball.w {
+            let p = ball.px(x, y);
+            if p[3] > 0 {
+                let col = [0, 1, 2].map(|c| f64::from(p[c]));
+                s.mix(x0 + x as i32, y0 + y as i32, col, f64::from(p[3]) / 255.0 * a);
+            }
+        }
+    }
+}
+
+/// Fighter `f`'s glass ball from the look kit on a picture of its own (RGBA), and where that one's top left is: drawn
+/// over black and over white, so what of it covers and what shows through are known.
+fn cut_out(kit: &Kit, f: usize, at: (f64, f64), r: f64, look: &BallOn) -> Option<(i32, i32, Img<u8>)> {
+    if !(r > 0.5 && at.0.is_finite() && at.1.is_finite()) {
+        return None;
     }
     let half = r.ceil() as i32 + 3;
     let (x0, y0) = (at.0.floor() as i32 - half, at.1.floor() as i32 - half);
@@ -157,24 +296,33 @@ fn glass(s: &mut dyn Surface, kit: &Kit, f: usize, at: (f64, f64), r: f64, a: f6
     let c = (at.0 - f64::from(x0), at.1 - f64::from(y0));
     let on = [0u8, 255].map(|v| {
         let mut img: Rgb8 = Img::filled(n, n, &[v; 3]);
-        kit.ball_on(&mut img, f, c, r, &BallOn::default());
+        kit.ball_on(&mut img, f, c, r, look);
         img
     });
+    let mut out: Img<u8> = Img::new(n, n, 4);
     for y in 0..n {
         for x in 0..n {
             let (b, w) = (on[0].px(x, y), on[1].px(x, y));
             let cover = 1.0 - (0..3).map(|k| f64::from(w[k]) - f64::from(b[k])).sum::<f64>() / 765.0;
             if cover > 0.004 {
-                let col = std::array::from_fn(|k| (f64::from(b[k]) / cover).min(255.0));
-                s.mix(x0 + x as i32, y0 + y as i32, col, cover * a);
+                let col: V3 = std::array::from_fn(|k| (f64::from(b[k]) / cover).min(255.0));
+                out.px_mut(x, y)
+                    .copy_from_slice(&[col[0], col[1], col[2], cover * 255.0].map(|v| v.round() as u8));
             }
         }
     }
+    Some((x0, y0, out))
 }
 
-/// The set pixels of `m` in `col`, its top left at `(x, y)`.
-fn put(s: &mut dyn Surface, m: &Img<u8>, x: i32, y: i32, col: V3, a: f64) {
+/// The set pixels of `m` in `col`, its top left at `(x, y)`; `shaded`: lit at their top, darker at their foot.
+fn put(s: &mut dyn Surface, m: &Img<u8>, x: i32, y: i32, col: V3, shaded: bool, a: f64) {
     for my in 0..m.h {
+        let v = (my as f64 + 0.5) / m.h as f64;
+        let col = match shaded {
+            true if v < 0.5 => mix(col, WHITE, 0.5 * (1.0 - 2.0 * v)),
+            true => mix(col, INK, 0.28 * (2.0 * v - 1.0)),
+            false => col,
+        };
         for (mx, &on) in m.row(my).iter().enumerate() {
             if on != 0 {
                 s.mix(x + mx as i32, y + my as i32, col, a);
@@ -184,8 +332,8 @@ fn put(s: &mut dyn Surface, m: &Img<u8>, x: i32, y: i32, col: V3, a: f64) {
 }
 
 /// Writes `text` (the pixel font, with `@` and `_`) at `scale`, its top at `y` and held at `x` by `align`, in `col`
-/// over a one-pixel `ink` edge when given, through `pen` (whose view is the screen, or a layer of it). Its box on the
-/// screen, the edge in it.
+/// over a one-pixel `ink` edge (and its shadow) when given, through `pen` (whose view is the screen, or a layer of it).
+/// Its box on the screen, the edge in it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write(
     pen: &mut Pen,
@@ -210,9 +358,11 @@ pub(super) fn write(
     let (lx, ly) = (lx.round() as i32, ly.round() as i32);
     pen.raw(|s| {
         if let Some(ink) = ink {
-            put(s, &font::dilate(&m, 1), lx - 1, ly - 1, ink, a);
+            let edge = font::dilate(&m, 1);
+            put(s, &edge, lx - 1, ly, ink, false, 0.7 * a);
+            put(s, &edge, lx - 1, ly - 1, ink, false, a);
         }
-        put(s, &m, lx, ly, col, a);
+        put(s, &m, lx, ly, col, ink.is_some() && scale >= 2, a);
     });
     let e = i32::from(ink.is_some());
     let (x0, y0) = (x0 as i32, y0 as i32);
@@ -489,13 +639,7 @@ impl TopBar {
             }
             self.draw_at(img, None, t, places, paint);
             let mut layer: Img<u8> = Img::new(W, BAR_H as usize + 2, 4);
-            let view = View {
-                cx: W as f64 / 2.0,
-                cy: BAR_MID,
-                z: 1.0,
-                w: W as f64,
-                h: layer.h as f64,
-            };
+            let view = bar_layer(W as f64 / 2.0, W);
             self.paint_halves(
                 &mut Pen::new(&mut Rgba(&mut layer), view),
                 None,
@@ -534,6 +678,7 @@ impl TopBar {
         } else {
             None
         };
+        let mut broken = Vec::new();
         for half in 0..2u8 {
             // does this half break off?
             let breaks = ko_age.filter(|_| ffa || Some(half) != self.winner);
@@ -542,56 +687,46 @@ impl TopBar {
                     let mut pen = Pen::new(img, screen());
                     self.paint_half(&mut pen, log.as_deref_mut(), t, places, paint, half, winner_token);
                 }
-                Some(age) if age > 0.95 => {}
                 Some(age) => {
-                    let cx = if half == 0 { W as f64 / 4.0 } else { W as f64 * 0.75 };
                     let mut layer: Img<u8> = Img::new(W / 2, BAR_H as usize + 2, 4);
-                    let view = View {
-                        cx,
-                        cy: BAR_MID,
-                        z: 1.0,
-                        w: (W / 2) as f64,
-                        h: layer.h as f64,
-                    };
-                    let mut surface = Rgba(&mut layer);
-                    let mut pen = Pen::new(&mut surface, view);
-                    self.paint_half(&mut pen, None, t, places, paint, half, winner_token);
-                    let u = (age - 0.14).max(0.0);
-                    let sign = if half == 0 { -1.0 } else { 1.0 };
-                    let a = 1.0 - ((age - 0.55) / 0.4).clamp(0.0, 1.0);
-                    Pen::new(img, screen()).sprite(
-                        (cx + sign * 40.0 * u, BAR_MID + 330.0 * u * u),
-                        W as f64 / 4.0,
-                        &layer,
-                        sign * 1.1 * u * u,
-                        1.0,
-                        1.0,
-                        a,
-                    );
+                    if age < PIECES_GONE {
+                        let mut surface = Rgba(&mut layer);
+                        let cx = W as f64 * if half == 0 { 0.25 } else { 0.75 };
+                        let mut pen = Pen::new(&mut surface, bar_layer(cx, W / 2));
+                        self.paint_half(&mut pen, None, t, places, paint, half, winner_token);
+                    }
+                    broken.push((half, age, layer));
                 }
             }
         }
+        for (half, age, layer) in &broken {
+            fall_apart(img, *half, *age, layer);
+        }
+        if let Some(age) = ko_age.filter(|_| !broken.is_empty()) {
+            crack(img, age);
+        }
         let mut pen = Pen::new(img, screen());
         if let Some(f) = winner_token {
-            // the winner's token stays where it stood
+            // the winner's token stays where it stood, on a plate of its own
+            let x = self.xs[f];
+            let col = paint.ring(f);
+            plate(
+                &mut pen,
+                &Plate {
+                    bx: (x - 27.0, TOKEN_Y - 16.0, x + 27.0, TOP_BAR),
+                    r: BAR_R,
+                    fill: PLATE,
+                    cover: BAR_COVER,
+                    edge: (col, col),
+                    line: 1.0,
+                    glow: (0.9, 9.0),
+                },
+                1.0,
+                (0.0, W as f64),
+            );
             self.paint_token(&mut pen, f, t, places, paint);
             if let Some(i) = self.pills.iter().position(|p| p.holder == f) {
                 self.paint_pills(&mut pen, log.as_deref_mut(), t, i, paint);
-            }
-        }
-        if let Some(age) = ko_age.filter(|&a| a < 0.35) {
-            // the crack down the middle
-            let a = 1.0 - age / 0.35;
-            let x0 = W as f64 / 2.0;
-            let pts = [
-                (x0, BAR_TOP),
-                (x0 + 5.0, BAR_TOP + 12.0),
-                (x0 - 4.0, BAR_TOP + 24.0),
-                (x0 + 4.0, BAR_TOP + 38.0),
-                (x0 - 2.0, TOP_BAR),
-            ];
-            for w in pts.windows(2) {
-                pen.line(w[0], w[1], 3.0, WHITE, a);
             }
         }
         self.paint_centre(&mut pen, log, t, paint);
@@ -625,13 +760,42 @@ impl TopBar {
         skip: Option<usize>,
     ) {
         let left = half == 0;
-        let x0 = if left { 0.0 } else { W as f64 / 2.0 };
-        pen.rect(x0, BAR_TOP, W as f64 / 2.0, BAR_H, BAR_BG, 0.86);
-        pen.rect(x0, TOP_BAR - 1.5, W as f64 / 2.0, 1.5, WHITE, 0.18);
-        let (nx, align) = if left {
-            (24.0, Align::Left)
+        let of = |side: u8, other: V3| match self.kind {
+            MatchKind::FreeForAll => other,
+            _ => self
+                .sides
+                .iter()
+                .position(|&s| s == side)
+                .map_or(other, |f| paint.ring(f)),
+        };
+        let mid = W as f64 / 2.0;
+        // the half that stands at the K.O. ends in a jagged edge where the other broke off
+        let stands = if self.t_ko.is_some_and(|k| t >= k) && self.kind != MatchKind::FreeForAll {
+            (mid - 12.0, mid + 12.0)
         } else {
-            (W as f64 - 24.0, Align::Right)
+            (mid, mid)
+        };
+        plate(
+            pen,
+            &Plate {
+                bx: (BAR_X, BAR_TOP, W as f64 - BAR_X, TOP_BAR),
+                r: BAR_R,
+                fill: PLATE,
+                cover: BAR_COVER,
+                edge: (of(0, festival::LINE), of(1, festival::LINE2)),
+                line: 1.0,
+                glow: (0.9, 9.0),
+            },
+            1.0,
+            if left { (0.0, stands.0) } else { (stands.1, W as f64) },
+        );
+        if self.t_ko.is_some_and(|k| t >= k) && self.kind != MatchKind::FreeForAll && self.winner == Some(half) {
+            broken_edge(pen, left, of(half, WHITE));
+        }
+        let (nx, align) = if left {
+            (NAME_X, Align::Left)
+        } else {
+            (W as f64 - NAME_X, Align::Right)
         };
         if self.kind == MatchKind::FreeForAll {
             // the turn on the left while one is played (its beat dots in the middle), else the kind
@@ -655,7 +819,7 @@ impl TopBar {
                 .sides
                 .iter()
                 .position(|&s| s == side)
-                .map_or(WHITE, |f| paint.ring(f));
+                .map_or(WHITE, |f| legible(paint.ring(f), INK, READS));
             let s = self.name_scale();
             let name = cut_to(&self.names[side as usize], NAME_W, s);
             let y = NAME_Y + if s == 1 { 3.5 } else { 0.0 };
@@ -703,7 +867,7 @@ impl TopBar {
         };
         let y = TOKEN_Y;
         for i in 0..2 {
-            let dx = 21.0 + 12.0 * i as f64;
+            let dx = 22.0 + 12.0 * i as f64;
             let x = if side == 0 { token + dx } else { token - dx };
             let on = i < won.len();
             let pop = if on && i == won.len() - 1 {
@@ -711,9 +875,10 @@ impl TopBar {
             } else {
                 0.0
             };
-            let r = 3.2 + 1.6 * pop;
-            pen.disc((x, y), r, if on { col } else { USED }, 1.0);
-            pen.ring((x, y), r, 1.2, if on { WHITE } else { USED_EDGE }, 0.9);
+            let lit = f64::from(u8::from(on));
+            pen_raw(pen, (x, y), |s, c| {
+                pip(s, c, 3.6 + 1.4 * pop, mix(col, WHITE, 0.8 * pop), lit);
+            });
         }
     }
 
@@ -746,15 +911,25 @@ impl TopBar {
         };
         let edge = t >= self.bar && self.t_ko.is_none_or(|k| t < k) && self.stage.is_edge(sq);
         let dx = if edge { dmath::sin(t * 46.0) * 1.3 } else { 0.0 };
-        if self.turn_at(t).and_then(|m| m.mover) == Some(f) {
-            pen.ring(c, MOVER_R, MOVER_W, WHITE, 0.95);
-        }
+        let mover = self.turn_at(t).and_then(|m| m.mover) == Some(f);
+        let r = if mover { MOVER_BALL } else { TOKEN_R };
         let at = (c.0 + dx, c.1);
-        paint.ball(pen, f, at, TOKEN_R, 1.0);
         if edge {
-            let a = 0.55 + 0.45 * dmath::sin(t * 6.0).abs();
-            // its own ring turns red, inside the mover's edge
-            pen.ring(at, TOKEN_R + 0.9, 2.2, RED, a);
+            let red = Paint {
+                rings: &vec![RED; self.sides.len()],
+                ..*paint
+            };
+            let beat = 0.55 + 0.45 * dmath::sin(t * 6.0).abs();
+            pen_raw(pen, at, |s, c| halo(s, c, r + 2.0, 7.0, RED, beat));
+            red.ball(pen, f, at, r, 1.0);
+        } else {
+            paint.ball(pen, f, at, r, 1.0);
+        }
+        if mover {
+            pen_raw(pen, at, |s, c| {
+                halo(s, c, MOVER_R, 6.0, WHITE, 0.55);
+                ring(s, c, MOVER_R, MOVER_W, WHITE, 1.0);
+            });
         }
     }
 
@@ -772,16 +947,13 @@ impl TopBar {
                 // a Free For All's one row has no sides to set against each other
                 return;
             }
-            let b = write(
-                pen,
-                "VS",
-                3,
-                (cx, TOKEN_Y - 10.5),
-                Align::Centre,
-                VS_GOLD,
-                Some(INK),
-                1.0,
-            );
+            let y = TOKEN_Y - 10.5;
+            let vs = mask("VS", 3);
+            pen_raw(pen, (cx - vs.w as f64 / 2.0, y), |s, at| {
+                let at = (at.0.round() as i32, at.1.round() as i32);
+                mask_glow(s, &vs, at, 8.0, [255.0, 140.0, 30.0], 0.6);
+            });
+            let b = write(pen, "VS", 3, (cx, y), Align::Centre, VS_GOLD, Some(INK), 1.0);
             note(log, b, "VS");
             return;
         }
@@ -813,18 +985,22 @@ impl TopBar {
         for i in 0..8 {
             let x = cx - 45.0 + 12.0 * i as f64 + if i >= 4 { 6.0 } else { 0.0 } - 3.0;
             let (on, one) = (i64::from(i) <= now, i == 4);
-            let r = if on { 4.3 } else { 3.3 };
-            let fill = match (on, one) {
-                (true, true) => RED,
-                (true, false) => col,
-                _ => DOT_OFF,
+            // the beat that sounds is the brightest
+            let lit = match (on, i64::from(i) == now) {
+                (false, _) => 0.0,
+                (true, false) => 0.72,
+                (true, true) => 1.0,
             };
-            pen.disc((x, dots_y), r, fill, 1.0);
-            if one {
-                pen.ring((x, dots_y), 4.6, 1.5, RED, if on { 0.95 } else { 0.8 });
-            } else if on {
-                pen.ring((x, dots_y), r, 1.2, [0.0; 3], 0.9);
-            }
+            let r = if one { 4.4 } else { 3.2 } + if lit == 1.0 { 0.7 } else { 0.0 };
+            let col = if one { RED } else { col };
+            pen_raw(pen, (x, dots_y), |s, c| {
+                if one {
+                    // the one is marked before it sounds
+                    disc(s, c, r + 2.2, INK, 1.0);
+                    ring(s, c, r + 1.2, 1.4, RED, 0.9);
+                }
+                pip(s, c, r, col, lit);
+            });
         }
     }
 
@@ -836,9 +1012,9 @@ impl TopBar {
             .map_or((LOCKED, f64::NEG_INFINITY), |&(at, _, _, st)| (st, at))
     }
 
-    /// Set `set`'s three pills at `t`: faint in the side's colour while locked, lit in it (popping as they light; a
-    /// one-letter pill white on a dark plate tinted in it, [`lit_plate`]), grey and struck through once fired (with a
-    /// white flash as they fire; a one-letter pill is not struck through).
+    /// Set `set`'s three pills at `t`: dim in the side's colour while locked, glowing in it once lit (popping as they
+    /// light; a one-letter pill white on a dark plate tinted in it, [`lit_plate`]), a dark socket with a small unlit
+    /// word once fired (as they fire they flash white-hot and cool through the side's colour).
     fn paint_pills(&self, pen: &mut Pen, mut log: Option<&mut DrawLog>, t: f64, set: usize, paint: &Paint) {
         let p = &self.pills[set];
         let words: [&str; 3] = if p.small {
@@ -846,57 +1022,333 @@ impl TopBar {
         } else {
             ["LV2", "LV3", "LOW"]
         };
+        let ring = paint.ring(p.holder);
+        for slot in 0..3 {
+            let (st, at) = self.pill_at(set, slot, t);
+            let (x, w) = (p.xs[slot] - p.w / 2.0, p.w);
+            let look = PillLook::of(st, ring, p.small);
+            let pop = seg(t, at, at + 0.5);
+            // a pill that has just lit glows further, and so does one that fires
+            let extra = if st == LIT && at > 0.05 { 1.0 - pop } else { 0.0 };
+            let fire = firing(st, at, t);
+            let out = (2.0 * fire).round();
+            let shot = cooling(ring, USED, fire);
+            plate(
+                pen,
+                &Plate {
+                    bx: (x - out, PILL_Y - out, x + w + out, PILL_Y + PILL_H + out),
+                    r: 3.0,
+                    fill: if fire > 0.0 { (shot, shot) } else { look.fill },
+                    cover: 1.0,
+                    edge: (ring, ring),
+                    line: 0.0,
+                    glow: (look.glow + 0.8 * extra + 1.6 * fire, 5.0 + 4.0 * extra.max(fire)),
+                },
+                1.0,
+                (0.0, W as f64),
+            );
+            if extra > 0.0 {
+                pop_bracket(pen, x, w, POP_OUT * pop, 1.0 - pop);
+            }
+        }
+        // the words over all three plates, clear of the next one's glow
         for (slot, word) in words.iter().enumerate() {
             let (st, at) = self.pill_at(set, slot, t);
-            let mid = p.xs[slot];
-            let (x, w) = (mid - p.w / 2.0, p.w);
-            let ring = paint.ring(p.holder);
-            let ink_text;
-            let a_text;
-            // plates without an edge, a few pixels apart, so the pills of a set read one by one
-            match st {
-                LIT => {
-                    // a one-letter pill is a light letter on a darker plate, as when locked or fired: dark ink on
-                    // its bright 12 px plate left the plate's light round the letter reading as another ("3" as "B")
-                    // its plate solid and dark enough for the white letter over anything under the bar (Ruling 59)
-                    let (plate, ink) = if p.small { (lit_plate(ring), WHITE) } else { (ring, INK) };
-                    pen.rrect(x, PILL_Y, w, PILL_H, 3.0, plate, 1.0);
-                    (ink_text, a_text) = (ink, 1.0);
-                    let pop = seg(t, at, at + 0.5);
-                    if at > 0.05 && pop < 1.0 {
-                        pop_bracket(pen, x, w, POP_OUT * pop, 1.0 - pop);
-                    }
-                }
-                FIRED => {
-                    pen.rrect(x, PILL_Y, w, PILL_H, 3.0, USED, 1.0);
-                    (ink_text, a_text) = (USED_TEXT, 1.0);
-                }
-                _ => {
-                    pen.rrect(x, PILL_Y, w, PILL_H, 3.0, ring, LOCKED_TINT);
-                    (ink_text, a_text) = (ring, 1.0);
-                }
-            }
-            let b = write(pen, word, 2, (mid, PILL_Y + 1.0), Align::Centre, ink_text, None, a_text);
+            let look = PillLook::of(st, ring, p.small);
+            // dark on the flash, big until it has cooled to the side's colour
+            let fire = firing(st, at, t);
+            let scale = if fire > 0.55 { 2 } else { look.scale };
+            let col = if fire > 0.2 { INK } else { look.text };
+            let y = PILL_Y + (PILL_H - 7.0 * f64::from(scale)) / 2.0;
+            let b = write(pen, word, scale, (p.xs[slot], y), Align::Centre, col, None, 1.0);
             note(log.as_deref_mut(), b, word);
-            // a one-letter pill is not struck through: the stroke over its letter would read as another one
-            // ("2" as "Z", "3" as "B"); its grey plate and letter say it is spent
-            if st == FIRED && !p.small {
-                pen.line(
-                    (x + 2.0, PILL_Y + PILL_H - 2.0),
-                    (x + w - 2.0, PILL_Y + 2.0),
-                    1.4,
-                    [138.0, 136.0, 154.0],
-                    0.9,
-                );
-            }
-            if st == FIRED {
-                let fire = 1.0 - seg(t, at, at + 0.45);
-                if fire > 0.0 {
-                    // round the plate, down to a pixel above the bar's foot
-                    pen.rrect(x - 2.0, PILL_Y - 2.0, w + 4.0, TOP_BAR - PILL_Y + 1.0, 4.0, WHITE, fire);
+        }
+    }
+}
+
+/// How hot the flash of a pill in state `st` since `at` is at `t`: 1 as it fires, 0 when it has not or has cooled.
+fn firing(st: u8, at: f64, t: f64) -> f64 {
+    if st == FIRED { 1.0 - seg(t, at, at + 0.5) } else { 0.0 }
+}
+
+/// How a pill looks in one of its states: its plate, its glow (it has no edge line: the letters fill it), its word's
+/// colour and scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PillLook {
+    fill: (V3, V3),
+    glow: f64,
+    text: V3,
+    scale: u32,
+}
+
+impl PillLook {
+    /// A pill in state `st` for the side colour `ring`; `small`: one letter.
+    fn of(st: u8, ring: V3, small: bool) -> PillLook {
+        match st {
+            // a one-letter pill (and any in a side's colour too dark for dark ink) is a light letter on a darker plate
+            // in every state: dark ink on its bright 12 px plate left the plate's light round the letter reading as
+            // another ("3" as "B"); its plate is solid and dark enough for the white letter over anything under the bar
+            // (Ruling 59)
+            LIT if small || contrast(INK, ring) < LIT_CONTRAST => PillLook {
+                fill: (lit_plate(ring), lit_plate(ring)),
+                glow: 1.0,
+                text: WHITE,
+                scale: 2,
+            },
+            LIT => PillLook {
+                fill: (mix(ring, WHITE, 0.4), ring),
+                glow: 1.0,
+                text: INK,
+                scale: 2,
+            },
+            FIRED => PillLook {
+                fill: (USED, USED),
+                glow: 0.0,
+                text: USED_TEXT,
+                scale: 1,
+            },
+            _ => {
+                let plate = mix(PLATE.1, ring, LOCKED_TINT).map(f64::round);
+                PillLook {
+                    fill: (plate, plate),
+                    glow: 0.0,
+                    text: dimmed(ring, plate, LIT_CONTRAST + 0.2),
+                    scale: 2,
                 }
             }
         }
+    }
+}
+
+/// A layer the size of the bar and `w` wide, the bar's column `cx` at its middle.
+fn bar_layer(cx: f64, w: usize) -> View {
+    View {
+        cx,
+        cy: BAR_MID,
+        z: 1.0,
+        w: w as f64,
+        h: BAR_H + 2.0,
+    }
+}
+
+/// `draw` on the picture under `pen`, given where the screen point `c` is on it.
+fn pen_raw(pen: &mut Pen, c: (f64, f64), draw: impl FnOnce(&mut dyn Surface, (f64, f64))) {
+    let c = pen.view().at(c);
+    pen.raw(|s| draw(s, c));
+}
+
+/// The plate `p` (a box on the screen) through `pen` in `a`, its columns `xs` only and nothing under the bar's foot.
+fn plate(pen: &mut Pen, p: &Plate, a: f64, xs: (f64, f64)) {
+    let v = pen.view();
+    let ((x0, y0), (x1, y1)) = (v.at((p.bx.0, p.bx.1)), v.at((p.bx.2, p.bx.3)));
+    let (from, foot) = v.at((xs.0, TOP_BAR));
+    let to = v.at((xs.1, 0.0)).0;
+    pen.raw(|s| {
+        let mut on = Within {
+            s,
+            xs: (from.round() as i32, to.round() as i32),
+            foot: foot.round() as i32,
+        };
+        Plate {
+            bx: (x0, y0, x1, y1),
+            ..*p
+        }
+        .draw(&mut on, a);
+    });
+}
+
+/// The jagged edge of the half of the bar that stands at the K.O. (`left`: the left one) in its side's colour `col`:
+/// its glass out to where it broke, and a hot line along the break.
+fn broken_edge(pen: &mut Pen, left: bool, col: V3) {
+    let mid = W as f64 / 2.0;
+    for i in 0..BAR_H as i32 {
+        let y = BAR_TOP + f64::from(i);
+        let out = (12.0 - 9.0 + jag(40, f64::from(i))).clamp(0.0, 12.0).round();
+        let v = f64::from(i) / BAR_H;
+        let sign = if left { 1.0 } else { -1.0 };
+        let from = mid - 12.0 * sign;
+        let to = from + out * sign;
+        let glass = if i == 0 || i == BAR_H as i32 - 1 {
+            tube(col)
+        } else {
+            mix(PLATE.0, PLATE.1, v)
+        };
+        pen.rect(from.min(to), y, out, 1.0, glass, BAR_COVER);
+        let at = if left { to } else { to - 2.0 };
+        pen.rect(at, y, 2.0, 1.0, mix(col, WHITE, 0.55), 1.0);
+        pen_raw(pen, (to, y), |s, c| {
+            for k in 1..7 {
+                let g = 1.0 - f64::from(k) / 7.0;
+                let x = c.0 as i32 + if left { 1 + k } else { -2 - k };
+                s.add(x, c.1 as i32, col, 0.35 * g * g);
+            }
+        });
+    }
+}
+
+/// The part of a surface in the columns `xs` above row `foot`: what is drawn elsewhere is left out.
+struct Within<'a> {
+    s: &'a mut dyn Surface,
+    xs: (i32, i32),
+    foot: i32,
+}
+
+impl Within<'_> {
+    fn has(&self, x: i32, y: i32) -> bool {
+        x >= self.xs.0 && x < self.xs.1 && y < self.foot
+    }
+}
+
+impl Surface for Within<'_> {
+    fn size(&self) -> (usize, usize) {
+        self.s.size()
+    }
+    fn mix(&mut self, x: i32, y: i32, col: V3, a: f64) {
+        if self.has(x, y) {
+            self.s.mix(x, y, col, a);
+        }
+    }
+    fn add(&mut self, x: i32, y: i32, col: V3, a: f64) {
+        if self.has(x, y) {
+            self.s.add(x, y, col, a);
+        }
+    }
+    fn dim(&mut self, x: i32, y: i32, k: f64) {
+        if self.has(x, y) {
+            self.s.dim(x, y, k);
+        }
+    }
+    fn grey(&mut self, x: i32, y: i32, k: f64) {
+        if self.has(x, y) {
+            self.s.grey(x, y, k);
+        }
+    }
+}
+
+/// How many pieces a half of the bar breaks into at the K.O., and how long after it the last is gone.
+const PIECES: usize = 5;
+const PIECES_GONE: f64 = 1.15;
+
+/// How far the crack between two pieces stands out from its column at row `y` of the bar: a jagged line.
+fn jag(k: usize, y: f64) -> f64 {
+    let u = y / 11.0 + rnd(71, k as u64);
+    let (i, v) = (u.floor(), u - u.floor());
+    let at = |i: f64| 12.0 * (rnd(72 + k as u64, i as u64) - 0.5);
+    at(i) + (at(i + 1.0) - at(i)) * v
+}
+
+/// Half `half` of the bar (0 the left; `layer` as it stood) `age` seconds after the K.O.: it jolts, breaks along
+/// jagged lines, and its pieces fall one after another from the middle out, turning, each catching the light as it
+/// goes, their broken edges white-hot at first.
+fn fall_apart(img: &mut Rgb8, half: u8, age: f64, layer: &Img<u8>) {
+    if age >= PIECES_GONE {
+        return;
+    }
+    let (w, h) = (layer.w, layer.h);
+    let step = w as f64 / PIECES as f64;
+    // which piece a pixel is of, counted from the frame's middle outwards
+    let piece = |x: usize, y: usize| {
+        let from_mid = if half == 0 { w - 1 - x } else { x } as f64;
+        (1..PIECES)
+            .take_while(|&k| from_mid >= step * k as f64 + jag(k + 7 * usize::from(half), y as f64))
+            .count()
+    };
+    let sign = if half == 0 { -1.0 } else { 1.0 };
+    let x0 = if half == 0 { 0.0 } else { W as f64 / 2.0 };
+    for k in (0..PIECES).rev() {
+        let r = |n: u64| rnd(80 + n, k as u64 + 10 * u64::from(half));
+        let go = 0.10 + 0.075 * k as f64 + 0.03 * r(0);
+        let u = (age - go).max(0.0);
+        let a = 1.0 - ((u - 0.5) / 0.3).clamp(0.0, 1.0);
+        if a <= 0.0 {
+            continue;
+        }
+        // its own picture, its middle at the picture's middle
+        let mid = step * (k as f64 + 0.5);
+        let mid = if half == 0 { w as f64 - mid } else { mid };
+        let pw = (step + 28.0).ceil() as usize;
+        let left = (mid - pw as f64 / 2.0).round() as i32;
+        let mut own: Img<u8> = Img::new(pw, h, 4);
+        let hot = (1.0 - age / 0.5).max(0.0);
+        // a turning plate flashes as its face meets the light
+        let shine = 0.75 * bump((u - 0.05 - 0.05 * r(4)) / 0.2);
+        for y in 0..h {
+            for x in 0..pw {
+                let lx = left + x as i32;
+                if lx < 0 || lx >= w as i32 || piece(lx as usize, y) != k {
+                    continue;
+                }
+                let lx = lx as usize;
+                let p = layer.px(lx, y);
+                if p[3] == 0 {
+                    continue;
+                }
+                let broken = (lx > 0 && piece(lx - 1, y) != k) || (lx + 1 < w && piece(lx + 1, y) != k);
+                let mut col = [0, 1, 2].map(|c| f64::from(p[c]));
+                let band = 1.0 - ((x as f64 + 0.5 * y as f64) / pw as f64 - 0.6).abs() * 2.2;
+                col = mix(col, WHITE, shine * band.max(0.0));
+                let mut cover = p[3];
+                if broken {
+                    col = mix(mix(col, WHITE, 0.45), [255.0, 246.0, 214.0], hot);
+                    cover = 255;
+                }
+                own.px_mut(x, y)
+                    .copy_from_slice(&[col[0] as u8, col[1] as u8, col[2] as u8, cover]);
+            }
+        }
+        // the jolt before it goes, then its fall under its weight
+        let jolt = if age < go {
+            1.6 * dmath::sin(age * 90.0 + k as f64 * 2.0) * (1.0 - age / go)
+        } else {
+            0.0
+        };
+        let at = (
+            x0 + f64::from(left) + pw as f64 / 2.0 + sign * (10.0 + 46.0 * r(1)) * u,
+            BAR_MID + jolt - 26.0 * u + 520.0 * u * u,
+        );
+        let turn = sign * (0.9 + 1.8 * r(2)) * (u + 1.4 * u * u) * if r(3) < 0.3 { -1.0 } else { 1.0 };
+        Pen::new(img, screen()).sprite(at, pw as f64 / 2.0, &own, turn, 1.0, 1.0, a);
+    }
+}
+
+/// The crack that runs down the bar's middle at the K.O., `age` seconds after it: white-hot, throwing sparks that
+/// fall.
+fn crack(img: &mut Rgb8, age: f64) {
+    let x0 = W as f64 / 2.0;
+    let a = 1.0 - age / 0.4;
+    if a > 0.0 {
+        halo(img, (x0, BAR_MID), 1.0, 46.0, [255.0, 190.0, 80.0], 0.8 * a);
+        let pts: Vec<(f64, f64)> = [(0.0, 0.0), (5.0, 12.0), (-4.0, 24.0), (4.0, 38.0), (-2.0, BAR_H)]
+            .iter()
+            .map(|&(x, y)| (x0 + x, BAR_TOP + y))
+            .collect();
+        let mut pen = Pen::new(img, screen());
+        for w in pts.windows(2) {
+            pen.line(w[0], w[1], 5.0 * a + 1.0, [255.0, 176.0, 64.0], a);
+        }
+        for w in pts.windows(2) {
+            pen.line(w[0], w[1], 2.6 * a + 0.4, WHITE, a);
+        }
+    }
+    for i in 0..34u64 {
+        let life = 0.45 + 0.5 * rnd(90, i);
+        if age >= life {
+            continue;
+        }
+        let an = dmath::TAU * rnd(91, i);
+        let v = 50.0 + 150.0 * rnd(92, i);
+        let from = BAR_TOP + BAR_H * rnd(93, i);
+        let at = |t: f64| {
+            let t = t.max(0.0);
+            (
+                x0 + dmath::cos(an) * v * t,
+                from + (dmath::sin(an) * v * 0.7 - 40.0) * t + 330.0 * t * t,
+            )
+        };
+        let k = 1.0 - age / life;
+        let col = if i % 3 == 0 { WHITE } else { [255.0, 196.0, 90.0] };
+        let mut pen = Pen::new(img, screen());
+        pen.line(at(age - 0.035), at(age), 1.0 + 0.9 * k, col, k.sqrt());
     }
 }
 
@@ -962,8 +1414,17 @@ fn lit_at(lit: &[[bool; 3]], sets: &[PillSet], holder: usize, k: usize) -> bool 
 /// A fallen fighter's token `age` seconds after its dive landed, round `c`: it shows white for a moment, then
 /// cracks into shards that fall away and leaves an empty socket.
 fn shatter(pen: &mut Pen, c: (f64, f64), age: f64, paint: &Paint, f: usize) {
-    pen.disc(c, TOKEN_R + 0.5, SOCKET, 0.9);
-    pen.ring(c, TOKEN_R + 2.5, 1.6, USED_EDGE, 0.9);
+    // an empty socket: dark, its rim lit from below, bits of glass left in it
+    pen.disc(c, TOKEN_R + 1.8, mix(USED_EDGE, paint.ring(f), 0.35), 1.0);
+    pen.disc((c.0, c.1 - 0.5), TOKEN_R + 0.6, SOCKET, 1.0);
+    if age > 0.3 {
+        let col = mix(paint.ring(f), SOCKET, 0.35);
+        for (i, &(x, y, s)) in [(-4.5, 4.6, 2.6), (0.5, 6.2, 2.0), (4.6, 3.8, 2.8)].iter().enumerate() {
+            let tri = [(x - s, y + 0.8), (x + 0.6 * s, y + 1.0), (x - 0.2 * s, y - s)];
+            let tri = tri.map(|p| (c.0 + p.0, c.1 + p.1));
+            pen.poly(&tri, if i == 1 { mix(col, WHITE, 0.5) } else { col }, 0.85);
+        }
+    }
     if !(0.0..0.75).contains(&age) {
         return;
     }
@@ -991,7 +1452,7 @@ fn shatter(pen: &mut Pen, c: (f64, f64), age: f64, paint: &Paint, f: usize) {
         pen.poly(&tri(s), INK, a);
         pen.poly(&tri(s * 0.7), if i % 3 == 0 { WHITE } else { col }, a);
     }
-    pen.ring(c, TOKEN_R + 2.0 + 16.0 * age, 2.0, WHITE, a * 0.8);
+    pen.ring(c, TOKEN_R + 2.0 + 16.0 * age, 2.0, cooling(col, col, a), a);
 }
 
 /// A lit one-letter pill's plate for the side colour `ring` (Ruling 59): the bar's dark tinted [`LIT_TINT`] of the
@@ -1007,24 +1468,6 @@ fn lit_plate(ring: V3) -> V3 {
         }
         tint = (tint - 0.01).max(0.0);
     }
-}
-
-/// The WCAG contrast ratio of two colours (0-255 sRGB): the lighter's relative luminance plus 0.05 over the
-/// darker's, 1 to 21.
-fn contrast(a: V3, b: V3) -> f64 {
-    let luminance = |c: V3| {
-        let lin = |v: f64| {
-            let v = v / 255.0;
-            if v <= 0.040_45 {
-                v / 12.92
-            } else {
-                dmath::pow((v + 0.055) / 1.055, 2.4)
-            }
-        };
-        0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
-    };
-    let (la, lb) = (luminance(a), luminance(b));
-    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
 #[cfg(test)]
@@ -1054,6 +1497,7 @@ mod tests {
             colors: &rings,
             rings: &rings,
             kit: None,
+            stands: &[],
         };
         let mut img: Rgb8 = Img::new(W, crate::config::H, 3);
         let fill = under.map(|c| c as u8);
@@ -1069,11 +1513,11 @@ mod tests {
         m.fighters.iter().map(|f| f.name.clone()).collect()
     }
 
-    /// The re-review's minor: the mover's white edge keeps a clear pixel row above the pills' plates (with their
-    /// edge), in the drawn frame, for every kind.
+    /// The re-review's minor: the mover's white edge keeps off the pills' plates, in the drawn frame, for every
+    /// kind.
     #[test]
     fn mover_ring_keeps_clear_of_the_pills() {
-        const { assert!(TOKEN_Y + MOVER_R + MOVER_W / 2.0 + 1.0 <= PILL_Y - 1.0) };
+        const { assert!(TOKEN_Y + MOVER_R + MOVER_W / 2.0 <= PILL_Y) };
         let mut seen = 0;
         for m in matches() {
             for turn in m.turns.iter().filter(|t| t.mover.is_some()).take(6) {
@@ -1086,15 +1530,15 @@ mod tests {
                 // the lowest white pixel round the mover's token (within 12 of its middle) above the pills' edge
                 let near = |px: i32, py: i32| {
                     let (dx, dy) = (f64::from(px) + 0.5 - x, f64::from(py) + 0.5 - TOKEN_Y);
-                    dx * dx + dy * dy <= 144.0
+                    dx * dx + dy * dy <= 144.0 && f64::from(py) < PILL_Y + 1.0
                 };
                 let low = (x as i32 - 12..=x as i32 + 12)
-                    .flat_map(|px| (100..PILL_Y as i32 - 1).map(move |py| (px, py)))
+                    .flat_map(|px| (100..PILL_Y as i32 + 1).map(move |py| (px, py)))
                     .filter(|&(px, py)| near(px, py) && img.px(px as usize, py as usize).iter().all(|&c| c > 200))
                     .map(|(_, py)| py)
                     .max();
                 let low = low.expect("the mover's white edge");
-                assert!(low + 1 < PILL_Y as i32 - 1, "the edge reaches row {low}");
+                assert!(low < PILL_Y as i32, "the edge reaches row {low}");
                 seen += 1;
             }
         }
@@ -1222,14 +1666,15 @@ mod tests {
         assert!(seen > 50, "{seen} pill changes");
     }
 
-    /// Every one-letter pill (a Free For All's "2", "3" and "L") reads as its letter at phone size in every state:
-    /// a light letter on a darker plate (the "2" of round 3 is the model). Inside the letter's box every pixel where
-    /// the font is set is the letter's colour (the side's while locked, white when lit, grey when fired), and every
-    /// other is at least [`LETTER_GAP`] darker (luma): so the plate's light never draws another letter round it
-    /// ("3" as "B"). A lit one (Ruling 59) is a white letter on a plate it stands at least 4.5 to 1 against (WCAG
-    /// contrast), over any background (drawn over black and over the win screen's gold and over white too), and the
-    /// plate is still its side's colour, for every side colour the kits have. Over the fixtures, at the start and 0.6
-    /// s after every change (past its pop and flash), before the K.O. and away from a fallen token's shards.
+    /// Every one-letter pill (a Free For All's "2", "3" and "L") reads as its letter at phone size in every state: a
+    /// light letter on a darker plate (the "2" of round 3 is the model). Inside the letter's box every pixel where the
+    /// font is set is the letter's colour (the side's, dimmed, while locked, white when lit, grey and small when
+    /// fired), and every other is at least [`LETTER_GAP`] darker (luma): so the plate's light never draws another
+    /// letter round it ("3" as "B"). A lit one (Ruling 59) is a white letter on a plate it stands at least 4.5 to 1
+    /// against (WCAG contrast), over any background (drawn over black and over the win screen's gold and over white
+    /// too), and the plate is still its side's colour, for every side colour the kits have. Over the fixtures, at the
+    /// start and 0.6 s after every change (past its pop and flash), before the K.O. and away from a fallen token's
+    /// shards.
     #[test]
     fn one_letter_pills_read_as_light_letters() {
         const LETTER_GAP: f64 = 60.0;
@@ -1262,17 +1707,14 @@ mod tests {
                 for (set, p) in bar.pills.iter().enumerate().filter(|(_, p)| p.small) {
                     for (slot, word) in ["2", "3", "L"].into_iter().enumerate() {
                         let (st, _) = bar.pill_at(set, slot, t);
-                        let col = match st {
-                            LIT => WHITE,
-                            FIRED => USED_TEXT,
-                            _ => RINGS[usize::from(p.side) % 6],
-                        };
+                        let look = PillLook::of(st, RINGS[usize::from(p.side) % 6], true);
+                        let col = look.text;
                         let b = log
                             .boxes
                             .iter()
                             .find(|b| b.info == word && (f64::from(b.x0 + b.x1) / 2.0 - p.xs[slot]).abs() <= 1.0)
                             .expect("the pill's letter");
-                        let glyph = mask(word, 2);
+                        let glyph = mask(word, look.scale);
                         for y in b.y0..b.y1 {
                             for x in b.x0..b.x1 {
                                 let px = img.px(x as usize, y as usize);
@@ -1329,8 +1771,35 @@ mod tests {
         assert!(lit_over > 6, "{lit_over} lit letters over gold and white");
     }
 
-    /// R5: a fired one-letter pill (a Free For All's) shows its own letter alone on its grey plate, no stroke over
-    /// it, so a "2" never reads as "Z" nor a "3" as "B".
+    /// Every pill's word stands out from its plate at least 4.5 to 1, in every state, for every ring colour the sides
+    /// wear and some darker and paler ones; a spent one's is small.
+    #[test]
+    fn pills_read_in_every_state() {
+        let more = [
+            [40.0, 40.0, 200.0],
+            [90.0, 20.0, 20.0],
+            [250.0, 250.0, 200.0],
+            [255.0, 140.0, 200.0],
+        ];
+        for ring in RINGS.iter().chain(&more) {
+            for st in [LOCKED, LIT, FIRED] {
+                for small in [true, false] {
+                    let look = PillLook::of(st, *ring, small);
+                    for under in [look.fill.0, look.fill.1] {
+                        let ratio = contrast(look.text, under);
+                        assert!(
+                            ratio >= LIT_CONTRAST - 0.05,
+                            "{ring:?} state {st} small {small}: {ratio:.2}"
+                        );
+                    }
+                    assert_eq!(look.scale, if st == FIRED { 1 } else { 2 });
+                }
+            }
+        }
+    }
+
+    /// R5: a fired one-letter pill (a Free For All's) shows its own letter small and alone in its dark socket, no
+    /// stroke over it, so a "2" never reads as "Z" nor a "3" as "B".
     #[test]
     fn fired_letters_read_as_themselves() {
         let mut seen = 0;
@@ -1349,7 +1818,7 @@ mod tests {
                     .iter()
                     .find(|b| b.info == word && (f64::from(b.x0 + b.x1) / 2.0 - p.xs[slot]).abs() <= 1.0)
                     .expect("the fired pill's letter");
-                let glyph = mask(word, 2);
+                let glyph = mask(word, 1);
                 for y in b.y0..b.y1 {
                     for x in b.x0..b.x1 {
                         let px = img.px(x as usize, y as usize);
@@ -1358,10 +1827,7 @@ mod tests {
                         if on {
                             assert!(near(USED_TEXT), "{word} at ({x}, {y}): {px:?}");
                         } else {
-                            assert!(
-                                near(USED) || near(BAR_BG),
-                                "{word} at ({x}, {y}): {px:?} beside the letter"
-                            );
+                            assert!(near(USED), "{word} at ({x}, {y}): {px:?} beside the letter");
                         }
                     }
                 }

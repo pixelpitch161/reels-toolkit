@@ -26,6 +26,7 @@ pub mod fx;
 pub mod geo;
 pub mod hud;
 pub mod led;
+mod neon;
 pub mod pen;
 pub mod people;
 pub mod places;
@@ -56,7 +57,7 @@ use self::festival::Festival;
 use self::fighters::Fighters;
 use self::floor::FloorMarks;
 use self::geo::Geo;
-use self::hud::{Paint, TopBar};
+use self::hud::{InBall, Paint, TopBar};
 use self::led::Led;
 use self::people::People;
 use self::places::Places;
@@ -110,6 +111,8 @@ pub struct DivePicture {
     rings: Vec<V3>,
     /// The colours of the lights on the left and on the right.
     sides: [[u8; 3]; 2],
+    /// How each fighter's instrument stands in its ball.
+    stands: Vec<InBall>,
 }
 
 impl fmt::Debug for DivePicture {
@@ -146,11 +149,15 @@ fn lights(m: &Match, art: &DiveArt) -> [[u8; 3]; 2] {
     [0, 1].map(|s| art.rings.get(s).copied().unwrap_or(GREY))
 }
 
+/// When the cover's frame is, in bars.
+const COVER: f64 = 0.6;
+
 impl DivePicture {
     /// The video of the recorded match `m` with `art` and `balls`, each fighter's glass ball in the match's fighter
     /// order; an error when the look kit cannot draw them.
-    pub fn new(m: Arc<Match>, art: DiveArt, balls: Vec<BallArt>) -> Result<DivePicture, KitError> {
+    pub fn new(m: Arc<Match>, art: DiveArt, mut balls: Vec<BallArt>) -> Result<DivePicture, KitError> {
         let geo = Geo::new(m.stage);
+        let stands = InBall::of(&mut balls, Geo::options().sprite_max);
         let grid = Grid::new(240.0 / m.clock.bar).at_fps(art.fps.max(1));
         let kit = Kit::new(geo.floor_spec(), grid, balls, Geo::options())?;
         let (colors, rings): (Vec<V3>, Vec<V3>) = (0..m.fighters.len()).map(|f| colours(&m, &art, f)).unzip();
@@ -162,6 +169,7 @@ impl DivePicture {
         fighters.show_between(from, until);
         let places = Places::new(&m);
         cards.plan_flights(&cam, &fighters, &places);
+        cards.plan_photo(&cam, &fighters);
         Ok(DivePicture {
             place: Festival::new(&geo),
             kit: Arc::new(kit),
@@ -180,6 +188,7 @@ impl DivePicture {
             colors,
             rings,
             sides,
+            stands,
             geo,
             m,
             art,
@@ -203,17 +212,18 @@ impl DivePicture {
     /// Frame `f` with its draw log: every label and panel box drawn on the screen, for the safe-zone check.
     pub fn frame_logged(&self, f: usize) -> (Rgb8, DrawLog) {
         let t = f.min(self.nf() - 1) as f64 / f64::from(self.fps());
-        let led = self.led(t);
+        let mut led = self.led(t);
         let now = self.now(t, led.mean());
+        self.speak(&mut led, &now);
         let mut img = self.world(&now, &led);
         let mut log = DrawLog::new();
         self.screen(&mut img, &mut log, &now);
         (img, log)
     }
 
-    /// The cover: the line-up card, in the middle of bar 1.
+    /// The cover: the line-up card, a moment after the coin has landed in the middle of bar 1 and says who starts.
     pub fn cover_frame(&self) -> Rgb8 {
-        let f = (self.m.clock.bar / 2.0 * f64::from(self.fps())).round() as usize;
+        let f = (self.m.clock.bar * COVER * f64::from(self.fps())).round() as usize;
         self.frame(f)
     }
 
@@ -237,13 +247,24 @@ impl DivePicture {
 
     /// The LED wall's page at `t`: the music's bars, the flashes, a special's colours and the K.O.'s gold.
     fn led(&self, t: f64) -> Led {
-        let mut led = Led::rest(&self.geo, t, self.m.clock.bar / 4.0);
+        let mut led = Led::rest(&self.geo, t, self.m.clock.bar / 4.0, self.sides.map(v3));
         let size = led.size();
         let mut pen = led.pen();
         self.floor.draw_bumps(&mut pen, size, t);
         self.banners.draw_led(&mut pen, size, t, &self.colors, &self.rings);
         self.cards.draw_ko_wall(&mut pen, size, t);
         led
+    }
+
+    /// The LED wall's words at this moment, where the camera shows them: a special's name, K.O. and the winners.
+    fn speak(&self, led: &mut Led, now: &Now) {
+        let said = [
+            self.banners.wall_name(&now.view, now.t),
+            self.cards.wall_name(&now.view, now.t),
+        ];
+        for (text, at, sign, a) in said.into_iter().flatten() {
+            led.speak(&sign, text, at.at, at.cell, a);
+        }
     }
 
     /// The stage's top at this moment: the boards, the floor's marks, the strikes and the fighters' rings.
@@ -313,14 +334,15 @@ impl DivePicture {
     /// and the cards.
     fn screen(&self, img: &mut Rgb8, log: &mut DrawLog, now: &Now) {
         let (t, view, rings) = (now.t, &now.view, &self.rings);
-        self.banners.draw_led_words(img, log, view, t);
-        self.cards.draw_ko_words(img, log, view, t);
-        self.banners.draw_banner(img, log, t, rings);
+        self.banners.note_wall_name(log, view, t);
+        self.cards.note_wall_name(log, view, t);
         let paint = Paint {
             colors: &self.colors,
             rings,
             kit: Some(&self.kit),
+            stands: &self.stands,
         };
+        self.banners.draw_banner(img, log, t, &paint);
         self.top_bar.draw(img, log, t, &self.places, &paint);
         self.cards.draw(img, log, t, view, &self.fighters, &self.places, &paint);
     }
@@ -674,7 +696,7 @@ pub(super) mod tests {
         });
         assert!(pic.frame(5000) == pic.frame(1829), "past the end: the last frame");
         assert_eq!(picture(m, art(m, 60)).nf(), 3660);
-        assert!(pic.cover_frame() == pic.frame((m.clock.bar * 15.0).round() as usize));
+        assert!(pic.cover_frame() == pic.frame((m.clock.bar * COVER * 30.0).round() as usize));
     }
 
     /// Every fixture and every kit's own strikes and specials draw, on every size of stage, with a request and without.
@@ -805,7 +827,7 @@ pub(super) mod tests {
     /// The stage's top of `pic` as a frame at rest shows it, with `rings` under the fighters or with nothing on it: no
     /// ball, no card, no bar.
     fn bare_stage(pic: &DivePicture, t: f64, rings: bool) -> (Rgb8, Now) {
-        let led = Led::rest(&pic.geo, t, pic.m.clock.bar / 4.0);
+        let led = Led::rest(&pic.geo, t, pic.m.clock.bar / 4.0, pic.sides.map(v3));
         let now = pic.now(t, led.mean());
         let mut sheet = pic.boards.clone();
         pic.place.draw_rims(&mut sheet, now.pulse());
@@ -1545,7 +1567,7 @@ pub(super) mod tests {
     fn cover_frame_is_the_line_up() {
         for (i, m) in matches().iter().enumerate() {
             let pic = picture(m, full_art(m, 30));
-            let f = (m.clock.bar / 2.0 * 30.0).round() as usize;
+            let f = (m.clock.bar * COVER * 30.0).round() as usize;
             assert_eq!(pic.cover_frame(), pic.frame(f));
             let (img, log) = pic.frame_logged(f);
             let words = infos(&log);
@@ -1568,9 +1590,9 @@ pub(super) mod tests {
                     assert!(words.contains(&name.as_str()), "match {i}: {name} on the card");
                 }
             }
-            // everyone is on the card, nobody on the stage yet: the card's dark between the columns
-            let p = img.px(40, 216);
-            assert!(p.iter().all(|&v| v < 60), "match {i}: the card at (40, 216) is {p:?}");
+            // the card's dark glass between the headline's words
+            let p = img.px(180, 168);
+            assert!(p.iter().all(|&v| v < 90), "match {i}: the card at (180, 168) is {p:?}");
         }
     }
 
@@ -1645,14 +1667,148 @@ pub(super) mod tests {
                 let size = led.size();
                 pic.cards.draw_ko_wall(&mut led.pen(), size, f as f64 / 30.0);
                 let (gold, all) = share(&led, |p| {
-                    // the gold (255, 214, 96), with the wall's rays and its beat on it
-                    (p[0] - 240.0).abs() <= 40.0 && (p[1] - 205.0).abs() <= 40.0 && (p[2] - 110.0).abs() <= 40.0
+                    // deep gold, brighter and darker where the light moves over it
+                    let h = hue(p);
+                    (34.0..=50.0).contains(&h) && p[0] >= 195.0 && p[2] <= 0.5 * p[0]
                 });
                 assert!(gold * 10 >= all * 9, "match {i} at {t:.2}: {gold} of {all} gold");
                 seen += 1;
             }
         }
         assert!(seen >= 10, "{seen} K.O. walls seen");
+    }
+
+    /// The K.O.'s wall is gold on the finished frame too, after the lights, the haze and the grade: its mean over the
+    /// part under the bar and beside the words, 0.1 s after the landing and later.
+    #[test]
+    fn the_finished_ko_wall_is_gold() {
+        let (mut seen, mut hues) = (0, (f64::INFINITY, 0.0));
+        for (i, m) in matches().iter().enumerate().step_by(3) {
+            let Some(k) = m
+                .t_ko
+                .filter(|&k| k + 0.6 < (f64::from(m.clock.bars) - 1.0) * m.clock.bar)
+            else {
+                continue;
+            };
+            let pic = picture(m, art(m, 30));
+            for dt in [0.1, 0.2, 0.5] {
+                let f = ((k + dt) * 30.0).round() as usize;
+                let img = pic.frame(f);
+                let v = view_at(&pic, f as f64 / 30.0);
+                let (x0, _, x1, _) = banner::wall_window(&pic.geo, &v, banner::TOP_BAR);
+                let (top, foot) = (banner::TOP_BAR as usize + 3, pic.geo.wall_box(&v).3 as usize - 3);
+                let (mut sum, mut n) = ([0.0; 3], 0.0);
+                // the wall's two ends, clear of the words and of whoever stands before its middle
+                for y in top..foot.min(top + 20) {
+                    for x in (x0 as usize + 4..x0 as usize + 40).chain(x1 as usize - 40..x1 as usize - 4) {
+                        let p = img.px(x, y);
+                        for c in 0..3 {
+                            sum[c] += f64::from(p[c]);
+                        }
+                        n += 1.0;
+                    }
+                }
+                let mean = sum.map(|s| s / n);
+                let sat = 1.0 - mean[2].min(mean[1]) / mean[0];
+                assert!(
+                    (35.0..=50.0).contains(&hue(mean)) && sat > 0.5,
+                    "match {i}, {dt} s after the K.O.: {mean:?}, hue {:.0}, saturation {sat:.2}",
+                    hue(mean)
+                );
+                hues = (hue(mean).min(hues.0), hue(mean).max(hues.1));
+                seen += 1;
+            }
+        }
+        eprintln!("the finished K.O. wall's hue: {:.1} to {:.1}", hues.0, hues.1);
+        assert!(seen >= 6, "{seen} frames");
+    }
+
+    /// Ruling 59: on the finished frames where the LED wall is at its brightest (the K.O., the winners, the takeovers)
+    /// and on the cards, every word on the screen stands out from what is round it at least 4.5 to 1: the lightest
+    /// twentieth of its box against the darkest quarter, whichever of them the letters are.
+    #[test]
+    fn every_word_reads_on_the_brightest_wall() {
+        let mut seen = 0;
+        for (i, m) in matches().iter().enumerate().step_by(2) {
+            let pic = picture(m, full_art(m, 30));
+            let mut ts = vec![0.6 * m.clock.bar, 1.4 * m.clock.bar];
+            ts.extend(m.t_ko.iter().flat_map(|&k| [k + 1.3, cards_close(m) + 0.8]));
+            ts.extend(
+                m.turns
+                    .iter()
+                    .filter(|t| matches!(t.play, TurnPlay::Special { .. }))
+                    .take(4)
+                    .map(|t| t.t_one + 0.6),
+            );
+            for t in ts.into_iter().filter(|&t| t < VIDEO) {
+                let (img, log) = pic.frame_logged((t * 30.0).round() as usize);
+                for b in log.boxes.iter().filter(|b| !b.info.is_empty()) {
+                    // the comment's card and a winner's counts hold several colours each; a pill's flash is white
+                    if b.info == "PUSH THEM ALL OFF" || b.info.contains("PUSHES ") || b.kind == crate::ui::Kind::Panel {
+                        continue;
+                    }
+                    let mut px: Vec<V3> = (b.y0..b.y1)
+                        .flat_map(|y| (b.x0..b.x1).map(move |x| (x as usize, y as usize)))
+                        .map(|(x, y)| {
+                            let p = img.px(x, y);
+                            [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])]
+                        })
+                        .collect();
+                    px.sort_by(|a, b| neon::contrast(*a, [0.0; 3]).total_cmp(&neon::contrast(*b, [0.0; 3])));
+                    let (dark, light) = (px[px.len() / 4], px[px.len() * 19 / 20]);
+                    let ratio = neon::contrast(light, dark);
+                    assert!(
+                        ratio >= 4.5,
+                        "match {i} at {t:.2}: {} {light:?} on {dark:?}, {ratio:.2} to 1",
+                        b.info
+                    );
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 300, "{seen} words");
+    }
+
+    /// The team photo keeps off every winner on the stage, all through the close-up, wherever the frame has room for
+    /// it.
+    #[test]
+    fn the_team_photo_keeps_off_the_winners() {
+        for asked in [false, true] {
+            let (mut clear, mut all) = (0, 0);
+            for (i, m) in matches().iter().chain(&still_matches()).chain(every_kit()).enumerate() {
+                let last = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
+                if m.t_ko.is_none() || m.winner.is_none() || cards_close(m) + 0.6 >= last {
+                    continue;
+                }
+                let geo = Geo::new(m.stage);
+                let (cam, fighters) = (cam_plan(m, &geo), Fighters::new(m, &geo));
+                let request = full_art(m, 30).request.filter(|_| asked);
+                let mut cards = Cards::new(m, &geo, &[], &[], request.as_ref());
+                cards.plan_photo(&cam, &fighters);
+                let (x0, y0, x1, y1) = cards.photo_box();
+                assert_eq!(
+                    crate::config::safe_overshoot(x0 as i32, y0 as i32, x1 as i32, y1 as i32),
+                    0,
+                    "match {i}"
+                );
+                let mut off = true;
+                let mut t = cards_close(m) + 0.4;
+                while t < last {
+                    let v = geo.view(cam_at(&cam, t), (0.0, 0.0));
+                    for w in cards.winners() {
+                        if let Some((at, r)) = fighters.ball3(w.who, t) {
+                            let ((x, y), r) = geo::on_screen(&v, at, r);
+                            off &= x + r <= x0 || x - r >= x1 || y + r <= y0 || y - r >= y1;
+                        }
+                    }
+                    t += 0.2;
+                }
+                all += 1;
+                clear += usize::from(off);
+            }
+            eprintln!("team photos clear of the winners (asked for: {asked}): {clear} of {all}");
+            assert!(all > 20 && clear * 10 >= all * 9, "{clear} of {all} clear");
+        }
     }
 
     /// Ruling 47: no frame of a side banner covers the floor, a catch or a live fighter (the ribbon's whole box
@@ -1731,8 +1887,7 @@ pub(super) mod tests {
                 // the wall's words, drawn alone through the frame's camera
                 let v = view_at(&pic, t);
                 let mut wall_log = DrawLog::new();
-                let mut img: Rgb8 = Img::new(W, H, 3);
-                pic.cards.draw_ko_words(&mut img, &mut wall_log, &v, t);
+                pic.cards.note_wall_name(&mut wall_log, &v, t);
                 let wall: Vec<&crate::ui::Noted> = wall_log.boxes.iter().collect();
                 assert!(
                     wall.iter().all(|b| b.info == text),
@@ -1934,9 +2089,9 @@ pub(super) mod tests {
         assert!(seen > 40, "{seen} tokens seen");
     }
 
-    /// Stills #13: the bar's and the cards' words are at least as big as boxing's smallest HUD words (scale 1 with
-    /// an ink edge, 9 pixels high), the pills' as big as the bar's names (scale 2, 14), the answer's chip on its
-    /// plate at least 7; and the pills keep apart.
+    /// Stills #13: the bar's and the cards' words are at least as big as boxing's smallest HUD words (scale 1 with an
+    /// ink edge, 9 pixels high), the pills' as big as the bar's names (scale 2, 14), the answer's and the starter's
+    /// chips on their plates at least 7; and the pills keep apart.
     #[test]
     fn screen_words_are_readable() {
         let plated = ["LV2", "LV3", "LOW", "2", "3", "L"];
@@ -1947,6 +2102,7 @@ pub(super) mod tests {
                 colors: &pic.colors,
                 rings: &pic.rings,
                 kit: Some(&pic.kit),
+                stands: &pic.stands,
             };
             let mut t = 0.0;
             while t < VIDEO {
@@ -1966,10 +2122,13 @@ pub(super) mod tests {
                     log.boxes.iter().filter(|b| plated.contains(&b.info.as_str())).collect();
                 for b in &log.boxes {
                     seen += 1;
-                    let chip = b.info.starts_with("CALLED IT") || b.info.starts_with("NOT TODAY");
+                    let chip = b.info.starts_with("CALLED IT")
+                        || b.info.starts_with("NOT TODAY")
+                        || b.info.ends_with(" START");
                     if plated.contains(&b.info.as_str()) {
+                        // (a spent one is small: it no longer counts)
                         assert!(
-                            b.y1 - b.y0 >= 14,
+                            [7, 14].contains(&(b.y1 - b.y0)),
                             "match {i} at {t:.2}: {b:?} as big as the bar's names"
                         );
                     } else if chip {
