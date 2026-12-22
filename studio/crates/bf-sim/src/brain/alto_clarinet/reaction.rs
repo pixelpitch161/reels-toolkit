@@ -49,9 +49,9 @@ const REACH: f64 = 1.9;
 const FAR: f64 = 3.0;
 /// Damage: a chair that falls on them, the biggest square on them and with its edge; the speed boosts; the most chairs
 /// that count.
-const DMG_CLIP: f64 = 1.4;
-const DMG_CRASH: f64 = 14.0;
-const DMG_EDGE: f64 = 7.0;
+const DMG_CLIP: f64 = 1.8;
+const DMG_CRASH: f64 = 18.0;
+const DMG_EDGE: f64 = 9.0;
 const KNOCK_CLIP: f64 = 0.4;
 const KNOCK_CRASH: f64 = 2.0;
 const CLIPS: usize = 4;

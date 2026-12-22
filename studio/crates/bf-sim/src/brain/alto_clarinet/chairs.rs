@@ -44,9 +44,9 @@ const BEHIND: f64 = 1.7;
 /// How far in front of the seated clarinet the enemy stops.
 const FRONT: f64 = 1.25;
 /// Damage: the drop on the floor, the boot, the chair in the face; and the speed boosts.
-const DMG_WHUMP: f64 = 6.4;
-const DMG_BOOT: f64 = 6.4;
-const DMG_CLANG: f64 = 8.9;
+const DMG_WHUMP: f64 = 8.2;
+const DMG_BOOT: f64 = 8.2;
+const DMG_CLANG: f64 = 11.4;
 const KNOCK_BOOT: f64 = 1.6;
 const KNOCK_CLANG: f64 = 1.7;
 

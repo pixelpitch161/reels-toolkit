@@ -53,6 +53,7 @@ pub(super) static SHEETS: &[&Idiom] = &[
     &BASS_SAX,
     &SUB_CONTRABASS_SAX,
     &CLARINET,
+    &ALTO_CLARINET,
     &BASS_CLARINET,
     &CONTRABASS_CLARINET,
     &OBOE,
@@ -455,6 +456,53 @@ static CLARINET: Idiom = Idiom {
             "special moves only: the register follows the pitch; an asked-for register is CLARION's and RHAPSODY's",
         ),
     ],
+};
+
+static ALTO_CLARINET: Idiom = Idiom {
+    name: "ALTO CLARINET",
+    tune: (46, 70),
+    top: 77,
+    centre: 57,
+    backing: Backing::Held,
+    back: (43, 55),
+    fastest: 0.09,
+    breath: Some(2.0),
+    light: &[
+        on(Way::Slur, Joined),
+        on(Way::Swell, LongBacking),
+        on(Way::Tongue(SoftTongue), Fits::Backing),
+        only(Way::Tongue(Breath), LongBacking),
+        on(Way::Stop, Short),
+        only(Way::Tech(Subtone), Fits::Backing),
+    ],
+    middle: &[
+        on(Way::Scoop(-170.0), Peak),
+        on(Way::Fall(-380.0), PhraseEnd),
+        on(Way::Doit(230.0), PhraseEnd),
+        on(Way::Glide, Joined),
+        on(Way::Vibrato(10.0), LongTune),
+        on(Way::Tongue(BackTongue), Run),
+    ],
+    heavy: &[
+        on(Way::Tech(Growl), LongTune),
+        on(Way::Tech(Flutter), LongTune),
+        on(Way::Scoop(-150.0), PhraseStart),
+        on(Way::Tech(Shake), Peak),
+        on(Way::Bend(-80.0), LongTune),
+        on(Way::Tech(Slap), Short),
+        on(Way::Sforzando, LongBacking),
+    ],
+    heavy_hit: &[Way::Tech(Growl), Way::Scoop(-240.0), Way::Fall(-480.0)],
+    restrike: 0.65,
+    reads: Reads {
+        plain_hits: &["whack"],
+        lights: &["whump"],
+        // it plays its own figures in its specials: the written line rests
+        moves: &[],
+        sounds: &[],
+        beats: &[("ac_music", 7.5), ("ac_row", 8.5), ("ac_giant", 11.5)],
+    },
+    aside: &[SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
 };
 
 static BASS_CLARINET: Idiom = Idiom {

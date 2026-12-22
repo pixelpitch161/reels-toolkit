@@ -29,7 +29,7 @@
 //! y, when it lands), `ac_whack` (seat, x, y, the way it knocks x, y, 1 if it hit, 1 if thrown, when the enemy sits),
 //! `ac_plop` (seat, the enemy's x, y, the way it will leave x, y, where the seat ends up x, y, when it throws them out),
 //! `ac_out` (seat, x, y, way x, y, 1 if it hurt), `ac_shut` (seat, x, y: it shuts on nothing). Hits: `whack`, and by
-//! seat `snap`, `castors`, `footrest`, `sofa`.
+//! seat `plop`, then `snap`, `castors`, `footrest`, `sofa`.
 
 use bf_core::dmath;
 use bf_core::event::Value;
@@ -70,10 +70,12 @@ pub const SWING_R: f64 = 2.15;
 const THROW_R: f64 = 1.2;
 /// How near it wants to be when it swings.
 const CLOSE: f64 = 1.45;
-/// Damage: the WHACK, and being thrown out, by seat (after the first sofa no seat does less than [`DMG_ENCORE`]).
-const DMG_WHACK: f64 = 4.9;
-const DMG_OUT: [f64; 4] = [4.9, 5.6, 6.2, 8.4];
-const DMG_ENCORE: f64 = 7.2;
+/// Damage: the WHACK, landing in the seat, and being thrown out, by seat (after the first sofa no seat does less than
+/// [`DMG_ENCORE`]).
+const DMG_WHACK: f64 = 6.6;
+const DMG_PLOP: f64 = 3.0;
+const DMG_OUT: [f64; 4] = [6.6, 7.4, 8.2, 11.0];
+const DMG_ENCORE: f64 = 9.6;
 /// The speed boost the WHACK gives them, and being thrown out, by seat.
 const KNOCK_WHACK: f64 = 1.7;
 const KNOCK_OUT: [f64; 4] = [1.6, 0.9, 1.1, 1.6];
@@ -88,7 +90,7 @@ const DAZE: f64 = 0.05;
 /// How far from the enemy it circles between its attacks.
 const STALK: f64 = 2.35;
 /// How much of a hit lands on it (its balance: `ballfight pairs --only "ALTO CLARINET" --dmg 0.45 --seeds 12`).
-pub(crate) const FRAIL: f64 = 1.0;
+pub(crate) const FRAIL: f64 = 2.2;
 
 const S2: f64 = std::f64::consts::FRAC_1_SQRT_2;
 /// Across the screen, left to right, on the floor (ring frame), and toward the camera.
@@ -571,6 +573,7 @@ fn plop(f: &mut Fight, k: usize, shot: &mut Shot) -> bool {
         t_in: f.t,
         t_out: shot.t_whack + OUT[shot.seat] * beat,
     };
+    f.damage(k, o, DMG_PLOP, "plop", p, 0);
     grab(f, o);
     shot.ride = Some(ride);
     f.ev(

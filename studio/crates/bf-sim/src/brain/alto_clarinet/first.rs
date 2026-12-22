@@ -37,11 +37,11 @@ const AT: V2 = [0.0, 0.0];
 const DROP: V2 = [D[0] * 1.1, D[1] * 1.1];
 const TOP: V2 = [-D[0] * 0.5, -D[1] * 0.5];
 /// Damage: a leg landing, the chair folding shut, the glass, the floor; the chair alone; and the last knock.
-const DMG_LEG: f64 = 1.5;
-const DMG_FOLD: f64 = 11.0;
-const DMG_GLASS: f64 = 3.0;
-const DMG_THUD: f64 = 6.0;
-const DMG_GIANT: f64 = 14.0;
+const DMG_LEG: f64 = 2.0;
+const DMG_FOLD: f64 = 14.0;
+const DMG_GLASS: f64 = 4.0;
+const DMG_THUD: f64 = 8.0;
+const DMG_GIANT: f64 = 18.0;
 const KNOCK_THUD: f64 = 1.0;
 
 /// A FIRST CHAIR under way.
