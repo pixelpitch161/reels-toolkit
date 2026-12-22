@@ -139,7 +139,8 @@ impl Show {
         let u = part(LOCK, CRASH, b);
         let bounce = 7.0 * arc(part(CRASH, CRASH + 0.22, b));
         // it takes its time, and then it does not
-        -TEETER + (TEETER + 14.0) * ss(0.0, 0.55, u) + (DOWN - 14.0) * part(0.5, 1.0, u).powi(3) - bounce
+        let late = part(0.5, 1.0, u);
+        -TEETER + (TEETER + 14.0) * ss(0.0, 0.55, u) + (DOWN - 14.0) * late * late * late - bounce
     }
 
     /// When chair `i` leaves (beats): the one that fell first is the first to get up.

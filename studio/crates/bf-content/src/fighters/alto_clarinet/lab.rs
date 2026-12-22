@@ -455,8 +455,8 @@ impl Lab {
         if !s.new || s.off.is_some_and(|o| t >= o) {
             return None;
         }
-        // the first one waits until FIGHT! has gone
-        let from = s.t_wind.max(self.t0 + 0.5);
+        // the first one waits until FIGHT! has gone (the count-in shows it for 0.85 s)
+        let from = s.t_wind.max(self.t0 + 0.85);
         let gone = (s.t_whack + 0.5 * s.beat).max(from + 0.7);
         if t < from || t >= gone {
             return None;

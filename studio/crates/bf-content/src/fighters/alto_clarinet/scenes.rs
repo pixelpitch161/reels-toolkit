@@ -44,7 +44,10 @@ pub fn stage(p: &PictureCtx, k: usize, t: f64, out: &mut Stage) {
     let Some((s, gone)) = clock(p, t) else { return };
     let size = |k: f64| k * (1.0 - gone * gone * (2.4 * gone - 1.4)).max(0.0);
     if p.win == k {
-        let drop = |at: f64| (12.0 * (1.0 - part(at - 0.32, at, s).powi(2)), s >= at - 0.32);
+        let drop = |at: f64| {
+            let u = part(at - 0.32, at, s);
+            (12.0 * (1.0 - u * u), s >= at - 0.32)
+        };
         let dust = |out: &mut Stage, at: V3, since: f64, n: u64| {
             if (0.0..0.4).contains(&since) {
                 out.marks.push(Mark::Dust {
@@ -113,7 +116,8 @@ pub fn stage(p: &PictureCtx, k: usize, t: f64, out: &mut Stage) {
     let shut = ss(1.05, 1.25, s);
     let wobble = 9.0 * dmath::sin(s * 17.0) * dmath::exp(-2.2 * (s - 0.3).max(0.0)) * f64::from(u8::from(s < 1.05));
     // it folds, stands there for a moment, and goes over
-    let over = 88.0 * part(1.45, 1.85, s).powi(3) - 6.0 * arc(part(1.85, 2.0, s));
+    let fall = part(1.45, 1.85, s);
+    let over = 88.0 * fall * fall * fall - 6.0 * arc(part(1.85, 2.0, s));
     let turn = Turn::about([1.0, 0.0, 0.0], over)
         .after(Turn::about([0.0, 0.0, 1.0], wobble))
         .after(Turn::about(UP, 18.0));
