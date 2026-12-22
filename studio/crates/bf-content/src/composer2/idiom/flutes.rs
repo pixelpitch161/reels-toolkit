@@ -131,14 +131,14 @@ static PICCOLO: Idiom = Idiom {
 /// The bass flute: slow to speak and never in a hurry, so its lines creep. It scoops in from a semitone below, slurs
 /// and glides, sags off the ends of its phrases, breathes aloud every two bars and lets a late vibrato into its long
 /// notes; it tongues little, and nothing low and fast. Its tune sits in its second octave, where a band lets it be
-/// heard; the bottom one is for the part under somebody else's tune.
+/// heard; in the bottom one it tiptoes along under somebody else's tune, a bass line on soft feet.
 static BASS_FLUTE: Idiom = Idiom {
     name: "BASS FLUTE",
     tune: (60, 76),
     top: 81,
     centre: 67,
-    backing: Backing::Held,
-    back: (50, 62),
+    backing: Backing::BassLine,
+    back: (48, 62),
     fastest: 0.13,
     breath: Some(2.0),
     light: &[
