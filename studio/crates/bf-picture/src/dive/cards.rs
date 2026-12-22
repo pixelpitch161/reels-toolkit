@@ -2407,7 +2407,21 @@ mod tests {
     }
 
     /// The cards of `m` with their flights planned, the fighters and the camera, as the picture makes them.
-    fn planned(m: &Match, request: bool) -> (Cards, Fighters, Vec<CamKey>) {
+    /// (built once for each fixture and shared by the rules below)
+    fn planned(m: &'static Match, request: bool) -> &'static (Cards, Fighters, Vec<CamKey>) {
+        type Plans = Vec<((usize, bool), &'static (Cards, Fighters, Vec<CamKey>))>;
+        static KEPT: std::sync::Mutex<Plans> = std::sync::Mutex::new(Vec::new());
+        let key = (std::ptr::from_ref(m) as usize, request);
+        let mut kept = KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(k) = kept.iter().find(|k| k.0 == key) {
+            return k.1;
+        }
+        let made: &'static _ = Box::leak(Box::new(plan_of(m, request)));
+        kept.push((key, made));
+        made
+    }
+
+    fn plan_of(m: &Match, request: bool) -> (Cards, Fighters, Vec<CamKey>) {
         let mut c = cards(m, request);
         let mut fighters = Fighters::new(m, &Geo::new(m.stage));
         let (from, until) = c.on_stage();
@@ -2429,10 +2443,10 @@ mod tests {
     #[test]
     fn line_up_flights_keep_clear_of_the_words_the_tokens_and_the_pills() {
         let stills = crate::dive::tests::still_matches();
-        let all: Vec<&Match> = matches()
+        let all: Vec<&'static Match> = matches()
             .iter()
             .chain([crate::dive::tests::cracking()])
-            .chain(stills.iter())
+            .chain(stills)
             .collect();
         let paint = Paint {
             colors: &[],
@@ -2483,7 +2497,8 @@ mod tests {
                         let frames = (0..)
                             .map(|k| f64::from(k) / f64::from(fps))
                             .skip_while(|&t| t < from)
-                            .take_while(|&t| t < to);
+                            // (a 30 a second video's frames are every second one of these; its last is looked at below)
+                            .take_while(|&t| t < to && fps == 60);
                         for t in frames {
                             let (a, card_opening) = c.line_up_a(t).unwrap();
                             assert_eq!(card_opening, opening);

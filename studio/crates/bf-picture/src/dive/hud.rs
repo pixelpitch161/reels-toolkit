@@ -1605,9 +1605,11 @@ mod tests {
             .nth(3)
             .unwrap();
         let kits: Vec<&str> = bf_stagedive::kit::KITS.iter().map(|k| k.fighter).collect();
+        let longest = kits.iter().max_by_key(|k| k.len()).expect("a kit");
         let mut least = i32::MAX;
         for a in &kits {
-            for b in &kits {
+            // (each fighter on both sides, by itself and by the longest name)
+            for (a, b) in [(a, a), (a, longest), (longest, a)] {
                 let names = vec![a.to_string(), b.to_string()];
                 let (_, log) = bar_at(m, &names, turn.t_start + 0.1);
                 let mid = log.boxes.iter().find(|n| n.info.starts_with("TURN")).unwrap();

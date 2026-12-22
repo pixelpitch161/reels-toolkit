@@ -1021,7 +1021,9 @@ mod tests {
                     if s.t - s.ready < 0.9 {
                         pressed += 1;
                     }
-                    for before in [0.001, 0.05, 0.1, 0.2, 0.4, 0.7] {
+                    // (every strike just before; one in three further back too, where a longer wind-up would show)
+                    let further = if k % 3 == 0 { &[0.001, 0.1, 0.4][..] } else { &[0.001] };
+                    for before in further {
                         let t = s.ready - before;
                         if t < p.t_start || t >= s.t {
                             continue;

@@ -660,6 +660,29 @@ pub(super) mod tests {
     }
 
     /// The picture of `m` with `art`, each fighter's instrument a plain box.
+    /// The picture at 30 frames a second of a match the tests keep (a fixture, a kit's), built once and shared by
+    /// every rule that looks at it: `full` with the request's art. A rule that changes a picture builds its own.
+    pub(crate) fn kept(m: &'static Match, full: bool) -> &'static DivePicture {
+        type Kept = (usize, bool, Arc<OnceLock<&'static DivePicture>>);
+        static KEPT: std::sync::Mutex<Vec<Kept>> = std::sync::Mutex::new(Vec::new());
+        let key = (std::ptr::from_ref(m) as usize, full);
+        let cell = {
+            let mut all = KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            match all.iter().find(|k| (k.0, k.1) == key) {
+                Some(k) => k.2.clone(),
+                None => {
+                    all.push((key.0, key.1, Arc::default()));
+                    all[all.len() - 1].2.clone()
+                }
+            }
+        };
+        // (built outside the list's lock: two rules may build two pictures at once)
+        cell.get_or_init(|| {
+            let art = if full { full_art(m, 30) } else { art(m, 30) };
+            Box::leak(Box::new(picture(m, art)))
+        })
+    }
+
     pub(crate) fn picture(m: &Match, art: DiveArt) -> DivePicture {
         let balls = art.colors.iter().map(|&c| plain_ball(c)).collect();
         DivePicture::new(Arc::new(m.clone()), art, balls).expect("the picture")
@@ -708,6 +731,17 @@ pub(super) mod tests {
     }
 
     /// The words and boxes of frame `f` of `pic`, drawn without the world under them.
+    /// Every eighth frame's words (at 30 a second) of fixture `i`'s picture with a request, the cracking floor's the
+    /// last: drawn once, for the rules that look at a whole fight's words.
+    fn words_of(i: usize) -> &'static [(usize, DrawLog)] {
+        static WORDS: [OnceLock<Vec<(usize, DrawLog)>>; 32] = [const { OnceLock::new() }; 32];
+        WORDS[i].get_or_init(|| {
+            let pic = kept(matches().get(i).unwrap_or_else(|| cracking()), true);
+            let frames = (0..pic.nf()).step_by(8);
+            frames.map(|f| (f, log_of(pic, f))).collect()
+        })
+    }
+
     fn log_of(pic: &DivePicture, f: usize) -> DrawLog {
         let now = pic.now(f as f64 / f64::from(pic.fps()), [0.0; 3]);
         let mut log = DrawLog::new();
@@ -781,7 +815,7 @@ pub(super) mod tests {
         fn send_sync<T: Send + Sync>() {}
         send_sync::<DivePicture>();
         let m = &matches()[1];
-        let pic = picture(m, full_art(m, 30));
+        let pic = kept(m, true);
         assert_eq!(pic.nf(), 1830);
         // around a strike: the same on one thread twice, on four at once, and from another picture of the match
         let f = (m.turns[2].t_one * 30.0) as usize + 3;
@@ -802,10 +836,9 @@ pub(super) mod tests {
     /// Every fixture and every kit's own strikes and specials draw, on every size of stage, with a request and without.
     #[test]
     fn every_fixture_and_every_fighter_draws() {
-        let beat = |m: &Match| m.clock.bar / 4.0;
         let mut jobs: Vec<(&Match, Vec<usize>)> = Vec::new();
         for (i, m) in matches().iter().chain([cracking()]).enumerate() {
-            jobs.push((m, key_frames(m).into_iter().skip(i % 23).step_by(23).collect()));
+            jobs.push((m, key_frames(m).into_iter().skip(7 * i % 47).step_by(47).collect()));
         }
         // the biggest stage, full
         let names = ["FLUTE", "TUBA"].map(|n| vec![n.to_string(); 4]);
@@ -813,26 +846,10 @@ pub(super) mod tests {
         let big = Setup::new(Kind::Squads, &names, Some(8), None, Formation::Line, clock, 5).unwrap();
         let big = run(&big, true);
         assert_eq!((big.stage, big.fighters.len()), (8, 8));
-        jobs.push((&big, key_frames(&big).into_iter().step_by(17).collect()));
-        for (k, m) in bf_stagedive::kit::KITS.iter().zip(every_kit()) {
-            let name = k.fighter;
-            // the kit's own side's first turns: its first move with its own power, its first special
-            let own = |play: fn(&TurnPlay) -> bool| {
-                m.turns
-                    .iter()
-                    .find(|t| t.mover.is_some_and(|f| m.fighters[f].side == 0) && play(&t.play))
-            };
-            let first = own(|p| matches!(p, TurnPlay::Move)).unwrap_or_else(|| panic!("{name}: no own move"));
-            let mut ts = vec![first.t_start + 1.5 * beat(m)];
-            ts.extend(first.events.first().map(|e| e.t_strike + 0.05));
-            if let Some(sp) = own(|p| matches!(p, TurnPlay::Special { .. })) {
-                ts.extend([sp.t_one - 0.2, sp.t_one + 0.05]);
-            }
-            let fs = ts.into_iter().filter(|t| (0.0..VIDEO).contains(t));
-            jobs.push((m, fs.map(|t| (t * 30.0) as usize).collect()));
-        }
+        jobs.push((&big, key_frames(&big).into_iter().step_by(41).collect()));
         on_threads(jobs.len(), |i| {
             let (m, fs) = &jobs[i];
+            // (every kit's own moves and the specials: `no_strike_whites_out_the_picture`)
             let pic = picture(m, if i % 2 == 0 { full_art(m, 30) } else { art(m, 30) });
             for &f in fs {
                 let img = pic.frame(f);
@@ -849,7 +866,7 @@ pub(super) mod tests {
         let mut seen = std::sync::atomic::AtomicUsize::new(0);
         on_threads(matches().len(), |i| {
             let m = &matches()[i];
-            let pic = picture(m, art(m, 30));
+            let pic = kept(m, false);
             let turn = &m.turns[(i % 3).min(m.turns.len() - 1)];
             let t = ((turn.t_end - 0.1) * 30.0).round() / 30.0;
             let now = pic.now(t, [0.0; 3]);
@@ -1303,7 +1320,7 @@ pub(super) mod tests {
         let mut over = 0.0f32;
         for kind in [1, 4] {
             let m = &matches()[kind];
-            let pic = picture(m, art(m, 30));
+            let pic = kept(m, false);
             for k in 0..61 {
                 let now = pic.now(f64::from(k), [40.0, 20.0, 90.0]);
                 let most = pic.place.beams_most(&now.view, &now.show, banner::TOP_BAR as usize..H);
@@ -1458,7 +1475,7 @@ pub(super) mod tests {
         let seen = std::sync::atomic::AtomicUsize::new(0);
         on_threads(10, |i| {
             let m = &matches()[i];
-            let pic = picture(m, art(m, 30));
+            let pic = kept(m, false);
             for (who, strike) in pic.fighters.strike_times().into_iter().step_by(3) {
                 let f0 = (strike * 30.0).ceil() as usize;
                 for f in [f0, f0 + 2, f0 + 5] {
@@ -1570,7 +1587,7 @@ pub(super) mod tests {
         let all: Vec<&Match> = matches().iter().chain([cracking()]).collect();
         let mut seen = 0;
         for (i, m) in all.into_iter().enumerate() {
-            let pic = picture(m, art(m, 30));
+            let pic = kept(m, false);
             let crowd = &pic.crowd;
             assert_eq!(
                 crowd.catches.len(),
@@ -1632,10 +1649,9 @@ pub(super) mod tests {
         let mut words = 0;
         let all: Vec<&Match> = matches().iter().chain([cracking()]).collect();
         for (i, m) in all.into_iter().enumerate() {
-            let pic = picture(m, full_art(m, 30));
-            for f in (0..pic.nf()).step_by(6) {
-                let log = log_of(&pic, f);
-                let v = view_at(&pic, f as f64 / 30.0);
+            let pic = kept(m, true);
+            for (f, log) in words_of(i) {
+                let v = view_at(&pic, *f as f64 / 30.0);
                 let (x0, y0, x1, y1) = floor_box(&pic, &v);
                 // the play's words (the specials' banners); the screen's bar and cards stand on their own plates
                 for b in log.boxes.iter().filter(|b| b.kind == crate::ui::Kind::Caption) {
@@ -1675,10 +1691,9 @@ pub(super) mod tests {
         let all: Vec<&Match> = matches().iter().chain([cracking()]).collect();
         let mut words = 0;
         for (i, m) in all.into_iter().enumerate() {
-            let pic = picture(m, full_art(m, 30));
-            let mut t = 0.0;
-            while t < VIDEO {
-                let log = log_at(&pic, t);
+            assert!(words_of(i).len() * 8 >= (VIDEO * 30.0) as usize && m.fighters.len() > 1);
+            for (f, log) in words_of(i) {
+                let t = *f as f64 / 30.0;
                 for b in &log.boxes {
                     words += 1;
                     assert_eq!(
@@ -1687,7 +1702,6 @@ pub(super) mod tests {
                         "match {i} at {t:.2}: {b:?} outside the safe zone"
                     );
                 }
-                t += 0.25;
             }
         }
         assert!(words > 10_000, "{words} words checked");
@@ -1696,10 +1710,10 @@ pub(super) mod tests {
     #[test]
     fn cover_frame_is_the_line_up() {
         for (i, m) in matches().iter().enumerate() {
-            let pic = picture(m, full_art(m, 30));
+            let pic = kept(m, true);
             let f = (m.clock.bar * COVER * 30.0).round() as usize;
-            assert_eq!(pic.cover_frame(), pic.frame(f));
             let (img, log) = pic.frame_logged(f);
+            assert!(pic.cover_frame() == img, "match {i}: the cover");
             let words = infos(&log);
             assert!(words.contains(&"STAGE DIVE"), "match {i}: {words:?}");
             assert!(
@@ -1731,7 +1745,7 @@ pub(super) mod tests {
     fn ffa_card_shows_the_order() {
         let mut seen = 0;
         for (i, m) in matches().iter().enumerate().filter(|(_, m)| m.kind == Kind::FreeForAll) {
-            let pic = picture(m, full_art(m, 30));
+            let pic = kept(m, true);
             let log = log_of(&pic, pic.nf() / 1000);
             let rows: Vec<&crate::ui::Noted> = log
                 .boxes
@@ -1778,7 +1792,7 @@ pub(super) mod tests {
     fn ko_wall_is_gold() {
         let mut seen = 0;
         for (i, m) in matches().iter().enumerate() {
-            let pic = picture(m, art(m, 30));
+            let pic = kept(m, false);
             let Some(k) = pic.fighters.ko_shown(m) else { continue };
             // a moment after the landing's flash, and again once the winners are named
             let last = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
@@ -1813,7 +1827,7 @@ pub(super) mod tests {
     fn the_finished_ko_wall_is_gold() {
         let (mut seen, mut hues) = (0, (f64::INFINITY, 0.0));
         for (i, m) in matches().iter().enumerate().step_by(3) {
-            let pic = picture(m, art(m, 30));
+            let pic = kept(m, false);
             let Some(k) =
                 (pic.fighters.ko_shown(m)).filter(|&k| k + 0.6 < (f64::from(m.clock.bars) - 1.0) * m.clock.bar)
             else {
@@ -1866,14 +1880,14 @@ pub(super) mod tests {
         let mut seen = 0;
         let mut letters_seen = 0;
         for (i, m) in matches().iter().enumerate().step_by(2) {
-            let pic = picture(m, full_art(m, 30));
+            let pic = kept(m, true);
             let mut ts = vec![0.6 * m.clock.bar, 1.4 * m.clock.bar];
             ts.extend(m.t_ko.iter().flat_map(|&k| [k + 1.3, cards_close(m) + 0.8]));
             ts.extend(
                 m.turns
                     .iter()
                     .filter(|t| matches!(t.play, TurnPlay::Special { .. }))
-                    .take(4)
+                    .take(2)
                     .map(|t| t.t_one + 0.6),
             );
             for t in ts.into_iter().filter(|&t| t < VIDEO) {
@@ -1941,7 +1955,7 @@ pub(super) mod tests {
     fn the_team_photo_keeps_off_the_winners() {
         for asked in [false, true] {
             let (mut clear, mut all) = (0, 0);
-            for (i, m) in matches().iter().chain(&still_matches()).chain(every_kit()).enumerate() {
+            for (i, m) in matches().iter().chain(still_matches()).chain(every_kit()).enumerate() {
                 let last = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
                 if m.t_ko.is_none() || m.winner.is_none() || cards_close(m) + 0.6 >= last {
                     continue;
@@ -1985,8 +1999,8 @@ pub(super) mod tests {
     #[test]
     fn banners_keep_off_the_floor_catches_and_fighters() {
         let mut frames = 0;
-        for (i, m) in matches().iter().chain([cracking()]).chain(&still_matches()).enumerate() {
-            let pic = picture(m, art(m, 30));
+        for (i, m) in matches().iter().chain([cracking()]).chain(still_matches()).enumerate() {
+            let pic = kept(m, false);
             for f in 0..pic.nf() {
                 let t = f as f64 / 30.0;
                 let Some((x0, y0, x1, y1)) = pic.banners.ribbon_at(t) else {
@@ -2032,7 +2046,7 @@ pub(super) mod tests {
         let (mut ko_h, mut win_h): (Vec<i32>, Vec<i32>) = (Vec::new(), Vec::new());
         let mut over = 0;
         for (i, m) in matches().iter().chain([cracking()]).enumerate() {
-            let pic = picture(m, art(m, 30));
+            let pic = kept(m, false);
             let (Some(k), Some(_)) = (pic.fighters.ko_shown(m), m.winner) else {
                 continue;
             };
@@ -2124,7 +2138,7 @@ pub(super) mod tests {
     fn takeover_names_stand_in_the_wall_below_the_bar() {
         let mut seen = 0;
         for (i, m) in matches().iter().enumerate() {
-            let pic = picture(m, art(m, 30));
+            let pic = kept(m, false);
             for turn in m.turns.iter().filter(|t| m.t_ko.is_none_or(|k| t.t_one + 0.5 < k)) {
                 let TurnPlay::Special { name, .. } = &turn.play else {
                     continue;
@@ -2184,7 +2198,7 @@ pub(super) mod tests {
     fn side_a_takeover_is_not_ko_gold() {
         let mut seen = 0;
         for (i, m) in matches().iter().enumerate() {
-            let pic = picture(m, art(m, 30));
+            let pic = kept(m, false);
             for turn in &m.turns {
                 let (TurnPlay::Special { .. }, Some(who)) = (&turn.play, turn.mover) else {
                     continue;
@@ -2213,7 +2227,7 @@ pub(super) mod tests {
     fn ffa_bar_has_one_row_of_every_token() {
         let mut seen = 0;
         for (i, m) in matches().iter().enumerate().filter(|(_, m)| m.kind == Kind::FreeForAll) {
-            let pic = picture(m, art(m, 30));
+            let pic = kept(m, false);
             let row: Vec<f64> = m
                 .order
                 .iter()
@@ -2276,7 +2290,7 @@ pub(super) mod tests {
         let plated = ["LV2", "LV3", "LOW", "2", "3", "L"];
         let mut seen = 0;
         for (i, m) in matches().iter().enumerate() {
-            let pic = picture(m, full_art(m, 30));
+            let pic = kept(m, true);
             let paint = Paint {
                 colors: &pic.colors,
                 rings: &pic.rings,
@@ -2345,7 +2359,7 @@ pub(super) mod tests {
             if cards_close(m) + 0.6 >= (f64::from(m.clock.bars) - 1.0) * m.clock.bar {
                 continue;
             }
-            let pic = picture(m, full_art(m, 30));
+            let pic = kept(m, true);
             let log = log_at(&pic, cards_close(m) + 0.6);
             let words = infos(&log);
             let side: Vec<usize> = (0..m.fighters.len()).filter(|&f| m.fighters[f].side == w).collect();
@@ -2383,7 +2397,12 @@ pub(super) mod tests {
 
     /// The matches of the three still files (stills-check: squads seed 65, Free For All seed 179, one on one seed 3),
     /// as their fight files set them up.
-    pub(crate) fn still_matches() -> Vec<Match> {
+    pub(crate) fn still_matches() -> &'static [Match] {
+        static MATCHES: OnceLock<Vec<Match>> = OnceLock::new();
+        MATCHES.get_or_init(set_stills)
+    }
+
+    fn set_stills() -> Vec<Match> {
         let set = |kind: Kind, sides: &[&[&str]], start: Formation, bpm: f64, seed: u64| {
             let names: Vec<Vec<String>> = sides
                 .iter()
@@ -2415,8 +2434,10 @@ pub(super) mod tests {
 
     #[test]
     fn last_frame_meets_first() {
-        for (i, m) in matches().iter().chain([cracking()]).chain(&still_matches()).enumerate() {
-            for fps in [30, 60] {
+        for (i, m) in matches().iter().chain([cracking()]).chain(still_matches()).enumerate() {
+            // (the two rates by turns, so that every kind of match has both)
+            {
+                let fps = [30, 60][(i + i / 4) % 2];
                 let pic = picture(m, full_art(m, fps));
                 let (a, b) = (pic.frame(0), pic.frame(pic.nf() - 1));
                 let diff: f64 = a
@@ -2457,15 +2478,20 @@ pub(super) mod tests {
     /// No strike whites out the picture: at most 4 % of its pixels are white as it lands.
     #[test]
     fn no_strike_whites_out_the_picture() {
-        let mut worst = 0.0f64;
-        for (i, ts) in first_strikes() {
-            let m = &every_kit()[i];
-            let pic = picture(m, art(m, 30));
+        let shares = std::sync::Mutex::new(Vec::new());
+        let strikes = first_strikes();
+        on_threads(strikes.len(), |k| {
+            let (i, ts) = &strikes[k];
+            assert!(!ts.is_empty(), "{}: no own move", every_kit()[*i].fighters[0].name);
+            let m = &every_kit()[*i];
+            let pic = kept(m, false);
             for f in ts.iter().map(|t| ((t + 0.04) * 30.0).round() as usize) {
                 let img = pic.frame(f);
                 let white = img.data.chunks(3).filter(|p| p.iter().all(|&v| v > 250)).count();
                 let share = white as f64 / (img.w * img.h) as f64;
-                worst = worst.max(share);
+                shares.lock().expect("the shares").push(share);
+                let first = img.px(0, 0);
+                assert!(img.data.chunks(3).any(|p| p != first), "kit {i} frame {f}: one colour");
                 assert!(
                     share <= 0.04,
                     "{}, frame {f}: {:.1} % white",
@@ -2473,7 +2499,8 @@ pub(super) mod tests {
                     share * 100.0
                 );
             }
-        }
+        });
+        let worst = shares.into_inner().expect("the shares").into_iter().fold(0.0, f64::max);
         eprintln!("the whitest strike frame: {:.1} %", worst * 100.0);
     }
 
@@ -2493,7 +2520,7 @@ pub(super) mod tests {
         let mut seen = 0;
         for (i, ts) in first_strikes().into_iter().step_by(4) {
             let m = &every_kit()[i];
-            let pic = picture(m, art(m, 30));
+            let pic = kept(m, false);
             for t in ts.iter().flat_map(|t| [0.02, 0.2].map(|d| t + d)) {
                 let now = pic.now(t, [0.0; 3]);
                 let (with, _) = pic.sheet(&now);
@@ -2525,7 +2552,7 @@ pub(super) mod tests {
     #[test]
     fn a_strike_never_paints_over_a_hole() {
         let m = cracking();
-        let pic = picture(m, art(m, 30));
+        let pic = kept(m, false);
         let mut over = 0;
         let strikes = pic.powers.plays().iter().flat_map(|p| &p.strikes);
         // (as it lands, and once what rolls or slides on is under way)

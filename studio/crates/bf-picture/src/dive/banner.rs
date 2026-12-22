@@ -703,7 +703,9 @@ mod tests {
                 let (_, wd, hgt) = sized(&e.name, e.low);
                 assert!(hgt <= RIBBON_MOST, "match {i} {}: a ribbon {hgt} high", e.name);
                 let ribbon = ribbon_box(!e.right, wd, TOP_BAR, hgt);
-                for fps in [30.0, 60.0] {
+                // (a 30 a second video's frames are every second one of a 60's: the kits' matches at 30 alone)
+                {
+                    let fps = if i <= matches().len() { 60.0 } else { 30.0 };
                     let mut ys = Vec::new();
                     let mut f = (s.t_in * fps).ceil() as i64;
                     while (f as f64) / fps < s.t_out {
@@ -822,7 +824,9 @@ mod tests {
                 cut.push(e.name.clone());
                 let (mask, _, hgt) = sized(&e.name, e.low);
                 let whole = words_box(&mask, !e.right, TOP_BAR, hgt);
-                for fps in [60.0, 30.0] {
+                // (a 30 a second video's frames are every second one of these)
+                {
+                    let fps = 60.0;
                     let mut f = ((s.t_in + 0.14) * fps).ceil() as i64;
                     while (f as f64) / fps < ko + 1.0 {
                         let t = f as f64 / fps;

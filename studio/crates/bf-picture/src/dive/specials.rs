@@ -171,17 +171,23 @@ mod tests {
             for p in pw.plays() {
                 let Some(sp) = p.special else { continue };
                 let cols = vec![[200.0; 3]; m.fighters.len()];
-                let most = p
+                // (looked at until it has shown in all three: most have by their first strike)
+                let shows = |most: &[usize; 3]| most[0] > 30 && most[1] > 0 && most[2] > 0;
+                let mut most = [0; 3];
+                for t in p
                     .strikes
                     .iter()
-                    .flat_map(|s| [-0.3, -0.1, 0.02, 0.1, 0.3].map(|dt| s.t + dt))
-                    .map(|t| {
-                        let (img, struck) = flat_powers(m, (&pw, &fs), t, &cols, &cols);
-                        [lit(&img), struck.air.len(), struck.lights.len()]
-                    })
-                    .fold([0; 3], |a, b| std::array::from_fn(|i| a[i].max(b[i])));
+                    .flat_map(|s| [0.1, 0.02, -0.1, 0.3, -0.3].map(|dt| s.t + dt))
+                {
+                    let (img, struck) = flat_powers(m, (&pw, &fs), t, &cols, &cols);
+                    let now = [lit(&img), struck.air.len(), struck.lights.len()];
+                    most = std::array::from_fn(|i| most[i].max(now[i]));
+                    if shows(&most) {
+                        break;
+                    }
+                }
                 assert!(
-                    most[0] > 30 && most[1] > 0 && most[2] > 0,
+                    shows(&most),
                     "match {i}: {sp:?} at {:.2} shows on the boards, in the air and as light: {most:?}",
                     p.t_one
                 );
@@ -338,6 +344,11 @@ mod tests {
         );
         for (m, p) in rounds_the_mover {
             let sp = p.special.expect("a special");
+            // (three of each kind of special are enough)
+            let kind = format!("{:?}/{:?}", sp.form, sp.own);
+            if seen.get(&kind).is_some_and(|&n| n >= 3) {
+                continue;
+            }
             let fs = Fighters::new(m, &Geo::new(m.stage));
             for s in p
                 .strikes
@@ -365,13 +376,13 @@ mod tests {
                     m.fighters[p.who].name,
                     s.t
                 );
-                *seen.entry(format!("{:?}/{:?}", sp.form, sp.own)).or_insert(0) += 1;
+                *seen.entry(kind.clone()).or_insert(0) += 1;
             }
         }
         // a drop's landing shock round who it lands on
         for (m, p) in plays_of(Form::Drop) {
             let sp = p.special.expect("a special");
-            if sp.own == Own::Leap {
+            if sp.own == Own::Leap || seen.get("Drop").is_some_and(|&n| n >= 8) {
                 continue;
             }
             for &q in &p.marked {

@@ -1065,7 +1065,7 @@ pub(super) fn catch_inner(geo: &Geo) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::super::geo::on_screen;
-    use super::super::tests::{art, cracking, every_kit, matches, picture};
+    use super::super::tests::{art, cracking, every_kit, kept, matches, picture};
     use super::*;
     use bf_stagedive::time::VIDEO;
 
@@ -1193,8 +1193,8 @@ mod tests {
     }
 
     /// Up to three times a second, over a whole match: the picture's moment and the crowd in it.
-    fn each_moment(m: &Match, mut look: impl FnMut(&super::super::DivePicture, &Now, &Audience<'_>)) {
-        let pic = picture(m, art(m, 30));
+    fn each_moment(m: &'static Match, mut look: impl FnMut(&super::super::DivePicture, &Now, &Audience<'_>)) {
+        let pic = kept(m, false);
         for f in (0..(VIDEO * 30.0) as usize).step_by(10) {
             let now = pic.now(f as f64 / 30.0, [40.0; 3]);
             let show = pic
@@ -1210,7 +1210,7 @@ mod tests {
     fn the_hands_are_where_a_dive_lands() {
         let mut seen = 0;
         for (i, m) in matches().iter().enumerate() {
-            let pic = picture(m, art(m, 30));
+            let pic = kept(m, false);
             for c in pic.crowd.catches.iter().filter(|c| !c.hole) {
                 let (x, y, _) = pic.geo.whole();
                 let mut now = pic.now(c.t, [40.0; 3]);
