@@ -95,8 +95,8 @@ impl Kit {
     /// and radii) are moved out by the ratio, so the cone still covers the floor and the lights fall off the same
     /// way.
     pub fn rig(&self, sides: [[u8; 3]; 2], t: f64) -> Rig {
-        let (w, d) = self.floor.size();
-        let s = self.floor.scale();
+        let (w, d) = self.floor().size();
+        let s = self.floor().scale();
         let half_diag = bf_core::dmath::hypot(w * s / 2.0, d * s / 2.0);
         let m = (half_diag / (scene::AP * scene::S2)).max(1.0);
         let rk = 1.0 + 0.25 * self.grid.beat_pulse(t, 0.2, 0.12);

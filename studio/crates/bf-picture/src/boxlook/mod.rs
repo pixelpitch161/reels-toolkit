@@ -100,6 +100,9 @@
 //! ([`text::panel_clear`]). They take rectangles, points and colours; none is a layout. The kit has no HP bars of its
 //! own, no numbers on the balls, no VS card and no count-in: each game designs its HUD for its own view.
 //!
+//! [`Kit::ball_on`] draws a fighter's glass ball on the finished bytes at any screen point and radius (a HUD token, a
+//! card's fighter), shaded by the same code as the balls in the world.
+//!
 //! # The hooks
 //!
 //! Each of [`Hooks`]' methods is called at the point of the frame where Boxing calls the hook it mirrors:
@@ -120,7 +123,8 @@
 //! # What the kit leaves to the game
 //!
 //! The rules, the fight and its timing; the camera plan ([`Kit::view`] and [`Kit::ortho_view`] take a floor point
-//! and a zoom each frame; [`Kit::zoom_to_fit`] helps); the place (the game builds its arena out of [`Surface`]s,
+//! and a zoom each frame; [`Kit::zoom_to_fit`] helps, and an [`Eye`] gives the same views before the game has any ball
+//! art); the place (the game builds its arena out of [`Surface`]s,
 //! [`Solid`]s, [`Person`]s and its hooks: the kit has no venue, ring, ropes or posts); where each ball is and how it
 //! moves (sink, squash, roll, glow, tint); when a ball shatters ([`Shatter`]) and what happens after (no reassembly,
 //! no glide home); which effects to file on a [`Shot`] and when; the attack lights' and bursts' clocks; the lens's
@@ -183,9 +187,9 @@ mod tests;
 use bf_core::grid::Grid;
 
 pub use self::crowd::{CrowdNow, MAX_ROW_PLACES, Person, crowd_rows, side_tone};
-pub use self::floor::{Floor, FloorSpec, View};
+pub use self::floor::{Eye, Floor, FloorSpec, View};
 pub use self::fx::{Shard, Shatter};
-pub use self::glass::{Ball, BallArt};
+pub use self::glass::{Ball, BallArt, BallOn};
 pub use self::post::PostNow;
 pub use self::rig::{Rig, Spot};
 pub use self::solid::{Solid, fill_poly};
@@ -308,10 +312,10 @@ impl std::error::Error for KitError {}
 
 /// Everything worked out once: the floor's mapping, the music's grid, the ball art, the options and the sprite cache.
 pub struct Kit {
-    floor: Floor,
+    /// The floor's mapping and the options: the camera's half of the kit.
+    eye: Eye,
     grid: Grid,
     balls: Vec<BallArt>,
-    opts: KitOptions,
     /// The balls' instrument sprites drawn so far (a `BTreeMap` behind a lock: a sprite is a pure function of its
     /// key, so the frames are the same whichever thread draws it first).
     sprites: SpriteCache,
@@ -323,19 +327,7 @@ impl Kit {
     /// The kit for one video. `grid` is the music's (`bf_core::grid::Grid::new(bpm).at_fps(fps)`): the side lights
     /// pulse on its beat. `balls`: one to [`MAX_BALLS`] arts, each with a model that has faces.
     pub fn new(floor: FloorSpec, grid: Grid, balls: Vec<BallArt>, opts: KitOptions) -> Result<Kit, KitError> {
-        let ok = |v: f64| v.is_finite() && v > 0.0;
-        if !ok(floor.size.0) || !ok(floor.size.1) {
-            return Err(KitError::Floor(format!(
-                "size {:?} is not two numbers above 0",
-                floor.size
-            )));
-        }
-        if !ok(floor.ball_r) {
-            return Err(KitError::Floor(format!(
-                "ball radius {} is not a number above 0",
-                floor.ball_r
-            )));
-        }
+        let eye = Eye::new(floor, opts)?;
         if balls.is_empty() || balls.len() > MAX_BALLS {
             return Err(KitError::Balls(balls.len()));
         }
@@ -343,10 +335,9 @@ impl Kit {
             return Err(KitError::Mesh(i));
         }
         Ok(Kit {
-            floor: Floor::new(&floor),
+            eye,
             grid,
             balls,
-            opts,
             sprites: SpriteCache::new(),
             doubled: SpriteCache::new(),
         })
@@ -354,12 +345,17 @@ impl Kit {
 
     /// The floor's mapping.
     pub fn floor(&self) -> &Floor {
-        &self.floor
+        self.eye.floor()
+    }
+
+    /// The kit's camera on its own (what [`Kit::view`] and [`Kit::zoom_to_fit`] ask).
+    pub fn eye(&self) -> &Eye {
+        &self.eye
     }
 
     /// The options the kit was made with.
     pub fn options(&self) -> &KitOptions {
-        &self.opts
+        &self.eye.opts
     }
 
     /// How many instrument sprites the kit holds so far (each drawn once and kept for the video: one per art,
@@ -386,7 +382,7 @@ impl Kit {
             rig.points.extend(fl.at(tc));
         }
         let l: Lights = rig.lights(view);
-        let mut fr = Frame::new(self.opts.bg);
+        let mut fr = Frame::new(self.eye.opts.bg);
         // ---------------- backdrop, surfaces (per pixel)
         let (mut arr, mut depth) = (fr.array(), fr.depth());
         hooks.backdrop(&mut arr, &mut depth, view);
@@ -396,7 +392,7 @@ impl Kit {
             .iter()
             .map(|s| {
                 (0..s.faces.len())
-                    .map(|i| solid::world_face(&self.floor, s, i))
+                    .map(|i| solid::world_face(self.floor(), s, i))
                     .collect()
             })
             .collect();
@@ -417,7 +413,7 @@ impl Kit {
             .iter()
             .filter(|b| b.art < self.balls.len() && b.visible && b.scale >= 0.05)
             .map(|b| surface::BallShade {
-                c: self.floor.to_world(b.at.0, b.at.1, b.at.2),
+                c: self.floor().to_world(b.at.0, b.at.1, b.at.2),
                 r: R_BALL * b.scale,
                 spot: b.shadow && b.scale >= 0.3,
                 contact: b.contact,
@@ -433,7 +429,7 @@ impl Kit {
             shot.surfaces,
             &casters,
             &shades,
-            self.opts.contact_fade,
+            self.eye.opts.contact_fade,
             hooks,
             &mut arr,
             &mut depth,

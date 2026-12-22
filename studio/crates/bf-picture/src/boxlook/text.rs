@@ -45,7 +45,7 @@ const SHADOW: [u8; 3] = [6, 8, 18];
 const LIT_LINE: [u8; 3] = [40, 50, 84];
 
 /// A number held to 0..1; not a number is 0.
-fn unit(v: f64) -> f64 {
+pub(super) fn unit(v: f64) -> f64 {
     if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) }
 }
 
