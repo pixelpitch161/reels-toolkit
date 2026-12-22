@@ -10,7 +10,7 @@
 
 use bf_core::dmath;
 
-use super::{INK, PAPER};
+use super::INK;
 use crate::bold::pale;
 use crate::bold::px;
 use crate::camera::V3;
@@ -18,11 +18,11 @@ use crate::img::{Img, Rgb8};
 
 /// The page's ink as a drawing colour.
 pub(crate) const INK_COL: V3 = col(INK);
-/// The paper as a drawing colour.
-pub(crate) const PAPER_COL: V3 = col(PAPER);
 
-/// Ice: a frozen ball's outline and the shards a freeze throws off.
+/// Ice's light: a frozen ball's rim and a freeze's burst.
 pub(crate) const ICE: V3 = [196.0, 232.0, 248.0];
+/// A crystal of ice ([`crystal`]): its half turned to the light, its half turned from it, and its dark edge.
+pub(crate) const CRYSTAL: [V3; 3] = [[250.0, 254.0, 255.0], [160.0, 200.0, 240.0], [44.0, 60.0, 96.0]];
 /// White-hot: the middle of a light (look spike 2's cores).
 pub(crate) const WHITE_HOT: V3 = [255.0, 250.0, 235.0];
 
@@ -748,7 +748,7 @@ impl Pose {
 
 /// Draws the glyph `g` on `img` as `pose` says, in `col` with an ink edge a pixel wide, at strength `a`: every part's
 /// edge in ink first, then every part in its paint, so the parts join cleanly.
-pub(crate) fn draw_glyph(img: &mut Rgb8, g: Glyph, pose: Pose, col: V3, a: f64) {
+pub(crate) fn draw_glyph<S: px::Surface + ?Sized>(img: &mut S, g: Glyph, pose: Pose, col: V3, a: f64) {
     let Pose { c, size, turn, flip } = pose;
     if !(size > 0.0 && size.is_finite() && c.0.is_finite() && c.1.is_finite() && turn.is_finite()) || a <= 0.0 {
         return;
@@ -811,35 +811,17 @@ pub(crate) fn draw_glyph(img: &mut Rgb8, g: Glyph, pose: Pose, col: V3, a: f64) 
 }
 
 /// The ink a pixel round the polygon `pts`: the polygon in ink, and its outline two pixels wide.
-fn ink_edge(img: &mut Rgb8, pts: &[(f64, f64)], a: f64) {
+fn ink_edge<S: px::Surface + ?Sized>(img: &mut S, pts: &[(f64, f64)], a: f64) {
     px::poly(img, pts, INK_COL, a);
     let mut ring = pts.to_vec();
     ring.extend(pts.first());
     px::polyline(img, &ring, 2.4, INK_COL, a);
 }
 
-/// A filled polygon in `col` with an ink edge a pixel wide.
-pub(crate) fn ink_poly(img: &mut Rgb8, pts: &[(f64, f64)], col: V3, a: f64) {
-    ink_edge(img, pts, a);
-    px::poly(img, pts, col, a);
-}
-
-/// A disc of radius `r` (screen pixels) round `c` in `col`, with an ink edge a pixel wide.
-pub(crate) fn ink_disc(img: &mut Rgb8, c: (f64, f64), r: f64, col: V3, a: f64) {
-    px::disc(img, c, r + 1.0, INK_COL, a);
-    px::disc(img, c, r, col, a);
-}
-
 /// A ring of radius `r` and width `w` (screen pixels) round `c` in `col`, with an ink edge a pixel wide on both sides.
 pub(crate) fn ink_ring(img: &mut Rgb8, c: (f64, f64), r: f64, w: f64, col: V3, a: f64) {
     px::ring(img, c, r, w + 2.0, INK_COL, a);
     px::ring(img, c, r, w, col, a);
-}
-
-/// A line `w` pixels wide in `col`, with an ink edge a pixel wide.
-pub(crate) fn ink_line(img: &mut Rgb8, p: (f64, f64), q: (f64, f64), w: f64, col: V3, a: f64) {
-    px::line(img, p, q, w + 2.0, INK_COL, a);
-    px::line(img, p, q, w, col, a);
 }
 
 /// An arc of radius `r` and width `w` from the angle `a0` to `a1` (radians, clockwise from the right) in `col`, with
@@ -850,10 +832,69 @@ pub(crate) fn ink_arc(img: &mut Rgb8, c: (f64, f64), r: f64, w: f64, a0: f64, a1
     px::arc(img, c, r, w, a0, a1, col, a);
 }
 
+/// A line's two ends on the screen.
+pub(crate) type Seg = ((f64, f64), (f64, f64));
+
+/// Adds `col` times `k` to the pixel `px`: light.
+pub(crate) fn shine(px: &mut [f32], col: V3, k: f64) {
+    for (o, c) in px.iter_mut().zip(col) {
+        *o += (c * k) as f32;
+    }
+}
+
+/// Mixes `col` into the pixel `px` by `k` (0 to 1): what stands before what the light falls on.
+pub(crate) fn blend(px: &mut [f32], col: V3, k: f64) {
+    for (o, c) in px.iter_mut().zip(col) {
+        *o += ((c - f64::from(*o)) * k) as f32;
+    }
+}
+
+/// A crystal of ice, drawn as every solid thing in the ring is, crisp with a dark edge: from the middle of its foot at
+/// `foot` it points the way `dir` (a unit vector), `long` pixels to its tip and `half` to each side at its foot, its
+/// half turned to the light (up on the left, as the balls' highlights) white and the other blue ([`CRYSTAL`]); as lit
+/// as `room` says, at strength `k`.
+pub(crate) fn crystal<S: px::Surface + ?Sized>(
+    img: &mut S,
+    foot: (f64, f64),
+    dir: (f64, f64),
+    (long, half): (f64, f64),
+    room: f64,
+    k: f64,
+) {
+    let at = |up: f64, out: f64| {
+        let (u, v) = (up * long, out * half);
+        (foot.0 + dir.0 * u - dir.1 * v, foot.1 + dir.1 * u + dir.0 * v)
+    };
+    // its shoulders, where it narrows to its tip
+    let shoulder = |side: f64| at(0.6, 0.75 * side);
+    let (tip, mid) = (at(1.0, 0.0), at(0.0, 0.0));
+    let shape = [at(0.0, 1.0), shoulder(1.0), tip, shoulder(-1.0), at(0.0, -1.0)];
+    let [lit, shade, edge] = CRYSTAL.map(|c| c.map(|v| v * room));
+    px::polyline(img, &shape, 2.0, edge, 0.8 * k);
+    px::poly(img, &shape, shade, k);
+    let side = if 0.6 * dir.1 - 0.8 * dir.0 > 0.0 { 1.0 } else { -1.0 };
+    px::poly(img, &[at(0.0, side), shoulder(side), tip, mid], lit, k);
+}
+
 /// Adds `col` times `k` to the pixel (`x`, `y`) of `arr`.
 fn add(arr: &mut Img<f32>, x: usize, y: usize, col: V3, k: f64) {
-    for (o, c) in arr.px_mut(x, y).iter_mut().zip(col) {
-        *o += (c * k) as f32;
+    shine(arr.px_mut(x, y), col, k);
+}
+
+/// Calls `f` with each pixel of `arr` whose middle lies within `reach` of the screen point `c`, where that middle lies
+/// from `c` (across and down) and how far.
+pub(crate) fn around(arr: &mut Img<f32>, c: (f64, f64), reach: f64, mut f: impl FnMut(&mut [f32], (f64, f64), f64)) {
+    let Some((x0, y0, x1, y1)) = cut(arr, c.0 - reach, c.1 - reach, c.0 + reach, c.1 + reach) else {
+        return;
+    };
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let (dx, dy) = (x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
+            let d = (dx * dx + dy * dy).sqrt();
+            if d <= reach {
+                f(arr.px_mut(x, y), (dx, dy), d);
+            }
+        }
     }
 }
 
@@ -899,6 +940,71 @@ pub(crate) fn capsule(arr: &mut Img<f32>, a: (f64, f64), b: (f64, f64), r: f64, 
             let c = (r + 0.5 - (ex * ex + ey * ey).sqrt()).clamp(0.0, 1.0);
             if c > 0.0 {
                 add(arr, x, y, col, k * c);
+            }
+        }
+    }
+}
+
+/// Adds a tapering capsule of light to `arr`, as [`capsule`] adds one: `r` round from `a` to the share `from` of the
+/// way to `b` (0 to 1), then narrowing evenly to `r thin` round at `b`, each pixel as much of `col` times `k` as lies
+/// within that of the point across from it on the segment. One capsule, so no light adds up where pieces would meet.
+#[allow(clippy::too_many_arguments)] // a taper's own numbers
+pub(crate) fn taper(arr: &mut Img<f32>, a: (f64, f64), b: (f64, f64), r: f64, from: f64, thin: f64, col: V3, k: f64) {
+    if k > 0.0 {
+        tapered(arr, a, b, (r, from, thin), |px, c| shine(px, col, k * c));
+    }
+}
+
+/// Mixes a stroke of `col` into `arr` by `k`, `r` pixels round at `a` and narrowing evenly to `r thin` round at `b`:
+/// a needle of ice.
+pub(crate) fn streak(arr: &mut Img<f32>, (a, b): Seg, r: f64, thin: f64, col: V3, k: f64) {
+    if k > 0.0 {
+        tapered(arr, a, b, (r, 0.0, thin), |px, c| blend(px, col, k * c));
+    }
+}
+
+/// Calls `f` with each pixel of `arr` that some of the tapering capsule from `a` to `b` covers, and how much of the
+/// pixel it covers: `r` round to the share `from` of the way, then narrowing evenly to `r thin` ([`taper`]).
+fn tapered(
+    arr: &mut Img<f32>,
+    a: (f64, f64),
+    b: (f64, f64),
+    (r, from, thin): (f64, f64, f64),
+    mut f: impl FnMut(&mut [f32], f64),
+) {
+    if r.is_nan() || r <= 0.0 {
+        return;
+    }
+    let reach = r + 1.0;
+    let Some((x0, y0, x1, y1)) = cut(
+        arr,
+        a.0.min(b.0) - reach,
+        a.1.min(b.1) - reach,
+        a.0.max(b.0) + reach,
+        a.1.max(b.1) + reach,
+    ) else {
+        return;
+    };
+    let (vx, vy) = (b.0 - a.0, b.1 - a.1);
+    let long = vx * vx + vy * vy;
+    let from = from.clamp(0.0, 1.0);
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let (dx, dy) = (x as f64 + 0.5 - a.0, y as f64 + 0.5 - a.1);
+            let u = if long > 0.0 {
+                ((dx * vx + dy * vy) / long).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let ru = if u <= from || from >= 1.0 {
+                r
+            } else {
+                r * (1.0 + (thin - 1.0) * (u - from) / (1.0 - from))
+            };
+            let (ex, ey) = (dx - u * vx, dy - u * vy);
+            let c = (ru + 0.5 - (ex * ex + ey * ey).sqrt()).clamp(0.0, 1.0);
+            if c > 0.0 {
+                f(arr.px_mut(x, y), c);
             }
         }
     }

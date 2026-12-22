@@ -2,27 +2,35 @@
 //! following the camera, the mood's vignette, the frame's emitters lighting the page, a fresh bite's ember, the
 //! cover standing in relief (its bevel lit from the key, its shadows cast away from it, written cover rising on its
 //! time, at any cover, the same on any thread), the floating balls (drawn no smaller than the floor, their shadows
-//! cast away from the key and held close under them, the numbers standing on them), and the shots in light (each
-//! fighter's own shape, a dark or a pale side's too, the heads lighting the page, the hits' sparks, the mood's glow_k
-//! applied once). They pin relations between regions and colour families, never one PC's pixels.
+//! cast away from the key and held close under them, the numbers standing on them, the kit's glass wearing the turn and
+//! the states), the shots in light (each fighter's own shape, at the wide zooms too, a dark or a pale side's too, the
+//! heads lighting the page, the hits' sparks, the mood's glow_k applied once), and the specials in light (each one's
+//! sight, a lights-out dimming the page and the shooter's glow, a shield's glass dome, what a shield and a cover bring
+//! their own side shown while the follow cam is there). They pin relations between regions and colour families, never
+//! one PC's pixels.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use bf_barfight::kit::kit;
+use bf_barfight::kit::{Form, KITS, Trick, kit};
 use bf_barfight::page::{BALL_R, CoverPiece, PAGE_H, PAGE_W, PieceKind};
-use bf_barfight::{Match, Play, Side, Turn, flight};
+use bf_barfight::world::StatusKind;
+use bf_barfight::{Match, Play, Side, Status, Turn, flight};
 use bf_core::dmath;
 use bf_core::fightfile::BarSettings;
 
-use super::balls::{self, drawn_r};
+use super::balls::{self, FROST, SINK, drawn_r};
 use super::bites::{Bites, EMBER_S, ember};
 use super::camera::{WHOLE, Z_KO, to_page, to_screen};
 use super::hud::number_foot;
-use super::lit::{BURN, Emitter, HB, World};
+use super::lit::{BURN, Emitter, HB, World, lifted};
+use super::looks::{Pose, faces_its_way, light_glyph, light_posed};
 use super::relief::Relief;
-use super::shots::{fly, sparks};
-use super::tests::{MATCHES, art, luma, name, picture_of, play_with};
+use super::shots::{self, HEAD_Z, fly, form_of, sparks, trick_of};
+use super::specials::{self, sights};
+use super::tests::{MATCHES, TEMPOS, art, luma, name, picture_of, play, play_with, turn_shots};
 use super::{BarArt, BarPicture, Draw, MOOD, MOOD_A, MOOD_B, Mood, cam_at, paper, picture_time, shot_look, shot_pos};
+use crate::boxlook::Ball;
 use crate::config::{H, W};
 use crate::img::{Img, Rgb8};
 
@@ -1059,30 +1067,44 @@ fn the_kit_sees_the_page_as_the_follow_cam_does() {
 
 #[test]
 fn kit_balls_sit_where_the_page_puts_them() {
-    // MATCHES[0] at the whole page (as the balls land), at its first landing and at the K.O. close-up: every ball
-    // standing on the page (balls::on_page) whose middle the camera shows is in Lit.balls, its middle within 1.5 px of
-    // where the follow cam puts it and its radius within 0.5 px of drawn_r(z); every ball Lit.balls shows stands on the
-    // page, and no popped ball is in it
-    let pic = picture_in(0, MOOD);
-    let m = pic.record();
+    // MATCHES[0] at the whole page (as the balls land), at its first landing and at the K.O. close-up, and the sample's
+    // first weakened ball at z 1.8 on it while it is sunk: every ball standing on the page (balls::on_page) whose
+    // middle the camera shows is in Lit.balls, its middle within 1.5 px of where the follow cam puts it and its radius
+    // within 0.5 px of drawn_r(z) shrunk by 0.35 of its sink (balls::glass's, the kit's shrink: a weakened ball is
+    // drawn smaller, under the floor even, ruling R76); every ball Lit.balls shows stands on the page, and no popped
+    // ball is in it; the weakened ball is sunk all the way (SINK)
+    let first = picture_in(0, MOOD);
+    let m = first.record();
     let landing = (m.turns.iter())
         .find(|turn| !turn.hits.is_empty())
         .expect("a turn that hit")
         .t_one;
-    let close = (pic.cam_keys().iter())
+    let close = (first.cam_keys().iter())
         .find(|k| k.z == Z_KO)
         .expect("the K.O. close-up")
         .t;
-    let (mut seen, mut popped) = (0, 0);
-    for (what, t, view) in [
-        ("the whole page", landed(&pic), Some(WHOLE)),
-        ("the first landing", landing, None),
-        ("the K.O. close-up", close, None),
+    let (j, weak, t0, _) = first_state(StatusKind::Weakened, StatusKind::Recovered, false);
+    let sunk = picture_in(j, MOOD);
+    let at = sunk.record().balls[weak].clone();
+    let (mut seen, mut popped, mut sinks) = (0, 0, Vec::new());
+    for (pic, what, t, view) in [
+        (&first, "the whole page", landed(&first), Some(WHOLE)),
+        (&first, "the first landing", landing, None),
+        (&first, "the K.O. close-up", close, None),
+        (
+            &sunk,
+            "a weakened ball",
+            t0 + 1.5 * sunk.record().clock.bar / 8.0,
+            Some((at.x, at.y, 1.8)),
+        ),
     ] {
+        let m = pic.record();
         let (p, view) = (picture_time(m, t), view.unwrap_or_else(|| pic.camera(t)));
         let lit = pic.lit(p, None, view);
-        let standing = balls::on_page(&Draw { pic: &pic, p, view });
-        for b in &standing {
+        let d = Draw { pic, p, view };
+        let standing = balls::on_page(&d);
+        let glass = balls::glass(&d, &standing, &pic.kit_view(view));
+        for (b, g) in standing.iter().zip(&glass) {
             let (sx, sy) = to_screen(view, b.at.0, b.at.1);
             if !((0.0..W as f64).contains(&sx) && (0.0..H as f64).contains(&sy)) {
                 continue;
@@ -1090,14 +1112,16 @@ fn kit_balls_sit_where_the_page_puts_them() {
             let shown = (lit.balls.iter())
                 .find(|s| s.ball == b.ball)
                 .unwrap_or_else(|| panic!("{what}: ball {} at ({sx:.1}, {sy:.1}) is not shown", b.ball));
+            let rp = drawn_r(view.2) * (1.0 - 0.35 * g.sink);
             assert!(
-                !shown.on_card
-                    && dmath::hypot(shown.s.0 - sx, shown.s.1 - sy) <= 1.5
-                    && (shown.rp - drawn_r(view.2)).abs() <= 0.5,
-                "{what}: ball {} is drawn as {shown:?}, not at ({sx:.2}, {sy:.2}) and {} round",
+                !shown.on_card && dmath::hypot(shown.s.0 - sx, shown.s.1 - sy) <= 1.5 && (shown.rp - rp).abs() <= 0.5,
+                "{what}: ball {} is drawn as {shown:?}, not at ({sx:.2}, {sy:.2}) and {rp:.2} round (sunk {})",
                 b.ball,
-                drawn_r(view.2)
+                g.sink
             );
+            if std::ptr::eq(pic, &sunk) && b.ball == weak {
+                sinks.push(g.sink);
+            }
             seen += 1;
         }
         for shown in &lit.balls {
@@ -1118,6 +1142,35 @@ fn kit_balls_sit_where_the_page_puts_them() {
         seen >= 2 * m.balls.len() && popped > 0,
         "{seen} balls seen, {popped} popped"
     );
+    assert!(sinks.contains(&SINK), "the weakened ball {weak} sinks {sinks:?}");
+}
+
+/// The sample's first state `open` (a ball frozen, domed, weakened) that lasts half a bar or more: its match, its ball,
+/// and when it starts and ends (the status `close` on its ball after it, else the ball's pop, else never). Where
+/// `ended`, one that `close` ends, with its ball standing a quarter of a bar on from then.
+fn first_state(open: StatusKind, close: StatusKind, ended: bool) -> (usize, usize, f64, f64) {
+    (MATCHES.iter().enumerate())
+        .find_map(|(j, m)| {
+            let statuses = || m.turns.iter().flat_map(|turn| &turn.status);
+            let pop = |ball: usize, after: f64| {
+                (m.turns.iter().flat_map(|turn| &turn.hits))
+                    .filter(|h| h.ball == ball && h.popped && h.t > after)
+                    .map(|h| h.t)
+                    .fold(f64::INFINITY, f64::min)
+            };
+            statuses().filter(|st| st.what == open).find_map(|st| {
+                let shut = (statuses())
+                    .filter(|e| e.ball == st.ball && e.what == close && e.t > st.t)
+                    .map(|e| e.t)
+                    .fold(f64::INFINITY, f64::min);
+                let (popped, bar) = (pop(st.ball, st.t), m.clock.bar);
+                let t1 = shut.min(popped);
+                let lasts = t1 - st.t >= bar / 2.0;
+                let ends = !ended || (shut.is_finite() && popped > shut + bar / 4.0);
+                (lasts && ends).then_some((j, st.ball, st.t, t1))
+            })
+        })
+        .unwrap_or_else(|| panic!("no {open:?} in the sample"))
 }
 
 // The shots in light (Task V5).
@@ -1238,8 +1291,9 @@ fn each_fighter_shoots_its_own_shape() {
 
 #[test]
 fn a_dark_side_still_shoots_light() {
-    // side colours [24, 20, 30] and [250, 246, 236] mid-flight, a pixel a unit round the head: the core >= 235 luma;
-    // the halo 2 to 4 px off it (where it lies on paper) differs from the paper beside it by >= 25 levels
+    // side colours [24, 20, 30] and [250, 246, 236] mid-flight, at the zooms 1.0 and 0.66 (a wide view of the follow
+    // cam's): the core >= 235 luma; the halo 2 to 4 px off it (where it lies on paper) differs from the paper beside it
+    // by >= 25 levels
     let m = trumpet_tuba();
     let art = BarArt {
         colors: [[24, 20, 30], [250, 246, 236]],
@@ -1247,31 +1301,37 @@ fn a_dark_side_still_shoots_light() {
     };
     let pic = picture_of(m.clone(), art);
     for side in [Side::A, Side::B] {
-        let (core, halo, beside) = shot_against_paper(&pic, &m, side);
-        assert!(core.len() >= 10, "{side:?}: {} pixels of core", core.len());
-        assert!(mean(&core) >= 235.0, "{side:?}: the core's luma {:.1}", mean(&core));
-        assert!(
-            halo.len() >= 20 && beside.len() >= 40,
-            "{side:?}: {} halo pixels, {} beside",
-            halo.len(),
-            beside.len()
-        );
-        let (halo, beside) = (mean(&halo), mean(&beside));
-        assert!(
-            (halo - beside).abs() >= 25.0,
-            "{side:?}: the halo's luma {halo:.1}, the paper beside it {beside:.1}"
-        );
+        for (z, least) in [(1.0, 10), (0.66, 6)] {
+            let (core, halo, beside) = shot_against_paper(&pic, &m, side, z);
+            assert!(core.len() >= least, "{side:?} at {z}: {} pixels of core", core.len());
+            assert!(
+                mean(&core) >= 235.0,
+                "{side:?} at {z}: the core's luma {:.1}",
+                mean(&core)
+            );
+            assert!(
+                halo.len() >= 20 && beside.len() >= 40,
+                "{side:?} at {z}: {} halo pixels, {} beside",
+                halo.len(),
+                beside.len()
+            );
+            let (halo, beside) = (mean(&halo), mean(&beside));
+            assert!(
+                (halo - beside).abs() >= 25.0,
+                "{side:?} at {z}: the halo's luma {halo:.1}, the paper beside it {beside:.1}"
+            );
+        }
     }
 }
 
 /// A shot of `side`'s light against the paper it flies over, mid-flight ([`mid_flight`]), in the picture through a
-/// view a pixel a unit centred on its head, as lumas: its core (the pixels within 30 px of the head its light alone
+/// view at the zoom `z` centred on its head, as lumas: its core (the pixels within 30 px of the head its light alone
 /// lights white-hot, luma >= 235); its halo (the paper within 36 px of the head 2 to 4 px off the core); and the paper
 /// beside the head, 16 to 30 px to either side of its way and at most 12 px along it, where its light alone does not
 /// reach.
-fn shot_against_paper(pic: &BarPicture, m: &Match, side: Side) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+fn shot_against_paper(pic: &BarPicture, m: &Match, side: Side, z: f64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let (k, p, head, dir) = mid_flight(m, side);
-    let view = (head.0, head.1, 1.0);
+    let view = (head.0, head.1, z);
     let light = shot_light(pic, k, p, view);
     let (img, _) = pic.draw(p, view);
     let printed = pic.paper.view(view);
@@ -1400,6 +1460,26 @@ fn a_head_never_burns_the_paper() {
 }
 
 #[test]
+fn a_shot_of_no_size_still_ends() {
+    // a look of size 0 mid-flight: its light is filed (its head's light and glow, and no glow along its trail, which
+    // would lie no way apart) and drawn without end or a number that is none
+    let m = trumpet_tuba();
+    let mut pic = picture_of(m.clone(), art(30));
+    pic.scene.looks[0].size = 0.0;
+    let (k, p, head, _) = mid_flight(&m, Side::A);
+    let view = (head.0, head.1, 1.0);
+    let d = Draw { pic: &pic, p, view };
+    let (mut heads, mut emitters, mut glows) = (Vec::new(), Vec::new(), Vec::new());
+    shots::lights(&d, k, &mut heads, &mut emitters, &mut glows);
+    assert_eq!(
+        glows.len(),
+        heads.len(),
+        "a glow for each head and none along the trail"
+    );
+    assert!(shot_light(&pic, k, p, view).data.iter().all(|v| v.is_finite()));
+}
+
+#[test]
 fn a_hit_sparks_for_six_tenths() {
     // shots::sparks on black: light at age 0.3 s, none at 0.6 s or later; a frame at 30 fps and one at 60 fps at
     // the same time agree on them
@@ -1487,4 +1567,771 @@ fn glow_k_scales_each_light_once() {
             "{a:?} and {b:?}"
         );
     }
+}
+
+// The specials in light (Task V6).
+
+/// The forms whose specials have a sight of their own ([`sights`]); the rest are their shots' and their balls'.
+const SIGHTS: [Form; 9] = [
+    Form::Beam,
+    Form::Wave,
+    Form::EveryBall,
+    Form::Crash,
+    Form::BigRing,
+    Form::Freeze,
+    Form::Cover,
+    Form::Shield,
+    Form::Trap,
+];
+
+/// How many pixels of `arr` are lit: a channel over 40.
+fn lit_px(arr: &Img<f32>) -> usize {
+    arr.data.chunks(3).filter(|c| c.iter().any(|&v| v > 40.0)).count()
+}
+
+#[test]
+fn every_special_shows_in_light() {
+    // each kit's specials against TUBA, picked as every_fighter_draws picks them (two a side, at its tempo and seed):
+    // each one of a form with a sight of its own (a beam, a wave, every ball, a crash, a big ring, a freeze, a cover, a
+    // shield, a trap) adds light into a black picture through the whole page at some sixteenth from its aim to a bar
+    // after its end (20 pixels or more with a channel over 40), but for a freeze that froze no ball, a shield that
+    // domed none and a trap that caught none, which have nothing to show; at least 7 of the 9 forms seen
+    let tuba = kit("TUBA").expect("TUBA");
+    let (mut seen, mut dark, mut turns) = (BTreeSet::new(), Vec::new(), 0);
+    for (i, fighter) in KITS.iter().enumerate() {
+        let m = Arc::new(play(fighter, tuba, 2, TEMPOS[i % TEMPOS.len()], 3000 + i as u64));
+        let pic = picture_of(m.clone(), art(30));
+        let sixteenth = m.clock.bar / 16.0;
+        let fired: Vec<&Turn> = turn_shots(&m)
+            .filter(|turn| turn.side == Side::A && matches!(turn.play, Play::Special { .. }))
+            .collect();
+        for turn in fired {
+            let Some(form) = form_of(turn).filter(|form| SIGHTS.contains(form)) else {
+                continue;
+            };
+            let k = (m.turns.iter()).position(|t| t.n == turn.n).expect("the turn");
+            let took = |what: StatusKind| turn.status.iter().any(|st| st.what == what);
+            let shows_something = match form {
+                Form::Freeze => took(StatusKind::Frozen),
+                Form::Shield => took(StatusKind::Shield),
+                Form::Trap => took(StatusKind::Pending),
+                _ => true,
+            };
+            let shows = (0_u32..)
+                .map(|j| turn.t_aim + f64::from(j) * sixteenth)
+                .take_while(|&p| p < turn.t_end + m.clock.bar)
+                .any(|p| {
+                    let mut arr: Img<f32> = Img::new(W, H, 3);
+                    sights(
+                        &mut arr,
+                        &Draw {
+                            pic: &pic,
+                            p,
+                            view: WHOLE,
+                        },
+                        k,
+                    );
+                    lit_px(&arr) >= 20
+                });
+            turns += 1;
+            if shows {
+                seen.insert(format!("{form:?}"));
+            } else if shows_something {
+                dark.push(format!("{}: turn {} ({form:?})", name(&m), turn.n));
+            }
+        }
+    }
+    assert!(dark.is_empty(), "no light from {dark:?}");
+    assert!(seen.len() >= 7, "{turns} turns, forms seen {seen:?}");
+}
+
+/// The sample's lights-out: its match and its turn.
+fn lights_out() -> (usize, usize) {
+    (MATCHES.iter().enumerate())
+        .find_map(|(j, m)| {
+            (m.turns.iter())
+                .position(|turn| trick_of(m, turn) == Some(Trick::LightsOut))
+                .map(|k| (j, k))
+        })
+        .expect("a lights-out in the sample")
+}
+
+/// The mean luma of `img`.
+fn mean_luma(img: &Rgb8) -> f64 {
+    img.data.chunks(3).map(luma).sum::<f64>() / (img.w * img.h) as f64
+}
+
+/// A lights-out at the sample's fastest tempo, where its dark comes and goes in the fewest frames: its match, BASS
+/// CLARINET's against TUBA, and its turn, which lands a hit on its one and is not the K.O.'s.
+fn fast_lights_out() -> (Arc<Match>, usize) {
+    let [a, b] = ["BASS CLARINET", "TUBA"].map(|fighter| kit(fighter).expect(fighter));
+    (3000..3100)
+        .find_map(|seed| {
+            let m = play(a, b, 2, TEMPOS[TEMPOS.len() - 1], seed);
+            let k = m.turns.iter().position(|turn| {
+                trick_of(&m, turn) == Some(Trick::LightsOut)
+                    && m.ko_turn != Some(turn.n)
+                    && turn.hits.iter().any(|h| h.t == turn.t_one)
+            })?;
+            Some((Arc::new(m), k))
+        })
+        .expect("a lights-out")
+}
+
+#[test]
+fn lights_out_dims_without_a_flash() {
+    // a lights-out at the fastest tempo, at 30 and 60 fps. Its dark (World::dim) at every frame from a beat before its
+    // aim to a beat after it is gone: none at first, whole in the middle, none at last, and from one frame to the next
+    // never more than the steepest step of an ease over three beats. Then the frames drawn where something starts or
+    // changes the fastest: round its aim, halfway in, from its one to the end of its hit stop, and halfway out. The
+    // mean luma of each is within 8 levels of that of the frame before; and the page's median luma just before the
+    // one, at full dark, is at most 0.4 of its median just before the aim. (A frame is a function of its time, so each
+    // is drawn once and serves both rates: every other frame at 60 fps is one at 30)
+    let (m, k) = fast_lights_out();
+    let turn = &m.turns[k];
+    let beat = m.clock.bar / 4.0;
+    let pic = picture_of(m.clone(), art(60));
+    let gone = turn.t_one + 5.0 * beat;
+    for fps in [30.0, 60.0] {
+        let dims: Vec<f64> = (((turn.t_aim - beat) * fps) as usize..=((gone + beat) * fps) as usize)
+            .map(|f| {
+                let p = picture_time(&m, f as f64 / fps);
+                specials::dim(&Draw {
+                    pic: &pic,
+                    p,
+                    view: WHOLE,
+                })
+            })
+            .collect();
+        assert!(
+            dims[0] == 0.0 && dims.contains(&1.0) && dims[dims.len() - 1] == 0.0,
+            "{fps} fps: the dark comes and goes as {dims:?}"
+        );
+        let step = dims.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+        let steepest = 1.875 / (3.0 * beat * fps);
+        assert!(
+            step <= steepest + 1e-9,
+            "{fps} fps: the dark steps {step:.3} in a frame"
+        );
+    }
+    // the frames at 60 fps from two before the one at 30 nearest `from` to two after the one nearest `to`
+    let drawn = |from: f64, to: f64| -> Vec<(f64, Rgb8)> {
+        let near = |t: f64| 2 * (t * 30.0).round() as usize;
+        (near(from) - 2..=near(to) + 2)
+            .map(|f| f as f64 / 60.0)
+            .map(|t| (t, pic.at(t).0))
+            .collect()
+    };
+    let (halfway_in, halfway_out) = (turn.t_aim + 1.5 * beat, turn.t_one + 3.5 * beat);
+    let aim = drawn(turn.t_aim, turn.t_aim);
+    let one = drawn(turn.t_one, turn.t_one + beat / 4.0);
+    for frames in [
+        &aim,
+        &drawn(halfway_in, halfway_in),
+        &one,
+        &drawn(halfway_out, halfway_out),
+    ] {
+        let means: Vec<(f64, f64)> = frames.iter().map(|(t, img)| (*t, mean_luma(img))).collect();
+        for (fps, every) in [(60, 1), (30, 2)] {
+            let shown: Vec<(f64, f64)> = means.iter().copied().step_by(every).collect();
+            for w in shown.windows(2) {
+                let [(t0, before), (t, mean)] = [w[0], w[1]];
+                assert!(
+                    (mean - before).abs() <= 8.0,
+                    "{fps} fps: the mean luma {before:.1} at {t0:.3} s, {mean:.1} at {t:.3} s"
+                );
+            }
+        }
+    }
+    let median = |(t, img): &(f64, Rgb8)| page_stats(img, pic.camera(*t)).median;
+    let (before, full) = (median(&aim[0]), median(&one[0]));
+    assert!(
+        full <= 0.4 * before,
+        "the page's median luma {full:.1} at full dark, {before:.1} before it"
+    );
+}
+
+/// The kit's glass ball `ball` at the picture time `p` (seen through the whole page), while it stands on the page.
+fn glass_of(pic: &BarPicture, p: f64, ball: usize) -> Option<Ball> {
+    let d = Draw { pic, p, view: WHOLE };
+    let standing = balls::on_page(&d);
+    let glass = balls::glass(&d, &standing, &pic.kit_view(WHOLE));
+    (standing.iter().zip(glass)).find_map(|(b, g)| (b.ball == ball).then_some(g))
+}
+
+#[test]
+fn a_lights_out_dims_the_shooters_glow() {
+    // carried V9 review M6: the kit's glass glows in its own post chain, so a lights-out dims it through the glow the
+    // page gives the kit. At the sample's lights-out's full dark (World::dim 1, from the third beat of its aim bar),
+    // its shooter's glass glows as much as it shoots (balls::shooting) times 1 - 0.75 dim, a quarter, and its light on
+    // the page (its emitter) a quarter as strong as it is in the light; before the turn aims nothing is dimmed
+    let (j, k) = lights_out();
+    let m = Arc::new(MATCHES[j].clone());
+    let turn = &m.turns[k];
+    let ball = turn.ball.expect("a shooter");
+    let pic = picture_of(m.clone(), art(30));
+    let beat = m.clock.bar / 4.0;
+    let before = Draw {
+        pic: &pic,
+        p: turn.t_aim - 1e-3,
+        view: WHOLE,
+    };
+    assert_eq!(World::new(&before, None).dim, 0.0);
+    let p = turn.t_aim + 3.5 * beat;
+    let d = Draw {
+        pic: &pic,
+        p,
+        view: WHOLE,
+    };
+    let w = World::new(&d, None);
+    let g = balls::shooting(&d, ball);
+    let glass = glass_of(&pic, p, ball).expect("the shooter stands");
+    assert!(
+        w.dim == 1.0 && g == 1.0 && (glass.glow - 0.25 * g).abs() < 1e-12,
+        "at {p}: dim {}, shooting {g}, its glass glows {}",
+        w.dim,
+        glass.glow
+    );
+    let at = (m.balls[ball].x, m.balls[ball].y);
+    let full = lifted(pic.art.colors[m.balls[ball].side.index()].map(f64::from)).map(|c| c / 255.0 * 0.22 * g);
+    let shooter = (w.emitters.iter())
+        .find(|e| e.r == 50.0 && e.at[0] == at.0 && e.at[1] == at.1)
+        .unwrap_or_else(|| panic!("no light from the shooter: {:?}", w.emitters));
+    assert!(
+        (shooter.rgb.iter().zip(full)).all(|(&c, f)| (c - 0.25 * f).abs() < 1e-12),
+        "the shooter's light {:?}, {full:?} in the light",
+        shooter.rgb
+    );
+}
+
+#[test]
+fn the_glass_wears_the_turn_and_the_states() {
+    // carried V9 review M1 and M3, in balls::glass: a shooter glows from its turn's aim to an eighth after its one, in
+    // and out over a sixteenth (none a hair outside, all of it a sixteenth inside, between on the way in and out); a
+    // frozen ball is tinted FROST and a weakened one sunk SINK, each coming in over the eighth from its status and
+    // going out over the eighth from the status that ends it (a thaw, a recovery): none before or after, all of it
+    // between, part of it on the way in and out, and never more than an ease's step from one millisecond to the next as
+    // it ends
+    let pic = picture_in(0, MOOD);
+    let m = pic.record();
+    let (bar, s16) = (m.clock.bar, m.clock.bar / 16.0);
+    let turn = (m.turns.iter().skip(2))
+        .find(|turn| turn.ball.is_some() && turn.aim.is_some())
+        .expect("a shot");
+    let ball = turn.ball.expect("a shooter");
+    let glow = |p: f64| glass_of(&pic, p, ball).expect("the shooter stands").glow;
+    let end = turn.t_one + bar / 8.0;
+    for (p, want) in [
+        (turn.t_aim - 1e-3, Some(0.0)),
+        (turn.t_aim + s16 / 2.0, None),
+        (turn.t_aim + s16 + 1e-3, Some(1.0)),
+        ((turn.t_aim + turn.t_one) / 2.0, Some(1.0)),
+        (end - s16 - 1e-3, Some(1.0)),
+        (end - s16 / 2.0, None),
+        (end + 1e-3, Some(0.0)),
+    ] {
+        let g = glow(p);
+        match want {
+            Some(v) => assert_eq!(g, v, "turn {} at {p}: its shooter glows {g}", turn.n),
+            None => assert!(g > 0.05 && g < 0.95, "turn {} at {p}: its shooter glows {g}", turn.n),
+        }
+    }
+    // how far a state has come in on a ball: its sink over SINK, or how far its tint has gone toward FROST
+    let frost = |b: &Ball| b.tint.map_or(0.0, |t| (t[2] - 1.0) / (FROST[2] - 1.0));
+    let sink = |b: &Ball| b.sink / SINK;
+    for (open, close, how) in [
+        (StatusKind::Frozen, StatusKind::Thawed, &frost as &dyn Fn(&Ball) -> f64),
+        (StatusKind::Weakened, StatusKind::Recovered, &sink),
+    ] {
+        let (j, ball, t0, t1) = first_state(open, close, true);
+        let pic = picture_in(j, MOOD);
+        let eighth = pic.record().clock.bar / 8.0;
+        let state = |p: f64| how(&glass_of(&pic, p, ball).unwrap_or_else(|| panic!("ball {ball} stands at {p}")));
+        for (p, want) in [
+            (t0 - 1e-3, Some(0.0)),
+            (t0 + eighth / 2.0, None),
+            (t0 + eighth + 1e-3, Some(1.0)),
+            (t1 - 1e-3, Some(1.0)),
+            (t1 + eighth / 2.0, None),
+            (t1 + eighth + 1e-3, Some(0.0)),
+        ] {
+            let v = state(p);
+            match want {
+                Some(w) => assert!(
+                    (v - w).abs() < 1e-9,
+                    "{open:?} ball {ball} from {t0} to {t1}: {v} at {p}"
+                ),
+                None => assert!(
+                    v > 0.05 && v < 0.95,
+                    "{open:?} ball {ball} from {t0} to {t1}: {v} at {p}"
+                ),
+            }
+        }
+        // no snap as it ends: an ease's steepest is 1.875 an eighth
+        let step = 1.875 * 1e-3 / eighth + 1e-9;
+        let mut last = state(t1 - 0.01);
+        for q in 1..=20 {
+            let p = t1 - 0.01 + f64::from(q) * 1e-3;
+            let v = state(p);
+            assert!((v - last).abs() <= step, "{open:?} ball {ball}: {last} to {v} at {p}");
+            last = v;
+        }
+        // the tint is FROST's every channel the same share of the way
+        if open == StatusKind::Frozen {
+            let b = glass_of(&pic, t1 + eighth / 2.0, ball).expect("the ball stands");
+            let t = b.tint.expect("a tint on the way out");
+            let k = frost(&b);
+            assert!(
+                (0..3).all(|c| (t[c] - (1.0 + (FROST[c] - 1.0) * k)).abs() < 1e-9),
+                "{t:?} at {k}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_shield_is_a_glass_dome() {
+    // the sample's first dome that stands half a bar or more, two and three and a half eighths after it goes up,
+    // through a view a pixel a unit on its ball, against the same frame of the match without that dome: light on a ring
+    // round the ball at 1.25 drawn radii (from 1.18 to 1.32 its mean luma up 15 levels at the least), the ball seen
+    // through it (its mean luma within 0.7 drawn radii moving 12 levels at the most), and the ball still in Lit.balls
+    // where the page puts it
+    let (j, ball, t0, t1) = first_state(StatusKind::Shield, StatusKind::ShieldBroken, false);
+    let m = MATCHES[j].clone();
+    let mut bare = m.clone();
+    for turn in &mut bare.turns {
+        turn.status.retain(|st| {
+            let dome = st.what == StatusKind::Shield && st.t == t0;
+            let broke = st.what == StatusKind::ShieldBroken && st.t == t1;
+            !(st.ball == ball && (dome || broke))
+        });
+    }
+    let (domed, plain) = (
+        picture_of(Arc::new(m.clone()), art(30)),
+        picture_of(Arc::new(bare), art(30)),
+    );
+    let eighth = m.clock.bar / 8.0;
+    let (x, y) = (m.balls[ball].x, m.balls[ball].y);
+    let view = (x, y, 1.0);
+    let (c, rp) = (to_screen(view, x, y), drawn_r(1.0));
+    let mean_within = |img: &Rgb8, lo: f64, hi: f64| {
+        let (mut sum, mut n) = (0.0, 0);
+        for sy in 0..H {
+            for sx in 0..W {
+                let r = dmath::hypot(sx as f64 + 0.5 - c.0, sy as f64 + 0.5 - c.1) / rp;
+                if (lo..=hi).contains(&r) {
+                    sum += luma(img.px(sx, sy));
+                    n += 1;
+                }
+            }
+        }
+        sum / f64::from(n.max(1))
+    };
+    for p in [t0 + 2.0 * eighth, t0 + 3.5 * eighth] {
+        let (lit, without) = (domed.lit(p, None, view), plain.lit(p, None, view));
+        let shown = (lit.balls.iter())
+            .find(|s| s.ball == ball && !s.on_card)
+            .unwrap_or_else(|| panic!("at {p} the domed ball {ball} is not shown"));
+        assert!(
+            dmath::hypot(shown.s.0 - c.0, shown.s.1 - c.1) <= 1.5,
+            "at {p} the domed ball is drawn at {:?}",
+            shown.s
+        );
+        let ring = mean_within(&lit.img, 1.18, 1.32) - mean_within(&without.img, 1.18, 1.32);
+        let inside = mean_within(&lit.img, 0.0, 0.7) - mean_within(&without.img, 0.0, 0.7);
+        assert!(
+            ring >= 15.0 && inside.abs() <= 12.0,
+            "{} at {p}: the ring at 1.25 radii {ring:+.1} levels, the ball {inside:+.1}",
+            name(&m)
+        );
+    }
+}
+
+/// A flat picture, every channel at `v`.
+fn flat(v: f32) -> Img<f32> {
+    Img::from_vec(W, H, 3, vec![v; W * H * 3])
+}
+
+/// The pixels of a frame whose middles lie from `lo` to `hi` pixels from the screen point `c`.
+fn ring_px(c: (f64, f64), lo: f64, hi: f64) -> impl Iterator<Item = (usize, usize)> {
+    (0..H)
+        .flat_map(|y| (0..W).map(move |x| (x, y)))
+        .filter(move |&(x, y)| (lo..=hi).contains(&dmath::hypot(x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1)))
+}
+
+/// The match `m` with the states `worn` (each its time, its ball and what), as its first turn's, and its picture.
+fn wearing(m: &Match, worn: &[(f64, usize, StatusKind)]) -> BarPicture {
+    let mut m = m.clone();
+    let new = worn.iter().map(|&(t, ball, what)| Status { t, ball, what });
+    m.turns[0].status.extend(new);
+    picture_of(Arc::new(m), art(30))
+}
+
+/// What the balls standing on the page wear over their glass ([`balls::states`]) at the picture time `p` through
+/// `view`, alone, on a flat picture at `on`.
+fn worn_on(pic: &BarPicture, p: f64, view: (f64, f64, f64), on: f32) -> Img<f32> {
+    let d = Draw { pic, p, view };
+    let mut arr = flat(on);
+    balls::states(&mut arr, &d, &balls::on_page(&d));
+    arr
+}
+
+/// The luma of the paper of the flat pictures that stand for the page.
+const PAPER: f64 = 210.0;
+
+#[test]
+fn what_a_ball_wears_reads_on_glass_and_paper() {
+    // a ball frozen, shielded and with a charge left on it a quarter of a bar before, as the balls land, through a view
+    // at z 0.66 on it, what it wears alone: round the ball, on paper, it has a dark edge (12 pixels or more from 1.02
+    // to 1.9 drawn radii out 40 levels darker than the paper) and stands lit (12 or more 8 levels brighter); over the
+    // ball it is seen through (within half the radius 0.6 or more of what lies under it still shows, from what is left
+    // there of the step from black to white), so the fighter reads. A weakened ball wears nothing: its glass shrinks
+    let m = trumpet_tuba();
+    let (p, t) = (m.turns[0].t_aim, m.turns[0].t_aim - m.clock.bar / 4.0);
+    let (x, y) = (m.balls[1].x, m.balls[1].y);
+    let view = (x, y, 0.66);
+    let (c, r) = (to_screen(view, x, y), drawn_r(0.66));
+    for what in [StatusKind::Frozen, StatusKind::Shield, StatusKind::Pending] {
+        let pic = wearing(&m, &[(t, 1, what)]);
+        let paper = worn_on(&pic, p, view, PAPER as f32);
+        let round = |keep: &dyn Fn(f64) -> bool| {
+            ring_px(c, 1.02 * r, 1.9 * r)
+                .filter(|&(x, y)| keep(luma_f(&paper, x, y) - PAPER))
+                .count()
+        };
+        let (dark, lit) = (round(&|v| v <= -40.0), round(&|v| v >= 8.0));
+        assert!(dark >= 12 && lit >= 12, "{what:?}: {dark} dark pixels, {lit} lit");
+        let (black, white) = (worn_on(&pic, p, view, 0.0), worn_on(&pic, p, view, 255.0));
+        let left: Vec<f64> = ring_px(c, 0.0, 0.5 * r)
+            .map(|(x, y)| (luma_f(&white, x, y) - luma_f(&black, x, y)) / 255.0)
+            .collect();
+        assert!(mean(&left) >= 0.6, "{what:?}: {:.2} of the ball shows", mean(&left));
+    }
+    let weak = wearing(&m, &[(t, 1, StatusKind::Weakened)]);
+    assert!(
+        worn_on(&weak, p, view, 0.0).data.iter().all(|&v| v == 0.0),
+        "a weakened ball wears something"
+    );
+}
+
+#[test]
+fn what_a_ball_wears_fits_its_glass() {
+    // a ball weakened and shielded at once, through a view at z 1.6 on it: the kit draws its glass shrunk by 0.35 of
+    // its sink (as kit_balls_sit_where_the_page_puts_them checks), and its dome with it: the dome's dark edge (40
+    // levels darker than the paper) reaches that much less far out than a plain ball's, within a pixel
+    let m = trumpet_tuba();
+    let (p, t) = (m.turns[0].t_aim, m.turns[0].t_aim - m.clock.bar / 4.0);
+    let (x, y) = (m.balls[1].x, m.balls[1].y);
+    let view = (x, y, 1.6);
+    let (c, r) = (to_screen(view, x, y), drawn_r(1.6));
+    let edge = |worn: &[(f64, usize, StatusKind)]| {
+        let arr = worn_on(&wearing(&m, worn), p, view, PAPER as f32);
+        (ring_px(c, 0.0, 2.0 * r))
+            .filter(|&(x, y)| luma_f(&arr, x, y) <= PAPER - 40.0)
+            .map(|(x, y)| dmath::hypot(x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1))
+            .fold(0.0, f64::max)
+    };
+    let (dome, weak) = ((t, 1, StatusKind::Shield), (t, 1, StatusKind::Weakened));
+    let (plain, sunk) = (edge(&[dome]), edge(&[dome, weak]));
+    let shrunk = 1.25 * r * 0.35 * SINK;
+    assert!(
+        plain > 1.25 * r && (plain - sunk - shrunk).abs() <= 1.0,
+        "the dome's edge {plain:.1} px out round a plain ball, {sunk:.1} round a weakened one (shrunk by {shrunk:.1})"
+    );
+}
+
+#[test]
+fn a_dome_breaks_into_glass() {
+    // a dome half an eighth after it broke, through a view at z 0.66 on its ball: its pieces have flown clear of where
+    // it stood (12 pixels or more beyond 1.4 drawn radii 40 levels darker than the paper, their edges); and from an
+    // eighth after it broke nothing of it is left
+    let m = trumpet_tuba();
+    let (p, eighth) = (m.turns[0].t_aim, m.clock.bar / 8.0);
+    let (x, y) = (m.balls[1].x, m.balls[1].y);
+    let view = (x, y, 0.66);
+    let (c, r) = (to_screen(view, x, y), drawn_r(0.66));
+    let after = |u: f64| {
+        let broke = p - u * eighth;
+        let pic = wearing(
+            &m,
+            &[
+                (broke - 2.0 * eighth, 1, StatusKind::Shield),
+                (broke, 1, StatusKind::ShieldBroken),
+            ],
+        );
+        worn_on(&pic, p, view, PAPER as f32)
+    };
+    let half = after(0.5);
+    let flown = ring_px(c, 1.4 * r, 3.0 * r)
+        .filter(|&(x, y)| luma_f(&half, x, y) <= PAPER - 40.0)
+        .count();
+    assert!(flown >= 12, "{flown} dark pixels of the pieces");
+    assert!(
+        after(1.0).data.iter().all(|&v| v == PAPER as f32),
+        "the dome is still there"
+    );
+}
+
+#[test]
+fn what_a_ball_wears_dims_in_the_dark() {
+    // the sample's lights-out, on a ball that stands through it: what a state puts on it (ice, a dome, a charge), alone
+    // on black, gives at most 0.9 and at least 0.4 as much light at full dark as half a beat before the turn aims (at
+    // the same place in the beat): what is solid of it dims with the ball, its own light shines on
+    let (j, k) = lights_out();
+    let m = &MATCHES[j];
+    let (turn, beat) = (&m.turns[k], m.clock.bar / 4.0);
+    let (day, dark) = (turn.t_aim - beat / 2.0, turn.t_aim + 3.5 * beat);
+    let plain = picture_of(Arc::new(m.clone()), art(30));
+    let stands = |p: f64| {
+        let d = Draw {
+            pic: &plain,
+            p,
+            view: WHOLE,
+        };
+        balls::on_page(&d).iter().map(|b| b.ball).collect::<Vec<_>>()
+    };
+    let later = stands(dark);
+    let ball = (stands(day).into_iter()).find(|b| later.contains(b)).expect("a ball");
+    let view = (m.balls[ball].x, m.balls[ball].y, 0.66);
+    let bare = [day, dark].map(|p| worn_on(&plain, p, view, 0.0).data.iter().sum::<f32>());
+    for what in [StatusKind::Frozen, StatusKind::Shield, StatusKind::Pending] {
+        let pic = wearing(m, &[(day - 2.0 * beat, ball, what)]);
+        let [day, dark] = [(day, bare[0]), (dark, bare[1])]
+            .map(|(p, without)| f64::from(worn_on(&pic, p, view, 0.0).data.iter().sum::<f32>() - without));
+        assert!(
+            (0.4..=0.9).contains(&(dark / day)),
+            "{what:?}: {dark:.0} in the dark, {day:.0} before"
+        );
+    }
+}
+
+/// The sample's first turn that fires a special of the form `form` which `ok` takes: its match and its turn.
+fn first_special(form: Form, ok: impl Fn(&Turn) -> bool) -> (usize, usize) {
+    (MATCHES.iter().enumerate())
+        .find_map(|(j, m)| {
+            (m.turns.iter())
+                .position(|turn| form_of(turn) == Some(form) && ok(turn))
+                .map(|k| (j, k))
+        })
+        .unwrap_or_else(|| panic!("no {form:?} in the sample"))
+}
+
+/// The light the turn `k`'s special's sight adds at the picture time `p` through `view`, on a flat picture at `on`.
+fn sight_on(pic: &BarPicture, k: usize, p: f64, view: (f64, f64, f64), on: f32) -> Img<f32> {
+    let mut arr = flat(on);
+    sights(&mut arr, &Draw { pic, p, view }, k);
+    arr
+}
+
+#[test]
+fn a_falling_shot_stands_clear_of_its_ball() {
+    // the sample's first every ball and its first crash onto a ball, a tenth of an eighth before they land, through a
+    // view at z 0.66 on the ball, their sights alone on black: the fighter's shot stands lit over the ball (40 pixels
+    // or more with a channel over 120 above 1.3 drawn radii over its middle, as far to each side), and the ball under
+    // it stays clear (no channel over 60 within 0.8 of its radius), so the instrument reads until it is hit
+    let onto = |turn: &Turn| turn.hits.iter().any(|h| h.t == turn.t_one);
+    for form in [Form::EveryBall, Form::Crash] {
+        let (j, k) = first_special(form, onto);
+        let pic = picture_in(j, MOOD);
+        let m = pic.record();
+        let turn = &m.turns[k];
+        let ball = (turn.hits.iter()).find(|h| h.t == turn.t_one).expect("a hit").ball;
+        let (x, y) = (m.balls[ball].x, m.balls[ball].y);
+        let view = (x, y, 0.66);
+        let (c, r) = (to_screen(view, x, y), drawn_r(0.66));
+        let arr = sight_on(&pic, k, turn.t_one - 0.1 * m.clock.bar / 8.0, view, 0.0);
+        let over = |(x, y): (usize, usize), v: f32| arr.px(x, y).iter().any(|&c| c > v);
+        let lit = (0..H)
+            .flat_map(|y| (0..W).map(move |x| (x, y)))
+            .filter(|&(x, y)| (y as f64) < c.1 - 1.3 * r && (x as f64 - c.0).abs() <= 1.3 * r)
+            .filter(|&at| over(at, 120.0))
+            .count();
+        assert!(lit >= 40, "{} {form:?}: {lit} pixels lit over the ball", name(m));
+        let hidden = ring_px(c, 0.0, 0.8 * r).filter(|&at| over(at, 60.0)).count();
+        assert_eq!(hidden, 0, "{} {form:?}: light on the ball before the hit", name(m));
+    }
+}
+
+#[test]
+fn a_covers_fog_hides_what_it_lies_on() {
+    // the sample's first cover, a beat before its one (while the follow cam still has the wall) and an eighth after it,
+    // through a view a pixel a unit on its first wall, its sight alone: over the wall's middle (10 units round) at most
+    // half of the step from black to white under it is left, and it is pale (its luma on black 60 or more); and none of
+    // it lies there as the turn aims, or from half a bar after the one
+    let (j, k) = first_special(Form::Cover, |turn| !turn.writes.is_empty());
+    let pic = picture_in(j, MOOD);
+    let m = pic.record();
+    let turn = &m.turns[k];
+    let wall = &turn.writes[0].piece;
+    let view = (wall.x, wall.y, 1.0);
+    let c = to_screen(view, wall.x, wall.y);
+    let at = |p: f64, on: f32| {
+        let arr = sight_on(&pic, k, p, view, on);
+        mean(
+            &ring_px(c, 0.0, 10.0)
+                .map(|(x, y)| luma_f(&arr, x, y))
+                .collect::<Vec<_>>(),
+        )
+    };
+    for p in [turn.t_one - m.clock.bar / 4.0, turn.t_one + m.clock.bar / 8.0] {
+        let (black, white) = (at(p, 0.0), at(p, 255.0));
+        assert!(
+            black >= 60.0 && white - black <= 0.5 * 255.0,
+            "{} at {p:.3} (its one at {:.3}): {black:.1} on black, {white:.1} on white",
+            name(m),
+            turn.t_one
+        );
+    }
+    for p in [turn.t_aim, turn.t_one + m.clock.bar / 2.0] {
+        let none = sight_on(&pic, k, p, view, 0.0);
+        assert!(none.data.iter().all(|&v| v == 0.0), "{}: fog at {p:.3}", name(m));
+    }
+}
+
+/// The first shield of the sample that domes a ball: its picture, its turn and that ball.
+fn first_shield() -> (BarPicture, usize, usize) {
+    let dome = |turn: &Turn| {
+        (turn.status.iter())
+            .find(|st| st.what == StatusKind::Shield)
+            .map(|st| st.ball)
+    };
+    let (j, k) = first_special(Form::Shield, |turn| dome(turn).is_some());
+    let ball = dome(&MATCHES[j].turns[k]).expect("a dome");
+    (picture_in(j, MOOD), k, ball)
+}
+
+#[test]
+fn a_shields_domes_go_up_through_the_aim_bar() {
+    // the sample's first shield, its sight alone on paper, through a view a pixel a unit on a ball it domes: as it aims
+    // nothing stands; a beat and a half after, half way up, its dome stands round the ball's foot and not yet over its
+    // top (of the dome's rim, 1.15 to 1.3 radii out, 0.8 or more of the lowest quarter differs from the paper by 8
+    // levels, and 0.05 or less of the highest); from three beats after it stands all round; and it is then the very
+    // dome the ball wears from the one on (within a level on every pixel), so nothing blinks there
+    let (pic, k, ball) = first_shield();
+    let m = pic.record();
+    let (turn, beat) = (&m.turns[k], m.clock.bar / 4.0);
+    let view = (m.balls[ball].x, m.balls[ball].y, 1.0);
+    let (c, r) = (to_screen(view, view.0, view.1), drawn_r(1.0));
+    let quarter = |arr: &Img<f32>, down: f64| {
+        let rim: Vec<bool> = ring_px(c, 1.15 * r, 1.3 * r)
+            .filter(|&(x, y)| (y as f64 + 0.5 - c.1) * down > (x as f64 + 0.5 - c.0).abs())
+            .map(|(x, y)| (luma_f(arr, x, y) - PAPER).abs() >= 8.0)
+            .collect();
+        rim.iter().filter(|&&v| v).count() as f64 / rim.len() as f64
+    };
+    let at = |p: f64| sight_on(&pic, k, p, view, PAPER as f32);
+    let aims = at(turn.t_aim);
+    assert!(aims.data.iter().all(|&v| v == PAPER as f32), "a dome as it aims");
+    let half = at(turn.t_aim + 1.5 * beat);
+    let (foot, top) = (quarter(&half, 1.0), quarter(&half, -1.0));
+    assert!(
+        foot >= 0.8 && top <= 0.05,
+        "half way up {foot:.2} of its foot stands, {top:.2} of its top"
+    );
+    for p in [turn.t_aim + 3.0 * beat, turn.t_one - 1e-3] {
+        let whole = at(p);
+        let (foot, top) = (quarter(&whole, 1.0), quarter(&whole, -1.0));
+        assert!(
+            foot >= 0.8 && top >= 0.8,
+            "at {p:.3} {foot:.2} of its foot stands, {top:.2} of its top"
+        );
+    }
+    let (before, worn) = (at(turn.t_one - 1e-3), worn_on(&pic, turn.t_one, view, PAPER as f32));
+    let jump = (ring_px(c, 0.0, 1.4 * r))
+        .map(|(x, y)| (luma_f(&before, x, y) - luma_f(&worn, x, y)).abs())
+        .fold(0.0, f64::max);
+    assert!(jump <= 1.0, "the dome jumps {jump:.1} levels on the one");
+}
+
+#[test]
+fn a_shield_and_a_cover_show_in_the_follow_cams_frame() {
+    // the sample's shields (each that domes a ball) and covers, their sights alone on paper through the follow cam's
+    // own view: from the one on it has gone with the shot, so what they bring their own side is there to see before it
+    // goes: two beats after the aim each changes 500 pixels or more of its frame by 8 levels
+    let mut unseen = Vec::new();
+    let mut n = 0;
+    for m in MATCHES.iter() {
+        let turns: Vec<usize> = (0..m.turns.len())
+            .filter(|&k| match form_of(&m.turns[k]) {
+                Some(Form::Shield) => m.turns[k].status.iter().any(|st| st.what == StatusKind::Shield),
+                form => form == Some(Form::Cover),
+            })
+            .collect();
+        if turns.is_empty() {
+            continue;
+        }
+        let pic = picture_of(Arc::new(m.clone()), art(30));
+        for k in turns {
+            let t = m.turns[k].t_aim + m.clock.bar / 2.0;
+            let arr = sight_on(&pic, k, t, pic.camera(t), PAPER as f32);
+            let changed = (0..W * H)
+                .filter(|i| (luma_f(&arr, i % W, i / W) - PAPER).abs() >= 8.0)
+                .count();
+            n += 1;
+            if changed < 500 {
+                unseen.push(format!("{} turn {}: {changed}", name(m), m.turns[k].n));
+            }
+        }
+    }
+    assert!(
+        n >= 20 && unseen.is_empty(),
+        "{} of {n} unseen: {unseen:?}",
+        unseen.len()
+    );
+}
+
+/// The share of the pixels lit in either mask that are lit in both.
+fn iou(a: &[bool], b: &[bool]) -> f64 {
+    let both = a.iter().zip(b).filter(|&(x, y)| *x && *y).count();
+    let either = a.iter().zip(b).filter(|&(x, y)| *x || *y).count();
+    both as f64 / either.max(1) as f64
+}
+
+#[test]
+fn each_shot_reads_at_wide_zooms() {
+    // carried ruling R77, mid-flight through a view at z 0.66 on the head (the follow cam's usual zooms run 0.5 to
+    // 0.9): TRUMPET's eighth and TUBA's bell are drawn as big as at shots::HEAD_Z at the least, and clear of their
+    // trails: within 1.3 of that size of the head, the pixels the shot's light lights (a channel over 60) are those its
+    // glyph alone lights there (IoU >= 0.75); and the two heads light different shapes round them (IoU < 0.8)
+    let m = trumpet_tuba();
+    let pic = picture_of(m.clone(), art(30));
+    let z: f64 = 0.66;
+    let mid = (W as f64 / 2.0, H as f64 / 2.0);
+    let masks = [Side::A, Side::B].map(|side| {
+        let (k, p, head, dir) = mid_flight(&m, side);
+        let look = shot_look(&m.names[side.index()]);
+        let size = look.size * z.max(HEAD_Z);
+        let light = shot_light(&pic, k, p, (head.0, head.1, z));
+        let col = lifted(pic.art.colors[side.index()].map(f64::from));
+        let mut alone: Img<f32> = Img::new(W, H, 3);
+        if faces_its_way(look.glyph) {
+            let heading = dmath::atan2(dir.1, dir.0);
+            light_posed(&mut alone, look.glyph, Pose::facing(mid, size, heading), col, 1.0);
+        } else {
+            light_glyph(&mut alone, look.glyph, mid, size, 0.0, col, 1.0);
+        }
+        let near: Vec<(usize, usize)> = (0..H)
+            .flat_map(|y| (0..W).map(move |x| (x, y)))
+            .filter(|&(x, y)| dmath::hypot(x as f64 + 0.5 - mid.0, y as f64 + 0.5 - mid.1) <= 1.3 * size)
+            .collect();
+        let on = |a: &Img<f32>| -> Vec<bool> {
+            (near.iter())
+                .map(|&(x, y)| a.px(x, y).iter().any(|&v| v > 60.0))
+                .collect()
+        };
+        let (shot, glyph) = (on(&light), on(&alone));
+        let lit = glyph.iter().filter(|&&on| on).count();
+        assert!(lit > 60, "{side:?}: its glyph alone lights {lit} pixels");
+        let clear = iou(&shot, &glyph);
+        assert!(
+            clear >= 0.75,
+            "{side:?} at z {z}: the shot's light and its glyph's alone {size:.1} px big share {clear:.2} of them"
+        );
+        head_mask(&light, mid, dir)
+    });
+    let both = iou(&masks[0], &masks[1]);
+    assert!(
+        both < 0.8,
+        "at z {z} TRUMPET's and TUBA's heads light {both:.2} of the same pixels"
+    );
 }

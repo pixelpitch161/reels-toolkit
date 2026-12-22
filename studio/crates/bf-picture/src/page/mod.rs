@@ -361,14 +361,15 @@ impl BarPicture {
 
     /// The page lit as it is at the picture's time `p`, through the camera `view`, with the cards' parts of the world
     /// at the video's time `card_t` (`None` for the page alone), with its draw log, drawn through the kit
-    /// ([`world::draw`]): the bare paper, the bites scorched into it and the marks the specials left on it, and over
-    /// them the cover in relief (printed, bitten, written, being written now and the popped balls' rests), lit by the
-    /// picture's mood with the desk round it and the fresh bites' embers on it; the balls popping, and the line-up
-    /// card's sheet while it shows; the kit's glass balls (those standing on the page, glowing as they shoot, frosted
-    /// while frozen and sunk while weakened, and the card's); over them their marks, then each turn still on the page
-    /// (the one now, and the one before while its shots end), its target ring, its shots and its special's sights; the
-    /// dark of a lights-out; Boxing's glows, bloom, grade, vignette (the mood's) and scrim; over all, the special's
-    /// banner.
+    /// ([`world::draw`]), in this order: the bare paper, the bites scorched into it and the marks the specials left on
+    /// it, and over them the cover in relief (printed, bitten, written, being written now and the popped balls'
+    /// rests), lit by the picture's mood with the desk round it and the fresh bites' embers on it, all of it as dim as
+    /// a lights-out has the room; the balls popping, and the line-up card's sheet while it shows; the kit's glass balls
+    /// (those standing on the page, glowing as they shoot, frosted while frozen and sunk while weakened, dimmed by a
+    /// lights-out too but less; and the card's); then what shines through a lights-out: the sight of each turn's
+    /// special still on the page (the turn now, and the one before while its shots end), what the balls wear over their
+    /// glass, and each such turn's target ring, its shots and its hits' sparks; Boxing's glows, bloom, grade, vignette
+    /// (the mood's) and scrim; over all, the special's banner.
     pub(crate) fn lit(&self, p: f64, card_t: Option<f64>, view: (f64, f64, f64)) -> Lit {
         let d = Draw { pic: self, p, view };
         let (mut img, balls) = world::draw(&lit::World::new(&d, card_t));

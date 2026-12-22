@@ -20,7 +20,7 @@ use crate::sprite::{Face, Mesh};
 use crate::ui::{Kind, Noted};
 
 /// The tempos the sample is played at: 24, 26, 30, 32, 36, 40 and 44 bars (never 25, which has no K.O. turn).
-const TEMPOS: [f64; 7] = [96.0, 104.0, 118.0, 126.0, 140.0, 156.0, 172.0];
+pub(super) const TEMPOS: [f64; 7] = [96.0, 104.0, 118.0, 126.0, 140.0, 156.0, 172.0];
 
 /// Matches the sample adds by hand (side A, side B, balls a side, tempo, seed), for what the rest may miss.
 const EXTRA: [(&str, &str, u8, f64, u64); 9] = [
@@ -56,7 +56,7 @@ pub(super) static MATCHES: LazyLock<Vec<Match>> = LazyLock::new(|| {
 });
 
 /// The match of `a` against `b`, `balls` a side, at `bpm`, from `seed`, its traces kept.
-fn play(a: &'static Kit, b: &'static Kit, balls: u8, bpm: f64, seed: u64) -> Match {
+pub(super) fn play(a: &'static Kit, b: &'static Kit, balls: u8, bpm: f64, seed: u64) -> Match {
     let bar = BarSettings {
         balls,
         ..BarSettings::DEFAULT
@@ -117,7 +117,7 @@ fn ko_shooter(m: &Match) -> Option<(usize, f64, &Turn)> {
 }
 
 /// The turns of the match in which a ball shot (not a lost turn, nor a K.O. at the aim).
-fn turn_shots(m: &Match) -> impl Iterator<Item = &Turn> {
+pub(super) fn turn_shots(m: &Match) -> impl Iterator<Item = &Turn> {
     (m.turns.iter()).filter(|turn| turn.ball.is_some() && turn.play != Play::Over)
 }
 

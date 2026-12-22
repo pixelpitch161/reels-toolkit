@@ -2,10 +2,12 @@
 //!
 //! A frame's [`World`] holds its mood's light worked out for the camera: the key's pool aimed between the page's
 //! middle and the camera's ([`Mood::follow`]), the key hanging off the pool's aim, a light in each side's colour
-//! beyond each long edge of the page, the eye over the view's middle, and the frame's own lights: its emitters (point
-//! lights over the page: a shooting ball, each fresh hit), its shots' heads' lights and the glows the page files (each
-//! head's, along each trail, each fresh hit's, each aim ring's). [`World::new`] gathers those and makes each as strong
-//! as the mood's [`Mood::glow_k`] says, the one place it is applied. Its stages mirror the kit's hooks:
+//! beyond each long edge of the page, the eye over the view's middle, how dark a lights-out has the room
+//! ([`World::dim`]: the ambient, the key and the side lights are [`lamp`] as strong), and the frame's own lights: its
+//! emitters (point lights over the page: a shooting ball, each fresh hit, the specials' sights), its shots' heads'
+//! lights and the glows the page files (each head's, along each trail, each fresh hit's, each aim ring's, the
+//! sights'). [`World::new`] gathers those and makes each as strong as the mood's [`Mood::glow_k`] says, the one place
+//! it is applied. Its stages mirror the kit's hooks:
 //!
 //! - [`World::backdrop`]: the lit page pass, the page and the desk round it lit per pixel and dithered in steps of 5
 //!   as Boxing's canvas is. The paper's colours before light are the bare page's, bitten and scorched, and marked
@@ -17,8 +19,9 @@
 //!   wood with the page's soft drop shadow on it and the lights' sheen. The balls float [`HB`] over the paper: each
 //!   casts a soft shadow away from the key, held close under it, and darkens the page round its middle
 //!   ([`World::ball_shade`]), on the paper, the ink and the desk.
-//! - [`World::over_world`]: what is drawn over the page as additive light: each turn's target ring
-//!   ([`balls::ring`]), its shots and its hits' sparks ([`super::shots::fly`]).
+//! - [`World::over_world`]: what is drawn over the page and the balls as additive light: each turn's special's sight
+//!   ([`specials::sights`]; a cover's fog mixed in), what the balls wear ([`balls::states`]), then each turn's target
+//!   ring ([`balls::ring`]), its shots and its hits' sparks ([`super::shots::fly`]).
 //! - [`World::glows`]: the glows the page files.
 //!
 //! The kit runs the stages as its hooks ([`super::world`]): the backdrop under the glass balls it draws, what lives on
@@ -31,8 +34,9 @@
 //!
 //! ```text
 //! pool  = spill + (1 - spill)(1 - smoothstep(pool.0, pool.1, |(x, y) - aim|))
-//! light = amb (1 - ao) + key max(n.l, 0) pool (1 - 0.85 shadow)
-//!       + each side: rgb max(n.v / |v|, 0) / (1 + (|v| / side_r)^2) side_k (1 - 0.4 ao)
+//! room  = 1 - 0.75 dim
+//! light = room (amb (1 - ao) + key max(n.l, 0) pool (1 - 0.85 shadow)
+//!         + each side: rgb max(n.v / |v|, 0) / (1 + (|v| / side_r)^2) side_k (1 - 0.4 ao))
 //!       + each emitter: rgb (0.3 + 0.7 max(n.v / |v|, 0)) / (1 + (|v| / r)^2)
 //!       + each head's light: the same
 //! ```
@@ -44,9 +48,9 @@
 //! vector between the key's direction and the eye's:
 //!
 //! ```text
-//! gloss = 255 key (max(n.h, 0)^50 1.25 tilt + max(n.h, 0)^400 0.55 + max(n.h, 0)^8 0.025) pool (1 - 0.85 shadow),
+//! gloss = 255 room key (max(n.h, 0)^50 1.25 tilt + max(n.h, 0)^400 0.55 + max(n.h, 0)^8 0.025) pool (1 - 0.85 shadow),
 //!         tilt = smoothstep(0.02, 0.22, 1 - n.z)
-//! rim   = each side: 255 rgb max(n.h_side, 0)^18 0.9 side_k / (1 + (d / side_r)^2)
+//! rim   = each side: 255 room rgb max(n.h_side, 0)^18 0.9 side_k / (1 + (d / side_r)^2)
 //! ```
 //!
 //! with `h_side` the half vector between the side light's direction and straight up, `d` how far off it lies across
@@ -94,6 +98,10 @@ const BEVEL: (f64, f64) = (1.4, 0.9);
 const DROP: (f64, f64, f64) = (10.0, 26.0, 0.75);
 /// How much a full shadow takes of the key, and a full ambient occlusion of the side lights.
 const SHADE: (f64, f64) = (0.85, 0.4);
+/// How much of the room's light a lights-out takes at its darkest ([`lamp`]), and how much of the light on the glass
+/// balls and on what stands on them ([`glass_lamp`]): less, so the fighters still read in the dark.
+const DIM: f64 = 0.75;
+const GLASS_DIM: f64 = 0.5;
 /// The eye's height over the view's middle.
 const EYE_Z: f64 = 1400.0;
 /// A side light's strength over its colour's largest channel (Boxing's corner lights).
@@ -154,13 +162,16 @@ pub(crate) struct World<'a> {
     glows: Vec<Glow>,
     /// The balls standing on the page, floating at [`HB`] and casting their shadows on it ([`balls::on_page`]).
     pub balls: Vec<PageBall>,
+    /// How dark a lights-out has the room, 0 to 1 ([`specials::dim`]): the ambient, the key and the side lights are
+    /// [`lamp`] of it as strong, on the page, the ink and the desk, their gloss and sheen too.
+    pub dim: f64,
 }
 
 impl<'a> World<'a> {
     /// The world of the frame `d`, at the video's time `card_t` for the cards' parts (`None` for the page alone): the
-    /// picture's mood worked out for the frame's camera, the balls standing on the page, and the frame's own lights
-    /// ([`lights`]), each emitter's and each head's light and each glow's strength times the mood's `glow_k`: the one
-    /// place it is applied.
+    /// picture's mood worked out for the frame's camera, a lights-out's dark ([`specials::dim`]), the balls standing
+    /// on the page, and the frame's own lights ([`lights`]), each emitter's and each head's light and each glow's
+    /// strength times the mood's `glow_k`: the one place it is applied.
     pub(crate) fn new(d: &'a Draw<'a>, card_t: Option<f64>) -> World<'a> {
         let mood = d.pic.art.mood;
         let (cx, cy, _) = d.view;
@@ -196,6 +207,7 @@ impl<'a> World<'a> {
             heads,
             glows,
             balls,
+            dim: specials::dim(d),
         }
     }
 
@@ -304,10 +316,16 @@ impl<'a> World<'a> {
         out
     }
 
-    /// What is drawn over the page as additive light, into `arr` (0 to 255 a channel before the clip): each turn still
-    /// on the page's target ring ([`balls::ring`]), then its shots and its hits' sparks ([`shots::fly`]).
+    /// What is drawn over the page and the balls as additive light, into `arr` (0 to 255 a channel before the clip):
+    /// each turn still on the page's special's sight ([`specials::sights`]; a cover's fog mixed in over what lies
+    /// under it), what each ball standing on the page wears ([`balls::states`]), then each turn's target ring
+    /// ([`balls::ring`]), its shots and its hits' sparks ([`shots::fly`]).
     pub(crate) fn over_world(&self, arr: &mut Img<f32>) {
         let d = self.d;
+        for k in d.turns() {
+            specials::sights(arr, d, k);
+        }
+        balls::states(arr, d, &self.balls);
         for k in d.turns() {
             balls::ring(arr, d, k);
             shots::fly(arr, d, k);
@@ -333,15 +351,16 @@ impl<'a> World<'a> {
     /// the key is open to it (its pool, less its shadow).
     fn light(&self, q: [f64; 3], n: [f64; 3], shadow: f64, ao: f64) -> ([f64; 3], [f64; 3], [f64; 3], f64) {
         let m = &self.mood;
+        let room = lamp(self.dim);
         let l = norm3(sub3(self.key, q));
         let open = self.pool(q[0], q[1]) * (1.0 - SHADE.0 * shadow);
         let lit = dot3(n, l).max(0.0) * open;
-        let mut light: [f64; 3] = std::array::from_fn(|c| m.amb[c] * (1.0 - ao) + m.key[c] * lit);
+        let mut light: [f64; 3] = std::array::from_fn(|c| room * (m.amb[c] * (1.0 - ao) + m.key[c] * lit));
         for (at, rgb) in &self.sides {
             let v = sub3(*at, q);
             let d = dot3(v, v).sqrt().max(1e-6);
             let r = d / m.side_r;
-            let w = (dot3(n, v) / d).max(0.0) / (1.0 + r * r) * m.side_k * (1.0 - SHADE.1 * ao);
+            let w = room * (dot3(n, v) / d).max(0.0) / (1.0 + r * r) * m.side_k * (1.0 - SHADE.1 * ao);
             for (o, c) in light.iter_mut().zip(rgb) {
                 *o += c * w;
             }
@@ -437,7 +456,8 @@ impl<'a> World<'a> {
         let nh = dot3(n, norm3([l[0] + e[0], l[1] + e[1], l[2] + e[2]])).max(0.0);
         let tilt = ss(TILT.0, TILT.1, 1.0 - n[2]);
         let [(p0, k0), (p1, k1), (p2, k2)] = GLOSS;
-        let gloss = (ipow(nh, p0) * k0 * tilt + ipow(nh, p1) * k1 + ipow(nh, p2) * k2) * open;
+        let room = lamp(self.dim);
+        let gloss = (ipow(nh, p0) * k0 * tilt + ipow(nh, p1) * k1 + ipow(nh, p2) * k2) * open * room;
         for (o, k) in col.iter_mut().zip(m.key) {
             *o += 255.0 * k * gloss;
         }
@@ -447,7 +467,7 @@ impl<'a> World<'a> {
             let hs = norm3([ls[0], ls[1], ls[2] + 1.0]);
             let (sx, sy) = (at[0] - x, at[1] - y);
             let r = (sx * sx + sy * sy).sqrt() / m.side_r;
-            let s = ipow(dot3(n, hs).max(0.0), RIM.0) * RIM.1 * m.side_k / (1.0 + r * r);
+            let s = room * ipow(dot3(n, hs).max(0.0), RIM.0) * RIM.1 * m.side_k / (1.0 + r * r);
             for (o, c) in col.iter_mut().zip(rgb) {
                 *o += 255.0 * c * s;
             }
@@ -478,8 +498,9 @@ impl<'a> World<'a> {
         let (light, heads, l, open) = self.light(q, [0.0, 0.0, 1.0], sh.max(ball), sh * 0.6);
         let mut col: [f64; 3] = std::array::from_fn(|c| alb[c] * (light[c] + heads[c]));
         // the lacquer: the key's soft highlight, seen from straight above
+        let room = lamp(self.dim);
         let nh = norm3([l[0], l[1], l[2] + 1.0])[2].max(0.0);
-        let spec = (ipow(nh, 90) * 0.9 + ipow(nh, 9) * 0.10) * open;
+        let spec = (ipow(nh, 90) * 0.9 + ipow(nh, 9) * 0.10) * open * room;
         for (o, k) in col.iter_mut().zip(m.key) {
             *o += 255.0 * k * spec;
         }
@@ -489,7 +510,7 @@ impl<'a> World<'a> {
             let hs = norm3([ls[0], ls[1], ls[2] + 1.0])[2].max(0.0);
             let (sx, sy) = (at[0] - x, at[1] - y);
             let r = (sx * sx + sy * sy).sqrt() / m.side_r;
-            let s = ipow(hs, 14) * 0.7 * m.side_k / (1.0 + r * r) * (1.0 - sh);
+            let s = room * ipow(hs, 14) * 0.7 * m.side_k / (1.0 + r * r) * (1.0 - sh);
             for (o, c) in col.iter_mut().zip(rgb) {
                 *o += 255.0 * c * s;
             }
@@ -501,15 +522,29 @@ impl<'a> World<'a> {
 /// The frame `d`'s own lights at their own strength, before the mood's `glow_k`: its emitters, its shots' heads' lights
 /// and its glows. The shooters' emitters (of the balls standing on the page, `standing`, [`balls::shooters`]); each
 /// turn still on the page's aim ring glow ([`balls::ring_glow`]), its shots' heads' lights and glows and its hits'
-/// emitters and glows ([`shots::lights`]).
+/// emitters and glows ([`shots::lights`]), and its special's sight's ([`specials::lights`]).
 fn lights(d: &Draw, standing: &[PageBall]) -> (Vec<Emitter>, Vec<Emitter>, Vec<Glow>) {
     let (mut emitters, mut heads, mut glows) = (Vec::new(), Vec::new(), Vec::new());
     balls::shooters(d, standing, &mut emitters);
     for k in d.turns() {
         balls::ring_glow(d, k, &mut glows);
         shots::lights(d, k, &mut heads, &mut emitters, &mut glows);
+        specials::lights(d, k, &mut heads, &mut emitters, &mut glows);
     }
     (emitters, heads, glows)
+}
+
+/// How strong the room's light is in a lights-out's dark `dim` (0 to 1, [`World::dim`]): `1 - 0.75 dim`. The world's
+/// ambient, key and side lights take it ([`World::light`]), and so do the shooters' glow and light
+/// ([`balls::glass`], [`balls::shooters`]).
+pub(crate) fn lamp(dim: f64) -> f64 {
+    1.0 - DIM * dim
+}
+
+/// How strong the light is on the glass balls in a lights-out's dark `dim` ([`super::world`] dims them), and on what
+/// stands on them that is not light itself, a dome's glass and a frozen ball's ice ([`balls::states`]): `1 - 0.5 dim`.
+pub(crate) fn glass_lamp(dim: f64) -> f64 {
+    1.0 - GLASS_DIM * dim
 }
 
 /// How much of the point light `e`'s light reaches the surface point `q` facing `n` (a unit normal).

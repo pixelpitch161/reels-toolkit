@@ -366,6 +366,18 @@ fn scale(m: &Match, turn: &Turn, from_hit: bool) -> f64 {
     if from_hit { base * 0.75 } else { base }
 }
 
+/// How big a shot's head `size` page units big is drawn through a view at the zoom `z`, in pixels: as big as the zoom
+/// makes it, but never smaller than through [`HEAD_Z`] (carried ruling R77).
+pub(crate) fn head_px(size: f64, z: f64) -> f64 {
+    size * z.max(HEAD_Z)
+}
+
+/// How many times bigger than the zoom makes it a head is drawn through a view at the zoom `z` ([`head_px`]): 1 from
+/// [`HEAD_Z`] up.
+fn grown(z: f64) -> f64 {
+    z.max(HEAD_Z) / z
+}
+
 /// How long after its way is done a head rests at its end, fading from the first time to the second (seconds; look
 /// spike 2's).
 const LINGER: (f64, f64) = (0.05, 0.5);
@@ -373,11 +385,20 @@ const LINGER: (f64, f64) = (0.05, 0.5);
 /// keeps them all.
 const KEEP: usize = 90;
 /// How far behind its lead head a trail ends, a share of the shot's size, so its light runs up to the head's glyph and
-/// leaves the glyph to be read.
-const TRAIL_BACK: f64 = 0.75;
+/// leaves the glyph to be read. (A beam's light ends and thins as a trail does, [`super::specials`].)
+pub(crate) const TRAIL_BACK: f64 = 0.75;
+/// The least zoom a shot's head is drawn at (carried ruling R77): through a wider view it is drawn as big as through
+/// this one, as a ball is never drawn under [`super::balls::FLOOR_R`], so each fighter's shape reads at the follow
+/// cam's wide zooms (0.5 to 0.9) and not only at 1 ([`head_px`]). Its trail keeps the zoom's size, and ends as far
+/// behind the head and thins over as much of it as the head is drawn bigger ([`flights`], [`fly`]).
+pub(crate) const HEAD_Z: f64 = 0.85;
+/// A trail thins toward its end over its last [`CLEAR`] head sizes, to [`THIN`] of its thickness at its very end, so
+/// the head's glyph stands clear of its light (carried ruling R77; [`light_trail`]).
+pub(crate) const CLEAR: f64 = 1.5;
+pub(crate) const THIN: f64 = 0.2;
 /// The size of shot look spike 2 drew its trails for, page units (TRUMPET's): a trail unit is a page unit for a shot
 /// this big, and as much more for a bigger one.
-const SPIKE_SIZE: f64 = 13.0;
+pub(crate) const SPIKE_SIZE: f64 = 13.0;
 /// A head's light on the page: its reach (page units), and its strength, a share of its side's colour over 255 and a
 /// floor.
 const HEAD_LIGHT: (f64, f64, f64) = (45.0, 0.35, 0.08);
@@ -409,9 +430,9 @@ struct Flight {
     col: V3,
     /// How far its shot reaches from its middle, page units: its look's size at its form's scale ([`scale`]).
     size: f64,
-    /// Its trail's points, oldest first: the way's last points up to [`TRAIL_BACK`] of its size behind its lead head
-    /// and that end's own, each a page point and how far along the way it lies (page units); none while the lead head
-    /// is nearer its way's start than that.
+    /// Its trail's points, oldest first: the way's last points up to [`TRAIL_BACK`] of its size as drawn ([`head_px`])
+    /// behind its lead head and that end's own, each a page point and how far along the way it lies (page units); none
+    /// while the lead head is nearer its way's start than that.
     pts: Vec<([f64; 2], f64)>,
     /// How much of its trail shows: all while its last head flies, fading once that head is done ([`LINGER`]).
     fade: f64,
@@ -457,7 +478,7 @@ fn flights(d: &Draw, k: usize) -> Vec<Flight> {
             continue;
         };
         let size = look.size * scale(m, turn, from_hit);
-        let end = lead - TRAIL_BACK * size;
+        let end = lead - TRAIL_BACK * size * grown(d.z());
         // how long each head has rested at its way's end (0 while it flies, or before it leaves)
         let since = |shift: f64| way.done_at(shift).map_or(0.0, |t| (p - t).max(0.0));
         let last = since(f64::from(copies - 1) * eighth);
@@ -496,13 +517,14 @@ fn flights(d: &Draw, k: usize) -> Vec<Flight> {
 }
 
 /// The light of the turn `k`'s shots at the picture's time ([`flights`]), and its hits' sparks, added to `arr`: each
-/// way's trail ([`light_trail`]) up to behind its lead head, each head its glyph in light at its look's size (at its
-/// form's scale) through the zoom, spinning at its spin, else facing its way if its glyph faces it, else upright; each
-/// hit's sparks for 0.6 s from its landing ([`sparks`]), in its hitter's colour.
+/// way's trail ([`light_trail`]) up to behind its lead head, thinning over its last [`CLEAR`] head sizes as drawn; each
+/// head its glyph in light at its look's size (at its form's scale) through the zoom, no smaller than through
+/// [`HEAD_Z`] ([`head_px`], [`head`]); each hit's sparks for 0.6 s from its landing ([`sparks`]), in its hitter's
+/// colour.
 pub(crate) fn fly(arr: &mut Img<f32>, d: &Draw, k: usize) {
     let (m, z) = (d.m(), d.z());
     for f in flights(d, k) {
-        // trail units: page units for a shot of the spike's size
+        // trail units: page units for a shot of the spike's size, whose head is SPIKE_SIZE of them big
         let unit = f.size / SPIKE_SIZE;
         let pts: Vec<(f64, f64, f64)> = (f.pts.iter())
             .map(|&([x, y], s)| {
@@ -510,18 +532,11 @@ pub(crate) fn fly(arr: &mut Img<f32>, d: &Draw, k: usize) {
                 (sx, sy, s / unit)
             })
             .collect();
-        light_trail(arr, &pts, f.trail, unit * z, f.col, f.fade);
-        let size = f.size * z;
+        let clear = CLEAR * SPIKE_SIZE * grown(z);
+        light_trail(arr, &pts, f.trail, unit * z, f.col, f.fade, clear);
+        let size = head_px(f.size, z);
         for h in &f.heads {
-            let c = d.at(h.at[0], h.at[1]);
-            let g = f.look.glyph;
-            if f.look.spin != 0.0 {
-                light_glyph(arr, g, c, size, f.look.spin * dmath::TAU * d.p, f.col, h.fade);
-            } else if looks::faces_its_way(g) {
-                looks::light_posed(arr, g, Pose::facing(c, size, h.heading), f.col, h.fade);
-            } else {
-                light_glyph(arr, g, c, size, 0.0, f.col, h.fade);
-            }
+            head(arr, f.look, d.at(h.at[0], h.at[1]), size, h.heading, d.p, f.col, h.fade);
         }
     }
     for (i, h) in m.turns[k].hits.iter().enumerate() {
@@ -533,19 +548,45 @@ pub(crate) fn fly(arr: &mut Img<f32>, d: &Draw, k: usize) {
     }
 }
 
+/// A shot's head in light, added to `arr`: the glyph of the look `look` at the screen point `c`, `size` pixels big, at
+/// the picture time `p`: spinning at its spin, else facing the way it flies (`heading`, radians clockwise from the
+/// right) if its glyph faces its way, else upright; in `col` at strength `k`. (A special's own heads are drawn with it
+/// too, [`super::specials::sights`].)
+#[allow(clippy::too_many_arguments)] // a head's own numbers
+pub(crate) fn head(
+    arr: &mut Img<f32>,
+    look: ShotLook,
+    c: (f64, f64),
+    size: f64,
+    heading: f64,
+    p: f64,
+    col: V3,
+    k: f64,
+) {
+    let g = look.glyph;
+    if look.spin != 0.0 {
+        light_glyph(arr, g, c, size, look.spin * dmath::TAU * p, col, k);
+    } else if looks::faces_its_way(g) {
+        looks::light_posed(arr, g, Pose::facing(c, size, heading), col, k);
+    } else {
+        light_glyph(arr, g, c, size, 0.0, col, k);
+    }
+}
+
 /// The light the turn `k`'s shots and hits give at the picture's time, at its own strength ([`super::lit::World::new`]
 /// makes it as strong as the mood's `glow_k`; look spike 2's but the head's glow): each head ([`flights`]) a light
 /// [`HB`] over it, reaching 45 units, its colour over 255 times 0.35 and 0.08 more, as much as it shows, added to
-/// `heads` (the paper eases it off, [`super::lit::BURN`]), and a glow round it 1.4 times its size in its colour made
-/// paler, a fifth as strong as it shows ([`HEAD_GLOW`]); along each trail a glow every 20 trail units, 1.1 times the
-/// shot's size, as strong as 0.22 times how near the head it lies; each hit for half a second a light [`HB`] over
-/// where it landed, reaching 55 units, its hitter's colour over 255 times 0.35 and 0.15 more, fading as `(1 - age /
-/// 0.5)^2`, added to `emitters`, and for a fifth of a second a flash 1.5 drawn ball radii round and a white core 0.5
-/// round, fading out. The glows go to `glows`.
+/// `heads` (the paper eases it off, [`super::lit::BURN`]), and a glow round it 1.4 times its size as drawn
+/// ([`head_px`]) in its colour made paler, a fifth as strong as it shows ([`HEAD_GLOW`]); along each trail a glow every
+/// 20 trail units, 1.1 times the shot's size, as strong as 0.22 times how near the head it lies; each hit for half a
+/// second a light [`HB`] over where it landed, reaching 55 units, its hitter's colour over 255 times 0.35 and 0.15
+/// more, fading as `(1 - age / 0.5)^2`, added to `emitters`, and for a fifth of a second a flash 1.5 drawn ball radii
+/// round and a white core 0.5 round, fading out. The glows go to `glows`.
 pub(crate) fn lights(d: &Draw, k: usize, heads: &mut Vec<Emitter>, emitters: &mut Vec<Emitter>, glows: &mut Vec<Glow>) {
     let (m, z) = (d.m(), d.z());
     for f in flights(d, k) {
         let size = f.size * z;
+        let drawn = head_px(f.size, z);
         for h in &f.heads {
             heads.push(Emitter {
                 at: [h.at[0], h.at[1], HB],
@@ -556,7 +597,7 @@ pub(crate) fn lights(d: &Draw, k: usize, heads: &mut Vec<Emitter>, emitters: &mu
             glows.push(Glow {
                 x,
                 y,
-                r: HEAD_GLOW.0 * size,
+                r: HEAD_GLOW.0 * drawn,
                 col: f.col.map(|c| c * 0.8 + 50.0),
                 inten: HEAD_GLOW.1 * h.fade,
             });
@@ -565,7 +606,8 @@ pub(crate) fn lights(d: &Draw, k: usize, heads: &mut Vec<Emitter>, emitters: &mu
         let (Some(&(_, s0)), Some(&(_, s1))) = (f.pts.first(), f.pts.last()) else {
             continue;
         };
-        if f.trail == Trail::None || s1 <= s0 {
+        // (a shot of no size leaves no trail, and its glows would lie no way apart, without end)
+        if f.trail == Trail::None || s1 <= s0 || f.size <= 0.0 {
             continue;
         }
         let every = TRAIL_GLOW_EVERY * f.size / SPIKE_SIZE;
@@ -758,8 +800,9 @@ impl<'a> Way<'a> {
 /// unit, in `col` as much as `fade`. A trail unit is a page unit for a shot of the spike's size (TRUMPET's 13), so
 /// every trail is the spike's at TRUMPET's size and in proportion at any other. Each is made of capsules of light, a
 /// halo 1.9 times its thickness in `col` round a white-hot core 0.6 times it, thickening and brightening toward the
-/// head (`u`, 0 at the oldest point and 1 at the end by the head); its marks are anchored to the way, so they do not
-/// crawl as it flies:
+/// head (`u`, 0 at the oldest point and 1 at the end by the head), but over its last `clear` trail units thinning to
+/// [`THIN`] of it at its end, every mark drawn that much smaller, so the head's glyph stands clear of it (carried
+/// ruling R77; 0 for none); its marks are anchored to the way, so they do not crawl as it flies:
 ///
 /// - a line: the spike's, `0.5 + 5.5 u^2` thick;
 /// - dashes: a thinner line, 9 on and 7 off;
@@ -770,7 +813,16 @@ impl<'a> Way<'a> {
 /// - a cable: an even line all the way back to where it left, its plug glowing there;
 /// - a chain: a ring and a bar across in turn every 7;
 /// - none: nothing.
-pub(crate) fn light_trail(arr: &mut Img<f32>, pts: &[(f64, f64, f64)], trail: Trail, sc: f64, col: V3, fade: f64) {
+#[allow(clippy::too_many_arguments)] // a trail's own numbers
+pub(crate) fn light_trail(
+    arr: &mut Img<f32>,
+    pts: &[(f64, f64, f64)],
+    trail: Trail,
+    sc: f64,
+    col: V3,
+    fade: f64,
+    clear: f64,
+) {
     let n = pts.len();
     if n < 2 || !sc.is_finite() || sc <= 0.0 || fade <= 0.0 {
         return;
@@ -778,18 +830,33 @@ pub(crate) fn light_trail(arr: &mut Img<f32>, pts: &[(f64, f64, f64)], trail: Tr
     let (s0, s1) = (pts[0].2, pts[n - 1].2);
     let span = (s1 - s0).max(1e-9);
     let near = |s: f64| ((s - s0) / span).clamp(0.0, 1.0);
+    // how much of its thickness it keeps at `s`: all of it, but over its last `clear` units thinning to THIN
+    let thin = |s: f64| {
+        if clear > 0.0 {
+            THIN + (1.0 - THIN) * (1.0 - ss(s1 - clear, s1, s))
+        } else {
+            1.0
+        }
+    };
     // the marks every `step` trail units along it: where each lies, which way the trail runs there, how near the
-    // head, and its number along the way
+    // head, its number along the way and how much of its size it keeps
     let marks = |step: f64| {
         let first = (s0 / step).floor() as i64 + 1;
         let last = (s1 / step).floor() as i64;
         (first..=last).map(move |i| {
             let s = i as f64 * step;
             let (c, dir) = at(pts, s);
-            (c, dir, near(s), i)
+            (c, dir, near(s), i, thin(s))
         })
     };
     let side = |c: (f64, f64), dir: (f64, f64), off: f64| (c.0 - dir.1 * off, c.1 + dir.0 * off);
+    // a beam's look at `s` from its look by how near the head it lies, thinned
+    let thinned = |look: fn(f64) -> (f64, f64, f64)| {
+        move |s: f64| {
+            let (thick, halo, core) = look(near(s));
+            (thick * thin(s), halo, core)
+        }
+    };
     match trail {
         Trail::None => {}
         Trail::Line => beams(
@@ -798,8 +865,7 @@ pub(crate) fn light_trail(arr: &mut Img<f32>, pts: &[(f64, f64, f64)], trail: Tr
             sc,
             col,
             fade,
-            near,
-            |u| (0.5 + 5.5 * u * u, 0.08 + 0.5 * u, 0.2 + 0.8 * u),
+            thinned(|u| (0.5 + 5.5 * u * u, 0.08 + 0.5 * u, 0.2 + 0.8 * u)),
             |_| true,
         ),
         Trail::Dashes => beams(
@@ -808,21 +874,20 @@ pub(crate) fn light_trail(arr: &mut Img<f32>, pts: &[(f64, f64, f64)], trail: Tr
             sc,
             col,
             fade,
-            near,
-            |u| (0.4 + 2.4 * u * u, 0.12 + 0.6 * u, 0.3 + 0.9 * u),
+            thinned(|u| (0.4 + 2.4 * u * u, 0.12 + 0.6 * u, 0.3 + 0.9 * u)),
             |s| s.rem_euclid(16.0) < 9.0,
         ),
         Trail::Dots => {
-            for (c, _, u, _) in marks(12.0) {
-                let r = (0.8 + 2.2 * u) * sc;
+            for (c, _, u, _, k) in marks(12.0) {
+                let r = (0.8 + 2.2 * u) * sc * k;
                 capsule(arr, c, c, 1.9 * r, col, (0.3 + 0.6 * u) * fade);
                 capsule(arr, c, c, 0.6 * r, WHITE_HOT, (0.5 + 0.9 * u) * fade);
             }
         }
         Trail::Notes => {
-            for (c, dir, u, i) in marks(22.0) {
+            for (c, dir, u, i, k) in marks(22.0) {
                 let off = if i.rem_euclid(2) == 0 { 4.0 } else { -4.0 } * sc;
-                let size = (2.2 + 1.8 * u) * sc;
+                let size = (2.2 + 1.8 * u) * sc * k;
                 light_glyph(
                     arr,
                     Glyph::NoteHead,
@@ -836,9 +901,9 @@ pub(crate) fn light_trail(arr: &mut Img<f32>, pts: &[(f64, f64, f64)], trail: Tr
         }
         Trail::Sparks => {
             let pale = col.map(|v| v + (255.0 - v) * 0.5);
-            for (c, dir, u, i) in marks(12.0) {
+            for (c, dir, u, i, k) in marks(12.0) {
                 let off = if i.rem_euclid(2) == 0 { 5.0 } else { -5.0 } * sc;
-                let size = (1.6 + 2.8 * u) * sc;
+                let size = (1.6 + 2.8 * u) * sc * k;
                 light_glyph(
                     arr,
                     Glyph::Spark,
@@ -852,15 +917,15 @@ pub(crate) fn light_trail(arr: &mut Img<f32>, pts: &[(f64, f64, f64)], trail: Tr
         }
         Trail::Smoke => {
             let smoke = col.map(|v| v * 0.4 + 0.6 * 212.0);
-            for (c, _, u, _) in marks(7.0) {
-                light_ring(arr, c, 0.0, (1.5 + 3.5 * (1.0 - u)) * sc, smoke, 0.32 * u * fade);
+            for (c, _, u, _, k) in marks(7.0) {
+                light_ring(arr, c, 0.0, (1.5 + 3.5 * (1.0 - u)) * sc * k, smoke, 0.32 * u * fade);
             }
         }
         Trail::Wave => {
             let wavy: Vec<(f64, f64, f64)> = (0..n)
                 .map(|j| {
                     let (x, y, s) = pts[j];
-                    let off = 4.0 * dmath::sin(dmath::TAU * s / 20.0) * near(s) * sc;
+                    let off = 4.0 * dmath::sin(dmath::TAU * s / 20.0) * near(s) * thin(s) * sc;
                     let (px, py) = side((x, y), runs(pts, j), off);
                     (px, py, s)
                 })
@@ -871,15 +936,14 @@ pub(crate) fn light_trail(arr: &mut Img<f32>, pts: &[(f64, f64, f64)], trail: Tr
                 sc,
                 col,
                 fade,
-                near,
-                |u| (0.35 + 1.4 * u * u, 0.12 + 0.6 * u, 0.3 + 0.9 * u),
+                thinned(|u| (0.35 + 1.4 * u * u, 0.12 + 0.6 * u, 0.3 + 0.9 * u)),
                 |_| true,
             );
         }
         Trail::Zigzag => {
             let zig: Vec<(f64, f64, f64)> = std::iter::once(pts[0])
-                .chain(marks(5.0).map(|(c, dir, _, i)| {
-                    let off = if i.rem_euclid(2) == 0 { 4.0 } else { -4.0 } * sc;
+                .chain(marks(5.0).map(|(c, dir, _, i, k)| {
+                    let off = if i.rem_euclid(2) == 0 { 4.0 } else { -4.0 } * sc * k;
                     let (x, y) = side(c, dir, off);
                     (x, y, i as f64 * 5.0)
                 }))
@@ -891,14 +955,13 @@ pub(crate) fn light_trail(arr: &mut Img<f32>, pts: &[(f64, f64, f64)], trail: Tr
                 sc,
                 col,
                 fade,
-                near,
-                |u| (0.35 + 1.2 * u * u, 0.15 + 0.6 * u, 0.35 + 0.9 * u),
+                thinned(|u| (0.35 + 1.2 * u * u, 0.15 + 0.6 * u, 0.35 + 0.9 * u)),
                 |_| true,
             );
         }
         Trail::Ripples => {
-            for (c, dir, u, _) in marks(14.0) {
-                let r = (3.0 + 7.0 * (1.0 - u)) * sc;
+            for (c, dir, u, _, k) in marks(14.0) {
+                let r = (3.0 + 7.0 * (1.0 - u)) * sc * k;
                 let ahead = dmath::atan2(dir.1, dir.0);
                 let arc: Vec<(f64, f64, f64)> = (0..=12)
                     .map(|q| {
@@ -906,21 +969,12 @@ pub(crate) fn light_trail(arr: &mut Img<f32>, pts: &[(f64, f64, f64)], trail: Tr
                         (c.0 + r * dmath::cos(a), c.1 + r * dmath::sin(a), 0.0)
                     })
                     .collect();
-                let thick = 0.45 + 0.45 * u;
-                beams(
-                    arr,
-                    &arc,
-                    sc,
-                    col,
-                    fade,
-                    |_| u,
-                    |_| (thick, 0.2 + 0.5 * u, 0.35 + 0.8 * u),
-                    |_| true,
-                );
+                let look = ((0.45 + 0.45 * u) * k, 0.2 + 0.5 * u, 0.35 + 0.8 * u);
+                beams(arr, &arc, sc, col, fade, |_| look, |_| true);
             }
         }
         Trail::Cable => {
-            beams(arr, pts, sc, col, fade, near, |_| (1.1, 0.35, 0.7), |_| true);
+            beams(arr, pts, sc, col, fade, |s| (1.1 * thin(s), 0.35, 0.7), |_| true);
             if s0 < 1.0 {
                 let c = (pts[0].0, pts[0].1);
                 capsule(arr, c, c, 1.9 * 2.2 * sc, col, 0.6 * fade);
@@ -928,15 +982,15 @@ pub(crate) fn light_trail(arr: &mut Img<f32>, pts: &[(f64, f64, f64)], trail: Tr
             }
         }
         Trail::Chain => {
-            for (c, dir, u, i) in marks(7.0) {
-                let k = (0.5 + 0.5 * u) * fade;
+            for (c, dir, u, i, k) in marks(7.0) {
+                let a = (0.5 + 0.5 * u) * fade;
                 if i.rem_euclid(2) == 0 {
-                    light_ring(arr, c, 2.4 * sc, 0.55 * sc, col, 0.8 * k);
-                    light_ring(arr, c, 2.4 * sc, 0.25 * sc, WHITE_HOT, 0.6 * k);
+                    light_ring(arr, c, 2.4 * sc * k, 0.55 * sc * k, col, 0.8 * a);
+                    light_ring(arr, c, 2.4 * sc * k, 0.25 * sc * k, WHITE_HOT, 0.6 * a);
                 } else {
-                    let (a, b) = (side(c, dir, -2.4 * sc), side(c, dir, 2.4 * sc));
-                    capsule(arr, a, b, 1.9 * 0.6 * sc, col, 0.6 * k);
-                    capsule(arr, a, b, 0.6 * 0.6 * sc, WHITE_HOT, 0.9 * k);
+                    let (p, q) = (side(c, dir, -2.4 * sc * k), side(c, dir, 2.4 * sc * k));
+                    capsule(arr, p, q, 1.9 * 0.6 * sc * k, col, 0.6 * a);
+                    capsule(arr, p, q, 0.6 * 0.6 * sc * k, WHITE_HOT, 0.9 * a);
                 }
             }
         }
@@ -945,18 +999,16 @@ pub(crate) fn light_trail(arr: &mut Img<f32>, pts: &[(f64, f64, f64)], trail: Tr
 
 /// Light along the polyline `pts` (screen points with how far along their way each lies, trail units), `sc` screen
 /// pixels a trail unit, cut in pieces at most two trail units long: each piece a halo 1.9 times its thickness in `col`
-/// and a white-hot core 0.6 times it, its thickness (trail units) and their strengths `look(u)` at its start, `u` how
-/// near the head it lies (`near(s)`), as much as `fade`; each piece's light weighted by its length over two trail
-/// units, so a trail is as bright whatever its points' spacing (at TRUMPET's size and the path's 2 units, the spike's
-/// capsules exactly). A piece shows where `keep` holds at its middle.
-#[allow(clippy::too_many_arguments)] // a beam's own numbers
+/// and a white-hot core 0.6 times it, its thickness (trail units) and their strengths `look(s)` at its start `s`, as
+/// much as `fade`; each piece's light weighted by its length over two trail units, so a trail is as bright whatever
+/// its points' spacing (at TRUMPET's size and the path's 2 units, the spike's capsules exactly). A piece shows where
+/// `keep` holds at its middle.
 fn beams(
     arr: &mut Img<f32>,
     pts: &[(f64, f64, f64)],
     sc: f64,
     col: V3,
     fade: f64,
-    near: impl Fn(f64) -> f64,
     look: impl Fn(f64) -> (f64, f64, f64),
     keep: impl Fn(f64) -> bool,
 ) {
@@ -974,7 +1026,7 @@ fn beams(
             if !keep(a.2 + (b.2 - a.2) * (f0 + f1) / 2.0) {
                 continue;
             }
-            let (thick, halo, core) = look(near(s));
+            let (thick, halo, core) = look(s);
             let p0 = (a.0 + (b.0 - a.0) * f0, a.1 + (b.1 - a.1) * f0);
             let p1 = (a.0 + (b.0 - a.0) * f1, a.1 + (b.1 - a.1) * f1);
             let r = thick * sc;
