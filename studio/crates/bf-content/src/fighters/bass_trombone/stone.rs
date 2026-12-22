@@ -112,7 +112,7 @@ pub fn veins(q: V3, seed: u64) -> f64 {
         q[2] * 1.5 + 0.7 * s,
     );
     let line = (1.0 - (2.0 * n - 1.0).abs() * 7.0).max(0.0);
-    0.07 * (warp - 0.5) - 0.17 * line * line
+    0.1 * (warp - 0.5) - 0.3 * line * line
 }
 
 /// A place on a stone being drawn.
@@ -135,7 +135,7 @@ impl Spot {
     pub fn bright(&self, seed: u64) -> f64 {
         let edge = if self.part == BEVEL { 0.2 } else { 0.0 };
         let foot = 0.16 * (1.0 - self.w[1] / 0.3).clamp(0.0, 1.0);
-        0.2 + 0.66 * self.kd + edge + veins(self.q, seed) - foot
+        0.16 + 0.78 * self.kd + edge + veins(self.q, seed) - foot
     }
 
     /// The marble at brightness `v`, in steps with a dithered edge.

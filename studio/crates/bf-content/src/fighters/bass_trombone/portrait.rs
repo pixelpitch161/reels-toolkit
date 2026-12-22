@@ -8,25 +8,43 @@ use bf_picture::sprite::render_sprite;
 const R: u32 = 44;
 /// How much fatter the outline is cut than the model is, in pixels.
 const FAT: i64 = 2;
+/// The turns it is looked at from, to find the one that shows the most of it.
+const VIEWS: usize = 12;
+/// The most it is blown up to fill the stone.
+const MOST: f64 = 2.2;
 
 /// A carved picture: how deep each of its points is cut.
 #[derive(Clone, Debug)]
 pub struct Portrait {
     n: usize,
+    /// The middle of its outline, and half its longer side, in its own pixels.
+    mid: [f64; 2],
+    half: f64,
     /// The brightness each point adds to the stone's; `None` outside the outline.
     cut: Vec<Option<f32>>,
 }
 
 impl Portrait {
-    /// Fighter `k`'s, as the VS card shows it.
+    /// Fighter `k`'s, turned to the side that shows the most of it.
     pub fn of(p: &PictureCtx, k: usize) -> Portrait {
         let (yaw, _, roll) = p.view[k];
-        let img = p
-            .looks
-            .get(k)
-            .and_then(|l| l.sprite(R, yaw, roll))
-            .unwrap_or_else(|| render_sprite(&p.meshes[k], R, yaw, roll));
-        Portrait::from(&img)
+        let look = |yaw: f64| {
+            p.looks
+                .get(k)
+                .and_then(|l| l.sprite(R, yaw, roll))
+                .unwrap_or_else(|| render_sprite(&p.meshes[k], R, yaw, roll))
+        };
+        let mut best = look(yaw);
+        // its own view wins a near tie: it is how the fight shows it
+        let mut most = seen(&best) * 1.15;
+        for i in 1..VIEWS {
+            let img = look(yaw + std::f64::consts::PI * i as f64 / VIEWS as f64);
+            let n = seen(&img);
+            if n > most {
+                (best, most) = (img, n);
+            }
+        }
+        Portrait::from(&best)
     }
 
     fn from(img: &Img<u8>) -> Portrait {
@@ -64,17 +82,32 @@ impl Portrait {
                 Some(v)
             })
             .collect();
-        Portrait { n, cut }
+        let mut b = [n, n, 0, 0];
+        for (i, _) in mask.iter().enumerate().filter(|m| *m.1) {
+            let (x, y) = (i % n, i / n);
+            b = [b[0].min(x), b[1].min(y), b[2].max(x + 1), b[3].max(y + 1)];
+        }
+        let [x0, y0, x1, y1] = b.map(|v| v as f64);
+        let half = (0.5 * (x1 - x0).max(y1 - y0)).max(f64::from(R) / MOST);
+        Portrait {
+            n,
+            mid: [0.5 * (x0 + x1), 0.5 * (y0 + y1)],
+            half,
+            cut,
+        }
     }
 
-    /// How deep it is cut at `at`, x to the right and y down, 1 the model's radius; `None` outside its outline.
+    /// How deep it is cut at `at`, x to the right and y down, 1 half its longer side; `None` outside its outline.
     pub fn at(&self, at: [f64; 2]) -> Option<f64> {
-        let r = f64::from(R);
-        let c = self.n as f64 / 2.0;
-        let (x, y) = ((c + at[0] * r).floor(), (c + at[1] * r).floor());
+        let [x, y] = [0, 1].map(|c| (self.mid[c] + at[c] * self.half).floor());
         if x < 0.0 || y < 0.0 || x >= self.n as f64 || y >= self.n as f64 {
             return None;
         }
         self.cut[y as usize * self.n + x as usize].map(f64::from)
     }
+}
+
+/// How much of the picture the instrument covers.
+fn seen(img: &Img<u8>) -> f64 {
+    (0..img.w * img.h).filter(|i| img.px(i % img.w, i / img.w)[3] > 0).count() as f64
 }
