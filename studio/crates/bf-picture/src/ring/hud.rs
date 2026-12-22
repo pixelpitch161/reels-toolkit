@@ -421,7 +421,7 @@ impl PictureCtx {
             }
             let hp = self.hp_at(k, t);
             Fighter {
-                name: crate::names::drawn(&self.names[k]).to_string(),
+                name: crate::names::hud(&self.names[k]).to_string(),
                 color: self.looks[k].hud_colour().unwrap_or(self.col[k]),
                 hp,
                 hp_max: 100.0,

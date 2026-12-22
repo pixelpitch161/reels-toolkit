@@ -38,5 +38,6 @@ music_seed = 1
 effects = "bold"
 
 [picture.title_lines]
+"CONTRA-ALTO CLARINET" = ["CONTRA-ALTO", "CLARINET"]
 
 [captions]

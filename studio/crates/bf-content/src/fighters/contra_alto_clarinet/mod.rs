@@ -18,6 +18,7 @@ use bf_sound::voice::Voice;
 pub mod card;
 mod clips;
 mod draw;
+mod finale;
 pub mod look;
 mod meeting;
 pub mod personality;

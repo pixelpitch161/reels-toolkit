@@ -6,15 +6,17 @@
 use bf_core::event::Event;
 use bf_core::roster::FighterCfg;
 use bf_picture::camera::{Cam, V3};
-use bf_picture::img::Img;
-use bf_picture::look::{CanvasCtx, FrameCtx, Look, Payload, Phase};
+use bf_picture::img::{Img, RgbF};
+use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Look, Payload, Phase, Pic};
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
 use bf_picture::scene::{R_BALL as R, to_world};
+use bf_picture::title::layout::Layout;
 
 use super::clips::Clips;
 use super::draw::{Clip, W2, dist, px};
+use super::finale;
 use super::meeting;
 use super::shredder::{self, Ball};
 use super::stamp::{self, Under};
@@ -73,6 +75,24 @@ impl ContraAltoLook {
 }
 
 impl Look for ContraAltoLook {
+    /// Its own panel on the VS card ([`crate::fighters::shared::panels::contra_alto_clarinet`]).
+    fn title_pattern(&self, base: &mut RgbF) {
+        crate::fighters::shared::panels::contra_alto_clarinet(base);
+    }
+
+    /// On the bold VS card: a note clipped to its panel, with the name players give it.
+    fn title_deco(&self, side: usize, _card: &Layout) -> Option<(RgbF, Img<f64>)> {
+        Some(finale::aka(side))
+    }
+
+    /// Its shatter parts: lengths of silver tube, bent paperclips, keys.
+    fn shards(&self) -> Vec<String> {
+        finale::PARTS
+            .iter()
+            .flat_map(|&(kind, n)| std::iter::repeat_n(kind.to_string(), n))
+            .collect()
+    }
+
     fn setup(&mut self, p: &PictureCtx, k: usize) {
         self.setup_as(p, k, &p.cfg[k]);
     }
@@ -265,6 +285,50 @@ impl Look for ContraAltoLook {
             self.clips.words(arr, f, self.k);
             meeting::words(&self.meetings, arr, f, self.k);
         }
+    }
+
+    /// The end, over the finished ring: its gold frame if it won, its pink slip if it lost.
+    fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        if f.t < p.t_hs || !p.t_ko.is_finite() {
+            return;
+        }
+        let me = drawn.iter().find(|d| d.k == self.k).map(|d| (d.s, d.rp));
+        let end = |arr: &mut Img<f32>| {
+            if p.win == self.k {
+                finale::award(p, arr, f, self.k, me);
+            } else {
+                finale::draw_slip(p, arr, f, self.k);
+            }
+        };
+        match img {
+            Pic::F32(arr) => end(arr),
+            Pic::F64(pic) => {
+                // (the kit draws on the ring's own kind of picture)
+                let mut arr = Img::<f32>::new(pic.w, pic.h, pic.c);
+                for (a, b) in arr.data.iter_mut().zip(&pic.data) {
+                    *a = *b as f32;
+                }
+                end(&mut arr);
+                for (a, b) in arr.data.iter().zip(&mut pic.data) {
+                    *b = f64::from(*a);
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)] // the ring's signature
+    fn draw_shard(
+        &self,
+        _p: &PictureCtx,
+        arr: &mut Img<f32>,
+        cam: &Cam,
+        kind: &str,
+        pos: V3,
+        rot: f64,
+        size: f64,
+        _curl: f64,
+    ) {
+        finale::part(arr, cam, kind, pos, rot, size);
     }
 
     fn draw_item(&self, _p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
