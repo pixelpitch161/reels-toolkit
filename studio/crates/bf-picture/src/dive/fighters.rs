@@ -375,7 +375,9 @@ impl Fighters {
                     if !offed.contains(&o.who) {
                         let from = now[o.who].unwrap_or(o.over);
                         let t0 = o.t - beat / 2.0;
-                        self.off(m, places, turn, o, from, o.hole, t0, o.t);
+                        // one a push leaves on a hole falls once it has come to it
+                        let late = (self.last_end(o.who) - t0).max(0.0);
+                        self.off(m, places, turn, o, from, o.hole, t0 + late, o.t + late);
                     }
                     now[o.who] = None;
                 }
