@@ -44,4 +44,9 @@ mod tests {
         assert_eq!(super::drawn("TROMBONE"), "TROMBONE");
         assert_eq!(super::drawn("BARITONE HORN"), "BARITONE HORN");
     }
+
+    #[test]
+    fn the_voice_is_drawn_as_the_mic() {
+        assert_eq!(super::drawn("VOICE"), "MIC");
+    }
 }

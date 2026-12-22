@@ -13,6 +13,8 @@ pub enum Section {
     Strings,
     Keys,
     Percussion,
+    /// What fits no section of the band, such as the Voice.
+    Misc,
 }
 
 /// What the Match-up corner card and the Music screen say about a ported fighter.
@@ -90,7 +92,6 @@ const SCORE: [(&str, Section); 51] = [
     ("OPHICLEIDE", Section::Brass),
     ("TUBA", Section::Brass),
     ("SOUSAPHONE", Section::Brass),
-    ("VOICE", Section::Strings),
     ("VIOLIN", Section::Strings),
     ("VIOLA", Section::Strings),
     ("CELLO", Section::Strings),
@@ -112,6 +113,7 @@ const SCORE: [(&str, Section); 51] = [
     ("TIMPANI", Section::Percussion),
     ("SNARE DRUM", Section::Percussion),
     ("BASS DRUM", Section::Percussion),
+    ("VOICE", Section::Misc),
 ];
 
 /// The tags both ported fighters carry.
@@ -162,7 +164,7 @@ pub fn section(name: &str) -> Option<Section> {
     SCORE.iter().find(|(n, _)| *n == name).map(|(_, s)| *s)
 }
 
-/// Every roster fighter once, in score order (woodwinds, brass, strings, keys, percussion).
+/// Every roster fighter once, in score order (woodwinds, brass, strings, keys, percussion, then misc).
 pub fn shown_order() -> Vec<&'static str> {
     SCORE.iter().map(|(n, _)| *n).collect()
 }
@@ -220,7 +222,7 @@ mod tests {
             assert_eq!(order.iter().filter(|n| **n == f.name).count(), 1, "{}", f.name);
         }
         assert_eq!(&order[..2], &["FLUTE", "OBOE"]);
-        assert_eq!(order.last(), Some(&"BASS DRUM"));
+        assert_eq!(order.last(), Some(&"VOICE"));
         // sections come in order, each in one block
         let sections: Vec<Section> = order.iter().filter_map(|n| section(n)).collect();
         let mut blocks = sections.clone();
@@ -232,7 +234,8 @@ mod tests {
                 Section::Brass,
                 Section::Strings,
                 Section::Keys,
-                Section::Percussion
+                Section::Percussion,
+                Section::Misc
             ]
         );
     }
