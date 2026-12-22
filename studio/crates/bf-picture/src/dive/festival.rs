@@ -1,8 +1,8 @@
 //! The festival round the stage at dusk ([`Festival`]), drawn through the look kit: the sky with the sun going down
-//! behind the LED wall, the far trees, tents and flags, the trampled field, the stage's body with its light strip and
-//! footlights, the truss with its lamps and beams, the speakers, the people beside the stage, and the haze and motes in
-//! the air. The crowd before the stage is the [`Crowd`](super::crowd::Crowd)'s, the stage's top the [`Sheet`]'s, the LED
-//! wall's face the [`Led`]'s, the light the [`ShowNow`]'s.
+//! behind the LED wall, the far trees, tents and pennants, the trampled field with its lit stalls, festoons and
+//! strollers, the stage's body with its light strips and footlights, the truss with its lamps and beams, the speakers,
+//! and the haze and motes in the air. The crowd before the stage is the [`Crowd`](super::crowd::Crowd)'s, the stage's top
+//! the [`Sheet`]'s, the LED wall's face the [`Led`]'s, the light the [`ShowNow`]'s.
 
 use bf_core::dmath;
 use bf_stagedive::time::VIDEO;
@@ -14,12 +14,13 @@ use super::pen::{INK, hex, mix};
 use super::sheet::{EDGE, RIM, Sheet};
 use super::show::{LENS, ShowNow};
 use crate::bold::px::rnd;
-use crate::boxlook::fx::{self, Frame};
+use crate::boxlook::fx::Frame;
 use crate::boxlook::{Img, Item, Person, Solid, Surface, SurfaceOut, SurfacePx, View, fill_poly};
 use crate::camera::V3;
 use crate::config::{H, W};
 use crate::look::Pic;
 use crate::post;
+use crate::ring::bayer;
 
 /// The rim's cyan.
 pub const LINE: V3 = hex(0x3ae8d8);
@@ -234,13 +235,16 @@ fn burning(col: V3) -> V3 {
     mix(col, gold, k)
 }
 
+/// A floor point: `x`, `y` and the height.
+type Point = (f64, f64, f64);
+
 /// The speakers' horns.
 const HORN: V3 = [124.0, 112.0, 148.0];
 /// The most light the lamps' beams together lay on a pixel under the bar, of 255: a beam never washes out a fighter.
 const BEAM_MOST: f64 = 18.0;
 
 /// How bright the strip over the bar stands against the picture before the kit's darkening.
-const LIFT: f64 = 0.98;
+const LIFT: f64 = 0.94;
 
 /// The metal of the truss and the speakers' boxes.
 const METAL: V3 = [58.0, 54.0, 72.0];
@@ -304,8 +308,8 @@ impl Festival {
         ]
     }
 
-    /// The field: trampled grass and mud, dark; the footlights' and the rim's light falls in the pit in front of the
-    /// stage, and the stalls' light before their doors.
+    /// The field: trampled grass and mud, dark; the footlights' and the strips' light falls round the stage's foot, and
+    /// the stalls' light before their doors.
     fn ground(geo: &Geo) -> Ground {
         let (w, u) = (geo.side(), geo.side() / 700.0);
         let front = geo.front();
@@ -324,27 +328,31 @@ impl Festival {
             let d = y - front;
             let pit = if d > 0.0 { dmath::exp(-d / 60.0) } else { 0.0 };
             if d > -20.0 {
-                // a pool under each footlight, and the strip's cyan along the stage's foot
+                // a pool of warm light under each footlight, and between the pools the strip's cyan: on one spot the two
+                // would add up to grey
                 let ends = smooth(-60.0, 30.0, x) * smooth(w + 60.0, w - 30.0, x);
                 let off = ((x / 50.0 - (x / 50.0).floor()) - 0.5) * 50.0;
-                let pool = 0.5 + 0.7 * dmath::exp(-(off * off) / 180.0);
+                let pool = dmath::exp(-(off * off) / 170.0);
                 let near = d.max(0.0);
                 add(
-                    [104.0, 48.0, 20.0],
-                    ends * pool * dmath::exp(-near / 42.0) * (0.75 + 0.5 * rough),
+                    [138.0, 66.0, 24.0],
+                    ends * (0.14 + 0.86 * pool) * dmath::exp(-near / 40.0) * (0.8 + 0.4 * rough),
                 );
-                add([2.0, 40.0, 46.0], ends * dmath::exp(-near / 16.0));
+                add([0.0, 50.0, 60.0], ends * (1.0 - pool) * dmath::exp(-near / 26.0));
             }
             // the sides' strips on the ground beside the stage
             let beside = (-x).max(x - w);
             if beside > 0.0 && y < front {
-                add([5.0, 34.0, 38.0], dmath::exp(-beside / 34.0));
+                add([4.0, 28.0, 32.0], dmath::exp(-beside / 30.0));
             }
             for (sx, sy, half) in stalls {
                 let (dx, dy) = ((x - sx) / (1.5 * half), (y - sy - 0.8 * half) / (1.9 * half));
-                add([128.0, 62.0, 20.0], 0.8 * dmath::exp(-(dx * dx + dy * dy)));
+                add([104.0, 48.0, 15.0], 0.7 * dmath::exp(-(dx * dx + dy * dy)));
             }
-            (alb.map(|c| c * (1.0 - 0.45 * pit)), light)
+            // the sides' lamps hang right over the ground beside the stage: darker earth there, so the stage stays the
+            // brightest thing
+            let aside = smooth(-10.0, 30.0, beside) * smooth(front + 60.0, front - 60.0, y);
+            (alb.map(|c| c * (1.0 - 0.8 * pit) * (1.0 - 0.66 * aside)), light)
         })
     }
 
@@ -381,7 +389,7 @@ impl Festival {
     }
 
     /// The low speakers on the field at the stage's front corners: left and right edge, back and front, height.
-    fn subs(&self) -> Vec<[f64; 5]> {
+    pub(super) fn subs(&self) -> Vec<[f64; 5]> {
         let (w, u) = (self.geo.side(), self.u);
         let (y0, y1) = (w + 7.0, w + 44.0);
         let top = -34.0;
@@ -499,27 +507,57 @@ impl Festival {
         ((x, self.sky_y, h), SUN.2 * self.far.across)
     }
 
-    /// The dusk sky, its whole way from violet to a glowing orange inside the strip over the wall, and the sun half
-    /// set behind the wall's edge.
-    pub fn backdrop(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, view: &View) {
-        let stops: Vec<(f64, V3)> = [
-            (-6.0, hex(0xffbe5c)),
-            (6.0, hex(0xff9640)),
-            (17.0, hex(0xff6250)),
-            (29.0, hex(0xe03c7c)),
-            (43.0, hex(0x9a2e96)),
-            (62.0, hex(0x4a2488)),
-            (110.0, hex(0x221650)),
+    /// How many of the frame's rows show the sky, from the top: down to the field's far edge.
+    fn sky_rows(&self, view: &View) -> usize {
+        let edge = view.to_screen(self.far.mid, self.sky_y, Geo::FIELD_H).1;
+        (edge.ceil() + 2.0).clamp(0.0, H as f64) as usize
+    }
+
+    /// The dusk sky's colours by height: its whole way from violet to a glowing orange inside the strip over the wall.
+    /// Only the horizon glows: the deep violet over it leaves the stage the brightest thing.
+    fn dusk(&self) -> Vec<(f64, V3)> {
+        [
+            (-6.0, 0xffbe5c),
+            (5.0, 0xf48c3a),
+            (15.0, 0xd44e46),
+            (27.0, 0x962a5e),
+            (42.0, 0x5a1e66),
+            (62.0, 0x30185a),
+            (110.0, 0x1a1042),
         ]
         .iter()
-        .map(|&(up, c)| (self.far.at(0.0, up).1, c))
-        .collect();
-        fx::sky_wall(arr, depth, view, self.sky_y, &stops);
+        .map(|&(up, c)| (self.far.at(0.0, up).1, hex(c)))
+        .collect()
+    }
+
+    /// The dusk sky as [`crate::boxlook::fx::sky_wall`] draws it, but by the row: the camera is never turned, so a row of
+    /// the sky stands at one height, and from the field's far edge down the field hides it.
+    fn sky(&self, arr: &mut Img<f32>, view: &View) {
+        let stops = self.dusk();
+        let floor = view.floor();
+        let line = floor.to_world(0.0, self.sky_y, 0.0)[2];
+        for y in 0..self.sky_rows(view) {
+            let (from, way) = view.ray(W as f64 / 2.0, y as f64);
+            let height = (from[1] + (line - from[2]) / way[2] * way[1]) / floor.scale();
+            let next = stops.partition_point(|s| s.0 < height).clamp(1, stops.len() - 1);
+            let ((h0, c0), (h1, c1)) = (stops[next - 1], stops[next]);
+            let col = mix(c0, c1, ((height - h0) / (h1 - h0)).clamp(0.0, 1.0));
+            for (x, px) in arr.row_mut(y).as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                let dots = bayer(x, y);
+                *px = col.map(|v| ((v / 6.0 + dots).floor() * 6.0) as f32);
+            }
+        }
+    }
+
+    /// The sky, and the sun half set behind the wall's edge. (The frame starts as far away as the sky is, so the depth
+    /// needs nothing.)
+    pub fn backdrop(&self, arr: &mut Img<f32>, view: &View) {
+        self.sky(arr, view);
         let (at, r) = self.sun();
         let c = view.to_screen(at.0, at.1, at.2);
         let rp = r * view.px_per_unit(at.0, at.1, at.2);
         let reach = 3.4 * rp;
-        let (w, h) = (arr.w as f64, arr.h as f64);
+        let (w, h) = (arr.w as f64, self.sky_rows(view) as f64);
         let row = |v: f64| v.clamp(0.0, h) as usize;
         let col = |v: f64| v.clamp(0.0, w) as usize;
         for y in row(c.1 - reach)..row(c.1 + reach + 1.0) {
@@ -540,7 +578,7 @@ impl Festival {
                     Some((_, sun)) => px.copy_from_slice(&sun.map(|v: f64| v as f32)),
                     None => {
                         let k = (1.0 - (d - 1.0) / 2.4).max(0.0);
-                        let k = (k * k * 8.0 + crate::ring::bayer(x, y)).floor() / 8.0 * 0.62;
+                        let k = (k * k * 8.0 + bayer(x, y)).floor() / 8.0 * 0.62;
                         for (o, v) in px.iter_mut().zip([255.0, 138.0, 58.0]) {
                             *o += (v - *o).max(0.0) * k as f32;
                         }
@@ -828,7 +866,7 @@ impl Festival {
 
     /// The festoons: from each tower a string of bulbs hangs to a pole beside the stage. Each side's bulbs, and the
     /// pole's top.
-    fn festoons(&self) -> [(Vec<(f64, f64, f64)>, (f64, f64, f64)); 2] {
+    fn festoons(&self) -> [(Vec<Point>, Point); 2] {
         let (w, u) = (self.geo.side(), self.u);
         [-1.0, 1.0].map(|lr: f64| {
             let out = |d: f64| if lr < 0.0 { -d * u } else { w + d * u };
@@ -1035,7 +1073,7 @@ impl Festival {
                 (xb, y, top + 0.6),
                 (xa, y, top + 0.6),
             ];
-            fill_poly(fr, view, &edge, [118.0, 104.0, 140.0]);
+            fill_poly(fr, view, &edge, [62.0, 140.0, 152.0]);
             for (near, r, col) in [
                 (0.4, 20.0, [15.0, 13.0, 22.0]),
                 (0.8, 13.0, [58.0, 50.0, 72.0]),
@@ -1301,5 +1339,45 @@ impl Festival {
     /// The sun's middle, a floor point.
     pub(super) fn sun_at(&self) -> (f64, f64, f64) {
         self.sun().0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::boxlook::fx::sky_wall;
+
+    /// The sky drawn by the row is the kit's own, pixel for pixel, and the field hides every row it leaves out.
+    #[test]
+    fn the_skys_rows_are_the_kits() {
+        for n in 5..=8 {
+            let geo = Geo::new(n);
+            let (w, (x, y, _)) = (geo.side(), geo.whole());
+            let place = Festival::new(&geo);
+            for (at, shake) in [
+                ((x, y, 1.0), (0.0, 0.0)),
+                ((x, y, 1.0), (3.0, -4.0)),
+                (geo.kept((0.2 * w, 0.2 * w, 1.4)), (0.0, 0.0)),
+                (geo.kept((0.8 * w, 0.6 * w, 1.8)), (-2.0, 2.0)),
+            ] {
+                let view = geo.view(at, shake);
+                let (mut all, mut rows) = (Img::<f32>::new(W, H, 3), Img::<f32>::new(W, H, 3));
+                sky_wall(&mut all, &mut Img::new(W, H, 1), &view, place.sky_y, &place.dusk());
+                place.sky(&mut rows, &view);
+                let end = place.sky_rows(&view);
+                assert!((1..H).contains(&end), "{n}: {end} rows of sky");
+                assert!(
+                    all.data[..end * W * 3] == rows.data[..end * W * 3],
+                    "{n}: the sky at {at:?}"
+                );
+                for sx in [0.0, W as f64 - 1.0] {
+                    let field = view.to_plane(sx, end as f64, Geo::FIELD_H).expect("the field");
+                    assert!(
+                        field.1 >= place.sky_y,
+                        "{n}: the field under the sky at {at:?}: {field:?}"
+                    );
+                }
+            }
+        }
     }
 }

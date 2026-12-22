@@ -54,8 +54,8 @@ pub struct Scene<'a> {
 }
 
 impl Hooks for Scene<'_> {
-    fn backdrop(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, view: &View) {
-        self.place.backdrop(arr, depth, view);
+    fn backdrop(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, view: &View) {
+        self.place.backdrop(arr, view);
     }
 
     fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
