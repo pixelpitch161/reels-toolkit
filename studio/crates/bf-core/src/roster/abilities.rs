@@ -16,6 +16,7 @@ pub mod below_hearing;
 pub mod buzz;
 pub mod buzz_roll;
 pub mod cannons;
+pub mod chair_reaction;
 pub mod clamp;
 pub mod company_front;
 pub mod constrict;
@@ -30,6 +31,7 @@ pub mod earthquake;
 pub mod encore;
 pub mod endless;
 pub mod far;
+pub mod first_chair;
 pub mod five_octaves;
 pub mod flam;
 pub mod flank;
@@ -54,6 +56,7 @@ pub mod lights_out;
 pub mod melody;
 pub mod mountain;
 pub mod multiball;
+pub mod musical_chairs;
 pub mod neither;
 pub mod not_a_euphonium;
 pub mod octave;
@@ -357,6 +360,12 @@ pub enum AbilityKind {
     WordSteps,
     /// `earthquake`: VOICE's MIC DROP (a Studio kind).
     Earthquake,
+    /// `musical_chairs`: ALTO CLARINET's MUSICAL CHAIRS (a Studio kind).
+    MusicalChairs,
+    /// `chair_reaction`: ALTO CLARINET's CHAIR REACTION (a Studio kind).
+    ChairReaction,
+    /// `first_chair`: ALTO CLARINET's FIRST CHAIR (a Studio kind).
+    FirstChair,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).
     Unsupported(String),
@@ -563,6 +572,12 @@ pub enum AbilitySettings {
     WordSteps(word_steps::WordStepsCfg),
     /// Kind `earthquake`.
     Earthquake(earthquake::EarthquakeCfg),
+    /// Kind `musical_chairs`.
+    MusicalChairs(musical_chairs::MusicalChairsCfg),
+    /// Kind `chair_reaction`.
+    ChairReaction(chair_reaction::ChairReactionCfg),
+    /// Kind `first_chair`.
+    FirstChair(first_chair::FirstChairCfg),
 }
 
 impl AbilityKind {
@@ -674,6 +689,9 @@ impl AbilityKind {
             AbilityKind::DooWop => "doo_wop",
             AbilityKind::WordSteps => "word_steps",
             AbilityKind::Earthquake => "earthquake",
+            AbilityKind::MusicalChairs => "musical_chairs",
+            AbilityKind::ChairReaction => "chair_reaction",
+            AbilityKind::FirstChair => "first_chair",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
     }
@@ -785,6 +803,9 @@ impl AbilityKind {
             "doo_wop" if doo_wop::PORTED => AbilityKind::DooWop,
             "word_steps" if word_steps::PORTED => AbilityKind::WordSteps,
             "earthquake" if earthquake::PORTED => AbilityKind::Earthquake,
+            "musical_chairs" if musical_chairs::PORTED => AbilityKind::MusicalChairs,
+            "chair_reaction" if chair_reaction::PORTED => AbilityKind::ChairReaction,
+            "first_chair" if first_chair::PORTED => AbilityKind::FirstChair,
             other => AbilityKind::Unsupported(other.to_string()),
         }
     }
@@ -895,6 +916,9 @@ impl AbilityKind {
             AbilityKind::DooWop => doo_wop::REQUIRED,
             AbilityKind::WordSteps => word_steps::REQUIRED,
             AbilityKind::Earthquake => earthquake::REQUIRED,
+            AbilityKind::MusicalChairs => musical_chairs::REQUIRED,
+            AbilityKind::ChairReaction => chair_reaction::REQUIRED,
+            AbilityKind::FirstChair => first_chair::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1007,6 +1031,9 @@ impl AbilityKind {
             AbilityKind::DooWop => doo_wop::ALLOWED,
             AbilityKind::WordSteps => word_steps::ALLOWED,
             AbilityKind::Earthquake => earthquake::ALLOWED,
+            AbilityKind::MusicalChairs => musical_chairs::ALLOWED,
+            AbilityKind::ChairReaction => chair_reaction::ALLOWED,
+            AbilityKind::FirstChair => first_chair::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1125,6 +1152,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::DooWop => AbilitySettings::DooWop(doo_wop::parse(e, prefix, ab)?),
         AbilityKind::WordSteps => AbilitySettings::WordSteps(word_steps::parse(e, prefix, ab)?),
         AbilityKind::Earthquake => AbilitySettings::Earthquake(earthquake::parse(e, prefix, ab)?),
+        AbilityKind::MusicalChairs => AbilitySettings::MusicalChairs(musical_chairs::parse(e, prefix, ab)?),
+        AbilityKind::ChairReaction => AbilitySettings::ChairReaction(chair_reaction::parse(e, prefix, ab)?),
+        AbilityKind::FirstChair => AbilitySettings::FirstChair(first_chair::parse(e, prefix, ab)?),
     })
 }
 
@@ -1236,6 +1266,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::DooWop => doo_wop::check(e, prefix, ab),
         AbilityKind::WordSteps => word_steps::check(e, prefix, ab),
         AbilityKind::Earthquake => earthquake::check(e, prefix, ab),
+        AbilityKind::MusicalChairs => musical_chairs::check(e, prefix, ab),
+        AbilityKind::ChairReaction => chair_reaction::check(e, prefix, ab),
+        AbilityKind::FirstChair => first_chair::check(e, prefix, ab),
     }
 }
 

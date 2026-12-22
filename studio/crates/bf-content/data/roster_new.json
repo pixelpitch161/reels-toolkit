@@ -858,6 +858,22 @@
    "pp": "VOICE",
    "register": [55, 79],
    "idiom": "lead"
+  },
+  {
+   "name": "ALTO CLARINET",
+   "color": [8, 76, 56],
+   "dark": [2, 34, 26],
+   "corner": "red",
+   "view": [0, 18, 0],
+   "weapon": {"kind": "seats", "style": "seats", "name": "TAKE A SEAT"},
+   "abilities": {
+    "unlock1": {"name": "MUSICAL CHAIRS", "kind": "musical_chairs", "every_bars": 5},
+    "unlock2": {"name": "CHAIR REACTION", "kind": "chair_reaction", "every_bars": 6},
+    "low": {"name": "FIRST CHAIR", "kind": "first_chair"}
+   },
+   "pp": "ALTO CLARINET",
+   "register": [43, 72],
+   "idiom": "chalumeau"
   }
  ]
 }
