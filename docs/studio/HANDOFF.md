@@ -792,7 +792,8 @@ overlooked office worker who fights with paperclips. One form; everything it doe
   `at`; `contralto::hauls`), and the SYNTH's cables snap against it. The enemy is placed a chain's length from the
   fighter, so whatever drags the fighter towards the enemy drags the enemy along: the SYNTH's cable once ran both out of
   the ring that way. The test is `it_sits_fast_while_the_chain_is_taut`. Its shredder takes the enemy past the ropes on
-  purpose, for 2.4 beats, so `tests/all_pairings.rs` allows its enemy 55 frames out there (`TAKES_OUT`).
+  purpose, for 2.4 beats, so `tests/all_pairings.rs` allows its enemy 55 frames out there (`TAKES_OUT`), and
+  `tests/second_edition.rs` does not count the time the shredder has it (`shredded`).
 - **The Classic sound lock** gained BASS RECORDER v CONTRA-ALTO CLARINET (the Bass Recorder's partner moved from the PIANO to it).
   Its line in `golden/classic-windows.txt` was written on Linux: if `classic_golden` asks for another on the PC, write that.
 
