@@ -60,7 +60,9 @@ fn piece(i: u64, t: f64) -> Option<([f64; 2], f64, f64, bool)> {
 }
 
 /// Draws the pieces of the glass, `t` seconds after the burst: the ones in the air, or the ones that lie.
+/// Fresh from the burst they are all white.
 pub(super) fn shards(cam: &Cam, t: f64, lying: bool, dim: f64, arr: &mut Img<f32>) {
+    let dim = if t < 0.04 { 1.0 } else { (dim + 0.2).min(1.0) };
     for i in 0..PIECES {
         let Some((at, high, spin, lies)) = piece(i, t) else {
             continue;
@@ -102,7 +104,7 @@ pub(super) fn shards(cam: &Cam, t: f64, lying: bool, dim: f64, arr: &mut Img<f32
             .0
         };
         let glint = dmath::sin(2.3 * spin);
-        let col = GLASS[if glint > 0.55 {
+        let col = GLASS[if glint > 0.55 || t < 0.04 {
             2
         } else if glint > -0.2 {
             1
@@ -117,6 +119,29 @@ pub(super) fn shards(cam: &Cam, t: f64, lying: bool, dim: f64, arr: &mut Img<f32
             &(0..n).map(|j| corner(j, 0.0)).collect::<Vec<_>>(),
             col.map(|c| c * dim),
         );
+    }
+}
+
+/// Seconds the burst's light stands.
+const FLASH: f64 = 0.10;
+
+/// Draws the burst's light, `t` seconds after it: hard splinters of white and gold that shoot out all round the enemy.
+pub(super) fn flash(cam: &Cam, t: f64, arr: &mut Img<f32>) {
+    if !(0.0..FLASH).contains(&t) {
+        return;
+    }
+    let left = 1.0 - t / FLASH;
+    for i in 0..18u64 {
+        let r = |j: u64| rnd(215, i * 8 + j);
+        let a = 2.0 * PI * (i as f64 + 0.7 * r(0)) / 18.0;
+        let (c, s) = (dmath::cos(a), dmath::sin(a));
+        let from = 0.80 + 14.0 * t * (0.6 + 0.4 * r(1));
+        let to = from + (0.7 + 1.5 * r(2)) * left;
+        let wide = (0.05 + 0.10 * r(3)) * left;
+        let at = |far: f64, side: f64| px(cam, far * c - side * s, far * s + side * c - 0.4, HIGH).0;
+        let kite = |k: f64| [at(from, 0.0), at(from + 0.25 * (to - from), k), at(to, 0.0), at(from + 0.25 * (to - from), -k)];
+        fill(arr, &kite(wide + 0.045), SAND[3]);
+        fill(arr, &kite(wide), [255.0, 253.0, 240.0]);
     }
 }
 

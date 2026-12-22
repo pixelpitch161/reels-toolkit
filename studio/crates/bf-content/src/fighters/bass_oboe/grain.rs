@@ -1017,6 +1017,7 @@ impl Part for Grain {
             _ => {
                 let u = s.debris(f.t);
                 if u < 1.6 {
+                    dunes::flash(f.cam, f.t - s.t(BURST), arr);
                     dunes::spray(f.cam, u, room, arr);
                     dunes::shards(f.cam, u, false, room, arr);
                 }
