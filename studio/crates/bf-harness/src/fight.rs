@@ -11,13 +11,10 @@ use bf_core::recording::Recording;
 use bf_core::roster::FighterCfg;
 use bf_sim::parity::{BreakKind, PREFIX_FLOOR_S, PREFIX_TOL, prefix_window};
 use bf_sim::{Rules, Setup, SimError, setup_from};
-use bf_story::{BeatSheet, Stats, stats as stats_of};
 use serde_json::Value;
 
 use crate::Sim;
-use crate::refs::{
-    cached_recording, fighter_folder, index, json, list, num, recording_of, rules_map, slug, studio, text, value,
-};
+use crate::refs::{fighter_folder, index, json, list, num, recording_of, rules_map, slug, studio, text, value};
 
 /// `bf_sim::run_traced`'s type.
 pub type Traced = fn(&Setup, bool) -> Result<(Recording, Vec<&'static str>), SimError>;
@@ -419,156 +416,6 @@ pub(crate) fn window_ok(sim: &Sim, name: &str, what: &str, rs: &Recording, py: &
          (ruling M3-R5: a bug until the events around it show a knife-edge with its margin):\n {words}"
     );
     lasts
-}
-
-/// Every fight of the folder (`left`, the cached `right` and every cached scenario recording) agrees with the Rust
-/// fight of the same setup for [`PREFIX_FLOOR_S`] of fighting, or to its end. Ignored: reads the cache.
-pub fn prefix(sim: &Sim, name: &str) {
-    let doc = doc(name);
-    let mut fights: Vec<(String, Recording)> = Vec::new();
-    let left = &doc["left"];
-    fights.push(("left".into(), recording_of(left, Some(text(&left["hash"])))));
-    let right = cached_recording(text(&doc["right"]["cache"]));
-    assert_eq!(right.hash(), text(&doc["right"]["hash"]));
-    fights.push(("right".into(), right));
-    for s in list(&doc["scenarios"]) {
-        for (file, hash) in list(&s["cache"]).iter().zip(list(&s["hashes"])) {
-            let rec = cached_recording(text(file));
-            assert_eq!(rec.hash(), text(hash), "{}", text(file));
-            fights.push((text(file).rsplit('/').next().unwrap().to_string(), rec));
-        }
-    }
-    let n = fights.len();
-    let scenario_fights: usize = list(&doc["scenarios"]).iter().map(|s| list(&s["cache"]).len()).sum();
-    assert!(
-        scenario_fights > 0 && n == 2 + scenario_fights,
-        "{name}: {n} fights to compare, fight.json lists {scenario_fights} scenario fights besides left and right"
-    );
-    for (what, py) in &fights {
-        let setup = setup_like(py);
-        let rs = traced(sim, &setup, true, &format!("{name} {what}"));
-        window_ok(sim, name, what, &rs, py, &setup);
-    }
-    println!("{name}: {n} fights agree with the kit's for the prefix floor");
-}
-
-/// The Rust statistics of the fighter in the left corner against its opponent, at the folder's config, against the
-/// kit's pooled figures with milestone 1's bars. `wide`: 20,000 seeds (an independent sample, the proof); else the
-/// kit's own 2,000 seeds (a regression guard). Release builds only.
-pub fn stats(name: &str, wide: bool) {
-    let doc = doc(name);
-    let st = &doc["stats"];
-    let n = list(&st["seeds"])[1].as_u64().expect("the last seed");
-    let seeds = if wide { 1..20_001 } else { 1..n + 1 };
-    let ff = fight_file(&doc, false);
-    let base = setup_from(&ff, roster(), 0).expect("the fight file sets up");
-    let sheet = BeatSheet::for_fight(base.fighters, ff.bold()).shown_hp(ff.hp_shown());
-    let workers = std::thread::available_parallelism().map_or(3, |w| w.get()).min(3);
-    let rs = stats_of(&|seed| Setup { seed, ..base.clone() }, &sheet, seeds.clone(), workers).expect("the fights");
-    let py = pooled(&st["pooled"]);
-    println!("{name} kit  (seeds 1 to {n}): {py:?}\n{name} Rust (seeds {seeds:?}): {rs:?}");
-    assert_the_kits(name, &rs, &py);
-}
-
-/// The kit's pooled figures as a `Stats`.
-pub fn pooled(p: &Value) -> Stats {
-    let f = |k: &str| num(&p[k]);
-    Stats {
-        n: index(&p["n"]),
-        decided: index(&p["decided"]),
-        win_share: f("win_share"),
-        ko_median: f("ko_median"),
-        // the kit prints no mean K.O. time (nothing compares it)
-        ko_mean: f64::NAN,
-        ko_p10: f("ko_p10"),
-        ko_p90: f("ko_p90"),
-        no_ko_share: f("no_ko_share"),
-        lead_changes_mean: f("lead_changes_mean"),
-        fit_rate: f("fit_rate"),
-        ko_hist: Default::default(),
-    }
-}
-
-/// Milestone 1's bars (`m1-measurements.md` section 5, plan section 2): win share 3 points, median K.O. 0.7 s, mean
-/// lead changes 0.25 (0.06 in release), fit rate 1.5 points (0.5 in release), 10th percentile K.O. 1 s, no K.O. 2
-/// points.
-pub fn assert_the_kits(what: &str, rs: &Stats, py: &Stats) {
-    let point = 0.01;
-    let release = !cfg!(debug_assertions);
-    let (lead_bar, fit_bar) = if release {
-        (0.06, 0.5 * point)
-    } else {
-        (0.25, 1.5 * point)
-    };
-    for (key, rust, kit, bar) in [
-        ("win share", rs.win_share, py.win_share, 3.0 * point),
-        ("median K.O.", rs.ko_median, py.ko_median, 0.7),
-        (
-            "mean lead changes",
-            rs.lead_changes_mean,
-            py.lead_changes_mean,
-            lead_bar,
-        ),
-        ("fit rate", rs.fit_rate, py.fit_rate, fit_bar),
-        ("10th percentile K.O.", rs.ko_p10, py.ko_p10, 1.0),
-        ("share with no K.O.", rs.no_ko_share, py.no_ko_share, 2.0 * point),
-    ] {
-        println!(
-            "  {what} {key}: Rust {rust:.5}, kit {kit:.5}, apart {:.5} (bar {bar})",
-            (rust - kit).abs()
-        );
-        assert!(
-            (rust - kit).abs() <= bar,
-            "{what} {key}: Rust {rust}, the kit {kit}, more than {bar} apart"
-        );
-    }
-    if let Err(why) = fits_present(rs, py) {
-        panic!("{what}: {why}");
-    }
-}
-
-/// Two fit rates may differ by this many standard errors of a two-proportion test (ruling M3-R32).
-pub const FIT_Z: f64 = 3.0;
-
-/// How many fights of a sample fit (`fit_rate` is fits over all `n` fights).
-pub fn fit_count(s: &Stats) -> u64 {
-    (s.fit_rate * s.n as f64).round() as u64
-}
-
-/// The two-proportion z of the Rust and the kit's fit counts: the gap between the rates over the pooled standard
-/// error, `sqrt(p (1 - p) (1 / n_rs + 1 / n_py))`, `p` the pooled rate (0 when neither has a fit).
-pub fn fit_z(rs: &Stats, py: &Stats) -> f64 {
-    let (a, b) = (fit_count(rs) as f64, fit_count(py) as f64);
-    let (na, nb) = (rs.n as f64, py.n as f64);
-    let p = (a + b) / (na + nb);
-    if p == 0.0 {
-        return 0.0;
-    }
-    (a / na - b / nb) / (p * (1.0 - p) * (1.0 / na + 1.0 / nb)).sqrt()
-}
-
-/// Ruling M3-R32: the fits are where the kit's are. A fit rate of zero passes a bar of points, so where the kit has
-/// fits the port must have at least one, AND wherever either has fits the two counts must be one rate's samples:
-/// the two-proportion z within [`FIT_Z`]. (Milestone 1's fixed "above 0.002 where the kit is" refused sampling
-/// noise at rare rates: the kit's 5 fits in 2,000 for CLARINET against the port's 25 in 20,000, z 1.4, while the
-/// kit itself gives 0.0015 over 12,000 seeds.) A mechanism that never fits fails the first rule; a rate that is off
-/// fails the z test at rare rates and the rate bar above (0.5 points in release) at common ones.
-pub fn fits_present(rs: &Stats, py: &Stats) -> Result<(), String> {
-    let (a, b) = (fit_count(rs), fit_count(py));
-    if b > 0 && a == 0 {
-        return Err(format!(
-            "the kit's fit rate is {} ({b} of {}), the port has no fits at all in {}",
-            py.fit_rate, py.n, rs.n
-        ));
-    }
-    let z = fit_z(rs, py);
-    if z.is_nan() || z.abs() > FIT_Z {
-        return Err(format!(
-            "fit rate {} ({a} of {}) against the kit's {} ({b} of {}): z = {z:.2}, more than {FIT_Z} (ruling M3-R32)",
-            rs.fit_rate, rs.n, py.fit_rate, py.n
-        ));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

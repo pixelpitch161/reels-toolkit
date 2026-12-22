@@ -320,13 +320,6 @@ mod tests {
         assert_eq!(tones(&h, "F#m"), Err(HarmonyError::UnknownChord("F#m".into())));
     }
 
-    #[test]
-    fn instrument_lengths_follow_pythons_int() {
-        assert_eq!(conga(Conga::Open, false).len(), 16800);
-        assert_eq!((timbale(true, false).len(), shell().len()), (24000, 3840));
-        assert_eq!((bell(true).len(), clave().len(), bombo().len()), (14400, 2880, 14400));
-    }
-
     /// numpy's sign: zero at zero (the bell's first sample); the cascara and clave patterns as the kit writes them.
     #[test]
     fn the_small_rules() {

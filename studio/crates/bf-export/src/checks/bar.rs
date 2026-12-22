@@ -9,26 +9,22 @@
 //!
 //! Both read the match alone and only take notes: a render cannot change a match, so a fail says what is off, and
 //! the video is made anyway ([`super::never_stop`]). The shared checks run on the page and the sound as on a boxing
-//! video's ring, but for the focus (the page has no lens) and the count-in (it has none either).
+//! video's ring and sound; only the count-in has nothing to keep inside here (the page has none).
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
-use bf_barfight::kit::Level;
+use bf_barfight::Match;
 use bf_barfight::time::KO_WINDOW;
-use bf_barfight::{Match, Play};
-use bf_core::py::{py_max, py_min};
 use bf_core::show::Show;
 use bf_picture::Rgb8;
-use bf_picture::config::DUR;
 use bf_picture::page::BarPicture;
 use bf_picture::ring::FrameReport;
 use bf_picture::ui::DrawLog;
 use bf_sound::master::Soundtrack;
 
-use super::thousands;
-use super::{BandPlan, CheckResult, Kept, as_wav16, band_of, check_frames, in_turn, levels, loop_audio, loudness};
+use super::{BandPlan, CheckResult, Kept, SoundChecks, check_frames, in_turn, sound_checks, thousands};
 
 /// How far a hit may be from its place on the grid and still be on it, in seconds: a microsecond, far under a
 /// sample (the engine puts every hit exactly on its place).
@@ -140,38 +136,15 @@ pub fn ko_in_window(m: &Match) -> CheckResult {
     CheckResult::new(WINDOW, pass, summary, &numbers)
 }
 
-/// The stretch the flash check looks at before the render, as frames `(f0, f1)` of a video at `fps` (`f1` is one
-/// past the last): boxing's busiest stretch ([`super::flash_span`]) on the match `m`, from 1 s before the first
-/// turn that fires a low special (or 8 s before the K.O. if that is earlier; never before the first aim) to 1.5 s
-/// after the K.O. Every frame is checked again in the finished file (`mp4_flash`), and the render softens any frame
-/// that would flash too often as it is encoded.
-pub fn flash_span(m: &Match, fps: u32) -> (usize, usize) {
-    let t_ko = m.t_ko.unwrap_or(DUR);
-    let low = m
-        .turns
-        .iter()
-        .find(|t| matches!(t.play, Play::Special { level: Level::Low, .. }))
-        .map(|t| t.t_aim);
-    let earliest = low.map_or(t_ko - 8.0, |at| py_min(at, t_ko - 8.0));
-    let t0 = py_max(m.clock.t_aim(1), earliest - 1.0);
-    let t1 = py_min(DUR, t_ko + 1.5);
-    let frame = |x: f64| {
-        let f = x * f64::from(fps);
-        if f.is_nan() || f <= 0.0 { 0 } else { f as usize }
-    };
-    (frame(t0), frame(t1))
-}
-
 /// Every check a Bar Fight video passes before its render, in this order: `safezone`, `levels`, `band`,
-/// `loudness`, `flash`, `loop_picture`, `loop_audio`, `hits_on_grid`, `ko_in_window`.
+/// `loudness`, `loop_picture`, `loop_audio`, `hits_on_grid`, `ko_in_window`.
 ///
 /// `pic` is the match's picture, `st` its soundtrack, `show` the show its music reads the match by
 /// ([`bf_content::BarSound`]) and `plan` the sides' buses against the theme's Composed band ([`BandPlan::of_bar`]).
-/// The frames the picture checks need (a frame every 0.25 s for the safe zone, [`flash_span`] for the flashes, the
-/// last 5 s and the first second for the loop) are drawn once, on `workers` threads (at least one), while the sound
-/// checks run beside them; the results do not depend on `workers`. A frame that cannot be drawn (a panic) fails the
-/// checks that needed it, with the frame named. `None` once `cancel` is set (looked at before each frame and between
-/// the sound checks).
+/// The frames the picture checks need (a frame every 0.25 s for the safe zone, the last 5 s and the first second for
+/// the loop) are drawn once, on `workers` threads (at least one), while the sound checks run beside them; the results
+/// do not depend on `workers`. A frame that cannot be drawn (a panic) fails the checks that needed it, with the frame
+/// named. `None` once `cancel` is set (looked at before each frame and between the sound checks).
 pub fn pre_render(
     pic: &BarPicture,
     st: &Soundtrack,
@@ -180,17 +153,17 @@ pub fn pre_render(
     workers: usize,
     cancel: &AtomicBool,
 ) -> Option<Vec<CheckResult>> {
-    pre_render_with(&|f| pic.frame_logged(f), pic, st, show, plan, workers, cancel)
+    let sound = || sound_checks(st, show, plan, cancel);
+    pre_render_with(&|f| pic.frame_logged(f), pic, &sound, workers, cancel)
 }
 
 /// [`pre_render`] that also gives back every frame it drew, so the render takes them instead of drawing them again
-/// (a frame is a pure function of its number, so the video is the same). A Bar Fight frame has no shapes to refuse,
-/// so each comes with an empty report.
+/// (a frame is a pure function of its number, so the video is the same). `sound` gives the sound checks' results, as
+/// for a boxing video ([`super::pre_render_keeping`]). A Bar Fight frame has no shapes to refuse, so each comes with an
+/// empty report.
 pub fn pre_render_keeping(
     pic: &BarPicture,
-    st: &Soundtrack,
-    show: &Show,
-    plan: &BandPlan,
+    sound: &SoundChecks<'_>,
     workers: usize,
     cancel: &AtomicBool,
 ) -> Option<(Vec<CheckResult>, Kept)> {
@@ -202,7 +175,7 @@ pub fn pre_render_keeping(
             .insert(f, (img.clone(), FrameReport::default()));
         (img, log)
     };
-    let results = pre_render_with(&draw, pic, st, show, plan, workers, cancel)?;
+    let results = pre_render_with(&draw, pic, sound, workers, cancel)?;
     Some((results, kept.into_inner().unwrap_or_else(|e| e.into_inner())))
 }
 
@@ -210,41 +183,26 @@ pub fn pre_render_keeping(
 fn pre_render_with(
     draw_frame: &(dyn Fn(usize) -> (Rgb8, DrawLog) + Sync),
     pic: &BarPicture,
-    st: &Soundtrack,
-    show: &Show,
-    plan: &BandPlan,
+    sound: &SoundChecks<'_>,
     workers: usize,
     cancel: &AtomicBool,
 ) -> Option<Vec<CheckResult>> {
     let m = pic.record();
-    let span = flash_span(m, pic.fps());
-    let (frames, sound) = check_frames(draw_frame, pic.nf(), pic.fps(), span, workers, cancel, || {
-        // the sound checks and the match's own, beside the frames
-        let master = as_wav16(&st.master);
-        in_turn(
-            &[
-                &|| levels(&master),
-                &|| band_of(st, show, plan),
-                &|| loudness(&master, show),
-                &|| loop_audio(&master),
-                &|| hits_on_grid(m),
-                &|| ko_in_window(m),
-            ],
-            cancel,
-        )
+    let (frames, (sounds, own)) = check_frames(draw_frame, pic.nf(), pic.fps(), workers, cancel, || {
+        // the sound checks and then the match's own, beside the frames
+        Some((sound()?, in_turn(&[&|| hits_on_grid(m), &|| ko_in_window(m)], cancel)?))
     })?;
-    let [levels_r, band_r, loudness_r, loop_audio_r, grid_r, window_r]: [CheckResult; 6] = sound.try_into().ok()?;
-    Some(vec![
+    let [levels_r, band_r, loudness_r, loop_audio_r] = sounds;
+    let mut results = vec![
         frames.safezone,
         levels_r,
         band_r,
         loudness_r,
-        frames.flash,
         frames.loop_picture,
         loop_audio_r,
-        grid_r,
-        window_r,
-    ])
+    ];
+    results.extend(own);
+    Some(results)
 }
 
 #[cfg(test)]
@@ -355,22 +313,5 @@ mod tests {
         m.t_ko = None;
         let r = ko_in_window(&m);
         assert!(!r.pass && r.summary.contains("has no K.O."), "{}", r.summary);
-    }
-
-    /// The flash check's stretch ends 1.5 s after the K.O. and starts at least 8 s before it, never before the first
-    /// aim.
-    #[test]
-    fn the_flash_stretch_reaches_past_the_ko() {
-        let m = sample();
-        let t_ko = m.t_ko.expect("a K.O.");
-        for fps in [30, 60] {
-            let (f0, f1) = flash_span(&m, fps);
-            let at = |f: usize| f as f64 / f64::from(fps);
-            assert!((at(f1) - (t_ko + 1.5)).abs() <= 1.0 / f64::from(fps), "{fps}: {f1}");
-            assert!(
-                at(f0) <= t_ko - 9.0 + 1e-9 && at(f0) >= m.clock.t_aim(1) - 1e-9,
-                "{fps}: {f0}"
-            );
-        }
     }
 }

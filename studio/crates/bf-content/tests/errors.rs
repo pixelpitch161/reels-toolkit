@@ -5,22 +5,15 @@
 
 mod common;
 
-use bf_content::{ContentError, build_soundtrack, theme_names, validate};
+use bf_content::{ContentError, build_soundtrack, validate};
 use bf_core::recording::{Array, Recording};
 use bf_testdata::reference;
 
 use common::EPISODE;
 
 #[test]
-fn the_registry_lists_the_themes() {
-    // every kit theme is offered, the big top (the starting pair's) first
-    let offered = theme_names();
-    assert_eq!((offered.len(), offered[0]), (62, "big_top"));
-    assert_eq!(validate(&EPISODE.ff), Ok(()));
-}
-
-#[test]
 fn unknown_theme_is_an_error() {
+    assert_eq!(validate(&EPISODE.ff), Ok(()));
     let mut ff = EPISODE.ff.clone();
     ff.music.theme = "polka".into();
     let want = r#"music.theme: "polka" is not a theme"#;

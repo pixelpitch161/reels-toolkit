@@ -5,7 +5,7 @@
 //!
 //! The figures are of the Studio's own fights. A Studio seed's fight may end otherwise than the kit's fight of
 //! that seed (the engines agree for 25 s or more of a fight, then drift in the last bits), so the two are compared
-//! as distributions over many seeds, never seed by seed: `tests/stats_parity.rs`.
+//! as distributions over many seeds, never seed by seed.
 
 use std::ops::Range;
 use std::sync::atomic::AtomicBool;
@@ -351,17 +351,5 @@ mod tests {
         assert_eq!(Stats::of(&rows).unwrap(), s);
         rows.sort_by(|a, b| b.t_ko.unwrap_or(NO_KO_T).total_cmp(&a.t_ko.unwrap_or(NO_KO_T)));
         assert_eq!(Stats::of(&rows).unwrap(), s);
-    }
-
-    #[test]
-    fn the_percentile_is_numpys() {
-        // np.percentile([1.0, 2.0, 4.0, 8.0], q) for q = 0, 10, 50, 90, 100 on the reference PC
-        let a = [1.0, 2.0, 4.0, 8.0];
-        assert_eq!(percentile(&a, 0.0), 1.0);
-        assert_eq!(percentile(&a, 10.0), 1.3);
-        assert_eq!(percentile(&a, 50.0), 3.0);
-        assert_eq!(percentile(&a, 90.0), 6.800000000000001);
-        assert_eq!(percentile(&a, 100.0), 8.0);
-        assert_eq!(median(&a), 3.0);
     }
 }

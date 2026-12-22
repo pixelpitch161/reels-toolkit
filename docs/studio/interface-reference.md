@@ -378,7 +378,7 @@ are `text`.
 | "Loop point" | "The last frame flows into the first" |
 | "Drawing frames" | "1,171 of 1,830" |
 | "Encoding" | |
-| "Checking the finished video" | "Length, loop and flashes again, on the mp4" |
+| "Checking the finished video" | "Length and loop again, on the mp4" |
 
 Status bar: "Rendering Tuba vs Bass drum, about 20 s left".
 

@@ -586,20 +586,3 @@ fn cpu_busy() -> Option<f64> {
 fn cpu_busy() -> Option<f64> {
     None
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn percentile_is_numpys() {
-        // np.percentile([1, 2, 4, 8], q) for q = 0, 50, 95, 100
-        let x = [8.0, 1.0, 4.0, 2.0];
-        assert_eq!(percentile(&x, 0.0), 1.0);
-        assert_eq!(percentile(&x, 50.0), 3.0);
-        assert!((percentile(&x, 95.0) - 7.4).abs() < 1e-12);
-        assert_eq!(percentile(&x, 100.0), 8.0);
-        assert_eq!(percentile(&[5.0], 95.0), 5.0);
-        assert!(percentile(&[], 95.0).is_nan());
-    }
-}

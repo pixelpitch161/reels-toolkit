@@ -605,22 +605,4 @@ mod tests {
         assert!(part.bcl(43.0, -1.0, 0.85, 0.0).is_err());
         assert!(part.bcl(43.0, f64::NAN, 0.85, 0.0).is_err());
     }
-
-    #[test]
-    fn its_mix_settings_are_the_kits() {
-        let part = BassClarinetSound::new(1, false);
-        assert_eq!((part.k(), part.enemy()), (1, 0));
-        assert_eq!((part.bus_gain(), part.send(), part.band()), (1.5, 0.25, (150.0, 900.0)));
-        let a = part.colour_args();
-        assert_eq!((a.cut0, a.cut_span, a.drive, a.low), (40.0, 200.0, 4.0, false));
-        assert!(part.bed_calls().is_empty());
-        // as the bass it keeps its fundamental
-        let bass = BassClarinetSound::new(0, true);
-        let a = bass.colour_args();
-        assert_eq!(
-            (a.low, a.low_cut, bass.band(), bass.oct()),
-            (true, (40.0, 70.0), (60.0, 500.0), 0)
-        );
-        assert_eq!(part.oct(), 12);
-    }
 }

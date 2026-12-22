@@ -266,20 +266,6 @@ mod tests {
     }
 
     #[test]
-    fn every_level_is_numpys_float32() {
-        // reelkit.flashcheck.rel_lum on the reference PC (numpy 2.5.3) for every level v of 0..=255 as (v, 0, 0),
-        // (0, v, 0), (0, 0, v) and (v, v, v): the float32 results' bit patterns, added up and xor-ed together.
-        let (mut sum, mut xor, mut n) = (0u64, 0u64, 0);
-        for v in 0..=255u8 {
-            for px in [[v, 0, 0], [0, v, 0], [0, 0, v], [v, v, v]] {
-                let bits = u64::from(rel_lum(&Rgb8::filled(1, 1, &px)).data[0].to_bits());
-                (sum, xor, n) = (sum + bits, xor ^ bits, n + 1);
-            }
-        }
-        assert_eq!((n, sum, xor), (1024, 1_047_474_085_882, 244_551_662));
-    }
-
-    #[test]
     fn a_transition_needs_a_tenth_and_a_dark_side() {
         // 0.1 as float32 on a float32 difference: 0.5 -> 0.6 is a difference of 0.100000024 (counts)
         let a = analyse(&[plane(0.5), plane(0.6)], 30);

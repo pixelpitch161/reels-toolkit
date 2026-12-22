@@ -285,6 +285,9 @@ fn the_bassoons_keys_and_bellows_are_their_own_not_each_other() {
 // play on Voice Engine 2 under Composed:
 // `engine2_built.rs`
 
+// VOICE sings on Voice Engine 2's sung engine under Composed (a voice has no FluidR3 reference to come nearer to):
+// `engine2_built.rs`
+
 #[test]
 fn the_drums_and_synth_repeats_differ_and_keep_their_length() {
     // no overtones to set (or, for the synth, no real one to aim at): only the repeats' small differences

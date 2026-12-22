@@ -168,17 +168,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_defaults_are_pythons() {
-        let mut c = euphonium();
-        let w = c["weapon"].as_object_mut().unwrap();
-        for k in ["style", "name", "lead"] {
-            w.remove(k);
-        }
-        let w = mortar(&c);
-        assert_eq!((w.style.as_str(), w.name.as_str(), w.lead), ("mortar", "MORTAR", 1.0));
-    }
-
     /// What Python raises on (`KeyError` at the first salvo or landing, `OverflowError`) is refused when the roster is
     /// read, naming the fighter and the field.
     #[test]

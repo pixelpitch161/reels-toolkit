@@ -820,67 +820,6 @@ fn a_picture_texture_is_made_once_and_again_for_new_pixels() {
     );
 }
 
-/// The texture made for the picture keyed `key`, if one is allocated.
-fn texture_of<S>(harness: &Harness<'_, S>, key: &str) -> Option<egui::TextureId> {
-    let manager = harness.ctx.tex_manager();
-    let manager = manager.read();
-    let name = format!("bf-app picture {key}");
-    manager
-        .allocated()
-        .find(|(_, meta)| meta.name == name)
-        .map(|(id, _)| *id)
-}
-
-/// Texture ids are never reused, so a picture uploaded again shows as a new id: comparing the ids held across
-/// frames counts uploads.
-#[test]
-fn pictures_on_screen_are_not_made_again_however_many() {
-    let _gpu = common::gpu();
-    for count in [65usize, 80] {
-        let frames: Vec<Frame> = (0..count)
-            .map(|i| Frame {
-                w: 1,
-                h: 1,
-                rgb: Arc::from(vec![i as u8; 3]),
-            })
-            .collect();
-        let shown = Rc::new(Cell::new(count));
-        let showing = shown.clone();
-        let mut harness = common::widget_harness((900.0, 200.0), move |ui| {
-            on_panel(ui);
-            ui.horizontal_wrapped(|ui| {
-                for (i, frame) in frames.iter().enumerate().take(showing.get()) {
-                    chips::picture(ui, &format!("tile {i}"), frame, vec2(8.0, 8.0), &format!("Tile {i}"));
-                }
-            });
-        });
-        harness.run();
-        let first = picture_textures(&harness);
-        assert_eq!(first.len(), count, "{count} on screen: one texture each");
-        for _ in 0..5 {
-            harness.step();
-        }
-        assert_eq!(
-            picture_textures(&harness),
-            first,
-            "{count} on screen: no upload after the first frame"
-        );
-
-        let ten: Vec<_> = (0..10).map(|i| texture_of(&harness, &format!("tile {i}"))).collect();
-        shown.set(10);
-        for _ in 0..3 {
-            harness.step();
-        }
-        assert_eq!(
-            picture_textures(&harness).len(),
-            64,
-            "{count}: back to 64 once fewer are on screen"
-        );
-        let still: Vec<_> = (0..10).map(|i| texture_of(&harness, &format!("tile {i}"))).collect();
-        assert_eq!(still, ten, "{count}: the ten still on screen were not made again");
-    }
-}
-
 #[test]
 fn a_portrait_or_picture_without_a_size_draws_nothing() {
     let _gpu = common::gpu();

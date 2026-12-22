@@ -189,10 +189,10 @@ fn clip(test: &str, frames: std::ops::Range<usize>, fps: u32) {
             _ => None,
         })
         .collect();
-    assert!(checks.iter().any(|c| c.name == "mp4_flash"), "{checks:?}");
+    let names: Vec<&str> = checks.iter().map(|c| c.name).collect();
+    assert_eq!(names, ["mp4_size", "mp4_streams", "mp4_keyframes", "mp4_length"]);
     for c in &checks {
         assert!(c.pass, "{}: {}", c.name, c.summary);
-        assert!(c.name.starts_with("mp4_"), "{}", c.name);
     }
     assert!(matches!(events.last(), Some(JobEvent::Done(p)) if *p == folder));
 

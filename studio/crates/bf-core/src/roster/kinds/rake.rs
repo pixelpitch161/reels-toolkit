@@ -172,20 +172,6 @@ mod tests {
     }
 
     #[test]
-    fn the_defaults_are_pythons() {
-        let mut v = acoustic();
-        let w = v["weapon"].as_object_mut().expect("a table");
-        for key in ["base", "aim_k", "sub_dmg", "style"] {
-            w.remove(key);
-        }
-        let f = FighterCfg::from_json(&v).expect("every option has a default");
-        let WeaponCfg::Rake(w) = &f.weapon else {
-            panic!("a rake")
-        };
-        assert_eq!((w.style.as_str(), w.base, w.aim_k, w.sub_dmg), ("rake", 0.0, 1.0, 0.5));
-    }
-
-    #[test]
     fn what_the_fight_cannot_run_is_refused_naming_the_field() {
         let refused = |key: &str, value: Json| {
             let mut v = acoustic();

@@ -146,12 +146,10 @@ mod tests {
             let text = parse(bad).expect_err(bad);
             assert!(text.contains(&format!("{bad:?}")), "{bad:?}: {text}");
         }
-    }
-
-    #[test]
-    #[should_panic(expected = "\"0x1.8p+1\"")]
-    fn parse_hex_f64_panics_on_malformed_text() {
-        parse_hex_f64("0x1.8p+1");
+        // parse_hex_f64 panics with the same sentence
+        let e = std::panic::catch_unwind(|| parse_hex_f64("0x1.8p+1")).expect_err("it did not panic");
+        let text = e.downcast_ref::<String>().cloned().unwrap_or_default();
+        assert!(text.contains("\"0x1.8p+1\""), "{text}");
     }
 
     #[test]

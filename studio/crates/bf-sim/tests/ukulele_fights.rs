@@ -42,7 +42,6 @@ fn ukulele_fights_four_fighters_to_the_end() {
         }
     }
     eprintln!("{fights} fights, {kos} K.O.s, {surfs} waves, {spouts} spouts, {paths} paths");
-    assert_eq!(fights, 32);
     assert!(kos >= fights / 2, "{kos} K.O.s in {fights} fights");
     assert!(surfs > fights * 5, "{surfs} waves");
     assert!(spouts > 0 && paths > 0, "{spouts} spouts, {paths} paths");

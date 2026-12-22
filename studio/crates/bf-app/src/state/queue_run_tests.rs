@@ -266,9 +266,9 @@ fn done() -> JobUpdate {
 
 fn failed() -> JobUpdate {
     JobUpdate::Failed {
-        headline: "Stopped at the loudness check".to_string(),
+        headline: "The video could not be made".to_string(),
         detail: "Nothing was saved.".to_string(),
-        hint: FailHint::OpenInMusic,
+        hint: FailHint::None,
     }
 }
 
@@ -430,39 +430,30 @@ fn a_second_job_waits() {
     assert_eq!(s.vm.queue.rendering(), Some(1));
 }
 
-#[test]
-fn the_queue_goes_on_after_done_failed_and_cancelled_done() {
-    let mut s = two_jobs();
-    let fx = s.apply(job(1, done()));
-    assert_eq!(queue_saves(&fx).len(), 1);
-    let commands = sent(&fx);
-    assert_eq!(commands.len(), 2, "{commands:?}");
-    assert!(is_run(&commands[0], 2));
-    assert_eq!(commands[1], Command::ScanLibrary { root: root() });
-    assert!(matches!(state_of(&s, 1), JobState::Done { .. }));
-    assert_eq!(s.vm.queue.rendering(), Some(2));
-}
+/// (the end, whether the library is scanned again, the job's state as it ended)
+type End = (JobUpdate, bool, fn(&JobState) -> bool);
 
 #[test]
-fn the_queue_goes_on_after_done_failed_and_cancelled_failed() {
-    let mut s = two_jobs();
-    let fx = s.apply(job(1, failed()));
-    assert_eq!(queue_saves(&fx).len(), 1);
-    let commands = sent(&fx);
-    assert_eq!(commands.len(), 1, "{commands:?}");
-    assert!(is_run(&commands[0], 2));
-    assert!(matches!(state_of(&s, 1), JobState::Failed { .. }));
-}
-
-#[test]
-fn the_queue_goes_on_after_done_failed_and_cancelled_cancelled() {
-    let mut s = two_jobs();
-    let fx = s.apply(job(1, JobUpdate::Cancelled));
-    assert_eq!(queue_saves(&fx).len(), 1);
-    let commands = sent(&fx);
-    assert_eq!(commands.len(), 1, "{commands:?}");
-    assert!(is_run(&commands[0], 2));
-    assert_eq!(state_of(&s, 1), JobState::Cancelled);
+fn the_queue_goes_on_after_done_failed_and_cancelled() {
+    let ends: [End; 3] = [
+        (done(), true, |j| matches!(j, JobState::Done { .. })),
+        (failed(), false, |j| matches!(j, JobState::Failed { .. })),
+        (JobUpdate::Cancelled, false, |j| *j == JobState::Cancelled),
+    ];
+    for (end, scans, ended) in ends {
+        let mut s = two_jobs();
+        let fx = s.apply(job(1, end.clone()));
+        assert_eq!(queue_saves(&fx).len(), 1, "{end:?}");
+        let commands = sent(&fx);
+        assert!(is_run(&commands[0], 2), "{end:?}: {commands:?}");
+        let rest: Vec<Command> = scans
+            .then(|| Command::ScanLibrary { root: root() })
+            .into_iter()
+            .collect();
+        assert_eq!(commands[1..], rest, "{end:?}");
+        assert!(ended(&state_of(&s, 1)), "{end:?}");
+        assert_eq!(s.vm.queue.rendering(), Some(2), "{end:?}");
+    }
 }
 
 #[test]
@@ -1780,4 +1771,53 @@ fn a_desk_video_renders_before_held_run_videos() {
     let fx = s.apply(job(2, done()));
     assert!(!sent(&fx).iter().any(|c| matches!(c, Command::RunJob { .. })), "{fx:?}");
     assert_eq!(state_of(&s, 1), JobState::Waiting);
+}
+
+/// A batch (the owner, Dec 18, 2026): a video's result counts on the cards of the videos rendered after it,
+/// before it is ticked uploaded, while it is still to post; one deleted from the output folder no longer does.
+#[test]
+fn a_batchs_later_videos_count_the_earlier_ones_on_their_cards() {
+    use bf_core::fightfile::FightFile;
+    let mut s = ready();
+    let mut draft = s.vm.draft.clone();
+    let fighters = draft.fighters.clone();
+    let mut queued = |seed: u64| {
+        draft.seed = Some(seed);
+        let ff = crate::engine::convert::fight_file(&draft).expect("a fight file");
+        JobSpec {
+            fighters: Some(fighters.clone()),
+            fight_toml: ff.to_toml(),
+            seed,
+            facts: Some(crate::model::history::VideoFacts::default()),
+            ..spec("Flute vs Trombone")
+        }
+    };
+    let (first, second) = (queued(9120), queued(77));
+    s.apply(Event::Enqueued { spec: first });
+    s.apply(Event::Enqueued { spec: second.clone() });
+    // the first is won by the left fighter; the second starts at once, its card counting the first
+    let fx = s.apply(job(1, done_at(Some(0), 100)));
+    let Some(Command::RunJob { fight_toml, .. }) = sent(&fx).into_iter().find(|c| matches!(c, Command::RunJob { .. }))
+    else {
+        panic!("the second job starts: {fx:?}")
+    };
+    let made = FightFile::parse(&fight_toml).expect("the second job's fight file");
+    let o = made.picture.opening.expect("the opening");
+    assert_eq!(
+        o.records,
+        Some([[1, 0], [0, 1]]),
+        "the first video's result is on the card"
+    );
+    assert!(made.picture.middle.is_some(), "and the second is a rematch of it");
+    // the output folder scanned without the first video (deleted): it no longer counts
+    s.apply(Event::Library {
+        root: root(),
+        entries: Vec::new(),
+        problem: None,
+    });
+    let made = FightFile::parse(&s.job_fight_toml(&second)).expect("the second job's fight file");
+    assert_eq!(
+        made.picture.opening.expect("the opening").records,
+        Some([[0, 0], [0, 0]])
+    );
 }

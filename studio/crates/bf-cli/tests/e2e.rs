@@ -454,8 +454,8 @@ fn every_fighter_draws_its_bold_moves() {
         .collect();
     fights.sort();
     assert!(
-        fights.len() >= 98,
-        "two dev fights for each of the 49 fighters: {}",
+        fights.len() >= 100,
+        "two dev fights for each of the 50 fighters: {}",
         fights.len()
     );
     let times: Vec<String> = (0..40).map(|i| format!("{:.2}", 1.3 + 1.47 * f64::from(i))).collect();
@@ -1196,13 +1196,6 @@ fn other_tempos_work() {
     another_tempo_works("120.0");
 }
 
-/// Review Focus 5 at 150 bpm (38 bars): see [`another_tempo_works`].
-#[test]
-#[ignore = "the second tempo of Review Focus 5, about 35 s in the test profile: run it by name"]
-fn other_tempos_work_150() {
-    another_tempo_works("150.0");
-}
-
 /// The example fight file at `bpm` without its seed: `search`, then `check` passes on the best fit and
 /// `render --frames 0:60` of it succeeds.
 ///
@@ -1220,7 +1213,7 @@ fn another_tempo_works(bpm: &str) {
     let seed = best_seed(&found).to_string();
     let checked = ballfight(&root.0, &[&"check", &ff, &"--seed", &seed, &"--json"]).ok("check");
     let results = checked.json()["checks"].as_array().expect("the checks").clone();
-    assert_eq!(results.len(), 8);
+    assert_eq!(results.len(), 6);
     assert!(results.iter().all(|c| c["pass"] == Value::Bool(true)), "{results:?}");
     println!("{bpm} bpm: seed {seed} passes every check");
     if encode {
@@ -1800,14 +1793,13 @@ fn bar_fight_sound() {
     assert_eq!(std::fs::metadata(&wav).unwrap().len(), 44 + 4 * 2_928_640);
 }
 
-/// The checks of a Bar Fight video in order: its page and its sound before the render (the focus is boxing's lens
-/// alone), its own two, then the finished file's.
-const BAR_CHECKS: [&str; 16] = [
+/// The checks of a Bar Fight video in order: its page and its sound before the render, its own two, then the
+/// finished file's.
+const BAR_CHECKS: [&str; 14] = [
     "safezone",
     "levels",
     "band",
     "loudness",
-    "flash",
     "loop_picture",
     "loop_audio",
     "hits_on_grid",
@@ -1816,7 +1808,6 @@ const BAR_CHECKS: [&str; 16] = [
     "mp4_streams",
     "mp4_keyframes",
     "mp4_length",
-    "mp4_flash",
     "mp4_loop_picture",
     "mp4_loop_audio",
 ];
@@ -1831,7 +1822,7 @@ fn check_names(v: &Value) -> Vec<String> {
         .collect()
 }
 
-/// `check` and `render` read a Bar Fight as one (the Bar Fight plan's Task 19). `check --json` runs the nine checks
+/// `check` and `render` read a Bar Fight as one (the Bar Fight plan's Task 19). `check --json` runs the eight checks
 /// of a Bar Fight video on the sample's match, the beat grid and the K.O. window among them; `render --frames` makes
 /// a clip of the sample (its folder holds only the mp4, whose checks all pass). `--rec`, which reads a boxing
 /// recording, is refused for a Bar Fight by both.
@@ -1849,7 +1840,7 @@ fn bar_fight_check_and_clip() {
     let v = ran.json();
     assert_eq!(v["game"], "bar_fight", "{v}");
     assert_eq!(v["seed"], 1176, "{v}");
-    assert_eq!(check_names(&v), BAR_CHECKS[..9], "{v}");
+    assert_eq!(check_names(&v), BAR_CHECKS[..8], "{v}");
     let pass = v["checks"]
         .as_array()
         .unwrap()
@@ -1858,7 +1849,7 @@ fn bar_fight_check_and_clip() {
     assert_eq!(v["pass"], Value::Bool(pass), "{v}");
     assert_eq!(ran.code, if pass { 0 } else { 1 }, "{v}");
     for c in v["checks"].as_array().unwrap() {
-        if c["name"] == "hits_on_grid" || c["name"] == "ko_in_window" || c["name"] == "flash" {
+        if c["name"] == "hits_on_grid" || c["name"] == "ko_in_window" {
             assert_eq!(c["pass"], Value::Bool(true), "{c}");
         }
     }
@@ -1923,8 +1914,8 @@ fn bar_fight_check_and_clip() {
 
 /// The whole video of the sample Bar Fight (the Bar Fight plan's Task 19): `render` makes the folder of a finished
 /// video, with its mp4 (61.01 s), `cover.png` (the line-up card, 1080 x 1920), `caption.txt` and the fight file
-/// naming the seed; the sixteen checks of a Bar Fight video all pass, and the flashes, the loop's picture, the beat
-/// grid and the K.O. window pass outright, not only noted.
+/// naming the seed; the fourteen checks of a Bar Fight video all pass, and the loop's picture, the beat grid and the
+/// K.O. window pass outright, not only noted.
 #[test]
 #[ignore = "a whole 61 s Bar Fight render, about a minute and a half in release: run it by name"]
 fn bar_fight_whole_render() {
@@ -1946,14 +1937,7 @@ fn bar_fight_whole_render() {
     for c in v["checks"].as_array().unwrap() {
         println!("{} {}: {}", c["pass"], c["name"], c["summary"]);
         assert_eq!(c["pass"], Value::Bool(true), "{c}");
-        let outright = [
-            "flash",
-            "mp4_flash",
-            "loop_picture",
-            "mp4_loop_picture",
-            "hits_on_grid",
-            "ko_in_window",
-        ];
+        let outright = ["loop_picture", "mp4_loop_picture", "hits_on_grid", "ko_in_window"];
         if outright.iter().any(|n| c["name"] == *n) {
             assert!(!c["summary"].as_str().unwrap().contains("only noted"), "{c}");
         }

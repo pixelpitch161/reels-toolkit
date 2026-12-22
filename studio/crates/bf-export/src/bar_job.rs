@@ -8,12 +8,11 @@
 //! What a Bar Fight has of its own is its soundtrack ([`build_bar_soundtrack`]), its picture, the page
 //! ([`build_bar_picture_at`], at the job's frames a second), and its checks before the render
 //! ([`checks::bar::pre_render`]): the page and the sound are checked as a boxing video's ring and sound are (the safe
-//! zone, the levels, the band, the loudness, the flashes and the loop's picture and sound; not the focus, as the page
-//! has no lens), then the beat grid and the K.O. window. As for boxing, what a check would fail is fixed first where it
-//! can be: the sound before the checks ([`fix_sound`]: the sides over the band, the loudness evened out and set, the
-//! loop point joined), the frames the checks drew at the loop point and for flashes ([`fix_frames`]); every frame goes
-//! to ffmpeg through a flash guard, the finished file is checked frame by frame for flashes, and no check stops the
-//! render ([`checks::never_stop`]).
+//! zone, the levels, the band, the loudness and the loop's picture and sound), then the beat grid and the K.O. window.
+//! As for boxing, a whole video's soundtrack is made beside the frames the checks draw ([`sound_beside`]), and what a
+//! check would fail is fixed first where it can be: the sound before its checks (the sides over the band, the loudness
+//! evened out and set, the loop point joined), then the frames the checks drew at the loop point ([`fix_frames`]);
+//! every frame goes to ffmpeg through a flash guard, and no check stops the render ([`checks::never_stop`]).
 
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -30,8 +29,10 @@ use bf_picture::page::BarPicture;
 use crate::ExportError;
 use crate::checks::{self, BandPlan, Kept, never_stop, panic_text};
 use crate::encode::{Ffmpeg, find_ffmpeg};
-use crate::fix::{fix_frames, fix_sound, with_notes};
-use crate::job::{JobEvent, JobOpts, Making, frame_error, frames_to_make, in_new_folder, report, stage, stopped};
+use crate::fix::{fix_frames, with_notes};
+use crate::job::{
+    JobEvent, JobOpts, Making, frame_error, frames_to_make, in_new_folder, report, sound_beside, stage, stopped,
+};
 use crate::output::TempFolder;
 
 /// Renders the Bar Fight `ff` from its match `m` (played with `bf_barfight::run(.., true)`, as
@@ -145,32 +146,38 @@ struct BarJob<'a> {
 }
 
 impl BarJob<'_> {
-    /// Everything between the temporary folder and the move, written into `tmp`: the soundtrack and the picture; for
-    /// a whole video the sound fixed, the checks before the render and the frames they drew fixed; the file
+    /// Everything between the temporary folder and the move, written into `tmp`: the picture and the soundtrack (for a
+    /// whole video made and fixed beside the frames of the checks before the render, and those frames fixed); the file
     /// ([`Making::file`]) and the files beside it ([`Making::save`]).
     fn make(&self, tmp: &mut TempFolder, stop: &dyn Fn() -> Result<(), ExportError>) -> Result<(), ExportError> {
         let (ff, m, on) = (self.ff, self.m, self.out.on);
         on(JobEvent::Stage(stage::SOUNDTRACK));
-        let mut st = build_bar_soundtrack(m, ff)?;
-        stop()?;
         let pic = picture(m, ff, self.out.fps)?;
+        stop()?;
+        // a clip has no checks: its soundtrack is made here; a whole video's is made beside the frames the checks draw
+        let mut st = if self.out.whole {
+            None
+        } else {
+            Some(build_bar_soundtrack(m, ff)?)
+        };
         stop()?;
 
         // the frames the checks drew, which the video takes instead of drawing them again, and those a fix changed
         let mut kept = Kept::new();
         let mut fixed = BTreeMap::new();
         if self.out.whole {
+            on(JobEvent::Stage(stage::CHECKS));
             // the show the music reads the match by: the fight from the first aim to the K.O.
             let show = BarSound::of(m)?.show;
-            let mut fixes = fix_sound(&mut st, &show, self.plan);
-            stop()?;
-            on(JobEvent::Stage(stage::CHECKS));
-            let (mut results, drew) =
-                checks::bar::pre_render_keeping(&pic, &st, &show, self.plan, self.out.workers, self.out.cancel)
-                    .ok_or_else(ExportError::cancelled)?;
+            let build = || build_bar_soundtrack(m, ff);
+            let ((mut results, drew), sound_made, mut fixes) =
+                sound_beside(&build, &show, self.plan, self.out.cancel, |sound| {
+                    checks::bar::pre_render_keeping(&pic, sound, self.out.workers, self.out.cancel)
+                        .ok_or_else(ExportError::cancelled)
+                })?;
+            st = Some(sound_made);
             kept = drew;
-            let span = checks::bar::flash_span(m, pic.fps());
-            let (frame_fixes, changed) = fix_frames(&mut results, &mut kept, pic.nf(), span, pic.fps() as usize);
+            let (frame_fixes, changed) = fix_frames(&mut results, &mut kept, pic.nf(), pic.fps() as usize);
             fixes.extend(frame_fixes);
             fixed = changed;
             let mut results = with_notes(results, &fixes);
@@ -180,6 +187,7 @@ impl BarJob<'_> {
             stop()?;
         }
 
+        let st = st.ok_or_else(ExportError::cancelled)?;
         self.out.file(tmp, st, &|f| Ok(pic.frame(f)), kept, &fixed, stop)?;
         self.out.save(tmp, ff, stop, &|| {
             catch_unwind(AssertUnwindSafe(|| pic.cover_frame()))

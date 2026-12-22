@@ -677,7 +677,7 @@ impl Stage<'_> {
                             play.mute = Mute::Choked;
                         }
                     }
-                    Way::Bow(at) | Way::At(at) => play.position = Some(at),
+                    Way::Bow(at) | Way::At(at) | Way::Vowel(at) => play.position = Some(at),
                     Way::Pedal(down) => {
                         // the pedal holds the note to the next one
                         play.pedals.sustain = down;

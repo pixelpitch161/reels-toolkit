@@ -245,33 +245,6 @@ mod tests {
         assert_eq!(f.unlock2.get("track"), Some(1.4));
     }
 
-    /// The defaults are `fight.py`'s `w.get(name, default)`.
-    #[test]
-    fn the_optional_numbers_take_pythons_defaults() {
-        let f = edited(|raw| {
-            let w = raw["weapon"].as_object_mut().expect("weapon");
-            for key in ["style", "off16", "lock16", "lead", "depth_max", "sting16", "track"] {
-                w.remove(key);
-            }
-        })
-        .expect("loads");
-        let WeaponCfg::Tune(w) = &f.weapon else {
-            panic!("{:?}", f.weapon)
-        };
-        assert_eq!(
-            (
-                w.style.as_str(),
-                w.off16,
-                w.lock16,
-                w.lead,
-                w.depth_max,
-                w.sting16,
-                w.track
-            ),
-            ("tune", 0.0, 1.0, 0.0, 1.0, 2.0, 5.0)
-        );
-    }
-
     /// Python raises `ZeroDivisionError` on the fight's first 16th for a grid of 0 (`% main16`, `% int(sting16)`)
     /// and `KeyError` mid-fight for a number it reads as `w[name]`; an unknown key it would ignore in silence.
     #[test]

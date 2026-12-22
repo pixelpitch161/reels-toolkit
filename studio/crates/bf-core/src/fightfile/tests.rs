@@ -30,7 +30,6 @@ fn parse_err(text: &str) -> String {
 fn names(n: &str) -> NameStatus {
     match n {
         "FLUTE" | "TROMBONE" | "TUBA" => NameStatus::Known,
-        "GUITAR" | "SAX" => NameStatus::Retired,
         _ => NameStatus::Unknown,
     }
 }
@@ -320,28 +319,6 @@ fn unknown_fighter() {
     let text = EPISODE.replace("TROMBONE", "KAZOO");
     let parsed = FightFile::parse(&text).expect("the file itself is well formed");
     assert_eq!(validate_err(&parsed), r#"fighters[1]: "KAZOO" is not in the roster"#);
-}
-
-#[test]
-fn retired_fighter() {
-    let text = with(
-        r#"fighters = ["FLUTE", "TROMBONE"]"#,
-        r#"fighters = ["SAX", "TROMBONE"]"#,
-    );
-    assert_eq!(parse_err(&text), r#"fighters[0]: "SAX" is retired"#);
-    let text = with(
-        r#"fighters = ["FLUTE", "TROMBONE"]"#,
-        r#"fighters = ["FLUTE", "GUITAR"]"#,
-    );
-    assert_eq!(parse_err(&text), r#"fighters[1]: "GUITAR" is retired"#);
-    let mut ff = episode();
-    ff.fighters[0] = "SAX".into();
-    assert_eq!(validate_err(&ff), r#"fighters[0]: "SAX" is retired"#);
-    // the registry's word counts too
-    let mut ff = episode();
-    ff.fighters[1] = "OLD".into();
-    let e = ff.validate(&|n| if n == "OLD" { NameStatus::Retired } else { names(n) });
-    assert_eq!(e.unwrap_err().to_string(), r#"fighters[1]: "OLD" is retired"#);
 }
 
 #[test]

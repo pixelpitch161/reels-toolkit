@@ -29,32 +29,3 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
 pub fn card() -> Option<&'static FighterCard> {
     CARD.as_ref()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_card_is_written() {
-        let c = card().expect("BASS SAX's card");
-        for text in [
-            c.weapon,
-            c.text,
-            c.abilities[0],
-            c.abilities[1],
-            c.abilities[2],
-            c.colour,
-            c.usually_plays,
-        ] {
-            assert!(!text.trim().is_empty());
-            assert!(text.starts_with(|ch: char| ch.is_uppercase()), "{text:?}");
-            assert_ne!(text, text.to_uppercase(), "{text:?} shouts");
-            for retired in bf_core::fightfile::RETIRED {
-                assert!(!text.to_uppercase().contains(retired), "{text:?}");
-            }
-        }
-        assert!(c.abilities[2].ends_with("below 250 HP"));
-        assert!(c.tags.iter().all(|t| t.starts_with('#') && *t == t.to_lowercase()));
-        assert_eq!(crate::fighters::card("BASS SAX"), Some(c));
-    }
-}

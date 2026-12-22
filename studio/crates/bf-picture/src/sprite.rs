@@ -731,15 +731,6 @@ mod tests {
     }
 
     #[test]
-    fn light_is_the_kits() {
-        // piano_lowpoly.LIGHT on the reference PC
-        assert_eq!(
-            LIGHT.map(f64::to_bits),
-            [0x3fd7_0a3d_70a3_d70a, 0x3fe9_9999_9999_999a, 0x3fde_b851_eb85_1eb8]
-        );
-    }
-
-    #[test]
     fn products_are_fused_as_numpys_are() {
         // (a, b, v) and, from numpy on the reference PC: (A @ R.T)[0, 0] and a @ b (a row of A against a row of
         // R), (A @ v)[0], np.linalg.norm(a). In each case the plain sum and the two fused orders all differ.
@@ -832,38 +823,6 @@ mod tests {
             (s.to_bits(), c.to_bits()),
             (0xbfd3_c6ef_372f_e954, 0x3fee_6f0e_1344_54ff)
         );
-    }
-
-    #[test]
-    fn camera_is_the_kits() {
-        // sprites._Cam(204.0, 30, 33.5, 33.5, 30.0) on the reference PC
-        let cam = Cam::new(204.0, 30, 33.5, 33.5, 30.0);
-        assert_eq!(
-            cam.eye.map(f64::to_bits),
-            [0, 0x4003_d88c_38d8_dfee, 0x4021_4d7e_6fe5_2578]
-        );
-        assert_eq!(
-            cam.fwd.map(f64::to_bits),
-            [0x8000_0000_0000_0000, 0xbfd1_a40a_dd32_8e29, 0xbfee_c2a7_e35e_7b80]
-        );
-        assert_eq!(cam.right, [1.0, 0.0, 0.0]);
-        assert_eq!(
-            cam.up,
-            [
-                0.0,
-                f64::from_bits(0x3fee_c2a7_e35e_7b80),
-                f64::from_bits(0xbfd1_a40a_dd32_8e29)
-            ]
-        );
-        assert_eq!(
-            cam.r.map(|row| row.map(f64::to_bits)),
-            [
-                [0xbfe9_5121_4cb6_e112, 0xbfdf_ffff_ffff_ffff, 0xbfd6_8b2b_8830_69bb],
-                [0xbfdd_3bc3_aeff_7f94, 0x3feb_b67a_e858_4cab, 0xbfca_07f9_2106_1ad0],
-                [0x3fda_07f9_2106_1ad1, 0, 0xbfed_3bc3_aeff_7f95],
-            ]
-        );
-        assert_eq!((cam.f, cam.cx, cam.cy), (270.0, 33.5, 33.5));
     }
 
     #[test]

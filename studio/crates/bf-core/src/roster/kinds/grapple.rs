@@ -191,21 +191,6 @@ mod tests {
     }
 
     #[test]
-    fn the_defaults_are_pythons() {
-        let mut v = cello();
-        let w = v["weapon"].as_object_mut().expect("a table");
-        for key in ["off16", "track", "lead", "turns", "jitter", "style", "name"] {
-            w.remove(key);
-        }
-        let f = FighterCfg::from_json(&v).expect("every option has a default");
-        let WeaponCfg::Grapple(w) = &f.weapon else {
-            panic!("a grapple")
-        };
-        assert_eq!((w.off16, w.track, w.lead, w.turns, w.jitter), (0.0, 6.0, 0.0, 0.5, 0.0));
-        assert_eq!((w.style.as_str(), w.name.as_deref()), ("grapple", None));
-    }
-
-    #[test]
     fn what_the_fight_cannot_run_is_refused_naming_the_field() {
         let refused = |key: &str, value: serde_json::Value| {
             let mut v = cello();

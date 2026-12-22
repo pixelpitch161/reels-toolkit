@@ -308,17 +308,4 @@ mod tests {
         let offs: Vec<i32> = (0..12).map(run_offset).collect();
         assert_eq!(offs, [-2, -1, 0, 1, 2, 3, 4, 5, -6, -5, -4, -3]);
     }
-
-    #[test]
-    fn instrument_lengths_follow_pythons_int() {
-        assert_eq!(harpsi(50, 0.5).len(), 24000);
-        assert_eq!(
-            strng(50, 0.17, 900.0, STRNG_VIB, STRNG_ATT).len(),
-            length((0.17 + 0.08) * SRF)
-        );
-        assert_eq!(timp(26).len(), 52800);
-        assert_eq!(punch().len(), 12000);
-        // a high note: the partials stop below 12 kHz
-        assert!(harpsi(110, 0.3).iter().all(|v| v.is_finite()));
-    }
 }

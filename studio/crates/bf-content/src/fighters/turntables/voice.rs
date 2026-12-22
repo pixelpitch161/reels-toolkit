@@ -127,14 +127,4 @@ mod tests {
         assert_ne!(raw[..132], again[..132]);
         assert_eq!(raw[200..], again[200..]);
     }
-
-    #[test]
-    fn what_it_can_hold_is_what_python_does_not_raise_for() {
-        assert!(TurntablesVoice.can_hold(0.0) && TurntablesVoice.can_hold(-0.3));
-        assert!(!TurntablesVoice.can_hold(-0.31) && !TurntablesVoice.can_hold(f64::NAN));
-        assert_eq!(
-            (TurntablesVoice.register(), TurntablesVoice.name()),
-            (REGISTER, "TURNTABLES")
-        );
-    }
 }

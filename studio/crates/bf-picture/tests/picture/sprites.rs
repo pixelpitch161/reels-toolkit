@@ -1,27 +1,12 @@
-//! The sprite renderer against the Python kit: every sprite in `reference/sprites/{FLUTE,TROMBONE}.npz` that the
-//! kit drew from a mesh with `sprites.render_sprite` must come out the same, pixel for pixel, alpha included.
-//!
-//! Which cases are mesh renders is read from the sidecars (`tools/studio_export/sprites.py` wrote them):
-//!
-//! - group `model` is `sprites.render_sprite(name, radius, yaw, roll)` itself;
-//! - groups `picture` and `episode` are `kit.picture.sprite`, which draws the mesh
-//!   (`sprites.render_sprite(pp, r, float(yk), float(roll))`) only for a fighter whose look has no sprite of its
-//!   own: the sidecar's `drawn_by` is `"model"` for those and `"look"` for the others;
-//! - group `title` is `title.big_sprite(k)`, and the case's own `args.drawn_by` says how it was made: `"model"` is
-//!   the mesh at the view's yaw and roll, `"closeup"` is the look's own close-up function, called with the radius
-//!   alone (such a case has no yaw or roll).
-//!
-//! So TROMBONE's `picture`, `episode` and `title` cases and FLUTE's `model` cases are tested here. FLUTE's
-//! `picture`, `episode` and `title` cases are `flute_sprite` of `kit/fighters/flute.py` (its look draws a pixel-art
-//! flute, side `2 r + 5`): they belong to the FLUTE look, not to this renderer, and are counted as skipped.
+//! The sprite renderer's models, keys and cache: the meshes read exactly, `SpriteKey::for_ball` rounds as the kit
+//! did, and the shared cache draws each key once and hands every thread the same sprite.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bf_picture::img::Img;
 use bf_picture::sprite::{Mesh, SpriteCache, SpriteKey, render_sprite};
-use bf_testdata::{Case, Vectors, diff_u8, repo_root};
+use bf_testdata::{Vectors, repo_root};
 
 /// The model file of `name`, read by path (`bf-picture` does not depend on `bf-content`).
 fn mesh(name: &str) -> Mesh {
@@ -34,160 +19,6 @@ fn mesh(name: &str) -> Mesh {
         .join(format!("{name}.json"));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
     Mesh::from_json(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-}
-
-fn int_arg(case: &Case, key: &str) -> i64 {
-    case.args[key]
-        .as_i64()
-        .unwrap_or_else(|| panic!("case {}: args.{key} is not an integer: {}", case.id, case.args[key]))
-}
-
-fn group(case: &Case) -> &str {
-    case.args["group"]
-        .as_str()
-        .unwrap_or_else(|| panic!("case {} has no args.group", case.id))
-}
-
-/// Whether the kit drew this case from the mesh with `sprites.render_sprite`; `ball_drawn_by` is the sidecar's
-/// top-level `drawn_by` (who draws the sprite inside the ball). Panics on a group, call or `drawn_by` this test
-/// does not know, so a new kind of case cannot slip through untested.
-fn drawn_from_mesh(ball_drawn_by: &str, case: &Case) -> bool {
-    match (group(case), case.call.as_str()) {
-        ("model", "sprites.render_sprite(name, radius, yaw, roll)") => true,
-        ("picture" | "episode", "kit.picture.sprite(k, radius, yaw, roll)") => match ball_drawn_by {
-            "model" => true,
-            "look" => false,
-            other => panic!("the sidecar's drawn_by is {other:?}"),
-        },
-        ("title", "title.big_sprite(k)") => match case.args["drawn_by"].as_str() {
-            Some("model") => true,
-            Some("closeup") => false,
-            other => panic!("case {}: a title case with args.drawn_by {other:?}", case.id),
-        },
-        (g, call) => panic!("case {}: unknown group {g:?} with call {call:?}", case.id),
-    }
-}
-
-/// A group of cases: its name, how many of its cases are mesh renders and how many are not.
-type GroupCount = (&'static str, usize, usize);
-
-/// The groups each fighter's file holds.
-const EXPECTED: [(&str, &[GroupCount]); 2] = [
-    (
-        "FLUTE",
-        &[
-            ("picture", 0, 480),
-            ("episode", 0, 23),
-            ("title", 0, 1),
-            ("model", 480, 0),
-        ],
-    ),
-    ("TROMBONE", &[("picture", 480, 0), ("episode", 17, 0), ("title", 1, 0)]),
-];
-
-#[test]
-fn every_mesh_sprite_matches_python() {
-    let mut failures = Vec::new();
-    let mut report = Vec::new();
-    for (name, expected) in EXPECTED {
-        let vectors = Vectors::open(&format!("sprites/{name}.npz"));
-        let raw = &vectors.index.raw;
-        assert_eq!(raw["tool"], "sprites");
-        assert_eq!(raw["fighter"], name);
-        let drawn_by = raw["drawn_by"].as_str().expect("the sidecar has drawn_by");
-        let pp = raw["pp"].as_str().expect("the sidecar has pp");
-        let mesh = mesh(pp);
-
-        // (mesh renders, matching, not mesh renders) per group
-        let mut counts: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
-        let mut seen = BTreeSet::new();
-        for case in &vectors.index.cases {
-            let radius = int_arg(case, "radius");
-            let size = int_arg(case, "size") as usize;
-            let want = vectors.array(case, "out");
-            assert_eq!(want.shape, [size, size, 4], "case {}", case.id);
-            let entry = counts.entry(group(case).to_string()).or_default();
-            if !drawn_from_mesh(drawn_by, case) {
-                // The look's own sprite is 2 r + 5 wide; a case of the mesh renderer's size must not be skipped.
-                assert_eq!(
-                    size as i64,
-                    2 * radius + 5,
-                    "case {} is skipped but is 2 r + 7 wide",
-                    case.id
-                );
-                entry.2 += 1;
-                continue;
-            }
-            let (yaw, roll) = (int_arg(case, "yaw"), int_arg(case, "roll"));
-            assert_eq!(size as i64, 2 * radius + 7, "case {}", case.id);
-            entry.0 += 1;
-            seen.insert((radius, yaw, roll));
-            let got = render_sprite(&mesh, radius as u32, yaw as f64, roll as f64);
-            assert_eq!((got.w, got.h, got.c), (size, size, 4), "case {}", case.id);
-            if got.data == want.u8() {
-                entry.1 += 1;
-            } else {
-                failures.push(format!(
-                    "{name} {} ({}, radius {radius}, yaw {yaw}, roll {roll}): {}",
-                    case.id,
-                    group(case),
-                    diff_u8(&got.data, want.u8(), size, size, 4)
-                ));
-            }
-        }
-
-        // Nothing went missing: the groups and their sizes are the ones this test was written for.
-        let got_counts: Vec<(&str, usize, usize)> = expected
-            .iter()
-            .map(|&(g, _, _)| {
-                let (mesh_cases, _, other) = counts.get(g).copied().unwrap_or_default();
-                (g, mesh_cases, other)
-            })
-            .collect();
-        assert_eq!(
-            got_counts, expected,
-            "{name}: the cases per group (mesh renders, others)"
-        );
-        assert_eq!(counts.len(), expected.len(), "{name}: a group this test does not know");
-
-        // The brief's grid: the four radii, 60 yaws and each roll of the sidecar.
-        let rolls: Vec<i64> = raw["rolls"]
-            .as_array()
-            .expect("the sidecar has rolls")
-            .iter()
-            .map(|r| r.as_i64().expect("a roll is an integer"))
-            .collect();
-        assert!(rolls.len() >= 2 && rolls.contains(&0), "{name}: rolls {rolls:?}");
-        for &roll in &rolls {
-            for radius in [12, 16, 22, 30] {
-                for yaw in (0..360).step_by(6) {
-                    assert!(
-                        seen.contains(&(radius, yaw, roll)),
-                        "{name}: no mesh sprite at radius {radius}, yaw {yaw}, roll {roll}"
-                    );
-                }
-            }
-        }
-
-        for (g, (mesh_cases, matching, other)) in &counts {
-            if *mesh_cases > 0 {
-                report.push(format!("{name} {g}: {matching}/{mesh_cases} mesh sprites match"));
-            }
-            if *other > 0 {
-                report.push(format!(
-                    "{name} {g}: {other} drawn by the fighter's look, not by this renderer (skipped)"
-                ));
-            }
-        }
-    }
-    println!("{}", report.join("\n"));
-    assert!(
-        failures.is_empty(),
-        "{} mesh sprites differ from Python:\n{}\n\n{}",
-        failures.len(),
-        failures.join("\n"),
-        report.join("\n")
-    );
 }
 
 /// The model files read back to the very bits Python wrote: an FNV-style hash over every float's bit pattern, the

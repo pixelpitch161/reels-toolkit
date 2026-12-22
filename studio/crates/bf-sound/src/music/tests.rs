@@ -54,16 +54,29 @@ fn hashes_are_pythons_on_odd_arguments() {
     assert_eq!(h01(&[-1e300]), h01(&[0.0]));
 }
 
-#[test]
-#[should_panic(expected = "cannot convert float NaN to integer")]
-fn a_hash_argument_must_be_a_number() {
-    h01(&[1.0, f64::NAN]);
+/// The message `f` panics with.
+fn panic_message(f: impl FnOnce() + std::panic::UnwindSafe) -> String {
+    let e = std::panic::catch_unwind(f).expect_err("it did not panic");
+    e.downcast_ref::<String>()
+        .cloned()
+        .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+        .unwrap_or_default()
 }
 
 #[test]
-#[should_panic(expected = "cannot convert float inf to integer")]
-fn a_hash_argument_must_be_finite() {
-    h01_37(&[f64::INFINITY]);
+fn a_hash_argument_must_be_a_finite_number() {
+    assert!(
+        panic_message(|| {
+            let _ = h01(&[1.0, f64::NAN]);
+        })
+        .contains("cannot convert float NaN to integer")
+    );
+    assert!(
+        panic_message(|| {
+            let _ = h01_37(&[f64::INFINITY]);
+        })
+        .contains("cannot convert float inf to integer")
+    );
 }
 
 #[test]
@@ -97,15 +110,19 @@ fn thinning_follows_the_hp() {
 }
 
 #[test]
-#[should_panic(expected = "Thinner.keep: hp01 is 1.5, above 1")]
-fn a_thinner_refuses_more_than_full_hp() {
-    Thinner::new(5.0).keep(0.0, 1.5);
-}
-
-#[test]
-#[should_panic(expected = "thin_37: hp is 1.5, above 1")]
-fn thin_37_refuses_more_than_full_hp() {
-    thin_37(0.0, 3.0, 1.5, false);
+fn the_thinners_refuse_more_than_full_hp() {
+    assert!(
+        panic_message(|| {
+            let _ = Thinner::new(5.0).keep(0.0, 1.5);
+        })
+        .contains("Thinner.keep: hp01 is 1.5, above 1")
+    );
+    assert!(
+        panic_message(|| {
+            let _ = thin_37(0.0, 3.0, 1.5, false);
+        })
+        .contains("thin_37: hp is 1.5, above 1")
+    );
 }
 
 #[test]

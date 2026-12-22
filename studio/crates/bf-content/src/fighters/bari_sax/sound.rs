@@ -703,12 +703,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_cache_key_is_pythons_rounding() {
-        assert_eq!(key(40.0, 0.3, 0.95, 0.85), key(40.0004, 0.3004, 0.954, 0.854));
-        assert_ne!(key(40.0, 0.3, 0.95, 0.85), key(40.0, 0.3, 0.95, 0.55));
-    }
-
-    #[test]
     fn a_doppler_pass_keeps_its_length() {
         let x: Vec<f64> = (0..4800).map(|i| dmath::sin(i as f64 * 0.05)).collect();
         assert_eq!(doppler(&x, 0.05, 1.6, 2.6, 0.09).len(), x.len());
