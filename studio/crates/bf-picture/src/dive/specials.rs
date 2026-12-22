@@ -143,18 +143,18 @@ fn trick(fx: &mut Fx, scene: &Scene, p: &Play, own: Own, t: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::camera::V3;
-    use crate::dive::fx::along;
-    use bf_core::dmath;
     use crate::boxlook::Frame;
+    use crate::camera::V3;
     use crate::dive::air::What;
     use crate::dive::fighters::Fighters;
+    use crate::dive::fx::along;
     use crate::dive::geo::Geo;
     use crate::dive::powers::look_of;
     use crate::dive::powers::{Play, Powers};
     use crate::dive::sheet::Sheet;
     use crate::dive::tests::{cracking, every_kit, flat_ball, flat_floor, flat_powers, flat_sheet, lit, matches};
     use crate::img::Rgb8;
+    use bf_core::dmath;
     use bf_stagedive::lineup::{Formation, Kind};
     use bf_stagedive::play::{Setup, run};
     use bf_stagedive::record::{Match, TurnPlay};

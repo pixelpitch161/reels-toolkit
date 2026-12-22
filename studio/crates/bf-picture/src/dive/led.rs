@@ -28,8 +28,8 @@ pub struct Led {
     cells: Rgb8,
     /// A lamp's cell, floor units.
     pitch: f64,
-    /// The words on it, as the screen shows them: where their picture's top left is, and the picture (RGBA).
-    words: Option<((i32, i32), Img<u8>)>,
+    /// The lines of words on it, as the screen shows them: where each one's picture's top left is, and the picture (RGBA).
+    words: Vec<((i32, i32), Img<u8>)>,
 }
 
 impl Led {
@@ -42,7 +42,7 @@ impl Led {
             wall,
             cells: Img::new(COLS, rows, 3),
             pitch,
-            words: None,
+            words: Vec::new(),
         }
     }
 
@@ -137,7 +137,7 @@ impl Led {
         let (w, h) = (text.chars().count() as i32 * 6 * cell + 2 * PAD, 7 * cell + 2 * PAD);
         let mut page: Img<u8> = Img::new(w as usize, h as usize, 4);
         sign.write(&mut Rgba(&mut page), text, (PAD, PAD), cell, a);
-        self.words = Some(((at.0 as i32 - PAD, at.1 as i32 - PAD), page));
+        self.words.push(((at.0 as i32 - PAD, at.1 as i32 - PAD), page));
     }
 
     /// Every lamp's colour, row by row, left to right.
@@ -224,10 +224,12 @@ impl Led {
 
     /// The words' own pixel on the screen's pixel `(x, y)`, if they are there.
     fn word_at(&self, x: usize, y: usize) -> Option<&[u8]> {
-        let ((x0, y0), page) = self.words.as_ref()?;
-        let (px, py) = (x as i32 - x0, y as i32 - y0);
-        let on = px >= 0 && py >= 0 && (px as usize) < page.w && (py as usize) < page.h;
-        on.then(|| page.px(px as usize, py as usize))
+        self.words.iter().find_map(|((x0, y0), page)| {
+            let (px, py) = (x as i32 - x0, y as i32 - y0);
+            let on = px >= 0 && py >= 0 && (px as usize) < page.w && (py as usize) < page.h;
+            // (the lines' pictures overlap by their empty margins)
+            on.then(|| page.px(px as usize, py as usize)).filter(|p| p[3] > 0)
+        })
     }
 }
 

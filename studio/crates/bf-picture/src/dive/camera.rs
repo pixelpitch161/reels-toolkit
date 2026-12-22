@@ -625,12 +625,13 @@ const LOOK: f64 = 60.0;
 
 impl<'a> Watch<'a> {
     fn new(m: &'a Match, geo: &'a Geo) -> Watch<'a> {
+        let fighters = Fighters::new(m, geo);
         Watch {
             m,
             geo,
             places: Places::new(m),
-            fighters: Fighters::new(m, geo),
-            crowd: Crowd::new(m, geo),
+            crowd: Crowd::new(m, geo, &fighters),
+            fighters,
             speaks: speaks(m),
             takeovers: takeovers(m),
         }
@@ -724,8 +725,8 @@ impl<'a> Watch<'a> {
             let t = i as f64 / LOOK;
             for (b, diving) in (0..self.m.fighters.len()).filter_map(|f| self.body(f, t)) {
                 if diving {
-                    // one the camera leaves behind counts when it would be cut on the way
-                    if (strict || t <= held.1 + 1e-9) && fresh(0, &b) {
+                    // its whole flight counts only when the way there or from it would cut it
+                    if (strict || holds(t)) && fresh(0, &b) {
                         must.whole.push((b, H as f64 - 2.0));
                     }
                     continue;
@@ -1791,7 +1792,7 @@ mod tests {
         let mut bad = Vec::new();
         for (m, keys) in filmed_matches() {
             let geo = Geo::new(m.stage);
-            let (fs, crowd, places) = (Fighters::new(m, &geo), Crowd::new(m, &geo), Places::new(m));
+            let (fs, crowd, places) = (Fighters::new(m, &geo), Crowd::of(m, &geo), Places::new(m));
             for t in on_stage_times(m) {
                 let cam = cam_at(keys, t);
                 let view = geo.view(cam, (0.0, 0.0));
@@ -1977,6 +1978,10 @@ mod tests {
         }
         eprintln!("the fastest glide: {most:.1} px a frame, the K.O.'s cut-in {cutting:.1}");
         none_of("a jump", &bad);
+        assert!(
+            cutting <= 30.0,
+            "the cut-in on the winners goes {cutting:.1} px in a frame"
+        );
     }
 
     #[test]
@@ -2487,6 +2492,7 @@ mod tests {
     fn every_dive_is_caught_on_screen() {
         // Ruling 42: in the front crowd, fully on screen, near its corner for a side dive; the camera pushes in on it
         let (mut sides, mut pushed, mut closer) = (0, 0, 0);
+        let (mut zooms, mut slack) = (Vec::new(), 0);
         for m in matches() {
             let keys = plan(m);
             let (geo, places) = (Geo::new(m.stage), Places::new(m));
@@ -2536,14 +2542,44 @@ mod tests {
                             // the back, which stay in the picture with the hands over the app's words
                             let at = done + beat;
                             let wall = speaks(m).iter().any(|w| w.0 < at && w.1 > o.t - beat);
-                            let back = places.on_stage(at).iter().any(|(_, s)| s.r <= 2);
-                            assert!(cam.2 >= 1.12 || wall || back, "{} turn {}: {cam:.2?}", name(m), turn.n);
                             pushed += 1;
+                            zooms.push(cam.2);
+                            // could a view a little closer do? the hands over the app's words, whoever is left and the
+                            // wall's strip, if it speaks, in it
+                            let z = cam.2 + 0.06;
+                            let hands = catch_spot(m, &geo, &places, turn, o);
+                            let stay: Vec<Body> = (places.on_stage(at).iter())
+                                .map(|&(_, s)| Body::standing(ball(&geo, s)))
+                                .collect();
+                            let would = z <= Z_CATCH
+                                && (0..80).any(|i| {
+                                    let y = geo.side() * f64::from(i) / 60.0;
+                                    let foot = |c| {
+                                        let view = geo.view(c, (0.0, 0.0));
+                                        box_of(&view, (hands.0, hands.1, Body::hands(hands).h), HANDS, false)[3]
+                                    };
+                                    (0..40).any(|j| {
+                                        let c = (geo.side() * f64::from(j) / 39.0, y, z);
+                                        foot(c) <= FOOT
+                                            && whole_in(&geo, &[Body::hands(hands)], c)
+                                            && whole_in(&geo, &stay, c)
+                                            && (!wall
+                                                || geo.wall_box(&geo.view(c, (0.0, 0.0))).3 >= TOP_BAR + WALL_SHOWN)
+                                    })
+                                });
+                            slack += usize::from(would);
                         }
                     }
                 }
             }
         }
+        zooms.sort_by(f64::total_cmp);
+        eprintln!(
+            "catches: the middle zoom {:.2}, {slack} of {pushed} could be closer: {zooms:.2?}",
+            zooms[zooms.len() / 2]
+        );
+        // (a catch is as close as what must stay in the picture lets it be)
+        assert!(10 * slack <= pushed, "{slack} of {pushed} catches could be closer");
         // less where the LED wall's strip, the back row or the seated fallen must stay in the picture too
         assert!(
             sides > 0 && pushed > 3 && closer > 3,

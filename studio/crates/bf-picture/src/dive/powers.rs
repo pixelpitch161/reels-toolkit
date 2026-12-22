@@ -858,11 +858,12 @@ pub(super) fn reached(from: Sq, to: Sq) -> Vec<Sq> {
     }
 }
 
-/// The way a strike went: its first hit's way, else from the mover toward that hit, else the play's facing.
+/// The way a strike went: its first hit's way, else from the mover toward that hit; one that finds nobody goes the way of
+/// the play's last strike before it that did, else the play's facing.
 pub(super) fn main_dir(p: &Play, s: &Strike) -> Dir {
-    s.hits
-        .first()
-        .and_then(|h| h.dir.or(Dir::of(s.from, h.at)))
+    let way = |s: &Strike| s.hits.first().and_then(|h| h.dir.or(Dir::of(s.from, h.at)));
+    way(s)
+        .or_else(|| p.strikes.iter().rev().filter(|o| o.t < s.t).find_map(way))
         .unwrap_or(p.facing)
 }
 

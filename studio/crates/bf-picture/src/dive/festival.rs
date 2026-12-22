@@ -245,6 +245,8 @@ const BEAM_MOST: f64 = 18.0;
 
 /// How bright the strip over the bar stands against the picture before the kit's darkening.
 const LIFT: f64 = 0.94;
+/// The rows from the top the bar's dark reaches down.
+const OPEN_ROWS: usize = 230;
 
 /// The metal of the truss and the speakers' boxes.
 const METAL: V3 = [58.0, 54.0, 72.0];
@@ -287,7 +289,7 @@ impl Festival {
                         Geo::FIELD_H,
                     ),
                     shirt: (r(2) * 12.0) as usize,
-                    tone: [0.50, 0.40, 0.52].map(|c| c * (0.6 + 0.5 * r(3))),
+                    tone: [0.86, 0.66, 0.88].map(|c| c * (0.6 + 0.5 * r(3))),
                     ph: r(4),
                     ht: 0.92 + 0.18 * r(5),
                 }
@@ -296,7 +298,7 @@ impl Festival {
     }
 
     /// The stalls on the festival ground: each one's middle, the line it stands on, and its half width.
-    fn stalls(geo: &Geo) -> [(f64, f64, f64); 6] {
+    fn stalls(geo: &Geo) -> [(f64, f64, f64); 12] {
         let (w, u) = (geo.side(), geo.side() / 700.0);
         [
             (-64.0 * u, 0.15 * w, 21.0 * u),
@@ -305,6 +307,13 @@ impl Festival {
             (w + 60.0 * u, 0.11 * w, 20.0 * u),
             (w + 53.0 * u, 0.30 * w, 20.0 * u),
             (w + 44.0 * u, 0.52 * w, 17.0 * u),
+            // a second lane further out, for a camera that looks past the stage's side
+            (-122.0 * u, 0.24 * w, 20.0 * u),
+            (-110.0 * u, 0.46 * w, 19.0 * u),
+            (-98.0 * u, 0.70 * w, 18.0 * u),
+            (w + 124.0 * u, 0.20 * w, 20.0 * u),
+            (w + 112.0 * u, 0.41 * w, 19.0 * u),
+            (w + 100.0 * u, 0.66 * w, 18.0 * u),
         ]
     }
 
@@ -352,7 +361,7 @@ impl Festival {
             // the sides' lamps hang right over the ground beside the stage: darker earth there, so the stage stays the
             // brightest thing
             let aside = smooth(-10.0, 30.0, beside) * smooth(front + 60.0, front - 60.0, y);
-            (alb.map(|c| c * (1.0 - 0.8 * pit) * (1.0 - 0.66 * aside)), light)
+            (alb.map(|c| c * (1.0 - 0.8 * pit) * (1.0 - 0.45 * aside)), light)
         })
     }
 
@@ -1245,27 +1254,30 @@ impl Festival {
     }
 
     /// The strip over the bar brought back up on the graded picture: the kit darkens the top of the frame for Boxing's
-    /// captions ([`post::top_scrim`], [`post::vignette`]), and here the sunset stands there.
-    pub fn lift(&self, img: &mut Pic) {
+    /// captions ([`post::top_scrim`], [`post::vignette`]), and here the sunset stands there. Where the top bar has left the
+    /// frame (`open` 1), so does the dark under it: the LED wall is as bright there as below.
+    pub fn lift(&self, img: &mut Pic, open: f64) {
         let (vignette, scrim) = (
             post::vignette(0.45, 0.55, 0.5, 0.47),
             post::top_scrim(0.45, 100.0, 90.0),
         );
         // how far pixel `i` of row `y` goes back to what it was, and never past white, so no colour turns
+        let strip = |y: f64| smooth(100.0, 62.0, y).max(open * smooth(OPEN_ROWS as f64, 170.0, y));
+        let rows = if open > 0.0 { OPEN_ROWS } else { 100 };
         let up = |v: [f64; 3], i: usize| {
             let dark = (vignette.data[i] * scrim.data[i]).max(0.05);
-            let gain = 1.0 + (LIFT / dark - 1.0).max(0.0) * smooth(100.0, 62.0, (i / W) as f64);
+            let gain = 1.0 + (LIFT / dark - 1.0).max(0.0) * strip((i / W) as f64);
             let top = v[0].max(v[1]).max(v[2]).max(1.0);
             v.map(|c| c * gain.min(250.0_f64.max(top) / top))
         };
         match img {
             Pic::F32(a) => {
-                for (i, px) in a.data[..W * 100 * 3].as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                for (i, px) in a.data[..W * rows * 3].as_chunks_mut::<3>().0.iter_mut().enumerate() {
                     *px = up(px.map(f64::from), i).map(|v| v as f32);
                 }
             }
             Pic::F64(a) => {
-                for (i, px) in a.data[..W * 100 * 3].as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                for (i, px) in a.data[..W * rows * 3].as_chunks_mut::<3>().0.iter_mut().enumerate() {
                     *px = up(*px, i);
                 }
             }
