@@ -2,8 +2,9 @@
 //! colour (its sprite when it has one) inside its side's ring, every move played back from the record: hops on the
 //! steps, slides square by square, throws and leaps in an arc, swaps, rolls and spins, a bounce's two moves, and the
 //! dive over the edge or into a hole. The mover's ring fills while it winds up and nothing else shows its aim (IA4:
-//! no target ring, no ghost, no thinking lines, no name). A pushed fighter flashes white and squashes; a teammate
-//! pushed by its own side flashes its ring red (CO2).
+//! no target ring, no ghost, no thinking lines, no name). A pushed fighter's rim goes white-hot, a white ring runs out
+//! from it and it squashes a little, but it stays who it is: its own colour and instrument, its side's ring round it
+//! (red when its own side pushed it, CO2).
 //!
 //! Positions are in squares (fractions between them) and become world points through [`Geo`]. Every time here is
 //! the picture's time (the hit stop held).
