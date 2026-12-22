@@ -20,6 +20,7 @@ pub mod card;
 mod lab;
 pub mod look;
 mod mesh;
+mod paint;
 pub mod personality;
 mod seats;
 pub mod sound;

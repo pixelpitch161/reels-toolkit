@@ -726,6 +726,60 @@ pub fn voice(base: &mut RgbF) {
     });
 }
 
+/// ALTO CLARINET: rows of band chairs seen from the front, one place in every row empty: only the dust where a chair
+/// stood.
+pub fn alto_clarinet(base: &mut RgbF) {
+    const CELL: f64 = 66.0;
+    const TALL: f64 = 78.0;
+    shade(base, |x, y, _| {
+        let row = (y / TALL).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { CELL / 2.0 };
+        let col = ((x + ox) / CELL).floor();
+        let gx = (((x + ox) / CELL).fract() - 0.5) * CELL;
+        let gy = (y / TALL).fract() * TALL;
+        // the riser they stand on
+        if gy > TALL - 7.0 {
+            return if gy < TALL - 5.0 { (1.0, 0.10) } else { (0.80, 0.0) };
+        }
+        let gone = (col as i64 * 2 + row as i64 * 3).rem_euclid(5) == 0;
+        let ax = gx.abs();
+        if gone {
+            // four marks where its feet were
+            return if gy > TALL - 11.0 && ((ax - 17.0).abs() < 3.0 || (ax - 9.0).abs() < 2.0) {
+                (0.72, 0.0)
+            } else {
+                (1.0, 0.0)
+            };
+        }
+        // the frame: two uprights bent over at the top
+        let top = 12.0;
+        let bend = 7.0;
+        let frame = if gy >= top + bend {
+            (ax - 17.0).abs() < 1.7 && gy < TALL - 8.0
+        } else {
+            let (dx, dy) = ((ax - (17.0 - bend)).max(0.0), top + bend - gy);
+            (dmath::hypot(dx, dy) - bend).abs() < 1.7
+        };
+        if frame {
+            return if gx < 0.0 { (1.0, 0.30) } else { (1.0, 0.16) };
+        }
+        // the back, with its hand hole and its stripe; the seat, seen from a little above; the legs' bar
+        if ax < 15.0 && (18.0..34.0).contains(&gy) {
+            if ax < 5.0 && (21.0..24.0).contains(&gy) {
+                return (0.62, 0.0);
+            }
+            return if (30.0..31.5).contains(&gy) { (1.0, 0.26) } else { (1.0, 0.11) };
+        }
+        if ax < 17.0 + (gy - 44.0) * 0.2 && (44.0..52.0).contains(&gy) {
+            return if gy > 49.5 { (0.70, 0.0) } else { (1.0, 0.15) };
+        }
+        if ax < 16.0 && (61.0..63.0).contains(&gy) {
+            return (1.0, 0.16);
+        }
+        (1.0, 0.0)
+    });
+}
+
 /// TARGET DUMMY (a developer fighter): rows of small bullseyes, each ring alternately lit and shaded.
 pub fn target_dummy(base: &mut RgbF) {
     shade(base, |x, y, _| {
