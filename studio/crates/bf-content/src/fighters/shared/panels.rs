@@ -726,6 +726,43 @@ pub fn voice(base: &mut RgbF) {
     });
 }
 
+/// BASS RECORDER: a ribbon of tape running from reel to reel down the panel, the reels turning the light, a red lamp by every
+/// other one.
+pub fn bass_recorder(base: &mut RgbF) {
+    const CELL: f64 = 92.0;
+    shade(base, |x, y, _| {
+        let row = (y / CELL).floor();
+        let (gx, gy) = (
+            (x / CELL).fract() * CELL - CELL / 2.0,
+            (y / CELL).fract() * CELL - CELL / 2.0,
+        );
+        let r = dmath::hypot(gx, gy);
+        let a = dmath::atan2(gy, gx) + 0.7 * row + 1.3 * (x / CELL).floor();
+        if r < 27.0 {
+            if r > 24.5 {
+                return (1.0, 0.24);
+            }
+            if r < 5.0 {
+                return if r < 2.4 { (0.6, 0.0) } else { (1.0, 0.3) };
+            }
+            let window = (a / std::f64::consts::TAU * 3.0).rem_euclid(1.0);
+            if (9.0..21.0).contains(&r) && (0.16..0.84).contains(&window) {
+                let ring = ((r / 2.4).floor() as i64) % 2 == 0;
+                return if ring { (0.58, 0.0) } else { (0.68, 0.0) };
+            }
+            return (1.0, 0.12);
+        }
+        // the tape: from the bottom of one reel over to the top of the next, a light edge on it
+        let u = (x / CELL).fract();
+        let ty = 27.0 * dmath::cos(std::f64::consts::PI * u);
+        let d = gy - ty;
+        if d.abs() < 4.5 {
+            return if d < -3.0 { (1.0, 0.3) } else { (0.66, 0.0) };
+        }
+        (1.0, 0.0)
+    });
+}
+
 /// CIMBASSO: a street of painted house fronts, row over row, each with its gable and its small windows, and in every other one
 /// the big window lit, with a ball standing in it.
 pub fn cimbasso(base: &mut RgbF) {

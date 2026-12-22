@@ -23,6 +23,7 @@ pub mod horn;
 pub mod lab;
 pub mod pacing;
 pub mod piccolo;
+pub mod recorder;
 pub mod soprillo;
 pub mod starter;
 pub mod subsax;
@@ -169,6 +170,8 @@ pub struct State {
     pub btrumpet: [btrumpet::State; 2],
     /// What a VOICE on the try-out workbench remembers, per fighter.
     pub voice: [voice::State; 2],
+    /// What a BASS RECORDER remembers, per fighter, with its specials.
+    pub recorder: [recorder::State; 2],
     /// What a CIMBASSO remembers, per fighter.
     pub cimbasso: [cimbasso::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
@@ -197,6 +200,7 @@ impl State {
             piccolo: [piccolo::State::default(), piccolo::State::default()],
             btrumpet: [btrumpet::State::default(), btrumpet::State::default()],
             voice: [voice::State::default(), voice::State::default()],
+            recorder: [recorder::State::default(), recorder::State::default()],
             cimbasso: [cimbasso::State::default(), cimbasso::State::default()],
             alto: [alto::State::default(), alto::State::default()],
         }
