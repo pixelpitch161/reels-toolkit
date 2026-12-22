@@ -529,7 +529,7 @@ pub(super) fn giant(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, 
         );
     }
     fx.glow(middle, 1.1 * r, col, 0.25 * a);
-    fx.lit((at.0, at.1 + 60.0, 150.0), col, 1.1 * a, 240.0);
+    fx.lit((at.0, at.1 + 60.0, 150.0), col, 0.8 * a, 240.0);
     // its ring, huge, over the boards
     let huge = 92.0 + 78.0 * grow;
     if a > 0.0 {
@@ -590,7 +590,7 @@ pub(super) fn giant(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, 
         polar(me, ang, 90.0 + 320.0 * eo(u)),
         260.0,
         col,
-        0.55 * left,
+        0.35 * left,
     );
     for i in 0..8u64 {
         let q = seg(age, 0.0, 0.7);
@@ -608,7 +608,7 @@ pub(super) fn giant(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, 
         col,
         left,
     );
-    fx.flash(up(polar(me, ang, 60.0), 110.0), col, 2.0, 230.0, age);
+    fx.flash(up(polar(me, ang, 60.0), 110.0), col, 1.5, 230.0, age);
 }
 
 /// The Bass Trumpet's SHIELD CHARGE: a great round shield comes up before the mover and drives on the way `ang`.
@@ -739,7 +739,7 @@ pub(super) fn orb(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t:
     let splat = eo(seg(age, 0.0, 0.08));
     let throb = 0.5 + 0.5 * dmath::cos(dmath::TAU * (1.6 * age + 2.6 * age * age));
     let size = (15.0 + 5.0 * throb) * (1.0 + 0.2 * (1.0 - seg(age, 0.0, 0.18)));
-    fx.star(behind(up((to.0, to.1), 26.0), 10.0), 58.0, col, age, 51);
+    fx.star(behind(up((to.0, to.1), 26.0), 10.0), 46.0, col, age, 51);
     for i in 0..5 {
         let an = f64::from(i) * dmath::TAU / 5.0 + 0.4;
         let end = up(polar((to.0, to.1), an, 38.0 * splat), 3.0);
@@ -752,11 +752,22 @@ pub(super) fn orb(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t:
     }
     let mut charge = Tool::new(Place::facing((to.0, to.1 + 3.0, 16.0), 0.0));
     charge
-        .dot((0.0, 0.0), size * (0.4 + 0.6 * left), mix(col, WHITE, 0.25 * throb))
-        .dot((-0.3 * size, 0.32 * size), 0.28 * size * left, WHITE);
+        .dot(
+            (0.0, 0.0),
+            size * (0.4 + 0.6 * left),
+            mix(col, INK, 0.35 - 0.15 * throb),
+        )
+        .dot((-0.3 * size, 0.32 * size), 0.18 * size * left, WHITE);
     fx.tool(charge);
-    fx.glow((to.0, to.1, 18.0), 60.0, col, (0.35 + 0.4 * throb) * left);
-    fx.pool((to.0, to.1), 66.0, col, (0.6 + 0.9 * throb) * left);
+    // (its light comes up after the splat: at the blow itself it would wash out the rings under it)
+    let up_to = seg(age, 0.05, 0.2);
+    fx.glow((to.0, to.1, 18.0), 50.0, col, (0.25 + 0.25 * throb) * left * up_to);
+    fx.pool(
+        (to.0, to.1),
+        66.0,
+        col,
+        (0.6 + 0.9 * throb) * left * (0.4 + 0.6 * up_to),
+    );
     // the count: rings of light closing in on it, each sooner than the last
     let beat = (1.6 * age + 2.6 * age * age).fract();
     fx.light()
@@ -764,19 +775,10 @@ pub(super) fn orb(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t:
     fx.light()
         .ring((to.0, to.1), 20.0 + 74.0 * (1.0 - beat), 2.0, WHITE, 0.7 * beat * left);
     if age < 0.5 {
-        crackle(fx, (to.0, to.1, 20.0), 34.0, col, 1.0 - 2.0 * age, t);
-        fx.embers(
-            (to.0, to.1, 20.0),
-            way + dmath::PI,
-            age,
-            0.5,
-            10,
-            260.0,
-            mix(col, WHITE, 0.4),
-            9,
-        );
+        crackle(fx, (to.0, to.1, 20.0), 34.0, col, (1.0 - 2.0 * age) * up_to, t);
+        fx.embers((to.0, to.1, 20.0), way + dmath::PI, age, 0.5, 10, 260.0, col, 9);
     }
-    fx.flash((to.0, to.1, 60.0), col, 1.1, 74.0, age);
+    fx.flash((to.0, to.1, 60.0), col, 0.5, 74.0, age);
 }
 
 /// An arm of stuff from `p` to `q` (world points), its radius at each.
