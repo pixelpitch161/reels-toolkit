@@ -10,6 +10,7 @@ use crate::roster::{Entry, RosterError, join};
 
 pub mod altissimo;
 pub mod arc;
+pub mod bad_edit;
 pub mod barrage;
 pub mod beam;
 pub mod below_hearing;
@@ -41,6 +42,7 @@ pub mod fork;
 pub mod fret_slide;
 pub mod full_set;
 pub mod great_serpent;
+pub mod greatest_hits;
 pub mod headstock;
 pub mod heartbeat;
 pub mod hive;
@@ -51,6 +53,7 @@ pub mod inversion;
 pub mod joke;
 pub mod lash;
 pub mod lights_out;
+pub mod magnet;
 pub mod melody;
 pub mod mountain;
 pub mod multiball;
@@ -75,6 +78,7 @@ pub mod seven_levers;
 pub mod shatter;
 pub mod shed_skin;
 pub mod shield_charge;
+pub mod shredder;
 pub mod shrink;
 pub mod slap;
 pub mod slingshot;
@@ -88,12 +92,14 @@ pub mod stagedive;
 pub mod stampede;
 pub mod still_water;
 pub mod stoptime;
+pub mod stuck_loop;
 pub mod stun;
 pub mod subtone;
 pub mod suspension;
 pub mod sustain;
 pub mod swan;
 pub mod sweep;
+pub mod take_a_number;
 pub mod take_wing;
 pub mod tapping;
 pub mod tilt;
@@ -357,6 +363,18 @@ pub enum AbilityKind {
     WordSteps,
     /// `earthquake`: VOICE's MIC DROP (a Studio kind).
     Earthquake,
+    /// `stuck_loop`: BASS RECORDER's STUCK ON REPEAT (a Studio kind).
+    StuckLoop,
+    /// `bad_edit`: BASS RECORDER's BAD EDIT (a Studio kind).
+    BadEdit,
+    /// `greatest_hits`: BASS RECORDER's GREATEST HITS (a Studio kind).
+    GreatestHits,
+    /// `take_a_number`: CONTRA-ALTO CLARINET's TAKE A NUMBER (a Studio kind).
+    TakeANumber,
+    /// `magnet`: CONTRA-ALTO CLARINET's PULLED INTO A MEETING (a Studio kind).
+    Magnet,
+    /// `shredder`: CONTRA-ALTO CLARINET's NO PAPERCLIPS (a Studio kind).
+    Shredder,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).
     Unsupported(String),
@@ -563,6 +581,18 @@ pub enum AbilitySettings {
     WordSteps(word_steps::WordStepsCfg),
     /// Kind `earthquake`.
     Earthquake(earthquake::EarthquakeCfg),
+    /// Kind `stuck_loop`.
+    StuckLoop(stuck_loop::StuckLoopCfg),
+    /// Kind `bad_edit`.
+    BadEdit(bad_edit::BadEditCfg),
+    /// Kind `greatest_hits`.
+    GreatestHits(greatest_hits::GreatestHitsCfg),
+    /// Kind `take_a_number`.
+    TakeANumber(take_a_number::TakeANumberCfg),
+    /// Kind `magnet`.
+    Magnet(magnet::MagnetCfg),
+    /// Kind `shredder`.
+    Shredder(shredder::ShredderCfg),
 }
 
 impl AbilityKind {
@@ -674,6 +704,12 @@ impl AbilityKind {
             AbilityKind::DooWop => "doo_wop",
             AbilityKind::WordSteps => "word_steps",
             AbilityKind::Earthquake => "earthquake",
+            AbilityKind::StuckLoop => "stuck_loop",
+            AbilityKind::BadEdit => "bad_edit",
+            AbilityKind::GreatestHits => "greatest_hits",
+            AbilityKind::TakeANumber => "take_a_number",
+            AbilityKind::Magnet => "magnet",
+            AbilityKind::Shredder => "shredder",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
     }
@@ -785,6 +821,12 @@ impl AbilityKind {
             "doo_wop" if doo_wop::PORTED => AbilityKind::DooWop,
             "word_steps" if word_steps::PORTED => AbilityKind::WordSteps,
             "earthquake" if earthquake::PORTED => AbilityKind::Earthquake,
+            "stuck_loop" if stuck_loop::PORTED => AbilityKind::StuckLoop,
+            "bad_edit" if bad_edit::PORTED => AbilityKind::BadEdit,
+            "greatest_hits" if greatest_hits::PORTED => AbilityKind::GreatestHits,
+            "take_a_number" if take_a_number::PORTED => AbilityKind::TakeANumber,
+            "magnet" if magnet::PORTED => AbilityKind::Magnet,
+            "shredder" if shredder::PORTED => AbilityKind::Shredder,
             other => AbilityKind::Unsupported(other.to_string()),
         }
     }
@@ -895,6 +937,12 @@ impl AbilityKind {
             AbilityKind::DooWop => doo_wop::REQUIRED,
             AbilityKind::WordSteps => word_steps::REQUIRED,
             AbilityKind::Earthquake => earthquake::REQUIRED,
+            AbilityKind::StuckLoop => stuck_loop::REQUIRED,
+            AbilityKind::BadEdit => bad_edit::REQUIRED,
+            AbilityKind::GreatestHits => greatest_hits::REQUIRED,
+            AbilityKind::TakeANumber => take_a_number::REQUIRED,
+            AbilityKind::Magnet => magnet::REQUIRED,
+            AbilityKind::Shredder => shredder::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1007,6 +1055,12 @@ impl AbilityKind {
             AbilityKind::DooWop => doo_wop::ALLOWED,
             AbilityKind::WordSteps => word_steps::ALLOWED,
             AbilityKind::Earthquake => earthquake::ALLOWED,
+            AbilityKind::StuckLoop => stuck_loop::ALLOWED,
+            AbilityKind::BadEdit => bad_edit::ALLOWED,
+            AbilityKind::GreatestHits => greatest_hits::ALLOWED,
+            AbilityKind::TakeANumber => take_a_number::ALLOWED,
+            AbilityKind::Magnet => magnet::ALLOWED,
+            AbilityKind::Shredder => shredder::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1125,6 +1179,12 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::DooWop => AbilitySettings::DooWop(doo_wop::parse(e, prefix, ab)?),
         AbilityKind::WordSteps => AbilitySettings::WordSteps(word_steps::parse(e, prefix, ab)?),
         AbilityKind::Earthquake => AbilitySettings::Earthquake(earthquake::parse(e, prefix, ab)?),
+        AbilityKind::StuckLoop => AbilitySettings::StuckLoop(stuck_loop::parse(e, prefix, ab)?),
+        AbilityKind::BadEdit => AbilitySettings::BadEdit(bad_edit::parse(e, prefix, ab)?),
+        AbilityKind::GreatestHits => AbilitySettings::GreatestHits(greatest_hits::parse(e, prefix, ab)?),
+        AbilityKind::TakeANumber => AbilitySettings::TakeANumber(take_a_number::parse(e, prefix, ab)?),
+        AbilityKind::Magnet => AbilitySettings::Magnet(magnet::parse(e, prefix, ab)?),
+        AbilityKind::Shredder => AbilitySettings::Shredder(shredder::parse(e, prefix, ab)?),
     })
 }
 
@@ -1236,6 +1296,12 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::DooWop => doo_wop::check(e, prefix, ab),
         AbilityKind::WordSteps => word_steps::check(e, prefix, ab),
         AbilityKind::Earthquake => earthquake::check(e, prefix, ab),
+        AbilityKind::StuckLoop => stuck_loop::check(e, prefix, ab),
+        AbilityKind::BadEdit => bad_edit::check(e, prefix, ab),
+        AbilityKind::GreatestHits => greatest_hits::check(e, prefix, ab),
+        AbilityKind::TakeANumber => take_a_number::check(e, prefix, ab),
+        AbilityKind::Magnet => magnet::check(e, prefix, ab),
+        AbilityKind::Shredder => shredder::check(e, prefix, ab),
     }
 }
 

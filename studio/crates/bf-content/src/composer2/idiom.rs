@@ -671,6 +671,7 @@ mod tests {
         has("PIANO", PIANO);
         has("ORGAN", ORGAN);
         has("VOICE", SUNG);
+        has("BASS RECORDER", &["Flattement", "Sputato"]);
         has("ACCORDION", ACCORDION);
         // the strikers, each against its own table
         has(

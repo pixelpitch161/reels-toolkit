@@ -38,6 +38,7 @@ pub(crate) fn section_name(section: Section) -> &'static str {
         Section::Strings => "Strings",
         Section::Keys => "Keys and electronics",
         Section::Percussion => "Percussion",
+        Section::Misc => "Misc",
     }
 }
 

@@ -858,6 +858,38 @@
    "pp": "VOICE",
    "register": [55, 79],
    "idiom": "lead"
+  },
+  {
+   "name": "BASS RECORDER",
+   "color": [168, 240, 228],
+   "dark": [52, 116, 110],
+   "corner": "red",
+   "view": [0, 16, 0],
+   "weapon": {"kind": "playback", "style": "playback", "name": "PLAYBACK"},
+   "abilities": {
+    "unlock1": {"name": "STUCK ON REPEAT", "kind": "stuck_loop", "every_bars": 5},
+    "unlock2": {"name": "BAD EDIT", "kind": "bad_edit", "every_bars": 6},
+    "low": {"name": "GREATEST HITS", "kind": "greatest_hits"}
+   },
+   "pp": "BASS RECORDER",
+   "register": [53, 77],
+   "idiom": "lead"
+  },
+  {
+   "name": "CONTRA-ALTO CLARINET",
+   "color": [255, 208, 244],
+   "dark": [140, 84, 128],
+   "corner": "blue",
+   "view": [12, 12, 0],
+   "weapon": {"kind": "paperclips", "style": "paperclips", "name": "SEE ATTACHED"},
+   "abilities": {
+    "unlock1": {"name": "TAKE A NUMBER", "kind": "take_a_number", "every_bars": 5},
+    "unlock2": {"name": "PULLED INTO A MEETING", "kind": "magnet", "every_bars": 6},
+    "low": {"name": "NO PAPERCLIPS", "kind": "shredder"}
+   },
+   "pp": "CONTRA-ALTO CLARINET",
+   "register": [30, 64],
+   "idiom": "slap"
   }
  ]
 }

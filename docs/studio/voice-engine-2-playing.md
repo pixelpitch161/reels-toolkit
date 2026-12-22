@@ -195,6 +195,9 @@ tongue never touches the reed.
 | Bellows shake (ACCORDION) | `technique = Tremolo` | the bellows shaken 7 times a second |
 | Bend, wobble (ACCORDION) | `bend`, `vibrato` | the bellows pushed for a bend; a vibrato is the bellows' wobble of the level (its cents over 100 the share of the level that swings, at most 0.6) |
 
+CONTRA-ALTO CLARINET (Ca1) plays every clarinet technique above: no vibrato unless asked for, its harmonics the odd ones
+(`Harmonic(3)`, `Harmonic(5)`), its slap the short notes once a fight has warmed up.
+
 BASS SAX (Bx1) plays every saxophone technique above: its vibrato 14 cents at 4.3 Hz, its growl's buzz at 82 Hz, its
 harmonics (`Harmonic(2)`, `Harmonic(3)`) the altissimo.
 
@@ -204,7 +207,7 @@ a note's repeats already take turns among three slightly different takes (the br
 ## The brass and flutes' techniques
 
 The brass engine (TRUMPET, CORNET, FLUGELHORN, HORN, MELLOPHONE, TROMBONE, EUPHONIUM, TUBA, SOUSAPHONE) and the flute
-engine (FLUTE, PICCOLO) take the winds' fields below; this is how each sounds on them.
+engine (FLUTE, PICCOLO, BASS RECORDER) take the winds' fields below; this is how each sounds on them.
 
 | Technique | Ask for it with | What the engine does |
 |---|---|---|
@@ -232,6 +235,22 @@ engine (FLUTE, PICCOLO) take the winds' fields below; this is how each sounds on
 | Whistle tone, jet whistle | `technique = WhistleTone`, `JetWhistle` | flutes: a faint pure whistle on a high harmonic; a rush of air through the tube |
 | Key clicks, air | `technique = KeyClick`, `AirTone` | flutes: the pads alone, pitched by the tube; the breath through the flute with no note |
 | Singing while playing | `technique = Sung(n)` | flutes: a hummed note n semitones from the played one, beating against it |
+
+BASS RECORDER (Rc1, the flute engine as a duct flute, since the Bass Recorder's build of 2026-12-22) takes the flutes'
+rows above, with these:
+
+| Technique | Ask for it with | What the engine does |
+|---|---|---|
+| Plain note | `Play::plain` | a "tu": a spit of air through the windway (the chiff, the tube's upper notes for 16 ms) and a push of held breath, then the round low tone; F3 speaks in 40 to 60 ms |
+| Strength | `vel` | its edge is where the maker put it and no lip can turn on it, so more breath is hardly louder, a little sharper at the start and airier |
+| Double tonguing | `technique = BackTongue` | a "k": half the chiff of the "t", so t-k-t-k is heard as a pair |
+| Finger vibrato (flattement) | `technique = Flattement` | a finger shading the edge of a hole: 45 cents down and back 5 times a second, never over the note |
+| Spat "t" (sputato) | `technique = Sputato` | almost only the consonant: a hard chiff and 28 ms of note |
+| Squeak | `technique = Harmonic(5)`, a `scoop` up into it | the low note overblown to a high one of the tube's |
+| Shading off | `bend` of 0 cents with `slur_from`; `bend` | the fingers slid off the holes one by one, not in steps |
+
+A lip shake and a growl need lips or a reed: on a recorder they are the plain note (its player sings into it instead,
+`Sung(n)`).
 
 A brass note over the player's reliable top (MELLOPHONE 81, EUPHONIUM 72, SOUSAPHONE 56, OPHICLEIDE and BARITONE HORN
 72), or one no lip tension sounds cleanly, is played an octave down, as a player out of reach would.

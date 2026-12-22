@@ -60,6 +60,7 @@ pub mod violin;
 pub mod baritone_horn;
 pub mod bass_guitar;
 pub mod bass_sax;
+pub mod contra_alto_clarinet;
 pub mod contrabass_clarinet;
 pub mod contrabassoon;
 pub mod cornet;
@@ -75,6 +76,7 @@ pub mod sub_contrabass_sax;
 pub mod vibraphone;
 
 // the developer fighters (never offered)
+pub mod bass_recorder;
 pub mod bass_trumpet;
 pub mod target_dummy;
 pub mod voice;
@@ -96,7 +98,7 @@ pub const OLDER: [&str; 10] = [
 
 /// The fighters made from scratch in the Studio (no Python kit reference; `data/roster_new.json`), each with its
 /// folder here.
-pub const NEW: [&str; 20] = [
+pub const NEW: [&str; 22] = [
     "CORNET",
     "CONTRABASS CLARINET",
     "MARIMBA",
@@ -117,6 +119,8 @@ pub const NEW: [&str; 20] = [
     "SOPRILLO SAX",
     "BASS TRUMPET",
     "VOICE",
+    "BASS RECORDER",
+    "CONTRA-ALTO CLARINET",
 ];
 
 /// The developer fighters (`data/roster_dev.json`), each with its folder here: in the roster so a fight file can name
@@ -127,6 +131,7 @@ pub const DEV: [&str; 1] = ["TARGET DUMMY"];
 /// which its configs set per episode); `None` for a name that fits on one.
 pub fn title_lines(fighter: &str) -> Option<(&'static str, &'static str)> {
     match fighter {
+        "CONTRA-ALTO CLARINET" => Some(("CONTRA-ALTO", "CLARINET")),
         "CONTRABASS CLARINET" => Some(("CONTRABASS", "CLARINET")),
         "CONTRABASSOON" => Some(("CONTRA", "BASSOON")),
         "SUB-CONTRABASS SAX" => Some(("SUB-CONTRABASS", "SAX")),
@@ -203,6 +208,7 @@ pub fn entry(fighter: &str) -> Option<Entry> {
         "VIOLA" => entry!(viola),
         "VIOLIN" => entry!(violin),
         "CORNET" => entry!(cornet),
+        "CONTRA-ALTO CLARINET" => entry!(contra_alto_clarinet),
         "CONTRABASS CLARINET" => entry!(contrabass_clarinet),
         "MARIMBA" => entry!(marimba),
         "PICCOLO" => entry!(piccolo),
@@ -221,6 +227,7 @@ pub fn entry(fighter: &str) -> Option<Entry> {
         "SUB-CONTRABASS SAX" => entry!(sub_contrabass_sax),
         "TARGET DUMMY" => entry!(target_dummy),
         "VOICE" => entry!(voice),
+        "BASS RECORDER" => entry!(bass_recorder),
         "BASS TRUMPET" => entry!(bass_trumpet),
         "SOPRILLO SAX" => entry!(soprillo_sax),
         _ => return None,
