@@ -26,8 +26,8 @@ pub(super) const INK: V3 = [16.0, 16.0, 28.0];
 pub(super) const LIGHT: V3 = [190.0, 226.0, 255.0];
 /// Its dark: skids, puddles.
 pub(super) const DEEP: V3 = [0.0, 34.0, 104.0];
-/// Rib tips.
-const TIP: V3 = [240.0, 248.0, 255.0];
+/// The middle of a rib's end.
+const TIP: V3 = [255.0, 255.0, 255.0];
 /// The shaft's silver: lit, middle, dark.
 pub(super) const SILVER: [V3; 3] = [[238.0, 244.0, 252.0], [176.0, 188.0, 212.0], [104.0, 114.0, 144.0]];
 
@@ -326,6 +326,29 @@ impl Sheet {
         self.poly(&pts, col);
     }
 
+    /// A small drop of water, its point up, `n` pixels wide (3 at the most), a light in the bigger ones.
+    pub(super) fn tear(&mut self, p: P2, n: i64, col: V3) {
+        if n < 3 {
+            self.dot(p, n, col);
+            return;
+        }
+        self.dot((p.0, p.1 + 1.0), 3, col);
+        let (x, y) = (p.0.round() as i64, p.1.round() as i64);
+        for oy in 1..=n - 2 {
+            self.set(x, y - oy, col);
+        }
+        self.set(x - 1, y + 1, mix(col, [255.0; 3], 0.7));
+    }
+
+    /// The end of a rib: a cross of three pixels, white in the middle.
+    fn plus(&mut self, p: P2) {
+        let (x, y) = (p.0.round() as i64, p.1.round() as i64);
+        for (ox, oy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            self.set(x + ox, y + oy, SILVER[1]);
+        }
+        self.set(x, y, TIP);
+    }
+
     /// Lays it on the finished picture where `keep` says so.
     pub(super) fn lay_bytes(&self, img: &mut Img<u8>, keep: impl Fn(i64, i64) -> bool) {
         for y in self.y0.max(0)..self.y1.min(H as i64) {
@@ -432,6 +455,8 @@ pub(super) struct Canopy {
     pub(super) shaft: Option<V3>,
     /// Its cloth is crimson but for its rim (a petal of ONE DROP's flower).
     pub(super) heart_red: bool,
+    /// How many of its panels are gone, their ribs bare.
+    pub(super) torn: usize,
 }
 
 impl Canopy {
@@ -446,6 +471,7 @@ impl Canopy {
             dent: None,
             shaft: None,
             heart_red: false,
+            torn: 0,
         }
     }
 
@@ -516,7 +542,7 @@ impl Canopy {
         let mut strips = Vec::with_capacity(PANELS * STEPS);
         let sun = unit(SUN);
         let view = cam.pos;
-        for i in 0..PANELS {
+        for i in 0..PANELS - self.torn {
             let mid_a = self.spin + step * (i as f64 + 0.5);
             let dent = self.dent.map_or(0.0, |(a, d)| {
                 let off = (dmath::cos(mid_a - a) - 0.55).max(0.0) / 0.45;
@@ -553,9 +579,11 @@ impl Canopy {
                     2
                 };
                 // blown inside out it is its lining that we see
+                // a petal: ring by ring, darkest in the heart
+                let petal = (self.heart_red && outside && j < STEPS - 1).then(|| [RED[2], RED[1], RED[0], RED[0]][j]);
                 let cloth = if !outside || self.open > 1.3 {
                     LINING[i % 2]
-                } else if (i as i64) < self.red || (self.heart_red && j < 3) {
+                } else if (i as i64) < self.red {
                     RED
                 } else if i % 2 == 0 {
                     BLUE
@@ -581,7 +609,7 @@ impl Canopy {
                 strips.push(Strip {
                     z: see(cam, centre).2,
                     pts,
-                    col: cloth[tone],
+                    col: petal.unwrap_or(cloth[tone]),
                     seams: [(s(p00), s(p01)), (s(p10), s(p11))],
                     rim: if j == STEPS - 1 { rim } else { Vec::new() },
                     tips: [s(p01), s(p11)],
@@ -626,18 +654,32 @@ impl Canopy {
         if !toward {
             ferrule(sh);
         }
+        // the ribs that have no cloth left: a little bent, each in its ink
+        for (i, r) in ribs.iter().enumerate().take(PANELS).skip(PANELS - self.torn + 1) {
+            let bend = |j: usize, w: V3| {
+                let k = 0.07 * (i % 3) as f64 * (j * j) as f64 / (STEPS * STEPS) as f64;
+                see(cam, sub(w, mul(self.axis, (k - 0.05) * self.r))).0
+            };
+            for (wide, col) in [(3.0, INK), (1.0, SILVER[0])] {
+                for j in 0..STEPS {
+                    sh.seg(bend(j, r[j]), bend(j + 1, r[j + 1]), wide, col);
+                }
+            }
+            sh.plus(bend(STEPS, r[STEPS]));
+        }
         for s in &strips {
             sh.poly(&s.pts, s.col);
-            for &(a, b) in &s.seams {
+            // a panel seen almost from the side is all seam otherwise
+            let wide = dmath::hypot(s.tips[1].0 - s.tips[0].0, s.tips[1].1 - s.tips[0].1);
+            for &(a, b) in s.seams.iter().take(if wide < 3.0 { 1 } else { 2 }) {
                 sh.seg(a, b, seam, INK);
             }
             for w in s.rim.windows(2) {
                 sh.seg(w[0], w[1], seam, INK);
             }
             if !s.rim.is_empty() && self.open > 0.35 {
-                let n = if big > 40.0 { 4 } else { 3 };
                 for &q in &s.tips {
-                    sh.dot(q, n, TIP);
+                    sh.plus(q);
                 }
             }
         }
@@ -959,8 +1001,53 @@ const HAT: [&str; 13] = [
     "...##################...",
 ];
 
-/// Draws the hat, its brim's middle at `at`, turned by `turn`, `k` times its size.
+/// The hat's colours by letter.
+fn felt(letter: u8, edge: V3) -> Option<V3> {
+    Some(match letter {
+        b'#' => edge,
+        b'a' => [104.0, 116.0, 170.0],
+        b'b' => [48.0, 54.0, 96.0],
+        b'c' => [0.0, 96.0, 240.0],
+        b'd' => [0.0, 60.0, 170.0],
+        _ => return None,
+    })
+}
+
+/// The hat adrift in the air, twice its size, its brim's middle at `at`: level, or down to the left (`tilt` -1) or to
+/// the right (1), as a leaf goes, its pixels square all the while.
+fn adrift(sh: &mut Sheet, at: P2, tilt: i64, edge: V3) {
+    let (x0, y0) = (at.0.round() as i64 - 24, at.1.round() as i64 - 21);
+    for (v, row) in HAT.iter().enumerate() {
+        for (u, &letter) in row.as_bytes().iter().enumerate() {
+            let Some(col) = felt(letter, edge) else { continue };
+            let sink = tilt * (u as i64 - 12).div_euclid(3);
+            // the crown leans with the brim
+            let lean = tilt * (9 - v as i64).div_euclid(4);
+            let (x, y) = (x0 + 2 * (u as i64 + lean), y0 + 2 * v as i64 + 2 * sink);
+            for (ox, oy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                sh.set(x + ox, y + oy, col);
+            }
+        }
+    }
+}
+
+/// Draws the hat, its brim's middle at `at`, turned by `turn`, `k` times its size (twice its size: [`adrift`]).
 pub(super) fn hat(sh: &mut Sheet, at: P2, turn: f64, k: f64, edge: V3) {
+    if k > 1.5 {
+        adrift(
+            sh,
+            at,
+            if turn > 0.17 {
+                1
+            } else if turn < -0.17 {
+                -1
+            } else {
+                0
+            },
+            edge,
+        );
+        return;
+    }
     let (w, h) = (24.0, 13.0);
     let (s, c) = (dmath::sin(turn), dmath::cos(turn));
     let reach = (17.0 * k).ceil() as i64;
@@ -974,15 +1061,9 @@ pub(super) fn hat(sh: &mut Sheet, at: P2, turn: f64, k: f64, edge: V3) {
             if u < 0.0 || v < 0.0 || u >= w || v >= h {
                 continue;
             }
-            let col = match HAT[v as usize].as_bytes()[u as usize] {
-                b'#' => edge,
-                b'a' => [104.0, 116.0, 170.0],
-                b'b' => [48.0, 54.0, 96.0],
-                b'c' => [0.0, 96.0, 240.0],
-                b'd' => [0.0, 60.0, 170.0],
-                _ => continue,
-            };
-            sh.set(x as i64, y as i64, col);
+            if let Some(col) = felt(HAT[v as usize].as_bytes()[u as usize], edge) {
+                sh.set(x as i64, y as i64, col);
+            }
         }
     }
 }

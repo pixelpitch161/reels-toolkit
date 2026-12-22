@@ -1,6 +1,6 @@
 //! The weather, which only gets worse: after UP AND AWAY the floor is wet and it drizzles, and only where the flute
 //! walks it stays dry (it has its umbrella); in ONE DROP it pours, the sky goes dark and the whole crowd opens its
-//! umbrellas; after the bloom the sun is out and the floor is dry.
+//! umbrellas; after the bloom the sun is out and the floor is dry. While it is wet the balls are mirrored in it.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_picture::camera::V3;
@@ -9,13 +9,18 @@ use bf_picture::img::Img;
 use bf_picture::look::CanvasCtx;
 use bf_picture::scene::to_world;
 
-use super::kit::{INK, LIGHT, Layer, P2, Sheet, W2, dither, ease, ease_out, lerp, rnd, see};
+use super::kit::{INK, LIGHT, Layer, P2, Sheet, W2, ease_out, lerp, rnd, see};
 use super::scene::{F, Scene};
 use super::storm;
 use super::track::{Storm, Track};
 
 /// What water does to the floor's colour.
 const WET: V3 = [0.42, 0.46, 0.62];
+/// A puddle's blue, and what it adds to a floor that is nearly black already.
+const WATER: V3 = [0.0, 64.0, 150.0];
+const GLOW: V3 = [8.0, 46.0, 112.0];
+/// What the wet adds to such a floor.
+const SHEEN: V3 = [3.0, 15.0, 38.0];
 /// What the storm does to everything behind the balls.
 const DARK: V3 = [0.46, 0.52, 0.68];
 /// Half the width of the dry floor the flute walks on, in units.
@@ -23,15 +28,20 @@ const DRY: f64 = 1.28;
 /// The sun.
 const SUN: V3 = [255.0, 222.0, 140.0];
 
-/// Darkens the picture under everything on `sh`, as water does (`k` how much: 1 is wet through).
-pub(super) fn soak(arr: &mut Img<f32>, sh: &Sheet, k: f64) {
+/// Turns the picture under everything on `pool` to water: blue on a light floor, lit from within on a dark one (`dark`
+/// 1), a line of light along its far edge.
+pub(super) fn soak(arr: &mut Img<f32>, pool: &Sheet, dark: f64) {
     for y in 0..H as i64 {
         for x in 0..W as i64 {
-            if sh.get(x, y).is_some() {
-                let px = arr.px_mut(x as usize, y as usize);
-                for c in 0..3 {
-                    px[c] *= lerp(1.0, WET[c], k).max(0.1) as f32;
-                }
+            if pool.get(x, y).is_none() {
+                continue;
+            }
+            let rim = pool.get(x, y - 1).is_none();
+            let px = arr.px_mut(x as usize, y as usize);
+            for c in 0..3 {
+                let was = f64::from(px[c]);
+                let wet = lerp(lerp(was, WATER[c], 0.55), was + GLOW[c], dark);
+                px[c] = if rim { lerp(wet, LIGHT[c], 0.7) } else { wet } as f32;
             }
         }
     }
@@ -93,14 +103,9 @@ fn steps(u: f64) -> f64 {
 }
 
 /// The canvas's colours under the water.
-pub(super) fn canvas(tr: &Track, k: usize, col: &mut [V3], c: &CanvasCtx<'_>) {
+pub(super) fn canvas(tr: &Track, k: usize, col: &mut [V3], c: &CanvasCtx<'_>, dark: f64) {
     let Some(q) = floor(tr, c.t) else { return };
     let me = c.fs[k].p;
-    // the dry patch has eight sides, as the umbrella has
-    let eight = |x: f64, z: f64| {
-        let (x, z) = (x.abs(), z.abs());
-        x.max(z).max((x + z) * std::f64::consts::FRAC_1_SQRT_2)
-    };
     for (i, px) in col.iter_mut().enumerate() {
         let (x, z) = (c.sxp[i], c.szp[i]);
         let ragged = 0.25 * dmath::sin(3.1 * x + 1.7 * z) + 0.2 * dmath::sin(2.3 * z - 4.3 * x);
@@ -131,11 +136,67 @@ pub(super) fn canvas(tr: &Track, k: usize, col: &mut [V3], c: &CanvasCtx<'_>) {
             k *= 0.25;
         }
         for j in 0..3 {
-            px[j] *= lerp(1.0, WET[j], k);
+            px[j] = px[j] * lerp(1.0, WET[j], k) + SHEEN[j] * k * dark;
         }
         if shine {
             for j in 0..3 {
-                px[j] += LIGHT[j] * 0.13 * q.wet;
+                px[j] += LIGHT[j] * (0.13 + 0.12 * dark) * q.wet;
+            }
+        }
+    }
+}
+
+/// How far out of the middle of an octagon a point lies: the dry patch has eight sides, as the umbrella has.
+fn eight(x: f64, z: f64) -> f64 {
+    let (x, z) = (x.abs(), z.abs());
+    x.max(z).max((x + z) * std::f64::consts::FRAC_1_SQRT_2)
+}
+
+/// The balls in the wet floor: under each that stands outside the dry patch, its colour in broken rows of light,
+/// narrower and narrower, that jump about as the water does.
+pub(super) fn mirror(s: &Scene, arr: &mut Img<f32>) {
+    let Some(q) = floor(s.tr, s.t).filter(|q| q.sun.is_none()) else {
+        return;
+    };
+    let ring = ringside(s);
+    let me = s.me.p;
+    let clock = (s.t / (4.0 * F)).floor() as usize;
+    for (kk, st) in [(s.k, s.me), (1 - s.k, s.foe)] {
+        if !st.vis || st.shattered || eight(st.p[0] - me[0], st.p[1] - me[1]) < q.dry {
+            continue;
+        }
+        let b = if kk == s.k { s.mine() } else { s.theirs() };
+        let foot = see(s.cam, to_world(st.p[0], st.p[1], 0.0)).0;
+        // what flies is as far down in the water as it is up in the air
+        let y0 = foot.1 + 0.35 * b.rp + (foot.1 - b.s.1 - 0.5 * b.rp).max(0.0) + 0.55 * b.rp;
+        let col = s.p.col[kk];
+        for row in 0..10usize {
+            let u = row as f64 / 9.0;
+            let half = lerp(b.rp, 4.0, u);
+            let jump = (rnd(clock * 31 + row, 45 + kk as u64) * 3.0).floor() - 1.0;
+            let y = (y0 + 4.0 * row as f64).round() as i64;
+            let mid = foot.0 + jump;
+            for x in (mid - half).round() as i64..=(mid + half).round() as i64 {
+                let white = row == 2 && (x as f64 - mid + 0.45 * half).abs() < 5.0;
+                // rows of dashes, not bars
+                if !white && rnd((x.div_euclid(7) as usize).wrapping_mul(577) + row * 7 + clock * 3, 46) > 0.8 - 0.3 * u {
+                    continue;
+                }
+                for yy in [y, y + 1] {
+                    if x < 0
+                        || yy < 0
+                        || x >= W as i64
+                        || yy >= H as i64
+                        || beyond(&ring, (x as f64 + 0.5, yy as f64 + 0.5)) > -4.0
+                    {
+                        continue;
+                    }
+                    let px = arr.px_mut(x as usize, yy as usize);
+                    for c in 0..3 {
+                        let light = if white { 190.0 } else { col[c] * 0.45 * (1.0 - 0.45 * u) };
+                        px[c] = (f64::from(px[c]) + light * (0.5 + 0.5 * q.wet)).min(255.0) as f32;
+                    }
+                }
             }
         }
     }
@@ -143,10 +204,12 @@ pub(super) fn canvas(tr: &Track, k: usize, col: &mut [V3], c: &CanvasCtx<'_>) {
 
 /// How dark the storm makes everything behind the balls (0 to 1), and whether it stands still.
 fn dark(low: &Storm, t: f64) -> f64 {
-    let Some(sky) = low.sky else { return 0.0 };
-    let up = steps((t - sky + 0.35) / 0.35);
+    // everything goes a little quiet for the one drop
+    let still = if t < low.end { 0.42 * steps((t - low.t - 0.1) / 0.5) } else { 0.0 };
+    let Some(sky) = low.sky else { return still };
+    let up = steps((t - sky + 0.35) / 0.35).max(still);
     if t < sky - 0.35 {
-        return 0.0;
+        return still;
     }
     match low.bloom {
         Some((q, ..)) if t >= q => 0.0,
@@ -160,7 +223,9 @@ pub(super) fn sky(s: &Scene, arr: &mut Img<f32>) {
     let Some(low) = s.tr.storms.iter().find(|q| q.t <= s.t) else {
         return;
     };
-    let k = dark(low, s.t);
+    // (a fight that ends in the middle of it is over for the weather too)
+    let over = low.bloom.is_none() && s.t >= s.p.t_hs;
+    let k = if over { 0.0 } else { dark(low, s.t) };
     if k > 0.0 {
         for px in arr.data.chunks_exact_mut(3) {
             for c in 0..3 {
@@ -201,13 +266,14 @@ fn crowd(s: &Scene, low: &Storm, arr: &mut Img<f32>) {
     let (Some((_, tap)), Some(sky)) = (low.tap, low.sky) else {
         return;
     };
-    if s.t < sky - 0.02 || s.t > low.end + 1.2 {
+    if s.t < sky - 0.02 || s.t > low.end.min(s.p.t_hs) + 3.0 {
         return;
     }
     let ring = ringside(s);
     let heart = see(s.cam, to_world(tap[0], tap[1], 0.0)).0;
     let beat = low.beat;
-    let shut = low.bloom.map_or(low.end, |b| b.0);
+    // they keep them up until the sun is well out, and then shut them one after the other
+    let shut = low.bloom.map_or(low.end.min(s.p.t_hs), |b| b.0 + 1.2);
     let mut sh = Sheet::new();
     let (dx, dy) = (27.0, 20.0);
     let mut i = 0usize;
@@ -220,6 +286,10 @@ fn crowd(s: &Scene, low: &Storm, arr: &mut Img<f32>) {
                 row as f64 * dy + 5.0 * (rnd(i, 34) - 0.5),
             );
             if beyond(&ring, p) < r + 5.0 || rnd(i, 35) < 0.08 {
+                continue;
+            }
+            // (nobody in front of the HP bars and the names)
+            if p.0 > 14.0 - r && p.0 < 306.0 + r && p.1 > 434.0 - r && p.1 < 504.0 + r {
                 continue;
             }
             // the wave
@@ -248,7 +318,9 @@ fn crowd(s: &Scene, low: &Storm, arr: &mut Img<f32>) {
                 0.0
             } + 22.0 * (gone / 0.22).max(0.0);
             let bob = 1.4 * dmath::sin(TAU * (s.t / (2.0 * beat) + rnd(i, 36)));
-            brolly(&mut sh, (p.0, p.1 - up - bob), r * size, rnd(i, 37) * TAU, i);
+            // once we have seen them all they stand back
+            let dim = lerp(1.0, 0.55, steps((age - 2.0 * beat) / 0.4));
+            brolly(&mut sh, (p.0, p.1 - up - bob), r * size, rnd(i, 37) * TAU, i, dim);
         }
     }
     let ring2 = ring;
@@ -256,7 +328,7 @@ fn crowd(s: &Scene, low: &Storm, arr: &mut Img<f32>) {
 }
 
 /// A small umbrella from above: eight wedges of two colours, a scalloped rim, a dot on top.
-fn brolly(sh: &mut Sheet, c: P2, r: f64, turn: f64, i: usize) {
+fn brolly(sh: &mut Sheet, c: P2, r: f64, turn: f64, i: usize, dim: f64) {
     const KINDS: [[V3; 2]; 5] = [
         [[0.0, 84.0, 214.0], [214.0, 224.0, 244.0]],
         [[214.0, 224.0, 244.0], [0.0, 84.0, 214.0]],
@@ -265,7 +337,7 @@ fn brolly(sh: &mut Sheet, c: P2, r: f64, turn: f64, i: usize) {
         [[200.0, 26.0, 58.0], [214.0, 224.0, 244.0]],
     ];
     let k = KINDS[i % 5];
-    let dim = 0.72 + 0.2 * rnd(i, 41);
+    let dim = dim * (0.72 + 0.2 * rnd(i, 41));
     let n = r.ceil() as i64 + 1;
     for oy in -n..=n {
         for ox in -n..=n {
@@ -280,7 +352,7 @@ fn brolly(sh: &mut Sheet, c: P2, r: f64, turn: f64, i: usize) {
             let col = if d > rim - 1.5 {
                 INK
             } else if d < 1.3 {
-                LIGHT
+                LIGHT.map(|v| v * dim)
             } else {
                 let lit = if dx + dy < -0.2 * r { 1.12 } else { 0.86 };
                 k[a as usize % 2].map(|v| (v * dim * lit).min(255.0))
@@ -336,41 +408,49 @@ pub(super) fn rain(s: &Scene, out: &mut Vec<Layer>) {
     out.push(front);
 }
 
-/// The sun comes through: a beam down to where the bloom was, in a dither.
-pub(super) fn sun(s: &Scene, img: &mut Img<u8>) {
+/// The sun comes through: a beam in three flat steps down to where the flute stands, and the pool of light round it;
+/// all of it behind the balls.
+pub(super) fn sun(s: &Scene, arr: &mut Img<f32>) {
     let Some(low) = s.tr.storms.iter().find(|q| q.t <= s.t) else {
         return;
     };
-    let Some((t1, at, _)) = low.bloom else { return };
-    let age = s.t - t1;
-    let life = 3.2 * low.beat;
-    if !(0.0..life).contains(&age) {
+    let Some((t1, ..)) = low.bloom else { return };
+    // (the flower first)
+    let age = s.t - t1 - 0.5;
+    let life = 3.4;
+    if !(0.0..life).contains(&age) || !s.me.vis {
         return;
     }
-    let c = see(s.cam, to_world(at[0], at[1], 0.0)).0;
-    let wide = lerp(20.0, 62.0, ease_out(age / 0.3));
-    let k = 0.42 * (1.0 - ease((age - life + 0.6) / 0.6));
-    let top = (c.0 - 70.0, -10.0);
-    for y in 0..H as i64 {
-        let v = (y as f64 - top.1) / (c.1 - top.1);
-        if v > 1.0 + wide * 0.8 / c.1 {
-            break;
-        }
-        let mid = lerp(top.0, c.0, v.min(1.0));
-        let half = if v <= 1.0 {
-            wide * (0.35 + 0.65 * v)
+    let c = see(s.cam, to_world(s.me.p[0], s.me.p[1], 0.0)).0;
+    // it opens in three frames, and closes in as many
+    let wide = 40.0 * steps(age / (3.0 * F)) * (1.0 - steps((age - life + 4.0 * F) / (4.0 * F)));
+    if wide < 2.0 {
+        return;
+    }
+    let deep = 0.68 * wide;
+    let top = (c.0 - 84.0, -10.0);
+    for y in 0..((c.1 + deep).ceil() as i64).min(H as i64) {
+        let v = ((y as f64 - top.1) / (c.1 - top.1)).min(1.0);
+        let mid = lerp(top.0, c.0, v);
+        // the beam, and under it the near half of the pool
+        let half = if y as f64 <= c.1 {
+            wide * (0.3 + 0.7 * v)
         } else {
-            let e = (y as f64 - c.1) / (wide * 0.8);
+            let e = (y as f64 - c.1) / deep;
             wide * (1.0 - e * e).max(0.0).sqrt()
         };
         for x in ((mid - half).ceil() as i64).max(0)..=((mid + half).floor() as i64).min(W as i64 - 1) {
             let e = ((x as f64 - mid) / half).abs();
-            let k = k * if e > 0.72 { 0.5 } else { 1.0 };
-            if dither(x, y, k * 1.6) {
-                let px = img.px_mut(x as usize, y as usize);
-                for j in 0..3 {
-                    px[j] = lerp(f64::from(px[j]), SUN[j], 0.46) as u8;
-                }
+            let k = if e > 0.78 {
+                0.16
+            } else if e > 0.5 {
+                0.3
+            } else {
+                0.42
+            };
+            let px = arr.px_mut(x as usize, y as usize);
+            for j in 0..3 {
+                px[j] = lerp(f64::from(px[j]), SUN[j], k) as f32;
             }
         }
     }

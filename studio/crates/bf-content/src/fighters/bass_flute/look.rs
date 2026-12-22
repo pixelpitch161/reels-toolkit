@@ -5,7 +5,6 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use bf_core::dmath::{self, TAU};
 use bf_core::event::Event;
 use bf_core::roster::FighterCfg;
 use bf_picture::bold::HitSize;
@@ -15,14 +14,13 @@ use bf_picture::look::{BallSprite, CanvasCtx, DrawnBall, FrameCtx, Look, Payload
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
-use bf_picture::scene::to_world;
 use bf_picture::ui::DrawLog;
 
 use super::hold::{self, Held, Lies};
-use super::kit::{self, INK, LIGHT, Layer, Sheet, Sprites, outside, see};
+use super::kit::{self, INK, Layer, Sheet, Sprites, outside};
 use super::scene::Scene;
 use super::track::{Mode, Track};
-use super::{cloud, flight, hat, pop, storm, weather};
+use super::{cloud, flight, hat, pop, storm, weather, wreck};
 
 /// The flute as it is held now, and drawn: made once a frame.
 struct Drawn {
@@ -156,8 +154,14 @@ impl Look for BassFluteLook {
                     st.sy = Some(y);
                 }
             }
-            // a crash that ends the fight: the flute still has to come down
+            // a crash that ends the fight: the flute still has to come down; and it bows as it lifts its hat
             _ if own && p.win == self.k => {
+                let (a, z) = hold::LIFTS;
+                if let Some(q) = hold::turn(p, t).filter(|q| (a..z).contains(q)) {
+                    let k = kit::ease((q - a) / 0.25) * (1.0 - kit::ease((q - z + 0.35) / 0.25));
+                    st.sx = Some(1.0 + 0.07 * k);
+                    st.sy = Some(1.0 - 0.1 * k);
+                }
                 if let Some(f) = self.tr.flights.last()
                     && let Some(up) = flight::sinks(f, p.t_ko, t)
                 {
@@ -252,9 +256,10 @@ impl Look for BassFluteLook {
         (self.own(e) && e.kind == "hit" && e.s(7) == "bigpop").then_some("PARDON ME!")
     }
 
-    /// The rain's ticks do not pop.
+    /// The rain's ticks do not pop, nor what happens out of the picture.
     fn bold_hit_size(&self, _p: &PictureCtx, e: &Event, by_damage: HitSize) -> Option<HitSize> {
-        if e.kind == "hit" && e.s(7) == "rain" {
+        let unseen = || self.tr.flights.iter().any(|f| f.t <= e.t && flight::away(f, e.t));
+        if e.kind == "hit" && (e.s(7) == "rain" || e.s(7) == "clonk" && unseen()) {
             None
         } else {
             Some(by_damage)
@@ -318,15 +323,21 @@ impl Look for BassFluteLook {
 
     fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], _ic: &[V3], c: &CanvasCtx<'_>) {
         if c.t >= p.show.grid.t_fight && c.t < p.t_hs {
-            weather::canvas(&self.tr, self.k, col, c);
+            weather::canvas(&self.tr, self.k, col, c, p.dark_floor());
         }
     }
 
     fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
-        if f.t < p.show.grid.t_fight || f.t >= p.t_hs {
+        if f.t < p.show.grid.t_fight {
             return;
         }
         let s = self.frame(p, f);
+        if f.t >= p.t_hs {
+            // the sun, and the crowd under its umbrellas, outlast the fight
+            weather::sky(&s, arr);
+            weather::sun(&s, arr);
+            return;
+        }
         for q in self.tr.flights.iter().filter(|q| q.t <= f.t) {
             flight::floor(&s, q, arr);
         }
@@ -334,7 +345,9 @@ impl Look for BassFluteLook {
         for q in self.tr.storms.iter().filter(|q| q.t <= f.t) {
             storm::floor(&s, q, arr);
         }
+        weather::mirror(&s, arr);
         weather::sky(&s, arr);
+        weather::sun(&s, arr);
     }
 
     // ---------------------------------------------------------------- what stands and flies in the ring
@@ -353,7 +366,7 @@ impl Look for BassFluteLook {
                 };
                 out.push(Layer::new(z, sh.clone()));
             }
-            if let Some(c) = &d.held.canopy {
+            if let Some(c) = d.held.canopy.as_ref().filter(|_| !d.held.covers) {
                 let mut sh = Sheet::new();
                 c.draw(&mut sh, s.cam);
                 sh.outline(1, INK);
@@ -372,6 +385,15 @@ impl Look for BassFluteLook {
             for q in self.tr.storms.iter().filter(|q| q.t <= f.t) {
                 storm::layers(&s, q, &mut out);
             }
+        }
+        if s.me.shattered {
+            wreck::layers(&s, &mut out);
+        }
+        if f.t >= p.t_hs && p.win == self.k {
+            let mut sh = Sheet::new();
+            hold::shaken(&s, &mut sh);
+            sh.outline(1, INK);
+            out.push(Layer::new(s.front() - 0.05, sh));
         }
         out.into_iter().map(|l| (l.z, Box::new(l) as Payload)).collect()
     }
@@ -394,7 +416,6 @@ impl Look for BassFluteLook {
         _drawn: &[DrawnBall],
     ) {
         let s = self.frame(p, f);
-        weather::sun(&s, img);
         let b = s.mine();
         if let Some(d) = self.drawn(&s, f)
             && d.held.lies == Lies::Over
@@ -402,6 +423,12 @@ impl Look for BassFluteLook {
         {
             let hole = Some((b.s, b.rp + s.ring()));
             sh.lay_bytes(img, |x, y| outside(hole, x, y));
+            if let Some(c) = d.held.canopy.as_ref().filter(|_| d.held.covers) {
+                let mut sh = Sheet::new();
+                c.draw(&mut sh, s.cam);
+                sh.outline(1, INK);
+                sh.lay_bytes(img, |x, y| outside(hole, x, y));
+            }
         }
         if let Some((at, turn, on, size)) = hat::at(&s) {
             let mut sh = Sheet::new();
@@ -434,13 +461,11 @@ impl Look for BassFluteLook {
 
     // ---------------------------------------------------------------- its K.O.
 
-    /// What is left of its umbrella: panels of cloth and pieces of the flute. (The hat comes down by itself.)
+    /// The scraps of its umbrella (what is left of the rest is `wreck.rs`; the hat comes down by itself).
     fn shards(&self) -> Vec<String> {
-        [
-            "blue", "white", "blue", "white", "blue", "white", "blue", "white", "tube", "tube", "tube", "crook",
-        ]
-        .map(String::from)
-        .to_vec()
+        ["blue", "white", "red", "blue", "white", "blue"]
+            .map(String::from)
+            .to_vec()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -455,36 +480,6 @@ impl Look for BassFluteLook {
         size: f64,
         curl: f64,
     ) {
-        let (c, ppu, _) = see(cam, to_world(pos[0], pos[2], pos[1]));
-        let k = ppu * size / 0.1;
-        let at = |a: f64, r: f64| {
-            (
-                c.0 + k * r * dmath::cos(rot + a),
-                c.1 + 0.85 * k * r * dmath::sin(rot + a),
-            )
-        };
-        let mut sh = Sheet::new();
-        match kind {
-            "tube" => kit::pole(&mut sh, at(0.0, 0.3), at(TAU / 2.0, 0.3), 4.0),
-            "crook" => {
-                for i in 0..6 {
-                    let a = f64::from(i) * 0.5;
-                    sh.seg(at(a, 0.2), at(a + 0.5, 0.2), 4.0, [200.0, 212.0, 232.0]);
-                }
-                sh.outline(1, INK);
-            }
-            _ => {
-                let col = if kind == "blue" {
-                    [0.0, 88.0, 232.0]
-                } else {
-                    [232.0, 240.0, 255.0]
-                };
-                let w = 0.42 * (0.6 + 0.4 * dmath::cos(rot * 2.0 + curl)).abs();
-                sh.poly(&[at(0.0, 0.42), at(2.1, w), at(TAU / 2.0, 0.1), at(-2.1, w)], col);
-                sh.outline(1, INK);
-                sh.dot(at(0.0, 0.42), 2, LIGHT);
-            }
-        }
-        sh.lay(arr, |_, _| true);
+        wreck::scrap(arr, cam, kind, pos, rot, size, curl);
     }
 }

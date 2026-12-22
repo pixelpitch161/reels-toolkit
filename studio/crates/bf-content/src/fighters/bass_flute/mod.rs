@@ -31,6 +31,7 @@ mod storm;
 mod track;
 pub mod voice;
 mod weather;
+mod wreck;
 
 pub use card::{CARD, card};
 pub use look::BassFluteLook;

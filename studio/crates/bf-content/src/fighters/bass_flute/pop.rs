@@ -9,14 +9,14 @@ use bf_picture::scene::to_world;
 use super::hold::{BIG, POP, shield};
 use super::kit::{DEEP, INK, LIGHT, Layer, P2, Sheet, W2, add, dither, ease_out, lerp, mul, rnd, see, sub, way3};
 use super::scene::{F, Scene};
-use super::track::{Lane, Pop};
+use super::track::Pop;
 use super::weather;
 
 const WHITE: V3 = [255.0, 255.0, 255.0];
 const COBALT: V3 = [0.0, 96.0, 240.0];
 
 /// Seconds the skid lines stay after what was dragged stops.
-const SKID: f64 = 1.7;
+const SKID: f64 = 0.6;
 
 /// A point of the floor on the picture.
 pub(super) fn floor_at(s: &Scene, q: W2) -> P2 {
@@ -27,16 +27,14 @@ pub(super) fn floor_at(s: &Scene, q: W2) -> P2 {
 pub(super) fn floor(s: &Scene, arr: &mut Img<f32>) {
     puddles(s, arr);
     skids(s, arr);
-    for l in &s.tr.lanes {
-        let left = l.t + l.secs - s.t;
-        if s.t >= l.t && left > -0.08 {
-            lane(s, arr, l, 1.0 - left.max(0.0) / l.secs.max(0.05));
-        }
+    if let Some(l) = s.tr.lanes.iter().rev().find(|l| l.t <= s.t && s.t < l.end + 0.05) {
+        lane(s, arr, ((s.t - l.t) / s.beat()).min(1.0));
     }
 }
 
-/// The lane the J will take: dashes that run out along it, and at its end the J's own shape.
-fn lane(s: &Scene, arr: &mut Img<f32>, l: &Lane, u: f64) {
+/// The lane the J will take, from when it aims (`u` 0) until it goes (1): dashes that run out along it, and at its end
+/// the J's own shape round the enemy, closing.
+fn lane(s: &Scene, arr: &mut Img<f32>, u: f64) {
     let me = s.me.p;
     let foe = s.foe.p;
     // it stays with them both until the J goes
@@ -44,7 +42,7 @@ fn lane(s: &Scene, arr: &mut Img<f32>, l: &Lane, u: f64) {
     let n = dmath::hypot(d[0], d[1]).max(1e-6);
     let way = [d[0] / n, d[1] / n];
     let mut sh = Sheet::new();
-    let shown = l.reach.min(n) * ease_out(u * 3.0);
+    let shown = n * ease_out(u * 3.0);
     let (long, gap) = (0.26, 0.2);
     let mut a = 0.75 + (s.t * 1.6) % (long + gap);
     while a < shown - 0.5 {
@@ -54,7 +52,7 @@ fn lane(s: &Scene, arr: &mut Img<f32>, l: &Lane, u: f64) {
         a += long + gap;
     }
     // where it will bite: a hook round the enemy, open to where it comes from, closing as the beat comes
-    let (c, z) = (foe, 0.92 + 0.35 * (1.0 - ease_out(u)));
+    let (c, z) = (foe, 0.92 + 0.5 * (1.0 - ease_out(u)));
     let back = dmath::atan2(-way[1], -way[0]);
     let ring: Vec<P2> = (0..=22)
         .map(|i| {
@@ -69,49 +67,98 @@ fn lane(s: &Scene, arr: &mut Img<f32>, l: &Lane, u: f64) {
     sh.lay(arr, |_, _| true);
 }
 
-/// Two lines where the heels of what it drags scrape along the floor.
+/// Two dashed lines where the heels of what it drags scrape along the floor (what it swings round itself flies).
 fn skids(s: &Scene, arr: &mut Img<f32>) {
     for c in &s.tr.casts {
-        let Some(q) = c.caught else { continue };
+        let Some(q) = c.caught.filter(|q| !q.swing) else {
+            continue;
+        };
         // until the pop, or until it is lost
         let end = s.tr.pops.iter().map(|p| p.t).find(|&t| t > q.t).unwrap_or(q.t + q.secs);
-        let end = end.min(c.lost.unwrap_or(f64::MAX)).min(q.t + q.secs + 0.1);
+        let end = end.min(c.lost.unwrap_or(f64::MAX)).min(q.t + q.secs);
         if s.t < q.t || s.t > end + SKID {
             continue;
         }
-        let to = end.min(s.t);
-        let n = ((to - q.t) / F).ceil().max(1.0) as usize;
-        let path: Vec<W2> = (0..=n)
-            .map(|i| s.was(1 - s.k, lerp(q.t, to, i as f64 / n as f64)))
-            .collect();
-        let mut sides: [Vec<P2>; 2] = [Vec::new(), Vec::new()];
-        let mut nn = [0.0, 0.0];
-        for w in path.windows(2) {
-            let d = [w[1][0] - w[0][0], w[1][1] - w[0][1]];
-            let len = dmath::hypot(d[0], d[1]);
-            if len > 0.004 {
-                nn = [-d[1] / len, d[0] / len];
-            }
-            for (j, side) in sides.iter_mut().enumerate() {
-                let k = if j == 0 { 0.32 } else { -0.32 };
-                side.push(floor_at(s, [w[1][0] + nn[0] * k, w[1][1] + nn[1] * k]));
-            }
+        let (a, b) = (s.was(1 - s.k, q.t), s.was(1 - s.k, end.min(s.t)));
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let n = dmath::hypot(d[0], d[1]);
+        if n < 0.3 {
+            continue;
         }
+        let way = [d[0] / n, d[1] / n];
         let mut sh = Sheet::new();
-        for (w, col) in [(5.0, LIGHT), (3.0, DEEP)] {
-            for side in &sides {
-                for w2 in side.windows(2) {
-                    sh.seg(w2[0], w2[1], w, col);
-                }
+        let (long, gap) = (0.34, 0.16);
+        for side in [0.34, -0.34] {
+            let at = |x: f64| {
+                floor_at(
+                    s,
+                    [
+                        a[0] + way[0] * x - way[1] * side,
+                        a[1] + way[1] * x + way[0] * side,
+                    ],
+                )
+            };
+            let mut x = 0.0;
+            while x < n {
+                sh.seg(at(x), at((x + long).min(n)), 3.0, DEEP);
+                x += long + gap;
             }
         }
-        let solid = ((end + SKID - s.t) / 0.4).clamp(0.0, 1.0);
+        // on a dark floor their light side is what is seen
+        if s.p.dark_floor() > 0.0 {
+            sh.outline(1, [70.0, 104.0, 176.0]);
+        }
+        let solid = ((end + SKID - s.t) / 0.3).clamp(0.0, 1.0);
         sh.lay(arr, |x, y| dither(x, y, solid));
     }
 }
 
-/// The puddles: a dark lumpy pool with an arc of light in it.
+/// What it swings round itself leaves a sickle of light behind it.
+fn sickle(s: &Scene, out: &mut Vec<Layer>) {
+    const TAIL: f64 = 0.16;
+    for c in &s.tr.casts {
+        let Some(q) = c.caught.filter(|q| q.swing) else { continue };
+        let end = c.lost.unwrap_or(q.t + q.secs).min(q.t + q.secs);
+        if s.t <= q.t || s.t > end + TAIL {
+            continue;
+        }
+        let (a, b) = ((s.t - TAIL).max(q.t), s.t.min(end));
+        if b <= a {
+            continue;
+        }
+        let n = 10;
+        let (mut outer, mut inner) = (Vec::new(), Vec::new());
+        for i in 0..=n {
+            let u = f64::from(i) / f64::from(n);
+            let t = lerp(a, b, u);
+            let (me, foe) = (s.was(s.k, t), s.was(1 - s.k, t));
+            let d = [foe[0] - me[0], foe[1] - me[1]];
+            let far = dmath::hypot(d[0], d[1]).max(1e-6);
+            let at = |k: f64| {
+                see(
+                    s.cam,
+                    to_world(foe[0] + d[0] / far * k, foe[1] + d[1] / far * k, 0.5),
+                )
+                .0
+            };
+            outer.push(at(0.52 * u));
+            inner.push(at(-0.42 * u));
+        }
+        let mut sh = Sheet::new();
+        for (k, col) in [(1.0, LIGHT), (0.45, WHITE)] {
+            let mut pts: Vec<P2> = outer.clone();
+            pts.extend(inner.iter().zip(&outer).rev().map(|(i, o)| (lerp(o.0, i.0, k), lerp(o.1, i.1, k))));
+            sh.poly(&pts, col);
+        }
+        out.push(Layer::new(s.foe_z() + 0.015, sh));
+    }
+}
+
+/// The puddles: they run together into one pool, blue on a light floor and lit from within on a dark one, a line of
+/// light along its far edge; in each an arc of light, and a ring now and then.
 fn puddles(s: &Scene, arr: &mut Img<f32>) {
+    let mut pool = Sheet::new();
+    let mut marks = Sheet::new();
     for (i, q) in s.tr.puddles.iter().enumerate() {
         let age = s.t - q.t;
         if !(0.0..q.secs).contains(&age) {
@@ -136,26 +183,24 @@ fn puddles(s: &Scene, arr: &mut Img<f32>) {
                 })
                 .collect()
         };
-        let mut sh = Sheet::new();
-        sh.poly(&round(1.0), WHITE);
-        weather::soak(arr, &sh, 1.15);
-        let mut sh = Sheet::new();
-        let edge = round(0.78);
-        for w in edge[10..=17].windows(2) {
-            sh.seg(w[0], w[1], 2.0, LIGHT);
+        pool.poly(&round(1.0), WHITE);
+        let edge = round(0.7);
+        for w in edge[11..=16].windows(2) {
+            marks.seg(w[0], w[1], 2.0, LIGHT);
         }
         // a ring now and then, where the last drops fall
         let v = (age * 1.3 + rnd(i, 9)).fract();
         if age < q.secs - 0.8 && v < 0.6 {
             let c = floor_at(s, q.at);
-            let (rx, ry) = (4.0 + 26.0 * v * q.r, 3.0 + 21.0 * v * q.r);
+            let (rx, ry) = (4.0 + 24.0 * v * q.r, 3.0 + 18.0 * v * q.r);
             for j in 0..26 {
                 let a = TAU * f64::from(j) / 26.0;
-                sh.dot((c.0 + rx * dmath::cos(a), c.1 + ry * dmath::sin(a)), 1, LIGHT);
+                marks.dot((c.0 + rx * dmath::cos(a), c.1 + ry * dmath::sin(a)), 1, LIGHT);
             }
         }
-        sh.lay(arr, |_, _| true);
     }
+    weather::soak(arr, &pool, s.p.dark_floor());
+    marks.lay(arr, |x, y| pool.get(x, y).is_some());
 }
 
 /// The drops that wheel off the cloth.
@@ -189,7 +234,7 @@ fn wheel(s: &Scene, q: &Pop, sh: &mut Sheet) {
             continue;
         }
         let p = see(s.cam, w).0;
-        let size = if u < 0.4 {
+        let size = if u < 0.45 {
             5
         } else if u < 0.75 {
             4
@@ -201,7 +246,7 @@ fn wheel(s: &Scene, q: &Pop, sh: &mut Sheet) {
             1 | 3 => COBALT,
             _ => LIGHT,
         };
-        sh.dot(p, size, col);
+        sh.tear(p, size, col);
     }
 }
 
@@ -215,6 +260,7 @@ fn cross(a: V3, b: V3) -> V3 {
 
 /// What flies about in front of the balls.
 pub(super) fn layers(s: &Scene, out: &mut Vec<Layer>) {
+    sickle(s, out);
     for q in &s.tr.pops {
         let life = if q.big { 0.42 } else { 0.34 };
         if (0.0..life).contains(&(s.t - q.t)) {
@@ -226,8 +272,23 @@ pub(super) fn layers(s: &Scene, out: &mut Vec<Layer>) {
     }
 }
 
-/// The star where the J bites, over everything.
+/// The star where the J bites, and the one where it is knocked aside, over everything.
 pub(super) fn marks(s: &Scene, sh: &mut Sheet) {
+    for &t in &s.tr.broken {
+        let f = (s.t - t) / F;
+        if (0.0..6.0).contains(&f) {
+            let b = s.mine();
+            let p = see(s.cam, add(b.w, mul(way3([dmath::cos(s.me.th), dmath::sin(s.me.th)]), 1.15))).0;
+            let r = [10.0, 22.0, 17.0, 12.0, 8.0, 5.0][f as usize];
+            sh.star(p, r + 3.0, 0.5, INK);
+            sh.star(p, r, 0.5, WHITE);
+            for i in 0..5 {
+                let a = TAU * f64::from(i) / 5.0 + 0.4;
+                let q = 12.0 + 6.5 * f;
+                sh.dot((p.0 + q * dmath::cos(a), p.1 + q * dmath::sin(a)), 3, LIGHT);
+            }
+        }
+    }
     for c in &s.tr.casts {
         let (t, w) = match (c.caught, c.zip) {
             (Some(q), _) => {

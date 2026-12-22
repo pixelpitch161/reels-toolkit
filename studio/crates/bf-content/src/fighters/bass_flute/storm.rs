@@ -6,6 +6,7 @@
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_picture::camera::V3;
+use bf_picture::config::{H, W};
 use bf_picture::img::Img;
 use bf_picture::ring::state::BallState;
 use bf_picture::scene::to_world;
@@ -23,12 +24,14 @@ const TAP: f64 = 3.0;
 const WALL: f64 = 5.0;
 const PUSH: f64 = 6.0;
 const ROPE1: f64 = 7.0;
-const OVER: f64 = 7.3;
+const OVER: f64 = 7.5;
 const ROPE2: f64 = 8.0;
 const SPOKES: f64 = 9.0;
 const HUSH: f64 = 10.0;
 const BLOOM: f64 = 11.0;
 const DOWN: f64 = 11.7;
+/// The baton goes up.
+const RAISE: f64 = 10.45;
 const CLOTH: f64 = 0.85;
 const PAST: f64 = 0.35;
 
@@ -230,7 +233,7 @@ pub(super) fn held(s: &Scene, q: &Storm, b: &Body, dir: V3) -> Held {
         };
         return Held::new(hold::stick(b, side, -0.34 * ease(u / 0.2), up), Lies::Behind);
     }
-    if v < HUSH + 0.7 {
+    if v < RAISE {
         // it marches behind them, the umbrella over its shoulder, tapping on the beats
         let tap = 5.0 * (1.0 - s.pulse());
         return Held::new(
@@ -238,11 +241,25 @@ pub(super) fn held(s: &Scene, q: &Storm, b: &Body, dir: V3) -> Held {
             Lies::Behind,
         );
     }
-    // it raises it like a baton, and down
-    let u = ease((v - HUSH - 0.7) / 0.25);
-    let down = ease((v - BLOOM + 0.05) / 0.08);
-    let mut f = hold::along(s.cam, b, dir, 0.0, 0.1);
-    f.foot = lerp(f.foot, PI / 2.0, u * (1.0 - down));
+    // from its shoulder it goes up like a baton, in four frames, and down on the beat in two
+    let up = ease((v - RAISE) * q.beat / (4.0 * F));
+    let down = ease((v - BLOOM + 0.04) * q.beat / (2.0 * F));
+    let mut f = hold::stick(b, side, -0.1, 0.0);
+    let (rest, high) = (f.foot, PI / 2.0 - 0.25 * side);
+    // over the side it leans to
+    let mut swing = (high - rest).rem_euclid(TAU);
+    if side > 0.0 {
+        swing -= TAU;
+    }
+    f.foot = rest + swing * up;
+    if down > 0.0 {
+        let aim = hold::along(s.cam, b, dir, 0.0, 0.1).foot;
+        let mut d = (aim - f.foot).rem_euclid(TAU);
+        if d > PI {
+            d -= TAU;
+        }
+        f.foot += d * down;
+    }
     Held::new(f.through(b.s, -0.15), Lies::Behind)
 }
 
@@ -344,10 +361,16 @@ pub(super) fn layers(s: &Scene, q: &Storm, out: &mut Vec<Layer>) {
     if v < PLIP {
         let top = hold::crown(s, &s.mine());
         let u = (v / PLIP).clamp(0.0, 1.0);
-        let y = lerp(-40.0, top.1 - 16.0, u * (0.45 + 0.55 * u));
+        let y = lerp(-40.0, top.1 - 19.0, u * (0.45 + 0.55 * u));
         let mut sh = Sheet::new();
-        cloud::drop(&mut sh, (top.0, y), 24.0);
-        sh.outline(2, INK);
+        // the light it leaves behind it on its way
+        for (x, a, b) in [(0.0, 34.0, 92.0), (-6.0, 40.0, 66.0), (6.0, 44.0, 78.0)] {
+            let k = 0.4 + 0.6 * u;
+            sh.seg((top.0 + x, y - b * k), (top.0 + x, y - a * k), 2.0, LIGHT);
+        }
+        cloud::drop(&mut sh, (top.0, y), 30.0);
+        sh.outline(1, WHITE);
+        sh.outline(1, INK);
         out.push(Layer::new(front - 0.2, sh));
     }
     if let Some(t1) = q.plip
@@ -383,21 +406,37 @@ pub(super) fn layers(s: &Scene, q: &Storm, out: &mut Vec<Layer>) {
             out.push(Layer::new(z, sh));
         }
     } else if !eight.is_empty() {
-        // the flower lies under them both, the far petals first, every other one on top
+        // the flower lies under them both, each petal over the one before it all the way round
         let mut sh = Sheet::new();
-        let mut order: Vec<usize> = (0..eight.len()).collect();
-        order.sort_by(|&a, &b| {
-            (a % 2).cmp(&(b % 2)).then(
-                see(s.cam, eight[b].heart())
-                    .2
-                    .total_cmp(&see(s.cam, eight[a].heart()).2),
-            )
-        });
-        for i in order {
+        let petal = |i: usize| {
             let mut one = Sheet::new();
             eight[i].draw(&mut one, s.cam);
             one.outline(1, INK);
-            sh.put(&one);
+            one
+        };
+        for i in 0..eight.len() {
+            sh.put(&petal(i));
+        }
+        if let (Some(at), Some(last)) = (q.curl.map(|c| c.1), eight.last()) {
+            // the first over the last too, but only on that side of it
+            let o = see(s.cam, to_world(at[0], at[1], 0.4)).0;
+            let to = |c: &Canopy| {
+                let p = see(s.cam, c.heart()).0;
+                (p.0 - o.0, p.1 - o.1)
+            };
+            let (a, z) = (to(&eight[0]), to(last));
+            let turn = |p: P2, q: P2| p.0 * q.1 - p.1 * q.0;
+            let way = turn(a, z).signum();
+            let first = petal(0);
+            for y in 0..H as i64 {
+                for x in 0..W as i64 {
+                    if let Some(c) = first.get(x, y)
+                        && turn(a, (x as f64 + 0.5 - o.0, y as f64 + 0.5 - o.1)) * way > 0.0
+                    {
+                        sh.set(x, y, c.map(f64::from));
+                    }
+                }
+            }
         }
         let mut l = Layer::new(s.back() + 0.01, sh);
         l.solid = 1.0 - ((v - DOWN - 0.35) / 0.4).clamp(0.0, 1.0);
@@ -438,7 +477,9 @@ pub(super) fn marks(s: &Scene, q: &Storm, sh: &mut Sheet) {
     if let Some(t1) = q.plip
         && (0.0..0.55).contains(&(s.t - t1))
     {
-        sh.say("PLIP", (top.0 + 34.0, top.1 - 22.0), 2, LIGHT);
+        let b = s.mine();
+        let hop = if s.t - t1 < 3.0 * F { 3.0 } else { 0.0 };
+        sh.say("PLIP", (b.s.0, b.s.1 + b.rp + s.ring() + 20.0 - hop), 3, LIGHT);
     }
     let v = into(q, s.t);
     if (PLIP + 0.12..TAP).contains(&v) && s.t < q.end {

@@ -3,10 +3,13 @@
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_picture::camera::{Cam, V3};
+use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
 
-use super::kit::{Canopy, Flute, HALF, LONG, P2, W2, add, ahead, ease, ease_out, lerp, mul, see, way3};
-use super::scene::{Body, F, Scene};
+use super::kit::{
+    Canopy, Flute, HALF, LIGHT, LONG, P2, Sheet, W2, add, ahead, ease, ease_out, lerp, mul, rnd, see, way3,
+};
+use super::scene::{Body, F, Scene, arch};
 use super::track::{Cast, Mode, OUT};
 use super::{cloud, flight, storm};
 
@@ -42,6 +45,8 @@ pub(super) struct Held {
     pub(super) canopy: Option<Canopy>,
     /// How deep the canopy lies, where that is not behind both balls.
     pub(super) canopy_z: Option<f64>,
+    /// Whether the canopy lies over the flute and everything else.
+    pub(super) covers: bool,
 }
 
 impl Held {
@@ -51,6 +56,7 @@ impl Held {
             lies,
             canopy: None,
             canopy_z: None,
+            covers: false,
         }
     }
 
@@ -59,6 +65,14 @@ impl Held {
         self
     }
 }
+
+/// How much less steeply than after it the canopy is raised while it bursts open in the enemy's face, for how many
+/// frames, and how many more it takes to go up where we see all of it.
+const FACES: f64 = 0.86;
+const FACED: f64 = 4.0;
+/// How much further from its ball the canopy is while it opens, in units: under the enemy.
+const THRUST: f64 = 0.7;
+const RISES: f64 = 4.0;
 
 /// How steeply the open canopy is raised, by which way on the picture it faces: so that we always see its outside.
 pub(super) fn raised(dir: V3) -> f64 {
@@ -70,9 +84,18 @@ pub(super) fn raised(dir: V3) -> f64 {
     deg * PI / 180.0
 }
 
+/// How steeply it is raised `age` seconds after a pop.
+fn popped(dir: V3, age: f64) -> f64 {
+    raised(dir) * lerp(FACES, 1.0, ease((age / F - FACED) / RISES))
+}
+
 /// The open canopy in front of the ball, `far` units along `dir` from its middle, `r` wide.
 pub(super) fn shield(b: &Body, dir: V3, far: f64, r: f64) -> Canopy {
-    let e = raised(dir);
+    shield_at(b, dir, raised(dir), far, r)
+}
+
+/// The same, raised by the angle `e`.
+fn shield_at(b: &Body, dir: V3, e: f64, far: f64, r: f64) -> Canopy {
     let axis = add(mul(dir, dmath::cos(e)), [0.0, dmath::sin(e), 0.0]);
     // its rim's middle hangs in front of the ball, so its top is as much further as the cone is deep
     let apex = add(add(b.w, mul(dir, far)), [0.0, 0.30 * r, 0.0]);
@@ -186,7 +209,12 @@ pub(super) fn stick(b: &Body, side: f64, lean: f64, up: f64) -> Flute {
 
 /// The canopy open in front of its ball, the way `dir`: a shield.
 pub(super) fn guard(s: &Scene, b: &Body, dir: V3, r: f64, push: f64, spin: f64) -> Held {
-    let mut c = shield(b, dir, 0.62 + push, r.max(0.1));
+    guard_at(s, b, dir, raised(dir), r, push, spin)
+}
+
+/// The same, raised by the angle `e`.
+fn guard_at(s: &Scene, b: &Body, dir: V3, e: f64, r: f64, push: f64, spin: f64) -> Held {
+    let mut c = shield_at(b, dir, e, 0.62 + push, r.max(0.1));
     c.spin = spin;
     if let Some(q) = s.tr.tok(s.t, 0.14) {
         let hit = way3([q.at[0] - b.p[0], q.at[1] - b.p[1]]);
@@ -234,11 +262,36 @@ fn out_there(c: &Cast, b: &Body, foe: W2, t: f64, beat: f64, dir: V3) -> (V3, f6
     }
 }
 
-/// The umbrella after the K.O. it won: first open between it and what flies off the enemy, then over its shoulder,
-/// turning, in the lights.
+/// Its turn after the K.O. it won, in beats, eight and then again (none before it has come out from behind the umbrella
+/// and after it has gone home): it shakes the umbrella dry ([`SHAKES`]), shuts it and leans on it, lifts its hat and
+/// bows ([`LIFTS`]), throws the hat up and catches it ([`TOSSES`]), and opens the umbrella again ([`OPENS`]).
+pub(super) fn turn(p: &PictureCtx, t: f64) -> Option<f64> {
+    let g = &p.show.grid;
+    let t0 = p.t_hs + 1.0;
+    if t < t0 || t >= g.t_glide - 0.1 {
+        return None;
+    }
+    let q = t / g.beat - (t0 / g.beat).ceil();
+    (q >= 0.0).then(|| q.rem_euclid(8.0))
+}
+
+/// The beats of [`turn`]: until when it shakes the umbrella; its hat's lift; the hat's flight; the umbrella open again.
+const SHAKES: f64 = 1.5;
+pub(super) const LIFTS: (f64, f64) = (2.0, 3.75);
+pub(super) const TOSSES: (f64, f64) = (4.5, 5.5);
+const OPENS: f64 = 6.0;
+
+/// The umbrella after the K.O. it won: first open between it and what flies off the enemy, then over its shoulder, and
+/// what [`turn`] says.
 fn won(s: &Scene, b: &Body) -> Held {
-    let age = s.t - s.p.t_ko;
+    // the flower first, where that did it
+    let flower = s.tr.storms.last().is_some_and(|q| q.bloom.is_some_and(|b| (b.0 - s.p.t_ko).abs() < 0.1));
+    let age = s.t - s.p.t_ko - if flower { 0.4 } else { 0.0 };
     let (way, _) = toward(b.p, s.p.p_ko[1 - s.k], facing(s.me));
+    if age < 0.0 {
+        // the baton, down
+        return Held::new(along(s.cam, b, way, 0.0, 0.2), Lies::Behind);
+    }
     let home = ease((s.t - s.p.show.grid.t_glide) / 0.5);
     if home >= 1.0 {
         return Held::new(sideways(s, b), Lies::Behind);
@@ -247,12 +300,55 @@ fn won(s: &Scene, b: &Body) -> Held {
     let up = way3([-0.5, -1.0]);
     let dir = [lerp(way[0], up[0], over), 0.0, lerp(way[2], up[2], over)];
     let dir = super::kit::unit(dir);
-    let spin = turned(age, s.beat()) + 0.25 * age;
-    let mut h = guard(s, b, dir, lerp(1.9, 1.7, over) * burst(age), 0.0, spin);
+    let mut spin = turned(age, s.beat()) + 0.25 * age;
+    let (mut open, mut push) = (1.0, 0.0);
+    let mut size = lerp(1.9, 1.7, over) * burst(age);
+    match turn(s.p, s.t) {
+        Some(q) if q < SHAKES => {
+            // three quick jerks: half shut, and out again
+            let u = q / SHAKES * 3.0;
+            open = 1.0 - 0.55 * arch(u.fract() / 0.8);
+            push = 0.3 * arch((u.fract() - 0.35) / 0.5);
+            spin += 0.5 * dmath::sin(u * TAU);
+        }
+        Some(q) if q < OPENS => {
+            open = 1.0 - ease((q - SHAKES) / 0.3);
+            if open < 0.25 {
+                // it leans on it
+                return Held::new(stick(b, -1.0, 0.0, 0.0), Lies::Behind);
+            }
+        }
+        Some(q) => size *= burst((q - OPENS) * s.beat() + F),
+        None => {}
+    }
+    let mut h = guard(s, b, dir, size, push, spin);
     if let Some(c) = h.canopy.as_mut() {
-        c.open = 1.0 - home;
+        c.open = (1.0 - home) * open;
     }
     h
+}
+
+/// The drops that fly off the umbrella as it is shaken.
+pub(super) fn shaken(s: &Scene, sh: &mut Sheet) {
+    let Some(q) = turn(s.p, s.t).filter(|&q| q < 2.5) else { return };
+    let b = s.mine();
+    for jerk in 0..3usize {
+        let age = (q - SHAKES * (jerk as f64 + 0.45) / 3.0) * s.beat();
+        if !(0.0..0.4).contains(&age) {
+            continue;
+        }
+        for i in 0..14 {
+            let k = i + 20 * jerk;
+            let a = PI * (0.04 + 0.92 * (i as f64 + rnd(k, 95)) / 14.0);
+            let r = 46.0 + (150.0 + 110.0 * rnd(k, 96)) * age;
+            let p = (
+                b.s.0 + r * dmath::cos(a),
+                b.s.1 - 30.0 - 0.8 * r * dmath::sin(a) + 420.0 * age * age,
+            );
+            let col = if i % 3 == 0 { LIGHT } else { [0.0, 96.0, 240.0] };
+            sh.tear(p, if age < 0.22 { 5 } else { 3 }, col);
+        }
+    }
 }
 
 /// How it is held now.
@@ -283,7 +379,7 @@ pub(super) fn at(s: &Scene) -> Held {
             };
             // it is thrust out with the pop, and comes back to a shield
             let push = if from.is_some() {
-                0.3 * (1.0 - ease(age / 0.3))
+                THRUST * (1.0 - ease((age - 3.0 * F) / 0.22))
             } else {
                 0.0
             };
@@ -291,7 +387,20 @@ pub(super) fn at(s: &Scene) -> Held {
                 Some(i) if age < STAYS => way3(tr.pops[i].dir),
                 _ => dir,
             };
-            guard(s, &b, way, r, push, turned(age, beat))
+            let e = if from.is_some() { popped(way, age) } else { raised(way) };
+            guard_at(s, &b, way, e, r, push, turned(age, beat))
+        }
+        Mode::Open => guard(s, &b, dir, GUARD, 0.0, turned(age, beat)),
+        Mode::Broken => {
+            // knocked aside, shaft and all; it shrugs, and has it on its shoulder
+            let f = age / F;
+            let side = side(s, &b, dir);
+            if f < 4.0 {
+                let knock = 1.05 * (f / 2.0).min(1.0);
+                Held::new(along(s.cam, &b, dir, PI + knock, 0.1), Lies::Over)
+            } else {
+                Held::new(stick(&b, side, -0.1 - 0.5 * (1.0 - ease((f - 4.0) / 3.0)), 0.0), Lies::Behind)
+            }
         }
         Mode::Furl => {
             let q = ease(u / 0.2);
@@ -340,7 +449,7 @@ pub(super) fn at(s: &Scene) -> Held {
         let mut f = along(s.cam, &b, way, turn, lerp(0.0, 0.3, 1.0 - left / WHIRL));
         h = if left < PEEK {
             f.cloth = 0.0;
-            let c = shield(&b, way, 0.8, (if q.big { BIG } else { POP }) * burst(-left).max(0.12));
+            let c = shield_at(&b, way, popped(way, 0.0), 0.62 + 0.8 * THRUST, (if q.big { BIG } else { POP }) * burst(-left).max(0.12));
             Held::new(f, Lies::Under).with(c)
         } else {
             Held::new(f, Lies::Over)
@@ -356,6 +465,11 @@ pub(super) fn at(s: &Scene) -> Held {
         c.red = c.red.max(red);
     }
     h
+}
+
+/// Which side of its ball on the picture the floor way `dir` points to: 1 the right, -1 the left.
+pub(super) fn side(s: &Scene, b: &Body, dir: V3) -> f64 {
+    if see(s.cam, add(b.w, dir)).0.0 < b.s.0 { -1.0 } else { 1.0 }
 }
 
 /// Where the top of its ball is on the picture, ring and all.

@@ -9,6 +9,8 @@ use super::kit::W2;
 
 /// The numbers of the engine's this reads by (keep in step with `bf_sim::brain::bflute`).
 pub(super) const OUT: f64 = 0.25;
+/// Seconds the BIG POP's canopy stays crimson.
+const CRIMSON: f64 = 8.0 / 30.0;
 
 /// What it is at.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -17,12 +19,16 @@ pub(super) enum Mode {
     Shut,
     /// The canopy is open in front of it (after a pop: which one).
     Guard(Option<usize>),
+    /// The canopy is still open (after a flight).
+    Open,
     /// It furls and flips the flute over.
     Furl,
     /// The J forward, drawn back.
     Aim,
     /// The J is out: which cast.
     Cast(usize),
+    /// The hook was knocked aside.
+    Broken,
     /// A special: which one of its kind.
     Cloud(usize),
     Flight(usize),
@@ -42,6 +48,8 @@ pub(super) struct Pop {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Catch {
     pub(super) t: f64,
+    /// Whether it swings the enemy round itself.
+    pub(super) swing: bool,
     pub(super) foe: W2,
     pub(super) secs: f64,
 }
@@ -66,12 +74,11 @@ pub(super) struct Cast {
     pub(super) lost: Option<f64>,
 }
 
-/// The lane it shows on the floor before the J goes.
+/// The lane on the floor from when it aims until the J goes.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Lane {
     pub(super) t: f64,
-    pub(super) reach: f64,
-    pub(super) secs: f64,
+    pub(super) end: f64,
 }
 
 /// A blow the canopy took, or somebody running into it: where.
@@ -160,6 +167,8 @@ pub(super) struct Track {
     red: Vec<(f64, i64)>,
     /// The hard blows it took: when, how much.
     pub(super) blows: Vec<(f64, f64)>,
+    /// When its hook was knocked aside.
+    pub(super) broken: Vec<f64>,
 }
 
 fn w2(e: &Event, i: usize) -> W2 {
@@ -188,17 +197,35 @@ impl Track {
         s
     }
 
+    /// `n` panels are loaded from `t` on, which is after every change so far.
+    fn load_later(&mut self, t: f64, n: i64) {
+        self.red.push((t, n));
+    }
+
+    /// `n` panels are loaded from `t` on, or from when the last change comes, where that is still to come.
+    fn load(&mut self, t: f64, n: i64) {
+        match self.red.last_mut() {
+            Some(q) if q.0 > t => q.1 = n,
+            _ => self.red.push((t, n)),
+        }
+    }
+
     fn event(&mut self, e: &Event, t: f64, late: f64) {
         let s = self;
+        // whatever comes next, the lane is gone (unless it is only fixed)
+        if e.kind != "bf_lane"
+            && e.kind != "bf_tok"
+            && let Some(l) = s.lanes.last_mut()
+        {
+            l.end = l.end.min(t);
+        }
         match e.kind.as_str() {
             "bf_open" => s.modes.push((t, Mode::Guard(None))),
             "bf_furl" => s.modes.push((t, Mode::Furl)),
-            "bf_aim" => s.modes.push((t, Mode::Aim)),
-            "bf_lane" => s.lanes.push(Lane {
-                t,
-                reach: e.f(7),
-                secs: e.f(8),
-            }),
+            "bf_aim" => {
+                s.modes.push((t, Mode::Aim));
+                s.lanes.push(Lane { t, end: late });
+            }
             "bf_cast" => {
                 s.modes.push((t, Mode::Cast(s.casts.len())));
                 s.casts.push(Cast {
@@ -215,6 +242,7 @@ impl Track {
                 if let Some(c) = s.casts.last_mut() {
                     c.caught = Some(Catch {
                         t,
+                        swing: e.i(3) != 0,
                         foe: w2(e, 4),
                         secs: e.f(12),
                     });
@@ -226,6 +254,10 @@ impl Track {
                 }
             }
             "bf_slip" | "bf_break" => {
+                if e.kind == "bf_break" {
+                    s.broken.push(t);
+                    s.modes.push((t, Mode::Broken));
+                }
                 if let Some(c) = s.casts.last_mut()
                     && c.lost.is_none()
                 {
@@ -234,16 +266,28 @@ impl Track {
             }
             "bf_pop" => {
                 s.modes.push((t, Mode::Guard(Some(s.pops.len()))));
-                s.red.push((t, e.i(11)));
+                let big = e.i(8) != 0;
+                if big {
+                    // the BIG POP opens in all its crimson, and has spent it a moment later
+                    s.load(t, e.i(10));
+                    s.load_later(t + CRIMSON, e.i(11));
+                } else {
+                    // the panels it wins turn over one by one, once we have seen it open
+                    let (before, after) = (e.i(10), e.i(11));
+                    s.load(t, before);
+                    for (i, n) in (before + 1..=after).enumerate() {
+                        s.load_later(t + CRIMSON + i as f64 * 2.0 / 30.0, n);
+                    }
+                }
                 s.pops.push(Pop {
                     t,
                     dir: w2(e, 5),
-                    big: e.i(8) != 0,
+                    big,
                     hit: e.i(9) != 0,
                 });
             }
             "bf_tok" => {
-                s.red.push((t, e.i(5)));
+                s.load(t, e.i(5));
                 s.toks.push(Tok { t, at: w2(e, 3) });
             }
             "bf_puddle" => s.puddles.push(Puddle {
@@ -288,7 +332,8 @@ impl Track {
                             f.broke = Some(t);
                         }
                         f.end = f.end.min(t);
-                        s.modes.push((t, Mode::Guard(None)));
+                        let still = e.kind == "bf_up_end";
+                        s.modes.push((t, if still { Mode::Open } else { Mode::Guard(None) }));
                     }
                 }
             }
@@ -362,7 +407,7 @@ impl Track {
             "bf_down" => s.down = Some((t, w2(e, 3))),
             "bf_low_end" => {
                 s.end = s.end.min(t);
-                self.red.push((t, 8));
+                self.load(t, 8);
             }
             _ => {}
         }
