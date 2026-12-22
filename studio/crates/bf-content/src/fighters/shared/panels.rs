@@ -894,6 +894,56 @@ pub fn cimbasso(base: &mut RgbF) {
     });
 }
 
+/// BASS FLUTE: rain slanting down the whole panel, and one big umbrella seen from above keeping a round patch of it
+/// dry: eight panels in turn light and dark, scalloped between their ribs, a small bright cap in the middle.
+pub fn bass_flute(base: &mut RgbF) {
+    const R: f64 = 150.0;
+    const DRY: f64 = 196.0;
+    let (w, h) = (base.w as f64, base.h as f64);
+    shade(base, |x, y, s| {
+        // the umbrella stands out from its own corner, clear of the ball
+        let (cx, cy) = if s > 0.0 {
+            (0.2 * w, 0.115 * h)
+        } else {
+            (0.8 * w, 0.885 * h)
+        };
+        let (dx, dy) = (x - cx, y - cy);
+        let r = dmath::hypot(dx, dy);
+        let a = dmath::atan2(dy, dx) + 0.2;
+        let seg = std::f64::consts::FRAC_PI_4;
+        let i = (a / seg).floor();
+        let q = a / seg - i;
+        // the rim: tips on the ribs, scalloped in between them
+        let rim = R * (1.0 - 0.34 * q * (1.0 - q) * 1.6);
+        if r < 7.0 {
+            return (1.0, 0.42);
+        }
+        if r < rim {
+            let rib = q.min(1.0 - q) * seg * r;
+            if rib < 1.6 || rim - r < 3.0 {
+                return (0.42, 0.0);
+            }
+            let lit = if (i as i64).rem_euclid(2) == 0 { 0.34 } else { 0.0 };
+            // each panel falls away from its middle, so the cloth has a fold
+            let fold = 0.05 * (1.0 - (2.0 * q - 1.0).abs()) * (r / R);
+            return (1.0, lit + fold);
+        }
+        if r < DRY {
+            return if DRY - r < 3.0 { (1.0, 0.16) } else { (1.0, 0.03) };
+        }
+        // the rain: short strokes on slanting lanes, each lane falling out of step with its neighbours
+        let (u, v) = (x + 0.36 * y, y);
+        let lane = (u / 17.0).floor();
+        let along = (v + 53.0 * (lane * 0.618).rem_euclid(1.0) * 3.0) / 74.0;
+        let fx = (u / 17.0).fract();
+        if fx < 0.13 && along.rem_euclid(1.0) < 0.42 {
+            (1.0, 0.17)
+        } else {
+            (0.86, 0.0)
+        }
+    });
+}
+
 /// SARRUSOPHONE: a dinosaur trackway. The rock lies in slow layers, and rows of three-toed prints walk over it, left
 /// foot and right foot, sunk into the stone with the light on their far edge; between them the odd bone sticks out.
 pub fn sarrusophone(base: &mut RgbF) {

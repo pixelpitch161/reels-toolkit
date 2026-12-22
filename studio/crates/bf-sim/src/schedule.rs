@@ -857,6 +857,9 @@ impl Schedule {
             if crate::brain::cimbasso::on(fight, k) {
                 crate::brain::cimbasso::step(fight, k, dt);
             }
+            if crate::brain::bflute::on(fight, k) {
+                crate::brain::bflute::step(fight, k, dt);
+            }
             if crate::brain::sarrus::on(fight, k) {
                 crate::brain::sarrus::step(fight, k, dt);
             }

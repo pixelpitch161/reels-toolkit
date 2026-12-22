@@ -51,6 +51,7 @@ pub mod trex;
 pub mod triad;
 pub mod tune;
 pub mod tuonela;
+pub mod umbrella;
 pub mod walk;
 pub mod wingbeat;
 pub mod wrecking;
