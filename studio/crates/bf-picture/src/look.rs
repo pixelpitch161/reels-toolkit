@@ -287,6 +287,12 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// The colour of its WINS! when it has won, for a fighter whose own colour is too dark to read over the crowd;
+    /// `None`: its roster colour.
+    fn wins_colour(&self) -> Option<[f64; 3]> {
+        None
+    }
+
     /// The colour its name takes on the VS card, where that is not the colour the HUD writes it in
     /// ([`Look::hud_colour`], else its roster colour); the card lightens it as it lightens every name.
     fn title_name_colour(&self) -> Option<[f64; 3]> {

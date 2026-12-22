@@ -935,7 +935,7 @@ fn repeats_differ_and_the_same_note_is_the_same() {
 }
 
 /// The stage 6f fighters and the ones since: the pick's code, the fighter, its register (the roster's).
-const NEW: [(&str, &str, (i32, i32)); 12] = [
+const NEW: [(&str, &str, (i32, i32)); 13] = [
     ("Op1", "OPHICLEIDE", (36, 67)),
     ("Bh1", "BARITONE HORN", (43, 70)),
     ("Bx1", "BASS SAX", (32, 58)),
@@ -947,6 +947,7 @@ const NEW: [(&str, &str, (i32, i32)); 12] = [
     ("Ci1", "CIMBASSO", (29, 65)),
     ("Bf1", "BASS FLUTE", (48, 79)),
     ("Bn1", "BASS TROMBONE", (34, 65)),
+    ("Acl1", "ALTO CLARINET", (43, 72)),
     ("Sr1", "SARRUSOPHONE", (25, 58)),
 ];
 
@@ -963,6 +964,7 @@ fn the_new_fighters_play_their_built_engines() {
                     "Sx1" => engine2::reed::ReedParts::SX1,
                     "So1" => engine2::reed::ReedParts::SO1,
                     "Ca1" => engine2::reed::ReedParts::CA1,
+                    "Acl1" => engine2::reed::ReedParts::ACL1,
                     "Sr1" => engine2::reed::ReedParts::SR1,
                     _ => engine2::reed::ReedParts::BX1,
                 };

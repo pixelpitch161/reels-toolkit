@@ -490,6 +490,9 @@ impl Schedule {
                 if crate::brain::btrombone::on(fight, k) {
                     crate::brain::btrombone::beat(fight, k, self.kb);
                 }
+                if crate::brain::alto_clarinet::on(fight, k) {
+                    crate::brain::alto_clarinet::beat(fight, k, self.kb);
+                }
                 if crate::brain::sarrus::on(fight, k) {
                     crate::brain::sarrus::beat(fight, k, self.kb);
                 }
@@ -865,6 +868,9 @@ impl Schedule {
             }
             if crate::brain::btrombone::on(fight, k) {
                 crate::brain::btrombone::step(fight, k, dt);
+            }
+            if crate::brain::alto_clarinet::on(fight, k) {
+                crate::brain::alto_clarinet::step(fight, k, dt);
             }
             if crate::brain::sarrus::on(fight, k) {
                 crate::brain::sarrus::step(fight, k, dt);

@@ -498,7 +498,7 @@ impl PictureCtx {
         };
         ui::draw_captions(img, log, t, &self.show.cap_ko, &hi_gold);
         let wins = CaptionStyle {
-            base: tint(self.col[self.win]),
+            base: tint(self.looks[self.win].wins_colour().unwrap_or(self.col[self.win])),
             ..CaptionStyle::default()
         };
         // "HORN WINS!" is written with the name as shown: "FRENCH HORN WINS!"
