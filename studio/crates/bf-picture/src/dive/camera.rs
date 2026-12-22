@@ -2059,7 +2059,7 @@ mod tests {
         for n in 5..=8 {
             let geo = Geo::new(n);
             for (c, r) in (0..n).flat_map(|c| (0..n).map(move |r| (c, r))) {
-                let p = geo.ball_at(f64::from(c as u8), f64::from(r as u8));
+                let p = geo.ball_at(f64::from(c), f64::from(r));
                 let must = Must {
                     whole: vec![(Body::standing(p), FOOT)],
                     under: vec![Body::standing(p)],
