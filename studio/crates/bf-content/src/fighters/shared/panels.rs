@@ -894,6 +894,142 @@ pub fn cimbasso(base: &mut RgbF) {
     });
 }
 
+/// The shade of a nightcap at `(u, v)` from the middle of its brim, `w` half as wide as the head it sits on: a cream
+/// brim, a striped cone that falls over to the right and a bobble on its tip.
+fn nightcap(u: f64, v: f64, w: f64) -> Option<(f64, f64)> {
+    if !(-1.3 * w..2.6 * w).contains(&u) || !(-2.4 * w..1.5 * w).contains(&v) {
+        return None;
+    }
+    let tip = (2.05 * w, -0.15 * w);
+    let bobble = dmath::hypot(u - tip.0, v - tip.1);
+    if bobble < 0.42 * w {
+        return Some(if bobble < 0.3 * w { (1.0, 0.42) } else { (1.0, 0.3) });
+    }
+    // the brim
+    if v.abs() < 0.24 * w && u.abs() < 1.14 * w {
+        return Some(if v < 0.06 * w { (1.0, 0.42) } else { (1.0, 0.28) });
+    }
+    if v > 0.0 && u < w {
+        return None;
+    }
+    // the cone: round slices along a bend, each smaller than the last
+    let mut hit = None;
+    for i in 0..=22 {
+        let t = f64::from(i) / 22.0;
+        let q = 1.0 - t;
+        let c = (
+            2.0 * q * t * 0.35 * w + t * t * tip.0,
+            2.0 * q * t * -2.6 * w + t * t * tip.1,
+        );
+        if dmath::hypot(u - c.0, v - c.1) < w * (0.14 + 0.86 * dmath::pow(q, 0.9)) {
+            hit = Some(t);
+        }
+    }
+    hit.map(|t| {
+        if ((t * 6.0).floor() as i64) % 2 == 0 {
+            (1.0, 0.2)
+        } else {
+            (0.62, 0.0)
+        }
+    })
+}
+
+/// Whether `(u, v)` is on a letter Z of side `s` with its middle at the origin, its strokes `t` thick.
+fn zed(u: f64, v: f64, s: f64, t: f64) -> bool {
+    let h = s / 2.0;
+    if u.abs() > h || v.abs() > h {
+        return false;
+    }
+    v < -h + t || v > h - t || (u + v).abs() < t * 0.8
+}
+
+/// VIBRAPHONE: counting sheep. Row over row of its bars on their cords, and over every row the sheep jump, fast asleep in
+/// their nightcaps: balls of its mallets' yarn, one rising, one at the top, one coming down.
+pub fn vibraphone(base: &mut RgbF) {
+    const W: f64 = 138.0;
+    const H: f64 = 122.0;
+    /// A sheep at `(u, v)` from the middle of its fleece.
+    fn sheep(u: f64, v: f64) -> Option<(f64, f64)> {
+        if let Some(c) = nightcap(u - 28.0, v + 15.0, 8.5) {
+            return Some(c);
+        }
+        // the face, its eye shut
+        let (hu, hv) = ((u - 29.0) / 9.5, (v + 4.0) / 11.5);
+        if hu * hu + hv * hv < 1.0 {
+            let lid = v > -6.0 && (2.2..4.2).contains(&dmath::hypot(u - 32.0, v + 6.0));
+            return Some(if lid { (1.0, 0.34) } else { (0.46, 0.0) });
+        }
+        // the fleece: a wound ball of yarn with a woolly edge
+        let r = dmath::hypot(u / 1.2, v);
+        let puff = 19.0 + 4.6 * dmath::cos(4.5 * dmath::atan2(v, u / 1.2)).abs();
+        if r < puff {
+            if r > puff - 2.4 {
+                return Some((1.0, 0.44));
+            }
+            let wind = if u + v * 0.6 > 0.0 { u * 0.8 - v } else { u + v * 0.8 };
+            return Some(if (wind / 6.0).rem_euclid(1.0) < 0.22 {
+                (1.0, 0.15)
+            } else {
+                (1.0, 0.29)
+            });
+        }
+        // the legs, thrown out before and behind
+        let down = v - 18.0;
+        let leg = |foot: f64, lean: f64| (u - foot - lean * down).abs() < 2.3;
+        let legs =
+            (0.0..15.0).contains(&down) && (leg(-16.0, -0.7) || leg(-7.0, -0.6) || leg(8.0, 0.6) || leg(16.0, 0.7));
+        legs.then_some((0.46, 0.0))
+    }
+    shade(base, |x, y, _| {
+        let row = (y / H).floor();
+        let xs = x + 52.0 + 60.0 * row;
+        let (cell, a) = ((xs / W).floor(), (xs / W).fract() * W);
+        let v = (y / H).fract() * H;
+        // rising, at the top, coming down
+        let phase = (cell as i64 + row as i64).rem_euclid(3) as usize;
+        let (drop, lean): (f64, f64) = [(5.0, -0.3), (0.0, -0.04), (5.0, 0.26)][phase];
+        let (su, sv) = (a - 58.0, v - 42.0 - drop);
+        let (sl, cl) = (dmath::sin(lean), dmath::cos(lean));
+        if let Some(c) = sheep(su * cl + sv * sl, sv * cl - su * sl) {
+            return c;
+        }
+        // z z z, over its nose wherever that is
+        for (i, size) in [7.0, 9.5, 12.0].into_iter().enumerate() {
+            let i = i as f64;
+            if zed(
+                a - 112.0 - 24.0 * sl.max(0.0) - 5.0 * i,
+                v - 38.0 - drop - 24.0 * sl + 13.0 * i,
+                size,
+                2.2,
+            ) {
+                return (1.0, 0.32);
+            }
+        }
+        // the bars it jumps, lowest under the jump, on their cord
+        const BAR: f64 = W / 6.0;
+        let (b, k) = ((a / BAR).fract() * BAR - BAR / 2.0, (a / BAR).floor());
+        let top = 72.0 + 12.0 * (1.0 - ((k - 2.5) / 2.5).abs());
+        if b.abs() < 9.5 && (top..117.0).contains(&v) {
+            if dmath::hypot(b, v - 101.0) < 2.2 {
+                return (0.56, 0.0);
+            }
+            if b < -7.6 || v < top + 1.9 {
+                return (1.0, 0.36);
+            }
+            if b > 7.6 || v > 115.0 {
+                return (0.8, 0.0);
+            }
+            // a sheen aslant over the metal
+            let sheen = (v + b * 0.8 + 9.0 * k).rem_euclid(48.0);
+            return if sheen < 8.0 { (1.0, 0.26) } else { (1.0, 0.13) };
+        }
+        if (v - 101.0).abs() < 1.4 {
+            return (1.0, 0.22);
+        }
+        (0.8, 0.0)
+    });
+}
+
 /// TARGET DUMMY (a developer fighter): rows of small bullseyes, each ring alternately lit and shaded.
 pub fn target_dummy(base: &mut RgbF) {
     shade(base, |x, y, _| {
