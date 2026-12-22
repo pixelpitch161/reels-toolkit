@@ -6,7 +6,7 @@
 use bf_core::dmath;
 use bf_stagedive::kit::Shape;
 
-use super::fx::{Fx, MID, Place, Tool, WHITE, polar, seg, up};
+use super::fx::{Fx, MID, Place, Tool, WHITE, eo, polar, seg, up};
 use super::pen::{INK, mix};
 use super::powers::{Look, Motif, Play, Pop, Scene, Strike, hex};
 use super::push::touch;
@@ -33,6 +33,38 @@ pub(super) fn draw_pop(fx: &mut Fx, scene: &Scene, pop: &Pop, t: f64) {
     fx.embers(blow, way, age, 0.5, 12, 300.0, mix(look.col, WHITE, 0.3), 23);
     fx.shock(at, 110.0, seg(age, 0.0, 0.34), look.col);
     fx.dust(at, 58.0, seg(age, 0.0, 0.5), 23);
+    let u = seg(age, 0.0, 0.32);
+    if u < 1.0 && look.motif == Motif::Plunger {
+        // the air it lets go: a hard ring round them
+        fx.ring3(
+            up(at, MID),
+            92.0 + 52.0 * eo(u),
+            15.0 * (1.0 - u),
+            mix(look.col, WHITE, 0.25),
+            1.0 - u,
+        );
+    }
+    if look.motif == Motif::Plunger {
+        // (shreds of its rubber)
+        fx.chips(blow, None, age, 0.6, 9, 330.0, look.col, 29);
+    } else if u < 1.0 {
+        // all the light it held, at once: rays out of them every way
+        for i in 0..10 {
+            let an = way + (f64::from(i) + 0.5) * dmath::TAU / 10.0;
+            let long = if i % 2 == 0 { 74.0 } else { 44.0 };
+            let from = 60.0 + 60.0 * eo(u);
+            let page = Place::facing(up(at, MID), 0.0);
+            let ray = |d: f64| page.point(polar((0.0, 0.0), an, d));
+            fx.beam(
+                ray(from),
+                ray(from + long * (1.0 - 0.6 * u)),
+                12.0 * (1.0 - u) + 1.0,
+                if i % 2 == 0 { look.col } else { look.hi },
+                1.0 - 0.6 * u,
+            );
+        }
+        fx.pool(at, 130.0, look.col, 1.2 * (1.0 - u));
+    }
     // what sat there flies off the way it came, up and over
     let p = up(
         polar(from, way, -170.0 * age),
