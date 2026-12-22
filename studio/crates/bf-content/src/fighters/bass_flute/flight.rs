@@ -33,8 +33,7 @@ const FALL: f64 = 9.6;
 const CRASH: f64 = 10.0;
 const LAND: f64 = 11.0;
 
-/// The way across the picture (to the right) and toward the camera, on the ring's floor.
-const U: W2 = [std::f64::consts::FRAC_1_SQRT_2, -std::f64::consts::FRAC_1_SQRT_2];
+/// The way toward the camera, on the ring's floor.
 const D: W2 = [std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2];
 /// How high they fly at first, and when they come back in, in units; how far under the flute the enemy hangs, and how
 /// far toward us.
@@ -78,7 +77,7 @@ fn mine(f: &Flight, v: f64) -> Place {
     if v < IN {
         let u = ((v - GUST) / (GONE - GUST)).clamp(0.0, 1.0);
         return Place {
-            p: go(near, U, 9.0 * u * u),
+            p: go(near, f.way, 9.0 * u * u),
             lift: HIGH + 1.4 * u,
             vis: v < GONE,
         };
@@ -87,7 +86,7 @@ fn mine(f: &Flight, v: f64) -> Place {
         let u = ease_out((v - IN) / 0.95);
         let jolt = 0.35 * arch((v - FLIP) / 0.35);
         return Place {
-            p: go(f.down, U, -9.0 * (1.0 - u)),
+            p: go(f.down, f.way, -9.0 * (1.0 - u)),
             lift: HIGHER - jolt + if v < FLIP { 0.0 } else { bob * 0.5 },
             vis: true,
         };
@@ -118,7 +117,7 @@ fn theirs(f: &Flight, v: f64, at: W2) -> Place {
         // dragged along behind
         let u = ((v - GUST) / (GONE - GUST)).clamp(0.0, 1.0);
         return Place {
-            p: go(go(me.p, D, NEARER), U, -0.9 * u),
+            p: go(go(me.p, D, NEARER), f.way, -0.9 * u),
             lift: hang(0.8),
             vis: v < GONE,
         };
@@ -131,7 +130,7 @@ fn theirs(f: &Flight, v: f64, at: W2) -> Place {
             0.0
         };
         return Place {
-            p: go(go(me.p, D, NEARER), U, trail + sway),
+            p: go(go(me.p, D, NEARER), f.way, trail + sway),
             lift: hang(1.0),
             vis: true,
         };
@@ -238,7 +237,7 @@ pub(super) fn held(s: &Scene, f: &Flight, b: &Body, dir: V3) -> Held {
     }
     // over its head, the foot up through the canopy, the J down by the enemy
     let up = ease((v - HAS) / 0.4);
-    let lean = lean(v);
+    let lean = lean(v, f.side);
     let turn = PI / 2.0 + lean;
     let (way, _) = hold::toward(s.me.p, s.foe.p, dir);
     let start = hold::along(s.cam, b, way, PI, 0.4);
@@ -325,10 +324,11 @@ pub(super) fn held(s: &Scene, f: &Flight, b: &Body, dir: V3) -> Held {
     h.with(c)
 }
 
-/// How far the umbrella leans over (to the left on the picture is positive).
-fn lean(v: f64) -> f64 {
+/// How far the umbrella leans over (to the left on the picture is positive) on a flight that goes to the right (`side`
+/// 1) or to the left (-1).
+fn lean(v: f64, side: f64) -> f64 {
     let sway = 0.09 * dmath::sin(v.min(FREEZE) * PI);
-    if v < POST {
+    side * if v < POST {
         -0.24 * ease((v - 0.8) / 1.2) + sway
     } else if v < GUST {
         -0.24 + 0.4 * arch((v - POST) / 1.0) + sway
@@ -352,9 +352,8 @@ pub(super) fn hat(s: &Scene, f: &Flight, sits: P2) -> Option<(P2, f64, f64)> {
     let q = mine(f, GUST);
     let from = see(s.cam, to_world(q.p[0], q.p[1], 0.6 + q.lift)).0;
     let to = see(s.cam, to_world(f.land[0], f.land[1], 0.6)).0;
-    // it floats down clear of the two of them, to the left of where they will hang
-    let aside = see(s.cam, to_world(f.down[0], f.down[1], 0.6)).0.0 - 84.0;
-    let aside = if aside < 40.0 { aside + 168.0 } else { aside };
+    // it floats down clear of the two of them, on the side of where they will hang that its wearer lands on
+    let aside = see(s.cam, to_world(f.down[0], f.down[1], 0.6)).0.0 - 84.0 * f.side;
     // everything stops, and it with everything
     let w = if v > FREEZE {
         FREEZE + (v - FALL).max(0.0) * (LAND - FREEZE) / (LAND - FALL)
@@ -367,13 +366,13 @@ pub(super) fn hat(s: &Scene, f: &Flight, sits: P2) -> Option<(P2, f64, f64)> {
     let sway = dmath::sin(ph) * (1.0 - u * u);
     let hop = 34.0 * arch(u / 0.2);
     let home = ease((v - FALL) / (LAND - FALL - 0.2));
-    let x = lerp(lerp(from.0, aside, ease(1.9 * u)), to.0, home) + 30.0 * sway;
+    let x = lerp(lerp(from.0, aside, ease(1.9 * u)), to.0, home) + 30.0 * f.side * sway;
     let end = to.1 - 30.0;
     let y = lerp(from.1 - 28.0, end, u) - hop + 9.0 * (dmath::cos(2.0 * ph) - 1.0) * (1.0 - u);
     let near = ease((v - LAND + 0.35) / 0.35);
     Some((
         (lerp(x, sits.0, near), lerp(y, sits.1, near)),
-        0.5 * dmath::cos(ph) * (1.0 - u),
+        0.5 * f.side * dmath::cos(ph) * (1.0 - u),
         // twice its size, and its own again for the last step
         if u < 0.05 || near > 0.4 { 1.0 } else { 2.0 },
     ))
@@ -578,7 +577,7 @@ pub(super) fn layers(s: &Scene, f: &Flight, out: &mut Vec<Layer>) {
             let q = i * 577 + n;
             if side > 0.0 {
                 let y = c.1 - 80.0 + 190.0 * rnd(q, 87);
-                let x = lerp(-60.0, W as f64 + 20.0, u);
+                let x = lerp(-60.0, W as f64 + 20.0, if f.side > 0.0 { u } else { 1.0 - u });
                 sh.seg((x, y + 3.0), (x + 46.0, y), 3.0, if i % 3 == 0 { WHITE } else { LIGHT });
             } else {
                 let x = c.0 - 95.0 + 190.0 * rnd(q, 87);
@@ -684,12 +683,13 @@ pub(super) fn marks(s: &Scene, f: &Flight, sh: &mut Sheet) {
     let post = see(s.cam, to_world(f.post[0], f.post[1], 1.2)).0;
     clonk(
         f.clonks.first(),
-        (post.0 + 12.0, post.1),
-        (post.0 - 34.0, post.1 + 78.0),
+        (post.0 + 12.0 * f.side, post.1),
+        (post.0 - 34.0 * f.side, post.1 + 78.0),
     );
     // nobody to be seen: it goes round the outside, by the sound of it
-    clonk(f.clonks.get(1), (edge - 3.0, 226.0), (edge - 52.0, 262.0));
-    clonk(f.clonks.get(2), (3.0, 240.0), (52.0, 276.0));
+    let from = |side: f64, x: f64| if side > 0.0 { edge - x } else { x };
+    clonk(f.clonks.get(1), (from(f.side, 3.0), 226.0), (from(f.side, 52.0), 262.0));
+    clonk(f.clonks.get(2), (from(-f.side, 3.0), 240.0), (from(-f.side, 52.0), 276.0));
     if (FREEZE + 0.12..FALL - 0.04).contains(&v) {
         // three dots, one by one
         let foe = s.theirs();

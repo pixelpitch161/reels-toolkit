@@ -121,6 +121,9 @@ pub(super) struct Flight {
     pub(super) beat: f64,
     pub(super) me: W2,
     pub(super) had: bool,
+    /// The way across the picture it goes, and whether that is to the right (1) or to the left (-1).
+    pub(super) way: W2,
+    pub(super) side: f64,
     pub(super) post: W2,
     pub(super) down: W2,
     pub(super) land: W2,
@@ -306,7 +309,10 @@ impl Track {
             }
             "bf_up" => {
                 s.modes.push((t, Mode::Flight(s.flights.len())));
+                let side = if e.f(9) >= e.f(10) { 1.0 } else { -1.0 };
                 s.flights.push(Flight {
+                    way: [side * std::f64::consts::FRAC_1_SQRT_2, -side * std::f64::consts::FRAC_1_SQRT_2],
+                    side,
                     t,
                     beat: e.f(8).max(0.1),
                     me: w2(e, 3),

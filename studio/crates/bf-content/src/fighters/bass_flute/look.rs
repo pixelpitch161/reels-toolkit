@@ -382,7 +382,9 @@ impl Look for BassFluteLook {
             for q in self.tr.flights.iter().filter(|q| q.t <= f.t) {
                 flight::layers(&s, q, &mut out);
             }
-            for q in self.tr.storms.iter().filter(|q| q.t <= f.t) {
+        }
+        if f.t >= p.show.grid.t_fight {
+            for q in self.tr.storms.iter().filter(|q| q.t <= f.t && (f.t < p.t_hs || q.bloom.is_some())) {
                 storm::layers(&s, q, &mut out);
             }
         }

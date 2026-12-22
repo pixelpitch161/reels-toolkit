@@ -91,7 +91,7 @@ pub const GUARD_R: f64 = 1.5;
 const FRONT: f64 = 0.5;
 
 /// Balance (Dec 22): every hit of its own times this. It lands one blow a bar where others land four, so each is big.
-pub(crate) const TUNE: f64 = 2.3;
+pub(crate) const TUNE: f64 = 2.42;
 /// How much of a hit lands on it: with nothing between, and through the canopy.
 pub(crate) const FRAIL: f64 = 2.0;
 const COVER: f64 = 0.7;
@@ -181,6 +181,8 @@ pub struct State {
     /// Puddles: where, and until when. Whether the whole floor is wet.
     puddles: Vec<(V2, f64)>,
     pub wet: bool,
+    /// How many UP AND AWAYs it has started.
+    pub ups: usize,
     /// Its specials under way, and one that waits for its moment, since when.
     pub cloud: Option<cloud::Cloud>,
     pub flight: Option<flight::Flight>,

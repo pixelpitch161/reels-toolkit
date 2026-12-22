@@ -68,9 +68,18 @@ fn line(v: f64, s0: f64, lim: f64) -> f64 {
     }
 }
 
+/// How far it is, in beats; a flower that won the fight opens and goes in its own time.
+fn clock(s: &Scene, q: &Storm) -> f64 {
+    let v = into(q, s.t);
+    match q.bloom {
+        Some((t1, ..)) if (t1 - s.p.t_ko).abs() < 0.1 && v > BLOOM => BLOOM + 0.5 * (v - BLOOM),
+        _ => v,
+    }
+}
+
 /// The eight umbrellas of the wall, the spokes and the flower.
 fn eight(s: &Scene, q: &Storm) -> Vec<Canopy> {
-    let v = into(q, s.t);
+    let v = clock(s, q);
     let Some((_, ax, way, s0, lim, _)) = q.wall else {
         return Vec::new();
     };
@@ -352,7 +361,7 @@ pub(super) fn floor(s: &Scene, q: &Storm, arr: &mut Img<f32>) {
 
 /// What is in the air.
 pub(super) fn layers(s: &Scene, q: &Storm, out: &mut Vec<Layer>) {
-    let v = into(q, s.t);
+    let v = clock(s, q);
     if v < 0.0 || v > DOWN + 1.0 || s.t > q.end + 0.4 {
         return;
     }

@@ -52,7 +52,8 @@ pub struct Flight {
     /// Where the flute and the enemy were.
     me: V2,
     foe: V2,
-    /// The post it swings into, where they come down, where the flute lands.
+    /// The way across the screen it goes, the post it swings into, where they come down, where the flute lands.
+    way: V2,
     post: V2,
     down: V2,
     land: V2,
@@ -97,9 +98,13 @@ pub fn start(f: &mut Fight, k: usize) {
     let (me, foe) = (f.balls[k].p, f.balls[o].p);
     let lim = f.rules.a - radius(f, o);
     // the right-hand post on the screen, out of the picture past it, and back in from the left to the middle
-    let post = geom::scale(U, lim * std::f64::consts::SQRT_2);
+    // (the other way round for each one after the first, and for a flute that stands on the right)
+    let s = &mut f.brain.bflute[k];
+    let way = geom::scale(U, if (s.ups + k).is_multiple_of(2) { 1.0 } else { -1.0 });
+    s.ups += 1;
+    let post = geom::scale(way, lim * std::f64::consts::SQRT_2);
     let down = [0.0, 0.0];
-    let land = geom::scale(U, -TIP);
+    let land = geom::scale(way, -TIP);
     for b in &mut f.balls {
         b.held = true;
         b.boost = 0.0;
@@ -112,6 +117,7 @@ pub fn start(f: &mut Fight, k: usize) {
         t0: f.t,
         me,
         foe,
+        way,
         post,
         down,
         land,
@@ -158,7 +164,7 @@ fn places(s: &Flight, into: f64) -> (V2, V2) {
     let hang = geom::add(me, geom::scale(super::D, 0.1));
     let mut foe = mix(s.foe, hang, u(HAS, LIFT));
     if into > POST - 1.0 && into < GONE {
-        let back = geom::add(hang, geom::scale(U, -SWING));
+        let back = geom::add(hang, geom::scale(s.way, -SWING));
         let out = u(POST - 0.45, POST);
         let home = u(POST, POST + 0.9);
         foe = mix(mix(hang, back, u(POST - 1.0, POST - 0.45)), s.post, out);

@@ -502,7 +502,8 @@ pub(super) fn layers(s: &Scene, c: &Cloud, out: &mut Vec<Layer>) {
             // it gives a start each time it wets somebody
             puffs(&mut sh, (at.0, at.1 + 2.0 * kicks(c, s.t)), dark, 1.0, s.t);
         }
-        sh.outline(1, INK);
+        // (on a dark floor a dark cloud needs a light edge)
+        sh.outline(1, if s.p.dark_floor() > 0.0 { [120.0, 150.0, 214.0] } else { INK });
         out.push(Layer::new(sky, sh));
     }
     // saved
