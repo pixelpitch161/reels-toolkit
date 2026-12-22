@@ -2411,7 +2411,9 @@ pub(super) mod tests {
         let m = cracking();
         let pic = picture(m, art(m, 30));
         let mut over = 0;
-        for t in pic.powers.plays().iter().flat_map(|p| &p.strikes).map(|s| s.t + 0.02) {
+        let strikes = pic.powers.plays().iter().flat_map(|p| &p.strikes);
+        // (as it lands, and once what rolls or slides on is under way)
+        for t in strikes.flat_map(|s| [0.02, 0.25].map(|after| s.t + after)) {
             let now = pic.now(t, [0.0; 3]);
             let open: Vec<_> = pic.floor.open(now.tp).collect();
             if open.is_empty() {

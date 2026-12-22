@@ -104,17 +104,17 @@ pub(super) fn draw_strike(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f
     match look.motif.shape() {
         Shape::Shove => lines::shove(fx, scene, p, s, look, age, t),
         Shape::Stomp => rounds::stomp(fx, scene, p, s, look, age, t),
-        Shape::Pierce => lines::pierce(&mut fx.flat(), scene, p, s, look, age, t),
+        Shape::Pierce => lines::pierce(fx, scene, p, s, look, age, t),
         Shape::Lob => rounds::lob(&mut fx.flat(), scene, p, s, look, age),
-        Shape::Fan => lines::fan(&mut fx.flat(), scene, p, s, look, age, t),
-        Shape::Chain => lines::chain(&mut fx.flat(), scene, s, look, age, t),
-        Shape::Hook => lines::hook(&mut fx.flat(), scene, p, s, look, age, t),
+        Shape::Fan => lines::fan(fx, scene, p, s, look, age, t),
+        Shape::Chain => lines::chain(fx, scene, s, look, age, t),
+        Shape::Hook => lines::hook(fx, scene, p, s, look, age, t),
         Shape::Throw => rounds::embrace(&mut fx.flat(), scene, s, look, age, t),
         Shape::Swap => rounds::swap(&mut fx.flat(), scene, p, s, look, age, t),
         Shape::Spin => rounds::spin(&mut fx.flat(), scene, s, look, age, t),
         Shape::Crack => rounds::crack(&mut fx.flat(), scene, s, look, age),
         Shape::Wall => rounds::wall(&mut fx.flat(), scene, s, look, age, t),
-        Shape::Slick => lines::surf(&mut fx.flat(), scene, s, look, age),
+        Shape::Slick => lines::surf(fx, scene, p, s, look, age),
         Shape::Sticky => rounds::sticky(&mut fx.flat(), scene, s, look, age, t),
     }
 }

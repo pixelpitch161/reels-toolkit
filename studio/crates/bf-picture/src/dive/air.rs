@@ -45,6 +45,8 @@ pub enum What {
     Star(f64, V3, f64, u64),
     /// Smoke or dust: its radius, colour, how far through its life it is, its seed.
     Puff(f64, V3, f64, u64),
+    /// A stretch of a solid tube along a line (a cable, a snake): a band no ring shows through, with a shadow.
+    Pipe(Band, usize, usize),
 }
 
 /// How a part takes the light.
@@ -56,6 +58,8 @@ pub enum Finish {
     Metal,
     /// Hot: its own colour with a white middle, no shade.
     Hot,
+    /// Its own colour all over and no shadow: the layers of a flame.
+    Flat,
 }
 
 /// A part's shape.
@@ -158,13 +162,13 @@ impl Air {
             dep: &mut fr.dep,
             z: view.depth(self.at.0, self.at.1, self.at.2) as f32,
             rings: match self.what {
-                What::Body(_) => &[],
+                What::Body(_) | What::Pipe(..) => &[],
                 _ => rings,
             },
         };
         match &self.what {
             What::Body(parts) => body(&mut img, view, parts),
-            What::Band(b, i0, i1) => band(&mut img, view, b, *i0, *i1),
+            What::Band(b, i0, i1) | What::Pipe(b, i0, i1) => band(&mut img, view, b, *i0, *i1),
             What::Star(r, col, u, seed) => star(
                 &mut img,
                 view.to_screen(self.at.0, self.at.1, self.at.2),
@@ -393,6 +397,7 @@ fn body(img: &mut Lay, view: &View, parts: &[Part]) {
             let tone = match part.finish {
                 Finish::Hot if top > lit && foot > lit && f.thick >= 3.0 => WHITE,
                 Finish::Hot => mix(col, WHITE, 0.25),
+                Finish::Flat => col,
                 _ if top <= lit => pale(col),
                 Finish::Metal if f.thick >= 6.0 && top == lit + 2 => mix(col, WHITE, 0.7),
                 _ if foot <= dark && f.thick >= 3.0 => shade,
@@ -448,7 +453,7 @@ impl Surface for Shade {
 /// Casts the shadows of the solid things of `air` straight down on the boards of `sheet`, so it is seen where over them
 /// a thing is: the lower, the darker and the sharper. What is hot casts none.
 pub(super) fn shadows(air: &[Air], sheet: &mut Sheet) {
-    let solid = |a: &Air| matches!(a.what, What::Body(_));
+    let solid = |a: &Air| matches!(a.what, What::Body(_) | What::Pipe(..));
     if !air.iter().any(solid) {
         return;
     }
@@ -463,8 +468,14 @@ pub(super) fn shadows(air: &[Air], sheet: &mut Sheet) {
             if let What::Body(parts) = &a.what {
                 parts
                     .iter()
-                    .filter(|p| p.finish != Finish::Hot)
+                    .filter(|p| !matches!(p.finish, Finish::Hot | Finish::Flat))
                     .for_each(|p| cast(&mut shade, &p.form));
+            }
+            if let What::Pipe(b, i0, i1) = &a.what {
+                let pts = &b.pts[*i0..=*i1];
+                let of = |i: usize| pts.get(i).map_or(0.0, |p| p.1);
+                let rod = Form::Rod(pts.iter().map(|p| p.0).collect(), of(0), of(pts.len() - 1));
+                cast(&mut shade, &rod);
             }
         }
         for y in shade.from.1..=shade.to.1 {
@@ -839,6 +850,18 @@ mod tests {
         assert!(off(star(), &[], floor) > 150.0, "a star covers");
         assert!(off(star(), &[ring], floor) < 100.0, "but lets the ring through");
         assert!(off(tool, &[ring], floor) > 100.0, "a solid thing does not");
+        let tube = Band {
+            pts: [
+                ((AT.0 - 80.0, AT.1 + 60.0, 20.0), 60.0),
+                ((AT.0 + 80.0, AT.1 + 60.0, 20.0), 60.0),
+            ]
+            .into(),
+            col: [200.0, 40.0, 40.0],
+            core: 0.0,
+            ink: true,
+            a: 1.0,
+        };
+        assert!(off(What::Pipe(tube, 0, 1), &[ring], floor) > 100.0, "nor a tube");
         let ball = view.depth(foot.0, foot.1 + 100.0, Geo::BALL_R) as f32;
         assert!(
             off(star(), &[ring], ball) > 150.0,
