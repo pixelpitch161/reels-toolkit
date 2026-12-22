@@ -189,7 +189,7 @@ pub(super) fn wall_words(
     if cell < 1.0 {
         return None;
     }
-    let edge = (cell / 2.0).floor().max(1.0);
+    let edge = f64::from(Sign::edge(cell as i32));
     let room = |a: f64, b: f64, size: f64| ((b - a - size) / 2.0 - WALL_PAD - edge).max(0.0);
     let at = (
         ((x0 + x1) / 2.0 - mw * cell / 2.0 + lean.0 * room(x0, x1, mw * cell)).round(),

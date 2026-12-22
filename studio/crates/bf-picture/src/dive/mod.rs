@@ -1804,10 +1804,12 @@ pub(super) mod tests {
 
     /// Ruling 59: on the finished frames where the LED wall is at its brightest (the K.O., the winners, the takeovers)
     /// and on the cards, every word on the screen stands out from what is round it at least 4.5 to 1: the lightest
-    /// twentieth of its box against the darkest quarter, whichever of them the letters are.
+    /// twentieth of its box against the darkest quarter, whichever of them the letters are; and, where its box is that of its
+    /// letters, the letters' own pixels against those that touch them (review R4).
     #[test]
     fn every_word_reads_on_the_brightest_wall() {
         let mut seen = 0;
+        let mut letters_seen = 0;
         for (i, m) in matches().iter().enumerate().step_by(2) {
             let pic = picture(m, full_art(m, 30));
             let mut ts = vec![0.6 * m.clock.bar, 1.4 * m.clock.bar];
@@ -1835,6 +1837,35 @@ pub(super) mod tests {
                         .collect();
                     px.sort_by(|a, b| neon::contrast(*a, [0.0; 3]).total_cmp(&neon::contrast(*b, [0.0; 3])));
                     let (dark, light) = (px[px.len() / 4], px[px.len() * 19 / 20]);
+                    let scale = ((b.y1 - b.y0) / 7).max(1) as u32;
+                    let letters = crate::font::text_mask(&b.info, scale);
+                    if (letters.w as i32, letters.h as i32) == (b.x1 - b.x0, b.y1 - b.y0) {
+                        let wide = crate::font::dilate(&letters, 1);
+                        let (mut on, mut round) = (Vec::new(), Vec::new());
+                        for y in 0..wide.h {
+                            for x in 0..wide.w {
+                                if wide.px(x, y)[0] == 0 {
+                                    continue;
+                                }
+                                let is = (1..=letters.w).contains(&x)
+                                    && (1..=letters.h).contains(&y)
+                                    && letters.px(x - 1, y - 1)[0] != 0;
+                                let (sx, sy) = (b.x0 + x as i32 - 1, b.y0 + y as i32 - 1);
+                                let p = img.px(sx as usize, sy as usize);
+                                let k = neon::contrast(std::array::from_fn(|c| f64::from(p[c])), [0.0; 3]);
+                                if is { on.push(k) } else { round.push(k) }
+                            }
+                        }
+                        on.sort_by(f64::total_cmp);
+                        round.sort_by(f64::total_cmp);
+                        let (a, z) = (on[on.len() / 2], round[round.len() / 2]);
+                        assert!(
+                            a.max(z) / a.min(z) >= 4.5,
+                            "match {i} at {t:.2}: {} {a:.1} on what touches it {z:.1}",
+                            b.info
+                        );
+                        letters_seen += 1;
+                    }
                     let ratio = neon::contrast(light, dark);
                     assert!(
                         ratio >= 4.5,
@@ -1845,6 +1876,7 @@ pub(super) mod tests {
                 }
             }
         }
+        assert!(letters_seen > 150, "{letters_seen} words' letters");
         assert!(seen > 300, "{seen} words");
     }
 

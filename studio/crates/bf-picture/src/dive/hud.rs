@@ -113,7 +113,7 @@ pub(super) const VS_GOLD: V3 = [255.0, 214.0, 60.0];
 pub(super) const RED: V3 = [255.0, 59.0, 59.0];
 /// The bar's dark at its top and at its foot, and how much of the LED wall behind it it covers.
 pub(super) const PLATE: (V3, V3) = ([26.0, 20.0, 44.0], [9.0, 7.0, 16.0]);
-const BAR_COVER: f64 = 0.8;
+const BAR_COVER: f64 = 0.86;
 /// How far in from the frame's sides the bar's plate stands, and its corners' radius.
 const BAR_X: f64 = 6.0;
 const BAR_R: f64 = 7.0;
@@ -958,7 +958,7 @@ impl TopBar {
     }
 
     /// The bar's middle at `t`: TURN and its eight beat dots during a turn (the one
-    /// red), ROUND during a round card, K.O. in gold from the K.O.
+    /// red), nothing during a round card nor from the K.O. on.
     fn paint_centre(&self, pen: &mut Pen, log: Option<&mut DrawLog>, t: f64, paint: &Paint) {
         let cx = W as f64 / 2.0;
         // from the K.O. the LED wall carries the K.O. (KO1, KO2): the bar's middle stays empty
@@ -969,10 +969,8 @@ impl TopBar {
         let Some(turn) = self.turns.iter().find(|m| t >= m.t_start && t < m.t_end) else {
             return;
         };
-        if let Some(round) = turn.card {
-            let text = format!("ROUND {round}");
-            let b = write(pen, &text, 2, (cx, TOKEN_Y - 7.0), Align::Centre, WHITE, Some(INK), 1.0);
-            note(log, b, &text);
+        // (the round card under the bar names the round)
+        if turn.card.is_some() {
             return;
         }
         // a Free For All's turn stands on the left of the names' row, its beat dots in the middle of it
@@ -1854,6 +1852,37 @@ mod tests {
             }
         }
         assert!(seen > 3, "{seen} fired pills");
+    }
+
+    /// Review R4: a token's ring stands out from the bar beside it at least 3 to 1, in every side's colour, over the dark, the
+    /// K.O.'s gold and white.
+    #[test]
+    fn token_rings_read_on_the_bar() {
+        let m = matches().iter().find(|m| m.kind == MatchKind::Duel).unwrap();
+        let bar = bar_of(m, &names(m));
+        let t = m.turns[0].t_start.max(m.clock.bar) + 0.1;
+        let who = m.turns[0].mover.map_or(0, |f| 1 - f);
+        let x = bar.xs[who];
+        for ring in RINGS {
+            for under in [INK, GOLD, WHITE] {
+                let rings = vec![ring; m.fighters.len()];
+                let paint = Paint {
+                    colors: &rings,
+                    rings: &rings,
+                    kit: None,
+                    stands: &[],
+                };
+                let mut img: Rgb8 = Img::filled(W, crate::config::H, &under.map(|c| c as u8));
+                bar.draw(&mut img, &mut DrawLog::new(), t, &Places::new(m), &paint);
+                let at = |d: f64| -> V3 {
+                    let p = img.px((x + d) as usize, TOKEN_Y as usize);
+                    std::array::from_fn(|c| f64::from(p[c]))
+                };
+                let ring_px = (0..=16).map(|i| at(-6.0 - 0.5 * f64::from(i)));
+                let most = ring_px.fold(0.0, |k: f64, p| k.max(contrast(p, at(-17.0))));
+                assert!(most >= 3.0, "{ring:?} over {under:?}: {most:.2} to 1");
+            }
+        }
     }
 
     /// Review R2: no token breaks while its fighter still flies: the bar waits for the hands that catch it, as the K.O. does.

@@ -289,7 +289,7 @@ impl Festival {
                         Geo::FIELD_H,
                     ),
                     shirt: (r(2) * 12.0) as usize,
-                    tone: [0.50, 0.40, 0.52].map(|c| c * (0.6 + 0.5 * r(3))),
+                    tone: [0.86, 0.66, 0.88].map(|c| c * (0.6 + 0.5 * r(3))),
                     ph: r(4),
                     ht: 0.92 + 0.18 * r(5),
                 }
@@ -298,7 +298,7 @@ impl Festival {
     }
 
     /// The stalls on the festival ground: each one's middle, the line it stands on, and its half width.
-    fn stalls(geo: &Geo) -> [(f64, f64, f64); 6] {
+    fn stalls(geo: &Geo) -> [(f64, f64, f64); 12] {
         let (w, u) = (geo.side(), geo.side() / 700.0);
         [
             (-64.0 * u, 0.15 * w, 21.0 * u),
@@ -307,6 +307,13 @@ impl Festival {
             (w + 60.0 * u, 0.11 * w, 20.0 * u),
             (w + 53.0 * u, 0.30 * w, 20.0 * u),
             (w + 44.0 * u, 0.52 * w, 17.0 * u),
+            // a second lane further out, for a camera that looks past the stage's side
+            (-122.0 * u, 0.24 * w, 20.0 * u),
+            (-110.0 * u, 0.46 * w, 19.0 * u),
+            (-98.0 * u, 0.70 * w, 18.0 * u),
+            (w + 124.0 * u, 0.20 * w, 20.0 * u),
+            (w + 112.0 * u, 0.41 * w, 19.0 * u),
+            (w + 100.0 * u, 0.66 * w, 18.0 * u),
         ]
     }
 
@@ -354,7 +361,7 @@ impl Festival {
             // the sides' lamps hang right over the ground beside the stage: darker earth there, so the stage stays the
             // brightest thing
             let aside = smooth(-10.0, 30.0, beside) * smooth(front + 60.0, front - 60.0, y);
-            (alb.map(|c| c * (1.0 - 0.8 * pit) * (1.0 - 0.66 * aside)), light)
+            (alb.map(|c| c * (1.0 - 0.8 * pit) * (1.0 - 0.45 * aside)), light)
         })
     }
 

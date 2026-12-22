@@ -758,7 +758,8 @@ impl Streak {
                 let k = ((k * 6.0 + bayer(x, y)).floor() / 6.0) * 0.9 * self.k;
                 if k > 0.0 {
                     for (o, c) in arr.px_mut(x, y).iter_mut().zip(self.col) {
-                        *o += (c * k) as f32;
+                        // (where two cross they make one light, not a white patch)
+                        *o = (*o + (c * k) as f32).min(o.max(0.9 * c as f32));
                     }
                 }
             }

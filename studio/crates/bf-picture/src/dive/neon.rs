@@ -320,11 +320,17 @@ pub(super) struct Sign {
 }
 
 impl Sign {
+    /// How thick the dark edge round letters of `cell` pixels a cell is: more than half a cell, so that small ones stand
+    /// out from a bright wall too.
+    pub fn edge(cell: i32) -> i32 {
+        ((cell + 1) / 2).max(1)
+    }
+
     /// Writes `text` with its top left at `(x, y)`, `cell` pixels a cell, in `a`: its box, the dark edge in it.
     pub fn write(&self, s: &mut dyn Surface, text: &str, (x, y): (i32, i32), cell: i32, a: f64) -> [i32; 4] {
         let m = font::text_mask(text, 1);
         let big = font::text_mask(text, cell as u32);
-        let edge = (cell / 2).max(1);
+        let edge = Sign::edge(cell);
         mask_glow(s, &big, (x, y), self.glow.1, self.col, self.glow.0 * a);
         let dark = font::dilate(&big, edge as u32);
         for dy in 0..dark.h {
