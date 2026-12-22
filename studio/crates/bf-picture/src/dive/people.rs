@@ -31,6 +31,9 @@ const ROW: f64 = 56.0;
 const APART: (f64, f64) = (57.0, 1.1);
 /// How much higher someone sits who rides on another's shoulders.
 const RIDE: f64 = 54.0;
+/// How much further than the whole-stage view shows the crowd goes on to the sides and toward its foot, floor units: the
+/// camera may look aside after a diver, and down at the hands that catch it.
+const PAST: (f64, f64) = (110.0, 110.0);
 
 /// What a person wears on its head, or its hair.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,7 +181,7 @@ impl People {
         let w = geo.side();
         let (x0, y0, _) = geo.whole();
         let view = geo.view((x0, y0, 1.0), (0.0, 0.0));
-        // the rows go on until their heads are under the foot of the whole-stage view, the widest there is
+        // the rows go on until their heads are under the foot of the whole-stage view, the widest there is, and on
         let head = |y: f64| view.to_screen(x0, y, Geo::FIELD_H + HEAD_H).1;
         let mut all = Vec::new();
         let (mut y, mut row) = (geo.front() + FIRST_ROW, 0usize);
@@ -189,8 +192,8 @@ impl People {
             }
             y
         };
-        while head(y) < H as f64 + 40.0 && row < 40 {
-            let half = (W as f64 / 2.0 + 24.0) / view.px_per_unit(x0, y, Geo::FIELD_H + HEAD_H);
+        while head(y - PAST.1) < H as f64 && row < 40 {
+            let half = (W as f64 / 2.0 + 24.0) / view.px_per_unit(x0, y, Geo::FIELD_H + HEAD_H) + PAST.0;
             let gap = APART.0 + APART.1 * row as f64;
             let mut x = x0 - half - gap * rng.random();
             while x < x0 + half {
@@ -212,7 +215,7 @@ impl People {
             y += ROW;
             row += 1;
         }
-        let reach = (W as f64 / 2.0 + 60.0) / view.px_per_unit(x0, geo.front(), Geo::FIELD_H);
+        let reach = (W as f64 / 2.0 + 10.0) / view.px_per_unit(x0, geo.front(), Geo::FIELD_H) + PAST.0;
         People {
             all,
             rail: (x0 - reach, x0 + reach, geo.front() + RAIL),

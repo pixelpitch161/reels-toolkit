@@ -570,15 +570,15 @@ impl Crowd {
                     act.hop += 17.0 * (1.0 - (d - front).abs() / 95.0).max(0.0) * (1.0 - d / 850.0).max(0.0);
                 }
                 for d in diving {
-                    // the gap where it will land
+                    // the gap where it will land: they step back from it, those before the fence to the side
                     let (dx, dy) = (p.at.0 - d.spot.0, p.at.1 - d.spot.1);
                     let far = dmath::hypot(dx, dy).max(1.0);
                     if far < GAP {
-                        let to = 60.0 + far / GAP * (GAP - 60.0);
-                        let k = (to - far) / far * d.ready;
-                        act.step.0 += dx * k;
-                        // nobody is pushed over the fence
-                        act.step.1 += (dy * k).max(-6.0);
+                        let to = far + (60.0 + far / GAP * (GAP - 60.0) - far) * d.ready;
+                        let y = (dy * to / far).max(dy - 6.0);
+                        let x = (to * to - y * y).max(0.0).sqrt();
+                        act.step.0 += if dx < 0.0 { -x } else { x } - dx;
+                        act.step.1 += y - dy;
                     }
                     if let Some(b) = d.ball {
                         // the diver's shadow comes down on them
@@ -1154,7 +1154,7 @@ mod tests {
                     .zip(&acts)
                     .map(|(p, a)| away((p.at.0 + a.step.0, p.at.1 + a.step.1), c.spot))
                     .fold(f64::INFINITY, f64::min);
-                assert!(nearest > 30.0, "match {i}: someone {nearest:.0} from where it lands");
+                assert!(nearest > 40.0, "match {i}: someone {nearest:.0} from where it lands");
                 seen += 1;
             }
         }
