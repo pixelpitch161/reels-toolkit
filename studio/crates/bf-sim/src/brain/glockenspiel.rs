@@ -477,6 +477,30 @@ fn break_off(f: &mut Fight, k: usize, why: i64) {
     }
 }
 
+/// How far apart two bars' middle lines lie (0 where they cross): `c` a middle, `e` from there to an end.
+fn apart(c0: V2, e0: V2, c1: V2, e1: V2) -> f64 {
+    let cross = |a: V2, b: V2| a[0] * b[1] - a[1] * b[0];
+    let gap = geom::sub(c1, c0);
+    let turn = cross(e0, e1);
+    if turn.abs() > 1e-9 {
+        let (u, v) = (cross(gap, e1) / turn, cross(gap, e0) / turn);
+        if u.abs() <= 1.0 && v.abs() <= 1.0 {
+            return 0.0;
+        }
+    }
+    let to = |p: V2, c: V2, e: V2| {
+        let u = clamp(geom::dot(geom::sub(p, c), e) / geom::dot(e, e), -1.0, 1.0);
+        geom::norm(geom::sub(p, geom::add(c, geom::scale(e, u))))
+    };
+    to(geom::sub(c1, e1), c0, e0)
+        .min(to(geom::add(c1, e1), c0, e0))
+        .min(to(geom::sub(c0, e0), c1, e1))
+        .min(to(geom::add(c0, e0), c1, e1))
+}
+
+/// What it costs a plan to lay a bar right across another.
+const CROSSED: f64 = 1.6;
+
 /// One plan of bounces: the spots, best first leg to last.
 #[derive(Clone, Copy, Debug)]
 struct Path {
@@ -522,17 +546,20 @@ impl Fit<'_> {
         if geom::norm(geom::sub(c, foe)) < if self.loose { 1.0 } else { 1.45 } {
             return None;
         }
-        let mids = self.bars.iter().map(Bar::middle);
-        let olds = before.iter().map(|(b, m)| geom::add(*b, geom::scale(*m, OFF)));
-        let mut near = f64::INFINITY;
-        for q in mids.chain(olds) {
+        let lying = self.bars.iter().map(|q| (q.middle(), q.m, q.len));
+        let olds = (before.iter().enumerate())
+            .map(|(i, (b, m))| (geom::add(*b, geom::scale(*m, OFF)), *m, LENGTHS[i]));
+        let (mut near, mut over) = (f64::INFINITY, 0.0);
+        for (q, m1, len1) in lying.chain(olds) {
             near = near.min(geom::norm(geom::sub(q, c)));
+            let e1 = geom::scale(perp(m1), len1 / 2.0);
+            over += (1.0 - apart(c, e, q, e1) / DEEP).max(0.0);
         }
         if near < if self.loose { 0.45 } else { 0.75 } {
             return None;
         }
         let toward = geom::dot(m, D).max(0.0);
-        Some(0.35 * toward + 0.8 * (1.5 - near).max(0.0))
+        Some(0.35 * toward + 0.8 * (1.5 - near).max(0.0) + CROSSED * over)
     }
 
     /// What turning from the way `a` to the way `b` on a bar costs (`None`: too flat to be a bounce, or straight back).
