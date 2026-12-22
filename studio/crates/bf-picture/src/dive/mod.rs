@@ -1663,7 +1663,7 @@ pub(super) mod tests {
     /// part under the bar and beside the words, 0.1 s after the landing and later.
     #[test]
     fn the_finished_ko_wall_is_gold() {
-        let mut seen = 0;
+        let (mut seen, mut hues) = (0, (f64::INFINITY, 0.0));
         for (i, m) in matches().iter().enumerate().step_by(3) {
             let Some(k) = m
                 .t_ko
@@ -1696,9 +1696,11 @@ pub(super) mod tests {
                     "match {i}, {dt} s after the K.O.: {mean:?}, hue {:.0}, saturation {sat:.2}",
                     hue(mean)
                 );
+                hues = (hue(mean).min(hues.0), hue(mean).max(hues.1));
                 seen += 1;
             }
         }
+        eprintln!("the finished K.O. wall's hue: {:.1} to {:.1}", hues.0, hues.1);
         assert!(seen >= 6, "{seen} frames");
     }
 

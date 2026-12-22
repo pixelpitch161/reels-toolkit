@@ -1214,10 +1214,11 @@ impl Cards {
 
 /// The glow behind gold words.
 const AMBER: V3 = [255.0, 132.0, 24.0];
-/// The K.O. wall's gold, the brighter gold of its light and the deeper of its shade.
-pub(super) const WALL_GOLD: V3 = [246.0, 168.0, 30.0];
-const WALL_LIT: V3 = [255.0, 204.0, 84.0];
-const WALL_DEEP: V3 = [206.0, 122.0, 8.0];
+/// The K.O. wall's gold, the brighter gold of its light and the deeper of its shade: a little yellower than the gold it
+/// is to be on the finished frame, which the evening's haze warms.
+pub(super) const WALL_GOLD: V3 = [246.0, 180.0, 30.0];
+const WALL_LIT: V3 = [255.0, 212.0, 84.0];
+const WALL_DEEP: V3 = [206.0, 133.0, 8.0];
 /// The widest a side's name is on the line-up card, and a Free For All's name's gap to its ball's ring.
 const NAME_ROOM: i32 = 148;
 const NAME_GAP: f64 = 9.0;
