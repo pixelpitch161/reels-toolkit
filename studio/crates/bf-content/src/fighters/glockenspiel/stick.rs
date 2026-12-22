@@ -24,10 +24,12 @@ const SPRING: f64 = 17.0;
 const DAMP: f64 = 0.5;
 /// From the ball's middle: where it comes out, where it ends.
 const FROM: f64 = 0.52;
-const TO: f64 = 1.72;
+pub(super) const TO: f64 = 1.72;
 /// Its width, and a stripe's, in pixels.
-const WIDE: f64 = 8.0;
+pub(super) const WIDE: f64 = 8.0;
 const BAND: f64 = 5.5;
+/// Its angle while it is held aside: to the left, a little toward the camera.
+const ASIDE: f64 = 0.93 * PI;
 /// Below this HP it has a kink.
 const HURT: f64 = 25.0;
 
@@ -43,6 +45,8 @@ pub(super) struct Stick {
     ang: Vec<f64>,
     end: Vec<f64>,
     wound: Vec<f64>,
+    /// From when to when it is held out to the side after the K.O., for the rooster's house behind the ball.
+    aside: Option<(f64, f64)>,
 }
 
 fn angle(w: W2) -> f64 {
@@ -52,6 +56,23 @@ fn angle(w: W2) -> f64 {
 
 fn wrap(a: f64) -> f64 {
     (a + PI).rem_euclid(TAU) - PI
+}
+
+/// Its colour `s` pixels from the ball (of `of`) and `n` across it, its stripes `wound` round.
+pub(super) fn stripes(s: f64, n: f64, of: f64, wound: f64) -> V3 {
+    if s < 5.0 {
+        // a brass ferrule where it goes into the ball
+        return if n < -0.2 { BRASS_LIGHT } else { BRASS };
+    }
+    if s > of - 3.5 {
+        return scale(STRIPE_BLUE, 0.7);
+    }
+    let v = (s / (2.0 * BAND) + 0.24 * n - wound).rem_euclid(1.0);
+    if v < 0.5 {
+        STRIPE_BLUE
+    } else {
+        mix(STRIPE_WHITE, STRIPE_BLUE, 0.02)
+    }
 }
 
 impl Stick {
@@ -80,7 +101,7 @@ impl Stick {
             let tap = 0.4 * (1.0 - ss(0.0, 0.22, (1.0 - beat).min(beat * 1.6)));
             let mut to_h = 0.42 - tap;
             let mut stiff = 1.0;
-            let to = if let Some(StickAt::Points(way, high)) = special(t) {
+            let to = if let Some(StickAt::Points(way, high) | StickAt::Lent(way, high)) = special(t) {
                 to_h = high;
                 way
             } else if let Some(way) = r.cue(t) {
@@ -115,6 +136,11 @@ impl Stick {
         s
     }
 
+    /// Holds it out to the side from when to when (the video's time).
+    pub fn make_way(&mut self, stay: Option<(f64, f64)>) {
+        self.aside = stay.map(|(a, b)| (a - PictureCtx::HITSTOP, b - PictureCtx::HITSTOP));
+    }
+
     /// Its way over the floor, how high its end is, and how far its stripes have wound at `t`.
     fn at(&self, t: f64) -> (W2, f64, f64) {
         let x = (t - self.t0) * RATE;
@@ -128,7 +154,12 @@ impl Stick {
         let i = (x as usize).min(self.ang.len() - 1);
         // after the K.O. it swings up behind it and beats time again
         let past = (t - (self.t0 + self.ang.len() as f64 / RATE)).max(0.0);
-        let a = self.ang[i] + wrap(-PI / 2.0 - self.ang[i]) * ss(0.2, 0.8, past);
+        let up = self.ang[i] + wrap(-PI / 2.0 - self.ang[i]) * ss(0.2, 0.8, past);
+        // held out to the left while the rooster's house stands behind the ball
+        let a = up
+            + self.aside.map_or(0.0, |(from, to)| {
+                wrap(ASIDE - up) * (ss(from - 0.45, from - 0.1, t) - ss(to - 0.1, to + 0.35, t))
+            });
         let sway = 0.3 * dmath::sin(PI * t / self.beat) * ss(0.4, 1.0, past);
         (
             ud(dmath::cos(a + sway), dmath::sin(a + sway)),
@@ -180,20 +211,6 @@ impl Stick {
         }
         let mut pen = Pen { fr, clip: None, z };
         let w = WIDE * st.scale;
-        pen.pole_by(&pts, w, w * 0.92, true, |s, n, of| {
-            if s < 5.0 {
-                // a brass ferrule where it goes into the ball
-                return if n < -0.2 { BRASS_LIGHT } else { BRASS };
-            }
-            if s > of - 3.5 {
-                return scale(STRIPE_BLUE, 0.7);
-            }
-            let v = (s / (2.0 * BAND) + 0.24 * n - wound).rem_euclid(1.0);
-            if v < 0.5 {
-                STRIPE_BLUE
-            } else {
-                mix(STRIPE_WHITE, STRIPE_BLUE, 0.02)
-            }
-        });
+        pen.pole_by(&pts, w, w * 0.92, true, |s, n, of| stripes(s, n, of, wound));
     }
 }

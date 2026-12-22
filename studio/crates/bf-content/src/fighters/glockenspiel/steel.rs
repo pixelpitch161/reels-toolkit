@@ -8,7 +8,6 @@
 
 use bf_core::dmath;
 use bf_picture::camera::{Cam, V3};
-use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, FrameCtx};
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
@@ -43,15 +42,15 @@ pub(super) const BRASS_LIGHT: V3 = [255.0, 246.0, 200.0];
 pub(super) const BRASS_DARK: V3 = [138.0, 92.0, 34.0];
 
 /// A bar's face, the shaded part of it, and its thin front side: at rest, ringing, dead, and in the moment it is struck.
-const STEEL: [V3; 3] = [[176.0, 194.0, 216.0], [108.0, 126.0, 160.0], [66.0, 78.0, 108.0]];
-const RINGING: [V3; 3] = [[128.0, 214.0, 242.0], [56.0, 164.0, 212.0], [10.0, 96.0, 146.0]];
-const DEAD: [V3; 3] = [[118.0, 128.0, 148.0], [82.0, 92.0, 114.0], [48.0, 54.0, 74.0]];
-const STRUCK: [V3; 3] = [[246.0, 252.0, 255.0], [196.0, 236.0, 250.0], [90.0, 170.0, 206.0]];
+pub(super) const STEEL: [V3; 3] = [[176.0, 194.0, 216.0], [108.0, 126.0, 160.0], [66.0, 78.0, 108.0]];
+pub(super) const RINGING: [V3; 3] = [[128.0, 214.0, 242.0], [56.0, 164.0, 212.0], [10.0, 96.0, 146.0]];
+pub(super) const DEAD: [V3; 3] = [[118.0, 128.0, 148.0], [82.0, 92.0, 114.0], [48.0, 54.0, 74.0]];
+pub(super) const STRUCK: [V3; 3] = [[246.0, 252.0, 255.0], [196.0, 236.0, 250.0], [90.0, 170.0, 206.0]];
 /// The rail under it: dark blue felt on wood, and the lit edge that shows it on a black floor.
 const FELT: V3 = [30.0, 38.0, 74.0];
 const FELT_EDGE: V3 = [84.0, 108.0, 160.0];
 /// The pins it tips up on.
-const PIN: V3 = [150.0, 160.0, 178.0];
+pub(super) const PIN: V3 = [150.0, 160.0, 178.0];
 
 // ------------------------------------------------------------------ small maths
 
@@ -307,6 +306,7 @@ impl Pen<'_> {
         let r = w0.max(w1) / 2.0 + 1.6;
         self.each((lo.0 - r, lo.1 - r), (hi.0 + r, hi.1 + r), |x, y| {
             let mut best = (f64::INFINITY, 0.0, 0.0, 0.0);
+            let mut on = 0;
             for (i, q) in pts.windows(2).enumerate() {
                 let (vx, vy) = (q[1].0 - q[0].0, q[1].1 - q[0].1);
                 let len2 = (vx * vx + vy * vy).max(1e-9);
@@ -316,6 +316,7 @@ impl Pen<'_> {
                 if d < best.0 {
                     let side = if vx * dy - vy * dx >= 0.0 { 1.0 } else { -1.0 };
                     best = (d, at[i] + u * (at[i + 1] - at[i]), side, dy);
+                    on = i;
                 }
             }
             let (d, s, side, dy) = best;
@@ -327,7 +328,14 @@ impl Pen<'_> {
                 let n = dmath::hypot(q.0 - p.0, q.1 - p.1).max(1e-9);
                 -((x - p.0) * (q.0 - p.0) + (y - p.1) * (q.1 - p.1)) / n
             };
-            let out = past(a, a1).max(past(b, b1));
+            // (only its own end pieces: a pole that is bent over reaches past its ends' cuts)
+            let first = if on == 0 { past(a, a1) } else { f64::NEG_INFINITY };
+            let last = if on + 2 == pts.len() {
+                past(b, b1)
+            } else {
+                f64::NEG_INFINITY
+            };
+            let out = first.max(last);
             let e = (d - half).max(out);
             if e > if ink { 1.3 } else { 0.0 } {
                 return None;
@@ -384,9 +392,9 @@ pub(super) fn bow(r: f64) -> f64 {
 }
 
 /// Where the pins stand (as `r` of [`bow`]).
-const NODE: f64 = 0.552;
+pub(super) const NODE: f64 = 0.552;
 /// A bar's thickness, in ring units.
-const THICK: f64 = 0.13;
+pub(super) const THICK: f64 = 0.13;
 
 /// A steel bar at one moment.
 #[derive(Clone, Copy, Debug)]
@@ -669,9 +677,4 @@ pub(super) fn echo_paint(col: &mut [V3], c: &CanvasCtx<'_>, bar: &Plate, r: f64,
 /// How bright a floor is, 0 black to 1 white: a painted dark line is worth drawing from about a half.
 pub(super) fn brightness(c: V3) -> f64 {
     (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255.0
-}
-
-/// A picture of the painter's frame as an effect layer: nothing of it is used but its size.
-pub(super) fn off(arr: &Img<f32>, q: P2, by: f64) -> bool {
-    q.0 < -by || q.1 < -by || q.0 > arr.w as f64 + by || q.1 > arr.h as f64 + by
 }

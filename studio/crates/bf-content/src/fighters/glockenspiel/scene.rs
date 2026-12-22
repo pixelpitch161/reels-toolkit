@@ -19,6 +19,8 @@ pub(super) enum StickAt {
     Gone,
     /// It points this way over the floor, its end this high.
     Points(W2, f64),
+    /// The special draws it itself; it is handed back pointing this way, its end this high.
+    Lent(W2, f64),
 }
 
 #[allow(unused_variables)]
@@ -30,6 +32,14 @@ pub(super) trait Scene {
 
     /// Adds to a ball's state: the fighter's own (`mine`) or the enemy's.
     fn state(&self, mine: bool, st: &mut BallState, t: f64) {}
+
+    /// How far a ball's instrument is tilted in it, in degrees: the enemy's or its own (`mine`).
+    fn roll(&self, mine: bool, t: f64) -> f64 {
+        0.0
+    }
+
+    /// Presses a rope down: the ring-frame points of one `y` high, and their heights.
+    fn press(&self, y: f64, t: f64, pts: &[W2], yy: &mut [f64]) {}
 
     /// What its stick does.
     fn stick(&self, t: f64) -> Option<StickAt> {
@@ -72,6 +82,11 @@ pub(super) trait Scene {
     }
     fn rope(&self, e: &Event) -> Option<f64> {
         None
+    }
+
+    /// How far its title's ribbon has slid out of the picture, in pixels, `u` seconds after it came in.
+    fn ribbon(&self, name: &str, u: f64) -> f64 {
+        0.0
     }
 
     /// Whether ball `mine` is hidden under something of its, so its HP number is not drawn.

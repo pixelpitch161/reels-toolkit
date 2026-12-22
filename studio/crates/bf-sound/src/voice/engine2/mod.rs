@@ -56,6 +56,7 @@ pub mod play;
 pub mod player;
 pub mod plucked;
 pub mod recipe;
+pub mod recorder_tune;
 pub mod reed;
 pub mod space;
 pub mod strings;

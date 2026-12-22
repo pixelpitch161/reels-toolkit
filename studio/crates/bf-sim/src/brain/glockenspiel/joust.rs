@@ -28,6 +28,8 @@ pub const AGAIN: f64 = 5.0;
 pub const BEND: f64 = 6.5;
 pub const SHATTER: f64 = 7.0;
 pub const SLAM: f64 = 8.0;
+/// Beats everything stands still as the lance breaks.
+pub const HOLD: f64 = 0.28;
 /// The lanes' distance from the middle of the ring (toward the camera and away), and how far out the ends are.
 pub const LANE: f64 = 0.7;
 pub const END: f64 = 2.9;
@@ -59,6 +61,11 @@ pub fn on(f: &Fight, k: usize) -> bool {
     f.brain.glock[k].joust.is_some()
 }
 
+/// How far the enemy has flown at `b` beats, from the broken lance (0) to the corner (1).
+pub fn flown(b: f64) -> f64 {
+    clamp((b - SHATTER - HOLD) / (SLAM - SHATTER - HOLD), 0.0, 1.0)
+}
+
 /// How far along the rail the Glockenspiel is at `b` beats, in the way of its first pass (the enemy is the mirror image until
 /// the lance shatters).
 pub fn along(b: f64) -> f64 {
@@ -76,7 +83,7 @@ pub fn along(b: f64) -> f64 {
         // the lance is on them: everything slows
         HALF_BEND - (HALF_BEND - HALF_BREAK) * (b - BEND) / (SHATTER - BEND)
     } else {
-        let u = clamp((b - SHATTER) / (SLAM - SHATTER), 0.0, 1.0);
+        let u = flown(b);
         HALF_BREAK - (HALF_BREAK + RIDE_ON) * (1.0 - (1.0 - u) * (1.0 - u))
     }
 }
@@ -143,7 +150,7 @@ pub fn step(f: &mut Fight, k: usize) {
         mix(s.foe, ud(-x, LANE), to)
     } else {
         // off the horse, backwards, into the corner
-        let u = clamp((b - SHATTER) / (SLAM - SHATTER), 0.0, 1.0);
+        let u = flown(b);
         let from = ud(-HALF_BREAK * s.way, LANE);
         mix(from, ud(-CORNER * s.way, 0.0), u)
     };

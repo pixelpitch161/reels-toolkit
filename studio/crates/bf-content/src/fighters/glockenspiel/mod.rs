@@ -4,8 +4,11 @@
 //! and in time, into the enemy), the level 2 special MAGIC BELLS, the level 3 special JOUST and the low special RING THE BELL.
 //!
 //! `look.rs` is its `Look` (the model as the ball, the stick, the winning rooster) and hands each move to its own file:
-//! `ricochet.rs`, `bells.rs`, `joust.rs` and `tower.rs` (each a `Scene`, `scene.rs`), each reading the fight's events; `stick.rs`
-//! is the stick, `steel.rs` draws the steel bars and holds the pens they all share. `sound.rs` is its part, `voice.rs` its instrument, `card.rs` its card, `personality.rs`
+//! `ricochet.rs`, and the specials (each a `Scene`, `scene.rs`) `bells.rs` (with `bells_dance.rs` and `bells_art.rs`),
+//! `joust.rs` (with `joust_art.rs`, `joust_lance.rs` and `joust_fx.rs`) and `tower.rs` (with `tower_run.rs` and
+//! `tower_art.rs`), each reading the fight's events; `stick.rs` is the stick, `steel.rs` draws the steel bars and holds the
+//! pens they all share, `panel.rs` is its half of the VS card, `rooster.rs` the clock house and the rooster that crows when it
+//! wins. `sound.rs` is its part, `voice.rs` its instrument, `card.rs` its card, `personality.rs`
 //! its musical personality.
 
 use std::sync::Arc;
@@ -16,19 +19,25 @@ use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
 mod bells;
+mod bells_art;
+mod bells_dance;
 pub mod card;
 mod joust;
+mod joust_art;
+mod joust_fx;
+mod joust_lance;
 pub mod look;
+mod panel;
 pub mod personality;
 mod ricochet;
-// (its specials' pictures use the rest)
-#[allow(dead_code)]
+pub mod rooster;
 mod scene;
 pub mod sound;
-#[allow(dead_code)]
 mod steel;
 mod stick;
 mod tower;
+mod tower_art;
+mod tower_run;
 pub mod voice;
 
 pub use card::{CARD, card};
