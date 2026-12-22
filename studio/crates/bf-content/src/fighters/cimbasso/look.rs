@@ -11,7 +11,10 @@ use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
 
 use super::bits::Bits;
+use super::doors::Doors;
 use super::fronts::{self, Fronts};
+use super::glass::{self, Glass};
+use super::theatre::Theatre;
 
 /// Its light: limelight.
 pub(super) const LIME: V3 = [206.0, 255.0, 150.0];
@@ -21,6 +24,10 @@ enum Part {
     Lying,
     Standing,
     Shutters,
+    Glass(glass::Part),
+    Door(usize),
+    Theatre,
+    Pot,
 }
 
 /// CIMBASSO's look.
@@ -29,6 +36,9 @@ pub struct CimbassoLook {
     /// Its side.
     k: usize,
     fronts: Fronts,
+    glass: Glass,
+    doors: Doors,
+    theatre: Theatre,
 }
 
 impl Look for CimbassoLook {
@@ -39,9 +49,15 @@ impl Look for CimbassoLook {
     fn setup_as(&mut self, p: &PictureCtx, k: usize, _cfg: &FighterCfg) {
         self.k = k;
         self.fronts = Fronts::new(p.show.grid.beat);
+        self.glass = Glass::new(p.show.grid.beat);
+        self.doors = Doors::new(p.show.grid.beat);
+        self.theatre = Theatre::new(p.show.grid.beat);
         for e in &p.rec.events {
             if e.t <= p.t_ko + 0.01 && e.who() == Some(k) {
                 self.fronts.read(e);
+                self.glass.read(e);
+                self.doors.read(e);
+                self.theatre.read(e);
             }
         }
     }
@@ -51,6 +67,11 @@ impl Look for CimbassoLook {
             return;
         }
         st.lift += self.fronts.under(t, st.p);
+        self.glass.state(kk == self.k, st, t);
+        self.theatre.state(kk == self.k, st, t);
+        if kk != self.k {
+            self.doors.state(st, t);
+        }
         if kk == self.k {
             if let Some((age, _, _)) = self.fronts.blowing(t) {
                 // it swells and gives as it blows
@@ -79,6 +100,16 @@ impl Look for CimbassoLook {
         }
         match e.kind.as_str() {
             "cs_slam" => Some(if e.i(3) == 1 { 1.7 } else { 1.0 }),
+            "cg_crash" => Some(1.6),
+            "cg_rope" => Some(1.0),
+            "cg_twang" => Some(0.8),
+            "cd_in" => Some(0.6),
+            "cd_out" => Some(0.5),
+            "cd_slam" => Some(2.0),
+            "cd_clack" => Some(0.5),
+            "ch_storey" => Some(1.0),
+            "ch_slam" => Some(3.4),
+            "ch_burst" => Some(1.2),
             _ => None,
         }
     }
@@ -86,6 +117,8 @@ impl Look for CimbassoLook {
     fn rope(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
         match e.kind.as_str() {
             "cs_slam" => Some(0.7),
+            "cg_twang" => Some(1.6),
+            "ch_slam" => Some(2.2),
             _ => None,
         }
     }
@@ -93,6 +126,37 @@ impl Look for CimbassoLook {
     fn canvas(&self, _p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         if c.in_fight {
             self.fronts.canvas(c.fs[self.k].p, ic, c);
+            self.glass.canvas(ic, c);
+            self.theatre.canvas(ic, c);
+        }
+    }
+
+    fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], _ic: &[V3], c: &CanvasCtx<'_>) {
+        if c.in_fight && c.t < p.t_ko {
+            self.fronts.paint(c.fs[self.k].p, col, c);
+            self.doors.paint(col, c);
+            self.theatre.paint(col, c);
+        }
+    }
+
+    /// MIND THE GLASS: the ropes stretch round the enemy pressed into them.
+    fn rope_give(&self, p: &PictureCtx, s: usize, y: f64, t: f64, u: &[f64], disp: &mut [f64]) {
+        let (a, b) = p.side_ends(s);
+        let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+        let l = bf_core::dmath::hypot(mid[0], mid[1]).max(1e-9);
+        if t >= p.t_ko {
+            return;
+        }
+        let Some((give, at)) = self.glass.give(t, [mid[0] / l, mid[1] / l]) else {
+            return;
+        };
+        let ab = [b[0] - a[0], b[1] - a[1]];
+        let uc = ((at[0] - a[0]) * ab[0] + (at[1] - a[1]) * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1]);
+        let lift = 1.0 - (y - 0.6).abs() * 0.25;
+        for (dv, &uv) in disp.iter_mut().zip(u) {
+            // two straight pulls from the posts to the ball, round where it lies
+            let v = if uv < uc { uv / uc } else { (1.0 - uv) / (1.0 - uc) };
+            *dv += give * v.clamp(0.0, 1.0).powf(0.85) * lift;
         }
     }
 
@@ -111,6 +175,19 @@ impl Look for CimbassoLook {
         if fronts::has_shutters(&self.fronts, f.t) {
             out.push((-2.0, Box::new(Part::Shutters)));
         }
+        for (dz, part) in self.glass.items(f) {
+            out.push((dz, Box::new(Part::Glass(part))));
+        }
+        for (dz, i) in self.doors.items(f) {
+            out.push((dz, Box::new(Part::Door(i))));
+        }
+        let [lies, stands] = self.theatre.draws(f.t);
+        if lies || stands {
+            out.push((if lies { 1e3 } else { -3.0 }, Box::new(Part::Theatre)));
+        }
+        if let Some(dz) = self.theatre.pot(f) {
+            out.push((dz, Box::new(Part::Pot)));
+        }
         out
     }
 
@@ -120,6 +197,10 @@ impl Look for CimbassoLook {
             Some(Part::Lying) => self.fronts.draw(p, own, f, fr, true),
             Some(Part::Standing) => self.fronts.draw(p, own, f, fr, false),
             Some(Part::Shutters) => fronts::draw_shutters(&self.fronts, f, fr),
+            Some(Part::Glass(part)) => self.glass.draw(part, own, f, fr),
+            Some(Part::Door(i)) => self.doors.draw(*i, f, fr),
+            Some(Part::Theatre) => self.theatre.draw(f, fr, f.fs[1 - self.k].p),
+            Some(Part::Pot) => self.theatre.draw_pot(f, fr),
             None => {}
         }
     }
@@ -129,8 +210,18 @@ impl Look for CimbassoLook {
             return;
         }
         let mut bits = Bits::default();
+        self.theatre.flash(arr, f.t);
         self.fronts.bits(f.t, &mut bits);
+        self.doors.bits(f.t, &mut bits);
+        self.theatre.bits(f.t, &mut bits);
         bits.draw(f, arr, depth);
-        fronts::rings(arr, f, f.fs[self.k].p, &self.fronts, LIME);
+        self.glass.over(f, arr, depth);
+        let own = f.fs[self.k].p;
+        if let Some((age, u, toot)) = self.fronts.blowing(f.t) {
+            fronts::rings(arr, f, own, age, u, if toot { 2 } else { 4 }, LIME);
+        }
+        if let Some((age, u)) = self.theatre.blowing(f.t) {
+            fronts::rings(arr, f, own, age, u, 8, LIME);
+        }
     }
 }

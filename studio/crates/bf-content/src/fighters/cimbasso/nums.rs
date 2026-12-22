@@ -30,3 +30,38 @@ pub const HANG: f64 = 1.0;
 pub const TOOT: f64 = 2.5;
 /// Beats a front takes to fall the wrong way.
 pub const WRONG: f64 = 0.8;
+
+/// MIND THE GLASS: its beats, and half the width of its two panes.
+pub mod glass {
+    pub const STAND: f64 = 2.0;
+    pub const DASH: f64 = 3.0;
+    pub const HIT: f64 = 3.6;
+    pub const CRASH: f64 = 4.0;
+    pub const ROPE: f64 = 4.5;
+    pub const AGAIN: f64 = 6.0;
+    pub const ASIDE: f64 = 6.3;
+    pub const TWANG: f64 = 6.7;
+    pub const CRASH2: f64 = 7.0;
+    pub const FREE: f64 = 7.6;
+    pub const TINK: f64 = 8.5;
+    pub const END: f64 = 9.0;
+    pub const PANE: f64 = 1.55;
+    pub const PANE2: f64 = 1.95;
+}
+
+/// WRONG DOOR: where its doors stand (across the screen, toward the camera), how tall and half how wide they are, and the
+/// one that falls on the enemy.
+pub mod doors {
+    pub const DOORS: [[f64; 2]; 5] = [[-2.62, -0.85], [-1.36, -2.1], [0.0, -3.15], [1.36, -2.1], [2.62, -0.85]];
+    pub const TALL: f64 = 2.55;
+    pub const HALF: f64 = 0.82;
+    pub const LAST: usize = 2;
+}
+
+/// FULL HOUSE: its beats, and where its window lands (along the way it falls, across it).
+pub mod theatre {
+    pub const BLOW: f64 = 6.0;
+    pub const SLAM: f64 = 8.0;
+    pub const TINK: f64 = 11.5;
+    pub const SPOT: [f64; 2] = [0.5, 0.0];
+}

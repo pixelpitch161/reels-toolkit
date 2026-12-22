@@ -20,18 +20,25 @@ pub mod braaam;
 pub mod card;
 mod art;
 mod bits;
+mod doors;
 mod flat;
 mod fronts;
+mod glass;
 pub mod look;
+mod men;
 pub mod nums;
 pub mod personality;
 pub mod sound;
+mod theatre;
 pub mod voice;
 
 pub use card::{CARD, card};
 pub use look::CimbassoLook;
 pub use sound::CimbassoSound;
 pub use voice::CimbassoVoice;
+
+/// Half the square root of two: the ring's axes stand at 45 degrees to the screen's.
+const S2: f64 = std::f64::consts::FRAC_1_SQRT_2;
 
 /// Its look.
 pub fn look() -> Option<Box<dyn Look>> {

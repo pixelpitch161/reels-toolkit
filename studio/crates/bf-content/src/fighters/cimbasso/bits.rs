@@ -38,6 +38,21 @@ pub(super) fn lerp2(a: P2, b: P2, x: f64) -> P2 {
     [lerp(a[0], b[0], x), lerp(a[1], b[1], x)]
 }
 
+/// Whether the plank at `a` of a board `half` wide to each side has dropped through the floor, `since` seconds after the
+/// first of its `n` planks went (they go in a mixed order).
+pub(super) fn plank_gone(a: f64, half: f64, n: usize, since: f64) -> bool {
+    if since < 0.0 {
+        return false;
+    }
+    let i = (((a + half) / (2.0 * half) * n as f64).max(0.0) as usize).min(n - 1);
+    since >= 0.035 * ((i * 4 + 2) % n) as f64 + 0.13
+}
+
+/// Seconds until the last of `n` planks has gone.
+pub(super) fn planks_last(n: usize) -> f64 {
+    0.2 + 0.035 * n as f64
+}
+
 enum Bit {
     /// A piece: its corners in the world, its colour, how solid, whether it is inked.
     Chip(Vec<V3>, V3, f64, bool),

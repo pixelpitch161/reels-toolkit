@@ -17,19 +17,20 @@ use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 
 use super::art::{self, House};
-use super::bits::{self, Bits};
+use super::bits::{self, Bits, rnd};
 use super::flat::{Art, Board, P2, Paint, across, draw, mix, scale};
 use super::nums::{BLOW, CLAP, HANG, HOLE_H, HOLE_W, KINDS, REACH, SLAM, TOOT, WRONG};
 
-/// Seconds a front takes to come up; beats it creaks before it goes; seconds a plank takes to drop.
+/// Seconds a front takes to come up; beats it creaks before it goes.
 const RISE: f64 = 0.17;
 const CREAK: f64 = 0.3;
-const PLANK: f64 = 0.13;
 /// How thick a front is.
 const THICK: f64 = 0.2;
 /// How far it leans back while it stands, falling toward the camera or away from it.
 const LEAN_NEAR: f64 = -20.0;
 const LEAN_FAR: f64 = -3.0;
+/// How far from the ring's middle the ropes break off what falls over them.
+const EDGE: f64 = 2.98;
 /// Planks a front drops in.
 const PLANKS: usize = 9;
 
@@ -187,7 +188,6 @@ impl Fronts {
         // darker and darker as it comes down
         let near = w.blow.map_or(0.0, |b| ((t - b.0) / self.beat).clamp(0.0, 1.0));
         let dark = 1.0 - up * (0.42 + 0.2 * near);
-        let pulse = 0.5 + 0.5 * dmath::cos(dmath::TAU * (t - w.t0) / self.beat);
         let e = across(w.u);
         for j in 0..ic.len() {
             let r = [c.sxp[j] - base[0], c.szp[j] - base[1]];
@@ -198,17 +198,70 @@ impl Fronts {
             let hq = [(q[0] - w.hole[0]).abs() - HOLE_W, (q[1] - w.hole[1]).abs() - HOLE_H];
             let d = hq[0].max(hq[1]);
             if d < 0.0 {
-                // the one safe place: lit in limelight, its rim bright
-                let rim = if d > -0.1 { 1.6 } else { 0.0 };
-                let glow = up * (0.42 + 0.22 * pulse + rim);
-                for (v, x) in ic[j].iter_mut().zip([0.62, 1.0, 0.36]) {
-                    *v += x * glow;
+                // (the one safe place: lit by `paint`)
+                let k = 1.0 + 0.5 * up;
+                for v in &mut ic[j] {
+                    *v *= k;
                 }
             } else if w.house().front.at(q[0], q[1])[3] != 0 {
                 for v in &mut ic[j] {
                     *v *= dark;
                 }
             }
+        }
+    }
+
+    /// The canvas's own colour: the window's light on the floor, limelight on any floor.
+    pub(super) fn paint(&self, own: P2, col: &mut [V3], c: &CanvasCtx<'_>) {
+        let t = c.t;
+        let Some(w) = self.at(t) else {
+            return;
+        };
+        let landed = w.slam.map(|x| x.0);
+        if let Some(ts) = landed
+            && t >= ts
+        {
+            // the floor jumps under the slam: a wave of pale dust runs out from under it
+            let age = t - ts;
+            if age < 0.42
+                && let Some((_, base)) = w.blow
+            {
+                let k = KINDS[w.kind];
+                let (e, r) = (across(w.u), 0.1 + 1.25 * bits::ease_out(age / 0.42));
+                let wide = 0.17 * (1.0 - age / 0.5);
+                for (j, out) in col.iter_mut().enumerate() {
+                    let p = [c.sxp[j] - base[0], c.szp[j] - base[1]];
+                    let q = [p[0] * e[0] + p[1] * e[1], p[0] * w.u[0] + p[1] * w.u[1]];
+                    let (dx, dy) = ((q[0].abs() - k.half).max(0.0), (q[1] - k.tall).max(-q[1]).max(0.0));
+                    let d = dmath::hypot(dx, dy);
+                    if (d - r).abs() < wide {
+                        *out = mix(*out, [255.0, 246.0, 224.0], 0.55 * (1.0 - age / 0.42));
+                    }
+                }
+            }
+            return;
+        }
+        if w.wrong.is_some_and(|x| t >= x.0) || w.off.is_some_and(|x| t >= x) {
+            return;
+        }
+        let base = w.foot(t, own);
+        let e = across(w.u);
+        let up = ((t - w.t0) / 0.2).clamp(0.0, 1.0);
+        let pulse = 0.5 + 0.5 * dmath::cos(dmath::TAU * (t - w.t0) / self.beat);
+        for (j, out) in col.iter_mut().enumerate() {
+            let r = [c.sxp[j] - base[0], c.szp[j] - base[1]];
+            let q = [r[0] * e[0] + r[1] * e[1], r[0] * w.u[0] + r[1] * w.u[1]];
+            let d = ((q[0] - w.hole[0]).abs() - HOLE_W).max((q[1] - w.hole[1]).abs() - HOLE_H);
+            if d >= 0.0 {
+                continue;
+            }
+            // a bright rim, and the cross of the window's bars in the light
+            let (x, k) = if d > -0.09 {
+                ([236.0, 255.0, 204.0], 0.95)
+            } else {
+                ([176.0, 240.0, 128.0], 0.5 + 0.2 * pulse)
+            };
+            *out = mix(*out, x, k * up);
         }
     }
 
@@ -244,11 +297,6 @@ impl Fronts {
             w.bits(t, out);
         }
     }
-
-    /// When fronts landed, how: for the camera and the ropes.
-    pub(super) fn beat(&self) -> f64 {
-        self.beat
-    }
 }
 
 /// Where `p` is on a front whose foot is at `base` and which falls along `u`: across, up.
@@ -256,6 +304,14 @@ fn on(p: P2, base: P2, u: P2) -> P2 {
     let e = across(u);
     let r = [p[0] - base[0], p[1] - base[1]];
     [r[0] * e[0] + r[1] * e[1], r[0] * u[0] + r[1] * u[1]]
+}
+
+/// Whether the point `(a, v)` of a board that lies along `u` with its foot at `base` is over the ropes, which break it off.
+pub(super) fn over_ropes(base: P2, u: P2, a: f64, v: f64, seed: u64) -> bool {
+    let e = across(u);
+    let p = [base[0] + e[0] * a + u[0] * v, base[1] + e[1] * a + u[1] * v];
+    let jag = 0.1 * (rnd(seed * 5 + 9, ((a + v) * 7.0 + 90.0) as u64) - 0.5);
+    p[0].abs().max(p[1].abs()) > EDGE + jag
 }
 
 fn in_hole(q: P2, hole: P2) -> bool {
@@ -277,7 +333,7 @@ impl Front {
 
     /// When its last plank has dropped.
     fn gone(&self, beat: f64) -> f64 {
-        self.leaves(beat) + PLANK * 1.5 + PLANKS as f64 * 0.035
+        self.leaves(beat) + bits::planks_last(PLANKS)
     }
 
     /// When its planks begin to drop: as the next one comes up, or a while after it landed.
@@ -357,6 +413,11 @@ impl Front {
         Pose { base, down, tilt }
     }
 
+    /// Whether the point `(a, v)` of a front that lies with its foot at `base` hangs over the ropes: it is broken off there.
+    fn over_ropes(&self, base: P2, a: f64, v: f64) -> bool {
+        over_ropes(base, self.u, a, v, self.seed)
+    }
+
     /// Whether the point `(a, v)` of the front is torn away where the enemy burst through it.
     fn torn(&self, a: f64, v: f64) -> bool {
         let Some((_, 1, q)) = self.slam else {
@@ -364,7 +425,7 @@ impl Front {
         };
         let (da, dv) = (a - q[0], v - q[1]);
         let r = dmath::hypot(da, dv);
-        r < 1.3 && r < art::ragged(dmath::atan2(dv, da), self.seed)
+        r < 1.3 && r < 0.86 * art::ragged(dmath::atan2(dv, da), self.seed)
     }
 
     fn draw(&self, _p: &PictureCtx, beat: f64, own: P2, f: &FrameCtx<'_>, fr: &mut Frame, landed: bool) {
@@ -398,15 +459,10 @@ impl Front {
         };
         let half = k.half + 0.36;
         let gone = |a: f64, v: f64| {
-            if !wrong && t >= tl && self.torn(a, v) {
+            if self.over_ropes(base, a, v) || (!wrong && self.torn(a, v)) {
                 return true;
             }
-            if t < leaves {
-                return false;
-            }
-            // plank by plank, in a mixed order
-            let i = (((a + half) / (2.0 * half) * PLANKS as f64) as usize).min(PLANKS - 1);
-            t >= leaves + 0.035 * ((i * 4 + 2) % PLANKS) as f64 + PLANK
+            bits::plank_gone(a, half, PLANKS, t - leaves)
         };
         let b = Board::falling(base, 0.0, self.u, if wrong { -90.0 } else { 90.0 }, THICK);
         let (top, under) = if wrong { (under, top) } else { (top, under) };
@@ -450,7 +506,7 @@ impl Front {
             let age = t - tb;
             if (0.0..0.9).contains(&age) {
                 for i in 0..7u64 {
-                    let r = |n: u64| bits::rnd(self.seed * 31 + 5, i * 9 + n);
+                    let r = |n: u64| rnd(self.seed * 31 + 5, i * 9 + n);
                     let a = (r(0) - 0.5) * 2.0 * k.half;
                     let at = place(base, a, -0.1);
                     let vel = [
@@ -469,7 +525,7 @@ impl Front {
             if (0.0..0.6).contains(&age) {
                 // dust out from under all its edges
                 for i in 0..22u64 {
-                    let r = |n: u64| bits::rnd(self.seed * 17 + 3, i * 7 + n);
+                    let r = |n: u64| rnd(self.seed * 17 + 3, i * 7 + n);
                     let (a, v, o) = match i % 4 {
                         0 => (-k.half, r(0) * k.tall, [-1.0, 0.0]),
                         1 => (k.half, r(0) * k.tall, [1.0, 0.0]),
@@ -481,11 +537,32 @@ impl Front {
                     out.puff(at, 0.12 + 0.25 * age, (0.2 + 0.16 * r(2)) * (1.0 - age / 0.75), age / 0.6);
                 }
             }
+            if (0.0..1.1).contains(&age) {
+                // what hung over the ropes flies on
+                let n = 26u64;
+                for i in 0..n {
+                    let r = |n: u64| rnd(self.seed * 53 + 11, i * 13 + n);
+                    let (a, v) = ((r(0) - 0.5) * 2.0 * k.half, r(1) * k.tall);
+                    if !self.over_ropes(base, a, v) || in_hole([a, v], self.hole) {
+                        continue;
+                    }
+                    let px = if self.u[0] + self.u[1] < 0.1 { h.front.at(a, v) } else { h.back.at(a, v) };
+                    if px[3] == 0 {
+                        continue;
+                    }
+                    let vel = [
+                        self.u[0] * (1.0 + 2.2 * r(2)) + e[0] * (r(3) - 0.5) * 1.6,
+                        self.u[1] * (1.0 + 2.2 * r(2)) + e[1] * (r(3) - 0.5) * 1.6,
+                    ];
+                    let col = [f64::from(px[0]), f64::from(px[1]), f64::from(px[2])];
+                    out.chip(place(base, a, v), 0.3, vel, 1.6 + 2.4 * r(4), age, 0.34 + 0.2 * r(5), col, self.seed * 7 + i);
+                }
+            }
             if how == 1 && (0.0..1.0).contains(&age) {
                 // splinters up through the hole
                 let at = place(base, q[0], q[1]);
                 for i in 0..16u64 {
-                    let r = |n: u64| bits::rnd(self.seed * 91 + 1, i * 11 + n);
+                    let r = |n: u64| rnd(self.seed * 91 + 1, i * 11 + n);
                     let th = dmath::TAU * r(0);
                     let s = 0.8 + 2.4 * r(1);
                     let col = match i % 3 {
@@ -528,13 +605,10 @@ pub(super) fn has_shutters(w: &Fronts, t: f64) -> bool {
     w.at(t).is_some_and(|x| x.shutters(t, w.beat).is_some())
 }
 
-/// The note that blows a front over: rings of sound out of the bell, drawn over everything.
-pub(super) fn rings(arr: &mut Img<f32>, f: &FrameCtx<'_>, own: P2, w: &Fronts, col: V3) {
+/// The note that blows a front over: `n` rings of sound out of the bell at `own` toward `u`, `age` seconds after the first,
+/// drawn over everything.
+pub(super) fn rings(arr: &mut Img<f32>, f: &FrameCtx<'_>, own: P2, age: f64, u: P2, n: i32, col: V3) {
     use bf_picture::bold::{self, px};
-    let Some((age, u, toot)) = w.blowing(f.t) else {
-        return;
-    };
-    let n = if toot { 2 } else { 4 };
     let from = bold::at(f.cam, own[0], own[1], 0.7);
     let to = bold::at(f.cam, own[0] + u[0], own[1] + u[1], 0.7);
     let ang = dmath::atan2(to.1 - from.1, to.0 - from.0);
@@ -544,8 +618,9 @@ pub(super) fn rings(arr: &mut Img<f32>, f: &FrameCtx<'_>, own: P2, w: &Fronts, c
             continue;
         }
         let q = a / 0.3;
-        let r = 20.0 + 62.0 * bits::ease_out(q);
-        px::arc(arr, from, r, 4.0 * (1.0 - 0.5 * q), ang - 0.62, ang + 0.62, super::flat::INK, 0.8 * (1.0 - q));
-        px::arc(arr, from, r, 2.4 * (1.0 - 0.5 * q), ang - 0.6, ang + 0.6, col, 1.0 - 0.6 * q);
+        let r = 26.0 + 66.0 * bits::ease_out(q);
+        let (thick, wide) = (6.5 * (1.0 - 0.6 * q), 0.72 - 0.16 * q);
+        px::arc(arr, from, r, thick + 2.6, ang - wide - 0.03, ang + wide + 0.03, super::flat::INK, 1.0 - q * q);
+        px::arc(arr, from, r, thick, ang - wide, ang + wide, col, 1.0 - 0.5 * q);
     }
 }

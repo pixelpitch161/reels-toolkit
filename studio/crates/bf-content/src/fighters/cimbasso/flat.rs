@@ -75,6 +75,11 @@ impl Art {
         std::array::from_fn(|c| self.img.data[i + c])
     }
 
+    /// The pixel at `(a, v)` where the board is solid.
+    fn solid_at(&self, a: f64, v: f64) -> Option<[u8; 4]> {
+        Some(self.at(a, v)).filter(|px| px[3] >= LIT)
+    }
+
     fn fill(&mut self, pts: &[P2], px: [u8; 4]) {
         let q: Vec<(f64, f64)> = pts.iter().map(|&p| self.to_px(p)).collect();
         pil::polygon(&mut self.img, &q, &px);
@@ -308,6 +313,10 @@ pub(super) struct Paint<'a> {
     pub(super) hidden: bool,
     /// Light added to it.
     pub(super) glow: V3,
+    /// How far before it something must be to hide it (the ropes are thin, and near).
+    pub(super) slack: f64,
+    /// A bump under its cloth: for `(a, v)`, where on the picture to look instead and how bright.
+    pub(super) bump: Option<&'a dyn Fn(f64, f64) -> (f64, f64, f64)>,
 }
 
 impl<'a> Paint<'a> {
@@ -321,6 +330,8 @@ impl<'a> Paint<'a> {
             floor: false,
             hidden: true,
             glow: [0.0; 3],
+            slack: 0.35,
+            bump: None,
         }
     }
 }
@@ -443,10 +454,12 @@ pub(super) fn draw(fr: &mut Frame, f: &FrameCtx<'_>, b: &Board, p: &Paint<'_>) {
             let near = if faces { b.th } else { 0.0 };
             let (z, a, v) = meet(near);
             let mut hit = None;
+            let (la, lv, bright) = p.bump.map_or((a, v, 1.0), |b| b(a, v));
             if z > 0.0
                 && !under_floor(a, v, near)
                 && let Some(px) = solid(face, a, v)
             {
+                let px = face.solid_at(la, lv).unwrap_or(px);
                 let base = [f64::from(px[0]), f64::from(px[1]), f64::from(px[2])];
                 let at = b.at(a, v, near);
                 let dim = if px[3] == LIT {
@@ -456,7 +469,7 @@ pub(super) fn draw(fr: &mut Frame, f: &FrameCtx<'_>, b: &Board, p: &Paint<'_>) {
                 } else {
                     p.shade
                 };
-                let c = add(scale(base, dim), p.glow, 1.0);
+                let c = add(scale(base, dim * bright), p.glow, 1.0);
                 let alpha = if px[3] >= LIT { 1.0 } else { f64::from(px[3]) / 250.0 };
                 hit = Some((1u8, z, c, alpha));
             } else if b.th > 0.0 {
@@ -478,7 +491,7 @@ pub(super) fn draw(fr: &mut Frame, f: &FrameCtx<'_>, b: &Board, p: &Paint<'_>) {
                 continue;
             };
             let there = f64::from(fr.dep.data[(y0 + y) * W + x0 + x]);
-            if p.hidden && (balls.before(r, z) || there < z - 0.35) {
+            if p.hidden && (balls.before(r, z) || there < z - p.slack) {
                 label[i] = 3;
                 continue;
             }
