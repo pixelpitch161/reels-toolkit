@@ -389,6 +389,8 @@ fn way(p: &BowedParts, play: &Play) -> Way {
         | Technique::Hum
         | Technique::Fry
         | Technique::Belt
+        | Technique::Flattement
+        | Technique::Sputato
         | Technique::Roll
         | Technique::DeadStroke
         | Technique::Rimshot
