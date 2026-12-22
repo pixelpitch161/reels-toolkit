@@ -234,7 +234,9 @@ impl Look for BassOboeLook {
         rp: f64,
         _yaw: f64,
     ) -> Option<BallSprite<'a>> {
-        if kk != self.k || st.shattered || t >= p.t_ko || !self.out(t) {
+        // (it keeps hold of THE WORKS' lever through the freeze after a K.O.)
+        let out = if t < p.t_ko { self.out(t) } else { self.works.out(t) };
+        if kk != self.k || st.shattered || !out {
             return None;
         }
         let r = np::clip((rp * self.sprite_k()).round(), 12.0, 30.0) as usize;

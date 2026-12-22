@@ -106,6 +106,8 @@ const CREAM: V3 = [255.0, 244.0, 214.0];
 const GOLD: V3 = [250.0, 200.0, 96.0];
 const HOT: V3 = [255.0, 176.0, 60.0];
 const GLASS: V3 = [226.0, 240.0, 255.0];
+const CRACK: V3 = [46.0, 48.0, 84.0];
+const SWOOSH: [V3; 3] = [[132.0, 152.0, 228.0], [184.0, 204.0, 250.0], [244.0, 250.0, 255.0]];
 const HAIR: [V3; 3] = [[214.0, 208.0, 200.0], [150.0, 144.0, 148.0], [84.0, 72.0, 80.0]];
 
 /// How it ended before its time.
@@ -186,7 +188,7 @@ fn turned(q: f64) -> f64 {
     n += 0.86 * jerk((q - JAM) / 2.0);
     if (JAM + 1.0..LAST).contains(&q) {
         let u = (q - JAM - 1.0) / (LAST - JAM - 1.0);
-        n += 0.035 * u * dmath::sin(4.4 * PI * q);
+        n += (0.03 + 0.04 * u) * dmath::sin(4.4 * PI * q);
     }
     if q >= LAST {
         let x = q - LAST;
@@ -250,7 +252,16 @@ impl Run {
             } else {
                 PART * (1.0 - ss(MESH - FALLS, MESH, q))
             },
-            flare: after(CLANK, 0.5, 0.8) + after(JAM, 1.0, 1.0) + after(LAST, 1.4, 1.4),
+            flare: after(CLANK, 0.5, 0.8)
+                + after(JAM, 1.0, 1.0)
+                + after(LAST, 1.4, 1.4)
+                + if q < LAST { 0.9 * ss(JAM + 1.0, LAST, q) } else { 0.0 },
+            // jammed teeth rub hot while it hauls, and cool in the open
+            heat: if q < LAST {
+                ss(JAM + 0.5, LAST - 0.5, q)
+            } else {
+                1.0 - ss(0.0, 3.0, q - LAST)
+            },
         };
         if let Some((u, cut)) = self.since(q) {
             let c = q - u;
@@ -263,6 +274,7 @@ impl Run {
                 m.turned -= 5.5 * (1.0 - dmath::exp(-u / 1.4));
             }
             m.flare = if u < 3.0 { 0.8 * dmath::exp(-u) } else { 0.0 };
+            m.heat = 0.0;
         }
         (m.open > 0.0).then_some(m)
     }
@@ -690,28 +702,41 @@ impl Part for Works {
             }
         };
         // the cracks run in from both sides, further with every bite, and heal in the end
-        let long = [(TEETH[2], 0.30), (JAM, 0.34), (JAM + 2.0, 0.12), (LAST, 0.35)]
-            .iter()
-            .filter(|c| run.cut.is_none_or(|cut| c.0 < cut.0))
-            .map(|&(at, k)| k * ss(0.0, 0.5, q - at))
-            .sum::<f64>();
+        let long = [
+            (TEETH[2], 0.26),
+            (JAM, 0.30),
+            (JAM + 1.5, 0.12),
+            (JAM + 2.5, 0.12),
+            (JAM + 3.4, 0.12),
+            (LAST, 0.35),
+        ]
+        .iter()
+        .filter(|c| run.cut.is_none_or(|cut| c.0 < cut.0))
+        .map(|&(at, k)| k * ss(0.0, 0.5, q - at))
+        .sum::<f64>();
         let left = 1.0 - ss(0.5 * PRINT, 0.75 * PRINT, q);
         if left > 0.0 {
             each(&mut |x, y| {
-                let hit = (0..4).any(|i| {
+                let near = (0..4).fold(9.0_f64, |near, i| {
                     let side = if i % 2 == 0 { -1.0 } else { 1.0 };
                     let from = [-0.10, 0.12, 0.42, -0.46][i as usize];
                     let u = 1.0 - side * x;
                     if u > 1.1 * long * [1.0, 0.92, 0.7, 0.62][i as usize] * left {
-                        return false;
+                        return near;
                     }
                     // a broken line
                     let s = u * 5.0 + 3.0;
                     let knee = |n: f64| 0.34 * (rnd(51, (n * 8.0) as u64 + i as u64 * 131) - 0.5);
                     let y0 = from + knee(s.floor()) + (knee(s.floor() + 1.0) - knee(s.floor())) * (s - s.floor());
-                    (y - y0).abs() * ry < 0.8
+                    let off = (y - y0) * ry;
+                    // white, with its shade below it
+                    near.min(if off < 0.8 { off.abs() } else { off })
                 });
-                hit.then_some((WHITE, 0.85))
+                match near {
+                    v if v < 0.8 => Some((WHITE, 0.95)),
+                    v if v < 1.8 => Some((CRACK, 0.55)),
+                    _ => None,
+                }
             });
         }
         let flash = |at: f64, k: f64| {
@@ -849,11 +874,9 @@ impl Part for Works {
             out.push((1e4 - 1.0, TUFT));
         }
         let own = xz(f.fs[self.k].p);
-        if t < self.t_ko && self.out(t) {
-            if self.instrument(t, own).is_some() {
-                out.push((deep(self.k) + 0.01, HELD));
-                out.push((deep(self.k) - 0.02, HUB));
-            }
+        if self.instrument(t, own).is_some() {
+            out.push((deep(self.k) + 0.01, HELD));
+            out.push((deep(self.k) - 0.02, HUB));
         }
         let st = &f.fs[1 - self.k];
         if t < self.t_ko && st.vis && self.ringed(t) {
@@ -995,31 +1018,36 @@ impl Works {
         word(&mut put, &s, (c.0, y0 as f64 + 3.5), 1, [CREAM, CREAM]);
     }
 
-    /// The blow's swing: two flat slices of the way its bell half has just come.
+    /// The blow's swing: a crescent along the way its bell has just come, thin at its tail, in flat tones.
     fn smear(&self, cam: &Cam, fr: &mut Frame, r: &Run, t: f64, own: [f64; 2]) {
-        if r.clap || !r.t0.is_some_and(|t0| (t0 - SWING..t0 + 0.08).contains(&t)) {
+        const LONG: f64 = 0.055;
+        const CUTS: i32 = 9;
+        if r.clap || !r.t0.is_some_and(|t0| (t0 - SWING..t0 + 0.05).contains(&t)) {
             return;
         }
-        let along = |t: f64| {
-            let (a, b) = self.instrument(t, own)?;
+        let z = px(cam, own[0], own[1], R_BALL).1 + 0.02;
+        // `u` of the way from its tail to the bell: its inner and its outer edge
+        let edges = |u: f64| {
+            let (a, b) = self.instrument(t - LONG * (1.0 - u), own)?;
             let on = |k: f64| {
                 let p: V3 = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k);
                 px(cam, p[0], p[1], p[2]).0
             };
-            Some([on(0.74), on(1.0)])
+            Some([on(0.98 - 0.30 * u * u), on(1.02)])
         };
-        let z = px(cam, own[0], own[1], R_BALL).1 + 0.02;
-        for (from, to, solid) in [(0.045, 0.02, 0.28), (0.02, 0.0, 0.55)] {
-            for i in 0..4 {
-                let at = |i: i32| along(t - from + (from - to) * f64::from(i) / 4.0);
-                let (Some(a), Some(b)) = (at(i), at(i + 1)) else {
-                    continue;
-                };
-                quad([a[0], a[1], b[1], b[0]], [[0.0; 0]; 4], &mut |x, y, _| {
-                    let c = mix(under(fr, x, y), GLASS, solid);
-                    set(fr, x, y, c, z);
-                });
-            }
+        for i in 0..CUTS {
+            let at = |i: i32| edges(f64::from(i) / f64::from(CUTS));
+            let (Some(a), Some(b)) = (at(i), at(i + 1)) else {
+                continue;
+            };
+            let (tone, solid) = match i {
+                0..=2 => (SWOOSH[0], 0.55),
+                3..=5 => (SWOOSH[1], 0.80),
+                _ => (SWOOSH[2], 0.95),
+            };
+            quad([a[0], a[1], b[1], b[0]], [[0.0; 0]; 4], &mut |x, y, _| {
+                set(fr, x, y, mix(under(fr, x, y), tone, solid), z);
+            });
         }
     }
 
@@ -1132,6 +1160,18 @@ impl Works {
             spray(t0, 62 + i as u64, 7 + 2 * i as u64, [0.0, 0.05, TOP], 2.6, 0.22);
         }
         spray(JAM, 66, 26, [0.04, -0.30, TOP], 5.5, 0.42);
+        // the jammed teeth grind, more and more
+        for i in 0..6_u32 {
+            let t0 = JAM + 1.1 + 0.5 * f64::from(i);
+            spray(
+                t0,
+                90 + u64::from(i),
+                5 + 2 * u64::from(i),
+                [0.04, -0.30, TOP],
+                2.2 + 0.3 * f64::from(i),
+                0.22,
+            );
+        }
         spray(LAST, 67, 44, [0.04, 0.0, TOP], 7.5, 0.55);
         spray(MESH, 68, 14, [0.0, 0.0, TOP], 3.5, 0.3);
         // splinters of glass turn as they fly and lie where they fall for a while; grease only falls
@@ -1245,12 +1285,12 @@ impl Works {
                 "THOCK",
                 0.0,
                 2.6,
-                [r.side * r.from[0], r.from[1] - 1.35],
+                [r.side * r.from[0], r.from[1] - 1.95],
                 [2, 3],
                 [CREAM, GOLD],
             );
         }
-        say("CLANK", CLANK, 2.6, [1.9, 1.75], [2, 3], [CREAM, GOLD]);
+        say("CLANK", CLANK, 2.6, [2.6, 1.4], [2, 3], [CREAM, GOLD]);
         say("CRUNCH", JAM, 3.6, [-0.95, -2.25], [3, 4], [CREAM, GOLD]);
         say("CRUNCH!", LAST, 5.0, [-1.7, 2.05], [4, 5], [WHITE, HOT]);
         if let Some((at, Cut::Freed(teeth))) = r.cut {

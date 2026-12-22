@@ -81,6 +81,8 @@ pub(super) const INK: V3 = [24.0, 14.0, 20.0];
 pub(super) const GREASE: V3 = [40.0, 28.0, 38.0];
 pub(super) const AMBER: V3 = [255.0, 186.0, 96.0];
 const HEART: V3 = [255.0, 236.0, 176.0];
+/// Brass rubbed red hot.
+const GLOW: V3 = [255.0, 112.0, 40.0];
 
 /// The way to the light, on the wheels: up and to the left of the screen.
 const LIGHT: [f64; 2] = [-0.588, -0.809];
@@ -99,6 +101,8 @@ pub(super) struct Machine {
     pub part: f64,
     /// How much brighter the light below is than at rest (0 none).
     pub flare: f64,
+    /// How hot the jammed teeth are, 0 to 1.
+    pub heat: f64,
 }
 
 /// Something round that shades the wheels from above: its middle (`u`, `z`), its two radii, how much.
@@ -249,6 +253,11 @@ pub(super) fn outside(p: [f64; 2]) -> f64 {
     ];
     let h = (1.0 - (d[0] - d[1]).abs() / WAIST).max(0.0);
     d[0].min(d[1]) - h * h * WAIST * 0.25
+}
+
+/// How far outside the pitch circle of wheel `i`, whose shaft is at `c`, the place `p` is.
+fn outside_pitch(c: [f64; 2], p: [f64; 2], i: usize) -> f64 {
+    dmath::hypot(p[0] - c[0], p[1] - c[1]) - PITCH[i]
 }
 
 /// What a pixel shows, for the line drawn round things: which of them, and how high it is.
@@ -531,7 +540,13 @@ impl View<'_> {
         let p = [a[0] + up[0] * self.top, a[1] + up[1] * self.top];
         (0..2).find_map(|i| {
             let is = self.wheel(i, p);
-            (is & IS_RIM != 0 && is & WORK != 0).then(|| self.face(i, p, is, at))
+            (is & IS_RIM != 0 && is & WORK != 0).then(|| {
+                // rubbed hot, from their tips on
+                let tip = 1.0 - (outside_pitch(self.shaft[i], p, i).abs() / 0.30).min(1.0);
+                let soft = bf_picture::config::BAYER[at.1.rem_euclid(4) as usize][at.0.rem_euclid(4) as usize];
+                let hot = ((self.m.heat * (0.35 + 0.65 * tip) * 3.0 + soft - 0.5).round() / 3.0).clamp(0.0, 1.0);
+                mix(self.face(i, p, is, at), GLOW, 0.85 * hot)
+            })
         })
     }
 
@@ -812,6 +827,7 @@ mod tests {
             turned,
             part: 0.0,
             flare: 0.0,
+            heat: 0.0,
         }
     }
 
