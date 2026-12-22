@@ -186,7 +186,8 @@ mod tests {
 
     #[test]
     fn builds_for_every_fighter() {
-        for name in crate::PORTED {
+        // every fighter with Stage Dive moves: a new one joins Boxing first and has none until they are asked for
+        for name in bf_stagedive::kit::KITS.iter().map(|k| k.fighter) {
             let other = if name == "FLUTE" { "TROMBONE" } else { "FLUTE" };
             let ff = dive_file("duel", &[&[name], &[other]]);
             let m = played(&ff, 1);

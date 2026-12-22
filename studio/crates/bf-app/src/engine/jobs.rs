@@ -1454,8 +1454,8 @@ mod tests {
                 })
                 .collect();
             assert_eq!(frames.last(), Some(&(90, 90)));
-            // its check list is a Stage Dive's (Ruling 82): never a Focus or a Flashes line, the beat grid and the K.O. window
-            // done (a clip runs no checks before its frames, so they carry no results here)
+            // its check list is a Stage Dive's (Ruling 82): never a Focus or a Flashes line, the beat grid and the K.O.
+            // window done (a clip runs no checks before its frames, so they carry no results here)
             assert!(
                 !updates.iter().any(|u| matches!(
                     u,

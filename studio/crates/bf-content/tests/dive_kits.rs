@@ -1,14 +1,31 @@
-//! Stage Dive's table against the fighters this app offers: every ported fighter has a Stage Dive row, so the
-//! desk and autopilot can put any of them on the stage (design Appendix A).
+//! Stage Dive's table against the fighters this app offers (design Appendix A): every row is a fighter's of the app.
+//! Not every fighter has one: a fighter joins Boxing first and gets its Stage Dive moves only when they are asked for
+//! (Aedan, 2026-12-22), and until then a match with it is refused in words.
 
-use bf_content::PORTED;
+use std::collections::BTreeSet;
+
+use bf_content::{PORTED, dive_match};
+use bf_core::fightfile::FightFile;
+use bf_stagedive::kit::{KITS, kit};
 
 #[test]
-fn every_ported_fighter_has_a_row() {
-    let missing: Vec<&str> = PORTED
-        .iter()
-        .copied()
-        .filter(|name| bf_stagedive::kit::kit(name).is_none())
-        .collect();
-    assert!(missing.is_empty(), "no Stage Dive row for {missing:?}");
+fn every_row_is_a_ported_fighters() {
+    let rows: BTreeSet<&str> = KITS.iter().map(|k| k.fighter).collect();
+    assert!(rows.len() >= 49, "the 49 fighters of December 2026: {}", rows.len());
+    let strangers: Vec<&&str> = rows.iter().filter(|name| !PORTED.contains(*name)).collect();
+    assert!(strangers.is_empty(), "not fighters of this app: {strangers:?}");
+}
+
+/// The squads sample with a fighter that has no moves for its flutes: words, not a panic.
+#[test]
+fn a_fighter_without_moves_is_refused_in_words() {
+    let sample = include_str!("../../../fights/dive/flutes_vs_euphoniums.toml");
+    for name in PORTED.iter().filter(|name| kit(name).is_none()) {
+        let text = sample
+            .replace("\"FLUTE\"", &format!("\"{name}\""))
+            .replace("\nFLUTE = ", &format!("\n\"{name}\" = "));
+        let ff = FightFile::parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let said = dive_match(&ff, 1).expect_err(name).to_string();
+        assert!(said.contains(&format!("{name} has no Stage Dive")), "{said}");
+    }
 }

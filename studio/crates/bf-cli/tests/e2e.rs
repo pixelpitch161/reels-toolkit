@@ -341,7 +341,6 @@ fn stage_dive_whole_render() {
             "mp4_streams",
             "mp4_keyframes",
             "mp4_length",
-            "mp4_flash",
             "mp4_loop_picture",
             "mp4_loop_audio"
         ]

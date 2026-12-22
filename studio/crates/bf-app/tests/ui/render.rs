@@ -219,8 +219,9 @@ fn a_bar_fight_videos_check_list_is_its_own() {
     assert!(!has(&harness, "Focus"));
 }
 
-/// A Stage Dive video's check list is its own as well (Ruling 82): no Focus or Flashes line, and the beat grid (its steps,
-/// pushes and dives on the beat) and the K.O. window, as a Bar Fight's (`a_bar_fight_videos_check_list_is_its_own`).
+/// A Stage Dive video's check list is its own as well (Ruling 82): no Focus or Flashes line, and the beat grid (its
+/// steps, pushes and dives on the beat) and the K.O. window, as a Bar Fight's
+/// (`a_bar_fight_videos_check_list_is_its_own`).
 #[test]
 fn a_stage_dive_videos_check_list_is_its_own() {
     let _gpu = gpu();
