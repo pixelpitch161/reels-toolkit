@@ -4,7 +4,8 @@
 //!
 //! What is worked out once from the match: the camera and the hit stop ([`camera`]), where every fighter stands
 //! ([`places`]), the fighters moving ([`fighters`]), the floor's marks and walls ([`floor`]), the powers striking
-//! ([`powers`], drawn by [`shapes`] with [`fx`], and each special's picture, [`specials`]), the crowd's part
+//! ([`powers`], drawn by [`shapes`] and [`push`] with the strikes' engine [`fx`], and each special's picture,
+//! [`specials`]), the crowd's part
 //! ([`crowd`]), the specials' names ([`banner`]), the top bar ([`hud`]) and the cards ([`cards`]).
 //!
 //! A frame, in order ([`DivePicture::frame_logged`]): the moment ([`Now`]: the time, the camera, the show's lights,
@@ -15,22 +16,27 @@
 //!
 //! The stage is measured in floor units ([`geo`]): a square is 100 x 100 and the back left corner is (0, 0).
 
+pub mod air;
 pub mod banner;
 pub mod camera;
 pub mod cards;
 pub mod crowd;
 pub mod festival;
 pub mod fighters;
+pub mod flat;
 pub mod floor;
 pub mod fx;
 pub mod geo;
 pub mod hud;
 pub mod led;
+pub mod lines;
 mod neon;
 pub mod pen;
 pub mod people;
 pub mod places;
 pub mod powers;
+mod push;
+pub mod rounds;
 pub mod scene;
 pub mod shapes;
 pub mod sheet;
@@ -56,6 +62,7 @@ use self::crowd::Crowd;
 use self::festival::Festival;
 use self::fighters::Fighters;
 use self::floor::FloorMarks;
+use self::fx::{Fx, Struck};
 use self::geo::Geo;
 use self::hud::{InBall, Paint, TopBar};
 use self::led::Led;
@@ -267,22 +274,40 @@ impl DivePicture {
         }
     }
 
-    /// The stage's top at this moment: the boards, the floor's marks, the strikes and the fighters' rings.
-    fn sheet(&self, now: &Now) -> Sheet {
+    /// The stage's top at this moment: the boards, the floor's marks, the strikes and the fighters' rings, which come out
+    /// whole whatever a strike paints (nor does it paint over a hole); and what the strikes and marks show off the boards.
+    fn sheet(&self, now: &Now) -> (Sheet, Struck) {
         let (tp, colors, rings) = (now.tp, &self.colors, &self.rings);
         let mut sheet = self.boards.clone();
         self.place.draw_rims(&mut sheet, now.pulse());
-        self.floor.draw(&mut sheet.own(), tp, &self.fighters, colors, rings);
-        self.powers.draw(&mut sheet.own(), tp, &self.fighters, colors, rings);
-        // over the strikes: a hit fighter's ring still says whose it is
+        self.floor.draw(&mut sheet, tp, &self.fighters, colors, rings);
+        let marked = sheet.clone();
+        let mut struck = self.powers.draw(&mut sheet, tp, &self.fighters, colors, rings);
+        for at in self.ringed(tp) {
+            sheet.put_back(&marked, at, Geo::BALL_R * fighters::RING.1 + 1.5);
+        }
+        for q in self.floor.open(tp) {
+            sheet.put_back_square(&marked, (f64::from(q.c) * Geo::SQ, f64::from(q.r) * Geo::SQ));
+        }
         self.fighters.draw_rings(&mut sheet, tp, rings);
-        self.floor.draw_stickies(&mut sheet.own(), tp, &self.fighters, rings);
-        sheet
+        let mut fx = Fx::new(&mut sheet, &self.geo, Vec::new());
+        self.floor.draw_air(&mut fx, tp, &self.fighters);
+        self.floor.draw_stickies(&mut fx, tp, &self.fighters, rings);
+        struck.join(fx.out);
+        (sheet, struck)
+    }
+
+    /// The floor points round which the fighters' rings lie at `tp`: one who falls off the stage has none.
+    fn ringed(&self, tp: f64) -> impl Iterator<Item = (f64, f64)> + '_ {
+        let fs = &self.fighters;
+        (0..self.m.fighters.len())
+            .filter(move |&f| fs.pose(f, tp).is_some_and(|p| p.fall.is_none() && p.lift >= 0.0))
+            .filter_map(move |f| Some(fs.ball(f, tp)?.0))
     }
 
     /// The world through the camera: the place, the stage, the walls, the crowd and the balls.
     fn world(&self, now: &Now, led: &Led) -> Rgb8 {
-        let sheet = self.sheet(now);
+        let (sheet, struck) = self.sheet(now);
         // (copied only while there are walls between squares)
         let walls = self.floor.walls(now.tp);
         let solids = match walls.is_empty() {
@@ -306,6 +331,8 @@ impl DivePicture {
                 self.crowd
                     .audience(now, &self.people, &self.fighters, &self.colors, &self.rings, sign),
             ),
+            struck: &struck,
+            rings: self.ringed(now.tp).map(|at| air::RingAt::new(&now.view, at)).collect(),
             balls: &balls,
             heat,
         };
@@ -313,14 +340,14 @@ impl DivePicture {
         let shot = Shot {
             t: now.t,
             view: now.view.clone(),
-            rig: now.show.rig.clone(),
+            rig: struck.rig(&now.show),
             surfaces: &surfaces,
             solids: &solids,
             people: self.place.people(),
             crowd: Default::default(),
             balls: &balls,
             shatters: &[],
-            sparks: &[],
+            sparks: &struck.sprays,
             flares: None,
             particles: None,
             bursts: None,
@@ -544,6 +571,40 @@ pub(super) mod tests {
     /// picture.
     pub(crate) fn flat_page() -> Flat {
         Flat::frame(350.0, 350.0, 0.4)
+    }
+
+    /// What `sheet` shows of what was drawn on it, on the page of [`flat_page`].
+    pub(crate) fn flat_sheet(sheet: &Sheet, geo: &Geo) -> Rgb8 {
+        let mut img: Rgb8 = Img::new(360, 640, 3);
+        for y in 0..img.h {
+            for x in 0..img.w {
+                let p = flat_floor(x, y);
+                if (0.0..geo.side()).contains(&p.0) && (0.0..geo.side()).contains(&p.1) {
+                    img.px_mut(x, y)
+                        .copy_from_slice(&sheet.shown(p.0 as usize, p.1 as usize));
+                }
+            }
+        }
+        img
+    }
+
+    /// The powers alone at `t`, on a black stage: the stage's top on the page of [`flat_page`], and the rest.
+    pub(crate) fn flat_powers(
+        m: &Match,
+        (pw, fs): (&Powers, &Fighters),
+        t: f64,
+        cols: &[V3],
+        rings: &[V3],
+    ) -> (Rgb8, Struck) {
+        let geo = Geo::new(m.stage);
+        let mut sheet = Sheet::black(&geo);
+        let struck = pw.draw(&mut sheet, t, fs, cols, rings);
+        (flat_sheet(&sheet, &geo), struck)
+    }
+
+    /// The pixels of `img` that are not black.
+    pub(crate) fn lit(img: &Rgb8) -> usize {
+        img.data.chunks(3).filter(|p| p.iter().any(|&v| v > 0)).count()
     }
 
     /// A ball's floor point and radius on the page of [`flat_page`].
@@ -840,6 +901,8 @@ pub(super) mod tests {
             led: &led,
             now: &now,
             crowd: None,
+            struck: &Struck::default(),
+            rings: Vec::new(),
             balls: &[],
             heat: Vec::new(),
         };
@@ -2250,5 +2313,127 @@ pub(super) mod tests {
                 assert!(diff < 6.0, "match {i} at {fps} fps: mean difference {diff:.2}");
             }
         }
+    }
+
+    /// Every kit's own power and one special of each form, with the kits' matches: when each first strikes.
+    fn first_strikes() -> Vec<(usize, Vec<f64>)> {
+        let mut forms = Vec::new();
+        (every_kit().iter().enumerate())
+            .map(|(i, m)| {
+                let powers = Powers::new(m, &Geo::new(m.stage));
+                let mut own = false;
+                let ts = (powers.plays().iter())
+                    .filter(|p| match p.special {
+                        Some(sp) if !forms.contains(&sp.form) => {
+                            forms.push(sp.form);
+                            true
+                        }
+                        Some(_) => false,
+                        None => m.fighters[p.who].side == 0 && !std::mem::replace(&mut own, true),
+                    })
+                    .map(|p| p.strikes[0].t)
+                    .collect();
+                (i, ts)
+            })
+            .collect()
+    }
+
+    /// No strike whites out the picture: at most 4 % of its pixels are white as it lands.
+    #[test]
+    fn no_strike_whites_out_the_picture() {
+        let mut worst = 0.0f64;
+        for (i, ts) in first_strikes() {
+            let m = &every_kit()[i];
+            let pic = picture(m, art(m, 30));
+            for f in ts.iter().map(|t| ((t + 0.04) * 30.0).round() as usize) {
+                let img = pic.frame(f);
+                let white = img.data.chunks(3).filter(|p| p.iter().all(|&v| v > 250)).count();
+                let share = white as f64 / (img.w * img.h) as f64;
+                worst = worst.max(share);
+                assert!(
+                    share <= 0.04,
+                    "{}, frame {f}: {:.1} % white",
+                    m.fighters[0].name,
+                    share * 100.0
+                );
+            }
+        }
+        eprintln!("the whitest strike frame: {:.1} %", worst * 100.0);
+    }
+
+    /// The stage's top at `now` without its strikes and rings.
+    fn marked(pic: &DivePicture, now: &Now) -> Sheet {
+        let mut sheet = pic.boards.clone();
+        pic.place.draw_rims(&mut sheet, now.pulse());
+        pic.floor
+            .draw(&mut sheet, now.tp, &pic.fighters, &pic.colors, &pic.rings);
+        sheet
+    }
+
+    /// A strike never paints over a standing fighter's ring: its band on the sheet is the same with the strikes and
+    /// without them.
+    #[test]
+    fn a_strike_never_paints_over_a_ring() {
+        let mut seen = 0;
+        for (i, ts) in first_strikes().into_iter().step_by(4) {
+            let m = &every_kit()[i];
+            let pic = picture(m, art(m, 30));
+            for t in ts.iter().flat_map(|t| [0.02, 0.2].map(|d| t + d)) {
+                let now = pic.now(t, [0.0; 3]);
+                let (with, _) = pic.sheet(&now);
+                let mut bare = marked(&pic, &now);
+                pic.fighters.draw_rings(&mut bare, now.tp, &pic.rings);
+                for (x, y) in pic.ringed(now.tp) {
+                    let mid = Geo::BALL_R * fighters::ring_mid();
+                    for a in 0..32 {
+                        let a = f64::from(a) * dmath::TAU / 32.0;
+                        let p = (x + mid * dmath::cos(a), y + mid * dmath::sin(a));
+                        if (0.0..pic.geo.side()).contains(&p.0) && (0.0..pic.geo.side()).contains(&p.1) {
+                            let q = (p.0 as usize, p.1 as usize);
+                            assert_eq!(
+                                with.shown(q.0, q.1),
+                                bare.shown(q.0, q.1),
+                                "{} at {t:.2}",
+                                m.fighters[0].name
+                            );
+                            seen += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(seen > 1000, "{seen} points looked at");
+    }
+
+    /// Nothing lies on a hole: what a strike paints over an open square is taken off again.
+    #[test]
+    fn a_strike_never_paints_over_a_hole() {
+        let m = cracking();
+        let pic = picture(m, art(m, 30));
+        let mut over = 0;
+        for t in pic.powers.plays().iter().flat_map(|p| &p.strikes).map(|s| s.t + 0.02) {
+            let now = pic.now(t, [0.0; 3]);
+            let open: Vec<_> = pic.floor.open(now.tp).collect();
+            if open.is_empty() {
+                continue;
+            }
+            let mut bare = marked(&pic, &now);
+            let mut painted = bare.clone();
+            pic.powers
+                .draw(&mut painted, now.tp, &pic.fighters, &pic.colors, &pic.rings);
+            pic.fighters.draw_rings(&mut bare, now.tp, &pic.rings);
+            let (with, _) = pic.sheet(&now);
+            for q in open {
+                for i in 0..81 {
+                    let (x, y) = (
+                        q.c as usize * 100 + 10 + i % 9 * 10,
+                        q.r as usize * 100 + 10 + i / 9 * 10,
+                    );
+                    assert_eq!(with.shown(x, y), bare.shown(x, y), "{q:?} at {t:.2}");
+                    over += usize::from(painted.shown(x, y) != bare.shown(x, y));
+                }
+            }
+        }
+        assert!(over > 0, "a strike passes over a hole");
     }
 }

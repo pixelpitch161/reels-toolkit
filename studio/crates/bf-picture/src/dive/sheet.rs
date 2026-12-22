@@ -4,6 +4,8 @@
 //! own ([`Sheet::light`]) and gloss ([`Sheet::gloss`]). Drawn straight on the sheet ([`Sheet::own`]) a shape takes both
 //! a colour and most of that colour as light: what reads as itself whatever light is on it.
 
+use std::sync::Arc;
+
 use bf_core::dmath;
 
 use super::geo::Geo;
@@ -29,6 +31,8 @@ const HAZARD: f64 = 9.0;
 pub(super) const EDGE: f64 = RIM + HAZARD;
 /// How much of its colour a shape drawn on the sheet itself gives off as light, and how much stays to be lit.
 const OWN: (f64, f64) = (0.72, 0.4);
+/// What the boards' mean lightness is in the grain layer.
+const GRAIN: f64 = 128.0;
 /// The gloss layer's exponents are held in steps of this.
 const EXP_STEP: f64 = 2.0;
 /// A screen pixel's reach down the floor against its reach across, at the 45 degree camera.
@@ -41,6 +45,11 @@ pub struct Sheet {
     light: Rgb8,
     /// Gloss (0 to 1 as a byte) and its exponent (in steps of 2).
     gloss: Img<u8>,
+    /// How light each texel of the bare boards is beside their mean ([`GRAIN`] is as light): what is lit with
+    /// [`Sheet::lit`] keeps it.
+    grain: Arc<[u8]>,
+    /// Whether the pen out now keeps it.
+    grained: bool,
 }
 
 impl Sheet {
@@ -51,6 +60,8 @@ impl Sheet {
             alb: Img::new(side, side, 3),
             light: Img::new(side, side, 3),
             gloss: Img::filled(side, side, &[46, 11]),
+            grain: Arc::default(),
+            grained: false,
         };
         // the planks' tones even out over each square, so only its own shade tells it from its neighbours
         let (n, sq) = (usize::from(geo.n), Geo::SQ as usize);
@@ -104,7 +115,34 @@ impl Sheet {
             let far = [(x, y), (x + dx, y), (x + dx, y + dy), (x, y + dy)];
             sheet.gloss(&far, 0.0, 32.0);
         }
+        let bright = |c: V3| c[0] + c[1] + c[2];
+        let grain = |p: &[u8]| (bright([p[0], p[1], p[2]].map(f64::from)) / bright(BOARD) * GRAIN).min(255.0) as u8;
+        sheet.grain = sheet.alb.data.chunks(3).map(grain).collect();
         sheet
+    }
+
+    /// A sheet with nothing on it, black and matte, for the tests that look at what is drawn alone.
+    #[cfg(test)]
+    pub(super) fn black(geo: &Geo) -> Sheet {
+        let side = geo.side() as usize;
+        Sheet {
+            alb: Img::new(side, side, 3),
+            light: Img::new(side, side, 3),
+            gloss: Img::filled(side, side, &[0, 11]),
+            grain: vec![GRAIN as u8; side * side].into(),
+            grained: false,
+        }
+    }
+
+    /// What texel `(x, y)` shows by its colour and its light together, as a shape drawn with [`Sheet::own`] gave it.
+    #[cfg(test)]
+    pub(super) fn shown(&self, x: usize, y: usize) -> [u8; 3] {
+        let (a, l) = (self.alb.px(x, y), self.light.px(x, y));
+        std::array::from_fn(|c| {
+            ((f64::from(a[c]) + f64::from(l[c])) / (OWN.0 + OWN.1))
+                .round()
+                .min(255.0) as u8
+        })
     }
 
     /// The page the pens draw on: floor units are the sheet's texels.
@@ -142,6 +180,15 @@ impl Sheet {
     /// its colour as light; what it adds as light is added to the light.
     pub fn own(&mut self) -> Pen<'_> {
         let v = self.page();
+        self.grained = false;
+        Pen::new(self, v)
+    }
+
+    /// A pen for light that lies on the boards: as [`Sheet::own`], but their seams and their grain stay in what it
+    /// colours.
+    pub fn lit(&mut self) -> Pen<'_> {
+        let v = self.page();
+        self.grained = true;
         Pen::new(self, v)
     }
 
@@ -164,6 +211,39 @@ impl Sheet {
         let as_byte = |v: f64| v.round().clamp(0.0, 255.0) as u8;
         let set = [as_byte(spec * 255.0), as_byte(exponent / EXP_STEP)];
         px::poly(&mut Set(&mut self.gloss, set), pts, [0.0; 3], 1.0);
+    }
+
+    /// Puts the round of radius `r` at floor point `at` back as `from` has it, but matte: a fighter stands there in its
+    /// ring, and what a strike painted or lit under it is taken off before the ring is drawn, and no light glints on it.
+    pub(super) fn put_back(&mut self, from: &Sheet, at: (f64, f64), r: f64) {
+        self.copy(from, (at.0 - r, at.1 - r), (at.0 + r, at.1 + r), |x, y| {
+            let (dx, dy) = (x - at.0, y - at.1);
+            dx * dx + dy * dy <= r * r
+        });
+        let rim: [(f64, f64); 32] = std::array::from_fn(|i| {
+            let a = dmath::TAU * i as f64 / 32.0;
+            (at.0 + r * dmath::cos(a), at.1 + r * dmath::sin(a))
+        });
+        self.gloss(&rim, 0.0, EXP_STEP);
+    }
+
+    /// Puts the floor square whose corner is `(x, y)` back as `from` has it: nothing lies on a hole.
+    pub(super) fn put_back_square(&mut self, from: &Sheet, (x, y): (f64, f64)) {
+        self.copy(from, (x, y), (x + Geo::SQ, y + Geo::SQ), |_, _| true);
+    }
+
+    /// Copies the texels of `from` between the floor points `a` and `b` whose middles `which` takes.
+    fn copy(&mut self, from: &Sheet, a: (f64, f64), b: (f64, f64), which: impl Fn(f64, f64) -> bool) {
+        let to = |v: f64, n: usize| v.clamp(0.0, n as f64) as usize;
+        for y in to(a.1.floor(), self.alb.h)..to(b.1.ceil(), self.alb.h) {
+            for x in to(a.0.floor(), self.alb.w)..to(b.0.ceil(), self.alb.w) {
+                if which(x as f64 + 0.5, y as f64 + 0.5) {
+                    self.alb.px_mut(x, y).copy_from_slice(from.alb.px(x, y));
+                    self.light.px_mut(x, y).copy_from_slice(from.light.px(x, y));
+                    self.gloss.px_mut(x, y).copy_from_slice(from.gloss.px(x, y));
+                }
+            }
+        }
     }
 
     /// The mean light round floor point `p`, over a box `d` wide.
@@ -226,8 +306,14 @@ impl Surface for Sheet {
         self.alb.size()
     }
     fn mix(&mut self, x: i32, y: i32, col: V3, a: f64) {
-        self.alb.mix(x, y, col.map(|c| c * OWN.1), a);
-        self.light.mix(x, y, col.map(|c| c * OWN.0), a);
+        let on = x >= 0 && y >= 0 && (x as usize) < self.alb.w && (y as usize) < self.alb.h;
+        let k = if self.grained && on {
+            f64::from(self.grain[y as usize * self.alb.w + x as usize]) / GRAIN
+        } else {
+            1.0
+        };
+        self.alb.mix(x, y, col.map(|c| c * OWN.1 * k), a);
+        self.light.mix(x, y, col.map(|c| c * OWN.0 * k), a);
     }
     fn add(&mut self, x: i32, y: i32, col: V3, a: f64) {
         self.light.add(x, y, col, a);

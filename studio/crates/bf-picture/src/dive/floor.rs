@@ -19,11 +19,14 @@ use bf_stagedive::time::TurnTimes;
 use bf_stagedive::world::MoveEnd;
 
 use super::camera::out_dir;
-use super::fighters::{Fighters, flash, seg};
+use super::fighters::{Fighters, RING, flash, seg};
+use super::fx::{DUST, Fx, MID, along, behind, polar, up};
 use super::geo::Geo;
 use super::pen::{INK, Pen, hex, mix};
 use super::places::Places;
-use crate::bold::px;
+use super::powers::slide_s;
+use super::sheet::{RIM, Sheet};
+use crate::bold::px::rnd;
 use crate::boxlook::Solid;
 use crate::camera::V3;
 
@@ -86,6 +89,10 @@ pub struct FloorMarks {
     skids: Vec<(Sq, Dir, f64, usize)>,
     /// Pushed into the LED wall: the column, when.
     bumps: Vec<(f64, f64)>,
+    /// The scrapes a push leaves in the boards: the squares slid over, from when, how long the slide took.
+    scrapes: Vec<(Vec<Sq>, f64, f64)>,
+    /// Slid into a wall: the wall's square, what it is, the way, when.
+    knocks: Vec<(Sq, WallKind, Option<Dir>, f64)>,
     /// When the last bar starts: the marks fade from then, and the fighters have left the stage.
     last: f64,
 }
@@ -165,16 +172,18 @@ impl FloorMarks {
             marks: Vec::new(),
             skids: Vec::new(),
             bumps: Vec::new(),
+            scrapes: Vec::new(),
+            knocks: Vec::new(),
             last: (f64::from(m.clock.bars) - 1.0) * m.clock.bar,
         };
-        let places = Places::new(m);
+        let (places, fighters) = (Places::new(m), Fighters::new(m, geo));
         for (i, turn) in m.turns.iter().enumerate() {
-            marks.turn(m, &places, i, turn);
+            marks.turn(m, (&places, &fighters), i, turn);
         }
         marks
     }
 
-    fn turn(&mut self, m: &Match, places: &Places, i: usize, turn: &Turn) {
+    fn turn(&mut self, m: &Match, (places, fighters): (&Places, &Fighters), i: usize, turn: &Turn) {
         let later = &m.turns[i + 1..];
         let side_of = |f: usize| m.fighters.get(f).map_or(0, |x| x.side);
         // when a fighter leaves the stage after `t`, or the round ends
@@ -248,9 +257,23 @@ impl FloorMarks {
                         self.drops.push((span, turn.mover.unwrap_or(0)));
                     }
                 }
-                What::Moved(mv) if mv.end == MoveEnd::Wall => {
-                    if let Some(last) = mv.path.last() {
-                        self.bumps.push((f64::from(last.c), e.t + self.beat / 4.0));
+                What::Moved(mv) if turn.mover != Some(mv.who) => {
+                    let (t0, slide) = (fighters.sets_off(turn, e), slide_s(mv.path.len(), self.beat));
+                    if mv.end == MoveEnd::Wall
+                        && let Some(last) = mv.path.last()
+                    {
+                        self.bumps.push((f64::from(last.c), t0 + slide));
+                    }
+                    // stopped by a wall in its way
+                    if let ([.., a, b], MoveEnd::Stopped) = (mv.path.as_slice(), mv.end)
+                        && let Some(d) = Dir::of(*a, *b)
+                        && let Some(&(_, kind)) =
+                            (self.walls.iter()).find(|(s, _)| s.sq == *b + d && s.t0 < t0 && s.t1 > t0)
+                    {
+                        self.knocks.push((*b + d, kind, Some(d), t0 + slide));
+                    }
+                    if mv.path.len() > 1 {
+                        self.scrapes.push((mv.path.clone(), t0, slide));
                     }
                 }
                 _ => {}
@@ -261,7 +284,15 @@ impl FloorMarks {
         }
         for o in turn.outs.iter().filter(|o| !o.hole) {
             let d = out_dir(m, &self.geo, places, turn, o);
-            self.skids.push((o.over, d, o.t - self.beat / 2.0, o.who));
+            // the edge breaks as it goes over it
+            let gone = |t: f64| {
+                let ball = fighters.ball(o.who, t);
+                ball.is_none_or(|((x, y), _)| x < self.geo.x0 || x > self.geo.x1() || y > self.geo.front())
+            };
+            let over = (0..64)
+                .map(|i| o.t - self.beat * (1.0 - f64::from(i) / 64.0))
+                .find(|&t| gone(t));
+            self.skids.push((o.over, d, over.unwrap_or(o.t), o.who));
         }
     }
 
@@ -269,19 +300,24 @@ impl FloorMarks {
     pub fn walls(&self, t: f64) -> Vec<Solid> {
         self.walls
             .iter()
-            .filter(|(s, _)| t >= s.t0 - 0.1 && t < s.t1 + 0.4)
+            .filter(|(s, _)| t >= s.t0 - RISE && t < s.t1 + 0.4)
             .flat_map(|&(s, kind)| {
-                let up = ease_out(seg(t, s.t0 - 0.1, s.t0 + 0.12))
-                    * (1.0 - ease_in(seg(t, s.t1, s.t1 + 0.35)))
-                    * self.kept(t);
-                let at = self.geo.tc(f64::from(s.sq.c), f64::from(s.sq.r));
+                let up =
+                    ease_out(seg(t, s.t0 - RISE, s.t0)) * (1.0 - ease_in(seg(t, s.t1, s.t1 + 0.35))) * self.kept(t);
                 if up > 0.02 {
-                    wall(at, kind, WALL_H * up)
+                    wall(self.wall_at(s.sq), kind, WALL_H * up)
                 } else {
                     Vec::new()
                 }
             })
             .collect()
+    }
+
+    /// The floor point a wall on square `sq` stands at: in front of the square's middle, so it hides nothing of the ring of
+    /// whoever stands behind it.
+    fn wall_at(&self, sq: Sq) -> (f64, f64) {
+        let (x, y) = self.mid(sq);
+        (x, y + 14.0)
     }
 
     /// How much of the marks is left at `t`: all of it until the last bar, then fading to none over its first beat.
@@ -297,11 +333,11 @@ impl FloorMarks {
         kept.max(FADED)
     }
 
-    /// The marks under the fighters at `t`, on the stage's sheet: wet squares, the specials' marks, skids, drop marks, cracks, holes,
-    /// braces and ice at the feet of the fighters in `fighters`; `colors` and `rings` by fighter.
-    pub fn draw(&self, pen: &mut Pen, t: f64, fighters: &Fighters, colors: &[V3], rings: &[V3]) {
-        let geo = &self.geo;
-        let k = geo.k();
+    /// The marks under the fighters at `t`, on the stage's `sheet`, lit as the boards are: scrapes, wet squares, the
+    /// specials' marks, scuffs, drop marks, cracks, holes, the edge squares of whoever stands on them pulsing red, braces and
+    /// ice at the feet of the fighters in `fighters`; `colors` and `rings` by fighter. What stands up off the boards is
+    /// [`FloorMarks::draw_air`]'s.
+    pub fn draw(&self, sheet: &mut Sheet, t: f64, fighters: &Fighters, colors: &[V3], rings: &[V3]) {
         let kept = self.kept(t);
         if kept <= 0.0 {
             return;
@@ -310,229 +346,447 @@ impl FloorMarks {
         // the specials' marks (marks11), under everything else
         for (i, &(sq, t0, f)) in self.marks.iter().enumerate().filter(|(_, m)| t >= m.1) {
             let a = seg(t, t0, t0 + 0.4) * self.mark_strength(i, t) * kept;
-            let (x, y) = geo.tc(f64::from(sq.c), f64::from(sq.r));
-            let sy = geo.ch / geo.cw;
-            let c = col(f, colors);
-            let pts: Vec<(f64, f64)> = (0..24)
-                .map(|i| {
-                    let r = if i % 2 == 1 {
-                        26.0
-                    } else {
-                        64.0 + 10.0 * dmath::sin(f64::from(i) * 2.7)
-                    } * k;
-                    let an = f64::from(i) * dmath::TAU / 24.0;
-                    (x + dmath::cos(an) * r, y + dmath::sin(an) * r * sy)
-                })
-                .collect();
-            pen.poly(&pts, c, 0.22 * a);
-            pen.ellipse((x, y), 30.0 * k, 30.0 * k * sy, mix(c, WHITE, 0.2), 0.12 * a);
-            for i in 0..16 {
-                let an = f64::from(i) * 2.4;
-                let r = (20.0 + f64::from(i * 37 % 50)) * k;
-                let dot = if i % 3 == 0 { WHITE } else { c };
-                pen.disc(
-                    (x + dmath::cos(an) * r, y + dmath::sin(an) * r * sy),
-                    2.2 * k,
-                    dot,
-                    0.5 * a,
-                );
-            }
+            burnt(sheet, self.mid(sq), col(f, colors), a, i as u64 * 7 + 3);
+        }
+        for (i, (path, t0, slide)) in self.scrapes.iter().enumerate().filter(|(_, s)| t >= s.1) {
+            let newer = self.scrapes.iter().skip(i + 1).filter(|s| t >= s.1).count().min(20) as i32;
+            let worn = (0..newer).fold(1.0f64, |k, _| k * 0.84).max(0.22);
+            let far = 1.0 - (1.0 - seg(t, *t0, t0 + slide)) * (1.0 - seg(t, *t0, t0 + slide));
+            self.scrape(sheet, path, far, worn * kept, i as u64);
         }
         for s in self.wet.iter().filter(|s| t >= s.t0 && t <= s.t1 + 0.4) {
             let a = seg(t, s.t0, s.t0 + 0.25) * (1.0 - seg(t, s.t1, s.t1 + 0.4)) * kept;
-            let (x, y, w, h) = geo.sq_rect(f64::from(s.sq.c), f64::from(s.sq.r), 2.0);
-            let sh = (t * 0.6 + f64::from(s.sq.c) * 0.37 + f64::from(s.sq.r) * 0.21).rem_euclid(1.0);
-            pen.rrect(x, y, w, h, 4.0 * k, hex(0x3ab8ff), 0.45 * a);
-            pen.line(
-                (x + w * (0.12 + 0.45 * sh), y + h * 0.32),
-                (x + w * (0.36 + 0.45 * sh), y + h * 0.32),
-                2.0 * k,
-                hex(0xe8f8ff),
-                0.8 * a,
-            );
-            pen.line(
-                (x + w * 0.22, y + h * 0.7),
-                (x + w * 0.44, y + h * 0.7),
-                1.5 * k,
-                hex(0xe8f8ff),
-                0.5 * a,
+            let beside = |dc: i8, dr: i8| {
+                let q = Sq::new(s.sq.c + dc, s.sq.r + dr);
+                self.wet.iter().any(|w| w.sq == q && t >= w.t0 && t <= w.t1)
+            };
+            puddle(
+                sheet,
+                s.sq,
+                [beside(-1, 0), beside(1, 0), beside(0, -1), beside(0, 1)],
+                a,
+                t,
             );
         }
         for &(sq, d, t0, f) in self.skids.iter().filter(|s| t >= s.2) {
-            let a = seg(t, t0, t0 + 0.3) * kept;
-            let (x, y) = geo.tc(f64::from(sq.c), f64::from(sq.r));
-            let (dx, dy) = (f64::from(d.dc), f64::from(d.dr));
-            let (px, py) = (-dy, dx);
-            let at = |along: f64, side: f64| {
-                (
-                    x + dx * geo.cw * along + px * side * k,
-                    y + dy * geo.ch * along + py * side * 0.7 * k,
-                )
-            };
-            pen.poly(
-                &[at(-0.1, -3.0), at(-0.1, 3.0), at(0.49, 11.0), at(0.49, -11.0)],
-                [0.0; 3],
-                0.28 * a,
-            );
-            for sd in [-5.0, 5.0] {
-                pen.line(at(-0.05, sd * 0.5), at(0.48, sd * 1.4), 1.8 * k, hex(0x0a0a10), 0.6 * a);
-            }
-            pen.line(at(0.49, -10.0), at(0.49, 10.0), 3.0 * k, col(f, rings), 0.9 * a);
+            self.scuff(sheet, sq, d, col(f, rings), seg(t, t0, t0 + 0.12) * kept);
         }
         for &(s, f) in self.drops.iter().filter(|d| t >= d.0.t0 && t < d.0.t1) {
-            let (x, y) = geo.tc(f64::from(s.sq.c), f64::from(s.sq.r));
-            let pulse = 0.5 + 0.5 * dmath::sin(t * 12.0);
-            let c = col(f, rings);
-            let sy = geo.ch / geo.cw;
-            pen.ellipse(
-                (x, y),
-                geo.cw * 0.42,
-                geo.cw * 0.42 * sy,
-                c,
-                (0.18 + 0.12 * pulse) * kept,
-            );
-            for i in 0..4 {
-                let an = f64::from(i) * dmath::TAU / 4.0 + dmath::PI / 4.0;
-                let (r0, r1) = (geo.cw * 0.18, geo.cw * 0.4);
-                pen.line(
-                    (x + dmath::cos(an) * r0, y + dmath::sin(an) * r0 * sy),
-                    (x + dmath::cos(an) * r1, y + dmath::sin(an) * r1 * sy),
-                    2.4 * k,
-                    c,
-                    0.9 * kept,
-                );
-            }
+            let a = seg(t, s.t0, s.t0 + 0.2) * kept;
+            aim(sheet, self.mid(s.sq), col(f, rings), a, t);
         }
         for s in self.cracks.iter().filter(|s| t >= s.t0 && t < s.t1) {
-            let (x, y, w, h) = geo.sq_rect(f64::from(s.sq.c), f64::from(s.sq.r), 3.0);
-            let grow = seg(t, s.t0, s.t0 + 0.25);
-            let late = if s.t1.is_finite() {
-                seg(t, s.t1 - 1.8, s.t1)
-            } else {
-                0.0
-            };
-            let shake = late * dmath::sin(t * 60.0) * 1.6 * k;
-            let (cx, cy) = (x + w / 2.0 + shake, y + h / 2.0);
-            let seed = |a: i8, b: i8| (i64::from(a) * 7 + i64::from(b)).unsigned_abs();
-            for i in 0..6u64 {
-                let an = i as f64 * dmath::TAU / 6.0 + px::rnd(seed(s.sq.c, s.sq.r), i) * 0.7;
-                let len = w * 0.5 * grow * (0.55 + 0.45 * px::rnd(seed(s.sq.r, s.sq.c) + 99, i));
-                let mid = (
-                    cx + dmath::cos(an + 0.35) * len * 0.5,
-                    cy + dmath::sin(an + 0.35) * len * 0.4,
-                );
-                let end = (cx + dmath::cos(an) * len, cy + dmath::sin(an) * len * 0.8);
-                pen.line((cx, cy), mid, 2.4 * k, INK, 0.92 * kept);
-                pen.line(mid, end, 2.4 * k, INK, 0.92 * kept);
-            }
-            let edge = 0.55 + 0.45 * late * (0.5 + 0.5 * dmath::sin(t * 20.0));
-            outline(pen, (x, y, w, h), 2.2 * k, hex(0xff4a3a), edge * kept);
+            let late = self.giving_way(s, t);
+            let shake = late * dmath::sin(t * 60.0) * 2.4;
+            crack(sheet, s.sq, seg(t, s.t0, s.t0 + 0.25), late, shake, kept);
+            danger(sheet, s.sq, [true; 4], (0.30 + 0.70 * late * pulse(t, 3.2)) * kept);
         }
+        let open: Vec<Sq> = self.open(t).collect();
         for s in self.holes.iter().filter(|s| t >= s.t0 && t < s.t1) {
-            let (x, y, w, h) = geo.sq_rect(f64::from(s.sq.c), f64::from(s.sq.r), 1.0);
-            let u = ease_out(seg(t, s.t0, s.t0 + 0.18));
-            pen.rect(
-                x + w * 0.5 * (1.0 - u),
-                y + h * 0.5 * (1.0 - u),
-                w * u,
-                h * u,
-                hex(0x05030a),
-                kept,
-            );
-            pen.rect(x, y, w, 4.0 * k * u, [0.0; 3], kept);
-            pen.rect(x, y + h - 2.0 * k, w, 2.0 * k * u, hex(0x3a3040), 0.8 * kept);
-            if t - s.t0 < 0.6 {
-                let c = pen.view().at((x + w / 2.0, y + h / 2.0));
-                let z = pen.view().z;
-                let seed = (s.sq.c as u64) * 13 + s.sq.r as u64;
-                pen_chips(pen, c, t - s.t0, 10, 30.0 * k * z, seed);
-            }
+            let deeper = open.contains(&Sq::new(s.sq.c, s.sq.r - 1));
+            hole(sheet, s.sq, ease_out(seg(t, s.t0, s.t0 + 0.18)), deeper, kept);
         }
+        if t >= self.last {
+            return;
+        }
+        self.edges(sheet, t, fighters);
         // at the fighters' feet: braces (the kit's brace) and ice
-        for &(f, t0, _) in self.braces.iter().filter(|b| t >= b.1 && t < b.2 && t < self.last) {
-            let Some(((x, y), r)) = fighters.ball(f, t) else {
+        for &(f, t0, _) in self.braces.iter().filter(|b| t >= b.1 && t < b.2) {
+            let Some((at, r)) = fighters.ball(f, t) else {
                 continue;
             };
-            let u = seg(t, t0, t0 + 0.25);
+            let u = ease_out(seg(t, t0, t0 + 0.2));
             let c = col(f, rings);
-            pen.disc((x, y), r * 1.9 * u, c, 0.3);
+            // four clamps shut round it
+            let reach = r * (2.1 - 0.62 * u);
             for i in 0..4 {
-                let an = f64::from(i) * dmath::TAU / 4.0 + 0.6;
-                pen.line(
-                    (x + dmath::cos(an) * r * 1.4 * u, y + dmath::sin(an) * r * 1.4 * u),
-                    (x + dmath::cos(an) * r * 2.0 * u, y + dmath::sin(an) * r * 2.0 * u),
-                    3.0 * k,
-                    c,
-                    0.9,
-                );
+                let an = f64::from(i) * dmath::TAU / 4.0 + dmath::PI / 4.0;
+                let (a0, a1) = (an - 0.42, an + 0.42);
+                sheet.paint().arc(at, reach, 15.0, a0 - 0.05, a1 + 0.05, INK, 0.85 * u);
+                sheet.paint().arc(at, reach, 9.0, a0, a1, mix(c, WHITE, 0.25), u);
+                sheet.light().arc(at, reach, 9.0, a0, a1, c, 0.6 * u);
+                let foot = polar(at, an, reach + 11.0);
+                sheet.paint().disc(foot, 6.5, INK, 0.9 * u);
+                sheet.paint().disc(foot, 4.0, [206.0, 208.0, 222.0], u);
             }
         }
-        for &(f, t0, t1) in self.roots.iter().filter(|b| t >= b.1 && t < b.2 + 0.3 && t < self.last) {
-            let Some(((x, y), r)) = fighters.ball(f, t) else {
+        for &(f, t0, t1) in self.roots.iter().filter(|b| t >= b.1 && t < b.2 + 0.3) {
+            let Some((at, r)) = fighters.ball(f, t) else {
                 continue;
             };
-            let a = seg(t, t0, t0 + 0.25) * (1.0 - seg(t, t1, t1 + 0.3));
-            let ice = hex(0xbfeaff);
-            pen.disc((x, y), r * 1.75, ice, 0.5 * a);
-            for i in 0..10 {
-                let an = dmath::TAU * f64::from(i) / 10.0;
-                let long = r * (1.75 + 0.45 * px::rnd(f as u64, i as u64));
-                let at = |a: f64, r: f64| (x + dmath::cos(a) * r, y + dmath::sin(a) * r);
-                pen.poly(
-                    &[at(an - 0.16, r * 1.5), at(an, long), at(an + 0.16, r * 1.5)],
-                    mix(ice, WHITE, 0.4),
-                    0.85 * a,
-                );
+            let a = seg(t, t0, t0 + 0.2) * (1.0 - seg(t, t1, t1 + 0.3));
+            ice(
+                sheet,
+                at,
+                r * (1.2 + 0.75 * ease_out(seg(t, t0, t0 + 0.2))),
+                a,
+                f as u64,
+            );
+        }
+    }
+
+    /// The middle of square `q`.
+    fn mid(&self, q: Sq) -> (f64, f64) {
+        self.geo.tc(f64::from(q.c), f64::from(q.r))
+    }
+
+    /// The squares that are open at `t`: nothing lies on them.
+    pub(super) fn open(&self, t: f64) -> impl Iterator<Item = Sq> + '_ {
+        self.holes.iter().filter(move |s| t >= s.t0 && t < s.t1).map(|s| s.sq)
+    }
+
+    /// How close cracked square `s` is to giving way at `t`, 0 to 1.
+    fn giving_way(&self, s: &Span, t: f64) -> f64 {
+        if s.t1.is_finite() {
+            seg(t, s.t1 - 1.8, s.t1)
+        } else {
+            0.0
+        }
+    }
+
+    /// The open edges beside square `q`: left, right, back (never open: the wall stands there), front.
+    fn open_sides(&self, q: Sq) -> [bool; 4] {
+        let last = self.geo.n as i8 - 1;
+        [q.c == 0, q.c == last, false, q.r == last]
+    }
+
+    /// The edge squares with a fighter on them pulse red, their open side most: one more push will do.
+    fn edges(&self, sheet: &mut Sheet, t: f64, fighters: &Fighters) {
+        let mut f = 0;
+        while let Some(pose) = fighters.pose_if(f, t) {
+            f += 1;
+            let Some(p) = pose else { continue };
+            let q = Sq::new(p.c.round() as i8, p.r.round() as i8);
+            let sides = self.open_sides(q);
+            let away = dmath::hypot(p.c - f64::from(q.c), p.r - f64::from(q.r));
+            if !sides.contains(&true) || p.fall.is_some() || p.lift.abs() > 1.0 || away > 0.35 {
+                continue;
+            }
+            let k = (0.38 + 0.62 * pulse(t, 2.0)) * (1.0 - away / 0.35);
+            danger(sheet, q, sides, k * self.kept(t));
+            // the hazard stripes and the rim beside it light up
+            let (x, y, w, h) = self.geo.sq_rect(f64::from(q.c), f64::from(q.r), 0.0);
+            let deep = RIM + 9.0;
+            let mut pen = sheet.light();
+            for (on, r) in sides.into_iter().zip([
+                (x, y, deep, h),
+                (x + w - deep, y, deep, h),
+                (x, y, 0.0, 0.0),
+                (x, y + h - deep, w, deep),
+            ]) {
+                if on {
+                    pen.rect(r.0, r.1, r.2, r.3, RED, 0.85 * k);
+                }
             }
         }
     }
 
-    /// The sticky charges on the fighters at `t`, on the floor by them: a charge in its owner's `rings` colour on
-    /// the side it was struck from, with an arrow the way it will send them.
-    pub fn draw_stickies(&self, pen: &mut Pen, t: f64, fighters: &Fighters, rings: &[V3]) {
-        let k = self.geo.k();
+    /// The scrape a push leaves along `path`, slid `far` of the way: rubbed boards with scratches in them.
+    fn scrape(&self, sheet: &mut Sheet, path: &[Sq], far: f64, a: f64, seed: u64) {
+        let (Some(&p), Some(&q)) = (path.first(), path.last()) else {
+            return;
+        };
+        let (p, q) = (self.mid(p), self.mid(q));
+        let q = along(p, q, far);
+        let l = dmath::hypot(q.0 - p.0, q.1 - p.1);
+        if l < 4.0 {
+            return;
+        }
+        let d = ((q.0 - p.0) / l, (q.1 - p.1) / l);
+        let at = |u: f64, v: f64| (p.0 + d.0 * u - d.1 * v, p.1 + d.1 * u + d.0 * v);
+        let mut pen = sheet.paint();
+        for (w, k) in [(30.0, 0.12), (19.0, 0.16)] {
+            pen.poly(
+                &[
+                    at(6.0, -w * 0.5),
+                    at(l, -w),
+                    at(l + 8.0, 0.0),
+                    at(l, w),
+                    at(6.0, w * 0.5),
+                ],
+                [22.0, 17.0, 30.0],
+                k * a,
+            );
+        }
+        for i in 0..7u64 {
+            let v = (i as f64 - 3.0) * 6.6 + 4.0 * (rnd(seed, i) - 0.5);
+            let (u0, u1) = (l * 0.42 * rnd(seed, 20 + i), l * (0.62 + 0.36 * rnd(seed, 40 + i)));
+            pen.line(at(u0 + 1.0, v + 1.8), at(u1 + 1.0, v + 1.8), 2.2, INK, 0.45 * a);
+            pen.line(at(u0, v), at(u1, v), 1.0 + 1.4 * rnd(seed, 60 + i), SCRATCH, 0.34 * a);
+        }
+    }
+
+    /// Where someone went over the edge from square `sq` the way `d`: the boards scraped pale in a fan of scratches, dust
+    /// rubbed into them, the edge splintered and the rim's strip chipped, in `ring`'s light.
+    fn scuff(&self, sheet: &mut Sheet, sq: Sq, d: Dir, ring: V3, a: f64) {
+        let (x, y) = self.mid(sq);
+        let l = dmath::hypot(f64::from(d.dc), f64::from(d.dr)).max(1.0);
+        let (dx, dy) = (f64::from(d.dc) / l, f64::from(d.dr) / l);
+        // out to the edge of its square the way it went
+        let reach = Geo::SQ / 2.0 * l;
+        let at = |u: f64, v: f64| (x + dx * u - dy * v, y + dy * u + dx * v);
+        let seed = sq.c as u64 * 17 + sq.r as u64;
+        let mut pen = sheet.paint();
+        for (w, k) in [(40.0, 0.20), (28.0, 0.22), (17.0, 0.22)] {
+            pen.poly(
+                &[
+                    at(-34.0, -w * 0.3),
+                    at(reach * 0.4, -w * 0.72),
+                    at(reach, -w),
+                    at(reach, w),
+                    at(reach * 0.4, w * 0.72),
+                    at(-34.0, w * 0.3),
+                ],
+                [24.0, 18.0, 30.0],
+                k * a,
+            );
+        }
+        for i in 0..11u64 {
+            let v = (i as f64 - 5.0) / 5.0;
+            let (n0, n1) = (rnd(seed, i), rnd(seed, 30 + i));
+            let (p, q) = (
+                at(-30.0 + 46.0 * n0, v * 13.0),
+                at(reach - 9.0 * n1, v * 31.0 + 5.0 * (n0 - 0.5)),
+            );
+            pen.line((p.0 + 1.0, p.1 + 2.2), (q.0 + 1.0, q.1 + 2.2), 2.4, INK, 0.5 * a);
+            pen.line(p, q, 1.3 + 1.7 * n1, SCRATCH, 0.46 * a);
+        }
+        // the splintered lip and the nick in the rim
+        let nick: Vec<(f64, f64)> = (0..9)
+            .map(|i| {
+                let v = (f64::from(i) / 8.0 - 0.5) * 46.0;
+                at(
+                    reach
+                        - if i % 2 == 0 {
+                            3.0
+                        } else {
+                            9.0 + 7.0 * rnd(seed, 50 + i as u64)
+                        },
+                    v,
+                )
+            })
+            .chain([at(reach + 2.0, 23.0), at(reach + 2.0, -23.0)])
+            .collect();
+        // (it takes the strip's light with it)
+        sheet.own().poly(&nick, [10.0, 8.0, 14.0], a);
+        let mut pen = sheet.paint();
+        for q in nick.windows(2).take(8) {
+            pen.line(q[0], q[1], 1.8, SCRATCH, 0.6 * a);
+        }
+        let mut light = sheet.light();
+        for i in 0..6u64 {
+            let p = at(reach - 20.0 * rnd(seed, 70 + i) - 4.0, (rnd(seed, 80 + i) - 0.5) * 60.0);
+            light.disc(p, 2.0 + 1.4 * rnd(seed, 90 + i), ring, 0.55 * a);
+        }
+    }
+
+    /// What of the marks stands off the boards at `t`: the dust shaken out of a square about to give way, the splinters
+    /// as it goes, the walls' dust and chips, the ice round a rooted fighter's foot, FOG BANK's fog and the chipped rim.
+    pub fn draw_air(&self, fx: &mut Fx, t: f64, fighters: &Fighters) {
+        let kept = self.kept(t);
+        if kept <= 0.0 {
+            return;
+        }
+        for s in self.cracks.iter().filter(|s| t >= s.t0 && t < s.t1) {
+            let at = self.mid(s.sq);
+            let seed = s.sq.c as u64 * 11 + s.sq.r as u64;
+            fx.chips(up(at, 4.0), None, t - s.t0, 0.5, 6, 150.0, BOARD_CHIP, seed);
+            let late = self.giving_way(s, t);
+            // little puffs jump out of the cracks, faster and faster
+            for i in 0..5u64 {
+                let u = ((t - s.t0) * (1.4 + 1.2 * late) + rnd(seed, i)).fract();
+                if late * 5.0 > i as f64 + 0.4 {
+                    let p = polar(at, i as f64 * 2.4 + rnd(seed, 9 + i), 14.0 + 24.0 * rnd(seed, 20 + i));
+                    fx.puff(up(p, 6.0 + 22.0 * u), 11.0, DUST, u, seed + i);
+                }
+            }
+        }
+        for s in self.holes.iter().filter(|s| t >= s.t0 && t < s.t0 + 0.9) {
+            let (at, age, seed) = (self.mid(s.sq), t - s.t0, s.sq.c as u64 * 13 + s.sq.r as u64);
+            fx.chips(up(at, 10.0), None, age, 0.9, 16, 280.0, BOARD_CHIP, seed);
+            fx.dust(at, 66.0, seg(age, 0.0, 0.7), seed);
+            for i in 0..3u64 {
+                fx.puff(
+                    up(polar(at, i as f64 * 2.1, 18.0), 14.0 + 60.0 * age),
+                    34.0,
+                    DUST,
+                    seg(age, 0.0, 0.7),
+                    seed + i,
+                );
+            }
+        }
+        for &(s, kind) in self.walls.iter().filter(|(s, _)| t >= s.t0 - RISE && t < s.t1 + 0.4) {
+            let (at, seed) = (self.wall_at(s.sq), s.sq.c as u64 * 19 + s.sq.r as u64);
+            let (rise, sink) = (t - s.t0 + RISE, t - s.t1);
+            if kind == WallKind::Fog {
+                let a = seg(rise, 0.0, 0.3) * (1.0 - seg(sink, 0.0, 0.4)) * kept;
+                fog(fx, self.mid(s.sq), a, t, seed);
+                continue;
+            }
+            for (k, age) in [rise, sink].into_iter().enumerate() {
+                let u = seg(age, 0.0, 0.55);
+                if u > 0.0 && u < 1.0 {
+                    for i in 0..6u64 {
+                        let side = if i % 2 == 0 { 20.0 } else { -16.0 };
+                        let p = (at.0 - 42.0 + 17.0 * i as f64, at.1 + side * (1.0 + 0.5 * u));
+                        fx.puff(up(p, 6.0 + 8.0 * u), 19.0, DUST, u, seed + i + 40 * k as u64);
+                    }
+                }
+            }
+            fx.chips(
+                up((at.0, at.1 + 18.0), 6.0),
+                Some(dmath::PI / 2.0),
+                rise - 0.04,
+                0.5,
+                6,
+                170.0,
+                BOARD_CHIP,
+                seed,
+            );
+        }
+        for &(sq, kind, d, t0) in &self.knocks {
+            let age = t - t0;
+            let d = d.map_or(dmath::PI / 2.0, |d| dmath::atan2(f64::from(d.dr), f64::from(d.dc)));
+            let at = up(polar(self.wall_at(sq), d, -18.0), 30.0);
+            let [body, edge] = palette(kind);
+            fx.star(behind(at, -6.0), 34.0, edge, age, 7);
+            fx.chips(at, Some(d + dmath::PI), age, 0.7, 7, 220.0, body, 3 + sq.c as u64);
+            fx.chips(at, Some(d + dmath::PI), age, 0.7, 4, 250.0, edge, 9 + sq.r as u64);
+            fx.flash(at, edge, 1.2, 60.0, age);
+        }
+        if t >= self.last {
+            return;
+        }
+        for &(f, t0, t1) in self.roots.iter().filter(|b| t >= b.1 && t < b.2 + 0.3) {
+            let Some((at, r)) = fighters.ball(f, t) else {
+                continue;
+            };
+            let k = ease_out(seg(t, t0, t0 + 0.14)) * (1.0 - seg(t, t1, t1 + 0.3));
+            for i in 0..11u64 {
+                let an = (i as f64 + 0.5 * rnd(f as u64, i)) * dmath::TAU / 11.0;
+                let h = (24.0 + 26.0 * rnd(f as u64, 20 + i)) * k;
+                let p = polar(at, an, r * 1.28);
+                let lean = 0.35 * dmath::cos(an);
+                let mut shard = super::fx::Tool::new(super::fx::Place::facing(up(p, 0.0), lean));
+                shard
+                    .slab(
+                        &[(-7.0, 0.0), (-4.0, h * 0.72), (1.0, h), (6.0, h * 0.6), (8.0, 0.0)],
+                        hex(0x9fd8f6),
+                    )
+                    .slab(
+                        &[(-3.0, 0.0), (-2.0, h * 0.6), (1.0, h * 0.86), (1.0, 0.0)],
+                        hex(0xeafaff),
+                    );
+                fx.tool(shard);
+            }
+        }
+        for &(sq, d, t0, _) in self
+            .skids
+            .iter()
+            .filter(|s| t >= s.2 && s.1.dr > 0 && s.0.r == self.geo.n as i8 - 1)
+        {
+            // the front strip chipped where it went over it
+            let at = (self.mid(sq).0 + f64::from(d.dc) * 40.0, self.geo.front() + 5.0);
+            let mut chip = super::fx::Tool::new(super::fx::Place::facing(up(at, -4.0), 0.0));
+            chip.slab(
+                &[
+                    (-19.0, 5.0),
+                    (-13.0, -5.0),
+                    (-6.0, 1.0),
+                    (0.0, -8.0),
+                    (7.0, 0.0),
+                    (14.0, -6.0),
+                    (20.0, 5.0),
+                ],
+                [26.0, 22.0, 36.0],
+            );
+            if kept > 0.5 {
+                fx.tool(chip);
+            }
+            let age = t - t0;
+            fx.embers(
+                up(at, 4.0),
+                dmath::PI / 2.0,
+                age,
+                0.5,
+                10,
+                230.0,
+                super::festival::LINE,
+                sq.c as u64,
+            );
+        }
+    }
+
+    /// The sticky charges on the fighters at `t`: each a small charge in its owner's `rings` colour on the boards by its
+    /// fighter's foot, blinking, with an arrow the way it will send it. It lies on the near side, beside the fighter, where
+    /// no ball stands in front of it.
+    pub fn draw_stickies(&self, fx: &mut Fx, t: f64, fighters: &Fighters, rings: &[V3]) {
         // on the fighters while they stand on the stage, until the line-up card takes them back
         for s in self.stickies.iter().filter(|s| t >= s.t0 && t < s.t1 && t < self.last) {
             let Some(((x, y), r)) = fighters.ball(s.on, t) else {
                 continue;
             };
-            let (dx, dy) = (f64::from(s.dir.dc), f64::from(s.dir.dr));
-            let n = (dx * dx + dy * dy).sqrt().max(1.0);
-            let (dx, dy) = (dx / n, dy / n);
             let c = rings.get(s.owner).copied().unwrap_or([200.0; 3]);
-            let pulse = 0.85 + 0.15 * dmath::sin(t * 12.0);
-            let at = (x - dx * r * 1.45, y - dy * r * 1.45);
-            pen.disc(at, 6.0 * k * pulse + 1.2, INK, 1.0);
-            pen.disc(at, 6.0 * k * pulse, c, 1.0);
-            pen.disc((at.0 - 1.5 * k, at.1 - 1.5 * k), 1.8 * k, WHITE, 0.8);
-            let tip = (x + dx * (r * 1.4 + 12.0 * k), y + dy * (r * 1.4 + 12.0 * k));
-            let tail = (x + dx * (r * 1.4 + 3.0 * k), y + dy * (r * 1.4 + 3.0 * k));
-            pen.line(tail, tip, 3.0 * k, c, 0.8 * pulse);
-            let (lx, ly) = (-dy, dx);
-            pen.poly(
-                &[
-                    (tip.0 + dx * 5.0 * k, tip.1 + dy * 5.0 * k),
-                    (tip.0 + lx * 4.0 * k, tip.1 + ly * 4.0 * k),
-                    (tip.0 - lx * 4.0 * k, tip.1 - ly * 4.0 * k),
-                ],
-                c,
-                0.8 * pulse,
-            );
+            let way = dmath::atan2(f64::from(s.dir.dr), f64::from(s.dir.dc));
+            // the side it was struck from, brought round to the near side
+            let side = if s.dir.dc > 0 { -1.0 } else { 1.0 };
+            let at = (x + side * r * (RING.1 + 0.24), y + r * 0.52);
+            let blink = pulse(t, 2.6);
+            let mut tool = super::fx::Tool::new(super::fx::Place::level(up(at, 6.0), way));
+            tool.rod((8.0, 0.0), (25.0, 0.0), 3.6, mix(c, WHITE, 0.3))
+                .slab(&[(22.0, 11.0), (38.0, 0.0), (22.0, -11.0)], mix(c, WHITE, 0.3))
+                .oval((0.0, 0.0), 15.0, 15.0, mix(c, INK, 0.35));
+            fx.tool(tool);
+            let mut cap = super::fx::Tool::new(super::fx::Place::facing((at.0, at.1 + 1.0, 12.0), 0.0));
+            cap.dot((0.0, 0.0), 8.5 + 1.5 * blink, mix(c, WHITE, 0.75 * blink));
+            fx.tool(cap);
+            // (small, so the ring it is stuck beside keeps its own side's colour)
+            fx.glow(up(at, 12.0), 21.0, c, 0.3 + 0.5 * blink);
+            fx.pool(at, 26.0, c, 0.5 + 0.6 * blink);
         }
     }
 
     /// The LED wall flashing where a fighter was pushed into it (JB1), at `t`: on the wall's own page, `size`
-    /// wide and high.
+    /// wide and high: the cells round the blow burst white and a ripple runs out over the others.
     pub fn draw_bumps(&self, pen: &mut Pen, size: (f64, f64), t: f64) {
         for &(c, t0) in &self.bumps {
-            let f = flash(t, t0, 0.45);
+            let f = flash(t, t0, 0.7);
             if f <= 0.0 {
                 continue;
             }
             let x = self.geo.tc(c, 0.0).0;
-            let w = Geo::SQ * 1.6;
-            pen.rect(x - w / 2.0, 0.0, w, size.1, WHITE, 0.55 * f);
-            pen.rect(0.0, 0.0, size.0, size.1, WHITE, 0.12 * f);
+            let at = (x, size.1 - MID * 1.1);
+            let age = t - t0;
+            let hot = flash(t, t0, 0.28);
+            for i in 0..3 {
+                let r = 20.0 + 620.0 * (age - 0.07 * f64::from(i));
+                if age > 0.07 * f64::from(i) {
+                    let c = if i == 0 {
+                        [190.0, 250.0, 255.0]
+                    } else {
+                        [58.0, 200.0, 240.0]
+                    };
+                    pen.ring(
+                        at,
+                        r,
+                        26.0 - 6.0 * f64::from(i),
+                        c,
+                        0.8 * f * (1.0 - 0.25 * f64::from(i)),
+                    );
+                }
+            }
+            // broken cells round the blow, flickering out
+            for i in 0..26u64 {
+                let r = |k: u64| rnd(c as u64 * 7 + 1, k * 40 + i);
+                let p = polar(at, r(0) * dmath::TAU, 16.0 + 74.0 * r(1));
+                if r(2) < f && rnd((t * 30.0) as u64, i) < 0.8 {
+                    pen.rect(p.0 - 5.0, p.1 - 5.0, 10.0, 10.0, WHITE, 0.9 * f);
+                }
+            }
+            if hot > 0.0 {
+                pen.disc(at, 52.0 + 40.0 * (1.0 - hot), [170.0, 240.0, 255.0], 0.75 * hot);
+                pen.disc(at, 34.0 * (0.4 + 0.6 * hot), WHITE, hot);
+            }
         }
     }
 
@@ -627,65 +881,438 @@ fn special_spot(turn: &Turn) -> Option<Sq> {
         .or_else(|| turn.steps.last().map(|s| s.1))
 }
 
-/// How high a wall between squares stands, floor units.
-const WALL_H: f64 = 35.0;
+/// The red of an edge that is about to cost someone the fight.
+const RED: V3 = hex(0xff3a2c);
+/// Bare wood where the boards are scratched open.
+const SCRATCH: V3 = [196.0, 180.0, 206.0];
+/// A splinter of the boards.
+const BOARD_CHIP: V3 = [132.0, 116.0, 156.0];
 
-/// A wall of `kind` on the square whose middle is `(x, y)`, `h` high: the Piano's keys, the Harp's strings in their
-/// frame, the Bass Sax's pads, or a bank of fog.
+/// A slow pulse, `n` times a second, 0 to 1.
+fn pulse(t: f64, n: f64) -> f64 {
+    0.5 + 0.5 * dmath::sin(t * n * dmath::TAU)
+}
+
+/// Square `q` in danger, `k` strong: red light creeping in from its sides (left, right, back, front).
+fn danger(sheet: &mut Sheet, q: Sq, sides: [bool; 4], k: f64) {
+    let (x, y) = (f64::from(q.c) * Geo::SQ, f64::from(q.r) * Geo::SQ);
+    let s = Geo::SQ;
+    let mut pen = sheet.light();
+    pen.rrect(x + 3.0, y + 3.0, s - 6.0, s - 6.0, 4.0, RED, 0.13 * k);
+    for (deep, a) in [(46.0, 0.08), (32.0, 0.10), (20.0, 0.13), (10.0, 0.18), (4.0, 0.30)] {
+        for (on, r) in sides.into_iter().zip([
+            (x, y, deep, s),
+            (x + s - deep, y, deep, s),
+            (x, y, s, deep),
+            (x, y + s - deep, s, deep),
+        ]) {
+            if on {
+                pen.rect(r.0, r.1, r.2, r.3, RED, a * k);
+            }
+        }
+    }
+}
+
+/// What a special leaves where it struck: the boards burnt dark in a ragged patch, flecks of the fighter's colour still
+/// glowing in it.
+fn burnt(sheet: &mut Sheet, at: (f64, f64), col: V3, a: f64, seed: u64) {
+    let patch = |r: f64, k: u64| -> Vec<(f64, f64)> {
+        (0..28u64)
+            .map(|i| {
+                let long = if i % 2 == 0 {
+                    0.74 + 0.26 * rnd(seed + k, i)
+                } else {
+                    0.50 + 0.2 * rnd(seed + k, i)
+                };
+                polar(at, i as f64 * dmath::TAU / 28.0, r * long)
+            })
+            .collect()
+    };
+    let mut pen = sheet.paint();
+    for (r, k) in [(112.0, 0.16), (86.0, 0.2), (56.0, 0.24)] {
+        pen.poly(&patch(r, 0), [17.0, 12.0, 22.0], k * a);
+    }
+    pen.poly(&patch(44.0, 5), mix(col, INK, 0.45), 0.34 * a);
+    for i in 0..22u64 {
+        let (an, r) = (i as f64 * 2.4, 14.0 + 88.0 * rnd(seed, 40 + i));
+        let p = polar(at, an, r);
+        let size = 1.6 + 2.4 * rnd(seed, 70 + i);
+        sheet.paint().disc(p, size + 1.6, INK, 0.5 * a);
+        sheet.paint().disc(p, size, mix(col, WHITE, 0.3), 0.9 * a);
+        sheet.light().disc(p, size, col, 0.4 * a);
+    }
+}
+
+/// A wet square: the boards darkened under a skin of water with the lamps in it, a bright rim where it ends (not toward
+/// the wet squares beside it: left, right, back, front) and ripples running over it.
+fn puddle(sheet: &mut Sheet, q: Sq, beside: [bool; 4], a: f64, t: f64) {
+    let (x, y) = (f64::from(q.c) * Geo::SQ, f64::from(q.r) * Geo::SQ);
+    let s = Geo::SQ;
+    let seed = q.c as u64 * 23 + q.r as u64;
+    // its outline: straight where it runs on, wavy where it ends
+    let edge = |ins: f64| -> Vec<(f64, f64)> {
+        let mut pts = Vec::new();
+        for (side, wet) in [(2, beside[2]), (1, beside[1]), (3, beside[3]), (0, beside[0])] {
+            for i in 0..8 {
+                let u = f64::from(i) / 8.0;
+                let wave = 4.0
+                    + ins
+                    + 3.4 * dmath::sin(u * 9.0 + seed as f64 + f64::from(side))
+                    + 3.0 * dmath::sin(u * dmath::PI);
+                let deep = if wet { -0.5 } else { wave };
+                let long = |v: f64, lo: bool, hi: bool| {
+                    v.clamp(if lo { 0.0 } else { 5.0 + ins }, if hi { s } else { s - 5.0 - ins })
+                };
+                pts.push(match side {
+                    2 => (x + long(u * s, beside[0], beside[1]), y + deep),
+                    1 => (x + s - deep, y + long(u * s, beside[2], beside[3])),
+                    3 => (x + long((1.0 - u) * s, beside[0], beside[1]), y + s - deep),
+                    _ => (x + deep, y + long((1.0 - u) * s, beside[2], beside[3])),
+                });
+            }
+        }
+        pts
+    };
+    let whole = edge(0.0);
+    let mut pen = sheet.paint();
+    pen.poly(&whole, [16.0, 40.0, 84.0], 0.62 * a);
+    pen.poly(&edge(9.0), [22.0, 66.0, 122.0], 0.35 * a);
+    if a > 0.5 {
+        sheet.gloss(&whole, 0.95, 90.0);
+    }
+    // the rim
+    for (i, w) in whole.iter().zip(whole.iter().cycle().skip(1)).enumerate() {
+        let side = [2, 1, 3, 0][i / 8];
+        if !beside[side] {
+            let near = side == 3 || side == 1;
+            sheet.paint().line(
+                *w.0,
+                *w.1,
+                3.0,
+                if near {
+                    [150.0, 222.0, 255.0]
+                } else {
+                    [12.0, 24.0, 52.0]
+                },
+                0.75 * a,
+            );
+            if near {
+                sheet.light().line(*w.0, *w.1, 1.8, [90.0, 190.0, 255.0], 0.4 * a);
+            }
+        }
+    }
+    // the lamps' reflection: a broken streak down it, wobbling, and slow ripples
+    let mut light = sheet.light();
+    let mid = x + s * (0.30 + 0.4 * rnd(seed, 1));
+    for i in 0..9 {
+        let yy = y + 10.0 + 9.6 * f64::from(i);
+        let wob = 6.0 * dmath::sin(t * 3.4 + yy * 0.11);
+        let half = (13.0 - 1.1 * f64::from(i)) * (0.75 + 0.25 * dmath::sin(t * 5.0 + f64::from(i) * 1.9));
+        light.line(
+            (mid + wob - half, yy),
+            (mid + wob + half, yy),
+            3.2,
+            [150.0, 214.0, 255.0],
+            0.50 * a,
+        );
+    }
+    for i in 0..3 {
+        let u = (t * 0.35 + f64::from(i) / 3.0 + rnd(seed, 3)).fract();
+        let c = (
+            x + s * (0.28 + 0.46 * rnd(seed, 5 + i as u64)),
+            y + s * (0.3 + 0.4 * rnd(seed, 9 + i as u64)),
+        );
+        light.ring(c, 4.0 + 20.0 * u, 2.2, [110.0, 200.0, 255.0], 0.42 * (1.0 - u) * a);
+    }
+}
+
+/// Ice over the boards round `at`, `r` in radius: a cracked, frosted sheet with the lamps in it.
+fn ice(sheet: &mut Sheet, at: (f64, f64), r: f64, a: f64, seed: u64) {
+    let ragged = |k: f64| -> Vec<(f64, f64)> {
+        (0..16u64)
+            .map(|i| {
+                polar(
+                    at,
+                    i as f64 * dmath::TAU / 16.0,
+                    r * k
+                        * if i % 2 == 0 {
+                            0.9 + 0.2 * rnd(seed, i)
+                        } else {
+                            0.72 + 0.12 * rnd(seed, i)
+                        },
+                )
+            })
+            .collect()
+    };
+    let whole = ragged(1.0);
+    let mut pen = sheet.paint();
+    pen.poly(&ragged(1.05), [20.0, 44.0, 78.0], 0.8 * a);
+    pen.poly(&whole, [120.0, 176.0, 214.0], 0.9 * a);
+    pen.poly(&ragged(0.72), [176.0, 222.0, 244.0], 0.6 * a);
+    for (i, p) in whole.iter().enumerate().step_by(2) {
+        pen.line(polar(at, i as f64, r * 0.3), *p, 1.8, WHITE, 0.6 * a);
+    }
+    if a > 0.5 {
+        sheet.gloss(&whole, 0.9, 60.0);
+    }
+    sheet.light().poly(&whole, [90.0, 170.0, 220.0], 0.22 * a);
+}
+
+/// A square marked for a drop: four chevrons closing on a cross, in the light of `col`.
+fn aim(sheet: &mut Sheet, at: (f64, f64), col: V3, a: f64, t: f64) {
+    let beat = pulse(t, 2.0);
+    let r = 40.0 - 6.0 * beat;
+    sheet.paint().ring(at, r, 8.0, INK, 0.8 * a);
+    sheet.light().ring(at, r, 4.5, col, 0.95 * a);
+    sheet.light().disc(at, r, col, (0.12 + 0.12 * beat) * a);
+    for i in 0..4 {
+        let an = f64::from(i) * dmath::TAU / 4.0;
+        let (p, q) = (polar(at, an, r + 8.0), polar(at, an, r - 18.0));
+        sheet.paint().line(p, q, 8.0, INK, 0.8 * a);
+        sheet.light().line(p, q, 4.5, mix(col, WHITE, 0.4), a);
+    }
+}
+
+/// A cracked square: cracks branching out from where it was struck, `grow` of the way, each a dark split with its lit
+/// edge beside it, wider and deeper as `late` goes to 1; `shake` moves them.
+fn crack(sheet: &mut Sheet, q: Sq, grow: f64, late: f64, shake: f64, a: f64) {
+    /// One straight piece of a crack: from, to, how wide.
+    type Piece = ((f64, f64), (f64, f64), f64);
+    let seed = (i64::from(q.c) * 7 + i64::from(q.r)).unsigned_abs() + 3;
+    let c = (
+        (f64::from(q.c) + 0.5) * Geo::SQ + shake,
+        (f64::from(q.r) + 0.5) * Geo::SQ,
+    );
+    let mut lines: Vec<Piece> = Vec::new();
+    for i in 0..7u64 {
+        let way = (i as f64 + 0.55 * rnd(seed, i)) * dmath::TAU / 7.0;
+        let long = (34.0 + 17.0 * rnd(seed, 10 + i)) * grow;
+        let mut p = polar(c, way, 3.0);
+        for j in 0..4u64 {
+            let bend = way + 1.1 * (rnd(seed + i, 20 + j) - 0.5);
+            let next = polar(p, bend, long / 4.0);
+            lines.push((p, next, 4.6 - 0.95 * j as f64));
+            if j == 1 || (j == 2 && i % 2 == 0) {
+                let side = if rnd(seed + i, 30 + j) < 0.5 { 0.8 } else { -0.8 };
+                lines.push((next, polar(next, bend + side, long * 0.27), 2.4));
+            }
+            p = next;
+        }
+    }
+    let k = 0.8 + 0.9 * late;
+    let mut pen = sheet.paint();
+    pen.disc(c, 20.0 * grow, [22.0, 16.0, 28.0], 0.35 * a);
+    for &(p, q, w) in &lines {
+        pen.line(
+            (p.0 + 1.2, p.1 + 1.0 + w * k * 0.62),
+            (q.0 + 1.2, q.1 + 1.0 + w * k * 0.62),
+            2.2,
+            SCRATCH,
+            0.85 * a,
+        );
+    }
+    for &(p, q, w) in &lines {
+        pen.line(p, q, (w * k).max(2.2), [8.0, 5.0, 12.0], a);
+    }
+    let mut pit: Vec<(f64, f64)> = Vec::new();
+    for i in 0..9u64 {
+        pit.push(polar(
+            c,
+            i as f64 * dmath::TAU / 9.0,
+            (5.0 + 7.0 * late) * (0.6 + 0.6 * rnd(seed, 40 + i)) * grow,
+        ));
+    }
+    pen.poly(&pit, [8.0, 5.0, 12.0], a);
+}
+
+/// A square fallen in, `u` of the way open: the broken edge of the boards catching the light, the stage's thickness
+/// under its back edge (unless the square behind it is open too, `deeper`), and down in the dark a truss glinting in
+/// the glow of the rim's light.
+fn hole(sheet: &mut Sheet, q: Sq, u: f64, deeper: bool, a: f64) {
+    let (x, y) = (f64::from(q.c) * Geo::SQ, f64::from(q.r) * Geo::SQ);
+    let mid = (x + Geo::SQ / 2.0, y + Geo::SQ / 2.0);
+    let seed = q.c as u64 * 29 + q.r as u64 * 3 + 1;
+    // the broken mouth, corner by corner, bitten a little into each side
+    let mouth = |ins: f64| -> Vec<(f64, f64)> {
+        let mut pts = Vec::new();
+        for side in 0..4u64 {
+            for i in 0..9u64 {
+                let v = i as f64 / 9.0;
+                let bite = if i == 0 { 2.0 } else { 1.0 + 7.0 * rnd(seed + side, i) } + ins;
+                let bite = if side == 0 && deeper { -1.0 } else { bite };
+                let long = 2.0 + 96.0 * v;
+                let p = match side {
+                    0 => (long, bite),
+                    1 => (100.0 - bite, long),
+                    2 => (100.0 - long, 100.0 - bite),
+                    _ => (bite, 100.0 - long),
+                };
+                pts.push((mid.0 + (x + p.0 - mid.0) * u, mid.1 + (y + p.1 - mid.1) * u));
+            }
+        }
+        pts
+    };
+    let outer = mouth(-2.5);
+    // the splintered edge round it, then the dark
+    sheet.own().poly(&outer, [0.0; 3], a);
+    let mut pen = sheet.paint();
+    pen.poly(&outer, [152.0, 134.0, 164.0], 0.95 * a);
+    pen.poly(&mouth(1.0), [6.0, 4.0, 11.0], a);
+    if a > 0.5 {
+        sheet.gloss(&outer, 0.0, 32.0);
+    }
+    if u < 0.95 {
+        return;
+    }
+    let mut pen = sheet.paint();
+    let (l, r) = (x + 8.0, x + 92.0);
+    if !deeper {
+        // the cut through the stage: boards, ply, a steel edge
+        let rows = [
+            (7.0, 5.0, [172.0, 150.0, 176.0]),
+            (12.0, 7.0, [98.0, 74.0, 104.0]),
+            (19.0, 3.0, [140.0, 112.0, 134.0]),
+            (22.0, 8.0, [66.0, 50.0, 78.0]),
+            (30.0, 3.0, [96.0, 100.0, 128.0]),
+            (33.0, 6.0, [24.0, 20.0, 34.0]),
+        ];
+        for (h, deep, c) in rows {
+            pen.rect(l, y + h, r - l, deep, c, a);
+        }
+        // the breaks between the boards
+        for i in 0..4u64 {
+            let bx = l + 84.0 * (i as f64 + 0.3 + 0.5 * rnd(seed, 60 + i)) / 4.0;
+            pen.line((bx, y + 7.0), (bx + 2.0, y + 30.0), 2.4, [20.0, 14.0, 26.0], 0.8 * a);
+        }
+    }
+    // the truss under the stage
+    let top = y + if deeper { 14.0 } else { 52.0 };
+    let foot = y + 80.0;
+    let steel = [58.0, 58.0, 84.0];
+    for i in 0..4 {
+        let (a0, a1) = (l + 21.0 * f64::from(i), l + 21.0 * f64::from(i + 1));
+        let (h0, h1) = if i % 2 == 0 { (top, foot) } else { (foot, top) };
+        pen.line((a0, h0), (a1, h1), 3.4, steel, 0.8 * a);
+    }
+    for h in [top, foot] {
+        pen.line((l, h), (r, h), 5.0, steel, a);
+        pen.line((l, h - 1.6), (r, h - 1.6), 1.8, [132.0, 138.0, 172.0], 0.9 * a);
+    }
+    let mut light = sheet.light();
+    let glow = super::festival::LINE;
+    for (h, k) in [(26.0, 0.05), (18.0, 0.06), (10.0, 0.08)] {
+        light.rect(l, y + 94.0 - h, r - l, h, glow, k * a);
+    }
+    for i in 0..3u64 {
+        light.disc(
+            (l + 84.0 * rnd(seed, 80 + i), if i % 2 == 0 { top } else { foot } - 1.5),
+            2.4,
+            mix(glow, WHITE, 0.5),
+            0.8 * a,
+        );
+    }
+}
+
+/// FOG BANK's fog standing on a square, `a` thick: soft banks rolling over each other.
+fn fog(fx: &mut Fx, at: (f64, f64), a: f64, t: f64, seed: u64) {
+    for i in 0..9u64 {
+        let r = |k: u64| rnd(seed, k * 10 + i);
+        let turn = t * (0.5 + 0.4 * r(0)) + 6.3 * r(1);
+        let p = (
+            at.0 - 40.0 + 80.0 * (i as f64 + 0.5) / 9.0 + 9.0 * dmath::sin(turn),
+            at.1 + 16.0 * (r(2) - 0.5) + 6.0 * dmath::sin(turn * 1.3),
+        );
+        let h = 14.0 + 40.0 * r(3) + 5.0 * dmath::sin(turn * 0.8);
+        // (a puff's cover falls with its age: a bank stands at the start of its life)
+        fx.puff(
+            up(p, h * a.max(0.2)),
+            (24.0 + 13.0 * r(4)) * (0.4 + 0.6 * a),
+            [186.0, 190.0, 220.0],
+            0.42 + 0.5 * (1.0 - a),
+            seed + i,
+        );
+    }
+}
+
+/// A wall's two colours, by what it is made of: its body and its lit edge.
+fn palette(kind: WallKind) -> [V3; 2] {
+    match kind {
+        WallKind::Pads => [[122.0, 90.0, 176.0], [164.0, 134.0, 226.0]],
+        WallKind::Strings => [[176.0, 104.0, 48.0], [240.0, 184.0, 84.0]],
+        WallKind::Keys => [[206.0, 200.0, 190.0], [250.0, 246.0, 226.0]],
+        WallKind::Fog => [[186.0, 190.0, 220.0], [230.0, 234.0, 250.0]],
+    }
+}
+
+/// How long a wall takes to rise out of the boards, seconds.
+const RISE: f64 = 0.15;
+
+/// How high a wall between squares stands, floor units.
+const WALL_H: f64 = 50.0;
+
+/// A wall of `kind` on the square whose middle is `(x, y)`, `h` high of [`WALL_H`]: the Piano's keys, the Harp's strings
+/// in their frame or the Bass Sax's pads, each on a dark foot with a lit top edge (FOG BANK's fog is no solid).
 fn wall((x, y): (f64, f64), kind: WallKind, h: f64) -> Vec<Solid> {
-    let half = 44.0;
+    let half = 45.0;
+    let [body, edge] = palette(kind);
     let block = |x0: f64, x1: f64, h0: f64, h1: f64, deep: f64, col: V3| {
+        // it rises whole out of the boards: what is still under them is cut
+        let down = WALL_H - h;
+        let (h0, h1) = ((h0 - down).max(0.0), (h1 - down).max(0.2));
         Solid::block(x + x0, y - deep, x + x1, y + deep, h0, h1, col)
+    };
+    let foot = block(-half - 2.0, half + 2.0, 0.0, 6.0, 20.0, [44.0, 36.0, 58.0]);
+    let lit = |x0: f64, x1: f64, h1: f64, deep: f64, k: f64| {
+        block(x0, x1, h1, h1 + 4.0, deep, edge).glowing(edge.map(|c| c * k))
     };
     match kind {
         WallKind::Keys => {
-            let mut all = vec![block(-half, half, 0.0, h, 13.0, [226.0, 220.0, 204.0])];
-            for k in 0..4 {
-                let at = -half + 12.0 + 20.0 * f64::from(k);
-                all.push(block(at, at + 11.0, h * 0.4, h + 1.0, 14.5, [30.0, 28.0, 36.0]));
+            let mut all = vec![foot];
+            for k in 0..5 {
+                let at = -half + 18.0 * f64::from(k);
+                all.push(block(at + 0.8, at + 17.2, 6.0, WALL_H - 4.0, 14.0, body));
+                all.push(lit(at + 0.8, at + 17.2, WALL_H - 4.0, 14.0, 0.30));
+            }
+            for k in [0, 1, 3] {
+                let at = -half + 12.5 + 18.0 * f64::from(k);
+                all.push(block(at, at + 11.0, 22.0, WALL_H + 5.0, 17.0, [34.0, 30.0, 46.0]));
             }
             all
         }
         WallKind::Strings => {
-            let (gold, wood) = ([222.0, 170.0, 70.0], [150.0, 78.0, 42.0]);
             let mut all = vec![
-                block(-half, -half + 9.0, 0.0, h, 5.0, wood),
-                block(half - 9.0, half, 0.0, h, 5.0, wood),
-                block(-half, half, h - 6.0, h, 6.0, gold),
+                foot,
+                block(-half, -half + 10.0, 6.0, WALL_H - 5.0, 8.0, body),
+                block(half - 10.0, half, 6.0, WALL_H - 5.0, 8.0, body),
+                block(-half - 2.0, half + 2.0, WALL_H - 8.0, WALL_H - 2.0, 7.0, body),
+                lit(-half - 2.0, half + 2.0, WALL_H - 2.0, 7.0, 0.30),
             ];
             for k in 0..6 {
                 let at = -half + 17.0 + 10.6 * f64::from(k);
-                all.push(block(at, at + 2.5, 0.0, h - 6.0, 1.2, [255.0, 240.0, 200.0]));
+                let c = [[255.0, 90.0, 80.0], [255.0, 246.0, 214.0], [255.0, 246.0, 214.0]][k as usize % 3];
+                all.push(block(at, at + 3.2, 6.0, WALL_H - 8.0, 1.6, c).glowing(c.map(|v| v * 0.3)));
             }
             all
         }
-        WallKind::Pads => vec![
-            block(-half, half, 0.0, h, 14.0, [112.0, 78.0, 160.0]),
-            block(-half, half, h * 0.42, h * 0.58, 15.0, [70.0, 46.0, 108.0]),
-        ],
-        WallKind::Fog => {
-            let mut fog = block(-half, half, 0.0, h, 24.0, [176.0, 180.0, 206.0]);
-            fog.soft = 26.0;
-            vec![fog.glowing([26.0, 26.0, 38.0])]
+        WallKind::Pads => {
+            let mut all = vec![foot];
+            for k in 0..3 {
+                let at = -half + 30.0 * f64::from(k);
+                all.push(block(at + 1.0, at + 29.0, 6.0, WALL_H - 4.0, 15.0, body));
+                all.push(block(
+                    at + 6.0,
+                    at + 24.0,
+                    14.0,
+                    WALL_H - 12.0,
+                    17.0,
+                    mix(body, edge, 0.35),
+                ));
+                all.push(lit(at + 1.0, at + 29.0, WALL_H - 4.0, 15.0, 0.34));
+            }
+            all
         }
+        WallKind::Fog => Vec::new(),
     }
-}
-
-/// The outline of the rectangle `(x, y, w, h)`, `w` wide.
-fn outline(pen: &mut Pen, (x, y, w, h): (f64, f64, f64, f64), sw: f64, col: V3, a: f64) {
-    for (p, q) in [
-        ((x, y), (x + w, y)),
-        ((x + w, y), (x + w, y + h)),
-        ((x + w, y + h), (x, y + h)),
-        ((x, y + h), (x, y)),
-    ] {
-        pen.line(p, q, sw, col, a);
-    }
-}
-
-/// Chips flying from the picture point `c` (the pen's own picture, not the world), `age` after they were struck.
-fn pen_chips(pen: &mut Pen, c: (f64, f64), age: f64, n: u64, reach: f64, seed: u64) {
-    pen.raw(|s| px::chips(s, c, age, 0.5, n, reach, seed, hex(0x8a7a6a)));
 }
 
 fn ease_out(u: f64) -> f64 {
@@ -700,9 +1327,8 @@ fn ease_in(u: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{cracking, flat_page, hand_made, hand_turn};
+    use super::super::tests::{cracking, flat_sheet, hand_made, hand_turn, lit};
     use super::*;
-    use crate::img::{Img, Rgb8};
     use bf_stagedive::world::Moved;
 
     #[test]
@@ -730,12 +1356,15 @@ mod tests {
             .filter(|&t| t < marks.last)
             .collect();
         let colours = vec![[200.0; 3]; m.fighters.len()];
+        let boards = Sheet::boards(&geo);
         for &(t0, sq) in &falls {
             for &t in ends.iter().filter(|&&t| t > t0 + 0.2) {
-                let mut img: Rgb8 = Img::new(360, 640, 3);
-                marks.draw(&mut Pen::new(&mut img, flat_page()), t, &fighters, &colours, &colours);
-                let (x, y) = flat_page().at(geo.tc(f64::from(sq.c), f64::from(sq.r)));
-                assert_eq!(img.px(x as usize, y as usize), &[5, 3, 10], "hole {sq:?} at {t:.2}");
+                let mut sheet = boards.clone();
+                marks.draw(&mut sheet, t, &fighters, &colours, &colours);
+                // (above the truss that glints down in it)
+                let (x, y) = geo.tc(f64::from(sq.c), f64::from(sq.r));
+                let seen = sheet.shown(x as usize, y as usize - 5);
+                assert!(seen.iter().all(|&v| v < 16), "hole {sq:?} at {t:.2}: {seen:?}");
             }
         }
     }
@@ -758,15 +1387,20 @@ mod tests {
         assert!(marks.mark_strength(last - 1, end) > first, "an older mark is fainter");
     }
 
-    /// What `draw` lights at `t` on a black frame of the whole stage: the pixels lit.
-    fn lit(m: &Match, draw: impl Fn(&FloorMarks, &mut Pen, &Fighters, &[V3])) -> usize {
+    /// How much `draw` shows on a black stage: the pixels of its top, and what stands off it.
+    fn shown(m: &Match, draw: impl Fn(&FloorMarks, &mut Sheet, &Fighters, &[V3]) -> usize) -> usize {
         let geo = Geo::new(m.stage);
         let (marks, fs) = (FloorMarks::new(m, &geo), Fighters::new(m, &geo));
-        let mut img: Rgb8 = Img::new(360, 640, 3);
-        let cols: Vec<V3> = (0..m.fighters.len()).map(|_| [200.0; 3]).collect();
-        let mut pen = Pen::new(&mut img, flat_page());
-        draw(&marks, &mut pen, &fs, &cols);
-        img.data.chunks(3).filter(|p| p.iter().any(|&v| v > 0)).count()
+        let mut sheet = Sheet::black(&geo);
+        let off = draw(&marks, &mut sheet, &fs, &vec![[200.0; 3]; m.fighters.len()]);
+        lit(&flat_sheet(&sheet, &geo)) + off
+    }
+
+    /// How many shapes `draw` files in the air.
+    fn filed(m: &Match, sheet: &mut Sheet, draw: impl Fn(&mut Fx)) -> usize {
+        let mut fx = Fx::new(sheet, &Geo::new(m.stage), Vec::new());
+        draw(&mut fx);
+        fx.out.air.len()
     }
 
     /// Rooted ice (no fixture roots anyone): it holds its fighter from the freeze to the end of its side's next turn.
@@ -783,8 +1417,13 @@ mod tests {
         );
         let marks = FloorMarks::new(&m, &Geo::new(m.stage));
         assert_eq!(marks.roots, vec![(1, m.turns[0].t_one, m.turns[1].t_end)]);
-        let at = |t: f64| lit(&m, |marks, pen, fs, cols| marks.draw(pen, t, fs, cols, cols));
-        assert!(at(m.turns[1].t_one) > 50, "the ice shows while it holds");
+        // (its shards, not the edge squares' pulse under the others)
+        let at = |t: f64| {
+            shown(&m, |marks, sheet, fs, _| {
+                filed(&m, sheet, |fx| marks.draw_air(fx, t, fs))
+            })
+        };
+        assert!(at(m.turns[1].t_one) > 5, "the ice shows while it holds");
         assert_eq!(at(m.turns[1].t_end + 0.5), 0, "and is gone after its side's turn");
     }
 
@@ -814,7 +1453,11 @@ mod tests {
             vec![(1, 0, out)]
         );
         assert_eq!(stuck(&squads)[0].t1, f64::INFINITY, "outside a Free For All it stays");
-        let at = |m: &Match, t: f64| lit(m, |marks, pen, fs, cols| marks.draw_stickies(pen, t, fs, cols));
+        let at = |m: &Match, t: f64| {
+            shown(m, |marks, sheet, fs, cols| {
+                filed(m, sheet, |fx| marks.draw_stickies(fx, t, fs, cols))
+            })
+        };
         assert!(at(&ffa, out - 0.5) > 20, "drawn while its owner is in");
         assert_eq!(at(&ffa, out + 0.5), 0, "not drawn once its owner is out");
         assert!(at(&squads, out + 0.5) > 20);
@@ -825,12 +1468,14 @@ mod tests {
     #[test]
     fn the_stage_is_clean_again_by_the_last_bar() {
         let lit = |marks: &FloorMarks, fighters: &Fighters, n: usize, t: f64| {
-            let mut img: Rgb8 = Img::new(360, 640, 3);
             let colours = vec![[200.0; 3]; n];
-            let mut pen = Pen::new(&mut img, flat_page());
-            marks.draw(&mut pen, t, fighters, &colours, &colours);
-            marks.draw_stickies(&mut pen, t, fighters, &colours);
-            img.data.chunks(3).filter(|p| p.iter().any(|&v| v > 0)).count() + marks.walls(t).len()
+            let mut sheet = Sheet::black(&marks.geo);
+            marks.draw(&mut sheet, t, fighters, &colours, &colours);
+            let mut fx = Fx::new(&mut sheet, &marks.geo, Vec::new());
+            marks.draw_air(&mut fx, t, fighters);
+            marks.draw_stickies(&mut fx, t, fighters, &colours);
+            let off = fx.out.air.len() + marks.walls(t).len();
+            super::super::tests::lit(&flat_sheet(&sheet, &marks.geo)) + off
         };
         let mut marked = 0;
         for (i, m) in super::super::tests::matches().iter().chain([cracking()]).enumerate() {

@@ -12,11 +12,13 @@ use bf_core::dmath;
 use bf_stagedive::kit::{Form, Own};
 use bf_stagedive::stage::Sq;
 
+use super::flat::{Flat, ring_reach};
 use super::fx::{Fx, WHITE, along, angle, bump, ei, eo, lerp, polar, seg};
 use super::geo::Geo;
 use super::pen::{INK, mix};
 use super::powers::{Fired, Play, Scene, Strike, centre_of, fan_main, links, main_dir};
-use super::shapes::{draw_strike, ellipse_ring};
+use super::rounds::ellipse_ring;
+use super::shapes::draw_strike;
 use crate::bold::px;
 use crate::camera::V3;
 
@@ -33,93 +35,94 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
     // out as it strikes
     let u = p.strikes.first().map_or(0.0, |s| seg(s.age(t, GATHER), -GATHER, 0.0));
     if u > 0.0 && u < 1.0 {
-        fx.glow(me, 16.0 + 26.0 * u, col, 0.8);
-        fx.ring(me, 34.0 * (1.0 - u) + 10.0, 2.0, WHITE, u);
+        let mut flat = fx.flat();
+        flat.glow(me, 16.0 + 26.0 * u, col, 0.8);
+        flat.ring(me, 34.0 * (1.0 - u) + ring_reach(), 2.0, WHITE, u);
     }
     // IDENTITY CRISIS: a mirror's shimmer on the mover before the special it copied
     if sp.copy
         && let Some(s) = p.strikes.first()
     {
-        mirror(fx, scene, s, scene.ring(p.who), s.age(t, 0.6));
+        mirror(&mut fx.flat(), scene, s, scene.ring(p.who), s.age(t, 0.6));
     }
     match sp.form {
         Form::TwoPushes | Form::ThreePushes | Form::ManyPushes => {
             for s in &p.strikes {
                 draw_strike(fx, scene, p, s, t);
-                burst(fx, scene, p, s, col, t);
+                burst(&mut fx.flat(), scene, p, s, col, t);
             }
         }
         Form::BigRing => {
             for s in &p.strikes {
-                big_ring(fx, scene, p, s, col, s.age(t, 0.7));
+                big_ring(&mut fx.flat(), scene, p, s, col, s.age(t, 0.7));
             }
         }
         Form::Line => {
             for s in &p.strikes {
-                line(fx, scene, s, col, t - s.t);
+                line(&mut fx.flat(), scene, s, col, t - s.t);
             }
         }
         Form::Wave => {
             for s in &p.strikes {
-                wave(fx, scene, p, s, col, s.age(t, 0.55), t);
+                wave(&mut fx.flat(), scene, p, s, col, s.age(t, 0.55), t);
             }
         }
         Form::EveryEnemy => {
             for s in &p.strikes {
-                every(fx, scene, p, s, col, t);
+                every(&mut fx.flat(), scene, p, s, col, t);
             }
         }
         Form::Swarm => {
             for s in &p.strikes {
-                swarm(fx, scene, s, col, hi, s.age(t, 0.45), t);
+                swarm(&mut fx.flat(), scene, s, col, hi, s.age(t, 0.45), t);
             }
         }
         Form::Drop => {
-            drops(fx, scene, p, col, sp.own == Own::Leap, t);
+            drops(&mut fx.flat(), scene, p, col, sp.own == Own::Leap, t);
             if sp.own == Own::Leap {
                 for s in p.strikes.iter().filter(|s| !s.leapt.is_empty()) {
-                    leap(fx, scene, p, s, col, hi, t - s.t, t);
+                    leap(&mut fx.flat(), scene, p, s, col, hi, t - s.t, t);
                 }
             }
         }
         Form::Giant => {
             for s in &p.strikes {
-                giant(fx, scene, p, s, col, s.age(t, 0.6), t);
+                giant(&mut fx.flat(), scene, p, s, col, s.age(t, 0.6), t);
             }
         }
         Form::BigFan => {
             for s in &p.strikes {
-                big_fan(fx, scene, p, s, col, s.age(t, 0.04));
+                big_fan(&mut fx.flat(), scene, p, s, col, s.age(t, 0.04));
             }
         }
         Form::Chain => {
             for s in &p.strikes {
-                bolt(fx, scene, s, col, s.age(t, 0.08), t);
+                bolt(&mut fx.flat(), scene, s, col, s.age(t, 0.08), t);
             }
         }
         Form::Sticky => {
             for s in &p.strikes {
-                orb(fx, scene, s, col, s.age(t, 0.4), t);
+                orb(&mut fx.flat(), scene, s, col, s.age(t, 0.4), t);
             }
         }
         Form::Guard => {
             for s in &p.strikes {
-                guard(fx, scene, s, t - s.t, t);
+                guard(&mut fx.flat(), scene, s, t - s.t, t);
                 draw_strike(fx, scene, p, s, t);
             }
         }
         Form::Freeze => {
             for s in &p.strikes {
                 draw_strike(fx, scene, p, s, t);
-                freeze(fx, scene, s, s.age(t, 0.5), t);
+                freeze(&mut fx.flat(), scene, s, s.age(t, 0.5), t);
             }
         }
         Form::Wall => {
             for s in &p.strikes {
                 if sp.own == Own::FogBank {
-                    fog(fx, scene, s, s.age(t, 0.4), t);
+                    fog(&mut fx.flat(), scene, s, s.age(t, 0.4), t);
                 } else {
-                    pillars(fx, scene, s, col, s.age(t, 0.2));
+                    pillars(&mut fx.flat(), scene, s, col, s.age(t, 0.2));
                 }
                 draw_strike(fx, scene, p, s, t);
             }
@@ -130,7 +133,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
 
 /// As a strike lands: a shock out from the mover's foot in its ring colour (stills #18), whole round it, and a burst
 /// of the fighter's colour on everyone it hits.
-fn burst(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, t: f64) {
+fn burst(fx: &mut Flat, scene: &Scene, p: &Play, s: &Strike, col: V3, t: f64) {
     let age = t - s.t;
     let me = scene.at(s.from);
     let flat = scene.geo.ch / scene.geo.cw;
@@ -151,7 +154,7 @@ fn burst(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, t: f64) {
 
 /// Big ring: lands up to 4 squares away; everyone within 2 of it goes 1 outward (the kit's `ring`). A ring wave
 /// leaves the mover as it throws, and its reach shows as the wave going out from where it lands.
-fn big_ring(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64) {
+fn big_ring(fx: &mut Flat, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64) {
     let at = ring_spot(scene.geo, p, s);
     let (sx, sy) = scene.geo.tc(f64::from(at.c), f64::from(at.r));
     let me = scene.at(s.from);
@@ -237,7 +240,7 @@ fn ring_spot(geo: &Geo, p: &Play, s: &Strike) -> Sq {
 }
 
 /// Line: both ways along its row or column, edge to edge and through walls (the kit's `beam`).
-fn line(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
+fn line(fx: &mut Flat, scene: &Scene, s: &Strike, col: V3, age: f64) {
     if !(0.0..0.6).contains(&age) {
         return;
     }
@@ -258,7 +261,7 @@ fn line(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
 }
 
 /// Stars in `col` on everyone hit, as it lands.
-fn impact_col(fx: &mut Fx, scene: &Scene, s: &Strike, age: f64, col: V3) {
+fn impact_col(fx: &mut Flat, scene: &Scene, s: &Strike, age: f64, col: V3) {
     if (0.0..0.45).contains(&age) {
         for h in &s.hits {
             fx.burst(scene.at(h.at), 30.0 * bump(seg(age, 0.0, 0.4)), 9, col, 1.0);
@@ -267,7 +270,7 @@ fn impact_col(fx: &mut Fx, scene: &Scene, s: &Strike, age: f64, col: V3) {
 }
 
 /// Wave: everyone in front of it slides 1 toward the far edge (the kit's `wave`).
-fn wave(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64, t: f64) {
+fn wave(fx: &mut Flat, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64, t: f64) {
     if !(-0.55..0.55).contains(&age) {
         return;
     }
@@ -331,7 +334,7 @@ fn wave(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64, t: 
 }
 
 /// Every enemy: the shock goes out over the whole stage, and a star on each one it sends.
-fn every(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, t: f64) {
+fn every(fx: &mut Flat, scene: &Scene, p: &Play, s: &Strike, col: V3, t: f64) {
     let age = s.age(t, 0.6);
     if !(-0.6..0.7).contains(&age) {
         return;
@@ -356,7 +359,7 @@ fn every(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, t: f64) {
 }
 
 /// Swarm: three comets home in on the three nearest enemies.
-fn swarm(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, hi: V3, age: f64, t: f64) {
+fn swarm(fx: &mut Flat, scene: &Scene, s: &Strike, col: V3, hi: V3, age: f64, t: f64) {
     let me = scene.at(s.from);
     if (-0.45..0.0).contains(&age) {
         for (i, h) in s.hits.iter().enumerate() {
@@ -382,7 +385,7 @@ fn swarm(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, hi: V3, age: f64, t: f
 
 /// Drop: each marked square is hit from the sky as its push lands (the kit's `drop`); for the Tenor Sax's STAGE DIVE
 /// (`leap`) the fighter itself comes down on it instead.
-fn drops(fx: &mut Fx, scene: &Scene, p: &Play, col: V3, leap: bool, t: f64) {
+fn drops(fx: &mut Flat, scene: &Scene, p: &Play, col: V3, leap: bool, t: f64) {
     let k = fx.k;
     // it aims once the mover is on the square it fires from
     let aim = p.strikes.first().map_or(p.t_start, |s| s.ready.max(p.t_start));
@@ -448,7 +451,7 @@ fn drops(fx: &mut Fx, scene: &Scene, p: &Play, col: V3, leap: bool, t: f64) {
 }
 
 /// Giant: it gathers, then one huge blast at one fighter (the kit's `giant`).
-fn giant(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64, t: f64) {
+fn giant(fx: &mut Flat, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64, t: f64) {
     if !(-0.6..0.8).contains(&age) {
         return;
     }
@@ -490,7 +493,7 @@ fn giant(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64, t:
 }
 
 /// Big fan: five blasts in a half circle.
-fn big_fan(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64) {
+fn big_fan(fx: &mut Flat, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64) {
     let me = scene.at(s.from);
     let main = fan_main(p, s);
     for (i, d) in [main.ccw().ccw(), main.ccw(), main, main.cw(), main.cw().cw()]
@@ -513,7 +516,7 @@ fn big_fan(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64) 
 }
 
 /// Chain: a big bolt jumps along the touching row; the last one flies 3.
-fn bolt(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64, t: f64) {
+fn bolt(fx: &mut Flat, scene: &Scene, s: &Strike, col: V3, age: f64, t: f64) {
     if !(-0.08..0.5).contains(&age) {
         return;
     }
@@ -544,7 +547,7 @@ fn bolt(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64, t: f64) {
 }
 
 /// Sticky: a glowing orb flies on and sticks.
-fn orb(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64, t: f64) {
+fn orb(fx: &mut Flat, scene: &Scene, s: &Strike, col: V3, age: f64, t: f64) {
     let Some((on, _)) = s.stuck else {
         impact_col(fx, scene, s, age, col);
         return;
@@ -564,7 +567,7 @@ fn orb(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64, t: f64) {
         fx.burst(b, 34.0 * bump(seg(age, 0.0, 0.4)), 10, col, 1.0);
         fx.ring(
             b,
-            scene.geo.ball_r() / fx.k + 8.0 + 10.0 * seg(age, 0.0, 0.6),
+            ring_reach() + 2.5 + 10.0 * seg(age, 0.0, 0.6),
             3.0,
             scene.ring(on),
             a,
@@ -574,7 +577,7 @@ fn orb(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64, t: f64) {
 
 /// Guard: a bubble bursts on round each fighter it guards (the kit's `guard`), in that fighter's ring colour
 /// (stills #18).
-fn guard(fx: &mut Fx, scene: &Scene, s: &Strike, age: f64, t: f64) {
+fn guard(fx: &mut Flat, scene: &Scene, s: &Strike, age: f64, t: f64) {
     if !(0.0..0.6).contains(&age) {
         return;
     }
@@ -587,7 +590,7 @@ fn guard(fx: &mut Fx, scene: &Scene, s: &Strike, age: f64, t: f64) {
 }
 
 /// Freeze: an ice beam to the fighter it roots, and ice chips on it.
-fn freeze(fx: &mut Fx, scene: &Scene, s: &Strike, age: f64, t: f64) {
+fn freeze(fx: &mut Flat, scene: &Scene, s: &Strike, age: f64, t: f64) {
     let ice = [191.0, 244.0, 255.0];
     let me = scene.at(s.from);
     for &f in &s.marked_fighters {
@@ -608,7 +611,7 @@ fn freeze(fx: &mut Fx, scene: &Scene, s: &Strike, age: f64, t: f64) {
 }
 
 /// FOG BANK: fog rolls in over the wall's squares as it goes up.
-fn fog(fx: &mut Fx, scene: &Scene, s: &Strike, age: f64, t: f64) {
+fn fog(fx: &mut Flat, scene: &Scene, s: &Strike, age: f64, t: f64) {
     if !(-0.4..0.8).contains(&age) {
         return;
     }
@@ -626,7 +629,7 @@ fn fog(fx: &mut Fx, scene: &Scene, s: &Strike, age: f64, t: f64) {
 }
 
 /// Wall: light spreads over the wall's squares as it goes up.
-fn pillars(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
+fn pillars(fx: &mut Flat, scene: &Scene, s: &Strike, col: V3, age: f64) {
     if !(-0.2..0.6).contains(&age) {
         return;
     }
@@ -654,17 +657,17 @@ fn trick(fx: &mut Fx, scene: &Scene, p: &Play, own: Own, col: V3, hi: V3, t: f64
     for s in &p.strikes {
         let age = t - s.t;
         match own {
-            Own::Rewind => rewind(fx, scene, p, s, s.age(t, 0.3), t),
-            Own::LightsOut => lights_out(fx, scene, s, col, s.age(t, 0.6)),
+            Own::Rewind => rewind(&mut fx.flat(), scene, p, s, s.age(t, 0.3), t),
+            Own::LightsOut => lights_out(&mut fx.flat(), scene, s, col, s.age(t, 0.6)),
             Own::MakeLight => {
                 draw_strike(fx, scene, p, s, t);
-                feathers(fx, scene, s, hi, age, t);
+                feathers(&mut fx.flat(), scene, s, hi, age, t);
             }
-            Own::Unstoppable => dart(fx, scene, s, col, s.age(t, 0.2)),
+            Own::Unstoppable => dart(&mut fx.flat(), scene, s, col, s.age(t, 0.2)),
             _ => {
                 // a trick without a picture of its own: its own push
                 draw_strike(fx, scene, p, s, t);
-                burst(fx, scene, p, s, col, t);
+                burst(&mut fx.flat(), scene, p, s, col, t);
             }
         }
     }
@@ -672,7 +675,7 @@ fn trick(fx: &mut Fx, scene: &Scene, p: &Play, own: Own, col: V3, hi: V3, t: f64
 
 /// The Tenor Sax's STAGE DIVE: stars trail it through the air and it lands on its marked square with a shock.
 #[allow(clippy::too_many_arguments)]
-fn leap(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, hi: V3, age: f64, t: f64) {
+fn leap(fx: &mut Flat, scene: &Scene, p: &Play, s: &Strike, col: V3, hi: V3, age: f64, t: f64) {
     let air = p.beat / 2.0;
     if (0.0..air).contains(&age) {
         for j in 1..6 {
@@ -700,14 +703,14 @@ fn leap(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, hi: V3, age: 
 }
 
 /// The Turntables' REWIND: a clock face turning backwards on each fighter put back.
-fn rewind(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
+fn rewind(fx: &mut Flat, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
     if !(-0.3..p.beat / 2.0 + 0.3).contains(&age) {
         return;
     }
     let a = seg(age, -0.3, 0.0) * (1.0 - seg(age, p.beat / 2.0, p.beat / 2.0 + 0.3));
     for &(f, from, _) in &s.rewound {
         let c = scene.ball(f, t, scene.at(from));
-        let r = scene.geo.ball_r() / fx.k + 9.0;
+        let r = ring_reach() + 2.5;
         fx.ring(c, r, 2.5, scene.ring(f), a);
         let back = -age * 18.0;
         fx.line(c, polar(c, back - dmath::PI / 2.0, (r - 4.0) * fx.k), 2.0, WHITE, a);
@@ -724,7 +727,7 @@ fn rewind(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
 
 /// The Bass Clarinet's LIGHTS OUT: the stage goes dark for a beat but for a spot on the one it finds, and the push
 /// of 3 lands.
-fn lights_out(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
+fn lights_out(fx: &mut Flat, scene: &Scene, s: &Strike, col: V3, age: f64) {
     if !(-0.6..0.5).contains(&age) {
         return;
     }
@@ -750,7 +753,7 @@ fn lights_out(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
 }
 
 /// The Soprillo's YOUR OWN SIZE: feathers float up off the fighter it makes light.
-fn feathers(fx: &mut Fx, scene: &Scene, s: &Strike, hi: V3, age: f64, t: f64) {
+fn feathers(fx: &mut Flat, scene: &Scene, s: &Strike, hi: V3, age: f64, t: f64) {
     if !(0.0..1.0).contains(&age) {
         return;
     }
@@ -769,7 +772,7 @@ fn feathers(fx: &mut Fx, scene: &Scene, s: &Strike, hi: V3, age: f64, t: f64) {
 }
 
 /// The Soprillo's 33 CENTIMETRES: a tiny bright dart that nothing stops.
-fn dart(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
+fn dart(fx: &mut Flat, scene: &Scene, s: &Strike, col: V3, age: f64) {
     let me = scene.at(s.from);
     let Some(h) = s.hits.first() else {
         return;
@@ -785,13 +788,13 @@ fn dart(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
 }
 
 /// The Euphonium's IDENTITY CRISIS: a mirror's shimmer on the mover before the special it copied.
-fn mirror(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
+fn mirror(fx: &mut Flat, scene: &Scene, s: &Strike, col: V3, age: f64) {
     if !(-0.6..0.1).contains(&age) {
         return;
     }
     let me = scene.at(s.from);
     let u = seg(age, -0.6, 0.1);
-    let r = scene.geo.ball_r() / fx.k + 8.0;
+    let r = ring_reach() + 2.5;
     let k = fx.k;
     let sweep = lerp(-r, r, u) * k;
     fx.pen.line(
@@ -807,27 +810,19 @@ fn mirror(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::boxlook::Frame;
     use crate::dive::fighters::Fighters;
     use crate::dive::geo::Geo;
-    use crate::dive::pen::Pen;
     use crate::dive::powers::look_of;
     use crate::dive::powers::{Play, Powers};
-    use crate::dive::tests::{cracking, every_kit, flat_ball, flat_floor, flat_page, matches};
-    use crate::img::{Img, Rgb8};
+    use crate::dive::sheet::Sheet;
+    use crate::dive::tests::{cracking, every_kit, flat_ball, flat_floor, flat_powers, flat_sheet, lit, matches};
+    use crate::img::Rgb8;
     use bf_stagedive::lineup::{Formation, Kind};
     use bf_stagedive::play::{Setup, run};
     use bf_stagedive::record::{Match, TurnPlay};
     use bf_stagedive::time::{Clock, VIDEO};
     use std::sync::OnceLock;
-
-    /// How many pixels the powers light at `t` on a black frame of the whole stage.
-    fn lit(pw: &Powers, fs: &Fighters, m: &Match, t: f64) -> usize {
-        let mut img: Rgb8 = Img::new(360, 640, 3);
-        let cols: Vec<V3> = (0..m.fighters.len()).map(|_| [200.0; 3]).collect();
-        let mut pen = Pen::new(&mut img, flat_page());
-        pw.draw(&mut pen, t, fs, &cols, &cols);
-        img.data.chunks(3).filter(|p| p.iter().any(|&v| v > 0)).count()
-    }
 
     #[test]
     fn every_special_that_fires_shows() {
@@ -838,14 +833,21 @@ mod tests {
             let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
             for p in pw.plays() {
                 let Some(sp) = p.special else { continue };
-                let shown = p
+                let cols = vec![[200.0; 3]; m.fighters.len()];
+                let most = p
                     .strikes
                     .iter()
                     .flat_map(|s| [-0.3, -0.1, 0.02, 0.1, 0.3].map(|dt| s.t + dt))
-                    .map(|t| lit(&pw, &fs, m, t))
-                    .max()
-                    .unwrap_or(0);
-                assert!(shown > 30, "match {i}: {sp:?} at {:.2} shows ({shown} px)", p.t_one);
+                    .map(|t| {
+                        let (img, struck) = flat_powers(m, (&pw, &fs), t, &cols, &cols);
+                        [lit(&img), struck.air.len(), struck.lights.len()]
+                    })
+                    .fold([0; 3], |a, b| std::array::from_fn(|i| a[i].max(b[i])));
+                assert!(
+                    most[0] > 30 && most[1] > 0 && most[2] > 0,
+                    "match {i}: {sp:?} at {:.2} shows on the boards, in the air and as light: {most:?}",
+                    p.t_one
+                );
                 if !forms.contains(&sp.form) {
                     forms.push(sp.form);
                 }
@@ -912,11 +914,10 @@ mod tests {
         assert!(!p.marked.is_empty(), "its marked square");
         // the speaker falls onto the marked square before its push lands
         let land = p.strikes.first().map_or(p.t_one, |s| s.t);
-        let mut img: Rgb8 = Img::new(360, 640, 3);
-        let cols: Vec<V3> = (0..m.fighters.len()).map(|_| [200.0; 3]).collect();
-        let mut pen = Pen::new(&mut img, flat_page());
-        pw.draw(&mut pen, land - 0.25, &fs, &cols, &cols);
-        let speaker = img.data.chunks(3).filter(|px| px == &[42, 42, 51]).count();
+        let cols = vec![[200.0; 3]; m.fighters.len()];
+        let (img, _) = flat_powers(m, (&pw, &fs), land - 0.25, &cols, &cols);
+        let near = |px: &[u8]| (0..3).all(|c| px[c].abs_diff([42, 42, 51][c]) < 5);
+        let speaker = img.data.chunks(3).filter(|px| near(px)).count();
         assert!(speaker > 50, "the falling speaker shows ({speaker} px)");
     }
 
@@ -939,10 +940,7 @@ mod tests {
     fn drawn(m: &Match, t: f64, cols: &[V3], rings: &[V3]) -> Rgb8 {
         let geo = Geo::new(m.stage);
         let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
-        let mut img: Rgb8 = Img::new(360, 640, 3);
-        let mut pen = Pen::new(&mut img, flat_page());
-        pw.draw(&mut pen, t, &fs, cols, rings);
-        img
+        flat_powers(m, (&pw, &fs), t, cols, rings).0
     }
 
     /// The pixels drawn in fighter `f`'s ring colour at `t`: those that change when only its ring colour changes,
@@ -1057,7 +1055,8 @@ mod tests {
     }
 
     /// Stills #12 (PEDAL TONE, squads 21.2): as a drop lands and the moment after, the fighters it hits stay readable:
-    /// what it draws covers at most a third of each hit fighter's ball (its middle, inside the ring).
+    /// what it draws in the air covers at most a third of each hit fighter's ball (its middle, inside the ring), but for
+    /// the impact star's two or three frames.
     #[test]
     fn a_drop_leaves_who_it_hits_readable() {
         let mut seen = 0;
@@ -1067,18 +1066,22 @@ mod tests {
             let cols = vec![[200.0; 3]; m.fighters.len()];
             let fs = Fighters::new(m, &geo);
             for s in &p.strikes {
-                for age in [-0.06, 0.0, 0.04, 0.1, 0.2, 0.3] {
+                for age in [-0.06, -0.02, 0.11, 0.2, 0.3] {
                     let t = s.t + age;
                     // on a mid grey, so the speaker's dark body shows as well as the white bursts
-                    let mut img: Rgb8 = Img::new(360, 640, 3);
-                    img.data.fill(128);
-                    let (pw, mut pen) = (Powers::new(m, &geo), Pen::new(&mut img, flat_page()));
-                    pw.draw(&mut pen, t, &fs, &cols, &cols);
+                    let mut fr = Frame::new([128.0; 3]);
+                    let struck = Powers::new(m, &geo).draw(&mut Sheet::black(&geo), t, &fs, &cols, &cols);
+                    let whole = geo.whole();
+                    let view = geo.view((whole.0, whole.1, 1.0), (0.0, 0.0));
+                    for a in &struck.air {
+                        a.draw(&mut fr, &view, &[]);
+                    }
+                    let img = &fr.pil;
                     for h in &s.hits {
-                        let Some(((x, y), r)) = fs.ball(h.who, t).filter(|_| !fs.diving(h.who, t)).map(flat_ball)
-                        else {
+                        let Some((at, r)) = fs.ball3(h.who, t).filter(|_| !fs.diving(h.who, t)) else {
                             continue;
                         };
+                        let ((x, y), r) = (view.to_screen(at.0, at.1, at.2), r * view.px_per_unit(at.0, at.1, at.2));
                         let inner = 0.85 * r;
                         let (mut all, mut covered) = (0, 0);
                         for py in (y - inner) as usize..=(y + inner) as usize {
@@ -1122,7 +1125,8 @@ mod tests {
             let rings = vec![ring; m.fighters.len()];
             let fs = Fighters::new(m, &Geo::new(m.stage));
             for s in &p.strikes {
-                let t = s.t + 0.03;
+                // (once the bubble is out from under it)
+                let t = s.t + 0.05;
                 // a guarded fighter still on the stage
                 if !s.guarded.iter().any(|&f| fs.ball(f, t).is_some()) {
                     continue;
@@ -1172,13 +1176,13 @@ mod tests {
                 let (rx, ry) = (2.6 * geo.cw + 22.0 * geo.k(), 2.6 * geo.ch + 22.0 * geo.k());
                 for age in [0.05, 0.15, 0.3, 0.5] {
                     let img = drawn(m, s.t + age, &cols, &rings);
-                    // what the ring draws in its grey and white (not a friendly push's red streak and its outline)
+                    // what the ring draws in its grey and white (not the light of the pushes, red and blue, however dim)
                     let ring = |p: &[u8]| {
                         let (lo, hi) = (
                             p.iter().min().copied().unwrap_or(0),
                             p.iter().max().copied().unwrap_or(0),
                         );
-                        hi > 40 && hi - lo < 40
+                        hi > 40 && hi - lo < 40 && lo > hi / 2
                     };
                     let far = (0..640usize)
                         .flat_map(|y| (0..360usize).map(move |x| (x, y)))
@@ -1228,14 +1232,10 @@ mod tests {
                         colors: &cols,
                         rings: &rings,
                     };
-                    let mut img: Rgb8 = Img::new(360, 640, 3);
-                    let mut pen = Pen::new(&mut img, flat_page());
-                    let mut fx = Fx {
-                        pen: &mut pen,
-                        k,
-                        clear: Vec::new(),
-                    };
-                    big_ring(&mut fx, &scene, &p, s, cols[0], age);
+                    let mut sheet = Sheet::black(&geo);
+                    let mut fx = Fx::new(&mut sheet, &geo, Vec::new());
+                    big_ring(&mut fx.flat(), &scene, &p, s, cols[0], age);
+                    let img = flat_sheet(&sheet, &geo);
                     (0..640usize)
                         .flat_map(|y| (0..360usize).map(move |x| (x, y)))
                         .filter(|&(x, y)| {

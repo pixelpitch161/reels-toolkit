@@ -1,7 +1,9 @@
 //! One moment of the video ([`Now`]) and what the picture draws of it inside the look kit's frame ([`Scene`]).
 
+use super::air::RingAt;
 use super::crowd::Audience;
 use super::festival::{self, Festival};
+use super::fx::Struck;
 use super::led::Led;
 use super::sheet::Sheet;
 use super::show::ShowNow;
@@ -47,11 +49,18 @@ pub struct Scene<'a> {
     pub now: &'a Now,
     /// The crowd this moment (none in a frame of the stage alone).
     pub crowd: Option<Audience<'a>>,
+    /// What the strikes show off the boards.
+    pub struck: &'a Struck,
+    /// The fighters' rings, which show through what the strikes throw before them.
+    pub rings: Vec<RingAt>,
     /// The frame's balls, the fighters on the stage first.
     pub balls: &'a [Ball],
     /// How hot each of the fighters' rims burns, 0 to 1 ([`super::fighters::Fighters::heat`]).
     pub heat: Vec<f64>,
 }
+
+/// The keys of the strikes' shapes in the painter, from here up.
+const AIR: u64 = 1 << 32;
 
 impl Hooks for Scene<'_> {
     fn backdrop(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, view: &View) {
@@ -70,10 +79,20 @@ impl Hooks for Scene<'_> {
         if let Some(crowd) = &self.crowd {
             crowd.items(&mut items);
         }
+        for (i, air) in self.struck.air.iter().enumerate() {
+            items.push(Item {
+                at: air.at,
+                key: AIR + i as u64,
+            });
+        }
         items
     }
 
     fn draw_item(&self, item: &Item, fr: &mut Frame, view: &View, _rig: &Rig) {
+        if let Some(i) = item.key.checked_sub(AIR) {
+            self.struck.air[i as usize].draw(fr, view, &self.rings);
+            return;
+        }
         match item.key.checked_sub(festival::OWN) {
             Some(key) => {
                 if let Some(crowd) = &self.crowd {
@@ -93,6 +112,7 @@ impl Hooks for Scene<'_> {
         if let Some(crowd) = &self.crowd {
             crowd.over_world(arr, view);
         }
+        self.struck.draw_glows(arr, depth, view, drawn, &self.rings);
     }
 
     fn glows(&self, fr: &mut Frame, view: &View, drawn: &[DrawnBall]) {

@@ -22,6 +22,7 @@ use super::crowd::{HELD, along, length};
 use super::geo::Geo;
 use super::pen::mix;
 use super::places::Places;
+use super::powers::{sets_off, struck_at};
 use super::sheet::Sheet;
 use crate::boxlook::Ball;
 use crate::camera::V3;
@@ -270,7 +271,7 @@ impl Fighters {
                     list.push((e.t, Change::Move(e, mv, kind(&e.what))))
                 }
                 What::Rewound(back) => list.extend(back.iter().map(|mv| (e.t, Change::Move(e, mv, Kind::Rewind)))),
-                What::Swapped { a, b } => list.push((e.t, Change::Swap(*a, *b))),
+                What::Swapped { a, b } => list.push((struck_at(turn, e, beat), Change::Swap(*a, *b))),
                 _ => {}
             }
         }
@@ -300,7 +301,7 @@ impl Fighters {
                     let Some(&last) = mv.path.last() else { continue };
                     let from = now[f].or(mv.path.first().copied()).unwrap_or(last);
                     // struck no earlier than the move before it ends (a quick tap's dive is struck a beat early)
-                    let t0 = e.t_strike.max(self.last_end(f).min(e.t));
+                    let t0 = sets_off(turn, e, beat).max(self.last_end(f).min(e.t));
                     if let MoveEnd::Out { over, hole } = mv.end {
                         let Some(o) = turn.outs.iter().find(|o| o.who == f) else {
                             continue;
@@ -322,7 +323,9 @@ impl Fighters {
                                 (0.04 * squares).min(0.10)
                             };
                             let needs = self.dive(m, places, turn, o, over).1;
-                            (lead - needs).clamp(least * lead, share * lead)
+                            // (never less than an eye can follow, though the dive lands a little late for it)
+                            let least = (least * lead).max(SLIDE_LEAST * squares).min(0.5 * lead);
+                            (lead - needs).clamp(least, (share * lead).max(least))
                         };
                         if k == Kind::Throw {
                             // over the thrower's head to the square it goes off from, then over the edge
@@ -466,13 +469,15 @@ impl Fighters {
         if !matches!(turn.play, TurnPlay::Move | TurnPlay::Special { .. } | TurnPlay::Nobody) {
             return;
         }
-        let strike = turn.events.iter().map(|e| e.t_strike).fold(turn.t_one, f64::min);
+        let mut strikes: Vec<f64> = (turn.events.iter())
+            .map(|e| struck_at(turn, e, self.beat).min(self.sets_off(turn, e)))
+            .collect();
+        let strike = strikes.iter().copied().fold(turn.t_one, f64::min);
         self.windups.push(Windup {
             who: mover,
             t0: turn.t_start,
             t1: strike,
         });
-        let mut strikes: Vec<f64> = turn.events.iter().map(|e| e.t_strike).collect();
         strikes.push(strike);
         strikes.sort_by(f64::total_cmp);
         strikes.dedup();
@@ -489,7 +494,7 @@ impl Fighters {
                 let friendly = m.fighters.get(who).is_some_and(|f| f.side == side);
                 self.hits.push(Hit {
                     who,
-                    t: e.t_strike,
+                    t: self.sets_off(turn, e),
                     friendly,
                 });
             }
@@ -507,6 +512,19 @@ impl Fighters {
             self.spins
                 .push((mover, turn.t_one - self.beat / 2.0, turn.t_one + self.beat / 2.0));
         }
+    }
+
+    /// When whoever event `e` of `turn` moves sets off as it is played: a dive that needs the room plays the moves
+    /// before it faster.
+    pub(super) fn sets_off(&self, turn: &Turn, e: &TimedEvent) -> f64 {
+        let t = sets_off(turn, e, self.beat);
+        let What::Moved(mv) = &e.what else { return t };
+        (self.segs.get(mv.who).into_iter().flatten())
+            .filter(|s| matches!(&s.how, How::Slide { path, .. } if *path == mv.path))
+            .map(|s| s.t0)
+            .filter(|at| (at - t).abs() < self.beat)
+            .min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs()))
+            .unwrap_or(t)
     }
 
     /// When fighter `f`'s last move so far ends.
@@ -703,6 +721,13 @@ impl Fighters {
         let by = tip * ROCK.1 / Geo::SQ;
         let side = if k.dir.0 == 0.0 { 1.0 } else { k.dir.0 };
         Some(((k.dir.0 * by, k.dir.1 * by), side * tip * ROCK.0 * dmath::PI / 180.0))
+    }
+
+    /// Fighter `f`'s pose at `t` when it stands on the stage to be drawn, for a walk over all of them: `None` past the
+    /// last one.
+    pub(super) fn pose_if(&self, f: usize, t: f64) -> Option<Option<Pose>> {
+        self.segs.get(f)?;
+        Some(self.pose(f, t).filter(|_| self.on_stage(t)))
     }
 
     /// Whether fighter `f` is diving over an edge at `t`: from setting off for it until it is past it (the camera
@@ -907,6 +932,8 @@ const SQUASH: f64 = 0.10;
 const CORE: f64 = 2.0 / 30.0 - 1e-6;
 /// The tint of a pushed ball after its core flash, at its strongest.
 const TINT: f64 = 1.15;
+/// The least time a fighter pushed to the edge takes over each square before it dives, seconds.
+const SLIDE_LEAST: f64 = 0.045;
 /// The steps a ball's turn is drawn in, degrees: each is a picture the kit keeps.
 const ROLL_STEP: f64 = 6.0;
 /// A fighter's ring on the floor, in ball radii: from where to where it glows. It ends inside the fighter's own square
