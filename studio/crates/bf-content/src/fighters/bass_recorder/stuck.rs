@@ -175,7 +175,7 @@ pub(super) fn overlay(runs: &[Run], p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut 
     // the holes they come up through, and their shadows
     for side in [-1.0, 1.0] {
         let c = floor_at(side * REEL_U, 0.0);
-        let open = ss(0.0, 0.22, b) * gone.map_or(1.0, |g| 1.0 - ss(SINK - 0.25, SINK, (t - g) / r.beat));
+        let open = ss(0.0, 0.22, b) * gone.map_or(1.0, |_| up.clamp(0.0, 1.0));
         ellipse(arr, f, c, 0.0, REEL_R * 1.10 * open, INK, 0.95);
         if up > 0.2 {
             round_shadow(arr, f, c, DECK * up, REEL_R * up.min(1.0), 0.40);

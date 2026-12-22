@@ -234,16 +234,19 @@ pub fn curl(arr: &mut Img<f32>, depth: &Img<f32>, c: P2, z: f64, r: f64, rot: f6
         let rr = r * (1.0 - 0.32 * u) * k;
         (c.0 + rr * dmath::cos(a), c.1 + rr * dmath::sin(a) * squash)
     };
+    let wide = if r > 5.0 { 3.4 } else { 2.0 };
     for j in 0..n as usize {
-        vfx::seg(arr, depth, pt(j, 1.0), pt(j + 1, 1.0), z, 4.0, INK, 1.0);
+        vfx::seg(arr, depth, pt(j, 1.0), pt(j + 1, 1.0), z, wide + 2.0, INK, 1.0);
     }
     for j in 0..n as usize {
         let light = dmath::sin(rot + 4.6 * j as f64 / f64::from(n) + 0.9);
-        let col = if light < -0.45 { GLINT } else { mix(SHADE, FACE, 0.75) };
-        vfx::seg(arr, depth, pt(j, 1.0), pt(j + 1, 1.0), z, 2.0, col, 1.0);
-        if light < 0.1 {
-            vfx::pix(arr, depth, pt(j, 1.12), z, CREAM, 1.0);
-        }
+        let col = if light < -0.45 { GLINT } else { mix(SHADE, FACE, 1.15) };
+        vfx::seg(arr, depth, pt(j, 1.0), pt(j + 1, 1.0), z, wide, col, 1.0);
+    }
+    // its edge, in the light
+    let k = 1.0 + 0.3 * wide / r.max(1.0);
+    for j in 0..n as usize {
+        vfx::seg(arr, depth, pt(j, k), pt(j + 1, k), z, 1.0, CREAM, 1.0);
     }
 }
 
@@ -381,6 +384,11 @@ pub fn print(arr: &mut Img<f32>, depth: &Img<f32>, b: &Wound, spr: &Img<u8>, rim
     let thick = 3.0 / b.r;
     let n = spr.w as i64;
     let solid = |x: i64, y: i64| x >= 0 && y >= 0 && x < n && y < n && spr.px(x as usize, y as usize)[3] != 0;
+    // as a photograph is exposed: from its own darkest place to its own lightest
+    let lum = |q: &[u8]| 0.30 * f64::from(q[0]) + 0.59 * f64::from(q[1]) + 0.11 * f64::from(q[2]);
+    let (lo, hi) = (spr.data.as_chunks::<4>().0.iter().filter(|q| q[3] != 0))
+        .map(|q| lum(q))
+        .fold((255.0, 0.0), |(a, b): (f64, f64), l| (a.min(l), b.max(l)));
     for y in (b.c.1 - ry - 6.0) as i64..=(b.c.1 + ry + 6.0) as i64 {
         for x in (b.c.0 - rx - 6.0) as i64..=(b.c.0 + rx + 6.0) as i64 {
             let at = (x as f64 + 0.5, y as f64 + 0.5);
@@ -396,10 +404,9 @@ pub fn print(arr: &mut Img<f32>, depth: &Img<f32>, b: &Wound, spr: &Img<u8>, rim
                     INK
                 } else if solid(sx, sy) {
                     let q = spr.px(sx as usize, sy as usize);
-                    let l = ((0.30 * f64::from(q[0]) + 0.59 * f64::from(q[1]) + 0.11 * f64::from(q[2])) / 255.0 * 1.2)
-                        .min(1.0);
-                    let l = (l * 4.0).floor() / 4.0;
-                    mix([46.0, 20.0, 16.0], [172.0, 100.0, 58.0], l)
+                    let l = (lum(q) - lo) / (hi - lo).max(24.0);
+                    let l = ((l * 5.0).floor() / 4.0).min(1.0);
+                    mix([72.0, 32.0, 22.0], [222.0, 150.0, 92.0], l)
                 } else if solid(sx - 1, sy) || solid(sx + 1, sy) || solid(sx, sy - 1) || solid(sx, sy + 1) {
                     [46.0, 20.0, 16.0]
                 } else if dx + 1.3 * dy < -0.62 * paper {
@@ -444,6 +451,23 @@ pub fn model(p: &PictureCtx, cache: &Sprites, k: usize, r: f64, yaw: f64, roll: 
             rs as f64 * 6.0,
         ))
     }))
+}
+
+/// Fighter `k`'s model for a round print: one that lies flat is turned aslant, so that it fills the print and reads.
+pub fn portrait(p: &PictureCtx, cache: &Sprites, k: usize, r: f64, yaw: f64, roll: f64) -> Arc<Img<u8>> {
+    let spr = model(p, cache, k, r, yaw, roll);
+    let (mut x0, mut y0, mut x1, mut y1) = (spr.w, spr.h, 0, 0);
+    for y in 0..spr.h {
+        for x in 0..spr.w {
+            if spr.px(x, y)[3] != 0 {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+            }
+        }
+    }
+    if x1 < x0 || (x1 - x0) as f64 <= 1.5 * (y1 - y0 + 1) as f64 {
+        return spr;
+    }
+    model(p, cache, k, 1.04 * r, yaw, roll + 36.0)
 }
 
 /// Draws a model's sprite as an old sepia print, cream on ink, middle at `c`.

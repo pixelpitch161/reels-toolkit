@@ -97,7 +97,7 @@ const KNOCK_GIANT: f64 = 1.3;
 const SPRING: f64 = 0.75;
 
 /// Balance: every hit on it counts this many times (through the ball's `guard`).
-pub(crate) const FRAIL: f64 = 1.7;
+pub(crate) const FRAIL: f64 = 1.62;
 
 /// Its footwork: it likes to be this far from the enemy (the tape needs the room), and looks at so many places round it.
 const ROOM: f64 = 3.0;
@@ -425,6 +425,9 @@ fn ready(f: &mut Fight, k: usize) {
     let s = &mut f.brain.recorder[k];
     s.ready = true;
     s.t_beat0 = t;
+    // it tapes through the first bar, while the bell's word stands over the ring: the tune starts on the second
+    s.phrase = 4;
+    s.eighth = 8;
     lay(f, k);
 }
 

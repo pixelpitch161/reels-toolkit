@@ -227,6 +227,7 @@ impl Look for BassRecorderLook {
             edit::after(&self.edit, p, self.k, img, f, drawn);
             hits::after(&self.hits, p, self.k, img, f, drawn);
         } else {
+            hits::after_ko(&self.hits, img, f.t);
             end::after(p, self.k, img, f);
         }
         if (f.t < p.t_ko || p.win == self.k)

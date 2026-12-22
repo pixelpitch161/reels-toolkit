@@ -424,9 +424,14 @@ pub(super) fn over(
 /// The mummy, the pencil and the words.
 pub(super) fn after(runs: &[Run], p: &PictureCtx, k: usize, img: &mut Img<u8>, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
     let t = f.t;
-    let Some(r) = at_t(runs, t).filter(|_| t < p.t_ko) else {
+    let Some(r) = at_t(runs, t) else {
         return;
     };
+    // the chart stands through a K.O. of its own
+    chart(img, r, t);
+    if t >= p.t_ko {
+        return;
+    }
     let b = r.b(t);
     let me = drawn.iter().find(|d| d.k == k && d.rp > 6.0);
     let foe = drawn.iter().find(|d| d.k != k && d.rp > 6.0);
@@ -633,7 +638,7 @@ fn rim(img: &mut Img<u8>, w: &Wound, col: V3, full: f64) {
     }
 }
 
-/// The chart under the enemy, counted down as its hits land.
+/// The word of the pencil.
 fn words(img: &mut Img<u8>, r: &Run, t: f64, d: &DrawnBall) {
     if let Some(tp) = r.pencil.filter(|&tp| (0.0..0.4).contains(&(t - tp))) {
         let a = t - tp;
@@ -651,10 +656,21 @@ fn words(img: &mut Img<u8>, r: &Run, t: f64, d: &DrawnBall) {
             },
         );
     }
+}
+
+/// The chart over the fight's last picture, when its last hit was the K.O.
+pub(super) fn after_ko(runs: &[Run], img: &mut Img<u8>, t: f64) {
+    if let Some(r) = runs.last() {
+        chart(img, r, t);
+    }
+}
+
+/// The chart in the lower half of the ring, counted down as its hits land.
+fn chart(img: &mut Img<u8>, r: &Run, t: f64) {
     let Some(first) = r.shots.first() else {
         return;
     };
-    let end = first.t + 4.2 * r.beat;
+    let end = first.t + 5.2 * r.beat;
     if !(first.t..end).contains(&t) {
         return;
     }

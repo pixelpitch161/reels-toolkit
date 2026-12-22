@@ -30,10 +30,8 @@ const TAPE: f64 = 6.0;
 const YELLOW: V3 = [255.0, 214.0, 40.0];
 const STEEL: V3 = [196.0, 210.0, 226.0];
 const STEEL_DARK: V3 = [98.0, 114.0, 140.0];
-/// How wide the cut opens, in pixels; how far along it stays that wide (past the ropes), and where it ends; how far the loose half slips
-/// along it.
-const GAP: f64 = 20.0;
-const WIDE: f64 = 120.0;
+/// How wide the cut opens in the middle, in pixels; where it ends (past the ropes); how far the loose half slips along it.
+const GAP: f64 = 26.0;
 const LONG: f64 = 212.0;
 const SLIP: f64 = 9.0;
 /// How far from the cut the picture moves as one piece, and where it stands still again.
@@ -189,6 +187,8 @@ struct Behind {
 
 thread_local! {
     static BEHIND: RefCell<Option<Behind>> = const { RefCell::new(None) };
+    /// Where the ropes cross the cut in the frame of a time.
+    static ROPES: RefCell<(f64, Vec<f64>)> = const { RefCell::new((-1.0, Vec::new())) };
 }
 
 /// Keeps the floor under the enemy while it is in two: the hops show it.
@@ -268,27 +268,49 @@ fn wipe(img: &mut Img<u8>, t: f64, c: P2, rr: f64) {
 
 // ------------------------------------------------------------------ the cut
 
-/// Pulls the picture apart along the line: `gap` pixels wide in the middle, the lips white, black between them.
-fn part(img: &mut Img<u8>, ln: &Line, gap: f64, slide: f64) {
+/// How wide the cut is `s` along it, as a share of its middle: a slit in paper, pulled open.
+fn slit(s: f64) -> f64 {
+    (1.0 - sq(s.abs() / LONG) * (s.abs() / LONG)).max(0.0)
+}
+
+/// Pulls the picture apart along the line, `gap` pixels wide in the middle. The loose half's edge shows what it was cut out of: its
+/// own floor, the boards under it; under that it is deep and dark, and the cut ropes at `ropes` hang into it.
+fn part(img: &mut Img<u8>, ln: &Line, gap: f64, slide: f64, ropes: &[f64], t: f64) {
     if gap < 0.6 {
         return;
     }
     let from = img.clone();
+    let get = |q: P2| -> V3 {
+        let (x, y) = (
+            q.0.floor().clamp(0.0, W as f64 - 1.0) as usize,
+            q.1.floor().clamp(0.0, H as f64 - 1.0) as usize,
+        );
+        let c = from.px(x, y);
+        [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]
+    };
+    // the floor's colour along the loose edge, the ropes and lines on it smoothed away
+    let lip: Vec<V3> = (-(LONG as i64)..=LONG as i64)
+        .map(|s| {
+            let mut near: Vec<V3> = (-4..=4).map(|j| get(ln.at((s + 3 * j) as f64, 5.0))).collect();
+            near.sort_by(|a, b| (a[0] + a[1] + a[2]).total_cmp(&(b[0] + b[1] + b[2])));
+            near[near.len() / 2]
+        })
+        .collect();
     let stiff = |n: f64| 1.0 - ss(STIFF, STILL, n);
+    let put = |px: &mut [u8], c: V3| {
+        for ch in 0..3 {
+            px[ch] = c[ch].clamp(0.0, 255.0) as u8;
+        }
+    };
     for y in 0..H {
         for x in 0..W {
             let (s, n) = ln.sn(x as f64 + 0.5, y as f64 + 0.5);
             if n < -2.0 || s.abs() > LONG {
                 continue;
             }
-            let k = 1.0 - ((s.abs() - WIDE) / (LONG - WIDE)).clamp(0.0, 1.0);
+            let k = slit(s);
             let g = gap * k;
             let px = img.px_mut(x, y);
-            let put = |px: &mut [u8], c: V3| {
-                for ch in 0..3 {
-                    px[ch] = c[ch] as u8;
-                }
-            };
             // the still half's lip
             if n < 0.0 {
                 if g > 2.0 {
@@ -297,14 +319,36 @@ fn part(img: &mut Img<u8>, ln: &Line, gap: f64, slide: f64) {
                 continue;
             }
             if n < g {
-                // nothing behind the picture; the paper's cut edge on both sides, the loose half's the thicker
-                let up = g - n;
-                let col = if up < 2.6 && g > 4.0 {
-                    if up < 1.4 { WHITE } else { [186.0, 178.0, 196.0] }
-                } else {
-                    [7.0, 3.0, 9.0]
-                };
-                put(px, col);
+                // how far under the loose edge, on the scale of the cut full open
+                let up = (g - n) / (g / GAP).clamp(0.35, 1.0);
+                let floor = lip[((s + slide * k).round() as i64 + LONG as i64).clamp(0, 2 * LONG as i64) as usize];
+                let board = (s / 23.0).rem_euclid(1.0);
+                put(
+                    px,
+                    if up < 1.6 {
+                        WHITE
+                    } else if up < 6.4 {
+                        // the canvas and its padding, lit
+                        mix(mix(floor, WHITE, 0.30), floor, ((up - 1.6) / 3.0).min(1.0))
+                    } else if up < 7.6 {
+                        INK
+                    } else if up < 12.6 {
+                        if board < 0.07 {
+                            INK
+                        } else {
+                            mix(
+                                [214.0, 146.0, 92.0],
+                                [112.0, 62.0, 48.0],
+                                ((up - 7.6) / 5.0 + 0.25 * (board - 0.5)).clamp(0.0, 1.0),
+                            )
+                        }
+                    } else if up < 13.8 {
+                        INK
+                    } else {
+                        // the dark under the ring, a little light on its near wall
+                        mix([58.0, 34.0, 62.0], [9.0, 4.0, 12.0], ((up - 13.8) / 7.0).min(1.0))
+                    },
+                );
                 continue;
             }
             if n > STILL + 1.0 {
@@ -315,13 +359,75 @@ fn part(img: &mut Img<u8>, ln: &Line, gap: f64, slide: f64) {
                 was = n - g * stiff(was);
             }
             let q = ln.at(s - slide * k * stiff(was), was);
-            let (qx, qy) = (
-                q.0.floor().clamp(0.0, W as f64 - 1.0),
-                q.1.floor().clamp(0.0, H as f64 - 1.0),
-            );
-            px.copy_from_slice(from.px(qx as usize, qy as usize));
+            put(px, get(q));
         }
     }
+    // the cut ropes hang from the loose edge, swinging out
+    for (i, &s) in ropes.iter().enumerate() {
+        let k = slit(s);
+        let g = gap * k;
+        if g < 6.0 {
+            continue;
+        }
+        let col = get(ln.at(s, 2.5));
+        let top = ln.at(s + slide * k, g);
+        let sway = 4.0 * dmath::sin(7.0 * t + 1.7 * i as f64);
+        let long = (1.05 * g).min(24.0);
+        let m = long.ceil() as i32;
+        for (w, c) in [(2, INK), (1, col)] {
+            for j in 0..=m {
+                let u = f64::from(j) / f64::from(m);
+                let q = (top.0 + sway * u * u, top.1 + long * u);
+                for d in -(w - 1)..=w {
+                    img.mix(q.0.floor() as i32 + d, q.1.floor() as i32, c, 1.0);
+                }
+            }
+        }
+        // its frayed end
+        for d in [-2, 0, 3] {
+            img.mix(
+                (top.0 + sway).floor() as i32 + d,
+                (top.1 + long).floor() as i32 + 2 - d.abs() / 2,
+                col,
+                1.0,
+            );
+        }
+    }
+}
+
+/// Where the ropes cross the cut: the thin bright things on the loose edge of the ring's picture, before the numbers are on it.
+fn ropes(arr: &Img<f32>, ln: &Line) -> Vec<f64> {
+    let long = LONG as i64;
+    let lum = |s: i64| -> f64 {
+        let q = ln.at(s as f64, 2.5);
+        if !(q.0 >= 0.0 && q.1 >= 0.0 && q.0 < W as f64 && q.1 < H as f64) {
+            return -1.0;
+        }
+        let c = arr.px(q.0 as usize, q.1 as usize);
+        f64::from(c[0] + c[1] + c[2]) / 3.0
+    };
+    let all: Vec<f64> = (-long..=long).map(lum).collect();
+    let mut out: Vec<f64> = Vec::new();
+    let mut from: Option<i64> = None;
+    for (i, &l) in all.iter().enumerate() {
+        let s = i as i64 - long;
+        let mut near: Vec<f64> = all[i.saturating_sub(12)..(i + 13).min(all.len())].to_vec();
+        near.sort_by(f64::total_cmp);
+        // (what stands on the floor near the enemy is not a rope)
+        let bright = s.abs() > 44 && l > near[near.len() / 3] + 45.0;
+        match (bright, from) {
+            (true, None) => from = Some(s),
+            (false, Some(a)) => {
+                let m = (a + s - 1) as f64 / 2.0;
+                if s - a <= 7 && out.last().is_none_or(|q| m - q > 6.0) {
+                    out.push(m);
+                }
+                from = None;
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// One half of the enemy: which (1 the loose one, -1 the still one), how far it is moved, and how it is turned.
@@ -553,6 +659,10 @@ pub(super) fn over(
     depth: &Img<f32>,
 ) {
     let t = f.t;
+    if let Some(r) = at_t(runs, t).filter(|r| r.open(p, t) > 0.0) {
+        let ln = Line::new(r, vfx::at(f.cam, r.at[0], r.at[1], R).s);
+        ROPES.with(|q| *q.borrow_mut() = (t, ropes(arr, &ln)));
+    }
     for &(ts, from, _) in runs.iter().flat_map(|r| &r.skips) {
         let age = t - ts;
         if !(0.0..0.30).contains(&age) || t > p.t_ko {
@@ -584,7 +694,11 @@ pub(super) fn after(runs: &[Run], p: &PictureCtx, k: usize, img: &mut Img<u8>, f
             wipe(img, t, l2.c, rr + 1.0);
         }
         let gap = GAP * open;
-        part(img, &ln, gap, SLIP * open.min(1.0));
+        ROPES.with(|q| {
+            let q = q.borrow();
+            let at: &[f64] = if (q.0 - t).abs() < 1e-9 { &q.1 } else { &[] };
+            part(img, &ln, gap, SLIP * open.min(1.0), at, t);
+        });
         if let Some((l2, rr, snap)) = &whole {
             for which in [1.0, -1.0] {
                 let (along, across, up, rot) = dance(b, which);

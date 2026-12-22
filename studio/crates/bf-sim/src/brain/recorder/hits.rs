@@ -32,6 +32,9 @@ const DAZE: f64 = 0.05;
 const PAST: f64 = 0.45;
 const NEAR: f64 = 0.9;
 const STAND: f64 = 2.55;
+/// The tape squirting out throws the recorder back: at most so far, within so many beats.
+const RECOIL: f64 = 2.6;
+const BACK: f64 = 0.8;
 /// What stands in when the fight has had fewer than three hits worth playing.
 const FILL: f64 = 5.0;
 
@@ -61,6 +64,8 @@ pub struct Hits {
     t0: f64,
     from: V2,
     at: V2,
+    /// Where the recorder was when the tape burst out, and where that throws it.
+    me: [V2; 2],
     /// The recorder's side of the enemy across the screen: 1 right, -1 left.
     side: f64,
     burst: bool,
@@ -123,6 +128,7 @@ pub fn fire(f: &mut Fight, k: usize) {
         t0: t,
         from,
         at,
+        me: [f.balls[k].p; 2],
         side,
         burst: false,
         wrapped: false,
@@ -175,6 +181,14 @@ pub fn step(f: &mut Fight, k: usize) {
         s.burst = true;
         s.from = f.balls[o].p;
         (s.at, s.side) = middle(f.balls[k].p, s.from);
+        // thrown toward where it hauls from
+        let me = f.balls[k].p;
+        let lim = f.rules.a - f.rules.r;
+        let to = geom::add(s.at, geom::scale(U, s.side * STAND));
+        let to = [clamp(to[0], -lim, lim), clamp(to[1], -lim, lim)];
+        let way = geom::sub(to, me);
+        let far = geom::norm(way);
+        s.me = [me, geom::add(me, geom::scale(way, (RECOIL / far.max(1e-6)).min(1.0)))];
         let ball = &mut f.balls[o];
         ball.held = true;
         ball.boost = 0.0;
@@ -188,6 +202,11 @@ pub fn step(f: &mut Fight, k: usize) {
         let ball = &mut f.balls[o];
         ball.p = geom::add(s.from, geom::scale(geom::sub(s.at, s.from), e));
         ball.stun = ball.stun.max(DAZE);
+        let u = (b - BURST) / BACK;
+        if u < 1.0 && !driven(f, k) {
+            let e = 1.0 - (1.0 - u) * (1.0 - u);
+            f.balls[k].p = geom::add(s.me[0], geom::scale(geom::sub(s.me[1], s.me[0]), e));
+        }
     }
     let p = f.balls[o].p;
     if !s.wrapped && b >= WRAP {

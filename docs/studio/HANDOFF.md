@@ -739,6 +739,7 @@ heart, so it tapes whatever its enemy does and plays it back at them, always to 
   `stuck_loop`, `bad_edit`, `greatest_hits`) carry only names; every number is a constant in the brain files, and the picture
   and the sound work everything out from the moves' own events (`br_*`, `bl_*`, `be_*`, `bg_*`, listed at the top of each
   file).
+  It tapes through the first bar (FIGHT! stands over the ring then) and the tune starts on the second.
 - **The picture** is `bf-content/src/fighters/bass_recorder/`: `tape.rs` the shared things (tape on its edge, the pearwood reels, the
   signs carved from a recorder, the doubles in sepia), one file a move, `end.rs` the endings (a win plays the K.O. back beside the
   loser; a loss runs the tape out). While it records, a red REC blinks by its name (`Look::hud_name`, new, nothing for the others). Its
@@ -747,9 +748,9 @@ heart, so it tapes whatever its enemy does and plays it back at them, always to 
   instrument is Rc1 on the flute engine, a duct flute (`voice-engine-2-instruments.md`, "The bass recorder"), Flattement and
   Sputato new in `Technique`, built without a listening round and waiting for the owner's ear. Its Composer 2 sheet is in
   `composer2/idiom/flutes.rs` (a low second part under its own tune, resting through the specials).
-- **Balance.** Its takes do 10 (100 shown) and it is frail: every hit on it counts 1.7 times (`FRAIL`). `ballfight pairs --only
-  "BASS RECORDER" --dmg 0.45 --seeds 12`: 66%, 3% without a K.O., the K.O. at 35 s on average. BASS DRUM, ORGAN, TROMBONE and
-  VIOLIN beat it every time, ALTO SAX, EUPHONIUM and SUB-CONTRABASS SAX nearly always.
+- **Balance.** Its takes do 10 (100 shown) and it is frail: every hit on it counts 1.62 times (`FRAIL`). `ballfight pairs --only
+  "BASS RECORDER" --dmg 0.45 --seeds 12`: 60%, 4% without a K.O., the K.O. at 37 s on average. ALTO SAX, BASS DRUM, HORN, ORGAN,
+  SUB-CONTRABASS SAX and TROMBONE beat it every time, TRUMPET and TURNTABLES nearly always.
 - **The Classic sound lock** gained BASS RECORDER v PIANO (the list wraps round to its first name).
 
 ### The French Horn, the fourth reworked fighter (Dec 9)

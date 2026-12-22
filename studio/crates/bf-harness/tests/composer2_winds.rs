@@ -17,7 +17,8 @@ written::fights! {
     ophicleide: "OPHICLEIDE" v "CLARINET",
     flute: "FLUTE" v "TROMBONE",
     piccolo: "PICCOLO" v "TUBA",
-    bass_recorder: "BASS RECORDER" v "TRUMPET",
+    // (a fight of fifteen bars: its own tune is not in the written part, which only goes under it)
+    bass_recorder: "BASS RECORDER" v "VIOLA",
     soprano_sax: "SOPRANO SAX" v "TROMBONE",
     alto_sax: "ALTO SAX" v "TRUMPET",
     tenor_sax: "TENOR SAX" v "TRUMPET",

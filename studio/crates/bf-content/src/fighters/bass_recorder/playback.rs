@@ -24,7 +24,9 @@ const TAPE_MIN: f64 = 2.5;
 const LAY: f64 = 0.06;
 
 /// Seconds a burst's curls live, and how many there are.
-const CURL_LIFE: f64 = 0.85;
+/// How long the burst of a landing lasts.
+const SPLASH: f64 = 0.36;
+const CURL_LIFE: f64 = 0.52;
 /// Seconds a word of the song stands.
 const WORD_LIFE: f64 = 0.55;
 /// The same of a line of the third bar.
@@ -349,7 +351,7 @@ impl Playback {
         for x in &self.takes {
             for (j, &(th, at, way, slap)) in x.hits.iter().enumerate() {
                 let age = t - th;
-                if (0.0..0.30).contains(&age) {
+                if (0.0..SPLASH).contains(&age) {
                     splash(
                         arr,
                         depth,
@@ -357,7 +359,7 @@ impl Playback {
                         fr,
                         at,
                         way,
-                        age / 0.30,
+                        age / SPLASH,
                         if slap { 0.5 } else { x.size },
                         x.id * 31 + j as i64,
                     );
@@ -572,7 +574,7 @@ pub(super) fn double(
         // the enemy's own picture on it, and its colour round it
         let (yc, sw, roll) = p.view[o];
         let yaw = yc + sw * dmath::sin(1.25 * q.at[0] + 0.45 * q.at[1]);
-        let spr = tape::model(p, cache, o, r * 0.74, yaw, roll);
+        let spr = tape::portrait(p, cache, o, r * 0.74, yaw, roll);
         tape::print(arr, depth, &w, &spr, p.col[o], ss(0.55, 0.9, q.grown));
     }
     if q.sign {
@@ -593,7 +595,7 @@ pub(super) fn round_shadow(arr: &mut Img<f32>, f: &FrameCtx<'_>, at: W2, y: f64,
     bf_picture::ring::layer_blend(arr, &[q], [8.0, 4.0, 16.0], k, None);
 }
 
-/// The splash of a landing: a jagged star, cream on tape brown, with loops of tape springing out of it.
+/// The splash of a landing: a white pop, short dashes, and strips of tape sprung out of it, curling at their ends.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn splash(
     arr: &mut Img<f32>,
@@ -614,83 +616,131 @@ pub(super) fn splash(
     let e = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u);
     let big = c.ppu * size;
     let turn = dmath::atan2((way[0] * D[0] + way[1] * D[1]) * 0.8, way[0] * U[0] + way[1] * U[1]);
-    // the star: opens at once, then its middle opens too and it is gone
-    let star = |k: f64, inner: f64| -> Vec<P2> {
-        let n = 11;
-        (0..2 * n)
-            .map(|j| {
-                let a = turn + PI * j as f64 / n as f64;
-                let long = 0.8 + 0.5 * rnd(seed as u64 + 3, j as u64);
-                let r = big * k * if j % 2 == 0 { long } else { inner };
-                (c.s.0 + r * dmath::cos(a), c.s.1 + r * dmath::sin(a) * 0.92)
-            })
-            .collect()
-    };
-    if u < 0.45 {
-        let k = 0.45 + 0.62 * tape::back_out((u / 0.18).min(1.0));
-        vfx::poly(arr, depth, &star(k * 1.12, 0.60), z, tape::INK, 1.0);
-        vfx::poly(arr, depth, &star(k, 0.52), z - 0.01, tape::FACE, 1.0);
-        vfx::poly(
+    let polar = |r: f64, a: f64| (c.s.0 + r * dmath::cos(a), c.s.1 + r * dmath::sin(a) * 0.92);
+    // the strips, under the pop
+    let n = if size > 0.7 { 6 } else { 4 };
+    let wide = 10.0 * size.min(1.4).sqrt() * (1.0 - ss(0.6, 1.0, u));
+    for j in 0..n {
+        let r = |q: u64| rnd(seed as u64 * 29 + 7 + j, q);
+        let a = turn + 2.0 * PI * (j as f64 + 0.35 * r(1)) / n as f64 + 0.3;
+        let bend = if j % 2 == 0 { 1.0 } else { -1.0 } * (0.5 + 1.1 * e);
+        let long = big * (1.35 + 0.35 * r(2));
+        let (from, to) = (long * 0.9 * e * u, long * e + 0.3 * big);
+        strip(
             arr,
             depth,
-            &star(k * 0.78, 0.46),
-            z - 0.02,
-            if u < 0.12 { WHITE } else { GLINT },
-            1.0,
-        );
-        vfx::poly(
-            arr,
-            depth,
-            &star(k * 0.5, 0.40),
-            z - 0.03,
-            if u < 0.25 { WHITE } else { CREAM },
-            1.0,
+            &|v| polar(lerp(from, to, v), a + bend * v * v * v),
+            z,
+            wide,
+            3.0 * u + 1.3 * j as f64,
         );
     }
-    // ribbons of tape springing out, curling as they go
-    if size > 0.7 && u < 0.85 {
-        let n = 8;
+    // the dashes between them, thrown straight out
+    if u < 0.55 {
         for j in 0..n {
-            let r = |q: u64| rnd(seed as u64 * 29 + 7 + j, q);
-            let a = turn + 2.0 * PI * (j as f64 + 0.7 * r(1)) / n as f64;
-            let bend = if j % 2 == 0 { 1.0 } else { -1.0 } * (0.9 + 1.5 * e);
-            let (from, to) = (big * (0.35 + 1.1 * e * u), big * (0.7 + (1.0 + 0.5 * r(2)) * e));
-            let m = 12;
-            let pt = |i: usize, off: f64| {
-                let v = i as f64 / m as f64;
-                let rr = lerp(from, to, v) + off;
-                let aa = a + bend * v * v;
-                (c.s.0 + rr * dmath::cos(aa), c.s.1 + rr * dmath::sin(aa) * 0.9)
-            };
-            for (off, wide, col) in [(0.0, 6.0, tape::INK), (0.0, 4.0, tape::FACE), (0.0, 1.0, CREAM)] {
-                for i in 0..m {
-                    vfx::seg(
-                        arr,
-                        depth,
-                        pt(i, off),
-                        pt(i + 1, off),
-                        z + 0.01,
-                        wide * (1.0 - 0.5 * u),
-                        col,
-                        1.0,
-                    );
-                }
+            let r = |q: u64| rnd(seed as u64 * 13 + j, q);
+            let a = turn + 2.0 * PI * (j as f64 + 0.5 + 0.3 * r(1)) / n as f64 + 0.3;
+            let ra = big * (0.75 + 0.85 * e);
+            let rb = ra + big * 0.42 * (1.0 - u / 0.55);
+            for (w, col) in [(5.0, tape::INK), (3.0, CREAM)] {
+                vfx::seg(arr, depth, polar(ra, a), polar(rb, a), z - 0.01, w, col, 1.0);
             }
         }
     }
-    // loops of it
-    let n = if size > 0.9 { 7 } else { 4 };
-    for j in 0..n {
-        let r = |q: u64| rnd(seed as u64 * 13 + j, q);
-        let a = turn + 2.0 * PI * (j as f64 + 0.6 * r(1)) / n as f64;
-        let d = big * (0.5 + (1.0 + 0.5 * r(2)) * e);
-        let p = (c.s.0 + d * dmath::cos(a), c.s.1 + d * dmath::sin(a) * 0.9);
-        if u > 0.12 && u < 0.9 {
-            tape::curl(arr, depth, p, z, big * 0.17 * (1.1 - 0.5 * u), a + 7.0 * u, 0.9);
+    // the pop: a round white hit that opens into a hoop and is gone
+    if u < 0.34 {
+        let hoop = |r: f64| -> Vec<P2> { (0..28).map(|j| polar(r, 2.0 * PI * f64::from(j) / 28.0)).collect() };
+        let r = c.ppu * size.min(1.3) * (0.42 + 0.42 * tape::back_out((u / 0.20).min(1.0)));
+        if u < 0.17 {
+            for (k, col) in [(1.0, tape::INK), (0.93, GLINT), (0.80, WHITE)] {
+                vfx::poly(arr, depth, &hoop(r * k), z - 0.02, col, 1.0);
+            }
+        } else {
+            let q = hoop(r * (1.0 + 0.5 * (u - 0.17)));
+            let w = 5.0 * (1.0 - (u - 0.17) / 0.17);
+            for j in 0..q.len() {
+                vfx::seg(arr, depth, q[j], q[(j + 1) % q.len()], z - 0.02, w, WHITE, 1.0);
+            }
         }
     }
     if u < 0.4 {
         fr.glow(c.s.0, c.s.1, 30.0 * size, GLINT, 0.8 * (1.0 - u / 0.4));
+    }
+}
+
+/// A flat strip of tape along `path` (0 to 1), `wide` pixels, twisting as it flies: its brown face, its shining back, a cream edge, ink
+/// round it. `twist` turns it.
+fn strip(arr: &mut Img<f32>, depth: &Img<f32>, path: &dyn Fn(f64) -> P2, z: f64, wide: f64, twist: f64) {
+    if wide < 1.5 {
+        return;
+    }
+    let m = 16;
+    // the middle of it, the way across it, and how it is turned there
+    let at = |i: i32| {
+        let v = f64::from(i) / f64::from(m);
+        let (q, a, b) = (path(v), path((v - 0.03).max(0.0)), path((v + 0.03).min(1.0)));
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let l = dmath::hypot(dx, dy).max(1e-6);
+        let c = dmath::cos(twist + 5.2 * v);
+        let half = 0.5 * wide * if c.abs() < 0.22 { 0.22 } else { c.abs() } * if c < 0.0 { -1.0 } else { 1.0 };
+        (q, (dy / l, -dx / l), half, (dx / l, dy / l))
+    };
+    let side = |i: i32, off: f64, out: f64| {
+        let (q, n, h, _) = at(i);
+        let w = off * h + out * if off * h < 0.0 { -1.0 } else { 1.0 };
+        (q.0 + w * n.0, q.1 + w * n.1)
+    };
+    // the ink round it, its two ends cut square
+    for i in 0..m {
+        let (mut a, mut b) = (
+            (side(i, 1.0, 1.4), side(i, -1.0, 1.4)),
+            (side(i + 1, 1.0, 1.4), side(i + 1, -1.0, 1.4)),
+        );
+        if i == 0 {
+            let w = at(0).3;
+            for q in [&mut a.0, &mut a.1] {
+                *q = (q.0 - 1.4 * w.0, q.1 - 1.4 * w.1);
+            }
+        }
+        if i == m - 1 {
+            let w = at(m).3;
+            for q in [&mut b.0, &mut b.1] {
+                *q = (q.0 + 1.4 * w.0, q.1 + 1.4 * w.1);
+            }
+        }
+        vfx::poly(arr, depth, &[a.0, b.0, b.1, a.1], z, tape::INK, 1.0);
+        // (two quads that share an edge leave no gap between them)
+        vfx::seg(arr, depth, a.0, a.1, z, 1.0, tape::INK, 1.0);
+    }
+    for i in 0..m {
+        let v = (f64::from(i) + 0.5) / f64::from(m);
+        let c = dmath::cos(twist + 5.2 * v);
+        let quad = [
+            side(i, 1.0, 0.0),
+            side(i + 1, 1.0, 0.0),
+            side(i + 1, -1.0, 0.0),
+            side(i, -1.0, 0.0),
+        ];
+        // edge on it is dark, face on it is brown, its back catches the light
+        let col = if c > 0.0 {
+            mix(tape::SHADE, tape::FACE, 0.35 + 0.85 * c)
+        } else {
+            mix(tape::FACE, GLINT, c * c * 0.9)
+        };
+        vfx::poly(arr, depth, &quad, z, col, 1.0);
+        vfx::seg(arr, depth, quad[0], quad[3], z, 1.0, col, 1.0);
+    }
+    for i in 0..m {
+        vfx::seg(
+            arr,
+            depth,
+            side(i, 0.88, 0.0),
+            side(i + 1, 0.88, 0.0),
+            z,
+            1.0,
+            CREAM,
+            1.0,
+        );
     }
 }
 
@@ -708,7 +758,11 @@ fn curls(
     seed: u64,
     why: i64,
 ) {
-    let n = if why == 2 { 5 } else { (5.0 + 5.0 * size) as u64 };
+    let n = if why == 2 {
+        4
+    } else {
+        (3.0 + 3.0 * size.min(1.0)) as u64
+    };
     let push = unit(v);
     for j in 0..n {
         let r = |q: u64| rnd(seed * 97 + j, q);
@@ -719,10 +773,10 @@ fn curls(
             dmath::sin(ang) * sp - 0.7 * push[1],
         ];
         // out and up, then home along the floor, faster and faster
-        let ta = age.min(0.34);
+        let ta = age.min(0.24);
         let far = add(at, out, ta * (1.6 - 1.4 * ta));
         let hop = 0.25 + (2.4 + 1.6 * r(3)) * age - 7.5 * age * age;
-        let start = 0.26 + 0.16 * r(4);
+        let start = 0.14 + 0.10 * r(4);
         let h = ((age - start) / (CURL_LIFE - start - 0.05 * r(5))).clamp(0.0, 1.0);
         let q = tape::lerp2(far, me, h * h);
         let y = hop.max(0.0) + 0.45 * h * h * h + 0.10 * dmath::sin(age * 30.0 + j as f64).abs() * (1.0 - h);
@@ -730,7 +784,7 @@ fn curls(
         if c.ppu <= 0.0 || h >= 1.0 {
             continue;
         }
-        let rr = (4.2 + 2.2 * r(6)) * (0.75 + 0.35 * size) * (1.0 - 0.45 * h);
+        let rr = (6.0 + 2.2 * r(6)) * (0.75 + 0.35 * size) * (1.0 - 0.45 * h);
         tape::curl(
             arr,
             depth,

@@ -82,10 +82,14 @@ note is F3).
   tune landed too seldom to be followed.
 - **STUCK ON REPEAT** starts on a bar of the tune, four repeats with the counter ×2, ×3, ×4 over the enemy, and the snap; the tape
   plays through a recorder's head joint, the playhead.
-- **BAD EDIT**: shears with recorder handles; the cut is a black slot with paper edges, the halves bonk each other twice, FIXED IT!
+- **BAD EDIT**: shears with recorder handles; the cut shows what the ring is made of (canvas, padding, boards, then the dark) with the
+  cut ropes hanging into it, the halves bonk each other twice, FIXED IT!
   The pencil's two ticks became a dashed white line.
 - **GREATEST HITS**: three ribbons hauled to one taut line, the pencil lands with THOK!, eight half-beat turns, the chart with its real
   numbers (NO.3 -54), BUNS! It does not move during it, so it never crosses the wrapped enemy.
+- **The last look at real clips** (art director and viewer): a landing bursts into a white pop and six flat strips of tape, not a brown star;
+  the tune starts on the second bar, when FIGHT! has cleared; the tape squirting out throws the recorder back, so the wrap has room;
+  a flat instrument is printed aslant on its double; the chart stands through its own K.O.
 - **The signs** (STOP HITTING YOURSELF, FIXED IT!, BUNS!) are carved from a recorder: a beak, a window, the word on its tube.
 - **Endings**: a win blows the spit out and plays the K.O. back a bar at a time; a loss lets its reel roll off, ticking slower and slower, and
   the tune runs down.
