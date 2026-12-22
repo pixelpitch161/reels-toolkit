@@ -46,7 +46,7 @@ use std::sync::Arc;
 use bf_core::dmath;
 use bf_stagedive::stage::Sq;
 
-use super::air::{Air, Band, Finish, Form, P3, Part, RingAt, What, shadows};
+use super::air::{Air, Band, Dome, Finish, Form, P3, Panes, Part, RingAt, What, shadows};
 use super::flat::Flat;
 use super::geo::Geo;
 use super::pen::{INK, Pen, mix};
@@ -351,6 +351,8 @@ pub struct Struck {
     pub lights: Vec<Light>,
     /// The kit's sparks.
     pub sprays: Vec<Spray>,
+    /// How far the show's own lights are down, 0 to 1 (LIGHTS OUT).
+    pub dark: f64,
 }
 
 impl Struck {
@@ -360,6 +362,7 @@ impl Struck {
         self.glows.extend(other.glows);
         self.lights.extend(other.lights);
         self.sprays.extend(other.sprays);
+        self.dark = self.dark.max(other.dark);
     }
 
     /// The show's rig with the strikes' strongest lights in it.
@@ -367,6 +370,15 @@ impl Struck {
         let mut lights = self.lights.clone();
         lights.sort_by(|a, b| (b.k * b.r).total_cmp(&(a.k * a.r)));
         let mut show = show.clone();
+        if self.dark > 0.0 {
+            let (rig, k) = (&mut show.rig, 1.0 - self.dark.min(1.0));
+            for c in [&mut rig.amb, &mut rig.sky, &mut rig.spot.rgb] {
+                *c = c.map(|v| v * k);
+            }
+            for p in &mut rig.points {
+                p.1 = p.1.map(|v| v * k);
+            }
+        }
         for l in lights.iter().take(MOST_LIGHTS) {
             show.lit(l.at, l.col, l.k, l.r);
         }
@@ -994,6 +1006,81 @@ impl<'a> Fx<'a> {
                 ),
             );
         }
+    }
+}
+
+// ---- see-through things, for the specials
+impl Fx<'_> {
+    /// A dome of glass `r` in radius over the fighter at floor point `foot`: before it, but behind whoever stands nearer.
+    pub fn dome(&mut self, dome: Dome) {
+        self.air((dome.foot.0, dome.foot.1 + 0.55 * dome.r, 30.0), What::Dome(dome));
+    }
+
+    /// See-through panes in one outline, sorted at `at`.
+    pub fn panes(&mut self, at: P3, panes: Panes) {
+        self.air(at, What::Panes(panes));
+    }
+
+    /// A see-through picture of fighter `who`'s own ball with its middle at `at`, `r` in radius, in the light of `col`.
+    pub fn ghost(&mut self, at: P3, who: usize, r: f64, col: V3, a: f64) {
+        if a > 0.0 && r > 0.0 {
+            self.air(at, What::Ghost(who, r, col, a));
+        }
+    }
+
+    /// A wave of sound standing on the boards: a wall of light curved round floor point `at`, `r` out, from angle `a0` to
+    /// `a1`, `h` high in its middle and running out to its ends, its crest burning. `a` its strength.
+    #[allow(clippy::too_many_arguments)]
+    pub fn standing(&mut self, at: (f64, f64), r: f64, (a0, a1): (f64, f64), h: f64, col: V3, a: f64) {
+        const N: usize = 8;
+        if a <= 0.0 || r <= 0.0 {
+            return;
+        }
+        let u = |i: usize| i as f64 / N as f64;
+        let foot = |i: usize| polar(at, lerp(a0, a1, u(i)), r);
+        let top = |i: usize| up(foot(i), h * (0.62 + 0.38 * bump(u(i))));
+        for i in (0..N).step_by(2) {
+            let mid = foot(i + 1);
+            let panes = (i..i + 2)
+                .flat_map(|j| {
+                    let half = |i: usize| {
+                        let (p, q) = (foot(i), top(i));
+                        up(p, 0.5 * q.2)
+                    };
+                    [
+                        (
+                            vec![up(foot(j), 0.0), up(foot(j + 1), 0.0), half(j + 1), half(j)],
+                            col,
+                            0.40 * a,
+                        ),
+                        (
+                            vec![half(j), half(j + 1), top(j + 1), top(j)],
+                            mix(col, WHITE, 0.25),
+                            0.55 * a,
+                        ),
+                    ]
+                })
+                .collect();
+            self.panes(
+                up(mid, 10.0),
+                Panes {
+                    edge: Vec::new(),
+                    panes,
+                    glint: 0.0,
+                },
+            );
+        }
+        let crest: Arc<[(P3, f64)]> = (0..=N).map(|i| (top(i), 2.0 + 4.0 * bump(u(i)))).collect();
+        self.band(
+            Band {
+                pts: crest,
+                col,
+                core: 0.3,
+                ink: true,
+                a: (1.5 * a).min(1.0),
+            },
+            2,
+        );
     }
 }
 

@@ -323,6 +323,7 @@ impl DivePicture {
             .collect();
         let sign = self.art.request.as_ref().map(|r| (r, self.backs_right(r)));
         let scene = Scene {
+            kit: &self.kit,
             place: &self.place,
             sheet: &sheet,
             led,
