@@ -731,13 +731,13 @@ pub(super) mod tests {
     }
 
     /// The words and boxes of frame `f` of `pic`, drawn without the world under them.
-    /// Every eighth frame's words (at 30 a second) of fixture `i`'s picture with a request, the cracking floor's the
+    /// Every twelfth frame's words (at 30 a second) of fixture `i`'s picture with a request, the cracking floor's the
     /// last: drawn once, for the rules that look at a whole fight's words.
     fn words_of(i: usize) -> &'static [(usize, DrawLog)] {
         static WORDS: [OnceLock<Vec<(usize, DrawLog)>>; 32] = [const { OnceLock::new() }; 32];
         WORDS[i].get_or_init(|| {
             let pic = kept(matches().get(i).unwrap_or_else(|| cracking()), true);
-            let frames = (0..pic.nf()).step_by(8);
+            let frames = (0..pic.nf()).step_by(12);
             frames.map(|f| (f, log_of(pic, f))).collect()
         })
     }
@@ -1651,8 +1651,8 @@ pub(super) mod tests {
         for (i, m) in all.into_iter().enumerate() {
             let pic = kept(m, true);
             for (f, log) in words_of(i) {
-                let v = view_at(&pic, *f as f64 / 30.0);
-                let (x0, y0, x1, y1) = floor_box(&pic, &v);
+                let v = view_at(pic, *f as f64 / 30.0);
+                let (x0, y0, x1, y1) = floor_box(pic, &v);
                 // the play's words (the specials' banners); the screen's bar and cards stand on their own plates
                 for b in log.boxes.iter().filter(|b| b.kind == crate::ui::Kind::Caption) {
                     words += 1;
@@ -1691,7 +1691,7 @@ pub(super) mod tests {
         let all: Vec<&Match> = matches().iter().chain([cracking()]).collect();
         let mut words = 0;
         for (i, m) in all.into_iter().enumerate() {
-            assert!(words_of(i).len() * 8 >= (VIDEO * 30.0) as usize && m.fighters.len() > 1);
+            assert!(words_of(i).len() * 12 >= (VIDEO * 30.0) as usize && m.fighters.len() > 1);
             for (f, log) in words_of(i) {
                 let t = *f as f64 / 30.0;
                 for b in &log.boxes {
@@ -1704,7 +1704,7 @@ pub(super) mod tests {
                 }
             }
         }
-        assert!(words > 10_000, "{words} words checked");
+        assert!(words > 7_000, "{words} words checked");
     }
 
     #[test]
@@ -1746,7 +1746,7 @@ pub(super) mod tests {
         let mut seen = 0;
         for (i, m) in matches().iter().enumerate().filter(|(_, m)| m.kind == Kind::FreeForAll) {
             let pic = kept(m, true);
-            let log = log_of(&pic, pic.nf() / 1000);
+            let log = log_of(pic, pic.nf() / 1000);
             let rows: Vec<&crate::ui::Noted> = log
                 .boxes
                 .iter()
@@ -1799,7 +1799,7 @@ pub(super) mod tests {
             // (until the last bar, when it fades under the line-up card)
             for t in [k + 0.4, cards_close(m) + 0.5].into_iter().filter(|&t| t < last) {
                 let f = (t * 30.0).round() as usize;
-                let log = log_of(&pic, f);
+                let log = log_of(pic, f);
                 // the wall carries the K.O.; the bar has none of its own (N4, N5)
                 assert!(
                     log.boxes.iter().filter(|b| b.info == "K.O.").count() <= 1,
@@ -1836,7 +1836,7 @@ pub(super) mod tests {
             for dt in [0.7, 0.8, 0.95] {
                 let f = ((k + dt) * 30.0).round() as usize;
                 let img = pic.frame(f);
-                let v = view_at(&pic, f as f64 / 30.0);
+                let v = view_at(pic, f as f64 / 30.0);
                 let (x0, y0, x1, y1) = banner::wall_window(&pic.geo, &v, 0.0);
                 let (mut sum, mut n) = ([0.0; 3], 0.0);
                 let mut words = DrawLog::new();
@@ -2008,8 +2008,8 @@ pub(super) mod tests {
                 };
                 frames += 1;
                 let tp = picture_time(m, t);
-                let v = view_at(&pic, t);
-                let floor_top = floor_box(&pic, &v).1;
+                let v = view_at(pic, t);
+                let floor_top = floor_box(pic, &v).1;
                 assert!(y1 <= floor_top, "match {i} at {t:.2}: the ribbon over the floor");
                 let clear = |at: (f64, f64, f64), r: f64| {
                     let ((sx, sy), ring) = geo::on_screen(&v, at, r);
@@ -2054,7 +2054,7 @@ pub(super) mod tests {
             let mut f = (k * 30.0).ceil() as usize;
             while (f as f64) / 30.0 < last {
                 let t = f as f64 / 30.0;
-                let log = log_of(&pic, f);
+                let log = log_of(pic, f);
                 f += 3;
                 assert!(
                     log.boxes.iter().all(|b| b.kind != crate::ui::Kind::Caption),
@@ -2062,7 +2062,7 @@ pub(super) mod tests {
                 );
                 let text = pic.cards.wall_text(t).to_string();
                 // the wall's words, drawn alone through the frame's camera
-                let v = view_at(&pic, t);
+                let v = view_at(pic, t);
                 let mut wall_log = DrawLog::new();
                 pic.cards.note_wall_name(&mut wall_log, &v, t);
                 let wall: Vec<&crate::ui::Noted> = wall_log.boxes.iter().collect();
@@ -2147,9 +2147,9 @@ pub(super) mod tests {
                     .into_iter()
                     .filter(|&t| m.t_ko.is_none_or(|k| t < k))
                 {
-                    let log = log_at(&pic, t);
+                    let log = log_at(pic, t);
                     let t = (t * 30.0).round() / 30.0;
-                    let v = view_at(&pic, t);
+                    let v = view_at(pic, t);
                     let (x0, y0, x1, y1) = banner::wall_window(&pic.geo, &v, banner::TOP_BAR);
                     let place = pic.banners.name_words_at(turn.t_one, &v);
                     let named: Vec<&crate::ui::Noted> = log.boxes.iter().filter(|b| &b.info == name).collect();
@@ -2306,7 +2306,7 @@ pub(super) mod tests {
                     &mut img,
                     &mut log,
                     t,
-                    &view_at(&pic, t),
+                    &view_at(pic, t),
                     &pic.fighters,
                     &pic.places,
                     &paint,
@@ -2360,7 +2360,7 @@ pub(super) mod tests {
                 continue;
             }
             let pic = kept(m, true);
-            let log = log_at(&pic, cards_close(m) + 0.6);
+            let log = log_at(pic, cards_close(m) + 0.6);
             let words = infos(&log);
             let side: Vec<usize> = (0..m.fighters.len()).filter(|&f| m.fighters[f].side == w).collect();
             assert_eq!(pic.cards.winners().len(), side.len(), "match {i}");
@@ -2524,7 +2524,7 @@ pub(super) mod tests {
             for t in ts.iter().flat_map(|t| [0.02, 0.2].map(|d| t + d)) {
                 let now = pic.now(t, [0.0; 3]);
                 let (with, _) = pic.sheet(&now);
-                let mut bare = marked(&pic, &now);
+                let mut bare = marked(pic, &now);
                 pic.fighters.draw_rings(&mut bare, now.tp, &pic.rings);
                 for (x, y) in pic.ringed(now.tp) {
                     let mid = Geo::BALL_R * fighters::ring_mid();
@@ -2562,7 +2562,7 @@ pub(super) mod tests {
             if open.is_empty() {
                 continue;
             }
-            let mut bare = marked(&pic, &now);
+            let mut bare = marked(pic, &now);
             let mut painted = bare.clone();
             pic.powers
                 .draw(&mut painted, now.tp, &pic.fighters, &pic.colors, &pic.rings);

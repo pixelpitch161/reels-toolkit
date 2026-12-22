@@ -179,7 +179,18 @@ mod tests {
                     .iter()
                     .flat_map(|s| [0.1, 0.02, -0.1, 0.3, -0.3].map(|dt| s.t + dt))
                 {
-                    let (img, struck) = flat_powers(m, (&pw, &fs), t, &cols, &cols);
+                    // (the special's own drawing alone: the wind of what it pushes would show without it)
+                    let mut sheet = Sheet::black(&geo);
+                    let scene = Scene {
+                        geo: &geo,
+                        fighters: &fs,
+                        colors: &cols,
+                        rings: &cols,
+                    };
+                    let mut fx = Fx::new(&mut sheet, &geo, Vec::new());
+                    draw(&mut fx, &scene, p, sp, t);
+                    let struck = fx.done();
+                    let img = flat_sheet(&sheet, &geo);
                     let now = [lit(&img), struck.air.len(), struck.lights.len()];
                     most = std::array::from_fn(|i| most[i].max(now[i]));
                     if shows(&most) {

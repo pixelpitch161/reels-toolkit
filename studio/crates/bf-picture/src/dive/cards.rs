@@ -2459,7 +2459,7 @@ mod tests {
             for request in [false, true] {
                 let (c, fighters, keys) = planned(m, request);
                 let places = Places::new(m);
-                let view = |t: f64| Geo::new(m.stage).view(cam_at(&keys, t), (0.0, 0.0));
+                let view = |t: f64| Geo::new(m.stage).view(cam_at(keys, t), (0.0, 0.0));
                 for opening in [true, false] {
                     // the card's words as it files them, the side headings among them
                     let mut scratch: Rgb8 = crate::img::Img::new(W, H, 3);
@@ -2502,7 +2502,7 @@ mod tests {
                         for t in frames {
                             let (a, card_opening) = c.line_up_a(t).unwrap();
                             assert_eq!(card_opening, opening);
-                            let (flying, on_card) = c.flyers(t, opening, &view(t), &fighters, &places);
+                            let (flying, on_card) = c.flyers(t, opening, &view(t), fighters, &places);
                             let mut tokens = flying.clone();
                             if a > 0.0 {
                                 tokens.extend(
@@ -2549,7 +2549,7 @@ mod tests {
                             // the bar, once it has slid in, as it was: the line-up draws nothing over it
                             if opening && t >= c.bar - 0.2 * c.beat && !flying.is_empty() {
                                 let mut img: Rgb8 = crate::img::Img::new(W, H, 3);
-                                c.draw_line_up(&mut img, &mut DrawLog::new(), t, &view(t), &fighters, &places, &paint);
+                                c.draw_line_up(&mut img, &mut DrawLog::new(), t, &view(t), fighters, &places, &paint);
                                 for y in super::super::hud::BAR_TOP as usize..TOP_BAR as usize {
                                     for x in 0..W {
                                         assert_eq!(
@@ -2567,7 +2567,7 @@ mod tests {
                             assert_eq!(c.line_up_a(t), Some((1.0, false)), "match {i}: the card at {t:.3}");
                             assert_eq!(c.line_up_a(0.0), Some((1.0, true)));
                             for (t, opening) in [(t, false), (0.0, true)] {
-                                let (flying, on_card) = c.flyers(t, opening, &view(t), &fighters, &places);
+                                let (flying, on_card) = c.flyers(t, opening, &view(t), fighters, &places);
                                 assert!(
                                     flying.is_empty() && on_card.iter().all(|&h| h),
                                     "match {i} at {t:.3}: {} flying, {on_card:?} home",
@@ -2578,7 +2578,7 @@ mod tests {
                     }
                 }
                 // all leave once the card fades and land on their squares as turn 1 starts
-                let (end, _) = c.flyers(c.bar - 1e-9, true, &view(c.bar), &fighters, &places);
+                let (end, _) = c.flyers(c.bar - 1e-9, true, &view(c.bar), fighters, &places);
                 assert_eq!(end.len(), m.fighters.len(), "match {i}");
                 for (f, at, r) in end {
                     let (w, rw) = fighters.ball3(f, c.bar).unwrap();
@@ -2588,7 +2588,7 @@ mod tests {
                         "match {i}: fighter {f} lands at {at:?}, its square at {q:?}"
                     );
                 }
-                assert!(c.flyers(c.bar, true, &view(c.bar), &fighters, &places).0.is_empty());
+                assert!(c.flyers(c.bar, true, &view(c.bar), fighters, &places).0.is_empty());
                 assert!(
                     c.flights
                         .iter()
@@ -2646,8 +2646,8 @@ mod tests {
                 if !opening && t < c.last {
                     continue;
                 }
-                let v = Geo::new(m.stage).view(cam_at(&keys, t), (0.0, 0.0));
-                for (who, (x, y), r) in c.flyers(t, opening, &v, &fighters, &places).0 {
+                let v = Geo::new(m.stage).view(cam_at(keys, t), (0.0, 0.0));
+                for (who, (x, y), r) in c.flyers(t, opening, &v, fighters, &places).0 {
                     assert!(
                         y - RING_OUT * r >= TOP_BAR,
                         "match {i} at {t:.3}: fighter {who} flies at ({x:.1}, {y:.1}) r {r:.1} over the bar"

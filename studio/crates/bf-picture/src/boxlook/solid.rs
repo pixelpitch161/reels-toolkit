@@ -233,7 +233,7 @@ fn fill_tested(fr: &mut Frame, view: &View, f: &WorldFace, col: [f64; 3], tie: f
         }
         cuts.sort_by(f64::total_cmp);
         let column = |x: f64| x.ceil().clamp(cx0 as f64, (cx1 + 1) as f64) as usize;
-        for x in cuts.chunks_exact(2).flat_map(|c| column(c[0])..column(c[1])) {
+        for x in cuts.as_chunks::<2>().0.iter().flat_map(|c| column(c[0])..column(c[1])) {
             let z = view.plane_depth(nc, k, x as f64, py);
             let z = if z.is_nan() { zmax } else { z.clamp(zmin, zmax) } as f32;
             let i = y * W + x;

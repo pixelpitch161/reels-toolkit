@@ -57,7 +57,7 @@ pub(super) fn poly<S: Surface + ?Sized>(s: &mut S, pts: &[(f64, f64)], col: V3, 
             pj = pi;
         }
         cuts.sort_by(f64::total_cmp);
-        for pair in cuts.chunks_exact(2) {
+        for pair in cuts.as_chunks::<2>().0 {
             let (from, to) = (column(pair[0], xa, xb + 1), column(pair[1], xa, xb + 1));
             if from < to {
                 s.mix_run(y, from, to, col, a);

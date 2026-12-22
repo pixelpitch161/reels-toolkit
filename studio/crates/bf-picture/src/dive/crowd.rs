@@ -1200,7 +1200,7 @@ mod tests {
             let show = pic
                 .crowd
                 .audience(&now, &pic.people, &pic.fighters, &pic.colors, &pic.rings, None);
-            look(&pic, &now, &show);
+            look(pic, &now, &show);
         }
     }
 
