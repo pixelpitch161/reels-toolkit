@@ -7,9 +7,7 @@ use bf_picture::img::Img;
 use bf_picture::scene::to_world;
 
 use super::hold::{BIG, POP, shield};
-use super::kit::{
-    DEEP, INK, LIGHT, Layer, P2, Sheet, W2, add, dither, ease_out, lerp, mul, rnd, see, sub, way3,
-};
+use super::kit::{DEEP, INK, LIGHT, Layer, P2, Sheet, W2, add, dither, ease_out, lerp, mul, rnd, see, sub, way3};
 use super::scene::{F, Scene};
 use super::track::{Lane, Pop};
 use super::weather;
@@ -83,7 +81,9 @@ fn skids(s: &Scene, arr: &mut Img<f32>) {
         }
         let to = end.min(s.t);
         let n = ((to - q.t) / F).ceil().max(1.0) as usize;
-        let path: Vec<W2> = (0..=n).map(|i| s.was(1 - s.k, lerp(q.t, to, i as f64 / n as f64))).collect();
+        let path: Vec<W2> = (0..=n)
+            .map(|i| s.was(1 - s.k, lerp(q.t, to, i as f64 / n as f64)))
+            .collect();
         let mut sides: [Vec<P2>; 2] = [Vec::new(), Vec::new()];
         let mut nn = [0.0, 0.0];
         for w in path.windows(2) {
@@ -126,7 +126,13 @@ fn puddles(s: &Scene, arr: &mut Img<f32>) {
                     let lump = 1.0
                         + 0.14 * dmath::sin(3.0 * a + 9.0 * rnd(i, 3))
                         + 0.09 * dmath::sin(5.0 * a + 7.0 * rnd(i, 4));
-                    floor_at(s, [q.at[0] + r * k * lump * dmath::cos(a), q.at[1] + r * k * lump * dmath::sin(a)])
+                    floor_at(
+                        s,
+                        [
+                            q.at[0] + r * k * lump * dmath::cos(a),
+                            q.at[1] + r * k * lump * dmath::sin(a),
+                        ],
+                    )
                 })
                 .collect()
         };
@@ -161,7 +167,11 @@ fn wheel(s: &Scene, q: &Pop, sh: &mut Sheet) {
     let mut b = s.mine();
     b.w = to_world(at[0], at[1], 0.6);
     let c = shield(&b, way3(q.dir), 0.92, r);
-    let up = if c.axis[1].abs() < 0.95 { [0.0, 1.0, 0.0] } else { [0.0, 0.0, -1.0] };
+    let up = if c.axis[1].abs() < 0.95 {
+        [0.0, 1.0, 0.0]
+    } else {
+        [0.0, 0.0, -1.0]
+    };
     let ea = super::kit::unit(cross(up, c.axis));
     let eb = cross(c.axis, ea);
     let life = if q.big { 0.42 } else { 0.34 };

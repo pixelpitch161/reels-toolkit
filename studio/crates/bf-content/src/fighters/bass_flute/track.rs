@@ -33,20 +33,15 @@ pub(super) enum Mode {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Pop {
     pub(super) t: f64,
-    pub(super) at: W2,
     pub(super) dir: W2,
-    pub(super) r: f64,
     pub(super) big: bool,
     pub(super) hit: bool,
-    pub(super) before: i64,
-    pub(super) after: i64,
 }
 
 /// What the J caught.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Catch {
     pub(super) t: f64,
-    pub(super) swing: bool,
     pub(super) foe: W2,
     pub(super) secs: f64,
 }
@@ -56,7 +51,6 @@ pub(super) struct Catch {
 pub(super) struct Zip {
     pub(super) t: f64,
     pub(super) rope: W2,
-    pub(super) secs: f64,
 }
 
 /// One throw of the J.
@@ -76,18 +70,15 @@ pub(super) struct Cast {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Lane {
     pub(super) t: f64,
-    pub(super) at: W2,
-    pub(super) dir: W2,
     pub(super) reach: f64,
     pub(super) secs: f64,
 }
 
-/// A blow the canopy took: where, whether somebody ran into it.
+/// A blow the canopy took, or somebody running into it: where.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Tok {
     pub(super) t: f64,
     pub(super) at: W2,
-    pub(super) bump: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -122,7 +113,6 @@ pub(super) struct Flight {
     pub(super) t: f64,
     pub(super) beat: f64,
     pub(super) me: W2,
-    pub(super) foe: W2,
     pub(super) had: bool,
     pub(super) post: W2,
     pub(super) down: W2,
@@ -206,8 +196,6 @@ impl Track {
             "bf_aim" => s.modes.push((t, Mode::Aim)),
             "bf_lane" => s.lanes.push(Lane {
                 t,
-                at: w2(e, 3),
-                dir: w2(e, 5),
                 reach: e.f(7),
                 secs: e.f(8),
             }),
@@ -227,7 +215,6 @@ impl Track {
                 if let Some(c) = s.casts.last_mut() {
                     c.caught = Some(Catch {
                         t,
-                        swing: e.i(3) != 0,
                         foe: w2(e, 4),
                         secs: e.f(12),
                     });
@@ -235,11 +222,7 @@ impl Track {
             }
             "bf_zip" => {
                 if let Some(c) = s.casts.last_mut() {
-                    c.zip = Some(Zip {
-                        t,
-                        rope: w2(e, 7),
-                        secs: e.f(9),
-                    });
+                    c.zip = Some(Zip { t, rope: w2(e, 7) });
                 }
             }
             "bf_slip" | "bf_break" => {
@@ -251,26 +234,17 @@ impl Track {
             }
             "bf_pop" => {
                 s.modes.push((t, Mode::Guard(Some(s.pops.len()))));
-                let (before, after) = (e.i(10), e.i(11));
-                s.red.push((t, after));
+                s.red.push((t, e.i(11)));
                 s.pops.push(Pop {
                     t,
-                    at: w2(e, 3),
                     dir: w2(e, 5),
-                    r: e.f(7),
                     big: e.i(8) != 0,
                     hit: e.i(9) != 0,
-                    before,
-                    after,
                 });
             }
             "bf_tok" => {
                 s.red.push((t, e.i(5)));
-                s.toks.push(Tok {
-                    t,
-                    at: w2(e, 3),
-                    bump: e.i(6) != 0,
-                });
+                s.toks.push(Tok { t, at: w2(e, 3) });
             }
             "bf_puddle" => s.puddles.push(Puddle {
                 t,
@@ -278,7 +252,12 @@ impl Track {
                 r: e.f(5),
                 secs: e.f(6),
             }),
-            k if k.starts_with("bf_cloud") || matches!(k, "bf_rain" | "bf_lend" | "bf_saved" | "bf_home" | "bf_wring" | "bf_splash") => {
+            k if k.starts_with("bf_cloud")
+                || matches!(
+                    k,
+                    "bf_rain" | "bf_lend" | "bf_saved" | "bf_home" | "bf_wring" | "bf_splash"
+                ) =>
+            {
                 s.cloud(e, t, late);
             }
             "bf_up" => {
@@ -287,7 +266,6 @@ impl Track {
                     t,
                     beat: e.f(8).max(0.1),
                     me: w2(e, 3),
-                    foe: w2(e, 5),
                     had: e.i(7) != 0,
                     post: w2(e, 9),
                     down: w2(e, 11),

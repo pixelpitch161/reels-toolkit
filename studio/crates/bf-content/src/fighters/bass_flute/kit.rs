@@ -354,7 +354,12 @@ impl Sheet {
 
 /// Whether a pixel of something `solid` (0 to 1) is still there: things go in a checkered dither, never softly.
 pub(super) fn dither(x: i64, y: i64, solid: f64) -> bool {
-    const B: [[f64; 4]; 4] = [[0.0, 8.0, 2.0, 10.0], [12.0, 4.0, 14.0, 6.0], [3.0, 11.0, 1.0, 9.0], [15.0, 7.0, 13.0, 5.0]];
+    const B: [[f64; 4]; 4] = [
+        [0.0, 8.0, 2.0, 10.0],
+        [12.0, 4.0, 14.0, 6.0],
+        [3.0, 11.0, 1.0, 9.0],
+        [15.0, 7.0, 13.0, 5.0],
+    ];
     solid >= 1.0 || (B[y.rem_euclid(4) as usize][x.rem_euclid(4) as usize] + 0.5) / 16.0 < solid
 }
 
@@ -471,7 +476,11 @@ impl Canopy {
 
     /// Two ways square to the shaft.
     fn square(&self) -> (V3, V3) {
-        let up = if self.axis[1].abs() < 0.95 { [0.0, 1.0, 0.0] } else { [0.0, 0.0, -1.0] };
+        let up = if self.axis[1].abs() < 0.95 {
+            [0.0, 1.0, 0.0]
+        } else {
+            [0.0, 0.0, -1.0]
+        };
         let a = unit(cross(up, self.axis));
         (a, cross(self.axis, a))
     }
@@ -521,12 +530,18 @@ impl Canopy {
                 let (p01, p11) = (give(a[j + 1], u1), give(b[j + 1], u1));
                 // the way the cloth faces: out of the umbrella
                 let nn = cross(sub(p11, p00), sub(p10, p01));
-                let nn = unit(if dot(nn, self.axis) + 0.35 * dot(nn, sub(place(mid_a, rib[STEPS]), self.apex)) < 0.0 {
+                let nn = unit(
+                    if dot(nn, self.axis) + 0.35 * dot(nn, sub(place(mid_a, rib[STEPS]), self.apex)) < 0.0 {
+                        mul(nn, -1.0)
+                    } else {
+                        nn
+                    },
+                );
+                let nn = if self.open > 1.35 && dot(nn, self.axis) < 0.0 {
                     mul(nn, -1.0)
                 } else {
                     nn
-                });
-                let nn = if self.open > 1.35 && dot(nn, self.axis) < 0.0 { mul(nn, -1.0) } else { nn };
+                };
                 let centre = mul(add(add(p00, p01), add(p10, p11)), 0.25);
                 let outside = dot(nn, sub(view, centre)) > 0.0;
                 let k = dot(if outside { nn } else { mul(nn, -1.0) }, sun);
@@ -580,7 +595,14 @@ impl Canopy {
             }
             let tip = see(cam, add(self.apex, mul(self.axis, 0.2 * self.r))).0;
             let hem = see(cam, sub(self.apex, mul(self.axis, 1.0 * self.r))).0;
-            roll(sh, tip, hem, (0.17 + 0.5 * self.open) * self.r * ppu, self.red, self.spin);
+            roll(
+                sh,
+                tip,
+                hem,
+                (0.17 + 0.5 * self.open) * self.r * ppu,
+                self.red,
+                self.spin,
+            );
             return;
         }
         strips.sort_by(|a, b| b.z.total_cmp(&a.z));
@@ -651,7 +673,15 @@ fn roll(sh: &mut Sheet, tip: P2, hem: P2, half: f64, red: i64, spin: f64) {
     let at = |u: f64, v: f64| (tip.0 + dx * u + nx * half * v, tip.1 + dy * u + ny * half * v);
     let shape = |g: f64| {
         let w = 1.0 + g / half;
-        vec![at(-g / n, 0.16 * w), at(1.0, w), at(1.0 + 0.09, 0.5 * w), at(1.0, 0.1), at(1.0 + 0.09, -0.5 * w), at(1.0, -w), at(-g / n, -0.16 * w)]
+        vec![
+            at(-g / n, 0.16 * w),
+            at(1.0, w),
+            at(1.0 + 0.09, 0.5 * w),
+            at(1.0, 0.1),
+            at(1.0 + 0.09, -0.5 * w),
+            at(1.0, -w),
+            at(-g / n, -0.16 * w),
+        ]
     };
     sh.poly(&shape(1.4), INK);
     let turn = (spin / (TAU / PANELS as f64)).round();
@@ -667,13 +697,15 @@ fn roll(sh: &mut Sheet, tip: P2, hem: P2, half: f64, red: i64, spin: f64) {
         } else {
             WHITE
         };
-        Some(cloth[if v > 0.25 {
-            0
-        } else if v > -0.4 {
-            1
-        } else {
-            2
-        }])
+        Some(
+            cloth[if v > 0.25 {
+                0
+            } else if v > -0.4 {
+                1
+            } else {
+                2
+            }],
+        )
     });
     sh.dot(tip, 3, SILVER[0]);
 }
@@ -715,16 +747,30 @@ pub(super) fn pole(sh: &mut Sheet, a: P2, b: P2, w: f64) {
     let (nx, ny) = if ux >= 0.0 { (uy, -ux) } else { (-uy, ux) };
     let side = |q: P2, k: f64| (q.0 + nx * k, q.1 + ny * k);
     let h = w / 2.0;
-    sh.poly(&[side(a, h + 1.0), side(b, h + 1.0), side(b, -h - 1.0), side(a, -h - 1.0)], INK);
+    sh.poly(
+        &[side(a, h + 1.0), side(b, h + 1.0), side(b, -h - 1.0), side(a, -h - 1.0)],
+        INK,
+    );
     sh.poly(&[side(a, h), side(b, h), side(b, -h), side(a, -h)], SILVER[1]);
     sh.poly(&[side(a, h), side(b, h), side(b, h * 0.2), side(a, h * 0.2)], SILVER[0]);
-    sh.poly(&[side(a, -h * 0.5), side(b, -h * 0.5), side(b, -h), side(a, -h)], SILVER[2]);
+    sh.poly(
+        &[side(a, -h * 0.5), side(b, -h * 0.5), side(b, -h), side(a, -h)],
+        SILVER[2],
+    );
     // the joints of a tube that slides out of itself
     let mut at = 14.0;
     while at < n - 6.0 {
         let q = (a.0 + ux * at, a.1 + uy * at);
         let q2 = (q.0 + ux * 2.0, q.1 + uy * 2.0);
-        sh.poly(&[side(q, h + 1.0), side(q2, h + 1.0), side(q2, -h - 1.0), side(q, -h - 1.0)], SILVER[0]);
+        sh.poly(
+            &[
+                side(q, h + 1.0),
+                side(q2, h + 1.0),
+                side(q2, -h - 1.0),
+                side(q, -h - 1.0),
+            ],
+            SILVER[0],
+        );
         at += 17.0;
     }
 }
@@ -732,12 +778,9 @@ pub(super) fn pole(sh: &mut Sheet, a: P2, b: P2, w: f64) {
 // ------------------------------------------------------------------ the flute
 
 /// The model's own measurements (`scripts/models/bass_flute_model.py` prints them): its half length, the tube's
-/// distance from its middle (the short leg is on the other side), the short leg's, and where along it the lip
-/// plate and the bow lie.
+/// distance from its middle (the short leg is on the other side).
 pub(super) const HALF: f64 = 0.978;
 const TUBE_Y: f64 = 0.118;
-const LEG_Y: f64 = -0.195;
-const LIP_X: f64 = -0.407;
 /// How big it is out of its ball: its model's radius in units.
 pub(super) const LONG: f64 = 1.16;
 /// The degrees between two of its sprites.
@@ -811,17 +854,9 @@ impl Flute {
         (self.c.0 + self.r * (u * c - v * s), self.c.1 - self.r * (u * s + v * c))
     }
 
-    /// The J's end, the foot's, and the lip plate's middle.
-    pub(super) fn hook(&self) -> P2 {
-        self.at(-HALF, (TUBE_Y + LEG_Y) / 2.0)
-    }
-
+    /// Its foot's end.
     pub(super) fn foot_end(&self) -> P2 {
         self.at(HALF, TUBE_Y)
-    }
-
-    pub(super) fn lips(&self) -> P2 {
-        self.at(LIP_X, LEG_Y)
     }
 
     /// The same flute moved so that its tube's line passes through `q` at `u` along it.
@@ -886,13 +921,15 @@ impl Flute {
             };
             // rounded: light above, dark below, whichever way it is turned
             let up = q * lit * c + if c.abs() < 0.3 { -q * lit * s } else { 0.0 };
-            Some(cloth[if up > 0.3 {
-                0
-            } else if up > -0.45 {
-                1
-            } else {
-                2
-            }])
+            Some(
+                cloth[if up > 0.3 {
+                    0
+                } else if up > -0.45 {
+                    1
+                } else {
+                    2
+                }],
+            )
         });
         sh.seg(self.at(tip, TUBE_Y), self.at(tip + 0.1, TUBE_Y), 2.0, SILVER[0]);
     }

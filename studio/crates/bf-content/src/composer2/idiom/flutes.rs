@@ -1,4 +1,4 @@
-//! The flute sheets: FLUTE and PICCOLO, against the flutes' rows of "The brass and flutes' techniques" of the
+//! The flute sheets: FLUTE, PICCOLO and BASS FLUTE, against the flutes' rows of "The brass and flutes' techniques" of the
 //! playing guide.
 
 use bf_sound::voice::engine2::play::Technique;
@@ -27,6 +27,10 @@ const ASIDE: &[(&str, &str)] = &[
         "special moves only: a key click has no tone to carry a written pitch through a band",
     ),
     (
+        "Slap",
+        "special moves only: a tongue ram is a thump under the written pitch, not a note of the line",
+    ),
+    (
         "AirTone",
         "special moves only: breath with hardly a note cannot carry a tune or a backing line",
     ),
@@ -37,7 +41,7 @@ const ASIDE: &[(&str, &str)] = &[
 ];
 
 /// Every flute sheet.
-pub(super) static SHEETS: &[&Idiom] = &[&FLUTE, &PICCOLO];
+pub(super) static SHEETS: &[&Idiom] = &[&FLUTE, &PICCOLO, &BASS_FLUTE];
 
 static FLUTE: Idiom = Idiom {
     name: "FLUTE",
@@ -120,6 +124,53 @@ static PICCOLO: Idiom = Idiom {
         moves: &[("TRILL", 0.45), ("OVER THE BAND", 1.8), ("GLASS SHATTER", 0.6)],
         sounds: &[],
         beats: &[],
+    },
+    aside: ASIDE,
+};
+
+/// The bass flute: slow to speak and never in a hurry, so its lines creep. It scoops in from a semitone below, slurs
+/// and glides, sags off the ends of its phrases, breathes aloud every two bars and lets a late vibrato into its long
+/// notes; it tongues little, and nothing low and fast. Its tune sits in its second octave, where a band lets it be
+/// heard; the bottom one is for the part under somebody else's tune.
+static BASS_FLUTE: Idiom = Idiom {
+    name: "BASS FLUTE",
+    tune: (60, 76),
+    top: 81,
+    centre: 67,
+    backing: Backing::Held,
+    back: (50, 62),
+    fastest: 0.13,
+    breath: Some(2.0),
+    light: &[
+        on(Way::Slur, Joined),
+        on(Way::Swell, LongBacking),
+        on(Way::Tongue(SoftTongue), Fits::Backing),
+        only(Way::Tongue(Breath), PhraseStart),
+        on(Way::Stop, Short),
+    ],
+    middle: &[
+        on(Way::Vibrato(16.0), LongTune),
+        on(Way::Scoop(-100.0), PhraseStart),
+        on(Way::Glide, Joined),
+        on(Way::Fall(-200.0), PhraseEnd),
+        on(Way::Tongue(BackTongue), Run),
+        on(Way::Scoop(-150.0), Peak),
+    ],
+    heavy: &[
+        on(Way::Tech(Flutter), LongTune),
+        on(Way::Bend(-90.0), LongTune),
+        on(Way::Doit(200.0), PhraseEnd),
+        on(Way::Sforzando, LongBacking),
+    ],
+    heavy_hit: &[Way::Tech(Flutter), Way::Fall(-300.0)],
+    restrike: 0.7,
+    reads: Reads {
+        plain_hits: &["pop", "bigpop", "bump"],
+        lights: &["bf_tok", "bf_catch"],
+        moves: &[("JUST YOU", 0.0), ("UP AND AWAY", 0.0), ("ONE DROP", 0.0)],
+        sounds: &[("bf_catch", 0.32), ("bf_wring", 0.7), ("bf_down", 1.5)],
+        // the thunder; the flight, from the ground to the bow; the storm, from the low note to the bloom
+        beats: &[("bf_cloud", 3.0), ("bf_up", 12.0), ("bf_low", 12.0)],
     },
     aside: ASIDE,
 };

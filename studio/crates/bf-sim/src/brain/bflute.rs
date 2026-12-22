@@ -5,7 +5,7 @@
 //! Its standard attack is **HOOK AND POP**, a loop of one bar with its blow on the bar's first beat:
 //!
 //! - beat 1, the pop: the canopy bursts open in the enemy's face and throws it off the cloth ([`pop`]);
-//! - beat 2: it strolls behind the open canopy, which takes half of what comes from the front and bounces whoever
+//! - beat 2: it strolls behind the open canopy, which takes a third of what comes from the front and bounces whoever
 //!   runs into it, and furls it on the half ([`FURL`]);
 //! - beat 3: it flips the flute over, the J forward, and draws back; the lane it will take follows the enemy, is fixed
 //!   a quarter of a beat before it goes, and shows on the floor (a tell the enemy's brain can read);
@@ -82,14 +82,14 @@ pub const GUARD_R: f64 = 1.5;
 /// Half the angle the open canopy covers (its cosine), for its guard.
 const FRONT: f64 = 0.5;
 
-/// Balance (Dec 22): every hit of its own times this.
-pub(crate) const TUNE: f64 = 1.0;
+/// Balance (Dec 22): every hit of its own times this. It lands one blow a bar where others land four, so each is big.
+pub(crate) const TUNE: f64 = 2.3;
 /// How much of a hit lands on it: with nothing between, and through the canopy.
-pub(crate) const FRAIL: f64 = 1.5;
-const COVER: f64 = 0.5;
+pub(crate) const FRAIL: f64 = 2.0;
+const COVER: f64 = 0.7;
 /// Damage: the pop, the BIG POP, and running into the canopy.
-const DMG_POP: f64 = 4.0 * TUNE;
-const DMG_BIG: f64 = 9.0 * TUNE;
+const DMG_POP: f64 = 4.2 * TUNE;
+const DMG_BIG: f64 = 8.0 * TUNE;
 const DMG_BUMP: f64 = 0.8 * TUNE;
 /// The speed boost a pop throws the enemy with, and the BIG POP.
 const THROW: f64 = 2.4;
@@ -105,6 +105,8 @@ const TOKS: i64 = 2;
 const SHAKEN: f64 = 1.2;
 /// Bars UP AND AWAY waits for the hook to bring it the enemy.
 const KEEP: i64 = 2;
+/// Bars of its hook that JUST YOU leaves after another special.
+const BETWEEN: f64 = 2.0;
 /// Beats a special that could not start waits for its moment (fights without the rework's ground rules).
 pub const WAIT: f64 = 8.0;
 /// Seconds of daze the enemy is given each step it is held up in the air (so it ends just after it is let go).
@@ -172,6 +174,8 @@ pub struct State {
     waiting: Option<(Special, f64)>,
     /// Bars UP AND AWAY has been ready with nobody on the J.
     kept: i64,
+    /// The last moment one of its specials was under way.
+    t_busy: Option<f64>,
 }
 
 /// Its specials.
@@ -260,6 +264,16 @@ pub fn busy(f: &Fight, k: usize) -> bool {
     s.cloud.is_some() || s.flight.is_some() || s.storm.is_some()
 }
 
+/// Whether fighter `k` hangs from its own umbrella high above the ring, or out of the picture, where nothing down there
+/// can hit it.
+pub fn aloft(f: &Fight, k: usize) -> bool {
+    on(f, k)
+        && f.brain.bflute[k]
+            .flight
+            .as_ref()
+            .is_some_and(|s| s.aloft(f.t, f.rules.beat))
+}
+
 /// Beats since the fight started.
 fn cyc(f: &Fight) -> f64 {
     (f.t - f.rules.t_fight) / f.rules.beat
@@ -300,7 +314,10 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
     // UP AND AWAY starts with the enemy on the J, or, when the hook has come back without it for a few bars, by
     // catching it wherever it is
     let empty = what == Special::Flight && !carries(f, k) && f.brain.bflute[k].kept <= KEEP;
-    !on_the_one(f) || empty || !may(f, k, what)
+    // the hook has its bars between two specials
+    let since = f.brain.bflute[k].t_busy.map_or(f64::INFINITY, |t| f.t - t);
+    let soon = what == Special::Cloud && since < (BETWEEN * BAR - 0.5) * f.rules.beat;
+    !on_the_one(f) || empty || soon || !may(f, k, what)
 }
 
 /// `fire`'s branch for the BASS FLUTE: says whether it took the special. One that cannot start now (a fight without the
@@ -312,7 +329,7 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     let Some(what) = Special::of(&ab.kind) else {
         return false;
     };
-    if may(f, k, what) {
+    if on_the_one(f) && may(f, k, what) {
         begin(f, k, what);
     } else {
         f.brain.bflute[k].waiting = Some((what, f.t));
@@ -433,8 +450,9 @@ fn pop(f: &mut Fight, k: usize) {
     }
     if let Some(p) = pulled {
         // the last of the way
-        f.balls[o].p = p.to;
-        f.balls[k].p = p.me1;
+        let (lim, lim_me) = (f.rules.a - radius(f, o), f.rules.a - radius(f, k));
+        f.balls[o].p = inside(p.to, lim);
+        f.balls[k].p = inside(p.me1, lim_me);
     }
     let (me, foe) = (f.balls[k].p, f.balls[o].p);
     let d = geom::sub(foe, me);
@@ -590,12 +608,20 @@ fn reach(f: &mut Fight, k: usize) {
     let lim = f.rules.a - radius(f, o) - 0.03;
     let lim_me = f.rules.a - radius(f, k) - 0.03;
     if there && free(f, o) {
-        let u = if dist > 1e-6 { geom::div(geom::sub(foe, me), dist) } else { dir };
+        let u = if dist > 1e-6 {
+            geom::div(geom::sub(foe, me), dist)
+        } else {
+            dir
+        };
         let a0 = ang(u);
         let round = if near { swing(me, a0, dist, lim) } else { None };
         let give = gives(f, o);
         let (to, me1, sw) = if let Some(turn) = round {
-            (geom::add(me, geom::scale(way(a0 + turn), TIP)), me, Some((a0, turn, dist)))
+            (
+                geom::add(me, geom::scale(way(a0 + turn), TIP)),
+                me,
+                Some((a0, turn, dist)),
+            )
         } else {
             // the two come together, the light one more than the heavy one (nearer than the tip they come apart)
             let gap = dist - TIP;
@@ -683,14 +709,16 @@ fn carry(f: &mut Fight, k: usize) {
             }
             None => mix(p.from, p.to, e),
         };
-        f.balls[o].p = q;
-        f.balls[k].p = me;
+        // (the ropes can come in meanwhile)
+        let (lim, lim_me) = (f.rules.a - radius(f, o), f.rules.a - radius(f, k));
+        f.balls[o].p = inside(q, lim);
+        f.balls[k].p = inside(me, lim_me);
         f.balls[k].v = geom::scale(U, 1e-3);
         f.balls[k].th = ang(geom::sub(q, me)).rem_euclid(dmath::TAU);
     }
     if let Some((t0, t1, a, b)) = f.brain.bflute[k].zip {
         let u = clamp((t - t0) / (t1 - t0).max(1e-6), 0.0, 1.0);
-        f.balls[k].p = mix(a, b, ease(u));
+        f.balls[k].p = inside(mix(a, b, ease(u)), f.rules.a - radius(f, k));
     }
 }
 
@@ -905,6 +933,9 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     cloud::step(f, k, dt);
     flight::step(f, k);
     storm::step(f, k);
+    if busy(f, k) {
+        f.brain.bflute[k].t_busy = Some(f.t);
+    }
     let now = ((cyc(f) + 1e-6) * 4.0).floor() as i64;
     let last = f.brain.bflute[k].mark.unwrap_or(-1);
     for q in last + 1..=now {

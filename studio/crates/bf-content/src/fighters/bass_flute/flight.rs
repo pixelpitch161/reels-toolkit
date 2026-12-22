@@ -13,7 +13,9 @@ use bf_picture::ring::state::BallState;
 use bf_picture::scene::to_world;
 
 use super::hold::{self, Held, Lies};
-use super::kit::{Canopy, DEEP, Flute, INK, LIGHT, LONG, Layer, P2, Sheet, W2, dither, ease, ease_out, lerp, lerp2, rnd, see};
+use super::kit::{
+    Canopy, DEEP, Flute, INK, LIGHT, LONG, Layer, P2, Sheet, W2, dither, ease, ease_out, lerp, lerp2, rnd, see,
+};
 use super::pop::floor_at;
 use super::scene::{Body, F, Scene, arch};
 use super::track::Flight;
@@ -123,7 +125,11 @@ fn theirs(f: &Flight, v: f64, at: W2) -> Place {
     }
     if v < FALL {
         let trail = -1.0 * (1.0 - ease((v - IN - 0.4) / 0.8));
-        let sway = if v < FREEZE { 0.18 * dmath::sin((v - FLIP) * PI) } else { 0.0 };
+        let sway = if v < FREEZE {
+            0.18 * dmath::sin((v - FLIP) * PI)
+        } else {
+            0.0
+        };
         return Place {
             p: go(go(me.p, D, NEARER), U, trail + sway),
             lift: hang(1.0),
@@ -270,7 +276,11 @@ pub(super) fn held(s: &Scene, f: &Flight, b: &Body, dir: V3) -> Held {
         1.95 * hold::burst((v - 0.62) * f.beat)
     };
     let mut c = Canopy::new(apex, [0.9 * side, 0.86 * height.max(0.4), -0.35 * height], r.max(0.05));
-    let blow = if v < FLIP { 0.0 } else { ease((v - FLIP) * f.beat / (3.0 * F)) };
+    let blow = if v < FLIP {
+        0.0
+    } else {
+        ease((v - FLIP) * f.beat / (3.0 * F))
+    };
     // it shakes itself right again once it is down
     let right = ease((v - LAND - 0.25) / 0.12);
     c.open = 1.0 + 0.62 * blow * (1.0 - right);
@@ -318,7 +328,11 @@ pub(super) fn hat(s: &Scene, f: &Flight, sits: P2) -> Option<(P2, f64, f64)> {
     let q = mine(f, GUST);
     let from = see(s.cam, to_world(q.p[0], q.p[1], 0.6 + q.lift)).0;
     let to = see(s.cam, to_world(f.land[0], f.land[1], 0.6)).0;
-    let w = if v > FREEZE { FREEZE + (v - FALL).max(0.0) * (LAND - FREEZE) / (LAND - FALL) } else { v };
+    let w = if v > FREEZE {
+        FREEZE + (v - FALL).max(0.0) * (LAND - FREEZE) / (LAND - FALL)
+    } else {
+        v
+    };
     let u = (w - GUST - 0.12) / (LAND - GUST - 0.12);
     // it swings from side to side as it sinks
     let ph = u * TAU * 2.25;
@@ -328,12 +342,18 @@ pub(super) fn hat(s: &Scene, f: &Flight, sits: P2) -> Option<(P2, f64, f64)> {
     let end = to.1 - 30.0;
     let y = lerp(from.1 - 28.0, end, u) - hop + 9.0 * (dmath::cos(2.0 * ph) - 1.0) * (1.0 - u);
     let near = ease((v - LAND + 0.35) / 0.35);
-    Some(((lerp(x, sits.0, near), lerp(y, sits.1, near)), 0.5 * dmath::cos(ph) * (1.0 - u), 1.0 + 0.7 * ease(u / 0.12) * (1.0 - near)))
+    Some((
+        (lerp(x, sits.0, near), lerp(y, sits.1, near)),
+        0.5 * dmath::cos(ph) * (1.0 - u),
+        1.0 + 0.7 * ease(u / 0.12) * (1.0 - near),
+    ))
 }
 
 /// The floor under it: their shadows are the ring's own; here the crater.
 pub(super) fn floor(s: &Scene, f: &Flight, arr: &mut Img<f32>) {
-    let Some(t1) = f.crash.filter(|&q| q <= s.t) else { return };
+    let Some(t1) = f.crash.filter(|&q| q <= s.t) else {
+        return;
+    };
     let age = s.t - t1;
     let life = 9.0 * f.beat;
     if age > life {
@@ -362,7 +382,12 @@ pub(super) fn floor(s: &Scene, f: &Flight, arr: &mut Img<f32>) {
             let long = 1.35 + 0.5 * rnd(i as usize, 83);
             for j in 0..4 {
                 let next = go(at, [dmath::cos(a), dmath::sin(a)], long * run / 4.0);
-                sh.seg(floor_at(s, at), floor_at(s, next), (w - f64::from(j) * 0.7).max(1.0), col);
+                sh.seg(
+                    floor_at(s, at),
+                    floor_at(s, next),
+                    (w - f64::from(j) * 0.7).max(1.0),
+                    col,
+                );
                 at = next;
                 a = a0 + 0.9 * (rnd((i * 7 + j) as usize, 84) - 0.5);
             }
@@ -410,7 +435,12 @@ fn gull(sh: &mut Sheet, c: P2, fly: Option<f64>, looks: bool) {
         let root = (c.0 + 2.0, c.1 - 8.0);
         for (w, col) in [(7.0, INK), (4.0, [196.0, 206.0, 226.0])] {
             sh.seg(root, (root.0 + 8.0, root.1 - up * 0.7 - 2.0), w, col);
-            sh.seg((root.0 + 8.0, root.1 - up * 0.7 - 2.0), (root.0 + 19.0, root.1 - up), w - 2.0, col);
+            sh.seg(
+                (root.0 + 8.0, root.1 - up * 0.7 - 2.0),
+                (root.0 + 19.0, root.1 - up),
+                w - 2.0,
+                col,
+            );
         }
     }
 }
@@ -434,7 +464,11 @@ pub(super) fn layers(s: &Scene, f: &Flight, out: &mut Vec<Layer>) {
     };
     if let Some((side, quick)) = gust {
         let b = s.mine();
-        let c = if b.s.0.is_finite() && s.me.vis { b.s } else { (W as f64 / 2.0, 230.0) };
+        let c = if b.s.0.is_finite() && s.me.vis {
+            b.s
+        } else {
+            (W as f64 / 2.0, 230.0)
+        };
         let mut sh = Sheet::new();
         for i in 0..14 {
             let life = 0.3 / quick;
@@ -460,7 +494,12 @@ pub(super) fn layers(s: &Scene, f: &Flight, out: &mut Vec<Layer>) {
         let left = FREEZE + 0.5;
         let mut sh = Sheet::new();
         if v < left {
-            gull(&mut sh, (foe.s.0 - 2.0, foe.s.1 - foe.rp - 9.0), None, v > FREEZE + 0.12);
+            gull(
+                &mut sh,
+                (foe.s.0 - 2.0, foe.s.1 - foe.rp - 9.0),
+                None,
+                v > FREEZE + 0.12,
+            );
         } else {
             let u = (v - left) * f.beat;
             let q = theirs(f, FREEZE, f.down);
@@ -530,7 +569,11 @@ pub(super) fn marks(s: &Scene, f: &Flight, sh: &mut Sheet) {
         sh.say("CLONK", (word.0, word.1 - hop), 3, LIGHT);
     };
     let post = see(s.cam, to_world(f.post[0], f.post[1], 1.2)).0;
-    clonk(f.clonks.first(), (post.0 + 12.0, post.1), (post.0 - 34.0, post.1 + 78.0));
+    clonk(
+        f.clonks.first(),
+        (post.0 + 12.0, post.1),
+        (post.0 - 34.0, post.1 + 78.0),
+    );
     // nobody to be seen: it goes round the outside, by the sound of it
     clonk(f.clonks.get(1), (edge - 3.0, 170.0), (edge - 48.0, 132.0));
     clonk(f.clonks.get(2), (3.0, 190.0), (48.0, 152.0));

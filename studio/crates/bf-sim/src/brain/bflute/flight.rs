@@ -9,6 +9,7 @@
 //! The fight holds both of them all the way (`Ball::held`) and moves them inside the ring; how high they are, and that
 //! they leave the picture, is the picture's. The enemy is dazed until just before the next pop. It starts only when
 //! nothing else drives the enemy (or when the J already has it). Something that takes hold of either of them breaks it.
+//! While the flute is up there nothing on the floor can hit it ([`Flight::aloft`]).
 //!
 //! Events: `bf_up` (the flute's x, y, the enemy's x, y, 1 when the J already had it, the beat, the post's x, y, where
 //! they come down x, y, and where the flute lands x, y); `bf_clonk` (0 to 2, x, y); `bf_gone`; `bf_in`; `bf_flip`;
@@ -42,7 +43,7 @@ pub const END: f64 = 12.0;
 const SWING: f64 = 0.5;
 /// Damage: a clonk, and the crash.
 const DMG_CLONK: f64 = 2.0 * TUNE;
-const DMG_CRASH: f64 = 10.0 * TUNE;
+const DMG_CRASH: f64 = 8.5 * TUNE;
 
 /// One under way.
 #[derive(Clone, Debug, PartialEq)]
@@ -57,6 +58,13 @@ pub struct Flight {
     land: V2,
     /// The marks handled.
     done: usize,
+}
+
+impl Flight {
+    /// Whether the flute is up in the air at `t`.
+    pub(super) fn aloft(&self, t: f64, beat: f64) -> bool {
+        ((LIFT * 0.5)..(LAND - 0.2)).contains(&((t - self.t0) / beat))
+    }
 }
 
 /// Its marks, in order.
@@ -193,8 +201,14 @@ pub fn step(f: &mut Fight, k: usize) {
     let (me, foe) = places(&s, into);
     let lim = f.rules.a - radius(f, o);
     f.balls[k].p = inside(me, lim);
+    if into < LAND {
+        // (a move of the enemy's that let go of it does not bring it down)
+        f.balls[k].held = true;
+        f.balls[k].boost = 0.0;
+    }
     if into < CRASH {
         let b = &mut f.balls[o];
+        b.held = true;
         b.p = inside(foe, lim);
         b.stun = b.stun.max(DAZE);
     }

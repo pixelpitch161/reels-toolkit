@@ -62,7 +62,11 @@ impl Held {
 
 /// How steeply the open canopy is raised, by which way on the picture it faces: so that we always see its outside.
 pub(super) fn raised(dir: V3) -> f64 {
-    let deg = if dir[2] < 0.0 { 50.0 - 20.0 * dir[2] } else { 50.0 - 16.0 * dir[2] };
+    let deg = if dir[2] < 0.0 {
+        50.0 - 20.0 * dir[2]
+    } else {
+        50.0 - 16.0 * dir[2]
+    };
     deg * PI / 180.0
 }
 
@@ -100,7 +104,15 @@ pub(super) fn along(cam: &Cam, b: &Body, dir: V3, turn: f64, shift: f64) -> Flut
 
 /// The size of a canopy bursting open, `age` seconds after the beat it opens on (it starts a little before).
 pub(super) fn burst(age: f64) -> f64 {
-    const KEYS: [(f64, f64); 7] = [(-1.4, 0.0), (-1.0, 0.4), (0.0, 0.85), (1.0, 1.18), (2.0, 1.04), (3.2, 0.97), (4.4, 1.0)];
+    const KEYS: [(f64, f64); 7] = [
+        (-1.4, 0.0),
+        (-1.0, 0.4),
+        (0.0, 0.85),
+        (1.0, 1.18),
+        (2.0, 1.04),
+        (3.2, 0.97),
+        (4.4, 1.0),
+    ];
     let f = age / F;
     if f <= KEYS[0].0 {
         return 0.0;
@@ -116,7 +128,11 @@ pub(super) fn burst(age: f64) -> f64 {
 /// The canopy's radius `age` seconds after a pop of radius `r`.
 fn pop_size(age: f64, r: f64) -> f64 {
     let big = r * burst(age);
-    if age < STAYS { big } else { lerp(r, GUARD, ease((age - STAYS) / SHRINKS)) }
+    if age < STAYS {
+        big
+    } else {
+        lerp(r, GUARD, ease((age - STAYS) / SHRINKS))
+    }
 }
 
 /// Its turn round the shaft: an eighth a beat, quick on the beat and then still.
@@ -211,7 +227,11 @@ fn out_there(c: &Cast, b: &Body, foe: W2, t: f64, beat: f64, dir: V3) -> (V3, f6
     }
     let w = way3(c.dir);
     let tl = lost.unwrap_or(c.t + out);
-    if t < tl { (w, to(c.reach)) } else { (w, back(c.reach, tl)) }
+    if t < tl {
+        (w, to(c.reach))
+    } else {
+        (w, back(c.reach, tl))
+    }
 }
 
 /// The umbrella after the K.O. it won: first open between it and what flies off the enemy, then over its shoulder,
@@ -246,7 +266,9 @@ pub(super) fn at(s: &Scene) -> Held {
     let (t0, mode) = tr.mode(t);
     // a special that starts with a pop shows the pop first
     let (t0, mode) = match (mode, tr.pops.iter().rposition(|q| q.t <= t)) {
-        (Mode::Cloud(_) | Mode::Storm(_), Some(i)) if t - tr.pops[i].t < STAYS + SHRINKS && tr.pops[i].t > t0 - 0.05 => {
+        (Mode::Cloud(_) | Mode::Storm(_), Some(i))
+            if t - tr.pops[i].t < STAYS + SHRINKS && tr.pops[i].t > t0 - 0.05 =>
+        {
             (tr.pops[i].t, Mode::Guard(Some(i)))
         }
         m => (t0, m.0),
@@ -260,7 +282,11 @@ pub(super) fn at(s: &Scene) -> Held {
                 None => GUARD * burst(age),
             };
             // it is thrust out with the pop, and comes back to a shield
-            let push = if from.is_some() { 0.3 * (1.0 - ease(age / 0.3)) } else { 0.0 };
+            let push = if from.is_some() {
+                0.3 * (1.0 - ease(age / 0.3))
+            } else {
+                0.0
+            };
             let way = match from {
                 Some(i) if age < STAYS => way3(tr.pops[i].dir),
                 _ => dir,
@@ -305,7 +331,11 @@ pub(super) fn at(s: &Scene) -> Held {
     {
         let left = q.t - t;
         let way = way3(q.dir);
-        let from = if matches!(mode, Mode::Cast(_) | Mode::Aim | Mode::Furl) { PI } else { 0.0 };
+        let from = if matches!(mode, Mode::Cast(_) | Mode::Aim | Mode::Furl) {
+            PI
+        } else {
+            0.0
+        };
         let turn = from * (1.0 - ease((WHIRL - left) / (WHIRL - 0.03)));
         let mut f = along(s.cam, &b, way, turn, lerp(0.0, 0.3, 1.0 - left / WHIRL));
         h = if left < PEEK {

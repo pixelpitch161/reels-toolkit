@@ -157,7 +157,9 @@ fn dark(low: &Storm, t: f64) -> f64 {
 
 /// The storm's dark over the stands, the ropes' shadow and the floor, and the crowd under its umbrellas.
 pub(super) fn sky(s: &Scene, arr: &mut Img<f32>) {
-    let Some(low) = s.tr.storms.iter().find(|q| q.t <= s.t) else { return };
+    let Some(low) = s.tr.storms.iter().find(|q| q.t <= s.t) else {
+        return;
+    };
     let k = dark(low, s.t);
     if k > 0.0 {
         for px in arr.data.chunks_exact_mut(3) {
@@ -196,7 +198,9 @@ fn beyond(ring: &[P2; 4], p: P2) -> f64 {
 /// Everybody in the stands opens an umbrella: a wave that runs out from the flute's tap, and at the end they are
 /// thrown up and gone.
 fn crowd(s: &Scene, low: &Storm, arr: &mut Img<f32>) {
-    let (Some((_, tap)), Some(sky)) = (low.tap, low.sky) else { return };
+    let (Some((_, tap)), Some(sky)) = (low.tap, low.sky) else {
+        return;
+    };
     if s.t < sky - 0.02 || s.t > low.end + 1.2 {
         return;
     }
@@ -238,7 +242,11 @@ fn crowd(s: &Scene, low: &Storm, arr: &mut Img<f32>) {
             if size <= 0.15 {
                 continue;
             }
-            let up = if age < 0.2 { 5.0 * dmath::sin(PI * age / 0.2) } else { 0.0 } + 22.0 * (gone / 0.22).max(0.0);
+            let up = if age < 0.2 {
+                5.0 * dmath::sin(PI * age / 0.2)
+            } else {
+                0.0
+            } + 22.0 * (gone / 0.22).max(0.0);
             let bob = 1.4 * dmath::sin(TAU * (s.t / (2.0 * beat) + rnd(i, 36)));
             brolly(&mut sh, (p.0, p.1 - up - bob), r * size, rnd(i, 37) * TAU, i);
         }
@@ -330,7 +338,9 @@ pub(super) fn rain(s: &Scene, out: &mut Vec<Layer>) {
 
 /// The sun comes through: a beam down to where the bloom was, in a dither.
 pub(super) fn sun(s: &Scene, img: &mut Img<u8>) {
-    let Some(low) = s.tr.storms.iter().find(|q| q.t <= s.t) else { return };
+    let Some(low) = s.tr.storms.iter().find(|q| q.t <= s.t) else {
+        return;
+    };
     let Some((t1, at, _)) = low.bloom else { return };
     let age = s.t - t1;
     let life = 3.2 * low.beat;

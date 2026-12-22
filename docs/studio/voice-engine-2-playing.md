@@ -204,7 +204,7 @@ a note's repeats already take turns among three slightly different takes (the br
 ## The brass and flutes' techniques
 
 The brass engine (TRUMPET, CORNET, FLUGELHORN, HORN, MELLOPHONE, TROMBONE, EUPHONIUM, TUBA, SOUSAPHONE) and the flute
-engine (FLUTE, PICCOLO) take the winds' fields below; this is how each sounds on them.
+engine (FLUTE, PICCOLO, BASS FLUTE) take the winds' fields below; this is how each sounds on them.
 
 | Technique | Ask for it with | What the engine does |
 |---|---|---|
@@ -221,7 +221,7 @@ engine (FLUTE, PICCOLO) take the winds' fields below; this is how each sounds on
 | Vibrato | `vibrato` | none asked: the player's own on notes of half a second or more (Tp1 5 cents, Tb1 4.8, Fl1 6 at 5.2 Hz, Pc1 5 at 5.8 Hz, Su1 none); 0 cents none |
 | Tongue stop, shortest note | `mute = Choked`, `Clipped` | the breath cut in 5 ms; a note of 60 ms at most |
 | Lip shake | `technique = Shake` | the lips flick to the next natural note up and back, 6.5 times a second, after 0.15 s |
-| Flutter tongue | `technique = Flutter` | the tongue rolls an R: the air cut and let go about 24 times a second |
+| Flutter tongue | `technique = Flutter` | the tongue rolls an R: the air cut and let go about 24 times a second (the bass flute's wide jet 22, nearly shut each time) |
 | Growl | `technique = Growl` | the player hums into the horn: a rough 92 Hz buzz in the breath under the note |
 | Half valve | `technique = HalfValve` | the valves half down: a choked, nasal note a little flat (Fh1 0.55, the rest 0.6) |
 | Natural note | `technique = Harmonic(n)` | brass: the n-th natural note, its fingering found to suit; flutes: the note fingered as the n-th harmonic of a lower one |
@@ -231,6 +231,7 @@ engine (FLUTE, PICCOLO) take the winds' fields below; this is how each sounds on
 | Stopped horn | `mute = Stopped` | the hand closing the bell: brassy and buzzing |
 | Whistle tone, jet whistle | `technique = WhistleTone`, `JetWhistle` | flutes: a faint pure whistle on a high harmonic; a rush of air through the tube |
 | Key clicks, air | `technique = KeyClick`, `AirTone` | flutes: the pads alone, pitched by the tube; the breath through the flute with no note |
+| Tongue ram | `technique = Slap` | flutes: the tongue shut into the mouth hole: a dark thump of the stopped tube at the note asked for (fingered a seventh higher), odd harmonics only |
 | Singing while playing | `technique = Sung(n)` | flutes: a hummed note n semitones from the played one, beating against it |
 
 A brass note over the player's reliable top (MELLOPHONE 81, EUPHONIUM 72, SOUSAPHONE 56, OPHICLEIDE and BARITONE HORN
@@ -319,7 +320,7 @@ same fields. A wind takes the ones its players have and leaves the rest (a flute
 | Fall, doit, bend | `bend` (down a fall, up a doit) |
 | Tongue stop | `mute = Choked` |
 | Flutter tongue, growl | `technique = Flutter`, `Growl` |
-| Slap tongue (reeds) | `technique = Slap` |
+| Slap tongue (reeds), tongue ram (flutes) | `technique = Slap` |
 | Subtone (saxophones) | `technique = Subtone` |
 | Air tone | `technique = AirTone` |
 | Key clicks | `technique = KeyClick` |

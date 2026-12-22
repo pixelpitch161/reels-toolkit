@@ -42,7 +42,14 @@ pub struct BassFluteLook {
 }
 
 impl BassFluteLook {
-    fn scene<'a>(&'a self, p: &'a PictureCtx, cam: &'a Cam, t: f64, me: &'a BallState, foe: &'a BallState) -> Scene<'a> {
+    fn scene<'a>(
+        &'a self,
+        p: &'a PictureCtx,
+        cam: &'a Cam,
+        t: f64,
+        me: &'a BallState,
+        foe: &'a BallState,
+    ) -> Scene<'a> {
         Scene {
             p,
             k: self.k,
@@ -135,7 +142,12 @@ impl Look for BassFluteLook {
                     _ => {}
                 }
                 // a flight that was broken off still has them in the air for a moment
-                if let Some(f) = self.tr.flights.iter().find(|f| f.broke.is_some_and(|b| t >= b && t < b + 0.3)) {
+                if let Some(f) = self
+                    .tr
+                    .flights
+                    .iter()
+                    .find(|f| f.broke.is_some_and(|b| t >= b && t < b + 0.3))
+                {
                     flight::shift(f, own, st, t);
                 }
                 let shape = shape.or_else(|| pop::squash(&self.tr.pops, !own, t));
@@ -204,7 +216,13 @@ impl Look for BassFluteLook {
         if kk == self.k {
             return col;
         }
-        let k = self.tr.clouds.iter().filter(|c| c.t <= t).map(|c| cloud::soaked(c, t)).fold(0.0, f64::max);
+        let k = self
+            .tr
+            .clouds
+            .iter()
+            .filter(|c| c.t <= t)
+            .map(|c| cloud::soaked(c, t))
+            .fold(0.0, f64::max);
         kit::mix(col, [40.0, 84.0, 150.0], 0.6 * k)
     }
 
@@ -236,7 +254,11 @@ impl Look for BassFluteLook {
 
     /// The rain's ticks do not pop.
     fn bold_hit_size(&self, _p: &PictureCtx, e: &Event, by_damage: HitSize) -> Option<HitSize> {
-        if e.kind == "hit" && e.s(7) == "rain" { None } else { Some(by_damage) }
+        if e.kind == "hit" && e.s(7) == "rain" {
+            None
+        } else {
+            Some(by_damage)
+        }
     }
 
     fn spark_big(&self) -> &[&str] {
@@ -324,7 +346,11 @@ impl Look for BassFluteLook {
             if let Some(sh) = &d.flute
                 && d.held.lies != Lies::Over
             {
-                let z = if d.held.lies == Lies::Under { s.back() + 0.02 } else { s.own_z() + 0.02 };
+                let z = if d.held.lies == Lies::Under {
+                    s.back() + 0.02
+                } else {
+                    s.own_z() + 0.02
+                };
                 out.push(Layer::new(z, sh.clone()));
             }
             if let Some(c) = &d.held.canopy {
@@ -359,7 +385,14 @@ impl Look for BassFluteLook {
     }
 
     /// Over everything but the numbers: the J that has the enemy by the rim, the hat, the words.
-    fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, _log: &mut DrawLog, f: &FrameCtx<'_>, _drawn: &[DrawnBall]) {
+    fn after_post(
+        &self,
+        p: &PictureCtx,
+        img: &mut Img<u8>,
+        _log: &mut DrawLog,
+        f: &FrameCtx<'_>,
+        _drawn: &[DrawnBall],
+    ) {
         let s = self.frame(p, f);
         weather::sun(&s, img);
         let b = s.mine();
@@ -372,7 +405,11 @@ impl Look for BassFluteLook {
         }
         if let Some((at, turn, on, size)) = hat::at(&s) {
             let mut sh = Sheet::new();
-            let edge = if p.dark_floor() > 0.0 { [120.0, 150.0, 214.0] } else { INK };
+            let edge = if p.dark_floor() > 0.0 {
+                [120.0, 150.0, 214.0]
+            } else {
+                INK
+            };
             kit::hat(&mut sh, at, turn, size, edge);
             // what stands before its ball stands before its hat
             let e = s.theirs();
@@ -399,16 +436,33 @@ impl Look for BassFluteLook {
 
     /// What is left of its umbrella: panels of cloth and pieces of the flute. (The hat comes down by itself.)
     fn shards(&self) -> Vec<String> {
-        ["blue", "white", "blue", "white", "blue", "white", "blue", "white", "tube", "tube", "tube", "crook"]
-            .map(String::from)
-            .to_vec()
+        [
+            "blue", "white", "blue", "white", "blue", "white", "blue", "white", "tube", "tube", "tube", "crook",
+        ]
+        .map(String::from)
+        .to_vec()
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_shard(&self, _p: &PictureCtx, arr: &mut Img<f32>, cam: &Cam, kind: &str, pos: V3, rot: f64, size: f64, curl: f64) {
+    fn draw_shard(
+        &self,
+        _p: &PictureCtx,
+        arr: &mut Img<f32>,
+        cam: &Cam,
+        kind: &str,
+        pos: V3,
+        rot: f64,
+        size: f64,
+        curl: f64,
+    ) {
         let (c, ppu, _) = see(cam, to_world(pos[0], pos[2], pos[1]));
         let k = ppu * size / 0.1;
-        let at = |a: f64, r: f64| (c.0 + k * r * dmath::cos(rot + a), c.1 + 0.85 * k * r * dmath::sin(rot + a));
+        let at = |a: f64, r: f64| {
+            (
+                c.0 + k * r * dmath::cos(rot + a),
+                c.1 + 0.85 * k * r * dmath::sin(rot + a),
+            )
+        };
         let mut sh = Sheet::new();
         match kind {
             "tube" => kit::pole(&mut sh, at(0.0, 0.3), at(TAU / 2.0, 0.3), 4.0),
@@ -420,7 +474,11 @@ impl Look for BassFluteLook {
                 sh.outline(1, INK);
             }
             _ => {
-                let col = if kind == "blue" { [0.0, 88.0, 232.0] } else { [232.0, 240.0, 255.0] };
+                let col = if kind == "blue" {
+                    [0.0, 88.0, 232.0]
+                } else {
+                    [232.0, 240.0, 255.0]
+                };
                 let w = 0.42 * (0.6 + 0.4 * dmath::cos(rot * 2.0 + curl)).abs();
                 sh.poly(&[at(0.0, 0.42), at(2.1, w), at(TAU / 2.0, 0.1), at(-2.1, w)], col);
                 sh.outline(1, INK);

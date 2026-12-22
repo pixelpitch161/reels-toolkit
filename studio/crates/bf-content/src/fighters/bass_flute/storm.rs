@@ -12,9 +12,7 @@ use bf_picture::scene::to_world;
 
 use super::cloud;
 use super::hold::{self, GUARD, Held, Lies};
-use super::kit::{
-    Canopy, INK, LIGHT, Layer, P2, Sheet, W2, add, dither, ease, ease_out, lerp, mul, rnd, see, way3,
-};
+use super::kit::{Canopy, INK, LIGHT, Layer, P2, Sheet, W2, add, dither, ease, ease_out, lerp, mul, rnd, see, way3};
 use super::pop::floor_at;
 use super::scene::{Body, F, Scene, arch};
 use super::track::Storm;
@@ -105,7 +103,11 @@ fn eight(s: &Scene, q: &Storm) -> Vec<Canopy> {
             let d = way3(face(if back < 0.5 { 1.0 } else { -1.0 }));
             let e = lerp(hold::raised(d) * 0.9, PI / 2.0, arch(back)) + 0.3 * (1.0 - fall);
             // each gives a little as it pushes
-            let push = if (PUSH..ROPE1).contains(&v) || (OVER..ROPE2).contains(&v) { 1.0 } else { 0.0 };
+            let push = if (PUSH..ROPE1).contains(&v) || (OVER..ROPE2).contains(&v) {
+                1.0
+            } else {
+                0.0
+            };
             let ripple = 0.05 * push * dmath::sin(s.t * 26.0 + 1.7 * i as f64);
             let p = at(lead + ripple * way, c);
             let h = 0.72 + 8.0 * (1.0 - fall) * (1.0 - fall) + hop + 0.12 * arch((v - WALL - late) / 0.25);
@@ -185,10 +187,21 @@ fn eight(s: &Scene, q: &Storm) -> Vec<Canopy> {
 /// How the flute is held in it.
 pub(super) fn held(s: &Scene, q: &Storm, b: &Body, dir: V3) -> Held {
     let v = into(q, s.t);
-    let side = if see(s.cam, add(b.w, dir)).0.0 < b.s.0 { -1.0 } else { 1.0 };
+    let side = if see(s.cam, add(b.w, dir)).0.0 < b.s.0 {
+        -1.0
+    } else {
+        1.0
+    };
     if s.t >= q.end || v >= DOWN {
         // the sun: a new canopy, all of it loaded
-        let mut h = hold::guard(s, b, dir, GUARD * 1.25 * hold::burst((v - DOWN) * q.beat), 0.0, hold::turned((v - DOWN) * q.beat, q.beat));
+        let mut h = hold::guard(
+            s,
+            b,
+            dir,
+            GUARD * 1.25 * hold::burst((v - DOWN) * q.beat),
+            0.0,
+            hold::turned((v - DOWN) * q.beat, q.beat),
+        );
         if let Some(c) = h.canopy.as_mut() {
             c.red = 8;
         }
@@ -210,13 +223,20 @@ pub(super) fn held(s: &Scene, q: &Storm, b: &Body, dir: V3) -> Held {
     if v < TAP + 0.6 {
         // it lifts the stick, and taps
         let u = v - PLIP;
-        let up = if v < TAP { 16.0 * ease((u - 0.12) / 0.3) * (1.0 - ease((v - TAP + 0.06) / 0.06)) } else { -3.0 };
+        let up = if v < TAP {
+            16.0 * ease((u - 0.12) / 0.3) * (1.0 - ease((v - TAP + 0.06) / 0.06))
+        } else {
+            -3.0
+        };
         return Held::new(hold::stick(b, side, -0.34 * ease(u / 0.2), up), Lies::Behind);
     }
     if v < HUSH + 0.7 {
         // it marches behind them, the umbrella over its shoulder, tapping on the beats
         let tap = 5.0 * (1.0 - s.pulse());
-        return Held::new(hold::stick(b, side, -0.1, if v < SPOKES { tap } else { 0.0 }), Lies::Behind);
+        return Held::new(
+            hold::stick(b, side, -0.1, if v < SPOKES { tap } else { 0.0 }),
+            Lies::Behind,
+        );
     }
     // it raises it like a baton, and down
     let u = ease((v - HUSH - 0.7) / 0.25);
@@ -258,7 +278,8 @@ pub(super) fn shift(q: &Storm, st: &mut BallState, t: f64) {
 
 /// Whether the enemy flies now.
 pub(super) fn aloft(q: &Storm, t: f64) -> bool {
-    q.bloom.is_some_and(|(t1, _, hit)| hit && (0.0..(DOWN - BLOOM) * q.beat).contains(&(t - t1)))
+    q.bloom
+        .is_some_and(|(t1, _, hit)| hit && (0.0..(DOWN - BLOOM) * q.beat).contains(&(t - t1)))
 }
 
 /// The shapes of the balls.
@@ -342,7 +363,11 @@ pub(super) fn layers(s: &Scene, q: &Storm, out: &mut Vec<Layer>) {
                 top.0 + dmath::cos(a) * q * age * 1.2,
                 top.1 - 8.0 + dmath::sin(a) * q * age * 1.5 + 420.0 * age * age,
             );
-            sh.dot(p, if age < 0.25 { 5 } else { 3 }, if i % 2 == 0 { LIGHT } else { [0.0, 96.0, 240.0] });
+            sh.dot(
+                p,
+                if age < 0.25 { 5 } else { 3 },
+                if i % 2 == 0 { LIGHT } else { [0.0, 96.0, 240.0] },
+            );
         }
         sh.outline(1, INK);
         out.push(Layer::new(front - 0.2, sh));
@@ -362,7 +387,11 @@ pub(super) fn layers(s: &Scene, q: &Storm, out: &mut Vec<Layer>) {
         let mut sh = Sheet::new();
         let mut order: Vec<usize> = (0..eight.len()).collect();
         order.sort_by(|&a, &b| {
-            (a % 2).cmp(&(b % 2)).then(see(s.cam, eight[b].heart()).2.total_cmp(&see(s.cam, eight[a].heart()).2))
+            (a % 2).cmp(&(b % 2)).then(
+                see(s.cam, eight[b].heart())
+                    .2
+                    .total_cmp(&see(s.cam, eight[a].heart()).2),
+            )
         });
         for i in order {
             let mut one = Sheet::new();
@@ -384,7 +413,10 @@ pub(super) fn layers(s: &Scene, q: &Storm, out: &mut Vec<Layer>) {
                 let a = TAU * i as f64 / 34.0 + 0.3 * rnd(i, 92);
                 let q = 190.0 + 190.0 * rnd(i, 93);
                 let r = 30.0 + q * (1.0 - dmath::exp(-3.0 * age)) / 1.6;
-                let p = (c.0 + r * dmath::cos(a), c.1 + 0.82 * r * dmath::sin(a) + 150.0 * age * age);
+                let p = (
+                    c.0 + r * dmath::cos(a),
+                    c.1 + 0.82 * r * dmath::sin(a) + 150.0 * age * age,
+                );
                 let n = if age < 0.3 {
                     6
                 } else if age < 0.5 {

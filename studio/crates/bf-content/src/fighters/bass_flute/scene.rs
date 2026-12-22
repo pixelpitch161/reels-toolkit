@@ -100,7 +100,11 @@ impl Scene<'_> {
     /// How far past a ball's rim its HP ring reaches now.
     pub(super) fn ring(&self) -> f64 {
         let g = &self.p.show.grid;
-        if self.p.bold && self.t >= g.t_fight + 0.85 && self.t < self.p.t_hs { HP_RING } else { 1.0 }
+        if self.p.bold && self.t >= g.t_fight + 0.85 && self.t < self.p.t_hs {
+            HP_RING
+        } else {
+            1.0
+        }
     }
 
     /// Where fighter `kk` was at `t`, from the recording.
@@ -116,5 +120,9 @@ impl Scene<'_> {
 
 /// 0 to 1 and back while `x` goes from 0 to 1, 0 outside.
 pub(super) fn arch(x: f64) -> f64 {
-    if (0.0..1.0).contains(&x) { dmath::sin(PI * x) } else { 0.0 }
+    if (0.0..1.0).contains(&x) {
+        dmath::sin(PI * x)
+    } else {
+        0.0
+    }
 }

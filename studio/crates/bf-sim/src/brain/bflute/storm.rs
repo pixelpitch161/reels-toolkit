@@ -52,7 +52,7 @@ const MIDDLE: f64 = 0.7;
 const NEAR: f64 = 1.6;
 /// Damage: a slam, and the bloom.
 const DMG_SLAM: f64 = 3.5 * TUNE;
-const DMG_BLOOM: f64 = 14.0 * TUNE;
+const DMG_BLOOM: f64 = 11.0 * TUNE;
 
 /// One under way.
 #[derive(Clone, Debug, PartialEq)]
@@ -166,7 +166,7 @@ fn land(f: &Fight, k: usize, s: &mut Storm) {
     let (c, e) = (me[1 - s.ax], foe[1 - s.ax]);
     let side = if c >= e { 1.0 } else { -1.0 };
     let lane = e + side * LANE;
-    s.lane = if lane.abs() <= s.lim { lane } else { e - side * LANE };
+    s.lane = clamp(if lane.abs() <= s.lim { lane } else { e - side * LANE }, -s.lim, s.lim);
 }
 
 /// Where the flute stands while the wall closes round `mid`: the place at the ropes nearest to it that is well outside.
@@ -209,6 +209,10 @@ pub fn step(f: &mut Fight, k: usize) {
     };
     let beat = f.rules.beat;
     let into = (f.t - s.t0) / beat + 1e-6;
+    // the ropes can come in (or go out again) while it runs: the wall lands between the ropes there are, and never goes
+    // past the ones there are now
+    let ropes = f.rules.a - radius(f, o);
+    s.lim = if into < WALL { ropes } else { s.lim.min(ropes) };
     f.balls[k].held = true;
     f.balls[k].boost = 0.0;
     while s.done < MARKS.len() && into >= MARKS[s.done].0 {
@@ -221,7 +225,11 @@ pub fn step(f: &mut Fight, k: usize) {
         let w = line(into, s.s0, s.lim);
         let p = f.balls[o].p;
         let along = s.way * p[s.ax];
-        let met = if into < ROPE1 { w + CLOTH > along } else { into >= OVER && w - CLOTH < along };
+        let met = if into < ROPE1 {
+            w + CLOTH > along
+        } else {
+            into >= OVER && w - CLOTH < along
+        };
         if !s.has && met && free(f, o) {
             s.has = true;
         }
@@ -261,7 +269,11 @@ pub fn step(f: &mut Fight, k: usize) {
     // the flute: still, then behind its wall, then outside
     if into >= WALL {
         let w = line(into.min(ROPE2), s.s0, s.lim);
-        let behind = if into < ROPE1 { w - BEHIND } else { (w + BEHIND).min(s.lim) };
+        let behind = if into < ROPE1 {
+            w - BEHIND
+        } else {
+            (w + BEHIND).min(s.lim)
+        };
         let mut p = at(&s, behind, s.lane);
         if into < PUSH {
             p = mix(s.me, p, ease((into - WALL) / (PUSH - WALL)));

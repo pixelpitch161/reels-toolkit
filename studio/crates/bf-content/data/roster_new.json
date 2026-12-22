@@ -867,7 +867,7 @@
    "view": [0, 16, 0],
    "weapon": {"kind": "umbrella", "style": "umbrella", "name": "HOOK AND POP"},
    "abilities": {
-    "unlock1": {"name": "JUST YOU", "kind": "private_cloud", "every_bars": 5},
+    "unlock1": {"name": "JUST YOU", "kind": "private_cloud", "every_bars": 6},
     "unlock2": {"name": "UP AND AWAY", "kind": "up_and_away", "every_bars": 7},
     "low": {"name": "ONE DROP", "kind": "one_drop"}
    },

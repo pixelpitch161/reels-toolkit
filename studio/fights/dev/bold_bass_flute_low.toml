@@ -3,12 +3,12 @@ app_version = "0.1.0"
 fighters = ["BASS FLUTE", "VIOLIN"]
 arena = "ring"
 handicap = [0.5, 1.0]
-dmg_scale = 1.0
+dmg_scale = 0.45
 tempo_bpm = 140.0
 seed = 6
 
 [pair_rules]
-rework = 1
+rework = 2
 forms = [1, 1]
 
 [music]

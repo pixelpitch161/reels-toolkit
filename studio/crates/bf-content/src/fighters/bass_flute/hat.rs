@@ -30,7 +30,12 @@ pub(super) fn at(s: &Scene) -> Option<(P2, f64, bool, f64)> {
         let down = ((age - 0.35) / 2.2).clamp(0.0, 1.0);
         let up = 74.0 * dmath::sin(PI / 2.0 * (age / 0.35).min(1.0));
         let sway = (1.0 - down) * dmath::sin(age * 3.1);
-        return Some(((floor.0 + 20.0 * sway, floor.1 - up * (1.0 - down * down)), 0.4 * sway, false, 1.0));
+        return Some((
+            (floor.0 + 20.0 * sway, floor.1 - up * (1.0 - down * down)),
+            0.4 * sway,
+            false,
+            1.0,
+        ));
     }
     if !s.me.vis && !matches!(s.tr.mode(s.t).1, Mode::Flight(_)) {
         return None;

@@ -106,14 +106,25 @@ pub(super) fn held(s: &Scene, c: &Cloud, b: &Body, dir: V3) -> Held {
             let mut top = Canopy::new(apex, [0.05, 1.0, 0.16], 1.5);
             top.open = open;
             top.spin = hold::turned(s.t - c.t, s.beat());
-            h.canopy_z = Some(if s.own_z() > s.foe_z() { s.own_z() + 0.01 } else { s.front() - 0.06 });
+            h.canopy_z = Some(if s.own_z() > s.foe_z() {
+                s.own_z() + 0.01
+            } else {
+                s.front() - 0.06
+            });
             h = h.with(top);
         }
         return h;
     }
     if v < LEND {
         // the shield, as ever; it gives with the breath
-        return hold::guard(s, b, dir, GUARD * hold::burst(s.t - c.t + 0.3), -0.06 * breath(v), hold::turned(s.t - c.t, s.beat()));
+        return hold::guard(
+            s,
+            b,
+            dir,
+            GUARD * hold::burst(s.t - c.t + 0.3),
+            -0.06 * breath(v),
+            hold::turned(s.t - c.t, s.beat()),
+        );
     }
     // it has it back: ready for the next pop
     Held::new(hold::along(s.cam, b, dir, 0.0, 0.05), Lies::Behind)
@@ -196,9 +207,19 @@ fn puffs(sh: &mut Sheet, c: P2, dark: f64, big: f64, t: f64) {
     let tone = |q: &[V3; 3]| -> V3 {
         // in steps, as the beats go
         let d = (dark * 6.0).round() / 6.0;
-        if d < 0.5 { mix(q[0], q[1], d * 2.0) } else { mix(q[1], q[2], d * 2.0 - 1.0) }
+        if d < 0.5 {
+            mix(q[0], q[1], d * 2.0)
+        } else {
+            mix(q[1], q[2], d * 2.0 - 1.0)
+        }
     };
-    const BALLS: [(f64, f64, f64); 5] = [(-25.0, 5.0, 13.0), (-11.0, -6.0, 16.0), (9.0, -9.0, 18.0), (25.0, 3.0, 14.0), (0.0, 7.0, 16.0)];
+    const BALLS: [(f64, f64, f64); 5] = [
+        (-25.0, 5.0, 13.0),
+        (-11.0, -6.0, 16.0),
+        (9.0, -9.0, 18.0),
+        (25.0, 3.0, 14.0),
+        (0.0, 7.0, 16.0),
+    ];
     let ball = |i: usize| {
         let (x, y, r) = BALLS[i];
         let r = big * (r + 1.2 * dmath::sin(t * 3.0 + i as f64 * 1.9));
@@ -263,14 +284,27 @@ pub(super) fn drop(sh: &mut Sheet, c: P2, w: f64) {
     let inner: Vec<P2> = shape(0.86).iter().map(|q| (q.0 - 0.06 * r, q.1 - 0.05 * r)).collect();
     sh.poly(&inner, COBALT[1]);
     let bar = (0.17 * w).round().max(2.0);
-    sh.seg((c.0 - 0.42 * r, c.1 - 0.35 * r), (c.0 - 0.42 * r, c.1 + 0.3 * r), bar, WHITE);
-    sh.dot((c.0 + 0.36 * r, c.1 + 0.46 * r), (0.12 * w).round().max(2.0) as i64, COBALT[0]);
+    sh.seg(
+        (c.0 - 0.42 * r, c.1 - 0.35 * r),
+        (c.0 - 0.42 * r, c.1 + 0.3 * r),
+        bar,
+        WHITE,
+    );
+    sh.dot(
+        (c.0 + 0.36 * r, c.1 + 0.46 * r),
+        (0.12 * w).round().max(2.0) as i64,
+        COBALT[0],
+    );
 }
 
 /// The crown the big drop throws up: eight spikes of water, and square drops that fly.
 pub(super) fn crown(sh: &mut Sheet, c: P2, age: f64, size: f64, salt: u64) {
     let f = age / F;
-    let up = if f < 5.0 { ease_out((f + 1.0) / 6.0) } else { 1.0 - ease((f - 5.0) / 5.0) };
+    let up = if f < 5.0 {
+        ease_out((f + 1.0) / 6.0)
+    } else {
+        1.0 - ease((f - 5.0) / 5.0)
+    };
     let wide = size * lerp(0.4, 1.0, ease_out((f + 1.0) / 6.0));
     if f < 10.0 {
         // the far side first
@@ -279,9 +313,17 @@ pub(super) fn crown(sh: &mut Sheet, c: P2, age: f64, size: f64, salt: u64) {
         order.sort_by(|a, b| dmath::sin(ang(*a)).total_cmp(&dmath::sin(ang(*b))));
         for i in order {
             let a = ang(i);
-            let base = |o: f64| (c.0 + wide * 0.72 * dmath::cos(a + o), c.1 + wide * 0.44 * dmath::sin(a + o));
+            let base = |o: f64| {
+                (
+                    c.0 + wide * 0.72 * dmath::cos(a + o),
+                    c.1 + wide * 0.44 * dmath::sin(a + o),
+                )
+            };
             let tall = up * size * (0.62 + 0.4 * rnd(i, salt));
-            let tip = (c.0 + wide * 1.12 * dmath::cos(a), c.1 + wide * 0.62 * dmath::sin(a) - tall);
+            let tip = (
+                c.0 + wide * 1.12 * dmath::cos(a),
+                c.1 + wide * 0.62 * dmath::sin(a) - tall,
+            );
             let col = if dmath::sin(a) < -0.1 { COBALT[2] } else { COBALT[1] };
             sh.poly(&[base(-0.36), tip, base(0.36)], col);
             let mid = base(-0.1);
@@ -292,9 +334,18 @@ pub(super) fn crown(sh: &mut Sheet, c: P2, age: f64, size: f64, salt: u64) {
         let a = TAU * i as f64 / 18.0 + rnd(i, salt + 1);
         let v = size * (2.2 + 1.8 * rnd(i, salt + 2));
         let x = c.0 + dmath::cos(a) * v * age;
-        let y = c.1 + 0.6 * dmath::sin(a) * v * age - size * (4.6 + 2.0 * rnd(i, salt + 3)) * age + size * 9.5 * age * age;
+        let y =
+            c.1 + 0.6 * dmath::sin(a) * v * age - size * (4.6 + 2.0 * rnd(i, salt + 3)) * age + size * 9.5 * age * age;
         if age < 0.46 && y < c.1 + 0.5 * size {
-            sh.dot((x, y), if age < 0.25 { 5 } else { 3 }, if i % 3 == 0 { WHITE } else { COBALT[usize::from(i % 3 == 1)] });
+            sh.dot(
+                (x, y),
+                if age < 0.25 { 5 } else { 3 },
+                if i % 3 == 0 {
+                    WHITE
+                } else {
+                    COBALT[usize::from(i % 3 == 1)]
+                },
+            );
         }
     }
 }
@@ -307,7 +358,11 @@ pub(super) fn layers(s: &Scene, c: &Cloud, out: &mut Vec<Layer>) {
     }
     let front = s.front();
     // the cloud and its rain lie over the enemy, but behind its own ball where that stands further back
-    let sky = if s.own_z() > s.foe_z() { s.own_z() + 0.012 } else { front - 0.1 };
+    let sky = if s.own_z() > s.foe_z() {
+        s.own_z() + 0.012
+    } else {
+        front - 0.1
+    };
     // the breath in: the air it takes
     if v < 0.42 {
         let b = s.mine();
@@ -341,7 +396,12 @@ pub(super) fn layers(s: &Scene, c: &Cloud, out: &mut Vec<Layer>) {
                 let dx = 58.0 * (rnd(i * 131 + n, 64) - 0.5);
                 let y = lerp(at.1 + 12.0, floor, u);
                 if y < floor - 5.0 {
-                    sh.seg((at.0 + dx, y), (at.0 + dx, y + 8.0), 2.0, if i % 3 == 0 { WHITE } else { LIGHT });
+                    sh.seg(
+                        (at.0 + dx, y),
+                        (at.0 + dx, y + 8.0),
+                        2.0,
+                        if i % 3 == 0 { WHITE } else { LIGHT },
+                    );
                 }
                 // where it hits: the ball's top, or the umbrella that came to help
                 if u > 0.86 {
@@ -372,7 +432,13 @@ pub(super) fn layers(s: &Scene, c: &Cloud, out: &mut Vec<Layer>) {
                     let b = s.mine();
                     let q = (lerp(b.s.0, at.0, ease_out(u)), lerp(b.s.1 - 18.0, at.1, ease_out(u)));
                     let big = lerp(0.18, 0.4 + 0.2 * f64::from(i), u);
-                    puffs(&mut sh, (q.0 + 12.0 * (f64::from(i) - 1.0) * u, q.1), 0.0, big, s.t + f64::from(i));
+                    puffs(
+                        &mut sh,
+                        (q.0 + 12.0 * (f64::from(i) - 1.0) * u, q.1),
+                        0.0,
+                        big,
+                        s.t + f64::from(i),
+                    );
                 }
             }
         } else {
@@ -392,7 +458,11 @@ pub(super) fn layers(s: &Scene, c: &Cloud, out: &mut Vec<Layer>) {
                 let u = (1.0 - left / falls).max(0.0);
                 let grow = (1.0 - (left - falls).max(0.0) / 0.12).clamp(0.0, 1.0);
                 let mut sh = Sheet::new();
-                drop(&mut sh, (foe.0, lerp(at.1 + 44.0, foe.1 - 36.0, u * u)), 50.0 * lerp(0.35, 1.0, grow));
+                drop(
+                    &mut sh,
+                    (foe.0, lerp(at.1 + 44.0, foe.1 - 36.0, u * u)),
+                    50.0 * lerp(0.35, 1.0, grow),
+                );
                 sh.outline(2, INK);
                 out.push(Layer::new(front - 0.12, sh));
             }
@@ -403,7 +473,11 @@ pub(super) fn layers(s: &Scene, c: &Cloud, out: &mut Vec<Layer>) {
         let foe = s.theirs();
         let u = (v - SAVED - 0.12) / (HOME - SAVED - 0.12);
         let mut sh = Sheet::new();
-        heart(&mut sh, (foe.s.0 + 32.0, foe.s.1 - 22.0 - 14.0 * u), if u < 0.12 { 3 } else { 2 });
+        heart(
+            &mut sh,
+            (foe.s.0 + 32.0, foe.s.1 - 22.0 - 14.0 * u),
+            if u < 0.12 { 3 } else { 2 },
+        );
         sh.outline(1, INK);
         out.push(Layer::new(front - 0.13, sh));
     }
