@@ -153,8 +153,20 @@ struct Row {
     around: Vec<(f64, f64)>,
 }
 
+/// How little a play shows of its power: 0 when it pushes someone over boards, 1 when it does anything at all, else 2.
+fn shows_little(p: &Play) -> u8 {
+    if p.strikes.iter().any(|s| s.hits.iter().any(|h| h.len > 0)) {
+        0
+    } else if p.strikes.iter().any(|s| !s.nobody) {
+        1
+    } else {
+        2
+    }
+}
+
 /// The fights the strikes are taken from: each kit's squad of two against two TUBAs, from the first seed where it plays
-/// its own power on someone (of the kits `only` names, all if it names none), then fights for the specials those lack.
+/// its own power best ([`shows_little`]; of the kits `only` names, all if it names none), then fights for the specials
+/// those lack.
 fn kit_fights(only: &[&str]) -> Vec<Fight> {
     let base = include_str!("../../../fights/dive/pairs.toml");
     let base = FightFile::parse(base).expect("a fight file");
@@ -168,14 +180,10 @@ fn kit_fights(only: &[&str]) -> Vec<Fight> {
         let m = run(&Setup::from_fight_file(&ff, seed).expect("the set-up"), true);
         (ff, m)
     };
-    let hits = |m: &Match| {
+    let little = |m: &Match| {
         let powers = Powers::new(m, &Geo::new(m.stage));
         let own = |p: &&Play| p.special.is_none() && m.fighters[p.who].side == 0;
-        powers
-            .plays()
-            .iter()
-            .filter(own)
-            .any(|p| p.strikes.iter().any(|s| !s.hits.is_empty()))
+        powers.plays().iter().filter(own).map(shows_little).min().unwrap_or(2)
     };
     let mut jobs: Vec<(String, [Vec<String>; 2], Option<u64>)> = Vec::new();
     for k in KITS {
@@ -197,10 +205,20 @@ fn kit_fights(only: &[&str]) -> Vec<Fight> {
         let (name, names, seed) = &jobs[i];
         let (ff, m) = match seed {
             Some(seed) => play(names.clone(), *seed),
-            None => (0..80)
-                .map(|seed| play(names.clone(), seed))
-                .find(|(_, m)| hits(m))
-                .unwrap_or_else(|| play(names.clone(), 0)),
+            None => {
+                let mut best = (3, play(names.clone(), 0));
+                for seed in 0..80 {
+                    let fight = play(names.clone(), seed);
+                    let k = little(&fight.1);
+                    if k < best.0 {
+                        best = (k, fight);
+                    }
+                    if k == 0 {
+                        break;
+                    }
+                }
+                best.1
+            }
         };
         let m = Arc::new(m);
         let fight = Fight {
@@ -227,8 +245,8 @@ fn strikes(fights: &[Fight], specials: bool) -> Vec<Row> {
             .collect();
         if !specials {
             plays.retain(|p| side(p) == 0);
-            // the first that pushes someone over boards
-            plays.sort_by_key(|p| !p.strikes.iter().any(|s| s.hits.iter().any(|h| h.len > 0)));
+            // the first that pushes someone over boards, else that does anything
+            plays.sort_by_key(|p| shows_little(p));
             plays.truncate(1);
         }
         for p in plays {
