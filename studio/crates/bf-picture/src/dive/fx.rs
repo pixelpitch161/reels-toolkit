@@ -10,7 +10,8 @@
 //!   rings: nothing of it is seen inside a ring.
 //! - **In the air** ([`Fx::tool`], [`Fx::blade`], [`Fx::beam`], [`Fx::bolt`], [`Fx::shot`], [`Fx::star`], [`Fx::puff`],
 //!   [`Fx::chips`], [`Fx::ring3`], [`Fx::note`], [`Fx::streaks`]): outlined shapes at points with a height, each hidden
-//!   by the balls nearer the camera. The rings behind them show through all but the solid things (tools, chips, notes).
+//!   by the balls nearer the camera. The rings behind them show through all but the solid things (tools, chips, notes),
+//!   and those cast a shadow on the boards under them.
 //! - **Light** ([`Fx::glow`] blooms on the picture, [`Fx::flash`] and [`Fx::lit`] light the boards, the balls and the
 //!   front rows, [`Fx::sparks`], [`Fx::embers`]).
 //!
@@ -36,7 +37,7 @@ use std::sync::Arc;
 use bf_core::dmath;
 use bf_stagedive::stage::Sq;
 
-use super::air::{Air, Band, Finish, Form, P3, Part, What};
+use super::air::{Air, Band, Finish, Form, P3, Part, What, shadows};
 use super::flat::Flat;
 use super::geo::Geo;
 use super::pen::{INK, Pen, mix};
@@ -429,6 +430,12 @@ impl<'a> Fx<'a> {
         }
     }
 
+    /// All is drawn: the solid things cast their shadows on the boards, and what is off them is handed over.
+    pub fn done(self) -> Struck {
+        shadows(&self.out.air, self.sheet);
+        self.out
+    }
+
     // ---- on the boards
 
     /// A pen on the boards' colour, which the show's light falls on: dust, cracks, scrapes, painted shapes.
@@ -567,7 +574,8 @@ impl<'a> Fx<'a> {
         self.out.air.push(Air { at, what });
     }
 
-    /// A solid thing: see [`Tool`]. It is sorted at its place, but before the star of the blow it strikes.
+    /// A solid thing: see [`Tool`]. It is sorted at its place, but before the star of the blow it strikes, and casts a
+    /// shadow on the boards under it ([`Fx::done`]).
     pub fn tool(&mut self, tool: Tool) {
         let at = behind(tool.place.at, -8.0);
         self.air(at, What::Body(tool.parts));
@@ -1025,6 +1033,40 @@ mod tests {
             );
             assert!(p.y.2 >= 0.0);
         }
+    }
+
+    /// A solid thing darkens the boards right under it: as one, however many parts it has, less from higher up; what is
+    /// hot casts no shadow.
+    #[test]
+    fn a_solid_thing_casts_one_shadow() {
+        let geo = Geo::new(7);
+        let bare = Sheet::boards(&geo);
+        let light = |s: &Sheet| {
+            let spots = (340..360).flat_map(|y| (340..360).map(move |x| (x, y)));
+            spots
+                .map(|(x, y)| s.shown(x, y).iter().map(|&c| f64::from(c)).sum::<f64>())
+                .sum::<f64>()
+        };
+        // how light the boards stay under a round thing of `parts` alike at height `h`
+        let under = |h: f64, parts: usize, hot: bool| {
+            let mut sheet = bare.clone();
+            let mut fx = Fx::new(&mut sheet, &geo, Vec::new());
+            let mut tool = Tool::new(Place::facing((350.0, 350.0, h), 0.0));
+            for _ in 0..parts {
+                tool.dot((0.0, 0.0), 20.0, WHITE);
+                if hot {
+                    tool.hot();
+                }
+            }
+            fx.tool(tool);
+            fx.done();
+            light(&sheet) / light(&bare)
+        };
+        let low = under(MID, 1, false);
+        assert!(low < 0.6, "{low}");
+        assert_eq!(under(MID, 3, false), low, "one shadow");
+        assert!(under(200.0, 1, false) > low + 0.15, "less from higher up");
+        assert_eq!(under(MID, 1, true), 1.0, "what is hot casts none");
     }
 
     /// What is thrown falls, bounces and comes to rest on the boards, never under them.

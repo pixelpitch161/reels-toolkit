@@ -514,8 +514,6 @@ fn wrecking_ball(fx: &mut Fx, w: &Way, iron: V3, shine: V3, age: f64) {
     let gone = ei(seg(age, 0.22, 0.42));
     if gone < 0.95 {
         let r = R * (1.0 - gone);
-        // its shadow on the boards
-        fx.floor().disc((ball.0, ball.1), r * 1.05, INK, 0.55);
         // the chain, link by link, from the top of its swing
         let hook = w.on(w.r * 0.4, MID + 132.0);
         for i in 0..9 {

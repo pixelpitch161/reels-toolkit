@@ -10,9 +10,10 @@ use std::sync::Arc;
 use bf_core::dmath;
 
 use super::fighters::RING;
-use super::fx::WHITE;
+use super::fx::{WHITE, along};
 use super::geo::Geo;
 use super::pen::{INK, mix};
+use super::sheet::Sheet;
 use crate::bold::pale;
 use crate::bold::px::{self, Surface, rnd};
 use crate::boxlook::{Frame, View};
@@ -352,18 +353,7 @@ fn body(img: &mut Lay, view: &View, parts: &[Part]) {
         match part.form {
             Form::Poly(_) => px::poly(&mut ids, &pts, [0.0; 3], 1.0),
             Form::Dot(..) => px::disc(&mut ids, pts[0], f.r.0, [0.0; 3], 1.0),
-            Form::Rod(..) => {
-                let n = (pts.len().max(2) - 1) as f64;
-                for (j, q) in pts.windows(2).enumerate() {
-                    let steps = if f.r.0 == f.r.1 { 1 } else { 6 };
-                    for s in 0..steps {
-                        let (u0, u1) = (f64::from(s) / f64::from(steps), f64::from(s + 1) / f64::from(steps));
-                        let p = |u: f64| (q[0].0 + (q[1].0 - q[0].0) * u, q[0].1 + (q[1].1 - q[0].1) * u);
-                        let r = f.r.0 + (f.r.1 - f.r.0) * (j as f64 + (u0 + u1) / 2.0) / n;
-                        px::line(&mut ids, p(u0), p(u1), 2.0 * r, [0.0; 3], 1.0);
-                    }
-                }
-            }
+            Form::Rod(..) => rod(&mut ids, &pts, f.r, 1.0),
         }
     }
     for y in 0..h as i32 {
@@ -400,6 +390,104 @@ fn body(img: &mut Lay, view: &View, parts: &[Part]) {
                 _ => col,
             };
             img.mix(ix, iy, tone, 1.0);
+        }
+    }
+}
+
+/// A rod through `pts`, its radius `r.0` at the first and `r.1` at the last.
+fn rod(s: &mut impl Surface, pts: &[(f64, f64)], r: (f64, f64), a: f64) {
+    let n = (pts.len().max(2) - 1) as f64;
+    for (j, q) in pts.windows(2).enumerate() {
+        let steps = if r.0 == r.1 { 1 } else { 6 };
+        for i in 0..steps {
+            let (u0, u1) = (f64::from(i) / f64::from(steps), f64::from(i + 1) / f64::from(steps));
+            let mid = r.0 + (r.1 - r.0) * (j as f64 + (u0 + u1) / 2.0) / n;
+            px::line(s, along(q[0], q[1], u0), along(q[0], q[1], u1), 2.0 * mid, INK, a);
+        }
+    }
+}
+
+/// How dark the shadow of a thing right on the boards is, and how high over them a thing casts none (floor units).
+const SHADOW: (f64, f64) = (0.6, 320.0);
+
+/// How dark each texel of the boards is under what flies over it.
+struct Shade {
+    dark: Img<u8>,
+    /// The shadows lie between these texels.
+    from: (i32, i32),
+    to: (i32, i32),
+}
+
+impl Surface for Shade {
+    fn size(&self) -> (usize, usize) {
+        (self.dark.w, self.dark.h)
+    }
+    fn mix(&mut self, x: i32, y: i32, _: V3, a: f64) {
+        // (where two meet the darker one counts: the parts of a thing cast one shadow)
+        let v = &mut self.dark.px_mut(x as usize, y as usize)[0];
+        *v = (*v).max((a * 255.0) as u8);
+        self.from = (self.from.0.min(x), self.from.1.min(y));
+        self.to = (self.to.0.max(x), self.to.1.max(y));
+    }
+    fn add(&mut self, _: i32, _: i32, _: V3, _: f64) {}
+    fn dim(&mut self, _: i32, _: i32, _: f64) {}
+    fn grey(&mut self, _: i32, _: i32, _: f64) {}
+}
+
+/// Casts the shadows of the solid things of `air` straight down on the boards of `sheet`, so it is seen where over them
+/// a thing is: the lower, the darker and the sharper. What is hot casts none.
+pub(super) fn shadows(air: &[Air], sheet: &mut Sheet) {
+    let solid = |a: &Air| matches!(a.what, What::Body(_));
+    if !air.iter().any(solid) {
+        return;
+    }
+    sheet.own().raw(|boards| {
+        let (w, h) = boards.size();
+        let mut shade = Shade {
+            dark: Img::new(w, h, 1),
+            from: (w as i32, h as i32),
+            to: (-1, -1),
+        };
+        for a in air {
+            if let What::Body(parts) = &a.what {
+                parts
+                    .iter()
+                    .filter(|p| p.finish != Finish::Hot)
+                    .for_each(|p| cast(&mut shade, &p.form));
+            }
+        }
+        for y in shade.from.1..=shade.to.1 {
+            for x in shade.from.0..=shade.to.0 {
+                let dark = shade.dark.px(x as usize, y as usize)[0];
+                if dark > 0 {
+                    boards.dim(x, y, 1.0 - f64::from(dark) / 255.0);
+                }
+            }
+        }
+    });
+}
+
+/// The shadow of one part: itself, and round it two fainter steps out to its soft edge.
+fn cast(shade: &mut Shade, form: &Form) {
+    let (pts, r) = match form {
+        Form::Poly(pts) => (&pts[..], (0.0, 0.0)),
+        Form::Rod(pts, r0, r1) => (&pts[..], (*r0, *r1)),
+        Form::Dot(p, r) => (std::slice::from_ref(p), (*r, *r)),
+    };
+    let high = (pts.iter().map(|p| p.2).sum::<f64>() / pts.len().max(1) as f64).max(0.0);
+    let dark = SHADOW.0 * (1.0 - high / SHADOW.1);
+    let soft = 3.0 + high / 16.0;
+    let pts: Vec<(f64, f64)> = pts.iter().map(|p| (p.0, p.1)).collect();
+    for (grown, a) in [(soft, 0.3 * dark), (0.5 * soft, 0.65 * dark), (0.0, dark)] {
+        match form {
+            Form::Poly(_) if grown > 0.0 => {
+                for (p, q) in pts.iter().zip(pts.iter().cycle().skip(1)) {
+                    px::line(shade, *p, *q, 2.0 * grown, INK, a);
+                }
+            }
+            Form::Poly(_) => px::poly(shade, &pts, INK, a),
+            Form::Rod(..) => rod(shade, &pts, (r.0 + grown, r.1 + grown), a),
+            Form::Dot(..) => px::disc(shade, pts[0], r.0 + grown, INK, a),
         }
     }
 }

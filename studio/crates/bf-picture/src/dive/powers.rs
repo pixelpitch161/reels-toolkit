@@ -776,7 +776,7 @@ impl Powers {
         for pop in &self.pops {
             draw_pop(&mut fx, &scene, pop, t);
         }
-        fx.out
+        fx.done()
     }
 }
 
