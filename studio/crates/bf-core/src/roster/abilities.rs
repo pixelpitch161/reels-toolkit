@@ -10,6 +10,7 @@ use crate::roster::{Entry, RosterError, join};
 
 pub mod altissimo;
 pub mod arc;
+pub mod bad_edit;
 pub mod barrage;
 pub mod beam;
 pub mod below_hearing;
@@ -41,6 +42,7 @@ pub mod fork;
 pub mod fret_slide;
 pub mod full_set;
 pub mod great_serpent;
+pub mod greatest_hits;
 pub mod headstock;
 pub mod heartbeat;
 pub mod hive;
@@ -90,6 +92,7 @@ pub mod stagedive;
 pub mod stampede;
 pub mod still_water;
 pub mod stoptime;
+pub mod stuck_loop;
 pub mod stun;
 pub mod subtone;
 pub mod suspension;
@@ -366,6 +369,12 @@ pub enum AbilityKind {
     LastLaugh,
     /// `earthquake`: VOICE's MIC DROP (a Studio kind).
     Earthquake,
+    /// `stuck_loop`: BASS RECORDER's STUCK ON REPEAT (a Studio kind).
+    StuckLoop,
+    /// `bad_edit`: BASS RECORDER's BAD EDIT (a Studio kind).
+    BadEdit,
+    /// `greatest_hits`: BASS RECORDER's GREATEST HITS (a Studio kind).
+    GreatestHits,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).
     Unsupported(String),
@@ -578,6 +587,12 @@ pub enum AbilitySettings {
     LastLaugh(last_laugh::LastLaughCfg),
     /// Kind `earthquake`.
     Earthquake(earthquake::EarthquakeCfg),
+    /// Kind `stuck_loop`.
+    StuckLoop(stuck_loop::StuckLoopCfg),
+    /// Kind `bad_edit`.
+    BadEdit(bad_edit::BadEditCfg),
+    /// Kind `greatest_hits`.
+    GreatestHits(greatest_hits::GreatestHitsCfg),
 }
 
 impl AbilityKind {
@@ -692,6 +707,9 @@ impl AbilityKind {
             AbilityKind::Monument => "monument",
             AbilityKind::LastLaugh => "last_laugh",
             AbilityKind::Earthquake => "earthquake",
+            AbilityKind::StuckLoop => "stuck_loop",
+            AbilityKind::BadEdit => "bad_edit",
+            AbilityKind::GreatestHits => "greatest_hits",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
     }
@@ -806,6 +824,9 @@ impl AbilityKind {
             "monument" if monument::PORTED => AbilityKind::Monument,
             "last_laugh" if last_laugh::PORTED => AbilityKind::LastLaugh,
             "earthquake" if earthquake::PORTED => AbilityKind::Earthquake,
+            "stuck_loop" if stuck_loop::PORTED => AbilityKind::StuckLoop,
+            "bad_edit" if bad_edit::PORTED => AbilityKind::BadEdit,
+            "greatest_hits" if greatest_hits::PORTED => AbilityKind::GreatestHits,
             other => AbilityKind::Unsupported(other.to_string()),
         }
     }
@@ -919,6 +940,9 @@ impl AbilityKind {
             AbilityKind::Monument => monument::REQUIRED,
             AbilityKind::LastLaugh => last_laugh::REQUIRED,
             AbilityKind::Earthquake => earthquake::REQUIRED,
+            AbilityKind::StuckLoop => stuck_loop::REQUIRED,
+            AbilityKind::BadEdit => bad_edit::REQUIRED,
+            AbilityKind::GreatestHits => greatest_hits::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1034,6 +1058,9 @@ impl AbilityKind {
             AbilityKind::Monument => monument::ALLOWED,
             AbilityKind::LastLaugh => last_laugh::ALLOWED,
             AbilityKind::Earthquake => earthquake::ALLOWED,
+            AbilityKind::StuckLoop => stuck_loop::ALLOWED,
+            AbilityKind::BadEdit => bad_edit::ALLOWED,
+            AbilityKind::GreatestHits => greatest_hits::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1155,6 +1182,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::Monument => AbilitySettings::Monument(monument::parse(e, prefix, ab)?),
         AbilityKind::LastLaugh => AbilitySettings::LastLaugh(last_laugh::parse(e, prefix, ab)?),
         AbilityKind::Earthquake => AbilitySettings::Earthquake(earthquake::parse(e, prefix, ab)?),
+        AbilityKind::StuckLoop => AbilitySettings::StuckLoop(stuck_loop::parse(e, prefix, ab)?),
+        AbilityKind::BadEdit => AbilitySettings::BadEdit(bad_edit::parse(e, prefix, ab)?),
+        AbilityKind::GreatestHits => AbilitySettings::GreatestHits(greatest_hits::parse(e, prefix, ab)?),
     })
 }
 
@@ -1269,6 +1299,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::Monument => monument::check(e, prefix, ab),
         AbilityKind::LastLaugh => last_laugh::check(e, prefix, ab),
         AbilityKind::Earthquake => earthquake::check(e, prefix, ab),
+        AbilityKind::StuckLoop => stuck_loop::check(e, prefix, ab),
+        AbilityKind::BadEdit => bad_edit::check(e, prefix, ab),
+        AbilityKind::GreatestHits => greatest_hits::check(e, prefix, ab),
     }
 }
 
