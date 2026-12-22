@@ -328,6 +328,7 @@ fn team(name: &str) -> Option<&'static str> {
         Section::Strings => "STRINGS",
         Section::Keys => "KEYS",
         Section::Percussion => "PERCUSSION",
+        Section::Misc => "MISC",
     })
 }
 
