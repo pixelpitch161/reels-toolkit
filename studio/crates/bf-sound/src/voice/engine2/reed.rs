@@ -337,6 +337,21 @@ const CLARINET: Reed = Reed {
     rad_f: 1500.0,
     ..BASE
 };
+/// The alto clarinet (E flat): the clarinet's cylinder half as long again, a fifth lower, with a curved metal neck and an
+/// upturned metal bell. Its registers change a fifth lower than the clarinet's; a softer, wider reed and a lower
+/// lattice, so darker and a little breathier than the clarinet, without the bass clarinet's boom.
+const ALTO_CLARINET: Reed = Reed {
+    regs: &[(61.0, 1.0), (77.0, 3.0), (99.0, 5.0)],
+    rad2: 0.75,
+    rdir: 0.45,
+    reed_f: 2100.0,
+    fc: 1150.0,
+    rad_f: 1150.0,
+    breath: 0.016,
+    key_t: 0.007,
+    form: &[(220.0, 3.0, 0.6)],
+    ..CLARINET
+};
 const BASS_CLARINET: Reed = Reed {
     regs: &[(56.0, 1.0), (72.0, 3.0), (99.0, 5.0)],
     rad2: 1.0,
@@ -628,6 +643,12 @@ impl ReedParts {
         reed: &CLARINET,
         drones: None,
         vibrato: (0.0, 5.0, 0.3),
+    };
+    /// Acl1, the alto clarinet in E flat: veiled and warm, between the two.
+    pub const ACL1: ReedParts = ReedParts {
+        reed: &ALTO_CLARINET,
+        drones: None,
+        vibrato: (7.0, 4.8, 0.35),
     };
     /// Bc1, the bass clarinet: deep and woody.
     pub const BC1: ReedParts = ReedParts {

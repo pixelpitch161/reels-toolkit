@@ -282,12 +282,14 @@ fn release(f: &mut Fight, o: usize, way: V2) {
     b.v = geom::scale(way, v);
 }
 
-/// Puts the cimbasso itself at `p`: a dash of its own (nothing clashes with it and no knock moves it on the way).
+/// Puts the cimbasso itself at `p`, inside the ropes: a dash of its own (nothing clashes with it and no knock moves it
+/// on the way).
 fn dash(f: &mut Fight, k: usize, p: V2) {
+    let lim = f.rules.a - radius(f, k);
     let b = &mut f.balls[k];
     b.air = true;
     b.boost = 0.0;
-    b.p = p;
+    b.p = hold(p, lim);
 }
 
 /// The end of its dash: the fight moves it again.
@@ -330,10 +332,43 @@ fn swing(from: V2, c: V2, to: V2, r: f64, x: f64) -> V2 {
     geom::add(c, [d * dmath::cos(a), d * dmath::sin(a)])
 }
 
+/// The side of an enemy at `c` to meet it from, as a unit vector: `to`, or, where a cimbasso `r` from it on that side
+/// would stand out over the ropes (`lim`), the nearest one along them, on `from`'s side if `to` favours neither.
+fn open_side(from: V2, c: V2, to: V2, r: f64, lim: f64) -> V2 {
+    let mut q = geom::add(c, geom::scale(to, r));
+    for ax in 0..2 {
+        if q[ax].abs() > lim {
+            q[ax] = lim.copysign(q[ax]);
+            let along = 1 - ax;
+            let off = q[ax] - c[ax];
+            let reach = (r * r - off * off).max(0.0).sqrt();
+            let lean = if to[along].abs() > 0.05 {
+                to[along]
+            } else {
+                from[along] - c[along]
+            };
+            let beside = c[along] + reach.copysign(lean);
+            // (in a corner there is only one way along)
+            q[along] = if beside.abs() > lim {
+                c[along] - reach.copysign(lean)
+            } else {
+                beside
+            };
+        }
+    }
+    unit(geom::sub(q, c))
+}
+
 /// Whether one of its specials is under way.
 pub fn busy(f: &Fight, k: usize) -> bool {
     let s = &f.brain.cimbasso[k];
     s.glass.is_some() || s.doors.is_some() || s.house.is_some()
+}
+
+/// Whether a special of either fighter's is under way: against its double, one of the two waits in the wings. (Both
+/// running at each other would each aim at where the other just went, further off with every step.)
+fn onstage(f: &Fight) -> bool {
+    busy(f, 0) || busy(f, 1)
 }
 
 /// Whether a front of its is falling, or has just landed.
@@ -354,24 +389,24 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
         return false;
     }
     match ab.kind {
-        AbilityKind::MindGlass if !busy(f, k) => glass::start(f, k),
-        AbilityKind::WrongDoor if !busy(f, k) => doors::start(f, k),
-        AbilityKind::FullHouse if !busy(f, k) => house::start(f, k),
+        AbilityKind::MindGlass if !onstage(f) => glass::start(f, k),
+        AbilityKind::WrongDoor if !onstage(f) => doors::start(f, k),
+        AbilityKind::FullHouse if !onstage(f) => house::start(f, k),
         AbilityKind::MindGlass | AbilityKind::WrongDoor | AbilityKind::FullHouse => {}
         _ => return false,
     }
     true
 }
 
-/// Whether its special `ab` cannot start now: they go one at a time, not while a house falls, and only with nothing
-/// else holding either fighter; it then waits for a later beat.
+/// Whether its special `ab` cannot start now: they go one at a time ([`onstage`]), not while a house falls, and only
+/// with nothing else holding either fighter; it then waits for a later beat.
 pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
     on(f, k)
         && matches!(
             ab.kind,
             AbilityKind::MindGlass | AbilityKind::WrongDoor | AbilityKind::FullHouse
         )
-        && (busy(f, k) || falling(f, k) || taken_hold(f, k) || stunned(f, k) || !free(f, 1 - k))
+        && (onstage(f) || falling(f, k) || taken_hold(f, k) || stunned(f, k) || !free(f, 1 - k))
 }
 
 /// The front that is up folds down again, for a special.

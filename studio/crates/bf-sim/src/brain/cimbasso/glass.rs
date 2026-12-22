@@ -16,7 +16,7 @@
 //! across), a few times a beat. Hits: `ram`, `glass`, `press`.
 
 use super::super::blocks::View;
-use super::{across, busy, carry, dash, driven, ease, fv, iv, land, release, swing, take, taken_hold, ud};
+use super::{across, busy, carry, dash, driven, ease, fv, iv, land, open_side, release, swing, take, taken_hold, ud};
 use crate::brain::clamp;
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
@@ -63,8 +63,9 @@ pub struct Glass {
     pane: V2,
     /// Which of its moments are past.
     at: usize,
-    /// Where the cimbasso left from, and where it met the enemy (along, across).
+    /// Where the cimbasso left from; from the hit on, how far from the enemy it was then.
     from: V2,
+    /// Where it met the enemy (along, across).
     foe: V2,
     /// When the pane was last told.
     told: f64,
@@ -171,10 +172,11 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         f.ev("cg_dash", k as i64, vec![]);
     }
     if g.at == 1 {
-        // it goes round to the enemy's other side and into it
+        // it goes round to the enemy's other side and into it (from beside it if that side is out over the ropes)
         let x = clamp((b - DASH) / (HIT - DASH), 0.0, 1.0);
-        let to = swing(g.from, f.balls[o].p, geom::scale(w, -1.0), PUSH, x * x);
-        dash(f, k, to);
+        let c = f.balls[o].p;
+        let to = open_side(g.from, c, geom::scale(w, -1.0), PUSH, f.rules.a - radius(f, k));
+        dash(f, k, swing(g.from, c, to, PUSH, x * x));
         if b >= HIT {
             if driven(f, o) || f.balls[o].held {
                 // it is on a move of its own: the men wait for it
@@ -190,6 +192,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
             }
             g.at = 2;
             g.foe = q;
+            g.from = geom::sub(f.balls[k].p, c);
             // the glass is always beyond it
             g.pane[0] = g.pane[0].max(q[0] + 0.75).min(lim - 0.6);
             take(f, o);
@@ -227,19 +230,23 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
             )
         };
         carry(f, o, place(q));
-        // the cimbasso pushes it all the way to the ropes, leans on it, then rolls aside
-        let me = if b < ASIDE {
-            [q[0] - PUSH, q[1]]
+        // the cimbasso gets behind it, pushes it all the way to the ropes, leans on it, then rolls aside
+        let me = if b < CRASH {
+            let c = place(q);
+            let x = ease((b - HIT) / (CRASH - HIT));
+            swing(geom::add(c, g.from), c, geom::scale(w, -1.0), PUSH, x)
+        } else if b < ASIDE {
+            place([q[0] - PUSH, q[1]])
         } else {
             let x = ease((b - ASIDE) / (TWANG - ASIDE));
             let side = if pane2[1] > 0.0 { -1.0 } else { 1.0 };
-            [
+            place([
                 lim - PUSH + 0.55 * x,
                 q[1].clamp(-lim, lim) * (1.0 - x) + x * side * (lim - 0.3),
-            ]
+            ])
         };
         if g.at < 8 {
-            dash(f, k, place(me));
+            dash(f, k, me);
         }
     }
     let p = f.balls[o].p;
