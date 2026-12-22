@@ -419,7 +419,9 @@ impl Fighters {
                     if !offed.contains(&o.who) {
                         let from = now[o.who].unwrap_or(o.over);
                         let t0 = o.t - beat / 2.0;
-                        self.off(m, places, turn, o, from, o.hole, t0, o.t);
+                        // one a push leaves on a hole falls once it has come to it
+                        let late = (self.last_end(o.who) - t0).max(0.0);
+                        self.off(m, places, turn, o, from, o.hole, t0 + late, o.t + late);
                     }
                     now[o.who] = None;
                 }
@@ -524,35 +526,26 @@ impl Fighters {
     /// The dive of the out `o` from square `from`, setting off at `t0` and landing at `land`.
     #[allow(clippy::too_many_arguments)]
     fn off(&mut self, m: &Match, places: &Places, turn: &Turn, o: &Out, from: Sq, hole: bool, t0: f64, land: f64) {
-        // one still being pushed as it goes out (onto a square that gives way on the same one) gets there first, and is
-        // gone that much later
-        let came = self.last_end(o.who);
-        let late = came > land;
         if hole {
-            let fall = FALL_BEATS * self.beat;
-            let (t0, edge, gone) = if late {
-                (came, came, came + fall)
-            } else {
-                let t0 = self.room_to_dive(o.who, t0, land, fall);
-                (t0, land - fall.min((land - t0) / 2.0), land)
+            let t0 = self.room_to_dive(o.who, t0, land, FALL_BEATS * self.beat);
+            let fall = (FALL_BEATS * self.beat).min((land - t0) / 2.0);
+            let how = How::Hole {
+                from,
+                dir: hole_step(turn, from, went(m, places, turn, o)),
+                edge: land - fall,
             };
-            let dir = hole_step(turn, from, went(m, places, turn, o));
-            self.landings.push((o.who, land, gone));
-            self.push(o.who, t0, gone, How::Hole { from, dir, edge });
+            self.landings.push((o.who, o.t, land));
+            self.push(o.who, t0, land, how);
             return;
         }
         let (how, needs) = self.dive(m, places, turn, o, from);
-        let t0 = if late {
-            came
-        } else {
-            self.room_to_dive(o.who, t0, land, needs.max(FLIGHT_BEATS * self.beat))
-        };
+        let t0 = self.room_to_dive(o.who, t0, land, needs.max(FLIGHT_BEATS * self.beat));
         // in the hands on time, or as soon after as it can fly there
         let mut lands = land;
         while self.airtime(t0, lands) < needs - 1e-9 {
             lands += (needs - self.airtime(t0, lands)).max(1e-4);
         }
-        self.landings.push((o.who, land, lands));
+        self.landings.push((o.who, o.t, lands));
         self.push(o.who, t0, lands, how);
     }
 
