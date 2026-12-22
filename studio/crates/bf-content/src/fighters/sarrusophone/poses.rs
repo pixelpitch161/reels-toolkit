@@ -490,10 +490,9 @@ mod tests {
                 }
                 let r = p.ball();
                 let down = 34.0;
-                for f in 0..2 {
-                    let y = if f == 0 { 0.16 } else { -0.16 };
-                    let q = super::super::rig::yawed([-0.62 + feet[f] - r.0, y, 0.0], yaw);
-                    st.feet[f] = [q[0], q[1], floor_z(q[1], down + r.1 * -31.0 * -1.0)];
+                for (f, (on, y)) in feet.iter().zip([0.16, -0.16]).enumerate() {
+                    let q = super::super::rig::yawed([-0.62 + on - r.0, y, 0.0], yaw);
+                    st.feet[f] = [q[0], q[1], floor_z(q[1], down + r.1 * 31.0)];
                 }
                 let c = (
                     f64::from(w) * ((i % 5) as f64 + 0.5),

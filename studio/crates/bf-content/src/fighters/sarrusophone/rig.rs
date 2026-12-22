@@ -346,6 +346,7 @@ impl Built {
         px(v, self.s)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn rod(&mut self, part: Part, a: P3, b: P3, ra: f64, rb: f64, tone: [Rgb; 3], knob: f64, bias: f64) {
         let ((pa, za), (pb, zb)) = (px(a, self.s), px(b, self.s));
         let k = P * self.s;

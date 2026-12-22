@@ -194,6 +194,7 @@ pub(super) fn word(c: (f64, f64), s: &str, sc: i32, top: Rgb, low: Rgb, slant: f
 }
 
 /// A word that slams in at `t0` and is gone `life` later: its canvas now, over everything.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn slam(c: (f64, f64), s: &str, sc: i32, top: Rgb, low: Rgb, t: f64, t0: f64, life: f64) -> Option<Prop> {
     let a = t - t0;
     if !(0.0..life).contains(&a) {
