@@ -65,10 +65,12 @@ pub struct RequestArt {
 const CARD_X0: f64 = 12.0;
 const CARD_X1: f64 = 348.0;
 /// The middles of the two sides' columns on the card, and of a Free For All's two.
-const COL_X: [f64; 2] = [94.0, 266.0];
-const FFA_COL: [f64; 2] = [66.0, 282.0];
-/// The card's top.
-const CARD_TOP: f64 = TOP_BAR + 5.0;
+const COL_X: [f64; 2] = [88.0, 272.0];
+const FFA_COL: [f64; 2] = [70.0, 284.0];
+/// The line-up card's top (the top bar comes once it has gone): its lit edge just over the safe zone's; and the round
+/// card's, under the bar.
+const CARD_TOP: f64 = SAFE.1 as f64 - 3.0;
+const ROUND_TOP: f64 = TOP_BAR + 9.0;
 /// The lowest anything on the card stands.
 const CARD_FOOT: f64 = SAFE.3 as f64 - 8.0;
 /// STAGE DIVE's lettering, and the stamp's force it lands with.
@@ -88,8 +90,7 @@ const BUTTONS_X: f64 = crate::config::SAFE_BUTTONS.0 as f64 - 2.0;
 const PHOTO_X0: f64 = 24.0;
 const PHOTO_X1: f64 = 296.0;
 const PHOTO_FOOT: f64 = SAFE.3 as f64 - 4.0;
-/// How much of its height its title takes, and how wide it is for one winner alone.
-const PHOTO_TITLE: f64 = 17.0;
+/// How wide it is for one winner alone. It has no title: the LED wall over it names the winners.
 const PHOTO_ONE_W: f64 = 176.0;
 /// The counts beside a winner's ball: how far from the ball's middle they start, and how much higher than under it what
 /// follows them stands.
@@ -127,15 +128,13 @@ struct Layout {
     bottom: f64,
 }
 
-/// Where the team photo's plate stands and how it is laid out: its sides, its top, whether the winners' name is its
-/// title (the LED wall carries it too), and whether each winner's counts stand beside its ball, not under it: a flatter
+/// Where the team photo's plate stands and how it is laid out: its sides, its top, whether each winner's counts stand beside its ball, not under it: a flatter
 /// plate, for one or two winners.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Photo {
     x0: f64,
     x1: f64,
     y0: f64,
-    titled: bool,
     beside: bool,
 }
 
@@ -184,6 +183,8 @@ pub struct Cards {
     winners: Vec<Winner>,
     /// Where the team photo's plate stands.
     photo: Photo,
+    /// Where on the LED wall K.O. and the winners' name stand ([`Cards::plan_wall`]).
+    lean: [(f64, f64); 2],
     /// With a request: CALLED IT or NOT TODAY, and whether the pick won.
     answer: Option<(String, bool)>,
 }
@@ -281,12 +282,12 @@ impl Cards {
                 x0: PHOTO_X0,
                 x1: PHOTO_X1,
                 y0: 0.0,
-                titled: true,
                 beside: false,
             },
+            lean: [(0.0, 0.0); 2],
             answer,
         };
-        cards.photo.y0 = PHOTO_FOOT - cards.photo_h(true, false);
+        cards.photo.y0 = PHOTO_FOOT - cards.photo_h(false);
         cards
     }
 
@@ -360,9 +361,75 @@ impl Cards {
     /// below the top bar ([`wall_words`]).
     pub(super) fn wall_name(&self, view: &View, t: f64) -> Option<(&str, WallWords, Sign, f64)> {
         let (a, _) = self.ko_light(t)?;
-        let text = self.wall_text(t);
-        let at = wall_words(&self.geo, view, TOP_BAR, text.chars().count(), 7.0)?;
-        Some((text, at, WALL_SIGN, a))
+        let named = t >= self.t_close;
+        let at = self.wall_at(view, named, self.lean[usize::from(named)])?;
+        Some((self.wall_text(t), at, WALL_SIGN, a))
+    }
+
+    /// Where K.O. (or the winners' name, when `named`) stands on the wall seen through `view`, leaning to `lean`: K.O. below
+    /// the top bar, the name on all of the wall the safe zone has, the bar gone.
+    fn wall_at(&self, view: &View, named: bool, lean: (f64, f64)) -> Option<WallWords> {
+        let (text, top) = if named {
+            (self.win_name.as_str(), 0.0)
+        } else {
+            ("K.O.", TOP_BAR)
+        };
+        wall_words(&self.geo, view, top, text, 7.0, lean)
+    }
+
+    /// Holds the K.O. until the last dive is in the crowd's hands, as `fighters` fly it ([`Fighters::ko_shown`]); the camera
+    /// closes in on the winners by the record.
+    pub fn wait_for_dives(&mut self, m: &Match, fighters: &Fighters) {
+        self.t_ko = fighters.ko_shown(m);
+    }
+
+    /// Finds where on the LED wall K.O. and the winners' name stand so that no fighter before the wall hides their letters:
+    /// each in the middle of it, or as far to a side or up as it takes, the same place for as long as it stands. `keys` is
+    /// the camera, `fighters` says where the fighters are.
+    pub fn plan_wall(&mut self, keys: &[CamKey], fighters: &Fighters) {
+        let Some(k) = self.t_ko.filter(|_| self.winner.is_some()) else {
+            return;
+        };
+        for (named, from, to) in [(false, k, self.t_close.min(self.last)), (true, self.t_close, self.last)] {
+            let shots: Vec<_> = (0..)
+                .map(|i| from + 0.05 * f64::from(i))
+                .take_while(|&t| t < to)
+                .map(|t| {
+                    let view = self.geo.view(cam_at(keys, t), (0.0, 0.0));
+                    let balls: Vec<_> = (0..self.sides.len())
+                        .filter_map(|f| fighters.ball3(f, t).map(|(at, r)| on_screen(&view, at, r)))
+                        .collect();
+                    (view, balls)
+                })
+                .collect();
+            // how much of the letters' box the balls hide, over all the shots
+            let hidden = |lean: (f64, f64)| -> f64 {
+                shots
+                    .iter()
+                    .filter_map(|(view, balls)| Some((self.wall_at(view, named, lean)?.bx.map(f64::from), balls)))
+                    .flat_map(|(b, balls)| {
+                        balls.iter().map(move |&((x, y), r)| {
+                            let w = b[2].min(x + r + 1.0) - b[0].max(x - r - 1.0);
+                            let h = b[3].min(y + r + 1.0) - b[1].max(y - r - 1.0);
+                            w.max(0.0) * h.max(0.0)
+                        })
+                    })
+                    .sum()
+            };
+            let mut best: Option<(f64, (f64, f64))> = None;
+            for lean in LEANS {
+                let h = hidden(lean);
+                if best.is_none_or(|b| h < b.0) {
+                    best = Some((h, lean));
+                }
+                if h <= 0.0 {
+                    break;
+                }
+            }
+            if let Some((_, lean)) = best {
+                self.lean[usize::from(named)] = lean;
+            }
+        }
     }
 
     /// Files the K.O. wall's words at `t` in `log` while they stand still.
@@ -412,9 +479,8 @@ impl Cards {
         let first = |side: u8| self.sides.iter().position(|&x| x == side);
         let cols = [0, 1].map(|s| first(s).map_or(GREY, |f| paint.ring(f)));
         backdrop(img, cols, t, a);
-        let bar = keep_bar(img);
         // above the apps' buttons
-        let (cx, y0) = (W as f64 / 2.0, CARD_TOP + 4.0);
+        let (cx, y0) = (W as f64 / 2.0, ROUND_TOP);
         // (a fighter on the stage stands behind the score: the glass is nearly solid)
         plate(img, (24.0, y0, 336.0, y0 + 131.0), 0.95, cols, a);
         let still = a >= 0.999;
@@ -452,7 +518,6 @@ impl Cards {
         let line = format!("{} - {}", score[0], score[1]);
         let b = glowing(img, &line, 4, (cx, y0 + 56.0), Align::Centre, VS_GOLD, AMBER, a);
         note(log, b, &line);
-        put_bar(img, &bar);
     }
 
     /// The team photo under the winners' close-up, from when the camera has closed in until the last bar.
@@ -467,14 +532,8 @@ impl Cards {
         if a <= 0.0 {
             return;
         }
-        let Photo {
-            x0,
-            x1,
-            y0,
-            titled,
-            beside,
-        } = self.photo;
-        let h = self.photo_h(titled, beside);
+        let Photo { x0, x1, y0, beside } = self.photo;
+        let h = self.photo_h(beside);
         let y0 = y0 + ((1.0 - a) * 26.0).round();
         let mut log = (a >= 0.999).then_some(log);
         let w = x1 - x0;
@@ -485,24 +544,6 @@ impl Cards {
             .position(|&s| s == side)
             .map_or(GOLD, |f| paint.ring(f));
         plate(img, (x0, y0, x1, y0 + h), 0.8, [col; 2], a);
-        // without its title its rows move up
-        let y0 = if titled {
-            let (title, s) = fit(&self.win_name, (w - 16.0) as i32, &[2, 1]);
-            let b = glowing(
-                img,
-                &title,
-                s,
-                (cx, y0 + 8.0),
-                Align::Centre,
-                legible(col, INK, READS),
-                col,
-                a,
-            );
-            note(log.as_deref_mut(), b, &title);
-            y0
-        } else {
-            y0 - PHOTO_TITLE
-        };
         let best = self
             .winners
             .iter()
@@ -517,10 +558,10 @@ impl Cards {
         // on the left, each winner's numbers under its ball (stills #13); or beside each ball
         let columns = beside || self.counts_fit_columns();
         let (left, right) = if columns { (x0, x1) } else { (x0 + TABLE_X, x1 - 8.0) };
-        let y = y0 + 48.0;
+        let y = y0 + 31.0;
         // the counts' scale, and their two rows
         let (s, rows) = match (beside, self.winners.len()) {
-            (false, _) => (2, (y0 + 73.0, y0 + 91.0)),
+            (false, _) => (2, (y0 + 56.0, y0 + 74.0)),
             (true, 1) => (2, (y - 16.0, y + 2.0)),
             (true, _) => (1, (y - 9.0, y + 2.0)),
         };
@@ -573,9 +614,9 @@ impl Cards {
         if let Some((line, won)) = &self.answer {
             // the answer on a lit pill, the end ask under it
             let (y, lead) = if beside {
-                (y0 + 118.0 - BESIDE_UP, 17.0)
+                (y0 + 101.0 - BESIDE_UP, 17.0)
             } else {
-                (y0 + 118.0, 19.0)
+                (y0 + 101.0, 19.0)
             };
             let (line, s) = fit(line, (w - 28.0) as i32, &[1]);
             let lw = f64::from(width(&line, s));
@@ -606,16 +647,14 @@ impl Cards {
         }
     }
 
-    /// The team photo's height: with a request, two lines more; without its title, one less; with the counts beside the
-    /// balls (`beside`), two less.
-    fn photo_h(&self, titled: bool, beside: bool) -> f64 {
-        let h = match (self.answer.is_some(), beside) {
-            (true, false) => 151.0,
-            (true, true) => 149.0 - BESIDE_UP,
-            (false, false) => 113.0,
-            (false, true) => 113.0 - BESIDE_UP,
-        };
-        if titled { h } else { h - PHOTO_TITLE }
+    /// The team photo's height: with a request, two lines more; with the counts beside the balls (`beside`), two less.
+    fn photo_h(&self, beside: bool) -> f64 {
+        let h = if self.answer.is_some() { 134.0 } else { 96.0 };
+        match (beside, self.answer.is_some()) {
+            (false, _) => h,
+            (true, true) => h - 2.0 - BESIDE_UP,
+            (true, false) => h - BESIDE_UP,
+        }
     }
 
     /// Whether every winner's counts fit under its ball at scale 2 (PUSHES n, PUT OUT n); else they stand in a
@@ -664,9 +703,6 @@ impl Cards {
             return;
         };
         let (flying, on_card) = self.flyers(t, opening, cam, fighters, places);
-        // under the bar, as the fighters on the stage are: a token landing on a square the bar's foot cuts slides
-        // under it, never over its pills
-        let bar = keep_bar(img);
         if a > 0.0 {
             self.card(img, log, t, a, opening, &on_card, paint);
         }
@@ -684,7 +720,6 @@ impl Cards {
             let ring = 1.0 - seg(there, 0.72, 1.0);
             paint.big_ball(img, f, at, r, yaw + (stage - yaw) * there, ring, 1.0);
         }
-        put_bar(img, &bar);
     }
 
     /// How much of the line-up card shows at `t` and whether it is bar 1's (else the last bar's), if it is up: bar 1's
@@ -1011,7 +1046,9 @@ impl Cards {
                 let name = cut_to(name, NAME_ROOM, s);
                 let nw = f64::from(width(&name, s));
                 let y = l.names_y + NAME_STEP * f64::from(s) * k as f64;
-                let mut x = COL_X[side as usize];
+                // (a long name stands as near over its column as the safe zone lets it)
+                let (l, r) = (f64::from(SAFE.0) + 1.0 + nw / 2.0, f64::from(SAFE.2) - 1.0 - nw / 2.0);
+                let mut x = COL_X[side as usize].max(l).min(r);
                 if side == 1 && y + 7.0 * f64::from(s) + 2.0 > BUTTONS_Y {
                     x = x.min(BUTTONS_X - nw / 2.0);
                 }
@@ -1119,12 +1156,12 @@ impl Cards {
     #[cfg(test)]
     pub(super) fn photo_box(&self) -> (f64, f64, f64, f64) {
         let p = self.photo;
-        (p.x0, p.y0, p.x1, p.y0 + self.photo_h(p.titled, p.beside))
+        (p.x0, p.y0, p.x1, p.y0 + self.photo_h(p.beside))
     }
 
     /// Finds the team photo's place: the first where its plate stands clear of every winner with its ring all through
-    /// the close-up, from the lowest up under the LED wall's words, a winner alone also with its plate to a side, then
-    /// without its title, and last (with a request, whose lines make it high) with two winners' counts beside their
+    /// the close-up, from the lowest up under the LED wall's words, a winner alone also with its plate to a side,
+    /// and last (with a request, whose lines make it high) with two winners' counts beside their
     /// balls; or, where there is none, the one that covers the least of them. `keys` is the camera, `fighters` says
     /// where the winners stand.
     pub fn plan_photo(&mut self, keys: &[CamKey], fighters: &Fighters) {
@@ -1150,7 +1187,7 @@ impl Cards {
             }
         }
         let covered = |p: &Photo| -> f64 {
-            let foot = p.y0 + self.photo_h(p.titled, p.beside);
+            let foot = p.y0 + self.photo_h(p.beside);
             stands
                 .iter()
                 .map(|b| {
@@ -1171,25 +1208,19 @@ impl Cards {
         };
         let mut best: Option<(f64, Photo)> = None;
         // (one winner with a request always has its counts beside it: its plate is wide)
-        let forms: &[(bool, bool)] = match (self.answer.is_some(), self.winners.len()) {
-            (true, 1) => &[(true, true), (false, true)],
-            (true, 2) => &[(true, false), (false, false), (false, true)],
-            _ => &[(true, false), (false, false)],
+        let forms: &[bool] = match (self.answer.is_some(), self.winners.len()) {
+            (true, 1) => &[true],
+            (true, 2) => &[false, true],
+            _ => &[false],
         };
-        for &(titled, beside) in forms {
-            let lowest = PHOTO_FOOT - self.photo_h(titled, beside);
+        for &beside in forms {
+            let lowest = PHOTO_FOOT - self.photo_h(beside);
             for &(x0, x1) in &sides {
                 let places = (0..)
                     .map(|k| lowest - 2.0 * f64::from(k))
                     .take_while(|&y| y >= top + 4.0);
                 for y0 in places {
-                    let p = Photo {
-                        x0,
-                        x1,
-                        y0,
-                        titled,
-                        beside,
-                    };
+                    let p = Photo { x0, x1, y0, beside };
                     let c = covered(&p);
                     if best.as_ref().is_none_or(|b| c < b.0) {
                         best = Some((c, p));
@@ -1212,6 +1243,19 @@ impl Cards {
     }
 }
 
+/// Where on the LED wall its words may stand, most liked first ([`wall_words`]).
+const LEANS: [(f64, f64); 10] = [
+    (0.0, 0.0),
+    (0.0, -1.0),
+    (-0.5, 0.0),
+    (0.5, 0.0),
+    (-0.5, -1.0),
+    (0.5, -1.0),
+    (-1.0, 0.0),
+    (1.0, 0.0),
+    (-1.0, -1.0),
+    (1.0, -1.0),
+];
 /// The glow behind gold words.
 const AMBER: V3 = [255.0, 132.0, 24.0];
 /// The K.O. wall's gold, the brighter gold of its light and the deeper of its shade: a little yellower than the gold it
@@ -1278,13 +1322,18 @@ fn plate(img: &mut Rgb8, bx: (f64, f64, f64, f64), cover: f64, cols: [V3; 2], a:
     .draw(img, a);
 }
 
+/// The row from which a card darkens the picture, more down to its top.
+const DARK_FROM: i32 = 56;
+
 /// The stage under a card at `t`, in `a`: darkened, with shafts of light in `cols` from the left and the right.
 fn backdrop(img: &mut Rgb8, cols: [V3; 2], t: f64, a: f64) {
     if a <= 0.0 {
         return;
     }
     let turn = dmath::TAU * t / VIDEO;
-    for y in TOP_BAR as i32..H as i32 {
+    for y in DARK_FROM..H as i32 {
+        // (the evening sky over the card keeps its light)
+        let a = a * (f64::from(y - DARK_FROM) / (CARD_TOP - f64::from(DARK_FROM))).min(1.0);
         for x in 0..W as i32 {
             img.dim(x, y, 1.0 - 0.60 * a);
             for (side, col) in cols.iter().enumerate() {
@@ -1306,15 +1355,6 @@ fn backdrop(img: &mut Rgb8, cols: [V3; 2], t: f64, a: f64) {
             }
         }
     }
-}
-
-/// The frame's rows down to the top bar's foot, kept while a card draws, and put back.
-fn keep_bar(img: &Rgb8) -> Vec<u8> {
-    img.data[..TOP_BAR as usize * img.w * 3].to_vec()
-}
-
-fn put_bar(img: &mut Rgb8, bar: &[u8]) {
-    img.data[..bar.len()].copy_from_slice(bar);
 }
 
 /// How the stage's own ball of fighter `f` standing at `at` turns its instrument: the look kit's wobble from the
@@ -1443,13 +1483,9 @@ fn layout(m: &Match, fx: Option<(OpeningFx, String)>, names: &[String], sides: &
     let of = |s: u8| (0..n).filter(move |&f| m.fighters[f].side == s);
     let ffa = m.kind == MatchKind::FreeForAll;
     let tall = (0..2u8).map(|s| of(s).count()).max().unwrap_or(1).max(1);
-    let sign_cell = match (fx.is_some(), ffa || tall > 2) {
-        (true, _) => 3,
-        (false, true) => 4,
-        (false, false) => 5,
-    };
-    // (a comment of two big lines just fits between the sign and the apps' buttons)
-    let sign_y = CARD_TOP + if fx.is_some() { 6.0 } else { 10.0 };
+    // the match's title, as wide as the card
+    let sign_cell = 5;
+    let sign_y = CARD_TOP + 9.0;
     let mut y = sign_y + 7.0 * f64::from(sign_cell) + 11.0;
     let chat = fx
         .and_then(|(fx, words)| {
@@ -1492,10 +1528,12 @@ fn layout(m: &Match, fx: Option<(OpeningFx, String)>, names: &[String], sides: &
             .filter_map(|&s| m.fighters.iter().position(|f| f.side == s))
             .collect();
         let steps = (order.len().max(2) - 1) as f64;
+        // (the balls' flights keep under the top bar, which comes as they leave)
+        y = y.max(TOP_BAR + 2.0);
         let room = CARD_FOOT - 8.0 - y;
         // a name's half height with its edge and a gap: it runs past the next ball on the other side
         let half = if order.len() > 4 || most == 2 { 11.0 } else { 14.0 };
-        l.r = ((room / steps - half) / (RING_OUT + 2.0 * RING_OUT / steps)).min(31.0);
+        l.r = ((room / steps - half) / (RING_OUT + 2.0 * RING_OUT / steps)).min(38.0);
         let out = RING_OUT * l.r;
         let step = ((room - 2.0 * out) / steps).min(2.1 * out);
         let names: Vec<&str> = order.iter().map(|&f| names[f].as_str()).collect();
@@ -1519,7 +1557,7 @@ fn layout(m: &Match, fx: Option<(OpeningFx, String)>, names: &[String], sides: &
     y += NAME_STEP * f64::from(l.name_scale) * (lines.len().max(2) / 2) as f64 + 7.0;
     // the balls as big as they fit over the starter's line, the biggest in a one on one
     let room = CARD_FOOT - 34.0 - y;
-    let most_r = [42.0, 36.0, 29.0][tall.min(3) - 1];
+    let most_r = [48.0, 42.0, 35.0][tall.min(3) - 1];
     l.r = apart_r(room / tall as f64).min(most_r);
     let out = RING_OUT * l.r;
     let step = (room / tall as f64).min(2.0 * out + RING_GAP + 4.0);

@@ -22,6 +22,7 @@ use super::camera::{CATCH_AT, catch_spot};
 use super::cards::RequestArt;
 use super::festival::{LIGHT, OWN};
 use super::fighters::{Fighters, seg};
+use super::fx::DUST;
 use super::geo::{Geo, on_screen};
 use super::pen::mix;
 use super::people::{Act, Arm, FIRST_ROW, HEAD, People, from_line};
@@ -59,9 +60,11 @@ pub(super) const HELD: f64 = Geo::FIELD_H + CATCH_AT.1;
 const HOLDERS: usize = 12;
 const REACH: (f64, f64) = (112.0, 168.0);
 /// How far the landing flattens a caught fighter.
-const FLAT: f64 = 0.15;
+const FLAT: f64 = 0.20;
 /// How long before a dive lands the people under it open up for it, seconds.
 const READY: f64 = 0.55;
+/// How near a held fighter phones are down, and from where they are up, floor units.
+const CLEAR: (f64, f64) = (155.0, 205.0);
 /// How far the gap they open reaches, floor units.
 const GAP: f64 = 100.0;
 
@@ -146,7 +149,7 @@ fn away(a: (f64, f64), b: (f64, f64)) -> f64 {
 fn bounce(age: f64) -> f64 {
     let hump = |a: f64, b: f64| dmath::sin(((age - a) / (b - a)).clamp(0.0, 1.0) * dmath::PI);
     if age < 0.20 {
-        -20.0 * hump(0.0, 0.20)
+        -30.0 * hump(0.0, 0.20)
     } else if age < 0.46 {
         30.0 * hump(0.20, 0.46)
     } else {
@@ -198,12 +201,11 @@ pub(super) fn along(pts: &[(f64, f64)], u: f64) -> (f64, f64) {
 }
 
 impl Crowd {
-    /// The crowd's part in the recorded match `m` on the stage `geo`.
-    pub fn new(m: &Match, geo: &Geo) -> Crowd {
+    /// The crowd's part in the recorded match `m` on the stage `geo`, catching the `fighters` as they land.
+    pub fn new(m: &Match, geo: &Geo, fighters: &Fighters) -> Crowd {
         let mut catches: Vec<Catch> = Vec::new();
         let mut dives = Vec::new();
         let places = Places::new(m);
-        let fighters = Fighters::new(m, geo);
         for (i, turn) in m.turns.iter().enumerate() {
             for o in &turn.outs {
                 let t = fighters.lands(o.who, o.t);
@@ -278,12 +280,18 @@ impl Crowd {
             catches,
             specials,
             dives,
-            ko: m.t_ko,
+            ko: fighters.ko_shown(m),
             last: (f64::from(m.clock.bars) - 1.0) * m.clock.bar,
             beat: m.clock.bar / 4.0,
         };
         crowd.take_turns();
         crowd
+    }
+
+    /// [`Crowd::new`] with fighters of its own.
+    #[cfg(test)]
+    pub(super) fn of(m: &Match, geo: &Geo) -> Crowd {
+        Crowd::new(m, geo, &Fighters::new(m, geo))
     }
 
     /// Fighters caught close together go one after the other: each is held where it was caught for as long as it takes
@@ -525,11 +533,12 @@ impl Crowd {
             pulse: now.pulse(),
         };
         let brink = fighters.on_the_brink(tp);
-        show.acts = self.acts(now, people, &show.held, &diving, &brink, holder);
+        show.acts = self.acts(now, people, &show.held, &diving, &brink, holder, &ring_of);
         show
     }
 
     /// Everyone's act at this moment.
+    #[allow(clippy::too_many_arguments)]
     fn acts(
         &self,
         now: &Now,
@@ -538,6 +547,7 @@ impl Crowd {
         diving: &[Diving],
         brink: &[((f64, f64, f64), f64)],
         holder: Option<usize>,
+        ring_of: &dyn Fn(usize) -> V3,
     ) -> Vec<Act> {
         let (t, tp) = (now.t, now.tp);
         let (wild, cheer) = (self.wild(tp), self.cheer(tp));
@@ -567,7 +577,13 @@ impl Crowd {
                     // the ripple a landing sends outward
                     let d = away(p.at, c.spot);
                     let front = 40.0 + 560.0 * (tp - c.t);
-                    act.hop += 17.0 * (1.0 - (d - front).abs() / 95.0).max(0.0) * (1.0 - d / 850.0).max(0.0);
+                    let wave = (1.0 - (d - front).abs() / 95.0).max(0.0) * (1.0 - d / 850.0).max(0.0);
+                    act.hop += 19.0 * wave;
+                    // and the light that runs out with it
+                    let ring = ring_of(c.who);
+                    for (o, v) in act.lit.iter_mut().zip(ring) {
+                        *o += v * 0.75 * wave * wave;
+                    }
                 }
                 for d in diving {
                     // the gap where it will land: they step back from it, those before the fence to the side
@@ -592,16 +608,23 @@ impl Crowd {
                         *o += c * k;
                     }
                 }
-                let clear = held.iter().all(|(h, _)| away(p.at, (h.at.0, h.at.1)) > 170.0)
-                    && diving.iter().all(|d| away(p.at, d.spot) > 170.0);
+                // no phone by a held fighter: it goes down as one comes near
+                let near = held.iter().map(|(h, _)| away(p.at, (h.at.0, h.at.1)));
+                let near = near.chain(diving.iter().map(|d| away(p.at, d.spot) / d.ready.max(0.01)));
+                let clear = 1.0 - fade(CLEAR.0, CLEAR.1, near.fold(f64::INFINITY, f64::min));
                 if Some(i) == holder {
                     // both hands on the sign's board: they are drawn with it
                     return act;
                 }
                 let lift = |from: f64, by: f64| ease((by - from) / 0.25);
-                let phones = if clear { 0.30 * wild } else { 0.0 };
-                if clear && p.ph > 0.95 - phones {
-                    let k = if p.ph > 0.95 { 1.0 } else { lift(0.0, wild) };
+                // (each phone up at its own moment as it gets wild, up slowly)
+                let films = if p.ph > 0.95 {
+                    1.0
+                } else {
+                    ((p.ph - 0.95 + 0.30 * wild) / 0.06).clamp(0.0, 1.0)
+                };
+                let k = clear * ease(films);
+                if k > 0.02 {
                     act.arms[usize::from(p.ph2 > 0.4)] = Arm::Phone(k);
                     return act;
                 }
@@ -830,9 +853,10 @@ impl Audience<'_> {
         }
     }
 
-    /// Over the world: the ring of sparkles a landing throws outward, in its side's colour.
+    /// Over the world: a landing's burst round the ball, and the ring of sparkles it throws outward, in its side's colour.
     pub fn over_world(&self, arr: &mut Img<f32>, view: &View) {
         for (h, ring) in self.held.iter().filter(|(h, _)| !h.rising && h.age < 0.75) {
+            burst(arr, view, h, *ring);
             let spot = h.spot;
             let u = h.age / 0.75;
             let out = Geo::BALL_R * (1.15 + 2.3 * (1.0 - (1.0 - u) * (1.0 - u)));
@@ -845,6 +869,71 @@ impl Audience<'_> {
                 // a third of them twinkle out early
                 let k0 = (1.0 - u / (0.7 + 0.15 * f64::from(k % 3))).clamp(0.0, 1.0);
                 sparkle(arr, s, 1.0 + 3.4 * k0, *ring, k0);
+            }
+        }
+    }
+}
+
+/// How long a landing's ring of light runs out over the crowd, and how long its dust hangs, seconds.
+const WAVE_S: f64 = 0.34;
+const DUST_S: f64 = 0.62;
+
+/// The burst of a landing round the held fighter `h`, never over its ball: a thick ring of light in its side's colour
+/// running out flat over the heads, hot at first, and puffs of dust rolling out from under it.
+fn burst(arr: &mut Img<f32>, view: &View, h: &Held, ring: V3) {
+    let ((bx, by), br) = on_screen(view, h.at, Geo::BALL_R * h.scale);
+    let ((sx, sy), r) = on_screen(view, (h.spot.0, h.spot.1, HELD - 14.0), Geo::BALL_R);
+    let mut lay = |x: usize, y: usize, c: V3, k: f64| {
+        let ball = dmath::hypot(x as f64 + 0.5 - bx, y as f64 + 0.5 - by);
+        if k > 0.0 && ball > br + 0.5 {
+            for (o, v) in arr.px_mut(x, y).iter_mut().zip(c) {
+                *o += (v as f32 - *o) * k.min(1.0) as f32;
+            }
+        }
+    };
+    let span = |a: f64, b: f64, n: usize| (a.floor().max(0.0) as usize, (b.ceil().max(0.0) as usize).min(n));
+    // the dust, dithered to a hard edge: lit from the middle on its top
+    let u = h.age / DUST_S;
+    if u < 1.0 {
+        let gone = 1.0 - (1.0 - u) * (1.0 - u);
+        for i in 0..11u32 {
+            let k = f64::from(i);
+            let a = dmath::TAU * (k + 0.5 * f64::from(i % 2)) / 11.0;
+            let far = r * (0.95 + (1.0 + 0.35 * f64::from(i % 3)) * gone);
+            let c = (
+                sx + far * dmath::cos(a),
+                sy + 0.72 * far * dmath::sin(a) - 0.25 * r * gone,
+            );
+            let pr = r * (0.30 + 0.26 * gone + 0.06 * f64::from(i % 3)) * (1.0 - 0.5 * u * u);
+            let ((xa, xb), (ya, yb)) = (span(c.0 - pr, c.0 + pr, W), span(c.1 - pr, c.1 + pr, H));
+            for y in ya..yb {
+                for x in xa..xb {
+                    let (dx, dy) = (x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
+                    let d = dmath::hypot(dx, dy) / pr;
+                    // it thins out in the pixels' pattern
+                    if d < 1.0 && bayer(x, y) > 1.6 * u - 0.6 {
+                        let top = (0.55 - 0.45 * dy / pr).clamp(0.0, 1.0);
+                        let col = mix(mix(ring, DUST, 0.45).map(|v| 0.45 * v), mix(ring, DUST, 0.7), top);
+                        lay(x, y, col, 0.80 * (1.0 - 0.5 * u));
+                    }
+                }
+            }
+        }
+    }
+    // the ring of light over the heads
+    let u = h.age / WAVE_S;
+    if u < 1.0 {
+        let ra = r * (1.15 + 2.5 * (1.0 - (1.0 - u) * (1.0 - u)));
+        let wide = 1.2 + 0.30 * r * (1.0 - u);
+        let ((xa, xb), (ya, yb)) = (span(sx - ra - wide, sx + ra + wide, W), span(sy - ra, sy + ra, H));
+        let col = mix(ring, [255.0; 3], 0.75 * (1.0 - u)).map(|v| 1.15 * v);
+        for y in ya..yb {
+            for x in xa..xb {
+                let (dx, dy) = (x as f64 + 0.5 - sx, (y as f64 + 0.5 - sy) / 0.72);
+                let d = (dmath::hypot(dx, dy) - ra).abs() / (wide / 2.0);
+                let k = (1.35 - d).clamp(0.0, 1.0) * (1.0 - u * u);
+                let k = ((k * 5.0 + bayer(x, y)).floor() / 5.0).min(1.0);
+                lay(x, y, col, 0.9 * k);
             }
         }
     }
@@ -1009,7 +1098,7 @@ mod tests {
             assert_eq!(seat(&geo, 0, true).0, geo.side() - seat(&geo, 0, false).0);
         }
         // the sign, held over the front rows, keeps clear of the seats
-        let crowd = Crowd::new(&matches()[1], &Geo::new(matches()[1].stage));
+        let crowd = Crowd::of(&matches()[1], &Geo::new(matches()[1].stage));
         let r = seat_radius();
         for right in [false, true] {
             // the longest handle's board, on the screen of the whole-stage view
@@ -1036,7 +1125,7 @@ mod tests {
         let mut seen = 0;
         for (i, m) in matches().iter().chain([cracking()]).enumerate() {
             let geo = Geo::new(m.stage);
-            let crowd = Crowd::new(m, &geo);
+            let crowd = Crowd::of(m, &geo);
             let caught = geo.ball_r();
             let r = seat_radius();
             for c in &crowd.catches {
@@ -1070,7 +1159,7 @@ mod tests {
         let mut seen = 0;
         for (i, m) in matches().iter().chain([cracking()]).enumerate() {
             let geo = Geo::new(m.stage);
-            let crowd = Crowd::new(m, &geo);
+            let crowd = Crowd::of(m, &geo);
             let r = seat_radius();
             let gone = crowd.last + LEAVE_BEATS * crowd.beat;
             for t in (0..(VIDEO * 10.0) as usize).map(|f| f as f64 / 10.0) {
@@ -1247,7 +1336,7 @@ mod tests {
     fn the_carried_pass_each_other_by() {
         let mut least = f64::INFINITY;
         for (i, m) in matches().iter().chain([cracking()]).chain(every_kit()).enumerate() {
-            let crowd = Crowd::new(m, &Geo::new(m.stage));
+            let crowd = Crowd::of(m, &Geo::new(m.stage));
             for t in (0..(VIDEO * 15.0) as usize)
                 .map(|f| f as f64 / 15.0)
                 .filter(|&t| t < crowd.last)

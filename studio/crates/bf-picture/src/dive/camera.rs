@@ -625,12 +625,13 @@ const LOOK: f64 = 60.0;
 
 impl<'a> Watch<'a> {
     fn new(m: &'a Match, geo: &'a Geo) -> Watch<'a> {
+        let fighters = Fighters::new(m, geo);
         Watch {
             m,
             geo,
             places: Places::new(m),
-            fighters: Fighters::new(m, geo),
-            crowd: Crowd::new(m, geo),
+            crowd: Crowd::new(m, geo, &fighters),
+            fighters,
             speaks: speaks(m),
             takeovers: takeovers(m),
         }
@@ -724,8 +725,8 @@ impl<'a> Watch<'a> {
             let t = i as f64 / LOOK;
             for (b, diving) in (0..self.m.fighters.len()).filter_map(|f| self.body(f, t)) {
                 if diving {
-                    // one the camera leaves behind counts when it would be cut on the way
-                    if (strict || t <= held.1 + 1e-9) && fresh(0, &b) {
+                    // its whole flight counts only when the way there or from it would cut it
+                    if (strict || holds(t)) && fresh(0, &b) {
                         must.whole.push((b, H as f64 - 2.0));
                     }
                     continue;
@@ -1791,7 +1792,7 @@ mod tests {
         let mut bad = Vec::new();
         for (m, keys) in filmed_matches() {
             let geo = Geo::new(m.stage);
-            let (fs, crowd, places) = (Fighters::new(m, &geo), Crowd::new(m, &geo), Places::new(m));
+            let (fs, crowd, places) = (Fighters::new(m, &geo), Crowd::of(m, &geo), Places::new(m));
             for t in on_stage_times(m) {
                 let cam = cam_at(keys, t);
                 let view = geo.view(cam, (0.0, 0.0));

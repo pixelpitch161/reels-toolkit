@@ -18,7 +18,7 @@ use bf_stagedive::time::TurnTimes;
 use bf_stagedive::world::{MoveEnd, Moved};
 
 use super::camera::{catch_spot, out_dir, picture_time, went};
-use super::crowd::{HELD, along, length};
+use super::crowd::{HELD, along, length, seat};
 use super::geo::Geo;
 use super::pen::mix;
 use super::places::Places;
@@ -36,6 +36,8 @@ const DIVE_ARC: (f64, f64) = (62.0, 0.045);
 /// How far outside a side edge a dive off it flies on its way round to the front crowd, floor units: clear of anyone
 /// standing in the first column.
 const OUTSIDE: f64 = 38.0;
+/// How far before the stage's front it flies past the fallen seated at the corner it goes round, floor units.
+const BEFORE_SEATS: f64 = 34.0;
 /// How long a fighter is in the air on a dive at least, in beats: its moves before play faster to make the room.
 const FLIGHT_BEATS: f64 = 0.62;
 /// How far a diver's ball moves on the screen of the whole-stage view at most, pixels a second (under 26 a frame at 30 fps): a
@@ -591,6 +593,24 @@ impl Fighters {
         self.landings.iter().find(|l| l.0 == f && l.1 == t).map_or(t, |l| l.2)
     }
 
+    /// [`Fighters::lands`] in the video's time, which runs on through a hit stop: when a viewer sees it land.
+    pub(super) fn lands_shown(&self, f: usize, t: f64) -> f64 {
+        let tp = self.lands(f, t);
+        let held = |&&h: &&f64| tp > h && tp < h + 2.0 * self.stop;
+        self.stops
+            .iter()
+            .find(held)
+            .map_or(tp, |h| h + self.stop + (tp - h) / 2.0)
+    }
+
+    /// When a viewer sees the K.O. of `m`: as the last dive of its turn lands in the hands, never before the record has it.
+    pub(super) fn ko_shown(&self, m: &Match) -> Option<f64> {
+        let ko = m.t_ko?;
+        let turn = m.turns.iter().rfind(|t| t.outs.iter().any(|o| o.t <= ko + 1e-9));
+        let lands = turn.iter().flat_map(|t| &t.outs).map(|o| self.lands_shown(o.who, o.t));
+        Some(lands.fold(ko, f64::max))
+    }
+
     /// When fighter `f`'s dive landing at `land` sets off, at `t0` or earlier: it takes `want` seconds at least,
     /// so one pushed to the edge just as it lands still goes over the edge and falls into the hands rather than
     /// jumping there. Its moves before play faster to make the room, each in half its time at the least.
@@ -1038,8 +1058,9 @@ fn paced(geo: &Geo, way: &[(f64, f64)], beat: f64) -> (Vec<(f64, f64, f64)>, f64
 }
 
 /// The way over the floor of a dive from floor point `at`, off the stage `geo` the way `dir`, to the hands at `to`: over the
-/// front in one curve; over a side, straight out past the edge, along outside it ([`OUTSIDE`]) and round its corner into
-/// the front crowd, so it never passes through anyone standing in the first column.
+/// front in one curve; over a side, straight out past the edge, along outside it ([`OUTSIDE`]), tight round its corner
+/// between the stage's face and the fallen seated there, and out to the hands once it is past them: so it never passes
+/// through anyone standing in the first column nor over anyone sitting at that corner.
 fn flight(geo: &Geo, at: (f64, f64), dir: (f64, f64), to: (f64, f64)) -> Vec<(f64, f64)> {
     let curve = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| {
         (0..=12).map(move |k| {
@@ -1058,9 +1079,11 @@ fn flight(geo: &Geo, at: (f64, f64), dir: (f64, f64), to: (f64, f64)) -> Vec<(f6
         geo.x1() + OUTSIDE
     };
     let round = (x, front - 30.0);
+    let (before, past) = (front + BEFORE_SEATS, seat(geo, 0, dir.0 > 0.0).0);
     let out = (x, (at.1 + 90.0).min(round.1));
     curve(at, (x, at.1 + 20.0 * dir.1), out)
-        .chain(curve(round, (x, front + 70.0), to))
+        .chain(curve(round, (x, before), (past, before)))
+        .chain(curve((past, before), (to.0, before), to))
         .collect()
 }
 
@@ -1114,7 +1137,7 @@ pub(super) mod tests {
         for (i, m) in matches().iter().chain([cracking()]).enumerate() {
             let geo = Geo::new(m.stage);
             let fs = Fighters::new(m, &geo);
-            let crowd = super::super::crowd::Crowd::new(m, &geo);
+            let crowd = super::super::crowd::Crowd::of(m, &geo);
             for turn in &m.turns {
                 for o in turn.outs.iter().filter(|o| !o.hole) {
                     // the moment before it lands (a fall can be short when the push comes late)
@@ -1151,7 +1174,7 @@ pub(super) mod tests {
         for (i, m) in matches().iter().chain([cracking()]).chain(every_kit()).enumerate() {
             let geo = Geo::new(m.stage);
             let fs = Fighters::new(m, &geo);
-            let crowd = super::super::crowd::Crowd::new(m, &geo);
+            let crowd = super::super::crowd::Crowd::of(m, &geo);
             let (x, y, _) = geo.whole();
             let view = geo.view((x, y, 1.0), (0.0, 0.0));
             for (n, o) in m
@@ -1353,7 +1376,7 @@ pub(super) mod tests {
         for (i, m) in all.enumerate() {
             let geo = Geo::new(m.stage);
             let fs = Fighters::new(m, &geo);
-            let crowd = super::super::crowd::Crowd::new(m, &geo);
+            let crowd = super::super::crowd::Crowd::of(m, &geo);
             for t in (0..610).map(|k| 0.1 * f64::from(k)) {
                 for h in crowd.all_held(t) {
                     assert!(

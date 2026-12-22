@@ -193,7 +193,8 @@ impl FloorMarks {
                 .chain(std::iter::once(turn))
                 .flat_map(|x| {
                     let reset = matches!(x.play, TurnPlay::RoundCard { .. }).then_some(x.t_end);
-                    x.outs.iter().filter(move |o| o.who == f).map(|o| o.t).chain(reset)
+                    let outs = x.outs.iter().filter(move |o| o.who == f);
+                    outs.map(|o| fighters.lands(o.who, o.t)).chain(reset)
                 })
                 .filter(|&x| x > t)
                 .fold(f64::INFINITY, f64::min)
@@ -289,10 +290,12 @@ impl FloorMarks {
                 let ball = fighters.ball(o.who, t);
                 ball.is_none_or(|((x, y), _)| x < self.geo.x0 || x > self.geo.x1() || y > self.geo.front())
             };
-            let over = (0..64)
-                .map(|i| o.t - self.beat * (1.0 - f64::from(i) / 64.0))
+            let lands = fighters.lands(o.who, o.t);
+            let from = o.t - self.beat;
+            let over = (0..96)
+                .map(|i| from + (lands - from) * f64::from(i) / 96.0)
                 .find(|&t| gone(t));
-            self.skids.push((o.over, d, over.unwrap_or(o.t), o.who));
+            self.skids.push((o.over, d, over.unwrap_or(lands), o.who));
         }
     }
 

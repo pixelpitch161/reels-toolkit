@@ -55,6 +55,8 @@ pub struct Scene<'a> {
     pub rings: Vec<RingAt>,
     /// The frame's balls, the fighters on the stage first.
     pub balls: &'a [Ball],
+    /// How far the top bar has left the frame, 0 to 1: the dark the kit keeps for it goes with it.
+    pub open: f64,
     /// How hot each of the fighters' rims burns, 0 to 1 ([`super::fighters::Fighters::heat`]).
     pub heat: Vec<f64>,
 }
@@ -133,7 +135,7 @@ impl Hooks for Scene<'_> {
     }
 
     fn after_grade(&self, img: &mut Pic, _view: &View, _drawn: &[DrawnBall]) {
-        self.place.lift(img);
+        self.place.lift(img, self.open);
     }
 }
 

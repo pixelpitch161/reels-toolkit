@@ -245,6 +245,8 @@ const BEAM_MOST: f64 = 18.0;
 
 /// How bright the strip over the bar stands against the picture before the kit's darkening.
 const LIFT: f64 = 0.94;
+/// The rows from the top the bar's dark reaches down.
+const OPEN_ROWS: usize = 230;
 
 /// The metal of the truss and the speakers' boxes.
 const METAL: V3 = [58.0, 54.0, 72.0];
@@ -1245,27 +1247,30 @@ impl Festival {
     }
 
     /// The strip over the bar brought back up on the graded picture: the kit darkens the top of the frame for Boxing's
-    /// captions ([`post::top_scrim`], [`post::vignette`]), and here the sunset stands there.
-    pub fn lift(&self, img: &mut Pic) {
+    /// captions ([`post::top_scrim`], [`post::vignette`]), and here the sunset stands there. Where the top bar has left the
+    /// frame (`open` 1), so does the dark under it: the LED wall is as bright there as below.
+    pub fn lift(&self, img: &mut Pic, open: f64) {
         let (vignette, scrim) = (
             post::vignette(0.45, 0.55, 0.5, 0.47),
             post::top_scrim(0.45, 100.0, 90.0),
         );
         // how far pixel `i` of row `y` goes back to what it was, and never past white, so no colour turns
+        let strip = |y: f64| smooth(100.0, 62.0, y).max(open * smooth(OPEN_ROWS as f64, 170.0, y));
+        let rows = if open > 0.0 { OPEN_ROWS } else { 100 };
         let up = |v: [f64; 3], i: usize| {
             let dark = (vignette.data[i] * scrim.data[i]).max(0.05);
-            let gain = 1.0 + (LIFT / dark - 1.0).max(0.0) * smooth(100.0, 62.0, (i / W) as f64);
+            let gain = 1.0 + (LIFT / dark - 1.0).max(0.0) * strip((i / W) as f64);
             let top = v[0].max(v[1]).max(v[2]).max(1.0);
             v.map(|c| c * gain.min(250.0_f64.max(top) / top))
         };
         match img {
             Pic::F32(a) => {
-                for (i, px) in a.data[..W * 100 * 3].as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                for (i, px) in a.data[..W * rows * 3].as_chunks_mut::<3>().0.iter_mut().enumerate() {
                     *px = up(px.map(f64::from), i).map(|v| v as f32);
                 }
             }
             Pic::F64(a) => {
-                for (i, px) in a.data[..W * 100 * 3].as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                for (i, px) in a.data[..W * rows * 3].as_chunks_mut::<3>().0.iter_mut().enumerate() {
                     *px = up(*px, i);
                 }
             }

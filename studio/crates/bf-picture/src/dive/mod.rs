@@ -12,7 +12,7 @@
 //! [`show`]); the LED wall's page ([`led`]); the stage's top ([`sheet`]), where the marks, the strikes and the
 //! fighters' rings lie flat; then the look kit draws the place ([`festival`]), the walls, the crowd and the balls
 //! through one camera, with the picture's own parts drawn by [`scene`]; and last, on the finished picture, the wall's
-//! words, the side banner, the top bar and the cards, all logged.
+//! words, the side banner, the cards and the top bar, all logged.
 //!
 //! The stage is measured in floor units ([`geo`]): a square is 100 x 100 and the back left corner is (0, 0).
 
@@ -176,15 +176,17 @@ impl DivePicture {
         fighters.show_between(from, until);
         let places = Places::new(&m);
         cards.plan_flights(&cam, &fighters, &places);
+        cards.wait_for_dives(&m, &fighters);
+        cards.plan_wall(&cam, &fighters);
         cards.plan_photo(&cam, &fighters);
         Ok(DivePicture {
             place: Festival::new(&geo),
             kit: Arc::new(kit),
             boards: Sheet::boards(&geo),
-            top_bar: TopBar::new(&m, &art.names),
+            top_bar: TopBar::new(&m, &art.names, &fighters),
             floor: FloorMarks::new(&m, &geo),
             powers: Powers::new(&m, &geo),
-            crowd: Crowd::new(&m, &geo),
+            crowd: Crowd::new(&m, &geo, &fighters),
             people: People::new(&geo, sides),
             banners: Banners::new(&m, &geo, &cam, &fighters),
             places,
@@ -270,7 +272,9 @@ impl DivePicture {
             self.cards.wall_name(&now.view, now.t),
         ];
         for (text, at, sign, a) in said.into_iter().flatten() {
-            led.speak(&sign, text, at.at, at.cell, a);
+            for (line, from) in at.lines(text) {
+                led.speak(&sign, line, from, at.cell, a);
+            }
         }
     }
 
@@ -319,7 +323,11 @@ impl DivePicture {
         let balls: Vec<Ball> = on_stage
             .into_iter()
             .chain(self.crowd.balls(now.tp))
-            .map(|(_, ball)| ball)
+            .map(|(f, ball)| Ball {
+                // (drawn from the model at every size, as on the cards: a look's own sprite may end at a small one)
+                art: self.stands.get(f).map_or(ball.art, |s| s.big),
+                ..ball
+            })
             .collect();
         let sign = self.art.request.as_ref().map(|r| (r, self.backs_right(r)));
         let scene = Scene {
@@ -334,6 +342,7 @@ impl DivePicture {
             struck: &struck,
             rings: self.ringed(now.tp).map(|at| air::RingAt::new(&now.view, at)).collect(),
             balls: &balls,
+            open: 1.0 - self.top_bar.shown(now.t),
             heat,
         };
         let surfaces = self.place.surfaces();
@@ -357,8 +366,8 @@ impl DivePicture {
         self.kit.draw(&shot, &scene).img
     }
 
-    /// What stands on the finished picture `img`: the wall's words, the side banner, the top bar
-    /// and the cards.
+    /// What stands on the finished picture `img`: the wall's words, the side banner, the cards
+    /// and the top bar.
     fn screen(&self, img: &mut Rgb8, log: &mut DrawLog, now: &Now) {
         let (t, view, rings) = (now.t, &now.view, &self.rings);
         self.banners.note_wall_name(log, view, t);
@@ -370,8 +379,9 @@ impl DivePicture {
             stands: &self.stands,
         };
         self.banners.draw_banner(img, log, t, &paint);
-        self.top_bar.draw(img, log, t, &self.places, &paint);
         self.cards.draw(img, log, t, view, &self.fighters, &self.places, &paint);
+        // over a card's light, and over a fighter that lands on a square under it
+        self.top_bar.draw(img, log, t, &self.places, &paint);
     }
 
     /// Whether the request's sign is held up on the right: the fighter it backs stands on the right half.
@@ -904,6 +914,7 @@ pub(super) mod tests {
             struck: &Struck::default(),
             rings: Vec::new(),
             balls: &[],
+            open: 0.0,
             heat: Vec::new(),
         };
         let surfaces = pic.place.surfaces();

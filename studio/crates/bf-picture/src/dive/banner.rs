@@ -93,57 +93,106 @@ struct Take {
 }
 
 /// Words on the LED wall as the screen shows them: the top left of their letters, a font pixel's size (whole screen
-/// pixels) and their box on the screen (with their edge, if they have one).
+/// pixels), their box on the screen (with their edge, if they have one), and whether they stand on two lines
+/// ([`WallWords::lines`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct WallWords {
     pub at: (f64, f64),
     pub cell: f64,
     pub bx: [i32; 4],
+    pub two: bool,
 }
 
-/// The part of the LED wall the frame shows through `view`: below the top bar (or `top`, if lower), inside the
-/// safe zone.
+impl WallWords {
+    /// The lines `text` stands in, each with the top left of its letters: all of it, or its last word under the rest.
+    pub fn lines<'a>(&self, text: &'a str) -> Vec<(&'a str, (f64, f64))> {
+        let Some((over, under)) = text.rsplit_once(' ').filter(|_| self.two) else {
+            return vec![(text, self.at)];
+        };
+        let wide = |s: &str| font_wide(s.chars().count());
+        let most = wide(over).max(wide(under));
+        [over, under]
+            .into_iter()
+            .zip([0.0, LINE_STEP])
+            .map(|(s, down)| {
+                let x = self.at.0 + ((most - wide(s)) / 2.0 * self.cell).round();
+                (s, (x, self.at.1 + down * self.cell))
+            })
+            .collect()
+    }
+}
+
+/// How wide `chars` characters of the pixel font are, in font pixels; and from one line of words on the wall to the next.
+fn font_wide(chars: usize) -> f64 {
+    (chars * 6).saturating_sub(1).max(1) as f64
+}
+const LINE_STEP: f64 = 9.0;
+
+/// The part of the LED wall the frame shows through `view`: below `top` (the top bar's foot while there is one), inside
+/// the safe zone.
 pub(super) fn wall_window(geo: &Geo, view: &View, top: f64) -> (f64, f64, f64, f64) {
     let (x0, y0, x1, y1) = geo.wall_box(view);
     (
         x0.max(f64::from(SAFE.0)),
-        y0.max(TOP_BAR).max(top),
+        y0.max(top).max(f64::from(SAFE.1)),
         x1.min(f64::from(SAFE.2)),
         y1.min(f64::from(SAFE.3)),
     )
 }
 
-/// Where words of `chars` characters (the pixel font, 7 pixels high) stand on the LED wall seen through `view`: in the
-/// middle of the part of it that shows below `top` ([`wall_window`]), as big as fits with their dark edge round them
-/// (half a cell), at most `most` screen pixels a font pixel in the whole-stage view. None when the wall shows too
-/// little to read them.
-pub(super) fn wall_words(geo: &Geo, view: &View, top: f64, chars: usize, most: f64) -> Option<WallWords> {
+/// Where `text` (the pixel font, 7 pixels high) stands on the LED wall seen through `view`: in the part of it that shows
+/// below `top` ([`wall_window`]), as big as fits with its dark edge round it (half a cell), at most `most` screen pixels
+/// a font pixel in the whole-stage view, on two lines where that makes it bigger. `lean` says where in the room left it
+/// stands, across and down: (0, 0) its middle, -1 its left or its top, 1 its right or its foot. None when the wall shows
+/// too little to read it.
+pub(super) fn wall_words(
+    geo: &Geo,
+    view: &View,
+    top: f64,
+    text: &str,
+    most: f64,
+    lean: (f64, f64),
+) -> Option<WallWords> {
     let (x0, y0, mut x1, y1) = wall_window(geo, view, top);
     if y1 > f64::from(SAFE_BUTTONS.1) {
         x1 = x1.min(f64::from(SAFE_BUTTONS.0));
     }
-    let (mw, mh) = ((chars * 6).saturating_sub(1).max(1) as f64, 7.0);
     let (w, h) = (x1 - x0 - 2.0 * WALL_PAD, y1 - y0 - 2.0 * WALL_PAD);
     let e = 0.5;
-    let cell = (w / (mw + 2.0 * e))
-        .min(h * 0.9 / (mh + 2.0 * e))
-        .min(most * view.zoom() / geo.whole().2)
-        .floor();
+    let fit = |mw: f64, mh: f64| {
+        let cell = (w / (mw + 2.0 * e))
+            .min(h * 0.9 / (mh + 2.0 * e))
+            .min(most * view.zoom() / geo.whole().2)
+            .floor();
+        (cell, mw, mh)
+    };
+    let one = fit(font_wide(text.chars().count()), 7.0);
+    let two = text
+        .rsplit_once(' ')
+        .map(|(a, b)| fit(font_wide(a.chars().count().max(b.chars().count())), LINE_STEP + 7.0))
+        .filter(|t| t.0 > one.0);
+    let (cell, mw, mh) = two.unwrap_or(one);
     if cell < 1.0 {
         return None;
     }
-    let at = (
-        ((x0 + x1) / 2.0 - mw * cell / 2.0).round(),
-        ((y0 + y1) / 2.0 - mh * cell / 2.0).round(),
-    );
     let edge = (cell / 2.0).floor().max(1.0);
+    let room = |a: f64, b: f64, size: f64| ((b - a - size) / 2.0 - WALL_PAD - edge).max(0.0);
+    let at = (
+        ((x0 + x1) / 2.0 - mw * cell / 2.0 + lean.0 * room(x0, x1, mw * cell)).round(),
+        ((y0 + y1) / 2.0 - mh * cell / 2.0 + lean.1 * room(y0, y1, mh * cell)).round(),
+    );
     let bx = [
         (at.0 - edge) as i32,
         (at.1 - edge) as i32,
         (at.0 + mw * cell + edge) as i32,
         (at.1 + mh * cell + edge) as i32,
     ];
-    Some(WallWords { at, cell, bx })
+    Some(WallWords {
+        at,
+        cell,
+        bx,
+        two: two.is_some(),
+    })
 }
 
 /// Hue (degrees), saturation and brightness (0 to 1) of an RGB colour (0 to 255 a channel).
@@ -285,7 +334,7 @@ impl Banners {
     /// The specials of the recorded match `m` on the stage `geo`, filmed by the camera `keys`, with the `fighters`
     /// moving on it.
     pub fn new(m: &Match, geo: &Geo, keys: &[CamKey], fighters: &Fighters) -> Banners {
-        let ko = m.t_ko.unwrap_or(f64::INFINITY);
+        let ko = fighters.ko_shown(m).unwrap_or(f64::INFINITY);
         let on = Filmed { m, geo, keys, fighters };
         let takes = m
             .turns
@@ -394,7 +443,7 @@ impl Banners {
 
     /// Where the name of the special `e` stands on the wall seen through `view`.
     fn name_words(&self, e: &Take, view: &View) -> Option<WallWords> {
-        wall_words(&self.geo, view, TOP_BAR, e.name.chars().count(), TAKE_CELL)
+        wall_words(&self.geo, view, TOP_BAR, &e.name, TAKE_CELL, (0.0, 0.0))
     }
 
     /// Where the name of the special whose one is `one` stands on the wall seen through `view`, if it is one.
