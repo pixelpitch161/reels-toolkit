@@ -221,6 +221,11 @@ impl Look for ContraAltoLook {
         }
     }
 
+    /// The shredder's paper covers the whole floor.
+    fn canvas_hidden(&self, p: &PictureCtx, c: &CanvasCtx<'_>) -> bool {
+        c.in_fight && c.t < p.t_ko && shredder::covers(&self.shreds, c.t)
+    }
+
     /// The enemy that came out of the shredder is in strips.
     fn ball_after_sprite(
         &self,

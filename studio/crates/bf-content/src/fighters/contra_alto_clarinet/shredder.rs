@@ -220,6 +220,11 @@ fn sheet_at(x: f64, y: f64, blur: f64) -> V3 {
 const HEAD_LEFT: f64 = 2.1;
 const HEAD: f64 = 0.058;
 
+/// Whether the paper lies on the floor at `t`.
+pub(super) fn covers(runs: &[Run], t: f64) -> bool {
+    at_t(runs, t).is_some_and(|r| t < r.over() + GO * r.beat)
+}
+
 /// The paper over the lit canvas (`col`), in the canvas's own light `ic`, with the balls' shadows on it.
 pub(super) fn paint(runs: &[Run], col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
     let t = c.t;

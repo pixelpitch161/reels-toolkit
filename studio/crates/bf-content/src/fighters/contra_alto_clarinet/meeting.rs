@@ -611,6 +611,8 @@ pub(super) fn words(runs: &[Run], arr: &mut Img<f32>, f: &FrameCtx<'_>, k: usize
             (124.0 * s, 30.0),
             (124.0 * s, 74.0),
             (-10.0 * s, 74.0),
+            (112.0 * s, -8.0),
+            (40.0 * s, 104.0),
         ]
         .map(|(x, y)| (q.0 + x, q.1 + y));
         say(

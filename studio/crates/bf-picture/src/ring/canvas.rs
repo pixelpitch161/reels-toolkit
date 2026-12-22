@@ -451,10 +451,11 @@ impl PictureCtx {
                 look.canvas_paint(self, &mut col, &ic, &c);
             }
         }
+        let hidden = (0..2).any(|k| on(k) && self.looks[k].canvas_hidden(self, &c));
         if let (Some(x), Some(cb)) = (fx, &col_base) {
             for j in 0..n {
                 let i = ys[j] * W + xs[j];
-                x.floor[i] = true;
+                x.floor[i] = !hidden;
                 x.light[i] += luma_up(col[j], cb[j]);
             }
         }

@@ -620,6 +620,12 @@ pub trait Look: Send + Sync {
     /// it is dithered; `ic` is the light it was lit by. BAGPIPES: WAR CRY's tartan ring.
     fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {}
 
+    /// Opt-in (Studio): whether the look's paint hides the canvas under it at all (a sheet of paper laid over the
+    /// whole floor, not light on it), so an arena's bright floor marks are not dimmed round it as round a glow.
+    fn canvas_hidden(&self, p: &PictureCtx, c: &CanvasCtx<'_>) -> bool {
+        false
+    }
+
     /// Opt-in `ball_tint(kk, st, t, col)`: ball `kk`'s colour, as its glass mix and its rim read it. Returns the
     /// colour. VIOLA: VIOLA JOKE's frozen ball.
     fn ball_tint(&self, p: &PictureCtx, kk: usize, st: &BallState, t: f64, col: V3) -> V3 {

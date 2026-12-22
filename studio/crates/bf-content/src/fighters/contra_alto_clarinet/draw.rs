@@ -562,13 +562,20 @@ pub(super) fn word(arr: &mut Img<f32>, s: &str, c: P2, sc: i64, th: f64, k: f64,
 }
 
 /// The first of the places for a word (`half` its width and height, halved) that is on the picture and clear of the ball
-/// at `ball`; else the first.
+/// at `ball`; else the one the ball covers least.
 pub(super) fn clear_spot(spots: &[P2], half: P2, ball: P2) -> P2 {
-    let free = |q: &P2| {
-        let on = q.0 - half.0 >= 0.0 && q.0 + half.0 <= W as f64;
-        on && ((q.0 - ball.0).abs() > half.0 + 28.0 || (q.1 - ball.1).abs() > half.1 + 28.0)
-    };
-    spots.iter().copied().find(free).unwrap_or(spots[0])
+    let on = |q: &P2| q.0 - half.0 >= 0.0 && q.0 + half.0 <= W as f64;
+    let room = |q: &P2| ((q.0 - ball.0).abs() - half.0).max((q.1 - ball.1).abs() - half.1);
+    let mut best = spots[0];
+    for q in spots.iter().filter(|q| on(q)) {
+        if room(q) > 28.0 {
+            return *q;
+        }
+        if !on(&best) || room(q) > room(&best) {
+            best = *q;
+        }
+    }
+    best
 }
 
 /// A four-pointed glint, `r` pixels from its middle to a long point.
