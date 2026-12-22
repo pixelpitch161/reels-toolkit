@@ -173,6 +173,8 @@ pub fn parse_requests(json: &str, roster: &Roster) -> Result<(Vec<RequestRow>, u
 fn row_from(r: RowIn, roster: &Roster) -> Option<RequestRow> {
     let fight = r.fight.map(|f| f.trim().to_string()).filter(|f| !f.is_empty())?;
     let halves = split_fight(&fight);
+    // a fighter the sheet writes by its roster name is listed by its shown name ("Drums vs Voice" is "Drums vs Mic")
+    let fight = as_shown(&fight);
     let pair = match &halves {
         None => Pair::Missing(fight.clone()),
         Some((a, b)) => match (roster_name(a, roster), roster_name(b, roster)) {
@@ -248,6 +250,37 @@ pub fn roster_name(name: &str, roster: &Roster) -> Option<String> {
         .map(|f| f.name.clone())
 }
 
+/// `fight` ("Drums vs Voice") with each fighter written by a roster name that is shown otherwise written by its shown
+/// name, in title case ("Drums vs Mic", "French Horn vs Trombone"); unchanged when no name needs it.
+pub fn as_shown(fight: &str) -> String {
+    let Some((a, b)) = split_fight(fight) else {
+        return fight.to_string();
+    };
+    let shown = |half: &str| {
+        bf_core::roster::SHOWN_NAMES
+            .iter()
+            .find(|(roster, _)| squeeze(roster) == squeeze(half))
+            .map(|(_, shown)| title_case(shown))
+    };
+    match (shown(&a), shown(&b)) {
+        (None, None) => fight.to_string(),
+        (sa, sb) => format!("{} vs {}", sa.unwrap_or(a), sb.unwrap_or(b)),
+    }
+}
+
+/// "FRENCH HORN" -> "French Horn".
+fn title_case(name: &str) -> String {
+    name.split_whitespace()
+        .map(|w| {
+            let lower = w.to_lowercase();
+            let mut c = lower.chars();
+            c.next()
+                .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// `text` lower case, hyphens as spaces, one space between words.
 fn squeeze(text: &str) -> String {
     text.to_lowercase()
@@ -262,13 +295,14 @@ fn squeeze(text: &str) -> String {
 /// answers the row only when it was made on or after the day of the row's newest ask (this PC's day), so people
 /// asking for the same pair again later reopen it; a row with no date it can read is answered by any such video.
 pub fn state_of(row: &RequestRow, history: &History) -> RequestState {
-    let want = squeeze(&row.fight);
+    // (a video made while the sheet wrote "Drums vs Voice" answers the row "Drums vs Mic")
+    let want = squeeze(&as_shown(&row.fight));
     let asked = chrono::NaiveDate::parse_from_str(row.last_asked.trim(), "%Y-%m-%d").ok();
     let made = history.fights.iter().filter(|f| {
         f.video
             .as_ref()
             .and_then(|v| v.request.as_ref())
-            .is_some_and(|r| squeeze(&r.fight) == want)
+            .is_some_and(|r| squeeze(&as_shown(&r.fight)) == want)
             && asked.is_none_or(|asked| day_of(f.made).is_none_or(|made| made >= asked))
     });
     let newest = |uploaded: bool| {
@@ -361,6 +395,46 @@ mod tests {
         let mut off = r.clone();
         off.fighters.iter_mut().find(|f| f.name == "TUBA").unwrap().available = false;
         assert_eq!(roster_name("Tuba", &off), None);
+    }
+
+    #[test]
+    fn fights_are_listed_by_the_shown_names() {
+        assert_eq!(as_shown("Drums vs Voice"), "Drums vs Mic");
+        assert_eq!(as_shown("voice v Tuba"), "Mic vs Tuba");
+        assert_eq!(as_shown("Horn vs Trombone"), "French Horn vs Trombone");
+        assert_eq!(as_shown("French Horn vs Trombone"), "French Horn vs Trombone");
+        assert_eq!(
+            as_shown("Bari Sax v. Tuba"),
+            "Bari Sax v. Tuba",
+            "no renamed fighter: as written"
+        );
+        assert_eq!(as_shown("Battle royale"), "Battle royale");
+        // a video made while the sheet wrote the roster name still answers the row
+        let (rows, _) = parse_requests(r#"{"requests":[{"fight":"Horn vs Trombone"}]}"#, &sample::roster()).unwrap();
+        assert_eq!(rows[0].fight, "French Horn vs Trombone");
+        let mut h = History::default();
+        let id = h.record(["HORN".to_string(), "TROMBONE".to_string()], 5, None, 100);
+        h.set_video(
+            id,
+            VideoFacts {
+                venue: "original".to_string(),
+                mood: None,
+                folder: None,
+                winner_hp: None,
+                t_ko: None,
+                lead_changes: None,
+                tags: Vec::new(),
+                request: Some(RequestLink {
+                    fight: "horn vs trombone".to_string(),
+                    handles: Vec::new(),
+                    people: 1,
+                    comment: String::new(),
+                }),
+                run: None,
+                post_day: None,
+            },
+        );
+        assert_eq!(state_of(&rows[0], &h), RequestState::Made { fight_id: id });
     }
 
     #[test]
