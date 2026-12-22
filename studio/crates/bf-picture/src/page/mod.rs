@@ -252,7 +252,7 @@ impl BarPicture {
         let times = cards::Times::new(&m);
         let screen = Screen {
             hud: hud::Hud::new(&m, times.winner.map_or(f64::INFINITY, |w| w.0)),
-            cards: cards::Cards::new(&m, &art),
+            cards: cards::Cards::new(&m, &art, &keys, &frames),
             map: minimap::MiniMap::new(&paper),
             fade: minimap::Fade::new(&m, &keys, &frames),
             times,
@@ -356,7 +356,7 @@ impl BarPicture {
         s.map.draw(img, log, self, picture_time(&self.m, t), view, map);
         s.hud.numbers(img, log, self, t, view);
         s.hud.ko(img, log, t);
-        s.cards.winner(img, log, self, t);
+        s.cards.winner(img, log, self, t, view);
         s.cards.line_up(img, log, self, t, view, under);
     }
 

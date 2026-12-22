@@ -14,7 +14,7 @@ use super::INK;
 use crate::bold::pale;
 use crate::bold::px;
 use crate::camera::V3;
-use crate::img::{Img, Rgb8};
+use crate::img::Img;
 
 /// The page's ink as a drawing colour.
 pub(crate) const INK_COL: V3 = col(INK);
@@ -860,12 +860,6 @@ fn ink_edge<S: px::Surface + ?Sized>(img: &mut S, pts: &[(f64, f64)], a: f64) {
     let mut ring = pts.to_vec();
     ring.extend(pts.first());
     px::polyline(img, &ring, 2.4, INK_COL, a);
-}
-
-/// A ring of radius `r` and width `w` (screen pixels) round `c` in `col`, with an ink edge a pixel wide on both sides.
-pub(crate) fn ink_ring(img: &mut Rgb8, c: (f64, f64), r: f64, w: f64, col: V3, a: f64) {
-    px::ring(img, c, r, w + 2.0, INK_COL, a);
-    px::ring(img, c, r, w, col, a);
 }
 
 /// A line's two ends on the screen.

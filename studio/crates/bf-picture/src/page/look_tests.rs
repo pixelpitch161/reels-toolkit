@@ -3131,3 +3131,607 @@ fn the_screens_parts_keep_to_their_panels() {
     }
     assert!(drawn.iter().all(|&n| n > 20), "{drawn:?} panels");
 }
+
+// ------------------------------------------------------------------------------------------------ the cards (V8)
+use super::cards::{CARD_Y, PHOTO_H};
+use super::tests::{ko_shooter, request_art};
+use crate::boxlook::text::big_text;
+use crate::config::safe_overshoot;
+
+/// The screen over the page at the video's time `t` on a plain page: on the cards' time, what a card writes and
+/// draws over the finished frame.
+fn screen_at(pic: &BarPicture, t: f64) -> (Rgb8, DrawLog) {
+    let (mut img, mut log) = (plain_page(), DrawLog::new());
+    pic.screen(&mut img, &mut log, t, pic.camera(t), None);
+    (img, log)
+}
+
+/// The winner photo's panels in the log.
+fn photo_panels(log: &DrawLog) -> Vec<[i32; 4]> {
+    (log.boxes.iter())
+        .filter(|b| b.kind == Kind::Panel && b.info == "winner card")
+        .map(|b| [b.x0, b.y0, b.x1, b.y1])
+        .collect()
+}
+
+/// How far the point `c` lies from the box `b`: 0 inside it.
+fn off_box(c: (f64, f64), b: [i32; 4]) -> f64 {
+    let [x0, y0, x1, y1] = b.map(f64::from);
+    dmath::hypot((x0 - c.0).max(c.0 - x1).max(0.0), (y0 - c.1).max(c.1 - y1).max(0.0))
+}
+
+/// The times of the picture's frames from `from` to `to`, at its frames a second.
+fn frame_times(pic: &BarPicture, from: f64, to: f64) -> impl Iterator<Item = f64> + use<> {
+    let fps = f64::from(pic.fps());
+    ((from * fps).ceil() as usize..=((to * fps).floor() as usize).min(pic.nf() - 1)).map(move |f| f as f64 / fps)
+}
+
+/// Every ball the frame at the video's time `t` shows, on the line-up card, flying or standing on the page: its number,
+/// its middle on the screen and the radius it is drawn at.
+fn balls_at(pic: &BarPicture, t: f64) -> Vec<(usize, (f64, f64), f64)> {
+    let view = pic.camera(t);
+    let d = Draw {
+        pic,
+        p: picture_time(pic.record(), t),
+        view,
+    };
+    let standing = balls::on_page(&d)
+        .into_iter()
+        .map(|b| (b.ball, d.at(b.at.0, b.at.1), b.r));
+    (pic.screen.cards.lineup.rows.iter())
+        .filter_map(|row| (pic.screen.cards.ball_at(pic, row, t, view)).map(|(c, r, k)| (row.ball, c, r * k)))
+        .chain(standing)
+        .collect()
+}
+
+/// Whether the match's `ball` wears a dome when the last turn has ended.
+fn ends_domed(m: &Match, ball: usize) -> bool {
+    (m.turns.iter().flat_map(|turn| &turn.status))
+        .filter(|st| st.ball == ball)
+        .fold(false, |on, st| match st.what {
+            StatusKind::Shield => true,
+            StatusKind::ShieldBroken => false,
+            _ => on,
+        })
+}
+
+#[test]
+fn the_card_reads_in_both_moods() {
+    // frame 0's sheet, 8 pixels in from its edge, its words and its balls (with their shadows) masked out: its median
+    // luma is 140 or more in mood B and 170 or more in mood A, and 225 at the most (look spike 2: paper brighter than
+    // that burns); under the desk lamp the paper round the stamp, at the top of the sheet, is as bright within a tenth:
+    // the kit's scrim, which darkens the top of a frame for its words, is not on the card. And frame 0 is the same at
+    // 30 and at 60 fps
+    for (mood, least) in [(MOOD_A, 170.0), (MOOD_B, 140.0)] {
+        for k in [0, 2, 3] {
+            let pic = picture_in(k, mood);
+            let (img, log) = pic.frame_logged(0);
+            let balls: Vec<((f64, f64), f64)> = (pic.screen.cards.lineup.rows.iter())
+                .map(|row| (row.at, 1.7 * f64::from(row.r)))
+                .collect();
+            // the bare paper's luma on the rows `rows`: its median, and of how many pixels
+            let paper = |rows: std::ops::Range<i32>| {
+                let mut lumas: Vec<f64> = rows
+                    .flat_map(|y| (8..W as i32 - 8).map(move |x| (x, y)))
+                    .filter(|&(x, y)| {
+                        let at = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+                        let word = |b: &Noted| (b.x0 - 3..b.x1 + 3).contains(&x) && (b.y0 - 3..b.y1 + 3).contains(&y);
+                        !log.boxes.iter().any(word)
+                            && !balls.iter().any(|&(c, r)| dmath::hypot(at.0 - c.0, at.1 - c.1) < r)
+                    })
+                    .map(|(x, y)| luma(img.px(x as usize, y as usize)))
+                    .collect();
+                lumas.sort_by(f64::total_cmp);
+                (lumas[lumas.len() / 2], lumas.len())
+            };
+            let (y0, y1) = (CARD_Y.0 + 8, CARD_Y.1 - 8);
+            let ((median, n), (top, _)) = (paper(y0..y1), paper(y0..y0 + 30));
+            assert!(n > 60_000, "{n} pixels of the sheet");
+            assert!(
+                (least..=225.0).contains(&median),
+                "mood {}, match {k}: the sheet's median luma is {median:.1}",
+                mood.tag
+            );
+            assert!(
+                mood != MOOD_A || top >= 0.9 * median,
+                "match {k}: the paper round the stamp is {top:.1}, the whole sheet {median:.1}"
+            );
+            let m = Arc::new(MATCHES[k].clone());
+            let at60 = picture_of(m, BarArt { mood, ..art(60) });
+            assert!(at60.frame(0) == img, "mood {}, match {k}: frame 0 at 60 fps", mood.tag);
+        }
+    }
+}
+
+#[test]
+fn the_cards_balls_keep_their_shadows_close() {
+    // on the line-up card, all the way out to the page and all the way back, in both moods, each ball the card shows
+    // casts its shadow on what lies under it, as the balls on the page do (the owner's 17:36Z note): the darkness of
+    // the shadow it casts has its centre within 0.3 drawn radii of the ball's middle, away from the key, and none of it
+    // reaches two radii out. It is there on the frame before the ball lands as on the frame it lands on. And the sheet
+    // shows it: on the cover the paper just outside each ball's rim on the far side of the key is darker than the paper
+    // two radii out
+    for mood in [MOOD_A, MOOD_B] {
+        let pic = picture_in(2, mood);
+        let times = &pic.screen.times;
+        let (beat, out, back) = (pic.record().clock.bar / 4.0, times.landed, times.leaves);
+        let mut seen = 0;
+        for t in [
+            0.0,
+            out - 0.5 * beat,
+            out - 1e-3,
+            out,
+            back + 0.3 * beat,
+            back + 0.9 * beat,
+        ] {
+            let (p, view) = (picture_time(pic.record(), t), pic.camera(t));
+            let d = Draw { pic: &pic, p, view };
+            let w = World::new(&d, Some(t));
+            let shown = balls_at(&pic, t);
+            for &(ball, c, r) in shown.iter().filter(|&&(_, _, r)| r >= 8.0) {
+                let what = format!("mood {} at {t:.3}: ball {ball}", mood.tag);
+                // no other ball's shade within reach of its own
+                if (shown.iter()).any(|&(o, at, _)| o != ball && dmath::hypot(at.0 - c.0, at.1 - c.1) < 4.1 * r) {
+                    continue;
+                }
+                let (mut sum, mut at, mut far) = (0.0, (0.0, 0.0), 0.0_f64);
+                let n = (2.4 * r) as i32;
+                for (dx, dy) in (-n..=n).flat_map(|dy| (-n..=n).map(move |dx| (f64::from(dx), f64::from(dy)))) {
+                    let (x, y) = to_page(view, c.0 + dx, c.1 + dy);
+                    let (shadow, _) = w.ball_shade(x, y, 0.0);
+                    (sum, at) = (sum + shadow, (at.0 + shadow * dx, at.1 + shadow * dy));
+                    if shadow > 0.0 {
+                        far = far.max(dmath::hypot(dx, dy) / r);
+                    }
+                }
+                assert!(sum > r * r, "{what} casts no shadow");
+                let off = (at.0 / sum / r, at.1 / sum / r);
+                let (px, py) = to_page(view, c.0, c.1);
+                let away = off.0 * (px - w.key[0]) + off.1 * (py - w.key[1]);
+                assert!(
+                    dmath::hypot(off.0, off.1) <= 0.305 && away > 0.0 && far < 2.0,
+                    "{what}: its shadow lies {off:?} radii off and reaches {far:.2}"
+                );
+                seen += 1;
+            }
+        }
+        assert!(seen >= 12, "mood {}: {seen} shadows", mood.tag);
+        let (img, _) = pic.frame_logged(0);
+        for row in &pic.screen.cards.lineup.rows {
+            let r = f64::from(row.r);
+            // the paper from `lo` to `hi` radii out, toward the lower right (the key hangs up on the left)
+            let paper = |lo: f64, hi: f64| {
+                let v: Vec<f64> = ring_px(row.at, lo * r, hi * r)
+                    .filter(|&(x, y)| {
+                        let (dx, dy) = (x as f64 + 0.5 - row.at.0, y as f64 + 0.5 - row.at.1);
+                        dx > 0.3 * dy && dy > 0.3 * dx
+                    })
+                    .map(|(x, y)| luma(img.px(x, y)))
+                    .collect();
+                mean(&v)
+            };
+            let (at_the_rim, out) = (paper(1.12, 1.3), paper(1.9, 2.3));
+            assert!(
+                at_the_rim < 0.93 * out,
+                "mood {}: row {}: the paper at the rim {at_the_rim:.1}, further out {out:.1}",
+                mood.tag,
+                row.number
+            );
+        }
+    }
+}
+
+#[test]
+fn the_photo_never_cuts_the_winners_ball() {
+    // over every match of the sample with a winner photo, half of them with a request, at the photo's own frames as it
+    // comes in, as it stands and over the last bar until it has gone:
+    // - none of what the photo draws lies on the ball the K.O.'s close-up shows, not one pixel, wherever the camera
+    //   has it by then;
+    // - while the close-up stands still, the ball's whole dome (if it wears one, 1.25 of its radius out and its rim) is
+    //   clear of the photo's panels and their shadows, on this frame's camera and on the last's and the next's, so
+    //   both are seen whole;
+    // - every panel is inside the safe zone, all the photo draws lies on its panels and their drop shadows, and every
+    //   word on a panel
+    // and the sample has photos on the shortest panel and on the tallest
+    let (mut photos, mut still) = (0, 0);
+    let mut heights = BTreeSet::new();
+    for (k, m) in MATCHES.iter().enumerate() {
+        let request = k % 2 == 0;
+        let pic = picture_of(Arc::new(m.clone()), if request { request_art(30) } else { art(30) });
+        let Some((from, until)) = pic.screen.times.winner else {
+            continue;
+        };
+        photos += 1;
+        let (by, _, _) = ko_shooter(m).expect("the K.O.'s shooter");
+        let ball = &m.balls[by];
+        assert_eq!(Some(ball.side), m.winner, "{}", name(m));
+        let (bar, last) = (m.clock.bar, pic.screen.times.last);
+        let times = (frame_times(&pic, from, from + bar / 8.0))
+            .chain([(from + last) / 2.0].into_iter().filter(|&t| t > from))
+            .chain(frame_times(&pic, (last - bar / 4.0).max(from), until).step_by(2));
+        for t in times {
+            let (img, log) = screen_at(&pic, t);
+            let panels = photo_panels(&log);
+            if panels.is_empty() {
+                assert!(pic.screen.times.winner_card(t) < 0.05, "{} at {t}: no photo", name(m));
+                continue;
+            }
+            let what = format!("{} at {t:.3} (from {from:.3}, last bar {last:.3})", name(m));
+            let (c, r) = (to_screen(pic.camera(t), ball.x, ball.y), drawn_r(pic.camera(t).2));
+            let covered = (0..H * W)
+                .map(|i| (i % W, i / W))
+                .filter(|&(x, y)| img.px(x, y) != [200, 180, 150])
+                .filter(|&(x, y)| dmath::hypot(x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1) <= r - 0.5)
+                .count();
+            assert_eq!(covered, 0, "{what}: the photo covers the winner's ball");
+            let views = [-1.0, 0.0, 1.0].map(|f| pic.camera(t + f / f64::from(pic.fps())));
+            if views.iter().all(|v| v.2 == Z_KO) {
+                let reach = if ends_domed(m, by) { 1.45 * r } else { 1.05 * r };
+                for (v, b) in views.iter().flat_map(|v| panels.iter().map(move |b| (v, b))) {
+                    let off = off_box(to_screen(*v, ball.x, ball.y), hud::shaded(*b));
+                    assert!(
+                        off >= reach,
+                        "{what}: the panel {b:?} is {off:.1} from the ball's middle"
+                    );
+                }
+                still += 1;
+            }
+            let on = |x: i32, y: i32, by: i32| {
+                (panels.iter()).any(|b| (b[0]..b[2] + by).contains(&x) && (b[1]..b[3] + by).contains(&y))
+            };
+            heights.insert(panels[0][3] - panels[0][1]);
+            for b in &panels {
+                assert_eq!(safe_overshoot(b[0], b[1], b[2], b[3]), 0, "{what}: the panel {b:?}");
+            }
+            for (x, y) in (0..(H * W) as i32).map(|i| (i % W as i32, i / W as i32)) {
+                if img.px(x as usize, y as usize) != [200, 180, 150] {
+                    assert!(on(x, y, 2), "{what} draws at ({x}, {y})");
+                }
+            }
+            for w in log.boxes.iter().filter(|b| b.kind == Kind::Label) {
+                assert!(
+                    on(w.x0, w.y0, 0) && on(w.x1 - 1, w.y1 - 1, 0),
+                    "{what}: {w:?} on no panel"
+                );
+            }
+        }
+    }
+    assert!(
+        photos >= 25 && still >= 100,
+        "{photos} photos, {still} frames of a still close-up"
+    );
+    let (least, most) = (heights.first(), heights.last());
+    assert_eq!((least, most), (Some(&PHOTO_H.0), Some(&PHOTO_H.1)), "{heights:?}");
+}
+
+#[test]
+fn wins_reads_whole() {
+    // on the photo of 1 and of 4 balls, with a request and without: every pixel of Boxing's big gold WINS!, 28 pixels
+    // high, and of its dark edge under it is there, none of it under the photo's frame, the name or a ball
+    for (k, request) in [(0, false), (3, true), (52, false), (13, true)] {
+        let m = &MATCHES[k];
+        let pic = picture_of(Arc::new(m.clone()), if request { request_art(30) } else { art(30) });
+        let (from, until) = pic.screen.times.winner.expect("a winner photo");
+        let (img, log) = screen_at(&pic, (from + until) / 2.0);
+        let b = label_in(&log, "WINS!");
+        // the letters alone, their top row on the first row of the box that holds gold
+        let top = (b.y0..b.y1)
+            .find(|&y| in_box(&img, [b.x0, y, b.x1, y + 1]).any(|c| near(c, skin::GOLD.map(f64::from), 2.0)))
+            .unwrap_or_else(|| panic!("{}: no gold in WINS!", name(m)));
+        let mut want = Img::filled(W, H, &[16, 20, 38]);
+        let mid = f64::from(b.x0 + b.x1 - 2) / 2.0;
+        big_text(
+            &mut want,
+            &mut DrawLog::new(),
+            "WINS!",
+            mid,
+            f64::from(top) + 14.0,
+            28.0,
+            skin::GOLD,
+            1.0,
+        );
+        let (mut gold, mut edge) = (0, 0);
+        for (x, y) in (0..H * W).map(|i| (i % W, i / W)) {
+            let (want, got) = (want.px(x, y), img.px(x, y));
+            if want == skin::GOLD {
+                assert_eq!(got, want, "{}: WINS! is cut at ({x}, {y})", name(m));
+                gold += 1;
+            } else if want == [16, 10, 26] {
+                assert_eq!(got, want, "{}: WINS!'s edge is cut at ({x}, {y})", name(m));
+                edge += 1;
+            }
+        }
+        assert!(gold > 800 && edge > 600, "{}: {gold} gold, {edge} of its edge", name(m));
+    }
+}
+
+#[test]
+fn nothing_of_the_match_shows_through_the_photo() {
+    // the photo at rest with a request's two small panels, over a black frame and over one as bright as any glow in
+    // stripes: its panels are the same, pixel for pixel, so no glass, light, shadow or number under them shows
+    let pic = picture_of(Arc::new(MATCHES[3].clone()), request_art(30));
+    let (from, until) = pic.screen.times.winner.expect("a winner photo");
+    let t = (from + until) / 2.0;
+    let over = |bright: u8| {
+        let (mut img, mut log) = (Img::filled(W, H, &[0, 0, 0]), DrawLog::new());
+        for px in img.data.chunks_mut(3).step_by(2) {
+            px.fill(bright);
+        }
+        pic.screen(&mut img, &mut log, t, pic.camera(t), None);
+        (img, photo_panels(&log))
+    };
+    let ((dark, panels), (bright, _)) = (over(0), over(255));
+    assert_eq!(panels.len(), 3, "{panels:?}");
+    for b in panels {
+        let through = in_box(&dark, b).zip(in_box(&bright, b)).filter(|(d, l)| d != l).count();
+        assert_eq!(
+            through, 0,
+            "{through} pixels of the panel {b:?} show what lies under it"
+        );
+    }
+}
+
+/// The match `m` cut short in its turn `k`: its last bar is the turn's aim bar, or the `bar`-th after it, and nothing
+/// lands once its balls leave the page for the line-up card, as nothing does in a whole match.
+pub(super) fn cut_short(m: &Match, k: usize, bar: u32) -> Match {
+    let mut m = m.clone();
+    m.clock.bars = (m.turns[k].t_aim / m.clock.bar).round() as u32 + bar + 1;
+    let leaves = (f64::from(m.clock.bars) - 0.25) * m.clock.bar;
+    m.turns.truncate(k + 1);
+    m.turns[k].hits.retain(|h| h.t < leaves);
+    m.turns[k].status.retain(|st| st.t < leaves);
+    (m.t_ko, m.ko_turn, m.winner) = (None, None, None);
+    m
+}
+
+#[test]
+fn the_returned_card_shows_nothing_of_the_match() {
+    // the line-up card brought back in the middle of a turn, whatever the match is doing then (the match cut so its
+    // last bar is the turn's aim bar, its shots on their way, or its hit bar, its hits still sparking): a shot, a pop,
+    // a lights-out. Once the balls have flown home to it, its frames are the cover's, over the sheet and round it, and
+    // from the first frame its sheet is whole no light of the match is left on it, nor the lights-out's dark
+    let (dark, k_dark) = fast_lights_out();
+    let (pops, k_pops) = (MATCHES.iter())
+        .find_map(|m| {
+            let k = (m.turns.iter()).position(|turn| turn.hits.iter().any(|h| h.popped && h.t > turn.t_one))?;
+            Some((Arc::new(m.clone()), k))
+        })
+        .expect("a ball popped after the one");
+    let mut lit = 0;
+    for (m, k, bar) in [(dark, k_dark, 0), (pops.clone(), k_pops, 0), (pops, k_pops, 1)] {
+        let m = cut_short(&m, k, bar);
+        let pic = picture_of(Arc::new(m.clone()), art(30));
+        let times = &pic.screen.times;
+        let (home, end) = (
+            times.leaves + 3.0 * m.clock.bar / 16.0,
+            times.leaves + m.clock.bar / 4.0,
+        );
+        let what = format!("{}, turn {}", name(&m), m.turns[k].n);
+        let world = |t: f64, card_t: Option<f64>| {
+            let d = Draw {
+                pic: &pic,
+                p: picture_time(&m, t),
+                view: pic.camera(t),
+            };
+            let w = World::new(&d, card_t);
+            let mut glows = Vec::new();
+            w.glows(&mut glows);
+            let light = glows.iter().map(|g| g.inten).sum::<f64>()
+                + (w.emitters.iter().chain(&w.heads)).flat_map(|e| e.rgb).sum::<f64>();
+            (light, w.dim)
+        };
+        for t in frame_times(&pic, times.leaves, end).filter(|&t| times.sheet(t) >= 1.0) {
+            let (light, dim) = world(t, None);
+            lit += usize::from(light > 0.0) + usize::from(dim > 0.0);
+            assert_eq!(
+                world(t, Some(t)),
+                (0.0, 0.0),
+                "{what} at {t:.3}: the match's light on the card"
+            );
+        }
+        let cover = pic.frame(0);
+        for t in frame_times(&pic, home, end - 1e-3).take(2) {
+            let img = pic.at(t).0;
+            let off = (img.data.chunks(3).zip(cover.data.chunks(3)))
+                .filter(|(a, b)| a != b)
+                .count();
+            assert_eq!(off, 0, "{what} at {t:.3}: {off} pixels are not the cover's");
+        }
+    }
+    assert!(lit >= 10, "the match had {lit} lights on under the card");
+}
+
+#[test]
+fn the_line_up_and_the_match_change_cleanly() {
+    // both ways, at 30 and at 60 fps, 1 to 4 a side, with a request and without: no frame writes the line-up card's
+    // words and the match's screen (or the winner photo) at once, nor the screen over the card's stamp while more than
+    // a twentieth of its sheet shows, so nothing ghosts through the other; and no panel or word of the match lies on a
+    // ball flying between the card and the page
+    for (k, request) in [(0, false), (13, true), (2, false), (3, true)] {
+        for fps in [30, 60] {
+            let a = if request { request_art(fps) } else { art(fps) };
+            let pic = picture_of(Arc::new(MATCHES[k].clone()), a);
+            let (m, times) = (pic.record(), &pic.screen.times);
+            let beat = m.clock.bar / 4.0;
+            let (mut cards, mut matches) = (0, 0);
+            for t in (frame_times(&pic, times.landed - beat, times.landed + beat / 2.0)).chain(frame_times(
+                &pic,
+                times.leaves - beat,
+                61.0,
+            )) {
+                let (_, log) = screen_at(&pic, t);
+                let card = log.boxes.iter().any(|b| b.info == "BAR FIGHT" || b.info == "VS");
+                let others: Vec<&Noted> = (log.boxes.iter()).filter(|b| b.kind == Kind::Panel).collect();
+                assert!(
+                    !card || others.is_empty(),
+                    "{} at {t:.4} ({fps} fps): the card's words over {others:?}",
+                    name(m)
+                );
+                assert!(
+                    times.sheet(t) < 0.05 || others.is_empty(),
+                    "{} at {t:.4} ({fps} fps): {others:?} over {:.2} of the card",
+                    name(m),
+                    times.sheet(t)
+                );
+                (cards, matches) = (cards + usize::from(card), matches + usize::from(!others.is_empty()));
+                for row in &pic.screen.cards.lineup.rows {
+                    let Some((c, r, _)) = pic.screen.cards.ball_at(&pic, row, t, pic.camera(t)) else {
+                        continue;
+                    };
+                    for b in &others {
+                        let off = off_box(c, hud::shaded([b.x0, b.y0, b.x1, b.y1]));
+                        assert!(off > r, "{} at {t:.4}: {b:?} over ball {}", name(m), row.number);
+                    }
+                }
+            }
+            assert!(
+                cards >= 6 && matches >= 6,
+                "{}: {cards} frames of the card, {matches} of the match",
+                name(m)
+            );
+        }
+    }
+}
+
+#[test]
+fn the_card_goes_and_comes_without_a_flash() {
+    // at 30 fps, over the card's going at the start and its coming back at the end: consecutive frames' mean luma
+    // differ by at most 8, and under 25 % of the screen brightens by 20 levels or more from one frame to the next
+    let pic = picture_in(2, MOOD);
+    let (m, times) = (pic.record(), &pic.screen.times);
+    let e = m.clock.bar / 8.0;
+    for (from, to) in [
+        (times.landed - e, times.landed + 0.07),
+        (times.leaves - 0.04, times.leaves + e),
+    ] {
+        let shown: Vec<(f64, Rgb8)> = frame_times(&pic, from - 0.04, to).map(|t| (t, pic.at(t).0)).collect();
+        assert!(shown.len() >= 8, "{} frames", shown.len());
+        for w in shown.windows(2) {
+            let [(_, before), (t, now)] = [&w[0], &w[1]];
+            let up = (before.data.chunks(3).zip(now.data.chunks(3)))
+                .filter(|(a, b)| luma(b) - luma(a) >= 20.0)
+                .count() as f64
+                / (W * H) as f64;
+            let step = (mean_luma(now) - mean_luma(before)).abs();
+            assert!(
+                up < 0.25 && step <= 8.0,
+                "{} at {t:.3}: {up:.3} of the screen brightens, the mean by {step:.1}",
+                name(m)
+            );
+        }
+    }
+}
+
+#[test]
+fn the_longest_names_fit_on_both_cards() {
+    // the two longest names, 1 to 4 a side, with no request and with the longest handle and comment a request may have:
+    // on the cover and on the winner photo every word is there whole (none cut), inside the safe zone, on no other word
+    // (their outlines count) and, on the cover, on no ball
+    let names = ["SUB-CONTRABASS SAX", "CONTRABASS CLARINET"];
+    let [a, b] = names.map(|fighter| kit(fighter).expect(fighter));
+    let handle = "@ABCDEFGHIJKLMNOPQRSTUVWXYZ_123";
+    let mut photos = 0;
+    for balls in 1..=4 {
+        let m = (1..400)
+            .map(|seed| play(a, b, balls, 126.0, seed))
+            .find(|m| m.t_ko.is_some_and(|t| t < 53.0))
+            .expect("a K.O.");
+        for request in [false, true] {
+            let mut art = BarArt {
+                names: names.map(String::from),
+                ..art(30)
+            };
+            if request {
+                let opening = bf_core::fightfile::Opening {
+                    together: true,
+                    question: true,
+                    requested_by: vec![handle.to_string()],
+                    comment: "the lowest sax there is against the lowest clarinet, who can go down further, my whole \
+                              section wants to know"
+                        .to_string(),
+                    pick: Some(names[balls as usize % 2].to_string()),
+                    count: 12,
+                    teams: None,
+                    records: None,
+                };
+                let colors = art.colors.map(|c| c.map(f64::from));
+                art.request = Some(super::RequestArt::new(&opening, &art.names, colors));
+            }
+            let pic = picture_of(Arc::new(m.clone()), art);
+            let clear = |log: &DrawLog, what: &str| {
+                let words: Vec<&Noted> = log.boxes.iter().filter(|b| b.kind == Kind::Label).collect();
+                for (j, p) in words.iter().enumerate() {
+                    assert_eq!(safe_overshoot(p.x0, p.y0, p.x1, p.y1), 0, "{what}: {p:?}");
+                    for q in &words[j + 1..] {
+                        assert!(
+                            p.x1 < q.x0 || q.x1 < p.x0 || p.y1 < q.y0 || q.y1 < p.y0,
+                            "{what}: {p:?} on {q:?}"
+                        );
+                    }
+                }
+            };
+            let what = format!("{balls} a side{}", if request { ", a request" } else { "" });
+            let (_, log) = screen_at(&pic, 0.0);
+            clear(&log, &format!("the cover, {what}"));
+            for name in names {
+                let b = label_in(&log, name);
+                for row in &pic.screen.cards.lineup.rows {
+                    let off = off_box(row.at, [b.x0 - 1, b.y0 - 1, b.x1 + 1, b.y1 + 2]);
+                    assert!(off > f64::from(row.r), "{what}: {name} over ball {}", row.number);
+                }
+            }
+            let Some((from, until)) = pic.screen.times.winner else {
+                continue;
+            };
+            let (_, log) = screen_at(&pic, (from + until) / 2.0);
+            clear(&log, &format!("the photo, {what}"));
+            label_in(&log, names[m.winner.expect("a winner").index()]);
+            if request {
+                let said = log.boxes.iter().any(|b| b.info.ends_with(handle));
+                assert!(said, "{what}: the answer names no one");
+            }
+            photos += 1;
+        }
+    }
+    assert!(photos >= 6, "{photos} photos");
+}
+
+#[test]
+fn dark_pale_and_grey_sides_read_on_both_cards() {
+    // near-black against pale yellow, and grey against near-white, the darkest and the palest colours there are: on the
+    // cover each name's letters are 100 levels of luma or brighter against a dark outline, at 60 levels under them; on
+    // the photo the winner's name too, and its band and its photo show its colour's light
+    for colors in [[[34, 32, 40], [248, 240, 144]], [[128, 128, 140], [222, 232, 246]]] {
+        for flip in [false, true] {
+            let colors = if flip { [colors[1], colors[0]] } else { colors };
+            let art = BarArt {
+                colors,
+                sprites: colors.map(super::BallSprites::plain),
+                ..art(30)
+            };
+            let pic = picture_of(Arc::new(MATCHES[2].clone()), art);
+            let reads = |img: &Rgb8, log: &DrawLog, word: &str| {
+                let b = label_in(log, word);
+                let on = [b.x0 - 1, b.y0 - 1, b.x1 + 1, b.y1 + 2];
+                let light = in_box(img, on).filter(|c| luma(c) >= 100.0).count();
+                let dark = in_box(img, on).filter(|c| *c == OUTLINE).count();
+                assert!(
+                    light > 60 && dark > 100,
+                    "{colors:?}: {word}: {light} light, {dark} dark"
+                );
+            };
+            let (img, log) = pic.frame_logged(0);
+            for word in ["FLUTE", "CLARINET"] {
+                reads(&img, &log, word);
+            }
+            let (from, until) = pic.screen.times.winner.expect("a winner photo");
+            let (img, log) = screen_at(&pic, (from + until) / 2.0);
+            let s = pic.record().winner.expect("a winner").index();
+            reads(&img, &log, ["FLUTE", "CLARINET"][s]);
+            let panel = photo_panels(&log)[0];
+            let band = in_box(&img, [panel[0] + 4, panel[1] + 1, panel[2] - 4, panel[1] + 5]);
+            let band: Vec<f64> = band.map(luma).collect();
+            assert!(mean(&band) >= 90.0, "{colors:?}: the band is {:.1}", mean(&band));
+        }
+    }
+}

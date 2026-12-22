@@ -1,12 +1,14 @@
 //! The HUD's drawing at Boxing's quality (the Bar Fight look plan; look spike 2): an ink panel, a ball's HP bar, a pill
 //! lit and dark, a lit pip, the lit edge that names a side, the light round what is on, and the colours they share.
-//! The HUD ([`super::hud`]), the mini-map ([`super::minimap`]) and a special's banner ([`super::specials`]) draw with
-//! them, each part at its own place: nothing here knows a fighter, a side or a place on the screen.
+//! The HUD ([`super::hud`]), the mini-map ([`super::minimap`]), a special's banner ([`super::specials`]) and the cards
+//! ([`super::cards`]) draw with them, each part at its own place: nothing here knows a fighter, a side or a place on
+//! the screen.
 //!
 //! They are the look kit's own helpers ([`crate::boxlook::text`]: Boxing's panels, bars, pills, pips and glows) with
 //! what a Bar Fight's parts need on top: the page seen dark through a panel, the gloss a bar twice as high as Boxing's
 //! takes, a popped ball's cracked bar, a dark pill in the lit one's shape, the hollow pips of the beats to come, a
-//! light that follows a box's edge, and a picture set into a panel with its lit beads (the map's page and its balls).
+//! light that follows a box's edge, an oval pool of light, and a picture set into a panel with its lit beads (the map's
+//! page and its balls).
 //! All of it goes on the finished frame, after the post chain, as Boxing's HUD does.
 //!
 //! A box is `[x0, y0, x1, y1]`: the columns `x0..x1` of the rows `y0..y1`. The kit files a box in the log it is given;
@@ -15,7 +17,7 @@
 use bf_core::dmath;
 
 use super::hud::{RED, rect};
-use super::lit::lifted;
+use super::lit::{STEP, lifted};
 use crate::bold::px::{self, Surface};
 use crate::boxlook::text::{self, DrawLog, PANEL_EDGE, PANEL_FILL};
 use crate::camera::V3;
@@ -247,6 +249,21 @@ pub(crate) fn halo(img: &mut Rgb8, on: [i32; 4], [x0, y0, x1, y1]: [i32; 4], r: 
             let v = dmath::pow((1.0 - d).clamp(0.0, 1.0), 1.7);
             let v = np::floor_dither(v, 5.0, BAYER[(y & 3) as usize][(x & 3) as usize], 0.999);
             img.add(x, y, col, k * v);
+        }
+    }
+}
+
+/// A pool of light in `col` on the box `on`, `k` strong at its middle `c` and gone `far` across and down from it:
+/// [`hud_glow`]'s falloff over an oval, in the dithered steps the page is lit in, and none of it past the box.
+pub(crate) fn pool(img: &mut Rgb8, on: [i32; 4], c: (f64, f64), far: (f64, f64), col: V3, k: f64) {
+    for y in ((c.1 - far.1) as i32).max(on[1])..((c.1 + far.1) as i32 + 1).min(on[3]) {
+        for x in ((c.0 - far.0) as i32).max(on[0])..((c.0 + far.0) as i32 + 1).min(on[2]) {
+            let d = dmath::hypot((f64::from(x) + 0.5 - c.0) / far.0, (f64::from(y) + 0.5 - c.1) / far.1);
+            let v = k * dmath::pow((1.0 - d).clamp(0.0, 1.0), 1.7);
+            let bayer = BAYER[(y & 3) as usize][(x & 3) as usize];
+            for (o, c) in img.px_mut(x as usize, y as usize).iter_mut().zip(col) {
+                *o = np::clip_u8(f64::from(*o) + np::floor_dither_step(v * c, STEP, bayer));
+            }
         }
     }
 }

@@ -30,7 +30,6 @@ use bf_core::dmath;
 
 use super::balls::drawn_r;
 use super::lit::lifted;
-use super::looks::INK_COL;
 use super::{BarPicture, camera, skin};
 use crate::bold::hits::{self, draw_number, shown, sized};
 use crate::bold::{self, ease_out, opening, px};
@@ -70,8 +69,6 @@ const DOTS_STEP: f64 = 13.0;
 /// The first row of the screen clear of the top bar and the beat dots, a little under the dots: the highest a damage
 /// number's box stands, and the top of the part of the screen the camera frames what it shows into (ruling R41).
 pub(crate) const UNDER_DOTS: i32 = DOTS[3] + 3;
-/// The cards' light plates.
-pub(crate) const PLATE: V3 = [252.0, 249.0, 241.0];
 /// The screen's red: the shooter's edge and the one's dot.
 pub(crate) const RED: V3 = [255.0, 59.0, 48.0];
 /// A frame of the series' 30 fps: the numbers' clock (60 fps shows the same).
@@ -86,7 +83,7 @@ const KO_LIFE: f64 = 40.0 * F;
 const KO_FADE: f64 = 8.0 * F;
 const KO_TOP: f64 = 186.0;
 const KO_GLOW: (V3, f64, f64) = ([255.0, 200.0, 90.0], 60.0, 0.35);
-/// How far past its letters big text's edge reaches (left and up, right and down, its shadow's with it).
+/// How far past its letters big lettering's edge reaches (left and up, right and down, its shadow's with it).
 const BIG_EDGE: [i32; 4] = [2, 2, 4, 5];
 /// How long the losing side's bars take to break, how long their pieces are white-hot and how long they fade at the
 /// end, about how wide a piece is, and how far off the bars they fly at the most (up, down and to each side).
@@ -157,31 +154,26 @@ pub(crate) fn rect<S: px::Surface + ?Sized>(s: &mut S, [x0, y0, x1, y1]: [i32; 4
     }
 }
 
-/// A plate filling `x0..x1`, `y0..y1` with `fill`, inside an ink edge a pixel wide.
-pub(crate) fn plate<S: px::Surface + ?Sized>(s: &mut S, [x0, y0, x1, y1]: [i32; 4], fill: V3) {
-    rect(s, [x0, y0, x1, y1], INK_COL, 1.0);
-    rect(s, [x0 + 1, y0 + 1, x1 - 1, y1 - 1], fill, 1.0);
-}
-
-/// `text` in the 5 x 7 font (with the `@` and `_` handles need, [`opening::mask`]), `scale` pixels a font pixel, its
-/// top left at (`x`, `y`), in `col` at strength `a`; its box.
-pub(crate) fn words<S: px::Surface + ?Sized>(
-    s: &mut S,
+/// `text` in Boxing's big outlined lettering ([`big_text`]), `size` pixels high in `col`, its middle at `c`; filed in
+/// `log` as a word of the screen's own, `info`, with its edge and its shadow. The K.O. number, VS on the line-up card
+/// and WINS! on the winner photo.
+pub(crate) fn big_word(
+    img: &mut Rgb8,
+    log: &mut DrawLog,
     text: &str,
-    scale: u32,
-    (x, y): (i32, i32),
-    col: V3,
-    a: f64,
-) -> [i32; 4] {
-    let m = opening::mask(text, scale);
-    for my in 0..m.h {
-        for (mx, &on) in m.row(my).iter().enumerate() {
-            if on != 0 {
-                s.mix(x + mx as i32, y + my as i32, col, a);
-            }
-        }
+    c: (f64, f64),
+    size: f64,
+    col: [u8; 3],
+    info: &str,
+) {
+    // the lettering files itself as a caption, which the safe-zone check reports where it lies on a panel
+    let mut drawn = DrawLog::new();
+    big_text(img, &mut drawn, text, c.0, c.1, size, col, 1.0);
+    let [left, up, right, down] = BIG_EDGE;
+    for b in &drawn.boxes {
+        let b = [b.x0 - left, b.y0 - up, b.x1 + right, b.y1 + down];
+        note(log, b, Kind::Label, info);
     }
-    [x, y, x + m.w as i32, y + m.h as i32]
 }
 
 /// Files the box `b` in `log` as `kind`, named `info`.
@@ -507,17 +499,10 @@ impl Hud {
         let (glow, r, k) = KO_GLOW;
         // the rows the glow reaches, right across the screen: the number stands inside them
         let region = [0, (c.1 - r).floor() as i32 - 1, W as i32, (c.1 + r).ceil() as i32 + 2];
-        let mut drawn = DrawLog::new();
         layer(img, a, region, |f| {
             skin::hud_glow(f, c, r, glow, k);
-            big_text(f, &mut drawn, &text, c.0, c.1, size, skin::GOLD, 1.0);
+            big_word(f, log, &text, c, size, skin::GOLD, &format!("K.O. {text}"));
         });
-        // filed as the screen's own part, with its edge and its shadow
-        let [left, up, right, down] = BIG_EDGE;
-        for b in &drawn.boxes {
-            let b = [b.x0 - left, b.y0 - up, b.x1 + right, b.y1 + down];
-            note(log, b, Kind::Label, &format!("K.O. {text}"));
-        }
     }
 
     /// The top bar at `t`, at strength `a`.
