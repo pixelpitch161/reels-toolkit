@@ -6,20 +6,21 @@
 //! - On the one it punches in a touch ([`PUNCH`]), and follows the later pushes of a special in glides of their own, at
 //!   least a beat apart. A wide special is filmed from the whole stage.
 //! - As a dive is struck it goes with the diver to the hands that catch it in the crowd, and stays on them until the next
-//!   mover gets going. A fighter that arrived on an edge square gets a close-up, held as long.
+//!   mover gets going; one that falls into a hole is shown with the place where the crowd picks it up. A fighter that
+//!   arrived on an edge square gets a close-up, held as long.
 //! - After any other push it goes home: the closest view that shows everyone left with a square of stage round them
 //!   ([`Z_HOME`] at most), so the fighters get bigger as the stage empties.
 //!
-//! The K.O. closes in on the winners ([`Z_KO`]) over the rest of its bar, over the team photo's plate, and holds through the
-//! victory; over the last bar the camera glides back to the line-up view, the whole stage, and waits there, so the
-//! video loops.
+//! At the K.O. the camera stays until the last diver is in the hands, then closes in on the winners ([`Z_KO`],
+//! [`on_winners`]) with room for the team photo's plate, and holds through the victory. Over the last bar it glides back to
+//! the line-up view, the whole stage, and waits there, so the video loops.
 //!
 //! Views are in floor points and the game's zoom ([`Geo::view`]); 1, the whole stage, is the widest. Each is worked out
 //! ([`fit`]) on the camera's own projection as the nearest to the one wanted in which: what it is about is whole, under the
 //! top bar and over the phone app's words; while it is held no fighter on the stage and no seated fallen is cut by the
-//! frame (whole or out of it, Rulings 46 and 49); a diver is whole until it is in the hands; no fighter is behind the top bar,
-//! nor under the side banner; and the LED wall's strip shows while the wall speaks (Rulings 40 and 51). Where the way to a view is too long
-//! for the time there is, the glide gets more time or goes less far ([`Watch::views`]).
+//! frame (whole or out of it, Rulings 46 and 49); a diver is whole until it is in the hands; no fighter is behind the
+//! top bar, nor under the side banner; and the LED wall's strip shows while the wall speaks (Rulings 40 and 51). Where the
+//! way to a view is too long for the time there is, the glide gets more time or goes less far ([`Watch::views`]).
 //!
 //! A push shakes the picture a little, a dive's or a special's a little more ([`Shakes`]).
 //!
@@ -562,6 +563,11 @@ impl Stop {
     fn through(&self) -> bool {
         matches!(self.aim, Aim::Home(_))
     }
+
+    /// Whether the camera can do without it when nothing else gives it the time.
+    fn spare(&self) -> bool {
+        matches!(self.aim, Aim::Teeter(_) | Aim::Punch(_))
+    }
 }
 
 /// The camera's stops as they are laid, in time order, every glide between them starting and ending on the eighth-note
@@ -752,8 +758,8 @@ impl<'a> Watch<'a> {
     }
 
     /// Every stop's view, the first `stops` as they are. A glide that would be too fast for the eye ([`FASTEST`]) is given
-    /// longer, out of the time the camera would have held the view it comes to; one that would bring a fighter in under
-    /// the bar has both its views keep clear of that.
+    /// longer, out of the time the camera would have held the views it goes between, or goes less far, or straight on past a
+    /// view that can be spared; one that would lose something on the way ([`Watch::proper`]) has both its views see to that.
     fn views(&self, stops: &mut Vec<Stop>, eighth: f64) -> Vec<Shot> {
         for s in stops.iter_mut() {
             s.strict = false;
@@ -798,8 +804,8 @@ impl<'a> Watch<'a> {
                         // a K.O. too late for that: not as close
                         stops[i - 1].near *= 0.85;
                         done = false;
-                    } else if let Some(k) = [i, i - 1].into_iter().find(|&k| matches!(stops[k].aim, Aim::Teeter(_))) {
-                        // no time for the close-up, or no room for it (the LED wall speaks): straight on
+                    } else if let Some(k) = [i, i - 1].into_iter().find(|&k| stops[k].spare()) {
+                        // no time for the close-up or the punch, or no room (the LED wall speaks): straight on
                         stops.remove(k);
                         views.remove(k);
                         done = false;
@@ -817,11 +823,11 @@ impl<'a> Watch<'a> {
                     let times = (first..=last).map(|k| k as f64 / 30.0);
                     times.filter(|&t| !self.proper(cam_at(&glide, t), t)).count()
                 };
-                if i + 1 == stops.len() {
-                    // the way back to the line-up view, behind its card: that view stays as it is, for the loop
-                } else if !(stops[i - 1].strict && stops[i].strict) {
+                // (the last view is the line-up's and stays as it is, for the loop)
+                let last = i + 1 == stops.len();
+                if !(stops[i - 1].strict && (last || stops[i].strict)) {
                     if lost(a) > 0 {
-                        (stops[i - 1].strict, stops[i].strict) = (true, true);
+                        (stops[i - 1].strict, stops[i].strict) = (true, !last);
                         done = false;
                     }
                 } else if stops[i - 1].early < 2 && a - eighth >= stops[i - 1].from - 1e-6 {
