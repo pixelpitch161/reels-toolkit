@@ -25,7 +25,11 @@ fn rest(s: &Scene) -> W2 {
     let mut q = [me[0] + 0.7 * d[0] / n, me[1] + 0.7 * d[1] / n];
     let r = dmath::hypot(q[0], q[1]);
     if r < CLEAR {
-        let way = if r < 0.2 { [d[0] / n, d[1] / n] } else { [q[0] / r, q[1] / r] };
+        let way = if r < 0.2 {
+            [d[0] / n, d[1] / n]
+        } else {
+            [q[0] / r, q[1] / r]
+        };
         q = [way[0] * CLEAR, way[1] * CLEAR];
     }
     let lim = A - 0.95;
@@ -91,7 +95,11 @@ pub(super) fn layers(s: &Scene, out: &mut Vec<Layer>) {
     sh.outline(1, INK);
     // over everything in the air; on the floor behind whoever stands there
     let z = see(s.cam, floor).2;
-    let z = if up > 0.4 { s.foe_z().min(z) - 0.3 } else { z.max(s.foe_z() + 0.02) };
+    let z = if up > 0.4 {
+        s.foe_z().min(z) - 0.3
+    } else {
+        z.max(s.foe_z() + 0.02)
+    };
     out.push(Layer::new(z, sh));
 }
 
@@ -100,7 +108,12 @@ pub(super) fn scrap(arr: &mut Img<f32>, cam: &Cam, kind: &str, pos: [f64; 3], ro
     let (c, ppu, _) = see(cam, to_world(pos[0], pos[2], pos[1]));
     // ten pixels at the most
     let r = (0.75 * ppu * size).clamp(2.5, 5.0);
-    let at = |a: f64, k: f64| (c.0 + k * r * dmath::cos(rot + a), c.1 + 0.8 * k * r * dmath::sin(rot + a));
+    let at = |a: f64, k: f64| {
+        (
+            c.0 + k * r * dmath::cos(rot + a),
+            c.1 + 0.8 * k * r * dmath::sin(rot + a),
+        )
+    };
     let w = 0.5 + 0.4 * dmath::cos(2.0 * rot + curl).abs();
     let col = match kind {
         "blue" => [0.0, 88.0, 232.0],

@@ -603,7 +603,11 @@ fn swing(me: V2, a0: f64, r0: f64, lim: f64, run: f64) -> Option<(f64, V2)> {
         if step > far {
             break;
         }
-        let me1 = if step > 0.0 { geom::sub(me, geom::scale(me, step / far)) } else { me };
+        let me1 = if step > 0.0 {
+            geom::sub(me, geom::scale(me, step / far))
+        } else {
+            me
+        };
         for deg in [180.0_f64, 150.0, 210.0, 120.0, 240.0] {
             for side in [1.0, -1.0] {
                 let turn = side * geom::radians(deg);
@@ -652,7 +656,11 @@ fn reach(f: &mut Fight, k: usize) {
             dir
         };
         let a0 = ang(u);
-        let run = if f.brain.bflute[k].loaded >= PANELS { RUN_BIG } else { RUN };
+        let run = if f.brain.bflute[k].loaded >= PANELS {
+            RUN_BIG
+        } else {
+            RUN
+        };
         let round = if near { swing(me, a0, dist, lim, run) } else { None };
         let give = gives(f, o);
         let (to, me1, sw) = if let Some((turn, me1)) = round {

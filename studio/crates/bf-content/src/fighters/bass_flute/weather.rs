@@ -179,7 +179,8 @@ pub(super) fn mirror(s: &Scene, arr: &mut Img<f32>) {
             for x in (mid - half).round() as i64..=(mid + half).round() as i64 {
                 let white = row == 2 && (x as f64 - mid + 0.45 * half).abs() < 5.0;
                 // rows of dashes, not bars
-                if !white && rnd((x.div_euclid(7) as usize).wrapping_mul(577) + row * 7 + clock * 3, 46) > 0.8 - 0.3 * u {
+                if !white && rnd((x.div_euclid(7) as usize).wrapping_mul(577) + row * 7 + clock * 3, 46) > 0.8 - 0.3 * u
+                {
                     continue;
                 }
                 for yy in [y, y + 1] {
@@ -205,7 +206,11 @@ pub(super) fn mirror(s: &Scene, arr: &mut Img<f32>) {
 /// How dark the storm makes everything behind the balls (0 to 1), and whether it stands still.
 fn dark(low: &Storm, t: f64) -> f64 {
     // everything goes a little quiet for the one drop
-    let still = if t < low.end { 0.42 * steps((t - low.t - 0.1) / 0.5) } else { 0.0 };
+    let still = if t < low.end {
+        0.42 * steps((t - low.t - 0.1) / 0.5)
+    } else {
+        0.0
+    };
     let Some(sky) = low.sky else { return still };
     let up = steps((t - sky + 0.35) / 0.35).max(still);
     if t < sky - 0.35 {

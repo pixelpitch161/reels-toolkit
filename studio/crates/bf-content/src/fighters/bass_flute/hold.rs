@@ -285,7 +285,10 @@ const OPENS: f64 = 6.0;
 /// what [`turn`] says.
 fn won(s: &Scene, b: &Body) -> Held {
     // the flower first, where that did it
-    let flower = s.tr.storms.last().is_some_and(|q| q.bloom.is_some_and(|b| (b.0 - s.p.t_ko).abs() < 0.1));
+    let flower =
+        s.tr.storms
+            .last()
+            .is_some_and(|q| q.bloom.is_some_and(|b| (b.0 - s.p.t_ko).abs() < 0.1));
     let age = s.t - s.p.t_ko - if flower { 0.4 } else { 0.0 };
     let (way, _) = toward(b.p, s.p.p_ko[1 - s.k], facing(s.me));
     if age < 0.0 {
@@ -330,7 +333,9 @@ fn won(s: &Scene, b: &Body) -> Held {
 
 /// The drops that fly off the umbrella as it is shaken.
 pub(super) fn shaken(s: &Scene, sh: &mut Sheet) {
-    let Some(q) = turn(s.p, s.t).filter(|&q| q < 2.5) else { return };
+    let Some(q) = turn(s.p, s.t).filter(|&q| q < 2.5) else {
+        return;
+    };
     let b = s.mine();
     for jerk in 0..3usize {
         let age = (q - SHAKES * (jerk as f64 + 0.45) / 3.0) * s.beat();
@@ -399,7 +404,10 @@ pub(super) fn at(s: &Scene) -> Held {
                 let knock = 1.05 * (f / 2.0).min(1.0);
                 Held::new(along(s.cam, &b, dir, PI + knock, 0.1), Lies::Over)
             } else {
-                Held::new(stick(&b, side, -0.1 - 0.5 * (1.0 - ease((f - 4.0) / 3.0)), 0.0), Lies::Behind)
+                Held::new(
+                    stick(&b, side, -0.1 - 0.5 * (1.0 - ease((f - 4.0) / 3.0)), 0.0),
+                    Lies::Behind,
+                )
             }
         }
         Mode::Furl => {
@@ -449,7 +457,13 @@ pub(super) fn at(s: &Scene) -> Held {
         let mut f = along(s.cam, &b, way, turn, lerp(0.0, 0.3, 1.0 - left / WHIRL));
         h = if left < PEEK {
             f.cloth = 0.0;
-            let c = shield_at(&b, way, popped(way, 0.0), 0.62 + 0.8 * THRUST, (if q.big { BIG } else { POP }) * burst(-left).max(0.12));
+            let c = shield_at(
+                &b,
+                way,
+                popped(way, 0.0),
+                0.62 + 0.8 * THRUST,
+                (if q.big { BIG } else { POP }) * burst(-left).max(0.12),
+            );
             Held::new(f, Lies::Under).with(c)
         } else {
             Held::new(f, Lies::Over)
@@ -469,7 +483,11 @@ pub(super) fn at(s: &Scene) -> Held {
 
 /// Which side of its ball on the picture the floor way `dir` points to: 1 the right, -1 the left.
 pub(super) fn side(s: &Scene, b: &Body, dir: V3) -> f64 {
-    if see(s.cam, add(b.w, dir)).0.0 < b.s.0 { -1.0 } else { 1.0 }
+    if see(s.cam, add(b.w, dir)).0.0 < b.s.0 {
+        -1.0
+    } else {
+        1.0
+    }
 }
 
 /// Where the top of its ball is on the picture, ring and all.

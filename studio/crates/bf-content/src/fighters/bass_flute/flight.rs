@@ -432,7 +432,12 @@ pub(super) fn floor(s: &Scene, f: &Flight, arr: &mut Img<f32>) {
     let at = |a: f64, r: f64| floor_at(s, [c[0] + r * dmath::cos(a), c[1] + r * dmath::sin(a)]);
     let round = |r: f64, rough: f64| -> Vec<P2> {
         (0..22)
-            .map(|i| at(TAU * f64::from(i) / 22.0, r * (1.0 + rough * (rnd(i as usize, 81) - 0.5))))
+            .map(|i| {
+                at(
+                    TAU * f64::from(i) / 22.0,
+                    r * (1.0 + rough * (rnd(i as usize, 81) - 0.5)),
+                )
+            })
             .collect()
     };
     // the cracks run out in three frames
@@ -464,13 +469,22 @@ pub(super) fn floor(s: &Scene, f: &Flight, arr: &mut Img<f32>) {
         let a = TAU * i as f64 / 9.0 + 0.3 * rnd(i, 85);
         let w = 0.24 + 0.07 * rnd(i, 86);
         let (r0, r1) = (0.84, 1.12 + 0.2 * rnd(i, 87));
-        let pts = [at(a - w, r0), at(a - 0.8 * w, r1), at(a + 0.6 * w, r1 + 0.05), at(a + w, r0)];
+        let pts = [
+            at(a - w, r0),
+            at(a - 0.8 * w, r1),
+            at(a + 0.6 * w, r1 + 0.05),
+            at(a + w, r0),
+        ];
         under.poly(&pts.map(|q| (q.0 + 1.0, q.1 + 3.0)), WHITE);
         slabs.poly(&pts, WHITE);
     }
     tone(arr, &under, 0.6, [0.0; 3], keep);
-    tone(arr, &slabs, 1.25 / 0.8, lit.map(|q| q + 8.0), |x, y| keep(x, y) && under.get(x, y).is_some());
-    tone(arr, &slabs, 1.25, lit.map(|q| q + 8.0), |x, y| keep(x, y) && under.get(x, y).is_none());
+    tone(arr, &slabs, 1.25 / 0.8, lit.map(|q| q + 8.0), |x, y| {
+        keep(x, y) && under.get(x, y).is_some()
+    });
+    tone(arr, &slabs, 1.25, lit.map(|q| q + 8.0), |x, y| {
+        keep(x, y) && under.get(x, y).is_none()
+    });
     // the hole: its wall, its bottom, and the water that has run together there
     let mut wall = Sheet::new();
     wall.poly(&round(0.92, 0.26), WHITE);
@@ -689,7 +703,11 @@ pub(super) fn marks(s: &Scene, f: &Flight, sh: &mut Sheet) {
     // nobody to be seen: it goes round the outside, by the sound of it
     let from = |side: f64, x: f64| if side > 0.0 { edge - x } else { x };
     clonk(f.clonks.get(1), (from(f.side, 3.0), 226.0), (from(f.side, 52.0), 262.0));
-    clonk(f.clonks.get(2), (from(-f.side, 3.0), 240.0), (from(-f.side, 52.0), 276.0));
+    clonk(
+        f.clonks.get(2),
+        (from(-f.side, 3.0), 240.0),
+        (from(-f.side, 52.0), 276.0),
+    );
     if (FREEZE + 0.12..FALL - 0.04).contains(&v) {
         // three dots, one by one
         let foe = s.theirs();

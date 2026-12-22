@@ -92,10 +92,7 @@ fn skids(s: &Scene, arr: &mut Img<f32>) {
             let at = |x: f64| {
                 floor_at(
                     s,
-                    [
-                        a[0] + way[0] * x - way[1] * side,
-                        a[1] + way[1] * x + way[0] * side,
-                    ],
+                    [a[0] + way[0] * x - way[1] * side, a[1] + way[1] * x + way[0] * side],
                 )
             };
             let mut x = 0.0;
@@ -117,7 +114,9 @@ fn skids(s: &Scene, arr: &mut Img<f32>) {
 fn sickle(s: &Scene, out: &mut Vec<Layer>) {
     const TAIL: f64 = 0.16;
     for c in &s.tr.casts {
-        let Some(q) = c.caught.filter(|q| q.swing) else { continue };
+        let Some(q) = c.caught.filter(|q| q.swing) else {
+            continue;
+        };
         let end = c.lost.unwrap_or(q.t + q.secs).min(q.t + q.secs);
         if s.t <= q.t || s.t > end + TAIL {
             continue;
@@ -134,20 +133,20 @@ fn sickle(s: &Scene, out: &mut Vec<Layer>) {
             let (me, foe) = (s.was(s.k, t), s.was(1 - s.k, t));
             let d = [foe[0] - me[0], foe[1] - me[1]];
             let far = dmath::hypot(d[0], d[1]).max(1e-6);
-            let at = |k: f64| {
-                see(
-                    s.cam,
-                    to_world(foe[0] + d[0] / far * k, foe[1] + d[1] / far * k, 0.5),
-                )
-                .0
-            };
+            let at = |k: f64| see(s.cam, to_world(foe[0] + d[0] / far * k, foe[1] + d[1] / far * k, 0.5)).0;
             outer.push(at(0.52 * u));
             inner.push(at(-0.42 * u));
         }
         let mut sh = Sheet::new();
         for (k, col) in [(1.0, LIGHT), (0.45, WHITE)] {
             let mut pts: Vec<P2> = outer.clone();
-            pts.extend(inner.iter().zip(&outer).rev().map(|(i, o)| (lerp(o.0, i.0, k), lerp(o.1, i.1, k))));
+            pts.extend(
+                inner
+                    .iter()
+                    .zip(&outer)
+                    .rev()
+                    .map(|(i, o)| (lerp(o.0, i.0, k), lerp(o.1, i.1, k))),
+            );
             sh.poly(&pts, col);
         }
         out.push(Layer::new(s.foe_z() + 0.015, sh));
@@ -278,7 +277,11 @@ pub(super) fn marks(s: &Scene, sh: &mut Sheet) {
         let f = (s.t - t) / F;
         if (0.0..6.0).contains(&f) {
             let b = s.mine();
-            let p = see(s.cam, add(b.w, mul(way3([dmath::cos(s.me.th), dmath::sin(s.me.th)]), 1.15))).0;
+            let p = see(
+                s.cam,
+                add(b.w, mul(way3([dmath::cos(s.me.th), dmath::sin(s.me.th)]), 1.15)),
+            )
+            .0;
             let r = [10.0, 22.0, 17.0, 12.0, 8.0, 5.0][f as usize];
             sh.star(p, r + 3.0, 0.5, INK);
             sh.star(p, r, 0.5, WHITE);

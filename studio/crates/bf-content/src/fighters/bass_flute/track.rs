@@ -311,7 +311,10 @@ impl Track {
                 s.modes.push((t, Mode::Flight(s.flights.len())));
                 let side = if e.f(9) >= e.f(10) { 1.0 } else { -1.0 };
                 s.flights.push(Flight {
-                    way: [side * std::f64::consts::FRAC_1_SQRT_2, -side * std::f64::consts::FRAC_1_SQRT_2],
+                    way: [
+                        side * std::f64::consts::FRAC_1_SQRT_2,
+                        -side * std::f64::consts::FRAC_1_SQRT_2,
+                    ],
                     side,
                     t,
                     beat: e.f(8).max(0.1),

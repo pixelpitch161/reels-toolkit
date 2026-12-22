@@ -198,12 +198,11 @@ fn place(s: &Scene, c: &Cloud, v: f64) -> P2 {
     let q = over(c, s.t);
     let p = see(s.cam, to_world(q[0], q[1], 0.6)).0;
     // it makes room for the umbrella, and for the drop
-    let up = 54.0
-        + match lent(c, s.t) {
+    let up =
+        54.0 + match lent(c, s.t) {
             Some(u) => 42.0 * u,
             None => 0.0,
-        }
-        + 14.0 * ease((v - WRING) / 0.4);
+        } + 14.0 * ease((v - WRING) / 0.4);
     let start = s.mine().s;
     let on = ease((v - LEAVE) / (RAIN - LEAVE));
     let bob = 2.0 * dmath::sin(s.t * 4.0);
@@ -295,7 +294,11 @@ fn towel(sh: &mut Sheet, c: P2, u: f64, t: f64) {
             } else {
                 FOLDS[1]
             };
-            sh.set((c.0 + wring * side + x as f64).round() as i64, c.1.round() as i64 + y, col);
+            sh.set(
+                (c.0 + wring * side + x as f64).round() as i64,
+                c.1.round() as i64 + y,
+                col,
+            );
         }
     }
 }
@@ -503,7 +506,14 @@ pub(super) fn layers(s: &Scene, c: &Cloud, out: &mut Vec<Layer>) {
             puffs(&mut sh, (at.0, at.1 + 2.0 * kicks(c, s.t)), dark, 1.0, s.t);
         }
         // (on a dark floor a dark cloud needs a light edge)
-        sh.outline(1, if s.p.dark_floor() > 0.0 { [120.0, 150.0, 214.0] } else { INK });
+        sh.outline(
+            1,
+            if s.p.dark_floor() > 0.0 {
+                [120.0, 150.0, 214.0]
+            } else {
+                INK
+            },
+        );
         out.push(Layer::new(sky, sh));
     }
     // saved
