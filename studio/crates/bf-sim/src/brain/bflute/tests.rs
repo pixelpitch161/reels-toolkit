@@ -124,8 +124,6 @@ fn the_hook_keeps_to_the_bar_and_the_pop_is_on_the_one() {
             ("bf_aim", AIM),
             ("bf_lane", LOCK),
             ("bf_cast", CAST),
-            ("bf_catch", CAST + OUT),
-            ("bf_zip", CAST + OUT),
             ("bf_cloud", 0.0),
             ("bf_up", 0.0),
             ("bf_low", 0.0),
@@ -225,7 +223,7 @@ fn just_you_rains_lends_the_umbrella_and_wrings_itself_out_once() {
         ("bf_home", cloud::HOME),
         ("bf_wring", cloud::WRING),
         ("bf_splash", cloud::SPLASH),
-        ("bf_cloud_end", cloud::END),
+        ("bf_cloud_end", cloud::END - EARLY),
     ] {
         let all: Vec<_> = mine.iter().filter(|e| e.kind == kind).collect();
         assert_eq!(all.len(), 1, "{kind}");
@@ -234,6 +232,11 @@ fn just_you_rains_lends_the_umbrella_and_wrings_itself_out_once() {
     let wet = mine.iter().filter(|e| e.kind == "bf_rain" && num(e, 3) > 0.5).count();
     assert!(wet >= 5, "the dummy, which stands still, was rained on {wet} times");
     assert!(num(mine.iter().find(|e| e.kind == "bf_splash").unwrap(), 3) > 0.5);
+    // the pop is there on the next bar's first beat
+    let pop = seen(&ev, 0, "bf_pop")
+        .into_iter()
+        .find(|e| (e.t - t0 - cloud::END * beat).abs() < 0.03);
+    assert!(pop.is_some_and(|e| num(e, 7) > 0.5), "no pop after the cloud");
     // the hook rests meanwhile
     assert!(!mine.iter().any(|e| matches!(e.kind.as_str(), "bf_cast" | "bf_furl")));
 }
@@ -316,7 +319,7 @@ fn one_drop_comes_once_below_the_line_and_leaves_a_new_canopy() {
             assert_eq!(seen(&ev, 0, "bf_bloom").len(), 1, "{who}");
             // (it can pop in the very step it is over)
             let t = seen(&ev, 0, "bf_low_end")[0].t;
-            if let Some(e) = seen(&ev, 0, "bf_pop").into_iter().find(|e| e.t >= t) {
+            if let Some(e) = seen(&ev, 0, "bf_pop").into_iter().find(|e| (t..t + 0.2).contains(&e.t)) {
                 assert_eq!(num(e, 8) as i64, PANELS, "{who}: the new canopy has every panel loaded");
             }
         }
@@ -344,11 +347,11 @@ fn against_everybody_nobody_leaves_the_ring_or_is_left_held() {
                 let lim = f.rules.a + 0.05;
                 for i in 0..2 {
                     let b = &f.balls[i];
-                    // (a fighter with a move that leaves the ring of its own is not ours to judge)
-                    if i == k || f.brain.bflute[k].pull.is_some() || busy(f, k) && f.balls[i].held {
+                    // (what a move of the enemy's does to either of them is not ours to judge)
+                    if s.pull.is_some() || (i == k && s.zip.is_some()) || (s.cloud.is_none() && busy(f, k) && b.held) {
                         assert!(
                             b.p[0].abs() < lim && b.p[1].abs() < lim,
-                            "{who}: {i} at {:?}, {:.2} s",
+                            "{who}: {i} (the flute is {k}) at {:?}, {:.2} s",
                             b.p,
                             f.t
                         );

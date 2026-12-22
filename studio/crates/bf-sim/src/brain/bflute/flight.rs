@@ -18,7 +18,7 @@
 use bf_core::event::Value;
 
 use super::super::clamp;
-use super::{DAZE, TIP, TUNE, U, driven, ease, fv, inside, iv, leaves_standing, mix, release};
+use super::{DAZE, EARLY, TIP, TUNE, U, driven, ease, fv, inside, iv, leaves_standing, mix, release};
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
 
@@ -34,9 +34,9 @@ pub const OUT1: f64 = 5.0;
 pub const OUT2: f64 = 6.0;
 pub const IN: f64 = 7.0;
 pub const FLIP: f64 = 8.0;
-pub const FREEZE: f64 = 9.0;
-pub const FALL: f64 = 10.0;
-pub const CRASH: f64 = 10.4;
+pub const FREEZE: f64 = 8.5;
+pub const FALL: f64 = 9.6;
+pub const CRASH: f64 = 10.0;
 pub const LAND: f64 = 11.0;
 pub const END: f64 = 12.0;
 /// How far the enemy swings from under the flute.
@@ -79,7 +79,7 @@ const MARKS: [(f64, &str); 11] = [
     (FALL, "bf_fall"),
     (CRASH, "bf_crash"),
     (LAND, "bf_land"),
-    (END, "bf_up_end"),
+    (END - EARLY, "bf_up_end"),
 ];
 
 /// Starts it: with what the J carries, or it catches the enemy wherever it is.
@@ -236,7 +236,7 @@ pub fn step(f: &mut Fight, k: usize) {
                 release(f, o, geom::scale(U, 1.0));
                 let b = &mut f.balls[o];
                 b.boost = 0.0;
-                b.stun = b.stun.max((END - 0.3 - CRASH) * beat);
+                b.stun = b.stun.max((END + 0.1 - CRASH) * beat);
             }
             "bf_land" => {
                 let q = s.land;
@@ -247,7 +247,7 @@ pub fn step(f: &mut Fight, k: usize) {
             _ => f.ev(what, k as i64, Vec::<Value>::new()),
         }
     }
-    if into >= END {
+    if into >= END - EARLY {
         return;
     }
     f.brain.bflute[k].flight = Some(s);

@@ -108,6 +108,7 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::piccolo::taken(fight, k, ab)
         || crate::brain::voice::taken(fight, k, ab)
         || crate::brain::bflute::taken(fight, k, ab)
+        || crate::brain::bflute::hushes(fight, k)
         || match ab.kind {
             AbilityKind::FretSlide | AbilityKind::Slingshot => !pick::can_dash(fight, k),
             AbilityKind::Runway => fight.balls[k].dive.is_some(),

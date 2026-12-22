@@ -18,19 +18,20 @@
 use bf_core::event::Value;
 
 use super::super::clamp;
-use super::{DAZE, PANELS, TUNE, driven, ease, free, fv, inside, iv, leaves_standing, mix, release, throw};
+use super::{DAZE, EARLY, PANELS, TUNE, driven, ease, free, fv, inside, iv, leaves_standing, mix, release, throw};
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
 
-/// Beats from its start: the drop lands, the tap, the crowd opens, the wall lands, it starts, the first ropes, it is over
+/// Beats from its start: everybody looks up at the drop, it lands, the tap, the crowd opens, the wall lands, it starts, the first ropes, it is over
 /// the enemy, the other ropes, it has closed round the enemy, silence, the bloom, the enemy is down, and it is over.
+pub const LOOK: f64 = 1.0;
 pub const PLIP: f64 = 2.5;
 pub const TAP: f64 = 3.0;
 pub const SKY: f64 = 4.0;
 pub const WALL: f64 = 5.0;
 pub const PUSH: f64 = 6.0;
 pub const ROPE1: f64 = 7.0;
-pub const OVER: f64 = 7.3;
+pub const OVER: f64 = 7.5;
 pub const ROPE2: f64 = 8.0;
 pub const SPOKES: f64 = 9.0;
 pub const HUSH: f64 = 10.0;
@@ -89,7 +90,7 @@ const MARKS: [(f64, &str); 13] = [
     (HUSH, "bf_hush"),
     (BLOOM, "bf_bloom"),
     (DOWN, "bf_down"),
-    (END, "bf_low_end"),
+    (END - EARLY, "bf_low_end"),
 ];
 
 /// Where the wall's line is on its axis `into` beats from the start, along its way (`s0`: where it lands).
@@ -220,6 +221,12 @@ pub fn step(f: &mut Fight, k: usize) {
         s.done += 1;
         mark(f, k, &mut s, when, what);
     }
+    // everybody looks up at the drop, the enemy too
+    if (LOOK..TAP).contains(&into) && free(f, o) {
+        let b = &mut f.balls[o];
+        b.boost = 0.0;
+        b.stun = b.stun.max(DAZE);
+    }
     // the wall takes the enemy along from where it meets it
     if (PUSH..ROPE2).contains(&into) {
         let w = line(into, s.s0, s.lim);
@@ -289,7 +296,7 @@ pub fn step(f: &mut Fight, k: usize) {
         }
         f.balls[k].p = inside(p, s.lim);
     }
-    if into >= END {
+    if into >= END - EARLY {
         release(f, k, geom::sub(f.balls[o].p, f.balls[k].p));
         return;
     }

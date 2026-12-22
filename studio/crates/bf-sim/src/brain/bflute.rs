@@ -8,9 +8,10 @@
 //! - beat 2: it strolls behind the open canopy, which takes a third of what comes from the front and bounces whoever
 //!   runs into it, and furls it on the half ([`FURL`]);
 //! - beat 3: it flips the flute over, the J forward, and draws back; the lane it will take follows the enemy, is fixed
-//!   a quarter of a beat before it goes, and shows on the floor (a tell the enemy's brain can read);
+//!   a quarter of a beat before it goes, and shows on the floor. Nobody sidesteps the J (there is no time: a fighter
+//!   that announced a dodge would only be caught all the same); what stops it is a heavy hit before it goes;
 //! - beat 4: the J shoots out ([`CAST`]) and is there a quarter of a beat later. Far off it hooks the enemy and drags
-//!   it in; near by it swings it half round the flute first; if it meets nobody it catches the ropes beyond and pulls
+//!   it in; near by ([`NEAR`], the usual case) it swings it half round the flute first; if it meets nobody it catches the ropes beyond and pulls
 //!   the flute there. The next bar's pop comes where they end up.
 //!
 //! The canopy has eight panels. A pop that lands loads [`PER_POP`] of them, a blow the canopy takes one (at most
@@ -36,7 +37,6 @@ use bf_core::dmath;
 use bf_core::event::Value;
 
 use super::blocks::{self, View};
-use super::tells::{self, Shape};
 use super::{Want, clamp, unit};
 use crate::ball::Slot;
 use crate::fight::{Fight, radius, rewinding, stunned};
@@ -61,17 +61,25 @@ pub const AIM: f64 = 2.0;
 pub const LOCK: f64 = 2.75;
 pub const CAST: f64 = 3.0;
 pub const OUT: f64 = 0.25;
+/// Until when the J stays out for an enemy that hops over its line.
+const LATE: f64 = 3.65;
 /// Beats from the J's catch until what it pulls has come to a stop (it then hangs there until the pop).
 pub const PULL: f64 = 0.5;
 
-/// How far the J reaches, centre to centre.
-pub const REACH: f64 = 3.3;
+/// How far the J reaches, centre to centre: from rope to rope.
+pub const REACH: f64 = 7.0;
 /// How near its line the enemy's centre must be for the J to catch it.
 const CATCH: f64 = 0.8;
 /// Where the J brings the enemy, centre to centre.
 pub const TIP: f64 = 1.42;
-/// Nearer than this the J swings the enemy round instead.
-const NEAR: f64 = 1.75;
+/// Nearer than this the J swings the enemy round instead: the usual hook, from where the flute strolls.
+const NEAR: f64 = 2.4;
+/// How long a swing takes, in drags.
+const ROUND: f64 = 1.35;
+/// The floor a swing leaves behind the enemy, for the pop's throw to be seen and end in the ropes: a pop's, the BIG
+/// POP's.
+const RUN: f64 = 1.3;
+const RUN_BIG: f64 = 2.2;
 /// How far the ropes can pull the flute when the J meets nobody.
 const ZIP: f64 = 2.5;
 
@@ -105,16 +113,20 @@ const TOKS: i64 = 2;
 const SHAKEN: f64 = 1.2;
 /// Bars UP AND AWAY waits for the hook to bring it the enemy.
 const KEEP: i64 = 2;
-/// Bars of its hook that JUST YOU leaves after another special.
+/// Bars of its hook that JUST YOU and UP AND AWAY leave after another special.
 const BETWEEN: f64 = 2.0;
+/// Beats before a bar's first beat that its specials are over, so that the pop is always there on the beat.
+pub(crate) const EARLY: f64 = 0.1;
 /// Beats a special that could not start waits for its moment (fights without the rework's ground rules).
 pub const WAIT: f64 = 8.0;
 /// Seconds of daze the enemy is given each step it is held up in the air (so it ends just after it is let go).
 pub(crate) const DAZE: f64 = 0.05;
 
 /// The distance it strolls at, and its steps' pace.
-const STAND: f64 = 2.55;
+const STAND: f64 = 2.7;
 const STEP_PACE: f64 = 1.15;
+/// How far off it waits while its umbrella is lent and the big drop is on its way.
+const ASIDE: f64 = 2.25;
 
 /// How much slower a knock fades on a puddle and on the wet floor (the share of the usual fading left).
 const SLICK: f64 = 0.45;
@@ -155,6 +167,8 @@ pub struct State {
     /// Whether the canopy is open in front of it, and whether it is about to throw the J (furled and flipped).
     pub open: bool,
     aiming: bool,
+    /// Whether the J stays out on its lane for an enemy that is in the middle of a hop.
+    stays: bool,
     /// The lane it has fixed: where from, which way.
     lane: Option<(V2, V2)>,
     /// What the J carries, or the flute's own flight to the ropes (when, until when, from, to).
@@ -274,6 +288,13 @@ pub fn aloft(f: &Fight, k: usize) -> bool {
             .is_some_and(|s| s.aloft(f.t, f.rules.beat))
 }
 
+/// Whether the enemy of a BASS FLUTE, fighter `k`, keeps its specials for later: while it hangs from the umbrella, or
+/// the sky has gone dark for ONE DROP, there is one thing to look at.
+pub fn hushes(f: &Fight, k: usize) -> bool {
+    let o = 1 - k;
+    on(f, o) && (f.brain.bflute[o].flight.is_some() || f.brain.bflute[o].storm.is_some())
+}
+
 /// Beats since the fight started.
 fn cyc(f: &Fight) -> f64 {
     (f.t - f.rules.t_fight) / f.rules.beat
@@ -302,6 +323,13 @@ fn carries(f: &Fight, k: usize) -> bool {
     f.brain.bflute[k].pull.is_some()
 }
 
+/// Whether another special was over so lately that the hook has not had its bars yet.
+fn soon(f: &Fight, k: usize) -> bool {
+    f.brain.bflute[k]
+        .t_busy
+        .is_some_and(|t| f.t - t < (BETWEEN * BAR - 0.5) * f.rules.beat)
+}
+
 /// Whether its special `ab` cannot start now: they go one at a time, on a bar's first beat, and the two that take the
 /// enemy along wait until nothing else drives it. One that waits is announced (its banner up) only when it starts.
 pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
@@ -314,10 +342,7 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
     // UP AND AWAY starts with the enemy on the J, or, when the hook has come back without it for a few bars, by
     // catching it wherever it is
     let empty = what == Special::Flight && !carries(f, k) && f.brain.bflute[k].kept <= KEEP;
-    // the hook has its bars between two specials
-    let since = f.brain.bflute[k].t_busy.map_or(f64::INFINITY, |t| f.t - t);
-    let soon = what == Special::Cloud && since < (BETWEEN * BAR - 0.5) * f.rules.beat;
-    !on_the_one(f) || empty || soon || !may(f, k, what)
+    !on_the_one(f) || empty || (what != Special::Storm && soon(f, k)) || !may(f, k, what)
 }
 
 /// `fire`'s branch for the BASS FLUTE: says whether it took the special. One that cannot start now (a fight without the
@@ -363,6 +388,7 @@ fn flight_due(f: &Fight, k: usize) -> bool {
         && !ready(f, k, Slot::Unlock1)
         && !low
         && on_the_one(f)
+        && !soon(f, k)
         && carries(f, k)
         && may(f, k, Special::Flight)
 }
@@ -531,6 +557,7 @@ fn drop_it(f: &mut Fight, k: usize, why: &str) {
     let s = &mut f.brain.bflute[k];
     let (pull, zip, was) = (s.pull.take(), s.zip.take(), s.aiming);
     s.aiming = false;
+    s.stays = false;
     s.lane = None;
     if pull.is_some() {
         let to = geom::sub(f.balls[1 - k].p, f.balls[k].p);
@@ -563,31 +590,40 @@ fn gives(f: &Fight, o: usize) -> f64 {
     w / (w + 6.0)
 }
 
-/// The ways round the flute the J can swing the enemy, from angle `a0` at `r0`: the turn it takes, best first by how
-/// near half a turn it is and how near the ropes are behind it. Every way stays inside the ropes.
-fn swing(me: V2, a0: f64, r0: f64, lim: f64) -> Option<f64> {
-    let mut best: Option<(f64, f64)> = None;
-    for deg in [180.0_f64, 150.0, 210.0, 120.0, 240.0] {
-        for side in [1.0, -1.0] {
-            let turn = side * geom::radians(deg);
-            let clear = (0..=12).all(|i| {
-                let u = f64::from(i) / 12.0;
-                let r = r0 + (TIP - r0) * u;
-                let q = geom::add(me, geom::scale(way(a0 + turn * u), r));
-                q[0].abs() <= lim && q[1].abs() <= lim
-            });
-            if !clear {
-                continue;
-            }
-            let end = way(a0 + turn);
-            let room = to_rope(geom::add(me, geom::scale(end, TIP)), end, lim);
-            let cost = (deg - 180.0).abs() / 60.0 + 0.25 * room;
-            if best.is_none_or(|(c, _)| cost < c) {
-                best = Some((cost, turn));
+/// The ways round the flute the J can swing the enemy, from angle `a0` at `r0`: the turn it takes and where the flute
+/// steps meanwhile (toward the middle, if it needs the room), the best by how near half a turn it is and how near `run`
+/// the floor behind the enemy is at its end. The ropes give a little.
+fn swing(me: V2, a0: f64, r0: f64, lim: f64, run: f64) -> Option<(f64, V2)> {
+    const GIVE: f64 = 0.2;
+    let mut best: Option<(f64, f64, V2)> = None;
+    let far = geom::norm(me);
+    for step in [0.0, 0.5, 1.0] {
+        if step > far {
+            break;
+        }
+        let me1 = if step > 0.0 { geom::sub(me, geom::scale(me, step / far)) } else { me };
+        for deg in [180.0_f64, 150.0, 210.0, 120.0, 240.0] {
+            for side in [1.0, -1.0] {
+                let turn = side * geom::radians(deg);
+                let clear = (0..=12).all(|i| {
+                    let u = f64::from(i) / 12.0;
+                    let r = r0 + (TIP - r0) * u;
+                    let q = geom::add(mix(me, me1, u), geom::scale(way(a0 + turn * u), r));
+                    q[0].abs() <= lim + GIVE && q[1].abs() <= lim + GIVE
+                });
+                if !clear {
+                    continue;
+                }
+                let end = way(a0 + turn);
+                let room = to_rope(geom::add(me1, geom::scale(end, TIP)), end, lim);
+                let cost = (deg - 180.0).abs() / 60.0 + 0.5 * (room - run).abs() + 0.4 * step;
+                if best.is_none_or(|(c, _, _)| cost < c) {
+                    best = Some((cost, turn, me1));
+                }
             }
         }
     }
-    best.map(|(_, turn)| turn)
+    best.map(|(_, turn, me1)| (turn, me1))
 }
 
 /// The J is there: it has the enemy (a drag, or a swing round the flute), or the ropes beyond (the flute goes there).
@@ -598,7 +634,7 @@ fn reach(f: &mut Fight, k: usize) {
         return;
     };
     let (me, foe) = (f.balls[k].p, f.balls[o].p);
-    let t1 = t + (BAR - CAST - OUT) * beat;
+    let t1 = t + (BAR - cyc(f).rem_euclid(BAR)) * beat;
     let rel = geom::sub(foe, from);
     let along = geom::dot(rel, dir);
     let off = (rel[0] * dir[1] - rel[1] * dir[0]).abs();
@@ -614,14 +650,12 @@ fn reach(f: &mut Fight, k: usize) {
             dir
         };
         let a0 = ang(u);
-        let round = if near { swing(me, a0, dist, lim) } else { None };
+        let run = if f.brain.bflute[k].loaded >= PANELS { RUN_BIG } else { RUN };
+        let round = if near { swing(me, a0, dist, lim, run) } else { None };
         let give = gives(f, o);
-        let (to, me1, sw) = if let Some(turn) = round {
-            (
-                geom::add(me, geom::scale(way(a0 + turn), TIP)),
-                me,
-                Some((a0, turn, dist)),
-            )
+        let (to, me1, sw) = if let Some((turn, me1)) = round {
+            let to = inside(geom::add(me1, geom::scale(way(a0 + turn), TIP)), lim);
+            (to, me1, Some((a0, turn, dist)))
         } else {
             // the two come together, the light one more than the heavy one (nearer than the tip they come apart)
             let gap = dist - TIP;
@@ -633,6 +667,7 @@ fn reach(f: &mut Fight, k: usize) {
         ball.held = true;
         ball.boost = 0.0;
         ball.v = geom::scale(u, -1e-3);
+        f.brain.bflute[k].stays = false;
         f.brain.bflute[k].pull = Some(Pull {
             t0: t,
             t1,
@@ -663,6 +698,12 @@ fn reach(f: &mut Fight, k: usize) {
         );
         return;
     }
+    // in the middle of a hop on its line: the J stays out a moment, and has it when it lands
+    if f.balls[o].air && !f.balls[o].held && cyc(f).rem_euclid(BAR) < LATE {
+        f.brain.bflute[k].stays = true;
+        return;
+    }
+    f.brain.bflute[k].stays = false;
     // nobody on its line: the ropes beyond, and the flute after it, to where its canopy still reaches the enemy if it
     // comes that near
     let far = to_rope(me, dir, lim_me);
@@ -698,7 +739,7 @@ fn carry(f: &mut Fight, k: usize) {
             return;
         }
         // fast off the mark, easing to the tip; a swing takes a little longer than a drag
-        let secs = if p.swing.is_some() { 1.2 * PULL } else { PULL } * beat;
+        let secs = (if p.swing.is_some() { ROUND * PULL } else { PULL } * beat).min(0.9 * (p.t1 - p.t0));
         let u = clamp((t - p.t0) / secs, 0.0, 1.0);
         let e = 1.0 - (1.0 - u) * (1.0 - u);
         let me = mix(p.me0, p.me1, e);
@@ -817,7 +858,7 @@ fn at_mark(f: &mut Fight, k: usize, q: i64) {
                 return;
             }
         }
-        if ready(f, k, Slot::Unlock2) {
+        if ready(f, k, Slot::Unlock2) && !busy(f, k) {
             let s = &mut f.brain.bflute[k];
             s.kept = if s.pull.is_some() { 0 } else { s.kept + 1 };
         }
@@ -851,6 +892,7 @@ fn at_mark(f: &mut Fight, k: usize, q: i64) {
         let aim = inside(geom::add(f.balls[o].p, ahead), lim);
         let dir = unit(geom::sub(aim, me));
         f.brain.bflute[k].lane = Some((me, dir));
+        f.brain.bflute[k].stays = false;
         f.balls[k].th = ang(dir).rem_euclid(dmath::TAU);
         let len = to_rope(me, dir, f.rules.a).min(REACH);
         f.ev(
@@ -864,17 +906,6 @@ fn at_mark(f: &mut Fight, k: usize, q: i64) {
                 fv(len),
                 fv((CAST - LOCK) * beat),
             ],
-        );
-        tells::publish(
-            f,
-            k,
-            Shape::Line {
-                p0: me,
-                u: dir,
-                len,
-                half: CATCH - 0.3,
-            },
-            f.t + secs,
         );
     } else if m == quarter(CAST) {
         if let Some((_, dir)) = f.brain.bflute[k].lane {
@@ -942,6 +973,9 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         f.brain.bflute[k].mark = Some(q);
         at_mark(f, k, q);
     }
+    if f.brain.bflute[k].stays {
+        reach(f, k);
+    }
     carry(f, k);
     // a pop kept for UP AND AWAY that the engine did not fire after all
     if let Some(p) = f.brain.bflute[k].pull
@@ -982,8 +1016,10 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     if let Some(c) = &s.cloud
         && c.walks_up(f.t)
     {
-        let mut w = blocks::approach(v, TIP + 0.05, 1.5);
-        if v.dist < TIP + 0.15 {
+        // beside the cloud's towel, not under its drop; then up to the soaked enemy for the pop
+        let near = if c.wrung(f.t) { TIP + 0.05 } else { ASIDE };
+        let mut w = blocks::approach(v, near, 1.7);
+        if (v.dist - near).abs() < 0.12 {
             w = still(v.u);
         }
         return Some(w);

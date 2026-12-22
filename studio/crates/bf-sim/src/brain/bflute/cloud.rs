@@ -12,28 +12,28 @@ use bf_core::event::Value;
 
 use super::super::tells::{self, Shape};
 use super::super::unit;
-use super::{TUNE, free, fv, inside, iv, puddle};
+use super::{EARLY, TUNE, free, fv, inside, iv, puddle};
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
 
 /// Beats from its start: the cloud leaves for the enemy, the rain starts, the umbrella leaves the flute, is open above
 /// the enemy, goes home, is back, the cloud stands still and wrings, the drop lands, and it is over.
-pub const LEAVE: f64 = 0.5;
-pub const RAIN: f64 = 1.0;
-pub const LEND: f64 = 4.5;
-pub const SAVED: f64 = 5.0;
-pub const HOME: f64 = 6.0;
-pub const BACK: f64 = 6.5;
+pub const LEAVE: f64 = 1.25;
+pub const RAIN: f64 = 2.0;
+pub const LEND: f64 = 4.25;
+pub const SAVED: f64 = 4.75;
+pub const HOME: f64 = 6.25;
+pub const BACK: f64 = 6.75;
 pub const WRING: f64 = 6.25;
 pub const SPLASH: f64 = 7.0;
-/// Until when an enemy that was lent the umbrella stands there looking up.
-const LOOKS: f64 = 6.75;
+/// Until when an enemy that was lent the umbrella stands there looking up: until the drop is on it.
+const LOOKS: f64 = SPLASH + 0.05;
 pub const END: f64 = 8.0;
 /// Beats between two wettings.
 const EVERY: f64 = 0.5;
 /// How fast the cloud follows (ring units a second), and on its way over; how near it must be to rain on the enemy.
-const FOLLOW: f64 = 2.3;
-const OVER: f64 = 6.0;
+const FOLLOW: f64 = 3.4;
+const OVER: f64 = 8.0;
 const UNDER: f64 = 0.8;
 /// How near the big drop must come down, centre to centre.
 const NEAR: f64 = 1.1;
@@ -55,6 +55,11 @@ impl Cloud {
     /// Whether the flute walks up to the enemy now: from when its umbrella leaves it.
     pub fn walks_up(&self, t: f64) -> bool {
         t >= self.t0 + (LEND - 0.5) * self.beat
+    }
+
+    /// Whether the big drop has come down.
+    pub fn wrung(&self, t: f64) -> bool {
+        t >= self.t0 + SPLASH * self.beat
     }
 }
 
@@ -112,7 +117,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
             let at = f.balls[o].p;
             let hit = wet && f.damage(k, o, DMG_RAIN, "rain", at, 0);
             f.ev("bf_rain", k as i64, vec![fv(p[0]), fv(p[1]), iv(i64::from(hit))]);
-            if [2.0, 3.0, 4.0].iter().any(|&b| q(b) == m) {
+            if [2.5, 3.5, 4.5].iter().any(|&b| q(b) == m) {
                 let lim = f.rules.a - 0.5;
                 puddle(f, k, inside(p, lim), super::PUDDLE_R);
             }
@@ -130,9 +135,11 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
             }
             let at = f.balls[o].p;
             f.ev("bf_saved", k as i64, vec![fv(at[0]), fv(at[1])]);
-        } else if m == q(HOME) {
+        }
+        if m == q(HOME) {
             f.ev("bf_home", k as i64, vec![fv(p[0]), fv(p[1])]);
-        } else if m == q(WRING) {
+        }
+        if m == q(WRING) {
             let secs = (SPLASH - WRING) * beat;
             f.ev("bf_wring", k as i64, vec![fv(p[0]), fv(p[1]), fv(secs)]);
             tells::publish(f, k, Shape::Circle { c: p, r: NEAR - 0.55 }, t + secs);
@@ -140,7 +147,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
             splash(f, k, p, beat);
         }
     }
-    if into >= END || f.winner.is_some() {
+    if into >= END - EARLY || f.winner.is_some() {
         f.ev("bf_cloud_end", k as i64, Vec::<Value>::new());
         return;
     }
@@ -160,7 +167,7 @@ fn splash(f: &mut Fight, k: usize, p: V2, beat: f64) {
         f.brain.pacing.t_flown[o] = flown;
         let b = &mut f.balls[o];
         b.boost = 0.0;
-        b.stun = b.stun.max((END - SPLASH) * beat);
+        b.stun = b.stun.max((END - SPLASH + 0.1) * beat);
     }
     let lim = f.rules.a - radius(f, o);
     puddle(f, k, inside(p, lim), 1.5 * super::PUDDLE_R);
