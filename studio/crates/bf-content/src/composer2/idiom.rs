@@ -108,6 +108,9 @@ pub enum Way {
     Reg(Register),
     /// What a striker strikes with: a mallet, a stick, a beater, a brush.
     Mallet(Mallet),
+    /// A vibraphone's motor at this many waves a second. One motor turns under every bar, so from its level on it is
+    /// under every note, whatever else the note is played with.
+    Motor(f64),
     /// A singer's vowel, along the chart's edge from a closed "oo" (0) through "oh", "ah" (0.5) and "eh" to "ee" (1).
     Vowel(f64),
 }
@@ -210,6 +213,7 @@ impl Way {
             Way::Box => "Swell box".into(),
             Way::Reg(_) => "Registers".into(),
             Way::Mallet(m) => format!("Mallet {m:?}"),
+            Way::Motor(_) => "Motor".into(),
             Way::Vowel(_) => "Vowel".into(),
         }
     }
@@ -687,6 +691,28 @@ mod tests {
             ],
         );
         has(
+            "VIBRAPHONE",
+            &[
+                "Strength",
+                "Accent",
+                "Motor",
+                "Sustain pedal",
+                "Half pedal",
+                "Where it is struck",
+                "Mallet SoftYarn",
+                "Mallet HardYarn",
+                "Roll",
+                "DeadStroke",
+                "Tongue stop",
+                "Mute Muted",
+                "As short as it goes",
+                "Bend",
+                "Bowed",
+                "Harmonic",
+                "Shaft",
+            ],
+        );
+        has(
             "TIMPANI",
             &[
                 "Strength",
@@ -936,7 +962,7 @@ mod tests {
                 .chain(i.heavy_hit.iter().copied())
                 .collect()
         };
-        for name in ["MARIMBA", "TIMPANI", "DRUMS", "SNARE DRUM", "BASS DRUM"] {
+        for name in ["MARIMBA", "VIBRAPHONE", "TIMPANI", "DRUMS", "SNARE DRUM", "BASS DRUM"] {
             assert!(
                 !ways(name).iter().any(|w| matches!(
                     w,

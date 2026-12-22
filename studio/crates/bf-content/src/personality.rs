@@ -107,6 +107,7 @@ fighters! {
     "BASS TRUMPET" => bass_trumpet,
     "SUB-CONTRABASS SAX" => sub_contrabass_sax,
     "SOPRILLO SAX" => soprillo_sax,
+    "VIBRAPHONE" => vibraphone,
 }
 
 #[cfg(test)]
