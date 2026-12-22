@@ -265,6 +265,16 @@ pub enum Technique {
     Shaft,
     /// A bar bowed at its end (a bass bow on a marimba): a pure, glassy held tone.
     Bowed,
+    /// A voice's falsetto: only the folds' thin edges buzz, light and pure, with more air.
+    Falsetto,
+    /// A voice's hum: the lips shut, the sound through the nose ("mm").
+    Hum,
+    /// A voice's fry into the note: the slack folds creak slowly and unevenly, then the voice comes up from under
+    /// the pitch.
+    Fry,
+    /// A voice belting: the chest voice carried high, pressed folds, the mouth tuned to the second overtone, bright
+    /// and loud.
+    Belt,
 }
 
 /// An organ's registration: which stops sound, as bits of [`Stops::MANUAL`] and [`Stops::PEDAL`], and its octave
@@ -571,6 +581,10 @@ impl Play {
             Technique::Bell => 49,
             Technique::Shaft => 50,
             Technique::Bowed => 51,
+            Technique::Falsetto => 52,
+            Technique::Hum => 53,
+            Technique::Fry => 54,
+            Technique::Belt => 55,
         });
         match self.stops {
             Some(s) => k.extend([

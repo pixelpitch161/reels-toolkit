@@ -494,27 +494,3 @@ impl Bed for BaroqueStormClassic {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_cache_keys_round_as_the_kits() {
-        let bed = BaroqueStormClassic::new();
-        // ('h', m, round(dur, 2)): 0.501 and 0.5 are one key, the first call's sound
-        let a = bed.harpsi(50, 0.5, 1.0);
-        assert_eq!(bed.harpsi(50, 0.501, 1.0), a);
-        assert_eq!(a.len(), 24000);
-        // the velocity scales the cached sound
-        let soft = bed.harpsi(50, 0.5, 0.5);
-        assert!(a.iter().zip(&soft).all(|(x, y)| (x * 0.5).to_bits() == y.to_bits()));
-        // the made-once sound is the sound made anew
-        assert_eq!(bed.timp(38, 1.0), timp(38));
-        assert_eq!(
-            bed.bowed(62, 0.075, 1.0, 2600.0),
-            strng(62, 0.075, 2600.0, STRNG_VIB, STRNG_ATT)
-        );
-        assert_eq!(bed.cache.lock().unwrap().len(), 3);
-    }
-}

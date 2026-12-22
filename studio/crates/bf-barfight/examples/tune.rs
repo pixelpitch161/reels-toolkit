@@ -4,18 +4,22 @@
 //!
 //! ```text
 //! cargo run --release -p bf-barfight --example tune -- [--bars 30] [--balls 3] [--cover 0.5] [--seeds 40] [--write]
-//!     [--threads N] [--no-sweep | --sweep-only] [--team 1,1,1,1]
+//!     [--threads N] [--no-sweep | --sweep-only] [--team 1,1,1,1] [--only <FIGHTER>]
 //! ```
 //!
-//! **The fighters.** It plays every ordered pair of the 49 kits at the setting given (the desk's by default: 30 bars,
+//! **The fighters.** It plays every ordered pair of the 50 kits at the setting given (the desk's by default: 30 bars,
 //! 3 a side, cover 0.5; the mix is always 0.5), `--seeds` matches a pair from seed `1 << 40` on, and prints each
 //! fighter's power and win share, a match with no winner (the clock's turns ran out) half a win to each side, then the
 //! K.O. turn histogram. With `--write` it first repeats `power *= (0.5 / share)^0.5` for 6 rounds, the share clamped
 //! to 0.05 to 0.95 first and each power rounded to 3 decimals, then writes the powers to `data/power.json` (keys
 //! sorted, 3 decimals), and the fighters it prints are the ones the written file plays.
 //!
+//! **One fighter.** `--only VOICE` (a roster key; one of two words in quotes) plays that fighter's ordered pairs alone,
+//! against each of the others from both sides, and no sweep. With `--write` the same rounds move its power alone and
+//! every other power stays as it is, so no match without it changes: how a new fighter is tuned.
+//!
 //! **The sweep.** Then, at bars 24, 30, 36 and 44, 1 to 4 a side and cover 0, 0.5 and 1, it plays a fixed sample of
-//! 343 ordered pairs, `--seeds` matches each: each kit against the kits 3, 10, 17, 24, 31, 38 and 45 places on in the
+//! 350 ordered pairs, `--seeds` matches each: each kit against the kits 3, 10, 17, 24, 31, 38 and 45 places on in the
 //! table, so every kit is side A of 7 pairs and side B of 7, and no two pairs are the same two kits. At each setting it
 //! reports the most common K.O. turn, the share of matches whose K.O. falls on a K.O. turn ([`Clock::ko_turns`]) and
 //! the fit share of a simple filter: a K.O. on a K.O. turn, at least 2 lead changes on the sides' totals (a side
@@ -75,7 +79,7 @@ const BEATS: u32 = 4;
 const POWER_JSON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/data/power.json");
 
 const USAGE: &str = "usage: tune [--bars 30] [--balls 3] [--cover 0.5] [--seeds 40] [--write] [--threads N] \
-                     [--no-sweep | --sweep-only] [--team a,b,c,d]";
+                     [--no-sweep | --sweep-only] [--team a,b,c,d] [--only FIGHTER]";
 
 fn main() -> ExitCode {
     let o = match Opts::parse(env::args().skip(1)) {
@@ -89,24 +93,27 @@ fn main() -> ExitCode {
     if o.fighters {
         let s = o.setting;
         let clock = s.clock();
+        let pairs = match o.only {
+            Some(k) => format!("{}'s ordered pairs with the other {}", KITS[k].fighter, KITS.len() - 1),
+            None => format!("every ordered pair of {}", KITS.len()),
+        };
         println!(
-            "Fighters: {} bars ({:.1} bpm, K.O. turn {:?}), {} a side, cover {}, mix {MIX}; every ordered pair of {} \
-             kits, {} seeds each from {SEED0}",
+            "Fighters: {} bars ({:.1} bpm, K.O. turn {:?}), {} a side, cover {}, mix {MIX}; {pairs} kits, {} seeds \
+             each from {SEED0}",
             s.bars,
             clock.bpm,
             clock.ko_turns(),
             s.balls,
             s.cover,
-            KITS.len(),
             o.seeds
         );
         if o.write {
             for round in 1..=ROUNDS {
                 let f = fighters(&o, &powers);
                 println!("round {round}: {}", f.summary());
-                println!("  strongest: {}", f.ends(true));
-                println!("  weakest:   {}", f.ends(false));
-                powers = update(&powers, &f.shares());
+                println!("  strongest{}: {}", f.against(), f.ends(true));
+                println!("  weakest{}:   {}", f.against(), f.ends(false));
+                powers = update(&powers, &f.shares(), o.only);
             }
             if let Err(e) = fs::write(POWER_JSON, power_json(&powers)) {
                 eprintln!("{POWER_JSON}: {e}");
@@ -140,6 +147,8 @@ struct Opts {
     sweep: bool,
     /// The team factors to play: `TEAM`'s own unless `--team` gives others.
     team: [f64; 4],
+    /// The one fighter to play and tune, its place in the table; `None` for all of them.
+    only: Option<usize>,
 }
 
 impl Opts {
@@ -157,6 +166,7 @@ impl Opts {
             fighters: true,
             sweep: true,
             team: TEAM,
+            only: None,
         };
         while let Some(arg) = args.next() {
             let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -171,6 +181,11 @@ impl Opts {
                     o.team = factors
                         .try_into()
                         .map_err(|_| "--team needs four factors".to_string())?;
+                }
+                "--only" => {
+                    let name = value()?;
+                    let place = KITS.iter().position(|k| k.fighter == name);
+                    o.only = Some(place.ok_or_else(|| format!("{name}: no kit has this roster key"))?);
                 }
                 "--write" => o.write = true,
                 "--no-sweep" => o.sweep = false,
@@ -196,6 +211,12 @@ impl Opts {
         }
         if o.write && !o.fighters {
             return Err("--write tunes the fighters: not with --sweep-only".to_string());
+        }
+        if o.only.is_some() {
+            if !o.fighters {
+                return Err("--only plays one fighter's pairs: not with --sweep-only".to_string());
+            }
+            o.sweep = false;
         }
         Ok(o)
     }
@@ -403,6 +424,14 @@ fn all_pairs() -> Vec<(usize, usize)> {
         .collect()
 }
 
+/// The ordered pairs of the kit at place `k`: with each of the others, as side A and as side B.
+fn pairs_of(k: usize) -> Vec<(usize, usize)> {
+    (0..KITS.len())
+        .filter(|&b| b != k)
+        .flat_map(|b| [(k, b), (b, k)])
+        .collect()
+}
+
 /// The sweep's sample of ordered pairs: each kit against the kits [`SAMPLE`] places on, kit by kit.
 fn sample_pairs() -> Vec<(usize, usize)> {
     let n = KITS.len();
@@ -505,6 +534,8 @@ struct Fighters {
     clock: Clock,
     /// Matches a second.
     rate: f64,
+    /// The one fighter whose pairs they are ([`Opts::only`]): the others' records are the ones against it.
+    only: Option<usize>,
 }
 
 impl Fighters {
@@ -529,6 +560,7 @@ impl Fighters {
             tally,
             clock,
             rate,
+            only: None,
         }
     }
 
@@ -539,16 +571,22 @@ impl Fighters {
             .collect()
     }
 
-    /// The lowest and highest win share, the no-winner rate, the K.O. turn share, the fit share and the speed.
+    /// The lowest and highest win share (or the one fighter's), the no-winner rate, the K.O. turn share, the fit
+    /// share and the speed.
     fn summary(&self) -> String {
         let shares = self.shares();
-        let lo = shares.iter().copied().fold(f64::INFINITY, f64::min);
-        let hi = shares.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let outside = shares.iter().filter(|s| !(0.40..=0.60).contains(*s)).count();
+        let wins = match self.only {
+            Some(k) => format!("{}'s win share {:.3}", KITS[k].fighter, shares[k]),
+            None => {
+                let lo = shares.iter().copied().fold(f64::INFINITY, f64::min);
+                let hi = shares.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                let outside = shares.iter().filter(|s| !(0.40..=0.60).contains(*s)).count();
+                format!("win shares {lo:.3} to {hi:.3} ({outside} outside 0.40 to 0.60)")
+            }
+        };
         let t = &self.tally;
         format!(
-            "win shares {lo:.3} to {hi:.3} ({outside} outside 0.40 to 0.60), no winner {:.1}%, K.O. on a K.O. turn \
-             {:.1}%, fit {:.1}%; {} matches, {:.0} a second",
+            "{wins}, no winner {:.1}%, K.O. on a K.O. turn {:.1}%, fit {:.1}%; {} matches, {:.0} a second",
             100.0 * t.share(t.none),
             100.0 * t.share(t.on_ko_turn),
             100.0 * t.share(t.fits),
@@ -557,10 +595,17 @@ impl Fighters {
         )
     }
 
-    /// The [`ENDS`] fighters with the highest win shares (`top`) or the lowest, from the end, with their shares.
+    /// Whom the shares [`Fighters::ends`] names are against: " against VOICE" with one fighter's pairs, else nothing.
+    fn against(&self) -> String {
+        self.only
+            .map_or_else(String::new, |k| format!(" against {}", KITS[k].fighter))
+    }
+
+    /// The [`ENDS`] fighters with the highest win shares (`top`) or the lowest, from the end, with their shares; with
+    /// one fighter's pairs, the others' against it.
     fn ends(&self, top: bool) -> String {
         let shares = self.shares();
-        let mut order: Vec<usize> = (0..shares.len()).collect();
+        let mut order: Vec<usize> = (0..shares.len()).filter(|&k| self.only != Some(k)).collect();
         // a stable sort: level shares keep the table's order
         order.sort_by(|&a, &b| shares[b].total_cmp(&shares[a]));
         if !top {
@@ -572,7 +617,8 @@ impl Fighters {
             .join(", ")
     }
 
-    /// Prints each fighter's power, win share and record, the ends, the summary and the K.O. turn histogram.
+    /// Prints each fighter's (or the one fighter's) power, win share and record, the ends, the summary and the K.O.
+    /// turn histogram.
     fn print(&self, powers: &[f64]) {
         let shares = self.shares();
         println!(
@@ -580,14 +626,17 @@ impl Fighters {
             "fighter", "power", "share", "wins", "no win", "losses"
         );
         for (k, kit) in KITS.iter().enumerate() {
+            if self.only.is_some_and(|only| only != k) {
+                continue;
+            }
             let [w, d, l] = self.records[k];
             println!(
                 "{:<22}{:>7.3}{:>7.3}{w:>7}{d:>9}{l:>8}",
                 kit.fighter, powers[k], shares[k]
             );
         }
-        println!("strongest: {}", self.ends(true));
-        println!("weakest:   {}", self.ends(false));
+        println!("strongest{}: {}", self.against(), self.ends(true));
+        println!("weakest{}:   {}", self.against(), self.ends(false));
         println!("{}", self.summary());
         println!(
             "K.O. turn (% of matches): {}",
@@ -596,9 +645,9 @@ impl Fighters {
     }
 }
 
-/// Plays every ordered pair at the options' setting with `powers`.
+/// Plays every ordered pair, or the one fighter's, at the options' setting with `powers`.
 fn fighters(o: &Opts, powers: &[f64]) -> Fighters {
-    let pairs = all_pairs();
+    let pairs = o.only.map_or_else(all_pairs, pairs_of);
     let setting = o.setting;
     let dmg_scale = o.dmg_scale(setting.balls);
     let jobs: Vec<Job> = (pairs.iter())
@@ -611,19 +660,21 @@ fn fighters(o: &Opts, powers: &[f64]) -> Fighters {
     let start = Instant::now();
     let outcomes = play(powered(powers), &jobs, o.seeds, o.threads);
     let matches = (jobs.len() as u64 * o.seeds) as f64;
-    Fighters::of(
-        &pairs,
-        &outcomes,
-        setting.clock(),
-        matches / start.elapsed().as_secs_f64(),
-    )
+    let rate = matches / start.elapsed().as_secs_f64();
+    Fighters {
+        only: o.only,
+        ..Fighters::of(&pairs, &outcomes, setting.clock(), rate)
+    }
 }
 
 /// One round of the power update: each power times `(0.5 / share)^0.5`, its share clamped to [`CLAMP`] first, rounded
-/// to 3 decimals.
-fn update(powers: &[f64], shares: &[f64]) -> Vec<f64> {
-    (powers.iter().zip(shares))
-        .map(|(&p, &s)| round3(p * dmath::pow(AIM / s.clamp(CLAMP.0, CLAMP.1), 0.5)))
+/// to 3 decimals; with `only`, that fighter's power alone, the others' as they are.
+fn update(powers: &[f64], shares: &[f64], only: Option<usize>) -> Vec<f64> {
+    (powers.iter().zip(shares).enumerate())
+        .map(|(k, (&p, &s))| match only {
+            Some(only) if only != k => p,
+            _ => round3(p * dmath::pow(AIM / s.clamp(CLAMP.0, CLAMP.1), 0.5)),
+        })
         .collect()
 }
 
@@ -818,12 +869,12 @@ mod tests {
         }
     }
 
-    /// The sweep's sample: 343 ordered pairs, every kit side A of 7 and side B of 7, no kit against itself and no two
+    /// The sweep's sample: 350 ordered pairs, every kit side A of 7 and side B of 7, no kit against itself and no two
     /// pairs of the same two kits.
     #[test]
     fn sample_is_fair() {
         let pairs = sample_pairs();
-        assert_eq!(pairs.len(), 343);
+        assert_eq!(pairs.len(), 350);
         for k in 0..KITS.len() {
             assert_eq!(pairs.iter().filter(|p| p.0 == k).count(), 7);
             assert_eq!(pairs.iter().filter(|p| p.1 == k).count(), 7);
@@ -831,28 +882,41 @@ mod tests {
         let mut unordered: Vec<_> = pairs.iter().map(|&(a, b)| (a.min(b), a.max(b))).collect();
         unordered.sort_unstable();
         unordered.dedup();
-        assert_eq!(unordered.len(), 343);
-        assert_eq!(all_pairs().len(), 49 * 48);
+        assert_eq!(unordered.len(), 350);
+        assert_eq!(all_pairs().len(), 50 * 49);
+    }
+
+    /// One fighter's pairs are its own of all the pairs, each once: its share is the one the whole run gives it.
+    #[test]
+    fn one_fighters_pairs() {
+        for k in [0, 17, KITS.len() - 1] {
+            let mut its = pairs_of(k);
+            its.sort_unstable();
+            let of_all: Vec<_> = all_pairs().into_iter().filter(|&(a, b)| a == k || b == k).collect();
+            assert_eq!(its, of_all);
+        }
     }
 
     /// The power update: a fighter at half its wins keeps its power, one at a quarter gains `sqrt(2)`, and the share is
     /// clamped to 0.05 to 0.95 first; powers come out at 3 decimals.
     #[test]
     fn power_update() {
-        let got = update(&[1.0, 1.0, 2.0, 1.0, 1.0], &[0.5, 0.25, 0.75, 0.0, 1.0]);
-        assert_eq!(got, [1.0, 1.414, 1.633, 3.162, 0.725]);
-        assert_eq!(update(&[0.7], &[0.01]), update(&[0.7], &[0.05]));
+        let (powers, shares) = ([1.0, 1.0, 2.0, 1.0, 1.0], [0.5, 0.25, 0.75, 0.0, 1.0]);
+        assert_eq!(update(&powers, &shares, None), [1.0, 1.414, 1.633, 3.162, 0.725]);
+        // one fighter's alone: the others keep theirs
+        assert_eq!(update(&powers, &shares, Some(2)), [1.0, 1.0, 1.633, 1.0, 1.0]);
+        assert_eq!(update(&[0.7], &[0.01], None), update(&[0.7], &[0.05], None));
         assert_eq!(round3(1.23449), 1.234);
         assert_eq!(round3(0.0005), 0.001);
     }
 
-    /// `data/power.json` as written: 49 keys sorted, each with 3 decimals, reading back as the powers given.
+    /// `data/power.json` as written: 50 keys sorted, each with 3 decimals, reading back as the powers given.
     #[test]
     fn power_json_reads_back() {
         let powers: Vec<f64> = (0..KITS.len()).map(|k| round3(0.5 + k as f64 / 37.0)).collect();
         let json = power_json(&powers);
         let read: BTreeMap<String, f64> = serde_json::from_str(&json).expect("the JSON parses");
-        assert_eq!(read.len(), 49);
+        assert_eq!(read.len(), 50);
         for (k, kit) in KITS.iter().enumerate() {
             assert_eq!(read.get(kit.fighter), Some(&powers[k]), "{}", kit.fighter);
         }
@@ -903,7 +967,8 @@ mod tests {
     }
 
     /// The options: the desk's setting and 40 seeds by default; a bar count with no K.O. turn, a team size out of
-    /// range, an unknown word and `--write` with `--sweep-only` are refused.
+    /// range, an unknown word and `--write` with `--sweep-only` are refused. `--only` names a fighter by its roster key
+    /// and plays no sweep.
     #[test]
     fn options() {
         let parse = |args: &str| Opts::parse(args.split_whitespace().map(str::to_string));
@@ -931,6 +996,9 @@ mod tests {
             (5, true, false, 2, [1.0, 2.0, 3.0, 4.0])
         );
         assert_eq!(o.dmg_scale(2), 2.0 / TEAM[1]);
+        let o = parse("--only VOICE --write").expect("one fighter");
+        assert_eq!(o.only.map(|k| KITS[k].fighter), Some("VOICE"));
+        assert_eq!((o.write, o.fighters, o.sweep), (true, true, false));
         for bad in [
             "--bars 25",
             "--balls 5",
@@ -939,6 +1007,9 @@ mod tests {
             "--frob",
             "--write --sweep-only",
             "--team 1,2",
+            "--only",
+            "--only KAZOO",
+            "--only VOICE --sweep-only",
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }

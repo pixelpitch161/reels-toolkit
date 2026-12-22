@@ -16,6 +16,7 @@ pub mod hammer_throw;
 pub mod hertz;
 pub mod inflate;
 pub mod jump;
+pub mod karaoke;
 pub mod kettles;
 pub mod levers;
 pub mod lightning;

@@ -8,29 +8,26 @@ use serde::{Deserialize, Serialize};
 
 use super::{JobId, NF};
 
-/// The ten lines of a boxing job's check list, in the order a job goes through them.
-pub const STEP_ORDER: [StepKey; 10] = [
+/// The eight lines of a boxing job's check list, in the order a job goes through them. Focus and Flashes are no
+/// longer checked in either game (the owner, Dec 18, 2026); their keys stay so a queue saved before still reads.
+pub const STEP_ORDER: [StepKey; 8] = [
     StepKey::Soundtrack,
     StepKey::SafeZone,
-    StepKey::Focus,
     StepKey::Loudness,
     StepKey::Band,
-    StepKey::Flashes,
     StepKey::LoopPoint,
     StepKey::Frames,
     StepKey::Encode,
     StepKey::Verify,
 ];
 
-/// The eleven lines of a Bar Fight job's check list, in the order it goes through them: a boxing job's without the
-/// focus (the page has no lens, so `bf_export`'s bar job never checks it), with the beat grid and the K.O. window
-/// after the loop point, the last of the checks before the render.
-pub const BAR_STEP_ORDER: [StepKey; 11] = [
+/// The ten lines of a Bar Fight job's check list, in the order it goes through them: a boxing job's, with the beat
+/// grid and the K.O. window after the loop point, the last of the checks before the render.
+pub const BAR_STEP_ORDER: [StepKey; 10] = [
     StepKey::Soundtrack,
     StepKey::SafeZone,
     StepKey::Loudness,
     StepKey::Band,
-    StepKey::Flashes,
     StepKey::LoopPoint,
     StepKey::BeatGrid,
     StepKey::KoWindow,
@@ -149,9 +146,11 @@ impl JobSpec {
 pub enum StepKey {
     Soundtrack,
     SafeZone,
+    /// No longer checked (Dec 18, 2026); kept for queues saved before.
     Focus,
     Loudness,
     Band,
+    /// No longer checked (Dec 18, 2026); kept for queues saved before.
     Flashes,
     LoopPoint,
     Frames,
@@ -382,7 +381,7 @@ impl Queue {
             .count()
     }
 
-    /// Starts a job: it renders from frame 0 of 1,830, its ten check lines are to do, and it is no longer marked as
+    /// Starts a job: it renders from frame 0 of 1,830, its game's check lines are to do, and it is no longer marked as
     /// interrupted. Only a waiting job starts, and only while no other job renders; otherwise nothing changes.
     pub fn start(&mut self, id: JobId) {
         if self.rendering().is_some() {
@@ -614,9 +613,9 @@ mod tests {
             spec: spec.clone(),
             state,
             steps: vec![StepLine {
-                key: StepKey::Loudness,
+                key: StepKey::Encode,
                 state: StepState::Failed,
-                note: Some("2.1 dB".to_string()),
+                note: Some("ffmpeg stopped".to_string()),
             }],
             interrupted: id == 2,
         };
@@ -642,9 +641,9 @@ mod tests {
                 job(
                     4,
                     JobState::Failed {
-                        headline: "Stopped at the loudness check".to_string(),
+                        headline: "The video could not be made".to_string(),
                         detail: "Nothing was saved.".to_string(),
-                        hint: FailHint::OpenInMusic,
+                        hint: FailHint::None,
                     },
                 ),
                 job(5, JobState::Cancelled),
@@ -706,18 +705,17 @@ mod tests {
 
     fn failed() -> JobUpdate {
         JobUpdate::Failed {
-            headline: "Stopped at the loudness check".to_string(),
-            detail: "The opening is 2.1 dB quieter than the ending, and the limit is 1.5 dB. Nothing was saved."
-                .to_string(),
-            hint: FailHint::OpenInMusic,
+            headline: "The video could not be made".to_string(),
+            detail: "ffmpeg stopped while it encoded the video, so nothing was saved.".to_string(),
+            hint: FailHint::None,
         }
     }
 
-    fn loudness_failed() -> JobUpdate {
+    fn encode_failed() -> JobUpdate {
         JobUpdate::Step {
-            key: StepKey::Loudness,
+            key: StepKey::Encode,
             state: StepState::Failed,
-            note: Some("2.1 dB".to_string()),
+            note: Some("ffmpeg stopped".to_string()),
         }
     }
 
@@ -842,7 +840,7 @@ mod tests {
         let b = q.add(spec("B"));
         let c = q.add(spec("C"));
         q.start(a);
-        q.apply(a, loudness_failed());
+        q.apply(a, encode_failed());
         q.apply(a, failed());
         assert!(q.requeue(a));
         let job = q.job(a).unwrap();
@@ -863,8 +861,9 @@ mod tests {
         assert!(!q.requeue(77));
     }
 
-    /// A job's check list is its game's: a Bar Fight's has no Focus line, and has the beat grid and the K.O. window
-    /// after the loop point (final review C, Task 21 #1); a boxing job's is as it was.
+    /// A job's check list is its game's: a Bar Fight's has the beat grid and the K.O. window after the loop point
+    /// (final review C, Task 21 #1); a boxing job's is as it was. Neither has the Focus or the Flashes line, which are
+    /// no longer checked.
     #[test]
     fn a_job_starts_with_its_games_lines() {
         let mut q = Queue::new();
@@ -882,7 +881,12 @@ mod tests {
         q.start(bar);
         assert_eq!(keys(&q, bar), BAR_STEP_ORDER.to_vec());
         assert_eq!(step_order(Game::BarFight), BAR_STEP_ORDER);
-        assert!(!BAR_STEP_ORDER.contains(&StepKey::Focus));
+        for gone in [StepKey::Focus, StepKey::Flashes] {
+            assert!(
+                !STEP_ORDER.contains(&gone) && !BAR_STEP_ORDER.contains(&gone),
+                "{gone:?}"
+            );
+        }
         q.apply(bar, done());
         q.start(boxing);
         assert_eq!(keys(&q, boxing), STEP_ORDER.to_vec());
@@ -907,7 +911,7 @@ mod tests {
                 note: Some("1,171 of 1,830".to_string()),
             },
         );
-        let frames = q.job(a).unwrap().steps[7].clone();
+        let frames = q.job(a).unwrap().steps[5].clone();
         assert_eq!(
             frames,
             StepLine {
@@ -944,18 +948,18 @@ mod tests {
 
         let b = q.add(spec("B"));
         q.start(b);
-        q.apply(b, loudness_failed());
+        q.apply(b, encode_failed());
         q.apply(b, failed());
         let JobState::Failed { headline, hint, .. } = state(&q, b) else {
             panic!("{:?}", state(&q, b));
         };
-        assert_eq!(headline, "Stopped at the loudness check");
-        assert_eq!(hint, FailHint::OpenInMusic);
+        assert_eq!(headline, "The video could not be made");
+        assert_eq!(hint, FailHint::None);
         // The failed step keeps its line.
-        let loudness = &q.job(b).unwrap().steps[3];
-        assert_eq!(loudness.key, StepKey::Loudness);
-        assert_eq!(loudness.state, StepState::Failed);
-        assert_eq!(loudness.note.as_deref(), Some("2.1 dB"));
+        let encode = &q.job(b).unwrap().steps[6];
+        assert_eq!(encode.key, StepKey::Encode);
+        assert_eq!(encode.state, StepState::Failed);
+        assert_eq!(encode.note.as_deref(), Some("ffmpeg stopped"));
 
         let c = q.add(spec("C"));
         q.start(c);
@@ -979,7 +983,7 @@ mod tests {
                 seconds: 0.4,
             },
         );
-        q.apply(a, loudness_failed());
+        q.apply(a, encode_failed());
         q.apply(a, done());
         assert_eq!(state(&q, a), JobState::Cancelled);
         assert!(q.job(a).unwrap().steps.iter().all(|l| l.state == StepState::Todo));
@@ -997,7 +1001,7 @@ mod tests {
         let b = q.add(spec("B"));
         let c = q.add(spec("C"));
         q.start(a);
-        q.apply(a, loudness_failed());
+        q.apply(a, encode_failed());
         q.apply(a, failed());
         assert_eq!(q.rendering(), None);
         assert_eq!(q.next_to_run(), Some(b));

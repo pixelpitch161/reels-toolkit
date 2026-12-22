@@ -23,8 +23,10 @@ pub mod copy;
 pub mod dead_stroke;
 pub mod derby;
 pub mod detune;
+pub mod doo_wop;
 pub mod double_stop;
 pub mod drum_roll;
+pub mod earthquake;
 pub mod encore;
 pub mod endless;
 pub mod far;
@@ -102,6 +104,7 @@ pub mod valkyrie_ride;
 pub mod vibrato;
 pub mod water_key;
 pub mod whip;
+pub mod word_steps;
 pub mod world;
 pub mod years;
 
@@ -348,6 +351,12 @@ pub enum AbilityKind {
     Suspension,
     /// `not_a_euphonium`: BARITONE HORN's NOT A EUPHONIUM (a Studio kind).
     NotAEuphonium,
+    /// `doo_wop`: VOICE's DOO-WOP (a Studio kind).
+    DooWop,
+    /// `word_steps`: VOICE's WORD STEPS (a Studio kind).
+    WordSteps,
+    /// `earthquake`: VOICE's MIC DROP (a Studio kind).
+    Earthquake,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).
     Unsupported(String),
@@ -548,6 +557,12 @@ pub enum AbilitySettings {
     Suspension(suspension::SuspensionCfg),
     /// Kind `not_a_euphonium`.
     NotAEuphonium(not_a_euphonium::NotAEuphoniumCfg),
+    /// Kind `doo_wop`.
+    DooWop(doo_wop::DooWopCfg),
+    /// Kind `word_steps`.
+    WordSteps(word_steps::WordStepsCfg),
+    /// Kind `earthquake`.
+    Earthquake(earthquake::EarthquakeCfg),
 }
 
 impl AbilityKind {
@@ -656,6 +671,9 @@ impl AbilityKind {
             AbilityKind::Inversion => "inversion",
             AbilityKind::Suspension => "suspension",
             AbilityKind::NotAEuphonium => "not_a_euphonium",
+            AbilityKind::DooWop => "doo_wop",
+            AbilityKind::WordSteps => "word_steps",
+            AbilityKind::Earthquake => "earthquake",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
     }
@@ -764,6 +782,9 @@ impl AbilityKind {
             "inversion" if inversion::PORTED => AbilityKind::Inversion,
             "suspension" if suspension::PORTED => AbilityKind::Suspension,
             "not_a_euphonium" if not_a_euphonium::PORTED => AbilityKind::NotAEuphonium,
+            "doo_wop" if doo_wop::PORTED => AbilityKind::DooWop,
+            "word_steps" if word_steps::PORTED => AbilityKind::WordSteps,
+            "earthquake" if earthquake::PORTED => AbilityKind::Earthquake,
             other => AbilityKind::Unsupported(other.to_string()),
         }
     }
@@ -871,6 +892,9 @@ impl AbilityKind {
             AbilityKind::Inversion => inversion::REQUIRED,
             AbilityKind::Suspension => suspension::REQUIRED,
             AbilityKind::NotAEuphonium => not_a_euphonium::REQUIRED,
+            AbilityKind::DooWop => doo_wop::REQUIRED,
+            AbilityKind::WordSteps => word_steps::REQUIRED,
+            AbilityKind::Earthquake => earthquake::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -980,6 +1004,9 @@ impl AbilityKind {
             AbilityKind::Inversion => inversion::ALLOWED,
             AbilityKind::Suspension => suspension::ALLOWED,
             AbilityKind::NotAEuphonium => not_a_euphonium::ALLOWED,
+            AbilityKind::DooWop => doo_wop::ALLOWED,
+            AbilityKind::WordSteps => word_steps::ALLOWED,
+            AbilityKind::Earthquake => earthquake::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1095,6 +1122,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::Inversion => AbilitySettings::Inversion(inversion::parse(e, prefix, ab)?),
         AbilityKind::Suspension => AbilitySettings::Suspension(suspension::parse(e, prefix, ab)?),
         AbilityKind::NotAEuphonium => AbilitySettings::NotAEuphonium(not_a_euphonium::parse(e, prefix, ab)?),
+        AbilityKind::DooWop => AbilitySettings::DooWop(doo_wop::parse(e, prefix, ab)?),
+        AbilityKind::WordSteps => AbilitySettings::WordSteps(word_steps::parse(e, prefix, ab)?),
+        AbilityKind::Earthquake => AbilitySettings::Earthquake(earthquake::parse(e, prefix, ab)?),
     })
 }
 
@@ -1203,6 +1233,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::Inversion => inversion::check(e, prefix, ab),
         AbilityKind::Suspension => suspension::check(e, prefix, ab),
         AbilityKind::NotAEuphonium => not_a_euphonium::check(e, prefix, ab),
+        AbilityKind::DooWop => doo_wop::check(e, prefix, ab),
+        AbilityKind::WordSteps => word_steps::check(e, prefix, ab),
+        AbilityKind::Earthquake => earthquake::check(e, prefix, ab),
     }
 }
 

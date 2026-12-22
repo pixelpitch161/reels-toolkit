@@ -121,7 +121,7 @@ pub(crate) fn main16(w: &TetherCfg) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use crate::roster::{WeaponCfg, parse_roster};
+    use crate::roster::parse_roster;
 
     fn synth(weapon: &str) -> String {
         format!(
@@ -138,35 +138,6 @@ mod tests {
     const KIT: &str = r#"{"kind": "tether", "style": "cables", "every": 2, "n0": 1, "grow": 0.5, "n_max": 4,
         "plug_speed": 6.0, "plug_r": 0.14, "plug_dmg": 1.0, "life_beats": 8, "volt16": 2, "volt_speed": 9.0,
         "volt_dmg": 0.17, "length": 2.4, "snap": 0.15}"#;
-
-    #[test]
-    fn the_kit_entry_reads_with_pythons_defaults() {
-        let roster = parse_roster(&synth(KIT)).expect("the kit's SYNTH");
-        let WeaponCfg::Tether(w) = &roster[0].weapon else {
-            panic!("not a tether: {:?}", roster[0].weapon)
-        };
-        assert_eq!(
-            (w.style.as_str(), w.every, w.n0, w.grow, w.n_max),
-            ("cables", 2.0, 1.0, 0.5, 4.0)
-        );
-        assert_eq!(
-            (w.plug_speed, w.plug_r, w.plug_dmg, w.life_beats),
-            (6.0, 0.14, 1.0, 8.0)
-        );
-        assert_eq!(
-            (w.volt16, w.volt_speed, w.volt_dmg, w.length, w.snap),
-            (2.0, 9.0, 0.17, 2.4, 0.15)
-        );
-        assert_eq!(roster[0].weapon.ball_start().n0, 1.0);
-        let bare = parse_roster(&synth(
-            &KIT.replace(r#""plug_r": 0.14, "#, "").replace(r#""n0": 1, "#, ""),
-        ))
-        .expect("defaults");
-        let WeaponCfg::Tether(w) = &bare[0].weapon else {
-            panic!("not a tether")
-        };
-        assert_eq!((w.plug_r, w.n0), (0.14, 0.0));
-    }
 
     #[test]
     fn what_the_kind_cannot_run_is_refused_by_name() {

@@ -17,11 +17,11 @@ guide (`guide\index.html` in the program folder, written with the app's own pict
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
 
-**What it can make.** Any of the 2,352 pairings (49 fighters, each against each of the other 48, either side), on any
+**What it can make.** Any of the 2,450 pairings (50 fighters, each against each of the other 49, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
 sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
 
-**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 49 names,
+**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 50 names,
 `bf_content::themes::PORTED_THEMES` 62).
 
 - **The 20 kit fighters are exact** against the Python kit: ACOUSTIC, ALTO SAX, BASS CLARINET, BASS DRUM, BASSOON,
@@ -30,14 +30,13 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 19 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 13), each with its own move set and VS
+- **The 20 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 18), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
   SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (these three arrived in version 1.10.0,
   Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), SUB-CONTRABASS SAX (Dec 9,
   see "The Sub-contrabass Sax" under the fight rework), SOPRILLO SAX (Dec 9, see "The Soprillo Sax" there), BASS
-  TRUMPET (Dec 13, see "The Bass Trumpet" there). HORN is
-  shown as
-  FRENCH HORN (its roster key stays HORN).
+  TRUMPET (Dec 13, see "The Bass Trumpet" there), VOICE (Dec 18, see "The Voice" there). HORN is shown as FRENCH
+  HORN (its roster key stays HORN).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
   tango, heist, horror trap, hot jazz, mambo, prog duel, second line, stadium rock.
 - **The 12 older themes were ported the same way, by eye and ear**: Balkan fire, brass house, dark breakbeat, drift
@@ -239,7 +238,7 @@ waiting on the wall), Episodes, Settings.
   A pick the engine refuses fails its pair with the engine's words (`Event::EnqueueFailed` carries the run,
   fighters and seed; `autopilot_refused`). Rendering the same fight again keeps its posting day (`History::set_video`).
 - **The finding lane** (`engine/finder.rs`): one find at a time on half the threads (`health_workers`): the balance,
-  then the search in chunks from the shared search cache until 60 fits or 8,192 seeds; `Found.fits` are ranked by
+  then the search in chunks from the shared search cache until 8,192 seeds (every fit is kept; no 60-fit cap since 2026-12-18); `Found.fits` are ranked by
   the desk's own `engine::search::rows`. A pause cuts the running chunk (nothing checked is lost) and lasts across
   finds. `PlanCard` draws the run plan's title cards as the desk does (`content::rematch_card`); `OpenFile` (Play)
   hands the file to explorer.exe.
@@ -686,7 +685,48 @@ fighter and then given its roster place; it has one form, everything it does is 
   through the ball's `guard`). `ballfight pairs --only "BASS TRUMPET" --dmg 0.45 --seeds 12`: 62% with every fight
   ending in a K.O., at 34 s on average. CONTRABASSOON, HORN, SOPRILLO SAX and TROMBONE beat it every time, HARP and
   VIOLA nearly always.
-- **The Classic sound lock** gained BASS TRUMPET v PIANO (the list wraps round to its first name).
+- **The Classic sound lock** gained BASS TRUMPET v PIANO (the list wraps round to its first name); since the Voice
+  arrived it is BASS TRUMPET v VOICE.
+
+### The Voice, the fourth fighter born reworked (Dec 17 to 18)
+
+What a voice fighter would even be came first (round 0, 23 forms): the owner picked VF2 without its speakers, a pale
+rose ball with a stage mic standing in it. Then one move at a time from rough sketches to real clips: VM26 karaoke
+for the standard attack, SO12 backing singers made BV7 doo-wop, VH6 do re mi made DR4 word steps, VL27 the mic drop
+made MIC30 (the earthquake, kept as MIC DROP at his ask, the mic falling from higher, its word MIC DROP!), all four in
+karaoke neon (VM26K, BV7K, DR4K, MIC30). A new fighter (the 50th), built on the workbench as a developer fighter and
+then given its roster place; it has one form, everything it does is its brain file.
+
+- **The engine** is `bf-sim/src/brain/voice.rs` with `voice/doowop.rs`, `steps.rs` and `quake.rs`: KARAOKE (a line
+  of seven lyric words lies on the floor round the enemy; it hops along them one a beat, each word it lands on lights
+  and burns whoever stands on it, and the jump onto the big last word comes down as a slam), DOO-WOP (three backing
+  singers slide in behind it and fire DOO and WOP at the enemy, then beam SH-BOOM! onto it together), WORD STEPS (it
+  sings up the scale and each note raises a word block under the enemy, a step higher each time, until the high DO!
+  bursts them and the enemy falls) and MIC DROP (under 250 HP: the mic jumps out of the ball, follows the enemy from
+  above and drops on it so hard the picture shakes, and the enemy bounces, hurt on every landing). It is a hopper: it
+  never walks, and the karaoke rests while a special runs; the three specials go one at a time. Its roster kinds
+  (`karaoke`, `doo_wop`, `word_steps`, `earthquake`) carry only names; every number is a constant in the brain files,
+  and the picture and the sound work everything out from the moves' own events (`vk_*`, `vd_*`, `vw_*`, `vq_*`,
+  listed at the top of each file).
+- **The picture** is `bf-content/src/fighters/voice/`: `lab.rs` draws the lyric plates and their neon, `lab/doowop.rs`
+  the singers, `lab/steps.rs` the stair, `lab/quake.rs` the falling mic, the shake and the seismograph; the try-out's
+  other themes were removed when neon was picked (the frames and the soundtrack stayed byte-identical). Its VS-card
+  panel is rows of leaning stage mics (`shared/panels.rs`).
+- **The sound.** The moves sing their words (`sing.rs`, with the karaoke machine's echo); its instrument is its own,
+  `singer.rs` on a new family engine, the sung engine of Voice Engine 2 (`bf-sound/src/voice/engine2/sung.rs`, Vo1:
+  the folds' buzz shaped by five vowel formants and the singer's ring, with every technique a singer has, Falsetto,
+  Belt, Hum and Fry new in `Technique`), built without a listening round and waiting for the owner's ear. Its Composer
+  2 sheet is `composer2/idiom/sung.rs` (it sings a lead line over DOO-WOP and rests through WORD STEPS and MIC DROP).
+- **Balance.** Untuned it won 95%: its lyric line reaches further than most can get out of. Its hits keep the
+  try-out's numbers and it is frail, every hit on it counting 1.75 times (`FRAIL`, through the ball's `guard`).
+  `ballfight pairs --only VOICE --dmg 0.45 --seeds 12`: 64%, 3% without a K.O., the K.O. at 33 s on average. ALTO
+  SAX, BASS DRUM, CLARINET, CONTRABASS, FLUTE, HORN, PICCOLO, SNARE DRUM and VIOLIN beat it every time.
+- **Bar Fight.** Its kit is its four Boxing moves on the page (the 50th kit, Dec 22): the Karaoke line hops up to the
+  target word by word and the big word slams there (`Steps`, a small area), and its specials are DOO-WOP (LV2, three
+  shots, one a beat), WORD STEPS (LV3, a trap) and MIC DROP (the low special, a crash). Its shots are little lyric
+  plates (`Glyph::Lyric`, `bf-picture/src/page/looks.rs`). Its power, 0.998, was tuned alone: a win share of 0.502
+  against the other 49 at the default setting.
+- **The Classic sound lock** gained BASS TRUMPET v VOICE (the Bass Trumpet's partner moved from the PIANO to it).
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
 
@@ -823,7 +863,8 @@ A fighter's ideas are built as real fights before the owner picks. What is share
   `clips.py` takes `"lab"` in a job.
 - When the picks are in: the picked try-outs become the fighter's own brain file and look files, and its try-out
   code, codes and unpicked looks are deleted (the Tuba's, the Euphonium's, the Flute's, the French Horn's and the
-  Violin's were, Dec 9; the Piccolo's, Dec 10; the Alto Sax's, Dec 11).
+  Violin's were, Dec 9; the Piccolo's, Dec 10; the Alto Sax's, Dec 11; the Bass Trumpet's, Dec 13; the Voice's,
+  Dec 18).
 
 ## The arenas (Dec 9)
 
@@ -882,7 +923,7 @@ How to write effects that pass (code: `bf-picture/src/ring/{canvas,floor_fx,fram
 
 Bar Fight is the Studio's second game, beside boxing: design `docs/studio/2026-12-17-bar-fight-design.md` (approved by
 Aedan on Dec 17, 2026; its sections 5 to 9 are the rules, its Appendices A and B, also
-`docs/studio/bar-fight/attacks.csv` and `specials.csv`, the 49 attacks and 147 specials), plan
+`docs/studio/bar-fight/attacks.csv` and `specials.csv`, the 50 attacks and 150 specials), plan
 `docs/studio/2026-12-17-bar-fight-plan.md`. Two teams of one instrument, 1 to 4 balls a side (3 by default), float on
 a page of music two phone screens wide and trade two-bar turns: the shooter aims through the first bar and its shot
 lands on the one of the second. Each side has 1000 HP split over its balls; every fighter shoots its own attack and
@@ -928,8 +969,9 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     which the page's balls and the app's corner-card portraits share), `starter.rs` (`draft_captions_in`: "Trumpet
     vs Tuba BAR FIGHT", "comment the next bar fight", #barfight).
   - `bf-export`: `bar_job.rs` (`run_bar_job`: boxing's stages, folder, fixes and files around a Bar Fight's
-    soundtrack and page) and `checks/bar.rs` (`hits_on_grid`, `ko_in_window`, and `pre_render`: the shared checks
-    but the focus, then those two); `BandPlan::of_bar` in `checks/mod.rs`.
+    soundtrack and page, the soundtrack made beside the check frames as boxing's is) and `checks/bar.rs`
+    (`hits_on_grid`, `ko_in_window`, and `pre_render`: the shared checks, then those two); `BandPlan::of_bar` in
+    `checks/mod.rs`. What both games' jobs share is in `job.rs` (`in_new_folder`, `sound_beside`, `Making`).
   - `bf-cli`: every command reads the file's `game` (below; the helpers `bar_setup`, `bar_match` and `boxing_only`
     are in `main.rs`).
   - `bf-app`: the recipe's Mode row, Balls a side under Fighters and the Page row (Cover, Mix and the page preview)
@@ -958,7 +1000,8 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     `kit::base_damage`, `shot.rs` and `special.rs` (shares of a plain hit's 130). Each fighter's power is in
     `bf-barfight/data/power.json`, and the team sizes' factors are `TEAM` (`play.rs`, with `scale`: the kits'
     numbers are for a K.O. on turn 13 at 3 a side); `cargo run --release -p bf-barfight --example tune` measures
-    them, and its `--write` tunes every fighter's power again.
+    them, and its `--write` tunes every fighter's power again. `-- --only <FIGHTER>` plays that fighter's pairs
+    alone, and with `--write` tunes its power alone: no match without it changes.
   - The balance spread: `bf_barfight::play::SPREAD` (0.15: each hit is times a draw between 0.85 and 1.15, so a
     pair answers its handicap smoothly). The desk's Balance aims at `bf_story::bar_balance_target`: side A wins 40
     to 60 % of the decided matches, and the mean K.O. time, a match with no K.O. counting at 61 s, comes within a
@@ -978,8 +1021,8 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
 - **Tests.** The main files: bf-core `src/turns.rs` (`ko_turns_match_design_table`) and `src/fightfile/tests.rs`
   (`boxing_text_unchanged`); bf-barfight `src/play/tests.rs`, `src/brain/tests.rs`, `src/special/tests.rs`, the
   tests beside each module and `examples/tune.rs`'s own (`play::tests::speed` is ignored: run it by name);
-  bf-story `src/bar/tests.rs` and `tests/balance.rs`, `search.rs` and `stats_parity.rs` (the closure forms answer
-  as boxing's did); bf-picture `src/page/tests.rs`; bf-sound the Bar Fight band's tests in `music/layers.rs`;
+  bf-story `src/bar/tests.rs` and `tests/balance.rs`, `search.rs` and `stats.rs` (the closure forms answer as
+  boxing's did); bf-picture `src/page/tests.rs`; bf-sound the Bar Fight band's tests in `music/layers.rs`;
   bf-content `tests/bar_kits.rs`, `tests/bar_picture.rs` and the tests in `bar_soundtrack.rs`,
   `composer2/turns.rs` and `starter.rs`; bf-export `tests/bar_job.rs` and `src/checks/bar.rs`; bf-cli the
   `bar_fight_*` tests of `tests/e2e.rs` (`bar_fight_whole_render`, a whole video, is ignored); bf-app the Bar Fight
@@ -998,10 +1041,10 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
 
 ## The colour designs (Dec 9)
 
-Forty-one fighters have a colour design the owner picked one instrument at a time: Tuba T3 Indigo lacquer, Violin
+Forty-eight fighters have a colour design the owner picked one instrument at a time: Tuba T3 Indigo lacquer, Violin
 V30 Baroque, Clarinet C11 Neon, Piano P21 Racing belt, Drums D31 Record, Accordion A14 Keyboard fade, Trumpet TR15
 Ember, Organ O33 Equaliser, Euphonium E18 Mortar, Marimba M34 Stage curtain, Flute F6 Three joints, Sousaphone S37
-Swirl, French Horn H18 Ember, Timpani TI11 Tempered steel, Piccolo PC9 Gold trim, Trombone TB15 Rose brass, Harp HP17 Dusk, Cello CE13 Classic burst, Electric Guitar EG12 Racing stripes, Bagpipes BP2 Brighter tartan, Ukulele UK18 Palm sunset, Synth SY7 Reverse keys, Turntables TT18 Hypno spiral, Contrabass CB11 Royal gold, Viola VA9 Peacock and gold, Bari Sax BR16 Black to coral, Alto Sax AS10 Silver and violet, Tenor Sax TS13 Lantern, Bassoon BN1 Green rings, Bass Clarinet BC17 Night sky, Oboe OB7 Rosewood and olive, Bass Trumpet BT16 Valkyrie wing, Contrabassoon CF5 Red lacquer, English Horn EH5 Black and mauve, Baritone Horn BH19 Racing stripe, Ophicleide OP6 Silver and olive, Bass Guitar BG11 Pale burst, Snare Drum SN6 Blackout hardware, Mellophone ML7 Gold trim, Flugelhorn FH17 Camo, Cornet CO9 Wine and rose. A design is the fighter's model with the paint on it (faces cut into cells), packed
+Swirl, French Horn H18 Ember, Timpani TI11 Tempered steel, Piccolo PC9 Gold trim, Trombone TB15 Rose brass, Harp HP17 Dusk, Cello CE13 Classic burst, Electric Guitar EG12 Racing stripes, Bagpipes BP2 Brighter tartan, Ukulele UK18 Palm sunset, Synth SY7 Reverse keys, Turntables TT18 Hypno spiral, Contrabass CB11 Royal gold, Viola VA9 Peacock and gold, Bari Sax BR16 Black to coral, Alto Sax AS10 Silver and violet, Tenor Sax TS13 Lantern, Bassoon BN1 Green rings, Bass Clarinet BC17 Night sky, Oboe OB7 Rosewood and olive, Bass Trumpet BT16 Valkyrie wing, Contrabassoon CF5 Red lacquer, English Horn EH5 Black and mauve, Baritone Horn BH19 Racing stripe, Ophicleide OP6 Silver and olive, Bass Guitar BG11 Pale burst, Snare Drum SN6 Blackout hardware, Mellophone ML7 Gold trim, Flugelhorn FH17 Camo, Cornet CO9 Wine and rose, Soprano Sax SP8 Black, green and gold. Contrabass Clarinet CK8 Deep sea. Soprillo Sax SQ1 Yellow body. Octobass OC8 Amber burst. Sub-contrabass Sax SU2 Brass bell. Acoustic AC9 Cherry burst. Bass Drum BD1 Slate ring. A design is the fighter's model with the paint on it (faces cut into cells), packed
 in `crates/bf-content/data/designs/<NAME>.<n>.bfpm` and listed in `bf_content::designs`. The fight file's
 `picture.designs = [left, right]` names the design each corner wears (0 or absent: the plain model), so every
 older fight draws as it did; the app writes each fighter's newest design into the fights it makes, and the
@@ -1062,7 +1105,9 @@ vent, the player's tuning and ear; the accordion's free reeds; the bagpipe's gra
 since stage 5 the trumpet, cornet, flugelhorn, horn, mellophone, trombone, euphonium, tuba and sousaphone play the brass
 engine (`brass.rs`, the picks Tp1, Co1, Fh1, Hn1, Me1, Tb1, Eu1, Tu1, Su1: the lips a mass on a spring against the
 horn's resonances, the blare of the bore, the player's ear made offline into `brass_tune.rs`, mutes and the hand) and
-the flute and piccolo the flute engine (`flute.rs`, Fl1, Pc1: an air jet driving the tube); since stage 6a the
+the flute and piccolo the flute engine (`flute.rs`, Fl1, Pc1: an air jet driving the tube); the VOICE (Dec 18) has a
+family engine of its own, the sung engine (`sung.rs`, Vo1: the folds' buzz through five vowel formants and the
+singer's ring, built without a listening round); since stage 6a the
 marimba plays the struck-body engine (`struck.rs`: a bar's modes struck by a mallet on a nonlinear spring, its
 tube; since stage 6e the pick Mc of the marimba round 2: the real bar's longer ring and overtones, the wood's knock,
 every stroke its own, and the part's notes into its tone stage at 0.35 of their level, unsqueezed); since stage 6f the
@@ -1140,10 +1185,13 @@ new fighter's fights need not match anything bit for bit. A theme is added the s
    theme in `bf-content/src/starter.rs`, as the older fighters have. Give it a Bar Fight kit too, or Bar Fight refuses
    it in plain words (`bf_barfight::BarError::NoKit`) and `bf-content/tests/bar_kits.rs` fails: its attack's row in
    `docs/studio/bar-fight/attacks.csv` and its LV2, LV3 and low special's rows in `specials.csv`, then
-   `python3 studio/tools/bar_fight/make_table.py` (count up the 49 there and in `bf-barfight/src/kit.rs`), and its
-   shots' look in `bf-picture/src/page/looks.rs`. Its Bar Fight power is 1.0 until it has a line in
-   `bf-barfight/data/power.json` (the `tune` example measures its win share; `tune --write` retunes every fighter, which
-   changes every Bar Fight match).
+   `python3 studio/tools/bar_fight/make_table.py` (count up the 50 there, in `bf-barfight/src/kit.rs` and in the tests
+   of `bf-barfight/examples/tune.rs`), its shots' look in `bf-picture/src/page/looks.rs` (its table counts too), and a
+   match of its own among the picture tests' (`EXTRA` in `bf-picture/src/page/tests.rs`). Its Bar Fight power is 1.0
+   until it has a line in `bf-barfight/data/power.json`: tune it alone, from `studio/`, with
+   `cargo run --release -p bf-barfight --example tune -- --only <FIGHTER> --write`, and see that the win share it prints
+   is between 0.47 and 0.53. Every other power stays as it is, so no other Bar Fight match changes; `--write` without
+   `--only` retunes every fighter, which changes them all.
 4. **Proof, small:** a short test file like `studio/crates/bf-sim/tests/violin_quick.rs` (its fights against 3 or 4
    different fighters run to the end and a K.O. happens in a normal share of seeds), run with
    `cargo test -p bf-sim --test <slug>_quick`; `cargo test -p bf-content` (the registry and personality tests take

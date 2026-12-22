@@ -842,6 +842,22 @@
    "pp": "BASS TRUMPET",
    "register": [40, 70],
    "idiom": "fanfare"
+  },
+  {
+   "name": "VOICE",
+   "color": [232, 93, 117],
+   "dark": [128, 36, 58],
+   "corner": "red",
+   "view": [0, 16, 0],
+   "weapon": {"kind": "karaoke", "style": "karaoke", "name": "KARAOKE"},
+   "abilities": {
+    "unlock1": {"name": "DOO-WOP", "kind": "doo_wop", "every_bars": 5},
+    "unlock2": {"name": "WORD STEPS", "kind": "word_steps", "every_bars": 6},
+    "low": {"name": "MIC DROP", "kind": "earthquake"}
+   },
+   "pp": "VOICE",
+   "register": [55, 79],
+   "idiom": "lead"
   }
  ]
 }

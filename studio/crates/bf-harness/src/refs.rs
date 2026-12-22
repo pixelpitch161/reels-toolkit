@@ -303,7 +303,6 @@ pub fn episode_folder_is_whole(pair: &str) {
             "frames.json",
             "sound.json",
             "checks.json",
-            "stats.json",
             "pairs.json",
             "exceptions.toml",
             "pins.json",

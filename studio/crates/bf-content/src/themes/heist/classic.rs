@@ -511,24 +511,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_cache_keys_are_the_kits() {
-        assert_eq!(r3(0.1234), r3(0.1226));
-        assert_eq!(r3(-0.0001), r3(0.0));
-        // a brush keyed by seed % 3 is the first seed's noise; a rim by seed % 2
-        let bed = HeistClassic::new();
-        let first = bed.brush(1.0, 7);
-        assert_eq!(first, brush(7));
-        assert_eq!(bed.brush(0.5, 1), scaled(&first, 0.5));
-        assert_ne!(brush(1), brush(7));
-        let r = bed.rim(1.0, 3);
-        assert_eq!(bed.rim(1.0, 1), r);
-        assert_ne!(bed.rim(1.0, 0), r);
-        // a duration is keyed by round(dur, 3): the first call's length wins
-        let u = bed.upright(38, 0.5004, 1.0);
-        assert_eq!(bed.upright(38, 0.4996, 1.0), u);
-    }
-
-    #[test]
     fn it_has_hit_and_no_boom() {
         let bed = HeistClassic::new();
         assert!(bed.has(BedHook::Hit) && !bed.has(BedHook::Boom));

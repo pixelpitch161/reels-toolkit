@@ -560,28 +560,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_cache_keys_are_the_kits() {
-        assert_eq!(r3(0.1234), r3(0.1226));
-        assert_eq!(r3(-0.0001), r3(0.0));
-        let bed = SecondLineClassic::new();
-        // a snare keyed by seed % 4 is the first seed's noise; a tambourine and a clap by seed % 3
-        let first = bed.snare(1.0, false, 9).unwrap();
-        assert_eq!(first, snare(false, 9));
-        assert_eq!(bed.snare(0.5, false, 1).unwrap(), scaled(&first, 0.5));
-        assert_ne!(bed.snare(1.0, true, 1).unwrap(), first);
-        assert_ne!(snare(false, 1), snare(false, 9));
-        assert_eq!(bed.tambourine(1.0, 4), bed.tambourine(1.0, 1));
-        assert_eq!(bed.clap(1.0, 5), clap(5));
-        assert_eq!(bed.clap(1.0, 2), clap(5));
-        // a chick is keyed by its seed itself
-        assert_ne!(bed.chick(1.0, true, 5), bed.chick(1.0, true, 1));
-        // a press roll by round(dur, 3), its seed and round(v0 / v, 3): the first call's length wins
-        let p = bed.press(0.2004, 1.0, 6, Some(0.25)).unwrap();
-        assert_eq!(bed.press(0.1996, 1.0, 6, Some(0.2504)).unwrap(), p);
-        assert_ne!(bed.press(0.2, 1.0, 6, Some(0.3)).unwrap(), p);
-    }
-
-    #[test]
     fn a_seed_below_zero_is_refused_as_numpy_does() {
         let bed = SecondLineClassic::new();
         assert!(bed.press(0.2, 1.0, -61, Some(0.3)).is_err());

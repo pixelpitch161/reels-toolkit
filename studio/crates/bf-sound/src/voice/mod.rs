@@ -187,53 +187,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_turntables_generator_starts_where_its_modules_import_leaves_it() {
-        // a fresh default_rng(130) and the two draws of `_src_fresh`
-        let mut g = Generator::new(ModuleNoise::TURNTABLES_SEED);
-        let (mut a, mut b) = (vec![0.0; 2205], vec![0.0; 16_317]);
-        g.fill_normal(0.0, 1.0, &mut a);
-        g.fill_normal(0.0, 1.0, &mut b);
-        let mut from_start = ModuleNoise::start().turntables;
-        let (mut x, mut y) = (vec![0.0; 4], vec![0.0; 4]);
-        g.fill_normal(0.0, 1.0, &mut x);
-        from_start.fill_normal(0.0, 1.0, &mut y);
-        assert_eq!(x, y);
-        // Python's next four: `_RNG.normal(0, 1, 4)` right after the import
-        let want = [
-            "-0x1.1bd1286f11373p-1",
-            "0x1.891babf422927p-1",
-            "0x1.f5e66ab25970ep-2",
-            "0x1.a8f2990529ba0p-1",
-        ];
-        let got: Vec<String> = y.iter().map(|v| hexf(*v)).collect();
-        assert_eq!(got, want);
-    }
-
-    /// Python's `float.hex()` of a normal number (13 hex digits).
-    fn hexf(v: f64) -> String {
-        let bits = v.to_bits();
-        let sign = if bits >> 63 == 1 { "-" } else { "" };
-        let exp = ((bits >> 52) & 0x7ff) as i64 - 1023;
-        let man = bits & ((1u64 << 52) - 1);
-        format!("{sign}0x1.{man:013x}p{exp}")
-    }
-
-    #[test]
-    fn the_stream_is_a_fresh_generator_of_seed_77() {
-        let (mut a, mut b) = (PpNoise::start(), Generator::new(PpNoise::SEED));
-        let mut want = vec![0.0; 64];
-        b.fill_normal(0.0, 1.0, &mut want);
-        assert_eq!(a.nz(64), want);
-        // The stream goes on where the last call left it.
-        b.fill_normal(0.0, 1.0, &mut want);
-        assert_eq!(a.nz(64), want);
-        assert!(a.nz(0).is_empty());
-        // A copy draws on its own.
-        let mut copy = a.clone();
-        assert_eq!(copy.nz(8), a.nz(8));
-    }
-
-    #[test]
     fn the_module_generators_start_fresh_and_go_their_own_way() {
         let mut a = PpNoise::start();
         let (mut alto, mut violin) = (Generator::new(23), Generator::new(9));

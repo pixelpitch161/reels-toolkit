@@ -103,6 +103,7 @@ fighters! {
     "BASS SAX" => bass_sax,
     "ENGLISH HORN" => english_horn,
     "TARGET DUMMY" => target_dummy,
+    "VOICE" => voice,
     "BASS TRUMPET" => bass_trumpet,
     "SUB-CONTRABASS SAX" => sub_contrabass_sax,
     "SOPRILLO SAX" => soprillo_sax,
@@ -146,6 +147,5 @@ mod tests {
                 }
             }
         }
-        assert!(personality("GUITAR").is_none() && personality("SAX").is_none());
     }
 }

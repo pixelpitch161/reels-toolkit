@@ -689,7 +689,13 @@ mod tests {
     #[test]
     fn validate_refuses_exactly_the_themes_a_pair_is_not_offered() {
         let offered = themes_for("FLUTE", "TROMBONE");
-        assert_eq!(offered.len(), 60);
+        // the TROMBONE plays a boom, so the two themes without one are left out
+        let want: Vec<&str> = PORTED_THEMES
+            .iter()
+            .copied()
+            .filter(|t| !["dark_disco", "heist"].contains(t))
+            .collect();
+        assert_eq!(offered, want);
         for name in PORTED_THEMES {
             let mut ff = episode();
             ff.music.theme = name.to_string();

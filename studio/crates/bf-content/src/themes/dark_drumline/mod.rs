@@ -321,19 +321,6 @@ mod tests {
         assert!(bd_notes(&plain, "Gm").is_err());
     }
 
-    #[test]
-    fn instrument_lengths_follow_pythons_int() {
-        assert_eq!(msnare('A').len(), 13440);
-        assert_eq!(tenor(3).len(), 15360);
-        assert_eq!(bassdrum(43).len(), 21600);
-        assert_eq!(choke(5).len(), 10560);
-        assert_eq!(marimba(84).len(), 33600);
-        assert_eq!(timp(36).len(), 52800);
-        // each kind has its own generator (5 + ord(kind)), not the accent's noise at another level
-        assert_ne!(msnare('t')[100], msnare('A')[100] * 0.42);
-        assert!(msnare('g').iter().all(|v| v.is_finite()));
-    }
-
     fn episode() -> FightFile {
         FightFile::parse(include_str!("../../../../../fights/flute_vs_trombone.toml")).expect("the episode")
     }

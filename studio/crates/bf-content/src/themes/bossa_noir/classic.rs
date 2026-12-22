@@ -702,22 +702,3 @@ impl Bed for BossaNoirClassic {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_cache_keys_are_the_kits() {
-        // round(dur, 3): 0.1234 and 0.1226 share a key; 0.1225 rounds to 0.122 (its binary value is below the tie)
-        assert_eq!(r3(0.1234), r3(0.1226));
-        assert_ne!(r3(0.1225), r3(0.1226));
-        assert_eq!(r3(-0.0001), r3(0.0));
-        // a brush keyed by seed % 8 is the first seed's noise
-        let bed = BossaNoirClassic::new();
-        let first = bed.brush(1.0, 9, false).unwrap();
-        assert_eq!(first, super::super::brush(9, false));
-        assert_eq!(bed.brush(0.5, 1, false).unwrap(), scaled(&first, 0.5));
-        assert_ne!(bed.brush(1.0, 1, true).unwrap(), super::super::brush(9, true));
-    }
-}

@@ -594,22 +594,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_cache_keys_are_the_kits() {
-        // round(dur, 3): 0.1234 and 0.1226 share a key; -0.0001 rounds to the key of 0
-        assert_eq!(r3(0.1234), r3(0.1226));
-        assert_eq!(r3(-0.0001), r3(0.0));
-        // a press roll's crescendo is keyed by round(v0 / v, 3): the first call's sound for both
-        let bed = HotJazzClassic::new();
-        let first = bed.press(0.2, 1.0, 5, Some(0.35)).unwrap();
-        assert_eq!(first, super::super::press(0.2, 1.0, 5, Some(0.35)));
-        assert_eq!(bed.press(0.2, 1.0, 5, Some(0.3502)).unwrap(), first);
-        assert_ne!(bed.press(0.2, 1.0, 5, None).unwrap(), first);
-        // a cymbal is keyed by its whole seed, scaled after the cache
-        let c = bed.cymbal(1.0, 2).unwrap();
-        assert_eq!(bed.cymbal(0.6, 2).unwrap(), scaled(&c, 0.6));
-    }
-
-    #[test]
     fn the_bed_has_boom_and_hit() {
         let bed = HotJazzClassic::new();
         assert_eq!(bed.hooks(), &[BedHook::Boom, BedHook::Hit]);

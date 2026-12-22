@@ -270,33 +270,74 @@ impl History {
     /// fight (a row of the same fighters, sides and seed, and the same details where both know them, is this fight
     /// made again).
     pub fn is_rematch(&self, fighters: &[String; 2], seed: u64, details: Option<&FightDetails>) -> bool {
+        self.is_rematch_with(fighters, seed, details, &|_| false)
+    }
+
+    /// [`History::is_rematch`], counting as well the fights not ticked yet that `waiting` says are videos made and
+    /// still to post (a batch's earlier fights), as [`History::tally_with`] does.
+    pub fn is_rematch_with(
+        &self,
+        fighters: &[String; 2],
+        seed: u64,
+        details: Option<&FightDetails>,
+        waiting: &dyn Fn(&FightRecord) -> bool,
+    ) -> bool {
         fn pair(f: &[String; 2]) -> [&str; 2] {
             let (a, b) = (f[0].as_str(), f[1].as_str());
             if a <= b { [a, b] } else { [b, a] }
         }
         let game = details.map_or(Game::Boxing, |d| d.game);
-        self.fights.iter().any(|row| {
-            row.uploaded
-                && pair(&row.fighters) == pair(fighters)
-                && row.game() == game
-                && !row.is_fight(fighters, seed, details)
-        })
+        self.counted(Some((fighters, seed, details)), waiting)
+            .any(|row| pair(&row.fighters) == pair(fighters) && row.game() == game)
     }
 
     /// A fighter's wins and losses over the fights ticked as uploaded whose winner is known: the intro card's
-    /// record. `this` (fighters, seed, details) is the fight being made, which does not count when it is already a
-    /// row (the same rule as `is_rematch`), so making a video again never changes its own card.
+    /// record. It is the fighter's, not a game's: its boxing fights and its Bar Fights count together. `this`
+    /// (fighters, seed, details) is the fight being made, which does not count when it is already a row (the same rule
+    /// as `is_rematch`), so making a video again never changes its own card.
     pub fn tally(&self, fighter: &str, this: Option<(&[String; 2], u64, Option<&FightDetails>)>) -> [u32; 2] {
-        let same =
-            |row: &FightRecord| this.is_some_and(|(fighters, seed, details)| row.is_fight(fighters, seed, details));
+        self.tally_with(fighter, this, &|_| false)
+    }
+
+    /// [`History::tally`], counting as well the fights not ticked yet that `waiting` says are videos made and still
+    /// to post: a batch's earlier fights, so a fighter's later videos in the batch carry their results (the owner,
+    /// Dec 18, 2026: the records were wrong within a batch until each video was ticked uploaded). Of those, only the
+    /// ones made before this fight's own row (when it has one) count, so making a video again never changes its
+    /// own card.
+    pub fn tally_with(
+        &self,
+        fighter: &str,
+        this: Option<(&[String; 2], u64, Option<&FightDetails>)>,
+        waiting: &dyn Fn(&FightRecord) -> bool,
+    ) -> [u32; 2] {
         let mut record = [0, 0];
-        for row in self.fights.iter().filter(|row| row.uploaded && !same(row)) {
+        for row in self.counted(this, waiting) {
             let Some(winner) = row.winner.as_deref() else { continue };
             if row.fighters.iter().any(|f| f == fighter) {
                 record[usize::from(winner != fighter)] += 1;
             }
         }
         record
+    }
+
+    /// The rows a card counts for the fight `this`: the ones ticked as uploaded, and the ones `waiting` says are
+    /// still to post that were made before `this` was first made (all of them when it is no row yet); never `this`
+    /// itself.
+    fn counted<'a>(
+        &'a self,
+        this: Option<(&'a [String; 2], u64, Option<&'a FightDetails>)>,
+        waiting: &'a dyn Fn(&FightRecord) -> bool,
+    ) -> impl Iterator<Item = &'a FightRecord> + 'a {
+        let same = move |row: &FightRecord| {
+            this.is_some_and(|(fighters, seed, details)| row.is_fight(fighters, seed, details))
+        };
+        // rows are kept in the order they were first made, so "before this" is "earlier in the list"
+        let at = self.fights.iter().position(&same).unwrap_or(self.fights.len());
+        self.fights
+            .iter()
+            .enumerate()
+            .filter(move |&(i, row)| !same(row) && (row.uploaded || (i < at && waiting(row))))
+            .map(|(_, row)| row)
     }
 
     /// Whether the pairing `fighters` (either sides) has any fight in `game` ticked as uploaded: the preview card's
@@ -648,6 +689,71 @@ mod tests {
             "this same fight is not on its own card"
         );
         assert_eq!(h.tally("FLUTE", Some((&this, 99, None))), [2, 1]);
+    }
+
+    /// A batch: the videos made and still to post count on the cards of the fights made after them (the owner,
+    /// Dec 18, 2026), never on their own card nor on one made before them.
+    #[test]
+    fn a_tally_counts_the_videos_still_to_post_made_before_this_fight() {
+        let mut h = History::default();
+        let old = h.record(pair("FLUTE", "TUBA"), 1, Some("FLUTE".to_string()), 100);
+        h.set_uploaded(old, true);
+        let first = h.record(pair("FLUTE", "TROMBONE"), 7, Some("TROMBONE".to_string()), 200);
+        let second = h.record(pair("FLUTE", "HARP"), 8, Some("FLUTE".to_string()), 300);
+        // a video made and deleted again (not to post) never counts
+        h.record(pair("FLUTE", "OBOE"), 9, Some("OBOE".to_string()), 250);
+        let to_post = |row: &FightRecord| row.id == first || row.id == second;
+        assert_eq!(h.tally("FLUTE", None), [1, 0], "uploaded only");
+        assert_eq!(
+            h.tally_with("FLUTE", None, &to_post),
+            [2, 1],
+            "a new fight counts the batch"
+        );
+        let harp = pair("FLUTE", "HARP");
+        assert_eq!(
+            h.tally_with("FLUTE", Some((&harp, 8, None)), &to_post),
+            [1, 1],
+            "the second video counts the first, not itself"
+        );
+        let trombone = pair("FLUTE", "TROMBONE");
+        assert_eq!(
+            h.tally_with("FLUTE", Some((&trombone, 7, None)), &to_post),
+            [1, 0],
+            "the first made again does not count the second"
+        );
+        // REMATCH the same way
+        assert!(!h.is_rematch(&pair("TROMBONE", "FLUTE"), 70, None));
+        assert!(h.is_rematch_with(&pair("TROMBONE", "FLUTE"), 70, None, &to_post));
+        assert!(
+            !h.is_rematch_with(&trombone, 7, None, &to_post),
+            "not a rematch of itself"
+        );
+    }
+
+    /// A record is the fighter's, over both games: a batch's earlier videos count whichever game they are, as the
+    /// uploaded ones do. REMATCH still needs a video of the same game.
+    #[test]
+    fn a_batch_of_both_games_is_one_record() {
+        let in_game = |game: Game| FightDetails {
+            game,
+            ..details(120.0, "big_top", [1.0, 1.0]).unwrap()
+        };
+        let (boxing, bar) = (in_game(Game::Boxing), in_game(Game::BarFight));
+        let names = pair("FLUTE", "TROMBONE");
+        let mut h = History::default();
+        h.record_with(names.clone(), 7, Some(boxing.clone()), Some("FLUTE".to_string()), 100);
+        h.record_with(names.clone(), 7, Some(bar.clone()), Some("TROMBONE".to_string()), 200);
+        let to_post = |_: &FightRecord| true;
+        assert_eq!(h.tally_with("FLUTE", None, &to_post), [1, 1]);
+        // the Bar Fight of the boxing fight's seed is another fight: it counts that one, never itself
+        assert_eq!(h.tally_with("FLUTE", Some((&names, 7, Some(&bar))), &to_post), [1, 0]);
+        assert_eq!(
+            h.tally_with("FLUTE", Some((&names, 7, Some(&boxing))), &to_post),
+            [0, 0]
+        );
+        // a boxing video of the pair makes no Bar Fight a rematch; an earlier Bar Fight does
+        assert!(!h.is_rematch_with(&names, 7, Some(&bar), &to_post));
+        assert!(h.is_rematch_with(&names, 9, Some(&bar), &to_post));
     }
 
     #[test]

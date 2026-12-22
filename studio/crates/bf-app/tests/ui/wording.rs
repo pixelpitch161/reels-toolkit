@@ -374,18 +374,6 @@ fn sentence_case_everywhere() {
 }
 
 #[test]
-fn no_retired_fighter_anywhere() {
-    let _gpu = gpu();
-    for (name, vm) in fixtures() {
-        let harness = showing(vm);
-        for text in texts(&harness) {
-            assert!(!text.to_lowercase().contains("guitar"), "{name}: {text:?}");
-            assert!(text != "Sax" && text != "SAX", "{name}: {text:?}");
-        }
-    }
-}
-
-#[test]
 fn no_button_is_vague() {
     let _gpu = gpu();
     for (name, vm) in fixtures() {

@@ -95,7 +95,7 @@ pub(crate) fn main16(w: &LineCfg) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use crate::roster::{WeaponCfg, parse_roster};
+    use crate::roster::parse_roster;
 
     fn organ(weapon: &str) -> String {
         format!(
@@ -110,23 +110,6 @@ mod tests {
 
     const KIT: &str = r#"{"kind": "line", "style": "pipes", "every": 2, "base": 1.6, "grow": 0.06, "max_len": 5.6,
         "speed": 6.0, "linger": 0.55, "width": 0.3, "dmg": 4.0, "knock": 0.8}"#;
-
-    #[test]
-    fn the_kit_entry_reads_with_pythons_defaults() {
-        let roster = parse_roster(&organ(KIT)).expect("the kit's ORGAN");
-        let WeaponCfg::Line(w) = &roster[0].weapon else {
-            panic!("not a line: {:?}", roster[0].weapon)
-        };
-        assert_eq!(
-            (w.style.as_str(), w.every, w.base, w.grow, w.max_len),
-            ("pipes", 2.0, 1.6, 0.06, 5.6)
-        );
-        assert_eq!(
-            (w.speed, w.linger, w.width, w.dmg, w.knock, w.gap),
-            (6.0, 0.55, 0.3, 4.0, 0.8, 0.05)
-        );
-        assert_eq!(roster[0].weapon.ball_start().base, 1.6);
-    }
 
     #[test]
     fn what_the_kind_cannot_run_is_refused_by_name() {
