@@ -25,6 +25,7 @@ const ROW2_END: f64 = 5.9;
 const NOD: f64 = 7.25;
 const SLAM: f64 = 8.0;
 const END: f64 = 10.5;
+const LIES: f64 = 1.25;
 
 // ------------------------------------------------------------------ the picture's
 
@@ -45,6 +46,11 @@ const RAISED: f64 = 6.5;
 const OVER: f64 = 7.0;
 const HANG: f64 = 3.3;
 const FALL: f64 = 0.11;
+/// How big its hand is, as a share of the one its arm would have; the beats after the slam that it lifts off an enemy it
+/// lies on, and the seconds that one takes to spring back.
+const BIG: f64 = 1.18;
+const LIFTS: f64 = 0.55;
+const POP: f64 = 0.3;
 /// How far its head is thrown back, so that we look into its hood.
 pub const PROUD: f64 = -0.38;
 
@@ -56,6 +62,8 @@ pub struct Run {
     rock: Option<f64>,
     nod: Option<(f64, W2)>,
     slam: Option<(f64, W2, i64)>,
+    /// Whether the enemy lay under the hand after it.
+    squashed: bool,
     /// When the victory's giant takes over from this one, if the hand was the last hit.
     pub stay: Option<f64>,
 }
@@ -69,6 +77,7 @@ pub fn read(runs: &mut Vec<Run>, e: &Event) {
             rock: None,
             nod: None,
             slam: None,
+            squashed: false,
             stay: None,
         });
         return;
@@ -77,7 +86,10 @@ pub fn read(runs: &mut Vec<Run>, e: &Event) {
     match e.kind.as_str() {
         "gs_rock" => r.rock = Some(e.t),
         "gs_nod" => r.nod = Some((e.t, [e.f(3), e.f(4)])),
-        "gs_slam" => r.slam = Some((e.t, [e.f(3), e.f(4)], e.i(5))),
+        "gs_slam" => {
+            r.slam = Some((e.t, [e.f(3), e.f(4)], e.i(5)));
+            r.squashed = e.i(6) == 1;
+        }
         _ => {}
     }
 }
@@ -96,6 +108,10 @@ pub struct Giant {
     /// Its hand: where its palm is in the world, and how flat it is (0 hanging, 1 palm down).
     pub hand: V3,
     pub flat: f64,
+    /// Whether its hand lies on somebody: it is drawn over everything.
+    pub presses: bool,
+    /// How dark its cloak is, 0 to 1: there are words before it at the fight's end.
+    pub dusk: f64,
 }
 
 impl Giant {
@@ -121,14 +137,15 @@ impl Giant {
         let mut out = Block::new();
         let p = self.pose();
         // the cloak: a great gravestone with folds cut down it
+        let dusk = 0.75 * self.dusk;
         let folds = |seed: u64, w: f64, deep: f64| {
             Box::new(move |s: &Spot| {
                 let v = s.bright(seed);
                 if s.part == FLAT || s.part == CARVED {
                     let u = s.q[0] / w * 4.5 * PI + 0.5 * dmath::sin(1.7 * s.q[1]);
-                    return s.stone(v + deep * dmath::sin(u) - 0.05);
+                    return s.stone(v + deep * dmath::sin(u) - 0.05 - dusk * (v - 0.2));
                 }
-                s.stone(v)
+                s.stone(v - dusk * (v - 0.25))
             })
         };
         out.add(Solid::new(
@@ -266,9 +283,9 @@ impl Giant {
         let x = v3::unit(v3::add(side, v3::scale(fingers, -v3::dot(side, fingers))));
         let palm = Pose {
             o: hand,
-            x,
-            y: fingers,
-            z: v3::cross(x, fingers),
+            x: v3::scale(x, BIG),
+            y: v3::scale(fingers, BIG),
+            z: v3::scale(v3::cross(x, fingers), BIG),
         };
         for (faces, at, turn, seed) in hand_parts() {
             out.add(Solid::new(
@@ -425,7 +442,8 @@ impl Run {
             up += 0.25 * spring(part(at, at + 0.3, b));
         }
         // after the slam it holds, and goes; if that was the K.O. it stays for the victory
-        let lift = self.stay.map_or(SLAM + HELD, |to| self.beat_at(to) - HOME);
+        let held = if self.squashed { LIFTS } else { HELD };
+        let lift = self.stay.map_or(SLAM + held, |to| self.beat_at(to) - HOME);
         let leave = match self.stay {
             Some(_) => f64::MAX,
             None => (self.t0 + (SLAM + HELD + 0.55) * self.beat).min(t_end),
@@ -458,6 +476,8 @@ impl Run {
             look: look * woke,
             hand: [0.0; 3],
             flat: 0.0,
+            presses: self.slam.is_some_and(|s| s.2 == 2 && t >= s.0 - 0.02) && home < 0.4,
+            dusk: 0.0,
         };
         let rest = g.rest();
         // over the enemy until the nod, then over the place where it was going
@@ -522,7 +542,10 @@ impl Run {
         let grow = if down { 1.0 } else { 1.25 - 0.25 * part(NOD, SLAM, b) };
         for j in 0..c.sxp.len() {
             let q = scene::to_world(c.sxp[j] - at[0], c.szp[j] - at[1], 0.0);
-            let (x, y) = ((q[0] * fx[0] + q[2] * fx[1]) / grow, (q[0] * fy[0] + q[2] * fy[1]) / grow);
+            let (x, y) = (
+                (q[0] * fx[0] + q[2] * fx[1]) / (BIG * grow),
+                (q[0] * fy[0] + q[2] * fy[1]) / (BIG * grow),
+            );
             if x.abs() > 2.4 || y.abs() > 2.9 {
                 continue;
             }
@@ -551,6 +574,19 @@ impl Run {
     /// The slam: when, where, how it hit; and the rock.
     pub fn slammed(&self) -> Option<(f64, W2, i64)> {
         self.slam
+    }
+
+    /// The enemy under the hand: how wide and how tall it is at `t`, flat as a coin until the hand is off it, and then up
+    /// again with a wobble.
+    pub fn squash(&self, t: f64) -> Option<(f64, f64)> {
+        let (t0, _, _) = self.slam.filter(|_| self.squashed)?;
+        let free = t0 + LIES * self.beat;
+        if t < t0 || t > free + POP {
+            return None;
+        }
+        let u = part(free, free + POP, t);
+        let k = 1.0 - ss(0.0, 0.5, u) - 0.22 * dmath::sin(PI * part(0.4, 1.0, u));
+        Some((1.0 + 0.45 * k, 1.0 - 0.72 * k))
     }
 
     /// Seconds from its start to the slam.

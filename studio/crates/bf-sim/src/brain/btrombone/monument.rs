@@ -2,7 +2,7 @@
 //! grave opens under the enemy, which turns to marble (it is held: the fight does not move it and nothing clashes with
 //! it), and is drawn to a spot with room to both sides ([`spot`]); on beat [`RISE`] stone drums shoot up under it and
 //! carry it up. Then the ball shoots through the bottom drum across the screen, from one side to the other and back
-//! ([`SHOT`]), and each time the tower drops a floor. It leans back for a beat, and on beat [`LAST`] goes through
+//! ([`SHOT`]), and each time the tower drops a floor. It leans back into the ropes, and on beat [`LAST`] goes through
 //! everything that is left. For a moment the enemy hangs there, over nothing; on beat [`DROP`] it finds the floor.
 //!
 //! The drums that are knocked out are bodies ([`Drum`]): they slide off at an angle, come back off the ropes, hurt the
@@ -29,17 +29,17 @@ use crate::geom::{self, V2};
 pub const NAME: &str = "MIND THE STEP.";
 /// Beats from the start to the drums' rise, the shots, the last one, and the enemy's landing, which ends it.
 pub const RISE: f64 = 1.0;
-pub const SHOTS: usize = 4;
-pub const SHOT: [f64; SHOTS] = [2.0, 3.0, 4.0, 4.5];
+pub const SHOTS: usize = 3;
+pub const SHOT: [f64; SHOTS] = [2.0, 3.0, 4.0];
 pub const LAST: f64 = 6.0;
 pub const DROP: f64 = 7.0;
 /// Beats before and after its beat that a shot leaves one side and reaches the other.
 pub const RUN: f64 = 0.25;
 /// The drums: a tower's, the first time and later; a drum's radius.
 const DRUMS: [usize; 2] = [5, 6];
-pub const DRUM_R: f64 = 0.72;
+pub const DRUM_R: f64 = 0.95;
 /// How far to each side of the tower the ball stands, at least and at most.
-const SIDE: (f64, f64) = (1.75, 2.6);
+const SIDE: (f64, f64) = (1.95, 2.6);
 /// Room it keeps the tower from the ring's near and far corners, along the camera's way.
 const DEEP: (f64, f64) = (-0.9, 1.2);
 /// A loose drum: its speed when it is shot out, how it slows, what a rope gives back, beats it lives, and how many may
@@ -50,10 +50,10 @@ const ROPE: f64 = 0.72;
 pub const DRUM_LIFE: f64 = 5.0;
 pub const LOOSE: usize = 3;
 /// How far to the side of the shot's own way each drum leaves, down the screen above zero (radians): a fan.
-const SKEW: [f64; SHOTS] = [0.6, -0.6, 0.2, -0.95];
+const SKEW: [f64; SHOTS] = [0.6, -0.6, 0.2];
 /// Damage: a floor's drop, the last shot, a drum's touch; what a drum does to its own fighter; the knocks.
 const DMG_FLOOR: f64 = 1.8;
-const DMG_LAST: f64 = 16.7;
+const DMG_LAST: f64 = 18.5;
 const DMG_DRUM: f64 = 2.2;
 const DMG_OWN: f64 = 1.0;
 const KNOCK_LAST: f64 = 1.2;

@@ -763,13 +763,14 @@ pub fn bass_recorder(base: &mut RgbF) {
     });
 }
 
-/// BASS TROMBONE: a graveyard under the moon, rows of gravestones, all of them standing.
+/// BASS TROMBONE: a graveyard, rows of gravestones, all of them standing, and the Stone Guest over them.
 pub fn bass_trombone(base: &mut RgbF) {
     bass_trombone_falling(base, 0, 24);
 }
 
 /// BASS TROMBONE on the bold card: picture `i` of `n` of its graveyard. The stones of every row go over like
-/// dominoes, one after another across the panel, and get up again the same way, so the pictures loop.
+/// dominoes, one after another across the panel, and get up again the same way, so the pictures loop; the Stone Guest opens
+/// its eyes once a round.
 pub fn bass_trombone_falling(base: &mut RgbF, i: usize, n: usize) {
     const PITCH: f64 = 45.0;
     const ROW: f64 = 80.0;
@@ -791,7 +792,36 @@ pub fn bass_trombone_falling(base: &mut RgbF, i: usize, n: usize) {
         };
         OVER * k
     };
+    // who stands over them: a pointed hood with nothing in it but the dark, and two eyes that open once a round
+    let lit = |a: f64, b: f64| {
+        let v = ((turn - a) / (b - a)).clamp(0.0, 1.0);
+        v * v * (3.0 - 2.0 * v)
+    };
+    let open = lit(0.3, 0.4) * (1.0 - lit(0.86, 0.94));
+    let hood = |x: f64, y: f64, half: f64, tall: f64| {
+        // how far inside a pointed arch with its foot at 0, `y` up, a point is
+        let u = ((y / tall - 0.3) / 0.7).clamp(0.0, 1.0);
+        let w = half * dmath::cos(0.5 * std::f64::consts::PI * u * u * (1.5 - 0.5 * u));
+        (w - x.abs()).min(0.6 * (tall - y))
+    };
     shade(base, |x, y, s| {
+        let (mx, my) = if s > 0.0 { (300.0, 92.0) } else { (62.0, 640.0) };
+        let (hx, hy) = (x - mx, my - y);
+        let d = hood(hx, hy, 45.0, 88.0);
+        if d >= 0.0 && hy >= 0.0 {
+            let face = hood(hx, hy - 6.0, 30.0, 62.0);
+            if face >= 0.0 && hy >= 6.0 {
+                let slit = |side: f64| {
+                    let (ex, ey) = (side * hx - 11.5, hy - 31.0 - 0.42 * (side * hx - 11.5));
+                    let u = ex / 8.5;
+                    u.abs() < 1.0 && ey.abs() < 4.2 * open * (1.0 - u * u).sqrt()
+                };
+                return if slit(1.0) || slit(-1.0) { (1.0, 0.75) } else { (0.16, 0.0) };
+            }
+            let line = d < 2.4 || (face > -2.0 && hy >= 4.0);
+            let folds = 0.05 * dmath::sin(0.32 * hx + 0.03 * hy);
+            return if line { (0.3, 0.0) } else { (0.9, 0.17 + folds + if hx < 0.0 { 0.06 } else { 0.0 }) };
+        }
         let row = (y / ROW).floor();
         let shift = if row as i64 % 2 == 0 { 0.0 } else { PITCH / 2.0 };
         let ground = (row + 1.0) * ROW - 14.0;
@@ -836,15 +866,7 @@ pub fn bass_trombone_falling(base: &mut RgbF, i: usize, n: usize) {
         } else if up > -2.0 {
             return (0.7, 0.0);
         }
-        // the moon, over the panel's outer end
-        let (mx, my) = if s > 0.0 { (292.0, 46.0) } else { (66.0, 604.0) };
-        let m = dmath::hypot(x - mx, y - my);
-        if m < 30.0 {
-            let spot = [(-9.0, -6.0, 6.0), (8.0, 4.0, 8.0), (-4.0, 13.0, 4.0)];
-            let dark = spot.iter().any(|&(a, b, r)| dmath::hypot(x - mx - a, y - my - b) < r);
-            return if dark { (1.0, 0.2) } else { (1.0, 0.3) };
-        }
-        (if up < -2.0 { 0.9 } else { 0.96 }, 0.07 * (1.0 - (m - 30.0) / 60.0).max(0.0))
+        (if up < -2.0 { 0.9 } else { 0.96 }, 0.0)
     });
 }
 

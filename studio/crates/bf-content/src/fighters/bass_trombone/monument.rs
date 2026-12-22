@@ -21,7 +21,7 @@ use super::wreath::rubble;
 const RISE: f64 = 1.0;
 const LAST: f64 = 6.0;
 const DROP: f64 = 7.0;
-const DRUM_R: f64 = 0.72;
+const DRUM_R: f64 = 0.95;
 const FRICTION: f64 = 1.3;
 
 // ------------------------------------------------------------------ the picture's
@@ -240,7 +240,7 @@ impl Run {
         let k = part(self.t0, self.t0 + 0.1, t) * (1.0 - part(end, end + 0.35, t));
         let at = self.at(t);
         let open = ss(0.0, 0.7 * self.beat, t - self.t0);
-        let r = 1.02 * (0.4 + 0.6 * open);
+        let r = (DRUM_R + 0.3) * (0.4 + 0.6 * open);
         let side = |q: W2| {
             // the distance to an eight-sided edge
             let a = dmath::atan2(q[1], q[0]);
@@ -250,7 +250,7 @@ impl Run {
         };
         for j in 0..c.sxp.len() {
             let q = [c.sxp[j] - at[0], c.szp[j] - at[1]];
-            if q[0].abs() > 1.6 || q[1].abs() > 1.6 {
+            if q[0].abs() > 1.9 || q[1].abs() > 1.9 {
                 continue;
             }
             let d = side(q);

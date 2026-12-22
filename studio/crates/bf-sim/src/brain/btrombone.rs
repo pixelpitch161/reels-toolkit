@@ -55,9 +55,11 @@ pub const U: V2 = [S2, -S2];
 pub const D: V2 = [S2, S2];
 
 /// Beats from a row's start to the grave's lock, to the tap, and to the big stone's fall.
-pub const LOCK: f64 = 1.5;
-pub const TAP: f64 = 2.0;
+pub const LOCK: f64 = 1.125;
+pub const TAP: f64 = 1.5;
 pub const HIT: f64 = 3.0;
+/// Seconds into the fight that the first grave waits.
+const SIGN: f64 = 0.7;
 /// How fast the loose grave slides after the enemy, a second; how near the enemy it may not start, how far from it it
 /// starts instead, and how fast it slides then.
 pub const CHASE_V: f64 = 4.0;
@@ -65,7 +67,7 @@ const HUNT_NEAR: f64 = 2.5;
 const HUNT_FAR: f64 = 3.0;
 const HUNT_V: f64 = 5.0;
 /// How much of the time from the lock to the hit the grave runs ahead of the enemy.
-const LEAD: f64 = 0.6;
+const LEAD: f64 = 0.5;
 /// The grave is this much longer than the big stone's foot is from its middle.
 pub const GAP: f64 = 0.1;
 /// How near the enemy sets off the slab at the door, how far from the ball it stands, the beats it stands, and the beats
@@ -79,7 +81,7 @@ const DOOR_W: f64 = 1.5;
 const DOOR_H: f64 = 1.45;
 /// How far the big stone may twist toward the enemy as it falls (radians), and how much of a ball's radius counts as
 /// under it, to its sides and past its top.
-const TWIST: f64 = 0.5;
+const TWIST: f64 = 0.8;
 const BODY: f64 = 0.55;
 /// What a wider grave adds, after this many misses in a row.
 const WIDER: f64 = 0.5;
@@ -108,8 +110,8 @@ const DMG_DOOR: f64 = 1.8;
 /// The row's size after `hits` landed: which size, the big stone's width and height, how many stones.
 pub fn size(hits: usize) -> (usize, f64, f64, usize) {
     match hits {
-        0..=3 => (0, 1.6, 1.6, 5),
-        4..=8 => (1, 1.8, 1.9, 6),
+        0..=2 => (0, 1.6, 1.6, 5),
+        3..=6 => (1, 1.8, 1.9, 6),
         _ => (2, 2.1, 2.3, 7),
     }
 }
@@ -130,12 +132,18 @@ pub fn back(i: usize, n: usize, len: f64) -> f64 {
 }
 
 /// How far apart a row's stones stand on average, and the shares of that it makes do with where there is no room.
-const APART: f64 = 0.56;
+const APART: f64 = 0.62;
 const TIGHT: [f64; 3] = [1.0, 0.85, 0.7];
 /// The bends a row may have, big stone to pebble (radians).
-const BENDS: [f64; 9] = [0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 2.0, -2.0];
+const BENDS: [f64; 11] = [0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.0, -2.0];
 /// The ways it may fall that are weighed.
 const WAYS: usize = 24;
+/// What counts against a row: the way to its pebble, a radian of bend, the bend the last one had, and a big
+/// stone that falls across the screen.
+const HOP: f64 = 0.6;
+const BEND: f64 = 0.9;
+const SAME: f64 = 1.6;
+const ASIDE: f64 = 1.6;
 
 /// Where the stone `b` behind the big one stands, and the way it falls, in a row `len` long whose big stone falls `way`
 /// from `foot` and that bends `turn` radians on its way back to the pebble.
@@ -153,10 +161,14 @@ pub fn place(foot: V2, way: V2, turn: f64, len: f64, b: f64) -> (V2, V2) {
     (geom::sub(foot, q), turned(way, a))
 }
 
+/// The share of the time from the tap to the big one's fall that the smaller stones have; the rest of it the big one
+/// takes, to think about it and to fall.
+pub const CHAIN: f64 = 0.62;
+
 /// When stone `i` of a row of `n` meets the next one, as a share of the time from the tap to the big one's fall: they
-/// speed up, a long row less than a short one.
+/// speed up a little on the way.
 pub fn meets(i: usize, n: usize) -> f64 {
-    1.0 - dmath::pow(1.0 - (i + 1) as f64 / (n + 1) as f64, 1.0 + 0.6 / n as f64)
+    CHAIN * dmath::pow((i + 1) as f64 / (n - 1).max(1) as f64, 0.9)
 }
 
 /// How wide stone `i` of a row of `n` is (the last is the big one, `w` wide).
@@ -216,6 +228,8 @@ pub struct State {
     /// Where the last grave lay (the next one starts there), and the side of the enemy its row came from.
     last: Option<V2>,
     came: Option<V2>,
+    /// How far the last row bent.
+    bent: Option<f64>,
     /// When a slab last shot up at the door.
     door: Option<f64>,
     /// Rows landed, and missed in a row.
@@ -301,6 +315,12 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     true
 }
 
+/// Whether fighter `k` has the other one where it can start no special of its own now: before the hand of its LAST LAUGH!
+/// and under it.
+pub fn holds(f: &Fight, k: usize) -> bool {
+    on(f, k) && laugh::holds(f, k)
+}
+
 /// Whether its special `ab` cannot start now: another is under way, a tapped row still falls, it is not a bar line (after
 /// a bar of waiting any beat will do), something has hold of it, or, for the monument, of the enemy.
 pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
@@ -320,7 +340,9 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
     !on_bar
         || rows
         || busy(f, k)
-        || s.wreath.as_ref().is_some_and(|w| w.closing(t))
+        || s.wreath
+            .as_ref()
+            .is_some_and(|w| w.closing(t, matches!(ab.kind, AbilityKind::Monument)))
         || held(f, k)
         || (matches!(ab.kind, AbilityKind::Monument) && !free(f, 1 - k))
 }
@@ -358,9 +380,16 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
     if kb.rem_euclid(2) != 0 || f.brain.btrombone[k].row.is_some() || busy(f, k) || held(f, k) {
         return;
     }
-    // a special that has been waiting for this bar line takes its place
-    let special = kb.rem_euclid(4) == 0 && f.brain.btrombone[k].wait.is_some();
-    if f.winner.is_some() || special {
+    // a special that has been waiting for this bar line takes its place; in the middle of a bar, one that will be ready
+    // by the next bar line does
+    let soon = t + 2.0 * f.rules.beat;
+    let special = if kb.rem_euclid(4) == 0 {
+        f.brain.btrombone[k].wait.is_some()
+    } else {
+        f.balls[k].ready.iter().flatten().any(|r| soon >= r - 1e-6)
+    };
+    // (nor before the FIGHT! sign over the middle of the ring is gone)
+    if f.winner.is_some() || special || t < f.rules.t_fight + SIGN {
         return;
     }
     start(f, k);
@@ -459,11 +488,12 @@ fn turned(v: V2, a: f64) -> V2 {
 
 /// How the row `row` lies onto its grave: the way its big stone falls, how far it bends, how long it is. The whole of it
 /// is inside the ropes and none of it stands on the enemy; of all such rows it is the one whose near end is nearest the
-/// ball at `me`, a gentle one rather than a sharp one, from another side than the last.
+/// ball at `me`, a gentle one rather than a sharp one, up or down the screen rather than across it, from another side and with
+/// another bend than the last.
 fn lay(f: &Fight, k: usize, row: &Row, me: V2) -> (V2, f64, f64) {
     let foe = f.balls[1 - k].p;
     let lim = f.rules.a - radius(f, k);
-    let came = f.brain.btrombone[k].came;
+    let (came, bent) = (f.brain.btrombone[k].came, f.brain.btrombone[k].bent);
     let inside = |q: V2, lim: f64| q[0].abs() <= lim && q[1].abs() <= lim;
     let dist = |p: V2, q: V2| geom::norm(geom::sub(p, q));
     for tight in TIGHT {
@@ -473,6 +503,8 @@ fn lay(f: &Fight, k: usize, row: &Row, me: V2) -> (V2, f64, f64) {
             let way = turned(U, dmath::TAU * i as f64 / WAYS as f64);
             let foot = geom::sub(row.plot, geom::scale(way, 0.5 * row.h + GAP));
             let again = if came.is_some_and(|c| geom::dot(c, way) < -0.5) { 0.5 } else { 0.0 };
+            // (across the screen we would see its stones edge on)
+            let thin = ASIDE * (geom::dot(way, U).abs() - 0.5).max(0.0);
             for turn in BENDS {
                 let at = |b: f64| place(foot, way, turn, len, b);
                 let (pebble, dir) = at(len);
@@ -486,7 +518,8 @@ fn lay(f: &Fight, k: usize, row: &Row, me: V2) -> (V2, f64, f64) {
                 }
                 // (a stone that comes up under the enemy)
                 let under = stones[1..].iter().filter(|&&q| dist(q, foe) < 0.75).count() as f64;
-                let score = dist(post, me) + 0.35 * turn.abs() + again + 0.8 * under;
+                let same = if bent.is_some_and(|b| (b.abs() - turn.abs()).abs() < 0.5) { SAME } else { 0.0 };
+                let score = HOP * dist(post, me) + BEND * turn.abs() + again + same + thin + 0.8 * under;
                 if best.is_none_or(|(b, _, _)| score < b - 1e-9) {
                     best = Some((score, way, turn));
                 }
@@ -519,6 +552,7 @@ fn lock(f: &mut Fight, k: usize, row: &mut Row) {
     let s = &mut f.brain.btrombone[k];
     s.last = Some(row.plot);
     s.came = Some(geom::scale(row.way, -1.0));
+    s.bent = Some(row.turn);
     f.ev(
         "gs_lock",
         k as i64,
@@ -739,7 +773,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
 }
 
 /// How far from the enemy it likes to stand when the grave locks: out of its reach, with room for the row.
-const STAND: f64 = 2.8;
+const STAND: f64 = 3.0;
 
 /// How many spots round the enemy it weighs.
 const SPOTS: usize = 24;
@@ -771,8 +805,8 @@ pub fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
         let raw = geom::add(v.foe, geom::scale(u, d));
         let spot = [clamp(raw[0], -v.lim, v.lim), clamp(raw[1], -v.lim, v.lim)];
         let off = geom::norm(geom::sub(raw, spot));
-        // nearer the camera than the enemy: its stones would stand in front of it
-        let low = geom::dot(u, D).max(0.0);
+        // nearer the camera than the enemy its stones would stand in front of it, beside it they would be seen edge on
+        let low = geom::dot(u, D).max(0.0) + 0.6 * geom::dot(u, U).abs();
         // from the side the last row came from: the next one comes from another
         let again = if came.is_some_and(|c| geom::dot(c, u) > 0.5) { 1.0 } else { 0.0 };
         // in a corner there is no way out for it

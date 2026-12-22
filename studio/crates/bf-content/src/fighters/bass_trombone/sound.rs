@@ -3,7 +3,8 @@
 //!
 //! TOMBSTONES: the grave slides under the enemy with a soft grind of stone and locks with a dry CLACK, and the stones
 //! shoot up as quick clicks. The tap is one tiny muted note, the smallest joke it knows. Then one hard-tongued low note
-//! for every stone, each a semitone under the last, faster and faster ([`walk`]), into the TOCK of the big slab: the
+//! for every small stone, each a semitone under the last, faster and faster ([`walk`]), the last of them held while the
+//! big one makes up its mind; and the TOCK of the big slab: the
 //! chord's root, blared, on a boom with a crack and grit. A miss is the clonk of a lid and a flat, stuffed note.
 //!
 //! CONDOLENCES.: three of its trombones say Amen as the wreath flies; it lands with a CLONK and wobbles like a coin on
@@ -35,6 +36,8 @@ const H: &str = "BASS TROMBONE";
 
 /// The lowest root a falling row ends on: B flat 1, the horn's first pedal.
 const LOW: i32 = 34;
+/// The shortest note its horn can play, in seconds.
+const LEAST: f64 = 0.0505;
 /// The lowest root the rows of LAST LAUGH! walk down to, an octave over the slam's own.
 const ROW_LOW: i32 = 41;
 /// How low the band goes while the Stone Guest is up, and how fast (seconds).
@@ -45,16 +48,16 @@ const HOLD: f64 = 0.1;
 const HOLD_SECS: f64 = 0.05;
 
 /// The engine's own beats (`bf_sim::brain::btrombone`), where a sound has to begin before its event or without one:
-/// CONDOLENCES.' lock, landing and bumps (after the landing),
+/// CONDOLENCES.' lock, landing and last bump (after the landing, by the telling),
 mod wreath {
     pub const LOCK: f64 = 1.5;
     pub const LAND: f64 = 2.0;
-    pub const BUMP_AT: [f64; 6] = [0.5, 1.0, 1.4, 1.75, 2.05, 2.3];
+    pub const LAST: [f64; 3] = [2.3, 1.45, 2.3];
 }
 /// MIND THE STEP.'s rise, its shots, the last one, the enemy's landing, and how long before its beat a shot sets off,
 mod monument {
     pub const RISE: f64 = 1.0;
-    pub const SHOTS: usize = 4;
+    pub const SHOTS: usize = 3;
     pub const LAST: f64 = 6.0;
     pub const DROP: f64 = 7.0;
     pub const RUN: f64 = 0.25;
@@ -85,18 +88,27 @@ pub fn row_note(i: usize, root: i32) -> i32 {
     root + (ROW - 1 - i.min(ROW - 1)) as i32
 }
 
-/// The walk of a falling row: for each of its `n` stones when it falls, how long its note is held, and the note, from
-/// `n` semitones over `goal` down to one; `goal` itself is the big slab's, on `t_hit`. The gaps shrink on the way, as
-/// falling dominoes speed up, and each note fills more of its gap than the last, as the stones grow.
+/// The share of the time from the tap to the hit that the smaller stones have (the engine's `CHAIN`).
+const CHAIN: f64 = 0.62;
+
+/// The walk of a falling row of `n` stones: when each but the big one meets the next, how long its note is held, and the
+/// note, from `n - 1` semitones over `goal` down to one; `goal` itself is the big slab's, on `t_hit`. The gaps shrink on
+/// the way, as falling dominoes speed up; and the last note, right over the goal, is held for as long as the big stone
+/// makes up its mind.
 pub fn walk(t_tap: f64, t_hit: f64, n: usize, goal: i32) -> Vec<(f64, f64, i32)> {
+    let last = n.saturating_sub(1);
     let at = |i: usize| {
-        let u = i as f64 / (n + 1) as f64;
-        t_hit - (t_hit - t_tap) * dmath::pow(1.0 - u, 1.0 + 0.6 / n as f64)
+        if i > last {
+            t_hit
+        } else {
+            t_tap + (t_hit - t_tap) * CHAIN * dmath::pow(i as f64 / last.max(1) as f64, 0.9)
+        }
     };
-    (1..=n)
+    (1..=last)
         .map(|i| {
-            let share = 0.6 + 0.4 * i as f64 / n as f64;
-            (at(i), (at(i + 1) - at(i)) * share, goal + (n + 1 - i) as i32)
+            let gap = at(i + 1) - at(i);
+            let secs = if i == last { 0.86 * gap } else { (0.9 * gap).max(LEAST.min(gap)) };
+            (at(i), secs, goal + (n - i) as i32)
         })
         .collect()
 }
@@ -378,8 +390,9 @@ struct Plan<'a> {
     pan: f64,
     /// The row that stands: how many stones, and when the big one lands.
     row: Option<(usize, f64)>,
-    /// Whether the wreath under way has clapped shut.
+    /// Whether the wreath under way has clapped shut, and which telling it is.
     clapped: bool,
+    telling: usize,
     /// When it last begged a drum's pardon.
     sorry: f64,
     /// When the monument and LAST LAUGH! under way began.
@@ -493,7 +506,7 @@ impl Plan<'_> {
                 let n = e.i(7).clamp(1, 8) as usize;
                 for j in 0..n {
                     let f = 1500.0 - 850.0 * j as f64 / n as f64;
-                    let at = t + (0.08 + 0.4 * j as f64 / n as f64) * beat;
+                    let at = t + 0.05 + 0.24 * j as f64 / n as f64;
                     self.stone("up", at, knock(f, 0.012, seed + 2 + j as u64), 0.12 + 0.03 * j as f64);
                 }
             }
@@ -512,8 +525,11 @@ impl Plan<'_> {
                 let walk = walk(tq, self.on(t_hit), n, goal);
                 for (j, (at, secs, m)) in walk.into_iter().enumerate() {
                     let u = (j + 1) as f64 / n as f64;
+                    // (the one before the end sags a little as the big stone tips)
+                    let sags = j + 2 == n;
                     let play = Play {
                         accent: 0.5,
+                        bend: if sags { slide(-0.6, 0.55 * secs, 0.4 * secs) } else { None },
                         ..tone(m, secs, 0.7 + 0.2 * u)
                     };
                     self.horn("walk", at, play, 0.2 + 0.06 * u);
@@ -570,6 +586,7 @@ impl Plan<'_> {
             // Amen: the chord with its third and fifth leaning a step up, then at rest, while the wreath flies
             "gs_wreath" => {
                 self.clapped = false;
+                self.telling = e.i(3).clamp(0, 2) as usize;
                 let tq = self.on(t);
                 let rest = self.triad(tq + beat, 41)?;
                 let steps = self.scale(tq + beat, 41)?;
@@ -609,7 +626,7 @@ impl Plan<'_> {
                 let low = self.root(tq, LOW)?;
                 if how == 1 {
                     // it wobbles to rest: until its last bump, and never past the K.O.
-                    let last = t + wreath::BUMP_AT[wreath::BUMP_AT.len() - 1] * beat;
+                    let last = t + wreath::LAST[self.telling] * beat;
                     let secs = last.min(self.t_ko) - t;
                     if secs > 0.1 {
                         self.stone("wobble", t, coin(secs, seed), 0.6);
@@ -635,6 +652,14 @@ impl Plan<'_> {
                     };
                     self.horn("shrug", tq + 0.5 * beat, shrug, 0.22);
                 }
+            }
+            // another one on top of it
+            "gs_second" => {
+                let mut clonk = knock(520.0, 0.06, seed);
+                clonk.resize(clonk.len().max(count(0.3)), 0.0);
+                add(&mut clonk, &knock(350.0, 0.05, seed + 1), 0.05, 0.8);
+                add(&mut clonk, &synth::thud(0.25, 150.0, 70.0, seed + 2), 0.0, 0.7);
+                self.stone("clonk", t, levelled(clonk), 0.42);
             }
             // a knock on every bump, each a little higher
             "gs_bump" => {
@@ -1103,6 +1128,7 @@ impl Sound for BassTromboneSound {
             pan: self.pan(),
             row: None,
             clapped: false,
+            telling: 0,
             sorry: f64::NEG_INFINITY,
             mon: 0.0,
             laugh: 0.0,
@@ -1270,14 +1296,14 @@ mod tests {
     fn a_row_walks_down_by_semitones_faster_and_faster_onto_the_chord() {
         let (h, g) = harmony();
         for bar in 2..12 {
-            for stones in [1, 5, 6, 7] {
+            for stones in [5, 6, 7] {
                 let t = (f64::from(bar) + 0.5) * g.bar;
-                let cues = plan(&row_of(t, 1.0, stones, 1));
+                let cues = plan(&row_of(t, 1.5, stones, 1));
                 let walk = notes(&cues, "walk");
-                assert_eq!(walk.len(), stones as usize, "one note a stone");
+                assert_eq!(walk.len(), stones as usize - 1, "one note a small stone");
                 let tock = notes(&cues, "tock");
                 assert_eq!(tock.len(), 1);
-                assert!((tock[0].0 - (t + g.beat)).abs() < 1e-9, "on the hit");
+                assert!((tock[0].0 - (t + 1.5 * g.beat)).abs() < 1e-9, "on the hit");
                 let chord = h.chord_at(tock[0].0);
                 assert!(
                     h.chord_pcs(chord).unwrap().contains(&tock[0].1.rem_euclid(12)),
@@ -1288,7 +1314,9 @@ mod tests {
                 assert!(line.windows(2).all(|w| w[1].1 == w[0].1 - 1), "{line:?}");
                 assert!(line[0].0 > t && line.windows(2).all(|w| w[1].0 > w[0].0));
                 let gaps: Vec<f64> = line.windows(2).map(|w| w[1].0 - w[0].0).collect();
-                assert!(gaps.windows(2).all(|w| w[1] < w[0]), "it speeds up: {gaps:?}");
+                let (wait, run) = gaps.split_last().unwrap();
+                assert!(run.windows(2).all(|w| w[1] < w[0]), "it speeds up: {gaps:?}");
+                assert!(run.iter().all(|r| wait > r), "and the big one thinks about it: {gaps:?}");
                 // one player: no note runs into the next
                 assert!(line.windows(2).all(|w| w[0].0 + w[0].2 <= w[1].0 + 1e-3));
                 // and the tap before it is a soft, muted one
@@ -1411,7 +1439,7 @@ mod tests {
             event(t + 1.5 * b, "gs_ring", &[f(0.0), f(0.0), n(0)]),
             event(t + 2.0 * b, "gs_clonk", &[f(0.0), f(0.0), n(1)]),
         ];
-        for (i, at) in wreath::BUMP_AT.iter().enumerate() {
+        for (i, at) in [0.5, 1.0, 1.4, 1.75, 2.05, 2.3].iter().enumerate() {
             events.push(event(t + (2.0 + at) * b, "gs_bump", &[n(i as i64), f(0.0), f(0.0)]));
         }
         events.push(event(t + 5.0 * b, "gs_clap", &[f(0.0), f(0.0), n(1)]));
@@ -1446,7 +1474,7 @@ mod tests {
             "gs_mon",
             &[n(0), n(5), f(t), f(b), f(0.0), f(0.0), f(0.0), f(0.0), f(1.0)],
         )];
-        for (i, beat) in (0..4u32).zip([2.0, 3.0, 4.0, 4.5]) {
+        for (i, beat) in (0..3u32).zip([2.0, 3.0, 4.0]) {
             let at = t + beat * b;
             let dir = if i % 2 == 0 { -1.0 } else { 1.0 };
             events.push(event(
@@ -1458,7 +1486,7 @@ mod tests {
         events.push(event(
             t + 6.0 * b,
             "gs_last",
-            &[f(0.0), f(0.0), f(1.0), f(0.0), n(1)],
+            &[f(0.0), f(0.0), f(1.0), f(0.0), n(2)],
         ));
         events.push(event(
             t + 7.0 * b,

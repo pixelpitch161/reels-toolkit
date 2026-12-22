@@ -4,19 +4,21 @@
 //! fall against the giant, which rocks on beat [`ROCK`] (the ring shudders, a small hit) and holds. The enemy laughs. The
 //! ball glides across to the right corner and on beat [`ROW2`] taps the other row, twice as fast. That wakes the giant: its
 //! hand rises and hangs over the enemy, following it, while the ball keeps well away ([`clear`]). On beat [`NOD`] the giant
-//! nods, which fixes the spot, and on beat [`SLAM`], a bar line, its hand comes down there.
+//! nods, which fixes the spot, and the enemy, who has seen it by now ([`SEEN`]), freezes; on beat [`SLAM`], a bar line,
+//! the hand comes down there, and lies on it for a beat.
 //!
 //! The giant, the stones and the hand are the picture's; the engine keeps the times, moves the ball, shudders the ring
 //! and lands the hand. Until the slam the fighter is marble: a quarter of any damage, no knock at all. Whatever happens
 //! to the ball, the rows run on and the hand comes down.
 //!
 //! Events: `gs_laugh` (the start, the beat, how many stones already stand, where the ball stood x, y); `gs_row` (1 or 2);
-//! `gs_rock` (1 if it hurt); `gs_nod` (x, y); `gs_slam` (x, y, 2 under the hand 1 its edge 0 not reached); `gs_ldone`.
+//! `gs_rock` (1 if it hurt); `gs_nod` (x, y); `gs_slam` (x, y, 2 under the hand 1 its edge 0 not reached,
+//! 1 if the enemy stays under it for [`FLAT`] beats); `gs_ldone`.
 //! Hits: `rock`, `last_laugh`.
 
 use bf_core::event::Value;
 
-use super::{D, FRAIL, TUNE, U, clamp, fv, held, iv, reachable, unit};
+use super::{D, FRAIL, TUNE, U, clamp, free, fv, held, iv, reachable, unit};
 use crate::fight::Fight;
 use crate::geom::{self, V2};
 
@@ -34,8 +36,16 @@ pub const END: f64 = 10.5;
 pub const GLISS: (f64, f64) = (4.1, 4.9);
 /// Beats after its second tap that it minds where the enemy is, how near it lets it come, and how fast it goes (a second).
 const MIND: f64 = 0.3;
-const CLEAR: f64 = 2.4;
-const CLEAR_V: f64 = 6.0;
+const CLEAR: f64 = 2.9;
+const CLEAR_V: f64 = 7.0;
+/// How far down the screen from its palm the hand's fingers and their dust reach.
+const REACH: f64 = 3.6;
+/// The enemy looks up at the hand from this beat on, and slows down; when the giant nods it freezes. How fast it still is.
+const SEEN: f64 = 6.5;
+const SLOW: f64 = 0.4;
+const FROZEN: f64 = 0.08;
+/// Beats that the hand lies on an enemy that is right under it.
+pub const FLAT: f64 = 1.25;
 /// How far from the ropes' corner it stands at either end.
 const IN: f64 = 1.05;
 /// The hand: under it, at its edge, and the shudder's reach.
@@ -43,7 +53,7 @@ pub const HAND: f64 = 1.25;
 const EDGE: f64 = 2.4;
 /// Damage: the rock, under the hand, at its edge; the slam's knock.
 const DMG_ROCK: f64 = 3.0;
-const DMG_HAND: f64 = 30.0;
+const DMG_HAND: f64 = 34.0;
 const DMG_EDGE: f64 = 17.0;
 const KNOCK_HAND: f64 = 1.3;
 /// What a hit on the marble counts.
@@ -60,6 +70,8 @@ pub struct Laugh {
     told: usize,
     at: V2,
     done: bool,
+    /// The enemy is under the hand.
+    flat: bool,
 }
 
 /// What comes on its beat, in order.
@@ -79,6 +91,7 @@ pub(super) fn start(f: &mut Fight, k: usize) {
         told: 0,
         at: [0.0, 0.0],
         done: false,
+        flat: false,
     });
     f.ev(
         "gs_laugh",
@@ -109,6 +122,14 @@ fn ball(b: f64, me: V2, a: f64) -> V2 {
     }
 }
 
+/// Whether the enemy of fighter `k` can start nothing now: it stares at the hand, or lies under it.
+pub(super) fn holds(f: &Fight, k: usize) -> bool {
+    f.brain.btrombone[k].laugh.as_ref().is_some_and(|l| {
+        let b = (f.t + 1e-9 - l.t0) / l.beat;
+        (SEEN..SLAM).contains(&b) || l.flat
+    })
+}
+
 /// The corner to go to from `me`, away from the enemy at `foe`: the farthest from it that is not behind it.
 fn clear(me: V2, foe: V2, a: f64) -> V2 {
     let far = std::f64::consts::SQRT_2 * a - IN;
@@ -119,7 +140,10 @@ fn clear(me: V2, foe: V2, a: f64) -> V2 {
         let go = geom::sub(q, me);
         let u = clamp(geom::dot(geom::sub(foe, me), go) / geom::dot(go, go).max(1e-9), 0.0, 1.0);
         let pass = geom::norm(geom::sub(geom::add(me, geom::scale(go, u)), foe));
-        let score = geom::norm(geom::sub(q, foe)) + 3.0 * pass.min(1.2);
+        // (its fingers reach down the screen)
+        let far = geom::norm(geom::sub(q, foe));
+        let under = if way == D && far < REACH { 2.0 } else { 0.0 };
+        let score = far + 6.0 * pass.min(1.6) - under;
         if score > most {
             (best, most) = (q, score);
         }
@@ -168,6 +192,21 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
             me.p = [clamp(p[0], -lim, lim), clamp(p[1], -lim, lim)];
         }
     }
+    if (SEEN..SLAM).contains(&b) && free(f, o) {
+        let slow = if b < NOD { SLOW } else { FROZEN };
+        let foe = &mut f.balls[o];
+        if foe.slow <= 0.05 || foe.slow_mult > slow {
+            foe.slow = 0.05;
+            foe.slow_mult = slow;
+        }
+        foe.boost = foe.boost.min(0.2);
+        if b >= NOD {
+            foe.stun = foe.stun.max(0.05);
+        }
+    }
+    if l.flat {
+        flat(f, k, &mut l, b);
+    }
     while l.told < PLAN.len() && b >= PLAN[l.told] {
         let i = l.told;
         l.told += 1;
@@ -180,11 +219,13 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
             }
             3 => {
                 let lim = a - 0.4;
-                let aim = geom::add(foe, geom::scale(f.balls[o].v, 0.25 * (SLAM - NOD) * l.beat));
+                // (an enemy that freezes is where it is; one that something else drives may get away)
+                let ahead = if free(f, o) { 0.0 } else { 0.25 * (SLAM - NOD) * l.beat };
+                let aim = geom::add(foe, geom::scale(f.balls[o].v, ahead));
                 l.at = [clamp(aim[0], -lim, lim), clamp(aim[1], -lim, lim)];
                 f.ev("gs_nod", k as i64, vec![fv(l.at[0]), fv(l.at[1])]);
             }
-            _ => slam(f, k, &l),
+            _ => l.flat = slam(f, k, &l),
         }
         if f.winner.is_some() {
             return;
@@ -203,8 +244,26 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
     f.brain.btrombone[k].laugh = Some(l);
 }
 
-/// The hand comes down.
-fn slam(f: &mut Fight, k: usize, l: &Laugh) {
+/// The enemy under the hand lies still until it lifts, and then gets away from it.
+fn flat(f: &mut Fight, k: usize, l: &mut Laugh, b: f64) {
+    let o = 1 - k;
+    if !free(f, o) {
+        l.flat = false;
+        return;
+    }
+    if b < SLAM + FLAT {
+        let foe = &mut f.balls[o];
+        foe.p = l.at;
+        foe.boost = 0.0;
+        foe.stun = foe.stun.max(0.05);
+        return;
+    }
+    l.flat = false;
+    f.knock(o, D, KNOCK_HAND);
+}
+
+/// The hand comes down; says whether the enemy stays under it.
+fn slam(f: &mut Fight, k: usize, l: &Laugh) -> bool {
     let o = 1 - k;
     let foe = f.balls[o].p;
     let q = geom::sub(foe, l.at);
@@ -216,13 +275,19 @@ fn slam(f: &mut Fight, k: usize, l: &Laugh) {
     } else {
         1
     };
+    let stays = how == 2 && free(f, o);
     if how > 0 {
         let dmg = if how == 2 { DMG_HAND } else { DMG_EDGE };
-        if f.damage(k, o, dmg * TUNE, "last_laugh", foe, 0) {
+        if f.damage(k, o, dmg * TUNE, "last_laugh", foe, 0) && !stays {
             // out from under the palm, away from the giant
             let away = if d > 0.15 { unit(q) } else { D };
             f.knock(o, away, KNOCK_HAND);
         }
     }
-    f.ev("gs_slam", k as i64, vec![fv(l.at[0]), fv(l.at[1]), iv(how)]);
+    f.ev(
+        "gs_slam",
+        k as i64,
+        vec![fv(l.at[0]), fv(l.at[1]), iv(how), iv(i64::from(stays))],
+    );
+    stays
 }

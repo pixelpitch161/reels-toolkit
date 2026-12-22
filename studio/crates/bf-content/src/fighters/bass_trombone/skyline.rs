@@ -9,6 +9,7 @@ use bf_core::dmath::{self, PI};
 use bf_core::event::Event;
 use bf_picture::camera::V3;
 
+use super::row::DOME;
 use super::sound::{ROW, SILENT, row_beat};
 use super::stone::{Block, CARVED, FLAT, Pose, Solid, Spot, W2, grave, part, plate, spring};
 
@@ -18,10 +19,10 @@ const FIRST: f64 = 2.45;
 const STEP: f64 = 0.8;
 /// Their thickness and width, and how tall the first and the last one are.
 const TH: f64 = 0.2;
-const WIDE: f64 = 0.78;
+const WIDE: f64 = 0.7;
 const TALL: (f64, f64) = (1.05, 1.75);
 /// How far they are turned out of their line, toward us (radians).
-const TURN: f64 = 0.35;
+const TURN: f64 = 0.62;
 /// Seconds one takes to come up, and to sink.
 const SHOOT: f64 = 0.16;
 const SINK: f64 = 0.45;
@@ -115,7 +116,7 @@ impl Skyline {
                 let y = -(1.0 - rise) * (h + 0.1) - gone * gone * (h + 0.3);
                 let seed = 300 + (side * ROW + i) as u64;
                 out.add(Solid::new(
-                    plate(&grave(WIDE, h, 1.05), TH, 0.045),
+                    plate(&grave(WIDE, h, DOME), TH, 0.045),
                     Pose::upright(at, y, way)
                         .spun(if side == 0 { TURN } else { -TURN })
                         .tipped(a),

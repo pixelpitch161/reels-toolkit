@@ -14,7 +14,7 @@ use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Fx, Look, Payload, Phase}
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
-use bf_picture::scene::to_world;
+use bf_picture::scene::{R_BALL, to_world};
 
 use super::finale::End;
 use super::laugh::{self, GROUND};
@@ -24,14 +24,14 @@ use super::row::{self, Door, Row, Stone};
 use super::skyline::Skyline;
 use super::stone::{self, Block, DARK, LIT, MID, W2, mix, part, ramp, veins};
 use super::vfx;
-use super::words::say;
+use super::words::{clear_of, plaque, plaque_size, say};
 use super::wreath;
 
 /// Seconds after the K.O. that all its stone goes back into the ground.
 const REST: f64 = 0.9;
 
 /// Its own instrument on its own gravestone: its dark shade, so that it reads on the marble.
-const BURIED: V3 = [44.0, 70.0, 86.0];
+const BURIED: V3 = [92.0, 128.0, 148.0];
 /// The low special's name.
 const LAST_LAUGH: &str = "LAST LAUGH!";
 
@@ -117,6 +117,23 @@ impl BassTromboneLook {
     /// How much of the enemy is marble at `t`.
     fn statue(&self, t: f64) -> f64 {
         self.towers.iter().map(|r| r.statue(t)).fold(0.0, f64::max)
+    }
+
+    /// A plaque with `what` on it from `when.0`, `when.1` seconds long, near the point `c` of the picture but off the balls,
+    /// wherever they go meanwhile.
+    fn sign(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>, what: &str, when: (f64, f64), c: (f64, f64)) {
+        let u = f.t - when.0;
+        if !(0.0..when.1).contains(&u) {
+            return;
+        }
+        let balls: Vec<(f64, f64)> = (0..10)
+            .map(|i| {
+                let q = p.run.p(p.sim_i(when.0 + 0.2 * when.1 * f64::from(i / 2)), (i % 2) as usize);
+                vfx::at(f.cam, q[0], q[1], R_BALL).s
+            })
+            .collect();
+        let at = clear_of(c, plaque_size(what, 2), &balls, 26.0);
+        plaque(arr, what, at, 2, shown(u, when.1));
     }
 
     fn foe_at(&self, p: &PictureCtx, t: f64) -> W2 {
@@ -212,6 +229,12 @@ impl Look for BassTromboneLook {
                 st.air_bias = st.air_bias.max(0.25);
                 st.p = [st.p[0] + off * U[0], st.p[1] + off * U[1]];
             }
+            // flat under the hand
+            if let Some((sx, sy)) = self.laughs.iter().find_map(|r| r.squash(t)) {
+                (st.sx, st.sy) = (Some(sx), Some(sy));
+                // (this small a ball has no HP ring and no number, which would lie on the hand)
+                st.scale = st.scale.min(0.945);
+            }
             // it laughs at the giant
             if let Some(u) = self.laughs.iter().find_map(|r| r.laughs(t)) {
                 st.lift = st.lift.max(0.16 * dmath::sin(u * 6.0 * dmath::PI).abs() * (1.0 - 0.6 * u));
@@ -239,6 +262,7 @@ impl Look for BassTromboneLook {
             "gs_small" => Some(0.25),
             "gs_clonk" if e.i(5) != 0 => Some(0.45),
             "gs_bump" => Some(0.12),
+            "gs_second" => Some(0.5),
             "gs_clap" => Some(0.8),
             "gs_mon" => Some(0.15),
             "gs_shot" => Some(0.4),
@@ -531,7 +555,10 @@ impl Look for BassTromboneLook {
             None => return,
         };
         if let Some(cut) = block.cut(f.cam) {
-            cut.into_frame(fr);
+            match payload.downcast_ref::<Item>() {
+                Some(Item::Arm(g)) if g.presses => cut.onto_frame(fr),
+                _ => cut.into_frame(fr),
+            }
         }
     }
 
@@ -548,8 +575,7 @@ impl Look for BassTromboneLook {
         if let Some((t, _, _)) = self.laughs.iter().find_map(laugh::Run::slammed) {
             let u = f.t - t;
             if t >= p.t_ko - 0.05 && (0.0..1.5).contains(&u) {
-                let pop = 4.0 * (1.0 - part(0.0, 0.12, u));
-                say(arr, LAST_LAUGH, (180.0, 392.0 - pop), 3, LIT, 1.0 - part(1.25, 1.5, u));
+                plaque(arr, LAST_LAUGH, (180.0, 414.0), 3, shown(u, 1.5));
             }
         }
         if let Some(u) = self.laughs.iter().find_map(|r| r.laughs(f.t)) {
@@ -565,23 +591,17 @@ impl Look for BassTromboneLook {
         if let Some(end) = &self.end {
             end.words(arr, f.cam, f.t);
         }
-        for (t, at) in self.wreaths.iter().filter_map(wreath::Run::caught) {
-            let u = f.t - t;
-            if (0.0..1.3).contains(&u) {
-                let s = vfx::at(f.cam, at[0] + 1.35, at[1] + 1.35, 0.0).s;
-                let s = (s.0, s.1 - 4.0 * part(0.0, 0.2, u));
-                say(arr, "SO SORRY.", s, 1, LIT, 1.0 - part(1.1, 1.3, u));
-            }
+        for (t, at, what) in self.wreaths.iter().filter_map(wreath::Run::caught) {
+            self.sign(p, f, arr, what, (t, 1.4), vfx::at(f.cam, at[0] + 1.6, at[1] + 1.6, 0.0).s);
         }
-        for d in self.doors.iter().filter(|d| (0.0..0.8).contains(&(f.t - d.t))) {
-            let (u, (at, h)) = (f.t - d.t, d.at());
-            let s = vfx::at(f.cam, at[0], at[1], h + 0.35 + 0.2 * part(0.0, 0.15, u)).s;
-            say(arr, "NOT YET.", s, 1, LIT, 1.0 - part(0.6, 0.8, u));
+        for d in &self.doors {
+            let (at, h) = d.at();
+            self.sign(p, f, arr, "NOT YET.", (d.t, 1.0), vfx::at(f.cam, at[0], at[1], h + 1.3).s);
         }
         for &(t, at) in self.pardons.iter().filter(|x| (0.0..0.9).contains(&(f.t - x.0))) {
             let u = f.t - t;
             let s = vfx::at(f.cam, at[0], at[1], 1.6 + 0.25 * part(0.0, 0.2, u)).s;
-            say(arr, "PARDON.", s, 1, LIT, 1.0 - part(0.65, 0.9, u));
+            say(arr, "PARDON.", s, 2, LIT, 1.0 - part(0.65, 0.9, u));
         }
     }
 
@@ -603,6 +623,11 @@ impl Look for BassTromboneLook {
         }
         marble_ball(arr, s, rp, m);
     }
+}
+
+/// How far a plaque that shows for `long` seconds is open `u` seconds after it came.
+fn shown(u: f64, long: f64) -> f64 {
+    part(-0.04, 0.09, u) * (1.0 - part(long - 0.1, long, u))
 }
 
 fn v3_up(way: V3) -> V3 {

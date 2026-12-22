@@ -1,15 +1,16 @@
 //! BASS TROMBONE's level 2 special, CONDOLENCES.: a stone funeral wreath thrown over the enemy like a quoit. A ring of
 //! shadow slides after the enemy ([`CHASE_V`] a second) and locks on beat [`LOCK`]; on beat [`LAND`] the wreath comes
 //! down round the enemy (or on it, if only the rim meets it). Round the enemy it wobbles like a coin on a table, faster
-//! and lower, and bumps it [`BUMPS`] times, stops dead, and claps flat on beat [`CLAP`]. The enemy drags it about for a
-//! bar, slowed, until it bursts. Locked near a corner post, it lands round the post instead and hangs there.
+//! and lower, and bumps it six times, stops dead, and claps flat on beat [`CLAP`]. The enemy drags it about for a while,
+//! slowed, until it bursts. The second time it is over sooner; from the third on another wreath comes down on top of the
+//! first ([`PLANS`]). Locked near a corner post, it lands round the post instead and hangs there.
 //!
 //! The enemy inside is dazed (it starts nothing) and kept near the wreath's middle until the clap, unless something else
 //! holds or drives it; then the bumps miss it.
 //!
 //! Events: `gs_wreath` (which telling, when it locks, lands, claps and bursts, where the shadow starts x, y); `gs_ring`
 //! (it locks: x, y, 1 if on a post); `gs_clonk` (it lands: x, y, 0 missed 1 round the enemy 2 its rim 3 a post);
-//! `gs_bump` (which, x, y); `gs_clap` (x, y, 1 if it hurt); `gs_wdone`. Hits: `wreath`, `wobble`, `clap`.
+//! `gs_bump` (which, x, y); `gs_second` (another one lands on top: x, y); `gs_clap` (x, y, 1 if it hurt); `gs_wdone`. Hits: `wreath`, `wobble`, `clap`.
 
 use bf_core::event::Value;
 
@@ -27,17 +28,48 @@ pub const END: f64 = 7.5;
 /// The wreath: its middle ring's radius and how far the leaves reach to either side of it.
 pub const RING: f64 = 1.22;
 pub const LEAF: f64 = 0.38;
-/// Beats after the landing of each bump (closer and closer), and how many.
-pub const BUMPS: usize = 6;
-pub const BUMP_AT: [f64; BUMPS] = [0.5, 1.0, 1.4, 1.75, 2.05, 2.3];
+/// How a telling of it goes: the beats after the landing of its bumps (closer and closer), when a second wreath comes
+/// down on top of the first, the beat of the clap and of the burst, and what the clap does.
+#[derive(Clone, Copy, Debug)]
+pub struct Plan {
+    pub bumps: &'static [f64],
+    pub second: Option<f64>,
+    pub clap: f64,
+    pub end: f64,
+    dmg: f64,
+}
+
+/// The first telling, the second (over sooner), and every later one (two wreaths).
+pub const PLANS: [Plan; 3] = [
+    Plan {
+        bumps: &[0.5, 1.0, 1.4, 1.75, 2.05, 2.3],
+        second: None,
+        clap: CLAP,
+        end: END,
+        dmg: 10.0,
+    },
+    Plan {
+        bumps: &[0.5, 0.9, 1.2, 1.45],
+        second: None,
+        clap: CLAP - 1.0,
+        end: END - 1.0,
+        dmg: 12.2,
+    },
+    Plan {
+        bumps: &[0.5, 0.9, 1.75, 2.05, 2.3],
+        second: Some(1.5),
+        clap: CLAP,
+        end: END,
+        dmg: 10.0,
+    },
+];
 /// How fast its shadow follows.
 const CHASE_V: f64 = 4.0;
 /// How near a corner post the lock must be for the wreath to land round the post.
 const POST_NEAR: f64 = 1.75;
-/// Damage: the landing, a bump, the clap; the knock of the rim and of the clap.
+/// Damage: the landing (the second one's too), a bump; the knock of the rim and of the clap.
 const DMG_LAND: f64 = 3.3;
 const DMG_BUMP: f64 = 1.1;
-const DMG_CLAP: f64 = 10.0;
 const KNOCK_RIM: f64 = 0.7;
 /// How slow the enemy goes while it drags the wreath, and its daze each step inside.
 const DRAG: f64 = 0.6;
@@ -66,7 +98,9 @@ pub struct Wreath {
     post: bool,
     lie: Lie,
     bumped: usize,
+    second: bool,
     clapped: bool,
+    plan: Plan,
 }
 
 impl Wreath {
@@ -75,14 +109,16 @@ impl Wreath {
     pub(super) fn flying(&self, t: f64) -> bool {
         match self.lie {
             Lie::Air => true,
-            Lie::Round => t + 1e-6 < self.t0 + CLAP * self.beat,
+            Lie::Round => t + 1e-6 < self.t0 + self.plan.clap * self.beat,
             Lie::Floor | Lie::Post => false,
         }
     }
 
-    /// Whether it has not clapped yet (no other special starts before).
-    pub(super) fn closing(&self, t: f64) -> bool {
-        t < self.t0 + (CLAP + 1.0) * self.beat && self.lie != Lie::Floor
+    /// Whether it has not clapped yet (no other special starts before), or, for the monument, not burst: the enemy must
+    /// not be put on it with a wreath round its neck.
+    pub(super) fn closing(&self, t: f64, whole: bool) -> bool {
+        let to = if whole { self.plan.end } else { self.plan.clap + 1.0 };
+        t < self.t0 + to * self.beat && self.lie != Lie::Floor
     }
 }
 
@@ -93,6 +129,7 @@ pub(super) fn start(f: &mut Fight, k: usize) {
     let s = &mut f.brain.btrombone[k];
     let telling = s.told[0];
     s.told[0] += 1;
+    let plan = PLANS[telling.min(PLANS.len() - 1)];
     s.wreath = Some(Wreath {
         t0: t,
         beat,
@@ -101,7 +138,9 @@ pub(super) fn start(f: &mut Fight, k: usize) {
         post: false,
         lie: Lie::Air,
         bumped: 0,
+        second: false,
         clapped: false,
+        plan,
     });
     f.ev(
         "gs_wreath",
@@ -110,8 +149,8 @@ pub(super) fn start(f: &mut Fight, k: usize) {
             iv(telling as i64),
             fv(t + LOCK * beat),
             fv(t + LAND * beat),
-            fv(t + CLAP * beat),
-            fv(t + END * beat),
+            fv(t + plan.clap * beat),
+            fv(t + plan.end * beat),
             fv(me[0]),
             fv(me[1]),
         ],
@@ -166,7 +205,7 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
     }
     let end = match w.lie {
         Lie::Floor => LAND + 3.0,
-        _ => END,
+        _ => w.plan.end,
     };
     if since >= end * beat {
         f.ev("gs_wdone", k as i64, Vec::<Value>::new());
@@ -208,7 +247,7 @@ fn inside(f: &mut Fight, k: usize, w: &mut Wreath, since: f64) {
     let beat = w.beat;
     let ok = reachable(f, o);
     let caught = ok && !f.balls[o].air && !held(f, o) && !f.balls[o].walking;
-    if since < CLAP * beat {
+    if since < w.plan.clap * beat {
         if caught {
             // it cannot get out: its middle stays inside the leaves
             let room = (RING - LEAF - 0.7 * radius(f, o)).max(0.12);
@@ -221,7 +260,18 @@ fn inside(f: &mut Fight, k: usize, w: &mut Wreath, since: f64) {
             b.stun = b.stun.max(DAZE);
             b.boost = b.boost.min(0.3);
         }
-        while w.bumped < BUMPS && since >= (LAND + BUMP_AT[w.bumped]) * beat {
+        if !w.second && w.plan.second.is_some_and(|b| since >= (LAND + b) * beat) {
+            w.second = true;
+            f.ev("gs_second", k as i64, vec![fv(w.at[0]), fv(w.at[1])]);
+            if ok {
+                let at = f.balls[o].p;
+                f.damage(k, o, DMG_LAND * TUNE, "wreath", at, 1);
+                if f.winner.is_some() {
+                    return;
+                }
+            }
+        }
+        while w.bumped < w.plan.bumps.len() && since >= (LAND + w.plan.bumps[w.bumped]) * beat {
             let i = w.bumped;
             w.bumped += 1;
             f.ev("gs_bump", k as i64, vec![iv(i as i64), fv(w.at[0]), fv(w.at[1])]);
@@ -238,7 +288,7 @@ fn inside(f: &mut Fight, k: usize, w: &mut Wreath, since: f64) {
     if !w.clapped {
         w.clapped = true;
         let at = f.balls[o].p;
-        let hurt = ok && f.damage(k, o, DMG_CLAP * TUNE, "clap", at, 0);
+        let hurt = ok && f.damage(k, o, w.plan.dmg * TUNE, "clap", at, 0);
         f.ev("gs_clap", k as i64, vec![fv(w.at[0]), fv(w.at[1]), iv(i64::from(hurt))]);
     }
     if ok {

@@ -11,9 +11,9 @@ use bf_picture::ring::state::BallState;
 
 use super::laugh::{Giant, PROUD};
 use super::row::{self, Grave, Stone};
-use super::stone::{LIT, Pose, W2, part, spring, ss};
+use super::stone::{Pose, W2, part, spring, ss};
 use super::vfx;
-use super::words::{carve, lines, say};
+use super::words::{carve, lines, plaque};
 
 /// Toward the camera, on the floor.
 const NEAR: W2 = [std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2];
@@ -24,7 +24,10 @@ const GONE: f64 = 0.52;
 const UP: f64 = 0.46;
 const LID: f64 = 0.95;
 /// How far to its side the big gravestone stands.
-const ASIDE: f64 = 2.08;
+const ASIDE: f64 = 2.34;
+/// How wide and tall it is, and how wide its words may be, in pixels.
+const BIG: (f64, f64) = (3.3, 3.1);
+const ROOM: f64 = 124.0;
 /// Seconds the stones need to go before the balls glide home.
 const AWAY: f64 = 0.55;
 
@@ -39,8 +42,9 @@ pub struct End {
     solo: f64,
     out: f64,
     beat: f64,
-    /// The enemy's name, in the lines that fit the stone.
+    /// The enemy's name, in the lines that fit the stone, and how big they are cut.
     name: Vec<String>,
+    size: u32,
     /// Whether the giant is still up from LAST LAUGH!.
     stayed: bool,
 }
@@ -56,6 +60,9 @@ impl End {
             let (u, d) = (if u < 0.0 { -ASIDE } else { ASIDE }, d.clamp(0.1, 0.8));
             at = [(u + d) * NEAR[0], (d - u) * NEAR[1]];
         }
+        let name = bf_core::roster::shown_name(&p.cfg[p.lose].name);
+        let (big, fits) = lines(name, 2, ROOM);
+        let (name, size) = if fits && big.len() < 3 { (big, 2) } else { (lines(name, 1, ROOM).0, 1) };
         End {
             won: p.win == k,
             at,
@@ -64,7 +71,8 @@ impl End {
             solo: p.t_solo,
             out: g.t_glide - AWAY,
             beat: g.beat,
-            name: lines(bf_core::roster::shown_name(&p.cfg[p.lose].name), 1, 82.0),
+            name,
+            size,
             stayed: false,
         }
     }
@@ -87,7 +95,7 @@ impl End {
             return None;
         }
         let gone = part(self.out, self.out + 0.38, t);
-        let (w, h, th) = if self.won { (2.75, 3.0, 0.5) } else { (1.75, 2.0, 0.4) };
+        let (w, h, th) = if self.won { (BIG.0, BIG.1, 0.5) } else { (1.75, 2.0, 0.4) };
         let base = Stone {
             pose: Pose::upright(self.at, 0.0, NEAR),
             w,
@@ -216,6 +224,8 @@ impl End {
             look: 0.5 * (self.at[0] - self.at[1]).clamp(-1.0, 1.0),
             hand: [0.0; 3],
             flat: 0.0,
+            presses: false,
+            dusk: 1.0,
         };
         g.hand = g.rest();
         Some(g)
@@ -239,24 +249,24 @@ impl End {
                 (c.0, c.1)
             };
             let k = a * part(0.05, 0.12, u);
-            carve(arr, "HERE", on(0.85), 2, k);
-            carve(arr, "LIES", on(0.68), 2, k);
-            let foot = on(0.13);
+            carve(arr, "HERE LIES", on(0.76), 2, k);
+            let foot = on(0.15);
+            let step = 8.0 * f64::from(self.size) + 1.0;
             let mut left = ((u - 0.25) / 0.045).max(0.0) as usize;
-            let first = foot.1 - 5.0 * (self.name.len() as f64 - 1.0);
+            let first = foot.1 - 0.5 * step * (self.name.len() as f64 - 1.0);
             for (i, line) in self.name.iter().enumerate() {
                 let n = left.min(line.chars().count());
                 left -= n;
                 // (the letters keep their places while the rest of them are typed)
                 let shown: String = line.chars().enumerate().map(|(j, c)| if j < n { c } else { ' ' }).collect();
-                carve(arr, &shown, (foot.0, first + 10.0 * i as f64), 1, a);
+                carve(arr, &shown, (foot.0, first + step * i as f64), self.size, a);
             }
             return;
         }
         let u = t - self.t - LID - 0.34;
         if u >= 0.0 {
             let s = vfx::at(cam, self.at[0], self.at[1], 1.0 + 0.2 * part(0.0, 0.2, u)).s;
-            say(arr, "MINE.", (s.0, s.1 - 34.0), 2, LIT, a);
+            plaque(arr, "MINE.", (s.0, s.1 - 44.0), 3, part(0.0, 0.1, u).min(a * 1.2));
         }
     }
 }

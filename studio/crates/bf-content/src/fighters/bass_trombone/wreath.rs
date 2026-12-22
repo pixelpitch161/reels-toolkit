@@ -19,8 +19,7 @@ use super::vfx;
 const RING: f64 = 1.22;
 const LEAF: f64 = 0.38;
 const CHASE_V: f64 = 4.0;
-/// Beats from its landing to the last bump, and from its start to the landing.
-const LAST_BUMP: f64 = 2.3;
+/// Beats from its start to the landing.
 const LAND: f64 = 2.0;
 
 // ------------------------------------------------------------------ the picture's
@@ -51,6 +50,11 @@ pub struct Run {
     bumps: Vec<f64>,
     clap: Option<(f64, bool)>,
     done: Option<f64>,
+    /// When it bursts if nothing stops it.
+    t_end: f64,
+    /// Which telling it is, and when another wreath came down on top of it.
+    telling: usize,
+    second: Option<f64>,
     seed: u64,
 }
 
@@ -71,6 +75,9 @@ pub fn read(runs: &mut Vec<Run>, e: &Event) {
             bumps: Vec::new(),
             clap: None,
             done: None,
+            t_end: e.f(7),
+            telling: e.i(3).max(0) as usize,
+            second: None,
             seed: 11 + 31 * e.i(3).max(0) as u64,
         });
         return;
@@ -82,6 +89,7 @@ pub fn read(runs: &mut Vec<Run>, e: &Event) {
         "gs_ring" => r.ring = Some((t, [e.f(3), e.f(4)], e.i(5) == 1)),
         "gs_clonk" => r.clonk = Some((t, [e.f(3), e.f(4)], e.i(5))),
         "gs_bump" => r.bumps.push(t),
+        "gs_second" => r.second = Some(t),
         "gs_clap" => r.clap = Some((t, e.i(5) == 1)),
         "gs_wdone" => r.done = Some(t),
         _ => {}
@@ -203,7 +211,7 @@ impl Run {
 
     /// When it bursts.
     fn gone(&self) -> f64 {
-        self.done.unwrap_or(self.t0 + 7.5 * self.beat)
+        self.done.unwrap_or(self.t_end)
     }
 
     /// Where its shadow is at `t`, before it lands.
@@ -218,9 +226,40 @@ impl Run {
             .unwrap_or(self.from)
     }
 
-    /// When it came down round the enemy, and where.
-    pub fn caught(&self) -> Option<(f64, W2)> {
-        self.clonk.filter(|c| c.2 == 1).map(|c| (c.0, c.1))
+    /// When it came down round the enemy (or the second one did), where, and what its sender says.
+    pub fn caught(&self) -> Option<(f64, W2, &'static str)> {
+        let (t, at, _) = self.clonk.filter(|c| c.2 == 1)?;
+        match self.telling {
+            0 => Some((t, at, "SO SORRY.")),
+            1 => Some((t, at, "STILL SORRY.")),
+            _ => self.second.map(|t| (t, at, "SO, SO SORRY.")),
+        }
+    }
+
+    /// The second wreath at `t`, once the first lies as `l`: down out of the sky, and leaning on it the other way.
+    fn over(&self, t: f64, l: &Lie) -> Option<Lie> {
+        let t2 = self.second?;
+        let from = t2 - 0.75 * self.beat;
+        if t < from {
+            return None;
+        }
+        let since = (t - t2) / self.beat;
+        let clapped = self.clap.is_some_and(|c| t >= c.0);
+        let fall = part(from, t2, t);
+        Some(Lie {
+            y: if since < 0.0 {
+                HIGH + 1.2 - (HIGH + 1.2 - (l.y + 0.62)) * fall * fall
+            } else if clapped {
+                0.4
+            } else {
+                // it bounces on the first and settles
+                l.y + 0.42 + 0.2 * dmath::exp(-2.2 * since)
+            },
+            lean: if clapped { 0.0 } else if since < 0.0 { 0.25 } else { 0.75 * l.lean },
+            to: l.to + PI + if since < 0.0 { 2.0 * since } else { 0.0 },
+            spin: l.spin + 0.6,
+            ..*l
+        })
     }
 
     fn on_post(&self) -> bool {
@@ -288,7 +327,8 @@ impl Run {
                 );
                 let frac = next.map_or(0.0, |n| part(prev, n, t));
                 let turns = bumps as f64 + frac;
-                let u = part(0.0, LAST_BUMP, since);
+                let last = self.bumps.last().map_or(2.3, |b| (b - self.t_land) / self.beat);
+                let u = part(0.0, last, since);
                 l.lean = LEAN + (HOLD - LEAN) * u;
                 l.to += 2.5 * turns;
                 l.spin = spin - 0.25 * turns;
@@ -350,6 +390,16 @@ impl Run {
     /// Its stones at `t`, or none.
     pub fn block<'a>(&self, t: f64, foe_at: W2, foe: V3, t_end: f64) -> Option<(Block<'a>, W2, f64)> {
         let l = self.lie(t, foe_at, t_end)?;
+        let mut out = Block::new();
+        self.ring_of(&mut out, &l, foe, self.seed);
+        if let Some(l2) = self.over(t, &l) {
+            self.ring_of(&mut out, &l2, foe, self.seed + 400);
+        }
+        Some((out, l.at, l.y))
+    }
+
+    /// One whole wreath that lies as `l`.
+    fn ring_of(&self, out: &mut Block<'_>, l: &Lie, foe: V3, of: u64) {
         // the whole ring's own axes: turned, then leaning over toward `to`
         let axis = [dmath::cos(l.to), 0.0, dmath::sin(l.to)];
         let turn = |v: V3| {
@@ -365,11 +415,10 @@ impl Run {
             v3::add(v3::add(v3::scale(v, c), v3::scale(cross, sn)), v3::scale(axis, dot))
         };
         let mid = scene::to_world(l.at[0], l.at[1], l.y);
-        let mut out = Block::new();
         for (i, p) in pieces().into_iter().enumerate() {
             let mut o = v3::add(mid, v3::scale(turn(p.pose.o), l.size));
             let (mut x, mut y, mut z) = (turn(p.pose.x), turn(p.pose.y), turn(p.pose.z));
-            let seed = self.seed + i as u64;
+            let seed = of + i as u64;
             if let Some(s) = l.burst {
                 // every piece for itself: out, up, over, and into the floor
                 let way = v3::unit(v3::sub(o, mid));
@@ -414,7 +463,6 @@ impl Run {
                 }),
             ));
         }
-        Some((out, l.at, l.y))
     }
 
     /// Where it is drawn among the balls: just before the one it goes round, so that the balls hide its far side and
@@ -433,6 +481,9 @@ impl Run {
         }
         for (i, &tb) in self.bumps.iter().enumerate() {
             out.push((tb, at, 0.35, Some(2.6 + 1.3 * LAND + 2.5 * (i + 1) as f64)));
+        }
+        if let Some(t2) = self.second {
+            out.push((t2, at, 1.0, None));
         }
         if let Some((tc, _)) = self.clap {
             out.push((tc, at, 1.4, None));

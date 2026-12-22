@@ -615,6 +615,18 @@ impl Cut {
         });
     }
 
+    /// Lays it over everything in the frame.
+    pub fn onto_frame(&self, fr: &mut Frame) {
+        self.each(|x, y, c, z| {
+            let d = fr.pil.px_mut(x, y);
+            for ch in 0..3 {
+                d[ch] = c[ch].clamp(0.0, 255.0) as u8;
+            }
+            let near = &mut fr.dep.px_mut(x, y)[0];
+            *near = near.min(z);
+        });
+    }
+
     /// Lays it over a picture where nothing nearer stands.
     pub fn over(&self, arr: &mut Img<f32>, depth: &mut Img<f32>) {
         self.each(|x, y, c, z| {

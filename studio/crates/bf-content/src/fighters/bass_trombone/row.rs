@@ -12,7 +12,7 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::look::CanvasCtx;
 use bf_picture::ring::PictureCtx;
 
-use super::portrait::Portrait;
+use super::portrait::{self, Portrait};
 use super::stone::{self, INK, Pose, Solid, Spot, W2, grave, mix, part, plate, spring, ss, v3, way3};
 
 // ------------------------------------------------------------------ the engine's numbers (keep in step)
@@ -20,6 +20,8 @@ use super::stone::{self, INK, Pose, Solid, Spot, W2, grave, mix, part, plate, sp
 /// How much longer the grave is than the big stone at each end, and how far from the pebble the ball taps it.
 const GAP: f64 = 0.1;
 const REACH: f64 = 0.86;
+/// The share of the time from the tap to the fall that the smaller stones have.
+const CHAIN: f64 = 0.62;
 
 /// How tall stone `i` of a row of `n` is, and how far behind the big one it stands.
 fn tall(i: usize, n: usize, h: f64) -> f64 {
@@ -36,11 +38,19 @@ fn back(i: usize, n: usize, len: f64) -> f64 {
 
 // ------------------------------------------------------------------ the picture's
 
+const S2: f64 = std::f64::consts::FRAC_1_SQRT_2;
+
 /// How deep the grave is, and how far a fallen slab stands out of it.
 const DEEP: f64 = 0.24;
 const PROUD: f64 = 0.1;
-/// Seconds a stone takes to shoot up.
+/// Seconds a stone takes to shoot up, and from the first of a row to its last (which the falling must not catch up with).
 const SHOOT: f64 = 0.13;
+const SPROUT: f64 = 0.24;
+/// How much of its time the big stone makes up its mind, and how far it tips meanwhile (radians).
+const THINK: f64 = 0.42;
+const NUDGE: f64 = 0.13;
+/// How round a gravestone's head is, as a share of half its width.
+pub const DOME: f64 = 0.74;
 /// Beats after the fall that the small stones, and the slab, start to sink; seconds they take.
 const SMALL_GO: f64 = 0.55;
 const SLAB_GO: f64 = 1.9;
@@ -93,8 +103,9 @@ pub struct Row {
     tap: Option<f64>,
     fall: Option<Fall>,
     off: Option<f64>,
-    /// The loose grave's middle and way, sixty times a second from `t0`.
-    slid: Vec<(W2, W2)>,
+    /// The loose grave's middle, sixty times a second from `t0`, and the way it lies.
+    slid: Vec<W2>,
+    lies: W2,
 }
 
 /// One stone of a row at a moment.
@@ -129,6 +140,7 @@ pub fn read(rows: &mut Vec<Row>, e: &Event, beat: f64) {
             fall: None,
             off: None,
             slid: Vec::new(),
+            lies: [S2, S2],
         });
         return;
     }
@@ -164,11 +176,6 @@ pub fn read(rows: &mut Vec<Row>, e: &Event, beat: f64) {
         "gs_off" => r.off = Some(t),
         _ => {}
     }
-}
-
-fn unit(v: W2) -> W2 {
-    let n = (v[0] * v[0] + v[1] * v[1]).sqrt();
-    if n < 1e-9 { [1.0, 0.0] } else { [v[0] / n, v[1] / n] }
 }
 
 fn sub(a: W2, b: W2) -> W2 {
@@ -209,10 +216,12 @@ impl Row {
             .max(self.t0);
         let n = ((end - self.t0) / DT).ceil() as usize + 1;
         let mut at = self.from;
+        // it lies the way it will lock from the start: a mark that spins is no grave
+        let way = self.set.map_or([S2, S2], |s| s.way);
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
             let t = self.t0 + i as f64 * DT;
-            let (foe, me) = (p.run.p(p.sim_i(t), 1 - k), p.run.p(p.sim_i(t), k));
+            let foe = p.run.p(p.sim_i(t), 1 - k);
             let was = p.run.p(p.sim_i(t - 0.1), 1 - k);
             // ahead of the enemy, as the engine's leads it
             let to = add(foe, sub(foe, was), 0.35 / 0.1);
@@ -222,19 +231,18 @@ impl Row {
             if d > 1e-9 {
                 at = add(at, q, (self.v * DT / d).min(1.0));
             }
-            out.push((at, unit(sub(at, me))));
+            out.push(at);
         }
         // onto the place where it locks
-        if let (Some(s), Some(&(last, _))) = (self.set, out.last()) {
+        if let (Some(s), Some(&last)) = (self.set, out.last()) {
             let miss = sub(s.plot, last);
             let m = (out.len() - 1).max(1) as f64;
-            for (i, (q, w)) in out.iter_mut().enumerate() {
+            for (i, q) in out.iter_mut().enumerate() {
                 let u = i as f64 / m;
                 *q = add(*q, miss, u * u);
-                *w = swing(*w, s.way, u * u);
             }
         }
-        self.slid = out;
+        (self.slid, self.lies) = (out, way);
     }
 
     /// When it is gone from the picture for good.
@@ -317,18 +325,17 @@ impl Row {
     }
 
     fn up_at(&self, s: &Set, i: usize) -> f64 {
-        let room = (s.t_tap - s.t - SHOOT).max(0.0);
-        s.t + room * i as f64 / (s.n - 1).max(1) as f64
+        s.t + SPROUT * i as f64 / (s.n - 1).max(1) as f64
     }
 
     /// When stone `i` meets the next one, as a share of the time from the tap to the fall (the notes of
     /// `sound::walk` sound then).
     fn meets(i: usize, n: usize) -> f64 {
-        1.0 - dmath::pow(1.0 - (i + 1) as f64 / (n + 1) as f64, 1.0 + 0.6 / n as f64)
+        CHAIN * dmath::pow((i + 1) as f64 / n.saturating_sub(1).max(1) as f64, 0.9)
     }
 
-    /// How far each stone has tipped over at `t`, in radians: the last falls to the beat, each before it lies against
-    /// the next one's back.
+    /// How far each stone has tipped over at `t`, in radians: the last is nudged, thinks about it, and falls to the beat;
+    /// each before it lies against the next one's back.
     fn lean(&self, s: &Set, t: f64) -> Vec<f64> {
         let n = s.n;
         let Some(t_tap) = self.tap else { return vec![0.0; n] };
@@ -337,7 +344,8 @@ impl Row {
         let from = |i: usize| if i == 0 { 0.0 } else { Row::meets(i - 1, n) };
         let mut out = vec![0.0; n];
         let u = part(from(n - 1), 1.0, share);
-        let mut a = 0.5 * PI * dmath::pow(u, 1.7);
+        let fall = dmath::pow(part(THINK, 1.0, u), 1.9);
+        let mut a = NUDGE * dmath::sin(0.8 * PI * part(0.0, THINK, u)) * (1.0 - fall) + 0.5 * PI * fall;
         if share >= 1.0 {
             // it jumps once, a little
             let since = t - t_hit;
@@ -424,10 +432,10 @@ impl Row {
             Some(s) if t >= s.t => (s.plot, s.way, s.w, s.h, part(s.t, s.t + 0.09, t)),
             _ => {
                 let i = ((t - self.t0) * 60.0).max(0.0) as usize;
-                let Some(&(q, w)) = self.slid.get(i.min(self.slid.len().saturating_sub(1))) else {
+                let Some(&q) = self.slid.get(i.min(self.slid.len().saturating_sub(1))) else {
                     return;
                 };
-                (q, w, self.w, self.h, 0.0)
+                (q, self.lies, self.w, self.h, 0.0)
             }
         };
         let (go, over) = match (self.fall, self.off) {
@@ -647,7 +655,7 @@ fn thick(big: bool, h: f64) -> f64 {
 impl Stone {
     /// The stone as a solid, with the enemy's portrait on its back (up, once it has fallen) if it carries one.
     pub fn solid<'a>(&self, carved: Option<(&'a Portrait, V3)>) -> Solid<'a> {
-        let faces = plate(&grave(self.w, self.h, 1.05), self.th, 0.055);
+        let faces = plate(&grave(self.w, self.h, DOME), self.th, 0.055);
         let seed = self.seed;
         let (w, h) = (self.w, self.h);
         // a line cut round the face
@@ -694,7 +702,12 @@ impl Stone {
                 let (x, y) = (-s.q[0], s.q[1] - mid);
                 let at = [(x * r[0] + y * r[1]) / size, -(x * u[0] + y * u[1]) / size];
                 if let Some(cut) = pic.at(at) {
-                    return s.painted(foe, (v + cut).clamp(0.0, 1.1));
+                    // sunk into the stone: a dark groove round it, the enemy's colour in it
+                    return if cut <= portrait::DEEP {
+                        s.stone(0.17)
+                    } else {
+                        s.painted(foe, (0.72 * v + cut).clamp(0.05, 1.0))
+                    };
                 }
                 s.stone(cut(s.q, v))
             }),
@@ -713,7 +726,7 @@ impl Stone {
 /// How far a point of a gravestone's face is from its edge.
 fn rim(q: V3, w: f64, h: f64) -> f64 {
     let hw = 0.5 * w;
-    let top = (hw * 1.05).min(0.8 * h);
+    let top = (hw * DOME).min(0.8 * h);
     let y = q[1] - (h - top);
     if y <= 0.0 {
         (hw - q[0].abs()).min(q[1])
