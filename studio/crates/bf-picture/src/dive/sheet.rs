@@ -50,9 +50,18 @@ impl Sheet {
             light: Img::new(side, side, 3),
             gloss: Img::filled(side, side, &[46, 11]),
         };
+        // the planks' tones even out over each square, so only its own shade tells it from its neighbours
+        let (n, sq) = (usize::from(geo.n), Geo::SQ as usize);
+        let mut mean = vec![0.0; n * n];
+        for y in (0..side).step_by(4) {
+            for x in (0..side).step_by(4) {
+                mean[y / sq * n + x / sq] += tone(x as f64 + 0.5, y as f64 + 0.5) * 16.0 / (Geo::SQ * Geo::SQ);
+            }
+        }
         for y in 0..side {
             for x in 0..side {
-                let col = board(geo, x as f64 + 0.5, y as f64 + 0.5);
+                let even = 1.0 / mean[y / sq * n + x / sq];
+                let col = board(geo, x as f64 + 0.5, y as f64 + 0.5, even);
                 sheet.alb.px_mut(x, y).copy_from_slice(&col.map(|c| c as u8));
             }
         }
@@ -120,6 +129,13 @@ impl Sheet {
         Pen::light(&mut self.light, v)
     }
 
+    /// Takes away `k` (0 to 1) of the floor's own light on the ring of radius `r`, `w` wide, round floor point `at`: what
+    /// is lit there next shows in its own colour.
+    pub fn unlit_ring(&mut self, at: (f64, f64), r: f64, w: f64, k: f64) {
+        let v = self.page();
+        Pen::new(&mut self.light, v).ring(at, r, w, [0.0; 3], k);
+    }
+
     /// A pen whose shapes show in their own colour under any light: each covers what is there and gives off most of
     /// its colour as light; what it adds as light is added to the light.
     pub fn own(&mut self) -> Pen<'_> {
@@ -146,6 +162,12 @@ impl Sheet {
         let as_byte = |v: f64| v.round().clamp(0.0, 255.0) as u8;
         let set = [as_byte(spec * 255.0), as_byte(exponent / EXP_STEP)];
         px::poly(&mut Set(&mut self.gloss, set), pts, [0.0; 3], 1.0);
+    }
+
+    /// The mean light round floor point `p`, over a box `d` wide.
+    #[cfg(test)]
+    pub(super) fn light_at(&self, p: (f64, f64), d: f64) -> V3 {
+        self.mean(p.0, p.1, d, d).1
     }
 
     /// Lays the sheet on the stage's surface: each screen pixel takes the mean of the texels under it.
@@ -218,23 +240,33 @@ impl Surface for Sheet {
     }
 }
 
-/// The boards' colour at floor point `(x, y)`: planks running across, each its own tone, a grain along them, two
-/// screws at each joint, worn patches, every other square lighter, the edge squares a little warmer.
-fn board(geo: &Geo, x: f64, y: f64) -> V3 {
+/// The boards' brightness at floor point `(x, y)`: planks running across, each its own tone, a grain along them, worn
+/// patches.
+fn tone(x: f64, y: f64) -> f64 {
+    let plank = (y / PLANK).floor();
+    let in_plank = y - plank * PLANK;
+    let piece = ((x + 170.0 * rnd(7, plank as u64)) / 230.0).floor();
+    let tone = 0.94 + 0.12 * rnd(plank as u64 * 31 + 5, piece as u64);
+    let grain = 1.0
+        + 0.035 * dmath::sin(x * 0.045 + plank * 2.1 + 1.5 * dmath::sin(in_plank * 0.55 + piece))
+        + 0.02 * dmath::sin(in_plank * 1.9 + plank);
+    let worn = 0.05 * dmath::sin(x * 0.017 + 1.3 * dmath::sin(y * 0.011)) * dmath::sin(y * 0.021 + 0.8);
+    tone * (grain + worn)
+}
+
+/// The boards' colour at floor point `(x, y)`: the planks' [`tone`] times `even`, two screws at each joint, every other
+/// square lighter, the edge squares a little warmer.
+fn board(geo: &Geo, x: f64, y: f64, even: f64) -> V3 {
     let plank = (y / PLANK).floor();
     let in_plank = y - plank * PLANK;
     // each plank is cut to lengths, its joints out of step with its neighbours'
     let shift = 170.0 * rnd(7, plank as u64);
     let piece = ((x + shift) / 230.0).floor();
     let in_piece = x + shift - piece * 230.0;
-    let tone = 0.93 + 0.14 * rnd(plank as u64 * 31 + 5, piece as u64);
-    let grain = 1.0
-        + 0.035 * dmath::sin(x * 0.045 + plank * 2.1 + 1.5 * dmath::sin(in_plank * 0.55 + piece))
-        + 0.02 * dmath::sin(in_plank * 1.9 + plank);
-    let worn = 0.05 * dmath::sin(x * 0.017 + 1.3 * dmath::sin(y * 0.011)) * dmath::sin(y * 0.021 + 0.8);
     let (c, r) = ((x / Geo::SQ).floor(), (y / Geo::SQ).floor());
     let lighter = if (c + r) as i64 % 2 == 0 { 1.06 } else { 0.94 };
-    let mut col = BOARD.map(|v| v * tone * (grain + worn) * lighter);
+    let tone = tone(x, y) * even;
+    let mut col = BOARD.map(|v| v * tone * lighter);
     if in_plank < 1.0 || in_piece < 1.0 {
         col = mix(col, SEAM, 0.75);
     }

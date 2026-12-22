@@ -248,9 +248,10 @@ impl DivePicture {
         let (tp, colors, rings) = (now.tp, &self.colors, &self.rings);
         let mut sheet = self.boards.clone();
         self.floor.draw(&mut sheet.own(), tp, &self.fighters, colors, rings);
+        self.powers.draw(&mut sheet.own(), tp, &self.fighters, colors, rings);
+        // over the strikes: a hit fighter's ring still says whose it is
         self.fighters.draw_rings(&mut sheet, tp, rings);
         self.floor.draw_stickies(&mut sheet.own(), tp, &self.fighters, rings);
-        self.powers.draw(&mut sheet.own(), tp, &self.fighters, colors, rings);
         sheet
     }
 
@@ -258,9 +259,9 @@ impl DivePicture {
     fn world(&self, now: &Now, led: &Led) -> Rgb8 {
         let sheet = self.sheet(now);
         let solids = [self.place.solids().to_vec(), self.floor.walls(now.tp)].concat();
-        let balls: Vec<Ball> = self
-            .fighters
-            .balls(now.tp)
+        let on_stage = self.fighters.balls(now.tp, now.t);
+        let heat = on_stage.iter().map(|&(f, _)| self.fighters.heat(f, now.tp)).collect();
+        let balls: Vec<Ball> = on_stage
             .into_iter()
             .chain(self.crowd.balls(now.tp))
             .map(|(_, ball)| ball)
@@ -275,6 +276,8 @@ impl DivePicture {
                 self.crowd
                     .audience(now, &self.people, &self.fighters, &self.colors, &self.rings, sign),
             ),
+            balls: &balls,
+            heat,
         };
         let surfaces = self.place.surfaces();
         let shot = Shot {
@@ -714,7 +717,12 @@ pub(super) mod tests {
             let now = pic.now(t, [0.0; 3]);
             let place = pic.kit.draw(
                 &Shot {
-                    balls: &pic.fighters.balls(now.tp).into_iter().map(|b| b.1).collect::<Vec<_>>(),
+                    balls: &pic
+                        .fighters
+                        .balls(now.tp, now.t)
+                        .into_iter()
+                        .map(|b| b.1)
+                        .collect::<Vec<_>>(),
                     ..empty_shot(&now)
                 },
                 &Bare,
@@ -789,6 +797,8 @@ pub(super) mod tests {
             led: &led,
             now: &now,
             crowd: None,
+            balls: &[],
+            heat: Vec::new(),
         };
         let surfaces = pic.place.surfaces();
         let shot = Shot {
@@ -831,7 +841,16 @@ pub(super) mod tests {
     #[test]
     fn rings_read_in_their_sides_colours_all_round() {
         let m = &matches()[1];
-        let pic = picture(m, art(m, 30));
+        // gold against violet, and two sides whose rings are nearly the same
+        for sides in [[[255, 214, 60], [176, 98, 255]], [[80, 220, 120], [70, 214, 150]]] {
+            rings_read(m, sides);
+        }
+    }
+
+    fn rings_read(m: &Match, sides: [[u8; 3]; 2]) {
+        let mut art = art(m, 30);
+        art.rings[..2].copy_from_slice(&sides);
+        let pic = picture(m, art);
         // the first turn's end: everyone stands, nobody winds up
         let t = m.clock.bar + 0.1;
         let (img, now) = bare_stage(&pic, t, true);
@@ -840,9 +859,6 @@ pub(super) mod tests {
             let Some(((x, y), r)) = pic.fighters.ball(f, now.tp) else {
                 continue;
             };
-            if pic.fighters.mover(now.tp).is_some_and(|(at, _)| at == (x, y)) {
-                continue;
-            }
             for k in 0..6 {
                 let a = std::f64::consts::TAU * (f64::from(k) + 0.5) / 6.0;
                 let mid = r * fighters::ring_mid();
@@ -872,10 +888,133 @@ pub(super) mod tests {
         eprintln!("the rings' worst hue: {worst:.0} degrees off");
     }
 
-    /// The squares read as squares: on the empty stage, neighbours differ by at least 5 of 255.
+    /// The rule from the first stills' review: on every hit's landing (and the 0.15 s after it) the finished frame still
+    /// shows who was hit: its side's colour round it, its own colour and its instrument in it, never a blank disc.
+    #[test]
+    fn a_hit_fighter_stays_who_it_is() {
+        let seen = std::sync::atomic::AtomicUsize::new(0);
+        let fixtures = &matches()[..10];
+        on_threads(fixtures.len(), |i| {
+            let m = &fixtures[i];
+            let mut art = art(m, 30);
+            let own = [
+                [200, 40, 40],
+                [40, 150, 60],
+                [40, 80, 200],
+                [210, 110, 20],
+                [120, 40, 190],
+                [20, 140, 140],
+            ];
+            art.colors = (0..m.fighters.len()).map(|f| own[f % own.len()]).collect();
+            let pic = picture(m, art);
+            for h in pic.fighters.hit_times().into_iter().step_by(3) {
+                let f0 = (h.1 * 30.0).ceil() as usize;
+                for f in [f0, f0 + 2, f0 + 4] {
+                    let (who, t) = (h.0, f as f64 / 30.0);
+                    let now = pic.now(t, [0.0; 3]);
+                    if now.tp < h.1 || now.tp >= h.1 + 0.15 || t >= pic.cards.on_stage().1 {
+                        continue;
+                    }
+                    let stood = pic
+                        .fighters
+                        .pose(who, now.tp)
+                        .filter(|p| p.fall.is_none() && p.lift == 0.0);
+                    let (Some(_), Some((at, r))) = (stood, pic.fighters.ball3(who, now.tp)) else {
+                        continue;
+                    };
+                    let ((x, y), rp) = geo::on_screen(&now.view, at, r);
+                    let on = 45.0..=pic.geo.side() - 45.0;
+                    if !on.contains(&at.0) || !on.contains(&at.1) {
+                        continue;
+                    }
+                    if x < 1.4 * rp || x > 358.0 - 1.4 * rp || y < banner::TOP_BAR + 40.0 {
+                        continue;
+                    }
+                    let img = pic.frame(f);
+                    let px = |x: f64, y: f64| img.px(x.round() as usize, y.round() as usize);
+                    // the ball: its own hue in the most of its inside, few pixels near white
+                    let (mut washed, mut own, mut all) = (0, 0, 0);
+                    for a in -9..=9 {
+                        for b in -9..=9 {
+                            let (a, b) = (f64::from(a) / 12.0, f64::from(b) / 12.0);
+                            if a * a + b * b > 0.5 {
+                                continue;
+                            }
+                            let p = v3([0, 1, 2].map(|c| px(x + a * rp, y + b * rp)[c]));
+                            let off = (hue(p) - hue(pic.colors[who]) + 180.0).rem_euclid(360.0) - 180.0;
+                            all += 1;
+                            washed += usize::from(p.iter().all(|&v| v > 205.0));
+                            // (the box inside is yellow: the instrument)
+                            let gold = p[0] > p[2] + 60.0 && p[1] > p[2] + 40.0;
+                            own += usize::from(off.abs() < 40.0 || gold);
+                        }
+                    }
+                    assert!(
+                        washed * 3 <= all && own * 2 >= all,
+                        "match {i} frame {f}: fighter {who}: {washed} of {all} washed out, {own} in its own colours"
+                    );
+                    // the ring's near half (the ball hides the rest): its side's hue
+                    // (a teammate's ring blinks red, CO2)
+                    let side = if h.2 { fighters::FRIENDLY } else { pic.rings[who] };
+                    // (nor do points behind another ball count)
+                    let others: Vec<_> = (0..m.fighters.len())
+                        .filter(|&o| o != who)
+                        .filter_map(|o| pic.fighters.ball3(o, now.tp))
+                        .map(|(c, r)| geo::on_screen(&now.view, c, r))
+                        .collect();
+                    let points: Vec<(f64, f64)> = (1..12)
+                        .map(|k| {
+                            let a = dmath::PI * f64::from(k) / 12.0;
+                            let mid = Geo::BALL_R * fighters::ring_mid();
+                            let on = (at.0 + mid * dmath::cos(a), at.1 + mid * dmath::sin(a));
+                            now.view.to_screen(on.0, on.1, 0.0)
+                        })
+                        .filter(|s| {
+                            let clear =
+                                |&((x, y), r): &((f64, f64), f64)| dmath::hypot(s.0 - x, s.1 - y) > 1.15 * r + 2.0;
+                            others.iter().all(clear)
+                        })
+                        .collect();
+                    let near = points
+                        .iter()
+                        .filter(|s| {
+                            [-1.0, 0.0, 1.0].iter().any(|d| {
+                                let p = v3([0, 1, 2].map(|c| px(s.0, s.1 + d)[c]));
+                                let off = (hue(p) - hue(side) + 180.0).rem_euclid(360.0) - 180.0;
+                                let vivid = p[0].max(p[1]).max(p[2]) - p[0].min(p[1]).min(p[2]);
+                                // (the sixth side's ring is white)
+                                if side == [240.0; 3] {
+                                    p.iter().all(|&v| v > 120.0)
+                                } else {
+                                    off.abs() <= 25.0 && vivid > 70.0
+                                }
+                            })
+                        })
+                        .count();
+                    assert!(
+                        near * 2 > points.len() || points.len() < 4,
+                        "match {i} frame {f}: fighter {who}'s ring shows at {near} of {}",
+                        points.len()
+                    );
+                    seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+        });
+        let seen = seen.into_inner();
+        assert!(seen > 40, "{seen} hit frames looked at");
+    }
+
+    /// The squares read as squares: on the empty stage of either size, neighbours differ by at least 5 of 255.
     #[test]
     fn neighbouring_squares_differ() {
-        let m = &matches()[1];
+        for side in [matches()[1].stage, 8] {
+            let mut m = matches()[1].clone();
+            m.stage = side;
+            squares_differ(&m);
+        }
+    }
+
+    fn squares_differ(m: &Match) {
         let pic = picture(m, art(m, 30));
         let (img, now) = bare_stage(&pic, 0.0, false);
         let n = i32::from(m.stage);
