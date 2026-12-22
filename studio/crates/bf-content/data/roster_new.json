@@ -912,7 +912,7 @@
    "color": [244, 184, 160],
    "dark": [138, 90, 78],
    "corner": "red",
-   "view": [26, 20, 0],
+   "view": [-10, 8, 0],
    "weapon": {"kind": "sleepwalk", "style": "sleepwalk", "name": "SLEEPWALK"},
    "abilities": {
     "unlock1": {"name": "COUNTING SHEEP", "kind": "counting_sheep", "every_bars": 5},

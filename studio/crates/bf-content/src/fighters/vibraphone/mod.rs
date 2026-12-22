@@ -39,8 +39,9 @@ pub fn sound(k: usize, ff: &FightFile) -> Option<Box<dyn Sound>> {
     Some(Box::new(VibraphoneSound::new(k)))
 }
 
-/// Its model.
-pub const MESH: Option<&str> = None;
+/// Its model (`data/models/VIBRAPHONE.json`, made from photos: `reference/models/vibraphone/NOTES.md`), compiled in.
+/// It is made for the usual size in the ball (`sprite_k` 0.80), where it just clears the glass's rim.
+pub const MESH: Option<&str> = Some(include_str!("../../../data/models/VIBRAPHONE.json"));
 
 /// Its music does not feed its fight.
 pub const MUSIC_FEEDS_FIGHT: bool = false;

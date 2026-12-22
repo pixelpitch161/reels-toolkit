@@ -103,3 +103,74 @@ the instrument's height (rail to floor 292 to 835). On the Kelly Martin and Prem
 | Red yarn mallet head | yarn mallets | (176, 25, 46) |
 | Mallet heads, purple, navy, blue | overhead | (129, 72, 137), (33, 39, 61), (57, 69, 128) |
 | Birch stick | overhead | (203, 178, 142) |
+
+## Model and previews
+
+`studio/scripts/models/vibraphone_model.py` writes `studio/crates/bf-content/data/models/VIBRAPHONE.json` (803 faces;
+MARIMBA has 840, CIMBASSO 1290). It is MARIMBA's script's method and file format (boxes and prisms, standard library
+only), with x from the low end to the high, y up and z towards the camera, so the audience sees the long tubes on the
+left and the motor on the right. Bars and tubes are built in two rows as measured above; the whole is 1.62 : 1.33 : 0.88
+(width, height, depth) before scaling.
+
+In the fight the glass is about 43 px across and the instrument in it about 32 x 28 px; on the VS card 116 px and 88 x
+76 px. The sprite camera looks down only 16 degrees, and it inks every pixel that touches the background. Changed on
+purpose for that:
+
+- **Eight naturals and five accidentals** (F to F, grouped 3 and 2) for the real 22 and 15: at ball size a bar is 2 px
+  of rose and 1 px of shadow, the least at which the row still reads as separate bars. Seven were a little cleaner at
+  ball size and too stubby on the card.
+- **A sloped bed.** The bars lie on a bed tipped 27 degrees towards the viewer (flat in life), with the tubes, legs and
+  pedal upright under it. Flat, both rows together would be about 5 px high at the low end; tipped, they are about 13 px
+  and show the two rows, the grouping and the taper. The naturals' longest is 1.8 times the shortest (life 2.1).
+- **Bars and tubes instead of rail.** The front bars reach out over a thin black rail (as on the RCA photo) rather than
+  lying inside it, so it does not read as a keyboard in a case. The bars, rails and end boxes are 0.4 of the height
+  (life 0.16).
+- **The arch.** The front row's tubes are each about 0.87 of the one before, as measured above; the back row's rise
+  again to the high end, as from the audience's side (Kelly Martin's photo). The tubes are fat enough to overlap, so no
+  background shows between them and no ink runs up between them: a bright curtain with a clean arch under it. This is
+  what MARIMBA does not have (its tubes are one brass slope, and its bars a dark wooden slab).
+- **Painted aluminium.** Tubes, pedal, fan and trims are drawn unshaded in their own five tones, a white stripe left of
+  the middle and a dark right edge, darker in the rail's shadow. Lit by the renderer an upright silver face comes out
+  dull grey.
+- **The pedal** is a long bar across half the width, fatter than life, and stands in front of a black stretcher that is
+  a little higher than it, so the ink falls on the stretcher and the bar stays white at ball size. One black rod runs up
+  from it.
+- **The motor** is a box at the high end, the fan on its front (in life the pulleys and discs hide inside the box and
+  the tube mouths): an aluminium disc with three dark blades and a cream hub, on black, about 4 px in the fight. On its
+  top the lid's hinge line and screws. One tube mouth shows in the gap between the accidentals' groups, with the axle
+  across it and its disc half open.
+- **The frame** is near-black warm brown, two legs at each end, a crossbar between them, wheels turned to face the
+  viewer so that they read as wheels, thin aluminium strips on the end boxes' front edges.
+- **Colours.** The bars are the fighter's rose gold (250, 178, 150 in the model, which the renderer's light makes 239,
+  170, 144 in the ball) with one pale line of light across the whole row and (138, 90, 78) on their sides; the damper
+  felt between the rows is the one cream accent. The gold of the Mussers in the photos is left out on purpose: rose bars
+  over silver tubes is this fighter, and tells it from MARIMBA at a glance.
+- **Left off.** The mallets (the picture code draws them), the cords (only their posts are there), the damper's rods,
+  the belt, the speed dial and the switch, and all lettering.
+- **Size and place.** The model is scaled to a bounding sphere of 1.18, not 1, and sits 0.06 (before scaling) above the
+  ball's middle: only its corners reach that far, and at the usual size (`sprite_k` 0.80) and any yaw of its view the
+  picture stays within 0.89 of the glass, clear of the rim, while the pedal stands clear of the health number. A look
+  that wants it bigger in the ball must not go much above 0.80.
+- **View.** `[-10, 8, 0]` in `roster_new.json` (it was `[26, 20, 0]`): it swings between -18 and -2 degrees, the high
+  end and its motor towards the camera. Nearly from the front the bars and tubes stand on whole pixels; past about 20
+  degrees at ball size the bars run into each other. It also turns the other way from MARIMBA (30).
+
+`preview.png` is drawn with a copy of the sprite camera and shading, not the game itself: from the left, the model at
+380 px; in a ball at 60 px and at 44 px (x4) at the size the game gives it; MARIMBA and PIANO in a ball at 60 px for
+comparison. `render_vs_card_x3.png` is the model as the game shows it on the VS card (`ballfight frame
+studio/fights/dev/vibraphone_vs_target_dummy.toml --frame 20`, the ball cropped and tripled), with the fighter's panel
+(`panels::vibraphone`, the sheep over the bars) behind it; `render_fight_x9.png` is the ball in the same fight at frame
+160 (cropped, nine times).
+
+Compared with the photos and the neighbours on 2026-12-22:
+
+1. The first pass (real slope of the outer edges, bars sunk between rails, tall end boxes, yaw 26) read as a keyboard on
+   a stand; the tubes were a few loose pixels and the pedal was all ink. The bars were moved out over the rail, the end
+   boxes lowered, the bed raised to give the tubes room, the tubes made to overlap and repainted, the arch closed on the
+   right, the stretcher put behind the pedal, the view turned to the front.
+2. Now, at 43 px, in the original ring, on the Ice Rink's white floor and on the Neon Grid's black one: a row of rose
+   bars, a curtain of silver tubes in an arch, a white pedal bar, a black frame on legs and the motor's bright disc. At
+   card size the grouping 3 and 2, the felt, the fan's blades, the wheels and the tube mouth show too. Next to MARIMBA
+   (a dark red slab over a brass slope, no pedal) the two read apart; judged by eye by its maker, not shown to anybody
+   else. Weak points: the ball's own glint covers the two lowest accidentals, and at ball size the accidentals are
+   mostly their ink outline.
