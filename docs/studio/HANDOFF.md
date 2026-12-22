@@ -17,11 +17,11 @@ guide (`guide\index.html` in the program folder, written with the app's own pict
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
 
-**What it can make.** Any of the 2,862 pairings (54 fighters, each against each of the other 53, either side), on any
+**What it can make.** Any of the 2,970 pairings (55 fighters, each against each of the other 54, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
 sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
 
-**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 54 names,
+**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 55 names,
 `bf_content::themes::PORTED_THEMES` 62).
 
 - **The 20 kit fighters are exact** against the Python kit: ACOUSTIC, ALTO SAX, BASS CLARINET, BASS DRUM, BASSOON,
@@ -30,15 +30,15 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 24 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 22), each with its own move set and VS
+- **The 25 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 22), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
   SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (these three arrived in version 1.10.0,
   Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), SUB-CONTRABASS SAX (Dec 9,
   see "The Sub-contrabass Sax" under the fight rework), SOPRILLO SAX (Dec 9, see "The Soprillo Sax" there), BASS
   TRUMPET (Dec 13, see "The Bass Trumpet" there), VOICE (Dec 18, see "The Voice" there), BASS RECORDER
   (Dec 22, see "The Bass Recorder" there), CONTRA-ALTO CLARINET (Dec 22, see "The Contra-alto Clarinet" there),
-  CIMBASSO (Dec 22, see "The Cimbasso" there), BASS FLUTE
-  (Dec 22, see "The Bass Flute" there). HORN is shown as FRENCH HORN and VOICE as MIC (their roster keys stay HORN and
+  CIMBASSO (Dec 22, see "The Cimbasso" there), BASS FLUTE (Dec 22, see "The Bass Flute" there), ALTO CLARINET
+  (Dec 22, see "The Alto Clarinet" there). HORN is shown as FRENCH HORN and VOICE as MIC (their roster keys stay HORN and
   VOICE).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
   tango, heist, horror trap, hot jazz, mambo, prog duel, second line, stadium rock.
@@ -861,6 +861,42 @@ polite gentleman in a bowler hat. The design, how it was argued and what was cut
   (`FRAIL` 2). `ballfight pairs --only "BASS FLUTE" --dmg 0.45 --seeds 12`: 64%, 0% without a K.O., the K.O. at 37 s
   on average. ALTO SAX, BARI SAX, DRUMS and FLUTE beat it every time, CONTRA-ALTO CLARINET nearly.
 - **The Classic sound lock** gained CIMBASSO v BASS FLUTE.
+
+### The Alto Clarinet, the ninth fighter born reworked (Dec 22)
+
+One of the ten fighters the owner asked for on Dec 22 with no pick rounds. A player's place in a band is its "chair",
+and wind bands of the 1940s debated taking the alto clarinet's away, so it brought its own: it hits the enemy with a
+chair, sits it down in it, and the chair throws it out. ALTO is also what stop signs say in Mexico and Central America, so a
+red ALTO! octagon stops the music. The design and its brainstorm: `2026-12-22-alto-clarinet-design.md`. Boxing only.
+
+- **The engine** is `bf-sim/src/brain/alto_clarinet.rs` with `alto_clarinet/chairs.rs`, `reaction.rs` and `first.rs`
+  (tests in `alto_clarinet/tests.rs`). TAKE A SEAT: the WHACK on a strong beat, the seat under the enemy a beat later, the
+  way out a beat after that. Every WHACK that lands gets it a better seat (`Seat`: folding chair, office chair, recliner, sofa).
+  MUSICAL CHAIRS (both run round two chairs; one goes, ALTO! stops the band, and the last chair has two endings, by who
+  is nearer), CHAIR REACTION (nine chairs round the ring fall like dominoes, the biggest on the enemy) and FIRST CHAIR
+  (under 250 HP: a folding chair as big as the ring snaps shut on the enemy, the band stops, the clarinet plays five
+  notes alone, and the enemy is thrown at the phone's glass). One special at a time; everything that holds the enemy
+  checks every step that nothing else drives it, and a test holds that against every other fighter. Its roster kinds
+  (`seats`, `musical_chairs`, `chair_reaction`, `first_chair`) carry only names; every number is a constant in the
+  brain files, and the picture and the sound work from its own events (`ac_*`, listed at the top of each file).
+- **The picture** is `bf-content/src/fighters/alto_clarinet/`. Its seats are real low-poly models (`seats.rs`) that
+  fold, spin, recline, tumble and open: `mesh.rs` is a small painter of its own, in the ring's camera, with a depth
+  buffer, hard-banded chrome and an ink line. A frame's seats are drawn once into a sheet and laid on the picture pixel
+  by pixel against its depth, so a ball sits **in** a chair and a leg passes in front of it. `lab.rs` says what is
+  where at a time `t` (a file for each special in `lab/`), `scenes.rs` has the two endings, SEAT TAKEN and CHAIR
+  REMOVED. Its numbers are the engine's, copied: change both. It is a dark fighter, so it brought one opt-in look hook,
+  `wins_colour` (its WINS! and its name on the HUD are a lighter green).
+- **The sound.** `sound.rs`: a figure climbs a chord note further for every better seat (3, 5, 7, 8), so the promotion
+  is a tune; MUSICAL CHAIRS runs round to *Pop Goes the Weasel*; the solo stops on the leading note, and its victory
+  plays the note that was missing. The chairs' own noises stay out of 150 to 1500 Hz, which is the clarinet's. Its
+  instrument is Acl1 on the reed engine (Ac1 is the accordion's), built without a listening round, for the owner's ear;
+  its Composer 2 sheet is in `composer2/idiom/reeds.rs`.
+- **The model** (`scripts/models/alto_clarinet_model.py`, photos and notes in `reference/models/alto_clarinet/`) was
+  made from nine Commons photos.
+- **Balance.** Two hits a bar and frail, every hit on it counting 2.2 times (`FRAIL`). `ballfight pairs --only "ALTO
+  CLARINET" --dmg 0.45 --seeds 12`: 51%, 0% without a K.O., the K.O. at 36 s on average. ALTO SAX, CONTRABASSOON, DRUMS,
+  HARP, SOPRILLO SAX, TIMPANI and TROMBONE beat it every time.
+- **The Classic sound lock** gained ALTO CLARINET v PIANO (the list wraps round to PIANO).
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
 

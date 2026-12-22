@@ -1,4 +1,4 @@
-# The Alto Clarinet, the 51st fighter: MUSICAL CHAIRS
+# The Alto Clarinet, the 55th fighter: MUSICAL CHAIRS
 
 Asked for by Aedan on 2026-12-22 (one thread per new fighter; the brainstorm is the thread's own, with subagents; build
 everything up to the merge, merge only on his okay). Four designers brought 79 themes and 12 worked-out kits and voted
@@ -61,7 +61,7 @@ else drives it, and lets go at once if so.
 
 ## Sound
 
-Own voice in the reed engine (Ac1): between the clarinet and the bass clarinet, darker and breathier than the first, quicker
+Own voice in the reed engine (Acl1): between the clarinet and the bass clarinet, darker and breathier than the first, quicker
 than the second. The second hits land on the chord's 1, 3, 5, 7 and 8 as the seats grow, so the climb is a tune. MUSICAL
 CHAIRS runs round to *Pop Goes the Weasel* in the fight's own scale. CHAIR REACTION is a run up to the leading note, which
 the crash resolves. FIRST CHAIR's solo stops on the leading note; at its victory it plays the missing last note.

@@ -1,9 +1,9 @@
-"""ALTO CLARINET's low-poly model for BALLFIGHT Studio (the 51st fighter, 2026-12-22).
+"""ALTO CLARINET's low-poly model for BALLFIGHT Studio (the 55th fighter, 2026-12-22).
 
 Writes studio/crates/bf-content/data/models/ALTO CLARINET.json in the format of the exported models (format 1: faces
 with P, n, rgb, spec, emit, gid, two), centred on its bounding box and scaled to fit a unit sphere, in CLARINET.json's
 frame. Built from photos of real modern E flat alto clarinets (Wikimedia Commons; sources, licences and what they show
-are in studio/reference/models/alto-clarinet/). The numbers marked PHOTO come from them: the side profile (neck, U bend,
+are in studio/reference/models/alto_clarinet/). The numbers marked PHOTO come from them: the side profile (neck, U bend,
 bell) from the Buffet Prestige 1503, the keywork from the Yamaha YCL-631 II.
 
 Run from the clone root: python studio/scripts/models/alto_clarinet_model.py
@@ -96,7 +96,7 @@ def sweep(path, radii, rgb, spec=0.9, sides=8, two=False, caps=False, inside=Fal
 # the bell's side (the front of the instrument), +z the side turned to the camera.
 LONG = 0.8 * 705.0            # a fifth shorter than life, so the neck, the keys and the bell are bigger in the ball
 SLIM = 14.0                   # PHOTO: the body's radius
-FAT = 1.95                    # and the body this much fatter: at a ball's size life's tube is 2 pixels wide
+FAT = 2.35                    # and the body this much fatter: at a ball's size life's tube is 2 pixels wide
 BODY = SLIM * FAT
 
 
@@ -200,10 +200,11 @@ def rod(x, u0, u1, z, posts=3):
         sweep([[x * 0.7, y, z * 0.7], [x * 1.04, y, z * 1.04]], 4.6, SILVER_HI, spec=1.0, sides=6, caps=True)
 
 
+CUPS = 0.72                   # the finger cups this much smaller, so the dark wood shows round them at a ball's size
 # PHOTO: the finger cups down the front, bigger as they go down; two wide ones by the bell
 for u_down, dx, r in ((0.37, -3.0, 14.0), (0.42, 1.0, 13.0), (0.47, -2.0, 15.0),
                       (0.59, -2.0, 16.0), (0.645, 1.0, 17.0), (0.70, -1.0, 17.5), (0.82, 3.0, 20.0), (0.915, 0.0, 21.0)):
-    cup(u_down, dx, r)
+    cup(u_down, dx, r * CUPS)
 # PHOTO: the register key alone near the top, and the two teardrop throat keys
 cup(0.075, 6.0, 9.0)
 leaf((4.0, y_at(0.235)), (17.0, y_at(0.335)), 8.0, BODY + 5.0)
@@ -226,8 +227,9 @@ for u_down in (0.15, 0.19):
 sweep([[-BODY, y_at(0.59), -8.0], [-BODY - 14.0, y_at(0.595), -10.0], [-BODY - 16.0, y_at(0.575), -10.0]], 3.6, SILVER_DK,
       spec=0.8, sides=6, caps=True)
 
-# held as a player holds it: off vertical, the bell down in front (+x), the mouthpiece up at -x, as CLARINET
-TILT = math.radians(27.0)
+# nearly upright, as it stands on its peg: the bell down in front (+x), the mouthpiece up at -x, clear of the ball's own
+# shine, which is up at the left (tipped as CLARINET is, the shine hides the whole neck)
+TILT = math.radians(5.0)
 CO, SI = math.cos(TILT), math.sin(TILT)
 for f in faces:
     f['P'] = [[p[0] * CO - p[1] * SI, p[0] * SI + p[1] * CO, p[2]] for p in f['P']]
