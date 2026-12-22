@@ -21,7 +21,7 @@ use crate::common::{REF, app_harness, gpu, wgpu_setup};
 /// search's button "Stop" ("runs until you press Stop"). Then the programs and places the update and removal texts
 /// name (plan M6, Task 13): "Git" and "Rust" ("because Git (or Rust) is not installed") and the Start menu ("its Start menu and desktop shortcuts").
 /// A name of two words or more lets each of its words keep its capitals ("BAR FIGHT", "Bar Fight").
-const NAMES: [&str; 46] = [
+const NAMES: [&str; 49] = [
     "LU",
     "HUD",
     "Update",
@@ -74,6 +74,11 @@ const NAMES: [&str; 46] = [
     // The second game (Bar Fight design 8.6): "BAR FIGHT" on the line-up card and in titles, "Bar Fight" in the app.
     "BAR FIGHT",
     "Bar Fight",
+    // The first game by its name, beside the second ("Boxing only for now"), and the recipe rows that a line sends the
+    // owner to ("set the Mode to Boxing", "Type a name in Fighters to find one").
+    "Boxing",
+    "Mode",
+    "Fighters",
 ];
 
 /// The arenas' names as the Match-up's "Arena" dropdown shows them (2026-12-09): names, like the fighters' and
@@ -134,6 +139,7 @@ fn screens() -> Vec<(&'static str, ViewModel)> {
         ("desk", desk::vm()),
         ("desk, waiting", desk::waiting()),
         ("desk with a take", desk::with_take()),
+        ("desk without moves", desk::without_moves()),
         ("requests", drawers::requests()),
         ("requests open", drawers::requests_open("Flute vs Tuba")),
         ("to post", drawers::to_post().0),

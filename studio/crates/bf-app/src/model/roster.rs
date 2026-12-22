@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use bf_core::fightfile::Game;
+
 /// A one-bit picture, such as a fighter's name in pixel letters. Row-major; `h` is 7 for one line of text.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PixelMask {
@@ -69,6 +71,9 @@ pub struct RosterEntry {
     pub color: [u8; 3],
     /// Built and ready to fight; the others are shown disabled.
     pub available: bool,
+    /// The games that have moves for it, in the Mode row's order: the engine's answer (`bf_content::has_moves`), asked
+    /// once as the roster is made. A new fighter goes to Boxing first, so for a while Boxing is its only one.
+    pub moves: Vec<Game>,
     /// Its notes are its weapon, so the chord loop and the music seed feed its fights.
     pub music_feeds_fight: bool,
     /// The composer writes its part under Composed (its instrument has an idiom sheet), so "How showy" and "How
@@ -86,6 +91,13 @@ pub struct RosterEntry {
     pub traits: Vec<String>,
     /// 1 heavy and stately to 3 fast and bright, for the recommended tempo; 0 when the app knows none.
     pub energy: u8,
+}
+
+impl RosterEntry {
+    /// Whether `game` has moves for it, so a fight of it can be played as that game.
+    pub fn has_moves(&self, game: Game) -> bool {
+        self.moves.contains(&game)
+    }
 }
 
 /// A fighter's home config, as far as a new match-up needs it (milestone 3 Task 59: its newest kit config).
@@ -300,6 +312,25 @@ pub const RECOMMENDED: usize = 3;
 const HOME_BONUS: u32 = 100;
 
 impl Roster {
+    /// Those of `fighters` that `game` has no moves for, left first, each once. A name the roster lacks is not among
+    /// them: a lost fighter is another matter, and has its own words.
+    pub fn without_moves(&self, fighters: &[String; 2], game: Game) -> Vec<&RosterEntry> {
+        let [left, right] = fighters;
+        [Some(left), Some(right).filter(|name| *name != left)]
+            .into_iter()
+            .flatten()
+            .filter_map(|name| self.fighters.iter().find(|f| f.name == *name))
+            .filter(|f| !f.has_moves(game))
+            .collect()
+    }
+
+    /// The fighters `game` leaves out of its list though the app offers them, in the roster's order.
+    pub fn left_out(&self, game: Game) -> Vec<&RosterEntry> {
+        (self.fighters.iter())
+            .filter(|f| f.available && !f.has_moves(game))
+            .collect()
+    }
+
     /// The themes the pair `fighters` may be set in, grouped as the picker lists them: [`CATEGORIES`] in order, then
     /// [`OTHER`], each with its themes in the roster's order. Groups with no theme are left out.
     pub fn grouped(&self, fighters: &[String; 2]) -> Vec<(String, Vec<&ThemeEntry>)> {
@@ -511,6 +542,37 @@ mod tests {
 
     fn pair() -> [String; 2] {
         ["FLUTE".to_string(), "TUBA".to_string()]
+    }
+
+    /// A game leaves out the offered fighters it has no moves for, in the roster's order, and a pair's fighters without
+    /// moves are named left first, each once. Boxing leaves nobody out; a fighter the app does not offer, or a name the
+    /// roster lacks, is no answer to this question.
+    #[test]
+    fn a_game_leaves_out_who_it_has_no_moves_for() {
+        let mut r = crate::seam::sample::roster();
+        for game in crate::model::draft::GAMES {
+            assert!(r.left_out(game).is_empty(), "{game:?}: every sample fighter has moves");
+        }
+        crate::seam::sample::boxing_only(&mut r, &["TUBA", "OBOE"]);
+        let names = |fighters: Vec<&RosterEntry>| fighters.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
+        let order: Vec<&str> = (r.fighters.iter().map(|f| f.name.as_str()))
+            .filter(|n| ["TUBA", "OBOE"].contains(n))
+            .collect();
+        assert_eq!(names(r.left_out(Game::BarFight)), order, "in the roster's order");
+        assert!(r.left_out(Game::Boxing).is_empty());
+        let of = |a: &str, b: &str, game| names(r.without_moves(&[a.to_string(), b.to_string()], game));
+        assert_eq!(of("FLUTE", "TUBA", Game::BarFight), ["TUBA"]);
+        assert_eq!(of("TUBA", "OBOE", Game::BarFight), ["TUBA", "OBOE"]);
+        assert_eq!(of("TUBA", "TUBA", Game::BarFight), ["TUBA"], "once");
+        assert!(of("FLUTE", "TROMBONE", Game::BarFight).is_empty());
+        assert!(of("TUBA", "OBOE", Game::Boxing).is_empty());
+        assert!(
+            of("FLUTE", "KAZOO", Game::BarFight).is_empty(),
+            "a lost fighter has its own words"
+        );
+        // one that is not offered anywhere yet is not left out of this game
+        r.fighters.iter_mut().find(|f| f.name == "OBOE").unwrap().available = false;
+        assert_eq!(names(r.left_out(Game::BarFight)), ["TUBA"]);
     }
 
     fn five() -> Roster {

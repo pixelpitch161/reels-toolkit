@@ -10,7 +10,7 @@
 //! Instagram tags when it is saved again (the Instagram text's first line is the caption).
 
 use bf_core::event::Value;
-use bf_core::fightfile::{BarSettings, Captions, FightFile, Game, Music, REWORK};
+use bf_core::fightfile::{BarSettings, Captions, FightFile, Game, Music, NameStatus, REWORK};
 use bf_sound::music::Style;
 
 use crate::model::draft::{CaptionTexts, Draft, FighterTuning, Request};
@@ -159,8 +159,13 @@ pub(crate) fn set_music(m: &mut Music, theme: &str, chord_loop: usize) {
     }
 }
 
-/// The fight file of a draft, as [`fight_file`] makes it, keeping apart the pair that has no music.
+/// The fight file of a draft, as [`fight_file`] makes it, keeping apart the pair that has no music. Everything the
+/// engine makes of a draft (its card, balance, search, take, pictures and job) starts here, so here the draft's game is
+/// asked first whether it has moves for the two ([`no_moves`]).
 pub(crate) fn build(draft: &Draft) -> Result<FightFile, Unusable> {
+    if let Some(problem) = no_moves(draft.game, &draft.fighters) {
+        return Err(Unusable::Other(problem));
+    }
     let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
     let (mut ff, from_file) = base_and_origin(draft)?;
     // Opened from its file and then the corners changed over: what the file has for each side goes along.
@@ -371,15 +376,18 @@ pub(crate) fn no_music_problem(fighters: &[String; 2]) -> String {
     )
 }
 
+/// Why `fighters` cannot fight in `game` when it has no moves for one of them ([`bf_content::without_moves`]): the first
+/// such fighter in [`wording::no_moves`]'s sentence. A name the roster lacks is not that: it has words of its own.
+pub(crate) fn no_moves(game: Game, fighters: &[String]) -> Option<String> {
+    let name = bf_content::without_moves(game, fighters)?;
+    (bf_content::name_status(name) == NameStatus::Known).then(|| wording::no_moves(game, name))
+}
+
 /// Why a fight file cannot be played as a Bar Fight, as the screen says it: a fighter with no Bar Fight kit by its name
 /// as shown, with the two ways out; anything else in `bf_barfight`'s own words, as a sentence.
 pub(crate) fn bar_problem(e: &bf_barfight::BarError) -> String {
     match e {
-        bf_barfight::BarError::NoKit(name) => format!(
-            "{} has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, or set the Mode to \
-             Boxing.",
-            wording::display_name(name)
-        ),
+        bf_barfight::BarError::NoKit(name) => wording::no_moves(Game::BarFight, name),
         other => plain(other),
     }
 }

@@ -64,6 +64,8 @@ const CHIP_GAP: f32 = 6.0;
 const CHIP_MIN_W: f32 = 150.0;
 /// The space above a section's name in the roster, after the chips of the section before it.
 const SECTION_GAP: f32 = 10.0;
+/// The line under the roster's list, with the gap over it: the list ends this far above the panel's foot.
+const LIST_FOOT_H: f32 = 22.0;
 
 /// "Add to queue"'s key cap.
 pub const ADD_KEYS: &str = "Ctrl+Enter";
@@ -479,7 +481,7 @@ fn fighters(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             && let Some(first) = vm
                 .roster
                 .as_ref()
-                .and_then(|r| find_fighters(r, &text).into_iter().find(|f| f.available))
+                .and_then(|r| find_fighters(r, vm.draft.game, &text).into_iter().find(|f| f.available))
         {
             out.push(Action::PickFighter {
                 side,
@@ -606,13 +608,19 @@ fn corner(ui: &mut Ui, vm: &ViewModel, side: usize, name: &str, out: &mut Vec<Ac
     }
 }
 
-/// The roster's fighters that `text` finds, best first: those whose shown name starts with it, then those whose
-/// shown name holds it, then those whose roster name does, then those of a section whose name does; in the
-/// roster's order within each. Empty text finds them all.
-pub fn find_fighters<'a>(roster: &'a Roster, text: &str) -> Vec<&'a RosterEntry> {
+/// The fighters of `game`'s list that `text` finds, best first: those whose shown name starts with it, then those whose
+/// shown name holds it, then those whose roster name does, then those of a section whose name does; in the roster's
+/// order within each. Empty text finds the whole list: every fighter the game has moves for.
+pub fn find_fighters<'a>(roster: &'a Roster, game: Game, text: &str) -> Vec<&'a RosterEntry> {
+    let listed = roster.fighters.iter().filter(|f| f.has_moves(game));
+    matches(listed, text)
+}
+
+/// Those of `fighters` that `text` finds, best first ([`find_fighters`]).
+fn matches<'a>(fighters: impl IntoIterator<Item = &'a RosterEntry>, text: &str) -> Vec<&'a RosterEntry> {
     let t = text.trim().to_lowercase();
     if t.is_empty() {
-        return roster.fighters.iter().collect();
+        return fighters.into_iter().collect();
     }
     let rank = |f: &RosterEntry| {
         let shown = f.display.to_lowercase();
@@ -628,13 +636,38 @@ pub fn find_fighters<'a>(roster: &'a Roster, text: &str) -> Vec<&'a RosterEntry>
             None
         }
     };
-    let mut found: Vec<(u8, &RosterEntry)> = roster.fighters.iter().filter_map(|f| rank(f).map(|r| (r, f))).collect();
+    let mut found: Vec<(u8, &RosterEntry)> = (fighters.into_iter()).filter_map(|f| rank(f).map(|r| (r, f))).collect();
     found.sort_by_key(|(r, _)| *r);
     found.into_iter().map(|(_, f)| f).collect()
 }
 
+/// What the roster panel says over its list: how to find a fighter, or how many of `game`'s fighters `text` finds; when
+/// it finds only fighters that `game` has no moves for, who they are ("Cornet is Boxing only for now.").
+fn head_words(roster: &Roster, game: Game, text: &str) -> String {
+    let t = text.trim();
+    if t.is_empty() {
+        return "Type a name in Fighters to find one. Enter takes the first.".to_string();
+    }
+    match find_fighters(roster, game, t).len() {
+        0 => wording::left_out_by_name(&matches(roster.left_out(game), t), game)
+            .unwrap_or_else(|| format!("No fighter matches \u{201c}{t}\u{201d}")),
+        n => format!(
+            "{} for \u{201c}{t}\u{201d}",
+            wording::plural(n as u64, "match", "matches")
+        ),
+    }
+}
+
+/// The quiet line at the list's foot: how many fighters `game` has no moves for ("10 fighters are Boxing only for
+/// now."). `None` while it leaves nobody out, and with an empty list, as the line over it says why it is empty.
+fn foot_words(roster: &Roster, game: Game, text: &str) -> Option<String> {
+    let left_out = wording::left_out_by_number(&roster.left_out(game), game)?;
+    (!find_fighters(roster, game, text).is_empty()).then_some(left_out)
+}
+
 /// The right panel while the Fighters section changes corner `side`: "Back to fights", what is being looked for,
-/// and the roster as the find field filters it, best match first. A chip's click puts that fighter in the corner.
+/// and the roster as the find field filters it, best match first: the fighters the draft's game has moves for, and at
+/// the foot how many it leaves out. A chip's click puts that fighter in the corner.
 pub fn roster(ui: &mut Ui, vm: &ViewModel, side: usize, out: &mut Vec<Action>) {
     let Some(roster) = vm.roster.as_ref() else {
         return;
@@ -658,19 +691,8 @@ pub fn roster(ui: &mut Ui, vm: &ViewModel, side: usize, out: &mut Vec<Action>) {
             RichText::new(format!("The {which} corner")).font(section()).color(TEXT),
         );
     });
-    let found = find_fighters(roster, &vm.desk.find);
-    let words = if vm.desk.find.trim().is_empty() {
-        "Type a name in Fighters to find one. Enter takes the first.".to_string()
-    } else {
-        match found.len() {
-            0 => format!("No fighter matches \u{201c}{}\u{201d}", vm.desk.find.trim()),
-            n => format!(
-                "{} for \u{201c}{}\u{201d}",
-                wording::plural(n as u64, "match", "matches"),
-                vm.desk.find.trim()
-            ),
-        }
-    };
+    let found = find_fighters(roster, vm.draft.game, &vm.desk.find);
+    let words = head_words(roster, vm.draft.game, &vm.desk.find);
     plain(ui, RichText::new(words).font(small()).color(MUTED));
     let width = ui.available_width();
     let columns = (((width + CHIP_GAP) / (CHIP_MIN_W + CHIP_GAP)).floor() as usize).clamp(1, 4);
@@ -680,9 +702,12 @@ pub fn roster(ui: &mut Ui, vm: &ViewModel, side: usize, out: &mut Vec<Action>) {
     // (woodwinds, brass, strings, keys and electronics, percussion), then Misc under its name, in score order within each.
     // A name typed shows the matches best first, without the sections.
     let sectioned = vm.desk.find.trim().is_empty();
+    let foot = foot_words(roster, vm.draft.game, &vm.desk.find);
+    let foot_h = if foot.is_some() { LIST_FOOT_H } else { 0.0 };
     let area = ScrollArea::vertical()
         .id_salt("recipe roster scroll")
-        .auto_shrink([false, false]);
+        .auto_shrink([false, false])
+        .max_height((ui.available_height() - foot_h).max(0.0));
     buttons::scrolled(ui, area, |ui| {
         ui.spacing_mut().item_spacing = vec2(CHIP_GAP, 3.0);
         if !sectioned {
@@ -700,6 +725,9 @@ pub fn roster(ui: &mut Ui, vm: &ViewModel, side: usize, out: &mut Vec<Action>) {
             chip_rows(ui, vm, &fighters, side, columns, chip_w, &counts, out);
         }
     });
+    if let Some(words) = foot {
+        plain(ui, RichText::new(words).font(small()).color(MUTED));
+    }
 }
 
 /// The sections in the order the roster shows them.
@@ -1143,7 +1171,9 @@ mod tests {
     #[test]
     fn the_find_field_ranks_shown_names_first() {
         let r = crate::seam::sample::roster();
-        let names = |t: &str| -> Vec<String> { find_fighters(&r, t).iter().map(|f| f.display.clone()).collect() };
+        let names = |t: &str| -> Vec<String> {
+            (find_fighters(&r, Game::Boxing, t).iter().map(|f| f.display.clone())).collect()
+        };
         assert_eq!(names("tub").first().map(String::as_str), Some("Tuba"));
         assert_eq!(names("").len(), r.fighters.len());
         assert!(names("zzz").is_empty());
@@ -1157,7 +1187,7 @@ mod tests {
     #[test]
     fn the_roster_is_grouped_by_section() {
         let r = crate::engine::content::roster();
-        let all = find_fighters(&r, "");
+        let all = find_fighters(&r, Game::Boxing, "");
         let groups = roster_sections(&all);
         let order: Vec<Section> = groups.iter().map(|(s, _)| *s).collect();
         assert_eq!(order, SECTIONS.to_vec());
@@ -1182,6 +1212,64 @@ mod tests {
         assert!(names(Section::Keys).contains(&"PIANO"));
         assert!(names(Section::Percussion).contains(&"SNARE DRUM"));
         assert_eq!(names(Section::Misc), ["VOICE"]);
+    }
+
+    /// The list holds only the fighters the draft's game has moves for: in its sections (one with nobody left is not
+    /// shown), and in what the find field finds. A line at its foot says how many are left out. In Boxing, and while
+    /// nobody is left out, the panel is as it was, with no such line.
+    #[test]
+    fn the_list_is_the_games_own() {
+        let mut r = crate::seam::sample::roster();
+        for game in GAMES {
+            assert_eq!(find_fighters(&r, game, "").len(), r.fighters.len(), "{game:?}");
+            assert_eq!(foot_words(&r, game, ""), None, "{game:?}: nobody is left out");
+        }
+        let drums: Vec<String> = (r.fighters.iter())
+            .filter(|f| f.section == Section::Percussion)
+            .map(|f| f.name.clone())
+            .collect();
+        let mut new: Vec<&str> = drums.iter().map(String::as_str).collect();
+        new.extend(["TUBA", "OBOE"]);
+        crate::seam::sample::boxing_only(&mut r, &new);
+        let bar = find_fighters(&r, Game::BarFight, "");
+        assert_eq!(bar.len(), r.fighters.len() - new.len());
+        assert!(!bar.iter().any(|f| new.contains(&f.name.as_str())));
+        let shown: Vec<Section> = roster_sections(&bar).iter().map(|(s, _)| *s).collect();
+        assert!(!shown.contains(&Section::Percussion), "{shown:?}: nobody is left in it");
+        assert!(shown.contains(&Section::Brass) && shown.contains(&Section::Woodwinds));
+        let foot = format!("{} fighters are Boxing only for now.", new.len());
+        assert_eq!(foot_words(&r, Game::BarFight, ""), Some(foot.clone()));
+        assert_eq!(find_fighters(&r, Game::Boxing, "").len(), r.fighters.len());
+        assert_eq!(foot_words(&r, Game::Boxing, ""), None);
+        // found by name: only those the game has moves for, and the foot's line stays while the list has some
+        let names = |found: Vec<&RosterEntry>| found.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
+        assert!(names(find_fighters(&r, Game::Boxing, "tub")).contains(&"TUBA".to_string()));
+        assert!(names(find_fighters(&r, Game::BarFight, "tub")).is_empty());
+        assert!(!names(find_fighters(&r, Game::BarFight, "brass")).contains(&"TUBA".to_string()));
+        assert_eq!(foot_words(&r, Game::BarFight, "brass"), Some(foot));
+    }
+
+    /// When the text finds only fighters the game has no moves for, the panel says who they are, best match first, in
+    /// place of an empty list with no reason, and once: no foot line then. A name nobody has is still no match.
+    #[test]
+    fn a_name_found_only_among_those_left_out_is_said() {
+        let mut r = crate::seam::sample::roster();
+        crate::seam::sample::boxing_only(&mut r, &["TUBA", "OBOE", "BASSOON"]);
+        let words = |game, t: &str| head_words(&r, game, t);
+        assert_eq!(words(Game::BarFight, " tuba "), "Tuba is Boxing only for now.");
+        assert_eq!(words(Game::BarFight, "bassoo"), "Bassoon is Boxing only for now.");
+        assert_eq!(foot_words(&r, Game::BarFight, "tuba"), None, "said once");
+        assert_eq!(words(Game::Boxing, "tuba"), "1 match for \u{201c}tuba\u{201d}");
+        assert_eq!(words(Game::BarFight, "zzz"), "No fighter matches \u{201c}zzz\u{201d}");
+        assert_eq!(foot_words(&r, Game::BarFight, "zzz"), None);
+        // with one found that has moves, the list is not empty: its count, and the foot's line
+        assert!(words(Game::BarFight, "bass").ends_with("for \u{201c}bass\u{201d}"));
+        assert_eq!(
+            foot_words(&r, Game::BarFight, "bass").as_deref(),
+            Some("3 fighters are Boxing only for now.")
+        );
+        // nothing typed: how to find one, as always
+        assert_eq!(words(Game::BarFight, ""), words(Game::Boxing, ""));
     }
 
     #[test]

@@ -11,7 +11,7 @@ use bf_core::roster::FighterCfg;
 
 use super::convert::{self, Unusable};
 use crate::model::Gen;
-use crate::model::draft::{CaptionTexts, Draft};
+use crate::model::draft::{CaptionTexts, Draft, GAMES};
 use crate::model::roster::{
     AbilityLine, FighterCard, Home, KitPair, OptionSet, OptionShape, PairMusic, PixelMask, Roster, RosterEntry,
     Section, Sprite, ThemeEntry, ThemeOptionEntry,
@@ -56,6 +56,9 @@ fn make_roster() -> Roster {
                 section,
                 color: cfg.color,
                 available: on,
+                moves: (GAMES.into_iter())
+                    .filter(|&game| bf_content::has_moves(game, name))
+                    .collect(),
                 music_feeds_fight: bf_content::music_feeds_fight(name),
                 written: bf_content::composer2::idiom::sheet(name).is_some(),
                 // the pixel name is the name as shown (HORN is drawn FRENCH HORN)
@@ -328,8 +331,8 @@ fn ball_portrait(cfg: &FighterCfg) -> Option<Sprite> {
 /// What the Match-up screen shows about the draft's fighters in the draft's game, for generation `gen`: the pair rules
 /// in words (a rule this app has no words for is shown by its key; a Bar Fight has none, as boxing's rules are not
 /// its), the captions drafted for the game and its title card ([`title_card`]) when the two can fight; otherwise no
-/// rules, empty captions, no card and the problem in words ([`cannot_fight`]). In a Bar Fight a fighter with no Bar
-/// Fight kit is that problem, said first ([`convert::bar_problem`]).
+/// rules, empty captions, no card and the problem in words ([`cannot_fight`]). A fighter the game has no moves for is
+/// that problem, said first ([`convert::no_moves`]).
 ///
 /// The card is drawn at the tempo of the draft being described, and the interface keeps it until the fighters or
 /// their order change: it is not redrawn on a tempo change (controller ruling M2-R28), since a take's own frames and
@@ -347,11 +350,6 @@ pub fn describe(r#gen: Gen, draft: &Draft) -> Event {
 /// does for a rematch, `state::queue_run`); a word that fits at no scale keeps VS.
 pub fn describe_as(r#gen: Gen, draft: &Draft, rematch: bool, intro: &crate::seam::IntroPlan) -> Event {
     let [left, right] = [draft.fighters[0].as_str(), draft.fighters[1].as_str()];
-    if draft.game == Game::BarFight
-        && let Some(name) = draft.fighters.iter().find(|name| bf_barfight::kit::kit(name).is_none())
-    {
-        return cannot_fight(r#gen, convert::bar_problem(&bf_barfight::BarError::NoKit(name.clone())));
-    }
     match convert::build(draft) {
         Ok(ff) => Event::FightInfo {
             music: convert::base_of(draft)
@@ -472,7 +470,16 @@ mod tests {
             let declared = bf_content::fighters::entry(&f.name).is_some_and(|e| e.music_feeds_fight);
             assert_eq!(f.music_feeds_fight, declared, "{}", f.name);
         }
+        // the games with moves for it: the one question's answers (`bf_content::has_moves`), in the Mode row's order
+        for f in &r.fighters {
+            let asked: Vec<Game> = (GAMES.into_iter())
+                .filter(|&game| bf_content::has_moves(game, &f.name))
+                .collect();
+            assert_eq!(f.moves, asked, "{}", f.name);
+            assert!(f.has_moves(Game::Boxing), "{} boxes", f.name);
+        }
         let get = |name: &str| r.fighters.iter().find(|f| f.name == name).expect(name);
+        assert!(get("FLUTE").has_moves(Game::BarFight), "the Flute has a Bar Fight kit");
         // and the facts known: FLUTE's and TROMBONE's music never feeds their fights; PIANO's roll does
         assert!(!get("FLUTE").music_feeds_fight && !get("TROMBONE").music_feeds_fight);
         assert!(

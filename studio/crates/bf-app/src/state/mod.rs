@@ -161,6 +161,14 @@ impl ViewModel {
         self.roster.as_ref()?.fighters.iter().find(|f| &f.name == name)
     }
 
+    /// Why `fighters` (roster names, left first) cannot play `game`: the sentence about the first of them that it has
+    /// no moves for ([`wording::no_moves`]). `None` when it has moves for both, before the roster is here, and for a
+    /// name the roster lacks (what is wrong with a lost fighter is said elsewhere).
+    pub fn no_moves(&self, fighters: &[String; 2], game: Game) -> Option<String> {
+        let lacking = self.roster.as_ref()?.without_moves(fighters, game);
+        lacking.first().map(|f| wording::no_moves(game, &f.name))
+    }
+
     /// The two fighters' colours, left then right.
     pub fn colors(&self) -> [[u8; 3]; 2] {
         [0, 1].map(|side| self.fighter(side).map_or(NO_COLOR, |f| f.color))
@@ -734,10 +742,10 @@ pub struct AppState {
     fighters_known: bool,
     /// The draft's handicap was set by hand: measured, never balanced away.
     by_hand: bool,
-    /// The fight file that was opened, kept aside while the draft plays the pair in the other game (ruling R56): the
-    /// Mode row flipping back with its fighters opens it again as it was (`set_game`); a new match-up (a fighter
-    /// picked, another draft opened) forgets it.
-    kept: Option<fight::KeptFile>,
+    /// The pair's fights in the games the Mode row left, one a game: a fight file that was opened (ruling R56), and a
+    /// fight whose pair the next game had no moves for (ruling R94). The Mode row flipping back opens it again as it
+    /// was (`set_game`); a new match-up (a fighter picked, another draft opened) forgets them.
+    kept: Vec<fight::KeptFight>,
     /// A control that feeds the fight is held (a handicap slider or field, a Bar Fight's Cover or Mix slider): nothing
     /// starts by itself until it is let go.
     held: bool,
@@ -880,7 +888,7 @@ impl AppState {
             balance_failed: false,
             fighters_known: false,
             by_hand: false,
-            kept: None,
+            kept: Vec::new(),
             held: false,
             ribbon_fixed: false,
             previews_asked: false,
@@ -1266,6 +1274,8 @@ mod desk_tests;
 mod drawer_tests;
 #[cfg(test)]
 mod frame_tests;
+#[cfg(test)]
+mod moves_tests;
 #[cfg(test)]
 mod recipe_tests;
 #[cfg(test)]
