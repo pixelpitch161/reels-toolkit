@@ -478,6 +478,9 @@ impl Schedule {
                 if crate::brain::voice::on(fight, k) {
                     crate::brain::voice::beat(fight, k, self.kb);
                 }
+                if crate::brain::recorder::on(fight, k) {
+                    crate::brain::recorder::beat(fight, k, self.kb);
+                }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
                 } else if swallow::is(fight, k) {
@@ -835,6 +838,9 @@ impl Schedule {
             }
             if crate::brain::voice::on(fight, k) {
                 crate::brain::voice::step(fight, k, dt);
+            }
+            if crate::brain::recorder::on(fight, k) {
+                crate::brain::recorder::step(fight, k, dt);
             }
             if crate::brain::bflute::on(fight, k) {
                 crate::brain::bflute::step(fight, k, dt);

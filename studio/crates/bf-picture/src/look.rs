@@ -608,6 +608,10 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// Opt-in: drawn over its own name on the fight HUD, whose first letter's corner is `at`. BASS RECORDER: the REC in its name
+    /// is red while it records.
+    fn hud_name(&self, p: &PictureCtx, img: &mut Img<u8>, at: (i32, i32), t: f64) {}
+
     /// Opt-in: drawn over its own side banner (N4) on the finished bytes, after the ribbon and its dot and before
     /// the move's name. SOPRILLO SAX: a live wire drawn round the ribbon.
     fn bold_banner_over(&self, p: &PictureCtx, img: &mut Img<u8>, at: &crate::bold::BannerAt<'_>) {}
