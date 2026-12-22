@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "bf-barfight"
-version = "1.31.0"
+version = "1.32.0"
 dependencies = [
  "bf-core",
  "serde",
