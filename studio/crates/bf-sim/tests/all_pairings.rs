@@ -40,6 +40,9 @@ const STAYS: usize = 30;
 /// The fighters with a move that takes them out over the ropes for longer: the stage dive, the wrecking ball's swing,
 /// the satellite, and the serpent's head round an enemy that stands at them.
 const GOES_OUT: [&str; 4] = ["TENOR SAX", "BARI SAX", "ALTO SAX", "OPHICLEIDE"];
+/// The fighters with a move that takes their enemy out over the ropes, and for how many frames at most: the shredder has
+/// it for 2.4 beats, 51 frames at 84 bpm, and coughs it back into the ring.
+const TAKES_OUT: [(&str, usize); 1] = [("CONTRA-ALTO CLARINET", 55)];
 
 fn roster() -> Vec<FighterCfg> {
     let mut all = parse_roster(include_str!("../../bf-content/data/roster.json")).expect("the roster loads");
@@ -111,9 +114,16 @@ fn sweep(edition: Option<i64>) {
                             Ok(Err(e)) => Some(format!("{tag}: {e}")),
                             Ok(Ok(rec)) => {
                                 let before = edition.is_none_or(|n| n < 2);
-                                let goes_out = pair.map(|f| before || GOES_OUT.contains(&f.name.as_str()));
+                                let stays = [0, 1].map(|k| {
+                                    let taken = TAKES_OUT.iter().find(|(name, _)| *name == pair[1 - k].name);
+                                    match taken {
+                                        _ if before || GOES_OUT.contains(&pair[k].name.as_str()) => usize::MAX,
+                                        Some(&(_, frames)) => frames,
+                                        None => STAYS,
+                                    }
+                                });
                                 let furthest = if before { FURTHEST_BEFORE } else { FURTHEST };
-                                first_problem(&rec.arrays, furthest, goes_out).map(|p| format!("{tag}: {p}"))
+                                first_problem(&rec.arrays, furthest, stays).map(|p| format!("{tag}: {p}"))
                             }
                         };
                         if let Some(said) = said {
@@ -135,8 +145,8 @@ fn sweep(edition: Option<i64>) {
 }
 
 /// The first thing wrong in a recording's per-frame arrays, in words; `furthest`: how far from the middle a fighter may
-/// be, `goes_out`: which one may stay outside.
-fn first_problem(arrays: &BTreeMap<String, Array>, furthest: f64, goes_out: [bool; 2]) -> Option<String> {
+/// be, `stays`: for how many frames in a row each may be out over the ropes.
+fn first_problem(arrays: &BTreeMap<String, Array>, furthest: f64, stays: [usize; 2]) -> Option<String> {
     for key in ["P", "V", "HP"] {
         let Some(Array::F64 { data, shape }) = arrays.get(key) else {
             return Some(format!("the recording has no {key} array of floats"));
@@ -158,7 +168,7 @@ fn first_problem(arrays: &BTreeMap<String, Array>, furthest: f64, goes_out: [boo
         if key == "P" {
             for (k, side) in ["left", "right"].into_iter().enumerate() {
                 let (from, frames) = longest_stay(data, k);
-                if frames > STAYS && !goes_out[k] {
+                if frames > stays[k] {
                     return Some(format!(
                         "the {side} fighter stays outside the ropes for {frames} frames from frame {from}"
                     ));

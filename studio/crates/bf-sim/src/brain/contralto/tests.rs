@@ -185,6 +185,40 @@ fn the_way_over_stays_in_the_ring() {
     assert!(geom::dot(w, D2) > 0.99);
 }
 
+/// The chain hauls the enemy round the spot where the fighter sits, whatever pulls at the fighter meanwhile: the SYNTH's
+/// cable once pulled it along behind the enemy, the enemy was put a chain's length further on, and both left the ring.
+#[test]
+fn it_sits_fast_while_the_chain_is_taut() {
+    let p = pair("SYNTH");
+    let (mut yanks, mut snaps) = (0, 0);
+    for seed in 0..12 {
+        for bpm in [84.0, 120.0, 174.0] {
+            let mut setup = rework(&p, seed);
+            setup.rules = crate::Rules::new(bpm, 3.5);
+            setup
+                .rules
+                .apply(&BTreeMap::from([("rework".to_string(), Value::Int(1))]))
+                .unwrap();
+            let mut f = testing::fight(&setup, false);
+            let mut sched = Schedule::new(&mut f);
+            let mut sat: Option<V2> = None;
+            for _ in 0..12_000 {
+                sched.step(&mut f);
+                inside_the_ring(&f);
+                let at = hauls(&f, 0).then_some(f.balls[0].p);
+                if let (Some(was), Some(now)) = (sat, at) {
+                    assert_eq!(was, now, "seed {seed} at {bpm} bpm, {:.2} s", f.t);
+                }
+                sat = at;
+            }
+            yanks += seen(&f.events, "ca_yank").len();
+            snaps += seen(&f.events, "snap").len();
+        }
+    }
+    assert!(yanks >= 20, "{yanks} yanks");
+    assert!(snaps > 0, "no cable ever gave way");
+}
+
 /// TAKE A NUMBER: three blows on their beats, No. 1, No. 3 and DENIED, each where the shadow stopped; the enemy's next
 /// special is refused only after a DENIED that hit.
 #[test]
