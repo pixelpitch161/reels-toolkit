@@ -5,8 +5,9 @@
 use bf_core::dmath;
 use bf_core::event::Event;
 use bf_core::roster::FighterCfg;
+use bf_picture::bold::{BannerPlay, HitSize};
 use bf_picture::camera::{Cam, V3};
-use bf_picture::img::Img;
+use bf_picture::img::{Img, RgbF};
 use bf_picture::lighting::Lights;
 use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Look, Payload, Phase, Pic};
 use bf_picture::np;
@@ -14,10 +15,13 @@ use bf_picture::raster::Frame;
 use bf_picture::ring::state::BallState;
 use bf_picture::ring::{self, PictureCtx};
 use bf_picture::scene::{R_BALL as R, to_world};
+use bf_picture::title::layout::Layout;
 
 use super::bells::Bells;
 use super::joust::Joust;
+use super::panel;
 use super::ricochet::Ricochet;
+use super::rooster::Rooster;
 use super::scene::{Scene, StickAt};
 use super::steel::{BRASS, SKY, world};
 use super::stick::Stick;
@@ -47,6 +51,7 @@ pub struct GlockenspielLook {
     bells: Bells,
     joust: Joust,
     tower: Tower,
+    rooster: Rooster,
 }
 
 impl GlockenspielLook {
@@ -57,7 +62,7 @@ impl GlockenspielLook {
 
     /// Whether its stick is on the ball at `t`.
     fn has_stick(&self, t: f64) -> bool {
-        !(self.scenes().iter()).any(|s| matches!(s.stick(t), Some(StickAt::Gone)))
+        !(self.scenes().iter()).any(|s| matches!(s.stick(t), Some(StickAt::Gone | StickAt::Lent(..))))
     }
 }
 
@@ -70,6 +75,24 @@ impl Look for GlockenspielLook {
             .collect()
     }
 
+    /// Its name on the card: the pale blue of ringing steel, which reads on both colours of its cloth.
+    fn title_name_colour(&self) -> Option<V3> {
+        Some(SKY)
+    }
+
+    /// Its panel on the VS card ([`super::panel`]): the still card has the tune's first picture, the bold one plays it.
+    fn title_pattern_with(&self, base: &mut RgbF, card: &Layout) {
+        panel::draw(base, card, 0);
+    }
+
+    fn title_pattern_frames(&self) -> usize {
+        panel::PICTURES
+    }
+
+    fn title_pattern_frame(&self, base: &mut RgbF, card: &Layout, i: usize, _n: usize) {
+        panel::draw(base, card, i);
+    }
+
     fn setup(&mut self, p: &PictureCtx, k: usize) {
         self.setup_as(p, k, &p.cfg[k]);
     }
@@ -80,7 +103,9 @@ impl Look for GlockenspielLook {
         self.bells = Bells::read(p, k);
         self.joust = Joust::read(p, k);
         self.tower = Tower::read(p, k);
+        self.rooster = Rooster::read(p, k);
         self.stick = Stick::read(p, k, &self.rico, |t| self.scenes().iter().find_map(|s| s.stick(t)));
+        self.stick.make_way(self.rooster.stay());
     }
 
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
@@ -106,8 +131,60 @@ impl Look for GlockenspielLook {
                     s.state(mine, st, t);
                 }
             }
-            Phase::Tail => {}
+            Phase::Tail => {
+                // a ball that a special had hold of when the fight ended comes down
+                for s in self.scenes() {
+                    s.state(mine, st, p.fx_clock(t));
+                }
+                if mine {
+                    self.rooster.state(st, t);
+                }
+            }
         }
+    }
+
+    /// The instrument tilts with its ball in the specials, and nods as the rooster crows.
+    fn ball(&self, p: &PictureCtx, kk: usize, _st: &BallState, t: f64, glass: V3, roll: f64) -> (V3, f64) {
+        if t < p.show.grid.t_fight {
+            return (glass, roll);
+        }
+        let mine = kk == self.k;
+        let more: f64 = self.scenes().iter().map(|s| s.roll(mine, p.fx_clock(t))).sum();
+        let nod = if mine { self.rooster.nod(t) } else { 0.0 };
+        (glass, roll + more + nod)
+    }
+
+    fn rope_press(&self, p: &PictureCtx, _s: usize, y: f64, t: f64, pts: &[[f64; 2]], yy: &mut [f64]) {
+        if t >= p.show.grid.t_fight {
+            for s in self.scenes() {
+                s.press(y, p.fx_clock(t), pts, yy);
+            }
+        }
+    }
+
+    fn bold_banner(&self, _p: &PictureCtx, name: &str, u: f64) -> Option<BannerPlay> {
+        /// From the ribbon's end to its last letter, and a letter's width, in pixels.
+        const PAD: f64 = 28.0;
+        const LETTER: f64 = 18.0;
+        let off: f64 = self.scenes().iter().map(|s| s.ribbon(name, u)).sum();
+        if off <= 0.0 {
+            return None;
+        }
+        // out over its own side; the words stand still, and each goes as the ribbon slides away from under it
+        let of = name.chars().count();
+        let bare = (((off - PAD) / LETTER).ceil().max(0.0) as usize).min(of);
+        let left = self.k == 0;
+        Some(BannerPlay {
+            hide: if left { 0 } else { bare },
+            shake: if left { -off } else { off },
+            stamp: None,
+            more: Some(if left { (of - bare, of, None) } else { (of, of, None) }),
+        })
+    }
+
+    fn bold_hit_size(&self, _p: &PictureCtx, e: &Event, by_damage: HitSize) -> Option<HitSize> {
+        // the lances' hits, the bell on the enemy's head and the crash under it have their own marks, up where they happen
+        (!matches!(e.s(7), "lance" | "strike" | "corner" | "ding" | "bellfall")).then_some(by_damage)
     }
 
     fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
@@ -133,6 +210,7 @@ impl Look for GlockenspielLook {
         if t < p.show.grid.t_fight {
             return;
         }
+        self.rooster.light(l, t);
         let t = p.fx_clock(t);
         for (q, k) in self.rico.flashes(t) {
             l.point(world(q, 0.5), SKY.map(|c| c / 255.0 * 1.5 * k), 1.0);
@@ -148,6 +226,9 @@ impl Look for GlockenspielLook {
         let st = &f.fs[self.k];
         if st.vis && !st.shattered && self.has_stick(t) {
             out.push(self.stick.shadow(st, spot, t));
+        }
+        if self.rooster.on(f.t) {
+            out.push(self.rooster.shadow(spot, f.t));
         }
         if f.t >= p.show.grid.t_fight {
             out.extend(
@@ -243,6 +324,11 @@ impl Look for GlockenspielLook {
     }
 
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        if let Some(d) = drawn.iter().find(|d| d.k == self.k) {
+            let st = &f.fs[self.k];
+            let r = |k: Option<f64>| d.rp * k.unwrap_or(1.0) + 1.3;
+            self.rooster.after(p, f, img, (d.s, (r(st.sx), r(st.sy))));
+        }
         if f.in_fight {
             let t = p.fx_clock(f.t);
             let foe = drawn.iter().find(|d| d.k != self.k).map(|d| d.s);
