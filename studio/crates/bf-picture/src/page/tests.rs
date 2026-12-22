@@ -14,6 +14,7 @@ use bf_core::turns::Clock;
 use super::camera::{WHOLE, Z_KO, Z_MAX, Z_MIN, landing, lands, to_page, to_screen};
 use super::*;
 use crate::boxlook::BallArt;
+use crate::boxlook::text::PANEL_EDGE;
 use crate::config::{FPS, H, NF, SAFE, W};
 use crate::look::DefaultLook;
 use crate::sprite::{Face, Mesh};
@@ -112,7 +113,7 @@ fn on_beat(t: f64, beat: f64) -> bool {
 
 /// The ball whose hit popped the match's last ball (for a K.O. at the aim, the ball that left the damage), and the
 /// K.O.'s time and turn.
-fn ko_shooter(m: &Match) -> Option<(usize, f64, &Turn)> {
+pub(super) fn ko_shooter(m: &Match) -> Option<(usize, f64, &Turn)> {
     let (t_ko, n) = (m.t_ko?, m.ko_turn?);
     let turn = m.turns.iter().find(|turn| turn.n == n)?;
     let by = (turn.hits.iter().rev())
@@ -1348,8 +1349,9 @@ const LIT_BURN_OVER_INK: f64 = 20.0;
 /// scorched an eighth on, at its turn's end, at each later aim and at the video's end, in the page's colours before
 /// light ([`page_layer`]): in the scorch's family ([`scorch_family`]), never the ink. On the page more than 6 units
 /// outside the edge of every bite landing with it, nothing changes as it bites. Each away from the balls, where the
-/// rests stand in ink. At the video's end the lit frame shows the scorch there, away from the marks too: far lighter
-/// than the ink still standing round it, darker and browner than the bare paper near it.
+/// rests stand in ink. At the video's end the lit frame (without the popped balls' glass, which may lie over a hole)
+/// shows the scorch there, away from the marks too: far lighter than the ink still standing round it, darker and browner
+/// than the bare paper near it.
 #[test]
 fn a_bite_leaves_a_scorched_hole() {
     let (mut seen, mut lit, mut beyond) = (0, 0, 0);
@@ -1357,7 +1359,8 @@ fn a_bite_leaves_a_scorched_hole() {
     // the least margins the lit frames keep: over the ink, under the paper, browner than the paper
     let mut least = [f64::INFINITY; 3];
     for (n, m) in MATCHES.iter().enumerate() {
-        let pic = picture(n);
+        let mut pic = picture(n);
+        pic.scene.shatters.clear();
         let end = picture_time(m, (pic.nf() - 1) as f64 / f64::from(FPS));
         let eighth = m.clock.bar / 8.0;
         let written: Vec<&bf_barfight::Write> = m.turns.iter().flat_map(|turn| &turn.writes).collect();
@@ -1815,7 +1818,7 @@ fn shot_on_its_path() {
 
 /// The art with a request: the requester's comment pinned on the line-up card, side A's name their pick, and the end
 /// ask on the winner card.
-fn request_art(fps: u32) -> BarArt {
+pub(super) fn request_art(fps: u32) -> BarArt {
     let mut a = art(fps);
     let opening = bf_core::fightfile::Opening {
         together: true,
@@ -1860,6 +1863,18 @@ fn count(img: &Rgb8, [x0, y0, x1, y1]: [i32; 4], col: [u8; 3]) -> usize {
         .count()
 }
 
+/// The box `b` as the log would hold it, for [`reds`].
+fn boxed([x0, y0, x1, y1]: [i32; 4]) -> Noted {
+    Noted {
+        x0,
+        y0,
+        x1,
+        y1,
+        kind: Kind::Panel,
+        info: String::new(),
+    }
+}
+
 /// The pixels of `img` in the box `b` that are the screen's red, or near it.
 fn reds(img: &Rgb8, b: &Noted) -> usize {
     (b.y0..b.y1)
@@ -1868,6 +1883,15 @@ fn reds(img: &Rgb8, b: &Noted) -> usize {
             let p = img.px(x as usize, y as usize);
             p[0] > 150 && p[1] < 120 && p[2] < 120
         })
+        .count()
+}
+
+/// The pixels of `img` in the box `b` that are the screen's gold ([`skin::GOLD`]), or near it.
+pub(super) fn golds(img: &Rgb8, b: &Noted) -> usize {
+    (b.y0..b.y1)
+        .flat_map(|y| (b.x0..b.x1).map(move |x| (x, y)))
+        .map(|(x, y)| img.px(x as usize, y as usize))
+        .filter(|p| p.iter().zip(skin::GOLD).all(|(&v, g)| v.abs_diff(g) <= 30))
         .count()
 }
 
@@ -2015,32 +2039,38 @@ fn cover_frame_is_the_line_up() {
             let chat = labelled(&log, said).unwrap_or_else(|| panic!("{}: no comment", name(m)));
             assert!(chat.y1 <= stamp.y0, "{}: the comment is not on top", name(m));
         }
-        // halfway through the flight, each ball halfway from its card spot to its spot on the page
-        let (bar, fps) = (m.clock.bar, f64::from(pic.fps()));
-        let t = ((bar - bar / 8.0) * fps).round() / fps;
-        let u = crate::config::ease((t - (bar - bar / 4.0)) / (bar / 4.0));
-        assert!(u > 0.2 && u < 0.8);
+        // in the middle of the flight, each ball halfway from its card spot to its spot on the page and from its size
+        // on the card to its size there, where the kit draws it
+        let bar = m.clock.bar;
+        let t = bar - bar / 8.0;
+        let view = pic.camera(t);
         let flight = shown(&pic, t);
         for (j, row) in rows.iter().enumerate() {
             let b = &m.balls[row.ball];
-            let (px, py) = to_screen(pic.camera(t), b.x, b.y);
-            let (x, y) = (row.at.0 + (px - row.at.0) * u, row.at.1 + (py - row.at.1) * u);
-            let r = f64::from(row.r) + (balls::drawn_r(pic.camera(t).2) - f64::from(row.r)) * u;
+            let (px, py) = to_screen(view, b.x, b.y);
+            let half = ((row.at.0 + px) / 2.0, (row.at.1 + py) / 2.0);
+            let r = (f64::from(row.r) + balls::drawn_r(view.2)) / 2.0;
+            let (c, rp, shows) = (pic.screen.cards.ball_at(&pic, row, t, view))
+                .unwrap_or_else(|| panic!("{}: ball {j} is not flying at {t}", name(m)));
+            let off = |c: (f64, f64)| bf_core::dmath::hypot(c.0 - half.0, c.1 - half.1);
+            assert!(
+                off(c) <= 1e-6 && (rp - r).abs() <= 1e-6 && shows == 1.0,
+                "{}: ball {j} is at {c:?}, {rp:.2} round, in the middle of its flight, not at {half:?} and {r:.2}",
+                name(m)
+            );
             let ball = (flight.iter())
                 .find(|s| s.ball == row.ball)
                 .unwrap_or_else(|| panic!("{}: ball {j} is not drawn at {t}", name(m)));
             assert!(
-                ball.on_card
-                    && bf_core::dmath::hypot(ball.s.0 - x, ball.s.1 - y) <= 1e-6
-                    && (ball.rp - r).abs() <= 1e-6,
-                "{}: ball {j} is not halfway at {t}: {ball:?}, not at ({x:.2}, {y:.2}) and {r:.2} round",
+                ball.on_card && off(ball.s) <= 1e-6 && (ball.rp - r).abs() <= 1e-6,
+                "{}: ball {j} is drawn as {ball:?} in the middle of its flight",
                 name(m)
             );
         }
     }
 }
 
-/// The line-up card plays with the music (design 7, OP1): each ball's number turns red and its ball swells from the
+/// The line-up card plays with the music (design 7, OP1): each ball's number turns gold and its ball swells from the
 /// moment the music plays its note, and VS on its own; at the times the art gives (as the music plays them, through
 /// the band's swing), else on the straight sixteenths of `time::opening`. The cover, frame 0, shows none.
 #[test]
@@ -2074,51 +2104,92 @@ fn the_line_up_plays_with_the_music() {
             let times = given.unwrap_or_else(|| straight.clone());
             let lu = &pic.screen.cards.lineup;
             assert_eq!(lu.vs, times.vs);
+            // the card's words at `t`, on a plain page
+            let words = |t: f64| {
+                let (mut img, mut log) = (Img::filled(W, H, &[200, 180, 150]), DrawLog::new());
+                pic.screen(&mut img, &mut log, t, pic.camera(t), None);
+                (img, log)
+            };
             for (j, row) in lu.rows.iter().enumerate() {
                 assert_eq!(row.note, times.notes[j], "{}: row {j}", name(m));
-                // the number red, the ball drawn past its radius
+                // the number gold, the ball past its radius by the layout
                 let lit = |t: f64| {
-                    let (img, log) = pic.at(t);
-                    let number = labelled(&log, &row.number).unwrap();
-                    let ball = (shown(&pic, t).into_iter())
-                        .find(|s| s.ball == row.ball && s.on_card)
+                    let (img, log) = words(t);
+                    let gold = golds(&img, labelled(&log, &row.number).unwrap());
+                    let (c, r, _) = (pic.screen.cards.ball_at(&pic, row, t, pic.camera(t)))
                         .unwrap_or_else(|| panic!("{}: row {j}'s ball is not on the card at {t}", name(m)));
-                    (reds(&img, number) > 0, ball.rp > f64::from(row.r) + 0.5)
+                    assert!(
+                        gold == 0 || gold > 20,
+                        "{}: row {j}'s number is {gold} gold at {t}",
+                        name(m)
+                    );
+                    // a swung note may still ring as the ball sets off
+                    let flown = crate::config::ease((t / bar - 0.75) * 4.0);
+                    let off = bf_core::dmath::hypot(c.0 - row.at.0, c.1 - row.at.1);
+                    assert!(
+                        off <= 400.0 * flown,
+                        "{}: row {j}'s ball is {off:.2} off at {t}",
+                        name(m)
+                    );
+                    (gold > 20, r / f64::from(row.r))
                 };
                 let at = times.notes[j];
+                let swells = |t: f64, by: f64, what: &str| {
+                    let (gold, r) = lit(t);
+                    assert_eq!(gold, by > 1.0, "{}: row {j} {what}: its number", name(m));
+                    assert!(
+                        (r - by).abs() < 0.02,
+                        "{}: row {j} {what}: its ball at {r:.3} of its radius, not {by}",
+                        name(m)
+                    );
+                };
                 if at > 0.0 {
-                    assert_eq!(lit(at - 1e-6), (false, false), "{}: row {j} before its note", name(m));
-                    assert_eq!(lit(at), (true, true), "{}: row {j} on its note at {at}", name(m));
+                    swells(at - 1e-6, 1.0, "before its note");
+                    swells(at, 1.3, "on its note");
                 } else {
-                    assert_eq!(lit(0.0), (false, false), "{}: the cover", name(m));
-                    assert_eq!(lit(1e-3), (true, true), "{}: row {j} on its note", name(m));
+                    swells(0.0, 1.0, "on the cover");
+                    swells(1e-3, 1.3, "on its note");
                 }
-                assert_eq!(lit(at + bar / 8.0), (false, false), "{}: row {j} an eighth on", name(m));
+                swells(at + bar / 8.0, 1.0, "an eighth on");
                 // a swung note waits for the music
                 if at > straight.notes[j] {
-                    assert_eq!(lit(straight.notes[j]), (false, false), "{}: row {j} too soon", name(m));
+                    swells(straight.notes[j], 1.0, "too soon");
                 }
             }
+            // VS stands 35 pixels high in cream, and swells and turns gold on its note
             let vs = |t: f64| {
-                let (img, log) = pic.at(t);
+                let (img, log) = words(t);
                 let b = labelled(&log, "VS").unwrap();
-                (reds(&img, b) > 0, b.y1 - b.y0)
+                (golds(&img, b), b.y1 - b.y0)
             };
-            let (plain, big) = (7 * 5, 7 * 6);
-            assert_eq!(vs(times.vs - 1e-6), (false, plain), "{}: VS before its note", name(m));
-            assert_eq!(vs(times.vs), (true, big), "{}: VS on its note", name(m));
+            let (gold, high) = vs(times.vs - 1e-6);
+            assert_eq!(gold, 0, "{}: VS before its note", name(m));
+            assert!((35..=42).contains(&high), "{}: VS is {high} high", name(m));
+            let (gold, big) = vs(times.vs);
+            assert!(
+                gold > 100 && big >= high + 4,
+                "{}: VS on its note: {gold} gold, {big} high",
+                name(m)
+            );
             if times.vs > straight.vs {
-                assert_eq!(vs(straight.vs), (false, plain), "{}: VS too soon", name(m));
+                assert_eq!(vs(straight.vs), (0, high), "{}: VS too soon", name(m));
             }
         }
+        // on a frame: the kit draws the ball as the layout has it, swollen on its note
+        let pic = picture_with(k, art(30));
+        let row = &pic.screen.cards.lineup.rows[1];
+        let ball = (shown(&pic, row.note).into_iter())
+            .find(|s| s.ball == row.ball && s.on_card)
+            .unwrap_or_else(|| panic!("{}: row 1's ball is not on the card", name(m)));
+        assert!((ball.rp - 1.3 * f64::from(row.r)).abs() < 1e-6, "{}: {ball:?}", name(m));
     }
 }
 
-/// The K.O. (design 6.2, KO1): the finishing blow's number slams in big and gold with an ink edge, and the losing
-/// side's bars break and are gone.
+/// The K.O. (design 6.2, KO1): the finishing blow's number slams in big and gold with a dark edge, and the losing
+/// side's bars break, and no HP is left in them.
 #[test]
 fn ko_number_is_gold() {
-    let mut seen = 0;
+    let (mut seen, mut broken) = (0, 0);
     for (k, m) in MATCHES.iter().enumerate() {
         let Some((_, t_ko, turn)) = ko_shooter(m) else {
             continue;
@@ -2132,32 +2203,50 @@ fn ko_number_is_gold() {
         let want = format!("K.O. -{}", crate::bold::hits::shown(blow.damage, 1.0));
         let b = labelled(&log, &want).unwrap_or_else(|| panic!("{}: no {want} at frame {f}", name(m)));
         assert!(inside(b) && b.y1 - b.y0 >= 6 * 7, "{}: {b:?}", name(m));
-        let gold = count(&img, [b.x0, b.y0, b.x1, b.y1], [255, 214, 96]);
-        let ink = count(&img, [b.x0, b.y0, b.x1, b.y1], INK);
-        assert!(gold > 300 && ink > 150, "{}: {gold} gold and {ink} ink pixels", name(m));
-        // the loser's bars: there before the blow, gone once broken
+        let at = (b.y0..b.y1).flat_map(|y| (b.x0..b.x1).map(move |x| (x, y)));
+        let gold = at
+            .filter(|&(x, y)| {
+                let p = img.px(x as usize, y as usize);
+                p[0] >= 230 && (170..=235).contains(&p[1]) && p[2] <= 150
+            })
+            .count();
+        let edge = count(&img, [b.x0, b.y0, b.x1, b.y1], [16, 10, 26]);
+        assert!(
+            gold > 300 && edge > 150,
+            "{}: {gold} gold and {edge} dark pixels",
+            name(m)
+        );
+        // the loser's bars: HP in them before the blow, in the side's colour or running hot; once broken, none left
         let loser = m.winner.unwrap().other().index();
-        let row = |img: &Rgb8| {
-            let (x0, x1) = if loser == 0 { (20, 176) } else { (184, 340) };
-            (115..129)
-                .flat_map(|y| (x0 + 60..x1 - 60).map(move |x| (x, y)))
-                .filter(|&(x, y)| img.px(x, y) != [252, 249, 241])
+        let own = pic.art().colors[loser].map(f64::from);
+        let n = m.balls.iter().filter(|ball| ball.side.index() == loser).count();
+        let filled = |img: &Rgb8| {
+            let like = |p: &[u8], col: V3| (0..3).all(|k| (f64::from(p[k]) - col[k]).abs() <= 30.0);
+            (0..n)
+                .map(|j| hud::bar_box(loser, j, n))
+                .flat_map(|[x0, y0, x1, y1]| (y0..y1).flat_map(move |y| (x0..x1).map(move |x| (x, y))))
+                .map(|(x, y)| img.px(x as usize, y as usize))
+                .filter(|p| like(p, own) || like(p, skin::LOW))
                 .count()
         };
         let before = pic.frame(((t_ko - 0.2) * fps).floor() as usize);
-        assert!(row(&before) > 0, "{}: no bars before the K.O.", name(m));
+        assert!(filled(&before) > 0, "{}: no HP in the bars before the K.O.", name(m));
         let t = ((t_ko + 0.6) * fps).ceil() / fps + 1.0 / fps;
         if pic.screen.times.match_screen(t) == 1.0 {
-            assert_eq!(row(&pic.at(t).0), 0, "{}: the loser's bars stand at {t}", name(m));
+            assert_eq!(filled(&pic.at(t).0), 0, "{}: the loser's bars stand at {t}", name(m));
+            broken += 1;
         }
         seen += 1;
     }
-    assert!(seen >= 10, "{seen} K.O.s");
+    assert!(
+        seen >= 10 && broken >= 10,
+        "{seen} K.O.s, {broken} seen once the bars broke"
+    );
 }
 
-/// The winner card over the victory bars (design 6.2, WN2): the winning side's name and WINS!, every ball of the side
-/// in its order with the damage it did to the other side under it, its colour on each ball still standing, a gold star
-/// over the top scorer; with a request, CALLED IT or NOT TODAY to the requester and the end ask.
+/// The winner card over the victory bars (design 6.2, WN2): on its panels the winning side's name and WINS!, every ball
+/// of the side in its order with the damage it did to the other side under it, its colour on each ball still standing,
+/// a gold star over the top scorer; with a request, CALLED IT or NOT TODAY to the requester and the end ask.
 #[test]
 fn winner_card_has_every_ball() {
     let (mut seen, mut fulls) = (0, 0);
@@ -2173,14 +2262,14 @@ fn winner_card_has_every_ball() {
         };
         let t = (v0 + v1) / 2.0;
         let (img, log) = pic.at(t);
-        let card = (log.boxes.iter())
-            .find(|b| b.kind == Kind::Panel && b.info == "winner card")
-            .unwrap_or_else(|| panic!("{}: no winner card at {t}", name(m)));
-        assert!(inside(card), "{}: {card:?}", name(m));
+        let card: Vec<&Noted> = (log.boxes.iter())
+            .filter(|b| b.kind == Kind::Panel && b.info == "winner card")
+            .collect();
+        assert!(!card.is_empty(), "{}: no winner card at {t}", name(m));
+        assert!(card.iter().all(|b| inside(b)), "{}: {card:?}", name(m));
         let words: Vec<&Noted> = (log.boxes.iter())
-            .filter(|b| {
-                b.kind == Kind::Label && b.x0 >= card.x0 && b.x1 <= card.x1 && b.y0 >= card.y0 && b.y1 <= card.y1
-            })
+            .filter(|b| b.kind == Kind::Label)
+            .filter(|b| (card.iter()).any(|p| b.x0 >= p.x0 && b.x1 <= p.x1 && b.y0 >= p.y0 && b.y1 <= p.y1))
             .collect();
         let has = |w: &str| words.iter().any(|b| b.info == w);
         assert!(has(&pic.art().names[side.index()]) && has("WINS!"), "{}", name(m));
@@ -2211,27 +2300,33 @@ fn winner_card_has_every_ball() {
         let full = pic.screen.times.winner_card(t) == 1.0;
         fulls += usize::from(full);
         let top = (0..team.len()).fold(0, |best, j| if dealt[j] > dealt[best] { j } else { best });
-        for (j, (&ball, b)) in team.iter().zip(&damages).enumerate() {
-            // the ball over its damage, the star over the ball
-            let (cx, cy) = ((b.x0 + b.x1) / 2, b.y0 - 6 - 18);
-            if full && pic.scene.lives.popped(ball).is_none() {
-                assert_eq!(
-                    img.px(cx as usize, cy as usize),
-                    &pic.art().colors[side.index()],
-                    "{}: ball {j}",
-                    name(m)
-                );
-            }
-            if full {
-                let stars = count(&img, [cx - 10, cy - 18 - 20, cx + 11, cy - 18], [255, 214, 96]);
-                assert_eq!(
-                    stars > 0,
-                    j == top,
-                    "{}: ball {j} of {}, top {top}",
-                    name(m),
-                    team.len()
-                );
-            }
+        let wins = labelled(&log, "WINS!").unwrap();
+        for (j, (&ball, b)) in team.iter().zip(&damages).enumerate().filter(|_| full) {
+            // the ball over its damage, in the side's colour while it stands and greyed once it has popped
+            let cx = (b.x0 + b.x1) / 2;
+            let own = count(
+                &img,
+                [cx - 19, b.y0 - 46, cx + 20, b.y0],
+                pic.art().colors[side.index()],
+            );
+            let stands = pic.scene.lives.popped(ball).is_none();
+            assert!(
+                if stands { own > 600 } else { own < 60 },
+                "{}: ball {j} ({}) shows {own} pixels of its colour",
+                name(m),
+                if stands { "standing" } else { "popped" }
+            );
+            // the star over the top scorer's, and no other
+            let stars = golds(&img, &boxed([cx - 9, wins.y1, cx + 10, b.y0 - 38]));
+            assert_eq!(
+                stars > 30,
+                j == top,
+                "{}: ball {j} of {}, top {top}: {stars} gold pixels over it",
+                name(m),
+                team.len()
+            );
+            // and its damage in gold, the others' not
+            assert_eq!(golds(&img, b) > 20, j == top, "{}: ball {j}'s damage", name(m));
         }
         if request {
             let pick = &pic.art().names[0];
@@ -2312,9 +2407,10 @@ fn the_winner_card_stays_until_the_line_up() {
     );
 }
 
-/// The top bar reads the record (design 6.2, TB2): after each turn each side's total is its balls' HP as the record has
-/// it (0 once its last ball has popped); the shooter's bar is edged red through its turn, the other side's not; and a
-/// side fires only a special whose pill is lit, which goes out as it fires.
+/// The top bar reads the record (design 6.2, TB2): each side's panel is an ink panel, and after each turn its total is
+/// its balls' HP as the record has it (0 once its last ball has popped); the shooter's bar is edged red through its
+/// turn, the other side's not; and a side fires only a special whose pill is lit (or that the damage going off at that
+/// very aim made ready), whose pill is boxed in cream from the aim to the turn's end and goes out then.
 #[test]
 fn top_bar_reads_the_record() {
     let (mut totals, mut edges, mut fired) = (0, 0, 0);
@@ -2322,7 +2418,13 @@ fn top_bar_reads_the_record() {
         let pic = picture(k);
         let m = pic.record();
         let screen = |t: f64| pic.screen.times.match_screen(t) == 1.0;
-        // the side's plate: its words, and how many of its pixels are `col` in the rows `y0..y1`
+        // the top bar alone, on a plain page
+        let bar = |t: f64| {
+            let (mut img, mut log) = (Img::filled(W, H, &[200, 180, 150]), DrawLog::new());
+            pic.screen.hud.top_bar(&mut img, &mut log, &pic, t, 1.0);
+            (img, log)
+        };
+        // the words on the side's panel
         let plate = |log: &DrawLog, s: usize| -> Vec<Noted> {
             let (x0, x1) = if s == 0 { (20, 176) } else { (184, 340) };
             (log.boxes.iter())
@@ -2359,12 +2461,20 @@ fn top_bar_reads_the_record() {
             let s = m.balls[ball].side.index();
             let t = turn.t_aim + 0.1;
             if screen(t) {
-                let (img, _) = pic.at(t);
-                let red = |s: usize| {
-                    let (x0, x1) = if s == 0 { (20, 176) } else { (184, 340) };
-                    count(&img, [x0, 100, x1, 146], [255, 59, 48])
+                let (img, _) = bar(t);
+                // the rows just over the bars and just under them, where only the shooter's edge is red
+                let red = |s: usize| -> usize {
+                    let (x0, x1) = if s == 0 { (76, 174) } else { (186, 284) };
+                    [[x0, 113, x1, 115], [x0, 129, x1, 131]]
+                        .iter()
+                        .map(|&[x0, y0, x1, y1]| reds(&img, &boxed([x0, y0, x1, y1])))
+                        .sum()
                 };
                 assert!(red(s) > 20 && red(1 - s) == 0, "{}: turn {}'s shooter", name(m), turn.n);
+                // each side's panel: an ink panel's edge at its corners
+                for (x, y) in [(20, 100), (175, 100), (20, 145), (184, 100), (339, 100), (339, 145)] {
+                    assert_eq!(img.px(x, y), PANEL_EDGE, "{}: the panel at ({x}, {y})", name(m));
+                }
                 edges += 1;
             }
             if let Play::Special { level, .. } = turn.play
@@ -2375,24 +2485,43 @@ fn top_bar_reads_the_record() {
                     bf_barfight::kit::Level::Lv3 => "LV3",
                     bf_barfight::kit::Level::Low => "LOW",
                 };
-                let col = pic.art().colors[s];
-                let lit = |t: f64| {
-                    let (img, log) = pic.at(t);
+                // the pill: how light it is, and whether a cream box runs all round it
+                let pill = |t: f64| {
+                    let (img, log) = bar(t);
                     let b = plate(&log, s).into_iter().find(|b| b.info == word).unwrap();
-                    count(&img, [b.x0 - 3, b.y0 - 2, b.x1 + 3, b.y1 + 2], col) > 40
+                    let [x0, y0, x1, y1] = [b.x0 - 3, b.y0 - 2, b.x1 + 3, b.y1 + 2];
+                    let at = |x: i32, y: i32| luma(img.px(x as usize, y as usize));
+                    let body: f64 = (y0..y1)
+                        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+                        .map(|(x, y)| at(x, y))
+                        .sum();
+                    let round = (x0 - 1..=x1)
+                        .flat_map(|x| [(x, y0 - 1), (x, y1)])
+                        .chain((y0 - 1..=y1).flat_map(|y| [(x0 - 1, y), (x1, y)]));
+                    (
+                        body / f64::from((x1 - x0) * (y1 - y0)),
+                        round.into_iter().all(|(x, y)| at(x, y) > 200.0),
+                    )
                 };
+                let turn_name = format!("{}: turn {}'s {word}", name(m), turn.n);
+                // unless the damage that went off at the aim made it ready there
+                let ready_before = !(m.unlocks.iter())
+                    .any(|u| u.side == turn.side && u.level == level && (u.t - turn.t_aim).abs() < 1e-9);
+                let (light, box_) = pill(turn.t_aim - 1e-3);
                 assert!(
-                    lit(turn.t_aim - 1e-3),
-                    "{}: turn {} fires {word} unlit",
-                    name(m),
-                    turn.n
+                    !box_ && (light > 90.0) == ready_before,
+                    "{turn_name} just before the aim: {light}, boxed {box_}"
                 );
-                assert!(
-                    !lit(turn.t_aim + 1e-3),
-                    "{}: turn {}'s {word} stays lit",
-                    name(m),
-                    turn.n
-                );
+                for t in [turn.t_aim + 1e-3, turn.t_one, turn.t_end - 1e-3] {
+                    if screen(t) {
+                        let (light, box_) = pill(t);
+                        assert!(box_ && light > 90.0, "{turn_name} at {t}: {light}, boxed {box_}");
+                    }
+                }
+                if screen(turn.t_end + 1e-3) {
+                    let (light, box_) = pill(turn.t_end + 1e-3);
+                    assert!(!box_ && light < 90.0, "{turn_name} once over: {light}, boxed {box_}");
+                }
                 fired += 1;
             }
         }
@@ -2454,9 +2583,10 @@ fn numbers_show_every_hit() {
 }
 
 /// The mini-map shows the camera's view as a whole red box (R46): wherever the camera looks, at every zoom (from the
-/// whole page, which the box takes in whole, to the K.O.'s close-up), all four of its edges show inside the map's ink
-/// frame, which stays whole round it. The box's edges are where the view's are on the map (the page's corner at
-/// (22, 414), two fifteenths of a pixel a page unit), or a pixel inside the frame where the view runs past the map.
+/// whole page, which the box takes in whole, to the K.O.'s close-up), all four of its edges show inside the map's frame
+/// (an ink panel's edge), which stays whole round it. The box's edges are where the view's are on the map (the page's
+/// corner at (22, 414), two fifteenths of a pixel a page unit), or a pixel inside the frame where the view runs past
+/// the map.
 #[test]
 fn the_map_boxes_the_view() {
     let pic = picture(0);
@@ -2520,14 +2650,14 @@ fn the_map_boxes_the_view() {
                 "the view {view:?}: the box {got:?} has a gap in its edge {k}"
             );
         }
-        // the frame round it, ink all round
+        // the frame round it, the panel's edge all round
         let frame = (x0..x1)
             .flat_map(|x| [(x, y0), (x, y1 - 1)])
             .chain((y0..y1).flat_map(|y| [(x0, y), (x1 - 1, y)]));
         for (x, y) in frame {
             assert_eq!(
                 img.px(x as usize, y as usize),
-                &INK,
+                &PANEL_EDGE,
                 "the view {view:?}: the frame at ({x}, {y})"
             );
         }
@@ -2791,7 +2921,8 @@ fn the_map_clears_what_the_camera_frames() {
         }
         // and the map gives way to nothing else (R53): where it shows none of itself from a glide's end through the
         // holds and the punch after it, though the zoom would let it show, something the camera frames there is under
-        // it
+        // it, or something a turn puts on its own side
+        let own = super::look_tests::own_side(m, &keys);
         let mut i = 0;
         while i < keys.len() {
             let mut j = i + 1;
@@ -2803,8 +2934,9 @@ fn the_map_clears_what_the_camera_frames() {
             if fade.at(keys[i].t) == 0.0 && minimap::by_zoom(keys[i].z) > 0.0 {
                 given_way += 1;
                 assert!(
-                    (on.iter())
-                        .any(|&(key, b)| (i..j).contains(&key) && minimap::hides(keys[key].view(), at(b)[0], at(b)[1])),
+                    (on.iter().map(|&(key, b)| (key, at(b))))
+                        .chain(own.iter().map(|&(key, p, _)| (key, p)))
+                        .any(|(key, [x, y])| (i..j).contains(&key) && minimap::hides(keys[key].view(), x, y)),
                     "{}: the map gives way from {} s with nothing the camera frames under it",
                     name(m),
                     keys[i].t

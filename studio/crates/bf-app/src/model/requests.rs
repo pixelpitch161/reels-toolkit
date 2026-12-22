@@ -233,6 +233,8 @@ pub fn parse_requests(json: &str, roster: &Roster) -> Result<(Vec<RequestRow>, u
 fn row_from(r: RowIn, roster: &Roster) -> Option<RequestRow> {
     let fight = r.fight.map(|f| f.trim().to_string()).filter(|f| !f.is_empty())?;
     let asked = split_match(&fight);
+    // a fighter the sheet writes by its roster name is listed by its shown name ("Drums vs Voice" is "Drums vs Mic")
+    let fight = as_shown(&fight);
     let known = |name: &str| roster_name(name, roster).unwrap_or_else(|| name.to_string());
     let (pair, extra) = match &asked {
         None => (Pair::Missing(fight.clone()), Extra::None),
@@ -293,18 +295,22 @@ pub fn split_fight(fight: &str) -> Option<(String, String)> {
     Some((words[..at].join(" "), words[at + 1..].join(" ")))
 }
 
+/// `text` with a space on each side of every ",", "&" and "+", so each is a word of its own.
+fn spaced(text: &str) -> String {
+    text.chars()
+        .flat_map(|c| match c {
+            ',' | '&' | '+' => vec![' ', c, ' '],
+            _ => vec![c],
+        })
+        .collect()
+}
+
 /// What a fight asks for (Task 23a): its names, split at "vs", "vs.", "v" or "v." between spaces (as `split_fight`)
 /// and joined by "and", "&", "+" or ",", in any case and spacing. Two names are a pair; "vs" between two sides of
 /// exactly two names each is two teams; three or more names in any other arrangement (a 2 v 1, three sides, a
 /// list) are many. `None` for fewer than two names, or a side with none.
 pub fn split_match(text: &str) -> Option<Asked> {
-    let spaced: String = text
-        .chars()
-        .flat_map(|c| match c {
-            ',' | '&' | '+' => vec![' ', c, ' '],
-            _ => vec![c],
-        })
-        .collect();
+    let spaced = spaced(text);
     let mut sides: Vec<Vec<String>> = vec![Vec::new()];
     let mut name: Vec<&str> = Vec::new();
     let end_name = |name: &mut Vec<&str>, sides: &mut Vec<Vec<String>>| {
@@ -410,6 +416,62 @@ pub fn roster_name(name: &str, roster: &Roster) -> Option<String> {
         .map(|f| f.name.clone())
 }
 
+/// `fight` ("Drums vs Voice") with each fighter written by a roster name that is shown otherwise written by its shown
+/// name, in title case ("Drums vs Mic", "French Horn and Tuba vs Trombone and Mic"); unchanged when no name needs it,
+/// and when it names no two fighters ([`split_match`], whose words between the names these are).
+pub fn as_shown(fight: &str) -> String {
+    if split_match(fight).is_none() {
+        return fight.to_string();
+    }
+    let shown = |name: &str| {
+        bf_core::roster::SHOWN_NAMES
+            .iter()
+            .find(|(roster, _)| squeeze(roster) == squeeze(name))
+            .map(|(_, shown)| title_case(shown))
+    };
+    let spaced = spaced(fight);
+    let mut out: Vec<String> = Vec::new();
+    let mut name: Vec<&str> = Vec::new();
+    let mut renamed = false;
+    // (a last "," ends the last name; it is not written)
+    for word in spaced.split_whitespace().chain([","]) {
+        let between = match word.to_lowercase().as_str() {
+            "vs" | "vs." | "v" | "v." => "vs",
+            "and" | "&" | "+" | "," => word,
+            _ => {
+                name.push(word);
+                continue;
+            }
+        };
+        let written = name.join(" ");
+        name.clear();
+        let new = shown(&written);
+        renamed |= new.is_some();
+        out.push(new.unwrap_or(written));
+        out.push(between.to_string());
+    }
+    out.pop();
+    if renamed {
+        let words: Vec<String> = out.into_iter().filter(|w| !w.is_empty()).collect();
+        words.join(" ").replace(" ,", ",")
+    } else {
+        fight.to_string()
+    }
+}
+
+/// "FRENCH HORN" -> "French Horn".
+fn title_case(name: &str) -> String {
+    name.split_whitespace()
+        .map(|w| {
+            let lower = w.to_lowercase();
+            let mut c = lower.chars();
+            c.next()
+                .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// `text` lower case, hyphens as spaces, one space between words.
 fn squeeze(text: &str) -> String {
     text.to_lowercase()
@@ -424,13 +486,14 @@ fn squeeze(text: &str) -> String {
 /// answers the row only when it was made on or after the day of the row's newest ask (this PC's day), so people
 /// asking for the same pair again later reopen it; a row with no date it can read is answered by any such video.
 pub fn state_of(row: &RequestRow, history: &History) -> RequestState {
-    let want = squeeze(&row.fight);
+    // (a video made while the sheet wrote "Drums vs Voice" answers the row "Drums vs Mic")
+    let want = squeeze(&as_shown(&row.fight));
     let asked = chrono::NaiveDate::parse_from_str(row.last_asked.trim(), "%Y-%m-%d").ok();
     let made = history.fights.iter().filter(|f| {
         f.video
             .as_ref()
             .and_then(|v| v.request.as_ref())
-            .is_some_and(|r| squeeze(&r.fight) == want)
+            .is_some_and(|r| squeeze(&as_shown(&r.fight)) == want)
             && asked.is_none_or(|asked| day_of(f.made).is_none_or(|made| made >= asked))
     });
     let newest = |uploaded: bool| {
@@ -524,6 +587,55 @@ mod tests {
         let mut off = r.clone();
         off.fighters.iter_mut().find(|f| f.name == "TUBA").unwrap().available = false;
         assert_eq!(roster_name("Tuba", &off), None);
+    }
+
+    #[test]
+    fn fights_are_listed_by_the_shown_names() {
+        assert_eq!(as_shown("Drums vs Voice"), "Drums vs Mic");
+        assert_eq!(as_shown("voice v Tuba"), "Mic vs Tuba");
+        assert_eq!(as_shown("Horn vs Trombone"), "French Horn vs Trombone");
+        assert_eq!(as_shown("French Horn vs Trombone"), "French Horn vs Trombone");
+        assert_eq!(
+            as_shown("Bari Sax v. Tuba"),
+            "Bari Sax v. Tuba",
+            "no renamed fighter: as written"
+        );
+        assert_eq!(as_shown("Battle royale"), "Battle royale");
+        // two teams and many fighters too, the words between them as written
+        assert_eq!(
+            as_shown("Horn & Tuba vs. Flute and voice"),
+            "French Horn & Tuba vs Flute and Mic"
+        );
+        assert_eq!(as_shown("Voice, Tuba, Horn"), "Mic, Tuba, French Horn");
+        assert_eq!(as_shown("Tuba, Flute,and Cello"), "Tuba, Flute,and Cello");
+        assert_eq!(as_shown("Voice"), "Voice", "one name is no fight");
+        // a video made while the sheet wrote the roster name still answers the row
+        let (rows, _) = parse_requests(r#"{"requests":[{"fight":"Horn vs Trombone"}]}"#, &sample::roster()).unwrap();
+        assert_eq!(rows[0].fight, "French Horn vs Trombone");
+        let mut h = History::default();
+        let id = h.record(["HORN".to_string(), "TROMBONE".to_string()], 5, None, 100);
+        h.set_video(
+            id,
+            VideoFacts {
+                game: bf_core::fightfile::Game::Boxing,
+                venue: "original".to_string(),
+                mood: None,
+                folder: None,
+                winner_hp: None,
+                t_ko: None,
+                lead_changes: None,
+                tags: Vec::new(),
+                request: Some(RequestLink {
+                    fight: "horn vs trombone".to_string(),
+                    handles: Vec::new(),
+                    people: 1,
+                    comment: String::new(),
+                }),
+                run: None,
+                post_day: None,
+            },
+        );
+        assert_eq!(state_of(&rows[0], &h), RequestState::Made { fight_id: id });
     }
 
     #[test]

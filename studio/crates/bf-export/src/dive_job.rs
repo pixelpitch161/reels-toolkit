@@ -28,8 +28,10 @@ use std::sync::{Arc, Mutex};
 
 use bf_content::{ContentError, build_dive_picture, build_dive_soundtrack, dive_levels};
 use bf_core::fightfile::{FightFile, Game};
+use bf_picture::Rgb8;
 use bf_picture::dive::DivePicture;
 use bf_picture::ring::FrameReport;
+use bf_picture::ui::DrawLog;
 use bf_sound::master::Soundtrack;
 use bf_stagedive::record::Match;
 
@@ -171,9 +173,10 @@ impl DiveJob<'_> {
                 .collect()
             };
             let measure = |st: &Soundtrack| sound_and_match(ff, self.m, st, self.out.cancel);
-            let ((results, drew), sound_made, fixes) = sound_beside_with(&build, &fix, &measure, |sound| {
-                dive_checks(&pic, self.out.fps, sound, self.out.workers, self.out.cancel)
-            })?;
+            let ((results, drew), sound_made, fixes) =
+                sound_beside_with(&build, &fix, &measure, self.out.cancel, |sound| {
+                    dive_checks(&pic, self.out.fps, sound, self.out.workers, self.out.cancel)
+                })?;
             st = Some(sound_made);
             kept = drew;
             let mut results = with_notes(results, &fixes);
@@ -217,12 +220,10 @@ fn sound_and_match(ff: &FightFile, m: &Match, st: &Soundtrack, cancel: &AtomicBo
     .map(Ok)
 }
 
-/// Every check before the render on the picture `pic` (drawn at `fps`), and the frames it drew: the safe zone on a
-/// frame every 0.25 s and the loop's picture on the last 5 s and the first second, drawn as boxing's are
-/// ([`check_frames`]), with `sound` (the sound and match checks, [`sound_and_match`]) beside them.
+/// Every check before the render on the picture `pic` (drawn at `fps`), and the frames it drew ([`checks_beside`]).
 ///
 /// # Errors
-/// The levels the sound checks read cannot be measured, or the job was cancelled.
+/// As [`checks_beside`].
 fn dive_checks(
     pic: &DivePicture,
     fps: u32,
@@ -230,17 +231,45 @@ fn dive_checks(
     workers: usize,
     cancel: &AtomicBool,
 ) -> Result<(Vec<CheckResult>, Kept), ExportError> {
+    checks_beside(&|f| pic.frame_logged(f), pic.nf(), fps, sound, workers, cancel)
+}
+
+/// Every check before the render of a video of `nf` frames at `fps`, drawn by `frame`, and the frames it drew: the
+/// safe zone on a frame every 0.25 s and the loop's picture on the last 5 s and the first second, drawn as boxing's
+/// are ([`check_frames`]), with `sound` (the sound and match checks, [`sound_and_match`]) beside them. A `sound` that
+/// fails stops the frames: nothing would read them.
+///
+/// # Errors
+/// The levels the sound checks read cannot be measured, or the job was cancelled.
+fn checks_beside(
+    frame: &(dyn Fn(usize) -> (Rgb8, DrawLog) + Sync),
+    nf: usize,
+    fps: u32,
+    sound: &(dyn Fn() -> Option<BesideChecks> + Sync),
+    workers: usize,
+    cancel: &AtomicBool,
+) -> Result<(Vec<CheckResult>, Kept), ExportError> {
     let kept: Mutex<Kept> = Mutex::new(BTreeMap::new());
     let draw = |f: usize| {
-        let (img, log) = pic.frame_logged(f);
+        let (img, log) = frame(f);
         kept.lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(f, (img.clone(), FrameReport::default()));
         (img, log)
     };
-    let (frames, beside) =
-        check_frames(&draw, pic.nf(), fps, workers, cancel, sound).ok_or_else(ExportError::cancelled)?;
-    let [levels_r, loudness_r, loop_audio_r, grid_r, window_r] = beside?;
+    let unmeasured: Mutex<Option<ExportError>> = Mutex::new(None);
+    let beside = || match sound()? {
+        Ok(found) => Some(found),
+        Err(e) => {
+            *unmeasured.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
+            None
+        }
+    };
+    let Some((frames, beside)) = check_frames(&draw, nf, fps, workers, cancel, beside) else {
+        let why = unmeasured.into_inner().unwrap_or_else(|e| e.into_inner());
+        return Err(why.unwrap_or_else(ExportError::cancelled));
+    };
+    let [levels_r, loudness_r, loop_audio_r, grid_r, window_r] = beside;
     let results = vec![
         frames.safezone,
         levels_r,
@@ -251,4 +280,53 @@ fn dive_checks(
         loop_audio_r,
     ];
     Ok((results, kept.into_inner().unwrap_or_else(|e| e.into_inner())))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    #[test]
+    fn a_sound_that_fails_stops_the_check_frames() {
+        // the soundtrack cannot be made, or its levels cannot be measured, once the frames beside it are being drawn:
+        // the reason is told, and at once: most of the 400 frames are never drawn
+        for made in [false, true] {
+            let (drawn, cancel) = (AtomicUsize::new(0), AtomicBool::new(false));
+            let frame = |f: usize| {
+                drawn.fetch_add(1, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(10));
+                (Rgb8::from_vec(1, 1, 3, vec![(f % 256) as u8, 0, 0]), DrawLog::new())
+            };
+            let build = || {
+                let t0 = Instant::now();
+                while drawn.load(Ordering::SeqCst) < 4 && t0.elapsed() < Duration::from_secs(10) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                if made {
+                    Ok(Soundtrack {
+                        master: Vec::new(),
+                        stems: BTreeMap::new(),
+                    })
+                } else {
+                    Err(ContentError::Sound("the tuba has no breath left".into()))
+                }
+            };
+            let measure = |_: &Soundtrack| Some(Err(ExportError::Content("no levels to read".into())));
+            let told = sound_beside_with(&build, &|_: &mut Soundtrack| Vec::new(), &measure, &cancel, |sound| {
+                checks_beside(&frame, 1830, 30, sound, 2, &cancel)
+            });
+            let text = told.map(|_| ()).unwrap_err().to_string();
+            let want = if made {
+                "no levels to read"
+            } else {
+                "the tuba has no breath left"
+            };
+            assert!(text.contains(want), "{text}");
+            let drawn = drawn.into_inner();
+            assert!((4..200).contains(&drawn), "{want}: {drawn} frames drawn");
+        }
+    }
 }
