@@ -788,7 +788,14 @@ overlooked office worker who fights with paperclips. One form; everything it doe
 - **Balance.** Its hits are the design's times 1.7 (`TUNE`) and it is frail, every hit on it counting 1.72 times
   (`FRAIL`, through the ball's `guard`). `ballfight pairs --only "CONTRA-ALTO CLARINET" --dmg 0.45 --seeds 12`: 63%, 1%
   without a K.O., the K.O. at 32 s on average.
+- **It holds its spot while the chain is taut** and while the enemy is in the air (`Mode::Taut` and `Mode::Yank` keep
+  `at`; `contralto::hauls`), and the SYNTH's cables snap against it. The enemy is placed a chain's length from the
+  fighter, so whatever drags the fighter towards the enemy drags the enemy along: the SYNTH's cable once ran both out of
+  the ring that way. The test is `it_sits_fast_while_the_chain_is_taut`. Its shredder takes the enemy past the ropes on
+  purpose, for 2.4 beats, so `tests/all_pairings.rs` allows its enemy 55 frames out there (`TAKES_OUT`), and
+  `tests/second_edition.rs` does not count the time the shredder has it (`shredded`).
 - **The Classic sound lock** gained BASS RECORDER v CONTRA-ALTO CLARINET (the Bass Recorder's partner moved from the PIANO to it).
+  Its line in `golden/classic-windows.txt` was written on Linux: if `classic_golden` asks for another on the PC, write that.
 
 ### The Cimbasso, the seventh fighter born reworked (Dec 22)
 
