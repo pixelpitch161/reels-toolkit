@@ -1,4 +1,4 @@
-# SARRUSOPHONE, the 53rd fighter: design (2026-12-22)
+# SARRUSOPHONE, the 54th fighter: design (2026-12-22)
 
 Aedan asked for ten new fighters at once, each designed by its own thread's team of designers instead of with him:
 "these are not brainstorms with me, so do not wait for me ... have each thread do its own brainstorming session with

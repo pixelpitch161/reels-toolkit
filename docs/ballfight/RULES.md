@@ -122,7 +122,8 @@ styles, ready for crossovers and a tournament bracket.
 | ENGLISH HORN (Studio, Dec 3) | dusk mauve | (144, 80, 96) | | SUB-CONTRABASS SAX (Studio, Dec 9) | pitch black | (34, 32, 40) |
 | SOPRILLO SAX (Studio, Dec 9) | canary yellow | (255, 255, 0) | | BASS TRUMPET (Studio, Dec 13) | ember red-orange | (255, 72, 0) |
 | VOICE (Studio, Dec 18) | rose | (232, 93, 117) | | BASS RECORDER (Studio, Dec 22) | display aqua | (168, 240, 228) |
-| CONTRA-ALTO CLARINET (Studio, Dec 22) | pink slip | (255, 208, 244) | | SARRUSOPHONE (Studio, Dec 22) | fern green | (92, 134, 0) |
+| CONTRA-ALTO CLARINET (Studio, Dec 22) | pink slip | (255, 208, 244) | | CIMBASSO (Studio, Dec 22) | limelight | (176, 240, 128) |
+| SARRUSOPHONE (Studio, Dec 22) | fern green | (92, 134, 0) | | | | |
 
   Spares (Cello, later fighters): pick a colour clearly apart from all of these and add it here.
 - **Fighters:** first named = left corner (screen left), second = right. Weapon scaling: every landed hit grows the

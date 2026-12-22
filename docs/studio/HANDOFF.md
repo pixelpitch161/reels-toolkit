@@ -17,11 +17,11 @@ guide (`guide\index.html` in the program folder, written with the app's own pict
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
 
-**What it can make.** Any of the 2,756 pairings (53 fighters, each against each of the other 52, either side), on any
+**What it can make.** Any of the 2,862 pairings (54 fighters, each against each of the other 53, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
 sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
 
-**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 53 names,
+**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 54 names,
 `bf_content::themes::PORTED_THEMES` 62).
 
 - **The 20 kit fighters are exact** against the Python kit: ACOUSTIC, ALTO SAX, BASS CLARINET, BASS DRUM, BASSOON,
@@ -30,13 +30,14 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 23 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 22), each with its own move set and VS
+- **The 24 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 22), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
   SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (these three arrived in version 1.10.0,
   Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), SUB-CONTRABASS SAX (Dec 9,
   see "The Sub-contrabass Sax" under the fight rework), SOPRILLO SAX (Dec 9, see "The Soprillo Sax" there), BASS
   TRUMPET (Dec 13, see "The Bass Trumpet" there), VOICE (Dec 18, see "The Voice" there), BASS RECORDER
   (Dec 22, see "The Bass Recorder" there), CONTRA-ALTO CLARINET (Dec 22, see "The Contra-alto Clarinet" there),
+  CIMBASSO (Dec 22, see "The Cimbasso" there),
   SARRUSOPHONE (Dec 22, see "The Sarrusophone" there).
   HORN is shown as FRENCH HORN and VOICE as MIC (their roster keys stay HORN and VOICE).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
@@ -790,7 +791,46 @@ overlooked office worker who fights with paperclips. One form; everything it doe
   without a K.O., the K.O. at 32 s on average.
 - **The Classic sound lock** gained BASS RECORDER v CONTRA-ALTO CLARINET (the Bass Recorder's partner moved from the PIANO to it).
 
-### The Sarrusophone, the seventh fighter born reworked (Dec 22)
+### The Cimbasso, the seventh fighter born reworked (Dec 22)
+
+One of the ten fighters the owner asked for on Dec 22 with no pick rounds: its world and moves were chosen by its own
+brainstorm (five pitchers, two critics), written down in `2026-12-22-cimbasso-fighter-design.md`. The Cimbasso lives in
+two places, the opera pit and the film studio, so what it throws is **scenery**: painted house fronts that fall on the
+enemy, and whoever stands where the open window lands is safe. It has one form, everything it does is its brain file.
+
+- **The engine** is `bf-sim/src/brain/cimbasso.rs` with `cimbasso/glass.rs`, `doors.rs` and `house.rs` (tests in
+  `cimbasso/tests.rs`). HOUSE DOWN: a front comes up with a clack on the second or fourth beat, the Cimbasso drives it
+  ahead of itself, blows, and it lands a beat later on the strong beat: wood hits and throws, the window spares (its
+  shutters clap instead). An enemy that slips in close, on its own side of the front, gets the oldest gag there is: it
+  breathes IN and the house comes down over both of them, the window round the Cimbasso (`Front::back`). Every fourth
+  front hangs half way until a second note, about one in five is lined up to spare, a hard knock topples one the wrong
+  way (never two running), and every hit builds a taller house: cottage, town house, saloon, tenement, castle, palace.
+  MIND THE GLASS (two stagehands carry a pane across, the enemy goes through it into the ropes and back through the
+  second), WRONG DOOR (five doors: batted in at one, out at another, three times, then the last door falls on it) and
+  FULL HOUSE (under 250 HP: an opera house goes up storey by storey behind the far ropes and comes down over the whole
+  ring; the Cimbasso holds the one lit square). The specials go one at a time and a front that only stands folds away
+  for them. Its roster kinds (`falling_set`, `mind_glass`, `wrong_door`, `full_house`) carry only names; every number is
+  a constant in the brain files, and the picture and the sound work from its own events (`cs_*`, `cg_*`, `cd_*`,
+  `ch_*`, listed at the top of each file).
+- **The picture** is `bf-content/src/fighters/cimbasso/`: `flat.rs` draws any painted board in space with thickness,
+  a front and a back, holes and planks that drop away; `art.rs` paints the six houses and their rooms, `fronts.rs`,
+  `glass.rs`, `doors.rs` and `theatre.rs` are the four moves, `men.rs` the stagehands, `bits.rs` chips and dust. The
+  numbers it shares with the engine are copied in `nums.rs` and held to it by `bf-harness`'s `cimbasso_numbers` test.
+  What lies past the ropes breaks off there, and the shadows have a lit edge so that they read on dark floors (Neon
+  Grid). Camera facts for scenery: a front that falls up the screen keeps its painted face, one that falls toward the
+  camera shows its back (so there is a room painted there), and nothing may fall straight sideways, where it is a line.
+- **The sound.** `sound.rs` and `noises.rs` (clack, creak, slam, glass, doors, applause); its instrument is `voice.rs`,
+  Ci1 on the brass engine with every technique, built without a listening round, for the owner's ear; `braaam.rs` is
+  the film-trailer note under the falls. Its Composer 2 sheet is in `composer2/idiom/brass.rs`.
+- **The model** (`scripts/models/cimbasso_model.py`, photos and notes in `reference/models/cimbasso/`) was made from
+  seven Commons photos.
+- **Balance.** Untuned it won 97%. Its hits are about an eighth weaker and it is frail, every hit on it counting 1.7
+  times (`FRAIL`). `ballfight pairs --only CIMBASSO --dmg 0.45 --seeds 12`: 60%, 2% without a K.O., the K.O. at 32 s
+  on average. Of its houses about 60% hit, 8% spare, 16% miss and 16% are knocked over the wrong way. BASS DRUM,
+  DRUMS, TUBA, TURNTABLES and VIOLIN beat it every time.
+- **The Classic sound lock** gained CIMBASSO v PIANO (the list wraps round to its first name).
+
+### The Sarrusophone, the eighth fighter born reworked (Dec 22)
 
 Another of the ten the owner asked for without pick rounds ("do not wait for me - go all the way up until merging"):
 five designers worked three rounds, four of them came to the same idea on their own. Design:
@@ -826,7 +866,7 @@ form; everything it does is its brain file. Boxing only.
   it is frail, every hit on it counting 1.4 times (`FRAIL`). `ballfight pairs --only SARRUSOPHONE --dmg 0.45 --seeds 12`:
   59%, none without a K.O., the K.O. at 34 s on average. About a dozen fighters beat it every time, ALTO SAX, BASS DRUM,
   CLARINET, CONTRA-ALTO CLARINET and TROMBONE among them.
-- **The Classic sound lock** gained CLASSICPAIR.
+- **The Classic sound lock** gained SARRUSOPHONE v PIANO (the list wraps round to its first name).
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
 

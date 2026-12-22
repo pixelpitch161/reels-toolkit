@@ -16,6 +16,7 @@
 pub mod alto;
 pub mod blocks;
 pub mod btrumpet;
+pub mod cimbasso;
 pub mod contralto;
 pub mod euphonium;
 pub mod flute;
@@ -175,6 +176,8 @@ pub struct State {
     pub recorder: [recorder::State; 2],
     /// What a CONTRA-ALTO CLARINET remembers, per fighter, with its specials.
     pub contralto: [contralto::State; 2],
+    /// What a CIMBASSO remembers, per fighter.
+    pub cimbasso: [cimbasso::State; 2],
     /// What a SARRUSOPHONE remembers, per fighter.
     pub sarrus: [sarrus::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
@@ -205,6 +208,7 @@ impl State {
             voice: [voice::State::default(), voice::State::default()],
             recorder: [recorder::State::default(), recorder::State::default()],
             contralto: [contralto::State::default(), contralto::State::default()],
+            cimbasso: [cimbasso::State::default(), cimbasso::State::default()],
             sarrus: [sarrus::State::default(), sarrus::State::default()],
             alto: [alto::State::default(), alto::State::default()],
         }
