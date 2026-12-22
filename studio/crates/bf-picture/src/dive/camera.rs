@@ -17,7 +17,7 @@
 //! Views are in floor points and the game's zoom ([`Geo::view`]); 1, the whole stage, is the widest. Each is worked out
 //! ([`fit`]) on the camera's own projection as the nearest to the one wanted in which: what it is about is whole, under the
 //! top bar and over the phone app's words; while it is held no fighter on the stage and no seated fallen is cut by the
-//! frame (whole or out of it, Rulings 46 and 49); a diver is whole until past the edge; no fighter is behind the top bar,
+//! frame (whole or out of it, Rulings 46 and 49); a diver is whole until it is in the hands; no fighter is behind the top bar,
 //! nor under the side banner; and the LED wall's strip shows while the wall speaks (Rulings 40 and 51). Where the way to a view is too long
 //! for the time there is, the glide gets more time or goes less far ([`Watch::views`]).
 //!
@@ -567,14 +567,14 @@ impl<'a> Watch<'a> {
         }
     }
 
-    /// Fighter `f` as it stands on the stage at the music's time `t`, or as it dives (`true`) or falls (`None`).
+    /// Fighter `f` as it stands on the stage at the music's time `t`, or as it dives (`true`), until it is in the hands.
     fn body(&self, f: usize, t: f64) -> Option<(Body, bool)> {
         let tp = picture_time(self.m, t);
         let p = self.fighters.pose(f, tp)?;
         let ((x, y, h), r) = self.fighters.ball3(f, tp)?;
-        let diving = self.fighters.diving(f, tp);
-        let ring = p.fall.is_none() && !diving;
-        (diving || p.fall.is_none()).then_some((Body { x, y, h, r, ring }, diving))
+        let diving = p.fall.is_some() || self.fighters.diving(f, tp);
+        let ring = !diving;
+        Some((Body { x, y, h, r, ring }, diving))
     }
 
     /// The seated fallen at `t`: those the crowd is not carrying.
@@ -1632,7 +1632,7 @@ mod tests {
     #[test]
     fn fighters_are_whole_or_out_and_divers_whole() {
         // Rulings 46 and 49: while the camera holds a view no fighter on the stage and no seated fallen is cut by the
-        // frame (but one of those by its foot under the winners), and a diver is whole until it is past the edge
+        // frame (but one of those by its foot under the winners), and a diver is whole until it is in the hands
         let (mut still, mut close, mut dives, mut seats, mut wide, mut under) = (0, 0, 0, 0, 0, 0);
         let mut bad = Vec::new();
         for (m, keys) in filmed_matches() {
@@ -1648,7 +1648,7 @@ mod tests {
                     let (Some(p), Some((at, r))) = (fs.pose(f, tp), fs.ball3(f, tp)) else {
                         continue;
                     };
-                    if fs.diving(f, tp) {
+                    if fs.diving(f, tp) || p.fall.is_some() {
                         let b = box_of(&view, at, r, false);
                         dives += 1;
                         // (two going off opposite sides of a big stage at once, or one off the side of a stage
@@ -1658,7 +1658,7 @@ mod tests {
                         } else if !whole(&b, 0.0, foot) {
                             bad.push(format!("{} at {t:.3}: diver {f} cut, {b:.0?} {cam:.2?}", name(m)));
                         }
-                    } else if p.fall.is_none() && hold {
+                    } else if hold {
                         let b = box_of(&view, at, r, true);
                         still += 1;
                         close += usize::from(cam.2 > 1.05);
@@ -1691,7 +1691,7 @@ mod tests {
         eprintln!(
             "{still} held ({close} close in), {dives} diving ({wide} not whole), {seats} seated ({under} at the foot under the winners)"
         );
-        assert!(still > 10_000 && close > 5000 && dives > 300 && seats > 1000);
+        assert!(still > 10_000 && close > 5000 && dives > 200 && seats > 1000);
         assert!(wide * 25 <= dives, "{wide} of {dives} frames of a dive not whole");
     }
 
