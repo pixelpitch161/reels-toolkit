@@ -1,4 +1,4 @@
-//! VOICE's card: what the Match-up corner card and the Music screen say about it. Written for the Studio (the
+//! VOICE's card (shown as the MIC): what the Match-up corner card and the Music screen say about it. Written for the Studio (the
 //! brainstorm of Dec 17, 2026; the owner's picks VF2 without the speakers, VM26K, BV7K, DR4K and MIC30, all in
 //! karaoke neon).
 
@@ -21,12 +21,12 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     ],
     colour: "Rose",
     usually_plays: "Melody",
-    music_title: "Voice, a pop singer",
+    music_title: "Mic, a pop singer",
     music_text: "A singer built from how a voice works, the folds' buzz shaped by the throat and mouth: the tune \
                  sung on \"ah\", the backing on \"oo\" and hums, every word of the karaoke sung as it lands.",
     can_play_bass: false,
     emoji: "\u{1F3A4}",
-    tags: &["#voice", "#singing", "#karaoke"],
+    tags: &["#microphone", "#singing", "#karaoke"],
 });
 
 /// [`CARD`], as the app asks for it.

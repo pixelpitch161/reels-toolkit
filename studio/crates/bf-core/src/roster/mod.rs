@@ -397,13 +397,18 @@ impl std::error::Error for RosterError {}
 
 /// A fighter's name as the picture and the app show it, where it differs from its roster name (the key fight
 /// files, records and models use). HORN is shown as FRENCH HORN (Aedan, 2026-12-03), so it reads apart from the
-/// ENGLISH HORN; its roster name stays HORN so saved fights still load.
+/// ENGLISH HORN; its roster name stays HORN so saved fights still load. VOICE is shown as MIC (Aedan, 2026-12-22:
+/// the fighter is a stage mic); its roster name stays VOICE for the same reason.
 pub fn shown_name(roster_name: &str) -> &str {
-    match roster_name {
-        "HORN" => "FRENCH HORN",
-        other => other,
-    }
+    SHOWN_NAMES
+        .iter()
+        .find(|(roster, _)| *roster == roster_name)
+        .map_or(roster_name, |(_, shown)| shown)
 }
+
+/// Every fighter whose shown name differs from its roster name: (roster name, shown name). [`shown_name`] reads it;
+/// text written by hand (the request sheet) may use either name.
+pub const SHOWN_NAMES: &[(&str, &str)] = &[("HORN", "FRENCH HORN"), ("VOICE", "MIC")];
 
 /// The name the HORN's low-HP move is shown by from its second form on (Aedan, 2026-12-09: "Final Flick should be
 /// renamed"); its roster name, FINAL FLICK, stays form 1's, so fights made before replay with the name they had.
