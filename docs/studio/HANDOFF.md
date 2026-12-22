@@ -892,8 +892,8 @@ apart. Design and what they changed: `2026-12-22-bass-trombone-design.md`. Boxin
   three-part Amen; the drums are a chord built up and taken down; the giant's first row stops short of the low B, which a bass
   trombone has only with its second valve, and the second row has it.
 - **Balance.** Its hits are the design's times 1.3 (`TUNE`) and it is frail, every hit on it counting 1.75 times (`FRAIL`).
-  `ballfight pairs --only "BASS TROMBONE" --dmg 0.45 --seeds 12`: 62%, 2% without a K.O., the K.O. at 39.5 s on average. BASS DRUM,
-  CLARINET and HARP beat it every time.
+  `ballfight pairs --only "BASS TROMBONE" --dmg 0.45 --seeds 12`: 61%, 2% without a K.O., the K.O. at 39 s on average. BASS DRUM,
+  BASS FLUTE, CLARINET and HARP beat it every time.
 - **The Classic sound lock** gained BASS TROMBONE v PIANO (the list wraps round to its first name).
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
