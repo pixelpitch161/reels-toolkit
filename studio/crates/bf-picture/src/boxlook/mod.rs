@@ -137,7 +137,8 @@
 //! a 360 x 640 frame, each stage of [`Kit::draw`] timed through [`Kit::draw_laps`], the mean of 30 frames, eight
 //! real fighters and 300 people in the shot. Boxing's own frame (`golden_frames`' `timings`, 122 frames), measured
 //! just before and just after on the same machine: 148 to 152 ms, about 54 % of it the lens. (On a quieter run of
-//! the same machine Boxing's frame was 122 ms and the stage's 224 ms: the ratios hold.)
+//! the same machine Boxing's frame was 122 ms and the stage's 224 ms: the ratios hold.) The times in this section vary by
+//! about a quarter from run to run; compare them with Boxing's frame from the same run.
 //!
 //! | Stage | The stage (pitch 58, lens on) | The page (ortho 1.0, no lens) | What it scales with |
 //! | --- | --- | --- | --- |

@@ -3640,12 +3640,18 @@ fn glow_add_is_boxings_glow_on_the_bytes() {
     let want: Vec<u8> = f.data.iter().map(|&v| np::clip_u8(v)).collect();
     assert!(img.data == want);
     assert!(img != base);
-    // nothing for k 0, a point that is not a number, or off the picture
+    // nothing for k 0, a radius not above 0, a point that is not a number, or off the picture
     let mut same = base.clone();
     text::glow_add(&mut same, (100.0, 100.0), 10.0, [255, 255, 255], 0.0);
+    for r in [0.0, -3.0, f64::NAN] {
+        text::glow_add(&mut same, (100.0, 100.0), r, [255, 255, 255], 1.0);
+    }
     text::glow_add(&mut same, (f64::NAN, 100.0), 10.0, [255, 255, 255], 1.0);
     text::glow_add(&mut same, (-500.0, 100.0), 10.0, [255, 255, 255], 1.0);
     assert!(same == base);
+    // a radius just above 0 is still a glow of 1 px
+    text::glow_add(&mut same, (100.0, 100.0), 0.2, [255, 255, 255], 1.0);
+    assert!(same != base);
 }
 
 #[test]
