@@ -151,7 +151,8 @@ pub struct Fighters {
     /// long, over twice that much of its time).
     stops: Vec<f64>,
     stop: f64,
-    /// Every dive over an edge: who, when the record has it land, and when it is in the hands.
+    /// Every dive over an edge and every fall into a hole: who, when the record has it out, and when it is in the hands
+    /// (or under the stage).
     landings: Vec<(usize, f64, f64)>,
     /// When the fighters stand on the stage to be drawn: from landing off the line-up card until they fly back to
     /// it over the last bar (the screen draws them on the card and in flight).
@@ -522,19 +523,29 @@ impl Fighters {
     /// The dive of the out `o` from square `from`, setting off at `t0` and landing at `land`.
     #[allow(clippy::too_many_arguments)]
     fn off(&mut self, m: &Match, places: &Places, turn: &Turn, o: &Out, from: Sq, hole: bool, t0: f64, land: f64) {
+        // one still being pushed as it goes out (onto a square that gives way on the same one) gets there first, and is
+        // gone that much later
+        let came = self.last_end(o.who);
+        let late = came > land;
         if hole {
-            let t0 = self.room_to_dive(o.who, t0, land, FALL_BEATS * self.beat);
-            let fall = (FALL_BEATS * self.beat).min((land - t0) / 2.0);
-            let how = How::Hole {
-                from,
-                dir: hole_step(turn, from, went(m, places, turn, o)),
-                edge: land - fall,
+            let fall = FALL_BEATS * self.beat;
+            let (t0, edge, gone) = if late {
+                (came, came, came + fall)
+            } else {
+                let t0 = self.room_to_dive(o.who, t0, land, fall);
+                (t0, land - fall.min((land - t0) / 2.0), land)
             };
-            self.push(o.who, t0, land, how);
+            let dir = hole_step(turn, from, went(m, places, turn, o));
+            self.landings.push((o.who, land, gone));
+            self.push(o.who, t0, gone, How::Hole { from, dir, edge });
             return;
         }
         let (how, needs) = self.dive(m, places, turn, o, from);
-        let t0 = self.room_to_dive(o.who, t0, land, needs.max(FLIGHT_BEATS * self.beat));
+        let t0 = if late {
+            came
+        } else {
+            self.room_to_dive(o.who, t0, land, needs.max(FLIGHT_BEATS * self.beat))
+        };
         // in the hands on time, or as soon after as it can fly there
         let mut lands = land;
         while self.airtime(t0, lands) < needs - 1e-9 {
@@ -562,8 +573,8 @@ impl Fighters {
         b - a - self.stops.iter().map(|&h| half(h)).sum::<f64>()
     }
 
-    /// When fighter `f`'s dive that the record lands at `t` is in the crowd's hands: then, or a moment later when it was
-    /// struck too late to fly there by then.
+    /// When fighter `f`'s dive that the record lands at `t` is in the crowd's hands (its fall into a hole: under the
+    /// stage): then, or a moment later when it was struck too late to get there by then.
     pub(super) fn lands(&self, f: usize, t: f64) -> f64 {
         self.landings.iter().find(|l| l.0 == f && l.1 == t).map_or(t, |l| l.2)
     }
@@ -1259,6 +1270,59 @@ pub(super) mod tests {
             path: vec![Sq::new(a.0, a.1), Sq::new(b.0, b.1)],
             end: MoveEnd::Stopped,
         })
+    }
+
+    /// Fighter 0 pushes fighter 1 onto a cracked square that gives way on the same one (the engine lets the squares give
+    /// way after the push, at the same time).
+    fn onto_a_breaking_square() -> Match {
+        let mut turn = hand_turn(1, 0, 0, vec![push(1, (3, 2), (2, 2))], &[(1, 0, (2, 2))]);
+        (turn.outs[0].hole, turn.outs[0].by) = (true, None);
+        turn.falls = vec![(turn.t_one, Sq::new(2, 2))];
+        turn.floor.holes = vec![Sq::new(2, 2)];
+        let next = hand_turn(2, 0, 0, vec![], &[]);
+        let who = [("UKULELE", 0, (4, 2)), ("MARIMBA", 1, (3, 2))];
+        hand_made(Kind::Squads, &who, vec![turn, next])
+    }
+
+    /// One pushed onto a square just as it gives way is pushed first, from where it stood, and then falls in.
+    #[test]
+    fn pushed_onto_a_breaking_square_it_falls_after_the_push() {
+        let m = onto_a_breaking_square();
+        let fs = Fighters::new(&m, &Geo::new(m.stage));
+        let one = m.turns[0].t_one;
+        let at = |t: f64| fs.pose(1, t).map(|p| (p.c, p.r, p.lift));
+        assert_eq!(at(one - 1e-6), Some((3.0, 2.0, 0.0)), "it stands until it is pushed");
+        let gone = fs.lands(1, one);
+        assert!(gone > one && gone < one + 0.6, "{:.3} s after the push", gone - one);
+        let (c, r, lift) = at(gone - 1e-6).expect("falling in");
+        assert!(
+            (c - 2.0).abs() < 1e-3 && (r - 2.0).abs() < 1e-3,
+            "into the hole: ({c:.2}, {r:.2})"
+        );
+        assert!(lift < -90.0, "down under the boards: {lift:.0}");
+        assert_eq!(at(gone), None);
+        assert_eq!(at(m.turns[1].t_end), None, "it stays out");
+    }
+
+    /// Nobody is on the stage and in the crowd at the same time.
+    #[test]
+    fn a_fighter_is_in_one_place() {
+        let hand = onto_a_breaking_square();
+        let all = matches().iter().chain([cracking(), &hand]).chain(every_kit());
+        for (i, m) in all.enumerate() {
+            let geo = Geo::new(m.stage);
+            let fs = Fighters::new(m, &geo);
+            let crowd = super::super::crowd::Crowd::new(m, &geo);
+            for t in (0..610).map(|k| 0.1 * f64::from(k)) {
+                for h in crowd.all_held(t) {
+                    assert!(
+                        fs.pose(h.who, t).is_none(),
+                        "match {i} at {t:.1}: fighter {} is on the stage and in the crowd",
+                        h.who
+                    );
+                }
+            }
+        }
     }
 
     /// Fighter 0 pushes its teammate 1 on turn 1 and its enemy 2 on turn 2 (no fixture has friendly fire).
