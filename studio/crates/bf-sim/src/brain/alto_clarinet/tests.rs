@@ -103,7 +103,7 @@ fn every_whack_that_lands_sits_them_down_throws_them_out_and_gets_a_better_seat(
         .collect();
     let beat = f.rules.beat;
     let mut seats = Vec::new();
-    for four in mine.chunks_exact(4) {
+    for four in mine.as_chunks::<4>().0 {
         let kinds: Vec<&str> = four.iter().map(|e| e.kind.as_str()).collect();
         assert_eq!(kinds, ["ac_wind", "ac_whack", "ac_plop", "ac_out"]);
         let seat = num(four[0], 1) as usize;

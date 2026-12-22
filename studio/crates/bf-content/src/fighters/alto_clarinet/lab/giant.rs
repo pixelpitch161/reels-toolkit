@@ -164,12 +164,12 @@ impl Show {
             let u = part(0.35, LEGS[0], b);
             y = 15.0 * (1.0 - u * u);
         } else if self.holds {
-            for i in 1..4 {
-                let u = part(LEGS[i] - 0.16, LEGS[i], b);
+            for (i, leg) in LEGS.into_iter().enumerate().skip(1) {
+                let u = part(leg - 0.16, leg, b);
                 let z = lean(i);
                 a += (z.0 - a) * u * u;
                 c += (z.1 - c) * u * u;
-                y += 0.10 * arc(part(LEGS[i], LEGS[i] + 0.18, b));
+                y += 0.10 * arc(part(leg, leg + 0.18, b));
             }
         } else {
             let u = part(LEGS[0], LEGS[0] + 0.14, b);

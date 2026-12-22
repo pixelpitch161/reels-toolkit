@@ -665,7 +665,7 @@ impl Show {
                 a = a.map(|v| v + (255.0 - v) * 0.30);
             }
             // lit by the ring's lamps, never dark
-            let l = [0, 1, 2].map(|q| ic[j][q].max(0.42).min(1.25));
+            let l = [0, 1, 2].map(|q| ic[j][q].clamp(0.42, 1.25));
             let l = [0, 1, 2].map(|q| 0.35 * l[q] + 0.65 * (l[0] + l[1] + l[2]) / 3.0);
             let mut v = [0, 1, 2].map(|q| a[q] * l[q] * 0.80);
             if let Some(u) = bump {

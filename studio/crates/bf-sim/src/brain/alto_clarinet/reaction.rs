@@ -153,8 +153,8 @@ pub fn start(f: &mut Fight, k: usize) {
         crashed: false,
     });
     let mut data = vec![fv(t0), fv(f.rules.beat)];
-    for i in 0..N {
-        data.extend([row.at[i][0], row.at[i][1], row.way[i][0], row.way[i][1], SCALE[i]].map(fv));
+    for ((at, way), scale) in row.at.iter().zip(&row.way).zip(&SCALE) {
+        data.extend([at[0], at[1], way[0], way[1], *scale].map(fv));
     }
     f.ev("ac_row", k as i64, data);
 }
@@ -188,7 +188,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         return;
     }
     // the clarinet hops over to the smallest, sits down on it, and goes over with it
-    if b >= 0.5 && b < TIP[0] && !r.sits && !r.sat && free(f, k) {
+    if (0.5..TIP[0]).contains(&b) && !r.sits && !r.sat && free(f, k) {
         grab(f, k);
         r.sits = true;
         r.from = f.balls[k].p;
@@ -324,8 +324,8 @@ mod tests {
                 ];
                 for me in [[0.0, 0.0], [-1.5, 1.0], [2.0, -2.0]] {
                     let row = layout(foe, me, 3.0);
-                    for n in 0..N {
-                        let half = 0.5 * WIDE * SCALE[n];
+                    for (n, scale) in SCALE.iter().enumerate() {
+                        let half = 0.5 * WIDE * scale;
                         assert!(row.at[n].iter().all(|x| x.abs() + 0.7 * half <= 3.0), "{foe:?} {n}");
                         assert!((geom::norm(row.way[n]) - 1.0).abs() < 1e-9);
                         if geom::norm(geom::sub(row.at[n], foe)) < 0.85 {

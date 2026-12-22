@@ -291,7 +291,7 @@ impl AltoClarinetSound {
         let s16 = ctx.show.grid.s16;
         let (lead, mut land) = FIGURE[seat];
         if seat == 3 {
-            land = SOFA[n % 3] + if n % 3 == 0 { 0 } else { 7 };
+            land = SOFA[n % 3] + if n.is_multiple_of(3) { 0 } else { 7 };
         }
         let tq = ctx.q16(t);
         let mut last = None;
@@ -510,7 +510,7 @@ impl Sound for AltoClarinetSound {
                     mix,
                     &bus,
                     t,
-                    if n % 2 == 0 { 1 } else { -2 },
+                    if n.is_multiple_of(2) { 1 } else { -2 },
                     0.5 * beat,
                     How::Soft,
                     0.12,
@@ -550,7 +550,7 @@ impl Sound for AltoClarinetSound {
                     );
                     if let Some(w) = next(i, &["ac_whack", "ac_off"]).filter(|w| w.kind == "ac_whack") {
                         let to = ctx.q16(w.t);
-                        let lead = if winds % 2 == 0 { [-2, 0] } else { [3, 2] };
+                        let lead = if winds.is_multiple_of(2) { [-2, 0] } else { [3, 2] };
                         for (j, d) in lead.into_iter().enumerate() {
                             let at = to - (2 - j) as f64 * s16;
                             self.say_over(ctx, mix, &bus, to, at, d + 7, 0.95 * s16, How::Soft, 0.3)?;

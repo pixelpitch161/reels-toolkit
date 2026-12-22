@@ -167,7 +167,7 @@ pub fn step(f: &mut Fight, k: usize) {
     };
     carry(f, o, p);
     // the clarinet: up onto the chair when all its legs stand, and off it when it springs
-    if !x.sits && b >= LEGS[3] && b < SPRING && free(f, k) {
+    if !x.sits && (LEGS[3]..SPRING).contains(&b) && free(f, k) {
         grab(f, k);
         x.sits = true;
         x.from[1] = f.balls[k].p;
@@ -225,6 +225,6 @@ mod tests {
     fn the_beats_are_in_order() {
         const { assert!(LEGS[3] < HOP && HOP < SNAP && SNAP < SPRING && SPRING < GLASS && GLASS < THUD) };
         const { assert!(THUD < END) };
-        assert!((SPRING - SNAP) * 60.0 / 140.0 < 1.35);
+        const { assert!((SPRING - SNAP) * 60.0 / 140.0 < 1.35) }
     }
 }

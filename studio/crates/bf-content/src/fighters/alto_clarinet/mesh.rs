@@ -290,6 +290,7 @@ impl Mesh {
 
     /// Half a ball of radius `r` standing out of `c` toward `up`, flattened to `tall` of its height, in `n` flat facets a
     /// ring: a bulge (or, seen from the other side, a dent).
+    #[allow(clippy::too_many_arguments)]
     pub fn dome(&mut self, c: V3, up: V3, r: f64, tall: f64, col: V3, kind: Kind, n: usize) {
         let up = unit(up);
         let a = if up[1].abs() < 0.9 {
