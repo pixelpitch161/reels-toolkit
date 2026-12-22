@@ -756,8 +756,9 @@ impl Fighters {
 
 /// The steps a ball's turn is drawn in, degrees: each is a picture the kit keeps.
 const ROLL_STEP: f64 = 6.0;
-/// A fighter's ring on the floor, in ball radii: from where to where it glows.
-const RING: (f64, f64) = (1.24, 1.40);
+/// A fighter's ring on the floor, in ball radii: from where to where it glows. It ends inside the fighter's own square
+/// (half a square is 1.19 radii), so neighbours' rings never touch and none is cut by the stage's edge.
+pub(super) const RING: (f64, f64) = (1.00, 1.17);
 
 /// The middle of a ring's glowing band, in ball radii.
 #[cfg(test)]
@@ -777,7 +778,7 @@ fn ring(sheet: &mut Sheet, at: (f64, f64), col: V3, on: f64, windup: Option<(f64
     // the dark mark under the ball and the band's dark outline: the ring reads on any light
     let mut paint = sheet.paint();
     paint.disc(at, r * 1.02, dark, 0.45 * on);
-    paint.ring(at, mid, wide + 7.0, dark, 0.85 * on);
+    paint.ring(at, mid, wide + 3.0, dark, 0.85 * on);
     paint.ring(at, mid, wide, col.map(|c| c * 0.06), on);
     let k = if windup.is_some() { 0.6 } else { 0.9 };
     let mut light = sheet.light();
@@ -786,7 +787,7 @@ fn ring(sheet: &mut Sheet, at: (f64, f64), col: V3, on: f64, windup: Option<(f64
     light.ring(at, mid, wide + 22.0, col, 0.07 * on);
     if let Some((u, flash)) = windup {
         let white = [255.0; 3];
-        light.ring(at, r * RING.1 + 5.0, 3.6, white, 0.8 * on);
+        light.ring(at, r * RING.1 - 0.5, 2.8, white, 0.9 * on);
         let top = -dmath::PI / 2.0;
         light.arc(
             at,
