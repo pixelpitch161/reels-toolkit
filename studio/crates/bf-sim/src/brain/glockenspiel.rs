@@ -30,7 +30,8 @@
 //! the kind, hits so far); `gr_miss` (x, z); `gr_touch` (bar, x, z of the enemy); `gr_lay` (bar, where a ball would bounce x, z,
 //! its way x, z, its length: a bar that lands ringing); `gr_again` (bar, x, z, its way x, z, its length, when it strikes it,
 //! when the hit is due: it flew past them and one more bar sends it back); `gr_drop` (bar: not needed, it falls flat);
-//! `gr_sink` (bar: it has lain long enough); `gr_break` (0 knocked off, 1 for a special). Hits: `ricochet`, `tap`, `bar`.
+//! `gr_sink` (bar: it has lain long enough, or makes room); `gr_break` (0 knocked off, 1 for a special). Hits: `ricochet`,
+//! `tap`, `bar`.
 
 use bf_core::dmath;
 use bf_core::event::Value;
@@ -68,7 +69,7 @@ pub const BACK: f64 = 0.8;
 pub const RING: f64 = 4.0;
 pub const LIE: f64 = 8.5;
 /// The most bars that lie at once.
-pub const BARS: usize = 6;
+pub const BARS: usize = 5;
 /// The bars' lengths, first ting to last, and their depth.
 pub const LENGTHS: [f64; 4] = [2.5, 2.3, 2.1, 1.95];
 pub const DEEP: f64 = 0.7;
@@ -547,8 +548,7 @@ impl Fit<'_> {
             return None;
         }
         let lying = self.bars.iter().map(|q| (q.middle(), q.m, q.len));
-        let olds = (before.iter().enumerate())
-            .map(|(i, (b, m))| (geom::add(*b, geom::scale(*m, OFF)), *m, LENGTHS[i]));
+        let olds = (before.iter().enumerate()).map(|(i, (b, m))| (geom::add(*b, geom::scale(*m, OFF)), *m, LENGTHS[i]));
         let (mut near, mut over) = (f64::INFINITY, 0.0);
         for (q, m1, len1) in lying.chain(olds) {
             near = near.min(geom::norm(geom::sub(q, c)));
@@ -691,11 +691,11 @@ fn plan(fit: &Fit<'_>, n: usize, legs: &[f64]) -> Option<Path> {
         match fit.kind {
             Kind::Dodge => {
                 // into its back, past it on the leg before
-                if face > -0.3 {
+                if face > if fit.loose { 0.0 } else { -0.3 } {
                     continue;
                 }
                 let pass = off_line(fit.foes[i], before, from);
-                if pass > 2.0 {
+                if pass > if fit.loose { 2.4 } else { 2.0 } {
                     continue;
                 }
                 cost += 1.5 * (pass - 1.45).abs();
@@ -922,7 +922,7 @@ fn cue(f: &mut Fight, k: usize, short: bool, since: Option<f64>) -> bool {
         if picked.is_some() {
             break;
         }
-        if kind == Kind::Dodge && (short || count % 4 != 1) {
+        if kind == Kind::Dodge && (short || count % 2 != 1) {
             continue;
         }
         let at = beats(n, short);
@@ -934,9 +934,6 @@ fn cue(f: &mut Fight, k: usize, short: bool, since: Option<f64>) -> bool {
             .collect();
         // with old bars in the way of every plan: over them; and any way there is, before none
         for (bars, loose) in [(&lying[..], false), (&[], false), (&[], true)] {
-            if loose && kind == Kind::Dodge {
-                continue;
-            }
             let foes = std::array::from_fn(|i| {
                 if i >= n {
                     return foe;
@@ -1015,7 +1012,11 @@ fn cue(f: &mut Fight, k: usize, short: bool, since: Option<f64>) -> bool {
             fv(when),
         ]);
     }
-    // no more than so many bars: the oldest go
+    // the ones that ring no more make room for them, and no more than so many lie at once: the oldest go
+    let laid: Vec<i64> = rings.iter().map(|r| r.bar).collect();
+    for no in laid {
+        room(f, k, no);
+    }
     while f.brain.glock[k].bars.len() > BARS {
         let bars = &f.brain.glock[k].bars;
         let Some(i) = (0..bars.len())
@@ -1636,6 +1637,7 @@ fn rebound(f: &mut Fight, k: usize, way: V2, when: f64) {
             fv(due),
         ],
     );
+    room(f, k, no);
     fly(f, k, at, t, when, To::Bar);
 }
 
@@ -1643,6 +1645,24 @@ fn rebound(f: &mut Fight, k: usize, way: V2, when: f64) {
 fn sink(f: &mut Fight, k: usize, i: usize) {
     let no = f.brain.glock[k].bars.remove(i).no;
     f.ev("gr_sink", k as i64, vec![iv(no)]);
+}
+
+/// The bars that ring no more and lie across bar `no` sink out of its way.
+fn room(f: &mut Fight, k: usize, no: i64) {
+    let since = f.t - RING * f.rules.beat;
+    let half = |b: &Bar| geom::scale(perp(b.m), b.len / 2.0);
+    let bars = &f.brain.glock[k].bars;
+    let Some(new) = bars.iter().find(|b| b.no == no).copied() else {
+        return;
+    };
+    let across = |b: &Bar| {
+        b.no != no
+            && b.struck.is_some_and(|s| b.dead || s < since)
+            && apart(new.middle(), half(&new), b.middle(), half(b)) < DEEP
+    };
+    while let Some(i) = f.brain.glock[k].bars.iter().position(across) {
+        sink(f, k, i);
+    }
 }
 
 /// Bar `no` turns to the way `m`.
