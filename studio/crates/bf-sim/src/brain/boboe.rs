@@ -197,6 +197,8 @@ pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     if !on(f, k) {
         return false;
     }
+    // the hands let go of the enemy and hand the instrument over
+    closing::give_way(f, k);
     match ab.kind {
         AbilityKind::TheWorks => works::start(f, k),
         AbilityKind::HappyReturns => returns::start(f, k),

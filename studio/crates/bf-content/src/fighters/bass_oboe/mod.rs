@@ -6,7 +6,7 @@
 //!
 //! `look.rs` is its `Look`: it hands every hook to the parts, which each read the fight's events and draw one thing
 //! ([`part::Part`]): `clock.rs` the instrument itself, whole or taken apart into a clock's two hands (the parts draw it
-//! through this file); `closing.rs` the standard attack; `age.rs` the enemy's age: its beard, its glass, the dust and
+//! through this file); `closing.rs` the standard attack, `dial.rs` its clock face on the canvas; `age.rs` the enemy's age: its beard, its glass, the dust and
 //! its end at a hundred; `works.rs`, `returns.rs` and `grain.rs` the specials; `kit.rs` what they share.
 //!
 //! `sound.rs` is its part, `voice.rs` its instrument, `card.rs` its card, `personality.rs` its musical personality.
@@ -22,6 +22,7 @@ mod age;
 pub mod card;
 mod clock;
 mod closing;
+mod dial;
 mod grain;
 mod kit;
 pub mod look;
