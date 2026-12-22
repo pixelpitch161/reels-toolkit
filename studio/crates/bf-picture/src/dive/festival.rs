@@ -1227,8 +1227,27 @@ impl Festival {
         let len = len2.sqrt();
         let to = |v: f64, n: usize| v.clamp(0.0, n as f64) as usize;
         for y in to(a.1.min(b.1) - rb, img.h)..to(a.1.max(b.1) + rb, img.h) {
-            for x in to(a.0.min(b.0) - rb, img.w)..to(a.0.max(b.0) + rb + 1.0, img.w) {
-                let (px, py) = (x as f64 + 0.5 - a.0, y as f64 + 0.5 - a.1);
+            let py = y as f64 + 0.5 - a.1;
+            // the stretch of the row that is in the cone: each of its four sides cuts it at one place
+            let (mut lo, mut hi) = (a.0.min(b.0) - rb, a.0.max(b.0) + rb + 1.0);
+            let wider = (rb - ra) * len / len2;
+            let sides = [
+                (dx, py * dy),
+                (-dx, len2 - py * dy),
+                (wider * dx - dy, ra * len + (wider * dy + dx) * py),
+                (wider * dx + dy, ra * len + (wider * dy - dx) * py),
+            ];
+            for (slope, at0) in sides {
+                // (inside where `slope * px + at0` is over 0; two pixels to spare for the rounding)
+                let cut = a.0 - at0 / slope;
+                if slope > 1e-6 {
+                    lo = lo.max(cut - 2.0);
+                } else if slope < -1e-6 {
+                    hi = hi.min(cut + 2.0);
+                }
+            }
+            for x in to(lo, img.w)..to(hi, img.w) {
+                let px = x as f64 + 0.5 - a.0;
                 let along = (px * dx + py * dy) / len2;
                 if !(0.0..1.0).contains(&along) {
                     continue;
