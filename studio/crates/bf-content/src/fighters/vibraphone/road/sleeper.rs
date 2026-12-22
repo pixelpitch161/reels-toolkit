@@ -227,6 +227,10 @@ impl Lane {
         c.th = c.th * (1.0 - u) - side * TAU * w;
         c.sq = lerp(c.sq, 1.0, u);
         c.lies = false;
+        if !s.f.fs[s.k].vis {
+            // (its owner has been swallowed, say: no mallet to land on, it is gone by then)
+            c.k *= 1.0 - ss(0.55, 1.0, u);
+        }
         Some(c)
     }
 
