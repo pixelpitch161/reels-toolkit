@@ -5,10 +5,12 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use bf_barfight::Side;
 use bf_content::{ball_art, bar_match, build_bar_picture, build_bar_picture_at, offered, roster, starter};
 use bf_core::fightfile::{BarSettings, FightFile, Game};
 use bf_picture::img::Img;
 use bf_picture::title::INK;
+use bf_picture::ui::Kind;
 
 /// The Bar Fight sample: TRUMPET against TUBA, three a side; its seed ends by K.O. on turn 13.
 const SAMPLE: &str = include_str!("../../../fights/bar/trumpet_vs_tuba.toml");
@@ -120,6 +122,45 @@ fn builds_for_every_fighter() {
         }
     }
     assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
+}
+
+/// The picture writes a fighter's name as every video shows it, never its roster name: the VOICE is the MIC and the
+/// HORN the FRENCH HORN on the line-up card, in the top bar while they play, and on the photo of the one that wins.
+#[test]
+fn names_are_written_as_shown() {
+    for (k, winner, shown) in [(0, Side::A, "MIC"), (1, Side::B, "FRENCH HORN")] {
+        // the one that is to win hits half as hard again, so that a K.O. of its comes in one of the first seeds
+        let mut ff = bar_fight("VOICE", "HORN", 1);
+        ff.handicap[k] = 1.5;
+        let m = (1..=60)
+            .map(|seed| bar_match(&ff, seed).expect("the match"))
+            .find(|m| m.winner == Some(winner))
+            .unwrap_or_else(|| panic!("{shown} wins none of 60 matches"));
+        let frame_at = |t: f64| (t * 30.0).ceil() as usize;
+        let (turn, ko) = (frame_at(m.turns[1].t_one), frame_at(m.t_ko.expect("a K.O.")));
+        let pic = build_bar_picture(Arc::new(m), &ff).expect("the picture");
+        // what a frame writes, and never a roster name in it
+        let words = |f: usize| -> Vec<String> {
+            let (_, log) = pic.frame_logged(f);
+            let labels = log.boxes.into_iter().filter(|b| b.kind == Kind::Label);
+            let words: Vec<String> = labels.map(|b| b.info).collect();
+            let key = words.iter().find(|w| ["VOICE", "HORN"].contains(&w.as_str()));
+            assert_eq!(key, None, "frame {f}: {words:?}");
+            words
+        };
+        for (f, what) in [(0, "the line-up card"), (turn, "the top bar")] {
+            let words = words(f);
+            for name in ["MIC", "FRENCH HORN"] {
+                assert!(words.iter().any(|w| w == name), "{what} says no {name}: {words:?}");
+            }
+        }
+        let photo = (ko..pic.nf())
+            .step_by(10)
+            .map(words)
+            .find(|words| words.iter().any(|w| w == "WINS!"))
+            .expect("the winner photo");
+        assert!(photo.iter().any(|w| w == shown), "the photo says no {shown}: {photo:?}");
+    }
 }
 
 /// The sample's picture built twice draws the same bytes, in any order and on every call: the line-up card, a turn,
