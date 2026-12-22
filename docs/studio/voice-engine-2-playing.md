@@ -200,7 +200,7 @@ CONTRA-ALTO CLARINET (Ca1) plays every clarinet technique above: no vibrato unle
 
 BASS OBOE (Hb1) plays every double reed's technique above (no subtone or slap: it has no single reed to damp or slap):
 its own vibrato is slow (4.7 Hz) and waits 0.34 s, so its sheet asks for no other; its long tune notes start with the
-soft tongue. A very soft note (strength under 0.1) does not speak on its top F.
+soft tongue. Its top F is slow to speak when very soft (0.4 s at a strength of 0.05, 0.1 s from 0.25).
 
 BASS SAX (Bx1) plays every saxophone technique above: its vibrato 14 cents at 4.3 Hz, its growl's buzz at 82 Hz, its
 harmonics (`Harmonic(2)`, `Harmonic(3)`) the altissimo.
