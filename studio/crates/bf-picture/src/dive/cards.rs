@@ -89,6 +89,10 @@ const PHOTO_FOOT: f64 = SAFE.3 as f64 - 4.0;
 /// How much of its height its title takes, and how wide it is for one winner alone.
 const PHOTO_TITLE: f64 = 17.0;
 const PHOTO_ONE_W: f64 = 176.0;
+/// The counts beside a winner's ball: how far from the ball's middle they start, and how much higher than under it what
+/// follows them stands.
+const BESIDE: f64 = 36.0;
+const BESIDE_UP: f64 = 39.0;
 /// A winner's ball on it.
 const PHOTO_R: f64 = 17.0;
 /// Where a team photo's table of counts starts its winners' columns, from the plate's left: right of PUT OUT.
@@ -121,14 +125,16 @@ struct Layout {
     bottom: f64,
 }
 
-/// Where the team photo's plate stands: its sides, its top, and whether the winners' name is its title (the LED wall
-/// carries it too).
+/// Where the team photo's plate stands and how it is laid out: its sides, its top, whether the winners' name is its title
+/// (the LED wall carries it too), and whether each winner's counts stand beside its ball, not under it: a flatter plate, for
+/// one or two winners.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Photo {
     x0: f64,
     x1: f64,
     y0: f64,
     titled: bool,
+    beside: bool,
 }
 
 /// A winner on the team photo.
@@ -274,10 +280,11 @@ impl Cards {
                 x1: PHOTO_X1,
                 y0: 0.0,
                 titled: true,
+                beside: false,
             },
             answer,
         };
-        cards.photo.y0 = PHOTO_FOOT - cards.photo_h(true);
+        cards.photo.y0 = PHOTO_FOOT - cards.photo_h(true, false);
         cards
     }
 
@@ -406,7 +413,8 @@ impl Cards {
         let bar = keep_bar(img);
         // above the apps' buttons
         let (cx, y0) = (W as f64 / 2.0, CARD_TOP + 4.0);
-        plate(img, (24.0, y0, 336.0, y0 + 131.0), cols, a);
+        // (a fighter on the stage stands behind the score: the glass is nearly solid)
+        plate(img, (24.0, y0, 336.0, y0 + 131.0), 0.95, cols, a);
         let still = a >= 0.999;
         let mut log = still.then_some(log);
         let title = format!("ROUND {round}");
@@ -457,8 +465,14 @@ impl Cards {
         if a <= 0.0 {
             return;
         }
-        let Photo { x0, x1, y0, titled } = self.photo;
-        let h = self.photo_h(titled);
+        let Photo {
+            x0,
+            x1,
+            y0,
+            titled,
+            beside,
+        } = self.photo;
+        let h = self.photo_h(titled, beside);
         let y0 = y0 + ((1.0 - a) * 26.0).round();
         let mut log = (a >= 0.999).then_some(log);
         let w = x1 - x0;
@@ -468,7 +482,7 @@ impl Cards {
             .iter()
             .position(|&s| s == side)
             .map_or(GOLD, |f| paint.ring(f));
-        plate(img, (x0, y0, x1, y0 + h), [col; 2], a);
+        plate(img, (x0, y0, x1, y0 + h), 0.8, [col; 2], a);
         // without its title its rows move up
         let y0 = if titled {
             let (title, s) = fit(&self.win_name, (w - 16.0) as i32, &[2, 1]);
@@ -498,13 +512,18 @@ impl Cards {
             })
             .map(|(i, _)| i);
         // the counts under each winner at scale 2 where they fit its column, else a table: PUSHES and PUT OUT once
-        // on the left, each winner's numbers under its ball (stills #13)
-        let columns = self.counts_fit_columns();
+        // on the left, each winner's numbers under its ball (stills #13); or beside each ball
+        let columns = beside || self.counts_fit_columns();
         let (left, right) = if columns { (x0, x1) } else { (x0 + TABLE_X, x1 - 8.0) };
         let y = y0 + 48.0;
-        let rows = (y0 + 73.0, y0 + 91.0);
+        // the counts' scale, and their two rows
+        let (s, rows) = match (beside, self.winners.len()) {
+            (false, _) => (2, (y0 + 73.0, y0 + 91.0)),
+            (true, 1) => (2, (y - 16.0, y + 2.0)),
+            (true, _) => (1, (y - 9.0, y + 2.0)),
+        };
         let words = |img: &mut Rgb8, text: &str, x: f64, y: f64, align: Align, ink: V3| {
-            write(&mut Pen::new(img, screen()), text, 2, (x, y), align, ink, Some(INK), a)
+            write(&mut Pen::new(img, screen()), text, s, (x, y), align, ink, Some(INK), a)
         };
         if !columns {
             for (label, row, ink) in [("PUSHES", rows.0, WHITE), ("PUT OUT", rows.1, VS_GOLD)] {
@@ -514,7 +533,10 @@ impl Cards {
         }
         let colw = (right - left) / self.winners.len() as f64;
         for (i, win) in self.winners.iter().enumerate() {
-            let x = left + colw * (i as f64 + 0.5);
+            let (pushes, outs) = stat_lines(win);
+            // a ball and the counts beside it stand in the middle of their column
+            let long = f64::from(width(&pushes, s).max(width(&outs, s)));
+            let x = left + colw * (i as f64 + 0.5) - if beside { (long + BESIDE) / 2.0 } else { 0.0 };
             paint.big_ball(img, win.who, (x, y), PHOTO_R, self.yaw(win.who, t, paint), 1.0, a);
             if Some(i) == best {
                 let beat = 1.0 - (t / self.beat).rem_euclid(1.0);
@@ -527,14 +549,18 @@ impl Cards {
                     (0.5 + 0.4 * beat) * a,
                 );
             }
-            let (pushes, outs) = stat_lines(win);
             let (p, o) = if columns {
                 (pushes.clone(), outs.clone())
             } else {
                 (win.pushes.to_string(), win.put_out.to_string())
             };
-            let b1 = words(img, &p, x, rows.0, Align::Centre, WHITE);
-            let b2 = words(img, &o, x, rows.1, Align::Centre, VS_GOLD);
+            let (x, align) = if beside {
+                (x + BESIDE, Align::Left)
+            } else {
+                (x, Align::Centre)
+            };
+            let b1 = words(img, &p, x, rows.0, align, WHITE);
+            let b2 = words(img, &o, x, rows.1, align, VS_GOLD);
             let both = [b1[0].min(b2[0]), b1[1], b1[2].max(b2[2]), b2[3]];
             note(
                 log.as_deref_mut(),
@@ -544,7 +570,11 @@ impl Cards {
         }
         if let Some((line, won)) = &self.answer {
             // the answer on a lit pill, the end ask under it
-            let y = y0 + 118.0;
+            let (y, lead) = if beside {
+                (y0 + 118.0 - BESIDE_UP, 17.0)
+            } else {
+                (y0 + 118.0, 19.0)
+            };
             let (line, s) = fit(line, (w - 28.0) as i32, &[1]);
             let lw = f64::from(width(&line, s));
             let lit = if *won { VS_GOLD } else { PALE };
@@ -569,14 +599,20 @@ impl Cards {
                 a,
             );
             note(log.as_deref_mut(), b, &line);
-            let b = glowing(img, END_ASK, 1, (cx, y + 19.0), Align::Centre, WHITE, col, a);
+            let b = glowing(img, END_ASK, 1, (cx, y + lead), Align::Centre, WHITE, col, a);
             note(log, b, END_ASK);
         }
     }
 
-    /// The team photo's height: with a request, two lines more; without its title, one less.
-    fn photo_h(&self, titled: bool) -> f64 {
-        let h = if self.answer.is_some() { 151.0 } else { 113.0 };
+    /// The team photo's height: with a request, two lines more; without its title, one less; with the counts beside the
+    /// balls (`beside`), two less.
+    fn photo_h(&self, titled: bool, beside: bool) -> f64 {
+        let h = match (self.answer.is_some(), beside) {
+            (true, false) => 151.0,
+            (true, true) => 149.0 - BESIDE_UP,
+            (false, false) => 113.0,
+            (false, true) => 113.0 - BESIDE_UP,
+        };
         if titled { h } else { h - PHOTO_TITLE }
     }
 
@@ -929,7 +965,8 @@ impl Cards {
             [side_col(0), side_col(1)]
         };
         backdrop(img, cols, t, a);
-        plate(img, (CARD_X0, CARD_TOP, CARD_X1, l.bottom), cols, a);
+        // (dense enough that the requester's sign in the crowd does not show through the names)
+        plate(img, (CARD_X0, CARD_TOP, CARD_X1, l.bottom), 0.9, cols, a);
         self.headline(img, log.as_deref_mut(), t, a, opening);
         // the pinned comment, as boxing's card draws it, lit round its edge
         if let Some((fx, cy, words)) = &l.chat {
@@ -1080,13 +1117,14 @@ impl Cards {
     #[cfg(test)]
     pub(super) fn photo_box(&self) -> (f64, f64, f64, f64) {
         let p = self.photo;
-        (p.x0, p.y0, p.x1, p.y0 + self.photo_h(p.titled))
+        (p.x0, p.y0, p.x1, p.y0 + self.photo_h(p.titled, p.beside))
     }
 
     /// Finds the team photo's place: the first where its plate stands clear of every winner with its ring all through
-    /// the close-up, from the lowest up under the LED wall's words, a winner alone also with its plate to a side, and last
-    /// without its title; or, where there is none, the one that covers the least of them. `keys` is the
-    /// camera, `fighters` says where the winners stand.
+    /// the close-up, from the lowest up under the LED wall's words, a winner alone also with its plate to a side, then
+    /// without its title, and last (with a request, whose lines make it high) with two winners' counts beside their balls;
+    /// or, where there is none, the one that covers the least of them. `keys` is the camera, `fighters` says where the
+    /// winners stand.
     pub fn plan_photo(&mut self, keys: &[CamKey], fighters: &Fighters) {
         if self.winners.is_empty() || self.t_close >= self.last {
             return;
@@ -1110,7 +1148,7 @@ impl Cards {
             }
         }
         let covered = |p: &Photo| -> f64 {
-            let foot = p.y0 + self.photo_h(p.titled);
+            let foot = p.y0 + self.photo_h(p.titled, p.beside);
             stands
                 .iter()
                 .map(|b| {
@@ -1130,14 +1168,26 @@ impl Cards {
             vec![(PHOTO_X0, PHOTO_X1)]
         };
         let mut best: Option<(f64, Photo)> = None;
-        for titled in [true, false] {
-            let lowest = PHOTO_FOOT - self.photo_h(titled);
+        // (one winner with a request always has its counts beside it: its plate is wide)
+        let forms: &[(bool, bool)] = match (self.answer.is_some(), self.winners.len()) {
+            (true, 1) => &[(true, true), (false, true)],
+            (true, 2) => &[(true, false), (false, false), (false, true)],
+            _ => &[(true, false), (false, false)],
+        };
+        for &(titled, beside) in forms {
+            let lowest = PHOTO_FOOT - self.photo_h(titled, beside);
             for &(x0, x1) in &sides {
                 let places = (0..)
                     .map(|k| lowest - 2.0 * f64::from(k))
-                    .take_while(|&y| y >= top + 6.0);
+                    .take_while(|&y| y >= top + 4.0);
                 for y0 in places {
-                    let p = Photo { x0, x1, y0, titled };
+                    let p = Photo {
+                        x0,
+                        x1,
+                        y0,
+                        titled,
+                        beside,
+                    };
                     let c = covered(&p);
                     if best.as_ref().is_none_or(|b| c < b.0) {
                         best = Some((c, p));
@@ -1163,7 +1213,7 @@ impl Cards {
 /// The glow behind gold words.
 const AMBER: V3 = [255.0, 132.0, 24.0];
 /// The K.O. wall's gold, the brighter gold of its light and the deeper of its shade.
-const WALL_GOLD: V3 = [246.0, 168.0, 30.0];
+pub(super) const WALL_GOLD: V3 = [246.0, 168.0, 30.0];
 const WALL_LIT: V3 = [255.0, 204.0, 84.0];
 const WALL_DEEP: V3 = [206.0, 122.0, 8.0];
 /// The widest a side's name is on the line-up card, and a Free For All's name's gap to its ball's ring.
@@ -1211,13 +1261,13 @@ fn glowing(
     )
 }
 
-/// A card's plate: deep glass over the darkened stage, its edge lit in `cols`, left and right.
-fn plate(img: &mut Rgb8, bx: (f64, f64, f64, f64), cols: [V3; 2], a: f64) {
+/// A card's plate: deep glass that covers `cover` of the darkened stage, its edge lit in `cols`, left and right.
+fn plate(img: &mut Rgb8, bx: (f64, f64, f64, f64), cover: f64, cols: [V3; 2], a: f64) {
     Plate {
         bx,
         r: 11.0,
         fill: PLATE,
-        cover: 0.8,
+        cover,
         edge: (cols[0], cols[1]),
         line: 1.0,
         glow: (0.95, 15.0),
@@ -1241,10 +1291,13 @@ fn backdrop(img: &mut Rgb8, cols: [V3; 2], t: f64, a: f64) {
                 } else {
                     (W as i32 - 1 - x).into()
                 } + 50.0;
+                let near = 1.0 - (dx - 50.0) / 250.0;
+                if near <= 0.0 {
+                    continue;
+                }
                 let dy = f64::from(y) - 330.0;
                 let slope = dy / dmath::hypot(dx, dy);
                 let shaft = 0.5 + 0.5 * dmath::sin(slope * 17.0 + (9.0 + 2.0 * side as f64) * turn);
-                let near = (1.0 - (dx - 50.0) / 250.0).max(0.0);
                 let v = near * near * (0.35 + 0.65 * shaft * shaft);
                 img.add(x, y, *col, 0.42 * a * banded(v, x, y) * v.sqrt());
             }
@@ -1392,7 +1445,8 @@ fn layout(m: &Match, fx: Option<(OpeningFx, String)>, names: &[String], sides: &
         (false, true) => 4,
         (false, false) => 5,
     };
-    let sign_y = CARD_TOP + 10.0;
+    // (a comment of two big lines just fits between the sign and the apps' buttons)
+    let sign_y = CARD_TOP + if fx.is_some() { 6.0 } else { 10.0 };
     let mut y = sign_y + 7.0 * f64::from(sign_cell) + 11.0;
     let chat = fx
         .and_then(|(fx, words)| {
@@ -1400,8 +1454,8 @@ fn layout(m: &Match, fx: Option<(OpeningFx, String)>, names: &[String], sides: &
             Some((fx, h, words))
         })
         .map(|(fx, h, words)| {
-            // its foot (with its shadow) above the apps' buttons
-            let cy = (y + h / 2.0).min(BUTTONS_Y - 6.0 - h / 2.0);
+            // its foot above the apps' buttons
+            let cy = (y + h / 2.0).min(BUTTONS_Y - 2.0 - h / 2.0);
             y = cy + h / 2.0 + 10.0;
             (fx, cy, words)
         });

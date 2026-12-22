@@ -7,7 +7,7 @@ use bf_core::dmath;
 use bf_stagedive::time::VIDEO;
 
 use super::geo::{Geo, Wall};
-use super::neon::Sign;
+use super::neon::{Sign, deep};
 use super::pen::{Pen, Rgba, View, mix};
 use crate::boxlook::{Frame, View as Eyes};
 use crate::camera::V3;
@@ -61,7 +61,10 @@ impl Led {
         for x in 0..w {
             let u = x as f64 / w as f64;
             let across = 0.5 + 0.5 * dmath::sin((u - 0.5 + 0.10 * dmath::sin(4.0 * turn)).clamp(-0.5, 0.5) * dmath::PI);
+            // (where the two meet, without the grey that two far colours mix to)
             let own = mix(sides[0], sides[1], across);
+            let grey = own[0].min(own[1]).min(own[2]) * 2.8 * across * (1.0 - across);
+            let own = own.map(|c| (c - grey) * 235.0 / (own[0].max(own[1]).max(own[2]) - grey));
             let k = (x / 3) as f64;
             let a = 0.5 + 0.5 * dmath::sin(k * 1.37 + 41.0 * turn);
             let b = 0.5 + 0.5 * dmath::sin(k * 0.61 - 67.0 * turn);
@@ -84,7 +87,8 @@ impl Led {
                     let band = lean * lean * lean * lean;
                     // brighter toward its top, which the frame's edge darkens
                     let k = (0.30 + 0.20 * wave + 0.34 * band + 0.06 * on_beat) * (0.8 + 0.7 * up / h as f64);
-                    std::array::from_fn(|c| [10.0, 6.0, 22.0][c] + own[c] * k)
+                    let own = deep(own, k);
+                    std::array::from_fn(|c| [10.0, 6.0, 22.0][c] + own[c])
                 };
                 led.cells.px_mut(x, y).copy_from_slice(&col.map(|v| v.min(255.0) as u8));
             }
@@ -183,8 +187,8 @@ impl Led {
             covered(v0.min(v1), v0.max(v1), self.cells.h, |k, share| {
                 for (at, p) in row.iter_mut().zip(self.cells.row(k).as_chunks::<3>().0) {
                     at.1 += share;
-                    for c in 0..3 {
-                        at.0[c] += share * f64::from(p[c]);
+                    for (sum, &v) in at.0.iter_mut().zip(p) {
+                        *sum += share * f64::from(v);
                     }
                 }
             });

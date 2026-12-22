@@ -165,6 +165,9 @@ fn stills() {
             continue;
         }
         let drawn: Vec<std::sync::OnceLock<Rgb8>> = shots.iter().map(|_| Default::default()).collect();
+        for (name, f) in &shots {
+            println!("{:.2} s: {name}", *f as f64 / 30.0);
+        }
         on_all_cores(shots.len(), |i| {
             let img = fight.pic.frame(shots[i].1);
             write(&dir.join(format!("{}.png", shots[i].0)), &bf_picture::upscale3(&img));

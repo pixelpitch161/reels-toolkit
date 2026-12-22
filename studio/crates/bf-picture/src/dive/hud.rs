@@ -21,7 +21,7 @@ use bf_stagedive::stage::Stage;
 use super::banner::TOP_BAR;
 use super::festival;
 use super::fighters::seg;
-use super::neon::{Plate, contrast, dimmed, halo, legible, mask_glow, pip, tube};
+use super::neon::{Plate, contrast, cooling, dimmed, halo, legible, mask_glow, pip, tube};
 use super::pen::{Pen, Rgba, View, mix};
 use super::places::Places;
 use crate::bold::opening::{mask, width};
@@ -1014,7 +1014,7 @@ impl TopBar {
 
     /// Set `set`'s three pills at `t`: dim in the side's colour while locked, glowing in it once lit (popping as they
     /// light; a one-letter pill white on a dark plate tinted in it, [`lit_plate`]), a dark socket with a small unlit
-    /// word once fired (with a white flash as they fire).
+    /// word once fired (as they fire they flash white-hot and cool through the side's colour).
     fn paint_pills(&self, pen: &mut Pen, mut log: Option<&mut DrawLog>, t: f64, set: usize, paint: &Paint) {
         let p = &self.pills[set];
         let words: [&str; 3] = if p.small {
@@ -1028,18 +1028,21 @@ impl TopBar {
             let (x, w) = (p.xs[slot] - p.w / 2.0, p.w);
             let look = PillLook::of(st, ring, p.small);
             let pop = seg(t, at, at + 0.5);
-            // a pill that has just lit glows further
+            // a pill that has just lit glows further, and so does one that fires
             let extra = if st == LIT && at > 0.05 { 1.0 - pop } else { 0.0 };
+            let fire = firing(st, at, t);
+            let out = (2.0 * fire).round();
+            let shot = cooling(ring, USED, fire);
             plate(
                 pen,
                 &Plate {
-                    bx: (x, PILL_Y, x + w, PILL_Y + PILL_H),
+                    bx: (x - out, PILL_Y - out, x + w + out, PILL_Y + PILL_H + out),
                     r: 3.0,
-                    fill: look.fill,
+                    fill: if fire > 0.0 { (shot, shot) } else { look.fill },
                     cover: 1.0,
                     edge: (ring, ring),
                     line: 0.0,
-                    glow: (look.glow + 0.8 * extra, 5.0 + 4.0 * extra),
+                    glow: (look.glow + 0.8 * extra + 1.6 * fire, 5.0 + 4.0 * extra.max(fire)),
                 },
                 1.0,
                 (0.0, W as f64),
@@ -1051,21 +1054,21 @@ impl TopBar {
         // the words over all three plates, clear of the next one's glow
         for (slot, word) in words.iter().enumerate() {
             let (st, at) = self.pill_at(set, slot, t);
-            let mid = p.xs[slot];
-            let (x, w) = (mid - p.w / 2.0, p.w);
             let look = PillLook::of(st, ring, p.small);
-            let y = PILL_Y + (PILL_H - 7.0 * f64::from(look.scale)) / 2.0;
-            let b = write(pen, word, look.scale, (mid, y), Align::Centre, look.text, None, 1.0);
+            // dark on the flash, big until it has cooled to the side's colour
+            let fire = firing(st, at, t);
+            let scale = if fire > 0.55 { 2 } else { look.scale };
+            let col = if fire > 0.2 { INK } else { look.text };
+            let y = PILL_Y + (PILL_H - 7.0 * f64::from(scale)) / 2.0;
+            let b = write(pen, word, scale, (p.xs[slot], y), Align::Centre, col, None, 1.0);
             note(log.as_deref_mut(), b, word);
-            if st == FIRED {
-                let fire = 1.0 - seg(t, at, at + 0.45);
-                if fire > 0.0 {
-                    // round the plate, down to a pixel above the bar's foot
-                    pen.rrect(x - 2.0, PILL_Y - 2.0, w + 4.0, TOP_BAR - PILL_Y + 1.0, 4.0, WHITE, fire);
-                }
-            }
         }
     }
+}
+
+/// How hot the flash of a pill in state `st` since `at` is at `t`: 1 as it fires, 0 when it has not or has cooled.
+fn firing(st: u8, at: f64, t: f64) -> f64 {
+    if st == FIRED { 1.0 - seg(t, at, at + 0.5) } else { 0.0 }
 }
 
 /// How a pill looks in one of its states: its plate, its glow (it has no edge line: the letters fill it), its word's colour and scale.
@@ -1447,7 +1450,7 @@ fn shatter(pen: &mut Pen, c: (f64, f64), age: f64, paint: &Paint, f: usize) {
         pen.poly(&tri(s), INK, a);
         pen.poly(&tri(s * 0.7), if i % 3 == 0 { WHITE } else { col }, a);
     }
-    pen.ring(c, TOKEN_R + 2.0 + 16.0 * age, 2.0, WHITE, a * 0.8);
+    pen.ring(c, TOKEN_R + 2.0 + 16.0 * age, 2.0, cooling(col, col, a), a);
 }
 
 /// A lit one-letter pill's plate for the side colour `ring` (Ruling 59): the bar's dark tinted [`LIT_TINT`] of the

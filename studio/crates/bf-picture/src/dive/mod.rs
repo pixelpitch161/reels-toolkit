@@ -1576,39 +1576,42 @@ pub(super) mod tests {
     /// The team photo keeps off every winner on the stage, all through the close-up, wherever the frame has room for it.
     #[test]
     fn the_team_photo_keeps_off_the_winners() {
-        let (mut clear, mut all) = (0, 0);
-        for (i, m) in matches().iter().chain(&still_matches()).chain(every_kit()).enumerate() {
-            let last = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
-            if m.t_ko.is_none() || m.winner.is_none() || cards_close(m) + 0.6 >= last {
-                continue;
-            }
-            let geo = Geo::new(m.stage);
-            let (cam, fighters) = (cam_plan(m, &geo), Fighters::new(m, &geo));
-            let mut cards = Cards::new(m, &geo, &[], &[], None);
-            cards.plan_photo(&cam, &fighters);
-            let (x0, y0, x1, y1) = cards.photo_box();
-            assert_eq!(
-                crate::config::safe_overshoot(x0 as i32, y0 as i32, x1 as i32, y1 as i32),
-                0,
-                "match {i}"
-            );
-            let mut off = true;
-            let mut t = cards_close(m) + 0.4;
-            while t < last {
-                let v = geo.view(cam_at(&cam, t), (0.0, 0.0));
-                for w in cards.winners() {
-                    if let Some((at, r)) = fighters.ball3(w.who, t) {
-                        let ((x, y), r) = geo::on_screen(&v, at, r);
-                        off &= x + r <= x0 || x - r >= x1 || y + r <= y0 || y - r >= y1;
-                    }
+        for asked in [false, true] {
+            let (mut clear, mut all) = (0, 0);
+            for (i, m) in matches().iter().chain(&still_matches()).chain(every_kit()).enumerate() {
+                let last = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
+                if m.t_ko.is_none() || m.winner.is_none() || cards_close(m) + 0.6 >= last {
+                    continue;
                 }
-                t += 0.2;
+                let geo = Geo::new(m.stage);
+                let (cam, fighters) = (cam_plan(m, &geo), Fighters::new(m, &geo));
+                let request = full_art(m, 30).request.filter(|_| asked);
+                let mut cards = Cards::new(m, &geo, &[], &[], request.as_ref());
+                cards.plan_photo(&cam, &fighters);
+                let (x0, y0, x1, y1) = cards.photo_box();
+                assert_eq!(
+                    crate::config::safe_overshoot(x0 as i32, y0 as i32, x1 as i32, y1 as i32),
+                    0,
+                    "match {i}"
+                );
+                let mut off = true;
+                let mut t = cards_close(m) + 0.4;
+                while t < last {
+                    let v = geo.view(cam_at(&cam, t), (0.0, 0.0));
+                    for w in cards.winners() {
+                        if let Some((at, r)) = fighters.ball3(w.who, t) {
+                            let ((x, y), r) = geo::on_screen(&v, at, r);
+                            off &= x + r <= x0 || x - r >= x1 || y + r <= y0 || y - r >= y1;
+                        }
+                    }
+                    t += 0.2;
+                }
+                all += 1;
+                clear += usize::from(off);
             }
-            all += 1;
-            clear += usize::from(off);
+            eprintln!("team photos clear of the winners (asked for: {asked}): {clear} of {all}");
+            assert!(all > 20 && clear * 10 >= all * 9, "{clear} of {all} clear");
         }
-        eprintln!("team photos clear of the winners: {clear} of {all}");
-        assert!(all > 20 && clear * 10 >= all * 9, "{clear} of {all} clear");
     }
 
     /// Ruling 47: no frame of a side banner covers the floor, a catch or a live fighter (the ribbon's whole box

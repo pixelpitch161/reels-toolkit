@@ -19,10 +19,11 @@ use bf_stagedive::lineup::Kind as MatchKind;
 use bf_stagedive::record::{Match, TurnPlay};
 
 use super::camera::{CamKey, LED_AFTER, LED_BEFORE, WALL_SHOWN, cam_at, picture_time};
+use super::cards::WALL_GOLD;
 use super::fighters::{Fighters, seg};
 use super::geo::{Geo, on_screen};
-use super::hud::{GOLD, Paint};
-use super::neon::{Sign, banded, sheen};
+use super::hud::Paint;
+use super::neon::{Sign, banded, sheen, tinted};
 use super::pen::{INK, Pen, mix};
 use crate::bold::px;
 use crate::bold::shared::words_x;
@@ -47,13 +48,14 @@ const SHORTEST: f64 = 0.5;
 pub(super) const TOP_BAR: f64 = 152.0;
 /// The wall's words keep this far in from the edges of the part of it that shows.
 const WALL_PAD: f64 = 3.0;
-/// A colour reads as the K.O.'s gold when its hue is within this many degrees of the gold's, it is at least
-/// [`GOLD_BRIGHT`] bright (its brightest channel, 0 to 1) and at least [`GOLD_SAT`] saturated.
-const GOLD_HUE: f64 = 40.0;
+/// A colour reads as the K.O.'s gold when its hue is within this many degrees of that wall's ([`WALL_GOLD`]), it is at
+/// least [`GOLD_BRIGHT`] bright (its brightest channel, 0 to 1) and at least [`GOLD_SAT`] saturated.
+const GOLD_HUE: f64 = 20.0;
 const GOLD_BRIGHT: f64 = 0.5;
 const GOLD_SAT: f64 = 0.25;
-/// A takeover whose colour would read as gold fills the wall with its own hue at this brightness: a deep bronze.
-const DEEP: f64 = 0.48;
+/// A takeover whose colour would read as gold fills the wall with this: the red-orange of embers, with the gold only in
+/// the light that moves over it.
+const EMBER: V3 = [246.0, 78.0, 16.0];
 /// Ruling 51: a side banner shows only where the LED wall's top on the screen is at most this far under the
 /// ribbon's top ([`TOP_BAR`]) in every frame of its window, so the ribbon lies over the wall.
 const OVER_WALL: f64 = 4.0;
@@ -161,20 +163,15 @@ fn hsv(c: V3) -> (f64, f64, f64) {
 
 /// Whether a colour reads as the K.O.'s gold: near its hue, bright and coloured (not grey or white).
 pub(super) fn reads_as_gold(c: V3) -> bool {
-    let ((h, s, v), (gh, _, _)) = (hsv(c), hsv(GOLD));
+    let ((h, s, v), (gh, _, _)) = (hsv(c), hsv(WALL_GOLD));
     let dh = (h - gh).abs().min(360.0 - (h - gh).abs());
     dh < GOLD_HUE && v >= GOLD_BRIGHT && s >= GOLD_SAT
 }
 
 /// The colour a special's takeover fills the LED wall with: its side's ring, unless that reads as the K.O.'s gold
-/// ([`reads_as_gold`], by hue and brightness), then the ring's own hue made deep ([`DEEP`]), a bronze.
+/// ([`reads_as_gold`]), then [`EMBER`].
 pub(super) fn take_colour(ring: V3) -> V3 {
-    if reads_as_gold(ring) {
-        let v = hsv(ring).2 * 255.0;
-        ring.map(|c| c * DEEP * 255.0 / v)
-    } else {
-        ring
-    }
+    if reads_as_gold(ring) { EMBER } else { ring }
 }
 
 /// The side banner's size for a name: its words' mask, the ribbon's width and height.
@@ -361,7 +358,7 @@ impl Banners {
                 pen.poly(
                     &clipped,
                     if i % 2 == 1 {
-                        mix(ring, WHITE, 0.5)
+                        mix(take, WHITE, 0.5)
                     } else {
                         mix(take, take_colour(own), 0.4)
                     },
@@ -491,7 +488,7 @@ const BALL_X: f64 = 21.0;
 /// slant and its foot, light from its end behind it, a white flash as it lands and one sheen.
 fn ribbon(img: &mut Rgb8, left: bool, dx: f64, wd: f64, hgt: f64, col: V3, u: f64) {
     let y0 = TOP_BAR;
-    let deep = |k: f64| mix([14.0, 10.0, 26.0], col, k);
+    let deep = |k: f64| tinted(col, [14.0, 10.0, 26.0], k);
     let flash = (1.0 - u / 0.1).clamp(0.0, 1.0);
     // from the ribbon's own end: how far along it column `x` is, and where its slanted end is on row `y`
     let along = |x: f64| if left { x - dx } else { W as f64 + dx - x };
@@ -860,12 +857,12 @@ mod tests {
         }
     }
 
-    /// A takeover never fills the wall with the K.O.'s gold: side A's yellow turns deep, other colours stay.
+    /// A takeover never fills the wall with the K.O.'s gold: side A's yellow turns to embers, other colours stay.
     #[test]
     fn takeover_is_never_ko_gold() {
         // the K.O.'s gold and side A's yellow read as gold; the old deep shade (x 0.5) still did (stills #17)
         for c in [
-            GOLD,
+            WALL_GOLD,
             [255.0, 214.0, 60.0],
             [127.5, 107.0, 30.0],
             [250.0, 200.0, 120.0],

@@ -57,10 +57,33 @@ pub(super) fn legible(col: V3, under: V3, least: f64) -> V3 {
         .unwrap_or(WHITE)
 }
 
+/// `col` turned down to `k` (1 as it is, 0 out) as a lamp turns down: a yellow goes through amber to brown, where its
+/// plain dark is an olive.
+pub(super) fn deep(col: V3, k: f64) -> V3 {
+    let top = col[0].max(col[1]).max(1.0);
+    let yellow = ((col[0].min(col[1]) - col[2]) / top).clamp(0.0, 1.0);
+    [col[0] * k, col[1] * k * (1.0 - 0.7 * yellow * (1.0 - k)), col[2] * k]
+}
+
+/// `col` turned down to `k` ([`deep`]) over `under`: glass in that colour before it.
+pub(super) fn tinted(col: V3, under: V3, k: f64) -> V3 {
+    let c = deep(col, k);
+    std::array::from_fn(|i| c[i] + under[i] * (1.0 - k))
+}
+
+/// A flash of light in `col` cooling into the dark `under`: at a `heat` of 1 white-hot, then the colour, at 0 gone.
+pub(super) fn cooling(col: V3, under: V3, heat: f64) -> V3 {
+    if heat > 0.6 {
+        mix(col, WHITE, 0.95 * (heat - 0.6) / 0.4)
+    } else {
+        tinted(col, under, heat.max(0.0) / 0.6)
+    }
+}
+
 /// `col` dimmed as far as it still reads on the dark `under`, `least` to 1 (a colour too dark as it is, made lighter).
 pub(super) fn dimmed(col: V3, under: V3, least: f64) -> V3 {
     (0..=50)
-        .map(|k| mix(col, under, 1.0 - f64::from(k) / 50.0).map(f64::round))
+        .map(|k| tinted(col, under, f64::from(k) / 50.0).map(f64::round))
         .find(|&c| contrast(c, under) >= least)
         .unwrap_or_else(|| legible(col, under, least))
 }
