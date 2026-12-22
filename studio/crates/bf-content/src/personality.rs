@@ -110,6 +110,7 @@ fighters! {
     "SARRUSOPHONE" => sarrusophone,
     "BASS TRUMPET" => bass_trumpet,
     "CIMBASSO" => cimbasso,
+    "BASS TROMBONE" => bass_trombone,
     "SUB-CONTRABASS SAX" => sub_contrabass_sax,
     "SOPRILLO SAX" => soprillo_sax,
 }

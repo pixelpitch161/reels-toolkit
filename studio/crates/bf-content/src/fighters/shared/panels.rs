@@ -944,6 +944,121 @@ pub fn bass_flute(base: &mut RgbF) {
     });
 }
 
+/// BASS TROMBONE: a graveyard, rows of gravestones, all of them standing, and the Stone Guest over them.
+pub fn bass_trombone(base: &mut RgbF) {
+    bass_trombone_falling(base, 0, 24);
+}
+
+/// BASS TROMBONE on the bold card: picture `i` of `n` of its graveyard. The stones of every row go over like
+/// dominoes, one after another across the panel, and get up again the same way, so the pictures loop; the Stone Guest opens
+/// its eyes once a round.
+pub fn bass_trombone_falling(base: &mut RgbF, i: usize, n: usize) {
+    const PITCH: f64 = 45.0;
+    const ROW: f64 = 80.0;
+    const HW: f64 = 16.0;
+    const TALL: f64 = 44.0;
+    // how far over a fallen stone lies on the next (radians), and how much of the loop one takes to get there
+    const OVER: f64 = 1.02;
+    const TIP: f64 = 0.15;
+    let turn = i as f64 / n.max(1) as f64;
+    let lean = |row: f64, col: f64| {
+        let u = (turn - 0.075 * col - 0.37 * row).rem_euclid(1.0);
+        let k = if u < TIP {
+            (u / TIP) * (u / TIP)
+        } else if u < 0.5 {
+            1.0
+        } else {
+            let v = 1.0 - ((u - 0.5) / TIP).min(1.0);
+            v * v * v
+        };
+        OVER * k
+    };
+    // who stands over them: a pointed hood with nothing in it but the dark, and two eyes that open once a round
+    let lit = |a: f64, b: f64| {
+        let v = ((turn - a) / (b - a)).clamp(0.0, 1.0);
+        v * v * (3.0 - 2.0 * v)
+    };
+    let open = lit(0.3, 0.4) * (1.0 - lit(0.86, 0.94));
+    let hood = |x: f64, y: f64, half: f64, tall: f64| {
+        // how far inside a pointed arch with its foot at 0, `y` up, a point is
+        let u = ((y / tall - 0.3) / 0.7).clamp(0.0, 1.0);
+        let w = half * dmath::cos(0.5 * std::f64::consts::PI * u * u * (1.5 - 0.5 * u));
+        (w - x.abs()).min(0.6 * (tall - y))
+    };
+    shade(base, |x, y, s| {
+        let (mx, my) = if s > 0.0 { (300.0, 92.0) } else { (62.0, 640.0) };
+        let (hx, hy) = (x - mx, my - y);
+        let d = hood(hx, hy, 45.0, 88.0);
+        if d >= 0.0 && hy >= 0.0 {
+            let face = hood(hx, hy - 6.0, 30.0, 62.0);
+            if face >= 0.0 && hy >= 6.0 {
+                let slit = |side: f64| {
+                    let (ex, ey) = (side * hx - 11.5, hy - 31.0 - 0.42 * (side * hx - 11.5));
+                    let u = ex / 8.5;
+                    u.abs() < 1.0 && ey.abs() < 4.2 * open * (1.0 - u * u).sqrt()
+                };
+                return if slit(1.0) || slit(-1.0) {
+                    (1.0, 0.75)
+                } else {
+                    (0.16, 0.0)
+                };
+            }
+            let line = d < 2.4 || (face > -2.0 && hy >= 4.0);
+            let folds = 0.05 * dmath::sin(0.32 * hx + 0.03 * hy);
+            return if line {
+                (0.3, 0.0)
+            } else {
+                (0.9, 0.17 + folds + if hx < 0.0 { 0.06 } else { 0.0 })
+            };
+        }
+        let row = (y / ROW).floor();
+        let shift = if row as i64 % 2 == 0 { 0.0 } else { PITCH / 2.0 };
+        let ground = (row + 1.0) * ROW - 14.0;
+        let up = ground - y;
+        let here = ((x + shift) / PITCH).floor();
+        if up >= 0.0 {
+            // the stones that can reach here, the one that lies on top first
+            for col in [here - 1.0, here] {
+                let a = lean(row, col);
+                let (sa, ca) = (dmath::sin(a), dmath::cos(a));
+                // it turns on its right foot
+                let foot = (col + 0.5) * PITCH - shift + HW;
+                let (dx, dy) = (x - foot, up);
+                let (u, v) = (dx * ca - dy * sa + HW, dx * sa + dy * ca);
+                let head = TALL - HW;
+                let edge = if v < 0.0 {
+                    -1.0
+                } else if v < head {
+                    (HW - u.abs()).min(v + 3.0)
+                } else {
+                    HW - dmath::hypot(u, v - head)
+                };
+                if edge < 0.0 {
+                    continue;
+                }
+                if edge < 1.6 {
+                    return (0.42, 0.0);
+                }
+                if edge < 3.4 {
+                    return if u < 0.0 || v > head { (1.0, 0.3) } else { (0.86, 0.02) };
+                }
+                // the line cut round its face, and what is written on it
+                if (5.0..6.2).contains(&edge) {
+                    return (0.86, 0.0);
+                }
+                let line = [(27.0, 6.0), (21.0, 8.0), (15.0, 5.0)];
+                if line.iter().any(|&(at, long)| (v - at).abs() < 1.1 && u.abs() < long) {
+                    return (0.62, 0.0);
+                }
+                return (1.0, 0.13 + 0.05 * (v / TALL));
+            }
+        } else if up > -2.0 {
+            return (0.7, 0.0);
+        }
+        (if up < -2.0 { 0.9 } else { 0.96 }, 0.0)
+    });
+}
+
 /// SARRUSOPHONE: a dinosaur trackway. The rock lies in slow layers, and rows of three-toed prints walk over it, left
 /// foot and right foot, sunk into the stone with the light on their far edge; between them the odd bone sticks out.
 pub fn sarrusophone(base: &mut RgbF) {

@@ -113,6 +113,8 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::cimbasso::taken(fight, k, ab)
         || crate::brain::bflute::taken(fight, k, ab)
         || crate::brain::bflute::hushes(fight, k)
+        || crate::brain::btrombone::taken(fight, k, ab)
+        || crate::brain::btrombone::holds(fight, 1 - k)
         || crate::brain::sarrus::taken(fight, k, ab)
         || match ab.kind {
             AbilityKind::FretSlide | AbilityKind::Slingshot => !pick::can_dash(fight, k),
@@ -192,6 +194,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::contralto::fire(fight, k, ab)
         || crate::brain::cimbasso::fire(fight, k, ab)
         || crate::brain::bflute::fire(fight, k, ab)
+        || crate::brain::btrombone::fire(fight, k, ab)
         || crate::brain::sarrus::fire(fight, k, ab)
     {
         return;
@@ -370,6 +373,9 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         // BASS FLUTE's (Studio kinds): `brain::bflute::fire` above took them for the flute itself, and its cloud, its
         // canopy and its crowd are its own, so a fighter that copies one gets nothing
         AbilityKind::PrivateCloud | AbilityKind::UpAndAway | AbilityKind::OneDrop => {}
+        // BASS TROMBONE's (Studio kinds): `brain::btrombone::fire` above took them for the horn itself, and its stones
+        // are its own, so a fighter that copies one gets nothing
+        AbilityKind::Wreath | AbilityKind::Monument | AbilityKind::LastLaugh => {}
         // SARRUSOPHONE's (Studio kinds): `brain::sarrus::fire` above took them for the T. rex itself, and its egg, its
         // amber and its meteor are its own body's, so a fighter that copies one gets nothing
         AbilityKind::Hatchling | AbilityKind::Amber | AbilityKind::Meteor => {}

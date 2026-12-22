@@ -17,11 +17,11 @@ guide (`guide\index.html` in the program folder, written with the app's own pict
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
 
-**What it can make.** Any of the 2,970 pairings (55 fighters, each against each of the other 54, either side), on any
+**What it can make.** Any of the 3,080 pairings (56 fighters, each against each of the other 55, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
 sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
 
-**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 55 names,
+**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 56 names,
 `bf_content::themes::PORTED_THEMES` 62).
 
 - **The 20 kit fighters are exact** against the Python kit: ACOUSTIC, ALTO SAX, BASS CLARINET, BASS DRUM, BASSOON,
@@ -30,16 +30,16 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 25 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 22), each with its own move set and VS
+- **The 26 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 22), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
   SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (these three arrived in version 1.10.0,
   Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), SUB-CONTRABASS SAX (Dec 9,
   see "The Sub-contrabass Sax" under the fight rework), SOPRILLO SAX (Dec 9, see "The Soprillo Sax" there), BASS
   TRUMPET (Dec 13, see "The Bass Trumpet" there), VOICE (Dec 18, see "The Voice" there), BASS RECORDER
   (Dec 22, see "The Bass Recorder" there), CONTRA-ALTO CLARINET (Dec 22, see "The Contra-alto Clarinet" there),
-  CIMBASSO (Dec 22, see "The Cimbasso" there), BASS FLUTE (Dec 22, see "The Bass Flute" there), SARRUSOPHONE
-  (Dec 22, see "The Sarrusophone" there). HORN is shown as FRENCH HORN and VOICE as MIC (their roster keys stay HORN and
-  VOICE).
+  CIMBASSO (Dec 22, see "The Cimbasso" there), BASS FLUTE (Dec 22, see "The Bass Flute" there), BASS TROMBONE (Dec 22, see
+  "The Bass Trombone" there), SARRUSOPHONE (Dec 22, see "The Sarrusophone" there). HORN is shown as FRENCH HORN and VOICE
+  as MIC (their roster keys stay HORN and VOICE).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
   tango, heist, horror trap, hot jazz, mambo, prog duel, second line, stadium rock.
 - **The 12 older themes were ported the same way, by eye and ear**: Balkan fire, brass house, dark breakbeat, drift
@@ -862,7 +862,46 @@ polite gentleman in a bowler hat. The design, how it was argued and what was cut
   on average. ALTO SAX, BARI SAX, DRUMS and FLUTE beat it every time, CONTRA-ALTO CLARINET nearly.
 - **The Classic sound lock** gained CIMBASSO v BASS FLUTE.
 
-### The Sarrusophone, the ninth fighter born reworked (Dec 22)
+### The Bass Trombone, the ninth fighter born reworked (Dec 22)
+
+Another of the ten without pick rounds. Five designers put the same idea first: in Mozart's Don Giovanni the trombones play
+only when the statue of the dead Commendatore speaks. So it is THE STONE GUEST, the politest fighter in the ring, arranging
+your funeral while you are still fighting. Two rounds of critics (an artist, a fight designer, a director) took the built fighter
+apart. Design and what they changed: `2026-12-22-bass-trombone-design.md`. Boxing only; no classic form.
+
+- **The engine** is `bf-sim/src/brain/btrombone.rs` with `btrombone/wreath.rs`, `monument.rs` and `laugh.rs` (tests in
+  `btrombone/tests.rs`): TOMBSTONES (the enemy's own grave slides after it and locks, a curved row of stones shoots up from the
+  ball to it, a tap on the smallest, and they fall on each other one at a time, the biggest on beat 3; a tapped row cannot be
+  stopped; it grows with the hits it lands), CONDOLENCES. (a stone wreath thrown over the enemy like a quoit wobbles like a coin,
+  stops dead, claps flat; quicker the second time, two wreaths from the third), MIND THE STEP. (drums carry the enemy up as a
+  statue, the ball shoots the bottom ones out from under it, goes through what is left, and the enemy hangs over nothing for a beat)
+  and LAST LAUGH! (under 250 HP, once: a row falls against a hooded giant and it holds, the enemy laughs, the second row
+  wakes it, and its hand comes down on a slide for an arm; the enemy lies flat under it). It keeps to the bar line: a
+  row that would start in mid bar waits when a special is due by the next one, and `holds` keeps the enemy from starting a special
+  while it stares at the hand. Its roster kinds (`tombstone`, `wreath`, `monument`, `last_laugh`) carry only names; every number is a
+  constant in the brain files, and the picture and the sound work everything out from the moves' own events (`gs_*`, listed at the
+  top of each file).
+- **The picture** is `bf-content/src/fighters/bass_trombone/`: `stone.rs` is a small kit of real solids (convex blocks with
+  bevels, turned in space, lit by the ring's spotlight, veined, inked, with a true shadow), and everything is made of it: `row.rs`,
+  `wreath.rs`, `monument.rs`, `laugh.rs` (giant and hand), `skyline.rs` (a headstone outside the far ropes for every row that
+  lands) and `finale.rs` (HERE LIES and the loser's name; its own end is MINE.). `portrait.rs` carves the enemy's own model into the
+  stones, `words.rs` cuts words into marble plaques. The VS card's panel is a graveyard whose rows fall and get up again, and a
+  hooded figure in the corner opens its eyes once (`shared/panels.rs`). It brought opt-in look hooks to `bf-picture` (the late
+  banner of LAST LAUGH!, bodies drawn between the balls), all nothing for the others.
+- **The sound** is `sound.rs` on its own voice, Bn1 on the brass engine (`voice-engine-2-instruments.md`), built without a listening
+  round and waiting for the owner's ear. The row is a line of tongued low notes a semitone apart, one a stone; the wreath lands on a
+  three-part Amen; the drums are a chord built up and taken down; the giant's first row stops short of the low B, which a bass
+  trombone has only with its second valve, and the second row has it. What sounds while the band is silent (`Out::Alone`) goes on
+  the effects' bus after the hush: the mix sets a fighter's level by how far its own bus stands over the band, so three
+  seconds of horn over a silent band had turned it down by up to 5 dB for the rest of the fight. A fighter that hushes the band
+  has to do the same.
+- **The model** (`scripts/models/bass_trombone_model.py`) names its parts and stops when two that are not joined come within 3 px.
+- **Balance.** Its hits are the design's times 1.3 (`TUNE`) and it is frail, every hit on it counting 1.75 times (`FRAIL`).
+  `ballfight pairs --only "BASS TROMBONE" --dmg 0.45 --seeds 12`: 61%, 2% without a K.O., the K.O. at 39 s on average. BASS DRUM,
+  BASS FLUTE, CLARINET and HARP beat it every time.
+- **The Classic sound lock** gained BASS TROMBONE v PIANO, until the next fighter took the PIANO's place.
+
+### The Sarrusophone, the tenth fighter born reworked (Dec 22)
 
 Another of the ten the owner asked for without pick rounds ("do not wait for me - go all the way up until merging"):
 five designers worked three rounds, four of them came to the same idea on their own. Design:
@@ -883,9 +922,9 @@ form; everything it does is its brain file. Boxing only.
   the next egg. The amber takes hold of anybody: a hopper or a walker is plucked out of its step (`pluck`), and a TUBA or
   a CELLO in the block can neither swallow nor hold (`quiet`). Its strides and the tail's throws vary with the fight's own
   dice (`SWAY`, `SHORT`, `WILD`), or every seed of a pair ended alike and the app's Auto-balance could not even it. Its
-  roster kinds (`trex`, `hatchling`, `amber`, `meteor`) carry only names; every number is a constant in the brain files, and the picture and the sound work
-  everything out from the moves' own events (`sx_*`, listed at the top of each file). `brain/pacing.rs`' `HELD` knows its
-  grips.
+  roster kinds (`trex`, `hatchling`, `amber`, `meteor`) carry only names; every number is a constant in the brain files,
+  and the picture and the sound work everything out from the moves' own events (`sx_*`, listed at the top of each file).
+  `brain/pacing.rs`' `HELD` knows its grips.
 - **The picture** is `bf-content/src/fighters/sarrusophone/`: a jointed skeleton, not sprites. `rig.rs` turns every bone (a
   tapered rod in three flat tones) with the body and draws them far to near on the little pixel canvas of `canvas.rs`;
   `poses.rs` the key poses, `track.rs` which pose it is in at a time and where its feet stand; `props.rs` prints, dust,
@@ -901,7 +940,7 @@ form; everything it does is its brain file. Boxing only.
   it is frail, every hit on it counting 1.4 times (`FRAIL`). `ballfight pairs --only SARRUSOPHONE --dmg 0.45 --seeds 12`:
   62%, none without a K.O., the K.O. at 33 s on average. ALTO SAX, BASS DRUM, BASS RECORDER, CLARINET,
   CONTRA-ALTO CLARINET, FLUTE, ORGAN and TROMBONE beat it nearly every time.
-- **The Classic sound lock** gained SARRUSOPHONE v PIANO.
+- **The Classic sound lock** gained BASS TROMBONE v SARRUSOPHONE (the Bass Trombone's partner moved from the PIANO to it).
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
 
