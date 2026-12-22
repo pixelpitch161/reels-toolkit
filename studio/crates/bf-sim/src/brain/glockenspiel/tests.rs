@@ -94,7 +94,7 @@ fn plans_fit_the_ring_and_are_mirror_true() {
                 };
                 found[n] += 1;
                 assert_eq!(p.n, n);
-                for i in 0..n {
+                for (i, &len) in LENGTHS.iter().enumerate().take(n) {
                     let from = if i == 0 { me } else { p.at[i - 1] };
                     let to = if i + 1 == n { foe } else { p.at[i + 1] };
                     let clear = 1.3_f64.min(0.89 * geom::norm(geom::sub(foe, from)));
@@ -105,7 +105,7 @@ fn plans_fit_the_ring_and_are_mirror_true() {
                     assert!(geom::norm(geom::sub(back, goes)) < 1e-6, "bar {i} is no mirror");
                     let c = geom::add(p.at[i], geom::scale(m, OFF));
                     for s in [-0.5, 0.5] {
-                        let e = geom::add(c, geom::scale(perp(m), s * LENGTHS[i]));
+                        let e = geom::add(c, geom::scale(perp(m), s * len));
                         assert!(
                             e[0].abs() < a && e[1].abs() < a,
                             "a bar's end is outside the ropes: {e:?}"

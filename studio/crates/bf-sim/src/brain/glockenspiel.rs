@@ -28,8 +28,9 @@
 //! bar, 1 the enemy, 2 rest); `gr_ting` (bar, x, z, which of the phrase, how many in all, the way out x, z); `gr_dodge` (the
 //! enemy's x, z: it sails past them); `gr_hit` (where x, z, the way x, z, 1 for the phrase's last hit or 0 for a rally's tap,
 //! the kind, hits so far); `gr_miss` (x, z); `gr_touch` (bar, x, z of the enemy); `gr_lay` (bar, where a ball would bounce x, z,
-//! its way x, z, its length: a bar that lands ringing); `gr_break` (0 knocked off, 1 for a special). Hits: `ricochet`, `tap`,
-//! `bar`.
+//! its way x, z, its length: a bar that lands ringing); `gr_again` (bar, x, z, its way x, z, its length, when it strikes it,
+//! when the hit is due: it flew past them and one more bar sends it back); `gr_drop` (bar: not needed, it falls flat);
+//! `gr_sink` (bar: it has lain long enough); `gr_break` (0 knocked off, 1 for a special). Hits: `ricochet`, `tap`, `bar`.
 
 use bf_core::dmath;
 use bf_core::event::Value;
@@ -987,17 +988,18 @@ fn cue(f: &mut Fight, k: usize, short: bool, since: Option<f64>) -> bool {
             fv(when),
         ]);
     }
-    let s = &mut f.brain.glock[k];
     // no more than so many bars: the oldest go
-    while s.bars.len() > BARS {
-        let Some(i) = (0..s.bars.len())
-            .filter(|&i| s.bars[i].struck.is_some())
-            .min_by(|&a, &b| s.bars[a].struck.unwrap_or(t).total_cmp(&s.bars[b].struck.unwrap_or(t)))
+    while f.brain.glock[k].bars.len() > BARS {
+        let bars = &f.brain.glock[k].bars;
+        let Some(i) = (0..bars.len())
+            .filter(|&i| bars[i].struck.is_some())
+            .min_by(|&a, &b| bars[a].struck.unwrap_or(t).total_cmp(&bars[b].struck.unwrap_or(t)))
         else {
             break;
         };
-        s.bars.remove(i);
+        sink(f, k, i);
     }
+    let s = &mut f.brain.glock[k];
     if since.is_none() {
         s.phrases += 1;
         s.side = -side;
@@ -1336,9 +1338,13 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         b.boost *= dmath::exp(-dt / f.rules.knock_t);
     }
     // a bar that has lain long enough sinks
-    f.brain.glock[k]
+    while let Some(i) = f.brain.glock[k]
         .bars
-        .retain(|b| b.struck.is_none_or(|s| t < s + LIE * beat));
+        .iter()
+        .position(|b| b.struck.is_some_and(|s| t >= s + LIE * beat))
+    {
+        sink(f, k, i);
+    }
     if f.brain.glock[k].phrase.is_some() {
         let tries = f.brain.glock[k].phrase.as_ref().map_or(0, |p| p.again);
         if held(f, k) || stunned(f, k) || f.winner.is_some() {
@@ -1604,6 +1610,12 @@ fn rebound(f: &mut Fight, k: usize, way: V2, when: f64) {
         ],
     );
     fly(f, k, at, t, when, To::Bar);
+}
+
+/// Bar `i` of those on the floor sinks into it.
+fn sink(f: &mut Fight, k: usize, i: usize) {
+    let no = f.brain.glock[k].bars.remove(i).no;
+    f.ev("gr_sink", k as i64, vec![iv(no)]);
 }
 
 /// Bar `no` turns to the way `m`.
