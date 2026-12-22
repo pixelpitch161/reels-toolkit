@@ -7,8 +7,8 @@ use bf_stagedive::kit::Shape;
 use bf_stagedive::stage::{Dir, Sq};
 
 use super::fx::{Fx, WHITE, along, angle, bump, dist, ei, eo, lerp, polar, seg};
+use super::pen::{INK, mix};
 use super::powers::{Hit, Look, Motif, Play, Pop, Scene, Strike, centre_of, fan_main, hex, links, main_dir};
-use super::stage::{INK, mix};
 use crate::camera::V3;
 
 /// A sticky popping: a star, and the plunger (or the afterglow) flying off.
@@ -1305,10 +1305,10 @@ fn sticky(fx: &mut Fx, scene: &Scene, s: &Strike, look: Look, age: f64, t: f64) 
 #[cfg(test)]
 mod tests {
     use super::super::fighters::Fighters;
-    use super::super::pen::{Pen, View};
+    use super::super::geo::Geo;
+    use super::super::pen::Pen;
     use super::super::powers::Powers;
-    use super::super::stage::Geo;
-    use super::super::tests::{every_kit, matches};
+    use super::super::tests::{every_kit, flat_ball, flat_page, matches};
     use super::*;
     use crate::img::{Img, Rgb8};
     use bf_stagedive::record::Match;
@@ -1323,7 +1323,7 @@ mod tests {
             .map(|g| if g == f { mine } else { others })
             .collect();
         let mut img: Rgb8 = Img::new(360, 640, 3);
-        let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+        let mut pen = Pen::new(&mut img, flat_page());
         pw.draw(&mut pen, t, &fs, &cols, &rings);
         img
     }
@@ -1389,7 +1389,10 @@ mod tests {
                     );
                     // as they set off, over the mover's own ball
                     let early = s.t + 0.06;
-                    let me = fs.ball(p.who, early).filter(|_| !fs.diving(p.who, early));
+                    let me = fs
+                        .ball(p.who, early)
+                        .filter(|_| !fs.diving(p.who, early))
+                        .map(flat_ball);
                     let (_, on) = in_ring_colour(m, p.who, early, me);
                     assert!(
                         me.is_none() || on > 0,

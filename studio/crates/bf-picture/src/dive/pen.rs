@@ -1,6 +1,6 @@
-//! The drawing toolkit of the stage scene: a [`View`] lays the world on a picture (the frame through the camera, or a
-//! static layer at twice the size), and a [`Pen`] draws world shapes through it with the hard edges of
-//! [`crate::bold::px`], mixing colour or adding light, on the frame or on an RGBA layer ([`Rgba`]).
+//! Flat drawing: a [`View`] lays a flat page on a picture (the boards on the stage's sheet, the LED wall's face on its
+//! cells, the screen on the frame), and a [`Pen`] draws shapes through it with the hard edges of [`crate::bold::px`],
+//! mixing colour or adding light, on a picture or on an RGBA layer ([`Rgba`]).
 
 use std::f64::consts::FRAC_1_SQRT_2;
 
@@ -8,8 +8,22 @@ use bf_core::dmath;
 
 use crate::bold::px::{self, Surface};
 use crate::camera::V3;
-use crate::config::{H, W, lerp};
+use crate::config::{H, W};
 use crate::img::Img;
+
+/// A colour from its hex code.
+pub const fn hex(h: u32) -> V3 {
+    [((h >> 16) & 255) as f64, ((h >> 8) & 255) as f64, (h & 255) as f64]
+}
+
+/// The dark ink of every outline.
+pub const INK: V3 = hex(0x150f22);
+
+/// `a` mixed toward `b` by `k`.
+pub fn mix(a: V3, b: V3, k: f64) -> V3 {
+    let k = k.clamp(0.0, 1.0);
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k)
+}
 
 /// How the world is laid on a picture: the world point `(cx, cy)` at the picture's middle, `z` picture pixels to a
 /// world pixel.
@@ -36,17 +50,6 @@ impl View {
             z,
             w: W as f64,
             h: H as f64,
-        }
-    }
-
-    /// The whole world at `scale` times the size, for the static layers.
-    pub fn layer(scale: f64) -> View {
-        View {
-            cx: W as f64 / 2.0,
-            cy: H as f64 / 2.0,
-            z: scale,
-            w: W as f64 * scale,
-            h: H as f64 * scale,
         }
     }
 
@@ -270,36 +273,6 @@ impl<'a> Pen<'a> {
                 let cover = f64::from(p[3]) / 255.0 * a;
                 if cover > 0.0 {
                     s.mix(x, y, [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])], cover);
-                }
-            }
-        }
-    }
-
-    /// A beam of light: the trapezoid from `top` to `bottom` (each `(x, y, half width)`), its light `a0` at the top
-    /// fading to `a1` at the bottom, added.
-    pub fn beam(&mut self, top: (f64, f64, f64), bottom: (f64, f64, f64), col: V3, a0: f64, a1: f64) {
-        let v = self.v;
-        let (t, b) = (v.at((top.0, top.1)), v.at((bottom.0, bottom.1)));
-        let (ht, hb) = (top.2 * v.z, bottom.2 * v.z);
-        if b.1 <= t.1 {
-            return;
-        }
-        let s = &mut *self.s;
-        let (w, h) = s.size();
-        let ya = t.1.floor().max(0.0) as i32;
-        let yb = b.1.ceil().min(h as f64 - 1.0) as i32;
-        for y in ya..=yb {
-            let u = (f64::from(y) + 0.5 - t.1) / (b.1 - t.1);
-            if !(0.0..=1.0).contains(&u) {
-                continue;
-            }
-            let (x, half, a) = (lerp(t.0, b.0, u), lerp(ht, hb, u), lerp(a0, a1, u));
-            let xa = (x - half).floor().max(0.0) as i32;
-            let xb = (x + half).ceil().min(w as f64 - 1.0) as i32;
-            for xi in xa..=xb {
-                let cx = f64::from(xi) + 0.5;
-                if (cx - x).abs() <= half {
-                    s.add(xi, y, col, a);
                 }
             }
         }

@@ -22,24 +22,36 @@ use bf_stagedive::lineup::Kind as MatchKind;
 use bf_stagedive::power::What;
 use bf_stagedive::record::{Match, TurnPlay};
 
-use super::banner::{TOP_BAR, WALL_X, clip, wall_words};
+use super::banner::{TOP_BAR, clip, wall_words};
 use super::camera::{CamKey, cam_at};
-use super::fighters::{Fighters, ring_radius, ring_width, seg};
+use super::fighters::{Fighters, seg};
+use super::geo::{Geo, Stands, on_screen};
 use super::hud::{
-    Align, BAR_BG, GOLD, INK, Paint, RED, TOKEN_K, VS_GOLD, WHITE, bump, cut_to, ease, ease_out, note, screen,
+    Align, BAR_BG, GOLD, INK, Paint, RED, TOKEN_RING, VS_GOLD, WHITE, bump, cut_to, ease, ease_out, note, screen,
     side_name, write,
 };
-use super::pen::{Pen, View};
+use super::pen::Pen;
 use super::places::Places;
-use super::sprites::RequestArt;
-use super::stage::{Geo, LED_TOP};
 use crate::bold::opening::look::chat_card;
 use crate::bold::opening::{OpeningFx, clean, fit, mask, width};
 use crate::bold::px::Surface;
+use crate::boxlook::View;
 use crate::camera::V3;
 use crate::config::{H, SAFE, W};
 use crate::img::Rgb8;
 use crate::ui::{DrawLog, Kind};
+
+/// The request's texts as the video shows them: who asked (on the sign held up in the crowd), the pinned comment,
+/// and the fighter the first requester backs.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RequestArt {
+    /// The requesters' handles, the first one first.
+    pub handles: Vec<String>,
+    /// The first requester's comment, one line; empty for none.
+    pub comment: String,
+    /// The fighter (by index) the first requester backs.
+    pub pick: Option<usize>,
+}
 
 /// The line-up card's left and right edges.
 const CARD_X0: f64 = 24.0;
@@ -242,23 +254,23 @@ impl Cards {
         (a > 0.0).then(|| (a, bump(seg(t, k, k + 0.3))))
     }
 
-    /// The LED wall at the K.O. at `t`, in the world through `pen`: gold, flashing on the landing and pulsing on the
+    /// The LED wall at the K.O. at `t`, on the wall's own page through `pen`, `size` wide and high: gold, flashing on the landing and pulsing on the
     /// beat, with turning rays. Its words are drawn on the screen ([`Cards::draw_ko_words`]).
-    pub fn draw_ko_wall(&self, pen: &mut Pen, t: f64) {
+    pub fn draw_ko_wall(&self, pen: &mut Pen, size: (f64, f64), t: f64) {
         let Some((a, fl)) = self.ko_light(t) else {
             return;
         };
-        let ((x0, x1), y0, y1) = (WALL_X, LED_TOP, self.geo.led_bottom());
+        let (x0, y0, x1, y1) = (0.0, 0.0, size.0, size.1);
         let pulse = 1.0 - (t / self.beat).rem_euclid(1.0);
         pen.rect(x0, y0, x1 - x0, y1 - y0, GOLD, 0.92 * a);
         pen.rect(x0, y0, x1 - x0, y1 - y0, WHITE, (0.6 * fl + 0.12 * pulse) * a);
-        let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        let (mx, my) = ((x0 + x1) / 2.0, y1 - 0.12 * size.0);
         for i in 0..12 {
             let an = f64::from(i) * dmath::TAU / 12.0 + t * 0.6;
             let tri = [
                 (mx, my),
-                (mx + dmath::cos(an - 0.09) * 200.0, my + dmath::sin(an - 0.09) * 200.0),
-                (mx + dmath::cos(an + 0.09) * 200.0, my + dmath::sin(an + 0.09) * 200.0),
+                (mx + dmath::cos(an - 0.09) * size.0, my + dmath::sin(an - 0.09) * size.0),
+                (mx + dmath::cos(an + 0.09) * size.0, my + dmath::sin(an + 0.09) * size.0),
             ];
             let cut = clip(&tri, (x0, y0, x1, y1));
             if cut.len() >= 3 {
@@ -576,10 +588,18 @@ impl Cards {
     /// Fighter `f`'s token on its flight `fl` off the card in bar 1 at `t`, through the camera's view `cam`, to its
     /// ball at `world` of radius `r` on the stage: its middle and radius on the screen. It waits on its spot until it
     /// leaves.
-    fn opening_at(&self, f: usize, fl: Flight, t: f64, cam: &View, world: (f64, f64), r: f64) -> ((f64, f64), f64) {
+    fn opening_at(
+        &self,
+        f: usize,
+        fl: Flight,
+        t: f64,
+        cam: &View,
+        world: (f64, f64, f64),
+        r: f64,
+    ) -> ((f64, f64), f64) {
         let u = ease(seg(t, fl.leave, self.bar));
-        let (p, q) = (self.layout.spots[f], cam.at(world));
-        let (rp, rq) = (self.layout.r, r * cam.z);
+        let (p, rp) = (self.layout.spots[f], self.layout.r);
+        let (q, rq) = on_screen(cam, world, r);
         let b = bump(u);
         (
             (p.0 + (q.0 - p.0) * u + fl.side * b, p.1 + (q.1 - p.1) * u - fl.lift * b),
@@ -592,8 +612,8 @@ impl Cards {
     /// on its square until it leaves, then flies through its way's points to its spot (straight from its square when
     /// the way is not planned), shrinking to the card's size early on, and is home [`RETURN`] of a bar after it
     /// leaves.
-    fn returning_at(&self, f: usize, ret: &Return, t: f64, cam: &View, world: (f64, f64), r: f64) -> (Point, f64) {
-        let here = (cam.at(world), r * cam.z);
+    fn returning_at(&self, f: usize, ret: &Return, t: f64, cam: &View, world: (f64, f64, f64), r: f64) -> (Point, f64) {
+        let here = on_screen(cam, world, r);
         if t < ret.leave {
             return here;
         }
@@ -631,7 +651,7 @@ impl Cards {
         let plan = Plan::new(self, keys, fighters);
         let far = |f: usize| {
             plan.lands[f].map_or(0.0, |(w, _)| {
-                let q = plan.ticks.last().map_or(w, |(_, v, _)| v.at(w));
+                let q = plan.ticks.last().map_or((0.0, 0.0), |(_, v, _)| on_screen(v, w, 1.0).0);
                 dmath::hypot(q.0 - self.layout.spots[f].0, q.1 - self.layout.spots[f].1)
             })
         };
@@ -641,7 +661,10 @@ impl Cards {
         let back = Back::new(self, keys, fighters, places);
         let far = |f: usize| {
             back.starts[f].map_or(0.0, |(w, _)| {
-                let p = back.ticks.first().map_or(w, |(_, v, _)| v.at(w));
+                let p = back
+                    .ticks
+                    .first()
+                    .map_or((0.0, 0.0), |(_, v, _)| on_screen(v, w, 1.0).0);
                 dmath::hypot(p.0 - self.layout.spots[f].0, p.1 - self.layout.spots[f].1)
             })
         };
@@ -689,7 +712,7 @@ impl Cards {
         let paint = Paint {
             colors: &[],
             rings: &[],
-            sprites: &[],
+            kit: None,
         };
         let none = vec![false; self.sides.len()];
         let t = if back { self.last + self.beat } else { self.fade_from() };
@@ -716,7 +739,7 @@ impl Cards {
         let mut flying: Vec<Flyer> = Vec::new();
         let mut on_card = vec![true; n];
         for (f, card) in on_card.iter_mut().enumerate() {
-            let Some((world, r)) = fighters.ball(f, if opening { self.bar } else { self.last }) else {
+            let Some((world, r)) = fighters.ball3(f, if opening { self.bar } else { self.last }) else {
                 continue;
             };
             if opening {
@@ -983,8 +1006,8 @@ const COIN_RISE: f64 = 6.0;
 const COIN_TOSSED: f64 = 0.5;
 const COIN_LANDS: f64 = 2.0;
 /// A ball's ring's outer edge on the screen, in its radius: the ring as [`super::fighters::ball`] draws it round a
-/// token ([`TOKEN_K`]), so the card's spacing follows the ring's size.
-const RING_OUT: f64 = ring_radius(1.0, TOKEN_K) + ring_width(TOKEN_K) / 2.0;
+/// token ([`TOKEN_RING`]), so the card's spacing follows the ring's size.
+const RING_OUT: f64 = TOKEN_RING.0 + TOKEN_RING.1 / 2.0;
 /// The gap kept between neighbouring balls' rings on the card.
 const RING_GAP: f64 = 6.0;
 
@@ -1042,7 +1065,7 @@ const RETURN: f64 = 0.6;
 const RETURN_STEP: f64 = 0.06;
 const RETURN_LAST_LEAVE: f64 = 0.3;
 /// How far along its way back a token has shrunk to the card's size.
-const RETURN_SHRINK: f64 = 0.25;
+const RETURN_SHRINK: f64 = 0.2;
 
 /// When the `j`th fighter leaves the stage for the card at its turn, the last bar starting at `last`.
 fn return_at(last: f64, j: usize) -> f64 {
@@ -1065,8 +1088,8 @@ struct Plan {
     /// The frames it checks: every [`PLAN_FPS`]th of a second while the tokens are off the card (so every frame at 30
     /// and 60 a second), each with the camera's view and how much of the card shows.
     ticks: Vec<(f64, View, f64)>,
-    /// Each fighter's ball as it lands on the stage: its world middle and radius.
-    lands: Vec<Option<((f64, f64), f64)>>,
+    /// Each fighter's ball as it lands on the stage: its middle and radius.
+    lands: Vec<Option<Stands>>,
     /// The card's words.
     words: Vec<[f64; 4]>,
 }
@@ -1077,13 +1100,16 @@ impl Plan {
             .map(|k| f64::from(k) / PLAN_FPS)
             .take_while(|&t| t < c.bar)
             .map(|t| {
-                let (cx, cy, z) = cam_at(keys, t);
-                (t, View::frame(cx, cy, z), c.line_up_a(t).map_or(0.0, |(a, _)| a))
+                (
+                    t,
+                    c.geo.view(cam_at(keys, t), (0.0, 0.0)),
+                    c.line_up_a(t).map_or(0.0, |(a, _)| a),
+                )
             })
             .collect();
         Plan {
             ticks,
-            lands: (0..c.sides.len()).map(|f| fighters.ball(f, c.bar)).collect(),
+            lands: (0..c.sides.len()).map(|f| fighters.ball3(f, c.bar)).collect(),
             words: c.card_words(false),
         }
     }
@@ -1176,7 +1202,8 @@ impl Plan {
             if *a > 0.0 {
                 least = self.words.iter().fold(least, |m, b| m.min(box_gap(at, rr, b)));
             }
-            let land_top = v.at(world).1 - RING_OUT * r * v.z;
+            let (land, land_r) = on_screen(v, world, r);
+            let land_top = land.1 - RING_OUT * land_r;
             least = least.min(at.1 - rr - land_top.min(TOP_BAR));
             for other in planned {
                 let (o, orr) = other[k];
@@ -1237,9 +1264,9 @@ struct Back<'a> {
     /// The frames it checks: every [`PLAN_FPS`]th of a second of the last bar, each with the camera's view and how
     /// much of the card shows.
     ticks: Vec<(f64, View, f64)>,
-    /// Each fighter's ball on the stage as the last bar starts: its world middle and radius; `None` for one that is
+    /// Each fighter's ball on the stage as the last bar starts: its middle and radius; `None` for one that is
     /// not on the stage (home on the card from the start).
-    starts: Vec<Option<((f64, f64), f64)>>,
+    starts: Vec<Option<Stands>>,
     /// The card's words.
     words: Vec<[f64; 4]>,
 }
@@ -1250,15 +1277,18 @@ impl<'a> Back<'a> {
             .map(|k| f64::from(k) / PLAN_FPS)
             .take_while(|&t| t < c.last + c.bar)
             .map(|t| {
-                let (cx, cy, z) = cam_at(keys, t);
-                (t, View::frame(cx, cy, z), c.line_up_a(t).map_or(0.0, |(a, _)| a))
+                (
+                    t,
+                    c.geo.view(cam_at(keys, t), (0.0, 0.0)),
+                    c.line_up_a(t).map_or(0.0, |(a, _)| a),
+                )
             })
             .collect();
         Back {
             keys,
             ticks,
             starts: (0..c.sides.len())
-                .map(|f| places.at(f, c.last).and(fighters.ball(f, c.last)))
+                .map(|f| places.at(f, c.last).and(fighters.ball3(f, c.last)))
                 .collect(),
             words: c.card_words(true),
         }
@@ -1292,10 +1322,9 @@ impl<'a> Back<'a> {
         let Some((world, r)) = self.starts[f] else {
             return Vec::new();
         };
-        let (cx, cy, z) = cam_at(self.keys, leave);
-        let v = View::frame(cx, cy, z);
-        let (p, q) = (v.at(world), c.layout.spots[f]);
-        let r = r * v.z;
+        let v = c.geo.view(cam_at(self.keys, leave), (0.0, 0.0));
+        let (p, r) = on_screen(&v, world, r);
+        let q = c.layout.spots[f];
         let mut ways = vec![vec![p, q]];
         for lift in RETURN_LIFTS {
             for side in RETURN_SIDES {
@@ -1735,7 +1764,7 @@ mod tests {
         let paint = Paint {
             colors: &[[255.0, 0.0, 0.0]],
             rings: &[ring],
-            sprites: &[],
+            kit: None,
         };
         for r in [8.0, 12.0, 13.0] {
             let mut img: Rgb8 = crate::img::Img::new(W, H, 3);
@@ -1786,7 +1815,7 @@ mod tests {
         let mut fighters = Fighters::new(m, &Geo::new(m.stage));
         let (from, until) = c.on_stage();
         fighters.show_between(from, until);
-        let keys = cam_plan(m);
+        let keys = cam_plan(m, &Geo::new(m.stage));
         c.plan_flights(&keys, &fighters, &Places::new(m));
         (c, fighters, keys)
     }
@@ -1811,17 +1840,14 @@ mod tests {
         let paint = Paint {
             colors: &[],
             rings: &[],
-            sprites: &[],
+            kit: None,
         };
         let (mut seen, mut least) = ([0; 2], f64::INFINITY);
         for (i, m) in all.iter().enumerate() {
             for request in [false, true] {
                 let (c, fighters, keys) = planned(m, request);
                 let places = Places::new(m);
-                let view = |t: f64| {
-                    let (cx, cy, z) = cam_at(&keys, t);
-                    View::frame(cx, cy, z)
-                };
+                let view = |t: f64| Geo::new(m.stage).view(cam_at(&keys, t), (0.0, 0.0));
                 for opening in [true, false] {
                     // the card's words as it files them, the side headings among them
                     let mut scratch: Rgb8 = crate::img::Img::new(W, H, 3);
@@ -1935,10 +1961,10 @@ mod tests {
                 let (end, _) = c.flyers(c.bar - 1e-9, true, &view(c.bar), &fighters, &places);
                 assert_eq!(end.len(), m.fighters.len(), "match {i}");
                 for (f, at, r) in end {
-                    let (w, rw) = fighters.ball(f, c.bar).unwrap();
-                    let (q, z) = (view(c.bar).at(w), view(c.bar).z);
+                    let (w, rw) = fighters.ball3(f, c.bar).unwrap();
+                    let (q, rq) = on_screen(&view(c.bar), w, rw);
                     assert!(
-                        dmath::hypot(at.0 - q.0, at.1 - q.1) < 0.01 && (r - rw * z).abs() < 0.01,
+                        dmath::hypot(at.0 - q.0, at.1 - q.1) < 0.01 && (r - rq).abs() < 0.01,
                         "match {i}: fighter {f} lands at {at:?}, its square at {q:?}"
                     );
                 }
@@ -2000,8 +2026,8 @@ mod tests {
                 if !opening && t < c.last {
                     continue;
                 }
-                let (cx, cy, z) = cam_at(&keys, t);
-                for (who, (x, y), r) in c.flyers(t, opening, &View::frame(cx, cy, z), &fighters, &places).0 {
+                let v = Geo::new(m.stage).view(cam_at(&keys, t), (0.0, 0.0));
+                for (who, (x, y), r) in c.flyers(t, opening, &v, &fighters, &places).0 {
                     assert!(
                         y - RING_OUT * r >= TOP_BAR,
                         "match {i} at {t:.3}: fighter {who} flies at ({x:.1}, {y:.1}) r {r:.1} over the bar"

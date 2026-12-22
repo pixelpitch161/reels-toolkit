@@ -18,11 +18,11 @@ use bf_stagedive::world::{MoveEnd, Moved};
 
 use super::fighters::{FRIENDLY, Fighters, flash};
 use super::fx::Fx;
+use super::geo::Geo;
 use super::pen::Pen;
 use super::places::Places;
 use super::shapes::{draw_pop, draw_strike};
 use super::specials;
-use super::stage::Geo;
 use crate::camera::V3;
 
 /// A colour from its hex code.
@@ -860,8 +860,7 @@ pub(super) fn links(s: &Strike) -> Vec<Sq> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dive::pen::View;
-    use crate::dive::tests::{cracking, every_kit, matches};
+    use crate::dive::tests::{cracking, every_kit, flat_page, matches};
     use crate::img::{Img, Rgb8};
     use bf_stagedive::kit::KITS;
 
@@ -891,7 +890,7 @@ mod tests {
         let mut img: Rgb8 = Img::new(360, 640, 3);
         let n = m.fighters.len();
         let cols: Vec<V3> = (0..n).map(|_| [200.0; 3]).collect();
-        let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+        let mut pen = Pen::new(&mut img, flat_page());
         pw.draw(&mut pen, t, &fs, &cols, &cols);
         img
     }
@@ -934,7 +933,7 @@ mod tests {
         };
         let mut img: Rgb8 = Img::new(360, 640, 3);
         let cols: Vec<V3> = (0..m.fighters.len()).map(|_| [200.0; 3]).collect();
-        let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+        let mut pen = Pen::new(&mut img, flat_page());
         pw.draw(&mut pen, t, fs, &cols, &cols);
         lit(&img)
     }

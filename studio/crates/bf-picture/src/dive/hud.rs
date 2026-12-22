@@ -19,12 +19,12 @@ use bf_stagedive::record::{Match, TurnPlay};
 use bf_stagedive::stage::Stage;
 
 use super::banner::TOP_BAR;
-use super::fighters::{BallLook, ball, seg};
+use super::fighters::seg;
 use super::pen::{Pen, Rgba, View};
 use super::places::Places;
-use super::sprites::BallSprites;
 use crate::bold::opening::{mask, width};
 use crate::bold::px::{Surface, rnd};
+use crate::boxlook::{BallOn, Kit};
 use crate::camera::V3;
 use crate::config::{SAFE, W};
 use crate::font;
@@ -111,9 +111,8 @@ pub(super) enum Align {
     Right,
 }
 
-/// A ball on the screen (a token) is drawn at this size against the kit's for each pixel of its radius: its ring is
-/// as far out and as wide as a stage ball's at `k` = this times the radius.
-pub(super) const TOKEN_K: f64 = 0.1;
+/// A token's ring round its ball of radius `r`: its middle and its width, in the ball's radius.
+pub(super) const TOKEN_RING: (f64, f64) = (1.17, 0.2);
 
 /// What a fighter is drawn with on the screen, by fighter.
 pub struct Paint<'a> {
@@ -121,8 +120,8 @@ pub struct Paint<'a> {
     pub colors: &'a [V3],
     /// Each fighter's ring's colour.
     pub rings: &'a [V3],
-    /// Each fighter's ball pictures.
-    pub sprites: &'a [BallSprites],
+    /// The look kit that draws the glass balls, its art in fighter order; `None`: plain discs.
+    pub kit: Option<&'a Kit>,
 }
 
 impl Paint<'_> {
@@ -136,15 +135,40 @@ impl Paint<'_> {
 
     /// Fighter `f`'s ball at `c`, radius `r`, in `a`, on the screen through `pen`.
     pub(super) fn ball(&self, pen: &mut Pen, f: usize, c: (f64, f64), r: f64, a: f64) {
-        let look = BallLook {
-            col: self.color(f),
-            ring: self.ring(f),
-            angle: 0.0,
-            squash: 1.0,
-            alpha: a,
-            white: 0.0,
-        };
-        ball(pen, self.sprites.get(f), c, r, r * TOKEN_K, &look);
+        pen.disc(c, r * 1.32, INK, a);
+        pen.ring(c, r * TOKEN_RING.0, r * TOKEN_RING.1, self.ring(f), a);
+        let (at, rp) = (pen.view().at(c), r * pen.view().z);
+        match self.kit {
+            Some(kit) => pen.raw(|s| glass(s, kit, f, at, rp, a)),
+            None => pen.disc(c, r, self.color(f), a),
+        }
+    }
+}
+
+/// Fighter `f`'s glass ball from the look kit on any picture `s`: drawn over black and over white, so what of it covers
+/// and what shows through are known.
+fn glass(s: &mut dyn Surface, kit: &Kit, f: usize, at: (f64, f64), r: f64, a: f64) {
+    if !(r > 0.5 && at.0.is_finite() && at.1.is_finite()) || a <= 0.0 {
+        return;
+    }
+    let half = r.ceil() as i32 + 3;
+    let (x0, y0) = (at.0.floor() as i32 - half, at.1.floor() as i32 - half);
+    let n = (2 * half + 1) as usize;
+    let c = (at.0 - f64::from(x0), at.1 - f64::from(y0));
+    let on = [0u8, 255].map(|v| {
+        let mut img: Rgb8 = Img::filled(n, n, &[v; 3]);
+        kit.ball_on(&mut img, f, c, r, &BallOn::default());
+        img
+    });
+    for y in 0..n {
+        for x in 0..n {
+            let (b, w) = (on[0].px(x, y), on[1].px(x, y));
+            let cover = 1.0 - (0..3).map(|k| f64::from(w[k]) - f64::from(b[k])).sum::<f64>() / 765.0;
+            if cover > 0.004 {
+                let col = std::array::from_fn(|k| (f64::from(b[k]) / cover).min(255.0));
+                s.mix(x0 + x as i32, y0 + y as i32, col, cover * a);
+            }
+        }
     }
 }
 
@@ -1029,7 +1053,7 @@ mod tests {
         let paint = Paint {
             colors: &rings,
             rings: &rings,
-            sprites: &[],
+            kit: None,
         };
         let mut img: Rgb8 = Img::new(W, crate::config::H, 3);
         let fill = under.map(|c| c as u8);

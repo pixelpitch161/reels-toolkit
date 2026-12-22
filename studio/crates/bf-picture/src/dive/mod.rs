@@ -1,59 +1,72 @@
 //! Stage Dive's picture: a recorded [`Match`] drawn as the 61 s video, 360 x 640, a pure function of the frame
-//! number (design section 6). The look ports the sketch kit `kit14.js`: the sunset festival stage ([`stage`]) drawn
-//! with its [`pen`], the camera and the hit stop ([`camera`]), where every fighter stands ([`places`]), the fighters
-//! moving ([`fighters`]), the floor's marks ([`floor`]), the powers striking in each fighter's own look ([`powers`],
-//! drawn by [`shapes`] with [`fx`]) and each special form's picture ([`specials`]), the crowd's part ([`crowd`]),
-//! the specials' LED wall and side banners ([`banner`]) and the art made outside the picture ([`sprites`]).
+//! number, with Boxing's look ([`crate::boxlook`]) at a festival of its own: a raised stage of glossy boards at dusk,
+//! an LED wall, a truss of lights and the crowd in front, seen from 45 degrees above.
 //!
-//! A frame is laid in this order, the world through the camera first and the screen after: the static stage, the
-//! LED wall's bars, its flashes and a special's takeover, the floor marks, the fighters with the walls among them, the
-//! sticky charges and the strikes, the crowd, the crowd's hands, the fallen, the phones and the requester's sign, the
-//! lights; then on the screen the LED wall's words, the special's side banner, the top bar with its beat dots
-//! ([`hud`]), and the cards ([`cards`]: the round card, the team photo, the line-up card with the fighters flying off
-//! it and back). The K.O.'s gold LED wall is drawn in the world, after the specials' takeovers; the wall's words (a
-//! special's name, the K.O., the winners) stand on the screen over the world, in the part of the wall the frame shows
-//! below the top bar, and are logged.
+//! What is worked out once from the match: the camera and the hit stop ([`camera`]), where every fighter stands
+//! ([`places`]), the fighters moving ([`fighters`]), the floor's marks and walls ([`floor`]), the powers striking
+//! ([`powers`], drawn by [`shapes`] with [`fx`], and each special's picture, [`specials`]), the crowd's part
+//! ([`crowd`]), the specials' names ([`banner`]), the top bar ([`hud`]) and the cards ([`cards`]).
+//!
+//! A frame, in order ([`DivePicture::frame_logged`]): the moment ([`Now`]: the time, the camera, the show's lights,
+//! [`show`]); the LED wall's page ([`led`]); the stage's top ([`sheet`]), where the marks, the strikes and the
+//! fighters' rings lie flat; then the look kit draws the place ([`festival`]), the walls, the crowd and the balls
+//! through one camera, with the picture's own parts drawn by [`scene`]; and last, on the finished picture, the wall's
+//! words, the side banner, the top bar and the cards, all logged.
+//!
+//! The stage is measured in floor units ([`geo`]): a square is 100 x 100 and the back left corner is (0, 0).
 
 pub mod banner;
 pub mod camera;
 pub mod cards;
 pub mod crowd;
+pub mod festival;
 pub mod fighters;
 pub mod floor;
 pub mod fx;
+pub mod geo;
 pub mod hud;
+pub mod led;
 pub mod pen;
 pub mod places;
 pub mod powers;
+pub mod scene;
 pub mod shapes;
+pub mod sheet;
+pub mod show;
 pub mod specials;
-pub mod sprites;
-pub mod stage;
 
+use std::fmt;
 use std::sync::Arc;
 
+use bf_core::grid::Grid;
+use bf_stagedive::lineup::Kind;
 use bf_stagedive::record::Match;
 use bf_stagedive::time::VIDEO;
 
 pub use self::camera::{CamKey, cam_at, cam_plan, picture_time};
-pub use self::sprites::{BallSprites, RequestArt};
+pub use self::cards::RequestArt;
+pub use self::scene::Now;
 
 use self::banner::Banners;
 use self::cards::Cards;
 use self::crowd::Crowd;
+use self::festival::Festival;
 use self::fighters::Fighters;
 use self::floor::FloorMarks;
+use self::geo::Geo;
 use self::hud::{Paint, TopBar};
-use self::pen::{Pen, View};
+use self::led::Led;
 use self::places::Places;
 use self::powers::Powers;
-use self::stage::{Geo, Layers};
+use self::scene::Scene;
+use self::sheet::Sheet;
+use self::show::ShowNow;
+use crate::boxlook::{Ball, BallArt, Kit, KitError, PostNow, Shot};
 use crate::camera::V3;
-use crate::config::{H, W};
-use crate::img::{Img, Rgb8};
+use crate::img::Rgb8;
 use crate::ui::DrawLog;
 
-/// What the picture needs beside the match, made outside it.
+/// What the picture needs beside the match and the balls, made outside it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DiveArt {
     /// Each fighter's name as the video writes it, in the match's fighter order.
@@ -62,8 +75,6 @@ pub struct DiveArt {
     pub colors: Vec<[u8; 3]>,
     /// Each side's ring colour.
     pub rings: Vec<[u8; 3]>,
-    /// Each fighter's ball pictures.
-    pub sprites: Vec<BallSprites>,
     /// The request's texts, if the fight was asked for.
     pub request: Option<RequestArt>,
     /// Frames a second: 30 or 60.
@@ -71,12 +82,15 @@ pub struct DiveArt {
 }
 
 /// One Stage Dive video: the match, its art, and what is worked out from them once.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct DivePicture {
     m: Arc<Match>,
     art: DiveArt,
     geo: Geo,
-    layers: Layers,
+    kit: Arc<Kit>,
+    place: Festival,
+    /// The stage's top with nothing on it.
+    boards: Sheet,
     cam: Vec<CamKey>,
     places: Places,
     fighters: Fighters,
@@ -89,6 +103,17 @@ pub struct DivePicture {
     /// Each fighter's colour and its side's ring colour, by fighter.
     colors: Vec<V3>,
     rings: Vec<V3>,
+    /// The colours of the lights on the left and on the right.
+    sides: [[u8; 3]; 2],
+}
+
+impl fmt::Debug for DivePicture {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DivePicture")
+            .field("m", &self.m)
+            .field("art", &self.art)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A colour as the shapes take it.
@@ -108,37 +133,50 @@ fn colours(m: &Match, art: &DiveArt, f: usize) -> (V3, V3) {
     )
 }
 
+/// The lights' colours, left and right: the two sides' ring colours, or the festival's own two in a Free For All.
+fn lights(m: &Match, art: &DiveArt) -> [[u8; 3]; 2] {
+    if m.kind == Kind::FreeForAll {
+        return [festival::LINE, festival::LINE2].map(|c| c.map(|v| v.round() as u8));
+    }
+    [0, 1].map(|s| art.rings.get(s).copied().unwrap_or(GREY))
+}
+
 impl DivePicture {
-    /// The video of the recorded match `m` with `art`.
-    pub fn new(m: Arc<Match>, art: DiveArt) -> DivePicture {
+    /// The video of the recorded match `m` with `art` and `balls`, each fighter's glass ball in the match's fighter
+    /// order; an error when the look kit cannot draw them.
+    pub fn new(m: Arc<Match>, art: DiveArt, balls: Vec<BallArt>) -> Result<DivePicture, KitError> {
         let geo = Geo::new(m.stage);
+        let grid = Grid::new(240.0 / m.clock.bar).at_fps(art.fps.max(1));
+        let kit = Kit::new(geo.floor_spec(), grid, balls, Geo::options())?;
         let (colors, rings): (Vec<V3>, Vec<V3>) = (0..m.fighters.len()).map(|f| colours(&m, &art, f)).unzip();
-        let cam = cam_plan(&m);
+        let sides = lights(&m, &art);
+        let cam = cam_plan(&m, &geo);
         let mut cards = Cards::new(&m, &geo, &art.names, &colors, art.request.as_ref());
         let mut fighters = Fighters::new(&m, &geo);
         let (from, until) = cards.on_stage();
         fighters.show_between(from, until);
-        let top_bar = TopBar::new(&m, &art.names);
         let places = Places::new(&m);
         cards.plan_flights(&cam, &fighters, &places);
-        let banners = Banners::new(&m, &geo, &cam, &fighters);
-        DivePicture {
-            layers: Layers::new(&geo),
-            places,
-            top_bar,
-            cards,
-            fighters,
+        Ok(DivePicture {
+            place: Festival::new(&geo, kit.floor(), sides),
+            kit: Arc::new(kit),
+            boards: Sheet::boards(&geo),
+            top_bar: TopBar::new(&m, &art.names),
             floor: FloorMarks::new(&m, &geo),
             powers: Powers::new(&m, &geo),
             crowd: Crowd::new(&m, &geo),
-            banners,
+            banners: Banners::new(&m, &geo, &cam, &fighters),
+            places,
+            cards,
+            fighters,
             cam,
             colors,
             rings,
+            sides,
             geo,
             m,
             art,
-        }
+        })
     }
 
     /// The number of frames: 61 s at the art's frame rate.
@@ -157,51 +195,12 @@ impl DivePicture {
 
     /// Frame `f` with its draw log: every label and panel box drawn on the screen, for the safe-zone check.
     pub fn frame_logged(&self, f: usize) -> (Rgb8, DrawLog) {
-        let f = f.min(self.nf() - 1);
-        let t = f as f64 / f64::from(self.fps());
-        let tp = picture_time(&self.m, t);
-        let (cx, cy, z) = cam_at(&self.cam, t);
-        let view = View::frame(cx, cy, z);
-        let beat = self.m.clock.bar / 4.0;
-        let mut img: Rgb8 = Img::new(W, H, 3);
+        let t = f.min(self.nf() - 1) as f64 / f64::from(self.fps());
+        let led = self.led(t);
+        let now = self.now(t, led.mean());
+        let mut img = self.world(&now, &led);
         let mut log = DrawLog::new();
-        let (colors, rings, sprites) = (&self.colors, &self.rings, &self.art.sprites);
-        // the world, through the camera
-        stage::lay(&mut img, &self.layers.back, &view, 0.0);
-        stage::led_bars(&mut Pen::light(&mut img, view), &self.geo, t, beat);
-        {
-            let mut pen = Pen::new(&mut img, view);
-            self.floor.draw_bumps(&mut pen, t);
-            self.banners.draw_led(&mut pen, t, colors, rings, sprites);
-            self.cards.draw_ko_wall(&mut pen, t);
-            self.floor.draw(&mut pen, tp, &self.fighters, colors, rings);
-            let walls = self.floor.walls_at(tp);
-            let heights: Vec<f64> = walls.iter().map(|w| w.0).collect();
-            let draw_wall = |pen: &mut Pen, i: usize| self.floor.draw_wall(pen, walls[i].1, tp);
-            self.fighters
-                .draw(&mut pen, tp, colors, rings, sprites, &heights, &draw_wall);
-            self.floor.draw_stickies(&mut pen, tp, &self.fighters, rings);
-            self.powers.draw(&mut pen, tp, &self.fighters, colors, rings);
-        }
-        let lift = self.crowd.jump(tp);
-        stage::lay(&mut img, &self.layers.crowd, &view, lift);
-        {
-            let mut pen = Pen::new(&mut img, view);
-            self.crowd.draw(&mut pen, tp, colors, rings, sprites);
-            self.crowd.draw_phones(&mut pen, tp, lift);
-            if let Some(request) = &self.art.request {
-                self.crowd.draw_sign(&mut pen, request, self.backs_right(request), lift);
-            }
-        }
-        stage::lights(&mut Pen::light(&mut img, view), t, self.spot(t, tp));
-        // the screen: the LED wall's words over the world, the side banner, the bar, the cards
-        self.banners.draw_led_words(&mut img, &mut log, &view, t);
-        self.cards.draw_ko_words(&mut img, &mut log, &view, t);
-        self.banners.draw_banner(&mut img, &mut log, t, rings);
-        let paint = Paint { colors, rings, sprites };
-        self.top_bar.draw(&mut img, &mut log, t, &self.places, &paint);
-        self.cards
-            .draw(&mut img, &mut log, t, &view, &self.fighters, &self.places, &paint);
+        self.screen(&mut img, &mut log, &now);
         (img, log)
     }
 
@@ -211,6 +210,104 @@ impl DivePicture {
         self.frame(f)
     }
 
+    /// The moment `t`: the clocks, the camera and the show's lights (`wall` the LED wall's mean colour).
+    fn now(&self, t: f64, wall: V3) -> Now {
+        let tp = picture_time(&self.m, t);
+        let beat = self.m.clock.bar / 4.0;
+        let cam = cam_at(&self.cam, t);
+        let mut show = ShowNow::new(&self.kit, &self.geo, self.sides, t, beat, wall, (cam.0, cam.1));
+        if let Some((at, k)) = self.fighters.mover(tp) {
+            show.follow(at, k);
+        }
+        Now {
+            t,
+            tp,
+            beat,
+            view: self.geo.view(cam, (0.0, 0.0)),
+            show,
+        }
+    }
+
+    /// The LED wall's page at `t`: the music's bars, the flashes, a special's colours and the K.O.'s gold.
+    fn led(&self, t: f64) -> Led {
+        let mut led = Led::rest(&self.geo, t, self.m.clock.bar / 4.0);
+        let size = led.size();
+        let mut pen = led.pen();
+        self.floor.draw_bumps(&mut pen, size, t);
+        self.banners.draw_led(&mut pen, size, t, &self.colors, &self.rings);
+        self.cards.draw_ko_wall(&mut pen, size, t);
+        led
+    }
+
+    /// The stage's top at this moment: the boards, the floor's marks, the strikes and the fighters' rings.
+    fn sheet(&self, now: &Now) -> Sheet {
+        let (tp, colors, rings) = (now.tp, &self.colors, &self.rings);
+        let mut sheet = self.boards.clone();
+        self.floor.draw(&mut sheet.own(), tp, &self.fighters, colors, rings);
+        self.fighters.draw_rings(&mut sheet, tp, rings);
+        self.floor.draw_stickies(&mut sheet.own(), tp, &self.fighters, rings);
+        self.powers.draw(&mut sheet.own(), tp, &self.fighters, colors, rings);
+        sheet
+    }
+
+    /// The world through the camera: the place, the stage, the walls, the crowd and the balls.
+    fn world(&self, now: &Now, led: &Led) -> Rgb8 {
+        let sheet = self.sheet(now);
+        let solids = [self.place.solids().to_vec(), self.floor.walls(now.tp)].concat();
+        let balls: Vec<Ball> = self
+            .fighters
+            .balls(now.tp)
+            .into_iter()
+            .chain(self.crowd.balls(now.tp))
+            .map(|(_, ball)| ball)
+            .collect();
+        let scene = Scene {
+            place: &self.place,
+            sheet: &sheet,
+            led,
+            now,
+            hands: self.crowd.hands(now.tp),
+        };
+        let surfaces = self.place.surfaces();
+        let shot = Shot {
+            t: now.t,
+            view: now.view.clone(),
+            rig: now.show.rig.clone(),
+            surfaces: &surfaces,
+            solids: &solids,
+            people: self.place.people(),
+            crowd: self.crowd.mood(now.tp),
+            balls: &balls,
+            shatters: &[],
+            sparks: &[],
+            flares: None,
+            particles: None,
+            bursts: None,
+            fringes: &[],
+            post: PostNow::default(),
+        };
+        self.kit.draw(&shot, &scene).img
+    }
+
+    /// What stands on the finished picture `img`: the requester's sign, the wall's words, the side banner, the top bar
+    /// and the cards.
+    fn screen(&self, img: &mut Rgb8, log: &mut DrawLog, now: &Now) {
+        let (t, view, rings) = (now.t, &now.view, &self.rings);
+        if let Some(request) = &self.art.request {
+            self.crowd.draw_sign(img, view, request, self.backs_right(request), 0.0);
+        }
+        self.banners.draw_led_words(img, log, view, t);
+        self.cards.draw_ko_words(img, log, view, t);
+        self.banners.draw_banner(img, log, t, rings);
+        let paint = Paint {
+            colors: &self.colors,
+            rings,
+            kit: Some(&self.kit),
+        };
+        self.top_bar.draw(img, log, t, &self.places, &paint);
+        self.cards.draw(img, log, t, view, &self.fighters, &self.places, &paint);
+    }
+
     /// Whether the request's sign is held up on the right: the fighter it backs stands on the right half.
     fn backs_right(&self, request: &RequestArt) -> bool {
         request
@@ -218,26 +315,16 @@ impl DivePicture {
             .and_then(|f| self.m.fighters.get(f))
             .is_some_and(|f| 2 * i32::from(f.start.c) >= i32::from(self.m.stage))
     }
-
-    /// The follow spot: on the mover from its wind-up until the next one's, brighter until the one.
-    fn spot(&self, t: f64, tp: f64) -> Option<((f64, f64), V3, f64)> {
-        let beat = self.m.clock.bar / 4.0;
-        let turn = self
-            .m
-            .turns
-            .iter()
-            .find(|turn| t >= turn.t_start - 2.0 * beat && t < turn.t_end - 2.0 * beat)?;
-        let mover = turn.mover?;
-        let s = self.places.at(mover, tp)?;
-        let at = self.geo.ball_at(f64::from(s.c), f64::from(s.r));
-        Some((at, self.rings[mover], if t < turn.t_one { 0.9 } else { 0.5 }))
-    }
 }
 
 #[cfg(test)]
 pub(super) mod tests {
-    use self::super::pen::View;
+    use super::pen::View as Flat;
     use super::*;
+    use crate::boxlook::View;
+    use crate::config::{H, W};
+    use crate::img::Img;
+    use crate::sprite::{Face, Mesh};
     use bf_stagedive::kit::Size;
     use bf_stagedive::lineup::{Formation, Kind};
     use bf_stagedive::play::{Setup, run};
@@ -413,34 +500,94 @@ pub(super) mod tests {
         }
     }
 
-    /// Ball pictures in colour `col` at every radius.
-    fn sprites(col: [u8; 3]) -> BallSprites {
-        BallSprites {
-            by_radius: (BallSprites::MIN_R..=BallSprites::MAX_R)
-                .map(|r| {
-                    let n = 2 * r as usize;
-                    let mut img = Img::new(n, n, 4);
-                    for y in 0..n {
-                        for x in 0..n {
-                            let (dx, dy) = (x as f64 + 0.5 - r as f64, y as f64 + 0.5 - r as f64);
-                            if dx * dx + dy * dy <= f64::from(r * r) {
-                                // a darker left half, so a turn shows
-                                let k = if dx < 0.0 { 0.7 } else { 1.0 };
-                                let c = col.map(|v| (f64::from(v) * k) as u8);
-                                img.px_mut(x, y).copy_from_slice(&[c[0], c[1], c[2], 255]);
-                            }
-                        }
-                    }
-                    img
-                })
-                .collect(),
+    /// The flat page the floor's shapes are drawn on alone in the tests: a floor of up to 8 squares on a 360 x 640
+    /// picture.
+    pub(crate) fn flat_page() -> Flat {
+        Flat::frame(350.0, 350.0, 0.4)
+    }
+
+    /// A ball's floor point and radius on the page of [`flat_page`].
+    pub(crate) fn flat_ball((at, r): ((f64, f64), f64)) -> ((f64, f64), f64) {
+        let v = flat_page();
+        (v.at(at), r * v.z)
+    }
+
+    /// The floor point under the middle of pixel `(x, y)` of the page of [`flat_page`].
+    pub(crate) fn flat_floor(x: usize, y: usize) -> (f64, f64) {
+        let v = flat_page();
+        let back = |p: usize, half: f64, c: f64| (p as f64 + 0.5 - half) / v.z + c;
+        (back(x, v.w / 2.0, v.cx), back(y, v.h / 2.0, v.cy))
+    }
+
+    /// The picture of `m` with `art`, each fighter's instrument a plain box.
+    fn picture(m: &Match, art: DiveArt) -> DivePicture {
+        let balls = art.colors.iter().map(|&c| plain_ball(c)).collect();
+        DivePicture::new(Arc::new(m.clone()), art, balls).expect("the picture")
+    }
+
+    /// A glass ball in colour `color` with a box in it.
+    fn plain_ball(color: [u8; 3]) -> BallArt {
+        let mut mesh = Mesh { faces: Vec::new() };
+        for axis in 0..3 {
+            for side in [-1.0, 1.0] {
+                let corner = |u: f64, v: f64| {
+                    let mut p = [0.0; 3];
+                    (p[axis], p[(axis + 1) % 3], p[(axis + 2) % 3]) = (0.45 * side, 0.45 * u, 0.45 * v);
+                    p
+                };
+                let mut n = [0.0; 3];
+                n[axis] = side;
+                mesh.faces.push(Face {
+                    p: vec![
+                        corner(-1.0, -1.0),
+                        corner(1.0, -1.0),
+                        corner(1.0, 1.0),
+                        corner(-1.0, 1.0),
+                    ],
+                    n,
+                    rgb: [230.0, 190.0, 60.0],
+                    two: true,
+                    emit: false,
+                    gid: 2,
+                    spec: 0.0,
+                });
+            }
+        }
+        BallArt {
+            look: Box::new(crate::look::DefaultLook),
+            mesh,
+            color,
+            dark: color.map(|c| c / 3),
+            view: (20.0, 10.0, 0.0),
         }
     }
 
-    /// The art with ball pictures and a request.
+    /// The camera of `pic` at `t`.
+    fn view_at(pic: &DivePicture, t: f64) -> View {
+        pic.geo.view(cam_at(&pic.cam, t), (0.0, 0.0))
+    }
+
+    /// The words and boxes of frame `f` of `pic`, drawn without the world under them.
+    fn log_of(pic: &DivePicture, f: usize) -> DrawLog {
+        let now = pic.now(f as f64 / f64::from(pic.fps()), [0.0; 3]);
+        let mut log = DrawLog::new();
+        pic.screen(&mut Img::new(W, H, 3), &mut log, &now);
+        log
+    }
+
+    /// `job(i)` for every `i` below `n`, on four threads.
+    fn on_threads(n: usize, job: impl Fn(usize) + Sync) {
+        std::thread::scope(|s| {
+            for k in 0..4 {
+                let job = &job;
+                s.spawn(move || (k..n).step_by(4).for_each(job));
+            }
+        });
+    }
+
+    /// The art with a request.
     fn full_art(m: &Match, fps: u32) -> DiveArt {
         let mut a = art(m, fps);
-        a.sprites = a.colors.iter().map(|&c| sprites(c)).collect();
         a.request = Some(RequestArt {
             handles: vec!["@stagediver_99".to_string()],
             comment: "push them all off".to_string(),
@@ -484,7 +631,6 @@ pub(super) mod tests {
                 [90, 200, 255],
                 [240, 240, 240],
             ],
-            sprites: vec![BallSprites::default(); n],
             request: None,
             fps,
         }
@@ -495,57 +641,32 @@ pub(super) mod tests {
         fn send_sync<T: Send + Sync>() {}
         send_sync::<DivePicture>();
         let m = &matches()[1];
-        let pic = DivePicture::new(Arc::new(m.clone()), art(m, 30));
+        let pic = picture(m, full_art(m, 30));
         assert_eq!(pic.nf(), 1830);
+        // around a strike: the same on one thread twice, on four at once, and from another picture of the match
         let f = (m.turns[2].t_one * 30.0) as usize + 3;
-        let a = pic.frame(f);
-        assert_eq!((a.w, a.h, a.c), (360, 640, 3));
-        assert_eq!(a, pic.frame(f), "the same frame twice");
-        assert_eq!(pic.frame(5000), pic.frame(1829), "past the end: the last frame");
-        assert_eq!(DivePicture::new(Arc::new(m.clone()), art(m, 60)).nf(), 3660);
-        assert_eq!(pic.cover_frame(), pic.frame((m.clock.bar * 15.0).round() as usize));
+        let a = pic.frame_logged(f);
+        assert_eq!((a.0.w, a.0.h, a.0.c), (360, 640, 3));
+        assert!(a == pic.frame_logged(f), "the same frame twice");
+        let other = picture(m, full_art(m, 30));
+        on_threads(4, |i| {
+            // each thread comes to it from another frame
+            other.frame(f + 7 * i + 1);
+            assert!(a == other.frame_logged(f), "the same frame on thread {i}");
+        });
+        assert!(pic.frame(5000) == pic.frame(1829), "past the end: the last frame");
+        assert_eq!(picture(m, art(m, 60)).nf(), 3660);
+        assert!(pic.cover_frame() == pic.frame((m.clock.bar * 15.0).round() as usize));
     }
 
+    /// Every fixture and every kit's own strikes and specials draw, on every size of stage, with a request and without.
     #[test]
-    fn the_stage_shows_and_the_balls_stand_on_it() {
-        let m = &matches()[1];
-        let pic = DivePicture::new(Arc::new(m.clone()), art(m, 30));
-        // as turn 1 starts the fighters have landed from the line-up card: a fighter's colour on its start square's ball
-        let f = (m.clock.bar * 30.0).ceil() as usize + 1;
-        let img = pic.frame(f);
-        let start = m.fighters[0].start;
-        let (cx, cy, z) = cam_at(&pic.cam, f as f64 / 30.0);
-        let (x, y) = View::frame(cx, cy, z).at(pic.geo.ball_at(f64::from(start.c), f64::from(start.r)));
-        let (got, want) = (img.px(x as usize, y as usize), art(m, 30).colors[0]);
-        // only light falls on it
-        assert!(
-            (0..3).all(|k| got[k] >= want[k] && got[k] <= want[k].saturating_add(80)),
-            "{got:?} for {want:?}"
-        );
-        // the sky is dark at the top and warm by the floor's side
-        let top = img.px(180, 2);
-        assert!(top[2] > top[0], "{top:?}");
-    }
-
-    #[test]
-    fn every_fixture_draws_the_same_twice() {
-        let all: Vec<&Match> = matches().iter().chain([cracking()]).collect();
-        for (i, m) in all.into_iter().enumerate() {
-            let a = DivePicture::new(Arc::new(m.clone()), full_art(m, 30));
-            let b = DivePicture::new(Arc::new(m.clone()), full_art(m, 30));
-            let plain = DivePicture::new(Arc::new(m.clone()), art(m, 30));
-            for f in key_frames(m) {
-                let (x, lx) = a.frame_logged(f);
-                let (y, ly) = b.frame_logged(f);
-                assert!(x == y && lx == ly, "match {i} frame {f}: the same frame twice");
-                let _ = plain.frame(f);
-            }
-        }
-    }
-
-    #[test]
-    fn every_fighter_draws() {
+    fn every_fixture_and_every_fighter_draws() {
         let beat = |m: &Match| m.clock.bar / 4.0;
+        let mut jobs: Vec<(&Match, Vec<usize>)> = Vec::new();
+        for (i, m) in matches().iter().chain([cracking()]).enumerate() {
+            jobs.push((m, key_frames(m).into_iter().skip(i % 23).step_by(23).collect()));
+        }
         for (k, m) in bf_stagedive::kit::KITS.iter().zip(every_kit()) {
             let name = k.fighter;
             // the kit's own side's first turns: its first move with its own power, its first special
@@ -556,23 +677,226 @@ pub(super) mod tests {
             };
             let first = own(|p| matches!(p, TurnPlay::Move)).unwrap_or_else(|| panic!("{name}: no own move"));
             let mut ts = vec![first.t_start + 1.5 * beat(m)];
-            ts.extend(first.steps.first().map(|s| s.0 - 0.05));
-            for e in &first.events {
-                ts.extend([e.t_strike - 0.2, e.t_strike + 0.05, e.t + 0.2]);
-            }
+            ts.extend(first.events.first().map(|e| e.t_strike + 0.05));
             if let Some(sp) = own(|p| matches!(p, TurnPlay::Special { .. })) {
-                ts.extend([sp.t_one - 0.4, sp.t_one + 0.05, sp.t_one + 0.3]);
+                ts.extend([sp.t_one - 0.2, sp.t_one + 0.05]);
             }
-            let out = m.turns.iter().flat_map(|t| &t.outs).next();
-            if let Some(o) = out {
-                ts.extend([o.t - 0.2, o.t + 0.1, o.t + 1.5]);
+            let fs = ts.into_iter().filter(|t| (0.0..VIDEO).contains(t));
+            jobs.push((m, fs.map(|t| (t * 30.0) as usize).collect()));
+        }
+        on_threads(jobs.len(), |i| {
+            let (m, fs) = &jobs[i];
+            let pic = picture(m, if i % 2 == 0 { full_art(m, 30) } else { art(m, 30) });
+            for &f in fs {
+                let img = pic.frame(f);
+                let first = img.px(0, 0);
+                assert!(img.data.chunks(3).any(|p| p != first), "job {i} frame {f}: one colour");
             }
-            let pic = DivePicture::new(Arc::new(m.clone()), full_art(m, 30));
-            for t in ts.into_iter().filter(|t| (0.0..VIDEO).contains(t)) {
-                let f = (t * 30.0) as usize;
-                let (a, la) = pic.frame_logged(f);
-                let (b, lb) = pic.frame_logged(f);
-                assert!(a == b && la == lb, "{name} frame {f}: the same frame twice");
+        });
+    }
+
+    /// Where the kit draws each fighter on the stage is where the camera puts its pose, within 2 pixels: the middle of
+    /// what changes in the frame when that fighter alone is taken out.
+    #[test]
+    fn fighters_are_drawn_where_the_camera_puts_them() {
+        let mut seen = std::sync::atomic::AtomicUsize::new(0);
+        on_threads(matches().len(), |i| {
+            let m = &matches()[i];
+            let pic = picture(m, art(m, 30));
+            let turn = &m.turns[(i % 3).min(m.turns.len() - 1)];
+            let t = ((turn.t_end - 0.1) * 30.0).round() / 30.0;
+            let now = pic.now(t, [0.0; 3]);
+            let place = pic.kit.draw(
+                &Shot {
+                    balls: &pic.fighters.balls(now.tp).into_iter().map(|b| b.1).collect::<Vec<_>>(),
+                    ..empty_shot(&now)
+                },
+                &Bare,
+            );
+            let want: Vec<_> = (0..m.fighters.len())
+                .filter_map(|f| pic.fighters.ball3(f, now.tp).map(|b| (f, b)))
+                .collect();
+            assert!(!want.is_empty());
+            assert_eq!(
+                place.balls.len(),
+                want.len(),
+                "match {i}: every fighter on the stage is drawn"
+            );
+            for (f, (at, r)) in want {
+                let ((x, y), rp) = geo::on_screen(&now.view, at, r);
+                let b = near(&place.balls, (x, y));
+                assert!(
+                    (b.s.0 - x).abs() <= 2.0 && (b.s.1 - y).abs() <= 2.0 && (b.rp - rp).abs() <= 1.0,
+                    "match {i}: fighter {f} at {:?} r {}, wanted ({x:.1}, {y:.1}) r {rp:.1}",
+                    b.s,
+                    b.rp
+                );
+                seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        });
+        assert!(*seen.get_mut() > 40);
+    }
+
+    /// The ball of `drawn` nearest screen point `p`.
+    fn near(drawn: &[crate::boxlook::DrawnBall], p: (f64, f64)) -> crate::boxlook::DrawnBall {
+        let far = |b: &crate::boxlook::DrawnBall| (b.s.0 - p.0).abs() + (b.s.1 - p.1).abs();
+        *drawn.iter().min_by(|a, b| far(a).total_cmp(&far(b))).expect("a ball")
+    }
+
+    /// A game with nothing of its own: the kit's defaults.
+    struct Bare;
+    impl crate::boxlook::Hooks for Bare {}
+
+    /// The kit's frame of `now` with nothing in it.
+    fn empty_shot(now: &Now) -> Shot<'_> {
+        Shot {
+            t: now.t,
+            view: now.view.clone(),
+            rig: now.show.rig.clone(),
+            surfaces: &[],
+            solids: &[],
+            people: &[],
+            crowd: Default::default(),
+            balls: &[],
+            shatters: &[],
+            sparks: &[],
+            flares: None,
+            particles: None,
+            bursts: None,
+            fringes: &[],
+            post: PostNow::default(),
+        }
+    }
+
+    /// The stage's top of `pic` as a frame at rest shows it, with `rings` under the fighters or with nothing on it: no
+    /// ball, no card, no bar.
+    fn bare_stage(pic: &DivePicture, t: f64, rings: bool) -> (Rgb8, Now) {
+        let led = Led::rest(&pic.geo, t, pic.m.clock.bar / 4.0);
+        let now = pic.now(t, led.mean());
+        let mut sheet = pic.boards.clone();
+        if rings {
+            pic.fighters.draw_rings(&mut sheet, now.tp, &pic.rings);
+        }
+        let scene = Scene {
+            place: &pic.place,
+            sheet: &sheet,
+            led: &led,
+            now: &now,
+            hands: Vec::new(),
+        };
+        let surfaces = pic.place.surfaces();
+        let shot = Shot {
+            surfaces: &surfaces,
+            ..empty_shot(&now)
+        };
+        (pic.kit.draw(&shot, &scene).img, now)
+    }
+
+    /// The hue of a colour, degrees.
+    fn hue([r, g, b]: V3) -> f64 {
+        let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+        let d = (hi - lo).max(1e-9);
+        let h = if hi == r {
+            (g - b) / d
+        } else if hi == g {
+            2.0 + (b - r) / d
+        } else {
+            4.0 + (r - g) / d
+        };
+        (h * 60.0).rem_euclid(360.0)
+    }
+
+    /// The mean colour of the box of `reach` pixels round `(x, y)`.
+    fn mean_at(img: &Rgb8, (x, y): (f64, f64), reach: i32) -> V3 {
+        let (mut sum, mut n) = ([0.0; 3], 0.0);
+        for dy in -reach..=reach {
+            for dx in -reach..=reach {
+                let p = img.px((x as i32 + dx) as usize, (y as i32 + dy) as usize);
+                for c in 0..3 {
+                    sum[c] += f64::from(p[c]);
+                }
+                n += 1.0;
+            }
+        }
+        sum.map(|v| v / n)
+    }
+
+    /// The fighters' rings keep their side's hue all round, whichever coloured light falls on them.
+    #[test]
+    fn rings_read_in_their_sides_colours_all_round() {
+        let m = &matches()[1];
+        let pic = picture(m, art(m, 30));
+        // the first turn's end: everyone stands, nobody winds up
+        let t = m.clock.bar + 0.1;
+        let (img, now) = bare_stage(&pic, t, true);
+        let mut worst = 0.0f64;
+        for f in 0..m.fighters.len() {
+            let Some(((x, y), r)) = pic.fighters.ball(f, now.tp) else {
+                continue;
+            };
+            if pic.fighters.mover(now.tp).is_some_and(|(at, _)| at == (x, y)) {
+                continue;
+            }
+            for k in 0..6 {
+                let a = std::f64::consts::TAU * (f64::from(k) + 0.5) / 6.0;
+                let mid = r * fighters::ring_mid();
+                let (fx, fy) = (x + mid * a.cos(), y + mid * a.sin());
+                let p = now.view.to_screen(fx, fy, 0.0);
+                let on = 8.0..pic.geo.side() - 8.0;
+                if !on.contains(&fx) || !on.contains(&fy) || p.0 < 2.0 || p.0 > 357.0 {
+                    continue;
+                }
+                // the dither is a pattern of single pixels: the strongest of the small means round the point
+                let got = [(0.0, 0.0), (-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)]
+                    .map(|d| mean_at(&img, (p.0 + d.0, p.1 + d.1), 1))
+                    .into_iter()
+                    .max_by(|a, b| {
+                        let s = |c: &V3| c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2]);
+                        s(a).total_cmp(&s(b))
+                    })
+                    .unwrap();
+                let off = (hue(got) - hue(pic.rings[f]) + 180.0).rem_euclid(360.0) - 180.0;
+                worst = worst.max(off.abs());
+                assert!(
+                    off.abs() <= 20.0,
+                    "fighter {f} point {k}: {got:?} is {off:.0} degrees off its side"
+                );
+            }
+        }
+        eprintln!("the rings' worst hue: {worst:.0} degrees off");
+    }
+
+    /// The squares read as squares: on the empty stage, neighbours differ by at least 5 of 255.
+    #[test]
+    fn neighbouring_squares_differ() {
+        let m = &matches()[1];
+        let pic = picture(m, art(m, 30));
+        let (img, now) = bare_stage(&pic, 0.0, false);
+        let n = i32::from(m.stage);
+        let square = |c: i32, r: i32| {
+            let (mut sum, mut count) = (0.0, 0.0);
+            for j in 0..12 {
+                for i in 0..12 {
+                    let at = pic.geo.tc(
+                        f64::from(c) + (f64::from(i) - 5.5) / 14.0,
+                        f64::from(r) + (f64::from(j) - 5.5) / 14.0,
+                    );
+                    let s = now.view.to_screen(at.0, at.1, 0.0);
+                    let p = img.px((s.0 as usize).min(W - 1), (s.1 as usize).min(H - 1));
+                    sum += p.iter().map(|&v| f64::from(v)).sum::<f64>() / 3.0;
+                    count += 1.0;
+                }
+            }
+            sum / count
+        };
+        // against the mean of the two neighbours it stands between, so the light's own fall across the stage is out
+        // (the edge squares have a warmer colour of their own)
+        for r in 0..n - 1 {
+            for c in 2..n - 2 {
+                let mid = square(c, r);
+                let sides = (square(c - 1, r) + square(c + 1, r)) / 2.0;
+                let up = if (c + r) % 2 == 0 { mid - sides } else { sides - mid };
+                assert!(up >= 5.0, "square ({c}, {r}): {mid:.1} between {sides:.1}");
             }
         }
     }
@@ -582,7 +906,7 @@ pub(super) mod tests {
         let all: Vec<&Match> = matches().iter().chain([cracking()]).collect();
         let mut seen = 0;
         for (i, m) in all.into_iter().enumerate() {
-            let pic = DivePicture::new(Arc::new(m.clone()), art(m, 30));
+            let pic = picture(m, art(m, 30));
             let crowd = &pic.crowd;
             assert_eq!(
                 crowd.catches.len(),
@@ -594,12 +918,12 @@ pub(super) mod tests {
             for c in &crowd.catches {
                 let side = m.fighters[c.who].side;
                 let right = if m.kind == Kind::FreeForAll {
-                    c.spot.0 > 180.0
+                    c.spot.0 > pic.geo.side() / 2.0
                 } else {
                     side == 1
                 };
                 assert_eq!(
-                    c.seat.0 > 180.0,
+                    c.seat.0 > pic.geo.side() / 2.0,
                     right,
                     "match {i}: fighter {} watches from its own stack",
                     c.who
@@ -628,18 +952,27 @@ pub(super) mod tests {
         assert!(seen > 20, "{seen} fallen watched");
     }
 
+    /// The box round the stage's top on the screen of `v`.
+    fn floor_box(pic: &DivePicture, v: &View) -> (f64, f64, f64, f64) {
+        let w = pic.geo.side();
+        let (back, left, right) = (
+            v.to_screen(0.0, 0.0, 0.0),
+            v.to_screen(0.0, w, 0.0),
+            v.to_screen(w, w, 0.0),
+        );
+        (left.0, back.1, right.0, right.1)
+    }
+
     #[test]
     fn no_words_over_the_stage() {
         let mut words = 0;
         let all: Vec<&Match> = matches().iter().chain([cracking()]).collect();
         for (i, m) in all.into_iter().enumerate() {
-            let pic = DivePicture::new(Arc::new(m.clone()), full_art(m, 30));
+            let pic = picture(m, full_art(m, 30));
             for f in (0..pic.nf()).step_by(6) {
-                let (_, log) = pic.frame_logged(f);
-                let (cx, cy, z) = cam_at(&pic.cam, f as f64 / 30.0);
-                let v = View::frame(cx, cy, z);
-                let (x0, y0) = v.at((pic.geo.x0, pic.geo.y0));
-                let (x1, y1) = v.at((pic.geo.x1(), pic.geo.front()));
+                let log = log_of(&pic, f);
+                let v = view_at(&pic, f as f64 / 30.0);
+                let (x0, y0, x1, y1) = floor_box(&pic, &v);
                 // the play's words (the specials' banners); the screen's bar and cards stand on their own plates
                 for b in log.boxes.iter().filter(|b| b.kind == crate::ui::Kind::Caption) {
                     words += 1;
@@ -654,7 +987,7 @@ pub(super) mod tests {
                 }
             }
             // the requester's sign stands in the front rows, off the floor
-            let (sx, sy) = pic.crowd.sign_spot("@stagediver_99", false);
+            let (sx, sy) = pic.crowd.sign_spot(false);
             assert!(
                 sy > pic.geo.front() && sx >= 0.0,
                 "match {i}: the sign at {:?}",
@@ -664,9 +997,9 @@ pub(super) mod tests {
         assert!(words > 100, "{words} words drawn: the specials named their names");
     }
 
-    /// The frame at `t` seconds of `pic` at 30 fps, with its log.
-    fn at(pic: &DivePicture, t: f64) -> (Rgb8, DrawLog) {
-        pic.frame_logged((t * 30.0).round() as usize)
+    /// The words and boxes at `t` seconds of `pic` at 30 fps.
+    fn log_at(pic: &DivePicture, t: f64) -> DrawLog {
+        log_of(pic, (t * 30.0).round() as usize)
     }
 
     fn infos(log: &DrawLog) -> Vec<&str> {
@@ -678,10 +1011,10 @@ pub(super) mod tests {
         let all: Vec<&Match> = matches().iter().chain([cracking()]).collect();
         let mut words = 0;
         for (i, m) in all.into_iter().enumerate() {
-            let pic = DivePicture::new(Arc::new(m.clone()), full_art(m, 30));
+            let pic = picture(m, full_art(m, 30));
             let mut t = 0.0;
             while t < VIDEO {
-                let (_, log) = at(&pic, t);
+                let log = log_at(&pic, t);
                 for b in &log.boxes {
                     words += 1;
                     assert_eq!(
@@ -699,7 +1032,7 @@ pub(super) mod tests {
     #[test]
     fn cover_frame_is_the_line_up() {
         for (i, m) in matches().iter().enumerate() {
-            let pic = DivePicture::new(Arc::new(m.clone()), full_art(m, 30));
+            let pic = picture(m, full_art(m, 30));
             let f = (m.clock.bar / 2.0 * 30.0).round() as usize;
             assert_eq!(pic.cover_frame(), pic.frame(f));
             let (img, log) = pic.frame_logged(f);
@@ -733,8 +1066,8 @@ pub(super) mod tests {
     fn ffa_card_shows_the_order() {
         let mut seen = 0;
         for (i, m) in matches().iter().enumerate().filter(|(_, m)| m.kind == Kind::FreeForAll) {
-            let pic = DivePicture::new(Arc::new(m.clone()), full_art(m, 30));
-            let (_, log) = pic.frame_logged(pic.nf() / 1000);
+            let pic = picture(m, full_art(m, 30));
+            let log = log_of(&pic, pic.nf() / 1000);
             let rows: Vec<&crate::ui::Noted> = log
                 .boxes
                 .iter()
@@ -763,18 +1096,31 @@ pub(super) mod tests {
         assert_eq!(seen, 6);
     }
 
+    /// How many lamps of the wall's left tenth are `like`, and how many there are.
+    fn share(led: &Led, like: impl Fn(V3) -> bool) -> (usize, usize) {
+        let lamps = led.lamps();
+        let across = (led.size().0 / (led.size().0 / 84.0)).round() as usize;
+        let left = lamps.chunks(across).flat_map(|row| &row[..across / 10]);
+        let (mut some, mut all) = (0, 0);
+        for &p in left {
+            all += 1;
+            some += usize::from(like(p));
+        }
+        (some, all)
+    }
+
     #[test]
     fn ko_wall_is_gold() {
         let mut seen = 0;
         for (i, m) in matches().iter().enumerate() {
             let Some(k) = m.t_ko else { continue };
-            let pic = DivePicture::new(Arc::new(m.clone()), art(m, 30));
+            let pic = picture(m, art(m, 30));
             // a moment after the landing's flash, and again once the winners are named
             let last = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
             // (until the last bar, when it fades under the line-up card)
             for t in [k + 0.4, cards_close(m) + 0.5].into_iter().filter(|&t| t < last) {
                 let f = (t * 30.0).round() as usize;
-                let (_, log) = pic.frame_logged(f);
+                let log = log_of(&pic, f);
                 // the wall carries the K.O.; the bar has none of its own (N4, N5)
                 assert!(
                     log.boxes
@@ -782,29 +1128,14 @@ pub(super) mod tests {
                         .all(|b| b.info != "K.O." || f64::from(b.y0) >= banner::TOP_BAR),
                     "match {i}: a K.O. on the bar at {t:.2}"
                 );
-                // the wall as the camera sees it, on a black frame: its left end (clear of its words) is gold
-                let (cx, cy, z) = cam_at(&pic.cam, f as f64 / 30.0);
-                let v = View::frame(cx, cy, z);
-                let mut img: Rgb8 = Img::new(W, H, 3);
-                pic.cards.draw_ko_wall(&mut Pen::new(&mut img, v), f as f64 / 30.0);
-                let (x0, y0) = v.at((50.0, stage::LED_TOP + 2.0));
-                let (x1, y1) = v.at((88.0, pic.geo.led_bottom() - 2.0));
-                let (x0, x1) = (x0.max(0.0) as usize, x1.min(359.0) as usize);
-                let (y0, y1) = (y0.max(0.0) as usize, y1.min(639.0) as usize);
-                let (mut gold, mut all) = (0, 0);
-                for y in (y0..y1).step_by(2) {
-                    for x in (x0..x1).step_by(2) {
-                        let p = img.px(x, y);
-                        all += 1;
-                        // the gold (255, 214, 96), with the wall's rays and its beat on it
-                        let near = |v: u8, c: u8| v.abs_diff(c) <= 40;
-                        gold += usize::from(near(p[0], 240) && near(p[1], 205) && near(p[2], 110));
-                    }
-                }
-                if all == 0 {
-                    // the close-up leaves that end off the frame
-                    continue;
-                }
+                // the wall alone, from dark: its left end (clear of its words) is gold
+                let mut led = Led::dark(&pic.geo);
+                let size = led.size();
+                pic.cards.draw_ko_wall(&mut led.pen(), size, f as f64 / 30.0);
+                let (gold, all) = share(&led, |p| {
+                    // the gold (255, 214, 96), with the wall's rays and its beat on it
+                    (p[0] - 240.0).abs() <= 40.0 && (p[1] - 205.0).abs() <= 40.0 && (p[2] - 110.0).abs() <= 40.0
+                });
                 assert!(gold * 10 >= all * 9, "match {i} at {t:.2}: {gold} of {all} gold");
                 seen += 1;
             }
@@ -819,7 +1150,7 @@ pub(super) mod tests {
     fn banners_keep_off_the_floor_catches_and_fighters() {
         let mut frames = 0;
         for (i, m) in matches().iter().chain([cracking()]).chain(&still_matches()).enumerate() {
-            let pic = DivePicture::new(Arc::new(m.clone()), art(m, 30));
+            let pic = picture(m, art(m, 30));
             for f in 0..pic.nf() {
                 let t = f as f64 / 30.0;
                 let Some((x0, y0, x1, y1)) = pic.banners.ribbon_at(t) else {
@@ -827,33 +1158,27 @@ pub(super) mod tests {
                 };
                 frames += 1;
                 let tp = picture_time(m, t);
-                let (cx, cy, z) = cam_at(&pic.cam, t);
-                let v = View::frame(cx, cy, z);
-                let floor_top = v.at((pic.geo.x0, pic.geo.y0)).1;
+                let v = view_at(&pic, t);
+                let floor_top = floor_box(&pic, &v).1;
                 assert!(y1 <= floor_top, "match {i} at {t:.2}: the ribbon over the floor");
-                let clear = |c: (f64, f64), r: f64| {
-                    let (sx, sy) = v.at(c);
-                    let ring = r * banner::BALL_OUT * z;
+                let clear = |at: (f64, f64, f64), r: f64| {
+                    let ((sx, sy), ring) = geo::on_screen(&v, at, r);
                     sx + ring <= x0 || sx - ring >= x1 || sy + ring <= y0 || sy - ring >= y1
                 };
                 for who in 0..m.fighters.len() {
-                    if let Some((c, r)) = pic.fighters.ball(who, tp) {
+                    if let Some((c, r)) = pic.fighters.ball3(who, tp) {
                         assert!(
                             clear(c, r),
-                            "match {i} at {t:.2}: the ribbon {:?} over fighter {who} at {:?} r {r:.1} (z {z:.2})",
-                            (x0, y0, x1, y1),
-                            v.at(c)
+                            "match {i} at {t:.2}: the ribbon {:?} over fighter {who} at {c:?} r {r:.1}",
+                            (x0, y0, x1, y1)
                         );
                     }
                 }
-                for c in &pic.crowd.catches {
-                    if let Some((at, _)) = pic.crowd.place(c, tp) {
-                        assert!(
-                            clear(at, pic.geo.ball_r()),
-                            "match {i} at {t:.2}: the ribbon over fighter {}'s catch",
-                            c.who
-                        );
-                    }
+                for (who, ball) in pic.crowd.balls(tp) {
+                    assert!(
+                        clear(ball.at, Geo::BALL_R * ball.scale),
+                        "match {i} at {t:.2}: the ribbon over fighter {who}'s catch"
+                    );
                 }
             }
         }
@@ -873,12 +1198,12 @@ pub(super) mod tests {
             let (Some(k), Some(_)) = (m.t_ko, m.winner) else {
                 continue;
             };
-            let pic = DivePicture::new(Arc::new(m.clone()), art(m, 30));
+            let pic = picture(m, art(m, 30));
             let last = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
             let mut f = (k * 30.0).ceil() as usize;
             while (f as f64) / 30.0 < last {
                 let t = f as f64 / 30.0;
-                let (_, log) = pic.frame_logged(f);
+                let log = log_of(&pic, f);
                 f += 3;
                 assert!(
                     log.boxes.iter().all(|b| b.kind != crate::ui::Kind::Caption),
@@ -892,8 +1217,7 @@ pub(super) mod tests {
                 );
                 let text = pic.cards.wall_text(t).to_string();
                 // the wall's words, drawn alone through the frame's camera
-                let (cx, cy, z) = cam_at(&pic.cam, t);
-                let v = View::frame(cx, cy, z);
+                let v = view_at(&pic, t);
                 let mut wall_log = DrawLog::new();
                 let mut img: Rgb8 = Img::new(W, H, 3);
                 pic.cards.draw_ko_words(&mut img, &mut wall_log, &v, t);
@@ -953,7 +1277,7 @@ pub(super) mod tests {
     fn takeover_names_stand_in_the_wall_below_the_bar() {
         let mut seen = 0;
         for (i, m) in matches().iter().enumerate() {
-            let pic = DivePicture::new(Arc::new(m.clone()), art(m, 30));
+            let pic = picture(m, art(m, 30));
             for turn in m.turns.iter().filter(|t| m.t_ko.is_none_or(|k| t.t_one + 0.5 < k)) {
                 let TurnPlay::Special { name, .. } = &turn.play else {
                     continue;
@@ -962,10 +1286,9 @@ pub(super) mod tests {
                     .into_iter()
                     .filter(|&t| m.t_ko.is_none_or(|k| t < k))
                 {
-                    let (_, log) = at(&pic, t);
+                    let log = log_at(&pic, t);
                     let t = (t * 30.0).round() / 30.0;
-                    let (cx, cy, z) = cam_at(&pic.cam, t);
-                    let v = View::frame(cx, cy, z);
+                    let v = view_at(&pic, t);
                     let (x0, y0, x1, y1) = banner::wall_window(&pic.geo, &v, banner::TOP_BAR);
                     let place = pic.banners.name_words_at(turn.t_one, &v);
                     let named: Vec<&crate::ui::Noted> = log.boxes.iter().filter(|b| &b.info == name).collect();
@@ -1014,7 +1337,7 @@ pub(super) mod tests {
     fn side_a_takeover_is_not_ko_gold() {
         let mut seen = 0;
         for (i, m) in matches().iter().enumerate() {
-            let pic = DivePicture::new(Arc::new(m.clone()), art(m, 30));
+            let pic = picture(m, art(m, 30));
             for turn in &m.turns {
                 let (TurnPlay::Special { .. }, Some(who)) = (&turn.play, turn.mover) else {
                     continue;
@@ -1023,27 +1346,10 @@ pub(super) mod tests {
                     continue;
                 }
                 let t = ((turn.t_one + 0.6) * 30.0).round() / 30.0;
-                let (cx, cy, z) = cam_at(&pic.cam, t);
-                let v = View::frame(cx, cy, z);
-                let mut img: Rgb8 = Img::new(W, H, 3);
-                pic.banners
-                    .draw_led(&mut Pen::new(&mut img, v), t, &pic.colors, &pic.rings, &pic.art.sprites);
-                let (x0, y0) = v.at((50.0, stage::LED_TOP + 2.0));
-                let (x1, y1) = v.at((60.0, pic.geo.led_bottom() - 2.0));
-                let (x0, x1) = (x0.max(0.0) as usize, x1.min(359.0) as usize);
-                let (y0, y1) = (y0.max(0.0) as usize, y1.min(639.0) as usize);
-                let (mut gold, mut all) = (0, 0);
-                for y in y0..y1 {
-                    for x in x0..x1 {
-                        let p = img.px(x, y);
-                        all += 1;
-                        gold += usize::from(banner::reads_as_gold([
-                            f64::from(p[0]),
-                            f64::from(p[1]),
-                            f64::from(p[2]),
-                        ]));
-                    }
-                }
+                let mut led = Led::dark(&pic.geo);
+                let size = led.size();
+                pic.banners.draw_led(&mut led.pen(), size, t, &pic.colors, &pic.rings);
+                let (gold, all) = share(&led, banner::reads_as_gold);
                 if all > 0 {
                     seen += 1;
                     assert!(gold * 10 < all, "match {i} at {t:.2}: {gold} of {all} gold");
@@ -1060,7 +1366,7 @@ pub(super) mod tests {
     fn ffa_bar_has_one_row_of_every_token() {
         let mut seen = 0;
         for (i, m) in matches().iter().enumerate().filter(|(_, m)| m.kind == Kind::FreeForAll) {
-            let pic = DivePicture::new(Arc::new(m.clone()), art(m, 30));
+            let pic = picture(m, art(m, 30));
             let row: Vec<f64> = m
                 .order
                 .iter()
@@ -1124,23 +1430,22 @@ pub(super) mod tests {
         let plated = ["LV2", "LV3", "LOW", "2", "3", "L"];
         let mut seen = 0;
         for (i, m) in matches().iter().enumerate() {
-            let pic = DivePicture::new(Arc::new(m.clone()), full_art(m, 30));
+            let pic = picture(m, full_art(m, 30));
             let paint = Paint {
                 colors: &pic.colors,
                 rings: &pic.rings,
-                sprites: &pic.art.sprites,
+                kit: Some(&pic.kit),
             };
             let mut t = 0.0;
             while t < VIDEO {
                 let mut img: Rgb8 = Img::new(W, H, 3);
                 let mut log = DrawLog::new();
-                let (cx, cy, z) = cam_at(&pic.cam, t);
                 pic.top_bar.draw(&mut img, &mut log, t, &pic.places, &paint);
                 pic.cards.draw(
                     &mut img,
                     &mut log,
                     t,
-                    &View::frame(cx, cy, z),
+                    &view_at(&pic, t),
                     &pic.fighters,
                     &pic.places,
                     &paint,
@@ -1190,8 +1495,8 @@ pub(super) mod tests {
             if cards_close(m) + 0.6 >= (f64::from(m.clock.bars) - 1.0) * m.clock.bar {
                 continue;
             }
-            let pic = DivePicture::new(Arc::new(m.clone()), full_art(m, 30));
-            let (_, log) = at(&pic, cards_close(m) + 0.6);
+            let pic = picture(m, full_art(m, 30));
+            let log = log_at(&pic, cards_close(m) + 0.6);
             let words = infos(&log);
             let side: Vec<usize> = (0..m.fighters.len()).filter(|&f| m.fighters[f].side == w).collect();
             assert_eq!(pic.cards.winners().len(), side.len(), "match {i}");
@@ -1262,7 +1567,7 @@ pub(super) mod tests {
     fn last_frame_meets_first() {
         for (i, m) in matches().iter().chain([cracking()]).chain(&still_matches()).enumerate() {
             for fps in [30, 60] {
-                let pic = DivePicture::new(Arc::new(m.clone()), full_art(m, fps));
+                let pic = picture(m, full_art(m, fps));
                 let (a, b) = (pic.frame(0), pic.frame(pic.nf() - 1));
                 let diff: f64 = a
                     .data

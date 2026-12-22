@@ -20,18 +20,14 @@ use bf_stagedive::world::MoveEnd;
 
 use super::camera::out_dir;
 use super::fighters::{Fighters, flash, seg};
-use super::pen::Pen;
+use super::geo::Geo;
+use super::pen::{INK, Pen, hex, mix};
 use super::places::Places;
-use super::stage::{Geo, INK, LED_TOP, mix};
 use crate::bold::px;
+use crate::boxlook::Solid;
 use crate::camera::V3;
 
 const WHITE: V3 = [255.0, 255.0, 255.0];
-
-/// A colour from its hex code.
-const fn hex(h: u32) -> V3 {
-    [((h >> 16) & 255) as f64, ((h >> 8) & 255) as f64, (h & 255) as f64]
-}
 
 /// What a wall is made of, by who put it up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -269,78 +265,23 @@ impl FloorMarks {
         }
     }
 
-    /// The walls standing (or rising or sinking) at `t`, each with the world height it stands at among the
-    /// fighters.
-    pub fn walls_at(&self, t: f64) -> Vec<(f64, usize)> {
+    /// The walls standing (or rising or sinking) at `t` between the fighters, as solid blocks.
+    pub fn walls(&self, t: f64) -> Vec<Solid> {
         self.walls
             .iter()
-            .enumerate()
-            .filter(|(_, (s, _))| t >= s.t0 - 0.1 && t < s.t1 + 0.4 && self.kept(t) > 0.0)
-            .map(|(i, (s, _))| (self.geo.ball_at(f64::from(s.sq.c), f64::from(s.sq.r)).1 + 0.4, i))
+            .filter(|(s, _)| t >= s.t0 - 0.1 && t < s.t1 + 0.4)
+            .flat_map(|&(s, kind)| {
+                let up = ease_out(seg(t, s.t0 - 0.1, s.t0 + 0.12))
+                    * (1.0 - ease_in(seg(t, s.t1, s.t1 + 0.35)))
+                    * self.kept(t);
+                let at = self.geo.tc(f64::from(s.sq.c), f64::from(s.sq.r));
+                if up > 0.02 {
+                    wall(at, kind, WALL_H * up)
+                } else {
+                    Vec::new()
+                }
+            })
             .collect()
-    }
-
-    /// Wall `i` of [`FloorMarks::walls_at`] at `t` (`wall9`): rising, standing, sinking.
-    pub fn draw_wall(&self, pen: &mut Pen, i: usize, t: f64) {
-        let Some(&(s, kind)) = self.walls.get(i) else { return };
-        let geo = &self.geo;
-        let k = geo.k();
-        let (x, y) = geo.tc(f64::from(s.sq.c), f64::from(s.sq.r));
-        let up = ease_out(seg(t, s.t0 - 0.1, s.t0 + 0.12)) * (1.0 - ease_in(seg(t, s.t1, s.t1 + 0.35))) * self.kept(t);
-        if up <= 0.0 {
-            return;
-        }
-        let hw = geo.cw / 2.0 - 3.0 * k;
-        let base = y + geo.ch * 0.22;
-        let h = 36.0 * k * up;
-        let top = base - h;
-        match kind {
-            WallKind::Keys => {
-                pen.rect(x - hw - 1.5, top - 1.5, hw * 2.0 + 3.0, h + 3.0, INK, 1.0);
-                pen.rect(x - hw, top, hw * 2.0, h, hex(0xf4f2ea), 1.0);
-                pen.rect(x - hw, top, hw * 2.0, 3.0 * k, WHITE, 1.0);
-                pen.rect(x - 0.5, top, 1.0, h, hex(0xb8b4aa), 1.0);
-                pen.rect(x - hw * 0.62, top, hw * 0.42, h * 0.56, hex(0x1a1a22), 1.0);
-                pen.rect(x + hw * 0.2, top, hw * 0.42, h * 0.56, hex(0x1a1a22), 1.0);
-                pen.rect(x - hw, base - 5.0 * k, hw * 2.0, 5.0 * k, hex(0xc8c4b8), 1.0);
-            }
-            WallKind::Strings => {
-                for px in [x - hw, x + hw] {
-                    pen.line((px, base), (px, top), 6.0 * k, INK, 1.0);
-                    pen.line((px, base), (px, top), 3.5 * k, hex(0xa8542a), 1.0);
-                }
-                for i in 1..5 {
-                    let xx = x - hw + f64::from(i) * hw * 2.0 / 5.0;
-                    pen.line((xx, top + 2.0), (xx, base), 1.5 * k, hex(0xfff6d0), 1.0);
-                }
-                pen.line((x - hw - 2.0, top), (x + hw + 2.0, top), 5.0 * k, INK, 1.0);
-                pen.line((x - hw - 2.0, top), (x + hw + 2.0, top), 3.0 * k, hex(0xe2b04a), 1.0);
-            }
-            WallKind::Pads => {
-                pen.ellipse((x, base - h * 0.5), hw + 1.5, h * 0.5 + 1.5, INK, 1.0);
-                pen.ellipse((x, base - h * 0.5), hw, h * 0.5, hex(0x7a5aa8), 1.0);
-                pen.ellipse((x - hw * 0.3, base - h * 0.75), hw * 0.3, h * 0.12, hex(0xb89ae0), 0.8);
-            }
-            WallKind::Fog => {
-                for j in 0..5 {
-                    let (jx, jy) = (px::rnd(j, 1) - 0.5, px::rnd(j, 2));
-                    let drift = dmath::sin(t * 1.3 + f64::from(j as u8) * 1.7) * 2.0 * k;
-                    let r = hw * (0.45 + 0.25 * px::rnd(j, 3));
-                    pen.disc(
-                        (x + jx * hw * 1.2 + drift, base - h * (0.25 + 0.6 * jy)),
-                        r,
-                        hex(0xd8dcec),
-                        0.55,
-                    );
-                }
-            }
-        }
-        if t >= s.t0 && t < s.t0 + 0.4 {
-            let c = pen.view().at((x, base));
-            let z = pen.view().z;
-            let seed = (s.sq.c as u64) * 5 + s.sq.r as u64;
-            pen_chips(pen, c, t - s.t0, 6, 14.0 * k * z, seed);
-        }
     }
 
     /// How much of the marks is left at `t`: all of it until the last bar, then fading to none over its first beat.
@@ -356,7 +297,7 @@ impl FloorMarks {
         kept.max(FADED)
     }
 
-    /// The marks under the fighters at `t`: wet squares, the specials' marks, skids, drop marks, cracks, holes,
+    /// The marks under the fighters at `t`, on the stage's sheet: wet squares, the specials' marks, skids, drop marks, cracks, holes,
     /// braces and ice at the feet of the fighters in `fighters`; `colors` and `rings` by fighter.
     pub fn draw(&self, pen: &mut Pen, t: f64, fighters: &Fighters, colors: &[V3], rings: &[V3]) {
         let geo = &self.geo;
@@ -514,15 +455,12 @@ impl FloorMarks {
             };
             let u = seg(t, t0, t0 + 0.25);
             let c = col(f, rings);
-            pen.ellipse((x, y + r * 0.8), r * 1.5 * u, r * 0.55 * u, c, 0.35);
+            pen.disc((x, y), r * 1.9 * u, c, 0.3);
             for i in 0..4 {
                 let an = f64::from(i) * dmath::TAU / 4.0 + 0.6;
                 pen.line(
-                    (x + dmath::cos(an) * r * 0.9, y + r * 0.75 + dmath::sin(an) * 4.0 * k),
-                    (
-                        x + dmath::cos(an) * r * 1.5 * u,
-                        y + r * 0.85 + dmath::sin(an) * 8.0 * k * u,
-                    ),
+                    (x + dmath::cos(an) * r * 1.4 * u, y + dmath::sin(an) * r * 1.4 * u),
+                    (x + dmath::cos(an) * r * 2.0 * u, y + dmath::sin(an) * r * 2.0 * u),
                     3.0 * k,
                     c,
                     0.9,
@@ -535,16 +473,13 @@ impl FloorMarks {
             };
             let a = seg(t, t0, t0 + 0.25) * (1.0 - seg(t, t1, t1 + 0.3));
             let ice = hex(0xbfeaff);
-            pen.ellipse((x, y + r * 0.85), r * 1.25, r * 0.42, ice, 0.55 * a);
-            for i in 0..5 {
-                let sx = x + (f64::from(i) - 2.0) * r * 0.45;
-                let tall = r * (0.35 + 0.25 * px::rnd(f as u64, i as u64));
+            pen.disc((x, y), r * 1.75, ice, 0.5 * a);
+            for i in 0..10 {
+                let an = dmath::TAU * f64::from(i) / 10.0;
+                let long = r * (1.75 + 0.45 * px::rnd(f as u64, i as u64));
+                let at = |a: f64, r: f64| (x + dmath::cos(a) * r, y + dmath::sin(a) * r);
                 pen.poly(
-                    &[
-                        (sx - 3.0 * k, y + r * 0.9),
-                        (sx, y + r * 0.9 - tall),
-                        (sx + 3.0 * k, y + r * 0.9),
-                    ],
+                    &[at(an - 0.16, r * 1.5), at(an, long), at(an + 0.16, r * 1.5)],
                     mix(ice, WHITE, 0.4),
                     0.85 * a,
                 );
@@ -552,7 +487,7 @@ impl FloorMarks {
         }
     }
 
-    /// The sticky charges on the fighters at `t`, over their balls: a charge in its owner's `rings` colour on
+    /// The sticky charges on the fighters at `t`, on the floor by them: a charge in its owner's `rings` colour on
     /// the side it was struck from, with an arrow the way it will send them.
     pub fn draw_stickies(&self, pen: &mut Pen, t: f64, fighters: &Fighters, rings: &[V3]) {
         let k = self.geo.k();
@@ -566,12 +501,12 @@ impl FloorMarks {
             let (dx, dy) = (dx / n, dy / n);
             let c = rings.get(s.owner).copied().unwrap_or([200.0; 3]);
             let pulse = 0.85 + 0.15 * dmath::sin(t * 12.0);
-            let at = (x - dx * r * 0.8, y - dy * r * 0.8);
+            let at = (x - dx * r * 1.45, y - dy * r * 1.45);
             pen.disc(at, 6.0 * k * pulse + 1.2, INK, 1.0);
             pen.disc(at, 6.0 * k * pulse, c, 1.0);
             pen.disc((at.0 - 1.5 * k, at.1 - 1.5 * k), 1.8 * k, WHITE, 0.8);
-            let tip = (x + dx * (r + 12.0 * k), y + dy * (r + 12.0 * k));
-            let tail = (x + dx * (r + 3.0 * k), y + dy * (r + 3.0 * k));
+            let tip = (x + dx * (r * 1.4 + 12.0 * k), y + dy * (r * 1.4 + 12.0 * k));
+            let tail = (x + dx * (r * 1.4 + 3.0 * k), y + dy * (r * 1.4 + 3.0 * k));
             pen.line(tail, tip, 3.0 * k, c, 0.8 * pulse);
             let (lx, ly) = (-dy, dx);
             pen.poly(
@@ -586,19 +521,18 @@ impl FloorMarks {
         }
     }
 
-    /// The LED wall flashing where a fighter was pushed into it (JB1), at `t`.
-    pub fn draw_bumps(&self, pen: &mut Pen, t: f64) {
-        let geo = &self.geo;
+    /// The LED wall flashing where a fighter was pushed into it (JB1), at `t`: on the wall's own page, `size`
+    /// wide and high.
+    pub fn draw_bumps(&self, pen: &mut Pen, size: (f64, f64), t: f64) {
         for &(c, t0) in &self.bumps {
             let f = flash(t, t0, 0.45);
             if f <= 0.0 {
                 continue;
             }
-            let x = geo.tc(c, 0.0).0;
-            let (top, bottom) = (LED_TOP, geo.led_bottom());
-            let w = geo.cw * 1.6;
-            pen.rrect(x - w / 2.0, top, w, bottom - top, 4.0, WHITE, 0.55 * f);
-            pen.rect(46.0, top, 268.0, bottom - top, WHITE, 0.12 * f);
+            let x = self.geo.tc(c, 0.0).0;
+            let w = Geo::SQ * 1.6;
+            pen.rect(x - w / 2.0, 0.0, w, size.1, WHITE, 0.55 * f);
+            pen.rect(0.0, 0.0, size.0, size.1, WHITE, 0.12 * f);
         }
     }
 
@@ -693,6 +627,50 @@ fn special_spot(turn: &Turn) -> Option<Sq> {
         .or_else(|| turn.steps.last().map(|s| s.1))
 }
 
+/// How high a wall between squares stands, floor units.
+const WALL_H: f64 = 35.0;
+
+/// A wall of `kind` on the square whose middle is `(x, y)`, `h` high: the Piano's keys, the Harp's strings in their
+/// frame, the Bass Sax's pads, or a bank of fog.
+fn wall((x, y): (f64, f64), kind: WallKind, h: f64) -> Vec<Solid> {
+    let half = 44.0;
+    let block = |x0: f64, x1: f64, h0: f64, h1: f64, deep: f64, col: V3| {
+        Solid::block(x + x0, y - deep, x + x1, y + deep, h0, h1, col)
+    };
+    match kind {
+        WallKind::Keys => {
+            let mut all = vec![block(-half, half, 0.0, h, 13.0, [226.0, 220.0, 204.0])];
+            for k in 0..4 {
+                let at = -half + 12.0 + 20.0 * f64::from(k);
+                all.push(block(at, at + 11.0, h * 0.4, h + 1.0, 14.5, [30.0, 28.0, 36.0]));
+            }
+            all
+        }
+        WallKind::Strings => {
+            let (gold, wood) = ([222.0, 170.0, 70.0], [150.0, 78.0, 42.0]);
+            let mut all = vec![
+                block(-half, -half + 9.0, 0.0, h, 5.0, wood),
+                block(half - 9.0, half, 0.0, h, 5.0, wood),
+                block(-half, half, h - 6.0, h, 6.0, gold),
+            ];
+            for k in 0..6 {
+                let at = -half + 17.0 + 10.6 * f64::from(k);
+                all.push(block(at, at + 2.5, 0.0, h - 6.0, 1.2, [255.0, 240.0, 200.0]));
+            }
+            all
+        }
+        WallKind::Pads => vec![
+            block(-half, half, 0.0, h, 14.0, [112.0, 78.0, 160.0]),
+            block(-half, half, h * 0.42, h * 0.58, 15.0, [70.0, 46.0, 108.0]),
+        ],
+        WallKind::Fog => {
+            let mut fog = block(-half, half, 0.0, h, 24.0, [176.0, 180.0, 206.0]);
+            fog.soft = 26.0;
+            vec![fog.glowing([26.0, 26.0, 38.0])]
+        }
+    }
+}
+
 /// The outline of the rectangle `(x, y, w, h)`, `w` wide.
 fn outline(pen: &mut Pen, (x, y, w, h): (f64, f64, f64, f64), sw: f64, col: V3, a: f64) {
     for (p, q) in [
@@ -722,8 +700,7 @@ fn ease_in(u: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::pen::View;
-    use super::super::tests::{cracking, hand_made, hand_turn};
+    use super::super::tests::{cracking, flat_page, hand_made, hand_turn};
     use super::*;
     use crate::img::{Img, Rgb8};
     use bf_stagedive::world::Moved;
@@ -756,14 +733,8 @@ mod tests {
         for &(t0, sq) in &falls {
             for &t in ends.iter().filter(|&&t| t > t0 + 0.2) {
                 let mut img: Rgb8 = Img::new(360, 640, 3);
-                marks.draw(
-                    &mut Pen::new(&mut img, View::frame(180.0, 320.0, 1.0)),
-                    t,
-                    &fighters,
-                    &colours,
-                    &colours,
-                );
-                let (x, y) = geo.tc(f64::from(sq.c), f64::from(sq.r));
+                marks.draw(&mut Pen::new(&mut img, flat_page()), t, &fighters, &colours, &colours);
+                let (x, y) = flat_page().at(geo.tc(f64::from(sq.c), f64::from(sq.r)));
                 assert_eq!(img.px(x as usize, y as usize), &[5, 3, 10], "hole {sq:?} at {t:.2}");
             }
         }
@@ -793,7 +764,7 @@ mod tests {
         let (marks, fs) = (FloorMarks::new(m, &geo), Fighters::new(m, &geo));
         let mut img: Rgb8 = Img::new(360, 640, 3);
         let cols: Vec<V3> = (0..m.fighters.len()).map(|_| [200.0; 3]).collect();
-        let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+        let mut pen = Pen::new(&mut img, flat_page());
         draw(&marks, &mut pen, &fs, &cols);
         img.data.chunks(3).filter(|p| p.iter().any(|&v| v > 0)).count()
     }
@@ -856,13 +827,10 @@ mod tests {
         let lit = |marks: &FloorMarks, fighters: &Fighters, n: usize, t: f64| {
             let mut img: Rgb8 = Img::new(360, 640, 3);
             let colours = vec![[200.0; 3]; n];
-            let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+            let mut pen = Pen::new(&mut img, flat_page());
             marks.draw(&mut pen, t, fighters, &colours, &colours);
             marks.draw_stickies(&mut pen, t, fighters, &colours);
-            for (_, i) in marks.walls_at(t) {
-                marks.draw_wall(&mut pen, i, t);
-            }
-            img.data.chunks(3).filter(|p| p.iter().any(|&v| v > 0)).count()
+            img.data.chunks(3).filter(|p| p.iter().any(|&v| v > 0)).count() + marks.walls(t).len()
         };
         let mut marked = 0;
         for (i, m) in super::super::tests::matches().iter().chain([cracking()]).enumerate() {

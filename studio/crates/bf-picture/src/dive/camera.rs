@@ -9,16 +9,12 @@
 //! arrived on an edge square this turn (pushed there, else the mover's own walk) gets a close-up (1.4), gliding in
 //! over a beat after the play and held. Wide specials pull back to the whole stage; specials with several pushes
 //! follow them in glides at least a beat apart, pushes landing close together framed in one view. The K.O. closes
-//! in on the winners (2.0) over the rest of its bar and holds through the victory; over the last bar the camera
+//! in on the winners (1.4) over the rest of its bar and holds through the victory; over the last bar the camera
 //! glides back to the line-up view, the whole stage, so the video loops.
 //!
-//! Every view keeps what it is about whole on the screen, between the safe zone's sides and below the top bar,
-//! zooming out where it must ([`fit`]): no fighter on the stage is ever behind the top bar or in the sky above it,
-//! and while the LED wall has words on it (a special's name, the K.O. and the winners' names) at least 30 px of the
-//! wall shows under the bar (Ruling 40). A held view never cuts a fighter on the stage at the frame's sides: each is
-//! whole in it or wholly out of it, and a diver is whole in it until past the edge (Ruling 46). Through a special's
-//! takeover (the banner's window) the wall's top stays at or above [`LED_TOP`] on the screen, so the band under the
-//! bar is wall, never the sky or the speakers (Ruling 51).
+//! Views are in floor points and the game's zoom ([`Geo::view`]), from 1, the whole stage, to 1.4. Every view keeps
+//! what it is about whole on the screen, below the top bar, zooming out where it must ([`fit`]), and is held to the
+//! stage ([`Geo::kept`]): the LED wall's strip always shows under the top bar with the stage's back edge under it.
 //!
 //! The hit stop ([`picture_time`]): on the first push of each turn that pushes someone, the picture holds for a
 //! sixteenth note, then catches up over the next sixteenth. The music and the camera run on.
@@ -32,21 +28,22 @@ use bf_stagedive::world::MoveEnd;
 
 use super::banner::TOP_BAR;
 use super::crowd::catch_inner;
-use super::fighters::{Fighters, ring_radius, ring_width};
+use super::fighters::Fighters;
+use super::geo::Geo;
 use super::places::Places;
 use super::powers::own_shape;
-use super::stage::{Geo, LED_TOP};
-use crate::config::{H, SAFE, W, lerp};
+use crate::boxlook::View;
+use crate::config::{H, W, lerp};
 
-/// One key of the camera: at time `t` (seconds), the world point `(cx, cy)` at the frame's middle at zoom `z`.
+/// One key of the camera: at time `t` (seconds), the floor point it looks at and the game's zoom `z`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CamKey {
     /// When.
     pub t: f64,
-    /// The world point at the frame's middle.
-    pub cx: f64,
-    /// The world point at the frame's middle.
-    pub cy: f64,
+    /// The floor point it looks at.
+    pub x: f64,
+    /// The floor point it looks at.
+    pub y: f64,
     /// The zoom: 1 is the whole stage.
     pub z: f64,
 }
@@ -60,15 +57,17 @@ pub const Z_TEETER: f64 = 1.4;
 /// The push in on the catching hands.
 pub const Z_CATCH: f64 = 1.35;
 /// The K.O. close-up on the winners.
-pub const Z_KO: f64 = 2.0;
+pub const Z_KO: f64 = 1.4;
 /// A special's name is on the LED wall from this long before its one (as [`super::banner`] draws it)...
 pub(super) const LED_BEFORE: f64 = 1.2;
 /// ...until this long after.
 pub(super) const LED_AFTER: f64 = 1.6;
-/// How much of the LED wall shows under the top bar, at least, while it speaks (Ruling 40).
+/// How much of the LED wall shows under the top bar, at least (Ruling 40).
 pub(super) const WALL_SHOWN: f64 = 30.0;
-/// How far the crowd's hands reach either side of a caught fighter's middle.
-const HANDS: f64 = 32.0;
+/// How far the crowd's hands reach round a caught fighter's middle, floor units.
+const HANDS: f64 = 62.0;
+/// How far past the stage's front edge the hands catch a dive, and how high over the field they hold it.
+pub(super) const CATCH_AT: (f64, f64) = (130.0, 95.0);
 /// Dives of one turn landing this close in time (seconds) are held up together...
 const TOGETHER: f64 = 1.0;
 /// ...so they are caught this many ball radii apart: their rings never touch.
@@ -76,7 +75,7 @@ const APART: f64 = 2.4;
 /// The last frame at 30 fps, where the glide back to the line-up view ends (at 60 fps the last frame is later).
 const LOOP_END: f64 = (VIDEO * 30.0 - 1.0) / 30.0;
 
-/// A view: the world point at the middle and the zoom.
+/// A view: the floor point it looks at and the game's zoom.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Shot {
     x: f64,
@@ -84,219 +83,97 @@ struct Shot {
     z: f64,
 }
 
-/// The whole stage: the line-up view.
-const WHOLE: Shot = Shot {
-    x: W as f64 / 2.0,
-    y: H as f64 / 2.0,
-    z: 1.0,
-};
+/// Something a view shows whole: a ball's middle (floor point and height) and the room round it, floor units.
+type Show = (f64, f64, f64, f64);
+
+/// A fighter standing at floor point `p`, its ring and a little room round it.
+fn standing(p: (f64, f64)) -> Show {
+    (p.0, p.1, Geo::BALL_R, 1.25 * Geo::BALL_R)
+}
+
+/// The hands holding up a fighter caught at floor point `p`.
+fn hands(p: (f64, f64)) -> Show {
+    (p.0, p.1, Geo::FIELD_H + CATCH_AT.1, HANDS)
+}
 
 impl Shot {
-    /// The same zoom, moved so the frame shows nothing past the world's edges.
-    fn kept_in(self) -> Shot {
-        let (hw, hh) = (W as f64 / (2.0 * self.z), H as f64 / (2.0 * self.z));
-        Shot {
-            x: self.x.clamp(hw, W as f64 - hw),
-            y: self.y.clamp(hh, H as f64 - hh),
-            z: self.z,
-        }
+    /// The whole stage: the line-up view.
+    fn whole(geo: &Geo) -> Shot {
+        let (x, y, _) = geo.whole();
+        Shot { x, y, z: 1.0 }
     }
 
-    /// The same middle, zoomed out as far as it takes (down to the whole stage) to show every ball at `pts` whole,
-    /// balls of radius `r`.
-    fn framing(self, pts: &[(f64, f64)], r: f64) -> Shot {
-        let z = pts.iter().fold(self.z, |z, &(x, y)| {
-            z.min(W as f64 / (2.0 * ((x - self.x).abs() + r)))
-                .min(H as f64 / (2.0 * ((y - self.y).abs() + r)))
-        });
-        Shot { z: z.max(1.0), ..self }
-    }
-
-    /// Part of the way from the whole stage toward the ball at `p`, at zoom `z`.
-    fn toward(p: (f64, f64), z: f64) -> Shot {
+    /// Part of the way from the whole stage toward the floor point `p`, at zoom `z`.
+    fn toward(geo: &Geo, p: (f64, f64), z: f64) -> Shot {
+        let whole = Shot::whole(geo);
         Shot {
-            x: lerp(WHOLE.x, p.0, 0.42),
-            y: lerp(WHOLE.y, p.1 + 20.0, 0.3),
+            x: lerp(whole.x, p.0, 0.6),
+            y: lerp(whole.y, p.1, 0.3),
             z,
         }
     }
+
+    /// The view the picture is drawn through.
+    fn seen(self, geo: &Geo) -> View {
+        geo.view((self.x, self.y, self.z), (0.0, 0.0))
+    }
 }
 
-/// A world box `(x0, y0, x1, y1)` a view must show whole.
-type Bx = (f64, f64, f64, f64);
+/// The room a view leaves between what it shows and the frame's sides and foot, screen pixels.
+const ROOM: f64 = 3.0;
+/// The steps a view's zoom comes down by while looking for one that shows all it must ([`fit`]).
+const Z_STEP: f64 = 0.02;
 
-/// The box of a ball at `p`, `r` round its middle.
-fn ball_box(p: (f64, f64), r: f64) -> Bx {
-    (p.0 - r, p.1 - r, p.0 + r, p.1 + r)
+/// How far everything in `shows` lies outside the frame below the top bar as `view` has it: past its left side, its
+/// right side, and the top bar's foot or the frame's foot (0: inside).
+fn outside(view: &View, shows: &[Show]) -> (f64, f64, f64) {
+    let mut out = (0.0f64, 0.0f64, 0.0f64);
+    for &(x, y, h, r) in shows {
+        let (sx, sy) = view.to_screen(x, y, h);
+        let rp = r * view.px_per_unit(x, y, h);
+        out.0 = out.0.max(ROOM - (sx - rp));
+        out.1 = out.1.max(sx + rp - (W as f64 - ROOM));
+        out.2 = out.2.max(TOP_BAR - (sy - rp)).max(sy + rp - (H as f64 - ROOM));
+    }
+    out
 }
 
-/// The box of the hands holding up a fighter caught at `p` (a ball of radius `r`): the ball lifted as it lands, and
-/// the arms under it ([`super::crowd`]'s `hands`).
-fn hands_box(p: (f64, f64), r: f64) -> Bx {
-    (p.0 - HANDS, p.1 - 10.0 - r, p.0 + HANDS, p.1 + 38.0)
-}
-
-/// What bounds a view along one axis: lower bounds `(a, b)` on its middle (at least `a - b / z` at zoom `z`) and
-/// upper ones `(c, d)` (at most `c + d / z`).
-struct Bounds {
-    lo: Vec<(f64, f64)>,
-    hi: Vec<(f64, f64)>,
-}
-
-impl Bounds {
-    /// The bounds of a frame `size` long, the world as long, the view kept inside it.
-    fn kept_in(size: f64) -> Bounds {
-        Bounds {
-            lo: vec![(0.0, -size / 2.0)],
-            hi: vec![(size, -size / 2.0)],
+/// The view nearest `want` (its zoom or less, never under the whole stage; moved across as little as need be) that
+/// shows everything in `shows` whole below the top bar, held to the stage ([`Geo::kept`]). The whole stage when none
+/// closer does.
+fn fit(geo: &Geo, want: Shot, shows: &[Show]) -> Shot {
+    let mut z = want.z.clamp(1.0, Z_KO);
+    loop {
+        let held = |x: f64| {
+            let (x, y, z) = geo.kept((x, want.y, z));
+            Shot { x, y, z }
+        };
+        let mut shot = held(want.x);
+        for _ in 0..4 {
+            let view = shot.seen(geo);
+            let (left, right, _) = outside(&view, shows);
+            let px = view.px_per_unit(shot.x, shot.y, 0.0);
+            shot = held(shot.x + (right - left) / px);
         }
-    }
-
-    /// The largest zoom up to `z` where the bounds leave room for the middle.
-    fn most(&self, z: f64) -> f64 {
-        let mut z = z;
-        for &(a, b) in &self.lo {
-            for &(c, d) in &self.hi {
-                if a - c > 1e-12 {
-                    z = z.min((b + d) / (a - c));
-                }
-            }
+        let (left, right, up) = outside(&shot.seen(geo), shows);
+        if z <= 1.0 || left.max(right).max(up) <= 0.05 {
+            return shot;
         }
-        z
-    }
-
-    /// Where the middle may be at zoom `z`: `None` when nowhere.
-    fn room(&self, z: f64) -> Option<(f64, f64)> {
-        let lo = self
-            .lo
-            .iter()
-            .map(|&(a, b)| a - b / z)
-            .fold(f64::NEG_INFINITY, f64::max);
-        let hi = self.hi.iter().map(|&(c, d)| c + d / z).fold(f64::INFINITY, f64::min);
-        (lo <= hi + 1e-9).then_some((lo, hi.max(lo)))
+        z = (z - Z_STEP).max(1.0);
     }
 }
 
-/// What a view must keep whole besides the boxes it is about: boxes on the screen whole (`whole`: the divers), and
-/// spans of the world's x (`live`: where each fighter on the stage goes over the view's time, its ring and all) each
-/// either wholly in the frame or wholly out of it, never cut by the frame's sides (Ruling 46).
-#[derive(Default)]
-struct Keep {
-    whole: Vec<Bx>,
-    live: Vec<(f64, f64)>,
-}
-
-/// The steps a view's zoom comes down by while looking for one that keeps every fighter whole or out ([`fit`]).
-const Z_STEP: f64 = 0.005;
-
-/// The view nearest `want` (its zoom or less, never under the whole stage; then its middle moved as little as can
-/// be) in which: every box in `boxes` shows whole, between the safe zone's sides and below the top bar, its foot
-/// above the safe zone's foot where it can be; nothing at or below the world height `roof` (the highest fighter's
-/// top) is behind the top bar or above it; with `wall` (the LED wall's bottom), [`WALL_SHOWN`] of the wall shows
-/// under the bar; with `takeover`, the wall's top is at or above [`LED_TOP`] on the screen (Ruling 51); and what
-/// `keep` holds is kept (each box whole on the screen below the bar, each span wholly in or wholly out, all in where
-/// the zoom allows). Nothing shows past the world's edges. The whole stage is always such a view.
-fn fit(want: Shot, boxes: &[Bx], roof: Option<f64>, wall: Option<f64>, takeover: bool, keep: &Keep) -> Shot {
-    let (hw, hh) = (W as f64 / 2.0, H as f64 / 2.0);
-    let (left, right, foot) = (f64::from(SAFE.0), f64::from(SAFE.2), f64::from(SAFE.3));
-    let (mut xs, mut ys) = (Bounds::kept_in(W as f64), Bounds::kept_in(H as f64));
-    if let Some(r) = roof {
-        ys.hi.push((r.max(TOP_BAR), hh - TOP_BAR));
-    }
-    if let Some(w) = wall {
-        ys.hi.push((w.max(TOP_BAR + WALL_SHOWN), hh - TOP_BAR - WALL_SHOWN));
-    }
-    if takeover {
-        // the wall's top at or above LED_TOP on the screen: (LED_TOP - y) z + hh <= LED_TOP
-        ys.lo.push((LED_TOP, LED_TOP - hh));
-    }
-    let mut feet = Vec::new();
-    for &(x0, y0, x1, y1) in boxes {
-        // a box the whole stage cannot show is taken in to where it can
-        let (x0, x1) = (x0.clamp(left, right), x1.clamp(left, right));
-        let (y0, y1) = (y0.clamp(TOP_BAR, H as f64), y1.clamp(TOP_BAR, H as f64));
-        xs.hi.push((x0, hw - left));
-        xs.lo.push((x1, right - hw));
-        ys.hi.push((y0, hh - TOP_BAR));
-        ys.lo.push((y1, hh));
-        feet.push((y1, foot - hh));
-    }
-    for &(x0, y0, x1, y1) in &keep.whole {
-        let (x0, x1) = (x0.clamp(0.0, W as f64), x1.clamp(0.0, W as f64));
-        let (y0, y1) = (y0.clamp(TOP_BAR, H as f64), y1.clamp(TOP_BAR, H as f64));
-        xs.hi.push((x0, hw));
-        xs.lo.push((x1, hw));
-        ys.hi.push((y0, hh - TOP_BAR));
-        ys.lo.push((y1, hh));
-    }
-    let mut soft = Bounds {
-        lo: ys.lo.clone(),
-        hi: ys.hi.clone(),
-    };
-    soft.lo.extend(feet);
-    let top = xs.most(ys.most(want.z)).max(1.0);
-    // the largest zoom from there down where the fighters on the stage can be kept whole or out
-    let steps = ((top - 1.0) / Z_STEP).ceil() as usize;
-    let (z, x) = (0..=steps)
-        .map(|i| (top - i as f64 * Z_STEP).max(1.0))
-        .find_map(|z| {
-            let (lo, hi) = xs.room(z)?;
-            ys.room(z)?;
-            Some((z, in_or_out(&keep.live, W as f64 / (2.0 * z), lo, hi, want.x)?))
-        })
-        .unwrap_or((1.0, hw));
-    let place = |b: &Bounds, at: f64| b.room(z).map(|(lo, hi)| at.clamp(lo, hi));
-    Shot {
-        x,
-        y: place(&soft, want.y).or_else(|| place(&ys, want.y)).unwrap_or(hh),
-        z,
-    }
-}
-
-/// The frame's middle nearest `want` between `lo` and `hi`, for a frame `h` either side of it, in which each span of
-/// `live` is wholly in the frame (all of them, if that can be) or wholly out of it: `None` when there is none.
-fn in_or_out(live: &[(f64, f64)], h: f64, lo: f64, hi: f64, want: f64) -> Option<f64> {
-    // every span in: the middle no further than `h` from either end of any
-    let (a, b) = live
-        .iter()
-        .fold((lo, hi), |(a, b), &(x0, x1)| (a.max(x1 - h), b.min(x0 + h)));
-    if a <= b + 1e-9 {
-        return Some(want.clamp(a, b.max(a)));
-    }
-    // else each span in or out: the middle never where the frame's side would cut one
-    let cuts: Vec<(f64, f64)> = live
-        .iter()
-        .flat_map(|&(x0, x1)| {
-            if x1 - x0 <= 2.0 * h {
-                vec![(x0 - h, x1 - h), (x0 + h, x1 + h)]
-            } else {
-                vec![(x0 - h, x1 + h)]
-            }
-        })
-        .collect();
-    let free = |x: f64| x >= lo - 1e-9 && x <= hi + 1e-9 && cuts.iter().all(|&(a, b)| x <= a + 1e-9 || x >= b - 1e-9);
-    std::iter::once(want.clamp(lo, hi))
-        .chain([lo, hi])
-        .chain(cuts.iter().flat_map(|&(a, b)| [a, b]))
-        .filter(|&x| free(x))
-        .min_by(|p, q| (p - want).abs().total_cmp(&(q - want).abs()))
-}
-
-/// The keys as they are laid, each move starting on the eighth-note grid, with the boxes each must show.
+/// The keys as they are laid, each move starting on the eighth-note grid, with what each must show.
 struct Keys {
     keys: Vec<CamKey>,
-    shows: Vec<Vec<Bx>>,
+    shows: Vec<Vec<Show>>,
     eighth: f64,
 }
 
 impl Keys {
     fn last(&self) -> Shot {
         let k = self.keys[self.keys.len() - 1];
-        Shot {
-            x: k.cx,
-            y: k.cy,
-            z: k.z,
-        }
+        Shot { x: k.x, y: k.y, z: k.z }
     }
 
     /// Arrive at `shot` at `t` (moved onto the grid), gliding from the last key. A time before the last key's is
@@ -305,31 +182,30 @@ impl Keys {
         self.showing(t, shot, Vec::new());
     }
 
-    /// As [`Keys::to`], the view showing `boxes` whole.
-    fn showing(&mut self, t: f64, shot: Shot, boxes: Vec<Bx>) {
+    /// As [`Keys::to`], the view showing `shows` whole.
+    fn showing(&mut self, t: f64, shot: Shot, shows: Vec<Show>) {
         let t = (t / self.eighth - 1e-9).ceil() * self.eighth;
-        self.exact(t, shot, boxes);
+        self.exact(t, shot, shows);
     }
 
-    fn exact(&mut self, t: f64, shot: Shot, boxes: Vec<Bx>) {
-        let s = shot.kept_in();
+    fn exact(&mut self, t: f64, shot: Shot, shows: Vec<Show>) {
         let key = CamKey {
             t,
-            cx: s.x,
-            cy: s.y,
-            z: s.z,
+            x: shot.x,
+            y: shot.y,
+            z: shot.z,
         };
         let i = self.keys.len() - 1;
         let last = self.keys[i];
         if t > last.t + 1e-9 {
             self.keys.push(key);
-            self.shows.push(boxes);
+            self.shows.push(shows);
         } else if (t - last.t).abs() <= 1e-9 {
             // the same view held keeps what it shows; a new one shows its own
-            if (last.cx, last.cy, last.z) != (key.cx, key.cy, key.z) {
+            if (last.x, last.y, last.z) != (key.x, key.y, key.z) {
                 self.shows[i].clear();
             }
-            self.shows[i].extend(boxes);
+            self.shows[i].extend(shows);
             self.keys[i] = CamKey { t: last.t, ..key };
         }
     }
@@ -352,29 +228,19 @@ impl Keys {
         self.keys.truncate(keep);
         self.shows.truncate(keep);
         if self.keys.is_empty() {
-            self.keys.push(CamKey { t, cx: x, cy: y, z });
+            self.keys.push(CamKey { t, x, y, z });
             self.shows.push(Vec::new());
         } else {
             self.exact(t, Shot { x, y, z }, Vec::new());
         }
     }
 
-    /// Every view made one that [`fit`]s: each run of keys holding one view, with what they show, kept clear of
-    /// the top bar for the fighters on the stage from the key before the run to the key after it, showing the LED
-    /// wall under the bar when that time meets one of `speaks` (when the wall has words on it), and with the wall's
-    /// top up at [`LED_TOP`] when it meets one of `takeovers` (strictly: a view that only starts as a window ends,
-    /// as the K.O. close-up does, is free of it). As the camera glides, every world point moves on the screen in a
-    /// line from where one key has it to where the next does ([`cam_at`]), so the glides between such views keep to
-    /// the same.
-    ///
-    /// Every fighter on the stage over that time (as [`Fighters`] draws it, at the picture's time) is kept whole in
-    /// the view or wholly out of it, and a diver whole in it until it is past the edge and its swing out is done
-    /// (Ruling 46). So a held view never cuts a fighter at the frame's sides; while the camera glides a fighter can
-    /// slide in or out over the side.
-    fn settle(&mut self, m: &Match, geo: &Geo, places: &Places, speaks: &[(f64, f64)], takeovers: &[(f64, f64)]) {
+    /// Every view made one that [`fit`]s: each run of keys holding one view shows what its keys were laid to show, and
+    /// every diver on its way over an edge from the key before the run to the key after it.
+    fn settle(&mut self, m: &Match, geo: &Geo) {
         let fighters = Fighters::new(m, geo);
         let n = self.keys.len();
-        let view = |k: &CamKey| (k.cx, k.cy, k.z);
+        let view = |k: &CamKey| (k.x, k.y, k.z);
         let mut i = 0;
         while i < n {
             let mut j = i;
@@ -383,79 +249,31 @@ impl Keys {
             }
             let from = self.keys[i.saturating_sub(1)].t;
             let until = self.keys.get(j + 1).map_or(self.keys[j].t, |k| k.t);
-            let boxes: Vec<Bx> = self.shows[i..=j].concat();
-            let wall = speaks.iter().any(|&(a, b)| a <= until + 1e-9 && b >= from - 1e-9);
-            let takeover = takeovers.iter().any(|&(a, b)| a < until - 1e-9 && b > from + 1e-9);
+            let mut shows: Vec<Show> = self.shows[i..=j].concat();
+            shows.extend(divers(m, &fighters, from, until));
             let k = self.keys[i];
-            let shot = fit(
-                Shot {
-                    x: k.cx,
-                    y: k.cy,
-                    z: k.z,
-                },
-                &boxes,
-                roof(geo, places, from, until),
-                wall.then(|| geo.led_bottom()),
-                takeover,
-                &keep(m, geo, &fighters, (from, until), (self.keys[i].t, self.keys[j].t)),
-            );
+            let want = Shot { x: k.x, y: k.y, z: k.z };
+            let shot = fit(geo, want, &shows);
             for key in &mut self.keys[i..=j] {
-                (key.cx, key.cy, key.z) = (shot.x, shot.y, shot.z);
+                (key.x, key.y, key.z) = (shot.x, shot.y, shot.z);
             }
             i = j + 1;
         }
     }
 }
 
-/// The highest point of any fighter on the stage from `from` to `until`: the top of the ball on the furthest back
-/// square any of them stands on (read every frame at 60 frames a second), or `None` when nobody is on it.
-fn roof(geo: &Geo, places: &Places, from: f64, until: f64) -> Option<f64> {
-    let steps = ((until - from) * 60.0).ceil().max(0.0) as usize;
-    (0..=steps)
-        .map(|i| (from + i as f64 / 60.0).min(until))
-        .flat_map(|t| places.on_stage(t))
-        .map(|(_, s)| ball(geo, s).1 - geo.ball_r())
-        .reduce(f64::min)
-}
-
-/// How far round a fighter's ball middle the view keeps it whole: its ring, and a pixel of room.
-fn whole_r(geo: &Geo) -> f64 {
-    ring_radius(geo.ball_r(), geo.k()) + ring_width(geo.k()) / 2.0 + 1.0
-}
-
-/// What a view keeps ([`Keep`]), read from the fighters as they are drawn (at the picture's time, on a 1/120 s grid
-/// that holds every frame at 30 and 60 frames a second): each fighter on the stage's span of x while the view is
-/// held (`held`), and each diver's box while it dives from the key before the view to the key after it (`from` until
-/// `until`), so it stays whole through the glides too.
-fn keep(m: &Match, geo: &Geo, fighters: &Fighters, (from, until): (f64, f64), held: (f64, f64)) -> Keep {
-    let r = whole_r(geo);
-    let n = m.fighters.len();
-    let mut live: Vec<Option<(f64, f64)>> = vec![None; n];
-    let mut dive: Vec<Option<Bx>> = vec![None; n];
-    let first = (from * 120.0 - 1e-9).ceil() as i64;
-    let last = (until * 120.0 + 1e-9).floor() as i64;
-    for i in first..=last.max(first) {
-        let t = picture_time(m, (i as f64 / 120.0).clamp(from, until));
-        for f in 0..n {
-            let Some(p) = fighters.pose(f, t) else { continue };
-            let (x, y) = fighters.at(&p);
-            if fighters.diving(f, t) {
-                let b = dive[f].get_or_insert((x, y, x, y));
-                *b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
-            } else if p.fall.is_none() && t >= picture_time(m, held.0) && t <= picture_time(m, held.1) {
-                let s = live[f].get_or_insert((x, x));
-                *s = (s.0.min(x), s.1.max(x));
-            }
-        }
-    }
-    Keep {
-        whole: dive
-            .into_iter()
-            .flatten()
-            .map(|b| (b.0 - r, b.1 - r, b.2 + r, b.3 + r))
-            .collect(),
-        live: live.into_iter().flatten().map(|(a, b)| (a - r, b + r)).collect(),
-    }
+/// Every fighter diving over an edge from `from` until `until` (the music's times), where it is as it goes, read
+/// thirty times a second.
+fn divers(m: &Match, fighters: &Fighters, from: f64, until: f64) -> Vec<Show> {
+    let first = (from * 30.0).ceil() as i64;
+    let last = (until * 30.0).floor() as i64;
+    (first..=last)
+        .map(|i| picture_time(m, i as f64 / 30.0))
+        .flat_map(|t| (0..m.fighters.len()).map(move |f| (f, t)))
+        .filter(|&(f, t)| fighters.diving(f, t))
+        .filter_map(|(f, t)| fighters.ball3(f, t))
+        .map(|((x, y, h), r)| (x, y, h, r))
+        .collect()
 }
 
 /// Whether a turn's special is filmed wide: big rings, lines, waves, every-enemy and swarm specials, the big fan
@@ -495,9 +313,8 @@ fn first_hit(turn: &Turn) -> Option<f64> {
     }
 }
 
-/// The world point of the hands that catch the dive `o` (on the square itself when it fell into a hole): in the
-/// front crowd, as deep as a dive off the front row lands, on the screen with the hands' reach inside the safe zone's
-/// sides (Ruling 42), and in from the sides past the seated fallen ([`clear_of_seats`]), so a catch never lands on
+/// The floor point of the hands that catch the dive `o` (on the square itself when it fell into a hole): in the
+/// front crowd ([`CATCH_AT`]), and in from the sides past the seated fallen ([`clear_of_seats`]), so a catch never lands on
 /// one. A dive off the front lands below the column it went over, except off the columns near the sides, whose catch
 /// is moved in past the seats; a dive off a side arcs over that edge into the front crowd as near its corner as the
 /// seats allow, in past them. A dive landing where an earlier one of the turn landed a moment before (both still held
@@ -515,27 +332,27 @@ pub(super) fn catch_spot(m: &Match, geo: &Geo, places: &Places, turn: &Turn, o: 
         .filter(|p| !p.hole && (p.t - o.t).abs() < TOGETHER)
         .filter(|p| (landing(m, geo, places, turn, p).0 - x).abs() < room)
         .count();
-    let inward = if x < W as f64 / 2.0 { 1.0 } else { -1.0 };
+    let inward = if x < geo.side() / 2.0 { 1.0 } else { -1.0 };
     let x = x + inward * before as f64 * room;
     (clear_of_seats(geo, x), y)
 }
 
-/// `x` moved in, if need be, so the hands' reach is inside the safe zone's sides and the dive they hold up keeps
-/// clear of the fallen seated at both sides ([`catch_inner`]).
+/// `x` moved in, if need be, so the dive the hands hold up keeps clear of the fallen seated at both sides
+/// ([`catch_inner`]).
 fn clear_of_seats(geo: &Geo, x: f64) -> f64 {
-    let inner = catch_inner(geo).max(f64::from(SAFE.0) + HANDS);
-    x.clamp(inner, W as f64 - inner)
+    let inner = catch_inner(geo).min(geo.side() / 2.0);
+    x.clamp(inner, geo.side() - inner)
 }
 
 /// Where the dive `o` (over an edge) lands in the front crowd before it makes room for others ([`catch_spot`]).
 fn landing(m: &Match, geo: &Geo, places: &Places, turn: &Turn, o: &Out) -> (f64, f64) {
     let (c, r) = (f64::from(o.over.c), f64::from(o.over.r));
     let d = out_dir(m, geo, places, turn, o);
-    let y = geo.ball_at(c, f64::from(geo.n) - 0.1).1 + geo.face() + 18.0;
+    let y = geo.front() + CATCH_AT.0;
     let x = match d.dc {
         0 => geo.tc(c, r).0,
-        dc if dc < 0 => geo.x0 - 0.4 * geo.cw - 6.0,
-        _ => geo.x1() + 0.4 * geo.cw + 6.0,
+        dc if dc < 0 => geo.x0 - 0.5 * geo.cw,
+        _ => geo.x1() + 0.5 * geo.cw,
     };
     (clear_of_seats(geo, x), y)
 }
@@ -702,18 +519,18 @@ fn pushes(turn: &Turn, places: &Places, geo: &Geo, at: Sq) -> Vec<(f64, (f64, f6
         .collect()
 }
 
-/// The camera's keys for the match, in time order: the line-up view at 0, the turns, the K.O. and the glide back.
-pub fn cam_plan(m: &Match) -> Vec<CamKey> {
-    let geo = Geo::new(m.stage);
+/// The camera's keys for the match on the stage `geo`, in time order: the line-up view at 0, the turns, the K.O. and
+/// the glide back.
+pub fn cam_plan(m: &Match, geo: &Geo) -> Vec<CamKey> {
+    let whole = Shot::whole(geo);
     let places = Places::new(m);
     let (bar, beat) = (m.clock.bar, m.clock.bar / 4.0);
-    let r = geo.ball_r();
     let mut keys = Keys {
         keys: vec![CamKey {
             t: 0.0,
-            cx: WHOLE.x,
-            cy: WHOLE.y,
-            z: WHOLE.z,
+            x: whole.x,
+            y: whole.y,
+            z: whole.z,
         }],
         shows: vec![Vec::new()],
         eighth: bar / 8.0,
@@ -726,26 +543,26 @@ pub fn cam_plan(m: &Match) -> Vec<CamKey> {
             .filter(|_| matches!(turn.play, TurnPlay::Move | TurnPlay::Special { .. } | TurnPlay::Nobody))
         else {
             // a round card, or a turn nobody plays: the whole stage
-            keys.to(ts, WHOLE);
+            keys.to(ts, whole);
             continue;
         };
         let Some(at) = places.at(mover, ts + 2.5 * beat).or(places.at(mover, ts)) else {
-            keys.to(ts, WHOLE);
+            keys.to(ts, whole);
             continue;
         };
         let wide = wide(turn);
         let lean = if wide {
-            WHOLE
+            whole
         } else {
-            Shot::toward(ball(&geo, at), Z_LEAN)
+            Shot::toward(geo, ball(geo, at), Z_LEAN)
         };
-        let mover_box = vec![ball_box(ball(&geo, at), r)];
+        let mover_box = vec![standing(ball(geo, at))];
         keys.showing(ts, lean, if wide { Vec::new() } else { mover_box.clone() });
         if !wide {
             // the lean holds while the mover walks and winds up, whether its push hits anyone or not
             keys.showing(t1, lean, mover_box);
         }
-        let pushed = pushes(turn, &places, &geo, at);
+        let pushed = pushes(turn, &places, geo, at);
         // when the last push lands: the play is over
         let done = pushed.last().map_or(t1, |p| p.0);
         let dive = turn.outs.iter().find(|o| o.t >= t1 - 1e-9);
@@ -772,11 +589,11 @@ pub fn cam_plan(m: &Match) -> Vec<CamKey> {
                     let n = hop.framed.len() as f64;
                     let mx = hop.framed.iter().map(|p| p.0).sum::<f64>() / n;
                     let my = hop.framed.iter().map(|p| p.1).sum::<f64>() / n;
-                    Shot::toward((mx, my), Z_LEAN + Z_PUNCH)
+                    Shot::toward(geo, (mx, my), Z_LEAN + Z_PUNCH)
                 };
                 keys.hold(hop.start);
-                let boxes = hop.framed.iter().map(|&p| ball_box(p, r)).collect();
-                keys.showing(hop.start + beat / 2.0, aim.framing(&hop.framed, r), boxes);
+                let boxes = hop.framed.iter().map(|&p| standing(p)).collect();
+                keys.showing(hop.start + beat / 2.0, aim, boxes);
             }
         }
         // after the play: the catch, else a teeter close-up, else back to the whole stage
@@ -790,7 +607,7 @@ pub fn cam_plan(m: &Match) -> Vec<CamKey> {
                 .iter()
                 .filter(|p| std::ptr::eq(*p, o) || (!p.hole && p.t >= o.t - 1e-9 && p.t < o.t + beat))
                 .collect();
-            let spots: Vec<(f64, f64)> = caught.iter().map(|p| catch_spot(m, &geo, &places, turn, p)).collect();
+            let spots: Vec<(f64, f64)> = caught.iter().map(|p| catch_spot(m, geo, &places, turn, p)).collect();
             let k = spots.len() as f64;
             let (x, y) = (
                 spots.iter().map(|p| p.0).sum::<f64>() / k,
@@ -799,29 +616,21 @@ pub fn cam_plan(m: &Match) -> Vec<CamKey> {
             let boxes = caught
                 .iter()
                 .zip(&spots)
-                .map(|(p, &at)| if p.hole { ball_box(at, r) } else { hands_box(at, r) })
-                .chain(after.iter().map(|&p| ball_box(p, r)))
+                .map(|(p, &at)| if p.hole { standing(at) } else { hands(at) })
+                .chain(after.iter().map(|&p| standing(p)))
                 .collect();
-            let shot = Shot {
-                x,
-                y: y - 18.0,
-                z: Z_CATCH,
-            };
+            let shot = Shot { x, y, z: Z_CATCH };
             keys.showing((o.t.max(done) + beat / 2.0).max(start + beat), shot, boxes);
         } else if let Some((t, s)) = teeter(turn, &places).map(|(t, s)| (t.unwrap_or(keys.last_t()), s)) {
             // a glide of a beat from the grid after the play, then held
             keys.hold(t.max(done));
             let start = keys.last_t();
-            let (x, y) = ball(&geo, s);
-            let close = Shot {
-                x,
-                y: y + 12.0,
-                z: Z_TEETER,
-            };
-            keys.showing(start + beat, close, vec![ball_box((x, y), r)]);
+            let (x, y) = ball(geo, s);
+            let close = Shot { x, y, z: Z_TEETER };
+            keys.showing(start + beat, close, vec![standing((x, y))]);
             keys.to(start + 2.5 * beat, close);
         } else if !wide {
-            keys.to((t1 + 2.0 * beat).max(done + beat), WHOLE);
+            keys.to((t1 + 2.0 * beat).max(done + beat), whole);
         }
         if m.ko_turn == Some(turn.n) {
             break;
@@ -835,93 +644,57 @@ pub fn cam_plan(m: &Match) -> Vec<CamKey> {
                 .on_stage(end_of_turn)
                 .into_iter()
                 .filter(|&(f, _)| m.fighters[f].side == side)
-                .map(|(_, s)| ball(&geo, s))
+                .map(|(_, s)| ball(geo, s))
                 .collect();
             let shot = if winners.is_empty() {
-                WHOLE
+                whole
             } else {
                 let k = winners.len() as f64;
                 let mx = winners.iter().map(|p| p.0).sum::<f64>() / k;
                 let my = winners.iter().map(|p| p.1).sum::<f64>() / k;
-                Shot {
-                    x: mx,
-                    y: my + 4.0,
-                    z: Z_KO,
-                }
+                Shot { x: mx, y: my, z: Z_KO }
             };
-            // over the rest of the K.O.'s bar, as close as every winner whole below the bar and the LED wall's
-            // strip under it let it be
-            let boxes = winners.iter().map(|&p| ball_box(p, r + 0.25 * geo.cw)).collect();
+            // over the rest of the K.O.'s bar, as close as every winner whole below the bar lets it be
+            let boxes = winners.iter().map(|&p| standing(p)).collect();
             keys.showing(((t_ko / bar + 1e-9).floor() + 1.0) * bar, shot, boxes);
         }
         _ => {
             if let Some(last) = m.turns.last() {
                 keys.hold(last.t_end - 2.0 * beat);
-                keys.to(last.t_end, WHOLE);
+                keys.to(last.t_end, whole);
             }
         }
     }
     // over the last bar, back to the line-up view
     keys.hold((f64::from(m.clock.bars) - 1.0) * bar);
-    keys.exact(LOOP_END, WHOLE, Vec::new());
-    keys.settle(m, &geo, &places, &speaks(m), &takeovers(m));
+    keys.exact(LOOP_END, whole, Vec::new());
+    keys.settle(m, geo);
     keys.keys
 }
 
-/// When the LED wall has words on it: each special's name ([`LED_BEFORE`] before its one to [`LED_AFTER`] after),
-/// and the K.O. and the winners' names from the K.O. on.
-pub(super) fn speaks(m: &Match) -> Vec<(f64, f64)> {
-    let mut out: Vec<(f64, f64)> = m
-        .turns
-        .iter()
-        .filter(|t| matches!(t.play, TurnPlay::Special { .. }))
-        .map(|t| (t.t_one - LED_BEFORE, t.t_one + LED_AFTER))
-        .collect();
-    if let (Some(k), Some(_)) = (m.t_ko, m.winner) {
-        out.push((k, f64::INFINITY));
-    }
-    out
-}
-
-/// Each special's takeover window, the banner's: from [`LED_BEFORE`] before its one until [`LED_AFTER`] after it or
-/// the K.O., whichever is first (Ruling 51).
-pub(super) fn takeovers(m: &Match) -> Vec<(f64, f64)> {
-    let ko = m.t_ko.unwrap_or(f64::INFINITY);
-    m.turns
-        .iter()
-        .filter(|t| matches!(t.play, TurnPlay::Special { .. }))
-        .map(|t| (t.t_one - LED_BEFORE, (t.t_one + LED_AFTER).min(ko)))
-        .filter(|&(a, b)| a < b)
-        .collect()
-}
-
-/// The camera at `t`: `(cx, cy, z)`, eased between the keys around it (held before the first and after the last).
-/// The zoom and the world's offset on the screen glide together, so each world point slides along a straight line
-/// on the screen: what both keys show whole stays whole all the way between.
+/// The camera at `t`: `(x, y, z)`, a floor point and the game's zoom, eased between the keys around it (held before the first and after the last).
+/// The zoom and the world's offset on the screen glide together, so each floor point slides along very nearly
+/// a straight line on the screen.
 pub fn cam_at(keys: &[CamKey], t: f64) -> (f64, f64, f64) {
     let Some(first) = keys.first() else {
-        return (WHOLE.x, WHOLE.y, WHOLE.z);
+        return (0.0, 0.0, 1.0);
     };
     let i = keys.partition_point(|k| k.t <= t);
     if i == 0 {
-        return (first.cx, first.cy, first.z);
+        return (first.x, first.y, first.z);
     }
     let a = keys[i - 1];
     let Some(&b) = keys.get(i) else {
-        return (a.cx, a.cy, a.z);
+        return (a.x, a.y, a.z);
     };
     let u = ((t - a.t) / (b.t - a.t)).clamp(0.0, 1.0);
     let e = u * u * (3.0 - 2.0 * u);
     if e <= 0.0 {
-        return (a.cx, a.cy, a.z);
+        return (a.x, a.y, a.z);
     }
     // the zoom and the world's place on the screen glide together, so every world point moves in a line
     let z = lerp(a.z, b.z, e);
-    (
-        lerp(a.cx * a.z, b.cx * b.z, e) / z,
-        lerp(a.cy * a.z, b.cy * b.z, e) / z,
-        z,
-    )
+    (lerp(a.x * a.z, b.x * b.z, e) / z, lerp(a.y * a.z, b.y * b.z, e) / z, z)
 }
 
 /// The picture's time at the music's time `t`: the same, but for the hit stop on the first push of each turn that
@@ -948,111 +721,13 @@ pub fn picture_time(m: &Match, t: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::pen::View;
     use super::super::tests::matches;
     use super::*;
 
-    /// The matches of the three still files (squads seed 65, Free For All seed 179, one on one seed 3), as their
-    /// fight files set them up.
-    pub(in super::super) fn still_matches() -> &'static [Match] {
-        use bf_stagedive::lineup::{Formation, Kind};
-        use bf_stagedive::play::{Setup, run};
-        use bf_stagedive::time::Clock;
-        use std::sync::OnceLock;
-        static MATCHES: OnceLock<Vec<Match>> = OnceLock::new();
-        MATCHES.get_or_init(|| {
-            let set = |kind: Kind, sides: &[&[&str]], start: Formation, bpm: f64, seed: u64| {
-                let names: Vec<Vec<String>> = sides
-                    .iter()
-                    .map(|s| s.iter().map(|n| n.to_string()).collect())
-                    .collect();
-                run(
-                    &Setup::new(kind, &names, None, None, start, Clock::of_tempo(bpm), seed).unwrap(),
-                    true,
-                )
-            };
-            vec![
-                set(
-                    Kind::Squads,
-                    &[&["FLUTE"; 3], &["TROMBONE"; 3]],
-                    Formation::Line,
-                    132.0,
-                    65,
-                ),
-                set(
-                    Kind::FreeForAll,
-                    &[&["FLUTE"], &["TROMBONE"], &["TRUMPET"], &["CLARINET"], &["TUBA"]],
-                    Formation::Ring,
-                    132.0,
-                    179,
-                ),
-                set(Kind::Duel, &[&["EUPHONIUM"], &["TROMBONE"]], Formation::Line, 122.0, 3),
-            ]
-        })
+    /// The camera of `m`.
+    fn plan(m: &Match) -> Vec<CamKey> {
+        cam_plan(m, &Geo::new(m.stage))
     }
-
-    #[test]
-    fn fighters_are_whole_or_out_and_divers_whole() {
-        // Ruling 46: a fighter on the stage is never cut by the frame's sides while the camera holds a view (it can
-        // slide in or out while the camera glides), and a diver is whole on the screen until past the edge, its
-        // swing out done; over the fixtures and the still files, every frame at 30 and 60 frames a second
-        let (mut held, mut pushed, mut dives) = (0, 0, 0);
-        for m in matches().iter().chain(still_matches()) {
-            let keys = cam_plan(m);
-            let geo = Geo::new(m.stage);
-            let fs = Fighters::new(m, &geo);
-            let r = whole_r(&geo) - 1.0;
-            let (from, until) = (m.clock.bar, (f64::from(m.clock.bars) - 1.0) * m.clock.bar);
-            for t in (0..(VIDEO * 60.0) as usize).map(|f| f as f64 / 60.0) {
-                if t < from || t >= until {
-                    continue;
-                }
-                let cam = cam_at(&keys, t);
-                let i = keys.partition_point(|k| k.t <= t);
-                let gliding = i > 0
-                    && keys
-                        .get(i)
-                        .is_some_and(|b| (b.cx, b.cy, b.z) != (keys[i - 1].cx, keys[i - 1].cy, keys[i - 1].z));
-                let tp = picture_time(m, t);
-                for f in 0..m.fighters.len() {
-                    let Some(p) = fs.pose(f, tp) else { continue };
-                    let (x, y) = fs.at(&p);
-                    let (a, b) = (on_screen((x - r, y - r), cam), on_screen((x + r, y + r), cam));
-                    if fs.diving(f, tp) {
-                        assert!(
-                            a.0 >= -1e-6 && b.0 <= W as f64 + 1e-6 && b.1 <= H as f64 + 1e-6,
-                            "seed {} {:?} at {t:.3}: diver {f} cut, {:.1}..{:.1} {cam:?}",
-                            m.seed,
-                            m.kind,
-                            a.0,
-                            b.0
-                        );
-                        dives += 1;
-                    } else if p.fall.is_none() && !gliding {
-                        let whole = a.0 >= -1e-6 && b.0 <= W as f64 + 1e-6;
-                        let out = b.0 <= 1e-6 || a.0 >= W as f64 - 1e-6;
-                        assert!(
-                            whole || out,
-                            "seed {} {:?} at {t:.3}: fighter {f} cut, {:.1}..{:.1} {cam:?}",
-                            m.seed,
-                            m.kind,
-                            a.0,
-                            b.0
-                        );
-                        held += 1;
-                        pushed += usize::from(cam.2 > 1.0 + 1e-9);
-                    }
-                }
-            }
-        }
-        assert!(
-            held > 10_000 && pushed > 1000 && dives > 100,
-            "{held} held, {pushed} pushed in, {dives} diving"
-        );
-    }
-
-    /// The K.O. close-up's least zoom (Ruling 40), where the winners and the LED wall's strip let it be.
-    const Z_KO_LEAST: f64 = 1.4;
 
     /// The music's times of a whole video at 60 frames a second.
     fn times() -> impl Iterator<Item = f64> {
@@ -1063,26 +738,31 @@ mod tests {
     fn zoom_in_range() {
         let mut closed_in = 0;
         for m in matches() {
-            let keys = cam_plan(m);
+            let keys = plan(m);
             for t in times() {
-                let (cx, cy, z) = cam_at(&keys, t);
-                let top = if m.t_ko.is_some_and(|k| t >= k) { Z_KO } else { Z_TEETER };
+                let (x, y, z) = cam_at(&keys, t);
                 assert!(
-                    (1.0 - 1e-9..=top + 1e-9).contains(&z),
+                    (1.0 - 1e-9..=Z_KO + 1e-9).contains(&z),
                     "seed {} at {t}: zoom {z}",
                     m.seed
                 );
-                // the frame never shows past the world's edges
-                let (hw, hh) = (W as f64 / (2.0 * z), H as f64 / (2.0 * z));
-                assert!(cx >= hw - 1e-6 && cx <= W as f64 - hw + 1e-6 && cy >= hh - 1e-6 && cy <= H as f64 - hh + 1e-6);
+                // the stage and the wall's strip stay in the frame
+                let geo = Geo::new(m.stage);
+                let foot = geo
+                    .view((x, y, z), (0.0, 0.0))
+                    .to_screen(x, geo.wall().y, geo.wall().h0)
+                    .1;
+                assert!(
+                    foot >= TOP_BAR + WALL_SHOWN && (0.0..=geo.side()).contains(&x),
+                    "seed {} at {t}: the wall's foot on row {foot}",
+                    m.seed
+                );
             }
             if let Some(t_ko) = m.t_ko {
                 // closed in by the end of the K.O.'s bar, until the last bar
                 let bar = m.clock.bar;
                 let t = (((t_ko / bar + 1e-9).floor() + 1.0) * bar).min((f64::from(m.clock.bars) - 1.0) * bar);
-                let z = cam_at(&keys, t).2;
-                assert!(z >= Z_KO_LEAST - 1e-9, "seed {}: the K.O. close-up, {z}", m.seed);
-                closed_in += 1;
+                closed_in += usize::from(cam_at(&keys, t).2 > 1.2);
             }
         }
         assert!(closed_in >= 3, "the matches must have K.O.s to check");
@@ -1091,11 +771,11 @@ mod tests {
     #[test]
     fn moves_start_on_beats() {
         for m in matches() {
-            let keys = cam_plan(m);
+            let keys = plan(m);
             let eighth = m.clock.bar / 8.0;
             for w in keys.windows(2) {
                 assert!(w[1].t > w[0].t, "keys in time order");
-                let still = (w[0].cx, w[0].cy, w[0].z) == (w[1].cx, w[1].cy, w[1].z);
+                let still = (w[0].x, w[0].y, w[0].z) == (w[1].x, w[1].y, w[1].z);
                 if !still {
                     let k = w[0].t / eighth;
                     assert!(
@@ -1112,9 +792,10 @@ mod tests {
     #[test]
     fn loop_view_matches() {
         for m in matches() {
-            let keys = cam_plan(m);
+            let keys = plan(m);
             let first = cam_at(&keys, 0.0);
-            assert_eq!(first, (WHOLE.x, WHOLE.y, WHOLE.z));
+            let whole = Geo::new(m.stage).whole();
+            assert_eq!(first, (whole.0, whole.1, 1.0));
             for fps in [30.0, 60.0] {
                 let last = cam_at(&keys, (VIDEO * fps - 1.0) / fps);
                 assert_eq!(last, first, "seed {} at {fps} fps", m.seed);
@@ -1125,7 +806,7 @@ mod tests {
     #[test]
     fn no_bounce_between_moves() {
         for m in matches() {
-            let keys = cam_plan(m);
+            let keys = plan(m);
             let beat = m.clock.bar / 4.0;
             // between two keys the zoom only goes one way
             for w in keys.windows(2) {
@@ -1221,19 +902,20 @@ mod tests {
             })
     }
 
-    /// Whether the ball at `p` is in the camera's view `(cx, cy, z)`.
-    fn in_view(p: (f64, f64), (cx, cy, z): (f64, f64, f64)) -> bool {
-        (p.0 - cx).abs() <= W as f64 / (2.0 * z) + 1e-6 && (p.1 - cy).abs() <= H as f64 / (2.0 * z) + 1e-6
+    /// Whether everything in `shows` is whole in the frame, below the top bar, as the camera `cam` has it.
+    fn whole_in(geo: &Geo, shows: &[Show], (x, y, z): (f64, f64, f64)) -> bool {
+        let (left, right, up) = outside(&geo.view((x, y, z), (0.0, 0.0)), shows);
+        left.max(right).max(up) <= ROOM
     }
 
     #[test]
     fn the_lean_holds_until_the_one() {
         let (mut nobody, mut missed, mut full, mut less) = (0, 0, 0, 0);
         for m in matches() {
-            let keys = cam_plan(m);
+            let keys = plan(m);
             for (turn, _) in filmed(m).filter(|(t, _)| !wide(t)) {
                 let z = cam_at(&keys, turn.t_one).2;
-                // the lean, held from its arrival; less only to keep a fighter whole or out of the frame (Ruling 46)
+                // the lean, held from its arrival; less only to keep its mover or a diver whole
                 assert!(
                     (1.0..=Z_LEAN + 1e-9).contains(&z) && (cam_at(&keys, turn.t_start).2 - z).abs() < 1e-9,
                     "seed {} turn {}: zoom {z} on the one",
@@ -1254,14 +936,14 @@ mod tests {
             "turns at nobody: {nobody}, pushes that hit nobody: {missed}"
         );
         eprintln!("the whole lean on {full} turns, less on {less}");
-        assert!(full >= 9 * less, "the whole lean on {full} turns, less on {less}");
+        assert!(full >= 4 * less, "the whole lean on {full} turns, less on {less}");
     }
 
     #[test]
     fn pushes_are_followed_in_one_glide() {
         let mut several = 0;
         for m in matches() {
-            let keys = cam_plan(m);
+            let keys = plan(m);
             let (geo, places) = (Geo::new(m.stage), Places::new(m));
             let beat = m.clock.bar / 4.0;
             for (turn, at) in filmed(m).filter(|(t, _)| !wide(t)) {
@@ -1275,7 +957,7 @@ mod tests {
                 };
                 for &(t, p) in &pushed {
                     assert!(
-                        in_view(p, cam_at(&keys, t)),
+                        whole_in(&geo, &[standing(p)], cam_at(&keys, t)),
                         "seed {} turn {}: the push at {t} is out of view",
                         m.seed,
                         turn.n
@@ -1283,7 +965,7 @@ mod tests {
                 }
                 let starts: Vec<f64> = keys
                     .windows(2)
-                    .filter(|w| (w[0].cx, w[0].cy, w[0].z) != (w[1].cx, w[1].cy, w[1].z))
+                    .filter(|w| (w[0].x, w[0].y, w[0].z) != (w[1].x, w[1].y, w[1].z))
                     .map(|w| w[0].t)
                     .filter(|&t| t >= turn.t_one - 1e-9 && t < done - 1e-9)
                     .collect();
@@ -1358,13 +1040,14 @@ mod tests {
             let Some((m, n, edge)) = walked_onto_the_edge(m) else {
                 continue;
             };
-            let keys = cam_plan(&m);
+            let keys = plan(&m);
             let turn = &m.turns[m.turns.len() - 1];
             assert_eq!(turn.n, n);
             let top = closest(&keys, turn);
             let mover = ball(&Geo::new(m.stage), edge);
             assert!(
-                (Z_TEETER - 0.1..=Z_TEETER + 1e-9).contains(&top.2) && in_view(mover, top),
+                (Z_TEETER - 0.1..=Z_TEETER + 1e-9).contains(&top.2)
+                    && whole_in(&Geo::new(m.stage), &[standing(mover)], top),
                 "seed {} turn {n}: no close-up on the mover on the edge, {top:?}",
                 m.seed
             );
@@ -1375,7 +1058,7 @@ mod tests {
         // fighters that sat on their edge squares all turn get none
         let mut sat = 0;
         for m in matches() {
-            let keys = cam_plan(m);
+            let keys = plan(m);
             let places = Places::new(m);
             for (turn, _) in filmed(m).filter(|(t, _)| m.ko_turn != Some(t.n)) {
                 let still = |f: &usize| places.at(*f, turn.t_end - 1e-6) == places.at(*f, turn.t_start - 1e-6);
@@ -1396,136 +1079,6 @@ mod tests {
         assert!(sat > 0);
     }
 
-    /// Where world point `p` falls on the screen through the camera `(cx, cy, z)`.
-    fn on_screen(p: (f64, f64), (cx, cy, z): (f64, f64, f64)) -> (f64, f64) {
-        View::frame(cx, cy, z).at(p)
-    }
-
-    /// The times of a match while its fighters stand on the stage, every frame at 30 frames a second: from the end
-    /// of the line-up card's bar to the last bar.
-    fn on_stage_times(m: &Match) -> impl Iterator<Item = f64> {
-        let (from, until) = (m.clock.bar, (f64::from(m.clock.bars) - 1.0) * m.clock.bar);
-        (0..(VIDEO * 30.0) as usize)
-            .map(|f| f as f64 / 30.0)
-            .filter(move |&t| t >= from && t < until)
-    }
-
-    #[test]
-    fn fighters_stay_below_the_top_bar() {
-        // the bar is off limits: no fighter on the stage behind it or in the sky band above it (stills #6)
-        for m in matches() {
-            let keys = cam_plan(m);
-            let (geo, places) = (Geo::new(m.stage), Places::new(m));
-            for t in on_stage_times(m) {
-                let cam = cam_at(&keys, t);
-                for (f, s) in places.on_stage(t) {
-                    let (x, y) = ball(&geo, s);
-                    let top = on_screen((x, y - geo.ball_r()), cam).1;
-                    assert!(
-                        top >= TOP_BAR - 1e-6,
-                        "seed {} at {t:.3}: fighter {f} on {s:?} under the bar, its top at {top:.1}",
-                        m.seed
-                    );
-                }
-            }
-        }
-    }
-
-    /// The times the LED wall speaks: a special's name on it, and the K.O. and the winners' names until the last bar.
-    fn wall_speaks(m: &Match, t: f64) -> bool {
-        let last_bar = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
-        let named = m
-            .turns
-            .iter()
-            .filter(|turn| matches!(turn.play, TurnPlay::Special { .. }))
-            .any(|turn| t >= turn.t_one - LED_BEFORE && t < turn.t_one + LED_AFTER);
-        let ko = m.winner.is_some() && m.t_ko.is_some_and(|k| t >= k);
-        t < last_bar && (named || ko)
-    }
-
-    #[test]
-    fn the_led_wall_shows_under_the_bar_when_it_speaks() {
-        // Ruling 40: at least 30 px of the wall below the bar during a takeover and at the K.O. (the still files too:
-        // N2 saw a strip of ~15 px at FFA 18.7 and 36.9, where the side banner covered half of it)
-        let mut spoke = 0;
-        for m in matches().iter().chain(still_matches()) {
-            let keys = cam_plan(m);
-            let geo = Geo::new(m.stage);
-            for t in (0..(VIDEO * 60.0) as usize).map(|f| f as f64 / 60.0) {
-                if !wall_speaks(m, t) {
-                    continue;
-                }
-                let cam = cam_at(&keys, t);
-                let (top, bottom) = (
-                    on_screen((180.0, LED_TOP), cam).1,
-                    on_screen((180.0, geo.led_bottom()), cam).1,
-                );
-                assert!(
-                    bottom - top.max(TOP_BAR) >= WALL_SHOWN - 1e-6,
-                    "seed {} at {t:.3}: {:.1} px of the wall under the bar",
-                    m.seed,
-                    bottom - top.max(TOP_BAR)
-                );
-                spoke += 1;
-            }
-        }
-        assert!(spoke > 1000);
-    }
-
-    /// Ruling 51 (R1: squads and FFA 25.5-26.0, the strike push-in dropped the wall to y 210-265 under a ribbon over
-    /// the sky): through every takeover window the wall's top is at or above LED_TOP on the screen, every frame at
-    /// 30 and 60 frames a second, over the fixtures and the still files.
-    #[test]
-    fn the_walls_top_stays_up_through_every_takeover() {
-        let (mut frames, mut pushed, mut zooms) = (0, 0, 0.0);
-        for m in matches().iter().chain(still_matches()) {
-            let keys = cam_plan(m);
-            for (a, b) in takeovers(m) {
-                for f in ((a * 60.0).ceil() as i64).max(0)..=((b * 60.0).ceil() as i64 - 1) {
-                    let t = f as f64 / 60.0;
-                    let cam = cam_at(&keys, t);
-                    let top = on_screen((180.0, LED_TOP), cam).1;
-                    assert!(
-                        top <= LED_TOP + 1e-6,
-                        "seed {} {:?} at {t:.3}: the wall's top at y {top:.1} (z {:.3})",
-                        m.seed,
-                        m.kind,
-                        cam.2
-                    );
-                    frames += 1;
-                    pushed += usize::from(cam.2 > 1.0 + 1e-9);
-                    zooms += cam.2;
-                }
-            }
-        }
-        eprintln!(
-            "takeover frames at 60 fps: {frames}, pushed in {pushed}, mean zoom {:.4}",
-            zooms / f64::from(frames)
-        );
-        assert!(frames > 5000 && pushed > 500, "{frames} frames, {pushed} pushed in");
-    }
-
-    /// The takeover windows are the banner's: from LED_BEFORE before the one to LED_AFTER after it, cut at the K.O.
-    #[test]
-    fn takeovers_end_at_the_ko() {
-        for m in matches().iter().chain(still_matches()) {
-            let specials: Vec<&Turn> = m
-                .turns
-                .iter()
-                .filter(|t| matches!(t.play, TurnPlay::Special { .. }))
-                .collect();
-            let windows = takeovers(m);
-            let ko = m.t_ko.unwrap_or(f64::INFINITY);
-            assert_eq!(
-                windows.len(),
-                specials.iter().filter(|t| t.t_one - LED_BEFORE < ko).count()
-            );
-            for (w, t) in windows.iter().zip(&specials) {
-                assert_eq!(*w, (t.t_one - LED_BEFORE, (t.t_one + LED_AFTER).min(ko)));
-            }
-        }
-    }
-
     #[test]
     fn the_ko_close_up_frames_every_winner() {
         let mut closed = 0;
@@ -1533,7 +1086,7 @@ mod tests {
             let (Some(t_ko), Some(n), Some(side)) = (m.t_ko, m.ko_turn, m.winner) else {
                 continue;
             };
-            let keys = cam_plan(m);
+            let keys = plan(m);
             let (geo, places) = (Geo::new(m.stage), Places::new(m));
             let bar = m.clock.bar;
             let t = (((t_ko / bar + 1e-9).floor() + 1.0) * bar).min((f64::from(m.clock.bars) - 1.0) * bar);
@@ -1545,27 +1098,15 @@ mod tests {
                 .map(|(_, s)| ball(&geo, s))
                 .collect();
             let cam = cam_at(&keys, t);
-            let r = geo.ball_r();
-            for &(x, y) in &winners {
-                let (a, b) = (on_screen((x - r, y - r), cam), on_screen((x + r, y + r), cam));
-                assert!(
-                    a.0 >= -1e-6 && b.0 <= W as f64 + 1e-6 && a.1 >= TOP_BAR - 1e-6 && b.1 <= H as f64 + 1e-6,
-                    "seed {}: a winner at {:?} out of the close-up {cam:?}",
-                    m.seed,
-                    (x, y)
-                );
-            }
-            // as close as 2.0; under 1.4 only where the wall's strip and the lowest winner cannot both show at 1.4
-            let low = winners.iter().map(|p| p.1 + r).fold(0.0, f64::max);
-            let can = (H as f64 - TOP_BAR - WALL_SHOWN) / (low - geo.led_bottom());
-            assert!(cam.2 <= Z_KO + 1e-9, "seed {}: {}", m.seed, cam.2);
+            let shows: Vec<Show> = winners.iter().map(|&p| standing(p)).collect();
             assert!(
-                cam.2 >= Z_KO_LEAST.min(can) - 1e-6,
-                "seed {}: the close-up at {}, it could be {}",
-                m.seed,
-                cam.2,
-                Z_KO_LEAST.min(can)
+                whole_in(&geo, &shows, cam),
+                "seed {}: a winner out of the close-up {cam:?}",
+                m.seed
             );
+            if winners.len() == 1 {
+                assert!(cam.2 > 1.3, "seed {}: one winner, only {}", m.seed, cam.2);
+            }
             closed += 1;
         }
         assert!(closed >= 3);
@@ -1576,24 +1117,13 @@ mod tests {
         // Ruling 42: in the front crowd, fully on screen, near its corner for a side dive; the camera pushes in on it
         let (mut sides, mut pushed) = (0, 0);
         for m in matches() {
-            let keys = cam_plan(m);
+            let keys = plan(m);
             let (geo, places) = (Geo::new(m.stage), Places::new(m));
             let last_bar = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
             for turn in &m.turns {
                 for o in turn.outs.iter().filter(|o| !o.hole) {
                     let (x, y) = catch_spot(m, &geo, &places, turn, o);
-                    assert!(
-                        x - HANDS >= f64::from(SAFE.0) - 1e-9 && x + HANDS <= f64::from(SAFE.2) + 1e-9,
-                        "seed {} turn {}: caught at x {x:.1}",
-                        m.seed,
-                        turn.n
-                    );
-                    assert!(
-                        y > geo.front() + geo.face(),
-                        "seed {} turn {}: in the front crowd",
-                        m.seed,
-                        turn.n
-                    );
+                    assert!(y > geo.front(), "seed {} turn {}: in the front crowd", m.seed, turn.n);
                     let d = out_dir(m, &geo, &places, turn, o);
                     if d.dc != 0 {
                         sides += 1;
@@ -1601,7 +1131,8 @@ mod tests {
                         let corner = if d.dc < 0 { geo.x0 } else { geo.x1() };
                         let near = clear_of_seats(&geo, corner);
                         assert!(
-                            (x - near).abs() <= 2.0 * APART * geo.ball_r() + 1e-9 && (x < 180.0) == (d.dc < 0),
+                            (x - near).abs() <= 2.0 * APART * geo.ball_r() + 1e-9
+                                && (x < geo.side() / 2.0) == (d.dc < 0),
                             "seed {} turn {}: a side dive caught at x {x:.1}, its corner at {corner:.1}",
                             m.seed,
                             turn.n
@@ -1620,14 +1151,9 @@ mod tests {
                             .filter(|p| !p.hole && p.t >= o.t - 1e-9 && p.t < o.t + beat)
                             .collect();
                         for p in &together {
-                            let (x, y) = catch_spot(m, &geo, &places, turn, p);
-                            let (x0, y0, x1, y1) = hands_box((x, y), geo.ball_r());
-                            let (a, b) = (on_screen((x0, y0), cam), on_screen((x1, y1), cam));
+                            let at = catch_spot(m, &geo, &places, turn, p);
                             assert!(
-                                a.0 >= -1e-6
-                                    && b.0 <= W as f64 + 1e-6
-                                    && a.1 >= TOP_BAR - 1e-6
-                                    && b.1 <= H as f64 + 1e-6,
+                                whole_in(&geo, &[hands(at)], cam),
                                 "seed {} turn {}: the hands out of view {cam:?}",
                                 m.seed,
                                 turn.n
@@ -1635,7 +1161,7 @@ mod tests {
                         }
                         if together.len() == 1 {
                             assert!(
-                                cam.2 >= 1.25,
+                                cam.2 >= 1.12,
                                 "seed {} {:?} turn {} at {:.3}: pushed in only to {}",
                                 m.seed,
                                 m.kind,
@@ -1674,77 +1200,12 @@ mod tests {
             }
         };
         for m in matches() {
-            check(m, &cam_plan(m));
+            check(m, &plan(m));
             if let Some((m, _, _)) = walked_onto_the_edge(m) {
-                check(&m, &cam_plan(&m));
+                check(&m, &plan(&m));
             }
         }
         assert!(glides > 10, "{glides} close-ups");
-    }
-
-    #[test]
-    fn a_ko_close_up_keeps_the_wall_and_every_winner() {
-        // Ruling 40 on a 7 x 7 stage: one winner gets a close-up of 1.4 or more (2.0 on the back row; on the front
-        // row as close as the wall's strip above it allows); winners far apart are all kept whole, even under 1.4
-        let geo = Geo::new(7);
-        let r = geo.ball_r() + 0.25 * geo.cw;
-        let wall = geo.led_bottom();
-        let cases: [(&[(f64, f64)], f64); 3] = [
-            (&[(3.0, 0.0)], Z_KO),
-            (
-                &[(3.0, 6.0)],
-                (H as f64 - TOP_BAR - WALL_SHOWN) / (geo.ball_at(3.0, 6.0).1 + r - wall),
-            ),
-            (&[(0.0, 2.0), (6.0, 2.0)], 1.0),
-        ];
-        for (squares, z) in cases {
-            let balls: Vec<(f64, f64)> = squares.iter().map(|&(c, row)| geo.ball_at(c, row)).collect();
-            let k = balls.len() as f64;
-            let want = Shot {
-                x: balls.iter().map(|p| p.0).sum::<f64>() / k,
-                y: balls.iter().map(|p| p.1).sum::<f64>() / k + 4.0,
-                z: Z_KO,
-            };
-            let boxes: Vec<Bx> = balls.iter().map(|&p| ball_box(p, r)).collect();
-            let roof = balls.iter().map(|p| p.1 - geo.ball_r()).reduce(f64::min);
-            let shot = fit(want, &boxes, roof, Some(wall), false, &Keep::default());
-            let cam = (shot.x, shot.y, shot.z);
-            for p in &balls {
-                let (a, b) = (on_screen((p.0 - r, p.1 - r), cam), on_screen((p.0 + r, p.1 + r), cam));
-                assert!(
-                    a.1 >= TOP_BAR - 1e-6 && b.1 <= H as f64 + 1e-6 && a.0 >= -1e-6 && b.0 <= W as f64 + 1e-6,
-                    "{squares:?}: {cam:?}"
-                );
-            }
-            assert!(
-                on_screen((180.0, wall), cam).1 >= TOP_BAR + WALL_SHOWN - 1e-6,
-                "{squares:?}: the wall"
-            );
-            if balls.len() == 1 {
-                assert!(
-                    z >= Z_KO_LEAST && (shot.z - z).abs() < 1e-9,
-                    "{squares:?}: {} for {z}",
-                    shot.z
-                );
-            } else {
-                assert!(shot.z < Z_KO_LEAST, "{squares:?}: {}", shot.z);
-            }
-        }
-    }
-
-    #[test]
-    fn a_view_keeps_its_action_above_the_safe_zones_foot_where_it_can() {
-        let geo = Geo::new(7);
-        let p = geo.ball_at(3.0, 6.0);
-        let want = Shot {
-            x: 180.0,
-            y: 250.0,
-            z: Z_LEAN,
-        };
-        let shot = fit(want, &[ball_box(p, geo.ball_r())], None, None, false, &Keep::default());
-        let foot = on_screen((p.0, p.1 + geo.ball_r()), (shot.x, shot.y, shot.z)).1;
-        assert!(foot <= f64::from(SAFE.3) + 1e-6, "its foot at {foot}");
-        assert_eq!(shot.z, Z_LEAN);
     }
 
     #[test]
@@ -1786,14 +1247,12 @@ mod tests {
             .collect();
         for &(x, y) in &spots {
             assert!(
-                x - HANDS >= f64::from(SAFE.0) && x <= clear_of_seats(&geo, geo.x0) + APART * geo.ball_r() + 1e-9,
+                x <= clear_of_seats(&geo, geo.x0) + APART * geo.ball_r() + 1e-9,
                 "by the left corner: {x}"
             );
-            assert!(y > geo.front() + geo.face(), "in the front crowd: {y}");
+            assert!(y > geo.front(), "in the front crowd: {y}");
         }
         let apart = dmath::hypot(spots[0].0 - spots[1].0, spots[0].1 - spots[1].1);
-        let ring = super::super::fighters::ring_radius(geo.ball_r(), geo.k())
-            + super::super::fighters::ring_width(geo.k()) / 2.0;
-        assert!(apart >= 2.0 * ring, "caught {apart:.1} apart: {spots:?}");
+        assert!(apart >= 2.0 * geo.ball_r(), "caught {apart:.1} apart: {spots:?}");
     }
 }

@@ -1,0 +1,312 @@
+//! The stage's top as a picture ([`Sheet`]): one texel to a floor unit, painted flat with [`Pen`]s in floor units (the
+//! boards once, then each frame's marks and rings) and laid on the kit's surface with its perspective by
+//! [`Sheet::fill`]. A sheet has three layers: the colour the stage's light falls on ([`Sheet::paint`]), light of its
+//! own ([`Sheet::light`]) and gloss ([`Sheet::gloss`]). Drawn straight on the sheet ([`Sheet::own`]) a shape takes both
+//! a colour and most of that colour as light: what reads as itself whatever light is on it.
+
+use bf_core::dmath;
+
+use super::geo::Geo;
+use super::pen::{Pen, View, hex, mix};
+use crate::bold::px::{self, Surface, rnd};
+use crate::boxlook::{SurfaceOut, SurfacePx};
+use crate::camera::V3;
+use crate::img::{Img, Rgb8};
+
+/// The stage boards' colour: graphite with some plum in it.
+const BOARD: V3 = [72.0, 66.0, 108.0];
+/// The seams between boards, squares and panels.
+const SEAM: V3 = [30.0, 25.0, 42.0];
+/// The hazard stripes along the open edges: amber on graphite.
+const AMBER: V3 = hex(0xb9802a);
+const GRAPHITE: V3 = [32.0, 28.0, 38.0];
+/// How deep one board is, floor units.
+const PLANK: f64 = 25.0;
+/// The rim's light strip and the hazard stripe inside it: how wide each is, floor units.
+pub(super) const RIM: f64 = 5.0;
+const HAZARD: f64 = 9.0;
+/// How much of its colour a shape drawn on the sheet itself gives off as light, and how much stays to be lit.
+const OWN: (f64, f64) = (0.72, 0.4);
+/// The gloss layer's exponents are held in steps of this.
+const EXP_STEP: f64 = 2.0;
+/// A screen pixel's reach down the floor against its reach across, at the 45 degree camera.
+const TALL: f64 = 1.42;
+
+/// The stage's top: see the module.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sheet {
+    alb: Rgb8,
+    light: Rgb8,
+    /// Gloss (0 to 1 as a byte) and its exponent (in steps of 2).
+    gloss: Img<u8>,
+}
+
+impl Sheet {
+    /// The bare boards of the stage `geo`.
+    pub fn boards(geo: &Geo) -> Sheet {
+        let side = geo.side() as usize;
+        let mut sheet = Sheet {
+            alb: Img::new(side, side, 3),
+            light: Img::new(side, side, 3),
+            gloss: Img::filled(side, side, &[46, 11]),
+        };
+        for y in 0..side {
+            for x in 0..side {
+                let col = board(geo, x as f64 + 0.5, y as f64 + 0.5);
+                sheet.alb.px_mut(x, y).copy_from_slice(&col.map(|c| c as u8));
+            }
+        }
+        for i in 0..=geo.n {
+            let p = f64::from(i) * Geo::SQ;
+            let mut pen = sheet.paint();
+            // the squares' lines, a lighter edge on the far side as a joint in the deck catches the light
+            pen.rect(p + 1.5, 0.0, 1.0, geo.side(), mix(BOARD, [255.0; 3], 0.16), 0.5);
+            pen.rect(0.0, p + 1.5, geo.side(), 1.0, mix(BOARD, [255.0; 3], 0.16), 0.5);
+            pen.rect(p - 1.5, 0.0, 3.0, geo.side(), SEAM, 1.0);
+            pen.rect(0.0, p - 1.5, geo.side(), 3.0, SEAM, 1.0);
+        }
+        // the open edges: the hazard stripes, matte
+        let w = geo.side();
+        let mut pen = sheet.paint();
+        for (x, y, dx, dy) in [
+            (RIM, 0.0, HAZARD, w),
+            (w - RIM - HAZARD, 0.0, HAZARD, w),
+            (0.0, w - RIM - HAZARD, w, HAZARD),
+        ] {
+            pen.rect(x, y, dx, dy, GRAPHITE, 1.0);
+            let long = dx.max(dy);
+            let mut s = 0.0;
+            while s < long {
+                // a leaning stripe, cut square along the band
+                let (a, b) = (s, s + 9.0);
+                let pts = if dx > dy {
+                    [(a, y), (b, y), (b + dy, y + dy), (a + dy, y + dy)]
+                } else {
+                    [(x, a), (x, b), (x + dx, b + dx), (x + dx, a + dx)]
+                };
+                pen.poly(&pts, AMBER, 1.0);
+                s += 20.0;
+            }
+        }
+        for (x, y, dx, dy) in [(0.0, 0.0, RIM, w), (w - RIM, 0.0, RIM, w), (0.0, w - RIM, w, RIM)] {
+            sheet.paint().rect(x, y, dx, dy, [20.0, 30.0, 34.0], 1.0);
+            let far = [(x, y), (x + dx, y), (x + dx, y + dy), (x, y + dy)];
+            sheet.gloss(&far, 0.0, 32.0);
+        }
+        sheet
+    }
+
+    /// The page the pens draw on: floor units are the sheet's texels.
+    fn page(&self) -> View {
+        let (w, h) = (self.alb.w as f64, self.alb.h as f64);
+        View {
+            cx: w / 2.0,
+            cy: h / 2.0,
+            z: 1.0,
+            w,
+            h,
+        }
+    }
+
+    /// A pen on the colour the light falls on.
+    pub fn paint(&mut self) -> Pen<'_> {
+        let v = self.page();
+        Pen::new(&mut self.alb, v)
+    }
+
+    /// A pen that adds light of the floor's own.
+    pub fn light(&mut self) -> Pen<'_> {
+        let v = self.page();
+        Pen::light(&mut self.light, v)
+    }
+
+    /// A pen whose shapes show in their own colour under any light: each covers what is there and gives off most of
+    /// its colour as light; what it adds as light is added to the light.
+    pub fn own(&mut self) -> Pen<'_> {
+        let v = self.page();
+        Pen::new(self, v)
+    }
+
+    /// Gives the polygon `pts` (floor points) gloss `spec` (0 to 1) with highlight `exponent`.
+    pub fn gloss(&mut self, pts: &[(f64, f64)], spec: f64, exponent: f64) {
+        struct Set<'a>(&'a mut Img<u8>, [u8; 2]);
+        impl Surface for Set<'_> {
+            fn size(&self) -> (usize, usize) {
+                (self.0.w, self.0.h)
+            }
+            fn mix(&mut self, x: i32, y: i32, _: V3, _: f64) {
+                if x >= 0 && y >= 0 && (x as usize) < self.0.w && (y as usize) < self.0.h {
+                    self.0.px_mut(x as usize, y as usize).copy_from_slice(&self.1);
+                }
+            }
+            fn add(&mut self, _: i32, _: i32, _: V3, _: f64) {}
+            fn dim(&mut self, _: i32, _: i32, _: f64) {}
+            fn grey(&mut self, _: i32, _: i32, _: f64) {}
+        }
+        let as_byte = |v: f64| v.round().clamp(0.0, 255.0) as u8;
+        let set = [as_byte(spec * 255.0), as_byte(exponent / EXP_STEP)];
+        px::poly(&mut Set(&mut self.gloss, set), pts, [0.0; 3], 1.0);
+    }
+
+    /// Lays the sheet on the stage's surface: each screen pixel takes the mean of the texels under it.
+    pub fn fill(&self, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+        let n = px.x.len();
+        let mut wide = 2.0;
+        for j in 0..n {
+            // the pixel's width on the floor: how far its neighbour on the row lies
+            if j + 1 < n && px.sy[j + 1] == px.sy[j] && px.sx[j + 1] == px.sx[j] + 1 {
+                wide = px.x[j + 1] - px.x[j];
+            }
+            let (alb, light, gloss) = self.mean(px.x[j], px.y[j], wide, wide * TALL);
+            out.alb[j] = alb;
+            out.emit[j] = light;
+            out.spec[j] = gloss.0;
+            out.exponent[j] = gloss.1;
+        }
+    }
+
+    /// The mean of the box `dx` by `dy` round `(x, y)`: colour, light, and (gloss, exponent).
+    fn mean(&self, x: f64, y: f64, dx: f64, dy: f64) -> (V3, V3, (f64, f64)) {
+        let span = |c: f64, d: f64, n: usize| {
+            let (a, b) = ((c - d / 2.0).max(0.0), (c + d / 2.0).min(n as f64));
+            let a = a.min(n as f64 - 1e-6);
+            (a, b.max(a + 1e-6))
+        };
+        let (x0, x1) = span(x, dx, self.alb.w);
+        let (y0, y1) = span(y, dy, self.alb.h);
+        let (mut alb, mut light, mut gloss, mut exp, mut area) = ([0.0; 3], [0.0; 3], 0.0, 0.0, 0.0);
+        for ty in y0 as usize..(y1.ceil() as usize) {
+            let wy = (y1.min(ty as f64 + 1.0) - y0.max(ty as f64)).max(0.0);
+            for tx in x0 as usize..(x1.ceil() as usize) {
+                let a = wy * (x1.min(tx as f64 + 1.0) - x0.max(tx as f64)).max(0.0);
+                let i = ty * self.alb.w + tx;
+                for c in 0..3 {
+                    alb[c] += a * f64::from(self.alb.data[i * 3 + c]);
+                    light[c] += a * f64::from(self.light.data[i * 3 + c]);
+                }
+                gloss += a * f64::from(self.gloss.data[i * 2]);
+                exp += a * f64::from(self.gloss.data[i * 2 + 1]);
+                area += a;
+            }
+        }
+        (
+            alb.map(|v| v / area),
+            light.map(|v| v / area),
+            (gloss / area / 255.0, (exp / area * EXP_STEP).max(1.0)),
+        )
+    }
+}
+
+impl Surface for Sheet {
+    fn size(&self) -> (usize, usize) {
+        self.alb.size()
+    }
+    fn mix(&mut self, x: i32, y: i32, col: V3, a: f64) {
+        self.alb.mix(x, y, col.map(|c| c * OWN.1), a);
+        self.light.mix(x, y, col.map(|c| c * OWN.0), a);
+    }
+    fn add(&mut self, x: i32, y: i32, col: V3, a: f64) {
+        self.light.add(x, y, col, a);
+    }
+    fn dim(&mut self, x: i32, y: i32, k: f64) {
+        self.alb.dim(x, y, k);
+        self.light.dim(x, y, k);
+    }
+    fn grey(&mut self, x: i32, y: i32, k: f64) {
+        self.alb.grey(x, y, k);
+        self.light.grey(x, y, k);
+    }
+}
+
+/// The boards' colour at floor point `(x, y)`: planks running across, each its own tone, a grain along them, two
+/// screws at each joint, worn patches, every other square lighter, the edge squares a little warmer.
+fn board(geo: &Geo, x: f64, y: f64) -> V3 {
+    let plank = (y / PLANK).floor();
+    let in_plank = y - plank * PLANK;
+    // each plank is cut to lengths, its joints out of step with its neighbours'
+    let shift = 170.0 * rnd(7, plank as u64);
+    let piece = ((x + shift) / 230.0).floor();
+    let in_piece = x + shift - piece * 230.0;
+    let tone = 0.93 + 0.14 * rnd(plank as u64 * 31 + 5, piece as u64);
+    let grain = 1.0
+        + 0.035 * dmath::sin(x * 0.045 + plank * 2.1 + 1.5 * dmath::sin(in_plank * 0.55 + piece))
+        + 0.02 * dmath::sin(in_plank * 1.9 + plank);
+    let worn = 0.05 * dmath::sin(x * 0.017 + 1.3 * dmath::sin(y * 0.011)) * dmath::sin(y * 0.021 + 0.8);
+    let (c, r) = ((x / Geo::SQ).floor(), (y / Geo::SQ).floor());
+    let lighter = if (c + r) as i64 % 2 == 0 { 1.06 } else { 0.94 };
+    let mut col = BOARD.map(|v| v * tone * (grain + worn) * lighter);
+    if in_plank < 1.0 || in_piece < 1.0 {
+        col = mix(col, SEAM, 0.75);
+    }
+    // the screws by each joint
+    for sy in [5.0, PLANK - 5.0] {
+        let (dx, dy) = (in_piece - 5.0, in_plank - sy);
+        if dx * dx + dy * dy < 2.6 {
+            col = mix(col, [190.0, 184.0, 205.0], 0.5);
+        }
+    }
+    let last = f64::from(geo.n) - 1.0;
+    if c == 0.0 || c == last || r == last {
+        col = std::array::from_fn(|i| col[i] * [1.09, 0.99, 0.90][i]);
+    }
+    col
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The sheet's colour and light at a floor point, over a box `d` wide.
+    fn at(s: &Sheet, x: f64, y: f64, d: f64) -> (V3, V3) {
+        let m = s.mean(x, y, d, d);
+        (m.0, m.1)
+    }
+
+    #[test]
+    fn pens_draw_in_floor_units() {
+        let geo = Geo::new(5);
+        let mut s = Sheet::boards(&geo);
+        let bare = s.clone();
+        s.paint().disc(geo.tc(1.0, 2.0), 20.0, [200.0, 10.0, 10.0], 1.0);
+        s.light().rect(300.0, 300.0, 100.0, 100.0, [0.0, 90.0, 0.0], 1.0);
+        s.own().disc(geo.tc(4.0, 0.0), 10.0, [100.0, 100.0, 200.0], 1.0);
+        assert_eq!(at(&s, 150.0, 250.0, 4.0), ([200.0, 10.0, 10.0], [0.0; 3]));
+        assert_eq!(at(&s, 350.0, 350.0, 4.0).1, [0.0, 90.0, 0.0]);
+        assert_eq!(at(&s, 350.0, 350.0, 4.0).0, at(&bare, 350.0, 350.0, 4.0).0);
+        let own = at(&s, 450.0, 50.0, 4.0);
+        assert_eq!((own.0, own.1), ([40.0, 40.0, 80.0], [72.0, 72.0, 144.0]));
+        assert_eq!(
+            at(&s, 50.0, 450.0, 9.0),
+            at(&bare, 50.0, 450.0, 9.0),
+            "elsewhere: the boards"
+        );
+    }
+
+    #[test]
+    fn a_box_takes_the_mean_of_what_is_under_it() {
+        let geo = Geo::new(5);
+        let mut s = Sheet::boards(&geo);
+        s.paint().rect(200.0, 200.0, 10.0, 10.0, [0.0; 3], 1.0);
+        s.paint().rect(210.0, 200.0, 10.0, 10.0, [200.0; 3], 1.0);
+        let got = at(&s, 211.0, 205.0, 4.0).0;
+        assert!((got[0] - 150.0).abs() < 1e-9, "{got:?}: a quarter dark, the rest light");
+        // off the edges it takes what is there
+        assert!(at(&s, 0.0, 0.0, 8.0).0[0] > 0.0 && at(&s, 499.99, 499.99, 8.0).0[0] > 0.0);
+    }
+
+    #[test]
+    fn neighbouring_squares_differ() {
+        let geo = Geo::new(7);
+        let s = Sheet::boards(&geo);
+        for c in 1..5 {
+            for r in 1..5 {
+                let (a, b) = (
+                    geo.tc(f64::from(c), f64::from(r)),
+                    geo.tc(f64::from(c + 1), f64::from(r)),
+                );
+                let (a, b) = (at(&s, a.0, a.1, 80.0).0, at(&s, b.0, b.1, 80.0).0);
+                assert!((a[1] - b[1]).abs() > 3.0, "({c}, {r}): {a:?} {b:?}");
+            }
+        }
+    }
+}

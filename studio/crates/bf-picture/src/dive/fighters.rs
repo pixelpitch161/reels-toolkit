@@ -16,33 +16,27 @@ use bf_stagedive::stage::{Dir, Sq};
 use bf_stagedive::time::TurnTimes;
 use bf_stagedive::world::{MoveEnd, Moved};
 
-use super::camera::{catch_spot, out_dir, went};
-use super::pen::Pen;
+use super::camera::{CATCH_AT, catch_spot, out_dir, went};
+use super::geo::Geo;
+use super::pen::mix;
 use super::places::Places;
-use super::sprites::BallSprites;
-use super::stage::{Geo, INK, mix};
+use super::sheet::Sheet;
+use crate::boxlook::Ball;
 use crate::camera::V3;
-use crate::config::W;
 
 /// The red of friendly fire (CO2).
 pub const FRIENDLY: V3 = [255.0, 58.0, 48.0];
-const WHITE: V3 = [255.0, 255.0, 255.0];
 
-/// How far a dive off a side swings out past the edge as it falls into the crowd, in the kit's pixels.
-const SWING: f64 = 10.0;
+/// How far a dive off a side swings out past the edge as it falls into the crowd, floor units.
+const SWING: f64 = 23.0;
+/// How high a dive arcs over the straight way down, floor units.
+const DIVE_ARC: f64 = 46.0;
 
 /// How long a fall into the crowd or a hole takes at least, in beats, before it lands.
 const FALL_BEATS: f64 = 0.25;
 
-/// How far a dive goes out over the edge before it falls, in squares (Ruling 46: one off a side goes less far when
-/// the frame's side is near, [`Fighters::reach`]).
+/// How far a dive goes out over the edge before it falls, in squares.
 const REACH: f64 = 0.9;
-
-/// How far a dive off a side goes out over the edge at least, in squares: its middle well past the edge.
-const REACH_LEAST: f64 = 0.6;
-
-/// The room a diving ball's ring keeps from the frame's sides at the whole stage, in world pixels (Ruling 46).
-const SIDE_ROOM: f64 = 2.0;
 
 /// How far through its fall a dive still counts as diving ([`Fighters::diving`]): the swing out is over by then.
 const DIVING_FALL: f64 = 0.4;
@@ -66,8 +60,8 @@ enum How {
     Slide { path: Vec<Sq>, roll: bool },
     /// Through the air from one square to another, `lift` squares high at the top, turning `turns` times.
     Arc { from: Sq, to: Sq, lift: f64, turns: f64 },
-    /// Off the stage from square `from`: out along `dir` until `edge` ([`Fighters::reach`] over the edge, or into
-    /// the hole next to it), then the fall until `t1`, when it lands: over an edge, in the hands at `to` (the world
+    /// Off the stage from square `from`: out along `dir` until `edge` ([`REACH`] over the edge, or into
+    /// the hole next to it), then the fall until `t1`, when it lands: over an edge, in the hands at `to` (the floor
     /// point [`catch_spot`] gives the crowd).
     Off {
         from: Sq,
@@ -85,12 +79,10 @@ pub struct Pose {
     pub c: f64,
     /// The square it is over, in fractions of squares.
     pub r: f64,
-    /// Lifted this many world pixels.
+    /// Lifted this many floor units off the boards (below 0: sinking into a hole).
     pub lift: f64,
     /// Turned this far (radians, clockwise).
     pub angle: f64,
-    /// Its cover (fading into a hole).
-    pub alpha: f64,
     /// Its size against a whole ball.
     pub scale: f64,
     /// Its fall into the crowd, if it is falling over an edge.
@@ -106,7 +98,7 @@ pub struct Fall {
     pub v: f64,
     /// The way it went off, in squares.
     pub dir: (f64, f64),
-    /// The world point where the hands catch it ([`catch_spot`]).
+    /// The floor point where the hands catch it ([`catch_spot`]).
     pub to: (f64, f64),
 }
 
@@ -523,7 +515,6 @@ impl Fighters {
             r,
             lift: 0.0,
             angle: 0.0,
-            alpha: 1.0,
             scale: 1.0,
             fall: None,
             grounded: true,
@@ -574,7 +565,7 @@ impl Fighters {
                     return None;
                 }
                 let a = sq_f(*from);
-                let reach = if *hole { 1.0 } else { self.reach(a, *dir) };
+                let reach = if *hole { 1.0 } else { REACH };
                 if t < *edge {
                     let off = reach * ease_out(seg(t, s.t0, *edge));
                     stand((a.0 + dir.0 * off, a.1 + dir.1 * off))
@@ -583,9 +574,8 @@ impl Fighters {
                     let at = (a.0 + dir.0 * reach, a.1 + dir.1 * reach);
                     if *hole {
                         Pose {
-                            lift: -16.0 * self.geo.k() * v,
-                            alpha: 1.0 - 0.85 * v,
-                            scale: 1.0 - 0.7 * v,
+                            lift: -110.0 * v * v,
+                            scale: 1.0 - 0.45 * v,
                             grounded: false,
                             ..stand(at)
                         }
@@ -607,28 +597,8 @@ impl Fighters {
         Some(pose)
     }
 
-    /// How far (in squares) a dive from the square at `a` along `dir` goes out over the edge before it falls: 0.9,
-    /// or for a dive off a side as far as keeps its ring [`SIDE_ROOM`] inside the frame's side at the whole stage
-    /// with room for a little of its swing (Ruling 46), but never under 0.6, its middle well past the edge.
-    fn reach(&self, a: (f64, f64), dir: (f64, f64)) -> f64 {
-        if dir.0 == 0.0 {
-            return REACH;
-        }
-        let x = self.geo.ball_at(a.0, a.1).0;
-        let room = self.side_room(x, dir.0) - SWING * self.geo.k() / 2.0;
-        (room / (dir.0.abs() * self.geo.cw)).clamp(REACH_LEAST, REACH)
-    }
-
-    /// How far a ball at world `x` can go the way `dx` before its ring comes within [`SIDE_ROOM`] of the frame's side
-    /// at the whole stage.
-    fn side_room(&self, x: f64, dx: f64) -> f64 {
-        let out = ring_radius(self.geo.ball_r(), self.geo.k()) + ring_width(self.geo.k()) / 2.0 + SIDE_ROOM;
-        let room = if dx < 0.0 { x - out } else { W as f64 - out - x };
-        room.max(0.0)
-    }
-
     /// Whether fighter `f` is diving over an edge at `t`: from setting off for the edge until early in its fall, its
-    /// swing out done (Ruling 46: the camera keeps it whole on the screen until then).
+    /// swing out done (the camera keeps it whole on the screen until then).
     pub(super) fn diving(&self, f: usize, t: f64) -> bool {
         let Some(list) = self.segs.get(f) else {
             return false;
@@ -649,28 +619,42 @@ impl Fighters {
         self.shown = (from, until);
     }
 
-    /// The world point of a pose's ball middle. A fall arcs from over the edge into the hands that catch it: it
-    /// drops as a thrown ball does, swinging out the way it went before it comes in to the hands.
+    /// The floor point a pose's ball is over. A fall swings out the way it went before it comes in to the hands.
     pub fn at(&self, p: &Pose) -> (f64, f64) {
-        let (x, mut y) = self.geo.ball_at(p.c, p.r);
-        y -= p.lift;
+        let (x, y) = self.geo.ball_at(p.c, p.r);
         match p.fall {
-            Some(Fall { v, dir, to }) => {
-                // the swing out never takes its ring nearer the frame's side than SIDE_ROOM at the whole stage
-                let swing = (SWING * self.geo.k()).min(self.side_room(x, dir.0));
-                (
-                    x + (to.0 - x) * v * v + dir.0 * swing * dmath::sin(v * dmath::PI),
-                    y + (to.1 - y) * v * v,
-                )
-            }
+            Some(Fall { v, dir, to }) => (
+                x + (to.0 - x) * v * v + dir.0 * SWING * dmath::sin(v * dmath::PI),
+                y + (to.1 - y) * v * v,
+            ),
             None => (x, y),
         }
     }
 
-    /// Fighter `f`'s ball at `t`: its world middle and radius, if it is on (or over) the stage.
+    /// How high a pose's ball's middle is over the boards: standing, its radius; a fall arcs over the edge and down to
+    /// the hands that catch it ([`CATCH_AT`]).
+    fn height(p: &Pose) -> f64 {
+        let up = Geo::BALL_R * p.scale + p.lift;
+        match p.fall {
+            Some(Fall { v, .. }) => {
+                let hands = Geo::FIELD_H + CATCH_AT.1;
+                up + (hands - up) * v * v + DIVE_ARC * dmath::sin(v * dmath::PI)
+            }
+            None => up,
+        }
+    }
+
+    /// The floor point fighter `f`'s ball is over at `t` and its radius, if it is on (or over) the stage.
     pub fn ball(&self, f: usize, t: f64) -> Option<((f64, f64), f64)> {
         let p = self.pose(f, t)?;
-        Some((self.at(&p), self.geo.ball_r() * p.scale))
+        Some((self.at(&p), Geo::BALL_R * p.scale))
+    }
+
+    /// Fighter `f`'s ball at `t`: its middle (floor point and height) and its radius, if it is on (or over) the stage.
+    pub fn ball3(&self, f: usize, t: f64) -> Option<((f64, f64, f64), f64)> {
+        let p = self.pose(f, t)?;
+        let (x, y) = self.at(&p);
+        Some(((x, y, Fighters::height(&p)), Geo::BALL_R * p.scale))
     }
 
     /// How a fighter's ball is pressed at `t`: white flash, squash (below 1 flat, above 1 tall), red ring
@@ -700,157 +684,122 @@ impl Fighters {
         (white, sq, red)
     }
 
-    /// Draws every fighter on the stage at `t` in its `colors` colour (or `sprites`) inside its `rings` colour
-    /// (both by fighter), and the things standing on the floor at the world heights `extra` (walls, drawn by
-    /// `draw_extra` with their index), the back first.
-    #[allow(clippy::too_many_arguments)]
-    pub fn draw(
-        &self,
-        pen: &mut Pen,
-        t: f64,
-        colors: &[V3],
-        rings: &[V3],
-        sprites: &[BallSprites],
-        extra: &[f64],
-        draw_extra: &dyn Fn(&mut Pen, usize),
-    ) {
-        let geo = &self.geo;
-        let (r0, k) = (geo.ball_r(), geo.k());
-        let mut list: Vec<(f64, Option<usize>, usize)> = Vec::new();
-        let shown = t >= self.shown.0 && t < self.shown.1;
-        for f in (0..self.segs.len()).filter(|_| shown) {
-            if let Some(p) = self.pose(f, t) {
-                let (_, y) = self.at(&p);
-                let y = if p.fall.is_some() { geo.front() + 1.0 } else { y };
-                list.push((y, Some(f), 0));
-            }
-        }
-        for (i, &y) in extra.iter().enumerate() {
-            list.push((y, None, i));
-        }
-        list.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        for (_, f, i) in list {
-            let Some(f) = f else {
-                draw_extra(pen, i);
-                continue;
-            };
+    /// Whether the fighters stand on the stage at `t` ([`Fighters::show_between`]).
+    fn on_stage(&self, t: f64) -> bool {
+        t >= self.shown.0 && t < self.shown.1
+    }
+
+    /// How far fighter `f` has wound up its strike at `t` (0 to 1), and the flash as it strikes (1 to 0): `None` when it
+    /// is not its turn.
+    fn windup(&self, f: usize, t: f64) -> Option<(f64, f64)> {
+        let w = self
+            .windups
+            .iter()
+            .find(|w| w.who == f && t >= w.t0 && t < w.t1 + 0.25)?;
+        Some((seg(t, w.t0, w.t1), flash(t, w.t1, 0.25)))
+    }
+
+    /// Every fighter on the stage at `t` as the look kit draws it: who, and its ball. The mover glows as it winds up; a
+    /// fighter just pushed flashes and squashes.
+    pub fn balls(&self, t: f64) -> Vec<(usize, Ball)> {
+        let mut out = Vec::new();
+        for f in (0..self.segs.len()).filter(|_| self.on_stage(t)) {
             let Some(p) = self.pose(f, t) else { continue };
             let (x, y) = self.at(&p);
-            let r = r0 * p.scale;
-            if p.grounded {
-                let (sx, sy) = geo.tc(p.c, p.r);
-                let up = 1.0 + p.lift.max(0.0) / 60.0;
-                pen.ellipse((sx, sy + 4.0 * k), r * 0.95 / up, r * 0.36 / up, [0.0; 3], 0.3);
-            }
-            let (white, sq, red) = self.fx(f, t);
+            let mut ball = Ball::new(f, (x, y, Fighters::height(&p)));
+            let (white, squash, _) = self.fx(f, t);
+            ball.scale = p.scale;
             // a dive tips the way it goes
             let lean = p.fall.map_or(0.0, |f| f.dir.0 * 0.4 * f.v);
-            let col = colors.get(f).copied().unwrap_or([200.0; 3]);
-            let ring = mix(rings.get(f).copied().unwrap_or([200.0; 3]), FRIENDLY, red);
-            let look = BallLook {
-                col,
-                ring,
-                angle: p.angle + lean,
-                squash: sq,
-                alpha: p.alpha,
-                white,
-            };
-            ball(pen, sprites.get(f), (x, y), r, k, &look);
-            if let Some(w) = self.windups.iter().find(|w| w.who == f && t >= w.t0 && t < w.t1 + 0.25) {
-                windup(pen, (x, y), r, k, rings.get(f).copied().unwrap_or([200.0; 3]), t, w);
+            ball.roll = ((p.angle + lean).rem_euclid(dmath::TAU) * 180.0 / dmath::PI / ROLL_STEP).round() * ROLL_STEP;
+            if squash != 1.0 {
+                ball.squash = Some((1.0 + (1.0 - squash) * 0.6, squash));
             }
+            let wound = self
+                .windup(f, t)
+                .map_or(0.0, |(u, flash)| (0.25 + 0.6 * u * u).max(flash));
+            ball.glow = wound.max(0.9 * white);
+            if white > 0.0 {
+                ball.tint = Some([1.0 + 0.35 * white; 3]);
+            }
+            ball.contact = p.fall.is_none();
+            out.push((f, ball));
+        }
+        out
+    }
+
+    /// The rings under the fighters on the stage's `sheet` at `t`, each glowing in its side's colour (`rings`, by
+    /// fighter) over a dark mark; the mover's is brighter, edged in white and fills round as it winds up; a teammate
+    /// pushed by its own side blinks its ring red (CO2).
+    pub fn draw_rings(&self, sheet: &mut Sheet, t: f64, rings: &[V3]) {
+        for f in (0..self.segs.len()).filter(|_| self.on_stage(t)) {
+            let Some(p) = self.pose(f, t).filter(|p| p.fall.is_none() && p.lift >= 0.0) else {
+                continue;
+            };
+            let at = self.at(&p);
+            let own = rings.get(f).copied().unwrap_or([200.0; 3]);
+            let col = mix(own, FRIENDLY, self.fx(f, t).2);
+            // a fighter in the air leaves its ring on the floor, fainter
+            let on = 1.0 - 0.5 * seg(p.lift, 0.0, Geo::SQ);
+            ring(sheet, at, col, on, self.windup(f, t));
         }
     }
-}
 
-/// The radius of the ring round a ball of radius `r`, `k` the stage's size against the kit's: close round the ball,
-/// so two fighters on neighbouring squares (one behind the other too) keep their rings apart.
-pub(super) const fn ring_radius(r: f64, k: f64) -> f64 {
-    r + 1.7 * k
-}
-
-/// How wide a fighter's ring is.
-pub(super) const fn ring_width(k: f64) -> f64 {
-    2.0 * k
-}
-
-/// How a ball is drawn.
-pub(super) struct BallLook {
-    /// Its colour, when it has no sprite.
-    pub col: V3,
-    /// Its ring's colour.
-    pub ring: V3,
-    /// How far it is turned (radians, clockwise).
-    pub angle: f64,
-    /// Squashed flat below 1, stretched tall above.
-    pub squash: f64,
-    /// Its cover.
-    pub alpha: f64,
-    /// How white it flashes, 0 to 1.
-    pub white: f64,
-}
-
-/// A fighter's ball of radius `r` round `c` (its sprite, or a plain ball in its colour), its bottom kept where it
-/// stands as it squashes, inside its ring; `k` the stage's size against the kit's.
-pub(super) fn ball(pen: &mut Pen, sprites: Option<&BallSprites>, c: (f64, f64), r: f64, k: f64, look: &BallLook) {
-    let (sy, sx) = (look.squash, 1.0 + (1.0 - look.squash) * 0.6);
-    let c = (c.0, c.1 + r * (1.0 - sy));
-    let a = look.alpha;
-    let z = pen.view().z;
-    match sprites.and_then(|s| s.nearest(r * z)) {
-        Some(img) => pen.sprite(c, r, img, look.angle, sx, sy, a),
-        None => {
-            pen.ellipse(c, (r + 1.5 * k) * sx, (r + 1.5 * k) * sy, INK, a);
-            pen.ellipse(c, r * sx, r * sy, look.col, a);
-            let (sa, ca) = (dmath::sin(look.angle), dmath::cos(look.angle));
-            let (dx, dy) = (-0.38 * r, -0.42 * r);
-            pen.disc(
-                (c.0 + dx * ca - dy * sa, c.1 + dx * sa + dy * ca),
-                r * 0.2,
-                WHITE,
-                0.6 * a,
-            );
-        }
+    /// The mover at `t`, if one is winding up or striking: the floor point it is over, and how bright its follow spot is
+    /// (0 to 1).
+    pub fn mover(&self, t: f64) -> Option<((f64, f64), f64)> {
+        let f = (0..self.segs.len()).find(|&f| self.windup(f, t).is_some())?;
+        let (u, flash) = self.windup(f, t)?;
+        Some((self.ball(f, t)?.0, (u * (2.0 - u)).max(flash)))
     }
-    // the hit flash (stills #12): a light wash and a white halo outside the ring, so the instrument and the ring's
-    // colour stay readable
-    if look.white > 0.0 {
-        pen.ellipse(c, r * sx, r * sy, WHITE, 0.3 * look.white * a);
-        let halo = ring_radius(r, k) + ring_width(k) / 2.0 + 1.5 * k;
-        pen.ring(
-            c,
-            halo + 3.0 * k * (1.0 - look.white),
-            2.0 * k,
-            WHITE,
-            0.9 * look.white * a,
-        );
-    }
-    pen.ring(c, ring_radius(r, k), ring_width(k), look.ring, a);
 }
 
-/// The wind-up (IA4): the mover's ring fills round from the top, then flashes as it strikes.
-fn windup(pen: &mut Pen, c: (f64, f64), r: f64, k: f64, ring: V3, t: f64, w: &Windup) {
-    let top = -dmath::PI / 2.0;
-    if t < w.t1 {
-        let u = seg(t, w.t0, w.t1);
-        pen.arc(
-            c,
-            ring_radius(r, k),
-            3.6 * k,
+/// The steps a ball's turn is drawn in, degrees: each is a picture the kit keeps.
+const ROLL_STEP: f64 = 6.0;
+/// A fighter's ring on the floor, in ball radii: from where to where it glows.
+const RING: (f64, f64) = (1.24, 1.40);
+
+/// The middle of a ring's glowing band, in ball radii.
+#[cfg(test)]
+pub(super) fn ring_mid() -> f64 {
+    (RING.0 + RING.1) / 2.0
+}
+
+/// One fighter's ring round floor point `at` in colour `col`, `on` strong; `windup` its wind-up and its strike's flash.
+fn ring(sheet: &mut Sheet, at: (f64, f64), col: V3, on: f64, windup: Option<(f64, f64)>) {
+    let r = Geo::BALL_R;
+    let (mid, wide) = (r * (RING.0 + RING.1) / 2.0, r * (RING.1 - RING.0));
+    // on coloured boards its own colour reads only deeper than it is
+    let low = 0.5 * col[0].min(col[1]).min(col[2]);
+    let top = col[0].max(col[1]).max(col[2]).max(1.0);
+    let col = col.map(|c| (c - low) * top / (top - low));
+    let dark = [16.0, 11.0, 24.0];
+    // the dark mark under the ball and the band's dark outline: the ring reads on any light
+    let mut paint = sheet.paint();
+    paint.disc(at, r * 1.02, dark, 0.45 * on);
+    paint.ring(at, mid, wide + 7.0, dark, 0.85 * on);
+    paint.ring(at, mid, wide, col.map(|c| c * 0.06), on);
+    let k = if windup.is_some() { 0.6 } else { 0.9 };
+    let mut light = sheet.light();
+    light.ring(at, mid, wide, col, k * on);
+    // the light it throws on the boards round it
+    light.ring(at, mid, wide + 22.0, col, 0.07 * on);
+    if let Some((u, flash)) = windup {
+        let white = [255.0; 3];
+        light.ring(at, r * RING.1 + 5.0, 3.6, white, 0.8 * on);
+        let top = -dmath::PI / 2.0;
+        light.arc(
+            at,
+            mid,
+            wide,
             top,
             top + dmath::TAU * u,
-            mix(ring, WHITE, 0.35),
-            0.95,
+            mix(col, white, 0.2),
+            0.45 * on,
         );
-    } else {
-        let f = flash(t, w.t1, 0.25);
-        pen.ring(
-            c,
-            ring_radius(r, k) + 6.0 * k * (1.0 - f),
-            3.0 * k,
-            mix(ring, WHITE, 0.6),
-            f,
-        );
+        if flash > 0.0 {
+            light.ring(at, mid + 26.0 * (1.0 - flash), 9.0, mix(col, white, 0.5), flash * on);
+        }
     }
 }
 
@@ -1070,149 +1019,5 @@ pub(super) mod tests {
         assert!(fs.fx(1, t1 + 0.05).2 > 0.5, "the teammate's ring is red");
         assert_eq!(fs.fx(1, t1 + 0.7).2, 0.0, "for 0.6 s");
         assert_eq!(fs.fx(2, t2 + 0.05).2, 0.0, "an enemy's is not");
-    }
-
-    /// Stills #11: a fighter is the kit's size against its square (the ball about 0.73 of a square), and the rings
-    /// of two fighters on neighbouring squares (side by side, or one behind the other) never touch.
-    #[test]
-    fn neighbours_rings_never_touch() {
-        for n in 3..=8u8 {
-            let geo = Geo::new(n);
-            let r = geo.ball_r();
-            assert!(
-                (2.0 * r / geo.cw - 16.0 / 22.0).abs() < 0.01,
-                "{n}: ball {r} for a square {}",
-                geo.cw
-            );
-            let outer = ring_radius(r, geo.k()) + ring_width(geo.k()) / 2.0;
-            assert!(
-                2.0 * outer < geo.ch - 0.5,
-                "{n}: rings {outer} for a square {} deep",
-                geo.ch
-            );
-            assert!(
-                2.0 * outer < geo.cw - 0.5,
-                "{n}: rings {outer} for a square {} wide",
-                geo.cw
-            );
-        }
-    }
-
-    /// Stills #12: on every hit's landing (and the 0.15 s after it), the frame still shows who was hit: its ring's
-    /// colour all round it and its own colour in its middle, never a blank white disc, whatever the power draws.
-    #[test]
-    fn a_hit_fighter_stays_who_it_is() {
-        use super::super::pen::View;
-        use super::super::{DiveArt, DivePicture, cam_at, picture_time};
-        use crate::camera::V3;
-        use std::sync::Arc;
-        // the squared distance between a pixel and a colour
-        let dist2 = |a: &[u8], b: V3| {
-            (0..3)
-                .map(|k| {
-                    let d = f64::from(a[k]) - b[k];
-                    d * d
-                })
-                .sum::<f64>()
-        };
-        let near = |a: &[u8], b: V3, d: f64| dist2(a, b) < d * d;
-        let mut seen = 0;
-        for (i, m) in matches().iter().enumerate() {
-            let n = m.fighters.len();
-            let own = [
-                [200, 40, 40],
-                [40, 150, 60],
-                [40, 80, 200],
-                [210, 110, 20],
-                [120, 40, 190],
-                [20, 140, 140],
-            ];
-            let colors: Vec<[u8; 3]> = (0..n).map(|f| own[f % own.len()]).collect();
-            let rings = vec![
-                [250, 60, 170],
-                [60, 230, 90],
-                [240, 160, 40],
-                [150, 90, 250],
-                [40, 210, 240],
-                [230, 230, 60],
-            ];
-            let art = DiveArt {
-                names: m.fighters.iter().map(|f| f.name.clone()).collect(),
-                colors: colors.clone(),
-                rings: rings.clone(),
-                fps: 30,
-                ..DiveArt::default()
-            };
-            let pic = DivePicture::new(Arc::new(m.clone()), art);
-            let fs = &pic.fighters;
-            for h in &fs.hits {
-                // the frames whose picture time falls on the hit's landing
-                let f0 = (h.t * 30.0).floor() as usize;
-                for f in f0..f0 + 6 {
-                    let t = f as f64 / 30.0;
-                    let tp = picture_time(m, t);
-                    if tp < h.t || tp >= h.t + 0.15 || t >= fs.shown.1 {
-                        continue;
-                    }
-                    let Some(p) = fs.pose(h.who, tp).filter(|p| p.fall.is_none() && p.alpha > 0.99) else {
-                        continue;
-                    };
-                    let (cx, cy, z) = cam_at(&pic.cam, t);
-                    let v = View::frame(cx, cy, z);
-                    let img = pic.frame(f);
-                    let r = pic.geo.ball_r() * z;
-                    // squashed, the ball keeps its bottom where it stands
-                    let (x, y) = v.at(fs.at(&p));
-                    let y = y + r * (1.0 - fs.fx(h.who, tp).1);
-                    // on the screen, and not under the top bar (the camera's framing, stills #6)
-                    if x < r + 4.0 || x > 356.0 - r || y < r + 160.0 || y > 636.0 - r {
-                        continue;
-                    }
-                    let ring = rings[m.fighters[h.who].side as usize].map(f64::from);
-                    let ok = |dx: f64, dy: f64, want: V3, d: f64| {
-                        let (px, py) = ((x + dx).round(), (y + dy).round());
-                        (0.0..360.0).contains(&px)
-                            && (0.0..640.0).contains(&py)
-                            && near(img.px(px as usize, py as usize), want, d)
-                    };
-                    let rr = ring_radius(r / z, pic.geo.k()) * z;
-                    let around = (0..24)
-                        .filter(|&j| {
-                            let an = f64::from(j) * dmath::TAU / 24.0;
-                            [-1.0, 0.0, 1.0].iter().any(|&d| {
-                                let (dx, dy) = (dmath::cos(an) * (rr + d), dmath::sin(an) * (rr + d));
-                                // a teammate's ring blinks red (CO2)
-                                ok(dx, dy, ring, 110.0) || (h.friendly && ok(dx, dy, FRIENDLY, 110.0))
-                            })
-                        })
-                        .count();
-                    // the middle: its own colour (lit by the spot, washed a little by the flash), not a white disc
-                    let pts: Vec<(f64, f64)> = (-4..=4)
-                        .flat_map(|a| (-4..=4).map(move |b| (f64::from(a) / 6.0, f64::from(b) / 6.0)))
-                        .filter(|(a, b)| a * a + b * b <= 0.5)
-                        .collect();
-                    let white = [255.0; 3];
-                    let mid = |a: f64, b: f64| {
-                        let (px, py) = ((x + a * r).round(), (y + b * r).round());
-                        if !(0.0..360.0).contains(&px) || !(0.0..640.0).contains(&py) {
-                            return false;
-                        }
-                        let p = img.px(px as usize, py as usize);
-                        // never washed (nearly) white
-                        dist2(p, white) > 70.0 * 70.0
-                    };
-                    let middle = pts.iter().filter(|&&(a, b)| mid(a, b)).count() * 5 / pts.len();
-                    assert!(
-                        around >= 4 && middle >= 1,
-                        "match {i} frame {f}: fighter {} hit at {:.3}: ring shows at {around} of 24, the middle not \
-                         white in {middle} fifths",
-                        h.who,
-                        h.t
-                    );
-                    seen += 1;
-                }
-            }
-        }
-        assert!(seen > 100, "{seen} hit frames looked at");
     }
 }

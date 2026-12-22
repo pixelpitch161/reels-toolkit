@@ -4,8 +4,8 @@
 
 use bf_core::dmath;
 
+use super::pen::INK;
 use super::pen::Pen;
-use super::stage::INK;
 use crate::bold::px;
 use crate::camera::V3;
 

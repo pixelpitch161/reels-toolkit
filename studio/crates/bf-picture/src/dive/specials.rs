@@ -13,9 +13,10 @@ use bf_stagedive::kit::{Form, Own};
 use bf_stagedive::stage::Sq;
 
 use super::fx::{Fx, WHITE, along, angle, bump, ei, eo, lerp, polar, seg};
+use super::geo::Geo;
+use super::pen::{INK, mix};
 use super::powers::{Fired, Play, Scene, Strike, centre_of, fan_main, links, main_dir};
 use super::shapes::{draw_strike, ellipse_ring};
-use super::stage::{Geo, INK, LED_TOP, mix};
 use crate::bold::px;
 use crate::camera::V3;
 
@@ -248,7 +249,7 @@ fn line(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
     let (p0, p1) = if row {
         ((g.x0 - 30.0, me.1), (g.x1() + 30.0, me.1))
     } else {
-        ((me.0, g.led_bottom()), (me.0, g.front() + 30.0))
+        ((me.0, g.y0), (me.0, g.front() + 30.0))
     };
     fx.line(p0, p1, w, col, a * 0.9);
     fx.thin(p0, p1, w * 0.35, WHITE, a);
@@ -410,7 +411,7 @@ fn drops(fx: &mut Fx, scene: &Scene, p: &Play, col: V3, leap: bool, t: f64) {
         }
         if !leap && (-0.6..0.0).contains(&age) {
             let u = seg(age, -0.6, 0.0);
-            let y = lerp(LED_TOP - 16.0, sy - 6.0 * k, u * u);
+            let y = lerp(scene.geo.y0 - 40.0, sy - 6.0 * k, u * u);
             let rr = (24.0 + 6.0 * u) * k;
             // see-through as it comes down onto the fighters, so who it lands on still shows (stills #12)
             let sa = 1.0 - 0.8 * seg(u, 0.6, 1.0);
@@ -624,7 +625,7 @@ fn fog(fx: &mut Fx, scene: &Scene, s: &Strike, age: f64, t: f64) {
     }
 }
 
-/// Wall: pillars of light rise on the wall's squares as it goes up.
+/// Wall: light spreads over the wall's squares as it goes up.
 fn pillars(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
     if !(-0.2..0.6).contains(&age) {
         return;
@@ -634,9 +635,9 @@ fn pillars(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
     let k = fx.k;
     for q in &s.walls {
         let (x, y) = scene.geo.tc(f64::from(q.c), f64::from(q.r));
-        let top = y - 90.0 * up * k;
-        let half = scene.geo.cw * 0.35;
-        fx.pen.beam((x, top, half * 0.6), (x, y, half), col, 0.5 * a, 0.2 * a);
+        let half = scene.geo.cw * 0.42 * up;
+        fx.pen
+            .rrect(x - half, y - half, 2.0 * half, 2.0 * half, 8.0, col, 0.5 * a);
         fx.shock(
             (x, y + 2.0 * k),
             30.0,
@@ -807,11 +808,11 @@ fn mirror(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64) {
 mod tests {
     use super::*;
     use crate::dive::fighters::Fighters;
-    use crate::dive::pen::{Pen, View};
+    use crate::dive::geo::Geo;
+    use crate::dive::pen::Pen;
     use crate::dive::powers::look_of;
     use crate::dive::powers::{Play, Powers};
-    use crate::dive::stage::Geo;
-    use crate::dive::tests::{cracking, every_kit, matches};
+    use crate::dive::tests::{cracking, every_kit, flat_ball, flat_floor, flat_page, matches};
     use crate::img::{Img, Rgb8};
     use bf_stagedive::lineup::{Formation, Kind};
     use bf_stagedive::play::{Setup, run};
@@ -823,7 +824,7 @@ mod tests {
     fn lit(pw: &Powers, fs: &Fighters, m: &Match, t: f64) -> usize {
         let mut img: Rgb8 = Img::new(360, 640, 3);
         let cols: Vec<V3> = (0..m.fighters.len()).map(|_| [200.0; 3]).collect();
-        let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+        let mut pen = Pen::new(&mut img, flat_page());
         pw.draw(&mut pen, t, fs, &cols, &cols);
         img.data.chunks(3).filter(|p| p.iter().any(|&v| v > 0)).count()
     }
@@ -913,7 +914,7 @@ mod tests {
         let land = p.strikes.first().map_or(p.t_one, |s| s.t);
         let mut img: Rgb8 = Img::new(360, 640, 3);
         let cols: Vec<V3> = (0..m.fighters.len()).map(|_| [200.0; 3]).collect();
-        let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+        let mut pen = Pen::new(&mut img, flat_page());
         pw.draw(&mut pen, land - 0.25, &fs, &cols, &cols);
         let speaker = img.data.chunks(3).filter(|px| px == &[42, 42, 51]).count();
         assert!(speaker > 50, "the falling speaker shows ({speaker} px)");
@@ -939,7 +940,7 @@ mod tests {
         let geo = Geo::new(m.stage);
         let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
         let mut img: Rgb8 = Img::new(360, 640, 3);
-        let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+        let mut pen = Pen::new(&mut img, flat_page());
         pw.draw(&mut pen, t, &fs, cols, rings);
         img
     }
@@ -1019,7 +1020,7 @@ mod tests {
                 assert!(all > 40, "{sp:?} at {:.2}: {all} px in the mover's ring colour", s.t);
                 // (EVERY ENEMY's ring is far bigger and passes the mover's ball sooner)
                 let early = start.map(|t| t + if sp.form == Form::EveryEnemy { 0.015 } else { 0.06 });
-                let me = early.and_then(|t| fs.ball(p.who, t).filter(|_| !fs.diving(p.who, t)));
+                let me = early.and_then(|t| fs.ball(p.who, t).filter(|_| !fs.diving(p.who, t)).map(flat_ball));
                 let early = early.unwrap_or(late);
                 let (_, on) = in_ring_colour(m, p.who, early, me);
                 assert!(
@@ -1071,10 +1072,11 @@ mod tests {
                     // on a mid grey, so the speaker's dark body shows as well as the white bursts
                     let mut img: Rgb8 = Img::new(360, 640, 3);
                     img.data.fill(128);
-                    let (pw, mut pen) = (Powers::new(m, &geo), Pen::new(&mut img, View::frame(180.0, 320.0, 1.0)));
+                    let (pw, mut pen) = (Powers::new(m, &geo), Pen::new(&mut img, flat_page()));
                     pw.draw(&mut pen, t, &fs, &cols, &cols);
                     for h in &s.hits {
-                        let Some(((x, y), r)) = fs.ball(h.who, t).filter(|_| !fs.diving(h.who, t)) else {
+                        let Some(((x, y), r)) = fs.ball(h.who, t).filter(|_| !fs.diving(h.who, t)).map(flat_ball)
+                        else {
                             continue;
                         };
                         let inner = 0.85 * r;
@@ -1128,8 +1130,10 @@ mod tests {
                 let img = drawn(m, t, &cols, &rings);
                 let mut got = (0, 0);
                 for &f in &s.guarded {
-                    let Some(((x, y), _)) = fs.ball(f, t) else { continue };
-                    for py in (y - 40.0).max(0.0) as usize..(y + 40.0).min(639.0) as usize {
+                    let Some(((x, y), _)) = fs.ball(f, t).map(flat_ball) else {
+                        continue;
+                    };
+                    for py in (y - 36.0).max(0.0) as usize..(y + 36.0).min(639.0) as usize {
                         for px in (x - 40.0).max(0.0) as usize..(x + 40.0).min(359.0) as usize {
                             let q = img.px(px, py);
                             got.0 += usize::from(near(q, ring));
@@ -1180,7 +1184,8 @@ mod tests {
                         .flat_map(|y| (0..360usize).map(move |x| (x, y)))
                         .filter(|&(x, y)| ring(img.px(x, y)))
                         .filter(|&(x, y)| {
-                            let (dx, dy) = ((x as f64 + 0.5 - sx) / rx, (y as f64 + 0.5 - sy) / ry);
+                            let (px, py) = flat_floor(x, y);
+                            let (dx, dy) = ((px - sx) / rx, (py - sy) / ry);
                             dx * dx + dy * dy > 1.0
                         })
                         .count();
@@ -1224,7 +1229,7 @@ mod tests {
                         rings: &rings,
                     };
                     let mut img: Rgb8 = Img::new(360, 640, 3);
-                    let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
+                    let mut pen = Pen::new(&mut img, flat_page());
                     let mut fx = Fx {
                         pen: &mut pen,
                         k,
@@ -1234,7 +1239,7 @@ mod tests {
                     (0..640usize)
                         .flat_map(|y| (0..360usize).map(move |x| (x, y)))
                         .filter(|&(x, y)| {
-                            let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+                            let (px, py) = flat_floor(x, y);
                             let (dx, dy) = ((px - me.0) / geo.cw, (py - me.1) / (geo.cw * flat));
                             let d = dmath::hypot(dx, dy);
                             (0.6..1.3).contains(&d) && dmath::hypot(px - q.0, py - q.1) > 30.0 * k
