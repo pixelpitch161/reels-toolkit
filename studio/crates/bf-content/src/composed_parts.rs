@@ -28,6 +28,7 @@ pub const ONE_VOICE: [&str; 35] = [
     "EUPHONIUM",
     "FLUGELHORN",
     "FLUTE",
+    "GLOCKENSPIEL",
     "HORN",
     "MELLOPHONE",
     "OBOE",

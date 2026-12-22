@@ -104,6 +104,7 @@ fighters! {
     "ENGLISH HORN" => english_horn,
     "TARGET DUMMY" => target_dummy,
     "VOICE" => voice,
+    "GLOCKENSPIEL" => glockenspiel,
     "BASS TRUMPET" => bass_trumpet,
     "SUB-CONTRABASS SAX" => sub_contrabass_sax,
     "SOPRILLO SAX" => soprillo_sax,

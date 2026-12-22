@@ -858,6 +858,22 @@
    "pp": "VOICE",
    "register": [55, 79],
    "idiom": "lead"
+  },
+  {
+   "name": "GLOCKENSPIEL",
+   "color": [0, 160, 200],
+   "dark": [0, 78, 106],
+   "corner": "blue",
+   "view": [0, 16, 0],
+   "weapon": {"kind": "ricochet", "style": "ricochet", "name": "RICOCHET"},
+   "abilities": {
+    "unlock1": {"name": "MAGIC BELLS", "kind": "magic_bells", "every_bars": 6},
+    "unlock2": {"name": "JOUST", "kind": "joust", "every_bars": 7},
+    "low": {"name": "RING THE BELL", "kind": "ring_the_bell"}
+   },
+   "pp": "GLOCKENSPIEL",
+   "register": [77, 98],
+   "idiom": "mallets"
   }
  ]
 }

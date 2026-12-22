@@ -18,6 +18,7 @@ pub mod blocks;
 pub mod btrumpet;
 pub mod euphonium;
 pub mod flute;
+pub mod glockenspiel;
 pub mod horn;
 pub mod lab;
 pub mod pacing;
@@ -168,6 +169,8 @@ pub struct State {
     pub btrumpet: [btrumpet::State; 2],
     /// What a VOICE on the try-out workbench remembers, per fighter.
     pub voice: [voice::State; 2],
+    /// What a GLOCKENSPIEL remembers, per fighter, with its specials.
+    pub glock: [glockenspiel::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
 }
@@ -194,6 +197,7 @@ impl State {
             piccolo: [piccolo::State::default(), piccolo::State::default()],
             btrumpet: [btrumpet::State::default(), btrumpet::State::default()],
             voice: [voice::State::default(), voice::State::default()],
+            glock: [glockenspiel::State::default(), glockenspiel::State::default()],
             alto: [alto::State::default(), alto::State::default()],
         }
     }

@@ -49,8 +49,10 @@ pub mod horns_up;
 pub mod hot_pipes;
 pub mod inversion;
 pub mod joke;
+pub mod joust;
 pub mod lash;
 pub mod lights_out;
+pub mod magic_bells;
 pub mod melody;
 pub mod mountain;
 pub mod multiball;
@@ -68,6 +70,7 @@ pub mod record;
 pub mod rewind;
 pub mod rhapsody;
 pub mod rimshot;
+pub mod ring_the_bell;
 pub mod river;
 pub mod runoff;
 pub mod runway;
@@ -357,6 +360,12 @@ pub enum AbilityKind {
     WordSteps,
     /// `earthquake`: VOICE's MIC DROP (a Studio kind).
     Earthquake,
+    /// `magic_bells`: GLOCKENSPIEL's MAGIC BELLS (a Studio kind).
+    MagicBells,
+    /// `joust`: GLOCKENSPIEL's JOUST (a Studio kind).
+    Joust,
+    /// `ring_the_bell`: GLOCKENSPIEL's RING THE BELL (a Studio kind).
+    RingTheBell,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).
     Unsupported(String),
@@ -563,6 +572,12 @@ pub enum AbilitySettings {
     WordSteps(word_steps::WordStepsCfg),
     /// Kind `earthquake`.
     Earthquake(earthquake::EarthquakeCfg),
+    /// Kind `magic_bells`.
+    MagicBells(magic_bells::MagicBellsCfg),
+    /// Kind `joust`.
+    Joust(joust::JoustCfg),
+    /// Kind `ring_the_bell`.
+    RingTheBell(ring_the_bell::RingTheBellCfg),
 }
 
 impl AbilityKind {
@@ -674,6 +689,9 @@ impl AbilityKind {
             AbilityKind::DooWop => "doo_wop",
             AbilityKind::WordSteps => "word_steps",
             AbilityKind::Earthquake => "earthquake",
+            AbilityKind::MagicBells => "magic_bells",
+            AbilityKind::Joust => "joust",
+            AbilityKind::RingTheBell => "ring_the_bell",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
     }
@@ -785,6 +803,9 @@ impl AbilityKind {
             "doo_wop" if doo_wop::PORTED => AbilityKind::DooWop,
             "word_steps" if word_steps::PORTED => AbilityKind::WordSteps,
             "earthquake" if earthquake::PORTED => AbilityKind::Earthquake,
+            "magic_bells" if magic_bells::PORTED => AbilityKind::MagicBells,
+            "joust" if joust::PORTED => AbilityKind::Joust,
+            "ring_the_bell" if ring_the_bell::PORTED => AbilityKind::RingTheBell,
             other => AbilityKind::Unsupported(other.to_string()),
         }
     }
@@ -895,6 +916,9 @@ impl AbilityKind {
             AbilityKind::DooWop => doo_wop::REQUIRED,
             AbilityKind::WordSteps => word_steps::REQUIRED,
             AbilityKind::Earthquake => earthquake::REQUIRED,
+            AbilityKind::MagicBells => magic_bells::REQUIRED,
+            AbilityKind::Joust => joust::REQUIRED,
+            AbilityKind::RingTheBell => ring_the_bell::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1007,6 +1031,9 @@ impl AbilityKind {
             AbilityKind::DooWop => doo_wop::ALLOWED,
             AbilityKind::WordSteps => word_steps::ALLOWED,
             AbilityKind::Earthquake => earthquake::ALLOWED,
+            AbilityKind::MagicBells => magic_bells::ALLOWED,
+            AbilityKind::Joust => joust::ALLOWED,
+            AbilityKind::RingTheBell => ring_the_bell::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1125,6 +1152,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::DooWop => AbilitySettings::DooWop(doo_wop::parse(e, prefix, ab)?),
         AbilityKind::WordSteps => AbilitySettings::WordSteps(word_steps::parse(e, prefix, ab)?),
         AbilityKind::Earthquake => AbilitySettings::Earthquake(earthquake::parse(e, prefix, ab)?),
+        AbilityKind::MagicBells => AbilitySettings::MagicBells(magic_bells::parse(e, prefix, ab)?),
+        AbilityKind::Joust => AbilitySettings::Joust(joust::parse(e, prefix, ab)?),
+        AbilityKind::RingTheBell => AbilitySettings::RingTheBell(ring_the_bell::parse(e, prefix, ab)?),
     })
 }
 
@@ -1236,6 +1266,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::DooWop => doo_wop::check(e, prefix, ab),
         AbilityKind::WordSteps => word_steps::check(e, prefix, ab),
         AbilityKind::Earthquake => earthquake::check(e, prefix, ab),
+        AbilityKind::MagicBells => magic_bells::check(e, prefix, ab),
+        AbilityKind::Joust => joust::check(e, prefix, ab),
+        AbilityKind::RingTheBell => ring_the_bell::check(e, prefix, ab),
     }
 }
 
