@@ -21,6 +21,7 @@ use super::camera::{CATCH_AT, catch_spot, out_dir, went};
 use super::geo::Geo;
 use super::pen::mix;
 use super::places::Places;
+use super::powers::{sets_off, struck_at};
 use super::sheet::Sheet;
 use crate::boxlook::Ball;
 use crate::camera::V3;
@@ -244,7 +245,7 @@ impl Fighters {
                     list.push((e.t, Change::Move(e, mv, kind(&e.what))))
                 }
                 What::Rewound(back) => list.extend(back.iter().map(|mv| (e.t, Change::Move(e, mv, Kind::Rewind)))),
-                What::Swapped { a, b } => list.push((e.t, Change::Swap(*a, *b))),
+                What::Swapped { a, b } => list.push((struck_at(turn, e, beat), Change::Swap(*a, *b))),
                 _ => {}
             }
         }
@@ -274,7 +275,7 @@ impl Fighters {
                     let Some(&last) = mv.path.last() else { continue };
                     let from = now[f].or(mv.path.first().copied()).unwrap_or(last);
                     // struck no earlier than the move before it ends (a quick tap's dive is struck a beat early)
-                    let t0 = e.t_strike.max(self.last_end(f).min(e.t));
+                    let t0 = sets_off(turn, e, beat).max(self.last_end(f).min(e.t));
                     if let MoveEnd::Out { over, hole } = mv.end {
                         let Some(o) = turn.outs.iter().find(|o| o.who == f) else {
                             continue;
@@ -397,13 +398,15 @@ impl Fighters {
         if !matches!(turn.play, TurnPlay::Move | TurnPlay::Special { .. } | TurnPlay::Nobody) {
             return;
         }
-        let strike = turn.events.iter().map(|e| e.t_strike).fold(turn.t_one, f64::min);
+        let mut strikes: Vec<f64> = (turn.events.iter())
+            .map(|e| struck_at(turn, e, self.beat).min(self.sets_off(turn, e)))
+            .collect();
+        let strike = strikes.iter().copied().fold(turn.t_one, f64::min);
         self.windups.push(Windup {
             who: mover,
             t0: turn.t_start,
             t1: strike,
         });
-        let mut strikes: Vec<f64> = turn.events.iter().map(|e| e.t_strike).collect();
         strikes.push(strike);
         strikes.sort_by(f64::total_cmp);
         strikes.dedup();
@@ -420,7 +423,7 @@ impl Fighters {
                 let friendly = m.fighters.get(who).is_some_and(|f| f.side == side);
                 self.hits.push(Hit {
                     who,
-                    t: e.t_strike,
+                    t: self.sets_off(turn, e),
                     friendly,
                 });
             }
@@ -438,6 +441,19 @@ impl Fighters {
             self.spins
                 .push((mover, turn.t_one - self.beat / 2.0, turn.t_one + self.beat / 2.0));
         }
+    }
+
+    /// When whoever event `e` of `turn` moves sets off as it is played: a dive that needs the room plays the moves
+    /// before it faster.
+    pub(super) fn sets_off(&self, turn: &Turn, e: &TimedEvent) -> f64 {
+        let t = sets_off(turn, e, self.beat);
+        let What::Moved(mv) = &e.what else { return t };
+        (self.segs.get(mv.who).into_iter().flatten())
+            .filter(|s| matches!(&s.how, How::Slide { path, .. } if *path == mv.path))
+            .map(|s| s.t0)
+            .filter(|at| (at - t).abs() < self.beat)
+            .min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs()))
+            .unwrap_or(t)
     }
 
     /// When fighter `f`'s last move so far ends.

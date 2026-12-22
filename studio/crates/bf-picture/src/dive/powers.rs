@@ -11,7 +11,7 @@
 use bf_core::dmath;
 use bf_stagedive::kit::{Form, Level, Own, Shape, kit, tuned};
 use bf_stagedive::power::What;
-use bf_stagedive::record::{Match, Turn, TurnPlay};
+use bf_stagedive::record::{Match, TimedEvent, Turn, TurnPlay};
 use bf_stagedive::stage::{Dir, Sq};
 use bf_stagedive::time::TurnTimes;
 use bf_stagedive::world::{MoveEnd, Moved};
@@ -751,6 +751,54 @@ impl Powers {
         }
         fx.out
     }
+}
+
+/// Who an event moves over the boards; of a swap, the one the mover trades places with.
+fn moves(what: &What) -> Option<usize> {
+    match what {
+        What::Swapped { b, .. } => Some(*b),
+        What::Moved(mv) | What::Thrown(mv) => Some(mv.who),
+        _ => None,
+    }
+}
+
+/// How long what an event does to whom it moves takes ([`Fighters`] plays it so).
+fn takes(what: &What, beat: f64) -> f64 {
+    match what {
+        What::Moved(mv) if mv.path.len() > 1 => slide_s(mv.path.len(), beat),
+        What::Swapped { .. } | What::Thrown(_) => beat / 2.0,
+        _ => 0.0,
+    }
+}
+
+/// When event `e` of `turn` is struck by the record. What puts someone out is struck a beat before it lands; what brings
+/// it to the square it goes off from in the same go (a swap, a spin's turn) is struck then too, not a beat after.
+fn on_record(turn: &Turn, e: &TimedEvent) -> f64 {
+    let who = moves(&e.what);
+    (turn.events.iter())
+        .filter(|o| who.is_some() && o.t == e.t && moves(&o.what) == who)
+        .fold(e.t_strike, |t, o| t.min(o.t_strike))
+}
+
+/// When event `e` of `turn` is struck: as the record has it, but one that an earlier push of the turn is still moving
+/// no sooner than that has brought it to its square.
+pub(super) fn struck_at(turn: &Turn, e: &TimedEvent, beat: f64) -> f64 {
+    let who = moves(&e.what);
+    let before = (turn.events.iter().rev()).find(|o| who.is_some() && o.t < e.t && moves(&o.what) == who);
+    let there = before.map_or(f64::NEG_INFINITY, |o| {
+        (sets_off(turn, o, beat) + takes(&o.what, beat)).min(e.t)
+    });
+    on_record(turn, e).max(there)
+}
+
+/// When whoever event `e` of `turn` moves sets off: as it is struck, or, moved twice in one go, once the first move has
+/// brought it to where the second starts.
+pub(super) fn sets_off(turn: &Turn, e: &TimedEvent, beat: f64) -> f64 {
+    let who = moves(&e.what);
+    let before = (turn.events.iter())
+        .take_while(|o| !std::ptr::eq(*o, e))
+        .filter(|o| who.is_some() && o.t == e.t && moves(&o.what) == who);
+    struck_at(turn, e, beat) + before.map(|o| takes(&o.what, beat)).sum::<f64>()
 }
 
 /// How long a slide along a path of `n` squares takes ([`Fighters`] plays it so).
