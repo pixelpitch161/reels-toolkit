@@ -7,7 +7,8 @@
 //! `DIVE_LOOK_FIGHTS=dir` looks at the fight files in another folder.
 //! `DIVE_LOOK_POWERS=dir` writes every kit's own power there instead, and `DIVE_LOOK_SPECIALS=dir` every special, each
 //! at four moments (0.1 s before it strikes, as it strikes, 0.12 s and 0.35 s after, by the picture's time), cropped
-//! round the play from the finished frame at full scale: contact sheets of ten rows, the name beside each. `DIVE_LOOK`
+//! round the play from the finished frame at full scale: contact sheets of ten rows, the name beside each.
+//! `DIVE_LOOK_WAYS=dir` writes every kit's own power going each of the eight ways, to see what covers whom. `DIVE_LOOK`
 //! keeps the rows whose names hold one of its words.
 //! `timings` prints how long a frame takes on one thread.
 
@@ -164,22 +165,34 @@ fn shows_little(p: &Play) -> u8 {
     }
 }
 
+/// Two squads play a match from `seed`, and the fight file it comes from.
+fn squads(names: &[Vec<String>; 2], seed: u64) -> (FightFile, Match) {
+    let base = include_str!("../../../fights/dive/pairs.toml");
+    let mut ff = FightFile::parse(base).expect("a fight file");
+    ff.fighters = names.iter().map(|s| s[0].clone()).collect();
+    ff.dive.kind = "squads".to_string();
+    ff.dive.sides = names.to_vec();
+    ff.tempo_bpm = 30.0 * 240.0 / VIDEO;
+    ff.music.roles = Default::default();
+    let m = run(&Setup::from_fight_file(&ff, seed).expect("the set-up"), true);
+    (ff, m)
+}
+
+/// Two of the kit `name` against two TUBAs (a fight file's two fighters differ).
+fn against_tubas(name: &str) -> [Vec<String>; 2] {
+    let foe = if name == "TUBA" { "TROMBONE" } else { "TUBA" };
+    [name, foe].map(|n| vec![n.to_string(); 2])
+}
+
+/// Whether `only` keeps `name`: it names nothing, or a part of it.
+fn kept(name: &str, only: &[&str]) -> bool {
+    only.is_empty() || only.iter().any(|o| name.contains(o))
+}
+
 /// The fights the strikes are taken from: each kit's squad of two against two TUBAs, from the first seed where it plays
 /// its own power best ([`shows_little`]; of the kits `only` names, all if it names none), then fights for the specials
 /// those lack.
 fn kit_fights(only: &[&str]) -> Vec<Fight> {
-    let base = include_str!("../../../fights/dive/pairs.toml");
-    let base = FightFile::parse(base).expect("a fight file");
-    let play = |names: [Vec<String>; 2], seed: u64| {
-        let mut ff = base.clone();
-        ff.fighters = names.iter().map(|s| s[0].clone()).collect();
-        ff.dive.kind = "squads".to_string();
-        ff.dive.sides = names.to_vec();
-        ff.tempo_bpm = 30.0 * 240.0 / VIDEO;
-        ff.music.roles = Default::default();
-        let m = run(&Setup::from_fight_file(&ff, seed).expect("the set-up"), true);
-        (ff, m)
-    };
     let little = |m: &Match| {
         let powers = Powers::new(m, &Geo::new(m.stage));
         let own = |p: &&Play| p.special.is_none() && m.fighters[p.who].side == 0;
@@ -187,10 +200,7 @@ fn kit_fights(only: &[&str]) -> Vec<Fight> {
     };
     let mut jobs: Vec<(String, [Vec<String>; 2], Option<u64>)> = Vec::new();
     for k in KITS {
-        let name = k.fighter.to_string();
-        // (a fight file's two fighters differ)
-        let foe = if name == "TUBA" { "TROMBONE" } else { "TUBA" };
-        jobs.push((name.clone(), [vec![name; 2], vec![foe.to_string(); 2]], None));
+        jobs.push((k.fighter.to_string(), against_tubas(k.fighter), None));
     }
     for (a, b, n, seed) in [("EUPHONIUM", "TURNTABLES", 2, 29), ("TENOR SAX", "TUBA", 3, 2)] {
         jobs.push((
@@ -199,16 +209,16 @@ fn kit_fights(only: &[&str]) -> Vec<Fight> {
             Some(seed),
         ));
     }
-    jobs.retain(|j| only.is_empty() || only.iter().any(|o| j.0.contains(o)));
+    jobs.retain(|j| kept(&j.0, only));
     let made: Vec<std::sync::OnceLock<Fight>> = jobs.iter().map(|_| Default::default()).collect();
     on_all_cores(jobs.len(), |i| {
         let (name, names, seed) = &jobs[i];
         let (ff, m) = match seed {
-            Some(seed) => play(names.clone(), *seed),
+            Some(seed) => squads(names, *seed),
             None => {
-                let mut best = (3, play(names.clone(), 0));
+                let mut best = (3, squads(names, 0));
                 for seed in 0..80 {
-                    let fight = play(names.clone(), seed);
+                    let fight = squads(names, seed);
                     let k = little(&fight.1);
                     if k < best.0 {
                         best = (k, fight);
@@ -265,35 +275,81 @@ fn strikes(fights: &[Fight], specials: bool) -> Vec<Row> {
             let Some(s) = p.strikes.iter().find(|s| !s.hits.is_empty()).or(p.strikes.first()) else {
                 continue;
             };
-            let around = |s: &Strike| -> Vec<(f64, f64)> {
-                let ends = s.hits.iter().flat_map(|h| h.path.iter().chain([&h.at]));
-                let marks = s.cracked.iter().chain(&s.wet).chain(&s.walls).chain(&s.leapt);
-                ends.chain(marks)
-                    .chain([&s.from])
-                    .map(|q| geo.tc(f64::from(q.c), f64::from(q.r)))
-                    .collect()
-            };
             rows.push(Row {
                 name,
                 fight: i,
                 t: s.t,
-                around: around(s),
+                around: around(s, &geo),
             });
         }
     }
     rows
 }
 
-/// The contact sheets of the rows, ten to a sheet, four moments each.
-fn contact_sheets(dir: &Path, specials: bool) {
+/// Where the strike `s` plays, floor points.
+fn around(s: &Strike, geo: &Geo) -> Vec<(f64, f64)> {
+    let ends = s.hits.iter().flat_map(|h| h.path.iter().chain([&h.at]));
+    let marks = s.cracked.iter().chain(&s.wet).chain(&s.walls).chain(&s.leapt);
+    ends.chain(marks)
+        .chain([&s.from])
+        .map(|q| geo.tc(f64::from(q.c), f64::from(q.r)))
+        .collect()
+}
+
+/// The own powers of the kits `only` names pushing someone in each of the eight ways (those they never do in 300 matches
+/// left out), a fight each.
+fn ways(only: &[&str]) -> (Vec<Fight>, Vec<Row>) {
+    const WAYS: [((i8, i8), &str); 8] = [
+        ((1, 0), "RIGHT"),
+        ((1, 1), "RIGHT, NEAR"),
+        ((0, 1), "NEAR"),
+        ((-1, 1), "LEFT, NEAR"),
+        ((-1, 0), "LEFT"),
+        ((-1, -1), "LEFT, FAR"),
+        ((0, -1), "FAR"),
+        ((1, -1), "RIGHT, FAR"),
+    ];
+    let kits: Vec<&str> = KITS.iter().map(|k| k.fighter).filter(|k| kept(k, only)).collect();
+    let made: Vec<std::sync::OnceLock<(Fight, Row)>> = (0..kits.len() * 8).map(|_| Default::default()).collect();
+    on_all_cores(made.len(), |i| {
+        let (kit, (way, word)) = (kits[i / 8], WAYS[i % 8]);
+        let name = format!("{kit} {word}");
+        for seed in 0..300 {
+            let (ff, m) = squads(&against_tubas(kit), seed);
+            let geo = Geo::new(m.stage);
+            let powers = Powers::new(&m, &geo);
+            let own = |p: &&Play| p.special.is_none() && m.fighters[p.who].side == 0;
+            let goes = |s: &&Strike| {
+                let to = |a: i8, b: i8| (b - a).signum();
+                (s.hits.first()).is_some_and(|h| h.len > 0 && (to(s.from.c, h.at.c), to(s.from.r, h.at.r)) == way)
+            };
+            let Some(s) = powers.plays().iter().filter(own).flat_map(|p| &p.strikes).find(goes) else {
+                continue;
+            };
+            let row = Row {
+                name: name.clone(),
+                fight: i,
+                t: s.t,
+                around: around(s, &geo),
+            };
+            let m = Arc::new(m);
+            let pic = bf_content::build_dive_picture(m.clone(), &ff, 30).expect("the picture");
+            assert!(made[i].set((Fight { name, m, pic }, row)).is_ok(), "made once");
+            return;
+        }
+    });
+    let (fights, mut rows): (Vec<Fight>, Vec<Row>) = made.into_iter().filter_map(|m| m.into_inner()).unzip();
+    for (i, row) in rows.iter_mut().enumerate() {
+        row.fight = i;
+    }
+    (fights, rows)
+}
+
+/// The contact sheets `<name>_<number>.png` of the rows, ten to a sheet, four moments each.
+fn contact_sheets(dir: &Path, name: &str, fights: &[Fight], rows: &[Row]) {
     /// A crop, picture pixels.
     const CROP: (usize, usize) = (200, 160);
     std::fs::create_dir_all(dir).expect("the folder");
-    let only = std::env::var("DIVE_LOOK").unwrap_or_default().to_uppercase();
-    let only: Vec<&str> = only.split(',').filter(|s| !s.is_empty()).collect();
-    let fights = kit_fights(if specials { &[] } else { &only[..] });
-    let mut rows = strikes(&fights, specials);
-    rows.retain(|r| only.is_empty() || only.iter().any(|o| r.name.contains(o)));
     let shots: Vec<std::sync::OnceLock<Rgb8>> = (0..rows.len() * 4).map(|_| Default::default()).collect();
     on_all_cores(shots.len(), |i| {
         let row = &rows[i / 4];
@@ -348,10 +404,7 @@ fn contact_sheets(dir: &Path, specials: bool) {
                 }
             }
         }
-        write(
-            &dir.join(format!("{}_{n}.png", if specials { "specials" } else { "powers" })),
-            &out,
-        );
+        write(&dir.join(format!("{name}_{n}.png")), &out);
     }
 }
 
@@ -359,11 +412,25 @@ fn contact_sheets(dir: &Path, specials: bool) {
 #[ignore = "writes stills to look at: DIVE_LOOK_OUT=dir"]
 fn stills() {
     let mut sheets = false;
-    for (switch, specials) in [("DIVE_LOOK_POWERS", false), ("DIVE_LOOK_SPECIALS", true)] {
-        if let Some(dir) = std::env::var_os(switch) {
-            contact_sheets(Path::new(&dir), specials);
-            sheets = true;
-        }
+    for (switch, what) in [
+        ("DIVE_LOOK_POWERS", "powers"),
+        ("DIVE_LOOK_SPECIALS", "specials"),
+        ("DIVE_LOOK_WAYS", "ways"),
+    ] {
+        let Some(dir) = std::env::var_os(switch) else { continue };
+        let only = std::env::var("DIVE_LOOK").unwrap_or_default().to_uppercase();
+        let only: Vec<&str> = only.split(',').filter(|s| !s.is_empty()).collect();
+        let (fights, rows) = if what == "ways" {
+            ways(&only)
+        } else {
+            let specials = what == "specials";
+            let fights = kit_fights(if specials { &[] } else { &only[..] });
+            let mut rows = strikes(&fights, specials);
+            rows.retain(|r| kept(&r.name, &only));
+            (fights, rows)
+        };
+        contact_sheets(Path::new(&dir), what, &fights, &rows);
+        sheets = true;
     }
     if sheets && std::env::var_os("DIVE_LOOK_OUT").is_none() {
         return;
