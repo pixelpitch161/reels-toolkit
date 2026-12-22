@@ -40,29 +40,36 @@ pub(super) fn draw_pop(fx: &mut Fx, scene: &Scene, pop: &Pop, t: f64) {
     );
     let size = 1.0 - seg(age, 0.45, 0.6);
     if look.motif == Motif::Plunger {
-        fx.tool(plunger(Place::along(p, way + age * 14.0), look, size));
+        fx.tool(plunger(Place::along(p, way + age * 14.0), look, 1.3 * size, 0.0));
     } else {
         fx.shot(&[p], 11.0 * size, look.col);
     }
 }
 
-/// The Cornet's plunger, its cup toward its place's right.
-fn plunger(place: Place, look: Look, size: f64) -> Tool {
+/// The Cornet's plunger, its cup toward its place's right, its rubber pressed flat by `flat` (0 to 1).
+pub(super) fn plunger(place: Place, look: Look, size: f64, flat: f64) -> Tool {
     let mut tool = Tool::new(place);
     let q = |x: f64, y: f64| (x * size, y * size);
-    tool.rod(q(-62.0, 0.0), q(-14.0, 0.0), 4.2 * size, look.hi)
+    // (pressed on, the cup is shorter and its lip wider)
+    let (deep, wide) = (1.0 - 0.45 * flat, 1.0 + 0.28 * flat);
+    let x = |x: f64| 8.0 + (x - 8.0) * deep;
+    tool.rod(q(-62.0, 0.0), q(x(-14.0), 0.0), 4.6 * size, look.hi)
+        .dot(q(-62.0, 0.0), 5.6 * size, mix(look.hi, WHITE, 0.25))
         .slab(
             &[
-                q(-18.0, -8.0),
-                q(-8.0, -20.0),
-                q(8.0, -25.0),
-                q(8.0, 25.0),
-                q(-8.0, 20.0),
-                q(-18.0, 8.0),
+                q(x(-20.0), -8.0),
+                q(x(-13.0), -16.0),
+                q(x(-3.0), -21.0),
+                q(8.0, -26.0 * wide),
+                q(8.0, 26.0 * wide),
+                q(x(-3.0), 21.0),
+                q(x(-13.0), 16.0),
+                q(x(-20.0), 8.0),
             ],
             look.col,
         )
-        .oval(q(8.0, 0.0), 5.0 * size, 24.0 * size, mix(look.col, INK, 0.45));
+        .rod(q(x(-8.0), 13.0), q(x(2.0), 17.0), 2.4 * size, mix(look.col, WHITE, 0.7))
+        .oval(q(8.0, 0.0), 5.5 * size, 26.0 * wide * size, mix(look.col, INK, 0.35));
     tool
 }
 
@@ -70,24 +77,26 @@ fn plunger(place: Place, look: Look, size: f64) -> Tool {
 pub(super) fn lead(motif: Motif) -> f64 {
     use Motif::*;
     match motif {
-        Pads => 0.05,
-        Lightning => 0.06,
-        Hum | Rests | Strings | Swan | Twelfth => 0.1,
+        Lightning | Pads => 0.06,
+        Hum | Rests => 0.1,
         Lever | Piercing => 0.12,
         BowBlade | Flame | Lance => 0.14,
         Rake => 0.15,
-        Endpin | Foghorn | Paradiddle | Pipes | Steamroller | Walking => 0.2,
-        Kettles => 0.22,
+        Pipes => 0.16,
+        Endpin | Foghorn | Paradiddle | Steamroller | Walking => 0.2,
         Bell => 0.25,
         Embrace => 0.28,
-        Blasts | Cables | Hammer | Keys | Pick | Plunger | Wings => 0.3,
+        Blasts | Cables | Hammer | Keys | Pick | Plunger | Swan | Twelfth | Wings => 0.3,
         Bellows | Serpent | UBend => 0.32,
+        Strings => 0.34,
         Drill | Hornets | WreckingBall => 0.35,
         Tiptoe | Triad => 0.36,
         Afterglow | Bag | TuningA => 0.4,
-        Echo | LiveWire | Mallets | Record => 0.45,
-        Cobra | Surf => 0.5,
-        BeachBall | Drumheads | Shell => 0.62,
+        Kettles => 0.42,
+        Echo | LiveWire | Record => 0.45,
+        Cobra | Drumheads | Surf => 0.5,
+        Mallets => 0.55,
+        BeachBall | Shell => 0.62,
     }
 }
 
@@ -105,16 +114,16 @@ pub(super) fn draw_strike(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f
         Shape::Shove => lines::shove(fx, scene, p, s, look, age, t),
         Shape::Stomp => rounds::stomp(fx, scene, p, s, look, age, t),
         Shape::Pierce => lines::pierce(&mut fx.flat(), scene, p, s, look, age, t),
-        Shape::Lob => rounds::lob(&mut fx.flat(), scene, p, s, look, age),
+        Shape::Lob => rounds::lob(fx, scene, p, s, look, age),
         Shape::Fan => lines::fan(&mut fx.flat(), scene, p, s, look, age, t),
         Shape::Chain => lines::chain(&mut fx.flat(), scene, s, look, age, t),
         Shape::Hook => lines::hook(&mut fx.flat(), scene, p, s, look, age, t),
-        Shape::Throw => rounds::embrace(&mut fx.flat(), scene, s, look, age, t),
-        Shape::Swap => rounds::swap(&mut fx.flat(), scene, p, s, look, age, t),
-        Shape::Spin => rounds::spin(&mut fx.flat(), scene, s, look, age, t),
-        Shape::Crack => rounds::crack(&mut fx.flat(), scene, s, look, age),
-        Shape::Wall => rounds::wall(&mut fx.flat(), scene, s, look, age, t),
+        Shape::Throw => rounds::embrace(fx, scene, p, s, look, age),
+        Shape::Swap => rounds::swap(fx, scene, p, s, look, age, t),
+        Shape::Spin => rounds::spin(fx, scene, s, look, age, t),
+        Shape::Crack => rounds::crack(fx, scene, s, look, age),
+        Shape::Wall => rounds::wall(fx, scene, s, look, age, t),
         Shape::Slick => lines::surf(&mut fx.flat(), scene, s, look, age),
-        Shape::Sticky => rounds::sticky(&mut fx.flat(), scene, s, look, age, t),
+        Shape::Sticky => rounds::sticky(fx, scene, s, look, age, t),
     }
 }
