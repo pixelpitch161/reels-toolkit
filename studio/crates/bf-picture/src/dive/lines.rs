@@ -88,7 +88,12 @@ pub(super) fn shove(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look
         }
         Motif::Walking => {
             let steps: Vec<(f64, f64)> = s.mover_path.iter().skip(1).map(|&q| scene.at(q)).collect();
-            walking(fx, &way, &steps, col, hi, age, t);
+            // (it walks on as it strikes, and its strings with it)
+            let now = Way {
+                me: scene.ball(p.who, t, me),
+                ..way
+            };
+            walking(fx, &now, &steps, col, hi, age, t);
         }
         Motif::Lever => lever(fx, &way, col, hi, age),
         Motif::Pick => pick(fx, &way, col, hi, age),
@@ -136,6 +141,11 @@ fn out_and_back(age: f64, lead: f64, hold: f64, back: f64) -> f64 {
     } else {
         1.0 - ei(seg(age, hold, back))
     }
+}
+
+/// How far a thrust runs on after its target as it lands: `n` units further within a few frames, and back by `back`.
+fn follow(age: f64, n: f64, back: f64) -> f64 {
+    n * eo(seg(age, 0.0, 0.1)) * (1.0 - ei(seg(age, 0.1, back)))
 }
 
 /// The Trumpet: its bell swings up in front of it and fires three quick blasts.
@@ -191,10 +201,14 @@ fn hammer(fx: &mut Fx, w: &Way, steel: V3, gold: V3, age: f64) {
         .map(|a| w.on(far(a), high(a)))
         .collect();
     fx.trail(&path, 34.0, mix(gold, steel, 0.4), 0.5);
-    let mut tool = Tool::new(Place::along(
-        at,
-        w.ang + if age < 0.0 { 1.0 } else { -1.0 } * age * 26.0,
-    ));
+    // one turn on the way out, its head round in time for the blow, and one turn on the way back
+    let turn = dmath::TAU
+        * if age < 0.0 {
+            (age / 0.3) * (age / 0.3)
+        } else {
+            -seg(age, 0.05, 0.45)
+        };
+    let mut tool = Tool::new(Place::along(at, w.ang + turn));
     tool.rod((-34.0, 0.0), (14.0, 0.0), 4.0, mix(gold, INK, 0.25))
         .dot((-35.0, 0.0), 5.5, gold)
         .slab(
@@ -391,29 +405,30 @@ fn endpin(fx: &mut Fx, w: &Way, steel: V3, dark: V3, age: f64) {
     let left = 1.0 - ei(seg(age, 0.45, 0.7));
     let h = 74.0 * (1.0 - down);
     let mut pin = Tool::new(Place::facing(up(foot, h), 0.0));
-    pin.slab(&[(-2.6, 10.0), (2.6, 10.0), (0.0, -6.0)], steel)
-        .rod((0.0, 10.0), (0.0, 48.0 * left + 6.0), 4.2, steel)
+    pin.slab(&[(-4.0, 14.0), (4.0, 14.0), (0.0, -8.0)], steel)
+        .rod((0.0, 14.0), (0.0, 72.0 * left + 8.0), 6.0, steel)
         .metal()
         .rod(
-            (-6.0, 30.0 * left + 8.0),
-            (6.0, 30.0 * left + 8.0),
-            3.0,
+            (-11.0, 44.0 * left + 12.0),
+            (11.0, 44.0 * left + 12.0),
+            4.4,
             mix(dark, steel, 0.25),
-        );
+        )
+        .dot((0.0, 74.0 * left + 8.0), 7.5, mix(dark, steel, 0.25));
     fx.tool(pin);
     let planted = age + 0.07;
     if planted >= 0.0 {
-        fx.scorch(foot, 30.0, left, 8);
-        fx.chips(up(foot, 4.0), None, planted, 0.5, 8, 170.0, [120.0, 100.0, 130.0], 5);
+        fx.scorch(foot, 42.0, left, 8);
+        fx.chips(up(foot, 4.0), None, planted, 0.5, 10, 210.0, [120.0, 100.0, 130.0], 5);
         fx.glow(up(foot, 6.0), 34.0, WHITE, 0.7 * (1.0 - seg(planted, 0.0, 0.14)));
     }
-    let out = out_and_back(age, 0.07, 0.1, 0.36);
+    let out = out_and_back(age, 0.07, 0.14, 0.36);
     if age > -0.07 && out > 0.0 {
-        let tip = w.r + 14.0 + (w.end() - w.r - 14.0) * out;
+        let tip = w.r + 14.0 + (w.end() - w.r - 14.0) * out + follow(age, 58.0, 0.36);
         let mut rod = Tool::new(Place::along(w.on(tip, MID), w.ang));
-        rod.rod((-(tip - w.r - 8.0), 0.0), (-10.0, 0.0), 4.4, steel)
+        rod.rod((-(tip - w.r - 8.0), 0.0), (-10.0, 0.0), 6.5, steel)
             .metal()
-            .slab(&[(-14.0, -8.0), (6.0, 0.0), (-14.0, 8.0)], mix(steel, WHITE, 0.3))
+            .slab(&[(-18.0, -13.0), (10.0, 0.0), (-18.0, 13.0)], mix(steel, WHITE, 0.3))
             .metal();
         fx.tool(rod);
         fx.streaks(w.on(tip - 20.0, MID), w.ang, 60.0 * out, 16.0, steel, 0.8 * out);
@@ -423,17 +438,19 @@ fn endpin(fx: &mut Fx, w: &Way, steel: V3, dark: V3, age: f64) {
 /// The Bassoon: three hops on tiptoe toward its target, then the shove.
 fn tiptoe(fx: &mut Fx, w: &Way, wood: V3, hi: V3, age: f64) {
     let to = w.end() - 4.0;
-    let from = w.r * 0.9;
+    // the hops start behind it and go past its foot on the side one sees, then in between the two
+    let near = if dmath::cos(w.ang) >= 0.0 { 0.5 } else { -0.5 };
+    let side = w.ang + near * dmath::PI;
+    let spot = |j: f64| {
+        let along = polar(w.me, w.ang, lerp(-w.r, to, j / 3.0));
+        polar(along, side, w.r * 1.35 * (1.0 - j / 3.0))
+    };
     for i in 0..3 {
         let on = -0.36 + 0.12 * f64::from(i);
         let q = seg(age, on, on + 0.12);
-        let spot = |j: f64| from + (to - from) * j / 3.0;
         if q > 0.0 && q < 1.0 {
             // a pointed shoe, toe down
-            let at = w.on(
-                lerp(spot(f64::from(i)), spot(f64::from(i) + 1.0), q),
-                14.0 + 38.0 * bump(q),
-            );
+            let at = up(spot(f64::from(i) + q), 14.0 + 38.0 * bump(q));
             let mut shoe = Tool::new(Place::axis(at, (dmath::cos(w.ang), dmath::sin(w.ang), 0.5 - 1.3 * q)));
             shoe.slab(
                 &[
@@ -453,7 +470,7 @@ fn tiptoe(fx: &mut Fx, w: &Way, wood: V3, hi: V3, age: f64) {
         // the print it leaves, and its little puff
         let landed = age - on - 0.12;
         if landed >= 0.0 {
-            let at = polar(w.me, w.ang, spot(f64::from(i) + 1.0));
+            let at = spot(f64::from(i) + 1.0);
             fx.puff(up(at, 6.0), 17.0, super::fx::DUST, seg(landed, 0.0, 0.34), i as u64);
             fx.pool(at, 22.0, hi, 1.4 * (1.0 - seg(landed, 0.0, 0.4)));
         }
@@ -558,7 +575,7 @@ fn walking(fx: &mut Fx, w: &Way, steps: &[(f64, f64)], col: V3, hi: V3, age: f64
         fx.shock(at, 78.0, seg(age, from, from + 0.36), col);
         fx.dust(at, 48.0, seg(age, from, from + 0.45), 11 + i as u64);
     }
-    let on = seg(age, -0.2, -0.05) * (1.0 - seg(age, 0.16, 0.36));
+    let on = seg(age, -0.2, -0.05) * (1.0 - seg(age, 0.12, 0.3));
     if on > 0.0 {
         let long = (w.end() - w.r) * (0.35 + 0.65 * eo(seg(age, -0.2, 0.0)));
         for i in 0..4 {
@@ -589,12 +606,12 @@ fn walking(fx: &mut Fx, w: &Way, steps: &[(f64, f64)], col: V3, hi: V3, age: f64
 
 /// The Octobass: a piston punches out on its lever and draws back.
 fn lever(fx: &mut Fx, w: &Way, wood: V3, pale: V3, age: f64) {
-    let out = out_and_back(age, 0.12, 0.12, 0.42);
+    let out = out_and_back(age, 0.12, 0.16, 0.42);
     if !(-0.12..0.42).contains(&age) || out <= 0.02 {
         return;
     }
     let brass = [226.0, 176.0, 76.0];
-    let head = w.r + 6.0 + (w.end() - w.r - 10.0) * out;
+    let head = w.r + 6.0 + (w.end() - w.r - 10.0) * out + follow(age, 66.0, 0.42);
     let shaft = head - w.r + 6.0;
     let mut piston = Tool::new(Place::along(w.on(head, MID), w.ang));
     piston
@@ -625,7 +642,7 @@ fn lever(fx: &mut Fx, w: &Way, wood: V3, pale: V3, age: f64) {
         let side = if i % 2 == 0 { 1.0 } else { -1.0 };
         let at = polar(
             polar(w.me, w.ang, w.r + 10.0 + 8.0 * i as f64),
-            w.ang + 1.5708 * side,
+            w.ang + dmath::PI / 2.0 * side,
             14.0 + 50.0 * seg(age, 0.0, 0.4),
         );
         fx.puff(up(at, MID), 17.0, [214.0, 210.0, 226.0], seg(age, 0.001, 0.4), i);
@@ -678,11 +695,11 @@ fn paradiddle(fx: &mut Fx, w: &Way, wood: V3, hi: V3, age: f64) {
         } else {
             0.75 * eo(seg(a, 0.0, 0.24))
         };
-        let tilt = -0.75 - 1.15 * swing;
+        // the butt is held low at the ball's side; the bead swings
+        let (long, held) = (96.0, 0.3);
+        let hand = (long * dmath::cos(held) * side, long * dmath::sin(held));
+        let tilt = 0.95 * swing - held;
         let (c, sn) = (dmath::cos(tilt), dmath::sin(tilt));
-        // the butt is held; the bead swings
-        let long = 122.0;
-        let hand = (long * dmath::cos(0.75) * side, long * dmath::sin(0.75));
         let bead = (hand.0 - long * c * side, hand.1 + long * sn);
         let mut stick = Tool::new(Place::facing(top, 0.0));
         stick.taper(&[hand, bead], 5.0, 2.6, wood).oval(bead, 7.5, 6.0, hi);
@@ -725,24 +742,25 @@ fn steamroller(fx: &mut Fx, w: &Way, (from, to): ((f64, f64), (f64, f64)), col: 
             let u = seg(age, 0.18 * q - 0.05, 0.18 * q + 0.5);
             if u > 0.0 {
                 let side = if i % 2 == 0 { 30.0 } else { -30.0 };
-                let at = polar(along(from, to, q), angle(from, to) + 1.5708, side);
+                let at = polar(along(from, to, q), angle(from, to) + dmath::PI / 2.0, side);
                 fx.puff(up(at, 10.0 + 12.0 * u), 24.0, super::fx::DUST, u, u64::from(i));
             }
         }
     }
-    // the boom: the drum's own head springs up between them, and its waves
+    // the boom: great waves out of its drumhead
     let gone = seg(age, 0.0, 0.42);
     if age >= 0.0 && gone < 1.0 {
-        let at = w.on(w.end() - 18.0, MID);
         for j in 0..3 {
-            let u = seg(age, 0.05 * f64::from(j), 0.36 + 0.05 * f64::from(j));
+            let u = seg(age, 0.055 * f64::from(j), 0.31 + 0.055 * f64::from(j));
             if u > 0.0 && u < 1.0 {
-                fx.ring3(
-                    at,
-                    26.0 + 96.0 * eo(u),
-                    14.0 * (1.0 - u) + 1.5,
+                fx.arc3(
+                    w.on(0.0, MID),
+                    w.r + 12.0 + 150.0 * eo(u),
+                    w.ang - 1.05,
+                    w.ang + 1.05,
+                    17.0 * (1.0 - u) + 2.0,
                     if j == 1 { hi } else { col },
-                    (2.0 * (1.0 - u)).min(1.0),
+                    (1.8 * (1.0 - u)).min(1.0),
                 );
             }
         }

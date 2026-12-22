@@ -871,9 +871,9 @@ impl<'a> Fx<'a> {
             let (p, _) = thrown(at, Some(way), age, speed, one);
             let (q, _) = thrown(at, Some(way), (age - 0.035).max(0.0), speed, one);
             let left = 1.0 - age / ends;
-            let hot = mix(col, WHITE, left * left);
+            let hot = mix(col, WHITE, left * left * left);
             let mid = |a: f64, b: f64| (a + b) / 2.0;
-            let pts: Arc<[(P3, f64)]> = [(q, 0.7), (p, 2.2)].into();
+            let pts: Arc<[(P3, f64)]> = [(q, 0.6), (p, 1.6)].into();
             self.air(
                 (mid(p.0, q.0), mid(p.1, q.1), mid(p.2, q.2)),
                 What::Band(
@@ -896,7 +896,7 @@ impl<'a> Fx<'a> {
 pub const STAR_S: f64 = 0.1;
 
 /// The stage dust's colour.
-pub const DUST: V3 = [176.0, 160.0, 186.0];
+pub const DUST: V3 = [194.0, 176.0, 202.0];
 
 /// Where thing `one` thrown from `at` is `age` seconds later and how far it has turned: out over the floor (mostly toward
 /// `way`), up, down, one bounce, and still.
@@ -907,16 +907,21 @@ fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64) -> (P3, f64)
         None => r(1) * dmath::TAU,
     };
     let (vf, vh) = (speed * (0.35 + 0.65 * r(2)), speed * (0.35 + 0.75 * r(3)));
+    // out over the floor: fast at first, the air slowing it
+    let gone = |t: f64| 2.0 * vf * (1.0 - dmath::exp(-4.5 * t)) / 4.5;
     let h0 = at.2.max(3.0);
     // when it first lands, and what is left of its way after the bounce
     let land = (vh + (vh * vh + 2.0 * FALL * (h0 - 3.0)).sqrt()) / FALL;
     let vb = 0.35 * (FALL * land - vh);
     let again = 2.0 * vb / FALL;
     let (h, out) = if age < land {
-        (h0 + vh * age - FALL * age * age / 2.0, vf * age)
+        (h0 + vh * age - FALL * age * age / 2.0, gone(age))
     } else {
         let b = (age - land).min(again);
-        (3.0 + vb * b - FALL * b * b / 2.0, vf * land + 0.4 * vf * b)
+        (
+            3.0 + vb * b - FALL * b * b / 2.0,
+            gone(land) + 0.4 * (gone(land + b) - gone(land)),
+        )
     };
     let p = polar((at.0, at.1), ang, out);
     let spin = r(4) * dmath::TAU + (r(5) - 0.5) * 40.0 * age.min(land + again);

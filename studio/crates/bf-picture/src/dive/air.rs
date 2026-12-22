@@ -99,11 +99,16 @@ impl Air {
         if !k.is_finite() || k <= 0.0 {
             return;
         }
+        let mut img = Lay {
+            pil: &mut fr.pil,
+            dep: &mut fr.dep,
+            z: view.depth(self.at.0, self.at.1, self.at.2) as f32,
+        };
         match &self.what {
-            What::Body(parts) => body(&mut fr.pil, view, parts),
-            What::Band(b, i0, i1) => band(&mut fr.pil, view, b, *i0, *i1),
+            What::Body(parts) => body(&mut img, view, parts),
+            What::Band(b, i0, i1) => band(&mut img, view, b, *i0, *i1),
             What::Star(r, col, u, seed) => star(
-                &mut fr.pil,
+                &mut img,
                 view.to_screen(self.at.0, self.at.1, self.at.2),
                 r * k,
                 *col,
@@ -111,7 +116,7 @@ impl Air {
                 *seed,
             ),
             What::Puff(r, col, u, seed) => puff(
-                &mut fr.pil,
+                &mut img,
                 view.to_screen(self.at.0, self.at.1, self.at.2),
                 r * k,
                 *col,
@@ -119,6 +124,35 @@ impl Air {
                 *seed,
             ),
         }
+    }
+}
+
+/// The picture as a shape is laid on it: a pixel it covers more than half takes its place in the depth too, so nothing
+/// drawn later on a ball behind it (its hot rim) shows through it. Light added covers nothing.
+struct Lay<'a> {
+    pil: &'a mut Img<u8>,
+    dep: &'a mut Img<f32>,
+    z: f32,
+}
+
+impl Surface for Lay<'_> {
+    fn size(&self) -> (usize, usize) {
+        (self.pil.w, self.pil.h)
+    }
+    fn mix(&mut self, x: i32, y: i32, col: V3, a: f64) {
+        self.pil.mix(x, y, col, a);
+        if a > 0.5 && x >= 0 && y >= 0 && (x as usize) < self.dep.w && (y as usize) < self.dep.h {
+            self.dep.px_mut(x as usize, y as usize)[0] = self.z;
+        }
+    }
+    fn add(&mut self, x: i32, y: i32, col: V3, a: f64) {
+        self.pil.add(x, y, col, a);
+    }
+    fn dim(&mut self, x: i32, y: i32, k: f64) {
+        self.pil.dim(x, y, k);
+    }
+    fn grey(&mut self, x: i32, y: i32, k: f64) {
+        self.pil.grey(x, y, k);
     }
 }
 
@@ -160,7 +194,7 @@ const LEAST_R: f64 = 1.0;
 
 /// A solid thing: its parts drawn one over the other into a map of numbers, then each pixel toned by how far it is
 /// from its part's upper and lower edge, inside one dark outline.
-fn body(img: &mut Img<u8>, view: &View, parts: &[Part]) {
+fn body(img: &mut Lay, view: &View, parts: &[Part]) {
     /// A part on the screen: its points, its radii, how thick it is across (pixels).
     struct Flat {
         pts: Vec<(f64, f64)>,
@@ -227,8 +261,8 @@ fn body(img: &mut Img<u8>, view: &View, parts: &[Part]) {
     // (a little past the picture on every side, so an edge of the picture is no edge of the thing)
     let (x0, y0) = (bounds.0.floor().max(-8.0), bounds.1.floor().max(-8.0));
     let (x1, y1) = (
-        bounds.2.ceil().min(img.w as f64 + 8.0),
-        bounds.3.ceil().min(img.h as f64 + 8.0),
+        bounds.2.ceil().min(img.size().0 as f64 + 8.0),
+        bounds.3.ceil().min(img.size().1 as f64 + 8.0),
     );
     if x1 <= x0 || y1 <= y0 {
         return;
@@ -302,7 +336,7 @@ fn body(img: &mut Img<u8>, view: &View, parts: &[Part]) {
 
 /// The stretch of the band `b` from its point `i0` to its point `i1`: each pixel by how far it is from the middle
 /// line, the stretches of one band meeting without a seam.
-fn band(img: &mut Img<u8>, view: &View, b: &Band, i0: usize, i1: usize) {
+fn band(img: &mut Lay, view: &View, b: &Band, i0: usize, i1: usize) {
     if b.a <= 0.0 || b.pts.len() < 2 {
         return;
     }
@@ -360,11 +394,11 @@ fn band(img: &mut Img<u8>, view: &View, b: &Band, i0: usize, i1: usize) {
         let r = half[i].max(half[i + 1]) + rim + 1.0;
         let (xa, xb) = (
             (p.0.min(q.0) - r).floor().max(0.0),
-            (p.0.max(q.0) + r).ceil().min(img.w as f64),
+            (p.0.max(q.0) + r).ceil().min(img.size().0 as f64),
         );
         let (ya, yb) = (
             (p.1.min(q.1) - r).floor().max(0.0),
-            (p.1.max(q.1) + r).ceil().min(img.h as f64),
+            (p.1.max(q.1) + r).ceil().min(img.size().1 as f64),
         );
         // the side of the line that looks up
         let up = if d.0 >= 0.0 { 1.0 } else { -1.0 };
@@ -421,7 +455,7 @@ fn band(img: &mut Img<u8>, view: &View, b: &Band, i0: usize, i1: usize) {
 
 /// An impact star `r` pixels in radius, `u` through its life: first a filled one, white in the middle, then a bigger one
 /// broken open, then only its thrown rays.
-fn star(img: &mut Img<u8>, c: (f64, f64), r: f64, col: V3, u: f64, seed: u64) {
+fn star(img: &mut Lay, c: (f64, f64), r: f64, col: V3, u: f64, seed: u64) {
     if !(0.0..1.0).contains(&u) || r.is_nan() || r < 1.0 {
         return;
     }
@@ -471,7 +505,7 @@ fn star(img: &mut Img<u8>, c: (f64, f64), r: f64, col: V3, u: f64, seed: u64) {
 
 /// Smoke or dust: a few round lobes that swell and drift up, each lit from above, thinning out through the ordered
 /// dither.
-fn puff(img: &mut Img<u8>, c: (f64, f64), r: f64, col: V3, u: f64, seed: u64) {
+fn puff(img: &mut Lay, c: (f64, f64), r: f64, col: V3, u: f64, seed: u64) {
     if !(0.0..1.0).contains(&u) || r.is_nan() || r <= 0.0 {
         return;
     }
@@ -488,14 +522,14 @@ fn puff(img: &mut Img<u8>, c: (f64, f64), r: f64, col: V3, u: f64, seed: u64) {
             )
         })
         .collect();
-    let (light, dark) = (mix(col, WHITE, 0.35), mix(col, INK, 0.35));
+    let (light, dark) = (mix(col, WHITE, 0.35), mix(col, INK, 0.24));
     let (xa, xb) = (
         (c.0 - 1.6 * r - 2.0).max(0.0) as i32,
-        (c.0 + 1.6 * r + 2.0).clamp(0.0, img.w as f64) as i32,
+        (c.0 + 1.6 * r + 2.0).clamp(0.0, img.size().0 as f64) as i32,
     );
     let (ya, yb) = (
         (c.1 - 1.8 * r - 2.0).max(0.0) as i32,
-        (c.1 + 1.6 * r + 2.0).clamp(0.0, img.h as f64) as i32,
+        (c.1 + 1.6 * r + 2.0).clamp(0.0, img.size().1 as f64) as i32,
     );
     for y in ya..yb {
         for x in xa..xb {
@@ -570,6 +604,31 @@ mod tests {
         };
         let col = [200.0, 40.0, 40.0];
         assert!(row(pale(col)) < row(col) && row(col) < row([100.0, 18.0, 22.4]));
+    }
+
+    /// A solid shape takes its place in the depth, so what is drawn later on a ball behind it stays behind; light takes
+    /// none.
+    #[test]
+    fn a_solid_shape_covers_and_light_does_not() {
+        let geo = Geo::new(7);
+        let whole = geo.whole();
+        let view = geo.view((whole.0, whole.1, 1.0), (0.0, 0.0));
+        let covered = |ink: bool| {
+            let band = Band {
+                pts: vec![((250.0, 350.0, 42.0), 9.0), ((450.0, 350.0, 42.0), 9.0)].into(),
+                col: [80.0, 200.0, 255.0],
+                core: 0.0,
+                ink,
+                a: 1.0,
+            };
+            let mut fr = Frame::new([90.0, 80.0, 140.0]);
+            let what = What::Band(band, 0, 1);
+            Air { at: AT, what }.draw(&mut fr, &view);
+            let z = view.depth(AT.0, AT.1, AT.2) as f32;
+            fr.dep.data.iter().filter(|&&d| d == z).count()
+        };
+        assert!(covered(true) > 200, "{}", covered(true));
+        assert_eq!(covered(false), 0);
     }
 
     /// The stretches of a band meet: drawn in pieces it is the band drawn whole.
