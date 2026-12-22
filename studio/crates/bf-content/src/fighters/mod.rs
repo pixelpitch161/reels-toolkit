@@ -60,6 +60,7 @@ pub mod violin;
 pub mod baritone_horn;
 pub mod bass_guitar;
 pub mod bass_sax;
+pub mod cimbasso;
 pub mod contrabass_clarinet;
 pub mod contrabassoon;
 pub mod cornet;
