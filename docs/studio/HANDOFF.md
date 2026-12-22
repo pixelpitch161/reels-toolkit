@@ -808,7 +808,9 @@ enemy, and whoever stands where the open window lands is safe. It has one form, 
   second), WRONG DOOR (five doors: batted in at one, out at another, three times, then the last door falls on it) and
   FULL HOUSE (under 250 HP: an opera house goes up storey by storey behind the far ropes and comes down over the whole
   ring; the Cimbasso holds the one lit square). The specials go one at a time and a front that only stands folds away
-  for them. Its roster kinds (`falling_set`, `mind_glass`, `wrong_door`, `full_house`) carry only names; every number is
+  for them. That counts both fighters in a mirror match: two Cimbassos that ran at each other would each aim at where
+  the other just went and leave the ring within a few steps. A run at an enemy never leaves the ropes; one that stands
+  against them is met from beside it (`open_side`). Its roster kinds (`falling_set`, `mind_glass`, `wrong_door`, `full_house`) carry only names; every number is
   a constant in the brain files, and the picture and the sound work from its own events (`cs_*`, `cg_*`, `cd_*`,
   `ch_*`, listed at the top of each file).
 - **The picture** is `bf-content/src/fighters/cimbasso/`: `flat.rs` draws any painted board in space with thickness,
@@ -824,7 +826,7 @@ enemy, and whoever stands where the open window lands is safe. It has one form, 
 - **The model** (`scripts/models/cimbasso_model.py`, photos and notes in `reference/models/cimbasso/`) was made from
   seven Commons photos.
 - **Balance.** Untuned it won 97%. Its hits are about an eighth weaker and it is frail, every hit on it counting 1.7
-  times (`FRAIL`). `ballfight pairs --only CIMBASSO --dmg 0.45 --seeds 12`: 60%, 2% without a K.O., the K.O. at 32 s
+  times (`FRAIL`). `ballfight pairs --only CIMBASSO --dmg 0.45 --seeds 12`: 58%, 2% without a K.O., the K.O. at 32 s
   on average. Of its houses about 60% hit, 8% spare, 16% miss and 16% are knocked over the wrong way. BASS DRUM,
   DRUMS, TUBA, TURNTABLES and VIOLIN beat it every time.
 - **The Classic sound lock** gained CIMBASSO v PIANO (the list wraps round to its first name).

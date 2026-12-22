@@ -280,3 +280,66 @@ fn a_special_waits_while_another_runs_or_a_house_falls() {
     run(&mut f, BLOW + 0.1);
     assert!(taken(&f, 0, ab), "a falling house lands first");
 }
+
+/// How a special that dashes at its enemy starts.
+type Start = fn(&mut Fight, usize);
+
+#[test]
+fn its_run_stays_inside_the_ropes_and_meets_an_enemy_that_stands_against_them() {
+    let p = pair();
+    let spots = [-2.4, -1.2, 0.0, 1.2, 2.4];
+    let runs: [(Start, &str, f64); 2] = [
+        (glass::start, "cg_hit", glass::HIT),
+        (doors::start, "cd_bat", doors::BATS[0]),
+    ];
+    for (start, meets, beats) in runs {
+        for (x, y) in spots.iter().flat_map(|&x| spots.iter().map(move |&y| (x, y))) {
+            for me in [[0.0, 0.0], [-2.0, 1.6], [2.3, 2.3], [1.9, -2.2]] {
+                if geom::norm(geom::sub([x, y], me)) < 1.2 {
+                    continue;
+                }
+                let mut f = testing::fight(&rework(&p), false);
+                let _sched = Schedule::new(&mut f);
+                place(&mut f, me, [x, y]);
+                start(&mut f, 0);
+                let (dt, lim) = (f.rules.dt, f.rules.a - radius(&f, 0) + 1e-9);
+                let case = format!("{meets}: from {me:?} at an enemy at {:?}", [x, y]);
+                for _ in 0..((beats + 0.1) * f.rules.beat / dt).ceil() as usize {
+                    step(&mut f, 0, dt);
+                    f.t += dt;
+                    let at = f.balls[0].p;
+                    assert!(
+                        at[0].abs() <= lim && at[1].abs() <= lim,
+                        "{case}: out over the ropes at {at:?}"
+                    );
+                    if !seen(&f.events, meets).is_empty() {
+                        break;
+                    }
+                }
+                assert_eq!(seen(&f.events, meets).len(), 1, "{case}: it gets there");
+                let gap = geom::norm(geom::sub(f.balls[0].p, f.balls[1].p));
+                assert!((1.18..1.4).contains(&gap), "{case}: body to body, not {gap:.2} apart");
+            }
+        }
+    }
+}
+
+#[test]
+fn two_cimbassos_run_their_specials_one_after_the_other() {
+    let [cimbasso, _] = pair();
+    let twins = [cimbasso.clone(), cimbasso];
+    // the ground rules of the first edition drop a special that cannot start, later ones let it wait
+    for edition in [1, 2] {
+        let mut setup = testing::bare_setup(&twins, 1);
+        let rework = BTreeMap::from([("rework".to_string(), Value::Int(edition))]);
+        setup.rules.apply(&rework).unwrap();
+        let mut f = testing::fight(&setup, false);
+        let _sched = Schedule::new(&mut f);
+        place(&mut f, [-1.0, 0.3], [1.0, -0.4]);
+        // the same beat unlocks it for both
+        assert!(fire(&mut f, 0, &twins[0].unlock1));
+        assert!(taken(&f, 1, &twins[1].unlock1), "the other's waits");
+        assert!(fire(&mut f, 1, &twins[1].unlock1));
+        assert!(busy(&f, 0) && !busy(&f, 1), "two runs at each other would never meet");
+    }
+}
