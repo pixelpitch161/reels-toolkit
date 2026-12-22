@@ -9,7 +9,9 @@ use std::sync::Arc;
 
 use bf_core::dmath;
 
+use super::fighters::RING;
 use super::fx::WHITE;
+use super::geo::Geo;
 use super::pen::{INK, mix};
 use crate::bold::pale;
 use crate::bold::px::{self, Surface, rnd};
@@ -92,9 +94,49 @@ pub struct Band {
     pub a: f64,
 }
 
+/// The near half of a fighter's ring on the screen: the light, the bands and the dust of a strike before it let it
+/// through, so whoever is struck stays whose it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RingAt {
+    /// Its middle, a ball's radius across and down there (pixels), and the boards' depth at its middle and a ball's
+    /// radius nearer.
+    c: (f64, f64),
+    r: (f64, f64),
+    z: (f64, f64),
+}
+
+impl RingAt {
+    /// The ring round floor point `at` through `view`.
+    pub fn new(view: &View, at: (f64, f64)) -> RingAt {
+        let near = (at.0, at.1 + Geo::BALL_R);
+        let c = view.to_screen(at.0, at.1, 0.0);
+        RingAt {
+            c,
+            r: (
+                Geo::BALL_R * view.px_per_unit(at.0, at.1, 0.0),
+                view.to_screen(near.0, near.1, 0.0).1 - c.1,
+            ),
+            z: (view.depth(at.0, at.1, 0.0), view.depth(near.0, near.1, 0.0)),
+        }
+    }
+
+    /// Whether pixel `(x, y)`, where the picture is `z` deep, shows its band: nothing stands before it there.
+    fn shows(&self, x: i32, y: i32, z: f32) -> bool {
+        let (u, v) = (
+            (f64::from(x) + 0.5 - self.c.0) / self.r.0,
+            (f64::from(y) + 0.5 - self.c.1) / self.r.1,
+        );
+        let out = u * u + v * v;
+        // (its dark outline too)
+        let (r0, r1) = (RING.0 - 0.04, RING.1 + 0.04);
+        let floor = self.z.0 + (self.z.1 - self.z.0) * v;
+        v > -0.2 && (r0 * r0..=r1 * r1).contains(&out) && f64::from(z) > floor - 0.25 * (self.z.0 - self.z.1)
+    }
+}
+
 impl Air {
-    /// Draws it on the frame through `view`.
-    pub fn draw(&self, fr: &mut Frame, view: &View) {
+    /// Draws it on the frame through `view`. What is not solid lets the `rings` behind it through.
+    pub fn draw(&self, fr: &mut Frame, view: &View, rings: &[RingAt]) {
         let k = view.px_per_unit(self.at.0, self.at.1, self.at.2);
         if !k.is_finite() || k <= 0.0 {
             return;
@@ -103,6 +145,10 @@ impl Air {
             pil: &mut fr.pil,
             dep: &mut fr.dep,
             z: view.depth(self.at.0, self.at.1, self.at.2) as f32,
+            rings: match self.what {
+                What::Body(_) => &[],
+                _ => rings,
+            },
         };
         match &self.what {
             What::Body(parts) => body(&mut img, view, parts),
@@ -133,6 +179,26 @@ struct Lay<'a> {
     pil: &'a mut Img<u8>,
     dep: &'a mut Img<f32>,
     z: f32,
+    /// The rings it lets through.
+    rings: &'a [RingAt],
+}
+
+/// How much of a shape that lets a ring through covers its band.
+const OVER_RING: f64 = 0.1;
+
+impl Lay<'_> {
+    /// How strong a colour `a` strong goes on at pixel `(x, y)`.
+    fn there(&self, x: i32, y: i32, a: f64) -> f64 {
+        if self.rings.is_empty() || x < 0 || y < 0 || x as usize >= self.dep.w || y as usize >= self.dep.h {
+            return a;
+        }
+        let z = self.dep.px(x as usize, y as usize)[0];
+        if self.rings.iter().any(|r| r.shows(x, y, z)) {
+            a * OVER_RING
+        } else {
+            a
+        }
+    }
 }
 
 impl Surface for Lay<'_> {
@@ -140,12 +206,14 @@ impl Surface for Lay<'_> {
         (self.pil.w, self.pil.h)
     }
     fn mix(&mut self, x: i32, y: i32, col: V3, a: f64) {
+        let a = self.there(x, y, a);
         self.pil.mix(x, y, col, a);
         if a > 0.5 && x >= 0 && y >= 0 && (x as usize) < self.dep.w && (y as usize) < self.dep.h {
             self.dep.px_mut(x as usize, y as usize)[0] = self.z;
         }
     }
     fn add(&mut self, x: i32, y: i32, col: V3, a: f64) {
+        let a = self.there(x, y, a);
         self.pil.add(x, y, col, a);
     }
     fn dim(&mut self, x: i32, y: i32, k: f64) {
@@ -498,8 +566,8 @@ fn star(img: &mut Lay, c: (f64, f64), r: f64, col: V3, u: f64, seed: u64) {
             if u < 0.38 { mix(col, WHITE, 0.15) } else { col },
             1.0,
         );
-        px::poly(img, &spiky(k * 0.70, 0.40), mix(col, WHITE, 0.65), 1.0);
-        px::poly(img, &spiky(k * 0.52, 0.36), WHITE, 1.0);
+        px::poly(img, &spiky(k * 0.64, 0.40), mix(col, WHITE, 0.65), 1.0);
+        px::poly(img, &spiky(k * 0.48, 0.36), WHITE, 1.0);
     }
 }
 
@@ -571,7 +639,7 @@ mod tests {
         let whole = geo.whole();
         let view = geo.view((whole.0, whole.1, 1.0), (0.0, 0.0));
         let mut fr = Frame::new([90.0, 80.0, 140.0]);
-        Air { at, what }.draw(&mut fr, &view);
+        Air { at, what }.draw(&mut fr, &view, &[]);
         let img = &fr.pil;
         (0..img.h)
             .flat_map(|y| (0..img.w).map(move |x| (x, y)))
@@ -623,12 +691,58 @@ mod tests {
             };
             let mut fr = Frame::new([90.0, 80.0, 140.0]);
             let what = What::Band(band, 0, 1);
-            Air { at: AT, what }.draw(&mut fr, &view);
+            Air { at: AT, what }.draw(&mut fr, &view, &[]);
             let z = view.depth(AT.0, AT.1, AT.2) as f32;
             fr.dep.data.iter().filter(|&&d| d == z).count()
         };
         assert!(covered(true) > 200, "{}", covered(true));
         assert_eq!(covered(false), 0);
+    }
+
+    /// A ring shows through what is thrown before it but not through a solid thing, nor where something nearer hides it.
+    #[test]
+    fn a_ring_shows_through_a_star() {
+        let geo = Geo::new(7);
+        let whole = geo.whole();
+        let view = geo.view((whole.0, whole.1, 1.0), (0.0, 0.0));
+        let foot = (AT.0, AT.1);
+        let ring = RingAt::new(&view, foot);
+        let back = [40.0, 90.0, 60.0];
+        // the ring's near half, a point every few degrees
+        let mid = Geo::BALL_R * (RING.0 + RING.1) / 2.0;
+        let band: Vec<(usize, usize)> = (1..16)
+            .map(|i| f64::from(i) * dmath::PI / 16.0)
+            .map(|a| view.to_screen(foot.0 + mid * dmath::cos(a), foot.1 + mid * dmath::sin(a), 0.0))
+            .map(|s| (s.0 as usize, s.1 as usize))
+            .collect();
+        // how far the ring's pixels are from what lay there, at most
+        let off = |what: What, rings: &[RingAt], before: f32| {
+            let mut fr = Frame::new(back);
+            fr.dep.data.fill(before);
+            let at = (AT.0, AT.1 + 60.0, 20.0);
+            Air { at, what }.draw(&mut fr, &view, rings);
+            band.iter()
+                .map(|&(x, y)| {
+                    let p = fr.pil.px(x, y);
+                    (0..3).map(|c| (f64::from(p[c]) - back[c]).abs()).fold(0.0, f64::max)
+                })
+                .fold(0.0, f64::max)
+        };
+        let star = || What::Star(90.0, [255.0, 180.0, 40.0], 0.0, 3);
+        let tool = What::Body(vec![Part {
+            form: Form::Dot((AT.0, AT.1 + 60.0, 20.0), 60.0),
+            col: [200.0, 40.0, 40.0],
+            finish: Finish::Plain,
+        }]);
+        let floor = view.depth(foot.0, foot.1 + mid, 0.0) as f32 + 1.0;
+        assert!(off(star(), &[], floor) > 150.0, "a star covers");
+        assert!(off(star(), &[ring], floor) < 100.0, "but lets the ring through");
+        assert!(off(tool, &[ring], floor) > 100.0, "a solid thing does not");
+        let ball = view.depth(foot.0, foot.1 + 100.0, Geo::BALL_R) as f32;
+        assert!(
+            off(star(), &[ring], ball) > 150.0,
+            "nor a star before a ball that hides it"
+        );
     }
 
     /// The stretches of a band meet: drawn in pieces it is the band drawn whole.

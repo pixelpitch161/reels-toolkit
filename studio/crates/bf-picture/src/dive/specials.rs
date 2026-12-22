@@ -1074,7 +1074,7 @@ mod tests {
                     let whole = geo.whole();
                     let view = geo.view((whole.0, whole.1, 1.0), (0.0, 0.0));
                     for a in &struck.air {
-                        a.draw(&mut fr, &view);
+                        a.draw(&mut fr, &view, &[]);
                     }
                     let img = &fr.pil;
                     for h in &s.hits {
@@ -1125,7 +1125,8 @@ mod tests {
             let rings = vec![ring; m.fighters.len()];
             let fs = Fighters::new(m, &Geo::new(m.stage));
             for s in &p.strikes {
-                let t = s.t + 0.03;
+                // (once the bubble is out from under it)
+                let t = s.t + 0.05;
                 // a guarded fighter still on the stage
                 if !s.guarded.iter().any(|&f| fs.ball(f, t).is_some()) {
                     continue;
@@ -1175,13 +1176,13 @@ mod tests {
                 let (rx, ry) = (2.6 * geo.cw + 22.0 * geo.k(), 2.6 * geo.ch + 22.0 * geo.k());
                 for age in [0.05, 0.15, 0.3, 0.5] {
                     let img = drawn(m, s.t + age, &cols, &rings);
-                    // what the ring draws in its grey and white (not a friendly push's red streak and its outline)
+                    // what the ring draws in its grey and white (not the light of the pushes, red and blue, however dim)
                     let ring = |p: &[u8]| {
                         let (lo, hi) = (
                             p.iter().min().copied().unwrap_or(0),
                             p.iter().max().copied().unwrap_or(0),
                         );
-                        hi > 40 && hi - lo < 40
+                        hi > 40 && hi - lo < 40 && lo > hi / 2
                     };
                     let far = (0..640usize)
                         .flat_map(|y| (0..360usize).map(move |x| (x, y)))

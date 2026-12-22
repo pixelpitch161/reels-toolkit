@@ -301,6 +301,7 @@ impl DivePicture {
             now,
             hands: self.crowd.hands(now.tp),
             struck: &struck,
+            rings: self.ringed(now.tp).map(|at| air::RingAt::new(&now.view, at)).collect(),
             balls: &balls,
             heat,
         };
@@ -868,6 +869,7 @@ pub(super) mod tests {
             now: &now,
             hands: Vec::new(),
             struck: &Struck::default(),
+            rings: Vec::new(),
             balls: &[],
             heat: Vec::new(),
         };

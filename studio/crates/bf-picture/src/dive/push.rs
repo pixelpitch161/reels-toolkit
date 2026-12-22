@@ -5,9 +5,11 @@
 //! as it slides ([`skid`]), and a flash on the LED wall's foot when it slides into it. A push of a teammate is red all
 //! through (CO2). The scrape it leaves in the boards is a floor mark ([`super::floor`]).
 
+use bf_core::dmath;
 use bf_stagedive::kit::{Form, Shape};
 use bf_stagedive::stage::Sq;
 
+use super::air::P3;
 use super::fighters::FRIENDLY;
 use super::fx::{Fx, MID, STAR_S, WHITE, angle, dist, eo, polar, seg, up};
 use super::geo::Geo;
@@ -42,11 +44,15 @@ pub(super) fn draw(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f64) {
         fx.dust(me, 60.0, seg(age, 0.0, 0.4), 11);
         fx.flash(up(me, MID), ring, 0.8, 70.0, age);
     }
-    let size = if s.hits.len() > FULL { 0.72 } else { 1.0 };
     for h in &s.hits {
         let col = colour(scene, p, h);
-        let from = blow_from(scene, s, h);
-        contact(fx, scene, h, from, col, age, size);
+        // (smaller too where the two trade places and stand in one another as it lands)
+        let size = if s.hits.len() > FULL || h.at == s.from {
+            0.72
+        } else {
+            1.0
+        };
+        contact(fx, scene, h, blow(scene, p, s, h), col, age, size);
         skid(fx, scene, h, col, age, t);
     }
     // every ball that hands the push on to the next one
@@ -55,8 +61,8 @@ pub(super) fn draw(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f64) {
         .map_or(shape(p) == Some(Shape::Chain), |sp| sp.form == Form::Chain);
     if chained {
         let row = links(s);
-        for (i, q) in row.iter().enumerate().take(row.len().saturating_sub(1)) {
-            handed_on(fx, scene, *q, scene.ring(p.who), age, i as u64);
+        for (i, q) in row.windows(2).enumerate() {
+            handed_on(fx, (scene.at(q[0]), scene.at(q[1])), scene.ring(p.who), age, i as u64);
         }
     }
 }
@@ -71,12 +77,31 @@ fn colour(scene: &Scene, p: &Play, h: &Hit) -> V3 {
     if h.friendly { FRIENDLY } else { scene.ring(p.who) }
 }
 
-/// The angle over the floor the blow on `h` goes: the way it was sent, else away from the mover.
-fn blow_from(scene: &Scene, s: &Strike, h: &Hit) -> f64 {
-    match h.dir {
+/// How far from the struck ball's middle a blow lands: between it and the striker, so the ball still reads.
+const OFF: f64 = 54.0;
+
+/// Where a blow going `way` over the floor lands on the ball standing at `foot`: beside it, and for the camera never
+/// over its middle: low when it comes from the front, high when it comes from behind.
+pub(super) fn touch(foot: (f64, f64), way: f64) -> P3 {
+    let s = dmath::sin(way);
+    let h = MID * (1.05 + if s < 0.0 { 0.75 } else { 0.45 } * s);
+    up(polar(foot, way, -OFF), h)
+}
+
+/// Where the blow on `h` lands and the angle over the floor it goes: the way it was sent, else away from the mover, or
+/// from the marked square beside it that something fell on. Whoever stands on that one is hit from above.
+fn blow(scene: &Scene, p: &Play, s: &Strike, h: &Hit) -> (P3, f64) {
+    let near = |q: &Sq| (q.c - h.at.c).abs().max((q.r - h.at.r).abs()) <= 1;
+    let fell = p.marked.iter().copied().find(near);
+    let foot = scene.at(h.at);
+    let way = match h.dir {
         Some(d) => scene.ang(d),
-        None => angle(scene.at(s.from), scene.at(h.at)),
+        None => angle(scene.at(fell.unwrap_or(s.from)), foot),
+    };
+    if fell == Some(h.at) {
+        return (up(foot, MID + OFF * std::f64::consts::SQRT_2), way);
     }
+    (touch(foot, way), way)
 }
 
 /// The squares a strike's pushes go through, in the order they light up, each with whether a teammate is pushed there:
@@ -137,19 +162,19 @@ fn path(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64) {
     }
 }
 
-/// The blow on `h`: the flash between striker and struck, the star, the sparks, the light and the dust.
-fn contact(fx: &mut Fx, scene: &Scene, h: &Hit, way: f64, col: V3, age: f64, size: f64) {
+/// The blow on `h`, landing at `at` and going `way`: the flash between striker and struck, the star, the sparks, the light
+/// and the dust.
+fn contact(fx: &mut Fx, scene: &Scene, h: &Hit, (at, way): (P3, f64), col: V3, age: f64, size: f64) {
     let foot = scene.at(h.at);
     let seed = h.who as u64 * 7 + (h.at.c as u64) * 13 + h.at.r as u64;
-    let at = up(polar(foot, way, -MID * 0.98), MID * 1.05);
-    fx.star(at, 62.0 * size, col, age, seed);
+    fx.star(at, 50.0 * size, col, age, seed);
     // the white-hot point, blooming past the star and cooling into the colour
     let hot = 1.0 - seg(age, 0.03, 0.22);
     if hot > 0.0 {
-        fx.glow(at, 34.0 * size, WHITE, 0.55 * hot * hot);
-        fx.glow(at, 96.0 * size, col, 0.36 * hot);
+        fx.glow(at, 26.0 * size, WHITE, 0.5 * hot * hot);
+        fx.glow(at, 46.0 * size, col, 0.30 * hot);
     }
-    fx.flash(at, col, 1.5 * size, 84.0, age);
+    fx.flash(at, col, 1.2 * size, 84.0, age);
     fx.embers(
         at,
         way,
@@ -165,13 +190,14 @@ fn contact(fx: &mut Fx, scene: &Scene, h: &Hit, way: f64, col: V3, age: f64, siz
     fx.dust(foot, 62.0 * size, seg(age, 0.02, 0.55), seed);
 }
 
-/// A ball that hands the push on without going itself: a small flash and star where the two touch.
-fn handed_on(fx: &mut Fx, scene: &Scene, q: Sq, col: V3, age: f64, i: u64) {
-    let at = up(scene.at(q), MID * 1.3);
+/// A ball that hands the push on without going itself: a small flash and star where it touches the next one (`from` and
+/// `to` the two balls' floor points).
+fn handed_on(fx: &mut Fx, (from, to): ((f64, f64), (f64, f64)), col: V3, age: f64, i: u64) {
+    let at = touch(to, angle(from, to));
     let age = age - 0.02 * i as f64;
     fx.star(at, 36.0, col, age, 31 + i);
     if (0.0..0.2).contains(&age) {
-        fx.glow(at, 40.0, mix(col, WHITE, 0.6), 0.8 * (1.0 - age / 0.2));
+        fx.glow(at, 30.0, mix(col, WHITE, 0.6), 0.6 * (1.0 - age / 0.2));
     }
     fx.flash(at, col, 1.4, 70.0, age);
 }
@@ -206,7 +232,7 @@ fn skid(fx: &mut Fx, scene: &Scene, h: &Hit, col: V3, age: f64, t: f64) {
         if d < gone {
             let u = seg(age, 0.03 + 0.03 * f64::from(i), 0.5 + 0.04 * f64::from(i));
             let side = if i % 2 == 0 { 22.0 } else { -22.0 };
-            let at = polar(polar(start, way, d), way + bf_core::dmath::PI / 2.0, side);
+            let at = polar(polar(start, way, d), way + dmath::PI / 2.0, side);
             if u > 0.0 {
                 fx.puff(up(at, 8.0 + 8.0 * u), 19.0, super::fx::DUST, u, seed + u64::from(i));
             }
@@ -219,7 +245,7 @@ fn skid(fx: &mut Fx, scene: &Scene, h: &Hit, col: V3, age: f64, t: f64) {
         if (0.0..0.35).contains(&bonk) {
             let left = 1.0 - bonk / 0.35;
             fx.glow(at, 110.0, mix(WALL_LIGHT, WHITE, 0.4 * left), 0.8 * left);
-            fx.embers(at, bf_core::dmath::PI / 2.0, bonk, 0.35, 10, 240.0, WALL_LIGHT, seed);
+            fx.embers(at, dmath::PI / 2.0, bonk, 0.35, 10, 240.0, WALL_LIGHT, seed);
             fx.pool((x, 20.0), 120.0 * eo(0.4 + bonk), WALL_LIGHT, left);
         }
         fx.flash((x, 24.0, 70.0), WALL_LIGHT, 3.0, 120.0, bonk);

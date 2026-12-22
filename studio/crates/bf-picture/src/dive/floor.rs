@@ -297,12 +297,19 @@ impl FloorMarks {
                 let up =
                     ease_out(seg(t, s.t0 - RISE, s.t0)) * (1.0 - ease_in(seg(t, s.t1, s.t1 + 0.35))) * self.kept(t);
                 if up > 0.02 {
-                    wall(self.mid(s.sq), kind, WALL_H * up)
+                    wall(self.wall_at(s.sq), kind, WALL_H * up)
                 } else {
                     Vec::new()
                 }
             })
             .collect()
+    }
+
+    /// The floor point a wall on square `sq` stands at: in front of the square's middle, so it hides nothing of the ring of
+    /// whoever stands behind it.
+    fn wall_at(&self, sq: Sq) -> (f64, f64) {
+        let (x, y) = self.mid(sq);
+        (x, y + 14.0)
     }
 
     /// How much of the marks is left at `t`: all of it until the last bar, then fading to none over its first beat.
@@ -601,11 +608,11 @@ impl FloorMarks {
             }
         }
         for &(s, kind) in self.walls.iter().filter(|(s, _)| t >= s.t0 - RISE && t < s.t1 + 0.4) {
-            let (at, seed) = (self.mid(s.sq), s.sq.c as u64 * 19 + s.sq.r as u64);
+            let (at, seed) = (self.wall_at(s.sq), s.sq.c as u64 * 19 + s.sq.r as u64);
             let (rise, sink) = (t - s.t0 + RISE, t - s.t1);
             if kind == WallKind::Fog {
                 let a = seg(rise, 0.0, 0.3) * (1.0 - seg(sink, 0.0, 0.4)) * kept;
-                fog(fx, at, a, t, seed);
+                fog(fx, self.mid(s.sq), a, t, seed);
                 continue;
             }
             for (k, age) in [rise, sink].into_iter().enumerate() {
@@ -632,7 +639,7 @@ impl FloorMarks {
         for &(sq, kind, d, t0) in &self.knocks {
             let age = t - t0;
             let d = d.map_or(dmath::PI / 2.0, |d| dmath::atan2(f64::from(d.dr), f64::from(d.dc)));
-            let at = up(polar(self.mid(sq), d, -18.0), 30.0);
+            let at = up(polar(self.wall_at(sq), d, -18.0), 30.0);
             let [body, edge] = palette(kind);
             fx.star(at, 34.0, edge, age, 7);
             fx.chips(at, Some(d + dmath::PI), age, 0.7, 7, 220.0, body, 3 + sq.c as u64);
@@ -1060,12 +1067,14 @@ fn aim(sheet: &mut Sheet, at: (f64, f64), col: V3, a: f64, t: f64) {
 /// A cracked square: cracks branching out from where it was struck, `grow` of the way, each a dark split with its lit
 /// edge beside it, wider and deeper as `late` goes to 1; `shake` moves them.
 fn crack(sheet: &mut Sheet, q: Sq, grow: f64, late: f64, shake: f64, a: f64) {
+    /// One straight piece of a crack: from, to, how wide.
+    type Piece = ((f64, f64), (f64, f64), f64);
     let seed = (i64::from(q.c) * 7 + i64::from(q.r)).unsigned_abs() + 3;
     let c = (
         (f64::from(q.c) + 0.5) * Geo::SQ + shake,
         (f64::from(q.r) + 0.5) * Geo::SQ,
     );
-    let mut lines: Vec<((f64, f64), (f64, f64), f64)> = Vec::new();
+    let mut lines: Vec<Piece> = Vec::new();
     for i in 0..7u64 {
         let way = (i as f64 + 0.55 * rnd(seed, i)) * dmath::TAU / 7.0;
         let long = (34.0 + 17.0 * rnd(seed, 10 + i)) * grow;
@@ -1136,7 +1145,7 @@ fn hole(sheet: &mut Sheet, q: Sq, u: f64, deeper: bool, a: f64) {
     };
     let outer = mouth(-2.5);
     // the splintered edge round it, then the dark
-    sheet.own().poly(&outer, [6.0, 4.0, 11.0], a);
+    sheet.own().poly(&outer, [0.0; 3], a);
     let mut pen = sheet.paint();
     pen.poly(&outer, [152.0, 134.0, 164.0], 0.95 * a);
     pen.poly(&mouth(1.0), [6.0, 4.0, 11.0], a);

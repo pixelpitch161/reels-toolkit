@@ -175,7 +175,7 @@ fn blasts(fx: &mut Fx, w: &Way, brass: V3, hi: V3, age: f64) {
         fx.blast(mouth, w.ang, w.len - w.r + 14.0, 0.52, c, seg(age, from, from + 0.3), 2);
         let left = 1.0 - seg(age, from, from + 0.12);
         if age >= from && left > 0.0 {
-            fx.glow(mouth, 44.0, mix(brass, WHITE, 0.6), 0.8 * left);
+            fx.glow(mouth, 32.0, mix(brass, WHITE, 0.4), 0.4 * left);
         }
     }
 }
@@ -537,7 +537,12 @@ fn wrecking_ball(fx: &mut Fx, w: &Way, iron: V3, shine: V3, age: f64) {
 
 /// The Viola: a bow slash across the target; after counting three rests it comes twice, and bigger.
 fn bow_slash(fx: &mut Fx, w: &Way, col: V3, hi: V3, rested: bool, age: f64) {
-    let hub = w.on(w.len - 62.0, MID + 10.0);
+    // it cuts through where the two touch, and on into the target as it follows through
+    // (low over a target farther from the camera, high over a nearer one: beside its instrument)
+    let hub = w.on(
+        w.len - 62.0 - 26.0 * (1.0 - eo(seg(age, 0.0, 0.2))),
+        MID + 14.0 * dmath::sin(w.ang),
+    );
     let slash = |fx: &mut Fx, from: f64, r: f64, sign: f64, c: V3| {
         let u = seg(age, from, from + 0.12);
         let left = 1.0 - seg(age, from + 0.13, from + 0.34);
@@ -559,7 +564,7 @@ fn bow_slash(fx: &mut Fx, w: &Way, col: V3, hi: V3, rested: bool, age: f64) {
                 );
             fx.tool(bow);
         }
-        fx.glow(up(polar((hub.0, hub.1), w.ang, r), hub.2), 70.0, c, 0.4 * left);
+        fx.glow(up(polar((hub.0, hub.1), w.ang, r), hub.2), 50.0, c, 0.3 * left);
     };
     slash(fx, -0.1, 62.0, 1.0, col);
     if rested {

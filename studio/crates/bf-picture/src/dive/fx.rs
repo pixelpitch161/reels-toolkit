@@ -7,10 +7,10 @@
 //!
 //! - **On the boards** ([`Fx::floor`] a pen the show's light falls on, [`Fx::light`] a pen that adds light of its own,
 //!   and [`Fx::square`], [`Fx::pool`], [`Fx::lane`], [`Fx::shock`], [`Fx::scorch`]): under the fighters and under their
-//!   rings, which always come out whole.
+//!   rings: nothing of it is seen inside a ring.
 //! - **In the air** ([`Fx::tool`], [`Fx::blade`], [`Fx::beam`], [`Fx::bolt`], [`Fx::shot`], [`Fx::star`], [`Fx::puff`],
 //!   [`Fx::chips`], [`Fx::ring3`], [`Fx::note`], [`Fx::streaks`]): outlined shapes at points with a height, each hidden
-//!   by the balls nearer the camera.
+//!   by the balls nearer the camera. The rings behind them show through all but the solid things (tools, chips, notes).
 //! - **Light** ([`Fx::glow`] blooms on the picture, [`Fx::flash`] and [`Fx::lit`] light the boards, the balls and the
 //!   front rows, [`Fx::sparks`], [`Fx::embers`]).
 //!
@@ -43,7 +43,7 @@ use super::pen::{INK, Pen, mix};
 use super::sheet::Sheet;
 use super::show::ShowNow;
 use crate::bold::px::rnd;
-use crate::boxlook::{Frame, Rig, View, fx::Spray};
+use crate::boxlook::{DrawnBall, Frame, Rig, View, fx::Spray};
 use crate::camera::V3;
 
 /// White.
@@ -60,6 +60,26 @@ const MOST_LIGHTS: usize = 6;
 
 /// How things thrown fall, floor units a second a second.
 const FALL: f64 = 900.0;
+
+/// How bright to the eye a light on the boards is at most (its colour's luminance, of 255): a yellow or a white one is
+/// held to it, or it would bleach the boards.
+const FULL_LIGHT: f64 = 175.0;
+
+/// How bright `col` is to the eye, of 255.
+fn luminance(col: V3) -> f64 {
+    0.30 * col[0] + 0.59 * col[1] + 0.11 * col[2]
+}
+
+/// `col` as it lies on the boards when they are lit in it: a white one silver, or it would hide them.
+fn lying(col: V3) -> V3 {
+    let white = col[0].min(col[1]).min(col[2]) / 255.0;
+    col.map(|c| c * (1.0 - 0.38 * white))
+}
+
+/// How much of its strength a light in `col` adds to the boards.
+fn tame(col: V3) -> f64 {
+    (FULL_LIGHT / luminance(col).max(1.0)).min(1.0)
+}
 
 /// `u` eased out (the kit's `eo`).
 pub fn eo(u: f64) -> f64 {
@@ -335,16 +355,50 @@ impl Struck {
         show.rig
     }
 
-    /// Files the glows on the frame.
-    pub fn draw_glows(&self, fr: &mut Frame, view: &View) {
+    /// Files the glows on the frame, over which the balls in `drawn` stand: each is kept off their middles, where it would
+    /// bleach who stands there. One beside a ball ends at its middle, and one set on a ball goes round it instead.
+    pub fn draw_glows(&self, fr: &mut Frame, view: &View, drawn: &[DrawnBall]) {
         for g in &self.glows {
             let k = view.px_per_unit(g.at.0, g.at.1, g.at.2);
             let s = view.to_screen(g.at.0, g.at.1, g.at.2);
             if g.k > 0.0 && k > 0.0 && s.0.is_finite() && s.1.is_finite() {
-                fr.glow(s.0, s.1, (g.r * k).max(1.0), g.col, g.k);
+                for (at, r, k) in kept_off(s, (g.r * k).max(1.0), g.k, drawn) {
+                    fr.glow(at.0, at.1, r, g.col, k);
+                }
             }
         }
     }
+}
+
+/// The glow at screen point `s`, `r` pixels in radius and `k` strong, kept off the middles of the balls in `drawn`: the
+/// glows to draw for it (where, radius, strength).
+fn kept_off(s: (f64, f64), r: f64, k: f64, drawn: &[DrawnBall]) -> Vec<((f64, f64), f64, f64)> {
+    let on = drawn
+        .iter()
+        .map(|b| (dist(b.s, s), b))
+        .filter(|(d, b)| *d < 0.5 * b.rp)
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = match on {
+        // round its rim, reaching out as far as the one would, within reason
+        Some((_, b)) if r > b.rp => {
+            let small = (r - 0.6 * b.rp).min(0.8 * b.rp);
+            (0..12)
+                .map(|i| {
+                    (
+                        polar(b.s, f64::from(i) * dmath::TAU / 12.0, 1.15 * b.rp),
+                        small,
+                        0.35 * k,
+                    )
+                })
+                .collect()
+        }
+        Some(_) => vec![(s, r, k.min(0.25))],
+        None => vec![(s, r, k)],
+    };
+    for (at, r, _) in &mut out {
+        *r = drawn.iter().fold(*r, |r, b| r.min(dist(b.s, *at).max(0.5 * b.rp)));
+    }
+    out
 }
 
 /// What a strike draws with: see the module.
@@ -393,14 +447,16 @@ impl<'a> Fx<'a> {
     /// Square `q` lit up in `col`, `k` strong (0 to 1): soft at its edges, brighter in the middle.
     pub fn square(&mut self, q: Sq, col: V3, k: f64) {
         let (x, y) = (f64::from(q.c) * Geo::SQ, f64::from(q.r) * Geo::SQ);
-        // (the boards take the colour first: light alone would only bleach them)
-        for (ins, a) in [(3.0, 0.34), (8.0, 0.3), (15.0, 0.2)] {
+        // (the boards take the colour first, as it is under any light: light alone would only bleach them)
+        let col = lying(col);
+        let mut pen = self.sheet.own();
+        for (ins, a) in [(3.0, 0.32), (8.0, 0.28), (15.0, 0.2), (27.0, 0.12)] {
             let side = Geo::SQ - 2.0 * ins;
-            self.floor()
-                .rrect(x + ins, y + ins, side, side, 4.0 + ins * 0.6, col, a * k.min(1.0));
+            pen.rrect(x + ins, y + ins, side, side, 4.0 + ins * 0.6, col, a * k.min(1.0));
         }
+        let k = k * tame(col);
         let mut pen = self.light();
-        for (ins, a) in [(4.0, 0.06), (9.0, 0.05), (17.0, 0.05), (27.0, 0.06), (38.0, 0.08)] {
+        for (ins, a) in [(9.0, 0.03), (17.0, 0.04), (27.0, 0.05), (38.0, 0.07)] {
             let side = Geo::SQ - 2.0 * ins;
             pen.rrect(x + ins, y + ins, side, side, 4.0 + ins * 0.6, col, a * k);
         }
@@ -411,15 +467,17 @@ impl<'a> Fx<'a> {
         if k <= 0.0 {
             return;
         }
-        // (many thin steps, so no edge shows; the boards take the colour, light alone would only bleach them)
+        // (many thin steps, so no edge shows; the boards take the colour, as in a square)
         const N: u32 = 14;
+        let col = lying(col);
+        let step = |i: u32| r * (1.0 - f64::from(i) / f64::from(N));
+        let mut pen = self.sheet.own();
         for i in 0..N {
-            let s = r * (1.0 - f64::from(i) / f64::from(N));
-            self.floor().disc(at, s, col, 0.075 * k.min(1.5));
+            pen.disc(at, step(i), col, 0.07 * k.min(1.5));
         }
+        let mut pen = self.light();
         for i in 0..N {
-            let s = r * (1.0 - f64::from(i) / f64::from(N));
-            self.light().disc(at, s, col, 0.024 * k);
+            pen.disc(at, step(i), col, 0.014 * k * tame(col));
         }
     }
 
@@ -429,6 +487,8 @@ impl<'a> Fx<'a> {
         if l < 1.0 || k <= 0.0 {
             return;
         }
+        let col = lying(col);
+        let k = k * tame(col);
         let n = ((q.1 - p.1) / l, (p.0 - q.0) / l);
         let mut pen = self.light();
         for (s, a, from) in [(1.0, 0.16, 0.0), (0.62, 0.22, 0.12), (0.26, 0.34, 0.3)] {
@@ -641,9 +701,12 @@ impl<'a> Fx<'a> {
     }
 
     /// An impact star at `at`, `r` out to its spikes: big and white hot for two frames, broken open for one more, gone
-    /// after a tenth of a second.
+    /// after a tenth of a second. The hit stop holds its first frame, so set it beside the ball it strikes, not on its
+    /// middle.
     pub fn star(&mut self, at: P3, r: f64, col: V3, age: f64, seed: u64) {
         if (0.0..STAR_S).contains(&age) {
+            // (a pale one is deepened, so its white middle still stands out)
+            let col = mix(INK, col, (190.0 / luminance(col).max(1.0)).min(1.0));
             // (a little nearer the camera than the ball it is on)
             self.air((at.0, at.1 + 6.0, at.2 + 6.0), What::Star(r, col, age / STAR_S, seed));
         }
@@ -754,7 +817,7 @@ impl<'a> Fx<'a> {
                 c,
                 ((1.0 - q) * 2.4).min(1.0),
             );
-            self.glow(up(polar((at.0, at.1), ang, len * q), at.2), 34.0, col, 0.4 * (1.0 - q));
+            self.glow(up(polar((at.0, at.1), ang, len * q), at.2), 34.0, col, 0.3 * (1.0 - q));
         }
     }
 
@@ -818,7 +881,8 @@ impl<'a> Fx<'a> {
 
     // ---- light
 
-    /// Light added to the picture round `at`, `r` across the floor, for the bloom.
+    /// Light added to the picture round `at`, `r` across the floor, for the bloom. It stops short of the balls' middles,
+    /// and set on a ball it goes round it ([`Struck::draw_glows`]).
     pub fn glow(&mut self, at: P3, r: f64, col: V3, k: f64) {
         if k > 0.0 {
             self.out.glows.push(Glow { at, r, col, k });
@@ -966,6 +1030,33 @@ mod tests {
             assert!((0..200).all(|i| at(f64::from(i) * 0.02).2 >= 3.0));
             assert_eq!(at(3.0), at(4.0));
         }
+    }
+
+    /// No glow bleaches a ball's middle, wherever it is set and however big it is; one set on a ball still shows round it.
+    #[test]
+    fn glows_keep_off_the_balls_middles() {
+        let (c, rp) = ((100.0, 100.0), 24.0);
+        let ball = |k: usize, s: (f64, f64)| DrawnBall { k, s, rp };
+        let drawn = [ball(0, c), ball(1, (140.0, 118.0))];
+        // how much of the glows lies at a point (the kit's kernel, about)
+        let light = |glows: &[((f64, f64), f64, f64)], p: (f64, f64)| -> f64 {
+            let one = |&(at, r, k): &((f64, f64), f64, f64)| k * (1.0 - dist(at, p) / r).max(0.0);
+            glows.iter().map(|g| one(g) * one(g) / g.2).sum()
+        };
+        for d in 0..40 {
+            for r in [8.0, 30.0, 60.0] {
+                let s = polar(c, 0.7 * f64::from(d), f64::from(d) * 1.5);
+                let glows = kept_off(s, r, 0.8, &drawn);
+                for b in &drawn {
+                    let on = light(&glows, b.s);
+                    assert!(on <= 0.26, "{on:.2} on a ball's middle, {d} off, {r} px");
+                }
+                if d == 0 && r > rp {
+                    assert!(light(&glows, (c.0 - 1.2 * rp, c.1)) > 0.2, "it shows round the ball");
+                }
+            }
+        }
+        assert_eq!(kept_off((10.0, 10.0), 30.0, 0.8, &drawn), [((10.0, 10.0), 30.0, 0.8)]);
     }
 
     /// A strike's light is up as it lands and gone in 0.4 s.

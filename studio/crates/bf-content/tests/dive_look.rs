@@ -160,12 +160,7 @@ fn kit_fights(only: &[&str]) -> Vec<Fight> {
     let base = FightFile::parse(base).expect("a fight file");
     let play = |names: [Vec<String>; 2], seed: u64| {
         let mut ff = base.clone();
-        ff.fighters = names
-            .iter()
-            .map(|s| s[0].clone())
-            .collect::<Vec<_>>()
-            .try_into()
-            .expect("two");
+        ff.fighters = names.iter().map(|s| s[0].clone()).collect();
         ff.dive.kind = "squads".to_string();
         ff.dive.sides = names.to_vec();
         ff.tempo_bpm = 30.0 * 240.0 / VIDEO;

@@ -9,6 +9,7 @@ use bf_stagedive::kit::Shape;
 use super::fx::{Fx, MID, Place, Tool, WHITE, polar, seg, up};
 use super::pen::{INK, mix};
 use super::powers::{Look, Motif, Play, Pop, Scene, Strike, hex};
+use super::push::touch;
 use super::{lines, rounds};
 
 /// A sticky popping: a star where it sat, sparks, and the plunger (or the afterglow) thrown off tumbling.
@@ -25,10 +26,11 @@ pub(super) fn draw_pop(fx: &mut Fx, scene: &Scene, pop: &Pop, t: f64) {
         hi: hex(0xc8a070),
     });
     let from = polar(at, way, -MID);
-    fx.star(up(from, MID), 58.0, look.col, age, 23);
-    fx.flash(up(from, MID), look.col, 2.6, 95.0, age);
-    fx.glow(up(from, MID), 90.0, look.col, 0.7 * (1.0 - seg(age, 0.0, 0.25)));
-    fx.embers(up(from, MID), way, age, 0.5, 12, 300.0, mix(look.col, WHITE, 0.3), 23);
+    let blow = touch(at, way);
+    fx.star(blow, 54.0, look.col, age, 23);
+    fx.flash(blow, look.col, 1.8, 95.0, age);
+    fx.glow(blow, 46.0, look.col, 0.6 * (1.0 - seg(age, 0.0, 0.25)));
+    fx.embers(blow, way, age, 0.5, 12, 300.0, mix(look.col, WHITE, 0.3), 23);
     fx.shock(at, 110.0, seg(age, 0.0, 0.34), look.col);
     fx.dust(at, 58.0, seg(age, 0.0, 0.5), 23);
     // what sat there flies off the way it came, up and over

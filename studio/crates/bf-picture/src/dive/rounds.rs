@@ -40,17 +40,32 @@ pub(super) fn quake(fx: &mut Fx, me: (f64, f64), reach: f64, ring: V3, age: f64,
     // the force, off the boards: thick, bright, thinning as it goes
     let u = seg(age, 0.0, 0.36);
     if u < 1.0 {
+        // (it starts clear of the striker's own ring, which is what the picture holds on)
         fx.ring3(
             up(me, 14.0),
-            66.0 + (reach * 0.92 - 66.0) * eo(u),
-            24.0 * (1.0 - u) + 2.0,
+            92.0 + (reach * 0.92 - 92.0) * eo(u),
+            19.0 * (1.0 - u) + 2.0,
             ring,
             (2.5 * (1.0 - u)).min(1.0),
         );
     }
     // the boards jump: little slabs thrown up where the shock passes
-    fx.chips(up(me, 8.0), None, age, 0.8, 14, 300.0, [124.0, 108.0, 146.0], 31 + seed);
-    fx.dust(me, 78.0, seg(age, 0.0, 0.6), 3 + seed);
+    // (from outside its ring, so none comes to lie on it)
+    for i in 0..7u64 {
+        let an = (i as f64 + 0.7) * dmath::TAU / 7.0;
+        let at = up(polar(me, an, 64.0), 8.0);
+        fx.chips(
+            at,
+            Some(an),
+            age,
+            0.8,
+            2,
+            260.0,
+            [124.0, 108.0, 146.0],
+            31 + 7 * seed + i,
+        );
+    }
+    fx.dust(me, 104.0, seg(age, 0.0, 0.6), 3 + seed);
     for i in 0..7u64 {
         let an = (i as f64 + 0.4) * dmath::TAU / 7.0;
         let u = seg(age, 0.10, 0.62);

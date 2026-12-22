@@ -1,5 +1,6 @@
 //! One moment of the video ([`Now`]) and what the picture draws of it inside the look kit's frame ([`Scene`]).
 
+use super::air::RingAt;
 use super::crowd::draw_hands;
 use super::festival::{self, Festival};
 use super::fx::Struck;
@@ -50,6 +51,8 @@ pub struct Scene<'a> {
     pub hands: Vec<((f64, f64, f64), f64)>,
     /// What the strikes show off the boards.
     pub struck: &'a Struck,
+    /// The fighters' rings, which show through what the strikes throw before them.
+    pub rings: Vec<RingAt>,
     /// The frame's balls, the fighters on the stage first.
     pub balls: &'a [Ball],
     /// How hot each of the fighters' rims burns, 0 to 1 ([`super::fighters::Fighters::heat`]).
@@ -92,7 +95,7 @@ impl Hooks for Scene<'_> {
 
     fn draw_item(&self, item: &Item, fr: &mut Frame, view: &View, _rig: &Rig) {
         if let Some(i) = item.key.checked_sub(AIR) {
-            self.struck.air[i as usize].draw(fr, view);
+            self.struck.air[i as usize].draw(fr, view, &self.rings);
             return;
         }
         match item.key.checked_sub(festival::OWN) {
@@ -123,7 +126,7 @@ impl Hooks for Scene<'_> {
             }
         }
         self.place.glows(fr, view, self.now.pulse());
-        self.struck.draw_glows(fr, view);
+        self.struck.draw_glows(fr, view, drawn);
     }
 
     fn air(&self, img: &mut Img<f64>, view: &View) {
