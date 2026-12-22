@@ -685,14 +685,14 @@ fn timings() {
             worst.join(", ")
         );
         // a calm stretch and the winners' shot as the video draws them, frame after frame, nothing kept from before
-        let calm = fight.m.turns.get(1).map(|t| t.t_end - 2.0 * beat);
+        let calm = fight.m.turns.get(1).map(|t| t.t_end - 0.5 * fight.m.clock.bar);
         for (what, from) in [("calm", calm), ("the winners", fight.m.t_ko.map(|k| k + 3.0))] {
             let Some(from) = from else { continue };
-            let t0 = Instant::now();
+            let t0 = cpu_ms();
             for k in 0..45 {
                 fight.pic.frame((from * 30.0) as usize + k);
             }
-            println!("  {what}: {:.0} ms a frame", t0.elapsed().as_secs_f64() * 1e3 / 45.0);
+            println!("  {what}: {:.2} of Boxing's", (cpu_ms() - t0) / 45.0 / one);
         }
     }
 }
