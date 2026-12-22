@@ -46,11 +46,11 @@ pub fn under(fr: &mut Frame, cam: &Cam, marks: &[Mark]) {
                     px::line(&mut fr.pil, tail, head, w, *col, *a);
                 }
             }
-            Mark::Sign { at, u } => {
+            Mark::Sign { at, tall, u } => {
                 // up out of the floor on its pole, with a jolt past its height
                 let (c, k) = on(cam, *at);
                 let r = 1.32 * k;
-                let top = (c.0, c.1 - (2.25 * k) * u + 0.3 * r);
+                let top = (c.0, c.1 - (tall * k) * u + 0.3 * r);
                 if *u > 0.03 {
                     px::line(&mut fr.pil, c, (c.0, top.1), 9.0, INK, 1.0);
                     px::line(&mut fr.pil, c, (c.0, top.1), 5.0, [196.0, 208.0, 220.0], 1.0);
@@ -58,7 +58,39 @@ pub fn under(fr: &mut Frame, cam: &Cam, marks: &[Mark]) {
                 }
             }
             Mark::Dust { at, u, r, seed } => dust(fr, cam, *at, *u, *r, *seed),
+            Mark::Cheek { at, r, tall, col } => {
+                let (c, k) = on(cam, *at);
+                cheek(&mut fr.pil, c, (r * k, r * k * tall), *col);
+            }
             _ => {}
+        }
+    }
+}
+
+/// What sticks out of a ball that is shut in: its rim in its own colour, its glass.
+fn cheek<S: Surface + ?Sized>(s: &mut S, c: P2, (rx, ry): P2, col: V3) {
+    let (x0, x1) = ((c.0 - rx).floor() as i32 - 3, (c.0 + rx).ceil() as i32 + 3);
+    let (y0, y1) = ((c.1 - ry).floor() as i32 - 3, (c.1 + ry).ceil() as i32 + 3);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let (dx, dy) = ((f64::from(x) + 0.5 - c.0) / rx, (f64::from(y) + 0.5 - c.1) / ry);
+            let d = dmath::hypot(dx, dy);
+            let px = 1.0 / rx.min(ry);
+            let v = if d > 1.0 + 1.5 * px {
+                continue;
+            } else if d > 1.0 {
+                INK
+            } else if d > 0.74 {
+                // lit from above
+                col.map(|v| (v * (0.92 - 0.30 * dy)).min(255.0))
+            } else if d > 0.74 - 1.6 * px {
+                INK
+            } else if dmath::hypot(dx + 0.26, dy + 0.34) < 0.16 {
+                PAPER
+            } else {
+                [198.0, 206.0, 214.0].map(|v| v * (0.95 - 0.12 * dy))
+            };
+            s.mix(x, y, v, 1.0);
         }
     }
 }
@@ -104,6 +136,20 @@ pub fn over(fr: &mut Frame, cam: &Cam, marks: &[Mark]) {
             Mark::Note { at, col, a, big } => {
                 let (c, _) = on(cam, *at);
                 note(&mut fr.pil, c, *big, *col, *a);
+            }
+            Mark::Rim { at, r, col, a } => {
+                // its outline where it is under the covers: dashes
+                let (c, k) = on(cam, *at);
+                for (w, col) in [(5.0, INK), (2.6, *col)] {
+                    for i in 0..9 {
+                        let q = |u: f64| {
+                            let v = TAU * (f64::from(i) + u) / 9.0;
+                            (c.0 + dmath::cos(v) * r * k, c.1 + dmath::sin(v) * r * k)
+                        };
+                        px::line(&mut fr.pil, q(0.0), q(0.30), w, col, *a);
+                        px::line(&mut fr.pil, q(0.30), q(0.60), w, col, *a);
+                    }
+                }
             }
             _ => {}
         }
@@ -205,7 +251,12 @@ pub fn plate<S: Surface + ?Sized>(s: &mut S, what: &str, c: P2, sc: i32, u: f64)
         // a screw at each end
         for x in [-hw + 3.0, hw - 4.0] {
             for y in [-hh + 3.0, hh - 4.0] {
-                s.mix((c.0 + x).round() as i32, (c.1 + y).round() as i32, [120.0, 76.0, 28.0], 1.0);
+                s.mix(
+                    (c.0 + x).round() as i32,
+                    (c.1 + y).round() as i32,
+                    [120.0, 76.0, 28.0],
+                    1.0,
+                );
             }
         }
     }
@@ -296,6 +347,38 @@ pub fn ghost(fr: &mut Frame, cam: &Cam, pose: &Pose, a: f64) {
     }
 }
 
+/// A light held up in the crowd, `u` of it on.
+pub fn light<S: Surface + ?Sized>(s: &mut S, c: P2, u: f64, col: V3) {
+    let (x, y) = (c.0.round() as i32, c.1.round() as i32);
+    for dy in -3..=3 {
+        for dx in -2..=2 {
+            let v = match (i32::abs(dx), i32::abs(dy)) {
+                (0..=1, 0..=1) => col,
+                (0..=1, 2) => col.map(|v| v * 0.7),
+                _ => INK,
+            };
+            s.mix(x + dx, y + dy, v, u);
+        }
+    }
+    // the hand under it
+    for dy in 4..7 {
+        s.mix(x, y + dy, INK, u);
+        s.mix(x + 1, y + dy, INK, u);
+    }
+}
+
+/// The shine on the phone's glass: hard slanted bars, so it is seen to be there.
+pub fn glare<S: Surface + ?Sized>(s: &mut S, a: f64) {
+    for (x, w) in [(-26.0, 13.0), (-2.0, 5.0), (246.0, 9.0)] {
+        for y in 96..470 {
+            let at = x + (470.0 - f64::from(y)) * 0.42;
+            for q in at.round() as i32..(at + w).round() as i32 {
+                s.mix(q, y, [246.0, 250.0, 255.0], 0.13 * a);
+            }
+        }
+    }
+}
+
 /// The phone's glass, cracked at `c`: thin lines out from where the ball hit it, two rings of them, a chip in the middle.
 /// `u` 0 to 1: how far the cracks have run.
 pub fn cracks<S: Surface + ?Sized>(s: &mut S, c: P2, r: f64, u: f64, seed: u64, a: f64) {
@@ -315,7 +398,14 @@ pub fn cracks<S: Surface + ?Sized>(s: &mut S, c: P2, r: f64, u: f64, seed: u64, 
         }
         for ring in [0.38, 0.72] {
             if far > ring && px::rnd(seed, i * 7 + (ring * 10.0) as u64) > 0.25 {
-                px::line(s, ray(i, ring), ray((i + 1) % n, ring + 0.05), 1.0, [246.0, 250.0, 255.0], a);
+                px::line(
+                    s,
+                    ray(i, ring),
+                    ray((i + 1) % n, ring + 0.05),
+                    1.0,
+                    [246.0, 250.0, 255.0],
+                    a,
+                );
             }
         }
     }

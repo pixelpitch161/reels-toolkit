@@ -349,6 +349,7 @@ const ALTO_CLARINET: Reed = Reed {
     rad_f: 1150.0,
     breath: 0.016,
     key_t: 0.007,
+    form: &[(220.0, 3.0, 0.6)],
     ..CLARINET
 };
 const BASS_CLARINET: Reed = Reed {

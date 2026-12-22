@@ -4,7 +4,7 @@
 
 use bf_core::dmath::{self, PI};
 use bf_core::event::Event;
-use bf_picture::camera::Cam;
+use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
 use bf_picture::ring::PictureCtx;
 
@@ -27,6 +27,17 @@ const LIE: f64 = 77.0;
 /// The biggest, teetering, and down.
 const TEETER: f64 = 13.0;
 const DOWN: f64 = 86.0;
+/// When the first one leaves, how much later each next one does, and how long one takes: up on its feet with a clack,
+/// and down into the floor it came from (beats).
+const LEAVES: f64 = CRASH + 0.45;
+const NEXT: f64 = 0.07;
+const RISE: f64 = 0.22;
+const SINK: f64 = 0.20;
+/// The shade over a chair that lies.
+const SHADE: V3 = [10.0, 30.0, 34.0];
+/// How long the biggest one pins an enemy it hit square, and how long that one then takes to where it is (seconds).
+const PIN: f64 = 0.17;
+const FREE: f64 = 0.13;
 
 #[derive(Clone, Copy, Debug)]
 struct Chair {
@@ -45,6 +56,8 @@ pub struct Show {
     lean: Option<(W2, W2)>,
     crash: Option<(f64, i64)>,
     clips: Vec<(f64, usize, W2)>,
+    /// When the chairs begin to go away (beats).
+    leaves: f64,
 }
 
 pub fn read(mine: &[&Event]) -> Vec<Show> {
@@ -64,6 +77,7 @@ pub fn read(mine: &[&Event]) -> Vec<Show> {
                 lean: None,
                 crash: None,
                 clips: Vec::new(),
+                leaves: LEAVES,
             });
             continue;
         }
@@ -72,7 +86,10 @@ pub fn read(mine: &[&Event]) -> Vec<Show> {
             "ac_lean" => s.lean = Some((two(e, 0), two(e, 2))),
             "ac_crash" => s.crash = Some((e.t, e.i(5))),
             "ac_clip" => s.clips.push((e.t, e.i(3).max(0) as usize, two(e, 1))),
-            "ac_rend" => s.t_end = e.t,
+            "ac_rend" => {
+                s.t_end = e.t;
+                s.leaves = ((e.t - s.t0) / s.beat).min(LEAVES);
+            }
             _ => {}
         }
     }
@@ -109,7 +126,8 @@ impl Show {
             let next = TIP[i + 1];
             let hit = (next - TIP[i]).min(0.34);
             let u = part(TIP[i], TIP[i] + hit, b);
-            let knock = 5.0 * arc(part(TIP[i] + hit, TIP[i] + hit + 0.22, b)) * f64::from(u8::from(next - TIP[i] > 0.4));
+            let knock =
+                5.0 * arc(part(TIP[i] + hit, TIP[i] + hit + 0.22, b)) * f64::from(u8::from(next - TIP[i] > 0.4));
             let on = part(next, next + 0.42, b);
             return TOUCH * u * u - knock + (LIE - TOUCH) * on * on;
         }
@@ -122,6 +140,16 @@ impl Show {
         let bounce = 7.0 * arc(part(CRASH, CRASH + 0.22, b));
         // it takes its time, and then it does not
         -TEETER + (TEETER + 14.0) * ss(0.0, 0.55, u) + (DOWN - 14.0) * part(0.5, 1.0, u).powi(3) - bounce
+    }
+
+    /// When chair `i` leaves (beats): the one that fell first is the first to get up.
+    fn leave(&self, i: usize) -> f64 {
+        self.leaves + NEXT * i as f64
+    }
+
+    /// Until when any of them is on the picture.
+    fn t_gone(&self) -> f64 {
+        self.t0 + (self.leave(N - 1) + RISE + SINK) * self.beat
     }
 
     /// Where chair `i` stands and which way it faces at beat `b`.
@@ -146,15 +174,18 @@ impl Show {
         let w = dir(way);
         // it falls about the edge of its feet on that side
         let foot = [0.0, 0.0, 0.12];
-        let tilt = Turn::about(unit(cross(UP, w)), self.over(i, b));
-        // up out of the floor with a clack
+        let off = self.leave(i);
+        let back = part(off, off + RISE, b);
+        let over = self.over(i, b.min(off)) * (1.0 - back * back) - 7.0 * arc(part(off + RISE, off + RISE + 0.1, b));
+        let tilt = Turn::about(unit(cross(UP, w)), over);
+        // up out of the floor with a clack, and back into it
         let up = part(OPEN[i], OPEN[i] + 0.20, b);
-        let sink = -2.1 * c.big * (1.0 - pop(up));
-        let gone = part(CRASH + 0.35 + 0.05 * i as f64, CRASH + 0.55 + 0.05 * i as f64, b);
+        let down = part(off + RISE, off + RISE + SINK, b);
+        let sink = -2.1 * c.big * (1.0 - pop(up) + down * down);
         let mut q = Pose::new(
             add(world(at, sink), mul(w, 0.12 * c.big)),
             tilt.after(Turn::facing(w)),
-            c.big * (1.0 - gone).max(0.0),
+            c.big,
         )
         .pivot(foot);
         if i + 1 == N && (LOCK..LOCK + 0.2).contains(&b) {
@@ -164,18 +195,28 @@ impl Show {
     }
 
     pub fn stage(&self, _p: &PictureCtx, _k: usize, t: f64, out: &mut Stage) {
-        if t < self.t0 || t >= self.t_end {
+        if t < self.t0 || t >= self.t_gone() {
             return;
         }
         let b = self.b(t);
         for i in 0..N {
-            if b < OPEN[i] {
+            let off = self.leave(i);
+            if b < OPEN[i] || OPEN[i] >= self.leaves {
+                continue;
+            }
+            let since = b - off - RISE;
+            if (0.0..0.4).contains(&since) {
+                out.marks.push(Mark::Dust {
+                    at: world(self.stands(i, b).0, 0.0),
+                    u: since / 0.4,
+                    r: 14.0 + 16.0 * self.row[i].big,
+                    seed: seed(self.t0) + 20 + i as u64,
+                });
+            }
+            if b >= off + RISE + SINK {
                 continue;
             }
             let q = self.pose(i, b);
-            if q.scale < 0.03 {
-                continue;
-            }
             let since = b - OPEN[i] - 0.12;
             if (0.0..0.4).contains(&since) {
                 out.marks.push(Mark::Dust {
@@ -187,7 +228,7 @@ impl Show {
             }
             // a note jumps off each one as it goes
             let u = (b - TIP[i]) / 0.9;
-            if (0.0..1.0).contains(&u) {
+            if (0.0..1.0).contains(&u) && TIP[i] < self.leaves {
                 out.marks.push(Mark::Note {
                     at: world(self.row[i].at, TALL * self.row[i].big + 0.3 + 0.9 * u),
                     col: if i % 2 == 0 { seats::BRASS } else { PAPER },
@@ -197,6 +238,14 @@ impl Show {
             }
             let dents = if i + 1 == N && b >= CRASH { 1 } else { 0 };
             out.put(numbered(i, dents), q, if i + 1 == N { 2 } else { 1 });
+            // the fallen ones are in the shade, so the one that falls next stands out
+            let lies = part(45.0, LIE, self.over(i, b)) * (1.0 - part(off, off + RISE, b));
+            if i + 1 < N
+                && lies > 0.0
+                && let Some(last) = out.pieces.last_mut()
+            {
+                last.tint = Some((SHADE, 0.42 * lies));
+            }
         }
         for &(tc, i, at) in &self.clips {
             let age = t - tc;
@@ -271,7 +320,13 @@ impl Show {
         let half = 0.5 * c.big;
         let p = |s: f64, x: f64| [at[0] + way[0] * s + side[0] * x, at[1] + way[1] * s + side[1] * x];
         let long = TALL * c.big * (0.45 + 0.55 * ss(0.0, 0.5, u));
-        paint::floor_poly(arr, cam, &[p(0.0, -half), p(long, -half), p(long, half), p(0.0, half)], [16.0, 10.0, 26.0], 0.5);
+        paint::floor_poly(
+            arr,
+            cam,
+            &[p(0.0, -half), p(long, -half), p(long, half), p(0.0, half)],
+            [16.0, 10.0, 26.0],
+            0.5,
+        );
         for (a, z) in [
             (p(0.0, -half), p(long, -half)),
             (p(long, -half), p(long, half)),
@@ -285,7 +340,7 @@ impl Show {
         }
     }
 
-    pub fn foe(&self, _p: &PictureCtx, _k: usize, t: f64) -> Option<Hold> {
+    pub fn foe(&self, p: &PictureCtx, k: usize, t: f64) -> Option<Hold> {
         if t < self.t0 || t >= self.t_end {
             return None;
         }
@@ -296,9 +351,17 @@ impl Show {
         if let Some((tc, hit)) = self.crash
             && hit > 0
             && t >= tc
-            && t < tc + 0.3
+            && t < tc + PIN + FREE
         {
-            return Some(flat(tc, 0.3, 0.5));
+            if hit < 2 {
+                return Some(flat(tc, 0.3, 0.5));
+            }
+            // squashed under it, and out like a pip
+            let u = part(tc + PIN, tc + PIN + FREE, t);
+            let q = (1.0 - u) * (1.0 - u);
+            let mut hold = Hold::up(0.0).shaped(1.0 + 0.55 * q, 1.0 - 0.52 * q);
+            hold.at = Some(mix2(super::spot(p, 1 - k, tc), super::spot(p, 1 - k, t), u * u));
+            return Some(hold);
         }
         self.clips
             .iter()
@@ -329,5 +392,46 @@ impl Show {
         // over it goes, with the chair
         let u = part(TIP[0], TIP[0] + 0.45, b);
         (b >= TIP[0] && u < 1.0).then(|| Hold::up(top * (1.0 - u * u) + 0.25 * arc(u)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// They fall, lie there a moment, get up one by one in the order they fell, and are under the floor in time, also
+    /// when it is broken off early.
+    #[test]
+    fn the_chairs_leave_one_by_one() {
+        let row = [Chair {
+            at: [1.0, 0.0],
+            way: [0.0, 1.0],
+            big: 1.0,
+        }; N];
+        let mut s = Show {
+            t0: 0.0,
+            t_end: 8.0,
+            beat: 1.0,
+            row,
+            lean: None,
+            crash: None,
+            clips: Vec::new(),
+            leaves: LEAVES,
+        };
+        for leaves in [LEAVES, 4.2] {
+            s.leaves = leaves;
+            assert!((1..N).all(|i| s.leave(i) > s.leave(i - 1)));
+            for i in 0..N {
+                let off = s.leave(i);
+                let top = |b: f64| s.pose(i, b).of([0.0, TALL, 0.0])[1];
+                assert!(top(off + RISE) > 1.9, "chair {i} is up again: {}", top(off + RISE));
+                assert!(
+                    top(off + RISE + SINK) < 0.05,
+                    "chair {i} is gone: {}",
+                    top(off + RISE + SINK)
+                );
+            }
+            assert!(s.t_gone() >= s.leave(N - 1) + RISE + SINK - 1e-9);
+        }
     }
 }

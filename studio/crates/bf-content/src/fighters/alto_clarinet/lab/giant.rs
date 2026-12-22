@@ -11,7 +11,7 @@ use bf_picture::img::Img;
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
-use super::super::mesh::{Kind, Mesh, Pose, Turn, add, mul};
+use super::super::mesh::{Mesh, Pose, Turn, add, mul};
 use super::super::paint::{self, PAPER};
 use super::super::seats::{self, Folding};
 use super::{Hold, Mark, Stage, UP, W2, arc, mix2, part, pop, ring_of, rnd, round, seed, spot, ss, two, world};
@@ -25,6 +25,11 @@ const GLASS: f64 = 7.5;
 const THUD: f64 = 10.0;
 const END: f64 = 11.0;
 const SCALE: f64 = 2.25;
+/// When it creaks, before the SNAP; when it folds itself up to leave, and how long that and the way up take.
+const CREAK: f64 = SNAP - 0.62;
+const LEAVES: f64 = THUD - 1.3;
+const FOLDS: f64 = 0.22;
+const RISES: f64 = 0.5;
 
 /// The way it faces (degrees round from the camera).
 const YAW: f64 = -17.0;
@@ -35,8 +40,11 @@ const SHUT_Z: f64 = 0.45;
 const SOLO: [(f64, f64); 5] = [(4.35, 1.0), (4.9, 0.5), (5.4, 0.3), (5.9, 0.1), (6.4, -0.2)];
 /// When the enemy kicks (beats), between the notes.
 const KICKS: [f64; 4] = [4.65, 5.2, 5.75, 6.5];
-/// The ball on the glass: how much bigger, where it hits and where it lets go (screen rows).
-const NEAR: f64 = 2.75;
+/// How many of the crowd hold up a light at each note.
+const PEOPLE: usize = 15;
+/// The ball on the glass: how much bigger as it hits and as it slides, where it hits and where it lets go (screen rows).
+const SPLAT: f64 = 4.3;
+const NEAR: f64 = 3.3;
 const HITS: f64 = 236.0;
 const SLIDES: f64 = 392.0;
 
@@ -92,17 +100,40 @@ impl Show {
 
     /// Until when any of it is on the picture: the chair takes a moment to fold itself away.
     fn t_gone(&self) -> f64 {
-        if self.holds && !self.broken { self.t_end } else { self.t_end + 0.9 * self.beat }
+        if self.holds && !self.broken {
+            self.t_end
+        } else {
+            self.t_end + (0.25 + FOLDS + RISES) * self.beat
+        }
     }
 
-    /// How folded it is at beat `b`: open, SNAP, BOIOING.
+    /// When it folds itself up to leave (beats).
+    fn leaves(&self) -> f64 {
+        if self.holds && !self.broken {
+            LEAVES
+        } else {
+            (self.t_end - self.t0) / self.beat + 0.25
+        }
+    }
+
+    /// How folded it is at beat `b`: open, a creak, SNAP, BOIOING, and shut for good when it leaves.
     fn shut(&self, b: f64) -> f64 {
-        if !self.snap || b < SNAP - 0.14 {
+        let off = self.leaves();
+        if b >= off {
+            let u = part(off, off + FOLDS, b);
+            return self.shuts(off).max(u * u);
+        }
+        self.shuts(b)
+    }
+
+    fn shuts(&self, b: f64) -> f64 {
+        if !self.snap || b < CREAK {
             return 0.0;
         }
         if b < SPRING {
+            let creak = 0.13 * ss(CREAK, SNAP - 0.14, b);
             let u = part(SNAP - 0.14, SNAP, b);
-            return u * u;
+            return creak + (1.0 - creak) * u * u;
         }
         let v = b - SPRING;
         // it flies open and does not stop there
@@ -146,32 +177,40 @@ impl Show {
             c *= 1.0 - u;
         }
         let kick = Self::kick(b).0;
-        let shake = 2.2 * kick * dmath::sin(b * 60.0);
+        let creak = if self.snap && b < SNAP {
+            ss(CREAK, SNAP - 0.2, b)
+        } else {
+            0.0
+        };
+        let shake = 2.2 * kick * dmath::sin(b * 60.0) + 1.1 * creak * dmath::sin(b * 44.0);
         // the hop as it springs
         y += 1.1 * arc(part(SPRING, SPRING + 0.45, b));
-        let mid = if self.holds { [0.0, OPEN_Z + (SHUT_Z - OPEN_Z) * shut] } else { [0.0, OPEN_Z] };
-        let base = world(self.at, y);
-        let gone = if self.holds && !self.broken {
-            part(THUD - 1.3, THUD - 0.5, b)
+        let mid = if self.holds {
+            [0.0, OPEN_Z + (SHUT_Z - OPEN_Z) * shut]
         } else {
-            part(0.25, 0.9, b - (self.t_end - self.t0) / self.beat)
+            [0.0, OPEN_Z]
         };
+        // and straight up out of the light
+        let off = self.leaves() + FOLDS;
+        let up = part(off, off + RISES, b);
+        y += 0.12 * arc(part(off - 0.12, off, b)) + 21.0 * up * up;
+        let base = world(self.at, y);
         let q = Turn::about([1.0, 0.0, 0.0], a)
             .after(Turn::about([0.0, 0.0, 1.0], c + shake))
             .after(face);
-        Pose::new(
-            add(base, [mid[0], 0.0, mid[1]]),
-            q,
-            SCALE * (1.0 - gone * gone * (2.4 * gone - 1.4)).max(0.0),
-        )
+        Pose::new(add(base, [mid[0], 0.0, mid[1]]), q, SCALE)
     }
 
     /// The chair, with whoever is in it bulging out.
-    fn model(&self, b: f64, col: V3) -> Mesh {
+    fn model(&self, b: f64) -> Mesh {
         let shut = self.shut(b);
         let (kick, n) = Self::kick(b);
         let inside = shut > 0.6 && b < SPRING + 0.1;
-        let bulge = if inside { 0.55 + 0.45 * kick + 0.08 * dmath::sin(b * 9.0) } else { 0.0 };
+        let bulge = if inside {
+            0.55 + 0.45 * kick + 0.08 * dmath::sin(b * 9.0)
+        } else {
+            0.0
+        };
         let mut m = seats::folding(Folding {
             shut,
             trap: b >= SNAP - 0.2,
@@ -181,14 +220,15 @@ impl Show {
         // its rank, on its back
         let (c, up, nz) = seats::back_of(shut);
         if !inside {
-            seats::letters(&mut m, "1ST", add(c, add(mul(nz, 0.075), mul(up, 0.045))), [1.0, 0.0, 0.0], up, 0.041, seats::CREAM);
-        } else {
-            // cheeks out at both sides, in their own colour
-            let puff = 0.27 + 0.14 * kick;
-            for sx in [-1.0, 1.0] {
-                let o = add(add(c, mul(up, -0.22)), add([sx * 0.50, 0.0, 0.0], mul(nz, 0.20)));
-                m.dome(o, [sx, 0.12, 0.0], puff, 0.95, col, Kind::Gloss, 10);
-            }
+            seats::letters(
+                &mut m,
+                "1ST",
+                add(c, add(mul(nz, 0.075), mul(up, 0.045))),
+                [1.0, 0.0, 0.0],
+                up,
+                0.041,
+                seats::CREAM,
+            );
         }
         m
     }
@@ -204,23 +244,47 @@ impl Show {
         self.pose(b).of([0.0, 1.06, 0.40])
     }
 
+    /// Where its four feet come down.
+    fn feet(&self) -> [V3; 4] {
+        let flat = Pose::new(
+            add(world(self.at, 0.0), [0.0, 0.0, OPEN_Z]),
+            Turn::about(UP, YAW),
+            SCALE,
+        );
+        [
+            [0.5, 0.0, 0.52],
+            [-0.4, 0.0, -0.85],
+            [-0.5, 0.0, 0.52],
+            [0.4, 0.0, -0.85],
+        ]
+        .map(|f| flat.of(f))
+    }
+
     pub fn stage(&self, p: &PictureCtx, k: usize, t: f64, out: &mut Stage) {
         if t < self.t0 || t >= self.t_gone() {
             return;
         }
         let b = self.b(t);
         let q = self.pose(b);
-        if q.scale > 0.05 {
-            out.put(self.model(b, p.col[1 - k]), q, 2);
+        out.put(self.model(b), q, 2);
+        // ---- the way up
+        let off = self.leaves() + FOLDS;
+        if (off + 0.05..off + RISES).contains(&b) {
+            let c = q.of([0.0, 0.2, 0.0]);
+            for x in [-0.9, 0.9] {
+                out.marks.push(Mark::Whip {
+                    from: add(c, [x, -4.5, 0.0]),
+                    to: add(c, [x, 0.0, 0.0]),
+                    a: 0.9,
+                    col: PAPER,
+                });
+            }
         }
         // ---- each foot as it lands
-        let feet = [[0.5, 0.0, 0.52], [-0.4, 0.0, -0.85], [-0.5, 0.0, 0.52], [0.4, 0.0, -0.85]];
-        let flat = Pose::new(add(world(self.at, 0.0), [0.0, 0.0, OPEN_Z]), Turn::about(UP, YAW), SCALE);
-        for (i, foot) in feet.iter().enumerate() {
+        for (i, at) in self.feet().into_iter().enumerate() {
             let tl = if self.holds { LEGS[i] } else { LEGS[0] };
             let since = b - tl;
             if (0.0..0.8).contains(&since) && (self.holds || self.t_end > self.t0 + 0.5 * self.beat) {
-                let at = flat.of(*foot);
                 out.marks.push(Mark::Dust {
                     at,
                     u: since / 0.8,
@@ -254,7 +318,25 @@ impl Show {
             if up > 0.0 {
                 out.marks.push(Mark::Sign {
                     at: world(if k == 0 { [-0.2, -3.4] } else { [-3.4, -0.2] }, -0.6),
+                    tall: 2.25,
                     u: up,
+                });
+            }
+        }
+        // ---- whoever is in it bulges out at both sides
+        let shut = self.shut(b);
+        if self.snap && shut > 0.6 && b < SPRING + 0.1 {
+            let (kick, _) = Self::kick(b);
+            let (c, up, nz) = seats::back_of(shut);
+            for sx in [-1.0, 1.0] {
+                out.marks.push(Mark::Cheek {
+                    at: q.of(add(
+                        add(c, mul(up, -0.24)),
+                        add([sx * (0.44 + 0.10 * kick), 0.0, 0.0], mul(nz, -0.1)),
+                    )),
+                    r: (0.31 + 0.11 * kick) * SCALE,
+                    tall: 1.12 - 0.20 * kick,
+                    col: p.col[1 - k],
                 });
             }
         }
@@ -325,11 +407,25 @@ impl Show {
     /// The chair's shadow, before it lands: it grows over the enemy.
     pub fn overlay(&self, arr: &mut Img<f32>, cam: &Cam, t: f64) {
         let b = self.b(t);
+        // the dents its feet leave in the canvas
+        if self.holds && b >= LEGS[0] && t < self.t_end + 1.5 * self.beat {
+            let a = 1.0 - part(self.t_end, self.t_end + 1.5 * self.beat, t);
+            for (i, c) in self.feet().iter().enumerate() {
+                if b >= LEGS[i] {
+                    let c = ring_of([c[0], 0.0, c[2]]);
+                    paint::floor_poly(arr, cam, &round(c, 0.27, 6), [20.0, 14.0, 32.0], 0.75 * a);
+                }
+            }
+        }
         if !(0.0..LEGS[0] + 0.05).contains(&b) {
             return;
         }
         let u = part(0.0, LEGS[0], b);
-        let c = if self.holds { mix2(self.foe, self.at, ss(0.0, 1.0, u)) } else { self.at };
+        let c = if self.holds {
+            mix2(self.foe, self.at, ss(0.0, 1.0, u))
+        } else {
+            self.at
+        };
         let r = 0.5 + 1.7 * u;
         let pts: Vec<W2> = round(c, r, 4).into_iter().collect();
         paint::floor_poly(arr, cam, &round(c, r + 0.10, 4), PAPER, 0.85);
@@ -379,7 +475,11 @@ impl Show {
             let z = 0.5 * (lo + hi);
             let deep = 22.0 - (0.848 * y + 0.530 * z);
             let up = 0.530 * y - 0.848 * z;
-            if 288.0 - 985.0 * up / deep < row { lo = z } else { hi = z }
+            if 288.0 - 985.0 * up / deep < row {
+                lo = z
+            } else {
+                hi = z
+            }
         }
         ring_of([0.0, 0.0, 0.5 * (lo + hi)])
     }
@@ -400,7 +500,7 @@ impl Show {
             let q = ss(0.3, 0.9, b);
             return Some(Hold::up(0.0).shaped(1.0 + 0.10 * q, 1.0 - 0.14 * q));
         }
-        if b < SNAP - 0.10 {
+        if b < SNAP && self.shut(b) < 0.6 {
             let (at, h) = sat(b);
             let u = part(LEGS[0], LEGS[1], b);
             let from = spot(p, 1 - k, self.t0 + LEGS[0] * self.beat);
@@ -409,9 +509,24 @@ impl Show {
             for l in &LEGS[1..] {
                 lift += 0.42 * arc(part(*l, *l + 0.3, b));
             }
-            let sq = LEGS[1..].iter().map(|l| arc(part(l - 0.05, l + 0.12, b))).fold(0.0, f64::max);
-            let mut hold = Hold::up(lift).shaped(1.0 + 0.12 * sq, 1.0 - 0.14 * sq);
+            let sq = LEGS[1..]
+                .iter()
+                .map(|l| arc(part(l - 0.05, l + 0.12, b)))
+                .fold(0.0, f64::max);
+            // it creaks: the enemy looks up at it, and shrinks
+            let looks = if self.snap { ss(CREAK, SNAP - 0.3, b) } else { 0.0 };
+            let thin = if self.snap {
+                part(SNAP - 0.14, SNAP - 0.04, b)
+            } else {
+                0.0
+            };
+            let mut hold = Hold::up(lift).shaped(
+                1.0 + 0.12 * sq + 0.10 * looks + 0.15 * thin,
+                1.0 - 0.14 * sq - 0.14 * looks - 0.25 * thin,
+            );
             hold.at = Some(mix2(from, at, ss(0.0, 0.7, u)));
+            // the seat comes up behind it, not over it
+            hold.bias = if thin > 0.0 { 1.5 } else { 0.0 };
             return Some(hold);
         }
         if b < SPRING {
@@ -424,7 +539,7 @@ impl Show {
             // straight at you
             let u = part(SPRING, GLASS, b);
             let c = self.seat(SPRING - 0.1);
-            let grown = 1.0 + (NEAR - 1.0) * u * u;
+            let grown = 1.0 + (SPLAT - 1.0) * u * u;
             let row0 = 250.0;
             let mut hold = Hold::up(c[1] * (1.0 - u) + near * u).shaped(1.0 - 0.10 * arc(u), 1.0 + 0.16 * arc(u));
             let z = Self::floor_at(row0 + (HITS - row0) * u, c[1] * (1.0 - u) + near * u);
@@ -439,7 +554,7 @@ impl Show {
             let squeak = 0.03 * dmath::sin(b * 40.0) * part(GLASS + 0.4, GLASS + 0.6, b);
             let mut hold = Hold::up(near).shaped(1.10 + 0.26 * q - squeak, 1.02 + 0.10 * q + squeak);
             hold.at = Some(Self::floor_at(Self::row(b), near));
-            hold.scale = Some(NEAR);
+            hold.scale = Some(NEAR + (SPLAT - NEAR) * q);
             hold.bias = 9.0;
             return Some(hold);
         }
@@ -499,6 +614,33 @@ impl Show {
         Some(hold)
     }
 
+    /// Somebody listens at last: with every note of the solo more of the crowd hold up a light, and they sway to it; it
+    /// springs, and they are out.
+    pub fn lights<S: Surface + ?Sized>(&self, img: &mut S, t: f64) {
+        let b = self.b(t);
+        if !self.snap || t >= self.t_end || !(SOLO[0].0..SPRING + 0.12).contains(&b) {
+            return;
+        }
+        let sd = seed(self.t0);
+        let sway = 2.4 * dmath::sin((b - SOLO[0].0) * PI);
+        for (n, (nb, _)) in SOLO.iter().enumerate() {
+            for i in 0..PEOPLE {
+                let id = (n * PEOPLE + i) as u64;
+                // they do not all find it at once
+                let on = nb + 0.10 + 0.35 * rnd(sd + 5, id);
+                if b < on {
+                    continue;
+                }
+                let up = part(on, on + 0.15, b) * (1.0 - part(SPRING - 0.02, SPRING + 0.12, b));
+                // two in three behind the ring, the others in front of it
+                let (y0, y1) = if i % 3 < 2 { (14.0, 96.0) } else { (520.0, 626.0) };
+                let y = y0 + (y1 - y0) * rnd(sd + 6, id) - 3.0 * up;
+                let x = 8.0 + 344.0 * rnd(sd + 7, id) + sway * (0.7 + 0.6 * rnd(sd + 8, id));
+                paint::light(img, (x, y), up, [PAPER, seats::BRASS][(id % 2) as usize]);
+            }
+        }
+    }
+
     /// The glass of the phone, cracked where the enemy hit it.
     pub fn glass<S: Surface + ?Sized>(&self, img: &mut S, t: f64) {
         let b = self.b(t);
@@ -506,7 +648,15 @@ impl Show {
             return;
         }
         let a = 1.0 - part(THUD - 0.1, THUD + 0.35, b);
-        paint::cracks(img, (180.0, HITS), 118.0, ss(0.0, 1.0, part(GLASS - 0.06, GLASS + 0.10, b)), seed(self.t0), a);
+        paint::glare(img, a);
+        paint::cracks(
+            img,
+            (180.0, HITS),
+            118.0,
+            ss(0.0, 1.0, part(GLASS - 0.06, GLASS + 0.10, b)),
+            seed(self.t0),
+            a,
+        );
         let _ = rnd;
     }
 }

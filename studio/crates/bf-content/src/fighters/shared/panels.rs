@@ -823,7 +823,11 @@ pub fn alto_clarinet(base: &mut RgbF) {
             if ax < 5.0 && (21.0..24.0).contains(&gy) {
                 return (0.62, 0.0);
             }
-            return if (30.0..31.5).contains(&gy) { (1.0, 0.26) } else { (1.0, 0.11) };
+            return if (30.0..31.5).contains(&gy) {
+                (1.0, 0.26)
+            } else {
+                (1.0, 0.11)
+            };
         }
         if ax < 17.0 + (gy - 44.0) * 0.2 && (44.0..52.0).contains(&gy) {
             return if gy > 49.5 { (0.70, 0.0) } else { (1.0, 0.15) };

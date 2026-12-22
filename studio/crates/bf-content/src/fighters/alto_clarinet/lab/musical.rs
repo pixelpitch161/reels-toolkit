@@ -15,7 +15,7 @@ use super::super::paint::{self, PAPER, STOP as RED};
 use super::super::seats::{self, Folding, MID, SEAT_H};
 use super::{
     FOLDING, FULL, HANG, Hold, LET_GO, Mark, Stage, UP, W2, arc, dir, dist, fly, landing, part, pop, ring_of, rnd,
-    round, seed, spot, ss, swing, swung, thrown, two, world,
+    seed, spot, ss, swing, swung, thrown, two, world,
 };
 
 // the engine's beats
@@ -142,13 +142,13 @@ impl Show {
     fn stand(&self, side: f64, b: f64) -> Pose {
         let out = [self.axis[0] * side, self.axis[1] * side];
         // the last one shuffles into the middle when the other has gone
-        let far = if side > 0.0 { 0.78 - 0.25 * ss(GONE + 0.35, GONE + 0.75, b) } else { 0.78 };
+        let far = if side > 0.0 {
+            0.92 - 0.39 * ss(GONE + 0.35, GONE + 0.75, b)
+        } else {
+            0.92
+        };
         let hop = 0.18 * arc(part(GONE + 0.35, GONE + 0.75, b)) * f64::from(u8::from(side > 0.0));
-        Pose::new(
-            world([out[0] * far, out[1] * far], hop),
-            Turn::facing(dir(out)),
-            BIG,
-        )
+        Pose::new(world([out[0] * far, out[1] * far], hop), Turn::facing(dir(out)), BIG)
     }
 
     /// The last chair: once the clarinet has it, it turns to whoever has not.
@@ -163,11 +163,27 @@ impl Show {
         q
     }
 
+    /// Where the sign comes up, and how tall its pole is: in the empty corner in front of the circle, or behind the
+    /// circle when somebody is there.
+    fn sign(&self, p: &PictureCtx, k: usize) -> (W2, f64) {
+        let seen = [2.05, 2.05];
+        let free = |b: f64| (0..2).all(|j| dist(spot(p, (k + j) % 2, self.t0 + b * self.beat), seen) > 1.5);
+        if free(STOP) && free(GRAB) {
+            ([2.62, 2.62], 1.35)
+        } else {
+            ([-1.05, -1.05], 2.25)
+        }
+    }
+
     /// The way from the last chair to the enemy who came too late.
     fn loser(&self) -> Option<W2> {
         let a = self.alto?;
         let w = [a.foe[0] - self.chair[0], a.foe[1] - self.chair[1]];
-        Some(if dist(a.foe, self.chair) > 0.3 { ring_of(dir(w)) } else { ring_of([0.0, 0.0, 1.0]) })
+        Some(if dist(a.foe, self.chair) > 0.3 {
+            ring_of(dir(w))
+        } else {
+            ring_of([0.0, 0.0, 1.0])
+        })
     }
 
     pub fn stage(&self, p: &PictureCtx, k: usize, t: f64, out: &mut Stage) {
@@ -184,7 +200,10 @@ impl Show {
                 let from = self.last(self.t_end);
                 let home = Pose::new(world(me, 0.6), from.turn, 0.1).pivot(MID[FOLDING]);
                 out.put(
-                    seats::folding(Folding { shut: u, ..Folding::default() }),
+                    seats::folding(Folding {
+                        shut: u,
+                        ..Folding::default()
+                    }),
                     fly(&from, &home, MID[FOLDING], u, 0.9, [1.0, 0.0, 0.0], 0.0),
                     2,
                 );
@@ -206,7 +225,15 @@ impl Show {
                 let way = sub(stand.at, from.at);
                 out.put(
                     seats::folding(fold),
-                    fly(&from, &stand, MID[FOLDING], v, 1.5, unit(cross(UP, add(way, [0.0, 0.0, 1e-6]))), 1.0),
+                    fly(
+                        &from,
+                        &stand,
+                        MID[FOLDING],
+                        v,
+                        1.5,
+                        unit(cross(UP, add(way, [0.0, 0.0, 1e-6]))),
+                        1.0,
+                    ),
                     2,
                 );
                 continue;
@@ -251,8 +278,10 @@ impl Show {
         // ---- ALTO!
         let up = pop(part(STOP, STOP + 0.16, b)) * (1.0 - ss(GRAB + 0.62, GRAB + 0.82, b));
         if up > 0.0 {
+            let (at, tall) = self.sign(p, k);
             out.marks.push(Mark::Sign {
-                at: world([-1.05, -1.05], 0.0),
+                at: world(at, 0.0),
+                tall,
                 u: up,
             });
         }
@@ -266,7 +295,11 @@ impl Show {
                 if let Some(way) = self.kick(b) {
                     let from = add(world(self.chair, SEAT_H[FOLDING] * BIG + 0.1), mul(dir(way.0), 0.45));
                     let at = add(from, mul(dir(way.0), 0.85 * way.1));
-                    out.put(seats::shoe(), Pose::new(at, Turn::facing(dir(way.0)), 2.0 * (0.4 + 0.6 * way.1).min(1.0)), 2);
+                    out.put(
+                        seats::shoe(),
+                        Pose::new(at, Turn::facing(dir(way.0)), 2.0 * (0.4 + 0.6 * way.1).min(1.0)),
+                        2,
+                    );
                 }
                 return;
             }
@@ -352,7 +385,14 @@ impl Show {
                     });
                 }
                 let shut = ss(0.2, 0.7, u);
-                out.put(seats::folding(Folding { shut, ..Folding::default() }), pose, 2);
+                out.put(
+                    seats::folding(Folding {
+                        shut,
+                        ..Folding::default()
+                    }),
+                    pose,
+                    2,
+                );
                 return;
             }
             let from = if a.won == Won::Me {
@@ -362,8 +402,15 @@ impl Show {
             } else {
                 held
             };
-            let shut = if a.won == Won::Me { ss(LAND + 0.1, LAND + 0.4, b) } else { 1.0 };
-            let model = seats::folding(Folding { shut, ..Folding::default() });
+            let shut = if a.won == Won::Me {
+                ss(LAND + 0.1, LAND + 0.4, b)
+            } else {
+                1.0
+            };
+            let model = seats::folding(Folding {
+                shut,
+                ..Folding::default()
+            });
             if self.clang.is_some_and(|c| c.thrown) && v >= 1.0 - LET_GO {
                 let c = self.clang.expect("it is thrown");
                 let t_off = c.t - LET_GO * self.beat;
@@ -382,7 +429,13 @@ impl Show {
         let hit = if c.thrown {
             landing(FOLDING, m0, f0)
         } else {
-            swung(FOLDING, m0, e, 19.0 + 14.0 * part(0.02, HANG * 1.6, age), FULL[FOLDING] * 1.2)
+            swung(
+                FOLDING,
+                m0,
+                e,
+                19.0 + 14.0 * part(0.02, HANG * 1.6, age),
+                FULL[FOLDING] * 1.2,
+            )
         };
         let at = add(world(f0, 0.75), mul(e, 0.3));
         if c.hurt {
@@ -459,7 +512,11 @@ impl Show {
             }
             out.marks.push(Mark::Note {
                 at: world(c, y),
-                col: if b >= STOP { [150.0, 156.0, 170.0] } else { [seats::BRASS, PAPER, [120.0, 226.0, 176.0]][(i % 3) as usize] },
+                col: if b >= STOP {
+                    [150.0, 156.0, 170.0]
+                } else {
+                    [seats::BRASS, PAPER, [120.0, 226.0, 176.0]][(i % 3) as usize]
+                },
                 a: grown * (1.0 - gone),
                 big: 1.0,
             });
@@ -488,9 +545,7 @@ impl Show {
                 let drop = part(0.82, 1.0, u);
                 let shake = 0.05 * dmath::sin(u * 60.0) * ss(0.45, 0.6, u);
                 let long = 0.16 * ss(0.5, 0.8, u);
-                return Some(
-                    Hold::up((h + 0.1) * (1.0 - drop * drop)).shaped(1.0 - long + shake, 1.0 + long),
-                );
+                return Some(Hold::up((h + 0.1) * (1.0 - drop * drop)).shaped(1.0 - long + shake, 1.0 + long));
             }
         }
         if a.won == Won::Me
@@ -629,7 +684,7 @@ impl Show {
         }
     }
 
-    /// What is painted on the boards: the chevrons that run round the tape, the red octagon under the last chair.
+    /// What is painted on the boards: the chevrons that run round the tape, red when the music has stopped.
     pub fn overlay(&self, arr: &mut Img<f32>, cam: &Cam, t: f64) {
         if !self.on(t) {
             return;
@@ -650,15 +705,6 @@ impl Show {
                 }
             }
         }
-        if b >= STOP && b < LAND + 0.6 {
-            let k = pop(part(STOP, STOP + 0.2, b)) * (1.0 - ss(LAND + 0.3, LAND + 0.6, b));
-            let c = self.last(t).at;
-            let c = ring_of([c[0], 0.0, c[2]]);
-            for (r, col) in [(1.22, [20.0, 10.0, 26.0]), (1.17, PAPER), (1.05, RED)] {
-                let pts: Vec<W2> = round(c, r * k, 8);
-                paint::floor_poly(arr, cam, &pts, col, 1.0);
-            }
-        }
     }
 }
 
@@ -666,5 +712,8 @@ impl Show {
 fn run(b: f64, off: f64) -> Hold {
     let u = ((b * 2.0 + off).rem_euclid(1.0), part(0.2, 0.8, b));
     let up = arc(u.0) * u.1;
-    Hold::up(0.32 * up).shaped(1.0 + 0.07 * (1.0 - up) * u.1 - 0.05 * up, 1.0 - 0.09 * (1.0 - up) * u.1 + 0.07 * up)
+    Hold::up(0.32 * up).shaped(
+        1.0 + 0.07 * (1.0 - up) * u.1 - 0.05 * up,
+        1.0 - 0.09 * (1.0 - up) * u.1 + 0.07 * up,
+    )
 }

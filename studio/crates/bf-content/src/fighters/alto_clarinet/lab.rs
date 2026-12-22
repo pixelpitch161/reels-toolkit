@@ -123,7 +123,14 @@ pub enum Mark {
     /// A nine-pointed star where something hits, `u` 0 to 1 of its life, `r` pixels; behind the balls.
     Star { at: V3, r: f64, u: f64, turn: f64 },
     /// Chips flying from a hit, `age` seconds old.
-    Chips { at: V3, age: f64, n: u64, reach: f64, seed: u64, col: V3 },
+    Chips {
+        at: V3,
+        age: f64,
+        n: u64,
+        reach: f64,
+        seed: u64,
+        col: V3,
+    },
     /// Dust along the floor.
     Dust { at: V3, u: f64, r: f64, seed: u64 },
     /// Lines of speed behind something, from `from` to `to`.
@@ -134,8 +141,12 @@ pub enum Mark {
     Ghost { at: V3, turn: Turn, scale: f64, a: f64 },
     /// A note in the air, `big` times the small one's size.
     Note { at: V3, col: V3, a: f64, big: f64 },
-    /// The sign: ALTO! in a red octagon on a pole that stands at `at`, `u` of it up.
-    Sign { at: V3, u: f64 },
+    /// The sign: ALTO! in a red octagon on a pole `tall` units high that stands at `at`, `u` of it up.
+    Sign { at: V3, tall: f64, u: f64 },
+    /// What sticks out of a ball that is shut in, `r` units wide and `tall` times as high; behind the seats.
+    Cheek { at: V3, r: f64, tall: f64, col: V3 },
+    /// Where a ball is that is under the covers: its outline in dashes of its own colour.
+    Rim { at: V3, r: f64, col: V3, a: f64 },
 }
 
 /// A frame's stage.
@@ -311,11 +322,11 @@ struct Ride {
 impl Shot {
     /// When the seat has done with them and goes home.
     fn done(&self) -> Option<f64> {
-        [self.off, self.out, self.shut].into_iter().flatten().reduce(f64::min).or_else(|| {
-            self.whack
-                .filter(|w| !w.hit)
-                .map(|w| w.t + 0.45 * self.beat)
-        })
+        [self.off, self.out, self.shut]
+            .into_iter()
+            .flatten()
+            .reduce(f64::min)
+            .or_else(|| self.whack.filter(|w| !w.hit).map(|w| w.t + 0.45 * self.beat))
     }
 }
 
@@ -444,12 +455,14 @@ impl Lab {
         if !s.new || s.off.is_some_and(|o| t >= o) {
             return None;
         }
-        let gone = s.t_whack + 0.5 * s.beat;
-        if t >= gone {
+        // the first one waits until FIGHT! has gone
+        let from = s.t_wind.max(self.t0 + 0.5);
+        let gone = (s.t_whack + 0.5 * s.beat).max(from + 0.7);
+        if t < from || t >= gone {
             return None;
         }
         let text = ["LAST CHAIR", "4TH CHAIR", "3RD CHAIR", "2ND CHAIR"].get(s.rank)?;
-        let u = part(s.t_wind, s.t_wind + 0.12, t).min(1.0 - part(gone - 0.1, gone, t));
+        let u = part(from, from + 0.12, t).min(1.0 - part(gone - 0.1, gone, t));
         Some((text, u))
     }
 
@@ -460,7 +473,11 @@ impl Lab {
 
     /// The same for a floor, which goes on after the hit-stop until it is the ring's again.
     pub fn floor_time(&self, p: &PictureCtx, t: f64) -> f64 {
-        if t < p.t_hs { self.held(t) } else { self.t_ko + (t - p.t_hs) }
+        if t < p.t_hs {
+            self.held(t)
+        } else {
+            self.t_ko + (t - p.t_hs)
+        }
     }
 
     /// Everything on the stage at `t`.
@@ -639,7 +656,11 @@ impl Lab {
                     n: 9,
                     reach: 46.0,
                     seed: seed(w.t),
-                    col: if seat == FOLDING { [196.0, 214.0, 226.0] } else { seats::BRASS },
+                    col: if seat == FOLDING {
+                        [196.0, 214.0, 226.0]
+                    } else {
+                        seats::BRASS
+                    },
                 });
             }
         }
@@ -674,7 +695,11 @@ impl Lab {
             let came = {
                 let q = spot(p, 1 - k, t_in - 0.2 * b);
                 let d = dist(q, there);
-                if d > 0.05 { [(there[0] - q[0]) / d, (there[1] - q[1]) / d] } else { way }
+                if d > 0.05 {
+                    [(there[0] - q[0]) / d, (there[1] - q[1]) / d]
+                } else {
+                    way
+                }
             };
             let v = part(w.t + HANG, t_in, t);
             let short = [there[0] - came[0] * 1.15, there[1] - came[1] * 1.15];
@@ -749,11 +774,23 @@ impl Lab {
                 let side = ring_of(x);
                 let at = (d[0] * side[0] + d[1] * side[1]) / SOFA_HALF;
                 let down = ss(0.10, 0.32, v);
+                if down > 0.7 {
+                    out.marks.push(Mark::Rim {
+                        at: add(world(q, 0.80 * FULL[SOFA]), [0.0, 0.0, 0.1]),
+                        r: 0.46,
+                        col: p.col[1 - k],
+                        a: part(0.7, 1.0, down),
+                    });
+                }
                 shape.sofa = Sofa {
                     lump: Some((at, down * (0.9 + 0.1 * dmath::sin(v * 24.0)))),
                     gape: arc(part(0.0, 0.42, v)),
                     jolt: 0.0,
-                    out: if x[0] * dir(r.way)[0] + x[2] * dir(r.way)[2] > 0.0 { 1.0 } else { -1.0 },
+                    out: if x[0] * dir(r.way)[0] + x[2] * dir(r.way)[2] > 0.0 {
+                        1.0
+                    } else {
+                        -1.0
+                    },
                 };
             }
         }
@@ -816,12 +853,19 @@ impl Lab {
             });
         }
         if u >= 1.0 {
-            let grown = if same { 1.0 } else { pop(part(0.0, 0.3, v - stay - way_home)) };
+            let grown = if same {
+                1.0
+            } else {
+                pop(part(0.0, 0.3, v - stay - way_home))
+            };
             self.hold_out(p, t, if same { seat } else { coming }, on.min(grown), out);
             return;
         }
         let mut shape = Shape {
-            fold: Folding { dents: u8::from(s.whack.is_some_and(|w| w.hit)), ..FLAT },
+            fold: Folding {
+                dents: u8::from(s.whack.is_some_and(|w| w.hit)),
+                ..FLAT
+            },
             ..Shape::default()
         };
         let from = match (s.ride, s.whack) {
@@ -835,10 +879,14 @@ impl Lab {
                         shape.fold.trap = true;
                         shape.fold.bulge = (1.0 - v * 8.0).max(0.0);
                         let q = ss(0.0, 0.25, v);
-                        at = mix2(r.from, {
-                            let w = ring_of(recoil);
-                            [r.from[0] - 0.45 * w[0], r.from[1] - 0.45 * w[1]]
-                        }, q);
+                        at = mix2(
+                            r.from,
+                            {
+                                let w = ring_of(recoil);
+                                [r.from[0] - 0.45 * w[0], r.from[1] - 0.45 * w[1]]
+                            },
+                            q,
+                        );
                         pose.at = world(at, 0.22 * arc(q));
                         pose.turn = Turn::about(unit(cross(UP, recoil)), -14.0 * arc(q)).after(pose.turn);
                     }
@@ -860,7 +908,11 @@ impl Lab {
                         let (x, _) = along(recoil);
                         pose.at = world(c, 0.0);
                         shape.sofa.jolt = dmath::exp(-5.0 * v) * (0.6 + 0.4 * dmath::cos(v * 22.0));
-                        shape.sofa.out = if x[0] * recoil[0] + x[2] * recoil[2] > 0.0 { 1.0 } else { -1.0 };
+                        shape.sofa.out = if x[0] * recoil[0] + x[2] * recoil[2] > 0.0 {
+                            1.0
+                        } else {
+                            -1.0
+                        };
                     }
                 }
                 pose
@@ -1123,7 +1175,11 @@ fn swing_deg(v: f64) -> f64 {
 pub fn swing(seat: usize, held: &Pose, me: W2, e: V3, v: f64, big: f64) -> Pose {
     let ready = swung(seat, me, e, swing_deg(v), big * (1.0 + 0.10 * ss(0.8, 1.0, v)));
     let up = ss(0.0, 0.5, v);
-    if up < 1.0 { held.toward(&ready, up, MID[seat]) } else { ready }
+    if up < 1.0 {
+        held.toward(&ready, up, MID[seat])
+    } else {
+        ready
+    }
 }
 
 /// A thrown seat, `u` of its way from `from` to the hit at `to`: a folding chair spins flat, the others go end over end.
@@ -1131,14 +1187,22 @@ pub fn thrown(seat: usize, from: W2, to: W2, u: f64, big: f64) -> Pose {
     let e = dir([to[0] - from[0], to[1] - from[1]]);
     let a = swung(seat, from, e, 60.0, big);
     let z = landing(seat, from, to);
-    let (axis, turns) = if seat == FOLDING { (UP, 2.25) } else { (cross(UP, e), 1.0) };
+    let (axis, turns) = if seat == FOLDING {
+        (UP, 2.25)
+    } else {
+        (cross(UP, e), 1.0)
+    };
     fly(&a, &z, MID[seat], u, 0.5, axis, turns)
 }
 
 /// A sofa's way along and its front for somebody who leaves along `w`: it always faces the camera's side.
 pub fn along(w: V3) -> (V3, V3) {
     let z = cross(w, UP);
-    if z[2] >= 0.0 { (w, z) } else { (mul(w, -1.0), mul(z, -1.0)) }
+    if z[2] >= 0.0 {
+        (w, z)
+    } else {
+        (mul(w, -1.0), mul(z, -1.0))
+    }
 }
 
 /// From one pose to another through the air: `peak` high in the middle, `turns` whole turns about `axis` on the way.

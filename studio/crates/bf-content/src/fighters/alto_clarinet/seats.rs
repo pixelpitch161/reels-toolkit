@@ -52,7 +52,10 @@ pub fn folding(f: Folding) -> Mesh {
     let mut pts = vec![at(0.0, -hw)];
     for k in 0..5 {
         let t = dmath::PI / 2.0 * f64::from(k) / 4.0;
-        pts.push(at(tall - bend + bend * dmath::sin(t), -hw + bend - bend * dmath::cos(t)));
+        pts.push(at(
+            tall - bend + bend * dmath::sin(t),
+            -hw + bend - bend * dmath::cos(t),
+        ));
     }
     for k in 0..5 {
         let t = dmath::PI / 2.0 * f64::from(4 - k) / 4.0;
@@ -65,8 +68,15 @@ pub fn folding(f: Folding) -> Mesh {
     }
     m.tube(&[at(0.36, -hw), at(0.36, hw)], r * 0.7, STEEL, Kind::Chrome, 5);
     // the back: three slabs, a little hollow, a hand hole in the middle one, a cream stripe across
-    for (x0, x1, z0, z1) in [(-hw + 0.05, -0.17, 0.03, -0.03), (-0.17, 0.17, -0.03, -0.03), (0.17, hw - 0.05, -0.03, 0.03)] {
-        let c = add(add(at(1.70, 0.0), [0.5 * (x0 + x1), 0.0, 0.0]), mul(nz, 0.5 * (z0 + z1) + 0.02));
+    for (x0, x1, z0, z1) in [
+        (-hw + 0.05, -0.17, 0.03, -0.03),
+        (-0.17, 0.17, -0.03, -0.03),
+        (0.17, hw - 0.05, -0.03, 0.03),
+    ] {
+        let c = add(
+            add(at(1.70, 0.0), [0.5 * (x0 + x1), 0.0, 0.0]),
+            mul(nz, 0.5 * (z0 + z1) + 0.02),
+        );
         let dx = add([0.5 * (x1 - x0), 0.0, 0.0], mul(nz, 0.5 * (z1 - z0)));
         let slab = |m: &mut Mesh, s: f64, h: f64| {
             m.block(add(c, mul(up, s)), dx, mul(up, h), mul(nz, 0.03), LEATHER, Kind::Gloss);
@@ -89,7 +99,15 @@ pub fn folding(f: Folding) -> Mesh {
     // the dents somebody left in it, pushed out of its back
     for i in 0..f.dents.min(3) {
         let (x, s, rr) = [(0.02, 1.70, 0.27), (-0.28, 1.62, 0.17), (0.27, 1.80, 0.16)][usize::from(i)];
-        m.dome(add(at(s, x), mul(nz, -0.01)), mul(nz, -1.0), rr, 0.55, SHADE, Kind::Gloss, 9);
+        m.dome(
+            add(at(s, x), mul(nz, -0.01)),
+            mul(nz, -1.0),
+            rr,
+            0.55,
+            SHADE,
+            Kind::Gloss,
+            9,
+        );
     }
     // the seat, on its hinge at the frame: level when open, down along the legs (or up against the back) when shut
     let piv = at(1.10, 0.0);
@@ -109,7 +127,14 @@ pub fn folding(f: Folding) -> Mesh {
     let gap = if f.trap { 0.13 + 0.16 * f.bulge } else { 0.10 };
     let hinge = add(piv, mul(nz, gap * shut));
     let c = add(hinge, mul(sd, sl / 2.0));
-    m.block(c, [hw - 0.08, 0.0, 0.0], mul(sd, sl / 2.0), mul(sn, 0.05), LEATHER, Kind::Gloss);
+    m.block(
+        c,
+        [hw - 0.08, 0.0, 0.0],
+        mul(sd, sl / 2.0),
+        mul(sn, 0.05),
+        LEATHER,
+        Kind::Gloss,
+    );
     m.block(
         add(c, mul(sn, 0.05)),
         [hw - 0.2, 0.0, 0.0],
@@ -122,7 +147,15 @@ pub fn folding(f: Folding) -> Mesh {
         // the shape of whoever is in there
         let o = add(c, mul(sn, -0.05));
         m.dome(o, mul(sn, -1.0), 0.42, 0.9 * f.bulge, LEATHER, Kind::Gloss, 12);
-        m.dome(add(at(1.62, 0.0), mul(nz, -0.02)), mul(nz, -1.0), 0.42, 0.7 * f.bulge, LEATHER, Kind::Gloss, 12);
+        m.dome(
+            add(at(1.62, 0.0), mul(nz, -0.02)),
+            mul(nz, -1.0),
+            0.42,
+            0.7 * f.bulge,
+            LEATHER,
+            Kind::Gloss,
+            12,
+        );
     }
     // the back legs, from under the seat down behind; folded they lie along the frame
     let q0 = at(0.62, 0.0);
@@ -131,7 +164,13 @@ pub fn folding(f: Folding) -> Mesh {
     for x in [-hw + 0.10, hw - 0.10] {
         let e = add(q0, [x, 0.0, 0.0]);
         let ln = ((e[1] - 0.06) / (-d[1]).max(0.2)).min(1.2);
-        m.tube(&[add(e, mul(d, -0.42)), add(e, mul(d, ln))], r * 0.85, STEEL, Kind::Chrome, 6);
+        m.tube(
+            &[add(e, mul(d, -0.42)), add(e, mul(d, ln))],
+            r * 0.85,
+            STEEL,
+            Kind::Chrome,
+            6,
+        );
         m.tube(
             &[add(e, mul(d, ln - 0.10)), add(e, mul(d, ln + 0.03))],
             r * 1.4,
@@ -139,7 +178,14 @@ pub fn folding(f: Folding) -> Mesh {
             Kind::Flat,
             6,
         );
-        m.block(e, [0.03, 0.0, 0.0], [0.0, 0.05, 0.0], [0.0, 0.0, 0.05], BRASS, Kind::Chrome);
+        m.block(
+            e,
+            [0.03, 0.0, 0.0],
+            [0.0, 0.05, 0.0],
+            [0.0, 0.0, 0.05],
+            BRASS,
+            Kind::Chrome,
+        );
     }
     let e = add(q0, mul(d, 0.38));
     m.tube(
@@ -162,9 +208,22 @@ pub fn office(spin: f64, castors: f64) -> Mesh {
         m.tube(&[[0.0, 0.26, 0.0], e], 0.065, STEEL, Kind::Chrome, 5);
         m.brick(add(e, [0.0, -0.09, 0.0]), [0.12, 0.16, 0.16], RUBBER, Kind::Flat);
     }
-    m.tube(&[[0.0, 0.2, 0.0], [0.0, 0.74, 0.0]], 0.08, [170.0, 180.0, 196.0], Kind::Chrome, 6);
+    m.tube(
+        &[[0.0, 0.2, 0.0], [0.0, 0.74, 0.0]],
+        0.08,
+        [170.0, 180.0, 196.0],
+        Kind::Chrome,
+        6,
+    );
     let mut top = Mesh::new();
-    top.cushion([0.0, 0.84, 0.05], [0.56, 0.0, 0.0], [0.0, 0.12, 0.0], [0.0, 0.0, 0.52], 0.06, LEATHER);
+    top.cushion(
+        [0.0, 0.84, 0.05],
+        [0.56, 0.0, 0.0],
+        [0.0, 0.12, 0.0],
+        [0.0, 0.0, 0.52],
+        0.06,
+        LEATHER,
+    );
     top.brick([0.0, 0.965, 0.05], [0.86, 0.02, 0.8], LIT, Kind::Gloss);
     top.tube(&[[0.0, 0.8, -0.42], [0.0, 1.15, -0.62]], 0.07, STEEL, Kind::Chrome, 5);
     let t: f64 = -12.0 * dmath::PI / 180.0;
@@ -183,7 +242,13 @@ pub fn office(spin: f64, castors: f64) -> Mesh {
         );
     }
     for x in [-0.6, 0.6] {
-        top.tube(&[[x * 0.85, 0.80, -0.1], [x, 1.18, -0.15]], 0.045, STEEL, Kind::Chrome, 5);
+        top.tube(
+            &[[x * 0.85, 0.80, -0.1], [x, 1.18, -0.15]],
+            0.045,
+            STEEL,
+            Kind::Chrome,
+            5,
+        );
         top.brick([x, 1.2, 0.05], [0.15, 0.09, 0.64], RUBBER, Kind::Gloss);
     }
     let turn = super::mesh::Turn::about([0.0, 1.0, 0.0], spin);
@@ -193,8 +258,21 @@ pub fn office(spin: f64, castors: f64) -> Mesh {
 
 /// One padded arm of a club chair: a slab with a round top, a brass stud line down its front.
 fn arm(m: &mut Mesh, x: f64, d: f64) {
-    m.block([x, 0.56, 0.05], [0.15, 0.0, 0.0], [0.0, 0.38, 0.0], [0.0, 0.0, d], SHADE, Kind::Gloss);
-    m.tube(&[[x, 0.95, -d + 0.08], [x, 0.95, d + 0.09]], 0.20, LEATHER, Kind::Gloss, 8);
+    m.block(
+        [x, 0.56, 0.05],
+        [0.15, 0.0, 0.0],
+        [0.0, 0.38, 0.0],
+        [0.0, 0.0, d],
+        SHADE,
+        Kind::Gloss,
+    );
+    m.tube(
+        &[[x, 0.95, -d + 0.08], [x, 0.95, d + 0.09]],
+        0.20,
+        LEATHER,
+        Kind::Gloss,
+        8,
+    );
     // the scroll at the front, a stud in its middle, studs down the slab
     m.tube(&[[x, 0.95, d + 0.08], [x, 0.95, d + 0.11]], 0.13, LIT, Kind::Gloss, 8);
     m.brick([x, 0.95, d + 0.12], [0.07, 0.07, 0.03], BRASS, Kind::Flat);
@@ -261,7 +339,12 @@ pub fn recliner(lie: f64, foot: f64) -> Mesh {
         0.06,
         LIT,
     );
-    m.brick([0.0, 0.60, 0.665 + 0.08 * lie], [iw - 0.06, 0.03, 0.02], CREAM, Kind::Flat);
+    m.brick(
+        [0.0, 0.60, 0.665 + 0.08 * lie],
+        [iw - 0.06, 0.03, 0.02],
+        CREAM,
+        Kind::Flat,
+    );
     back(&mut m, [0.0, 0.62, -0.42], iw + 0.06, 12.0 + 48.0 * lie);
     // the footrest: hangs under the seat's front, swings up on two chrome arms
     let a = (-80.0 + 84.0 * foot) * dmath::PI / 180.0;
@@ -271,10 +354,26 @@ pub fn recliner(lie: f64, foot: f64) -> Mesh {
     let reach = 0.10 + 0.52 * foot;
     let c = add(root, mul(dir, reach + 0.20));
     for x in [-0.34, 0.34] {
-        m.tube(&[add(root, [x, 0.0, -0.1]), add(add(root, mul(dir, reach)), [x, 0.0, 0.0])], 0.045, STEEL, Kind::Chrome, 5);
+        m.tube(
+            &[
+                add(root, [x, 0.0, -0.1]),
+                add(add(root, mul(dir, reach)), [x, 0.0, 0.0]),
+            ],
+            0.045,
+            STEEL,
+            Kind::Chrome,
+            5,
+        );
     }
     m.cushion(c, [iw / 2.0, 0.0, 0.0], mul(dir, 0.24), mul(n, 0.09), 0.05, LEATHER);
-    m.block(add(c, mul(n, 0.092)), [iw / 2.0 - 0.1, 0.0, 0.0], mul(dir, 0.16), mul(n, 0.01), LIT, Kind::Gloss);
+    m.block(
+        add(c, mul(n, 0.092)),
+        [iw / 2.0 - 0.1, 0.0, 0.0],
+        mul(dir, 0.16),
+        mul(n, 0.01),
+        LIT,
+        Kind::Gloss,
+    );
     m
 }
 
@@ -326,7 +425,11 @@ pub fn sofa(s: Sofa) -> Mesh {
         let ax = [dmath::cos(a), dmath::sin(a), 0.0];
         let ay = [-dmath::sin(a), dmath::cos(a), 0.0];
         // parted cushions make room for whoever goes down between them
-        let side = if s.gape > 0.0 && i != 1 { f64::from(i - 1) * 0.14 * s.gape } else { 0.0 };
+        let side = if s.gape > 0.0 && i != 1 {
+            f64::from(i - 1) * 0.14 * s.gape
+        } else {
+            0.0
+        };
         let w = cw / 2.0 - 0.015 - if i == 1 { 0.10 * s.gape } else { 0.0 };
         let c = [x + side, 0.58 + lift, 0.12];
         m.cushion(c, mul(ax, w), mul(ay, 0.13), [0.0, 0.0, 0.53], 0.06, LIT);
@@ -345,7 +448,15 @@ pub fn sofa(s: Sofa) -> Mesh {
         && high > 0.05
     {
         let c = [at * iw / 2.0 * 0.72, 0.62 + 0.38 * high, 0.14];
-        m.dome(c, [0.0, 1.0, 0.0], 0.50, 1.25 * high, [64.0, 166.0, 122.0], Kind::Gloss, 10);
+        m.dome(
+            c,
+            [0.0, 1.0, 0.0],
+            0.50,
+            1.25 * high,
+            [64.0, 166.0, 122.0],
+            Kind::Gloss,
+            10,
+        );
     }
     m
 }
@@ -372,13 +483,32 @@ pub fn remote() -> Mesh {
 pub fn shoe() -> Mesh {
     let mut m = Mesh::new();
     m.brick([0.0, 0.05, 0.05], [0.42, 0.10, 1.0], CREAM, Kind::Matte);
-    m.cushion([0.0, 0.20, 0.24], [0.19, 0.0, 0.0], [0.0, 0.12, 0.0], [0.0, 0.0, 0.30], 0.05, LEATHER);
+    m.cushion(
+        [0.0, 0.20, 0.24],
+        [0.19, 0.0, 0.0],
+        [0.0, 0.12, 0.0],
+        [0.0, 0.0, 0.30],
+        0.05,
+        LEATHER,
+    );
     m.brick([0.0, 0.16, 0.50], [0.38, 0.16, 0.12], CREAM, Kind::Matte);
-    m.cushion([0.0, 0.30, -0.22], [0.18, 0.0, 0.0], [0.0, 0.24, 0.0], [0.0, 0.0, 0.22], 0.05, LEATHER);
+    m.cushion(
+        [0.0, 0.30, -0.22],
+        [0.18, 0.0, 0.0],
+        [0.0, 0.24, 0.0],
+        [0.0, 0.0, 0.22],
+        0.05,
+        LEATHER,
+    );
     for z in [0.10, 0.22, 0.34] {
         m.brick([0.0, 0.33, z], [0.26, 0.02, 0.04], CREAM, Kind::Flat);
     }
-    m.brick([0.0, 0.57, -0.22], [0.30, 0.16, 0.36], [236.0, 236.0, 240.0], Kind::Matte);
+    m.brick(
+        [0.0, 0.57, -0.22],
+        [0.30, 0.16, 0.36],
+        [236.0, 236.0, 240.0],
+        Kind::Matte,
+    );
     m
 }
 
@@ -408,7 +538,12 @@ pub fn letters(m: &mut Mesh, s: &str, c: V3, right: V3, up: V3, dot: f64, col: V
                 let mid = add(add(c, mul(right, (u0 + u1) / 2.0)), add(mul(up, v), mul(out, 0.01)));
                 let (a, b) = (mul(right, (u1 - u0) / 2.0), mul(up, half));
                 m.face(
-                    &[add(add(mid, a), b), add(sub(mid, a), b), sub(sub(mid, a), b), add(mid, sub(a, b))],
+                    &[
+                        add(add(mid, a), b),
+                        add(sub(mid, a), b),
+                        sub(sub(mid, a), b),
+                        add(mid, sub(a, b)),
+                    ],
                     col,
                     Kind::Flat,
                     true,
@@ -434,7 +569,12 @@ pub fn outline() -> Vec<Vec<V3>> {
     let at = |s: f64, x: f64| add(add(c, mul(up, s - 1.70)), [x, 0.0, 0.0]);
     let (hw, piv) = (0.5, at(1.10, 0.0)[2]);
     let y = at(1.10, 0.0)[1];
-    let leg = |x: f64| vec![at(0.95, x), [x, 0.05, at(0.95, 0.0)[2] - 0.72 * at(0.95, 0.0)[1] / 0.80]];
+    let leg = |x: f64| {
+        vec![
+            at(0.95, x),
+            [x, 0.05, at(0.95, 0.0)[2] - 0.72 * at(0.95, 0.0)[1] / 0.80],
+        ]
+    };
     vec![
         vec![at(0.0, -hw), at(2.12, -hw), at(2.12, hw), at(0.0, hw)],
         vec![at(1.45, -hw), at(1.45, hw)],
@@ -457,7 +597,10 @@ mod tests {
     #[test]
     fn every_seat_stands_on_the_floor_and_is_a_balls_size() {
         let open = folding(Folding::default());
-        let flat = folding(Folding { shut: 1.0, ..Folding::default() });
+        let flat = folding(Folding {
+            shut: 1.0,
+            ..Folding::default()
+        });
         for (name, m, wide) in [
             ("folding", &open, 1.3),
             ("flat", &flat, 1.3),

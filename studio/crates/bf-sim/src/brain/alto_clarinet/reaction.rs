@@ -9,7 +9,7 @@
 //! of the way of all of it.
 //!
 //! Events: `ac_row` (when, the beat, then for each chair its x, y, the way it faces and falls x, y, and its scale);
-//! `ac_sit` (x, y); `ac_tip` (which: it starts to fall); `ac_clip` (which, x, y); `ac_lean` (the biggest: where its feet
+//! `ac_tip` (which: it starts to fall); `ac_clip` (which, x, y); `ac_lean` (the biggest: where its feet
 //! are now x, y, the way it will fall x, y); `ac_crash` (x, y of the middle of where it falls, 1 if it hit, 2 if it hit
 //! square); `ac_rend` (1 if it was broken off). Hits: `clip`, `crash`.
 

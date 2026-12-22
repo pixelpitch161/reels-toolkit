@@ -58,7 +58,12 @@ pub fn snap(big: f64, seed: u64) -> Vec<f64> {
 pub fn whump(seed: u64) -> Vec<f64> {
     let mut x = vec![0.0; len(0.42)];
     lay(&mut x, &full(synth::thud(0.2, 92.0, 44.0, seed)), 0.0, 1.0);
-    lay(&mut x, &full(synth::whoosh(0.3, 1700.0, 4200.0, false, seed + 1)), 0.05, 0.16);
+    lay(
+        &mut x,
+        &full(synth::whoosh(0.3, 1700.0, 4200.0, false, seed + 1)),
+        0.05,
+        0.16,
+    );
     x
 }
 

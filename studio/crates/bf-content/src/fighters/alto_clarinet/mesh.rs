@@ -257,7 +257,11 @@ impl Mesh {
             let d = unit(sub(pts[(i + 1).min(pts.len() - 1)], pts[i.saturating_sub(1)]));
             let s = match side {
                 None => {
-                    let a = if d[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
+                    let a = if d[1].abs() < 0.9 {
+                        [0.0, 1.0, 0.0]
+                    } else {
+                        [1.0, 0.0, 0.0]
+                    };
                     unit(cross(d, a))
                 }
                 Some(s) => unit(sub(s, mul(d, dot(s, d)))),
@@ -288,7 +292,11 @@ impl Mesh {
     /// ring: a bulge (or, seen from the other side, a dent).
     pub fn dome(&mut self, c: V3, up: V3, r: f64, tall: f64, col: V3, kind: Kind, n: usize) {
         let up = unit(up);
-        let a = if up[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
+        let a = if up[1].abs() < 0.9 {
+            [0.0, 1.0, 0.0]
+        } else {
+            [1.0, 0.0, 0.0]
+        };
         let s = unit(cross(up, a));
         let b = cross(up, s);
         let ring = |th: f64| -> Vec<V3> {
@@ -416,6 +424,20 @@ fn shade(n: V3, view: V3, col: V3, kind: Kind) -> V3 {
     }
 }
 
+/// Cuts off what of a face is under the floor.
+fn above(w: &mut Vec<V3>) {
+    let all = std::mem::take(w);
+    for (i, &a) in all.iter().enumerate() {
+        let b = all[(i + 1) % all.len()];
+        if a[1] >= 0.0 {
+            w.push(a);
+        }
+        if (a[1] >= 0.0) != (b[1] >= 0.0) {
+            w.push(lerp(a, b, a[1] / (a[1] - b[1])));
+        }
+    }
+}
+
 /// The seats of one frame, painted: a colour and a depth for every pixel one of them covers.
 pub struct Sheet {
     col: Vec<[u8; 3]>,
@@ -474,6 +496,13 @@ impl Sheet {
             if size < 1e-10 {
                 continue;
             }
+            // nothing of it is seen under the floor
+            if w.iter().any(|p| p[1] < 0.0) {
+                above(&mut w);
+                if w.len() < 3 {
+                    continue;
+                }
+            }
             let mut n = mul(n, 1.0 / size);
             let mid = mul(w.iter().fold([0.0; 3], |a, &p| add(a, p)), 1.0 / w.len() as f64);
             let view = unit(sub(cam.pos, mid));
@@ -515,14 +544,8 @@ impl Sheet {
             return;
         }
         let lo = |v: f64, m: usize| v.floor().clamp(0.0, m as f64) as usize;
-        let (x0, x1) = (
-            lo(a.0.min(b.0).min(c.0), W),
-            lo(a.0.max(b.0).max(c.0) + 1.0, W),
-        );
-        let (y0, y1) = (
-            lo(a.1.min(b.1).min(c.1), H),
-            lo(a.1.max(b.1).max(c.1) + 1.0, H),
-        );
+        let (x0, x1) = (lo(a.0.min(b.0).min(c.0), W), lo(a.0.max(b.0).max(c.0) + 1.0, W));
+        let (y0, y1) = (lo(a.1.min(b.1).min(c.1), H), lo(a.1.max(b.1).max(c.1) + 1.0, H));
         if x0 >= x1 || y0 >= y1 {
             return;
         }
@@ -626,11 +649,30 @@ mod tests {
     }
 
     #[test]
+    fn a_face_is_cut_off_at_the_floor() {
+        let mut w = vec![[0.0, -1.0, 0.0], [2.0, -1.0, 0.0], [2.0, 1.0, 0.0], [0.0, 1.0, 0.0]];
+        above(&mut w);
+        assert_eq!(w.len(), 4);
+        assert!(w.iter().all(|p| p[1] >= 0.0), "{w:?}");
+        assert!(w.iter().filter(|p| p[1] == 0.0).count() == 2);
+        let mut gone = vec![[0.0, -1.0, 0.0], [2.0, -1.0, 0.0], [2.0, -0.5, 0.0]];
+        above(&mut gone);
+        assert!(gone.is_empty());
+    }
+
+    #[test]
     fn a_turn_takes_the_axes_where_it_says() {
         let q = Turn::about([0.0, 1.0, 0.0], 90.0);
         assert!(near(q.of([0.0, 0.0, 1.0]), [1.0, 0.0, 0.0]));
-        assert!(near(Turn::facing([1.0, 0.0, 1.0]).of([0.0, 0.0, 2.0]), mul(unit([1.0, 0.0, 1.0]), 2.0)));
-        for (a, d) in [([1.0, 2.0, -1.0], 40.0), ([0.0, 1.0, 0.2], 170.0), ([-3.0, 0.1, 0.4], 200.0)] {
+        assert!(near(
+            Turn::facing([1.0, 0.0, 1.0]).of([0.0, 0.0, 2.0]),
+            mul(unit([1.0, 0.0, 1.0]), 2.0)
+        ));
+        for (a, d) in [
+            ([1.0, 2.0, -1.0], 40.0),
+            ([0.0, 1.0, 0.2], 170.0),
+            ([-3.0, 0.1, 0.4], 200.0),
+        ] {
             let t = Turn::about(a, d);
             let (x, y, z) = (t.of([1.0, 0.0, 0.0]), t.of([0.0, 1.0, 0.0]), t.of([0.0, 0.0, 1.0]));
             let back = Turn::axes(x, y, z);
@@ -650,7 +692,14 @@ mod tests {
         for s in [1.0, -1.0] {
             let mut m = Mesh::new();
             let c = [1.0, 2.0, 3.0];
-            m.block(c, [0.5, 0.0, 0.0], [0.0, 0.4 * s, 0.0], [0.0, 0.0, 0.3], [1.0; 3], Kind::Flat);
+            m.block(
+                c,
+                [0.5, 0.0, 0.0],
+                [0.0, 0.4 * s, 0.0],
+                [0.0, 0.0, 0.3],
+                [1.0; 3],
+                Kind::Flat,
+            );
             assert_eq!(m.sides(), 6);
             for f in &m.faces {
                 let n = cross(sub(f.p[1], f.p[0]), sub(f.p[2], f.p[0]));
@@ -666,7 +715,13 @@ mod tests {
         m.brick([0.0; 3], [1.0; 3], [200.0, 100.0, 50.0], Kind::Matte);
         let mut s = Sheet::new();
         assert!(s.is_empty());
-        s.draw(&cam, &m, &Pose::new([0.0; 3], Turn::about([0.0, 1.0, 0.0], 0.0), 1.0), 2, None);
+        s.draw(
+            &cam,
+            &m,
+            &Pose::new([0.0; 3], Turn::about([0.0, 1.0, 0.0], 0.0), 1.0),
+            2,
+            None,
+        );
         assert!(!s.is_empty());
         let mut fr = Frame::new([0.0, 0.0, 255.0]);
         s.lay(&mut fr);

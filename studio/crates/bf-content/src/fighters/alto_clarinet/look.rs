@@ -20,6 +20,9 @@ use super::lab::{Lab, Mark, NO_RING, Stage};
 use super::mesh::{INK, Pose, Sheet};
 use super::{paint, scenes, seats};
 
+/// Its green where its name has to be read.
+const HUD: V3 = [92.0, 214.0, 152.0];
+
 /// What it queues among the balls: what goes behind them, and the seats.
 enum Item {
     Under,
@@ -51,6 +54,16 @@ impl Look for AltoClarinetLook {
         crate::fighters::shared::panels::alto_clarinet(base);
     }
 
+    /// Bottle green cannot be read on the HUD's dark plate: its name, HP bar and pips are the green of a lit exit there.
+    fn hud_colour(&self) -> Option<[f64; 3]> {
+        Some(HUD)
+    }
+
+    /// Nor over the crowd: ALTO CLARINET WINS!
+    fn wins_colour(&self) -> Option<[f64; 3]> {
+        Some(HUD)
+    }
+
     /// Its shatter parts: bits of chrome tube, of green leather, brass studs.
     fn shards(&self) -> Vec<String> {
         [("tube", 6), ("leather", 6), ("stud", 4)]
@@ -72,7 +85,11 @@ impl Look for AltoClarinetLook {
         if phase == Phase::Rev {
             return;
         }
-        let hold = if kk == self.k { self.lab.me(p, t) } else { self.lab.foe(p, t) };
+        let hold = if kk == self.k {
+            self.lab.me(p, t)
+        } else {
+            self.lab.foe(p, t)
+        };
         if let Some(h) = hold {
             h.put(st);
         }
@@ -133,7 +150,12 @@ impl Look for AltoClarinetLook {
             .iter()
             .filter(|q| q.shadow && q.mesh.corners().all(|c| q.pose.of(c)[1] < 0.75 * spot[1]))
             .map(|q| {
-                let pts: Vec<V3> = q.mesh.corners().map(|c| q.pose.of(c)).map(|c| [c[0], c[1].max(0.0), c[2]]).collect();
+                let pts: Vec<V3> = q
+                    .mesh
+                    .corners()
+                    .map(|c| q.pose.of(c))
+                    .map(|c| [c[0], c[1].max(0.0), c[2]])
+                    .collect();
                 shadows::proj_point(&pts, spot, 0.93)
             })
             .collect()
@@ -208,7 +230,9 @@ impl Look for AltoClarinetLook {
     ) {
         if f.t < p.t_hs {
             for g in &self.lab.giants {
-                g.glass(img, self.lab.floor_time(p, f.t));
+                let t = self.lab.floor_time(p, f.t);
+                g.lights(img, t);
+                g.glass(img, t);
             }
         }
     }
@@ -256,7 +280,12 @@ fn plate_with_chains<S: Surface + ?Sized>(s: &mut S, what: &str, c: (f64, f64), 
         for i in 0..4 {
             let y = c.1 + 12.0 + f64::from(i) * 4.0;
             for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                s.mix((c.0 + x) as i32 + dx, y as i32 + dy, if i % 2 == 0 { seats::BRASS } else { INK }, 1.0);
+                s.mix(
+                    (c.0 + x) as i32 + dx,
+                    y as i32 + dy,
+                    if i % 2 == 0 { seats::BRASS } else { INK },
+                    1.0,
+                );
             }
         }
     }

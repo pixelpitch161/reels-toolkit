@@ -152,7 +152,8 @@ impl AltoClarinetSound {
     /// Step `n` of the scale over the chord at `t`: 1 is its root near the bottom of the instrument, 8 the octave, 0
     /// the note that leads into 1, -2 the fifth below. The leading note is always a half step under.
     fn step(&self, ctx: &MusicCtx, t: f64, n: i32) -> Result<i32, MusicError> {
-        let ch = ctx.harmony.chord_at(t);
+        // (a hit on the bar line belongs to the bar it opens, however its time was rounded)
+        let ch = ctx.harmony.chord_at(t + 0.02);
         let root = ctx.harmony.root_above(ch, LOW).map_err(bad)?;
         let (oct, i) = ((n - 1).div_euclid(7), (n - 1).rem_euclid(7) as usize);
         let up = ctx.harmony.scale_notes(root, root + 11, Some(ch)).map_err(bad)?;
@@ -231,11 +232,52 @@ impl AltoClarinetSound {
         Ok(x.to_vec())
     }
 
+    /// The seventh over the chord at `t` as a note to land on: the chord's own if it has one, else the scale's (the
+    /// leading note only leads).
+    fn seventh(&self, ctx: &MusicCtx, t: f64) -> Result<i32, MusicError> {
+        let ch = ctx.harmony.chord_at(t + 0.02);
+        let root = ctx.harmony.root_above(ch, LOW).map_err(bad)?;
+        let pcs = ctx.harmony.chord_pcs(ch).map_err(bad)?;
+        if let Some(n) = [10, 11].into_iter().find(|n| pcs.contains(&((root + n) % 12))) {
+            return Ok(root + n);
+        }
+        let up = ctx.harmony.scale_notes(root, root + 11, Some(ch)).map_err(bad)?;
+        Ok(if up.len() == 7 { up[6] } else { root + 10 })
+    }
+
     /// A step of the scale at `t`, placed on `bus`.
     #[allow(clippy::too_many_arguments)]
     fn say(&self, ctx: &MusicCtx, mix: &mut Mix, bus: &str, t: f64, n: i32, secs: f64, how: How, g: f64) -> Played {
-        let m = self.step(ctx, t, n)?;
-        let x = self.note(ctx, m, secs, if g > 0.2 { 0.95 } else { 0.7 }, how)?;
+        self.say_over(ctx, mix, bus, t, t, n, secs, how, g)
+    }
+
+    /// The same, a step of the scale over the chord at `over`: the notes of one figure are all over the chord it lands
+    /// on, and a tune is over its own.
+    #[allow(clippy::too_many_arguments)]
+    fn say_over(
+        &self,
+        ctx: &MusicCtx,
+        mix: &mut Mix,
+        bus: &str,
+        over: f64,
+        t: f64,
+        n: i32,
+        secs: f64,
+        how: How,
+        g: f64,
+    ) -> Played {
+        let m = self.step(ctx, over, n)?;
+        let x = self.note(
+            ctx,
+            m,
+            secs,
+            if g > 0.33 || matches!(how, How::Hard | How::Slap | How::Growl) {
+                0.95
+            } else {
+                0.7
+            },
+            how,
+        )?;
         mix.place(bus, &Sig::Mono(x), t, g, self.pan());
         Ok(())
     }
@@ -255,14 +297,14 @@ impl AltoClarinetSound {
         let mut last = None;
         for (j, &d) in lead.iter().enumerate() {
             let at = tq - (lead.len() - j) as f64 * s16;
-            let m = self.step(ctx, at, d + 7)?;
+            let m = self.step(ctx, tq, d + 7)?;
             let how = match (seat, last) {
                 (0, _) | (_, None) => How::Dry,
                 (3, _) => How::Growl,
                 (_, Some(p)) => How::Slur(p),
             };
             let x = self.note(ctx, m, 0.95 * s16, 0.7, how)?;
-            mix.place(bus, &Sig::Mono(x), at, 0.15 + 0.02 * j as f64, self.pan());
+            mix.place(bus, &Sig::Mono(x), at, 0.26 + 0.02 * j as f64, self.pan());
             last = Some(m);
         }
         let (secs, how) = [
@@ -271,7 +313,14 @@ impl AltoClarinetSound {
             (3.0 * s16, How::Plain),
             (3.5 * s16, How::Growl),
         ][seat];
-        self.say(ctx, mix, bus, tq, land + 7, secs, how, 0.27)
+        let m = if seat == 2 {
+            self.seventh(ctx, tq)? + 12
+        } else {
+            self.step(ctx, tq, land + 7)?
+        };
+        let x = self.note(ctx, m, secs, 0.95, how)?;
+        mix.place(bus, &Sig::Mono(x), tq, 0.46, self.pan());
+        Ok(())
     }
 
     /// The seat's own noise as it throws them out at `t`.
@@ -322,10 +371,20 @@ impl AltoClarinetSound {
                 break;
             }
             let how = if i < 4 { How::Plain } else { How::Dry };
-            self.say(ctx, mix, bus, t, d + 7, held * beat, how, 0.24 + 0.006 * i as f64)?;
+            // the tune is in the song's own key whatever the band is on, so it is the same tune every time
+            self.say_over(ctx, mix, bus, 0.0, t, d + 7, held * beat, how, 0.34 + 0.008 * i as f64)?;
             // under it, an accordion's oom-pah on its own low notes: every beat, then every half
             if b.fract() == 0.0 {
-                self.say(ctx, mix, bus, t, if (b as i32) % 2 == 0 { 1 } else { -2 }, 0.2 * beat, How::Slap, 0.12)?;
+                self.say(
+                    ctx,
+                    mix,
+                    bus,
+                    t,
+                    if (b as i32) % 2 == 0 { 1 } else { -2 },
+                    0.2 * beat,
+                    How::Slap,
+                    0.12,
+                )?;
             }
         }
         // feet: two a beat, four, then eight
@@ -428,7 +487,7 @@ impl Sound for AltoClarinetSound {
         }
         for (j, d) in [5, 7].into_iter().enumerate() {
             let t = grid.t_fight - (2 - j) as f64 * grid.s16;
-            self.say(ctx, mix, &bus, t, d, grid.s16, How::Soft, 0.18)?;
+            self.say_over(ctx, mix, &bus, grid.t_fight, t, d, grid.s16, How::Soft, 0.18)?;
         }
         Ok(())
     }
@@ -446,11 +505,26 @@ impl Sound for AltoClarinetSound {
             let mut n = 0usize;
             while grid.t_fight + n as f64 * beat < t_ko {
                 let t = grid.t_fight + n as f64 * beat;
-                self.say(ctx, mix, &bus, t, if n % 2 == 0 { 1 } else { -2 }, 0.5 * beat, How::Soft, 0.12)?;
+                self.say(
+                    ctx,
+                    mix,
+                    &bus,
+                    t,
+                    if n % 2 == 0 { 1 } else { -2 },
+                    0.5 * beat,
+                    How::Soft,
+                    0.12,
+                )?;
                 self.say(ctx, mix, &bus, t + 0.5 * beat, 5, 0.3 * beat, How::Soft, 0.09)?;
                 n += 1;
             }
         }
+        // the last of `kind` before event `i`, plus so many beats: when a special's last or first hit is
+        let since = |i: usize, kind: &str, beats: f64| {
+            let from = mine[..i].iter().rev().find(|n| n.kind == kind);
+            from.map_or(mine[i].t, |n| n.t + beats * beat)
+        };
+        let crash = |i: usize| since(i, "ac_row", 7.0);
         let (mut winds, mut sofas) = (0usize, 0usize);
         for (i, e) in mine.iter().enumerate() {
             let t = e.t;
@@ -468,13 +542,18 @@ impl Sound for AltoClarinetSound {
                         self.fx(mix, foley::tink(), t, 0.09);
                         self.fx(mix, foley::tink(), t + 0.07, 0.06);
                     }
-                    self.fx(mix, synth::whoosh(0.4 * beat, 300.0, 1500.0, true, seed), t + 0.55 * beat, 0.05);
+                    self.fx(
+                        mix,
+                        synth::whoosh(0.4 * beat, 300.0, 1500.0, true, seed),
+                        t + 0.55 * beat,
+                        0.05,
+                    );
                     if let Some(w) = next(i, &["ac_whack", "ac_off"]).filter(|w| w.kind == "ac_whack") {
                         let to = ctx.q16(w.t);
                         let lead = if winds % 2 == 0 { [-2, 0] } else { [3, 2] };
                         for (j, d) in lead.into_iter().enumerate() {
                             let at = to - (2 - j) as f64 * s16;
-                            self.say(ctx, mix, &bus, at, d + 7, 0.95 * s16, How::Soft, 0.14)?;
+                            self.say_over(ctx, mix, &bus, to, at, d + 7, 0.95 * s16, How::Soft, 0.3)?;
                         }
                         winds += 1;
                     }
@@ -483,8 +562,8 @@ impl Sound for AltoClarinetSound {
                 "ac_whack" => {
                     if e.i(8) == 1 {
                         self.seat_hits(mix, seat, t);
-                        self.say(ctx, mix, &bus, tq, 1, 0.33 * beat, How::Slap, 0.34)?;
-                        self.say(ctx, mix, &bus, tq, 8, 0.33 * beat, How::Hard, 0.2)?;
+                        self.say(ctx, mix, &bus, tq, 1, 0.33 * beat, How::Slap, 0.44)?;
+                        self.say(ctx, mix, &bus, tq, 8, 0.33 * beat, How::Hard, 0.35)?;
                     } else {
                         // a miss: a shrug, under its breath
                         self.fx(mix, synth::thud(0.1, 150.0, 60.0, seed), t, 0.07);
@@ -497,7 +576,7 @@ impl Sound for AltoClarinetSound {
                     if seat == 2 {
                         self.fx(mix, synth::whoosh(0.4, 1800.0, 5000.0, false, seed), t + 0.05, 0.03);
                     }
-                    self.say(ctx, mix, &bus, tq, -2, 0.35 * beat, How::Soft, 0.2)?;
+                    self.say(ctx, mix, &bus, tq, -2, 0.35 * beat, How::Soft, 0.32)?;
                     if let Some(o) = next(i, &["ac_out", "ac_shut", "ac_off"]).filter(|o| o.kind == "ac_out") {
                         self.figure(ctx, mix, &bus, o.t, seat, sofas)?;
                         sofas += usize::from(seat == 3);
@@ -523,12 +602,12 @@ impl Sound for AltoClarinetSound {
                     let (pop, goes, the) = (t + 0.5 * beat, t + beat, t + 1.25 * beat);
                     if left > 0.55 * beat {
                         self.fx(mix, synth::pluck(72.0, 0.12), pop, 0.2);
-                        self.say(ctx, mix, &bus, pop, 13, 0.4 * beat, How::Slap, 0.36)?;
-                        self.say(ctx, mix, &bus, pop, 13, 0.4 * beat, How::Hard, 0.24)?;
+                        self.say_over(ctx, mix, &bus, 0.0, pop, 13, 0.4 * beat, How::Slap, 0.38)?;
+                        self.say_over(ctx, mix, &bus, 0.0, pop, 13, 0.4 * beat, How::Hard, 0.32)?;
                     }
                     if left > 1.3 * beat {
-                        self.say(ctx, mix, &bus, goes, 9, 0.22 * beat, How::Dry, 0.18)?;
-                        self.say(ctx, mix, &bus, the, 11, 0.22 * beat, How::Dry, 0.18)?;
+                        self.say_over(ctx, mix, &bus, 0.0, goes, 9, 0.22 * beat, How::Dry, 0.3)?;
+                        self.say_over(ctx, mix, &bus, 0.0, the, 11, 0.22 * beat, How::Dry, 0.3)?;
                     }
                 }
                 "ac_whip" => self.fx(mix, synth::whoosh(0.3, 700.0, 4200.0, true, seed), t, 0.12),
@@ -549,10 +628,18 @@ impl Sound for AltoClarinetSound {
                 // ---- CHAIR REACTION
                 "ac_row" => {
                     let end = next(i, &["ac_rend"]).map_or(t_ko, |n| n.t);
-                    for (j, b) in [0.0, 0.17, 0.33, 0.5, 0.67, 0.83, 1.0, 1.17, 1.33].into_iter().enumerate() {
+                    for (j, b) in [0.0, 0.17, 0.33, 0.5, 0.67, 0.83, 1.0, 1.17, 1.33]
+                        .into_iter()
+                        .enumerate()
+                    {
                         let at = t + b * beat;
                         if at < end {
-                            self.fx(mix, foley::clank(2500.0 - 170.0 * j as f64, 0.07), at, 0.05 + 0.006 * j as f64);
+                            self.fx(
+                                mix,
+                                foley::clank(2500.0 - 170.0 * j as f64, 0.07),
+                                at,
+                                0.05 + 0.006 * j as f64,
+                            );
                             self.say(ctx, mix, &bus, at, 15 - j as i32, 0.12 * beat, How::Click, 0.26)?;
                         }
                     }
@@ -561,13 +648,35 @@ impl Sound for AltoClarinetSound {
                     let n = e.i(3).clamp(0, 8);
                     let u = n as f64 / 8.0;
                     let land = t + 0.5 * beat;
-                    self.say(ctx, mix, &bus, tq, 6 + n as i32, 0.24 * beat, How::Plain, 0.16 + 0.14 * u)?;
-                    self.fx(mix, foley::clank(2300.0 - 1300.0 * u, 0.1 + 0.12 * u), land, 0.07 + 0.09 * u);
-                    self.fx(mix, synth::thud(0.12 + 0.2 * u, 190.0 - 100.0 * u, 80.0 - 40.0 * u, seed), land, 0.08 + 0.16 * u);
+                    // (one climb, so all of it is over the chord it crashes on)
+                    let over = crash(i);
+                    self.say_over(
+                        ctx,
+                        mix,
+                        &bus,
+                        over,
+                        tq,
+                        6 + n as i32,
+                        0.24 * beat,
+                        How::Plain,
+                        0.16 + 0.14 * u,
+                    )?;
+                    self.fx(
+                        mix,
+                        foley::clank(2300.0 - 1300.0 * u, 0.1 + 0.12 * u),
+                        land,
+                        0.07 + 0.09 * u,
+                    );
+                    self.fx(
+                        mix,
+                        synth::thud(0.12 + 0.2 * u, 190.0 - 100.0 * u, 80.0 - 40.0 * u, seed),
+                        land,
+                        0.08 + 0.16 * u,
+                    );
                 }
                 // the giant one teeters: the note under the octave, shaking
                 "ac_lean" => {
-                    self.say(ctx, mix, &bus, tq, 14, 0.42 * beat, How::Shake, 0.26)?;
+                    self.say_over(ctx, mix, &bus, crash(i), tq, 14, 0.42 * beat, How::Shake, 0.26)?;
                     self.fx(mix, foley::creak(0.42 * beat, 30.0, 14.0), t, 0.08);
                 }
                 "ac_crash" => {
@@ -578,14 +687,31 @@ impl Sound for AltoClarinetSound {
                     self.say(ctx, mix, &bus, tq, 1, 1.2 * beat, How::Growl, 0.3)?;
                     self.say(ctx, mix, &bus, tq, 15, 0.8 * beat, How::Hard, 0.22)?;
                 }
+                // the chairs get up again one by one and drop back into the floor (the picture's times)
+                "ac_rend" => {
+                    let from = (t - since(i, "ac_row", 0.0)).min(7.45 * beat) + since(i, "ac_row", 0.0);
+                    for j in 0..9 {
+                        let at = from + (0.22 + 0.07 * f64::from(j)) * beat;
+                        if at < t_ko {
+                            self.fx(mix, foley::clank(2500.0 - 170.0 * f64::from(j), 0.05), at, 0.035);
+                        }
+                    }
+                }
                 // ---- FIRST CHAIR: down it comes, leg by leg
                 "ac_leg" => {
                     let n = e.i(3).clamp(0, 3);
                     let g = 1.0 + 0.2 * n as f64;
                     self.fx(mix, synth::thud(0.3, 95.0 - 9.0 * n as f64, 32.0, seed), t, 0.22 * g);
                     self.fx(mix, foley::clank(1250.0 - 110.0 * n as f64, 0.2), t, 0.08 * g);
-                    self.say(ctx, mix, &bus, tq, 8 - n as i32, 0.4 * beat, How::Slap, 0.28 * g)?;
-                    self.say(ctx, mix, &bus, tq, 1 - n as i32, 0.45 * beat, How::Growl, 0.2 * g)?;
+                    let over = since(i, "ac_giant", 1.0);
+                    self.say_over(ctx, mix, &bus, over, tq, 8 - n as i32, 0.4 * beat, How::Slap, 0.28 * g)?;
+                    self.say_over(ctx, mix, &bus, over, tq, 1, 0.45 * beat, How::Growl, 0.2 * g)?;
+                    // it has all four down, and it creaks
+                    if n == 3
+                        && let Some(s) = next(i, &["ac_snap", "ac_gend"]).filter(|s| s.kind == "ac_snap")
+                    {
+                        self.fx(mix, foley::creak(0.5 * beat, 26.0, 52.0), s.t - 0.62 * beat, 0.12);
+                    }
                 }
                 // it shuts, and there is nobody else left
                 "ac_snap" => {
@@ -610,14 +736,19 @@ impl Sound for AltoClarinetSound {
                     for (j, m) in [103.0, 108.0, 98.0].into_iter().enumerate() {
                         self.fx(mix, synth::chime(m, 0.3), t + 0.02 * j as f64, 0.035);
                     }
-                    // down the glass, three squeaks
+                    // down the glass, three squeaks; behind it the chair folds itself up and is gone
                     let end = next(i, &["ac_thud", "ac_gend"]).map_or(t_ko, |n| n.t);
+                    let folds = t + 1.42 * beat;
+                    if folds < end {
+                        self.fx(mix, foley::snap(2.2, seed), folds, 0.09);
+                        self.fx(mix, synth::whoosh(0.5 * beat, 500.0, 3600.0, true, seed), folds, 0.06);
+                    }
                     for (j, b) in [0.55, 1.15, 1.75].into_iter().enumerate() {
                         let at = t + b * beat;
                         if at < end - 0.1 {
                             let f = 2500.0 - 330.0 * j as f64;
                             self.fx(mix, foley::squeak(0.36 * beat, f, 0.72 * f), at, 0.055);
-                            let m = self.step(ctx, at, [21, 19, 17][j])?;
+                            let m = self.step(ctx, t, [18, 17, 15][j])?;
                             let x = self.note(ctx, m, 0.34 * beat, 0.6, How::Slide(-350.0))?;
                             mix.place(&bus, &Sig::Mono(x), at, 0.14, self.pan());
                         }
@@ -647,8 +778,17 @@ impl Sound for AltoClarinetSound {
         let bus = self.bus(ctx);
         let t = ctx.show.t_hs;
         for (j, d) in [5, 3, 0].into_iter().enumerate() {
-            let how = if j == 2 { How::Slide(-300.0) } else { How::Subtone };
-            self.say(ctx, mix, &bus, t + 0.2 * j as f64, d + 7, [0.18, 0.18, 0.6][j], how, 0.22)?;
+            let how = if j == 2 { How::Slide(-300.0) } else { How::Soft };
+            self.say(
+                ctx,
+                mix,
+                &bus,
+                t + 0.2 * j as f64,
+                d + 7,
+                [0.18, 0.18, 0.6][j],
+                how,
+                0.22,
+            )?;
         }
         self.fx(mix, foley::tink(), t + 0.1, 0.07);
         self.fx(mix, foley::snap(1.0, 7), t + 1.2, 0.14);
@@ -659,15 +799,22 @@ impl Sound for AltoClarinetSound {
     }
 
     /// It finishes its solo at last: the same five notes, and the one that was missing. (The silences are cut in first.)
-    fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
+    fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, _: f64) -> Played {
         self.hush(ctx, mix);
         let (s16, t) = (ctx.show.grid.s16, ctx.show.t_hs);
+        // five notes and a long last one, over before its victory solo begins
+        let unit = ((ctx.show.t_solo - t) / 9.0).min(2.0 * s16);
+        let from = ctx.show.t_solo - 9.0 * unit;
         let mut last = None;
         for (j, d) in [-2, 3, 2, 1, 0, 1].into_iter().enumerate() {
             let m = self.step(ctx, 0.0, d + 7)?;
-            let (secs, g) = if j == 5 { (8.0 * s16, 0.5) } else { (1.9 * s16, 0.42) };
+            let (secs, g) = if j == 5 {
+                (4.0 * unit, 0.42)
+            } else {
+                (0.95 * unit, 0.36)
+            };
             let x = self.note(ctx, m, secs, 0.9, How::Sung(last))?;
-            mix.place("solo", &Sig::Mono(x), tw + 2.0 * j as f64 * s16, g, 0.0);
+            mix.place("solo", &Sig::Mono(x), from + j as f64 * unit, g, 0.0);
             last = Some(m);
         }
         // the chair skids in under it, it sits; the others land round it

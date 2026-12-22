@@ -6,7 +6,7 @@ use bf_core::dmath;
 use bf_picture::camera::V3;
 use bf_picture::ring::PictureCtx;
 
-use super::lab::{Hold, Mark, Stage, UP, W2, arc, dist, part, pop, ring_of, seed, ss, world};
+use super::lab::{Hold, Mark, Stage, UP, W2, arc, part, pop, ring_of, seed, ss, world};
 use super::mesh::{Pose, Turn, add, mul};
 use super::seats::{self, Folding, SEAT_H, Sofa};
 
@@ -32,18 +32,12 @@ fn clock(p: &PictureCtx, t: f64) -> Option<(f64, f64)> {
     (t >= p.t_hs && t < g.t_glide - 0.15).then(|| (t - p.t_hs, part(g.t_glide - 0.55, g.t_glide - 0.2, t)))
 }
 
-/// Where the loser's chair stands: where it burst, out of the winner's way.
+/// Where the loser's chair stands: on the side where it burst, and far enough out that it falls beside the winner in the
+/// middle and not on it.
 fn left(p: &PictureCtx) -> W2 {
-    let q = p.p_ko[p.lose];
-    let q = [q[0].clamp(-2.2, 2.2), q[1].clamp(-2.2, 2.2)];
-    let d = dist(q, [0.0, 0.0]);
-    if d >= 1.9 {
-        q
-    } else if d > 0.2 {
-        [q[0] / d * 1.9, q[1] / d * 1.9]
-    } else {
-        ring_of([-1.9, 0.0, 0.4])
-    }
+    let c = world(p.p_ko[p.lose], 0.0);
+    let side = if c[0] > 0.0 { 1.0 } else { -1.0 };
+    ring_of([2.15 * side, 0.0, c[2].clamp(-1.5, -0.7)])
 }
 
 pub fn stage(p: &PictureCtx, k: usize, t: f64, out: &mut Stage) {
@@ -70,13 +64,25 @@ pub fn stage(p: &PictureCtx, k: usize, t: f64, out: &mut Stage) {
                 ..Folding::default()
             });
             let (c, up, nz) = seats::back_of(0.0);
-            seats::letters(&mut m, "1ST", add(c, add(mul(nz, 0.075), mul(up, 0.045))), [1.0, 0.0, 0.0], up, 0.041, seats::CREAM);
+            seats::letters(
+                &mut m,
+                "1ST",
+                add(c, add(mul(nz, 0.075), mul(up, 0.045))),
+                [1.0, 0.0, 0.0],
+                up,
+                0.041,
+                seats::CREAM,
+            );
             let give = 0.05 * arc(part(SITS, SITS + 0.25, s));
-            out.put(m, Pose::new(
+            out.put(
+                m,
+                Pose::new(
                     add(AT, [0.0, -give, -far]),
                     Turn::about([1.0, 0.0, 0.0], -13.0 * arc(part(LANDS - 0.36, LANDS + 0.12, s))),
                     size(THRONE),
-                ), 2);
+                ),
+                2,
+            );
             dust(out, AT, s - LANDS, 1);
         }
         for (i, (at, deg, big)) in ROUND.into_iter().enumerate() {
@@ -92,7 +98,11 @@ pub fn stage(p: &PictureCtx, k: usize, t: f64, out: &mut Stage) {
                 1 => seats::recliner(0.35 + 0.25 * dmath::sin(b * 0.7), 0.6),
                 _ => seats::sofa(Sofa::default()),
             };
-            out.put(m, Pose::new(add(at, [0.0, y + nod, 0.0]), Turn::about(UP, deg), size(big)), 2);
+            out.put(
+                m,
+                Pose::new(add(at, [0.0, y + nod, 0.0]), Turn::about(UP, deg), size(big)),
+                2,
+            );
             dust(out, at, s - REST[i], 2 + i as u64);
         }
         return;
@@ -153,10 +163,18 @@ pub fn plate(p: &PictureCtx, k: usize, t: f64) -> Option<(&'static str, (f64, f6
         ("SEAT TAKEN", (180.0, 372.0), SITS + 0.15)
     } else {
         let c = world(left(p), 0.0);
-        ("CHAIR REMOVED", (180.0 + 44.8 * c[0], 288.0 + 38.0 * c[2] + 62.0), 1.95)
+        (
+            "CHAIR REMOVED",
+            (180.0 + 44.8 * c[0], 288.0 + 38.0 * c[2] + 118.0),
+            1.95,
+        )
     };
     let u = part(from, from + 0.12, s) * (1.0 - gone);
     // the loser's is only there for a moment: the picture is the winner's
-    let u = if p.win == k { u } else { u * (1.0 - part(from + 2.6, from + 2.75, s)) };
+    let u = if p.win == k {
+        u
+    } else {
+        u * (1.0 - part(from + 2.6, from + 2.75, s))
+    };
     (u > 0.0).then_some((what, at, u))
 }
