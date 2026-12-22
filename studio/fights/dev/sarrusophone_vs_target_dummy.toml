@@ -8,7 +8,7 @@ tempo_bpm = 120.0
 seed = 2
 
 [pair_rules]
-rework = 1
+rework = 2
 forms = [1, 1]
 
 [music]

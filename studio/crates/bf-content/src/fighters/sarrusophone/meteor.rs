@@ -164,6 +164,27 @@ impl Rock {
                 along(near, -0.5),
             ];
             layer_blend(arr, &[floor_poly(cam, &q)], dark, blink, None);
+            // its edges glow, brighter as the fire comes: the lane shows on a black floor too
+            let hot = 0.45 + 0.45 * ((t - self.t0) / (self.t_catch - self.t0)).clamp(0.0, 1.0) + blink - 0.30;
+            let edges: Vec<Vec<(f64, f64)>> = [1.0, -1.0]
+                .into_iter()
+                .flat_map(|sd| {
+                    let side = [
+                        along(-far, 0.62 * sd),
+                        along(-far, 0.70 * sd),
+                        along(near, 0.58 * sd),
+                        along(near, 0.5 * sd),
+                    ];
+                    let tip = [
+                        along(near, 0.5 * sd),
+                        along(near, 0.58 * sd),
+                        along(near + 0.48, 0.0),
+                        along(near + 0.38, 0.0),
+                    ];
+                    [floor_poly(cam, &side), floor_poly(cam, &tip)]
+                })
+                .collect();
+            layer_blend(arr, &edges, FIRE[2].map(f64::from), hot, None);
         }
         if let Some((q, u)) = self.shadow(t) {
             layer_blend(arr, &[floor_disc(cam, q, 0.3 + 0.5 * u)], dark, 0.25 + 0.35 * u, None);

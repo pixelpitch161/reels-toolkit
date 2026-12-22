@@ -5,10 +5,10 @@ arena = "ring"
 handicap = [0.5, 1.0]
 dmg_scale = 1.0
 tempo_bpm = 120.0
-seed = 2
+seed = 3
 
 [pair_rules]
-rework = 1
+rework = 2
 forms = [1, 1]
 
 [music]

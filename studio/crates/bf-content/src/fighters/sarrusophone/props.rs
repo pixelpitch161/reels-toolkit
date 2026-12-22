@@ -23,6 +23,8 @@ pub(super) mod vfx;
 
 /// The dust of the floor: lit, in shade.
 const DUST: [Rgb; 2] = [[206, 196, 226], [160, 146, 192]];
+/// The light on a print's lip.
+const LIP: V3 = [214.0, 224.0, 178.0];
 /// Seconds: a stomp's dust, a print's life, a bone's flight off the tail and back onto it.
 const PUFF: f64 = 0.38;
 const PRINT: f64 = 3.2;
@@ -365,7 +367,13 @@ impl Props {
         for &(ts, q, a) in tr.stomps.iter().filter(|s| t >= s.0 && t < s.0 + PRINT) {
             let u = (t - ts) / PRINT;
             let polys = print(cam, q, a, 1.0);
-            layer_blend(arr, &polys, [24.0, 14.0, 30.0], 0.42 * (1.0 - u * u), None);
+            // the light on the near lip of the hollow, so that a print shows on a black floor too
+            let lip: Vec<Vec<(f64, f64)>> = polys
+                .iter()
+                .map(|p| p.iter().map(|&(x, y)| (x + 0.8, y + 1.4)).collect())
+                .collect();
+            layer_blend(arr, &lip, LIP, 0.62 * (1.0 - u * u), None);
+            layer_blend(arr, &polys, [24.0, 14.0, 30.0], 0.5 * (1.0 - u * u), None);
         }
         for d in &self.drops {
             let u = (t - d.t0) / FLY;
