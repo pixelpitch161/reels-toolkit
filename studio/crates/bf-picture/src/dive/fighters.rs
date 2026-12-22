@@ -384,6 +384,17 @@ impl Fighters {
                         },
                     };
                     let dur = if k == Kind::Push { len } else { beat / 2.0 };
+                    // (a leap lands as its strike does: it is in the air before it, once it has come onto its square)
+                    let t0 = if k == Kind::Leap {
+                        (t0 - dur).max(self.last_end(f)).min(t0)
+                    } else {
+                        t0
+                    };
+                    let dur = if k == Kind::Leap {
+                        (struck_at(turn, e, beat) - t0).max(0.12)
+                    } else {
+                        dur
+                    };
                     self.push(f, t0, t0 + dur, how);
                     if mv.end == MoveEnd::Wall {
                         self.bonks.push((f, t0 + len));

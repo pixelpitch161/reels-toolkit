@@ -21,6 +21,7 @@ pub mod banner;
 pub mod camera;
 pub mod cards;
 pub mod crowd;
+mod feats;
 pub mod festival;
 pub mod fighters;
 pub mod flat;
@@ -291,7 +292,7 @@ impl DivePicture {
         }
         self.fighters.draw_rings(&mut sheet, tp, rings);
         let mut fx = Fx::new(&mut sheet, &self.geo, Vec::new());
-        self.floor.draw_air(&mut fx, tp, &self.fighters);
+        self.floor.draw_air(&mut fx, tp, &self.fighters, rings);
         self.floor.draw_stickies(&mut fx, tp, &self.fighters, rings);
         struck.join(fx.out);
         (sheet, struck)
@@ -897,6 +898,7 @@ pub(super) mod tests {
             pic.fighters.draw_rings(&mut sheet, now.tp, &pic.rings);
         }
         let scene = Scene {
+            kit: &pic.kit,
             place: &pic.place,
             sheet: &sheet,
             led: &led,
