@@ -14,6 +14,7 @@
 //! Determinism: only the fight's own state, its generator and `bf_core::dmath` are used.
 
 pub mod alto;
+pub mod bflute;
 pub mod blocks;
 pub mod btrumpet;
 pub mod euphonium;
@@ -168,6 +169,8 @@ pub struct State {
     pub btrumpet: [btrumpet::State; 2],
     /// What a VOICE on the try-out workbench remembers, per fighter.
     pub voice: [voice::State; 2],
+    /// What a BASS FLUTE remembers, per fighter, with its specials.
+    pub bflute: [bflute::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
 }
@@ -194,6 +197,7 @@ impl State {
             piccolo: [piccolo::State::default(), piccolo::State::default()],
             btrumpet: [btrumpet::State::default(), btrumpet::State::default()],
             voice: [voice::State::default(), voice::State::default()],
+            bflute: [bflute::State::default(), bflute::State::default()],
             alto: [alto::State::default(), alto::State::default()],
         }
     }

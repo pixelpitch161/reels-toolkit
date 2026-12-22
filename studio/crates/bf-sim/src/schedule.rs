@@ -836,6 +836,9 @@ impl Schedule {
             if crate::brain::voice::on(fight, k) {
                 crate::brain::voice::step(fight, k, dt);
             }
+            if crate::brain::bflute::on(fight, k) {
+                crate::brain::bflute::step(fight, k, dt);
+            }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);
             } else if swallow::is(fight, k) {
