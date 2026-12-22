@@ -108,7 +108,7 @@ enum Out {
 #[derive(Clone, Debug)]
 enum Make {
     /// A note of its reed, as loud as the cue's `gain` says (RMS).
-    Reed(Play),
+    Reed(Box<Play>),
     /// A thing of the clock's, its peak at `gain`.
     Thing(Vec<f64>),
 }
@@ -269,7 +269,7 @@ impl<'a> Plan<'a> {
         self.put(Cue {
             what,
             t,
-            make: Make::Reed(play),
+            make: Make::Reed(Box::new(play)),
             out: Out::Own,
             gain,
             pan,
@@ -1089,7 +1089,7 @@ impl Sound for BassOboeSound {
                 if t < t_solo - 0.5 * gap {
                     let last = j == 3;
                     let play = Play::plain(f64::from(m + 12), if last { 1.9 * gap } else { 0.95 * gap }, 0.85);
-                    p.note("chime", t, play, 0.1);
+                    p.note("chime", t, play, 0.075);
                     p.hit(
                         "chime",
                         t,
