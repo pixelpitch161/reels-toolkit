@@ -107,6 +107,7 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::violin::taken(fight, k, ab)
         || crate::brain::piccolo::taken(fight, k, ab)
         || crate::brain::voice::taken(fight, k, ab)
+        || crate::brain::boboe::taken(fight, k, ab)
         || match ab.kind {
             AbilityKind::FretSlide | AbilityKind::Slingshot => !pick::can_dash(fight, k),
             AbilityKind::Runway => fight.balls[k].dive.is_some(),
@@ -181,6 +182,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::horn::fire(fight, k, ab)
         || crate::brain::btrumpet::fire(fight, k, ab)
         || crate::brain::voice::fire(fight, k, ab)
+        || crate::brain::boboe::fire(fight, k, ab)
     {
         return;
     }
@@ -346,6 +348,9 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         // VOICE's (Studio kinds): `brain::voice::fire` above took them for the Voice itself, and its singers, its
         // word blocks and its mic are its own, so a fighter that copies one gets nothing
         AbilityKind::DooWop | AbilityKind::WordSteps | AbilityKind::Earthquake => {}
+        // BASS OBOE's (Studio kinds): `brain::boboe::fire` above took them for the oboe itself, and its gears, its
+        // cake and its hourglass are its own, so a fighter that copies one gets nothing
+        AbilityKind::TheWorks | AbilityKind::HappyReturns | AbilityKind::LastGrain => {}
         // BASS GUITAR's (Studio kinds, in its weapon's module)
         AbilityKind::FretSlide => pick::start_fret_slide(fight, k, ab),
         AbilityKind::Headstock => pick::start_headstock(fight, k, ab),

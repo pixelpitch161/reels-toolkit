@@ -726,6 +726,63 @@ pub fn voice(base: &mut RgbF) {
     });
 }
 
+/// BASS OBOE: rows of small clocks, each a dial of twelve marks with two hands, the long one with a bulb at its tip and
+/// the short one curled at its end like a crook. From clock to clock the hands close: ten past ten, five past eleven,
+/// twelve.
+pub fn bass_oboe(base: &mut RgbF) {
+    const CELL: f64 = 92.0;
+    shade(base, |x, y, _| {
+        let row = (y / CELL).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { CELL / 2.0 };
+        let col = ((x + ox) / CELL).floor();
+        let (gx, gy) = (
+            (((x + ox) / CELL).fract() - 0.5) * CELL,
+            ((y / CELL).fract() - 0.5) * CELL,
+        );
+        let r = dmath::hypot(gx, gy);
+        // how far the hands stand off twelve
+        let half = [0.96, 0.52, 0.0][(col as i64 + row as i64).rem_euclid(3) as usize];
+        // the long hand on the right: a tapering body and its bulb, a shine along one side
+        let hand = |a: f64| {
+            let (sa, ca) = (dmath::sin(a), dmath::cos(a));
+            (gx * sa - gy * ca, gx * ca + gy * sa)
+        };
+        let (u, v) = hand(half);
+        if dmath::hypot(u - 27.0, v * 1.25) < 5.2 {
+            return if v < -1.0 { (1.0, 0.34) } else { (1.0, 0.2) };
+        }
+        if (0.0..24.0).contains(&u) && v.abs() < 1.6 + u * 0.035 {
+            return if v < 0.0 { (1.0, 0.3) } else { (1.0, 0.16) };
+        }
+        // the short hand on the left: a thin tube and its curl
+        let (u, v) = hand(-half);
+        if (0.0..13.0).contains(&u) && v.abs() < 1.3 {
+            return (1.0, 0.26);
+        }
+        let curl = dmath::hypot(u - 18.0, v);
+        if (3.6..6.4).contains(&curl) && !(u < 17.0 && v < -1.0) {
+            return (1.0, 0.26);
+        }
+        if r < 3.4 {
+            return (1.0, 0.36);
+        }
+        // the rim, and the twelve marks inside it, every third one longer
+        if (36.0..38.2).contains(&r) {
+            return (1.0, 0.14);
+        }
+        if (29.0..35.0).contains(&r) {
+            let twelfth = (dmath::atan2(gx, -gy) / (dmath::PI / 6.0)).rem_euclid(1.0);
+            let off = twelfth.min(1.0 - twelfth) * (dmath::PI / 6.0) * r;
+            let which = (dmath::atan2(gx, -gy) / (dmath::PI / 6.0)).round() as i64;
+            let inner = if which.rem_euclid(3) == 0 { 29.0 } else { 32.0 };
+            if off < 1.1 && r > inner {
+                return (1.0, 0.2);
+            }
+        }
+        if r < 36.0 { (0.9, 0.0) } else { (1.0, 0.0) }
+    });
+}
+
 /// TARGET DUMMY (a developer fighter): rows of small bullseyes, each ring alternately lit and shaded.
 pub fn target_dummy(base: &mut RgbF) {
     shade(base, |x, y, _| {

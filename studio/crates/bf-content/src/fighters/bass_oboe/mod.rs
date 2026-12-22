@@ -1,0 +1,63 @@
+//! BASS OBOE, a fighter born reworked (brainstormed by four designers and a critic on Dec 22, 2026; design
+//! `docs/superpowers/specs/2026-12-22-bass-oboe-fighter-design.md`): Holst's Saturn, the Bringer of Old Age. The enemy
+//! grows old as it loses, beard and all, and everything the fighter uses is a part of a clock or of a birthday. Its
+//! moves are the engine's (`bf_sim::brain::boboe`): the standard attack CLOSING TIME, the level 2 special THE WORKS,
+//! the level 3 special HAPPY RETURNS and the low special THE LAST GRAIN.
+//!
+//! `look.rs` is its `Look`: it hands every hook to the parts, which each read the fight's events and draw one thing
+//! ([`part::Part`]): `clock.rs` the instrument itself, whole or taken apart into a clock's two hands (the parts draw it
+//! through this file); `closing.rs` the standard attack; `age.rs` the enemy's age: its beard, its glass, the dust and
+//! its end at a hundred; `works.rs`, `returns.rs` and `grain.rs` the specials; `kit.rs` what they share.
+//!
+//! `sound.rs` is its part, `voice.rs` its instrument, `card.rs` its card, `personality.rs` its musical personality.
+
+use std::sync::Arc;
+
+use bf_core::fightfile::FightFile;
+use bf_picture::look::Look;
+use bf_sound::traits::Sound;
+use bf_sound::voice::Voice;
+
+mod age;
+pub mod card;
+mod clock;
+mod closing;
+mod grain;
+mod kit;
+pub mod look;
+mod part;
+pub mod personality;
+mod returns;
+pub mod sound;
+pub mod voice;
+mod works;
+
+pub use card::{CARD, card};
+pub use look::BassOboeLook;
+pub use sound::BassOboeSound;
+pub use voice::BassOboeVoice;
+
+/// Its look.
+pub fn look() -> Option<Box<dyn Look>> {
+    Some(Box::new(BassOboeLook::default()))
+}
+
+/// Its instrument voice.
+pub fn voice() -> Option<Arc<dyn Voice>> {
+    Some(Arc::new(BassOboeVoice))
+}
+
+/// Its part on side `k` of the fight `ff`.
+pub fn sound(k: usize, ff: &FightFile) -> Option<Box<dyn Sound>> {
+    let _ = ff;
+    Some(Box::new(BassOboeSound::new(k)))
+}
+
+/// Its model (`data/models/BASS OBOE.json`), compiled in.
+pub const MESH: Option<&str> = Some(include_str!("../../../data/models/BASS OBOE.json"));
+
+/// Its music does not feed its fight.
+pub const MUSIC_FEEDS_FIGHT: bool = false;
+
+/// No extra lines.
+pub const EXTRA_LINES: &[&str] = &[];

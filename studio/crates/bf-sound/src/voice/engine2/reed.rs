@@ -408,6 +408,34 @@ const ENGLISH_HORN: Reed = Reed {
     key_t: 0.007,
     ..BASE
 };
+/// The bass oboe, an octave under the oboe: the same narrow cone twice as long, so the tone-hole lattice cuts off near
+/// 800 Hz; a double reed between the cor anglais's and the bassoon's on a silver crook bent like a question mark, and
+/// the closed bulb of the bell, a hollow just over the cutoff that keeps the sound round and dark: warmer and hollower
+/// than the English horn, smoother and more nasal than the bassoon.
+const BASS_OBOE: Reed = Reed {
+    x0: 0.10,
+    regs: &[(63.0, 1.0), (75.0, 2.0), (99.0, 3.0)],
+    zeta: 0.24,
+    g_lo: 0.42,
+    g_hi: 0.75,
+    reed_f: 2200.0,
+    reed_d: 0.4,
+    fc: 800.0,
+    rad_f: 800.0,
+    breath_vibrato: true,
+    breath: 0.012,
+    form: &[(800.0, 3.0, 1.6), (1900.0, -3.0, 1.4)],
+    lp_out: 4200.0,
+    rdir: 0.9,
+    rad2: 1.0,
+    mp_f: 660.0,
+    mp_q: 2.0,
+    mp_h: 3.5,
+    tkick: 0.05,
+    zkick: 0.0,
+    key_t: 0.008,
+    ..BASE
+};
 const BASSOON: Reed = Reed {
     x0: 0.14,
     regs: &[(53.0, 1.0), (65.0, 2.0), (99.0, 3.0)],
@@ -668,6 +696,13 @@ impl ReedParts {
         reed: &ENGLISH_HORN,
         drones: None,
         vibrato: (17.0, 5.0, 0.32),
+    };
+    /// Hb1, the bass oboe: the oboe an octave down, dark and round through its bulb bell, a breath vibrato slower than
+    /// the English horn's that comes in late.
+    pub const HB1: ReedParts = ReedParts {
+        reed: &BASS_OBOE,
+        drones: None,
+        vibrato: (17.0, 4.7, 0.34),
     };
     /// Bx1, the bass saxophone (stage 6f): dark, buzzy and woody, a slow, wide vibrato.
     pub const BX1: ReedParts = ReedParts {

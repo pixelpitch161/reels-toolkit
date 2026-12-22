@@ -1,0 +1,325 @@
+//! BASS OBOE's look: the model as its ball, and every hook handed to the parts ([`Part`]) in one fixed order. While its
+//! instrument is out (as the clock's hands, a lever, a blowpipe or an axe) the ball shows a silver hub and twelve pale
+//! gold hour ticks instead. It shatters into lengths of dark blue tube, silver keys and cogs.
+
+use std::sync::Arc;
+
+use bf_core::dmath;
+use bf_core::event::Event;
+use bf_core::roster::FighterCfg;
+use bf_picture::camera::{Cam, V3};
+use bf_picture::img::{Img, RgbF};
+use bf_picture::lighting::Lights;
+use bf_picture::look::{BallSprite, CanvasCtx, FrameCtx, Look, Payload, Phase};
+use bf_picture::np;
+use bf_picture::raster::Frame;
+use bf_picture::ring::state::BallState;
+use bf_picture::ring::{self, PictureCtx};
+use bf_picture::scene::{AP, to_ring, to_world};
+
+use super::age::Age;
+use super::closing::Closing;
+use super::grain::Grain;
+use super::part::Part;
+use super::returns::Returns;
+use super::works::Works;
+
+/// Its shatter parts: the blued body, a key's silver, a cog's brass.
+const TUBE: V3 = [58.0, 82.0, 176.0];
+const KEY: V3 = [208.0, 221.0, 247.0];
+const COG: V3 = [214.0, 166.0, 72.0];
+/// Its ball's rim and glass tint: the steel blue of a polished midnight-blue body (its own colour is too dark to read
+/// on a dark floor).
+const RIM: V3 = [44.0, 58.0, 160.0];
+/// Its name on the HUD.
+const HUD: [f64; 3] = [120.0, 142.0, 240.0];
+
+/// Dims everything drawn so far that is not the canvas (the arena behind the ring) to `room` of its brightness; the
+/// canvas is dimmed by its own light.
+fn dim_hall(cam: &Cam, arr: &mut Img<f32>, room: f64) {
+    let (w, h) = (arr.w, arr.h);
+    let xs: Vec<f64> = (0..w).map(|x| x as f64).collect();
+    let mut ys = vec![0.0; w];
+    for y in 0..h {
+        ys.fill(y as f64);
+        let (gx, gz, _) = cam.ground_hit(&xs, &ys, 0.0);
+        for x in 0..w {
+            let (sx, sz) = to_ring(gx[x], gz[x]);
+            if sx.abs() > AP || sz.abs() > AP {
+                for c in 0..3 {
+                    let i = (y * w + x) * 3 + c;
+                    arr.data[i] = (f64::from(arr.data[i]) * room) as f32;
+                }
+            }
+        }
+    }
+}
+
+/// One thing of a part's in the painter pass.
+struct Item {
+    part: usize,
+    which: u32,
+}
+
+/// BASS OBOE's look.
+#[derive(Clone, Debug, Default)]
+pub struct BassOboeLook {
+    /// Its side.
+    k: usize,
+    age: Age,
+    closing: Closing,
+    works: Works,
+    returns: Returns,
+    grain: Grain,
+}
+
+impl BassOboeLook {
+    /// The parts, in the order their hooks are called.
+    fn parts(&self) -> [&dyn Part; 5] {
+        [&self.age, &self.closing, &self.works, &self.returns, &self.grain]
+    }
+
+    /// How dark the room is at `t`: 1 as it is, 0 black.
+    fn room(&self, t: f64) -> f64 {
+        self.parts().iter().map(|q| q.room(t)).fold(1.0, f64::min)
+    }
+
+    /// Whether its instrument is out of the ball at `t`.
+    fn out(&self, t: f64) -> bool {
+        self.parts().iter().any(|q| q.out(t))
+    }
+}
+
+impl Look for BassOboeLook {
+    /// Its own panel on the VS card ([`crate::fighters::shared::panels::bass_oboe`]).
+    fn title_pattern(&self, base: &mut RgbF) {
+        crate::fighters::shared::panels::bass_oboe(base);
+    }
+
+    fn hud_colour(&self) -> Option<[f64; 3]> {
+        Some(HUD)
+    }
+
+    fn shards(&self) -> Vec<String> {
+        [("tube", 6), ("key", 5), ("cog", 4)]
+            .iter()
+            .flat_map(|&(kind, n)| std::iter::repeat_n(kind.to_string(), n))
+            .collect()
+    }
+
+    fn setup(&mut self, p: &PictureCtx, k: usize) {
+        self.setup_as(p, k, &p.cfg[k]);
+    }
+
+    fn setup_as(&mut self, p: &PictureCtx, k: usize, _cfg: &FighterCfg) {
+        self.k = k;
+        self.closing.read(p, k);
+        self.works.read(p, k);
+        self.returns.read(p, k);
+        self.grain.read(p, k);
+        // the enemy's age last: its beard follows what the others do to the enemy
+        self.age.read(p, k);
+    }
+
+    fn ball_tint(&self, _p: &PictureCtx, kk: usize, _st: &BallState, _t: f64, col: V3) -> V3 {
+        if kk == self.k { RIM } else { col }
+    }
+
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+        if phase == Phase::Tail && kk != self.k {
+            for q in self.parts() {
+                q.foe_end(p, st, t);
+            }
+        }
+        if phase != Phase::Fight {
+            return;
+        }
+        for q in self.parts() {
+            let pose = if kk == self.k { q.own(t) } else { q.foe(t) };
+            if let Some(pose) = pose {
+                st.lift = st.lift.max(pose.lift);
+                if pose.sx != 1.0 || pose.sy != 1.0 {
+                    st.sx = Some(pose.sx);
+                    st.sy = Some(pose.sy);
+                }
+                st.air_bias = st.air_bias.max(pose.bias);
+                if pose.hidden {
+                    st.vis = false;
+                }
+            }
+            if kk != self.k {
+                q.foe_state(p, st, t);
+            }
+        }
+    }
+
+    /// The enemy's end is part of its age: it dies at a hundred.
+    fn takes_ko(&self) -> bool {
+        self.parts().iter().any(|q| q.takes_ko())
+    }
+
+    fn hides_hp(&self, _p: &PictureCtx, kk: usize, t: f64) -> bool {
+        kk != self.k && self.parts().iter().any(|q| q.hides_foe_hp(t))
+    }
+
+    /// While its instrument is out, the ball is empty.
+    fn ball_sprite<'a>(
+        &'a self,
+        p: &'a PictureCtx,
+        kk: usize,
+        st: &BallState,
+        t: f64,
+        rp: f64,
+        _yaw: f64,
+    ) -> Option<BallSprite<'a>> {
+        if kk != self.k || st.shattered || t >= p.t_ko || !self.out(t) {
+            return None;
+        }
+        let r = np::clip((rp * self.sprite_k()).round(), 12.0, 30.0) as usize;
+        Some(BallSprite {
+            sprite: Arc::new(Img::new(2 * r + 7, 2 * r + 7, 4)),
+            tint: None,
+        })
+    }
+
+    fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+        if e.who() != Some(self.k) {
+            return None;
+        }
+        self.parts().iter().find_map(|q| q.shake(e))
+    }
+
+    fn shake_more(&self, _p: &PictureCtx, e: &Event) -> Vec<(f64, f64)> {
+        if e.who() != Some(self.k) {
+            return Vec::new();
+        }
+        self.parts().iter().flat_map(|q| q.shake_more(e)).collect()
+    }
+
+    fn rope(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+        self.parts().iter().find_map(|q| q.rope(e))
+    }
+
+    /// A dimmed room dims the balls and the ropes too, half as much, so they still read.
+    fn light(&self, p: &PictureCtx, l: &mut Lights, t: f64) {
+        let room = self.room(t);
+        if room >= 1.0 || t < p.show.grid.t_fight {
+            return;
+        }
+        let k = 0.5 + 0.5 * room;
+        let dim = |c: V3| c.map(|c| c * k);
+        l.amb = dim(l.amb);
+        l.sky = dim(l.sky);
+        for q in &mut l.keys {
+            q.2 = dim(q.2);
+        }
+        for q in &mut l.fills {
+            q.1 = dim(q.1);
+        }
+        for q in &mut l.points {
+            q.1 = dim(q.1);
+        }
+    }
+
+    fn canvas_albedo(&self, p: &PictureCtx, alb: &mut [V3], c: &CanvasCtx<'_>) {
+        if c.in_fight {
+            for q in self.parts() {
+                q.albedo(p, alb, c);
+            }
+        }
+    }
+
+    fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
+        if c.in_fight {
+            let room = self.room(c.t);
+            if room < 1.0 {
+                ic.iter_mut().for_each(|q| *q = q.map(|c| c * room));
+            }
+            for q in self.parts() {
+                q.light(p, ic, c);
+            }
+        }
+    }
+
+    fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
+        if c.in_fight {
+            for q in self.parts() {
+                q.paint(p, col, ic, c);
+            }
+        }
+    }
+
+    fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+        if f.in_fight {
+            let room = self.room(f.t);
+            if room < 1.0 {
+                dim_hall(f.cam, arr, room);
+            }
+            for q in self.parts() {
+                q.floor(p, f, arr);
+            }
+        }
+    }
+
+    fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        if !f.in_fight {
+            return Vec::new();
+        }
+        let mut out: Vec<(f64, Payload)> = Vec::new();
+        for (part, q) in self.parts().iter().enumerate() {
+            for (depth, which) in q.items(p, f) {
+                out.push((depth, Box::new(Item { part, which })));
+            }
+        }
+        out
+    }
+
+    fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if let Some(it) = payload.downcast_ref::<Item>() {
+            self.parts()[it.part].draw(p, f, fr, it.which);
+        }
+    }
+
+    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, arr: &mut Img<f32>, depth: &mut Img<f32>) {
+        if f.in_fight {
+            for q in self.parts() {
+                q.over(p, f, fr, arr, depth);
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_shard(
+        &self,
+        _p: &PictureCtx,
+        arr: &mut Img<f32>,
+        cam: &Cam,
+        kind: &str,
+        pos: V3,
+        rot: f64,
+        size: f64,
+        _curl: f64,
+    ) {
+        let (sx, sz) = (pos[0], pos[2]);
+        let d = [dmath::cos(rot), dmath::sin(rot)];
+        let nn = [-d[1], d[0]];
+        let at = |q: [f64; 2]| to_world(q[0], q[1], pos[1]);
+        let (ln, wd, col) = match kind {
+            "tube" => (0.17, 0.04, TUBE),
+            "key" => (0.05, 0.05, KEY),
+            _ => (0.08, 0.08, COG),
+        };
+        let q4: Vec<V3> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+            .iter()
+            .map(|&(a1, a2)| {
+                at([
+                    sx + d[0] * ln * a1 * size / 0.1 + nn[0] * wd * a2,
+                    sz + d[1] * ln * a1 * size / 0.1 + nn[1] * wd * a2,
+                ])
+            })
+            .collect();
+        let sp = ring::screen(cam, &q4);
+        let shade_k = 0.75 + 0.25 * dmath::cos(rot * 2.0);
+        ring::layer_blend(arr, &[sp], col.map(|c| np::clip(c * shade_k, 0.0, 255.0)), 1.0, None);
+    }
+}

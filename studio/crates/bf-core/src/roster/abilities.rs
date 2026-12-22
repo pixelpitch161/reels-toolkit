@@ -41,6 +41,7 @@ pub mod fork;
 pub mod fret_slide;
 pub mod full_set;
 pub mod great_serpent;
+pub mod happy_returns;
 pub mod headstock;
 pub mod heartbeat;
 pub mod hive;
@@ -50,6 +51,7 @@ pub mod hot_pipes;
 pub mod inversion;
 pub mod joke;
 pub mod lash;
+pub mod last_grain;
 pub mod lights_out;
 pub mod melody;
 pub mod mountain;
@@ -96,6 +98,7 @@ pub mod swan;
 pub mod sweep;
 pub mod take_wing;
 pub mod tapping;
+pub mod the_works;
 pub mod tilt;
 pub mod tiny;
 pub mod tremolo;
@@ -357,6 +360,12 @@ pub enum AbilityKind {
     WordSteps,
     /// `earthquake`: VOICE's MIC DROP (a Studio kind).
     Earthquake,
+    /// `the_works`: BASS OBOE's THE WORKS (a Studio kind).
+    TheWorks,
+    /// `happy_returns`: BASS OBOE's HAPPY RETURNS (a Studio kind).
+    HappyReturns,
+    /// `last_grain`: BASS OBOE's THE LAST GRAIN (a Studio kind).
+    LastGrain,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).
     Unsupported(String),
@@ -563,6 +572,12 @@ pub enum AbilitySettings {
     WordSteps(word_steps::WordStepsCfg),
     /// Kind `earthquake`.
     Earthquake(earthquake::EarthquakeCfg),
+    /// Kind `the_works`.
+    TheWorks(the_works::TheWorksCfg),
+    /// Kind `happy_returns`.
+    HappyReturns(happy_returns::HappyReturnsCfg),
+    /// Kind `last_grain`.
+    LastGrain(last_grain::LastGrainCfg),
 }
 
 impl AbilityKind {
@@ -674,6 +689,9 @@ impl AbilityKind {
             AbilityKind::DooWop => "doo_wop",
             AbilityKind::WordSteps => "word_steps",
             AbilityKind::Earthquake => "earthquake",
+            AbilityKind::TheWorks => "the_works",
+            AbilityKind::HappyReturns => "happy_returns",
+            AbilityKind::LastGrain => "last_grain",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
     }
@@ -785,6 +803,9 @@ impl AbilityKind {
             "doo_wop" if doo_wop::PORTED => AbilityKind::DooWop,
             "word_steps" if word_steps::PORTED => AbilityKind::WordSteps,
             "earthquake" if earthquake::PORTED => AbilityKind::Earthquake,
+            "the_works" if the_works::PORTED => AbilityKind::TheWorks,
+            "happy_returns" if happy_returns::PORTED => AbilityKind::HappyReturns,
+            "last_grain" if last_grain::PORTED => AbilityKind::LastGrain,
             other => AbilityKind::Unsupported(other.to_string()),
         }
     }
@@ -895,6 +916,9 @@ impl AbilityKind {
             AbilityKind::DooWop => doo_wop::REQUIRED,
             AbilityKind::WordSteps => word_steps::REQUIRED,
             AbilityKind::Earthquake => earthquake::REQUIRED,
+            AbilityKind::TheWorks => the_works::REQUIRED,
+            AbilityKind::HappyReturns => happy_returns::REQUIRED,
+            AbilityKind::LastGrain => last_grain::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1007,6 +1031,9 @@ impl AbilityKind {
             AbilityKind::DooWop => doo_wop::ALLOWED,
             AbilityKind::WordSteps => word_steps::ALLOWED,
             AbilityKind::Earthquake => earthquake::ALLOWED,
+            AbilityKind::TheWorks => the_works::ALLOWED,
+            AbilityKind::HappyReturns => happy_returns::ALLOWED,
+            AbilityKind::LastGrain => last_grain::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1125,6 +1152,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::DooWop => AbilitySettings::DooWop(doo_wop::parse(e, prefix, ab)?),
         AbilityKind::WordSteps => AbilitySettings::WordSteps(word_steps::parse(e, prefix, ab)?),
         AbilityKind::Earthquake => AbilitySettings::Earthquake(earthquake::parse(e, prefix, ab)?),
+        AbilityKind::TheWorks => AbilitySettings::TheWorks(the_works::parse(e, prefix, ab)?),
+        AbilityKind::HappyReturns => AbilitySettings::HappyReturns(happy_returns::parse(e, prefix, ab)?),
+        AbilityKind::LastGrain => AbilitySettings::LastGrain(last_grain::parse(e, prefix, ab)?),
     })
 }
 
@@ -1236,6 +1266,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::DooWop => doo_wop::check(e, prefix, ab),
         AbilityKind::WordSteps => word_steps::check(e, prefix, ab),
         AbilityKind::Earthquake => earthquake::check(e, prefix, ab),
+        AbilityKind::TheWorks => the_works::check(e, prefix, ab),
+        AbilityKind::HappyReturns => happy_returns::check(e, prefix, ab),
+        AbilityKind::LastGrain => last_grain::check(e, prefix, ab),
     }
 }
 

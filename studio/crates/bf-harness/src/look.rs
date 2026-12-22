@@ -157,6 +157,9 @@ impl Look for Spy {
     fn own_confetti(&self) -> bool {
         self.inner.own_confetti()
     }
+    fn takes_ko(&self) -> bool {
+        self.inner.takes_ko()
+    }
     fn setup(&mut self, p: &PictureCtx, k: usize) {
         self.k = k;
         self.note("setup");
