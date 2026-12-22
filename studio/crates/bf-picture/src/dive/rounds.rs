@@ -296,7 +296,8 @@ pub(super) fn lob(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look, 
     if !(0.0..0.9).contains(&age) {
         return;
     }
-    fx.pool(land, 140.0, ring, 0.9 * (1.0 - seg(age, 0.0, 0.4)));
+    let pool = if look.motif == Motif::BeachBall { 0.5 } else { 0.9 };
+    fx.pool(land, 140.0, ring, pool * (1.0 - seg(age, 0.0, 0.4)));
     fx.shock(land, 165.0, seg(age, 0.0, 0.5), ring);
     if look.motif != Motif::BeachBall {
         fx.scorch(land, 84.0, 1.0 - seg(age, 0.5, 0.9), seed);
@@ -632,9 +633,9 @@ fn drumhead(fx: &mut Fx, land: (f64, f64), top: f64, ring: V3, look: Look, age: 
             let u = seg(age, 0.09 * f64::from(i) - 0.03, 0.09 * f64::from(i) + 0.42);
             if u > 0.0 && u < 1.0 {
                 fx.ring3(
-                    up(land, 52.0 * (1.0 - 0.7 * u) + 4.0),
+                    up(land, 34.0 * (1.0 - 0.7 * u) + 4.0),
                     62.0 + 96.0 * eo(u),
-                    16.0 * (1.0 - u) + 3.0,
+                    13.0 * (1.0 - u) + 3.0,
                     if i == 1 { light } else { ring },
                     (2.4 * (1.0 - u)).min(1.0),
                 );
@@ -821,7 +822,7 @@ pub(super) fn embrace(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Lo
     fx.pool(at0, 90.0, look.col, 1.1 * (1.0 - seg(age, 0.0, 0.3)));
     fx.flash(up(at0, 90.0), look.col, 1.2, 100.0, age);
     // the heavy trail of its flight
-    if age < fly + 0.2 {
+    if age < fly + 0.08 {
         let from = (age - 0.22).max(0.0);
         let mut path: Vec<P3> = (0..=14)
             .filter_map(|i| there(s.t + lerp(from, age.min(fly), f64::from(i) / 14.0)))
@@ -833,7 +834,7 @@ pub(super) fn embrace(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Lo
                 d.0 * d.0 + d.1 * d.1 + d.2 * d.2 > 80.0 * 80.0
             });
         }
-        let left = 1.0 - seg(age, fly, fly + 0.2);
+        let left = 1.0 - seg(age, 0.8 * fly, fly + 0.08);
         fx.trail(&path, 78.0 * left, look.col, 0.42 * left);
         fx.trail(&path, 34.0 * left, look.hi, 0.42 * left);
     }
@@ -1380,7 +1381,7 @@ pub(super) fn crack(fx: &mut Fx, scene: &Scene, s: &Strike, look: Look, age: f64
         let seed = q.c as u64 * 3 + q.r as u64 + 31 * i as u64;
         let taken = scene.on(q, s.t).is_some();
         // (someone standing there is not struck: the blow lands on the boards by its side)
-        let at = if taken {
+        let at = if taken && look.motif != Motif::Kettles {
             let way = angle(mid, me);
             if dmath::cos(way).abs() > 0.5 {
                 polar(mid, way, 56.0)
@@ -1551,7 +1552,7 @@ fn kettle(fx: &mut Fx, at: (f64, f64), top: f64, look: Look, i: usize, age: f64)
     let (r, tall) = (if top > 0.0 { 36.0 } else { 44.0 } * left, 62.0 * left);
     let base = top + fall + hop;
     if left > 0.1 {
-        let copper = look.col;
+        let copper = mix(look.col, [150.0, 62.0, 34.0], 0.45);
         let mut k = Tool::new(upright(at, base));
         // three feet, the hammered bowl with its shine, the hoop with its screws, the calf skin
         for x in [-0.6, 0.0, 0.6] {
@@ -1562,9 +1563,9 @@ fn kettle(fx: &mut Fx, at: (f64, f64), top: f64, look: Look, i: usize, age: f64)
         k.slab(&bowl, copper)
             .taper(
                 &bow((0.0, tall), (0.70 * r, 0.72 * tall + 0.30 * r), -2.75, -1.75, 6),
-                2.6,
-                4.6,
-                mix(copper, [255.0, 232.0, 190.0], 0.75),
+                1.4,
+                2.8,
+                [255.0, 206.0, 150.0],
             )
             .oval((0.0, tall), r + 4.0, r + 2.0, [206.0, 208.0, 222.0])
             .oval((0.0, tall), r - 2.0, r - 4.0, look.hi);
@@ -1710,15 +1711,22 @@ pub(super) fn wall(fx: &mut Fx, scene: &Scene, s: &Strike, look: Look, age: f64,
     if feet.is_empty() {
         return;
     }
+    // Whoever stands right behind a wall would be hidden by what towers up from it: there it comes up lower and a little
+    // nearer the camera.
+    let taken: Vec<bool> = s
+        .walls
+        .iter()
+        .map(|&q| q.r > 0 && scene.on(Sq::new(q.c, q.r - 1), s.t).is_some())
+        .collect();
     match look.motif {
-        Motif::Keys => keys(fx, &feet, age),
-        Motif::Strings => harp(fx, &feet, look, age, t),
-        _ => bumpers(fx, &feet, look, age, t),
+        Motif::Keys => keys(fx, &feet, &taken, age),
+        Motif::Strings => harp(fx, &feet, taken.contains(&true), look, age, t),
+        _ => bumpers(fx, &feet, &taken, look, age, t),
     }
 }
 
 /// The Bass Sax: a pinball table's bumper springs up out of each pad, lit all round, and is pulled down into it again.
-fn bumpers(fx: &mut Fx, feet: &[(f64, f64)], look: Look, age: f64, t: f64) {
+fn bumpers(fx: &mut Fx, feet: &[(f64, f64)], taken: &[bool], look: Look, age: f64, t: f64) {
     if !(-0.06..0.8).contains(&age) {
         return;
     }
@@ -1728,30 +1736,34 @@ fn bumpers(fx: &mut Fx, feet: &[(f64, f64)], look: Look, age: f64, t: f64) {
         let sink = ei(seg(age, 0.40, 0.58));
         // a spring lets go: past its height, back, and past it again
         let boing = 24.0 * dmath::sin(seg(age, 0.0, 0.4) * 2.5 * dmath::TAU) * (1.0 - seg(age, 0.0, 0.4));
-        let cap = (30.0 + 78.0 * rise + boing) * (1.0 - sink) + 40.0 * sink;
+        let (high, near) = if taken[i] { (46.0, 26.0) } else { (78.0, 3.0) };
+        let cap = (30.0 + high * rise + boing) * (1.0 - sink) + 40.0 * sink;
         let r = 40.0 * (0.5 + 0.5 * rise) * (1.0 - 0.7 * sink);
         if sink < 1.0 {
-            let mut b = Tool::new(upright((foot.0, foot.1 + 3.0), 0.0));
+            // (seen among the pad's own blocks by its middle: before them)
+            const SEEN: f64 = 62.0;
+            let top = cap - SEEN;
+            let mut b = Tool::new(upright((foot.0, foot.1 + near), SEEN));
             // the coil
             let n = 9;
             let coil: Vec<(f64, f64)> = (0..=n)
                 .map(|j| {
-                    let y = lerp(40.0, cap - 4.0, f64::from(j) / f64::from(n));
+                    let y = lerp(46.0 - SEEN, top - 4.0, f64::from(j) / f64::from(n));
                     (if j % 2 == 0 { -17.0 } else { 17.0 }, y)
                 })
                 .collect();
             b.taper(&coil, 3.0, 3.0, [214.0, 218.0, 232.0]);
             // the cap: its thick skirt, a lit rim, the top with its star
             let blink = ((t * 14.0).floor() as i64 + i as i64).rem_euclid(2) == 0;
-            let mut skirt = bow((0.0, cap), (r, r), -dmath::PI, 0.0, 12);
-            skirt.extend([(r, cap + 14.0), (-r, cap + 14.0)]);
+            let mut skirt = bow((0.0, top), (r, r), -dmath::PI, 0.0, 12);
+            skirt.extend([(r, top + 14.0), (-r, top + 14.0)]);
             b.slab(&skirt, look.col)
-                .oval((0.0, cap + 14.0), r + 2.0, r + 2.0, if blink { amber } else { look.hi })
-                .oval((0.0, cap + 14.0), 0.80 * r, 0.80 * r, [92.0, 58.0, 150.0]);
+                .oval((0.0, top + 14.0), r + 2.0, r + 2.0, if blink { amber } else { look.hi })
+                .oval((0.0, top + 14.0), 0.80 * r, 0.80 * r, [92.0, 58.0, 150.0]);
             let star: Vec<(f64, f64)> = (0..10)
                 .map(|j| {
                     let a = f64::from(j) * dmath::TAU / 10.0 + dmath::PI / 2.0;
-                    polar((0.0, cap + 14.0), a, r * if j % 2 == 0 { 0.66 } else { 0.28 })
+                    polar((0.0, top + 14.0), a, r * if j % 2 == 0 { 0.66 } else { 0.28 })
                 })
                 .collect();
             b.slab(&star, if blink { WHITE } else { amber });
@@ -1759,7 +1771,7 @@ fn bumpers(fx: &mut Fx, feet: &[(f64, f64)], look: Look, age: f64, t: f64) {
                 let a = -dmath::PI * (f64::from(j) + 0.5) / 7.0;
                 let on = (f64::from(j) as i64 + (t * 14.0).floor() as i64).rem_euclid(2) == 0;
                 b.dot(
-                    (r * dmath::cos(a), cap + 5.0 + r * dmath::sin(a)),
+                    (r * dmath::cos(a), top + 5.0 + r * dmath::sin(a)),
                     3.6,
                     if on { amber } else { [120.0, 84.0, 60.0] },
                 );
@@ -1783,7 +1795,7 @@ fn bumpers(fx: &mut Fx, feet: &[(f64, f64)], look: Look, age: f64, t: f64) {
 
 /// The Harp: its golden frame sweeps in over the squares, a hand runs down its strings, each snapping tight with a
 /// spark, and it sinks into the wall it leaves.
-fn harp(fx: &mut Fx, feet: &[(f64, f64)], look: Look, age: f64, t: f64) {
+fn harp(fx: &mut Fx, feet: &[(f64, f64)], hides: bool, look: Look, age: f64, t: f64) {
     if !(-0.34..0.85).contains(&age) {
         return;
     }
@@ -1818,7 +1830,8 @@ fn harp(fx: &mut Fx, feet: &[(f64, f64)], look: Look, age: f64, t: f64) {
     } else {
         (mid.0 + slide, mid.1)
     };
-    let tall = 148.0;
+    let (tall, near) = if hides { (112.0, 56.0) } else { (148.0, 0.0) };
+    let at = (at.0, at.1 + near * (1.0 - sink));
     let gold = look.col;
     if sink < 1.0 {
         let page = place(at);
@@ -1915,27 +1928,11 @@ fn harp(fx: &mut Fx, feet: &[(f64, f64)], look: Look, age: f64, t: f64) {
         let since = age - 0.05 * i as f64;
         fx.shock(foot, 120.0, seg(since, 0.0, 0.42), gold);
         fx.flash(up(foot, 80.0), [255.0, 220.0, 140.0], 0.7, 80.0, since);
-        let u = seg(since, 0.0, 0.34);
-        if since >= 0.0 && u < 1.0 && i % 2 == 0 {
-            // the chord goes out both ways across the wall
-            for side in [-1.0, 1.0] {
-                let way = slope + side * dmath::PI / 2.0;
-                fx.blast(
-                    up(foot, 34.0),
-                    way,
-                    104.0,
-                    0.55,
-                    if i % 2 == 0 { look.hi } else { gold },
-                    u.max(0.12),
-                    2,
-                );
-            }
-        }
     }
 }
 
 /// The Piano: its keys slam up out of the boards, one, two, three, taller than a fighter, and settle into the wall.
-fn keys(fx: &mut Fx, feet: &[(f64, f64)], age: f64) {
+fn keys(fx: &mut Fx, feet: &[(f64, f64)], taken: &[bool], age: f64) {
     if !(-0.3..0.85).contains(&age) {
         return;
     }
@@ -1950,11 +1947,12 @@ fn keys(fx: &mut Fx, feet: &[(f64, f64)], age: f64) {
         }
         let settle = ei(seg(age, 0.34 + 0.04 * i as f64, 0.56 + 0.04 * i as f64));
         let jolt = 14.0 * bump(seg(since, 0.0, 0.14));
-        let h = ((118.0 + jolt) * rise) * (1.0 - settle) + 48.0 * settle;
+        let (high, near) = if taken[i] { (74.0, 40.0) } else { (118.0, 19.0) };
+        let h = ((high + jolt) * rise) * (1.0 - settle) + 48.0 * settle;
         if settle < 1.0 {
             // (seen among the wall's own blocks by its middle: before them)
             let mid = 0.5 * h;
-            let mut key = Tool::new(upright((foot.0, foot.1 + 19.0), mid));
+            let mut key = Tool::new(upright((foot.0, foot.1 + near), mid));
             // the top and the front of two white keys, a black one standing between them
             const HALF: f64 = 42.0;
             let deep = 24.0;
@@ -2016,27 +2014,44 @@ fn stuck_plunger(fx: &mut Fx, me: (f64, f64), there: (f64, f64), way: f64, look:
     }
     // (on the side of the ball the camera sees)
     let blow = touch(there, way);
-    let cup = up(polar((blow.0, blow.1), way, 6.0), blow.2);
+    // (straight behind the mover it would be hidden by it: there it comes down on them from over its shoulder)
+    let over = dmath::sin(way) < -0.8;
+    let cup = if over {
+        (there.0 + 27.0, there.1 + 12.0, MID + 34.0)
+    } else {
+        up(polar((blow.0, blow.1), way, 6.0), blow.2)
+    };
+    let page = |at: P3, turn: f64| {
+        if over {
+            let (x, h) = (
+                -0.72 * dmath::cos(turn) + 0.7 * dmath::sin(turn),
+                -0.72 * dmath::sin(turn) - 0.7 * dmath::cos(turn),
+            );
+            Place::axis(at, (x, -0.1, h))
+        } else {
+            Place::along(at, way + turn)
+        }
+    };
     if age < 0.0 {
         let u = seg(age, -0.3, 0.0);
         let p = along(me, (cup.0, cup.1), u);
         let at = up(p, lerp(MID, cup.2, u) + 34.0 * bump(u));
         // it tumbles once and comes in cup first
-        let turn = way - dmath::TAU * (1.0 - eo(u));
+        let turn = -dmath::TAU * (1.0 - eo(u));
         fx.streaks(at, way, 100.0, 24.0, look.col, 1.0);
-        fx.tool(plunger(Place::along(at, turn), look, 1.3, 0.0));
+        fx.tool(plunger(page(at, turn), look, 1.3, 0.0));
         return;
     }
     let shiver = dmath::sin(age * 46.0) * (1.0 - seg(age, 0.0, 0.7));
     let squash = (1.0 - seg(age, 0.05, 0.2)).max(0.3 * bump(seg(age, 0.2, 0.36)));
     let size = 1.3 * (1.0 - ei(seg(age, 0.95, 1.25)));
     if size > 0.1 {
-        fx.tool(plunger(Place::along(cup, way + 0.34 * shiver), look, size, squash));
+        fx.tool(plunger(page(cup, 0.34 * shiver), look, size, squash));
     }
     // the smack: air squeezed out all round the cup, on the ball's side
     let u = seg(age, 0.0, 0.26);
     if u < 1.0 {
-        let page = Place::along(cup, way);
+        let page = page(cup, 0.0);
         for side in [-1.0, 1.0] {
             for j in 0..3 {
                 let an = side * (1.0 + 0.42 * f64::from(j));
@@ -2099,9 +2114,9 @@ fn spotlight(fx: &mut Fx, me: (f64, f64), there: (f64, f64), ring: V3, way: f64,
         fx.band(cone(8.0, 0.62 * r, look.hi, 0.13 * k), 1);
         // the hard pool under it
         fx.floor().disc(spot, r + 4.0, INK, 0.5 * on);
-        fx.floor().disc(spot, r, mix(look.col, WHITE, 0.35), 0.8 * on);
-        fx.light().disc(spot, r, look.col, 0.36 * k);
-        fx.light().ring(spot, r - 2.0, 5.0, WHITE, 0.6 * on);
+        fx.floor().disc(spot, r, look.col, 0.8 * on);
+        fx.light().disc(spot, r, look.col, 0.2 * k);
+        fx.light().ring(spot, r - 2.0, 4.0, WHITE, 0.5 * on);
         // the can itself, its barn doors open, its yoke
         let mut can = Tool::new(Place::axis(lamp, dir));
         let black = [58.0, 56.0, 78.0];
