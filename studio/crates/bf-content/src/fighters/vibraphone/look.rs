@@ -250,7 +250,10 @@ impl Look for VibraphoneLook {
                 .unwrap_or_else(|| Hands::stroll(&s))
                 .draw(&s, &mut arr, front),
         }
-        fr.set_array(&arr, None);
+        // (`Frame::set_array` without its way through `f64`: there are up to a dozen of these a frame)
+        for (a, b) in arr.data.iter().zip(&mut fr.pil.data) {
+            *b = *a as u8;
+        }
     }
 
     /// The end, over the finished ring, and what must shine through the low-health light.

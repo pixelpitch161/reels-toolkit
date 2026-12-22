@@ -200,7 +200,10 @@ impl Lane {
             }
             Swing::Golf => {
                 // it lays the club down beside the sleeper: tk, tk; and through, from underneath
-                let by = (e.0 - 27.0 * ax.0 + 12.0 * ax.1, e.1 + 24.0 + 8.0 * ax.1.abs());
+                // (low between the two balls, or at the side of one that stands above or below: off both their numbers)
+                let flat = ax.0.abs();
+                let side = dmath::cos(aim + hand * BACK).signum();
+                let by = (e.0 - 25.0 * ax.0 + side * 47.0 * (1.0 - flat), e.1 + 6.0 + 36.0 * flat);
                 let q = (e.0 - 14.0 * ax.0, e.1 + 17.0 - 10.0 * ax.1.min(0.0));
                 let (lay, laid, off) = (ts - 0.98 * b, ts - 0.78 * b, ts - 0.3 * b);
                 if t < lay {

@@ -21,8 +21,8 @@ use bf_picture::scene::{R_BALL as R, to_world};
 
 use super::act::{Act, Ball, Pose, Scene};
 use super::draw::{
-    CREAM, INK, P2, RING, W2, WHITE, WOOL, WOOL_SHADE, cap, deep, dim, dist, dust_ring, fill, lerp, lerp2, line, mix,
-    polar, puff, px, rnd, shadow, spans, spring, ss, star, tufts, word, yarn,
+    CREAM, INK, P2, RING, W2, WHITE, WOOL, WOOL_SHADE, cap, clear_spot, deep, dim, dist, dust_ring, fill, lerp, lerp2,
+    line, mix, polar, puff, px, rnd, shadow, spans, spring, ss, star, tufts, word, yarn,
 };
 use super::hands::{Hands, Mallet, STICK, hung};
 use lane::{FLICK, Lane, Swing};
@@ -552,16 +552,25 @@ impl Act for Road {
             let age = s.t - k;
             if (0.0..0.9 * l.beat).contains(&age) {
                 let me = s.me_px();
+                // (under it, or beside it, wherever the enemy's number was not as it struck)
+                let at = |kk: usize| px(s.cam(), s.was(kk, k), R);
+                let (own, foe) = (at(s.k), at(1 - s.k));
+                let spots = [(0.0, 58.0), (-74.0, 26.0), (74.0, 26.0)].map(|d| (own.0 + d.0, own.1 + d.1));
+                let spot = clear_spot(&spots, (40.0, 12.0), &[foe]);
+                let off = (spot.0 - own.0, spot.1 - own.1);
                 let grow = super::draw::pop(age / 0.13) * (1.0 - ss(0.75 * l.beat, 0.9 * l.beat, age));
-                word(
-                    arr,
-                    "BONK!",
-                    (me.0, me.1 + 58.0),
-                    3,
-                    grow,
-                    [CREAM, [255.0, 200.0, 120.0]] as [V3; 2],
-                    1.0,
-                );
+                // (not as a speck)
+                if grow > 0.3 {
+                    word(
+                        arr,
+                        "BONK!",
+                        (me.0 + off.0, me.1 + off.1),
+                        3,
+                        grow,
+                        [CREAM, [255.0, 200.0, 120.0]] as [V3; 2],
+                        1.0,
+                    );
+                }
             }
         }
     }
