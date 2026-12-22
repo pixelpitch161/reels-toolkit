@@ -56,6 +56,8 @@ pub enum What {
     /// A see-through picture of fighter `.0`'s own ball, `.1` in radius (floor units), its glass in the light of `.2`,
     /// `.3` strong. The frame draws it ([`super::scene`]): the ball's art is not known here.
     Ghost(usize, f64, V3, f64),
+    /// A [`What::Body`] the rings behind it show through: a thing so wide that it passes everyone on the stage.
+    Passing(Vec<Part>),
 }
 
 /// A dome of glass ([`What::Dome`]).
@@ -204,7 +206,7 @@ impl Air {
             },
         };
         match &self.what {
-            What::Body(parts) => body(&mut img, view, parts),
+            What::Body(parts) | What::Passing(parts) => body(&mut img, view, parts),
             What::Band(b, i0, i1) | What::Pipe(b, i0, i1) => band(&mut img, view, b, *i0, *i1),
             What::Skin(skin, i0, i1) => super::skin::draw(&mut img, view, skin, *i0, *i1),
             What::Star(r, col, u, seed) => star(
@@ -530,7 +532,7 @@ impl Surface for Shade {
 /// Casts the shadows of the solid things of `air` straight down on the boards of `sheet`, so it is seen where over them
 /// a thing is: the lower, the darker and the sharper. What is hot casts none.
 pub(super) fn shadows(air: &[Air], sheet: &mut Sheet) {
-    let solid = |a: &Air| matches!(a.what, What::Body(_) | What::Pipe(..));
+    let solid = |a: &Air| matches!(a.what, What::Body(_) | What::Passing(_) | What::Pipe(..));
     if !air.iter().any(solid) {
         return;
     }
@@ -542,7 +544,7 @@ pub(super) fn shadows(air: &[Air], sheet: &mut Sheet) {
             to: (-1, -1),
         };
         for a in air {
-            if let What::Body(parts) = &a.what {
+            if let What::Body(parts) | What::Passing(parts) = &a.what {
                 parts
                     .iter()
                     .filter(|p| !matches!(p.finish, Finish::Hot | Finish::Flat))
