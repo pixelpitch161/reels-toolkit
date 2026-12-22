@@ -17,11 +17,11 @@ guide (`guide\index.html` in the program folder, written with the app's own pict
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
 
-**What it can make.** Any of the 2,450 pairings (50 fighters, each against each of the other 49, either side), on any
+**What it can make.** Any of the 2,652 pairings (52 fighters, each against each of the other 51, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
 sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
 
-**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 50 names,
+**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 52 names,
 `bf_content::themes::PORTED_THEMES` 62).
 
 - **The 20 kit fighters are exact** against the Python kit: ACOUSTIC, ALTO SAX, BASS CLARINET, BASS DRUM, BASSOON,
@@ -30,13 +30,14 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 20 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 18), each with its own move set and VS
+- **The 22 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 22), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
   SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (these three arrived in version 1.10.0,
   Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), SUB-CONTRABASS SAX (Dec 9,
   see "The Sub-contrabass Sax" under the fight rework), SOPRILLO SAX (Dec 9, see "The Soprillo Sax" there), BASS
-  TRUMPET (Dec 13, see "The Bass Trumpet" there), VOICE (Dec 18, see "The Voice" there). HORN is shown as FRENCH
-  HORN (its roster key stays HORN).
+  TRUMPET (Dec 13, see "The Bass Trumpet" there), VOICE (Dec 18, see "The Voice" there), BASS RECORDER
+  (Dec 22, see "The Bass Recorder" there), CONTRA-ALTO CLARINET (Dec 22, see "The Contra-alto Clarinet" there).
+  HORN is shown as FRENCH HORN and VOICE as MIC (their roster keys stay HORN and VOICE).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
   tango, heist, horror trap, hot jazz, mambo, prog duel, second line, stadium rock.
 - **The 12 older themes were ported the same way, by eye and ear**: Balkan fire, brass house, dark breakbeat, drift
@@ -720,6 +721,74 @@ then given its roster place; it has one form, everything it does is its brain fi
   SAX, BASS DRUM, CLARINET, CONTRABASS, FLUTE, HORN, PICCOLO, SNARE DRUM and VIOLIN beat it every time.
 - **The Classic sound lock** gained BASS TRUMPET v VOICE (the Bass Trumpet's partner moved from the PIANO to it).
 
+### The Bass Recorder, the fifth fighter born reworked (Dec 22)
+
+One of the ten fighters the owner asked for on Dec 22 without pick rounds: each thread held its own brainstorm between
+subagents and built right up to the merge. Four designers picked the pun in the instrument's name: "to record" is to learn by
+heart, so it tapes whatever its enemy does and plays it back at them, always to the one tune everybody learned on a recorder
+(Hot Cross Buns). The design and what the critics changed: `docs/studio/2026-12-22-bass-recorder-design.md`. Boxing only.
+
+- **The engine** is `bf-sim/src/brain/recorder.rs` with `recorder/stuck.rs`, `edit.rs` and `hits.rs`: PLAYBACK (the
+  enemy's own last path stands on the floor as a ribbon of tape; a double of the enemy, wound out of it, runs along the path
+  and lands on the tune's *do*, a smaller one on *re* from level 2 and a tiny one on *mi* from level 3; in the third bar the double stays
+  and slaps its owner eight times), STUCK ON REPEAT (a loop of tape between two reels: the same hit four times on the same
+  spot, then the belt snaps and lets all the knocks go at once), BAD EDIT (the enemy is cut in two with shears, the halves
+  bonk each other out of step and are taped back crooked, and it skips on the next beats) and GREATEST HITS (under 250 HP:
+  wound up in tape round a giant pencil, and the three biggest hits of this very fight land again, each at its own
+  strength). The tape is fixed when a take leaves and the double turns after its owner only slowly, so a hard turn gets away from it. The specials go one at a time. Its roster kinds (`playback`,
+  `stuck_loop`, `bad_edit`, `greatest_hits`) carry only names; every number is a constant in the brain files, and the picture
+  and the sound work everything out from the moves' own events (`br_*`, `bl_*`, `be_*`, `bg_*`, listed at the top of each
+  file).
+  It tapes through the first bar (FIGHT! stands over the ring then) and the tune starts on the second.
+- **The picture** is `bf-content/src/fighters/bass_recorder/`: `tape.rs` the shared things (tape on its edge, the pearwood reels, the
+  signs carved from a recorder, the doubles in sepia), one file a move, `end.rs` the endings (a win plays the K.O. back beside the
+  loser; a loss runs the tape out). While it records, a red REC blinks by its name (`Look::hud_name`, new, nothing for the others). Its
+  VS-card panel is rows of turning reels with tape run between them and red lamps (`shared/panels.rs`).
+- **The sound.** The tune is in the fight: *mi re do* on the beats the takes land, a missed *do* cracks into a squeak. Its
+  instrument is Rc1 on the flute engine, a duct flute (`voice-engine-2-instruments.md`, "The bass recorder"), Flattement and
+  Sputato new in `Technique`, built without a listening round and waiting for the owner's ear. Its Composer 2 sheet is in
+  `composer2/idiom/flutes.rs` (a low second part under its own tune, resting through the specials).
+- **Balance.** Its takes do 10 (100 shown) and it is frail: every hit on it counts 1.62 times (`FRAIL`). `ballfight pairs --only
+  "BASS RECORDER" --dmg 0.45 --seeds 12`: 60%, 4% without a K.O., the K.O. at 37 s on average. ALTO SAX, BASS DRUM, HORN, ORGAN,
+  SUB-CONTRABASS SAX and TROMBONE beat it every time, TRUMPET and TURNTABLES nearly always.
+- **The Classic sound lock** gained BASS RECORDER v PIANO (the list wraps round to its first name).
+
+### The Contra-alto Clarinet, the sixth fighter born reworked (Dec 22)
+
+Another of the ten the owner asked for without pick rounds ("do not wait for me - go all the way up until merging"):
+four subagents made and judged the ideas, a fresh critic took the chosen one apart. Design:
+`2026-12-22-contra-alto-clarinet-design.md`. The metal contra-alto really is nicknamed the paperclip, so it is the
+overlooked office worker who fights with paperclips. One form; everything it does is its brain file.
+
+- **The engine** is `bf-sim/src/brain/contralto.rs` with `contralto/stamp.rs`, `meeting.rs` and `shredder.rs` (tests in
+  `contralto/tests.rs`): SEE ATTACHED (it flicks paperclips on the beat; each bites the enemy or the last clip on it, so
+  the enemy drags a chain that swings; with three on, it jumps onto the chain's end and sits on it, the enemy runs on,
+  the chain goes tight and the enemy is yanked over its head; an enemy that wrestles it while it sits is thrown the same
+  way at arm's length), TAKE A NUMBER (a stamp bigger than a ball follows the enemy: No. 1, No. 3, DENIED, and the
+  enemy's next special after a DENIED is refused; the fighter stands beside the stamp, so the block never hides it),
+  PULLED INTO A MEETING (a box of clips, a horseshoe magnet at a back rope, the enemy flies to it, and the fighter is
+  dragged in after; an enemy the box missed gets its clips anyway, two leap off the floor at it, so the magnet has it
+  nearly every time) and NO PAPERCLIPS (under 250 HP: the floor becomes paper running into a shredder; the clips on the
+  floor and on the enemy are spat out by the teeth, the enemy goes in, comes out as strips, the fighter jams the machine,
+  and it coughs the enemy back striped). Its roster kinds (`paperclips`, `take_a_number`, `magnet`, `shredder`) carry only names; every
+  number is a constant in the brain files, and the picture and the sound work everything out from the moves' own events
+  (`ca_*`, `cs_*`, `cm_*`, `cp_*`, listed at the top of each file).
+- **The picture** is `bf-content/src/fighters/contra_alto_clarinet/`: `draw.rs` the pixel kit (clips, paper, stamp
+  letters), `clips.rs` the chain, `stamp.rs`, `meeting.rs`, `shredder.rs` (the paper floor is painted into the canvas
+  with the canvas's own light, so it reads in every arena; the shredded ball is the enemy's own pixels cut in strips)
+  and `finale.rs` (EMPLOYEE OF THE MONTH with its running gag of notes, the pink slip, its own shards, the VS card's
+  note). What the K.O. stops does not vanish with it: each move's `finish` lets its machine, magnet or stamp stand
+  through the hit-stop and leave. It brought two opt-in look hooks: `canvas_hidden` (its paint covers the floor whole,
+  so an arena's floor marks are not dimmed through it) and `hides_shard` (no splinters over the winner's portrait). Its name is the longest of
+  all: two lines on the VS card (`names::card_lines`) and CONTRA-ALTO CL. on the HUD (`names::hud`).
+- **The sound** is `sound.rs` on its own voice, Ca1 on the reed engine (`reed.rs` tests it between the bass clarinet and
+  the contrabass clarinet). Its chain climbs the odd partials of its closed tube, a clip a partial, and the yank brings
+  the chord home.
+- **Balance.** Its hits are the design's times 1.7 (`TUNE`) and it is frail, every hit on it counting 1.72 times
+  (`FRAIL`, through the ball's `guard`). `ballfight pairs --only "CONTRA-ALTO CLARINET" --dmg 0.45 --seeds 12`: 63%, 1%
+  without a K.O., the K.O. at 32 s on average.
+- **The Classic sound lock** gained BASS RECORDER v CONTRA-ALTO CLARINET (the Bass Recorder's partner moved from the PIANO to it).
+
 ### The French Horn, the fourth reworked fighter (Dec 9)
 
 Design and the owner's picks: `2026-12-09-horn-rework-design.md` (RA1 the flamethrower, RS1 the backdraft, RR2 the
@@ -977,7 +1046,8 @@ vent, the player's tuning and ear; the accordion's free reeds; the bagpipe's gra
 since stage 5 the trumpet, cornet, flugelhorn, horn, mellophone, trombone, euphonium, tuba and sousaphone play the brass
 engine (`brass.rs`, the picks Tp1, Co1, Fh1, Hn1, Me1, Tb1, Eu1, Tu1, Su1: the lips a mass on a spring against the
 horn's resonances, the blare of the bore, the player's ear made offline into `brass_tune.rs`, mutes and the hand) and
-the flute and piccolo the flute engine (`flute.rs`, Fl1, Pc1: an air jet driving the tube); the VOICE (Dec 18) has a
+the flute and piccolo the flute engine (`flute.rs`, Fl1, Pc1: an air jet driving the tube; since Dec 22 the bass
+recorder too, Rc1, its chiff and its windway four more numbers); the VOICE (Dec 18) has a
 family engine of its own, the sung engine (`sung.rs`, Vo1: the folds' buzz through five vowel formants and the
 singer's ring, built without a listening round); since stage 6a the
 marimba plays the struck-body engine (`struck.rs`: a bar's modes struck by a mallet on a nonlinear spring, its

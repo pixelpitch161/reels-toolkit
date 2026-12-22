@@ -25,13 +25,17 @@
 //! - MARIMBA on the struck-body engine (Mc, the marimba round 2, 2026-12-02): the riff of the bars and drums round
 //!   (`tests/reference/struck_riffs.txt`, the sketch's own, code Ma1: the riff Aedan picked Ma1 on) keeps the octave
 //!   bands the round's Mc build gave it within 2 dB.
-//! - OPHICLEIDE, BARITONE HORN and BASS TRUMPET on the brass engine, BASS SAX, ENGLISH HORN, SUB-CONTRABASS SAX and
-//!   SOPRILLO SAX on the reed engine (Op1, Bh1, Bx1, stage 6f, and Eh1, Sx1, So1 and Bt1, built
-//!   without a listening round, for Aedan to pick by ear): each plays its pick, in tune across its fighter's
+//! - OPHICLEIDE, BARITONE HORN and BASS TRUMPET on the brass engine, BASS SAX, ENGLISH HORN, SUB-CONTRABASS SAX,
+//!   SOPRILLO SAX and CONTRA-ALTO CLARINET on the reed engine (Op1, Bh1, Bx1, stage 6f, and Eh1, Sx1, So1, Bt1 and
+//!   Ca1, built without a listening round, for Aedan to pick by ear): each plays its pick, in tune across its fighter's
 //!   register, and every technique its instrument has sounds and changes the note.
 //! - VOICE on the sung engine (Vo1, the Voice's build of 2026-12-18, built without a listening round, for Aedan to
 //!   judge by ear): it sings its plain note in tune across its fighter's register (within its own wander), every
 //!   technique a singer has sounds and changes the note, and the vowels sit where the chart puts them.
+//! - BASS RECORDER on the flute engine (Rc1, the Bass Recorder's build of 2026-12-22, built without a listening round,
+//!   for Aedan to judge by ear): in tune across its fighter's register, every technique a recorder player has sounds
+//!   and changes the note, its low notes speak in time, and it is rounder than the flute (a recorder's breath cannot
+//!   push the edge as hard as a flute player's lips).
 //! - Every voice's repeats differ, as a player's do.
 
 use bf_sound::SRF;
@@ -929,7 +933,7 @@ fn repeats_differ_and_the_same_note_is_the_same() {
 }
 
 /// The stage 6f fighters: the pick's code, the fighter, its register (the roster's).
-const NEW: [(&str, &str, (i32, i32)); 7] = [
+const NEW: [(&str, &str, (i32, i32)); 8] = [
     ("Op1", "OPHICLEIDE", (36, 67)),
     ("Bh1", "BARITONE HORN", (43, 70)),
     ("Bx1", "BASS SAX", (32, 58)),
@@ -937,6 +941,7 @@ const NEW: [(&str, &str, (i32, i32)); 7] = [
     ("Sx1", "SUB-CONTRABASS SAX", (20, 46)),
     ("So1", "SOPRILLO SAX", (68, 94)),
     ("Bt1", "BASS TRUMPET", (40, 70)),
+    ("Ca1", "CONTRA-ALTO CLARINET", (30, 64)),
 ];
 
 #[test]
@@ -950,6 +955,7 @@ fn the_new_fighters_play_their_built_engines() {
                     "Eh1" => engine2::reed::ReedParts::EH1,
                     "Sx1" => engine2::reed::ReedParts::SX1,
                     "So1" => engine2::reed::ReedParts::SO1,
+                    "Ca1" => engine2::reed::ReedParts::CA1,
                     _ => engine2::reed::ReedParts::BX1,
                 };
                 assert_eq!(*r, want, "{name}");
@@ -1013,7 +1019,7 @@ fn the_new_fighters_are_in_tune_across_their_registers() {
     for (code, name, (lo, hi)) in NEW {
         let inst = instrument(name);
         // the reed's ear holds a note within a few cents as it wanders (the reeds' own test allows 12)
-        let allowed = if matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1") {
+        let allowed = if matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1" | "Ca1") {
             12.0
         } else {
             3.0
@@ -1139,6 +1145,10 @@ fn asks(code: &str, base: &Play) -> Vec<(&'static str, Play)> {
         ("tongue stop", mute(Mute::Choked)),
         ("clipped", mute(Mute::Clipped)),
     ];
+    if code == "Ca1" {
+        // a clarinet's plain note has none to leave out
+        v.retain(|(what, _)| *what != "no vibrato");
+    }
     match code {
         "Op1" | "Bh1" | "Bt1" => {
             v.push(("half valve (a half-opened key)", tech(Technique::HalfValve)));
@@ -1153,14 +1163,15 @@ fn asks(code: &str, base: &Play) -> Vec<(&'static str, Play)> {
         }
         _ => {
             v.push(("key click", tech(Technique::KeyClick)));
-            // a double reed has no single reed for the lip to damp or the tongue to slap
-            if code != "Eh1" {
+            // a double reed has no single reed for the lip to damp or the tongue to slap, a recorder has no reed
+            if !matches!(code, "Eh1" | "Rc1") {
                 v.push(("subtone", tech(Technique::Subtone)));
                 v.push(("slap", tech(Technique::Slap)));
             }
             v.push(("air tone", tech(Technique::AirTone)));
             v.push(("sung", tech(Technique::Sung(7))));
-            v.push(("harmonic", tech(Technique::Harmonic(2))));
+            // (a clarinet's tube sounds its odd harmonics only)
+            v.push(("harmonic", tech(Technique::Harmonic(if code == "Ca1" { 3 } else { 2 }))));
         }
     }
     if code == "Op1" {
@@ -1199,7 +1210,7 @@ fn every_technique_of_the_new_fighters_sounds_and_changes_the_note() {
         }
         // a natural note asked for (another than the player's own for the pitch: the ophicleide's C4 on its 3rd
         // with five keys open, not the whole tube's 4th; the baritone's A flat on its 5th with all three valves)
-        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1") {
+        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1" | "Ca1") {
             let (m, n) = if code == "Op1" { (60.0, 3) } else { (56.0, 5) };
             let own = engine2::play(inst, &Play::plain(m, 0.6, 0.7), 1.0, 0);
             let asked = Play {
@@ -1218,7 +1229,7 @@ fn every_technique_of_the_new_fighters_sounds_and_changes_the_note() {
             technique: Technique::Harmonic(1),
             ..Play::plain(f64::from(lo), 0.6, 0.7)
         };
-        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1") {
+        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1" | "Ca1") {
             let x = engine2::play(inst, &pedal, 1.0, 0);
             assert!(
                 x.iter().all(|v| v.is_finite()) && rms(&x) > level * 0.003,
@@ -1440,4 +1451,90 @@ fn the_voice_vowels_sit_where_the_chart_puts_them() {
     });
     assert!(oo < ah && ah < ee, "{oo} {ah} {ee}");
     assert!(hum < oo, "{hum} {oo}");
+}
+
+#[test]
+fn the_recorder_plays_on_the_flute_engine_in_tune() {
+    let inst = instrument("BASS RECORDER");
+    assert_eq!(inst.parts, Parts::Flute(engine2::flute::FluteParts::RC1));
+    assert_eq!(inst.space.amp, None);
+    let n = engine2::play(inst, &Play::plain(60.0, 0.4, 0.7), 0.8, 0);
+    assert_eq!(n, engine2::play(inst, &Play::plain(60.0, 0.4, 0.7), 0.8, 0));
+    assert_ne!(n, engine2::play(inst, &Play::plain(60.0, 0.4, 0.7), 0.8, 1));
+    let (lo, hi) = (53, 77);
+    let mut ms: Vec<i32> = (lo..=hi).step_by(3).collect();
+    ms.push(hi);
+    for m in ms {
+        for v in [0.45, 0.9] {
+            let x = engine2::play(inst, &still(f64::from(m), 1.0, v), 1.2, 0);
+            let c = cents_off(&x, f64::from(m), 0.4, 0.9);
+            assert!(c.abs() < 4.0, "BASS RECORDER {m} at {v}: {c:.2} cents");
+        }
+    }
+}
+
+#[test]
+fn every_technique_of_the_recorder_sounds_and_changes_the_note() {
+    let inst = instrument("BASS RECORDER");
+    let base = Play::plain(62.0, 0.6, 0.7);
+    let plain = engine2::play(inst, &base, 1.0, 0);
+    let rms = |x: &[f64]| (x.iter().map(|v| v * v).sum::<f64>() / x.len().max(1) as f64).sqrt();
+    let level = rms(&plain);
+    let tech = |technique: Technique| Play {
+        technique,
+        ..base.clone()
+    };
+    let mut all = asks("Rc1", &base);
+    // (a lip shake and a throat growl need lips or a reed; a recorder player sings into it instead)
+    all.retain(|(what, _)| !matches!(*what, "shake" | "growl"));
+    all.extend([
+        ("finger vibrato", tech(Technique::Flattement)),
+        ("spat t", tech(Technique::Sputato)),
+        ("whistle tone", tech(Technique::WhistleTone)),
+        ("jet whistle", tech(Technique::JetWhistle)),
+        ("overblown", tech(Technique::Harmonic(3))),
+        (
+            "glide",
+            Play {
+                slur_from: Some(base.midi - 3.0),
+                bend: Some(Bend {
+                    cents: 0.0,
+                    at: 0.0,
+                    over: 0.2,
+                }),
+                ..base.clone()
+            },
+        ),
+    ]);
+    for (what, play) in all {
+        let x = engine2::play(inst, &play, 1.0, 0);
+        assert!(x.iter().all(|v| v.is_finite()), "BASS RECORDER {what}");
+        assert!(rms(&x) > level * 0.003, "BASS RECORDER {what}: silent");
+        let diff: Vec<f64> = x.iter().zip(&plain).map(|(a, b)| a - b).collect();
+        assert!(
+            rms(&diff) > 0.02 * level,
+            "BASS RECORDER {what}: the same as the plain note"
+        );
+    }
+}
+
+/// Its low notes speak in time (the tune is on the beat), and it is rounder than the flute at the same pitch.
+#[test]
+fn the_recorder_speaks_in_time_and_is_rounder_than_the_flute() {
+    let rec = instrument("BASS RECORDER");
+    let rms = |x: &[f64]| (x.iter().map(|v| v * v).sum::<f64>() / x.len().max(1) as f64).sqrt();
+    for m in [53.0, 60.0, 67.0] {
+        let x = engine2::play(rec, &still(m, 0.8, 0.8), 1.0, 0);
+        let at = |a: f64, b: f64| rms(&x[(a * SRF) as usize..(b * SRF) as usize]);
+        assert!(at(0.07, 0.11) > 0.45 * at(0.4, 0.6), "BASS RECORDER {m} speaks late");
+    }
+    // the first overtones against the note itself
+    let edge = |inst: &Instrument| {
+        let x = engine2::play(inst, &still(72.0, 1.0, 0.8), 1.2, 0);
+        let f = 440.0 * 2f64.powf((72.0 - 69.0) / 12.0);
+        let own = power_at(&x, f, 0.4, 0.9);
+        (2..=5).map(|h| power_at(&x, f64::from(h) * f, 0.4, 0.9)).sum::<f64>() / own
+    };
+    let (r, f) = (edge(rec), edge(instrument("FLUTE")));
+    assert!(r < f, "the recorder's overtones {r:.3}, the flute's {f:.3}");
 }
