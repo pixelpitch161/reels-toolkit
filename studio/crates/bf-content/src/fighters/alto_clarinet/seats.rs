@@ -319,8 +319,8 @@ pub fn sofa(s: Sofa) -> Mesh {
         if let Some((at, high)) = s.lump {
             let q = (x - at * iw / 2.0 * 0.72) / cw;
             let near = (1.0 - q * q * 0.9).max(0.0);
-            lift = 0.42 * high * near;
-            tilt = -16.0 * high * q.clamp(-1.0, 1.0) * near.sqrt();
+            lift = 0.50 * high * near;
+            tilt = -20.0 * high * q.clamp(-1.0, 1.0) * near.sqrt();
         }
         let a = tilt * dmath::PI / 180.0;
         let ax = [dmath::cos(a), dmath::sin(a), 0.0];
@@ -339,6 +339,13 @@ pub fn sofa(s: Sofa) -> Mesh {
             Kind::Flat,
         );
         back(&mut m, [x, 0.62, -0.42], cw - 0.02, 13.0);
+    }
+    // and the cover stands up over their head
+    if let Some((at, high)) = s.lump
+        && high > 0.05
+    {
+        let c = [at * iw / 2.0 * 0.72, 0.62 + 0.38 * high, 0.14];
+        m.dome(c, [0.0, 1.0, 0.0], 0.50, 1.25 * high, [64.0, 166.0, 122.0], Kind::Gloss, 10);
     }
     m
 }

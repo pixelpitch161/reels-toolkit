@@ -46,6 +46,17 @@ pub fn under(fr: &mut Frame, cam: &Cam, marks: &[Mark]) {
                     px::line(&mut fr.pil, tail, head, w, *col, *a);
                 }
             }
+            Mark::Sign { at, u } => {
+                // up out of the floor on its pole, with a jolt past its height
+                let (c, k) = on(cam, *at);
+                let r = 1.32 * k;
+                let top = (c.0, c.1 - (2.25 * k) * u + 0.3 * r);
+                if *u > 0.03 {
+                    px::line(&mut fr.pil, c, (c.0, top.1), 9.0, INK, 1.0);
+                    px::line(&mut fr.pil, c, (c.0, top.1), 5.0, [196.0, 208.0, 220.0], 1.0);
+                    octagon(&mut fr.pil, top, r * u.min(1.0), if *u > 0.6 { "ALTO!" } else { "" }, 3);
+                }
+            }
             Mark::Dust { at, u, r, seed } => dust(fr, cam, *at, *u, *r, *seed),
             _ => {}
         }
@@ -89,6 +100,10 @@ pub fn over(fr: &mut Frame, cam: &Cam, marks: &[Mark]) {
             } => {
                 let (c, _) = on(cam, *at);
                 px::chips(&mut fr.pil, c, *age, 0.45, *n, *reach, *seed, *col);
+            }
+            Mark::Note { at, col, a } => {
+                let (c, _) = on(cam, *at);
+                px::note(&mut fr.pil, c, *col, *a);
             }
             Mark::Text { at, text, sc, col } => {
                 let (c, _) = on(cam, *at);
@@ -278,8 +293,7 @@ pub fn floor(arr: &mut Img<f32>, cam: &Cam, marks: &[Mark]) {
 }
 
 /// A chair that is not there, in dots.
-pub fn ghost(fr: &mut Frame, cam: &Cam, at: V3, turn: super::mesh::Turn, a: f64) {
-    let pose = Pose::new(at, turn, 1.0);
+pub fn ghost(fr: &mut Frame, cam: &Cam, pose: &Pose, a: f64) {
     for line in seats::outline() {
         for w in line.windows(2) {
             let ((p, _), (q, _)) = (on(cam, pose.of(w[0])), on(cam, pose.of(w[1])));

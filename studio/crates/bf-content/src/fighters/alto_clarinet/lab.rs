@@ -29,20 +29,20 @@ pub const RECLINER: usize = 2;
 pub const SOFA: usize = 3;
 const SOFA_HALF: f64 = 0.85;
 /// Beats before the WHACK at which a thrown seat leaves.
-const LET_GO: f64 = 0.35;
+pub const LET_GO: f64 = 0.35;
 
 /// Straight up.
 pub const UP: V3 = [0.0, 1.0, 0.0];
 /// How high it holds a seat.
-const HAND: f64 = 0.78;
+const HAND: f64 = 0.86;
 /// How big each seat is while it is carried about, and while it is used.
 const CARRY: [f64; 4] = [0.86, 0.80, 0.74, 0.66];
-const FULL: [f64; 4] = [1.08, 1.05, 1.0, 1.0];
+pub const FULL: [f64; 4] = [1.32, 1.28, 1.25, 1.14];
 /// The swing: how far back over its head it takes the seat (degrees over the way to the enemy), and where it hits.
 const BACK: f64 = 163.0;
-const FRONT: f64 = 6.0;
+const FRONT: f64 = 19.0;
 /// Seconds a WHACK hangs in the air.
-const HANG: f64 = 0.075;
+pub const HANG: f64 = 0.075;
 
 // ------------------------------------------------------------------ small maths
 
@@ -132,7 +132,11 @@ pub enum Mark {
     /// A tyre mark on the floor.
     Skid { pts: Vec<W2>, a: f64 },
     /// A chair drawn in dots where one stood.
-    Ghost { at: V3, turn: Turn, a: f64 },
+    Ghost { at: V3, turn: Turn, scale: f64, a: f64 },
+    /// A note in the air.
+    Note { at: V3, col: V3, a: f64 },
+    /// The sign: ALTO! in a red octagon on a pole that stands at `at`, `u` of it up.
+    Sign { at: V3, u: f64 },
 }
 
 /// A frame's stage.
@@ -156,6 +160,25 @@ impl Stage {
     pub fn is_empty(&self) -> bool {
         self.pieces.is_empty() && self.marks.is_empty()
     }
+
+    /// Whether something stands in front of most of a ball whose middle is at `c`.
+    pub fn covers(&self, c: V3) -> bool {
+        // from the ring to the camera, and the screen's two axes
+        let (eye, up) = ([0.0, 0.848, 0.530], [0.0, 0.530, -0.848]);
+        let near = |q: &&Piece| {
+            let m = sub(q.pose.at, c);
+            m[0] * m[0] + m[1] * m[1] + m[2] * m[2] < 40.0
+        };
+        let near: Vec<&Piece> = self.pieces.iter().filter(near).collect();
+        let hid = [(0.0, 0.0), (0.42, 0.0), (-0.42, 0.0), (0.0, 0.42), (0.0, -0.42)]
+            .iter()
+            .filter(|(x, y)| {
+                let p = add(c, add([*x, 0.0, 0.0], mul(up, *y)));
+                near.iter().any(|q| q.mesh.blocks(&q.pose, p, eye))
+            })
+            .count();
+        hid >= 3
+    }
 }
 
 /// How a ball is held at a time: what a look changes of it.
@@ -169,6 +192,10 @@ pub struct Hold {
     pub bias: f64,
     pub scale: Option<f64>,
 }
+
+/// A ball this much smaller has no health ring and no number (`bold::hits`), which would be drawn over whatever stands
+/// in front of it.
+pub const NO_RING: f64 = 0.945;
 
 impl Hold {
     pub fn up(lift: f64) -> Hold {
@@ -484,46 +511,6 @@ impl Lab {
         }
     }
 
-    /// The seat in its hand, `deg` degrees over the way `e` to the enemy, held out from `me`.
-    fn swung(seat: usize, me: W2, e: V3, deg: f64, scale: f64) -> Pose {
-        let a = deg * PI / 180.0;
-        let (s, c) = (dmath::sin(a), dmath::cos(a));
-        let out = add(mul(e, c), mul(UP, s));
-        let hit = sub(mul(e, s), mul(UP, c));
-        let hand = add(world(me, HAND), mul(out, 0.42));
-        match seat {
-            FOLDING => {
-                let x = cross(out, hit);
-                Pose::new(hand, Turn::axes(x, out, hit), scale).pivot([0.0, 0.1, 0.0])
-            }
-            SOFA => {
-                let y = mul(hit, -1.0);
-                let z = cross(out, y);
-                if cross(e, UP)[2] >= 0.0 {
-                    Pose::new(hand, Turn::axes(out, y, z), scale).pivot([-seats::SOFA_HW + 0.1, 0.9, 0.2])
-                } else {
-                    let x = mul(out, -1.0);
-                    Pose::new(hand, Turn::axes(x, y, cross(x, y)), scale).pivot([seats::SOFA_HW - 0.1, 0.9, 0.2])
-                }
-            }
-            _ => {
-                let y = mul(hit, -1.0);
-                Pose::new(hand, Turn::axes(cross(y, out), y, out), scale).pivot([0.0, 0.95, -0.62])
-            }
-        }
-    }
-
-    /// How a seat stands under them.
-    fn under(seat: usize, at: W2, way: W2) -> Pose {
-        let turn = if seat == SOFA {
-            let (x, z) = along(dir(way));
-            Turn::axes(x, UP, z)
-        } else {
-            Turn::facing(dir(way))
-        };
-        Pose::new(world(at, 0.0), turn, FULL[seat])
-    }
-
     /// The seat of the standard attack at `t`: carried, wound up, swung or thrown, tumbling under them, holding them,
     /// going home.
     fn seat(&self, p: &PictureCtx, t: f64, out: &mut Stage) {
@@ -561,10 +548,7 @@ impl Lab {
                 && t >= t_off
             {
                 let u = part(t_off, s.t_whack, t);
-                let a = Self::swung(seat, from, toward(from, to), 60.0, FULL[seat]);
-                let z = Self::landing(seat, from, to);
-                let (axis, turns) = if seat == FOLDING { (UP, 2.25) } else { (cross(UP, toward(from, to)), 1.0) };
-                let pose = fly(&a, &z, MID[seat], u, 0.5, axis, turns);
+                let pose = thrown(seat, from, to, u, FULL[seat]);
                 let tail = pose.of(MID[seat]);
                 let back = mul(toward(from, to), -1.1);
                 out.marks.push(Mark::Whip {
@@ -576,32 +560,19 @@ impl Lab {
                 out.put(model(seat, &shape), pose, 2);
                 return;
             }
-            let big = FULL[seat];
-            let held = self.carry(p, t, seat);
-            let up = ss(0.0, 0.5, v);
-            let creep = 8.0 * ss(0.5, 0.72, v);
             let sw = part(0.72, 1.0, v);
-            let deg = BACK + creep - (BACK + creep - FRONT) * sw * sw * (1.6 - 0.6 * sw);
-            let size = big * (1.0 + 0.10 * ss(0.8, 1.0, v));
-            let ready = Self::swung(seat, me, e, deg, size);
-            let pose = if up < 1.0 { held.toward(&ready, up, MID[seat]) } else { ready };
+            let size = FULL[seat];
+            let pose = swing(seat, &self.carry(p, t, seat), me, e, v, size);
             // the swing leaves its track in the air
             if sw > 0.15 {
                 let tip = [0.0, seats::TALL, 0.0];
-                for i in 1..4 {
-                    let q = part(0.72, 1.0, v - 0.035 * f64::from(i));
-                    let d = BACK + creep - (BACK + creep - FRONT) * q * q * (1.6 - 0.6 * q);
-                    let was = Self::swung(FOLDING, me, e, d, size);
-                    let is = Self::swung(FOLDING, me, e, deg, size);
-                    if i == 3 {
-                        out.marks.push(Mark::Whip {
-                            from: was.of(tip),
-                            to: is.of(tip),
-                            a: 0.8,
-                            col: [255.0, 252.0, 244.0],
-                        });
-                    }
-                }
+                let at = |v: f64| swung(FOLDING, me, e, swing_deg(v), size).of(tip);
+                out.marks.push(Mark::Whip {
+                    from: at(v - 0.105),
+                    to: at(v),
+                    a: 0.8,
+                    col: [255.0, 252.0, 244.0],
+                });
             }
             shape.sofa.gape = 0.3 * sw;
             let mut pose = pose;
@@ -615,8 +586,8 @@ impl Lab {
         let e = toward(m0, f0);
         let age = t - w.t;
         let hit_pose = match s.throw {
-            Some((_, from, to)) => Self::landing(seat, from, to),
-            None => Self::swung(seat, m0, e, FRONT, FULL[seat] * 1.1),
+            Some((_, from, to)) => landing(seat, from, to),
+            None => swung(seat, m0, e, FRONT + 9.0 * part(0.02, HANG, age), FULL[seat] * 1.1),
         };
         shape.fold.dents = u8::from(w.hit);
         if w.hit {
@@ -648,7 +619,7 @@ impl Lab {
             } else {
                 let u = part(0.0, 0.12, age);
                 let on = ring_of(pose.of(MID[seat]));
-                let floor = Self::floored(seat, on, e);
+                let floor = floored(seat, on, e);
                 pose = pose.toward(&floor, u, MID[seat]);
                 if age < 0.3 {
                     out.marks.push(Mark::Dust {
@@ -667,7 +638,7 @@ impl Lab {
         if t < t_in {
             // ---- it tumbles after them, opens, lands on its feet and slides in under them
             let there = ride.map_or(foe, |r| r.from);
-            let way = ride.map_or([dir_ring(e)[0], dir_ring(e)[1]], |r| r.way);
+            let way = ride.map_or(ring_of(e), |r| r.way);
             let came = {
                 let q = spot(p, 1 - k, t_in - 0.2 * b);
                 let d = dist(q, there);
@@ -679,13 +650,13 @@ impl Lab {
             let land = 0.70;
             let u = part(0.0, land, v);
             shape.fold.shut = 1.0 - ss(0.45, 0.72, v);
-            let stand = Self::under(seat, short, way);
+            let stand = under(seat, short, way);
             let pose = if v < land {
                 let side = unit(cross(UP, e));
-                fly(&hit_pose, &stand, MID[seat], u, 1.15, side, 1.0)
+                fly(&hit_pose, &stand, MID[seat], u, 1.7, side, 1.0)
             } else {
                 let q = part(land, 1.0, v);
-                let mut pose = Self::under(seat, mix2(short, there, q * q * (3.0 - 2.0 * q)), way);
+                let mut pose = under(seat, mix2(short, there, q * q * (3.0 - 2.0 * q)), way);
                 // it lands with a bounce on its feet
                 pose.at[1] += 0.10 * arc(q * 2.0);
                 if q < 0.6 {
@@ -703,7 +674,7 @@ impl Lab {
             return;
         }
         let Some(r) = ride else { return };
-        let mut pose = Self::under(seat, r.from, r.way);
+        let mut pose = under(seat, r.from, r.way);
         shape.fold.shut = 0.0;
         let v = (t - r.t) / b;
         let end = (r.t_out - r.t) / b;
@@ -713,7 +684,7 @@ impl Lab {
             FOLDING => {
                 // a creak, and then it snaps up on them
                 let creak = 0.10 * ss(0.35, 0.8, v) + 0.02 * dmath::sin(v * 40.0) * ss(0.4, 0.8, v);
-                let snap = part(end - 0.10, end, v);
+                let snap = part(end - 0.16, end - 0.02, v);
                 shape.fold.trap = true;
                 shape.fold.shut = (creak + (1.0 - creak) * snap * snap).clamp(0.0, 1.0);
                 shape.fold.bulge = snap;
@@ -756,24 +727,6 @@ impl Lab {
         }
         pose.at[1] -= give * 0.4;
         out.put(model(seat, &shape), pose, 2);
-    }
-
-    /// A thrown seat where it hits.
-    fn landing(seat: usize, from: W2, to: W2) -> Pose {
-        let e = dir([to[0] - from[0], to[1] - from[1]]);
-        // as if swung from a chair's length short of it
-        let back = ring_of(mul(e, -1.35));
-        Self::swung(seat, [to[0] + back[0], to[1] + back[1]], e, FRONT, FULL[seat] * 1.05)
-    }
-
-    /// A seat lying on the floor after a miss: the folding chair flat, the others on their feet.
-    fn floored(seat: usize, at: W2, e: V3) -> Pose {
-        if seat == FOLDING {
-            let x = cross(e, mul(UP, -1.0));
-            Pose::new(world(at, 0.1), Turn::axes(x, e, mul(UP, -1.0)), FULL[seat]).pivot(MID[seat])
-        } else {
-            Self::under(seat, at, ring_of(e))
-        }
     }
 
     /// The seat it carries, `on` of it out.
@@ -843,7 +796,7 @@ impl Lab {
             (Some(r), _) => {
                 let mut at = r.to;
                 let recoil = dir(r.way);
-                let mut pose = Self::under(seat, at, r.way);
+                let mut pose = under(seat, at, r.way);
                 match seat {
                     FOLDING => {
                         // it hops back from the kick, shivering shut
@@ -885,13 +838,13 @@ impl Lab {
                 let e = dir([f0[0] - m0[0], f0[1] - m0[1]]);
                 match s.shut {
                     // it slid under nobody
-                    Some(ts) => Self::under(seat, spot(p, 1 - k, ts), ring_of(e)),
+                    Some(ts) => under(seat, spot(p, 1 - k, ts), ring_of(e)),
                     None => {
                         let hit = match s.throw {
-                            Some((_, from, to)) => Self::landing(seat, from, to),
-                            None => Self::swung(seat, m0, e, FRONT, FULL[seat]),
+                            Some((_, from, to)) => landing(seat, from, to),
+                            None => swung(seat, m0, e, FRONT, FULL[seat]),
                         };
-                        Self::floored(seat, ring_of(hit.of(MID[seat])), e)
+                        floored(seat, ring_of(hit.of(MID[seat])), e)
                     }
                 }
             }
@@ -899,7 +852,7 @@ impl Lab {
                 // called off in the middle of the wind-up
                 let me = spot(p, k, done);
                 let foe = spot(p, 1 - k, done);
-                Self::swung(seat, me, dir([foe[0] - me[0], foe[1] - me[1]]), BACK, FULL[seat])
+                swung(seat, me, dir([foe[0] - me[0], foe[1] - me[1]]), BACK, FULL[seat])
             }
         };
         if after && seat == SOFA {
@@ -960,6 +913,14 @@ impl Lab {
         }
         let (_, s) = self.shot(t)?;
         let b = s.beat;
+        // flattened under the WHACK, and it springs back
+        if let Some(w) = s.whack.filter(|w| w.hit)
+            && t >= w.t
+            && t < w.t + 0.16
+        {
+            let q = 1.0 - (t - w.t) / 0.16;
+            return Some(Hold::up(0.0).shaped(1.0 + 0.30 * q * q, 1.0 - 0.34 * q * q));
+        }
         let r = s.ride?;
         let h = SEAT_H[s.seat] * FULL[s.seat];
         if t < r.t {
@@ -976,7 +937,7 @@ impl Lab {
             let left = (r.t_out - t) / b;
             match s.seat {
                 FOLDING => {
-                    let q = 1.0 - part(0.0, 0.10, left);
+                    let q = 1.0 - part(0.02, 0.16, left);
                     if q > 0.0 {
                         // squeezed between the seat and the back: thin across the way it faces
                         let x = dir(r.way)[0].abs();
@@ -1056,9 +1017,85 @@ impl Lab {
     }
 }
 
-/// `p`'s way in the ring from a world way.
-fn dir_ring(e: V3) -> W2 {
-    ring_of(e)
+/// The seat in its hand, `deg` degrees over the way `e` to the enemy, held out from `me`.
+pub fn swung(seat: usize, me: W2, e: V3, deg: f64, scale: f64) -> Pose {
+    let a = deg * PI / 180.0;
+    let (s, c) = (dmath::sin(a), dmath::cos(a));
+    let out = add(mul(e, c), mul(UP, s));
+    let hit = sub(mul(e, s), mul(UP, c));
+    let hand = add(world(me, HAND), mul(out, 0.42));
+    match seat {
+        FOLDING => {
+            let x = cross(out, hit);
+            Pose::new(hand, Turn::axes(x, out, hit), scale).pivot([0.0, 0.1, 0.0])
+        }
+        SOFA => {
+            let y = mul(hit, -1.0);
+            let z = cross(out, y);
+            if cross(e, UP)[2] >= 0.0 {
+                Pose::new(hand, Turn::axes(out, y, z), scale).pivot([-seats::SOFA_HW + 0.1, 0.9, 0.2])
+            } else {
+                let x = mul(out, -1.0);
+                Pose::new(hand, Turn::axes(x, y, cross(x, y)), scale).pivot([seats::SOFA_HW - 0.1, 0.9, 0.2])
+            }
+        }
+        _ => {
+            let y = mul(hit, -1.0);
+            Pose::new(hand, Turn::axes(cross(y, out), y, out), scale).pivot([0.0, 0.95, -0.62])
+        }
+    }
+}
+
+/// How a seat stands under them.
+pub fn under(seat: usize, at: W2, way: W2) -> Pose {
+    let turn = if seat == SOFA {
+        let (x, z) = along(dir(way));
+        Turn::axes(x, UP, z)
+    } else {
+        Turn::facing(dir(way))
+    };
+    Pose::new(world(at, 0.0), turn, FULL[seat])
+}
+
+/// A thrown seat where it hits.
+pub fn landing(seat: usize, from: W2, to: W2) -> Pose {
+    let e = dir([to[0] - from[0], to[1] - from[1]]);
+    // as if swung from a chair's length short of it
+    let back = ring_of(mul(e, -1.35));
+    swung(seat, [to[0] + back[0], to[1] + back[1]], e, FRONT, FULL[seat] * 1.05)
+}
+
+/// A seat lying on the floor after a miss: the folding chair flat, the others on their feet.
+pub fn floored(seat: usize, at: W2, e: V3) -> Pose {
+    if seat == FOLDING {
+        let x = cross(e, mul(UP, -1.0));
+        Pose::new(world(at, 0.1), Turn::axes(x, e, mul(UP, -1.0)), FULL[seat]).pivot(MID[seat])
+    } else {
+        under(seat, at, ring_of(e))
+    }
+}
+
+/// How far over its head the seat is (degrees) at `v` of the way from the start of a wind-up (0) to the hit (1).
+fn swing_deg(v: f64) -> f64 {
+    let back = BACK + 8.0 * ss(0.5, 0.72, v);
+    let q = part(0.72, 1.0, v);
+    back - (back - FRONT) * q * q * (1.6 - 0.6 * q)
+}
+
+/// The seat on its way to a hit at `v` = 1: from where it was `held`, back over its head, round and down.
+pub fn swing(seat: usize, held: &Pose, me: W2, e: V3, v: f64, big: f64) -> Pose {
+    let ready = swung(seat, me, e, swing_deg(v), big * (1.0 + 0.10 * ss(0.8, 1.0, v)));
+    let up = ss(0.0, 0.5, v);
+    if up < 1.0 { held.toward(&ready, up, MID[seat]) } else { ready }
+}
+
+/// A thrown seat, `u` of its way from `from` to the hit at `to`: a folding chair spins flat, the others go end over end.
+pub fn thrown(seat: usize, from: W2, to: W2, u: f64, big: f64) -> Pose {
+    let e = dir([to[0] - from[0], to[1] - from[1]]);
+    let a = swung(seat, from, e, 60.0, big);
+    let z = landing(seat, from, to);
+    let (axis, turns) = if seat == FOLDING { (UP, 2.25) } else { (cross(UP, e), 1.0) };
+    fly(&a, &z, MID[seat], u, 0.5, axis, turns)
 }
 
 /// A sofa's way along and its front for somebody who leaves along `w`: it always faces the camera's side.

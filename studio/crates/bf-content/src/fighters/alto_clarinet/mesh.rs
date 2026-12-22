@@ -346,6 +346,25 @@ impl Mesh {
         self.faces.iter().flat_map(|f| f.p.iter().copied())
     }
 
+    /// Whether it stands (as `pose` puts it) in the way of somebody who looks from `eye` along `way`.
+    pub fn blocks(&self, pose: &Pose, eye: V3, way: V3) -> bool {
+        self.faces.iter().any(|f| {
+            let a = pose.of(f.p[0]);
+            (1..f.p.len() - 1).any(|j| {
+                let (u, v) = (sub(pose.of(f.p[j]), a), sub(pose.of(f.p[j + 1]), a));
+                let q = cross(way, v);
+                let det = dot(u, q);
+                if det.abs() < 1e-9 {
+                    return false;
+                }
+                let s = sub(eye, a);
+                let (x, r) = (dot(s, q) / det, cross(s, u));
+                let y = dot(way, r) / det;
+                x >= 0.0 && y >= 0.0 && x + y <= 1.0 && dot(v, r) / det > 0.0
+            })
+        })
+    }
+
     /// How many sides it has.
     #[cfg(test)]
     pub fn sides(&self) -> usize {

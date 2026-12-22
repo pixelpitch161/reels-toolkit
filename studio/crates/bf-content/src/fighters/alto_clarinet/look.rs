@@ -8,7 +8,7 @@ use bf_core::roster::FighterCfg;
 use bf_picture::bold::px::Surface;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
-use bf_picture::look::{DrawnBall, FrameCtx, Look, Payload, Phase, Pic};
+use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Look, Payload, Phase, Pic};
 use bf_picture::np;
 use bf_picture::raster::Frame;
 use bf_picture::ring::state::BallState;
@@ -16,8 +16,8 @@ use bf_picture::ring::{self, PictureCtx};
 use bf_picture::scene::{R_BALL as R, to_world};
 use bf_picture::shadows;
 
-use super::lab::{Lab, Mark, Stage};
-use super::mesh::{INK, Sheet};
+use super::lab::{Lab, Mark, NO_RING, Stage};
+use super::mesh::{INK, Pose, Sheet};
 use super::{paint, seats};
 
 /// What it queues among the balls: what goes behind them, and the seats.
@@ -76,6 +76,12 @@ impl Look for AltoClarinetLook {
         if let Some(h) = hold {
             h.put(st);
         }
+        if st.vis && t >= p.show.grid.t_fight {
+            let c = to_world(st.p[0], st.p[1], R + st.lift);
+            if self.lab.stage(p, t).covers(c) {
+                st.scale = st.scale.min(NO_RING);
+            }
+        }
     }
 
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
@@ -93,10 +99,26 @@ impl Look for AltoClarinetLook {
         &["whack", "clang", "crash", "fold"]
     }
 
-    fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
-        if f.in_fight {
-            paint::floor(arr, f.cam, &self.stage(p, f).marks);
+    fn canvas_paint(&self, _p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
+        if !c.in_fight {
+            return;
         }
+        for m in &self.lab.musicals {
+            m.paint(col, ic, c);
+        }
+    }
+
+    fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+        if !f.in_fight {
+            return;
+        }
+        for m in &self.lab.musicals {
+            m.overlay(arr, f.cam, f.t);
+        }
+        for r in &self.lab.rows {
+            r.overlay(arr, f.cam, f.t);
+        }
+        paint::floor(arr, f.cam, &self.stage(p, f).marks);
     }
 
     fn shadows_free(&self, p: &PictureCtx, f: &FrameCtx<'_>, spot: V3) -> Vec<Vec<(f64, f64)>> {
@@ -140,8 +162,8 @@ impl Look for AltoClarinetLook {
             Some(Item::Under) => {
                 paint::under(fr, f.cam, &stage.marks);
                 for m in &stage.marks {
-                    if let Mark::Ghost { at, turn, a } = m {
-                        paint::ghost(fr, f.cam, *at, *turn, *a);
+                    if let Mark::Ghost { at, turn, scale, a } = m {
+                        paint::ghost(fr, f.cam, &Pose::new(*at, *turn, *scale), *a);
                     }
                 }
             }
