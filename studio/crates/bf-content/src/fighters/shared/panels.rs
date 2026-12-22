@@ -726,6 +726,106 @@ pub fn voice(base: &mut RgbF) {
     });
 }
 
+/// BASS RECORDER: a ribbon of tape running from reel to reel down the panel, the reels turning the light, a red lamp by every
+/// other one.
+pub fn bass_recorder(base: &mut RgbF) {
+    const CELL: f64 = 92.0;
+    shade(base, |x, y, _| {
+        let row = (y / CELL).floor();
+        let (gx, gy) = (
+            (x / CELL).fract() * CELL - CELL / 2.0,
+            (y / CELL).fract() * CELL - CELL / 2.0,
+        );
+        let r = dmath::hypot(gx, gy);
+        let a = dmath::atan2(gy, gx) + 0.7 * row + 1.3 * (x / CELL).floor();
+        if r < 27.0 {
+            if r > 24.5 {
+                return (1.0, 0.24);
+            }
+            if r < 5.0 {
+                return if r < 2.4 { (0.6, 0.0) } else { (1.0, 0.3) };
+            }
+            let window = (a / std::f64::consts::TAU * 3.0).rem_euclid(1.0);
+            if (9.0..21.0).contains(&r) && (0.16..0.84).contains(&window) {
+                let ring = ((r / 2.4).floor() as i64) % 2 == 0;
+                return if ring { (0.58, 0.0) } else { (0.68, 0.0) };
+            }
+            return (1.0, 0.12);
+        }
+        // the tape: from the bottom of one reel over to the top of the next, a light edge on it
+        let u = (x / CELL).fract();
+        let ty = 27.0 * dmath::cos(std::f64::consts::PI * u);
+        let d = gy - ty;
+        if d.abs() < 4.5 {
+            return if d < -3.0 { (1.0, 0.3) } else { (0.66, 0.0) };
+        }
+        (1.0, 0.0)
+    });
+}
+
+/// CONTRA-ALTO CLARINET: rows of paperclips, every other one the other way up, their wire lit along one side; one in
+/// each few is linked into the next.
+pub fn contra_alto_clarinet(base: &mut RgbF) {
+    const CELL: f64 = 96.0;
+    /// The distance from `(u, v)` to a paperclip's wire, 62 long and 28 wide, its bite at the left.
+    fn wire(u: f64, v: f64) -> f64 {
+        // runs along it, from where to where, and the bends that join them
+        let run = |y: f64, a: f64, b: f64| dmath::hypot((u - u.clamp(a, b)).abs(), v - y);
+        let bend = |cx: f64, cy: f64, r: f64, right: bool| {
+            if (u > cx) == right {
+                (dmath::hypot(u - cx, v - cy) - r).abs()
+            } else {
+                f64::MAX
+            }
+        };
+        [
+            run(13.0, -18.0, 14.0),
+            bend(-18.0, 0.0, 13.0, false),
+            run(-13.0, -18.0, 20.5),
+            bend(20.5, -2.5, 10.5, true),
+            run(8.0, -13.0, 20.5),
+            bend(-13.0, 0.5, 7.5, false),
+            run(-7.0, -13.0, 12.0),
+        ]
+        .into_iter()
+        .fold(f64::MAX, f64::min)
+    }
+    shade(base, |x, y, _| {
+        let row = (y / CELL).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { CELL / 2.0 };
+        let col = ((x + ox) / CELL).floor();
+        let (gx, gy) = (
+            (((x + ox) / CELL).fract() - 0.5) * CELL,
+            ((y / CELL).fract() - 0.5) * CELL,
+        );
+        let flip = (col as i64 + row as i64).rem_euclid(2) == 1;
+        let a: f64 = if flip { 0.7 } else { -0.7 };
+        let (sa, ca) = (dmath::sin(a), dmath::cos(a));
+        let clip = |gx: f64, gy: f64| {
+            let (u, v) = (gx * ca + gy * sa, -gx * sa + gy * ca);
+            wire(u, if flip { -v } else { v })
+        };
+        let d = clip(gx, gy);
+        if d < 2.6 {
+            // lit from above: the wire's upper side catches the light
+            return if clip(gx - 1.2, gy - 1.6) < clip(gx + 1.2, gy + 1.6) {
+                (0.82, 0.0)
+            } else {
+                (1.0, 0.24)
+            };
+        }
+        // its shadow on the paper, and the paper's rules
+        if clip(gx - 3.0, gy - 5.0) < 2.8 {
+            return (0.84, 0.0);
+        }
+        if (y / 24.0).fract() < 0.07 {
+            (0.95, 0.0)
+        } else {
+            (1.0, 0.0)
+        }
+    });
+}
+
 /// SARRUSOPHONE: a dinosaur trackway. The rock lies in slow layers, and rows of three-toed prints walk over it, left
 /// foot and right foot, sunk into the stone with the light on their far edge; between them the odd bone sticks out.
 pub fn sarrusophone(base: &mut RgbF) {

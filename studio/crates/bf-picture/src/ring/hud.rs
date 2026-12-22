@@ -422,8 +422,8 @@ impl PictureCtx {
             let hp = self.hp_at(k, t);
             Fighter {
                 name: self.looks[k]
-                    .hud_name(self, t)
-                    .unwrap_or_else(|| crate::names::drawn(&self.names[k]))
+                    .hud_alias(self, t)
+                    .unwrap_or_else(|| crate::names::hud(&self.names[k]))
                     .to_string(),
                 color: self.looks[k].hud_colour().unwrap_or(self.col[k]),
                 hp,
@@ -456,6 +456,11 @@ impl PictureCtx {
                     ..HudOptions::default()
                 },
             );
+            for (k, look) in self.looks.iter().enumerate() {
+                let (xa, xb, yb0, _) = drawn.bars[k];
+                let wide = hud[k].name.chars().count() as i32 * crate::font::ADV - 1;
+                look.hud_name(self, img, (if k == 0 { xa } else { xb - wide }, yb0 - 10), t);
+            }
             // (the opening's look) each fighter's record beside its name
             crate::bold::opening::look::hud_records(self, img, &drawn.bars, t);
             // (bold hit effects) the bar's crack, the loser's bar breaking up and the hit side's jolt

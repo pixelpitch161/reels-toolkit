@@ -383,7 +383,7 @@ impl Look for SarrusophoneLook {
         out
     }
 
-    fn hud_name(&self, p: &PictureCtx, t: f64) -> Option<&'static str> {
+    fn hud_alias(&self, p: &PictureCtx, t: f64) -> Option<&'static str> {
         let on = self.show.as_ref()?.rocks.iter().find_map(|r| r.roar)?;
         (t >= on && t < p.show.grid.t_glide).then_some(meteor::ALIVE)
     }
