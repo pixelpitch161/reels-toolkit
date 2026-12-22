@@ -97,7 +97,7 @@ pub(super) fn shove(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look
                 me: scene.ball(p.who, t, me),
                 ..way
             };
-            walking(fx, &now, &steps, col, hi, age, t);
+            walking(fx, &now, &steps, col, hi, age);
         }
         Motif::Lever => lever(fx, &way, col, hi, age),
         Motif::Pick => pick(fx, &way, col, hi, age),
@@ -157,6 +157,14 @@ fn out_and_back(age: f64, lead: f64, hold: f64, back: f64) -> f64 {
     } else {
         1.0 - ei(seg(age, hold, back))
     }
+}
+
+/// `place` moved to the end nearer the camera of a thing on it that reaches `long` to the right, and how far along the
+/// page that is: a thing is hidden and seen among the balls by where its page's middle is.
+fn nearer_end(place: Place, long: f64) -> (Place, f64) {
+    let d = if place.x.1 > 0.0 { long } else { 0.0 };
+    let at = place.point((d, 0.0));
+    (Place { at, ..place }, d)
 }
 
 /// The Trumpet: its bell swings up in front of it and fires three quick blasts.
@@ -452,7 +460,7 @@ fn endpin(fx: &mut Fx, w: &Way, steel: V3, dark: V3, age: f64) {
     }
 }
 
-/// The Bassoon: three hops on tiptoe toward its target, then the shove.
+/// The Bassoon: it comes on tiptoe, three little steps, and kicks.
 fn tiptoe(fx: &mut Fx, w: &Way, wood: V3, hi: V3, age: f64) {
     let to = w.end() - 4.0;
     // the hops start behind it and go past its foot on the side one sees, then in between the two
@@ -462,39 +470,55 @@ fn tiptoe(fx: &mut Fx, w: &Way, wood: V3, hi: V3, age: f64) {
         let along = polar(w.me, w.ang, lerp(-w.r, to, j / 3.0));
         polar(along, side, w.r * 1.35 * (1.0 - j / 3.0))
     };
+    let ahead = |rise: f64| (dmath::cos(w.ang), dmath::sin(w.ang), rise);
+    const STEP: f64 = 0.09;
     for i in 0..3 {
-        let on = -0.36 + 0.12 * f64::from(i);
-        let q = seg(age, on, on + 0.12);
+        let on = -0.36 + STEP * f64::from(i);
+        let q = seg(age, on, on + STEP);
         if q > 0.0 && q < 1.0 {
-            // a pointed shoe, toe down
+            // toe down
             let at = up(spot(f64::from(i) + q), 14.0 + 38.0 * bump(q));
-            let mut shoe = Tool::new(Place::axis(at, (dmath::cos(w.ang), dmath::sin(w.ang), 0.5 - 1.3 * q)));
-            shoe.slab(
-                &[
-                    (-17.0, 9.0),
-                    (-15.0, -6.0),
-                    (8.0, -7.0),
-                    (22.0, -1.0),
-                    (9.0, 3.0),
-                    (-3.0, 5.0),
-                    (-7.0, 12.0),
-                ],
-                wood,
-            )
-            .slab(&[(-18.0, 13.0), (-16.0, 7.0), (-5.0, 8.0), (-6.0, 14.0)], hi);
-            fx.tool(shoe);
+            fx.tool(shoe(Place::axis(at, ahead(0.5 - 1.3 * q)), 1.0, wood, hi));
         }
         // the print it leaves, and its little puff
-        let landed = age - on - 0.12;
+        let landed = age - on - STEP;
         if landed >= 0.0 {
             let at = spot(f64::from(i) + 1.0);
             fx.puff(up(at, 6.0), 17.0, super::fx::DUST, seg(landed, 0.0, 0.34), i as u64);
             fx.pool(at, 22.0, hi, 1.4 * (1.0 - seg(landed, 0.0, 0.4)));
         }
     }
+    if (-0.09..0.36).contains(&age) {
+        // the kick: up off the boards, its toe at the ball as the strike lands, and drawn back
+        let out = out_and_back(age, 0.09, 0.14, 0.36);
+        let reach = w.end() - 32.0 + w.follow(age, 26.0, 0.36);
+        let at = w.on(lerp(-0.2 * w.r, reach, out), lerp(16.0, MID, out));
+        fx.tool(shoe(Place::axis(at, ahead(0.7 - 0.5 * out)), 0.5 + 1.2 * out, wood, hi));
+    }
     if age >= 0.0 {
         fx.blast(w.on(to - 26.0, MID), w.ang, 74.0, 0.75, hi, seg(age, 0.0, 0.26), 2);
     }
+}
+
+/// The Bassoon's pointed shoe at `place`, its toe to the right of the page, `size` times its own.
+fn shoe(place: Place, size: f64, wood: V3, hi: V3) -> Tool {
+    let (place, d) = nearer_end(place, 22.0 * size);
+    let mut shoe = Tool::new(place);
+    let q = |pts: &[(f64, f64)]| -> Vec<(f64, f64)> { pts.iter().map(|p| (p.0 * size - d, p.1 * size)).collect() };
+    shoe.slab(
+        &q(&[
+            (-17.0, 9.0),
+            (-15.0, -6.0),
+            (8.0, -7.0),
+            (22.0, -1.0),
+            (9.0, 3.0),
+            (-3.0, 5.0),
+            (-7.0, 12.0),
+        ]),
+        wood,
+    )
+    .slab(&q(&[(-18.0, 13.0), (-16.0, 7.0), (-5.0, 8.0), (-6.0, 14.0)]), hi);
+    shoe
 }
 
 /// The Bari Sax: a wrecking ball swung on its chain from behind it, over its head and into the target.
@@ -588,26 +612,32 @@ fn bow_slash(fx: &mut Fx, w: &Way, col: V3, hi: V3, rested: bool, age: f64) {
     }
 }
 
-/// The Contrabass: it walks on, its four strings shaking in front of it, a thump on the boards at each step.
-#[allow(clippy::too_many_arguments)]
-fn walking(fx: &mut Fx, w: &Way, steps: &[(f64, f64)], col: V3, hi: V3, age: f64, t: f64) {
+/// The Contrabass: it walks on, a thump on the boards at each step, and its four strings, stretched between two pegs
+/// before it, snap out at whom it strikes.
+fn walking(fx: &mut Fx, w: &Way, steps: &[(f64, f64)], col: V3, hi: V3, age: f64) {
     for (i, &at) in steps.iter().enumerate() {
         let from = 0.07 * i as f64;
         fx.shock(at, 78.0, seg(age, from, from + 0.36), col);
         fx.dust(at, 48.0, seg(age, from, from + 0.45), 11 + i as u64);
     }
-    let on = seg(age, -0.2, -0.05) * (1.0 - seg(age, 0.12, 0.3));
+    // the strings: drawn back, let go at whom it strikes, ringing on
+    let on = seg(age, -0.2, -0.1) * (1.0 - seg(age, 0.3, 0.44));
     if on > 0.0 {
-        let long = (w.end() - w.r) * (0.35 + 0.65 * eo(seg(age, -0.2, 0.0)));
+        let place = Place::along(w.on(0.9 * w.r, MID), w.ang);
+        let out = w.end() - 0.9 * w.r + 6.0;
+        let bow = if age < 0.0 {
+            lerp(-24.0 * eo(seg(age, -0.2, -0.06)), out, ei(seg(age, -0.06, 0.0)))
+        } else {
+            (out + w.follow(age, 30.0, 0.3)) * dmath::cos(age * 40.0) * (1.0 - seg(age, 0.02, 0.42))
+        };
+        let half = 47.0 * on;
         for i in 0..4 {
-            let off = (f64::from(i) - 1.5) * 13.0;
-            let place = Place::along(w.on(w.r * 0.8, MID), w.ang);
-            // a string swings between two posts: three humps that flick over
+            let back = 6.5 * f64::from(i);
             let pts: Vec<(P3, f64)> = (0..=14)
                 .map(|j| {
                     let q = f64::from(j) / 14.0;
-                    let shake = dmath::sin(q * dmath::PI * 3.0) * dmath::sin(t * 90.0 + f64::from(i) * 1.7) * 7.0 * on;
-                    (place.point((long * q, off + shake)), 2.3 - 0.35 * f64::from(i))
+                    let at = (bow * dmath::sin(q * dmath::PI) - back, half * (1.0 - 2.0 * q));
+                    (place.point(at), 2.6 - 0.3 * f64::from(i))
                 })
                 .collect();
             fx.band(
@@ -620,6 +650,13 @@ fn walking(fx: &mut Fx, w: &Way, steps: &[(f64, f64)], col: V3, hi: V3, age: f64
                 },
                 2,
             );
+        }
+        for end in [half, -half] {
+            let mut bar = Tool::new(place);
+            bar.rod((-27.0, end), (9.0, end), 5.5, mix(col, INK, 0.35))
+                .dot((9.0, end), 7.0, mix(col, WHITE, 0.2))
+                .metal();
+            fx.tool(bar);
         }
     }
     fx.blast(w.on(w.r * 0.6, MID), w.ang, w.len, 0.5, col, seg(age, -0.04, 0.34), 3);
@@ -751,7 +788,7 @@ fn paradiddle(fx: &mut Fx, w: &Way, wood: V3, hi: V3, age: f64) {
     }
 }
 
-/// The Bass Drum: it rolls in, flattening the boards behind it, and booms where it meets its target.
+/// The Bass Drum: it rolls in, flattening the boards behind it, swings its beater round onto its target, and booms.
 fn steamroller(fx: &mut Fx, w: &Way, (from, to): ((f64, f64), (f64, f64)), col: V3, hi: V3, age: f64) {
     let rolled = dist(from, to);
     if rolled > 1.0 && (-0.2..0.9).contains(&age) {
@@ -769,11 +806,28 @@ fn steamroller(fx: &mut Fx, w: &Way, (from, to): ((f64, f64), (f64, f64)), col: 
             }
         }
     }
+    if (-0.2..0.34).contains(&age) {
+        // its beater swings round onto whom it strikes, and bounces off
+        let turn = 2.1 * (1.0 - ei(seg(age, -0.2, 0.0))) + 0.8 * eo(seg(age, 0.05, 0.34));
+        let k = eo(seg(age, -0.24, -0.1)) * (1.0 - ei(seg(age, 0.16, 0.34)));
+        // (from the near side, where one sees it)
+        let side = if dmath::cos(w.ang) >= 0.0 { 1.0 } else { -1.0 };
+        let stick = Place::along(w.on(w.end() - 62.0, MID), w.ang + side * turn);
+        let (place, d) = nearer_end(stick, 52.0 * k);
+        let q = |x: f64, y: f64| (x * k - d, y * k);
+        let mut beater = Tool::new(place);
+        beater
+            .rod(q(-6.0, 0.0), q(50.0, 0.0), 4.5 * k, mix(col, INK, 0.2))
+            .dot(q(52.0, 0.0), 19.0 * k, mix(hi, WHITE, 0.4))
+            .slab(&[q(32.0, 7.0), q(38.0, 9.0), q(38.0, -9.0), q(32.0, -7.0)], col);
+        fx.tool(beater);
+    }
     // the boom: great waves out of its drumhead
     let gone = seg(age, 0.0, 0.42);
     if age >= 0.0 && gone < 1.0 {
         for j in 0..3 {
-            let u = seg(age, 0.055 * f64::from(j), 0.31 + 0.055 * f64::from(j));
+            let from = 0.055 * f64::from(j) - 0.008;
+            let u = seg(age, from, from + 0.32);
             if u > 0.0 && u < 1.0 {
                 fx.arc3(
                     w.on(0.0, MID),
