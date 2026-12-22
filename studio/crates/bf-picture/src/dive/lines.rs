@@ -865,6 +865,14 @@ fn room(fx: &Fx, at: (f64, f64), h: f64) -> f64 {
     })
 }
 
+/// Whether something small at `at` would stand over the middle of a ball on the screen.
+fn over_ball(fx: &Fx, at: P3) -> bool {
+    let down = |p: P3| (p.1 - p.2) * std::f64::consts::FRAC_1_SQRT_2;
+    fx.clear
+        .iter()
+        .any(|&(c, r)| dist((at.0, down(at)), (c.0, down(up(c, MID)))) < r + 6.0)
+}
+
 /// A bell of `brass` at `place` opening to its page's right, `k` times its size, with a dark mouth.
 fn bell(place: Place, k: f64, brass: V3, inside: V3) -> Tool {
     let mut bell = Tool::new(place);
@@ -1063,13 +1071,11 @@ fn flame(fx: &mut Fx, l: &Line, red: V3, gold: V3, age: f64, t: f64) {
             fx.pool(at, 30.0, red, 0.5 * (1.0 - seg(since, 0.1, 0.6)));
             if i % 2 == 1 {
                 let u = seg(since, 0.02, 0.62);
-                fx.puff(
-                    (at.0 + 30.0 * c * u, at.1 - 16.0, 74.0 + 46.0 * u),
-                    27.0,
-                    [70.0, 58.0, 74.0],
-                    u,
-                    u64::from(i),
-                );
+                let smoke = (at.0 + 30.0 * c * u, at.1 - 16.0, 74.0 + 46.0 * u);
+                if over_ball(fx, smoke) {
+                    continue;
+                }
+                fx.puff(smoke, 27.0, [70.0, 58.0, 74.0], u, u64::from(i));
             }
         }
     }
@@ -1268,12 +1274,18 @@ fn rake(fx: &mut Fx, l: &Line, wood: V3, hi: V3, age: f64) {
     let left = 1.0 - seg(age, 0.34, 0.62);
     let end = lerp(l.r, l.far - 8.0, tense);
     // the plectrum's way across: at the first ball as the strike lands
-    let across = |a: f64| lerp(-78.0, 0.0, ei(seg(a, -0.15, 0.0))) + 100.0 * eo(seg(a, 0.0, 0.14));
+    // (from the far side, where it hides no one)
+    let way = if dmath::cos(l.ang) < -0.3 { -1.0 } else { 1.0 };
+    let across = |a: f64| way * (lerp(-78.0, 0.0, ei(seg(a, -0.15, 0.0))) + 100.0 * eo(seg(a, 0.0, 0.14)));
     let glow = mix(hi, [255.0, 172.0, 40.0], 0.85);
     for i in 0..6 {
         let side = (f64::from(i) - 2.5) * 15.0;
         // it whips from when the plectrum passes it
-        let struck = if side <= 0.0 { -0.05 } else { 0.02 + 0.0008 * side };
+        let struck = if side * way <= 0.0 {
+            -0.05
+        } else {
+            0.02 + 0.0008 * side.abs()
+        };
         let whip = 15.0 * seg(age, struck, struck + 0.02) * (1.0 - seg(age, struck, 0.6));
         for (a, b) in l.spans(fx, l.r, end) {
             let n = ((b - a) / 9.0).ceil().max(2.0) as u32;
@@ -1353,12 +1365,10 @@ fn rake(fx: &mut Fx, l: &Line, wood: V3, hi: V3, age: f64) {
         let u = seg(age, 0.05 + 0.05 * f64::from(i), 0.55);
         if u > 0.0 && u < 1.0 {
             let d = lerp(l.r + 30.0, l.far - 30.0, f64::from(i) / 2.0);
-            fx.note(
-                l.on(d, -20.0, 40.0 + 80.0 * eo(u)),
-                30.0 * (1.0 - ei(u)),
-                glow,
-                0.2 - 0.2 * f64::from(i),
-            );
+            let at = l.on(d, -20.0 * way, 40.0 + 80.0 * eo(u));
+            if !over_ball(fx, at) {
+                fx.note(at, 30.0 * (1.0 - ei(u)), glow, 0.2 - 0.2 * f64::from(i));
+            }
         }
     }
 }
@@ -1403,20 +1413,23 @@ fn bow_blade(fx: &mut Fx, me: (f64, f64), ang: f64, lines: &Lines, col: V3, hi: 
             d
         }
     };
-    let at0 = off.clamp(-0.9, 0.9) - 0.47;
+    // (down from the far side, so it crosses no one's middle on its way)
+    let hand = if dmath::cos(ang) < -0.3 { -1.0 } else { 1.0 };
+    let at0 = hand * off.clamp(-0.9, 0.9) - 0.47;
     let turn = |a: f64| {
-        ang + if a < 0.0 {
-            lerp(-1.75, at0, ei(seg(a, -0.14, 0.0)))
-        } else {
-            lerp(at0, 1.45, eo(seg(a, 0.0, 0.17)))
-        }
+        ang + hand
+            * if a < 0.0 {
+                lerp(-1.75, at0, ei(seg(a, -0.14, 0.0)))
+            } else {
+                lerp(at0, 1.45, eo(seg(a, 0.0, 0.17)))
+            }
     };
     let now = turn(age);
     let hub = up(me, MID + 4.0);
     let left = 1.0 - seg(age, 0.16, 0.5);
     // the crescent: from where it started to where it is, dying from its tail
-    let from = lerp(ang - 1.55, now, 1.0 - (0.35 + 0.65 * left).min(1.0));
-    if now - from > 0.05 {
+    let from = lerp(ang - 1.55 * hand, now, 1.0 - (0.35 + 0.65 * left).min(1.0));
+    if (now - from) * hand > 0.05 {
         fx.blade(hub, 138.0, from, now, 21.0 * (0.2 + 0.8 * left), col, 1.0);
         fx.blade(hub, 112.0, lerp(from, now, 0.35), now, 9.0 * left, hi, left);
         fx.glow(
@@ -1455,7 +1468,7 @@ fn bow_blade(fx: &mut Fx, me: (f64, f64), ang: f64, lines: &Lines, col: V3, hi: 
     fx.flash(up(polar(me, first, 80.0), MID), col, 1.2, 110.0, age);
     fx.embers(
         up(polar(me, now, 130.0), MID),
-        now + 1.2,
+        now + 1.2 * hand,
         age,
         0.4,
         10,
@@ -1578,14 +1591,22 @@ fn wings(fx: &mut Fx, me: (f64, f64), lines: &Lines, col: V3, hi: V3, age: f64) 
                 let mut one = Tool::new(Place::facing(up(at, h), 0.0));
                 let a = dmath::sin(u * 9.0 + seed as f64) * 0.9 + 0.3;
                 let size = 1.0 - ei(seg(u, 0.8, 1.0));
-                feather(
-                    &mut one,
-                    (-12.0 * size, 0.0),
-                    a,
-                    28.0 * size,
-                    11.0 * size,
-                    if i == 0 { hi } else { col },
-                );
+                // a plume with its quill, lying on the air
+                let (cs, sn) = (dmath::cos(a) * size, dmath::sin(a) * size);
+                let q = |x: f64, y: f64| (x * cs - y * sn, x * sn + y * cs);
+                let c = if i == 0 { hi } else { col };
+                one.slab(
+                    &[
+                        q(-11.0, 0.0),
+                        q(-6.0, 6.0),
+                        q(6.0, 8.0),
+                        q(20.0, 1.0),
+                        q(8.0, -5.0),
+                        q(-5.0, -5.0),
+                    ],
+                    c,
+                )
+                .rod(q(-20.0, -1.0), q(10.0, 1.0), 1.1, mix(col, [70.0, 120.0, 96.0], 0.7));
                 fx.tool(one);
             }
         }
@@ -1605,6 +1626,9 @@ fn triad(fx: &mut Fx, me: (f64, f64), lines: &Lines, col: V3, hi: V3, age: f64) 
     if !(-0.36..0.6).contains(&age) {
         return;
     }
+    // as far out as the nearest one it strikes, all three: close together, one chord
+    let far = lines.iter().filter(|l| l.2).map(|l| l.1).fold(f64::INFINITY, f64::min);
+    let lines = &lines.map(|(ang, len, hit)| (ang, if hit { len } else { len.min(far.max(96.0)) }, hit));
     let u = seg(age, -0.36, 0.0);
     let tones = [
         mix(col, [255.0, 90.0, 170.0], 0.55),
@@ -1614,8 +1638,8 @@ fn triad(fx: &mut Fx, me: (f64, f64), lines: &Lines, col: V3, hi: V3, age: f64) 
     let size = eo(seg(age, -0.36, -0.2)) * (1.0 - ei(seg(age, 0.16, 0.34)));
     // they leave together in a bow and come down on the beat
     let spot = |i: usize, u: f64| {
-        let (ang, len, hit) = lines[i];
-        let len = if hit { len - 14.0 } else { len };
+        let (ang, len, _) = lines[i];
+        let len = len - 14.0;
         let d = lerp(20.0, len, u);
         up(polar(me, ang, d), MID - 4.0 + 58.0 * bump(u) + 34.0 * (1.0 - u))
     };
@@ -1687,7 +1711,7 @@ fn triad(fx: &mut Fx, me: (f64, f64), lines: &Lines, col: V3, hi: V3, age: f64) 
     }
     for (i, &(ang, len, hit)) in lines.iter().enumerate() {
         let at = polar(me, ang, len);
-        fx.shock(at, 92.0, seg(age, 0.0, 0.42), tones[i]);
+        fx.shock(at, if hit { 92.0 } else { 46.0 }, seg(age, 0.0, 0.42), tones[i]);
         fx.pool(
             at,
             70.0,
