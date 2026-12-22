@@ -136,7 +136,7 @@ impl End {
         let think = 0.09 * dmath::sin(dmath::PI * part(UP + 0.1, UP + 0.3, u));
         let fall = part(UP + 0.24, LID, u);
         let bounce = 0.05 * dmath::sin(dmath::PI * part(LID, LID + 0.14, u));
-        let lean = (0.5 * dmath::PI * fall.powf(1.8) - think * (1.0 - fall) - bounce).max(-0.09);
+        let lean = (0.5 * dmath::PI * dmath::pow(fall, 1.8) - think * (1.0 - fall) - bounce).max(-0.09);
         let foot = [0, 1].map(|c| self.at[c] - NEAR[c] * 0.5 * h);
         let sink = 0.62 * gone * gone;
         let flat = lean / (0.5 * dmath::PI);

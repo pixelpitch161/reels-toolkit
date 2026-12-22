@@ -392,7 +392,8 @@ fn print(x: f64, y: f64) -> f64 {
         let (ex, ey) = (x - ax - dx * u, y - ay - dy * u);
         (ex * ex + ey * ey).sqrt() - r
     };
-    let mut d = ((x.abs() - 0.62).max(0.0).powi(2) + (y.abs() - 0.5).max(0.0).powi(2)).sqrt() - 0.24;
+    let (px, py) = ((x.abs() - 0.62).max(0.0), (y.abs() - 0.5).max(0.0));
+    let mut d = (px * px + py * py).sqrt() - 0.24;
     for i in 0..4 {
         let u = f64::from(i) - 1.5;
         let (s, c) = (dmath::sin(0.13 * u), dmath::cos(0.13 * u));
