@@ -15,10 +15,21 @@ use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
 pub mod card;
+mod laugh;
 pub mod look;
+mod monument;
 pub mod personality;
+mod portrait;
+mod row;
+mod skyline;
 pub mod sound;
+mod stone;
+#[allow(dead_code)]
+#[path = "../horn/vfx.rs"]
+mod vfx;
 pub mod voice;
+mod words;
+mod wreath;
 
 pub use card::{CARD, card};
 pub use look::BassTromboneLook;

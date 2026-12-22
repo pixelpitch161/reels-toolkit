@@ -70,10 +70,14 @@ pub struct Wreath {
 }
 
 impl Wreath {
-    /// Whether the thrower still stands by: until it has landed, and round the enemy until it has clapped.
+    /// Whether the thrower still stands by: until it has landed, and round the enemy until it has clapped. (On the very
+    /// beat it lands it is still in the air here: no grave sets out then, whatever it lands on.)
     pub(super) fn flying(&self, t: f64) -> bool {
-        let to = if self.lie == Lie::Round { CLAP } else { LAND };
-        t + 1e-6 < self.t0 + to * self.beat
+        match self.lie {
+            Lie::Air => true,
+            Lie::Round => t + 1e-6 < self.t0 + CLAP * self.beat,
+            Lie::Floor | Lie::Post => false,
+        }
     }
 
     /// Whether it has not clapped yet (no other special starts before).
