@@ -47,6 +47,7 @@ impl Default for PostNow {
 /// the tint, `post::vignette(0.45, 0.55, 0.5, 0.47)` x `post::top_scrim(0.45, 100, 90)`, clip, `Hooks::after_grade`,
 /// the fringes (`fx::warp::fringe`) and then the bursts (`Bursts::draw` through `View::fx_cam`), in Boxing's
 /// `post_fx` order (`ring/post_fx.rs`: fringes first, bursts last), bytes.
+#[allow(clippy::too_many_arguments)] // the frame, its shot and hooks, and `Kit::draw_laps`' lap
 pub(super) fn chain(
     kit: &Kit,
     fr: &mut Frame,
@@ -55,6 +56,7 @@ pub(super) fn chain(
     hooks: &dyn Hooks,
     drawn: &[DrawnBall],
     report: &mut FrameReport,
+    lap: &mut dyn FnMut(&'static str),
 ) -> Rgb8 {
     let view = &shot.view;
     let (img32, depth) = (fr.array(), fr.depth());
@@ -70,6 +72,7 @@ pub(super) fn chain(
         None => Pic::F32(img32),
     };
     drop(depth);
+    lap("lens");
     let pulse = 0.35 + 0.15 * kit.grid.beat_pulse(shot.t, 0.2, 0.12);
     for &(pos, col) in &shot.rig.glows {
         let s = view.wp(&[pos])[0];
@@ -89,17 +92,21 @@ pub(super) fn chain(
     }
     let mut img64: Img<f64> = img.to_f64();
     drop(img);
+    lap("glows");
     if let (Some((beam_k, tint)), Some(cam)) = (shot.post.beam, view.cam()) {
         let spot = &rig.spot;
         let r = spot_beam(&mut img64, cam, spot.pos, spot.aim, spot.cos.0, beam_k, tint);
         report.hull_errors += r.hull_errors;
         report.hull_fallbacks += r.hull_fallbacks;
     }
+    lap("beam");
     hooks.air(&mut img64, view);
     for v in &mut img64.data {
         *v = np::clip(*v, 0.0, 255.0);
     }
+    lap("air");
     let img64 = post::bloom(&img64, 225.0, 0.22, None);
+    lap("bloom");
     let mut img64 = post::grade(&img64, 0.18, 1.18, 0.0, 1.0);
     let tint = shot.post.tint;
     for (i, c) in img64.data.iter_mut().enumerate() {
@@ -112,6 +119,7 @@ pub(super) fn chain(
     for (i, c) in img64.data.iter_mut().enumerate() {
         *c = np::clip(*c * vig.data[i / 3] * scrim.data[i / 3], 0.0, 255.0);
     }
+    lap("grade");
     let mut pic = Pic::F64(img64);
     hooks.after_grade(&mut pic, view, drawn);
     // Boxing's `post_fx`: the fringes first, the bursts last
@@ -128,5 +136,8 @@ pub(super) fn chain(
             Pic::F64(a) => bu.draw(a, &cam, tc),
         }
     }
-    pic.to_bytes()
+    lap("after grade");
+    let bytes = pic.to_bytes();
+    lap("bytes");
+    bytes
 }

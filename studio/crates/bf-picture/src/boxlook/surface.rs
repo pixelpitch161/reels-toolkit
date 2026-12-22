@@ -233,6 +233,7 @@ pub(super) fn draw(
     hooks: &dyn Hooks,
     arr: &mut Img<f32>,
     depth: &mut Img<f32>,
+    lap: &mut dyn FnMut(&'static str),
 ) {
     if surfaces.is_empty() {
         return;
@@ -273,6 +274,7 @@ pub(super) fn draw(
         }
     }
     drop(best);
+    lap("surface rays");
     let spot = rig.spot.pos;
     let axis = rig.spot.axis();
     let (cos0, cos1) = rig.spot.cos;
@@ -325,7 +327,9 @@ pub(super) fn draw(
                 shade: &mut shade,
             },
         );
+        lap("surface hooks");
         let sh = shadow_mask(rig, casters, balls, y0, s, hit);
+        lap("shadow masks");
         let glossy = spec.iter().any(|&g| g != 0.0);
         let mut light: Vec<V3> = Vec::with_capacity(n);
         let mut gloss: Vec<V3> = if glossy { Vec::with_capacity(n) } else { Vec::new() };
@@ -403,6 +407,7 @@ pub(super) fn draw(
                 gloss.push(hl);
             }
         }
+        lap("surface light");
         hooks.surface_light(surf.key, &px, rig, &mut light);
         contact_shadows(balls, contact_fade, y0, hit, &mut light);
         for j in 0..n {
@@ -423,6 +428,7 @@ pub(super) fn draw(
             }
             depth.data[i] = hit.depth[j] as f32;
         }
+        lap("surface dither");
     }
 }
 

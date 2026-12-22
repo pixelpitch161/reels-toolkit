@@ -86,6 +86,83 @@
 //! ([`fx::trail`]), an LED face ([`fx::led_panel`]), a requester's held sign ([`fx::held_sign`]) and the backdrop
 //! ([`fx::sky_wall`]). Boxing's spot's beam ([`PostNow::beam`]) is Boxing's own (`ring::frame::spot_beam`).
 //!
+//! The module also has Boxing's own effects and drawing helpers as they are, for a game's hooks ([`fx::Flares`],
+//! [`fx::Bursts`], [`fx::Particles`], [`fx::Shake`], [`fx::fringe`], [`fx::px`], [`fx::blob`], [`fx::Frame`], the
+//! bold palette, [`fx::SLOWMO`], ...).
+//!
+//! # Text and panels
+//!
+//! [`text`] draws a game's own HUD and cards at Boxing's quality on the finished bytes ([`Drawn::img`]): Boxing's
+//! outlined pixel font ([`text::label()`]), its dark panels ([`text::panel`]), its big outlined text
+//! ([`text::big_text`]) and its hit numbers ([`text::draw_number`]) as they are, and five drawing helpers in the look
+//! of Boxing's HUD: a bar row ([`text::bar`]: well, lit fill, drain trail, low colour), a lit pill with text
+//! ([`text::pill`]), a lit pip ([`text::pip`]), an additive glow ([`text::glow_add`]) and a see-through panel
+//! ([`text::panel_clear`]). They take rectangles, points and colours; none is a layout. The kit has no HP bars of its
+//! own, no numbers on the balls, no VS card and no count-in: each game designs its HUD for its own view.
+//!
+//! # The hooks
+//!
+//! Each of [`Hooks`]' methods is called at the point of the frame where Boxing calls the hook it mirrors:
+//!
+//! | Hook | When | Boxing's |
+//! | --- | --- | --- |
+//! | [`Hooks::backdrop`] | before anything | the venue's far layers (`render`'s background) |
+//! | [`Hooks::surface`] | each surface's pixels, before the light | `Look::canvas_albedo` (the canvas colour) |
+//! | [`Hooks::surface_light`] | each surface's light, before it multiplies the albedo | `Look::canvas` |
+//! | [`Hooks::surface_overlay`] | over the lit surfaces | `Look::canvas_overlay` |
+//! | [`Hooks::casters`] | the shadow masks | `canvas_shadows`' casters (the posts, the skirt, the balls) |
+//! | [`Hooks::items`], [`Hooks::draw_item`] | in the painter, by depth | the arena painter's items |
+//! | [`Hooks::over_world`] | over the world, before the lens | `Look::over_ring` |
+//! | [`Hooks::glows`] | the glows, after the lens, before the bloom | `Look::glows` |
+//! | [`Hooks::air`] | before the clip and the bloom | the venue's air (`venue_air`) |
+//! | [`Hooks::after_grade`] | over the graded picture | `Look::after_grade` |
+//!
+//! # What the kit leaves to the game
+//!
+//! The rules, the fight and its timing; the camera plan ([`Kit::view`] and [`Kit::ortho_view`] take a floor point
+//! and a zoom each frame; [`Kit::zoom_to_fit`] helps); the place (the game builds its arena out of [`Surface`]s,
+//! [`Solid`]s, [`Person`]s and its hooks: the kit has no venue, ring, ropes or posts); where each ball is and how it
+//! moves (sink, squash, roll, glow, tint); when a ball shatters ([`Shatter`]) and what happens after (no reassembly,
+//! no glide home); which effects to file on a [`Shot`] and when; the attack lights' and bursts' clocks; the lens's
+//! subject ([`PostNow::lens`]); the HUD, the cards and the captions (drawn with [`text`]); the upscale to 1080 x 1920
+//! (`bf_picture::upscale3`) and the encoding.
+//!
+//! # What it costs
+//!
+//! Measured with `bf-content`'s `boxlook_sheet` `timings` (ignored: `-- --ignored --nocapture timings`): one thread,
+//! a 360 x 640 frame, each stage of [`Kit::draw`] timed through [`Kit::draw_laps`], the mean of 30 frames, eight
+//! real fighters and 300 people in the shot. Boxing's own frame (`golden_frames`' `timings`, 122 frames), measured
+//! just before and just after on the same machine: 148 to 152 ms, about 54 % of it the lens. (On a quieter run of
+//! the same machine Boxing's frame was 122 ms and the stage's 224 ms: the ratios hold.)
+//!
+//! | Stage | The stage (pitch 58, lens on) | The page (ortho 1.0, no lens) | What it scales with |
+//! | --- | --- | --- | --- |
+//! | Backdrop (`fx::sky_wall`) | 9.6 ms | 0.9 ms (none) | a ray per pixel |
+//! | Surface rays | 11.4 ms | 8.6 ms | pixels x surfaces |
+//! | `Hooks::surface` | 7.9 ms | 389 ms (the sheet's own ink: a height-map march per pixel) | the game's per-pixel work |
+//! | Shadow masks | 20.4 ms (650,000 cells) | 8.0 ms | the area the spot lights and the eye sees, at Boxing's 0.03 world units a cell |
+//! | Surface light | 37.9 ms (about 7 ms matte) | 14.9 ms | pixels; gloss ([`SurfaceOut::spec`]) costs about 60 ns a glossy pixel a light |
+//! | Dither, depth, overlay | 5.2 ms | 7.5 ms | pixels |
+//! | Solids (5) | 1.5 ms | none | a depth-tested fill per face facing the camera |
+//! | People (300) | 0.4 ms | 0.4 ms | about 1 µs each (two or three ellipses) |
+//! | Balls (8) | 3.9 ms | 2.0 ms | under 0.5 ms each; each new sprite (art, radius, 6-degree yaw step, roll) drawn once and kept |
+//! | Over the world | 1.6 ms | 1.6 ms | what the game files |
+//! | Lens | 171 ms | off | about 28 to 40 ms a blur level, one level for each of `lens::LEVELS` up to the frame's widest circle of confusion: a frame reaching from a close stage to a far field and sky runs all six; off, nothing |
+//! | Glows, beam, bloom, grade, vignette, bytes | 15.1 ms | 15.9 ms | pixels |
+//! | **The frame** | **286 ms** (115 ms without the lens) | **449 ms** (60 ms without the sheet's hook) | |
+//!
+//! So without the lens a kit frame costs about what Boxing's does (0.8 of it for the stage, 0.4 for the page with a
+//! cheap hook). With the lens on a frame whose depths span a stage, a field and a sky runs every blur level, twice
+//! the lens of a Boxing frame: Boxing's own lens (`lens::dof`), which the kit does not change (a game shortens it by
+//! a wider sharp zone round its subject, [`PostNow::lens`], or turns it off). A whole 61 s at 30 fps (1,830 frames)
+//! of the stage with the lens, its eight balls moving, on 4 threads: 129 s (70 ms a frame; 103 s on the quieter run),
+//! 215 sprites cached by its end (a sprite is `(2 r + 7)^2` RGBA bytes, about 9 KB at a radius of 20 px); 61 s of
+//! the page with the zoom sweeping from 0.5 to 1.8 (ball radii about 11 to 40 px) caches 1,065, at most about 30 KB
+//! each. A ball's roll ([`Ball::roll`]) is part of its sprite's key as it is: a game that turns it every frame draws
+//! and keeps a new sprite every frame. The worst shadow mask measured (an endless field under a spot whose
+//! cone reaches the horizon: 880,000 cells) costs 31 ms; a mask is never more than 2,400 cells a side. A [`Shatter`]
+//! takes under 1 ms to fly and holds about 650 KB (24 shards x 841 steps of four numbers).
+//!
 //! Determinism is Boxing's: `bf_core::dmath` for every sine, cosine, logarithm, exponential and `hypot`; `f64::sqrt`
 //! (correctly rounded, as Boxing's canvas pass and `v3::norm` use it) for square roots; no `HashMap` iteration;
 //! every painter sort stable on `f64::total_cmp`; and a frame a pure function of what it is given.
@@ -98,6 +175,7 @@ mod post;
 mod rig;
 mod solid;
 mod surface;
+pub mod text;
 
 #[cfg(test)]
 mod tests;
@@ -125,6 +203,38 @@ use crate::sprite::SpriteCache;
 
 /// The most ball arts a kit takes.
 pub const MAX_BALLS: usize = 8;
+
+/// The stages [`Kit::draw_laps`] names, in the order a frame first reaches them: the backdrop; the casters (the
+/// solids' faces in the world, the shadow casters, the balls as the surfaces see them); the surface pass's rays and
+/// nearest hits, the hooks' [`Hooks::surface`], the shadow masks, the light, the dither and depth (with
+/// [`Hooks::surface_light`] and the contact shadows); [`Hooks::surface_overlay`]; the painter's sort; each solid
+/// face, person, item and ball as it is drawn; everything over the world (effects, shatters, sparks, particles); then
+/// the post chain: lens, glows, beam, air and clip, bloom, grade (the grade, tint, vignette and scrim), after grade
+/// (with the fringes and bursts) and bytes.
+pub const LAPS: [&str; 22] = [
+    "backdrop",
+    "casters",
+    "surface rays",
+    "surface hooks",
+    "shadow masks",
+    "surface light",
+    "surface dither",
+    "surface overlay",
+    "painter sort",
+    "solids",
+    "people",
+    "items",
+    "balls",
+    "over the world",
+    "lens",
+    "glows",
+    "beam",
+    "air",
+    "bloom",
+    "grade",
+    "after grade",
+    "bytes",
+];
 
 /// Options. `Default` is Boxing's values.
 #[derive(Clone, Debug, PartialEq)]
@@ -252,8 +362,22 @@ impl Kit {
         &self.opts
     }
 
+    /// How many instrument sprites the kit holds so far (each drawn once and kept for the video: one per art,
+    /// radius, 6-degree yaw step and roll asked for, plus the doubled ones of supersampled balls whose look caps its
+    /// sprite). See the module's "What it costs".
+    pub fn sprites_cached(&self) -> usize {
+        self.sprites.len() + self.doubled.len()
+    }
+
     /// The frame (see the module's "The frame's order"). Pure: the same shot gives the same bytes on any thread.
     pub fn draw(&self, shot: &Shot<'_>, hooks: &dyn Hooks) -> Drawn {
+        self.draw_laps(shot, hooks, &mut |_| {})
+    }
+
+    /// [`Kit::draw`], calling `lap` with each stage's name as the stage ends ([`LAPS`] lists them in the order
+    /// they first come; the painter's come once per thing drawn), so a caller can time the stages (the module's
+    /// "What it costs"). The kit reads no clock: the picture is [`Kit::draw`]'s, whatever `lap` does.
+    pub fn draw_laps(&self, shot: &Shot<'_>, hooks: &dyn Hooks, lap: &mut dyn FnMut(&'static str)) -> Drawn {
         let view = &shot.view;
         // the attack lights join the rig as point lights (Boxing's `lights`: `FL.apply(L, tc)` after the base rig);
         // the people take them through their tint instead (see "The crowd")
@@ -266,6 +390,7 @@ impl Kit {
         // ---------------- backdrop, surfaces (per pixel)
         let (mut arr, mut depth) = (fr.array(), fr.depth());
         hooks.backdrop(&mut arr, &mut depth, view);
+        lap("backdrop");
         let world_faces: Vec<Vec<solid::WorldFace>> = shot
             .solids
             .iter()
@@ -299,6 +424,7 @@ impl Kit {
             })
             .filter(|b| b.c.iter().all(|v| v.is_finite()) && b.r.is_finite())
             .collect();
+        lap("casters");
         surface::draw(
             view,
             &rig,
@@ -311,10 +437,12 @@ impl Kit {
             hooks,
             &mut arr,
             &mut depth,
+            lap,
         );
         hooks.surface_overlay(&mut arr, view);
         fr.set_array(&arr, Some(&depth));
         drop((arr, depth));
+        lap("surface overlay");
         // ---------------- the painter, far to near
         enum Entry {
             Face(usize, usize),
@@ -354,13 +482,26 @@ impl Kit {
         }
         // items.sort(key=lambda it: -it[0]): a stable sort, far to near, as Boxing's painter
         entries.sort_by(|a, b| (-a.0 + 0.0).total_cmp(&(-b.0 + 0.0)));
+        lap("painter sort");
         let mut drawn: Vec<DrawnBall> = Vec::new();
         for (_, e) in &entries {
             match e {
-                Entry::Ball(k) => drawn.extend(self.draw_ball(&mut fr, view, *k, &shot.balls[*k])),
-                Entry::Face(si, fi) => solid::draw_face(&mut fr, view, &l, &shot.solids[*si], &world_faces[*si][*fi]),
-                Entry::Person(j) => self.draw_person(&mut fr, shot, &crowd, *j),
-                Entry::Item(item) => hooks.draw_item(item, &mut fr, view, &rig),
+                Entry::Ball(k) => {
+                    drawn.extend(self.draw_ball(&mut fr, view, *k, &shot.balls[*k]));
+                    lap("balls");
+                }
+                Entry::Face(si, fi) => {
+                    solid::draw_face(&mut fr, view, &l, &shot.solids[*si], &world_faces[*si][*fi]);
+                    lap("solids");
+                }
+                Entry::Person(j) => {
+                    self.draw_person(&mut fr, shot, &crowd, *j);
+                    lap("people");
+                }
+                Entry::Item(item) => {
+                    hooks.draw_item(item, &mut fr, view, &rig);
+                    lap("items");
+                }
             }
         }
         // ---------------- over the world: the game's effects, the shatters' glass, the sparks, the particles
@@ -387,8 +528,9 @@ impl Kit {
         }
         fr.set_array(&arr, Some(&depth));
         drop((arr, depth));
+        lap("over the world");
         // ---------------- the post chain
-        let img = post::chain(self, &mut fr, shot, &rig, hooks, &drawn, &mut report);
+        let img = post::chain(self, &mut fr, shot, &rig, hooks, &drawn, &mut report, lap);
         Drawn {
             img,
             balls: drawn,
