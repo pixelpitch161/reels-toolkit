@@ -346,6 +346,18 @@ const BASS_CLARINET: Reed = Reed {
     key_t: 0.008,
     ..CLARINET
 };
+/// The contra-alto clarinet (Ca1): a fifth under the bass, a fourth over the contrabass, in its folded metal form, so a
+/// little more edge than a wooden one's (`form`).
+const CONTRA_ALTO_CLARINET: Reed = Reed {
+    regs: &[(49.0, 1.0), (65.0, 3.0), (99.0, 5.0)],
+    rad2: 1.0,
+    rdir: 0.48,
+    reed_f: 1400.0,
+    fc: 700.0,
+    rad_f: 620.0,
+    key_t: 0.009,
+    ..CLARINET
+};
 const CONTRABASS_CLARINET: Reed = Reed {
     regs: &[(44.0, 1.0), (60.0, 3.0), (99.0, 5.0)],
     rad2: 1.0,
@@ -619,6 +631,12 @@ impl ReedParts {
     /// Bc1, the bass clarinet: deep and woody.
     pub const BC1: ReedParts = ReedParts {
         reed: &BASS_CLARINET,
+        drones: None,
+        vibrato: (0.0, 5.0, 0.3),
+    };
+    /// Ca1, the contra-alto clarinet, the folded metal one ("the paperclip").
+    pub const CA1: ReedParts = ReedParts {
+        reed: &CONTRA_ALTO_CLARINET,
         drones: None,
         vibrato: (0.0, 5.0, 0.3),
     };
