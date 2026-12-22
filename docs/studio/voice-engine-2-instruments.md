@@ -573,6 +573,7 @@ is the maths library's last places).
 | Ca1 | CONTRA-ALTO CLARINET | cylinder, the folded metal "paperclip" (Leblanc's), a fifth under the bass clarinet: a reed a little softer than the bass clarinet's, a metal bell with a small ring at 1.8 kHz (2026-12-22, built without a round: Aedan judges it by ear) | no vibrato | deep and hollow, leaner and brighter than Cc1 |
 | Cc1 | CONTRABASS CLARINET | cylinder, a softer reed (0.55) and a lower bell (550 Hz) | no vibrato | deep and round |
 | Ob1 | OBOE | narrow cone, the French oboe | vibrato 16 cents at 5.4 Hz | nasal and bright, strong overtones from 1 to 2 kHz |
+| Hb1 | BASS OBOE | narrow cone twice the oboe's length, a crook, a closed bulb bell: tone holes cutting off at 730 Hz, a reed that takes much air at a gentle push (2026-12-22, built without a round: Aedan judges it by ear) | vibrato 17 cents at 4.7 Hz, coming in after 0.34 s | dark and round over a hollow bottom, two bands near 850 and 1930 Hz |
 | Bn1 | BASSOON | wide cone with its bocal, the German (Heckel) bassoon | vibrato 15 cents at 5 Hz | warm and round, reedy |
 | Cf2 | CONTRABASSOON | the same, rougher: a looser reed, a lower bell (420 Hz), a strong bocal and a formant at 1.2 kHz | vibrato 12 cents at 4.6 Hz | rough and buzzy, easiest to hear on small speakers |
 | Bp1 | BAGPIPES | the Highland chanter, loud and bright, its drones on A2 and A3 | no vibrato; the high-G grace before a plain note | the Highland pipe, at A440 |
@@ -621,15 +622,25 @@ only its odd harmonics sound (its second is at least 6 dB under its first), and 
 by their third and fifth and by the slap of the tongue at their start, which is why its fighter's own sounds are slapped.
 `reed.rs` holds it in tune from G flat 1 to E4 at both sample rates and between its two sisters in brightness.
 
+The BASS OBOE (Hb1, 2026-12-22) came after the round too: built from how the instrument works, an octave under the oboe
+and between the English horn and the bassoon in darkness (over B2 to F5 the middle of its sound lies near 620 Hz; the
+English horn's near 720 to 740, the bassoon's near 480). The tongue leaves its wide reed gently, so a note comes in
+softly (within 3 dB of its held level after about 70 ms on the lowest, 35 to 60 on the others). Its bore's resonances are
+broad and weaken upwards, so the register is even within about 3 dB, 4.5 at the hardest breath. Its crook's resonance is
+small on purpose: a tall one (its first build had 3.5) takes a hard-blown or accented note up an octave or a twelfth.
+Its vibrato is the lip's, which bends the note its full 17 cents; the oboe's, the English horn's and the bassoons' is
+the breath's, heard at about a third of theirs. `reed.rs` holds it in tune from B2 to F5 at both sample rates, unbroken by a hard accent, even, and
+between its two sisters in brightness.
+
 Checked against the sketch: the sketch's own lines through the port's line kernel (correlation 1.000000, the contrabass
 clarinet 0.99999; relative error under 5e-4, the contrabass clarinet 4e-3), and each fighter's riff of the listening
 round, played a note at a time, within 2 dB in every octave but where the sketch's whole lines carry the bore from note
 to note: the bassoon's octaves under 250 Hz 7 to 9 dB under the sketch's, the contrabassoon's 7 to 14 (its middle 2 to
 3, its top 6 to 7), the tenor's 62 to 125 Hz 3.7 (`bf-harness/tests/engine2_built.rs`,
 `tests/reference/reed_riffs.txt`). The engine's own checks in `reed.rs`: in tune at two sample rates, a harder breath
-louder (the alto's, tenor's and bari's reeds, already beating, and the bagpipe's bag no quieter) and no darker, every
-technique and stop finite, heard and its own, joins without a click or a gap, repeats, odd asks finite, every note
-ending quietly, the bagpipe's grace and drones, the accordion's banks, and the line kernel.
+louder (the alto's, tenor's, bari's and bass oboe's reeds, already beating, and the bagpipe's bag no quieter) and no
+darker, every technique and stop finite, heard and its own, joins without a click or a gap, repeats, odd asks finite,
+every note ending quietly, the bagpipe's grace and drones, the accordion's banks, and the line kernel.
 
 ### Licences
 
