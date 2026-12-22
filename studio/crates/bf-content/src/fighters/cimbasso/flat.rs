@@ -129,13 +129,6 @@ impl Art {
         );
     }
 
-    /// A closed line round a polygon.
-    pub(super) fn edge(&mut self, pts: &[P2], w: f64, col: V3) {
-        for i in 0..pts.len() {
-            self.bar(pts[i], pts[(i + 1) % pts.len()], w, col);
-        }
-    }
-
     /// Words in the picture's pixel letters, the middle of their line at `c`, `h` high.
     pub(super) fn words(&mut self, text: &str, c: P2, h: f64, col: V3) {
         let dot = h / 7.0;

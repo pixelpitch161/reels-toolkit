@@ -41,10 +41,6 @@ use bf_sound::voice::engine2::play::{Bend, Mute, Play, Register, Swell, Techniqu
 use bf_sound::voice::engine2::{self, Instrument, Parts, amp};
 
 fn instrument(name: &str) -> &'static Instrument {
-    // the CIMBASSO's voice is built before its fighter: this goes when it is in the roster
-    if name == "CIMBASSO" {
-        return &bf_content::fighters::cimbasso::voice::ENGINE2;
-    }
     bf_content::fighters::voice(name)
         .and_then(|v| v.engine2())
         .unwrap_or_else(|| panic!("{name} has no engine 2 instrument"))

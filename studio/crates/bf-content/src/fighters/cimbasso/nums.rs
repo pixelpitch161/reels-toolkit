@@ -35,14 +35,11 @@ pub const WRONG: f64 = 0.8;
 pub mod glass {
     pub const STAND: f64 = 2.0;
     pub const DASH: f64 = 3.0;
-    pub const HIT: f64 = 3.6;
-    pub const CRASH: f64 = 4.0;
     pub const ROPE: f64 = 4.5;
     pub const AGAIN: f64 = 6.0;
     pub const ASIDE: f64 = 6.3;
     pub const TWANG: f64 = 6.7;
     pub const CRASH2: f64 = 7.0;
-    pub const FREE: f64 = 7.6;
     pub const TINK: f64 = 8.5;
     pub const END: f64 = 9.0;
     pub const PANE: f64 = 1.55;

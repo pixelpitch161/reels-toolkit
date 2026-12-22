@@ -17,7 +17,7 @@ use bf_picture::scene::to_world;
 use super::bits::{ease, ease_out, lerp, lerp2, rnd, vfx};
 use super::flat::{Art, Board, INK, P2, Paint, across, draw, quad};
 use super::men::{self, Pose};
-use super::nums::glass::{AGAIN, ASIDE, CRASH, CRASH2, DASH, END, FREE, HIT, PANE, PANE2, ROPE, STAND, TINK, TWANG};
+use super::nums::glass::{AGAIN, ASIDE, CRASH2, DASH, END, PANE, PANE2, ROPE, STAND, TINK, TWANG};
 
 /// How tall the two panes are, how high the men carry them, how thick they are.
 const TALL: [f64; 2] = [1.95, 2.35];
@@ -705,6 +705,3 @@ fn pane(half: f64, tall: f64) -> Art {
     a.rect(half - rim, 0.0, half, tall, c);
     a
 }
-
-// (the engine's beats the picture does not use by name)
-const _: (f64, f64, f64, f64) = (HIT, CRASH, FREE, END);

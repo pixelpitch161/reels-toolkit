@@ -411,7 +411,6 @@ fn due_step(f: &mut Fight, k: usize) {
 /// Puts a front up, as of the beat at `t0`: which house, which way it will fall, where its window is and where it
 /// wants the enemy.
 fn put_up(f: &mut Fight, k: usize, t0: f64) {
-    let o = 1 - k;
     let (count, landed, last) = {
         let s = &f.brain.cimbasso[k];
         (s.count, s.landed, s.last)
@@ -448,9 +447,13 @@ fn put_up(f: &mut Fight, k: usize, t0: f64) {
             };
             let spot = stand(foe, u, e, want);
             let kept = hold(spot, lim);
-            // the ground to cover, and what the ropes would keep it from; not the same way twice running
+            // the ground to cover, what the ropes would keep it from, and a foot of the front out over the ropes; not
+            // the same way twice running
+            let foot = foot(kept, u, e, hole);
+            let out = (foot[0].abs().max(foot[1].abs()) - f.rules.a).max(0.0);
             let cost = geom::norm(geom::sub(kept, me))
                 + 2.5 * geom::norm(geom::sub(kept, spot))
+                + 1.5 * out
                 + if i == last { 0.8 } else { 0.0 };
             if best.is_none_or(|b| cost < b.0) {
                 best = Some((cost, i, want));
@@ -766,3 +769,6 @@ fn slam(f: &mut Fight, k: usize, w: &mut Front) {
         vec![iv(how), fv(q[0]), fv(q[1]), fv(p[0]), fv(p[1])],
     );
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,17 +1,20 @@
 //! CIMBASSO's look. The ball is its model; everything it throws is painted scenery, put up by `fronts.rs`, `glass.rs`,
 //! `doors.rs` and `theatre.rs` with the one board tool in `flat.rs`.
 
+use bf_core::dmath;
 use bf_core::event::Event;
 use bf_core::roster::FighterCfg;
-use bf_picture::camera::V3;
+use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, FrameCtx, Look, Payload, Phase};
 use bf_picture::raster::Frame;
-use bf_picture::ring::PictureCtx;
+use bf_picture::ring::{self, PictureCtx};
 use bf_picture::ring::state::BallState;
+use bf_picture::scene::to_world;
 
 use super::bits::Bits;
 use super::doors::Doors;
+use super::flat::{INK, WOOD};
 use super::fronts::{self, Fronts};
 use super::glass::{self, Glass};
 use super::theatre::Theatre;
@@ -45,6 +48,14 @@ impl Look for CimbassoLook {
     /// Its own panel on the VS card ([`crate::fighters::shared::panels::cimbasso`]).
     fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
         crate::fighters::shared::panels::cimbasso(base);
+    }
+
+    /// Its shatter parts: what a stage is made of (planks, panes, tiles) and its own rotary valves.
+    fn shards(&self) -> Vec<String> {
+        [("plank", 7), ("pane", 3), ("tile", 5), ("valve", 3)]
+            .iter()
+            .flat_map(|&(kind, n)| std::iter::repeat_n(kind.to_string(), n))
+            .collect()
     }
 
     fn setup(&mut self, p: &PictureCtx, k: usize) {
@@ -167,12 +178,19 @@ impl Look for CimbassoLook {
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
         let mut out: Vec<(f64, Payload)> = Vec::new();
-        if !f.in_fight || f.t >= p.t_ko {
+        if !f.in_fight {
             return out;
         }
         let [lies, stands] = self.fronts.draws(f.t);
         if lies {
             out.push((1e3, Box::new(Part::Lying)));
+        }
+        if f.t >= p.t_ko {
+            // the scenery that did it still lies there
+            if self.theatre.draws(f.t)[0] {
+                out.push((1e3, Box::new(Part::Theatre)));
+            }
+            return out;
         }
         if stands {
             out.push((-1.0, Box::new(Part::Standing)));
@@ -227,6 +245,51 @@ impl Look for CimbassoLook {
         }
         if let Some((age, u)) = self.theatre.blowing(f.t) {
             fronts::rings(arr, f, own, age, u, 8, false, LIME);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_shard(
+        &self,
+        _p: &PictureCtx,
+        arr: &mut Img<f32>,
+        cam: &Cam,
+        kind: &str,
+        pos: V3,
+        rot: f64,
+        size: f64,
+        _curl: f64,
+    ) {
+        let (d, k) = ([dmath::cos(rot), dmath::sin(rot)], size / 0.1);
+        let shade = 0.8 + 0.2 * dmath::cos(rot * 2.0);
+        let mut slab = |half: f64, wide: f64, col: V3, al: f64| {
+            let q4: Vec<V3> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                .iter()
+                .map(|&(a, b)| {
+                    let (a, b) = (a * half * k, b * wide * k);
+                    to_world(pos[0] + d[0] * a - d[1] * b, pos[2] + d[1] * a + d[0] * b, pos[1])
+                })
+                .collect();
+            let sp = ring::screen(cam, &q4);
+            ring::layer_blend(arr, &[sp], col.map(|c| (c * shade).clamp(0.0, 255.0)), al, None);
+        };
+        match kind {
+            "plank" => {
+                slab(0.17, 0.055, INK, 1.0);
+                slab(0.15, 0.035, WOOD, 1.0);
+            }
+            "pane" => {
+                slab(0.1, 0.1, [250.0, 244.0, 230.0], 1.0);
+                slab(0.07, 0.07, [120.0, 190.0, 236.0], 1.0);
+            }
+            "tile" => {
+                slab(0.085, 0.07, INK, 1.0);
+                slab(0.065, 0.05, [226.0, 72.0, 60.0], 1.0);
+            }
+            _ => {
+                slab(0.07, 0.07, [120.0, 74.0, 34.0], 1.0);
+                slab(0.05, 0.05, [240.0, 186.0, 110.0], 1.0);
+            }
         }
     }
 }
