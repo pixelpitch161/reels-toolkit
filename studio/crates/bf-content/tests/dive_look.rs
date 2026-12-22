@@ -5,6 +5,10 @@
 //! 1080 x 1920 (`<fight>_<number>_<moment>.png`), with a contact sheet a fight at a third of the size
 //! (`<fight>_sheet.png`). `DIVE_LOOK=name,name` keeps the fights and moments whose file names hold one of the names.
 //! `DIVE_LOOK_FIGHTS=dir` looks at the fight files in another folder.
+//! `DIVE_LOOK_POWERS=dir` writes every kit's own power there instead, and `DIVE_LOOK_SPECIALS=dir` every special, each
+//! at four moments (0.1 s before it strikes, as it strikes, 0.12 s and 0.35 s after, by the picture's time), cropped
+//! round the play from the finished frame at full scale: contact sheets of ten rows, the name beside each. `DIVE_LOOK`
+//! keeps the rows whose names hold one of its words.
 //! `timings` prints how long a frame takes on one thread.
 
 use std::path::{Path, PathBuf};
@@ -14,7 +18,11 @@ use std::time::Instant;
 
 use bf_core::fightfile::FightFile;
 use bf_picture::dive::DivePicture;
+use bf_picture::dive::geo::Geo;
+use bf_picture::dive::powers::{Play, Powers, Strike};
+use bf_picture::dive::{cam_at, cam_plan, picture_time};
 use bf_picture::img::{Img, Rgb8};
+use bf_stagedive::kit::KITS;
 use bf_stagedive::play::{Setup, run};
 use bf_stagedive::record::{Match, TurnPlay};
 use bf_stagedive::time::VIDEO;
@@ -131,9 +139,216 @@ fn sheet(stills: &[Rgb8]) -> Rgb8 {
     out
 }
 
+/// A strike to look at: its name, its fight's number, when it strikes and where it plays (floor points).
+struct Row {
+    name: String,
+    fight: usize,
+    t: f64,
+    around: Vec<(f64, f64)>,
+}
+
+/// The fights the strikes are taken from: each kit's squad of two against two TUBAs, from the first seed where it plays
+/// its own power on someone (of the kits `only` names, all if it names none), then fights for the specials those lack.
+fn kit_fights(only: &[&str]) -> Vec<Fight> {
+    let base = include_str!("../../../fights/dive/pairs.toml");
+    let base = FightFile::parse(base).expect("a fight file");
+    let play = |names: [Vec<String>; 2], seed: u64| {
+        let mut ff = base.clone();
+        ff.fighters = names
+            .iter()
+            .map(|s| s[0].clone())
+            .collect::<Vec<_>>()
+            .try_into()
+            .expect("two");
+        ff.dive.kind = "squads".to_string();
+        ff.dive.sides = names.to_vec();
+        ff.tempo_bpm = 30.0 * 240.0 / VIDEO;
+        ff.music.roles = Default::default();
+        let m = run(&Setup::from_fight_file(&ff, seed).expect("the set-up"), true);
+        (ff, m)
+    };
+    let hits = |m: &Match| {
+        let powers = Powers::new(m, &Geo::new(m.stage));
+        let own = |p: &&Play| p.special.is_none() && m.fighters[p.who].side == 0;
+        powers
+            .plays()
+            .iter()
+            .filter(own)
+            .any(|p| p.strikes.iter().any(|s| !s.hits.is_empty()))
+    };
+    let mut jobs: Vec<(String, [Vec<String>; 2], Option<u64>)> = Vec::new();
+    for k in KITS {
+        let name = k.fighter.to_string();
+        // (a fight file's two fighters differ)
+        let foe = if name == "TUBA" { "TROMBONE" } else { "TUBA" };
+        jobs.push((name.clone(), [vec![name; 2], vec![foe.to_string(); 2]], None));
+    }
+    for (a, b, n, seed) in [("EUPHONIUM", "TURNTABLES", 2, 29), ("TENOR SAX", "TUBA", 3, 2)] {
+        jobs.push((
+            a.to_string(),
+            [vec![a.to_string(); n], vec![b.to_string(); n]],
+            Some(seed),
+        ));
+    }
+    jobs.retain(|j| only.is_empty() || only.iter().any(|o| j.0.contains(o)));
+    let made: Vec<std::sync::OnceLock<Fight>> = jobs.iter().map(|_| Default::default()).collect();
+    on_all_cores(jobs.len(), |i| {
+        let (name, names, seed) = &jobs[i];
+        let (ff, m) = match seed {
+            Some(seed) => play(names.clone(), *seed),
+            None => (0..80)
+                .map(|seed| play(names.clone(), seed))
+                .find(|(_, m)| hits(m))
+                .unwrap_or_else(|| play(names.clone(), 0)),
+        };
+        let m = Arc::new(m);
+        let fight = Fight {
+            name: name.clone(),
+            pic: bf_content::build_dive_picture(m.clone(), &ff, 30).expect("the picture"),
+            m,
+        };
+        assert!(made[i].set(fight).is_ok(), "made once");
+    });
+    made.into_iter().filter_map(|m| m.into_inner()).collect()
+}
+
+/// Every kit's own power (or, `specials`, every special once) in `fights`, in their order.
+fn strikes(fights: &[Fight], specials: bool) -> Vec<Row> {
+    let mut rows: Vec<Row> = Vec::new();
+    for (i, fight) in fights.iter().enumerate() {
+        let geo = Geo::new(fight.m.stage);
+        let powers = Powers::new(&fight.m, &geo);
+        let side = |p: &Play| fight.m.fighters[p.who].side;
+        let mut plays: Vec<&Play> = powers
+            .plays()
+            .iter()
+            .filter(|p| p.special.is_some() == specials)
+            .collect();
+        if !specials {
+            plays.retain(|p| side(p) == 0);
+            // the first that pushes someone over boards
+            plays.sort_by_key(|p| !p.strikes.iter().any(|s| s.hits.iter().any(|h| h.len > 0)));
+            plays.truncate(1);
+        }
+        for p in plays {
+            let name = if specials {
+                let turn = fight.m.turns.iter().find(|t| t.t_one == p.t_one);
+                match turn.map(|t| &t.play) {
+                    Some(TurnPlay::Special { name, .. }) => name.clone(),
+                    _ => continue,
+                }
+            } else {
+                fight.name.clone()
+            };
+            if rows.iter().any(|r| r.name == name) {
+                continue;
+            }
+            let Some(s) = p.strikes.iter().find(|s| !s.hits.is_empty()).or(p.strikes.first()) else {
+                continue;
+            };
+            let around = |s: &Strike| -> Vec<(f64, f64)> {
+                let ends = s.hits.iter().flat_map(|h| h.path.iter().chain([&h.at]));
+                let marks = s.cracked.iter().chain(&s.wet).chain(&s.walls).chain(&s.leapt);
+                ends.chain(marks)
+                    .chain([&s.from])
+                    .map(|q| geo.tc(f64::from(q.c), f64::from(q.r)))
+                    .collect()
+            };
+            rows.push(Row {
+                name,
+                fight: i,
+                t: s.t,
+                around: around(s),
+            });
+        }
+    }
+    rows
+}
+
+/// The contact sheets of the rows, ten to a sheet, four moments each.
+fn contact_sheets(dir: &Path, specials: bool) {
+    /// A crop, picture pixels.
+    const CROP: (usize, usize) = (200, 160);
+    std::fs::create_dir_all(dir).expect("the folder");
+    let only = std::env::var("DIVE_LOOK").unwrap_or_default().to_uppercase();
+    let only: Vec<&str> = only.split(',').filter(|s| !s.is_empty()).collect();
+    let fights = kit_fights(if specials { &[] } else { &only[..] });
+    let mut rows = strikes(&fights, specials);
+    rows.retain(|r| only.is_empty() || only.iter().any(|o| r.name.contains(o)));
+    let shots: Vec<std::sync::OnceLock<Rgb8>> = (0..rows.len() * 4).map(|_| Default::default()).collect();
+    on_all_cores(shots.len(), |i| {
+        let row = &rows[i / 4];
+        let fight = &fights[row.fight];
+        let want = row.t + [-0.1, 0.0, 0.12, 0.35][i % 4];
+        // the frame whose picture time comes nearest
+        let f = ((want * 30.0) as usize..)
+            .take(20)
+            .min_by(|&a, &b| {
+                let off = |f: usize| (picture_time(&fight.m, f as f64 / 30.0) - want).abs();
+                off(a).total_cmp(&off(b))
+            })
+            .expect("a frame");
+        let img = fight.pic.frame(f);
+        let geo = Geo::new(fight.m.stage);
+        let view = geo.view(cam_at(&cam_plan(&fight.m, &geo), f as f64 / 30.0), (0.0, 0.0));
+        let at: Vec<(f64, f64)> = row.around.iter().map(|p| view.to_screen(p.0, p.1, 30.0)).collect();
+        let mid = |k: fn(&(f64, f64)) -> f64, size: usize, crop: usize| {
+            let (lo, hi) = at
+                .iter()
+                .map(k)
+                .fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v), h.max(v)));
+            ((lo + hi) / 2.0 - crop as f64 / 2.0).clamp(0.0, (size - crop) as f64) as usize
+        };
+        let (x0, y0) = (mid(|p| p.0, img.w, CROP.0), mid(|p| p.1, img.h, CROP.1));
+        let mut out: Rgb8 = Img::new(CROP.0, CROP.1, 3);
+        for y in 0..CROP.1 {
+            for x in 0..CROP.0 {
+                out.px_mut(x, y).copy_from_slice(img.px(x0 + x, y0 + y));
+            }
+        }
+        if i % 4 == 0 {
+            let words = bf_picture::font::text_mask(&row.name, 1);
+            for y in 0..words.h + 4 {
+                for x in 0..(words.w + 4).min(CROP.0) {
+                    let on =
+                        (2..words.h + 2).contains(&y) && (2..words.w + 2).contains(&x) && words.px(x - 2, y - 2)[0] > 0;
+                    out.px_mut(x, y).copy_from_slice(&[if on { 255 } else { 0 }; 3]);
+                }
+            }
+        }
+        shots[i].set(bf_picture::upscale3(&out)).expect("drawn once");
+    });
+    let shots: Vec<Rgb8> = shots.into_iter().filter_map(|s| s.into_inner()).collect();
+    for (n, page) in shots.chunks(40).enumerate() {
+        let (w, h) = (page[0].w + 6, page[0].h + 6);
+        let mut out: Rgb8 = Img::new(4 * w, page.len().div_ceil(4) * h, 3);
+        for (i, shot) in page.iter().enumerate() {
+            for y in 0..shot.h {
+                for x in 0..shot.w {
+                    out.px_mut(i % 4 * w + x, i / 4 * h + y).copy_from_slice(shot.px(x, y));
+                }
+            }
+        }
+        write(
+            &dir.join(format!("{}_{n}.png", if specials { "specials" } else { "powers" })),
+            &out,
+        );
+    }
+}
+
 #[test]
 #[ignore = "writes stills to look at: DIVE_LOOK_OUT=dir"]
 fn stills() {
+    let mut sheets = false;
+    for (switch, specials) in [("DIVE_LOOK_POWERS", false), ("DIVE_LOOK_SPECIALS", true)] {
+        if let Some(dir) = std::env::var_os(switch) {
+            contact_sheets(Path::new(&dir), specials);
+            sheets = true;
+        }
+    }
+    if sheets && std::env::var_os("DIVE_LOOK_OUT").is_none() {
+        return;
+    }
     let dir = PathBuf::from(std::env::var_os("DIVE_LOOK_OUT").expect("DIVE_LOOK_OUT: the folder for the stills"));
     std::fs::create_dir_all(&dir).expect("the folder");
     let only = std::env::var("DIVE_LOOK").unwrap_or_default();

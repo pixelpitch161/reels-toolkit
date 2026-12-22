@@ -2,6 +2,7 @@
 
 use super::crowd::draw_hands;
 use super::festival::{self, Festival};
+use super::fx::Struck;
 use super::led::Led;
 use super::sheet::Sheet;
 use super::show::ShowNow;
@@ -46,7 +47,12 @@ pub struct Scene<'a> {
     pub now: &'a Now,
     /// Each caught fighter the hands hold: its ball's middle, and how long since the catch.
     pub hands: Vec<((f64, f64, f64), f64)>,
+    /// What the strikes show off the boards.
+    pub struck: &'a Struck,
 }
+
+/// The keys of the strikes' shapes in the painter, from here up.
+const AIR: u64 = 1 << 32;
 
 impl Hooks for Scene<'_> {
     fn backdrop(&self, arr: &mut Img<f32>, depth: &mut Img<f32>, view: &View) {
@@ -70,10 +76,20 @@ impl Hooks for Scene<'_> {
                 key,
             });
         }
+        for (i, air) in self.struck.air.iter().enumerate() {
+            items.push(Item {
+                at: air.at,
+                key: AIR + i as u64,
+            });
+        }
         items
     }
 
     fn draw_item(&self, item: &Item, fr: &mut Frame, view: &View, _rig: &Rig) {
+        if let Some(i) = item.key.checked_sub(AIR) {
+            self.struck.air[i as usize].draw(fr, view);
+            return;
+        }
         match item.key.checked_sub(festival::OWN) {
             Some(i) => {
                 let (at, age) = self.hands[i as usize];
@@ -87,6 +103,7 @@ impl Hooks for Scene<'_> {
 
     fn glows(&self, fr: &mut Frame, view: &View, _drawn: &[DrawnBall]) {
         self.place.glows(fr, view, &self.now.show, self.now.pulse());
+        self.struck.draw_glows(fr, view);
     }
 
     fn air(&self, img: &mut Img<f64>, view: &View) {

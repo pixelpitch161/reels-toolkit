@@ -1,19 +1,65 @@
-//! The shapes the powers and specials are drawn with, in the world through a [`Pen`] (the kit's `cone2`, `shock`,
-//! `star`, `chips`, `glow`, `note` and `crescent`), each with the dark ink outline of Engine 1's look. Sizes are the
-//! kit's, times the stage's `k`.
+//! The engine every strike draws with ([`Fx`]).
+//!
+//! A strike is one function of its age: `fn my_strike(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look,
+//! age: f64, t: f64)`, called once a frame, `age` seconds after the strike lands (below 0: its lead-in). It says side by
+//! side what lies on the floor, what flies in the air and what light it throws, all in floor units (a square is 100, a
+//! ball's radius [`Geo::BALL_R`], its middle at height [`MID`]), and the frame puts each where it belongs:
+//!
+//! - **On the boards** ([`Fx::floor`] a pen the show's light falls on, [`Fx::light`] a pen that adds light of its own,
+//!   and [`Fx::square`], [`Fx::pool`], [`Fx::lane`], [`Fx::shock`], [`Fx::scorch`]): under the fighters and under their
+//!   rings, which always come out whole.
+//! - **In the air** ([`Fx::tool`], [`Fx::blade`], [`Fx::beam`], [`Fx::bolt`], [`Fx::shot`], [`Fx::star`], [`Fx::puff`],
+//!   [`Fx::chips`], [`Fx::ring3`], [`Fx::note`], [`Fx::streaks`]): outlined shapes at points with a height, each hidden
+//!   by the balls nearer the camera.
+//! - **Light** ([`Fx::glow`] blooms on the picture, [`Fx::flash`] and [`Fx::lit`] light the boards, the balls and the
+//!   front rows, [`Fx::sparks`], [`Fx::embers`]).
+//!
+//! The wind-up's lit path, the contact, the skid, the dust and the streaks of whoever it pushes are drawn for every
+//! strike ([`super::push`]): a strike draws only what is its own. Lead-ins start no earlier than [`super::shapes::lead`]
+//! says. An example, a thing thrown at the first one it hits:
+//!
+//! ```ignore
+//! let (me, to) = (scene.at(s.from), scene.at(s.hits[0].at));
+//! if (-0.3..0.0).contains(&age) {
+//!     let at = along(me, to, eo(seg(age, -0.3, 0.0)));                  // where it is now
+//!     let mut mallet = Tool::new(Place::along(up(at, MID), age * 24.0)); // spinning, in full view
+//!     mallet.rod((-24.0, 0.0), (10.0, 0.0), 3.0, look.hi).slab(&[(10.0, -16.0), (28.0, -16.0), (28.0, 16.0), (10.0, 16.0)], look.col);
+//!     fx.tool(mallet);
+//!     fx.streaks(up(at, MID), angle(me, to), 60.0, 14.0, look.hi, 1.0);  // it is fast
+//! }
+//! fx.shock(to, 130.0, seg(age, 0.0, 0.4), look.col);                     // a ring of light over the boards
+//! fx.flash(up(to, MID), look.col, 1.6, 120.0, age);                     // and the light it throws
+//! ```
+
+use std::sync::Arc;
 
 use bf_core::dmath;
+use bf_stagedive::stage::Sq;
 
-use super::pen::INK;
-use super::pen::Pen;
-use crate::bold::px;
+use super::air::{Air, Band, Finish, Form, P3, Part, What};
+use super::flat::Flat;
+use super::geo::Geo;
+use super::pen::{INK, Pen, mix};
+use super::sheet::Sheet;
+use super::show::ShowNow;
+use crate::bold::px::rnd;
+use crate::boxlook::{Frame, Rig, View, fx::Spray};
 use crate::camera::V3;
 
 /// White.
 pub const WHITE: V3 = [255.0, 255.0, 255.0];
 
-/// The clear middle of a [`Fx::burst`], in the kit's pixels: a fighter's ball and its ring, and a pixel more.
-const CLEAR: f64 = 20.5;
+/// The height of a standing ball's middle.
+pub const MID: f64 = Geo::BALL_R;
+
+/// How long a strike's light takes to go, seconds.
+pub const FLASH_S: f64 = 0.4;
+
+/// The most lights the strikes throw at once: the strongest are kept.
+const MOST_LIGHTS: usize = 6;
+
+/// How things thrown fall, floor units a second a second.
+const FALL: f64 = 900.0;
 
 /// `u` eased out (the kit's `eo`).
 pub fn eo(u: f64) -> f64 {
@@ -62,302 +108,824 @@ pub fn dist(p: (f64, f64), q: (f64, f64)) -> f64 {
     dmath::hypot(q.0 - p.0, q.1 - p.1)
 }
 
-/// The distance from `p` to the segment from `a` to `b`.
-fn to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let len = dx * dx + dy * dy;
-    let u = if len > 0.0 {
-        (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    dist(p, (a.0 + u * dx, a.1 + u * dy))
+/// Floor point `p` at height `h`.
+pub fn up(p: (f64, f64), h: f64) -> P3 {
+    (p.0, p.1, h)
 }
 
-/// The distance from `p` to the triangle `tri` (0 inside it).
-fn to_triangle(p: (f64, f64), tri: &[(f64, f64); 3]) -> f64 {
-    let side = |a: (f64, f64), b: (f64, f64)| (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0);
-    let s = [side(tri[0], tri[1]), side(tri[1], tri[2]), side(tri[2], tri[0])];
-    if s.iter().all(|&x| x >= 0.0) || s.iter().all(|&x| x <= 0.0) {
-        return 0.0;
+/// The point `u` of the way along the line through `pts`, and the line's angle there.
+pub fn along_path(pts: &[(f64, f64)], u: f64) -> ((f64, f64), f64) {
+    let total: f64 = pts.windows(2).map(|w| dist(w[0], w[1])).sum();
+    let mut left = total * u.clamp(0.0, 1.0);
+    for w in pts.windows(2) {
+        let l = dist(w[0], w[1]);
+        if left <= l || l <= 0.0 {
+            let q = if l > 0.0 { left / l } else { 0.0 };
+            return (along(w[0], w[1], q), angle(w[0], w[1]));
+        }
+        left -= l;
     }
-    (0..3)
-        .map(|i| to_segment(p, tri[i], tri[(i + 1) % 3]))
-        .fold(f64::INFINITY, f64::min)
+    match pts {
+        [.., a, b] => (*b, angle(*a, *b)),
+        [a] => (*a, 0.0),
+        [] => ((0.0, 0.0), 0.0),
+    }
 }
 
-/// A pen with the stage's size: draws the effects' shapes in world points.
-pub struct Fx<'p, 'a> {
-    /// The pen it draws with.
-    pub pen: &'p mut Pen<'a>,
-    /// The stage's size against the kit's.
+/// Where a thing drawn flat stands in the world: its page's middle and which ways its page's right and up go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    /// The page's middle.
+    pub at: P3,
+    /// One unit to the page's right.
+    pub x: P3,
+    /// One unit up the page.
+    pub y: P3,
+}
+
+impl Place {
+    /// Pointing along the way `dir` in the world, turned about it to show the camera its broad side; up the page is up
+    /// the screen.
+    pub fn axis(at: P3, dir: P3) -> Place {
+        let l = (dir.0 * dir.0 + dir.1 * dir.1 + dir.2 * dir.2).sqrt().max(1e-9);
+        let x = (dir.0 / l, dir.1 / l, dir.2 / l);
+        // across it and across the way to the camera, which looks down at 45 degrees from the front
+        let y = (x.1 - x.2, -x.0, x.0);
+        let ly = (y.0 * y.0 + y.1 * y.1 + y.2 * y.2).sqrt();
+        let y = if ly < 1e-6 {
+            (1.0, 0.0, 0.0)
+        } else {
+            (y.0 / ly, y.1 / ly, y.2 / ly)
+        };
+        let y = if y.2 < 0.0 { (-y.0, -y.1, -y.2) } else { y };
+        Place { at, x, y }
+    }
+
+    /// Pointing at angle `ang` over the floor, showing the camera its broad side.
+    pub fn along(at: P3, ang: f64) -> Place {
+        Place::axis(at, (dmath::cos(ang), dmath::sin(ang), 0.0))
+    }
+
+    /// Facing the camera, turned by `roll` (radians, clockwise on the screen).
+    pub fn facing(at: P3, roll: f64) -> Place {
+        let (c, s) = (dmath::cos(roll), dmath::sin(roll));
+        const H: f64 = std::f64::consts::FRAC_1_SQRT_2;
+        // right is (1, 0, 0), up the screen (0, -H, H)
+        Place {
+            at,
+            x: (c, s * H, -s * H),
+            y: (s, -c * H, c * H),
+        }
+    }
+
+    /// Lying level (a record, a drumhead), its page's right at angle `ang` over the floor.
+    pub fn level(at: P3, ang: f64) -> Place {
+        let (c, s) = (dmath::cos(ang), dmath::sin(ang));
+        Place {
+            at,
+            x: (c, s, 0.0),
+            y: (s, -c, 0.0),
+        }
+    }
+
+    /// The world point of page point `p`.
+    pub fn point(&self, p: (f64, f64)) -> P3 {
+        (
+            self.at.0 + self.x.0 * p.0 + self.y.0 * p.1,
+            self.at.1 + self.x.1 * p.0 + self.y.1 * p.1,
+            self.at.2 + self.x.2 * p.0 + self.y.2 * p.1,
+        )
+    }
+}
+
+/// A solid thing built of parts on a page (floor units, x along it, y up the page), stood in the world by its
+/// [`Place`]: a slide, a mallet, a bell, a hook. One dark outline goes round all of it, and each part is lit from above.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tool {
+    place: Place,
+    parts: Vec<Part>,
+}
+
+impl Tool {
+    /// Nothing yet, at `place`.
+    pub fn new(place: Place) -> Tool {
+        Tool {
+            place,
+            parts: Vec::new(),
+        }
+    }
+
+    fn part(&mut self, form: Form, col: V3) -> &mut Tool {
+        self.parts.push(Part {
+            form,
+            col,
+            finish: Finish::Plain,
+        });
+        self
+    }
+
+    /// A flat plate with these corners.
+    pub fn slab(&mut self, pts: &[(f64, f64)], col: V3) -> &mut Tool {
+        let pts = pts.iter().map(|&p| self.place.point(p)).collect();
+        self.part(Form::Poly(pts), col)
+    }
+
+    /// An ellipse round `c`, `rx` by `ry`.
+    pub fn oval(&mut self, c: (f64, f64), rx: f64, ry: f64, col: V3) -> &mut Tool {
+        let pts: Vec<(f64, f64)> = (0..20)
+            .map(|i| {
+                let a = f64::from(i) * dmath::TAU / 20.0;
+                (c.0 + rx * dmath::cos(a), c.1 + ry * dmath::sin(a))
+            })
+            .collect();
+        self.slab(&pts, col)
+    }
+
+    /// A round rod from `p` to `q`, `r` in radius.
+    pub fn rod(&mut self, p: (f64, f64), q: (f64, f64), r: f64, col: V3) -> &mut Tool {
+        self.taper(&[p, q], r, r, col)
+    }
+
+    /// A round rod through `pts`, its radius `r0` at the first and `r1` at the last.
+    pub fn taper(&mut self, pts: &[(f64, f64)], r0: f64, r1: f64, col: V3) -> &mut Tool {
+        let pts = pts.iter().map(|&p| self.place.point(p)).collect();
+        self.part(Form::Rod(pts, r0, r1), col)
+    }
+
+    /// A ball of radius `r` at `c`.
+    pub fn dot(&mut self, c: (f64, f64), r: f64, col: V3) -> &mut Tool {
+        let c = self.place.point(c);
+        self.part(Form::Dot(c, r), col)
+    }
+
+    /// The last part is polished metal.
+    pub fn metal(&mut self) -> &mut Tool {
+        self.finish(Finish::Metal)
+    }
+
+    /// The last part is white hot.
+    pub fn hot(&mut self) -> &mut Tool {
+        self.finish(Finish::Hot)
+    }
+
+    fn finish(&mut self, finish: Finish) -> &mut Tool {
+        if let Some(p) = self.parts.last_mut() {
+            p.finish = finish;
+        }
+        self
+    }
+}
+
+/// Additive light for the bloom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glow {
+    /// Where.
+    pub at: P3,
+    /// How far it reaches, floor units (60 px on the screen at most).
+    pub r: f64,
+    /// Its colour.
+    pub col: V3,
+    /// How strong, about 0 to 1.
     pub k: f64,
-    /// The fighters' balls on the stage (middle, radius in world pixels) that a [`Fx::burst`]'s spikes and a
-    /// [`Fx::shock`]'s ring keep off.
+}
+
+/// Light thrown on the boards, the fighters and the front rows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Light {
+    /// Where it shines from.
+    pub at: P3,
+    /// Its colour.
+    pub col: V3,
+    /// How strong (the sides' lamps: about 2.5).
+    pub k: f64,
+    /// How far it reaches, floor units.
+    pub r: f64,
+}
+
+/// What the strikes of a frame draw off the boards, made before the world is drawn.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Struck {
+    /// Shapes in the air, drawn among the balls each at its own point.
+    pub air: Vec<Air>,
+    /// Additive light for the bloom.
+    pub glows: Vec<Glow>,
+    /// Light thrown on what stands about.
+    pub lights: Vec<Light>,
+    /// The kit's sparks.
+    pub sprays: Vec<Spray>,
+}
+
+impl Struck {
+    /// Adds what another part drew.
+    pub fn join(&mut self, other: Struck) {
+        self.air.extend(other.air);
+        self.glows.extend(other.glows);
+        self.lights.extend(other.lights);
+        self.sprays.extend(other.sprays);
+    }
+
+    /// The show's rig with the strikes' strongest lights in it.
+    pub fn rig(&self, show: &ShowNow) -> Rig {
+        let mut lights = self.lights.clone();
+        lights.sort_by(|a, b| (b.k * b.r).total_cmp(&(a.k * a.r)));
+        let mut show = show.clone();
+        for l in lights.iter().take(MOST_LIGHTS) {
+            show.lit(l.at, l.col, l.k, l.r);
+        }
+        show.rig
+    }
+
+    /// Files the glows on the frame.
+    pub fn draw_glows(&self, fr: &mut Frame, view: &View) {
+        for g in &self.glows {
+            let k = view.px_per_unit(g.at.0, g.at.1, g.at.2);
+            let s = view.to_screen(g.at.0, g.at.1, g.at.2);
+            if g.k > 0.0 && k > 0.0 && s.0.is_finite() && s.1.is_finite() {
+                fr.glow(s.0, s.1, (g.r * k).max(1.0), g.col, g.k);
+            }
+        }
+    }
+}
+
+/// What a strike draws with: see the module.
+pub struct Fx<'a> {
+    sheet: &'a mut Sheet,
+    /// What it has drawn off the boards so far.
+    pub out: Struck,
+    /// The stage's size against the sketch kit's, for the old shapes ([`Fx::flat`]).
+    k: f64,
+    /// The fighters' balls on the stage (floor point under the middle, radius).
     pub clear: Vec<((f64, f64), f64)>,
 }
 
-impl Fx<'_, '_> {
-    /// A line `w` wide (kit pixels) over its dark outline.
-    pub fn line(&mut self, p: (f64, f64), q: (f64, f64), w: f64, col: V3, a: f64) {
-        let k = self.k;
-        self.pen.line(p, q, (w + 3.0) * k, INK, a);
-        self.pen.line(p, q, w * k, col, a);
-    }
-
-    /// A line through `pts`, `w` wide, over its dark outline (the whole outline first).
-    pub fn path(&mut self, pts: &[(f64, f64)], w: f64, col: V3, a: f64) {
-        let k = self.k;
-        for pair in pts.windows(2) {
-            self.pen.line(pair[0], pair[1], (w + 3.0) * k, INK, a);
-        }
-        for pair in pts.windows(2) {
-            self.pen.line(pair[0], pair[1], w * k, col, a);
+impl<'a> Fx<'a> {
+    /// Draws on the stage's top `sheet`; `clear` the fighters' balls standing on it.
+    pub fn new(sheet: &'a mut Sheet, geo: &Geo, clear: Vec<((f64, f64), f64)>) -> Fx<'a> {
+        Fx {
+            sheet,
+            out: Struck::default(),
+            k: geo.k(),
+            clear,
         }
     }
 
-    /// A line with no outline.
-    pub fn thin(&mut self, p: (f64, f64), q: (f64, f64), w: f64, col: V3, a: f64) {
-        let k = self.k;
-        self.pen.line(p, q, w * k, col, a);
+    // ---- on the boards
+
+    /// A pen on the boards' colour, which the show's light falls on: dust, cracks, scrapes, painted shapes.
+    pub fn floor(&mut self) -> Pen<'_> {
+        self.sheet.paint()
     }
 
-    /// A disc of radius `r` over its dark outline.
-    pub fn disc(&mut self, c: (f64, f64), r: f64, col: V3, a: f64) {
-        let k = self.k;
-        self.pen.disc(c, (r + 1.5) * k, INK, a);
-        self.pen.disc(c, r * k, col, a);
+    /// A pen that adds light of the boards' own: what glows on them.
+    pub fn light(&mut self) -> Pen<'_> {
+        self.sheet.light()
     }
 
-    /// A disc with no outline.
-    pub fn dot(&mut self, c: (f64, f64), r: f64, col: V3, a: f64) {
-        let k = self.k;
-        self.pen.disc(c, r * k, col, a);
+    /// The old flat shapes on the boards, for the strikes not yet redrawn.
+    pub fn flat(&mut self) -> Flat<'_> {
+        Flat {
+            k: self.k,
+            clear: self.clear.clone(),
+            pen: self.sheet.own(),
+        }
     }
 
-    /// A ring of radius `r`, `w` wide, over its dark outline.
-    pub fn ring(&mut self, c: (f64, f64), r: f64, w: f64, col: V3, a: f64) {
-        let k = self.k;
-        self.pen.ring(c, r * k, (w + 3.0) * k, INK, a);
-        self.pen.ring(c, r * k, w * k, col, a);
+    /// Square `q` lit up in `col`, `k` strong (0 to 1): soft at its edges, brighter in the middle.
+    pub fn square(&mut self, q: Sq, col: V3, k: f64) {
+        let (x, y) = (f64::from(q.c) * Geo::SQ, f64::from(q.r) * Geo::SQ);
+        // (the boards take the colour first: light alone would only bleach them)
+        for (ins, a) in [(3.0, 0.34), (8.0, 0.3), (15.0, 0.2)] {
+            let side = Geo::SQ - 2.0 * ins;
+            self.floor()
+                .rrect(x + ins, y + ins, side, side, 4.0 + ins * 0.6, col, a * k.min(1.0));
+        }
+        let mut pen = self.light();
+        for (ins, a) in [(4.0, 0.06), (9.0, 0.05), (17.0, 0.05), (27.0, 0.06), (38.0, 0.08)] {
+            let side = Geo::SQ - 2.0 * ins;
+            pen.rrect(x + ins, y + ins, side, side, 4.0 + ins * 0.6, col, a * k);
+        }
     }
 
-    /// The part of a ring from angle `a0` to `a1`, over its dark outline.
-    #[allow(clippy::too_many_arguments)]
-    pub fn arc(&mut self, c: (f64, f64), r: f64, w: f64, a0: f64, a1: f64, col: V3, a: f64) {
-        let k = self.k;
-        self.pen.arc(c, r * k, (w + 3.0) * k, a0, a1, INK, a);
-        self.pen.arc(c, r * k, w * k, a0, a1, col, a);
-    }
-
-    /// A filled polygon in world points (not scaled), over a dark outline.
-    pub fn poly(&mut self, pts: &[(f64, f64)], col: V3, a: f64) {
-        if pts.len() < 3 {
+    /// A pool of light on the boards round `at`, `r` in radius.
+    pub fn pool(&mut self, at: (f64, f64), r: f64, col: V3, k: f64) {
+        if k <= 0.0 {
             return;
         }
-        let k = self.k;
-        for i in 0..pts.len() {
-            self.pen.line(pts[i], pts[(i + 1) % pts.len()], 2.6 * k, INK, a);
+        // (many thin steps, so no edge shows; the boards take the colour, light alone would only bleach them)
+        const N: u32 = 14;
+        for i in 0..N {
+            let s = r * (1.0 - f64::from(i) / f64::from(N));
+            self.floor().disc(at, s, col, 0.075 * k.min(1.5));
         }
-        self.pen.poly(pts, col, a);
-    }
-
-    /// A soft glow of radius `r`: discs of light fading out (the kit's `glow`).
-    pub fn glow(&mut self, c: (f64, f64), r: f64, col: V3, a: f64) {
-        let k = self.k;
-        for (s, w) in [(1.0, 0.18), (0.7, 0.22), (0.4, 0.3)] {
-            self.pen.disc(c, r * s * k, col, w * a);
+        for i in 0..N {
+            let s = r * (1.0 - f64::from(i) / f64::from(N));
+            self.light().disc(at, s, col, 0.024 * k);
         }
     }
 
-    /// A ring flattened to the floor (`sy` its height against its width) growing to radius `big` as `u` goes from
-    /// 0 to 1 and fading (the kit's `shock`). It goes under the fighters it passes (stills #12), but for one standing
-    /// at its middle, that it goes out round.
-    pub fn shock(&mut self, c: (f64, f64), big: f64, u: f64, col: V3, sy: f64) {
-        self.shock_keeping(None, c, big, u, col, sy);
+    /// A skid of light on the boards from `p` to `q`, `w` wide at `q` and running out toward `p`.
+    pub fn lane(&mut self, p: (f64, f64), q: (f64, f64), w: f64, col: V3, k: f64) {
+        let l = dist(p, q);
+        if l < 1.0 || k <= 0.0 {
+            return;
+        }
+        let n = ((q.1 - p.1) / l, (p.0 - q.0) / l);
+        let mut pen = self.light();
+        for (s, a, from) in [(1.0, 0.16, 0.0), (0.62, 0.22, 0.12), (0.26, 0.34, 0.3)] {
+            let (h, p) = (w * s / 2.0, along(p, q, from));
+            pen.poly(
+                &[
+                    (p.0 + n.0 * h * 0.25, p.1 + n.1 * h * 0.25),
+                    (q.0 + n.0 * h, q.1 + n.1 * h),
+                    (q.0 - n.0 * h, q.1 - n.1 * h),
+                    (p.0 - n.0 * h * 0.25, p.1 - n.1 * h * 0.25),
+                ],
+                if s < 0.3 { mix(col, WHITE, 0.5) } else { col },
+                a * k,
+            );
+        }
     }
 
-    /// A [`Fx::shock`] going out from the foot of the fighter whose ball's middle is `from` (a stomp, a burst round
-    /// the mover, a landing): its ring stays whole round that fighter, and goes under only the others it passes.
-    pub fn shock_from(&mut self, from: (f64, f64), c: (f64, f64), big: f64, u: f64, col: V3, sy: f64) {
-        self.shock_keeping(Some(from), c, big, u, col, sy);
-    }
-
-    fn shock_keeping(&mut self, from: Option<(f64, f64)>, c: (f64, f64), big: f64, u: f64, col: V3, sy: f64) {
+    /// A shock going out over the boards round `at` to radius `r` as `u` goes from 0 to 1: a hard bright ring with a
+    /// white front, a wake of light inside it and a dark line in front.
+    pub fn shock(&mut self, at: (f64, f64), r: f64, u: f64, col: V3) {
         if u <= 0.0 || u >= 1.0 {
             return;
         }
-        let (r, a, k) = (big * eo(u), 1.0 - u, self.k);
-        let pts: Vec<(f64, f64)> = (0..=32)
-            .map(|i| {
-                let an = f64::from(i) * dmath::TAU / 32.0;
-                (c.0 + dmath::cos(an) * r * k, c.1 + dmath::sin(an) * r * k * sy)
-            })
-            .collect();
-        let w = 7.0 * (1.0 - u);
-        // no stretch of it over the ball of a fighter it passes; the one at its middle, or the one it goes out from,
-        // aside
-        let reach = (w + 3.0) * k / 2.0 + 2.0 * k;
-        let own = |b: (f64, f64), br: f64| dist(b, c) < br / 2.0 || from.is_some_and(|f| dist(b, f) < br / 2.0);
-        let pairs: Vec<[(f64, f64); 2]> = pts
-            .windows(2)
-            .map(|p| [p[0], p[1]])
-            .filter(|p| {
-                self.clear
-                    .iter()
-                    .all(|&(b, br)| own(b, br) || to_segment(b, p[0], p[1]) > br + reach)
-            })
-            .collect();
-        for pair in &pairs {
-            self.pen.line(pair[0], pair[1], (w + 3.0) * k, INK, a);
-        }
-        for pair in &pairs {
-            self.pen.line(pair[0], pair[1], (w + 0.5) * k, col, a);
+        let (now, left) = (r * eo(u), 1.0 - u);
+        let w = 3.0 + 13.0 * left;
+        let on = (left * 2.2).min(1.0);
+        self.floor().ring(at, now + w / 2.0 + 2.5, 5.0, INK, 0.7 * on);
+        self.floor().ring(at, now, w, col, 0.9 * on);
+        let mut pen = self.light();
+        pen.ring(at, now, w, col, 0.5 * on);
+        pen.ring(at, now + w * 0.22, (w * 0.34).max(2.2), WHITE, 0.5 * on);
+        // the wake
+        let wake = (now * 0.45).min(60.0);
+        for i in 0..3 {
+            let q = (f64::from(i) + 0.5) / 3.0;
+            pen.ring(
+                at,
+                (now - w / 2.0 - wake * q).max(1.0),
+                wake / 3.0,
+                col,
+                0.20 * (1.0 - q) * on,
+            );
         }
     }
 
-    /// A sound blast: `n` arcs travelling out from `c` along `ang`, `spread` either side, as `u` goes from 0 to 1
-    /// (the kit's `cone2`).
+    /// Soot and dust blown out over the boards round `at`, `r` in radius, `a` dark: ragged, from `seed`.
+    pub fn scorch(&mut self, at: (f64, f64), r: f64, a: f64, seed: u64) {
+        let ragged = |k: f64| -> Vec<(f64, f64)> {
+            (0..26u64)
+                .map(|i| {
+                    let long = if i % 2 == 0 {
+                        0.72 + 0.28 * rnd(seed, i)
+                    } else {
+                        0.42 + 0.2 * rnd(seed, i)
+                    };
+                    polar(at, i as f64 * dmath::TAU / 26.0, r * long * k)
+                })
+                .collect()
+        };
+        let mut pen = self.floor();
+        for (k, w) in [(1.0, 0.22), (0.75, 0.24), (0.5, 0.26)] {
+            pen.poly(&ragged(k), [18.0, 13.0, 24.0], w * a);
+        }
+    }
+
+    // ---- in the air
+
+    /// Files a shape at `at`.
+    pub fn air(&mut self, at: P3, what: What) {
+        self.out.air.push(Air { at, what });
+    }
+
+    /// A solid thing: see [`Tool`]. It is sorted at its place.
+    pub fn tool(&mut self, tool: Tool) {
+        let at = tool.place.at;
+        self.air(at, What::Body(tool.parts));
+    }
+
+    /// The band along `pts`, filed in short stretches, so the balls it runs between hide it and are hidden by it rightly.
+    pub fn band(&mut self, band: Band, step: usize) {
+        let n = band.pts.len().saturating_sub(1);
+        for i0 in (0..n).step_by(step.max(1)) {
+            let i1 = (i0 + step.max(1)).min(n);
+            let (a, b) = (band.pts[i0].0, band.pts[i1].0);
+            let at = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0, (a.2 + b.2) / 2.0);
+            self.air(at, What::Band(band.clone(), i0, i1));
+        }
+    }
+
+    /// A crescent sweeping round `c` (a floor point, at its height): `r` out, from angle `a0` to `a1`, `w` wide at its
+    /// middle, thinning to its ends. Give it a growing `a1` to swing it.
     #[allow(clippy::too_many_arguments)]
-    pub fn cone(&mut self, c: (f64, f64), ang: f64, len: f64, spread: f64, col: V3, u: f64, n: u32) {
+    pub fn blade(&mut self, c: P3, r: f64, a0: f64, a1: f64, w: f64, col: V3, a: f64) {
+        const N: u32 = 18;
+        let pts: Vec<(P3, f64)> = (0..=N)
+            .map(|i| {
+                let u = f64::from(i) / f64::from(N);
+                let at = polar((c.0, c.1), lerp(a0, a1, u), r);
+                // fullest near the edge that leads
+                let full = bump(dmath::pow(u, 1.7));
+                (up(at, c.2), w / 2.0 * full)
+            })
+            .collect();
+        self.band(
+            Band {
+                pts: pts.into(),
+                col,
+                core: 0.42,
+                ink: true,
+                a,
+            },
+            3,
+        );
+    }
+
+    /// A beam from `p` to `q`, `w` wide: its outline, its body and a white core, with light along it. `a` its strength.
+    pub fn beam(&mut self, p: P3, q: P3, w: f64, col: V3, a: f64) {
+        let l = dist((p.0, p.1), (q.0, q.1)).max((q.2 - p.2).abs());
+        let n = (l / 50.0).ceil().clamp(1.0, 24.0) as usize;
+        let at = |i: usize| {
+            let u = i as f64 / n as f64;
+            (lerp(p.0, q.0, u), lerp(p.1, q.1, u), lerp(p.2, q.2, u))
+        };
+        let pts: Vec<(P3, f64)> = (0..=n).map(|i| (at(i), w / 2.0)).collect();
+        self.band(
+            Band {
+                pts: pts.into(),
+                col,
+                core: 0.45,
+                ink: true,
+                a,
+            },
+            1,
+        );
+        for i in (0..=n).step_by(2) {
+            self.glow(at(i), w * 1.8, col, 0.35 * a);
+        }
+    }
+
+    /// Lightning along `pts`, `w` wide, jumping to a new way each time `flick` changes.
+    pub fn bolt(&mut self, pts: &[P3], w: f64, col: V3, a: f64, flick: u64) {
+        let mut line: Vec<(P3, f64)> = Vec::new();
+        for (i, q) in pts.windows(2).enumerate() {
+            let l = dist((q[0].0, q[0].1), (q[1].0, q[1].1));
+            let n = (l / 22.0).ceil().clamp(3.0, 14.0) as u64;
+            for j in 0..n {
+                let u = j as f64 / n as f64;
+                let off = if j == 0 { 0.0 } else { 26.0 };
+                let r = |k: u64| off * (rnd(flick * 131 + i as u64 * 17 + k, j) - 0.5);
+                line.push((
+                    (
+                        lerp(q[0].0, q[1].0, u) + r(1),
+                        lerp(q[0].1, q[1].1, u) + r(2),
+                        lerp(q[0].2, q[1].2, u) + 1.4 * r(3),
+                    ),
+                    w / 2.0 * (0.7 + 0.6 * rnd(flick + 5, j)),
+                ));
+            }
+        }
+        if let Some(&last) = pts.last() {
+            line.push((last, w / 2.0));
+        }
+        for (p, _) in line.iter().step_by(3) {
+            self.glow(*p, w * 4.0, col, 0.5 * a);
+        }
+        self.band(
+            Band {
+                pts: line.into(),
+                col,
+                core: 0.5,
+                ink: true,
+                a,
+            },
+            2,
+        );
+    }
+
+    /// A line of light through `pts` (oldest first), `w` wide at the last and running out to the first: a trail.
+    pub fn trail(&mut self, pts: &[P3], w: f64, col: V3, a: f64) {
+        let n = pts.len();
+        if n < 2 {
+            return;
+        }
+        let pts: Arc<[(P3, f64)]> = pts
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| (p, w / 2.0 * (0.12 + 0.88 * i as f64 / (n - 1) as f64)))
+            .collect();
+        self.band(
+            Band {
+                pts,
+                col,
+                core: 0.35,
+                ink: false,
+                a,
+            },
+            2,
+        );
+    }
+
+    /// A ball of stuff flying: at the last of `path` (oldest first) with its trail behind it, `r` in radius.
+    pub fn shot(&mut self, path: &[P3], r: f64, col: V3) {
+        let Some(&at) = path.last() else { return };
+        self.trail(path, 1.7 * r, col, 0.55);
+        let mut ball = Tool::new(Place::facing(at, 0.0));
+        ball.dot((0.0, 0.0), r, col)
+            .dot((-0.28 * r, 0.30 * r), 0.34 * r, mix(col, WHITE, 0.85));
+        self.tool(ball);
+        self.glow(at, 3.0 * r, col, 0.5);
+    }
+
+    /// An impact star at `at`, `r` out to its spikes: big and white hot for two frames, broken open for one more, gone
+    /// after a tenth of a second.
+    pub fn star(&mut self, at: P3, r: f64, col: V3, age: f64, seed: u64) {
+        if (0.0..STAR_S).contains(&age) {
+            // (a little nearer the camera than the ball it is on)
+            self.air((at.0, at.1 + 6.0, at.2 + 6.0), What::Star(r, col, age / STAR_S, seed));
+        }
+    }
+
+    /// A puff of dust or smoke, `r` in radius at its fullest, swelling and thinning as `u` goes from 0 to 1.
+    pub fn puff(&mut self, at: P3, r: f64, col: V3, u: f64, seed: u64) {
+        if (0.0..1.0).contains(&u) {
+            self.air(at, What::Puff(r, col, u, seed));
+        }
+    }
+
+    /// `n` splinters thrown from `at`, `age` seconds ago, `speed` hard: they fly, fall, bounce once off the boards and lie
+    /// a moment, gone after `life`. `way` throws them mostly that way over the floor.
+    #[allow(clippy::too_many_arguments)]
+    pub fn chips(&mut self, at: P3, way: Option<f64>, age: f64, life: f64, n: u64, speed: f64, col: V3, seed: u64) {
+        if !(0.0..life).contains(&age) {
+            return;
+        }
+        for i in 0..n {
+            let ends = life * (0.65 + 0.35 * rnd(seed, 60 + i));
+            if age >= ends {
+                continue;
+            }
+            let (p, spin) = thrown(at, way, age, speed, seed.wrapping_mul(31) + i);
+            let long = (5.0 + 7.0 * rnd(seed, 80 + i)) * (1.0 - 0.6 * seg(age, 0.7 * ends, ends));
+            let tone = [col, mix(col, WHITE, 0.35), mix(col, INK, 0.35)][(i % 3) as usize];
+            let mut chip = Tool::new(Place::facing(p, spin));
+            chip.slab(
+                &[(-long, -2.0), (long * 0.6, -3.0), (long, 0.5), (-long * 0.4, 3.0)],
+                tone,
+            );
+            self.tool(chip);
+        }
+    }
+
+    /// A shock ring at height `at.2` round `at`, `r` in radius and `w` thick, thicker toward the camera. `a` its
+    /// strength.
+    pub fn ring3(&mut self, at: P3, r: f64, w: f64, col: V3, a: f64) {
+        const N: u32 = 36;
+        if r <= 0.0 || a <= 0.0 {
+            return;
+        }
+        let pts: Vec<(P3, f64)> = (0..=N)
+            .map(|i| {
+                let an = f64::from(i % N) * dmath::TAU / f64::from(N);
+                let near = (dmath::sin(an) + 1.0) / 2.0;
+                (up(polar((at.0, at.1), an, r), at.2), w / 2.0 * (0.55 + 0.75 * near))
+            })
+            .collect();
+        self.band(
+            Band {
+                pts: pts.into(),
+                col,
+                core: 0.38,
+                ink: true,
+                a,
+            },
+            2,
+        );
+    }
+
+    /// An arc of a [`Fx::ring3`] from angle `a0` to `a1`, thinning to its ends: a wave of sound.
+    #[allow(clippy::too_many_arguments)]
+    pub fn arc3(&mut self, at: P3, r: f64, a0: f64, a1: f64, w: f64, col: V3, a: f64) {
+        let n = ((a1 - a0).abs() * r / 16.0).ceil().clamp(6.0, 30.0) as u32;
+        let pts: Vec<(P3, f64)> = (0..=n)
+            .map(|i| {
+                let u = f64::from(i) / f64::from(n);
+                (
+                    up(polar((at.0, at.1), lerp(a0, a1, u), r), at.2),
+                    w / 2.0 * dmath::pow(bump(0.06 + 0.88 * u), 0.7),
+                )
+            })
+            .collect();
+        self.band(
+            Band {
+                pts: pts.into(),
+                col,
+                core: 0.36,
+                ink: true,
+                a,
+            },
+            2,
+        );
+    }
+
+    /// A blast of sound out of `at` toward `ang`: `n` waves `spread` either side travelling `len` as `u` goes from 0 to 1,
+    /// with their light.
+    #[allow(clippy::too_many_arguments)]
+    pub fn blast(&mut self, at: P3, ang: f64, len: f64, spread: f64, col: V3, u: f64, n: u32) {
         if u <= 0.0 || u >= 1.0 {
             return;
         }
         for i in 0..n {
-            let q = u * 1.3 - f64::from(i) * 0.18;
-            if q <= 0.03 || q >= 1.0 {
+            let q = u * (1.0 + 0.17 * f64::from(n - 1)) - 0.17 * f64::from(i);
+            if q <= 0.04 || q >= 1.0 {
                 continue;
             }
-            let (r, w) = (len * q, 3.0 + 4.0 * (1.0 - q));
-            let a = ((1.0 - q) * 1.6).min(1.0);
-            self.pen
-                .arc(c, r, (w + 3.0) * self.k, ang - spread, ang + spread, INK, a);
-            self.pen.arc(c, r, w * self.k, ang - spread, ang + spread, col, a);
+            let w = 7.0 + 11.0 * (1.0 - q);
+            let c = if i % 2 == 0 { col } else { mix(col, WHITE, 0.45) };
+            self.arc3(
+                at,
+                len * q,
+                ang - spread,
+                ang + spread,
+                w,
+                c,
+                ((1.0 - q) * 2.4).min(1.0),
+            );
+            self.glow(up(polar((at.0, at.1), ang, len * q), at.2), 34.0, col, 0.4 * (1.0 - q));
         }
     }
 
-    /// A bow slash: a crescent swept round `c` toward `ang` as `u` goes from 0 to 1 (the kit's `crescent`).
+    /// A music note, `size` high, leaning by `tilt`.
+    pub fn note(&mut self, at: P3, size: f64, col: V3, tilt: f64) {
+        let s = size / 10.0;
+        let mut n = Tool::new(Place::facing(at, tilt));
+        n.rod((1.2 * s, -3.0 * s), (1.2 * s, 6.0 * s), 0.75 * s, col)
+            .taper(
+                &[(1.2 * s, 6.0 * s), (4.4 * s, 3.6 * s), (4.6 * s, 0.8 * s)],
+                1.1 * s,
+                0.6 * s,
+                col,
+            )
+            .oval((-0.9 * s, -3.4 * s), 2.7 * s, 2.0 * s, col);
+        self.tool(n);
+    }
+
+    /// Speed lines trailing a fast thing at `at` that moves toward `ang`: up to `len` long, over a width of `wide`
+    /// either side.
+    pub fn streaks(&mut self, at: P3, ang: f64, len: f64, wide: f64, col: V3, a: f64) {
+        if len < 4.0 || a <= 0.0 {
+            return;
+        }
+        const N: u32 = 7;
+        for i in 0..N {
+            let v = f64::from(i) / f64::from(N - 1) * 2.0 - 1.0;
+            let place = Place::along(at, ang);
+            let (h, long) = (v * wide, len * (0.55 + 0.45 * rnd(9, u64::from(i) + 3)));
+            let start = -wide * 0.9 * (1.0 - v * v).max(0.0).sqrt() - 5.0 * f64::from(i % 3);
+            let pts = [
+                (place.point((start - long, h)), 0.6),
+                (place.point((start - long * 0.4, h)), 1.6),
+                (place.point((start, h)), 1.0),
+            ];
+            self.band(
+                Band {
+                    pts: pts.into(),
+                    col: mix(col, WHITE, if i % 2 == 0 { 0.7 } else { 0.3 }),
+                    core: 0.0,
+                    ink: false,
+                    a: a * (0.55 + 0.35 * rnd(4, u64::from(i))),
+                },
+                2,
+            );
+        }
+    }
+
+    /// Dust thrown up in a ring round the foot at `at`: `r` out at the end, as `u` goes from 0 to 1.
+    pub fn dust(&mut self, at: (f64, f64), r: f64, u: f64, seed: u64) {
+        if !(0.0..1.0).contains(&u) {
+            return;
+        }
+        for i in 0..9u64 {
+            let an = (i as f64 + 0.6 * rnd(seed, i)) * dmath::TAU / 9.0;
+            let out = r * (0.55 + 0.45 * eo(u)) * (0.85 + 0.3 * rnd(seed, 30 + i));
+            let size = r * (0.24 + 0.14 * rnd(seed, 50 + i));
+            self.puff(up(polar(at, an, out), 6.0 + 10.0 * u), size, DUST, u, seed * 13 + i);
+        }
+    }
+
+    // ---- light
+
+    /// Light added to the picture round `at`, `r` across the floor, for the bloom.
+    pub fn glow(&mut self, at: P3, r: f64, col: V3, k: f64) {
+        if k > 0.0 {
+            self.out.glows.push(Glow { at, r, col, k });
+        }
+    }
+
+    /// Light thrown from `at` on the boards, the balls and the front rows, `k` strong (the sides' lamps: about 2.5),
+    /// reaching about `r`.
+    pub fn lit(&mut self, at: P3, col: V3, k: f64, r: f64) {
+        if k > 0.0 {
+            self.out.lights.push(Light { at, col, k, r });
+        }
+    }
+
+    /// A strike's light: up at once as it lands, gone after [`FLASH_S`].
+    pub fn flash(&mut self, at: P3, col: V3, k: f64, r: f64, age: f64) {
+        if (0.0..FLASH_S).contains(&age) {
+            let left = 1.0 - age / FLASH_S;
+            self.lit((at.0, at.1, at.2.max(60.0)), col, k * left * left, r);
+        }
+    }
+
+    /// The kit's sparks flung every way from `at`, `n` of them.
+    pub fn sparks(&mut self, at: P3, col: V3, n: usize, age: f64, seed: u64) {
+        const LIFE: f64 = 0.45;
+        if (0.0..LIFE).contains(&age) {
+            self.out.sprays.push(Spray {
+                at,
+                dt: age,
+                seed,
+                spark: (col, n, 4.2, LIFE),
+                flash: false,
+            });
+        }
+    }
+
+    /// Glowing sparks thrown from `at` mostly toward `way`, `age` seconds ago: short streaks of light that fall and bounce
+    /// once, white hot at first.
     #[allow(clippy::too_many_arguments)]
-    pub fn crescent(&mut self, c: (f64, f64), ang: f64, r: f64, col: V3, u: f64, sweep: f64) {
-        if u <= 0.0 || u >= 1.0 {
+    pub fn embers(&mut self, at: P3, way: f64, age: f64, life: f64, n: u64, speed: f64, col: V3, seed: u64) {
+        if !(0.0..life).contains(&age) {
             return;
         }
-        let a0 = ang - sweep / 2.0;
-        let a1 = a0 + sweep * eo(u);
-        let fade = ((1.0 - u) * 2.5).min(1.0);
-        let k = self.k;
-        for (w, col) in [(11.0, INK), (8.0, col), (3.0, WHITE)] {
-            self.pen.arc(c, r * k, w * k, a0.max(a1 - 1.4), a1, col, fade);
-        }
-    }
-
-    /// A star burst of `n` points, `r` out, over its dark outline (the kit's `star`).
-    pub fn star(&mut self, c: (f64, f64), r: f64, n: usize, col: V3, a: f64) {
-        if r <= 0.5 {
-            return;
-        }
-        let (v, k) = (self.pen.view(), self.k);
-        let (c, r) = (v.at(c), r * k * v.z);
-        self.pen.raw(|s| px::ink_star(s, c, r, r * 0.4, n, 0.3, col, a));
-    }
-
-    /// A star burst landing on a fighter at `c`: `n` points reaching `r` past the fighter's ring, round a clear middle,
-    /// so who was hit (its ball, its instrument and its ring's colour) shows through it (stills #12).
-    pub fn burst(&mut self, c: (f64, f64), r: f64, n: usize, col: V3, a: f64) {
-        if r <= 0.5 || n == 0 {
-            return;
-        }
-        let (v, k) = (self.pen.view(), self.k);
-        // a spike that would cross a fighter's ball and ring is left out (stills #12); one standing in the middle
-        // keeps them all
-        let (w0, w1) = (CLEAR * k, (CLEAR + 0.8 * r) * k);
-        let half = dmath::PI / n as f64 * 0.55;
-        let ways: Vec<f64> = (0..n)
-            .map(|i| i as f64 * dmath::TAU / n as f64 + 0.3)
-            .filter(|&an| {
-                let tri = [polar(c, an - half, w0), polar(c, an, w1), polar(c, an + half, w0)];
-                self.clear.iter().all(|&(b, br)| to_triangle(b, &tri) > br + 2.7 * k)
-            })
-            .collect();
-        let (c, z) = (v.at(c), k * v.z);
-        let (r0, r1) = (CLEAR * z, (CLEAR + 0.8 * r) * z);
-        let spike = |an: f64| {
-            let at = |an: f64, r: f64| (c.0 + dmath::cos(an) * r, c.1 + dmath::sin(an) * r);
-            [at(an - half, r0), at(an, r1), at(an + half, r0)]
-        };
-        self.pen.raw(|s| {
-            for &an in &ways {
-                px::ink_poly(s, &spike(an), col, a);
+        for i in 0..n {
+            let ends = life * (0.5 + 0.5 * rnd(seed, 90 + i));
+            if age >= ends {
+                continue;
             }
-        });
+            let one = seed.wrapping_mul(97) + i;
+            let (p, _) = thrown(at, Some(way), age, speed, one);
+            let (q, _) = thrown(at, Some(way), (age - 0.035).max(0.0), speed, one);
+            let left = 1.0 - age / ends;
+            let hot = mix(col, WHITE, left * left);
+            let mid = |a: f64, b: f64| (a + b) / 2.0;
+            let pts: Arc<[(P3, f64)]> = [(q, 0.7), (p, 2.2)].into();
+            self.air(
+                (mid(p.0, q.0), mid(p.1, q.1), mid(p.2, q.2)),
+                What::Band(
+                    Band {
+                        pts,
+                        col: hot,
+                        core: 0.0,
+                        ink: false,
+                        a: 0.45 + 0.55 * left,
+                    },
+                    0,
+                    1,
+                ),
+            );
+        }
     }
+}
 
-    /// `n` chips flying out from `c` about `reach` far, `age` seconds after the strike, gone after `life`; `seed` picks
-    /// their ways (the kit's `chips`).
-    #[allow(clippy::too_many_arguments)]
-    pub fn chips(&mut self, c: (f64, f64), age: f64, life: f64, n: u64, seed: u64, reach: f64, col: V3) {
-        let (v, k) = (self.pen.view(), self.k);
-        let c = v.at(c);
-        self.pen
-            .raw(|s| px::chips(s, c, age, life, n, reach * k * v.z, seed, col));
-    }
+/// How long an impact star lives, seconds.
+pub const STAR_S: f64 = 0.1;
 
-    /// A small eighth note at `c`, `s` high.
-    pub fn note(&mut self, c: (f64, f64), s: f64, col: V3, a: f64) {
-        let k = self.k * s / 10.0;
-        let head = (c.0 - 2.0 * k, c.1 + 3.0 * k);
-        let top = (c.0 + 1.5 * k, c.1 - 7.0 * k);
-        self.pen.line((top.0, head.1), top, 4.5 * k, INK, a);
-        self.pen.line(top, (top.0 + 5.0 * k, top.1 + 3.0 * k), 4.5 * k, INK, a);
-        self.pen.disc(head, 4.6 * k, INK, a);
-        self.pen.line((top.0, head.1), top, 2.0 * k, col, a);
-        self.pen.line(top, (top.0 + 5.0 * k, top.1 + 3.0 * k), 2.0 * k, col, a);
-        self.pen.disc(head, 3.4 * k, col, a);
-    }
+/// The stage dust's colour.
+pub const DUST: V3 = [176.0, 160.0, 186.0];
+
+/// Where thing `one` thrown from `at` is `age` seconds later and how far it has turned: out over the floor (mostly toward
+/// `way`), up, down, one bounce, and still.
+fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64) -> (P3, f64) {
+    let r = |i: u64| rnd(one, i);
+    let ang = match way {
+        Some(w) => w + (r(1) - 0.5) * 1.5,
+        None => r(1) * dmath::TAU,
+    };
+    let (vf, vh) = (speed * (0.35 + 0.65 * r(2)), speed * (0.35 + 0.75 * r(3)));
+    let h0 = at.2.max(3.0);
+    // when it first lands, and what is left of its way after the bounce
+    let land = (vh + (vh * vh + 2.0 * FALL * (h0 - 3.0)).sqrt()) / FALL;
+    let vb = 0.35 * (FALL * land - vh);
+    let again = 2.0 * vb / FALL;
+    let (h, out) = if age < land {
+        (h0 + vh * age - FALL * age * age / 2.0, vf * age)
+    } else {
+        let b = (age - land).min(again);
+        (3.0 + vb * b - FALL * b * b / 2.0, vf * land + 0.4 * vf * b)
+    };
+    let p = polar((at.0, at.1), ang, out);
+    let spin = r(4) * dmath::TAU + (r(5) - 0.5) * 40.0 * age.min(land + again);
+    (up(p, h.max(3.0)), spin)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::pen::View;
     use super::*;
-    use crate::img::{Img, Rgb8};
-
-    /// The pixels a shock from the foot of the ball at `me` (radius 16) draws on black, `others` standing about,
-    /// `from` saying whether it goes out from that fighter ([`Fx::shock_from`]) or is a plain [`Fx::shock`].
-    fn shock_px(me: (f64, f64), others: &[(f64, f64)], from: bool) -> usize {
-        let mut img: Rgb8 = Img::new(360, 640, 3);
-        let mut pen = Pen::new(&mut img, View::frame(180.0, 320.0, 1.0));
-        let clear = [me].iter().chain(others).map(|&b| (b, 16.0)).collect();
-        let mut fx = Fx {
-            pen: &mut pen,
-            k: 1.0,
-            clear,
-        };
-        let foot = (me.0, me.1 + 0.45 * 16.0 + 6.0);
-        if from {
-            fx.shock_from(me, foot, 54.0, 0.1, [250.0, 40.0, 40.0], 0.6);
-        } else {
-            fx.shock(foot, 54.0, 0.1, [250.0, 40.0, 40.0], 0.6);
-        }
-        img.data.chunks(3).filter(|p| p.iter().any(|&v| v > 0)).count()
-    }
-
-    /// Round 3: a shock going out from a fighter's foot keeps its ring whole round that fighter (as it is drawn with
-    /// no one about), and still goes under the others it passes.
-    #[test]
-    fn a_shock_from_a_fighters_foot_keeps_its_ring_round_it() {
-        let me = (180.0, 300.0);
-        let alone = shock_px(me, &[], true);
-        assert!(alone > 100, "{alone} px");
-        // whole round its own fighter, with another far off
-        assert_eq!(shock_px(me, &[(180.0, 600.0)], true), alone);
-        // where a plain shock from below its middle broke
-        let plain = shock_px(me, &[], false);
-        assert!(plain < alone, "a plain shock: {plain} px of {alone}");
-        // and broken round another on its ring (at the ring's right end, 14.6 px out)
-        let other = shock_px(me, &[(180.0 + 14.6, 313.2)], true);
-        assert!(other < alone, "past another: {other} px of {alone}");
-    }
 
     #[test]
     fn the_easings_run_from_0_to_1() {
@@ -367,5 +935,44 @@ mod tests {
             assert_eq!(f(2.0), 1.0);
         }
         assert!(bump(0.5) > 0.99 && bump(0.0).abs() < 1e-12);
+    }
+
+    /// A page shows the camera its broad side whichever way it points, and its up is never down.
+    #[test]
+    fn a_place_always_shows_its_broad_side() {
+        const H: f64 = std::f64::consts::FRAC_1_SQRT_2;
+        for i in 0..24 {
+            let p = Place::along((0.0, 0.0, 42.0), f64::from(i) * dmath::TAU / 24.0);
+            let dot = |a: P3, b: P3| a.0 * b.0 + a.1 * b.1 + a.2 * b.2;
+            assert!(dot(p.x, p.y).abs() < 1e-9 && (dot(p.y, p.y) - 1.0).abs() < 1e-9);
+            assert!(
+                dot(p.y, (0.0, H, H)).abs() < 1e-9,
+                "its up lies across the way to the camera"
+            );
+            assert!(p.y.2 >= 0.0);
+        }
+    }
+
+    /// What is thrown falls, bounces and comes to rest on the boards, never under them.
+    #[test]
+    fn what_is_thrown_comes_to_rest() {
+        for one in 0..40 {
+            let at = |age: f64| thrown((100.0, 100.0, 42.0), None, age, 260.0, one).0;
+            assert!((0..200).all(|i| at(f64::from(i) * 0.02).2 >= 3.0));
+            assert_eq!(at(3.0), at(4.0));
+        }
+    }
+
+    /// A strike's light is up as it lands and gone in 0.4 s.
+    #[test]
+    fn a_flash_goes_in_time() {
+        let geo = Geo::new(5);
+        let mut sheet = Sheet::boards(&geo);
+        let mut fx = Fx::new(&mut sheet, &geo, Vec::new());
+        for age in [-0.01, 0.0, 0.2, 0.4] {
+            fx.flash((100.0, 100.0, 42.0), WHITE, 2.0, 100.0, age);
+        }
+        let k: Vec<f64> = fx.out.lights.iter().map(|l| l.k).collect();
+        assert_eq!(k, vec![2.0, 0.5]);
     }
 }

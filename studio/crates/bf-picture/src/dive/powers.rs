@@ -3,7 +3,7 @@
 //! power travels and lands), and each fighter its own motif and colours on it: the Trumpet's three quick blasts, the
 //! Bass Trumpet's hammer that comes back, the Mellophone's echo off the LED wall, the Flute's cobra round its corner,
 //! the Ukulele's wave that wets, and so on ([`Motif`]). A special draws its form's own picture ([`super::specials`]).
-//! A push that hits its own teammate also flashes a red streak (CO2). No words.
+//! What every push shows on top of it, whoever makes it, is in [`super::push`]. No words.
 //!
 //! The record does not keep where a power was aimed, so each strike is read back from what it did ([`Strike`]):
 //! who it hit, from where, which way they went, and the squares it cracked, wet or walled.
@@ -16,13 +16,13 @@ use bf_stagedive::stage::{Dir, Sq};
 use bf_stagedive::time::TurnTimes;
 use bf_stagedive::world::{MoveEnd, Moved};
 
-use super::fighters::{FRIENDLY, Fighters, flash};
-use super::fx::Fx;
+use super::fighters::Fighters;
+use super::fx::{Fx, Struck};
 use super::geo::Geo;
-use super::pen::Pen;
 use super::places::Places;
 use super::shapes::{draw_pop, draw_strike};
-use super::specials;
+use super::sheet::Sheet;
+use super::{push, specials};
 use crate::camera::V3;
 
 /// A colour from its hex code.
@@ -263,6 +263,14 @@ pub struct Hit {
     pub friendly: bool,
     /// Squares it went.
     pub len: usize,
+    /// The squares it stood on, from the one it left to its last one on the stage.
+    pub path: Vec<Sq>,
+    /// Whether it went off the stage (over an edge or into a hole).
+    pub out: bool,
+    /// Whether the LED wall stopped it.
+    pub wall: bool,
+    /// How long its slide takes, seconds.
+    pub slide: f64,
 }
 
 /// One strike of a power or a special, read back from what it did.
@@ -330,7 +338,8 @@ impl Strike {
     /// the strike sees it: when the mover came onto its square later than that, the lead-in is pressed into the
     /// time it had, so nothing leaves the square before the mover is on it.
     pub fn age(&self, t: f64, lead: f64) -> f64 {
-        let age = t - self.t;
+        // (the hit stop holds the picture on the strike itself)
+        let age = if (t - self.t).abs() < 1e-6 { 0.0 } else { t - self.t };
         let room = self.t - self.ready;
         if age >= 0.0 || room >= lead {
             age
@@ -464,14 +473,6 @@ pub(super) struct Pop {
     pub look: Option<Look>,
 }
 
-/// A push of a teammate: a red streak (CO2).
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Streak {
-    by: usize,
-    to: Sq,
-    t: f64,
-}
-
 /// What the drawing of a strike needs from the picture.
 pub struct Scene<'s> {
     /// The stage.
@@ -541,7 +542,6 @@ pub struct Powers {
     geo: Geo,
     plays: Vec<Play>,
     pops: Vec<Pop>,
-    streaks: Vec<Streak>,
 }
 
 /// The direction a fighter went along `path`, if it moved a square.
@@ -565,7 +565,6 @@ impl Powers {
         let beat = m.clock.beat();
         let mut plays = Vec::new();
         let mut pops = Vec::new();
-        let mut streaks = Vec::new();
         // the stickies stuck so far: on whom, whose
         let mut stuck: Vec<(usize, usize)> = Vec::new();
         for (i, turn) in m.turns.iter().enumerate() {
@@ -597,22 +596,10 @@ impl Powers {
                 if let Some((on, _)) = s.stuck {
                     stuck.push((on, who));
                 }
-                for h in s.hits.iter().filter(|h| h.friendly) {
-                    streaks.push(Streak {
-                        by: who,
-                        to: h.at,
-                        t: s.t,
-                    });
-                }
             }
             plays.push(play);
         }
-        Powers {
-            geo: *geo,
-            plays,
-            pops,
-            streaks,
-        }
+        Powers { geo: *geo, plays, pops }
     }
 
     /// One turn's play by `who` with the power of `power` (itself, or the fighter an IDENTITY CRISIS copied), its
@@ -654,6 +641,10 @@ impl Powers {
                 dir: path_dir(&mv.path),
                 friendly: m.fighters.get(mv.who).is_some_and(|f| f.side == side),
                 len: mv.path.len().saturating_sub(1) + usize::from(matches!(mv.end, MoveEnd::Out { .. })),
+                path: mv.path.clone(),
+                out: matches!(mv.end, MoveEnd::Out { .. }),
+                wall: mv.end == MoveEnd::Wall,
+                slide: slide_s(mv.path.len(), beat),
             };
             match &e.what {
                 What::Moved(mv) if mv.who == who => s.mover_path = mv.path.clone(),
@@ -726,9 +717,9 @@ impl Powers {
         &self.plays
     }
 
-    /// Draws the strikes, pops and friendly streaks at `t`, round the fighters in `fighters`; `colors` and `rings`
-    /// by fighter.
-    pub fn draw(&self, pen: &mut Pen, t: f64, fighters: &Fighters, colors: &[V3], rings: &[V3]) {
+    /// Draws the strikes and pops at `t` round the fighters in `fighters`: what lies on the boards on the stage's
+    /// `sheet`; the rest is handed back. `colors` and `rings` by fighter.
+    pub fn draw(&self, sheet: &mut Sheet, t: f64, fighters: &Fighters, colors: &[V3], rings: &[V3]) -> Struck {
         let scene = Scene {
             geo: &self.geo,
             fighters,
@@ -738,14 +729,13 @@ impl Powers {
         let clear = (0..colors.len().max(rings.len()))
             .filter_map(|f| fighters.ball(f, t))
             .collect();
-        let mut fx = Fx {
-            pen,
-            k: self.geo.k(),
-            clear,
-        };
+        let mut fx = Fx::new(sheet, &self.geo, clear);
         for p in &self.plays {
             if t < p.t_start || t > p.t_one + 4.0 * p.beat {
                 continue;
+            }
+            for s in &p.strikes {
+                push::draw(&mut fx, &scene, p, s, t);
             }
             match p.special {
                 Some(sp) => specials::draw(&mut fx, &scene, p, sp, t),
@@ -759,18 +749,23 @@ impl Powers {
         for pop in &self.pops {
             draw_pop(&mut fx, &scene, pop, t);
         }
-        for s in &self.streaks {
-            let f = flash(t, s.t, 0.25);
-            if f <= 0.0 {
-                continue;
-            }
-            let Some((from, _)) = fighters.ball(s.by, t) else {
-                continue;
-            };
-            let to = scene.at(s.to);
-            fx.line(from, to, 5.0 * f, FRIENDLY, 0.85 * f);
-            fx.dot(to, 7.0 * (2.0 - f), FRIENDLY, 0.5 * f);
+        fx.out
+    }
+}
+
+/// How long a slide along a path of `n` squares takes ([`Fighters`] plays it so).
+pub(super) fn slide_s(n: usize, beat: f64) -> f64 {
+    (n.saturating_sub(1) as f64 * beat / 4.0).clamp(beat / 4.0, beat / 2.0)
+}
+
+/// The squares after `from` up to `to` when `to` is straight away from it, else `to` alone.
+pub(super) fn reached(from: Sq, to: Sq) -> Vec<Sq> {
+    let n = (to.c - from.c).abs().max((to.r - from.r).abs());
+    match Dir::of(from, to) {
+        Some(d) if to.c - from.c == d.dc * n && to.r - from.r == d.dr * n => {
+            (1..=n).map(|k| Sq::new(from.c + d.dc * k, from.r + d.dr * k)).collect()
         }
+        _ => vec![to],
     }
 }
 
@@ -845,12 +840,7 @@ pub(super) fn links(s: &Strike) -> Vec<Sq> {
     let cheb = |a: Sq| (a.c - s.from.c).abs().max((a.r - s.from.r).abs());
     let mut at: Vec<Sq> = Vec::new();
     for h in &s.hits {
-        match Dir::of(s.from, h.at) {
-            Some(d) if h.at.c - s.from.c == d.dc * cheb(h.at) && h.at.r - s.from.r == d.dr * cheb(h.at) => {
-                at.extend((1..=cheb(h.at)).map(|k| Sq::new(s.from.c + d.dc * k, s.from.r + d.dr * k)));
-            }
-            _ => at.push(h.at),
-        }
+        at.extend(reached(s.from, h.at));
     }
     at.sort_by_key(|&q| (cheb(q), q.c, q.r));
     at.dedup();
@@ -860,8 +850,7 @@ pub(super) fn links(s: &Strike) -> Vec<Sq> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dive::tests::{cracking, every_kit, flat_page, matches};
-    use crate::img::{Img, Rgb8};
+    use crate::dive::tests::{cracking, every_kit, flat_powers, lit, matches};
     use bf_stagedive::kit::KITS;
 
     #[test]
@@ -883,27 +872,18 @@ mod tests {
         assert_eq!(look_of("TARGET DUMMY"), None);
     }
 
-    /// The power layer alone at `t` on a black frame showing the whole stage.
-    fn layer(pw: &Powers, m: &Match, t: f64) -> Rgb8 {
-        let geo = Geo::new(m.stage);
-        let fs = Fighters::new(m, &geo);
-        let mut img: Rgb8 = Img::new(360, 640, 3);
-        let n = m.fighters.len();
-        let cols: Vec<V3> = (0..n).map(|_| [200.0; 3]).collect();
-        let mut pen = Pen::new(&mut img, flat_page());
-        pw.draw(&mut pen, t, &fs, &cols, &cols);
-        img
-    }
-
-    fn lit(img: &Rgb8) -> usize {
-        img.data.chunks(3).filter(|p| p.iter().any(|&v| v > 0)).count()
+    /// What a strike shows at `t`: pixels on the boards, shapes in the air, lights.
+    fn shown(m: &Match, pw: &Powers, fs: &Fighters, t: f64) -> [usize; 3] {
+        let cols = vec![[200.0; 3]; m.fighters.len()];
+        let (img, struck) = flat_powers(m, (pw, fs), t, &cols, &cols);
+        [lit(&img), struck.air.len(), struck.lights.len()]
     }
 
     #[test]
     fn each_power_shows_as_it_strikes() {
         for (k, m) in KITS.iter().zip(every_kit()) {
             let geo = Geo::new(m.stage);
-            let pw = Powers::new(m, &geo);
+            let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
             let play = pw
                 .plays()
                 .iter()
@@ -911,17 +891,21 @@ mod tests {
                 .unwrap_or_else(|| panic!("{}: an own move", k.fighter));
             assert_eq!(play.look.map(|l| l.motif.shape()), Some(tuned(k).shape));
             for s in &play.strikes {
-                let shown: usize = [-0.2, -0.1, 0.0, 0.05, 0.15]
-                    .iter()
-                    .map(|dt| lit(&layer(&pw, m, s.t + dt)))
-                    .max()
-                    .unwrap_or(0);
-                assert!(shown > 30, "{}: its strike at {:.2} shows ({shown} px)", k.fighter, s.t);
+                let most = [-0.2, -0.1, 0.0, 0.05, 0.15]
+                    .map(|dt| shown(m, &pw, &fs, s.t + dt))
+                    .into_iter()
+                    .fold([0; 3], |a, b| std::array::from_fn(|i| a[i].max(b[i])));
+                assert!(
+                    most[0] > 30 && most[1] > 0 && most[2] > 0,
+                    "{}: its strike at {:.2} shows on the boards, in the air and as light: {most:?}",
+                    k.fighter,
+                    s.t
+                );
             }
         }
     }
 
-    /// Strike `k` of the play `p` alone, its special's gather included, drawn at `t`: the pixels it lights.
+    /// Strike `k` of the play `p` alone, its special's gather included, drawn at `t`: how much of it shows.
     fn alone(m: &Match, fs: &Fighters, p: &Play, k: usize, t: f64) -> usize {
         let mut q = p.clone();
         q.strikes = vec![p.strikes[k].clone()];
@@ -929,13 +913,8 @@ mod tests {
             geo: Geo::new(m.stage),
             plays: vec![q],
             pops: Vec::new(),
-            streaks: Vec::new(),
         };
-        let mut img: Rgb8 = Img::new(360, 640, 3);
-        let cols: Vec<V3> = (0..m.fighters.len()).map(|_| [200.0; 3]).collect();
-        let mut pen = Pen::new(&mut img, flat_page());
-        pw.draw(&mut pen, t, fs, &cols, &cols);
-        lit(&img)
+        shown(m, &pw, fs, t).iter().sum()
     }
 
     /// Over every strike of the fixtures, nothing of it shows before the mover came onto the square it strikes from:
@@ -998,6 +977,10 @@ mod tests {
             dir: Some(d),
             friendly: false,
             len: 1,
+            path: Vec::new(),
+            out: false,
+            wall: false,
+            slide: 0.0,
         };
         let s = Strike {
             from: Sq::new(0, 0),
@@ -1018,6 +1001,10 @@ mod tests {
                 dir: Some(Dir::E),
                 friendly: false,
                 len: 3,
+                path: Vec::new(),
+                out: false,
+                wall: false,
+                slide: 0.0,
             }],
             ..Strike::default()
         };
@@ -1047,6 +1034,10 @@ mod tests {
                     dir: Some(d),
                     friendly: false,
                     len: 1,
+                    path: Vec::new(),
+                    out: false,
+                    wall: false,
+                    slide: 0.0,
                 })
                 .collect(),
             ..Strike::default()
@@ -1057,29 +1048,69 @@ mod tests {
         assert_eq!(fan_main(&p, &with(&[])), Dir::E);
     }
 
-    /// CO2: a push of a teammate flashes a red streak from its pusher; a push of an enemy does not.
+    /// CO2: a push of a teammate shows red (its light, its path, its star); a push of an enemy does not.
     #[test]
-    fn friendly_fire_streaks_red() {
+    fn friendly_fire_shows_red() {
         let m = crate::dive::fighters::tests::friendly_fire();
         let geo = Geo::new(m.stage);
-        let pw = Powers::new(&m, &geo);
-        let (t1, t2) = (m.turns[0].t_one, m.turns[1].t_one);
-        assert_eq!(
-            pw.streaks,
-            vec![Streak {
-                by: 0,
-                to: Sq::new(2, 2),
-                t: t1
-            }]
-        );
-        let red = |t: f64| {
-            let img = layer(&pw, &m, t);
-            img.data
+        let (pw, fs) = (Powers::new(&m, &geo), Fighters::new(&m, &geo));
+        let ring = vec![[30.0, 90.0, 250.0]; m.fighters.len()];
+        let red = |c: V3| c[0] > 2.0 * c[2];
+        let look = |t: f64| {
+            let (img, struck) = flat_powers(&m, (&pw, &fs), t, &ring, &ring);
+            let boards = img
+                .data
                 .chunks(3)
-                .filter(|p| p[0] > 200 && p[1] < 120 && p[2] < 120)
-                .count()
+                .filter(|p| red([p[0], p[1], p[2]].map(f64::from)))
+                .count();
+            (boards, struck.lights.iter().any(|l| red(l.col)))
         };
-        assert!(red(t1 + 0.05) > 20, "the friendly push streaks red");
-        assert_eq!(red(t2 + 0.05), 0, "an enemy push does not");
+        let (t1, t2) = (m.turns[0].t_one, m.turns[1].t_one);
+        for t in [t1 - 0.1, t1 + 0.05] {
+            assert!(look(t).0 > 100, "the friendly push at {t:.2}: {:?}", look(t));
+        }
+        assert!(look(t1 + 0.05).1, "and its light is red");
+        // (the blow's own shapes are not looked at: TRUMPET's brass is no red)
+        assert_eq!(look(t2 + 0.05), (0, false), "an enemy push does not");
+    }
+
+    /// The path that lights up before a push is the squares it moves: from the mover to whoever it hits, then the
+    /// record's own path, square by square.
+    #[test]
+    fn the_lit_path_is_the_squares_the_push_moves() {
+        let mut seen = 0;
+        for m in every_kit().iter().chain(matches()) {
+            let pw = Powers::new(m, &Geo::new(m.stage));
+            for p in pw.plays().iter().filter(|p| p.special.is_none()) {
+                let turn = m.turns.iter().find(|t| t.t_one == p.t_one).expect("its turn");
+                let moved: Vec<&Moved> = (turn.events.iter())
+                    .filter_map(|e| match &e.what {
+                        What::Moved(mv) => Some(mv),
+                        _ => None,
+                    })
+                    .collect();
+                for s in &p.strikes {
+                    let lit = push::squares(p, s);
+                    for h in &s.hits {
+                        let Some(mv) = moved
+                            .iter()
+                            .find(|mv| mv.who == h.who && mv.path.first() == Some(&h.at))
+                        else {
+                            continue;
+                        };
+                        let at = |q: &Sq| lit.iter().position(|l| l.0 == *q);
+                        let order: Vec<Option<usize>> = mv.path.iter().map(at).collect();
+                        assert!(order.iter().all(Option::is_some), "{:?} lit of {:?}", lit, mv.path);
+                        if s.hits.len() == 1 {
+                            assert!(order.windows(2).all(|w| w[0] < w[1]), "in the order it goes: {order:?}");
+                        }
+                        seen += 1;
+                    }
+                    // and no square twice
+                    assert!(lit.iter().enumerate().all(|(i, l)| lit[..i].iter().all(|k| k.0 != l.0)));
+                }
+            }
+        }
+        assert!(seen > 100, "{seen} pushes seen");
     }
 }

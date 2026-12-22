@@ -1,0 +1,606 @@
+//! What a strike draws in the air ([`Air`]), in the bold look of Boxing's attacks: every shape stands at real floor
+//! points with a height, is put on the screen by the frame's camera and drawn there pixel by pixel with hard edges, a
+//! one-pixel dark outline, a body lit from above (a pale upper edge, a darker foot) and, where it is hot, a white
+//! core. The frame draws each at its own point among the balls ([`super::scene`]), so a nearer ball hides it.
+//!
+//! Strikes do not make these by hand: [`super::fx::Fx`] has a method for each.
+
+use std::sync::Arc;
+
+use bf_core::dmath;
+
+use super::fx::WHITE;
+use super::pen::{INK, mix};
+use crate::bold::pale;
+use crate::bold::px::{self, Surface, rnd};
+use crate::boxlook::{Frame, View};
+use crate::camera::V3;
+use crate::img::Img;
+use crate::ring::bayer;
+
+/// A floor point with a height over the boards, floor units.
+pub type P3 = (f64, f64, f64);
+
+/// One shape in the air.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Air {
+    /// The point it is sorted at: a ball nearer the camera than this covers it.
+    pub at: P3,
+    /// What it is.
+    pub what: What,
+}
+
+/// The kinds of shape.
+#[derive(Clone, Debug, PartialEq)]
+pub enum What {
+    /// A solid thing of one or more parts in one dark outline.
+    Body(Vec<Part>),
+    /// A stretch of a band along a line.
+    Band(Band, usize, usize),
+    /// An impact star on the screen: its radius (floor units), its colour, how far through its short life it is, its
+    /// seed.
+    Star(f64, V3, f64, u64),
+    /// Smoke or dust: its radius, colour, how far through its life it is, its seed.
+    Puff(f64, V3, f64, u64),
+}
+
+/// How a part takes the light.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finish {
+    /// A pale upper edge, the body, a darker foot.
+    Plain,
+    /// Metal: a white streak along its lit side too.
+    Metal,
+    /// Hot: its own colour with a white middle, no shade.
+    Hot,
+}
+
+/// A part's shape.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Form {
+    /// A flat polygon.
+    Poly(Vec<P3>),
+    /// A round rod along points, its radius at the first and at the last, floor units.
+    Rod(Vec<P3>, f64, f64),
+    /// A ball of a radius.
+    Dot(P3, f64),
+}
+
+/// One part of a [`What::Body`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    /// Its shape.
+    pub form: Form,
+    /// Its colour.
+    pub col: V3,
+    /// How it takes the light.
+    pub finish: Finish,
+}
+
+/// A band of light or stuff along a line of points, each with the band's half width there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Band {
+    /// The points and half widths, floor units. A line whose last point is its first is a loop.
+    pub pts: Arc<[(P3, f64)]>,
+    /// The body's colour.
+    pub col: V3,
+    /// How much of its width is white hot, 0 to 1.
+    pub core: f64,
+    /// Whether it has the dark outline (a band without one is light: it is added to the picture).
+    pub ink: bool,
+    /// How strong it is, 0 to 1.
+    pub a: f64,
+}
+
+impl Air {
+    /// Draws it on the frame through `view`.
+    pub fn draw(&self, fr: &mut Frame, view: &View) {
+        let k = view.px_per_unit(self.at.0, self.at.1, self.at.2);
+        if !k.is_finite() || k <= 0.0 {
+            return;
+        }
+        match &self.what {
+            What::Body(parts) => body(&mut fr.pil, view, parts),
+            What::Band(b, i0, i1) => band(&mut fr.pil, view, b, *i0, *i1),
+            What::Star(r, col, u, seed) => star(
+                &mut fr.pil,
+                view.to_screen(self.at.0, self.at.1, self.at.2),
+                r * k,
+                *col,
+                *u,
+                *seed,
+            ),
+            What::Puff(r, col, u, seed) => puff(
+                &mut fr.pil,
+                view.to_screen(self.at.0, self.at.1, self.at.2),
+                r * k,
+                *col,
+                *u,
+                *seed,
+            ),
+        }
+    }
+}
+
+/// The parts' numbers over a corner of the picture: 0 where there is none.
+struct Ids {
+    x0: i32,
+    y0: i32,
+    w: usize,
+    h: usize,
+    id: Vec<u8>,
+    now: u8,
+}
+
+impl Ids {
+    fn at(&self, x: i32, y: i32) -> u8 {
+        if x < 0 || y < 0 || x as usize >= self.w || y as usize >= self.h {
+            return 0;
+        }
+        self.id[y as usize * self.w + x as usize]
+    }
+}
+
+impl Surface for Ids {
+    fn size(&self) -> (usize, usize) {
+        (self.w, self.h)
+    }
+    fn mix(&mut self, x: i32, y: i32, _: V3, _: f64) {
+        if x >= 0 && y >= 0 && (x as usize) < self.w && (y as usize) < self.h {
+            self.id[y as usize * self.w + x as usize] = self.now;
+        }
+    }
+    fn add(&mut self, _: i32, _: i32, _: V3, _: f64) {}
+    fn dim(&mut self, _: i32, _: i32, _: f64) {}
+    fn grey(&mut self, _: i32, _: i32, _: f64) {}
+}
+
+/// The least a rod's or dot's radius is on the screen, pixels.
+const LEAST_R: f64 = 1.0;
+
+/// A solid thing: its parts drawn one over the other into a map of numbers, then each pixel toned by how far it is
+/// from its part's upper and lower edge, inside one dark outline.
+fn body(img: &mut Img<u8>, view: &View, parts: &[Part]) {
+    /// A part on the screen: its points, its radii, how thick it is across (pixels).
+    struct Flat {
+        pts: Vec<(f64, f64)>,
+        r: (f64, f64),
+        thick: f64,
+    }
+    let at = |p: &P3| view.to_screen(p.0, p.1, p.2);
+    let size = |p: &P3, r: f64| (r * view.px_per_unit(p.0, p.1, p.2)).max(LEAST_R);
+    let flats: Vec<Flat> = parts
+        .iter()
+        .map(|p| match &p.form {
+            Form::Poly(pts) => {
+                let pts: Vec<(f64, f64)> = pts.iter().map(at).collect();
+                let (area, round) = pts
+                    .iter()
+                    .zip(pts.iter().cycle().skip(1))
+                    .fold((0.0, 0.0), |s, (a, b)| {
+                        (s.0 + a.0 * b.1 - b.0 * a.1, s.1 + dmath::hypot(a.0 - b.0, a.1 - b.1))
+                    });
+                // the width of a long strip of this area
+                let thick = (area.abs() / round.max(1e-6)).max(1.0) * 1.3;
+                Flat {
+                    pts,
+                    r: (0.0, 0.0),
+                    thick,
+                }
+            }
+            Form::Rod(pts, r0, r1) => {
+                let r = match (pts.first(), pts.last()) {
+                    (Some(a), Some(b)) => (size(a, *r0), size(b, *r1)),
+                    _ => (LEAST_R, LEAST_R),
+                };
+                Flat {
+                    pts: pts.iter().map(at).collect(),
+                    r,
+                    thick: r.0 + r.1,
+                }
+            }
+            Form::Dot(p, r) => {
+                let r = size(p, *r);
+                Flat {
+                    pts: vec![at(p)],
+                    r: (r, r),
+                    thick: 2.0 * r,
+                }
+            }
+        })
+        .collect();
+    let mut bounds = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for f in &flats {
+        let r = f.r.0.max(f.r.1) + 3.0;
+        for p in &f.pts {
+            bounds = (
+                bounds.0.min(p.0 - r),
+                bounds.1.min(p.1 - r),
+                bounds.2.max(p.0 + r),
+                bounds.3.max(p.1 + r),
+            );
+        }
+    }
+    if ![bounds.0, bounds.1, bounds.2, bounds.3].iter().all(|v| v.is_finite()) {
+        return;
+    }
+    // (a little past the picture on every side, so an edge of the picture is no edge of the thing)
+    let (x0, y0) = (bounds.0.floor().max(-8.0), bounds.1.floor().max(-8.0));
+    let (x1, y1) = (
+        bounds.2.ceil().min(img.w as f64 + 8.0),
+        bounds.3.ceil().min(img.h as f64 + 8.0),
+    );
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
+    let mut ids = Ids {
+        x0: x0 as i32,
+        y0: y0 as i32,
+        w,
+        h,
+        id: vec![0; w * h],
+        now: 0,
+    };
+    for (i, (part, f)) in parts.iter().zip(&flats).enumerate().take(250) {
+        ids.now = i as u8 + 1;
+        let pts: Vec<(f64, f64)> = f.pts.iter().map(|p| (p.0 - x0, p.1 - y0)).collect();
+        match part.form {
+            Form::Poly(_) => px::poly(&mut ids, &pts, [0.0; 3], 1.0),
+            Form::Dot(..) => px::disc(&mut ids, pts[0], f.r.0, [0.0; 3], 1.0),
+            Form::Rod(..) => {
+                let n = (pts.len().max(2) - 1) as f64;
+                for (j, q) in pts.windows(2).enumerate() {
+                    let steps = if f.r.0 == f.r.1 { 1 } else { 6 };
+                    for s in 0..steps {
+                        let (u0, u1) = (f64::from(s) / f64::from(steps), f64::from(s + 1) / f64::from(steps));
+                        let p = |u: f64| (q[0].0 + (q[1].0 - q[0].0) * u, q[0].1 + (q[1].1 - q[0].1) * u);
+                        let r = f.r.0 + (f.r.1 - f.r.0) * (j as f64 + (u0 + u1) / 2.0) / n;
+                        px::line(&mut ids, p(u0), p(u1), 2.0 * r, [0.0; 3], 1.0);
+                    }
+                }
+            }
+        }
+    }
+    for y in 0..h as i32 {
+        for x in 0..w as i32 {
+            let id = ids.at(x, y);
+            let (ix, iy) = (ids.x0 + x, ids.y0 + y);
+            if id == 0 {
+                let edge = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                    .iter()
+                    .any(|d| ids.at(x + d.0, y + d.1) != 0);
+                if edge {
+                    img.mix(ix, iy, INK, 1.0);
+                }
+                continue;
+            }
+            let (part, f) = (&parts[id as usize - 1], &flats[id as usize - 1]);
+            let same = |dx: i32, dy: i32| ids.at(x + dx, y + dy) == id;
+            // how far down from its upper edge and up from its lower one, as far as it matters
+            let reach = (f.thick * 0.5).ceil().clamp(1.0, 12.0) as i32;
+            let far = |sign: i32| (1..=reach).find(|d| !same(0, d * sign)).unwrap_or(reach + 1);
+            let (top, foot) = (far(-1), far(1));
+            let lit = (f.thick * 0.16).round().max(1.0) as i32;
+            let dark = (f.thick * 0.26).round().max(1.0) as i32;
+            let col = part.col;
+            let shade = [col[0] * 0.50, col[1] * 0.45, col[2] * 0.56];
+            let tone = match part.finish {
+                Finish::Hot if top > lit && foot > lit && f.thick >= 3.0 => WHITE,
+                Finish::Hot => mix(col, WHITE, 0.25),
+                _ if top <= lit => pale(col),
+                Finish::Metal if f.thick >= 6.0 && top == lit + 2 => mix(col, WHITE, 0.7),
+                _ if foot <= dark && f.thick >= 3.0 => shade,
+                _ if !same(-1, 0) && f.thick >= 4.0 => mix(col, WHITE, 0.3),
+                _ if !same(1, 0) && f.thick >= 3.0 => mix(col, shade, 0.6),
+                _ => col,
+            };
+            img.mix(ix, iy, tone, 1.0);
+        }
+    }
+}
+
+/// The stretch of the band `b` from its point `i0` to its point `i1`: each pixel by how far it is from the middle
+/// line, the stretches of one band meeting without a seam.
+fn band(img: &mut Img<u8>, view: &View, b: &Band, i0: usize, i1: usize) {
+    if b.a <= 0.0 || b.pts.len() < 2 {
+        return;
+    }
+    let s: Vec<(f64, f64)> = b.pts.iter().map(|(p, _)| view.to_screen(p.0, p.1, p.2)).collect();
+    let half: Vec<f64> = b
+        .pts
+        .iter()
+        .map(|(p, w)| (w * view.px_per_unit(p.0, p.1, p.2)).max(if *w > 0.0 { 0.5 } else { 0.0 }))
+        .collect();
+    let last = s.len() - 1;
+    if s.iter().any(|p| !p.0.is_finite() || !p.1.is_finite()) {
+        return;
+    }
+    let looped = b.pts[0].0 == b.pts[last].0 && last > 2;
+    let way = |i: usize| {
+        let (a, c) = (s[i], s[i + 1]);
+        let l = dmath::hypot(c.0 - a.0, c.1 - a.1);
+        if l < 1e-6 {
+            None
+        } else {
+            Some(((c.0 - a.0) / l, (c.1 - a.1) / l))
+        }
+    };
+    // the way the line runs through each point: between its two sides
+    let through = |i: usize| {
+        let before = if i > 0 {
+            way(i - 1)
+        } else if looped {
+            way(last - 1)
+        } else {
+            None
+        };
+        let after = if i < last {
+            way(i)
+        } else if looped {
+            way(0)
+        } else {
+            None
+        };
+        let (a, c) = (
+            before.or(after).unwrap_or((1.0, 0.0)),
+            after.or(before).unwrap_or((1.0, 0.0)),
+        );
+        let (x, y) = (a.0 + c.0, a.1 + c.1);
+        let l = dmath::hypot(x, y);
+        if l < 1e-6 { c } else { (x / l, y / l) }
+    };
+    let rim = if b.ink { 1.0 } else { 0.0 };
+    for i in i0..i1.min(last) {
+        let Some(d) = way(i) else { continue };
+        let (p, q) = (s[i], s[i + 1]);
+        let len = dmath::hypot(q.0 - p.0, q.1 - p.1);
+        let (tp, tq) = (through(i), through(i + 1));
+        let (open0, open1) = (i == 0 && !looped, i + 1 == last && !looped);
+        let r = half[i].max(half[i + 1]) + rim + 1.0;
+        let (xa, xb) = (
+            (p.0.min(q.0) - r).floor().max(0.0),
+            (p.0.max(q.0) + r).ceil().min(img.w as f64),
+        );
+        let (ya, yb) = (
+            (p.1.min(q.1) - r).floor().max(0.0),
+            (p.1.max(q.1) + r).ceil().min(img.h as f64),
+        );
+        // the side of the line that looks up
+        let up = if d.0 >= 0.0 { 1.0 } else { -1.0 };
+        for y in ya as i32..yb.max(ya) as i32 {
+            for x in xa as i32..xb.max(xa) as i32 {
+                let (cx, cy) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+                let (vx, vy) = (cx - p.0, cy - p.1);
+                let (ux, uy) = (cx - q.0, cy - q.1);
+                if !open0 && vx * tp.0 + vy * tp.1 < 0.0 || !open1 && ux * tq.0 + uy * tq.1 >= 0.0 {
+                    continue;
+                }
+                let along = vx * d.0 + vy * d.1;
+                let hw = half[i] + (half[i + 1] - half[i]) * (along / len).clamp(0.0, 1.0);
+                let across = (vy * d.0 - vx * d.1) * up;
+                // round ends
+                let past = if along < 0.0 { -along } else { (along - len).max(0.0) };
+                if past > 0.0 && (!open0 && along < 0.0 || !open1 && along > len) && past > hw {
+                    continue;
+                }
+                let dist = if (open0 && along < 0.0) || (open1 && along > len) {
+                    dmath::hypot(across, past)
+                } else {
+                    across.abs()
+                };
+                if dist > hw + rim || hw <= 0.0 {
+                    continue;
+                }
+                let col = if dist > hw {
+                    INK
+                } else if dist <= hw * b.core {
+                    WHITE
+                } else if !b.ink {
+                    b.col
+                } else if across < 0.0 {
+                    if hw - dist < 1.0 {
+                        pale(b.col)
+                    } else {
+                        mix(b.col, WHITE, 0.25)
+                    }
+                } else if hw >= 2.0 {
+                    mix(b.col, INK, 0.3)
+                } else {
+                    b.col
+                };
+                if b.ink {
+                    img.mix(x, y, col, b.a);
+                } else {
+                    img.add(x, y, col, b.a);
+                }
+            }
+        }
+    }
+}
+
+/// An impact star `r` pixels in radius, `u` through its life: first a filled one, white in the middle, then a bigger one
+/// broken open, then only its thrown rays.
+fn star(img: &mut Img<u8>, c: (f64, f64), r: f64, col: V3, u: f64, seed: u64) {
+    if !(0.0..1.0).contains(&u) || r.is_nan() || r < 1.0 {
+        return;
+    }
+    const N: usize = 9;
+    let turn = rnd(seed, 1) * dmath::TAU;
+    let ang = |i: usize| turn + (i as f64 + 0.35 * (rnd(seed, 10 + i as u64) - 0.5)) * dmath::PI / N as f64;
+    let spiky = |k: f64, inner: f64| -> Vec<(f64, f64)> {
+        (0..2 * N)
+            .map(|i| {
+                let long = if i % 2 == 0 {
+                    0.72 + 0.38 * rnd(seed, 40 + i as u64)
+                } else {
+                    inner
+                };
+                (
+                    c.0 + dmath::cos(ang(i)) * r * k * long,
+                    c.1 + dmath::sin(ang(i)) * r * k * long,
+                )
+            })
+            .collect()
+    };
+    // the thin rays between and past the spikes
+    let grow = 0.95 + 0.75 * u;
+    for i in 0..N {
+        let a = ang(2 * i) + 0.35;
+        let long = 0.75 + 0.5 * rnd(seed, 70 + i as u64);
+        let (r0, r1) = (r * grow * (0.55 + 0.45 * u), r * grow * long * 1.25);
+        if r1 > r0 {
+            let at = |r: f64| (c.0 + dmath::cos(a) * r, c.1 + dmath::sin(a) * r);
+            px::line(img, at(r0), at(r1), 1.0, mix(col, WHITE, 0.6), 1.0);
+        }
+    }
+    if u < 0.72 {
+        let k = if u < 0.38 { 0.92 } else { 1.12 };
+        let edge = 1.0 + 1.6 / r;
+        px::poly(img, &spiky(k * edge, 0.47 * edge), INK, 1.0);
+        px::poly(
+            img,
+            &spiky(k, 0.44),
+            if u < 0.38 { mix(col, WHITE, 0.15) } else { col },
+            1.0,
+        );
+        px::poly(img, &spiky(k * 0.70, 0.40), mix(col, WHITE, 0.65), 1.0);
+        px::poly(img, &spiky(k * 0.52, 0.36), WHITE, 1.0);
+    }
+}
+
+/// Smoke or dust: a few round lobes that swell and drift up, each lit from above, thinning out through the ordered
+/// dither.
+fn puff(img: &mut Img<u8>, c: (f64, f64), r: f64, col: V3, u: f64, seed: u64) {
+    if !(0.0..1.0).contains(&u) || r.is_nan() || r <= 0.0 {
+        return;
+    }
+    let swell = 0.55 + 0.45 * (1.0 - (1.0 - u) * (1.0 - u));
+    let thin = 1.0 - u * u;
+    let lobes: Vec<(f64, f64, f64)> = (0..5u64)
+        .map(|i| {
+            let a = dmath::TAU * (i as f64 / 5.0 + 0.13 * rnd(seed, i));
+            let out = r * swell * (0.30 + 0.32 * rnd(seed, 20 + i));
+            (
+                c.0 + dmath::cos(a) * out,
+                c.1 + dmath::sin(a) * out * 0.7 - 0.25 * r * u,
+                (r * swell * (0.42 + 0.25 * rnd(seed, 30 + i))).max(1.0),
+            )
+        })
+        .collect();
+    let (light, dark) = (mix(col, WHITE, 0.35), mix(col, INK, 0.35));
+    let (xa, xb) = (
+        (c.0 - 1.6 * r - 2.0).max(0.0) as i32,
+        (c.0 + 1.6 * r + 2.0).clamp(0.0, img.w as f64) as i32,
+    );
+    let (ya, yb) = (
+        (c.1 - 1.8 * r - 2.0).max(0.0) as i32,
+        (c.1 + 1.6 * r + 2.0).clamp(0.0, img.h as f64) as i32,
+    );
+    for y in ya..yb {
+        for x in xa..xb {
+            let (px, py) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+            // the lobe this pixel is deepest in
+            let mut best = (0.0, 0.0);
+            for &(lx, ly, lr) in &lobes {
+                let (dx, dy) = ((px - lx) / lr, (py - ly) / lr);
+                let deep = 1.0 - dx * dx - dy * dy;
+                if deep > best.0 {
+                    best = (deep, dy);
+                }
+            }
+            if best.0 <= 0.0 {
+                continue;
+            }
+            // soft at its rim, in steps, the dither only between them
+            let cover = (best.0 * 2.6).min(1.0) * thin;
+            let cover = (cover * 4.0 + bayer(x as usize, y as usize) * 0.8).floor().min(4.0) / 4.0;
+            let tone = if best.1 < -0.25 {
+                light
+            } else if best.1 > 0.35 {
+                dark
+            } else {
+                col
+            };
+            img.mix(x, y, tone, 0.8 * cover);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::geo::Geo;
+    use super::*;
+
+    fn drawn(what: What, at: P3) -> Vec<(usize, usize, [u8; 3])> {
+        let geo = Geo::new(7);
+        let whole = geo.whole();
+        let view = geo.view((whole.0, whole.1, 1.0), (0.0, 0.0));
+        let mut fr = Frame::new([90.0, 80.0, 140.0]);
+        Air { at, what }.draw(&mut fr, &view);
+        let img = &fr.pil;
+        (0..img.h)
+            .flat_map(|y| (0..img.w).map(move |x| (x, y)))
+            .filter(|&(x, y)| img.px(x, y) != [90, 80, 140])
+            .map(|(x, y)| (x, y, [img.px(x, y)[0], img.px(x, y)[1], img.px(x, y)[2]]))
+            .collect()
+    }
+
+    const AT: P3 = (350.0, 350.0, 42.0);
+
+    /// A body has the ink round it, a pale edge over a darker foot, and stands where the camera puts its point.
+    #[test]
+    fn a_body_is_outlined_and_lit_from_above() {
+        let part = Part {
+            form: Form::Dot(AT, 30.0),
+            col: [200.0, 40.0, 40.0],
+            finish: Finish::Plain,
+        };
+        let px = drawn(What::Body(vec![part]), AT);
+        let ink = INK.map(|c| c as u8);
+        assert!(px.iter().filter(|p| p.2 == ink).count() > 20, "an outline");
+        let row = |want: V3| {
+            let of: Vec<usize> = px
+                .iter()
+                .filter(|p| p.2 == want.map(|c| c as u8))
+                .map(|p| p.1)
+                .collect();
+            assert!(!of.is_empty(), "{want:?}");
+            of.iter().sum::<usize>() as f64 / of.len() as f64
+        };
+        let col = [200.0, 40.0, 40.0];
+        assert!(row(pale(col)) < row(col) && row(col) < row([100.0, 18.0, 22.4]));
+    }
+
+    /// The stretches of a band meet: drawn in pieces it is the band drawn whole.
+    #[test]
+    fn a_band_in_pieces_has_no_seams() {
+        let pts: Vec<(P3, f64)> = [(100.0, 300.0), (220.0, 330.0), (300.0, 260.0), (460.0, 300.0)]
+            .iter()
+            .map(|&(x, y)| ((x, y, 42.0), 9.0))
+            .collect();
+        let band = Band {
+            pts: pts.into(),
+            col: [80.0, 200.0, 255.0],
+            core: 0.4,
+            ink: true,
+            a: 1.0,
+        };
+        let whole = drawn(What::Band(band.clone(), 0, 3), AT).len();
+        let pieces: usize = (0..3)
+            .map(|i| drawn(What::Band(band.clone(), i, i + 1), AT).len())
+            .sum();
+        assert!(whole > 300);
+        assert_eq!(whole, pieces, "each pixel is one stretch's");
+    }
+
+    /// A star and a puff are gone when their time is over, and a star is white in its middle at first.
+    #[test]
+    fn stars_and_puffs_live_and_go() {
+        let star = |u: f64| drawn(What::Star(60.0, [255.0, 180.0, 40.0], u, 3), AT);
+        assert!(star(0.0).iter().filter(|p| p.2 == WHITE.map(|c| c as u8)).count() > 20);
+        assert!(star(1.0).is_empty() && star(-0.1).is_empty());
+        let puff = |u: f64| drawn(What::Puff(40.0, [150.0, 140.0, 160.0], u, 3), AT).len();
+        assert!(puff(0.2) > 50 && puff(0.97) < puff(0.2) / 2 && puff(1.0) == 0);
+    }
+}
