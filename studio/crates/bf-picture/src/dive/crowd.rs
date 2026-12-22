@@ -58,6 +58,8 @@ pub(super) const HELD: f64 = Geo::FIELD_H + CATCH_AT.1;
 /// The most people whose hands hold one fighter, and from how far they reach for it, floor units.
 const HOLDERS: usize = 12;
 const REACH: (f64, f64) = (112.0, 168.0);
+/// How far the landing flattens a caught fighter.
+const FLAT: f64 = 0.15;
 /// How long before a dive lands the people under it open up for it, seconds.
 const READY: f64 = 0.55;
 /// How far the gap they open reaches, floor units.
@@ -330,7 +332,7 @@ impl Crowd {
         near
     }
 
-    /// How wild the crowd is at `t`, 0 to 1: while a special fires and from the K.O. on, and a little as a dive lands.
+    /// How wild the crowd is at `t`, 0 to 1: while a special fires, and from the K.O. on.
     fn wild(&self, t: f64) -> f64 {
         let special = self
             .specials
@@ -386,9 +388,9 @@ impl Crowd {
         let sat = ease((age - c.hold - 0.6 * c.long / CARRY) / 0.8);
         let rising = c.hole && age < CATCH;
         let lift = if rising {
-            // from behind the fence up and over it
+            // off the ground under the stage's lip, up over the fence
             let u = age / CATCH;
-            -58.0 * (1.0 - ease(u)) + 46.0 * dmath::sin(u * dmath::PI)
+            (Geo::FIELD_H + 0.5 * Geo::BALL_R - HELD) * (1.0 - ease(u)) + 52.0 * dmath::sin(u * dmath::PI)
         } else if c.hole {
             0.0
         } else {
@@ -409,7 +411,11 @@ impl Crowd {
             who: c.who,
             spot: c.spot,
             at: (x, y, HELD + lift + bob - 90.0 * gone * gone),
-            scale: (if rising { 0.7 + 0.3 * ease(age / CATCH) } else { size }) * (1.0 - 0.7 * gone),
+            scale: (if rising {
+                0.32 + 0.68 * ease(age / (0.8 * CATCH))
+            } else {
+                size
+            }) * (1.0 - 0.7 * gone),
             age,
             sat,
             roll: way * 360.0 * turns * c.carried(age) + rock,
@@ -431,10 +437,14 @@ impl Crowd {
                 let mut ball = Ball::new(h.who, h.at);
                 ball.scale = h.scale;
                 ball.roll = (h.roll / 6.0).round() * 6.0;
-                if !h.rising {
-                    ball.glow = 0.4 * (1.0 - h.age / 0.3).max(0.0);
+                if h.rising {
+                    // out of the dark under the stage
+                    ball.tint = Some([0.25 + 0.75 * ease(h.age / (0.55 * CATCH)); 3]);
+                } else {
+                    // (more would bleach it: it stays who it is, and the light is under it and round it)
+                    ball.glow = 0.12 * (1.0 - h.age / 0.3).max(0.0);
                     // it flattens as the hands give
-                    let flat = 0.22 * (1.0 - h.age / 0.22).max(0.0);
+                    let flat = FLAT * (1.0 - h.age / 0.22).max(0.0);
                     if flat > 0.0 {
                         ball.squash = Some((1.0 + 0.6 * flat, 1.0 - flat));
                     }
@@ -488,11 +498,14 @@ impl Crowd {
             .iter()
             .filter(|c| !c.hole && tp > c.t - 1.5 && tp < c.t + 0.22)
         {
-            // where it flew over the last third of a second, up to where it is
-            let pts: Vec<(f64, f64, f64)> = (0..16)
+            // where it flew over the last third of a second, up to its rim (the ball is glass: a light behind it bleaches
+            // it)
+            let at = |k: u32| fighters.flying(c.who, tp.min(c.t - 1e-6) - 0.02 * f64::from(k));
+            let Some(ball) = at(0) else { continue };
+            let pts: Vec<(f64, f64, f64)> = (0..18)
                 .rev()
-                .map(|k| tp.min(c.t - 1e-6) - 0.02 * f64::from(k))
-                .filter_map(|t| fighters.flying(c.who, t))
+                .filter_map(at)
+                .filter(|p| dmath::hypot(away((p.0, p.1), (ball.0, ball.1)), p.2 - ball.2) > 0.85 * Geo::BALL_R)
                 .collect();
             if pts.len() > 2 {
                 let own = colors.get(c.who).copied().unwrap_or([200.0; 3]);
@@ -680,43 +693,46 @@ struct Diving {
 
 /// The streak behind a diver.
 struct Streak {
-    /// Where it flew, oldest first, up to where it is.
+    /// Where it flew, oldest first, up to the ball's rim.
     pts: Vec<(f64, f64, f64)>,
     col: V3,
     /// How strong, 0 to 1.
     k: f64,
 }
 
+/// The thin lines off a diver's sides: how far across the way it flies (ball radii), how much of its streak each leaves
+/// out at the tail, how wide it glows (ball radii) and how strong.
+const LINES: [(f64, f64, f64, f64); 5] = [
+    (-0.84, 0.50, 0.10, 0.42),
+    (-0.44, 0.15, 0.13, 0.55),
+    (0.08, 0.00, 0.15, 0.60),
+    (0.50, 0.30, 0.12, 0.50),
+    (0.86, 0.10, 0.10, 0.40),
+];
+
 impl Streak {
-    /// The broad light it leaves in its own colour, a ball wide where it is and thinning back along its way.
-    fn ribbon(&self, arr: &mut Img<f32>, view: &View) {
+    /// The broad light it leaves in its own colour: a soft tail, as wide as the ball where it is, to a point where it
+    /// came from.
+    fn tail(&self, arr: &mut Img<f32>, view: &View) {
         let sp = view.to_screen_all(&self.pts);
         let n = sp.len() as f64 - 1.0;
         let last = self.pts[self.pts.len() - 1];
-        let r = 0.92 * Geo::BALL_R * view.px_per_unit(last.0, last.1, last.2);
-        let fold = |f: fn(f64, f64) -> f64, y: bool| {
-            sp.iter().map(|p| if y { p.1 } else { p.0 }).fold(
-                if f(0.0, 1.0) == 0.0 {
-                    f64::INFINITY
-                } else {
-                    f64::NEG_INFINITY
-                },
-                f,
-            )
-        };
+        let r = Geo::BALL_R * view.px_per_unit(last.0, last.1, last.2);
+        let (mut lo, mut hi) = (sp[0], sp[0]);
+        for p in &sp {
+            lo = (lo.0.min(p.0), lo.1.min(p.1));
+            hi = (hi.0.max(p.0), hi.1.max(p.1));
+        }
         let span = |a: f64, b: f64, n: usize| ((a - r).max(0.0) as usize, ((b + r).max(0.0) as usize).min(n));
-        let (xa, xb) = span(fold(f64::min, false), fold(f64::max, false), W);
-        let (ya, yb) = span(fold(f64::min, true), fold(f64::max, true), H);
+        let ((xa, xb), (ya, yb)) = (span(lo.0, hi.0, W), span(lo.1, hi.1, H));
         for y in ya..yb {
             for x in xa..xb {
                 let mut k = 0.0f64;
                 for (j, ab) in sp.windows(2).enumerate() {
                     let (d, w) = from_line((x as f64, y as f64), ab[0], ab[1]);
-                    let u = (j as f64 + w) / n;
-                    let wide = r * (0.25 + 0.75 * u);
-                    k = k.max(u * (1.15 - d / wide).clamp(0.0, 1.0).sqrt() * f64::from(u8::from(d < wide)));
+                    k = k.max((j as f64 + w) / n - d / r);
                 }
-                let k = ((k * 5.0 + bayer(x, y)).floor() / 5.0) * 0.62 * self.k;
+                let k = ((k * 6.0 + bayer(x, y)).floor() / 6.0) * 0.9 * self.k;
                 if k > 0.0 {
                     for (o, c) in arr.px_mut(x, y).iter_mut().zip(self.col) {
                         *o += (c * k) as f32;
@@ -726,18 +742,19 @@ impl Streak {
         }
     }
 
-    /// Draws it: the ribbon of its colour, and thin hot lines off its sides, as a fast thing leaves.
+    /// Draws it: the tail of its colour, and thin hot lines off its sides, as a fast thing leaves.
     fn draw(&self, arr: &mut Img<f32>, view: &View) {
         let r = Geo::BALL_R;
         let (a, b) = (self.pts[0], self.pts[self.pts.len() - 1]);
         let (sa, sb) = (view.to_screen(a.0, a.1, a.2), view.to_screen(b.0, b.1, b.2));
         let (dx, dy) = (sb.0 - sa.0, sb.1 - sa.1);
         let long = dmath::hypot(dx, dy).max(1e-6);
-        self.ribbon(arr, view);
-        for (off, wide, k) in [(-0.62, 0.30, 0.55), (0.66, 0.26, 0.45), (0.12, 0.34, 0.35)] {
+        self.tail(arr, view);
+        for (off, skip, wide, k) in LINES {
             // across the way it flies, on the screen's plane: x, and up for what goes down the screen
             let (ox, oh) = (-dy / long * off * r, -dx / long * off * r);
-            let pts: Vec<(f64, f64, f64)> = self.pts.iter().map(|p| (p.0 + ox, p.1, p.2 + oh)).collect();
+            let from = (skip * (self.pts.len() - 2) as f64) as usize;
+            let pts: Vec<(f64, f64, f64)> = self.pts[from..].iter().map(|p| (p.0 + ox, p.1, p.2 + oh)).collect();
             fx::trail(arr, view, &pts, wide * r, self.col, k * self.k);
         }
     }
@@ -833,26 +850,31 @@ impl Audience<'_> {
     }
 }
 
-/// A four-pointed sparkle at screen point `s`, its points `r` pixels long: a white-hot middle, points in `col`, `k` bright.
+/// A four-pointed sparkle at screen point `s`, its points `r` pixels long: a white-hot middle, points in `col` whatever
+/// they lie over, `k` bright.
 fn sparkle(arr: &mut Img<f32>, s: (f64, f64), r: f64, col: V3, k: f64) {
     if k <= 0.0 {
         return;
     }
     let (cx, cy) = (s.0.round() as i64, s.1.round() as i64);
     let n = r.round() as i64;
-    let mut add = |x: i64, y: i64, c: V3, k: f64| {
+    let mut lay = |x: i64, y: i64, c: V3, k: f64| {
         if x >= 0 && y >= 0 && x < W as i64 && y < H as i64 {
             for (o, v) in arr.px_mut(x as usize, y as usize).iter_mut().zip(c) {
-                *o = (*o + (v * k) as f32).min(330.0);
+                *o += (v as f32 - *o) * k.min(1.0) as f32;
             }
         }
     };
     for d in -n..=n {
         let f = 1.0 - d.abs() as f64 / (n as f64 + 1.0);
-        let c = mix(col, [255.0; 3], if d.abs() <= 1 { 0.8 } else { 0.15 });
-        add(cx + d, cy, c, k * (0.35 + 0.85 * f));
+        let c = if d == 0 {
+            [320.0; 3]
+        } else {
+            mix(col, [255.0; 3], if d.abs() == 1 { 0.55 } else { 0.08 })
+        };
+        lay(cx + d, cy, c, k * (0.45 + 0.85 * f));
         if d != 0 {
-            add(cx, cy + d, c, k * (0.35 + 0.85 * f));
+            lay(cx, cy + d, c, k * (0.45 + 0.85 * f));
         }
     }
 }
