@@ -91,14 +91,14 @@ Paths are under `studio/crates/`.
   frame a pure function of its inputs (any order, any thread; a cache may change speed, never bytes).
 - **Frames:** 360 x 640, scaled x3 (`upscale3`); 61 s at 30 or 60 fps; looping (the last frame equals the first,
   byte for byte). Every timing is in seconds, never in frames.
-- **Frame budget:** in release, on one thread, measured in the same run as Boxing's frame
-  (`fights/altosax_vs_tenorsax.toml`, every 61st frame). A Bar Fight frame costs on average at most 1.0 x Boxing's
-  average, and at its slowest at most 1.5 x Boxing's average. This holds for the sample
-  (`fights/bar/trumpet_vs_tuba.toml`) and for the same fight at cover 1.0 with 4 a side, every 61st frame.
-  `cargo test --release -p bf-content --test bar_frame_cost -- --ignored --nocapture` checks it, in every task that
-  changes the world. Measured at BASE on this machine: Boxing 147.5 ms a frame on average (`ballfight bench`, 30
-  frames). The spike recorded no frame times. The kit's table says Boxing's lens is half its frame, and Bar Fight
-  does not draw one.
+- **Frame budget** (restated 2026-12-22, ruling R81: 1.30.0 took the lens blur out of Boxing's frame, which now costs
+  about half of what it did, while Bar Fight's never had one; the budget keeps its milliseconds): in release, on one
+  thread, measured in the same run as Boxing's frame (`fights/altosax_vs_tenorsax.toml`, every 61st frame). A Bar
+  Fight frame costs on average at most 2.0 x Boxing's average, and at its slowest at most 3.0 x Boxing's average. This
+  holds for the sample (`fights/bar/trumpet_vs_tuba.toml`) and for the same fight at cover 1.0 with 4 a side, every
+  61st frame. `cargo test --release -p bf-content --test bar_frame_cost -- --ignored --nocapture` checks it, in every
+  task that changes the world. Measured on this machine after the join with 1.31.0: Boxing about 75 ms a frame, the
+  sample about 104 ms.
 - **Tests** pin the new look's behaviour (relations between regions, colour families, logged boxes, geometry,
   timing), never pixel goldens made on this machine (Windows differs). An old flat-look test is replaced where a
   task names it, never just deleted.
