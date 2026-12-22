@@ -1,4 +1,4 @@
-# SARRUSOPHONE, the 51st fighter: design (2026-12-22)
+# SARRUSOPHONE, the 53rd fighter: design (2026-12-22)
 
 Aedan asked for ten new fighters at once, each designed by its own thread's team of designers instead of with him:
 "these are not brainstorms with me, so do not wait for me ... have each thread do its own brainstorming session with
@@ -59,3 +59,16 @@ often, taking harder hits, still with tiny arms.
 
 Every number is a constant in the brain file (`bf_sim::brain::sarrus` and its specials' files); the roster holds only
 names. Balance aims for the roster's middle (55 to 65% wins over the other fighters).
+
+## What the build changed
+
+- An enemy that slips behind it gets the **tail** straight away, without waiting for the bite: circling fighters could
+  stand at its back all fight.
+- After one bar broken by a hit it **digs in**: the next solid hits hardly move it until it has bitten. Quick fighters
+  kept it from ever biting.
+- The strides steer after the enemy, and the tail goes after an enemy it would not reach.
+- Hits on it count 1.4 times (a skeleton is brittle).
+- It comes alive **once** a fight; a second METEOR SNACK never comes.
+- The **winner's scene**: it lays one more egg, and what hatches from that one is a living, green baby with the shell for
+  a hat. It roars along. The loser's skeleton falls apart, bone by bone.
+- The footprints have a lit lip and the meteor's lane glowing edges, so that both show on a black floor.

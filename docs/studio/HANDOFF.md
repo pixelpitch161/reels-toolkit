@@ -790,6 +790,44 @@ overlooked office worker who fights with paperclips. One form; everything it doe
   without a K.O., the K.O. at 32 s on average.
 - **The Classic sound lock** gained BASS RECORDER v CONTRA-ALTO CLARINET (the Bass Recorder's partner moved from the PIANO to it).
 
+### The Sarrusophone, the seventh fighter born reworked (Dec 22)
+
+Another of the ten the owner asked for without pick rounds ("do not wait for me - go all the way up until merging"):
+five designers worked three rounds, four of them came to the same idea on their own. Design:
+`2026-12-22-sarrusophone-design.md`. Hardly anyone has built the instrument since about 1930, so it is EXTINCT: a T. rex
+skeleton with the glass ball in its ribs, whose fight runs the dinosaurs' story backwards (bones, rock, dinosaur). One
+form; everything it does is its brain file. Boxing only.
+
+- **The engine** is `bf-sim/src/brain/sarrus.rs` with `sarrus/baby.rs`, `amber.rs` and `meteor.rs` (tests in
+  `sarrus/tests.rs`): STOMP STOMP CHOMP (left foot, right foot, a bite on three, and the tail bats the enemy into the
+  ropes on four; the tail is the score, two to eight bones: a bite that lands adds one, a solid hit knocks one onto the
+  floor to be picked up again; a bite that misses near a rope bites the rope and is fired back; a hard hit in the wind-up
+  knocks the skull off; an enemy that slips behind it gets the tail at once), BABY TEETH (an egg, a small skeleton with
+  the shell for a hat that hangs on the enemy by its teeth, a tug of war, POP; a bigger one each time), STUCK IN AMBER (a
+  drop of amber sets round the enemy, the arms are too short to push it, so the tail bats the block into the ropes, and
+  again as it comes back) and METEOR SNACK (under 250 HP: it catches the rock in its jaws, ploughs back under the push,
+  crunches it, and it beats in its ribs as a heart while the skin grows back; ROAR, and it is alive to the end, biting
+  twice as often). The specials go one at a time and it comes alive once a fight. Its roster kinds (`trex`, `hatchling`,
+  `amber`, `meteor`) carry only names; every number is a constant in the brain files, and the picture and the sound work
+  everything out from the moves' own events (`sx_*`, listed at the top of each file). `brain/pacing.rs`' `HELD` knows its
+  grips.
+- **The picture** is `bf-content/src/fighters/sarrusophone/`: a jointed skeleton, not sprites. `rig.rs` turns every bone (a
+  tapered rod in three flat tones) with the body and draws them far to near on the little pixel canvas of `canvas.rs`;
+  `poses.rs` the key poses, `track.rs` which pose it is in at a time and where its feet stand; `props.rs` prints, dust,
+  dropped bones, the loose skull, the comic words; `hatch.rs`, `amber.rs` and `meteor.rs` a special each. The words stand
+  under the balls, because the HP rings are drawn over everything. It brought two opt-in look hooks: `before_rings` (its
+  body passes in front of the HP rings) and `hud_alias` (its bar reads SARRUSOSAURUS once it is alive). A win: it lays one
+  more egg, and what hatches from that one is alive. A loss: the skeleton falls apart, bone by bone. Its VS-card panel is
+  a trackway of three-toed prints in layered rock (`shared/panels.rs`).
+- **The sound** is `sound.rs` on its own voice, Sr1 on the reed engine (`voice-engine-2-instruments.md`; the rattle of the
+  blades, the roar of a loud wave down a metal cone), built without a listening round and waiting for the owner's ear.
+  Its tail bones are a xylophone's, as in Saint-Saens' Fossils. Its Composer 2 sheet is in `composer2/idiom/reeds.rs`.
+- **Balance.** It is braced against a second broken bar in a row (`BRACED`), or quick fighters would never let it bite, and
+  it is frail, every hit on it counting 1.4 times (`FRAIL`). `ballfight pairs --only SARRUSOPHONE --dmg 0.45 --seeds 12`:
+  59%, none without a K.O., the K.O. at 34 s on average. About a dozen fighters beat it every time, ALTO SAX, BASS DRUM,
+  CLARINET, CONTRA-ALTO CLARINET and TROMBONE among them.
+- **The Classic sound lock** gained CLASSICPAIR.
+
 ### The French Horn, the fourth reworked fighter (Dec 9)
 
 Design and the owner's picks: `2026-12-09-horn-rework-design.md` (RA1 the flamethrower, RS1 the backdraft, RR2 the
