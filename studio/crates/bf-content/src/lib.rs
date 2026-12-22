@@ -20,6 +20,7 @@ mod error;
 pub mod fighters;
 pub mod fit;
 pub mod levels_table;
+mod moves;
 mod pair_rules;
 pub mod personality;
 mod picture;
@@ -36,6 +37,7 @@ pub use cards::{FighterCard, Section, ThemeCard, card, note_name, pair_rule_text
 pub use designs::latest_design;
 pub use error::ContentError;
 pub use fighters::look_for;
+pub use moves::{check_moves, has_moves, offered, without_moves};
 pub use pair_rules::pair_rules;
 pub use personality::{Ornament, Personality, Role, Step, personality};
 pub use picture::{ball_art, build_picture, mesh, title_preview};
