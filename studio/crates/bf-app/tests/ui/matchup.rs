@@ -217,6 +217,35 @@ fn the_whole_roster_is_offered_on_the_desk() {
     );
 }
 
+/// With nothing typed the roster panel shows the fighters under their sections' names, as the Match-up screen did;
+/// a name typed in Fighters shows the matches without them.
+#[test]
+fn the_roster_shows_its_sections() {
+    let _gpu = gpu();
+    let sections = [
+        "Woodwinds",
+        "Brass",
+        "Strings",
+        "Keys and electronics",
+        "Percussion",
+        "Misc",
+    ];
+    let vm = crate::music::kit_vm("bassclarinet_vs_bassoon", Some(RecipeRow::Fighters), false);
+    let mut harness = roster(vm);
+    for name in sections {
+        assert!(harness.query_all_by_label(name).next().is_some(), "the section {name}");
+    }
+    harness.state_mut().act(Action::SetFind("tuba".to_string()));
+    harness.run();
+    for name in sections {
+        assert!(
+            harness.query_all_by_label(name).next().is_none(),
+            "no section {name} while finding"
+        );
+    }
+    assert!(chip_named(&harness, "Tuba"));
+}
+
 #[test]
 fn the_music_rows_tempo_has_room() {
     let _gpu = gpu();

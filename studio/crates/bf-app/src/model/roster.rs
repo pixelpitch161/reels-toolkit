@@ -24,6 +24,8 @@ pub enum Section {
     Strings,
     Keys,
     Percussion,
+    /// What fits no section of the band, such as the Voice: shown last, as "Misc".
+    Misc,
 }
 
 /// One of a fighter's three abilities.
