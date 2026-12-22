@@ -459,7 +459,7 @@ impl Cards {
                 if h < least {
                     (least, self.lean[usize::from(named)], kept) = (h, lean, self.cells);
                 }
-                if h <= 0.0 || !named || self.cells[1] <= 5.0 {
+                if h <= 0.0 || !named || self.cells[1] <= 4.0 {
                     break;
                 }
                 // (a hop still reaches them: a size smaller)
