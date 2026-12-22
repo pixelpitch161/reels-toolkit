@@ -12,7 +12,8 @@
 //! `DIVE_LOOK_WIDE=1` shows the whole stage at a pixel a pixel instead, four rows to a sheet;
 //! `DIVE_LOOK_AGES="-0.4,0,0.2,0.4"` four other moments; `DIVE_LOOK_POPS=1` a sticky's pop instead of its strike;
 //! `DIVE_LOOK_KITS="FLUTE,HORN"` fights only these, more often, so all their specials fire; and `DIVE_LOOK_FORM=Wave`
-//! keeps the specials of one form. `DIVE_LOOK_WAYS=dir` writes every kit's own power going each of the eight ways, to
+//! keeps the specials of one form. With kits, `DIVE_LOOK_SEEDS=40` plays that many fights a kit (12), and
+//! `DIVE_LOOK_EACH_WAY=1` shows a special once for each way it goes. `DIVE_LOOK_WAYS=dir` writes every kit's own power going each of the eight ways, to
 //! see what covers whom. `DIVE_LOOK` keeps the rows whose names hold one of its words.
 //! `timings` prints how long a frame takes on one thread beside Boxing's.
 //! `strip` writes the camera's way through three turns or the end in small stills (`DIVE_LOOK_STRIP`).
@@ -234,10 +235,25 @@ fn kit_fights(only: &[&str]) -> Vec<Fight> {
     if !kits.is_empty() {
         jobs.clear();
         for k in KITS.iter().filter(|k| kits.contains(&k.fighter)) {
-            for seed in 100..112 {
+            let more = std::env::var("DIVE_LOOK_SEEDS").ok().and_then(|n| n.parse().ok());
+            for seed in 100..100 + more.unwrap_or(12) {
                 jobs.push((k.fighter.to_string(), against_tubas(k.fighter), Some(seed)));
             }
         }
+    }
+    // (of those only the ones where the form asked for fires: a fight's picture takes far longer than the fight)
+    let form = std::env::var("DIVE_LOOK_FORM").unwrap_or_default();
+    if !kits.is_empty() && !form.is_empty() {
+        jobs.retain(|(name, names, seed)| {
+            let (_, m) = squads(names, seed.unwrap_or(0));
+            let kit = KITS.iter().find(|k| k.fighter == name).expect("a kit");
+            (m.turns.iter()).any(|t| match &t.play {
+                TurnPlay::Special { name, form: f, .. } => {
+                    form == format!("{f:?}") && kit.specials.iter().any(|s| s.name == *name)
+                }
+                _ => false,
+            })
+        });
     }
     let made: Vec<std::sync::OnceLock<Fight>> = jobs.iter().map(|_| Default::default()).collect();
     on_all_cores(jobs.len(), |i| {
@@ -306,6 +322,17 @@ fn strikes(fights: &[Fight], specials: bool) -> Vec<Row> {
             let Some(s) = p.strikes.iter().find(|s| !s.hits.is_empty()).or(p.strikes.first()) else {
                 continue;
             };
+            let way = s.hits.first().and_then(|h| h.dir);
+            let name = match way.filter(|_| std::env::var_os("DIVE_LOOK_EACH_WAY").is_some()) {
+                Some(d) if d.dr > 0 => format!("{name}, NEAR"),
+                Some(d) if d.dr < 0 => format!("{name}, FAR"),
+                Some(d) if d.dc < 0 => format!("{name}, LEFT"),
+                Some(_) => format!("{name}, RIGHT"),
+                None => name,
+            };
+            if rows.iter().any(|r| r.name == name) {
+                continue;
+            }
             let pop = fight.m.turns.iter().flat_map(|t| &t.pops).next().map(|e| e.t_strike);
             let pop = std::env::var_os("DIVE_LOOK_POPS").and(pop);
             rows.push(Row {

@@ -854,7 +854,7 @@ fn run(scene: &Scene, s: Sq, d: Dir, n: f64) -> f64 {
 
 /// The front of a ball its own instrument is seen on, as far as a thing at `at` standing `h` tall before it would hide it:
 /// how tall it may stand there.
-fn room(fx: &Fx, at: (f64, f64), h: f64) -> f64 {
+pub(super) fn room(fx: &Fx, at: (f64, f64), h: f64) -> f64 {
     fx.clear.iter().fold(h, |h, &((x, y), r)| {
         let (dx, dy) = ((at.0 - x).abs(), at.1 - y);
         if dx < r + 14.0 && dy > 2.0 {
@@ -971,7 +971,7 @@ impl Line {
 /// A clump of fire on the boards at `at`, `w` wide and `h` high, its tongues blown `lean` over (of their height): red
 /// tips, an orange body and a white-yellow heart, licking with `t`.
 #[allow(clippy::too_many_arguments)]
-fn fire(fx: &mut Fx, at: P3, w: f64, h: f64, lean: f64, (red, gold): (V3, V3), t: f64, seed: u64) {
+pub(super) fn fire(fx: &mut Fx, at: P3, w: f64, h: f64, lean: f64, (red, gold): (V3, V3), t: f64, seed: u64) {
     if h < 9.0 {
         return;
     }
