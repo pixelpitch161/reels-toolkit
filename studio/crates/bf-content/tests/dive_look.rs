@@ -267,3 +267,51 @@ fn the_moments_are_in_the_video() {
         }
     }
 }
+
+/// A strip a dive: from the push to its seat in the crowd, twelve frames in two rows, at a third of the video's size
+/// (`<fight>_dive<number>_<way><square>.png`), and one of the first fighter that teeters (`<fight>_teeter<turn>.png`).
+/// `DIVE_LOOK=name,name` keeps the strips whose names hold one of the names.
+#[test]
+#[ignore = "writes strips to look at: DIVE_LOOK_OUT=dir"]
+fn dives() {
+    const AT: [f64; 12] = [-0.44, -0.34, -0.24, -0.14, -0.04, 0.06, 0.16, 0.32, 0.5, 0.95, 1.5, 3.6];
+    let dir = PathBuf::from(std::env::var_os("DIVE_LOOK_OUT").expect("DIVE_LOOK_OUT: the folder for the strips"));
+    std::fs::create_dir_all(&dir).expect("the folder");
+    let only = std::env::var("DIVE_LOOK").unwrap_or_default();
+    let only: Vec<&str> = only.split(',').filter(|s| !s.is_empty()).collect();
+    for fight in fights() {
+        let last = fight.m.stage as i8 - 1;
+        let mut strips: Vec<(String, Vec<f64>)> = Vec::new();
+        for (i, o) in fight.m.turns.iter().flat_map(|t| &t.outs).enumerate() {
+            let way = match o.over {
+                _ if o.hole => "hole",
+                s if s.r == last => "front",
+                s if s.c == 0 || s.c == last => "side",
+                _ => "other",
+            };
+            let name = format!("{}_dive{i}_{way}{}{}", fight.name, o.over.c, o.over.r);
+            strips.push((name, AT.iter().map(|at| o.t + at).collect()));
+        }
+        let edge = fight
+            .m
+            .turns
+            .iter()
+            .find(|t| !t.teetering.is_empty() && t.outs.is_empty());
+        if let Some(t) = edge {
+            let at = (0..12).map(|k| t.t_one - 0.1 + 0.15 * f64::from(k)).collect();
+            strips.push((format!("{}_teeter{}", fight.name, t.n), at));
+        }
+        for (name, at) in strips {
+            if !only.is_empty() && !only.iter().any(|k| name.contains(k)) {
+                continue;
+            }
+            let drawn: Vec<std::sync::OnceLock<Rgb8>> = at.iter().map(|_| Default::default()).collect();
+            on_all_cores(at.len(), |k| {
+                let f = (at[k] * 30.0).round().max(0.0) as usize;
+                drawn[k].set(fight.pic.frame(f)).expect("drawn once");
+            });
+            let all: Vec<Rgb8> = drawn.into_iter().filter_map(|d| d.into_inner()).collect();
+            write(&dir.join(format!("{name}.png")), &sheet(&all, 6));
+        }
+    }
+}

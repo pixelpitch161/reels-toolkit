@@ -1,8 +1,8 @@
 //! The festival round the stage at dusk ([`Festival`]), drawn through the look kit: the sky with the sun going down
 //! behind the LED wall, the far trees, tents and pennants, the trampled field with its lit stalls, festoons and
 //! strollers, the stage's body with its light strips and footlights, the truss with its lamps and beams, the speakers,
-//! the crowd, and the haze and motes in the air. The stage's top is the [`Sheet`]'s, the LED wall's face the [`Led`]'s,
-//! the light the [`ShowNow`]'s.
+//! and the haze and motes in the air. The crowd before the stage is the [`Crowd`](super::crowd::Crowd)'s, the stage's top
+//! the [`Sheet`]'s, the LED wall's face the [`Led`]'s, the light the [`ShowNow`]'s.
 
 use bf_core::dmath;
 use bf_stagedive::time::VIDEO;
@@ -15,9 +15,7 @@ use super::sheet::{EDGE, RIM, Sheet};
 use super::show::{LENS, ShowNow};
 use crate::bold::px::rnd;
 use crate::boxlook::fx::Frame;
-use crate::boxlook::{
-    Floor, Img, Item, Person, Solid, Surface, SurfaceOut, SurfacePx, View, crowd_rows, fill_poly, side_tone,
-};
+use crate::boxlook::{Img, Item, Person, Solid, Surface, SurfaceOut, SurfacePx, View, fill_poly};
 use crate::camera::V3;
 use crate::config::{H, W};
 use crate::look::Pic;
@@ -36,12 +34,6 @@ pub const STAGE: u32 = 0;
 /// The field.
 pub const FIELD: u32 = 1;
 
-/// How far past the stage's front edge the crowd's first row stands.
-pub const FIRST_ROW: f64 = 62.0;
-/// How deep the crowd's rows are.
-pub const ROW: f64 = 40.0;
-/// The crowd's rows.
-const ROWS: usize = 17;
 /// The motes in the light.
 const MOTES: u64 = 90;
 
@@ -259,37 +251,9 @@ const METAL: V3 = [58.0, 54.0, 72.0];
 const BOX: V3 = [34.0, 31.0, 44.0];
 
 impl Festival {
-    /// The festival round the stage `geo`, the crowd's halves in the colours of the `sides` they stand on.
-    pub fn new(geo: &Geo, floor: &Floor, sides: [[u8; 3]; 2]) -> Festival {
+    /// The festival round the stage `geo`.
+    pub fn new(geo: &Geo) -> Festival {
         let u = geo.side() / 700.0;
-        let front = geo.front() + FIRST_ROW;
-        let reach = 420.0 * u;
-        let mut people = crowd_rows(
-            39,
-            -reach,
-            geo.side() + reach,
-            front,
-            ROW,
-            Geo::FIELD_H,
-            0.0,
-            ROWS,
-            floor,
-            &|x| side_tone(sides, floor, x),
-        );
-        // the crowd's back rows drown in the dusk, and each half stands in its side's light
-        for p in &mut people {
-            let x = p.at.0 / geo.side();
-            let (side, k) = if x < 0.5 {
-                (sides[0], 0.5 - x)
-            } else {
-                (sides[1], x - 0.5)
-            };
-            let light = side.map(|c| 0.55 + 0.85 * f64::from(c) / f64::from(side[0].max(side[1]).max(side[2]).max(1)));
-            p.tone = std::array::from_fn(|c| p.tone[c] * (1.0 + (light[c] - 1.0) * smooth(0.0, 0.2, k)));
-            let k = 1.1 - 0.5 * smooth(front, front + ROW * ROWS as f64, p.at.1);
-            p.tone = p.tone.map(|c| c * k);
-        }
-        people.extend(Festival::strollers(geo));
         let sky_y = -600.0 * u;
         let mut place = Festival {
             geo: *geo,
@@ -298,7 +262,7 @@ impl Festival {
             far: Far::new(geo, sky_y),
             ground: Festival::ground(geo),
             solids: Vec::new(),
-            people,
+            people: Festival::strollers(geo),
         };
         place.solids = place.build();
         place
@@ -531,7 +495,7 @@ impl Festival {
         &self.solids
     }
 
-    /// The crowd.
+    /// The people on the ground beside the stage.
     pub fn people(&self) -> &[Person] {
         &self.people
     }
@@ -1389,11 +1353,7 @@ mod tests {
         for n in 5..=8 {
             let geo = Geo::new(n);
             let (w, (x, y, _)) = (geo.side(), geo.whole());
-            let place = Festival::new(
-                &geo,
-                geo.view((x, y, 1.0), (0.0, 0.0)).floor(),
-                [[255, 200, 40], [150, 60, 255]],
-            );
+            let place = Festival::new(&geo);
             for (at, shake) in [
                 ((x, y, 1.0), (0.0, 0.0)),
                 ((x, y, 1.0), (3.0, -4.0)),
