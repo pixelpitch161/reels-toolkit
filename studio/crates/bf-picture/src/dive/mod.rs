@@ -27,6 +27,7 @@ pub mod geo;
 pub mod hud;
 pub mod led;
 pub mod pen;
+pub mod people;
 pub mod places;
 pub mod powers;
 pub mod scene;
@@ -56,6 +57,7 @@ use self::floor::FloorMarks;
 use self::geo::Geo;
 use self::hud::{Paint, TopBar};
 use self::led::Led;
+use self::people::People;
 use self::places::Places;
 use self::powers::Powers;
 use self::scene::Scene;
@@ -97,6 +99,7 @@ pub struct DivePicture {
     floor: FloorMarks,
     powers: Powers,
     crowd: Crowd,
+    people: People,
     banners: Banners,
     top_bar: TopBar,
     cards: Cards,
@@ -165,6 +168,7 @@ impl DivePicture {
             floor: FloorMarks::new(&m, &geo),
             powers: Powers::new(&m, &geo),
             crowd: Crowd::new(&m, &geo),
+            people: People::new(&geo, sides),
             banners: Banners::new(&m, &geo, &cam, &fighters),
             places,
             cards,
@@ -261,12 +265,16 @@ impl DivePicture {
             .chain(self.crowd.balls(now.tp))
             .map(|(_, ball)| ball)
             .collect();
+        let sign = self.art.request.as_ref().map(|r| (r, self.backs_right(r)));
         let scene = Scene {
             place: &self.place,
             sheet: &sheet,
             led,
             now,
-            hands: self.crowd.hands(now.tp),
+            crowd: Some(
+                self.crowd
+                    .audience(now, &self.people, &self.fighters, &self.colors, &self.rings, sign),
+            ),
         };
         let surfaces = self.place.surfaces();
         let shot = Shot {
@@ -275,8 +283,8 @@ impl DivePicture {
             rig: now.show.rig.clone(),
             surfaces: &surfaces,
             solids: &solids,
-            people: self.place.people(),
-            crowd: self.crowd.mood(now.tp),
+            people: &[],
+            crowd: Default::default(),
             balls: &balls,
             shatters: &[],
             sparks: &[],
@@ -289,13 +297,10 @@ impl DivePicture {
         self.kit.draw(&shot, &scene).img
     }
 
-    /// What stands on the finished picture `img`: the requester's sign, the wall's words, the side banner, the top bar
+    /// What stands on the finished picture `img`: the wall's words, the side banner, the top bar
     /// and the cards.
     fn screen(&self, img: &mut Rgb8, log: &mut DrawLog, now: &Now) {
         let (t, view, rings) = (now.t, &now.view, &self.rings);
-        if let Some(request) = &self.art.request {
-            self.crowd.draw_sign(img, view, request, self.backs_right(request), 0.0);
-        }
         self.banners.draw_led_words(img, log, view, t);
         self.cards.draw_ko_words(img, log, view, t);
         self.banners.draw_banner(img, log, t, rings);
@@ -521,7 +526,7 @@ pub(super) mod tests {
     }
 
     /// The picture of `m` with `art`, each fighter's instrument a plain box.
-    fn picture(m: &Match, art: DiveArt) -> DivePicture {
+    pub(crate) fn picture(m: &Match, art: DiveArt) -> DivePicture {
         let balls = art.colors.iter().map(|&c| plain_ball(c)).collect();
         DivePicture::new(Arc::new(m.clone()), art, balls).expect("the picture")
     }
@@ -619,7 +624,7 @@ pub(super) mod tests {
         fs
     }
 
-    fn art(m: &Match, fps: u32) -> DiveArt {
+    pub(crate) fn art(m: &Match, fps: u32) -> DiveArt {
         let n = m.fighters.len();
         DiveArt {
             names: m.fighters.iter().map(|f| f.name.clone()).collect(),
@@ -783,7 +788,7 @@ pub(super) mod tests {
             sheet: &sheet,
             led: &led,
             now: &now,
-            hands: Vec::new(),
+            crowd: None,
         };
         let surfaces = pic.place.surfaces();
         let shot = Shot {

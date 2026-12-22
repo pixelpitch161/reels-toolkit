@@ -1,16 +1,18 @@
-//! The crowd's part (design 6.1, 6.2; the kit's `hands7`, `surf7`, `fallen12`, `crowd11`, `crowdJump11`): the hands
-//! catching each dive (VD2) and carrying the fallen fighter to its own side's speaker stack (VC3; in a Free For All
-//! the nearer stack), where it watches the rest of the match (or, in a one on one, until the round card puts it
-//! back on the stage); the crowd jumping and holding up phones when a special fires (XV3, the picture only: there are
-//! no crowd sounds); and the requester's sign held up in the front rows.
+//! The crowd's part (design 6.1, 6.2): the hands catching each dive (VD2) and carrying the fallen fighter to its own
+//! side's front corner (VC3; in a Free For All the nearer one), where it watches the rest of the match (or, in a one on
+//! one, until the round card puts it back on the stage); arms and phones up while a special fires and at the K.O. (XV3, the
+//! picture only: there are no crowd sounds); and the requester's sign held up over a front-row head.
 //!
-//! The fallen sit at the inner foot of their stack's side of the frame, in the front crowd below the floor's front
-//! edge (Ruling 42): a column of seats from the top down, a second column inward when it is full, so they never sit
-//! over the floor or on each other. Over the last bar they leave, sinking into the crowd, so the world behind the
-//! returning line-up card is frame 0's again (Ruling 43).
+//! A dive: before it lands the people under it open a gap and throw their arms up to it; it sinks into their hands,
+//! bounces once, and a ring of sparkles and a ripple of hops run outward through the crowd. Then it goes from hand to
+//! hand, rolling slowly: whoever is nearest holds it ([`Audience::acts`]), so the hands follow it by themselves.
 //!
-//! A fighter that fell into a hole drops under the stage and comes out at the front, where the crowd picks it up the
-//! same way. Every time here is the picture's time.
+//! The fallen sit in the front crowd at the sides of the frame (Ruling 42): a column of seats from the top down, a second
+//! column inward when it is full, so they never sit over the floor or on each other. Over the last bar they leave,
+//! sinking into the crowd, so the world behind the returning line-up card is frame 0's again (Ruling 43).
+//!
+//! A fighter that fell into a hole comes out under the stage's front, over the fence, and the crowd picks it up the same
+//! way. Every time here is the picture's time; only the sway and the hops go by the music's.
 
 use bf_core::dmath;
 use bf_stagedive::lineup::Kind;
@@ -18,47 +20,92 @@ use bf_stagedive::record::{Match, TurnPlay};
 
 use super::camera::{CATCH_AT, catch_spot};
 use super::cards::RequestArt;
-use super::festival::{FIRST_ROW, LIGHT};
-use super::fighters::seg;
-use super::geo::Geo;
+use super::festival::{LIGHT, OWN};
+use super::fighters::{Fighters, seg};
+use super::geo::{Geo, on_screen};
+use super::pen::mix;
+use super::people::{Act, Arm, FIRST_ROW, HEAD, People, from_line};
 use super::places::Places;
-use crate::boxlook::{Ball, CrowdNow, Frame, View, fill_poly, fx};
-use crate::config::W;
-use crate::img::Rgb8;
+use super::scene::Now;
+use crate::boxlook::{Ball, Frame, Img, Item, View, fx};
+use crate::camera::V3;
+use crate::config::{H, W};
+use crate::ring::bayer;
 
-/// How long the hands hold a fighter where they caught it before they carry it off, in seconds (the kit's CATCH).
-pub const CATCH: f64 = 0.5;
+/// How long the hands hold a fighter where they caught it before they carry it off, in seconds.
+pub const CATCH: f64 = 0.55;
 /// How fast the crowd carries a fighter, floor units a second.
-const CARRY: f64 = 470.0;
+const CARRY: f64 = 430.0;
+/// How far a carried fighter rolls once round, floor units, about.
+const ROLL: f64 = 330.0;
+/// How near two fighters in the hands may pass each other, against touching.
+const PASS: f64 = 0.95;
 /// How far in from the frame's side the first column of seats stands on the screen of the whole-stage view.
-const SEAT_PX: f64 = 44.0;
+const SEAT_PX: f64 = 1.5;
 /// How far past the stage's front edge the first seat of a column is, and how far apart the seats are, floor units.
-const SEATS_FROM: f64 = 100.0;
-const SEAT_STEP: f64 = 82.0;
+const SEATS_FROM: f64 = 118.0;
+const SEAT_STEP: f64 = 84.0;
+/// The lowest row a seated fighter reaches in the whole-stage view.
+const SEATS_FOOT: f64 = 628.0;
 /// How big a seated fallen fighter is against a fighter on the stage.
 const SEATED: f64 = 0.88;
-/// Seats in a column under a stack before the next column starts, inward.
+/// The most seats in a column before the next column starts, inward.
 const COLUMN: usize = 4;
 /// How long the fallen take to leave over the last bar, in beats.
 const LEAVE_BEATS: f64 = 1.0;
-/// How high over the field the crowd holds a fighter up.
-const HELD: f64 = Geo::FIELD_H + CATCH_AT.1 + 16.0;
+/// How high over the boards the crowd holds a fighter's middle: where the dive lands.
+pub(super) const HELD: f64 = Geo::FIELD_H + CATCH_AT.1;
+/// The most people whose hands hold one fighter, and from how far they reach for it, floor units.
+const HOLDERS: usize = 12;
+const REACH: (f64, f64) = (112.0, 168.0);
+/// How long before a dive lands the people under it open up for it, seconds.
+const READY: f64 = 0.55;
+/// How far the gap they open reaches, floor units.
+const GAP: f64 = 100.0;
 
 /// One fighter caught by the crowd.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Catch {
     /// The fighter.
     pub who: usize,
-    /// When it lands in the crowd.
+    /// When it lands in the crowd ([`Fighters::lands`]).
     pub t: f64,
     /// Where the hands catch it.
     pub spot: (f64, f64),
-    /// Where it watches from, under its stack.
+    /// Where it watches from, at its side of the frame.
     pub seat: (f64, f64),
-    /// Whether that is the right-hand stack.
+    /// Whether that is the right-hand side.
     pub right: bool,
     /// When it leaves the crowd (the round card's end that puts it back), or never.
     pub end: f64,
+    /// Whether it fell through a hole: it comes out under the stage's front.
+    hole: bool,
+    /// How long the hands hold it before they carry it off.
+    hold: f64,
+    /// Its way over the crowd, a point every so often, and how long that is.
+    way: Vec<(f64, f64)>,
+    long: f64,
+}
+
+/// A fighter in the crowd's hands at one time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Held {
+    /// The fighter.
+    pub who: usize,
+    /// Its ball's middle.
+    pub at: (f64, f64, f64),
+    /// Where it was caught.
+    spot: (f64, f64),
+    /// Its size against a whole ball.
+    pub scale: f64,
+    /// How long since it landed.
+    pub age: f64,
+    /// How far it has settled in its seat, 0 to 1: it dims.
+    pub sat: f64,
+    /// Turned this far, degrees.
+    roll: f64,
+    /// Whether it is still coming out from under the stage.
+    rising: bool,
 }
 
 /// The crowd's part over the whole match, worked out once.
@@ -71,6 +118,8 @@ pub struct Crowd {
     specials: Vec<f64>,
     /// Every dive that lands in the crowd (not a hole).
     dives: Vec<f64>,
+    /// The K.O.
+    ko: Option<f64>,
     /// When the last bar starts, and a beat.
     last: f64,
     beat: f64,
@@ -82,21 +131,87 @@ fn ease(u: f64) -> f64 {
     u * u * (3.0 - 2.0 * u)
 }
 
+/// How far `x` is from `a` down to `b` (above it), 1 to 0, eased.
+fn fade(a: f64, b: f64, x: f64) -> f64 {
+    1.0 - ease((x - a) / (b - a))
+}
+
+fn away(a: (f64, f64), b: (f64, f64)) -> f64 {
+    dmath::hypot(a.0 - b.0, a.1 - b.1)
+}
+
+/// How high the hands hold a caught fighter over [`HELD`], `age` after it landed: they give, throw it up once and settle.
+fn bounce(age: f64) -> f64 {
+    let hump = |a: f64, b: f64| dmath::sin(((age - a) / (b - a)).clamp(0.0, 1.0) * dmath::PI);
+    if age < 0.20 {
+        -20.0 * hump(0.0, 0.20)
+    } else if age < 0.46 {
+        30.0 * hump(0.20, 0.46)
+    } else {
+        -6.0 * hump(0.46, 0.60)
+    }
+}
+
+/// The way through `pts` with its corners cut round.
+fn rounded(pts: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut way = pts.to_vec();
+    way.dedup_by(|a, b| away(*a, *b) < 1.0);
+    for _ in 0..3 {
+        if way.len() < 3 {
+            break;
+        }
+        let mut cut = vec![way[0]];
+        for (k, p) in way.windows(2).enumerate() {
+            let at = |u: f64| (p[0].0 + (p[1].0 - p[0].0) * u, p[0].1 + (p[1].1 - p[0].1) * u);
+            if k > 0 {
+                cut.push(at(0.25));
+            }
+            if k + 2 < way.len() {
+                cut.push(at(0.75));
+            }
+        }
+        cut.push(way[way.len() - 1]);
+        way = cut;
+    }
+    way
+}
+
+/// The length of the way through `pts`.
+pub(super) fn length(pts: &[(f64, f64)]) -> f64 {
+    pts.windows(2).map(|p| away(p[0], p[1])).sum()
+}
+
+/// The point `u` (0 to 1) of its length along the way through `pts`.
+pub(super) fn along(pts: &[(f64, f64)], u: f64) -> (f64, f64) {
+    let mut d = u.clamp(0.0, 1.0) * length(pts);
+    for p in pts.windows(2) {
+        let l = away(p[0], p[1]);
+        if d <= l && l > 0.0 {
+            let w = d / l;
+            return (p[0].0 + (p[1].0 - p[0].0) * w, p[0].1 + (p[1].1 - p[0].1) * w);
+        }
+        d -= l;
+    }
+    pts.last().copied().unwrap_or((0.0, 0.0))
+}
+
 impl Crowd {
     /// The crowd's part in the recorded match `m` on the stage `geo`.
     pub fn new(m: &Match, geo: &Geo) -> Crowd {
         let mut catches: Vec<Catch> = Vec::new();
         let mut dives = Vec::new();
         let places = Places::new(m);
+        let fighters = Fighters::new(m, geo);
         for (i, turn) in m.turns.iter().enumerate() {
             for o in &turn.outs {
+                let t = fighters.lands(o.who, o.t);
                 let spot = if o.hole {
                     // under the stage and out at the front, below the hole's column (clear of the seats)
                     let x = geo.tc(f64::from(o.over.c), 0.0).0;
                     let inner = catch_inner(geo).min(geo.side() / 2.0);
                     (x.clamp(inner, geo.side() - inner), geo.front() + CATCH_AT.0)
                 } else {
-                    dives.push(o.t);
+                    dives.push(t);
                     catch_spot(m, geo, &places, turn, o)
                 };
                 let end = m.turns[i + 1..]
@@ -111,23 +226,44 @@ impl Crowd {
                 };
                 catches.push(Catch {
                     who: o.who,
-                    t: o.t,
+                    t,
                     spot,
                     seat: (0.0, 0.0),
                     right,
                     end,
+                    hole: o.hole,
+                    hold: CATCH,
+                    way: Vec::new(),
+                    long: 0.0,
                 });
             }
         }
-        catches.sort_by(|a, b| a.t.total_cmp(&b.t).then(a.who.cmp(&b.who)));
-        // each stack seats its fallen in the order they landed, afresh each round
+        // of two landing at once, the one nearer its corner goes first
+        let far = |c: &Catch| (c.spot.0 - if c.right { geo.side() } else { 0.0 }).abs();
+        catches.sort_by(|a, b| {
+            a.t.total_cmp(&b.t)
+                .then(far(a).total_cmp(&far(b)))
+                .then(a.who.cmp(&b.who))
+        });
+        // each side seats its fallen in the order they landed, afresh each round
         for i in 0..catches.len() {
             let c = &catches[i];
-            let k = catches[..i]
-                .iter()
-                .filter(|o| o.right == c.right && o.end > c.t)
-                .count();
-            catches[i].seat = seat(geo, k, c.right);
+            let mates = || catches[..i].iter().filter(|o| o.right == c.right && o.end > c.t);
+            let k = mates().count();
+            let seat = seat(geo, k, c.right);
+            // to its seat: down (or up) the crowd clear of the seats' column, then out along its seat's row; never over the
+            // floor (the hands catch below its front edge)
+            let inner = catch_inner(geo).min(geo.side() / 2.0);
+            let s = c.spot;
+            let lane = if c.right {
+                s.0.min(geo.side() - inner)
+            } else {
+                s.0.max(inner)
+            };
+            let way = rounded(&[s, (lane, s.1), (lane, seat.1), seat]);
+            let c = &mut catches[i];
+            (c.seat, c.long) = (seat, length(&way));
+            c.way = way;
         }
         let specials = m
             .turns
@@ -135,38 +271,85 @@ impl Crowd {
             .filter(|t| matches!(t.play, TurnPlay::Special { .. }))
             .map(|t| t.t_one)
             .collect();
-        Crowd {
+        let mut crowd = Crowd {
             geo: *geo,
             catches,
             specials,
             dives,
+            ko: m.t_ko,
             last: (f64::from(m.clock.bars) - 1.0) * m.clock.bar,
             beat: m.clock.bar / 4.0,
+        };
+        crowd.take_turns();
+        crowd
+    }
+
+    /// Fighters caught close together go one after the other: each is held where it was caught for as long as it takes
+    /// for no two to meet on their ways.
+    fn take_turns(&mut self) {
+        const STEP: f64 = 0.15;
+        for j in 1..self.catches.len() {
+            if self.catches[j].t - self.catches[j - 1].t > 3.0 || self.meets(j) >= PASS {
+                continue;
+            }
+            // the shortest waits, of this one and of the one before it, that let them by
+            let was = (self.catches[j - 1].hold, self.catches[j].hold);
+            let mut best = (self.meets(j), was);
+            'waits: for sum in 1..=16 {
+                for mine in 0..=sum {
+                    let holds = (was.0 + STEP * f64::from(sum - mine), was.1 + STEP * f64::from(mine));
+                    (self.catches[j - 1].hold, self.catches[j].hold) = holds;
+                    let near = self.meets(j);
+                    if near > best.0 + 1e-9 {
+                        best = (near, holds);
+                    }
+                    if near >= PASS {
+                        break 'waits;
+                    }
+                }
+            }
+            (self.catches[j - 1].hold, self.catches[j].hold) = best.1;
         }
     }
 
-    /// What the crowd does at `t`: arms up and everyone hopping as a dive lands in it, and phones and arms up, wildly,
-    /// while a special fires.
-    pub fn mood(&self, t: f64) -> CrowdNow {
-        let dive = self
-            .dives
-            .iter()
-            .map(|&d| 1.0 - (t - d - 0.3).abs() / 0.9)
-            .fold(0.0f64, f64::max);
-        let wild = self
+    /// How near catch `j` and the one before it come to any fighter caught before them on their ways, against touching
+    /// (1 or more: they never do).
+    fn meets(&self, j: usize) -> f64 {
+        let mut near = f64::INFINITY;
+        for t in (0..90).map(|k| self.catches[j].t + 0.05 * f64::from(k)) {
+            let at = |c: &Catch| self.place(c, t).map(|p| p.0);
+            for b in j - 1..=j {
+                let Some(p) = at(&self.catches[b]) else { continue };
+                for a in &self.catches[..b] {
+                    if let Some(q) = at(a) {
+                        near = near.min(away(p, q) / (2.0 * Geo::BALL_R));
+                    }
+                }
+            }
+        }
+        near
+    }
+
+    /// How wild the crowd is at `t`, 0 to 1: while a special fires and from the K.O. on, and a little as a dive lands.
+    fn wild(&self, t: f64) -> f64 {
+        let special = self
             .specials
             .iter()
             .filter(|&&e| t >= e - 0.45 && t < e + 2.4)
-            .map(|&e| seg(t, e - 0.45, e - 0.15) * (1.0 - seg(t, e + 1.6, e + 2.4)))
+            .map(|&e| seg(t, e - 0.45, e - 0.05) * (1.0 - seg(t, e + 1.6, e + 2.4)))
             .fold(0.0f64, f64::max);
-        let up = dive.max(wild).clamp(0.0, 1.0);
-        CrowdNow {
-            wk: 0.6 * wild,
-            arms: up,
-            all_hop: up > 0.3,
-            points: 0.5,
-            ..CrowdNow::default()
-        }
+        let ko = self
+            .ko
+            .map_or(0.0, |k| seg(t, k, k + 0.4) * (1.0 - seg(t, self.last - 1.0, self.last)));
+        special.max(ko)
+    }
+
+    /// How much the crowd cheers a dive at `t`, 0 to 1.
+    fn cheer(&self, t: f64) -> f64 {
+        self.dives
+            .iter()
+            .map(|&d| seg(t, d - 0.2, d + 0.2) * (1.0 - seg(t, d + 0.9, d + 1.7)))
+            .fold(0.0f64, f64::max)
     }
 
     /// How far the fallen have left at `t`, 0 to 1: they go over the last bar's first beat.
@@ -181,145 +364,539 @@ impl Crowd {
         if age < 0.0 || t >= c.end || self.leaving(t) >= 1.0 {
             return None;
         }
-        // held up where the fall lands in the hands
-        let s = c.spot;
-        if age < CATCH {
-            return Some((s, true));
+        // held up where the fall lands in the hands (out of a hole: brought there over the fence)
+        if age < c.hold {
+            let out = if c.hole { 1.0 - ease(age / CATCH) } else { 0.0 };
+            let from = self.geo.front() + 8.0;
+            return Some(((c.spot.0, c.spot.1 + (from - c.spot.1) * out), true));
         }
-        // to its seat: down (or up) the crowd clear of the seats' columns, then out along its seat's row; never over
-        // the floor (the hands catch below its front edge, or beside it)
-        let inner = (seats_inner(&self.geo) + seat_radius()).min(self.geo.side() / 2.0);
-        let lane = if c.right {
-            s.0.min(self.geo.side() - inner)
-        } else {
-            s.0.max(inner)
-        };
-        let path: Vec<(f64, f64)> = vec![s, (lane, s.1), (lane, c.seat.1), c.seat];
-        let lens: Vec<f64> = path
-            .windows(2)
-            .map(|p| dmath::hypot(p[1].0 - p[0].0, p[1].1 - p[0].1))
-            .collect();
-        let total: f64 = lens.iter().sum();
-        let dur = (total / CARRY).max(0.5);
-        let u = ease((age - CATCH) / dur);
+        let u = c.carried(age);
         if u >= 1.0 {
             return Some((c.seat, false));
         }
-        let mut d = u * total;
-        let mut j = 0;
-        while j + 1 < lens.len() && d > lens[j] {
-            d -= lens[j];
-            j += 1;
-        }
-        let w = if lens[j] > 0.0 {
-            (d / lens[j]).clamp(0.0, 1.0)
+        Some((along(&c.way, u), true))
+    }
+
+    /// Catch `c`'s fighter in the hands at `t`, if it is there.
+    fn held(&self, c: &Catch, t: f64) -> Option<Held> {
+        let ((x, y), moving) = self.place(c, t)?;
+        let age = t - c.t;
+        // over the last bar they sink into the crowd
+        let gone = self.leaving(t);
+        let sat = ease((age - c.hold - 0.6 * c.long / CARRY) / 0.8);
+        let rising = c.hole && age < CATCH;
+        let lift = if rising {
+            // from behind the fence up and over it
+            let u = age / CATCH;
+            -58.0 * (1.0 - ease(u)) + 46.0 * dmath::sin(u * dmath::PI)
+        } else if c.hole {
+            0.0
         } else {
-            1.0
+            bounce(age)
         };
-        let (a, b) = (path[j], path[j + 1]);
-        Some(((a.0 + (b.0 - a.0) * w, a.1 + (b.1 - a.1) * w), true))
+        // passed along on the hands, then bobbing on them, on the beat
+        let on = ease((age - c.hold) / 0.4);
+        let bob = 4.0 * on * dmath::sin(dmath::TAU * age / (2.0 * self.beat));
+        let turns = (c.long / ROLL).round();
+        let way = if c.seat.0 < c.spot.0 { -1.0 } else { 1.0 };
+        let rock = if moving {
+            0.0
+        } else {
+            7.0 * dmath::sin(dmath::PI * age / self.beat)
+        };
+        let size = 1.0 - (1.0 - SEATED) * sat;
+        Some(Held {
+            who: c.who,
+            spot: c.spot,
+            at: (x, y, HELD + lift + bob - 90.0 * gone * gone),
+            scale: (if rising { 0.7 + 0.3 * ease(age / CATCH) } else { size }) * (1.0 - 0.7 * gone),
+            age,
+            sat,
+            roll: way * 360.0 * turns * c.carried(age) + rock,
+            rising,
+        })
+    }
+
+    /// Everyone in the crowd's hands at `t`, in landing order.
+    pub fn all_held(&self, t: f64) -> Vec<Held> {
+        self.catches.iter().filter_map(|c| self.held(c, t)).collect()
     }
 
     /// The caught, the carried and the watching fallen at `t` as the look kit draws them: who, and its ball, held up over
     /// the crowd by its hands.
     pub fn balls(&self, t: f64) -> Vec<(usize, Ball)> {
-        // over the last bar they sink into the crowd
-        let gone = self.leaving(t);
-        self.catches
-            .iter()
-            .filter_map(|c| {
-                let ((x, y), moving) = self.place(c, t)?;
-                let age = t - c.t;
-                // the hands give as they catch it, then bob it along
-                let bob = if age < CATCH {
-                    -14.0 * dmath::sin(age / CATCH * dmath::PI)
-                } else if moving {
-                    5.0 * dmath::sin(age * 9.0)
-                } else {
-                    0.0
-                };
-                let mut ball = Ball::new(c.who, (x, y, HELD + bob - 90.0 * gone * gone));
-                ball.scale = if moving { 1.0 } else { SEATED } * (1.0 - 0.7 * gone);
-                let turn = if moving {
-                    23.0 * dmath::sin(age * 7.0)
-                } else {
-                    7.0 * dmath::sin(t * 6.0)
-                };
-                ball.roll = (turn / 6.0).round() * 6.0;
-                ball.glow = 0.25 + if age < 0.3 { 1.0 - age / 0.3 } else { 0.0 };
+        self.all_held(t)
+            .into_iter()
+            .map(|h| {
+                let mut ball = Ball::new(h.who, h.at);
+                ball.scale = h.scale;
+                ball.roll = (h.roll / 6.0).round() * 6.0;
+                if !h.rising {
+                    ball.glow = 0.4 * (1.0 - h.age / 0.3).max(0.0);
+                    // it flattens as the hands give
+                    let flat = 0.22 * (1.0 - h.age / 0.22).max(0.0);
+                    if flat > 0.0 {
+                        ball.squash = Some((1.0 + 0.6 * flat, 1.0 - flat));
+                    }
+                }
                 ball.contact = false;
-                Some((c.who, ball))
+                (h.who, ball)
             })
             .collect()
     }
 
-    /// Where hands hold a fighter up at `t`: the ball's floor point and height, and how long since it was caught.
-    pub fn hands(&self, t: f64) -> Vec<((f64, f64, f64), f64)> {
-        let up = self.balls(t);
-        self.catches
-            .iter()
-            .filter(|c| self.place(c, t).is_some_and(|p| p.1))
-            .filter_map(|c| up.iter().find(|b| b.0 == c.who).map(|b| (b.1.at, t - c.t)))
-            .collect()
-    }
-
-    /// The requester's sign, held up by a fan of the front rows on the side of the fighter it backs, on the finished
-    /// picture through `view`; it hops with the crowd (`up`, screen pixels).
-    pub fn draw_sign(&self, img: &mut Rgb8, view: &View, request: &RequestArt, backs_right: bool, up: f64) {
-        let Some(handle) = request.handles.first().filter(|h| !h.is_empty()) else {
-            return;
-        };
-        let (x, y) = self.sign_spot(backs_right);
-        let h = Geo::FIELD_H + 60.0;
-        let at = view.to_screen(x, y, h);
-        let head = 9.0 * view.px_per_unit(x, y, h);
-        fx::held_sign(
-            img,
-            handle,
-            (at.0, at.1 - up),
-            head,
-            [92.0, 60.0, 98.0],
-            LIGHT.map(|c| c / 255.0),
-        );
-    }
-
-    /// The floor point where the sign's holder stands: in the front rows, left of the middle for the left side, right of
+    /// The floor point where the sign's holder stands: in the front row, left of the middle for the left side, right of
     /// it for the right, clear of the fallen's seats at both sides.
     pub fn sign_spot(&self, right: bool) -> (f64, f64) {
         let w = self.geo.side();
-        let x = 0.45 * w;
-        (if right { w - x } else { x }, self.geo.front() + FIRST_ROW + 40.0)
+        let x = 0.40 * w;
+        (if right { w - x } else { x }, self.geo.front() + FIRST_ROW)
+    }
+
+    /// What everyone does this moment: `people` the crowd, `fighters` the ones still on or over the stage, `colors` and
+    /// `rings` each fighter's colour and its side's, `sign` the request whose sign is held up and whether on the right.
+    pub fn audience<'a>(
+        &self,
+        now: &Now,
+        people: &'a People,
+        fighters: &Fighters,
+        colors: &[V3],
+        rings: &[V3],
+        sign: Option<(&'a RequestArt, bool)>,
+    ) -> Audience<'a> {
+        let ring_of = |f: usize| rings.get(f).copied().unwrap_or([200.0; 3]);
+        let tp = now.tp;
+        let held: Vec<(Held, V3)> = self.all_held(tp).into_iter().map(|h| (h, ring_of(h.who))).collect();
+        let diving: Vec<Diving> = self
+            .catches
+            .iter()
+            .filter(|c| !c.hole && tp >= c.t - READY && tp < c.t + 0.5)
+            .map(|c| Diving {
+                spot: c.spot,
+                ball: fighters.ball3(c.who, tp).map(|b| b.0).filter(|_| tp < c.t),
+                ready: ease((tp - c.t + READY) / 0.35) * (1.0 - seg(tp, c.t + 0.05, c.t + 0.5)),
+            })
+            .collect();
+        let sign = sign.filter(|(r, _)| r.handles.first().is_some_and(|h| !h.is_empty()));
+        let holder = sign.and_then(|(_, right)| {
+            let spot = self.sign_spot(right);
+            (0..people.all.len()).min_by(|&a, &b| away(people.all[a].at, spot).total_cmp(&away(people.all[b].at, spot)))
+        });
+        let mut streaks = Vec::new();
+        for c in self
+            .catches
+            .iter()
+            .filter(|c| !c.hole && tp > c.t - 1.5 && tp < c.t + 0.22)
+        {
+            // where it flew over the last third of a second, up to where it is
+            let pts: Vec<(f64, f64, f64)> = (0..16)
+                .rev()
+                .map(|k| tp.min(c.t - 1e-6) - 0.02 * f64::from(k))
+                .filter_map(|t| fighters.flying(c.who, t))
+                .collect();
+            if pts.len() > 2 {
+                let own = colors.get(c.who).copied().unwrap_or([200.0; 3]);
+                streaks.push(Streak {
+                    pts,
+                    col: mix(own, ring_of(c.who), 0.5),
+                    k: 1.0 - seg(tp, c.t, c.t + 0.2),
+                });
+            }
+        }
+        let mut show = Audience {
+            people,
+            acts: Vec::new(),
+            held,
+            streaks,
+            sign: sign.zip(holder).map(|((r, _), i)| (i, r)),
+            pulse: now.pulse(),
+        };
+        show.acts = self.acts(now, people, &show.held, &diving, holder);
+        show
+    }
+
+    /// Everyone's act at this moment.
+    fn acts(
+        &self,
+        now: &Now,
+        people: &People,
+        held: &[(Held, V3)],
+        diving: &[Diving],
+        holder: Option<usize>,
+    ) -> Vec<Act> {
+        let (t, tp) = (now.t, now.tp);
+        let (wild, cheer) = (self.wild(tp), self.cheer(tp));
+        let beats = t / self.beat;
+        let mut acts: Vec<Act> = people
+            .all
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let mut act = Act {
+                    shade: 1.0,
+                    ..Act::default()
+                };
+                // a sway over two beats, some against the others; every other one hops on the beat, more when it is wild
+                let lag = 0.9 * p.ph2;
+                let way = if p.ph < 0.35 { -1.0 } else { 1.0 };
+                act.sway = way * (0.10 + 0.14 * p.ph2) * dmath::sin(dmath::PI * beats + lag);
+                let up = dmath::sin(dmath::PI * (beats - 0.10 * p.ph)).abs();
+                let lively = wild.max(0.7 * cheer);
+                act.hop = up
+                    * if (i + p.row) % 2 == 0 {
+                        2.6 + 6.0 * lively
+                    } else {
+                        3.4 * lively
+                    };
+                for c in self.catches.iter().filter(|c| !c.hole && tp >= c.t && tp < c.t + 1.7) {
+                    // the ripple a landing sends outward
+                    let d = away(p.at, c.spot);
+                    let front = 40.0 + 560.0 * (tp - c.t);
+                    act.hop += 17.0 * (1.0 - (d - front).abs() / 95.0).max(0.0) * (1.0 - d / 850.0).max(0.0);
+                }
+                for d in diving {
+                    // the gap where it will land
+                    let (dx, dy) = (p.at.0 - d.spot.0, p.at.1 - d.spot.1);
+                    let far = dmath::hypot(dx, dy).max(1.0);
+                    if far < GAP {
+                        let to = 60.0 + far / GAP * (GAP - 60.0);
+                        let k = (to - far) / far * d.ready;
+                        act.step.0 += dx * k;
+                        // nobody is pushed over the fence
+                        act.step.1 += (dy * k).max(-6.0);
+                    }
+                    if let Some(b) = d.ball {
+                        // the diver's shadow comes down on them
+                        act.shade *= 1.0 - 0.55 * fade(24.0, 88.0, away(p.at, (b.0, b.1)));
+                    }
+                }
+                for (h, ring) in held {
+                    let d = away(p.at, (h.at.0, h.at.1)) / 74.0;
+                    let k = (0.38 + 0.8 * (1.0 - h.age / 0.5).max(0.0)) * h.scale / (1.0 + d * d * d * d);
+                    for (o, c) in act.lit.iter_mut().zip(ring) {
+                        *o += c * k;
+                    }
+                }
+                let clear = held.iter().all(|(h, _)| away(p.at, (h.at.0, h.at.1)) > 170.0)
+                    && diving.iter().all(|d| away(p.at, d.spot) > 170.0);
+                if Some(i) == holder {
+                    // both hands on the sign's board: they are drawn with it
+                    return act;
+                }
+                let lift = |from: f64, by: f64| ease((by - from) / 0.25);
+                let phones = if clear { 0.30 * wild } else { 0.0 };
+                if clear && p.ph > 0.95 - phones {
+                    let k = if p.ph > 0.95 { 1.0 } else { lift(0.0, wild) };
+                    act.arms[usize::from(p.ph2 > 0.4)] = Arm::Phone(k);
+                    return act;
+                }
+                // arms up: a few always, most as it gets wild, each at its own moment, pumping on the beat
+                let always = p.ph2 > 0.91 && p.row > 0;
+                let k = lift(0.95 * p.ph, 1.25 * wild.max(0.62 * cheer)).max(if always { 0.9 } else { 0.0 });
+                if k > 0.0 {
+                    let out = 0.35 * dmath::sin(dmath::PI * beats + 3.0 * p.ph2);
+                    let pump = k * (0.86 + 0.14 * up);
+                    let both = p.ph2 < 0.55 || p.ph2 > 0.96;
+                    if both || p.ph2 < 0.78 {
+                        act.arms[0] = Arm::Up(pump, -out);
+                    }
+                    if both || p.ph2 >= 0.78 {
+                        act.arms[1] = Arm::Up(pump, out);
+                    }
+                } else if p.row == 0 && p.ph2 < 0.7 {
+                    act.arms = [Arm::Rail; 2];
+                }
+                act
+            })
+            .collect();
+        // the hands: whoever is nearest reaches for the ball
+        let view = &now.view;
+        let mut reach = |at: (f64, f64, f64), by: (f64, f64), k: f64, scale: f64, wide: f64| {
+            let (b, r) = on_screen(view, at, Geo::BALL_R * scale);
+            let mut near: Vec<(f64, usize)> = people
+                .all
+                .iter()
+                .enumerate()
+                .filter(|&(i, p)| Some(i) != holder && p.up < 20.0)
+                .map(|(i, p)| (away(p.at, by), i))
+                .filter(|n| n.0 < REACH.1 * wide)
+                .collect();
+            near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            for &(d, i) in near.iter().take(HOLDERS) {
+                let k = k * fade(REACH.0 * wide, REACH.1 * wide, d);
+                let p = &people.all[i];
+                let act = &mut acts[i];
+                let (x, y, h) = p.head(act);
+                let s = view.to_screen(x, y, h);
+                let head = HEAD * p.size * view.px_per_unit(x, y, h);
+                // those before the ball hold it from under, over its rim; those behind show their fingers round it
+                let front = view.depth(x, y, h) < view.depth(at.0, at.1, at.2);
+                let grip = if front { 0.82 } else { 1.10 };
+                for (arm, lr) in act.arms.iter_mut().zip([-1.0, 1.0]) {
+                    let from = (s.0 + 1.62 * lr * head, s.1 + 1.45 * head);
+                    let (dx, dy) = (from.0 + 0.5 * lr * head - b.0, from.1 - b.1);
+                    let far = dmath::hypot(dx, dy).max(1e-6);
+                    let to = (b.0 + dx / far * r * grip, b.1 + dy / far * r * grip);
+                    if k > 0.05 && !matches!(*arm, Arm::Reach(was, _) if was > k) {
+                        *arm = Arm::Reach(k, to);
+                    }
+                }
+            }
+        };
+        for d in diving {
+            if let Some(b) = d.ball {
+                reach(b, d.spot, d.ready, 1.0, 1.25);
+            }
+        }
+        for (h, _) in held.iter().filter(|(h, _)| !h.rising || h.age > 0.2) {
+            reach(h.at, (h.at.0, h.at.1), h.scale.min(1.0), h.scale, 1.0);
+        }
+        acts
     }
 }
 
-/// Draws the hands holding a fighter up, its ball's middle at `at`, `age` after the catch: five arms out of the crowd,
-/// each fist bobbing in its turn.
-pub(super) fn draw_hands(fr: &mut Frame, view: &View, at: (f64, f64, f64), age: f64) {
-    let (x, y, h) = (at.0, at.1 + 6.0, at.2);
-    for i in 0..5 {
-        let lr = f64::from(i) - 2.0;
-        let step = f64::from(((i as i64) + (age * 8.0).floor() as i64).rem_euclid(2) as u8);
-        let (hx, hh) = (x + lr * 19.0, h - 40.0 + 7.0 * lr.abs() + 5.0 * step);
-        let (ex, eh) = (x + lr * 27.0, Geo::FIELD_H + 24.0);
-        let (arm, fist) = ([62.0, 40.0, 66.0], [148.0, 100.0, 104.0]);
-        fill_poly(
-            fr,
-            view,
-            &[
-                (ex - 6.0, y, eh),
-                (ex + 6.0, y, eh),
-                (hx + 4.5, y, hh),
-                (hx - 4.5, y, hh),
-            ],
-            arm,
-        );
-        let palm: Vec<(f64, f64, f64)> = (0..8)
-            .map(|k| {
-                let a = dmath::TAU * f64::from(k) / 8.0;
-                (hx + 7.5 * dmath::cos(a), y + 0.5, hh + 7.5 * dmath::sin(a))
-            })
-            .collect();
-        fill_poly(fr, view, &palm, fist);
+impl Catch {
+    /// How far along its way over the crowd it is `age` after it landed, 0 to 1.
+    fn carried(&self, age: f64) -> f64 {
+        ease((age - self.hold) / (1.25 * self.long / CARRY).max(0.5))
+    }
+}
+
+/// A dive about to land in the crowd, or just landed.
+struct Diving {
+    /// Where the hands will catch it.
+    spot: (f64, f64),
+    /// Its ball's middle, until it lands.
+    ball: Option<(f64, f64, f64)>,
+    /// How far the people under it have opened up, 0 to 1.
+    ready: f64,
+}
+
+/// The streak behind a diver.
+struct Streak {
+    /// Where it flew, oldest first, up to where it is.
+    pts: Vec<(f64, f64, f64)>,
+    col: V3,
+    /// How strong, 0 to 1.
+    k: f64,
+}
+
+impl Streak {
+    /// The broad light it leaves in its own colour, a ball wide where it is and thinning back along its way.
+    fn ribbon(&self, arr: &mut Img<f32>, view: &View) {
+        let sp = view.to_screen_all(&self.pts);
+        let n = sp.len() as f64 - 1.0;
+        let last = self.pts[self.pts.len() - 1];
+        let r = 0.92 * Geo::BALL_R * view.px_per_unit(last.0, last.1, last.2);
+        let fold = |f: fn(f64, f64) -> f64, y: bool| {
+            sp.iter().map(|p| if y { p.1 } else { p.0 }).fold(
+                if f(0.0, 1.0) == 0.0 {
+                    f64::INFINITY
+                } else {
+                    f64::NEG_INFINITY
+                },
+                f,
+            )
+        };
+        let span = |a: f64, b: f64, n: usize| ((a - r).max(0.0) as usize, ((b + r).max(0.0) as usize).min(n));
+        let (xa, xb) = span(fold(f64::min, false), fold(f64::max, false), W);
+        let (ya, yb) = span(fold(f64::min, true), fold(f64::max, true), H);
+        for y in ya..yb {
+            for x in xa..xb {
+                let mut k = 0.0f64;
+                for (j, ab) in sp.windows(2).enumerate() {
+                    let (d, w) = from_line((x as f64, y as f64), ab[0], ab[1]);
+                    let u = (j as f64 + w) / n;
+                    let wide = r * (0.25 + 0.75 * u);
+                    k = k.max(u * (1.15 - d / wide).clamp(0.0, 1.0).sqrt() * f64::from(u8::from(d < wide)));
+                }
+                let k = ((k * 5.0 + bayer(x, y)).floor() / 5.0) * 0.62 * self.k;
+                if k > 0.0 {
+                    for (o, c) in arr.px_mut(x, y).iter_mut().zip(self.col) {
+                        *o += (c * k) as f32;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Draws it: the ribbon of its colour, and thin hot lines off its sides, as a fast thing leaves.
+    fn draw(&self, arr: &mut Img<f32>, view: &View) {
+        let r = Geo::BALL_R;
+        let (a, b) = (self.pts[0], self.pts[self.pts.len() - 1]);
+        let (sa, sb) = (view.to_screen(a.0, a.1, a.2), view.to_screen(b.0, b.1, b.2));
+        let (dx, dy) = (sb.0 - sa.0, sb.1 - sa.1);
+        let long = dmath::hypot(dx, dy).max(1e-6);
+        self.ribbon(arr, view);
+        for (off, wide, k) in [(-0.62, 0.30, 0.55), (0.66, 0.26, 0.45), (0.12, 0.34, 0.35)] {
+            // across the way it flies, on the screen's plane: x, and up for what goes down the screen
+            let (ox, oh) = (-dy / long * off * r, -dx / long * off * r);
+            let pts: Vec<(f64, f64, f64)> = self.pts.iter().map(|p| (p.0 + ox, p.1, p.2 + oh)).collect();
+            fx::trail(arr, view, &pts, wide * r, self.col, k * self.k);
+        }
+    }
+}
+
+/// The crowd this moment, as the look kit's frame draws it: the fence, the people, the light under each held fighter and
+/// the dimming over it, a diver's streak and a landing's sparkles.
+pub struct Audience<'a> {
+    people: &'a People,
+    /// What each person does.
+    pub acts: Vec<Act>,
+    /// Everyone in the hands, with its side's ring colour.
+    pub held: Vec<(Held, V3)>,
+    streaks: Vec<Streak>,
+    /// The sign's holder and what it says.
+    sign: Option<(usize, &'a RequestArt)>,
+    pulse: f64,
+}
+
+/// The kinds of thing the crowd draws among the balls, by key from [`OWN`]: a person each, then these.
+const RAIL: u64 = 100_000;
+const UNDER: u64 = 200_000;
+const OVER: u64 = 300_000;
+const TRAIL: u64 = 400_000;
+
+impl Audience<'_> {
+    /// The things drawn among the balls, by depth.
+    pub fn items(&self, items: &mut Vec<Item>) {
+        let mut add = |at: (f64, f64, f64), key: u64| items.push(Item { at, key: OWN + key });
+        for (i, (p, act)) in self.people.all.iter().zip(&self.acts).enumerate() {
+            add(p.head(act), i as u64);
+        }
+        add(self.people.rail_at(), RAIL);
+        for (i, (h, _)) in self.held.iter().enumerate() {
+            let (x, y, z) = h.at;
+            add((x, y - 1.0, z), UNDER + i as u64);
+            add((x, y + 1.0, z), OVER + i as u64);
+        }
+        for (i, streak) in self.streaks.iter().enumerate() {
+            // behind its ball
+            if let Some(&(x, y, z)) = streak.pts.last() {
+                add((x, y - 4.0, z), TRAIL + i as u64);
+            }
+        }
+    }
+
+    /// Draws the thing of `key` (from [`OWN`]).
+    pub fn draw_item(&self, key: u64, fr: &mut Frame, view: &View) {
+        if key >= TRAIL {
+            let mut arr = fr.array();
+            self.streaks[(key - TRAIL) as usize].draw(&mut arr, view);
+            fr.set_array(&arr, None);
+        } else if key >= OVER {
+            let (h, _) = &self.held[(key - OVER) as usize];
+            dim(fr, view, h);
+        } else if key >= UNDER {
+            let (h, ring) = &self.held[(key - UNDER) as usize];
+            glow_under(fr, view, h, *ring);
+        } else if key == RAIL {
+            self.people.draw_rail(fr, view, self.pulse);
+        } else {
+            let i = key as usize;
+            let (p, act) = (&self.people.all[i], &self.acts[i]);
+            p.draw(fr, view, act);
+            if let Some((_, request)) = self.sign.filter(|s| s.0 == i)
+                && let Some(handle) = request.handles.first()
+            {
+                let (x, y, h) = p.head(act);
+                let r = HEAD * p.size * view.px_per_unit(x, y, h);
+                let s = view.to_screen(x, y, h);
+                fx::held_sign(&mut fr.pil, handle, s, r, p.sleeve(), LIGHT.map(|c| c / 255.0));
+            }
+        }
+    }
+
+    /// Over the world: the ring of sparkles a landing throws outward, in its side's colour.
+    pub fn over_world(&self, arr: &mut Img<f32>, view: &View) {
+        for (h, ring) in self.held.iter().filter(|(h, _)| !h.rising && h.age < 0.75) {
+            let spot = h.spot;
+            let u = h.age / 0.75;
+            let out = Geo::BALL_R * (1.15 + 2.3 * (1.0 - (1.0 - u) * (1.0 - u)));
+            for k in 0..18u32 {
+                let a = dmath::TAU * (f64::from(k) + 0.4 * f64::from(k % 3)) / 18.0;
+                let far = out * (1.0 - 0.13 * f64::from(k % 3));
+                let up = 26.0 * dmath::sin(u * dmath::PI) * (1.0 + 0.5 * f64::from(k % 2)) - 24.0 * u * u;
+                let at = (spot.0 + far * dmath::cos(a), spot.1 + far * dmath::sin(a), HELD + up);
+                let s = view.to_screen(at.0, at.1, at.2);
+                // a third of them twinkle out early
+                let k0 = (1.0 - u / (0.7 + 0.15 * f64::from(k % 3))).clamp(0.0, 1.0);
+                sparkle(arr, s, 1.0 + 3.4 * k0, *ring, k0);
+            }
+        }
+    }
+}
+
+/// A four-pointed sparkle at screen point `s`, its points `r` pixels long: a white-hot middle, points in `col`, `k` bright.
+fn sparkle(arr: &mut Img<f32>, s: (f64, f64), r: f64, col: V3, k: f64) {
+    if k <= 0.0 {
+        return;
+    }
+    let (cx, cy) = (s.0.round() as i64, s.1.round() as i64);
+    let n = r.round() as i64;
+    let mut add = |x: i64, y: i64, c: V3, k: f64| {
+        if x >= 0 && y >= 0 && x < W as i64 && y < H as i64 {
+            for (o, v) in arr.px_mut(x as usize, y as usize).iter_mut().zip(c) {
+                *o = (*o + (v * k) as f32).min(330.0);
+            }
+        }
+    };
+    for d in -n..=n {
+        let f = 1.0 - d.abs() as f64 / (n as f64 + 1.0);
+        let c = mix(col, [255.0; 3], if d.abs() <= 1 { 0.8 } else { 0.15 });
+        add(cx + d, cy, c, k * (0.35 + 0.85 * f));
+        if d != 0 {
+            add(cx, cy + d, c, k * (0.35 + 0.85 * f));
+        }
+    }
+}
+
+/// The light under a held fighter: a band in its side's colour on the hands that hold it, as its ring lay on the boards,
+/// and its glow on the people round it.
+fn glow_under(fr: &mut Frame, view: &View, h: &Held, ring: V3) {
+    let ((sx, sy), r) = on_screen(view, h.at, Geo::BALL_R * h.scale);
+    let k = if h.rising { ease(h.age / CATCH) } else { 1.0 } * (0.75 + 0.5 * (1.0 - h.age / 0.4).max(0.0));
+    // the band lies flat a little under the ball's middle
+    let (cy, ra, rb) = (sy + 0.42 * r, 1.30 * r, 1.30 * r * 0.72);
+    let (wa, wb) = (1.75 * ra, 1.75 * rb);
+    let span = |a: f64, b: f64, n: usize| (a.floor().max(0.0) as usize, (b.ceil().max(0.0) as usize).min(n));
+    let ((xa, xb), (ya, yb)) = (span(sx - wa, sx + wa, W), span(cy - wb, cy + wb, H));
+    for y in ya..yb {
+        for x in xa..xb {
+            let (u, v) = ((x as f64 - sx) / ra, (y as f64 - cy) / rb);
+            let d = (u * u + v * v).sqrt();
+            let band = (1.0 - ((d - 1.0) * ra / 1.6).abs()).clamp(0.0, 1.0);
+            let soft = (1.0 - d / 1.75).max(0.0);
+            // in steps, dithered, like every glow here
+            let soft = ((soft * 0.62 * 6.0 + bayer(x, y)).floor() / 6.0).max(0.0);
+            let i = (y * W + x) * 3;
+            for (o, c) in fr.pil.data[i..i + 3].iter_mut().zip(ring) {
+                *o = (f64::from(*o) + c * k * (0.95 * band + soft)).min(255.0) as u8;
+            }
+        }
+    }
+}
+
+/// Dims a seated fighter by a third: the match goes on without it.
+fn dim(fr: &mut Frame, view: &View, h: &Held) {
+    let k = 1.0 - 0.34 * h.sat;
+    if k > 0.99 {
+        return;
+    }
+    let ((sx, sy), r) = on_screen(view, h.at, Geo::BALL_R * h.scale);
+    let r = r + 0.5;
+    let span = |a: f64, b: f64, n: usize| (a.floor().max(0.0) as usize, (b.ceil().max(0.0) as usize).min(n));
+    let ((xa, xb), (ya, yb)) = (span(sx - r, sx + r + 1.0, W), span(sy - r, sy + r + 1.0, H));
+    for y in ya..yb {
+        for x in xa..xb {
+            let (u, v) = (x as f64 - sx, y as f64 - sy);
+            if u * u + v * v <= r * r {
+                let i = (y * W + x) * 3;
+                for o in &mut fr.pil.data[i..i + 3] {
+                    *o = (f64::from(*o) * k) as u8;
+                }
+            }
+        }
     }
 }
 
@@ -328,22 +905,37 @@ pub(super) fn seat_radius() -> f64 {
     SEATED * Geo::BALL_R
 }
 
+/// How many seats a column has on the stage `geo`: as many as sit whole on the screen of the whole-stage view, at most
+/// [`COLUMN`].
+fn column(geo: &Geo) -> usize {
+    let (x0, y0, _) = geo.whole();
+    let view = geo.view((x0, y0, 1.0), (0.0, 0.0));
+    let fits = |k: usize| {
+        let y = geo.front() + SEATS_FROM + k as f64 * SEAT_STEP;
+        let ((_, sy), r) = on_screen(&view, (x0, y, HELD), seat_radius());
+        sy + r <= SEATS_FOOT
+    };
+    (1..COLUMN).take_while(|&k| fits(k)).count() + 1
+}
+
 /// The `k`th seat (from 0) at the frame's left side (`right`: the right) on the stage `geo`: in the front crowd below the
-/// stage's face, down a column of [`COLUMN`] seats that keeps [`SEAT_PX`] in from the frame's side in the whole-stage
-/// view, and then a column further in.
+/// stage's face, down a column of [`column`] seats, each its ball and [`SEAT_PX`] in from the frame's side in the
+/// whole-stage view, and then a column further in.
 pub(super) fn seat(geo: &Geo, k: usize, right: bool) -> (f64, f64) {
     let (x0, y0, _) = geo.whole();
     let view = geo.view((x0, y0, 1.0), (0.0, 0.0));
-    let y = geo.front() + SEATS_FROM + (k % COLUMN) as f64 * SEAT_STEP;
+    let rows = column(geo);
+    let y = geo.front() + SEATS_FROM + (k % rows) as f64 * SEAT_STEP;
     let px = view.px_per_unit(x0, y, HELD);
-    let x = x0 - (W as f64 / 2.0 - SEAT_PX) / px + (k / COLUMN) as f64 * SEAT_STEP;
+    let x = x0 - (W as f64 / 2.0 - SEAT_PX) / px + 1.34 * seat_radius() + (k / rows) as f64 * SEAT_STEP;
     (if right { geo.side() - x } else { x }, y)
 }
 
-/// How far the seats of one column (more than [`COLUMN`] fallen at one side never stand in the way of a dive: the
-/// match is nearly over) reach in from the stage's side, and a little room.
+/// How far the seats of the first column (a second one fills only when the match is nearly over) reach in from the
+/// stage's side, and a little room.
 fn seats_inner(geo: &Geo) -> f64 {
-    seat(geo, 0, false).0 + seat_radius() + 4.0
+    let far = (0..column(geo)).map(|k| seat(geo, k, false).0).fold(0.0f64, f64::max);
+    far + seat_radius() + 6.0
 }
 
 /// How far in from the stage's sides the hands catch a dive at least: past the seats' column by a caught ball, so a
@@ -355,22 +947,22 @@ pub(super) fn catch_inner(geo: &Geo) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::super::geo::on_screen;
-    use super::super::tests::{cracking, matches};
+    use super::super::tests::{art, cracking, every_kit, matches, picture};
     use super::*;
     use bf_stagedive::time::VIDEO;
 
-    /// Ruling 42: up to seven fallen at each side sit on the screen, at its sides in the front crowd
-    /// before the stage (never over the floor), apart from each other, and clear of the requester's sign.
+    /// Ruling 42: up to five fallen at each side (seven on the bigger stages) sit whole on the screen, at its sides in the
+    /// front crowd before the stage (never over the floor), apart from each other, and clear of the requester's sign.
     #[test]
     fn seats_sit_on_screen_below_the_floor_apart() {
         for n in 5..=8u8 {
             let geo = Geo::new(n);
             let r = seat_radius();
-            // the smallest stage is a one on one's
-            let most = if n == 5 { 3 } else { 7 };
-            let seats: Vec<(f64, f64)> = [false, true]
-                .into_iter()
-                .flat_map(|right| (0..most).map(move |k| seat(&geo, k, right)))
+            // the desk allows any head count on any stage: up to four a side, or five fallen of a Free For All at one
+            let (left, right) = if n == 5 { (5, 4) } else { (7, 7) };
+            let seats: Vec<(f64, f64)> = (0..left)
+                .map(|k| seat(&geo, k, false))
+                .chain((0..right).map(|k| seat(&geo, k, true)))
                 .collect();
             let (x0, y0, _) = geo.whole();
             let view = geo.view((x0, y0, 1.0), (0.0, 0.0));
@@ -384,7 +976,8 @@ mod tests {
                 }
             }
             // the first column sits out at the frame's side, the next one further in
-            assert!(seat(&geo, COLUMN, false).0 > seat(&geo, 0, false).0);
+            let next = column(&geo);
+            assert!(seat(&geo, next, false).0 > seat(&geo, 0, false).0);
             assert_eq!(seat(&geo, 0, true).0, geo.side() - seat(&geo, 0, false).0);
         }
         // the sign, held over the front rows, keeps clear of the seats
@@ -479,5 +1072,166 @@ mod tests {
             }
         }
         assert!(seen > 1000, "{seen} seated fallen looked at");
+    }
+
+    /// Up to three times a second, over a whole match: the picture's moment and the crowd in it.
+    fn each_moment(m: &Match, mut look: impl FnMut(&super::super::DivePicture, &Now, &Audience<'_>)) {
+        let pic = picture(m, art(m, 30));
+        for f in (0..(VIDEO * 30.0) as usize).step_by(10) {
+            let now = pic.now(f as f64 / 30.0, [40.0; 3]);
+            let show = pic
+                .crowd
+                .audience(&now, &pic.people, &pic.fighters, &pic.colors, &pic.rings, None);
+            look(&pic, &now, &show);
+        }
+    }
+
+    /// VD2: as a dive lands its hands are there: at least eight people reach for it, six of their hands or more on the
+    /// ball's rim or over it; and a moment before, the people under it have opened a gap.
+    #[test]
+    fn the_hands_are_where_a_dive_lands() {
+        let mut seen = 0;
+        for (i, m) in matches().iter().enumerate() {
+            let pic = picture(m, art(m, 30));
+            for c in pic.crowd.catches.iter().filter(|c| !c.hole) {
+                let (x, y, _) = pic.geo.whole();
+                let mut now = pic.now(c.t, [40.0; 3]);
+                now.view = pic.geo.view((x, y, 1.0), (0.0, 0.0));
+                let crowd_at = |tp: f64, now: &mut Now| {
+                    now.tp = tp;
+                    pic.crowd
+                        .audience(now, &pic.people, &pic.fighters, &pic.colors, &pic.rings, None)
+                        .acts
+                };
+                let acts = crowd_at(c.t + 0.03, &mut now);
+                let (b, r) = on_screen(&now.view, (c.spot.0, c.spot.1, HELD), Geo::BALL_R);
+                let (mut reaching, mut on) = (0, 0);
+                for (p, act) in pic.people.all.iter().zip(&acts) {
+                    if act.arms.iter().any(|a| matches!(a, Arm::Reach(k, _) if *k > 0.3)) {
+                        reaching += 1;
+                        let hands = p.hands(&now.view, act).0;
+                        on += hands.iter().filter(|h| away(**h, b) < 1.35 * r).count();
+                    }
+                }
+                assert!(
+                    (8..=HOLDERS * (2 + pic.crowd.all_held(c.t + 0.03).len())).contains(&reaching) && on >= 6,
+                    "match {i}: {reaching} reach for fighter {}, {on} hands on it",
+                    c.who
+                );
+                let acts = crowd_at(c.t - 0.12, &mut now);
+                let nearest = pic
+                    .people
+                    .all
+                    .iter()
+                    .zip(&acts)
+                    .map(|(p, a)| away((p.at.0 + a.step.0, p.at.1 + a.step.1), c.spot))
+                    .fold(f64::INFINITY, f64::min);
+                assert!(nearest > 30.0, "match {i}: someone {nearest:.0} from where it lands");
+                seen += 1;
+            }
+        }
+        assert!(seen > 20, "{seen} catches");
+    }
+
+    /// The crowd stays off the play: no head and no hand of it is over a fighter standing on the stage. And phones: one in
+    /// twenty at rest, about a third while a special fires, none by the fallen.
+    #[test]
+    fn people_never_cover_a_live_fighter() {
+        let (mut seen, mut wild, mut rest) = (0, Vec::new(), Vec::new());
+        for (i, m) in matches().iter().take(5).enumerate() {
+            each_moment(m, |pic, now, show| {
+                let view = &now.view;
+                let live: Vec<_> = (0..m.fighters.len())
+                    .filter(|&f| pic.fighters.flying(f, now.tp).is_none())
+                    .filter_map(|f| pic.fighters.ball3(f, now.tp))
+                    .filter(|b| b.0.2 >= Geo::BALL_R - 1.0)
+                    .map(|(at, r)| on_screen(view, at, r))
+                    .collect();
+                let mut phones = 0;
+                for (p, act) in pic.people.all.iter().zip(&show.acts) {
+                    let (mut pts, r) = p.hands(view, act);
+                    let (x, y, h) = p.head(act);
+                    pts.push(view.to_screen(x, y, h));
+                    for (b, rb) in &live {
+                        let near = pts.iter().map(|q| away(*q, *b)).fold(f64::INFINITY, f64::min);
+                        assert!(
+                            near > rb + 0.8 * r,
+                            "match {i} at {:.2}: {:?} over a fighter",
+                            now.t,
+                            p.at
+                        );
+                        seen += 1;
+                    }
+                    if act.arms.iter().any(|a| matches!(a, Arm::Phone(_))) {
+                        phones += 1;
+                        for (h, _) in &show.held {
+                            assert!(away(p.at, (h.at.0, h.at.1)) > 150.0, "match {i}: a phone by a fallen");
+                        }
+                    }
+                }
+                let share = f64::from(phones) / pic.people.all.len() as f64;
+                let k = pic.crowd.wild(now.tp);
+                if show.held.is_empty() {
+                    if k == 0.0 {
+                        rest.push(share);
+                    } else if k == 1.0 {
+                        wild.push(share);
+                    }
+                }
+            });
+        }
+        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+        assert!(seen > 10_000, "{seen}");
+        assert!((0.02..0.09).contains(&mean(&rest)), "{:.3} phones at rest", mean(&rest));
+        assert!(
+            (0.22..0.45).contains(&mean(&wild)),
+            "{:.3} phones in a special",
+            mean(&wild)
+        );
+    }
+
+    /// The crowd is the same crowd every time: made twice and asked twice, everyone stands and does the same.
+    #[test]
+    fn the_crowd_is_the_same_every_time() {
+        let m = &matches()[1];
+        let (a, b) = (picture(m, art(m, 30)), picture(m, art(m, 30)));
+        assert_eq!(a.people, b.people);
+        for f in [40, 400, 900, 1500] {
+            let now = a.now(f as f64 / 30.0, [40.0; 3]);
+            let acts = |p: &super::super::DivePicture| {
+                p.crowd
+                    .audience(&now, &p.people, &p.fighters, &p.colors, &p.rings, None)
+                    .acts
+            };
+            assert_eq!(acts(&a), acts(&b));
+        }
+        // and it is a crowd: nobody shares a place, and every kind of head is in it
+        for (i, p) in a.people.all.iter().enumerate() {
+            assert!(a.people.all[i + 1..].iter().all(|q| (q.at, q.up) != (p.at, p.up)));
+        }
+        assert!(a.people.all.len() > 120, "{} people", a.people.all.len());
+    }
+
+    /// Two fighters in the hands are never one over the other: neither where they sit nor on the way there.
+    #[test]
+    fn the_carried_pass_each_other_by() {
+        let mut least = f64::INFINITY;
+        for (i, m) in matches().iter().chain([cracking()]).chain(every_kit()).enumerate() {
+            let crowd = Crowd::new(m, &Geo::new(m.stage));
+            for t in (0..(VIDEO * 15.0) as usize)
+                .map(|f| f as f64 / 15.0)
+                .filter(|&t| t < crowd.last)
+            {
+                let held = crowd.all_held(t);
+                for (k, a) in held.iter().enumerate() {
+                    for b in &held[k + 1..] {
+                        let d = away((a.at.0, a.at.1), (b.at.0, b.at.1)) / (Geo::BALL_R * (a.scale + b.scale));
+                        least = least.min(d);
+                        assert!(d > 0.90, "match {i} at {t:.2}: {} and {} {d:.2} apart", a.who, b.who);
+                    }
+                }
+            }
+        }
+        println!("nearest: {least:.2} of touching");
     }
 }

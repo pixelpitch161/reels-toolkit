@@ -16,7 +16,8 @@ use bf_stagedive::stage::{Dir, Sq};
 use bf_stagedive::time::TurnTimes;
 use bf_stagedive::world::{MoveEnd, Moved};
 
-use super::camera::{CATCH_AT, catch_spot, out_dir, went};
+use super::camera::{catch_spot, out_dir, picture_time, went};
+use super::crowd::{HELD, along, length};
 use super::geo::Geo;
 use super::pen::mix;
 use super::places::Places;
@@ -27,19 +28,25 @@ use crate::camera::V3;
 /// The red of friendly fire (CO2).
 pub const FRIENDLY: V3 = [255.0, 58.0, 48.0];
 
-/// How far a dive off a side swings out past the edge as it falls into the crowd, floor units.
-const SWING: f64 = 23.0;
-/// How high a dive arcs over the straight way down, floor units.
-const DIVE_ARC: f64 = 46.0;
+/// How high a dive hops over the straight way from the boards down to the hands, floor units: and how much higher a
+/// long one goes, a floor unit of its way.
+const DIVE_ARC: (f64, f64) = (62.0, 0.045);
+/// How far outside a side edge a dive off it flies on its way round to the front crowd, floor units: clear of anyone
+/// standing in the first column.
+const OUTSIDE: f64 = 38.0;
+/// How long a fighter is in the air on a dive at least, in beats: its moves before play faster to make the room.
+const FLIGHT_BEATS: f64 = 0.62;
+/// How far a diver's ball moves on the screen of the whole-stage view at most, pixels a second (under 26 a frame at 30 fps): a
+/// long dive struck too late for that lands a moment after its time.
+const FASTEST: f64 = 25.7 * 30.0;
+/// How many steps a dive's way is told in.
+const WAY: usize = 48;
 
-/// How long a fall into the crowd or a hole takes at least, in beats, before it lands.
+/// How long a fall into a hole takes at least, in beats, before it lands.
 const FALL_BEATS: f64 = 0.25;
 
-/// How far a dive goes out over the edge before it falls, in squares.
-const REACH: f64 = 0.9;
-
-/// How far through its fall a dive still counts as diving ([`Fighters::diving`]): the swing out is over by then.
-const DIVING_FALL: f64 = 0.4;
+/// How far a fighter stopped on an edge square rocks: degrees of lean, and floor units toward the edge.
+const ROCK: (f64, f64) = (10.0, 7.0);
 
 /// One stretch of a fighter's moving, from `t0` to `t1`.
 #[derive(Clone, Debug, PartialEq)]
@@ -60,15 +67,15 @@ enum How {
     Slide { path: Vec<Sq>, roll: bool },
     /// Through the air from one square to another, `lift` squares high at the top, turning `turns` times.
     Arc { from: Sq, to: Sq, lift: f64, turns: f64 },
-    /// Off the stage from square `from`: out along `dir` until `edge` ([`REACH`] over the edge, or into
-    /// the hole next to it), then the fall until `t1`, when it lands: over an edge, in the hands at `to` (the floor
-    /// point [`catch_spot`] gives the crowd).
-    Off {
-        from: Sq,
+    /// Into a hole from square `from`: along `dir` until `edge`, over the hole next to it, then the fall until `t1`.
+    Hole { from: Sq, dir: (f64, f64), edge: f64 },
+    /// Off over an edge the way `dir`: through the air by the points `way` of its ball's middle ([`flight`], as long
+    /// from one to the next) into the hands that catch it at the last ([`catch_spot`]), once round on the way, to the
+    /// right (`turn` 1) or the left (-1).
+    Dive {
         dir: (f64, f64),
-        hole: bool,
-        edge: f64,
-        to: (f64, f64),
+        way: Vec<(f64, f64, f64)>,
+        turn: f64,
     },
 }
 
@@ -98,8 +105,15 @@ pub struct Fall {
     pub v: f64,
     /// The way it went off, in squares.
     pub dir: (f64, f64),
-    /// The floor point where the hands catch it ([`catch_spot`]).
-    pub to: (f64, f64),
+}
+
+/// A fighter stopped on an edge square, rocking toward the edge (`dir`) and back from `t0` until `t1`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Teeter {
+    who: usize,
+    t0: f64,
+    t1: f64,
+    dir: (f64, f64),
 }
 
 /// A wind-up: the mover's ring fills from `t0` to the strike at `t1`.
@@ -132,6 +146,13 @@ pub struct Fighters {
     bonks: Vec<(usize, f64)>,
     /// A spinning mover: who, from, to.
     spins: Vec<(usize, f64, f64)>,
+    teeters: Vec<Teeter>,
+    /// The hit stops: when each starts in the picture's time, and how long it is (the picture then runs double for as
+    /// long, over twice that much of its time).
+    stops: Vec<f64>,
+    stop: f64,
+    /// Every dive over an edge: who, when the record has it land, and when it is in the hands.
+    landings: Vec<(usize, f64, f64)>,
     /// When the fighters stand on the stage to be drawn: from landing off the line-up card until they fly back to
     /// it over the last bar (the screen draws them on the card and in flight).
     shown: (f64, f64),
@@ -216,6 +237,10 @@ impl Fighters {
             strikes: Vec::new(),
             bonks: Vec::new(),
             spins: Vec::new(),
+            teeters: Vec::new(),
+            stops: stops(m),
+            stop: m.clock.bar / 16.0,
+            landings: Vec::new(),
         };
         let mut now: Vec<Option<Sq>> = starts.iter().map(|&s| Some(s)).collect();
         let places = Places::new(m);
@@ -279,7 +304,24 @@ impl Fighters {
                             continue;
                         };
                         let lead = (o.t - t0).max(0.0);
-                        let travel = (lead * 0.5).max(0.0);
+                        let travel = if hole {
+                            lead * 0.5
+                        } else {
+                            // most of the time is the dive's: a square takes an eighth of it, less before a long one
+                            let squares = mv.path.len().saturating_sub(1) as f64;
+                            let share = if k == Kind::Throw {
+                                0.42
+                            } else {
+                                (0.12 * squares).min(0.38)
+                            };
+                            let least = if k == Kind::Throw {
+                                0.20
+                            } else {
+                                (0.04 * squares).min(0.10)
+                            };
+                            let needs = self.dive(m, places, turn, o, over).1;
+                            (lead - needs).clamp(least * lead, share * lead)
+                        };
                         if k == Kind::Throw {
                             // over the thrower's head to the square it goes off from, then over the edge
                             self.push(
@@ -388,6 +430,30 @@ impl Fighters {
             }
         }
         self.looks(m, turn, shape);
+        self.teeter(places, turn);
+    }
+
+    /// The fighters that came to an edge square in `turn` and stay on it: each rocks from when it stops until its
+    /// close-up is over, at the turn's end.
+    fn teeter(&mut self, places: &Places, turn: &Turn) {
+        let last = self.geo.n as i8 - 1;
+        for &who in &turn.teetering {
+            let end = places.at(who, turn.t_end - 1e-6);
+            let Some(s) = end.filter(|_| end != places.at(who, turn.t_start - 1e-6)) else {
+                continue;
+            };
+            let dc = f64::from(i8::from(s.c == last) - i8::from(s.c == 0));
+            let dir = (dc, f64::from(u8::from(s.r == last)));
+            let t0 = self.last_end(who).max(turn.t_one);
+            if dir != (0.0, 0.0) && t0 < turn.t_end - self.beat / 2.0 {
+                self.teeters.push(Teeter {
+                    who,
+                    t0,
+                    t1: turn.t_end,
+                    dir,
+                });
+            }
+        }
     }
 
     /// The wind-up, the strikes, the hits and a spinner's turn of `turn`.
@@ -456,35 +522,56 @@ impl Fighters {
     /// The dive of the out `o` from square `from`, setting off at `t0` and landing at `land`.
     #[allow(clippy::too_many_arguments)]
     fn off(&mut self, m: &Match, places: &Places, turn: &Turn, o: &Out, from: Sq, hole: bool, t0: f64, land: f64) {
-        let t0 = self.room_to_dive(o.who, t0, land);
-        let fall = (FALL_BEATS * self.beat).min((land - t0) / 2.0);
-        let edge = land - fall;
-        let dir = if hole {
-            hole_step(turn, from, went(m, places, turn, o))
-        } else {
-            let d = out_dir(m, &self.geo, places, turn, o);
-            (f64::from(d.dc), f64::from(d.dr))
-        };
-        let to = catch_spot(m, &self.geo, places, turn, o);
-        self.push(
-            o.who,
-            t0,
-            land,
-            How::Off {
+        if hole {
+            let t0 = self.room_to_dive(o.who, t0, land, FALL_BEATS * self.beat);
+            let fall = (FALL_BEATS * self.beat).min((land - t0) / 2.0);
+            let how = How::Hole {
                 from,
-                dir,
-                hole,
-                edge,
-                to,
-            },
-        );
+                dir: hole_step(turn, from, went(m, places, turn, o)),
+                edge: land - fall,
+            };
+            self.push(o.who, t0, land, how);
+            return;
+        }
+        let (how, needs) = self.dive(m, places, turn, o, from);
+        let t0 = self.room_to_dive(o.who, t0, land, needs.max(FLIGHT_BEATS * self.beat));
+        // in the hands on time, or as soon after as it can fly there
+        let mut lands = land;
+        while self.airtime(t0, lands) < needs - 1e-9 {
+            lands += (needs - self.airtime(t0, lands)).max(1e-4);
+        }
+        self.landings.push((o.who, land, lands));
+        self.push(o.who, t0, lands, how);
     }
 
-    /// When fighter `f`'s dive landing at `land` sets off, at `t0` or earlier: a dive takes [`FALL_BEATS`] at least,
+    /// The dive of the out `o` over the edge of square `from`, and how long it takes at least.
+    fn dive(&self, m: &Match, places: &Places, turn: &Turn, o: &Out, from: Sq) -> (How, f64) {
+        let d = out_dir(m, &self.geo, places, turn, o);
+        let dir = (f64::from(d.dc), f64::from(d.dr));
+        let to = catch_spot(m, &self.geo, places, turn, o);
+        let at = self.geo.ball_at(f64::from(from.c), f64::from(from.r));
+        let (way, needs) = paced(&self.geo, &flight(&self.geo, at, dir, to), self.beat);
+        let turn = if to.0 - at.0 + 60.0 * dir.0 < 0.0 { -1.0 } else { 1.0 };
+        (How::Dive { dir, way, turn }, needs)
+    }
+
+    /// How long the music has from `a` until `b`, both the picture's times past any hit stop: the picture runs double
+    /// just after one, so that stretch counts half.
+    fn airtime(&self, a: f64, b: f64) -> f64 {
+        let half = |h: f64| (b.min(h + 2.0 * self.stop) - a.max(h)).max(0.0) / 2.0;
+        b - a - self.stops.iter().map(|&h| half(h)).sum::<f64>()
+    }
+
+    /// When fighter `f`'s dive that the record lands at `t` is in the crowd's hands: then, or a moment later when it was
+    /// struck too late to fly there by then.
+    pub(super) fn lands(&self, f: usize, t: f64) -> f64 {
+        self.landings.iter().find(|l| l.0 == f && l.1 == t).map_or(t, |l| l.2)
+    }
+
+    /// When fighter `f`'s dive landing at `land` sets off, at `t0` or earlier: it takes `want` seconds at least,
     /// so one pushed to the edge just as it lands still goes over the edge and falls into the hands rather than
     /// jumping there. Its moves before play faster to make the room, each in half its time at the least.
-    fn room_to_dive(&mut self, f: usize, t0: f64, land: f64) -> f64 {
-        let want = FALL_BEATS * self.beat;
+    fn room_to_dive(&mut self, f: usize, t0: f64, land: f64, want: f64) -> f64 {
         let Some(list) = self.segs.get_mut(f).filter(|_| land - t0 < want) else {
             return t0;
         };
@@ -554,38 +641,38 @@ impl Fighters {
                     ..stand((lerp(a.0, b.0, e), lerp(a.1, b.1, e)))
                 }
             }
-            How::Off {
-                from,
-                dir,
-                hole,
-                edge,
-                to,
-            } => {
+            How::Hole { from, dir, edge } => {
                 if t >= s.t1 {
                     return None;
                 }
-                let a = sq_f(*from);
-                let reach = if *hole { 1.0 } else { REACH };
-                if t < *edge {
-                    let off = reach * ease_out(seg(t, s.t0, *edge));
-                    stand((a.0 + dir.0 * off, a.1 + dir.1 * off))
+                let (a, off) = (sq_f(*from), ease_out(seg(t, s.t0, *edge)));
+                let v = seg(t, *edge, s.t1);
+                Pose {
+                    lift: -110.0 * v * v,
+                    scale: 1.0 - 0.45 * v,
+                    grounded: v <= 0.0,
+                    ..stand((a.0 + dir.0 * off, a.1 + dir.1 * off))
+                }
+            }
+            How::Dive { dir, way, turn } => {
+                if t >= s.t1 {
+                    return None;
+                }
+                let u = if s.t1 > s.t0 {
+                    (self.airtime(s.t0, t) / self.airtime(s.t0, s.t1)).clamp(0.0, 1.0)
                 } else {
-                    let v = seg(t, *edge, s.t1);
-                    let at = (a.0 + dir.0 * reach, a.1 + dir.1 * reach);
-                    if *hole {
-                        Pose {
-                            lift: -110.0 * v * v,
-                            scale: 1.0 - 0.45 * v,
-                            grounded: false,
-                            ..stand(at)
-                        }
-                    } else {
-                        Pose {
-                            fall: Some(Fall { v, dir: *dir, to: *to }),
-                            grounded: false,
-                            ..stand(at)
-                        }
-                    }
+                    1.0
+                };
+                let f = u * (way.len() - 1) as f64;
+                let j = (f as usize).min(way.len() - 2);
+                let (p, q, w) = (way[j], way[j + 1], f - j as f64);
+                let (x, y) = (lerp(p.0, q.0, w), lerp(p.1, q.1, w));
+                Pose {
+                    lift: lerp(p.2, q.2, w) - Geo::BALL_R,
+                    angle: turn * dmath::TAU * u,
+                    fall: Some(Fall { v: u, dir: *dir }),
+                    grounded: false,
+                    ..stand(((x - self.geo.x0) / self.geo.cw - 0.5, (y - self.geo.y0) / ch - 0.5))
                 }
             }
         };
@@ -594,23 +681,33 @@ impl Fighters {
                 pose.angle += dmath::TAU * ease(seg(t, a, b));
             }
         }
+        if let Some(k) = self.teeters.iter().find(|k| k.who == f && t >= k.t0 && t < k.t1) {
+            // out toward the edge on each beat and back between, dying away before its turn's end
+            let out = 0.5 - 0.5 * dmath::cos(dmath::TAU * (t - k.t0) / self.beat);
+            let on = seg(t, k.t0, k.t0 + 0.25 * self.beat) * seg(k.t1 - t, 0.03 * self.beat, 0.5 * self.beat);
+            let tip = on * (1.35 * out - 0.35);
+            pose.c += k.dir.0 * tip * ROCK.1 / self.geo.cw;
+            pose.r += k.dir.1 * tip * ROCK.1 / ch;
+            let side = if k.dir.0 == 0.0 { 1.0 } else { k.dir.0 };
+            pose.angle += side * tip * ROCK.0 * dmath::PI / 180.0;
+        }
         Some(pose)
     }
 
-    /// Whether fighter `f` is diving over an edge at `t`: from setting off for the edge until early in its fall, its
-    /// swing out done (the camera keeps it whole on the screen until then).
+    /// Whether fighter `f` is diving over an edge at `t`: from setting off for it until it is past it (the camera
+    /// keeps it whole on the screen until then).
     pub(super) fn diving(&self, f: usize, t: f64) -> bool {
-        let Some(list) = self.segs.get(f) else {
-            return false;
-        };
-        let i = list.partition_point(|s| s.t0 <= t).max(1) - 1;
-        match &list[i].how {
-            How::Off { hole: false, edge, .. } => {
-                let s = &list[i];
-                t >= s.t0 && t < s.t1 && seg(t, *edge, s.t1) < DIVING_FALL
-            }
-            _ => false,
-        }
+        self.flying(f, t).is_some_and(|(x, y, _)| {
+            let r = 0.5 * Geo::BALL_R;
+            x > self.geo.x0 - r && x < self.geo.x1() + r && y < self.geo.front() + r
+        })
+    }
+
+    /// Where fighter `f`'s ball's middle is at `t` if it is in the air on a dive over an edge.
+    pub(super) fn flying(&self, f: usize, t: f64) -> Option<(f64, f64, f64)> {
+        let p = self.pose(f, t).filter(|p| p.fall.is_some())?;
+        let (x, y) = self.at(&p);
+        Some((x, y, Fighters::height(&p)))
     }
 
     /// Draws the fighters on the stage only from `from` until `until`: the line-up card holds them before, and
@@ -619,29 +716,14 @@ impl Fighters {
         self.shown = (from, until);
     }
 
-    /// The floor point a pose's ball is over. A fall swings out the way it went before it comes in to the hands.
+    /// The floor point a pose's ball is over.
     pub fn at(&self, p: &Pose) -> (f64, f64) {
-        let (x, y) = self.geo.ball_at(p.c, p.r);
-        match p.fall {
-            Some(Fall { v, dir, to }) => (
-                x + (to.0 - x) * v * v + dir.0 * SWING * dmath::sin(v * dmath::PI),
-                y + (to.1 - y) * v * v,
-            ),
-            None => (x, y),
-        }
+        self.geo.ball_at(p.c, p.r)
     }
 
-    /// How high a pose's ball's middle is over the boards: standing, its radius; a fall arcs over the edge and down to
-    /// the hands that catch it ([`CATCH_AT`]).
+    /// How high a pose's ball's middle is over the boards: standing, its radius.
     fn height(p: &Pose) -> f64 {
-        let up = Geo::BALL_R * p.scale + p.lift;
-        match p.fall {
-            Some(Fall { v, .. }) => {
-                let hands = Geo::FIELD_H + CATCH_AT.1;
-                up + (hands - up) * v * v + DIVE_ARC * dmath::sin(v * dmath::PI)
-            }
-            None => up,
-        }
+        Geo::BALL_R * p.scale + p.lift
     }
 
     /// The floor point fighter `f`'s ball is over at `t` and its radius, if it is on (or over) the stage.
@@ -684,6 +766,11 @@ impl Fighters {
         (white, sq, red)
     }
 
+    /// Whether fighter `f` rocks on its edge square at `t`.
+    fn rocks(&self, f: usize, t: f64) -> bool {
+        self.teeters.iter().any(|k| k.who == f && t >= k.t0 && t < k.t1)
+    }
+
     /// Whether the fighters stand on the stage at `t` ([`Fighters::show_between`]).
     fn on_stage(&self, t: f64) -> bool {
         t >= self.shown.0 && t < self.shown.1
@@ -709,9 +796,8 @@ impl Fighters {
             let mut ball = Ball::new(f, (x, y, Fighters::height(&p)));
             let (white, squash, _) = self.fx(f, t);
             ball.scale = p.scale;
-            // a dive tips the way it goes
-            let lean = p.fall.map_or(0.0, |f| f.dir.0 * 0.4 * f.v);
-            ball.roll = ((p.angle + lean).rem_euclid(dmath::TAU) * 180.0 / dmath::PI / ROLL_STEP).round() * ROLL_STEP;
+            let step = if self.rocks(f, t) { 2.0 } else { ROLL_STEP };
+            ball.roll = (p.angle.rem_euclid(dmath::TAU) * 180.0 / dmath::PI / step).round() * step;
             if squash != 1.0 {
                 ball.squash = Some((1.0 + (1.0 - squash) * 0.6, squash));
             }
@@ -804,6 +890,81 @@ fn ring(sheet: &mut Sheet, at: (f64, f64), col: V3, on: f64, windup: Option<(f64
     }
 }
 
+/// When each hit stop of the match starts ([`picture_time`]).
+fn stops(m: &Match) -> Vec<f64> {
+    let half = m.clock.bar / 32.0;
+    m.turns
+        .iter()
+        .filter_map(|turn| {
+            let mut hits = turn.events.iter().map(|e| e.t).filter(|&t| t >= turn.t_one - 1e-9);
+            hits.find(|&t| (picture_time(m, t + half) - t).abs() < 1e-9)
+        })
+        .collect()
+}
+
+/// The points a dive's ball goes through over the floor points `way`, from standing on the boards to lying in the hands,
+/// with a hop, each as long after the one before; and how long it takes at least, seconds. It flies as thrown, or, when
+/// that is too fast for the eye in a good part of a `beat`, as far on the screen in every step.
+fn paced(geo: &Geo, way: &[(f64, f64)], beat: f64) -> (Vec<(f64, f64, f64)>, f64) {
+    let up = DIVE_ARC.0 + DIVE_ARC.1 * length(way);
+    let at = |u: f64| {
+        let (x, y) = along(way, u);
+        (x, y, Geo::BALL_R + (HELD - Geo::BALL_R) * u + 4.0 * up * u * (1.0 - u))
+    };
+    let thrown: Vec<(f64, f64, f64)> = (0..=WAY).map(|k| at(k as f64 / WAY as f64)).collect();
+    let (x, y, _) = geo.whole();
+    let view = geo.view((x, y, 1.0), (0.0, 0.0));
+    let px: Vec<f64> = view
+        .to_screen_all(&thrown)
+        .windows(2)
+        .map(|p| dmath::hypot(p[1].0 - p[0].0, p[1].1 - p[0].1))
+        .collect();
+    let most = px.iter().copied().fold(0.0f64, f64::max) * WAY as f64 / FASTEST;
+    if most <= 0.8 * beat {
+        return (thrown, most);
+    }
+    let total: f64 = px.iter().sum();
+    let mut even = vec![thrown[0]];
+    let (mut j, mut done) = (0, 0.0);
+    for k in 1..WAY {
+        let want = total * k as f64 / WAY as f64;
+        while j + 1 < WAY && done + px[j] < want {
+            done += px[j];
+            j += 1;
+        }
+        even.push(at((j as f64 + (want - done) / px[j].max(1e-9)) / WAY as f64));
+    }
+    even.push(thrown[WAY]);
+    (even, total / FASTEST)
+}
+
+/// The way over the floor of a dive from floor point `at`, off the stage `geo` the way `dir`, to the hands at `to`: over the
+/// front in one curve; over a side, straight out past the edge, along outside it ([`OUTSIDE`]) and round its corner into
+/// the front crowd, so it never passes through anyone standing in the first column.
+fn flight(geo: &Geo, at: (f64, f64), dir: (f64, f64), to: (f64, f64)) -> Vec<(f64, f64)> {
+    let curve = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| {
+        (0..=12).map(move |k| {
+            let u = f64::from(k) / 12.0;
+            let (p, q, r) = ((1.0 - u) * (1.0 - u), 2.0 * u * (1.0 - u), u * u);
+            (p * a.0 + q * b.0 + r * c.0, p * a.1 + q * b.1 + r * c.1)
+        })
+    };
+    let front = geo.front();
+    if dir.0 == 0.0 {
+        return curve(at, (at.0, front + 20.0), to).collect();
+    }
+    let x = if dir.0 < 0.0 {
+        geo.x0 - OUTSIDE
+    } else {
+        geo.x1() + OUTSIDE
+    };
+    let round = (x, front - 30.0);
+    let out = (x, (at.1 + 90.0).min(round.1));
+    curve(at, (x, at.1 + 20.0 * dir.1), out)
+        .chain(curve(round, (x, front + 70.0), to))
+        .collect()
+}
+
 /// The way into the hole of a hole out from `from`, in squares: onto the next square the way it `went` when the
 /// hole is there, else onto a hole next to it, else none (the square gave way under it).
 fn hole_step(turn: &Turn, from: Sq, went: Option<Dir>) -> (f64, f64) {
@@ -826,7 +987,7 @@ fn hole_step(turn: &Turn, from: Sq, went: Option<Dir>) -> (f64, f64) {
 #[cfg(test)]
 pub(super) mod tests {
     use super::super::places::Places;
-    use super::super::tests::{cracking, hand_made, hand_turn, matches};
+    use super::super::tests::{cracking, every_kit, hand_made, hand_turn, matches};
     use super::*;
     use bf_stagedive::lineup::Kind;
 
@@ -858,16 +1019,16 @@ pub(super) mod tests {
             for turn in &m.turns {
                 for o in turn.outs.iter().filter(|o| !o.hole) {
                     // the moment before it lands (a fall can be short when the push comes late)
-                    let Some(p) = fs.pose(o.who, o.t - 1e-9) else {
+                    let Some(p) = fs.pose(o.who, fs.lands(o.who, o.t) - 1e-9) else {
                         continue;
                     };
                     let fell = fs.at(&p);
                     let c = crowd
                         .catches
                         .iter()
-                        .find(|c| c.who == o.who && c.t == o.t)
+                        .find(|c| c.who == o.who && c.t == fs.lands(o.who, o.t))
                         .expect("caught");
-                    let ((x, y), _) = crowd.place(c, o.t).expect("held up as it lands");
+                    let ((x, y), _) = crowd.place(c, c.t).expect("held up as it lands");
                     let d = ((fell.0 - x) * (fell.0 - x) + (fell.1 - y) * (fell.1 - y)).sqrt();
                     assert!(
                         d < 1.0,
@@ -881,6 +1042,58 @@ pub(super) mod tests {
             }
         }
         assert!(seen > 20, "{seen} dives");
+    }
+
+    /// A dive never jumps: at 30 frames a second, seen from the whole-stage view, no diver's ball moves more than 26
+    /// pixels from one frame to the next, from setting off until it is in the hands.
+    #[test]
+    fn a_dive_never_jumps() {
+        let (mut seen, mut on_time, mut most, mut latest) = (0, 0, 0.0f64, 0.0f64);
+        for (i, m) in matches().iter().chain([cracking()]).chain(every_kit()).enumerate() {
+            let geo = Geo::new(m.stage);
+            let fs = Fighters::new(m, &geo);
+            let crowd = super::super::crowd::Crowd::new(m, &geo);
+            let (x, y, _) = geo.whole();
+            let view = geo.view((x, y, 1.0), (0.0, 0.0));
+            for (n, o) in m
+                .turns
+                .iter()
+                .flat_map(|t| t.outs.iter().map(move |o| (t, o)))
+                .filter(|o| !o.1.hole)
+            {
+                let at = |t: f64| {
+                    let p = fs.flying(o.who, t).or_else(|| {
+                        let held = crowd.all_held(t).into_iter().find(|h| h.who == o.who);
+                        held.map(|h| h.at)
+                    })?;
+                    Some(view.to_screen(p.0, p.1, p.2))
+                };
+                let mut was: Option<(f64, f64)> = None;
+                let from = (n.t_start * 30.0) as usize;
+                let to = ((o.t + 1.2) * 30.0) as usize;
+                let mut far = 0.0f64;
+                for f in from..to {
+                    let now = at(super::super::picture_time(m, f as f64 / 30.0));
+                    if let (Some(a), Some(b)) = (was, now) {
+                        far = far.max(dmath::hypot(a.0 - b.0, a.1 - b.1));
+                    }
+                    was = now;
+                }
+                let late = fs.lands(o.who, o.t) - o.t;
+                assert!(
+                    far <= 26.0,
+                    "match {i} turn {}: over {:?} {far:.1} px in a frame",
+                    n.n,
+                    o.over
+                );
+                (seen, on_time) = (seen + 1, on_time + usize::from(late < 1.0 / 30.0));
+                (most, latest) = (most.max(far), latest.max(late));
+            }
+        }
+        println!("{seen} dives, {on_time} on time, the latest {latest:.3} s after; {most:.1} px at most");
+        // (a push that comes right after another, off the back rows, has the furthest to fly in the least time)
+        assert!(latest < 0.6, "a dive lands {latest:.3} s late");
+        assert!(seen > 60 && 10 * on_time > 7 * seen, "{seen} dives, {on_time} on time");
     }
 
     #[test]
@@ -977,6 +1190,10 @@ pub(super) mod tests {
         for i in 1..=40 {
             let t = e.t_strike + (o.t - e.t_strike) * f64::from(i) / 41.0;
             let Some(p) = fs.pose(1, t) else { continue };
+            // (round the corner, in front of the stage, it comes back in to the hands)
+            if geo.tc(p.c, p.r).1 > geo.front() - 40.0 {
+                break;
+            }
             assert!(p.c <= was + 1e-9, "at {t:.3} it went back east to {:.2}", p.c);
             assert!(
                 was == f64::INFINITY || was - p.c < 0.4,

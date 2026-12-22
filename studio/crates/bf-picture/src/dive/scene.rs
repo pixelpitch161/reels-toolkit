@@ -1,6 +1,6 @@
 //! One moment of the video ([`Now`]) and what the picture draws of it inside the look kit's frame ([`Scene`]).
 
-use super::crowd::draw_hands;
+use super::crowd::Audience;
 use super::festival::{self, Festival};
 use super::led::Led;
 use super::sheet::Sheet;
@@ -33,8 +33,8 @@ impl Now {
     }
 }
 
-/// The picture's own parts of the kit's frame: the festival round the stage, the stage's top, and the hands that hold
-/// the fallen up.
+/// The picture's own parts of the kit's frame: the festival round the stage, the stage's top, and the crowd that
+/// catches the fallen.
 pub struct Scene<'a> {
     /// The place.
     pub place: &'a Festival,
@@ -44,8 +44,8 @@ pub struct Scene<'a> {
     pub led: &'a Led,
     /// The moment.
     pub now: &'a Now,
-    /// Each caught fighter the hands hold: its ball's middle, and how long since the catch.
-    pub hands: Vec<((f64, f64, f64), f64)>,
+    /// The crowd this moment (none in a frame of the stage alone).
+    pub crowd: Option<Audience<'a>>,
 }
 
 impl Hooks for Scene<'_> {
@@ -62,26 +62,28 @@ impl Hooks for Scene<'_> {
 
     fn items(&self, _view: &View) -> Vec<Item> {
         let mut items = self.place.items();
-        for (i, &((x, y, h), _)) in self.hands.iter().enumerate() {
-            // just in front of the ball they hold
-            let key = festival::OWN + i as u64;
-            items.push(Item {
-                at: (x, y + 8.0, h),
-                key,
-            });
+        if let Some(crowd) = &self.crowd {
+            crowd.items(&mut items);
         }
         items
     }
 
     fn draw_item(&self, item: &Item, fr: &mut Frame, view: &View, _rig: &Rig) {
         match item.key.checked_sub(festival::OWN) {
-            Some(i) => {
-                let (at, age) = self.hands[i as usize];
-                draw_hands(fr, view, at, age);
+            Some(key) => {
+                if let Some(crowd) = &self.crowd {
+                    crowd.draw_item(key, fr, view);
+                }
             }
             None => self
                 .place
                 .draw_item(item.key, fr, view, &self.now.show, self.led, self.now.pulse()),
+        }
+    }
+
+    fn over_world(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, view: &View, _drawn: &[DrawnBall]) {
+        if let Some(crowd) = &self.crowd {
+            crowd.over_world(arr, view);
         }
     }
 

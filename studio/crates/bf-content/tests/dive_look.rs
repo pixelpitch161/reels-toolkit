@@ -115,9 +115,9 @@ fn write(path: &Path, img: &Rgb8) {
     bf_testdata::write_png_rgb(path, img.w, img.h, &img.data);
 }
 
-/// The stills side by side, eight in a row.
-fn sheet(stills: &[Rgb8]) -> Rgb8 {
-    let across = stills.len().min(8);
+/// The stills side by side, `across` in a row.
+fn sheet(stills: &[Rgb8], across: usize) -> Rgb8 {
+    let across = stills.len().min(across);
     let (w, h) = (stills[0].w, stills[0].h);
     let mut out: Rgb8 = Img::new(across * (w + 4), stills.len().div_ceil(across) * (h + 4), 3);
     for (i, still) in stills.iter().enumerate() {
@@ -156,7 +156,7 @@ fn stills() {
         });
         let all: Vec<Rgb8> = drawn.into_iter().filter_map(|d| d.into_inner()).collect();
         if only.is_empty() {
-            write(&dir.join(format!("{}_sheet.png", fight.name)), &sheet(&all));
+            write(&dir.join(format!("{}_sheet.png", fight.name)), &sheet(&all, 8));
         }
     }
 }
@@ -209,6 +209,40 @@ fn the_moments_are_in_the_video() {
         );
         for name in ["lineup", "windup", "push", "dive", "catch", "ko", "last"] {
             assert!(all.iter().any(|m| m.0 == name), "{}: no {name}", fight.name);
+        }
+    }
+}
+
+/// A strip a dive: from the push to its seat in the crowd, twelve frames in two rows, at a third of the video's size
+/// (`<fight>_dive<number>_<way><column>.png`). `DIVE_LOOK=name,name` keeps the strips whose names hold one of the names.
+#[test]
+#[ignore = "writes strips to look at: DIVE_LOOK_OUT=dir"]
+fn dives() {
+    const AT: [f64; 12] = [-0.44, -0.34, -0.24, -0.14, -0.04, 0.06, 0.16, 0.32, 0.5, 0.95, 1.5, 3.6];
+    let dir = PathBuf::from(std::env::var_os("DIVE_LOOK_OUT").expect("DIVE_LOOK_OUT: the folder for the strips"));
+    std::fs::create_dir_all(&dir).expect("the folder");
+    let only = std::env::var("DIVE_LOOK").unwrap_or_default();
+    let only: Vec<&str> = only.split(',').filter(|s| !s.is_empty()).collect();
+    for fight in fights() {
+        let last = fight.m.stage as i8 - 1;
+        for (i, o) in fight.m.turns.iter().flat_map(|t| &t.outs).enumerate() {
+            let way = match o.over {
+                _ if o.hole => "hole",
+                s if s.r == last => "front",
+                s if s.c == 0 || s.c == last => "side",
+                _ => "other",
+            };
+            let name = format!("{}_dive{i}_{way}{}{}", fight.name, o.over.c, o.over.r);
+            if !only.is_empty() && !only.iter().any(|k| name.contains(k)) {
+                continue;
+            }
+            let drawn: Vec<std::sync::OnceLock<Rgb8>> = AT.iter().map(|_| Default::default()).collect();
+            on_all_cores(AT.len(), |k| {
+                let f = ((o.t + AT[k]) * 30.0).round().max(0.0) as usize;
+                drawn[k].set(fight.pic.frame(f)).expect("drawn once");
+            });
+            let all: Vec<Rgb8> = drawn.into_iter().filter_map(|d| d.into_inner()).collect();
+            write(&dir.join(format!("{name}.png")), &sheet(&all, 6));
         }
     }
 }
