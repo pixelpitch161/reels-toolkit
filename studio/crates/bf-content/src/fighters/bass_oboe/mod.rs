@@ -40,6 +40,7 @@ mod kit;
 pub mod look;
 mod part;
 pub mod personality;
+mod pit;
 mod returns;
 pub mod sound;
 #[path = "../horn/vfx.rs"]

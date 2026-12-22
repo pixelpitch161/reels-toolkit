@@ -178,6 +178,12 @@ impl PictureCtx {
             Some(o) => o.sprite.clone(),
             None => self.sprite(k, rp * self.looks[k].sprite_k(), yaw, roll),
         };
+        // (opt-in `squeezes_sprite`) squeezed with the ball
+        let spr = if sq && self.looks.iter().any(|l| l.squeezes_sprite(self, k, st, t)) {
+            Arc::new(squeezed(&spr, sx_, sy_))
+        } else {
+            spr
+        };
         // Python reads the sprite's height for both sides and its fourth channel as the alpha: a sprite that is not
         // square RGBA is a look's bug (numpy would cut it or raise). A debug build stops; a release build draws
         // the ball without it.
@@ -282,6 +288,24 @@ impl PictureCtx {
         }
         (s, rp)
     }
+}
+
+/// The square sprite `spr` made `sx` times as wide and `sy` times as high about its middle, pixel for pixel.
+fn squeezed(spr: &Img<u8>, sx: f64, sy: f64) -> Img<u8> {
+    let n = spr.h as f64;
+    // (odd as every sprite is, so that its middle stays a pixel)
+    let m = ((n * sx.max(sy)).ceil() as usize) | 1;
+    let mut out = Img::new(m, m, 4);
+    let from = |i: usize, k: f64| ((i as f64 + 0.5 - 0.5 * m as f64) / k.max(1e-3) + 0.5 * n).floor();
+    for y in 0..m {
+        for x in 0..m {
+            let (u, v) = (from(x, sx), from(y, sy));
+            if u >= 0.0 && v >= 0.0 && u < n && v < n {
+                out.px_mut(x, y).copy_from_slice(spr.px(u as usize, v as usize));
+            }
+        }
+    }
+    out
 }
 
 /// One sample of `lit = sub[..., :3].astype(np.float32) * (1.06 + 0.3 * glow)` for a Python-float `glow`: numpy keeps

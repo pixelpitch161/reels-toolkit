@@ -280,9 +280,10 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     birthday(f, k);
 }
 
-/// A decade's bell: the first moment outside a special that the enemy is 20, 40, 60 or 80.
+/// A decade's bell: the first moment outside a special that the enemy is 20, 40, 60 or 80. (On the very step the hands
+/// clap shut a special may be about to start: the bell waits to see.)
 fn birthday(f: &mut Fight, k: usize) {
-    if special(f, k) || f.winner.is_some() {
+    if special(f, k) || closing::clapped(f, k) || f.winner.is_some() {
         return;
     }
     let o = 1 - k;

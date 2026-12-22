@@ -7,6 +7,7 @@ use std::sync::Arc;
 use bf_core::dmath;
 use bf_core::event::Event;
 use bf_core::roster::FighterCfg;
+use bf_picture::bold::HitSize;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::img::{Img, RgbF};
 use bf_picture::lighting::Lights;
@@ -244,6 +245,14 @@ impl Look for BassOboeLook {
         self.parts().iter().any(|q| q.takes_ko())
     }
 
+    fn squeezes_sprite(&self, _p: &PictureCtx, kk: usize, _st: &BallState, t: f64) -> bool {
+        kk != self.k && self.parts().iter().any(|q| q.squeezes_foe(t))
+    }
+
+    fn bold_hit_size(&self, _p: &PictureCtx, e: &Event, by_damage: HitSize) -> Option<HitSize> {
+        self.parts().iter().all(|q| q.pops(e)).then_some(by_damage)
+    }
+
     fn hides_hp(&self, _p: &PictureCtx, kk: usize, t: f64) -> bool {
         kk != self.k && self.parts().iter().any(|q| q.hides_foe_hp(t))
     }
@@ -258,7 +267,9 @@ impl Look for BassOboeLook {
         rp: f64,
         _yaw: f64,
     ) -> Option<BallSprite<'a>> {
-        if kk != self.k || st.shattered || t >= p.t_ko || !self.out(t) {
+        // (it keeps hold of THE WORKS' lever through the freeze after a K.O.)
+        let out = if t < p.t_ko { self.out(t) } else { self.works.out(t) };
+        if kk != self.k || st.shattered || !out {
             return None;
         }
         let r = np::clip((rp * self.sprite_k()).round(), 12.0, 30.0) as usize;
