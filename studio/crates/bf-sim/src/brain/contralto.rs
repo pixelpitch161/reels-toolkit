@@ -73,6 +73,10 @@ const WHIP: f64 = 16.0;
 const JUMP_REACH: f64 = 2.5;
 /// Beats it sits before it starts to reel a slack chain in, a clip every half beat.
 const PATIENCE: f64 = 1.5;
+/// An enemy this near a ball that has sat this many beats comes to wrestle, not to run: it is held off at one clip's
+/// length and goes over all the same.
+const HUG: f64 = 1.5;
+const HUG_WAIT: f64 = 0.5;
 /// Beats the enemy runs on the spot at least, before the yank's beat.
 const SPOT: f64 = 0.45;
 /// Beats the yank carries the enemy over.
@@ -80,6 +84,9 @@ pub const OVER: f64 = 1.0;
 /// How far behind the fighter it comes down: at least, at most.
 const DOWN_MIN: f64 = 1.45;
 const DOWN_MAX: f64 = 2.8;
+/// However short the chain is held, it runs out again on the way over: it is thrown at least this far where there is
+/// room.
+const THROW: f64 = 2.4;
 /// A boost above this throws it off the chain it sits on.
 pub const KNOCKED: f64 = 1.5;
 /// The rope speed boost that shakes a clip off.
@@ -90,7 +97,7 @@ const DAZE: f64 = 0.05;
 /// Balance: see the numbers in `docs/studio/HANDOFF.md`. Every damage number times [`TUNE`], and every hit on it
 /// counts [`FRAIL`] times.
 pub(crate) const TUNE: f64 = 1.7;
-pub(crate) const FRAIL: f64 = 1.4;
+pub(crate) const FRAIL: f64 = 1.65;
 const DMG_CLIP: f64 = 1.6;
 const DMG_TRAP: f64 = 1.2;
 const DMG_YANK: f64 = 2.5;
@@ -802,10 +809,11 @@ fn act(f: &mut Fight, k: usize) {
                 f.ev("ca_reel", k as i64, vec![iv((n - reeled) as i64)]);
                 return;
             }
-            let len = radius(f, o) + LINK * left as f64;
             let gap = geom::sub(f.balls[o].p, me);
             let d = geom::norm(gap);
-            if d < len - 0.02 || !free(f, o) {
+            let hug = d < HUG && t - t0 > HUG_WAIT * beat;
+            let len = radius(f, o) + LINK * if hug { 1.0 } else { left as f64 };
+            if (d < len - 0.02 && !hug) || !free(f, o) {
                 return;
             }
             // taut: the enemy runs on the spot until the beat
@@ -832,7 +840,7 @@ fn act(f: &mut Fight, k: usize) {
                 return;
             }
             let lim = f.rules.a - radius(f, o) - 0.02;
-            let (u2, down) = over_way(me, u, len, lim);
+            let (u2, down) = over_way(me, u, len.max(THROW), lim);
             let t2 = t1 + OVER * beat;
             f.brain.contralto[k].mode = Mode::Yank {
                 t0: t1,
