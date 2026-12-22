@@ -850,13 +850,23 @@ impl<'a> Watch<'a> {
         let (p, q) = (view(p), view(q));
         let seen = |at: (f64, f64)| (0.0..=W as f64).contains(&at.0) && (TOP_BAR..=H as f64).contains(&at.1);
         let side = self.geo.side();
+        // each point goes straight, eased, and counts while it is on the screen
+        let swiftest = |(a, b): ((f64, f64), (f64, f64))| {
+            let most = (1..16)
+                .map(|k| f64::from(k) / 16.0)
+                .filter(|u| {
+                    let e = u * u * (3.0 - 2.0 * u);
+                    seen((lerp(a.0, b.0, e), lerp(a.1, b.1, e)))
+                })
+                .map(|u| 6.0 * u * (1.0 - u))
+                .fold(0.0, f64::max);
+            most * dmath::hypot(a.0 - b.0, a.1 - b.1)
+        };
         let far = (0..25)
             .map(|k| (f64::from(k % 5) * side / 4.0, f64::from(k / 5) * side / 4.0))
-            .map(|(x, y)| (p.to_screen(x, y, 0.0), q.to_screen(x, y, 0.0)))
-            .filter(|&(a, b)| seen(a) || seen(b) || seen((0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1))))
-            .map(|(a, b)| dmath::hypot(a.0 - b.0, a.1 - b.1))
+            .map(|(x, y)| swiftest((p.to_screen(x, y, 0.0), q.to_screen(x, y, 0.0))))
             .fold(0.0, f64::max);
-        1.5 * far / (len * 30.0)
+        far / (len * 30.0)
     }
 
     /// Every stop's view as the stops stand.
@@ -1781,7 +1791,7 @@ mod tests {
                 let view = geo.view(cam, (0.0, 0.0));
                 let (tp, hold) = (picture_time(m, t), held(keys, t));
                 let foot = H as f64;
-                let out = |b: &[f64; 4]| b[2] <= 0.0 || b[0] >= W as f64 || b[1] >= foot;
+                let out = |b: &[f64; 4]| b[2] <= 0.0 || b[0] >= W as f64 || b[1] > foot - 0.5;
                 for f in 0..m.fighters.len() {
                     let (Some(p), Some((at, r))) = (fs.pose(f, tp), fs.ball3(f, tp)) else {
                         continue;
