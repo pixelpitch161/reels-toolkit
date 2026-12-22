@@ -162,7 +162,7 @@ impl DivePicture {
         let places = Places::new(&m);
         cards.plan_flights(&cam, &fighters, &places);
         Ok(DivePicture {
-            place: Festival::new(&geo, kit.floor(), sides),
+            place: Festival::new(&geo),
             kit: Arc::new(kit),
             boards: Sheet::boards(&geo),
             top_bar: TopBar::new(&m, &art.names),
@@ -293,7 +293,7 @@ impl DivePicture {
             rig: now.show.rig.clone(),
             surfaces: &surfaces,
             solids: &solids,
-            people: &[],
+            people: self.place.people(),
             crowd: Default::default(),
             balls: &balls,
             shatters: &[],
