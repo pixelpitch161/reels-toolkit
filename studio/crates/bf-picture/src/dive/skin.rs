@@ -70,8 +70,14 @@ pub(super) fn draw(img: &mut impl Surface, view: &View, skin: &Skin, i0: usize, 
     if s.iter().any(|p| !p.0.is_finite() || !p.1.is_finite()) {
         return;
     }
+    // (only where this stretch is)
+    let i1 = i1.min(s.len() / n - 1);
+    if i0 >= i1 {
+        return;
+    }
+    let here = &s[i0 * n..(i1 + 1) * n];
     let of = |v: fn(&(f64, f64)) -> f64| {
-        s.iter()
+        here.iter()
             .map(v)
             .fold((f64::MAX, f64::MIN), |b, v| (b.0.min(v), b.1.max(v)))
     };

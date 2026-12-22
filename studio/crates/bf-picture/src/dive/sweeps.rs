@@ -11,7 +11,7 @@ use super::air::{Band, P3, What};
 use super::fx::behind;
 use super::fx::{DUST, Fx, MID, Place, Tool, WHITE, along, angle, bump, dist, ei, eo, lerp, polar, seg, up};
 use super::geo::Geo;
-use super::pen::{INK, mix};
+use super::pen::{INK, Pen, mix};
 use super::powers::{Play, Scene, Strike, centre_of, links, main_dir};
 use super::push::touch;
 use super::skin::{Skin, vivid};
@@ -159,9 +159,9 @@ pub(super) fn burst(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, (i, n): (u
     }
     let last = i + 1 == n;
     let size = if last {
-        1.3
+        1.35
     } else {
-        0.75 + 0.35 * i as f64 / n.max(2) as f64
+        0.95 + 0.2 * i as f64 / n.max(2) as f64
     };
     let me = scene.at(s.from);
     let few = if s.hits.len() > 2 { 0.75 } else { 1.0 };
@@ -213,7 +213,7 @@ fn star_of_light(fx: &mut Fx, at: (f64, f64), r: f64, u: f64, col: V3, seed: u64
         return;
     }
     let (left, turn) = (1.0 - u, rnd(seed, 1));
-    let out = r * (0.72 + 0.28 * eo(3.0 * u));
+    let out = r * (0.88 + 0.12 * eo(3.0 * u));
     let points = |k: f64, thin: f64| -> Vec<(f64, f64)> {
         (0..32u32)
             .map(|i| {
@@ -226,11 +226,18 @@ fn star_of_light(fx: &mut Fx, at: (f64, f64), r: f64, u: f64, col: V3, seed: u64
             })
             .collect()
     };
-    fx.floor().poly(&points(1.05, 1.1), mix(col, INK, 0.55), 0.55 * left);
-    fx.floor().poly(&points(1.0, 1.0), col, 0.85 * left);
-    let mut pen = fx.light();
-    pen.poly(&points(1.0, 1.0), col, 0.35 * left);
-    pen.poly(&points(0.72, 0.8), mix(col, WHITE, 0.6), 0.55 * left * left);
+    // (its middle and each point by itself: one great polygon would be tried against every texel it spans)
+    let lay = |mut pen: Pen, pts: &[(f64, f64)], col: V3, a: f64| {
+        let foot: Vec<(f64, f64)> = pts.iter().copied().skip(1).step_by(2).collect();
+        pen.poly(&foot, col, a);
+        for (k, &tip) in pts.iter().step_by(2).enumerate() {
+            pen.poly(&[foot[(k + foot.len() - 1) % foot.len()], tip, foot[k]], col, a);
+        }
+    };
+    lay(fx.floor(), &points(1.05, 1.1), mix(col, INK, 0.55), 0.55 * left);
+    lay(fx.floor(), &points(1.0, 1.0), col, 0.85 * left);
+    lay(fx.light(), &points(1.0, 1.0), col, 0.35 * left);
+    lay(fx.light(), &points(0.72, 0.8), mix(col, WHITE, 0.6), 0.55 * left * left);
 }
 
 /// Spikes of light flung out from `at` over the picture, `r` out at the end.
@@ -326,8 +333,8 @@ pub(super) fn big_ring(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3
             col,
             1.4 - 1.4 * down,
         );
-        fx.floor().disc(to, r, col, 0.42 * (1.0 - down));
-        fx.light().disc(to, r, col, 0.10 * (1.0 - down));
+        fx.floor().disc(to, r, col, 0.30 * (1.0 - down));
+        fx.light().disc(to, r, col, 0.05 * (1.0 - down));
     }
     fx.shock(me, 120.0, seg(age, 0.0, 0.4), scene.ring(p.who));
     fx.shock(to, 262.0, seg(age, 0.0, 0.55), col);
@@ -441,7 +448,7 @@ pub(super) fn line(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, ag
     let tone = tones(col);
     // the track
     let (cool, gone) = (seg(age, 0.12, 0.9), 1.0 - seg(age, 1.0, 1.6));
-    let strip = |pen: &mut super::pen::Pen, half: f64, c: V3, k: f64, seed: u64| {
+    let strip = |pen: &mut Pen, half: f64, c: V3, k: f64, seed: u64| {
         // ragged edges
         let n = 24u32;
         let edge = |i: u32, sign: f64| {
@@ -573,10 +580,13 @@ enum Shade {
     White,
 }
 
+/// A point of a wave's front: where, and the way it goes there.
+type Front = ((f64, f64), (f64, f64));
+
 /// The surge of a wave: a rolling wall along `path`, each of its points with the way the wall goes there, `high` at its
 /// crest and `deep` times as thick as [`CUT`], its lip reaching out `over` times as far. `run` moves the light in it.
 #[allow(clippy::too_many_arguments)]
-fn surge(path: &[((f64, f64), (f64, f64))], high: f64, deep: f64, over: f64, col: V3, run: f64, a: f64) -> Skin {
+fn surge(path: &[Front], high: f64, deep: f64, over: f64, col: V3, run: f64, a: f64) -> Skin {
     let t = tones(col);
     let looped = path.len() > 2 && path[0].0 == path[path.len() - 1].0;
     let n = path.len() - 1;
@@ -593,7 +603,11 @@ fn surge(path: &[((f64, f64), (f64, f64))], high: f64, deep: f64, over: f64, col
         let (tall, lip) = if looped {
             (0.86 + 0.24 * rnd(31, i / 2), 0.75 + 0.5 * rnd(37, i / 2))
         } else {
-            (0.74 + 0.40 * swell(31, 1.3), 0.70 + 0.65 * swell(37, 1.9))
+            {
+                // (seen from before or behind, its crest is its outline: peaks and hollows)
+                let (least, more) = if over < 0.5 { (0.52, 0.72) } else { (0.74, 0.40) };
+                (least + more * swell(31, 1.3), 0.70 + 0.65 * swell(37, 1.9))
+            }
         };
         for (j, &((f, h), _)) in CUT.iter().enumerate() {
             let tip = if (9..=13).contains(&j) {
@@ -745,7 +759,11 @@ pub(super) fn wave(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, ag
             0.55
         };
     // (coming at the camera it shows its face, under a short lip)
-    let over = if across && !away { 0.34 } else { 1.0 };
+    let over = match (across, away) {
+        (true, false) => 0.34,
+        (true, true) => 0.45,
+        _ => 1.0,
+    };
     let skin = surge(&path, high, deep, over, col, t, 1.0);
     if across {
         // (all of it is as near)
@@ -899,7 +917,7 @@ pub(super) fn every(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, first: boo
     } else {
         lerp(mean, 0.95 * side, seg(age, 0.0, 0.42))
     };
-    let left = 1.0 - seg(age, 0.14, 0.40);
+    let left = 1.0 - seg(age, 0.14, 0.34);
     if left > 0.0 {
         const N: usize = 56;
         let path: Vec<_> = (0..=N)
@@ -928,12 +946,11 @@ pub(super) fn every(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, first: boo
             .map(|(k, p)| {
                 let (i, on) = (k / CUT.len(), stands(k / CUT.len()));
                 let q = path[i].0;
-                let wide = 0.6 + 0.4 * on;
+                let wide = 0.25 + 0.75 * on;
                 (lerp(q.0, p.0, wide), lerp(q.1, p.1, wide), p.2 * on)
             })
             .collect();
-        for i in 0..N {
-            let q = path[i].0;
+        for (i, &(q, _)) in path.iter().enumerate().take(N) {
             if stands(i) + stands(i + 1) > 0.0 {
                 fx.air(up(q, 20.0), What::Skin(skin.clone(), i, i + 1));
                 if i % 3 == 0 {
@@ -1136,4 +1153,35 @@ pub(super) fn bolt(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, ag
         }
     }
     fx.shock(me, 130.0, seg(age, 0.0, 0.4), scene.ring(p.who));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A surge that goes all round meets itself, stands on the boards and is no higher than it is told.
+    #[test]
+    fn a_surge_all_round_meets_itself() {
+        let path: Vec<_> = (0..=20)
+            .map(|i| {
+                let an = f64::from(i % 20) * dmath::TAU / 20.0;
+                (polar((350.0, 350.0), an, 200.0), (dmath::cos(an), dmath::sin(an)))
+            })
+            .collect();
+        let skin = surge(&path, 60.0, 0.4, 0.6, [90.0, 120.0, 250.0], 3.7, 1.0);
+        let n = CUT.len();
+        assert_eq!(skin.pts.len(), 21 * n);
+        assert_eq!(skin.cols.len(), 20 * (n - 1));
+        assert_eq!(skin.pts[..n], skin.pts[20 * n..]);
+        assert!(skin.pts.iter().all(|p| (0.0..=70.0).contains(&p.2)));
+    }
+
+    /// A pale fighter's special takes its side's light; one with a colour keeps its own.
+    #[test]
+    fn a_special_is_never_grey() {
+        let c = strong([205.0, 205.0, 210.0], [255.0, 210.0, 0.0]);
+        assert!(c[0] > c[2] + 60.0, "{c:?}");
+        let c = strong([200.0, 40.0, 40.0], [0.0, 80.0, 255.0]);
+        assert!(c[0] > 200.0 && c[2] < 90.0, "{c:?}");
+    }
 }
