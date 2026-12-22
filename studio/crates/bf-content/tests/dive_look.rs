@@ -5,6 +5,7 @@
 //! 1080 x 1920 (`<fight>_<number>_<moment>.png`), with a contact sheet a fight at a third of the size
 //! (`<fight>_sheet.png`). `DIVE_LOOK=name,name` keeps the fights and moments whose file names hold one of the names.
 //! `DIVE_LOOK_FIGHTS=dir` looks at the fight files in another folder.
+//! `strip` writes the camera's way through three turns or the end in small stills (`DIVE_LOOK_STRIP`).
 //! `timings` prints how long a frame takes on one thread.
 
 use std::path::{Path, PathBuf};
@@ -115,9 +116,9 @@ fn write(path: &Path, img: &Rgb8) {
     bf_testdata::write_png_rgb(path, img.w, img.h, &img.data);
 }
 
-/// The stills side by side, eight in a row.
-fn sheet(stills: &[Rgb8]) -> Rgb8 {
-    let across = stills.len().min(8);
+/// The stills side by side, at most `across` in a row.
+fn sheet(stills: &[Rgb8], across: usize) -> Rgb8 {
+    let across = stills.len().min(across);
     let (w, h) = (stills[0].w, stills[0].h);
     let mut out: Rgb8 = Img::new(across * (w + 4), stills.len().div_ceil(across) * (h + 4), 3);
     for (i, still) in stills.iter().enumerate() {
@@ -156,9 +157,63 @@ fn stills() {
         });
         let all: Vec<Rgb8> = drawn.into_iter().filter_map(|d| d.into_inner()).collect();
         if only.is_empty() {
-            write(&dir.join(format!("{}_sheet.png", fight.name)), &sheet(&all));
+            write(&dir.join(format!("{}_sheet.png", fight.name)), &sheet(&all, 8));
         }
     }
+}
+
+/// A stretch of the video in small stills, so the eye can follow the camera: `DIVE_LOOK_STRIP=turns` writes ten stills a
+/// turn over three turns in a row for each fight (`<fight>_turns.png`, a turn a row, 120 x 213 a still; from turn
+/// `DIVE_LOOK_TURN`, 2 when it does not say), and `DIVE_LOOK_STRIP=end` the last five seconds before the last bar and that
+/// bar, ten a row (`<fight>_end.png`).
+#[test]
+#[ignore = "writes strips to look at: DIVE_LOOK_OUT=dir DIVE_LOOK_STRIP=turns or end"]
+fn strip() {
+    let dir = PathBuf::from(std::env::var_os("DIVE_LOOK_OUT").expect("DIVE_LOOK_OUT: the folder for the strips"));
+    std::fs::create_dir_all(&dir).expect("the folder");
+    let what = std::env::var("DIVE_LOOK_STRIP").unwrap_or_else(|_| "turns".to_string());
+    let only = std::env::var("DIVE_LOOK").unwrap_or_default();
+    let first = std::env::var("DIVE_LOOK_TURN").ok().and_then(|t| t.parse().ok());
+    for fight in fights()
+        .iter()
+        .filter(|f| only.is_empty() || only.split(',').any(|o| f.name.contains(o)))
+    {
+        let m = &fight.m;
+        let times: Vec<f64> = if what == "end" {
+            let from = (f64::from(m.clock.bars) - 1.0) * m.clock.bar - 5.0;
+            (0..30)
+                .map(|i| from + (VIDEO - 0.04 - from) * f64::from(i) / 29.0)
+                .collect()
+        } else {
+            m.turns
+                .iter()
+                .filter(|t| t.n >= first.unwrap_or(2))
+                .take(3)
+                .flat_map(|t| (0..10).map(|i| t.t_start + (t.t_end - t.t_start) * f64::from(i) / 10.0))
+                .collect()
+        };
+        let drawn: Vec<std::sync::OnceLock<Rgb8>> = times.iter().map(|_| Default::default()).collect();
+        on_all_cores(times.len(), |i| {
+            let still = third(&fight.pic.frame((times[i] * 30.0).round() as usize));
+            drawn[i].set(still).expect("drawn once");
+        });
+        let all: Vec<Rgb8> = drawn.into_iter().filter_map(|d| d.into_inner()).collect();
+        write(&dir.join(format!("{}_{what}.png", fight.name)), &sheet(&all, 10));
+    }
+}
+
+/// `img` at a third of its size, each pixel the mean of nine.
+fn third(img: &Rgb8) -> Rgb8 {
+    let mut out: Rgb8 = Img::new(img.w / 3, img.h / 3, 3);
+    for y in 0..out.h {
+        for x in 0..out.w {
+            for c in 0..3 {
+                let sum: u32 = (0..9).map(|k| u32::from(img.px(3 * x + k % 3, 3 * y + k / 3)[c])).sum();
+                out.px_mut(x, y)[c] = (sum / 9) as u8;
+            }
+        }
+    }
+    out
 }
 
 #[test]

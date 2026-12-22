@@ -37,9 +37,15 @@ pub struct Wall {
 const KIT_CW: f64 = 44.0;
 /// How wide the stage's front edge stands on the screen at zoom 1.
 const FRONT_PX: f64 = 340.0;
-/// The screen row of the stage's back edge at zoom 1, under the top bar and the LED wall's foot. The camera never
-/// lifts it higher ([`Geo::kept`]), so the wall's words and the side banner always have their strip.
-pub(super) const BACK_ROW: f64 = 196.0;
+/// The screen row of the stage's back edge at zoom 1, under the top bar and the LED wall's foot, so the
+/// wall's words and the side banner have their strip.
+const BACK_ROW: f64 = 196.0;
+/// How much more of the field to one side of the stage a view may show than the whole-stage view, floor units: a fighter
+/// going off that side stays in the picture.
+pub(super) const BESIDE: f64 = 100.0;
+/// How much more of the field in front of the stage a view may show under the whole-stage view's foot, floor units: the
+/// hands that catch a dive show over the words of the phone's app. The crowd's rows reach this far and more.
+pub(super) const BELOW: f64 = 110.0;
 /// The largest stage worked out ahead ([`Geo::whole`]).
 const MOST: usize = 12;
 
@@ -167,19 +173,18 @@ impl Geo {
         };
         let cy = halve(-w, 2.0 * w, |cy| {
             let v = eye.view((w / 2.0, cy), zoom_at(cy), 0.0, (0.0, 0.0));
-            self.strip_row(&v, 1.0) > BACK_ROW
+            self.strip_row(&v) > BACK_ROW
         });
         (w / 2.0, cy, zoom_at(cy))
     }
 
-    /// The row of the back edge in `view` at the game's zoom `z`, counted higher (up to [`LOWER`]'s share) where a ball on
+    /// The row of the back edge in the whole-stage view `view`, counted higher (up to [`LOWER`]) where a ball on
     /// the back row would reach over [`BALLS_ROW`] into the wall's strip.
-    fn strip_row(&self, view: &View, z: f64) -> f64 {
+    fn strip_row(&self, view: &View) -> f64 {
         let x = self.side() / 2.0;
         let back = view.to_screen(x, 0.0, 0.0).1;
         let ((_, y), r) = on_screen(view, (x, 0.5 * Geo::SQ, Geo::BALL_R), Geo::BALL_R);
-        let most = LOWER.0 + LOWER.1 * (z - 1.0);
-        back.min((y - r - BALLS_ROW + BACK_ROW).max(back - most))
+        back.min((y - r - BALLS_ROW + BACK_ROW).max(back - LOWER))
     }
 
     /// The camera's view looking at floor point `(x, y)` at the game's zoom `z` (1: the whole stage), moved by `shake`
@@ -196,18 +201,10 @@ impl Geo {
         (a.0, view.to_screen(w.x0, w.y, w.h1).1, b.0, a.1)
     }
 
-    /// The view `(x, y, z)` moved so the frame shows no more to the sides than the whole-stage view does, and its back
-    /// edge lies on or a little under row [`BACK_ROW`]: the wall's strip under the top bar always shows.
-    pub fn kept(&self, (x, y, z): (f64, f64, f64)) -> (f64, f64, f64) {
-        let z = z.max(1.0);
-        let whole = self.whole();
-        let half = 0.5 * self.side() * W as f64 / FRONT_PX * (1.0 - 1.0 / z);
-        let row = |y: f64| self.strip_row(&self.view((whole.0, y, z), (0.0, 0.0)), z);
-        let span = self.side();
-        let most = halve(-span, 2.0 * span, |y| row(y) > BACK_ROW);
-        // the furthest back it looks: the wall's top still behind the top bar
-        let least = halve(-span, 2.0 * span, |y| row(y) > BACK_ROW + SLACK * z);
-        (x.clamp(whole.0 - half, whole.0 + half), y.clamp(least, most), z)
+    /// How far from the stage's middle the camera looks to either side at the game's zoom `z`: no further
+    /// than the frame shows [`BESIDE`] more to the side than the whole-stage view does.
+    pub(super) fn sway(&self, z: f64) -> f64 {
+        0.5 * self.side() * W as f64 / FRONT_PX * (1.0 - 1.0 / z) + BESIDE
     }
 }
 
@@ -221,11 +218,8 @@ pub(super) fn on_screen(view: &View, at: (f64, f64, f64), r: f64) -> ((f64, f64)
 
 /// The row under which the balls on the back row stand: the strip above it is the wall's and the side banner's.
 const BALLS_ROW: f64 = 183.0;
-/// ...and how far down the stage may move for that, screen pixels: in the whole-stage view, and more for each 1 of zoom
-/// past it.
-const LOWER: (f64, f64) = (16.0, 160.0);
-/// How far under row [`BACK_ROW`] the back edge may lie at zoom 1, and in proportion closer in.
-const SLACK: f64 = 14.0;
+/// ...and how far down the stage may move for that, screen pixels.
+const LOWER: f64 = 16.0;
 
 /// The point between `lo` and `hi` where `low` stops being true (60 halvings).
 fn halve(mut lo: f64, mut hi: f64, low: impl Fn(f64) -> bool) -> f64 {
@@ -270,25 +264,6 @@ mod tests {
                     let (sx, sy) = v.to_screen(x, y, Geo::BALL_R);
                     let rp = Geo::BALL_R * v.px_per_unit(x, y, Geo::BALL_R);
                     assert!(sx - rp > 0.0 && sx + rp < 360.0 && sy - rp > TOP_BAR, "{n}: ({c}, {r})");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_kept_view_always_shows_the_walls_strip() {
-        for n in 5..=8u8 {
-            let g = Geo::new(n);
-            for z in [1.0, 1.13, 1.4, 2.0] {
-                for at in [(0.0, 0.0), (g.side(), g.side() + 200.0), g.tc(2.0, 2.0)] {
-                    let kept = g.kept((at.0, at.1, z));
-                    let v = g.view(kept, (0.0, 0.0));
-                    let back = v.to_screen(g.side() / 2.0, 0.0, 0.0).1;
-                    assert!(
-                        back >= BACK_ROW - 1e-6 && back <= BACK_ROW + SLACK * z + LOWER.0 + LOWER.1 * (z - 1.0) + 1e-6,
-                        "{n}: {back}"
-                    );
-                    assert_eq!(g.kept(kept).2, kept.2);
                 }
             }
         }

@@ -43,7 +43,7 @@ use bf_stagedive::lineup::Kind;
 use bf_stagedive::record::Match;
 use bf_stagedive::time::VIDEO;
 
-pub use self::camera::{CamKey, cam_at, cam_plan, picture_time};
+pub use self::camera::{CamKey, Shakes, cam_at, cam_plan, picture_time};
 pub use self::cards::RequestArt;
 pub use self::scene::Now;
 
@@ -92,6 +92,7 @@ pub struct DivePicture {
     /// The stage's top with nothing on it.
     boards: Sheet,
     cam: Vec<CamKey>,
+    shakes: Shakes,
     places: Places,
     fighters: Fighters,
     floor: FloorMarks,
@@ -170,6 +171,7 @@ impl DivePicture {
             cards,
             fighters,
             cam,
+            shakes: Shakes::new(&m),
             colors,
             rings,
             sides,
@@ -223,7 +225,7 @@ impl DivePicture {
             t,
             tp,
             beat,
-            view: self.geo.view(cam, (0.0, 0.0)),
+            view: self.geo.view(cam, self.shakes.shake_at(t)),
             show,
         }
     }
