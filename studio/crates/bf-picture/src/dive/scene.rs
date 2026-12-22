@@ -9,6 +9,7 @@ use super::led::Led;
 use super::sheet::Sheet;
 use super::show::ShowNow;
 use crate::boxlook::{Ball, BallOn, DrawnBall, Hooks, Item, Kit, Rig, SurfaceOut, SurfacePx, View};
+use crate::camera::V3;
 use crate::img::Img;
 use crate::look::Pic;
 use crate::raster::Frame;
@@ -62,6 +63,9 @@ pub struct Scene<'a> {
     pub open: f64,
     /// How hot each of the fighters' rims burns, 0 to 1 ([`super::fighters::Fighters::heat`]).
     pub heat: Vec<f64>,
+    /// How much of its colour each of the fighters' glass holds against a blow's white, 0 to 1
+    /// ([`super::fighters::Fighters::hold`]), and the colour.
+    pub hold: Vec<(f64, V3)>,
 }
 
 /// The keys of the strikes' shapes in the painter, from here up.
@@ -129,6 +133,11 @@ impl Hooks for Scene<'_> {
             crowd.over_world(arr, view);
         }
         self.struck.draw_glows(arr, depth, view, drawn, &self.rings);
+        for d in drawn {
+            if let Some(&(k, col)) = self.hold.get(d.k).filter(|h| h.0 > 0.0) {
+                hold_colour(arr, depth, view, &self.balls[d.k], d, (col, k));
+            }
+        }
     }
 
     fn glows(&self, fr: &mut Frame, view: &View, drawn: &[DrawnBall]) {
@@ -188,6 +197,40 @@ fn hot_rim(arr: &mut Img<f32>, depth: &Img<f32>, view: &View, ball: &Ball, d: &D
             let a = (k * if deep < 1.4 { 1.0 } else { 0.55 }) as f32;
             for (o, v) in arr.px_mut(x, y).iter_mut().zip([255.0, 250.0, 238.0]) {
                 *o += (v - *o) * a;
+            }
+        }
+    }
+}
+
+/// The least of a pixel's three channels from which the glass of a struck fighter tones it, and where it does fully.
+const PALE: (f64, f64) = (135.0, 205.0);
+/// How far toward the fighter's own colour the glass tones white.
+const TONED: f64 = 0.5;
+
+/// Keeps `ball`, drawn as `d`, in its fighter's colour while a blow's light, dust and glass lie behind and over it: what
+/// has come out near white inside its outline is seen through coloured glass, `k` of it (0 to 1). What is solid before the
+/// ball stays as it is, and so does the ball's own highlight.
+fn hold_colour(arr: &mut Img<f32>, depth: &Img<f32>, view: &View, ball: &Ball, d: &DrawnBall, (col, k): (V3, f64)) {
+    let (rx, ry) = pressed(ball, d.rp);
+    let own = view.depth(ball.at.0, ball.at.1, ball.at.2) as f32;
+    let top = col[0].max(col[1]).max(col[2]).max(1.0);
+    let glass = col.map(|c| 1.0 - TONED * (1.0 - c / top));
+    let span = |c: f64, r: f64, n: usize| {
+        let to = |v: f64| v.clamp(0.0, n as f64) as usize;
+        to(c - r)..to(c + r + 1.0)
+    };
+    for y in span(d.s.1, ry, arr.h) {
+        for x in span(d.s.0, rx, arr.w) {
+            let (dx, dy) = ((x as f64 + 0.5 - d.s.0) / rx, (y as f64 + 0.5 - d.s.1) / ry);
+            let shine = (dx + 0.38) * (dx + 0.38) + (dy + 0.5) * (dy + 0.5) < 0.03;
+            if dx * dx + dy * dy > 0.92 || shine || depth.px(x, y)[0] != own {
+                continue;
+            }
+            let px = arr.px_mut(x, y);
+            let least = f64::from(px[0].min(px[1]).min(px[2]));
+            let a = k * ((least - PALE.0) / (PALE.1 - PALE.0)).clamp(0.0, 1.0);
+            for (o, g) in px.iter_mut().zip(glass) {
+                *o *= (1.0 - a * (1.0 - g)) as f32;
             }
         }
     }

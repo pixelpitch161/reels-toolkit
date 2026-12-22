@@ -329,6 +329,15 @@ impl DivePicture {
         };
         let on_stage = self.fighters.balls(now.tp, now.t);
         let heat = on_stage.iter().map(|&(f, _)| self.fighters.heat(f, now.tp)).collect();
+        let hold = on_stage
+            .iter()
+            .map(|&(f, _)| {
+                (
+                    self.fighters.hold(f, now.tp),
+                    self.colors.get(f).copied().unwrap_or([200.0; 3]),
+                )
+            })
+            .collect();
         let balls: Vec<Ball> = on_stage
             .into_iter()
             .chain(self.crowd.balls(now.tp))
@@ -354,6 +363,7 @@ impl DivePicture {
             balls: &balls,
             open: 1.0 - self.top_bar.shown(now.t),
             heat,
+            hold,
         };
         let surfaces = self.place.surfaces();
         let shot = Shot {
@@ -927,6 +937,7 @@ pub(super) mod tests {
             balls: &[],
             open: 0.0,
             heat: Vec::new(),
+            hold: Vec::new(),
         };
         let surfaces = pic.place.surfaces();
         let shot = Shot {
@@ -1105,13 +1116,16 @@ pub(super) mod tests {
     fn the_stage_is_the_brightest_thing() {
         on_threads(8, |i| {
             let (side, kind) = (5 + (i % 4) as u8, [1, 4][i / 4]);
-            let (pic, mut now, _) = whole_stage(side, 3.0, kind);
+            let (mut pic, mut now, _) = whole_stage(side, 3.0, kind);
             // the light follows the camera: here it is the one of the whole-stage view
             let (x, y, _) = pic.geo.whole();
             now.show = ShowNow::new(&pic.kit, &pic.geo, pic.sides, now.t, now.beat, now.show.wall, (x, y));
             if let Some((at, k)) = pic.fighters.mover(now.tp) {
                 now.show.follow(at, k);
             }
+            // the place alone: neither a strike's things and light (at this moment one swings a slide over the ground
+            // beside the stage) nor, below, a ball is part of it
+            pic.powers = Powers::new(&hand_made(Kind::Duel, &[], Vec::new()), &pic.geo);
             let img = pic.world(&now, &pic.led(now.t));
             let (w, u) = (pic.geo.side(), pic.geo.side() / 700.0);
             let luma = |s: (f64, f64)| {
@@ -1126,7 +1140,7 @@ pub(super) mod tests {
                 })
             };
             let on = |p: (f64, f64), h: f64| now.view.to_screen(p.0, p.1, h);
-            // the place alone: a ball (one may fly past the stage's edge) is no part of it
+            // (one may fly past the stage's edge)
             let balls = (0..matches()[kind].fighters.len()).filter_map(|f| pic.fighters.ball3(f, now.tp));
             let balls: Vec<_> = balls.map(|(at, r)| geo::on_screen(&now.view, at, r)).collect();
             let clear = |s: &(f64, f64)| balls.iter().all(|(c, r)| dmath::hypot(s.0 - c.0, s.1 - c.1) > 1.2 * r);

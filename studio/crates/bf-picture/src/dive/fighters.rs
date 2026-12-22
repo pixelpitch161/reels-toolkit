@@ -888,6 +888,18 @@ impl Fighters {
         self.fx(f, t).0.max(wound)
     }
 
+    /// How much of its colour fighter `f`'s glass holds against the white of the blow it takes at `t`, 0 to 1: all of it
+    /// as it is pushed or slides into the wall, none again half a second later.
+    pub(super) fn hold(&self, f: usize, t: f64) -> f64 {
+        let pushed = self.hits.iter().filter(|h| h.who == f).map(|h| h.t);
+        let bonked = self.bonks.iter().filter(|b| b.0 == f).map(|b| b.1);
+        pushed
+            .chain(bonked)
+            .filter(|&at| t >= at)
+            .map(|at| 1.0 - seg(t, at + 0.25, at + 0.5))
+            .fold(0.0, f64::max)
+    }
+
     /// Every fighter on the stage at `t` as the look kit draws it: who, and its ball. The mover glows a little as it
     /// winds up; a fighter just pushed squashes, and flashes for [`CORE`] seconds of the video's own time `now`. The
     /// white of both is round the ball ([`Fighters::heat`]).
