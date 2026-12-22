@@ -97,7 +97,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
         }
         Form::Guard => {
             for s in &p.strikes {
-                feats::guard(fx, scene, s, s.age(t, 0.0), t);
+                feats::guard(fx, scene, p, s, s.age(t, 0.0), t);
                 draw_strike(fx, scene, p, s, t);
             }
         }

@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 use bf_core::dmath;
 
+use bf_stagedive::stage::Sq;
+
 use super::geo::Geo;
 use super::pen::{Pen, View, hex, mix};
 use super::runs;
@@ -51,6 +53,8 @@ pub struct Sheet {
     grain: Arc<[u8]>,
     /// Whether the pen out now keeps it.
     grained: bool,
+    /// The squares open now, which the floor's marks set: what is thrown falls into them.
+    pub open: Vec<Sq>,
 }
 
 impl Sheet {
@@ -63,6 +67,7 @@ impl Sheet {
             gloss: Img::filled(side, side, &[46, 11]),
             grain: Arc::default(),
             grained: false,
+            open: Vec::new(),
         };
         // the planks' tones even out over each square, so only its own shade tells it from its neighbours
         let (n, sq) = (usize::from(geo.n), Geo::SQ as usize);
@@ -132,6 +137,7 @@ impl Sheet {
             gloss: Img::filled(side, side, &[0, 11]),
             grain: vec![GRAIN as u8; side * side].into(),
             grained: false,
+            open: Vec::new(),
         }
     }
 

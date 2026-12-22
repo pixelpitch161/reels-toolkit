@@ -606,7 +606,9 @@ fn bow_slash(fx: &mut Fx, w: &Way, col: V3, hi: V3, rested: bool, age: f64) {
         }
         fx.glow(up(polar((hub.0, hub.1), w.ang, r), hub.2), 50.0, c, 0.3 * left);
     };
-    slash(fx, -0.1, 62.0, 1.0, col);
+    // (away from the camera it passes lower, under the face of whoever it strikes)
+    let near = if dmath::sin(w.ang) < -0.8 { 48.0 } else { 62.0 };
+    slash(fx, -0.1, near, 1.0, col);
     if rested {
         slash(fx, 0.03, 84.0, -1.0, hi);
     }
@@ -671,7 +673,18 @@ fn lever(fx: &mut Fx, w: &Way, wood: V3, pale: V3, age: f64) {
     let brass = [226.0, 176.0, 76.0];
     let head = w.r + 6.0 + (w.end() - w.r - 10.0) * out + w.follow(age, 66.0, 0.42);
     let shaft = head - w.r + 6.0;
-    let mut piston = Tool::new(Place::along(w.on(head, MID), w.ang));
+    // (straight toward the camera or away from it the balls would hide it: it punches past the mover's shoulder)
+    let at = w.on(head, MID);
+    let (place, shaft) = if dmath::sin(w.ang).abs() > 0.8 {
+        let at = (at.0 + 22.0, at.1, at.2 + 14.0);
+        let from = (w.me.0 + 112.0, w.me.1 + 10.0, MID + 60.0);
+        let way = (at.0 - from.0, at.1 - from.1, at.2 - from.2);
+        let long = (way.0 * way.0 + way.1 * way.1 + way.2 * way.2).sqrt();
+        (Place::axis(at, way), long)
+    } else {
+        (Place::along(at, w.ang), shaft)
+    };
+    let mut piston = Tool::new(place);
     piston
         .rod((-shaft, 0.0), (-10.0, 0.0), 7.0, [186.0, 190.0, 206.0])
         .metal()
@@ -1641,7 +1654,10 @@ fn triad(fx: &mut Fx, me: (f64, f64), lines: &Lines, col: V3, hi: V3, age: f64) 
         let (ang, len, _) = lines[i];
         let len = len - 14.0;
         let d = lerp(20.0, len, u);
-        up(polar(me, ang, d), MID - 4.0 + 58.0 * bump(u) + 34.0 * (1.0 - u))
+        // (close to it they would stand in one another: the outer two hold off to the sides)
+        let off = (f64::from(i as u8) - 1.0) * (1.0 - seg(len, 60.0, 170.0)) * 26.0 * u;
+        let at = polar(polar(me, ang, d), lines[1].0 + dmath::PI / 2.0, off);
+        up(at, MID - 4.0 + 58.0 * bump(u) + 34.0 * (1.0 - u))
     };
     if size > 0.25 {
         let bounce = 14.0 * bump(seg(age, 0.0, 0.2));
