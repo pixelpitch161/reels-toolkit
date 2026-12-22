@@ -61,7 +61,7 @@ If the enemy holds the window when it lands, it is spared.
 
 ## Sound
 The note is the blow: a pedal BRAAAM with a wooden slam on it. Clack (up), creak (a half-valve smear), slam, glass, valve click, door, *tink*. The voice
-(Voice Engine 2 brass, preset `Cb1`) is a valved contrabass trombone: cylindrical bore, a cool fast air stream, dark and cutting, with every
+(Voice Engine 2 brass, preset `Ci1`) is a valved contrabass trombone: cylindrical bore, a cool fast air stream, dark and cutting, with every
 technique in Play: tongued, legato leaps, sforzando, double tongue, flutter, half-valve smear, growl, mutes, pedal, BRAAAM.
 
 ## Balance and arenas
