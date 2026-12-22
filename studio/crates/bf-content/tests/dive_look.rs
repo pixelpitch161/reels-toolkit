@@ -8,11 +8,12 @@
 //! `DIVE_LOOK_AT=t,t` looks at those times (seconds; `ko+0.3`: after the K.O.) instead of the moments.
 //! `DIVE_LOOK_POWERS=dir` writes every kit's own power there instead, and `DIVE_LOOK_SPECIALS=dir` every special, each
 //! at four moments (0.1 s before it strikes, as it strikes, 0.12 s and 0.35 s after, by the picture's time), cropped
-//! round the play from the finished frame at full scale: contact sheets of ten rows, the name beside each.
-//! `DIVE_LOOK_WIDE=1` shows the whole stage at a pixel a pixel instead, four rows to a sheet, and `DIVE_LOOK_AGES="-0.4,0,0.2,0.4"`
-//! four other moments; `DIVE_LOOK_KITS="FLUTE,HORN"` fights only these, more often, so all their specials fire, and
-//! `DIVE_LOOK_FORM=Wave` keeps the specials of one form. `DIVE_LOOK_WAYS=dir` writes every kit's own power going each of the eight ways, to see what covers whom. `DIVE_LOOK`
-//! keeps the rows whose names hold one of its words.
+//! round the play from the finished frame at full scale: contact sheets of five rows, the name beside each.
+//! `DIVE_LOOK_WIDE=1` shows the whole stage at a pixel a pixel instead, four rows to a sheet;
+//! `DIVE_LOOK_AGES="-0.4,0,0.2,0.4"` four other moments; `DIVE_LOOK_POPS=1` a sticky's pop instead of its strike;
+//! `DIVE_LOOK_KITS="FLUTE,HORN"` fights only these, more often, so all their specials fire; and `DIVE_LOOK_FORM=Wave`
+//! keeps the specials of one form. `DIVE_LOOK_WAYS=dir` writes every kit's own power going each of the eight ways, to
+//! see what covers whom. `DIVE_LOOK` keeps the rows whose names hold one of its words.
 //! `timings` prints how long a frame takes on one thread.
 //! `strip` writes the camera's way through three turns or the end in small stills (`DIVE_LOOK_STRIP`).
 
@@ -306,10 +307,12 @@ fn strikes(fights: &[Fight], specials: bool) -> Vec<Row> {
             let Some(s) = p.strikes.iter().find(|s| !s.hits.is_empty()).or(p.strikes.first()) else {
                 continue;
             };
+            let pop = fight.m.turns.iter().flat_map(|t| &t.pops).next().map(|e| e.t_strike);
+            let pop = std::env::var_os("DIVE_LOOK_POPS").and(pop);
             rows.push(Row {
                 name,
                 fight: i,
-                t: s.t,
+                t: pop.unwrap_or(s.t),
                 around: around(s, &geo),
             });
         }
@@ -352,7 +355,18 @@ fn ways(only: &[&str]) -> (Vec<Fight>, Vec<Row>) {
             let own = |p: &&Play| p.special.is_none() && m.fighters[p.who].side == 0;
             let goes = |s: &&Strike| {
                 let to = |a: i8, b: i8| (b - a).signum();
-                (s.hits.first()).is_some_and(|h| h.len > 0 && (to(s.from.c, h.at.c), to(s.from.r, h.at.r)) == way)
+                let sent = s.hits.first().filter(|h| h.len > 0);
+                // (one it trades places with stands on its square by then; a crack or a wall pushes no one at first)
+                let toward = if s.swap.is_some() {
+                    sent.and_then(|h| h.dir).map(|d| (d.dc, d.dr))
+                } else if let Some((_, d)) = s.stuck {
+                    Some((d.dc, d.dr))
+                } else {
+                    (s.cracked.first().or(s.walls.first()).copied())
+                        .or(sent.map(|h| h.at))
+                        .map(|q| (to(s.from.c, q.c), to(s.from.r, q.r)))
+                };
+                toward == Some(way)
             };
             let Some(s) = powers.plays().iter().filter(own).flat_map(|p| &p.strikes).find(goes) else {
                 continue;
@@ -376,13 +390,13 @@ fn ways(only: &[&str]) -> (Vec<Fight>, Vec<Row>) {
     (fights, rows)
 }
 
-/// The contact sheets `<name>_<number>.png` of the rows, ten to a sheet, four moments each.
+/// The contact sheets `<name>_<number>.png` of the rows, five to a sheet, four moments each.
 fn contact_sheets(dir: &Path, name: &str, fights: &[Fight], rows: &[Row]) {
     /// A crop, picture pixels.
-    const CLOSE: (usize, usize) = (200, 160);
+    const CLOSE: (usize, usize) = (270, 210);
     let wide = std::env::var_os("DIVE_LOOK_WIDE").is_some();
     let crop = if wide { (360, 430) } else { CLOSE };
-    let rows_a_page = if wide { 4 } else { 10 };
+    let rows_a_page = if wide { 4 } else { 5 };
     let ages: Vec<f64> = std::env::var("DIVE_LOOK_AGES")
         .map(|s| s.split(',').filter_map(|v| v.parse().ok()).collect())
         .unwrap_or_default();
