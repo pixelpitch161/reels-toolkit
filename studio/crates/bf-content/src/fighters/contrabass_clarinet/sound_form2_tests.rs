@@ -346,7 +346,7 @@ fn phone(x: &[[f64; 2]], a: f64, b: f64) -> f64 {
     let mono: Vec<f64> = x[from..at(b)].iter().map(|s| 0.5 * (s[0] + s[1])).collect();
     let y = synth::bp(&mono, 200.0, 4000.0, 2);
     let y = &y[(at(a) - from).min(y.len())..];
-    10.0 * (y.iter().map(|v| v * v).sum::<f64>() / y.len().max(1) as f64 + 1e-12).log10()
+    10.0 * bf_core::dmath::log10(y.iter().map(|v| v * v).sum::<f64>() / y.len().max(1) as f64 + 1e-12)
 }
 
 /// A WAV of one of each move with a band, `tug.wav` and `tug_alone.wav` (only the tug), and how loud every moment of it is against

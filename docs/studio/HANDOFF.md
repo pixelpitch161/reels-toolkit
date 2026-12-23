@@ -1643,8 +1643,12 @@ the tug; a fight with `forms = [1, n]`, or without `rework`, is the foghorn it a
 - **It never speaks**, and nothing is written in the ring: toots, puffs and lights say it.
 - **A shove that was broken off before its touch is owed** on the next free beat (`Shove::touched_nobody`): the UKULELE's
   wave picks the tug up on the first beat after its toot in every bar, and it landed nothing in half of those fights.
-- **Fights with everything in them:** `fights/dev/contrabass_clarinet_tug.toml` (v VIOLIN: the four moves, a win on the
-  ship's anchor's heels at 46.6 s); with `--seed 108` the same fight is lost.
+- **Fights with everything in them:** `fights/dev/contrabass_clarinet_tug.toml` (v VIOLIN: the four moves, a win at
+  46.6 s); with `--seed 108` the same fight is lost.
+- **Balance.** `ballfight pairs --only "CONTRABASS CLARINET" --dmg 0.45 --seeds 12`: it wins 58%, 5% end without a K.O.
+  (VIOLA, SOPRANO SAX and OBOE, which do that with everybody), K.O. at 35 s, at `TUNE` 2.15 and `FRAIL` 1.75. The CLARINET,
+  the SUB-CONTRABASS SAX and the UKULELE beat it every time at even corners. `ballfight balance` evens the UKULELE (48%),
+  CLARINET (51%), CELLO (43%), VIBRAPHONE (52%), BARI SAX (54%), VIOLA (53%) and SOPRANO SAX (54%).
 
 ## The arenas (Dec 9)
 
