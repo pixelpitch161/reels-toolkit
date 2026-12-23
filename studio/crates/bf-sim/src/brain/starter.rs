@@ -366,6 +366,7 @@ pub fn latest_form(name: &str) -> i64 {
         "TENOR SAX" => super::tenor::FORM,
         "CELLO" => super::cello::FORM,
         super::bdrum::NAME => super::bdrum::FORM,
+        super::drumkit::NAME => super::drumkit::FORM,
         "BARITONE HORN" => super::baritone::FORM,
         "TIMPANI" => super::timpani::FORM,
         "HARP" => super::harp::FORM,
@@ -509,6 +510,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
         return w;
     }
     if let Some(w) = super::bdrum::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::drumkit::want(f, k, &v) {
         return w;
     }
     if let Some(w) = super::vibraphone::want(f, k, &v) {
