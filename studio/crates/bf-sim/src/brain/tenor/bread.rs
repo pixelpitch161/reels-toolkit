@@ -20,10 +20,10 @@ const FLOOD: f64 = 6.0;
 const SCATTER: f64 = 8.0;
 const LAST: f64 = 9.0;
 pub const PECKS: usize = 12;
-const DMG_PECK: f64 = 2.2 * TUNE;
+const DMG_PECK: f64 = 2.1 * TUNE;
 const DMG_CRUMB: f64 = 0.2;
 /// How much of a hit counts while it stands there, and the enemy's speed under the heap.
-const CALM: f64 = 0.6;
+const CALM: f64 = 0.4;
 const HEAPED: f64 = 0.4;
 
 /// The bread.

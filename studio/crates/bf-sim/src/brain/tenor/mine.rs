@@ -247,7 +247,8 @@ pub(super) fn step(f: &mut Fight, k: usize) {
                 f.ev("tn_letgo", k as i64, Vec::<Value>::new());
                 let w = unit(geom::sub(foe, me));
                 let at = geom::sub(foe, geom::scale(w, radius(f, o)));
-                if f.damage(k, o, DMG_SNAP, "snap", at, 0) {
+                let dmg = super::dice(f, DMG_SNAP);
+                if f.damage(k, o, dmg, "snap", at, 0) {
                     fling(f, o, w, KNOCK_SNAP);
                 }
                 half(f, k, at);
@@ -278,7 +279,8 @@ fn swing(f: &mut Fight, k: usize, n0: f64, blow: usize, wind: Option<(f64, f64)>
             inside(f, geom::add(me, geom::scale(u, REACH_BAR.min(d))), 0.2)
         };
         let was = f.balls[o].hp;
-        let hurt = on && f.damage(k, o, DMG_BAR, "bar", at, 0);
+        let dmg = super::dice(f, DMG_BAR);
+        let hurt = on && f.damage(k, o, dmg, "bar", at, 0);
         let hit = if !on {
             0
         } else if hurt {

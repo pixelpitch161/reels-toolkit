@@ -42,8 +42,8 @@ pub const FORM: i64 = 2;
 
 /// Every hit of its own but the numbers it gives back is this times the design's, and every hit on it counts
 /// [`FRAIL`] times (the balance).
-pub(crate) const TUNE: f64 = 1.0;
-const FRAIL: f64 = 1.4;
+pub(crate) const TUNE: f64 = 1.05;
+const FRAIL: f64 = 1.55;
 
 /// A point of health is shown as ten.
 const SHOWN: f64 = 10.0;
@@ -80,8 +80,13 @@ const REACH_SPIN: f64 = 2.75;
 pub(super) const REACH_BAR: f64 = 3.25;
 /// Beats a blow is wound up: a slap, a spin, a throw, a hiccup, the bar.
 const WIND: [f64; 5] = [0.55, 1.05, 0.5, 0.55, 0.5];
-/// From this number on a thing is too heavy to slap with.
+/// From this number on a thing is too heavy to slap with. Below the other one it is so little that the goose takes the next
+/// number too, if one lies this near, and hits with what the two make together.
 const HEAVY: i64 = 60;
+const LIGHT: i64 = 30;
+const NEXT: f64 = 2.6;
+/// How much a hit of its own (not a number, which costs what it says) may be under or over its usual strength.
+const DICE: f64 = 0.5;
 /// How fast a thrown thing flies (units a second), and how far.
 const THROW: f64 = 9.0;
 const THROWN: f64 = 6.0;
@@ -523,6 +528,11 @@ fn losses(f: &mut Fight, k: usize) {
     }
 }
 
+/// A strength of its own hits, never twice the same.
+pub(super) fn dice(f: &mut Fight, dmg: f64) -> f64 {
+    dmg * f.rng.uniform(1.0 - DICE, 1.0 + DICE)
+}
+
 /// Whatever it was doing stops. What it carries stays in its beak.
 pub(super) fn halt(f: &mut Fight, k: usize) {
     let s = &mut f.brain.tenor[k];
@@ -889,8 +899,14 @@ fn say_whack(f: &mut Fight, k: usize, how: How, hit: i64, at: V2, loot: Loot, si
 fn pay(f: &mut Fight, k: usize, loot: Loot, at: V2) -> bool {
     match loot {
         Loot::Number(v) => exact(f, k, v as f64 / SHOWN, "whack", at, v),
-        Loot::Letter(_) => f.damage(k, 1 - k, DMG_LETTER, "whack", at, 0),
-        Loot::Half => f.damage(k, 1 - k, DMG_HALF, "bar", at, 0),
+        Loot::Letter(_) => {
+            let dmg = dice(f, DMG_LETTER);
+            f.damage(k, 1 - k, dmg, "whack", at, 0)
+        }
+        Loot::Half => {
+            let dmg = dice(f, DMG_HALF);
+            f.damage(k, 1 - k, dmg, "bar", at, 0)
+        }
     }
 }
 
@@ -944,12 +960,27 @@ fn act(f: &mut Fight, k: usize) {
             if !due(t1) {
                 return;
             }
+            let had = f.brain.tenor[k].loot.map_or(0, Loot::value);
             if geom::norm(geom::sub(l.at, me)) <= PICK {
+                let sum = had + l.value;
                 let s = &mut f.brain.tenor[k];
                 s.lying.retain(|q| q.id != id);
-                s.loot = Some(Loot::Number(l.value));
-                s.turn += 1;
-                f.ev("tn_snap", k as i64, vec![iv(id), iv(l.value)]);
+                s.loot = Some(Loot::Number(sum));
+                s.turn += i64::from(had == 0);
+                f.ev("tn_snap", k as i64, vec![iv(id), iv(sum)]);
+                // a little one: the next one goes on top of it
+                let more = f.brain.tenor[k].lying.iter().copied().find(|q| {
+                    had == 0
+                        && sum < LIGHT
+                        && sum + q.value <= MOST
+                        && q.lands <= t
+                        && geom::norm(geom::sub(q.at, me)) < NEXT
+                });
+                match more {
+                    Some(q) => reach(f, k, q, 0),
+                    None => admire(f, k, 0.0),
+                }
+            } else if had > 0 {
                 admire(f, k, 0.0);
             } else if tries + 1 < TRIES {
                 reach(f, k, l, tries + 1);
@@ -1077,7 +1108,8 @@ fn pop(f: &mut Fight, k: usize, what: Loot) {
     let u = unit(geom::sub(foe, me));
     let at = geom::sub(foe, geom::scale(u, radius(f, o)));
     let was = f.balls[o].hp;
-    let hurt = f.damage(k, o, DMG_POP, "pop", at, 0);
+    let dmg = dice(f, DMG_POP);
+    let hurt = f.damage(k, o, dmg, "pop", at, 0);
     if !hurt {
         halt(f, k);
         return;

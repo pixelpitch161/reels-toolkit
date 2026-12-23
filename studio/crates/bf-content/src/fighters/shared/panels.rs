@@ -1126,6 +1126,84 @@ pub fn sarrusophone(base: &mut RgbF) {
     });
 }
 
+/// TENOR SAX's second form, THE GOOSE: the round signs of a park, a slice of bread crossed out, row over row, and over all of
+/// them, straight across, the webbed prints of somebody who cannot read.
+pub fn goose(base: &mut RgbF) {
+    const W: f64 = 176.0;
+    const H: f64 = 158.0;
+    const R: f64 = 50.0;
+    const STEP: f64 = 58.0;
+    const ROW: f64 = 158.0;
+    /// How far `(u, v)` is outside a slice of bread round the origin (below zero: in it).
+    fn slice(u: f64, v: f64) -> f64 {
+        let crumb = (u.abs() - 15.0).max((v - 4.0).abs() - 17.0);
+        let top = dmath::hypot((u.abs() - 9.0) / 1.15, v + 13.0) - 11.0;
+        crumb.min(top)
+    }
+    /// How far `(u, v)` is outside a print whose heel is at the origin, its toes along u.
+    fn print(u: f64, v: f64) -> f64 {
+        let (r, a) = (dmath::hypot(u, v), dmath::atan2(v, u));
+        // three toes with a web between them, each bay a little hollow
+        const SPREAD: f64 = 0.62;
+        let toe = |i: f64| {
+            let (s, c) = (dmath::sin(i * SPREAD), dmath::cos(i * SPREAD));
+            let (along, off) = (u * c + v * s, (v * c - u * s).abs());
+            let over = (along - 31.0).max(0.0).max(-along);
+            dmath::hypot(over, off) - 3.1
+        };
+        let toes = toe(-1.0).min(toe(0.0)).min(toe(1.0));
+        let bay = (a.abs() - SPREAD / 2.0).abs() / (SPREAD / 2.0);
+        let web = if a.abs() < SPREAD {
+            r - (21.0 + 7.0 * bay * bay)
+        } else {
+            f64::MAX
+        };
+        toes.min(web)
+    }
+    let (s, c) = (dmath::sin(-0.36), dmath::cos(-0.36));
+    shade(base, |x, y, _| {
+        // the prints, over everything
+        let (along, v) = (x * c + y * s, y * c - x * s);
+        let row = (v / ROW).floor();
+        let along = along + 23.0 * row;
+        let step = (along / STEP).floor();
+        let side = if step as i64 % 2 == 0 { 13.0 } else { -13.0 };
+        let (u, w) = ((along / STEP - step) * STEP - 12.0, (v / ROW - row - 0.5) * ROW - side);
+        // it toes in, as geese do
+        let turn = -0.012 * side;
+        let d = print(u + turn * w, w - turn * u);
+        if d < 0.0 {
+            return if d > -1.5 { (0.36, 0.0) } else { (0.46, 0.0) };
+        }
+        if d < 1.6 && u + w > 8.0 {
+            return (1.0, 0.24);
+        }
+        // the signs
+        let line = (y / H).floor();
+        let shift = if line as i64 % 2 == 0 { 0.0 } else { W / 2.0 };
+        let (gx, gy) = ((((x + shift) / W).fract() - 0.5) * W, ((y / H).fract() - 0.5) * H);
+        let r = dmath::hypot(gx, gy);
+        if r < R {
+            if r > R - 8.5 {
+                return (1.0, if gx + gy < 0.0 { 0.25 } else { 0.19 });
+            }
+            if (gx - gy).abs() < 5.9 {
+                return (1.0, 0.23);
+            }
+            let b = slice(gx, gy);
+            if b < 0.0 {
+                return if b > -3.4 { (1.0, 0.07) } else { (1.0, 0.15) };
+            }
+            return (0.72, 0.0);
+        }
+        // its shadow on the wall
+        if dmath::hypot(gx - 4.0, gy - 5.0) < R {
+            return (0.76, 0.0);
+        }
+        (1.0, 0.0)
+    });
+}
+
 /// BASS OBOE: rows of small clocks whose two hands are the instrument taken apart: the long one the body with its keys
 /// and its bulb bell, the short one the crook, curled over at its end like a question mark, with the reed in it. From clock to clock
 /// the hands close: ten past ten, five past eleven, twelve.

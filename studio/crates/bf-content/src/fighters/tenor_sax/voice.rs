@@ -619,7 +619,11 @@ mod tests {
             let f = midi_hz(midi);
             // the odd ones against the even ones, over three swings of the low note (the lowest is the rumble's)
             let odd = |t: f64| {
-                let sum = |hs: [f64; 4]| hs.iter().map(|h| at_hz(&x, h * f, t, 3.0 / f).powi(2)).sum::<f64>();
+                let power = |h: &f64| {
+                    let a = at_hz(&x, h * f, t, 3.0 / f);
+                    a * a
+                };
+                let sum = |hs: [f64; 4]| hs.iter().map(power).sum::<f64>();
                 sum([3.0, 5.0, 7.0, 9.0]) / sum([2.0, 4.0, 6.0, 8.0])
             };
             let (before, after) = (odd(GRUNT - 3.0 / f - 0.004), odd(GRUNT + 0.012));

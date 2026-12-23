@@ -185,7 +185,8 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             if hit {
                 let at = geom::sub(foe, geom::scale(unit(q), radius(f, o)));
                 f.ev("tn_ram", k as i64, vec![fv(at[0]), fv(at[1])]);
-                if f.damage(k, o, DMG_RAM, "ram", at, 0) {
+                let dmg = super::dice(f, DMG_RAM);
+                if f.damage(k, o, dmg, "ram", at, 0) {
                     // off the wing it hits: forward, and a little to the side it was on
                     let out = unit(geom::add(way, geom::scale(unit(q), 0.6)));
                     fling(f, o, out, KNOCK_RAM);
