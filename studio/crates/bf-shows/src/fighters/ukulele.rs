@@ -6,17 +6,18 @@
 //!   starfish, or two soles.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, along_path, angle, bump, curve, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, seg, sin,
+    P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, seg, sin,
     smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, Place, Pose, Show, Strike, Tool, hex, up,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, Place, Pose, Show, Strike, Tool, blob, hex, mix, up,
 };
 
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(surfs_up).hit(SPLASH),
     lv2: Act::new(facepalm).marks(hand_print).hit(SLAP),
+    lv3: Act::new(floor_is_lava).marks(cooled).hit(STOMP),
     ..Show::STUB
 };
 
@@ -36,6 +37,14 @@ const SLAP: Hit = Hit {
     ..Hit::FULL
 };
 
+/// Two feet from above.
+const STOMP: Hit = Hit {
+    star: 0.8,
+    light: 0.5,
+    dust: 0.0,
+    ..Hit::FULL
+};
+
 /// Ukulele pink, its light and its shade; koa wood, its rail, and the pale stringer down its middle.
 const PINK: Col = hex(0xff8ab2);
 const ROSE: Col = hex(0xffc4d8);
@@ -44,6 +53,7 @@ const KOA: Col = hex(0xcf7c36);
 const KOA_HI: Col = hex(0xf0a350);
 const RIM: Col = hex(0x6b3316);
 const CREAM: Col = hex(0xffe296);
+const CHAR: Col = hex(0x2a1512);
 /// Water from the deep of its hollow to where the light comes through, and its foam.
 const DEEP: Col = hex(0x0c3e70);
 const BODY: Col = hex(0x1478a8);
@@ -81,6 +91,8 @@ struct Rider {
     lift: f64,
     /// How far its feet kick just now, in balls, one up as the other is down.
     kick: f64,
+    /// It stands on something that is drawn over the page's things: another ball.
+    over: bool,
 }
 
 impl Rider {
@@ -95,17 +107,19 @@ impl Rider {
             toes: 0.0,
             lift: 0.0,
             kick: 0.0,
+            over: false,
         }
     }
 
     fn place(&self) -> Place {
         let k = 1.0 + 0.075 * self.lift;
-        Place::facing(up(self.at, LOW + 0.4), -self.pitch * self.dir).scaled(self.dir * k, k)
+        let h = if self.over { MID + 0.3 } else { LOW + 0.4 };
+        Place::facing(up(self.at, h), -self.pitch * self.dir).scaled(self.dir * k, k)
     }
 
     /// The middle of the board's deck, on its own page.
     fn deck(&self) -> P {
-        (0.2 - 1.75 * self.toes, -1.12 - self.legs)
+        (0.2 * self.left - 1.75 * self.toes, -1.12 - self.legs)
     }
 
     /// Where the tip of its board is over the page.
@@ -121,8 +135,9 @@ impl Rider {
         if self.left > 0.0 {
             board(&mut t, c, self.left);
         }
+        let apart = if self.left > 0.0 { self.left.max(0.42) } else { 1.0 };
         for (hip, x, kick) in [(-0.42, -0.72, self.kick), (0.40, 0.42, -self.kick)] {
-            foot(&mut t, (hip, -0.8), (x + 0.30 * self.toes, c.1 + 0.05 + kick));
+            foot(&mut t, (hip, -0.8), (apart * x + 0.30 * self.toes, c.1 + 0.05 + kick));
         }
         fx.tool(t);
         self.pose(fx, s);
@@ -160,27 +175,34 @@ fn plan(c: P, u0: f64, u1: f64, k: f64) -> Vec<P> {
     out
 }
 
-/// A koa longboard with a pink nose, the middle of its deck at `c`; `left` of it is still there, the rest is burnt off.
+/// A koa longboard with a pink nose, the middle of its deck at `c`. `left` of it is still there: it burns from its tail
+/// on, and its nose is the last to go.
 fn board(t: &mut Tool, c: P, left: f64) {
-    let (a, b) = (-left, left);
-    let lower = |k: f64, by: f64| -> Vec<P> { plan(c, a, b, k).iter().map(|p| (p.0, p.1 - by)).collect() };
-    t.slab(&lower(1.0, 0.11), RIM).flat();
+    if left < 0.04 {
+        return;
+    }
+    let c = (c.0 - LONG * (1.0 - left), c.1);
+    let (a, b) = (1.0 - 2.0 * left, 1.0);
+    let lower = |by: f64| -> Vec<P> { plan(c, a, b, 1.0).iter().map(|p| (p.0, p.1 - by)).collect() };
+    t.slab(&lower(0.11), RIM).flat();
     t.slab(&plan(c, a, b, 1.0), KOA).flat();
     // the light falls on the far half of the deck
     let far: Vec<P> = (plan(c, a, b, 0.86).into_iter().take(13))
-        .chain([(c.0 + 0.94 * LONG * b, c.1), (c.0 + 0.94 * LONG * a, c.1)])
+        .chain([(c.0 + 0.94 * LONG, c.1), (c.0 + LONG * (a + 0.06), c.1)])
         .collect();
     t.slab(&far, KOA_HI).flat();
-    if b > 0.56 {
-        t.slab(&plan(c, 0.56, b, 1.0), PINK)
-            .slab(&plan(c, 0.48, 0.56, 1.0), CREAM)
-            .flat();
+    t.slab(&plan(c, a.max(0.56), b, 1.0), PINK);
+    if a < 0.48 {
+        t.slab(&plan(c, 0.48, 0.56, 1.0), CREAM).flat();
+        let line = |u: f64| (c.0 + LONG * u, c.1 + 0.01);
+        t.rod(line(a + 0.1), line(0.47), 0.04, CREAM).flat();
     }
     if a < -0.76 {
         t.slab(&plan(c, -0.76, -0.64, 1.0), PINK).flat();
     }
-    let line = |u: f64| (c.0 + LONG * u, c.1 + 0.01);
-    t.rod(line(0.9 * a), line(b.min(0.47)), 0.04, CREAM).flat();
+    if left < 0.98 {
+        t.slab(&plan(c, a, a + 0.07, 1.0), CHAR).flat();
+    }
 }
 
 /// A bare pink leg from the hip `p` to its foot, whose sole is at `q`, toes forward.
@@ -364,8 +386,8 @@ struct Breaker {
     /// What its foam and its notes go by, seconds.
     t: f64,
     seed: u64,
-    /// The colours of its body, its upper half, and the light in its lip.
-    cols: [Col; 3],
+    /// The colours of its body, its upper half, the light in its lip, the lines up its face, and its foam.
+    cols: [Col; 5],
 }
 
 impl Breaker {
@@ -395,7 +417,7 @@ impl Breaker {
             let (p, q) = (line(a), line(b));
             p[from..].iter().copied().chain(q[from..].iter().rev().copied()).collect()
         };
-        let [body, upper, light] = self.cols;
+        let [body, upper, light, lines, _] = self.cols;
         t.slab(&strip(0.0, 1.0, 0), body);
         t.slab(&strip(0.42, 1.0, n / 4), upper).flat();
         t.slab(&strip(0.55, 1.0, n * 6 / 11), light).flat();
@@ -403,7 +425,7 @@ impl Breaker {
         for k in 1..=5 {
             let pts = line(0.06 + 0.155 * f64::from(k));
             let r = (0.014 * self.high).max(0.045);
-            t.taper(&pts[1..n - 1], r, 0.7 * r, GLINT).flat();
+            t.taper(&pts[1..n - 1], r, 0.7 * r, lines).flat();
         }
         self.foam(&mut t, &back, &face, n);
         fx.tool(t);
@@ -413,6 +435,7 @@ impl Breaker {
     /// staff.
     fn foam(&self, t: &mut Tool, back: &[P], face: &[P], n: usize) {
         let h = self.high;
+        let [.., foam] = self.cols;
         let open = self.curl.min(1.0);
         let lump = |i: u64| 0.8 + 0.5 * rnd(self.seed, i) + 0.10 * sin(self.t * 9.0 + 2.1 * i as f64);
         for i in 0..2u64 {
@@ -428,22 +451,22 @@ impl Breaker {
             let x = tip.0 + h * (0.06 - 0.09 * i as f64);
             let y = tip.1 + h * (0.055 * i as f64 + 0.03);
             let long = h * (0.13 + 0.08 * rnd(self.seed, 40 + i)) * open;
-            t.taper(&[(x, y), (x + 0.2 * long, y - long)], 0.055 * h, 0.02 * h, FOAM);
+            t.taper(&[(x, y), (x + 0.2 * long, y - long)], 0.055 * h, 0.02 * h, foam);
         }
         for i in (0..12u64).rev() {
             let at = back[(n - 1).saturating_sub(i as usize * n / 26)];
-            t.dot(at, 0.075 * h * lump(i) * (1.0 - 0.05 * i as f64), FOAM);
+            t.dot(at, 0.075 * h * lump(i) * (1.0 - 0.05 * i as f64), foam);
         }
-        for i in 0..13u64 {
-            let x = lerp(back[0].0, face[0].0, i as f64 / 12.0);
-            let up = 0.05 * h * rnd(self.seed, 60 + i);
-            t.dot((x, up - 0.02 * h), 0.085 * h * lump(20 + i) * (0.55 + 0.45 * bump(i as f64 / 12.0)), FOAM);
+        for i in 0..16u64 {
+            let x = lerp(0.88 * back[0].0, 0.86 * face[0].0, i as f64 / 15.0);
+            let up = 0.07 * h * rnd(self.seed, 60 + i);
+            t.dot((x, up - 0.02 * h), 0.078 * h * lump(20 + i) * (0.7 + 0.35 * bump(i as f64 / 15.0)), foam);
         }
     }
 }
 
 /// The water of the sea.
-const SEA: [Col; 3] = [BODY, TEAL, THIN];
+const SEA: [Col; 5] = [BODY, TEAL, THIN, GLINT, FOAM];
 
 // ---- Surf's up
 
@@ -812,7 +835,7 @@ fn coconut(fx: &mut Fx, at: P, h: f64, turn: f64, k: f64) {
         return;
     }
     let mut t = Tool::new(Place::facing(up(at, h), turn).scaled(k, k));
-    t.dot((0.0, 0.0), 0.62, HUSK);
+    t.dot((0.0, 0.0), 0.54, HUSK);
     for (x, y, r) in [(-0.2, 0.16, 0.10), (0.2, 0.16, 0.10), (0.0, -0.16, 0.13)] {
         t.dot((x, y), r, HUSK_LO).flat();
     }
@@ -830,7 +853,7 @@ fn falls_on(fx: &mut Fx, s: &Strike, from: P, at: P, age: f64, flies: f64, side:
     if age < 0.0 {
         let u = 1.0 + age / flies;
         fx.paper().disc(at, 0.4 + 0.6 * u, INK, 0.3 * u);
-        coconut(fx, along(from, head, u), MID + 0.6 + 5.0 * bump(u.sqrt()), side * 6.0 * (1.0 - u), 1.0);
+        coconut(fx, along(from, head, u), MID + 0.6 + 2.6 * bump(u.sqrt()), side * 6.0 * (1.0 - u), 1.0);
         return;
     }
     let u = seg(age, 0.0, 1.5 * s.beat);
@@ -1059,5 +1082,389 @@ fn hand_print(fx: &mut Fx, s: &Strike) {
     let mut pen = fx.stain();
     for part in in_its_palm(b.at, dir, 1.5).shape(dir) {
         pen.poly(&part, LEAF_LO, a);
+    }
+}
+
+// ---- FLOOR IS LAVA
+
+const EMBER: Col = hex(0xc92f0c);
+const LAVA: Col = hex(0xff7a1a);
+const MOLTEN: Col = hex(0xffd84a);
+const CRUST: Col = hex(0x43363d);
+const STONE: Col = hex(0x54495a);
+const STEAM: Col = hex(0xe8eef4);
+/// Lava has another body: dark red, glowing toward its lip, and it spits instead of foaming.
+const MAGMA: [Col; 5] = [hex(0x4a1c1a), EMBER, LAVA, MOLTEN, LAVA];
+
+/// The beats its board is a piece shorter on, and how much is left of it from then on.
+const BURNS: [(f64, f64); 3] = [(-2.5, 0.72), (-1.75, 0.46), (-1.0, 0.24)];
+/// When it leaves what is left of its board, when it has ridden the enemy once round, and when it is home.
+const LEAPS: f64 = -0.5;
+const ROUND: f64 = 1.0;
+const COOLED: f64 = 1.9;
+/// Half how far out it rides it.
+const ROUND_R: f64 = 1.9;
+
+/// The lake: where it comes from and the ball in the middle of its end.
+struct Lake {
+    from: P,
+    e: P,
+    dir: f64,
+    seed: u64,
+}
+
+impl Lake {
+    fn of(s: &Strike) -> Option<(Lake, Option<&Blow>)> {
+        let shot = s.shots.first()?;
+        let hit = s.blows.iter().find(|b| b.kind == HitKind::Own);
+        let e = hit.map_or(shot.at(1.0).0, |b| b.at);
+        let dir = if e.0 >= s.me.0 { 1.0 } else { -1.0 };
+        let lake = Lake {
+            from: s.me,
+            e,
+            dir,
+            seed: s.seed,
+        };
+        Some((lake, hit))
+    }
+
+    /// Its shapes, `open` (0 to 1) of the way there, `more` wider all round: where it wells up, its stream, its round end.
+    fn shapes(&self, open: f64, more: f64) -> [Vec<P>; 3] {
+        const N: i32 = 12;
+        let far = seg(open, 0.0, 0.7);
+        let way = angle(self.from, self.e);
+        let side = |k: f64| {
+            move |i: i32| {
+                let u = f64::from(i) / f64::from(N);
+                let p = along(self.from, self.e, far * u);
+                let w = 1.15 + 0.55 * rnd(self.seed, 300 + i as u64 + if k > 0.0 { 40 } else { 0 });
+                off(p, way, 0.0, k * (w * (1.0 - 0.4 * (1.0 - u)) + more))
+            }
+        };
+        let mut stream: Vec<P> = (0..=N).map(side(1.0)).collect();
+        stream.extend((0..=N).rev().map(side(-1.0)));
+        let r = (4.1 * pop(seg(open, 0.55, 1.0)) + more).max(0.0);
+        let c = (self.e.0 + 0.9 * self.dir, self.e.1);
+        let round = blob(c, r, 0.28, self.seed)
+            .into_iter()
+            .map(|p| (p.0, lerp(c.1, p.1, 0.78)))
+            .collect();
+        let well = blob(self.from, (2.3 * pop(seg(open, 0.0, 0.3)) + more).max(0.0), 0.3, self.seed + 1);
+        [well, stream, round]
+    }
+
+    /// The black crust it cools down to, `a` strong.
+    fn crust(&self, fx: &mut Fx, open: f64, a: f64) {
+        for shape in self.shapes(open, 0.24) {
+            fx.paper().poly(&shape, INK, a);
+        }
+        for shape in self.shapes(open, 0.0) {
+            fx.paper().poly(&shape, CRUST, a);
+        }
+    }
+
+    /// Its cracks once it is hard, `hot` still glowing.
+    fn seams(&self, fx: &mut Fx, hot: f64, a: f64) {
+        let col = mix(STONE, MOLTEN, hot);
+        for i in 0..9u64 {
+            let an = TAU * (i as f64 + 0.5 * rnd(self.seed, 340 + i)) / 9.0;
+            let at = |r: f64, by: f64| {
+                let p = polar((0.0, 0.0), an + by, r);
+                (self.e.0 + 0.9 * self.dir + p.0, self.e.1 + 0.78 * p.1)
+            };
+            let bend = 0.5 * (rnd(self.seed, 360 + i) - 0.5);
+            let pts = [at(1.2, 0.0), at(2.1, bend), at(2.9, bend - 0.2), at(3.7, bend + 0.1)];
+            fx.paper().stroke(&pts, 0.09, 0.05, col, a);
+            fx.paper().line(at(2.1, bend), at(2.5, bend + 0.42), 0.06, col, a);
+        }
+    }
+
+    /// The glow on it: `hot` 1 all of it, 0 none.
+    fn glows(&self, fx: &mut Fx, open: f64, hot: f64, t: f64) {
+        if hot <= 0.0 {
+            return;
+        }
+        for shape in self.shapes(open, -0.06) {
+            fx.paper().poly(&shape, EMBER, hot);
+        }
+        for shape in self.shapes(open, -0.42) {
+            fx.paper().poly(&shape, LAVA, hot);
+        }
+        // it shines by itself, all round the rock and up its stream
+        let [_, stream, mut round] = self.shapes(open, -0.55);
+        let cut = |p: &P| dist(*p, self.e) > 2.9;
+        let stream: Vec<P> = stream.into_iter().filter(cut).collect();
+        if stream.len() > 2 {
+            fx.light().poly(&stream, LAVA, 0.7 * hot);
+        }
+        if open > 0.8 {
+            let rock = self.stone(2.45, -0.18, 1.0);
+            // (one line round both: out along the lake's shore, in to the rock, round that, and back)
+            round.push(round[0]);
+            round.extend(rock.iter().rev());
+            round.push(rock[rock.len() - 1]);
+            fx.light().poly(&round, LAVA, 0.7 * hot * seg(open, 0.8, 1.0));
+        }
+        // bright flecks that drift along with it
+        let way = angle(self.from, self.e);
+        for i in 0..18u64 {
+            let u = (rnd(self.seed, 380 + i) + 0.22 * t).fract();
+            let on_way = i < 8;
+            let (p, long) = if on_way {
+                let across = 1.6 * (rnd(self.seed, 400 + i) - 0.5);
+                (off(along(self.from, self.e, 0.72 * u), way, 0.0, across), 0.7)
+            } else {
+                let an = TAU * (rnd(self.seed, 420 + i) + 0.12 * t);
+                let p = polar((0.0, 0.0), an, 2.1 + 1.5 * rnd(self.seed, 440 + i));
+                ((self.e.0 + 0.9 * self.dir + p.0, self.e.1 + 0.74 * p.1), 0.55)
+            };
+            let shown = if on_way { seg(open, 0.72 * 0.7 * u, 0.72 * 0.7 * u + 0.1) } else { seg(open, 0.85, 1.0) };
+            let long = long * bump(u) * shown;
+            fx.light().line((p.0 - long, p.1), (p.0 + long, p.1), 0.13, MOLTEN, hot);
+        }
+    }
+
+    /// The rock the struck ball stands on, `k` of it over the lava.
+    fn rock(&self, fx: &mut Fx, k: f64) {
+        if k <= 0.0 {
+            return;
+        }
+        fx.paper()
+            .poly(&self.stone(2.45, -0.18, k), INK, 1.0)
+            .poly(&self.stone(2.3, -0.1, k), CRUST, 1.0)
+            .poly(&self.stone(2.1, 0.12, k), STONE, 1.0);
+    }
+
+    /// Its outline, `r` out and `up` the screen.
+    fn stone(&self, r: f64, up: f64, k: f64) -> Vec<P> {
+        (0..9u64)
+            .map(|i| {
+                let an = TAU * i as f64 / 9.0;
+                let r = r * (0.92 + 0.16 * rnd(self.seed, 460 + i));
+                (self.e.0 + r * k * cos(an), self.e.1 + 0.9 * r * k * sin(an) - up)
+            })
+            .collect()
+    }
+}
+
+/// Little flames round `at`, `k` high.
+fn flames(fx: &mut Fx, at: P, h: f64, k: f64, t: f64, seed: u64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut f = Tool::new(Place::facing(up(at, h), 0.0));
+    for (size, col) in [(1.0, EMBER), (0.72, LAVA), (0.42, MOLTEN)] {
+        for i in 0..3u64 {
+            let x = (i as f64 - 1.0) * 0.26 * k;
+            let tall = k * size * (0.75 + 0.35 * sin(t * (17.0 + 5.0 * rnd(seed, i)) + 2.0 * i as f64) + if i == 1 { 0.45 } else { 0.0 });
+            f.slab(&[(x - 0.22 * k * size, -0.1), (x + 0.22 * k * size, -0.1), (x + 0.1 * k * size, 0.5 * tall), (x, tall)], col)
+                .flat();
+        }
+    }
+    fx.tool(f);
+}
+
+fn floor_is_lava(fx: &mut Fx, s: &Strike) {
+    let Some((lake, hit)) = Lake::of(s) else { return };
+    let (e, dir) = (lake.e, lake.dir);
+    let open = eio(s.on(-3.95, -2.9));
+    let cool = eio(s.on(ROUND, COOLED));
+    fx.dim(0.2 * s.on(-4.0, -2.4) * (1.0 - s.on(1.2, 3.4)));
+    if s.b < 0.0 {
+        lake.crust(fx, open, 1.0);
+    }
+    lake.glows(fx, open, 1.0 - cool, s.t);
+    lake.rock(fx, eo(s.on(-3.2, -2.7)));
+    fx.lit(up(e, 1.6), MOLTEN, 0.8 * open * (1.0 - cool), 6.0);
+    // the enemy hops from foot to foot: it is hot down there
+    let rides = hit.is_some_and(|b| !b.popped);
+    if let Some(b) = hit.filter(|_| s.b < 0.0 && s.b > -3.0) {
+        let hop = (2.0 * s.b).rem_euclid(1.0);
+        let k = s.on(-3.0, -2.6);
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (0.22 * k * if (2.0 * s.b).floor().rem_euclid(2.0) < 1.0 { 1.0 } else { -1.0 }, -0.3 * k * bump(hop)),
+                lift: 1.5 * k * bump(hop),
+                roll: 14.0 * k * bump(hop) * if (2.0 * s.b).floor().rem_euclid(2.0) < 1.0 { 1.0 } else { -1.0 },
+                squash: -0.16 * k * fade(hop, 0.25),
+                way: 0.5 * PI,
+                ..Pose::REST
+            },
+        );
+        for i in 0..2u64 {
+            let u = (hop + 0.5 * i as f64).fract();
+            let x = if i == 0 { -0.9 } else { 0.9 };
+            fx.puff(up((e.0 + x, e.1 + 1.1 - 1.3 * u), 0.6), 0.42, STEAM, u, s.seed + 50 + i);
+        }
+    }
+    // it comes on a fat red wave, on less and less of a board
+    let shore = (e.0 - 3.4 * dir, e.1 - 0.9);
+    let starts = (s.me.0, s.me.1 - 0.9);
+    let far = eio(s.on(-3.2, -0.7));
+    let bends = |u: f64| {
+        let p = along(starts, shore, u);
+        (p.0, p.1 + 0.5 * sin(TAU * 1.5 * u) * (1.0 - u))
+    };
+    let mut r = Rider::on(bends(far), dir);
+    r.left = 1.0;
+    for (b, left) in BURNS {
+        r.left = lerp(r.left, left, pop(s.on(b, b + 0.2)));
+    }
+    let wave = pop(s.on(-3.4, -2.8)) * (1.0 - ei(s.on(-0.5, 0.4)));
+    if wave > 0.0 {
+        Breaker {
+            at: (bends(far).0 - 1.5 * dir, bends(far).1 + 2.1),
+            dir,
+            high: 3.0 * wave,
+            curl: 0.45 + 0.1 * sin(s.t * 5.0),
+            t: 0.6 * s.t,
+            seed: s.seed + 3,
+            cols: MAGMA,
+        }
+        .draw(fx);
+    }
+    if s.b < -3.3 {
+        r.at = along(s.me, starts, eo(s.on(-3.95, -3.6)));
+        r.legs = lerp(-0.7, 0.45, eo(s.on(-3.95, -3.6)));
+        r.left = pop(s.on(-3.9, -3.5));
+        fx.cracks(s.me, 3.0, 9, s.on(-4.0, -3.6), 0.9, s.seed + 8);
+    }
+    // where the enemy is while it is ridden: once round the lake
+    let u = s.on(0.0, ROUND);
+    let ridden = (ROUND_R * dir * (1.0 - cos(TAU * u)), -1.5 * sin(TAU * u));
+    let on_it = |r: &Rider| (e.0 + ridden.0, e.1 + ridden.1 - 2.0 - r.legs);
+    if s.b < LEAPS {
+        r.pitch = 0.10 * sin(s.t * 7.0);
+        // it looks at what is left of it
+        let looks = s.on(-1.0, -0.8) * (1.0 - s.on(-0.7, LEAPS));
+        r.pitch -= 0.35 * looks;
+        r.legs += 0.12 * looks;
+    } else if s.b < 0.0 {
+        let v = s.on(LEAPS, 0.0);
+        let from = r.at;
+        r.legs = 0.35 - 0.25 * bump(v);
+        let to = on_it(&r);
+        r.at = along(from, to, v);
+        r.at.1 -= 1.6 * bump(v);
+        r.lift = 2.6 * bump(v);
+        r.left = 0.0;
+        r.over = true;
+    } else if rides && s.b < ROUND {
+        r.left = 0.0;
+        r.legs = 0.22;
+        r.at = on_it(&r);
+        r.over = true;
+        r.pitch = 0.32 * sin(TAU * u + 0.6);
+        if let Some(b) = hit {
+            fx.pose(
+                b.ball,
+                Pose {
+                    off: ridden,
+                    roll: -dir * 24.0 * sin(TAU * u),
+                    squash: -0.12 * bump(u),
+                    way: 0.5 * PI,
+                    ..Pose::REST
+                },
+            );
+            let at = (e.0 + ridden.0, e.1 + ridden.1 + 1.0);
+            fx.splash(up(at, LOW), Some(PI * 0.5 + 0.8 * dir), 0.12 + 0.1 * (s.t * 9.0).fract(), 0.5, 6, 6.0, MOLTEN, s.seed + (s.t * 9.0) as u64);
+            for i in 0..5 {
+                let v = (u - 0.05 * f64::from(i)).max(0.0);
+                let p = (e.0 + ROUND_R * dir * (1.0 - cos(TAU * v)), e.1 - 1.5 * sin(TAU * v) + 0.9);
+                fx.paper().disc(p, 0.8 - 0.12 * f64::from(i), MOLTEN, 0.8);
+            }
+        }
+    } else {
+        // and now the floor is hot for it too: home, on tiptoe, hop, hop, hop
+        r.left = 0.0;
+        let lands = (e.0 - 2.9 * dir, e.1 + 0.3);
+        let from = if rides { (e.0, e.1 - 2.2) } else { on_it(&r) };
+        let v = s.on(if rides { ROUND } else { 0.0 }, 1.5);
+        if v < 1.0 {
+            r.at = along(from, lands, v);
+            r.lift = 2.2 * bump(v);
+            r.kick = 0.2 * sin(s.t * 26.0);
+        } else {
+            const HOPS: f64 = 6.0;
+            let w = s.on(1.5, 4.1);
+            let hop = (HOPS * w).fract();
+            let n = (HOPS * w).floor();
+            r.at = along(lands, s.me, (n + eio(hop)) / HOPS);
+            r.at.1 -= 0.5 * bump(hop);
+            r.lift = 1.3 * bump(hop);
+            r.dir = -dir;
+            r.legs = lerp(0.4, -0.7, s.on(3.7, 4.1));
+            r.kick = 0.26 * if n as i64 % 2 == 0 { 1.0 } else { -1.0 };
+            r.pitch = 0.16 * if n as i64 % 2 == 0 { 1.0 } else { -1.0 };
+            if w < 1.0 {
+                let left_at = along(lands, s.me, n / HOPS);
+                fx.puff(up((left_at.0, left_at.1 + 1.4 - 0.8 * hop), 0.5), 0.5, STEAM, hop, s.seed + 60 + n as u64);
+            }
+        }
+    }
+    r.draw(fx, s);
+    if r.left > 0.0 && r.left < 0.98 {
+        let c = r.deck();
+        let tail = r.place().point((c.0 - LONG * r.left, c.1 + 0.1));
+        flames(fx, tail, LOW + 0.5, 0.85, s.t, s.seed);
+    }
+    // steam as it goes black
+    for i in 0..9u64 {
+        let u = seg(s.since(ROUND) - 0.05 * i as f64, 0.0, 0.9);
+        let an = TAU * i as f64 / 9.0;
+        let p = (e.0 + 0.9 * dir + 3.2 * cos(an), e.1 + 2.4 * sin(an) - 1.6 * u);
+        if u > 0.0 {
+            fx.puff(up(p, 1.0), 1.1, STEAM, u, s.seed + 90 + i);
+        }
+    }
+    stump(fx, s, &lake, shore);
+}
+
+/// What is left of the board lies in the lava; the crab comes by, has a look, and takes it home.
+fn stump(fx: &mut Fx, s: &Strike, lake: &Lake, shore: P) {
+    if s.b < LEAPS {
+        return;
+    }
+    let dir = lake.dir;
+    let falls = s.on(LEAPS, 0.0);
+    let lies = (lake.e.0 - 3.3 * dir, lake.e.1 + 1.9);
+    let at = along((shore.0, shore.1 + 1.6), lies, eo(falls));
+    let (comes, goes) = (s.on(1.7, 2.5), s.on(2.7, 4.3));
+    let walks = (lies.0 + 7.0 * dir * goes - 3.5 * dir * (1.0 - eo(comes)), lies.1 + 0.5 + 0.9 * goes);
+    let held = pop(s.on(2.5, 2.7));
+    let c = along((at.0, at.1 + 0.1 * sin(s.t * 5.0) * (1.0 - s.on(ROUND, COOLED))), (walks.0, walks.1 - 1.75), held);
+    if comes > 0.0 {
+        crab(fx, walks, LOW + 0.2, 0.0, dir, 1.15 * eo(seg(comes, 0.0, 0.2)), 2.6 * s.t * if held < 0.5 && comes >= 1.0 { 0.0 } else { 1.0 }, 1.0);
+    }
+    let mut t = Tool::new(Place::facing(up(c, LOW + 0.3), dir * (0.25 * (1.0 - held) + 2.0 * (1.0 - eo(falls)))).scaled(dir, 1.0));
+    board(&mut t, (0.0, 0.0), 0.24);
+    fx.tool(t);
+    flames(fx, (c.0 - 0.5 * dir, c.1), LOW + 0.35, 0.6 * (1.0 - s.on(0.8, 1.6)), s.t, s.seed + 5);
+}
+
+/// The black crust stays, its seams going out; and something green has a try at it.
+fn cooled(fx: &mut Fx, s: &Strike) {
+    let Some((lake, _)) = Lake::of(s) else { return };
+    let since = s.now / s.beat;
+    let a = lerp(1.0, 0.5, seg(since, 2.0, 5.0));
+    lake.crust(fx, 1.0, a);
+    let hot = 1.0 - seg(since, 2.0, 5.0);
+    lake.seams(fx, hot, a * seg(since, 1.0, 1.6));
+    let grown = pop(seg(since, 3.0, 3.6));
+    if grown > 0.0 {
+        let c = (lake.e.0 + 2.9 * lake.dir, lake.e.1 + 1.1);
+        let leaf = |k: f64| {
+            [
+                c,
+                (c.0 + 0.28 * k * grown, c.1 - 0.50 * grown),
+                (c.0 + 0.62 * k * grown, c.1 - 0.62 * grown),
+                (c.0 + 0.46 * k * grown, c.1 - 0.20 * grown),
+            ]
+        };
+        fx.paper()
+            .poly(&leaf(1.0), LEAF_HI, 1.0)
+            .poly(&leaf(-1.0), LEAF, 1.0)
+            .line(c, (c.0, c.1 + 0.4), 0.08, LEAF, 1.0);
     }
 }
