@@ -60,8 +60,8 @@ too close, and the jaws yank whoever hides in a corner. One hard hit makes the j
 
 All sixty fighters are glass balls. The silver crook bends over the enemy like a tap and its ball fills up in three
 taps, each *ting* lower than the last (true of a glass), and a goldfish plops in (*The Trout*, Schubert, 1817). It is
-slower, it slops, and all it plays goes under water. Then a CLONK of the wrench, and the water leaves by one side and
-drives it round the ring.
+slower, it slops, and all it plays goes under water, while the plumber strolls round it. Then a CLONK of the wrench, and
+the water leaves by one side and drives it round the ring.
 
 ## THERE'S YOUR PROBLEM (level 3, in place of HOT PIPES)
 

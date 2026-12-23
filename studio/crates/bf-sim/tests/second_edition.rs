@@ -39,6 +39,20 @@ fn setup<'a>(n: i64, pair: [&'a FighterCfg; 2], bpm: f64, seed: u64) -> Setup<'a
     }
 }
 
+/// The same fight with fighter `k` in its form `n`.
+fn in_form<'a>(s: &Setup<'a>, k: usize, n: i64) -> Setup<'a> {
+    let mut forms = s.fighters.map(|f| Value::Int(latest_form(&f.name)));
+    forms[k] = Value::Int(n);
+    let mut rules = s.rules.clone();
+    let forms = BTreeMap::from([("forms".to_string(), Value::List(forms.to_vec()))]);
+    rules.apply(&forms).expect("the forms");
+    Setup {
+        fighters: s.fighters,
+        rules,
+        seed: s.seed,
+    }
+}
+
 /// Every fighter of `names` against every other fighter of the roster, in either corner, under edition `n`: what
 /// `each` says of a fight, put together.
 fn against_all<T: Send>(n: i64, names: &[&str], seeds: u64, each: impl Fn(&Setup, usize) -> Vec<T> + Sync) -> Vec<T> {
@@ -243,17 +257,20 @@ fn a_walking_bass_gives_its_enemy_room() {
 }
 
 /// A CONTRABASSOON keeps its footing when it bounces off its own pipes. Under the first edition a bounce took its
-/// footwork away for a moment: between a pipe and its enemy the bounces never end, and it stood there for seconds.
+/// footwork away for a moment: between a pipe and its enemy the bounces never end, and it stood there for seconds. The
+/// pipes are its first form's. Its second form, the plumber, has none, and does not stand there for seconds either.
 #[test]
 fn a_contrabassoon_gets_away_from_its_own_pipes() {
-    let of = |n: i64| {
+    let of = |n: i64, form: i64| {
         longest(against_all(n, &["CONTRABASSOON"], 2, |s, k| {
-            vec![(held(s, k, false), named(s))]
+            vec![(held(&in_form(s, k, form), k, false), named(s))]
         }))
     };
-    let second = of(2);
-    assert!(second[0].0 < 3.0, "{:?}", &second[..5]);
-    let first = of(1);
+    for form in [1, 2] {
+        let second = of(2, form);
+        assert!(second[0].0 < 3.0, "form {form}: {:?}", &second[..5]);
+    }
+    let first = of(1, 1);
     assert!(first[0].0 > 5.0, "the first edition never did: {:?}", first[0]);
 }
 

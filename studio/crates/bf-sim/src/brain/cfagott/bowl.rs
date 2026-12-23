@@ -24,6 +24,9 @@ use crate::geom::{self, V2};
 const POURS: f64 = 3.6;
 const BESIDE: f64 = 1.95;
 const TRACK: f64 = 4.8;
+/// It never stands still beside its fishbowl: it strolls round it, always so far ahead (radians), at this pace.
+const AHEAD: f64 = 0.45;
+const ROUNDS: f64 = 1.9;
 /// How slow a third of the water makes the enemy, two thirds, all of it.
 const SLOW: [f64; 3] = [0.82, 0.7, 0.58];
 /// How hard the water in it pushes it from side to side (units a second), and how often (a beat).
@@ -69,6 +72,8 @@ pub(super) struct Bowl {
     tinks: usize,
     tries: i64,
     trip: Option<Trip>,
+    /// Which way it strolls round the bowl.
+    way: f64,
     /// The water is out.
     dry: bool,
 }
@@ -83,6 +88,10 @@ impl Bowl {
 /// It begins, on a bar's first beat.
 pub(super) fn start(f: &mut Fight, k: usize) {
     let x0 = now(f, k).round();
+    // round the enemy by the way that leads to the middle
+    let (me, foe) = (f.balls[k].p, f.balls[1 - k].p);
+    let q = geom::sub(foe, me);
+    let way = if q[0] * me[1] - q[1] * me[0] > 0.0 { -1.0 } else { 1.0 };
     f.brain.cfagott[k].bowl = Some(Bowl {
         x0,
         full: 0,
@@ -90,10 +99,10 @@ pub(super) fn start(f: &mut Fight, k: usize) {
         tinks: 0,
         tries: 0,
         trip: None,
+        way,
         dry: false,
     });
-    let p = f.balls[1 - k].p;
-    f.ev("cfa_start", k as i64, vec![fv(p[0]), fv(p[1])]);
+    f.ev("cfa_start", k as i64, vec![fv(foe[0]), fv(foe[1])]);
 }
 
 fn end(f: &mut Fight, k: usize, x0: f64) {
@@ -169,6 +178,19 @@ fn slosh(f: &mut Fight, k: usize, b: &Bowl, s: f64) {
     }
 }
 
+/// Where it goes to stay `far` from the bowl, which is at `to`: a little further round it, and back the other way when it
+/// comes to the ropes.
+fn stroll(f: &Fight, k: usize, b: &mut Bowl, to: V2, far: f64) -> V2 {
+    let a = ang(geom::sub(f.balls[k].p, to));
+    let spot = |way: f64| geom::add(to, geom::scale(dirv(a + way * AHEAD), far));
+    let lim = f.rules.a - radius(f, k) - 0.03;
+    let off = |p: V2| p[0].abs() > lim || p[1].abs() > lim;
+    if off(spot(b.way)) && !off(spot(-b.way)) {
+        b.way = -b.way;
+    }
+    spot(b.way)
+}
+
 /// Beats 0 to 3: it runs beside the enemy and holds its crook over it.
 fn pour(f: &mut Fight, k: usize, b: &mut Bowl, s: f64, dt: f64) {
     let o = 1 - k;
@@ -176,8 +198,9 @@ fn pour(f: &mut Fight, k: usize, b: &mut Bowl, s: f64, dt: f64) {
     if !hindered(f, k) {
         let me = f.balls[k].p;
         let to = guess(f, o, 0.2);
-        let u = unit(geom::sub(me, to));
-        go(f, k, geom::add(to, geom::scale(u, BESIDE)), TRACK, dt);
+        let spot = stroll(f, k, b, to, BESIDE);
+        let pace = if dist(me, to) < BESIDE + 0.5 { ROUNDS } else { TRACK };
+        go(f, k, spot, pace, dt);
         point(f, k, ang(geom::sub(foe, me)), 12.0, dt);
         jaws(f, k, 0.4, NEAR, dt);
         f.brain.cfagott[k].does = Does::Fills;
@@ -234,13 +257,13 @@ fn after(f: &mut Fight, k: usize, b: &mut Bowl, s: f64, dt: f64) {
             f.brain.cfagott[k].does = if near { Does::Peers } else { Does::Walks };
             let to = guess(f, o, 0.15);
             let far = if near { 1.75 } else { 2.5 };
-            go(
-                f,
-                k,
-                geom::add(to, geom::scale(unit(geom::sub(me, to)), far)),
-                if near { 3.4 } else { STROLL },
-                dt,
-            );
+            let spot = stroll(f, k, b, to, far);
+            let pace = match near {
+                true if dist(me, to) < far + 0.4 => ROUNDS,
+                true => 3.4,
+                false => STROLL,
+            };
+            go(f, k, spot, pace, dt);
             point(f, k, ang(q), 10.0, dt);
             jaws(f, k, 0.4, NEAR, dt);
         }

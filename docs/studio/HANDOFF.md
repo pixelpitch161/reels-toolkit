@@ -1256,9 +1256,11 @@ gets the plumber; a fight with `forms = [1, n]`, or without `rework`, is the Con
 - **A special that is due must not hold up the standard attack**: the CELLO grabbed it on every first beat, so the
   special never came and no job either, 18 fights in 24 ended without a K.O. Now the job comes a beat later, and the
   special may start on a bar's third beat (`missed`).
+- **It never stands beside its fishbowl**: it strolls round the enemy it fills (`stroll` in `bowl.rs`). Before, it could
+  stand on one spot for four seconds (`second_edition`, which asks this of both its forms).
 - **A fight with everything in it:** `fights/dev/contrabassoon_plumber.toml` (v VIOLIN: six of the eight jobs, all three
   specials, K.O. by the SPLASH).
-- **Balance.** `ballfight pairs --only CONTRABASSOON --dmg 0.45 --seeds 12`: it wins 62%, 1% end without a K.O., K.O. at
+- **Balance.** `ballfight pairs --only CONTRABASSOON --dmg 0.45 --seeds 12`: it wins 64%, 1% end without a K.O., K.O. at
   39 s, at `TUNE` 2.35 and `FRAIL` 1.3. `ballfight balance` evens it with the Trombone, Alto Sax, Cello, Piano,
   Sousaphone and Drums, its most one-sided pairs.
 
