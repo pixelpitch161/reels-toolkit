@@ -171,6 +171,8 @@ pub struct Act {
     pub does: Vec<Deed>,
     /// The way it strikes, when that isn't towards whom it hits first.
     pub face: Option<Dir>,
+    /// The squares its strike runs along, or shoots from: its row or three of them, or where the strings of its harp stand.
+    pub row: Vec<Sq>,
 }
 
 /// A step: a hop from one square to the next.
@@ -230,6 +232,8 @@ pub enum Did {
     Marked(Vec<Sq>),
     /// These fighters go back where they were: who, from where, to where.
     Rewound(Vec<(usize, Sq, Sq)>),
+    /// It comes down on this square, whether anybody stands there or not.
+    Landed(Sq),
 }
 
 /// A knock-out.
@@ -416,8 +420,6 @@ pub enum Kind {
     Sparks,
     /// A small bang.
     Burst,
-    /// Lightning from its place to `to` (a column and a row).
-    Bolt { to: (f64, f64) },
 }
 
 /// A square lit up.

@@ -138,6 +138,18 @@ fn in_the_order_of_play(events: &[Event], turn: &Turn, hp: &mut [u16], now: &str
         assert!(!to.iter().any(|&v| out[v]), "{now}: {e:?} after its knock-out");
         assert!(!by.is_some_and(|v| out[v]), "{now}: {e:?} by who is out");
     }
+    // (an echo of somebody's, say, never comes in the middle of a move's hits: whoever it knocks out has had them all)
+    for (i, e) in events.iter().enumerate() {
+        if let What::Out { who, .. } = e.what {
+            let hits = |e: &&Event| matches!(e.what, What::Hurt { who: v, .. } if v == who);
+            let last = events[..i].iter().filter(hits).map(|e| e.beat).fold(0.0, f64::max);
+            assert!(
+                e.beat >= last,
+                "{now}: {who} is out at {} and hit again at {last}",
+                e.beat
+            );
+        }
+    }
     let without_a_word = (0..hp.len()).find(|&v| (hp[v] == 0) != out[v]);
     assert_eq!(without_a_word, None, "{now}: out without a word");
 }

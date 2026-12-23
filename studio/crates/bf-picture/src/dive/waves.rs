@@ -1,15 +1,18 @@
-//! The waves: the specials that roll over the whole stage from the mover to the far edge and slide everyone before them
-//! one square. All fifteen travel alike ([`Wave`]), and each is the thing its name says: a curtain of light, a rank of marching
-//! bells, a wall of fire, a keyboard's keys leaping, an elephant on heaving planks, waterspouts. Which one is told by the name
-//! of the special that fired ([`super::powers::Fired`]), so a copy of it looks like the one it copied.
+//! The waves: the specials that roll over the whole stage from the mover to the far edge and strike one after the other.
+//! They travel alike ([`Wave`]), and each is the thing its name says: a curtain of light, a rank of marching bells, a wall of
+//! fire, a river. Two of them run right across the stage in their mover's row and the ones beside it, an elephant on heaving
+//! planks and a drum roll; and one is a waterspout that runs at a single fighter. Which one is told by the name of the special
+//! that fired ([`super::powers::Fired`]), so a copy of it looks like the one it copied.
 
 use bf_core::dmath;
 
 use super::air::{Air, Band, Finish, Form, P3, Part, What};
-use super::fx::{DUST, Fx, MID, Place, Tool, WHITE, bump, ei, eo, lerp, polar, seg, up};
+use super::cue::{Dir, Ways as _};
+use super::fx::{DUST, Fx, MID, Place, Tool, WHITE, angle, bump, dist, ei, eo, lerp, polar, seg, up};
+use super::geo::Geo;
 use super::lines::{fire, room};
 use super::pen::{INK, hex, mix};
-use super::powers::{Play, Scene, Strike, main_dir};
+use super::powers::{Play, Scene, Strike};
 use super::skin::{Laid, Skin};
 use super::sweeps::{Tones, file, surge, tones};
 use crate::bold::px::rnd;
@@ -17,17 +20,30 @@ use crate::camera::V3;
 
 /// How long before its strike a wave rises.
 const LEAD: f64 = 0.55;
+/// How long a wave takes from the first one it hits to the far end of the stage, in beats.
+const ROLLS: f64 = 0.83;
+
+/// How long a wave takes over one square, in beats, when the first one it hits stands `first` squares from its mover and the
+/// last square it rolls over is the `end`-th.
+pub(super) fn rolls(end: f64, first: f64) -> f64 {
+    ROLLS / (end.max(1.0) - first + 0.7).max(1.0)
+}
 
 /// A wave at one moment: where its front is and how high it stands.
 struct Wave {
-    /// Its front's distance from the mover, floor units.
+    /// Its front's distance from the mover, floor units, along the stage's side it runs beside.
     gone: f64,
-    /// The far edge's distance from the mover, and that of the edge behind the mover.
+    /// The far edge's distance from the mover, that of the edge behind the mover, and how far behind the mover it starts.
     far: f64,
     back: f64,
-    /// The stage's width across the way, and where that starts.
+    start: f64,
+    /// How wide it is across the way, and where that starts.
     side: f64,
     from: f64,
+    /// The stage's own two edges across the way, and how far to the side it goes as it goes on: as far as forward, or not at
+    /// all.
+    over: (f64, f64),
+    drift: f64,
     /// The mover's place along the way, the way's sign and whether it goes toward the camera or away from it.
     mine: f64,
     sign: f64,
@@ -36,8 +52,9 @@ struct Wave {
     away: bool,
     /// How much of its height stands, 0 to 1.
     rise: f64,
-    /// Seconds after the strike, and the picture's time.
+    /// Seconds after the strike, how long it then rolls to the far edge, and the picture's time.
     age: f64,
+    run: f64,
     t: f64,
     /// The way it goes, as an angle and a step over the floor.
     ang: f64,
@@ -50,71 +67,139 @@ struct Wave {
 
 impl Wave {
     fn new(scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) -> Wave {
-        let d = main_dir(p, s);
+        // (over the whole stage it goes straight, also when it finds nobody)
+        let d = match p.facing {
+            d if !p.row.is_empty() || !d.slant() => d,
+            d if d.dc() > 0 => Dir::E,
+            _ => Dir::W,
+        };
         let across = d.dc() == 0;
         let g = scene.geo;
         let (wide, deep) = ((g.x0, g.x1()), (g.y0, g.front()));
         let (along, over) = if across { (deep, wide) } else { (wide, deep) };
         let sign = f64::from(if across { d.dr() } else { d.dc() });
+        let drift = if d.slant() { f64::from(d.dr()) } else { 0.0 };
         let me = scene.at(s.from);
         let (mine, lane) = if across { (me.1, me.0) } else { me };
+        let on = |q: (f64, f64)| ((if across { q.1 } else { q.0 }) - mine) * sign;
+        // (where it stands across the way when the wave gets there)
+        let beside = |q: (f64, f64)| (if across { q.0 } else { q.1 }) - drift * on(q);
         let (ahead, behind) = if sign > 0.0 {
             (along.1 - mine, mine - along.0)
         } else {
             (mine - along.0, along.1 - mine)
         };
-        let far = ahead.max(1.0);
-        let on = |q: (f64, f64)| ((if across { q.1 } else { q.0 }) - mine) * sign;
-        // as it strikes, its foot is at the first one it moves; going away from the camera it has just rolled over them,
-        // so it does not hide them
-        let hits = s.hits.iter().map(|h| on(scene.at(h.at)));
-        let away = across && sign < 0.0;
-        let meet = if s.hits.is_empty() {
-            0.5 * far
-        } else if away {
-            hits.fold(0.0, f64::max) + 70.0
-        } else {
-            hits.fold(f64::MAX, f64::min) - 72.0
+        // the whole stage, or the squares of its rows
+        const HALF: f64 = Geo::SQ / 2.0;
+        let (mut far, mut start, mut band) = (ahead.max(1.0), 0.0, over);
+        if !p.row.is_empty() {
+            let row = || p.row.iter().map(|&q| scene.at(q));
+            let most = |a: f64, b: f64| a.max(b);
+            far = row().map(on).fold(0.0, most) + HALF;
+            start = row().map(|q| -on(q)).fold(0.0, most) + HALF;
+            band = (
+                row().map(beside).fold(lane, f64::min) - HALF,
+                row().map(beside).fold(lane, f64::max) + HALF,
+            );
         }
-        .clamp(10.0, far.max(20.0));
+        // as it strikes, its foot is at the first one it moves; going away from the camera it has just rolled over that one,
+        // so it does not hide it
+        let away = across && sign < 0.0;
+        let first = (p.strikes.iter().flat_map(|s| &s.hits))
+            .map(|h| on(scene.at(h.at)))
+            .fold(f64::INFINITY, f64::min);
+        let first = if first.is_finite() { first } else { 0.5 * far };
+        // (somebody it hits stands behind the mover: it comes from the edge there)
+        if p.row.is_empty() && first < 0.0 {
+            start = behind;
+        }
+        let meet = (first + if away { 70.0 } else { -72.0 }).clamp(10.0 - start, far.max(20.0));
         let stop = if away { far - 26.0 } else { far + 30.0 };
+        // (as fast as the hits it brings come one after the other)
+        let square = p.beat * rolls(far / Geo::SQ - 0.5, first / Geo::SQ);
+        let run = ((stop - meet) / Geo::SQ * square).clamp(0.2, 0.56);
         let gone = if age < 0.0 {
-            lerp(74.0_f64.min(meet), meet, dmath::pow(seg(age, -LEAD, 0.0), 1.3))
+            let rises = if start > 0.0 { 20.0 - start } else { 74.0 };
+            lerp(rises.min(meet), meet, dmath::pow(seg(age, -LEAD, 0.0), 1.3))
         } else {
-            lerp(meet, stop, seg(age, 0.0, 0.42))
+            lerp(meet, stop, seg(age, 0.0, run))
         };
-        let way = if across { (0.0, sign) } else { (sign, 0.0) };
         Wave {
             gone,
             far,
             back: behind,
-            side: over.1 - over.0,
-            from: over.0,
+            start,
+            side: band.1 - band.0,
+            from: band.0,
+            over,
+            drift,
             mine,
             sign,
             across,
             away,
             // up out of the boards, and down over the edge
-            rise: eo(seg(age, -LEAD, -0.2)) * (1.0 - ei(seg(age, 0.36, 0.58))),
+            rise: eo(seg(age, -LEAD, -0.2)) * (1.0 - ei(seg(age, run - 0.06, run + 0.16))),
             age,
+            run,
             t,
-            ang: dmath::atan2(way.1, way.0),
-            way,
-            lane: lane - over.0,
+            ang: scene.ang(d),
+            way: if across { (0.0, sign) } else { (sign, 0.0) },
+            lane: lane - band.0,
             lanes: (0..scene.colors.len())
                 .filter(|&f| f != p.who)
                 .filter_map(|f| scene.fighters.ball3(f, s.t))
                 .map(|(at, _)| (at.0, at.1))
-                .filter(|&q| on(q) > 0.0)
-                .map(|q| if across { q.0 } else { q.1 } - over.0)
+                .filter(|&q| on(q) > -start)
+                .map(|q| beside(q) - band.0)
                 .collect(),
         }
     }
 
+    /// The same one rolling back again from the far edge to where it came from, once it is there.
+    fn again(&self) -> Option<Wave> {
+        const BACK: f64 = 0.5;
+        let u = seg(self.age, self.run, self.run + BACK);
+        (u > 0.0 && u < 1.0).then(|| Wave {
+            gone: lerp(-self.far, self.start, u),
+            far: self.start,
+            back: self.far,
+            start: self.far,
+            sign: -self.sign,
+            drift: -self.drift,
+            away: self.across && self.sign > 0.0,
+            rise: 0.75 * bump(u).sqrt(),
+            ang: self.ang + dmath::PI,
+            way: (-self.way.0, -self.way.1),
+            lanes: self.lanes.clone(),
+            ..*self
+        })
+    }
+
+    /// Where lane `lane` runs when the wave is `f` along the way: no farther to the side than the stage goes.
+    fn beside(&self, f: f64, lane: f64) -> f64 {
+        let l = self.from + lane + self.drift * f;
+        l.clamp(self.over.0.min(self.from), self.over.1.max(self.from + self.side))
+    }
+
+    /// Whether that lane is still on the stage there.
+    fn inside(&self, f: f64, lane: f64) -> bool {
+        let l = self.from + lane + self.drift * f;
+        self.drift == 0.0 || (self.over.0..self.over.1).contains(&l)
+    }
+
     /// The floor point `f` along the way from the mover, `lane` across it.
     fn point(&self, f: f64, lane: f64) -> (f64, f64) {
-        let (q, lane) = (self.mine + self.sign * f, self.from + lane);
+        let (q, lane) = (self.mine + self.sign * f, self.beside(f, lane));
         if self.across { (lane, q) } else { (q, lane) }
+    }
+
+    /// Two corners across from each other of a box over `f0..f1` along the way and `a..b` across it, square to the stage.
+    fn corners(&self, (f0, f1): (f64, f64), (a, b): (f64, f64)) -> [(f64, f64); 2] {
+        let f = (f0 + f1) / 2.0;
+        [(f0, a), (f1, b)].map(|(at, lane)| {
+            let (q, lane) = (self.mine + self.sign * at, self.beside(f, lane));
+            if self.across { (lane, q) } else { (q, lane) }
+        })
     }
 
     /// The corners of the boards from `f0` to `f1` along the way and `a` to `b` across it.
@@ -134,7 +219,7 @@ impl Wave {
 
     /// What is left of what it leaves on the boards.
     fn left(&self) -> f64 {
-        1.0 - seg(self.age, 0.5, 1.3)
+        1.0 - seg(self.age, self.run + 0.08, self.run + 0.88)
     }
 
     /// `n` lanes over the whole width, the middle of each.
@@ -156,10 +241,18 @@ impl Wave {
     }
 }
 
+/// How far past the square `at` the front of the wave of `p` is, `age` after its strike `s`: below 0 it has yet to get there.
+#[cfg(test)]
+pub(super) fn past(scene: &Scene, p: &Play, s: &Strike, at: bf_dive::stage::Sq, age: f64) -> f64 {
+    let w = Wave::new(scene, p, s, age, s.t + age);
+    let q = scene.at(at);
+    w.gone - (if w.across { q.1 } else { q.0 } - w.mine) * w.sign
+}
+
 /// Draws the wave named `name`; the mover's own colour is `own`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn wave(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, name: &str, own: V3, age: f64, t: f64) {
-    if !(-LEAD..1.3).contains(&age) {
+    if !(-LEAD..1.5).contains(&age) {
         return;
     }
     let w = &Wave::new(scene, p, s, age, t);
@@ -168,7 +261,6 @@ pub(super) fn wave(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, name: &str,
         "PICCOLO" => curtain(fx, w),
         "COMPANY FRONT" => company(fx, w),
         "FLASHOVER" => flashover(fx, w),
-        "88 KEYS" => keys(fx, w),
         "STADIUM ECHO" => echo(fx, w, own),
         "ILL WIND" => gale(fx, w, own),
         "RIVER OF TUONELA" => river(fx, w),
@@ -176,7 +268,7 @@ pub(super) fn wave(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, name: &str,
         "SCREECH" => screech(fx, w, own),
         "THE ELEPHANT" => elephant(fx, w),
         "47 STRINGS" => harp(fx, w),
-        "UKE-NADO" => spouts(fx, w, own),
+        "UKE-NADO" => nado(fx, scene, s, own, age, t),
         "BIG STRUM" => strum(fx, w),
         "DRUM ROLL" => drum_roll(fx, w),
         "WHITE NOISE" => noise(fx, w, own),
@@ -195,14 +287,23 @@ pub(super) fn wave(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, name: &str,
 /// The boards a wave has passed: darkened toward `col`, with streaks of `light` running after it.
 fn wake(fx: &mut Fx, w: &Wave, col: V3, light: V3, k: f64) {
     let (dry, shown) = (w.left(), w.gone.min(w.far));
-    fx.floor()
-        .poly(&w.quad(0.0, shown, 0.0, w.side), mix(INK, col, 0.25), 0.42 * dry * k);
+    if shown <= -w.start {
+        return;
+    }
+    fx.floor().poly(
+        &w.quad(-w.start, shown, 0.0, w.side),
+        mix(INK, col, 0.25),
+        0.42 * dry * k,
+    );
     for i in 0..22u64 {
         let at = w.side * (i as f64 + rnd(51, i)) / 22.0;
-        let (f1, long) = (shown * (0.35 + 0.65 * rnd(53, i)), 50.0 + 130.0 * rnd(57, i));
+        let (f1, long) = (
+            lerp(-w.start, shown, 0.35 + 0.65 * rnd(53, i)),
+            50.0 + 130.0 * rnd(57, i),
+        );
         let half = 1.5 + 3.0 * rnd(59, i);
         fx.light().poly(
-            &w.quad((f1 - long).max(0.0), f1, at - half, at + half),
+            &w.quad((f1 - long).max(-w.start), f1, at - half, at + half),
             if i % 3 == 0 { mix(light, WHITE, 0.4) } else { light },
             0.5 * dry * dry * k,
         );
@@ -231,6 +332,9 @@ fn before(fx: &mut Fx, w: &Wave, col: V3, k: f64) {
 fn dust(fx: &mut Fx, w: &Wave, size: f64, n: u64, col: V3) {
     for (i, l) in w.rank(n) {
         let u = (w.t * 3.0 + rnd(67, i)).fract();
+        if !w.inside(w.gone, l) {
+            continue;
+        }
         let q = w.point(w.gone + 30.0 + 34.0 * u, l + 20.0 * (rnd(68, i) - 0.5));
         fx.puff(up(q, 8.0 + 8.0 * u), size * w.rise, col, 0.1 + 0.85 * u, 400 + i);
     }
@@ -238,14 +342,18 @@ fn dust(fx: &mut Fx, w: &Wave, size: f64, n: u64, col: V3) {
 
 /// It breaks at the edge: sparks of `col` over it, and puffs.
 fn breaks(fx: &mut Fx, w: &Wave, col: V3) {
-    if w.age <= 0.34 {
+    let since = w.age - (w.run - 0.08);
+    if since <= 0.0 {
         return;
     }
     for (i, l) in w.rank(7) {
+        if !w.inside(w.far, l) {
+            continue;
+        }
         let q = up(w.point(w.far - if w.away { 20.0 } else { 0.0 }, l), 40.0);
         let way = if w.away { w.ang + dmath::PI } else { w.ang };
-        fx.embers(q, way, w.age - 0.34, 0.6, 5, 380.0, col, 500 + i);
-        fx.puff(q, 46.0, mix(DUST, col, 0.35), seg(w.age, 0.34, 0.9), 520 + i);
+        fx.embers(q, way, since, 0.6, 5, 380.0, col, 500 + i);
+        fx.puff(q, 46.0, mix(DUST, col, 0.35), seg(since, 0.0, 0.56), 520 + i);
     }
 }
 
@@ -301,7 +409,7 @@ fn block(
     front: V3,
     on: impl Fn((f64, f64, f64, f64), &mut Vec<Part>),
 ) {
-    let (a, b) = (w.point(f0, l0), w.point(f1, l1));
+    let [a, b] = w.corners((f0, f1), (l0, l1));
     let (x0, x1, y0, y1) = (a.0.min(b.0), a.0.max(b.0), a.1.min(b.1), a.1.max(b.1));
     // (nothing leaps out of a gap)
     if x1 - x0 < 2.0 || y1 - y0 < 2.0 || !fx.over_boards(((x0 + x1) / 2.0, (y0 + y1) / 2.0)) {
@@ -335,8 +443,8 @@ fn part(pts: Vec<P3>, col: V3, finish: Finish) -> Part {
 }
 
 /// Whether a thing over `f0..f1` and `l0..l1` would stand in a ball.
-fn in_ball(fx: &Fx, w: &Wave, (f0, f1): (f64, f64), (l0, l1): (f64, f64)) -> bool {
-    let (a, b) = (w.point(f0, l0), w.point(f1, l1));
+fn in_ball(fx: &Fx, w: &Wave, f: (f64, f64), l: (f64, f64)) -> bool {
+    let [a, b] = w.corners(f, l);
     let (x, y) = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
     let (hx, hy) = ((a.0 - b.0).abs() / 2.0, (a.1 - b.1).abs() / 2.0);
     (fx.clear.iter()).any(|&((bx, by), r)| (bx - x).abs() < hx + 0.75 * r && (by - y).abs() < hy + 0.6 * r)
@@ -629,104 +737,6 @@ fn flashover(fx: &mut Fx, w: &Wave) {
     breaks(fx, w, gold);
 }
 
-// ---- 88 KEYS
-
-/// A keyboard over the whole stage: row after row its keys leap up in a run and fall back.
-fn keys(fx: &mut Fx, w: &Wave) {
-    const DEEP: f64 = 58.0;
-    // (some rows lie behind the mover, so the run is whole as it sets off)
-    let back = 120.0_f64.min(w.back);
-    let shown = (w.gone + 60.0).min(w.far);
-    // where it lies the boards are its bed, felt red at its front line
-    let left = w.left();
-    fx.floor()
-        .poly(&w.quad(-back, shown, 0.0, w.side), hex(0x1a1420), 0.5 * left);
-    before(fx, w, hex(0xd8dcff), 0.8);
-    let lanes = (w.side / 50.0).round().max(7.0) as u64;
-    let wide = w.side / lanes as f64;
-    let rows = ((w.far + back) / DEEP).ceil() as u64;
-    // how high the keys of a row stand: up hard as the front comes, down slower after it
-    let stands = |f: f64, l: u64| {
-        let late = w.gone - f - 9.0 * dmath::sin(l as f64 * 0.9 + 2.0);
-        let up = seg(late, if w.across { -46.0 } else { -84.0 }, 4.0);
-        up * up * (3.0 - 2.0 * up) * (1.0 - eo(seg(late, 14.0, 205.0)))
-    };
-    let on = (1.0 - seg(w.age, 0.40, 0.72)) * seg(w.age, -LEAD, -0.35);
-    for r in 0..rows {
-        let f0 = w.far - (rows - r) as f64 * DEEP;
-        let f1 = f0 + DEEP;
-        if f0 < -back || f0 > w.gone + 60.0 {
-            continue;
-        }
-        for i in 0..lanes {
-            let (l0, l1) = (wide * i as f64, wide * (i + 1) as f64);
-            let hit = stands((f0 + f1) / 2.0, i);
-            let mut h = (8.0 + w.tall(104.0).max(1.0) * hit) * on;
-            if h < 2.0 || in_ball(fx, w, (f0, f1), (l0, l1)) {
-                continue;
-            }
-            h = h.min(room(fx, w.point((f0 + f1) / 2.0, (l0 + l1) / 2.0), h).max(6.0));
-            let white = mix(hex(0xd6d0e6), hex(0xf0ecf8), hit);
-            block(
-                fx,
-                w,
-                (f0, f1 - 2.0),
-                (l0 + 1.0, l1 - 1.0),
-                (0.0, h),
-                0.0,
-                white,
-                hex(0xb4acc8),
-                |_, _| {},
-            );
-        }
-        // the black ones: in twos and threes, on the seams
-        for i in 1..lanes {
-            if matches!(i % 7, 3 | 0) {
-                continue;
-            }
-            let l = wide * i as f64;
-            // (at the far end of the key on the screen, so its front stands before the next)
-            let (g0, g1) = if w.away {
-                (lerp(f0, f1, 0.32), f1 - 2.0)
-            } else {
-                (f0, lerp(f0, f1, 0.68))
-            };
-            let hit = stands((f0 + f1) / 2.0 + 16.0, i + 3);
-            let base = (8.0 + w.tall(104.0).max(1.0) * stands((f0 + f1) / 2.0, i)) * on;
-            let mut h = base.min(room(fx, w.point(f1, l), base).max(6.0));
-            if h < 2.0 || in_ball(fx, w, (f0, f1), (l - 30.0, l + 30.0)) {
-                continue;
-            }
-            h += 9.0 + 16.0 * hit * on;
-            block(
-                fx,
-                w,
-                (g0, g1),
-                (l - 0.29 * wide, l + 0.29 * wide),
-                (0.0, h),
-                0.4 * DEEP,
-                hex(0x3a3450),
-                hex(0x1c1828),
-                |_, _| {},
-            );
-        }
-    }
-    if w.rise > 0.03 {
-        for (i, l) in w.rank(6) {
-            let v = (w.t * 1.8 + rnd(83, i)).fract();
-            let q = w.point(w.gone + 30.0 * v, l);
-            fx.note(
-                up(q, w.tall(120.0) + 46.0 * eo(v)),
-                25.0 * w.rise * (1.0 - v * v),
-                if i % 2 == 0 { WHITE } else { hex(0x2a2438) },
-                0.3 * dmath::sin(w.t * 7.0 + i as f64),
-            );
-        }
-        dust(fx, w, 20.0, 8, DUST);
-    }
-    breaks(fx, w, WHITE);
-}
-
 // ---- STADIUM ECHO
 
 /// One great crescent of sound over the width, bowed the way it goes (`back` below 0: the other way), its middle at `f`
@@ -795,7 +805,7 @@ fn echo(fx: &mut Fx, w: &Wave, col: V3) {
         dust(fx, w, 20.0, 8, DUST);
     }
     // the echo: smaller, back over the boards, fading
-    let back = seg(w.age, 0.42, 1.2);
+    let back = seg(w.age, w.run, w.run + 0.78);
     for i in 0..3 {
         let on = back - 0.14 * f64::from(i);
         if on > 0.0 && back < 1.0 {
@@ -1008,61 +1018,113 @@ fn swan(fx: &mut Fx, place: Place, flip: f64, k: f64) {
     fx.tool(s);
 }
 
-/// A row of whirling waterspouts on a low running sea, foam and spray round their feet.
-fn spouts(fx: &mut Fx, w: &Wave, col: V3) {
-    let t = tones(mix(col, hex(0x2090f0), 0.35));
-    water(fx, w, &t, 52.0);
-    if w.rise > 0.03 {
-        const RINGS: u32 = 11;
-        let n = ((w.side / 190.0).round() as u64).max(2);
-        for (i, l) in w.rank(n) {
-            let l = l + 24.0 * dmath::sin(w.t * 3.0 + 2.0 * i as f64);
-            let q = w.point(w.gone - 6.0, l);
-            let high = w.tall(178.0);
-            let mut funnel = Tool::new(Place::facing(up(q, 0.0), 0.0));
-            for j in 0..RINGS {
-                let u = f64::from(j) / f64::from(RINGS - 1);
-                let r = (15.0 + 50.0 * u * u.sqrt() + 7.0 * (1.0 - u) * (1.0 - u)) * w.rise;
-                // it whips from side to side, more the higher
-                let x = (6.0 + 14.0 * u) * dmath::sin(w.t * 9.0 + i as f64 * 2.0 - 4.5 * u);
-                let c = [t.col, t.light, t.shade, t.hot][((j + (w.t * 16.0) as u32) % 4) as usize];
-                funnel.oval((x, 8.0 + high * u), r, 0.36 * r + 4.0, c);
-                if j + 1 == RINGS {
-                    funnel.oval((x, 10.0 + high), 0.66 * r, 0.22 * r, t.deep);
-                }
-            }
-            fx.tool(funnel);
-            // the streaks that wind round it
-            for j in 0..3 {
-                let u0 = (w.t * 1.7 + f64::from(j) / 3.0).fract();
-                let a = w.t * 14.0 + 2.1 * f64::from(j);
-                let r = 30.0 + 52.0 * u0;
-                fx.blade(
-                    up(q, 14.0 + high * u0),
-                    r * w.rise,
-                    a,
-                    a + 2.4,
-                    9.0,
-                    WHITE,
-                    0.9 * bump(u0),
-                );
-            }
-            for j in 0..7u64 {
-                let a = j as f64 * dmath::TAU / 7.0 + 5.0 * w.t;
-                let u = (w.t * 2.3 + rnd(85, 10 * i + j)).fract();
-                let f = polar(q, a, 34.0 + 30.0 * u);
-                fx.puff(
-                    up(f, 10.0 + 34.0 * bump(u)),
-                    24.0 * w.rise,
-                    t.hot,
-                    0.1 + 0.8 * u,
-                    360 + 10 * i + j,
-                );
-            }
-            fx.glow(up(q, 0.7 * high), 80.0, t.col, 0.25 * w.rise);
+/// A waterspout that leaps up beside the mover and runs at whom it strikes, winding from side to side; there it whirls the
+/// other one round and sinks (from then on it wanders about by itself: [`super::props`]).
+fn nado(fx: &mut Fx, scene: &Scene, s: &Strike, col: V3, age: f64, t: f64) {
+    if age > 0.7 {
+        return;
+    }
+    let tone = tones(mix(col, hex(0x2090f0), 0.35));
+    let me = scene.at(s.from);
+    let to = s.hits.first().map_or(me, |h| scene.at(h.at));
+    let ang = angle(me, to);
+    // it stands between the two at first, and at its target as it strikes, behind it
+    let u = dmath::pow(seg(age, -0.46, 0.0), 1.4);
+    let far = dist(me, to);
+    let swing = 26.0 * dmath::sin(9.0 * u) * bump(u);
+    let at = |u: f64| {
+        let q = polar(me, ang, lerp(62.0_f64.min(far), far, u));
+        polar(q, ang + dmath::PI / 2.0, swing)
+    };
+    let q = at(u);
+    let q = (q.0, q.1 - 14.0 * u);
+    let rise = eo(seg(age, -LEAD, -0.24)) * (1.0 - ei(seg(age, 0.18, 0.55)));
+    // the wet way it has come
+    for i in 0..9 {
+        let v = f64::from(i) / 8.0;
+        if v < u {
+            let left = 1.0 - seg(age, 0.0, 0.7);
+            let way = at(v);
+            fx.floor()
+                .disc(way, 30.0 + 8.0 * rnd(83, i as u64), tone.deep, 0.5 * left);
+            fx.light().ring(
+                way,
+                24.0 + 20.0 * (u - v),
+                3.0,
+                tone.light,
+                0.5 * left * (1.0 - 0.6 * (u - v)),
+            );
         }
     }
-    breaks(fx, w, t.light);
+    if rise > 0.03 {
+        funnel(fx, q, 196.0 * rise, rise, t, 0, &tone);
+    }
+    // as it gets there: a crown of water thrown up all round, and a ring over the boards
+    fx.shock(to, 170.0, seg(age, -0.02, 0.45), tone.light);
+    fx.splash(up(to, 30.0), age, 0.7, 16, 420.0, tone.light, 87);
+    fx.flash(up(to, 90.0), tone.col, 1.2, 130.0, age);
+    if (0.0..0.4).contains(&age) {
+        let r = 74.0 + 40.0 * eo(seg(age, 0.0, 0.4));
+        let a = t * 15.0;
+        for k in 0..2 {
+            let a = a + dmath::PI * f64::from(k);
+            fx.blade(
+                up(to, 46.0),
+                r,
+                a,
+                a + 2.2,
+                15.0,
+                WHITE,
+                0.9 * (1.0 - seg(age, 0.12, 0.4)),
+            );
+        }
+    }
+}
+
+/// A waterspout `high` standing at `q`, the `i`-th beside others.
+fn funnel(fx: &mut Fx, q: (f64, f64), high: f64, rise: f64, t: f64, i: u64, tone: &Tones) {
+    const RINGS: u32 = 11;
+    let mut funnel = Tool::new(Place::facing(up(q, 0.0), 0.0));
+    for j in 0..RINGS {
+        let u = f64::from(j) / f64::from(RINGS - 1);
+        let r = (15.0 + 50.0 * u * u.sqrt() + 7.0 * (1.0 - u) * (1.0 - u)) * rise;
+        // it whips from side to side, more the higher
+        let x = (6.0 + 14.0 * u) * dmath::sin(t * 9.0 + i as f64 * 2.0 - 4.5 * u);
+        let c = [tone.col, tone.light, tone.shade, tone.hot][((j + (t * 16.0) as u32) % 4) as usize];
+        funnel.oval((x, 8.0 + high * u), r, 0.36 * r + 4.0, c);
+        if j + 1 == RINGS {
+            funnel.oval((x, 10.0 + high), 0.66 * r, 0.22 * r, tone.deep);
+        }
+    }
+    fx.tool(funnel);
+    // the streaks that wind round it
+    for j in 0..3 {
+        let u0 = (t * 1.7 + f64::from(j) / 3.0).fract();
+        let a = t * 14.0 + 2.1 * f64::from(j);
+        let r = 30.0 + 52.0 * u0;
+        fx.blade(
+            up(q, 14.0 + high * u0),
+            r * rise,
+            a,
+            a + 2.4,
+            9.0,
+            WHITE,
+            0.9 * bump(u0),
+        );
+    }
+    for j in 0..7u64 {
+        let a = j as f64 * dmath::TAU / 7.0 + 5.0 * t;
+        let u = (t * 2.3 + rnd(85, 10 * i + j)).fract();
+        let f = polar(q, a, 34.0 + 30.0 * u);
+        fx.puff(
+            up(f, 10.0 + 34.0 * bump(u)),
+            24.0 * rise,
+            tone.hot,
+            0.1 + 0.8 * u,
+            360 + 10 * i + j,
+        );
+    }
+    fx.glow(up(q, 0.7 * high), 80.0, tone.col, 0.25 * rise);
 }
 
 // ---- BAG BURST
@@ -1215,7 +1277,7 @@ fn planks(fx: &mut Fx, w: &Wave, lift: impl Fn(f64) -> f64, edge: V3, hot: f64) 
     const DEEP: f64 = 30.0;
     const LONG: f64 = 100.0;
     let wood = [hex(0x9a6a9c), hex(0x86588e), hex(0xa8769e), hex(0x7a5088)];
-    let back = (100.0_f64).min(w.back);
+    let back = (100.0_f64).min(w.back).max(w.start);
     let rows = ((w.far + back) / DEEP).ceil() as u64;
     let lanes = (w.side / LONG).round() as u64 * 2;
     for r in 0..rows {
@@ -1245,8 +1307,12 @@ fn planks(fx: &mut Fx, w: &Wave, lift: impl Fn(f64) -> f64, edge: V3, hot: f64) 
             let c = wood[(seed % 4) as usize];
             let c = mix(c, edge, (0.35 + 0.35 * hot) * (h / 90.0).min(1.0));
             // the hole it left shows dark under it
-            fx.floor()
-                .poly(&w.quad(f0, f1, l0, l1), hex(0x0c0814), 0.85 * (h / 20.0).min(1.0));
+            let [p, q] = w.corners((f0, f1), (l0, l1));
+            fx.floor().poly(
+                &[p, (q.0, p.1), q, (p.0, q.1)],
+                hex(0x0c0814),
+                0.85 * (h / 20.0).min(1.0),
+            );
             let grain = mix(c, INK, 0.4);
             let thick = (h - 15.0).max(0.0);
             block(
@@ -1302,13 +1368,15 @@ fn elephant(fx: &mut Fx, w: &Wave) {
         before(fx, w, warm, 0.7);
         let high = w.tall(112.0);
         planks(fx, w, |back| high * hump((back - 24.0) / 175.0), warm, 0.0);
-        dust(fx, w, 34.0, 11, DUST);
-        beast(fx, w, w.free(5).clamp(80.0, w.side - 80.0), high);
+        // (as many as its rows are wide)
+        let n = |most: u64| (most * (w.side / Geo::SQ).round() as u64 / 6).clamp(4, most);
+        dust(fx, w, 34.0, n(11), DUST);
+        beast(fx, w, w.free((w.side / Geo::SQ).round().max(1.0) as u64), high);
         // they slam down behind it
-        for (i, l) in w.rank(8) {
+        for (i, l) in w.rank(n(8)) {
             let u = (w.t * 2.7 + rnd(37, i)).fract();
             let f = w.gone - 175.0 - 20.0 * u;
-            if f > 20.0 {
+            if f > 20.0 - w.start && w.inside(f, l) {
                 fx.puff(up(w.point(f, l), 8.0 + 26.0 * u), 36.0, DUST, 0.1 + 0.85 * u, 420 + i);
                 fx.chips(
                     up(w.point(f, l), 6.0),
@@ -1484,8 +1552,17 @@ fn ripple(fx: &mut Fx, w: &Wave, f: f64, high: f64, glow: V3) {
     );
 }
 
-/// Rolling shock rings: the boards ripple in three quick ridges, a pair of great sticks drumming on the first.
+/// Rolling shock rings: the boards ripple in three quick ridges, a pair of great sticks drumming on the first; and back
+/// again.
 fn drum_roll(fx: &mut Fx, w: &Wave) {
+    roll(fx, w);
+    if let Some(again) = &w.again() {
+        roll(fx, again);
+    }
+}
+
+/// One way of it.
+fn roll(fx: &mut Fx, w: &Wave) {
     let glow = hex(0xff8a3c);
     wake(fx, w, hex(0x40202c), glow, 0.55);
     if w.rise > 0.03 {
@@ -1494,7 +1571,7 @@ fn drum_roll(fx: &mut Fx, w: &Wave) {
         for k in 0..3 {
             // light breaks out under each
             let f = w.gone - 4.0 - 104.0 * f64::from(k);
-            if f > 0.0 {
+            if f > -w.start {
                 fx.light().poly(
                     &w.quad(f - 36.0, (f + 36.0).min(w.far), 0.0, w.side),
                     glow,
@@ -1504,15 +1581,15 @@ fn drum_roll(fx: &mut Fx, w: &Wave) {
         }
         for k in 0..3 {
             let (f, high) = (w.gone - 4.0 - 104.0 * f64::from(k), high * (1.0 - 0.2 * f64::from(k)));
-            if f > -20.0 {
+            if f > -w.start - 20.0 {
                 ripple(fx, w, f.min(w.far), high, glow);
             }
         }
         for k in 0..3u64 {
             let f = w.gone - 54.0 - 104.0 * k as f64;
-            for (i, l) in w.rank(6) {
+            for (i, l) in w.rank((w.side / Geo::SQ).round().clamp(3.0, 6.0) as u64) {
                 let u = (w.t * 3.4 + rnd(38 + k, i)).fract();
-                if f > 20.0 {
+                if f > 20.0 - w.start && w.inside(f, l) {
                     fx.puff(
                         up(w.point(f, l), 8.0 + 18.0 * u),
                         24.0,
@@ -1524,7 +1601,7 @@ fn drum_roll(fx: &mut Fx, w: &Wave) {
             }
         }
         // the sticks, one after the other, eight to the beat
-        let l = w.free(4).clamp(90.0, w.side - 90.0);
+        let l = w.free((w.side / Geo::SQ).round().max(1.0) as u64);
         for (j, side) in [-1.0, 1.0].into_iter().enumerate() {
             let hit = (w.t * 7.0 + 0.5 * j as f64).fract();
             let lift = bump(hit);
@@ -1808,14 +1885,18 @@ mod tests {
             gone: 220.0,
             far: 450.0,
             back: 250.0,
+            start: 0.0,
             side: 700.0,
             from: 0.0,
+            over: (0.0, 700.0),
+            drift: 0.0,
             mine: if sign > 0.0 { 250.0 } else { 450.0 },
             sign,
             across,
             away: across && sign < 0.0,
             rise: 1.0,
             age,
+            run: 0.42,
             t: 3.0,
             ang: dmath::atan2(step.1, step.0),
             way: step,
@@ -1836,17 +1917,17 @@ mod tests {
                 seen += 1;
             }
         }
-        assert_eq!(seen, 15);
+        assert_eq!(seen, 14);
     }
 
-    /// Keys and planks never stand in a ball.
+    /// Planks never stand in a ball.
     #[test]
     fn what_leaps_out_of_the_boards_leaves_the_balls_room() {
         let geo = Geo::new(7);
         for way in [(true, 1.0), (true, -1.0), (false, 1.0), (false, -1.0)] {
             let w = still(way, 0.0);
             let ball = w.point(180.0, 350.0);
-            for draw in [keys, elephant, drum_roll] {
+            for draw in [elephant, drum_roll] {
                 let mut sheet = Sheet::black(&geo);
                 let mut fx = Fx::new(&mut sheet, &geo, vec![(ball, Geo::BALL_R)]);
                 draw(&mut fx, &w);

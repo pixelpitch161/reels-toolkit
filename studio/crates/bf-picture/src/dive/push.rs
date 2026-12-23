@@ -63,7 +63,7 @@ pub(super) fn draw(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f64) {
             fx.dust(at, 66.0, seg(age, 0.0, 0.5), seed);
         }
     }
-    // every ball that hands the push on to the next one
+    // every ball that hands it on to the next one
     let chained = p
         .special
         .map_or(shape(p) == Some(Shape::Chain), |sp| sp.form == Form::Chain);

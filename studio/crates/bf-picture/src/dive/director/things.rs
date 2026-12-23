@@ -5,7 +5,7 @@ use bf_dive::record::{Cause, Event, Guard, Lay, Plant, Sign, Stop, What};
 
 use super::super::cue::{Cell, CellStyle, Keys, Kind, Place, Sq, Thing, Wall, WallKind};
 use super::super::cue::{Dir, Spot as Light, Ways as _};
-use super::{Show, near, round, spot};
+use super::{Show, near, round};
 use crate::camera::V3;
 
 const GOLD: V3 = [255.0, 214.0, 60.0];
@@ -530,8 +530,8 @@ impl Show<'_> {
         Keys(keys)
     }
 
-    /// The lights and sparks of single moments: a row a strike runs along, a square something lands on, a jump of
-    /// lightning, what hurts and what heals, and a hit that is stopped.
+    /// The lights and sparks of single moments: a row a strike runs along, a square something lands on, what hurts and what
+    /// heals, and a hit that is stopped.
     fn moments(&mut self) {
         let m = self.m;
         for e in &m.log {
@@ -542,13 +542,6 @@ impl Show<'_> {
                     let squares: Vec<Sq> = round(*sq, *r as i8).collect();
                     let k = if *r > 1 { 0.32 } else { 0.45 };
                     self.area((t, 0.7), &squares, self.colour(*who), k, 0.0, 1.0);
-                }
-                What::Chain { sq, .. } => {
-                    for w in sq.windows(2) {
-                        let k = Keys(vec![(t - 0.001, 0.0), (t, 1.0), (t + 0.5, 0.0)]);
-                        let what = Kind::Bolt { to: spot(w[1]) };
-                        self.thing(what, Place::square(w[0]), TEAL, k).size = Keys::one(0.7);
-                    }
                 }
                 What::Hurt { who, by, from, .. } => {
                     let (what, col, dur, size) = match from {

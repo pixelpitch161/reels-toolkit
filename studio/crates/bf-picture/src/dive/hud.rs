@@ -561,8 +561,9 @@ fn leaves_at(m: &Match, ko: Option<f64>) -> f64 {
 
 impl TopBar {
     /// The top bar of the recorded match `m`, with the fighters' `names` as the video writes them; `ko` is when the last
-    /// knock-out is seen to land in the crowd, if somebody won.
-    pub fn new(m: &Match, names: &[String], ko: Option<f64>) -> TopBar {
+    /// knock-out is seen to land in the crowd, if somebody won, and `seen` when a hit on a fighter shows that the record has
+    /// at a second.
+    pub fn new(m: &Match, names: &[String], ko: Option<f64>, seen: &dyn Fn(usize, f64) -> f64) -> TopBar {
         let played = |l: &bf_dive::record::Light| {
             let its = |t: &&bf_dive::record::Turn| t.who == l.who && t.play == Play::Move(l.slot);
             m.turns.iter().filter(its).any(|t| (t.hit() - l.beat).abs() < 1.0)
@@ -579,7 +580,7 @@ impl TopBar {
         });
         let mut outs = vec![None; m.fighters.len()];
         for o in &m.outs {
-            outs[o.who] = Some(m.clock.at(o.beat));
+            outs[o.who] = Some(seen(o.who, m.clock.at(o.beat)));
         }
         let mut turns: Vec<(f64, usize)> = Vec::new();
         for turn in &m.turns {
@@ -598,7 +599,7 @@ impl TopBar {
             spots: spots(m),
             names: (0..2).map(|s| side_name(m, names, s)).collect(),
             pill_log: pill_log.collect(),
-            health: Health::new(m),
+            health: Health::new(m, seen),
             outs,
             turns,
         }
@@ -1384,7 +1385,7 @@ mod tests {
     const GOLD: V3 = [255.0, 214.0, 96.0];
 
     fn bar_of(m: &Match) -> TopBar {
-        TopBar::new(m, &names(m), seen(m))
+        TopBar::new(m, &names(m), seen(m), &|_, t| t)
     }
 
     fn at(img: &Rgb8, (x, y): (f64, f64)) -> V3 {
@@ -1502,9 +1503,14 @@ mod tests {
                 if bar.ko.is_some_and(|k| m.clock.t_hit(turn.n) >= k) {
                     continue;
                 }
-                let next = m.turns.get(i + 1).filter(|next| next.n == turn.n);
+                // who plays in the end, if it isn't this one
+                let next = m.turns[i + 1..].iter().take_while(|next| next.n == turn.n).last();
                 let t = |beat: f64| m.clock.at(turn.start() + beat + 0.05);
-                if next.is_some() {
+                if let Some(next) = next {
+                    // (all the others miss theirs too: it is on again at once)
+                    if next.who == turn.who {
+                        continue;
+                    }
                     missed += 1;
                     burnt += usize::from(m.outs.iter().any(|o| o.who == turn.who && o.sn == turn.sn));
                     assert_ne!(bar.mover(t(0.0)), Some(turn.who), "{} turn {}", m.seed, turn.sn);
@@ -1622,7 +1628,7 @@ mod tests {
     fn every_name_fits_one_on_one() {
         let m = &recorded()[0];
         for key in bf_dive::kit::KITS.iter().map(|k| crate::names::drawn(k.key)) {
-            let bar = TopBar::new(m, &[key.to_string(), key.to_string()], seen(m));
+            let bar = TopBar::new(m, &[key.to_string(), key.to_string()], seen(m), &|_, t| t);
             let (_, log) = bar_over(&bar, m, 10.0, [0.0; 3]);
             let its: Vec<_> = log.boxes.iter().filter(|b| b.info == key).collect();
             assert_eq!(its.len(), 2, "{key}");

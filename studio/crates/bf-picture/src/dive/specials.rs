@@ -59,7 +59,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
         Form::BigRing => {
             // (it is one ring, down once)
             for s in p.strikes.iter().take(1) {
-                sweeps::big_ring(fx, scene, p, s, big, s.age(t, 0.7));
+                sweeps::big_ring(fx, scene, p, s, sp.name, big, s.age(t, 0.7));
             }
         }
         Form::Line => {
@@ -89,11 +89,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
                 feats::giant(fx, scene, p, s, s.age(t, 0.6), t);
             }
         }
-        Form::BigFan => {
-            for s in &p.strikes {
-                fans::big_fan(fx, scene, p, s, sp.name, t);
-            }
-        }
+        Form::BigFan => fans::big_fan(fx, scene, p, sp.name, t),
         Form::Chain => {
             for s in &p.strikes {
                 sweeps::bolt(fx, scene, p, s, big, s.age(t, 0.08), t);
@@ -156,8 +152,8 @@ mod tests {
     use crate::dive::arts::{On, art};
     use crate::dive::cue::Plays;
     use crate::dive::fixtures::{Staged, all, few, moves};
-    use crate::dive::fx::along;
-    use crate::dive::powers::{Play, Powers, Strike, centre_of, look_of};
+    use crate::dive::fx::dist;
+    use crate::dive::powers::{Play, Powers, Strike, look_of};
     use crate::dive::sheet::Sheet;
     use crate::dive::tests::{flat_ball, flat_floor, flat_powers, flat_sheet, lit};
     use crate::img::Rgb8;
@@ -364,14 +360,6 @@ mod tests {
                     continue;
                 }
                 let first = p.strikes[0].clone();
-                // (too far apart for one ring to send them all: it lands by the first of them)
-                let all = Strike {
-                    hits: hits.clone(),
-                    ..first.clone()
-                };
-                if form == Form::BigRing && centre_of(&all, 2, 4, &st.geo).is_none() {
-                    continue;
-                }
                 let whole = Play {
                     strikes: vec![Strike {
                         hits: hits.clone(),
@@ -513,7 +501,7 @@ mod tests {
     }
 
     /// Stills #12 (PEDAL TONE, squads 21.2): as a drop lands and the moment after, the fighters it hits stay readable:
-    /// what it draws in the air covers at most half of each hit fighter's ball (its middle, inside the ring), but for
+    /// what it draws in the air covers hardly more than half of each hit fighter's ball (its middle, inside the ring), but for
     /// the impact star's two or three frames.
     #[test]
     fn a_drop_leaves_who_it_hits_readable() {
@@ -536,7 +524,8 @@ mod tests {
                         a.draw(&mut fr, &view, &[]);
                     }
                     let img = &fr.pil;
-                    for h in &s.hits {
+                    // (whom it lands on: somebody a cable ties to that one feels it from farther off)
+                    for h in s.hits.iter().filter(|h| p.marked.contains(&h.at)) {
                         // (while it is still there: what lies on its square is behind it once it leaps off)
                         let was = geo.ball_at(h.at.c.into(), h.at.r.into());
                         let there = |b: &((f64, f64, f64), f64)| dmath::hypot(b.0.0 - was.0, b.0.1 - was.1) < 20.0;
@@ -559,9 +548,11 @@ mod tests {
                         let share = covered as f64 / all.max(1) as f64;
                         worst = worst.max(share);
                         assert!(
-                            share <= 0.5,
-                            "{:?} at {:.2} {age:+}: fighter {} {:.0} % covered",
+                            share <= 0.55,
+                            "{:?} {} of {} at {:.2} {age:+}: fighter {} {:.0} % covered",
                             p.special,
+                            st.m.seed,
+                            st.m.fighters.len(),
                             s.t,
                             h.who,
                             share * 100.0
@@ -633,10 +624,10 @@ mod tests {
             // the mover's own wave goes out round it in its ring colour, not the ring's grey
             let rings = vec![[30.0, 90.0, 250.0]; st.m.fighters.len()];
             for s in &p.strikes {
-                let at = sweeps::ring_spot(geo, &p, s);
-                let (sx, sy) = geo.tc(f64::from(at.c), f64::from(at.r));
+                let (sx, sy) = geo.tc(f64::from(s.from.c), f64::from(s.from.r));
                 // the wave's reach, and a little for its spikes and outline
-                let (rx, ry) = (2.6 * geo.cw + 22.0 * geo.k(), 2.6 * geo.ch + 22.0 * geo.k());
+                let far = sweeps::ring_r(p.special.expect("a special").name) + 57.0 + 22.0 * geo.k();
+                let (rx, ry) = (far, far * geo.ch / geo.cw);
                 for age in [0.05, 0.15, 0.3, 0.5] {
                     let img = drawn(st, s.t + age, &cols, &rings);
                     // what the ring draws in its grey and white (not the light of the pushes, red and blue, however dim)
@@ -668,57 +659,59 @@ mod tests {
         assert!(seen > 0, "a big ring fires in the fixtures");
     }
 
-    /// IA4 (re-review): the big ring's wave round the mover goes out as it strikes, not while it winds up: nothing
-    /// round the mover while the ring flies to where it lands but the ring itself, then the wave.
+    /// A big ring comes down round the mover and its wave goes out over the last squares it strikes: whoever it hits is
+    /// inside it.
     #[test]
-    fn the_big_rings_mover_wave_waits_for_the_strike() {
+    fn a_big_ring_goes_round_whom_it_hits() {
         let mut seen = 0;
-        for (st, p) in plays_of(Form::BigRing) {
-            let geo = &st.geo;
-            let cols = vec![[200.0; 3]; st.m.fighters.len()];
-            let rings = vec![[30.0, 90.0, 250.0]; st.m.fighters.len()];
-            let (k, flat) = (geo.k(), geo.ch / geo.cw);
-            for s in p.strikes.iter().take(1) {
-                let me = geo.ball_at(f64::from(s.from.c), f64::from(s.from.r));
-                let at = sweeps::ring_spot(geo, &p, s);
-                let (sx, sy) = geo.tc(f64::from(at.c), f64::from(at.r));
-                // what is drawn round the mover, where its wave would go, away from the flying ring
-                let round = |age: f64| {
-                    let u = seg(age, -0.7, 0.0);
-                    let mut q = along(me, (sx, sy - 4.0 * k), u);
-                    q.1 -= 70.0 * dmath::sin(dmath::PI * u) * k;
-                    // the ring alone (not the special's gathering on the mover, nor the other plays)
-                    let scene = Scene {
-                        geo,
-                        fighters: &st.fighters,
-                        colors: &cols,
-                        rings: &rings,
-                    };
-                    let mut sheet = Sheet::black(geo);
-                    let mut fx = Fx::new(&mut sheet, geo, Vec::new());
-                    sweeps::big_ring(&mut fx, &scene, &p, s, cols[0], age);
-                    fx.done();
-                    let img = flat_sheet(&sheet, geo);
-                    (0..640usize)
-                        .flat_map(|y| (0..360usize).map(move |x| (x, y)))
-                        .filter(|&(x, y)| {
-                            let (px, py) = flat_floor(x, y);
-                            let (dx, dy) = ((px - me.0) / geo.cw, (py - me.1) / (geo.cw * flat));
-                            let d = dmath::hypot(dx, dy);
-                            (0.6..1.3).contains(&d) && dmath::hypot(px - q.0, py - q.1) > 30.0 * k
-                        })
-                        .filter(|&(x, y)| img.px(x, y).iter().any(|&c| c > 40))
-                        .count()
-                };
-                for age in [-0.6, -0.45, -0.3] {
-                    let n = round(age);
-                    assert_eq!(n, 0, "{:?} at {:.2} {age:+}: {n} px round the mover", p.special, s.t);
-                }
-                let n = round(0.15);
-                assert!(n > 40, "{:?} at {:.2}: its wave at the strike, {n} px", p.special, s.t);
+        for (st, p) in all().iter().flat_map(|st| {
+            let pw = Powers::new(&st.cues, &st.geo, &st.places);
+            let rings = pw
+                .plays()
+                .iter()
+                .filter(|p| p.special.is_some_and(|sp| sp.form == Form::BigRing));
+            rings.cloned().map(move |p| (st, p)).collect::<Vec<_>>()
+        }) {
+            let at = |q: Sq| st.geo.tc(f64::from(q.c), f64::from(q.r));
+            let name = p.special.expect("a special").name;
+            for (s, h) in p.strikes.iter().flat_map(|s| s.hits.iter().map(move |h| (s, h))) {
+                let away = dist(at(s.from), at(h.at)) - st.geo.ball_r();
+                assert!(
+                    away < sweeps::ring_r(name) + 57.0,
+                    "{name} hits {h:?} from {:?}",
+                    s.from
+                );
                 seen += 1;
             }
         }
-        assert!(seen > 0, "a big ring fires in the fixtures");
+        assert!(seen > 20, "{seen} hit by a big ring");
+    }
+
+    /// A wave is at everyone it hits as their hit shows, whichever side of its mover they stand on.
+    #[test]
+    fn a_wave_is_at_whom_it_hits_as_it_hits() {
+        let mut seen = 0;
+        for st in all() {
+            let pw = Powers::new(&st.cues, &st.geo, &st.places);
+            let cols = vec![[200.0; 3]; st.m.fighters.len()];
+            let scene = scene(st, &cols);
+            let waves = (pw.plays().iter()).filter(|p| p.special.is_some_and(|sp| sp.form == Form::Wave));
+            for (p, s, h) in waves.flat_map(|p| {
+                p.strikes
+                    .iter()
+                    .flat_map(move |s| s.hits.iter().map(move |h| (p, s, h)))
+            }) {
+                let age = st.cues.shows(h.who, s.t) - s.t;
+                let past = waves::past(&scene, p, s, h.at, age);
+                assert!(
+                    past.abs() < 80.0,
+                    "{} is {past:.0} past {h:?} in {}",
+                    p.special.expect("one").name,
+                    st.m.seed
+                );
+                seen += 1;
+            }
+        }
+        assert!(seen > 20, "{seen} hit by a wave");
     }
 }

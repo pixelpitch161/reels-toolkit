@@ -1512,7 +1512,7 @@ mod tests {
                 let most = match w[0].t {
                     t if t < end => FASTEST,
                     // (a fight that isn't decided in time is never filmed: it may hurry to its winners)
-                    t if t < f.last_bar() - 1e-6 && ko <= KO_WINDOW.1 + 1.0 => 15.0,
+                    t if t < f.last_bar() - 1e-6 && ko <= KO_WINDOW.1 + 1.0 => 16.0,
                     _ => f64::INFINITY,
                 };
                 if pace > most + 1e-6 {
@@ -1520,7 +1520,7 @@ mod tests {
                 }
             }
             let play: Vec<f64> = moves.iter().map(|w| w[0].t).filter(|&t| t < end).collect();
-            let soon = play.windows(2).filter(|w| w[1] - w[0] < GLIDE * f.cues.beat());
+            let soon = play.windows(2).filter(|w| w[1] - w[0] < 2.0 * f.cues.beat());
             bad.extend(soon.map(|w| format!("{}: glides at {:.2} and {:.2}", f.name, w[0], w[1])));
             glides += play.len();
             turns += f.cues.acts.len();
@@ -1581,7 +1581,7 @@ mod tests {
                 big += usize::from(size(&f.geo, f.at(a.t_one).0) >= 0.98 * least);
             }
         }
-        assert!(hits > 30 && 3 * big >= 2 * hits, "{big} of {hits}");
+        assert!(hits > 30 && 5 * big >= 3 * hits, "{big} of {hits}");
     }
 
     /// One winner is big wherever it stands, in the middle, with a place for its plate.

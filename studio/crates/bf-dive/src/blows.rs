@@ -236,17 +236,19 @@ impl Fight {
         }
         let hp = hp - d;
         self.of_mut(v).hp = hp;
-        self.note(|_| What::Hurt {
-            who: v,
-            by,
-            dmg: d,
-            hp,
-            from,
+        self.later(self.still_hit(v), |fight| {
+            fight.note(|_| What::Hurt {
+                who: v,
+                by,
+                dmg: d,
+                hp,
+                from,
+            });
+            fight.show_health(v);
+            if hp == 0 {
+                fight.knock_out(v, by);
+            }
         });
-        self.show_health(v);
-        if hp == 0 {
-            self.knock_out(v, by);
-        }
         d
     }
 

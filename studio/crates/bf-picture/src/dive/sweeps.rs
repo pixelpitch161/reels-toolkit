@@ -7,12 +7,11 @@
 use bf_core::dmath;
 
 use super::air::{Band, P3, What};
-use super::cue::Sq;
 use super::fx::behind;
 use super::fx::{DUST, Fx, MID, Place, Tool, WHITE, along, angle, bump, dist, ei, eo, lerp, polar, seg, up};
 use super::geo::Geo;
 use super::pen::{INK, Pen, mix};
-use super::powers::{Play, Scene, Strike, centre_of, links};
+use super::powers::{Play, Scene, Strike, links};
 use super::push::touch;
 use super::skin::{Laid, Skin, vivid};
 use crate::bold::px::rnd;
@@ -266,85 +265,87 @@ fn rays(fx: &mut Fx, at: P3, r: f64, u: f64, col: V3, seed: u64) {
 
 // ---- the great ring
 
-/// Where the big ring `p` lands: the square everyone it hits went straight away from (those of its later strikes too: it
-/// is one blow, which strikes whoever goes out a beat early), else the one those of its first strike `s` did, else two
-/// squares the way the mover faces.
-pub(super) fn ring_spot(geo: &Geo, p: &Play, s: &Strike) -> Sq {
-    let all = Strike {
-        from: s.from,
-        hits: p.strikes.iter().flat_map(|s| s.hits.iter().cloned()).collect(),
-        ..Strike::default()
-    };
-    let spot = centre_of(&all, 2, 4, geo).or_else(|| centre_of(s, 2, 4, geo));
-    spot.unwrap_or_else(|| geo.ahead(s.from, p.facing, 2))
+/// How far out the great ring of the special `name` lies as it slams down: over the last squares it strikes.
+pub(super) fn ring_r(name: &str) -> f64 {
+    match name {
+        // (everyone within three squares, the corners too)
+        "SAD TROMBONE" | "WAR CRY" => 330.0,
+        _ => 205.0,
+    }
 }
 
-/// How far out the great ring lies as it slams down: round the squares it strikes.
-const RING_R: f64 = 205.0;
-
-/// Big ring: a great ring of light rises from round the mover, jumps over the stage and slams down round the squares it
-/// strikes; everyone within 2 squares of its middle goes 1 outward.
-pub(super) fn big_ring(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64) {
+/// Big ring: a great ring of light rises from round the mover, wider and wider, and slams down round it over the last
+/// squares it strikes.
+pub(super) fn big_ring(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, name: &str, col: V3, age: f64) {
     if !(-0.7..1.0).contains(&age) {
         return;
     }
-    let at = ring_spot(scene.geo, p, s);
-    let to = scene.geo.tc(f64::from(at.c), f64::from(at.r));
     let me = scene.at(s.from);
+    let far = ring_r(name);
     if age < 0.0 {
-        // up round it, over, and down hard
+        // up round it, out, and down hard
         let u = seg(age, -0.7, 0.0);
         let over = seg(u, 0.35, 1.0);
-        let q = along(me, to, over * over * (3.0 - 2.0 * over));
+        let high = |over: f64| 110.0 * (1.0 - ei(over)) + 16.0;
         let h = if u < 0.35 {
             10.0 + 100.0 * eo(u / 0.35)
         } else {
-            110.0 * (1.0 - ei(over)) + 16.0
+            high(over)
         };
-        let r = lerp(92.0, RING_R, eo(over));
-        let grown = eo(u / 0.25);
-        // it leans into its flight
-        let lean = 0.28 * bump(over);
-        let way = angle(me, to);
-        let lean = (lean * dmath::cos(way), lean * dmath::sin(way));
         for j in 1..4 {
             // its light behind it
             let v = (over - 0.07 * f64::from(j)).max(0.0);
-            let b = along(me, to, v * v * (3.0 - 2.0 * v));
             if over > 0.0 {
-                let b = up(b, 110.0 * (1.0 - ei(v)) + 16.0);
-                fx.ring3(b, lerp(92.0, RING_R, eo(v)), 9.0, col, 0.4 - 0.1 * f64::from(j));
+                fx.ring3(
+                    up(me, high(v)),
+                    lerp(92.0, far, eo(v)),
+                    9.0,
+                    col,
+                    0.4 - 0.1 * f64::from(j),
+                );
             }
         }
-        hoop(fx, up(q, h), r, 15.0 * grown, lean, col, 1.0);
-        fx.lit(up(q, h + 40.0), col, 1.6, 170.0);
+        // (it wobbles a little as it spreads)
+        let lean = 0.06 * bump(over);
+        let turn = 9.0 * age;
+        let lean = (lean * dmath::cos(turn), lean * dmath::sin(turn));
+        hoop(
+            fx,
+            up(me, h),
+            lerp(92.0, far, eo(over)),
+            15.0 * eo(u / 0.25),
+            lean,
+            col,
+            1.0,
+        );
+        fx.lit(up(me, h + 40.0), col, 1.6, 170.0);
         return;
     }
     // it is down: pressed flat, it bursts into a wave of light
     let down = seg(age, 0.0, 0.45);
     if down < 1.0 {
-        let r = RING_R + 26.0 * eo(seg(age, 0.0, 0.12));
+        let r = far + 26.0 * eo(seg(age, 0.0, 0.12));
         hoop(
             fx,
-            up(to, 15.0 - 9.0 * down),
+            up(me, 15.0 - 9.0 * down),
             r,
             17.0 * (1.0 - 0.75 * down),
             (0.0, 0.0),
             col,
             1.4 - 1.4 * down,
         );
-        fx.floor().disc(to, r, col, 0.30 * (1.0 - down));
-        fx.light().disc(to, r, col, 0.05 * (1.0 - down));
+        fx.floor().disc(me, r, col, 0.30 * (1.0 - down));
+        fx.light().disc(me, r, col, 0.05 * (1.0 - down));
     }
     fx.shock(me, 120.0, seg(age, 0.0, 0.4), scene.ring(p.who));
-    fx.shock(to, 262.0, seg(age, 0.0, 0.55), col);
-    fx.shock(to, 150.0, seg(age, 0.05, 0.5), col);
-    fx.scorch(to, 90.0, 0.5 * (1.0 - seg(age, 0.4, 1.0)), 5);
+    fx.shock(me, far + 57.0, seg(age, 0.0, 0.55), col);
+    fx.shock(me, 0.73 * far, seg(age, 0.05, 0.5), col);
+    fx.scorch(me, 90.0, 0.5 * (1.0 - seg(age, 0.4, 1.0)), 5);
     let cracks = 1.0 - seg(age, 0.15, 0.8);
-    fx.light().ring(to, RING_R, 9.0, mix(col, WHITE, 0.4), 0.8 * cracks);
+    fx.light().ring(me, far, 9.0, mix(col, WHITE, 0.4), 0.8 * cracks);
     for i in 0..14u64 {
         let an = i as f64 * dmath::TAU / 14.0 + 0.2;
-        let foot = polar(to, an, RING_R + 12.0 + 60.0 * eo(seg(age, 0.0, 0.6)));
+        let foot = polar(me, an, far + 12.0 + 60.0 * eo(seg(age, 0.0, 0.6)));
         fx.puff(
             up(foot, 10.0 + 20.0 * seg(age, 0.0, 0.6)),
             34.0,
@@ -353,12 +354,12 @@ pub(super) fn big_ring(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3
             70 + i,
         );
         if i % 2 == 0 {
-            fx.embers(up(polar(to, an, RING_R), 12.0), an, age, 0.6, 4, 330.0, col, 90 + i);
+            fx.embers(up(polar(me, an, far), 12.0), an, age, 0.6, 4, 330.0, col, 90 + i);
         }
         if i % 5 == 0 {
-            fx.flash(up(polar(to, an, RING_R), 40.0), col, 1.3, 120.0, age);
+            fx.flash(up(polar(me, an, far), 40.0), col, 1.3, 120.0, age);
             fx.chips(
-                up(polar(to, an, RING_R), 10.0),
+                up(polar(me, an, far), 10.0),
                 Some(an),
                 age,
                 0.7,
@@ -432,32 +433,146 @@ fn hoop(fx: &mut Fx, at: P3, r: f64, thick: f64, lean: (f64, f64), col: V3, a: f
 
 // ---- the beam
 
-/// Line: a beam both ways along the mover's row or column over the whole stage, through walls, from edge to edge; the
-/// track it burns in the boards glows and cools.
+/// One beam: the floor point beside the mover that it runs through, those it runs between, how wide it is to a beam's full
+/// width, whether it goes on behind the mover, and whether it is in the mover's own row.
+struct Ray {
+    foot: (f64, f64),
+    a: (f64, f64),
+    b: (f64, f64),
+    wide: f64,
+    back: bool,
+    own: bool,
+}
+
+/// How far it is from floor point `q` the way `ang` until `over` past the stage's sides or a third of that past its front;
+/// or to the foot of the LED wall.
+fn leaves(g: &Geo, q: (f64, f64), ang: f64, over: f64) -> f64 {
+    const FOOT: f64 = 6.0;
+    let until = |to: f64, from: f64, way: f64| {
+        if way.abs() < 1e-6 {
+            f64::INFINITY
+        } else {
+            (to - from) / way
+        }
+    };
+    let (c, s) = (dmath::cos(ang), dmath::sin(ang));
+    let aside = until(if c > 0.0 { g.x1() + over } else { g.x0 - over }, q.0, c);
+    let deep = until(if s > 0.0 { g.front() + over / 3.0 } else { g.y0 + FOOT }, q.1, s);
+    aside.min(deep).max(0.0)
+}
+
+/// The beams of the strike `s`: one down each row it runs along, there and behind the mover when its squares go on there;
+/// without a row one beam as far as whoever it runs into.
+fn beams(scene: &Scene, p: &Play, s: &Strike) -> Vec<Ray> {
+    // how far past the stage's sides they are seen
+    const OVER: f64 = 250.0;
+    let (me, d) = (scene.at(s.from), p.facing);
+    let ang = scene.ang(d);
+    if p.row.is_empty() {
+        let far = s.hits.first().map_or(200.0, |h| dist(me, scene.at(h.at)) - 30.0);
+        return vec![Ray {
+            foot: me,
+            a: polar(me, ang, 30.0),
+            b: polar(me, ang, far.max(60.0)),
+            wide: 1.0,
+            back: false,
+            own: true,
+        }];
+    }
+    // each square: how far along the way, and which row beside the mover's it is in
+    let (dc, dr) = (i32::from(d.dc()), i32::from(d.dr()));
+    let on: Vec<(i32, i32)> = (p.row.iter())
+        .map(|q| (i32::from(q.c - s.from.c), i32::from(q.r - s.from.r)))
+        .map(|(x, y)| (x * dc + y * dr, x * dr - y * dc))
+        .collect();
+    let rows: Vec<i32> = [0, -1, 1]
+        .into_iter()
+        .filter(|r| on.iter().any(|q| q.1 == *r))
+        .collect();
+    let (apart, wide) = match (rows.len(), d.slant()) {
+        (0 | 1, _) => (0.0, 1.0),
+        (_, false) => (Geo::SQ, 0.8),
+        (_, true) => (Geo::SQ / std::f64::consts::SQRT_2, 0.6),
+    };
+    let beam = |&row: &i32| {
+        // (1 is the row to the left of the way it goes)
+        let foot = polar(me, ang - dmath::PI / 2.0, apart * f64::from(row));
+        let back = on.iter().any(|q| q.1 == row && q.0 < 0);
+        let start = if back {
+            -leaves(scene.geo, foot, ang + dmath::PI, OVER)
+        } else if row == 0 {
+            30.0
+        } else {
+            10.0
+        };
+        Ray {
+            foot,
+            a: polar(foot, ang, start),
+            b: polar(foot, ang, leaves(scene.geo, foot, ang, OVER)),
+            wide,
+            back,
+            own: row == 0,
+        }
+    };
+    rows.iter().map(beam).collect()
+}
+
+/// Line: a beam down the mover's row, or three of them side by side, through walls and off the stage ([`beams`]); the track
+/// it burns in the boards glows and cools.
 pub(super) fn line(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, age: f64, t: f64) {
     if !(0.0..1.6).contains(&age) {
         return;
     }
     let me = scene.at(s.from);
-    // (from the hits of all its strikes: whoever goes out is struck a beat before the others)
-    let mut hits = p.strikes.iter().flat_map(|s| &s.hits).peekable();
-    let row = hits.peek().is_none() || hits.any(|h| h.at.r == s.from.r);
-    let g = scene.geo;
-    let (a, b) = if row {
-        ((g.x0, me.1), (g.x1(), me.1))
-    } else {
-        ((me.0, g.y0), (me.0, g.front()))
-    };
     let tone = tones(col);
-    // the track
+    let left = 1.0 - ei(seg(age, 0.10, 0.52));
+    for (i, ray) in beams(scene, p, s).iter().enumerate() {
+        track(fx, ray, &tone, age);
+        if left > 0.02 && age < 0.52 {
+            beam(fx, ray, &tone, left, (t * 30.0) as u64 + 50 * i as u64);
+        }
+        // where it leaves the stage it throws sparks
+        let way = angle(ray.a, ray.b);
+        for (end, way, seed) in [(ray.a, way + dmath::PI, 3), (ray.b, way, 4)] {
+            if seed == 3 && !ray.back {
+                continue;
+            }
+            let edge = leaves(scene.geo, ray.foot, way, 0.0).min(dist(ray.foot, end));
+            let end = polar(ray.foot, way, edge);
+            // (they come back off the LED wall's foot)
+            let way = if end.1 < scene.geo.y0 + 20.0 { -way } else { way };
+            for k in 0..3 {
+                fx.embers(
+                    up(end, 34.0),
+                    way,
+                    age - 0.09 * f64::from(k),
+                    0.6,
+                    if ray.own { 12 } else { 6 },
+                    420.0,
+                    mix(col, [255.0, 220.0, 150.0], 0.4),
+                    seed + 10 * k as u64 + 40 * i as u64,
+                );
+            }
+        }
+    }
+    if left > 0.02 && age < 0.52 {
+        // rings of it blown off along the way, and the mover's own flare
+        fx.ring3(up(me, 12.0), 96.0 + 60.0 * eo(age / 0.4), 14.0 * left, col, left);
+    }
+    fx.shock(me, 150.0, seg(age, 0.0, 0.4), scene.ring(p.who));
+}
+
+/// The track a beam burns in the boards, ragged at its edges, `age` after it went off.
+fn track(fx: &mut Fx, ray: &Ray, tone: &Tones, age: f64) {
+    let (a, b) = (ray.a, ray.b);
+    let aside = angle(a, b) + dmath::PI / 2.0;
+    let n = (dist(a, b) / 30.0).ceil().clamp(4.0, 40.0) as u32;
     let (cool, gone) = (seg(age, 0.12, 0.9), 1.0 - seg(age, 1.0, 1.6));
     let strip = |pen: &mut Pen, half: f64, c: V3, k: f64, seed: u64| {
-        // ragged edges
-        let n = 24u32;
         let edge = |i: u32, sign: f64| {
             let q = along(a, b, f64::from(i) / f64::from(n));
-            let w = sign * half * (0.82 + 0.36 * rnd(seed + u64::from(sign > 0.0), u64::from(i)));
-            if row { (q.0, q.1 + w) } else { (q.0 + w, q.1) }
+            let w = ray.wide * half * (0.82 + 0.36 * rnd(seed + u64::from(sign > 0.0), u64::from(i)));
+            polar(q, aside, sign * w)
         };
         let pts: Vec<(f64, f64)> = (0..=n)
             .map(|i| edge(i, 1.0))
@@ -470,81 +585,61 @@ pub(super) fn line(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, ag
     strip(
         &mut fx.light(),
         26.0,
-        mix(col, tone.deep, cool),
+        mix(tone.col, tone.deep, cool),
         0.9 * (1.0 - cool) + 0.1 * gone,
         7,
     );
     strip(
         &mut fx.light(),
         12.0,
-        mix(WHITE, col, seg(age, 0.0, 0.5)),
+        mix(WHITE, tone.col, seg(age, 0.0, 0.5)),
         0.9 * (1.0 - seg(age, 0.2, 1.1)),
         9,
     );
-    // the beam: whole at once, then thin and gone
-    let left = 1.0 - ei(seg(age, 0.10, 0.52));
-    if left > 0.02 && age < 0.52 {
-        let n = if row { 46u64 } else { 28 };
-        let flick = (t * 30.0) as u64;
-        let at = |i: u64| {
-            // (it goes on past the edges)
-            let q = along(
-                a,
-                b,
-                i as f64 / n as f64 * if row { 1.7 } else { 1.05 } - if row { 0.35 } else { 0.0 },
-            );
-            // behind the balls it goes through along a row, under them along a column
-            if row {
-                (q.0, q.1 - 26.0, MID - 14.0)
-            } else {
-                (q.0, q.1, 9.0)
-            }
-        };
-        let band = |half: f64, col: V3, core: f64, ink: bool, live: f64, seed: u64| Band {
-            pts: (0..=n)
-                .map(|i| (at(i), half * left * (1.0 + live * (rnd(flick + seed, i) - 0.5))))
-                .collect::<Vec<_>>()
-                .into(),
-            col,
-            core,
-            ink,
-            a: 1.0,
-        };
-        fx.band(band(50.0, tone.shade, 0.0, true, 0.26, 1), 1);
-        fx.band(band(41.0, col, 0.0, true, 0.12, 2), 1);
-        fx.band(band(22.0, tone.light, 0.0, true, 0.2, 3), 1);
-        fx.band(band(11.0, WHITE, 1.0, false, 0.35, 4), 1);
-        for i in (0..=n).step_by(3) {
-            fx.glow(at(i), 90.0, col, 0.26 * left);
+}
+
+/// The beam itself: whole at once, then thin, as much of it as is `left`.
+fn beam(fx: &mut Fx, ray: &Ray, tone: &Tones, left: f64, flick: u64) {
+    let (a, b) = (ray.a, ray.b);
+    let n = (dist(a, b) / 24.0).ceil().clamp(4.0, 60.0) as u64;
+    // behind the balls it goes through, but under them straight up or down the stage
+    let deep = dmath::sin(angle(a, b)).abs() > 0.9;
+    let at = |i: u64| {
+        let q = along(a, b, i as f64 / n as f64);
+        if deep {
+            up(q, 9.0)
+        } else {
+            (q.0, q.1 - 26.0, MID - 14.0)
         }
+    };
+    let band = |half: f64, col: V3, core: f64, ink: bool, live: f64, seed: u64| Band {
+        pts: (0..=n)
+            .map(|i| {
+                let half = ray.wide * half * left * (1.0 + live * (rnd(flick + seed, i) - 0.5));
+                // (blown out of the bell, it is narrow at first)
+                (at(i), half * if ray.back { 1.0 } else { seg(i as f64, -0.7, 3.0) })
+            })
+            .collect::<Vec<_>>()
+            .into(),
+        col,
+        core,
+        ink,
+        a: 1.0,
+    };
+    fx.band(band(50.0, tone.shade, 0.0, true, 0.26, 1), 1);
+    fx.band(band(41.0, tone.col, 0.0, true, 0.12, 2), 1);
+    fx.band(band(22.0, tone.light, 0.0, true, 0.2, 3), 1);
+    fx.band(band(11.0, WHITE, 1.0, false, 0.35, 4), 1);
+    for i in (0..=n).step_by(3) {
+        fx.glow(at(i), 90.0 * ray.wide, tone.col, 0.26 * left);
+    }
+    // (each light is worked out for the whole picture: the mover's own beam has them)
+    if ray.own {
         for i in 0..4 {
             let q = along(a, b, (f64::from(i) + 0.5) / 4.0);
-            fx.lit(up(q, 85.0), col, 1.5 * left, 150.0);
-        }
-        // rings of it blown off along the way, and the mover's own flare
-        fx.ring3(up(me, 12.0), 96.0 + 60.0 * eo(age / 0.4), 14.0 * left, col, left);
-    }
-    // where it leaves the stage it throws sparks
-    let way = angle(a, b);
-    for (end, way, seed) in [(a, way + dmath::PI, 3), (b, way, 4)] {
-        let end = up(end, 34.0);
-        // (the far edge of a column is the LED wall's foot: they come back off it)
-        let way = if !row && seed == 3 { way + dmath::PI } else { way };
-        for k in 0..3 {
-            let late = age - 0.09 * f64::from(k);
-            fx.embers(
-                end,
-                way,
-                late,
-                0.6,
-                12,
-                420.0,
-                mix(col, [255.0, 220.0, 150.0], 0.4),
-                seed + 10 * k as u64,
-            );
+            fx.lit(up(q, 85.0), tone.col, 1.5 * left, 150.0);
         }
     }
-    fx.shock(me, 150.0, seg(age, 0.0, 0.4), scene.ring(p.who));
 }
 
 // ---- a surge of water

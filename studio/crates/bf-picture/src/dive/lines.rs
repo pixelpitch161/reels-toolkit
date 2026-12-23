@@ -11,7 +11,7 @@ use super::fx::{
 };
 use super::geo::Geo;
 use super::pen::{INK, mix};
-use super::powers::{Hit, Look, Motif, Play, Scene, Strike, fan_main, links, main_dir};
+use super::powers::{Hit, Look, Motif, Play, Scene, Strike, fan_main, links, main_dir, way_to};
 use crate::bold::px::rnd;
 use crate::camera::V3;
 
@@ -1367,13 +1367,14 @@ fn rake(fx: &mut Fx, l: &Line, wood: V3, hi: V3, age: f64) {
 /// Fan: three lines at once, straight ahead and the two diagonals.
 pub(super) fn fan(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look, age: f64, t: f64) {
     let me = scene.at(s.from);
-    let main = fan_main(p, s);
+    let main = fan_main(p, s, 1);
     let r = scene.geo.ball_r();
-    // each line: its way, how far it flies, whether it strikes someone there
+    // each line: its way, how far it flies, whether it strikes someone there (then it goes right at that one)
     let lines = [main.ccw(), main, main.cw()].map(|d| {
-        let hit = s.hits.iter().find(|h| h.dir == Some(d));
+        let hit = s.hits.iter().find(|h| way_to(s, h) == Some(d));
         let len = hit.map_or(run(scene, s.from, d, p.reach_hint), |h| dist(me, scene.at(h.at)) - r);
-        (scene.ang(d), len.max(r), hit.is_some())
+        let ang = hit.map_or(scene.ang(d), |h| angle(me, scene.at(h.at)));
+        (ang, len.max(r), hit.is_some())
     });
     let (col, hi) = (look.col, look.hi);
     match look.motif {
@@ -1811,15 +1812,10 @@ fn hornets(fx: &mut Fx, me: (f64, f64), lines: &Lines, gold: V3, dark: V3, age: 
     fx.flash(up(polar(me, lines[1].0, 70.0), 70.0), gold, 0.9, 110.0, age);
 }
 
-/// Chain: jumps along a touching row; the last one flies.
+/// Chain: jumps from one it hits to the next.
 pub(super) fn chain(fx: &mut Fx, scene: &Scene, s: &Strike, look: Look, age: f64, t: f64) {
     let mut squares = vec![s.from];
-    // (over a square no one stands on it goes in one jump)
-    squares.extend(
-        links(s)
-            .into_iter()
-            .filter(|&q| s.hits.iter().any(|h| h.at == q) || scene.on(q, s.t - 1e-3).is_some()),
-    );
+    squares.extend(links(s));
     let mut pts: Vec<(f64, f64)> = squares.iter().map(|&q| scene.at(q)).collect();
     if pts.len() < 2 {
         return;

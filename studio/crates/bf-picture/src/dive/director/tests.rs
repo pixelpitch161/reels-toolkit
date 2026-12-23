@@ -267,7 +267,9 @@ fn who_is_out_is_in_the_crowds_hands() {
                 assert!(s.fighters.pose(o.who, t).is_none(), "{what}: stands at {t}");
             }
             let last = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
-            for t in [x.lands + 0.05, x.lands + 1.0, last - 0.1] {
+            // (over the last bar's first beat they sink into the crowd)
+            let times = [x.lands + 0.05, x.lands + 1.0, last - 0.1].into_iter();
+            for t in times.filter(|t| !(last..last + 1.0).contains(t)) {
                 let held = crowd.balls(t).iter().filter(|b| b.0 == o.who).count();
                 assert_eq!(held, usize::from(t > x.lands && t < last), "{what}: held at {t}");
             }

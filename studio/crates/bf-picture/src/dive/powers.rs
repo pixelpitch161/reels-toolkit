@@ -285,6 +285,8 @@ pub struct Strike {
     pub guarded: Vec<usize>,
     /// Fighters it freezes.
     pub froze: Vec<usize>,
+    /// Where it came down, if it is something that falls on a square.
+    pub land: Option<Sq>,
     /// A push at nobody.
     pub nobody: bool,
 }
@@ -307,6 +309,7 @@ impl Default for Strike {
             rewound: Vec::new(),
             guarded: Vec::new(),
             froze: Vec::new(),
+            land: None,
             nobody: false,
         }
     }
@@ -325,7 +328,8 @@ impl Strike {
         self.age_from(t, lead, self.clear)
     }
 
-    fn age_from(&self, t: f64, lead: f64, ready: f64) -> f64 {
+    /// [`Strike::age`] when the mover was ready for it at `ready`.
+    pub(super) fn age_from(&self, t: f64, lead: f64, ready: f64) -> f64 {
         // (the hit stop holds the picture on the strike itself)
         let age = if (t - self.t).abs() < 1e-6 { 0.0 } else { t - self.t };
         let room = self.t - ready;
@@ -354,6 +358,7 @@ impl Strike {
             && self.swap.is_none()
             && self.thrown.is_none()
             && self.rewound.is_empty()
+            && self.land.is_none()
             && !self.nobody)
     }
 }
@@ -407,8 +412,10 @@ pub struct Play {
     pub marked: Vec<Sq>,
     /// Its strikes in time order.
     pub strikes: Vec<Strike>,
-    /// The way the mover faces when it pushes at nobody: toward the stage's middle.
+    /// The way the mover strikes; when it finds nobody, toward the stage's middle.
     pub facing: Dir,
+    /// The squares its strike runs along or shoots from ([`Act::row`]).
+    pub row: Vec<Sq>,
     /// How far its own power reaches, in squares (to the stage's side for a line).
     pub reach_hint: f64,
 }
@@ -581,6 +588,7 @@ impl Powers {
                 Did::Guarded(w) => s.guarded.extend(w),
                 Did::Froze(w) => s.froze.extend(w),
                 Did::Rewound(back) => s.rewound.extend(back),
+                Did::Landed(q) => s.land = Some(*q),
                 Did::Marked(_) => {}
             }
         }
@@ -636,6 +644,7 @@ impl Powers {
             marked,
             strikes,
             facing: act.face.unwrap_or_else(|| to_middle(from, geo)),
+            row: act.row.clone(),
             reach_hint: kit(key).map_or(3.0, |k| f64::from(k.reach.min(geo.cols.max(geo.rows)))),
         }
     }
@@ -691,99 +700,50 @@ pub(super) fn slide_s(n: usize, beat: f64) -> f64 {
     (n.saturating_sub(1) as f64 * beat / 4.0).clamp(beat / 4.0, beat / 2.0)
 }
 
-/// The squares after `from` up to `to` when `to` is straight away from it, else `to` alone.
-pub(super) fn reached(from: Sq, to: Sq) -> Vec<Sq> {
-    let n = (to.c - from.c).abs().max((to.r - from.r).abs());
-    match Dir::of(from, to) {
-        Some(d) if to.c - from.c == d.dc() * n && to.r - from.r == d.dr() * n => (1..=n)
-            .map(|k| Sq::new(from.c + d.dc() * k, from.r + d.dr() * k))
-            .collect(),
-        _ => vec![to],
-    }
+/// The way from the mover to whom `h` hits: the nearest of the eight.
+pub(super) fn way_to(s: &Strike, h: &Hit) -> Option<Dir> {
+    Dir::near(f64::from(h.at.c - s.from.c), f64::from(h.at.r - s.from.r))
 }
 
-/// The way a strike went: its first hit's way, else from the mover toward that hit; one that finds nobody goes the way of
-/// the play's last strike before it that did, else the play's facing.
+/// How far from the mover whom `h` hits stands, in squares.
+pub(super) fn off(s: &Strike, h: &Hit) -> i8 {
+    (h.at.c - s.from.c).abs().max((h.at.r - s.from.r).abs())
+}
+
+/// The way a strike goes: the way its mover faces when somebody it hits stands there, else toward the nearest one it hits;
+/// one that finds nobody goes the way of the play's last strike before it that did, else the way the mover faces. (Never
+/// the way it sends them: a pull or a bend sends them another way than it goes.)
 pub(super) fn main_dir(p: &Play, s: &Strike) -> Dir {
-    let way = |s: &Strike| s.hits.first().and_then(|h| h.dir.or(Dir::of(s.from, h.at)));
+    let way = |s: &Strike| {
+        if s.hits.iter().any(|h| way_to(s, h) == Some(p.facing)) {
+            return Some(p.facing);
+        }
+        let nearest = s.hits.iter().filter(|h| h.at != s.from).min_by_key(|h| off(s, h));
+        nearest.and_then(|h| way_to(s, h))
+    };
     way(s)
         .or_else(|| p.strikes.iter().rev().filter(|o| o.t < s.t).find_map(way))
         .unwrap_or(p.facing)
 }
 
-/// The square at the middle of a strike that pushes everyone outward from it: one within `within` of the mover's
-/// square (not that square itself), within `r` of every hit and from which every hit went straight away, nearest the
-/// hits' middle; `None` when there is none.
-pub(super) fn centre_of(s: &Strike, r: i8, within: i8, geo: &Geo) -> Option<Sq> {
-    if s.hits.is_empty() {
-        return None;
-    }
-    let (mc, mr) = s
-        .hits
-        .iter()
-        .fold((0.0, 0.0), |a, h| (a.0 + f64::from(h.at.c), a.1 + f64::from(h.at.r)));
-    let (mc, mr) = (mc / s.hits.len() as f64, mr / s.hits.len() as f64);
-    let cheb = |a: Sq, b: Sq| (a.c - b.c).abs().max((a.r - b.r).abs());
-    let mut best: Option<(f64, Sq)> = None;
-    for c in 0..geo.cols as i8 {
-        for rr in 0..geo.rows as i8 {
-            let q = Sq::new(c, rr);
-            if q == s.from || cheb(q, s.from) > within {
-                continue;
-            }
-            let fits = s
-                .hits
-                .iter()
-                .all(|h| cheb(q, h.at) <= r && h.dir.is_none_or(|d| Dir::of(q, h.at) == Some(d)));
-            if !fits {
-                continue;
-            }
-            let (dc, dr) = (f64::from(c) - mc, f64::from(rr) - mr);
-            let far = dc * dc + dr * dr;
-            if best.is_none_or(|b| far < b.0) {
-                best = Some((far, q));
-            }
-        }
-    }
-    best.map(|b| b.1)
+/// The middle of a fan that reaches `wide` eighths of a circle to either side: the way with the most of whom it hits
+/// inside, of several the nearest to the one the mover faces.
+pub(super) fn fan_main(p: &Play, s: &Strike, wide: u8) -> Dir {
+    let ways: Vec<Dir> = s.hits.iter().filter_map(|h| way_to(s, h)).collect();
+    let misses = |d: Dir| ways.iter().filter(|w| w.apart(d) > wide).count();
+    (Dir::ALL.into_iter())
+        .min_by_key(|&d| (misses(d), d.apart(p.facing)))
+        .unwrap_or(p.facing)
 }
 
-/// The middle of a fan's three lines: a hit going straight, else between two diagonal hits, else the one diagonal
-/// hit's straight part, else the facing.
-pub(super) fn fan_main(p: &Play, s: &Strike) -> Dir {
-    let dirs: Vec<Dir> = s.hits.iter().filter_map(|h| h.dir).collect();
-    if let Some(&d) = dirs.iter().find(|d| !d.slant()) {
-        return d;
-    }
-    match dirs.as_slice() {
-        [a, b, ..] if a.cw().cw() == *b || b.cw().cw() == *a => {
-            if a.cw() == b.ccw() {
-                a.cw()
-            } else {
-                a.ccw()
-            }
-        }
-        [a, ..] => {
-            if a.dr() > 0 {
-                Dir::S
-            } else {
-                Dir::N
-            }
-        }
-        [] => p.facing,
-    }
-}
-
-/// The squares a chain jumps through, nearest the mover first: the touching row from the mover to each fighter it
-/// sent (the record keeps only the last one, which flies).
+/// The squares a chain jumps through after the mover's: whom it hits, one after the other.
 pub(super) fn links(s: &Strike) -> Vec<Sq> {
-    let cheb = |a: Sq| (a.c - s.from.c).abs().max((a.r - s.from.r).abs());
     let mut at: Vec<Sq> = Vec::new();
     for h in &s.hits {
-        at.extend(reached(s.from, h.at));
+        if !at.contains(&h.at) {
+            at.push(h.at);
+        }
     }
-    at.sort_by_key(|&q| (cheb(q), q.c, q.r));
-    at.dedup();
     at
 }
 
@@ -1005,49 +965,32 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_lob_finds_where_it_landed() {
-        let hit = |c, r, d: Dir| Hit {
+    /// A hit on whoever stands on `at`, sent the way `dir`.
+    fn hit(at: (i8, i8), dir: Dir) -> Hit {
+        Hit {
             who: 1,
-            at: Sq::new(c, r),
-            dir: Some(d),
+            at: Sq::new(at.0, at.1),
+            dir: Some(dir),
             len: 1,
             path: Vec::new(),
             wall: false,
             slide: 0.0,
             after: 0.0,
-        };
-        let s = Strike {
-            from: Sq::new(0, 0),
-            hits: vec![hit(2, 3, Dir(5)), hit(4, 3, Dir(7)), hit(3, 5, Dir::S)],
-            ..Strike::default()
-        };
-        assert_eq!(centre_of(&s, 1, 5, &Geo::new(6)), Some(Sq::new(3, 4)));
-        assert_eq!(centre_of(&Strike::default(), 1, 5, &Geo::new(6)), None);
+        }
     }
 
-    #[test]
-    fn a_chain_runs_through_the_touching_row() {
-        let s = Strike {
-            from: Sq::new(1, 1),
-            hits: vec![Hit {
-                who: 1,
-                at: Sq::new(4, 1),
-                dir: Some(Dir::E),
-                len: 3,
-                path: Vec::new(),
-                wall: false,
-                slide: 0.0,
-                after: 0.0,
-            }],
+    /// A strike from (3, 3) that hits whoever stands on `at`, all of them sent up the stage.
+    fn at(at: &[(i8, i8)]) -> Strike {
+        Strike {
+            from: Sq::new(3, 3),
+            hits: at.iter().map(|&q| hit(q, Dir::N)).collect(),
             ..Strike::default()
-        };
-        assert_eq!(links(&s), vec![Sq::new(2, 1), Sq::new(3, 1), Sq::new(4, 1)]);
+        }
     }
 
-    #[test]
-    fn a_fan_finds_its_middle_line() {
-        let p = Play {
+    /// A play facing to the right.
+    fn facing_right() -> Play {
+        Play {
             who: 0,
             look: None,
             special: None,
@@ -1057,28 +1000,38 @@ mod tests {
             marked: Vec::new(),
             strikes: Vec::new(),
             facing: Dir::E,
+            row: Vec::new(),
             reach_hint: 3.0,
-        };
-        let with = |dirs: &[Dir]| Strike {
-            hits: dirs
-                .iter()
-                .map(|&d| Hit {
-                    who: 1,
-                    at: Sq::new(2, 2),
-                    dir: Some(d),
-                    len: 1,
-                    path: Vec::new(),
-                    wall: false,
-                    slide: 0.0,
-                    after: 0.0,
-                })
-                .collect(),
-            ..Strike::default()
-        };
-        assert_eq!(fan_main(&p, &with(&[Dir::S])), Dir::S);
+        }
+    }
+
+    #[test]
+    fn a_chain_runs_from_one_it_hits_to_the_next() {
+        let s = at(&[(4, 1), (1, 2), (5, 5), (1, 2)]);
+        assert_eq!(links(&s), vec![Sq::new(4, 1), Sq::new(1, 2), Sq::new(5, 5)]);
+    }
+
+    /// A strike goes where the mover faces, or to whom it hits; never where it sends them.
+    #[test]
+    fn a_strike_goes_to_whom_it_hits() {
+        let p = facing_right();
+        assert_eq!(main_dir(&p, &at(&[])), Dir::E);
+        assert_eq!(main_dir(&p, &at(&[(1, 1), (6, 3)])), Dir::E);
+        assert_eq!(main_dir(&p, &at(&[(0, 3), (3, 5)])), Dir::S);
+    }
+
+    #[test]
+    fn a_fan_finds_its_middle_line() {
+        let p = facing_right();
+        assert_eq!(
+            fan_main(&p, &at(&[(3, 5)]), 1),
+            Dir(1),
+            "as near to its face as will do"
+        );
+        assert_eq!(fan_main(&p, &at(&[(3, 5)]), 0), Dir::S);
         // (up and down to the right; down to the left and to the right)
-        assert_eq!(fan_main(&p, &with(&[Dir(7), Dir(1)])), Dir::E);
-        assert_eq!(fan_main(&p, &with(&[Dir(3), Dir(1)])), Dir::S);
-        assert_eq!(fan_main(&p, &with(&[])), Dir::E);
+        assert_eq!(fan_main(&p, &at(&[(4, 2), (4, 4)]), 1), Dir::E);
+        assert_eq!(fan_main(&p, &at(&[(2, 4), (4, 4)]), 1), Dir::S);
+        assert_eq!(fan_main(&p, &at(&[]), 1), Dir::E);
     }
 }

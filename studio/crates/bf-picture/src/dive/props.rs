@@ -88,7 +88,6 @@ fn one(fx: &mut Fx, what: &Kind, s: &Shown) {
             fx.embers(mid, way, (1.0 - s.k) * 0.7, 0.7, 26, 330.0 * s.size, s.col, s.seed);
         }
         Kind::Burst => burst(fx, s),
-        Kind::Bolt { .. } => bolt(fx, s),
         sign => signs::draw(fx, sign, s),
     }
 }
@@ -137,7 +136,6 @@ fn shown(thing: &Thing, now: &Now, fighters: &Fighters, geo: &Geo) -> Option<Sho
     };
     let to = match &thing.what {
         Kind::Cable { to } => Some(ball(*to)?),
-        Kind::Bolt { to } => Some(up(geo.tc(to.0, to.1), MID)),
         _ => None,
     };
     let px = now.view.px_per_unit(foot.0, foot.1, h + MID);
@@ -495,22 +493,6 @@ fn burst(fx: &mut Fx, s: &Shown) {
     fx.shock(s.foot, 190.0 * s.size, 1.0 - s.k, s.col);
 }
 
-/// Lightning from its place to another.
-fn bolt(fx: &mut Fx, s: &Shown) {
-    let Some(to) = s.to else { return };
-    let from = up(s.foot, s.h + MID);
-    let k = s.k.min(1.0);
-    fx.bolt(
-        &[from, to],
-        9.0 * s.size * (0.35 + 0.65 * k),
-        s.col,
-        k,
-        (s.t * 24.0) as u64 + s.seed,
-    );
-    fx.glow(to, 44.0 * s.size, s.col, 0.45 * k);
-    fx.pool((to.0, to.1), 60.0 * s.size, s.col, 0.6 * k);
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::air::{Form, What};
@@ -573,7 +555,6 @@ mod tests {
             Puff,
             Sparks,
             Burst,
-            Bolt { to: (3.0, 1.0) },
         ]
     }
 

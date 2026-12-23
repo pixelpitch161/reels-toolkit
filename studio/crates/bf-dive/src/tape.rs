@@ -211,6 +211,17 @@ impl Fight {
         }
     }
 
+    /// For how many more beats the move being played still hits `v`: what goes off over that move (an echo, somebody's
+    /// waterspout) hurts it after that, not in the middle. Nothing for the move's own hits. (In the test game it does.)
+    pub fn still_hit(&self, v: usize) -> f64 {
+        let Some(tape) = self.tape.as_ref().filter(|_| !self.now.hitting && !self.field.slips) else {
+            return 0.0;
+        };
+        let now = tape.log.iter().rev().take_while(|e| e.sn == tape.sn);
+        let hits = now.filter(|e| matches!(e.what, What::Hurt { who, .. } if who == v));
+        hits.map(|e| e.beat - tape.beat()).fold(0.0, f64::max)
+    }
+
     /// Moves the time on by a few `beats`, or back.
     pub fn nudge(&mut self, beats: f64) {
         if let Some(tape) = &mut self.tape {

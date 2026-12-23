@@ -586,6 +586,7 @@ fn struck_at(act: &Act) -> Option<Sq> {
     let left = || {
         act.does.iter().find_map(|d| match &d.what {
             Did::Marked(l) | Did::Raised(l) | Did::Broke(l) | Did::Wet(l) => l.first().copied(),
+            Did::Landed(q) => Some(*q),
             _ => None,
         })
     };
@@ -1007,6 +1008,7 @@ mod tests {
             steps: Vec::new(),
             does: what.into_iter().map(|what| Deed { t, struck: t, what }).collect(),
             face: None,
+            row: Vec::new(),
         }
     }
 

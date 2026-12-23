@@ -231,14 +231,15 @@ impl DivePicture {
             ball_on(&fighters, &view, f, picture_time(&cues, then))
         };
         let banners = Banners::new(&m, &geo, &cam, ko, |f, t| ball(f, t, t));
-        let mut numbers = Numbers::new(&m, ko);
+        let seen = |f, t| cues.shows(f, t);
+        let mut numbers = Numbers::new(&m, ko, &seen);
         numbers.place(|t| banners.name_at(&geo.view(cam_at(&cam, t), (0.0, 0.0)), t), ball);
         Ok(DivePicture {
             victory: Victory::new(&m, ko, &fighters, &rings),
             place: Festival::new(&geo),
             kit: Arc::new(kit),
             boards: Sheet::boards(&geo),
-            top_bar: TopBar::new(&m, &art.names, ko),
+            top_bar: TopBar::new(&m, &art.names, ko, &seen),
             numbers,
             cards,
             floor: FloorMarks::new(&cues, &geo),

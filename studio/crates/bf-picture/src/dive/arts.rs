@@ -48,9 +48,9 @@ pub enum Form {
     ManyPushes,
     /// Its ability's own drawing as it is.
     Once,
-    /// A ring that lands round everyone near.
+    /// A ring that lands round it, over everyone near.
     BigRing,
-    /// A beam both ways along its row or column.
+    /// A beam down its row, or three side by side.
     Line,
     /// A wave across the stage, each by its name; it reaches one after the other.
     Wave,
@@ -66,7 +66,7 @@ pub enum Form {
     Leap,
     /// It grows as big as a house and strikes.
     Giant,
-    /// Five of the thing its name says in a half circle.
+    /// Several of the thing its name says at once, each by its name.
     BigFan,
     /// Lightning from one to the next.
     Chain,
@@ -237,13 +237,13 @@ pub static ARTS: [Art; 49] = [
     row(
         "TIMPANI",
         Shape::Crack,
-        [Form::BigRing, Form::TwoPushes, Form::EveryEnemy],
+        [Form::TwoPushes, Form::TwoPushes, Form::EveryEnemy],
     ),
     row("MARIMBA", Shape::Crack, [Form::ThreePushes, Form::Freeze, Form::BigFan]),
     row(
         "PIANO",
         Shape::Wall,
-        [Form::Sticky(On::Itself), Form::BigFan, Form::Wave],
+        [Form::Sticky(On::Itself), Form::BigFan, Form::BigFan],
     ),
     row("ORGAN", Shape::Lob, [Form::Guard, Form::ThreePushes, Form::Drop]),
     row(

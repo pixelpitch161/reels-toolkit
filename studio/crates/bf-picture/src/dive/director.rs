@@ -13,12 +13,13 @@ mod things;
 
 use bf_core::dmath;
 use bf_dive::kit::Slot;
-use bf_dive::record::{Cause, Event, How, Match, Plant, Sign, Turn, What};
+use bf_dive::record::{Cause, Event, How, Lay, Match, Plant, Sign, Turn, What};
 
 use super::arts::{Art, Form, On, Shape, art};
 use super::cue::{Act, Carry, Cues, Deed, Did, Dir, Exit, Extras, Jump, Keys, Late, Place, Plays, Sq, Step, Ways as _};
 use super::fighters::{ease, ease_out, hop_s, takes};
 use super::geo::Geo;
+use super::waves::rolls;
 use crate::camera::V3;
 
 /// A place on the stage or beside it: a column and a row.
@@ -46,8 +47,8 @@ const LANDS: f64 = 1.5;
 const FLIES: f64 = 1.1;
 /// How far under its place on the floor a ball lies on the crowd's hands, in floor units.
 const HANDS: f64 = -27.0;
-/// How long a wave takes from the first one it hits to the far end of the stage, in beats.
-const ROLLS: f64 = 0.83;
+/// How long a ball that bounces on takes from one to the next, in beats.
+const BOUNCE: f64 = 0.5;
 /// A fighter's ring starts to fill this long before its first step lands, or this long before its first hit when it stands...
 const RING_ON: (f64, f64) = (0.6, 1.5);
 /// ...but no sooner than this after the strike of the turn before.
@@ -178,6 +179,8 @@ struct Blow {
     /// The squares it is sent over, from the one it stands on.
     path: Vec<Sq>,
     thrown: bool,
+    /// The strike carries it along the way it goes itself: a river, a marching band.
+    carried: bool,
     /// The LED wall stops it.
     wall: bool,
 }
@@ -265,7 +268,8 @@ impl<'m> Show<'m> {
         let stood: Vec<Sq> = self.tracks.iter().map(Track::square).collect();
         let (mut blows, others) = self.blows(me, one, &log, on_foot, &stood);
         let me_at = steps.last().map_or(stood[me], |s| s.1);
-        let (face, delays) = self.facing(me, one, me_at, form, &log, &blows, &stood);
+        let row = self.row(me, turn.sn, one, form, &log);
+        let (face, delays) = self.facing(me, one, me_at, move_art, &log, &blows, &stood);
         let delay = |who: usize, beat: f64| {
             let its = delays.iter().find(|d| d.0 == who && beat >= one - 1e-6);
             its.map_or(0.0, |d| d.1)
@@ -333,7 +337,35 @@ impl<'m> Show<'m> {
             steps: walked,
             does,
             face,
+            row,
         });
+    }
+
+    /// The squares the strike of `me` in turn `sn` runs along; for the harp that plucks every string on the stage, those its
+    /// strings stand on.
+    fn row(&self, me: usize, sn: u32, one: f64, form: Option<Form>, log: &[&Event]) -> Vec<Sq> {
+        let row = log.iter().find_map(|e| match &e.what {
+            What::Row { who, sq, .. } if *who == me => Some(sq.clone()),
+            _ => None,
+        });
+        if row.is_some() || form != Some(Form::BigFan) {
+            return row.unwrap_or_default();
+        }
+        let mut strings: Vec<Sq> = Vec::new();
+        for e in self.m.log.iter().take_while(|e| e.beat < one + 1e-6) {
+            match &e.what {
+                What::Lay { by, what, sq, until } => {
+                    strings.retain(|q| !sq.contains(q));
+                    if *by == me && *what == Lay::String && *until > sn {
+                        strings.extend(sq);
+                    }
+                }
+                What::Clear { sq } => strings.retain(|q| !sq.contains(q)),
+                What::Hole { sq, .. } => strings.retain(|q| q != sq),
+                _ => {}
+            }
+        }
+        strings
     }
 
     /// The art of what `me` plays in `slot`, or of the special it plays back, and its form.
@@ -376,6 +408,7 @@ impl<'m> Show<'m> {
                     dmg,
                     path: Vec::new(),
                     thrown: false,
+                    carried: false,
                     wall: false,
                 }),
             }
@@ -393,6 +426,7 @@ impl<'m> Show<'m> {
                     match blows.iter_mut().find(its) {
                         Some(b) => {
                             b.thrown = how == How::Throw;
+                            b.carried |= matches!(how, How::River | How::March);
                             if b.path.is_empty() {
                                 b.path.push(here[who]);
                             }
@@ -430,20 +464,20 @@ impl<'m> Show<'m> {
     }
 
     /// Which way the strike goes: along its row, else where it sends them, else to where they stand. A wave gets to one
-    /// after the other: how much later than its beat each one's hit is seen.
+    /// after the other, and so does a ball that bounces on: how much later than its beat each one's hit is seen.
     #[allow(clippy::too_many_arguments)]
     fn facing(
         &self,
         me: usize,
         one: f64,
         at: Sq,
-        form: Option<Form>,
+        art: Option<(&'static Art, Option<Form>)>,
         log: &[&Event],
         blows: &[Blow],
         stood: &[Sq],
     ) -> (Option<Dir>, Vec<(usize, f64)>) {
-        let row = log.iter().find_map(|e| match e.what {
-            What::Row { who, dir, .. } if who == me => Some(dir),
+        let row = log.iter().find_map(|e| match &e.what {
+            What::Row { who, dir, sq, .. } if *who == me => Some((*dir, sq)),
             _ => None,
         });
         let mut whom: Vec<usize> = Vec::new();
@@ -458,12 +492,13 @@ impl<'m> Show<'m> {
                 _ => None,
             }));
         }
-        if row.is_some() || whom.is_empty() {
-            return (row, Vec::new());
+        let wave = art.is_some_and(|a| a.1 == Some(Form::Wave));
+        if whom.is_empty() || row.is_some() && !wave {
+            return (row.map(|r| r.0), Vec::new());
         }
         let off = |q: Sq, from: Sq| (f64::from(q.c - from.c), f64::from(q.r - from.r));
         let sum = |all: &[Spot]| all.iter().fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
-        let sent: Vec<Spot> = (blows.iter().filter(|b| b.path.len() > 1 && !b.thrown))
+        let sent: Vec<Spot> = (blows.iter().filter(|b| b.path.len() > 1 && b.carried))
             .map(|b| off(b.path[b.path.len() - 1], stood[b.who]))
             .collect();
         let stands: Vec<Spot> = whom.iter().map(|&v| off(stood[v], at)).collect();
@@ -474,7 +509,6 @@ impl<'m> Show<'m> {
             } => sq.first().map(|&q| off(q, at)),
             _ => None,
         });
-        let wave = form == Some(Form::Wave);
         let w = match beam {
             Some(w) => w,
             None if wave && !sent.is_empty() => sum(&sent),
@@ -484,24 +518,42 @@ impl<'m> Show<'m> {
                 .unwrap_or((1.0, 0.0)),
         };
         if !wave {
-            return (Some(way(w)), Vec::new());
+            // (the beach ball bounces on to the next one half a beat later)
+            let bounces = art.is_some_and(|(a, form)| a.key == "TENOR SAX" && form.is_none());
+            let late = |(i, &v): (usize, &usize)| (v, BOUNCE * i as f64);
+            let delays = if bounces {
+                whom.iter().enumerate().map(late).collect()
+            } else {
+                Vec::new()
+            };
+            return (Some(way(w)), delays);
         }
-        let face = match (w.0.abs() >= w.1.abs(), w.0 >= 0.0, w.1 >= 0.0) {
+        let straight = match (w.0.abs() >= w.1.abs(), w.0 >= 0.0, w.1 >= 0.0) {
             (true, true, _) => Dir::E,
             (true, false, _) => Dir::W,
             (false, _, true) => Dir::S,
             (false, _, false) => Dir::N,
         };
-        let (d, (c, r)) = ((f64::from(face.dc()), f64::from(face.dr())), spot(at));
-        let end = match face {
-            Dir::E => f64::from(self.geo.cols) - 1.0 - c,
-            Dir::W => c,
-            Dir::S => f64::from(self.geo.rows) - 1.0 - r,
+        let face = row.map_or(straight, |r| r.0);
+        // (one that goes aslant is as far as it is across the stage)
+        let run = |s: Spot| {
+            if face.dc() == 0 {
+                s.1 * f64::from(face.dr())
+            } else {
+                s.0 * f64::from(face.dc())
+            }
+        };
+        let (c, r) = spot(at);
+        let end = match (row, face) {
+            (Some((_, sq)), _) => sq.iter().map(|&q| run(off(q, at))).fold(0.0, f64::max),
+            (_, Dir::E) => f64::from(self.geo.cols) - 1.0 - c,
+            (_, Dir::W) => c,
+            (_, Dir::S) => f64::from(self.geo.rows) - 1.0 - r,
             _ => r,
         };
-        let along: Vec<f64> = stands.iter().map(|s| s.0 * d.0 + s.1 * d.1).collect();
+        let along: Vec<f64> = stands.iter().map(|&s| run(s)).collect();
         let first = along.iter().copied().fold(f64::INFINITY, f64::min);
-        let delay = |a: f64| ROLLS * (a - first) / (end.max(1.0) - first + 0.7).max(1.0);
+        let delay = |a: f64| rolls(end, first) * (a - first);
         // (one who is hit later anyway is hit when the record says)
         let on_the_beat = |v: usize| blows.iter().any(|b| b.who == v && (b.beat - one).abs() < 1e-6);
         let one_after_the_other = whom.iter().zip(&along).filter(|w| on_the_beat(*w.0));
@@ -763,6 +815,15 @@ impl<'m> Show<'m> {
             }
             does.insert(0, on_beat(Did::Guarded(guarded)));
         }
+        // (whom a finger of the guitar helps, not hits)
+        let helps = |a: (&'static Art, Option<Form>)| a.0.key == "ACOUSTIC" && a.1 == Some(Form::BigFan);
+        if art.is_some_and(helps) {
+            let helped = log.iter().filter_map(|e| match e.what {
+                What::Heal { who, .. } if who != me => Some(who),
+                _ => None,
+            });
+            does.push(on_beat(Did::Guarded(helped.collect())));
+        }
         if matches!(form, Some(Form::Drop | Form::Drops | Form::Leap)) {
             let hardest = (blows.iter()).fold(None, |a: Option<&Blow>, b| match a {
                 Some(a) if a.dmg >= b.dmg => Some(a),
@@ -792,6 +853,7 @@ impl<'m> Show<'m> {
         does.extend(stuck.map(|on| on_beat(Did::Stuck(on))));
         for e in log {
             let what = match &e.what {
+                What::Land { who, sq, .. } if *who == me => Did::Landed(*sq),
                 What::Wall { sq, .. } => Did::Raised(sq.clone()),
                 What::Hole { sq, .. } => Did::Broke(vec![*sq]),
                 What::Lay { what, sq, .. } if *what == bf_dive::record::Lay::Bumper => Did::Raised(sq.clone()),

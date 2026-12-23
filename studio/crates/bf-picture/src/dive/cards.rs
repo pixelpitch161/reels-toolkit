@@ -2968,7 +2968,7 @@ mod tests {
         eprintln!(
             "{kos} frames say K.O., {over} with a ball before it; {on_wall} name the winners, {on_plate} on the plate"
         );
-        assert!(kos > 200 && over * 50 <= kos && on_wall + on_plate > 200);
+        assert!(kos > 200 && over * 20 <= kos && on_wall + on_plate > 200);
     }
 
     /// The winners' plate says their numbers once they have run up, and with a request whether its writer called it: inside

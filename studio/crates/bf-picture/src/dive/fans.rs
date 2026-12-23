@@ -1,21 +1,21 @@
-//! The big fans, each the thing its name says: NOT A TUBA's five euphonium bells, PIZZICATO's five plucked strings, SEVEN
-//! LEVERS swinging down like oars, PLUCK's strings from a golden harp, HORN FLASH's sousaphone bells, WATER KEY's jets,
-//! GLASS SHATTER's spears, FEATHER SHOWER's feathers, SAWTOOTH's toothed beams, GLISSANDO's keyboards, FIVE OCTAVES' bars
-//! under flying mallets, FINGERPICK's plectrums, HEADSTOCK SWING's neck and PRESS BOX's cameras. A big fan pushes the
-//! first one it meets in five ways, a half circle, at once ([`Fan`]); on a way that strikes someone the thing ends at
-//! that ball and follows it as it goes. Written with [`super::fx`]; what the pushes show themselves is in
-//! [`super::push`].
-
-use std::sync::Arc;
+//! The big fans, each the thing its name says, several of it at once: NOT A TUBA's bells and the shells they rain, PIZZICATO's
+//! plucked strings, SEVEN LEVERS swinging down like oars, PLUCK's golden harp and the arrows off the strings that stand on the
+//! stage, HORN FLASH's sousaphone bells, WATER KEY's jets, GLASS SHATTER's spears, FEATHER SHOWER's feathers, SAWTOOTH's
+//! toothed beams, GLISSANDO's keyboards, FIVE OCTAVES' bars under flying mallets, FINGERPICK's plectrums, HEADSTOCK SWING's
+//! neck, PRESS BOX's cameras and the 88 KEYS the whole stage turns into. Which way each thing goes is told by whom the special reaches ([`Spread`]); the one that
+//! goes at somebody it strikes ends at that ball and follows it as it goes. Written with [`super::fx`]; what the hits show
+//! themselves is in [`super::push`].
 
 use bf_core::dmath;
 
 use super::air::{Band, Finish, Form, P3, Panes, Part, What};
-use super::cue::{Sq, Ways as _};
 use super::feats::feather;
-use super::fx::{Fx, MID, Place, Tool, WHITE, along, bump, dist, ei, eo, lerp, polar, seg, up};
+use super::fx::{Fx, MID, Place, Tool, WHITE, along, angle, bump, dist, ei, eo, lerp, polar, seg, up};
+use super::geo::Geo;
+use super::lines::room;
 use super::pen::{INK, mix};
-use super::powers::{Play, Scene, Strike, fan_main};
+use super::powers::{Play, Scene, Strike, fan_main, off, way_to};
+use super::rounds::shell_down;
 use super::skin::{Laid, Skin, vivid};
 use super::sweeps::own;
 use crate::bold::px::rnd;
@@ -29,65 +29,181 @@ const SILVER: V3 = [204.0, 214.0, 232.0];
 const WATER: V3 = [54.0, 150.0, 246.0];
 const FOAM: V3 = [206.0, 240.0, 255.0];
 
-/// One of the five ways of a big fan.
-#[derive(Clone, Copy, Debug)]
-struct Ray {
-    /// Its number, 0 to 4 round the half circle.
-    i: usize,
-    /// Its angle over the floor.
-    ang: f64,
-    /// How far from the mover the one it strikes has its near side now, if one stands there.
-    ball: Option<f64>,
+/// Which ways the things of a big fan go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Spread {
+    /// All round the mover, eight of them.
+    Round,
+    /// Five in a half circle about whom it strikes; all round when they stand on every side of it.
+    Toward,
+    /// Five in the half circle it swings through.
+    Half,
+    /// Five of them shared out among whom it strikes and whom it helps.
+    Shared,
+    /// One at each strike, at whom it strikes.
+    One,
+    /// Three side by side the way it faces.
+    Rows,
 }
 
-impl Ray {
-    /// How far a thing `full` long reaches: to the ball it strikes, at least a ball's rim past the mover's own.
-    fn reach(&self, full: f64) -> f64 {
-        self.ball.map_or(full, |b| b.clamp(62.0, full))
+/// How the big fan `name` spreads, and how early its drawing may start, seconds.
+fn how(name: &str) -> (Spread, f64) {
+    match name {
+        "HORN FLASH" | "WATER KEY" | "GLASS SHATTER" | "FEATHER SHOWER" | "SAWTOOTH" | "PRESS BOX" => {
+            (Spread::Round, 0.4)
+        }
+        "HEADSTOCK SWING" => (Spread::Half, 0.4),
+        "FINGERPICK" => (Spread::Shared, 0.4),
+        "PIZZICATO" | "SEVEN LEVERS" => (Spread::One, 0.4),
+        "GLISSANDO" => (Spread::Rows, 0.4),
+        "FIVE OCTAVES" | "PLUCK" => (Spread::Toward, 0.4),
+        _ => (Spread::Toward, 0.85),
     }
 }
 
-/// A big fan's strike: who strikes, from where, down which five ways, in what colour.
+/// One of the ways of a big fan.
+#[derive(Clone, Copy, Debug)]
+struct Ray {
+    /// Its number.
+    i: usize,
+    /// Its angle over the floor (counted on from the fan's middle, never wrapped round), and the floor point it goes out from.
+    ang: f64,
+    foot: (f64, f64),
+    /// How far from there the one it strikes has its near side now, and had it as it was struck.
+    ball: Option<f64>,
+    struck: f64,
+}
+
+impl Ray {
+    /// How far a thing `full` long reaches: to the ball it strikes, however far that stood, at least a ball's rim past the
+    /// mover's own.
+    fn reach(&self, full: f64) -> f64 {
+        self.ball
+            .map_or(full, |b| b.clamp(62.0, full.max(self.struck).max(62.0)))
+    }
+}
+
+/// A big fan's strike: who strikes, from where, down which ways, in what colour.
 struct Fan {
     me: (f64, f64),
-    rays: [Ray; 5],
+    rays: Vec<Ray>,
+    /// The angle of its middle.
+    main: f64,
+    /// Whether it is the play's first strike.
+    first: bool,
     /// The special's colour, the mover's own.
     col: V3,
     /// The mover's ring colour.
     ring: V3,
 }
 
+/// The angle `a` turned by whole circles to within half a one of `b`.
+fn near(a: f64, b: f64) -> f64 {
+    b + (a - b + dmath::PI).rem_euclid(dmath::TAU) - dmath::PI
+}
+
 impl Fan {
-    fn new(scene: &Scene, p: &Play, s: &Strike, t: f64) -> Fan {
+    /// The strike `s`, the play's `n`-th, as it is at `t`.
+    fn new(scene: &Scene, p: &Play, (n, s): (usize, &Strike), spread: Spread, t: f64) -> Fan {
         let me = scene.at(s.from);
-        let main = fan_main(p, s);
-        let ways = [main.ccw().ccw(), main.ccw(), main, main.cw(), main.cw().cw()];
-        let rays = std::array::from_fn(|i| {
-            let d = ways[i];
-            // the first one standing that way as it strikes, whether it can be moved or not
-            let first = (1..=3i8).find_map(|n| {
-                let q = Sq::new(s.from.c + n * d.dc(), s.from.r + n * d.dr());
-                scene.on(q, s.t - 1e-3).filter(|&g| g != p.who).map(|g| (g, q))
-            });
-            let ball = first.map(|(who, q)| {
-                let there = dist(me, scene.at(q));
-                // (gone off the stage, it is out of the way)
-                let now = if t > s.t {
-                    scene.fighters.ball(who, t).map_or(1e3, |b| dist(me, b.0))
+        // everyone it strikes: where each stood, and stands now (off the stage it is out of the way)
+        let its: &[Strike] = if spread == Spread::One {
+            std::slice::from_ref(s)
+        } else {
+            &p.strikes
+        };
+        let mut whom: Vec<(usize, (f64, f64), (f64, f64))> = Vec::new();
+        for (s, h) in its.iter().flat_map(|s| s.hits.iter().map(move |h| (s, h))) {
+            if whom.iter().all(|w| w.0 != h.who) {
+                let at = scene.at(h.at);
+                let now = if t > s.t + h.after {
+                    scene.ball(h.who, t, (1e4, at.1))
                 } else {
-                    there
+                    at
                 };
-                now.max(there) - 46.0
-            });
-            Ray {
-                i,
-                ang: scene.ang(d),
-                ball,
+                whom.push((h.who, at, now));
             }
+        }
+        let strikes = whom.len();
+        // (and whom it helps, for one that has something for those too)
+        if spread == Spread::Shared {
+            for &f in s.guarded.iter().filter(|f| **f != p.who) {
+                let at = scene.ball(f, s.t, me);
+                whom.push((f, at, at));
+            }
+        }
+        let ray = |i: usize, ang: f64| Ray {
+            i,
+            ang,
+            foot: me,
+            ball: None,
+            struck: 0.0,
+        };
+        let at = |mut r: Ray, (_, at, now): (usize, (f64, f64), (f64, f64))| {
+            (r.ball, r.struck) = (Some(dist(r.foot, now) - 46.0), dist(r.foot, at) - 46.0);
+            r
+        };
+        let half = fan_main(p, s, 2);
+        let on_every_side = s.hits.iter().any(|h| way_to(s, h).is_some_and(|w| w.apart(half) > 2));
+        let main = scene.ang(match spread {
+            Spread::Toward | Spread::Half => half,
+            _ => p.facing,
         });
+        const EIGHTH: f64 = QUARTER / 2.0;
+        let mut rays: Vec<Ray> = match spread {
+            Spread::Toward if on_every_side => (0..8).map(|i| ray(i, main + EIGHTH * (i as f64 - 4.0))).collect(),
+            Spread::Round => (0..8).map(|i| ray(i, main + EIGHTH * (i as f64 - 4.0))).collect(),
+            Spread::Toward | Spread::Half => (0..5).map(|i| ray(i, main + EIGHTH * (i as f64 - 2.0))).collect(),
+            Spread::Shared if !whom.is_empty() => {
+                let five = (0..5).map(|i| {
+                    // (side by side when several go at the same one)
+                    let (to, k, all) = (i % whom.len(), i / whom.len(), (4 - i % whom.len()) / whom.len() + 1);
+                    let aside = 0.17 * (k as f64 - (all as f64 - 1.0) / 2.0);
+                    at(ray(i, angle(me, whom[to].1) + aside), whom[to])
+                });
+                five.collect()
+            }
+            Spread::Shared => (0..5).map(|i| ray(i, main + 0.3 * (i as f64 - 2.0))).collect(),
+            Spread::One => {
+                let to = whom.first().copied();
+                let ang = to.map_or(main, |w| angle(me, w.1)) + [0.0, 0.15, -0.15, 0.27, -0.27, 0.08, -0.08][n % 7];
+                let r = ray(n, ang);
+                vec![to.map_or(r, |w| at(r, w))]
+            }
+            Spread::Rows => {
+                let apart = if p.facing.slant() {
+                    Geo::SQ / std::f64::consts::SQRT_2
+                } else {
+                    Geo::SQ
+                };
+                let row = |i: usize| Ray {
+                    foot: polar(me, main + QUARTER, apart * (i as f64 - 1.0)),
+                    ..ray(i, main)
+                };
+                (0..3).map(row).collect()
+            }
+        };
+        if matches!(spread, Spread::Round | Spread::Toward | Spread::Half) {
+            // each one it strikes gets the way that goes nearest by it, bent onto it
+            for w in whom.iter().take(strikes) {
+                let to = angle(me, w.1);
+                let free = rays.iter_mut().filter(|r| r.ball.is_none());
+                let nearest = free.min_by(|a, b| {
+                    (near(to, a.ang) - a.ang)
+                        .abs()
+                        .total_cmp(&(near(to, b.ang) - b.ang).abs())
+                });
+                if let Some(r) = nearest.filter(|r| (near(to, r.ang) - r.ang).abs() < 0.42) {
+                    r.ang = near(to, r.ang);
+                    *r = at(*r, *w);
+                }
+            }
+        }
         Fan {
             me,
             rays,
+            main,
+            first: n == 0,
             col: own(scene, p.who),
             ring: scene.ring(p.who),
         }
@@ -95,52 +211,60 @@ impl Fan {
 
     /// The point `d` out along `ray` at height `h`.
     fn on(&self, ray: &Ray, d: f64, h: f64) -> P3 {
-        up(polar(self.me, ray.ang, d), h)
+        up(polar(ray.foot, ray.ang, d), h)
     }
 
-    /// The light down the five ways on the boards, `far` out, and the shock and flash of the strike.
+    /// The light down its ways on the boards, `far` out, and the shock and flash of the strike.
     fn light(&self, fx: &mut Fx, far: f64, wide: f64, col: V3, age: f64) {
         let left = 1.0 - ei(seg(age, 0.1, 0.55));
         let grow = eo(seg(age, -0.12, 0.08));
         for r in &self.rays {
             fx.lane(
-                polar(self.me, r.ang, 40.0),
-                polar(self.me, r.ang, 50.0 + (far - 50.0) * grow),
+                polar(r.foot, r.ang, 40.0),
+                polar(r.foot, r.ang, 50.0 + (r.reach(far) - 50.0) * grow),
                 wide,
                 col,
                 0.8 * left * grow,
             );
         }
-        fx.shock(self.me, 120.0, seg(age, 0.0, 0.4), self.ring);
-        fx.flash(up(self.me, 90.0), col, 1.1, 170.0, age);
+        if self.first {
+            fx.shock(self.me, 120.0, seg(age, 0.0, 0.4), self.ring);
+            fx.flash(up(self.me, 90.0), col, 1.1, 170.0, age);
+        }
     }
 }
 
-/// How early a big fan's drawing may start, seconds.
-const LEAD: f64 = 0.4;
-
-/// The big fan `name`.
-pub(super) fn big_fan(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, name: &str, t: f64) {
-    let age = s.age(t, LEAD);
-    if !(-LEAD..1.0).contains(&age) {
-        return;
+/// The big fan `name` of the play `p`.
+pub(super) fn big_fan(fx: &mut Fx, scene: &Scene, p: &Play, name: &str, t: f64) {
+    if name == "88 KEYS" {
+        return keyboard(fx, scene, p, t);
     }
-    let f = Fan::new(scene, p, s, t);
-    match name {
-        "PIZZICATO" => pizzicato(fx, &f, age),
-        "SEVEN LEVERS" => levers(fx, &f, age),
-        "PLUCK" => pluck(fx, &f, age),
-        "HORN FLASH" => horn_flash(fx, &f, age),
-        "WATER KEY" => water_key(fx, &f, age),
-        "GLASS SHATTER" => glass(fx, &f, age),
-        "FEATHER SHOWER" => feather_shower(fx, &f, age),
-        "SAWTOOTH" => sawtooth(fx, &f, age),
-        "GLISSANDO" => glissando(fx, &f, age),
-        "FIVE OCTAVES" => octaves(fx, &f, age),
-        "FINGERPICK" => fingerpick(fx, &f, age),
-        "HEADSTOCK SWING" => headstock(fx, &f, age),
-        "PRESS BOX" => press_box(fx, &f, age),
-        _ => bells(fx, &f, age),
+    let (spread, lead) = how(name);
+    let ready = p.strikes.first().map_or(0.0, |s| s.ready);
+    // (all at once, or one after the other: those wind up together)
+    let n = if spread == Spread::One { p.strikes.len() } else { 1 };
+    for (i, s) in p.strikes.iter().enumerate().take(n) {
+        let age = s.age_from(t, lead, ready);
+        if !(-lead..1.0).contains(&age) {
+            continue;
+        }
+        let f = Fan::new(scene, p, (i, s), spread, t);
+        match name {
+            "PIZZICATO" => pizzicato(fx, &f, age),
+            "SEVEN LEVERS" => levers(fx, &f, age),
+            "PLUCK" => pluck(fx, scene, p, &f, age),
+            "HORN FLASH" => horn_flash(fx, &f, age),
+            "WATER KEY" => water_key(fx, &f, age),
+            "GLASS SHATTER" => glass(fx, &f, age),
+            "FEATHER SHOWER" => feather_shower(fx, &f, age),
+            "SAWTOOTH" => sawtooth(fx, &f, age),
+            "GLISSANDO" => glissando(fx, &f, age),
+            "FIVE OCTAVES" => octaves(fx, &f, age),
+            "FINGERPICK" => fingerpick(fx, &f, age),
+            "HEADSTOCK SWING" => headstock(fx, &f, age),
+            "PRESS BOX" => press_box(fx, &f, age),
+            _ => bells(fx, scene, p, &f, age),
+        }
     }
 }
 
@@ -239,86 +363,86 @@ fn bell(fx: &mut Fx, mouth: P3, dir: P3, r: f64, tail: f64, brass: V3, inside: V
     });
 }
 
-/// A fat ring of sound standing across the way `ang`, its middle at `at`, `r` in radius and `w` thick.
-fn smoke_ring(fx: &mut Fx, at: P3, ang: f64, r: f64, w: f64, col: V3, a: f64) {
-    const N: usize = 24;
-    if a <= 0.0 || r < 2.0 {
-        return;
+/// NOT A TUBA: five of the euphonium's own bells burst out, their mouths up, and cough fourteen shells high over the stage:
+/// they rain down on the other side, more of them on whoever stands farther off.
+fn bells(fx: &mut Fx, scene: &Scene, p: &Play, f: &Fan, age: f64) {
+    const SHELLS: usize = 14;
+    let s = &p.strikes[0];
+    // where they come down: on whom it strikes, the rest round about
+    let mut lands: Vec<((f64, f64), bool)> = Vec::new();
+    let round = |foot: (f64, f64), i: usize, r: f64| polar(foot, 2.4 * i as f64 + 0.4, r);
+    for i in 0..6 {
+        for h in s.hits.iter().filter(|h| i < off(s, h).clamp(1, 6)) {
+            let foot = scene.at(h.at);
+            lands.push((
+                if i == 0 {
+                    foot
+                } else {
+                    round(foot, i as usize, 24.0 + 6.0 * f64::from(i))
+                },
+                true,
+            ));
+        }
     }
-    let pts: Arc<[(P3, f64)]> = (0..=N)
-        .map(|i| {
-            let b = (i % N) as f64 * dmath::TAU / N as f64;
-            let q = polar((at.0, at.1), ang + QUARTER, r * dmath::cos(b));
-            (up(q, (at.2 + r * dmath::sin(b)).max(3.0)), w / 2.0)
-        })
-        .collect();
-    fx.band(
-        Band {
-            pts,
-            col,
-            core: 0.36,
-            ink: true,
-            a,
-        },
-        3,
-    );
-}
-
-/// NOT A TUBA: five of the euphonium's own bells burst out, each with fat rings of sound.
-fn bells(fx: &mut Fx, f: &Fan, age: f64) {
-    if age > 0.8 {
-        return;
+    lands.truncate(SHELLS);
+    for i in 0..40 {
+        let q = match s.hits.get(i % s.hits.len().max(1)) {
+            Some(h) => round(scene.at(h.at), i, 110.0 + 9.0 * i as f64),
+            None => polar(f.me, f.main + 0.5 * dmath::sin(1.9 * i as f64), 190.0 + 14.0 * i as f64),
+        };
+        if lands.len() < SHELLS && fx.over_boards(q) && dist(q, f.me) > 90.0 {
+            lands.push((q, false));
+        }
     }
-    let (out, back) = (eo(seg(age, -0.22, 0.0)), ei(seg(age, 0.42, 0.72)));
-    f.light(fx, 270.0, 120.0, BRASS, age);
+    // the bells: out, up, and one cough for each shell
+    let (out, back) = (eo(seg(age, -0.85, -0.62)), ei(seg(age, 0.05, 0.35)));
+    if age < 0.35 {
+        f.light(fx, 230.0, 120.0, BRASS, age.min(0.0));
+    }
     for r in &f.rays {
-        // it kicks back as it blares
-        let kick = 16.0 * bump(seg(age, 0.02, 0.26));
-        let far = lerp(40.0, r.reach(150.0), out * (1.0 - back)) - kick;
-        let size = if r.reach(150.0) < 90.0 { 30.0 } else { 40.0 }
-            * (0.35 + 0.65 * out)
-            * (1.0 - 0.75 * back)
-            * (1.0 + 0.16 * bump(seg(age, -0.06, 0.16)));
+        let coughs = (0..SHELLS)
+            .filter(|i| i % f.rays.len() == r.i)
+            .map(|i| age - fall(i) + FLIES);
+        let kick = coughs.map(|a| bump(seg(a, 0.0, 0.16))).fold(0.0, f64::max);
+        let far = lerp(36.0, 108.0, out * (1.0 - back)) - 14.0 * kick;
+        let size = 38.0 * (0.35 + 0.65 * out) * (1.0 - 0.75 * back) * (1.0 + 0.16 * kick);
         if out > 0.02 && back < 0.98 {
             let c = polar((0.0, 0.0), r.ang, 1.0);
-            bell(
-                fx,
-                f.on(r, far, MID + 10.0),
-                (c.0, c.1, 0.16),
-                size,
-                far - 40.0,
-                BRASS,
-                [255.0, 214.0, 96.0],
-            );
+            let mouth = f.on(r, far, MID + 34.0);
+            bell(fx, mouth, (c.0, c.1, 1.1), size, 60.0, BRASS, [255.0, 214.0, 96.0]);
+            fx.glow(mouth, 60.0, BRASS, 0.7 * kick);
         }
-        for k in 0..2 {
-            let q = seg(age, 0.09 * f64::from(k) - 0.03, 0.46 + 0.09 * f64::from(k));
-            if q > 0.0 && q < 1.0 {
-                let d = far + 12.0 + 190.0 * eo(q);
-                if r.ball.is_none_or(|b| d < b + 10.0) {
-                    let c = if k == 0 { mix(BRASS, WHITE, 0.35) } else { f.col };
-                    smoke_ring(
-                        fx,
-                        f.on(r, d, MID + 12.0),
-                        r.ang,
-                        22.0 + 34.0 * eo(q),
-                        21.0 * (1.0 - 0.6 * q),
-                        c,
-                        ((1.0 - q) * 2.4).min(1.0),
-                    );
-                }
-            }
-        }
-        fx.glow(
-            f.on(r, far + 20.0, MID),
-            60.0,
+    }
+    for (i, &(land, struck)) in lands.iter().enumerate() {
+        let r = &f.rays[i % f.rays.len()];
+        let from = f.on(r, 112.0, MID + 60.0);
+        let size = if struck { 0.72 } else { 0.55 };
+        shell_down(
+            fx,
+            from,
+            (land, struck),
             BRASS,
-            0.45 * (1.0 - seg(age, 0.0, 0.3)) * out,
+            size,
+            FLIES,
+            age - fall(i),
+            11 * i as u64,
         );
     }
 }
 
-/// HORN FLASH: five silver sousaphone bells swing out round the mover like a hand of cards and blare gold light.
+/// How long one of the euphonium's shells flies, seconds.
+const FLIES: f64 = 0.46;
+
+/// How long after the strike the `i`-th of them lands: the first ones on whom it strikes with it, the rest about it.
+fn fall(i: usize) -> f64 {
+    if i == 0 {
+        0.0
+    } else {
+        -0.18 + 0.36 * (i as f64 * 0.618).fract()
+    }
+}
+
+/// HORN FLASH: silver sousaphone bells swing out all round the mover like a hand of cards and blare gold light.
 fn horn_flash(fx: &mut Fx, f: &Fan, age: f64) {
     if age > 0.85 {
         return;
@@ -327,9 +451,8 @@ fn horn_flash(fx: &mut Fx, f: &Fan, age: f64) {
     let gold = [255.0, 206.0, 70.0];
     f.light(fx, 300.0, 190.0, gold, age);
     for r in &f.rays {
-        let from = f.rays[0].ang - 0.7;
-        let turn = dmath::TAU / 8.0 * r.i as f64 + 0.7;
-        let ang = from + turn * open + 0.10 * bump(seg(age, 0.0, 0.2));
+        let from = f.main - dmath::PI - 0.7;
+        let ang = from + (r.ang - from) * open + 0.10 * bump(seg(age, 0.0, 0.2));
         let blare = bump(seg(age, -0.03, 0.22));
         let far = r.reach(150.0) * (0.55 + 0.45 * open) * (1.0 - 0.6 * shut);
         let size = if r.reach(150.0) < 90.0 { 36.0 } else { 47.0 }
@@ -345,7 +468,7 @@ fn horn_flash(fx: &mut Fx, f: &Fan, age: f64) {
         if q > 0.0 && q < 1.0 {
             for k in 0..2 {
                 let d = far + 20.0 + (150.0 - 60.0 * f64::from(k)) * eo(q);
-                if r.ball.is_none_or(|b| d < b + 10.0) {
+                if r.ball.is_none_or(|b| b > 230.0 || d < b + 10.0) {
                     fx.arc3(
                         up(f.me, MID),
                         d,
@@ -406,7 +529,8 @@ fn twang(fx: &mut Fx, (p, q): (P3, P3), aside: P3, (pull, age): (f64, f64), r: f
     fx.pipe(&pts, col, 0.45);
 }
 
-/// PIZZICATO: five strings pulled taut from the mover to their pegs, drawn aside, let go, a note snapping off each end.
+/// PIZZICATO: a string pulled taut from the mover to whom it plucks, drawn aside, let go, a note snapping off its end; five of
+/// them, one after the other.
 fn pizzicato(fx: &mut Fx, f: &Fan, age: f64) {
     if age > 0.85 {
         return;
@@ -458,11 +582,19 @@ fn pizzicato(fx: &mut Fx, f: &Fan, age: f64) {
     }
 }
 
-/// PLUCK: a golden harp stands up behind the mover, its five longest strings run out to the boards all round it, and all
-/// are plucked at once: light runs down each.
-fn pluck(fx: &mut Fx, f: &Fan, age: f64) {
+/// PLUCK: a golden harp stands up behind the mover, its five longest strings run out to the boards before it, and all are
+/// plucked at once: light runs down each, and every string that stands on the stage shoots an arrow at whoever is nearest to
+/// it.
+fn pluck(fx: &mut Fx, scene: &Scene, p: &Play, f: &Fan, age: f64) {
     if age > 0.95 {
         return;
+    }
+    let whom: Vec<(f64, f64)> = p.strikes[0].hits.iter().map(|h| scene.at(h.at)).collect();
+    for (i, &q) in p.row.iter().enumerate() {
+        let from = scene.at(q);
+        let to = whom.iter().min_by(|a, b| dist(from, **a).total_cmp(&dist(from, **b)));
+        let to = to.copied().unwrap_or_else(|| polar(from, f.main, 300.0));
+        light_arrow(fx, from, to, age, i as u64);
     }
     let up_ = eo(seg(age, -0.4, -0.2)) * (1.0 - ei(seg(age, 0.66, 0.92)));
     let pull = eo(seg(age, -0.2, -0.02));
@@ -513,10 +645,10 @@ fn pluck(fx: &mut Fx, f: &Fan, age: f64) {
     // (from the left of the neck to the left of the stage, so none crosses another)
     let mut order: Vec<&Ray> = f.rays.iter().collect();
     order.sort_by(|a, b| dmath::cos(a.ang).total_cmp(&dmath::cos(b.ang)));
-    for (n, r) in order.into_iter().enumerate() {
+    for (n, r) in order.into_iter().take(neck.len()).enumerate() {
         let from = place.point(q(neck[n].0, neck[n].1 - 2.0));
         // (over a ball it strikes, on to the boards behind it)
-        let far = r.reach(236.0).max(150.0);
+        let far = r.reach(236.0).clamp(150.0, 236.0);
         let foot = match r.ball {
             Some(b) if b < 170.0 => f.on(r, b - 2.0, MID + 34.0),
             _ => f.on(r, far, 6.0),
@@ -558,9 +690,58 @@ fn pluck(fx: &mut Fx, f: &Fan, age: f64) {
     }
 }
 
+/// An arrow of golden light off the string that stands at `from`: drawn back as the harp is plucked, it hits the one at `to` as
+/// the special strikes.
+fn light_arrow(fx: &mut Fx, from: (f64, f64), to: (f64, f64), age: f64, i: u64) {
+    const LONG: f64 = 74.0;
+    const LEFT: f64 = -0.17;
+    let (gold, hot) = ([250.0, 190.0, 62.0], [255.0, 240.0, 190.0]);
+    let (way, far) = (angle(from, to), dist(from, to));
+    let grown = eo(seg(age, -0.4, -0.24));
+    if grown <= 0.0 {
+        return;
+    }
+    let fly = seg(age, LEFT, 0.0);
+    // (its head: held before the string, then off)
+    let drawn = lerp(26.0, 4.0, eo(seg(age, -0.3, LEFT)));
+    let head = |fly: f64| {
+        let d = lerp(drawn, (far - 34.0).max(40.0), fly);
+        up(polar(from, way, d), MID + 6.0 + 0.10 * far * bump(fly))
+    };
+    let left = 1.0 - seg(age, 0.16, 0.42);
+    if left > 0.0 {
+        let c = polar((0.0, 0.0), way, 1.0);
+        let place = Place::axis(head(fly), (c.0, c.1, 0.0));
+        let k = grown * (0.4 + 0.6 * left);
+        let q = |x: f64, y: f64| (x * k, y * k);
+        let mut a = Tool::new(place);
+        a.rod(q(-LONG, 0.0), q(-8.0, 0.0), 4.4 * k, gold)
+            .hot()
+            .slab(&[q(8.0, 0.0), q(-20.0, 13.0), q(-13.0, 0.0), q(-20.0, -13.0)], hot)
+            .hot();
+        for x in [-LONG, -LONG + 11.0] {
+            a.slab(
+                &[q(x, 0.0), q(x - 12.0, 11.0), q(x + 2.0, 0.0), q(x - 12.0, -11.0)],
+                hot,
+            )
+            .hot();
+        }
+        fx.tool(a);
+        fx.glow(head(fly), 44.0, gold, 0.6 * left * grown);
+    }
+    if fly > 0.0 && age < 0.2 {
+        let trail: Vec<P3> = (0..8).map(|j| head(fly * f64::from(j) / 7.0)).collect();
+        fx.trail(&trail, 20.0 * (1.0 - seg(age, 0.0, 0.2)), gold, 0.7);
+    }
+    // the string it leaves shivers
+    fx.shock(from, 62.0, seg(age, LEFT, LEFT + 0.35), gold);
+    fx.star(up(to, MID + 20.0), 40.0, gold, age, 90 + i);
+}
+
 // ---- wood and iron
 
-/// SEVEN LEVERS: the octobass's long levers stand up round the mover and swing down on the boards like oars.
+/// SEVEN LEVERS: the octobass's long levers stand up round the mover and swing down like oars, one after the other, each on
+/// the head of whom it strikes.
 fn levers(fx: &mut Fx, f: &Fan, age: f64) {
     if age > 0.9 {
         return;
@@ -572,22 +753,8 @@ fn levers(fx: &mut Fx, f: &Fan, age: f64) {
     let (wood, pale) = ([176.0, 92.0, 44.0], [238.0, 190.0, 128.0]);
     let brass = [236.0, 180.0, 70.0];
     f.light(fx, 260.0, 90.0, [255.0, 170.0, 90.0], age);
-    let two = [-1.0, 1.0].map(|k| Ray {
-        i: if k < 0.0 { 5 } else { 6 },
-        ang: f.rays[2].ang + k * 3.0 * QUARTER / 2.0,
-        ball: None,
-    });
-    for r in f.rays.iter().chain(&two) {
-        // (the two behind strike no one: they do not come down where someone stands)
+    for r in &f.rays {
         let tip = polar(f.me, r.ang, LONG);
-        if r.i > 4
-            && fx
-                .clear
-                .iter()
-                .any(|b| dist(b.0, polar(f.me, r.ang, 0.7 * LONG)) < 110.0)
-        {
-            continue;
-        }
         // it comes down on the boards, or on the head of the one it strikes, and after that one's gone on down
         let rest = match r.ball {
             Some(b) if b + 46.0 < LONG + 40.0 => dmath::atan2(60.0, b + 46.0 - 40.0).min(0.62),
@@ -657,8 +824,8 @@ fn headstock(fx: &mut Fx, f: &Fan, age: f64) {
     if age > 0.75 {
         return;
     }
-    let (first, last) = (f.rays[0].ang - 0.55, f.rays[0].ang + 2.0 * QUARTER + 0.45);
-    let turn = |r: &Ray| f.rays[0].ang + QUARTER / 2.0 * r.i as f64;
+    let (first, last) = (f.main - QUARTER - 0.55, f.main + QUARTER + 0.45);
+    let turn = |r: &Ray| r.ang;
     // as the strike lands it is at the side of the last one it strikes
     let hit = f
         .rays
@@ -758,7 +925,7 @@ fn headstock(fx: &mut Fx, f: &Fan, age: f64) {
 
 // ---- what is thrown
 
-/// WATER KEY: five jets of water arch out of the horn and burst on the boards.
+/// WATER KEY: jets of water arch out of the horn all round and burst on the boards.
 fn water_key(fx: &mut Fx, f: &Fan, age: f64) {
     if age > 0.98 {
         return;
@@ -883,21 +1050,21 @@ fn spear(place: Place, x0: f64, x1: f64, w: f64) -> Tool {
     s
 }
 
-/// GLASS SHATTER: five spears of glass, a shorter one either side of each, burst out and fly to splinters.
+/// GLASS SHATTER: spears of glass, a shorter one either side of each, burst out all round and fly to splinters.
 fn glass(fx: &mut Fx, f: &Fan, age: f64) {
     if age > 0.9 {
         return;
     }
     let ice = [120.0, 214.0, 255.0];
     let out = ei(seg(age, -0.18, 0.0) * 1.0).max(0.12 * eo(seg(age, -0.36, -0.2)));
-    f.light(fx, 250.0, 90.0, ice, age);
+    f.light(fx, 310.0, 90.0, ice, age);
     for r in &f.rays {
-        for (j, (turn, full, w)) in [(-0.27, 128.0, 22.0), (0.27, 128.0, 22.0), (0.0, 238.0, 40.0)]
+        for (j, (turn, full, w)) in [(-0.27, 128.0, 22.0), (0.27, 128.0, 22.0), (0.0, 300.0, 40.0)]
             .into_iter()
             .enumerate()
         {
             let mid = j == 2;
-            if !mid && (age < -0.12 || r.i == 0 && turn < 0.0 || r.i == 4 && turn > 0.0) {
+            if !mid && age < -0.12 {
                 continue;
             }
             let ang = r.ang + turn;
@@ -975,7 +1142,7 @@ fn sparkle(fx: &mut Fx, at: P3, r: f64, roll: f64, col: V3) {
     fx.glow(at, 1.6 * r, col, 0.5);
 }
 
-/// FEATHER SHOWER: five long feathers whip open like a fan, and down drifts after them.
+/// FEATHER SHOWER: long feathers whip open all round it like a peacock's fan, and down drifts after them.
 fn feather_shower(fx: &mut Fx, f: &Fan, age: f64) {
     let open = eo(seg(age, -0.3, 0.0));
     let shut = ei(seg(age, 0.42, 0.75));
@@ -983,8 +1150,7 @@ fn feather_shower(fx: &mut Fx, f: &Fan, age: f64) {
     f.light(fx, 250.0, 90.0, f.col, age);
     for r in &f.rays {
         // from folded together behind it to its own way, and a little past
-        let part = r.i as f64 - 2.0;
-        let ang = f.rays[2].ang + QUARTER / 2.0 * part * (open + 0.10 * bump(seg(age, 0.0, 0.28)));
+        let ang = f.main + (r.ang - f.main) * (open + 0.05 * bump(seg(age, 0.0, 0.28)));
         let long = (r.reach(236.0) - 34.0) * (0.35 + 0.65 * open) * (1.0 - shut);
         if age > -0.3 && long > 14.0 {
             let c = polar((0.0, 0.0), ang, 1.0);
@@ -1072,7 +1238,7 @@ fn plume(place: Place, long: f64, col: V3, deep: V3) -> Tool {
     p
 }
 
-/// SAWTOOTH: five beams of light with a saw's teeth, running outward.
+/// SAWTOOTH: cables of light with a saw's teeth whip out all round, catch hold and snap back with whom they caught.
 fn sawtooth(fx: &mut Fx, f: &Fan, age: f64) {
     if age > 0.75 {
         return;
@@ -1085,7 +1251,13 @@ fn sawtooth(fx: &mut Fx, f: &Fan, age: f64) {
         return;
     }
     for r in &f.rays {
-        let far = lerp(48.0, r.reach(250.0), out);
+        // (the ones that catch nobody snap back by themselves)
+        let back = if r.ball.is_some() {
+            0.0
+        } else {
+            0.72 * eo(seg(age, 0.06, 0.36))
+        };
+        let far = lerp(48.0, r.reach(250.0) * (1.0 - back), out);
         let long = far - 40.0;
         if long < 8.0 {
             continue;
@@ -1095,7 +1267,7 @@ fn sawtooth(fx: &mut Fx, f: &Fan, age: f64) {
         let x = |d: f64| d - long / 2.0;
         // teeth 36 long: up in a slope, down at once
         const TOOTH: f64 = 36.0;
-        let run = (age + 0.4) * 260.0 % TOOTH;
+        let run = ((age + 0.4) * if age < 0.04 { 260.0 } else { -260.0 }).rem_euclid(TOOTH);
         let teeth = |high: f64, foot: f64| -> Vec<(f64, f64)> {
             let mut pts = vec![(x(0.0), foot)];
             let rise = |d: f64| ((d - run) / TOOTH).rem_euclid(1.0);
@@ -1147,7 +1319,7 @@ fn sawtooth(fx: &mut Fx, f: &Fan, age: f64) {
     }
 }
 
-/// FINGERPICK: five plectrums, one off each finger, spin out down their strings.
+/// FINGERPICK: five plectrums, one off each finger, spin out down their strings at whoever is nearest, friend or foe.
 fn fingerpick(fx: &mut Fx, f: &Fan, age: f64) {
     if age > 0.8 {
         return;
@@ -1251,23 +1423,29 @@ fn taken(fx: &Fx, f: &Fan, at: (f64, f64), room: f64) -> bool {
     fx.clear.iter().any(|b| dist(b.0, f.me) > 20.0 && dist(b.0, at) < room)
 }
 
-/// GLISSANDO: five runs of piano keys roll out over the boards, a ripple running down them.
+/// GLISSANDO: three rows of piano keys side by side shoot up out of the boards, 4 squares far, a ripple running down them.
 fn glissando(fx: &mut Fx, f: &Fan, age: f64) {
-    const KEY: f64 = 25.0;
+    const KEY: f64 = 34.0;
+    const KEYS: usize = 11;
+    let wide = 0.36
+        * f.rays
+            .windows(2)
+            .map(|r| dist(r[0].foot, r[1].foot))
+            .fold(Geo::SQ, f64::min);
     if age > 0.98 {
         return;
     }
     let out = 1.15 * seg(age, -0.3, 0.0);
     let gone = 1.1 * seg(age, 0.6, 0.95);
     let (ivory, front) = ([250.0, 247.0, 240.0], [150.0, 142.0, 170.0]);
-    f.light(fx, 290.0, 110.0, f.col, age);
+    f.light(fx, 440.0, 110.0, f.col, age);
     for r in &f.rays {
-        for j in 0..8usize {
-            let d = 64.0 + KEY * j as f64;
-            let v = j as f64 / 8.0;
-            let at = polar(f.me, r.ang, d);
+        for j in 0..KEYS {
+            let d = 70.0 + KEY * j as f64;
+            let v = j as f64 / KEYS as f64;
+            let at = polar(r.foot, r.ang, d);
             let come = seg(out - v, 0.0, 0.18);
-            if come <= 0.0 || gone > v + 0.1 || taken(fx, f, at, 62.0) {
+            if come <= 0.0 || gone > v + 0.1 || taken(fx, f, at, 62.0) || !fx.over_boards(at) {
                 continue;
             }
             // it drops into its place, and the ripple lifts it once more after the strike
@@ -1276,7 +1454,7 @@ fn glissando(fx: &mut Fx, f: &Fan, age: f64) {
             // (the keys on the camera's side of a sideways run show their fronts)
             let lit = if ripple > 0.45 { mix(ivory, f.col, 0.5) } else { ivory };
             let mut parts = slab_box(
-                piece(f.me, r.ang, d, KEY - 2.0, (-32.0, 32.0)),
+                piece(r.foot, r.ang, d, KEY - 2.0, (-wide, wide)),
                 (h - 13.0, h),
                 lit,
                 front,
@@ -1284,14 +1462,14 @@ fn glissando(fx: &mut Fx, f: &Fan, age: f64) {
             if ![2, 6].contains(&(j % 7)) {
                 // the black one between it and the next, at the far side
                 let far = if dmath::cos(r.ang) >= -0.1 {
-                    (-32.0, 6.0)
+                    (-wide, 0.2 * wide)
                 } else {
-                    (-6.0, 32.0)
+                    (-0.2 * wide, wide)
                 };
                 let next = d + KEY / 2.0;
-                if j < 7 {
+                if j + 1 < KEYS {
                     let black = slab_box(
-                        piece(f.me, r.ang, next, 13.0, far),
+                        piece(r.foot, r.ang, next, 17.0, far),
                         (h, h + 10.0),
                         [44.0, 40.0, 58.0],
                         [20.0, 16.0, 28.0],
@@ -1305,7 +1483,7 @@ fn glissando(fx: &mut Fx, f: &Fan, age: f64) {
         let q = seg(age, 0.0, 0.7);
         if age >= 0.0 && r.i % 2 == 0 {
             let size = 46.0 * eo(seg(age, 0.0, 0.08)) * (1.0 - ei(q));
-            let far = r.reach(232.0);
+            let far = 330.0;
             if size > 5.0 {
                 fx.note(
                     f.on(r, far + 70.0 * eo(q), 70.0 + 60.0 * q),
@@ -1316,9 +1494,109 @@ fn glissando(fx: &mut Fx, f: &Fan, age: f64) {
             }
         }
         if age < 0.1 && r.ball.is_none() {
-            let end = f.on(r, 64.0 + 200.0 * out.min(1.0), 20.0);
+            let end = f.on(r, 70.0 + 340.0 * out.min(1.0), 20.0);
             fx.glow(end, 50.0, f.col, 0.6 * out.min(1.0));
         }
+    }
+}
+
+/// 88 KEYS: every square of the stage is a key. The white ones jump up at the big beat and the black ones half a beat later,
+/// under whoever stands on them.
+fn keyboard(fx: &mut Fx, scene: &Scene, p: &Play, t: f64) {
+    /// How thick a key lies on the boards.
+    const LIES: f64 = 9.0;
+    let (first, last) = (p.t_one, p.t_one + 0.5 * p.beat);
+    if !(first - 0.55..last + 0.75).contains(&t) {
+        return;
+    }
+    let me = p.strikes.first().map_or((0.0, 0.0), |s| scene.at(s.from));
+    let col = own(scene, p.who);
+    let far = scene.geo.side().max(scene.geo.depth());
+    let (ivory, front) = ([250.0, 247.0, 240.0], [150.0, 142.0, 170.0]);
+    let (ebony, side) = ([44.0, 40.0, 58.0], [20.0, 16.0, 28.0]);
+    // everyone's place, and how high over the boards the lowest of the ball is: no key comes up into it
+    let under: Vec<((f64, f64), f64)> = (0..scene.colors.len())
+        .filter_map(|f| scene.fighters.ball3(f, t))
+        .map(|(q, r)| ((q.0, q.1), (q.2 - r - 2.0).max(0.0)))
+        .collect();
+    for (i, (c, r)) in (0u64..).zip(scene.geo.squares()) {
+        let white = (c + r) % 2 == 0;
+        let (x, y, w, d) = scene.geo.sq_rect(f64::from(c), f64::from(r), 2.0);
+        let at = (x + w / 2.0, y + d / 2.0);
+        // the keyboard spreads out from the mover, and sinks back as it came
+        let way = 0.2 * (dist(me, at) / far).min(1.0);
+        let lies = eo(seg(t, first - 0.52 + way, first - 0.3 + way))
+            * (1.0 - ei(seg(t, last + 0.36 + way, last + 0.54 + way)));
+        if lies <= 0.02 {
+            continue;
+        }
+        let age = t - if white { first } else { last };
+        let leap = dmath::pow(seg(age, -0.11, 0.0), 1.6) * (1.0 - bump(0.5 * seg(age, 0.05, 0.27)));
+        let edge = |x: f64, y: f64, w: f64, d: f64| [(x, y), (x + w, y), (x + w, y + d), (x, y + d)];
+        fx.floor().poly(
+            &edge(x, y, w, d),
+            if white { mix(ivory, front, 0.35) } else { side },
+            0.8 * lies,
+        );
+        if age > -0.1 {
+            // its light comes out from under it
+            fx.light().poly(&edge(x, y, w, d), col, 0.45 * leap);
+        }
+        let free = (under.iter())
+            .filter(|u| (u.0.0 - at.0).abs() < 0.5 * w + 24.0 && (u.0.1 - at.1).abs() < 0.5 * d + 16.0)
+            .fold(f64::MAX, |h, u| h.min(u.1));
+        // (nor so high before a ball that it hides it)
+        let most = room(fx, (at.0, y + 26.0), f64::MAX).min(free);
+        if white {
+            // two keys side by side, one a hair after the other
+            let half = w / 2.0 - 1.0;
+            for (k, x) in [x, x + half + 2.0].into_iter().enumerate() {
+                let tall = if (i as usize + k) % 2 == 0 { 68.0 } else { 58.0 };
+                let h = (LIES * lies + tall * leap).min(most);
+                if h > 1.0 {
+                    fx.air(
+                        (x + half / 2.0, at.1, h),
+                        What::Body(slab_box(edge(x, y, half, d), (0.0, h), mix(ivory, WHITE, leap), front)),
+                    );
+                }
+            }
+        } else {
+            // (narrower than its square, a gleam along its top)
+            let h = ((LIES + 5.0) * lies + 84.0 * leap).min(most);
+            if h > 1.0 {
+                let mut parts = slab_box(edge(x + 13.0, y, w - 26.0, d - 6.0), (0.0, h), ebony, side);
+                parts.extend(slab_box(
+                    edge(x + 21.0, y + 7.0, 7.0, d - 24.0),
+                    (h, h),
+                    mix([118.0, 112.0, 150.0], WHITE, 0.5 * leap),
+                    side,
+                ));
+                fx.air((at.0, at.1, h), What::Body(parts));
+            }
+        }
+        // dust from under some of them, and notes off others
+        if age >= 0.0 && rnd(91, i) < 0.3 {
+            fx.puff(
+                up((at.0, y + d), 10.0),
+                26.0,
+                [214.0, 206.0, 226.0],
+                seg(age, 0.0, 0.5),
+                700 + i,
+            );
+        }
+        if (0.0..0.62).contains(&age) && rnd(92, i) < 0.26 && free > 1e3 {
+            let u = seg(age, 0.0, 0.62);
+            fx.note(
+                up(at, 84.0 + 110.0 * eo(u)),
+                34.0 * eo(seg(age, 0.0, 0.08)) * (1.0 - u * u),
+                if white { vivid(col) } else { WHITE },
+                0.3 * dmath::sin(9.0 * age + i as f64),
+            );
+        }
+    }
+    for at in [first, last] {
+        fx.shock(me, 190.0, seg(t, at, at + 0.4), scene.ring(p.who));
+        fx.flash(up(me, 90.0), mix(col, WHITE, 0.4), 1.3, 260.0, t - at);
     }
 }
 
@@ -1338,10 +1616,11 @@ fn octaves(fx: &mut Fx, f: &Fan, age: f64) {
     for r in &f.rays {
         for j in 0..N {
             let v = j as f64 / N as f64;
-            let d = 66.0 + 28.0 * j as f64;
+            // (closer together or farther apart, so the row ends at whom it strikes)
+            let d = 66.0 + ((r.reach(234.0) - 30.0) / (N as f64 - 1.0)).clamp(28.0, 60.0) * j as f64;
             let at = polar(f.me, r.ang, d);
             let come = seg(out - v, 0.0, 0.3);
-            if come <= 0.0 || gone > v + 0.1 || taken(fx, f, at, 64.0) {
+            if come <= 0.0 || gone > v + 0.1 || taken(fx, f, at, 64.0) || !fx.over_boards(at) {
                 continue;
             }
             let wide = lerp(46.0, 24.0, v);
@@ -1415,7 +1694,7 @@ fn octaves(fx: &mut Fx, f: &Fan, age: f64) {
 
 // ---- light
 
-/// PRESS BOX: five press cameras swing up round the mover, each toward its way, and their bulbs go off together.
+/// PRESS BOX: press cameras swing up all round the mover, each toward its way, and their bulbs go off together.
 fn press_box(fx: &mut Fx, f: &Fan, age: f64) {
     if age > 0.9 {
         return;
@@ -1424,7 +1703,7 @@ fn press_box(fx: &mut Fx, f: &Fan, age: f64) {
     let drop = ei(seg(age, 0.55, 0.85));
     let burst = if age < 0.0 { 0.0 } else { 1.0 - ei(seg(age, 0.06, 0.34)) };
     let warm = [255.0, 236.0, 190.0];
-    f.light(fx, 300.0, 210.0 * burst.max(0.2), warm, age);
+    f.light(fx, 340.0, 210.0 * burst.max(0.2), warm, age);
     let k = rise * (1.0 - drop);
     if k < 0.06 {
         return;
@@ -1439,7 +1718,7 @@ fn press_box(fx: &mut Fx, f: &Fan, age: f64) {
         let at = f.on(r, 104.0 * rise - kick, MID * rise);
         // the cone of its light: hard at the edge, white in the middle
         if burst > 0.0 {
-            let far = r.reach(262.0).max(90.0);
+            let far = r.reach(320.0).max(90.0);
             let bulb = (at.0 + 20.0, at.1 - 22.0, at.2 + 22.0);
             let end = |side: f64, h: f64| up(polar(polar(f.me, r.ang, far), r.ang + QUARTER, side), h);
             let w = 0.27 * far;
@@ -1520,8 +1799,9 @@ mod tests {
     use super::*;
     use bf_dive::kit::{Slot, kit};
 
-    /// Every big fan of the fixtures' plays drawn as `name`, `age` after its strike: its play and what it drew.
-    fn drawn(name: &str, age: f64) -> Vec<(Play, Vec<super::super::air::Air>)> {
+    /// Every big fan of the fixtures' plays drawn as `name`, `age` after its first strike, or after its last one: its play and
+    /// what it drew.
+    fn drawn(name: &str, age: f64, last: bool) -> Vec<(Play, Vec<super::super::air::Air>)> {
         let mut all = Vec::new();
         for st in few() {
             let (geo, fs) = (&st.geo, &st.fighters);
@@ -1537,10 +1817,14 @@ mod tests {
                 if p.special.is_none_or(|sp| sp.form != Special::BigFan) {
                     continue;
                 }
-                let (s, mut sheet) = (&p.strikes[0], Sheet::black(geo));
-                let clear = (0..st.m.fighters.len()).filter_map(|f| fs.ball(f, s.t + age)).collect();
+                let (s, mut sheet) = (
+                    if last { p.strikes.last() } else { p.strikes.first() },
+                    Sheet::black(geo),
+                );
+                let t = s.expect("a strike").t + age;
+                let clear = (0..st.m.fighters.len()).filter_map(|f| fs.ball(f, t)).collect();
                 let mut fx = Fx::new(&mut sheet, geo, clear);
-                big_fan(&mut fx, &scene, p, s, name, s.t + age);
+                big_fan(&mut fx, &scene, p, name, t);
                 all.push((p.clone(), fx.done().air));
             }
         }
@@ -1548,7 +1832,7 @@ mod tests {
         all
     }
 
-    /// Each of the fourteen has a drawing of its own, solid as it strikes, and gone a second later.
+    /// Each of the fifteen has a drawing of its own, solid as it strikes, and gone a second later.
     #[test]
     fn every_big_fan_is_a_thing_of_its_own() {
         let all = ARTS.iter().flat_map(|a| Slot::ALL.map(|slot| (a, slot)));
@@ -1556,10 +1840,10 @@ mod tests {
             .filter(|(a, slot)| a.form(*slot) == Some(Special::BigFan))
             .map(|(a, slot)| kit(a.key).expect("its kit").mv(slot).name)
             .collect();
-        assert_eq!(names.len(), 14);
+        assert_eq!(names.len(), 15);
         let mut seen: Vec<(&str, Vec<super::super::air::Air>)> = Vec::new();
         for name in names {
-            let shapes = drawn(name, 0.0).swap_remove(0).1;
+            let shapes = drawn(name, 0.0, false).swap_remove(0).1;
             let solid = |a: &&super::super::air::Air| matches!(a.what, What::Body(_) | What::Pipe(..) | What::Skin(..));
             assert!(
                 shapes.iter().any(|a| solid(&a)),
@@ -1568,14 +1852,61 @@ mod tests {
             let same = seen.iter().find(|s| s.1 == shapes).map(|s| s.0);
             assert!(same.is_none(), "{name} is drawn as {same:?}");
             seen.push((name, shapes));
-            assert!(drawn(name, 1.1).iter().all(|d| d.1.is_empty()), "{name} is gone");
+            assert!(drawn(name, 1.1, true).iter().all(|d| d.1.is_empty()), "{name} is gone");
         }
+    }
+
+    /// 88 KEYS: the white squares are up at the big beat and the black ones half a beat later, and no key comes up into a
+    /// ball.
+    #[test]
+    fn the_white_keys_jump_first() {
+        let mut seen = 0;
+        for st in few() {
+            let pw = Powers::new(&st.cues, &st.geo, &st.places);
+            let cols = vec![[200.0, 90.0, 40.0]; st.m.fighters.len()];
+            let scene = Scene {
+                geo: &st.geo,
+                fighters: &st.fighters,
+                colors: &cols,
+                rings: &cols,
+            };
+            for p in (pw.plays().iter()).filter(|p| p.special.is_some_and(|sp| sp.name == "88 KEYS")) {
+                for (off, white) in [(0.0, true), (0.5, false)] {
+                    let t = p.t_one + off * p.beat;
+                    let balls = (0..cols.len())
+                        .filter_map(|f| st.fighters.ball3(f, t))
+                        .collect::<Vec<_>>();
+                    let mut sheet = Sheet::black(&st.geo);
+                    let mut fx = Fx::new(
+                        &mut sheet,
+                        &st.geo,
+                        balls.iter().map(|b| ((b.0.0, b.0.1), b.1)).collect(),
+                    );
+                    big_fan(&mut fx, &scene, p, "88 KEYS", t);
+                    let keys = fx.done().air.into_iter().filter(|a| matches!(a.what, What::Body(_)));
+                    let mut most = [0.0f64; 2];
+                    for a in keys.filter(|a| st.geo.holds((a.at.0, a.at.1)) && a.at.2 < 100.0) {
+                        let (c, r) = ((a.at.0 - st.geo.x0) / Geo::SQ, (a.at.1 - st.geo.y0) / Geo::SQ);
+                        let i = usize::from((c as i32 + r as i32) % 2 != 0);
+                        most[i] = most[i].max(a.at.2);
+                        for &((x, y, z), r) in &balls {
+                            let on = (x - a.at.0).abs() < 24.0 && (y - a.at.1).abs() < 24.0;
+                            assert!(!on || a.at.2 <= z - r, "a key in a ball at {t:.2}");
+                        }
+                    }
+                    let (up, down) = if white { (most[0], most[1]) } else { (most[1], most[0]) };
+                    assert!(up > 50.0 && down < 30.0, "white {white}: up {up:.0}, down {down:.0}");
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen >= 4, "{seen}");
     }
 
     /// NOT A TUBA has five bells out as it strikes, each toward its own way.
     #[test]
     fn not_a_tuba_has_five_bells() {
-        for (p, shapes) in drawn("NOT A TUBA", 0.0) {
+        for (p, shapes) in drawn("NOT A TUBA", 0.0, false) {
             let bells = shapes.iter().filter(|a| matches!(a.what, What::Skin(..)));
             assert_eq!(bells.count(), 5, "{:?}", p.strikes[0]);
         }

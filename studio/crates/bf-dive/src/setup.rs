@@ -331,7 +331,7 @@ mod tests {
         ff.dive.home = vec![1.0, 1.5];
         let t = Setup::from_fight_file(&ff, 7).unwrap();
         assert_eq!((t.pace, t.home.clone()), (2.0, vec![1.0, 1.5]));
-        assert!((t.strengths()[1] - 1.5 * s.strengths()[1]).abs() < 1e-12);
+        assert!((t.strengths()[1] / 1.5 - s.strengths()[1] / s.home[1]).abs() < 1e-12);
         ff.game = fightfile::Game::Boxing;
         assert_eq!(Setup::from_fight_file(&ff, 7).unwrap_err().0, "not a Stage Dive file");
     }

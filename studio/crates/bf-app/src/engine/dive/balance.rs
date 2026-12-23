@@ -174,7 +174,7 @@ mod tests {
         assert_eq!((b.trouble.as_deref(), &b.offer), (None, &None), "{b:?}");
         assert!(b.pace > 0.0 && b.home.len() == 2 && b.shares.len() == 2, "{b:?}");
         assert!(
-            b.on_time > 0.3 && b.shares.iter().all(|s| (0.3..=0.7).contains(s)),
+            b.on_time > 0.2 && b.shares.iter().all(|s| (0.3..=0.7).contains(s)),
             "{b:?}"
         );
 

@@ -9,7 +9,7 @@ use super::feats::feather;
 use super::fx::{Fx, MID, Place, Tool, WHITE, along, angle, behind, bump, dist, ei, eo, lerp, polar, seg, up};
 use super::geo::Geo;
 use super::pen::{INK, mix};
-use super::powers::{Look, Motif, Play, Scene, Strike, centre_of};
+use super::powers::{Look, Motif, Play, Scene, Strike};
 use super::push::touch;
 use super::shapes::plunger;
 use crate::camera::V3;
@@ -266,12 +266,13 @@ fn swing(age: f64, lead: f64, rest: f64, back: f64) -> (f64, f64) {
     (rest + back * away, away)
 }
 
-/// Where a lob lands: the middle of the eight it sent, else two squares ahead of the mover.
+/// Where a lob lands: on its square, else on the first one it hits, else two squares ahead of the mover.
 fn lob_centre(p: &Play, s: &Strike, geo: &Geo) -> Sq {
-    centre_of(s, 1, 5, geo).unwrap_or_else(|| geo.ahead(s.from, p.facing, 2))
+    let first = || s.hits.first().map(|h| h.at);
+    s.land.or_else(first).unwrap_or_else(|| geo.ahead(s.from, p.facing, 2))
 }
 
-/// Lob: lands over heads, and the eight round it go outward.
+/// Lob: lands over heads, on a square and those round it, or on one fighter.
 pub(super) fn lob(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look, age: f64) {
     let me = scene.at(s.from);
     let centre = lob_centre(p, s, scene.geo);
@@ -284,7 +285,12 @@ pub(super) fn lob(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look, 
     let top = if on.is_some() { 2.0 * MID } else { 0.0 };
     match look.motif {
         Motif::Pipes => pipes(fx, land, on.is_some(), look, age, seed),
-        Motif::BeachBall => beach_ball(fx, land, top, scene.geo.front(), look, age),
+        Motif::BeachBall => {
+            // (it bounces on to each one it hits)
+            let mut on: Vec<(f64, (f64, f64), f64)> = vec![(0.0, land, top)];
+            on.extend(s.hits.iter().skip(1).map(|h| (h.after, scene.at(h.at), 2.0 * MID)));
+            beach_ball(fx, &on, scene.geo.front(), look, age);
+        }
         Motif::Drumheads => drumhead(fx, land, top, ring, look, age),
         _ => shell(fx, me, land, on.is_some(), look, age, seed),
     }
@@ -342,84 +348,113 @@ fn shell(fx: &mut Fx, me: (f64, f64), land: (f64, f64), taken: bool, look: Look,
         }
         fx.flash(mouth, brass, 1.0, 90.0, since);
     }
-    // the shell's flight, its smoke hanging behind it
     let start = up((me.0, me.1 - 4.0), MID + 74.0);
+    shell_down(fx, start, (land, taken), brass, 1.0, -FIRED, age, seed);
+}
+
+/// A finned shell with bands of `brass`, `k` times the mortar's size, that leaves `start`, comes down nose first on `land` (on
+/// whoever stands there, if it is `taken`) after `flies` seconds, its smoke hanging behind it, and bursts; `age` after that.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn shell_down(
+    fx: &mut Fx,
+    start: P3,
+    (land, taken): ((f64, f64), bool),
+    brass: V3,
+    k: f64,
+    flies: f64,
+    age: f64,
+    seed: u64,
+) {
+    if !(-flies..0.85).contains(&age) {
+        return;
+    }
     let end = if taken { 2.0 * MID + 6.0 } else { 26.0 };
-    let high = 120.0 + 0.16 * dist(me, land);
+    let high = 120.0 + 0.16 * dist((start.0, start.1), land);
     let at = |u: f64| -> P3 {
         up(
             along((start.0, start.1), land, u),
             lerp(start.2, end, u) + high * bump(u),
         )
     };
-    if (FIRED..0.34).contains(&age) {
-        for i in 0..11u64 {
-            let born = FIRED - FIRED * (i as f64 + 0.4) / 11.0;
-            let p = at(seg(born, FIRED, 0.0));
+    let puffs = (11.0 * k).round();
+    if age < 0.34 {
+        for i in 0..puffs as u64 {
+            let born = flies * ((i as f64 + 0.4) / puffs - 1.0);
+            let p = at(seg(born, -flies, 0.0));
             fx.puff(
                 (p.0, p.1, p.2 + 14.0 * (age - born).max(0.0)),
-                15.0 + i as f64 * 0.6,
+                (15.0 + i as f64 * 0.6) * k.max(0.6),
                 SMOKE,
                 (age - born) / 0.42,
-                90 + i,
+                90 + i + seed,
             );
         }
     }
-    if (FIRED..0.0).contains(&age) {
-        let u = seg(age, FIRED, 0.0);
+    if age < 0.0 {
+        let u = seg(age, -flies, 0.0);
         let (p, next) = (at(u), at((u + 0.03).min(1.03)));
         let way = (next.0 - p.0, next.1 - p.1, next.2 - p.2);
         let mut s = Tool::new(Place::axis(p, way));
         let steel = [92.0, 98.0, 120.0];
-        s.slab(&[(-20.0, 0.0), (-36.0, 17.0), (-38.0, 0.0), (-36.0, -17.0)], look.hi)
-            .slab(
-                &[
-                    (-26.0, 5.0),
-                    (-12.0, 13.0),
-                    (10.0, 14.0),
-                    (22.0, 9.0),
-                    (30.0, 0.0),
-                    (22.0, -9.0),
-                    (10.0, -14.0),
-                    (-12.0, -13.0),
-                    (-26.0, -5.0),
-                ],
-                steel,
-            )
-            .metal()
-            .slab(&[(-8.0, 13.0), (0.0, 14.0), (0.0, -14.0), (-8.0, -13.0)], brass)
-            .slab(
-                &[(13.0, 13.0), (22.0, 9.0), (30.0, 0.0), (22.0, -9.0), (13.0, -13.0)],
-                RED,
-            );
+        let q = |all: &[(f64, f64)]| -> Vec<(f64, f64)> { all.iter().map(|p| (p.0 * k, p.1 * k)).collect() };
+        s.slab(
+            &q(&[(-20.0, 0.0), (-36.0, 17.0), (-38.0, 0.0), (-36.0, -17.0)]),
+            mix(brass, WHITE, 0.4),
+        )
+        .slab(
+            &q(&[
+                (-26.0, 5.0),
+                (-12.0, 13.0),
+                (10.0, 14.0),
+                (22.0, 9.0),
+                (30.0, 0.0),
+                (22.0, -9.0),
+                (10.0, -14.0),
+                (-12.0, -13.0),
+                (-26.0, -5.0),
+            ]),
+            steel,
+        )
+        .metal()
+        .slab(&q(&[(-8.0, 13.0), (0.0, 14.0), (0.0, -14.0), (-8.0, -13.0)]), brass)
+        .slab(
+            &q(&[(13.0, 13.0), (22.0, 9.0), (30.0, 0.0), (22.0, -9.0), (13.0, -13.0)]),
+            RED,
+        );
         fx.tool(s);
-        fx.glow(at((u - 0.05).max(0.0)), 40.0, [255.0, 150.0, 60.0], 0.5);
+        fx.glow(at((u - 0.05).max(0.0)), 40.0 * k, [255.0, 150.0, 60.0], 0.5);
         // its shadow on the boards, growing under it
-        let u = ei(seg(age, -0.42, 0.0));
-        fx.floor().disc(land, 12.0 + 40.0 * u, INK, 0.35 + 0.3 * u);
+        let u = ei(seg(age, -0.84 * flies, 0.0));
+        fx.floor().disc(land, (12.0 + 40.0 * u) * k, INK, 0.35 + 0.3 * u);
     }
     // the burst
     let mid = if taken {
         behind(up(land, MID + 10.0), 50.0)
     } else {
-        up(land, 34.0)
+        up(land, 34.0 * k)
     };
-    fireball(fx, mid, 68.0, age, seed);
+    fireball(fx, mid, 68.0 * k, age, seed);
     fx.chips(
         up(land, 30.0),
         None,
         age,
         0.75,
-        7,
+        (7.0 * k).round() as u64,
         340.0,
         [92.0, 98.0, 120.0],
         40 + seed,
     );
     if age >= 0.0 {
-        fx.sparks(up(land, 40.0), [255.0, 190.0, 90.0], 22, age, 6 + seed);
+        fx.sparks(
+            up(land, 40.0),
+            [255.0, 190.0, 90.0],
+            (22.0 * k * k).round() as usize,
+            age,
+            6 + seed,
+        );
         fx.glow(
             up(land, 30.0),
-            120.0,
+            120.0 * k,
             [255.0, 140.0, 50.0],
             0.6 * (1.0 - seg(age, 0.0, 0.3)),
         );
@@ -523,9 +558,11 @@ fn striped_ball(fx: &mut Fx, at: (f64, f64), foot: f64, r: f64, (flat, spin): (f
     fx.tool(ball);
 }
 
-/// The Tenor Sax: the front rows bat a big beach ball up onto the stage; it lands with a squash and hops off again.
-fn beach_ball(fx: &mut Fx, land: (f64, f64), top: f64, front: f64, look: Look, age: f64) {
+/// The Tenor Sax: the front rows bat a big beach ball up onto the stage; it lands with a squash on the first one, bounces on
+/// to the others (`on`: when it is there, where, and how high that one is), and hops off again toward the crowd.
+fn beach_ball(fx: &mut Fx, on: &[(f64, (f64, f64), f64)], front: f64, look: Look, age: f64) {
     const R: f64 = 40.0;
+    let (land, top) = (on[0].1, on[0].2);
     let from = (land.0 + 46.0, front + 110.0);
     if (-0.62..0.0).contains(&age) {
         let u = seg(age, -0.62, 0.0);
@@ -545,41 +582,71 @@ fn beach_ball(fx: &mut Fx, land: (f64, f64), top: f64, front: f64, look: Look, a
         let since = age + 0.62;
         fx.star(up(from, 0.0), 40.0, look.hi, since, 3);
         fx.flash(up(from, 20.0), look.hi, 1.0, 80.0, since);
-    } else if (0.0..0.95).contains(&age) {
-        // it squashes flat, springs up and hops off toward the crowd
-        let squash = if age < 0.06 {
+    }
+    // it squashes flat on each and springs up
+    let squash = |since: f64| {
+        if since < 0.06 {
             1.0
         } else {
-            (1.0 - seg(age, 0.06, 0.13)) - 0.35 * bump(seg(age, 0.13, 0.34))
-        };
-        let hop = seg(age, 0.07, 0.52);
-        let next = (land.0 - 34.0, land.1 + 105.0);
+            (1.0 - seg(since, 0.06, 0.13)) - 0.35 * bump(seg(since, 0.13, 0.34))
+        }
+    };
+    for w in on.windows(2) {
+        let ((t0, a, h0), (t1, b, h1)) = (w[0], w[1]);
+        if !(t0..t1).contains(&age) {
+            continue;
+        }
+        let hop = seg(age, t0 + 0.05, t1);
+        let at = |u: f64| up(along(a, b, u), lerp(h0, h1, u) + (76.0 + 0.10 * dist(a, b)) * bump(u));
+        let trail: Vec<P3> = (0..8).map(|i| at((hop - 0.05 * f64::from(7 - i)).max(0.0))).collect();
+        let trail: Vec<P3> = trail.into_iter().map(|q| (q.0, q.1, q.2 + R)).collect();
+        fx.trail(&trail, 1.4 * R, mix(look.hi, WHITE, 0.3), 0.3);
+        let p = at(hop);
+        striped_ball(fx, (p.0, p.1), p.2, R, (squash(age - t0).max(-0.4), -age * 11.0), look);
+    }
+    let (t, last, high) = on[on.len() - 1];
+    let since = age - t;
+    if (0.0..0.95).contains(&since) {
+        let hop = seg(since, 0.07, 0.52);
+        let next = (last.0 - 34.0, last.1 + 105.0);
         let (at, foot) = if hop < 1.0 {
-            (along(land, next, hop), top * (1.0 - hop) + 96.0 * bump(hop))
+            (along(last, next, hop), high * (1.0 - hop) + 96.0 * bump(hop))
         } else {
-            let u = seg(age, 0.52, 0.95);
+            let u = seg(since, 0.52, 0.95);
             (
                 along(next, (next.0 - 30.0, next.1 + 90.0), u),
                 56.0 * bump(u) - 40.0 * u * u,
             )
         };
-        let r = R * (1.0 - ei(seg(age, 0.72, 0.95)));
+        let r = R * (1.0 - ei(seg(since, 0.72, 0.95)));
         if r > 3.0 {
-            striped_ball(fx, at, foot, r, (squash.max(-0.4), -age * 7.0), look);
+            striped_ball(fx, at, foot, r, (squash(since).max(-0.4), -age * 7.0), look);
         }
-        fx.dust(next, 44.0, seg(age, 0.52, 0.9), 15);
+        fx.dust(next, 44.0, seg(since, 0.52, 0.9), 15);
     }
-    if age >= 0.0 {
+    for (i, &(t, at, high)) in on.iter().enumerate() {
         // boing: a ring of air off it, and the water it brought from the crowd
-        let u = seg(age, 0.0, 0.3);
+        let since = age - t;
+        if since < 0.0 {
+            continue;
+        }
+        let u = seg(since, 0.0, 0.3);
         fx.ring3(
-            up(land, top + 8.0),
+            up(at, high + 8.0),
             58.0 + 70.0 * eo(u),
             13.0 * (1.0 - u),
             WHITE,
             1.0 - u,
         );
-        fx.splash(up(land, top + 20.0), age, 0.8, 9, 380.0, [120.0, 206.0, 255.0], 51);
+        fx.splash(
+            up(at, high + 20.0),
+            since,
+            0.8,
+            9,
+            380.0,
+            [120.0, 206.0, 255.0],
+            51 + i as u64,
+        );
     }
 }
 
@@ -941,7 +1008,7 @@ pub(super) fn embrace(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Lo
 }
 
 /// Swap: trades places, then bumps the other one on.
-pub(super) fn swap(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look, age: f64, t: f64) {
+pub(super) fn swap(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look, age: f64) {
     if s.swap.is_none() && s.hits.is_empty() {
         return;
     }
@@ -955,8 +1022,8 @@ pub(super) fn swap(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look,
     match look.motif {
         Motif::Twelfth => twelfth(fx, (me, them), fly, look, age),
         _ => {
-            let on = scene.fighters.ball3(p.who, t).map_or(up(me, MID), |b| b.0);
-            swan(fx, (me, them), on, fly, look, age);
+            // (it glides over by itself, and is there as it strikes)
+            swan(fx, (me, them), GLIDES, look, age + GLIDES);
         }
     }
 }
@@ -1057,17 +1124,22 @@ fn twelfth(fx: &mut Fx, (me, them): ((f64, f64), (f64, f64)), fly: f64, look: Lo
     }
 }
 
-/// The English Horn: a white swan opens its wings under it and carries it low over the boards, its wake spreading
-/// behind it like water.
-fn swan(fx: &mut Fx, (me, them): ((f64, f64), (f64, f64)), on: P3, fly: f64, look: Look, age: f64) {
+/// How long the English Horn's swan is on its way, seconds.
+pub(super) const GLIDES: f64 = 0.5;
+
+/// The English Horn: a white swan opens its wings before it and glides low over the boards at whom it strikes, its wake
+/// spreading behind it like water.
+fn swan(fx: &mut Fx, (me, them): ((f64, f64), (f64, f64)), fly: f64, look: Look, age: f64) {
     if !(-0.3..fly + 0.6).contains(&age) {
         return;
     }
     let ang = angle(me, them);
     let water = [150.0, 206.0, 255.0];
-    let foot = (on.0, on.1);
+    // (its bill is there before it: its body stops a neck short)
+    let u = seg(age, 0.0, fly);
+    let gone = (dist(me, them) - 92.0).max(0.0) * u * u * (3.0 - 2.0 * u);
+    let foot = polar(me, ang, gone);
     // the wake: a V of ripples behind it and rings where it has been
-    let gone = dist(me, foot);
     let left = 1.0 - seg(age, fly + 0.1, fly + 0.6);
     if age >= 0.0 {
         for side in [-1.0, 1.0] {
@@ -1094,7 +1166,7 @@ fn swan(fx: &mut Fx, (me, them): ((f64, f64), (f64, f64)), on: P3, fly: f64, loo
     if k > 0.06 {
         let (white, shade) = (look.col, [204.0, 212.0, 236.0]);
         let (c, s) = (dmath::cos(ang), dmath::sin(ang));
-        let h = (on.2 - 26.0).max(14.0);
+        let h = 18.0 + 22.0 * bump(u);
         // the wings beat once as it goes: up, down, up
         let beat = 0.62 - 0.75 * bump(seg(age, -0.06, fly * 0.9));
         for side in [1.0, -1.0] {
@@ -1136,7 +1208,7 @@ fn swan(fx: &mut Fx, (me, them): ((f64, f64), (f64, f64)), on: P3, fly: f64, loo
             );
             fx.tool(wing);
         }
-        // the body and the tail, under who rides it
+        // the body and the tail
         let level = |p: (f64, f64), h: f64| Place::level(up(p, h), ang);
         let mut body = Tool::new(level(foot, (h - 10.0).max(6.0)));
         body.slab(
