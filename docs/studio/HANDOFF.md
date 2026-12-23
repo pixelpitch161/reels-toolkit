@@ -1351,6 +1351,40 @@ reworked Baritone; a fight with `forms = [1, n]`, or without `rework`, is the Ba
   Clarinet, the Oboe and the Snare Drum (21%) beat it most; Auto-balance evens the Violin, the Trombone, the Piano and
   the Voice to between 50 and 56%.
 
+### The Harp, reworked (Dec 23, one of ten)
+
+Design: `2026-12-23-harp-rework-design.md`. The owner asked for ten reworks without pick rounds; four designers drafted twelve
+kits, voted and refined one. **The harp seal**: a grown harp seal balances the harp's glass ball on its nose, and the ball must
+never fall. Its one number is the fish in its belly: every hit earns one, every fish makes it rounder, and in ORCA-STRA it pays an
+orca with all of them. `latest_form("HARP")` is 2, so a new fight in the app gets the seal; a fight with `forms = [1, n]`, or
+without `rework`, is the Harp it always was (the strings on the floor).
+
+- **The engine** is `bf-sim/src/brain/harp.rs` (its state, how it takes and puts down an enemy, when a special may start; tests in
+  `brain/harp/tests.rs`) and `brain/harp/{glissando,strings,letter,orca}.rs` (the attack and the three specials). Its place is the
+  point on the floor under the seal's nose, also while its ball is up. `TUNE` scales every damage number, `FRAIL` what it takes.
+- **The names.** The specials show as HARP SEAL (PLUCK), SEALED (ANGEL WINGS) and ORCA-STRA (47 STRINGS) from form 2 on
+  (`bf_core::roster::shown_move`); the roster keeps form 1's names.
+- **The picture** is `bf-content/src/fighters/harp/form2.rs` (what goes on the floor, before and behind the balls) and `form2/`
+  (`show.rs` turns the events into scenes, `acts.rs` what the seal does on which beat, `seal.rs` the seal and its poses, `letter.rs`
+  the envelope, `orca.rs` the ice and the orca, `canvas.rs`), drawn from the `hp_`, `hpb_`, `hpc_` and `hpd_` events (the design's
+  section 8 lists their data). A new `Look` hook, `shadeless`: a ball high in the air throws no shadow of its own, the look draws it.
+- **It never speaks** (the owner, Dec 23: no fighter "speaks" during its attacks or moves). The bark and the hiccup had a word each and
+  the hiccup a small voice; all gone. What is still written are two noises things make, TWANG! (a string) and SPLAT! (the wax).
+- **The VS card.** `form2/panel.rs`: the seal holds up the card's big ball from an ice floe. `Look::form` (the same hook as the
+  Ukulele's rework has) tells a look its form before the first frame, so form 1 keeps the plain card.
+- **The sound** is `sound_form2.rs`, all of it from those events. Every catch (*tink*) is a harp harmonic on the next strong note of
+  "Over the Waves" (Rosas, 1888), re-barred to four; the tune runs on from bar to bar, and a hiccup makes it begin again
+  (`WAVES`). A fatter seal has more low strings under the same notes, never higher ones. In SEALED and ORCA-STRA the band falls away
+  (`give_way`, `silences`): while the letter is gone, when the fin stops, after the gulp. The line under the ice (`DEEP`) is our own,
+  in the manner of Saint-Saens' "Aquarium" (1886), not a quotation. Test: `bf-content/tests/harp_part.rs`, on made-up moves.
+- **Balance (ground rule 9).** `ballfight pairs --only "HARP" --dmg 0.45 --seeds 12`: 62% wins, 4% of the fights end without a K.O.,
+  median K.O. 35 s. The new fighters and reworks beat it (Bass Drum, Oboe, Contra-alto Clarinet, Trombone nearly always), the
+  starters lose to it. `ballfight balance` makes the hardest pairs even (Vibraphone, Contra-alto Clarinet, Trombone, Viola, Piano: 49 to
+  52%); only the starter Bass Drum stays at 35%. What makes that possible is dice: `WILD` and `TAME` on every hit, `APPETITE` on all
+  the hits of a fight, and `BLUBBER`, which takes most of what a single hit has over 6 hit points.
+- **Checked.** `ballfight arenas` on Harp v Trumpet (seed 325): 21 frames in 17 arenas, none where the effects do not read; the ice
+  rink is the weakest for ORCA-STRA, its floor is ice already. Dev fights: `fights/dev/bold_harp2*.toml`.
+
 ### The try-out workbench (for the next fighters' pages)
 
 A fighter's ideas are built as real fights before the owner picks. What is shared and stays:

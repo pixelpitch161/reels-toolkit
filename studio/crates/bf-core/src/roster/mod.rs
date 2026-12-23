@@ -513,6 +513,12 @@ pub const THE_ROSE: &str = "THE ROSE";
 pub const HOLY_COW: &str = "HOLY COW";
 pub const CROP_CIRCLE: &str = "CROP CIRCLE";
 pub const MOTHERSHIP: &str = "MOTHERSHIP";
+/// The names the HARP's three specials are shown by from its second form on (its rework, Dec 23, 2026): the harp seal
+/// bent into a harp, the ring folded into an envelope and the orca took the places of PLUCK, ANGEL WINGS and
+/// 47 STRINGS, whose roster names stay form 1's.
+pub const HARP_SEAL: &str = "HARP SEAL";
+pub const SEALED: &str = "SEALED";
+pub const ORCA_STRA: &str = "ORCA-STRA";
 
 /// The name the move `name` of the fighter `fighter` is shown by in its form `form` (a fight's `forms` entry; 0 or
 /// 1 for a fighter as it was): the roster's, unless a rework renamed it. Every `ability` and `setup` event of a
@@ -535,6 +541,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("TIMPANI", "PEDAL SLIDE") if form >= 2 => HOLY_COW,
         ("TIMPANI", "CROSS-STICKING") if form >= 2 => CROP_CIRCLE,
         ("TIMPANI", "FULL SET") if form >= 2 => MOTHERSHIP,
+        ("HARP", "PLUCK") if form >= 2 => HARP_SEAL,
+        ("HARP", "ANGEL WINGS") if form >= 2 => SEALED,
+        ("HARP", "47 STRINGS") if form >= 2 => ORCA_STRA,
         _ => name,
     }
 }
