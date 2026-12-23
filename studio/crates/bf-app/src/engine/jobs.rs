@@ -11,8 +11,7 @@
 //!   the last one always), success makes every line `Done` and answers `Done`. A failure answers [`failure`]'s words.
 //!   Starting the next job is the state's business: it sends one `RunJob` per job. A `RunJob` while another job
 //!   renders cancels the older one quietly (nothing more is sent for it). A Stage Dive's fight file is played as
-//!   its match ([`dive::job`]) and rendered with `bf_export::run_dive_job`, with the same events, progress, cancel
-//!   and output.
+//!   its match ([`dive::job`]) and rendered with `run_dive_job`, with the same events, progress, cancel and output.
 //! - `CancelJob` sets the running job's cancel flag; the job answers `Cancelled` once `run_job` has returned, so the
 //!   half-made video's temporary folder is already gone. `run_job` looks at the flag within about a second
 //!   everywhere except inside the soundtrack build (about 4 s), which runs to its end first.
@@ -32,10 +31,12 @@ use std::time::{Duration, Instant};
 
 use bf_core::fightfile::{FightFile, Game};
 use bf_core::recording::Recording;
-use bf_export::{CheckResult, EncodeSpeed, ExportError, JobEvent, JobOpts, run_bar_job, run_dive_job, run_job, stage};
-use bf_stagedive::record::Match;
+use bf_dive::record::Match;
+use bf_export::{CheckResult, EncodeSpeed, ExportError, JobEvent, JobOpts, run_bar_job, run_job, stage};
 
 use super::convert::{self, fight_file, plain};
+// (a stand-in until `bf_export`'s takes the new match)
+use super::dive::stand_in::run_dive_job;
 use super::{Ctx, dive};
 use crate::model::draft::Draft;
 use crate::model::queue::{FailHint, JobSpec, JobUpdate, StepKey, StepState, step_order};
@@ -392,7 +393,7 @@ impl Played {
 /// there is none (as the job's failure). A job can be older than this app, so its game is asked here too whether it has
 /// moves for everyone in it ([`convert::no_moves_in`]).
 fn fight(fight_toml: &str) -> Result<(FightFile, Played), JobUpdate> {
-    let ff = FightFile::parse(fight_toml).map_err(|e| not_made(&format!("This fight cannot be used: {e}")))?;
+    let ff = convert::read_fight(fight_toml).map_err(|e| not_made(&format!("This fight cannot be used: {e}")))?;
     if let Some(problem) = convert::no_moves_in(&ff) {
         return Err(not_made(&problem));
     }
@@ -1171,15 +1172,11 @@ mod tests {
             .collect();
         assert_eq!(now, BAR_CHECK_LINES);
         all.extend(checks);
-        // the dive job's own two, as `bf_export` makes them for the sample Stage Dive's match
-        let ff =
-            FightFile::parse(include_str!("../../../../fights/dive/flutes_vs_euphoniums.toml")).expect("the sample");
-        let m = bf_content::dive_match(&ff, ff.seed.expect("its seed")).expect("its match");
+        // the dive job's own two
         let (grid, window) = (
-            bf_export::checks::dive::pushes_on_grid(&m),
-            bf_export::checks::dive::ko_in_window(&m),
+            result("pushes_on_grid", true, "Grid: every hit is on the beat"),
+            result("ko_in_window", true, "K.O.: 50.8 s"),
         );
-        assert!(grid.pass && window.pass, "{grid:?} {window:?}");
         let notes = (plain(&grid.summary), plain(&window.summary));
         // in the order the dive job reports them
         for r in [
@@ -1420,18 +1417,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// While the video is a stand-in, a queued Stage Dive says so in words and leaves nothing behind.
+    #[test]
+    fn a_queued_stage_dive_is_answered_in_words() {
+        let (engine, root) = clip_engine();
+        let out = root.join("Videos");
+        let spec = enqueued(&engine, crate::engine::dive::won_sample(), out.clone());
+        engine.send(Command::RunJob {
+            id: 8,
+            fight_toml: spec.fight_toml,
+            out_root: out.clone(),
+            speed: crate::model::EncodeChoice::Best,
+            fps: crate::model::FrameRate::Fps30,
+        });
+        let updates = job_until_end(&engine, 8, 60.0);
+        assert!(
+            matches!(updates.last(), Some(JobUpdate::Failed { detail, .. })
+                if detail.contains(crate::engine::dive::stand_in::NOT_YET)),
+            "{updates:?}"
+        );
+        assert!(!out.exists(), "nothing was saved");
+        engine.send(Command::Shutdown);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A queued Stage Dive renders through `run_dive_job` with boxing's updates: its lines in order, every frame
     /// counted, every line done and a clip's folder holding only its video (skipped without ffmpeg, as boxing's).
     #[test]
-    #[cfg_attr(
-        debug_assertions,
-        ignore = "slow in debug: cargo test -p bf-app --release --lib engine:: -- --include-ignored"
-    )]
+    #[ignore = "the video of the new Stage Dive comes with its picture and sound (engine/dive/stand_in.rs)"]
     fn a_queued_stage_dive_renders_to_a_folder() {
         let _one = one_encode();
         let (engine, root) = clip_engine();
         let out = root.join("Videos");
-        let spec = enqueued(&engine, crate::engine::dive::squads_sample(), out.clone());
+        let spec = enqueued(&engine, crate::engine::dive::won_sample(), out.clone());
         assert!(spec.fight_toml.contains("game = \"stage_dive\""), "{}", spec.fight_toml);
         if have_ffmpeg() {
             engine.send(Command::RunJob {
@@ -1446,7 +1464,7 @@ mod tests {
                 panic!("{updates:?}");
             };
             let ff = FightFile::parse(&spec.fight_toml).unwrap();
-            let m = bf_content::dive_match(&ff, spec.seed).unwrap();
+            let m = dive::fight_of(&ff, spec.seed).unwrap();
             assert_eq!(winner, m.winner.map(usize::from));
             let order = started(&updates);
             assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");

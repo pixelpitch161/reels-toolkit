@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use bf_core::fightfile::Game;
 
+use crate::model::stage_builder::Builder;
 use crate::model::story::StoryTag;
 
 /// The recipe's sections. Each game shows seven of them, top to bottom ([`RecipeRow::rows`]): the Mode row first,
@@ -95,14 +96,31 @@ pub struct DeskView {
     pub sheet: Option<MatchSheet>,
 }
 
-/// A Stage Dive's setup sheet (design 8.2), open over the desk: what it shows beyond the draft's match.
+/// A Stage Dive's setup sheet, open over the desk: what it shows beyond the draft's match.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct MatchSheet {
-    /// The extra place whose fighter the picker is choosing, if it is open.
+    pub page: SheetPage,
+    /// The spot whose fighter the picker is choosing, if it is open (`DiveDraft`'s spots).
     pub picking: Option<usize>,
-    /// The fairness line's test fights of the match as set: each side's share of the wins in side order (a Free For
-    /// All's fighter by fighter), or why they could not be fought, in words; `None` while they are asked for.
-    pub tested: Option<Result<Vec<f64>, String>>,
-    /// Why the auto fill could not fill the places, in words; gone at the next ask.
-    pub fill_problem: Option<String>,
+}
+
+/// The page of the setup sheet that shows.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum SheetPage {
+    /// The fight: its kind, its fighters, its stage and where everyone starts.
+    #[default]
+    Fight,
+    /// The stage menu.
+    Stages(StageMenu),
+    /// The stage builder, with the stage being painted.
+    Builder(Box<Builder>),
+}
+
+/// What the stage menu shows beyond the stages.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct StageMenu {
+    /// One of the user's stages is getting another name: its name, and the new one as typed.
+    pub renaming: Option<(String, String)>,
+    /// One of the user's stages whose Delete is being asked about.
+    pub deleting: Option<String>,
 }

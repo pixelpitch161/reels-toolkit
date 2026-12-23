@@ -1,51 +1,105 @@
-//! A Stage Dive's seeds for Find fights and the finder: each seed's match played from the draft's fight file and
-//! judged against Stage Dive's beat sheet (`bf_story::fight_dive`, `DiveSheet`), for `bf_story::search_by`. The
-//! cache's key is the fight file's search key, which for a Stage Dive holds the game and the match (kind, sides,
-//! stage, start, squares), so the caches of two games or two matches of one pair never mix.
+//! A Stage Dive's seeds for Find fights and the finder: each seed's fight played from the draft's fight file and judged
+//! by what Find fights asks of it (`bf_story::stage_dive`), for `bf_story::search_by`. The cache's key is the fight
+//! file's search key, which holds the match, its stage, its start and its dials.
+//!
+//! The search keeps every fight in the form all games share; what a card and the timeline tell of a Stage Dive besides
+//! ([`Told`]) comes from the fight itself and is kept beside it ([`Tellings`]).
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use bf_core::fightfile::Game;
-use bf_stagedive::play::Setup;
-use bf_story::{DiveSheet, fight_dive};
+use bf_dive::play::run;
+use bf_dive::setup::Setup;
+use bf_story::Candidate;
+use bf_story::stage_dive::{Sheet, judge};
 
 use crate::engine::convert;
 use crate::engine::search::{Seeded, search_key};
 use crate::model::draft::Draft;
+use crate::model::story::Told;
+
+/// The fights of one match, and what they tell.
+pub(crate) struct Tellings {
+    setup: Setup,
+    sheet: Sheet,
+    /// The fights that fit, and any others a list has shown, by seed.
+    kept: Mutex<BTreeMap<u64, Arc<Told>>>,
+}
+
+impl Tellings {
+    fn new(setup: Setup) -> Tellings {
+        Tellings {
+            setup,
+            sheet: Sheet::new(),
+            kept: Mutex::default(),
+        }
+    }
+
+    fn keep(&self, seed: u64, told: Arc<Told>) {
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.insert(seed, told);
+    }
+
+    /// The fight of `seed`, judged.
+    fn judged(&self, seed: u64) -> Candidate {
+        let m = run(&self.setup.with_seed(seed));
+        let candidate = judge(&m, &self.sheet);
+        if candidate.verdict.fits {
+            self.keep(seed, Arc::new(Told::of(&m)));
+        }
+        candidate
+    }
+
+    /// What the fight of `seed` tells: it is played again (a millisecond or two) when that isn't kept.
+    pub(crate) fn of(&self, seed: u64) -> Arc<Told> {
+        let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner).get(&seed).cloned();
+        kept.unwrap_or_else(|| {
+            let told = Arc::new(Told::of(&run(&self.setup.with_seed(seed))));
+            self.keep(seed, told.clone());
+            told
+        })
+    }
+}
 
 /// The draft's Stage Dive as the search fights it: its key, when the fight starts (turn 1's start, after the line-up
-/// card), the winners left counted as they are, and the match of a seed; or why it cannot be searched, in words.
+/// card), its fights and what they tell; or why it cannot be searched, in words.
 pub(crate) fn seeded(draft: &Draft) -> Result<Seeded, String> {
     let ff = convert::fight_file(draft)?;
-    let setup = Setup::from_fight_file(&ff, 0)
-        .map_err(|e| convert::plain(&format!("this match cannot be searched yet: {e}")))?;
-    let sheet = DiveSheet::new();
+    let setup = super::setup_of(draft)?;
+    let t_fight = setup.clock.t_start(1);
+    let told = Arc::new(Tellings::new(setup));
+    let fights = told.clone();
     Ok(Seeded {
         key: search_key(&ff),
-        t_fight: setup.clock.t_aim(1),
+        t_fight,
         hp_x: 1.0,
         game: Game::StageDive,
-        fight: Box::new(move |seed| fight_dive(&setup.with_seed(seed), &sheet)),
+        fight: Box::new(move |seed| Ok(fights.judged(seed))),
+        told: Some(told),
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use bf_core::fightfile::Game;
-
-    use std::sync::Arc;
+    use bf_dive::lineup::{Kind, Start};
 
     use super::*;
     use crate::engine::search::{applied, rows, seeded as any_seeded};
     use crate::engine::tests::starting_draft;
     use crate::engine::{EngineConfig, spawn, wait_for};
-    use crate::model::draft::{Kind, Place, Start};
     use crate::model::shortlist::{FilterSpec, SearchState};
+    use crate::model::stages::StageChoice;
     use crate::seam::{Command, Event};
     use crate::store::Paths;
 
+    /// The starting pair in a fight of `kind`, a Free For All with an oboe and a tuba.
     fn dive(kind: Kind) -> Draft {
         let mut d = starting_draft();
         d.game = Game::StageDive;
         d.dive.kind = kind;
+        d.dive.others = ["OBOE", "TUBA"].map(String::from).to_vec();
+        d.dive.settle(1);
         d
     }
 
@@ -55,264 +109,115 @@ mod tests {
             .expect("searchable")
     }
 
-    /// The search key holds the game and the match: boxing and a Stage Dive of the same pair differ, and so do two
-    /// matches of one Stage Dive (another kind, head count, stage, start or place); the same match is the same key.
+    /// Boxing and a Stage Dive of the same pair have search keys of their own, and so has every other match of it: another
+    /// kind, number, fighter, stage, start or dial.
     #[test]
     fn the_search_key_holds_the_game_and_the_match() {
-        let boxing = starting_draft();
-        let squads = dive(Kind::Squads);
-        assert_ne!(key(&boxing), key(&squads));
-        assert!(
-            key(&squads).contains("|game=stage_dive|kind=squads|"),
-            "{}",
-            key(&squads)
-        );
-        assert_eq!(key(&squads), key(&squads.clone()));
-
-        let mut other = Vec::new();
-        other.push(dive(Kind::Duel));
-        let mut d = dive(Kind::Squads);
-        d.dive.counts = [4, 3];
-        other.push(d);
-        let mut d = dive(Kind::Squads);
-        d.dive.stage = Some(8);
-        other.push(d);
-        let mut d = dive(Kind::Squads);
-        d.dive.start = Start::Wall;
-        other.push(d);
-        for d in &other {
-            assert_ne!(key(d), key(&squads), "{:?}", d.dive);
-        }
-        let place = |name: &str| Place {
-            name: Some(name.to_string()),
-            locked: true,
+        let teams = dive(Kind::Teams);
+        assert_eq!(key(&teams), key(&teams.clone()));
+        let mut keys = vec![key(&starting_draft()), key(&teams), key(&dive(Kind::Duel)), key(&dive(Kind::FreeForAll))];
+        let mut other = |change: &dyn Fn(&mut Draft)| {
+            let mut d = teams.clone();
+            change(&mut d);
+            keys.push(key(&d));
         };
-        let mut a = dive(Kind::Pairs);
-        a.dive.places = vec![place("OBOE"), place("TUBA")];
-        let mut b = a.clone();
-        b.dive.places[1] = place("CELLO");
-        assert_ne!(key(&a), key(&b));
+        other(&|d| d.dive.a_side = 4);
+        other(&|d| _ = d.dive.put(&mut d.fighters, 1, "OBOE"));
+        other(&|d| d.dive.stage = StageChoice::of_key("field"));
+        other(&|d| d.dive.start = Start::Wall);
+        other(&|d| d.dive.pace = 1.5);
+        other(&|d| (d.dive.pace, d.dive.home) = (1.5, vec![0.9, 1.1]));
+        let different: std::collections::BTreeSet<&String> = keys.iter().collect();
+        assert_eq!(different.len(), keys.len(), "{keys:?}");
     }
 
-    /// Find fights on a Stage Dive desk (the real engine, a small search): the shortlist holds fits of Stage Dive's
-    /// beat sheet, each the match of its seed as `fight_dive` judges it, and the cache is the match's own (a boxing
-    /// search of the same pair keeps another).
+    /// Find fights on a Stage Dive desk (the real engine, a small search): every kind's shortlist holds fits, each the
+    /// fight of its seed with what it tells, and the cache is the match's own. The desk's lead-change filter doesn't apply.
     #[test]
     fn dive_search_finds_fits() {
         const SEEDS: u64 = 1_024;
-        let root = std::env::temp_dir().join(format!("bf-app-dive-search-{}", std::process::id()));
-        _ = std::fs::remove_dir_all(&root);
-        let config = EngineConfig {
-            workers: 4,
-            paths: Paths::under(&root),
-            clip: None,
-            search_limit: Some(SEEDS),
-            search_stop: None,
-        };
-        let engine = spawn(Arc::new(|| {}), config.clone());
-        let d = dive(Kind::Squads);
-        // the desk's own filters: a Stage Dive's lead rule is in its beat sheet, not the lead-change filter
-        let filters = FilterSpec::default();
-        engine.send(Command::StartSearch {
-            r#gen: 4,
-            draft: d.clone(),
-            filters: filters.clone(),
-        });
-        let ended = |e: &Event| matches!(e, Event::Shortlist { list, .. } if list.state != SearchState::Searching);
-        let Event::Shortlist { r#gen, list } = wait_for(&engine, 300.0, |e| {
-            assert!(!matches!(e, Event::Problem { .. }), "{e:?}");
-            ended(e)
-        }) else {
-            unreachable!()
-        };
-        eprintln!("dive search: {} fits in {} seeds", list.fits_total, list.checked);
-        assert_eq!((r#gen, list.checked, list.state), (4, SEEDS, SearchState::Stopped));
-        assert!(list.fits_total > 0, "no fit in {SEEDS} seeds");
-        assert!(!list.rows.is_empty());
-        let s = seeded(&d).unwrap();
-        for row in &list.rows {
-            assert!(row.fits, "{row:?}");
-            let c = (s.fight)(row.seed).unwrap();
-            assert!(c.verdict.fits && c.verdict.score == row.score, "{row:?}");
-            assert!((49.0..=53.0).contains(&row.t_ko.unwrap()), "{row:?}");
+        for kind in Kind::ALL {
+            let name = format!("bf-app-dive-search-{}-{}", kind.word(), std::process::id());
+            let root = std::env::temp_dir().join(name);
+            _ = std::fs::remove_dir_all(&root);
+            let config = EngineConfig {
+                workers: 4,
+                paths: Paths::under(&root),
+                clip: None,
+                search_limit: Some(SEEDS),
+                search_stop: None,
+            };
+            let engine = spawn(Arc::new(|| {}), config.clone());
+            let mut d = dive(kind);
+            let balance = crate::engine::dive::balance::judge(&d, super::super::balance::Ask::Dial, &|| false);
+            d.dive = super::super::balance::with_dials(&d.dive, &balance.expect("dials"));
+            engine.send(Command::StartSearch {
+                r#gen: 4,
+                draft: d.clone(),
+                filters: FilterSpec::default(),
+            });
+            let ended = |e: &Event| matches!(e, Event::Shortlist { list, .. } if list.state != SearchState::Searching);
+            let Event::Shortlist { r#gen, list } = wait_for(&engine, 300.0, |e| {
+                assert!(!matches!(e, Event::Problem { .. }), "{e:?}");
+                ended(e)
+            }) else {
+                unreachable!()
+            };
+            assert_eq!((r#gen, list.checked, list.state), (4, SEEDS, SearchState::Stopped));
+            assert!(list.fits_total > 0, "{kind:?}: no fit in {SEEDS} seeds");
+            assert!(!list.rows.is_empty());
+            let s = seeded(&d).unwrap();
+            for row in list.rows.iter().take(40) {
+                assert!(row.fits, "{row:?}");
+                let c = (s.fight)(row.seed).unwrap();
+                assert!(c.verdict.fits && c.verdict.score == row.score, "{row:?}");
+                assert!((49.0..=53.0).contains(&row.t_ko.unwrap()), "{row:?}");
+                let told = row.dive.as_ref().expect("what it tells");
+                let m = crate::engine::dive::fight_of(&convert::fight_file(&d).unwrap(), row.seed).unwrap();
+                assert_eq!(**told, Told::of(&m), "seed {}", row.seed);
+                assert_eq!(told.facts.winner.map(usize::from), row.winner);
+            }
+            // the cache is kept under the match's own key
+            let dir = config.paths.shortlists();
+            let cached =
+                crate::store::shortlist_cache::load_shortlist(&dir, crate::engine::search::APP_VERSION, &s.key);
+            assert_eq!(cached.map(|c| c.next_seed), Some(SEEDS + 1));
+            engine.send(Command::Shutdown);
+            drop(engine);
+            _ = std::fs::remove_dir_all(&root);
         }
-        // the cache is kept under the match's own key
-        let dir = config.paths.shortlists();
-        let cached = crate::store::shortlist_cache::load_shortlist(&dir, crate::engine::search::APP_VERSION, &s.key);
-        assert_eq!(cached.map(|c| c.next_seed), Some(SEEDS + 1));
-        let boxing = any_seeded(&starting_draft(), &FilterSpec::default()).unwrap().key;
-        assert!(
-            crate::store::shortlist_cache::load_shortlist(&dir, crate::engine::search::APP_VERSION, &boxing).is_none()
-        );
-        engine.send(Command::Shutdown);
-        drop(engine);
-        _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Ruling 71: the desk's lead-change filter does not apply to a Stage Dive (LC4 in its beat sheet is its lead
-    /// rule). A Free For All has no lead, so with the desk's own filters its Find fights still shows its fits.
+    /// A one-sided fight that fits is kept by the desk's own filters; boxing's filtering of it would hide it.
     #[test]
-    fn a_free_for_all_shows_its_fits_through_the_desks_filters() {
-        const SEEDS: u64 = 1_024;
-        let root = std::env::temp_dir().join(format!("bf-app-dive-ffa-{}", std::process::id()));
-        _ = std::fs::remove_dir_all(&root);
-        let config = EngineConfig {
-            workers: 4,
-            paths: Paths::under(&root),
-            clip: None,
-            search_limit: Some(SEEDS),
-            search_stop: None,
-        };
-        let engine = spawn(Arc::new(|| {}), config);
-        let mut d = dive(Kind::FreeForAll);
-        d.dive.players = 4;
-        d.dive.start = Start::Ring;
-        d.dive.places = ["OBOE", "TUBA"]
-            .map(|n| Place {
-                name: Some(n.to_string()),
-                locked: false,
-            })
-            .to_vec();
-        engine.send(Command::StartSearch {
-            r#gen: 2,
-            draft: d.clone(),
-            filters: FilterSpec::default(),
-        });
-        let ended = |e: &Event| matches!(e, Event::Shortlist { list, .. } if list.state != SearchState::Searching);
-        let Event::Shortlist { list, .. } = wait_for(&engine, 300.0, |e| {
-            assert!(!matches!(e, Event::Problem { .. }), "{e:?}");
-            ended(e)
-        }) else {
-            unreachable!()
-        };
-        assert!(list.fits_total > 0, "no fit in {SEEDS} seeds");
-        assert!(!list.rows.is_empty(), "the desk's filters hide the Free For All's fits");
-        assert!(
-            list.rows.iter().all(|r| r.fits && r.lead_changes == 0),
-            "{:?}",
-            list.rows
-        );
-        engine.send(Command::Shutdown);
-        drop(engine);
-        _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// Ruling 71: a squads stomp (fewer than two lead changes) that fits Stage Dive's beat sheet is kept by the desk's
-    /// own filters; boxing's filtering of the same fight would hide it.
-    #[test]
-    fn a_squads_stomp_is_kept() {
-        let s = seeded(&dive(Kind::Squads)).expect("searchable");
-        assert_eq!(s.game, Game::StageDive);
-        let stomp = (1..=2_048)
+    fn a_stomp_is_kept() {
+        let s = seeded(&dive(Kind::Teams)).expect("searchable");
+        let stomp = (1..=4_096)
             .map(|seed| (s.fight)(seed).expect("fought"))
             .find(|c| c.verdict.fits && c.story.lead_changes < 2)
             .expect("a stomp that fits");
         let desk = FilterSpec::default();
-        let kept = rows(
-            std::slice::from_ref(&stomp),
-            &applied(&desk, s.game),
-            s.t_fight,
-            s.hp_x,
-            s.game,
-        );
-        assert_eq!(kept.iter().map(|r| r.seed).collect::<Vec<_>>(), [stomp.seed]);
-        assert!(rows(&[stomp], &applied(&desk, Game::Boxing), s.t_fight, s.hp_x, s.game).is_empty());
-    }
-
-    /// A Stage Dive's fight is Stage Dive's own: the seed asked for, judged against its beat sheet; the fight starts
-    /// at turn 1, a bar in.
-    #[test]
-    fn a_seed_is_a_stage_dive_match() {
-        let d = dive(Kind::Duel);
-        let s = seeded(&d).expect("searchable");
-        let c = (s.fight)(11).expect("fought");
-        assert_eq!(c.seed, 11);
-        let ff = convert::fight_file(&d).unwrap();
-        let setup = Setup::from_fight_file(&ff, 11).unwrap();
-        assert_eq!(c, fight_dive(&setup, &DiveSheet::new()).unwrap());
-        assert!((s.t_fight - setup.clock.bar).abs() < 1e-9, "{}", s.t_fight);
-        // a place that says Add is words
-        let Err(words) = seeded(&dive(Kind::Pairs)) else {
-            panic!("a place says Add");
+        let shown = |spec: &FilterSpec| {
+            let list = std::slice::from_ref(&stomp);
+            rows(list, spec, s.t_fight, s.hp_x, s.game, s.told.as_deref()).len()
         };
-        assert!(words.contains("pick a fighter where it says Add"), "{words}");
+        assert_eq!(shown(&applied(&desk, s.game)), 1);
+        assert_eq!(shown(&applied(&desk, Game::Boxing)), 0);
     }
 
-    /// The first `want` fits of `draft`'s search (seeds from 1, `workers` threads), as the cards show them.
-    fn first_fits(draft: &Draft, want: usize) -> Vec<crate::model::story::StoryView> {
-        let s = any_seeded(draft, &FilterSpec::default()).expect("searchable");
-        let mut fits = Vec::new();
-        let mut from = 1u64;
-        const CHUNK: u64 = 64;
-        while fits.len() < want && from < 16_000 {
-            let found: Vec<Vec<bf_story::Candidate>> = std::thread::scope(|scope| {
-                let jobs: Vec<_> = (0..4u64)
-                    .map(|w| {
-                        let s = &s;
-                        scope.spawn(move || {
-                            let seeds = from + w * CHUNK..from + (w + 1) * CHUNK;
-                            seeds.filter_map(|seed| (s.fight)(seed).ok()).collect()
-                        })
-                    })
-                    .collect();
-                jobs.into_iter().map(|j| j.join().expect("a worker")).collect()
-            });
-            let views = found
-                .into_iter()
-                .flatten()
-                .filter(|c| c.verdict.fits)
-                .map(|c| crate::engine::search::story_view(&c, s.t_fight, s.hp_x, s.game));
-            fits.extend(views);
-            from += 4 * CHUNK;
-        }
-        fits.truncate(want);
-        fits
-    }
-
-    /// The report behind [`crate::model::story::DIVE_BACK_AND_FORTH`] (Task 23): each tag's share of 300 found fits
-    /// for boxing and for Stage Dive (squads of three, the desk's default), over the first six kit pairs (boxing as
-    /// their fight files have them, handicaps included) with 50 fits in each game in 16 000 seeds, 50 fits each, and
-    /// the share Back and forth would have at each count. The count is the one whose share is nearest boxing's.
+    /// A Stage Dive's fight starts with its first turn, a bar and a quarter in, and a spot nobody has is words.
     #[test]
-    #[ignore = "a report: cargo test --release -p bf-app --lib tag_shares_report -- --ignored --nocapture"]
-    fn tag_shares_report() {
-        use crate::model::story::{StoryView, tags, tags_for};
-        let mut found: [Vec<StoryView>; 2] = [Vec::new(), Vec::new()];
-        let mut pairs = Vec::new();
-        for (_, ff) in bf_content::kit_pair_fights() {
-            if pairs.len() == 6 {
-                break;
-            }
-            let boxing = crate::engine::convert::draft_of(ff, &ff.to_toml());
-            let mut dive = boxing.clone();
-            dive.game = Game::StageDive;
-            dive.dive.kind = Kind::Squads;
-            let fits = [first_fits(&boxing, 50), first_fits(&dive, 50)];
-            if fits.iter().any(|f| f.len() < 50) {
-                println!(
-                    "left out {:?}: {} and {} fits",
-                    boxing.fighters,
-                    fits[0].len(),
-                    fits[1].len()
-                );
-                continue;
-            }
-            pairs.push(boxing.fighters.join(" vs "));
-            for (all, f) in found.iter_mut().zip(fits) {
-                all.extend(f);
-            }
-        }
-        for (game, all) in [Game::Boxing, Game::StageDive].into_iter().zip(&found) {
-            let n = all.len() as f64;
-            println!("{game:?}: {} fits over {pairs:?}", all.len());
-            for &tag in tags_for(game) {
-                let k = all.iter().filter(|s| tags(s).contains(&tag)).count();
-                println!("  {:<18} {:5.1} %", tag.words(), 100.0 * k as f64 / n);
-            }
-            for count in 1..=6 {
-                let k = all.iter().filter(|s| s.lead_changes >= count).count();
-                println!("  {count}+ lead changes   {:5.1} %", 100.0 * k as f64 / n);
-            }
-        }
+    fn a_seed_is_a_stage_dive() {
+        let mut d = dive(Kind::Duel);
+        let s = seeded(&d).expect("searchable");
+        assert_eq!((s.fight)(11).expect("fought").seed, 11);
+        let bar = 240.0 / d.tempo_bpm();
+        assert!((s.t_fight - 1.25 * bar).abs() < 1e-6, "{}", s.t_fight);
+        d = dive(Kind::FreeForAll);
+        d.dive.others.clear();
+        let Err(words) = seeded(&d) else {
+            panic!("a spot is empty");
+        };
+        assert_eq!(words, "Pick a fighter for every spot.");
     }
 }

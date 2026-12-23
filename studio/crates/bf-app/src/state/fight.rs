@@ -27,17 +27,10 @@ const HANDICAP: (f64, f64) = (0.05, 12.0);
 /// A Bar Fight's Cover and Mix are set in twentieths, the Page row's sliders' steps (ruling R45).
 const SHARE_STEPS: f64 = 20.0;
 
-/// Who a Stage Dive is between beyond its pair: the kind of match and the fighters in its places (a squad's sides
-/// are the pair again, however many). Another of either is another match-up, described again like other fighters.
-fn line_up(dive: &DiveSettings) -> (&str, Vec<&str>) {
-    let places = match dive.kind.as_str() {
-        "squads" => Vec::new(),
-        _ => (dive.sides.iter().enumerate())
-            .flat_map(|(i, side)| side.iter().skip(usize::from(i < 2)))
-            .map(String::as_str)
-            .collect(),
-    };
-    (dive.kind.as_str(), places)
+/// Who a Stage Dive is between beyond its pair: the kind of fight and every side's fighters. Another of either is another
+/// match-up, described again like other fighters.
+fn line_up(dive: &DiveSettings) -> (&str, &[Vec<String>]) {
+    (&dive.kind, &dive.sides)
 }
 
 /// The pair's fight in a game that the Mode row left: flipping back brings it back as it was (`AppState::set_game`).
@@ -52,6 +45,8 @@ pub(crate) struct KeptFight {
     seed: Option<u64>,
     captions: CaptionTexts,
     captions_edited: bool,
+    /// A Stage Dive's two dials (`DiveDraft::pace`, `DiveDraft::home`), which every change of the fight forgets.
+    dials: (f64, Vec<f64>),
     /// What the desk had found for it, when the pair was left with no moves: that flip starts nothing over.
     found: Option<Box<Found>>,
 }
@@ -92,6 +87,9 @@ impl AppState {
     /// description found a problem (its start or counts may be what did not fit). A Bar Fight's card, its line-up
     /// card, shows each side's balls, so another Balls a side draws it again (Task 20's decision 4). When only the
     /// music settings changed and a seed is chosen, a new take of that seed is asked for.
+    ///
+    /// A Stage Dive's two dials are its Balance's: a change of the fight forgets them, and once Balance has set them the
+    /// draft has them whatever its match went through meanwhile.
     pub(crate) fn refeed(&mut self, fx: &mut Vec<Effect>) {
         let Some(key) = self.fight_key() else {
             return;
@@ -114,11 +112,16 @@ impl AppState {
             if new_game {
                 self.vm.draft.captions_edited = false;
             }
+            self.vm.draft.dive.undial();
             self.fed = Some(key);
             self.begin_generation(new_matchup, None, fx);
             if new_balls {
                 self.redraw_card(fx);
             }
+        }
+        if let Some(found) = &self.vm.balance.dive {
+            let d = &mut self.vm.draft.dive;
+            (d.pace, d.home) = (found.pace, found.home.clone());
         }
         let music = self.music_key();
         if self.music.as_ref() != Some(&music) {
@@ -177,7 +180,13 @@ impl AppState {
             },
             dive: match d.game {
                 Game::Boxing | Game::BarFight => None,
-                Game::StageDive => Some(d.dive.settings(&d.fighters)),
+                // the dials are the app's own answer to all this, and a stage's name feeds nothing
+                Game::StageDive => Some(DiveSettings {
+                    name: String::new(),
+                    pace: 0.0,
+                    home: Vec::new(),
+                    ..d.dive.settings(&d.fighters)
+                }),
             },
             bars: d.game_bars(),
             handicap: d.handicap,
@@ -222,9 +231,6 @@ impl AppState {
         self.vm.take = TakeView::default();
         self.vm.failed_fits.clear();
         self.wanted = None;
-        if let Some(sheet) = self.vm.desk.sheet.as_mut() {
-            sheet.tested = None;
-        }
         if new_matchup {
             // The pair rules, the problem and the title card were the other pair's (or the other order's or game's).
             self.title_card = None;
@@ -252,16 +258,11 @@ impl AppState {
     /// to keep, `keeps_handicap`) and measured otherwise; once it has numbers, or the owner stopped its balance, the
     /// search starts. A balance or measurement that failed starts nothing more in its generation, and the pair the app
     /// opened with waits (`ViewModel::waiting`). On any view; the arena, the mood, the intro switches, the
-    /// captions and the request never get here with anything new to start, as they feed no fight. While a Stage Dive's
-    /// setup sheet is open, its fairness line's test fights are the only work (`test_match`); Done lets the rest go.
+    /// captions and the request never get here with anything new to start, as they feed no fight.
+    ///
+    /// A Stage Dive is balanced while its two dials are not set, whatever its handicap, and measured with those it has.
+    /// While its setup sheet is open the search waits: Done lets it go.
     pub(crate) fn kick(&mut self, fx: &mut Vec<Effect>) {
-        // an auto fill outstanding for an earlier generation is asked again for this one (`match_sheet.rs`)
-        self.ask_fill_again(fx);
-        // while a Stage Dive's setup sheet is open, only its fairness line's test fights (`match_sheet.rs`)
-        if self.vm.desk.sheet.is_some() {
-            self.test_match(fx);
-            return;
-        }
         if !self.can_ask() || !self.fighters_known || self.held || self.balance_failed || self.vm.waiting {
             return;
         }
@@ -269,15 +270,19 @@ impl AppState {
         // a Stage Dive's Balance (`dive_balance.rs`) counts as numbers
         let numbers = b.stats.is_some() || b.dive.is_some();
         if !numbers && b.running.is_none() && !self.measuring && !self.balance_stopped {
-            if self.vm.draft.handicap == [1.0, 1.0] && !self.keeps_handicap() {
-                self.auto_balance(fx);
-            } else {
+            let set = match self.vm.draft.game {
+                Game::Boxing | Game::BarFight => self.vm.draft.handicap != [1.0, 1.0] || self.keeps_handicap(),
+                Game::StageDive => self.vm.draft.dive.pace > 0.0,
+            };
+            if set {
                 self.measure(fx);
+            } else {
+                self.auto_balance(fx);
             }
             return;
         }
         let ready = numbers || (self.balance_stopped && b.running.is_none() && !self.measuring);
-        if ready && self.vm.shortlist.state == SearchState::Idle {
+        if ready && self.vm.shortlist.state == SearchState::Idle && self.vm.desk.sheet.is_none() {
             self.start_search(fx);
         }
     }
@@ -403,7 +408,24 @@ impl AppState {
             return;
         }
         let d = &mut self.vm.draft;
-        d.fighters[side] = name.to_string();
+        let mut pair = d.fighters.clone();
+        let was = std::mem::replace(&mut pair[side], name.to_string());
+        // nobody is in a Free For All twice: who was here takes the other's spot
+        for there in d.dive.others.iter_mut().filter(|there| *there == name) {
+            there.clone_from(&was);
+        }
+        self.new_pair(pair);
+        let mut dive = self.vm.draft.dive.clone();
+        if game == Game::StageDive {
+            self.new_stage(&mut dive);
+            self.vm.draft.dive = dive;
+        }
+    }
+
+    /// Two other fighters in the corners: a new match-up, from its own start (`start_pair`).
+    pub(super) fn new_pair(&mut self, pair: [String; 2]) {
+        let d = &mut self.vm.draft;
+        d.fighters = pair;
         // The request row the draft was started from (hidden) goes once the two are not its pair any more, so this
         // video never answers it; what the request fields show stays, to keep or clear by hand.
         if d.request.fight.as_deref().is_some_and(|fight| {
@@ -537,6 +559,11 @@ impl AppState {
         }
         let even = [1.0, 1.0];
         let handicap = (self.vm.roster.as_ref()).map_or(even, |r| start_handicap(r, &self.vm.draft.fighters, game));
+        if game == Game::StageDive {
+            let mut dive = self.vm.draft.dive.clone();
+            self.new_stage(&mut dive);
+            self.vm.draft.dive = dive;
+        }
         let d = &mut self.vm.draft;
         d.base = None;
         d.game = game;
@@ -559,6 +586,7 @@ impl AppState {
             seed: d.seed,
             captions: d.captions.clone(),
             captions_edited: d.captions_edited,
+            dials: (d.dive.pace, d.dive.home.clone()),
             found: no_moves.then(|| Box::new(self.found())),
             key,
         };
@@ -633,6 +661,10 @@ impl AppState {
         d.captions_edited = kept.captions_edited;
         let same = self.key_of(&d).as_ref() == Some(&kept.key);
         d.seed = kept.seed.filter(|_| same);
+        d.dive.undial();
+        if same {
+            (d.dive.pace, d.dive.home) = kept.dials;
+        }
         // the same pair: what is kept of it for the other games stays
         let others = std::mem::take(&mut self.kept);
         self.open_draft(d, fx);

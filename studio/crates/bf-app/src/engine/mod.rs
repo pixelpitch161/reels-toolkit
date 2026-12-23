@@ -2,15 +2,12 @@
 //! the code that answers it.
 //!
 //! The coordinator never does long work itself. Describing a fight, loading the roster, and everything the nine
-//! handlers start (balance, search, takes, pictures, health, finding, jobs, files, the setup sheet's fills and tests)
-//! runs on a thread of its own, started with [`Ctx::spawn`], and answers through the [`EventSender`] in [`Ctx`]. The
+//! handlers start (balance, search, takes, pictures, health, finding, jobs, files) runs on a thread of its own, started with [`Ctx::spawn`], and answers through the [`EventSender`] in [`Ctx`]. The
 //! coordinator's routing is written once, here:
 //!
 //! - `LoadRoster`, `DescribeFight`, `SetWorkers`, `PreviewBusy` and `Shutdown` are answered here;
-//! - a Stage Dive's `FillPlaces` and `TestMatch` (the setup sheet's auto fills and fairness line) go to
-//!   [`fill::handle`];
 //! - `AutoBalance`, `Measure` and `StopBalance` go to [`balance::handle`];
-//! - a Stage Dive's Balance, search, finding and health go on from their handlers to [`dive`] (Task 21b);
+//! - a Stage Dive's work goes on from its handler to [`dive`];
 //! - `StartSearch`, `StopSearch` and `SetFilters` go to [`search::handle`];
 //! - `LoadTake` and `WallTakes` go to [`takes::handle`];
 //! - `CardFrames`, `ArenaPreviews`, `PagePreview` and `StopPictures` go to [`frames::handle`];
@@ -48,7 +45,6 @@ pub mod content;
 pub mod convert;
 pub mod dive;
 pub mod files;
-pub mod fill;
 pub mod finder;
 pub mod frames;
 pub mod health;
@@ -289,7 +285,6 @@ struct Handlers {
     finder: finder::State,
     jobs: jobs::State,
     files: files::State,
-    fill: fill::State,
 }
 
 /// The coordinator: takes commands until `Shutdown` or until the interface has gone, then ends the engine.
@@ -334,7 +329,6 @@ fn route(h: &mut Handlers, describer: &Describer, ctx: &Ctx, command: Command) {
         Command::PreviewBusy(busy) => ctx.preview_busy.store(busy, Ordering::SeqCst),
         // The coordinator ends before routing it.
         Command::Shutdown => {}
-        c @ (Command::FillPlaces { .. } | Command::TestMatch { .. }) => fill::handle(&mut h.fill, ctx, c),
         c @ (Command::AutoBalance { .. } | Command::Measure { .. } | Command::StopBalance) => {
             balance::handle(&mut h.balance, ctx, c)
         }
@@ -782,14 +776,6 @@ pub(crate) mod tests {
             Command::OpenFile {
                 path: unused.join("video.mp4"),
             },
-            Command::FillPlaces {
-                r#gen: 1,
-                draft: d.clone(),
-            },
-            Command::TestMatch {
-                r#gen: 1,
-                draft: d.clone(),
-            },
             Command::LoadRoster,
         ];
         for c in commands {
@@ -813,114 +799,6 @@ pub(crate) mod tests {
         std::thread::sleep(Duration::from_millis(100));
         _ = std::fs::remove_dir_all(root.join("cache"));
         std::fs::remove_dir(&root).expect("the engine left nothing else in its temp folder");
-    }
-
-    /// The setup sheet's asks, answered by the engine with their generation: an auto fill's places (a locked place
-    /// kept, the others fighters with a Stage Dive row) tagged with the fill asked, and the fairness line's shares
-    /// side by side, adding up to 1; words when the match cannot be filled or tested. A newer fill silences the older.
-    #[test]
-    #[cfg_attr(
-        debug_assertions,
-        ignore = "slow in debug: cargo test -p bf-app --release --lib engine::"
-    )]
-    fn the_sheets_asks_are_answered_by_test_fights() {
-        use crate::model::draft::{Fill, Kind, Place};
-        let (engine, root) = test_engine();
-        let mut d = starting_draft();
-        d.game = bf_core::fightfile::Game::StageDive;
-        d.dive.kind = Kind::Pairs;
-        d.dive.fill = Fill::Fairest;
-        d.dive.places = vec![
-            Place::default(),
-            Place {
-                name: Some("TUBA".to_string()),
-                locked: true,
-            },
-        ];
-        // an older fill, stopped by the newer
-        engine.send(Command::FillPlaces {
-            r#gen: 3,
-            draft: d.clone(),
-        });
-        d.dive.fill = Fill::SameFamily;
-        engine.send(Command::FillPlaces {
-            r#gen: 4,
-            draft: d.clone(),
-        });
-        let e = wait_for(&engine, 300.0, |e| {
-            assert!(
-                !matches!(e, Event::PlacesFilled { r#gen: 3, .. }),
-                "the older fill answered"
-            );
-            matches!(e, Event::PlacesFilled { .. })
-        });
-        let Event::PlacesFilled {
-            r#gen: 4,
-            fill: Fill::SameFamily,
-            places: Ok(places),
-        } = e
-        else {
-            panic!("{e:?}");
-        };
-        assert_eq!(places.len(), 2);
-        assert_eq!(places[1], "TUBA", "locked");
-        let family = |n: &str| bf_stagedive::kit::kit(n).map(|k| k.family);
-        assert_eq!(family(&places[0]), family("FLUTE"), "{places:?}");
-
-        d.dive.places[0].name = Some(places[0].clone());
-        engine.send(Command::TestMatch {
-            r#gen: 5,
-            draft: d.clone(),
-        });
-        let e = wait_for(&engine, 300.0, |e| matches!(e, Event::MatchTested { .. }));
-        let Event::MatchTested {
-            r#gen: 5,
-            shares: Ok(shares),
-        } = e
-        else {
-            panic!("{e:?}");
-        };
-        assert_eq!(shares.len(), 2);
-        assert!((shares.iter().sum::<f64>() - 1.0).abs() < 1e-9, "{shares:?}");
-
-        // in words: a place that says Add cannot be tested
-        d.dive.places[0] = Place::default();
-        engine.send(Command::TestMatch { r#gen: 6, draft: d });
-        let e = wait_for(&engine, 30.0, |e| matches!(e, Event::MatchTested { .. }));
-        assert!(
-            matches!(&e, Event::MatchTested { r#gen: 6, shares: Err(w) } if w.contains("where it says Add")),
-            "{e:?}"
-        );
-        engine.send(Command::Shutdown);
-        drop(engine);
-        _ = std::fs::remove_dir_all(root);
-    }
-
-    /// What is not a Stage Dive is answered in words at once, by the real engine too.
-    #[test]
-    fn the_sheets_asks_of_another_game_are_answered_in_words() {
-        let (engine, root) = test_engine();
-        let d = starting_draft();
-        engine.send(Command::FillPlaces {
-            r#gen: 4,
-            draft: d.clone(),
-        });
-        let e = wait_for(&engine, 5.0, |e| matches!(e, Event::PlacesFilled { .. }));
-        assert!(
-            matches!(&e, Event::PlacesFilled { r#gen: 4, places: Err(w), .. }
-                if w == "Only a Stage Dive has places to fill."),
-            "{e:?}"
-        );
-        engine.send(Command::TestMatch { r#gen: 5, draft: d });
-        let e = wait_for(&engine, 5.0, |e| matches!(e, Event::MatchTested { .. }));
-        assert!(
-            matches!(&e, Event::MatchTested { r#gen: 5, shares: Err(w) }
-                if w == "Only a Stage Dive has test fights for its match."),
-            "{e:?}"
-        );
-        engine.send(Command::Shutdown);
-        drop(engine);
-        _ = std::fs::remove_dir_all(root);
     }
 
     /// A pair that its game has no moves for (Task V13) is refused by every command that would fight, balance, search,
@@ -949,8 +827,7 @@ pub(crate) mod tests {
         assert_eq!(words(&d), "No music is written for Trumpet vs Kazoo yet.");
     }
 
-    /// The same of a Stage Dive, whether the one without moves leads a side or is in a place of its own: mixed pairs,
-    /// first with a lead and then with a partner that has none. Its setup sheet's two asks are answered so too.
+    /// The same of a Stage Dive, whether the one without moves is the first of its team or beside it.
     #[test]
     fn a_stage_dive_without_moves_is_refused_by_every_command() {
         const PAIRS: &str = include_str!("../../../../fights/dive/pairs.toml");
@@ -962,11 +839,8 @@ pub(crate) mod tests {
                     .replace(&format!("\"{name}\""), "\"TARGET DUMMY\"")
             };
             let ff = bf_core::fightfile::FightFile::parse(&new(PAIRS)).expect("still a fight file");
-            let mut d = convert::draft_of(&ff, PAIRS);
+            let d = convert::draft_of(&ff, PAIRS);
             assert!(d.everyone_in(d.game).contains(&"TARGET DUMMY".to_string()), "{name}");
-            // (an auto fill keeps a locked place's fighter)
-            d.dive.fill = crate::model::draft::Fill::Fairest;
-            d.dive.places.iter_mut().for_each(|p| p.locked = true);
             refused_by_every_command(&d, new(PAIRS), sentence);
         }
     }
@@ -987,7 +861,7 @@ pub(crate) mod tests {
             Event::TakeFailed { problem, .. } => Some(problem.clone()),
             _ => None,
         };
-        let mut asked: Vec<(Command, Said)> = vec![
+        let asked: Vec<(Command, Said)> = vec![
             (
                 Command::DescribeFight {
                     r#gen: 1,
@@ -1086,28 +960,6 @@ pub(crate) mod tests {
                 },
             ),
         ];
-        if d.game == bf_core::fightfile::Game::StageDive {
-            asked.push((
-                Command::FillPlaces {
-                    r#gen: 1,
-                    draft: d.clone(),
-                },
-                |e| match e {
-                    Event::PlacesFilled { places, .. } => places.clone().err(),
-                    _ => None,
-                },
-            ));
-            asked.push((
-                Command::TestMatch {
-                    r#gen: 1,
-                    draft: d.clone(),
-                },
-                |e| match e {
-                    Event::MatchTested { shares, .. } => shares.clone().err(),
-                    _ => None,
-                },
-            ));
-        }
         for (command, said) in asked {
             let what: String = format!("{command:?}").chars().take(40).collect();
             engine.send(command);

@@ -1,391 +1,256 @@
-//! A Stage Dive's Balance (design 8.4): the match as set (kind, sides, stage, start squares, the clock of its tempo),
-//! played from the draft's fight file on [`TESTS`] seeds from `BALANCE_SEED0`, as `ballfight balance` and the setup
-//! sheet's fairness line play it. Fair is every side winning 30 percent or more of the decided test matches, or in a
-//! Free For All every fighter at least six tenths of an even share (`bf_story::FAIR`).
+//! A Stage Dive's Balance: the two dials that make its fights end when the video needs it and keep the stage from
+//! deciding them ([`bf_dive::dial`]), found with a few hundred test fights of exactly this match on exactly this stage,
+//! in about a second on one thread.
 //!
-//! No handicap: when a squad's side wins under 40 percent, Balance takes BL2's one step (`bf_story::balance_dive`: the
-//! weaker side one more, or the stronger one fewer when the weaker is at four; the stage and the squares following)
-//! and tests again. When that match is the better one, the step is the answer ([`DiveBalance::step`], the draft's match
-//! as the step made it); when neither is fair, the squads can't be made. An unfair one on one or mixed pairs can't be made as Stage Dive (the request waits for
-//! boxing or Bar Fight); an unfair Free For All can't be made until its places change.
+//! What the dials can't do is said in a sentence ([`DiveBalance::trouble`]), with a stage where the same match works
+//! ([`DiveBalance::offer`]).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use bf_core::fightfile::Game;
-use bf_stagedive::lineup::Kind;
-use bf_stagedive::play::Setup;
-use bf_story::{BALANCE_SEED0, Halt, Shares, balance_dive};
+use bf_core::fightfile::{Game, PLAIN_STAGE};
+use bf_dive::dial::{Dials, Trouble, dial, form, trouble};
+use bf_dive::setup::Setup;
 
-use crate::engine::fill::{MATCH_TESTS, Tests};
 use crate::engine::{Ctx, convert};
 use crate::model::Gen;
 use crate::model::balance::DiveBalance;
-use crate::model::draft::{DiveDraft, Draft, Start};
+use crate::model::draft::{DiveDraft, Draft};
+use crate::model::stages::{StageChoice, shapes_for};
 use crate::seam::Event;
+use crate::wording;
 
-/// How many test matches Balance plays a test: the fairness line's count (design 8.4; bf-cli `balance`).
-pub const TESTS: u64 = MATCH_TESTS;
+/// How many fights say how a match goes with the dials it has.
+pub const FIGHTS: u32 = 100;
+/// How many other stages an unfit match is tried on at most.
+const OFFERS: usize = 4;
 
-/// `AutoBalance` (`step`: BL2 may change the match) or `Measure` (the match as it stands) of a Stage Dive draft, on
-/// the engine's threads: `Event::DiveBalanced`, or `Event::BalanceFailed` in words when the match cannot be played.
-/// A stopped run sends nothing.
-pub fn run(ctx: &Ctx, r#gen: Gen, draft: &Draft, cancel: &AtomicBool, step: bool) {
-    let tests = Tests {
-        count: TESTS,
-        workers: ctx.workers(),
-        cancel,
-    };
-    let event = match judge(draft, &tests, step) {
+/// What is asked of a match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// Its dials, found anew.
+    Dial,
+    /// How its fights go with the dials it has (an opened fight file's); found when it has none.
+    Keep,
+}
+
+/// `AutoBalance` or `Measure` of a Stage Dive draft: `Event::DiveBalanced`, or `Event::BalanceFailed` in words when the
+/// match can't be fought. A stopped run sends nothing.
+pub fn run(ctx: &Ctx, r#gen: Gen, draft: &Draft, cancel: &AtomicBool, ask: Ask) {
+    let stop = || cancel.load(Ordering::SeqCst);
+    let event = match judge(draft, ask, &stop) {
         Ok(balance) => Event::DiveBalanced { r#gen, balance },
-        Err(Halt::Cancelled) => return,
-        Err(Halt::Failed(text)) => Event::BalanceFailed { r#gen, text },
+        Err(text) => Event::BalanceFailed { r#gen, text },
     };
-    if !cancel.load(Ordering::SeqCst) {
+    if !stop() {
         ctx.emit(event);
     }
 }
 
-/// Balance of the draft's Stage Dive (see the module's notes); `step` lets BL2 change an unfair squad. `Halt::Failed`
-/// holds a sentence: the draft is not a Stage Dive, a place says Add, or a match broke off.
-pub fn judge(draft: &Draft, tests: &Tests, step: bool) -> Result<DiveBalance, Halt> {
+/// Balance of the draft's Stage Dive (see the module's notes), cut short when `stop` says so (the answer is worth nothing
+/// then); or why it can't be fought, in words.
+pub fn judge(draft: &Draft, ask: Ask, stop: &dyn Fn() -> bool) -> Result<DiveBalance, String> {
     let t0 = Instant::now();
     if draft.game != Game::StageDive {
-        return Err(Halt::Failed(
-            "Only a Stage Dive is balanced by its test matches.".to_string(),
-        ));
+        return Err("Only a Stage Dive has dials.".to_string());
     }
-    let ff = convert::fight_file(draft).map_err(Halt::Failed)?;
-    let setup = Setup::from_fight_file(&ff, 0).map_err(|e| Halt::Failed(failed(&e.to_string())))?;
-    let seeds = BALANCE_SEED0..BALANCE_SEED0 + tests.count;
-    let leave = step.then(|| (ff.dive.start.as_str(), ff.seed.unwrap_or(0)));
-    let found = match balance_dive(&setup, leave, seeds, tests.workers, tests.cancel) {
-        Ok(found) => found,
-        Err(Halt::Failed(why)) => return Err(Halt::Failed(failed(&why))),
-        Err(Halt::Cancelled) => return Err(Halt::Cancelled),
-    };
-    let shares = found.shares();
-    Ok(DiveBalance {
-        shares: shares.per_side.clone(),
-        no_ko: shares.no_ko,
-        fights: u32::try_from(tests.count).unwrap_or(u32::MAX),
-        fair: shares.fair,
-        step: found.step().map(|(stepped, _)| step_draft(&draft.dive, stepped)),
-        why: (!shares.fair).then(|| why_not(setup.kind, &found.first, step, found.tried.is_some())),
-        seconds: t0.elapsed().as_secs_f64(),
-    })
-}
-
-/// "The balance could not finish: ...", as a sentence.
-fn failed(why: &str) -> String {
-    crate::engine::balance::failed("balance", why)
-}
-
-/// Why an unfair match can't be made as Stage Dive, as a clause (design 8.4). `step` says whether Balance could
-/// take BL2's step, `tried` whether it did (and the match stayed unfair).
-fn why_not(kind: Kind, first: &Shares, step: bool, tried: bool) -> String {
-    if first.per_side.iter().sum::<f64>() <= 0.0 {
-        return "none of the test matches ended in a K.O.".to_string();
-    }
-    match kind {
-        Kind::Duel => "the one on one isn't fair, so the request waits for boxing or Bar Fight".to_string(),
-        Kind::Pairs => "the mixed pairs aren't fair; other partners or an auto fill may make them fair, or the \
-                        request waits for boxing or Bar Fight"
-            .to_string(),
-        Kind::Squads if tried => "the squads are still uneven after Balance gave one side one more (or the other \
-                                  one fewer)"
-            .to_string(),
-        Kind::Squads if step => {
-            "the squads are uneven, and these head counts leave Balance no step to take".to_string()
+    let mut balance = match why_not(draft) {
+        // it can't be fought here, so only another stage is left to say
+        Some(why) => DiveBalance::refused(why),
+        None => {
+            let setup = super::setup_of(draft)?;
+            let dials = match ask {
+                Ask::Keep if draft.dive.pace > 0.0 => Dials {
+                    pace: setup.pace,
+                    home: setup.home.clone(),
+                    form: form(&setup.with_seed(1), FIGHTS),
+                },
+                _ => dial(&setup, stop),
+            };
+            of_dials(draft, &setup, dials)
         }
-        Kind::Squads => "the squads are uneven".to_string(),
-        Kind::FreeForAll => "the Free For All isn't fair until its places change".to_string(),
+    };
+    if balance.trouble.is_some() && !stop() {
+        balance.offer = offer(draft, stop);
+    }
+    balance.seconds = t0.elapsed().as_secs_f64();
+    Ok(balance)
+}
+
+/// Why the draft's match can't be fought on its stage, when another stage would do; anything else that is wrong with it is
+/// the fight file's to say.
+fn why_not(draft: &Draft) -> Option<String> {
+    let mut plain = draft.clone();
+    plain.dive.stage = StageChoice::Plain;
+    plain.dive.settle(0);
+    let elsewhere = plain.dive.trouble(&plain.fighters).is_none() && convert::fight_file(&plain).is_ok();
+    draft.dive.trouble(&draft.fighters).filter(|_| elsewhere)
+}
+
+/// What the desk says of the draft's match with these dials.
+fn of_dials(draft: &Draft, setup: &Setup, dials: Dials) -> DiveBalance {
+    let words = trouble(&dials).map(|t| match t {
+        Trouble::Unfair { side } => {
+            let wins = dials.form.wins.get(usize::from(side)).copied().unwrap_or(0.0);
+            format!(
+                "Not fair here: {} would win {} of 100.",
+                side_name(setup, side.into()),
+                (100.0 * wins).round() as u32
+            )
+        }
+        Trouble::TooSlow => format!("This stage is too slow for {}: hardly any ends in time.", draft.dive.fight_words()),
+        Trouble::TooFast => format!("This stage is too tight for {}: it is over too soon.", draft.dive.fight_words()),
+    });
+    DiveBalance {
+        pace: dials.pace,
+        home: dials.home,
+        shares: dials.form.wins,
+        fights: dials.form.fights,
+        on_time: dials.form.on_time,
+        fits: dials.form.fits,
+        trouble: words,
+        offer: None,
+        seconds: 0.0,
     }
 }
 
-/// The draft's match as BL2's step `stepped` made it: the squads' new head counts; the stage on Auto stays Auto
-/// (the step's stage is the size for the new head count), a stage set by hand becomes the step's; the start keeps
-/// its kind with the step's squares (a preset whose squares the step kept, the preset itself; one whose squares it
-/// could not keep, those squares as moved from it).
-pub fn step_draft(dive: &DiveDraft, stepped: &Setup) -> DiveDraft {
-    let mut out = dive.clone();
-    let count = |side: usize| {
-        stepped
-            .sides
-            .get(side)
-            .map_or(0, |s| u8::try_from(s.len()).unwrap_or(u8::MAX))
-    };
-    out.counts = [count(0), count(1)];
-    out.stage = dive.stage.map(|_| stepped.stage);
-    let squares: Vec<[u8; 2]> = (stepped.squares.iter())
-        .map(|q| [u8::try_from(q.c).unwrap_or(0), u8::try_from(q.r).unwrap_or(0)])
-        .collect();
-    match &dive.start {
-        Start::Dice(_) => out.start = Start::Dice(squares),
-        Start::Hand(_) => out.start = Start::Hand(squares),
-        Start::Line | Start::Wall | Start::Arrow | Start::Ring => {
-            if out.squares() != squares {
-                out.moved_from = out.choice();
-                out.start = Start::Hand(squares);
-            }
+/// A side as the desk calls it: "Flute" for a team of one instrument too, "Flute and Tuba" for a mixed one.
+fn side_name(setup: &Setup, side: usize) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for kit in setup.sides.get(side).into_iter().flatten() {
+        let name = wording::display_name(kit.key);
+        if !names.contains(&name) {
+            names.push(name);
         }
     }
-    out
+    wording::list(&names.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// The draft's match on another stage, its start settled there.
+pub(crate) fn moved_to(draft: &Draft, stage: &StageChoice) -> Draft {
+    let mut there = draft.clone();
+    there.dive.stage = stage.clone();
+    there.dive.settle(draft.music_seed);
+    there
+}
+
+/// A ready stage where the draft's match is fair and on time: the plain square before the others. None when a few of them
+/// don't do either, or `stop` says so.
+fn offer(draft: &Draft, stop: &dyn Fn() -> bool) -> Option<StageChoice> {
+    let shapes = shapes_for(draft.dive.heads());
+    (std::iter::once(PLAIN_STAGE).chain(shapes))
+        .map(StageChoice::of_key)
+        .filter(|stage| *stage != draft.dive.stage)
+        .take(OFFERS)
+        .take_while(|_| !stop())
+        .find(|stage| {
+            let there = moved_to(draft, stage);
+            super::setup_of(&there).is_ok_and(|setup| trouble(&dial(&setup, stop)).is_none())
+        })
+        .filter(|_| !stop())
+}
+
+/// The draft's match with what Balance found: its dials.
+pub(crate) fn with_dials(dive: &DiveDraft, balance: &DiveBalance) -> DiveDraft {
+    DiveDraft {
+        pace: balance.pace,
+        home: balance.home.clone(),
+        ..dive.clone()
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::engine::tests::starting_draft;
-    use crate::model::draft::Kind as DraftKind;
-    use bf_stagedive::lineup::{Formation, formation};
-    use bf_stagedive::stage::size_for;
-    use bf_story::balance_squads_from;
+    use bf_dive::lineup::Kind;
 
-    /// A Stage Dive of FLUTE vs TROMBONE (the starting pair) of `kind`.
-    fn dive(kind: DraftKind) -> Draft {
-        let mut d = starting_draft();
-        d.game = Game::StageDive;
-        d.dive.kind = kind;
-        d
+    use super::*;
+    use crate::engine::dive::teams_sample;
+    use crate::engine::{test_engine, wait_for};
+    use crate::model::stages::OwnStage;
+    use crate::seam::Command;
+
+    /// Balance finds dials with which the sample's fights are fair and on time; the same dials kept say the same about
+    /// as well, and the engine answers `AutoBalance` and `Measure` with them.
+    #[test]
+    fn the_dials_make_the_sample_fair_and_on_time() {
+        let mut draft = teams_sample();
+        let b = judge(&draft, Ask::Dial, &|| false).expect("dials");
+        assert_eq!((b.trouble.as_deref(), &b.offer), (None, &None), "{b:?}");
+        assert!(b.pace > 0.0 && b.home.len() == 2 && b.shares.len() == 2, "{b:?}");
+        assert!(b.on_time > 0.3 && b.shares.iter().all(|s| (0.3..=0.7).contains(s)), "{b:?}");
+
+        draft.dive = with_dials(&draft.dive, &b);
+        let kept = judge(&draft, Ask::Keep, &|| false).expect("measured");
+        assert_eq!((kept.pace, &kept.home), (b.pace, &b.home));
+        assert!((kept.on_time - b.on_time).abs() < 0.25, "{kept:?} beside {b:?}");
+
+        let (engine, root) = test_engine();
+        for (generation, ask) in [
+            (3, Command::AutoBalance { r#gen: 3, draft: draft.clone() }),
+            (4, Command::Measure { r#gen: 4, draft: draft.clone() }),
+        ] {
+            engine.send(ask);
+            let answer = wait_for(&engine, 60.0, |e| {
+                matches!(e, Event::DiveBalanced { .. } | Event::BalanceFailed { .. })
+            });
+            let Event::DiveBalanced { r#gen, balance } = answer else {
+                panic!("{answer:?}");
+            };
+            assert_eq!((r#gen, balance.trouble), (generation, None));
+        }
+        engine.send(Command::Shutdown);
+        drop(engine);
+        _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Shares that say side `weak` of two wins 26 percent.
-    fn weak(side: usize) -> Shares {
-        let mut per_side = vec![0.74, 0.74];
-        per_side[side] = 0.26;
-        Shares {
-            per_side,
-            no_ko: 0.0,
-            fair: false,
-            fits: 0,
+    /// A match its stage has no room for is said in one line, with a stage where it works.
+    #[test]
+    fn a_stage_that_does_not_do_offers_another() {
+        let mut draft = teams_sample();
+        draft.dive.a_side = 4;
+        draft.dive.stage = StageChoice::of_key("club");
+        draft.dive.settle(1);
+        let b = judge(&draft, Ask::Dial, &|| false).expect("an answer");
+        assert_eq!(b.trouble.as_deref(), Some("This stage is too small for a 4 v 4."));
+        let there = moved_to(&draft, b.offer.as_ref().expect("another stage"));
+        assert_eq!(there.dive.trouble(&there.fighters), None);
+        assert_eq!(judge(&there, Ask::Dial, &|| false).expect("dials").trouble, None);
+        // one of the user's own in pieces, the same
+        draft.dive.stage = StageChoice::Own(OwnStage {
+            name: "Apart".to_string(),
+            rows: ["######", "######", "......", "######", "######"].map(String::from).to_vec(),
+        });
+        let b = judge(&draft, Ask::Dial, &|| false).expect("an answer");
+        assert!(b.trouble.is_some_and(|t| t.contains("reach everyone")), "said in words");
+        assert!(b.offer.is_some());
+    }
+
+    /// Every kind of fight at its largest gets an answer that makes sense.
+    #[test]
+    fn the_largest_fights_are_dialled() {
+        for (kind, stage) in [(Kind::Teams, "field"), (Kind::FreeForAll, "corners")] {
+            let mut draft = teams_sample();
+            draft.dive.kind = kind;
+            (draft.dive.a_side, draft.dive.players) = (4, 6);
+            draft.dive.others = ["OBOE", "TUBA", "HARP", "CELLO"].map(String::from).to_vec();
+            draft.dive.stage = StageChoice::of_key(stage);
+            draft.dive.settle(1);
+            let b = judge(&draft, Ask::Dial, &|| false).expect("dials");
+            assert_eq!(b.home.len(), draft.dive.counts().len());
+            assert!((b.shares.iter().sum::<f64>() - 1.0).abs() < 1e-9, "{b:?}");
         }
     }
 
-    /// The set-up the draft's fight file plays.
-    fn setup_of(d: &Draft) -> Setup {
-        Setup::from_fight_file(&convert::fight_file(d).expect("a fight file"), 0).expect("a set-up")
-    }
-
-    /// The draft as `step_draft` made it plays exactly the step's set-up.
-    fn plays_the_step(d: &Draft, stepped: &Setup) {
-        let mut after = d.clone();
-        after.dive = step_draft(&d.dive, stepped);
-        let s = setup_of(&after);
-        let names = |s: &Setup| -> Vec<Vec<&str>> {
-            s.sides
-                .iter()
-                .map(|side| side.iter().map(|k| k.fighter).collect())
-                .collect()
-        };
-        assert_eq!(names(&s), names(stepped));
-        assert_eq!((s.stage, &s.squares), (stepped.stage, &stepped.squares));
-    }
-
-    /// BL2: a squad side under 40 percent gets one more; the stage follows the head count (3 v 3 on 7 x 7 becomes
-    /// 4 v 3, still 7 x 7; 2 v 2 on 6 x 6 becomes 3 v 2 on 7 x 7), the preset's squares are the preset's for the new
-    /// line-up, and the draft the answer carries plays that set-up.
     #[test]
-    fn bl2_adds_one_to_the_weaker_squad() {
-        let d = dive(DraftKind::Squads);
-        let setup = setup_of(&d);
-        let stepped = balance_squads_from(&setup, &weak(0), "line", 0).expect("a step");
-        assert_eq!([stepped.sides[0].len(), stepped.sides[1].len()], [4, 3]);
-        assert_eq!(stepped.sides[0][3].fighter, "FLUTE");
-        assert_eq!(stepped.stage, size_for(7));
-        assert_eq!(stepped.squares, formation(stepped.stage, &[4, 3], Formation::Line));
-        let after = step_draft(&d.dive, &stepped);
-        assert_eq!((after.counts, after.stage, &after.start), ([4, 3], None, &Start::Line));
-        plays_the_step(&d, &stepped);
-
-        // the right side, from 2 v 2 (6 x 6) to 2 v 3 (7 x 7), from Arrow
-        let mut d = dive(DraftKind::Squads);
-        d.dive.counts = [2, 2];
-        d.dive.start = Start::Arrow;
-        let setup = setup_of(&d);
-        assert_eq!(setup.stage, 6);
-        let stepped = balance_squads_from(&setup, &weak(1), "arrow", 0).expect("a step");
-        assert_eq!(step_draft(&d.dive, &stepped).counts, [2, 3]);
-        assert_eq!(stepped.stage, 7);
-        assert_eq!(step_draft(&d.dive, &stepped).start, Start::Arrow);
-        plays_the_step(&d, &stepped);
-
-        // the dice's squares on a stage that keeps its size: kept, the extra fighter on a free square of its half
-        let mut d = dive(DraftKind::Squads);
-        d.dive.start_from(crate::model::draft::StartChoice::Dice, 7);
-        let setup = setup_of(&d);
-        let stepped = balance_squads_from(&setup, &weak(1), "dice", 0).expect("a step");
-        let after = step_draft(&d.dive, &stepped);
-        assert!(
-            matches!(&after.start, Start::Dice(sq) if sq.len() == 7),
-            "{:?}",
-            after.start
-        );
-        plays_the_step(&d, &stepped);
-    }
-
-    /// BL2: a weaker side already at four can't grow, so the other side has one fewer (4 v 4 becomes 4 v 3); a
-    /// stage set by hand becomes the step's.
-    #[test]
-    fn bl2_removes_one_when_at_four() {
-        let mut d = dive(DraftKind::Squads);
-        d.dive.counts = [4, 4];
-        d.dive.stage = Some(8);
-        let setup = setup_of(&d);
-        let stepped = balance_squads_from(&setup, &weak(0), "line", 0).expect("a step");
-        assert_eq!([stepped.sides[0].len(), stepped.sides[1].len()], [4, 3]);
-        let after = step_draft(&d.dive, &stepped);
-        assert_eq!((after.counts, after.stage), ([4, 3], Some(size_for(7))));
-        plays_the_step(&d, &stepped);
-        // no step for anything but squads
-        let duel = setup_of(&dive(DraftKind::Duel));
-        assert!(balance_squads_from(&duel, &weak(0), "line", 0).is_none());
-    }
-
-    /// Why an unfair match can't be made, by kind (design 8.4).
-    #[test]
-    fn why_by_kind() {
-        let w = weak(0);
-        assert_eq!(
-            why_not(Kind::Duel, &w, true, false),
-            "the one on one isn't fair, so the request waits for boxing or Bar Fight"
-        );
-        assert!(why_not(Kind::Pairs, &w, true, false).contains("other partners or an auto fill"));
-        assert!(why_not(Kind::FreeForAll, &w, true, false).contains("until its places change"));
-        assert!(why_not(Kind::Squads, &w, true, true).starts_with("the squads are still uneven"));
-        assert_eq!(why_not(Kind::Squads, &w, false, false), "the squads are uneven");
-        let none = Shares {
-            per_side: vec![0.0, 0.0],
-            no_ko: 1.0,
-            fair: false,
-            fits: 0,
+    fn a_stopped_balance_ends_at_once_and_only_a_stage_dive_has_one() {
+        let draft = teams_sample();
+        let t0 = Instant::now();
+        assert!(judge(&draft, Ask::Dial, &|| true).is_ok());
+        assert!(t0.elapsed().as_secs_f64() < 10.0);
+        let boxing = Draft {
+            game: Game::Boxing,
+            ..draft
         };
-        assert_eq!(
-            why_not(Kind::Duel, &none, true, false),
-            "none of the test matches ended in a K.O."
-        );
-    }
-
-    /// An unfair one on one is "Can't make as Stage Dive": no step, the words say the request waits for boxing or
-    /// Bar Fight. Found by the real engine: of the fighters with a Stage Dive row, the first opponent whose one on
-    /// one with the Flute is unfair on Balance's 400.
-    #[test]
-    fn duel_unfair_cant_make() {
-        let cancel = AtomicBool::new(false);
-        let tests = |count| Tests {
-            count,
-            workers: 4,
-            cancel: &cancel,
-        };
-        let mut d = dive(DraftKind::Duel);
-        let opponents: Vec<String> = crate::engine::fill::offered();
-        let unfair = opponents.iter().filter(|n| n.as_str() != "FLUTE").find_map(|n| {
-            d.fighters[1] = n.clone();
-            let b = judge(&d, &tests(TESTS), true).expect("judged");
-            (!b.fair).then_some(b)
-        });
-        let b = unfair.expect("some one on one with the Flute is unfair");
-        eprintln!("unfair duel: FLUTE vs {}: {:?}", d.fighters[1], b.shares);
-        assert_eq!(b.step, None, "a one on one has no step");
-        assert_eq!(b.fights, 400);
-        assert_eq!(
-            b.why.as_deref(),
-            Some("the one on one isn't fair, so the request waits for boxing or Bar Fight")
-        );
-        assert!(!bf_story::fair_shares(&b.shares));
-        // the fairness line's shares of the same match are Balance's
-        let line = crate::engine::fill::test_match(&d, &tests(TESTS)).expect("tested");
-        assert_eq!(line, b.shares);
-    }
-
-    /// The engine's `AutoBalance` of a Stage Dive answers `DiveBalanced` with Balance's verdict, BL2's step
-    /// allowed; its `Measure` tests the match as it stands. The starting pair's squads of three (Flutes against
-    /// Trombones) are unfair; the step gives the Flutes one more, 4 v 3, which plays fair, and is the answer.
-    #[test]
-    fn the_engine_balances_a_stage_dive() {
-        use crate::engine::{test_engine, wait_for};
-        use crate::seam::Command;
-        let cancel = AtomicBool::new(false);
-        let tests = Tests {
-            count: TESTS,
-            workers: 2,
-            cancel: &cancel,
-        };
-        let d = dive(DraftKind::Squads);
-        let (engine, root) = test_engine();
-        let answer = |engine: &crate::seam::EngineHandle| {
-            let e = wait_for(engine, 120.0, |e| {
-                assert!(
-                    !matches!(e, Event::Problem { .. } | Event::BalanceFailed { .. }),
-                    "{e:?}"
-                );
-                matches!(e, Event::DiveBalanced { .. })
-            });
-            let Event::DiveBalanced { r#gen, balance } = e else {
-                unreachable!()
-            };
-            (
-                r#gen,
-                DiveBalance {
-                    seconds: 0.0,
-                    ..balance
-                },
-            )
-        };
-        let mine = |d: &Draft, step| DiveBalance {
-            seconds: 0.0,
-            ..judge(d, &tests, step).expect("judged")
-        };
-        engine.send(Command::AutoBalance {
-            r#gen: 6,
-            draft: d.clone(),
-        });
-        let (r#gen, balanced) = answer(&engine);
-        eprintln!("FLUTE x3 v TROMBONE x3: {balanced:?}");
-        assert_eq!((r#gen, &balanced), (6, &mine(&d, true)));
-        let stepped = balanced.step.clone().expect("BL2's step");
-        assert!(balanced.fair && balanced.why.is_none());
-        assert_eq!(
-            (stepped.counts, stepped.stage, &stepped.start),
-            ([4, 3], None, &Start::Line)
-        );
-        let mut after = d.clone();
-        after.dive = stepped;
-        let tested = mine(&after, false);
-        assert!(tested.fair);
-        assert_eq!(
-            tested.shares, balanced.shares,
-            "the answer's shares are the step's match's"
-        );
-        // Measure: the match as it stands, unfair, no step
-        engine.send(Command::Measure {
-            r#gen: 7,
-            draft: d.clone(),
-        });
-        let (r#gen, measured) = answer(&engine);
-        assert_eq!((r#gen, &measured), (7, &mine(&d, false)));
-        assert!(!measured.fair && measured.step.is_none());
-        assert_eq!(measured.why.as_deref(), Some("the squads are uneven"));
-        engine.send(Command::Shutdown);
-        std::fs::remove_dir(&root).expect("the engine left its temp folder empty");
-    }
-
-    /// Words, not a panic, for a draft that is no Stage Dive or whose place says Add.
-    #[test]
-    fn a_match_that_cannot_be_played_is_words() {
-        let cancel = AtomicBool::new(false);
-        let tests = Tests {
-            count: 4,
-            workers: 1,
-            cancel: &cancel,
-        };
-        let Err(Halt::Failed(words)) = judge(&starting_draft(), &tests, true) else {
-            panic!("boxing is not balanced here");
-        };
-        assert_eq!(words, "Only a Stage Dive is balanced by its test matches.");
-        let Err(Halt::Failed(words)) = judge(&dive(DraftKind::Pairs), &tests, true) else {
-            panic!("a place says Add");
-        };
-        assert!(words.contains("pick a fighter where it says Add"), "{words}");
+        assert!(judge(&boxing, Ask::Dial, &|| false).is_err());
     }
 }

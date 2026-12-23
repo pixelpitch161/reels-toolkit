@@ -25,9 +25,10 @@ use bf_core::fightfile::Game;
 use super::{Action, AppState, Effect, ViewModel};
 use crate::model::Notice;
 use crate::model::desk::Drawer;
-use crate::model::draft::{DiveDraft, Kind, StartChoice};
+use crate::model::draft::{DiveDraft, Kind, Start};
 use crate::model::episodes::{EpisodeFilter, EpisodeKey, EpisodeRow, ModeFilter, episodes, listed};
 use crate::model::history::{DiveMatch, VideoFacts};
+use crate::model::stages::StageChoice;
 use crate::seam::Command;
 
 /// Why Reopen is held back: the video is not on disk.
@@ -72,18 +73,17 @@ pub fn why_not_post(vm: &ViewModel, row: &EpisodeRow) -> Option<&'static str> {
     }
 }
 
-/// A rematch's Stage Dive match (Task 23c): the kind of the video it rematches, with its head counts (a squad's, a
-/// Free For All's), the fighters from the kind's own start; the places start empty, for the owner or an auto fill.
-fn rematch_match(d: &mut DiveDraft, dive: &DiveMatch) {
-    let head = |i: usize| dive.heads.get(i).copied();
+/// A rematch's Stage Dive match: the kind and the numbers of the video it rematches, its stage (`stage`, when that still
+/// is there) and the kind's own start. A team is one instrument again, and a Free For All's others are the draft's.
+fn rematch_match(d: &mut DiveDraft, dive: &DiveMatch, stage: Option<StageChoice>) {
     d.kind = dive.kind;
     match dive.kind {
-        Kind::Squads => d.counts = [head(0).unwrap_or(3), head(1).unwrap_or(3)],
+        Kind::Teams => d.a_side = dive.heads.first().copied().unwrap_or(d.a_side),
         Kind::FreeForAll => d.players = u8::try_from(dive.heads.len()).unwrap_or(u8::MAX),
-        Kind::Duel | Kind::Pairs => {}
+        Kind::Duel => {}
     }
-    d.places.clear();
-    d.start_from(StartChoice::of_kind(d.kind)[0], 0);
+    d.stage = stage.unwrap_or_else(|| d.stage.clone());
+    d.start_from(Start::usual(d.kind), 0);
 }
 
 /// Episodes' own state.
@@ -183,7 +183,11 @@ impl AppState {
                 {
                     let mut draft = self.request_draft(&row.fighters, row.game);
                     if let Some(dive) = &row.dive {
-                        rematch_match(&mut draft.dive, dive);
+                        let d = &mut draft.dive;
+                        rematch_match(d, dive, self.vm.stages.called(&dive.stage));
+                        d.fill_up(&draft.fighters, &self.pool(), draft.music_seed);
+                        d.settle(draft.music_seed);
+                        self.new_stage(d);
                     }
                     // The new fight shows on the desk, nothing over it.
                     self.go(crate::model::View::Desk, fx);

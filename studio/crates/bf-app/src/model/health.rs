@@ -5,8 +5,8 @@ use bf_core::fightfile::Game;
 use serde::{Deserialize, Serialize};
 
 use crate::model::balance::BalanceStats;
-use crate::model::draft::{Fill, Kind, is_default};
-use crate::model::requests::{Extra, Pair, RequestRow};
+use crate::model::draft::is_default;
+use crate::model::requests::{AskedKind, Extra, Pair, RequestRow};
 
 /// How a request's pair would do as a video, in the words the desk shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -17,9 +17,12 @@ pub enum Health {
     Checking,
     /// At the best handicap each side wins 40 to 60% of the test fights; `left_share` is the left fighter's.
     Fair { left_share: f64 },
-    /// A Stage Dive Free For All's check (Task 21b): every fighter wins six tenths of an even share or more, the least
-    /// `least` and the most `most` of the test matches.
+    /// A Stage Dive Free For All's check: the fighter who wins the least wins `least` of the test fights, the one who
+    /// wins the most `most`.
     FairAll { least: f64, most: f64 },
+    /// A Stage Dive on the autopilot's plan: the app makes it fair on its stage when it finds its fights, or takes
+    /// another stage.
+    MadeFair,
     /// At the best handicap fighter `side` still wins more than 60% of them, `share` of them.
     Uneven { side: usize, share: f64 },
     /// No test fight fits the story, or the check could not finish: why, in words.
@@ -93,6 +96,7 @@ pub fn line(h: &Health, names: [&str; 2]) -> String {
             format!("Fair · each {}%", percent(*least))
         }
         Health::FairAll { least, most } => format!("Fair · each {}% to {}%", percent(*least), percent(*most)),
+        Health::MadeFair => "The app makes it fair".to_string(),
         Health::Uneven { side, share } => format!("Uneven · {} wins {}%", names[(*side).min(1)], percent(*share)),
         Health::CantMake { reason } => format!("Can't make · {reason}"),
         Health::NotInApp { name } => format!("Not in the app · {name}"),
@@ -122,8 +126,8 @@ pub struct HealthRow {
     /// is fed the same way takes the check's figures as its balance.
     #[serde(default)]
     pub fed: String,
-    /// A Stage Dive request's check (Task 21b): its match beyond the pair ([`dive_key`]); `None` for a pair's own
-    /// check. Saved only when set, so a book saved before reads as it was.
+    /// A Stage Dive request's check: its match beyond the pair ([`dive_key`]); `None` for a pair's own check. Saved only
+    /// when set, so a book saved before reads as it was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dive: Option<String>,
     /// A Stage Dive request's fair check: each side's share of the test matches (a Free For All's fighter by
@@ -178,34 +182,23 @@ pub fn checked_game(desk: Game) -> Game {
     }
 }
 
-/// A Stage Dive request's match beyond its pair, as the health book keys it (Task 21b): "pairs: FLUTE, OBOE" for two
-/// teams (the leads' partners), "free_for_all: TUBA, HARP" for many fighters (the third on); `None` for a pair.
+/// A Stage Dive request's match beyond its pair, as the health book keys it: "teams of 3: OBOE | HARP", "free_for_all:
+/// TUBA, HARP", "duel", and with a stage "on twin" after it; `None` for a plain pair.
 pub fn dive_key(extra: &Extra) -> Option<String> {
-    match extra {
-        Extra::None => None,
-        Extra::Partners(partners) => Some(format!("pairs: {}", partners.join(", "))),
-        Extra::Others(others) => Some(format!("free_for_all: {}", others.join(", "))),
-    }
-}
-
-/// One kind of a Stage Dive pair's match, as the autopilot's match chip tests it and the health book keys it (Task
-/// 23c): "kind: duel", "kind: squads", and with the fill that fills its places "kind: pairs, same_family",
-/// "kind: free_for_all, fairest". Never a Stage Dive request's key ([`dive_key`]).
-pub fn chip_key(kind: Kind, fill: Fill) -> String {
-    match kind {
-        Kind::Duel | Kind::Squads => format!("kind: {}", kind.word()),
-        Kind::Pairs | Kind::FreeForAll => {
-            let fill = match fill {
-                Fill::Hand => "hand",
-                Fill::Fairest => "fairest",
-                Fill::SameFamily => "same_family",
-            };
-            format!("kind: {}, {fill}", kind.word())
+    let fight = match &extra.fight {
+        AskedKind::Any => None,
+        AskedKind::Duel => Some("duel".to_string()),
+        AskedKind::Teams { a_side, mates } => {
+            let [left, right] = mates.each_ref().map(|side| side.join(", "));
+            Some(format!("teams of {a_side}: {left} | {right}"))
         }
-    }
+        AskedKind::FreeForAll(others) => Some(format!("free_for_all: {}", others.join(", "))),
+    };
+    let words: Vec<String> = fight.into_iter().chain(extra.stage.map(|key| format!("on {key}"))).collect();
+    (!words.is_empty()).then(|| words.join(" "))
 }
 
-/// The health of the pair's Stage Dive match `dive` (a [`dive_key`] or a [`chip_key`]): Checking while its check
+/// The health of the pair's Stage Dive match `dive` (a [`dive_key`]): Checking while its check
 /// runs (`running`), Can't make with the words of a check that could not finish or of a match that isn't fair, Fair
 /// from its shares, else Not checked yet.
 pub fn match_health(
@@ -227,31 +220,7 @@ pub fn match_health(
     }
 }
 
-/// How far a fair health is from an even share: half the gap between the side that wins least and the one that
-/// wins most (for two sides, the left side's distance from 50 percent); `None` for a health that isn't fair.
-pub fn unevenness(h: &Health) -> Option<f64> {
-    match *h {
-        Health::Fair { left_share } => Some((left_share - 0.5).abs()),
-        Health::FairAll { least, most } => Some((most - least) / 2.0),
-        _ => None,
-    }
-}
-
-/// Of `kinds` with their health, the fairest: the fair one nearest an even share ([`unevenness`]), the earlier on a
-/// tie; `None` when none is fair.
-pub fn fairest_kind(kinds: &[(Kind, Health)]) -> Option<Kind> {
-    let mut best: Option<(Kind, f64)> = None;
-    for (kind, h) in kinds {
-        if let Some(u) = unevenness(h)
-            && best.is_none_or(|(_, b)| u < b)
-        {
-            best = Some((*kind, u));
-        }
-    }
-    best.map(|(kind, _)| kind)
-}
-
-/// A fair Stage Dive match from its shares (Task 21b): two sides as Fair with the left side's share, a Free For All
+/// A fair Stage Dive match from its shares: two sides as Fair with the left side's share, a Free For All
 /// as Fair from the least to the most a fighter wins.
 pub fn fair_dive(shares: &[f64]) -> Health {
     match shares {

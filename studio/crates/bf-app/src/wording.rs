@@ -52,6 +52,28 @@ pub fn plural(n: u64, one: &str, many: &str) -> String {
     format!("{} {}", thousands(n), if n == 1 { one } else { many })
 }
 
+/// What is missing while a Stage Dive has a spot that nobody has yet.
+pub const EVERY_SPOT: &str = "Pick a fighter for every spot.";
+/// What a fight file of the first Stage Dive is answered with.
+pub const FIRST_DIVE: &str = "This is a fight of the old Stage Dive. Its rules are gone, so it can't be played any more.";
+
+/// Several as one says them: "Flute", "Flute and Tuba", "Flute, Tuba and Harp".
+pub fn list(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => (*one).to_string(),
+        [most @ .., last] => format!("{} and {last}", most.join(", ")),
+    }
+}
+
+/// The engine's words as a sentence: "9 squares are too few" -> "9 squares are too few."
+pub fn sentence(words: &str) -> String {
+    let mut chars = words.chars();
+    let first = chars.next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+    let end = if words.ends_with(['.', '!', '?']) { "" } else { "." };
+    format!("{first}{}{end}", chars.as_str())
+}
+
 /// The name of a match-up's folder and files: ["BASS CLARINET", "BASSOON"] -> "bass_clarinet_vs_bassoon".
 pub fn folder_stem(names: &[String; 2]) -> String {
     let stem = |name: &str| name.to_lowercase().split_whitespace().collect::<Vec<_>>().join("_");
@@ -93,8 +115,7 @@ pub fn left_out_by_name(fighters: &[&RosterEntry], game: Game) -> Option<String>
     let names: Vec<&str> = fighters.iter().map(|f| f.display.as_str()).collect();
     let who = match &names[..] {
         [] => return None,
-        [one] => (*one).to_string(),
-        many if many.len() <= NAMED => format!("{} and {}", many[..many.len() - 1].join(", "), many[many.len() - 1]),
+        few if few.len() <= NAMED => list(few),
         many => format!("{} and {} more", many[..NAMED].join(", "), many.len() - NAMED),
     };
     Some(left_out(&who, fighters, game))

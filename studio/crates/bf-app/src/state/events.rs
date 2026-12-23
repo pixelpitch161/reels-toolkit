@@ -180,9 +180,6 @@ impl AppState {
             | Event::CardFramesFailed { .. }
             | Event::ArenaPreview { .. }
             | Event::PagePreview { .. }) => self.take_pictures(e),
-            // A Stage Dive's setup sheet (`match_sheet.rs`).
-            Event::PlacesFilled { r#gen, fill, places } => self.on_places_filled(r#gen, fill, places),
-            Event::MatchTested { r#gen, shares } => self.on_match_tested(r#gen, shares),
             // A Stage Dive's Balance (`dive_balance.rs`).
             Event::DiveBalanced { r#gen, balance } => self.dive_balanced(r#gen, balance, fx),
             // The health lane (`health.rs`).

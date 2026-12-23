@@ -31,7 +31,7 @@ impl AppState {
             self.match_action(MatchAction::Done, fx);
         }
         if action == Action::Escape && self.vm.desk.sheet.is_some() {
-            self.match_action(MatchAction::Done, fx);
+            self.match_action(MatchAction::Back, fx);
             return;
         }
         let game = self.vm.draft.game;

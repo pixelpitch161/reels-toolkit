@@ -1,6 +1,9 @@
+use std::sync::Arc;
+
 use bf_core::fightfile::Game;
-use bf_stagedive::lineup::Kind;
-use bf_story::{DiveFacts, TurnMark};
+use bf_dive::record::{Match, Play};
+use bf_story::TurnMark;
+use bf_story::stage_dive::{self, Facts, Mark, Tag};
 
 /// The first use of an ability in a fight.
 #[derive(Clone, Debug, PartialEq)]
@@ -13,19 +16,47 @@ pub struct AbilityMark {
     pub name: String,
 }
 
+/// What a Stage Dive's cards, timeline and tags tell of its fight beside what every game's story has.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Told {
+    /// What the fight came to: its sides and fighters, who led when, and its tags.
+    pub facts: Facts,
+    /// Its turns, in order.
+    pub marks: Vec<Mark>,
+    /// A bar in seconds, as long as a turn is.
+    pub bar: f64,
+    /// Every fighter's roster name and side, as the match numbers them.
+    pub fighters: Vec<(String, u8)>,
+}
+
+impl Told {
+    /// What the fight `m` tells.
+    pub fn of(m: &Match) -> Told {
+        Told {
+            facts: stage_dive::facts(m),
+            marks: stage_dive::marks(m),
+            bar: m.clock.bar,
+            fighters: m.fighters.iter().map(|f| (f.name.clone(), f.side)).collect(),
+        }
+    }
+}
+
 /// What the interface shows about one seed's fight.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoryView {
     pub seed: u64,
+    /// The fighter who won, or a Stage Dive's side.
     pub winner: Option<usize>,
     pub t_ko: Option<f64>,
+    /// The winner's shown HP at the end (a side's, all its fighters' together).
     pub winner_hp: f64,
     pub lead_changes: u32,
     pub score: f64,
     pub fits: bool,
     pub misses: Vec<String>,
     pub t_fight: f64,
-    /// (seconds, hp[0] - hp[1]) after each hit.
+    /// (seconds, hp[0] - hp[1]) after each hit; a Stage Dive's in hundredths of all the health a side starts with, and
+    /// none in a Free For All.
     pub lead: Vec<(f32, f32)>,
     pub firsts: Vec<AbilityMark>,
     /// How many shown HP one engine HP is (the fight file's `hp_shown`: 10 in a rework fight, else 1).
@@ -36,23 +67,20 @@ pub struct StoryView {
     /// Stage Dive shows its turn strip where a boxing fight shows its ribbon.
     pub game: Game,
     /// A Bar Fight's turns in order, what each did (the story's `turns`: turn `n`, from 1, is `turns[n - 1]`), and a
-    /// Stage Dive's read the same way (a turn with no play has no mark); empty for boxing.
+    /// Stage Dive's read the same way; empty for boxing.
     pub turns: Vec<TurnMark>,
-    /// A Stage Dive's own facts (the story's `dive`): what its tags, result words, highlights and turn strip read;
-    /// `None` for boxing and Bar Fight.
-    pub dive: Option<DiveFacts>,
+    /// What a Stage Dive's tags, result words, highlights and turn strip read; `None` for boxing and Bar Fight.
+    pub dive: Option<Arc<Told>>,
 }
 
 /// A word for what kind of fight a story is (US12), shown on its fight card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StoryTag {
-    /// The winner was 120 shown HP or more behind. In a Stage Dive: the winners had fewer fighters on the stage at
-    /// some point (from the start, too); in a one on one, they lost round 1.
+    /// The winner was 120 shown HP or more behind. (A Stage Dive's tags are its story's own: [`Tag`].)
     Comeback,
-    /// Won with 10 shown HP or less (a Bar Fight's winners with [`BAR_PHOTO_FINISH`], 12, or less). In a Stage Dive:
-    /// the winners end with one fighter; in a one on one, 2-1.
+    /// Won with 10 shown HP or less (a Bar Fight's winners with [`BAR_PHOTO_FINISH`], 12, or less).
     PhotoFinish,
-    /// Four lead changes or more (a Stage Dive's: [`DIVE_BACK_AND_FORTH`]).
+    /// Four lead changes or more.
     BackAndForth,
     /// The last lead change came 3 s or less before the K.O. (in a Bar Fight: in the K.O. turn or the one before).
     LastSecondSwing,
@@ -60,18 +88,17 @@ pub enum StoryTag {
     ThroughTheHole,
     /// Bar Fight: one shot popped two balls or more (SR2).
     TwoInOne,
-    /// Bar Fight: a side popped one of its own balls (SR3). Stage Dive: a fighter was sent off by its own side.
+    /// Bar Fight: a side popped one of its own balls (SR3).
     FriendlyFire,
     /// Bar Fight: teams of 2 or more, the winners down to their last ball (SR4).
     LastBallStanding,
     /// Bar Fight: the winners ended with [`STOMP`], 275, shown HP or more (of their 1000). Stage Dive: the winners
-    /// kept everyone; in a one on one, 2-0.
+    /// lost nobody, or have a lot of their health left.
     Stomp,
-    /// Stage Dive: one push sent two fighters or more off.
-    DoubleDive,
-    /// Stage Dive: a fighter an enemy turn left teetering on an edge square was its side's next mover and put someone
-    /// out.
-    HangingOn,
+    /// Stage Dive: the last one of its team won against two or more.
+    OneAgainstMany,
+    /// Stage Dive: the last attack knocked out two or more.
+    DoubleKnockOut,
 }
 
 /// Boxing's tags, in the order the chips and the cards show them.
@@ -94,17 +121,15 @@ const BAR_TAGS: [StoryTag; 9] = [
     StoryTag::Stomp,
 ];
 
-/// Stage Dive's tags (design 8.5): boxing's four read by fighters on the stage, then its own four. A Free For All
-/// earns only Double dive and Hanging on.
-const DIVE_TAGS: [StoryTag; 8] = [
+/// Stage Dive's tags, in its story's order ([`Tag::ALL`]).
+const DIVE_TAGS: [StoryTag; 7] = [
     StoryTag::Comeback,
     StoryTag::PhotoFinish,
     StoryTag::BackAndForth,
     StoryTag::LastSecondSwing,
-    StoryTag::DoubleDive,
-    StoryTag::FriendlyFire,
+    StoryTag::OneAgainstMany,
+    StoryTag::DoubleKnockOut,
     StoryTag::Stomp,
-    StoryTag::HangingOn,
 ];
 
 /// The tags a fight of `game` can earn, in the order the chips and the cards show them.
@@ -128,8 +153,8 @@ impl StoryTag {
             StoryTag::FriendlyFire => "Friendly fire",
             StoryTag::LastBallStanding => "Last ball standing",
             StoryTag::Stomp => "Stomp",
-            StoryTag::DoubleDive => "Double dive",
-            StoryTag::HangingOn => "Hanging on",
+            StoryTag::OneAgainstMany => Tag::OneAgainstMany.words(),
+            StoryTag::DoubleKnockOut => Tag::DoubleKnockOut.words(),
         }
     }
 }
@@ -150,12 +175,12 @@ pub const BAR_PHOTO_FINISH: f64 = 12.0;
 pub const STOMP: f64 = 275.0;
 /// Lead changes for back and forth.
 const BACK_AND_FORTH: u32 = 4;
-/// Lead changes (of the side with more fighters on the stage) for a Stage Dive's back and forth.
-pub const DIVE_BACK_AND_FORTH: u32 = 3;
 /// Seconds before the K.O. the last lead change must come for a last-second swing.
 const LAST_SECOND: f32 = 3.0;
 /// Seconds a Bar Fight's highlight moment starts before a turn's first hit and ends after the turn's end.
 const BAR_MARGIN: f32 = 0.6;
+/// Seconds a Stage Dive's highlight moment starts before its turn and ends after it.
+const DIVE_MARGIN: f32 = 0.3;
 /// Room for rounding when a time or a lead sits on one of the lines above.
 const EPS: f32 = 1e-4;
 
@@ -165,10 +190,10 @@ pub fn tags(s: &StoryView) -> Vec<StoryTag> {
 }
 
 /// Whether `s` earns `tag`. Bar Fight's own five are read off its turns, so a boxing fight (no turns) never earns them;
-/// a Stage Dive earns its own ([`dive_earns`]).
+/// a Stage Dive's story has read its own ([`Facts::tags`]).
 fn earns(s: &StoryView, tag: StoryTag) -> bool {
     if s.game == Game::StageDive {
-        return dive_earns(s, tag);
+        return s.dive.as_ref().is_some_and(|d| d.facts.tags.iter().any(|&t| tag_of(t) == tag));
     }
     let won = s.winner.is_some();
     match tag {
@@ -187,46 +212,20 @@ fn earns(s: &StoryView, tag: StoryTag) -> bool {
         StoryTag::FriendlyFire => s.turns.iter().any(|m| m.own_pops > 0),
         StoryTag::LastBallStanding => last_ball_standing(s),
         StoryTag::Stomp => won && s.winner_hp >= STOMP,
-        StoryTag::DoubleDive | StoryTag::HangingOn => false,
+        StoryTag::OneAgainstMany | StoryTag::DoubleKnockOut => false,
     }
 }
 
-/// Whether a Stage Dive `s` earns `tag`, read off its facts (none without them). The lead is the side with more
-/// fighters on the stage; a one on one's tags read its rounds. A Free For All (no lead, no teammates) earns only
-/// Double dive and Hanging on.
-fn dive_earns(s: &StoryView, tag: StoryTag) -> bool {
-    let Some(d) = &s.dive else {
-        return false;
-    };
-    if d.kind == Kind::FreeForAll && !matches!(tag, StoryTag::DoubleDive | StoryTag::HangingOn) {
-        return false;
-    }
-    let duel = d.kind == Kind::Duel;
-    let w = s.winner.filter(|&w| w < 2);
-    // the rounds the loser of a one on one won
-    let lost_rounds = |w: usize| d.rounds.iter().filter(|&&r| usize::from(r) != w).count();
+/// A tag of a Stage Dive's story as the desk has it.
+fn tag_of(tag: Tag) -> StoryTag {
     match tag {
-        StoryTag::Comeback => w.is_some_and(|w| {
-            if duel {
-                d.rounds.first().is_some_and(|&r| usize::from(r) != w)
-            } else {
-                d.heads_of(w) < d.heads_of(1 - w) || deficit(s) >= 1.0 - f64::from(EPS)
-            }
-        }),
-        StoryTag::PhotoFinish => w.is_some_and(|w| if duel { lost_rounds(w) == 1 } else { d.left_of(w) == 1 }),
-        StoryTag::Stomp => w.is_some_and(|w| {
-            if duel {
-                lost_rounds(w) == 0
-            } else {
-                d.left_of(w) == d.heads_of(w)
-            }
-        }),
-        StoryTag::BackAndForth => s.lead_changes >= DIVE_BACK_AND_FORTH,
-        StoryTag::LastSecondSwing => last_second_swing(s),
-        StoryTag::DoubleDive => d.double_dives > 0,
-        StoryTag::FriendlyFire => d.friendly_outs > 0,
-        StoryTag::HangingOn => d.hanging_on > 0,
-        StoryTag::ThroughTheHole | StoryTag::TwoInOne | StoryTag::LastBallStanding => false,
+        Tag::Comeback => StoryTag::Comeback,
+        Tag::PhotoFinish => StoryTag::PhotoFinish,
+        Tag::BackAndForth => StoryTag::BackAndForth,
+        Tag::LastSecondSwing => StoryTag::LastSecondSwing,
+        Tag::OneAgainstMany => StoryTag::OneAgainstMany,
+        Tag::DoubleKnockOut => StoryTag::DoubleKnockOut,
+        Tag::Stomp => StoryTag::Stomp,
     }
 }
 
@@ -280,14 +279,19 @@ fn ko(s: &StoryView) -> Option<f32> {
     (ko.is_finite() && ko > 0.0).then_some(ko)
 }
 
-/// A Bar Fight's K.O. turn, the number the cards give it (from 1): the turn whose shot made the K.O. A Stage Dive's:
-/// the turn its K.O. dive landed in. None without a K.O., or without turns (a Stage Dive's facts).
+/// The K.O. turn of a Bar Fight or a Stage Dive, the number the cards give it (from 1). None without a K.O., or without
+/// turns.
 pub fn ko_turn(s: &StoryView) -> Option<usize> {
     if s.game == Game::StageDive {
         ko(s)?;
-        return s.dive.as_ref()?.ko_turn.and_then(|n| usize::try_from(n).ok());
+        return dive_ko(s.dive.as_ref()?).map(|i| i + 1);
     }
     ko_mark(s).map(|(i, _)| i + 1)
+}
+
+/// A Stage Dive's K.O. turn, its place in the turns (from 0).
+fn dive_ko(d: &Told) -> Option<usize> {
+    d.marks.iter().position(|m| m.ko)
 }
 
 /// A bar's length in seconds, read off a Bar Fight's turn `i` (its place in the turns, from 0) whose first hit lands
@@ -321,9 +325,8 @@ fn ko_end(s: &StoryView, ko: f32, (i, bar): (usize, f32)) -> f32 {
 /// eighths and the damage it left on a ball going off at the next turn's aim, which count in its pops, are in it;
 /// and the K.O. turn from its aim to its end; all kept inside 0 to that end.
 ///
-/// A Stage Dive's: every dive and every special, from a bar and 0.6 s before it lands to a bar and 0.6 s after (the
-/// turn it lands in, a push landing on the turn's one), and the K.O. turn from its start to its end (or the K.O.,
-/// when that comes later); all kept inside 0 to that end.
+/// A Stage Dive's: every turn that knocked somebody out or was a special, from 0.3 s before its start to 0.3 s after its
+/// end, and the K.O. turn to its end (or the K.O., when that comes later).
 pub fn highlights(s: &StoryView) -> Vec<(f32, f32)> {
     let Some(ko) = ko(s) else {
         return Vec::new();
@@ -331,17 +334,12 @@ pub fn highlights(s: &StoryView) -> Vec<(f32, f32)> {
     if s.game == Game::StageDive
         && let Some(d) = &s.dive
     {
-        let bar = d.bar as f32;
-        if !(bar.is_finite() && bar > 0.0) {
-            return Vec::new();
-        }
-        let specials = s.turns.iter().filter(|m| m.special.is_some()).map(|m| m.t as f32);
-        let moments = (d.dives.iter().map(|&t| t as f32))
-            .chain(specials)
-            .map(|t| (t - bar - BAR_MARGIN, t + bar + BAR_MARGIN));
-        let ko_turn = (s.turns.iter().find(|m| m.ko)).map(|m| (m.t as f32 - bar, (m.t as f32 + bar).max(ko)));
-        let end = ko_turn.map_or(ko, |(_, end)| end);
-        return joined(moments.chain(ko_turn), end);
+        let turn = |m: &Mark| (m.from as f32, (m.from + d.bar) as f32);
+        let end = dive_ko(d).map_or(ko, |i| turn(&d.marks[i]).1.max(ko));
+        let moments = (d.marks.iter())
+            .filter(|m| m.ko || !m.outs.is_empty() || matches!(m.play, Play::Move(slot) if slot.special()))
+            .map(|m| (turn(m).0 - DIVE_MARGIN, turn(m).1 + DIVE_MARGIN));
+        return joined(moments, end);
     }
     if s.game == Game::BarFight
         && let Some((i, bar)) = ko_mark(s)
@@ -385,9 +383,17 @@ fn joined(spans: impl Iterator<Item = (f32, f32)>, end: f32) -> Vec<(f32, f32)> 
 /// and the K.O. None without a K.O.
 ///
 /// A Bar Fight's: the first hit of the middle turn (of those up to the K.O. turn), the last lead change (the first hit
-/// of the turn three quarters of the way when there was none), and the K.O.
+/// of the turn three quarters of the way when there was none), and the K.O. A Stage Dive's are read the same way.
 pub fn card_times(s: &StoryView) -> Option<[f32; 3]> {
     let ko = ko(s)?;
+    if let Some(d) = &s.dive
+        && let Some(i) = dive_ko(d)
+    {
+        let at = |k: usize| d.marks[k].t as f32;
+        // (the K.O. can be a lead change of its own)
+        let change = s.lc_t.iter().rev().find(|t| t.is_finite() && **t < ko - EPS);
+        return Some([at(i / 2), change.copied().unwrap_or(at(3 * i / 4)), ko]);
+    }
     if s.game == Game::BarFight
         && let Some((i, bar)) = ko_mark(s)
     {
@@ -935,165 +941,92 @@ mod tests {
         assert_eq!(card_times(&none), None);
     }
 
-    /// The sample Stage Dive ([`crate::seam::sample::dive_story`]): the FLUTES, behind after turn 4, win 1 v 0 at
-    /// turn 13 (0:52) after one lead change (0:36).
+    /// The sample Stage Dive ([`crate::seam::sample::dive_story`]): the FLUTES win with one left in turn 24 (0:50.8).
     fn dive_view() -> StoryView {
         crate::seam::sample::dive_story(7)
     }
 
-    /// The facts of a Stage Dive view, to change.
-    fn facts(s: &mut StoryView) -> &mut DiveFacts {
-        s.dive.as_mut().expect("a Stage Dive's facts")
+    /// `s` with other facts and turns.
+    fn told(s: &StoryView, change: impl FnOnce(&mut Told)) -> StoryView {
+        let mut told = Told::clone(s.dive.as_ref().expect("what a Stage Dive tells"));
+        change(&mut told);
+        StoryView {
+            dive: Some(Arc::new(told)),
+            ..s.clone()
+        }
     }
 
+    /// A Stage Dive's tags are the ones its story has, in the desk's order and words; the other games never read them.
     #[test]
     fn dive_tags() {
         assert_eq!(tags_for(Game::StageDive), DIVE_TAGS);
-        let words: Vec<&str> = DIVE_TAGS.iter().map(|t| t.words()).collect();
-        assert_eq!(
-            words,
-            [
-                "Comeback",
-                "Photo finish",
-                "Back and forth",
-                "Last-second swing",
-                "Double dive",
-                "Friendly fire",
-                "Stomp",
-                "Hanging on"
-            ]
-        );
-        // behind after turn 4, and one FLUTE left
+        assert_eq!(DIVE_TAGS, Tag::ALL.map(tag_of));
+        assert_eq!(DIVE_TAGS.map(StoryTag::words), Tag::ALL.map(Tag::words));
         let base = dive_view();
-        assert_eq!(tags(&base), [StoryTag::Comeback, StoryTag::PhotoFinish]);
-        assert_eq!(ko_turn(&base), Some(13));
-
-        // Comeback: the winners behind at some point, by the lead or from the start
-        let mut s = dive_view();
-        s.lead.retain(|&(_, l)| l >= 0.0);
-        assert!(!has(&s, StoryTag::Comeback));
-        facts(&mut s).heads = vec![2, 3];
-        assert!(has(&s, StoryTag::Comeback));
-
-        // Photo finish: one left; Stomp: all kept
-        let mut s = dive_view();
-        facts(&mut s).left = vec![2, 0];
-        assert_eq!(tags(&s), [StoryTag::Comeback]);
-        facts(&mut s).left = vec![3, 0];
-        assert_eq!(tags(&s), [StoryTag::Comeback, StoryTag::Stomp]);
-
-        // Back and forth: from DIVE_BACK_AND_FORTH lead changes
-        let mut s = dive_view();
-        s.lead_changes = DIVE_BACK_AND_FORTH;
-        assert!(has(&s, StoryTag::BackAndForth));
-        s.lead_changes = DIVE_BACK_AND_FORTH - 1;
-        assert!(!has(&s, StoryTag::BackAndForth));
-
-        // Last-second swing: the last lead change 3 s or less before the K.O.
-        for (last, swing) in [(49.0, true), (52.0, true), (48.9, false)] {
-            let mut s = dive_view();
-            s.lc_t = vec![36.0, last];
-            assert_eq!(has(&s, StoryTag::LastSecondSwing), swing, "a lead change at {last}");
-        }
-
-        // Double dive, Friendly fire, Hanging on: from the match's facts
-        let mut s = dive_view();
-        facts(&mut s).double_dives = 1;
-        assert!(has(&s, StoryTag::DoubleDive));
-        let mut s = dive_view();
-        facts(&mut s).friendly_outs = 1;
-        assert!(has(&s, StoryTag::FriendlyFire));
-        // ... a FLUTE moving a FLUTE is not enough: it must go off
-        s.turns[4].friendly = 2.0;
-        facts(&mut s).friendly_outs = 0;
-        assert!(!has(&s, StoryTag::FriendlyFire));
-        let mut s = dive_view();
-        facts(&mut s).hanging_on = 1;
-        assert!(has(&s, StoryTag::HangingOn));
-
-        // a one on one: lost round 1 is a comeback, 2-1 a photo finish, 2-0 a stomp
-        let mut s = dive_view();
-        s.lead.clear();
-        facts(&mut s).kind = Kind::Duel;
-        for (rounds, want) in [
-            (vec![1, 0, 0], vec![StoryTag::Comeback, StoryTag::PhotoFinish]),
-            (vec![0, 1, 0], vec![StoryTag::PhotoFinish]),
-            (vec![0, 0], vec![StoryTag::Stomp]),
-        ] {
-            facts(&mut s).rounds = rounds.clone();
-            assert_eq!(tags(&s), want, "rounds {rounds:?}");
-        }
-
-        // no winner, no Comeback, Photo finish or Stomp; no facts, no tags
-        let mut s = dive_view();
-        s.winner = None;
-        s.t_ko = None;
-        facts(&mut s).left = vec![3, 3];
-        assert!(tags(&s).is_empty(), "{:?}", tags(&s));
-        let s = StoryView {
+        assert_eq!(tags(&base), [StoryTag::OneAgainstMany]);
+        assert_eq!(ko_turn(&base), Some(24));
+        let all = told(&base, |t| t.facts.tags = Tag::ALL.to_vec());
+        assert_eq!(tags(&all), DIVE_TAGS);
+        assert!(tags(&told(&base, |t| t.facts.tags.clear())).is_empty());
+        let untold = StoryView {
             dive: None,
-            ..dive_view()
+            ..base.clone()
         };
-        assert!(tags(&s).is_empty(), "{:?}", tags(&s));
+        assert!(tags(&untold).is_empty());
+        assert_eq!(ko_turn(&untold), None);
+        // a Bar Fight reads its own
+        let mut bar = bar_view();
+        bar.dive = all.dive;
+        assert!(!has(&bar, StoryTag::OneAgainstMany) && !has(&bar, StoryTag::DoubleKnockOut));
+    }
 
-        // Bar Fight's own tags never come to a Stage Dive, nor Stage Dive's to a Bar Fight
-        let mut s = dive_view();
-        s.turns[4].through_hole = true;
-        s.turns[4].pops = 2;
-        assert!(!has(&s, StoryTag::ThroughTheHole) && !has(&s, StoryTag::TwoInOne));
-        let mut s = bar_view();
-        s.dive = dive_view().dive;
-        facts(&mut s).hanging_on = 1;
-        assert!(!has(&s, StoryTag::HangingOn));
+    /// What a real fight tells: everybody's name and side, a mark for every turn, and the story's own tags.
+    #[test]
+    fn a_real_fight_is_told() {
+        let mut draft = crate::engine::dive::won_sample();
+        let seed = draft.seed.take().expect("a seed that is won");
+        let ff = crate::engine::convert::fight_file(&draft).expect("a fight file");
+        let m = crate::engine::dive::fight_of(&ff, seed).expect("a fight");
+        let t = Told::of(&m);
+        assert_eq!(t.fighters.len(), 6);
+        assert_eq!((t.fighters[0].0.as_str(), t.fighters[5].1), ("FLUTE", 1));
+        assert_eq!(t.marks.len(), m.turns.len());
+        assert_eq!(dive_ko(&t).map(|i| t.marks[i].sn), m.ko().map(|o| o.sn));
+        assert_eq!(t.facts.tags, stage_dive::tags(&m));
     }
 
     #[test]
-    fn ffa_only_two_tags() {
-        // the TUBA (side 2 of 4) wins a Free For All whose facts would earn every tag in a squad
-        let mut s = dive_view();
-        s.winner = Some(2);
-        s.lead.clear();
-        s.lead_changes = 9;
-        s.lc_t = vec![51.0];
-        let f = facts(&mut s);
-        f.kind = Kind::FreeForAll;
-        f.sides = ["FLUTE", "CELLO", "TUBA", "HARP"].map(str::to_string).to_vec();
-        f.heads = vec![1, 1, 1, 1];
-        f.left = vec![0, 0, 1, 0];
-        f.double_dives = 1;
-        f.friendly_outs = 1;
-        f.hanging_on = 1;
-        assert_eq!(tags(&s), [StoryTag::DoubleDive, StoryTag::HangingOn]);
-        let f = facts(&mut s);
-        f.double_dives = 0;
-        f.hanging_on = 0;
-        assert!(tags(&s).is_empty(), "{:?}", tags(&s));
-    }
-
-    #[test]
-    fn dive_highlights() {
-        // every dive (0:16, 0:28, 0:36, 0:40, 0:52) and special (0:28, 0:44) from a bar and 0.6 s before it to a bar
-        // and 0.6 s after, and the K.O. turn from its start (0:50) to its end (0:54); joined, inside 0 to 0:54
-        let spans = highlights(&dive_view());
-        let want = [(13.4, 18.6), (25.4, 30.6), (33.4, 46.6), (49.4, 54.0)];
+    fn dive_highlights_and_card_times() {
+        // the turns with a knock-out (11, 14, 17, 20, 24) or a special (7, 8, 12, 15, 22), each from 0.3 s before its start
+        // to 0.3 s after its end; joined where they follow each other, and none past the K.O. turn's end
+        let base = dive_view();
+        let d = base.dive.clone().expect("what it tells");
+        let from = |n: usize| d.marks[n - 1].from as f32;
+        let end = |n: usize| (d.marks[n - 1].from + d.bar) as f32;
+        let mut want: Vec<(f32, f32)> = [(7, 8), (11, 12), (14, 15), (17, 17), (20, 20), (22, 22), (24, 24)]
+            .map(|(a, b)| (from(a) - 0.3, end(b) + 0.3))
+            .to_vec();
+        want[6].1 = end(24);
+        let spans = highlights(&base);
         assert_eq!(spans.len(), want.len(), "{spans:?}");
         for (got, want) in spans.iter().zip(want) {
             assert!(near(got.0, want.0) && near(got.1, want.1), "{got:?} is not {want:?}");
         }
-        // a dive at a turn's start (a sticky's pop at 0:22) is a moment of its own; a turn with neither is none
-        let mut s = dive_view();
-        facts(&mut s).dives = vec![22.0, 52.0];
-        s.turns[6].special = None;
-        s.turns[10].special = None;
-        let spans = highlights(&s);
-        assert_eq!(spans.len(), 2, "{spans:?}");
-        assert!(near(spans[0].0, 19.4) && near(spans[0].1, 24.6), "{spans:?}");
+        // the middle turn's hit, the last lead change before the K.O. (turn 15) and the K.O.; without a change the hit
+        // three quarters of the way
+        let hit = |n: usize| d.marks[n - 1].t as f32;
+        assert_eq!(card_times(&base), Some([hit(12), hit(15), hit(24)]));
+        let still = StoryView {
+            lc_t: Vec::new(),
+            ..base.clone()
+        };
+        assert_eq!(card_times(&still), Some([hit(12), hit(18), hit(24)]));
         // no K.O., no highlights
         let s = StoryView {
             t_ko: None,
             winner: None,
-            ..dive_view()
+            ..told(&base, |t| t.marks.iter_mut().for_each(|m| m.ko = false))
         };
-        assert!(highlights(&s).is_empty());
+        assert!(highlights(&s).is_empty() && card_times(&s).is_none() && ko_turn(&s).is_none());
     }
 }

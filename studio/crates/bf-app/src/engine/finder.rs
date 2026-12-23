@@ -19,8 +19,8 @@
 //! it go on. The pause outlives the find: a find asked for while paused waits from the start. `StopFinding` ends the
 //! find (`FindStopped`). A draft that is no fight answers `FindFailed` in words.
 //!
-//! **An autopilot Stage Dive** (Task 23c) whose places its auto fill fills has them filled before anything else
-//! (`dive::finder::fill`, paused and stopped as the balance is); `Found.places` hands them back for its video.
+//! **A Stage Dive** gets its dials instead of a handicap, and another stage where its own doesn't do
+//! (`dive::finder::balance`, paused and stopped as the balance is); `Found.dive` hands the match back for its video.
 //!
 //! **Plan cards.** `PlanCard` is answered on a thread of its own with the pair's title card, made as `DescribeFight`
 //! makes it (`None` when the draft is no fight).
@@ -38,7 +38,7 @@ use super::search::{
 };
 use super::{Ctx, STOP_WAIT, content, convert, dive, lock};
 use crate::model::balance::BalanceStats;
-use crate::model::draft::Draft;
+use crate::model::draft::{DiveDraft, Draft};
 use crate::model::shortlist::FilterSpec;
 use crate::model::take::Frame;
 use crate::seam::{Command, Event, FindStep, IntroPlan};
@@ -343,34 +343,18 @@ impl Worker {
         Ok(stats)
     }
 
-    /// A Stage Dive's balance step: with `balance`, the fairness test of its match (`dive::finder::balance`), else
-    /// nothing; or the find's answer when it ends here (stopped, or Can't make as Stage Dive in words).
-    fn dive_balance(&self, ctx: &Ctx, draft: &Draft, balance: bool, workers: usize) -> Result<(), Box<Event>> {
-        if !balance {
-            return Ok(());
-        }
+    /// A Stage Dive's balance step: its match with its dials, on another stage where its own doesn't do
+    /// (`dive::finder::balance`); or the find's answer when it ends here (stopped, or what is wrong in words).
+    fn dive_balance(&self, ctx: &Ctx, draft: &Draft) -> Result<DiveDraft, Box<Event>> {
         let go_on = || self.go_on(ctx);
-        match dive::finder::balance(draft, workers, &go_on) {
-            Ok(()) => {
-                let tests = dive::balance::TESTS;
-                self.progress(ctx, FindStep::Balance, tests, tests);
-                Ok(())
+        match dive::finder::balance(draft, &go_on) {
+            Ok(dive) => {
+                self.progress(ctx, FindStep::Balance, 1, 1);
+                Ok(dive)
             }
             Err(dive::finder::NotFair::Stopped) => Err(Box::new(self.stopped_event())),
             Err(dive::finder::NotFair::Failed(text)) => Err(Box::new(self.failed_event(text))),
         }
-    }
-
-    /// An autopilot Stage Dive's places, filled by its auto fill (`dive::finder::fill`); or the find's answer when it
-    /// ends here (stopped, or the fill could not be made).
-    fn dive_places(&self, ctx: &Ctx, draft: &mut Draft, workers: usize) -> Result<Vec<String>, Box<Event>> {
-        let go_on = || self.go_on(ctx);
-        dive::finder::fill(draft, workers, &go_on).map_err(|e| {
-            Box::new(match e {
-                dive::finder::NotFair::Stopped => self.stopped_event(),
-                dive::finder::NotFair::Failed(text) => self.failed_event(text),
-            })
-        })
     }
 
     /// The find, and its answer.
@@ -378,15 +362,12 @@ impl Worker {
         let workers = || limits.threads.max(1);
         let seeds = limits.seeds.max(1);
 
-        // an autopilot Stage Dive's places, filled first: its balance, search and video are of that match
-        let places = match self.dive_places(ctx, &mut draft, workers()) {
-            Ok(places) => places,
-            Err(answer) => return *answer,
-        };
-
-        // the handicap: found, or the draft's; a Stage Dive's balance is its fairness test (`dive::finder`)
+        // the handicap: found, or the draft's; a Stage Dive has its dials (`dive::finder`)
         let found = if draft.game == Game::StageDive {
-            self.dive_balance(ctx, &draft, balance, workers()).map(|()| None)
+            self.dive_balance(ctx, &draft).map(|dive| {
+                draft.dive = dive;
+                None
+            })
         } else {
             self.handicap(ctx, &mut draft, balance, workers())
         };
@@ -402,6 +383,7 @@ impl Worker {
             t_fight,
             hp_x,
             game,
+            told,
         } = match seeded(&draft, filters) {
             Ok(found) => found,
             Err(text) => return self.failed_event(text),
@@ -423,7 +405,9 @@ impl Worker {
                 None => {}
             }
         }
-        let fitting = |candidates: &[bf_story::Candidate]| rows(candidates, filters, t_fight, hp_x, game).len();
+        let shown = |candidates: &[bf_story::Candidate]| {
+            rows(candidates, filters, t_fight, hp_x, game, told.as_deref())
+        };
         let save = |candidates: &[bf_story::Candidate], next_seed: u64| {
             if next_seed > 1 {
                 let ours = cached_of(candidates, next_seed);
@@ -460,7 +444,7 @@ impl Worker {
                 // cut by a pause or a stop: `go_on` says which; nothing is said of a chunk cut short
                 SearchEnd::Stopped => {}
                 SearchEnd::Full | SearchEnd::OutOfSeeds => {
-                    let fits = fitting(&candidates) as u64;
+                    let fits = shown(&candidates).len() as u64;
                     self.progress(ctx, FindStep::Search, fits, next_seed - 1);
                 }
             }
@@ -469,7 +453,7 @@ impl Worker {
         if self.stopped(ctx) {
             return self.stopped_event();
         }
-        let fits = rows(&candidates, filters, t_fight, hp_x, game);
+        let fits = shown(&candidates);
         Event::Found {
             run: self.run,
             pair: self.pair,
@@ -478,7 +462,7 @@ impl Worker {
             fits,
             checked: next_seed - 1,
             captions: convert::caption_texts(&super::content::drafted_captions(&draft)),
-            places,
+            dive: (draft.game == Game::StageDive).then(|| Box::new(draft.dive)),
         }
     }
 }
@@ -562,13 +546,13 @@ mod tests {
             fits,
             checked,
             captions,
-            places,
+            dive,
         } = end
         else {
             panic!("not found: {end:?}")
         };
         assert_eq!((run, pair, handicap, stats), (3, 1, KIT, None));
-        assert!(places.is_empty(), "a boxing find fills no places");
+        assert_eq!(dive, None, "only a Stage Dive's find hands a match back");
         assert!(!fits.is_empty(), "{}", fits.len());
         // the find checks the seeds it was given, however many fit before
         assert_eq!(checked, TEST_SEEDS, "{} fit", fits.len());
@@ -596,6 +580,7 @@ mod tests {
             ff.grid().t_fight,
             ff.hp_shown(),
             ff.game,
+            None,
         );
         let seeds = |rows: &[crate::model::story::StoryView]| rows.iter().map(|r| r.seed).collect::<Vec<_>>();
         assert_eq!(seeds(&fits), seeds(&desk[..fits.len()]));
@@ -660,7 +645,7 @@ mod tests {
             .expect("the match");
             assert_eq!(
                 *f,
-                super::super::search::story_view(&c, base.clock.t_aim(1), 10.0, ff.game)
+                super::super::search::story_view(&c, base.clock.t_aim(1), 10.0, ff.game, None)
             );
             assert!(f.fits, "{f:?}");
         }

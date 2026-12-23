@@ -44,11 +44,12 @@ use bf_core::fightfile::{FightFile, Game};
 use bf_sim::Setup;
 use bf_story::{BarSheet, BeatSheet, Candidate, SearchEnd, SearchOpts};
 
+use super::dive::search::Tellings;
 use super::{Ctx, STOP_WAIT, convert, problem};
 use crate::model::Gen;
 use crate::model::draft::Draft;
 use crate::model::shortlist::{FilterSpec, Finish, SearchState, Shortlist};
-use crate::model::story::{AbilityMark, StoryView};
+use crate::model::story::{AbilityMark, StoryView, Told};
 use crate::seam::{Command, Event};
 use crate::store::shortlist_cache::{CachedShortlist, load_shortlist, save_shortlist};
 use crate::wording;
@@ -70,14 +71,15 @@ pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// What the interface shows of one candidate: the story's numbers, the ability names as shown ("Flutter tongue"),
 /// each miss with a capital first letter ("No K.O."), and a Bar Fight's turns. `hp_x` is the fight's
 /// `FightFile::hp_shown`: the winner's hit points are the figure a person sees (times ten for a rework fight); `game`
-/// is the fight file's.
-pub fn story_view(c: &Candidate, t_fight: f64, hp_x: f64, game: Game) -> StoryView {
+/// is the fight file's; `told` is what a Stage Dive tells besides, where the winners' hit points come from.
+pub fn story_view(c: &Candidate, t_fight: f64, hp_x: f64, game: Game, told: Option<Arc<Told>>) -> StoryView {
     let st = &c.story;
+    let left = |told: &Told| Some(f64::from(told.facts.sides.get(st.winner?)?.left));
     StoryView {
         seed: c.seed,
         winner: st.winner,
         t_ko: st.t_ko,
-        winner_hp: st.winner_hp * hp_x,
+        winner_hp: told.as_deref().and_then(left).unwrap_or(st.winner_hp * hp_x),
         lead_changes: st.lead_changes,
         score: c.verdict.score,
         fits: c.verdict.fits,
@@ -97,7 +99,7 @@ pub fn story_view(c: &Candidate, t_fight: f64, hp_x: f64, game: Game) -> StoryVi
         lc_t: st.lc_t.iter().map(|&t| t as f32).collect(),
         game,
         turns: st.turns.clone(),
-        dive: st.dive.clone(),
+        dive: told,
     }
 }
 
@@ -209,13 +211,20 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// The rows the desk's list shows of a shortlist (`candidates`, ranked as `bf_story::shortlist` keeps them) through
 /// `spec`, in that order: the fights the cards list, best first. The autopilot's finding lane takes its fights from
-/// here too, so its "best" is the desk's.
-pub(crate) fn rows(candidates: &[Candidate], spec: &FilterSpec, t_fight: f64, hp_x: f64, game: Game) -> Vec<StoryView> {
+/// here too, so its "best" is the desk's. `told` has what a Stage Dive's fights tell besides.
+pub(crate) fn rows(
+    candidates: &[Candidate],
+    spec: &FilterSpec,
+    t_fight: f64,
+    hp_x: f64,
+    game: Game,
+    told: Option<&Tellings>,
+) -> Vec<StoryView> {
     let keep = filters(spec);
     candidates
         .iter()
         .filter(|c| keep.keep(c))
-        .map(|c| story_view(c, t_fight, hp_x, game))
+        .map(|c| story_view(c, t_fight, hp_x, game, told.map(|t| t.of(c.seed))))
         .collect()
 }
 
@@ -235,13 +244,15 @@ pub(crate) type SeedFight = dyn Fn(u64) -> Result<Candidate, String> + Send + Sy
 
 /// What the search (and the finder's) needs of a draft's fight, in any game: the fight of a seed, the search key
 /// its shortlist is cached under, and how its stories are shown ([`story_view`]'s `t_fight`, `hp_x` and `game`; the
-/// game also says whether the desk's lead-change filter applies, [`applied`]).
+/// game also says whether the desk's lead-change filter applies, [`applied`]); and what a Stage Dive's fights tell
+/// besides.
 pub(crate) struct Seeded {
     pub fight: Box<SeedFight>,
     pub key: String,
     pub t_fight: f64,
     pub hp_x: f64,
     pub game: Game,
+    pub told: Option<Arc<Tellings>>,
 }
 
 /// The draft's fight as its seeds are searched with the filters `spec`, by its game; or why it cannot be searched,
@@ -256,8 +267,8 @@ pub(crate) struct Seeded {
 ///   key (`FightFile::search_key`), so a Bar Fight's never mix with a boxing fight's either. Its stories start when
 ///   turn 1 aims, and their hit points are Bar Fight's shown HP, ten times the story's whatever the file's rework
 ///   (ruling R50).
-/// - A Stage Dive: its own (`dive::search::seeded`), the match judged against Stage Dive's beat sheet, keyed by the
-///   fight file's search key, which holds the game and the match.
+/// - A Stage Dive: its own (`dive::search::seeded`), the match judged by what Find fights asks of one, keyed by the
+///   fight file's search key, which holds the game and the match with its dials.
 pub(crate) fn seeded(draft: &Draft, spec: &FilterSpec) -> Result<Seeded, String> {
     match draft.game {
         Game::Boxing => {
@@ -271,6 +282,7 @@ pub(crate) fn seeded(draft: &Draft, spec: &FilterSpec) -> Result<Seeded, String>
                 t_fight,
                 hp_x,
                 game,
+                told: None,
             })
         }
         Game::BarFight => {
@@ -292,6 +304,7 @@ pub(crate) fn seeded(draft: &Draft, spec: &FilterSpec) -> Result<Seeded, String>
                 t_fight,
                 hp_x,
                 game: Game::BarFight,
+                told: None,
             })
         }
         Game::StageDive => super::dive::search::seeded(draft),
@@ -299,8 +312,7 @@ pub(crate) fn seeded(draft: &Draft, spec: &FilterSpec) -> Result<Seeded, String>
 }
 
 /// `spec` as the fights of a search in `game` are filtered: as it is, except in a Stage Dive, where the desk's
-/// lead-change filter does not apply, as its lead rule is its beat sheet's LC4 (ruling 71), which keeps stomps and a
-/// Free For All's fights (they have no lead).
+/// lead-change filter does not apply: a stomp is a story there, and a Free For All has no one lead.
 pub(crate) fn applied(spec: &FilterSpec, game: Game) -> FilterSpec {
     if game == Game::StageDive {
         FilterSpec {
@@ -340,6 +352,8 @@ struct Memory {
     hp_x: f64,
     /// The fight file's game.
     game: Game,
+    /// What a Stage Dive's fights tell besides.
+    told: Option<Arc<Tellings>>,
     /// The worker is running: it, not the handler, sends this search's lists.
     running: bool,
 }
@@ -357,6 +371,7 @@ impl Memory {
             t_fight: 0.0,
             hp_x: 1.0,
             game: Game::Boxing,
+            told: None,
             running: true,
         }
     }
@@ -370,6 +385,7 @@ impl Memory {
                 self.t_fight,
                 self.hp_x,
                 self.game,
+                self.told.as_deref(),
             ),
             fits_total: u32::try_from(self.fits).unwrap_or(u32::MAX),
             checked: self.next_seed.saturating_sub(1),
@@ -620,6 +636,7 @@ fn search_worker(
         t_fight,
         hp_x,
         game,
+        told,
     } = match seeded(draft, spec) {
         Ok(found) => found,
         Err(words) => return me.fail(ctx, words),
@@ -630,6 +647,7 @@ fn search_worker(
         m.t_fight = t_fight;
         m.hp_x = hp_x;
         m.game = game;
+        m.told = told;
     }
     // the fits that end this search, as Settings had it when it started (no limit: it never fills)
     let stop = ctx.search_stop().unwrap_or(usize::MAX);
@@ -887,7 +905,7 @@ mod tests {
                 misses: vec!["no K.O.".to_string(), "winner HP 31.00 (needs 30 or less)".to_string()],
             },
         };
-        let v = story_view(&c, 8.75, 1.0, Game::Boxing);
+        let v = story_view(&c, 8.75, 1.0, Game::Boxing, None);
         assert_eq!(
             v,
             StoryView {
@@ -1545,7 +1563,7 @@ mod tests {
                 &sheet,
             )
             .expect("the match");
-            assert_eq!(*row, story_view(&c, base.clock.t_aim(1), 10.0, Game::BarFight));
+            assert_eq!(*row, story_view(&c, base.clock.t_aim(1), 10.0, Game::BarFight, None));
             assert!(row.fits && !row.turns.is_empty(), "{row:?}");
             assert!(row.t_ko.is_some_and(|t| (49.0..=53.0).contains(&t)), "{row:?}");
         }

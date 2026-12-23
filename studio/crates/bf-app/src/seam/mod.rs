@@ -21,7 +21,7 @@ use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use crate::model::balance::{BalanceStats, DiveBalance};
-use crate::model::draft::{CaptionTexts, Draft};
+use crate::model::draft::{CaptionTexts, DiveDraft, Draft};
 use crate::model::library::{FolderState, LibraryEntry};
 use crate::model::queue::{Hold, JobSpec, JobUpdate};
 use crate::model::roster::Roster;
@@ -88,13 +88,14 @@ pub enum Command {
         intro: IntroPlan,
     },
     /// Find a fair handicap: `Event::BalanceProgress`, then `Event::Balanced` (or `Event::BalanceFailed`). A Stage
-    /// Dive has no handicap: its Balance tests the match and may take BL2's step, `Event::DiveBalanced`.
+    /// Dive has two dials in its place, which make it end on time and keep its stage from deciding it:
+    /// `Event::DiveBalanced`.
     AutoBalance {
         r#gen: Gen,
         draft: Draft,
     },
-    /// Measure the handicap as it stands: `Event::Measured` (or `Event::BalanceFailed`). A Stage Dive's match is
-    /// tested as it stands, with no step: `Event::DiveBalanced`.
+    /// Measure the handicap as it stands: `Event::Measured` (or `Event::BalanceFailed`). A Stage Dive is measured with
+    /// the dials it has (an opened fight file's): `Event::DiveBalanced`.
     Measure {
         r#gen: Gen,
         draft: Draft,
@@ -218,24 +219,10 @@ pub enum Command {
     },
     /// Stop drawing card frames and previews, and drop every one asked for.
     StopPictures,
-    /// Fill a Stage Dive's extra places by the draft's auto fill (`DiveDraft::fill`: Fairest or Same family, design
-    /// 8.3): a fighter with a Stage Dive row for each place the kind uses, a locked place keeping its fighter.
-    /// `Event::PlacesFilled`.
-    FillPlaces {
-        r#gen: Gen,
-        draft: Draft,
-    },
-    /// The setup sheet's fairness line (design 8.2): test fights of the draft's Stage Dive as set (kind, sides, stage,
-    /// start squares), each side's share of the wins. `Event::MatchTested`.
-    TestMatch {
-        r#gen: Gen,
-        draft: Draft,
-    },
     /// Check a requested pair's health (UF24): the same balance run as `AutoBalance`, from the draft's handicap, on
     /// half the engine's threads, beside any other work: `Event::Health`, `Event::HealthFailed` or, once stopped,
-    /// `Event::HealthStopped`. A newer check stops the one running. A Stage Dive draft (a request for two teams or
-    /// many fighters) gets Stage Dive's Balance test of its match: `Event::DiveHealth` when it is fair, else
-    /// `Event::HealthFailed`.
+    /// `Event::HealthStopped`. A newer check stops the one running. A Stage Dive draft gets its dials instead:
+    /// `Event::DiveHealth` when nothing is wrong with it then, else `Event::HealthFailed`.
     CheckHealth {
         pair: [String; 2],
         draft: Draft,
@@ -310,9 +297,8 @@ pub enum Event {
         r#gen: Gen,
         stats: BalanceStats,
     },
-    /// A Stage Dive's `AutoBalance` or `Measure` of generation `gen` (design 8.4, Task 21b): its test matches, and
-    /// for an unfair squad under `AutoBalance` Balance's one step (BL2), whether or not the match is fair. Nothing
-    /// more comes for it.
+    /// A Stage Dive's `AutoBalance` or `Measure` of generation `gen`: its dials, how its fights go with them, and what is
+    /// wrong when they can't help, with a stage where the match works. Nothing more comes for it.
     DiveBalanced {
         r#gen: Gen,
         balance: DiveBalance,
@@ -400,20 +386,6 @@ pub enum Event {
         mood: Option<String>,
         frame: Frame,
     },
-    /// The places of `Command::FillPlaces`: a roster name for each place the kind uses, in order (a locked place's
-    /// own), or why they could not be filled, in words. `fill` is the auto fill asked (the draft's `dive.fill`), so
-    /// an answer to a fill switched away from in the same generation is told apart.
-    PlacesFilled {
-        r#gen: Gen,
-        fill: crate::model::draft::Fill,
-        places: Result<Vec<String>, String>,
-    },
-    /// The test fights of `Command::TestMatch`: each side's share of the wins in side order (a Free For All's fighter
-    /// by fighter; they add up to 1), or why they could not be fought, in words.
-    MatchTested {
-        r#gen: Gen,
-        shares: Result<Vec<f64>, String>,
-    },
     /// The page of `seed` (`Command::PagePreview`).
     PagePreview {
         r#gen: Gen,
@@ -426,9 +398,8 @@ pub enum Event {
         handicap: [f64; 2],
         stats: BalanceStats,
     },
-    /// A Stage Dive request's health check (Task 21b) found its match fair as Stage Dive: each side's share of the
-    /// test matches, in side order (a Free For All's fighter by fighter). A match that is not fair is answered
-    /// `HealthFailed`, with why in words.
+    /// A Stage Dive request's health check found nothing wrong with its match: each side's share of the wins, in side
+    /// order (a Free For All's fighter by fighter). A match with something wrong is answered `HealthFailed`, with what.
     DiveHealth {
         pair: [String; 2],
         shares: Vec<f64>,
@@ -452,7 +423,7 @@ pub enum Event {
     },
     /// The find of pair `pair` of run `run` ended: the handicap it used, the balance figures when it balanced, the
     /// fights that fit (as the desk's list would show them, best first), the seeds checked, the pair's captions and a
-    /// Stage Dive's filled places.
+    /// Stage Dive's match.
     Found {
         run: u64,
         pair: usize,
@@ -461,8 +432,9 @@ pub enum Event {
         fits: Vec<StoryView>,
         checked: u64,
         captions: CaptionTexts,
-        /// The places an autopilot Stage Dive's auto fill put in, in order (Task 23c); empty when it filled none.
-        places: Vec<String>,
+        /// The Stage Dive the fights are of: the stage they are on (another one when the draft's did not do) and its
+        /// dials. `None` in the other games.
+        dive: Option<Box<DiveDraft>>,
     },
     /// The find of pair `pair` of run `run` could not be made, with why in words.
     FindFailed {

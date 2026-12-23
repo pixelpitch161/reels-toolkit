@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::draft::DiveDraft;
+use crate::model::stages::StageChoice;
 
 /// The numbers of a set of fights on seeds the search never uses. Kept in the request health book
 /// (`config/health.toml`), so it reads and writes as TOML.
@@ -33,27 +33,36 @@ impl BalanceStats {
     }
 }
 
-/// What a Stage Dive's Balance found (design 8.4, Task 21b): the test matches of the match as set, and for an unfair
-/// squad Balance's one step (BL2) and its second test.
-#[derive(Clone, Debug, PartialEq)]
+/// What a Stage Dive's Balance found: the two dials of its match, and how its fights go with them.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct DiveBalance {
-    /// Each side's share of the decided test matches, in side order (a Free For All's fighter by fighter): of the
-    /// match the step made when Balance took one, else of the match as set.
+    /// How hard everybody hits, so that the fight ends on time; 0 when the match can't be fought on its stage.
+    pub pace: f64,
+    /// How hard each side hits, so that the stage doesn't decide the fight.
+    pub home: Vec<f64>,
+    /// Each side's share of the fights somebody won, in side order (a Free For All's fighter by fighter).
     pub shares: Vec<f64>,
-    /// The share of those test matches with no K.O.
-    pub no_ko: f64,
-    /// How many test matches a test played.
+    /// How many fights said so.
     pub fights: u32,
-    /// Fair as Stage Dive (`bf_story::fair_shares`): Find fights may run.
-    pub fair: bool,
-    /// Balance's one step, when its match is the better one and fair: the draft's Stage Dive with the weaker squad one more (or the
-    /// stronger one fewer), the stage and the start squares following.
-    pub step: Option<DiveDraft>,
-    /// Why the match can't be made as Stage Dive, as a clause ("the one on one isn't fair, so the request waits for
-    /// boxing or Bar Fight"); `None` when it is fair.
-    pub why: Option<String>,
+    /// The share of them whose last knock-out came when the video needs it, and of those Find fights would keep.
+    pub on_time: f64,
+    pub fits: f64,
+    /// What is wrong with the match on this stage, as a sentence; `None` when Find fights may run.
+    pub trouble: Option<String>,
+    /// A ready stage where the same match works, when something is wrong.
+    pub offer: Option<StageChoice>,
     /// How long it took, in seconds.
     pub seconds: f64,
+}
+
+impl DiveBalance {
+    /// The balance of a match that can't be fought on its stage, and `why`.
+    pub fn refused(why: String) -> DiveBalance {
+        DiveBalance {
+            trouble: Some(why),
+            ..DiveBalance::default()
+        }
+    }
 }
 
 #[cfg(test)]

@@ -773,7 +773,7 @@ fn clear_before_scan(
 /// A fight file's text read and checked as the engine reads it: parsed, then checked against what this app has
 /// (the fighters, the theme and its chords). The error is the engine's own text (`field: message`).
 fn checked(text: &str) -> Result<FightFile, String> {
-    let ff = FightFile::parse(text).map_err(|e| e.to_string())?;
+    let ff = super::convert::read_fight(text)?;
     bf_content::validate(&ff).map_err(|e| e.to_string())?;
     Ok(ff)
 }

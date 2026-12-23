@@ -25,23 +25,20 @@
 //!   the checked fight was fed the same way (the game and a Bar Fight's settings, the bars, and the music when notes
 //!   are a weapon), so the search starts at once (`start_request`, `adopt_numbers`). `NextRequest` passes over pairs
 //!   that can't be made in the desk's game.
-//! - A Stage Dive request (two teams, many fighters; Task 21b) is checked as its own match, not as its leads' pair:
-//!   the draft starting it makes (`dive_request`), whose Stage Dive the engine tests as Balance does
+//! - A Stage Dive request (teams, a Free For All, a stage) is checked as its own match, not as its first two: the one it
+//!   asks for (`dive_request`), on the plain square when it names no stage, which the engine tests as Balance does
 //!   (`Event::DiveHealth` when fair, else `Event::HealthFailed`), kept in the book by its pair and its match
 //!   (`dive_key`), in the desk's game's pass, whatever that game is. On a Stage Dive desk a pair's own check is
 //!   boxing's (`checked_game`).
-//! - A pair the autopilot's plan has set to Stage Dive (Task 23c) is checked in each kind of match, before the
-//!   listed pairs as a Bar Fight pair is: the match its videos would be (`DiveDraft::rolled`, the dice from a roll of
-//!   0) with the places its chip's fill fills (the engine fills them first), kept by its pair and its kind and fill
-//!   (`chip_key`). These checks are not in the status bar's count.
+//! - A pair the autopilot's plan has set to Stage Dive is not checked: finding its fights makes it fair on its stage, or
+//!   takes a stage where it is (`Health::MadeFair`).
 
 use bf_core::fightfile::Game;
 
 use super::{AppState, Effect};
-use crate::model::autopilot::MatchChip;
 use crate::model::balance::BalanceStats;
-use crate::model::draft::{DiveDraft, Draft, Fill, Kind};
-use crate::model::health::{Health, HealthBook, HealthRow, checked_game, chip_key, dive_key, health_in, match_health};
+use crate::model::draft::{DiveDraft, Draft};
+use crate::model::health::{Health, HealthBook, HealthRow, checked_game, dive_key, health_in};
 use crate::model::requests::{Extra, Pair, RequestRow};
 use crate::model::shortlist::SearchState;
 use crate::seam::Command;
@@ -81,14 +78,12 @@ struct Running {
     fed: String,
 }
 
-/// One check the lane makes: a pair in a game, and for a Stage Dive request its match beyond the pair (in Stage
-/// Dive), or for an autopilot Stage Dive pair one kind of match with its fill.
+/// One check the lane makes: a pair in a game, and for a Stage Dive request its match beyond the pair (in Stage Dive).
 #[derive(Clone, Debug, PartialEq)]
 struct Check {
     pair: [String; 2],
     game: Game,
     extra: Extra,
-    chip: Option<MatchChip>,
 }
 
 impl Check {
@@ -97,19 +92,18 @@ impl Check {
         Check {
             pair,
             game,
-            extra: Extra::None,
-            chip: None,
+            extra: Extra::default(),
         }
     }
 
     /// Everyone its fight names: the pair, and a Stage Dive request's others.
     fn everyone(&self) -> Vec<String> {
-        [&self.pair, self.extra.names()].concat()
+        [&self.pair, self.extra.names().as_slice()].concat()
     }
 
-    /// Its match as the book keys it (`dive_key`, `chip_key`).
+    /// Its match as the book keys it.
     fn dive(&self) -> Option<String> {
-        dive_key(&self.extra).or_else(|| self.chip.map(|c| chip_key(c.kind, c.fill)))
+        dive_key(&self.extra)
     }
 
     /// Whether `book` has its row for `version`.
@@ -158,18 +152,6 @@ impl AppState {
             .filter(|p| p[0] != p[1])
             .map(|p| Check::pair(p, Game::BarFight))
             .collect();
-        for pair in self.plan_pairs_in(Game::StageDive) {
-            if pair[0] == pair[1] {
-                continue;
-            }
-            let fill = self.chip_of(&pair).fill;
-            checks.extend(Kind::ALL.map(|kind| Check {
-                pair: pair.clone(),
-                game: Game::StageDive,
-                extra: Extra::None,
-                chip: Some(MatchChip { kind, fill }),
-            }));
-        }
         let games: &[Game] = match self.vm.draft.game {
             Game::Boxing | Game::StageDive => &[Game::Boxing],
             Game::BarFight => &[Game::BarFight, Game::Boxing],
@@ -182,16 +164,17 @@ impl AppState {
                 if pair[0] == pair[1] {
                     continue;
                 }
-                let check = match &row.extra {
-                    Extra::None => Check::pair(pair.clone(), game),
+                let check = if row.extra.is_none() {
+                    Check::pair(pair.clone(), game)
+                } else if k == 0 {
                     // a Stage Dive request's match is checked once, in the desk's game's pass
-                    extra if k == 0 => Check {
+                    Check {
                         pair: pair.clone(),
                         game: Game::StageDive,
-                        extra: extra.clone(),
-                        chip: None,
-                    },
-                    _ => continue,
+                        extra: row.extra.clone(),
+                    }
+                } else {
+                    continue;
                 };
                 // a plan's Bar Fight pair may be listed too
                 if !checks.contains(&check) {
@@ -204,15 +187,12 @@ impl AppState {
     }
 
     /// The draft a check measures: the draft starting its pair in its game makes (`request_draft`), a Stage Dive
-    /// request's with its match (`dive_request`, the dice from a roll of 0), an autopilot pair's with its kind of match
-    /// (`DiveDraft::rolled`, the dice from a roll of 0) and no handicap.
+    /// request's with the match it asks for (`dive_request`, a roll of 0) and nothing of the desk's own.
     fn check_draft(&self, check: &Check) -> Draft {
         let mut draft = self.request_draft(&check.pair, check.game);
-        if check.extra != Extra::None {
-            super::requests::dive_request(&mut draft, &check.extra, 0);
-        } else if let Some(chip) = check.chip {
-            draft.handicap = [1.0, 1.0];
-            draft.dive = DiveDraft::rolled(chip.kind, chip.fill, 0);
+        if !check.extra.is_none() {
+            draft.dive = DiveDraft::default();
+            super::requests::dive_request(&mut draft, &check.extra, &self.pool(), 0);
         }
         draft
     }
@@ -241,7 +221,7 @@ impl AppState {
         // request's match)
         let desk = checked_game(self.vm.draft.game);
         let counted: Vec<_> = (checks.iter())
-            .filter(|c| (c.game == desk && c.chip.is_none()) || c.extra != Extra::None)
+            .filter(|c| c.game == desk || !c.extra.is_none())
             .collect();
         self.vm.health.total = counted.len();
         self.vm.health.done = counted.into_iter().filter(|c| checked(c)).count();
@@ -377,27 +357,16 @@ impl super::ViewModel {
         self.health_in(row, checked_game(game))
     }
 
-    /// The health of the autopilot's Stage Dive pair `pair` made as `kind` of match, its places filled by `fill`: Can't
-    /// make, and who is left out, when Stage Dive has no moves for the pair; else this version's check of that match
-    /// (`chip_key`), Checking while it runs.
-    pub fn kind_health(&self, pair: &[String; 2], kind: Kind, fill: Fill) -> Health {
-        if let Some(reason) = self.left_out(pair, Game::StageDive) {
-            return Health::CantMake { reason };
-        }
-        let h = &self.health;
-        let running = (h.running.as_ref()).map(|p| (p, h.running_game, h.running_dive.as_deref()));
-        match_health(pair, &chip_key(kind, fill), &h.book, running, &h.version)
-    }
-
     /// Who a request names that has no moves where it is made (`Self::left_out`): in `game`, or in Stage Dive for one
-    /// that names two teams or many fighters, whatever the game.
+    /// that asks for a Stage Dive, whatever the game.
     fn request_left_out(&self, row: &RequestRow, game: Game) -> Option<String> {
         let Pair::Fighters(pair) = &row.pair else {
             return None;
         };
-        match &row.extra {
-            Extra::None => self.left_out(pair, game),
-            extra => self.left_out(&[pair, extra.names()].concat(), Game::StageDive),
+        if row.extra.is_none() {
+            self.left_out(pair, game)
+        } else {
+            self.left_out(&[pair, row.extra.names().as_slice()].concat(), Game::StageDive)
         }
     }
 
