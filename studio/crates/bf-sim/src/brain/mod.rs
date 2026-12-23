@@ -34,6 +34,7 @@ pub mod harp;
 pub mod horn;
 pub mod lab;
 pub mod pacing;
+pub mod piano;
 pub mod piccolo;
 pub mod recorder;
 pub mod sarrus;
@@ -228,6 +229,8 @@ pub struct State {
     pub harp: [harp::State; 2],
     /// The ACOUSTIC's second form ([`acoustic`]).
     pub acoustic: [acoustic::State; 2],
+    /// What a PIANO in its second form remembers, per fighter, with its specials.
+    pub piano: [piano::State; 2],
     /// What a TROMBONE in its second form remembers, per fighter, with its specials.
     pub trombone: [trombone::State; 2],
 }
@@ -274,6 +277,7 @@ impl State {
             timpani: [timpani::State::default(), timpani::State::default()],
             harp: [harp::State::default(), harp::State::default()],
             acoustic: [acoustic::State::default(), acoustic::State::default()],
+            piano: [piano::State::default(), piano::State::default()],
             trombone: [trombone::State::default(), trombone::State::default()],
         }
     }

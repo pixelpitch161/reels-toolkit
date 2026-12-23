@@ -520,6 +520,9 @@ impl Schedule {
                 if crate::brain::harp::on(fight, k) {
                     crate::brain::harp::beat(fight, k, self.kb);
                 }
+                if crate::brain::piano::on(fight, k) {
+                    crate::brain::piano::beat(fight, k, self.kb);
+                }
                 if crate::brain::trombone::on(fight, k) {
                     crate::brain::trombone::beat(fight, k, self.kb);
                 }
@@ -743,7 +746,8 @@ impl Schedule {
         self.counter(fight, walk::is, |s| &mut s.n16k, walk::tick);
         // 6070 to 6075: roll, a stunned fighter skipped; the roll gets the counter itself (`n16a_ = n16o`)
         fight.socket("tick.roll");
-        let rollers = [0, 1].map(|k| roll::is(fight, k));
+        // (the second form's PIANO dances on its keys: `brain::piano`)
+        let rollers = [0, 1].map(|k| roll::is(fight, k) && !crate::brain::piano::on(fight, k));
         if rollers.contains(&true) && fight.t + 1e-9 >= self.n16o as f64 * self.s16 {
             let n16 = self.n16o;
             self.n16o += 1;
@@ -966,6 +970,9 @@ impl Schedule {
             }
             if crate::brain::acoustic::on(fight, k) {
                 crate::brain::acoustic::step(fight, k, dt);
+            }
+            if crate::brain::piano::on(fight, k) {
+                crate::brain::piano::step(fight, k, dt);
             }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);
@@ -1241,6 +1248,8 @@ impl Schedule {
         crate::brain::timpani::hold(fight);
         // and whoever a second form's TROMBONE carries
         crate::brain::trombone::hold(fight);
+        // and whoever a second form's PIANO has thrown, or in its sticks, under its lid or on its last key
+        crate::brain::piano::hold(fight);
 
         // and so is whoever the second form's ACOUSTIC carries
         crate::brain::acoustic::hold(fight);

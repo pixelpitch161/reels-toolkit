@@ -141,6 +141,8 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::harp::holds(fight, 1 - k)
         || crate::brain::acoustic::taken(fight, k, ab)
         || crate::brain::acoustic::holds(fight, 1 - k)
+        || crate::brain::piano::taken(fight, k, ab)
+        || crate::brain::piano::holds(fight, 1 - k)
         || crate::brain::trombone::taken(fight, k, ab)
         || crate::brain::trombone::holds(fight, 1 - k)
         || match ab.kind {
@@ -169,6 +171,10 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
     }
     if crate::brain::violin::on(fight, k) && !crate::brain::violin::takes(fight, k, &ab.kind) {
         // the second form's Violin has its own three specials and no other
+        return;
+    }
+    if crate::brain::piano::on(fight, k) && !crate::brain::piano::takes(&ab.kind) {
+        // the second form's Piano has its own three specials and no other
         return;
     }
     if crate::brain::trombone::on(fight, k) && !crate::brain::trombone::takes(fight, k, &ab.kind) {
@@ -272,6 +278,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::baritone::fire(fight, k, ab)
         || crate::brain::harp::fire(fight, k, ab)
         || crate::brain::acoustic::fire(fight, k, ab)
+        || crate::brain::piano::fire(fight, k, ab)
         || crate::brain::trombone::fire(fight, k, ab)
     {
         return;
