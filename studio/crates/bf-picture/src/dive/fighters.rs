@@ -174,8 +174,8 @@ impl Fighters {
         // where a fighter stands as something that happens at `t` begins
         let from = |f: usize, t: f64| places.at(f, t - 1e-6).unwrap_or(cues.fighters[f].start);
         for act in &cues.acts {
-            for &(t, q) in &act.steps {
-                push(act.who, t - hop_s(beat), t, How::Hop(from(act.who, t), q));
+            for s in &act.steps {
+                push(act.who, s.t.0, s.t.1, How::Hop(from(act.who, s.t.1), s.to));
             }
             for d in &act.does {
                 let t1 = d.t + takes(&d.what, beat);

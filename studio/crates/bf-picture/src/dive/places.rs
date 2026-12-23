@@ -77,7 +77,7 @@ impl Places {
 
 /// An act's changes, in the order they happen at one time: the steps, then what its strikes do.
 fn act_changes(act: &Act) -> Vec<(f64, Change)> {
-    let steps = act.steps.iter().map(|&(t, s)| (t, Change::Set(act.who, Some(s))));
+    let steps = act.steps.iter().map(|s| (s.t.1, Change::Set(act.who, Some(s.to))));
     let mut list: Vec<(f64, Change)> = steps.collect();
     for d in &act.does {
         match &d.what {

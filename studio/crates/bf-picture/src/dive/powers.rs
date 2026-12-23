@@ -524,6 +524,9 @@ impl Powers {
         let (special, power) = fired(cues, act);
         // where the mover stood as something was struck, and since when
         let stood = |struck: f64| {
+            if let Some(s) = act.steps.iter().rfind(|s| (s.t.1 - struck).abs() < 1e-6) {
+                return (s.to, struck);
+            }
             let before = struck - 1e-6;
             (
                 places.at(who, before).unwrap_or(cues.fighters[who].start),
