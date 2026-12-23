@@ -1566,6 +1566,38 @@ word *ukulele* means) was turned down by the owner, who had liked the old theme,
 - **Checked.** `ballfight arenas` on Ukulele v Trumpet: 12 moments in 17 looks, none where the effects do not read. Dev fights:
   `fights/dev/bold_ukulele2.toml` (won, all four moves, a wipeout, the ripple's K.O.) and `bold_ukulele2_loss.toml`.
 
+### The Trumpet, reworked (Dec 23, one of the second ten)
+
+Design: `2026-12-23-trumpet-rework-design.md`. Five designers, two rounds, one kit: **THE ROYAL TREATMENT**. A herald honours its enemy, and every
+honour flattens it. `latest_form("TRUMPET")` is 2; a fight with `forms = [1, n]`, or without `rework`, is the old Trumpet (three pistons, HIGH C),
+the same byte for byte. The BASS TRUMPET and the CORNET are other fighters and untouched.
+
+- **What it is:** the yellow ball with a white ostrich feather, a long straight trumpet with a banner, and three valves that end in white gloves.
+  Its habit: it bows before it has looked whether it hit. Its thing: carpets, always heavy ROLLS, never waving cloth (that is the Baritone Horn's).
+- **The engine** is `bf-sim/src/brain/trumpet.rs` (RED CARPET: thump, kick, bowl, ta, ta, TAAA; every second time it uses an old carpet that still
+  lies there: pulls it away, or rolls the enemy up in it) and `brain/trumpet/{knight,guard,crown}.rs`; tests in `trumpet/tests.rs`. Events: `tp_`,
+  `tpa_`, `tpb_`, `tpc_`, each described at the head of its file. `tp_pose` comes 30 times a second and says what both are doing and how high
+  they are: the picture and the sound work from that. One die is rolled for a whole phrase (`TUNE`, `FRAIL` at the head of the file).
+- **The names.** The specials show as KNIGHTY KNIGHT (FANFARE), GUARD OF HONOR (DOUBLE TONGUE) and IF THE CROWN FITS (HIGH C) from form 2 on
+  (`bf_core::roster::shown_move`).
+- **The picture** is `bf-content/src/fighters/trumpet/herald.rs` (who stands in front of whom; the look's hooks) and `herald/`: `act.rs` is what a
+  move has to say of itself (`Act`: how the balls are drawn, what the gloves do, what lies on the floor, which solids stand in the ring), one file per
+  move (`rugs.rs`, `knight.rs`, `guard.rs`, `crown.rs`), `solid.rs` the solids, `gear.rs` the flat things, `stamp.rs` (strokes with ink round them,
+  laid in by depth), `weave.rs` the carpets on the floor, `worn.rs` what the enemy has been honoured with, `finale.rs` the ends, `card.rs` the VS card.
+- **The ends.** Won: a carpet over the loser, a tiny bald king who takes his crown back and disappears in it, and a crown on two feet that walks off the
+  ring and then round it. Lost: its trumpet plays two cracked notes, the winner's own instrument plays the third, and two gloves crown the winner; if
+  the winner makes a picture of the loser's end itself (`takes_ko`), only the crown comes. `trumpet/when.rs` has the times of both for
+  picture and sound.
+- **The sound** is `herald_sound.rs` and `herald_sound/`. One tune for the whole fight, a bite at a time: the prelude of Charpentier's *Te Deum* (1690s,
+  public domain), written from memory and checked against nothing. It goes on only when a TAAA lands; mi, re, DO are kept for the crown.
+- **It never speaks**, and nothing is written but the move names.
+- **Balance (ground rule 9).** `ballfight pairs --only TRUMPET --dmg 0.45 --seeds 12`: 58% wins, 3% of the fights end without a K.O., median
+  K.O. 38 s, no shut-outs. Clarinet, Oboe and Piccolo always beat it, Bass Flute, Drums, Ukulele and the new Flugelhorn nearly always; 14 fighters never do. The Viola
+  is the one pair that seldom ends at even settings (83% without a K.O.). `ballfight balance` made all eleven one-sided pairs even that were
+  tried: Clarinet, Drums, Oboe, Piccolo, Ukulele, Flugelhorn, Viola, Piano, Voice, Soprillo Sax, Tuba.
+- **Checked.** `ballfight arenas` on Trumpet v Horn: 33 moments in 17 arenas, none where the effects do not read. Dev fights: `fights/dev/bold_trumpet2.toml` (won v the HORN, all four moves; the last blow on the crown is
+  the K.O.) and `bold_trumpet2_loss.toml` (lost v the OBOE).
+
 ### The try-out workbench (for the next fighters' pages)
 
 A fighter's ideas are built as real fights before the owner picks. What is shared and stays:
