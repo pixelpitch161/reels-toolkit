@@ -1,5 +1,7 @@
 //! The moves of the keys, the Synth and the Turntables.
 
+use std::rc::Rc;
+
 use super::{Act, Aim, always};
 use crate::list::best_of;
 use crate::record::{How, Sign};
@@ -211,8 +213,17 @@ fn full_bellows(fight: &mut Fight, me: usize) {
         x += f64::from(sq.c);
         y += f64::from(sq.r);
     }
-    let (x, y) = (x / foes.len() as f64, y / foes.len() as f64);
-    // The square nearest to the middle of them.
+    let (mut x, mut y) = (x / foes.len() as f64, y / foes.len() as f64);
+    let slips = fight.field.slips;
+    if !slips {
+        // Towards the middle of the stage. (In the test game towards the middle of them, and one alone stays.)
+        let halfway = |of: fn(&Sq) -> i8| {
+            let all = || fight.field.stage.sq.iter().map(of);
+            f64::from(all().min().unwrap_or(0) + all().max().unwrap_or(0)) / 2.0
+        };
+        (x, y) = (halfway(|s| s.c), halfway(|s| s.r));
+    }
+    // The square nearest to that.
     let off = |q: At| {
         let (dx, dy) = (f64::from(fight.field.sq(q).c) - x, f64::from(fight.field.sq(q).r) - y);
         (dx * dx + dy * dy).sqrt()
@@ -220,7 +231,7 @@ fn full_bellows(fight: &mut Fight, me: usize) {
     let middle = best_of(0..fight.field.stage.n(), |q| -off(q)).unwrap_or(0);
     for foe in foes {
         fight.hit(me, foe, 1.3);
-        if foes.len() > 1 {
+        if foes.len() > 1 || !slips {
             fight.pull(foe, middle, 3, How::Squeeze);
         }
     }
@@ -308,18 +319,26 @@ fn the_floor_is_the_record(fight: &mut Fight, me: usize, quarter: Dir) {
     for foe in foes {
         fight.hit(me, foe, 0.85);
     }
-    for foe in foes.only(|v| fight.alive(v)) {
-        if fight.of(foe).dug {
-            continue;
-        }
-        let (middle, sq) = (fight.field.sq(fight.at(me)), fight.field.sq(fight.at(foe)));
+    let middle = fight.at(me);
+    let field = Rc::clone(&fight.field);
+    let turned = |q: At| {
+        let (middle, sq) = (field.sq(middle), field.sq(q));
         let (x, y) = (sq.c - middle.c, sq.r - middle.r);
         let (x, y) = if quarter == Dir(2) { (-y, x) } else { (y, -x) };
-        let end = fight.field.stage.find(Sq::new(middle.c + x, middle.r + y));
-        if let Some(q) = end.filter(|&q| fight.free(q)) {
-            fight.put(foe, q, How::Spin);
+        field.stage.find(Sq::new(middle.c + x, middle.r + y))
+    };
+    let on = foes.only(|v| fight.alive(v) && !fight.of(v).dug);
+    if fight.field.slips {
+        // (in the test game one after the other, so one can be in another's way)
+        for foe in on {
+            if let Some(q) = turned(fight.at(foe)).filter(|&q| fight.free(q)) {
+                fight.put(foe, q, How::Spin);
+            }
         }
+        return;
     }
+    let at = fight.snapshot().at.map(usize::from);
+    fight.move_all(on, |v| turned(at[v]).unwrap_or(at[v]), How::Spin);
 }
 
 /// How hard its side hit last.
@@ -352,22 +371,7 @@ fn rewind(fight: &mut Fight, me: usize) {
             fight.heal(mate, lost / fight.field.average, me);
         }
     }
-    // All of them at once; whoever finds its old square taken stays, and so does who finds one that stays there.
-    let old = |v: usize| At::from(before.at[v]);
-    let mut back = fight.mates(me).only(|v| old(v) != fight.at(v));
-    let taken = |back: Heads, v: usize| {
-        let there = fight.who(old(v));
-        fight.shut(old(v)) || there.is_some_and(|w| !back.has(w))
-    };
-    while let Some(v) = back.into_iter().find(|&v| taken(back, v)) {
-        back = back.only(|w| w != v);
-    }
-    for v in back {
-        fight.stand(fight.at(v), None);
-    }
-    for v in back {
-        fight.move_to(v, old(v), How::Rewind);
-    }
+    fight.move_all(fight.mates(me), |v| At::from(before.at[v]), How::Rewind);
 }
 
 fn bass_drop(fight: &mut Fight, me: usize, q: At) {

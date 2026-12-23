@@ -1,6 +1,7 @@
 //! The moves of the brass.
 
-use super::{Act, Aim, always, straight_on};
+use super::{ACROSS, Act, Aim, always, straight_on};
+use crate::list::best_of;
 use crate::record::{Guard, How, Lay, Sign};
 use crate::stage::{At, Dir, Sq};
 use crate::state::{FAR, Fight, Line, ThingKind};
@@ -120,9 +121,10 @@ fn double_tongue(fight: &mut Fight, me: usize, dir: Dir) {
 }
 
 fn high_c(fight: &mut Fight, me: usize, dir: Dir) {
+    let far = if fight.field.slips { 9 } else { ACROSS };
     for foe in fight.down_the_row(me, dir, Line::PIERCES).reversed() {
         fight.pierce(me, foe, 1.7);
-        fight.push_exactly(foe, dir, 9, How::Push);
+        fight.push_exactly(foe, dir, far, How::Push);
     }
 }
 
@@ -262,7 +264,9 @@ fn horns_up(fight: &mut Fight, me: usize, foe: usize) {
             fight.hit(me, foe, 0.27);
         });
     }
-    fight.sign(foe, Sign::Freeze, 1, me);
+    // (the last one knocks it out; in the test game the first one does)
+    let last = if fight.field.slips { 0.0 } else { 1.0 };
+    fight.later(last, |fight| fight.sign(foe, Sign::Freeze, 1, me));
 }
 
 fn press_box(fight: &mut Fight, me: usize) {
@@ -463,9 +467,13 @@ fn suspension(fight: &mut Fight, me: usize, foe: usize) {
 }
 
 fn not_a_euphonium(fight: &mut Fight, me: usize, foe: usize) {
-    for i in 0..fight.of(me).taken.min(10) {
-        fight.later(0.125 * f64::from(i) - 1.25, |fight| {
-            fight.hit(me, foe, 0.1);
+    // One tap for every hit it has taken, but all of them together no harder than ten (the test game stops there).
+    let taken = fight.of(me).taken;
+    let taps = if fight.field.slips { taken.min(10) } else { taken };
+    let part = f64::from(taps.min(10)) / f64::from(taps.max(1));
+    for i in 0..taps {
+        fight.later(0.125 * part * f64::from(i) - 1.25, |fight| {
+            fight.hit(me, foe, 0.1 * part);
         });
     }
     fight.hit(me, foe, 1.35);
@@ -475,9 +483,11 @@ fn not_a_euphonium(fight: &mut Fight, me: usize, foe: usize) {
 
 fn drill_set(fight: &mut Fight, me: usize, dir: Dir) {
     for foe in fight.down_the_row(me, dir, Line::runs(3)).at_most(1) {
+        let q = fight.at(foe);
         fight.hit(me, foe, 0.95);
-        if fight.alive(foe) {
-            fight.hole(me, fight.at(foe), dir, 2);
+        // (in the test game the floor holds when that knocks it out)
+        if fight.alive(foe) || !fight.field.slips {
+            fight.hole(me, q, dir, 2);
         }
     }
 }
@@ -503,9 +513,10 @@ fn double_time(fight: &mut Fight, me: usize, dir: Dir) {
 }
 
 fn company_front(fight: &mut Fight, me: usize, dir: Dir) {
+    let far = if fight.field.slips { 5 } else { ACROSS };
     for foe in fight.furthest_first(fight.foes(me), dir) {
         fight.hit(me, foe, 1.2);
-        fight.push_exactly(foe, dir, 5, How::March);
+        fight.push_exactly(foe, dir, far, How::March);
     }
 }
 
@@ -519,6 +530,17 @@ fn keyed_serpent(fight: &mut Fight, me: usize, foe: usize) {
 
 fn shed_skin(fight: &mut Fight, me: usize) {
     fight.sign(me, Sign::Shield(Guard::Skin), 1, me);
+    if fight.field.slips {
+        return;
+    }
+    // Two squares away, as far from everybody as its snake still catches one of them.
+    let (from, foes) = (fight.at(me), fight.foes(me));
+    let safe = |q: At| {
+        let near = foes.into_iter().map(|v| fight.dist(q, fight.at(v))).min().unwrap_or(0);
+        if near <= 4 { f64::from(near) } else { -f64::from(near) }
+    };
+    let there = fight.spots(from, 2).filter(|&q| fight.dist(from, q) == 2);
+    fight.jump(me, best_of(there, safe), How::Jump);
 }
 
 fn constrict(fight: &mut Fight, me: usize, foe: usize) {

@@ -171,8 +171,15 @@ impl Fight {
     pub fn skip_turn(&mut self, me: usize) {
         self.note(|_| What::Skip { who: me });
         self.off(me, Sign::Freeze);
+        let slips = self.field.slips;
         let x = self.of_mut(me);
         x.freeze = false;
+        if !slips {
+            self.wear_off(me);
+            self.turn_over(me);
+            return;
+        }
+        // (the test game forgets some of it)
         x.since = 0;
         x.weak = 1.0;
         x.stuck = x.stuck.saturating_sub(1);
@@ -187,11 +194,15 @@ impl Fight {
     /// The turn of `me` is over (it may have gone out on its way): what it was under wears off, and what goes on for a
     /// while goes on.
     pub fn end_turn(&mut self, me: usize) {
+        // (in the test game spotlights and the like end with its turn, whether it has hit somebody or not)
+        let hit = self.of(me).hit || self.field.slips;
         if self.alive(me) {
             self.wear_off(me);
             self.turn_over(me);
         }
-        self.end_kept(me, self.now.sn);
+        if hit {
+            self.end_kept(me, self.now.sn);
+        }
         self.go_on(me);
         self.busy = false;
     }
@@ -203,9 +214,12 @@ impl Fight {
         }
     }
 
+    /// What `me` was under on this turn wears off, but not what waits for its next hit when it hasn't hit anybody.
     fn wear_off(&mut self, me: usize) {
+        let slips = self.field.slips;
         let x = self.of_mut(me);
-        if x.weak < 1.0 {
+        let waits = !(slips || std::mem::take(&mut x.hit));
+        if x.weak < 1.0 && !(waits && x.weak_waits) {
             if x.weak_for > 1 {
                 x.weak_for -= 1;
             } else {
@@ -213,7 +227,13 @@ impl Fight {
             }
         }
         // What was meant for its next turn is up for that one now.
-        x.strong = std::mem::replace(&mut x.next, 1.0);
+        let next = std::mem::replace(&mut x.next, 1.0);
+        let stays = waits && x.strong_waits && x.strong > next;
+        if !stays {
+            // (what was set up for a later hit on this turn still waits)
+            x.strong_waits &= next > 1.0;
+            x.strong = next;
+        }
         for turns in [&mut x.hot, &mut x.record, &mut x.small, &mut x.stuck, &mut x.mute] {
             *turns = turns.saturating_sub(1);
         }
@@ -389,6 +409,7 @@ impl Fight {
             });
             self.step_on(me, q);
             self.hurt(me, self.of(me).shiver, None, Cause::Shiver);
+            self.comes(me);
         }
         if !self.alive(me) {
             if self.who(self.at(me)) == Some(me) {
@@ -421,6 +442,14 @@ impl Fight {
         for (i, q) in walks.path(end).into_iter().enumerate() {
             self.set_time(t + 0.5 * (i + 1) as f64);
             self.put(me, q, How::Step);
+            // (in the test game nothing on the floor hurts it here)
+            if !self.field.slips {
+                self.step_on(me, q);
+                self.hurt(me, self.of(me).shiver, None, Cause::Shiver);
+                if !self.alive(me) {
+                    break;
+                }
+            }
         }
         self.set_time(t);
     }

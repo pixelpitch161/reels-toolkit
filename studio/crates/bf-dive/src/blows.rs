@@ -53,11 +53,18 @@ impl Fight {
         }
         // (up to 8 % of luck either way; a brain counts on the middle)
         let luck = self.luck().map_or(1.0, |r| 0.92 + 0.16 * r);
-        let bank = self.of(me).bank;
-        let mut d = share * self.field.average * self.force(me) * luck + bank * 0.5;
-        if bank > 0.0 {
-            self.of_mut(me).paid = true;
+        let (slips, hitting) = (self.field.slips, self.now.hitting);
+        let x = self.of_mut(me);
+        x.hit |= hitting;
+        let bank = x.bank;
+        if slips {
+            // (the test game plays it back with everything it does until its next turn is over)
+            x.paid |= bank > 0.0;
+        } else if hitting {
+            x.bank = 0.0;
         }
+        let bank = if slips || hitting { bank } else { 0.0 };
+        let mut d = share * self.field.average * self.force(me) * luck + bank * 0.5;
         let close = self.apart(me, foe) <= 1;
         let x = *self.of(foe);
         if x.mark.is_some() {
@@ -86,7 +93,7 @@ impl Fight {
             return 0;
         }
         // (a sting comes after the hit it is for)
-        let stung = x.shield == Some(Guard::Sting) && self.of(foe).shield.is_none() && !self.field.slips;
+        let stung = x.shield == Some(Guard::Sting) && self.of(foe).shield.is_none() && !slips;
         if let Some(held) = x.hug.map(usize::from).filter(|&w| self.alive(w)) {
             self.hurt(held, d / 2.0, Some(foe), Cause::Hug);
             d /= 2.0;
@@ -95,10 +102,8 @@ impl Fight {
         let x = self.of_mut(foe);
         x.taken += 1;
         x.since += 1;
-        if let Some(cable) = x.cable.filter(|_| !self.busy) {
-            self.busy = true;
-            self.hurt(usize::from(cable.to), d * 0.5, Some(me), Cause::Link);
-            self.busy = false;
+        if slips {
+            self.hand_on(foe, d, Some(me));
         }
         let mates = self.mates(me);
         for mate in mates {
@@ -157,6 +162,10 @@ impl Fight {
                 self.of_mut(foe).bank += d;
                 0.0
             }
+            Guard::Back if !self.field.slips => {
+                self.hurt(me, d, Some(foe), Cause::Back);
+                0.0
+            }
             Guard::Back => {
                 if !self.busy {
                     self.busy = true;
@@ -190,10 +199,31 @@ impl Fight {
         }
     }
 
-    /// Takes `d` health off `v`, no questions asked; returns how much it was.
+    /// Half of what hurt `v` with `d` goes on through its cable.
+    fn hand_on(&mut self, v: usize, d: f64, by: Option<usize>) {
+        if let Some(cable) = self.of(v).cable.filter(|_| !self.busy) {
+            self.busy = true;
+            self.hurt(usize::from(cable.to), d * 0.5, by, Cause::Link);
+            self.busy = false;
+        }
+    }
+
+    /// Takes `d` health off `v`, whatever it comes from, and hands half of it on where a cable goes; returns how much it
+    /// was.
     pub fn hurt(&mut self, v: usize, d: f64, by: Option<usize>, from: Cause) -> u16 {
+        let took = self.lose(v, d, by, from);
+        // (in the test game only hits go through a cable)
+        if took > 0 && !self.field.slips {
+            self.hand_on(v, d, by);
+        }
+        took
+    }
+
+    fn lose(&mut self, v: usize, d: f64, by: Option<usize>, from: Cause) -> u16 {
         let hp = self.hp(v);
-        if hp == 0 || d <= 0.0 || self.now.won {
+        // (in the test game a cable, a pedal and a bumper still get at somebody who is folded shut)
+        let shut = self.of(v).shut && !self.field.slips;
+        if hp == 0 || d <= 0.0 || shut || self.now.won {
             return 0;
         }
         let mut d = (d + 0.5).floor().min(f64::from(hp)) as u16;
@@ -296,11 +326,13 @@ impl Fight {
         if !self.alive(v) {
             return;
         }
-        let (sn, by_whom) = (self.now.sn, Some(by as u8));
+        let (sn, by_whom, slips) = (self.now.sn, Some(by as u8), self.field.slips);
         let x = self.of_mut(v);
         match sign {
             Sign::Freeze => x.freeze = true,
-            Sign::Stuck => (x.stuck, x.held_by) = (n, None),
+            // (a longer one that is on it already goes on)
+            Sign::Stuck if slips || n >= x.stuck => (x.stuck, x.held_by) = (n, None),
+            Sign::Stuck => {}
             Sign::Slow => x.slow = true,
             Sign::Hat => x.hat = true,
             Sign::Scared => x.scared = by_whom,
@@ -334,8 +366,9 @@ impl Fight {
 
     /// `me` holds `v`, so that it can't walk on its next turn, or until `me` goes out.
     pub fn hold(&mut self, me: usize, v: usize) {
+        let longer = self.of(v).stuck > 1;
         self.sign(v, Sign::Stuck, 1, me);
-        if self.alive(v) {
+        if self.alive(v) && !longer {
             self.of_mut(v).held_by = Some(me as u8);
         }
     }
@@ -363,24 +396,35 @@ impl Fight {
         self.on(v, Sign::Poison, 0, by);
     }
 
-    /// The hits of `v` do only `left` of what they would, on its next `turns` turns.
-    pub fn weaken(&mut self, v: usize, left: f64, turns: u8, by: usize) {
+    /// The next hit of `v` does only `left` of what it would, or its next `n` ones: a whole attack is one hit here.
+    pub fn weaken(&mut self, v: usize, left: f64, n: u8, by: usize) {
         if !self.alive(v) {
             return;
         }
+        let slips = self.field.slips;
         let x = self.of_mut(v);
-        x.weak = left;
-        // (a longer one that was on it already goes on counting)
-        if turns > 1 {
-            x.weak_for = turns;
+        // (what is on it already goes on if it is worse, or longer)
+        x.weak = if slips { left } else { left.min(x.weak) };
+        if n > 1 {
+            x.weak_for = n;
         }
-        self.on(v, Sign::Weak, turns, by);
+        x.weak_waits = true;
+        self.on(v, Sign::Weak, n, by);
+    }
+
+    /// The same, but only on its next turn, whether it hits somebody then or not.
+    pub fn weaken_a_turn(&mut self, v: usize, left: f64, by: usize) {
+        let waits = self.of(v).weak < 1.0 && self.of(v).weak_waits;
+        self.weaken(v, left, 1, by);
+        self.of_mut(v).weak_waits = waits;
     }
 
     /// The hits of `v` on this turn, or on its next one when this isn't its turn, are `force` times as hard.
     pub fn strengthen(&mut self, v: usize, force: f64, by: usize) {
         if self.alive(v) {
-            self.of_mut(v).strong = force;
+            let slips = self.field.slips;
+            let x = self.of_mut(v);
+            x.strong = if slips { force } else { force.max(x.strong) };
             self.on(v, Sign::Strong, 1, by);
         }
     }
@@ -390,6 +434,26 @@ impl Fight {
         if self.alive(me) {
             self.of_mut(me).next = force;
             self.on(me, Sign::Next, 1, me);
+        }
+    }
+
+    /// The same, but if it hits nobody on that turn, it is good for the next one on which it does.
+    pub fn strengthen_next_hit(&mut self, me: usize, force: f64) {
+        self.strengthen_next(me, force);
+        self.of_mut(me).strong_waits = true;
+    }
+
+    /// `v` has just come to its square: whoever glows red-hot next to it sets it on fire.
+    pub fn comes(&mut self, v: usize) {
+        if self.field.slips || !self.alive(v) || self.of(v).burn > 2 {
+            return;
+        }
+        let hot = self
+            .foes(v)
+            .into_iter()
+            .find(|&w| self.of(w).hot > 0 && self.apart(v, w) <= 1);
+        if let Some(w) = hot {
+            self.burn(w, v);
         }
     }
 

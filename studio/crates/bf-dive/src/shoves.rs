@@ -4,7 +4,7 @@ use crate::kit::Size;
 use crate::list::best_of;
 use crate::record::{Cause, How, Lay, What};
 use crate::stage::{At, Dir};
-use crate::state::{FAR, Fight};
+use crate::state::{FAR, Fight, Heads};
 
 /// What a bumper takes off whoever is pushed into one of another side, as a share of an average hit.
 const BUMPER: f64 = 0.35;
@@ -16,7 +16,7 @@ pub(crate) enum Stopper {
     Dug,
     /// The end of the floor.
     Edge,
-    /// A wall, a hole, or a bumper.
+    /// A wall, a hole, a bumper, or a live wire.
     Wall,
     /// Somebody who stood in the way.
     Fighter(usize),
@@ -75,6 +75,26 @@ impl Fight {
             to: f.sq(q),
             how,
         });
+        self.comes(v);
+    }
+
+    /// All of `who` go to their squares at once. Whoever finds its square taken stays where it is, and so does who would
+    /// get onto the square of one who stays.
+    pub fn move_all(&mut self, who: Heads, to: impl Fn(usize) -> At, how: How) {
+        let mut go = who.only(|v| to(v) != self.at(v));
+        let taken = |go: Heads, v: usize| {
+            let there = self.who(to(v));
+            self.shut(to(v)) || there.is_some_and(|w| !go.has(w))
+        };
+        while let Some(v) = go.into_iter().find(|&v| taken(go, v)) {
+            go = go.only(|w| w != v);
+        }
+        for v in go {
+            self.stand(self.at(v), None);
+        }
+        for v in go {
+            self.move_to(v, to(v), how);
+        }
     }
 
     /// `me` jumps to `q`, if there is such a square and it isn't there already.
@@ -118,7 +138,7 @@ impl Fight {
             return went;
         }
         let mut q = self.at(v);
-        let mut bumped = false;
+        let (mut bumped, mut wired) = (false, false);
         let wet = |fight: &Fight, q: At| fight.lies(q).is_some_and(|l| l.what == Lay::Wet);
         while went.squares < n || went.squares > 0 && wet(self, q) {
             let Some(next) = self.field.stage.step(q, dir) else {
@@ -137,9 +157,19 @@ impl Fight {
             }
             q = next;
             went.squares += 1;
+            // (in the test game a live wire only stops who walks)
+            let there = self.trap(v, q).filter(|_| !self.field.slips);
+            wired = there.is_some_and(|(_, l)| l.what == Lay::Wire);
+            if wired {
+                went.by = Some(Stopper::Wall);
+                break;
+            }
         }
         if went.squares > 0 {
             self.put(v, q, how);
+        }
+        if wired {
+            self.step_on(v, q);
         }
         if bumped {
             self.hurt(v, BUMPER * self.field.average, None, Cause::Bumper);
@@ -240,6 +270,8 @@ impl Fight {
         self.stand(a, Some(v));
         self.stand(b, Some(me));
         self.note(|_| What::Swap { who: me, with: v });
+        self.comes(me);
+        self.comes(v);
     }
 
     /// The free square next to `q` that lies most towards `dir` from it.

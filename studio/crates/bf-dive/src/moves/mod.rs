@@ -16,7 +16,7 @@ use crate::kit::Slot;
 use crate::list::Squares;
 use crate::record::What;
 use crate::stage::{At, Dir};
-use crate::state::{Fight, Heads, Line, Row};
+use crate::state::{Fight, HEADS, Heads, Line, Row};
 
 /// Whom or what a move is aimed at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,8 +73,11 @@ impl Act {
             }
             Act::Square(which, _) => which(fight, me).into_iter().map(Aim::Square).collect(),
             Act::Own(aims, _) => aims(fight, me),
-            Act::Guard(_) => {
-                let aims = fight.act(me, Slot::Ability).aims(fight, me);
+            Act::Guard(help) => {
+                // (it may be somewhere else after the first part)
+                let mut then = fight.imagined();
+                help(&mut then, me);
+                let aims = then.act(me, Slot::Ability).aims(&then, me);
                 if aims.is_empty() { vec![Aim::Nobody] } else { aims }
             }
             Act::Copy => fight.heard().map_or_else(Vec::new, |act| act.aims(fight, me)),
@@ -136,6 +139,8 @@ fn lead(key: &str, slot: Slot, steps: u8) -> f64 {
         | ("CONTRABASS CLARINET", Slot::Lv3)
         | ("ENGLISH HORN" | "ORGAN", Slot::Low) => 2.0,
         ("BARITONE HORN", Slot::Low) => 1.25,
+        // (the strings pull it back first)
+        ("BASS GUITAR", Slot::Low) => 1.0,
         // (they take all the time there is, or all but the first beat for who has to walk in that)
         ("BASSOON", Slot::Lv2 | Slot::Low) => 2.0,
         _ => 0.0,
@@ -143,6 +148,26 @@ fn lead(key: &str, slot: Slot, steps: u8) -> f64 {
 }
 
 // ---- what many moves have in common
+
+/// Further than any row goes, for who is pushed or pulled as far as it gets.
+const ACROSS: u8 = 12;
+
+/// Who had its turn so far in a move that goes from one to the other.
+#[derive(Default)]
+struct Round {
+    had: [u8; HEADS],
+    last: Option<usize>,
+}
+
+impl Round {
+    /// The next one of `among`: the first of those who had the fewest so far, and another one than the last if it can.
+    fn next(&mut self, among: Heads) -> Option<usize> {
+        let next = among.into_iter().min_by_key(|&v| (self.had[v], self.last == Some(v)))?;
+        self.had[next] += 1;
+        self.last = Some(next);
+        Some(next)
+    }
+}
 
 /// Such a move can always be played.
 fn always(_: &Fight, _: usize) -> bool {
@@ -332,17 +357,4 @@ impl Fight {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::kit::KITS;
-
-    #[test]
-    fn everybody_has_its_moves() {
-        for kit in &KITS {
-            for (act, slot) in acts(kit.key).iter().zip(Slot::ALL) {
-                let guard = matches!(act, Act::Guard(_));
-                assert_eq!(guard, kit.mv(slot).guard, "{} {slot:?}", kit.key);
-            }
-        }
-    }
-}
+mod tests;

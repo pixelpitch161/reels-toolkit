@@ -160,14 +160,20 @@ pub(crate) struct Fighter {
     /// The Valve combo: on whom, and how many taps.
     pub combo: Option<(u8, u8)>,
 
+    /// Whether it has hit somebody with its move on this turn.
+    pub hit: bool,
     /// How much harder this turn's hits are (1: not at all).
     pub strong: f64,
     /// How much harder its next turn's hits will be (1: not at all).
     pub next: f64,
+    /// Whether that waits for a turn on which it hits somebody.
+    pub strong_waits: bool,
     /// What is left of its hits while it is out of tune, muted or blinded (1: everything).
     pub weak: f64,
     /// For how many more turns, where it is more than one.
     pub weak_for: u8,
+    /// Whether that only counts the turns on which it hits somebody.
+    pub weak_waits: bool,
     /// Shrunk to half its strength for so many turns.
     pub small: u8,
     /// Red-hot, half again as strong, for so many turns.
@@ -250,10 +256,13 @@ impl Fighter {
             since: 0,
             built: 0,
             combo: None,
+            hit: false,
             strong: 1.0,
             next: 1.0,
+            strong_waits: false,
             weak: 1.0,
             weak_for: 0,
+            weak_waits: false,
             small: 0,
             hot: 0,
             record: 0,
@@ -707,6 +716,12 @@ impl Fight {
     /// Squares between two fighters.
     pub fn apart(&self, a: usize, b: usize) -> u8 {
         self.dist(self.at(a), self.at(b))
+    }
+
+    /// How far the ability of `v` reaches.
+    pub fn reach(&self, v: usize) -> u8 {
+        let grown = self.of(v).record > 0 && !self.field.slips;
+        self.field.kit[v].reach + u8::from(grown)
     }
 
     /// The direction from one fighter towards another.

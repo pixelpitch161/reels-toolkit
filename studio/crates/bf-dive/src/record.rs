@@ -371,9 +371,9 @@ pub enum Sign {
     Shut,
     /// This turn's hits are stronger.
     Strong,
-    /// Its next turn's hits will be stronger.
+    /// Its next hits will be stronger: those of its next turn, or some of them wait until it really hits somebody.
     Next,
-    /// Its next `n` turns' hits are weaker.
+    /// Its next `n` attacks are weaker (most of these wait until it really hits somebody).
     Weak,
     /// No special for it.
     Mute,

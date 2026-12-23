@@ -1,6 +1,7 @@
 //! The moves of the strings.
 
-use super::{Act, always};
+use super::{ACROSS, Act, always};
+use crate::list::Squares;
 use crate::record::{How, Lay, Sign};
 use crate::stage::{At, Dir, Sq};
 use crate::state::{FAR, Fight, Line, ThingKind};
@@ -42,7 +43,7 @@ pub(super) fn acts(key: &str) -> Option<[Act; 4]> {
         ],
         "HARP" => [
             Act::Foe(|f, me| f.near(me, 3), the_strings),
-            Act::All(|f, me| strings_up(f, me) >= 3, pluck),
+            Act::All(|f, me| strings_up(f, me).count() >= 3, pluck),
             Act::Guard(angel_wings),
             Act::All(always, forty_seven_strings),
         ],
@@ -64,7 +65,7 @@ pub(super) fn acts(key: &str) -> Option<[Act; 4]> {
         "ELECTRIC" => [
             Act::Foe(|f, me| f.near(me, 3), lightning_riff),
             Act::Foe(|f, me| f.near(me, 3), distortion),
-            Act::All(|f, me| f.any_near(me, 4), tapping),
+            Act::All(|f, me| !f.field.slips || f.any_near(me, 4), tapping),
             Act::All(|f, me| f.any_near(me, 2), guitar_smash),
         ],
         "BASS GUITAR" => [
@@ -103,8 +104,8 @@ fn pizzicato(fight: &mut Fight, me: usize) {
     let nearest = fight.near(me, 4).at_most(5);
     fight.share_out(nearest, 5, 0.25, |fight, foe, i| {
         fight.hit(me, foe, 0.31);
-        // (the last two don't flick it any further)
-        if i < 3 {
+        // (in the test game the last two don't flick it any further)
+        if i < 3 || !fight.field.slips {
             fight.push_exactly(foe, fight.toward(me, foe), 1, How::Push);
         }
     });
@@ -121,7 +122,7 @@ fn tremolo(fight: &mut Fight, me: usize, foe: usize) {
 fn screech(fight: &mut Fight, me: usize) {
     for foe in fight.foes(me) {
         fight.hit(me, foe, 1.05);
-        fight.weaken(foe, 0.5, 1, me);
+        fight.weaken_a_turn(foe, 0.5, me);
         fight.sign(foe, Sign::Mute, 1, me);
     }
 }
@@ -134,8 +135,8 @@ fn disturbed(fight: &Fight, me: usize) -> bool {
 }
 
 fn counting_rests(fight: &mut Fight, me: usize, foe: usize) {
-    let share = if disturbed(fight, me) { 0.8 } else { 1.5 };
-    fight.hit(me, foe, share);
+    let rested = if fight.field.slips { 1.5 } else { 1.6 };
+    fight.hit(me, foe, if disturbed(fight, me) { 0.8 } else { rested });
 }
 
 fn double_stop(fight: &mut Fight, me: usize, foe: usize) {
@@ -285,20 +286,32 @@ fn the_strings(fight: &mut Fight, me: usize, foe: usize) {
     fight.lay(me, Lay::String, fence, 2);
 }
 
-/// How many of its strings are up.
-fn strings_up(fight: &Fight, me: usize) -> usize {
+/// Its strings that are up.
+fn strings_up(fight: &Fight, me: usize) -> Squares {
     let its = |q: &At| {
         let there = fight.lies(*q);
         there.is_some_and(|l| l.what == Lay::String && usize::from(l.by) == me)
     };
-    (0..fight.field.stage.n()).filter(its).count()
+    (0..fight.field.stage.n()).filter(its).collect()
 }
 
 fn pluck(fight: &mut Fight, me: usize) {
-    let arrows = strings_up(fight, me).min(8) as u8;
-    fight.share_out(fight.foes(me), arrows, 0.125, |fight, foe, _| {
-        fight.hit(me, foe, 0.27);
-    });
+    let (strings, foes) = (strings_up(fight, me), fight.foes(me));
+    if fight.field.slips {
+        // (in the test game up to eight arrows, one after the other and shared out)
+        fight.share_out(foes, strings.count().min(8) as u8, 0.125, |fight, foe, _| {
+            fight.hit(me, foe, 0.27);
+        });
+        return;
+    }
+    // Each string shoots at the foe nearest to it, all of them at once and together no harder than eight.
+    let share = 0.27 * 8.0 / (strings.count() as f64).max(8.0);
+    let target = |q: At| fight.near_to(me, q, FAR).first();
+    let targets: Vec<usize> = strings.filter_map(target).collect();
+    for foe in foes {
+        let arrows = targets.iter().filter(|&&v| v == foe).count();
+        fight.hit(me, foe, share * arrows as f64);
+    }
 }
 
 fn angel_wings(fight: &mut Fight, me: usize) {
@@ -313,7 +326,9 @@ fn forty_seven_strings(fight: &mut Fight, me: usize) {
         fight.hit(me, foe, 1.1);
         if fight.alive(foe) {
             let round = fight.spots(fight.at(foe), 1);
-            fight.lay(me, Lay::String, round, 1);
+            // (two rounds like everything on the floor; in the test game one)
+            let rounds = if fight.field.slips { 1 } else { 2 };
+            fight.lay(me, Lay::String, round, rounds);
         }
     }
 }
@@ -373,11 +388,17 @@ fn capo(fight: &mut Fight, me: usize, foe: usize) {
 }
 
 fn fingerpick(fight: &mut Fight, me: usize) {
-    let foes = fight.near(me, 4).at_most(4);
+    let (mut foes, mut mates) = (fight.near(me, 4).at_most(4), fight.mates_near(me, 4).at_most(4));
+    if !fight.field.slips {
+        // One finger each for the four nearest others. (In the test game four for each side, and it is one of its own.)
+        let others = fight.living().only(|v| v != me && fight.apart(me, v) <= 4);
+        let four = others.sorted_by(|v| (fight.apart(me, v), fight.hp(v))).at_most(4);
+        (foes, mates) = (foes.only(|v| four.has(v)), mates.only(|v| four.has(v)));
+    }
     for foe in foes {
         fight.hit(me, foe, if foes.len() == 1 { 1.05 } else { 0.85 });
     }
-    for mate in fight.mates_near(me, 4).at_most(4) {
+    for mate in mates {
         fight.heal(mate, 0.35, me);
     }
 }
@@ -398,15 +419,21 @@ fn big_strum(fight: &mut Fight, me: usize) {
 // ---- Electric
 
 fn lightning_riff(fight: &mut Fight, me: usize, foe: usize) {
-    fight.chain(me, foe, 2, &[0.95, 0.7, 0.5, 0.35], |_, _| {});
+    // (in a Free For All of six there is a fifth one, whom the test game forgets)
+    let shares: &[f64] = if fight.field.slips {
+        &[0.95, 0.7, 0.5, 0.35]
+    } else {
+        &[0.95, 0.7, 0.5, 0.35, 0.25]
+    };
+    fight.chain(me, foe, 2, shares, |_, _| {});
 }
 
 fn distortion(fight: &mut Fight, me: usize, foe: usize) {
     let others = fight.near_to(me, fight.at(foe), 2).only(|v| v != foe);
-    let shares: &[f64] = if others.is_empty() {
-        &[1.35]
-    } else {
-        &[0.9, 1.15, 1.4, 1.6]
+    let shares: &[f64] = match others.is_empty() {
+        true => &[1.35],
+        false if fight.field.slips => &[0.9, 1.15, 1.4, 1.6],
+        false => &[0.9, 1.15, 1.4, 1.6, 1.75],
     };
     fight.chain(me, foe, 2, shares, |_, _| {});
 }
@@ -415,7 +442,13 @@ fn tapping(fight: &mut Fight, me: usize) {
     for i in 0..4 {
         fight.later(f64::from(i) - 3.0, |fight| {
             let most = |v: &usize| std::cmp::Reverse(fight.hp(*v));
-            if let Some(foe) = fight.near(me, 4).into_iter().min_by_key(most) {
+            // (in the test game only at those within four squares)
+            let foes = if fight.field.slips {
+                fight.near(me, 4)
+            } else {
+                fight.near(me, FAR)
+            };
+            if let Some(foe) = foes.into_iter().min_by_key(most) {
                 fight.hit(me, foe, 0.4);
             }
         });
@@ -499,7 +532,9 @@ fn headstock_swing(fight: &mut Fight, me: usize, dir: Dir) {
 }
 
 fn slingshot(fight: &mut Fight, me: usize, dir: Dir) {
-    fight.dash(me, dir.turned(4), 3, false);
+    // Back to the edge a beat before the big one. (In the test game three squares at most, and all at once.)
+    let (far, beats) = if fight.field.slips { (3, 0.0) } else { (ACROSS, -1.0) };
+    fight.later(beats, |fight| fight.dash(me, dir.turned(4), far, false));
     for foe in fight.in_row(me, dir, Line::runs(FAR)) {
         fight.hit(me, foe, 1.75);
     }

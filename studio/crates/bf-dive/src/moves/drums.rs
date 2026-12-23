@@ -1,6 +1,6 @@
 //! The moves of the drums, and of the instruments that are played with sticks and mallets.
 
-use super::{Act, always};
+use super::{Act, Round, always};
 use crate::list::best_of;
 use crate::record::{Guard, How, Lay, Sign};
 use crate::stage::{At, Dir};
@@ -59,10 +59,16 @@ fn drumhead_rings(fight: &mut Fight, me: usize, q: At) {
 }
 
 fn drum_roll(fight: &mut Fight, me: usize) {
+    let mut round = Round::default();
     for i in 0..3u8 {
         fight.later(f64::from(i) - 2.0, |fight| {
             let foes = fight.near(me, 5);
-            if let Some(foe) = foes.get(usize::from(i) % foes.len().max(1)) {
+            // (the test game loses count when somebody goes out)
+            let foe = match fight.field.slips {
+                true => foes.get(usize::from(i) % foes.len().max(1)),
+                false => round.next(foes),
+            };
+            if let Some(foe) = foe {
                 drop_on(fight, me, foe, 0.5, 0.25);
             }
         });
@@ -87,14 +93,23 @@ fn double_kick(fight: &mut Fight, me: usize) {
         fight.later(beat, |fight| {
             for foe in fight.foes(me) {
                 fight.hit(me, foe, 0.68);
-                if fight.alive(foe) {
-                    // (nobody knows where it will land; a brain counts on the right)
-                    let dir = fight.luck().map_or(0, |r| (r * 8.0) as u8);
-                    fight.push_exactly(foe, Dir(dir), 1, How::Bounce);
+                if fight.alive(foe)
+                    && let Some(dir) = any_way(fight, foe)
+                {
+                    fight.push_exactly(foe, dir, 1, How::Bounce);
                 }
             }
         });
     }
+}
+
+/// A way on which `v` gets off its square: luck, but a brain counts on the first. (In the test game any way at all.)
+fn any_way(fight: &mut Fight, v: usize) -> Option<Dir> {
+    let slips = fight.field.slips;
+    let open = |&dir: &Dir| slips || fight.ahead(v, dir).is_some_and(|q| fight.free(q));
+    let ways: Vec<Dir> = Dir::ALL.into_iter().filter(open).collect();
+    let r = fight.luck().unwrap_or(0.0);
+    ways.get((r * ways.len() as f64) as usize).copied()
 }
 
 // ---- Snare Drum

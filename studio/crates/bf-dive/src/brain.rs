@@ -136,7 +136,7 @@ impl Fight {
             if x.freeze || x.hat {
                 continue;
             }
-            let reach = self.field.kit[foe].reach.min(4);
+            let reach = self.reach(foe).min(4);
             let mut reached = Squares::default();
             for end in self.walks(foe, self.most_steps(foe)).ends {
                 reached.join(self.field.within(end, reach));
@@ -294,7 +294,7 @@ impl Fight {
     /// What `me` does with its turn. `specials` are the ones it may play now; a `bold` one doesn't mind danger, because
     /// it did nobody any harm last time.
     pub fn choose(&mut self, me: usize, specials: &[Slot], bold: bool) -> Plan {
-        let (from, kit, average) = (self.at(me), self.field.kit[me], self.field.average);
+        let (from, average) = (self.at(me), self.field.average);
         let walks = self.walks(me, self.most_steps(me));
         let (to_foes, danger) = (self.steps_to_foes(me), self.danger(me));
         let fear = |q: At| if bold { 0.0 } else { FEAR * f64::from(danger[q]) };
@@ -314,13 +314,16 @@ impl Fight {
         let (mut there, mut tried) = (self.imagined(), self.imagined());
         let (mut best, mut most) = ((from, None), f64::NEG_INFINITY);
         for q in ends {
-            let lead = to_foes[q].saturating_sub(kit.reach);
+            let lead = to_foes[q].saturating_sub(self.reach(me));
             let base = -walks.cost[q] / average - fear(q) - LEAD * f64::from(lead);
             there.think_again(self);
             there.stand(from, None);
             there.of_mut(me).at = q as u8;
             there.stand(q, Some(me));
             there.now.steps = walks.steps[q];
+            if q != from {
+                there.comes(me);
+            }
             let mut idle = true;
             for &slot in &moves {
                 if self.still(me, slot) && q != from {

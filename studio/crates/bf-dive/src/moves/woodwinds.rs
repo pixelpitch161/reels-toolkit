@@ -1,6 +1,6 @@
 //! The moves of the woodwinds.
 
-use super::{Act, Aim, always, straight_on};
+use super::{ACROSS, Act, Aim, Round, always, straight_on};
 use crate::list::{Squares, best_of};
 use crate::record::{Cause, How, Lay, Sign, What};
 use crate::stage::{At, Dir};
@@ -115,7 +115,13 @@ fn crystal_cobra(fight: &mut Fight, me: usize, foe: usize) {
 
 fn flutter_tongue(fight: &mut Fight, me: usize, foe: usize) {
     crystal_cobra(fight, me, foe);
-    let other = fight.near(me, 5).only(|v| v != foe).first();
+    // (in the test game the second one flies)
+    let there = if fight.field.slips {
+        fight.near(me, 5)
+    } else {
+        crawls_to(fight, me)
+    };
+    let other = there.only(|v| v != foe).first();
     fight.later(0.5, |fight| crystal_cobra(fight, me, other.unwrap_or(foe)));
 }
 
@@ -198,6 +204,14 @@ fn trill(fight: &mut Fight, me: usize, aim: Aim) {
     // (the three rows with the most foes)
     rows.sort_by_key(|row| std::cmp::Reverse(row.len()));
     rows.truncate(3);
+    if !fight.field.slips {
+        // All of them at once; in the only row there is somebody gets a bit of the other two needles too.
+        let share = if rows.len() == 1 { 1.4 } else { 1.05 };
+        for foe in rows.into_iter().flatten() {
+            fight.pierce(me, foe, share);
+        }
+        return;
+    }
     for (i, &row) in (0u8..).zip(&rows) {
         fight.later(0.25 * f64::from(i), |fight| {
             for foe in row {
@@ -219,7 +233,11 @@ fn over_the_band(fight: &mut Fight, me: usize, dir: Dir) {
     for foe in fight.down_the_row(me, dir, Line::PIERCES) {
         fight.pierce(me, foe, 1.3);
         if fight.alive(foe) {
-            fight.strip(foe);
+            // (the test game takes its strength away, too)
+            if fight.field.slips {
+                fight.strip(foe);
+            }
+            fight.unshield(foe);
             fight.sign(foe, Sign::Mute, 1, me);
         }
     }
@@ -238,9 +256,12 @@ fn glass_shatter(fight: &mut Fight, me: usize) {
 const TWELFTH_JUMP: Act = Act::Foe(|f, me| f.near(me, 4), twelfth_jump);
 
 fn twelfth_jump(fight: &mut Fight, me: usize, foe: usize) {
+    let there = fight.at(foe);
     fight.hit(me, foe, 0.95);
     if fight.alive(foe) {
         fight.swap(me, foe);
+    } else if !fight.field.slips {
+        fight.jump(me, Some(there), How::Jump);
     }
 }
 
@@ -251,14 +272,34 @@ fn squeak(fight: &mut Fight, me: usize, foe: usize) {
 
 fn clarion(fight: &mut Fight, me: usize, foe: usize) {
     twelfth_jump(fight, me, foe);
-    fight.again(me, &TWELFTH_JUMP, 1.0);
+    if fight.field.slips {
+        fight.again(me, &TWELFTH_JUMP, 1.0);
+        return;
+    }
+    fight.later(1.0, |fight| {
+        // Then with another, if one is in reach.
+        let near = fight.near(me, 4);
+        let others = near.only(|v| v != foe);
+        let next = if others.is_empty() { near } else { others };
+        if let Some(next) = next.into_iter().min_by_key(|&v| fight.hp(v)) {
+            twelfth_jump(fight, me, next);
+        }
+    });
 }
 
 fn rhapsody(fight: &mut Fight, me: usize, foe: usize) {
+    let slips = fight.field.slips;
     let mut next = foe;
     for i in 0..5u8 {
         let foe = next;
-        fight.later(0.5 * f64::from(i), |fight| {
+        // Right through everyone it cuts, all of it before the next one walks. (In the test game it stays where it is
+        // until the end.)
+        let beats = if slips { 0.5 } else { 0.25 };
+        fight.later(beats * f64::from(i), |fight| {
+            if !slips {
+                let behind = fight.beside_towards(fight.at(foe), fight.toward(me, foe));
+                fight.jump(me, behind, How::Jump);
+            }
             fight.hit(me, foe, 0.42);
         });
         let round = fight.near_to(me, fight.at(foe), 4);
@@ -270,8 +311,10 @@ fn rhapsody(fight: &mut Fight, me: usize, foe: usize) {
         };
         next = there;
     }
-    let end = fight.beside(fight.at(next), fight.at(me));
-    fight.jump(me, end, How::Jump);
+    if slips {
+        let end = fight.beside(fight.at(next), fight.at(me));
+        fight.jump(me, end, How::Jump);
+    }
 }
 
 // ---- Bass Clarinet
@@ -337,9 +380,10 @@ fn motorboat(fight: &mut Fight, me: usize, dir: Dir) {
 }
 
 fn ships_horn(fight: &mut Fight, me: usize, dir: Dir) {
+    let far = if fight.field.slips { 6 } else { ACROSS };
     for foe in fight.down_three_rows(me, dir, FAR, false) {
         fight.hit(me, foe, 1.4);
-        fight.push_exactly(foe, dir, 6, How::Push);
+        fight.push_exactly(foe, dir, far, How::Push);
     }
 }
 
@@ -418,14 +462,32 @@ fn walks_first(fight: &Fight) -> bool {
 
 fn staccato(fight: &mut Fight, me: usize) {
     let first = if walks_first(fight) { -2.0 } else { -3.0 };
+    let mut round = Round::default();
     for i in 0..4u8 {
         fight.later(first + f64::from(i), |fight| {
+            // (in the test game it stays where it is)
+            let slips = fight.field.slips;
+            if i > 0 && !slips {
+                hop(fight, me);
+            }
             let foes = fight.near(me, 1);
-            if let Some(foe) = foes.get(usize::from(i) % foes.len().max(1)) {
+            let foe = match slips {
+                true => foes.get(usize::from(i) % foes.len().max(1)),
+                false => round.next(foes),
+            };
+            if let Some(foe) = foe {
                 fight.hit(me, foe, 0.4);
             }
         });
     }
+}
+
+/// One step to where it can kick the most of them, if there is another such square.
+fn hop(fight: &mut Fight, me: usize) {
+    let steps = Dir::ALL.into_iter().filter_map(|dir| fight.ahead(me, dir));
+    let good = steps.filter(|&q| fight.free(q) && fight.trap(me, q).is_none());
+    let next = best_of(good, |q| fight.near_to(me, q, 1).len() as f64);
+    fight.jump(me, next.filter(|&q| !fight.near_to(me, q, 1).is_empty()), How::Step);
 }
 
 fn bocal_hook(fight: &mut Fight, me: usize, foe: usize) {
@@ -439,19 +501,26 @@ fn mountain_king(fight: &mut Fight, me: usize) {
         true => [-2.0, -1.25, -0.75, -0.5, -0.25, -0.125, 0.0],
         false => [-3.0, -2.0, -1.25, -0.75, -0.4, -0.15, 0.0],
     };
+    let slips = fight.field.slips;
     let foes = fight.near(me, 5);
-    let mut last = None;
+    let (mut round, mut last) = (Round::default(), None);
     for (i, beats) in (0u8..).zip(kicks) {
         let standing = foes.only(|v| fight.alive(v));
-        let Some(foe) = standing.get(usize::from(i) % standing.len().max(1)) else {
-            break;
+        let foe = match slips {
+            true => standing.get(usize::from(i) % standing.len().max(1)),
+            false => round.next(fight.near(me, 5)),
         };
+        let Some(foe) = foe else { break };
         last = Some(foe);
         fight.later(beats, |fight| {
+            if !slips && fight.apart(me, foe) > 1 {
+                fight.jump(me, fight.beside(fight.at(foe), fight.at(me)), How::Run);
+            }
             fight.hit(me, foe, 0.16 + 0.045 * f64::from(i));
         });
     }
-    if let Some(foe) = last {
+    // (in the test game it only runs to the last one)
+    if let Some(foe) = last.filter(|_| slips) {
         let there = fight.beside(fight.at(foe), fight.at(me));
         fight.jump(me, there, How::Run);
     }
@@ -498,7 +567,9 @@ fn five_and_a_half_metres(fight: &mut Fight, me: usize, dir: Dir) {
 // ---- Bagpipes
 
 fn bag_inflate(fight: &mut Fight, me: usize) {
-    let blown_up = f64::from(fight.of(me).since.min(4));
+    // (the test game only counts four of them)
+    let hits = fight.of(me).since;
+    let blown_up = f64::from(if fight.field.slips { hits.min(4) } else { hits });
     for foe in fight.near(me, 1) {
         fight.hit(me, foe, 0.8 * (1.0 + 0.33 * blown_up));
         fight.push_away(me, foe, 1);

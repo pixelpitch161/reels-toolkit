@@ -48,7 +48,7 @@ pub(super) fn acts(key: &str) -> Option<[Act; 4]> {
             Act::Foe(|f, me| f.foes(me), thirty_three_centimetres),
         ],
         "SUB-CONTRABASS SAX" => [
-            Act::All(|f, me| f.any_near(me, 2), twenty_six_hertz),
+            Act::All(|f, me| f.any_near(me, f.reach(me)), twenty_six_hertz),
             Act::Way(either_way, thirteen_metres),
             Act::All(always, world_record),
             Act::Way(
@@ -170,7 +170,7 @@ fn walk_the_bar(fight: &mut Fight, me: usize, dir: Dir) {
 
 fn subtone(fight: &mut Fight, me: usize, foe: usize) {
     fight.hit(me, foe, 0.4);
-    fight.strengthen_next(me, 2.2);
+    fight.strengthen_next_hit(me, 2.2);
 }
 
 fn stage_dive(fight: &mut Fight, me: usize, foe: usize) {
@@ -188,10 +188,11 @@ fn stage_dive(fight: &mut Fight, me: usize, foe: usize) {
 fn wrecking_ball(fight: &mut Fight, me: usize, foe: usize) {
     fight.hit(me, foe, 1.05);
     if let Some(into) = fight.push_away(me, foe, 3).crash() {
-        fight.hit(me, foe, 0.45);
+        let half = if fight.field.slips { 0.45 } else { 1.05 / 2.0 };
+        fight.hit(me, foe, half);
         fight.note(|_| What::Crash { who: foe });
         if let Some(v) = into.filter(|&v| fight.against(me, v)) {
-            fight.hit(me, v, 0.45);
+            fight.hit(me, v, half);
         }
     }
 }
@@ -212,9 +213,9 @@ fn cable_snap(fight: &mut Fight, me: usize, foe: usize) {
     for v in fight.near_to(me, q, 1) {
         fight.hit(me, v, if v == foe { 1.8 } else { 0.55 });
     }
-    // (nine rounds are for good)
+    // (for good; in the test game for nine rounds)
     let away = fight.field.stage.dir_to(fight.at(me), q);
-    fight.hole(me, q, away, 9);
+    fight.hole(me, q, away, if fight.field.slips { 9 } else { 99 });
 }
 
 // ---- Bass Sax
@@ -297,7 +298,7 @@ fn thirty_three_centimetres(fight: &mut Fight, me: usize, foe: usize) {
 // ---- Sub-contrabass Sax
 
 fn twenty_six_hertz(fight: &mut Fight, me: usize) {
-    for foe in fight.near(me, 2) {
+    for foe in fight.near(me, fight.reach(me)) {
         fight.hit(me, foe, 0.8);
         fight.sign(foe, Sign::Slow, 1, me);
     }
@@ -326,10 +327,16 @@ fn thirteen_metres(fight: &mut Fight, me: usize, dir: Dir) {
 }
 
 fn world_record(fight: &mut Fight, me: usize) {
-    for foe in fight.near(me, 3) {
-        fight.hit(me, foe, 1.0);
+    if fight.field.slips {
+        // (in the test game its hum doesn't grow, and this first one isn't its hum)
+        for foe in fight.near(me, 3) {
+            fight.hit(me, foe, 1.0);
+        }
+        fight.sign(me, Sign::Record, 3, me);
+        return;
     }
     fight.sign(me, Sign::Record, 3, me);
+    twenty_six_hertz(fight, me);
 }
 
 fn hundred_sixty_four_years(fight: &mut Fight, me: usize, dir: Dir) {

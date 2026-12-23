@@ -345,8 +345,8 @@ fn the_last_knock_out(m: &Match, log: &[Event], now: &str) {
         _ => None,
     });
     use Cause::*;
-    // (a push into a bumper is part of the hit, and so is the poison that a move makes work at once)
-    let of_a_hit = [Hit, Flam, Link, Hug, Back, Crash, Sting, Bumper, Poison];
+    // (a push into a bumper or a wire is part of the hit, and so is the poison that a move makes work at once)
+    let of_a_hit = [Hit, Flam, Link, Hug, Back, Crash, Sting, Bumper, Wire, Poison];
     assert!(
         how.is_some_and(|from| of_a_hit.contains(&from)),
         "{now} ends by {how:?}"
