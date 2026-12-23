@@ -443,7 +443,7 @@ impl<'a> World<'a> {
 
     /// How much of the lamp there is at the page point (`x`, `y`): its pool, less outside its cone and in a lights-out.
     pub(super) fn lit_by_lamp(&self, x: f64, y: f64) -> f64 {
-        self.pool(x, y) * self.lamp.cone(x, y, self.d.z())[1] * lamp(self.dim)
+        self.pool(x, y) * self.lamp.cone(x, y, self.d.z()).0[1] * lamp(self.dim)
     }
 
     /// The light on a thing standing at the page point (`x`, `y`), as a painter would take it for the whole of it: the
@@ -452,8 +452,8 @@ impl<'a> World<'a> {
     pub(super) fn tint(&self, x: f64, y: f64) -> Tint {
         let q = [x, y, THING_Z];
         let pool = self.pool(x, y);
-        let cone = self.lamp.cone(x, y, self.d.z())[1];
-        let room = lamp(self.dim) * lerp(1.0, cone, 0.75);
+        let (cone, night) = self.lamp.cone(x, y, self.d.z());
+        let room = lamp(self.dim) * night;
         let mut amb = self.mood.amb.map(|c| c * room);
         for ((at, rgb), k) in self.sides.iter().zip(self.mood.side_k) {
             let v = sub3(*at, q);
@@ -472,7 +472,7 @@ impl<'a> World<'a> {
             from: norm3(sub3(self.key, q)),
             pool,
             amb,
-            key: self.mood.key.map(|c| c * pool * room),
+            key: (self.mood.key).map(|c| c * pool * lamp(self.dim) * lerp(1.0, cone[1], 0.75)),
         }
     }
 
@@ -514,17 +514,17 @@ impl<'a> World<'a> {
         let l = norm3(sub3(self.key, q));
         let open = self.pool(q[0], q[1]) * (1.0 - SHADE.0 * shadow);
         let lit = dot3(n, l).max(0.0) * open;
-        let mut light: [f64; 3] = std::array::from_fn(|c| m.amb[c] * (1.0 - ao) + m.key[c] * lit);
+        let (cone, night) = self.lamp.cone(q[0], q[1], self.d.z());
+        let mut light: [f64; 3] = std::array::from_fn(|c| m.amb[c] * (1.0 - ao) * night + m.key[c] * lit * cone[c]);
         for ((at, rgb), k) in self.sides.iter().zip(m.side_k) {
             let v = sub3(*at, q);
             let d2 = dot3(v, v).max(1e-12);
             let w = (dot3(n, v) / d2.sqrt()).max(0.0) / (1.0 + d2 / (m.side_r * m.side_r)) * k * (1.0 - SHADE.1 * ao);
             for (o, c) in light.iter_mut().zip(rgb) {
-                *o += c * w;
+                *o += c * w * night;
             }
         }
-        let cone = self.lamp.cone(q[0], q[1], self.d.z());
-        (std::array::from_fn(|c| light[c] * room * cone[c]), l, open)
+        (light.map(|v| v * room), l, open)
     }
 
     /// The paper at the page point (`x`, `y`), its colour before light `alb`, the relief's fields `f` standing on it:
@@ -626,7 +626,7 @@ impl<'a> World<'a> {
         let nh = dot3(n, norm3([l[0] + e[0], l[1] + e[1], l[2] + e[2]])).max(0.0);
         let tilt = ss(TILT.0, TILT.1, 1.0 - n[2]);
         let [(p0, k0), (p1, k1), (p2, k2)] = GLOSS;
-        let room = lamp(self.dim) * self.lamp.cone(x, y, self.d.z())[1];
+        let room = lamp(self.dim) * self.lamp.cone(x, y, self.d.z()).0[1];
         let gloss = (ipow(nh, p0) * k0 * tilt + ipow(nh, p1) * k1 + ipow(nh, p2) * k2) * open * room;
         for (o, k) in col.iter_mut().zip(m.key) {
             *o += 255.0 * k * gloss;

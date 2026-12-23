@@ -24,7 +24,7 @@ use super::{BarPicture, Draw, camera, cards};
 use crate::config::{ease, lerp, ss};
 
 /// The cone the lamp's shade throws round whom it stands over: what lies in it is as light as the pool makes it, what
-/// lies outside a step darker and cooler.
+/// lies outside gets less of the lamp, and that cooler; the night's own light stays there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Cone {
     /// Its middle, a page point.
@@ -32,7 +32,7 @@ pub(crate) struct Cone {
     /// Its radius, and how wide its edge is, in pixels of the 360 wide frame.
     pub r: f64,
     pub soft: f64,
-    /// How much of the light is left outside it, and how much of it there is inside.
+    /// How much of the lamp's light is left outside it, and how much light there is inside.
     pub dark: f64,
     pub gain: f64,
 }
@@ -102,7 +102,7 @@ struct State {
 }
 
 /// The pool's cone while a side aims: about 4.4 ball radii of the ball it stands over (r02 3.8), measured on the screen.
-const AIM_CONE: [f64; 4] = [105.0, 16.0, 0.82, 1.20];
+const AIM_CONE: [f64; 4] = [105.0, 16.0, 0.78, 1.20];
 /// The cone on the one of a hit of the least force and of the most: the harder the blow, the closer and the darker
 /// round it.
 const HIT_CONE: [[f64; 4]; 2] = [[112.0, 26.0, 0.88, 1.20], [98.0, 28.0, 0.76, 1.28]];
@@ -478,15 +478,18 @@ impl Lamp {
         }
     }
 
-    /// How light the cone leaves the page point (`x`, `y`) at the zoom `z`, a multiplier a channel: what lies outside it
-    /// is cooler.
-    pub(crate) fn cone(&self, x: f64, y: f64, z: f64) -> [f64; 3] {
+    /// What the cone leaves at the page point (`x`, `y`) at the zoom `z`: of the lamp's light, a multiplier a channel (what
+    /// lies outside it is cooler); and of the night's own light, of which the lamp's shade takes little ([`NIGHT`]).
+    pub(crate) fn cone(&self, x: f64, y: f64, z: f64) -> ([f64; 3], f64) {
         let c = &self.cone;
         let out = ss(0.0, 1.0, (self.off(x, y, z) - c.r) / c.soft);
         let k = lerp(c.gain, c.dark, out);
         // how much of the cone there is: none of its colours where it leaves everything
         let cut = out * (1.0 - c.dark).min(0.2) * 5.0;
-        std::array::from_fn(|i| k * lerp(IN_CONE[i], OUT_OF_IT[i], cut))
+        (
+            std::array::from_fn(|i| k * lerp(IN_CONE[i], OUT_OF_IT[i], cut)),
+            lerp(c.gain, lerp(1.0, c.dark, NIGHT), out),
+        )
     }
 
     /// How much of the bright line on the cone's edge lies at the page point (`x`, `y`) at the zoom `z`, 0 to 1.
@@ -511,6 +514,9 @@ const RIM: (f64, f64) = (2.8, 0.6);
 /// The colour of the light inside the cone and of what is left outside it.
 const IN_CONE: [f64; 3] = [1.0, 0.985, 0.95];
 const OUT_OF_IT: [f64; 3] = [1.02, 0.86, 0.93];
+/// How much of what a cone takes outside it is taken from the night's own light too: the paper and the hands round it
+/// stay readable in violet, however dark the lamp leaves them.
+const NIGHT: f64 = 0.25;
 
 /// How much of the fight bill lies on the counter at the picture's time `p`, 0 to 1: all of it until it is torn (and
 /// before the match, as in the video's last bar), none once its balls have landed on the page.
