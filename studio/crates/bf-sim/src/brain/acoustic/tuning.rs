@@ -51,6 +51,8 @@ pub struct Tuning {
     said: V2,
     spot: V2,
     tries: i64,
+    /// On which side of it he comes down: said when he leaps, or he would jump across it in the air.
+    side: f64,
     /// The peg is in: where the enemy is, and on which side of it he stands (+1: the right of the picture).
     peg: Option<(V2, f64)>,
     done: usize,
@@ -100,6 +102,7 @@ fn leap(f: &mut Fight, k: usize, t0: f64, tries: i64) {
         said: spot,
         spot,
         tries,
+        side: places(spot, from, lim_of(f, o), lim_of(f, k)).1,
         peg: None,
         done: 0,
         back: None,
@@ -107,17 +110,23 @@ fn leap(f: &mut Fight, k: usize, t0: f64, tries: i64) {
     });
 }
 
-/// Where the two of them have room side by side: the enemy as near to `p` as may be, and his side of it.
+/// Where the two of them have room side by side with him on that side: the enemy as near to `p` as may be.
+fn place(p: V2, side: f64, lim: f64, lim_me: f64) -> V2 {
+    // (a pancake is wide: not over the ropes)
+    let mut q = inside(p, (lim - 0.45).max(0.0));
+    for _ in 0..2 {
+        let him = geom::add(q, geom::scale(U2, side * PEG));
+        q = geom::sub(q, geom::sub(him, inside(him, lim_me)));
+        q = inside(q, (lim - 0.45).max(0.0));
+    }
+    q
+}
+
+/// The better of the two sides: the enemy as near to `p` as may be, and his side of it.
 fn places(p: V2, me: V2, lim: f64, lim_me: f64) -> (V2, f64) {
     let mut best: Option<(f64, V2, f64)> = None;
     for side in [1.0, -1.0] {
-        // (a pancake is wide: not over the ropes)
-        let mut q = inside(p, (lim - 0.45).max(0.0));
-        for _ in 0..2 {
-            let him = geom::add(q, geom::scale(U2, side * PEG));
-            q = geom::sub(q, geom::sub(him, inside(him, lim_me)));
-            q = inside(q, (lim - 0.45).max(0.0));
-        }
+        let q = place(p, side, lim, lim_me);
         let him = geom::add(q, geom::scale(U2, side * PEG));
         let cost = geom::norm(geom::sub(q, p)) + 0.25 * geom::norm(geom::sub(him, me));
         if best.is_none_or(|b| cost < b.0) {
@@ -165,7 +174,8 @@ pub(super) fn step(f: &mut Fight, k: usize) {
                 want
             };
         }
-        let (q, side) = places(s.spot, s.from, lim_of(f, o), lim_of(f, k));
+        let side = s.side;
+        let q = place(s.spot, side, lim_of(f, o), lim_of(f, k));
         let to = geom::add(q, geom::scale(U2, side * PEG));
         let u = (b / THOCK).clamp(0.0, 1.0);
         carry_me(f, k, lerp(s.from, to, smooth(u)), 0.9 * dmath::sin(PI * u));

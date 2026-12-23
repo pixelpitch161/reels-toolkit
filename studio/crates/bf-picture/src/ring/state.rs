@@ -431,7 +431,6 @@ impl PictureCtx {
                 st.sx = Some(sx);
                 st.sy = Some(sy);
             }
-            // (a look that asks from its own setup, as SARRUSOPHONE's does, asks before there are any looks)
             if t >= self.t_ko && k == self.lose && !self.looks.get(self.win).is_some_and(|l| l.takes_ko()) {
                 st.glow = 1.0;
                 st.glow_np = false;
