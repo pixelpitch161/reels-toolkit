@@ -192,10 +192,23 @@ static TIMPANI: Idiom = Idiom {
     reads: Reads {
         plain_hits: &["kettle"],
         lights: &["kettle_boom"],
-        // PEDAL SLIDE's glissando lasts as long as the slide; FULL SET is a fanfare of five strokes
-        moves: &[("PEDAL SLIDE", 1.2), ("FULL SET", 0.0), ("CROSS-STICKING", 0.0)],
+        // PEDAL SLIDE's glissando lasts as long as the slide; FULL SET is a fanfare of five strokes. The second form's
+        // specials are scenes of their own, with their own strokes: it rests through them
+        moves: &[
+            ("PEDAL SLIDE", 1.2),
+            ("FULL SET", 0.0),
+            ("CROSS-STICKING", 0.0),
+            ("HOLY COW", 0.0),
+            ("CROP CIRCLE", 0.0),
+            ("MOTHERSHIP", 0.0),
+        ],
         sounds: &[("pedal_slide", 1.2)],
-        beats: &[("full_set", 1.25)],
+        beats: &[
+            ("full_set", 1.25),
+            ("tkb_start", 8.0),
+            ("tkc_start", 8.0),
+            ("tkd_start", 14.0),
+        ],
     },
     aside: &[
         (

@@ -900,6 +900,9 @@ impl Schedule {
             if crate::brain::vibraphone::on(fight, k) {
                 crate::brain::vibraphone::step(fight, k, dt);
             }
+            if crate::brain::timpani::on(fight, k) {
+                crate::brain::timpani::step(fight, k, dt);
+            }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);
             } else if swallow::is(fight, k) {
@@ -1158,6 +1161,8 @@ impl Schedule {
         }
         // whoever a VIBRAPHONE carries is where it carries it, whatever its own weapon did above
         crate::brain::vibraphone::hold(fight);
+        // and so is whoever hangs in a TIMPANI's light
+        crate::brain::timpani::hold(fight);
         // and whoever a second form's TROMBONE carries
         crate::brain::trombone::hold(fight);
 

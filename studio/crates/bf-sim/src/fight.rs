@@ -573,6 +573,7 @@ impl<'a> Fight<'a> {
         }
         if crate::brain::bflute::aloft(self, vic)
             || crate::brain::glockenspiel::hushed(self, vic)
+            || crate::brain::timpani::beyond(self, vic)
             || crate::brain::trombone::gone(self, vic)
         {
             return false;
