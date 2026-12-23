@@ -155,6 +155,16 @@ pub struct CanvasCtx<'a> {
     pub xs: &'a [usize],
 }
 
+/// How the camera is tipped ([`Look::tip`]): the picture turns (degrees, + the left side up) and moves (pixels, right and
+/// down), and the ring's far corner goes down towards us (degrees, +) round the ring's middle.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Tip {
+    pub roll: f64,
+    pub dx: f64,
+    pub dy: f64,
+    pub pitch: f64,
+}
+
 /// What a painter item carries from [`Look::items_ball`] or [`Look::items_free`] to [`Look::draw_item`].
 pub type Payload = Box<dyn Any + Send>;
 
@@ -858,6 +868,28 @@ pub trait Look: Send + Sync {
     /// Opt-in `crowd_bow(t)`: how deep the whole crowd bows at `t` (0..1), and stays down, or `None` (the default). The
     /// reworked CELLO: TAKE A BOW.
     fn crowd_bow(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        None
+    }
+
+    /// Opt-in `crowd_wave(t, at)`: how far up whoever sits at `at` (on the picture) is at `t`, in pixels, and how much more
+    /// light falls on them (0: none), for a crowd that does the wave; `None`: they do as they like. The reworked UKULELE.
+    fn crowd_wave(&self, p: &PictureCtx, t: f64, at: (f64, f64)) -> Option<(f64, f64)> {
+        None
+    }
+
+    /// Opt-in `tip(t)`: how the whole picture is tipped at `t`, the ring with it ([`Tip`]), or `None` (the default). The
+    /// reworked UKULELE: the ring is a surfboard.
+    fn tip(&self, p: &PictureCtx, t: f64) -> Option<Tip> {
+        None
+    }
+
+    /// Opt-in `behind_ring(F, arr)`: draws over the arena and its floor before the ring itself is drawn, on the `float32`
+    /// frame. The reworked UKULELE: a sea all round.
+    fn behind_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {}
+
+    /// Whether [`Look::behind_ring`] draws anything at `t` (the frame is handed over only then), and how much of what the
+    /// arena has in the air is gone with it, 0 to 1: its beams, its smoke, what hangs from its ceiling.
+    fn away(&self, p: &PictureCtx, t: f64) -> Option<f64> {
         None
     }
 

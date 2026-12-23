@@ -357,8 +357,11 @@ pub fn latest_form(name: &str) -> i64 {
         "HORN" => super::horn::FORM,
         "VIOLIN" => super::violin::FORM,
         "TROMBONE" => super::trombone::FORM,
+        super::trumpet::NAME => super::trumpet::FORM,
+        "FLUGELHORN" => super::flugel::FORM,
         "PICCOLO" => super::piccolo::FORM,
         "ALTO SAX" => super::alto::FORM,
+        "UKULELE" => super::ukulele::FORM,
         "CONTRABASSOON" => super::cfagott::FORM,
         "TENOR SAX" => super::tenor::FORM,
         "CELLO" => super::cello::FORM,
@@ -510,10 +513,19 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
     if let Some(w) = super::vibraphone::want(f, k, &v) {
         return w;
     }
+    if let Some(w) = super::ukulele::want(f, k, &v) {
+        return w;
+    }
     if let Some(w) = super::baritone::want(f, k, &v) {
         return w;
     }
     if let Some(w) = super::trombone::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::trumpet::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::flugel::want(f, k, &v) {
         return w;
     }
     if pacing::dead_air(f) {

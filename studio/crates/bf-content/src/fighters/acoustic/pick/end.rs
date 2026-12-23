@@ -494,7 +494,8 @@ impl End {
             };
             // up, and it falls flat again
             let high = if i == 3 { 0.35 } else { 1.0 };
-            up += high * ss(-0.45, -0.05, q) * (1.0 - ss(2.2, 2.6, q).powi(2));
+            let flat = ss(2.2, 2.6, q);
+            up += high * ss(-0.45, -0.05, q) * (1.0 - flat * flat);
             for j in 0..3 - i.min(3) {
                 let v = (q - 0.5 * j as f64) / 0.5;
                 if (0.0..1.0).contains(&v) {

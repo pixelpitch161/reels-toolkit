@@ -36,9 +36,11 @@ use bf_picture::ring::{PictureCtx, layer_blend, screen};
 use bf_picture::scene::{self, R_BALL as R};
 use bf_picture::shadows::proj_point;
 use bf_picture::sprite::{Mesh, render_sprite};
-use bf_picture::title::layout;
+use bf_picture::title::Sticker;
+use bf_picture::title::layout::{self, Layout};
 use bf_picture::{np, pil};
 
+use super::herald::Herald;
 use crate::fighters::shared::reeds::{Num, blend_into, mask_of};
 
 /// The same moves with the bold effects.
@@ -689,6 +691,10 @@ pub struct TrumpetLook {
     solo: Vec<(f64, i32, f64)>,
     /// `_ATLAS`: the sprites drawn so far, by `(radius, roll)`.
     atlas: Mutex<BTreeMap<(u32, i64), Img<u8>>>,
+    /// The second form, THE ROYAL TREATMENT, when the recording is of it.
+    herald: Herald,
+    /// Whether it fights in its second form (the VS card asks before there is a recording).
+    second: bool,
 }
 
 impl TrumpetLook {
@@ -865,6 +871,48 @@ fn fire_centre(ox: f64, oz: f64, a: f64) -> P2 {
 }
 
 impl Look for TrumpetLook {
+    // ------------------------------------------------------------ the second form's own hooks
+    fn form(&mut self, form: i64) {
+        self.second = form >= 2;
+    }
+
+    fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
+        if self.herald.on {
+            self.herald.canvas_paint(p, col, ic, c);
+        }
+    }
+
+    fn takes_ko(&self) -> bool {
+        self.herald.on
+    }
+
+    fn own_confetti(&self) -> bool {
+        self.herald.on
+    }
+
+    fn squeezes_sprite(&self, _p: &PictureCtx, kk: usize, _st: &BallState, _t: f64) -> bool {
+        self.herald.on && self.herald.squeezes(kk)
+    }
+
+    fn rope(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if self.herald.on {
+            return self.herald.rope(e);
+        }
+        DefaultLook.rope(p, e)
+    }
+
+    fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        self.herald.on && self.herald.hides_hp(p, kk, t)
+    }
+
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
+        if self.herald.on {
+            return self.herald.before_rings(p, f, depth);
+        }
+        Vec::new()
+    }
+
+    // ------------------------------------------------------------ the kit's
     fn shards(&self) -> Vec<String> {
         // ['tube'] * 4 + ['valve'] * 3 + ['brass'] * 6
         [("tube", 4), ("valve", 3), ("brass", 6)]
@@ -885,8 +933,23 @@ impl Look for TrumpetLook {
         &["slam", "wave", "shockwave", "beam"]
     }
 
+    fn title_own_panel(&self) -> bool {
+        self.second
+    }
+
     fn title_pattern(&self, base: &mut RgbF) {
+        if self.second {
+            return super::herald::panel(base);
+        }
         trumpet_valves(base);
+    }
+
+    fn title_worn(&self, side: usize, r: f64) -> Option<[Img<u8>; 2]> {
+        self.second.then(|| super::herald::worn(side, r))
+    }
+
+    fn title_sticker(&self, side: usize, card: &Layout) -> Option<Sticker> {
+        self.second.then(|| super::herald::sticker(side, card))
     }
 
     fn setup(&mut self, p: &PictureCtx, k: usize) {
@@ -905,6 +968,7 @@ impl Look for TrumpetLook {
     /// numbers and the view come from `cfg`, the rest from side `k`.
     fn setup_as(&mut self, p: &PictureCtx, k: usize, cfg: &FighterCfg) {
         self.k = k;
+        self.herald = Herald::setup(p, k);
         let ev = &p.rec.events;
         let mine = |e: &&Event| e.who() == Some(k);
         // beams: charges (t0, owner, aim, t_fire, length, width) and blasts (t_fire, owner, ox, oz, aim, length,
@@ -997,6 +1061,9 @@ impl Look for TrumpetLook {
 
     // ------------------------------------------------------------ the ball
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, gl: f64) {
+        if self.herald.on {
+            return self.herald.state(p, kk, st, t, phase, gl);
+        }
         if kk != self.k {
             return;
         }
@@ -1030,6 +1097,12 @@ impl Look for TrumpetLook {
     /// The trumpet turns its valves toward the punches (the pistons come out of them); for HIGH C it swings its
     /// bell down the line (any roll an enemy's debuff adds rides on top).
     fn ball(&self, p: &PictureCtx, kk: usize, st: &BallState, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
+        if self.herald.on {
+            // (its own sprites are kept: a step of five degrees is enough)
+            let turned = roll + self.herald.turn(p, kk, t).to_degrees();
+            let own = py::round_half_even(turned / 5.0) * 5.0;
+            return (glass, if kk == self.k { own } else { turned });
+        }
         if kk != self.k {
             return (glass, roll);
         }
@@ -1062,6 +1135,9 @@ impl Look for TrumpetLook {
 
     // ------------------------------------------------------------ events
     fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if self.herald.on {
+            return self.herald.shake(e);
+        }
         if e.kind == "hit" {
             return match how(e) {
                 "piston" => (self.w.is_some_and(|w| int(e, 8) == Some(w.punches - 1))).then_some(0.9),
@@ -1100,6 +1176,9 @@ impl Look for TrumpetLook {
     // ------------------------------------------------------------ effects
     /// VALVE COMBO: steam bursts from the valve as each piston fires.
     fn fx_setup(&self, p: &PictureCtx, fx: &mut Fx) {
+        if self.herald.on {
+            return;
+        }
         let Some(w) = &self.w else { return };
         for q in &self.punches {
             let at = p.run.p(p.sim_i(q.t0), q.k);
@@ -1115,6 +1194,9 @@ impl Look for TrumpetLook {
     }
 
     fn fx_event(&self, p: &PictureCtx, fx: &mut Fx, e: &Event) {
+        if self.herald.on {
+            return;
+        }
         let t = e.t;
         let Some(att) = e.who().filter(|&k| k < 2) else { return };
         if e.kind == "hit" {
@@ -1226,7 +1308,7 @@ impl Look for TrumpetLook {
 
     /// The champion's solo: a puff of steam from the horn on every note (effects clock).
     fn fx_end(&self, p: &PictureCtx, fx: &mut Fx) {
-        if self.k != p.win {
+        if self.k != p.win || self.herald.on {
             return;
         }
         for &t0 in &p.solo_t {
@@ -1243,6 +1325,9 @@ impl Look for TrumpetLook {
     // ------------------------------------------------------------ the canvas
     /// Each blast throws a streak of light on the canvas; the charging bell lights a faint lane.
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
+        if self.herald.on {
+            return;
+        }
         if p.bold {
             return self.bold_canvas(p, ic, c);
         }
@@ -1285,6 +1370,9 @@ impl Look for TrumpetLook {
 
     /// FANFARE's ring of light on the canvas (a shockwave band; a wave would be jagged and shivering).
     fn canvas_wave(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>, w: &Wave) {
+        if self.herald.on {
+            return;
+        }
         if p.bold {
             return self.bold_canvas_wave(p, ic, c, w);
         }
@@ -1339,6 +1427,9 @@ impl Look for TrumpetLook {
     // ------------------------------------------------------------ the painter pass, effects over the ring
     /// VALVE COMBO: the pistons out right now, each at its own depth.
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        if self.herald.on {
+            return self.herald.items(p, f);
+        }
         if p.bold {
             return self.bold_items_free(p, f);
         }
@@ -1356,6 +1447,9 @@ impl Look for TrumpetLook {
     }
 
     fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if self.herald.on {
+            return self.herald.draw_item(p, f, fr, payload);
+        }
         if p.bold {
             return self.bold_draw_item(p, f, fr, payload);
         }
@@ -1369,6 +1463,9 @@ impl Look for TrumpetLook {
 
     /// FANFARE's banners, the HIGH C sight and blasts, the champion's solo notes rising from the bell.
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
+        if self.herald.on {
+            return self.herald.over_ring(p, f, arr);
+        }
         if p.bold {
             return self.bold_over_ring(p, f, arr);
         }
@@ -1487,6 +1584,9 @@ impl Look for TrumpetLook {
     // ------------------------------------------------------------ lens, glows
     /// Heat shimmer on FANFARE's ring.
     fn shimmer(&self, _p: &PictureCtx, img: &mut Pic, cam: &Cam, t: f64, w: &Wave) {
+        if self.herald.on {
+            return;
+        }
         let c = scene::to_world(w.cx, w.cz, 0.05);
         img.shimmer_world(cam, c, w.r, 0.35, 2.6, t, 1.0 - w.r / w.rmax, w.owner as f64);
     }
@@ -1515,6 +1615,9 @@ impl Look for TrumpetLook {
 
     /// The bell mouth glows as it charges, fires and solos; glow along the blast.
     fn glows(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, _drawn: &[DrawnBall]) {
+        if self.herald.on {
+            return;
+        }
         let cam = f.cam;
         let st = &f.fs[self.k];
         if st.vis && !st.shattered {
@@ -1550,6 +1653,9 @@ impl Look for TrumpetLook {
 
     // ------------------------------------------------------------ the bold effects
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        if self.herald.on {
+            return;
+        }
         if p.bold {
             self.bold_after_grade(p, img, f, drawn);
         }

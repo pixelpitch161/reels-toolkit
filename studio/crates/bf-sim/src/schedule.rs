@@ -459,7 +459,7 @@ impl Schedule {
                 //   5928 to 5933  volley (not on16), beam weapon (frozen kinds)
                 // 5934 to 5935
                 fight.socket("beat.combo");
-                if combo::is(fight, k) {
+                if combo::is(fight, k) && !crate::brain::trumpet::on(fight, k) {
                     combo::beat(fight, k, self.kb);
                 }
                 // 5936 to 5937
@@ -505,6 +505,9 @@ impl Schedule {
                 if crate::brain::vibraphone::on(fight, k) {
                     crate::brain::vibraphone::beat(fight, k, self.kb);
                 }
+                if crate::brain::ukulele::on(fight, k) {
+                    crate::brain::ukulele::beat(fight, k, self.kb);
+                }
                 if crate::brain::cello::on(fight, k) {
                     crate::brain::cello::beat(fight, k, self.kb);
                 }
@@ -520,6 +523,9 @@ impl Schedule {
                 if crate::brain::trombone::on(fight, k) {
                     crate::brain::trombone::beat(fight, k, self.kb);
                 }
+                if crate::brain::trumpet::on(fight, k) {
+                    crate::brain::trumpet::beat(fight, k, self.kb);
+                }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
                 } else if swallow::is(fight, k) {
@@ -529,7 +535,9 @@ impl Schedule {
                 if foghorn::is(fight, k) {
                     foghorn::beat(fight, k, self.kb);
                 }
-                if wingbeat::is(fight, k) {
+                if crate::brain::flugel::on(fight, k) {
+                    crate::brain::flugel::beat(fight, k, self.kb);
+                } else if wingbeat::is(fight, k) {
                     wingbeat::beat(fight, k, self.kb);
                 }
                 // 5938 to 5939: basket drops
@@ -597,7 +605,8 @@ impl Schedule {
                 }
                 if rake::is(fight, k) {
                     rake::tick(fight, k, dc_k);
-                } else {
+                } else if !crate::brain::ukulele::on(fight, k) {
+                    // (the second form's UKULELE leaps in place of its waves)
                     surf::tick(fight, k, dc_k);
                 }
             }
@@ -873,7 +882,8 @@ impl Schedule {
             //   6121 to 6122  orbit (a frozen kind)
             // 6123 to 6124
             fight.socket("weapon.combo");
-            if combo::is(fight, k) {
+            // (the second form's TRUMPET punches when its carpet says so)
+            if combo::is(fight, k) && !crate::brain::trumpet::step(fight, k, dt) {
                 combo::step(fight, k, dt);
             }
             //   6125 to 6126  flail (a frozen kind)
@@ -939,6 +949,9 @@ impl Schedule {
             if crate::brain::vibraphone::on(fight, k) {
                 crate::brain::vibraphone::step(fight, k, dt);
             }
+            if crate::brain::ukulele::on(fight, k) {
+                crate::brain::ukulele::step(fight, k, dt);
+            }
             if crate::brain::cfagott::on(fight, k) {
                 crate::brain::cfagott::step(fight, k, dt);
             }
@@ -969,7 +982,9 @@ impl Schedule {
             if foghorn::is(fight, k) {
                 foghorn::step(fight, k, dt);
             }
-            if wingbeat::is(fight, k) {
+            if crate::brain::flugel::on(fight, k) {
+                crate::brain::flugel::step(fight, k, dt);
+            } else if wingbeat::is(fight, k) {
                 wingbeat::step(fight, k, dt);
             }
             // 6135 to 6136
@@ -1222,6 +1237,8 @@ impl Schedule {
         }
         // whoever a VIBRAPHONE carries is where it carries it, whatever its own weapon did above
         crate::brain::vibraphone::hold(fight);
+        // and whoever a UKULELE carries: the enemy on its way, itself on the enemy's back
+        crate::brain::ukulele::hold(fight);
         // and whoever a CELLO has on its arrow or in a special
         crate::brain::cello::hold(fight);
         // and whoever a BASS DRUM of the second form has at its boot
@@ -1232,6 +1249,10 @@ impl Schedule {
         crate::brain::timpani::hold(fight);
         // and whoever a second form's TROMBONE carries
         crate::brain::trombone::hold(fight);
+        // and whoever a second form's TRUMPET has on its carpet, in its avenue or under its crown
+        crate::brain::trumpet::hold(fight);
+        // and whoever a second form's FLUGELHORN has at its head, on its thread or in its silk
+        crate::brain::flugel::hold(fight);
 
         // and so is whoever the second form's ACOUSTIC carries
         crate::brain::acoustic::hold(fight);

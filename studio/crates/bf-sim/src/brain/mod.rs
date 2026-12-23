@@ -28,6 +28,7 @@ pub mod cfagott;
 pub mod cimbasso;
 pub mod contralto;
 pub mod euphonium;
+pub mod flugel;
 pub mod flute;
 pub mod glockenspiel;
 pub mod harp;
@@ -46,7 +47,9 @@ pub mod tenor;
 mod tests;
 pub mod timpani;
 pub mod trombone;
+pub mod trumpet;
 pub mod tuba;
+pub mod ukulele;
 pub mod vibraphone;
 pub mod violin;
 pub mod voice;
@@ -207,6 +210,8 @@ pub struct State {
     pub boboe: [boboe::State; 2],
     /// What a VIBRAPHONE remembers, per fighter, with its specials.
     pub vibraphone: [vibraphone::State; 2],
+    /// What a UKULELE in its second form remembers, per fighter, with its specials.
+    pub ukulele: [ukulele::State; 2],
     /// What a CELLO in its second form remembers, per fighter, with its specials.
     pub cello: [cello::State; 2],
     /// What each BARITONE HORN of the second form remembers ([`baritone`]).
@@ -227,6 +232,10 @@ pub struct State {
     pub acoustic: [acoustic::State; 2],
     /// What a TROMBONE in its second form remembers, per fighter, with its specials.
     pub trombone: [trombone::State; 2],
+    /// What a TRUMPET in its second form remembers, per fighter, with its specials.
+    pub trumpet: [trumpet::State; 2],
+    /// What a FLUGELHORN in its second form remembers, per fighter, with its specials.
+    pub flugel: [flugel::State; 2],
 }
 
 impl State {
@@ -261,6 +270,7 @@ impl State {
             glock: [glockenspiel::State::default(), glockenspiel::State::default()],
             boboe: [boboe::State::default(), boboe::State::default()],
             vibraphone: [vibraphone::State::default(), vibraphone::State::default()],
+            ukulele: [ukulele::State::default(), ukulele::State::default()],
             cello: [cello::State::default(), cello::State::default()],
             baritone: [baritone::State::default(), baritone::State::default()],
             alto: [alto::State::default(), alto::State::default()],
@@ -271,6 +281,8 @@ impl State {
             harp: [harp::State::default(), harp::State::default()],
             acoustic: [acoustic::State::default(), acoustic::State::default()],
             trombone: [trombone::State::default(), trombone::State::default()],
+            trumpet: [trumpet::State::default(), trumpet::State::default()],
+            flugel: [flugel::State::default(), flugel::State::default()],
         }
     }
 }
