@@ -871,16 +871,12 @@ fn abduction(fx: &mut Fx, s: &Strike) {
     let n = clock(s);
     let high = over(s, c);
     let mut stops = sets_out(s, high);
-    stops.extend([
-        (HOME, (high.0, deck(s))),
-        (HOME + 0.3, (s.me.0, deck(s))),
-        (HOME + 0.6, s.me),
-    ]);
+    stops.extend([(HOME, (s.me.0, deck(s))), (HOME + 0.3, s.me)]);
     let (mut at, lean) = darts(s, &stops);
     // (rid of the weight it leaps up)
     let hangs = s.b > THERE && s.b < HOME - 0.3;
     at.1 -= 0.8 * bump(seg(n, 0.0, 0.9)) + if hangs { 0.07 * sin(n * PI) } else { 0.0 };
-    let out = pop(s.on(-4.0, -3.72)) * (1.0 - ei(s.on(HOME + 0.6, HOME + 0.85)));
+    let out = pop(s.on(-4.0, -3.72)) * (1.0 - ei(s.on(HOME + 0.3, HOME + 0.55)));
     let leans = aims(high, c) * eo(s.on(THERE - 0.12, THERE + 0.1)) * (1.0 - eio(s.on(HOME - 0.4, HOME - 0.24)));
     let mut ship = Saucer {
         lean: lean + leans,
@@ -1040,9 +1036,9 @@ fn holy_cow(fx: &mut Fx, s: &Strike) {
     let both = along(c, grass, 0.42);
     let high = over(s, both);
     let mut stops = sets_out(s, high);
-    stops.extend([(1.2, (high.0, deck(s))), (1.5, (s.me.0, deck(s))), (1.8, s.me)]);
+    stops.extend([(1.3, (s.me.0, deck(s))), (1.6, s.me)]);
     let (at, lean) = darts(s, &stops);
-    let out = pop(s.on(-4.0, -3.72)) * (1.0 - ei(s.on(1.8, 2.05)));
+    let out = pop(s.on(-4.0, -3.72)) * (1.0 - ei(s.on(1.6, 1.85)));
     // it has swallowed one; it has swallowed the other; it stirs
     let gulp = |at: f64| ring((n - at) * s.beat, 3.0, 0.3);
     let stir = seg(s.b, -0.85, -0.75) * (1.0 - seg(s.b, OUT, 0.0));
@@ -1374,8 +1370,8 @@ fn crop_circle(fx: &mut Fx, s: &Strike) {
                 s,
                 &[
                     (home, square),
-                    (home + 0.25, (square.0, deck.min(square.1 - 0.5))),
-                    (home + 0.5, (s.me.0, deck.min(square.1 - 0.5))),
+                    (home + 0.25, (square.0, square.1 - 1.2)),
+                    (home + 0.5, (s.me.0, deck)),
                     (home + 0.75, s.me),
                 ],
             )
@@ -1684,7 +1680,8 @@ fn mothership(fx: &mut Fx, s: &Strike) {
     plays(&mut ship, s, n, &[BOMS[0], -3.25, BOMS[1]], true);
     dome(fx, s, &ship);
     ship.draw(fx);
-    fx.dim(0.5 * eio(s.on(-3.2, -2.2)) * (1.0 - eio(s.on(1.0, 3.0))));
+    // (light again before the last one falls: a K.O. lights the room by itself)
+    fx.dim(0.5 * eio(s.on(-3.2, -2.2)) * (1.0 - eio(s.on(0.1, 1.8))));
     // the big one comes in from the top of the picture, stops dead over them, plays, and is off again
     let slide = |u: f64| u * u * (1.6 - 0.6 * u);
     let away = slide(1.0 - s.on(ARRIVES.0, ARRIVES.1)).max(slide(s.on(LEAVES.0, LEAVES.1)));
