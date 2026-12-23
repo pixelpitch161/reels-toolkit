@@ -21,7 +21,10 @@ noir, a taxi, an elevator, a night train, a pool shark, a chef, a lumberjack.
   **WHACK** (a whole beat): the number breaks on the enemy and costs EXACTLY what it says (the scales, handicaps and guards are divided out). HONK.
 - Swings: SLAP (a sideways sweep, forehand and backhand), SPIN (60 and more is too heavy: round twice with it, then it lets go), THROW (the enemy got away for
   three beats). Under 10 it sometimes swallows it and hiccups it out. A 16, 18, 19, 66, 68 or 86 it notices, turns over, and it is a 91, 81, 61, 99, 89 or 98.
-- A miss sticks in the floor, one beat of tugging. Really thrown (a heavy knock) it drops its loot.
+- **Two little ones make a bigger one.** After a number under 30 it takes the next one too, if that lies within 2.6 units, and hits with the sum (9 and 14: -23). So an enemy of many
+  small hits (CORNET, CLARINET) gets its numbers back as well, and the sum is exact.
+- A miss sticks in the floor, one beat of tugging. Really thrown (a heavy knock) it drops its loot, at most every 12 beats. A knock or a daze stops nothing else: it goes on staring
+  while it slides. In somebody's arms it lets a pull or a blow go at once, and everything else after a beat and a half.
 - **Every third thing is a letter**, until the word is finished, the first by its second or third turn: the beak shuts on the enemy's rim and PULLS; a letter of its NAME comes out of the
   ball on strings of chewing gum, one beat, POP: -15, both fall back, and it is armed with an E. The name on the score board closes up, and stands over the enemy at double size for a
   beat. TRUMPET, RUMPET, RUMPE, RUMP. Every step of the table was read aloud first. Used letters go over the shoulder onto a heap in its corner.
@@ -40,12 +43,33 @@ itself stands still and stares too. 5 nothing moves. 5.5 one crumb falls. 6 to 8
 back for the last crumb: -1. The second time it is a baguette.
 
 ## MINE NOW (below a quarter of its health; roster STAGE DIVE)
-Beats: 0 it turns its back and runs to the front rope; the neck goes over the ropes and down to the score board. 2 the beak shuts on the enemy's HEALTH BAR (its inner, empty end). 3 a screw,
+Beats (of 0.45 s or so): 0 it turns its back and runs to the front rope; the neck goes over the ropes and down to the score board. 2 the beak shuts on the enemy's HEALTH BAR (its inner, empty end). 3 a screw,
 3.5 a screw, 4 SPROING. 4.5 and 5 bonk, bonk: too long for the ropes; it turns its head sideways. Then WHACK and WHACK (reach 3 units): each time a lit piece flies off and that piece is the
 damage. Then the enemy grabs the other end: the bar stretches, silence, it looks at YOU, and for the first time in its life it lets go: SNAP, rope slam. The bar breaks: the outer half flies home and
 hangs crooked on one screw to the end of the video; the other half it catches, and keeps: from then on it does not look for loot any more, it hits with that, every other beat, from further away.
 Letters still to go fall off the name at once.
-While its back is turned hits count for a third and nothing knocks it over.
+While its back is turned hits count for a third (0.35), nothing knocks it over and no arms get round it. What already holds it when it starts, or a special of theirs, can still pull it off: then
+it shakes itself and sets out again (`tn_mine` a second time).
+
+## The numbers in the engine (Dec 23)
+
+Of 100 HP, before the fight's scale; shown is ten times that, here at the usual scale of 0.45. All but the numbers it gives back have dice in them: up to half more or less (`DICE`).
+
+| Hit | HP | shown at 0.45 |
+|---|---|---|
+| a number it gives back | what it says / 10 | what it says, at any scale, handicap or guard |
+| a letter or a number pulled out (`pop`) | 3.5 | -16 |
+| a blow with a letter | 5.8 | -26 |
+| `ram` | 25.6 | -115 |
+| twelve `peck`s, no dice | 2.2 each | -119 in all |
+| a blow with the whole bar, two of them | 11.6 | -52 |
+| `snap` | 21 | -95 |
+| a blow with the half bar | 4.2 | -19 |
+
+Every hit on it counts 1.55 times (`FRAIL`), 0.4 of that while it stands and stares at the bread (`CALM`), 0.35 at the ropes (`BUSY`). Three beats at least between two specials; MINE NOW does
+not wait. In whole fights against all 59 others in both corners: MY KIDS! comes in every one, DO NOT FEED in nine of ten, the bar comes off in nearly six of ten; the longest of them take 14, 10 and
+19 beats. Outside the specials it lands about four blows in ten seconds and looks for something 8% of the time; the first letter goes 5 to 6 s in; it looks at YOU about twice a fight. Standing still for the bread costs it 6 HP on average, and the
+enemy 14.
 
 ## Win and loss
 **Win:** it takes the O of K.O.; the O drops over its head and hangs round its neck; its heap is its nest, the goslings line up. **Loss:** a pillow's worth of feathers, and the letters fly home into the
@@ -61,7 +85,7 @@ All times are fight seconds. `who` is the goose's side. Positions are ring units
 | `tn_drop` | id, value (as shown), from x, y, to x, y, t it lands, piece (0 whole, 1 and 2 the two halves), t it is gone, first hit's t (the pop-up it was) |
 | `tn_gone` | id (crumbles, unused) |
 | `tn_reach` | id, x, y, t the beak shuts (the neck stretches for it) |
-| `tn_snap` | id, value |
+| `tn_snap` | id, value it has now (the second of two little ones: their sum) |
 | `tn_flip` | old value, new value, t it is done |
 | `tn_gulp` | value, t it comes out again (the hiccup) |
 | `tn_stare` | t it ends, 1 if it looks at YOU |
@@ -87,7 +111,7 @@ All times are fight seconds. `who` is the goose's side. Positions are ring units
 | `tn_peck` | which, x, y |
 | `tn_scatter` | |
 | `tn_last` | x, y (the last crumb) |
-| `tn_mine` | the spot x, y, t the beak shuts on the bar |
+| `tn_mine` | the spot x, y, t the beak shuts on the bar (again if something pulled it off) |
 | `tn_grab` | |
 | `tn_screw` | 1, 2 |
 | `tn_rip` | |

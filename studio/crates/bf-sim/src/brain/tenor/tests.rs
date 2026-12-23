@@ -434,7 +434,7 @@ fn measure(foe: &str, seeds: u64) -> String {
                 low |= f.balls[k].hp < 25.0 && f.balls[k].hp > 0.0;
                 end = f.t - f.rules.t_fight;
                 began = f.rules.t_fight;
-                won = f.winner.map(|w| w as usize) == Some(k);
+                won = f.winner == Some(k);
             });
             let mine: Vec<&Event> = events.iter().filter(|e| e.who() == Some(k)).collect();
             let c = |kind: &str| mine.iter().filter(|e| e.kind == kind).count() as f64;
@@ -587,10 +587,13 @@ fn where_its_time_goes() {
     let mut sum: BTreeMap<String, f64> = BTreeMap::new();
     let mut n: BTreeMap<String, i32> = BTreeMap::new();
     let mut secs = 0.0;
+    // what the bread costs the goose while it stands there, and the enemy
+    let mut bread = [0.0; 2];
     for foe in all.iter().filter(|f| f.name != NAME) {
         let p = pair(&foe.name);
         for seed in 1..=2 {
             let mut was = String::new();
+            let mut hp = [100.0; 2];
             play(rework(&p, seed, 0.45), 58.0, |f, _| {
                 let s = &f.brain.tenor[0];
                 let a = if s.bread.is_some() {
@@ -603,6 +606,12 @@ fn where_its_time_goes() {
                     let a = format!("{:?}", s.act);
                     a.split([' ', '{']).next().unwrap().to_string()
                 };
+                for j in 0..2 {
+                    if s.bread.is_some() {
+                        bread[j] += hp[j] - f.balls[j].hp;
+                    }
+                    hp[j] = f.balls[j].hp;
+                }
                 *sum.entry(a.clone()).or_default() += f.rules.dt / f.rules.beat;
                 secs += f.rules.dt / f.rules.beat;
                 if a != was {
@@ -612,6 +621,12 @@ fn where_its_time_goes() {
             });
         }
     }
+    let loaves = f64::from(n["BREAD"]);
+    println!(
+        "a loaf costs the goose {:.1} HP and the enemy {:.1}",
+        bread[0] / loaves,
+        bread[1] / loaves
+    );
     for (a, x) in sum {
         println!(
             "{a:8} {:5.1}%  {:5} times, {:4.2} beats each",

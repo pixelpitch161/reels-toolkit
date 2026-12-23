@@ -119,7 +119,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         Stage::Follow => {
             let x = (t - s.t0) / beat;
             let bumped = (0..s.n)
-                .filter(|_| x >= TOUCHY && x < COUNTED - 0.5)
+                .filter(|_| (TOUCHY..COUNTED - 0.5).contains(&x))
                 .filter_map(|i| place(&s.path, i))
                 .find(|p| geom::norm(geom::sub(*p, foe)) < BUMP);
             if let Some(p) = bumped {
