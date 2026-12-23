@@ -2,11 +2,7 @@
 
 use super::*;
 use crate::composed_parts::UNPITCHED;
-use crate::fighters::trumpet::when::{OUT, TAKES, TO};
-
-/// The VS card: its carpet rolls over the line between the two, and bumps into the enemy's side: from when to when, in seconds
-/// after beat 2 (both names are up by then).
-pub(super) const ROLLS_OVER: (f64, f64) = (0.1, 0.36);
+use crate::fighters::trumpet::when::{OUT, ROLLS_OVER, TAKES, TO};
 
 impl Plan<'_> {
     /// It has won: a carpet, a very small king, and a crown with two feet under it that walks out of the picture.
@@ -42,6 +38,8 @@ impl Plan<'_> {
                 0.42 * far,
             );
         }
+        // over the edge of the ring
+        self.thing("falls off", w.lands(), foley::clank(0.9, 66), 0.9);
         Ok(())
     }
 

@@ -2,15 +2,20 @@
 
 use bf_core::grid::Grid;
 
-/// Seconds the winner's last bow takes to go down, and the carpet to come rolling toward the viewer.
-pub(super) const BOWS: f64 = 0.35;
+/// Seconds the carpet takes to come rolling toward the viewer.
 pub(super) const UNROLLS: f64 = 1.0;
 /// How many little steps the king takes to the loser, how many on his way out, and how many he takes a beat.
 pub(super) const TO: usize = 8;
 pub(super) const OUT: usize = 14;
 /// Seconds the crown takes from the loser's head to his, and his feet take to find their way under it.
-pub(super) const TAKES: f64 = 0.55;
+pub(super) const TAKES: f64 = 0.9;
 pub(super) const LOST: f64 = 0.8;
+/// Seconds it falls from the edge of the ring.
+pub(super) const DROPS: f64 = 0.32;
+
+/// The VS card: its carpet rolls over the line between the two, and bumps into the enemy's side: from when to when, in seconds
+/// after beat 2 (both names are up by then).
+pub(super) const ROLLS_OVER: (f64, f64) = (0.1, 0.36);
 
 /// The clock of the end.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,6 +87,11 @@ impl When {
         self.leaves(OUT - 1)
     }
 
+    /// It has walked over the edge of the ring, and lies on the floor beside it.
+    pub(super) fn lands(&self) -> f64 {
+        self.gone() + DROPS
+    }
+
     /// The Trumpet has lost: its last carpet rolls to the winner, and lies.
     pub(super) fn last(&self) -> (f64, f64) {
         (self.at(0.25), self.at(0.95))
@@ -127,7 +137,15 @@ mod tests {
                 w.gone(),
             ];
             assert!(all.windows(2).all(|q| q[1] > q[0]), "{all:?}");
-            let lost = [w.t_hs, w.last().0, w.last().1, w.note(0), w.note(1), w.note(2), w.feather()];
+            let lost = [
+                w.t_hs,
+                w.last().0,
+                w.last().1,
+                w.note(0),
+                w.note(1),
+                w.note(2),
+                w.feather(),
+            ];
             assert!(lost.windows(2).all(|q| q[1] > q[0]), "{lost:?}");
             if t_ko < w.away - 3.0 {
                 assert!(w.gone() < w.away && w.feather() < w.away, "{} of {}", w.gone(), w.away);
