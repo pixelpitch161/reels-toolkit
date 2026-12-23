@@ -761,7 +761,7 @@ mod tests {
         };
         let ff = convert::fight_file(&d).expect("a fight file");
         let m = bf_content::bar_match(&ff, d.seed.expect("the sample's seed")).expect("the match");
-        let cover = bf_content::build_bar_picture(Arc::new(m), &ff)
+        let cover = bf_shows::build_bar_picture(Arc::new(m), &ff)
             .expect("the picture")
             .cover_frame();
         assert_eq!(&frame.expect("a card").rgb[..], &cover.data[..]);
