@@ -15,6 +15,7 @@
 
 pub mod alto;
 pub mod alto_clarinet;
+pub mod bdrum;
 pub mod bflute;
 pub mod blocks;
 pub mod boboe;
@@ -200,6 +201,8 @@ pub struct State {
     pub vibraphone: [vibraphone::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
+    /// What a BASS DRUM in its second form remembers, per fighter, with its specials.
+    pub bdrum: [bdrum::State; 2],
 }
 
 impl State {
@@ -235,6 +238,7 @@ impl State {
             boboe: [boboe::State::default(), boboe::State::default()],
             vibraphone: [vibraphone::State::default(), vibraphone::State::default()],
             alto: [alto::State::default(), alto::State::default()],
+            bdrum: [bdrum::State::default(), bdrum::State::default()],
         }
     }
 }
