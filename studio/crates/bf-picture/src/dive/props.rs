@@ -118,7 +118,7 @@ pub(super) fn draw_spots(fx: &mut Fx, extras: &Extras, tp: f64, geo: &Geo) {
     }
 }
 
-/// `thing` as it is now, unless it isn't there: what is on a fighter goes when that one is out.
+/// `thing` as it is now, unless it isn't there: what is on a fighter goes when the crowd has that one.
 fn shown(thing: &Thing, now: &Now, fighters: &Fighters, geo: &Geo) -> Option<Shown> {
     let tp = now.tp;
     let k = thing.k.at(tp);

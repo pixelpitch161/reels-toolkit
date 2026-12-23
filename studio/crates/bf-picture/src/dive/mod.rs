@@ -29,6 +29,7 @@ pub mod festival;
 pub mod fighters;
 #[cfg(test)]
 mod fixtures;
+pub mod floor;
 pub mod fx;
 pub mod geo;
 pub mod hud;
@@ -175,6 +176,7 @@ use self::cue::Cues;
 use self::director::direct;
 use self::festival::Festival;
 use self::fighters::Fighters;
+use self::floor::FloorMarks;
 use self::fx::{Fx, Struck};
 use self::geo::Geo;
 use self::hud::{InBall, Paint, TopBar};
@@ -220,6 +222,7 @@ pub struct DivePicture {
     cam: Vec<CamKey>,
     shakes: Shakes,
     fighters: Fighters,
+    floor: FloorMarks,
     powers: Powers,
     crowd: Crowd,
     people: People,
@@ -325,6 +328,7 @@ impl DivePicture {
             boards: Sheet::boards(&geo),
             top_bar: TopBar::new(&m, &art.names, ko),
             numbers,
+            floor: FloorMarks::new(&cues, &geo),
             powers: Powers::new(&cues, &geo, &places),
             crowd: Crowd::new(&cues, &geo),
             people: People::new(&geo, sides),
@@ -409,7 +413,9 @@ impl DivePicture {
     fn led(&self, t: f64) -> Led {
         let mut led = Led::rest(&self.geo, t, self.m.clock.beat(), self.sides.map(v3));
         let size = led.size();
-        self.banners.draw_led(&mut led.pen(), size, t, &self.colors, &self.rings);
+        let mut pen = led.pen();
+        self.floor.draw_bumps(&mut pen, size, t);
+        self.banners.draw_led(&mut pen, size, t, &self.colors, &self.rings);
         led
     }
 
@@ -422,18 +428,20 @@ impl DivePicture {
         }
     }
 
-    /// The boards at this moment with what lies on them: their edges' light and the squares that are lit.
+    /// The boards at this moment with what lies on them: their edges' light, the floor's marks and the squares that are
+    /// lit.
     fn marked(&self, now: &Now) -> Sheet {
         let mut sheet = self.boards.clone();
         self.place.draw_rims(&mut sheet, now.pulse());
+        self.floor.draw(&mut sheet, now.tp, &self.colors, &self.rings);
         for cell in &self.cues.extras.cells {
             squares::draw(&mut sheet, &self.geo, cell, cell.k.at(now.tp), now.pulse());
         }
         sheet
     }
 
-    /// The stage's top at this moment: the boards, the strikes and the fighters' rings, which come out whole whatever a
-    /// strike paints; and what the strikes show off the boards.
+    /// The stage's top at this moment: the boards with their marks, the strikes and the fighters' rings, which come out
+    /// whole whatever a strike paints (nor does it paint over a hole); and what the strikes and marks show off the boards.
     fn sheet(&self, now: &Now) -> (Sheet, Struck) {
         let (tp, colors, rings) = (now.tp, &self.colors, &self.rings);
         let marked = self.marked(now);
@@ -443,10 +451,14 @@ impl DivePicture {
             sheet.put_back(&marked, at, Geo::BALL_R * fighters::RING.1 + 1.5);
         }
         let mut fx = Fx::new(&mut sheet, &self.geo, Vec::new());
-        // PLACE FOR `floor.rs`: walls, wet squares and holes
+        self.floor.draw_air(&mut fx, tp);
         props::draw_spots(&mut fx, &self.cues.extras, tp, &self.geo);
         props::draw(&mut fx, &self.cues.extras, now, &self.fighters, &self.geo);
         struck.join(fx.done());
+        // (nor does a shadow lie on them)
+        for at in self.floor.open(tp) {
+            sheet.put_back_square(&marked, at);
+        }
         self.fighters.draw_rings(&mut sheet, tp, rings);
         (sheet, struck)
     }
@@ -462,7 +474,12 @@ impl DivePicture {
     /// The world through the camera: the place, the stage, the walls, the crowd and the balls.
     fn world(&self, now: &Now, led: &Led) -> Rgb8 {
         let (sheet, struck) = self.sheet(now);
-        let solids = Cow::Borrowed(self.place.solids());
+        // (copied only while there are walls between squares)
+        let walls = self.floor.walls(now.tp);
+        let solids = match walls.is_empty() {
+            true => Cow::Borrowed(self.place.solids()),
+            false => Cow::Owned([self.place.solids(), &walls].concat()),
+        };
         let on_stage = self.fighters.balls(now.tp, now.t);
         let heat = on_stage.iter().map(|&(f, _)| self.fighters.heat(f, now.tp)).collect();
         let hold = on_stage

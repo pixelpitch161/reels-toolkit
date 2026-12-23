@@ -140,7 +140,8 @@ fn ice(fx: &mut Fx, s: &Shown) {
         thaws(fx, up(at, s.h), s.over, s.seed + 3);
         return;
     }
-    let grown = eo(s.k.min(1.0));
+    // (it stays whole until it bursts)
+    let grown = if s.going { 1.0 } else { eo(s.k.min(1.0)) };
     let (w, d, h) = (47.0 * s.size, 37.0 * s.size, 100.0 * s.size * grown);
     let seed = s.seed + 11;
     // a hand's breadth of rough ice where it is frozen to the boards
