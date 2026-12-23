@@ -1042,18 +1042,19 @@ fn mountain_king(fx: &mut Fx, s: &Strike) {
         ..Pose::REST
     };
     if let Some(at) = king {
-        // a shadow over them all; one foot, from very high up; its toes find something
-        let falls = seg(s.b, at - 1.0, at);
+        // a shadow over them all; one foot, from very high up; its toes find something. (It comes in over the edge of the
+        // picture, its toes first and no faster than this: so big and light a thing must not be there all at once.)
+        let falls = seg(s.b, at - 1.4, at);
+        let away = 1.0 - falls * falls;
         let after = s.since(at);
         let lifts = eio(seg(s.b, at + 0.55, at + 1.0));
         let from = foot_way(s, c);
-        let h = MID + 0.3 + 5.0 * (1.0 - ei(falls)) + 5.0 * lifts;
+        let h = MID + 0.3 + 5.0 * away + 5.0 * lifts;
         let grips = eio(seg(after, 0.12, 0.2)) * (1.0 - eio(seg(after, 0.34, 0.45)));
         if falls > 0.0 && lifts < 1.0 {
             foot(
                 fx,
-                // (it comes in over the edge of the picture: so big a thing must not be there all at once)
-                polar(c, from, -18.0 * (1.0 - ei(falls)) - 12.0 * lifts),
+                polar(c, from, -18.0 * away - 12.0 * lifts),
                 h,
                 from,
                 |i| sin(17.0 * s.t + 1.3 * i) * seg(after, 0.05, 0.15),
