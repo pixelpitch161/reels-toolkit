@@ -231,15 +231,6 @@ fn write(state: &mut Vec<Spot>, d: &Draw, piece: &CoverPiece, turn: usize) {
     });
 }
 
-/// The special the turn fired, by its kit: `None` for any other play.
-pub(crate) fn special_of(m: &Match, turn: &Turn) -> Option<&'static bf_barfight::kit::Special> {
-    let Play::Special { level, .. } = &turn.play else {
-        return None;
-    };
-    let kit = bf_barfight::kit::kit(&m.names[turn.side.index()])?;
-    kit.specials.iter().find(|s| s.level == *level)
-}
-
 /// The turn's special's form (for a copy, the form it fired back): `None` for any other play.
 pub(crate) fn form_of(turn: &Turn) -> Option<Form> {
     match &turn.play {
@@ -248,24 +239,10 @@ pub(crate) fn form_of(turn: &Turn) -> Option<Form> {
     }
 }
 
-/// The rule the turn's trick bent: `None` for any other play (a copy fires what it copied, not a trick).
+/// The rule the turn's trick bent: `None` for any other play. A copy bent the rule of the trick it copied
+/// ([`Match::fired`]).
 pub(crate) fn trick_of(m: &Match, turn: &Turn) -> Option<Trick> {
-    (form_of(turn) == Some(Form::Trick))
-        .then(|| special_of(m, turn).and_then(|s| s.trick))
-        .flatten()
-}
-
-/// Whether the turn fired its fighter's normal attack: a shot, an opening shot, or the shot a shield or a cover fires.
-pub(super) fn fires_attack(turn: &Turn) -> bool {
-    matches!(
-        turn.play,
-        Play::Shot
-            | Play::Open
-            | Play::Special {
-                form: Form::Shield | Form::Cover,
-                ..
-            }
-    )
+    m.fired(turn.index()).and_then(|f| f.special.trick)
 }
 
 /// How big the turn's shots fly next to the fighter's own: a giant three times, the small pieces of a swarm, many shots
@@ -304,8 +281,8 @@ const KEEP: usize = 90;
 /// leaves the glyph to be read. (A beam's light ends and thins as a trail does, [`super::specials`].)
 pub(crate) const TRAIL_BACK: f64 = 0.75;
 /// The least zoom a shot's head is drawn at (carried ruling R77): through a wider view it is drawn as big as through
-/// this one, as a ball is never drawn under [`super::balls::FLOOR_R`], so each fighter's shape reads at the follow
-/// cam's wide zooms (0.5 to 0.9) and not only at 1 ([`head_px`]). Its trail keeps the zoom's size, and ends as far
+/// this one, so each fighter's shape reads at the follow cam's widest zooms (from 0.75) and not only at 1
+/// ([`head_px`]). Its trail keeps the zoom's size, and ends as far
 /// behind the head and thins over as much of it as the head is drawn bigger ([`flights`], [`fly`]).
 pub(crate) const HEAD_Z: f64 = 0.85;
 /// A trail thins toward its end over its last [`CLEAR`] head sizes, to [`THIN`] of its thickness at its very end, so
@@ -384,7 +361,7 @@ fn flights(d: &Draw, k: usize) -> Vec<Flight> {
             _ if from_hit && chained => Trail::Chain,
             other => other,
         };
-        let copies = if i == 0 && fires_attack(turn) {
+        let copies = if i == 0 && m.fires_attack(turn.index()) {
             look.count.max(1)
         } else {
             1

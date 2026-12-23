@@ -8,7 +8,7 @@
 //! | [`band`] | `kit/checks.py band()` | each fighter is louder than the bed in its own band while it plays |
 //! | [`loudness`] | `kit/checks.py loudness()` | always (the kit measures it and sets no limit) |
 //! | [`loop_picture`], [`loop_audio`] | `reelkit/loopcheck.py` | the loop point is the file boundary |
-//! | [`bar::hits_on_grid`], [`bar::ko_in_window`] | (Bar Fight's own) | every hit on the beat grid; the K.O. between 0:49 and 0:53 |
+//! | [`bar::hits_on_grid`], [`bar::ko_in_window`] | (Bar Fight's own) | every hit on the beat grid; the K.O. between 0:48.5 and 0:53.5 |
 //! | [`focus`] | `kit/checks.py focus()` | the subject's circle of confusion is 0 px on every frame |
 //! | [`flash`] | `reelkit/flashcheck.py analyse()` | no second holds more than 3 general flashes |
 //!

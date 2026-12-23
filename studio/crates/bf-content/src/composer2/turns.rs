@@ -94,9 +94,10 @@ pub fn write_turns(
         backing: [None, None],
     };
     let mut parts = writer::write_parts(&brief);
-    // only the shooter's side, in its own turn's bars (the opening, VS too, ends in the opening bar)
+    // only the shooter's side, in its own turn's bars; the opening (VS too) has the video's first bar to itself, so the
+    // first turn's tune starts in its hit bar
     for (k, part) in parts.iter_mut().enumerate() {
-        part.retain(|n| plan.tune(bar_of(n.s)) == Some(k));
+        part.retain(|n| bar_of(n.s) > 0 && plan.tune(bar_of(n.s)) == Some(k));
     }
     let clock = Clock { s16: grid.s16, swung };
     let team = |k: usize| score.lineup.iter().filter(|&&side| usize::from(side) == k).count();
