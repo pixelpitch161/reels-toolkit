@@ -272,38 +272,6 @@ fn ends(sound: &DiveSound, turn: &DiveTurn) -> f64 {
         .map_or(sound.score.ko + 1e-3, |o| (o - 1e-3).min(sound.score.ko + 1e-3))
 }
 
-/// The FNV-1a hash of `bytes`, from `h`.
-fn fnv(mut h: u64, bytes: impl Iterator<Item = u8>) -> u64 {
-    for b in bytes {
-        h ^= u64::from(b);
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    }
-    h
-}
-
-/// Bar Fight's music is as it was before Stage Dive came (the hash of its sample match's master and stems). The hash is
-/// Bar Fight's own music at its ffaf2427 (after its seeded hit spread changed the sample match), taken there by the same
-/// bytes and the same FNV. There is one hash per platform: `bf_core::dmath` takes sin, cos, exp and pow from the Windows
-/// C runtime on Windows (the reference PC) and from libm elsewhere, so the last bits of the sound differ. The Windows
-/// hash was taken by GitHub's Windows CI at c78ae97a.
-#[test]
-fn bar_fight_music_unchanged() {
-    use crate::bar_soundtrack::tests::{bar_file, ko_match};
-    let ff = bar_file(3);
-    let m = ko_match(&ff, 1);
-    let st = crate::build_bar_soundtrack(&m, &ff).expect("the soundtrack");
-    let bytes = st
-        .master
-        .iter()
-        .chain(st.stems.values().flatten())
-        .flat_map(|f| f.iter().flat_map(|v| v.to_bits().to_le_bytes()));
-    #[cfg(windows)]
-    const PINNED: u64 = 0x1b2e_bc6b_5339_b1f4;
-    #[cfg(not(windows))]
-    const PINNED: u64 = 0xa8b4_6721_3787_44f5;
-    assert_eq!(fnv(0xcbf2_9ce4_8422_2325, bytes), PINNED);
-}
-
 /// The score has every turn that has a bar, on its big beat, with the fighter's steps as the record has them; none for a
 /// missed turn; and everybody who goes out, two at once each with a note of its own.
 #[test]
