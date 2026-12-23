@@ -377,11 +377,12 @@ impl Hud {
             let mut out: Vec<(f64, f64)> = Vec::new();
             let mut boxes: Vec<[f64; 4]> = Vec::new();
             for (k, n) in self.nums.iter().enumerate() {
-                // the other numbers there when it comes, but not one that goes for it, and a special's slip
+                // the other numbers there when it comes, but not one that goes for it, a special's slip, and NEXT
                 let there: Vec<[f64; 4]> = (self.nums[..k].iter().zip(&boxes))
                     .filter(|(o, _)| o.until > n.t && (o.ball != n.ball || o.t == n.t))
                     .map(|(_, &b)| b)
                     .chain(slip::hangs(pic, n.t))
+                    .chain(slip::next_hangs(pic, n.t, n.until))
                     .collect();
                 let (by, on) = self.beside(pic, n, &there);
                 out.push(by);

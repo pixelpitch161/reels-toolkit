@@ -28,7 +28,7 @@ use super::{BarArt, BarPicture};
 use crate::bold::opening;
 use crate::bold::px::{self, Surface};
 use crate::camera::V3;
-use crate::config::{H, W, ease};
+use crate::config::{H, SAFE_BUTTONS, W, ease};
 use crate::img::{Img, Rgb8};
 use crate::ui::{DrawLog, Kind};
 
@@ -79,8 +79,9 @@ const STAND: [(f64, f64, f64); 4] = [
 const FOUR_LEFT: f64 = 6.0;
 /// How far a glass's foot stands in front of the counter's edge.
 const ON_COUNTER: f64 = 12.0;
-/// How long the damage takes to count up.
+/// How long the damage takes to count up; and how many pixels its ink and its slant reach beyond its letters.
 const COUNTS: f64 = 0.4;
+const NUMBER_INK: f64 = 5.0;
 /// The best one's star: its radius, a team of four's, and how far its points' notches reach in.
 const STAR: (f64, f64, f64) = (18.0, 13.0, 0.46);
 /// How high a ball hops on a beat, and the best one.
@@ -313,8 +314,11 @@ impl Photo {
             };
             let words = format!("{}", done.round() as i64);
             let high = f64::from(letters.size) * 7.0 / 2.0;
-            let at = on_print((across, counter + 15.0 + high));
-            let on = letters.write(s, &words, at, Stand::Middle, 1.0);
+            let (x, y) = on_print((across, counter + 15.0 + high));
+            // under its glass; the last one of a row as far left of that as keeps it clear of the app's buttons
+            let widest = opening::width(&format!("{}", p.damage.round() as i64), letters.size);
+            let right = f64::from(SAFE_BUTTONS.0) - f64::from(widest) / 2.0 - NUMBER_INK;
+            let on = letters.write(s, &words, (x.min(right), y), Stand::Middle, 1.0);
             note(log, on, &words);
             if best && t >= self.star {
                 let size = if n == 4 { STAR.1 } else { STAR.0 };

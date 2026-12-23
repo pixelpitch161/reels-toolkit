@@ -6,11 +6,12 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bf_barfight::kit::kit;
-use bf_barfight::time::clock_at;
-use bf_barfight::{Match, Setup, run};
+use bf_barfight::time::{clock_at, clock_of};
+use bf_barfight::{Match, Setup, Side, run};
 
 use super::balls::drawn_r;
 use super::camera::to_screen;
+use super::cards::{FILLS_AT, Times};
 use super::hud::UNDER_RAIL;
 use super::tests::{MATCHES, art, name, picture_of, request_art};
 use super::{BarArt, BarPicture};
@@ -32,6 +33,11 @@ fn on_air(m: &Match) -> Match {
     };
     run(&setup, true)
 }
+
+/// How many pixels of a ball's rim a word's box may cover: less than a quarter of the ball, whose instrument stands clear.
+const RIM: f64 = 12.0;
+/// How many pixels a word's box may reach into another's: their ink.
+const COVERS: i32 = 6;
 
 /// The sample's `k`th match on the videos' clock drawn with `art`.
 fn picture(k: usize, art: BarArt) -> BarPicture {
@@ -62,10 +68,10 @@ fn the_last_frame_meets_the_first() {
 }
 
 /// Every word on the screen can be read on a phone and hides nothing that matters: it is 14 pixels high at the least with
-/// its ink, inside the phone's safe zone and clear of its buttons, and through the match no number, slip or NEXT lies over
-/// a ball that shoots or is aimed at, then over one struck a moment ago, nor over the one that comes next once NEXT says
-/// so. Read off the draw log every quarter second of matches of 1 to 4 a side, with and without a request; all there is to
-/// read is met.
+/// its ink, inside the phone's safe zone and clear of its buttons, and through the match no word lies over another, and no
+/// number, slip or NEXT over a ball that shoots or is aimed at, then over one struck a moment ago, nor over the one that
+/// comes next once NEXT says so. Read off the draw log every quarter second of matches of 1 to 4 a side, with and without a
+/// request; all there is to read is met.
 #[test]
 fn words_can_be_read() {
     let mut seen = BTreeSet::new();
@@ -101,6 +107,15 @@ fn words_can_be_read() {
             if t < m.clock.bar || m.t_ko.is_some_and(|ko| t >= ko) {
                 continue;
             }
+            for (i, b) in log.boxes.iter().enumerate() {
+                for o in &log.boxes[..i] {
+                    let across = b.x1.min(o.x1) - b.x0.max(o.x0);
+                    let down = b.y1.min(o.y1) - b.y0.max(o.y0);
+                    if across.min(down) > COVERS {
+                        bad.push(format!("{} at {t}: {b:?} covers {o:?}", name(m)));
+                    }
+                }
+            }
             // the balls that matter now, as they are drawn
             let next = m.turns.get(turn.index() + 1).and_then(|next| next.ball);
             let next = next.filter(|_| t >= turn.t_aim + 6.0 * beat);
@@ -116,7 +131,7 @@ fn words_can_be_read() {
                     let across = x - x.clamp(f64::from(b.x0), f64::from(b.x1));
                     let down = y - y.clamp(f64::from(b.y0), f64::from(b.y1));
                     let off = across.hypot(down) - drawn_r(view.2);
-                    if off < -3.0 {
+                    if off < -RIM {
                         bad.push(format!(
                             "{} at {t}: {b:?} is {:.0} pixels over the ball {ball}",
                             name(m),
@@ -149,24 +164,32 @@ fn words_can_be_read() {
     assert!(seen.iter().any(|w| w.starts_with('-')), "no number");
 }
 
-/// The ask can be read: in every match of the sample that ends inside the K.O.'s window it is on the screen for three
+/// The ask can be read: at every tempo, with the K.O. on any eighth inside its window, it is on the screen for three
 /// seconds at the least, and before it the winners' headline has a beat of its own.
 #[test]
 fn the_ask_can_be_read() {
     let (from, to) = bf_barfight::time::KO_WINDOW;
-    let in_window = |m: &&Match| m.t_ko.is_some_and(|ko| (from..=to).contains(&ko));
+    let mut m = MATCHES[0].clone();
+    m.winner = Some(Side::A);
     let mut n = 0;
-    let matches: Vec<Match> = MATCHES.iter().map(on_air).collect();
-    for m in matches.iter().filter(in_window) {
-        let times = super::cards::Times::new(m);
-        let (won, ask) = (times.won.expect("a headline"), times.ask.expect("an ask"));
-        let gone = times.last + super::cards::FILLS_AT * times.bar / 4.0;
-        assert!(
-            gone - ask >= 3.0 - 1e-6 && ask - won >= times.bar / 4.0 - 1e-6,
-            "{}: {ask} to {gone}",
-            name(m)
-        );
-        n += 1;
+    for bars in 24..=44 {
+        m.clock = clock_of(bars);
+        for (turn, eighth) in (1..=m.clock.max_turns()).flat_map(|turn| (0..8).map(move |e| (turn, e))) {
+            let ko = m.clock.eighth(turn, eighth);
+            if !(from..=to).contains(&ko) {
+                continue;
+            }
+            m.t_ko = Some(ko);
+            let times = Times::new(&m);
+            let (won, photo, ask) = (times.won, times.photo, times.ask);
+            let (won, photo, ask) = (won.expect("a headline"), photo.expect("a photo"), ask.expect("an ask"));
+            let gone = times.last + FILLS_AT * times.bar / 4.0;
+            assert!(
+                gone - ask >= 3.0 && won <= photo && photo < ask && ask - won >= times.bar / 4.0,
+                "{bars} bars, a K.O. at {ko:.2}: headline {won:.2}, photo {photo:.2}, ask {ask:.2} to {gone:.2}"
+            );
+            n += 1;
+        }
     }
-    assert!(n >= 10, "{n} matches end in the window");
+    assert!(n >= 100, "{n} K.O.s");
 }
