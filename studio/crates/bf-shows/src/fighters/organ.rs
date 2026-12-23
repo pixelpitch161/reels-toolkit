@@ -199,13 +199,13 @@ fn bellows(fx: &mut Fx, at: P, side: f64, k: f64, breath: f64) {
         ((-0.75 + 1.75 * cos(an)), 1.75 * sin(an))
     };
     t.taper(&[(-1.15, 0.0), (-0.70, 0.0)], 0.13 * k, 0.19 * k, GILT).metal();
-    for i in 0..5 {
+    for i in 0..5_u32 {
         let (v0, v1) = (f64::from(i) / 5.0, (f64::from(i) + 1.0) / 5.0);
         let (p, q) = (rib(v0), rib(v1));
         let m = rib(0.5 * (v0 + v1));
         t.slab(
             &[(-0.75, 0.0), p, (m.0 - 0.22, m.1), q],
-            if i % 2 == 0 {
+            if i.is_multiple_of(2) {
                 CRIMSON
             } else {
                 mix(CRIMSON, CRIMSON_LO, 0.55)
@@ -269,7 +269,7 @@ fn march(fx: &mut Fx, s: &Strike, shot: &Shot) {
             tall: lerp(1.25, 2.6, u),
             wide,
             out: pop(since / 0.16) * (1.0 - ei(goes / 0.32)),
-            lean: 0.07 * ring(since, 5.0, 0.5) * if i % 2 == 0 { 1.0 } else { -1.0 },
+            lean: 0.07 * ring(since, 5.0, 0.5) * if i.is_multiple_of(2) { 1.0 } else { -1.0 },
             h: LOW,
         };
         pipe(fx, &p);
@@ -494,7 +494,7 @@ fn colours(fx: &mut Fx, at: P, lit: f64, a: f64, t: f64) {
             .map(|(an, r)| polar((0.0, 0.0), an, r * lerp(0.4, 1.0, full)))
             .map(|p| (c.0 + p.0 + 0.42 * p.1, c.1 + 0.88 * p.1))
             .to_vec();
-            pen.poly(&pts, GLASS[i % 4], 0.36 * a);
+            pen.poly(&pts, GLASS[i % 4], 0.30 * a);
         }
     }
 }
@@ -712,11 +712,13 @@ fn ghost_of(fx: &mut Fx, s: &Strike, shot: &Shot, i: usize) {
     let there = if i == 2 {
         (target.0, target.1 - 0.95)
     } else {
-        polar(
+        // (far enough off that neither hides the ball it frightens: only a hand touches its rim)
+        let p = polar(
             target,
-            way + PI + [1.30, -0.35, 0.0][i.min(2)] * s.dir(),
-            1.0 + 0.95 * big,
-        )
+            way + PI + [1.25, -0.35, 0.0][i.min(2)] * s.dir(),
+            1.0 + 1.36 * big,
+        );
+        (p.0, p.1 - if i == 0 { 0.4 } else { 0.0 })
     };
     let u = eio(seg(t, -1.0, -0.06));
     let arc = -1.2 * bump(u);
@@ -869,7 +871,7 @@ fn bat(fx: &mut Fx, s: &Strike, c: P, foot: P, i: usize) {
         return;
     }
     let n = i as u64;
-    let an = angle(c, foot) + from * (1.5 + 0.5 * rnd(s.seed, 300 + n)) * if i % 4 == 0 { 1.0 } else { -1.0 };
+    let an = angle(c, foot) + from * (1.5 + 0.5 * rnd(s.seed, 300 + n)) * if i.is_multiple_of(4) { 1.0 } else { -1.0 };
     let r = lerp(3.6, 5.2 + 0.6 * rnd2(s.seed, 320 + n), eo(from / 0.8)) + 7.0 * ei(gone);
     let round = (
         c.0 + r * cos(an),

@@ -148,7 +148,7 @@ fn skim(fx: &mut Fx, s: &Strike) {
         let (at, _) = shot.at(*u);
         plip(fx, at, s.since(beat_of(*u)), 1.0 - 0.12 * i as f64, s.seed + i as u64);
     }
-    if s.seed % 3 == 0 {
+    if s.seed.is_multiple_of(3) {
         boat(fx, s, shot, &hops);
     }
     // it swings its arm: forth, back, far back, and lets go
@@ -638,7 +638,8 @@ fn one_pin(fx: &mut Fx, s: &Strike, i: usize, foot: P, strike: bool, t: f64) {
     if set <= 0.0 {
         return;
     }
-    let rattles = 0.12 * ring(s.since(-2.02 + 0.03 * i as f64), 5.0, 0.5) * if i % 2 == 0 { 1.0 } else { -1.0 };
+    let rattles =
+        0.12 * ring(s.since(-2.02 + 0.03 * i as f64), 5.0, 0.5) * if i.is_multiple_of(2) { 1.0 } else { -1.0 };
     let stand = |fx: &mut Fx, foot: P, lean: f64, h: f64| {
         let mid = (foot.0 + 0.5 * PIN * sin(lean), foot.1 - 0.5 * PIN * cos(lean));
         let mut p = Tool::new(Place::facing(up(mid, h), lean));
@@ -649,7 +650,7 @@ fn one_pin(fx: &mut Fx, s: &Strike, i: usize, foot: P, strike: bool, t: f64) {
         stand(fx, foot, rattles, lerp(MID + 4.0, 0.5, ei(set)));
         return;
     }
-    let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+    let side = if i.is_multiple_of(2) { 1.0 } else { -1.0 };
     if i == STUBBORN {
         // it goes round and round on its foot, comes to rest, and stands: until somebody stamps
         let sways = 0.55 * sin(t * 13.0) * fade(t, 1.0).sqrt();
@@ -865,7 +866,7 @@ fn neck(t: &mut Tool, x0: f64, x1: f64, k: f64) {
     for (i, y) in [-0.21, -0.07, 0.07, 0.21].into_iter().enumerate() {
         let post = (head + (0.62 + 0.48 * i as f64) * k, (0.18 + 0.05 * i as f64) * k);
         // (all four on the neck would make the maple grey)
-        if i % 3 == 0 {
+        if i.is_multiple_of(3) {
             t.bar(x0, (y - 0.018) * k, head, (y + 0.018) * k, mix(MAPLE, NIGHT, 0.45))
                 .flat();
         }
@@ -1224,11 +1225,11 @@ fn fork(t: &mut Tool, bend: P) {
     t.taper(&[(0.16, CROTCH - 0.9), (0.12, CROTCH)], 0.03, 0.04, MAPLE_LO)
         .flat();
     t.oval((0.06, CROTCH - 0.35), 0.13, 0.18, MAPLE_LO).flat();
-    for i in 0..4 {
+    for i in 0..4_u32 {
         let y = FOOT + 0.72 + 0.34 * f64::from(i);
         t.slab(
             &[(-0.47, y), (0.47, y + 0.12), (0.47, y + 0.38), (-0.47, y + 0.26)],
-            if i % 2 == 0 { PEARL } else { PEARL_LO },
+            if i.is_multiple_of(2) { PEARL } else { PEARL_LO },
         )
         .flat();
     }
