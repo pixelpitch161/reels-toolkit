@@ -2,10 +2,10 @@ format = 2
 app_version = "0.1.0"
 fighters = ["HARP", "TROMBONE"]
 arena = "ring"
-handicap = [1.0, 1.4]
+handicap = [0.8, 0.8]
 dmg_scale = 0.45
 tempo_bpm = 140.0
-seed = 1
+seed = 2
 
 [pair_rules]
 rework = 2

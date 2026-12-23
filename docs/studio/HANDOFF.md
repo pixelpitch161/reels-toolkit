@@ -1251,6 +1251,8 @@ without `rework`, is the Harp it always was (the strings on the floor).
   (`show.rs` turns the events into scenes, `acts.rs` what the seal does on which beat, `seal.rs` the seal and its poses, `letter.rs`
   the envelope, `orca.rs` the ice and the orca, `canvas.rs`), drawn from the `hp_`, `hpb_`, `hpc_` and `hpd_` events (the design's
   section 8 lists their data). A new `Look` hook, `shadeless`: a ball high in the air throws no shadow of its own, the look draws it.
+- **The VS card.** `form2/panel.rs`: the seal holds up the card's big ball from an ice floe. `Look::form` (the same hook as the
+  Ukulele's rework has) tells a look its form before the first frame, so form 1 keeps the plain card.
 - **The sound** is `sound_form2.rs`, all of it from those events. Every catch (*tink*) is a harp harmonic on the next strong note of
   "Over the Waves" (Rosas, 1888), re-barred to four; the tune runs on from bar to bar, and a HIC! makes it begin again
   (`WAVES`). A fatter seal has more low strings under the same notes, never higher ones. In SEALED and ORCA-STRA the band falls away
@@ -1261,6 +1263,8 @@ without `rework`, is the Harp it always was (the strings on the floor).
   starters lose to it. `ballfight balance` makes the hardest pairs even (Vibraphone, Contra-alto Clarinet, Trombone, Viola, Piano: 49 to
   52%); only the starter Bass Drum stays at 35%. What makes that possible is dice: `WILD` and `TAME` on every hit, `APPETITE` on all
   the hits of a fight, and `BLUBBER`, which takes most of what a single hit has over 6 hit points.
+- **Checked.** `ballfight arenas` on Harp v Trumpet (seed 325): 21 frames in 17 arenas, none where the effects do not read; the ice
+  rink is the weakest for ORCA-STRA, its floor is ice already. Dev fights: `fights/dev/bold_harp2*.toml`.
 
 ### The try-out workbench (for the next fighters' pages)
 
