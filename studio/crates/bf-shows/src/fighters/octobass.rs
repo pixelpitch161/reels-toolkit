@@ -982,7 +982,17 @@ fn cellar(fx: &mut Fx, s: &Strike, c: P, gone: f64) {
         fx.light()
             .stroke(&[p, polar(p, a, long)], 0.5, 0.04, FIRE[1], 0.75 * glow);
     }
-    fx.boom(up(c, LOW), 4.3, gone, [SMOKE_LO, FIRE[1], FIRE[2]], s.seed);
+    // it goes off in the middle, and then in its four corners, one after the other: the fire rolls through the cellar (and
+    // all of it at once would make the whole picture flash)
+    let fire = [SMOKE_LO, FIRE[1], FIRE[2]];
+    fx.boom(up(c, LOW), 2.4, gone, fire, s.seed);
+    for (i, (x, y)) in [(-1.8, 1.6), (1.8, -1.6), (1.7, 1.7), (-1.7, -1.7)]
+        .into_iter()
+        .enumerate()
+    {
+        let late = gone - 0.08 * (i + 1) as f64;
+        fx.boom(up((c.0 + x, c.1 + y), LOW), 2.1, late, fire, s.seed + 5 + i as u64);
+    }
     for i in 0..6u64 {
         let v = seg(gone, 0.05 * i as f64, 0.62 + 0.05 * i as f64);
         let at = polar(c, TAU * (i as f64 + rnd(s.seed, 30 + i)) / 6.0, 1.4 + 2.4 * eo(v));
