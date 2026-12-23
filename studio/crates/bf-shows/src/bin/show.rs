@@ -300,14 +300,17 @@ fn opts() -> Result<Option<Opts>, String> {
     if o.name.is_empty() {
         return Ok(None);
     }
-    for name in [Some(&o.name), o.vs.as_ref()].into_iter().flatten() {
-        if !KITS.iter().any(|k| k.fighter == name) {
+    for name in [Some(&mut o.name), o.vs.as_mut()].into_iter().flatten() {
+        // (a fighter's file is as good as its name: bass_sax, sub_contrabass_sax)
+        let letters = |s: &str| -> String { s.chars().filter(char::is_ascii_alphabetic).collect() };
+        let Some(kit) = KITS.iter().find(|k| letters(k.fighter) == letters(name)) else {
             let all: Vec<&str> = KITS.iter().map(|k| k.fighter).collect();
             return Err(format!(
                 "no fighter {name} with Bar Fight moves. They are: {}",
                 all.join(", ")
             ));
-        }
+        };
+        *name = kit.fighter.to_string();
     }
     if o.strip.is_some() && o.attack.is_none() {
         return Err("--strip shows one attack: say which with --attack".into());

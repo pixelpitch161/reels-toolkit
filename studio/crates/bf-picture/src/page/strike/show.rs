@@ -41,7 +41,8 @@ impl Act {
         }
     }
 
-    /// The mark it leaves on the page is drawn by `marks`, in place of today's: paint for [`Fx::paper`] only.
+    /// The mark it leaves on the page is drawn by `marks`, in place of today's: paint and stains on the paper
+    /// ([`Fx::paper`], [`Fx::stain`]), nothing in the air and no light, for it is drawn to the end of the match.
     pub const fn marks(mut self, marks: fn(&mut Fx, &Strike)) -> Act {
         self.marks = Some(marks);
         self

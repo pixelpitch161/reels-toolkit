@@ -215,7 +215,7 @@ pub const VERBS: &[Verb] = &[
     ),
     verb(
         "metal(), hot(), flat(), glass(a), tint(col, k)",
-        "how the last shape of a Tool is finished: polished, glowing, one flat tone, seen through, coloured over",
+        "how the last shape of a Tool is finished: polished, glowing, one flat tone, seen through; and all of it coloured over",
         STILL,
         |fx, _, c, _| {
             for (i, x) in [-2.4, -1.2, 0.0, 1.2, 2.4].into_iter().enumerate() {
@@ -332,7 +332,7 @@ pub const VERBS: &[Verb] = &[
     ),
     verb(
         "blast(at, ang, len, spread, col, u, n)",
-        "n fronts of sound running out in a cone",
+        "sound running out in a cone, n fronts of it",
         &[0.08, 0.16, 0.26, 0.36],
         |fx, _, c, age| {
             fx.blast(up(off(c, 0.0, -2.4, 0.0), 2.2), 0.0, 4.6, 0.62, GOLD, age / 0.42, 4);
