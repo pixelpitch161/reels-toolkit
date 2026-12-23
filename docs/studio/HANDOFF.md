@@ -324,7 +324,7 @@ version on this PC; no download, no token in the app).
    renders a 3 s clip of the example episode, builds the app, tests it without a window (`-p bf-app --lib --bins
    --test compat`) and makes and checks the package (each step runs even when an earlier one failed, unless it needs
    that step's output); the second (`checks`) runs `cargo fmt --all --check`, `cargo clippy --release --workspace
-   --all-targets -- -D warnings` and the tests of bf-story, bf-sound, bf-picture, bf-content and bf-export (all but
+   --all-targets -- -D warnings` and the tests of bf-story, bf-sound, bf-picture, bf-content, bf-shows and bf-export (all but
    `the_crossovers_soundtracks_and_frames_are_the_kits`, which reads the git-ignored reference cache). bf-cli's
    other tests, bf-app's `tests/guide.rs` and interface tests (which need a DirectX 12 adapter) and bf-harness
    (which needs git-ignored reference files) run only on this PC.
@@ -1233,7 +1233,9 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
      every fighter again, which changes them all.
   5. Its shots' look: a row in `LOOKS`, with a `Glyph` that says its attack (a new one if none does) and as many shots
      as the attack has hits. What a trap leaves on a ball and what a crash drops, where its words name a thing, are in
-     `trap_glyph` and `crash_glyph` beside it.
+     `trap_glyph` and `crash_glyph` beside it. And its show, which draws its four attacks in place of all that: a file in
+     `bf-shows/src/fighters/` and its row in `fighters.rs`, `Show::STUB` until it is drawn (guide:
+     `docs/studio/bar-fight/shows.md`).
   6. A match of its own in `EXTRA` of `bf-picture/src/page/tests.rs`, from a seed in which it fires all three specials
      and a K.O. comes (`ballfight story <file> --seed N` names both). Choose it after the power, which is part of the
      match. `PAIRED` stays as it is, so the matches that other tests name keep their places.
@@ -1262,7 +1264,8 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     wrap them and answer as before.
   - `bf-picture`: `page/` (the paper, the follow cam, the shots, balls and specials, the top bar, beat dots and
     numbers, the mini-map, the line-up and winner cards: a `BarPicture` from a `Match` and its `BarArt`;
-    `preview.rs` is the desk's empty page). How it all looks, and which file draws what, is "The look" below.
+    `preview.rs` is the desk's empty page; `strike/` is what the fighters' shows are drawn with). How it all looks, and
+    which file draws what, is "The look" below.
   - `bf-sound`: `music/bar.rs` (`BarScore`, `score_bar`) and `Bed::play_bar_fight` (`traits.rs`), which the layered
     beds of `music/layers.rs` play: the groove, a kick and snare on each hit, stop time under a special's aim, a
     beat's rest and glass on a pop, the low sting, the tape stop.
@@ -1270,9 +1273,12 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     special's fanfare by the whole side, the opening bar's turn order and VS, the two victory bars;
     `opening_times`), over `plan.rs`'s `SongPlan::of_turns`.
   - `bf-content`: `bar_soundtrack.rs` (`bar_match`, `build_bar_soundtrack`: always the theme's Composed band, then
-    boxing's master), `bar_picture.rs` (`build_bar_picture`, and `FighterBall`, the one drawing of a fighter's ball,
+    boxing's master), `bar_picture.rs` (`build_bar_picture_with`, and `FighterBall`, the one drawing of a fighter's ball,
     which the page's balls and the app's corner-card portraits share), `starter.rs` (`draft_captions_in`: "Trumpet
     vs Tuba BAR FIGHT", "comment the next bar fight", #barfight), `moves.rs` (who has moves in which game, above).
+  - `bf-shows`, over all of those: how each fighter's four attacks are drawn, a file each in `fighters/`, and the
+    picture everything draws a Bar Fight with (`build_bar_picture`); its bench `show`. A crate of its own so that a
+    change to a show is built and seen in seconds.
   - `bf-export`: `bar_job.rs` (`run_bar_job`: boxing's stages, folder, fixes and files around a Bar Fight's
     soundtrack and page, the soundtrack made beside the check frames as boxing's is) and `checks/bar.rs`
     (`hits_on_grid`, `ko_in_window`, and `pre_render`: the shared checks, then those two); `BandPlan::of_bar` in
@@ -1299,6 +1305,12 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   own shape (`shots.rs`, `looks.rs`, `specials.rs`), a popped ball's glass that lies on the page to the end
   (`shatter.rs`), and the top bar, banner, mini-map and cards on ink panels with outlined words (`skin.rs`, `hud.rs`,
   `minimap.rs`, `cards.rs`).
+  - **Each fighter has a show** (Dec 23; guide `docs/studio/bar-fight/shows.md`): its four attacks drawn in full by its
+    own file in `bf-shows/src/fighters/`, from the wind-up to what they leave, with the verbs of `page/strike/` (solid
+    things in the air over the page, seen from above, their shadows, light and marks; every size in ball radii). A
+    show gets the turn as it was played and can change nothing about it. TRUMPET and TUBA have theirs; a fighter whose
+    show is still `Show::STUB` is drawn as before, by the forms of its attacks. `show NAME` is the bench (a sheet of
+    moments, a strip, `--check`); no test says how a show looks.
   - **It draws through the Boxing look kit**, `bf_picture::boxlook`: `page/world.rs` hands `Kit::draw` the balls, to be
     drawn as Boxing's glass balls, and the page's own stages as the kit's `Hooks` (the lit page as the backdrop, the
     shots and flying glass over the balls, the glows), seen through the kit's straight-down view of the follow cam; the
@@ -1325,7 +1337,8 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     the mood. Any other frame: `ballfight frame <fight file> --t <seconds> --up --out <file>`.
   - **No flash:** a frame's mean brightness moves at most 8 of 255 levels to the next. The quick tests draw the closest
     moments; after a change to the K.O.'s light, a lights-out or the camera, run the whole sweeps by hand: `cargo test
-    --release -p bf-picture --lib -- --ignored no_ko_of_the_sample_flashes a_whole_lights_out_never_flashes`.
+    --release -p bf-picture --lib -- --ignored no_ko_of_the_sample_flashes a_whole_lights_out_never_flashes`. Those
+    draw without the fighters' shows; what flashes in a show is found by its bench's `--check`.
   - **Its tests** in bf-picture: `src/page/look_tests.rs` says how it looks, `src/page/tests.rs` what is drawn, when and
     where, and several modules of `page/` have their own (the light, the bites, the glass). None holds the bytes of a
     frame: they compare parts of a picture, so a change to the look that keeps its rules passes.

@@ -18,10 +18,11 @@ gives the one line the owner may ask a session to add to it.
 | `bf-picture` | The renderer | core, barfight |
 | `bf-sound` | Synthesis and mixing | core |
 | `bf-content` | Fighters, themes, the registry and the pair rules | core, barfight, picture, sound |
-| `bf-export` | Checks, encode, render job, output folders | core, sim, barfight, story, picture, sound, content |
-| `bf-cli` | The `ballfight` command line | core, sim, barfight, story, picture, sound, content, export |
+| `bf-shows` | Bar Fight's shows: how each fighter's four attacks are drawn, a file each, and the bench to look at them, `show` (guide: `docs/studio/bar-fight/shows.md`) | core, barfight, picture, content |
+| `bf-export` | Checks, encode, render job, output folders | core, sim, barfight, story, picture, sound, content, shows |
+| `bf-cli` | The `ballfight` command line | core, sim, barfight, story, picture, sound, content, shows, export |
 | `bf-pack` | Packaging: the pinned ffmpeg and its checked download, the package folder, the install and its shortcuts, removal, `update.toml` and version numbers; the `ballfight-pack` command | nothing |
-| `bf-app` | BALLFIGHT Studio, the desktop app (egui): the five steps, the live preview with sound, the shortlist, the render queue, the Library and Settings, on the real engine (`--fixtures` runs it on sample data), its start-up checks, fault reports and updates | core, sim, barfight, story, picture, sound, content, export, pack |
+| `bf-app` | BALLFIGHT Studio, the desktop app (egui): the five steps, the live preview with sound, the shortlist, the render queue, the Library and Settings, on the real engine (`--fixtures` runs it on sample data), its start-up checks, fault reports and updates | core, sim, barfight, story, picture, sound, content, shows, export, pack |
 
 ## Building and testing
 
@@ -68,8 +69,9 @@ cargo test --workspace
   they run fully).
   The second job checks the formatting (`cargo fmt --all --check`), runs clippy with warnings as errors
   (`cargo clippy --release --locked --workspace --all-targets -- -D warnings`) and tests `bf-story`, `bf-sound`,
-  `bf-picture`, `bf-content` and `bf-export`, all but `the_crossovers_soundtracks_and_frames_are_the_kits`, which
-  reads the git-ignored reference cache and runs on the owner's PC; each step runs even when an earlier one failed.
+  `bf-picture`, `bf-content`, `bf-shows` and `bf-export`, all but
+  `the_crossovers_soundtracks_and_frames_are_the_kits`, which reads the git-ignored reference cache and runs on the
+  owner's PC; each step runs even when an earlier one failed.
 - Ignored tests, run by name on the owner's PC (each needs minutes, ffmpeg, a sound device or a quiet PC):
   `cargo test -p bf-app --release --test ui real::a_whole_video_with_the_real_engine -- --ignored` (a whole video,
   by clicks, on the real engine), `cargo test -p bf-app --release --lib preview:: -- --ignored` (the preview's

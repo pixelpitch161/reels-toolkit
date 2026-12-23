@@ -46,7 +46,7 @@ cargo build --profile show -p bf-shows --bin show    # about 4 minutes the first
 ./target/show/show DRUMS --attack ordinary           # a sheet of one attack, big: about 1.5 seconds
 ./target/show/show DRUMS                             # all four at the size a phone shows them: 2 to 3 seconds
 ./target/show/show DRUMS --attack ordinary --strip /tmp/a.mp4   # it moving, at 30 frames a second
-./target/show/show DRUMS --check                     # every frame of every way it can end: about 20 seconds
+./target/show/show DRUMS --check                     # every frame of every way it can end: about 40 seconds
 ```
 
 A change to one show is seen in under ten seconds. Look after every change.
@@ -566,8 +566,10 @@ fx.paper().poly(&star(2.1), INK, 1.0).poly(&star(1.9), RED, 1.0);
 **Don't**
 
 - No glyph with a trail, no ball of light as the whole attack. `fx.shot` and `fx.trail` are for the small ones among many.
-- No whole white screen, no flicker, nothing that jumps to the beat over the whole picture. A show cannot move the camera, and
-  it should not feel as if it did.
+- No whole white screen, no flicker, nothing that jumps to the beat over the whole picture. The mode has no flashes: the picture as
+  a whole may get brighter or darker by at most 8 levels of 255 from one frame to the next (`--check` says it). A big light grows
+  over three or four frames; a long one runs out with the thing that gives it, as HIGH C's beam does. A show cannot move the
+  camera, and it should not feel as if it did.
 - No words, no names, no numbers. The page has the special's name and the damage; the owner wants no landing words and no name
   tags.
 - No ring, ropes, crowd, stage or lamps of a hall. This is a page of music on a desk: things fall on it, grow out of it, are
@@ -610,10 +612,11 @@ side, as the video sees it, close up and over the page's four corners. It says s
 - nothing happens on the ball in the very frame of a hit,
 - the same frame comes out different the second time,
 - something panics,
+- the whole picture gets brighter or darker by more than 8 levels of 255 from one frame to the next,
 - a frame takes more than 1.5 times as long as without the show on average, or more than 2 times at its slowest.
 
-`cargo test --release -p bf-shows` does the same for all fifty with every sixth frame. There is no test of how a show looks, and
-none is wanted: nobody should have to change a test to make a better picture.
+`cargo test --release -p bf-shows` does the same for all fifty with every sixth frame, but for the last two. There is no test of
+how a show looks, and none is wanted: nobody should have to change a test to make a better picture.
 
 What a frame may cost is a rule of the whole mode: twice Boxing's mean frame on average, three times that at its slowest
 (`cargo test --release -p bf-content --test bar_frame_cost -- --ignored --nocapture`). TRUMPET's and TUBA's shows take 1.04 to
