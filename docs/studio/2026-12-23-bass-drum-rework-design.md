@@ -67,4 +67,4 @@ All start with `bd`; the lists with their fields stand at the top of `brain/bdru
 
 ## Balance
 `TUNE` 2.0 (all its damage), `FRAIL` 2.9 (a hit on it counts that many times). `ballfight pairs --only "BASS DRUM" --dmg 0.45 --seeds 8`: 60%, none without a K.O., the K.O. at 36 s on average.
-TROMBONE, ALTO SAX and FLUTE beat it nearly every time, many starters never do. Auto-balance evened nine of the ten most one-sided pairs it was tried on to 45 to 54%, SOUSAPHONE to 64%.
+TROMBONE, ALTO SAX and FLUTE beat it nearly every time, many starters never do. Auto-balance evened nine of the ten most one-sided pairs it was tried on to 44 to 54%, SOUSAPHONE to 64%.
