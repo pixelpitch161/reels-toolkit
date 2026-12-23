@@ -283,9 +283,26 @@ impl Look for MarimbaLook {
     }
 
     // ------------------------------------------------------------ both forms' hooks
-    /// Its own panel on the VS card ([`crate::fighters::shared::panels::marimba`]).
+    /// Its own panel on the VS card ([`crate::fighters::shared::panels::marimba`]); the second form's is a piñata's skin.
     fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
-        crate::fighters::shared::panels::marimba(base);
+        if self.second {
+            super::party::card::panel(base);
+        } else {
+            crate::fighters::shared::panels::marimba(base);
+        }
+    }
+
+    fn title_own_panel(&self) -> bool {
+        self.second
+    }
+
+    /// The second form is blindfolded there, and whacks its own panel.
+    fn title_sticker(
+        &self,
+        side: usize,
+        card: &bf_picture::title::layout::Layout,
+    ) -> Option<bf_picture::title::Sticker> {
+        self.second.then(|| super::party::card::sticker(side, card))
     }
 
     fn shards(&self) -> Vec<String> {

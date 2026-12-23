@@ -20,6 +20,7 @@ use bf_picture::ring::state::BallState;
 mod act;
 mod blows;
 mod can;
+pub(super) mod card;
 mod cones;
 mod dad;
 mod everybody;
