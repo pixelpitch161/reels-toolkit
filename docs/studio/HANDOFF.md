@@ -1234,6 +1234,30 @@ in the app gets the reworked Alto; a fight with `forms = [1, n]`, or without `re
   fights at `TUNE` 0.56 (12 seeds 62%; untuned 96%), and 71% of its fights end without a K.O. The band is steep
   (0.6 77%, 0.55 58%). The Clarinet, Soprillo, Trombone, Violin, Bari Sax and Bass Drum beat it nearly every time.
 
+### The Harp, reworked (Dec 23, one of ten)
+
+Design: `2026-12-23-harp-rework-design.md`. The owner asked for ten reworks without pick rounds; four designers drafted twelve
+kits, voted and refined one. **The harp seal**: a grown harp seal balances the harp's glass ball on its nose, and the ball must
+never fall. Its one number is the fish in its belly: every hit earns one, every fish makes it rounder, and in ORCA-STRA it pays an
+orca with all of them. `latest_form("HARP")` is 2, so a new fight in the app gets the seal; a fight with `forms = [1, n]`, or
+without `rework`, is the Harp it always was (the strings on the floor).
+
+- **The engine** is `bf-sim/src/brain/harp.rs` (its state, how it takes and puts down an enemy, when a special may start; tests in
+  `brain/harp/tests.rs`) and `brain/harp/{glissando,strings,letter,orca}.rs` (the attack and the three specials). Its place is the
+  point on the floor under the seal's nose, also while its ball is up. `TUNE` scales every damage number, `FRAIL` what it takes.
+- **The names.** The specials show as HARP SEAL (PLUCK), SEALED (ANGEL WINGS) and ORCA-STRA (47 STRINGS) from form 2 on
+  (`bf_core::roster::shown_move`); the roster keeps form 1's names.
+- **The picture** is `bf-content/src/fighters/harp/form2.rs` (what goes on the floor, before and behind the balls) and `form2/`
+  (`show.rs` turns the events into scenes, `acts.rs` what the seal does on which beat, `seal.rs` the seal and its poses, `letter.rs`
+  the envelope, `orca.rs` the ice and the orca, `canvas.rs`), drawn from the `hp_`, `hpb_`, `hpc_` and `hpd_` events (the design's
+  section 8 lists their data). A new `Look` hook, `shadeless`: a ball high in the air throws no shadow of its own, the look draws it.
+- **The sound** is `sound_form2.rs`, all of it from those events. Every catch (*tink*) is a harp harmonic on the next strong note of
+  "Over the Waves" (Rosas, 1888), re-barred to four; the tune runs on from bar to bar, and a HIC! makes it begin again
+  (`WAVES`). A fatter seal has more low strings under the same notes, never higher ones. In SEALED and ORCA-STRA the band falls away
+  (`give_way`, `silences`): while the letter is gone, when the fin stops, after the gulp. The line under the ice (`DEEP`) is our own,
+  in the manner of Saint-Saens' "Aquarium" (1886), not a quotation. Test: `bf-content/tests/harp_part.rs`, on made-up moves.
+@@BALANCE@@
+
 ### The try-out workbench (for the next fighters' pages)
 
 A fighter's ideas are built as real fights before the owner picks. What is shared and stays:

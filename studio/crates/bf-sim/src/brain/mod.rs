@@ -25,6 +25,7 @@ pub mod contralto;
 pub mod euphonium;
 pub mod flute;
 pub mod glockenspiel;
+pub mod harp;
 pub mod horn;
 pub mod lab;
 pub mod pacing;
@@ -200,6 +201,8 @@ pub struct State {
     pub vibraphone: [vibraphone::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
+    /// What a HARP in its second form remembers, per fighter, with its specials.
+    pub harp: [harp::State; 2],
 }
 
 impl State {
@@ -235,6 +238,7 @@ impl State {
             boboe: [boboe::State::default(), boboe::State::default()],
             vibraphone: [vibraphone::State::default(), vibraphone::State::default()],
             alto: [alto::State::default(), alto::State::default()],
+            harp: [harp::State::default(), harp::State::default()],
         }
     }
 }

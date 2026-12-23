@@ -594,6 +594,7 @@ impl<'a> Fight<'a> {
         if self.balls[vic].resting {
             d *= self.balls[vic].guard;
         }
+        d = crate::brain::harp::cushioned(self, vic, d);
         self.socket("damage.detuned");
         // fight.py 344 to 346: an out-of-tune attacker's hits land weaker (#37)
         let a = &self.balls[att];

@@ -522,6 +522,12 @@ pub trait Look: Send + Sync {
         Vec::new()
     }
 
+    /// Opt-in: whether ball `kk` throws no shadow of its own on the canvas, because this look carries it high above something that
+    /// throws one. HARP: its ball on the seal's nose.
+    fn shadeless(&self, p: &PictureCtx, kk: usize, st: &BallState) -> bool {
+        false
+    }
+
     /// `shadows_free(F, spot)`: extra casters after both balls (things it left on the canvas).
     fn shadows_free(&self, p: &PictureCtx, f: &FrameCtx<'_>, spot: V3) -> Vec<Vec<(f64, f64)>> {
         Vec::new()

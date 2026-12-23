@@ -13,9 +13,10 @@ use bf_core::py::{py_max, py_min};
 use bf_core::roster::{AbilityKind, FighterCfg};
 use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
-use bf_picture::look::{FrameCtx, Look, Payload, Phase, Spark};
+use bf_picture::look::{DefaultLook, FrameCtx, Look, Payload, Phase, Spark};
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
+use bf_picture::ring::ropes::RopeEv;
 use bf_picture::ring::state::BallState;
 use bf_picture::scene::{self, R_BALL as R};
 
@@ -23,6 +24,8 @@ use crate::fighters::shared::older::{
     Dart, PEARL_35 as PEARL, Poly, blend_into, draw_dart, mask_of_lines, mask_of_polys,
 };
 use crate::fighters::shared::reeds::Num;
+
+use super::form2::Second;
 
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
@@ -87,6 +90,8 @@ pub struct HarpLook {
     str_t: Vec<f64>,
     /// ANGEL WINGS's `(name, seconds)`.
     shield: Option<(String, f64)>,
+    /// The harp seal, if this fight is fought in the second form: then it draws everything.
+    second: Option<Second>,
 }
 
 impl HarpLook {
@@ -245,14 +250,23 @@ fn draw_halo(arr: &mut Img<f32>, cam: &Cam, cx: f64, cz: f64, t: f64, k: f64) {
 
 impl Look for HarpLook {
     fn spark_big(&self) -> &[&str] {
+        if self.second.is_some() {
+            return &["slap", "slap2", "post", "splat", "letter", "breach", "tail"];
+        }
         &["wave", "shockwave"]
     }
 
     fn flash_hits(&self) -> &[&str] {
+        if self.second.is_some() {
+            return &["splat", "letter", "breach", "tail"];
+        }
         &["wave", "shockwave"]
     }
 
     fn fringe_hits(&self) -> &[&str] {
+        if self.second.is_some() {
+            return &["letter", "breach", "tail"];
+        }
         &["wave"]
     }
 
@@ -272,6 +286,10 @@ impl Look for HarpLook {
     fn setup_as(&mut self, p: &PictureCtx, k: usize, cfg: &FighterCfg) {
         self.k = k;
         self.nums = bold::Nums::of(cfg);
+        // (EUPHONIUM copies a look for its own ball: no seal under that)
+        self.second = (p.bold && p.rec.names[k] == "HARP" && p.rec.form(k) >= 2)
+            .then(|| Second::read(p, k))
+            .flatten();
         let ev = &p.rec.events;
         let mut strings: Vec<Str> = ev
             .iter()
@@ -318,6 +336,9 @@ impl Look for HarpLook {
 
     /// The harp ball thumps on every string it lays.
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+        if let Some(s) = &self.second {
+            return s.state(p, kk, st, t, phase);
+        }
         if kk != self.k || phase != Phase::Fight || self.str_t.is_empty() {
             return;
         }
@@ -329,7 +350,7 @@ impl Look for HarpLook {
     }
 
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &bf_picture::look::CanvasCtx<'_>) {
-        if p.bold {
+        if p.bold && self.second.is_none() {
             self.bold_canvas(p, ic, c);
         }
     }
@@ -341,7 +362,7 @@ impl Look for HarpLook {
         c: &bf_picture::look::CanvasCtx<'_>,
         w: &bf_picture::ring::state::Wave,
     ) {
-        if p.bold {
+        if p.bold && self.second.is_none() {
             self.bold_canvas_wave(p, ic, c, w);
         }
     }
@@ -353,7 +374,7 @@ impl Look for HarpLook {
         f: &FrameCtx<'_>,
         drawn: &[bf_picture::look::DrawnBall],
     ) {
-        if p.bold {
+        if p.bold && self.second.is_none() {
             self.bold_after_grade(p, img, f, drawn);
         }
     }
@@ -364,10 +385,84 @@ impl Look for HarpLook {
         e: &Event,
         by_damage: bf_picture::bold::HitSize,
     ) -> Option<bf_picture::bold::HitSize> {
+        if self.second.is_some() {
+            return Some(by_damage);
+        }
         Self::bold_hit(e, by_damage)
     }
 
+    // ------------------------------------------------------------ only the second form's
+
+    fn hides_hp(&self, _p: &PictureCtx, kk: usize, t: f64) -> bool {
+        self.second.as_ref().is_some_and(|s| s.hides_hp(kk, t))
+    }
+
+    fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+        match &self.second {
+            Some(s) => s.shake(e),
+            None => (e.kind == "slam").then_some(1.6),
+        }
+    }
+
+    fn shake_more(&self, _p: &PictureCtx, e: &Event) -> Vec<(f64, f64)> {
+        self.second.as_ref().map_or_else(Vec::new, |s| s.shake_more(e))
+    }
+
+    fn rope(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        self.second
+            .as_ref()
+            .and_then(|s| s.rope(e))
+            .or_else(|| DefaultLook.rope(p, e))
+    }
+
+    fn rope_events(&self, _p: &PictureCtx) -> Vec<RopeEv> {
+        self.second.as_ref().map_or_else(Vec::new, Second::rope_events)
+    }
+
+    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
+        if let Some(s) = &self.second {
+            s.over(p, f, arr);
+        }
+    }
+
+    fn before_rings(&self, _p: &PictureCtx, f: &FrameCtx<'_>, _depth: &Img<f32>) -> Vec<usize> {
+        self.second.as_ref().map_or_else(Vec::new, |s| s.before_rings(f))
+    }
+
+    fn shadeless(&self, _p: &PictureCtx, kk: usize, st: &BallState) -> bool {
+        self.second.as_ref().is_some_and(|s| s.shadeless(kk, st))
+    }
+
+    /// The fish fly out of the ball that breaks.
+    fn shards(&self) -> Vec<String> {
+        self.second
+            .as_ref()
+            .map_or_else(Vec::new, |_| vec!["fish".to_string(); 9])
+    }
+
+    fn shards_behind(&self) -> bool {
+        self.second.is_some()
+    }
+
+    #[allow(clippy::too_many_arguments)] // the ring's signature
+    fn draw_shard(
+        &self,
+        _p: &PictureCtx,
+        arr: &mut Img<f32>,
+        cam: &Cam,
+        _kind: &str,
+        pos: V3,
+        rot: f64,
+        size: f64,
+        _curl: f64,
+    ) {
+        Second::shard(arr, cam, pos, rot, size);
+    }
+
     fn items_ball(&self, p: &PictureCtx, f: &FrameCtx<'_>, st: &BallState) -> Vec<(f64, Payload)> {
+        if self.second.is_some() {
+            return Vec::new();
+        }
         if p.bold {
             return self.bold_items_ball(f, st);
         }
@@ -382,6 +477,9 @@ impl Look for HarpLook {
     }
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        if let Some(s) = &self.second {
+            return s.items(f);
+        }
         if p.bold {
             return self.bold_items_free(p, f);
         }
@@ -410,6 +508,9 @@ impl Look for HarpLook {
     }
 
     fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if let Some(s) = &self.second {
+            return s.draw(p, f, fr, payload);
+        }
         if p.bold {
             return self.bold_draw_item(p, f, fr, payload);
         }
