@@ -15,8 +15,8 @@ octobass are the bowed-string engine (Vn3, Va3, Vc1, Cb1, Oc2); since stage 4 th
 saxophones, the clarinet, bass clarinet and contrabass clarinet, the oboe, the bassoon and contrabassoon, the bagpipes
 and the accordion are the reed engine (Ss2, As2, Ts2, Bs2, Cl1, Bc1, Cc1, Ob1, Bn1, Cf2, Bp1, Ac1). The winds (reeds,
 brass and flutes) share one set of ways to play (below, "The winds' ways"); each wind family's table comes with its
-engine. Since stage 6a the marimba is the struck-body engine (Ma1; Mc since stage 6e); the bars and drums share the
-strikers' ways (below). The snare drum, the bass drum, the DRUMS kit and the timpani keep the sound they have today
+engine. Since stage 6a the marimba is the struck-body engine (Ma1; Mc since stage 6e), and since 2026-12-22 the
+glockenspiel (Gk1); the bars and drums share the strikers' ways (below). The snare drum, the bass drum, the DRUMS kit and the timpani keep the sound they have today
 (Aedan, 2026-12-01), and since stage 6d play every technique on it (below, "Today's drums").
 
 The engines work one note at a time at any sample rate, so the same notes could later be played by a plugin.
@@ -43,7 +43,7 @@ The engines work one note at a time at any sample rate, so the same notes could 
 | `expression` | A volume pedal over the note, 0 shut to 1 open, with no new start. | no | the swell box: shut is 24 dB quieter and much darker |
 | `position` | Where a plucked string is plucked, as a part of the string from the bridge (0.5 the middle); on a struck bar or head, where it is struck, 0 the centre to 1 the edge. | no | no |
 | `string` | Which string a fretted note is played on, from 0 (a guitar's low E, a ukulele's high G). | no | no |
-| `mallet` | What a bar, a drum or a cymbal is struck with (yarn, felt, a beater, a stick, a brush, the hand); none is the player's usual. | no | no |
+| `mallet` | What a bar, a drum or a cymbal is struck with (yarn, rubber, plastic, brass, felt, a beater, a stick, a brush, the hand); none is the player's usual. | no | no |
 
 The plucked strings take `midi`, `dur`, `vel`, `accent`, `slur_from`, `bend`, `vibrato`, `mute`, `technique`,
 `position` and `string` (below); the rest they leave aside. The bowed strings take those and `swell`, `expression`
@@ -312,6 +312,30 @@ its own (its spot, strength and hand a little different each time, on the same b
 
 A four-mallet chord is notes at once with `together`.
 
+## The glockenspiel's techniques
+
+The struck-body engine with steel bars (GLOCKENSPIEL Gk1, since the Glockenspiel's build of 2026-12-22) takes the
+strikers' fields below, and two more that only steel has a use for (`pedals.lift`, `vibrato`). Every stroke is its own,
+as the marimba's.
+
+| Technique | Ask for it with | What the engine does |
+|---|---|---|
+| Plain stroke | `Play::plain` | a hard plastic ball: a ting, then a pure tone that rings for seconds whatever `dur` says (6.5 s on F5, 1.8 s on C8) |
+| Strength, accent | `vel`, `accent` | the ball's speed: louder is brighter |
+| Ball | `mallet = Rubber`, `Plastic`, `Brass` | soft and round, hardly any ting; the plain one; a spark on top. The other mallets work too (yarn a dull bell, a stick, the hand) |
+| Where it is struck | `position` 0 to 1 | the bar's middle (purest) to its end (more ting) |
+| Damped by the hand | `mute = Choked` | stopped at the end of `dur` (0.12 s to -60 dB) |
+| Shortest | `mute = Clipped` | stopped 20 ms after the stroke |
+| A cloth on the bars | `mute = Muted` | a music box: the note dies at once (0.3 s to -60 dB) |
+| The damper pedal | `pedals.lift` | the bar rings until the pedal comes up at that time, then its felt stops it (0.25 s) |
+| Dead stroke | `technique = DeadStroke` | the ball left lying on the bar: a clack with the note in it |
+| Roll | `technique = Roll` held for `dur`, `swell` | 9 to 13 strokes a second, the bar ringing on under them |
+| Vibrato | `vibrato` | a hand waved over the bar: the loudness wavers, not the pitch (40 cents asked is the deepest) |
+| Shaft click | `technique = Shaft` | the stick's shaft on the bar's edge: a tick |
+| Bowed bar | `technique = Bowed` held for `dur` | the note alone, held; it speaks in about 0.4 s |
+
+Trills, double stops, four-ball chords, grace notes, clusters and glissandos are notes in a row or at once.
+
 ## The voice's techniques
 
 The sung engine (VOICE Vo1, since the Voice's build of 2026-12-18) is a singer built from how a voice works: the
@@ -385,18 +409,20 @@ made of single notes.
 
 ## The strikers' ways
 
-The bars and drums (MARIMBA, TIMPANI, SNARE DRUM, BASS DRUM and the DRUMS kit) are asked with the same fields. A
-striker takes the ones its players have and leaves the rest (a marimba has no rimshot, a bass drum no snares); each
-fighter's own table follows (the marimba's above, the four drums' below).
+The bars and drums (MARIMBA, GLOCKENSPIEL, TIMPANI, SNARE DRUM, BASS DRUM and the DRUMS kit) are asked with the same
+fields. A striker takes the ones its players have and leaves the rest (a marimba has no rimshot, a bass drum no
+snares); each fighter's own table follows (the two bars' above, the four drums' below).
 
 | Technique | Ask for it with |
 |---|---|
 | A stroke, its strength, an accent | `vel`, `accent`; a ghost note is a very soft `vel` |
-| Mallet, stick, beater, brush, hand | `mallet`: `SoftYarn`, `MediumYarn`, `HardYarn`, `Rubber` (bars); `TimpaniSoft`, `TimpaniGeneral`, `TimpaniHard`, `TimpaniWood`; `Stick`, `Brush`; `KickFelt`, `KickPlastic`, `KickWood`; `ConcertBass` (lambswool), `MarchingBass` (hard felt); `Hand` |
+| Mallet, stick, beater, brush, hand | `mallet`: `SoftYarn`, `MediumYarn`, `HardYarn`, `Rubber`, `Plastic`, `Brass` (bars); `TimpaniSoft`, `TimpaniGeneral`, `TimpaniHard`, `TimpaniWood`; `Stick`, `Brush`; `KickFelt`, `KickPlastic`, `KickWood`; `ConcertBass` (lambswool), `MarchingBass` (hard felt); `Hand` |
 | Where it is struck | `position`: 0 the centre (a bar's middle, a head's centre) to 1 the edge (a bar's end, near a head's rim) |
 | Roll (single strokes), a rolled chord | `technique = Roll` held for `dur`, `swell` for a crescendo or fade, `together` for the chord's notes |
 | Dead stroke, buried kick | `technique = DeadStroke`: the mallet, stick or beater left on the bar or head |
-| Muffled, étouffé, coperti | `mute = Muted`: a hand, knee or cloth on the head as it is struck |
+| Muffled, étouffé, coperti | `mute = Muted`: a hand, knee or cloth on the head (or a cloth on a glockenspiel's bars) as it is struck |
+| A pedal's felt (glockenspiel) | `pedals.lift`: when it comes up |
+| A hand waved over the bar (glockenspiel) | `vibrato` |
 | Damped after the stroke, a cymbal grabbed | `mute = Choked`: stopped at the end of `dur` |
 | As short as it goes | `mute = Clipped` |
 | Pedal glissando (timpani), a roll with a glide | `bend` (with `technique = Roll` for a glissando roll) |
@@ -413,8 +439,8 @@ fighter's own table follows (the marimba's above, the four drums' below).
 | Bark (hi-hat opened and closed) | `technique = HatOpen` with `mute = Choked` and a short `dur` |
 | Ride bell | `technique = Bell` |
 | Crash choked | `mute = Choked` |
-| Shaft click (marimba) | `technique = Shaft` |
-| Bowed bar (marimba) | `technique = Bowed` held for `dur` |
+| Shaft click (the bars) | `technique = Shaft` |
+| Bowed bar (the bars) | `technique = Bowed` held for `dur` |
 
 Rudiments (paradiddles, ratamacues), fills, four-mallet patterns, heel-toe and double-pedal kicks, cross-sticking
 between drums and a glissando across the bars are the composition system's, made of single notes.

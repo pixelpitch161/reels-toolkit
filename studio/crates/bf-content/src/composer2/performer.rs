@@ -1294,6 +1294,7 @@ mod tests {
             ["DRUMS", "TRUMPET"],
             ["SNARE DRUM", "BASS DRUM"],
             ["MARIMBA", "TIMPANI"],
+            ["GLOCKENSPIEL", "BASS TRUMPET"],
         ] {
             for seed in 1u64..=4 {
                 let c = case(names, 30, seed, &GENERAL);
@@ -1315,10 +1316,11 @@ mod tests {
                                 .filter_map(|n| n.play.mallet)
                                 .collect()
                         };
-                        if names[k] == "MARIMBA" || names[k] == "TIMPANI" {
+                        if matches!(names[k], "MARIMBA" | "GLOCKENSPIEL" | "TIMPANI") {
                             let (early, late) = (mallets(a, a + (z - a) / 3.0), mallets(z - (z - a) / 3.0, z + 1.0));
                             let (soft, hard) = match names[k] {
                                 "MARIMBA" => (Mallet::SoftYarn, Mallet::HardYarn),
+                                "GLOCKENSPIEL" => (Mallet::Rubber, Mallet::Brass),
                                 _ => (Mallet::TimpaniSoft, Mallet::TimpaniHard),
                             };
                             assert!(

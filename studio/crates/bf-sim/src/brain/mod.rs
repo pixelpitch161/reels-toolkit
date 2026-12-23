@@ -23,6 +23,7 @@ pub mod cimbasso;
 pub mod contralto;
 pub mod euphonium;
 pub mod flute;
+pub mod glockenspiel;
 pub mod horn;
 pub mod lab;
 pub mod pacing;
@@ -189,6 +190,8 @@ pub struct State {
     pub altcl: [alto_clarinet::State; 2],
     /// What a SARRUSOPHONE remembers, per fighter.
     pub sarrus: [sarrus::State; 2],
+    /// What a GLOCKENSPIEL remembers, per fighter, with its specials.
+    pub glock: [glockenspiel::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
 }
@@ -222,6 +225,7 @@ impl State {
             btrombone: [btrombone::State::default(), btrombone::State::default()],
             altcl: [alto_clarinet::State::default(), alto_clarinet::State::default()],
             sarrus: [sarrus::State::default(), sarrus::State::default()],
+            glock: [glockenspiel::State::default(), glockenspiel::State::default()],
             alto: [alto::State::default(), alto::State::default()],
         }
     }

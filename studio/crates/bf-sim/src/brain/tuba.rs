@@ -178,7 +178,7 @@ fn mouth(f: &Fight, k: usize) -> V2 {
 }
 
 /// Whether the tuba's body is busy with a special move (it does not go "oom" then).
-fn busy(f: &Fight, k: usize) -> bool {
+pub(super) fn busy(f: &Fight, k: usize) -> bool {
     let s = &f.brain.tuba[k];
     s.rampage.is_some() || s.flop.is_some() || f.t < s.winded
 }

@@ -32,9 +32,11 @@ pub struct Play {
     /// with a swell from 1 down).
     pub swell: Option<Swell>,
     /// A vibrato. On a bowed string or a wind, none asked is the player's own (it comes in after the start, if the
-    /// instrument's players use one) and one of 0 cents none at all.
+    /// instrument's players use one) and one of 0 cents none at all. On a glockenspiel a hand waved over the ringing
+    /// bar: its loudness comes and goes, its pitch stays.
     pub vibrato: Option<Vibrato>,
-    /// The pedals a piano (or a vibraphone) has.
+    /// The pedals a piano (or a vibraphone) has. A glockenspiel rings on as with its pedal down; `lift` is when the
+    /// dampers come up under it.
     pub pedals: Pedals,
     /// A mute or a short stop.
     pub mute: Mute,
@@ -108,6 +110,10 @@ pub enum Mallet {
     MarchingBass,
     /// The player's hand (or fingers): a very soft, heavy touch, close and dark.
     Hand,
+    /// A glockenspiel's hard plastic ball: clear and sparkling.
+    Plastic,
+    /// A glockenspiel's brass ball: the brightest, silvery and glittering.
+    Brass,
 }
 
 /// A piano's three pedals.
@@ -426,7 +432,7 @@ pub enum Mute {
     Open,
     /// With a mute (brass: its straight mute; a bowed string's con sordino on its bridge) or damped by hand (plucked
     /// strings; a drum's head muffled by a hand, a knee or a cloth as it is struck, short and dark; a timpani's
-    /// étouffé).
+    /// étouffé; a cloth laid on a glockenspiel's bars, a music box's short note).
     Muted,
     /// Stopped dead at the key's release (a cymbal grabbed, a string choked; a wind's tongue stopping the note).
     Choked,
@@ -881,6 +887,8 @@ mod tests {
             Mallet::ConcertBass,
             Mallet::MarchingBass,
             Mallet::Hand,
+            Mallet::Plastic,
+            Mallet::Brass,
         ];
         let a = Play::plain(60.0, 0.5, 0.8);
         let mut keys: Vec<Vec<u64>> = ways
