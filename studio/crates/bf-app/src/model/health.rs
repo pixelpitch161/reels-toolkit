@@ -52,10 +52,15 @@ pub fn judge(stats: &BalanceStats, game: Game) -> Health {
 
 /// Why no test fight in `game` fits, the first that applies: too many fights with no K.O. (a quarter or more), too
 /// few lead changes for the story (fewer than 2 on average), else the K.O.s fall outside the story's window. A Bar
-/// Fight whose K.O.s fall in the window (their median between 49 and 53 s) fails on its own rules instead: every ball
+/// Fight whose K.O.s fall in its own window (their median between 48.5 and 53.5 s) fails on its own rules instead: every ball
 /// shoots before it pops, and each side fires its LV2 and its LV3 (`bf_story::bar`'s verdict).
 pub fn reason(stats: &BalanceStats, game: Game) -> String {
-    let (from, to) = bf_core::turns::KO_WINDOW;
+    let bar = game == Game::BarFight;
+    let (from, to) = if bar {
+        bf_barfight::time::KO_WINDOW
+    } else {
+        bf_core::turns::KO_WINDOW
+    };
     if stats.no_ko_share >= 0.25 {
         format!("{}% of test fights end with no K.O.", percent(stats.no_ko_share))
     } else if stats.lead_changes_mean < 2.0 {
@@ -63,10 +68,10 @@ pub fn reason(stats: &BalanceStats, game: Game) -> String {
             "Test fights average {:.1} lead changes; the story needs 2.",
             stats.lead_changes_mean
         )
-    } else if game == Game::BarFight && (from..=to).contains(&stats.ko_median) {
+    } else if bar && (from..=to).contains(&stats.ko_median) {
         "No test fight has every ball shoot and both sides fire their LV2 and LV3.".to_string()
     } else {
-        "No test fight ends between 49 and 53 s.".to_string()
+        format!("No test fight ends between {from} and {to} s.")
     }
 }
 

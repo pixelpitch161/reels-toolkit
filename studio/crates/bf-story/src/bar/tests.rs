@@ -3,17 +3,16 @@
 use bf_barfight::flight::Path;
 use bf_barfight::kit::{Flight, Form, kit};
 use bf_barfight::shot::Trace;
+use bf_barfight::time::clock_of;
 use bf_barfight::world::StatusKind;
 use bf_barfight::{BallInfo, Hit, Status, Turn, run};
 use bf_core::fightfile::BarSettings;
 
 use super::*;
 
-/// The clock of exactly `bars` bars: at the tempo that fills 61 s with that many bars of four beats.
+/// Bar Fight's clock of exactly `bars` bars.
 fn clock(bars: u32) -> Clock {
-    let c = Clock::of_tempo(f64::from(bars) * 4.0 * 60.0 / 61.0);
-    assert_eq!(c.bars, bars, "the tempo of {bars} bars");
-    c
+    clock_of(bars)
 }
 
 /// A special of `level` called `name` (its form is no part of the story).
@@ -103,23 +102,9 @@ impl Script {
             );
         }
         let mut turn = Turn {
-            n,
-            side,
             ball,
-            t_aim: c.t_aim(n),
-            t_one: c.t_one(n),
-            t_end: c.t_end(n),
             play,
-            aim: None,
-            traces: Vec::new(),
-            hits: Vec::new(),
-            bites: Vec::new(),
-            writes: Vec::new(),
-            marks: Vec::new(),
-            status: Vec::new(),
-            hp: Vec::new(),
-            opened: false,
-            through_hole: false,
+            ..Turn::new(n, side, &c)
         };
         for &(target, by, damage) in off {
             self.land(&mut turn, c.t_aim(n), target, by, n - 1, damage);
@@ -140,6 +125,7 @@ impl Script {
                     back_from: None,
                 },
                 contacts,
+                from: None,
             });
         }
         turn.hp = self.hp.clone();
@@ -174,8 +160,8 @@ impl Script {
             friendly: self.m.balls[by].side == side,
             popped: self.hp[ball] <= 0.0,
             shielded: false,
-            x: 0.0,
-            y: 0.0,
+            full: damage,
+            ..Hit::default()
         });
         let left = (self.m.balls.iter().zip(&self.hp)).any(|(b, &hp)| b.side == side && hp > 0.0);
         if !left {
@@ -712,14 +698,14 @@ fn fight_bar_refuses_what_is_no_number() {
 }
 
 /// Bar Fight's balance aims at half the wins and at a mean K.O. on the K.O. turns' ones (a match with no K.O. at the
-/// video's end), in the band at 40 to 60 % and a bar either way: at 30 bars turn 13's two bars round its one at
-/// 52.87 s; at 37 bars, which has two K.O. turns, from turn 15's one to turn 16's. Its search runs six rounds and
+/// video's end), in the band at 40 to 60 % and a bar either way: at 28 bars turn 12's two bars round its one at
+/// 50.11 s; at 31 bars, which has two K.O. turns, from turn 13's one to turn 14's. Its search runs six rounds and
 /// reports the measured handicap nearest the band's middle (ruling R44).
 #[test]
 fn the_balance_aims_at_the_ko_turns() {
-    let c = clock(30);
-    assert_eq!(c.ko_turns(), [13]);
-    let one = c.t_one(13);
+    let c = clock(28);
+    assert_eq!(ko_turns(&c), [12]);
+    let one = c.t_one(12);
     let want = BalanceTarget {
         win_share: 0.5,
         ko: one,
@@ -732,24 +718,24 @@ fn the_balance_aims_at_the_ko_turns() {
     };
     let t = bar_balance_target(&c);
     assert_eq!(t, want);
-    assert!((t.ko - 52.87).abs() < 0.005, "{}", t.ko);
-    assert!((t.band_ko.0 - c.t_aim(13)).abs() < 1e-9 && (t.band_ko.1 - c.t_end(13)).abs() < 1e-9);
+    assert!((t.ko - 50.11).abs() < 0.005, "{}", t.ko);
+    assert!((t.band_ko.0 - c.t_aim(12)).abs() < 1e-9 && (t.band_ko.1 - c.t_end(12)).abs() < 1e-9);
 
-    let c = clock(37);
-    assert_eq!(c.ko_turns(), [15, 16]);
+    let c = clock(31);
+    assert_eq!(ko_turns(&c), [13, 14]);
     let t = bar_balance_target(&c);
-    assert_eq!(t.ko, (c.t_one(15) + c.t_one(16)) / 2.0);
-    assert!((t.ko - 51.11).abs() < 0.005, "{}", t.ko);
-    assert!((t.band_ko.0 - c.t_one(15)).abs() < 1e-9 && (t.band_ko.1 - c.t_one(16)).abs() < 1e-9);
+    assert_eq!(t.ko, (c.t_one(13) + c.t_one(14)) / 2.0);
+    assert!((t.ko - 51.16).abs() < 0.005, "{}", t.ko);
+    assert!((t.band_ko.0 - c.t_one(13)).abs() < 1e-9 && (t.band_ko.1 - c.t_one(14)).abs() < 1e-9);
     assert_eq!(
         (t.win_share, t.ko_by, t.band_win, t.no_ko, t.rounds, t.pick),
         (0.5, KoBy::Mean, (0.40, 0.60), Some(61.0), 6, Pick::BestMeasured)
     );
 
-    // no Bar Fight is played at 25 bars, which has no K.O. turn: the aim is turn 10.5's one, between 10's and 11's
-    let c = clock(25);
-    assert!(c.ko_turns().is_empty());
-    assert_eq!(bar_balance_target(&c).ko, 21.0 * c.bar);
+    // no Bar Fight is played at 19 bars, which has no K.O. turn: the aim is turn 10.5's one, between 10's and 11's
+    let c = clock(19);
+    assert!(ko_turns(&c).is_empty());
+    assert_eq!(bar_balance_target(&c).ko, 20.0 * c.bar);
 }
 
 /// The sample's pairing balances (ruling R44): three TRUMPETs against three TUBAs with the sample's cover, mix and

@@ -135,6 +135,7 @@ impl Lives {
                         close(&mut spans, b, State::Shield, t);
                         breaks.push((t, b));
                     }
+                    StatusKind::ShieldGone => close(&mut spans, b, State::Shield, t),
                     StatusKind::Weakened => spans.push(open(State::Weakened, b, t)),
                     StatusKind::Recovered => close(&mut spans, b, State::Weakened, t),
                     StatusKind::Pending => {
@@ -148,7 +149,8 @@ impl Lives {
                             ..open(what, b, t)
                         });
                     }
-                    StatusKind::Healed(_) => heals.push((t, b)),
+                    StatusKind::Healed(_) | StatusKind::Returned(_) => heals.push((t, b)),
+                    StatusKind::Shell => {}
                 }
             }
         }
