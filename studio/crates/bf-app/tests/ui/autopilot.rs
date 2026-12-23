@@ -5,6 +5,7 @@
 use bf_app::fixtures::{autopilot, drawers};
 use bf_app::model::View;
 use bf_app::model::autopilot::{PostRule, Rule, SelfStart, Stage, Trust, When, post_words};
+use bf_app::model::requests::RequestKind;
 use bf_app::screens::{autopilot as screen, desk};
 use bf_app::state::autopilot::{AutopilotAction, Cell, CellKind};
 use bf_app::state::review::PairTakes;
@@ -375,6 +376,22 @@ fn idle_is_disabled_when_the_pc_cannot_say() {
         .query_all_by_role_and_label(Role::RadioButton, "When the PC is idle")
         .all(|n| !n.accesskit_node().is_disabled());
     assert!(enabled, "a PC that says can choose it");
+}
+
+/// A fighter can come into the app after the request list was written, and the list still says "Not in app yet". The
+/// plan says so only of a pair it cannot make: any other row has the two games' switch, and two long names leave no
+/// room for the words before it.
+#[test]
+fn a_fighter_that_has_come_into_the_app_is_not_called_missing() {
+    let _gpu = gpu();
+    let missing = |vm| view(TALL, vm).query_all_by_label("Not in the app yet").count();
+    let sample = missing(autopilot::plan());
+    assert!(sample > 0, "the sample has pairs that are not in the app");
+    let mut vm = autopilot::plan();
+    let rows = &mut vm.requests.rows;
+    let at = rows.iter().position(|r| r.fight == "Flute vs Tuba");
+    rows[at.expect("a pair in the app")].kind = RequestKind::NotInApp;
+    assert_eq!(missing(vm), sample);
 }
 
 /// A row's switch does not turn to a game that has no moves for its pair: that side is disabled and says who is Boxing
