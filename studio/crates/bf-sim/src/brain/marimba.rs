@@ -337,6 +337,15 @@ fn take(f: &mut Fight, k: usize, p: V2) {
     f.brain.marimba[k].foe = Some(Pin { p, whole });
 }
 
+/// The same, and it can do nothing of its own meanwhile: it hangs on a rope, holds a mallet it cannot see, or lies under a mountain
+/// of sweets, and everybody has to be able to see that.
+fn take_whole(f: &mut Fight, k: usize, p: V2) {
+    take(f, k, p);
+    if let Some(pin) = &mut f.brain.marimba[k].foe {
+        pin.whole = true;
+    }
+}
+
 /// Lets the enemy go: the fight moves it again, along `way`, with the knockback boost `boost`.
 fn release(f: &mut Fight, k: usize, way: V2, boost: f64) {
     let (t, p) = (f.t, f.balls[1 - k].p);
@@ -708,7 +717,11 @@ fn underfoot(f: &mut Fight, k: usize) {
     {
         return;
     }
-    let Some(i) = s.sweets.iter().position(|q| t > q.lies + 0.15 && gap(q.p, b.p) < STEP_ON) else {
+    let Some(i) = s
+        .sweets
+        .iter()
+        .position(|q| t > q.lies + 0.15 && gap(q.p, b.p) < STEP_ON)
+    else {
         return;
     };
     eat(f, k, i, 0);

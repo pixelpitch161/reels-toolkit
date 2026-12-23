@@ -210,6 +210,11 @@ fn big_star(f: &mut Fight, k: usize, q: &mut Every, b: f64, dt: f64) {
     if once(&mut q.done, 1, b, DOWN.0) {
         f.ev("mbc_down", k as i64, vec![fv(t_down)]);
     }
+    if once(&mut q.done, 15, b, DOWN.1) && geom::norm(foe) < REACH && free(f, o) {
+        // whoever stands where it comes down is shouldered away
+        let away = if geom::norm(foe) > 0.1 { foe } else { D2 };
+        f.knock(o, away, 1.0);
+    }
     // the Marimba leaps to the side of the star away from its enemy
     if once(&mut q.done, 2, b, ROUND.0) {
         let away = if geom::norm(foe) > 0.3 { unit(foe) } else { D2 };
@@ -361,7 +366,7 @@ fn mountain(f: &mut Fight, k: usize, q: &mut Every, b: f64) {
     }
     if let Some(p) = q.under {
         let was = foe_at(f, k);
-        take(f, k, lerp(was, p, 0.12));
+        take_whole(f, k, lerp(was, p, 0.12));
         let s = &mut f.brain.marimba[k];
         s.foe_z = 0.0;
         s.does = if b < BARE { 7 } else { 8 };
@@ -389,7 +394,7 @@ fn mountain(f: &mut Fight, k: usize, q: &mut Every, b: f64) {
         }
     }
     if q.trampled {
-        take(f, k, q.to);
+        take_whole(f, k, q.to);
         let s = &mut f.brain.marimba[k];
         s.foe_z = 0.0;
         s.does = 8;
@@ -439,10 +444,14 @@ pub(super) fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
     let q = f.brain.marimba[k].every?;
     let b = (f.t - q.t0) / v.beat;
     Some(if b < CRACK {
-        blocks::keep(v, 2.9, 0.7)
+        blocks::keep(v, 3.2, 1.2)
     } else {
         let p = q.star;
-        let away = if geom::norm(p) > 0.4 { geom::scale(unit(p), -1.0) } else { geom::scale(D2, -1.0) };
-        go(v, geom::scale(away, 1.9), 0.6)
+        let away = if geom::norm(p) > 0.4 {
+            geom::scale(unit(p), -1.0)
+        } else {
+            geom::scale(D2, -1.0)
+        };
+        go(v, geom::scale(away, 1.9), 1.0)
     })
 }

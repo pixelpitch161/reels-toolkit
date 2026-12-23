@@ -162,7 +162,11 @@ fn out(f: &mut Fight, k: usize, q: &Gran) {
 fn yanked(b: f64) -> f64 {
     let up = settle((b - WHIFF + 0.14) / 0.35);
     let down = smooth((b - WHIFF - 0.6) / 0.7);
-    if b < WHIFF - 0.14 { 0.0 } else { YANK * up * (1.0 - down) }
+    if b < WHIFF - 0.14 {
+        0.0
+    } else {
+        YANK * up * (1.0 - down)
+    }
 }
 
 /// Where the enemy is on its rope at the beat `b`, and how high.
@@ -219,7 +223,7 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
         && b < SNAP
     {
         let (p, z, does) = on_rope(&q, was, b);
-        take(f, k, inside(p, lim));
+        take_whole(f, k, inside(p, lim));
         let s = &mut f.brain.marimba[k];
         s.foe_z = z;
         s.does = does;
@@ -356,11 +360,7 @@ fn grandma(f: &mut Fight, k: usize, q: &mut Gran, b: f64) {
     let at = vec![fv(p[0]), fv(p[1])];
     if once(&mut q.done, 4, b, SETS_OUT) {
         let t1 = q.t0 + THERE * f.rules.beat;
-        f.ev(
-            "mbb_in",
-            k as i64,
-            vec![fv(d[0]), fv(d[1]), fv(p[0]), fv(p[1]), fv(t1)],
-        );
+        f.ev("mbb_in", k as i64, vec![fv(d[0]), fv(d[1]), fv(p[0]), fv(p[1]), fv(t1)]);
     }
     if q.caught.is_none() {
         if once(&mut q.done, 5, b, THERE) {

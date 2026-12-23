@@ -213,19 +213,11 @@ fn wrap(f: &mut Fight, k: usize, q: &mut Turn) {
     let mark = q.mark.unwrap_or(foe);
     let hit = gap(mark, foe) <= FINDS && free(f, o);
     let i = corner_near(if hit { foe } else { mark });
-    let at = if hit {
-        foe
-    } else {
-        geom::scale(CORNERS[i], f.rules.a)
-    };
+    let at = if hit { foe } else { geom::scale(CORNERS[i], f.rules.a) };
     q.corner = i;
     q.from = foe;
     q.wrapped = Some((!hit).then_some(i));
-    f.ev(
-        "mba_wrap",
-        k as i64,
-        vec![fv(at[0]), fv(at[1]), bv(hit), iv(i as i64)],
-    );
+    f.ev("mba_wrap", k as i64, vec![fv(at[0]), fv(at[1]), bv(hit), iv(i as i64)]);
     if hit {
         soft_blow(f, k, foe, DMG_WRAP, "wrap");
         let b = &mut f.balls[o];
@@ -301,10 +293,21 @@ fn enemys_turn(f: &mut Fight, k: usize, q: &mut Turn, c: &Clock, b: f64, dt: f64
                 } else {
                     q.from
                 };
-                let to = toward(me, from, BEFORE);
+                // (toward the camera the floor is foreshortened: there it stops earlier)
+                let deep = geom::dot(unit(geom::sub(from, me)), D2).abs();
+                let to = toward(me, from, BEFORE + 0.8 * deep);
                 let u = clamp((b - c.comes) / (c.swing - 0.35 - c.comes), 0.0, 1.0);
                 let p = geom::add(lerp(from, to, smooth(u)), wobble(from, to, 4.0, u));
-                (p, if b < c.comes { 2 } else if b < c.swing - 0.6 { 3 } else { 4 })
+                (
+                    p,
+                    if b < c.comes {
+                        2
+                    } else if b < c.swing - 0.6 {
+                        3
+                    } else {
+                        4
+                    },
+                )
             }
         };
         // (it never jumps, wherever the Marimba goes meanwhile)
@@ -317,7 +320,7 @@ fn enemys_turn(f: &mut Fight, k: usize, q: &mut Turn, c: &Clock, b: f64, dt: f64
         } else {
             geom::add(was, to)
         };
-        take(f, k, p);
+        take_whole(f, k, p);
         f.brain.marimba[k].does = does;
     } else if does == 0 && f.brain.marimba[k].flight.is_none() {
         // (it has landed)
@@ -524,7 +527,14 @@ fn posts_turn(f: &mut Fight, k: usize, q: &mut Turn, i: usize, b: f64, dt: f64) 
         // the post bends outward, away from the enemy
         let u = smooth((b - P_BEND.0) / (P_BEND.1 - P_BEND.0 - 0.1));
         let out = unit(geom::sub(post, foe));
-        steer(f, k, geom::add(post, geom::scale(out, 1.1 * u)), 3.0 - 0.9 * u, dt, 40.0);
+        steer(
+            f,
+            k,
+            geom::add(post, geom::scale(out, 1.1 * u)),
+            3.0 - 0.9 * u,
+            dt,
+            40.0,
+        );
         let s = &mut f.brain.marimba[k];
         s.holder = 5;
         q.head = s.head;
@@ -585,11 +595,11 @@ pub(super) fn want(f: &mut Fight, k: usize, v: &View) -> Option<Want> {
         Some(Some(_)) => blocks::keep(v, 2.6, 0.8),
         Some(None) if b < c.swing - 1.0 && !q.short => {
             // across the middle from the post, a little to the side, so that both are seen
-            let away = geom::scale(CORNERS[q.corner], -0.35);
+            let away = geom::scale(CORNERS[q.corner], -0.75);
             let side = geom::scale(perp(CORNERS[q.corner]), 0.3 * q.side);
             go(v, geom::add(away, side), 1.0)
         }
-        Some(None) if b < c.comes => go(v, geom::scale(q.from, -0.3), 1.0),
+        Some(None) if b < c.comes => go(v, toward(q.from, [0.0; 2], 3.0), 1.3),
         Some(None) => go(v, v.me, 0.0),
     })
 }

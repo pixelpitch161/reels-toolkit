@@ -107,7 +107,14 @@ fn the_sixth_whack_bursts_it() {
 #[test]
 fn it_misses_and_is_stuck() {
     let (mut hits, mut misses, mut tugs) = (0, 0, 0);
-    for (other, seed) in [("CLARINET", 3), ("TRUMPET", 2), ("OBOE", 4), ("DRUMS", 1), ("VIOLA", 5), ("PIANO", 6)] {
+    for (other, seed) in [
+        ("CLARINET", 3),
+        ("TRUMPET", 2),
+        ("OBOE", 4),
+        ("DRUMS", 1),
+        ("VIOLA", 5),
+        ("PIANO", 6),
+    ] {
         let (events, _) = play(other, seed, 50.0, |f| {
             for k in 0..2 {
                 f.balls[k].hp = f.balls[k].hp.max(60.0);
@@ -130,7 +137,13 @@ fn it_misses_and_is_stuck() {
 #[test]
 fn the_wrong_customer() {
     let (mut posts, mut dads) = (0, 0);
-    for (other, seed) in [("CLARINET", 3), ("TRUMPET", 2), ("PICCOLO", 4), ("TUBA", 6), ("HARP", 7)] {
+    for (other, seed) in [
+        ("CLARINET", 3),
+        ("TRUMPET", 2),
+        ("PICCOLO", 4),
+        ("TUBA", 6),
+        ("HARP", 7),
+    ] {
         let (events, _) = play(other, seed, 50.0, |f| {
             for k in 0..2 {
                 f.balls[k].hp = f.balls[k].hp.max(60.0);
@@ -241,7 +254,12 @@ fn everybodys_turn_comes_once() {
         let (events, beat) = play(other, seed, 34.0, low);
         let start = of(&events, "mbc_start");
         assert_eq!(start.len(), 1, "{other}");
-        for (kind, beats) in [("mbc_tik", 1.5), ("mbc_crack", 8.0), ("mbc_bare", 13.0), ("mbc_end", 14.0)] {
+        for (kind, beats) in [
+            ("mbc_tik", 1.5),
+            ("mbc_crack", 8.0),
+            ("mbc_bare", 13.0),
+            ("mbc_end", 14.0),
+        ] {
             let e = of(&events, kind);
             assert_eq!(e.len(), 1, "{other}: {kind}");
             let b = (e[0].t - start[0].t) / beat;
@@ -300,7 +318,21 @@ fn nothing_jumps() {
                     }
                 }
                 let d = gap([h[0], h[1]], [s.head[0], s.head[1]]).max((h[2] - s.head[2]).abs());
-                worst.push((0.4 * d, format!("head by {d:.2} from {h:.1?} to {:.1?} me {:.1?} {:?} {}", s.head, now[0], (s.bar.map(|q| q.at(f)), s.turn.map(|q| q.at(f)), s.gran.map(|q| q.at(f)), s.every.map(|q| q.at(f))), doing())));
+                worst.push((
+                    0.4 * d,
+                    format!(
+                        "head by {d:.2} from {h:.1?} to {:.1?} me {:.1?} {:?} {}",
+                        s.head,
+                        now[0],
+                        (
+                            s.bar.map(|q| q.at(f)),
+                            s.turn.map(|q| q.at(f)),
+                            s.gran.map(|q| q.at(f)),
+                            s.every.map(|q| q.at(f))
+                        ),
+                        doing()
+                    ),
+                ));
             }
             was = Some((now, mine, s.head));
         });

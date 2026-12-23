@@ -267,11 +267,7 @@ fn spin(f: &mut Fight, k: usize, q: &mut Bar, b: f64, dt: f64, hurt: f64) {
     let way = geom::add(geom::scale(perp(unit(to)), q.side), geom::scale(unit(to), 0.35));
     f.knock(o, way, 0.72);
     let side = if q.side > 0.0 { 1 } else { -1 };
-    f.ev(
-        "mb_clip",
-        k as i64,
-        vec![fv(foe[0]), fv(foe[1]), iv(side), bv(q.wide)],
-    );
+    f.ev("mb_clip", k as i64, vec![fv(foe[0]), fv(foe[1]), iv(side), bv(q.wide)]);
     let s = &mut f.brain.marimba[k];
     s.guess = foe;
     if s.bars - s.quick >= QUICK_GAP {
@@ -425,7 +421,11 @@ fn aim(f: &Fight, k: usize, q: &Bar, left: f64) -> V2 {
     };
     let to = geom::sub(at, me);
     let d = geom::norm(to);
-    let u = if d > 0.05 { unit(to) } else { dirv(f.brain.marimba[k].face) };
+    let u = if d > 0.05 {
+        unit(to)
+    } else {
+        dirv(f.brain.marimba[k].face)
+    };
     geom::scale(u, clamp(d, NEAR, most))
 }
 
@@ -504,7 +504,14 @@ fn wind_up(f: &mut Fight, k: usize, q: &mut Bar, b: f64, dt: f64) {
     } else {
         let pull = 0.18 * smooth((b - from - 0.55) / 0.3);
         let back = geom::sub(up, geom::scale(dir, pull));
-        steer(f, k, back, HIGH + 0.5 * pull, dt, mix(9.0, 34.0, smooth((b - from) / 0.6)));
+        steer(
+            f,
+            k,
+            back,
+            HIGH + 0.5 * pull,
+            dt,
+            mix(9.0, 34.0, smooth((b - from) / 0.6)),
+        );
     }
     if q.behind && b >= from + 0.25 {
         q.behind = false;
@@ -679,11 +686,7 @@ fn boing(f: &mut Fight, k: usize, i: usize) {
         let along = (foe[1 - ax] - at[1 - ax]).abs();
         (foe[ax] - at[ax]).abs() < TWANG_R && along < TWANG_L + 0.3
     });
-    f.ev(
-        "mb_boing",
-        k as i64,
-        vec![iv(i as i64), fv(at[0]), fv(at[1]), bv(near)],
-    );
+    f.ev("mb_boing", k as i64, vec![iv(i as i64), fv(at[0]), fv(at[1]), bv(near)]);
     f.ev(
         "mb_cone",
         k as i64,
@@ -750,11 +753,7 @@ fn after(f: &mut Fight, k: usize, q: &mut Bar, b: f64, dt: f64) {
             let out = unit(geom::sub(foe, me));
             let way = geom::add(out, geom::scale(perp(out), 0.8 * turn));
             let (code, dmg, how) = if hand {
-                (
-                    8,
-                    DMG_HAND * DMG_WHACK[size(&f.brain.marimba[k]) as usize],
-                    "backhand",
-                )
+                (8, DMG_HAND * DMG_WHACK[size(&f.brain.marimba[k]) as usize], "backhand")
             } else {
                 (11, DMG_ROPE, "off_rope")
             };
@@ -797,7 +796,12 @@ fn four(f: &mut Fight, k: usize, q: &mut Bar, b: f64) {
     let u = clamp((b - last) / (at - last), 0.0, 1.0);
     let up = toward(me, foe, -0.5);
     let down = smooth((u - 0.72) / 0.28);
-    put_head(f, k, lerp(up, there, down), mix(mix(1.0, 3.1, settle(u / 0.6)), 0.9, down));
+    put_head(
+        f,
+        k,
+        lerp(up, there, down),
+        mix(mix(1.0, 3.1, settle(u / 0.6)), 0.9, down),
+    );
     if b + 1e-9 < at {
         return;
     }
