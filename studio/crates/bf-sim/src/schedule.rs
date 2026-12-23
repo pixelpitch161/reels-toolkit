@@ -581,7 +581,8 @@ impl Schedule {
         // 5946 to 5963: the pulses (`next16`, DRUMS, milestone 4), a stunned fighter skipped (the `on16` volleys of
         // 5958 to 5963 are a frozen kind's)
         fight.socket("tick.pulse");
-        let pulsers = [0, 1].map(|k| pulse::is(fight, k));
+        // (the second form's DRUMS, `brain::drumkit`, claps)
+        let pulsers = [0, 1].map(|k| pulse::is(fight, k) && !crate::brain::drumkit::on(fight, k));
         if pulsers.contains(&true) && fight.t + 1e-9 >= self.next16 as f64 * self.s16 {
             let k16 = self.next16 - self.k16_0;
             self.next16 += 1;
@@ -970,6 +971,9 @@ impl Schedule {
             if crate::brain::harp::on(fight, k) {
                 crate::brain::harp::step(fight, k, dt);
             }
+            if crate::brain::drumkit::on(fight, k) {
+                crate::brain::drumkit::step(fight, k, dt);
+            }
             if crate::brain::acoustic::on(fight, k) {
                 crate::brain::acoustic::step(fight, k, dt);
             }
@@ -1243,6 +1247,8 @@ impl Schedule {
         crate::brain::cello::hold(fight);
         // and whoever a BASS DRUM of the second form has at its boot
         crate::brain::bdrum::hold(fight);
+        // and whoever the second form's DRUMS has between its cymbals
+        crate::brain::drumkit::hold(fight);
         // and so with whoever runs after a BARITONE HORN's cape
         crate::brain::baritone::hold(fight);
         // and so is whoever hangs in a TIMPANI's light

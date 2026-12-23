@@ -1647,6 +1647,32 @@ moth on their own: *Fluegel* is a wing). It has nothing against its enemy: it wa
   2.36 and `FRAIL` 1.6. CLARINET, CONTRABASS, DRUMS, OBOE, ORGAN, SNARE DRUM and TUBA beat it every time; Auto-balance evens the DRUMS (56%) and the VIOLA
   (55%), and brings the reworked UKULELE to 60%. The TURNTABLES (form 1) stay at 75%: they lose to nearly every reworked fighter.
 
+### The Drums, reworked (Dec 23, second batch of ten): THE WIND-UP DRUMMER
+
+Design: `2026-12-23-drums-rework-design.md` (four designers, two rounds and a vote, no pick rounds). The toy monkey with two cymbals and a key in
+its back; you are what is between the cymbals, and hitting it only winds it up. `latest_form("DRUMS")` is 2, so a new fight in the app gets
+the toy; a fight with `forms = [1, n]`, or without `rework`, is the Drums it always was (the drumhead's rings).
+
+- **The engine** is `bf-sim/src/brain/drumkit.rs` (CLAP TRAP, the key and its four gears, the topple, the hoop, the slow claps; the hooks) and
+  `brain/drumkit/{empty,hat,applause}.rs` (HEAD EMPTY, HAT TRICK, ROUND OF APPLAUSE; tests in `tests.rs`). A gear changes on a bar's first beat only.
+  What a clap makes of the enemy depends on how far off it stood (`Out`: hat, coin, pancake, soap). Whoever is thrown is on a `Leg` and `Ball::carried`.
+- **The names.** The specials show as HEAD EMPTY, HAT TRICK and ROUND OF APPLAUSE from form 2 on (`bf_core::roster::shown_move`); CLAP TRAP
+  has a banner once.
+- **The picture** is `bf-content/src/fighters/drums/windup/`: `show.rs` reads the events into plain facts (all of them are known from the first frame,
+  so ask for the time before you use one), `monkey.rs` draws the toy as a `Pose` says, `act.rs` says which pose, `foe.rs` what the claps make of the enemy,
+  `empty`, `hat`, `applause` the specials, `ends` what comes before the bell and after the K.O., `panel` the VS card. All of it is drawn on
+  `fighters/shared/lay.rs`, the Bass Drum's small pixel canvas, which moved there.
+- **The giant** in ROUND OF APPLAUSE stands behind the ropes, so it is drawn under them, but the grade darkens that part of the picture: what is still to be
+  seen of it after the ropes (`before_all`) is laid on again after the grade.
+- **The times of both ends** are in `drums/when.rs`, for the picture and the sound alike. It does not fly to pieces when it loses (`shatters`), and draws the end of an enemy it
+  beat itself (`takes_ko`): that one is its ride cymbal.
+- **The sound** is `sound/windup.rs`, `sound/windup/` and `sound/toybox.rs` (the toy kit, the key's ratchet, the spring, the clapping crowd).
+- **It never speaks**, nothing is written but the banners, and no sound is a voice.
+- **Fights with everything in them:** `fights/dev/drums_windup.toml` (won, K.O. by the giant's cymbals) and `drums_windup_lost.toml`.
+- **Balance.** `ballfight pairs --only DRUMS --dmg 0.45 --seeds 6`: it wins 61%, 5% end without a K.O., the K.O. at 36 s on average, at `TUNE` 3.05 and `FRAIL` 1.4. ALTO CLARINET, BARI SAX, BASS FLUTE,
+  CLARINET, CONTRA-ALTO CLARINET, FLUTE, OBOE and TRUMPET beat it (nearly) every time. Auto-balance evens the CLARINET (51%, handicaps 2.7 and 0.38), the OBOE (47%) and the
+  VIOLA (45%); the TURNTABLES (form 1) stay at 61%.
+
 ## The arenas (Dec 9)
 
 Twelve arenas besides the original: Main Event, Concert Hall, Rock Festival, Neon Grid, Jazz Club, Fiesta Plaza, Barn

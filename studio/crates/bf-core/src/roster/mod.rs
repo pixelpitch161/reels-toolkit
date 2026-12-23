@@ -508,6 +508,13 @@ pub const FOUL_PLAY: &str = "FOUL PLAY";
 pub const DRUM_HEAD: &str = "DRUM HEAD";
 pub const SUDDEN_DEATH: &str = "SUDDEN DEATH";
 
+/// The names the DRUMS' three specials are shown by from its second form on (its rework, Dec 23, 2026: the wind-up
+/// drummer): the tiny monkey in the enemy's glass, the ring as the drum on its head and the giant's cymbals took the places
+/// of DRUM ROLL, CRASH CYMBAL and DOUBLE KICK, whose roster names stay form 1's.
+pub const HEAD_EMPTY: &str = "HEAD EMPTY";
+pub const HAT_TRICK: &str = "HAT TRICK";
+pub const ROUND_OF_APPLAUSE: &str = "ROUND OF APPLAUSE";
+
 /// The names the CONTRABASSOON's three specials are shown by from its second form on (its rework, Dec 23, 2026: the
 /// plumber): the fishbowl, the blocked pipe and the flush took the places of WATER KEY, HOT PIPES and FIVE AND A HALF
 /// METRES, whose roster names stay form 1's.
@@ -587,6 +594,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("BASS DRUM", "HEARTBEAT") if form >= 2 => FOUL_PLAY,
         ("BASS DRUM", "DRUM ROLL") if form >= 2 => DRUM_HEAD,
         ("BASS DRUM", "1812 OVERTURE") if form >= 2 => SUDDEN_DEATH,
+        ("DRUMS", "DRUM ROLL") if form >= 2 => HEAD_EMPTY,
+        ("DRUMS", "CRASH CYMBAL") if form >= 2 => HAT_TRICK,
+        ("DRUMS", "DOUBLE KICK") if form >= 2 => ROUND_OF_APPLAUSE,
         ("BARITONE HORN", "INVERSION") if form >= 2 => POINT_TAKEN,
         ("BARITONE HORN", "SUSPENSION") if form >= 2 => LOVE_AT_FIRST_SIGHT,
         ("BARITONE HORN", "NOT A EUPHONIUM") if form >= 2 => THE_ROSE,
