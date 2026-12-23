@@ -31,14 +31,16 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{H, W, bayer_full, ss};
 use bf_picture::fx::{Emit, Mark, MarkKind};
 use bf_picture::img::Img;
-use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Fx, Look, Phase, Pic, Spark};
+use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Fx, Look, Payload, Phase, Pic, Spark};
 use bf_picture::np;
 use bf_picture::raster::Frame;
 use bf_picture::ring::effects::up;
 use bf_picture::ring::state::BallState;
 use bf_picture::ring::{self, PictureCtx};
 use bf_picture::scene::{R_BALL as R, to_world};
+use bf_picture::ui::DrawLog;
 
+use super::form2::Prima;
 use super::state::{self, Anch};
 use crate::fighters::shared::reeds::{self, CANE, INK, Num, Px, WHITE};
 
@@ -324,8 +326,10 @@ impl Whirl {
 }
 
 /// The BASS CLARINET's look: `Look` of `kit/fighters/bass_clarinet.py`.
-#[derive(Clone, Debug, Default)]
+#[derive(Default)]
 pub struct BassClarinetLook {
+    /// Its second form, when the fight is fought in that: it draws everything then.
+    form2: Option<Prima>,
     /// Its side.
     k: usize,
     /// `ANCH`: its pegs.
@@ -493,6 +497,7 @@ impl Look for BassClarinetLook {
     /// `Look(P, k)` with `self.cfg = cfg`, then `setup()`: the roster numbers from `cfg`, the events of side `k`.
     fn setup_as(&mut self, p: &PictureCtx, k: usize, cfg: &FighterCfg) {
         self.k = k;
+        self.form2 = Prima::of(p, k);
         let ev = &p.rec.events;
         let mine = |e: &&Event, kind: &str| e.kind == kind && e.who() == Some(k);
         self.anch = state::anch(ev, k);
@@ -520,6 +525,9 @@ impl Look for BassClarinetLook {
     }
 
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+        if let Some(prima) = &self.form2 {
+            return prima.state(p, kk, st, t, phase);
+        }
         if kk != self.k {
             return;
         }
@@ -540,6 +548,9 @@ impl Look for BassClarinetLook {
 
     // ---------------------------------------------------------------- events -> camera, ropes, sparks
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+        if let Some(prima) = &self.form2 {
+            return prima.shake(e).filter(|_| e.who() == Some(self.k));
+        }
         if e.kind == "hit" {
             return match how(e) {
                 "anchor" => Some(if sub(e) == Some(0) { 1.1 } else { 0.7 }),
@@ -553,6 +564,9 @@ impl Look for BassClarinetLook {
     }
 
     fn rope(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+        if let Some(prima) = &self.form2 {
+            return prima.rope(e).filter(|_| e.who() == Some(self.k));
+        }
         if e.kind == "erupt" { Some(1.0) } else { None }
     }
 
@@ -885,6 +899,9 @@ impl Look for BassClarinetLook {
     }
 
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        if let Some(prima) = &self.form2 {
+            return prima.after_grade(p, img, f, drawn);
+        }
         if p.bold {
             return self.bold_after_grade(p, img, f, drawn);
         }
@@ -931,6 +948,64 @@ impl Look for BassClarinetLook {
                     }
                 }
             }
+        }
+    }
+
+    // ------------------------------------------------------------ its second form's own hooks
+    fn ball(&self, p: &PictureCtx, kk: usize, st: &BallState, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
+        (
+            glass,
+            roll + self.form2.as_ref().map_or(0.0, |prima| prima.roll(p, kk, st, t)),
+        )
+    }
+
+    fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        self.form2.as_ref().is_some_and(|prima| prima.hides_hp(p, kk, t))
+    }
+
+    fn shadeless(&self, p: &PictureCtx, kk: usize, st: &BallState) -> bool {
+        self.form2.as_ref().is_some_and(|prima| prima.shadeless(p, kk, st))
+    }
+
+    fn rope_give(&self, p: &PictureCtx, s: usize, y: f64, t: f64, u: &[f64], disp: &mut [f64]) {
+        if let Some(prima) = &self.form2 {
+            prima.rope_give(p, s, y, t, u, disp);
+        }
+    }
+
+    fn crowd_bow(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        self.form2.as_ref().and_then(|prima| prima.crowd(p, t, false))
+    }
+
+    fn crowd_laugh(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        self.form2.as_ref().and_then(|prima| prima.crowd(p, t, true))
+    }
+
+    fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
+        if let Some(prima) = &self.form2 {
+            prima.paint(p, col, ic, c);
+        }
+    }
+
+    fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        self.form2.as_ref().map_or_else(Vec::new, |prima| prima.items(p, f))
+    }
+
+    fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if let Some(prima) = &self.form2 {
+            prima.draw_item(p, f, fr, payload);
+        }
+    }
+
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
+        self.form2
+            .as_ref()
+            .map_or_else(Vec::new, |prima| prima.before_rings(p, f, depth))
+    }
+
+    fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, _log: &mut DrawLog, f: &FrameCtx<'_>, _d: &[DrawnBall]) {
+        if let Some(prima) = &self.form2 {
+            prima.after_post(p, img, f);
         }
     }
 
