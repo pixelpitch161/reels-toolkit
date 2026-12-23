@@ -183,8 +183,9 @@ impl Look for GlockenspielLook {
     }
 
     fn bold_hit_size(&self, _p: &PictureCtx, e: &Event, by_damage: HitSize) -> Option<HitSize> {
-        // the lances' hits, the bell on the enemy's head and the crash under it have their own marks, up where they happen
-        (!matches!(e.s(7), "lance" | "strike" | "corner" | "ding" | "bellfall")).then_some(by_damage)
+        // the lances' hits, the bell on the enemy's head, the crash under it and the shoe's kick have their own marks,
+        // where they happen
+        (!matches!(e.s(7), "lance" | "strike" | "corner" | "ding" | "bellfall" | "kick")).then_some(by_damage)
     }
 
     fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {

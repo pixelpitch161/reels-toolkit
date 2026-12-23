@@ -9,6 +9,7 @@ use serde_json::Value as Json;
 use crate::roster::{Entry, RosterError, join};
 
 pub mod altissimo;
+pub mod amber;
 pub mod arc;
 pub mod bad_edit;
 pub mod barrage;
@@ -46,6 +47,7 @@ pub mod full_house;
 pub mod full_set;
 pub mod great_serpent;
 pub mod greatest_hits;
+pub mod hatchling;
 pub mod headstock;
 pub mod heartbeat;
 pub mod hive;
@@ -61,6 +63,7 @@ pub mod lights_out;
 pub mod magic_bells;
 pub mod magnet;
 pub mod melody;
+pub mod meteor;
 pub mod mind_glass;
 pub mod monument;
 pub mod mountain;
@@ -414,6 +417,12 @@ pub enum AbilityKind {
     ChairReaction,
     /// `first_chair`: ALTO CLARINET's FIRST CHAIR (a Studio kind).
     FirstChair,
+    /// `hatchling`: SARRUSOPHONE's BABY TEETH (a Studio kind).
+    Hatchling,
+    /// `amber`: SARRUSOPHONE's STUCK IN AMBER (a Studio kind).
+    Amber,
+    /// `meteor`: SARRUSOPHONE's METEOR SNACK (a Studio kind).
+    Meteor,
     /// `magic_bells`: GLOCKENSPIEL's MAGIC BELLS (a Studio kind).
     MagicBells,
     /// `joust`: GLOCKENSPIEL's JOUST (a Studio kind).
@@ -662,6 +671,12 @@ pub enum AbilitySettings {
     ChairReaction(chair_reaction::ChairReactionCfg),
     /// Kind `first_chair`.
     FirstChair(first_chair::FirstChairCfg),
+    /// Kind `hatchling`.
+    Hatchling(hatchling::HatchlingCfg),
+    /// Kind `amber`.
+    Amber(amber::AmberCfg),
+    /// Kind `meteor`.
+    Meteor(meteor::MeteorCfg),
     /// Kind `magic_bells`.
     MagicBells(magic_bells::MagicBellsCfg),
     /// Kind `joust`.
@@ -797,6 +812,9 @@ impl AbilityKind {
             AbilityKind::MusicalChairs => "musical_chairs",
             AbilityKind::ChairReaction => "chair_reaction",
             AbilityKind::FirstChair => "first_chair",
+            AbilityKind::Hatchling => "hatchling",
+            AbilityKind::Amber => "amber",
+            AbilityKind::Meteor => "meteor",
             AbilityKind::MagicBells => "magic_bells",
             AbilityKind::Joust => "joust",
             AbilityKind::RingTheBell => "ring_the_bell",
@@ -929,6 +947,9 @@ impl AbilityKind {
             "musical_chairs" if musical_chairs::PORTED => AbilityKind::MusicalChairs,
             "chair_reaction" if chair_reaction::PORTED => AbilityKind::ChairReaction,
             "first_chair" if first_chair::PORTED => AbilityKind::FirstChair,
+            "hatchling" if hatchling::PORTED => AbilityKind::Hatchling,
+            "amber" if amber::PORTED => AbilityKind::Amber,
+            "meteor" if meteor::PORTED => AbilityKind::Meteor,
             "magic_bells" if magic_bells::PORTED => AbilityKind::MagicBells,
             "joust" if joust::PORTED => AbilityKind::Joust,
             "ring_the_bell" if ring_the_bell::PORTED => AbilityKind::RingTheBell,
@@ -1060,6 +1081,9 @@ impl AbilityKind {
             AbilityKind::MusicalChairs => musical_chairs::REQUIRED,
             AbilityKind::ChairReaction => chair_reaction::REQUIRED,
             AbilityKind::FirstChair => first_chair::REQUIRED,
+            AbilityKind::Hatchling => hatchling::REQUIRED,
+            AbilityKind::Amber => amber::REQUIRED,
+            AbilityKind::Meteor => meteor::REQUIRED,
             AbilityKind::MagicBells => magic_bells::REQUIRED,
             AbilityKind::Joust => joust::REQUIRED,
             AbilityKind::RingTheBell => ring_the_bell::REQUIRED,
@@ -1193,6 +1217,9 @@ impl AbilityKind {
             AbilityKind::MusicalChairs => musical_chairs::ALLOWED,
             AbilityKind::ChairReaction => chair_reaction::ALLOWED,
             AbilityKind::FirstChair => first_chair::ALLOWED,
+            AbilityKind::Hatchling => hatchling::ALLOWED,
+            AbilityKind::Amber => amber::ALLOWED,
+            AbilityKind::Meteor => meteor::ALLOWED,
             AbilityKind::MagicBells => magic_bells::ALLOWED,
             AbilityKind::Joust => joust::ALLOWED,
             AbilityKind::RingTheBell => ring_the_bell::ALLOWED,
@@ -1332,6 +1359,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::MusicalChairs => AbilitySettings::MusicalChairs(musical_chairs::parse(e, prefix, ab)?),
         AbilityKind::ChairReaction => AbilitySettings::ChairReaction(chair_reaction::parse(e, prefix, ab)?),
         AbilityKind::FirstChair => AbilitySettings::FirstChair(first_chair::parse(e, prefix, ab)?),
+        AbilityKind::Hatchling => AbilitySettings::Hatchling(hatchling::parse(e, prefix, ab)?),
+        AbilityKind::Amber => AbilitySettings::Amber(amber::parse(e, prefix, ab)?),
+        AbilityKind::Meteor => AbilitySettings::Meteor(meteor::parse(e, prefix, ab)?),
         AbilityKind::MagicBells => AbilitySettings::MagicBells(magic_bells::parse(e, prefix, ab)?),
         AbilityKind::Joust => AbilitySettings::Joust(joust::parse(e, prefix, ab)?),
         AbilityKind::RingTheBell => AbilitySettings::RingTheBell(ring_the_bell::parse(e, prefix, ab)?),
@@ -1464,6 +1494,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::MusicalChairs => musical_chairs::check(e, prefix, ab),
         AbilityKind::ChairReaction => chair_reaction::check(e, prefix, ab),
         AbilityKind::FirstChair => first_chair::check(e, prefix, ab),
+        AbilityKind::Hatchling => hatchling::check(e, prefix, ab),
+        AbilityKind::Amber => amber::check(e, prefix, ab),
+        AbilityKind::Meteor => meteor::check(e, prefix, ab),
         AbilityKind::MagicBells => magic_bells::check(e, prefix, ab),
         AbilityKind::Joust => joust::check(e, prefix, ab),
         AbilityKind::RingTheBell => ring_the_bell::check(e, prefix, ab),

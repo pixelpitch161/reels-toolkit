@@ -146,6 +146,7 @@ pub fn step(f: &mut Fight, k: usize) {
     if s.at == 1 {
         let foe = f.balls[o].p;
         let to = super::unit(geom::sub(foe, sill(pair(0, s.mirror).0)));
+        let to = super::open_side(s.me, foe, to, PUSH, f.rules.a - crate::fight::radius(f, k));
         let x = super::clamp((b - RUN) / (BATS[0] - RUN), 0.0, 1.0);
         dash(f, k, swing(s.me, foe, to, PUSH, x * x));
         if b >= BATS[0] {

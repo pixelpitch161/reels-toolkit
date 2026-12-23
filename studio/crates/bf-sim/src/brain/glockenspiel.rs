@@ -370,6 +370,7 @@ fn moving(f: &Fight, o: usize) -> bool {
         || super::bflute::busy(f, o)
         || super::btrombone::busy(f, o)
         || super::alto_clarinet::special(f, o)
+        || super::sarrus::busy(&b.sarrus[o])
 }
 
 /// Whether fighter `k` is a GLOCKENSPIEL in the middle of a special, with its enemy in hand: the enemy's own specials wait.
@@ -535,7 +536,6 @@ pub(crate) fn lay(f: &mut Fight, k: usize, at: V2, m: V2, len: f64) {
         dead: false,
     });
     s.every_next = true;
-    make_room(f, k, &[no]);
     f.ev(
         "gr_lay",
         k as i64,

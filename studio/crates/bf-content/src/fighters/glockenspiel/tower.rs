@@ -1,10 +1,12 @@
 //! RING THE BELL, the GLOCKENSPIEL's low special, in the picture: the strongman's tower of the fairground, which is a
 //! glockenspiel on end. A steel see-saw slides under the enemy and clips it, the bars run up their two rails, the gold bell
 //! drops onto its hook; the thump topples the Glockenspiel off its own planted stick onto the see-saw's other end: its ball is
-//! the hammer. The enemy flies up past the bars, which light one by one, and hangs a hand's breadth under the bell in one oval
-//! of light. One polite tap; the bars shiver upwards; the bell drops on its head; both come down into the canvas, the bell over
-//! it, and the tower falls apart into bars that ring where they land. Light breaks out of the bell's cracks, and it bursts along
-//! them. When things happen and where they are is [`super::tower_run`]; what they look like is [`super::tower_art`].
+//! the hammer. The enemy flies up past the bars, which light one by one, and hangs one note short of the bell: that bar glows
+//! alone in the dark, the enemy's weapon stands still, only the clapper swings. One polite tap; the light climbs the bars; the
+//! bell drops on its head and stands there five pictures long, while its gold rolls out over the floor in one wave of its own
+//! shape; both come down into the canvas, the bell over it, and the tower falls apart into bars that ring where they land.
+//! Light breaks out of the bell's cracks, and it bursts along them. The hole stays until the fight is over. When things happen
+//! and where they are is [`super::tower_run`]; what they look like is [`super::tower_art`].
 
 use std::any::Any;
 
@@ -27,12 +29,20 @@ use super::steel::{
     ramp, rnd, scale, ss, steps, to_ud, ud,
 };
 use super::stick::{WIDE, stripes};
-use super::tower_art::{HIGH, LOOP, go};
+use super::tower_art::{HIGH, LOOP, Wave, go};
 use super::tower_run::{
-    AFTER_KO, BARS, BELL_IN, BLOW, BRONZE_AT, BURST, CLIP, CRATER, DING, FALL, FOOT, FROM, HANG, HINGE, LIP, Laid,
-    PIVOT, PLATE, RIBBON, Run, SLIP, SMASH, STAYS, TAP, swing,
+    AFTER_KO, BARS, BELL_IN, BLOW, BRONZE_AT, BURST, CLIP, CRATER, DING, FALL, FALLS, FOOT, FROM, HANG, HINGE, LIP,
+    Laid, PIVOT, PLATE, RIBBON, Run, SLIP, SMASH, STAYS, Spin, TAP, swing,
 };
 
+/// The gold wave's front, and the light behind it.
+const GLEAM: [V3; 2] = [[255.0, 232.0, 140.0], [255.0, 190.0, 56.0]];
+/// How dark the floor gets in the silence.
+const GLOOM: f64 = 0.76;
+/// The gold wave: how many times the bell's size it grows to, how broad its bright front and all of it is, in ring units.
+const WAVE: f64 = 8.0;
+const FRONT: f64 = 0.24;
+const WIDTH: f64 = 2.8;
 /// The special's name on its title's ribbon.
 const NAME: &str = "RING THE BELL";
 
@@ -76,6 +86,8 @@ impl Tower {
                     laid: Vec::new(),
                     stop: f64::INFINITY,
                     clear: f64::INFINITY,
+                    shut: f64::INFINITY,
+                    spin: spin(p, 1 - k, e.f(3), e.f(4)),
                 });
                 continue;
             }
@@ -97,7 +109,9 @@ impl Tower {
             if ko < BURST + 0.4 {
                 r.stops(ko);
             }
-            r.clear = (r.burst().min(20.0) + STAYS).min(ko + AFTER_KO / r.beat);
+            let over = ko + AFTER_KO / r.beat;
+            r.clear = (r.burst().min(20.0) + STAYS).min(over);
+            r.shut = if r.crashed() { over } else { r.clear };
         }
         Tower {
             beat: runs.first().map_or(1.0, |r| r.beat),
@@ -123,6 +137,17 @@ impl Tower {
     /// The run a thing of the painter's list belongs to, and which of its things it is.
     fn thing(&self, id: u32) -> Option<(&Run, u32)> {
         self.runs.get((id / RUN) as usize).map(|r| (r, id % RUN))
+    }
+}
+
+/// How the weapon of fighter `o` turns, from picture to picture, in a run that began at `t0`.
+fn spin(p: &PictureCtx, o: usize, t0: f64, beat: f64) -> Spin {
+    let (from, to) = (p.sim_i(t0), p.sim_i(t0 + (CRATER + 0.2) * beat));
+    let step = 1.0 / p.rec_fps();
+    Spin {
+        from: p.show.grid.t_fight + from as f64 * step,
+        step,
+        th: (from..=to).filter_map(|i| p.run.f("TH", i, o)).collect(),
     }
 }
 
@@ -155,7 +180,9 @@ impl Run {
         if b >= CRATER {
             // on the canvas: under everything that stands
             out.push((foe + 40.0, HOLE));
-            out.push((foe - 0.62, RIM));
+            if self.rimmed(b) {
+                out.push((foe - 0.62, RIM));
+            }
         }
         if b < gone + 1.4 {
             out.push((back + 0.35, SEESAW));
@@ -176,7 +203,7 @@ impl Run {
             // (thrown up with the see-saw it stays behind the balls)
             out.push((if b > gone { foe + 0.34 } else { foe - 0.02 }, CLAMP));
         }
-        if (SMASH..HANG).contains(&b) && b < self.stop {
+        if ((SMASH..HANG).contains(&b) || (FALLS..CRATER).contains(&b)) && b < self.stop {
             out.push((high + 0.04, STREAKS));
         }
         if b >= SMASH {
@@ -260,7 +287,7 @@ impl Run {
             1.0,
         );
         pen.clip = Some(self.floor_line(f.cam));
-        let light = 1.0 - 0.42 * self.dusk(b);
+        let light = 1.0 - 0.5 * self.dusk(b);
         let tall = (LIP + LOOP + 0.86) * up;
         // two rails that lean together, and the arm with the hook
         for x in [-1.0, 1.0] {
@@ -286,7 +313,15 @@ impl Run {
         pen.path(&hook, false, 2.2, scale(PIN, light), 1.0);
         if b < self.apart() {
             for i in 0..BARS {
-                self.bar(i, b).draw(p, f, pen);
+                let q = self.bar(i, b);
+                if i == BARS - 1 {
+                    // its own light round it: two hard steps
+                    let q = q.corners().map(scr);
+                    for (w, a) in [(13.0, 0.3), (7.0, 0.6)] {
+                        pen.path(&q, true, w, SKY, a * self.lone(b));
+                    }
+                }
+                q.draw(p, f, pen);
             }
         }
     }
@@ -359,6 +394,15 @@ impl Run {
         // the stripes wind as it pulls itself up
         let wound = 0.5 * b + 3.0 * ss(0.8, 1.24, b);
         pen.pole_by(&q, WIDE, WIDE * 0.92, true, |s, n, of| stripes(s, n, of, wound));
+        // one polite ting
+        let u = (b - TAP) / 0.3;
+        if (0.0..1.0).contains(&u) && b < self.stop {
+            let at = cam.wp(&[self.tapped()])[0];
+            let r = 11.0 * (1.0 - 0.6 * u);
+            for (grow, col) in [(1.35, INK), (1.0, WHITE)] {
+                pen.poly(&px::star_points(at, r * grow, 0.24 * r * grow, 4, 0.0), col, 1.0);
+            }
+        }
     }
 
     /// The way the hammer has come: a crescent whose tail catches up with it.
@@ -395,21 +439,29 @@ impl Run {
         }
     }
 
-    /// Lines of speed under the enemy as it flies up, shorter as it slows down.
+    /// Lines of speed: under the enemy as it flies up, shorter as it slows down, and over the bell as the two fall.
     fn draw_streaks(&self, cam: &Cam, pen: &mut Pen<'_>, b: f64) {
-        let at = |b: f64| cam.wp(&[self.w(PLATE, 0.35 * R + self.foe_lift(b))])[0];
+        let falls = b >= FALLS;
+        let (from, off) = if falls {
+            (FALLS, R + 1.25)
+        } else {
+            (SMASH + 0.1, 0.35 * R)
+        };
+        let at = |b: f64| cam.wp(&[self.w(PLATE, off + self.foe_lift(b))])[0];
         for (i, (x, late)) in [(-15.0, 0.13), (0.0, 0.2), (15.0, 0.15)].into_iter().enumerate() {
-            let (head, tail) = (at(b), at((b - late).max(SMASH + 0.1)));
-            if tail.1 - head.1 < 5.0 {
+            let (head, tail) = (at(b), at((b - late).max(from)));
+            let long = tail.1 - head.1;
+            if long.abs() < 5.0 {
                 continue;
             }
             let w = if i == 1 { 3.4 } else { 2.6 };
-            for (o, col) in [(1.4, INK), (0.0, if i == 1 { WHITE } else { SKY })] {
+            let bright = if falls { BRASS_LIGHT } else { SKY };
+            for (o, col) in [(1.4, INK), (0.0, if i == 1 { WHITE } else { bright })] {
                 pen.poly(
                     &[
                         (head.0 + x - w - o, head.1),
                         (head.0 + x + w + o, head.1),
-                        (tail.0 + x, tail.1 + 2.0 * o),
+                        (tail.0 + x, tail.1 + 2.0 * o * long.signum()),
                     ],
                     col,
                     1.0,
@@ -421,7 +473,7 @@ impl Run {
     /// The bell, the light out of its cracks, and its outline running out from it when it rings.
     fn draw_bell(&self, cam: &Cam, pen: &mut Pen<'_>, b: f64) {
         let Some(q) = self.bell(cam, b) else { return };
-        for (at, long, far) in [(DING, 0.34, 0.5), (CRATER, 0.3, 0.42)] {
+        for (at, long, far) in [(DING, 0.62, 0.5), (CRATER, 0.3, 0.42)] {
             let u = ramp(at, at + long, b);
             if b < at || u >= 1.0 {
                 continue;
@@ -438,9 +490,12 @@ impl Run {
                 }
             }
         }
-        let shine = ss(6.62, 6.98, b);
+        let shine = ss(BURST - 0.38, BURST - 0.02, b);
         if b < BURST && shine > 0.0 {
             q.draw_beams(pen, 0.7 + 1.1 * shine, (b * 7.0) as u64);
+        }
+        if let Some((a, up)) = self.clapper(b) {
+            q.draw_clapper(pen, a, up);
         }
         q.draw(pen);
     }
@@ -576,11 +631,18 @@ impl Scene for Tower {
                 continue;
             }
             st.lift += r.foe_lift(b);
+            // its weapon hangs still in the silence
+            let calm = r.calm(b);
+            st.th += r.spun(b);
+            st.om *= 1.0 - calm;
+            if calm > 0.5 {
+                st.haste = 0.0;
+            }
             if r.covered(b) {
                 st.vis = false;
             } else if r.hatted(b) {
                 // (a hair smaller: the HP ring round it would be drawn over the bell on its head)
-                st.scale = 0.949;
+                st.scale = st.scale.min(0.949);
             }
             let hit = r.foe_squash(b);
             if hit.abs() > 1e-3 {
@@ -613,7 +675,6 @@ impl Scene for Tower {
             if !r.alive(b) {
                 continue;
             }
-            let dusk = 0.7 * r.dusk(b);
             let here = r.w(PLATE, 0.0);
             // a lifted ball's own small shadow, straight under it
             let lift = r.foe_lift(b);
@@ -621,14 +682,14 @@ impl Scene for Tower {
                 let q = ud(here[0], here[2]);
                 floor::shade(ic, c, q[0], q[1], 0.95 - 0.07 * lift, 0.62);
             }
-            if dusk > 0.01 {
-                r.dim(ic, c, &p.camera(c.t), dusk, b);
+            let wave = r.wave(b);
+            let gloom = GLOOM * r.gloom(b);
+            if gloom > 0.01 {
+                r.dim(ic, c, &p.camera(c.t), wave.as_ref(), (gloom, b));
             }
             let q = ud(here[0], here[2]);
-            // the bell's gold on the floor, and the light out of its cracks
-            let ding = (1.0 - ramp(DING, DING + 0.5, b)) * if b >= DING && b < r.stop { 1.0 } else { 0.0 };
-            floor::disc(ic, c, q[0], q[1], 2.6 - 0.6 * ding, gold(), 0.8 * ding);
-            let hot = if r.covered(b) { ss(6.5, 6.95, b) } else { 0.0 };
+            // the light out of its cracks
+            let hot = r.hot(b);
             let flare = if b >= r.burst() {
                 1.0 - ramp(r.burst(), r.burst() + 0.35, b)
             } else {
@@ -643,6 +704,22 @@ impl Scene for Tower {
                 gold(),
                 0.7 * hot + 1.1 * flare,
             );
+        }
+    }
+
+    /// The gold wave: a hard bright front, and behind it light that thins out.
+    fn paint(&self, _p: &PictureCtx, col: &mut [V3], c: &CanvasCtx<'_>, t: f64) {
+        for w in self.runs.iter().filter_map(|r| r.wave(r.beats(t))) {
+            let fade = 1.0 - 0.4 * ramp(1.0, WAVE, w.far);
+            for (j, px) in col.iter_mut().enumerate() {
+                let q = to_ud([c.sxp[j], c.szp[j]]);
+                let far = w.behind((q[0], q[1]));
+                if (0.0..FRONT).contains(&far) {
+                    *px = mix(*px, GLEAM[0], 0.95 * fade);
+                } else if (FRONT..WIDTH).contains(&far) {
+                    *px = mix(*px, GLEAM[1], 0.8 * fade * steps(c, j, 1.2 * (1.0 - far / WIDTH)));
+                }
+            }
         }
     }
 
@@ -714,6 +791,9 @@ impl Scene for Tower {
             HOLE => {
                 if let Some(q) = r.crater(canvas, b) {
                     q.draw_back(f.cam, &mut pen);
+                    if !r.rimmed(b) && q.open > 0.03 {
+                        q.draw_slabs(&|w| f.cam.wp(&[w])[0], &mut pen, true);
+                    }
                 }
             }
             RIM => {
@@ -755,15 +835,15 @@ impl Scene for Tower {
         for r in &self.runs {
             let b = r.beats(t);
             let warm = |k: f64| gold().map(|c| c * k);
-            if (DING..DING + 0.4).contains(&b) && b < r.stop {
-                l.point(r.lip_at(b), warm(1.6 * (1.0 - ramp(DING, DING + 0.4, b))), 2.0);
+            if (DING..CRATER).contains(&b) && b < r.stop {
+                l.point(r.lip_at(b), warm(1.6 * (1.0 - ramp(DING + 0.2, CRATER, b))), 2.0);
             }
             let flare = if b >= r.burst() {
                 1.0 - ramp(r.burst(), r.burst() + 0.3, b)
             } else {
                 0.0
             };
-            let hot = if r.covered(b) { ss(6.5, 6.95, b) } else { 0.0 };
+            let hot = r.hot(b);
             if hot + flare > 0.01 {
                 l.point(r.w(PLATE, 0.8), warm(1.2 * hot + 2.0 * flare), 1.6);
             }
@@ -806,9 +886,15 @@ fn gold() -> V3 {
 }
 
 impl Run {
-    /// Takes the light off the floor, but for an oval under the enemy, and from the tap on another at the Glockenspiel.
-    /// (`cam`: where the camera is.)
-    fn dim(&self, ic: &mut [V3], c: &CanvasCtx<'_>, cam: &Cam, k: f64, b: f64) {
+    /// The gold wave that rolls out from under the bell, in the bell's shape.
+    fn wave(&self, b: f64) -> Option<Wave> {
+        self.rolled(b)
+            .map(|u| Wave::new((PLATE[0] * self.side, PLATE[1]), 1.0 + WAVE * u))
+    }
+
+    /// Takes the light off the floor, but for an oval under the enemy, and from the tap on another at the Glockenspiel;
+    /// the gold wave brings it back. (`cam`: where the camera is; how much, at which beat.)
+    fn dim(&self, ic: &mut [V3], c: &CanvasCtx<'_>, cam: &Cam, wave: Option<&Wave>, (k, b): (f64, f64)) {
         // the lamp follows the enemy; behind it its oval falls on the canvas
         let foe = cam.wp(&[self.w(PLATE, R + self.foe_lift(b))])[0];
         let me = cam.wp(&[self.w([FROM[0] + 0.7, FROM[1]], 0.0)])[0];
@@ -817,6 +903,10 @@ impl Run {
             4.0 * (1.0 - dmath::hypot((c.xs[j] as f64 - at.0) / rx, (c.ys[j] as f64 - at.1) / ry))
         };
         for (j, light) in ic.iter_mut().enumerate() {
+            let q = to_ud([c.sxp[j], c.szp[j]]);
+            if wave.is_some_and(|w| w.behind((q[0], q[1])) >= 0.0) {
+                continue;
+            }
             let a = oval(j, foe, 90.0, 104.0);
             let z = if second > 0.0 {
                 oval(j, me, 62.0 * second, 36.0 * second)

@@ -1,21 +1,19 @@
 //! What happens round the JOUST's horses and lances: the tilt rail, the graze, the burst, the corner, chips and prints of
-//! hooves, steam, and the two lines under the number.
+//! hooves, and steam.
 
 use bf_core::dmath::{self, PI};
-use bf_picture::bold::px::{self, Surface};
+use bf_picture::bold::px;
 use bf_picture::camera::V3;
-use bf_picture::font;
-use bf_picture::look::{CanvasCtx, FrameCtx, Pic};
+use bf_picture::look::{CanvasCtx, FrameCtx};
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
 use super::joust::{BEND, CROSS, LANE, RIM, Riders, SHATTER, SLAM, Steed, Tilt};
 use super::joust_art::Showing;
-use super::joust_lance::{draw_tip, gap, stripes};
-use super::ricochet::text;
+use super::joust_lance::{draw_tip, stripes};
 use super::steel::{
-    self, INK, P2, Pen, WHITE, brightness, cast, floor_colour, lit, mix, on_screen, ramp, rnd, scale, spring, ss,
+    self, INK, P2, Pen, W2, WHITE, brightness, cast, floor_colour, lit, mix, on_screen, ramp, rnd, scale, spring, ss,
     times, to_ud, ud, world,
 };
 
@@ -341,35 +339,61 @@ impl Stage<'_> {
 
     /// Chips of canvas that the hooves throw up behind them.
     pub fn chips(&self, fr: &mut Frame) {
-        let cam = self.f.cam;
         let mut pen = self.pen(fr, 0.0, 0.9);
         for mine in [true, false] {
             for h in footfalls(self.j, mine, self.b, 1.0) {
-                let age = (self.b - h.b) * self.j.beat;
-                let floor = floor_colour(self.p, ud(h.u, h.d), self.f.t);
-                let bright = brightness(floor);
-                let col = if bright > 0.55 {
-                    scale(floor, 0.62)
-                } else {
-                    mix(floor, WHITE, 0.5)
-                };
                 let seed = (h.b * 97.0) as u64 + u64::from(mine) * 1000;
                 for i in 0..5_u64 {
-                    let life = 0.2 + 0.2 * rnd(seed, i);
-                    if age > life {
-                        continue;
-                    }
-                    let back = -h.face * (1.0 + 3.6 * rnd(seed, i + 10)) * (0.5 + 0.5 * h.hard);
-                    let up = (2.2 + 3.0 * rnd(seed, i + 20)) * (0.5 + 0.5 * h.hard);
-                    let y = (up * age - 14.0 * age * age).max(0.0);
-                    let q = ud(h.u + back * age, h.d + (rnd(seed, i + 30) - 0.4) * 1.4 * age);
-                    let c = on_screen(cam, q, y);
-                    let r = if i % 2 == 0 { 2.0 } else { 1.4 } * (1.0 - ramp(0.6 * life, life, age) * 0.6);
-                    pen.oval(c, r + 1.0, r + 0.6, INK, 0.9);
-                    pen.oval(c, r, r - 0.3, col, 1.0);
+                    let hard = 0.5 + 0.5 * h.hard;
+                    let back = -h.face * (1.0 + 3.6 * rnd(seed, i + 10)) * hard;
+                    let up = (2.2 + 3.0 * rnd(seed, i + 20)) * hard;
+                    self.chip(
+                        &mut pen,
+                        (h.b, [h.u, h.d]),
+                        [back, (rnd(seed, i + 30) - 0.4) * 1.4, up],
+                        seed + i,
+                    );
                 }
             }
         }
+    }
+
+    /// The fighter lands off its horse, behind its ball: chips fly up to both sides.
+    pub fn landing(&self, fr: &mut Frame) {
+        let down = self.j.vault().1;
+        let q = self.j.ball(true, down);
+        let mut pen = self.pen(fr, q[0], q[1]);
+        for i in 0..12_u64 {
+            let s = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let from = [q[0] + s * (0.5 + 0.3 * rnd(51, i)), q[1] + 0.35 * (rnd(52, i) - 0.3)];
+            let way = [
+                s * (1.6 + 2.6 * rnd(53, i)),
+                0.8 * (rnd(54, i) - 0.5),
+                1.8 + 3.0 * rnd(55, i),
+            ];
+            self.chip(&mut pen, (down, from), way, 520 + i);
+        }
+    }
+
+    /// One chip of canvas, thrown up at a beat from a place (`from`), so fast across, toward the camera and up.
+    fn chip(&self, pen: &mut Pen<'_>, from: (f64, W2), fast: [f64; 3], seed: u64) {
+        let life = 0.2 + 0.2 * rnd(seed, 0);
+        let age = (self.b - from.0) * self.j.beat;
+        if age > life {
+            return;
+        }
+        let [u, d] = from.1;
+        let floor = floor_colour(self.p, ud(u, d), self.f.t);
+        let col = if brightness(floor) > 0.55 {
+            scale(floor, 0.62)
+        } else {
+            mix(floor, WHITE, 0.5)
+        };
+        let y = (fast[2] * age - 14.0 * age * age).max(0.0);
+        let c = on_screen(self.f.cam, ud(u + fast[0] * age, d + fast[1] * age), y);
+        let r = if seed.is_multiple_of(2) { 2.0 } else { 1.4 } * (1.0 - ramp(0.6 * life, life, age) * 0.6);
+        pen.oval(c, r + 1.0, r + 0.6, INK, 0.9);
+        pen.oval(c, r, r - 0.3, col, 1.0);
     }
 }
 
@@ -533,84 +557,5 @@ pub(super) fn prints(col: &mut [V3], c: &CanvasCtx<'_>, falls: &[Fall], b: f64) 
                 *px = mix(*px, WHITE, 0.2);
             }
         }
-    }
-}
-
-/// A picture with holes: nothing is drawn on the balls, so that words pass behind them.
-pub(super) struct Behind<'a> {
-    pub on: &'a mut Pic,
-    /// The balls' middles.
-    pub balls: Vec<P2>,
-}
-
-impl Behind<'_> {
-    fn free(&self, x: i32, y: i32) -> bool {
-        let q = (f64::from(x) + 0.5, f64::from(y) + 0.5);
-        self.balls.iter().all(|&c| gap(q, c) > RIM + 1.0)
-    }
-}
-
-impl Surface for Behind<'_> {
-    fn size(&self) -> (usize, usize) {
-        self.on.size()
-    }
-
-    fn mix(&mut self, x: i32, y: i32, col: V3, a: f64) {
-        if self.free(x, y) {
-            self.on.mix(x, y, col, a);
-        }
-    }
-
-    fn add(&mut self, x: i32, y: i32, col: V3, a: f64) {
-        if self.free(x, y) {
-            self.on.add(x, y, col, a);
-        }
-    }
-
-    fn dim(&mut self, x: i32, y: i32, k: f64) {
-        if self.free(x, y) {
-            self.on.dim(x, y, k);
-        }
-    }
-
-    fn grey(&mut self, x: i32, y: i32, k: f64) {
-        if self.free(x, y) {
-            self.on.grey(x, y, k);
-        }
-    }
-}
-
-/// The two lines under the number, `age` seconds after the enemy hit the corner at `c`: written letter by letter, and
-/// wiped off the same way.
-pub(super) fn words<S: Surface + ?Sized>(s: &mut S, c: P2, age: f64) {
-    const LINES: [&str; 2] = ["LOSES DAILY", "SINCE 1908"];
-    const LETTER: f64 = 0.028;
-    const STAY: f64 = 1.05;
-    if !(0.05..STAY + 0.8).contains(&age) {
-        return;
-    }
-    for (i, line) in LINES.iter().enumerate() {
-        let of = line.chars().count();
-        let from = 0.05 + 0.2 * i as f64;
-        let shown = (((age - from) / LETTER).floor().max(0.0) as usize).min(of);
-        let gone = (((age - STAY - from) / LETTER).floor().max(0.0) as usize).min(of);
-        if shown <= gone {
-            continue;
-        }
-        let wide = |a: usize, z: usize| font::text_mask(&line[a..z], 2).w as f64;
-        let x = c.0.clamp(82.0, 278.0) - wide(0, of) / 2.0;
-        let left = if gone > 0 { wide(0, of) - wide(gone, of) } else { 0.0 };
-        let part = &line[gone..shown];
-        let w = wide(gone, shown);
-        let y = c.1 + 52.0 + 17.0 * i as f64;
-        text(
-            s,
-            part,
-            (x + left + w / 2.0, y),
-            2,
-            if i == 0 { WHITE } else { STAR_GOLD },
-            INK,
-            1.0,
-        );
     }
 }

@@ -108,6 +108,7 @@ fighters! {
     "BASS RECORDER" => bass_recorder,
     "BASS FLUTE" => bass_flute,
     "ALTO CLARINET" => alto_clarinet,
+    "SARRUSOPHONE" => sarrusophone,
     "GLOCKENSPIEL" => glockenspiel,
     "BASS TRUMPET" => bass_trumpet,
     "CIMBASSO" => cimbasso,
