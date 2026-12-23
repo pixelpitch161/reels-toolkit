@@ -72,7 +72,7 @@ pub(super) fn arrives(from: &[Kid], who: usize, to: W2, t0: f64, t1: f64, t: f64
     let side = (0..4)
         .min_by(|a, b| {
             let d = |s: &usize| {
-                let q = rim(*s, to[usize::from(*s % 2 == 0)], 3.0);
+                let q = rim(*s, to[usize::from(s.is_multiple_of(2))], 3.0);
                 dmath::hypot(q[0] - to[0], q[1] - to[1])
             };
             d(a).total_cmp(&d(b))

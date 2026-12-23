@@ -77,7 +77,7 @@ impl Hung {
                 continue;
             }
             let way = if i % 2 == 0 || p.k > 0.9 { 1.0 } else { -1.0 };
-            th += way * p.k * dmath::exp(-1.0 * age) * dmath::sin(TAU * age / 1.05);
+            th += way * p.k * dmath::exp(-age) * dmath::sin(TAU * age / 1.05);
         }
         th.clamp(-1.25, 1.25)
     }

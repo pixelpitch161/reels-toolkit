@@ -47,7 +47,7 @@ pub(in super::super) fn panel(base: &mut RgbF) {
     let (side, dd) = (layout::side(), layout::dd());
     const ROW: f64 = 30.0;
     const TOOTH: f64 = 15.0;
-    let party = [b'p', b'y', b'o', b'g'].map(ink);
+    let party = b"pyog".map(ink);
     for y in 0..H {
         for x in 0..W {
             let away = side.px(x, y)[0].abs();
