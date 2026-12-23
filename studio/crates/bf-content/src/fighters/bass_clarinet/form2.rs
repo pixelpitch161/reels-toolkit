@@ -8,7 +8,7 @@ use bf_core::dmath;
 use bf_core::event::Event;
 use bf_picture::bold::HitSize;
 use bf_picture::camera::{Cam, V3};
-use bf_picture::config::W;
+use bf_picture::config::{H, W};
 use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Payload, Phase, Pic};
 use bf_picture::raster::Frame;
@@ -73,6 +73,9 @@ fn deep(cam: &Cam, q: W2, h: f64) -> f64 {
 fn ball_deep(cam: &Cam, st: &BallState) -> f64 {
     deep(cam, st.p, st.paint_h.unwrap_or(R + st.lift)) - st.air_bias
 }
+
+/// How far before and behind the middle of its ball the two halves of its body are painted.
+const SKIRT: f64 = 0.02;
 
 /// Where a ball's own spot on the floor is kept when it is drawn beside it.
 const SPOT: [&str; 2] = ["prima_x", "prima_z"];
@@ -344,7 +347,7 @@ impl Prima {
         }
         let Some(b) = self.body(s) else { return Vec::new() };
         let (z, zf) = (ball_deep(&s.cam, me), ball_deep(&s.cam, foe));
-        let mut out = vec![(Part::Back, z + 0.02), (Part::Front, z - 0.02)];
+        let mut out = vec![(Part::Back, z + SKIRT), (Part::Front, z - SKIRT)];
         if s.phase == Phase::Fight && s.pose.out > 0.5 && !b.behind && matches!(s.pose.mode, 2..=5) {
             out.push((Part::Shoe, z.min(zf) - 0.03));
         }
@@ -400,7 +403,7 @@ impl Prima {
         let s = self.scene_of(p, f);
         let mut out = Vec::new();
         let (me, foe) = (&f.fs[self.k], &f.fs[1 - self.k]);
-        let nearer = ball_deep(&s.cam, me) < ball_deep(&s.cam, foe);
+        let nearer = ball_deep(&s.cam, me) - SKIRT < ball_deep(&s.cam, foe);
         let own = self.body(&s).map(|b| s.place(&b).board.c);
         let near = |c: Option<(f64, f64)>, x: i32, y: i32| {
             c.is_some_and(|c| {
@@ -422,6 +425,28 @@ impl Prima {
                     out.push(i);
                 }
             });
+        }
+        // who is carried, or falls past, has the other's health ring behind its glass
+        let glass = [(me, own), (foe, foe_c)];
+        let (near_c, far_c) = if ball_deep(&s.cam, me) < ball_deep(&s.cam, foe) {
+            (glass[0], glass[1])
+        } else {
+            (glass[1], glass[0])
+        };
+        if let ((st, Some(c)), (_, Some(o))) = (near_c, far_c)
+            && (c.0 - o.0).abs().max((c.1 - o.1).abs()) < 56.0
+            && st.vis
+        {
+            let r = pen::ppu(&s.cam, st.p, R + st.lift) * R * st.scale - 1.0;
+            let (rx, ry) = (r * st.sx.unwrap_or(1.0), r * st.sy.unwrap_or(1.0));
+            for y in (c.1 - ry).max(0.0) as usize..((c.1 + ry).max(0.0) as usize).min(H) {
+                for x in (c.0 - rx).max(0.0) as usize..((c.0 + rx).max(0.0) as usize).min(W) {
+                    let (dx, dy) = ((x as f64 + 0.5 - c.0) / rx, (y as f64 + 0.5 - c.1) / ry);
+                    if dx * dx + dy * dy < 1.0 {
+                        out.push(y * W + x);
+                    }
+                }
+            }
         }
         for a in self.all() {
             for l in a.covers(&s) {

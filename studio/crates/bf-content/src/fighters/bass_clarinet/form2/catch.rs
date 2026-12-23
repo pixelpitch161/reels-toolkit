@@ -728,8 +728,17 @@ impl Act for Catch {
             return Some(b.squash(1.0 + 0.85 * j.max(-0.3), 1.0 - 0.66 * j));
         }
         let (caught, go, bonk) = (g.caught(s), g.lets_go(s), g.bonks(s));
-        if g.fails() || t < caught - 0.02 {
+        if g.fails() {
             return None;
+        }
+        if t < caught - 0.02 {
+            // it takes hold of it from behind: who stood before it stays before it
+            let was = caught - 0.6;
+            let before = s.px(s.was(1 - s.k, was), 0.0).1 >= s.px(s.was(s.k, was), 0.0).1;
+            return (t >= was && before).then(|| Ball {
+                near: 1.2,
+                ..Ball::up(0.0)
+            });
         }
         if t < go {
             // up over its head in one swing
