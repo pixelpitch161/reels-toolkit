@@ -157,7 +157,8 @@ impl Returns {
         }
         if q >= FIRE && !self.fire {
             self.fire = true;
-            let hurt = f.damage(k, o, DMG_FIRE, "candles", self.cake, 0);
+            let dmg = super::rolled(f, DMG_FIRE);
+            let hurt = f.damage(k, o, dmg, "candles", self.cake, 0);
             f.ev("bor_fire", k as i64, vec![iv(i64::from(hurt))]);
         }
         if !self.thrown {

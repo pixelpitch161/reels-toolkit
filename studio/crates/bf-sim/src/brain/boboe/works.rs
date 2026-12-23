@@ -409,11 +409,13 @@ impl Works {
             }
             6 => {
                 f.ev("bow_crunch", who, told(1));
-                f.damage(k, o, DMG_CRUNCH, "crunch", foe, 0);
+                let dmg = super::rolled(f, DMG_CRUNCH);
+                f.damage(k, o, dmg, "crunch", foe, 0);
             }
             7 => {
                 f.ev("bow_crunch", who, told(2));
-                f.damage(k, o, DMG_LAST, "crunch", foe, 1);
+                let dmg = super::rolled(f, DMG_LAST);
+                f.damage(k, o, dmg, "crunch", foe, 1);
             }
             8 => f.ev("bow_mesh", who, Vec::new()),
             _ => f.ev("bow_shut", who, Vec::new()),

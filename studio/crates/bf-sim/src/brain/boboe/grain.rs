@@ -350,7 +350,8 @@ impl Grain {
             What::Tick => f.ev("bog_tick", who, vec![]),
             What::Crack => f.ev("bog_crack", who, vec![long(CRACK, BURST)]),
             What::Burst => {
-                let hurt = f.damage(k, o, DMG_BURST, "last_grain", at, 0);
+                let dmg = super::rolled(f, DMG_BURST);
+                let hurt = f.damage(k, o, dmg, "last_grain", at, 0);
                 let data = vec![fv(at[0]), fv(at[1]), iv(i64::from(hurt))];
                 f.ev("bog_burst", who, data);
             }

@@ -91,7 +91,7 @@ const SWAY: f64 = 0.45;
 const SHORT: f64 = 0.8;
 const SLANT: [f64; 2] = [55.0, 125.0];
 const FLING: [f64; 2] = [0.82, 1.08];
-const BREATH: f64 = 0.25;
+const BREATH: f64 = 0.3;
 const LEAN: f64 = 2.1;
 const LEAN_STEP: f64 = 0.6;
 /// The knock's boost on the fighter that breaks a loop, the beats until one can be broken again, the beats the hands
@@ -663,7 +663,8 @@ impl Closing {
         self.jump(f, k, 0, 0.0, CLAP, Why::Clap);
         if self.clean {
             self.jump(f, k, 1, 2.0 * PI, WHIRL, Why::Whirl);
-            f.damage(k, o, DMG_CLAP, "clap", foe, 0);
+            let dmg = super::rolled(f, DMG_CLAP);
+            f.damage(k, o, dmg, "clap", foe, 0);
             if flies {
                 release(f, o, way, fast);
             }
@@ -896,7 +897,8 @@ impl Closing {
                     let way = geom::scale(out, 1.0 / geom::norm(out).max(1e-9));
                     let data = vec![fv(at[0]), fv(at[1]), fv(way[0]), fv(way[1])];
                     f.ev("bo_boink", k as i64, data);
-                    f.damage(k, o, DMG_BOINK, "boink", at, 0);
+                    let dmg = super::rolled(f, DMG_BOINK);
+                    f.damage(k, o, dmg, "boink", at, 0);
                     release(f, o, way, V_BOINK);
                 }
             }

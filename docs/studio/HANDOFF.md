@@ -1004,7 +1004,7 @@ falls to ash. One form; everything it does is its brain file. Boxing only.
   HP: old Saturn's hands put the enemy in an hourglass, turn it, and the last grain falls in silence). The specials go one
   at a time, start on a clap or between two loops, and carry the enemy themselves (`seize`, `carry`, `release`); while they
   do, the enemy's own special waits (`holds`). They wait while the SOPRILLO SAX has the ring drawn in (`cramped`). Its
-  steps and throws vary with the fight's own dice (`SWAY`, `SHORT`, `SLANT`, `FLING`, `BREATH`), so that Auto-balance can
+  steps and throws vary with the fight's own dice (`SWAY`, `SHORT`, `SLANT`, `FLING`, `BREATH`, `ROLL`), so that Auto-balance can
   even a pairing. Its roster kinds carry only names; every number is a constant in the brain files, and the picture and
   the sound work everything out from the moves' own events (`bo_*`, `bow_*`, `bor_*`, `bog_*`).
 - **The picture** is `bf-content/src/fighters/bass_oboe/`: `look.rs` hands every hook to the parts `age.rs` (beard, cracked
@@ -1016,7 +1016,8 @@ falls to ash. One form; everything it does is its brain file. Boxing only.
 - **The sound** is `sound.rs` and `sound/foley.rs` on its own voice, Hb1 on the reed engine
   (`voice-engine-2-instruments.md`), built without a listening round and waiting for the owner's ear.
 - **Balance.** Every hit of its own is multiplied by `TUNE`, every hit on it counts 1.85 times (`FRAIL`).
-  @@BALANCE@@
+  `ballfight pairs --only "BASS OBOE" --dmg 0.45 --seeds 12`: 62%, 1% without a K.O., the K.O. at 35 s on average. ALTO
+  SAX, BARI SAX, CLARINET, EUPHONIUM, FLUTE, HORN, ORGAN, PICCOLO, TROMBONE, VIOLIN and VOICE beat it nearly every time.
 - **The Classic sound lock** has SARRUSOPHONE v BASS OBOE in the place of SARRUSOPHONE v PIANO.
 
 ### The French Horn, the fourth reworked fighter (Dec 9)

@@ -39,6 +39,8 @@ pub const Z: V2 = [std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQR
 /// The balance: what every hit of its own is multiplied by, and how much of a hit lands on it (it is frail).
 pub(crate) const TUNE: f64 = 0.30;
 const FRAIL: f64 = 1.85;
+/// No two of its big blows weigh quite the same: the least and the most of its share a blow does.
+const ROLL: [f64; 2] = [0.85, 1.15];
 /// Seconds one step of its footwork takes, and the furthest it goes.
 pub const STEP_SECS: f64 = 0.10;
 /// The boost above which it has lost its footing and takes no step.
@@ -282,6 +284,11 @@ pub(super) fn walk(f: &mut Fight, k: usize, to: V2, secs: f64) {
         k as i64,
         vec![fv(from[0]), fv(from[1]), fv(to[0]), fv(to[1]), fv(secs)],
     );
+}
+
+/// What a big blow of `dmg` does this time.
+pub(super) fn rolled(f: &mut Fight, dmg: f64) -> f64 {
+    dmg * f.rng.uniform(ROLL[0], ROLL[1])
 }
 
 /// Whether it has its footing: it is not flying from a knock and nothing holds it.
