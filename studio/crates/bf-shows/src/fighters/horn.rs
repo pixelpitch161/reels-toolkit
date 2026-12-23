@@ -1581,7 +1581,7 @@ fn hob(fx: &mut Fx, s: &Strike) {
 /// The wall of fire: it stands up in the middle of the page and rolls over the enemy's half and off its edge, meeting
 /// each ball on that ball's own hit.
 fn wall(fx: &mut Fx, s: &Strike) {
-    if s.b < -1.2 || s.b > 3.2 {
+    if s.b > 3.2 {
         return;
     }
     let (dir, start) = (s.dir(), hearth(s));
@@ -1592,7 +1592,9 @@ fn wall(fx: &mut Fx, s: &Strike) {
     const ROW: f64 = 1.25;
     let rows = (s.page.1 / ROW).ceil() as i64 + 1;
     let front = |y: f64| on(s.front(y, ROLLS));
-    if (0..=rows).all(|i| front(i as f64 * ROW) < 0.2) {
+    // (before it rolls it stands there all along the middle of the page)
+    let stands = pop(s.on(-0.5, -0.2));
+    if stands <= 0.05 {
         return;
     }
     let mut t = Tool::new(Place::page(LOW));
@@ -1607,7 +1609,7 @@ fn wall(fx: &mut Fx, s: &Strike) {
             // the fire of this row, from its back to its front: what lies inside it keeps inside it
             let root = 0.9 * rnd2(s.seed + new / 2, 690 + id);
             let tip = front(y).min(end).max(root);
-            let tail = (front(y) - DEEP * (0.75 + 0.35 * rnd(s.seed, 620 + id))).clamp(root, end);
+            let tail = (front(y) - DEEP * (0.75 + 0.35 * rnd(s.seed, 620 + id))).clamp(root - 1.8 * stands, end);
             let wide = ((tip - tail) / (0.75 * DEEP)).min(1.0);
             let (f, b) = (tip - before * wide, tail + behind * wide);
             let grown = seg(tip - tail, 0.2, 2.2);
