@@ -213,14 +213,6 @@ fn seal(fx: &mut Fx, z: &Seal, h: f64, lit: f64) {
         let (p, w) = back[back.len() - 2];
         t.slab(&leaf(p, w - side * 0.42, 1.05 * k, 0.62 * k), FLIPPER);
     }
-    if z.open > 0.1 {
-        // its mouth: the lower jaw ahead of the upper one, and what one sees of its throat between
-        let jaw = |on: f64, r: f64| (polar(z.nose, z.way, on * z.open * k), r * k);
-        let (p, r) = jaw(0.36, 0.34);
-        t.oval(p, r, r, COAT);
-        let (p, r) = jaw(0.32, 0.23);
-        t.oval(p, r, r, hex(0xb02c3c)).flat();
-    }
     t.slab(&outline(&back, |u| z.wide(u)), COAT);
     // the harp on its back: its two arms, joined over the shoulders, and the strings between
     let arm = |x: f64| {
@@ -256,7 +248,21 @@ fn seal(fx: &mut Fx, z: &Seal, h: f64, lit: f64) {
                 .flat();
         }
     }
-    t.dot(polar(z.nose, z.way + PI, 0.09 * k), 0.13 * k, MARK).flat();
+    if z.open > 0.1 {
+        // its mouth, wide open: the red of it, and a jaw on each side
+        let hinge = z.on(&back, 0.1, 0.0);
+        let gape = 0.62 * z.open;
+        let tip = |side: f64| polar(hinge, z.way + side * gape, 0.92 * k);
+        t.slab(&[polar(hinge, z.way + PI, 0.1 * k), tip(-1.0), tip(1.0)], hex(0xc23145))
+            .flat();
+        for side in [1.0, -1.0] {
+            t.slab(&leaf(hinge, z.way + side * (gape + 0.18), 1.0 * k, 0.5 * k), COAT);
+        }
+        t.dot(polar(hinge, z.way - (gape + 0.18), 0.94 * k), 0.12 * k, MARK)
+            .flat();
+    } else {
+        t.dot(polar(z.nose, z.way + PI, 0.09 * k), 0.13 * k, MARK).flat();
+    }
     fx.tool(t);
 }
 
@@ -408,6 +414,22 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         let u = pop(seg(w.age, 0.0, 0.16)) * (1.0 - s.on(3.5, 4.2));
         shards(fx, w.at, way, u, s.seed);
     }
+    // it comes to rest where its ball, before its nose, lies over nobody else's
+    let kicked = polar(stops, way + PI, 0.5);
+    let catches = |aside: f64| polar(kicked, way + PI + aside, half + 0.95);
+    let room = |aside: f64| {
+        s.foes
+            .iter()
+            .chain(&s.mates)
+            .filter(|b| b.ball != s.who)
+            .map(|b| dist(b.at, catches(aside)))
+            .fold(2.7, f64::min)
+            - 0.2 * aside.abs()
+    };
+    let aside = [0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2]
+        .into_iter()
+        .max_by(|&a, &b| room(a).total_cmp(&room(b)))
+        .unwrap_or(0.0);
     // where its body's middle is, and where it looks
     let turns = PI * if curls { 5.0 } else { 1.0 };
     let whirl = if curls {
@@ -427,11 +449,12 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         // home again along the ice, its ball before it
         let u = far * (1.0 - home);
         let (p, w) = shot.at(u);
-        let kicked = polar(stops, way + PI, 0.5 * eo(s.on(0.0, 0.6)));
+        let back = polar(stops, way + PI, 0.5 * eo(s.on(0.0, 0.6)));
         let there = polar(s.me, s.way + PI, half + 0.95);
-        let p = along(kicked, along(p, there, ei(home)), eo(s.on(2.1, 2.5)));
+        let p = along(back, along(p, there, ei(home)), eo(s.on(2.1, 2.5)));
         let ends = s.on(3.3, 3.75);
-        (p, turn(way, w, s.on(2.1, 2.5)) + turns + PI * ends)
+        let aside = aside * eio(s.on(0.15, 0.9)) * (1.0 - s.on(2.1, 2.5));
+        (p, turn(way, w, s.on(2.1, 2.5)) + turns + aside + PI * ends)
     };
     let out = pop(s.on(-4.0, -3.6)) * (1.0 - s.on(3.75, 4.1));
     let gulp = if balances { s.on(3.0, 3.7) } else { s.on(1.95, 2.9) };
@@ -441,7 +464,6 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         tail: 0.9 * bump(s.on(-0.7, 0.5)) + 0.22 * sin(TAU * 1.5 * slide) * (1.0 - s.on(-1.2, -1.0)),
         flap: 0.3 + 0.7 * bump(s.on(-1.2, 0.3)) + 0.5 * bump(s.on(1.0, 1.5)),
         size: out,
-        open: bump(s.on(1.4, 2.1)),
         lump: if gulp > 0.0 && gulp < 1.0 {
             0.1 + 0.8 * gulp
         } else {
@@ -457,7 +479,7 @@ fn glissando(fx: &mut Fx, s: &Strike) {
     } else {
         polar(shot.at(far).0, way + PI, 0.9)
     };
-    let caught_at = polar(polar(stops, way + PI, 0.5), way + PI, half + 0.95);
+    let caught_at = catches(aside);
     let ball = if toss <= 0.0 {
         on_nose
     } else if toss < 1.0 {
@@ -624,7 +646,7 @@ fn harp_seal(fx: &mut Fx, s: &Strike) {
                 way,
                 size: 1.15,
                 fat: 1.0 + 0.25 * u,
-                open: 1.0,
+                open: 0.55 + 0.45 * sin(TAU * 7.0 * u),
                 flap: 0.5 + 0.4 * sin(TAU * 4.0 * u),
                 tail: 0.3 * sin(TAU * 4.0 * u),
                 lump: (u * 3.0).fract(),
@@ -792,7 +814,7 @@ fn sealed(fx: &mut Fx, s: &Strike) {
             ..SEAL
         }
     };
-    let h = LOW + 0.5 + 9.0 * bump(u.powf(0.8));
+    let h = LOW + 0.5 + 9.0 * bump(lerp(u, eo(u), 0.25));
     if s.b < 0.0 || s.age <= 0.0 {
         if u > 0.75 {
             fx.streaks(up(z.nose, MID + 1.0), way, 2.0, 1.4, WHITE, u - 0.6);
