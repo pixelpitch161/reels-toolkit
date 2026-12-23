@@ -68,8 +68,8 @@ fn disc(img: &mut Rgb8, c: (f64, f64), r: f64, color: [u8; 3]) {
 #[cfg(test)]
 mod tests {
     use bf_barfight::kit::kit;
+    use bf_barfight::time::clock_at;
     use bf_barfight::{Setup, run};
-    use bf_core::turns::Clock;
 
     use super::*;
 
@@ -87,7 +87,7 @@ mod tests {
             names: [a.fighter.to_string(), b.fighter.to_string()],
             kits: [a, b],
             bar,
-            clock: Clock::of_tempo(104.0),
+            clock: clock_at(104.0),
             handicap: [1.0, 1.0],
             dmg_scale: 1.0,
             seed,

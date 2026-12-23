@@ -6,10 +6,10 @@ use std::sync::{Arc, LazyLock};
 
 use bf_barfight::kit::{KITS, Kit, kit};
 use bf_barfight::page::{BALL_R, PieceKind};
+use bf_barfight::time::clock_at;
 use bf_barfight::world::{StatusKind, shells};
 use bf_barfight::{Match, Play, Setup, run};
 use bf_core::fightfile::BarSettings;
-use bf_core::turns::Clock;
 
 use super::camera::{WHOLE, landing, lands, to_page, to_screen};
 use super::*;
@@ -18,7 +18,7 @@ use crate::config::{FPS, H, NF, W};
 use crate::look::DefaultLook;
 use crate::sprite::{Face, Mesh};
 
-/// The tempos the sample is played at: 24, 26, 30, 32, 36, 40 and 44 bars (never 25, which has no K.O. turn).
+/// The tempos the sample is played at, on the clock the videos have: 24, 26, 31 (twice), 36, 40 and 44 bars.
 pub(super) const TEMPOS: [f64; 7] = [96.0, 104.0, 118.0, 126.0, 140.0, 156.0, 172.0];
 
 /// Matches the sample adds by hand (side A, side B, balls a side, tempo, seed), for what the rest may miss.
@@ -76,7 +76,7 @@ pub(super) fn play_with(a: &'static Kit, b: &'static Kit, bar: BarSettings, bpm:
         names: [a.fighter.to_string(), b.fighter.to_string()],
         kits: [a, b],
         bar,
-        clock: Clock::of_tempo(bpm),
+        clock: clock_at(bpm),
         handicap: [1.0, 1.0],
         dmg_scale: 1.0,
         seed,
@@ -559,6 +559,7 @@ fn shot_on_its_path() {
     let (mut met, mut from_hits) = (0, 0);
     for m in MATCHES.iter() {
         let (bar, eighth) = (m.clock.bar, m.clock.bar / 8.0);
+        let h_eighths = |t: f64| (t / eighth * 1e6).round() / 1e6;
         for turn in &m.turns {
             let one = turn.t_one;
             for (trace, &role) in turn.traces.iter().zip(&leaves(turn)) {
@@ -583,7 +584,10 @@ fn shot_on_its_path() {
                         from_hits += 1;
                         let t0 = one + f64::from(from) * eighth;
                         // a split's piece from the point its shot hit, a chain's jump from the rim of the ball it leaves
-                        let left = (turn.hits.iter()).filter(|h| (h.t - t0).abs() < 1e-9).any(|h| {
+                        // (one that jumps on from a hit on the bar's last eighth lands on that too, and flies over the
+                        // eighth before it)
+                        let same = |t: f64| (h_eighths(t - t0)).abs() < 1e-6 || (to == 7 && h_eighths(t - t0) == 1.0);
+                        let left = (turn.hits.iter()).filter(|h| same(h.t)).any(|h| {
                             let (dx, dy) = (m.balls[h.ball].x - pts[0][0], m.balls[h.ball].y - pts[0][1]);
                             close(Some([h.x, h.y]), pts[0]) || (dx * dx + dy * dy).sqrt() <= BALL_R + 1e-6
                         });

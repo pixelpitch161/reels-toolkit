@@ -134,7 +134,7 @@ fn show_of(shows: Shows, m: &Match, k: usize) -> Option<(&'static Show, Option<L
     let turn = &m.turns[k];
     let side = turn.side.index();
     match &turn.play {
-        Play::Shot | Play::Open => Some((shows.0[side], None)),
+        Play::Shot => Some((shows.0[side], None)),
         Play::Special { .. } => m.fired(k).map(|f| (shows.0[f.of.index()], Some(f.special.level))),
         Play::Lost | Play::Over => None,
     }

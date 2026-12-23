@@ -26,8 +26,9 @@
 //!   the page, or down from its upper edge.
 //! - Every ball: from above, every live enemy ball, the nearest the shooter first, one an eighth: 0.9 D.
 //! - Crash: from above, on the ball at the aim: 2.0 D, and an eighth later 0.5 D to every other ball but the shooter whose
-//!   edge is within 100. One that walks drops each blow on the nearest other enemy that still stands, as far as it can
-//!   tell from what it did itself, and on the same ball again where there is none.
+//!   edge is within 100, or within 117 of one that splashes: it is that wide itself. One that walks drops each blow on the
+//!   nearest other enemy that still stands, as far as it can tell from what it did itself, and on the same ball again where
+//!   there is none; and its last blow leaves the side's last ball but one a last sip.
 //! - Giant: one shot of 2.1 D. One that ploughs tears all the cover out of its lane, 24 to either side.
 //! - Fan: a sweep from the shooter: every enemy ball within 40 degrees to either side of the aim, straight and through
 //!   everything, 0.8 D: the aimed one on the one, the others an eighth apart, the nearest the aim's way first. One that
@@ -59,6 +60,7 @@ use crate::flight::{self, Path};
 use crate::geom::{add, dist, room, scale, sub, unit};
 use crate::kit::{Attack, Beat, Flight, Form, Kit, Manner, Special, Trick};
 use crate::page::{BALL_R, CELL, CoverPiece, PAGE_W, PieceKind};
+use crate::play::SPREAD;
 use crate::record::HitKind;
 use crate::shot::{
     BLAST_EDGE, LAST_SLOT, NEAR, Planned, PlannedMark, Rule, Shot, Trace, all_but, facing, fire, jump, lengths, share,
@@ -98,6 +100,11 @@ const MIDDLE: f64 = PAGE_W / 2.0;
 const SPLASH: f64 = 0.5;
 /// How far from a crash's middle its splash reaches a ball's edge.
 const SPLASH_R: f64 = 100.0;
+/// The same of a crash that splashes: all that what falls lies on (BASS DROP's record is 5.3 balls from its middle to its
+/// edge).
+const WIDE_SPLASH_R: f64 = 5.3 * BALL_R;
+/// What the last blow of a crash that walks leaves the last ball but one, HP, however its blows' spread falls out.
+const SIP: f64 = 2.0;
 /// How far a sweep reaches to either side of the way to its aim: the cosine of 40 degrees.
 const SWEEP_COS: f64 = 0.766_044_443_118_978;
 /// How far from the line across an enemy's edge is still hit.
@@ -367,7 +374,7 @@ impl<'w> Strike<'w> {
             let way = other.as_ref().filter(|_| second).unwrap_or(&way);
             self.land(slot, way, share);
             if let (true, Some(Manner::Splashes), Some((b, _))) = (second, self.sp.how, way.touch) {
-                self.splash(slot, b);
+                self.splash(slot, b, SPLASH_R);
             }
         }
     }
@@ -421,11 +428,11 @@ impl<'w> Strike<'w> {
         }
     }
 
-    /// A splash on `slot` round the ball `struck`: [`SPLASH`] D to every other ball but the shooter whose edge is within
-    /// [`SPLASH_R`] of its middle.
-    fn splash(&mut self, slot: u8, struck: usize) {
+    /// A splash on `slot` round the ball `struck`: [`SPLASH`] D to every other ball but the shooter whose edge is within `r`
+    /// of its middle.
+    fn splash(&mut self, slot: u8, struck: usize, r: f64) {
         let splash = SPLASH * self.unit;
-        self.around(HitKind::Splash, slot, struck, SPLASH_R, |_| splash);
+        self.around(HitKind::Splash, slot, struck, r, |_| splash);
     }
 
     /// A beam: straight from the rim through the aim to the page's edge, through every ball on its line and every enemy
@@ -557,24 +564,42 @@ impl<'w> Strike<'w> {
         for &(slot, share) in self.beats() {
             self.shot.hit(HitKind::Own, slot, b, share * self.unit, self.top(b));
         }
+        let r = if self.sp.how == Some(Manner::Splashes) {
+            WIDE_SPLASH_R
+        } else {
+            SPLASH_R
+        };
         let (slot, _) = self.first();
-        self.splash(slot + AFTER, b);
-        self.mark(slot, self.shot.spot(b), SPLASH_R);
+        self.splash(slot + AFTER, b, r);
+        self.mark(slot, self.shot.spot(b), r);
     }
 
     /// A crash that walks: from above, the first beat on the ball at the aim, each next one on the nearest other enemy
-    /// that still stands after what fell on it so far, and on the same ball again where there is none.
+    /// that still stands after what fell on it so far, and on the same ball again where there is none. Where its last blow
+    /// would pop the side's last ball but one, it leaves that a last [`SIP`]: the match goes on, and who is shot at the glass
+    /// of the screen has to be there still when it drops off.
     fn walk_on(&mut self, aim: [f64; 2]) {
         let world = self.shot.world;
         let Some(mut b) = self.under(aim) else {
             return;
         };
+        let enemies = world.balls[self.shot.shooter].side.other();
         let mut left: Vec<f64> = world.balls.iter().map(|b| b.hp).collect();
-        for &(slot, share) in self.beats() {
-            self.strike(slot, b, share, self.top(b));
-            left[b] -= share * self.unit;
+        let last = self.beats().len() - 1;
+        for (k, &(slot, share)) in self.beats().iter().enumerate() {
+            let mut damage = share * self.unit;
+            let stand = (0..left.len()).filter(|&i| world.balls[i].side == enemies && left[i] > 0.0);
+            if k == last && stand.count() == 2 && left[b] > 0.0 {
+                // (what is planned may come out harder by the spread, what fell on it before too)
+                let before = world.balls[b].hp - left[b];
+                damage = damage.min((world.balls[b].hp - SIP) / (1.0 + SPREAD) - before);
+            }
+            if damage <= 0.0 {
+                break;
+            }
+            self.strike(slot, b, damage / self.unit, self.top(b));
+            left[b] -= damage;
             let down: Vec<usize> = (0..left.len()).filter(|&i| left[i] <= 0.0).collect();
-            let enemies = world.balls[self.shot.shooter].side.other();
             b = world.nearest(enemies, b, &down).map_or(b, |(next, _)| next);
         }
     }

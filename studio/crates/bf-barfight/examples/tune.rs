@@ -19,7 +19,8 @@
 //! firing of each of its specials took off the enemy next to its ordinary shot, then the K.O. turn histogram. With
 //! `--write` it first repeats for `--rounds` (6): a fighter's `power *= (0.5 / share)^0.5`, its share clamped to 0.05 to
 //! 0.95 first, and each special's `*= (aim / worth)^0.5`, the aim 1.4 ordinary shots for an LV2, 1.7 for an LV3 and 2.2 for
-//! a low special, two thirds of that for one that does something else as well (domes, ice, written cover, tricks). A
+//! a low special, two thirds of that for one that does something else as well (domes, ice, written cover, tricks), but
+//! for an LV3 never less than a tenth more than its fighter's LV2 is worth. A
 //! fighter's power stays between 0.8 and 1.25 and a special's number between 0.6 and 1.8, so no number flattens what a
 //! fighter is: the rest is its character, and the balance's handicap. Then it writes them to `data/power.json` (keys
 //! sorted, 3 decimals), and the fighters it prints are the ones the written file plays.
@@ -73,6 +74,9 @@ const SPECIAL: (f64, f64) = (0.6, 1.8);
 const WORTH: [f64; 3] = [1.4, 1.7, 2.2];
 /// The share of that for a special that does something else as well: domes, ice, written cover, a trick.
 const ELSE_AS_WELL: f64 = 2.0 / 3.0;
+/// How much more an LV3 is to be worth than its fighter's LV2 is, at the least: it unlocks later and looks bigger, so its
+/// number must be the bigger one too, whatever else it does.
+const LV3_OVER_LV2: f64 = 1.1;
 /// The firings of a special and the ordinary shots of its fighter it takes to say what it is worth.
 const ENOUGH: usize = 8;
 /// The cover's mix: the desk's default, at every setting.
@@ -750,8 +754,12 @@ fn update(powers: &[Powers], shares: &[f64], worth: &[[Option<f64>; 3]], only: O
             let mut new = old;
             let share = shares[k].clamp(CLAMP.0, CLAMP.1);
             new[0] = within(old[0] * dmath::pow(AIM / share, 0.5), POWER);
+            let its = worth[k];
             for (i, sp) in KITS[k].specials.iter().enumerate() {
-                if let (Some(aim), Some(worth)) = (aim_of(sp), worth[k][i]) {
+                if let (Some(mut aim), Some(worth)) = (aim_of(sp), its[i]) {
+                    if let (Level::Lv3, Some(two)) = (sp.level, its[0]) {
+                        aim = aim.max(LV3_OVER_LV2 * two);
+                    }
                     // (one that took nothing goes to its most)
                     new[i + 1] = within(old[i + 1] * dmath::pow(aim / worth.max(0.01), 0.5), SPECIAL);
                 }
@@ -899,8 +907,8 @@ struct Seen {
     opener_won: Option<bool>,
     /// What each turn's loudness multiplied its shot by.
     loud: Vec<f64>,
-    /// How many turns opened a way, how many blows a dome threw back, and how many turns ice stole.
-    rare: [usize; 3],
+    /// How many blows a dome threw back, and how many turns ice stole.
+    rare: [usize; 2],
 }
 
 impl Seen {
@@ -911,7 +919,6 @@ impl Seen {
             opener_won: m.winner.map(|w| w == m.opener),
             loud: m.turns.iter().map(|t| LOUD[usize::from(t.loud)]).collect(),
             rare: [
-                m.turns.iter().filter(|t| t.opened).count(),
                 (m.turns.iter().flat_map(|t| &t.hits))
                     .filter(|h| h.kind == HitKind::ThrownBack)
                     .count(),
@@ -1056,11 +1063,11 @@ fn table(o: &Opts, powers: &[Powers]) {
         all.iter().filter(|s| s.opener_won.is_some()).count(),
     );
     row("the winner was once behind in balls", "", format!("{behind:.0} %"));
-    let rare = [0, 1, 2].map(|k| all.iter().map(|s| s.rare[k]).sum::<usize>() as f64 / n as f64);
+    let rare = [0, 1].map(|k| all.iter().map(|s| s.rare[k]).sum::<usize>() as f64 / n as f64);
     row(
-        "ways opened, blows thrown back, turns stolen, a match",
+        "blows thrown back, turns stolen, a match",
         "",
-        format!("{:.2}, {:.2}, {:.2}", rare[0], rare[1], rare[2]),
+        format!("{:.2}, {:.2}", rare[0], rare[1]),
     );
 
     let fits = |seen: &[Seen]| percent(seen.iter().filter(|s| s.outcome.fits()).count(), seen.len());
@@ -1243,6 +1250,8 @@ mod tests {
             for (i, sp) in kit.specials.iter().enumerate() {
                 match aim_of(sp) {
                     None => assert_eq!((k, new[k][i + 1]), (tables, 1.0)),
+                    // (an LV3 of that kind is still to be worth a tenth more than its LV2)
+                    Some(aim) if aim < WORTH[1] && i == 1 => assert_eq!(new[k][2], 0.952, "{}", sp.name),
                     Some(aim) if aim < WORTH[i] && k != trumpet => assert_eq!(new[k][i + 1], 0.816, "{}", sp.name),
                     Some(_) => assert!(k == trumpet || new[k][i + 1] == 1.0, "{}", sp.name),
                 }

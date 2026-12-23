@@ -213,8 +213,7 @@ fn base(bars: u32, change: Change) -> Match {
     s.turn(a1, special(Level::Lv2, "FANFARE"), &[]);
     let pop = [(0, a1, 400.0), (1, a2, hard(100.0, 40.0))];
     s.turn(b2, special(Level::Lv3, "BIG BRASS"), &pop);
-    s.turn(a2, special(Level::Low, "LAST CALL"), &[(0, b2, 150.0)])
-        .through_hole = true;
+    s.turn(a2, special(Level::Low, "LAST CALL"), &[(0, b2, 150.0)]);
     s.turn(b2, special(Level::Low, "UNDERTOW"), &[]).traces.clear();
     s.heal(b2, 150.0);
     s.turn(a2, Play::Shot, &[(0, b2, 100.0), (2, b2, 200.0)]);
@@ -242,7 +241,6 @@ fn story_of_a_scripted_match() {
         special: None,
         ko: false,
         cover_only: false,
-        through_hole: false,
         lost: false,
     };
     let sp = |level: u8, name: &str| Some((level, name.to_string()));
@@ -307,7 +305,6 @@ fn story_of_a_scripted_match() {
             },
             TurnMark {
                 special: sp(0, "LAST CALL"),
-                through_hole: true,
                 ..mark(11, 0, 1, 150.0)
             },
             TurnMark {

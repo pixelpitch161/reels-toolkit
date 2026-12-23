@@ -287,29 +287,23 @@ fn room_beside(piece: &CoverPiece, ball: &BallSpot) -> bool {
 const COLS: usize = (PAGE_W / CELL) as usize;
 const ROWS: usize = (PAGE_H / CELL) as usize;
 
-/// Who opened cover: the side whose shot bit it, in which turn, and whether the side meant to open it (a shot fired
-/// to open a way, rather than one that met cover on its way to a ball).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// Whose shot changes the page: its side and its turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Owner {
     /// The shooter's side.
     pub side: Side,
     /// The turn of the shot.
     pub turn: u32,
-    /// Whether the side meant to open it.
-    pub on_purpose: bool,
 }
 
 /// The cover as shots meet it: the page in 360 by 196 cells of [`CELL`] units, each cover or open. A cell is cover
-/// where a piece holds its middle. Bites open cover cells, and an opened cell remembers who opened it until cover is
-/// written over it again. Off the page is open.
+/// where a piece holds its middle. Bites open cover cells. Off the page is open.
 ///
-/// Small, since a team brain tries its shots on copies: a bit a cell, and an owner only for the cells bites opened.
+/// Small, since a team brain tries its shots on copies: a bit a cell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CoverGrid {
     /// A bit a cell, set where it is cover: cell (i, j), i across and j down from the top left, is bit `j * COLS + i`.
     solid: Vec<u64>,
-    /// The cells bites opened that are open still, in increasing cell number, each with who opened it.
-    opened: Vec<(u32, Owner)>,
     /// For each side, side A first, a bit a cell set where the cover is that side's own writing, which its shots do not
     /// meet: empty until it writes any.
     own: [Vec<u64>; 2],
@@ -320,7 +314,6 @@ impl CoverGrid {
     pub fn from_pieces(pieces: &[CoverPiece]) -> CoverGrid {
         let mut grid = CoverGrid {
             solid: vec![0; (COLS * ROWS).div_ceil(64)],
-            opened: Vec::new(),
             own: [Vec::new(), Vec::new()],
         };
         for piece in pieces {
@@ -340,30 +333,22 @@ impl CoverGrid {
         cell_at(x, y).is_some_and(|c| bit(&self.solid, c) && (own.is_empty() || !bit(own, c)))
     }
 
-    /// Opens the cover cells whose middles lie within `r` of (`x`, `y`), each remembering `owner` as who opened it,
-    /// and returns how many it opened. Open cells in reach keep who opened them.
-    pub fn bite(&mut self, x: f64, y: f64, r: f64, owner: Owner) -> u32 {
+    /// Opens the cover cells whose middles lie within `r` of (`x`, `y`), and returns how many it opened.
+    pub fn bite(&mut self, x: f64, y: f64, r: f64) -> u32 {
         let mut n = 0;
         for j in span(y - r, y + r, ROWS) {
             for i in span(x - r, x + r, COLS) {
                 let (dx, dy, c) = (middle(i) - x, middle(j) - y, j * COLS + i);
                 if dx * dx + dy * dy <= r * r && bit(&self.solid, c) {
                     self.solid[c / 64] &= !(1_u64 << (c % 64));
-                    // a cell number is below 360 * 196
-                    self.opened.push((c as u32, owner));
                     n += 1;
                 }
             }
         }
-        if n > 0 {
-            // two runs in increasing order, the cells opened before and these, with no cell in both
-            self.opened.sort_by_key(|&(c, _)| c);
-        }
         n
     }
 
-    /// Writes `piece` as cover: every cell whose middle it holds is cover, holes included, which forget who opened
-    /// them. Where a side writes it (`by`), the cells it fills are its own, which its shots do not meet; what was cover
+    /// Writes `piece` as cover: every cell whose middle it holds is cover, holes included. Where a side writes it (`by`), the cells it fills are its own, which its shots do not meet; what was cover
     /// already stays what it was, but where the other side wrote it, it is met by both. What runs off the page is left
     /// out.
     pub fn write(&mut self, piece: &CoverPiece, by: Option<Side>) {
@@ -389,17 +374,6 @@ impl CoverGrid {
                 }
             }
         }
-        let solid = &self.solid;
-        self.opened.retain(|&(c, _)| !bit(solid, c as usize));
-    }
-
-    /// Who opened the cell at (`x`, `y`) on purpose: `None` where it is cover, was never opened, was opened by a shot
-    /// that did not mean to, or is off the page.
-    pub fn opener_at(&self, x: f64, y: f64) -> Option<Owner> {
-        let c = cell_at(x, y)? as u32;
-        let k = self.opened.binary_search_by_key(&c, |&(cell, _)| cell).ok()?;
-        let owner = self.opened[k].1;
-        owner.on_purpose.then_some(owner)
     }
 }
 
@@ -491,11 +465,6 @@ mod tests {
     /// A piece of cover for a hand-made page.
     fn piece(kind: PieceKind, x: f64, y: f64, s: f64, rot: f64) -> CoverPiece {
         CoverPiece { kind, x, y, s, rot }
-    }
-
-    /// Who bit the cover.
-    fn owner(side: Side, turn: u32, on_purpose: bool) -> Owner {
-        Owner { side, turn, on_purpose }
     }
 
     /// A page is a function of its seed and settings, drawn in a fixed order (see `by_hand`; none of these moves comes
@@ -781,47 +750,33 @@ mod tests {
         assert!(grid.solid(300.0, 334.0) && grid.solid(300.9, 335.9));
     }
 
-    /// A bite opens the cover cells whose middles lie within its radius and counts them; an opened cell remembers who
-    /// opened it until cover is written over it again, and `opener_at` names it only when that bite was on purpose.
+    /// A bite opens the cover cells whose middles lie within its radius and counts them, until cover is written there again.
     #[test]
     fn bite_clears_cells() {
         let head = piece(NoteHead, 360.0, 200.0, 1.0, 0.0);
         let corner = piece(NoteHead, 0.0, 0.0, 1.0, 0.0);
         let mut grid = CoverGrid::from_pieces(&[head, corner]);
-        let a3 = owner(Side::A, 3, true);
-        let b4 = owner(Side::B, 4, false);
-        let b5 = owner(Side::B, 5, true);
 
         // a bite of 10 on a cell corner: the cell middles at odd offsets with dx² + dy² <= 100 are 80, all inside the
         // head (which holds a circle of 19)
         assert!(grid.solid(360.0, 200.0));
-        assert_eq!(grid.bite(360.0, 200.0, 10.0, a3), 80);
+        assert_eq!(grid.bite(360.0, 200.0, 10.0), 80);
         // (361, 201) and (367, 207) are 1.4 and 9.9 from it, (369, 207) 11.4
         assert!(!grid.solid(360.0, 200.0) && !grid.solid(366.0, 206.0) && grid.solid(368.0, 206.0));
-        assert_eq!(grid.opener_at(360.0, 200.0), Some(a3));
-        assert_eq!(grid.opener_at(366.0, 206.0), Some(a3));
-        assert_eq!(grid.opener_at(368.0, 206.0), None, "still cover");
-        // biting the hole again opens nothing, and the hole stays A's
-        assert_eq!(grid.bite(360.0, 200.0, 10.0, b4), 0);
-        assert_eq!(grid.opener_at(360.0, 200.0), Some(a3));
-        // a bite of 4 on a cell middle: the 13 middles at even offsets with dx² + dy² <= 16; not on purpose, so it
-        // names no opener
-        assert_eq!(grid.bite(345.0, 205.0, 4.0, b4), 13);
+        // biting the hole again opens nothing
+        assert_eq!(grid.bite(360.0, 200.0, 10.0), 0);
+        // a bite of 4 on a cell middle: the 13 middles at even offsets with dx² + dy² <= 16
+        assert_eq!(grid.bite(345.0, 205.0, 4.0), 13);
         assert!(!grid.solid(345.0, 205.0));
-        assert_eq!(grid.opener_at(345.0, 205.0), None);
         // paper has nothing to bite, and the page ends at its edges
-        assert_eq!(grid.bite(100.0, 350.0, 10.0, a3), 0);
-        assert_eq!(grid.bite(0.0, 0.0, 10.0, b5), 20, "a quarter of 80 at the corner");
-        assert_eq!(grid.opener_at(1.0, 1.0), Some(b5));
+        assert_eq!(grid.bite(100.0, 350.0, 10.0), 0);
+        assert_eq!(grid.bite(0.0, 0.0, 10.0), 20, "a quarter of 80 at the corner");
         for (x, y) in [(-1.0, 5.0), (5.0, -0.5), (720.0, 5.0), (5.0, 392.0), (f64::NAN, 5.0)] {
-            assert!(!grid.solid(x, y) && grid.opener_at(x, y).is_none(), "{x}, {y}");
+            assert!(!grid.solid(x, y), "{x}, {y}");
         }
-        // writing the head again fills its holes, forgetting who opened them; the next bite there is B's
+        // writing the head again fills its holes
         grid.write(&head, None);
-        assert!(grid.solid(360.0, 200.0) && grid.solid(345.0, 205.0));
-        assert_eq!(grid.opener_at(360.0, 200.0), None);
-        assert_eq!(grid.bite(360.0, 200.0, 10.0, b5), 80);
-        assert_eq!(grid.opener_at(360.0, 200.0), Some(b5));
-        assert_eq!(grid.opener_at(1.0, 1.0), Some(b5), "the corner keeps its hole");
+        assert!(grid.solid(360.0, 200.0) && grid.solid(345.0, 205.0) && !grid.solid(1.0, 1.0));
+        assert_eq!(grid.bite(360.0, 200.0, 10.0), 80);
     }
 }

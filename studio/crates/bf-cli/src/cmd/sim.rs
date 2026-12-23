@@ -201,7 +201,6 @@ fn turn_line(m: &Match, turn: &Turn) -> String {
     let played = match &turn.play {
         Play::Shot => attack.to_string(),
         Play::Special { name, .. } => name.clone(),
-        Play::Open => format!("{attack}, opening a way"),
         Play::Lost => "loses the turn (its balls were frozen)".to_string(),
         Play::Over => "never shoots: the damage left goes off".to_string(),
     };
@@ -378,14 +377,12 @@ mod tests {
     fn a_turn_line_with_no_hit() {
         let mut m = sample();
         let trace = m.turns.iter().flat_map(|t| &t.traces).next().cloned().expect("a trace");
-        let mut t = turn(&m, 2, Side::B, Some(5), Play::Open);
+        let mut t = turn(&m, 2, Side::B, Some(5), Play::Shot);
         t.traces = vec![Trace {
             contacts: vec![(0.5, 0)],
             ..trace
         }];
-        let open = format!("t2 B3 TUBA {}, opening a way -> cover", attack("TUBA"));
-        assert_eq!(turn_line(&m, &t), open);
-        t.play = Play::Shot;
+        assert_eq!(turn_line(&m, &t), format!("t2 B3 TUBA {} -> cover", attack("TUBA")));
         t.traces[0].contacts.clear();
         assert_eq!(turn_line(&m, &t), format!("t2 B3 TUBA {} -> nothing", attack("TUBA")));
         let t = turn(&m, 4, Side::A, None, Play::Lost);
