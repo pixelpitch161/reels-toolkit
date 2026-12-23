@@ -25,13 +25,16 @@ use bf_picture::page::strike::{
 pub const SHOW: Show = Show {
     ordinary: Act::new(lever_punch).hit(PUNCH),
     lv2: Act::new(foot_pedal).marks(hobnails).hit(STAMP),
-    lv3: Act::new(seven_levers).marks(knuckles).hit(PUNCH),
+    lv3: Act::new(seven_levers).marks(knuckles).hit(PUNCHES),
     low: Act::new(below_hearing).marks(boarded_up).hit(CELLAR),
     wears: Some(boot_on),
 };
 
 /// A glove full of horsehair.
 const PUNCH: Hit = Hit { dust: 0.6, ..Hit::FULL };
+
+/// Seven of them: with their own stars, for a special's frame of ink in its dark brown would make the whole picture flash.
+const PUNCHES: Hit = Hit { star: 0.0, ..PUNCH };
 
 /// A boot from above.
 const STAMP: Hit = Hit {
@@ -614,6 +617,9 @@ fn seven_levers(fx: &mut Fx, s: &Strike) {
             }
         }
     }
+    for (i, b) in s.blows.iter().enumerate() {
+        fx.star(up(b.rim, MID + 1.3), 1.7, hex(0xfff2c0), b.age, s.seed + i as u64);
+    }
     let kick = fade(s.since(0.0), 0.3) * f64::from(s.b >= 0.0);
     let back = polar((0.0, 0.0), look, -0.45 * kick);
     fx.pose(
@@ -963,9 +969,10 @@ fn falls(fx: &mut Fx, s: &Strike, ball: usize, c: P) {
 /// The cellar going off, `gone` seconds after: the page is lit from below, fire and brown smoke and boards come up out of
 /// the hole.
 fn cellar(fx: &mut Fx, s: &Strike, c: P, gone: f64) {
-    let glow = seg(gone, -0.01, 0.05) * fade(gone, 1.2);
-    fx.pool(c, 7.0, FIRE[1], 0.9 * glow);
-    fx.lit(up(c, 1.2), FIRE[1], 1.3 * glow, 6.0);
+    // (it grows for some frames: all at once it would make the whole picture flash)
+    let glow = eio(seg(gone, -0.02, 0.17)) * fade(gone, 1.2);
+    fx.pool(c, 6.0, FIRE[1], 0.75 * glow);
+    fx.lit(up(c, 1.2), FIRE[1], 1.1 * glow, 5.0);
     fx.ripple(c, 2.0 + 15.0 * gone, 2.0, 3.0, 1.1 * fade(gone, 0.8));
     // light through the cracks round the hole
     for i in 0..12u64 {

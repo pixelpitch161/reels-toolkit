@@ -40,9 +40,10 @@ const CUT: Hit = Hit {
     ..Hit::FULL
 };
 
-/// A stroke that rubs: sparks and smoke instead of a star.
+/// A stroke that rubs: sparks and smoke instead of a star. (Behind the star of a special stands a frame of ink, and the
+/// whole picture flashes.)
 const RUB: Hit = Hit {
-    star: 0.55,
+    star: 0.0,
     chips: 0.3,
     dust: 0.0,
     ..Hit::FULL

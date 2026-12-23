@@ -51,8 +51,10 @@ const NIP: Hit = Hit {
 };
 
 /// A ribbon pulled tight.
+///
+/// (Its stars are the show's own: behind the shared one of a special stands a frame of ink, and the whole picture flashes.)
 const ZIP: Hit = Hit {
-    star: 0.5,
+    star: 0.0,
     chips: 0.4,
     dust: 0.0,
     ..Hit::FULL
@@ -863,6 +865,9 @@ fn melody_at_last(fx: &mut Fx, s: &Strike) {
                 .collect();
             ribbon(fx, MID + 0.75, &curl, -0.4);
         }
+    }
+    for (i, b) in s.blows.iter().enumerate() {
+        fx.star(up(b.rim, LOW), 0.9, s.col, b.now, s.seed + 90 + i as u64);
     }
     let Some(b) = held else { return };
     match s.blows.iter().find(|o| o.ball == b.ball && o.popped && o.landed()) {

@@ -36,16 +36,17 @@ const STOMP: Hit = Hit {
     ..Hit::FULL
 };
 
-/// The slap of something wet and heavy.
+/// The slap of something wet and heavy. (Its star is the show's own, and so are the tap's: behind the shared one of a
+/// special stands a frame of ink, and the whole picture flashes.)
 const SLAP: Hit = Hit {
-    star: 0.7,
+    star: 0.0,
     chips: 0.6,
     ..Hit::FULL
 };
 
 /// A tap with a steel plate.
 const TAP: Hit = Hit {
-    star: 0.55,
+    star: 0.0,
     chips: 0.7,
     dust: 0.4,
     ..Hit::FULL
@@ -414,6 +415,9 @@ fn slap(fx: &mut Fx, s: &Strike) {
         pounded(fx, c, 1.5, age, s.seed + 3);
         hop(fx, s, c, age, hit.map(|b| b.ball));
         fx.lit(up(c, 2.2), PALE, 1.2 * flat * fade(s.now, 0.4), 4.0);
+        for (i, b) in s.blows.iter().enumerate() {
+            fx.star(up(b.rim, LOW), 1.1, s.col, b.now, s.seed + 70 + i as u64);
+        }
     }
     let lift = sucked(s);
     let h = MID + 0.7 + 1.5 * lift + 2.4 * seg(s.b, -1.6, -1.0) * (1.0 - ei(s.on(-0.35, 0.0)));
