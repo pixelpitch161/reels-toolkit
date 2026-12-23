@@ -50,6 +50,24 @@ pub fn luma(col: V3) -> f64 {
     0.299 * col[0] + 0.587 * col[1] + 0.114 * col[2]
 }
 
+/// The three heats of `col`, from its edge to its heart: deep (a yellow burns down to orange, a pale grey to slate),
+/// bright, white hot. What strikes, burns or shines is drawn in them in flat steps: on a bright page a colour shows by
+/// its deep edge, never by a glow.
+pub fn heats(col: V3) -> [V3; 3] {
+    let burnt = |g: f64| col.map(|c| 255.0 * dmath::pow((c / 255.0).clamp(0.0, 1.0), g));
+    let mut deep = burnt(1.6);
+    let mut g = 2.4;
+    while luma(deep) > DEEP && g < 6.0 {
+        deep = burnt(g);
+        g += 0.8;
+    }
+    let k = (DEEP / luma(deep).max(1.0)).min(1.0);
+    [deep.map(|c| c * k), burnt(0.5), [255.0, 252.0, 244.0]]
+}
+
+/// The brightest the deep heat of any colour is ([`luma`]): dark enough to stand on lit paper.
+const DEEP: f64 = 135.0;
+
 /// How many times its size a thing `h` over the page is drawn: the size it has at the balls' height, bigger above it.
 pub fn grow(h: f64) -> f64 {
     1.0 + 0.075 * (h - MID).max(0.0)
@@ -441,50 +459,99 @@ fn band(img: &mut Img<f32>, eye: &Eye, b: &Band, k: f64) {
     }
 }
 
-/// An impact star `r` pixels in radius, `u` through its life: first a filled one, white in the middle, then a bigger one
-/// broken open, then only its thrown rays.
+/// How far through its life a star has grown to its full size, and how far through it breaks up into flying rays.
+const STAR: (f64, f64) = (0.18, 0.53);
+
+/// An impact star `r` pixels in radius, `u` through its life, in the three heats of its colour inside a thick outline:
+/// first small and full, then whole with longer, thinner spikes, then only its rays flying out.
 fn star(img: &mut Img<f32>, c: S, r: f64, col: V3, u: f64, seed: u64) {
     if !(0.0..1.0).contains(&u) || r.is_nan() || r < 1.0 {
         return;
     }
-    const N: usize = 9;
-    let turn = rnd(seed, 1) * dmath::TAU;
-    let ang = |i: usize| turn + (i as f64 + 0.35 * (rnd(seed, 10 + i as u64) - 0.5)) * dmath::PI / N as f64;
-    let spiky = |k: f64, inner: f64| -> Vec<S> {
-        (0..2 * N)
+    let [deep, bright, hot] = heats(col);
+    let n = if r < 26.0 {
+        7
+    } else if r < 44.0 {
+        9
+    } else {
+        12
+    };
+    let spiky = |n: usize, r: f64, inner: f64, turn: f64| -> Vec<S> {
+        (0..2 * n)
             .map(|i| {
+                let one = i as u64;
                 let long = if i % 2 == 0 {
-                    0.72 + 0.38 * rnd(seed, 40 + i as u64)
+                    0.74 + 0.36 * rnd(seed, 40 + one)
                 } else {
                     inner
                 };
-                polar(c, ang(i), r * k * long)
+                let an = turn + (i as f64 + 0.4 * (rnd(seed, 10 + one) - 0.5)) * dmath::PI / n as f64;
+                polar(c, an, r * long)
             })
             .collect()
     };
-    // the thin rays between and past the spikes
-    let far = 0.95 + 0.75 * u;
-    for i in 0..N {
-        let a = ang(2 * i) + 0.35;
-        let long = 0.75 + 0.5 * rnd(seed, 70 + i as u64);
-        let (r0, r1) = (r * far * (0.55 + 0.45 * u), r * far * long * 1.25);
-        if r1 > r0 {
-            let (p, q) = (polar(c, a, r0), polar(c, a, r1));
-            // (dark under them: on a bright page a light line alone is lost)
-            plot::line(img, p, q, 3.0, INK, 0.75);
-            plot::line(img, p, q, 1.0, mix(col, WHITE, 0.6), 1.0);
+    let layered = |img: &mut Img<f32>, n: usize, r: f64, inner: f64, turn: f64| {
+        let whole = spiky(n, r, inner, turn);
+        for (p, q) in whole.iter().zip(whole.iter().cycle().skip(1)) {
+            plot::line(img, *p, *q, 3.4, INK, 1.0);
         }
+        for (k, col) in [(1.0, deep), (0.77, bright), (0.56, hot)] {
+            let pts: Vec<S> = (whole.iter())
+                .map(|p| (c.0 + (p.0 - c.0) * k, c.1 + (p.1 - c.1) * k))
+                .collect();
+            plot::poly(img, &pts, col, 1.0);
+        }
+    };
+    let turn = rnd(seed, 1) * dmath::TAU;
+    if u < STAR.0 {
+        layered(img, n, 0.82 * r, 0.50, turn);
+        return;
     }
-    if u < 0.72 {
-        let k = if u < 0.38 { 0.92 } else { 1.12 };
-        let edge = 1.0 + 1.6 / r;
-        plot::poly(img, &spiky(k * edge, 0.47 * edge), INK, 1.0);
-        let body = if u < 0.38 { mix(col, WHITE, 0.15) } else { col };
-        plot::poly(img, &spiky(k, 0.44), body, 1.0);
-        plot::poly(img, &spiky(k * 0.64, 0.40), mix(col, WHITE, 0.65), 1.0);
-        plot::poly(img, &spiky(k * 0.48, 0.36), WHITE, 1.0);
+    if u < STAR.1 {
+        layered(img, n, r, 0.39, turn + 0.17);
+        return;
+    }
+    // what is left of it flies out in pieces, each a sliver in the same three heats
+    let v = (u - STAR.1) / (1.0 - STAR.1);
+    for i in 0..n {
+        let one = i as u64;
+        let an = turn + (i as f64 + 0.5 * (rnd(seed, 60 + one) - 0.5)) * dmath::TAU / n as f64;
+        let long = 0.75 + 0.45 * rnd(seed, 70 + one);
+        let (r0, r1) = (
+            r * (0.58 + 0.72 * v),
+            r * (0.58 + 0.72 * v + 0.66 * long * (1.0 - 0.45 * v)),
+        );
+        let wide = (0.085 * r * (1.0 - 0.6 * v)).max(1.0);
+        let sliver = |k: f64| -> [S; 4] {
+            let mid = 0.5 * (r0 + r1);
+            let (a, b) = (mid - (mid - r0) * k, mid + (r1 - mid) * k);
+            let at = polar(c, an, r0 + 0.42 * (r1 - r0));
+            let side = (
+                cos(an + dmath::PI / 2.0) * wide * k,
+                sin(an + dmath::PI / 2.0) * wide * k,
+            );
+            [
+                polar(c, an, a),
+                (at.0 + side.0, at.1 + side.1),
+                polar(c, an, b),
+                (at.0 - side.0, at.1 - side.1),
+            ]
+        };
+        let whole = sliver(1.0);
+        for (p, q) in whole.iter().zip(whole.iter().cycle().skip(1)) {
+            plot::line(img, *p, *q, 2.4, INK, 1.0);
+        }
+        plot::poly(img, &whole, deep, 1.0);
+        plot::poly(img, &sliver(0.72), bright, 1.0);
+        plot::poly(img, &sliver(0.42), hot, 1.0);
+    }
+    if v < 0.5 {
+        layered(img, 8, 0.40 * r, 0.55, turn);
     }
 }
+
+/// The warm dark of a puff's outline.
+const SOOT: V3 = hex(0x4a332a);
 
 /// Smoke or dust: a few round lobes that swell and drift apart, each lit from above and dark at its rim, thinning out
 /// through the ordered dither.
@@ -505,7 +572,7 @@ fn puff(img: &mut Img<f32>, c: S, r: f64, col: V3, u: f64, seed: u64) {
             )
         })
         .collect();
-    let (light, dark, rim) = (mix(col, WHITE, 0.45), mix(col, INK, 0.22), mix(col, INK, 0.62));
+    let (light, dark, rim) = (mix(col, WHITE, 0.45), mix(col, INK, 0.22), mix(col, SOOT, 0.72));
     let reach = 1.6 * r + 2.0;
     let Some((xa, ya, xb, yb)) = span((img.w, img.h), c.0 - reach, c.1 - reach, c.0 + reach, c.1 + reach) else {
         return;
@@ -528,7 +595,7 @@ fn puff(img: &mut Img<f32>, c: S, r: f64, col: V3, u: f64, seed: u64) {
             // thinning in steps, the dither between them
             let cover = (thin * 1.25).min(1.0);
             let cover = (cover * 4.0 + bayer(x, y) * 0.9).floor().min(4.0) / 4.0;
-            let tone = if deep < 1.0 {
+            let tone = if deep < 1.4 {
                 rim
             } else if down < -0.25 {
                 light

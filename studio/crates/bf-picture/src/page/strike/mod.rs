@@ -31,14 +31,14 @@ mod show;
 mod struck;
 mod tool;
 
-pub use self::air::{Finish, HIGH, INK, LOW, MID, P3, WHITE, grow, hex, luma, mix};
+pub use self::air::{Finish, HIGH, INK, LOW, MID, P3, WHITE, grow, heats, hex, luma, mix};
 pub use self::fx::{
     BRASS, BRASS_HI, BRASS_LO, DUST, FLASH_S, FRIENDLY, Fx, Pose, SCRAP, SILVER, SILVER_HI, SILVER_LO, SMOKE, STAR_S,
     inside, jagged, up,
 };
 pub use self::hit::{Hit, charge, colour, jolt, land, thud};
 pub use self::pen::Pen;
-pub use self::scene::{Blow, Given, Shot, Spot, Stand, Strike, Wall, Wear, Worn};
+pub use self::scene::{Blow, Given, Shot, Size, Spot, Stand, Strike, Wall, Wear, Worn};
 pub use self::show::{Act, Show, Shows};
 pub use self::tool::{Place, Tool};
 pub use crate::camera::V3 as Col;
@@ -46,7 +46,7 @@ pub use crate::camera::V3 as Col;
 pub(crate) use self::air::Eye;
 pub(crate) use self::fx::Struck;
 pub(crate) use self::show::gather;
-pub(crate) use self::struck::{on_balls, over, under};
+pub(crate) use self::struck::{DESK, on_balls, over, under};
 
 /// How long a show is drawn: beats after the one (half a beat past the turn's end, so what still stands can go).
 pub const LAST: f64 = 4.5;

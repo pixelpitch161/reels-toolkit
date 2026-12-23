@@ -1,30 +1,35 @@
-//! What every hit has in common, whatever threw it, drawn once for every show ([`land`]): on the hit an impact star
-//! between striker and struck, a jagged splash of light and a shock ring on the page, the struck ball driven back,
-//! squashed and flashing; then sparks and scraps of paper along the blow, dust round the ball, the ring running out and
-//! the ball swinging back. A hit on a ball of the shooter's own side is red all through.
+//! What every hit has in common, whatever threw it, drawn once for every show ([`land`]), on two clocks. While the
+//! picture stands still on the one, the blow itself plays: an impact star opens between striker and struck, under the
+//! ball, and breaks up into flying slivers; the struck ball is pressed flat, white along its edge, and trembles; the
+//! light falls on the page. As the picture lets go: the ball is knocked back and swings to rest, chips of its glass fly
+//! on, the shock ring runs out over the page and the paper shivers under it, dust rolls off.
 //!
-//! An [`Act`](super::Act) says how much of each its hits have ([`Hit`]): all of it, less of it, or none where the show
-//! draws the whole of it itself.
+//! How big all this is goes by how much of a ball the blow takes ([`Size`]) and by the special that dealt it. A hit on
+//! a ball of the shooter's own side is red all through. An [`Act`](super::Act) says how much of each part its hits have
+//! ([`Hit`]): all of it, less of it, or none where the show draws the whole of it itself.
 
-use super::air::{INK, WHITE, hex, mix};
-use super::fx::{FRIENDLY, Fx, Pose, SCRAP, torn, up};
+use bf_core::dmath;
+
+use super::air::{INK, WHITE, mix};
+use super::fx::{DUST, FRIENDLY, Fx, Pose, SCRAP, torn, up};
 use super::geom::{P, PI, TAU, bump, ei, eo, fade, off, polar, ring, rnd, seg, sin};
-use super::scene::Blow;
+use super::scene::{Blow, Size};
 use super::{LOW, MID, Place, Strike};
 use crate::camera::V3;
+use bf_barfight::kit::Level;
 
 /// How a show's hits look: how much of each part of the shared hit they have (1 is the shared hit's own).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hit {
     /// The impact star's size.
     pub star: f64,
-    /// The light it throws, its splash on the page and its shock ring.
+    /// The light on the page and the shock ring.
     pub light: f64,
-    /// How many sparks fly.
-    pub sparks: f64,
-    /// How much dust and how many scraps of paper it throws up.
+    /// How many chips of the struck ball's glass fly.
+    pub chips: f64,
+    /// How much dust it throws up.
     pub dust: f64,
-    /// How far the struck ball is driven, squashed and whitened.
+    /// How far the struck ball is pressed, knocked back and whitened.
     pub jolt: f64,
     /// Its colour, where it is not the shooter's side's.
     pub col: Option<V3>,
@@ -35,16 +40,16 @@ impl Hit {
     pub const FULL: Hit = Hit {
         star: 1.0,
         light: 1.0,
-        sparks: 1.0,
+        chips: 1.0,
         dust: 1.0,
         jolt: 1.0,
         col: None,
     };
-    /// Less of it, for a show whose own impact fills the place: no star, half the light, the ball's jolt.
+    /// Less of it, for a show whose own impact fills the place: no star, half the light, all of the ball's jolt.
     pub const SOFT: Hit = Hit {
         star: 0.0,
         light: 0.5,
-        sparks: 0.6,
+        chips: 0.6,
         dust: 0.6,
         jolt: 1.0,
         col: None,
@@ -53,7 +58,7 @@ impl Hit {
     pub const JOLT: Hit = Hit {
         star: 0.0,
         light: 0.0,
-        sparks: 0.0,
+        chips: 0.0,
         dust: 0.0,
         jolt: 1.0,
         col: None,
@@ -76,100 +81,150 @@ pub fn colour(s: &Strike, b: &Blow, own: Option<V3>) -> V3 {
 /// How long the shared hit shows after it lands, seconds.
 pub(super) const LASTS_S: f64 = 1.1;
 
+/// By how much of a ball the blow takes: the star's size in balls when something flew at the ball, and when it came
+/// from above; how far the shock ring runs; how far the ball is knocked; how many chips and puffs fly.
+const STARS: [f64; 3] = [1.0, 1.45, 1.9];
+const ABOVE: [f64; 3] = [1.9, 2.2, 2.6];
+const RINGS: [f64; 3] = [2.3, 3.4, 4.6];
+const KNOCKS: [f64; 3] = [0.16, 0.36, 0.50];
+const CHIPS: [f64; 3] = [2.0, 5.0, 9.0];
+const PUFFS: [f64; 3] = [1.0, 2.0, 4.0];
+
 /// The shared hit of the blow `b` as much as `hit` says, from its landing on.
 pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
-    let age = b.age;
-    if !(0.0..LASTS_S).contains(&age) {
+    if !b.landed() || b.age >= LASTS_S {
         return;
     }
     let col = colour(s, b, hit.col);
     // several at once are each a little smaller, so their stars never hide who stands between them
-    let at_once = s.blows.iter().filter(|o| o.slot == b.slot).count();
-    let size = b.force.sqrt().min(1.2)
-        * match at_once {
-            0 | 1 => 1.0,
-            2 => 0.88,
-            _ => 0.76,
-        };
+    let share = match s.blows.iter().filter(|o| o.slot == b.slot).count() {
+        0 | 1 => 1.0,
+        2 => 0.85,
+        _ => 0.7,
+    };
+    let (size, special) = weight(s, b);
+    let k = share * special;
     let seed = s.seed ^ (b.ball as u64 * 97 + b.i as u64 * 13);
-    let touch = if b.popped || b.above {
+    let round = b.popped || b.above;
+    let star = if round { ABOVE[size] } else { STARS[size] } * k * hit.star;
+    // it opens beside the ball it strikes; one from above, all round it
+    let touch = if round {
         b.at
     } else {
-        polar(b.at, b.way, -1.12)
+        polar(b.at, b.way, -(0.62 + 0.42 * star))
     };
-    if hit.star > 0.0 {
-        // (one from above stands behind the ball, its spikes all round it)
-        let (big, h) = match (b.popped, b.above) {
-            (true, _) => (2.1, MID + 0.6),
-            (false, true) => (2.5, LOW),
-            (false, false) => (1.45, MID + 0.6),
-        };
-        fx.star(up(touch, h), big * size * hit.star, col, age, seed);
+    if star > 0.0 {
+        fx.star(up(touch, LOW), star, col, b.now, seed);
     }
     if hit.light > 0.0 {
-        let k = hit.light;
-        // on the page: a jagged splash of light that is gone at once, and the ring that runs out
-        fx.splat(
-            polar(b.at, b.way, 0.25),
-            (2.9 + 0.5 * eo(age / 0.2)) * size * k.min(1.3).sqrt(),
-            mix(col, WHITE, 0.15),
-            0.95 * fade(age, 0.28),
-            seed + 1,
+        let far = RINGS[size] * k * hit.light.min(1.4).sqrt();
+        fx.flash(
+            up(touch, 1.9),
+            col,
+            1.3 * (0.6 + 0.3 * size as f64) * hit.light,
+            0.85 * far,
+            b.now,
         );
-        fx.shock(b.at, 3.3 * size * k.min(1.4).sqrt(), seg(age, -0.02, 0.42), col);
-        fx.flash(up(touch, 1.9), col, 1.5 * size * k, 2.7, age);
-        let hot = 1.0 - seg(age, 0.03, 0.2);
-        fx.glow(up(touch, MID), 1.1 * size, col, 0.24 * k * hot);
-    }
-    // (thrown after the held moment: until then they would all lie on one spot)
-    if hit.sparks > 0.0 && age > 0.02 {
-        // (to both sides and back, clear of the ball)
-        let n = (8.0 * size * hit.sparks) as u64;
-        let warm = mix(col, hex(0xffd678), 0.4);
-        for side in [-1.75, 1.75] {
-            let way = (!b.above).then_some(b.way + side);
-            fx.embers(
-                up(touch, MID),
-                way,
-                age,
-                0.5,
-                n,
-                11.0 * size,
-                warm,
-                seed + (side > 0.0) as u64,
-            );
+        fx.shock(b.at, far, seg(b.age, 0.0, 0.34), col);
+        if size == 2 {
+            fx.shock(b.at, 0.62 * far, seg(b.age, 0.05, 0.36), col);
+        }
+        // (the paper shivers under it)
+        let run = seg(b.age, 0.0, 0.4);
+        if size > 0 && run < 1.0 {
+            fx.ripple(b.at, 1.0 + far * eo(run), 0.8, 1.6, 0.16 * (1.0 - run));
         }
     }
     if hit.dust > 0.0 {
-        let k = size * hit.dust.sqrt();
-        fx.dust(b.at, 1.65 * k, seg(age, 0.0, 0.6), seed + 3);
-        fx.scraps(up(b.at, 0.4), age, 0.75, (7.0 * hit.dust) as u64, 7.5, SCRAP, seed + 4);
+        // rolling off to both sides of where it landed
+        let n = (PUFFS[size] * hit.dust).round() as u64;
+        for i in 0..n {
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let an = b.way + PI + side * (1.15 + 0.5 * (i / 2) as f64 + 0.3 * rnd(seed, 30 + i));
+            let u = seg(b.age, -0.06, 0.5 + 0.12 * rnd(seed, 40 + i));
+            let out = 1.05 + (0.7 + 0.5 * rnd(seed, 50 + i)) * eo(u);
+            fx.puff(
+                up(polar(b.at, an, out), 0.4),
+                0.42 + 0.07 * size as f64,
+                DUST,
+                u,
+                seed + i,
+            );
+        }
+    }
+    // (thrown as the picture lets go: until then they would all lie on one spot)
+    if hit.chips > 0.0 && !b.shielded && b.age > 0.012 {
+        let n = (CHIPS[size] * share * hit.chips).round() as u64;
+        let far = up(polar(b.at, b.way, if b.above { 0.0 } else { 1.12 }), MID);
+        let way = (!b.above).then_some(b.way);
+        fx.chips(
+            far,
+            way,
+            b.age,
+            0.75,
+            n,
+            7.5 + 1.5 * size as f64,
+            mix(b.glass, WHITE, 0.25),
+            seed + 4,
+        );
     }
     if hit.jolt > 0.0 && !b.popped && !b.shielded {
-        fx.pose(b.ball, jolt(b, age, size * hit.jolt));
+        fx.pose(b.ball, jolt(b, share * special.min(1.2) * hit.jolt));
     }
 }
 
-/// A ball driven back by the blow `b`, `k` as hard, `age` seconds ago: squashed flat against it at the hit, thrown
-/// back the way it was driven, then swinging to rest.
-pub fn jolt(b: &Blow, age: f64, k: f64) -> Pose {
-    let away = 0.26 + 0.32 * bump(seg(age, 0.0, 0.26) * 0.5 + 0.25) - 0.22;
-    let back = 1.0 - eo(seg(age, 0.1, 0.42));
-    let swing = 0.10 * ring(age - 0.16, 3.6, 0.7);
-    let on = k * (away * back + swing);
-    let p = off((0.0, 0.0), b.way, on, 0.0);
-    // (from above it is pressed into the page and springs up again)
-    let press = if b.above { -0.10 } else { 0.0 };
-    let hard = fade(age, 0.22);
+/// Which size of the shared hit the blow `b` of the strike `s` has, and how many times that a special makes it.
+fn weight(s: &Strike, b: &Blow) -> (usize, f64) {
+    let special = match s.level {
+        None => 1.0,
+        Some(Level::Lv2) => 1.05,
+        Some(Level::Lv3) => 1.12,
+        Some(Level::Low) => 1.25,
+    };
+    // (a special never hits small)
+    let size = if s.level.is_some() {
+        b.size.max(Size::Middle)
+    } else {
+        b.size
+    };
+    (size as usize, special)
+}
+
+/// The ball the blow `b` strikes, `k` as hard as its size says: pressed flat against it and trembling while the picture
+/// stands still, then knocked back the way it was driven, over past its place again, and to rest within half a second. A
+/// blow from above presses it into the page; then it springs up off it.
+pub fn jolt(b: &Blow, k: f64) -> Pose {
+    if !b.landed() {
+        return Pose::REST;
+    }
+    let free = b.age;
+    let far = KNOCKS[b.size as usize] * k;
+    let held = free <= 0.0 && b.now >= 0.03;
+    let shiver = match (held, (b.now * 30.0) as i64 % 2) {
+        (false, _) => 0.0,
+        (_, 0) => -0.08,
+        _ => 0.08,
+    };
+    let press = k.min(1.3) * fade(free, 0.09);
+    let swing = 1.9 * dmath::exp(-free / 0.11) * sin(TAU * free / 0.36);
+    let white = 0.95 * k.min(1.0) * fade(b.now, 0.15);
+    if b.above {
+        return Pose {
+            off: (shiver * 0.8, 0.0),
+            size: 1.0 - 0.13 * press + 0.05 * k * ring(free - 0.34, 5.0, 0.3),
+            lift: 1.3 * k.min(1.3) * bump(seg(free, 0.0, 0.34)),
+            white,
+            ..Pose::REST
+        };
+    }
+    let turned = if (b.way.rem_euclid(PI)) < PI / 2.0 { 1.0 } else { -1.0 };
     Pose {
-        off: if b.above { (0.0, 0.0) } else { p },
-        size: 1.0 + k * (press * hard + 0.07 * ring(age, 4.0, 0.5)),
-        squash: k * (-0.26 * hard + 0.14 * ring(age - 0.02, 5.0, 0.55)),
+        off: off((0.0, 0.0), b.way, 0.13 * press + far * swing, shiver),
+        squash: -0.17 * press + 0.12 * k * ring(free, 4.2, 0.4),
         way: b.way,
-        roll: k * 16.0 * ring(age, 2.6, 0.9) * if (b.way.rem_euclid(PI)) < PI / 2.0 { 1.0 } else { -1.0 },
-        white: 0.62 * k.min(1.0) * fade(age, 0.17),
-        glow: 0.0,
-        lift: 0.0,
+        roll: 15.0 * k * turned * swing / 1.2,
+        white,
+        ..Pose::REST
     }
 }
 
@@ -180,7 +235,7 @@ pub fn thud(fx: &mut Fx, at: P, r: f64, age: f64, seed: u64) {
         return;
     }
     fx.shock(at, r, 0.2 + 0.8 * seg(age, 0.0, 0.45), mix(SCRAP, INK, 0.15));
-    fx.dust(at, 0.62 * r, seg(age, 0.0, 0.7), seed);
+    fx.dust(at, 0.62 * r, seg(age, -0.03, 0.7), seed);
     fx.scraps(up(at, 0.3), age, 0.9, (5.0 * r) as u64, 5.0 + 1.6 * r, SCRAP, seed + 1);
 }
 

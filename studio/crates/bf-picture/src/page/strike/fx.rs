@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use bf_core::dmath;
 
-use super::air::{self, Air, Band, Eye, HIGH, INK, MID, P3, Shade, WHITE, What, grow, hex, luma, mix, straight};
+use super::air::{self, Air, Band, Eye, HIGH, INK, MID, P3, Shade, WHITE, What, grow, heats, hex, mix, straight};
 use super::geom::{P, TAU, along, angle, bump, cos, dist, ei, eo, lerp, off, polar, rnd, seg, sin};
 use super::pen::{Layer, Pen};
 use super::struck::Lamp;
@@ -15,7 +15,7 @@ use crate::camera::V3;
 use crate::config::{H, W};
 
 /// How long an impact star lives, seconds.
-pub const STAR_S: f64 = 0.1;
+pub const STAR_S: f64 = 0.19;
 /// How long a strike's light takes to go, seconds.
 pub const FLASH_S: f64 = 0.4;
 /// Paper dust: the colour of what a blow throws up off the page.
@@ -109,6 +109,17 @@ pub(crate) struct Shine {
     pub(crate) k: f64,
 }
 
+/// The paper itself bent or moved.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Warp {
+    /// Rings running out.
+    Rings(Ripple),
+    /// A fold from one point to another, so wide to each side and so high.
+    Fold(P, P, f64, f64),
+    /// The piece inside a line, turned by an angle about its middle and moved.
+    Piece(Vec<P>, f64, P),
+}
+
 /// The paper swelling in rings round a point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Ripple {
@@ -137,7 +148,8 @@ pub(crate) struct Struck {
     pub(crate) worn: Vec<(usize, f64)>,
     /// The turns whose target ring a show does without.
     pub(crate) unringed: Vec<usize>,
-    /// Paint on the paper, under the light; and light painted on the page.
+    /// What the paper is soaked in, the paint on it, both under the light; and light painted on the page.
+    pub(crate) stain: Option<Layer>,
     pub(crate) paper: Option<Layer>,
     pub(crate) light: Option<Layer>,
     pub(crate) air: Vec<Air>,
@@ -146,7 +158,7 @@ pub(crate) struct Struck {
     /// The strongest of them, in page units.
     pub(crate) lamps: Vec<Lamp>,
     pub(crate) shines: Vec<Shine>,
-    pub(crate) ripples: Vec<Ripple>,
+    pub(crate) warps: Vec<Warp>,
     pub(crate) poses: Vec<(usize, Pose)>,
     /// How far the lamp is down, 0 to 1.
     pub(crate) dim: f64,
@@ -234,6 +246,63 @@ impl Fx {
         }
     }
 
+    /// A pen that soaks the paper: what is printed on it shows through, as it does under water, beer, grease or thin ink.
+    /// A colour here is what white paper turns.
+    pub fn stain(&mut self) -> Pen<'_> {
+        Pen {
+            on: self.out.stain.get_or_insert_with(|| Layer::new(W, H)),
+            eye: self.eye,
+        }
+    }
+
+    /// A shape pressed into the paper (a footprint, a seal, a coin's edge): dark along the edge that keeps the lamp off,
+    /// lit along the one that faces it, `k` deep (0 to 1).
+    pub fn press(&mut self, pts: &[P], k: f64) {
+        let Some(mid) = middle(pts).filter(|_| k > 0.0) else {
+            return;
+        };
+        let to_lamp = angle(mid, self.lamp);
+        self.stain().poly(pts, hex(0xc9b496), 0.7 * k);
+        let mut pen = self.paper();
+        for (p, q) in pts.iter().zip(pts.iter().cycle().skip(1)) {
+            // which way its edge looks, out of the shape
+            let edge = angle(*p, *q) - TAU / 4.0;
+            let out = if inside(polar(along(*p, *q, 0.5), edge, 0.01), pts) {
+                edge + TAU / 2.0
+            } else {
+                edge
+            };
+            let faces = cos(out - to_lamp);
+            let (col, a) = if faces > 0.0 {
+                (hex(0x3a2418), 0.8)
+            } else {
+                (WHITE, 0.75)
+            };
+            pen.line(*p, *q, 0.09, col, a * k * faces.abs().sqrt());
+        }
+    }
+
+    /// A hole torn through the paper inside `pts`: the dark desk shows, its torn edge stands up pale round it.
+    pub fn hole(&mut self, pts: &[P], seed: u64) {
+        let Some(mid) = middle(pts) else { return };
+        let lamp = self.lamp;
+        let grown = |k: f64, wild: f64, by: P| -> Vec<P> {
+            (pts.iter().enumerate())
+                .map(|(i, p)| {
+                    let l = dist(mid, *p).max(1e-6);
+                    let s = (l + k + wild * (rnd(seed, i as u64) - 0.3)) / l;
+                    (mid.0 + (p.0 - mid.0) * s + by.0, mid.1 + (p.1 - mid.1) * s + by.1)
+                })
+                .collect()
+        };
+        let away = polar((0.0, 0.0), angle(lamp, mid), 0.12);
+        let mut pen = self.paper();
+        pen.poly(&grown(0.2, 0.16, (0.0, 0.0)), hex(0x6b4a34), 0.55)
+            .poly(&grown(0.13, 0.12, (0.0, 0.0)), hex(0xfff8e6), 1.0)
+            .poly(pts, hex(0x120a0c), 1.0)
+            .poly(&grown(-0.16, 0.0, away), hex(0x3d261c), 1.0);
+    }
+
     /// A pen that draws in light on the page: it shines by itself, whatever the lamp does.
     pub fn light(&mut self) -> Pen<'_> {
         Pen {
@@ -255,27 +324,36 @@ impl Fx {
         }
     }
 
-    /// A shock running out over the page round `at` to the radius `r` as `u` goes from 0 to 1: a hard bright ring with a
-    /// white front, a wake of light in it and a dark line before it.
+    /// A shock running out over the page round `at` to the radius `r` as `u` goes from 0 to 1: a hard ring, white
+    /// outside and its colour inside, inked on both sides; in its last half it breaks up into dashes.
     pub fn shock(&mut self, at: P, r: f64, u: f64, col: V3) {
         if u <= 0.0 || u >= 1.0 || !self.seen(at, r + 1.0) {
             return;
         }
-        let (now, left) = (r * eo(u), 1.0 - u);
-        let w = 0.08 + 0.32 * left;
-        let on = (left * 2.2).min(1.0);
-        self.paper().ring(at, now + w / 2.0 + 0.06, 0.13, INK, 0.75 * on);
-        let wake = (now * 0.45).min(1.5);
+        let now = r * (0.3 + 0.7 * eo(u));
+        let w = (0.12 + 0.04 * r) * (1.0 - 0.72 * u) + 0.03;
+        let [deep, ..] = heats(col);
+        let line = 1.2 / self.eye.rp;
+        // (its layers: how far out from its middle line, how wide, the colour)
+        let layers = [
+            (0.0, w + 2.0 * line, INK),
+            (-0.22 * w, 0.56 * w, mix(deep, col, 0.35)),
+            (0.28 * w, 0.44 * w, WHITE),
+        ];
+        let breaks = seg(u, 0.5, 1.0);
+        let n = (now * 7.0).clamp(14.0, 64.0) as u32;
         let mut pen = self.light();
-        for i in 0..3 {
-            let q = (f64::from(i) + 0.5) / 3.0;
-            let r = now - w / 2.0 - wake * q;
-            if r > 0.0 {
-                pen.ring(at, r, wake / 3.0, col, 0.26 * (1.0 - q) * on);
+        for (out, w, col) in layers {
+            if breaks <= 0.0 {
+                pen.ring(at, now + out, w, col, 1.0);
+                continue;
+            }
+            for i in 0..n {
+                let a0 = f64::from(i) * TAU / f64::from(n);
+                let long = TAU / f64::from(n) * (1.0 - breaks) * (0.6 + 0.8 * rnd(77, u64::from(i)));
+                pen.arc(at, now + out, w, a0, a0 + long, col, 1.0);
             }
         }
-        pen.ring(at, now, w, col, 0.95 * on);
-        pen.ring(at, now + w * 0.2, (w * 0.36).max(0.05), WHITE, 0.9 * on);
     }
 
     /// Soot blown out over the paper round `at`, `r` in radius, `a` dark (0 to 1): ragged, from `seed`.
@@ -383,13 +461,30 @@ impl Fx {
     /// it, `wave` from crest to crest, `amp` high (0.1 is a shiver, 0.5 a swell). The staves and the notes bend with it.
     pub fn ripple(&mut self, at: P, front: f64, wave: f64, n: f64, amp: f64) {
         if amp > 0.0 && front > 0.0 && wave > 0.0 && n > 0.0 && self.seen(at, front) {
-            self.out.ripples.push(Ripple {
+            self.out.warps.push(Warp::Rings(Ripple {
                 at,
                 front,
                 wave,
                 n,
                 amp,
-            });
+            }));
+        }
+    }
+
+    /// The paper folds up into a ridge from `p` to `q`, `w` to each side of it and `amp` high (0.5 a crease, 2 a hill),
+    /// lit on the side that faces the lamp. Move it and a wave runs under the page, the staves and the notes over it.
+    pub fn ridge(&mut self, p: P, q: P, w: f64, amp: f64) {
+        if amp.abs() > 1e-3 && w > 0.0 && dist(p, q) > 1e-6 {
+            self.out.warps.push(Warp::Fold(p, q, w, amp));
+        }
+    }
+
+    /// The piece of the page inside `pts`, with all that is printed on it, turned by `turn` about its middle and moved by
+    /// `by`; where it lay the dark desk shows through. At no turn and no way it lies in its place. Draw its edge
+    /// yourself.
+    pub fn slide(&mut self, pts: &[P], turn: f64, by: P) {
+        if pts.len() >= 3 {
+            self.out.warps.push(Warp::Piece(pts.to_vec(), turn, by));
         }
     }
 
@@ -525,13 +620,14 @@ impl Fx {
         self.glow(up(at, h), 3.0 * r, col, 0.4);
     }
 
-    /// An impact star at `at`, `r` out to its spikes: big and white hot for two frames, broken open for one more, gone
-    /// after a tenth of a second. The hit stop holds its first frame, so set it beside the ball it strikes, not on its
-    /// middle.
+    /// An impact star at `at`, `r` out to its spikes: it opens white hot in two steps and breaks up into flying slivers,
+    /// all in a fifth of a second. Its `age` runs on while the picture stands still on the hit ([`Blow::now`],
+    /// [`Strike::now`]): that is when it is seen. Under the balls ([`LOW`](super::LOW)) it hides nobody.
+    ///
+    /// [`Blow::now`]: super::Blow::now
+    /// [`Strike::now`]: super::Strike::now
     pub fn star(&mut self, at: P3, r: f64, col: V3, age: f64, seed: u64) {
         if (0.0..STAR_S).contains(&age) {
-            // (a pale one is deepened, so its white middle still stands out)
-            let col = mix(INK, col, (190.0 / luma(col).max(1.0)).min(1.0));
             self.put(at.2, false, What::Star((at.0, at.1), r, col, age / STAR_S, seed));
         }
     }
@@ -838,7 +934,7 @@ impl Fx {
             return;
         }
         // (on a bright page a spark shows by its deep rim)
-        let deep = mix(col, hex(0xb03008), 0.5);
+        let [deep, ..] = heats(col);
         for i in 0..n {
             let ends = life * (0.5 + 0.5 * rnd(seed, 90 + i));
             if age >= ends {
@@ -929,6 +1025,13 @@ fn thrown(at: P3, way: Option<f64>, age: f64, speed: f64, one: u64) -> (P3, f64)
     };
     let spin = r(4) * TAU + (r(5) - 0.5) * 40.0 * age.min(land + again);
     (up(polar((at.0, at.1), ang, out), h.clamp(LIES, HIGH)), spin)
+}
+
+/// The middle of the points `pts`, if there are enough of them to be a shape.
+fn middle(pts: &[P]) -> Option<P> {
+    let n = pts.len() as f64;
+    let sum = pts.iter().fold((0.0, 0.0), |s, p| (s.0 + p.0, s.1 + p.1));
+    (pts.len() >= 3).then(|| (sum.0 / n, sum.1 / n))
 }
 
 /// Whether the page point `p` lies in the polygon `pts`.

@@ -25,6 +25,13 @@ impl Layer {
         f64::from(self.px.px(x, y)[3])
     }
 
+    /// The colour `under` seen through what is painted at the pixel (`x`, `y`), as through a stain.
+    pub(crate) fn through(&self, x: usize, y: usize, under: V3) -> V3 {
+        let p = self.px.px(x, y);
+        let clear = 1.0 - f64::from(p[3]);
+        std::array::from_fn(|c| under[c] * (clear + f64::from(p[c]) / 255.0))
+    }
+
     /// The colour `under` with `k` of what is painted at the pixel (`x`, `y`) over it.
     pub(crate) fn over(&self, x: usize, y: usize, under: V3, k: f64) -> V3 {
         let p = self.px.px(x, y);
@@ -51,6 +58,52 @@ impl Canvas for Layer {
             for (v, c) in p.iter_mut().zip(add) {
                 *v = *v * keep + c;
             }
+        }
+    }
+}
+
+/// One coat of paint: which pixels of a box of the sheet it covers, however often it goes over them.
+struct Coat {
+    size: (usize, usize),
+    /// The box's first and one past its last column and row.
+    x: (usize, usize),
+    y: (usize, usize),
+    on: Vec<bool>,
+}
+
+impl Coat {
+    /// Lays what `draw` draws round `pts`, up to `wide` pixels off them, on `sheet`: one coat of `col`, `a` strong.
+    fn lay(sheet: &mut Layer, pts: &[S], wide: f64, col: V3, a: f64, draw: impl Fn(&mut Coat)) {
+        let size = sheet.size();
+        let (mut lo, mut hi) = ((f64::INFINITY, f64::INFINITY), (f64::NEG_INFINITY, f64::NEG_INFINITY));
+        for p in pts {
+            lo = (lo.0.min(p.0 - wide), lo.1.min(p.1 - wide));
+            hi = (hi.0.max(p.0 + wide), hi.1.max(p.1 + wide));
+        }
+        let Some((xa, ya, xb, yb)) = plot::span(size, lo.0, lo.1, hi.0, hi.1) else {
+            return;
+        };
+        let mut coat = Coat {
+            size,
+            x: (xa, xb + 1),
+            y: (ya, yb + 1),
+            on: vec![false; (xb + 1 - xa) * (yb + 1 - ya)],
+        };
+        draw(&mut coat);
+        let w = xb + 1 - xa;
+        for (i, _) in coat.on.iter().enumerate().filter(|(_, on)| **on) {
+            sheet.mix(xa + i % w, ya + i / w, col, a);
+        }
+    }
+}
+
+impl Canvas for Coat {
+    fn size(&self) -> (usize, usize) {
+        self.size
+    }
+    fn mix(&mut self, x: usize, y: usize, _: V3, _: f64) {
+        if (self.x.0..self.x.1).contains(&x) && (self.y.0..self.y.1).contains(&y) {
+            self.on[(y - self.y.0) * (self.x.1 - self.x.0) + x - self.x.0] = true;
         }
     }
 }
@@ -93,13 +146,23 @@ impl Pen<'_> {
         self
     }
 
-    /// A line through `pts`, `w0` wide at the first and `w1` at the last.
+    /// A line through `pts`, `w0` wide at the first and `w1` at the last: one coat, also where it crosses itself.
     pub fn stroke(&mut self, pts: &[P], w0: f64, w1: f64, col: V3, a: f64) -> &mut Self {
         let n = (pts.len().max(2) - 1) as f64;
         let half = |i: usize| 0.5 * self.eye.rp * (w0 + (w1 - w0) * i as f64 / n);
-        for (i, q) in pts.windows(2).enumerate() {
-            let (p, q) = (self.eye.at(q[0]), self.eye.at(q[1]));
-            plot::taper(self.on, (p, half(i)), (q, half(i + 1)), col, a);
+        let pts: Vec<S> = pts.iter().map(|&p| self.eye.at(p)).collect();
+        let draw = |on: &mut Coat| {
+            for (i, q) in pts.windows(2).enumerate() {
+                plot::taper(on, (q[0], half(i)), (q[1], half(i + 1)), col, 1.0);
+            }
+        };
+        if a >= 1.0 {
+            for (i, q) in pts.windows(2).enumerate() {
+                plot::taper(self.on, (q[0], half(i)), (q[1], half(i + 1)), col, 1.0);
+            }
+        } else if a > 0.0 {
+            let wide = 0.5 * self.eye.rp * w0.max(w1) + 1.0;
+            Coat::lay(self.on, &pts, wide, col, a, draw);
         }
         self
     }

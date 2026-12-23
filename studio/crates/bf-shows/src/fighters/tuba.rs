@@ -25,7 +25,7 @@ pub const SHOW: Show = Show {
     lv3: Act::new(brass_wall),
     low: Act::new(subsonic).marks(cockled).hit(Hit {
         dust: 0.0,
-        sparks: 0.0,
+        chips: 0.0,
         star: 0.0,
         ..Hit::FULL.in_col(WATER)
     }),

@@ -307,6 +307,20 @@ impl BarPicture {
         cam_at(&self.keys, t)
     }
 
+    /// The picture's time at the video's time `t`: [`picture_time`]; and where shows draw the strikes, the picture
+    /// catches up after a hit stop over the next sixteenth, at twice its pace, instead of jumping past what a blow does
+    /// first.
+    fn clock(&self, t: f64) -> f64 {
+        let p = picture_time(&self.m, t);
+        if self.art.shows.blank() {
+            return p;
+        }
+        let stop = self.m.clock.bar / 16.0;
+        (self.m.turns.iter())
+            .find(|turn| t >= turn.t_one + stop && t < turn.t_one + 2.0 * stop && camera::lands(turn))
+            .map_or(p, |turn| turn.t_one + 2.0 * (t - turn.t_one - stop))
+    }
+
     /// The kit's view through the follow cam's `view` (`cx`, `cy`, `z`): its straight-down orthographic view on the
     /// page point (`cx`, `cy`) at `z` screen pixels a page unit ([`Kit::ortho_view`]), so a page point at any height is
     /// on the screen where [`camera::to_screen`] puts it, and a ball's radius is its own times `z`.
@@ -336,7 +350,7 @@ impl BarPicture {
             mut log,
             under,
             ..
-        } = self.lit(picture_time(&self.m, t), Some(t), view);
+        } = self.lit(self.clock(t), Some(t), view);
         self.screen(&mut img, &mut log, t, view, under.as_ref());
         (img, log)
     }
@@ -345,7 +359,7 @@ impl BarPicture {
     /// blank paper: for the tests that read the words of many frames and look at none of them.
     #[cfg(test)]
     pub(crate) fn log_at(&self, t: f64) -> DrawLog {
-        let (p, view) = (picture_time(&self.m, t), self.camera(t));
+        let (p, view) = (self.clock(t), self.camera(t));
         let (mut img, mut log) = (Img::filled(W, H, &PAPER), DrawLog::new());
         let under = (self.screen.times.sheet(t) > 0.0).then(|| img.clone());
         specials::banner(&mut img, &mut log, &Draw { pic: self, p, view });
@@ -372,7 +386,7 @@ impl BarPicture {
         s.hud.dots(img, log, t, shows);
         // the map as much as the match's screen shows, of what the camera lets it
         let map = shows * s.fade.at(t);
-        s.map.draw(img, log, self, picture_time(&self.m, t), view, map);
+        s.map.draw(img, log, self, self.clock(t), view, map);
         s.hud.numbers(img, log, self, t, view);
         s.hud.ko(img, log, t);
         s.cards.winner(img, log, self, t, view);
@@ -387,10 +401,10 @@ impl BarPicture {
         (img, log)
     }
 
-    /// The page alone as it is at the picture's time `p`, seen through the camera `view` (the page point it looks at and
+    /// The page alone as it is at the video's time `t`, seen through the camera `view` (the page point it looks at and
     /// its zoom), whatever the follow cam does then: for looking at a strike close up.
-    pub fn look_at(&self, p: f64, view: (f64, f64, f64)) -> Rgb8 {
-        self.lit(p, None, view).img
+    pub fn look_at(&self, t: f64, view: (f64, f64, f64)) -> Rgb8 {
+        self.lit(self.clock(t), Some(t), view).img
     }
 
     /// The page lit as it is at the picture's time `p`, through the camera `view`, with the cards' parts of the world

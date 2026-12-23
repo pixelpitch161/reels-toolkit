@@ -122,6 +122,17 @@ fn along_way(pts: &[P], along: &[f64], s: f64) -> P {
     }
 }
 
+/// How big a blow is, by how much of a whole ball's HP it takes: people tell three sizes apart, not a hundred.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Size {
+    /// Under 15 %: one of several, a scratch.
+    Small,
+    /// Up to 35 %: a plain shot's.
+    Middle,
+    /// More, or one that pops the ball.
+    Big,
+}
+
 /// A hit on a ball.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Blow {
@@ -137,12 +148,18 @@ pub struct Blow {
     pub way: f64,
     /// Whether it comes from above (nothing flew at the ball over the page).
     pub above: bool,
-    /// Seconds since it landed (negative before).
+    /// Seconds since it landed (negative before): it stands at 0 while the picture stands still on the one.
     pub age: f64,
+    /// The same on the video's clock, which runs on while the picture stands still.
+    pub now: f64,
     /// Which eighth of the hit bar it lands on, from 0.
     pub slot: usize,
     /// How hard it hits next to a plain shot: about 0.5 to 1.6.
     pub force: f64,
+    /// How big a blow it is to the ball: what the shared hit's size goes by.
+    pub size: Size,
+    /// The struck ball's own colour: what is chipped off it.
+    pub glass: V3,
     /// Whether it hits a ball of the shooter's own side: what it draws is red.
     pub friendly: bool,
     /// Whether it pops the ball: from then on the ball is gone and its glass flies.
@@ -207,11 +224,15 @@ pub struct Wall {
 /// 0) to half a beat past the turn's end ([`super::LAST`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Strike {
-    /// The picture's time, seconds: for what moves all the time.
+    /// The video's time, seconds: for what moves all the time, also while the picture stands still (a flame's
+    /// flicker, a tremble).
     pub t: f64,
     /// Seconds since the one (negative before). The picture stands still at 0 for a sixteenth: four frames show
-    /// exactly this moment.
+    /// exactly this moment. Then it runs at twice its pace for a sixteenth and has caught up by the next eighth.
     pub age: f64,
+    /// Seconds since the one on the video's clock, which runs on while the picture stands still: for what plays through
+    /// the standstill.
+    pub now: f64,
     /// Beats since the one: -4 at the aim, -1 a beat before the hit, 0 on it, 4 at the turn's end. An eighth is 0.5.
     pub b: f64,
     /// How long a beat is, seconds (about 0.35 to 0.65).
@@ -291,7 +312,7 @@ pub struct Worn {
     pub ended: Option<f64>,
     /// The way the blow that ended it drove (a dome's), if one did.
     pub blow: Option<f64>,
-    /// The picture's time, a beat's length, and beats since the turn's one.
+    /// The video's time, a beat's length, and beats since the turn's one.
     pub t: f64,
     pub beat: f64,
     pub b: f64,
@@ -309,8 +330,9 @@ pub(super) fn unit(d: &Draw) -> f64 {
     crate::page::balls::drawn_r(d.z()) / d.z()
 }
 
-/// The turn `k` of the frame `d`, in balls of `u` page units; `None` for a turn nobody shot in.
-pub(super) fn strike(d: &Draw, k: usize, u: f64) -> Option<Strike> {
+/// The turn `k` of the frame `d`, which the video has at `now`, in balls of `u` page units; `None` for a turn nobody
+/// shot in.
+pub(super) fn strike(d: &Draw, now: f64, k: usize, u: f64) -> Option<Strike> {
     let m = d.m();
     let turn = &m.turns[k];
     let who = turn.ball?;
@@ -332,7 +354,7 @@ pub(super) fn strike(d: &Draw, k: usize, u: f64) -> Option<Strike> {
         .collect();
     let aim = turn.aim.as_ref().map(|a| to_p(a.x, a.y));
     let mine: Vec<&Landed> = turn.hits.iter().filter(|h| h.from_turn == turn.n).collect();
-    let blows = blows_of(d, turn, &mine, me, u);
+    let blows = blows_of(d, now, turn, &mine, me, u);
     let ahead = if side == 0 { 6.0 } else { -6.0 };
     let middle = |pts: Vec<P>| {
         let n = pts.len() as f64;
@@ -357,8 +379,9 @@ pub(super) fn strike(d: &Draw, k: usize, u: f64) -> Option<Strike> {
     let ring = ring_of(m, turn).map_or(0.0, |r| r[2]);
     let plain = turn.aim.as_ref().map_or(0.0, |a| a.ring);
     Some(Strike {
-        t: d.p,
+        t: now,
         age,
+        now: now - turn.t_one,
         b: age / beat,
         beat,
         seed: m.seed.wrapping_mul(0x9E37_79B9).wrapping_add(u64::from(turn.n) * 7919) & 0xFFFF_FFFF,
@@ -414,7 +437,7 @@ fn wear(what: StatusKind) -> Option<Wear> {
 }
 
 /// The hits `hits` of the turn `turn`'s shot, its shooter at `me`.
-fn blows_of(d: &Draw, turn: &Turn, hits: &[&Landed], me: P, u: f64) -> Vec<Blow> {
+fn blows_of(d: &Draw, now: f64, turn: &Turn, hits: &[&Landed], me: P, u: f64) -> Vec<Blow> {
     let m = d.m();
     let eighth = d.bar() / 8.0;
     // what lands with a blast is driven out from its middle
@@ -445,8 +468,16 @@ fn blows_of(d: &Draw, turn: &Turn, hits: &[&Landed], me: P, u: f64) -> Vec<Blow>
                 way,
                 above,
                 age: d.p - h.t,
+                now: now - h.t,
                 slot: ((h.t - turn.t_one) / eighth).round().max(0.0) as usize,
                 force: (h.damage / 110.0).clamp(0.5, 1.6),
+                size: match h.damage / b.hp0.max(1.0) {
+                    _ if h.popped => Size::Big,
+                    share if share < 0.15 => Size::Small,
+                    share if share < 0.35 => Size::Middle,
+                    _ => Size::Big,
+                },
+                glass: lifted(d.color(b.side)),
                 friendly: h.friendly,
                 popped: h.popped,
                 shielded: h.shielded,
@@ -456,7 +487,7 @@ fn blows_of(d: &Draw, turn: &Turn, hits: &[&Landed], me: P, u: f64) -> Vec<Blow>
 }
 
 /// The hits of the turn `k`'s shot that land in later turns: what it left on balls going off.
-pub(super) fn late(d: &Draw, k: usize, u: f64) -> Vec<Blow> {
+pub(super) fn late(d: &Draw, now: f64, k: usize, u: f64) -> Vec<Blow> {
     let m = d.m();
     let turn = &m.turns[k];
     let Some(who) = turn.ball else { return Vec::new() };
@@ -464,7 +495,7 @@ pub(super) fn late(d: &Draw, k: usize, u: f64) -> Vec<Blow> {
     let hits: Vec<&Landed> = (m.turns[k + 1..].iter().take(2))
         .flat_map(|later| later.hits.iter().filter(|h| h.from_turn == turn.n))
         .collect();
-    blows_of(d, turn, &hits, me, u)
+    blows_of(d, now, turn, &hits, me, u)
 }
 
 /// What flies in the turn `k`.
@@ -529,7 +560,7 @@ fn times(trace: &Trace, leaves: Leaves, total: f64, one: f64, bar: f64) -> (f64,
 
 /// What balls wear that the turn `k` gave them, from when it was given to [`ENDS_S`] after it ended, with when each was
 /// given it.
-pub(super) fn worn(d: &Draw, k: usize, u: f64) -> Vec<(Worn, f64)> {
+pub(super) fn worn(d: &Draw, now: f64, k: usize, u: f64) -> Vec<(Worn, f64)> {
     let m = d.m();
     let turn = &m.turns[k];
     let (beat, side) = (d.bar() / 4.0, turn.side);
@@ -550,7 +581,7 @@ pub(super) fn worn(d: &Draw, k: usize, u: f64) -> Vec<(Worn, f64)> {
                 age: d.p - st.t,
                 ended,
                 blow: end.and_then(|(_, way)| way),
-                t: d.p,
+                t: now,
                 beat,
                 b: (d.p - turn.t_one) / beat,
                 seed: m.seed ^ (u64::from(turn.n) * 131 + st.ball as u64),

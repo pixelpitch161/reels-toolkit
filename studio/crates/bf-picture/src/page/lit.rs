@@ -212,7 +212,7 @@ impl<'a> World<'a> {
             ([-mood.side_out, PAGE_H / 2.0, mood.side_h], side(0)),
             ([PAGE_W + mood.side_out, PAGE_H / 2.0, mood.side_h], side(1)),
         ];
-        let struck = strike::gather(d, (key[0], key[1]));
+        let struck = strike::gather(d, card_t.unwrap_or(d.p), (key[0], key[1]));
         let balls = balls::posed(balls::on_page(d), &struck);
         let screen = &d.pic.screen;
         let sheet = card_t.map_or(0.0, |t| screen.times.sheet(t));
@@ -304,7 +304,11 @@ impl<'a> World<'a> {
                     self.sample(&unlit.fields, x + bx, y + by, paper, ink)
                 };
                 if let Some(s) = swell {
-                    col = col.map(|c| c * s.lit + s.glint);
+                    col = if s.gone {
+                        strike::DESK
+                    } else {
+                        col.map(|c| c * s.lit + s.glint)
+                    };
                 }
                 let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
                 if self.struck.light.is_some() {

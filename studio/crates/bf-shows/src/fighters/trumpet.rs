@@ -10,7 +10,7 @@
 //! lines, and burns a trench through the paper.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, angle, bump, dist, ei, eio, eo, fade, lerp, off, polar, pop, rnd, rnd2, seg, sin,
+    P, PI, TAU, along, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, rnd, rnd2, seg, sin,
 };
 use bf_picture::page::strike::{
     Act, BRASS, BRASS_HI, BRASS_LO, Col, Fx, Hit, INK, LOW, MID, P3, Place, Pose, SILVER, SMOKE, Shot, Show, Strike,
@@ -22,7 +22,7 @@ pub const SHOW: Show = Show {
     ordinary: Act::new(valve_combo),
     lv2: Act::new(fanfare).marks(confetti).hit(Hit {
         dust: 0.0,
-        sparks: 0.0,
+        chips: 0.0,
         ..Hit::SOFT
     }),
     lv3: Act::new(double_tongue).marks(licks),
@@ -95,7 +95,7 @@ fn piston(fx: &mut Fx, at: P3, way: f64, k: f64, gold: bool, spin: f64, long: f6
     for i in 0..3 {
         // a port shows while it is on the side that looks up
         let turn = spin + f64::from(i) * TAU / 3.0;
-        let (y, near) = (sin(turn), (turn + PI / 2.0).sin());
+        let (y, near) = (sin(turn), cos(turn));
         if near > 0.15 {
             t.oval(
                 ((-0.95 - 0.42 * f64::from(i)) * k, 0.24 * y * k),
@@ -123,9 +123,12 @@ fn spent(fx: &mut Fx, at: P, way: f64, age: f64, i: usize, k: f64, gold: bool) {
     } else {
         0.3 + 0.7 * bump(again)
     };
-    let back = 0.12 + if gold { 4.2 } else { 3.0 } * eo(fly) + 0.35 * again;
-    let p = off(at, way, -back, side * (1.7 * fly + 0.2 * again));
+    // (it turns over about its own middle, well clear of the ball)
+    let half = 1.45 * k;
+    let back = 0.12 + half + if gold { 4.6 } else { 3.7 } * eo(fly) + 0.35 * again;
+    let mid = off(at, way, -back, side * (1.9 * fly + 0.2 * again));
     let roll = side * (1.35 * TAU * fly * (1.0 - 0.18 * fly) + 0.3 * eo(again));
+    let p = polar(mid, way + roll, half);
     piston(
         fx,
         up(p, h),
@@ -136,7 +139,7 @@ fn spent(fx: &mut Fx, at: P, way: f64, age: f64, i: usize, k: f64, gold: bool) {
         0.35 + 0.65 * press,
     );
     if fly >= 1.0 {
-        fx.dust(p, 0.9, seg(age, 0.68, 1.1), s_of(i));
+        fx.dust(mid, 1.1, seg(age, 0.68, 1.1), s_of(i));
     }
 }
 
@@ -455,7 +458,7 @@ fn confetti(fx: &mut Fx, s: &Strike) {
 
 fn double_tongue(fx: &mut Fx, s: &Strike) {
     let Some(first) = s.shots.first() else { return };
-    charge(fx, s, hex(0xff6a86), 0.8, first.gone.min(0.0) * 0.0 - 2.0);
+    charge(fx, s, hex(0xff6a86), 0.8, -2.0);
     // the shot whose turn it is: the tongue is one, it goes out twice
     let now = s.shots.iter().rfind(|shot| shot.gone > -0.12).unwrap_or(first);
     let way = now.at(0.02).1;
@@ -509,7 +512,7 @@ fn lips(fx: &mut Fx, s: &Strike, mouth: P, way: f64) {
     let tip = off(
         mouth,
         way,
-        0.35 + 0.5 * (1.0 + (round * 0.6).cos()) * 0.5,
+        0.35 + 0.25 * (1.0 + cos(round * 0.6)),
         0.85 * sin(round * 0.6),
     );
     let tip = along(mouth, tip, out);
@@ -576,7 +579,7 @@ fn tongue(fx: &mut Fx, s: &Strike, shot: &Shot, mouth: P) {
         fx.pipe(h, &pts, TONGUE, 0.0);
     }
     // the groove down its middle, and the wet light on it
-    let groove: Vec<(P, f64)> = pts.iter().skip(1).step_by(1).map(|&(p, _)| (p, 0.06)).collect();
+    let groove: Vec<(P, f64)> = pts.iter().skip(1).map(|&(p, _)| (p, 0.06)).collect();
     fx.band(h, groove, TONGUE_LO, 0.0, false, 1.0);
     let tip = pts.last().map_or(touch, |p| p.0);
     if shot.flies() {
@@ -595,7 +598,7 @@ fn tongue(fx: &mut Fx, s: &Strike, shot: &Shot, mouth: P) {
     }
 }
 
-/// What the tongue leaves: two long wet licks on the page.
+/// What the tongue leaves: two long wet licks on the page, shining.
 fn licks(fx: &mut Fx, s: &Strike) {
     for (i, m) in s.marks.iter().enumerate().filter(|(_, m)| m.age >= 0.0) {
         let dry = 1.0 - 0.45 * seg(m.age, 0.0, 6.0);
@@ -852,7 +855,6 @@ fn beam(fx: &mut Fx, s: &Strike, from: P, to: P, way: f64) {
             fx.puff(up(p, 0.6 + 1.5 * u), 0.8, hex(0x8a7a78), u, s.seed + i);
         }
     }
-    let _ = angle;
 }
 
 /// What the high C leaves: a trench burnt through the paper to its edge.

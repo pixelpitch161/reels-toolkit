@@ -4,8 +4,8 @@
 //!
 //! - **On the paper** ([`Struck::paint`]): soot, paint and cracks go into the paper's colour before the light, so the
 //!   notes stand over them and the lamp and every shadow fall on them.
-//! - **The page's own shape** ([`Struck::swells`]): the paper swelling in rings bends what is printed on it and catches
-//!   the lamp on its slopes.
+//! - **The page's own shape** ([`Struck::swells`]): the paper swelling in rings or folding bends what is printed on it and
+//!   catches the lamp on its slopes; a piece of it moves away and leaves the desk bare.
 //! - **Light and shadow** ([`Struck::lit`], [`Struck::shaded`]): a strike's light colours the paper, the raised notes,
 //!   the desk and the balls ([`on_balls`]); what is solid in the air throws its shadow on all but the balls. On a page
 //!   this bright light cannot be added (it would burn white), so a strong light pulls the page's light toward its own
@@ -14,12 +14,14 @@
 //! - **In the air**: under the balls ([`under`]) what flies lower than their middles, over them ([`over`]) the rest.
 
 use super::air::{MID, WHITE, What, mix};
-use super::fx::{Light, Struck};
+use super::fx::{Light, Pose, Struck, Warp, inside};
+use super::geom::{P, cos, sin};
 use crate::boxlook::DrawnBall;
 use crate::camera::V3;
 use crate::img::{Img, Rgb8};
 use crate::page::lit::{World, glass_lamp};
 use crate::raster::Glow;
+use crate::ring::bayer;
 
 /// How much of what is painted in light shows on the raised ink, a share: the dark notes stay readable in it.
 const ON_INK: f64 = 0.5;
@@ -79,17 +81,23 @@ impl Struck {
         self.worn.contains(&(ball, t0))
     }
 
-    /// The paper's colours `paper` (a screen pixel each) with the shows' paint on them.
+    /// The paper's colours `paper` (a screen pixel each) soaked in the shows' stains, with their paint on them.
     pub(crate) fn paint(&self, paper: &mut Rgb8) {
-        let Some(layer) = &self.paper else { return };
-        for y in 0..paper.h {
-            for x in 0..paper.w {
-                if layer.cover(x, y) > 0.0 {
-                    let px = paper.px_mut(x, y);
-                    let under = [f64::from(px[0]), f64::from(px[1]), f64::from(px[2])];
-                    let col = layer.over(x, y, under, 1.0);
-                    for (o, c) in px.iter_mut().zip(col) {
-                        *o = (c + 0.5).clamp(0.0, 255.0) as u8;
+        for (layer, soaks) in [(&self.stain, true), (&self.paper, false)] {
+            let Some(layer) = layer else { continue };
+            for y in 0..paper.h {
+                for x in 0..paper.w {
+                    if layer.cover(x, y) > 0.0 {
+                        let px = paper.px_mut(x, y);
+                        let under = [f64::from(px[0]), f64::from(px[1]), f64::from(px[2])];
+                        let col = if soaks {
+                            layer.through(x, y, under)
+                        } else {
+                            layer.over(x, y, under, 1.0)
+                        };
+                        for (o, c) in px.iter_mut().zip(col) {
+                            *o = (c + 0.5).clamp(0.0, 255.0) as u8;
+                        }
                     }
                 }
             }
@@ -122,23 +130,50 @@ impl Struck {
         })
     }
 
-    /// The paper's swells in page units, the lamp's light coming from the way `to_lamp`; `None` where it lies flat.
+    /// How the paper is bent and moved, in page units, the lamp's light coming from the way `to_lamp`; `None` where it
+    /// lies flat.
     pub(crate) fn swells(&self, to_lamp: [f64; 3]) -> Option<Swells> {
-        (!self.ripples.is_empty()).then(|| Swells {
-            u: self.u,
-            rings: (self.ripples.iter())
-                .map(|r| Ring {
-                    at: (r.at.0 * self.u, r.at.1 * self.u),
-                    front: r.front * self.u,
-                    wave: r.wave * self.u,
-                    n: r.n,
-                    steep: r.amp * std::f64::consts::PI / r.wave,
-                })
-                .collect(),
-            sine: (0..=256)
-                .map(|i| bf_core::dmath::sin(f64::from(i) * std::f64::consts::TAU / 256.0))
-                .collect(),
-            to_lamp,
+        let u = self.u;
+        let scaled = |p: P| (p.0 * u, p.1 * u);
+        (!self.warps.is_empty()).then(|| {
+            let mut swells = Swells {
+                u,
+                rings: Vec::new(),
+                folds: Vec::new(),
+                pieces: Vec::new(),
+                sine: (0..=256)
+                    .map(|i| bf_core::dmath::sin(f64::from(i) * std::f64::consts::TAU / 256.0))
+                    .collect(),
+                to_lamp,
+            };
+            for w in &self.warps {
+                match w {
+                    Warp::Rings(r) => swells.rings.push(Ring {
+                        at: scaled(r.at),
+                        front: r.front * u,
+                        wave: r.wave * u,
+                        n: r.n,
+                        steep: r.amp * std::f64::consts::PI / r.wave,
+                    }),
+                    Warp::Fold(p, q, wide, amp) => swells.folds.push(Fold {
+                        p: scaled(*p),
+                        q: scaled(*q),
+                        wide: wide * u,
+                        steep: 0.5 * amp * std::f64::consts::PI / wide,
+                    }),
+                    Warp::Piece(pts, turn, by) => {
+                        let n = pts.len() as f64;
+                        let sum = pts.iter().fold((0.0, 0.0), |s, p| (s.0 + p.0, s.1 + p.1));
+                        swells.pieces.push(Piece {
+                            pts: pts.iter().map(|&p| scaled(p)).collect(),
+                            mid: scaled((sum.0 / n, sum.1 / n)),
+                            back: (cos(-turn), sin(-turn)),
+                            by: scaled(*by),
+                        });
+                    }
+                }
+            }
+            swells
         })
     }
 
@@ -165,27 +200,90 @@ struct Ring {
     steep: f64,
 }
 
-/// The paper's swells ([`Struck::swells`]).
+/// A fold of the paper: its middle line, how wide it is to each side and how steep at the steepest.
+struct Fold {
+    p: P,
+    q: P,
+    wide: f64,
+    steep: f64,
+}
+
+/// A piece of the page out of its place: its outline there, its middle, the turn that brings it back, how far it moved.
+struct Piece {
+    pts: Vec<P>,
+    mid: P,
+    back: (f64, f64),
+    by: P,
+}
+
+/// How the paper is bent and moved ([`Struck::swells`]).
 pub(crate) struct Swells {
     u: f64,
     rings: Vec<Ring>,
+    folds: Vec<Fold>,
+    pieces: Vec<Piece>,
     sine: Vec<f64>,
     to_lamp: [f64; 3],
 }
 
 /// How the paper stands at a point: how far off its printed point shows there (page units), how much of its light it
-/// has, and the light that glances off it.
+/// has, and the light that glances off it; or whether the piece that lay there is gone.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Swell {
     pub(crate) by: (f64, f64),
     pub(crate) lit: f64,
     pub(crate) glint: f64,
+    pub(crate) gone: bool,
 }
+
+/// The dark desk under the page, where a piece of it is gone.
+pub(crate) const DESK: V3 = [44.0, 27.0, 22.0];
 
 impl Swells {
     /// The paper at the page point (`x`, `y`); `None` where it lies flat.
     pub(crate) fn at(&self, x: f64, y: f64) -> Option<Swell> {
+        // a piece out of its place covers what it lies on; where none lies any more the desk shows
+        let mut gone = false;
+        for piece in self.pieces.iter().rev() {
+            let (dx, dy) = (x - piece.by.0 - piece.mid.0, y - piece.by.1 - piece.mid.1);
+            let (c, s) = piece.back;
+            let from = (piece.mid.0 + dx * c - dy * s, piece.mid.1 + dx * s + dy * c);
+            if inside(from, &piece.pts) {
+                return Some(Swell {
+                    by: (from.0 - x, from.1 - y),
+                    lit: 1.0,
+                    glint: 0.0,
+                    gone: false,
+                });
+            }
+            gone |= inside((x, y), &piece.pts);
+        }
+        if gone {
+            return Some(Swell {
+                by: (0.0, 0.0),
+                lit: 1.0,
+                glint: 0.0,
+                gone,
+            });
+        }
         let (mut gx, mut gy) = (0.0, 0.0);
+        for f in &self.folds {
+            let (vx, vy) = (f.q.0 - f.p.0, f.q.1 - f.p.1);
+            let (dx, dy) = (x - f.p.0, y - f.p.1);
+            let t = ((dx * vx + dy * vy) / (vx * vx + vy * vy)).clamp(0.0, 1.0);
+            let (ex, ey) = (dx - t * vx, dy - t * vy);
+            let d = (ex * ex + ey * ey).sqrt();
+            if d >= f.wide || d < 1e-6 {
+                continue;
+            }
+            // (a cosine's hill: steepest halfway up; it runs out to both ends)
+            let turn = 0.5 * d / f.wide * 256.0;
+            let i = turn as usize;
+            let sine = self.sine[i] + (self.sine[i + 1] - self.sine[i]) * turn.fract();
+            let ends = (4.0 * t * (1.0 - t)).min(1.0);
+            let g = -f.steep * sine * (0.35 + 0.65 * ends);
+            (gx, gy) = (gx + g * ex / d, gy + g * ey / d);
+        }
         for ring in &self.rings {
             let (dx, dy) = (x - ring.at.0, y - ring.at.1);
             let d2 = dx * dx + dy * dy;
@@ -212,6 +310,7 @@ impl Swells {
             by: (-0.2 * self.u * gx, -0.2 * self.u * gy),
             lit: 0.25 + 0.75 * facing.min(1.35),
             glint: ((facing - 1.06) * 220.0).clamp(0.0, 70.0),
+            gone: false,
         })
     }
 }
@@ -270,7 +369,8 @@ pub(crate) fn on_balls(arr: &mut Img<f32>, w: &World, drawn: &[DrawnBall], n: us
     }
     for b in drawn.iter().filter(|b| b.k < n) {
         let ball = &w.balls[b.k];
-        let white = s.pose(ball.ball).map_or(0.0, |p| p.white.clamp(0.0, 1.0));
+        let pose = s.pose(ball.ball).unwrap_or(Pose::REST);
+        let (white, way) = (pose.white.clamp(0.0, 1.0), (cos(pose.way), sin(pose.way)));
         let (r, u) = (b.rp.max(1.0), s.u);
         let lamps: Vec<&Lamp> = (s.lamps.iter())
             .filter(|l| {
@@ -307,8 +407,15 @@ pub(crate) fn on_balls(arr: &mut Img<f32>, w: &World, drawn: &[DrawnBall], n: us
                     }
                 }
                 if white > 0.0 {
-                    // (a hard step: whiter toward its rim)
-                    let k = if d2 > 0.62 { white } else { 0.72 * white };
+                    // white hot all along its edge, and inside from the side it was struck on, thinning out through the
+                    // dither: its instrument is still seen
+                    let k = if d2 > 0.70 {
+                        white
+                    } else {
+                        let from = 0.5 - 0.62 * (dx * way.0 + dy * way.1);
+                        let steps = (white * from * 4.0 + bayer(x, y) * 0.9).floor() / 4.0;
+                        0.8 * steps.clamp(0.0, 1.0)
+                    };
                     let was = [f64::from(px[0]), f64::from(px[1]), f64::from(px[2])];
                     for (o, c) in px.iter_mut().zip(mix(was, WHITE, k)) {
                         *o = c as f32;
