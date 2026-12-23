@@ -549,6 +549,13 @@ pub const KNIGHTY_KNIGHT: &str = "KNIGHTY KNIGHT";
 pub const GUARD_OF_HONOR: &str = "GUARD OF HONOR";
 pub const IF_THE_CROWN_FITS: &str = "IF THE CROWN FITS";
 
+/// The names the UKULELE's three specials are shown by from its second form on (its rework, Dec 23, 2026: it surfs
+/// everything): the bent palm tree, the lava and the ring that is a surfboard took the places of CHUNK, SPEED STRUM and
+/// UKE-NADO, whose roster names stay form 1's.
+pub const FACEPALM: &str = "FACEPALM";
+pub const FLOOR_IS_LAVA: &str = "FLOOR IS LAVA";
+pub const HANG_TEN: &str = "HANG TEN";
+
 /// The name the move `name` of the fighter `fighter` is shown by in its form `form` (a fight's `forms` entry; 0 or
 /// 1 for a fighter as it was): the roster's, unless a rework renamed it. Every `ability` and `setup` event of a
 /// fight carries this name.
@@ -558,6 +565,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("ALTO SAX", "OCTAVE KEY") if form >= 2 => CONSTELLATION,
         ("ALTO SAX", "ALTISSIMO") if form >= 2 => SATELLITE,
         ("ALTO SAX", "ENCORE") if form >= 2 => LAST_DANCE,
+        ("UKULELE", "CHUNK") if form >= 2 => FACEPALM,
+        ("UKULELE", "SPEED STRUM") if form >= 2 => FLOOR_IS_LAVA,
+        ("UKULELE", "UKE-NADO") if form >= 2 => HANG_TEN,
         ("CONTRABASSOON", "WATER KEY") if form >= 2 => FISHBOWL,
         ("CONTRABASSOON", "HOT PIPES") if form >= 2 => THERES_YOUR_PROBLEM,
         ("CONTRABASSOON", "FIVE AND A HALF METRES") if form >= 2 => ROYAL_FLUSH,

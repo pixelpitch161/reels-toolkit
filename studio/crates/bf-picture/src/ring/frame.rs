@@ -229,6 +229,15 @@ fn lay_back(arr: &mut Img<f32>, kept: &[(usize, [f32; 3], f32)]) {
     }
 }
 
+/// Lets only `1 - away` of what was laid over `clear` since be seen ([`crate::look::Look::away`]).
+fn thin_out(img: &mut Img<f64>, clear: Option<Img<f64>>, away: f64) {
+    if let Some(clear) = clear {
+        for (v, c) in img.data.iter_mut().zip(&clear.data) {
+            *v += (c - *v) * away;
+        }
+    }
+}
+
 /// `tuple(col)` as the colour of a glow.
 fn glow(fr: &mut Frame, s: (f64, f64), r: f64, col: V3, inten: f64) {
     fr.glow(s.0, s.1, r, col, inten);
@@ -290,6 +299,16 @@ impl Picture {
         fr.set_array(&arr, Some(&depth));
         p.arena(&mut fr, &cam, &l, t, &fs);
         stage!(Stage::Arena, StagePic::U8(fr.pil), Some(fr.dep));
+        // (opt-in) what a look puts in the arena's place
+        let mut away = 0.0f64;
+        for (k, look) in p.looks.iter().enumerate() {
+            if let Some(gone) = look.away(p, t).filter(|_| !p.fx_muted[k]) {
+                away = away.max(gone.clamp(0.0, 1.0));
+                let (mut arr, depth) = (fr.array(), fr.depth());
+                look.behind_ring(p, &fc, &mut arr);
+                fr.set_array(&arr, Some(&depth));
+            }
+        }
         // ---------------- ring skirt (front sides only face the camera)
         p.skirt(&mut fr, &cam, &l);
         stage!(Stage::Skirt, StagePic::U8(fr.pil), Some(fr.dep));
@@ -462,7 +481,7 @@ impl Picture {
                 look.glows(p, &fc, &mut fr, &drawn);
             }
         }
-        if p.venue.is_some() {
+        if p.venue.is_some() && away < 1.0 {
             p.venue_glows(&mut fr, &cam, t);
         }
         for ei in p.events_between(t - 0.15, t, &["hit"]) {
@@ -518,7 +537,7 @@ impl Picture {
                 }
             }
         }
-        let beam_k = (0.10 + 0.04 * wk) * p.venue.as_ref().map_or(1.0, |v| v.pal.beam);
+        let beam_k = (0.10 + 0.04 * wk) * p.venue.as_ref().map_or(1.0, |v| v.pal.beam) * (1.0 - away);
         let tint = p.venue.as_ref().map_or([255.0, 246.0, 230.0], |v| v.pal.beam_tint);
         let mut img64 = img.to_f64();
         drop(img);
@@ -538,7 +557,7 @@ impl Picture {
             }
         }
         // the can + truss at the top of frame
-        if -30.0 < s0.1 && s0.1 < 60.0 {
+        if -30.0 < s0.1 && s0.1 < 60.0 && away < 1.0 {
             let can = |r: f64, col: V3, inten: f64| Glow {
                 x: s0.0,
                 y: s0.1,
@@ -554,8 +573,10 @@ impl Picture {
                 ],
             );
         }
-        if p.venue.is_some() {
+        if p.venue.is_some() && away < 1.0 {
+            let clear = (away > 0.0).then(|| img64.clone());
             p.venue_air(&mut img64, &cam, t);
+            thin_out(&mut img64, clear, away);
         }
         // img = grade(bloom(np.clip(img, 0, 255), thr=225, k=0.22), contrast=0.18, sat=1.18)
         for v in &mut img64.data {
@@ -577,10 +598,14 @@ impl Picture {
             post::top_scrim(0.45, 100.0, 90.0),
         );
         for (i, c) in img64.data.iter_mut().enumerate() {
-            *c = crate::np::clip(*c * vig.data[i / 3] * scrim.data[i / 3], 0.0, 255.0);
+            // (what is in the arena's place has its own light: half the hall's darkness at the edges)
+            let dark = vig.data[i / 3] * scrim.data[i / 3];
+            *c = crate::np::clip(*c * (dark + (1.0 - dark) * 0.5 * away), 0.0, 255.0);
         }
-        if p.venue.is_some() {
+        if p.venue.is_some() && away < 1.0 {
+            let clear = (away > 0.0).then(|| img64.clone());
             p.venue_front(&mut img64, &cam, t);
+            thin_out(&mut img64, clear, away);
             for c in img64.data.iter_mut() {
                 *c = crate::np::clip(*c, 0.0, 255.0);
             }

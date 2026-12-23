@@ -262,11 +262,27 @@ static UKULELE: Idiom = Idiom {
     heavy_hit: &[Way::Roll, Way::Pluck(Picked)],
     restrike: 0.7,
     reads: Reads {
-        plain_hits: &["surf"],
+        // form 1's waves; form 2's board, its waves' lips, the ropes
+        plain_hits: &["surf", "nose", "axe", "falls", "foam", "tail", "rope_slam", "board"],
         lights: &["surf"],
-        moves: &[("CHUNK", 0.3), ("SPEED STRUM", 0.3), ("UKE-NADO", 1.0)],
+        // (form 2's specials make their own room as they come, below)
+        moves: &[
+            ("CHUNK", 0.3),
+            ("SPEED STRUM", 0.3),
+            ("UKE-NADO", 1.0),
+            ("FACEPALM", 1.0),
+            ("FLOOR IS LAVA", 1.0),
+            ("HANG TEN", 1.0),
+        ],
         sounds: &[],
-        beats: &[],
+        // form 2 plays its fight itself, on the beat: every wave from the paddling to the ropes; the palm tree's four notches,
+        // the hand and the coconut; the lava; the whole of HANG TEN
+        beats: &[
+            ("uk_wave", 6.0),
+            ("ukp_start", 9.0),
+            ("ukl_start", 12.0),
+            ("ukt_start", 21.5),
+        ],
     },
     aside: &[WHICH_STRING, CLIPPED],
 };
