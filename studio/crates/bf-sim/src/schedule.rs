@@ -523,6 +523,9 @@ impl Schedule {
                 if crate::brain::trombone::on(fight, k) {
                     crate::brain::trombone::beat(fight, k, self.kb);
                 }
+                if crate::brain::electric::on(fight, k) {
+                    crate::brain::electric::beat(fight, k, self.kb);
+                }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
                 } else if swallow::is(fight, k) {
@@ -721,7 +724,13 @@ impl Schedule {
         self.counter(fight, rests::is, |s| &mut s.n16v, rests::tick);
         // 6050 to 6054: lightning
         fight.socket("tick.lightning");
-        self.counter(fight, lightning::is, |s| &mut s.n16l, lightning::tick);
+        self.counter(
+            fight,
+            // (the second form's ELECTRIC plays no riff: `brain::electric`)
+            |f, k| lightning::is(f, k) && !crate::brain::electric::on(f, k),
+            |s| &mut s.n16l,
+            lightning::tick,
+        );
         // 6055 to 6059: tiptoe
         fight.socket("tick.tiptoe");
         self.counter(fight, tiptoe::is, |s| &mut s.n16h, tiptoe::tick);
@@ -966,6 +975,9 @@ impl Schedule {
             }
             if crate::brain::acoustic::on(fight, k) {
                 crate::brain::acoustic::step(fight, k, dt);
+            }
+            if crate::brain::electric::on(fight, k) {
+                crate::brain::electric::step(fight, k, dt);
             }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);
@@ -1241,6 +1253,8 @@ impl Schedule {
         crate::brain::timpani::hold(fight);
         // and whoever a second form's TROMBONE carries
         crate::brain::trombone::hold(fight);
+        // and whoever an ELECTRIC of the second form has in its box, between its feet or over the gap
+        crate::brain::electric::hold(fight);
 
         // and so is whoever the second form's ACOUSTIC carries
         crate::brain::acoustic::hold(fight);

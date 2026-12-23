@@ -27,6 +27,7 @@ pub mod cello;
 pub mod cfagott;
 pub mod cimbasso;
 pub mod contralto;
+pub mod electric;
 pub mod euphonium;
 pub mod flute;
 pub mod glockenspiel;
@@ -230,6 +231,8 @@ pub struct State {
     pub acoustic: [acoustic::State; 2],
     /// What a TROMBONE in its second form remembers, per fighter, with its specials.
     pub trombone: [trombone::State; 2],
+    /// What an ELECTRIC in its second form remembers, per fighter, with its specials.
+    pub electric: [electric::State; 2],
 }
 
 impl State {
@@ -275,6 +278,7 @@ impl State {
             harp: [harp::State::default(), harp::State::default()],
             acoustic: [acoustic::State::default(), acoustic::State::default()],
             trombone: [trombone::State::default(), trombone::State::default()],
+            electric: [electric::State::default(), electric::State::default()],
         }
     }
 }

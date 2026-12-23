@@ -357,6 +357,7 @@ pub fn latest_form(name: &str) -> i64 {
         "HORN" => super::horn::FORM,
         "VIOLIN" => super::violin::FORM,
         "TROMBONE" => super::trombone::FORM,
+        "ELECTRIC" => super::electric::FORM,
         "PICCOLO" => super::piccolo::FORM,
         "ALTO SAX" => super::alto::FORM,
         "UKULELE" => super::ukulele::FORM,
@@ -448,6 +449,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
     if let Some(w) = super::acoustic::sneaks(f, k, &v) {
         return w;
     }
+    if let Some(w) = super::electric::runs(f, k, &v) {
+        return w;
+    }
     if let Some(w) = super::tuba::want(f, k, &v) {
         return w;
     }
@@ -518,6 +522,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
         return w;
     }
     if let Some(w) = super::trombone::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::electric::want(f, k, &v) {
         return w;
     }
     if pacing::dead_air(f) {
