@@ -21,7 +21,7 @@ use bf_picture::ring::PictureCtx;
 
 use super::clock::{self, Hand};
 use super::dial::{self, Cut, Face};
-use super::kit::{P2, mix, px, ss, xz};
+use super::kit::{P2, Specials, mix, px, ss, xz};
 use super::part::{Part, Pose, Tug};
 
 // ------------------------------------------------------------------ the engine's numbers (keep in step)
@@ -150,6 +150,8 @@ pub(super) struct Closing {
     loops: Vec<Loop>,
     /// The hour lines: when, from where, noon.
     cuts: Vec<(f64, [f64; 2], f64)>,
+    /// Its words, its marks and the dial make room for these.
+    specials: Specials,
 }
 
 /// An angle within a half turn either way.
@@ -336,27 +338,22 @@ impl Closing {
     fn face(&self, t: f64, hub: [f64; 2]) -> Option<Face> {
         let first = self.loops.first()?;
         let l = self.last(t).unwrap_or(first);
-        // it lies there faint between the loops, goes for a special, and fades in as the fight starts
+        // it lies there faint between the loops and fades in as the fight starts
         let rest = 0.55;
         let show = if t < l.t0 {
             rest * ss(0.0, 0.5, t - self.t_fight)
         } else if t < l.until() {
             rest + (1.0 - rest) * ss(0.0, 0.08, t - l.t0)
         } else {
-            let fade = 1.0 - ss(0.0, 0.3, t - l.until());
-            if l.fold == Some(1) {
-                fade
-            } else {
-                rest + (1.0 - rest) * fade
-            }
+            rest + (1.0 - rest) * (1.0 - ss(0.0, 0.3, t - l.until()))
         };
         let numerals = if t < l.t0 {
             0.0
         } else {
             1.0 - ss(0.0, 0.25, t - l.until())
         };
-        // it goes out with the fight
-        let over = self.over(t);
+        // it goes for a special, and with the fight
+        let over = self.over(t).min(self.specials.clear(t));
         if over <= 0.0 {
             return None;
         }
@@ -629,6 +626,7 @@ impl Part for Closing {
         self.k = k;
         self.t_fight = p.show.grid.t_fight;
         (self.t_ko, self.t_end) = (p.t_ko, p.t_hs);
+        self.specials = Specials::read(p, k);
         self.loops.clear();
         self.cuts.clear();
         for e in p.rec.events.iter().filter(|e| e.who() == Some(k)) {
@@ -820,7 +818,9 @@ impl Part for Closing {
             .map(|&(t, hub, noon)| Cut {
                 hub,
                 noon,
-                left: (1.0 - ss(0.75 * CUT, CUT, c.t - t)).min(self.over(c.t)),
+                left: (1.0 - ss(0.75 * CUT, CUT, c.t - t))
+                    .min(self.over(c.t))
+                    .min(self.specials.leave(t, c.t)),
             })
             .filter(|q| q.left > 0.0)
             .collect();
@@ -938,13 +938,15 @@ impl Closing {
         let t = f.t;
         let own = xz(f.fs[self.k].p);
         let mut out = Vec::new();
-        // a word that came at `t0` stands for `life` seconds, but not after the fight
+        // a word that came at `t0` stands for `life` seconds, but not after the fight nor in a special
         let mut say = |t0: f64, life: f64, word: &dyn Fn(f64) -> Word| {
             let life = life.min(self.t_end - t0);
             let tau = t - t0;
             if (0.0..life).contains(&tau) {
-                let left = 1.0 - ss(0.7 * life, life, tau);
-                out.push(Word { left, ..word(tau) });
+                let left = (1.0 - ss(0.7 * life, life, tau)).min(self.specials.leave(t0, t));
+                if left > 0.0 {
+                    out.push(Word { left, ..word(tau) });
+                }
             }
         };
         let at = |q: [f64; 2]| px(f.cam, q[0], q[1], HIGH).0;

@@ -204,7 +204,9 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
     if !ours {
         return false;
     }
-    special(f, k)
+    // (the clap that beats the enemy starts nothing more)
+    let over = f.winner.is_some() || f.balls.iter().any(|b| b.hp <= 0.0);
+    over || special(f, k)
         || !closing::between(f, k)
         || hindered(f, k)
         || !takeable(f, 1 - k)

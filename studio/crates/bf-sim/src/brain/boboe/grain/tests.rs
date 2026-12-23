@@ -179,6 +179,7 @@ fn nothing_before_the_burst_beats_the_enemy() {
 fn it_ends_cleanly_when_it_is_broken_off() {
     for q0 in [1.0, 7.0, 13.0, 25.0, 33.0] {
         let (events, _) = fight(0, 8, 44.0, |f, q| {
+            f.balls[1].hp = f.rules.hp;
             if q >= q0 && f.brain.boboe[0].grain.is_some() {
                 f.balls[1].grabbed = true;
             } else if f.balls[1].grabbed {

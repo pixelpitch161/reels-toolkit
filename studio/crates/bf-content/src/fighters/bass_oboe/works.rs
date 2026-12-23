@@ -8,6 +8,7 @@
 
 use bf_core::dmath::{self, PI};
 use bf_core::event::Event;
+use bf_core::show::HITSTOP;
 use bf_picture::bold::hits::lost_colour;
 use bf_picture::bold::pale;
 use bf_picture::camera::{Cam, V3};
@@ -313,6 +314,12 @@ fn centred(y: f64, sy: f64) -> f64 {
 }
 
 impl Works {
+    /// The machine's own time at `t` of the video: it stands still with everything through the freeze after a K.O. Every
+    /// hook asks for this first; all other times in this file are the machine's.
+    fn clock(&self, t: f64) -> f64 {
+        if t < self.t_ko { t } else { self.t_ko.max(t - HITSTOP) }
+    }
+
     /// The one under way at `t`, and its quarter beat.
     fn now(&self, t: f64) -> Option<(&Run, f64)> {
         let r = self.last(t)?;
@@ -570,12 +577,12 @@ impl Part for Works {
                 _ => {}
             }
         }
-        // the fight ends in the middle of one: it folds up after the freeze
+        // the fight ends in the middle of one: it folds up after the freeze ([`Works::clock`])
         if let Some(r) = self.runs.last_mut().filter(|r| r.over > p.t_ko) {
-            let q = r.q(p.t_hs);
+            let q = r.q(p.t_ko) + 1e-3;
             if r.t0.is_some() && r.cut.is_none() && q < SINKS[0] {
                 r.cut = Some((q, Cut::Broken));
-                r.over = p.t_hs + PUTS_AWAY * r.qs;
+                r.over = p.t_ko + PUTS_AWAY * r.qs;
             } else {
                 r.over = r.over.min(p.t_ko + 5.0 * r.qs);
             }
@@ -583,6 +590,7 @@ impl Part for Works {
     }
 
     fn foe(&self, t: f64) -> Option<Pose> {
+        let t = self.clock(t);
         let (lift, [sx, sy]) = self.posed(t)?;
         let q = self.now(t)?.1;
         Some(Pose {
@@ -595,6 +603,7 @@ impl Part for Works {
     }
 
     fn foe_state(&self, _p: &PictureCtx, st: &mut BallState, t: f64) {
+        let t = self.clock(t);
         let Some((lift, _)) = self.posed(t) else {
             return;
         };
@@ -621,6 +630,14 @@ impl Part for Works {
         }
     }
 
+    /// Beaten between the wheels, it comes up out of them as they sink, and is round again.
+    fn foe_end(&self, _p: &PictureCtx, st: &mut BallState, t: f64) {
+        if let Some((lift, [sx, sy])) = self.posed(self.clock(t)) {
+            st.lift = lift;
+            (st.sx, st.sy) = (Some(sx), Some(sy));
+        }
+    }
+
     /// The usual star of a hit would stand right over the squeezed glass.
     fn pops(&self, e: &Event) -> bool {
         !matches!(e.s(7), "works" | "crunch")
@@ -628,10 +645,12 @@ impl Part for Works {
 
     /// What is inside the glass goes thin with it.
     fn squeezes_foe(&self, t: f64) -> bool {
-        self.now(t).is_some_and(|(_, q)| (TEETH[2]..SINKS[0]).contains(&q))
+        self.now(self.clock(t))
+            .is_some_and(|(_, q)| (TEETH[2]..SINKS[0]).contains(&q))
     }
 
     fn own(&self, t: f64) -> Option<Pose> {
+        let t = self.clock(t);
         let (r, q) = self.now(t)?;
         if !r.clap && r.t0.is_some() && (-4.0..2.0).contains(&q) {
             // it crouches to swing, and shoots up with the blow
@@ -677,10 +696,11 @@ impl Part for Works {
 
     /// The glass goes white as the wheels crunch, and cracks from where the teeth have it.
     fn on_glass(&self, t: f64, arr: &mut Img<f32>, s: (f64, f64), r: f64) {
+        let t = self.clock(t);
         let Some((run, q)) = self.past(t) else {
             return;
         };
-        if q < TEETH[2] || q > PRINT || t >= self.t_ko || run.cut.is_some_and(|c| c.0 < TEETH[2]) {
+        if q < TEETH[2] || q > PRINT || t > self.t_ko || run.cut.is_some_and(|c| c.0 < TEETH[2]) {
             return;
         }
         let [sx, sy] = self.posed(t).map_or([1.0; 2], |p| p.1);
@@ -753,6 +773,7 @@ impl Part for Works {
     }
 
     fn beard(&self, t: f64) -> Option<Tug> {
+        let t = self.clock(t);
         let (r, q) = self.past(t)?;
         let (cut, bitten) = match r.since(q) {
             Some((u, _)) => (Some(u), r.cut.is_some_and(|c| c.0 >= TEETH[0])),
@@ -780,6 +801,7 @@ impl Part for Works {
     }
 
     fn out(&self, t: f64) -> bool {
+        let t = self.clock(t);
         self.instrument(t, [0.0; 2]).is_some()
             || self
                 .now(t)
@@ -787,11 +809,11 @@ impl Part for Works {
     }
 
     fn lasts(&self, t: f64) -> bool {
-        self.runs.last().is_some_and(|r| t < r.over)
+        self.runs.last().is_some_and(|r| self.clock(t) < r.over)
     }
 
     fn room(&self, t: f64) -> f64 {
-        let Some((r, q, _)) = self.machine(t) else {
+        let Some((r, q, _)) = self.machine(self.clock(t)) else {
             return 1.0;
         };
         let back = r.since(q).map_or(ss(SINKS[0], CLOSES[1], q), |(u, _)| ss(0.5, 3.0, u));
@@ -814,7 +836,7 @@ impl Part for Works {
     /// The amber light that spills on the canvas round the hole, and the greasy print after it.
     fn paint(&self, p: &PictureCtx, col: &mut [V3], _ic: &[V3], c: &CanvasCtx<'_>) {
         let dark = p.dark_floor();
-        if let Some((_, _, m)) = self.machine(c.t) {
+        if let Some((_, _, m)) = self.machine(self.clock(c.t)) {
             for (j, col) in col.iter_mut().enumerate() {
                 let q = m.off_floor(xz([c.sxp[j], c.szp[j]]));
                 if !near(q) {
@@ -863,7 +885,7 @@ impl Part for Works {
     }
 
     fn items(&self, _p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, u32)> {
-        let t = f.t;
+        let t = self.clock(f.t);
         let mut out = Vec::new();
         let Some((r, q)) = self.now(t) else {
             return out;
@@ -883,7 +905,7 @@ impl Part for Works {
             out.push((deep(self.k) - 0.02, HUB));
         }
         let st = &f.fs[1 - self.k];
-        if t < self.t_ko && st.vis && self.ringed(t) {
+        if t <= self.t_ko && st.vis && self.ringed(t) {
             let w = px(f.cam, xz(st.p)[0], xz(st.p)[1], R_BALL + st.lift).1 - st.air_bias;
             out.push((w - 0.03, RIM));
             if r.holds(q) {
@@ -899,7 +921,7 @@ impl Part for Works {
     }
 
     fn draw(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, which: u32) {
-        let t = f.t;
+        let t = self.clock(f.t);
         let Some((r, q)) = self.now(t) else {
             return;
         };

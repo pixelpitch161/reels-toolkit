@@ -2,6 +2,7 @@
 
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::BAYER;
+use bf_picture::ring::PictureCtx;
 use bf_picture::scene::to_world;
 
 /// A point on the screen, in the small picture's pixels.
@@ -43,4 +44,56 @@ pub(super) fn mix(a: V3, b: V3, s: f64) -> V3 {
 pub(super) fn ss(a: f64, b: f64, x: f64) -> f64 {
     let u = ((x - a) / (b - a)).clamp(0.0, 1.0);
     u * u * (3.0 - 2.0 * u)
+}
+
+/// How long what the clock and the years left on the picture takes to go when a special starts.
+const GOES: f64 = 0.06;
+/// How long the dial takes to come back after it.
+const BACK: f64 = 0.4;
+
+/// When its specials have the ring: from when (a windup included) to when. What the clock and the years left on the
+/// picture, words and marks in the canvas, makes room for them.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Specials(Vec<[f64; 2]>);
+
+impl Specials {
+    pub fn read(p: &PictureCtx, k: usize) -> Specials {
+        let mut all: Vec<[f64; 2]> = Vec::new();
+        for e in p.rec.events.iter().filter(|e| e.who() == Some(k)) {
+            match e.kind.as_str() {
+                "bow_wind" | "bow_start" | "bor_start" | "bog_start" => {
+                    // (a windup and the blow after it are one)
+                    if all.last().is_none_or(|s| s[1] <= e.t) {
+                        all.push([e.t, f64::INFINITY]);
+                    }
+                }
+                "bow_end" | "bor_end" | "bog_end" => {
+                    if let Some(s) = all.last_mut() {
+                        s[1] = s[1].min(e.t);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Specials(all)
+    }
+
+    /// How much is left at `t` of something that came at `t0`: a special that starts on that very step or later takes it
+    /// away.
+    pub fn leave(&self, t0: f64, t: f64) -> f64 {
+        let next = self.0.iter().map(|s| s[0]).find(|&s| s >= t0 - 1e-6);
+        next.map_or(1.0, |s| 1.0 - ss(0.0, GOES, t - s))
+    }
+
+    /// How much of the dial is there at `t`: none of it while a special has the ring.
+    pub fn clear(&self, t: f64) -> f64 {
+        let now = self.0.iter().rev().find(|s| s[0] <= t);
+        now.map_or(1.0, |s| {
+            if t < s[1] {
+                1.0 - ss(0.0, GOES, t - s[0])
+            } else {
+                ss(0.0, BACK, t - s[1])
+            }
+        })
+    }
 }
