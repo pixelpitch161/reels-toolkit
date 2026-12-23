@@ -18,18 +18,21 @@ use bf_picture::page::strike::geom::{
     smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, BRASS, Col, Fx, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, blob, hex, jagged, mix,
-    up,
+    Act, BRASS, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, blob, colour,
+    hex, jagged, mix, up,
 };
 
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(drill_set).marks(tunnel),
-    lv2: Act::new(horn_flash).marks(litter),
-    lv3: Act::new(double_time).marks(steps),
-    low: Act::new(company_front).marks(trodden),
+    lv2: Act::new(horn_flash).marks(litter).hit(QUIET),
+    lv3: Act::new(double_time).marks(steps).hit(QUIET),
+    low: Act::new(company_front).marks(trodden).hit(QUIET),
     wears: None,
 };
+
+/// The shared hit without its star: a special's comes with a frame of ink, and the page must not flash ([`stars`]).
+const QUIET: Hit = Hit { star: 0.0, ..Hit::FULL };
 
 const RED: Col = hex(0xdf2740);
 const RED_LO: Col = hex(0x8d1030);
@@ -41,6 +44,32 @@ const STEEL: Col = hex(0xb4c0d2);
 const LINING: Col = hex(0x3a101c);
 /// What is printed in the paper by a boot.
 const SOLE: Col = hex(0xb79c86);
+
+// ---- The hits
+
+/// The star of every blow, `r` in radius: the show's own, instead of the shared one ([`QUIET`]).
+fn stars(fx: &mut Fx, s: &Strike, r: f64) {
+    for b in &s.blows {
+        // (on a dome it stands on the dome, in ice)
+        let (at, col) = if b.shielded {
+            (polar(b.at, b.way + PI, 1.8), hex(0xa8e2ff))
+        } else {
+            (b.rim, colour(s, b, None))
+        };
+        fx.star(up(at, LOW), r, col, b.now, s.seed + 70 + b.i as u64);
+    }
+}
+
+/// The blows of the wave itself, each ball's first: no dome's answer, no note that joins in, nothing that flew on.
+fn rolls(s: &Strike) -> Vec<&Blow> {
+    let mut out: Vec<&Blow> = Vec::new();
+    for b in s.blows.iter().filter(|b| !b.friendly) {
+        if out.iter().all(|o| o.ball != b.ball) {
+            out.push(b);
+        }
+    }
+    out
+}
 
 // ---- The band's clothes
 
@@ -766,8 +795,24 @@ fn kind(s: &Strike, i: usize) -> usize {
     (i * 2 + (rnd(s.seed, 12) * 4.99) as usize) % 5
 }
 
+/// How many things the crowd throws in, however many of them fly at somebody. The rest is stuck, until it drops out.
+const THROWN_IN: usize = 5;
+
+/// How many things are left in the bell when it has shot.
+fn stuck(s: &Strike) -> usize {
+    THROWN_IN.saturating_sub(s.shots.len())
+}
+
+/// When the `i`th of those drops out, in beats: a beat after the last shot has landed, one an eighth.
+fn drops(s: &Strike, i: usize) -> f64 {
+    let last = s.shots.iter().map(|o| s.b - o.age / s.beat).fold(0.0, f64::max);
+    last + 1.0 + 0.5 * i as f64
+}
+
 fn horn_flash(fx: &mut Fx, s: &Strike) {
-    let n = s.shots.len().clamp(1, 6);
+    let more = stuck(s);
+    let n = s.shots.len() + more;
+    stars(fx, s, 1.1);
     // what has left last, and what leaves next
     let left: Vec<(f64, f64)> = {
         let mut all: Vec<(f64, f64)> = (s.shots.iter()).map(|o| (leaves(s, o).0, o.at(0.0).1)).collect();
@@ -817,12 +862,22 @@ fn horn_flash(fx: &mut Fx, s: &Strike) {
         }
     }
     // the bell: up to catch, round to aim, and back
-    let out = pop(s.on(-4.0, -3.72)) * (1.0 - ei(s.on(0.4, 0.8)));
+    let empty = if more > 0 { drops(s, more - 1) } else { 0.2 };
+    let out = pop(s.on(-4.0, -3.72)) * (1.0 - ei(s.on(empty + 0.3, empty + 0.7)));
     let swings = eio(s.on(first - 0.45, first - 0.1));
-    let kick = if coughs { fade(cough, 0.24) } else { 0.0 };
-    let gone = left.iter().filter(|l| l.0 <= s.b).count() as f64 / n as f64;
+    let hick = (0..more).map(|i| fade(s.since(drops(s, i)), 0.2)).fold(0.0, f64::max);
+    let kick = if coughs { fade(cough, 0.24).max(0.5 * hick) } else { 0.0 };
+    let dropped = (0..more).filter(|&i| drops(s, i) <= s.b).count();
+    let gone = (left.iter().filter(|l| l.0 <= s.b).count() + dropped) as f64 / n as f64;
     let swell = (full - gone).max(0.0);
-    let trouble = if coughs { 0.0 } else { seg(s.b, first - 0.6, first) };
+    // it shakes before it shoots, and once more: there is something left in there
+    let trouble = if !coughs {
+        seg(s.b, first - 0.6, first)
+    } else if more > 0 && dropped == 0 {
+        0.8 * s.on(drops(s, 0) - 0.6, drops(s, 0))
+    } else {
+        0.0
+    };
     if out > 0.03 {
         let sway = 0.14 * sin(s.b * PI);
         let an = turn(-PI / 2.0 + sway, aim, swings) + 0.09 * trouble * sin(s.t * 55.0);
@@ -866,6 +921,39 @@ fn horn_flash(fx: &mut Fx, s: &Strike) {
     );
     for shot in &s.shots {
         flung(fx, s, shot);
+    }
+    for i in 0..more {
+        drops_out(fx, s, i, aim);
+    }
+}
+
+/// The `i`th thing that was stuck: a hiccup, and it drops out of the bell that points to `aim`, and lies before it.
+fn drops_out(fx: &mut Fx, s: &Strike, i: usize, aim: f64) {
+    let since = s.since(drops(s, i));
+    if since < 0.0 {
+        return;
+    }
+    let what = kind(s, s.shots.len() + i);
+    let side = if i.is_multiple_of(2) { 1.0 } else { -1.0 };
+    let from = polar(s.me, aim, 2.4);
+    let rest = off(from, aim, 0.95 - 0.3 * (i / 2) as f64, side * (0.75 + 0.55 * i as f64));
+    let (falls, again) = (seg(since, 0.0, 0.3), seg(since, 0.3, 0.46));
+    let p = along(from, rest, falls);
+    let hop = 0.8 * bump(falls) + 0.3 * bump(again);
+    let lies = if what == CUP { side * PI / 2.0 * falls } else { 0.0 };
+    thing(
+        fx,
+        what,
+        up((p.0, p.1 - 0.4 * hop), 0.8 + hop + 1.4 * (1.0 - falls)),
+        side * TAU * (falls - 1.0) * 0.5 + lies + 0.12 * ring(since - 0.46, 3.0, 0.6),
+        lerp(0.62, 0.96, falls),
+        s.dir(),
+        fade(since - 0.3, 0.14),
+    );
+    fx.dust(rest, 0.9, seg(since, 0.28, 0.6), s.seed + 200 + i as u64);
+    if what == DUCK {
+        // quack
+        fx.blast(up(from, MID + 0.6), aim, 1.9, 1.0, YELLOW, (since - 0.02) / 0.34, 3);
     }
 }
 
@@ -1035,6 +1123,7 @@ fn stance(s: &Strike, shot: &Shot) -> (P, f64) {
 }
 
 fn double_time(fx: &mut Fx, s: &Strike) {
+    stars(fx, s, 1.3);
     let Some(first) = s.shots.first() else { return };
     let second = s.shots.get(1).unwrap_or(first);
     let ground = (s.me.0, s.me.1 + 2.55);
@@ -1179,7 +1268,9 @@ fn double_time(fx: &mut Fx, s: &Strike) {
         let n = (s.b * 4.0).floor();
         fx.dust((at.0 - 0.5 * facing, at.1), 1.0, s.b * 4.0 - n, s.seed + n.abs() as u64);
     }
-    for (b, side) in s.blows.iter().take(2).zip([face, face2]) {
+    // (its own two kicks: what comes of them later is no boot's)
+    for b in s.blows.iter().filter(|b| b.slot <= 2 && !b.friendly) {
+        let side = if b.slot == 0 { face } else { face2 };
         // the boot's print stays on the glass for a moment; the kick lifts the ball
         if b.landed() && !b.popped && !b.shielded {
             let up_ = bump(seg(b.age, 0.0, 0.34));
@@ -1301,11 +1392,12 @@ struct Row {
 
 impl Row {
     fn new(s: &Strike) -> Row {
-        let down = s.blows.first().is_some_and(|b| sin(b.way) > 0.7);
+        let rolls = rolls(s);
+        let down = rolls.first().is_some_and(|b| sin(b.way) > 0.7);
         let dir = if down { 1.0 } else { s.dir() };
         // a blow's place in the row, and how far on it lies along the way they march
         let put = |p: P| if down { (p.0, p.1) } else { (p.1, dir * p.0) };
-        let hits: Vec<(f64, f64)> = (s.blows.iter())
+        let hits: Vec<(f64, f64)> = (rolls.iter())
             .map(|b| {
                 let (q, on) = put(b.at);
                 (q, on - PACE * 0.5 * b.slot as f64 - TREADS)
@@ -1449,6 +1541,7 @@ fn marcher(fx: &mut Fx, place: Place, walk: Walk, bob: f64, sunk: Option<f64>, s
 }
 
 fn company_front(fx: &mut Fx, s: &Strike) {
+    stars(fx, s, 1.1);
     let row = Row::new(s);
     let count = row.lanes.len();
     let steps = 2.0 * (s.b - STEP_OFF);
@@ -1525,7 +1618,7 @@ fn company_front(fx: &mut Fx, s: &Strike) {
             );
         }
     }
-    for b in s.blows.iter().filter(|b| b.landed() && !b.popped && !b.shielded) {
+    for b in (rolls(s).into_iter()).filter(|b| b.landed() && !b.popped && !b.shielded) {
         // flat under the boot, until the boot is gone; then it springs up again
         let flat = lerp(0.45, 1.0, seg(b.age, 0.0, 0.12)) * (1.0 - eo(seg(b.age, 0.36, 0.48)));
         let boing = ring(b.age - 0.42, 3.4, 0.7);
@@ -1556,7 +1649,7 @@ fn straggler(fx: &mut Fx, s: &Strike, row: &Row) {
     const SHORT: f64 = 1.2;
     const THROWN: f64 = 4.2;
     const K: f64 = 0.6;
-    let first = s.blows.first();
+    let first = rolls(s).first().copied();
     let lane = first
         .and_then(|b| {
             (0..row.lanes.len()).min_by(|&i, &j| {

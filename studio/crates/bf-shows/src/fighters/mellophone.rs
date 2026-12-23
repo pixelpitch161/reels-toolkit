@@ -14,7 +14,8 @@ use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Pen, Place, Pose, Shot, Show, Strike, Tool, WHITE, hex, mix, up,
+    Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Pen, Place, Pose, Shot, Show, Strike, Tool, WHITE, colour, hex,
+    mix, up,
 };
 
 /// The show.
@@ -25,13 +26,13 @@ pub const SHOW: Show = Show {
         ..Hit::FULL
     }),
     lv2: Act::new(horns_up).marks(laundry).hit(Hit {
-        star: 0.7,
+        star: 0.0,
         dust: 1.0,
         ..Hit::FULL
     }),
-    lv3: Act::new(press_box).marks(album).hit(Hit { star: 0.8, ..Hit::FULL }),
+    lv3: Act::new(press_box).marks(album).hit(Hit { star: 0.0, ..Hit::FULL }),
     low: Act::new(stadium_echo).marks(prints).hit(Hit {
-        star: 0.7,
+        star: 0.0,
         dust: 1.4,
         ..Hit::FULL
     }),
@@ -585,10 +586,14 @@ fn lie(s: &Strike, i: usize) -> f64 {
 /// What the ball in the shirts does: each blow turns it, the last shirt is so big that it looks down at itself, left and
 /// right, shakes, and is out of them.
 fn dressed(fx: &mut Fx, s: &Strike, lands: &[f64]) {
-    let Some(b) = s.blows.iter().rfind(|b| b.landed() && !b.popped && !b.shielded) else {
+    // (the shirts' own blows: nothing that joins in later)
+    let shirts =
+        |b: &&Blow| (s.shots.iter()).any(|shot| (b.age - shot.age).abs() < 1e-3 && dist(b.at, end_of(shot).0) < 0.7);
+    let own = || s.blows.iter().filter(shirts);
+    let Some(b) = own().rfind(|b| b.landed() && !b.popped && !b.shielded) else {
         return;
     };
-    let n = s.blows.iter().filter(|o| o.landed() && o.ball == b.ball).count();
+    let n = own().filter(|o| o.landed() && o.ball == b.ball).count();
     let shocked = lands.iter().map(|&t| ring(s.since(t), 2.0, 0.5)).sum::<f64>();
     let looks = bump(s.on(2.3, 2.6)) - bump(s.on(2.6, 2.9));
     let shakes = if s.b > DROPS && s.b < DROPS + 0.4 {
@@ -651,15 +656,43 @@ fn laundry(fx: &mut Fx, s: &Strike) {
     }
 }
 
+/// The star of every blow, `r` in radius: the show's own, because the shared one of a special comes with a frame of ink, and
+/// the page must not flash.
+fn stars(fx: &mut Fx, s: &Strike, r: f64) {
+    for b in &s.blows {
+        // (on a dome it stands on the dome, in ice)
+        let (at, col) = if b.shielded {
+            (polar(b.at, b.way + PI, 1.8), hex(0xa8e2ff))
+        } else {
+            (b.rim, colour(s, b, None))
+        };
+        fx.star(up(at, LOW), r, col, b.now, s.seed + 70 + b.i as u64);
+    }
+}
+
 // ---- PRESS BOX: hold it...
 
 /// When the cameras fire their prints, in beats.
 const FIRES: f64 = -0.62;
 
+/// How many cameras there are, however many of them have somebody to shoot.
+const CAMERAS: usize = 5;
+
+/// The camera that takes the shot `shot`: they are spread among them all, and none shoots across another.
+fn whose(s: &Strike, shot: &Shot, n: usize) -> usize {
+    let across = |o: &Shot| sin(o.at(0.0).1 - s.way);
+    let rank = (s.shots.iter())
+        .filter(|o| (across(o), o.i) < (across(shot), shot.i))
+        .count();
+    ((rank as f64 + 0.5) * n as f64 / s.shots.len() as f64) as usize
+}
+
 fn press_box(fx: &mut Fx, s: &Strike) {
-    let n = s.shots.len();
-    for (i, shot) in s.shots.iter().enumerate() {
-        let lands = s.b - shot.age / s.beat;
+    stars(fx, s, 1.1);
+    let n = s.shots.len().max(CAMERAS);
+    for i in 0..n {
+        let taken = s.shots.iter().find(|o| whose(s, o, n) == i);
+        let lands = taken.map_or(0.0, |shot| s.b - shot.age / s.beat);
         let across = i as f64 - 0.5 * (n as f64 - 1.0);
         let stand = polar(s.me, s.way + 0.66 * across, 2.75);
         // up they pop, an eighth apart, and click
@@ -668,8 +701,8 @@ fn press_box(fx: &mut Fx, s: &Strike) {
         let fires = lands + FIRES;
         let clicks = [comes + 0.25, fires].map(|b| s.since(b));
         camera(fx, stand, k, clicks, s.seed + i as u64);
-        if s.b >= fires {
-            photograph(fx, s, shot, i, stand);
+        if let Some(shot) = taken.filter(|_| s.b >= fires) {
+            photograph(fx, s, shot, shot.i, stand);
         }
     }
     poses(fx, s, n);
@@ -853,6 +886,17 @@ const SINKS: f64 = 0.7;
 /// How far apart the hands stand in the stand.
 const SEATS: (f64, f64) = (2.45, 2.75);
 
+/// The blows of the wave itself, each ball's first: no dome's answer, no note that joins in, nothing that flew on.
+fn rolls(s: &Strike) -> Vec<&Blow> {
+    let mut out: Vec<&Blow> = Vec::new();
+    for b in s.blows.iter().filter(|b| !b.friendly) {
+        if out.iter().all(|o| o.ball != b.ball) {
+            out.push(b);
+        }
+    }
+    out
+}
+
 /// When the wave passes a place on the page: from the blows, each of which has its own eighth.
 struct Wave {
     hits: Vec<(P, f64)>,
@@ -863,7 +907,8 @@ struct Wave {
 
 impl Wave {
     fn new(s: &Strike) -> Wave {
-        let hits: Vec<(P, f64)> = s.blows.iter().map(|b| (b.at, 0.5 * b.slot as f64)).collect();
+        let rolls = rolls(s);
+        let hits: Vec<(P, f64)> = rolls.iter().map(|b| (b.at, 0.5 * b.slot as f64)).collect();
         // the straight line that fits them best
         let n = hits.len().max(1) as f64;
         let (mx, mt) = hits.iter().fold((0.0, 0.0), |m, h| (m.0 + h.0.0 / n, m.1 + h.1 / n));
@@ -871,13 +916,9 @@ impl Wave {
             (m.0 + (h.0.0 - mx) * (h.1 - mt), m.1 + (h.0.0 - mx) * (h.0.0 - mx))
         });
         let pace = if under > 1.0 { over / under } else { 0.0 };
-        // (hits one above the other say nothing: then it rolls the way the blows do)
-        let least = 0.09;
-        let pace = if pace.abs() < least {
-            least * s.dir() * if pace < 0.0 { -1.0 } else { 1.0 }
-        } else {
-            pace
-        };
+        // (hits one above the other say nothing: it rolls the way the blows do)
+        let left = rolls.first().map_or(s.dir(), |b| cos(b.way)) < 0.0;
+        let pace = pace.abs().max(0.09) * if left { -1.0 } else { 1.0 };
         Wave {
             zero: mt - pace * mx,
             pace,
@@ -898,6 +939,7 @@ impl Wave {
 }
 
 fn stadium_echo(fx: &mut Fx, s: &Strike) {
+    stars(fx, s, 1.0);
     let wave = Wave::new(s);
     alone(fx, s, &wave);
     // the whole stand: everybody but where a ball is
@@ -931,8 +973,8 @@ fn stadium_echo(fx: &mut Fx, s: &Strike) {
             );
         }
     }
-    for b in &s.blows {
-        tossed(fx, s, b);
+    for b in rolls(s) {
+        tossed(fx, s, b, wave.pace.signum());
     }
     // and the echo: its own balls do it too
     for mate in &s.mates {
@@ -977,7 +1019,7 @@ fn raised(fx: &mut Fx, p: P, b: f64, k: f64, gold: bool, seed: u64) {
 /// The one who tries to start it: up, looks about, down again; once more; and then they all come.
 fn alone(fx: &mut Fx, s: &Strike, wave: &Wave) {
     // (it stands where the wave will begin, clear of every ball)
-    let Some(first) = s.blows.iter().min_by_key(|b| b.slot) else {
+    let Some(first) = rolls(s).first().copied() else {
         return;
     };
     let back = -wave.pace.signum();
@@ -1025,8 +1067,9 @@ fn alone(fx: &mut Fx, s: &Strike, wave: &Wave) {
     }
 }
 
-/// A ball the wave takes: three hands under it throw it up, it turns over in the air, comes down into them, hops, hops.
-fn tossed(fx: &mut Fx, s: &Strike, b: &Blow) {
+/// A ball the wave takes: three hands under it throw it up, it turns over in the air (to the side `dir`, as the wave
+/// goes), comes down into them, hops, hops.
+fn tossed(fx: &mut Fx, s: &Strike, b: &Blow, dir: f64) {
     let at = 0.5 * b.slot as f64;
     let since = s.b - at;
     for (i, (x, y)) in [(-1.35, 1.15), (0.0, 1.75), (1.35, 1.15)].into_iter().enumerate() {
@@ -1068,7 +1111,7 @@ fn tossed(fx: &mut Fx, s: &Strike, b: &Blow) {
         Pose {
             off: (0.0, -0.75 * high),
             lift: high,
-            roll: 360.0 * turned * s.dir(),
+            roll: 360.0 * turned * dir,
             squash: -0.24 * caught,
             way: PI / 2.0,
             ..Pose::REST
@@ -1078,7 +1121,7 @@ fn tossed(fx: &mut Fx, s: &Strike, b: &Blow) {
 
 /// Where the wave has been: rows of hands on the paper, pale.
 fn prints(fx: &mut Fx, s: &Strike) {
-    for (j, b) in s.blows.iter().enumerate() {
+    for (j, b) in rolls(s).into_iter().enumerate() {
         let a = seg(b.age, 0.1, 0.4);
         if a <= 0.0 || !fx.seen(b.at, 4.0) {
             continue;

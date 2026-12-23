@@ -505,24 +505,26 @@ fn flanking_call(fx: &mut Fx, s: &Strike) {
         }
     }
     // the blows, each from its own side
-    for (j, b) in s.blows.iter().enumerate().take(2) {
+    let hit = Hit {
+        star: 0.0,
+        dust: 1.2,
+        chips: 0.5,
+        ..Hit::FULL
+    };
+    for b in &s.blows {
+        let j = b.slot / 2;
+        if b.friendly || b.slot % 2 > 0 || j > 1 || dist(b.at, whom[j]) > 0.7 {
+            // (a dome's answer, a note that joins in, what flew on: none of the two's)
+            land(fx, s, b, &hit);
+            continue;
+        }
         let way = if (j == 0) == (dir > 0.0) { 0.0 } else { PI };
         let from = Blow {
             way,
             rim: polar(b.at, way + PI, 1.0),
             ..*b
         };
-        land(
-            fx,
-            s,
-            &from,
-            &Hit {
-                star: 0.0,
-                dust: 1.2,
-                chips: 0.5,
-                ..Hit::FULL
-            },
-        );
+        land(fx, s, &from, &hit);
         fluff(fx, up(b.at, MID + 0.4), 1.3, 3.4, 9, b.age, s.seed + 30 + j as u64);
         whump(fx, from.rim, b.age, 1.9, s.seed + 50 + j as u64);
         if b.landed() && !b.popped && !b.shielded {
@@ -664,6 +666,52 @@ fn feather_shower(fx: &mut Fx, s: &Strike) {
             settles(fx, s, shot, i);
         }
     }
+    for i in 0..LIGHT {
+        weightless(fx, s, i, over);
+    }
+}
+
+/// How many feathers of the shower are as light as they look.
+const LIGHT: usize = 5;
+
+/// The `i`th of those: it rocks down to an empty place over there, slower than all the others, lies there, and nothing
+/// happens at all.
+fn weightless(fx: &mut Fx, s: &Strike, i: usize, over: P) {
+    let seed = s.seed + 300 + 11 * i as u64;
+    let (w, h) = s.page;
+    let free = |p: P| s.foes.iter().chain(s.mates.iter()).all(|f| dist(f.at, p) > 2.6);
+    // (the places are spread down the half of the page, each in its own fifth)
+    let place = |t: u64| {
+        let (x, y) = (rnd(seed, 2 * t), rnd(seed, 2 * t + 1));
+        (
+            w * (0.5 + s.dir() * lerp(0.06, 0.43, x)),
+            lerp(3.0, h - 1.6, (i as f64 + y) / LIGHT as f64),
+        )
+    };
+    let Some(c) = (0..8).map(place).find(|&p| free(p)) else {
+        return;
+    };
+    let born = -3.5 + 0.5 * (i % 4) as f64;
+    let lands = 1.6 + 0.32 * i as f64;
+    let u = s.on(born, lands);
+    if u <= 0.0 {
+        return;
+    }
+    let side = if rnd(seed, 40) > 0.5 { 1.0 } else { -1.0 };
+    let line = curve(over, (0.5 * (over.0 + c.0), over.1.min(c.1) - 5.0), c, 16);
+    let q = (eo(u) * 16.0).min(15.999);
+    let p = along(line[q as usize], line[q as usize + 1], q.fract());
+    let rock = side * sin(s.b * PI * 1.1 + 1.7 * i as f64) * (1.0 - u * u);
+    feather(
+        fx,
+        up(
+            (p.0 + 0.9 * rock, p.1 + 0.3 * rock.abs()),
+            lerp(MID + 2.4, LOW - 0.3, ei(u)),
+        ),
+        side * PI / 2.0 + 0.7 * rock + 0.3 * rnd2(seed, 41),
+        0.56 * pop(seg(u, 0.0, 0.12)) * (1.0 - ei(s.on(3.5, 3.95))),
+        0.9 * side,
+    );
 }
 
 /// Where the feather of `shot` settles: on top of a ball, or on the page (never beside it: the wood does not crack).
