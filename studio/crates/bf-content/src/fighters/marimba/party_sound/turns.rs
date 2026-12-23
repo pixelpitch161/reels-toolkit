@@ -5,7 +5,7 @@ use bf_core::harmony::HarmonyError;
 use bf_sound::synth::mtof;
 use bf_sound::voice::engine2::play::{Mallet, Play};
 
-use super::{Plan, dead, first, foley, hard, int, num, over_by, roll, seed_at, shaft, tone};
+use super::{BREATH, HELD, HELD_LONG, Plan, dead, first, foley, hard, int, num, over_by, roll, seed_at, shaft, tone};
 
 /// The little hop comes this much of a beat before the big one.
 const DA: f64 = 1.0 / 3.0;
@@ -39,6 +39,9 @@ impl Plan<'_> {
             "mba_wrap" => {
                 self.fx("wrap", t, foley::wrap(seed), 1.4);
                 if int(e, 5) == 1 {
+                    // (blindfolded, it has little to say)
+                    let z = first(later, &["mba_bonk", "mba_end"]).map_or(t + 2.0 * beat, |n| n.t);
+                    self.room(t, z.min(over_by(later)), 1.0, 0.45);
                     // it is spun: up and down the bars, slower and slower
                     let mut at = t;
                     for (secs, a, b) in [(0.2, 60, 79), (0.27, 79, 60), (0.38, 60, 76)] {
@@ -84,17 +87,19 @@ impl Plan<'_> {
             }
             // the first clap: the enemy whacks the post
             "mba_post" => {
+                self.breath(t, HELD, 0.8 * BREATH);
+                self.breath(t + 0.5 * beat, HELD, 0.5 * beat);
                 let (a, b) = self.claps(t)?;
-                self.bars("clap", t, &[a, b], |m| hard(m, 0.4 * beat), 1.0);
-                self.fx("clap", t, foley::whack(0.85, seed), 1.15);
+                self.bars("clap", t, &[a, b], |m| hard(m, 0.4 * beat), 1.2);
+                self.fx("clap", t, foley::whack(0.85, seed), 1.3);
                 self.fx("clap", t, foley::boing(mtof(f64::from(a)), 0.45 * beat, seed + 1), 0.4);
             }
             // and the second: itself
             "mba_face" => {
                 let (a, b) = self.claps(t)?;
                 let low = self.tunes.under(t, a)?;
-                self.bars("clap", t, &[low, a, b - 12], |m| hard(m, 0.8 * beat), 1.05);
-                self.thwock(t, 1.05, 1.25);
+                self.bars("clap", t, &[low, a, b - 12], |m| hard(m, 0.8 * beat), 1.35);
+                self.thwock(t, 1.05, 1.7);
             }
             // round it goes, and nothing; and nobody claps
             "mba_swing" => {
@@ -102,7 +107,7 @@ impl Plan<'_> {
                 if soon(lands, e.t) {
                     let z = self.on(lands);
                     self.air(t + 0.2 * beat, 0.4 * beat, 2000.0, 0.4);
-                    self.room(z - 0.5 * beat, z, 0.12);
+                    self.breath(z, HELD_LONG, (z - t - 0.1 * beat).clamp(0.2, BREATH));
                     self.fx("round", z - 0.8 * beat, foley::swing(0.8 * beat, seed), 0.3);
                 }
             }
@@ -110,9 +115,9 @@ impl Plan<'_> {
             "mba_bonk" => {
                 let low = self.tunes.root(t, 43)?;
                 let chord = [low, self.tunes.tone(t, 2, low)?, low + 12, low + 24];
-                self.bars("bonk", t, &chord, |m| hard(m, beat), 1.1);
-                self.fx("bonk", t, foley::whack(1.35, seed), 1.5);
-                self.fx("bonk", t, foley::bonk(seed), 0.6);
+                self.bars("bonk", t, &chord, |m| hard(m, beat), 1.5);
+                self.fx("bonk", t, foley::whack(1.35, seed), 1.9);
+                self.fx("bonk", t, foley::bonk(seed), 0.8);
             }
             // the post has the mallet now, and leans back
             "mba_bend" => {
@@ -130,10 +135,11 @@ impl Plan<'_> {
                 let hits = num(e, 5);
                 let at = if soon(hits, e.t) { self.on(hits) } else { return Ok(()) };
                 if at < over_by(later) + 1e-6 {
+                    self.breath(at, HELD_LONG, 0.9 * BREATH);
                     self.gliss("springs", t, 55, 79, (at - t).max(0.05), 0.55)?;
                     let chord = [low, self.tunes.tone(at, 2, low)?, low + 24];
-                    self.bars("bonk", at, &chord, |m| hard(m, beat), 1.05);
-                    self.thwock(at, 1.1, 1.35);
+                    self.bars("bonk", at, &chord, |m| hard(m, beat), 1.4);
+                    self.thwock(at, 1.1, 1.8);
                 }
             }
             "mba_home" => {
@@ -261,9 +267,11 @@ impl Plan<'_> {
             // nothing at all. Only the camera
             "mbb_waits" => {
                 self.quiet(t, later);
-                for j in 0..4u64 {
-                    let at = t + 0.25 * j as f64 * beat;
-                    self.fx_at("films", at, foley::click(seed + j), 0.8, -0.45);
+                let z = first(later, &["mbb_bonk"]).map_or(t + beat, |n| self.on(n.t));
+                self.nothing(t, z.min(over_by(later)));
+                for j in 0..2u64 {
+                    let at = t + (0.25 + 0.25 * j as f64) * beat;
+                    self.fx_at("films", at, foley::click(seed + j), 0.5, -0.45);
                 }
             }
             "mbb_bonk" => {
@@ -272,9 +280,9 @@ impl Plan<'_> {
                     accent: 1.0,
                     ..hard(m, 1.4 * beat)
                 };
-                self.bars("bonk", t, &answer, play, 1.25);
-                self.fx("bonk", t, foley::bonk(seed), 2.1);
-                self.fx("bonk", t, foley::whack(1.5, seed + 1), 1.0);
+                self.bars("bonk", t, &answer, play, 1.35);
+                self.fx("bonk", t, foley::bonk(seed), 2.3);
+                self.fx("bonk", t, foley::whack(1.5, seed + 1), 1.3);
                 // all its cones fly off, one after the other
                 for j in 0..int(e, 5).clamp(0, 5) {
                     let x = foley::pop(seed + 2 + j as u64);

@@ -5,11 +5,12 @@ use bf_core::harmony::HarmonyError;
 use bf_sound::voice::engine2::play::{Mallet, Play};
 
 use super::tunes::RUN;
-use super::{Plan, dead, first, foley, hard, int, num, over_by, roll, seed_at, tone};
+use super::{BREATH, HELD, HELD_LONG, Plan, dead, first, foley, hard, int, num, over_by, roll, seed_at, shaft, tone};
 
 /// What a whack hit, as `mb_whack` says it.
 mod what {
     pub const FLOOR: i64 = 0;
+    pub const BURST: i64 = 2;
     pub const POST: i64 = 3;
     pub const DAD: i64 = 4;
     pub const ROPE: i64 = 5;
@@ -27,7 +28,10 @@ const FOUR: i64 = 2;
 const OPEN: i64 = 3;
 
 /// How loud the noise of a WHACK is, over everything else in its bar.
-const WHACK: f64 = 1.35;
+const WHACK: f64 = 1.75;
+
+/// How loud its note is: 1 is a note of the tune.
+const LAST: f64 = 1.35;
 
 /// The middle of the instrument, where a note is put that belongs to no line.
 const MIDDLE: i32 = 67;
@@ -37,12 +41,23 @@ impl Plan<'_> {
         let (t, beat) = (self.on(e.t), self.beat);
         let seed = seed_at(e.t);
         match e.kind.as_str() {
-            "mb_bar" => self.line(e, later)?,
+            "mb_bar" => {
+                self.wound = false;
+                self.line(e, later)?;
+            }
+            // broken off: a hand on all the bars
+            "mb_off" => {
+                for what in [
+                    "run", "thirds", "bass", "chords", "wind", "wide", "pat", "slide", "sticks",
+                ] {
+                    self.damp(what, e.t);
+                }
+            }
             // caught by the spin
             "mb_clip" => {
-                self.fx("clip", t, foley::whack(0.75, seed), 0.7);
+                self.fx("clip", t, foley::whack(0.75, seed), 0.6);
                 let m = self.tunes.near(t, MIDDLE)?;
-                self.bars("clip", t, &[m, m - 12], |m| tone(m, 0.5 * beat, 0.9), 0.8);
+                self.bars("clip", t, &[m, m - 12], |m| tone(m, 0.3 * beat, 0.8), 0.66);
             }
             // it was hit, and spins on: the three notes of its spin twice, at double speed
             "mb_wide" => {
@@ -61,14 +76,15 @@ impl Plan<'_> {
                 _ => self.fx("poke", t, foley::shuffle(0.09, seed), 0.4),
             },
             // a low roll grows under the wind-up, and stops short of the end
-            "mb_wind" => {
+            "mb_wind" if !self.wound => {
+                self.wound = true;
                 let lands = num(e, 5);
                 let z = if lands > t && lands < t + 2.0 * beat {
                     lands
                 } else {
                     t + beat
                 };
-                let secs = z - t - 0.14 * beat;
+                let secs = z.min(over_by(later)) - t - 0.14 * beat;
                 if secs > 0.12 {
                     let low = self.tunes.root(z, 40)?;
                     for m in [low, low + 12] {
@@ -81,8 +97,8 @@ impl Plan<'_> {
                 let j = int(e, 3).rem_euclid(4) as usize;
                 let m = self.tunes.near(t, MIDDLE)?;
                 let m = [m, m, m, self.tunes.over(t, m)?][j];
-                self.bars("pat", t, &[m, m - 12], |m| dead(m, 0.7), 0.6);
-                self.fx("pat", t, foley::pat(seed), 0.8);
+                self.bars("pat", e.t, &[m, m - 12], |m| dead(m, 0.7), 0.6);
+                self.fx("pat", e.t, foley::pat(seed), 0.8);
             }
             "mb_whack" => self.whack(e)?,
             // a gourd whose skin buzzes: every cone a tone of the chord higher
@@ -105,7 +121,7 @@ impl Plan<'_> {
                         1.0 + 0.11 * size.min(2.0)
                     };
                 }
-                self.fx("burst", t, foley::burst(1.0, seed), 1.4);
+                self.fx("burst", t, foley::burst(1.0, seed), 2.1);
                 let low = self.tunes.root(t, 43)?;
                 let chord = [
                     low,
@@ -113,7 +129,7 @@ impl Plan<'_> {
                     self.tunes.tone(t, 1, low + 12)?,
                     low + 24,
                 ];
-                self.bars("burst", t, &chord, |m| hard(m, beat), 0.8);
+                self.bars("burst", t, &chord, |m| hard(m, beat), 1.0);
                 self.gliss("burst", t + 0.12 * beat, 84, 52, 0.8 * beat, 0.5)?;
             }
             "mb_sweet" => {
@@ -130,7 +146,12 @@ impl Plan<'_> {
             "mb_eaten" if int(e, 4) == 2 => self.fx("eaten", e.t, foley::wrapper(0.09, seed), 0.2),
             // somebody goes on a sweet: down the bars, or up
             "mb_slide" => {
-                let secs = (num(e, 8) - e.t).clamp(0.2, 1.5);
+                // (its own way ends where it finds somebody, mallet first)
+                let ends = match first(later, &["mb_whack", "mb_bar", "mb_off"]) {
+                    Some(n) if int(e, 3) == 0 => n.t.min(num(e, 8)),
+                    _ => num(e, 8),
+                };
+                let secs = (ends - e.t).clamp(0.2, 1.5);
                 let (a, b) = if int(e, 3) == 0 { (55, 81) } else { (81, 55) };
                 self.gliss("slide", t, a, b, secs, 0.6)?;
                 self.fx("slide", t, foley::squeak(secs.min(0.6), 520.0, 900.0, seed), 0.16);
@@ -239,25 +260,52 @@ impl Plan<'_> {
         let waits: Vec<(f64, f64)> = [
             of("mb_pat").map(|t| (t, hits.iter().map(|h| h.0).find(|h| *h > t).unwrap_or(t + beat))),
             of("mb_wide").map(|t| (t, t + beat)),
+            // (and while it slides across the ring on a sweet itself)
+            within
+                .iter()
+                .find(|n| n.kind == "mb_slide" && int(n, 3) == 0)
+                .map(|n| (n.t, cut)),
         ]
         .into_iter()
         .flatten()
         .collect();
+        // everybody waits for it, whether it finds anybody or not
+        let slides = within.iter().any(|n| n.kind == "mb_slide" && int(n, 3) == 0);
+        for (i, &(w, hit)) in hits.iter().enumerate() {
+            if hit >= 0 && !slides && w > t0 + 0.2 * beat {
+                let (held, secs) = match kind {
+                    _ if hit == what::BURST => (HELD_LONG, BREATH),
+                    OPEN => (HELD, 0.75 * BREATH),
+                    // (one breath for all four)
+                    FOUR if i == 0 => (HELD, BREATH),
+                    FOUR => (HELD, w - hits[i - 1].0),
+                    _ => (HELD, BREATH),
+                };
+                self.breath(w, held, secs);
+            }
+        }
+        if kind == FOUR {
+            // four sticks out of the bag
+            for j in 0..4 {
+                let at = t0 + 0.125 * f64::from(j) * beat;
+                let m = self.tunes.tone(at, 0, 72)? + 12 * (j % 2);
+                self.bar("sticks", at, shaft(m, 0.8), 0.5);
+            }
+        }
         let n = self.lines;
         self.lines += 1;
+        let mut climbs: Option<i32> = None;
         let mut from = if kind == TUGS { t0 + beat } else { t0 };
         let mut before = -1;
         for (i, &(w, hit)) in hits.iter().enumerate() {
             let (mut notes, last) = if kind == FOUR {
-                // one, three, five, eight
-                let root = self.tunes.root(w, 60)?;
-                let tones = [
-                    root,
-                    self.tunes.tone(w, 1, root)?,
-                    self.tunes.tone(w, 2, root)?,
-                    root + 12,
-                ];
-                (Vec::new(), tones[i % 4])
+                // one, three, five, eight: whatever chord comes meanwhile, always the next tone up
+                let next = match climbs {
+                    None => self.tunes.root(w, 60)?,
+                    Some(m) => self.tunes.over(w, m)?,
+                };
+                climbs = Some(next);
+                (Vec::new(), next)
             } else if kind == OPEN {
                 let turn = self.tunes.cucaracha(n + i, w)?;
                 let next = hits.get(i + 1).map_or(cut, |h| h.0);
@@ -336,7 +384,7 @@ impl Plan<'_> {
                 self.fx("tok", t, foley::tok(seed), 1.25);
             }
             // (its note is the BOING)
-            what::POST => self.thwock(t, 0.8 * head, 0.8 * WHACK),
+            what::POST => self.thwock(t, 0.8 * head, 0.7 * WHACK),
             what::DAD => {
                 self.air(t, 0.17, 1500.0, 0.26);
                 self.fx("tok", t, foley::tok(seed), 1.25);
@@ -350,22 +398,29 @@ impl Plan<'_> {
             }
             what::FROM_ABOVE => {
                 let low = last - 24;
-                self.bars("whack", t, &[last, last - 12, low.max(40)], |m| hard(m, beat), 1.0);
+                self.bars("whack", t, &[last, last - 12, low.max(40)], |m| hard(m, beat), LAST);
                 self.thwock(t, 1.3 * head, WHACK);
             }
             what::BACKSWING => {
-                self.bars("whack", t, &[last, under], |m| hard(m, 0.5 * beat), 0.95);
+                self.bars("whack", t, &[last, under], |m| hard(m, 0.5 * beat), 0.95 * LAST);
                 self.thwock(t, 0.9 * head, 0.8 * WHACK);
             }
             what::BACKHAND => {
                 let over = self.tunes.over(t, last)?;
                 let high = if over > 81 { last } else { over };
-                self.bars("whack", t, &[high, last - 12], |m| hard(m, beat), 1.0);
+                self.bars("whack", t, &[high, last - 12], |m| hard(m, beat), LAST);
                 self.thwock(t, 0.95 * head, 0.9 * WHACK);
             }
+            // (more note than noise: they are a chord, one after the other)
             what::ONE_OF_FOUR => {
-                self.bars("whack", t, &[last, last - 12], |m| hard(m, 0.8 * beat), 0.95);
-                self.thwock(t, 0.8, 0.75 * WHACK);
+                // (a hand on the one before it, so that each is heard)
+                self.damp("whack", t - 0.05);
+                let mut notes = vec![last, last - 12];
+                if last + 12 <= 81 {
+                    notes.push(last + 12);
+                }
+                self.bars("whack", t, &notes, |m| hard(m, beat), 1.2 * LAST);
+                self.thwock(t, 0.8, 0.5 * WHACK);
             }
             hit => {
                 let mut chord = vec![last, under, last - 12];
@@ -373,7 +428,7 @@ impl Plan<'_> {
                     chord.push(self.tunes.root(t, 43)?);
                 }
                 chord.dedup();
-                self.bars("whack", t, &chord, |m| hard(m, beat), 1.0);
+                self.bars("whack", t, &chord, |m| hard(m, beat), LAST);
                 self.thwock(t, head, WHACK);
                 if hit == what::OFF_THE_ROPE {
                     self.fx("twang", t, foley::twang(98.0, seed + 2), 0.6);

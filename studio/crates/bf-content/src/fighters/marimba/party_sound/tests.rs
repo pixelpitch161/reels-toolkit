@@ -1,6 +1,6 @@
 //! The part on made-up fights: what each event is worth, and that nothing that can happen to a fight breaks it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bf_core::event::{Event, Value};
 use bf_core::grid::Grid;
@@ -86,7 +86,9 @@ fn a_bar_is_a_line_of_the_tune_and_the_enemy_is_its_last_note() {
             assert_eq!(p.mallet, Some(Mallet::HardYarn));
         }
         assert_eq!(count(&cues, "cone"), 1);
-        assert!(dips.is_empty(), "the band plays on");
+        // the band plays on, and holds its breath for the last moment
+        assert!(dips.len() == 1 && !dips[0].hush && dips[0].to > 0.3);
+        assert!((dips[0].z - whack).abs() < 1e-6 && dips[0].a > whack - 1.5 * g.beat);
     }
 }
 
@@ -162,9 +164,15 @@ fn the_enemy_supplies_the_claps_and_the_last_ones_come_late() {
     }
     let claps = notes(&cues, "clap");
     assert!(claps.iter().any(|c| (c.0 - at(6.0)).abs() < 1e-6) && claps.iter().any(|c| (c.0 - at(6.5)).abs() < 1e-6));
-    // half a beat of nearly nothing, and then from behind
-    assert_eq!(dips.len(), 1);
-    assert!((dips[0].a - at(9.5)).abs() < 1e-6 && (dips[0].z - at(10.0)).abs() < 1e-6 && !dips[0].hush);
+    // blindfolded it has less to say; a breath before each clap, then nearly a beat of nearly nothing, and from behind
+    let blind = dips[0];
+    assert!(blind.to == 1.0 && blind.foe < 0.5 && (blind.z - at(10.0)).abs() < 1e-6);
+    let breaths: Vec<f64> = dips[1..].iter().map(|d| d.z).collect();
+    assert_eq!(breaths.len(), 3);
+    for (z, b) in breaths.iter().zip([6.0, 6.5, 10.0]) {
+        assert!((z - at(b)).abs() < 1e-6);
+    }
+    assert!(dips[3].a > at(9.0) && dips[3].a < at(9.4) && dips[3].foe < 0.1 && !dips[3].hush);
     assert!((notes(&cues, "bonk")[0].0 - at(10.0)).abs() < 1e-6);
     // the short one, and the one that wraps a post
     let (cues, _) = plan_to(60.0, &your_turn(t, g.beat, true, false));
@@ -180,7 +188,13 @@ fn the_band_is_out_while_grandma_takes_her_time() {
     let at = |b: f64| t + b * g.beat;
     let (cues, dips) = plan_to(60.0, &grandma(t, g.beat, false));
     let d = dips[0];
-    assert_eq!(dips.len(), 1);
+    assert_eq!(dips.len(), 2);
+    assert!((dips[1].a - at(8.0)).abs() < 1e-6 && (dips[1].z - at(9.0)).abs() < 1e-6);
+    assert_eq!(
+        (dips[1].to, dips[1].foe, dips[1].own),
+        (0.0, 0.0, 0.0),
+        "nothing at all"
+    );
     assert!((d.a - at(2.0)).abs() < 0.03 && (d.z - at(10.4)).abs() < 0.05);
     assert!(d.hush && d.to == 0.0 && d.foe < 0.1);
     let inside: Vec<&Cue> = cues.iter().filter(|c| c.t > d.a + 1e-6 && c.t < d.z - 1e-6).collect();
@@ -207,7 +221,7 @@ fn the_band_is_out_while_grandma_takes_her_time() {
         .filter(|c| c.t >= at(8.0) - 1e-6 && c.t < at(9.0) - 1e-6)
         .map(|c| c.what)
         .collect();
-    assert_eq!(waits, ["films"; 4]);
+    assert_eq!(waits, ["films"; 2]);
     // the answer: the chord they all led to
     let bonk = notes(&cues, "bonk");
     assert_eq!(bonk.len(), 4);
@@ -459,7 +473,9 @@ fn the_band_gives_way_and_comes_back() {
         z: 2.0,
         to: 0.2,
         foe: 0.5,
+        own: 1.0,
         hush: false,
+        goes: GOES,
     };
     assert_eq!(d.gain(0.99, d.to), 1.0);
     assert!((d.gain(1.5, d.to) - 0.2).abs() < 1e-9 && (d.gain(1.5, d.foe) - 0.5).abs() < 1e-9);
@@ -470,6 +486,43 @@ fn the_band_gives_way_and_comes_back() {
 /// levels; `PARTY_REC=<in.bfrec>,<out.bfrec>` puts a made-up evening of the second form into a real fight of the first, to be
 /// played with `ballfight sound --rec`. `PARTY_HOW` may name what is different: `wins` (the Marimba has won it), `miss` (its
 /// moves miss), `late` (the fight begins eight bars into the evening).
+/// Writes what the part does in a recorded fight (in D minor at 140) beside its file, a line a sound.
+fn print_cues(path: &Path) {
+    let rec = Recording::read(path).unwrap();
+    let k = rec.events.iter().find(|e| e.kind == "mb_pose").and_then(Event::who);
+    let mine: Vec<Event> = rec
+        .events
+        .iter()
+        .filter(|e| e.kind.starts_with("mb") && e.who() == k)
+        .cloned()
+        .collect();
+    let (cues, dips) = plan_to(rec.t_ko.unwrap(), &mine);
+    let mut lines: Vec<String> = cues
+        .iter()
+        .map(|c| {
+            let note = match &c.make {
+                Make::Bar(p) => format!("{:.0}\t{:.3}", p.midi, p.dur),
+                Make::Foley(x) => format!("-\t{:.3}", x.len() as f64 / SRF),
+            };
+            format!(
+                "{:.4}\t{}\t{note}\t{:.3}\t{:?}\t{:.4}",
+                c.t, c.what, c.gain, c.out, c.until
+            )
+        })
+        .collect();
+    lines.extend(dips.iter().map(|d| {
+        format!(
+            "{:.4}\tDIP\t-\t{:.3}\t{:.3}\t{:?}\t{:.4}",
+            d.a,
+            d.z - d.a,
+            d.to,
+            d.hush,
+            d.z
+        )
+    }));
+    std::fs::write(path.with_extension("cues"), lines.join("\n")).unwrap();
+}
+
 #[test]
 #[ignore = "writes files, for listening"]
 fn made_up_things_to_listen_to() {
@@ -493,6 +546,11 @@ fn made_up_things_to_listen_to() {
                 bytes.extend(((v * 32_000.0) as i16).to_le_bytes());
             }
             std::fs::write(dir.join(format!("{name}.raw")), bytes).unwrap();
+        }
+    }
+    for path in std::env::var("PARTY_CUES").unwrap_or_default().split(',') {
+        if !path.is_empty() {
+            print_cues(&PathBuf::from(path));
         }
     }
     let Ok(paths) = std::env::var("PARTY_REC") else { return };

@@ -4,7 +4,7 @@ use bf_core::event::Event;
 use bf_core::harmony::HarmonyError;
 use bf_sound::voice::engine2::play::{Mallet, Play, Technique};
 
-use super::{Plan, dead, first, foley, hard, int, num, over_by, roll, seed_at, tone};
+use super::{BREATH, HELD, HELD_LONG, Plan, dead, first, foley, hard, int, num, over_by, roll, seed_at, tone};
 
 /// When the song's syllables come, beats from the start of the move: "dale dale / dale" round the first blow of the big star,
 /// and the climb round the second. The step that is missing is the CRACK.
@@ -45,8 +45,8 @@ impl Plan<'_> {
             }
             // *Tik.*
             "mbc_tik" => {
-                self.room(t - 0.02, t + 0.45 * beat, 0.15);
-                self.fx("tik", t, foley::tik(seed), 1.1);
+                self.room(t - 0.3, t + 0.45 * beat, 0.12, 0.1);
+                self.fx("tik", t, foley::tik(seed), 1.3);
             }
             "mbc_down" => {
                 let down = num(e, 3);
@@ -82,10 +82,11 @@ impl Plan<'_> {
                 } else {
                     [low, fifth, low + 12]
                 };
-                self.bars("bowls", t, &chord, |m| hard(m, beat), if hit { 1.05 } else { 0.7 });
-                self.fx("bowls", t, foley::bowl(seed), if hit { 1.65 } else { 0.8 });
+                self.breath(t, HELD, BREATH);
+                self.bars("bowls", t, &chord, |m| hard(m, beat), if hit { 1.35 } else { 0.7 });
+                self.fx("bowls", t, foley::bowl(seed), if hit { 2.0 } else { 0.8 });
                 if hit {
-                    self.thwock(t, 1.2, 0.7);
+                    self.thwock(t, 1.2, 1.0);
                 }
             }
             "mbc_lock" => self.fx("cracks", t, foley::creak(0.45 * beat, 0.8, seed), 0.55),
@@ -94,14 +95,20 @@ impl Plan<'_> {
                 let low = self.tunes.tone(t, 2, 40)?;
                 let third = self.tunes.tone(t, 1, low + 9)?;
                 let chord = [low, low + 12, third, self.tunes.tone(t, 2, third)?];
-                self.bars("crack", t, &chord, |m| hard(m, 1.4 * beat), 1.2);
-                self.fx("crack", t, foley::burst(2.0, seed), 1.9);
-                self.fx("crack", t, foley::crash(1.3, seed + 1), 0.8);
+                self.breath(t, HELD_LONG, BREATH);
+                if int(e, 5) == 1 {
+                    // (whoever lies under it has little to say)
+                    let z = first(later, &["mbc_end"]).map_or(t + 5.6 * beat, |n| n.t - 0.4 * beat);
+                    self.room(t + 0.5 * beat, z.min(over_by(later)), 1.0, 0.3);
+                }
+                self.bars("crack", t, &chord, |m| hard(m, 1.4 * beat), 1.6);
+                self.fx("crack", t, foley::burst(2.0, seed), 2.6);
+                self.fx("crack", t, foley::crash(1.3, seed + 1), 1.2);
             }
             // the mountain, a load at a time
             "mbc_drop" => {
                 let j = int(e, 3).rem_euclid(8);
-                self.fx("mountain", t, foley::heap(0.42, seed), 0.8);
+                self.fx("mountain", t, foley::heap(0.3, seed), 0.75);
                 let mut m = self.tunes.tone(t, 2, 74)?;
                 for _ in 0..j {
                     m = self.tunes.under(t, m)?;
@@ -109,7 +116,7 @@ impl Plan<'_> {
                 while m < 48 {
                     m += 12;
                 }
-                self.bar("mountain", t, tone(m, 0.4 * beat, 0.8), 0.62);
+                self.bar("mountain", t, tone(m, 0.25 * beat, 0.8), 0.62);
             }
             // nothing. One last sweet; and far away, feet
             "mbc_hush" => {
@@ -141,11 +148,11 @@ impl Plan<'_> {
                 self.fx("tramp", e.t, foley::stamp(false, seed), 0.8);
                 self.fx("tramp", e.t, foley::pat(seed), 0.85);
                 let m = self.tunes.near(t, 55)?;
-                self.bar("tramp", t, dead(m, 0.6), 0.4);
+                self.bar("tramp", e.t, dead(m, 0.6), 0.4);
             }
             // the ring is bare, and there it is: the song's last note, as small as a sweet
             "mbc_bare" => {
-                self.room(t, t + 0.9 * beat, 0.2);
+                self.room(t, t + 0.9 * beat, 0.2, 0.2);
                 let at = t + 0.5 * beat;
                 self.fx("last", at, foley::sweet(0.3, seed), 0.8);
                 let m = self.tunes.root(at, 72)?;
@@ -228,8 +235,12 @@ impl Plan<'_> {
                 }
                 if hands > 2 {
                     let low = self.tunes.root(t, 40)?;
-                    self.bar("cucaracha", t, tone(low, secs, 0.8), 0.6 * gain);
-                    self.bar("cucaracha", t, tone(low + 12, secs, 0.8), 0.5 * gain);
+                    let third = self.tunes.under(t, m)?;
+                    for (n, g) in [(low, 0.6), (low + 12, 0.5)] {
+                        if n != m && n != third {
+                            self.bar("cucaracha", t, tone(n, secs, 0.8), g * gain);
+                        }
+                    }
                 }
             }
             turn += 1;

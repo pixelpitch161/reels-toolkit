@@ -7,8 +7,10 @@ use bf_core::dmath::{self, TAU};
 use bf_sound::SRF;
 use bf_sound::synth;
 
+mod camera;
 mod star;
 
+pub(super) use self::camera::whirr;
 pub(super) use self::star::{bowl, descent, swing, tik};
 
 fn count(secs: f64) -> usize {
@@ -660,6 +662,7 @@ pub(super) mod tests {
             ("slap", slap(5)),
             ("cloth", cloth(0.4, 5)),
             ("wrap", wrap(5)),
+            ("whirr", whirr(0.5, 5)),
             ("stamp_da", stamp(false, 5)),
             ("stamp_dum", stamp(true, 5)),
             ("foot", foot(0.5, 5)),

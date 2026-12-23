@@ -41,6 +41,7 @@ use super::when::When;
 mod bars;
 mod ends;
 mod foley;
+mod meanwhile;
 mod star;
 #[cfg(test)]
 mod tests;
@@ -86,23 +87,33 @@ struct Dip {
     a: f64,
     z: f64,
     to: f64,
-    /// The same for the enemy's own notes.
+    /// The same for the enemy's own notes, and for the effects and whatever of its own is still ringing.
     foe: f64,
-    /// A full silence: the other effects are all but gone too, and what this part plays in it goes where it is heard.
+    own: f64,
+    /// A full silence: what this part plays in it goes where it is heard.
     hush: bool,
+    /// How long it takes to go, seconds.
+    goes: f64,
 }
 
 /// What is left of the other effects in a full silence, and of the enemy's notes.
 const HUSHED: f64 = 0.1;
 const FAR: f64 = 0.06;
 
-/// How long the band takes to go, and to come back, seconds.
+/// How long the band takes to go when it is told to, and to come back, seconds.
 const GOES: f64 = 0.05;
 const COMES: f64 = 0.03;
 
+/// Everybody holds their breath before a blow for so many seconds, and takes a part of them to do it. What is left of the band
+/// then, of the enemy's notes and of the Marimba's own: before a WHACK, and before one of the great moments of the fight.
+const BREATH: f64 = 0.6;
+const DRAWN: f64 = 0.1;
+const HELD: [f64; 3] = [0.42, 0.3, 1.0];
+const HELD_LONG: [f64; 3] = [0.12, 0.08, 0.5];
+
 impl Dip {
     fn gain(&self, t: f64, to: f64) -> f64 {
-        let down = ((t - self.a) / GOES).clamp(0.0, 1.0);
+        let down = ((t - self.a) / self.goes).clamp(0.0, 1.0);
         let up = ((t - self.z + COMES) / COMES).clamp(0.0, 1.0);
         1.0 - (1.0 - to) * (down - up).max(0.0)
     }
@@ -207,6 +218,8 @@ struct Plan<'a> {
     ends: Vec<(f64, i32)>,
     /// The sixteenths on which a sweet has already been heard: at most four a beat.
     sweets: BTreeSet<i64>,
+    /// The mallet of this bar is already on its way up (the fight says so three times).
+    wound: bool,
 }
 
 impl<'a> Plan<'a> {
@@ -223,6 +236,7 @@ impl<'a> Plan<'a> {
             head: 1.0,
             ends: Vec::new(),
             sweets: BTreeSet::new(),
+            wound: false,
         }
     }
 
@@ -239,6 +253,7 @@ impl<'a> Plan<'a> {
             }
             .map_err(bad)?;
         }
+        self.meanwhile();
         Ok(self)
     }
 
@@ -292,7 +307,10 @@ impl<'a> Plan<'a> {
 
     /// Several bars at once, all struck the same way.
     fn bars(&mut self, what: &'static str, t: f64, notes: &[i32], play: impl Fn(i32) -> Play, gain: f64) {
-        for m in notes {
+        let mut notes = notes.to_vec();
+        notes.sort_unstable();
+        notes.dedup();
+        for m in &notes {
             let play = Play {
                 together: notes.len().min(8) as u8,
                 ..play(*m)
@@ -377,22 +395,54 @@ impl<'a> Plan<'a> {
                 z,
                 to: 0.0,
                 foe: FAR,
+                own: HUSHED,
                 hush: true,
+                goes: GOES,
             });
         }
     }
 
-    /// The band makes room from `a` until `z`.
-    fn room(&mut self, a: f64, z: f64, to: f64) {
+    /// And from `a` until `z` there is really nothing.
+    fn nothing(&mut self, a: f64, z: f64) {
+        if z > a {
+            self.dips.push(Dip {
+                a,
+                z,
+                to: 0.0,
+                foe: 0.0,
+                own: 0.0,
+                hush: true,
+                goes: GOES,
+            });
+        }
+    }
+
+    /// The band makes room from `a` until `z`, and the enemy's notes do.
+    fn room(&mut self, a: f64, z: f64, to: f64, foe: f64) {
         if z > a {
             self.dips.push(Dip {
                 a,
                 z,
                 to,
-                foe: to + 0.15,
+                foe,
+                own: 1.0,
                 hush: false,
+                goes: GOES,
             });
         }
+    }
+
+    /// Everybody holds their breath before the blow at `t` (`held`: how much of it is left, and for how many seconds).
+    fn breath(&mut self, t: f64, held: [f64; 3], secs: f64) {
+        self.dips.push(Dip {
+            a: t - secs,
+            z: t,
+            to: held[0],
+            foe: held[1],
+            own: held[2],
+            hush: false,
+            goes: DRAWN.min(0.4 * secs),
+        });
     }
 
     fn silent(&self, t: f64) -> bool {
@@ -501,20 +551,23 @@ impl PartyPart {
         // still ringing of its own)
         for name in &names {
             let b = mix.bus_mut(name);
+            // (where two of them meet the deeper one counts, not both)
+            let mut gains = vec![1.0_f64; b.len()];
             for d in &plan.dips {
-                let to = match (name == "fx" || name == bus, d.hush) {
-                    (true, false) => continue,
-                    (true, true) => HUSHED,
+                let to = match name {
+                    _ if name == "fx" || name == bus => d.own,
                     _ if *name == foe => d.foe,
                     _ => d.to,
                 };
                 let i0 = ((d.a.max(0.0) * SRF) as usize).min(b.len());
                 let i1 = ((d.z.max(0.0) * SRF) as usize).clamp(i0, b.len());
-                for (i, s) in b.iter_mut().enumerate().take(i1).skip(i0) {
-                    let g = d.gain(i as f64 / SRF, to);
-                    s[0] *= g;
-                    s[1] *= g;
+                for (i, g) in gains.iter_mut().enumerate().take(i1).skip(i0) {
+                    *g = g.min(d.gain(i as f64 / SRF, to));
                 }
+            }
+            for (s, g) in b.iter_mut().zip(gains) {
+                s[0] *= g;
+                s[1] *= g;
             }
         }
         self.sound(ctx, mix, bus, plan.cues.iter().filter(|c| c.out == Out::Alone))
