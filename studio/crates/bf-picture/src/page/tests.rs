@@ -168,12 +168,17 @@ fn the_last_frame_meets_the_first() {
         let m = pic.record();
         let last = f64::from(m.clock.bars - 1) * m.clock.bar;
         let times = &pic.screen.times;
-        assert_eq!((times.room(last - 0.01), times.room(last)), (last - 0.01, last - crate::config::DUR));
+        assert_eq!(
+            (times.room(last - 0.01), times.room(last)),
+            (last - 0.01, last - crate::config::DUR)
+        );
         let (first, end) = (pic.frame(0), pic.frame(pic.nf() - 1));
         let under_the_title = 200 * 3 * W..;
-        let off = (first.data[under_the_title.clone()].iter().zip(&end.data[under_the_title]))
-            .map(|(&a, &b)| f64::from(a.abs_diff(b)))
-            .sum::<f64>();
+        let off = (first.data[under_the_title.clone()]
+            .iter()
+            .zip(&end.data[under_the_title]))
+        .map(|(&a, &b)| f64::from(a.abs_diff(b)))
+        .sum::<f64>();
         let mean = off / (3 * W * (H - 200)) as f64;
         assert!(mean < 3.0, "{}: the last frame is {mean:.2} off the first", name(m));
     }
