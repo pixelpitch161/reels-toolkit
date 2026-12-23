@@ -13,7 +13,7 @@ use bf_core::dmath;
 
 use super::canvas::circle_angles;
 use super::floor_fx::FloorFx;
-use super::{LENS_BLUR, Picture, SHARP};
+use super::{LENS_BLUR, Picture, SHARP, entrance};
 use crate::camera::V3;
 use crate::config::{FPS, H, W, ss};
 use crate::hull::{self, Unusual};
@@ -310,7 +310,9 @@ impl Picture {
             }
         }
         // ---------------- ring skirt (front sides only face the camera)
-        p.skirt(&mut fr, &cam, &l);
+        if p.entrance.is_none() {
+            p.skirt(&mut fr, &cam, &l);
+        }
         stage!(Stage::Skirt, StagePic::U8(fr.pil), Some(fr.dep));
         // ---------------- canvas: per pixel
         let (mut arr, mut depth) = (fr.array(), fr.depth());
@@ -557,7 +559,7 @@ impl Picture {
             }
         }
         // the can + truss at the top of frame
-        if -30.0 < s0.1 && s0.1 < 60.0 && away < 1.0 {
+        if -30.0 < s0.1 && s0.1 < 60.0 && away < 1.0 && p.entrance.is_none() {
             let can = |r: f64, col: V3, inten: f64| Glow {
                 x: s0.0,
                 y: s0.1,
@@ -583,9 +585,12 @@ impl Picture {
             *v = crate::np::clip(*v, 0.0, 255.0);
         }
         stage!(Stage::Beam, StagePic::F64(img64), None);
-        let img64 = post::bloom(&img64, 225.0, 0.22, None);
+        let main = p.entrance.is_some();
+        let (from, much) = if main { entrance::BLOOM } else { (225.0, 0.22) };
+        let img64 = post::bloom(&img64, from, much, None);
         stage!(Stage::Bloom, StagePic::F64(img64), None);
-        let mut img64 = post::grade(&img64, 0.18, 1.18, 0.0, 1.0);
+        let (contrast, sat) = if main { entrance::GRADE } else { (0.18, 1.18) };
+        let mut img64 = post::grade(&img64, contrast, sat, 0.0, 1.0);
         if let Some(v) = &p.venue {
             for (i, c) in img64.data.iter_mut().enumerate() {
                 *c *= v.pal.tint[i % 3];
@@ -593,9 +598,11 @@ impl Picture {
         }
         stage!(Stage::Grade, StagePic::F64(img64), None);
         // img = np.clip(img * vignette(strength=0.45) * top_scrim(0.45, 100, 90), 0, 255)
+        // (the Main Event's hall has its own light)
+        let edge = if main { 0.0 } else { 0.45 };
         let (vig, scrim) = (
-            post::vignette(0.45, 0.55, 0.5, 0.47),
-            post::top_scrim(0.45, 100.0, 90.0),
+            post::vignette(edge, 0.55, 0.5, 0.47),
+            post::top_scrim(edge, 100.0, 90.0),
         );
         for (i, c) in img64.data.iter_mut().enumerate() {
             // (what is in the arena's place has its own light: half the hall's darkness at the edges)

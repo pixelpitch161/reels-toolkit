@@ -8,7 +8,7 @@ use bf_core::dmath;
 use crate::camera::V3;
 use crate::geometry::prism;
 use crate::scene::{
-    self, A, AP, BARRIER_R, CORNERS, ColFace, FLOOR_Y, N_ROWS, POST_H, ROPE_Y, ROW_H, ROW_W, STAND_R0, Scene, to_world,
+    A, AP, BARRIER_R, CORNERS, ColFace, FLOOR_Y, N_ROWS, POST_H, ROPE_Y, ROW_H, ROW_W, STAND_R0, Scene, to_world,
 };
 use crate::v3;
 
@@ -242,7 +242,17 @@ impl Venue {
             lights_k: 1.0,
         };
         let pal = match kind {
-            Kind::Main => Pal { spill: 0.56, ..base },
+            Kind::Main => {
+                let light = super::entrance::light(mood);
+                Pal {
+                    amb: light.amb,
+                    sky: light.sky,
+                    spot: light.spot,
+                    beam: light.beam,
+                    beam_tint: light.beam_tint,
+                    ..base
+                }
+            }
             Kind::Hall => Pal {
                 bg: [14.0, 8.0, 6.0],
                 amb: [0.40, 0.32, 0.26],
@@ -518,7 +528,6 @@ impl Venue {
             dark: 0.0,
             pale: false,
         };
-        v.main_moods();
         v.dark = v.darkness();
         v.pale = v.paleness() >= PALE;
         v
@@ -576,47 +585,6 @@ impl Venue {
                 std::array::from_fn(|i| (d[i] + (l[i] - d[i]) * k) * (0.35 + 0.65 * lum / k.max(0.05)).min(1.0))
             }
             None => c,
-        }
-    }
-
-    /// The Main Event mood's light and colours (the ropes stay the fighters' colours in every mood: MR1).
-    fn main_moods(&mut self) {
-        if self.mood == Mood::RedHot {
-            self.pal.bg = [16.0, 4.0, 6.0];
-            self.pal.amb = [0.46, 0.26, 0.26];
-            self.pal.sky = [0.14, 0.05, 0.05];
-            self.pal.spot = [1.10, 0.96, 0.90];
-            self.pal.floor_amb = [0.26, 0.12, 0.12];
-            self.pal.beam_tint = [255.0, 220.0, 200.0];
-            self.pal.tint = [1.05, 0.97, 0.95];
-        }
-        if self.mood == Mood::IceBlue {
-            self.pal.bg = [4.0, 8.0, 18.0];
-            self.pal.amb = [0.28, 0.36, 0.48];
-            self.pal.sky = [0.06, 0.10, 0.16];
-            self.pal.spot = [0.96, 1.02, 1.10];
-            self.pal.floor_amb = [0.14, 0.20, 0.28];
-            self.pal.beam_tint = [220.0, 240.0, 255.0];
-            self.pal.tint = [0.96, 1.0, 1.05];
-        }
-        if self.mood == Mood::BlackGold {
-            self.pal.bg = [8.0, 6.0, 4.0];
-            self.pal.amb = [0.36, 0.32, 0.26];
-            self.pal.sky = [0.10, 0.08, 0.05];
-            self.pal.spot = [1.10, 1.02, 0.88];
-            self.pal.floor_amb = [0.18, 0.15, 0.10];
-            self.pal.beam_tint = [255.0, 232.0, 180.0];
-            self.pal.tint = [1.04, 1.0, 0.93];
-            self.pal.crowd = self.pal.crowd.map(|c| sc(c, 0.8));
-        }
-        if self.mood == Mood::Classic {
-            self.pal.bg = [12.0, 8.0, 6.0];
-            self.pal.amb = [0.42, 0.36, 0.30];
-            self.pal.sky = [0.12, 0.09, 0.06];
-            self.pal.spot = [1.14, 1.02, 0.84];
-            self.pal.floor_amb = [0.22, 0.17, 0.12];
-            self.pal.beam_tint = [255.0, 226.0, 170.0];
-            self.pal.tint = [1.06, 1.0, 0.90];
         }
     }
 
@@ -1156,28 +1124,7 @@ impl Venue {
         let inside = m <= A;
         let edge = m > AP - 0.08;
         match self.kind {
-            Kind::Main => {
-                let mut c = scene::canvas_albedo(sx, sz);
-                if self.mood == Mood::Classic {
-                    // classic: an off-white canvas, worn
-                    // (0.85 of the first off-white: room for the fighters' light to show on it)
-                    c = if inside {
-                        sc([167.0, 160.0, 146.0], 0.92 + 0.08 * fbm(x * 3.0, z * 3.0))
-                    } else {
-                        [150.0, 30.0, 34.0]
-                    };
-                } else if self.mood == Mood::BlackGold {
-                    // black and gold: a near-black canvas with a gold border
-                    c = if inside {
-                        sc([44.0, 40.0, 34.0], 0.9 + 0.1 * fbm(x * 3.0, z * 3.0))
-                    } else {
-                        [200.0, 160.0, 70.0]
-                    };
-                } else {
-                    c = self.rc(c);
-                }
-                c
-            }
+            Kind::Main => super::entrance::print(self.mood, sx, sz),
             Kind::Hall => {
                 if edge {
                     return [214.0, 170.0, 84.0];

@@ -224,6 +224,8 @@ pub struct PictureCtx {
     pub number_size: f64,
     /// The fight file's arena (`picture.venue`), or `None` for the original arena.
     pub venue: Option<venue::Venue>,
+    /// The Main Event's hall.
+    entrance: Option<Box<entrance::Entrance>>,
     /// The fighters whose own effects are left out of the frame ([`Picture::mute_effects`]): the every-arena
     /// check draws a moment with and without them to measure how well they show. False in every video.
     pub fx_muted: [bool; 2],
@@ -569,7 +571,7 @@ impl Picture {
             shard_seed: ff.picture.shard_seed,
             fx_seed,
             ev_t: rec.events.iter().map(|e| e.t).collect(),
-            keys: state::camera_keys(t_ko),
+            keys: state::camera_keys(t_ko, venue.as_ref().is_some_and(venue::Venue::main)),
             shk: Shake::new(2.5, 0.09, 0.45),
             rope_ev: ropes::rope_events(&rec.events),
             wave_ev: Vec::new(),
@@ -595,6 +597,7 @@ impl Picture {
             hp_x: if reworked { crate::bold::rework::HP_X } else { 1.0 },
             number_size: ff.picture.number_size,
             venue,
+            entrance: None,
             fx_muted: [false; 2],
             counts_inside: false,
             cfg,
@@ -681,6 +684,7 @@ impl Picture {
             p.title.clone(),
         )
         .map_err(PictureError::Title)?;
+        p.entrance = entrance::Entrance::new(&p, &card).map(Box::new);
         // a fight with the bold effects has the bold card: its balls fall into the ring and land where the
         // fighters stand on the first frame of bar 1, from which the ring draws them itself
         // the signs' holders are picked with the camera as it shakes, so after the shake is known

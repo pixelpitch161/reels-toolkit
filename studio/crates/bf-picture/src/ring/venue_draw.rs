@@ -1329,35 +1329,9 @@ impl PictureCtx {
         let bar = g.bar;
         match v.kind {
             Kind::Main => {
-                // two follow spots sweeping the stands, and a little haze
-                for (k, (y0, amp, sp, ph)) in [(70.0, 140.0, 0.17, 0.0), (585.0, 150.0, 0.13, 2.0)].iter().enumerate() {
-                    let cx = 180.0 + amp * dmath::sin(2.0 * dmath::PI * sp * t + ph);
-                    let cy = *y0 + 18.0 * dmath::sin(2.0 * dmath::PI * sp * 1.7 * t + ph);
-                    let col = if k == 0 { self.col[0] } else { self.col[1] };
-                    let lc = mix(col, [255.0, 250.0, 240.0], 0.55);
-                    for py_ in (cy - 46.0).max(0.0) as usize..((cy + 46.0).min(H as f64 - 1.0)) as usize {
-                        for px in (cx - 70.0).max(0.0) as usize..((cx + 70.0).min(W as f64 - 1.0)) as usize {
-                            let d =
-                                dmath::pow((px as f64 - cx) / 64.0, 2.0) + dmath::pow((py_ as f64 - cy) / 40.0, 2.0);
-                            if d < 1.0 {
-                                let w = 0.30 * smooth(1.0, 0.6, d);
-                                let p = img.px_mut(px, py_);
-                                for c in 0..3 {
-                                    p[c] += p[c] * w * lc[c] / 255.0 * 2.2 + lc[c] * w * 0.08;
-                                }
-                            }
-                        }
-                    }
-                    // its beam from above the frame
-                    let src = (
-                        180.0 - amp * 0.4 * dmath::sin(2.0 * dmath::PI * sp * t + ph),
-                        if k == 0 { -40.0 } else { 700.0 },
-                    );
-                    let beam = [src, (cx - 55.0, cy), (cx + 55.0, cy)];
-                    add_poly(img, &beam, lc, 0.035, &|_, _| 1.0);
+                if let Some(e) = &self.entrance {
+                    e.beams(self, img, cam, t);
                 }
-                // MM1: cold sparks from the four posts
-                self.cold_sparks(img, cam, t);
             }
             Kind::Hall => {
                 self.motes(img, cam, t, [255.0, 230.0, 190.0], 50);
@@ -1532,7 +1506,7 @@ impl PictureCtx {
                     true,
                 );
             }
-            Kind::Main => self.main_front(img, t),
+            Kind::Main => {}
             Kind::Hall => {
                 self.confetti(
                     img,
