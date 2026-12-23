@@ -184,10 +184,11 @@ pub struct Deed {
 /// What a strike does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Did {
-    /// It hits a fighter, which slides along these squares, from the one it stands on; only that one: it stays there.
-    Hit(usize, Vec<Sq>),
-    /// It hits a fighter and throws it from the first square to the last.
-    Threw(usize, Vec<Sq>),
+    /// It hits fighter `who`, which slides along the squares of `path`, from the one it stands on (only that one: it stays
+    /// there); `wall`: the LED wall stops it.
+    Hit { who: usize, path: Vec<Sq>, wall: bool },
+    /// It hits fighter `who` and throws it from the first square of `path` to the last.
+    Threw { who: usize, path: Vec<Sq> },
     /// Its fighter and this one trade places.
     Swapped(usize),
     /// Something goes up on these squares.

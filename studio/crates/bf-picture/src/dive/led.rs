@@ -5,7 +5,7 @@
 //! stage's back squares ([`Led::mean`]).
 
 use bf_core::dmath;
-use bf_stagedive::time::VIDEO;
+use bf_dive::clock::VIDEO;
 
 use super::geo::{Geo, Wall};
 use super::neon::{Sign, deep};

@@ -1,16 +1,15 @@
 //! What every push shows, whatever power or special made it (the most common moment of a fight): on the one, a white-hot
 //! contact between striker and struck that blooms, an impact star, sparks along the push, a light in the mover's colour
 //! and dust round the pushed fighter's foot ([`contact`]); then the skid: speed lines behind it and light on the boards
-//! as it slides ([`skid`]), and a flash on the LED wall's foot when it slides into it. A push of a teammate is red all
-//! through (CO2). The scrape it leaves in the boards is a floor mark ([`super::floor`]). Nothing shows where a push will
-//! go before it lands: the viewer sees only the mover's own wind-up (the design's IA4).
+//! as it slides ([`skid`]), and a flash on the LED wall's foot when it slides into it. The scrape it leaves in the boards
+//! is a floor mark ([`super::floor`]). Nothing shows where a push will go before it lands: the viewer sees only the
+//! mover's own wind-up (the design's IA4).
 
 use bf_core::dmath;
-use bf_stagedive::kit::{Form, Shape};
-use bf_stagedive::stage::Sq;
 
 use super::air::P3;
-use super::fighters::FRIENDLY;
+use super::arts::{Form, Shape};
+use super::cue::Sq;
 use super::fx::{Fx, MID, STAR_S, WHITE, angle, behind, dist, eo, polar, seg, up};
 use super::geo::Geo;
 use super::pen::mix;
@@ -41,8 +40,8 @@ pub(super) fn draw(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f64) {
         fx.flash(up(me, MID), ring, 0.8, 70.0, age);
     }
     for h in &s.hits {
-        // (one the same strike has moved already is pushed on from where that brought it)
-        let (col, age) = (colour(scene, p, h), age - h.after);
+        // (a wave gets to one after the other)
+        let (col, age) = (scene.ring(p.who), age - h.after);
         // (one that stands fast under its guard has the glass's own star beside it)
         let size = share(s.hits.len()) * if h.len == 0 { 0.8 } else { 1.0 };
         contact(fx, scene, h, blow(scene, p, s, h), col, age, size);
@@ -71,11 +70,7 @@ pub(super) fn draw(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f64) {
     if chained {
         let row = links(s);
         for (i, q) in row.windows(2).enumerate() {
-            // (onto one of its own side it is red, as any push of a teammate)
-            let ring = scene.ring(p.who);
-            let own = scene.on(q[1], s.t - 1e-3).is_some_and(|f| scene.ring(f) == ring);
-            let col = if own { FRIENDLY } else { ring };
-            handed_on(fx, (scene.at(q[0]), scene.at(q[1])), col, age, i as u64);
+            handed_on(fx, (scene.at(q[0]), scene.at(q[1])), scene.ring(p.who), age, i as u64);
         }
     }
 }
@@ -83,11 +78,6 @@ pub(super) fn draw(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, t: f64) {
 /// The shape of a play's own power.
 fn shape(p: &Play) -> Option<Shape> {
     p.look.map(|l| l.motif.shape())
-}
-
-/// The colour a push of `h` is drawn in: the mover's ring colour, or red when it hits its own side.
-fn colour(scene: &Scene, p: &Play, h: &Hit) -> V3 {
-    if h.friendly { FRIENDLY } else { scene.ring(p.who) }
 }
 
 /// How far from the struck ball's middle a blow lands: between it and the striker, so the ball still reads.
@@ -190,16 +180,13 @@ fn handed_on(fx: &mut Fx, (from, to): ((f64, f64), (f64, f64)), col: V3, age: f6
 }
 
 /// The pushed fighter sliding: light on the boards behind it, speed lines while it is fast and on them, dust as it brakes.
-/// All of it stays where this blow drove it, as far as its last square (or the edge it went over), whatever moves it on.
+/// All of it stays where this blow drove it, as far as its last square, whatever moves it on.
 fn skid(fx: &mut Fx, scene: &Scene, h: &Hit, col: V3, age: f64, t: f64) {
     if age < 0.0 {
         return;
     }
     let start = scene.at(h.at);
-    let mut end = scene.at(h.path.last().copied().unwrap_or(h.at));
-    if let Some(d) = h.dir.filter(|_| h.out) {
-        end = polar(end, scene.ang(d), 0.5 * Geo::SQ);
-    }
+    let end = scene.at(h.path.last().copied().unwrap_or(h.at));
     let (way, far) = (angle(start, end), dist(start, end));
     let blow_ends = t - age + h.slide;
     // where it is on that way while the blow drives it, and then where the blow left it

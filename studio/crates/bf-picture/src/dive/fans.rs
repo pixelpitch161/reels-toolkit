@@ -9,9 +9,9 @@
 use std::sync::Arc;
 
 use bf_core::dmath;
-use bf_stagedive::stage::Sq;
 
 use super::air::{Band, Finish, Form, P3, Panes, Part, What};
+use super::cue::{Sq, Ways as _};
 use super::feats::feather;
 use super::fx::{Fx, MID, Place, Tool, WHITE, along, bump, dist, ei, eo, lerp, polar, seg, up};
 use super::pen::{INK, mix};
@@ -66,7 +66,7 @@ impl Fan {
             let d = ways[i];
             // the first one standing that way as it strikes, whether it can be moved or not
             let first = (1..=3i8).find_map(|n| {
-                let q = Sq::new(s.from.c + n * d.dc, s.from.r + n * d.dr);
+                let q = Sq::new(s.from.c + n * d.dc(), s.from.r + n * d.dr());
                 scene.on(q, s.t - 1e-3).filter(|&g| g != p.who).map(|g| (g, q))
             });
             let ball = first.map(|(who, q)| {

@@ -9,18 +9,15 @@
 //! who it hit, from where, which way they went, and the squares it cracked, wet or walled.
 
 use bf_core::dmath;
-use bf_stagedive::kit::{Form, Level, Own, Shape, kit, tuned};
-use bf_stagedive::power::What;
-use bf_stagedive::record::{Match, TimedEvent, Turn, TurnPlay};
-use bf_stagedive::stage::{Dir, Sq};
-use bf_stagedive::time::TurnTimes;
-use bf_stagedive::world::{MoveEnd, Moved};
+use bf_dive::kit::kit;
 
+use super::arts::{Form, Shape, art};
+use super::cue::{Act, Cues, Did, Dir, Plays, Sq, Ways as _};
 use super::fighters::Fighters;
 use super::fx::{Fx, Struck};
 use super::geo::Geo;
 use super::places::Places;
-use super::shapes::{draw_pop, draw_strike};
+use super::shapes::draw_strike;
 use super::sheet::Sheet;
 use super::show::Cue;
 use super::{push, specials};
@@ -231,27 +228,7 @@ pub fn look_of(name: &str) -> Option<Look> {
     })
 }
 
-/// The shape of the own move the mover of `m.turns[i]` played, if it played one: its power's, or, for a special
-/// that pushes as its own move (two, three or many pushes, a guard, a freeze, YOUR OWN SIZE), the shape of the power
-/// the special used ([`fired`]).
-pub(super) fn own_shape(m: &Match, i: usize) -> Option<Shape> {
-    let turn = m.turns.get(i)?;
-    let shape = |f: usize| kit(&m.fighters.get(f)?.name).map(|k| tuned(k).shape);
-    match &turn.play {
-        TurnPlay::Move | TurnPlay::Nobody => shape(turn.mover?),
-        TurnPlay::Special { .. } => {
-            let (sp, power) = fired(m, i)?;
-            let own_move = matches!(
-                sp.form,
-                Form::TwoPushes | Form::ThreePushes | Form::ManyPushes | Form::Guard | Form::Freeze
-            ) || (sp.form == Form::Trick && sp.own == Own::MakeLight);
-            own_move.then(|| shape(power)).flatten()
-        }
-        _ => None,
-    }
-}
-
-/// A fighter a strike moved.
+/// A fighter a strike hit.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
     /// The fighter.
@@ -260,20 +237,15 @@ pub struct Hit {
     pub at: Sq,
     /// The way it went, if it moved a square.
     pub dir: Option<Dir>,
-    /// Whether its own side hit it.
-    pub friendly: bool,
     /// Squares it went.
     pub len: usize,
-    /// The squares it stood on, from the one it left to its last one on the stage.
+    /// The squares it stood on, from the one it left to its last one.
     pub path: Vec<Sq>,
-    /// Whether it went off the stage (over an edge or into a hole).
-    pub out: bool,
     /// Whether the LED wall stopped it.
     pub wall: bool,
     /// How long its slide takes, seconds.
     pub slide: f64,
-    /// How long after the strike this blow lands, seconds: one the same strike has already brought somewhere (a swap, a
-    /// spin's turn) is pushed on once it is there.
+    /// How long after the strike this blow lands, seconds: a wave gets to one after the other.
     pub after: f64,
 }
 
@@ -293,30 +265,26 @@ pub struct Strike {
     /// When its own tool may come: as [`Strike::ready`], but no sooner than the play's strike before it has had its
     /// moment.
     pub clear: f64,
-    /// The fighters it moved (the mover's own moves left out).
+    /// The fighters it hit.
     pub hits: Vec<Hit>,
-    /// The mover's own move in it (a roll, walking on, a bounce back), its squares.
-    pub mover_path: Vec<Sq>,
     /// Squares it cracked.
     pub cracked: Vec<Sq>,
     /// Squares it wet.
     pub wet: Vec<Sq>,
     /// Squares it walled.
     pub walls: Vec<Sq>,
-    /// A sticky it stuck: on whom, which way.
+    /// What stays on a fighter: on whom, and which way it came.
     pub stuck: Option<(usize, Dir)>,
     /// The fighter it traded places with.
     pub swap: Option<usize>,
     /// The fighter it threw.
     pub thrown: Option<usize>,
-    /// The squares the mover leapt along.
-    pub leapt: Vec<Sq>,
     /// Fighters put back: who, from, to.
     pub rewound: Vec<(usize, Sq, Sq)>,
-    /// Fighters braced or guarded.
+    /// Fighters it guards.
     pub guarded: Vec<usize>,
-    /// Fighters rooted, weakened or made light.
-    pub marked_fighters: Vec<usize>,
+    /// Fighters it freezes.
+    pub froze: Vec<usize>,
     /// A push at nobody.
     pub nobody: bool,
 }
@@ -330,17 +298,15 @@ impl Default for Strike {
             next: None,
             clear: f64::NEG_INFINITY,
             hits: Vec::new(),
-            mover_path: Vec::new(),
             cracked: Vec::new(),
             wet: Vec::new(),
             walls: Vec::new(),
             stuck: None,
             swap: None,
             thrown: None,
-            leapt: Vec::new(),
             rewound: Vec::new(),
             guarded: Vec::new(),
-            marked_fighters: Vec::new(),
+            froze: Vec::new(),
             nobody: false,
         }
     }
@@ -378,94 +344,48 @@ impl Strike {
         self.next.map_or(f64::INFINITY, |(t, ready)| (t - lead).max(ready))
     }
 
-    /// Whether it did anything to draw beyond bracing or marking.
+    /// Whether it did anything to draw beyond guarding or freezing.
     fn acts(&self) -> bool {
         !(self.hits.is_empty()
-            && self.mover_path.is_empty()
             && self.cracked.is_empty()
             && self.wet.is_empty()
             && self.walls.is_empty()
             && self.stuck.is_none()
             && self.swap.is_none()
             && self.thrown.is_none()
-            && self.leapt.is_empty()
             && self.rewound.is_empty()
             && !self.nobody)
     }
 }
 
-/// A special as it fired.
+/// A special as it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fired {
-    /// Its name: of the special an IDENTITY CRISIS copied, not its own (empty when it is its own push twice).
+    /// Its name: of the special an IDENTITY CRISIS plays back, not its own.
     pub name: &'static str,
-    /// Its form.
+    /// Its picture.
     pub form: Form,
-    /// Its rule of its own.
-    pub own: Own,
-    /// Its slot.
-    pub level: Level,
-    /// An IDENTITY CRISIS: the special it copied (or its own push twice), drawn with the mirror's shimmer first.
+    /// An IDENTITY CRISIS: what it plays back is drawn with the mirror's shimmer first.
     pub copy: bool,
 }
 
-/// The special the turn `m.turns[i]` fired as it played, and the fighter whose power its own move used. IDENTITY
-/// CRISIS ([`Own::CopyLast`]) plays as the engine resolves it: the other side's last special before this turn, its
-/// form and rule from that fighter's kit, with that fighter's power; its own push twice, with its own power, when
-/// there is none or that one was a copy too.
-pub(super) fn fired(m: &Match, i: usize) -> Option<(Fired, usize)> {
-    let turn = m.turns.get(i)?;
-    let who = turn.mover?;
-    let TurnPlay::Special { level, name, form } = &turn.play else {
-        return None;
+/// What `act` plays as a special, if it does, and the fighter whose look it has: its own, or that of the one whose special
+/// it plays back.
+fn fired(cues: &Cues, act: &Act) -> (Option<Fired>, usize) {
+    let Plays::Special { slot, of } = act.plays else {
+        return (None, act.who);
     };
-    let special = |f: usize, name: &str| {
-        let k = kit(&m.fighters.get(f)?.name)?;
-        k.specials.iter().find(|s| s.name == name)
-    };
-    let (own, name) = special(who, name).map_or((Own::None, ""), |s| (s.own, s.name));
-    let level = *level;
-    if own != Own::CopyLast {
-        return Some((
-            Fired {
-                name,
-                form: *form,
-                own,
-                level,
-                copy: false,
-            },
-            who,
-        ));
-    }
-    let last = m.turns[..i].iter().rev().find_map(|x| match (&x.play, x.mover) {
-        (TurnPlay::Special { name, .. }, Some(f)) if x.side != turn.side => Some((f, name)),
-        _ => None,
-    });
-    let copied = last
-        .and_then(|(f, name)| Some((f, special(f, name)?)))
-        .filter(|(_, s)| s.own != Own::CopyLast);
-    Some(match copied {
-        Some((f, s)) => (
-            Fired {
-                name: s.name,
-                form: s.form,
-                own: s.own,
-                level,
-                copy: true,
-            },
-            f,
-        ),
-        None => (
-            Fired {
-                name: "",
-                form: Form::TwoPushes,
-                own: Own::None,
-                level,
-                copy: true,
-            },
-            who,
-        ),
-    })
+    let (power, slot) = of.unwrap_or((act.who, slot));
+    let key = cues.fighters[power].name.as_str();
+    let special = art(key)
+        .and_then(|a| a.form(slot))
+        .zip(kit(key))
+        .map(|(form, k)| Fired {
+            name: k.mv(slot).name,
+            form,
+            copy: of.is_some(),
+        });
+    (special, power)
 }
 
 /// One turn's play by its mover.
@@ -501,19 +421,6 @@ impl Play {
     }
 }
 
-/// A sticky popping: when, on whom (where it stood, the way it goes), and whose sticky.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Pop {
-    /// When it pops.
-    pub t: f64,
-    /// Where its fighter stood.
-    pub at: Sq,
-    /// The way it sends it.
-    pub dir: Option<Dir>,
-    /// The sticky's owner's look.
-    pub look: Option<Look>,
-}
-
 /// What the drawing of a strike needs from the picture.
 pub struct Scene<'s> {
     /// The stage.
@@ -534,14 +441,14 @@ impl Scene<'_> {
 
     /// The screen angle of a direction on the floor.
     pub fn ang(&self, d: Dir) -> f64 {
-        dmath::atan2(f64::from(d.dr) * self.geo.ch, f64::from(d.dc) * self.geo.cw)
+        dmath::atan2(f64::from(d.dr()) * self.geo.ch, f64::from(d.dc()) * self.geo.cw)
     }
 
     /// The point `n` squares from `s` along `d` (fractions allowed).
     pub fn ahead(&self, s: Sq, d: Dir, n: f64) -> (f64, f64) {
         self.geo.ball_at(
-            f64::from(s.c) + f64::from(d.dc) * n,
-            f64::from(s.r) + f64::from(d.dr) * n,
+            f64::from(s.c) + f64::from(d.dc()) * n,
+            f64::from(s.r) + f64::from(d.dr()) * n,
         )
     }
 
@@ -582,7 +489,6 @@ impl Scene<'_> {
 pub struct Powers {
     geo: Geo,
     plays: Vec<Play>,
-    pops: Vec<Pop>,
 }
 
 /// The direction a fighter went along `path`, if it moved a square.
@@ -596,153 +502,96 @@ fn path_dir(path: &[Sq]) -> Option<Dir> {
 /// How long the tool of a strike is seen after it lands, at least, before the play's next strike winds up, seconds.
 const HOLD: f64 = 0.12;
 
-/// The way toward the middle of a stage of side `n` from `s` (east from the middle itself).
-fn to_middle(s: Sq, n: u8) -> Dir {
-    let mid = Sq::new((n / 2) as i8, (n / 2) as i8);
+/// The way toward the middle of the stage from `s` (east from the middle itself).
+fn to_middle(s: Sq, geo: &Geo) -> Dir {
+    let mid = Sq::new((geo.cols / 2) as i8, (geo.rows / 2) as i8);
     Dir::of(s, mid).unwrap_or(Dir::E)
 }
 
 impl Powers {
-    /// The strikes in the recorded match `m` on the stage `geo`.
-    pub fn new(m: &Match, geo: &Geo) -> Powers {
-        let (places, fighters) = (Places::new(m), Fighters::new(m, geo));
-        let beat = m.clock.beat();
-        let mut plays = Vec::new();
-        let mut pops = Vec::new();
-        // the stickies stuck so far: on whom, whose
-        let mut stuck: Vec<(usize, usize)> = Vec::new();
-        for (i, turn) in m.turns.iter().enumerate() {
-            for e in &turn.pops {
-                if let What::Moved(mv) = &e.what
-                    && let Some(&(_, owner)) = stuck.iter().rev().find(|s| s.0 == mv.who)
-                    && let Some(f) = m.fighters.get(owner)
-                    && let Some(&at) = mv.path.first()
-                {
-                    pops.push(Pop {
-                        t: e.t_strike,
-                        at,
-                        dir: path_dir(&mv.path),
-                        look: look_of(&f.name),
-                    });
-                }
-            }
-            let Some(who) = turn.mover else { continue };
-            let (special, power) = match &turn.play {
-                TurnPlay::Move | TurnPlay::Nobody => (None, who),
-                TurnPlay::Special { .. } => match fired(m, i) {
-                    Some((sp, f)) => (Some(sp), f),
-                    None => continue,
-                },
-                _ => continue,
-            };
-            let play = Self::play(m, turn, (who, power), special, (&places, &fighters), beat);
-            for s in &play.strikes {
-                if let Some((on, _)) = s.stuck {
-                    stuck.push((on, who));
-                }
-            }
-            plays.push(play);
+    /// The strikes of `cues` on the stage `geo`, with the fighters where `places` has them.
+    pub fn new(cues: &Cues, geo: &Geo, places: &Places) -> Powers {
+        let acts = cues.acts.iter().filter(|a| a.plays != Plays::Nothing);
+        Powers {
+            geo: *geo,
+            plays: acts.map(|a| Self::play(cues, a, geo, places)).collect(),
         }
-        Powers { geo: *geo, plays, pops }
     }
 
-    /// One turn's play by `who` with the power of `power` (itself, or the fighter an IDENTITY CRISIS copied), its
-    /// events grouped into strikes by when they were struck, as the fighters play it.
-    fn play(
-        m: &Match,
-        turn: &Turn,
-        (who, power): (usize, usize),
-        special: Option<Fired>,
-        (places, fighters): (&Places, &Fighters),
-        beat: f64,
-    ) -> Play {
-        let side = m.fighters[who].side;
+    /// What `act` plays, what it does put together into strikes by when each was struck.
+    fn play(cues: &Cues, act: &Act, geo: &Geo, places: &Places) -> Play {
+        let (who, beat) = (act.who, cues.beat());
+        let (special, power) = fired(cues, act);
+        // where the mover stood as something was struck, and since when
+        let stood = |struck: f64| {
+            let before = struck - 1e-6;
+            (
+                places.at(who, before).unwrap_or(cues.fighters[who].start),
+                places.arrived(who, before).unwrap_or(f64::NEG_INFINITY),
+            )
+        };
         let mut marked = Vec::new();
         let mut strikes: Vec<Strike> = Vec::new();
-        // when each event is struck, and when whoever it moves sets off
-        let times: Vec<(f64, f64)> = (turn.events.iter())
-            .map(|e| {
-                let off = fighters.sets_off(turn, e);
-                (struck_at(turn, e, beat).min(off), off)
-            })
-            .collect();
-        let go = |e: &TimedEvent| (e.t, on_record(turn, e));
-        for (e, &(own, off)) in turn.events.iter().zip(&times) {
-            if let What::Marked(sqs) = &e.what {
+        for d in &act.does {
+            if let Did::Marked(sqs) = &d.what {
                 marked.extend(sqs.iter().copied());
                 continue;
             }
-            // (all of one go is one strike: whoever is not where it sets off from yet is struck after it)
-            let struck = (turn.events.iter().zip(&times))
-                .filter(|(o, _)| go(o) == go(e))
-                .fold(own, |t, (_, o)| t.min(o.0));
-            let i = match strikes.iter().position(|s| s.t == struck) {
+            let i = match strikes.iter().position(|s| (s.t - d.struck).abs() < 1e-6) {
                 Some(i) => i,
                 None => {
-                    let before = struck - 1e-6;
-                    let from = places.at(who, before).unwrap_or(m.fighters[who].start);
+                    let (from, ready) = stood(d.struck);
                     strikes.push(Strike {
-                        t: struck,
+                        t: d.struck,
                         from,
-                        ready: places.arrived(who, before).unwrap_or(f64::NEG_INFINITY),
+                        ready,
                         ..Strike::default()
                     });
                     strikes.len() - 1
                 }
             };
             let s = &mut strikes[i];
-            let after = off - struck;
-            let hit = |mv: &Moved| Hit {
-                who: mv.who,
-                at: mv.path.first().copied().unwrap_or(s.from),
-                dir: path_dir(&mv.path),
-                friendly: m.fighters.get(mv.who).is_some_and(|f| f.side == side),
-                len: mv.path.len().saturating_sub(1) + usize::from(matches!(mv.end, MoveEnd::Out { .. })),
-                path: mv.path.clone(),
-                out: matches!(mv.end, MoveEnd::Out { .. }),
-                wall: mv.end == MoveEnd::Wall,
-                slide: slide_s(mv.path.len(), beat),
-                after,
+            let hit = |who: usize, path: &[Sq], wall: bool| Hit {
+                who,
+                at: path[0],
+                dir: path_dir(path),
+                len: path.len() - 1,
+                path: path.to_vec(),
+                wall,
+                slide: slide_s(path.len(), beat),
+                after: d.t - d.struck,
             };
-            match &e.what {
-                What::Moved(mv) if mv.who == who => s.mover_path = mv.path.clone(),
-                What::Moved(mv) => {
-                    let h = hit(mv);
-                    s.hits.push(h);
+            match &d.what {
+                Did::Hit { who, path, wall } => s.hits.push(hit(*who, path, *wall)),
+                Did::Threw { who, path } => {
+                    s.thrown = Some(*who);
+                    s.hits.push(hit(*who, path, false));
                 }
-                What::Thrown(mv) => {
-                    let h = hit(mv);
-                    s.thrown = Some(mv.who);
-                    s.hits.push(h);
+                Did::Swapped(b) => s.swap = Some(*b),
+                Did::Raised(q) => s.walls.extend(q),
+                Did::Broke(q) => s.cracked.extend(q),
+                Did::Wet(q) => s.wet.extend(q),
+                Did::Stuck(on) => {
+                    let way = places.at(*on, d.struck - 1e-6).and_then(|at| Dir::of(s.from, at));
+                    s.stuck = Some((*on, way.unwrap_or(Dir::E)));
                 }
-                What::Swapped { b, .. } => s.swap = Some(*b),
-                What::WallUp(q) => s.walls.extend(q),
-                What::Cracked(q) => s.cracked.extend(q),
-                What::Wet(q) => s.wet.extend(q),
-                What::Stuck { on, dir } => s.stuck = Some((*on, *dir)),
-                What::Guarded(w) => s.guarded.extend(w),
-                What::Rooted(w) | What::Weakened(w) | What::MadeLight(w) => s.marked_fighters.extend(w),
-                What::Leapt(mv) => s.leapt = mv.path.clone(),
-                What::Rewound(back) => s.rewound.extend(
-                    back.iter()
-                        .filter_map(|mv| Some((mv.who, *mv.path.first()?, *mv.path.last()?))),
-                ),
-                What::Nobody => s.nobody = true,
-                What::Marked(_) => {}
+                Did::Guarded(w) => s.guarded.extend(w),
+                Did::Froze(w) => s.froze.extend(w),
+                Did::Rewound(back) => s.rewound.extend(back),
+                Did::Marked(_) => {}
             }
         }
         strikes.sort_by(|a, b| a.t.total_cmp(&b.t));
-        // a strike that only braces or marks joins the first one that acts
+        // a strike that only guards or freezes joins the first one that acts
         if strikes.iter().any(Strike::acts) {
-            let (mut guarded, mut marks) = (Vec::new(), Vec::new());
+            let (mut guarded, mut froze) = (Vec::new(), Vec::new());
             for s in strikes.iter_mut().filter(|s| !s.acts()) {
                 guarded.append(&mut s.guarded);
-                marks.append(&mut s.marked_fighters);
+                froze.append(&mut s.froze);
             }
-            let keep_t: Vec<f64> = strikes.iter().filter(|s| s.acts()).map(|s| s.t).collect();
-            strikes.retain(|s| keep_t.contains(&s.t));
+            strikes.retain(Strike::acts);
             strikes[0].guarded.extend(guarded);
-            strikes[0].marked_fighters.extend(marks);
+            strikes[0].froze.extend(froze);
         }
         // a second blow on the same fighter sets out once the first has landed, not past it on its way
         for i in 1..strikes.len() {
@@ -763,29 +612,28 @@ impl Powers {
                 strikes[i - 1].next = Some((strikes[i].t, strikes[i].clear));
             }
         }
-        let from = places.at(who, turn.t_one - 1e-6).unwrap_or(m.fighters[who].start);
+        let (from, ready) = stood(act.t_one);
         if strikes.is_empty() {
             strikes.push(Strike {
-                t: turn.t_one,
+                t: act.t_one,
                 from,
-                ready: places.arrived(who, turn.t_one - 1e-6).unwrap_or(f64::NEG_INFINITY),
+                ready,
                 nobody: true,
                 ..Strike::default()
             });
         }
+        let key = cues.fighters[power].name.as_str();
         Play {
             who,
-            look: look_of(&m.fighters[power].name),
+            look: look_of(key),
             special,
-            t_start: turn.t_start,
-            t_one: turn.t_one,
+            t_start: act.t_start,
+            t_one: act.t_one,
             beat,
             marked,
             strikes,
-            facing: to_middle(from, m.stage),
-            reach_hint: kit(&m.fighters[power].name)
-                .map(tuned)
-                .map_or(3.0, |pw| f64::from(pw.reach.min(m.stage))),
+            facing: act.face.unwrap_or_else(|| to_middle(from, geo)),
+            reach_hint: kit(key).map_or(3.0, |k| f64::from(k.reach.min(geo.cols.max(geo.rows)))),
         }
     }
 
@@ -802,7 +650,7 @@ impl Powers {
             .max_by(|a, b| a.k.total_cmp(&b.k))
     }
 
-    /// Draws the strikes and pops at `t` round the fighters in `fighters`: what lies on the boards on the stage's
+    /// Draws the strikes at `t` round the fighters in `fighters`: what lies on the boards on the stage's
     /// `sheet`; the rest is handed back. `colors` and `rings` by fighter.
     pub fn draw(&self, sheet: &mut Sheet, t: f64, fighters: &Fighters, colors: &[V3], rings: &[V3]) -> Struck {
         let scene = Scene {
@@ -831,65 +679,8 @@ impl Powers {
                 }
             }
         }
-        for pop in &self.pops {
-            draw_pop(&mut fx, &scene, pop, t);
-        }
         fx.done()
     }
-}
-
-/// Who an event moves over the boards; of a swap, the one the mover trades places with.
-fn moves(what: &What) -> Option<usize> {
-    match what {
-        What::Swapped { b, .. } => Some(*b),
-        What::Moved(mv) | What::Thrown(mv) => Some(mv.who),
-        _ => None,
-    }
-}
-
-/// How long what an event does to whom it moves takes ([`Fighters`] plays it so).
-fn takes(what: &What, beat: f64) -> f64 {
-    match what {
-        What::Moved(mv) if mv.path.len() > 1 => slide_s(mv.path.len(), beat),
-        What::Swapped { .. } | What::Thrown(_) => beat / 2.0,
-        _ => 0.0,
-    }
-}
-
-/// When event `e` of `turn` is struck by the record. What puts someone out is struck a beat before it lands; what brings
-/// it to the square it goes off from in the same go (a swap, a spin's turn) is struck then too, not a beat after. A leap
-/// comes down as the first of those it lands on is struck.
-fn on_record(turn: &Turn, e: &TimedEvent) -> f64 {
-    if matches!(e.what, What::Leapt(_)) {
-        return (turn.events.iter())
-            .filter(|o| o.t == e.t && moves(&o.what).is_some())
-            .fold(e.t_strike, |t, o| t.min(o.t_strike));
-    }
-    let who = moves(&e.what);
-    (turn.events.iter())
-        .filter(|o| who.is_some() && o.t == e.t && moves(&o.what) == who)
-        .fold(e.t_strike, |t, o| t.min(o.t_strike))
-}
-
-/// When event `e` of `turn` is struck: as the record has it, but one that an earlier push of the turn is still moving
-/// no sooner than that has brought it to its square.
-pub(super) fn struck_at(turn: &Turn, e: &TimedEvent, beat: f64) -> f64 {
-    let who = moves(&e.what);
-    let before = (turn.events.iter().rev()).find(|o| who.is_some() && o.t < e.t && moves(&o.what) == who);
-    let there = before.map_or(f64::NEG_INFINITY, |o| {
-        (sets_off(turn, o, beat) + takes(&o.what, beat)).min(e.t)
-    });
-    on_record(turn, e).max(there)
-}
-
-/// When whoever event `e` of `turn` moves sets off: as it is struck, or, moved twice in one go, once the first move has
-/// brought it to where the second starts.
-pub(super) fn sets_off(turn: &Turn, e: &TimedEvent, beat: f64) -> f64 {
-    let who = moves(&e.what);
-    let before = (turn.events.iter())
-        .take_while(|o| !std::ptr::eq(*o, e))
-        .filter(|o| who.is_some() && o.t == e.t && moves(&o.what) == who);
-    struck_at(turn, e, beat) + before.map(|o| takes(&o.what, beat)).sum::<f64>()
 }
 
 /// How long a slide along a path of `n` squares takes ([`Fighters`] plays it so).
@@ -901,8 +692,8 @@ pub(super) fn slide_s(n: usize, beat: f64) -> f64 {
 pub(super) fn reached(from: Sq, to: Sq) -> Vec<Sq> {
     let n = (to.c - from.c).abs().max((to.r - from.r).abs());
     match Dir::of(from, to) {
-        Some(d) if to.c - from.c == d.dc * n && to.r - from.r == d.dr * n => {
-            (1..=n).map(|k| Sq::new(from.c + d.dc * k, from.r + d.dr * k)).collect()
+        Some(d) if to.c - from.c == d.dc() * n && to.r - from.r == d.dr() * n => {
+            (1..=n).map(|k| Sq::new(from.c + d.dc() * k, from.r + d.dr() * k)).collect()
         }
         _ => vec![to],
     }
@@ -920,7 +711,7 @@ pub(super) fn main_dir(p: &Play, s: &Strike) -> Dir {
 /// The square at the middle of a strike that pushes everyone outward from it: one within `within` of the mover's
 /// square (not that square itself), within `r` of every hit and from which every hit went straight away, nearest the
 /// hits' middle; `None` when there is none.
-pub(super) fn centre_of(s: &Strike, r: i8, within: i8, n: u8) -> Option<Sq> {
+pub(super) fn centre_of(s: &Strike, r: i8, within: i8, geo: &Geo) -> Option<Sq> {
     if s.hits.is_empty() {
         return None;
     }
@@ -931,8 +722,8 @@ pub(super) fn centre_of(s: &Strike, r: i8, within: i8, n: u8) -> Option<Sq> {
     let (mc, mr) = (mc / s.hits.len() as f64, mr / s.hits.len() as f64);
     let cheb = |a: Sq, b: Sq| (a.c - b.c).abs().max((a.r - b.r).abs());
     let mut best: Option<(f64, Sq)> = None;
-    for c in 0..n as i8 {
-        for rr in 0..n as i8 {
+    for c in 0..geo.cols as i8 {
+        for rr in 0..geo.rows as i8 {
             let q = Sq::new(c, rr);
             if q == s.from || cheb(q, s.from) > within {
                 continue;
@@ -958,7 +749,7 @@ pub(super) fn centre_of(s: &Strike, r: i8, within: i8, n: u8) -> Option<Sq> {
 /// hit's straight part, else the facing.
 pub(super) fn fan_main(p: &Play, s: &Strike) -> Dir {
     let dirs: Vec<Dir> = s.hits.iter().filter_map(|h| h.dir).collect();
-    if let Some(&d) = dirs.iter().find(|d| d.dc == 0 || d.dr == 0) {
+    if let Some(&d) = dirs.iter().find(|d| !d.slant()) {
         return d;
     }
     match dirs.as_slice() {
@@ -969,7 +760,13 @@ pub(super) fn fan_main(p: &Play, s: &Strike) -> Dir {
                 a.ccw()
             }
         }
-        [a, ..] => Dir { dc: 0, dr: a.dr },
+        [a, ..] => {
+            if a.dr() > 0 {
+                Dir::S
+            } else {
+                Dir::N
+            }
+        }
         [] => p.facing,
     }
 }
@@ -1222,8 +1019,8 @@ mod tests {
             hits: vec![hit(2, 3, Dir::NW), hit(4, 3, Dir::NE), hit(3, 5, Dir::S)],
             ..Strike::default()
         };
-        assert_eq!(centre_of(&s, 1, 5, 6), Some(Sq::new(3, 4)));
-        assert_eq!(centre_of(&Strike::default(), 1, 5, 6), None);
+        assert_eq!(centre_of(&s, 1, 5, &Geo::new(6)), Some(Sq::new(3, 4)));
+        assert_eq!(centre_of(&Strike::default(), 1, 5, &Geo::new(6)), None);
     }
 
     #[test]

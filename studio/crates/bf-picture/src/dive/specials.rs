@@ -3,13 +3,12 @@
 //! in [`super::sweeps`]; the waves, each by its name, in [`super::waves`]; the big fans, five of the thing the name says
 //! in a half circle, in [`super::fans`]; a swarm is three comets homing in; a drop falls from the sky onto its marked
 //! square; a giant gathers and blasts; a sticky a glowing orb; a guard a bubble bursting on; a freeze an ice beam; a wall
-//! its bank of fog; and each trick its own (the leap's trail, the rewind's clock, the lights going out, the tiny
-//! push that nothing stops, the feather that makes a fighter light). IDENTITY CRISIS draws the special it copied, after
-//! a mirror's shimmer. No words: the name is on the LED wall and the banner.
+//! its bank of fog; and some have one of their own (the rewind's record, the lights going out, the tiny dart that nothing
+//! stops). IDENTITY CRISIS draws the special it plays back, after a mirror's shimmer. No words: the name is on the LED
+//! wall and the banner.
 
-use bf_stagedive::kit::{Form, Own};
-use bf_stagedive::stage::Sq;
-
+use super::arts::Form;
+use super::cue::Sq;
 use super::fx::{Fx, WHITE, seg};
 use super::pen::mix;
 use super::powers::{Fired, Look, Play, Scene};
@@ -51,8 +50,14 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
                 sweeps::burst(fx, scene, p, s, (i, p.strikes.len()), big, s.age(t, 0.0));
             }
         }
+        // (its own power, and nothing on top of it)
+        Form::Once => {
+            for s in &p.strikes {
+                draw_strike(fx, scene, p, s, t);
+            }
+        }
         Form::BigRing => {
-            // (whoever it puts out is struck a beat before the others: it is one ring, down once)
+            // (it is one ring, down once)
             for s in p.strikes.iter().take(1) {
                 sweeps::big_ring(fx, scene, p, s, big, s.age(t, 0.7));
             }
@@ -63,7 +68,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
             }
         }
         Form::Wave => {
-            // (whom it reaches later the same wave carries off)
+            // (whom it reaches later the same wave hits)
             for s in p.strikes.iter().take(1) {
                 waves::wave(fx, scene, p, s, sp.name, big, s.age(t, 0.55), t);
             }
@@ -78,14 +83,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
                 feats::swarm(fx, scene, p, s, s.age(t, 0.7), t);
             }
         }
-        Form::Drop => {
-            feats::drops(fx, scene, p, sp.own == Own::Leap, t);
-            if sp.own == Own::Leap {
-                for s in p.strikes.iter().filter(|s| !s.leapt.is_empty()) {
-                    feats::leap(fx, scene, p, s, s.age(t, p.beat / 2.0), t);
-                }
-            }
-        }
+        Form::Drop | Form::Drops | Form::Leap => feats::drops(fx, scene, p, sp.form == Form::Leap, t),
         Form::Giant => {
             for s in &p.strikes {
                 feats::giant(fx, scene, p, s, s.age(t, 0.6), t);
@@ -101,7 +99,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
                 sweeps::bolt(fx, scene, p, s, big, s.age(t, 0.08), t);
             }
         }
-        Form::Sticky => {
+        Form::Sticky(_) => {
             for s in &p.strikes {
                 feats::orb(fx, scene, p, s, s.age(t, 0.45), t);
             }
@@ -124,25 +122,26 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
                 feats::fog(fx, scene, p, s, s.age(t, 0.55), t);
             }
         }
-        Form::Trick => trick(fx, scene, p, sp.own, t),
-    }
-}
-
-/// A trick, by its rule of its own.
-fn trick(fx: &mut Fx, scene: &Scene, p: &Play, own: Own, t: f64) {
-    for s in &p.strikes {
-        match own {
-            Own::Rewind => feats::rewind(fx, scene, p, s, s.age(t, 0.45), t),
-            Own::LightsOut => feats::lights_out(fx, scene, p, s, s.age(t, 0.75)),
-            Own::MakeLight => {
-                draw_strike(fx, scene, p, s, t);
-                feats::feathers(fx, scene, p, s, s.age(t, 0.0), t);
+        Form::Rewind => {
+            for s in &p.strikes {
+                feats::rewind(fx, scene, p, s, s.age(t, 0.45), t);
             }
-            Own::Unstoppable => feats::dart(fx, scene, p, s, s.age(t, 0.6)),
-            _ => {
-                // a trick without a picture of its own: its own push
+        }
+        Form::LightsOut => {
+            for s in &p.strikes {
+                feats::lights_out(fx, scene, p, s, s.age(t, 0.75));
+            }
+        }
+        Form::Dart => {
+            for s in &p.strikes {
+                feats::dart(fx, scene, p, s, s.age(t, 0.6));
+            }
+        }
+        Form::Copy => {
+            // (it plays back somebody's special, which has a picture of its own; without one, its own power)
+            for s in &p.strikes {
                 draw_strike(fx, scene, p, s, t);
-                sweeps::burst(fx, scene, p, s, (0, 1), sweeps::own(scene, p.who), s.age(t, 0.0));
+                sweeps::burst(fx, scene, p, s, (0, 1), big, s.age(t, 0.0));
             }
         }
     }

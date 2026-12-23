@@ -1,12 +1,11 @@
-//! The specials' forms that are one great thing each: the drop from the sky and the
-//! leap, the giant's ghost, the sticky charge, the guard's glass dome, the freeze and its block of ice, the swarm's
+//! The specials' forms that are one great thing each: the drop from the sky, the giant's ghost, the sticky charge, the guard's glass dome, the freeze and its block of ice, the swarm's
 //! comets, the bank of fog, the tricks and IDENTITY CRISIS's mirror. Written with [`super::fx`]; which special draws which
 //! is in [`super::specials`], and what every push shows on top of them in [`super::push`].
 
 use bf_core::dmath;
-use bf_stagedive::stage::{Dir, Sq};
 
 use super::air::{Band, Dome, P3, Panes};
+use super::cue::{Dir, Sq, Ways as _};
 use super::fx::{
     DUST, Fx, MID, Place, Tool, WHITE, along, along_path, angle, behind, bump, dist, ei, eo, lerp, polar, seg, up,
 };
@@ -137,10 +136,6 @@ pub(super) fn drops(fx: &mut Fx, scene: &Scene, p: &Play, leap: bool, t: f64) {
                 fx.floor()
                     .disc(at, (16.0 + 44.0 * u) * k, [10.0, 6.0, 18.0], a + 0.4 * a * u);
             }
-        }
-        // (the leaper itself is what lands: [`leap`]; where it could not, a ghost of it does)
-        if leap && p.strikes.iter().any(|s| !s.leapt.is_empty()) {
-            continue;
         }
         let on = (strike.and_then(|s| s.hits.iter().find(|h| h.at == m)).map(|h| h.who)).or_else(|| scene.on(m, land));
         let still = age > 0.0 && scene.on(m, t).is_some();
@@ -432,56 +427,6 @@ fn heavy(fx: &mut Fx, foot: P3, motif: Option<Motif>, col: V3, tilt: f64, k: f64
     fx.tool(b);
 }
 
-/// The Tenor Sax's STAGE DIVE: it goes up with a trail of its own light and comes down on its marked square, as the strike
-/// lands, as the thing that slams.
-pub(super) fn leap(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
-    let (air, col) = (p.beat / 2.0, own(scene, p.who));
-    let (Some(&off), Some(&last)) = (s.leapt.first(), s.leapt.last()) else {
-        return;
-    };
-    let me = scene.at(off);
-    if (-air..0.1).contains(&age) {
-        let left = 1.0 - seg(age, 0.0, 0.1);
-        let from = s.t - air;
-        // (it ends just short of the ball, so it stays off whoever that one lands on)
-        let pts: Vec<P3> = (2..11)
-            .rev()
-            .filter_map(|i| {
-                let was = t - 0.02 * f64::from(i);
-                let (at, _) = scene.fighters.ball3(p.who, was.max(from))?;
-                Some(behind(at, 8.0))
-            })
-            .collect();
-        fx.trail(&pts, 78.0, col, 0.75 * left);
-        fx.trail(&pts, 34.0, WHITE, 0.4 * left);
-        if let Some(&at) = pts.last() {
-            fx.glow(at, 100.0, col, 0.5 * left);
-            fx.lit(at, col, 1.2 * left, 130.0);
-        }
-        for i in 1..4 {
-            let was = t - 0.04 * f64::from(i);
-            if let Some((at, r)) = scene.fighters.ball3(p.who, was).filter(|_| was > from) {
-                fx.ghost(
-                    behind(at, 12.0 + 4.0 * f64::from(i)),
-                    p.who,
-                    r,
-                    col,
-                    (0.6 - 0.14 * f64::from(i)) * left,
-                );
-            }
-        }
-    }
-    // the boards it kicks off from
-    let since = age + air;
-    if since >= 0.0 {
-        fx.dust(me, 90.0, seg(since, 0.0, 0.5), 5);
-        fx.shock(me, 120.0, seg(since, 0.0, 0.35), col);
-    }
-    if age >= 0.0 {
-        slam(fx, scene.at(last), scene.ring(p.who), col, age, 19);
-    }
-}
-
 /// Giant: its own ball and ring swell up behind it, huge, in light, draw breath, and blast everyone away.
 pub(super) fn giant(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
     if !(-0.6..0.75).contains(&age) {
@@ -715,7 +660,7 @@ pub(super) fn orb(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t:
         return;
     };
     let (ball, r) = scene.fighters.ball(on, t).unwrap_or((me, Geo::BALL_R));
-    let to = stuck_at(ball, r, dir.dc);
+    let to = stuck_at(ball, r, dir.dc());
     let way = angle(me, (to.0, to.1));
     if (-0.45..0.0).contains(&age) {
         // the throw: up and over
@@ -979,14 +924,14 @@ pub(super) fn dome(
     fx.light().ring(at, r + 3.0, 5.0, ring, 0.55 * a * k);
 }
 
-/// Where a freeze's beams go: to each fighter it roots (with the one that is), or, when it roots nobody (whom it hits goes
-/// over the edge or stands fast), to whom it hits; at nobody at all, two squares ahead.
+/// Where a freeze's beams go: to each fighter it freezes (with the one that is), or, when it freezes nobody, to whom it
+/// hits; at nobody at all, two squares ahead.
 fn frozen(scene: &Scene, p: &Play, s: &Strike, t: f64) -> Vec<(Option<usize>, (f64, f64))> {
     let me = scene.at(s.from);
     let hit = |f: usize| s.hits.iter().find(|h| h.who == f).map(|h| scene.at(h.at));
-    if !s.marked_fighters.is_empty() {
+    if !s.froze.is_empty() {
         let to = |&f: &usize| (Some(f), hit(f).unwrap_or_else(|| scene.ball(f, t, me)));
-        return s.marked_fighters.iter().map(to).collect();
+        return s.froze.iter().map(to).collect();
     }
     if !s.hits.is_empty() {
         return s.hits.iter().map(|h| (Some(h.who), scene.at(h.at))).collect();
@@ -1510,49 +1455,6 @@ pub(super) fn lights_out(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: 
             left,
         );
         crackle(fx, end, 74.0, col, left, age);
-    }
-}
-
-/// The Soprillo's YOUR OWN SIZE: the fighter it hits weighs no more than a feather: feathers whirl up round it and it
-/// stands in a bubble of light air.
-pub(super) fn feathers(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
-    if !(0.0..1.5).contains(&age) {
-        return;
-    }
-    let col = own(scene, p.who);
-    for &f in &s.marked_fighters {
-        let Some((at, _)) = scene.fighters.ball(f, t) else {
-            continue;
-        };
-        let left = 1.0 - seg(age, 1.0, 1.5);
-        for i in 0..7u32 {
-            let q = age - 0.05 * f64::from(i);
-            let u = seg(q, 0.0, 1.25);
-            if u <= 0.0 || u >= 1.0 {
-                continue;
-            }
-            let an = f64::from(i) * dmath::TAU / 7.0 + 3.4 * q;
-            let spot = up(
-                polar(at, an, 58.0 + 22.0 * bump(u)),
-                14.0 + 132.0 * u + 7.0 * dmath::sin(q * 9.0),
-            );
-            let tilt = 0.7 * dmath::sin(q * 6.0 + f64::from(i)) - 0.5;
-            let c = if i % 2 == 0 { WHITE } else { mix(col, WHITE, 0.45) };
-            feather(fx, spot, tilt, 0.85 * bump(0.12 + 0.88 * u).min(1.0), c);
-        }
-        // light air rising off the boards
-        for i in 0..2 {
-            let u = (age * 1.3 + f64::from(i) / 2.0).fract();
-            fx.ring3(
-                up(at, 6.0 + 96.0 * u),
-                94.0 - 26.0 * u,
-                7.0 * (1.0 - u) + 1.5,
-                scene.ring(f),
-                0.8 * bump(u) * left,
-            );
-        }
-        fx.pool(at, 120.0, col, 0.9 * left);
-        fx.lit(up(at, 20.0), col, 0.9 * left, 80.0);
     }
 }
 
