@@ -41,7 +41,7 @@ family,fighter,attack,path,landing,note,beats,how
 "Percussion","Drums","Drumhead rings","Straight","Area","rings out","0:1",""
 "Percussion","Snare Drum","Paradiddle","Straight","Plain hit","four quick sticks","0:0.2875 1:0.2875 2:0.2875 3:0.2875",""
 "Percussion","Bass Drum","Kick drum","Straight","Dig","rolls through","0:1",""
-"Percussion","Timpani","Two kettles","Curve","Area","two at once","0:0.575 1:0.575",""
+"Percussion","Timpani","Abduction","Curve","Area","lifted in its light, dropped on the one, and the cow comes after","0:0.575 1:0.575","lobbed"
 "Percussion","Marimba","Mallet run","Bank","Plain hit","mallets bounce","0:1",""
 "Keys and electronic","Piano","Piano roll","Steps","Plain hit","","0:1",""
 "Keys and electronic","Organ","The pipes","Straight","Pierce","a beam from the pipes","0:1",""
