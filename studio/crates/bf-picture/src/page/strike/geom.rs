@@ -141,9 +141,37 @@ pub fn curve(a: P, b: P, c: P, n: u32) -> Vec<P> {
         .collect()
 }
 
+/// A smooth line through all of `pts`, `n` stretches between each two: for what is bent by hand, a rope or a pretzel.
+pub fn smooth(pts: &[P], n: u32) -> Vec<P> {
+    let at = |i: i32| pts[i.clamp(0, pts.len() as i32 - 1) as usize];
+    let n = n.max(1);
+    let mut out = Vec::with_capacity(pts.len() * n as usize);
+    for i in 0..(pts.len() as i32 - 1) {
+        let (a, b, c, d) = (at(i - 1), at(i), at(i + 1), at(i + 2));
+        let mid = |a: f64, b: f64, c: f64, d: f64, u: f64| {
+            0.5 * (2.0 * b + u * (c - a + u * (2.0 * a - 5.0 * b + 4.0 * c - d + u * (3.0 * (b - c) + d - a))))
+        };
+        out.extend((0..n).map(|j| {
+            let u = f64::from(j) / f64::from(n);
+            (mid(a.0, b.0, c.0, d.0, u), mid(a.1, b.1, c.1, d.1, u))
+        }));
+    }
+    out.extend(pts.last());
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_smooth_line_goes_through_its_points() {
+        let pts = [(0.0, 0.0), (1.0, 2.0), (3.0, 1.0)];
+        let line = smooth(&pts, 4);
+        assert_eq!(line.len(), 9);
+        assert!([0, 4, 8].into_iter().zip(pts).all(|(i, p)| dist(line[i], p) < 1e-9));
+        assert!(smooth(&[], 4).is_empty());
+    }
 
     #[test]
     fn the_easings_run_from_0_to_1() {
