@@ -12,6 +12,10 @@ use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
 pub mod card;
+/// When what happens after the K.O. in its second form.
+mod ending;
+/// Its second form's rows of keys, as its fight has them.
+mod keys;
 pub mod look;
 pub mod sound;
 pub mod state;
