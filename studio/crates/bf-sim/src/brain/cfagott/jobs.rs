@@ -146,6 +146,8 @@ pub(super) struct Jobs {
     poke: Option<Poke>,
     /// It could not start on its beat, and starts as soon as it can.
     owed: bool,
+    /// The last phrase it was asked for a job in.
+    phrase: i64,
     /// How many of each, for the tests.
     pub(super) dealt: [i64; 8],
 }
@@ -274,13 +276,17 @@ fn stand(f: &Fight, k: usize, at: V2, off: f64) -> V2 {
 
 /// The fighter's beat: a job starts on the phrase's first beat, a poke comes on its sixth.
 pub(super) fn beat(f: &mut Fight, k: usize, kb: i64) {
-    let n = (kb - f.brain.cfagott[k].from).rem_euclid(super::PHRASE);
-    if kb < f.brain.cfagott[k].from || f.winner.is_some() || job(f, k).is_some() {
+    let at = kb - f.brain.cfagott[k].from;
+    let (phrase, n) = (at.div_euclid(super::PHRASE), at.rem_euclid(super::PHRASE));
+    // (nobody is asked on a beat it is knocked about on: a BARITONE HORN's crashes fall on the first one every time)
+    let fresh = f.brain.cfagott[k].jobs.phrase != phrase + 1;
+    f.brain.cfagott[k].jobs.phrase = phrase + 1;
+    if at < 0 || f.winner.is_some() || job(f, k).is_some() {
         return;
     }
     let able = !hindered(f, k) && !stunned(f, k) && f.balls[k].boost <= super::KNOCKED;
-    if n == 0 {
-        f.brain.cfagott[k].jobs.owed = !able;
+    if n == 0 || fresh {
+        f.brain.cfagott[k].jobs.owed = n > 0 || !able;
     }
     let owed = f.brain.cfagott[k].jobs.owed && n <= 3;
     if (n == 0 || owed) && able {
@@ -297,6 +303,11 @@ pub(super) fn beat(f: &mut Fight, k: usize, kb: i64) {
     if n == 5 && able {
         plan_poke(f, k, kb);
     }
+}
+
+/// Beat `kb` goes by while a special of its own runs: that phrase's job is not owed.
+pub(super) fn sit_out(f: &mut Fight, k: usize, kb: i64) {
+    f.brain.cfagott[k].jobs.phrase = (kb - f.brain.cfagott[k].from).div_euclid(super::PHRASE) + 1;
 }
 
 /// A job begins on beat `kb`.

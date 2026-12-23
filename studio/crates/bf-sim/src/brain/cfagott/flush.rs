@@ -17,7 +17,7 @@ use super::{
     Does, HURRY, Is, NEAR, STROLL, aloft, ang, between, carry, clamp, dirv, dist, done, from_screen, fv, go, hindered,
     iv, jaws, leaks, now, point, rolled, seize, smooth, takeable, throw, when,
 };
-use crate::brain::unit;
+use crate::brain::{contralto, unit};
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
 
@@ -125,7 +125,8 @@ fn marks(f: &mut Fight, k: usize, b: &mut Flush, s: f64) {
             0 => f.ev("cfc_pull", k as i64, vec![iv(0)]),
             1 => f.ev("cfc_pull", k as i64, vec![iv(1)]),
             2 => {
-                let free = takeable(f, o) && !aloft(f, k);
+                // (a CONTRA-ALTO CLARINET that sits on its chain waits for this fighter to run, up here on its own)
+                let free = (takeable(f, o) || contralto::sits(f, o)) && !aloft(f, k);
                 if !free && b.waited < WAITS {
                     // something else has it: the seat hangs there a beat longer
                     b.waited += 1;

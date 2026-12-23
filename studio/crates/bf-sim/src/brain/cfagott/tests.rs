@@ -271,6 +271,26 @@ fn it_gets_its_wrench_round_everybody() {
     assert!(starts.values().all(|n| n[1] >= 10), "{starts:?}");
 }
 
+/// The BARITONE HORN's passes throw it into the ropes on the first beat of its phrase, and nobody is asked for anything on
+/// a beat like that: the job comes a little later, and is not forgotten.
+#[test]
+fn a_job_is_owed_when_its_beat_was_a_knock() {
+    let pair = pair("BARITONE HORN");
+    let mut firsts = Vec::new();
+    for seed in 1..=12 {
+        let mut setup = rework(&pair, seed, FORM, &[]);
+        setup.rules.dmg_scale = 0.45;
+        let (events, beat) = fought(&setup, 60.0);
+        firsts.push(
+            seen(&events, "cf_job")
+                .first()
+                .map_or(60.0, |e| (e.t - setup.rules.t_fight) / beat),
+        );
+    }
+    firsts.sort_by(f64::total_cmp);
+    assert!(firsts[8] < 14.0, "its first job begins on beats {firsts:.0?}");
+}
+
 #[test]
 fn whoever_is_in_its_jaws_stays_in_them() {
     // these set their own feet in some of what they do, held or not

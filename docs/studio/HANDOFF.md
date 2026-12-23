@@ -1259,6 +1259,9 @@ gets the plumber; a fight with `forms = [1, n]`, or without `rework`, is the Con
 - **It never speaks** (the owner's rule for every fighter, Dec 23: nobody "speaks" during its attacks or moves, so no
   words under the balls either). What it thinks shows: `cf_done` is a glint, a *ting* and a proud plumber (`kit::gleam`),
   `cf_oops` a startled hop (`kit::strokes`), the bill is in pictures, and the only writing is the sign DO NOT PULL.
+- **A job whose beat was a knock is owed**: `beat` is not called at all on a beat the fighter is knocked about on, and the
+  BARITONE HORN's crashes fall on the first beat of its phrase every time, so it did nothing for fifteen seconds. Now it
+  counts the phrases it was asked in (`Jobs::phrase`), and one it was not asked in on time still gets its job.
 - **It never stands beside its fishbowl**: it strolls round the enemy it fills (`stroll` in `bowl.rs`). Before, it could
   stand on one spot for four seconds (`second_edition`, which asks this of both its forms).
 - **Whoever it holds is where it holds them** (`cfagott::keep`, at the end of a step, beside the Vibraphone's and the

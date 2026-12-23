@@ -706,7 +706,9 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
     let n = (f.t / f.rules.beat).round() as i64 - kb;
     f.brain.cfagott[k].k0 = Some(n);
     f.brain.cfagott[k].guard = FRAIL * f.rng.uniform(1.0 - DENT, 1.0 + DENT);
-    if !special(f, k) {
+    if special(f, k) {
+        jobs::sit_out(f, k, kb);
+    } else {
         jobs::beat(f, k, kb);
     }
 }
