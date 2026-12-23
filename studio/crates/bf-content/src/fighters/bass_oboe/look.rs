@@ -32,6 +32,9 @@ const COG: V3 = [214.0, 166.0, 72.0];
 /// Its ball's rim and glass tint: the steel blue of a polished midnight-blue body (its own colour is too dark to read
 /// on a dark floor).
 const RIM: V3 = [44.0, 58.0, 160.0];
+/// How much further its instrument leans in the fight than on the VS card, in degrees: its HP is written over the foot of
+/// the ball, and leaned like this its bell lies beside the number.
+const LEAN: f64 = -36.0;
 /// Its name on the HUD.
 const HUD: [f64; 3] = [120.0, 142.0, 240.0];
 
@@ -182,7 +185,7 @@ impl Look for BassOboeLook {
 
     fn ball(&self, _p: &PictureCtx, kk: usize, _st: &BallState, t: f64, glass: V3, roll: f64) -> (V3, f64) {
         if kk == self.k {
-            return (glass, roll);
+            return (glass, roll + LEAN);
         }
         let (glass, _) = self.on_enemy(t, glass, glass);
         (glass, roll)

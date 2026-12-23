@@ -212,20 +212,20 @@ band(JOINT - 0.011, JOINT + 0.011, body_r(JOINT - 1e-9) + 0.006)
 band(BODY_TOP - 0.006, BODY_TOP + 0.012, 0.0600)
 
 # --- the crook and the reed -------------------------------------------------------------------------------------------
-band(CAP_TOP - 0.004, CAP_TOP + 0.006, 0.0440, GOLD, CANE_HI, sides=10)
-tube([(0.0, CAP_TOP, 0.0), (0.0, CAP_TOP + 0.022, 0.0)], [0.0370, 0.0350], CORK, 0.0, sides=10, caps=(False, True))
+band(CAP_TOP - 0.004, CAP_TOP + 0.006, 0.0470, GOLD, CANE_HI, sides=10)
+tube([(0.0, CAP_TOP, 0.0), (0.0, CAP_TOP + 0.022, 0.0)], [0.0400, 0.0390], CORK, 0.0, sides=10, caps=(False, True))
 # a question mark: up out of the cork, out to the right, over the top and down on the left
-CROOK = [(0.000, CAP_TOP + 0.015), (0.004, CAP_TOP + 0.050), (0.040, CAP_TOP + 0.105), (0.050, CAP_TOP + 0.165),
-         (0.000, CAP_TOP + 0.218), (-0.075, CAP_TOP + 0.212), (-0.118, CAP_TOP + 0.150), (-0.125, CAP_TOP + 0.085)]
+CROOK = [(0.000, CAP_TOP + 0.015), (0.006, CAP_TOP + 0.050), (0.028, CAP_TOP + 0.100), (0.030, CAP_TOP + 0.160),
+         (-0.016, CAP_TOP + 0.216), (-0.092, CAP_TOP + 0.216), (-0.142, CAP_TOP + 0.158), (-0.150, CAP_TOP + 0.092)]
 crook = spline([(x, y, 0.0) for x, y in CROOK], 3)
-tube(crook, [lerp(0.0330, 0.0270, i / (len(crook) - 1)) for i in range(len(crook))], SILVER, 0.9, sides=8,
+tube(crook, [lerp(0.0360, 0.0310, i / (len(crook) - 1)) for i in range(len(crook))], SILVER, 0.9, sides=8,
      caps=(True, True), hi=SILVER_HI, mid=SILVER_HI, lo=SILVER_LO)
 tip = crook[-1]
 aim = unit(sub(crook[-1], crook[-3]))      # the way the reed goes on
-tube([sub(tip, mul(aim, 0.006)), add(tip, mul(aim, 0.045))], [0.0320, 0.0290], THREAD, 0.2, sides=8,
+tube([sub(tip, mul(aim, 0.006)), add(tip, mul(aim, 0.045))], [0.0350, 0.0320], THREAD, 0.2, sides=8,
      caps=(True, True), hi=THREAD_HI, mid=THREAD_HI)
 # the two blades of cane, flattening and widening to the tip, their wide side to the camera
-tube([add(tip, mul(aim, s)) for s in (0.044, 0.070, 0.115)], [0.0230, 0.0310, 0.0380], CANE, 0.3, sides=8,
+tube([add(tip, mul(aim, s)) for s in (0.044, 0.070, 0.115)], [0.0260, 0.0340, 0.0410], CANE, 0.3, sides=8,
      caps=(True, True), hi=CANE_HI, mid=CANE_HI, flat=[1.0, 0.6, 0.35])
 
 # --- keywork ----------------------------------------------------------------------------------------------------------
@@ -289,7 +289,7 @@ spatula(0.640, 88.0, 0.042, 0.012, 0.0250)
 spatula(0.352, 88.0, 0.042, 0.012, 0.0250)
 
 # --- lean, tip, centre, scale, write ----------------------------------------------------------------------------------
-LEAN = math.radians(float(os.environ.get("LEAN", "-28")))    # about z: the top leans to the right
+LEAN = math.radians(float(os.environ.get("LEAN", "-20")))    # about z: the top leans to the right
 TIP = math.radians(-22.0)     # about x: the top goes away from the camera, so the front catches the light
 cl, sl = math.cos(LEAN), math.sin(LEAN)
 ct, st = math.cos(TIP), math.sin(TIP)
