@@ -265,9 +265,35 @@ fn height(t: f64, lands: f64, end: f64) -> Option<f64> {
     Some(8.0 * (1.0 - u * u) + hop)
 }
 
-/// Where the small frame of an unsold work lies.
-fn small(s: &Scene<'_>) -> W2 {
-    s.p.p_ko[s.k].map(|v| v.clamp(-1.7, 1.7))
+/// Where the small frame of an unsold work lies: round what is left of it, but never round the winner, who comes to
+/// the middle of the ring.
+fn small(p: &PictureCtx, k: usize) -> W2 {
+    const MOST: f64 = 1.7;
+    let mut at = p.p_ko[k].map(|v| v.clamp(-MOST, MOST));
+    let far = usize::from(at[1].abs() > at[0].abs());
+    at[far] = if at[far] < 0.0 { -MOST } else { MOST };
+    at
+}
+
+/// Where its label hangs, from the frame's middle: under it, unless the winner stands there.
+fn hangs(p: &PictureCtx, k: usize) -> P2 {
+    let cam = p.camera(unsold(p) + 1.0);
+    let (c, won) = (px(&cam, small(p, k), 0.0), px(&cam, [0.0; 2], R));
+    let ways = [
+        (0.0, 62.0),
+        (0.0, -62.0),
+        (84.0, 34.0),
+        (-84.0, 34.0),
+        (84.0, -34.0),
+        (-84.0, -34.0),
+    ];
+    let free = |d: &P2| {
+        let q = (c.0 + d.0, c.1 + d.1);
+        ((q.0 - won.0).abs() > 82.0 || (q.1 - won.1).abs() > 52.0)
+            && (54.0..W as f64 - 54.0).contains(&q.0)
+            && (176.0..424.0).contains(&q.1)
+    };
+    ways.into_iter().find(free).unwrap_or(ways[0])
 }
 
 /// On the floor: the frame, dust, drops, the edge of the loser.
@@ -288,7 +314,7 @@ pub(super) fn floor(s: &Scene<'_>, fr: &mut Frame) {
         }
         dust_ring(&mut arr, s.cam(), NOSE, t - p.t_hs - FLIES, 0.5, 12, 1.2, 59);
     } else {
-        dust_ring(&mut arr, s.cam(), small(s), t - unsold(p), 0.45, 10, 1.4, 58);
+        dust_ring(&mut arr, s.cam(), small(p, s.k), t - unsold(p), 0.45, 10, 1.4, 58);
     }
     write_back(&arr, fr);
     let mut sheet = Sheet::new();
@@ -298,7 +324,7 @@ pub(super) fn floor(s: &Scene<'_>, fr: &mut Frame) {
         let (c, inn, out, lands) = if s.k == p.win {
             ([0.0; 2], INNER, OUTER, bang(p, order(i)))
         } else {
-            (small(s), 1.0, 1.28, unsold(p))
+            (small(p, s.k), 1.0, 1.28, unsold(p))
         };
         if let Some(h) = height(t, lands, end) {
             sheet.draw(s.cam(), &side(c, inn, out, i, h), &still, 1, None);
@@ -598,7 +624,7 @@ fn touch(arr: &mut Img<f32>, what: Touch, c: P2, u: f64) {
 /// It lost.
 fn lost(s: &Scene<'_>, arr: &mut Img<f32>, stays: f64) {
     let (p, t) = (s.p, s.f.t);
-    let at = small(s);
+    let at = small(p, s.k);
     let c = px(s.cam(), at, 0.0);
     for i in 0..3 {
         let age = t - bang(p, i);
@@ -619,13 +645,8 @@ fn lost(s: &Scene<'_>, arr: &mut Img<f32>, stays: f64) {
     }
     let from = unsold(p) + 0.45;
     if t >= from {
-        let y = if c.1 + 62.0 < 420.0 { c.1 + 62.0 } else { c.1 - 62.0 };
-        label(
-            arr,
-            &["UNSOLD"],
-            (c.0.clamp(60.0, W as f64 - 60.0), y),
-            pop((t - from) / 0.16) * stays,
-        );
+        let d = hangs(p, s.k);
+        label(arr, &["UNSOLD"], (c.0 + d.0, c.1 + d.1), pop((t - from) / 0.16) * stays);
     }
     // the beret comes down like a leaf
     let (a, b) = (p.t_hs + 0.2, unsold(p) + 1.0);
