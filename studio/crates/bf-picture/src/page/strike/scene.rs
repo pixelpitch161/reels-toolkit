@@ -695,7 +695,7 @@ pub(super) fn worn(d: &Draw, now: f64, k: usize, u: f64) -> Vec<(Worn, f64)> {
                 blow: end.and_then(|(_, way)| way),
                 left: end.map(|(t, _)| t - d.p).filter(|&s| s > 0.0),
                 balls: (m.balls.iter().enumerate())
-                    .filter(|(i, _)| d.pic.scene.lives.popped(*i).is_none_or(|t| t >= turn.t_one))
+                    .filter(|(i, _)| d.pic.scene.lives.popped(*i, d.p).is_none_or(|t| t >= turn.t_one))
                     .map(|(_, b)| (b.x / u, b.y / u))
                     .collect(),
                 page: (PAGE_W / u, PAGE_H / u),
