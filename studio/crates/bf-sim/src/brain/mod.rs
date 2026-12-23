@@ -13,6 +13,7 @@
 //!
 //! Determinism: only the fight's own state, its generator and `bf_core::dmath` are used.
 
+pub mod acoustic;
 pub mod alto;
 pub mod alto_clarinet;
 pub mod bflute;
@@ -200,6 +201,8 @@ pub struct State {
     pub vibraphone: [vibraphone::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
+    /// The ACOUSTIC's second form ([`acoustic`]).
+    pub acoustic: [acoustic::State; 2],
 }
 
 impl State {
@@ -235,6 +238,7 @@ impl State {
             boboe: [boboe::State::default(), boboe::State::default()],
             vibraphone: [vibraphone::State::default(), vibraphone::State::default()],
             alto: [alto::State::default(), alto::State::default()],
+            acoustic: [acoustic::State::default(), acoustic::State::default()],
         }
     }
 }
