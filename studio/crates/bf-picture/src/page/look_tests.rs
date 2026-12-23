@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use bf_barfight::kit::{Form, Trick, kit};
 use bf_barfight::page::{BALL_R, CoverPiece, PAGE_H, PAGE_W, PieceKind};
-use bf_barfight::time::Clock;
+use bf_barfight::time::{Clock, KO_WINDOW};
 use bf_barfight::world::StatusKind;
 use bf_barfight::{Match, Play, Side, Status, Turn, flight};
 use bf_core::dmath;
@@ -1442,13 +1442,16 @@ fn the_ko_lights_the_page_without_a_flash() {
     }
 }
 
-/// Every K.O. of the sample, drawn: over its first second at 30 and 60 fps none is a flash ([`NO_FLASH`]). Ignored for its time (some 60 frames
-/// a K.O.). Run it by hand after a change to the K.O.'s light, the page's light or the camera's punch
-/// (`-- --ignored --nocapture` lists them, the closest to a flash first), and put its first two in [`BRIGHTEST`].
+/// Every K.O. of the sample, drawn: over its first second at 30 and 60 fps none is a flash ([`NO_FLASH`]). (The sample's
+/// clock has a bar of lead-in that no video has, so its K.O.s come up to a bar later than a video's; those later still
+/// run into the photo and the next video's first frame, and are left out.) Ignored for its time (some 60 frames a K.O.).
+/// Run it by hand after a change to the K.O.'s light, the page's light or the camera's punch (`-- --ignored --nocapture`
+/// lists them, the closest to a flash first), and put its first two in [`BRIGHTEST`].
 #[test]
 #[ignore = "draws the first second of every K.O. of the sample, some 2000 frames; the quick test draws the brightest"]
 fn no_ko_of_the_sample_flashes() {
-    let kos: Vec<&Match> = MATCHES.iter().filter(|m| m.t_ko.is_some()).collect();
+    let in_time = |m: &&Match| m.t_ko.is_some_and(|t| t <= KO_WINDOW.1 + m.clock.bar);
+    let kos: Vec<&Match> = MATCHES.iter().filter(in_time).collect();
     let steps = Mutex::new(Vec::new());
     on_every_core(kos.len(), |i| {
         let m = kos[i];
@@ -1467,7 +1470,7 @@ fn no_ko_of_the_sample_flashes() {
         let [a, b] = by.map(|(fps, step, at, share)| format!("{fps} fps {step:.2} at {at:.3} s, share {share:.3}"));
         println!("{what}, {form:?}: {a}; {b}");
     }
-    assert!(steps.len() > 30, "{} K.O.s", steps.len());
+    assert!(steps.len() > 20, "{} K.O.s", steps.len());
     for (what, _, by) in &steps {
         assert!(
             worst(by) <= NO_FLASH.0 && by.iter().all(|b| b.3 < NO_FLASH.1),
