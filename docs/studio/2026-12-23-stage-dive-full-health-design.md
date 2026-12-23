@@ -69,7 +69,7 @@ There are twelve ready shapes and the plain square, and you can build your own (
 | Twin islands, side by side (PF2) | 10 x 4 | Your islands, left against right | Contrabass Clarinet, Piccolo, Tenor Sax | Bass Guitar, Cello, Contrabass |
 | The club (PF3) | 4 x 4 | Everyone is close to everyone | Cello, Bagpipes, Tuba | Trombone, Contrabass Clarinet, Marimba |
 | The catwalk (PF4) | 6 x 8 | A square with a long runway into the crowd | Bari Sax, Piano, Soprillo Sax | Mellophone, Contrabass Clarinet, Piccolo |
-| The pit (PF5) | 6 x 6 | A hole with people in the middle | Sousaphone, Trombone, Baritone Horn | Trumpet, Euphonium, Piccolo |
+| The pit (PF5) | 6 x 6 | A hole in the middle, lit from below | Sousaphone, Trombone, Baritone Horn | Trumpet, Euphonium, Piccolo |
 | Four corners (PF6) | 7 x 7 | Four islands in a ring, made for a Free For All | Bassoon, Bass Clarinet, Violin | Contrabass Clarinet, Euphonium, Piccolo |
 | One bridge (PF7) | 5 x 8 | Two islands and only one way over | Electric, Accordion, Marimba | Ophicleide, Bass Guitar, Contrabass Clarinet |
 | Four lookouts (PF8) | 8 x 8 | A middle with four small balconies | English Horn, Tuba, Ophicleide | Marimba, Piano, Trombone |

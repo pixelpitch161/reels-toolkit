@@ -1926,7 +1926,6 @@ not change a byte of boxing or of Bar Fight, in files, matches, frames, sound or
   - A match-up's fights are much alike from seed to seed: there are only eight percent of luck.
   - Speaker towers (Aedan: "with potential for things like the Speakers Towers in the future") are not built; what stands
     on a square already blocks walking and lines, so they have their place.
-  - The app's guide (`studio/packaging/guide`) does not tell of Stage Dive yet.
 
 ## The colour designs (Dec 9)
 

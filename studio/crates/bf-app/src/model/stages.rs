@@ -18,7 +18,7 @@ pub const MENU: [(&str, &str); 13] = [
     ("wide", "Two islands, left against right"),
     ("club", "Everyone is close to everyone"),
     ("catwalk", "A square with a long runway into the crowd"),
-    ("pit", "A hole with people in the middle"),
+    ("pit", "A hole in the middle, lit from below"),
     ("corners", "Four islands in a ring, made for a Free For All"),
     ("bridge", "Two islands and only one way over"),
     ("lookouts", "A middle with four small balconies"),
