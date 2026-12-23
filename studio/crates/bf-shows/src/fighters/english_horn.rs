@@ -714,6 +714,10 @@ fn river(fx: &mut Fx, s: &Strike) {
         let one = s.seed + 11 * b.i as u64;
         fx.crown(up(b.at, LOW), 2.7, seg(b.age, 0.0, 0.5).max(0.01), SHEEN, one);
         fx.splash(up(b.at, LOW), None, b.age, 0.8, 9, 6.5, WATER, one);
+        // (hit again by the note that joins a chord, it sits in its swan already)
+        if s.blows.iter().any(|x| x.ball == b.ball && x.i < b.i) {
+            continue;
+        }
         let bobs = eo(seg(b.age, 0.2, 0.4)) * (1.0 - s.on(3.3, 3.8));
         let drift = (
             0.26 * sin(2.3 * b.age + b.i as f64) * bobs,
@@ -1251,7 +1255,8 @@ fn three_stamps(fx: &mut Fx, s: &Strike) {
                 0.8 * high * eo(seg(b, DOWN[0] + 0.22, DOWN[0] + 0.5)) * (1.0 - ei(seg(b, DOWN[1] - 0.35, DOWN[1])));
             return (along(one.0, other.0, u), lerp(one.1, other.1, u), h);
         }
-        let u = ei(seg(b, DOWN[1] + 0.3, LEFT));
+        let u = seg(b, DOWN[1] + 0.3, LEFT);
+        let u = u * u;
         (
             along(other.0, off_page, u),
             other.1 + 0.8 * u,

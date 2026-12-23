@@ -525,7 +525,8 @@ fn staccato(fx: &mut Fx, s: &Strike) {
     let presses = 0.36 + 0.64 * eo(s.on(last + 0.55, last + 0.75));
     let runs = presses * (1.0 - eio(s.on(SHUT, SHUT + 0.25)));
     for (i, b) in s.blows.iter().enumerate() {
-        if !b.landed() || s.blows.iter().any(|x| x.popped && x.ball == b.ball) || dist(b.at, c) > 0.5 {
+        let gone = s.blows.iter().any(|x| x.popped && x.ball == b.ball && x.landed());
+        if !b.landed() || gone || dist(b.at, c) > 0.5 {
             continue;
         }
         let k = pop(seg(b.age, 0.0, 0.07)) * (1.0 - ei(s.on(3.7, 3.95)));
@@ -665,6 +666,9 @@ fn bocal_hook(fx: &mut Fx, s: &Strike) {
     let falls = ei(s.on(HANGS, HANGS + 0.22));
     let hops = if there { s.on(1.42, 1.62) } else { 0.0 };
     let at = along(along(on_head, on_mat, falls), on_head, eio(hops));
+    // (a later blow of the bar may pop the ball that is back: then it lies on the empty mat)
+    let gone = (s.blows.iter()).find(|b| b.popped && b.landed() && who.is_some_and(|w| w.ball == b.ball));
+    let at = along(at, on_mat, gone.map_or(0.0, |b| ei(seg(b.age, 0.12, 0.35))));
     let wobbles = 0.3 * ring(s.since(HANGS + 0.22), 5.0, 0.4) * (1.0 - hops);
     let tips = 0.5 * bump(s.on(-0.9, -0.3)) + 0.3 * sway * sin(beat);
     let worn = pop(s.on(-3.95, -3.75));

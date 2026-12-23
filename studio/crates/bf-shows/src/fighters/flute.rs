@@ -905,9 +905,11 @@ fn gag(s: &Strike) -> u32 {
 
 /// The two holes its fangs leave in the ball's glass, for a second.
 fn bitten(fx: &mut Fx, s: &Strike) {
-    for b in s.blows.iter().filter(|b| b.landed() && !b.popped && !b.shielded) {
+    for b in s.blows.iter().filter(|b| b.landed() && !b.shielded) {
         let a = 1.0 - seg(b.age, 0.9, 1.3);
-        if a <= 0.0 || b.age < 0.1 {
+        // (a later blow of the bar may pop it: the holes go with the glass)
+        let gone = s.blows.iter().any(|x| x.ball == b.ball && x.popped && x.landed());
+        if gone || a <= 0.0 || b.age < 0.1 {
             continue;
         }
         let j = bf_picture::page::strike::jolt(b, 1.0);
