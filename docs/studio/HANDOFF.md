@@ -1256,6 +1256,11 @@ with `forms = [1, n]`, or without `rework`, is the Tenor it always was (the crow
   `panels::goose` in `fighters/shared/panels.rs`. **The sound** is `sound_form2.rs`: a honk of two syllables that breaks on
   the very frame of the blow, and *Go Tell Aunt Rhody*, a line for every stolen letter, which it never finishes. Theme that
   suits it: `boogie_shuffle`, A flat mixolydian, 126 bpm. Nobody has listened to it yet.
+- **New `Look` hooks**, which do nothing unless a look answers them (76 frames of four fights without the goose are
+  byte-identical with and without them): `word_gap` (a letter of FIGHT! or K.O. is gone), `foe_hud` and `foe_bar_off` (it draws the enemy's
+  name and health bar itself), `ends_number` (a damage number does not fade, it falls), `over_ui` (paints over the
+  words and the score board) and `title_worn` (what its ball wears on the VS card). `PictureCtx::number_spot` says where a damage
+  number stands, `PictureCtx::count_letter` where a letter of the big words is.
 - **Balance (ground rule 9).** `ballfight pairs --only "TENOR SAX" --dmg 0.45 --seeds 12`: it wins 61% of its K.O. fights
   at `TUNE` 1.05, `FRAIL` 1.55 and `DICE` 0.5; 2% of its fights end without a K.O., the K.O. comes at 36 s on average. At
   x0.4 60% (6% without a K.O.), at x0.6 58% (28 s). CLARINET, DRUMS and TROMBONE beat it every time; it beats 14 every
