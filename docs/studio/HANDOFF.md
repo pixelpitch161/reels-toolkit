@@ -1363,7 +1363,7 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   `levels`, `bench`, `moves`, `events` and `arenas` work on boxing fights only and refuse a Bar Fight in one line. A
   file of a fighter its game has no moves for is refused in one line too, by all of them (`check_moves`).
   `frame` takes `--t SECONDS` as well as `--frame N` (the frame showing then, in either game): `ballfight frame
-  fights/bar/trumpet_vs_tuba.toml --t 52.9 --out ko.png`.
+  fights/bar/trumpet_vs_tuba.toml --t 49.5 --out ko.png`.
 - **Tuning** (where the numbers live). Every one of them is part of every match: changing one changes the match a
   Bar Fight file and seed make.
   - The kits: `docs/studio/bar-fight/attacks.csv` and `specials.csv`, written into `bf-barfight/src/table.rs` by
