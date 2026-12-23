@@ -8,6 +8,7 @@
 
 use bf_core::dmath::{self, PI};
 use bf_core::event::Event;
+use bf_core::show::HITSTOP;
 use bf_picture::bold::hits::lost_colour;
 use bf_picture::bold::pale;
 use bf_picture::camera::{Cam, V3};
@@ -22,9 +23,9 @@ use bf_picture::scene::R_BALL;
 use super::beard::table;
 use super::cel::{lamp, quad, set, under, word};
 use super::clock;
-use super::kit::{P2, mix, px, ring, ss, xz};
+use super::kit::{P2, mix, px, ring, ss, within, xz};
 use super::part::{Part, Pose, Tug};
-use super::pit::{AMBER, GREASE, INK, Machine, NIP, Shade, TOP, near, outside, print};
+use super::pit::{self, AMBER, GREASE, INK, Machine, NIP, Shade, TOP, near, outside, print};
 use super::vfx::rnd;
 
 // ------------------------------------------------------------------ the engine's numbers (keep in step)
@@ -313,6 +314,12 @@ fn centred(y: f64, sy: f64) -> f64 {
 }
 
 impl Works {
+    /// The machine's own time at `t` of the video: it stands still with everything through the freeze after a K.O. Every
+    /// hook asks for this first; all other times in this file are the machine's.
+    fn clock(&self, t: f64) -> f64 {
+        if t < self.t_ko { t } else { self.t_ko.max(t - HITSTOP) }
+    }
+
     /// The one under way at `t`, and its quarter beat.
     fn now(&self, t: f64) -> Option<(&Run, f64)> {
         let r = self.last(t)?;
@@ -539,6 +546,7 @@ impl Part for Works {
                 continue;
             }
             if e.kind == "bow_start" {
+                pit::ready();
                 let wound = self.runs.pop_if(|r| r.t0.is_none() && r.over == f64::INFINITY);
                 self.runs.push(Run {
                     wind: wound.and_then(|r| r.wind),
@@ -570,12 +578,12 @@ impl Part for Works {
                 _ => {}
             }
         }
-        // the fight ends in the middle of one: it folds up after the freeze
+        // the fight ends in the middle of one: it folds up after the freeze ([`Works::clock`])
         if let Some(r) = self.runs.last_mut().filter(|r| r.over > p.t_ko) {
-            let q = r.q(p.t_hs);
+            let q = r.q(p.t_ko) + 1e-3;
             if r.t0.is_some() && r.cut.is_none() && q < SINKS[0] {
                 r.cut = Some((q, Cut::Broken));
-                r.over = p.t_hs + PUTS_AWAY * r.qs;
+                r.over = p.t_ko + PUTS_AWAY * r.qs;
             } else {
                 r.over = r.over.min(p.t_ko + 5.0 * r.qs);
             }
@@ -583,6 +591,7 @@ impl Part for Works {
     }
 
     fn foe(&self, t: f64) -> Option<Pose> {
+        let t = self.clock(t);
         let (lift, [sx, sy]) = self.posed(t)?;
         let q = self.now(t)?.1;
         Some(Pose {
@@ -595,6 +604,7 @@ impl Part for Works {
     }
 
     fn foe_state(&self, _p: &PictureCtx, st: &mut BallState, t: f64) {
+        let t = self.clock(t);
         let Some((lift, _)) = self.posed(t) else {
             return;
         };
@@ -621,6 +631,14 @@ impl Part for Works {
         }
     }
 
+    /// Beaten between the wheels, it comes up out of them as they sink, and is round again.
+    fn foe_end(&self, _p: &PictureCtx, st: &mut BallState, t: f64) {
+        if let Some((lift, [sx, sy])) = self.posed(self.clock(t)) {
+            st.lift = lift;
+            (st.sx, st.sy) = (Some(sx), Some(sy));
+        }
+    }
+
     /// The usual star of a hit would stand right over the squeezed glass.
     fn pops(&self, e: &Event) -> bool {
         !matches!(e.s(7), "works" | "crunch")
@@ -628,10 +646,12 @@ impl Part for Works {
 
     /// What is inside the glass goes thin with it.
     fn squeezes_foe(&self, t: f64) -> bool {
-        self.now(t).is_some_and(|(_, q)| (TEETH[2]..SINKS[0]).contains(&q))
+        self.now(self.clock(t))
+            .is_some_and(|(_, q)| (TEETH[2]..SINKS[0]).contains(&q))
     }
 
     fn own(&self, t: f64) -> Option<Pose> {
+        let t = self.clock(t);
         let (r, q) = self.now(t)?;
         if !r.clap && r.t0.is_some() && (-4.0..2.0).contains(&q) {
             // it crouches to swing, and shoots up with the blow
@@ -677,10 +697,11 @@ impl Part for Works {
 
     /// The glass goes white as the wheels crunch, and cracks from where the teeth have it.
     fn on_glass(&self, t: f64, arr: &mut Img<f32>, s: (f64, f64), r: f64) {
+        let t = self.clock(t);
         let Some((run, q)) = self.past(t) else {
             return;
         };
-        if q < TEETH[2] || q > PRINT || t >= self.t_ko || run.cut.is_some_and(|c| c.0 < TEETH[2]) {
+        if q < TEETH[2] || q > PRINT || t > self.t_ko || run.cut.is_some_and(|c| c.0 < TEETH[2]) {
             return;
         }
         let [sx, sy] = self.posed(t).map_or([1.0; 2], |p| p.1);
@@ -753,6 +774,7 @@ impl Part for Works {
     }
 
     fn beard(&self, t: f64) -> Option<Tug> {
+        let t = self.clock(t);
         let (r, q) = self.past(t)?;
         let (cut, bitten) = match r.since(q) {
             Some((u, _)) => (Some(u), r.cut.is_some_and(|c| c.0 >= TEETH[0])),
@@ -780,6 +802,7 @@ impl Part for Works {
     }
 
     fn out(&self, t: f64) -> bool {
+        let t = self.clock(t);
         self.instrument(t, [0.0; 2]).is_some()
             || self
                 .now(t)
@@ -787,11 +810,11 @@ impl Part for Works {
     }
 
     fn lasts(&self, t: f64) -> bool {
-        self.runs.last().is_some_and(|r| t < r.over)
+        self.runs.last().is_some_and(|r| self.clock(t) < r.over)
     }
 
     fn room(&self, t: f64) -> f64 {
-        let Some((r, q, _)) = self.machine(t) else {
+        let Some((r, q, _)) = self.machine(self.clock(t)) else {
             return 1.0;
         };
         let back = r.since(q).map_or(ss(SINKS[0], CLOSES[1], q), |(u, _)| ss(0.5, 3.0, u));
@@ -814,18 +837,24 @@ impl Part for Works {
     /// The amber light that spills on the canvas round the hole, and the greasy print after it.
     fn paint(&self, p: &PictureCtx, col: &mut [V3], _ic: &[V3], c: &CanvasCtx<'_>) {
         let dark = p.dark_floor();
-        if let Some((_, _, m)) = self.machine(c.t) {
+        if let Some((_, _, m)) = self.machine(self.clock(c.t)) {
+            // the light by how far from the hole it is
+            const REACH: f64 = 0.8;
+            let falls: [f64; 128] = std::array::from_fn(|i| {
+                let far = REACH * i as f64 / 128.0;
+                m.open * (0.42 + 0.25 * m.flare.min(1.0)) * dmath::exp(-far * (4.2 - 1.2 * dark))
+            });
             for (j, col) in col.iter_mut().enumerate() {
                 let q = m.off_floor(xz([c.sxp[j], c.szp[j]]));
                 if !near(q) {
                     continue;
                 }
                 let far = outside(q);
-                if !(0.0..0.8).contains(&far) {
+                if !(0.0..REACH).contains(&far) {
                     continue;
                 }
                 let b = BAYER[c.ys[j] % 4][c.xs[j] % 4] - 0.5;
-                let k = m.open * (0.42 + 0.25 * m.flare.min(1.0)) * dmath::exp(-far * (4.2 - 1.2 * dark));
+                let k = falls[(far / REACH * 128.0) as usize];
                 let k = ((k * 6.0 + b).round() / 6.0).clamp(0.0, 0.75);
                 let bright = 0.45 + 0.55 * ((col[0] + col[1] + col[2]) / 420.0).min(1.0);
                 *col = mix(*col, AMBER.map(|v| v * bright.max(0.62 * dark)), k);
@@ -839,31 +868,31 @@ impl Part for Works {
             Some((at, Cut::Broken)) => (at + BROKEN[1][0], at >= TEETH[0]),
             None => (CLOSES[0], true),
         };
-        let left = 1.0 - ss(0.75 * PRINT, PRINT, q);
+        let left = 1.0 - ss(0.25 * PRINT, PRINT, q);
         if !clean || q < from || left <= 0.0 || c.t >= self.t_ko {
             return;
         }
         // grease shows as a stain on a light floor, as a dull shine on a dark one
         let (tone, most) = if dark > 0.5 {
-            ([150.0, 122.0, 90.0], 0.62)
+            ([150.0, 122.0, 90.0], 0.52)
         } else {
-            (GREASE, 0.60)
+            (GREASE, 0.48)
         };
         for (j, col) in col.iter_mut().enumerate() {
             let at = xz([c.sxp[j], c.szp[j]]);
             let at = [r.side * at[0] - NIP, at[1]];
-            let k = if near(at) { print(at) } else { 0.0 };
+            if !near(at) || left <= BAYER[c.ys[j] % 4][c.xs[j] % 4] {
+                continue;
+            }
+            let k = print(at);
             if k > 0.0 {
-                let b = BAYER[c.ys[j] % 4][c.xs[j] % 4];
-                if left > b {
-                    *col = mix(*col, tone, most * k);
-                }
+                *col = mix(*col, tone, most * k);
             }
         }
     }
 
     fn items(&self, _p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, u32)> {
-        let t = f.t;
+        let t = self.clock(f.t);
         let mut out = Vec::new();
         let Some((r, q)) = self.now(t) else {
             return out;
@@ -883,7 +912,7 @@ impl Part for Works {
             out.push((deep(self.k) - 0.02, HUB));
         }
         let st = &f.fs[1 - self.k];
-        if t < self.t_ko && st.vis && self.ringed(t) {
+        if t <= self.t_ko && st.vis && self.ringed(t) {
             let w = px(f.cam, xz(st.p)[0], xz(st.p)[1], R_BALL + st.lift).1 - st.air_bias;
             out.push((w - 0.03, RIM));
             if r.holds(q) {
@@ -899,7 +928,7 @@ impl Part for Works {
     }
 
     fn draw(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, which: u32) {
-        let t = f.t;
+        let t = self.clock(f.t);
         let Some((r, q)) = self.now(t) else {
             return;
         };
@@ -918,17 +947,18 @@ impl Part for Works {
             HELD => {
                 if let Some((a, b)) = self.instrument(t, own) {
                     self.smear(f.cam, fr, r, t, own);
-                    let mut arr = fr.array();
-                    clock::oboe_in(&mut arr, f.cam, a, b, r.side, 1.0);
-                    fr.set_array(&arr, None);
+                    within(fr, clock::room(f.cam, [a, b]), |arr| {
+                        clock::oboe_in(arr, f.cam, a, b, r.side, 1.0);
+                    });
                 }
             }
             HUB => {
                 let shaft = self.shaft(r, t);
                 let noon = dmath::atan2(shaft[1] - own[1], shaft[0] - own[0]);
-                let mut arr = fr.array();
-                clock::hub(&mut arr, f.cam, [own[0], own[1], R_BALL + f.fs[self.k].lift], noon);
-                fr.set_array(&arr, None);
+                let y = R_BALL + f.fs[self.k].lift;
+                within(fr, clock::room(f.cam, [[own[0], own[1], y]]), |arr| {
+                    clock::hub(arr, f.cam, own, y, noon);
+                });
             }
             RIM | BITE | HEALTH => {
                 let (c, z) = px(f.cam, foe[0], foe[1], R_BALL + st.lift);
@@ -1297,7 +1327,13 @@ impl Works {
             );
         }
         say("CLANK", CLANK, 2.6, [2.6, 1.4], [2, 3], [CREAM, GOLD]);
-        say("CRUNCH", JAM, 3.6, [-0.95, -2.25], [3, 4], [CREAM, GOLD]);
+        // (above the wheels, but the number of the last hit stands there)
+        let at = if r.q(self.t_ko) < LAST {
+            [-1.7, 2.05]
+        } else {
+            [-0.95, -2.25]
+        };
+        say("CRUNCH", JAM, 3.6, at, [3, 4], [CREAM, GOLD]);
         say("CRUNCH!", LAST, 5.0, [-1.7, 2.05], [4, 5], [WHITE, HOT]);
         if let Some((at, Cut::Freed(teeth))) = r.cut {
             let s = if teeth > 0 { "RRRIP" } else { "WHIRR" };

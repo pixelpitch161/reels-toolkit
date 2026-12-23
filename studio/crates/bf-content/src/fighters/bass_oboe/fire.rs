@@ -3,6 +3,8 @@
 //!
 //! Everything here is in the picture's own pixels and a function of the time.
 
+use std::ops::RangeInclusive;
+
 use bf_core::dmath;
 use bf_picture::camera::V3;
 use bf_picture::config::{BAYER, H, W};
@@ -66,8 +68,8 @@ pub(super) fn burn(fr: &mut Frame, x: i64, y: i64, heat: f64, z: f64) {
     }
 }
 
-/// Every pixel within `far` of the box round `pts`.
-fn cells(pts: &[P2], far: P2) -> impl Iterator<Item = (i64, i64)> + use<> {
+/// Columns and rows of the pixels within `far` of the box round `pts`.
+fn room(pts: &[P2], far: P2) -> [RangeInclusive<i64>; 2] {
     let b = pts.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| {
         [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)]
     });
@@ -79,8 +81,17 @@ fn cells(pts: &[P2], far: P2) -> impl Iterator<Item = (i64, i64)> + use<> {
         (b[1] - far.1).max(0.0) as i64,
         (b[3] + far.1).min(H as f64 - 1.0) as i64,
     );
-    (y0..=y1).flat_map(move |y| (x0..=x1).map(move |x| (x, y)))
+    [x0..=x1, y0..=y1]
 }
+
+/// Every pixel within `far` of the box round `pts`.
+fn cells(pts: &[P2], far: P2) -> impl Iterator<Item = (i64, i64)> + use<> {
+    let [xs, ys] = room(pts, far);
+    ys.flat_map(move |y| xs.clone().map(move |x| (x, y)))
+}
+
+/// A flame's spine, how wide it is there on each side, and how hot.
+type Line<'a> = (&'a [P2; SPINE], &'a [f64; SPINE], &'a [f64; SPINE]);
 
 /// The flame of a candle.
 #[derive(Clone, Copy, Debug)]
@@ -114,7 +125,6 @@ impl Flame {
             return;
         }
         let s = self.spine(t);
-        let h = TALL * self.size;
         let wide = WIDE * dmath::pow(self.size, 0.7);
         // a big one narrows at its wick
         let neck = if self.size < 1.6 { [0.50, 0.88] } else { [0.26, 0.62] };
@@ -128,24 +138,9 @@ impl Flame {
         ];
         let half: [f64; SPINE] = std::array::from_fn(|i| wide * table(&shape, i as f64 / (SPINE - 1) as f64) + 0.75);
         let falls: [f64; SPINE] = std::array::from_fn(|i| 1.0 - 0.34 * dmath::pow(i as f64 / (SPINE - 1) as f64, 1.2));
-        for (x, y) in cells(&s, (wide + 3.0, 4.0)) {
-            let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
-            let mut heat = f64::MIN;
-            for i in 0..SPINE {
-                let d = (px - s[i].0, py - s[i].1);
-                heat = heat.max(falls[i] - (d.0 * d.0 + d.1 * d.1).sqrt() / half[i]);
-            }
-            if heat < -0.35 {
-                continue;
-            }
-            let n = noise3(px * 0.30 + 5.0 * self.seed, py * 0.30 + 11.0 * t, 3.0 * t + self.seed) - 0.5;
-            let heat = 1.32 * (heat + 0.42 * n * ((self.at.1 - py) / h).clamp(0.1, 1.0));
-            let root = ((px - self.at.0) / 2.6, (py - self.at.1 + 0.5) / 1.7);
-            if root.0 * root.0 + root.1 * root.1 < 1.0 && (-0.07..0.62).contains(&heat) {
-                set(fr, x, y, ROOT, z);
-            } else if let Some(c) = burning(heat) {
-                set(fr, x, y, c, z);
-            }
+        let [xs, ys] = room(&s, (wide + 3.0, 4.0));
+        for y in ys {
+            self.row(t, y, xs.clone(), (&s, &half, &falls), fr, z);
         }
         // three times a second a lick tears off it and rises
         let u = (3.1 * t + 0.37 * self.seed).rem_euclid(1.0);
@@ -158,6 +153,46 @@ impl Flame {
                 if d.0 * d.0 + d.1 * d.1 < 1.0 {
                     set(fr, x, y, LICK[usize::from(u >= 0.25)], z);
                 }
+            }
+        }
+    }
+
+    /// One row of it: `line` is its spine, its half width there, and how hot it is there.
+    fn row(&self, t: f64, y: i64, xs: RangeInclusive<i64>, line: Line<'_>, fr: &mut Frame, z: f64) {
+        // (the coldest that noise can still make burn)
+        const COOL: f64 = -0.28;
+        let (s, half, falls) = line;
+        let (py, h) = (y as f64 + 0.5, TALL * self.size);
+        // the points of the spine that reach this row, and what they reach of it
+        let (mut near, mut n) = ([(0.0, 0.0, 0.0, 0.0); SPINE], 0);
+        let (mut from, mut to) = (f64::MAX, f64::MIN);
+        for i in 0..SPINE {
+            let (reach, dy) = ((falls[i] - COOL) * half[i], py - s[i].1);
+            if dy.abs() < reach {
+                let dx = (reach * reach - dy * dy).sqrt();
+                (from, to) = (from.min(s[i].0 - dx), to.max(s[i].0 + dx));
+                near[n] = (s[i].0, dy * dy, half[i], falls[i]);
+                n += 1;
+            }
+        }
+        if n == 0 {
+            return;
+        }
+        for x in (*xs.start()).max(from as i64 - 1)..=(*xs.end()).min(to as i64 + 1) {
+            let px = x as f64 + 0.5;
+            let heat = near[..n].iter().fold(f64::MIN, |heat, &(sx, dy2, half, falls)| {
+                heat.max(falls - ((px - sx) * (px - sx) + dy2).sqrt() / half)
+            });
+            if heat < COOL {
+                continue;
+            }
+            let n = noise3(px * 0.30 + 5.0 * self.seed, py * 0.30 + 11.0 * t, 3.0 * t + self.seed) - 0.5;
+            let heat = 1.32 * (heat + 0.42 * n * ((self.at.1 - py) / h).clamp(0.1, 1.0));
+            let root = ((px - self.at.0) / 2.6, (py - self.at.1 + 0.5) / 1.7);
+            if root.0 * root.0 + root.1 * root.1 < 1.0 && (-0.07..0.62).contains(&heat) {
+                set(fr, x, y, ROOT, z);
+            } else if let Some(c) = burning(heat) {
+                set(fr, x, y, c, z);
             }
         }
     }
@@ -249,11 +284,11 @@ impl Blaze {
             - dmath::pow((v / wide).abs(), 1.55)
             - 0.22 * al.clamp(0.0, 1.0)
             - ((al - edge + 0.10) * 6.0).clamp(0.0, 9.0);
-        if heat > -1.35 {
+        let core = (-al / 0.12).clamp(0.0, 1.0);
+        if heat + 0.5 * (0.75 + 0.75 * on) + 0.15 + 0.65 * core > -0.11 {
             let n1 = fbm3(al * 5.5 - 17.0 * t, v * 0.16, 5.0 * t) - 0.5;
             let n2 = noise3(al * 13.0 - 34.0 * t, v * 0.33 + 40.0, 7.0 * t) - 0.5;
             heat += n1 * (0.75 + 0.75 * on) + 0.30 * n2;
-            let core = (-al / 0.12).clamp(0.0, 1.0);
             if core > 0.0 {
                 heat += core * (1.5 * fbm3(al * 9.0 - 12.0 * t, v * 0.09 + 2.0 * t, 4.0 * t + 11.0) - 0.85);
             }
@@ -269,7 +304,7 @@ impl Blaze {
             - 0.25 * (al - 0.55).abs()
             - ((al - edge + 0.14) * 7.0).clamp(0.0, 9.0)
             - 1.6 * self.dead;
-        if up > 0.4 && al > -0.30 && heat < 0.50 && h > -1.35 {
+        if up > 0.4 && al > -0.30 && heat < 0.50 && h + 1.25 > heat.max(-0.105) {
             let n = fbm3(al * 7.5 - 11.0 * t, y * 0.05 + 5.5 * t, 3.0 * t + 20.0) - 0.5;
             heat = heat.max((h + 2.5 * n).min(0.50));
         }
@@ -279,7 +314,7 @@ impl Blaze {
             let r = dmath::hypot(0.9 * q.0, q.1);
             let wave = 30.0 * ((self.front - 0.86) / 0.14).clamp(0.01, 1.0);
             let h = 0.95 - dmath::pow(r / wave, 1.7) - 1.7 * self.dead;
-            if h > -1.05 && heat < 0.80 {
+            if heat < 0.80 && h + 0.95 > heat.max(-0.105) {
                 let c = (q.0 / r.max(0.1), q.1 / r.max(0.1));
                 let n = fbm3(2.4 * c.0 + 5.0, 2.4 * c.1 + 5.0, 7.0 * t - 0.05 * r);
                 heat = heat.max((h + 1.9 * (n - 0.5)).min(0.80));

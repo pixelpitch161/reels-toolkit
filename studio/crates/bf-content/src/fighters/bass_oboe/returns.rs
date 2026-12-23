@@ -20,13 +20,12 @@ use bf_picture::ring::state::BallState;
 use bf_picture::scene::R_BALL;
 
 use super::beard::{grown as beard_of, table};
-use super::cake::{Cake, Lamp, PLATE, Wax, Wear, glow, in_front, inside, slick, torn};
+use super::cake::{self, Cake, Glows, Lamp, PLATE, Wax, Wear, glow, in_front, inside, slick, torn};
 use super::cel::{lamp, paint, set, times, under, word};
-use super::clock::{self, WHOLE};
-use super::closing::{grown, hub};
+use super::clock::{self, WHOLE, hub};
 use super::dust::{Dust, Heap, SAND};
 use super::fire::{Blaze, Flame, Sparks, Veil, bayer, burn, puffs};
-use super::kit::{P2, mix, px, ring, ss, xz};
+use super::kit::{P2, grown, mix, px, ring, ss, within, xz};
 use super::part::{Mound, Part, Pose, Tug};
 use super::vfx::{fbm3, noise3, rnd};
 
@@ -519,6 +518,7 @@ impl Part for Returns {
             let at = |i: usize| xz([e.f(i), e.f(i + 1)]);
             match e.kind.as_str() {
                 "bor_start" => {
+                    cake::ready();
                     let spots = Cake::candles(e.i(7) as usize);
                     // they light from both back corners round to the front: left, right, left
                     let n = spots.len();
@@ -725,28 +725,35 @@ impl Part for Returns {
         let black = p.dark_floor();
         let orange = ORANGE.map(|c| c * (1.0 + 0.7 * black));
         let char_ = mix([26.0, 16.0, 22.0], [74.0, 62.0, 66.0], black);
+        let glows = (!lamps.is_empty()).then(|| Glows::new(&lamps));
         for (j, v) in col.iter_mut().enumerate() {
-            let at = (c.xs[j] as i64, c.ys[j] as i64);
             let q = xz([c.sxp[j], c.szp[j]]);
             let d = [s.cake.way * (q[0] - s.cake.at[0]), q[1] - s.cake.at[1]];
-            let own: V3 = std::array::from_fn(|i| v[i] / ic[j][i].max(0.05));
-            let warm = if lamps.is_empty() {
-                0.0
-            } else {
-                (GAIN * glow(&lamps, q[0], q[1]) * 9.0 + 0.8 * (bayer(at.0, at.1) + 0.5)).floor() / 9.0
-            };
+            if glows.is_none() && d[1].abs() >= 2.2 {
+                continue;
+            }
+            let at = (c.xs[j] as i64, c.ys[j] as i64);
+            let was = *v;
+            let warm = glows.as_ref().map_or(0.0, |g| {
+                (GAIN * g.at(q) * 9.0 + 0.8 * (bayer(at.0, at.1) + 0.5)).floor() / 9.0
+            });
             // the lane the fire went down, its rim still alight
             if burnt > 0.0 {
                 let al = (d[0] - 1.25) / (far - 1.55);
                 if (-0.06..1.02).contains(&al) && d[1].abs() < 1.1 {
                     let wide = (0.20 + 0.42 * al.clamp(0.0, 1.0)) * burnt;
-                    let e = 1.0 - d[1].abs() / wide + 1.3 * (fbm3(2.4 * q[0] + 9.0, 3.0 * q[1] + 4.0, 2.0) - 0.5)
-                        - (7.0 * (0.10 - al)).clamp(0.0, 2.0);
-                    let glows = noise3(6.0 * q[0], 6.0 * q[1], 5.0 * c.t) > 0.30;
+                    // (where no noise can make it burnt it is not asked)
+                    let e = 1.0 - d[1].abs() / wide - (7.0 * (0.10 - al)).clamp(0.0, 2.0);
+                    let e = if e > -0.65 {
+                        e + 1.3 * (fbm3(2.4 * q[0] + 9.0, 3.0 * q[1] + 4.0, 2.0) - 0.5)
+                    } else {
+                        e
+                    };
+                    let glows = || noise3(6.0 * q[0], 6.0 * q[1], 5.0 * c.t) > 0.30;
                     if e > 0.18 {
                         let k = 0.72 * burnt;
                         *v = mix(*v, char_, k);
-                    } else if e > 0.06 && glows && ember > 0.0 {
+                    } else if e > 0.06 && ember > 0.0 && glows() {
                         *v = mix(*v, mix([90.0, 30.0, 20.0], [255.0, 130.0, 36.0], ember), 0.75);
                     } else if e > 0.0 {
                         *v = v.map(|c| 0.72 * c);
@@ -769,6 +776,7 @@ impl Part for Returns {
                 }
             }
             if warm > 0.0 {
+                let own: V3 = std::array::from_fn(|i| was[i] / ic[j][i].max(0.05));
                 *v = std::array::from_fn(|i| v[i] + warm * (own[i] * WARM[i] + orange[i]));
             }
         }
@@ -856,18 +864,22 @@ impl Part for Returns {
             GUEST => s.draw_guest(f, &n, &f.fs[1 - self.k], fr, z),
             OBOE => {
                 let own = xz(f.fs[self.k].p);
-                let mut arr = fr.array();
+                let at = [own[0], own[1], R_BALL + f.fs[self.k].lift];
                 if f.t < self.t_ko {
-                    hub(&mut arr, f.cam, own, R_BALL + f.fs[self.k].lift, -PI / 2.0);
+                    within(fr, clock::room(f.cam, [at]), |arr| {
+                        hub(arr, f.cam, own, at[2], -PI / 2.0)
+                    });
                 }
                 let [crook, bell] = s.oboe(own, &n);
                 let c = px(f.cam, own[0], own[1], R_BALL).0;
                 let warm = 0.35 * glow(&s.lamps(&n), bell[0], bell[1]).min(1.0);
                 let light = (0.34 + 0.66 * s.room(&n) + warm).min(1.0);
-                grown(&mut arr, c, s.held(&n), |a| {
-                    clock::oboe_in(a, f.cam, crook, bell, s.cake.way, light)
+                let win = clock::room(f.cam, [crook, bell]);
+                within(fr, win, |arr| {
+                    grown(arr, win, c, s.held(&n), |a| {
+                        clock::oboe_in(a, f.cam, crook, bell, s.cake.way, light);
+                    });
                 });
-                fr.set_array(&arr, None);
             }
             SOOTY => s.soot(f.cam, &n, fr, z),
             _ => s.draw_air(f, &n, xz(f.fs[self.k].p), fr, z),

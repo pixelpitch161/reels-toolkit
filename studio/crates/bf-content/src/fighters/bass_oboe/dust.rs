@@ -4,6 +4,8 @@
 //!
 //! Points are `[x, z]`: across the screen and down it toward the camera.
 
+use std::sync::LazyLock;
+
 use bf_core::dmath::{self, PI};
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{H, W};
@@ -338,6 +340,9 @@ pub(super) struct Patches {
 /// A patch's side in pixels, and how many there are across.
 const PATCH: usize = 30;
 const ACROSS: usize = W / PATCH + 1;
+/// How far a pixel of a patch is from its light to the next one's.
+static BETWEEN: LazyLock<[f64; PATCH]> =
+    LazyLock::new(|| std::array::from_fn(|i| ss(0.0, 1.0, i as f64 / PATCH as f64)));
 
 impl Patches {
     pub fn new(f: &FrameCtx<'_>) -> Patches {
@@ -351,9 +356,9 @@ impl Patches {
     }
 
     pub fn at(&self, x: i64, y: i64) -> V3 {
-        let (x, y) = (x as f64 / PATCH as f64, y as f64 / PATCH as f64);
-        let (i, j) = (x as usize, y as usize);
-        let (u, v) = (ss(0.0, 1.0, x - i as f64), ss(0.0, 1.0, y - j as f64));
+        let (x, y) = (x as usize, y as usize);
+        let (i, j) = (x / PATCH, y / PATCH);
+        let (u, v) = (BETWEEN[x % PATCH], BETWEEN[y % PATCH]);
         let q = |a: usize, b: usize| self.lit[b * ACROSS + a.min(ACROSS - 1)];
         std::array::from_fn(|c| {
             (q(i, j)[c] * (1.0 - u) + q(i + 1, j)[c] * u) * (1.0 - v)

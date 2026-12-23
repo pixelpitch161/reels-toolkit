@@ -21,16 +21,15 @@ use bf_picture::ring::PictureCtx;
 use super::age::Age;
 use super::beard::table;
 use super::cel::{paint, quad, word};
-use super::clock;
-use super::closing::hub;
+use super::clock::{self, hub};
 use super::dunes::{self, Dunes};
 use super::dust::{self, Dust};
 use super::hands::{self, Hand};
 use super::hourglass::{
-    BURST, CRACK, END, FALL, FINGER, FREE, Glass, HIGH, Half, Lies, MEET, POUR, RAISE, SAND, TAP, TINK, TO_LID, TURN,
-    apart, lifted, line, star, turned,
+    self, BURST, CRACK, END, FALL, FINGER, FREE, Glass, HIGH, Half, Lies, MEET, POUR, RAISE, SAND, TAP, TINK, TO_LID,
+    TURN, apart, lifted, line, star, turned,
 };
-use super::kit::{P2, mix, px, ring, ss, xz};
+use super::kit::{P2, Win, mix, px, ring, ss, within, xz};
 use super::part::{Part, Pose, Tug};
 use super::vfx::{noise3, rnd};
 
@@ -462,8 +461,13 @@ fn oboe(arr: &mut Img<f32>, f: &FrameCtx<'_>, c: V3, (way, size): (V3, f64), sid
     if size < 0.05 {
         return;
     }
-    let end = |r: f64| std::array::from_fn(|i| c[i] + r * size * way[i]);
-    clock::oboe_in(arr, f.cam, end(-CROOK), end(BELL), side, (room + 0.42).min(1.0));
+    let [crook, bell] = reach(c, (way, size));
+    clock::oboe_in(arr, f.cam, crook, bell, side, (room + 0.42).min(1.0));
+}
+
+/// The two ends of the instrument, its middle at `c`, that points `way` and is `size` of its length.
+fn reach(c: V3, (way, size): (V3, f64)) -> [V3; 2] {
+    [-CROOK, BELL].map(|r| std::array::from_fn(|i| c[i] + r * size * way[i]))
 }
 
 /// The sand in the bulbs and what runs between them, over the enemy at `foe` on the screen.
@@ -790,6 +794,10 @@ impl Part for Grain {
                 _ => {}
             }
         }
+        if !self.shots.is_empty() {
+            hands::ready();
+            hourglass::ready();
+        }
         let last = p.sim_i(p.t_ko);
         let fps = p.rec_fps();
         for s in &mut self.shots {
@@ -922,10 +930,11 @@ impl Part for Grain {
             }
             for (j, light) in ic.iter_mut().enumerate() {
                 let [x, z] = xz([c.sxp[j], c.szp[j]]);
-                let d = dmath::hypot(x - at[0], z - at[1]) / wide;
-                if d >= 1.0 {
+                let d = (x - at[0]) * (x - at[0]) + (z - at[1]) * (z - at[1]);
+                if d >= wide * wide {
                     continue;
                 }
+                let d = d.sqrt() / wide;
                 let k = ((1.0 - d) * 4.0 + BAYER[c.ys[j] % 4][c.xs[j] % 4]).floor() / 4.0;
                 for ch in 0..3 {
                     light[ch] += col[ch] * k;
@@ -980,22 +989,33 @@ impl Part for Grain {
         let room = self.room(f.t);
         let st = &f.fs[self.k];
         let own = xz(st.p);
-        let mut arr = fr.array();
-        let arr = &mut arr;
         let glass = || Glass::new(f.cam, s.halves(q), Shot::bulge(q.min(s.broken)), room);
-        if which >= FRONT && self.shows(s, q, f) {
-            // the empty ball, and what is swung over it
-            hub(arr, f.cam, own, HIGH + st.lift, -PI / 2.0);
-            if Shot::swung(q) {
-                let c = [own[0], own[1] + 0.02, HIGH + 0.25 + st.lift];
-                smear(s, f, c, q, arr);
-                oboe(arr, f, c, s.axe(q), s.side, room);
-            }
-        }
         match which {
-            CARRY => oboe(arr, f, [own[0], own[1], HIGH + st.lift], s.axe(q), -s.side, room),
-            BACK => glass().back(arr),
-            FRONT => {
+            CARRY => {
+                let c = [own[0], own[1], HIGH + st.lift];
+                within(fr, clock::room(f.cam, reach(c, s.axe(q))), |arr| {
+                    oboe(arr, f, c, s.axe(q), -s.side, room);
+                });
+                return;
+            }
+            BACK => {
+                let glass = glass();
+                within(fr, glass.win(), |arr| glass.back(arr));
+                return;
+            }
+            _ => {}
+        }
+        within(fr, Win::ALL, |arr| {
+            if self.shows(s, q, f) {
+                // the empty ball, and what is swung over it
+                hub(arr, f.cam, own, HIGH + st.lift, -PI / 2.0);
+                if Shot::swung(q) {
+                    let c = [own[0], own[1] + 0.02, HIGH + 0.25 + st.lift];
+                    smear(s, f, c, q, arr);
+                    oboe(arr, f, c, s.axe(q), s.side, room);
+                }
+            }
+            if which == FRONT {
                 let mut glass = glass();
                 let foe = &f.fs[1 - self.k];
                 let (c, r, _) = Age::ball(f, foe);
@@ -1013,8 +1033,7 @@ impl Part for Grain {
                     marks(s, f, &glass, q, arr);
                     words(s, f, q, arr);
                 }
-            }
-            _ => {
+            } else {
                 let u = s.debris(f.t);
                 if u < 1.6 {
                     dunes::flash(f.cam, f.t - s.t(BURST), arr);
@@ -1025,8 +1044,7 @@ impl Part for Grain {
                     s.hold(f, q, room, arr);
                 }
             }
-        }
-        fr.set_array(arr, None);
+        });
     }
 }
 

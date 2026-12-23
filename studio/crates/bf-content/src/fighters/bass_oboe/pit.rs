@@ -13,7 +13,7 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::raster::Frame;
 
 use super::cel::{Cel, set, under};
-use super::kit::{P2, mix, px, ramp, ss};
+use super::kit::{P2, Sheet, mix, px, ramp, ss};
 use super::vfx::rnd;
 
 // ------------------------------------------------------------------ the engine's numbers (keep in step with
@@ -731,12 +731,23 @@ impl View<'_> {
         let show = |c: V3, what: u8, y: f64| Seen { c, what, y };
         const STEPS: i32 = 30;
         let mut last = 0.0;
+        // how far a step goes across the floor; so many steps from here on it cannot meet the wall
+        let step = {
+            let (a, b) = (on(0.0), on(FLOOR / f64::from(STEPS)));
+            len(b[0] - a[0], b[1] - a[1]).max(1e-6)
+        };
+        let mut clear = 0;
         for i in 0..=STEPS {
             let h = FLOOR * f64::from(i) / f64::from(STEPS);
             let p = on(h);
             let fog = (1.12 + 0.62 * h).clamp(0.25, 1.0);
             let light = || lamp(p) * hot;
-            if outside(p) >= 0.0 {
+            let wall = i >= clear && {
+                let far = outside(p);
+                clear = i + ((-far / step) as i32).max(1);
+                far >= 0.0
+            };
+            if wall {
                 // the wall: the canvas's own thickness, then planks
                 let c = if h > -0.10 {
                     [146.0, 136.0, 118.0]
@@ -833,24 +844,37 @@ impl View<'_> {
     }
 }
 
-/// The greasy print both wheels leave on the canvas at `p` (from the nip): how dark, 0 to 1.
-pub(super) fn print(p: [f64; 2]) -> f64 {
+/// The greasy print both wheels leave on the canvas round the nip: how dark, 0 to 1.
+static PRINT: LazyLock<Sheet<f32>> = LazyLock::new(|| {
     let turn = [[1.0, 0.0], [-0.966, -0.259]];
-    let mut k = 0.0_f64;
-    for (i, turn) in turn.into_iter().enumerate() {
-        let c = [[-PITCH[0], 0.0], [PITCH[1], 0.0]][i];
-        let is = WHEELS[i].at([p[0] - c[0], p[1] - c[1]], turn);
-        if is & (IS_RIM | WORK) == IS_RIM | WORK {
-            k = k.max(1.0);
-        } else if is & IS_LINE != 0 {
-            k = k.max(0.7);
-        } else if is & (IS_SPOKE | IS_RIM) != 0 {
-            k = k.max(0.34);
+    Sheet::new([-2.8, -1.5], [2.2, 1.5], FINE, |p| {
+        let mut k = 0.0_f32;
+        for (i, turn) in turn.into_iter().enumerate() {
+            let c = [[-PITCH[0], 0.0], [PITCH[1], 0.0]][i];
+            let is = WHEELS[i].at([p[0] - c[0], p[1] - c[1]], turn);
+            if is & (IS_RIM | WORK) == IS_RIM | WORK {
+                k = k.max(1.0);
+            } else if is & IS_LINE != 0 {
+                k = k.max(0.7);
+            } else if is & (IS_SPOKE | IS_RIM) != 0 {
+                k = k.max(0.34);
+            }
         }
-    }
-    // smeared: some of it did not take
-    let cell = ((p[0] * 14.0 + 400.0) as u64) * 977 + (p[1] * 14.0 + 400.0) as u64;
-    k * if rnd(42, cell) < 0.16 { 0.35 } else { 1.0 }
+        // smeared: some of it did not take
+        let cell = ((p[0] * 14.0 + 400.0) as u64) * 977 + (p[1] * 14.0 + 400.0) as u64;
+        k * if rnd(42, cell) < 0.16 { 0.35 } else { 1.0 }
+    })
+});
+
+/// How dark the print is at `p` from the nip.
+pub(super) fn print(p: [f64; 2]) -> f64 {
+    PRINT.at(p).map_or(0.0, f64::from)
+}
+
+/// Builds what is looked up, so that no frame has to.
+pub(super) fn ready() {
+    LazyLock::force(&SLOWS);
+    LazyLock::force(&PRINT);
 }
 
 #[cfg(test)]

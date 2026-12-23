@@ -16,9 +16,10 @@ use bf_picture::np;
 use bf_picture::raster::Frame;
 use bf_picture::ring::state::BallState;
 use bf_picture::ring::{self, PictureCtx};
-use bf_picture::scene::{AP, to_ring, to_world};
+use bf_picture::scene::{AP, to_world};
 
 use super::age::Age;
+use super::cel::Plane;
 use super::closing::Closing;
 use super::grain::Grain;
 use super::part::Part;
@@ -41,21 +42,37 @@ const HUD: [f64; 3] = [120.0, 142.0, 240.0];
 /// Dims everything drawn so far that is not the canvas (the arena behind the ring) to `room` of its brightness; the
 /// canvas is dimmed by its own light.
 fn dim_hall(cam: &Cam, arr: &mut Img<f32>, room: f64) {
-    let (w, h) = (arr.w, arr.h);
-    let xs: Vec<f64> = (0..w).map(|x| x as f64).collect();
-    let mut ys = vec![0.0; w];
-    for y in 0..h {
-        ys.fill(y as f64);
-        let (gx, gz, _) = cam.ground_hit(&xs, &ys, 0.0);
-        for x in 0..w {
-            let (sx, sz) = to_ring(gx[x], gz[x]);
-            if sx.abs() > AP || sz.abs() > AP {
-                for c in 0..3 {
-                    let i = (y * w + x) * 3 + c;
-                    arr.data[i] = (f64::from(arr.data[i]) * room) as f32;
-                }
+    let (w, room) = (arr.w, room as f32);
+    let corners = [[-AP, -AP], [AP, -AP], [AP, AP], [-AP, AP]].map(|q| {
+        let q = super::kit::xz(q);
+        super::kit::px(cam, q[0], q[1], 0.0).0
+    });
+    let plane = Plane::new(cam, 0.0);
+    let on = |x: usize, y: usize| {
+        let q = plane.hit(x as i64, y as i64);
+        let q = super::kit::ring(q[0], q[1]);
+        q[0].abs() <= AP && q[1].abs() <= AP
+    };
+    for (y, row) in arr.data.chunks_exact_mut(w * 3).enumerate() {
+        // where the canvas is on this row: its edge is sought round where its corners say
+        let sides = (0..4).filter_map(|i| {
+            let (a, b, v) = (corners[i], corners[(i + 1) % 4], y as f64);
+            ((a.1 <= v) != (b.1 <= v)).then(|| a.0 + (v - a.1) * (b.0 - a.0) / (b.1 - a.1))
+        });
+        let (from, to) = sides.fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
+        let (mut a, mut b) = (w, w);
+        if from <= to {
+            let near = |x: f64| (x.clamp(0.0, w as f64)) as usize;
+            (a, b) = (near(from - 3.0), near(to + 3.0));
+            while a < b && !on(a, y) {
+                a += 1;
+            }
+            while b > a && !on(b - 1, y) {
+                b -= 1;
             }
         }
+        row[..a * 3].iter_mut().for_each(|v| *v *= room);
+        row[b * 3..].iter_mut().for_each(|v| *v *= room);
     }
 }
 

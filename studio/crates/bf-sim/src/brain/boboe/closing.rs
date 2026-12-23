@@ -459,7 +459,7 @@ impl Closing {
             self.fold(f, k, 0);
         }
         if matches!(self.phase, Phase::Walk | Phase::Shut) {
-            let ready = kb >= self.rest && kb.rem_euclid(2) == 1 && self.catch.is_none();
+            let ready = kb >= self.rest && kb.rem_euclid(2) == 1 && self.catch.is_none() && !super::due(f, k);
             let there = stands(f, o);
             let foe = there.unwrap_or(f.balls[o].p);
             let way = geom::sub(foe, me);

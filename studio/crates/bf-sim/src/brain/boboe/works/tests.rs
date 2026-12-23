@@ -191,8 +191,10 @@ fn it_takes_hold_of_those_on_foot() {
         for seed in 1..=2 {
             let (events, _) = fight(0, other, seed, Some(4.0), |_| {});
             assert!(!kinds(&events, "bow_mesh").is_empty(), "{other}, seed {seed}");
-            for e in kinds(&events, "bow_end") {
-                assert_eq!(num(e, 1), 0.0, "{other}, seed {seed}, at q {}", num(e, 2));
+            // (a windup may find nobody to hit)
+            for start in kinds(&events, "bow_start") {
+                let end = kinds(&events, "bow_end").into_iter().find(|e| e.t > start.t);
+                assert!(end.is_none_or(|e| num(e, 1) == 0.0), "{other}, seed {seed}");
             }
         }
     }

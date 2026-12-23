@@ -1,6 +1,6 @@
 //! The enemy's age. It is as old as what it has lost of its hundred, and it shows: a beard that grows from the first
 //! stubble to the floor (`beard.rs`), glass that yellows, greys at the rim and cracks like old china, the years lying on
-//! the canvas as sand (`dust.rs`). Every twenty years are called out. At a hundred it falls to ash (`ash.rs`).
+//! the canvas as sand (`dust.rs`). Every twenty years its age is called out. At a hundred it falls to ash (`ash.rs`).
 //!
 //! All of it is worked out once a fight, after the other parts have read theirs ([`Age::follow`]): the beard hangs from
 //! the enemy as the recording has it and goes along with whatever the parts do to it ([`super::part::Tug`]).
@@ -21,7 +21,7 @@ use super::ash::{Ash, Before};
 use super::beard::{Chain, Drawn, Pull, Shape, grown};
 use super::cel::{lamp, paint, word};
 use super::dust::{Dust, Knock};
-use super::kit::{mix, px, ring, ss, xz};
+use super::kit::{Specials, mix, px, ring, ss, xz};
 use super::part::{Mound, Part, Pose, Tug};
 use super::vfx::rnd;
 
@@ -71,6 +71,8 @@ pub(super) struct Age {
     /// called out.
     scores: Vec<(f64, i64)>,
     cakes: Vec<[f64; 2]>,
+    /// ... and one that stands there makes room for these.
+    specials: Specials,
     ash: Option<Ash>,
 }
 
@@ -256,6 +258,7 @@ impl Part for Age {
         self.t_fight = g.t_fight;
         self.home = [g.t_reassemble, g.t_glide];
         self.fps = p.rec_fps();
+        self.specials = Specials::read(p, k);
         let ours = |e: &&bf_core::event::Event| e.kind == "bo_age" && e.who() == Some(k) && e.t < p.t_ko;
         self.scores = p.rec.events.iter().filter(ours).map(|e| (e.t, e.i(3))).collect();
         let told = p
@@ -421,7 +424,8 @@ impl Part for Age {
     fn over(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
         let foe = 1 - self.k;
         let on = |q: [f64; 2]| px(f.cam, q[0], q[1], 0.6).0;
-        // where there is no room as it comes up, under it, and there it stays
+        // where there is no room as it comes up, under it (a little away from us, whose own word may stand there), and
+        // there it stays
         let beside = |t: f64, s: &str, sc: i64| {
             let [c, o] = [foe, self.k].map(|k| on(xz(p.fighter(k, t).p)));
             let left = if c.0 < o.0 { -1.0 } else { 1.0 };
@@ -431,7 +435,7 @@ impl Part for Age {
                 let out = BESIDE.max(3.0 * (sc * s.len() as i64) as f64 + 28.0);
                 (at.0 + left * out, at.1 + 10.0)
             } else {
-                (at.0, at.1 + BESIDE)
+                (at.0 + 0.4 * left * BESIDE, at.1 + BESIDE)
             }
         };
         if let Some((year, sc, gone)) = self.ash.and_then(|a| a.year(f.t)) {
@@ -443,7 +447,7 @@ impl Part for Age {
             word(&mut put, year, beside(p.t_ko, year, sc), sc, CALLED);
             return;
         }
-        let Some(&(t0, age)) = self.scores.iter().rev().find(|s| s.0 + WORD[0] <= f.t) else {
+        let Some(&(t0, score)) = self.scores.iter().rev().find(|s| s.0 + WORD[0] <= f.t) else {
             return;
         };
         let u = f.t - t0 - WORD[0];
@@ -451,12 +455,13 @@ impl Part for Age {
             .cakes
             .iter()
             .any(|c| (c[0]..c[1]).contains(&t0) && f.t >= c[0] + 1.0);
-        if u > WORD[1] || f.t >= p.t_ko || told {
+        if u > WORD[1] || f.t >= p.t_ko || told || self.specials.leave(t0, f.t) < 0.5 {
             return;
         }
         let sc = if u < 4.0 / 30.0 { 3 } else { 2 };
         let mut put = |x: i64, y: i64, c: V3| paint(arr, x, y, c);
-        let age = format!("AGE {age}");
+        // (a score that fell in a special is called after it, when the enemy is older than that)
+        let age = format!("AGE {}", score.max(self.age(t0 + WORD[0]).round().min(99.0) as i64));
         word(&mut put, &age, beside(f.t - u, &age, sc), sc, CALLED);
     }
 }

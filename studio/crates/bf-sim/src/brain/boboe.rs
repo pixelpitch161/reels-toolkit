@@ -122,10 +122,27 @@ pub(super) fn free(f: &Fight, o: usize) -> bool {
     !f.balls[o].held && !driven(f, o)
 }
 
-/// Takes hold of the enemy `o`: until [`release`] the fight does not move it and nothing clashes with it.
+/// Whether a special can take hold of fighter `o` now: it is free, or a walking bass in mid-step, which is nearly always
+/// in one and is planted where it is ([`plant`]).
+pub(super) fn takeable(f: &Fight, o: usize) -> bool {
+    let walks = f.walk.wstep[o].is_some() && !f.balls[o].held;
+    free(f, o) || (walks && !f.balls[o].grabbed && !f.balls[o].pinned && f.balls[o].smashed <= 0.0 && !rewinding(f, o))
+}
+
+/// Ends the step a walking bass `o` is in: it stands where it is.
+fn plant(f: &mut Fight, o: usize) {
+    if f.walk.wstep[o].take().is_some() {
+        f.balls[o].walking = false;
+    }
+}
+
+/// Takes hold of the enemy `o`: until [`release`] the fight does not move it and nothing clashes with it. A walking bass
+/// is planted, and takes no step before the first [`carry`].
 pub(super) fn seize(f: &mut Fight, o: usize) {
+    plant(f, o);
     let b = &mut f.balls[o];
     b.held = true;
+    b.stun = b.stun.max(DAZE);
     b.v = geom::scale(X, 1e-3);
 }
 
@@ -187,10 +204,12 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
     if !ours {
         return false;
     }
-    special(f, k)
+    // (the clap that beats the enemy starts nothing more)
+    let over = f.winner.is_some() || f.balls.iter().any(|b| b.hp <= 0.0);
+    over || special(f, k)
         || !closing::between(f, k)
         || hindered(f, k)
-        || !free(f, 1 - k)
+        || !takeable(f, 1 - k)
         || match ab.kind {
             AbilityKind::TheWorks => works::waits(f, k),
             AbilityKind::HappyReturns => returns::waits(f, k),
@@ -198,13 +217,32 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         }
 }
 
+/// Whether one of its specials is due and could start on this beat but for the hands: the clock does not open again
+/// before it. THE WORKS while it waits for a clean clap is not: only the clock can give it one.
+pub(super) fn due(f: &Fight, k: usize) -> bool {
+    if hindered(f, k) || !takeable(f, 1 - k) {
+        return false;
+    }
+    let b = &f.balls[k];
+    if !b.low_done && b.hp < f.rules.low_hp {
+        return !grain::waits(f, k);
+    }
+    let ripe = |slot: usize| b.ready[slot].is_some_and(|at| f.t >= at - 1e-6);
+    (ripe(0) && !works::waits(f, k)) || (ripe(1) && !returns::waits(f, k))
+}
+
 /// `fire`'s branch for the BASS OBOE: says whether it took the ability.
 pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     if !on(f, k) {
         return false;
     }
+    if special(f, k) {
+        // (only a stage direction of the workbench asks for a second one)
+        return true;
+    }
     // the hands let go of the enemy and hand the instrument over
     closing::give_way(f, k);
+    plant(f, 1 - k);
     match ab.kind {
         AbilityKind::TheWorks => works::start(f, k),
         AbilityKind::HappyReturns => returns::start(f, k),
@@ -280,10 +318,10 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
     birthday(f, k);
 }
 
-/// A decade's bell: the first moment outside a special that the enemy is 20, 40, 60 or 80. (On the very step the hands
-/// clap shut a special may be about to start: the bell waits to see.)
+/// A decade's bell: the first moment outside a special that the enemy is 20, 40, 60 or 80. (While a special is about to
+/// start, and on the very step the hands clap shut, when one may be, the bell waits.)
 fn birthday(f: &mut Fight, k: usize) {
-    if special(f, k) || closing::clapped(f, k) || f.winner.is_some() {
+    if special(f, k) || closing::clapped(f, k) || due(f, k) || f.winner.is_some() {
         return;
     }
     let o = 1 - k;
