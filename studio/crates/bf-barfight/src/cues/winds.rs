@@ -271,14 +271,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "CONTRABASSOON",
         winds: [
-            // U-bend
-            Wind::from(&[A1], A2),
-            // WATER KEY
-            Wind::by_path(&[A1]),
-            // HOT PIPES
-            Wind::by_path(&[A1, A2, A3]),
-            // FIVE AND A HALF METRES
-            Wind::by_path(&[A1]),
+            // Lefty loosey
+            Wind::from(&[A1N, A3, A3N, A4], A2),
+            // FISHBOWL
+            Wind::from(&[A1, A1N, A3, A3N, A4], A2),
+            // THERE’S YOUR PROBLEM
+            Wind::from(&[A1N, A2, A2N, A4], A3),
+            // ROYAL FLUSH
+            Wind::from(&[A1N, A2, A3N, A4], A4N),
         ],
     },
     Row {
