@@ -416,6 +416,70 @@ pub fn baritone_horn(base: &mut RgbF) {
     });
 }
 
+/// BARITONE HORN in its second form: the cape. Wine cloth hangs over the panel in tiers of soft folds, each tier with a
+/// scalloped gold hem and a row of studs above it, and on every tier falls the shadow of a pair of horns.
+pub fn baritone_cape(base: &mut RgbF) {
+    const TIER: f64 = 330.0;
+    const FOLD: f64 = 118.0;
+    const GOLD: [f64; 3] = [246.0, 190.0, 66.0];
+    for y in 0..base.h {
+        for x in 0..base.w {
+            let (fx, fy) = (x as f64, y as f64);
+            // the folds: they lean, and sway a little on their way down
+            let row = |fy: f64| (fy / TIER).floor();
+            let fold = |fy: f64| {
+                let lean = fx + 0.16 * fy + 9.0 * dmath::sin(fy / 71.0) + 47.0 * row(fy);
+                (lean / FOLD).rem_euclid(1.0)
+            };
+            // how far below its tier's hem a point is: the hem hangs in scallops, lowest where a fold is fullest
+            let u0 = fold(fy);
+            let hem = TIER - 40.0 + 15.0 * dmath::sin(dmath::PI * u0);
+            let down = fy - row(fy) * TIER;
+            let (u, under) = if down < hem {
+                (u0, 0.0)
+            } else {
+                (fold(fy + TIER), down - hem)
+            };
+            // round and lit from the left, with a sharp crease where two folds meet
+            let mut mul = 0.80 + 0.30 * dmath::sin(dmath::PI * u) - 0.16 * u;
+            let mut lift = if (0.20..0.27).contains(&u) { 0.05 } else { 0.0 };
+            if u < 0.03 {
+                mul *= 0.72;
+            }
+            // the shadow under the hem above
+            if under > 0.0 {
+                mul *= 0.52 + 0.48 * (under / 46.0).min(1.0);
+                lift = 0.0;
+            }
+            let above = hem - down;
+            // the horns' shadow in the middle of the tier: a crescent on a small head with two ears
+            let (hx, hy) = (
+                (fx + 150.0 * row(fy)).rem_euclid(300.0) - 150.0,
+                down - (TIER - 40.0) * 0.55,
+            );
+            let horn = dmath::hypot(hx, hy + 30.0) < 58.0 && dmath::hypot(hx, hy + 47.0) > 53.0 && hy > -62.0;
+            let head = dmath::hypot(hx / 19.0, (hy - 38.0) / 24.0) < 1.0;
+            let ears = dmath::hypot((hx.abs() - 29.0) / 14.0, (hy - 32.0 + 0.3 * (hx.abs() - 29.0)) / 6.0) < 1.0;
+            if above > 30.0 && (horn || head || ears) {
+                mul *= 0.66;
+                lift = 0.0;
+            }
+            let px = base.px_mut(x, y);
+            for v in px.iter_mut() {
+                *v = *v * mul + 255.0 * lift;
+            }
+            // the gold hem, lit along its upper edge, and the studs
+            let stud = dmath::hypot((u0 * 6.0).fract() * FOLD / 6.0 - FOLD / 12.0, above - 27.0) < 3.4;
+            if (0.0..15.0).contains(&above) || stud {
+                let k = 0.62 + 0.42 * dmath::sin(dmath::PI * u0) + if above > 11.5 && !stud { 0.22 } else { 0.0 };
+                for (v, g) in px.iter_mut().zip(GOLD) {
+                    *v = (g * k * 0.86).min(255.0);
+                }
+            }
+        }
+    }
+}
+
 /// ENGLISH HORN: the black river of Tuonela. Slow ripples run across the panel in long bands, each with a lit crest,
 /// and white swans glide along them, one to a band (staggered), each a small body with its neck curved up.
 pub fn english_horn(base: &mut RgbF) {
