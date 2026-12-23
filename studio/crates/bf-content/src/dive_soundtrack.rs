@@ -23,7 +23,6 @@ use bf_core::fightfile::{FightFile, Game};
 use bf_core::grid::Grid;
 use bf_core::recording::{Array, RECORDING_FORMAT, Recording, Source};
 use bf_core::show::Show;
-use bf_picture::dive::landings;
 use bf_sound::heard;
 use bf_sound::master::Soundtrack;
 use bf_sound::music::bar::{BarScore, BarTurn, DiveNote, OtherVoice, score_dive};
@@ -135,13 +134,20 @@ pub fn dive_voices(m: &Match) -> Vec<String> {
     voices
 }
 
+/// Everybody's knock-out in the first version's record: who, and when it lands and is seen to land (the picture, which knew
+/// that better, plays the new record now).
+fn landings(m: &Match) -> Vec<(usize, f64, f64)> {
+    let outs = m.turns.iter().flat_map(|t| &t.outs);
+    outs.map(|o| (o.who, o.t, o.t)).collect()
+}
+
 /// The turns of the match `m` as the score reads them (its `victory` is left to [`DiveSound::of`]), and each
 /// fighter's side and instrument in the opening's order.
 ///
 /// A played turn (a move, a special, a push at nobody) has its mover's instrument and steps, one push on the one
 /// and, for a special, one on each later push; every turn has its dives (a beat's rest where the record lands each; the
 /// falling fighter's note from its strike to where the viewer sees it land, and the glass there:
-/// [`bf_picture::dive::landings`]) and the low sting where a LOW lights in it. A round card has no
+/// [`landings`]) and the low sting where a LOW lights in it. A round card has no
 /// turn of its own: its round winner's sting starts on beat 3 of its first bar. The ramp is Bar Fight's.
 pub fn dive_score(m: &Match) -> (BarScore, Vec<(u8, u8)>) {
     let voices = dive_voices(m);

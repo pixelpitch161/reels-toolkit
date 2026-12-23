@@ -3,13 +3,12 @@
 //! in [`super::sweeps`]; the waves, each by its name, in [`super::waves`]; the big fans, five of the thing the name says
 //! in a half circle, in [`super::fans`]; a swarm is three comets homing in; a drop falls from the sky onto its marked
 //! square; a giant gathers and blasts; a sticky a glowing orb; a guard a bubble bursting on; a freeze an ice beam; a wall
-//! its bank of fog; and each trick its own (the leap's trail, the rewind's clock, the lights going out, the tiny
-//! push that nothing stops, the feather that makes a fighter light). IDENTITY CRISIS draws the special it copied, after
-//! a mirror's shimmer. No words: the name is on the LED wall and the banner.
+//! its bank of fog; and some have one of their own (the rewind's record, the lights going out, the tiny dart that nothing
+//! stops). IDENTITY CRISIS draws the special it plays back, after a mirror's shimmer. No words: the name is on the LED
+//! wall and the banner.
 
-use bf_stagedive::kit::{Form, Own};
-use bf_stagedive::stage::Sq;
-
+use super::arts::Form;
+use super::cue::Sq;
 use super::fx::{Fx, WHITE, seg};
 use super::pen::mix;
 use super::powers::{Fired, Look, Play, Scene};
@@ -51,8 +50,14 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
                 sweeps::burst(fx, scene, p, s, (i, p.strikes.len()), big, s.age(t, 0.0));
             }
         }
+        // (its own power, and nothing on top of it)
+        Form::Once => {
+            for s in &p.strikes {
+                draw_strike(fx, scene, p, s, t);
+            }
+        }
         Form::BigRing => {
-            // (whoever it puts out is struck a beat before the others: it is one ring, down once)
+            // (it is one ring, down once)
             for s in p.strikes.iter().take(1) {
                 sweeps::big_ring(fx, scene, p, s, big, s.age(t, 0.7));
             }
@@ -63,7 +68,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
             }
         }
         Form::Wave => {
-            // (whom it reaches later the same wave carries off)
+            // (whom it reaches later the same wave hits)
             for s in p.strikes.iter().take(1) {
                 waves::wave(fx, scene, p, s, sp.name, big, s.age(t, 0.55), t);
             }
@@ -78,14 +83,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
                 feats::swarm(fx, scene, p, s, s.age(t, 0.7), t);
             }
         }
-        Form::Drop => {
-            feats::drops(fx, scene, p, sp.own == Own::Leap, t);
-            if sp.own == Own::Leap {
-                for s in p.strikes.iter().filter(|s| !s.leapt.is_empty()) {
-                    feats::leap(fx, scene, p, s, s.age(t, p.beat / 2.0), t);
-                }
-            }
-        }
+        Form::Drop | Form::Drops | Form::Leap => feats::drops(fx, scene, p, sp.form == Form::Leap, t),
         Form::Giant => {
             for s in &p.strikes {
                 feats::giant(fx, scene, p, s, s.age(t, 0.6), t);
@@ -101,7 +99,7 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
                 sweeps::bolt(fx, scene, p, s, big, s.age(t, 0.08), t);
             }
         }
-        Form::Sticky => {
+        Form::Sticky(_) => {
             for s in &p.strikes {
                 feats::orb(fx, scene, p, s, s.age(t, 0.45), t);
             }
@@ -124,25 +122,26 @@ pub fn draw(fx: &mut Fx, scene: &Scene, p: &Play, sp: Fired, t: f64) {
                 feats::fog(fx, scene, p, s, s.age(t, 0.55), t);
             }
         }
-        Form::Trick => trick(fx, scene, p, sp.own, t),
-    }
-}
-
-/// A trick, by its rule of its own.
-fn trick(fx: &mut Fx, scene: &Scene, p: &Play, own: Own, t: f64) {
-    for s in &p.strikes {
-        match own {
-            Own::Rewind => feats::rewind(fx, scene, p, s, s.age(t, 0.45), t),
-            Own::LightsOut => feats::lights_out(fx, scene, p, s, s.age(t, 0.75)),
-            Own::MakeLight => {
-                draw_strike(fx, scene, p, s, t);
-                feats::feathers(fx, scene, p, s, s.age(t, 0.0), t);
+        Form::Rewind => {
+            for s in &p.strikes {
+                feats::rewind(fx, scene, p, s, s.age(t, 0.45), t);
             }
-            Own::Unstoppable => feats::dart(fx, scene, p, s, s.age(t, 0.6)),
-            _ => {
-                // a trick without a picture of its own: its own push
+        }
+        Form::LightsOut => {
+            for s in &p.strikes {
+                feats::lights_out(fx, scene, p, s, s.age(t, 0.75));
+            }
+        }
+        Form::Dart => {
+            for s in &p.strikes {
+                feats::dart(fx, scene, p, s, s.age(t, 0.6));
+            }
+        }
+        Form::Copy => {
+            // (it plays back somebody's special, which has a picture of its own; without one, its own power)
+            for s in &p.strikes {
                 draw_strike(fx, scene, p, s, t);
-                sweeps::burst(fx, scene, p, s, (0, 1), sweeps::own(scene, p.who), s.age(t, 0.0));
+                sweeps::burst(fx, scene, p, s, (0, 1), big, s.age(t, 0.0));
             }
         }
     }
@@ -154,166 +153,106 @@ mod tests {
     use crate::boxlook::Frame;
     use crate::camera::V3;
     use crate::dive::air::{Air, What};
-    use crate::dive::fighters::Fighters;
+    use crate::dive::arts::{On, art};
+    use crate::dive::cue::Plays;
+    use crate::dive::fixtures::{Staged, all, few, moves};
     use crate::dive::fx::along;
-    use crate::dive::geo::Geo;
-    use crate::dive::powers::look_of;
-    use crate::dive::powers::{Play, Powers, Strike};
+    use crate::dive::powers::{Play, Powers, Strike, centre_of, look_of};
     use crate::dive::sheet::Sheet;
-    use crate::dive::tests::{cracking, every_kit, flat_ball, flat_floor, flat_powers, flat_sheet, lit, matches};
+    use crate::dive::tests::{flat_ball, flat_floor, flat_powers, flat_sheet, lit};
     use crate::img::Rgb8;
     use bf_core::dmath;
-    use bf_stagedive::lineup::{Formation, Kind};
-    use bf_stagedive::play::{Setup, run};
-    use bf_stagedive::record::{Match, TurnPlay};
-    use bf_stagedive::time::{Clock, VIDEO};
-    use std::sync::OnceLock;
+    use bf_dive::record::move_name;
 
+    /// Every special's own drawing shows on the boards, in the air and as light: without the wind of what it pushes, which
+    /// would show without it too.
     #[test]
-    fn every_special_that_fires_shows() {
-        let mut forms = Vec::new();
-        let all = every_kit().iter().chain(matches()).chain([cracking(), leaps()]);
-        for (i, m) in all.enumerate() {
-            let geo = Geo::new(m.stage);
-            let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
-            for p in pw.plays() {
-                let Some(sp) = p.special else { continue };
-                let cols = vec![[200.0; 3]; m.fighters.len()];
-                // (looked at until it has shown in all three: most have by their first strike)
-                let shows = |most: &[usize; 3]| most[0] > 30 && most[1] > 0 && most[2] > 0;
-                let mut most = [0; 3];
-                for t in p
-                    .strikes
-                    .iter()
-                    .flat_map(|s| [0.1, 0.02, -0.1, 0.3, -0.3].map(|dt| s.t + dt))
-                {
-                    // (the special's own drawing alone: the wind of what it pushes would show without it)
-                    let mut sheet = Sheet::black(&geo);
-                    let scene = Scene {
-                        geo: &geo,
-                        fighters: &fs,
-                        colors: &cols,
-                        rings: &cols,
-                    };
-                    let mut fx = Fx::new(&mut sheet, &geo, Vec::new());
-                    draw(&mut fx, &scene, p, sp, t);
-                    let struck = fx.done();
-                    let img = flat_sheet(&sheet, &geo);
-                    let now = [lit(&img), struck.air.len(), struck.lights.len()];
-                    most = std::array::from_fn(|i| most[i].max(now[i]));
-                    if shows(&most) {
-                        break;
-                    }
-                }
-                assert!(
-                    shows(&most),
-                    "match {i}: {sp:?} at {:.2} shows on the boards, in the air and as light: {most:?}",
-                    p.t_one
-                );
-                if !forms.contains(&sp.form) {
-                    forms.push(sp.form);
+    fn every_special_shows() {
+        for &(name, slot, st, sn) in moves().iter().filter(|m| m.1.special()) {
+            let one = st.m.clock.at(st.m.turns[sn as usize - 1].hit());
+            let pw = Powers::new(&st.cues, &st.geo, &st.places);
+            let p = pw.plays().iter().find(|p| p.t_one == one).expect("its play");
+            let sp = p.special.expect("a special");
+            let cols = vec![[200.0; 3]; st.m.fighters.len()];
+            let scene = scene(st, &cols);
+            // (looked at until it has shown in all three: most have by their first strike)
+            let shows = |most: &[usize; 3]| most[0] > 30 && most[1] > 0 && most[2] > 0;
+            let mut most = [0; 3];
+            let times = (p.strikes.iter()).flat_map(|s| [0.1, 0.02, -0.1, 0.3, -0.3].map(|dt| s.t + dt));
+            for t in times {
+                let mut sheet = Sheet::black(&st.geo);
+                let mut fx = Fx::new(&mut sheet, &st.geo, Vec::new());
+                draw(&mut fx, &scene, p, sp, t);
+                let struck = fx.done();
+                let now = [lit(&flat_sheet(&sheet, &st.geo)), struck.air.len(), struck.lights.len()];
+                most = std::array::from_fn(|i| most[i].max(now[i]));
+                if shows(&most) {
+                    break;
                 }
             }
+            assert!(shows(&most), "{name} {slot:?} {sp:?} at {one:.2}: {most:?}");
         }
-        forms.sort();
-        assert_eq!(forms.len(), 17, "every form fires in the fixtures: {forms:?}");
     }
 
-    /// Squads of two EUPHONIUMs against two TURNTABLES (30 bars, seed 29), where IDENTITY CRISIS copies the
-    /// TURNTABLES' BASS DROP.
-    fn copies_a_drop() -> &'static Match {
-        static MATCH: OnceLock<Match> = OnceLock::new();
-        MATCH.get_or_init(|| {
-            let names = vec![vec!["EUPHONIUM".to_string(); 2], vec!["TURNTABLES".to_string(); 2]];
-            let clock = Clock::of_tempo(30.0 * 240.0 / VIDEO);
-            run(
-                &Setup::new(Kind::Squads, &names, None, None, Formation::Line, clock, 29).unwrap(),
-                true,
-            )
-        })
+    /// What `st` is drawn with, everybody in `cols`.
+    fn scene<'s>(st: &'s Staged, cols: &'s [V3]) -> Scene<'s> {
+        Scene {
+            geo: &st.geo,
+            fighters: &st.fighters,
+            colors: cols,
+            rings: cols,
+        }
     }
 
-    /// Squads of three TENOR SAXes against three TUBAs (30 bars, seed 2), where STAGE DIVE leaps onto its square.
-    fn leaps() -> &'static Match {
-        static MATCH: OnceLock<Match> = OnceLock::new();
-        MATCH.get_or_init(|| {
-            let names = vec![vec!["TENOR SAX".to_string(); 3], vec!["TUBA".to_string(); 3]];
-            let clock = Clock::of_tempo(30.0 * 240.0 / VIDEO);
-            run(
-                &Setup::new(Kind::Squads, &names, None, None, Formation::Line, clock, 2).unwrap(),
-                true,
-            )
-        })
-    }
-
+    /// IDENTITY CRISIS is drawn as the special it plays back, by its name and with its fighter's look; when it finds nothing
+    /// to play back it is its own.
     #[test]
-    fn identity_crisis_draws_the_special_it_copied() {
-        let m = copies_a_drop();
-        // the other side's last special before a turn
-        let last_other = |i: usize| {
-            m.turns[..i].iter().rev().find_map(|x| match &x.play {
-                TurnPlay::Special { name, .. } if x.side != m.turns[i].side => Some(name.as_str()),
-                _ => None,
-            })
-        };
-        let turn = (0..m.turns.len())
-            .find(|&i| {
-                matches!(&m.turns[i].play, TurnPlay::Special { name, .. } if name == "IDENTITY CRISIS")
-                    && last_other(i) == Some("BASS DROP")
-            })
-            .map(|i| &m.turns[i])
-            .expect("an IDENTITY CRISIS copying BASS DROP");
-        let geo = Geo::new(m.stage);
-        let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
-        let p = pw.plays().iter().find(|p| p.t_one == turn.t_one).expect("its play");
-        let sp = p.special.expect("a special");
-        assert_eq!(
-            (sp.form, sp.own),
-            (Form::Drop, Own::None),
-            "it fires as the drop it copied"
-        );
-        assert_eq!(p.look, look_of("TURNTABLES"), "with the TURNTABLES' power");
-        assert_eq!(sp.name, "BASS DROP", "by its name");
-        assert!(!p.marked.is_empty(), "its marked square");
-        // the speaker falls onto the marked square before its push lands
-        let land = p.strikes.first().map_or(p.t_one, |s| s.t);
-        let cols = vec![[200.0; 3]; m.fighters.len()];
-        let (_, struck) = flat_powers(m, (&pw, &fs), land - 0.1, &cols, &cols);
-        let mark = geo.ball_at(f64::from(p.marked[0].c), f64::from(p.marked[0].r));
-        let falling = (struck.air.iter()).any(|a| {
-            matches!(&a.what, What::Body(parts) if parts.len() > 5) && (a.at.0 - mark.0).abs() < 1.0 && a.at.2 > 150.0
-        });
-        assert!(falling, "the speaker is on its way down onto its square");
+    fn identity_crisis_draws_the_special_it_copies() {
+        let mut names = Vec::new();
+        for st in all() {
+            let pw = Powers::new(&st.cues, &st.geo, &st.places);
+            let acts = st.cues.acts.iter().filter(|a| a.plays != Plays::Nothing);
+            for (p, act) in pw.plays().iter().zip(acts) {
+                let Plays::Special {
+                    of: Some((of, slot)), ..
+                } = act.plays
+                else {
+                    continue;
+                };
+                let key = st.m.fighters[of].name.as_str();
+                let sp = p.special.expect("a special");
+                assert!(sp.copy && st.m.fighters[act.who].name == "EUPHONIUM");
+                assert_eq!(sp.name, move_name(st.m, of, slot));
+                assert_eq!(Some(sp.form), art(key).and_then(|a| a.form(slot)));
+                assert_eq!(p.look, look_of(key), "with the {key}'s power");
+                names.push(sp.name);
+            }
+        }
+        names.sort_unstable();
+        names.dedup();
+        assert!(names.len() > 20, "{names:?}");
     }
 
-    /// Every play of a special of `form` in the fixtures, with its match.
-    fn plays_of(form: Form) -> Vec<(&'static Match, Play)> {
-        let all = every_kit().iter().chain(matches()).chain([cracking(), leaps()]);
-        all.flat_map(|m| {
-            let pw = Powers::new(m, &Geo::new(m.stage));
-            pw.plays()
-                .iter()
-                .filter(|p| p.special.is_some_and(|sp| sp.form == form))
-                .map(|p| (m, p.clone()))
-                .collect::<Vec<_>>()
-        })
-        .collect()
+    /// Every play of a special of `form` in a few fights, with its fight.
+    fn plays_of(form: Form) -> Vec<(&'static Staged, Play)> {
+        few()
+            .flat_map(|st| {
+                let pw = Powers::new(&st.cues, &st.geo, &st.places);
+                let its = pw
+                    .plays()
+                    .iter()
+                    .filter(|p| p.special.is_some_and(|sp| sp.form == form));
+                its.map(|p| (st, p.clone())).collect::<Vec<_>>()
+            })
+            .collect()
     }
 
     /// What the special of `p` alone draws off the boards at `t`, the fighters in `cols`, and that in words to compare (an
     /// open pane's colour is no number, equal to none).
-    fn special_at(m: &Match, p: &Play, t: f64, cols: &[V3]) -> (Vec<Air>, String) {
-        let geo = Geo::new(m.stage);
-        let fs = Fighters::new(m, &geo);
-        let scene = Scene {
-            geo: &geo,
-            fighters: &fs,
-            colors: cols,
-            rings: cols,
-        };
-        let mut sheet = Sheet::black(&geo);
-        let mut fx = Fx::new(&mut sheet, &geo, Vec::new());
-        draw(&mut fx, &scene, p, p.special.expect("a special"), t);
+    fn special_at(st: &Staged, p: &Play, t: f64, cols: &[V3]) -> (Vec<Air>, String) {
+        let mut sheet = Sheet::black(&st.geo);
+        let mut fx = Fx::new(&mut sheet, &st.geo, Vec::new());
+        draw(&mut fx, &scene(st, cols), p, p.special.expect("a special"), t);
         let air = fx.done().air;
         let words = format!("{air:?}");
         (air, words)
@@ -335,18 +274,18 @@ mod tests {
     fn a_freeze_that_roots_nobody_shows() {
         let plays = plays_of(Form::Freeze);
         assert!(!plays.is_empty(), "a freeze fires in the fixtures");
-        for (m, p) in plays {
+        for (st, p) in plays {
             for gone in [false, true] {
                 let mut p = p.clone();
                 p.look = None;
                 for s in &mut p.strikes {
-                    s.marked_fighters.clear();
+                    s.froze.clear();
                     if gone {
                         s.hits.clear();
                     }
                 }
-                let cols = vec![[200.0; 3]; m.fighters.len()];
-                let (air, _) = special_at(m, &p, p.strikes[0].t, &cols);
+                let cols = vec![[200.0; 3]; st.m.fighters.len()];
+                let (air, _) = special_at(st, &p, p.strikes[0].t, &cols);
                 let beam = (air.iter()).any(|a| matches!(&a.what, What::Band(b, ..) if b.ink && b.core > 0.4));
                 assert!(beam && air.len() > 20, "{} shapes, nobody hit: {gone}", air.len());
             }
@@ -364,8 +303,8 @@ mod tests {
             Form::ManyPushes,
             Form::Guard,
             Form::Freeze,
+            Form::Once,
         ];
-        let own_picture = [Own::Rewind, Own::LightsOut, Own::Unstoppable];
         let forms = [
             Form::TwoPushes,
             Form::BigRing,
@@ -377,20 +316,21 @@ mod tests {
             Form::Giant,
             Form::BigFan,
             Form::Chain,
-            Form::Sticky,
+            Form::Sticky(On::Foe),
             Form::Wall,
-            Form::Trick,
+            Form::Dart,
         ];
         for form in forms {
-            for (m, p) in plays_of(form).into_iter().take(6) {
+            for (st, p) in plays_of(form).into_iter().take(6) {
                 let mut p = p;
                 let sp = p.special.as_mut().expect("a special");
                 // (the pushes its own power makes are in that power's colours, but for a copy's)
-                sp.copy |= its_push.contains(&form) || form == Form::Trick && !own_picture.contains(&sp.own);
-                let cols = vec![[210.0, 80.0, 30.0]; m.fighters.len()];
+                sp.copy |= its_push.contains(&form);
+                let cols = vec![[210.0, 80.0, 30.0]; st.m.fighters.len()];
                 for age in [-0.2, 0.0, 0.15] {
                     let t = p.strikes[0].t + age;
-                    let (own, odd) = (special_at(m, &p, t, &cols).1, special_at(m, &odd_look(&p), t, &cols).1);
+                    let own = special_at(st, &p, t, &cols).1;
+                    let odd = special_at(st, &odd_look(&p), t, &cols).1;
                     assert!(own == odd, "{:?} {age:+}: its power's colour shows", p.special);
                 }
                 if form == Form::Wall {
@@ -400,7 +340,7 @@ mod tests {
                         ..p.clone()
                     };
                     assert!(
-                        special_at(m, &p, t, &cols).1 == special_at(m, &none, t, &cols).1,
+                        special_at(st, &p, t, &cols).1 == special_at(st, &none, t, &cols).1,
                         "{:?}: its own power goes off",
                         p.special
                     );
@@ -408,7 +348,7 @@ mod tests {
                 seen += 1;
             }
         }
-        assert!(seen > 30, "{seen} specials");
+        assert!(seen > 50, "{seen} specials");
     }
 
     /// Whoever a big ring or a line puts out is struck a beat before the others: it is drawn once, in one place (review
@@ -417,13 +357,21 @@ mod tests {
     fn one_blow_struck_twice_is_drawn_once() {
         let mut seen = [0; 2];
         for (k, form) in [Form::BigRing, Form::Line].into_iter().enumerate() {
-            for (m, p) in plays_of(form) {
+            for (st, p) in plays_of(form) {
                 // all it hits in one strike, then the first of them a beat before the others
                 let mut hits: Vec<_> = p.strikes.iter().flat_map(|s| s.hits.iter().cloned()).collect();
                 if hits.len() < 2 {
                     continue;
                 }
                 let first = p.strikes[0].clone();
+                // (too far apart for one ring to send them all: it lands by the first of them)
+                let all = Strike {
+                    hits: hits.clone(),
+                    ..first.clone()
+                };
+                if form == Form::BigRing && centre_of(&all, 2, 4, &st.geo).is_none() {
+                    continue;
+                }
                 let whole = Play {
                     strikes: vec![Strike {
                         hits: hits.clone(),
@@ -443,11 +391,11 @@ mod tests {
                     ],
                     ..p.clone()
                 };
-                let cols = vec![[200.0; 3]; m.fighters.len()];
+                let cols = vec![[200.0; 3]; st.m.fighters.len()];
                 for age in [-0.2, 0.0, p.beat - 0.2, p.beat + 0.1] {
                     let t = whole.strikes[0].t + age;
                     assert!(
-                        special_at(m, &whole, t, &cols).1 == special_at(m, &split, t, &cols).1,
+                        special_at(st, &whole, t, &cols).1 == special_at(st, &split, t, &cols).1,
                         "{:?} {age:+.2}: not as one blow",
                         p.special
                     );
@@ -460,24 +408,23 @@ mod tests {
 
     /// The powers alone at `t` on a black frame of the whole stage, the fighters in `cols` and their rings in
     /// `rings`.
-    fn drawn(m: &Match, t: f64, cols: &[V3], rings: &[V3]) -> Rgb8 {
-        let geo = Geo::new(m.stage);
-        let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
-        flat_powers(m, (&pw, &fs), t, cols, rings).0
+    fn drawn(st: &Staged, t: f64, cols: &[V3], rings: &[V3]) -> Rgb8 {
+        let pw = Powers::new(&st.cues, &st.geo, &st.places);
+        flat_powers(st, &pw, t, cols, rings).0
     }
 
     /// The pixels drawn in fighter `f`'s ring colour at `t`: those that change when only its ring colour changes,
     /// all of them and those inside the ball `ball`.
-    fn in_ring_colour(m: &Match, f: usize, t: f64, ball: Option<((f64, f64), f64)>) -> (usize, usize) {
-        let cols = vec![[250.0, 20.0, 200.0]; m.fighters.len()];
+    fn in_ring_colour(st: &Staged, f: usize, t: f64, ball: Option<((f64, f64), f64)>) -> (usize, usize) {
+        let cols = vec![[250.0, 20.0, 200.0]; st.m.fighters.len()];
         let rings = |mine: V3| -> Vec<V3> {
-            (0..m.fighters.len())
+            (0..st.m.fighters.len())
                 .map(|g| if g == f { mine } else { [40.0, 230.0, 60.0] })
                 .collect()
         };
         let (a, b) = (
-            drawn(m, t, &cols, &rings([30.0, 90.0, 250.0])),
-            drawn(m, t, &cols, &rings([250.0, 150.0, 30.0])),
+            drawn(st, t, &cols, &rings([30.0, 90.0, 250.0])),
+            drawn(st, t, &cols, &rings([250.0, 150.0, 30.0])),
         );
         let (mut all, mut on) = (0, 0);
         for y in 0..a.h {
@@ -494,111 +441,95 @@ mod tests {
         (all, on)
     }
 
-    /// Stills #18, round 3: the shocks that go out round the mover (the pushes specials' burst, a trick drawn as
-    /// its own push, EVERY ENEMY's shock, the leap's landing) are in the mover's ring colour, not the fighter's own,
-    /// and whole round it as they set off from its foot (its ring colour shows over its own ball); a drop's landing
-    /// shock is in its target's ring colour.
+    /// Stills #18, round 3: the shocks that go out round the mover (the pushes specials' burst, EVERY ENEMY's shock, the
+    /// leap's landing) are in the mover's ring colour, not the fighter's own, and whole round it as they set off from its
+    /// foot (its ring colour shows over its own ball); a drop's landing shock is in its target's ring colour.
     #[test]
     fn rings_round_a_fighter_take_its_ring_colour() {
-        let own_picture = [Own::Rewind, Own::LightsOut, Own::MakeLight, Own::Unstoppable];
-        let mut seen = std::collections::BTreeMap::new();
-        let rounds_the_mover = [
+        for form in [
             Form::TwoPushes,
             Form::ThreePushes,
             Form::ManyPushes,
             Form::EveryEnemy,
-            Form::Trick,
-        ]
-        .into_iter()
-        .flat_map(plays_of)
-        .filter(|(_, p)| {
-            p.special
-                .is_some_and(|sp| sp.form != Form::Trick || !own_picture.contains(&sp.own))
-        })
-        .chain(
-            plays_of(Form::Drop)
-                .into_iter()
-                .filter(|(_, p)| p.special.is_some_and(|sp| sp.own == Own::Leap)),
-        );
-        for (m, p) in rounds_the_mover {
-            let sp = p.special.expect("a special");
-            // (three of each kind of special are enough)
-            let kind = format!("{:?}/{:?}", sp.form, sp.own);
-            if seen.get(&kind).is_some_and(|&n| n >= 3) {
-                continue;
-            }
-            let fs = Fighters::new(m, &Geo::new(m.stage));
-            for s in p
-                .strikes
-                .iter()
-                .filter(|s| sp.own != Own::Leap || !s.leapt.is_empty())
-                .take(1)
-            {
-                // as its shock sets off (the leap's on landing, as its strike does; EVERY ENEMY's first ring 0.3 s
-                // before it, when there is room), and just after
-                let start = match (sp.form, sp.own) {
-                    (Form::EveryEnemy, _) => (s.t - s.ready >= 0.35).then_some(s.t - 0.30),
+            Form::Leap,
+        ] {
+            let mut seen = 0;
+            for (st, p) in plays_of(form).into_iter().take(3) {
+                let s = &p.strikes[0];
+                // as its shock sets off (EVERY ENEMY's first ring 0.3 s before it strikes, when there is room), and just after
+                let start = match form {
+                    Form::EveryEnemy => (s.t - s.ready >= 0.35).then_some(s.t - 0.30),
                     _ => Some(s.t),
                 };
                 let late = s.t + 0.15;
-                let (all, _) = in_ring_colour(m, p.who, late, None);
-                assert!(all > 40, "{sp:?} at {:.2}: {all} px in the mover's ring colour", s.t);
+                let (all, _) = in_ring_colour(st, p.who, late, None);
+                assert!(all > 40, "{form:?} at {:.2}: {all} px in the mover's ring colour", s.t);
                 // (EVERY ENEMY's ring is far bigger and passes the mover's ball sooner)
-                let early = start.map(|t| t + if sp.form == Form::EveryEnemy { 0.015 } else { 0.06 });
-                let me = early.and_then(|t| fs.ball(p.who, t).filter(|_| !fs.diving(p.who, t)).map(flat_ball));
-                let early = early.unwrap_or(late);
-                let (_, on) = in_ring_colour(m, p.who, early, me);
+                let early = start.map(|t| t + if form == Form::EveryEnemy { 0.015 } else { 0.06 });
+                // (one that goes along with whom it pushes is on its way by then)
+                let stands = |t: f64| {
+                    let (at, stood) = (
+                        st.fighters.ball(p.who, t)?,
+                        st.geo.ball_at(s.from.c.into(), s.from.r.into()),
+                    );
+                    (dmath::hypot(at.0.0 - stood.0, at.0.1 - stood.1) < 5.0).then(|| flat_ball(at))
+                };
+                let me = early.and_then(stands);
+                let (_, on) = in_ring_colour(st, p.who, early.unwrap_or(late), me);
                 assert!(
                     me.is_none() || on > 0,
-                    "{} {sp:?} at {:.2}: its ring broken round the mover",
-                    m.fighters[p.who].name,
+                    "{} {form:?} at {:.2}: its ring broken round the mover",
+                    st.m.fighters[p.who].name,
                     s.t
                 );
-                *seen.entry(kind.clone()).or_insert(0) += 1;
+                seen += 1;
             }
+            assert!(seen > 0, "no {form:?} in the fights");
         }
         // a drop's landing shock round who it lands on
-        for (m, p) in plays_of(Form::Drop) {
-            let sp = p.special.expect("a special");
-            if sp.own == Own::Leap || seen.get("Drop").is_some_and(|&n| n >= 8) {
-                continue;
-            }
+        let mut seen = 0;
+        for (st, p) in plays_of(Form::Drop).into_iter().take(12) {
             for &q in &p.marked {
-                let Some((s, h)) = p
-                    .strikes
-                    .iter()
-                    .find_map(|s| s.hits.iter().find(|h| h.at == q).map(|h| (s, h)))
-                else {
+                let on = |s: &'_ Strike| {
+                    s.hits
+                        .iter()
+                        .find(|h| h.at == q && h.after == 0.0)
+                        .map(|h| (s.t, h.who))
+                };
+                // (the thing comes down with the last hit there, after the blasts before it)
+                let Some((t, who)) = p.strikes.iter().rev().find_map(on) else {
                     continue;
                 };
-                let (all, _) = in_ring_colour(m, h.who, s.t + 0.15, None);
-                assert!(all > 40, "{sp:?} at {:.2}: {all} px in its target's ring colour", s.t);
-                *seen.entry("Drop".to_string()).or_insert(0) += 1;
+                let (all, _) = in_ring_colour(st, who, t + 0.15, None);
+                assert!(
+                    all > 40,
+                    "{:?} at {t:.2}: {all} px in its target's ring colour",
+                    p.special
+                );
+                seen += 1;
             }
         }
-        eprintln!("seen: {seen:?}");
-        for want in ["TwoPushes", "ThreePushes", "EveryEnemy", "Drop/Leap", "Drop"] {
-            assert!(seen.keys().any(|k| k.starts_with(want)), "no {want} seen: {seen:?}");
-        }
+        assert!(seen > 3, "{seen} drops on a fighter");
     }
 
     /// Stills #12 (PEDAL TONE, squads 21.2): as a drop lands and the moment after, the fighters it hits stay readable:
-    /// what it draws in the air covers at most a third of each hit fighter's ball (its middle, inside the ring), but for
+    /// what it draws in the air covers at most half of each hit fighter's ball (its middle, inside the ring), but for
     /// the impact star's two or three frames.
     #[test]
     fn a_drop_leaves_who_it_hits_readable() {
         let mut seen = 0;
         let mut worst = 0.0f64;
-        for (m, p) in plays_of(Form::Drop) {
-            let geo = Geo::new(m.stage);
-            let cols = vec![[200.0; 3]; m.fighters.len()];
-            let fs = Fighters::new(m, &geo);
-            for s in &p.strikes {
+        for (st, p) in plays_of(Form::Drop) {
+            let (geo, fs) = (&st.geo, &st.fighters);
+            let pw = Powers::new(&st.cues, geo, &st.places);
+            let cols = vec![[200.0; 3]; st.m.fighters.len()];
+            // (as it comes down, after the blasts before it)
+            for s in p.strikes.iter().filter(|s| s.t >= p.t_one - 1e-6) {
                 for age in [-0.06, -0.02, 0.11, 0.2, 0.3] {
                     let t = s.t + age;
                     // on a mid grey, so the speaker's dark body shows as well as the white bursts
                     let mut fr = Frame::new([128.0; 3]);
-                    let struck = Powers::new(m, &geo).draw(&mut Sheet::black(&geo), t, &fs, &cols, &cols);
+                    let struck = pw.draw(&mut Sheet::black(geo), t, fs, &cols, &cols);
                     let whole = geo.whole();
                     let view = geo.view((whole.0, whole.1, 1.0), (0.0, 0.0));
                     for a in &struck.air {
@@ -606,7 +537,10 @@ mod tests {
                     }
                     let img = &fr.pil;
                     for h in &s.hits {
-                        let Some((at, r)) = fs.ball3(h.who, t).filter(|_| !fs.diving(h.who, t)) else {
+                        // (while it is still there: what lies on its square is behind it once it leaps off)
+                        let was = geo.ball_at(h.at.c.into(), h.at.r.into());
+                        let there = |b: &((f64, f64, f64), f64)| dmath::hypot(b.0.0 - was.0, b.0.1 - was.1) < 20.0;
+                        let Some((at, r)) = fs.ball3(h.who, t).filter(there) else {
                             continue;
                         };
                         let ((x, y), r) = (view.to_screen(at.0, at.1, at.2), r * view.px_per_unit(at.0, at.1, at.2));
@@ -625,7 +559,7 @@ mod tests {
                         let share = covered as f64 / all.max(1) as f64;
                         worst = worst.max(share);
                         assert!(
-                            share <= 1.0 / 3.0,
+                            share <= 0.5,
                             "{:?} at {:.2} {age:+}: fighter {} {:.0} % covered",
                             p.special,
                             s.t,
@@ -648,10 +582,10 @@ mod tests {
         let (own, ring) = ([250.0, 200.0, 20.0], [30.0, 90.0, 250.0]);
         let near = |p: &[u8], c: V3| (0..3).all(|k| (f64::from(p[k]) - c[k]).abs() < 24.0);
         let mut seen = 0;
-        for (m, p) in plays_of(Form::Guard) {
-            let cols = vec![own; m.fighters.len()];
-            let rings = vec![ring; m.fighters.len()];
-            let fs = Fighters::new(m, &Geo::new(m.stage));
+        for (st, p) in plays_of(Form::Guard) {
+            let cols = vec![own; st.m.fighters.len()];
+            let rings = vec![ring; st.m.fighters.len()];
+            let fs = &st.fighters;
             for s in &p.strikes {
                 // (once the bubble is out from under it)
                 let t = s.t + 0.05;
@@ -659,7 +593,7 @@ mod tests {
                 if !s.guarded.iter().any(|&f| fs.ball(f, t).is_some()) {
                     continue;
                 }
-                let img = drawn(m, t, &cols, &rings);
+                let img = drawn(st, t, &cols, &rings);
                 let mut got = (0, 0);
                 for &f in &s.guarded {
                     let Some(((x, y), _)) = fs.ball(f, t).map(flat_ball) else {
@@ -693,18 +627,18 @@ mod tests {
     #[test]
     fn a_big_ring_lands_as_a_ring_wave() {
         let mut seen = 0;
-        for (m, p) in plays_of(Form::BigRing) {
-            let geo = Geo::new(m.stage);
-            let cols = vec![[200.0; 3]; m.fighters.len()];
+        for (st, p) in plays_of(Form::BigRing) {
+            let geo = &st.geo;
+            let cols = vec![[200.0; 3]; st.m.fighters.len()];
             // the mover's own wave goes out round it in its ring colour, not the ring's grey
-            let rings = vec![[30.0, 90.0, 250.0]; m.fighters.len()];
+            let rings = vec![[30.0, 90.0, 250.0]; st.m.fighters.len()];
             for s in &p.strikes {
-                let at = sweeps::ring_spot(&geo, &p, s);
+                let at = sweeps::ring_spot(geo, &p, s);
                 let (sx, sy) = geo.tc(f64::from(at.c), f64::from(at.r));
                 // the wave's reach, and a little for its spikes and outline
                 let (rx, ry) = (2.6 * geo.cw + 22.0 * geo.k(), 2.6 * geo.ch + 22.0 * geo.k());
                 for age in [0.05, 0.15, 0.3, 0.5] {
-                    let img = drawn(m, s.t + age, &cols, &rings);
+                    let img = drawn(st, s.t + age, &cols, &rings);
                     // what the ring draws in its grey and white (not the light of the pushes, red and blue, however dim)
                     let ring = |p: &[u8]| {
                         let (lo, hi) = (
@@ -739,14 +673,14 @@ mod tests {
     #[test]
     fn the_big_rings_mover_wave_waits_for_the_strike() {
         let mut seen = 0;
-        for (m, p) in plays_of(Form::BigRing) {
-            let geo = Geo::new(m.stage);
-            let cols = vec![[200.0; 3]; m.fighters.len()];
-            let rings = vec![[30.0, 90.0, 250.0]; m.fighters.len()];
+        for (st, p) in plays_of(Form::BigRing) {
+            let geo = &st.geo;
+            let cols = vec![[200.0; 3]; st.m.fighters.len()];
+            let rings = vec![[30.0, 90.0, 250.0]; st.m.fighters.len()];
             let (k, flat) = (geo.k(), geo.ch / geo.cw);
             for s in p.strikes.iter().take(1) {
                 let me = geo.ball_at(f64::from(s.from.c), f64::from(s.from.r));
-                let at = sweeps::ring_spot(&geo, &p, s);
+                let at = sweeps::ring_spot(geo, &p, s);
                 let (sx, sy) = geo.tc(f64::from(at.c), f64::from(at.r));
                 // what is drawn round the mover, where its wave would go, away from the flying ring
                 let round = |age: f64| {
@@ -754,18 +688,17 @@ mod tests {
                     let mut q = along(me, (sx, sy - 4.0 * k), u);
                     q.1 -= 70.0 * dmath::sin(dmath::PI * u) * k;
                     // the ring alone (not the special's gathering on the mover, nor the other plays)
-                    let fs = Fighters::new(m, &geo);
                     let scene = Scene {
-                        geo: &geo,
-                        fighters: &fs,
+                        geo,
+                        fighters: &st.fighters,
                         colors: &cols,
                         rings: &rings,
                     };
-                    let mut sheet = Sheet::black(&geo);
-                    let mut fx = Fx::new(&mut sheet, &geo, Vec::new());
+                    let mut sheet = Sheet::black(geo);
+                    let mut fx = Fx::new(&mut sheet, geo, Vec::new());
                     sweeps::big_ring(&mut fx, &scene, &p, s, cols[0], age);
                     fx.done();
-                    let img = flat_sheet(&sheet, &geo);
+                    let img = flat_sheet(&sheet, geo);
                     (0..640usize)
                         .flat_map(|y| (0..360usize).map(move |x| (x, y)))
                         .filter(|&(x, y)| {

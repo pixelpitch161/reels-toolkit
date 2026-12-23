@@ -2,25 +2,26 @@
 //! strike is written: [`super::fx`].
 
 use bf_core::dmath;
-use bf_stagedive::stage::{Dir, Sq};
 
 use super::air::P3;
+use super::cue::{Dir, Sq, Ways};
 use super::feats::feather as loose_feather;
 use super::fx::{
     Fx, MID, Place, Tool, WHITE, along, along_path, angle, behind, bump, dist, ei, eo, lerp, polar, seg, up,
 };
+use super::geo::Geo;
 use super::pen::{INK, mix};
 use super::powers::{Hit, Look, Motif, Play, Scene, Strike, fan_main, links, main_dir};
 use crate::bold::px::rnd;
 use crate::camera::V3;
 
-/// The rest of a straight line from `s` along `d` to the stage's edge, in squares (at least 1).
-fn to_edge(s: Sq, d: Dir, n: u8) -> f64 {
+/// The rest of a straight line from `s` along `d` to the stage's outermost edge, in squares (at least 1): over its gaps.
+fn to_edge(s: Sq, d: Dir, geo: &Geo) -> f64 {
     let mut k = 0;
     let mut q = s;
     loop {
         let next = q + d;
-        if next.c < 0 || next.r < 0 || next.c >= n as i8 || next.r >= n as i8 {
+        if next.c < 0 || next.r < 0 || next.c >= geo.cols as i8 || next.r >= geo.rows as i8 {
             break;
         }
         q = next;
@@ -39,10 +40,12 @@ fn cobra_path(scene: &Scene, from: Sq, h: &Hit) -> Vec<(f64, f64)> {
         return vec![me, to];
     }
     let corner = h.dir.and_then(|d| {
-        (1..8).map(|k| Sq::new(h.at.c - d.dc * k, h.at.r - d.dr * k)).find(|q| {
-            let (c, r) = (q.c - from.c, q.r - from.r);
-            (c, r) != (0, 0) && (c == 0 || r == 0 || c.abs() == r.abs())
-        })
+        (1..8)
+            .map(|k| Sq::new(h.at.c - d.dc() * k, h.at.r - d.dr() * k))
+            .find(|q| {
+                let (c, r) = (q.c - from.c, q.r - from.r);
+                (c, r) != (0, 0) && (c == 0 || r == 0 || c.abs() == r.abs())
+            })
     });
     match corner {
         Some(q) => vec![me, scene.at(q), to],
@@ -63,7 +66,7 @@ pub(super) fn shove(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look
         len: dist(me, target),
         r: scene.geo.ball_r(),
         // (one with its back to a wall or to another stays where it is)
-        gives: s.hits.first().is_none_or(|h| h.path.len() > 1 || h.out),
+        gives: s.hits.first().is_none_or(|h| h.len > 0),
     };
     let (col, hi) = (look.col, look.hi);
     match look.motif {
@@ -80,7 +83,7 @@ pub(super) fn shove(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look
         }
         Motif::Piercing => {
             // the tiny note runs the whole line
-            let end = scene.ahead(s.from, d, to_edge(s.from, d, scene.geo.n));
+            let end = scene.ahead(s.from, d, to_edge(s.from, d, scene.geo));
             piercing(fx, &way, end, col, hi, age);
         }
         Motif::Endpin => endpin(fx, &way, col, hi, age),
@@ -92,22 +95,17 @@ pub(super) fn shove(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look
             bow_slash(fx, &way, col, hi, rested, age);
         }
         Motif::Walking => {
-            let steps: Vec<(f64, f64)> = s.mover_path.iter().skip(1).map(|&q| scene.at(q)).collect();
             // (it walks on as it strikes, and its strings with it)
             let now = Way {
                 me: scene.ball(p.who, t, me),
                 ..way
             };
-            walking(fx, &now, &steps, col, hi, age);
+            walking(fx, &now, col, hi, age);
         }
         Motif::Lever => lever(fx, &way, col, hi, age),
         Motif::Pick => pick(fx, &way, col, hi, age),
         Motif::Paradiddle => paradiddle(fx, &way, col, hi, age),
-        Motif::Steamroller => {
-            let from = s.mover_path.first().map_or(me, |&q| scene.at(q));
-            let to = s.mover_path.last().map_or(me, |&q| scene.at(q));
-            steamroller(fx, &way, (from, to), col, hi, age);
-        }
+        Motif::Steamroller => steamroller(fx, &way, col, hi, age),
         _ => {}
     }
 }
@@ -254,7 +252,7 @@ fn echo(fx: &mut Fx, scene: &Scene, s: &Strike, d: Dir, w: &Way, col: V3, hi: V3
         let (vc, vr) = (h.at.c - s.from.c, h.at.r - s.from.r);
         let straight = vc == 0 || vr == 0 || vc.abs() == vr.abs();
         let d = h.dir.unwrap_or(d);
-        straight && i32::from(vc) * i32::from(d.dc) + i32::from(vr) * i32::from(d.dr) > 0
+        straight && i32::from(vc) * i32::from(d.dc()) + i32::from(vr) * i32::from(d.dr()) > 0
     });
     let wall = |x: f64| (x, scene.geo.y0 - 8.0);
     let pts = if ahead || s.hits.is_empty() {
@@ -617,12 +615,7 @@ fn bow_slash(fx: &mut Fx, w: &Way, col: V3, hi: V3, rested: bool, age: f64) {
 
 /// The Contrabass: it walks on, a thump on the boards at each step, and its four strings, stretched between two pegs
 /// before it, snap out at whom it strikes.
-fn walking(fx: &mut Fx, w: &Way, steps: &[(f64, f64)], col: V3, hi: V3, age: f64) {
-    for (i, &at) in steps.iter().enumerate() {
-        let from = 0.07 * i as f64;
-        fx.shock(at, 78.0, seg(age, from, from + 0.36), col);
-        fx.dust(at, 48.0, seg(age, from, from + 0.45), 11 + i as u64);
-    }
+fn walking(fx: &mut Fx, w: &Way, col: V3, hi: V3, age: f64) {
     // the strings: drawn back, let go at whom it strikes, ringing on
     let on = seg(age, -0.2, -0.1) * (1.0 - seg(age, 0.3, 0.44));
     if on > 0.0 {
@@ -803,23 +796,7 @@ fn paradiddle(fx: &mut Fx, w: &Way, wood: V3, hi: V3, age: f64) {
 }
 
 /// The Bass Drum: it rolls in, flattening the boards behind it, swings its beater round onto its target, and booms.
-fn steamroller(fx: &mut Fx, w: &Way, (from, to): ((f64, f64), (f64, f64)), col: V3, hi: V3, age: f64) {
-    let rolled = dist(from, to);
-    if rolled > 1.0 && (-0.2..0.9).contains(&age) {
-        // the pressed track, still hot
-        let left = 1.0 - seg(age, 0.3, 0.9);
-        let now = along(from, to, eo(seg(age, -0.1, 0.25)));
-        fx.lane(from, now, 80.0, col, 0.9 * left);
-        for i in 0..7u32 {
-            let q = f64::from(i) / 6.0;
-            let u = seg(age, 0.18 * q - 0.05, 0.18 * q + 0.5);
-            if u > 0.0 {
-                let side = if i % 2 == 0 { 30.0 } else { -30.0 };
-                let at = polar(along(from, to, q), angle(from, to) + dmath::PI / 2.0, side);
-                fx.puff(up(at, 10.0 + 12.0 * u), 24.0, super::fx::DUST, u, u64::from(i));
-            }
-        }
-    }
+fn steamroller(fx: &mut Fx, w: &Way, col: V3, hi: V3, age: f64) {
     if (-0.2..0.34).contains(&age) {
         // its beater swings round onto whom it strikes, and bounces off
         let turn = 2.1 * (1.0 - ei(seg(age, -0.2, 0.0))) + 0.8 * eo(seg(age, 0.05, 0.34));
@@ -863,7 +840,7 @@ fn steamroller(fx: &mut Fx, w: &Way, (from, to): ((f64, f64), (f64, f64)), col: 
 
 /// How far a strike's line runs from `s` along `d` over floor units: `n` squares, or less where the stage ends.
 fn run(scene: &Scene, s: Sq, d: Dir, n: f64) -> f64 {
-    dist(scene.at(s), scene.ahead(s, d, n.min(to_edge(s, d, scene.geo.n))))
+    dist(scene.at(s), scene.ahead(s, d, n.min(to_edge(s, d, scene.geo))))
 }
 
 /// The front of a ball its own instrument is seen on, as far as a thing at `at` standing `h` tall before it would hide it:

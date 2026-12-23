@@ -11,11 +11,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bf_core::fightfile::{FightFile, Game};
+use bf_dive::setup::Setup;
 use bf_export::output::png_bytes;
 use bf_picture::Rgb8;
 use bf_picture::config::{DUR, FPS, NF};
 use bf_picture::ring::upscale3;
-use bf_stagedive::play::Setup;
 use serde_json::json;
 
 use crate::{Ctx, Done, Fail, need_ko, new_file, read_fight, say, say_json, seed_of, stopped, the_fight, write_new};
@@ -117,7 +117,7 @@ fn run_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     new_file(&a.out)?;
     let seed = seed_of(ff, &a.fight, a.seed)?;
     let setup = Setup::from_fight_file(ff, seed).map_err(|e| Fail(format!("{path}: {e}.")))?;
-    let m = bf_stagedive::play::run(&setup, true);
+    let m = bf_dive::play::run(&setup);
     if m.winner.is_none() {
         return Err(Fail(format!(
             "seed {seed} has no K.O. before the turns run out, so it has no video; choose another seed."

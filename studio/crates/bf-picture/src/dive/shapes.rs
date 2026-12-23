@@ -3,80 +3,11 @@
 //! [`super::rounds`] (strikes round a point), written with [`super::fx`]; what every push shows on top of them is in
 //! [`super::push`]. A strike is read back from the record by [`super::powers`]; here it is only drawn.
 
-use bf_core::dmath;
-use bf_stagedive::kit::Shape;
-
-use super::fx::{Fx, MID, Place, Tool, WHITE, ei, eo, polar, seg, up};
+use super::arts::Shape;
+use super::fx::{Fx, Place, Tool, WHITE, ei, seg};
 use super::pen::{INK, mix};
-use super::powers::{Look, Motif, Play, Pop, Scene, Strike, hex};
-use super::push::touch;
+use super::powers::{Look, Motif, Play, Scene, Strike};
 use super::{lines, rounds};
-
-/// A sticky popping: a star where it sat, sparks, and the plunger (or the afterglow) thrown off tumbling.
-pub(super) fn draw_pop(fx: &mut Fx, scene: &Scene, pop: &Pop, t: f64) {
-    let age = if (t - pop.t).abs() < 1e-6 { 0.0 } else { t - pop.t };
-    if !(0.0..0.6).contains(&age) {
-        return;
-    }
-    let at = scene.at(pop.at);
-    let way = pop.dir.map_or(dmath::PI / 2.0, |d| scene.ang(d));
-    let look = pop.look.unwrap_or(Look {
-        motif: Motif::Plunger,
-        col: hex(0xe83a4a),
-        hi: hex(0xc8a070),
-    });
-    let from = polar(at, way, -MID);
-    let blow = touch(at, way);
-    fx.star(blow, 54.0, look.col, age, 23);
-    fx.flash(blow, look.col, 1.8, 95.0, age);
-    fx.glow(blow, 46.0, look.col, 0.6 * (1.0 - seg(age, 0.0, 0.25)));
-    fx.embers(blow, way, age, 0.5, 12, 300.0, mix(look.col, WHITE, 0.3), 23);
-    fx.shock(at, 110.0, seg(age, 0.0, 0.34), look.col);
-    fx.dust(at, 58.0, seg(age, 0.0, 0.5), 23);
-    let u = seg(age, 0.0, 0.32);
-    if u < 1.0 && look.motif == Motif::Plunger {
-        // the air it lets go: a hard ring round them
-        fx.ring3(
-            up(at, MID),
-            92.0 + 52.0 * eo(u),
-            15.0 * (1.0 - u),
-            mix(look.col, WHITE, 0.25),
-            1.0 - u,
-        );
-    }
-    if look.motif == Motif::Plunger {
-        // (shreds of its rubber)
-        fx.chips(blow, None, age, 0.6, 9, 330.0, look.col, 29);
-    } else if u < 1.0 {
-        // all the light it held, at once: rays out of them every way
-        for i in 0..10 {
-            let an = way + (f64::from(i) + 0.5) * dmath::TAU / 10.0;
-            let long = if i % 2 == 0 { 74.0 } else { 44.0 };
-            let from = 60.0 + 60.0 * eo(u);
-            let page = Place::facing(up(at, MID), 0.0);
-            let ray = |d: f64| page.point(polar((0.0, 0.0), an, d));
-            fx.beam(
-                ray(from),
-                ray(from + long * (1.0 - 0.6 * u)),
-                12.0 * (1.0 - u) + 1.0,
-                if i % 2 == 0 { look.col } else { look.hi },
-                1.0 - 0.6 * u,
-            );
-        }
-        fx.pool(at, 130.0, look.col, 1.2 * (1.0 - u));
-    }
-    // what sat there flies off the way it came, up and over
-    let p = up(
-        polar(from, way, -170.0 * age),
-        (MID + 150.0 * age - 420.0 * age * age).max(8.0),
-    );
-    let size = 1.0 - seg(age, 0.45, 0.6);
-    if look.motif == Motif::Plunger {
-        fx.tool(plunger(Place::along(p, way + age * 14.0), look, 1.3 * size, 0.0));
-    } else {
-        fx.shot(&[p], 11.0 * size, look.col);
-    }
-}
 
 /// The Cornet's plunger, its cup toward its place's right, its rubber pressed flat by `flat` (0 to 1).
 pub(super) fn plunger(place: Place, look: Look, size: f64, flat: f64) -> Tool {

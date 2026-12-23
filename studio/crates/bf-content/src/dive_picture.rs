@@ -10,12 +10,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 use bf_core::fightfile::{FightFile, Game};
+use bf_dive::clock::Clock;
+use bf_dive::record::Match;
 use bf_picture::bold::opening::OpeningFx;
 use bf_picture::boxlook::BallArt;
 use bf_picture::dive::{DiveArt, DivePicture, RequestArt};
 use bf_picture::ring::PictureError;
-use bf_stagedive::record::Match;
-use bf_stagedive::time::Clock;
 
 use crate::error::ContentError;
 use crate::picture::{ball_art, panic_text};
@@ -61,6 +61,19 @@ pub fn build_dive_picture(m: Arc<Match>, ff: &FightFile, fps: u32) -> Result<Div
     catch_unwind(AssertUnwindSafe(|| DivePicture::new(m, art, balls)))
         .map_err(|payload| not_built(panic_text(payload)))?
         .map_err(|e| not_built(e.to_string()))
+}
+
+/// The same of a match by the first version's rules, until the render plays the new game (Task 8): only its line-up, its
+/// knock-outs and its winner are shown.
+///
+/// # Errors
+/// As [`build_dive_picture`].
+pub fn build_old_dive_picture(
+    m: &bf_stagedive::record::Match,
+    ff: &FightFile,
+    fps: u32,
+) -> Result<DivePicture, ContentError> {
+    build_dive_picture(Arc::new(bf_picture::dive::stand_in::new_match(m)), ff, fps)
 }
 
 /// What the picture of `m` under `ff` is drawn with, at 30 frames a second.
@@ -154,7 +167,8 @@ fn request(m: &Match, ff: &FightFile) -> Option<RequestArt> {
 mod tests {
     use super::*;
     use bf_core::fightfile::{DiveSettings, Opening};
-    use bf_stagedive::play::{Setup, run};
+    use bf_dive::play::run;
+    use bf_dive::setup::Setup;
 
     /// The example episode as a Stage Dive of `kind` between `sides`, its music and pair rules cleared (they name
     /// the example's fighters).
@@ -181,13 +195,13 @@ mod tests {
     }
 
     fn played(ff: &FightFile, seed: u64) -> Arc<Match> {
-        Arc::new(run(&Setup::from_fight_file(ff, seed).expect("the set-up"), true))
+        Arc::new(run(&Setup::from_fight_file(ff, seed).expect("the set-up")))
     }
 
     #[test]
     fn builds_for_every_fighter() {
         // every fighter with Stage Dive moves: a new one joins Boxing first and has none until they are asked for
-        for name in bf_stagedive::kit::KITS.iter().map(|k| k.fighter) {
+        for name in bf_dive::kit::KITS.iter().map(|k| k.key) {
             let other = if name == "FLUTE" { "TROMBONE" } else { "FLUTE" };
             let ff = dive_file("duel", &[&[name], &[other]]);
             let m = played(&ff, 1);

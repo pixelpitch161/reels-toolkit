@@ -29,11 +29,13 @@ pub const FIRST_ROW: f64 = 70.0;
 const ROW: f64 = 56.0;
 /// How far apart people stand in the first row, and how much further in each row behind it.
 const APART: (f64, f64) = (57.0, 1.1);
+/// How far from the stage's edge the people beside it and in its gaps stay, floor units.
+const CLEAR: f64 = 37.0;
 /// How much higher someone sits who rides on another's shoulders.
 const RIDE: f64 = 54.0;
 /// How much further than the whole-stage view shows the crowd goes on to the sides and toward its foot, floor units: the
 /// camera may look aside after a diver, and down at the hands that catch it.
-const PAST: (f64, f64) = (110.0, 110.0);
+const PAST: (f64, f64) = (135.0, 110.0);
 
 /// What a person wears on its head, or its hair.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,6 +135,8 @@ pub struct People {
     pub all: Vec<Person>,
     /// The fence's ends, and where it stands.
     rail: (f64, f64, f64),
+    /// From this one on they stand in the stage's gaps and beside it: what is nearer to the camera hides them.
+    pub amid: usize,
 }
 
 fn smooth(e0: f64, e1: f64, x: f64) -> f64 {
@@ -215,10 +219,45 @@ impl People {
             y += ROW;
             row += 1;
         }
-        let reach = (W as f64 / 2.0 + 10.0) / view.px_per_unit(x0, geo.front(), Geo::FIELD_H) + PAST.0;
-        People {
-            all,
-            rail: (x0 - reach, x0 + reach, geo.front() + RAIL),
+        let amid = all.len();
+        People::amid(geo, &view, sides, &mut rng, &mut all);
+        // the fence stands before the stage's front: as far as one sees, or, where people stand beside it, just past it
+        let rail = if geo.straight_front() {
+            let reach = (W as f64 / 2.0 + 10.0) / view.px_per_unit(x0, geo.front(), Geo::FIELD_H) + PAST.0;
+            (x0 - reach, x0 + reach, geo.front() + RAIL)
+        } else {
+            let fronts: Vec<_> = geo.lips().into_iter().filter(|l| l.2 >= geo.front()).collect();
+            let a = fronts.iter().map(|l| l.0).fold(f64::INFINITY, f64::min);
+            let b = fronts.iter().map(|l| l.1).fold(f64::NEG_INFINITY, f64::max);
+            (a - 26.0, b + 26.0, geo.front() + RAIL)
+        };
+        People { all, rail, amid }
+    }
+
+    /// The sea of people round the stage and in its gaps: rows from the LED wall down to the first row before the stage,
+    /// everywhere but on the stage, close to its light.
+    fn amid(geo: &Geo, view: &View, sides: [[u8; 3]; 2], rng: &mut Generator, all: &mut Vec<Person>) {
+        let (w, x0) = (geo.side(), geo.whole().0);
+        let gap = 0.92 * APART.0;
+        let (mut y, mut row) = (22.0, 1usize);
+        while y < geo.front() + FIRST_ROW - 0.55 * ROW {
+            let half = (W as f64 / 2.0 + 24.0) / view.px_per_unit(x0, y, Geo::FIELD_H + HEAD_H) + PAST.0;
+            let mut x = x0 - half - gap * rng.random();
+            while x < x0 + half {
+                let at = (x + rng.uniform(-0.13, 0.13) * gap, y + rng.uniform(-9.0, 9.0));
+                // beside the set they leave the speakers' towers free, and don't stand on the stalls
+                let beside = (-at.0).max(at.0 - w);
+                let free = beside < 0.0 || beside < 210.0 && at.1 > 90.0;
+                if free && geo.off(at) > CLEAR {
+                    let back = 0.10 + 0.10 * rng.random() + 0.0012 * beside.max(0.0);
+                    let mut one = one(rng, at, row, back, w, sides);
+                    one.up -= 3.0;
+                    all.push(one);
+                }
+                x += gap * rng.uniform(0.9, 1.12);
+            }
+            y += 0.9 * ROW;
+            row += 1;
         }
     }
 

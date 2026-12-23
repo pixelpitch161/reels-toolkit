@@ -2,11 +2,12 @@
 //! [`super::fx`].
 
 use bf_core::dmath;
-use bf_stagedive::stage::Sq;
 
 use super::air::{Band, P3};
+use super::cue::Sq;
 use super::feats::feather;
 use super::fx::{Fx, MID, Place, Tool, WHITE, along, angle, behind, bump, dist, ei, eo, lerp, polar, seg, up};
+use super::geo::Geo;
 use super::pen::{INK, mix};
 use super::powers::{Look, Motif, Play, Scene, Strike, centre_of};
 use super::push::touch;
@@ -266,20 +267,14 @@ fn swing(age: f64, lead: f64, rest: f64, back: f64) -> (f64, f64) {
 }
 
 /// Where a lob lands: the middle of the eight it sent, else two squares ahead of the mover.
-fn lob_centre(p: &Play, s: &Strike, n: u8) -> Sq {
-    centre_of(s, 1, 5, n).unwrap_or_else(|| {
-        let d = p.facing;
-        Sq::new(
-            (s.from.c + 2 * d.dc).clamp(0, n as i8 - 1),
-            (s.from.r + 2 * d.dr).clamp(0, n as i8 - 1),
-        )
-    })
+fn lob_centre(p: &Play, s: &Strike, geo: &Geo) -> Sq {
+    centre_of(s, 1, 5, geo).unwrap_or_else(|| geo.ahead(s.from, p.facing, 2))
 }
 
 /// Lob: lands over heads, and the eight round it go outward.
 pub(super) fn lob(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look, age: f64) {
     let me = scene.at(s.from);
-    let centre = lob_centre(p, s, scene.geo.n);
+    let centre = lob_centre(p, s, scene.geo);
     let land = scene.at(centre);
     let on = (s.hits.iter().find(|h| h.at == centre).map(|h| h.who)).or_else(|| scene.on(centre, s.t));
     // round who it lands on, in its ring colour (stills #18); on the bare floor, the look's own
@@ -1217,7 +1212,8 @@ pub(super) fn spin(fx: &mut Fx, scene: &Scene, s: &Strike, look: Look, age: f64,
     // which way: from the first hit's move round the middle
     let cw = s.hits.first().is_none_or(|h| {
         let (vc, vr) = (i32::from(h.at.c - s.from.c), i32::from(h.at.r - s.from.r));
-        h.dir.is_none_or(|d| vc * i32::from(d.dr) - vr * i32::from(d.dc) >= 0)
+        h.dir
+            .is_none_or(|d| vc * i32::from(d.dr()) - vr * i32::from(d.dc()) >= 0)
     });
     let turn = if cw { 1.0 } else { -1.0 };
     if look.motif == Motif::Record {
@@ -2306,34 +2302,29 @@ fn spotlight(fx: &mut Fx, me: (f64, f64), there: (f64, f64), ring: V3, way: f64,
 
 #[cfg(test)]
 mod tests {
-    use super::super::fighters::Fighters;
-    use super::super::geo::Geo;
+    use super::super::arts::Shape;
+    use super::super::fixtures::{Staged, few};
     use super::super::powers::Powers;
-    use super::super::tests::{every_kit, flat_ball, flat_powers, matches};
+    use super::super::tests::{flat_ball, flat_powers};
     use super::*;
     use crate::img::Rgb8;
-    use bf_stagedive::kit::Shape;
-    use bf_stagedive::record::Match;
 
     /// The powers alone at `t` on a black frame of the whole stage, every fighter in one colour, fighter `f`'s ring
     /// in `mine` and every other's in `others`.
-    fn drawn(m: &Match, t: f64, f: usize, mine: V3, others: V3) -> Rgb8 {
-        let geo = Geo::new(m.stage);
-        let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
-        let cols = vec![[250.0, 20.0, 200.0]; m.fighters.len()];
-        let rings: Vec<V3> = (0..m.fighters.len())
-            .map(|g| if g == f { mine } else { others })
-            .collect();
-        flat_powers(m, (&pw, &fs), t, &cols, &rings).0
+    fn drawn(st: &Staged, t: f64, f: usize, mine: V3, others: V3) -> Rgb8 {
+        let pw = Powers::new(&st.cues, &st.geo, &st.places);
+        let cols = vec![[250.0, 20.0, 200.0]; st.m.fighters.len()];
+        let rings: Vec<V3> = (0..cols.len()).map(|g| if g == f { mine } else { others }).collect();
+        flat_powers(st, &pw, t, &cols, &rings).0
     }
 
     /// The pixels drawn in fighter `f`'s ring colour at `t` (those that change when only its ring colour changes),
     /// all of them and those inside the ball `ball`.
-    fn in_ring_colour(m: &Match, f: usize, t: f64, ball: Option<((f64, f64), f64)>) -> (usize, usize) {
+    fn in_ring_colour(st: &Staged, f: usize, t: f64, ball: Option<((f64, f64), f64)>) -> (usize, usize) {
         let other = [40.0, 230.0, 60.0];
         let (a, b) = (
-            drawn(m, t, f, [30.0, 90.0, 250.0], other),
-            drawn(m, t, f, [250.0, 150.0, 30.0], other),
+            drawn(st, t, f, [30.0, 90.0, 250.0], other),
+            drawn(st, t, f, [250.0, 150.0, 30.0], other),
         );
         let (mut all, mut on) = (0, 0);
         for y in 0..a.h {
@@ -2363,15 +2354,14 @@ mod tests {
             top >= 40.0 && (0..3).all(|k| (f64::from(p[k]) / top - c[k] / ctop).abs() < 0.12)
         };
         let mut seen = 0;
-        for m in every_kit().iter().chain(matches()) {
-            let fs = Fighters::new(m, &Geo::new(m.stage));
-            let pw = Powers::new(m, &Geo::new(m.stage));
+        for st in few() {
+            let pw = Powers::new(&st.cues, &st.geo, &st.places);
             for p in pw.plays().iter().filter(|p| p.special.is_none()) {
                 let Some(look) = p.look.filter(|l| l.motif.shape() == Shape::Stomp) else {
                     continue;
                 };
                 for s in p.strikes.iter().take(1) {
-                    let img = drawn(m, s.t + 0.25, p.who, ring, other);
+                    let img = drawn(st, s.t + 0.25, p.who, ring, other);
                     let (mut ringed, mut looks, mut others) = (0, 0, 0);
                     for q in img.data.chunks(3) {
                         ringed += usize::from(near(q, ring));
@@ -2388,11 +2378,8 @@ mod tests {
                     );
                     // as they set off, over the mover's own ball
                     let early = s.t + 0.06;
-                    let me = fs
-                        .ball(p.who, early)
-                        .filter(|_| !fs.diving(p.who, early))
-                        .map(flat_ball);
-                    let (_, on) = in_ring_colour(m, p.who, early, me);
+                    let me = st.fighters.ball(p.who, early).map(flat_ball);
+                    let (_, on) = in_ring_colour(st, p.who, early, me);
                     assert!(
                         me.is_none() || on > 0,
                         "{:?} at {:.2}: its rings broken round the mover",
@@ -2411,13 +2398,13 @@ mod tests {
     #[test]
     fn a_lob_landing_on_a_fighter_takes_its_ring_colour() {
         let mut seen = 0;
-        for m in every_kit().iter().chain(matches()) {
-            let geo = Geo::new(m.stage);
-            let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
-            let rings = vec![[200.0; 3]; m.fighters.len()];
+        for st in few() {
+            let geo = &st.geo;
+            let pw = Powers::new(&st.cues, geo, &st.places);
+            let rings = vec![[200.0; 3]; st.m.fighters.len()];
             let scene = Scene {
-                geo: &geo,
-                fighters: &fs,
+                geo,
+                fighters: &st.fighters,
                 colors: &rings,
                 rings: &rings,
             };
@@ -2426,10 +2413,10 @@ mod tests {
                     continue;
                 }
                 for s in &p.strikes {
-                    let centre = lob_centre(p, s, geo.n);
+                    let centre = lob_centre(p, s, geo);
                     let on = (s.hits.iter().find(|h| h.at == centre).map(|h| h.who)).or_else(|| scene.on(centre, s.t));
                     let Some(f) = on else { continue };
-                    let (all, _) = in_ring_colour(m, f, s.t + 0.15, None);
+                    let (all, _) = in_ring_colour(st, f, s.t + 0.15, None);
                     assert!(
                         all > 40,
                         "a lob at {:.2}: {all} px in the ring colour of who it lands on",

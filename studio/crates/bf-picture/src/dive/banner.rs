@@ -1,30 +1,36 @@
-//! A special standing out on screen (design 5.8 XV1, 6.2; N4; the kit's `wallTake11` and `banners7`): its name takes
-//! over the LED wall in its side's colour, the fighter on either side of it, and a side banner names it as boxing's
-//! do, from its side of the screen. These are the only words of the play, and never over the floor.
+//! A special standing out on screen (design 6, and the first version's 5.8 XV1, 6.2 and N4; the kit's `wallTake11` and
+//! `banners7`): its side's colour takes over the LED wall while its name stands on the side banner or on the wall. These
+//! are the only words of the play, and never over the floor.
+//!
+//! A name comes as its fighter's turn starts and goes [`STAYS`] beats after its hit, as the next special's turn starts, or
+//! with the K.O.: at one bar a turn no two ever overlap, and an ability has none. IDENTITY CRISIS has two, one after the
+//! other: its own, and from [`COPIES`] beats before its hit the one it plays back.
+//!
+//! The side banner holds one place (as boxing's N4): the band just under the top bar, over the strip of the LED wall the
+//! camera keeps in view ([`WALL_SHOWN`]). While it is in, it IS the wall's name: the wall keeps its colour and rays but not
+//! its own words, so the name shows once. Where the camera does not keep the wall under the ribbon all the while, or a ball
+//! gets into its way, the wall says the name itself ([`Banners::wall_name`]); where the wall shows too little for that, as on
+//! narrow and deep stages, or somebody stands before it, the banner carries it all the same.
 //!
 //! The LED wall's words (a special's name here, the K.O. and the winners in [`super::cards`]) stand in the part of the
 //! wall the frame shows below the top bar, sized to fit it ([`wall_words`]), in lit cells on the wall's own face
 //! ([`super::led::Led::speak`]), behind whoever stands before it, and are filed in the draw log. A takeover never fills
 //! the wall with the K.O.'s gold ([`take_colour`]).
-//!
-//! The side banner (Ruling 47) holds one place for its whole showing (as boxing's N4): the band just under the top
-//! bar, over the strip of the LED wall the camera keeps in view ([`WALL_SHOWN`]), for the takeover's whole window
-//! ([`LED_BEFORE`] before its one to [`LED_AFTER`] after), flying in and out at its ends. While it is in, it IS the
-//! wall's name: the wall keeps its colour and rays but not its own words, so the name shows once. Where the camera
-//! does not keep the ribbon over the wall for the whole window (so it would cover the floor, a catch or a fighter),
-//! there is no banner and the wall names the special itself. From the K.O. on there is no banner.
+
+use std::ops::RangeInclusive;
 
 use bf_core::dmath;
-use bf_stagedive::kit::Level;
-use bf_stagedive::lineup::Kind as MatchKind;
-use bf_stagedive::record::{Match, TurnPlay};
+use bf_dive::kit::Slot;
+use bf_dive::lineup::Kind as MatchKind;
+use bf_dive::record::{Match, Turn, What, move_name};
 
-use super::camera::{CamKey, LED_AFTER, LED_BEFORE, WALL_SHOWN, cam_at, picture_time};
+use super::camera::{CamKey, WALL_SHOWN, cam_at};
 use super::cards::WALL_GOLD;
-use super::fighters::{Fighters, seg};
-use super::geo::{Geo, on_screen};
+use super::fighters::seg;
+use super::geo::Geo;
 use super::hud::Paint;
 use super::neon::{Sign, banded, sheen, tinted};
+use super::numbers::{NameAt, OnScreen};
 use super::pen::{INK, Pen, mix};
 use crate::bold::px;
 use crate::bold::shared::words_x;
@@ -36,13 +42,16 @@ use crate::img::{Img, Rgb8};
 use crate::ui::{DrawLog, Kind};
 
 const WHITE: V3 = [255.0, 255.0, 255.0];
-/// The takeover fades in over this long from [`LED_BEFORE`] before its one, and out over this long until
-/// [`LED_AFTER`] after.
+/// How long after its hit a special's name stays, and how long before it IDENTITY CRISIS says whose special it plays,
+/// beats.
+const STAYS: f64 = 2.0;
+const COPIES: f64 = 1.0;
+/// The takeover fades in over this long, and out.
 const TAKE_FADE: f64 = 0.3;
-/// How fine the camera is read for a banner's place: every frame at 60 frames a second, and so every frame at 30
+/// How fine the camera is read for a name's place: every frame at 60 frames a second, and so every frame at 30
 /// (frame `f` is at `f / fps` seconds, as the picture times it).
 const FPS: f64 = 60.0;
-/// A showing shorter than this is left out: too short to read.
+/// A name that would show shorter than this is left out: too short to read.
 const SHORTEST: f64 = 0.5;
 /// The foot of the top bar ([`super::hud`]: its names, tokens and LV2, LV3 and LOW pills from the safe zone's top):
 /// the banner keeps below it.
@@ -63,33 +72,58 @@ const OVER_WALL: f64 = 4.0;
 /// The side banner's ribbon is at most this high: it keeps inside the wall's strip the camera keeps.
 const RIBBON_MOST: f64 = WALL_SHOWN - 2.0;
 
-/// A side banner under the top bar, from when it flies in to when it has flown out, or to the K.O. that cuts its
-/// window (`at_ko`): then it stands whole with its name until the K.O. and goes with it (N3).
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Showing {
-    t_in: f64,
-    t_out: f64,
-    at_ko: bool,
+/// Where a special's name shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum On {
+    /// On its side banner: then the banner is its name, and the wall shows no words of its own.
+    Banner,
+    /// On the LED wall.
+    Wall,
 }
 
 /// One special as it stands out.
 #[derive(Clone, Debug, PartialEq)]
 struct Take {
-    /// Its one: when its first push lands.
+    /// Its turn's number in the record.
+    sn: u32,
+    /// Its big beat.
     one: f64,
-    /// When its takeover of the wall ends: a moment after its one, or the K.O.
-    end: f64,
-    /// Its name.
-    name: String,
-    /// Who fired it.
+    /// When it goes.
+    until: f64,
+    /// Whether the K.O. cuts it short: then it stands whole until that and is gone with it (N3).
+    at_ko: bool,
+    /// Its names and from when on each shows, the first from its turn's start on.
+    names: Vec<(f64, String)>,
+    /// Who plays it.
     who: usize,
     /// Whether its banner comes from the right.
     right: bool,
     /// Whether it is a LOW special (a bigger banner).
     low: bool,
-    /// Its side banner's one showing, if the camera keeps the wall under it: then the banner is its name, and the
-    /// wall shows no words of its own.
-    showing: Option<Showing>,
+    on: On,
+}
+
+impl Take {
+    /// When it comes: its turn's start.
+    fn from(&self) -> f64 {
+        self.names[0].0
+    }
+
+    /// Which of its names shows at `t`.
+    fn name(&self, t: f64) -> usize {
+        self.names.iter().rposition(|n| n.0 <= t).unwrap_or(0)
+    }
+
+    /// Until when its name `i` shows.
+    fn name_until(&self, i: usize) -> f64 {
+        self.names.get(i + 1).map_or(self.until, |n| n.0)
+    }
+
+    /// Every frame it stands on.
+    fn frames(&self) -> impl Iterator<Item = f64> + use<> {
+        let (from, until) = ((self.from() * FPS).ceil() as i64, (self.until * FPS).ceil() as i64);
+        (from..until).map(|f| f as f64 / FPS)
+    }
 }
 
 /// Words on the LED wall as the screen shows them: the top left of their letters, a font pixel's size (whole screen
@@ -119,20 +153,31 @@ impl WallWords {
     }
 }
 
-/// `text` on `rows` lines: all of it; its last word under the rest; the rest on two lines of its own, as even as its
-/// words let it. None when it has too few words.
+/// `text` on `rows` lines: all of it; its last word under the rest; the rest on more lines of its own, as even as they get.
+/// Several names part only after a plus. None when it has too few words.
 fn broken(text: &str, rows: usize) -> Option<Vec<&str>> {
     if rows <= 1 {
         return Some(vec![text]);
     }
     let (over, under) = text.rsplit_once(' ')?;
-    if rows == 2 {
-        return Some(vec![over, under]);
+    let mut lines = spread(over, rows - 1, if over.contains(" + ") { "+ " } else { " " })?;
+    lines.push(under);
+    Some(lines)
+}
+
+/// `text` on `rows` lines as even as they get, each but the last ending with `end` (without its space). None when it has too
+/// few of them.
+fn spread<'a>(text: &'a str, rows: usize, end: &str) -> Option<Vec<&'a str>> {
+    if rows <= 1 {
+        return Some(vec![text]);
     }
-    let (at, _) = over
-        .match_indices(' ')
-        .min_by_key(|&(i, _)| over[..i].chars().count().max(over[i + 1..].chars().count()))?;
-    Some(vec![&over[..at], &over[at + 1..], under])
+    let ways = text.match_indices(end).filter_map(|(i, _)| {
+        let next = i + end.len();
+        let mut lines = vec![&text[..next - 1]];
+        lines.extend(spread(&text[next..], rows - 1, end)?);
+        Some(lines)
+    });
+    ways.min_by_key(|lines| lines.iter().map(|l| l.chars().count()).max())
 }
 
 /// How wide `chars` characters of the pixel font are, in font pixels; and from one line of words on the wall to the next.
@@ -155,9 +200,10 @@ pub(super) fn wall_window(geo: &Geo, view: &View, top: f64) -> (f64, f64, f64, f
 
 /// Where `text` (the pixel font, 7 pixels high) stands on the LED wall seen through `view`: in the part of it that shows
 /// below `top` ([`wall_window`]), as big as fits with its dark edge round it (half a cell), at most `most` screen pixels
-/// a font pixel in the whole-stage view and at most `tall` of its height, on two or three lines where that makes it bigger. `lean` says where in the room left it
-/// stands, across and down: (0, 0) its middle, -1 its left or its top, 1 its right or its foot. None when the wall shows
-/// too little to read it.
+/// a font pixel in the whole-stage view and at most `tall` of its height, on as many lines as one of `rows` says, the
+/// fewest of the biggest letters. `lean` says where in the room left it stands, across and down: (0, 0) its middle, -1 its
+/// left or its top, 1 its right or its foot. None when the wall shows too little to read it.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn wall_words(
     geo: &Geo,
     view: &View,
@@ -165,6 +211,7 @@ pub(super) fn wall_words(
     text: &str,
     most: f64,
     tall: f64,
+    rows: RangeInclusive<usize>,
     lean: (f64, f64),
 ) -> Option<WallWords> {
     let (x0, y0, mut x1, y1) = wall_window(geo, view, top);
@@ -184,7 +231,7 @@ pub(super) fn wall_words(
         Some((cell, mw, mh, rows))
     };
     // (the fewest lines of the biggest letters)
-    let (cell, mw, mh, rows) = (1..=3)
+    let (cell, mw, mh, rows) = rows
         .filter_map(fit)
         .reduce(|best, f| if f.0 > best.0 { f } else { best })?;
     if cell < 1.0 {
@@ -206,7 +253,7 @@ pub(super) fn wall_words(
 }
 
 /// Hue (degrees), saturation and brightness (0 to 1) of an RGB colour (0 to 255 a channel).
-fn hsv(c: V3) -> (f64, f64, f64) {
+pub(super) fn hsv(c: V3) -> (f64, f64, f64) {
     let (hi, lo) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
     let d = hi - lo;
     let h = if d <= 0.0 {
@@ -273,54 +320,49 @@ fn words_box(mask: &Img<u8>, left: bool, y: f64, hgt: f64) -> (i32, i32, i32, i3
     (tx, ty, tx + w, ty + h)
 }
 
-/// The side banner's one showing for the special `name` whose one is `one`: the takeover's whole window
-/// ([`LED_BEFORE`] before to [`LED_AFTER`] after, cut at `ko`), if in every frame of it the camera `keys` keep its
-/// ribbon (still, under the top bar) over the LED wall (Ruling 51: the wall's top on screen at most [`OVER_WALL`]
-/// under the ribbon's top, so not over the sky or the speakers; its foot above the wall's, so off the floor and the
-/// catches in the crowd below it) and
-/// clear of every fighter's ball (one hopping high off the back row can reach up into the wall's strip), and its
-/// words inside the safe zone. None otherwise, or when the window is too short to read.
-fn showing(on: &Filmed, one: f64, ko: f64, name: &str, low: bool, left: bool) -> Option<Showing> {
-    let (mask, wd, hgt) = sized(name, low);
-    let s = Showing {
-        t_in: one - LED_BEFORE,
-        t_out: (one + LED_AFTER).min(ko),
-        at_ko: one + LED_AFTER > ko,
+/// Whether the side banner of `take` has the LED wall under it and nobody in its way in every frame it stands on: the
+/// ribbon (still, under the top bar) over the wall (Ruling 51: the wall's top on screen at most [`OVER_WALL`] under the
+/// ribbon's top, so not over the sky or the speakers; its foot above the wall's, so off the floor and the catches in the
+/// crowd below it) and clear of every ball (one hopping high off the back row can reach up into the wall's strip).
+fn banner_is_free(take: &Take, views: &[(f64, View)], geo: &Geo, balls: &dyn Fn(f64) -> Vec<OnScreen>) -> bool {
+    let sizes: Vec<_> = take.names.iter().map(|n| sized(&n.1, take.low)).collect();
+    let words = |(mask, _, hgt): &(Img<u8>, f64, f64)| {
+        let (x0, y0, x1, y1) = words_box(mask, !take.right, TOP_BAR, *hgt);
+        safe_overshoot(x0, y0, x1, y1) == 0
     };
-    if s.t_out - s.t_in < SHORTEST {
-        return None;
-    }
-    let (bx0, by0, bx1, by1) = words_box(&mask, left, TOP_BAR, hgt);
-    if safe_overshoot(bx0, by0, bx1, by1) != 0 {
-        return None;
-    }
-    let rb = ribbon_box(left, wd, TOP_BAR, hgt);
-    let f0 = (s.t_in * FPS).ceil() as i64;
-    let f1 = (s.t_out * FPS).ceil() as i64;
-    (f0..f1)
-        .all(|f| {
-            let t = f as f64 / FPS;
-            let view = on.geo.view(cam_at(on.keys, t), (0.0, 0.0));
-            let tp = picture_time(on.m, t);
-            let wall = on.geo.wall_box(&view);
+    sizes.iter().all(words)
+        && views.iter().all(|(t, view)| {
+            let (_, wd, hgt) = sizes[take.name(*t)];
+            let rb = ribbon_box(!take.right, wd, TOP_BAR, hgt);
+            let wall = geo.wall_box(view);
             wall.1 <= TOP_BAR + OVER_WALL
                 && rb.3 <= wall.3
-                && (0..on.m.fighters.len()).all(|who| {
-                    on.fighters.ball3(who, tp).is_none_or(|(c, r)| {
-                        let ((x, y), ring) = on_screen(&view, c, r);
-                        x + ring <= rb.0 || x - ring >= rb.2 || y + ring <= rb.1 || y - ring >= rb.3
-                    })
-                })
+                && balls(*t)
+                    .iter()
+                    .all(|&((x, y), r)| x + r <= rb.0 || x - r >= rb.2 || y + r <= rb.1 || y - r >= rb.3)
         })
-        .then_some(s)
 }
 
-/// What the side banners are placed by: the match, its stage, the camera's keys and the fighters' moves.
-struct Filmed<'a> {
-    m: &'a Match,
-    geo: &'a Geo,
-    keys: &'a [CamKey],
-    fighters: &'a Fighters,
+/// Whether the LED wall can say the names of `take`: big enough to read on every frame it stands on, and nobody before a letter
+/// of them, but for a moment.
+fn wall_is_free(take: &Take, views: &[(f64, View)], geo: &Geo, balls: &dyn Fn(f64) -> Vec<OnScreen>) -> bool {
+    let mut hidden = 0;
+    for (t, view) in views {
+        let name = &take.names[take.name(*t)].1;
+        let Some(w) = name_words(geo, name, view).filter(|w| w.cell >= LEAST_CELL) else {
+            return false;
+        };
+        let balls = balls(*t);
+        let behind = |x: f64, y: f64| balls.iter().any(|&((bx, by), r)| dmath::hypot(x - bx, y - by) < r);
+        let covered = |(line, (x, y)): (&str, (f64, f64))| {
+            let letters = line.chars().enumerate().filter(|c| c.1 != ' ');
+            letters
+                .map(|(i, _)| x + (6.0 * i as f64 + 2.5) * w.cell)
+                .any(|x| behind(x, y + 3.5 * w.cell))
+        };
+        hidden += usize::from(w.lines(name).into_iter().any(covered));
+    }
+    hidden * 10 <= views.len()
 }
 
 /// How words on the wall are written: white-hot cells.
@@ -330,8 +372,10 @@ pub(super) const WALL_SIGN: Sign = Sign {
     glow: (0.0, 1.0),
 };
 
-/// The largest font pixel of a special's name on the wall, in screen pixels of the whole-stage view.
+/// The largest font pixel of a special's name on the wall, in screen pixels of the whole-stage view; and the smallest on the
+/// screen that reads at arm's length.
 const TAKE_CELL: f64 = 4.0;
+const LEAST_CELL: f64 = 2.0;
 
 /// The specials' LED wall takeovers and side banners over the whole match.
 #[derive(Clone, Debug, PartialEq)]
@@ -341,46 +385,77 @@ pub struct Banners {
 }
 
 impl Banners {
-    /// The specials of the recorded match `m` on the stage `geo`, filmed by the camera `keys`, with the `fighters`
-    /// moving on it.
-    pub fn new(m: &Match, geo: &Geo, keys: &[CamKey], fighters: &Fighters) -> Banners {
-        let ko = fighters.ko_shown(m).unwrap_or(f64::INFINITY);
-        let on = Filmed { m, geo, keys, fighters };
-        let takes = m
-            .turns
-            .iter()
-            .filter_map(|t| match (&t.play, t.mover) {
-                (TurnPlay::Special { level, name, .. }, Some(who)) => {
-                    let f = &m.fighters[who];
-                    let right = if m.kind == MatchKind::FreeForAll {
-                        2 * i32::from(f.start.c) >= i32::from(m.stage)
-                    } else {
-                        f.side == 1
-                    };
-                    let low = *level == Level::Low;
-                    let showing = showing(&on, t.t_one, ko, name, low, !right);
-                    Some(Take {
-                        one: t.t_one,
-                        end: (t.t_one + LED_AFTER).min(ko),
-                        name: name.clone(),
-                        who,
-                        right,
-                        low,
-                        showing,
-                    })
-                }
+    /// The specials of the recorded match `m` on the stage `geo`, filmed by the camera `keys`: `ball` says where a fighter's
+    /// ball is on the screen at a second of the video, and `ko` when the last knock-out is seen, if there is one.
+    pub(super) fn new(
+        m: &Match,
+        geo: &Geo,
+        keys: &[CamKey],
+        ko: Option<f64>,
+        ball: impl Fn(usize, f64) -> Option<OnScreen>,
+    ) -> Banners {
+        // (the last bar is the line-up's again)
+        let end = f64::from(m.clock.bars - 1) * m.clock.bar;
+        let ko = ko.unwrap_or(f64::INFINITY);
+        let specials: Vec<(&Turn, Slot)> = m.turns.iter().filter_map(|t| Some((t, t.special()?))).collect();
+        let mut takes = Vec::new();
+        for (i, &(turn, slot)) in specials.iter().enumerate() {
+            let (who, one) = (turn.who, m.clock.at(turn.hit()));
+            let next = specials.get(i + 1).map_or(end, |n| m.clock.at(n.0.start()));
+            let until = m.clock.at(turn.hit() + STAYS).min(next);
+            let mut names = vec![(m.clock.at(turn.start()), capitals(move_name(m, who, slot)))];
+            let copy = m.log.iter().filter(|e| e.sn == turn.sn).find_map(|e| match e.what {
+                What::Copy { who: by, of, slot } if by == who => Some(capitals(move_name(m, of, slot))),
                 _ => None,
-            })
-            .collect();
+            });
+            names.extend(copy.map(|name| (m.clock.at(turn.hit() - COPIES), name)));
+            let f = &m.fighters[who];
+            let mut take = Take {
+                sn: turn.sn,
+                one,
+                until: until.min(ko),
+                at_ko: until > ko,
+                names,
+                who,
+                right: if m.kind == MatchKind::FreeForAll {
+                    2 * f.start.c as usize >= usize::from(m.stage.w())
+                } else {
+                    f.side == 1
+                },
+                low: slot == Slot::Low,
+                on: On::Banner,
+            };
+            if take.until - take.from() < SHORTEST {
+                continue;
+            }
+            take.names.retain(|n| n.0 < until.min(ko));
+            let views: Vec<(f64, View)> = take
+                .frames()
+                .map(|t| (t, geo.view(cam_at(keys, t), (0.0, 0.0))))
+                .collect();
+            let balls = |t: f64| (0..m.fighters.len()).filter_map(|f| ball(f, t)).collect();
+            if !banner_is_free(&take, &views, geo, &balls) && wall_is_free(&take, &views, geo, &balls) {
+                take.on = On::Wall;
+            }
+            takes.push(take);
+        }
         Banners { geo: *geo, takes }
     }
 
-    /// The takeover standing at `t`, if one does, and how far it has come in (0 to 1). It ends at the K.O.
+    /// The special that stands out at `t`, if one does.
+    fn at(&self, t: f64) -> Option<&Take> {
+        self.takes.iter().find(|e| t >= e.from() && t < e.until)
+    }
+
+    /// The takeover standing at `t`, if one does, and how far it has come in (0 to 1).
     fn take_at(&self, t: f64) -> Option<(&Take, f64)> {
-        // the wall's timing is the camera's, which keeps the wall in view while it speaks
-        let e = self.takes.iter().find(|e| t >= e.one - LED_BEFORE && t < e.end)?;
-        let u = seg(t, e.one - LED_BEFORE, e.one - LED_BEFORE + TAKE_FADE)
-            * (1.0 - seg(t, e.one + LED_AFTER - TAKE_FADE, e.one + LED_AFTER));
+        let e = self.at(t)?;
+        let out = if e.at_ko {
+            0.0
+        } else {
+            seg(t, e.until - TAKE_FADE, e.until)
+        };
+        let u = seg(t, e.from(), e.from() + TAKE_FADE) * (1.0 - out);
         (u > 0.0).then_some((e, u))
     }
 
@@ -438,8 +513,9 @@ impl Banners {
     /// The name of the takeover standing at `t` on the wall the camera `view` shows, how it is written and how much of
     /// it shows; none while its side banner names it.
     pub(super) fn wall_name(&self, view: &View, t: f64) -> Option<(&str, WallWords, Sign, f64)> {
-        let (e, u) = self.take_at(t).filter(|(e, _)| e.showing.is_none())?;
-        Some((e.name.as_str(), self.name_words(e, view)?, WALL_SIGN, u))
+        let (e, u) = self.take_at(t).filter(|(e, _)| e.on == On::Wall)?;
+        let name = &e.names[e.name(t)].1;
+        Some((name, name_words(&self.geo, name, view)?, WALL_SIGN, u))
     }
 
     /// Files the takeover's name on the wall at `t` in `log` while it stands still.
@@ -451,93 +527,94 @@ impl Banners {
         }
     }
 
-    /// Where the name of the special `e` stands on the wall seen through `view`.
-    fn name_words(&self, e: &Take, view: &View) -> Option<WallWords> {
-        wall_words(&self.geo, view, TOP_BAR, &e.name, TAKE_CELL, 0.9, (0.0, 0.0))
-    }
-
-    /// Where the name of the special whose one is `one` stands on the wall seen through `view`, if it is one.
-    #[cfg(test)]
-    pub(super) fn name_words_at(&self, one: f64, view: &View) -> Option<WallWords> {
-        let e = self.takes.iter().find(|e| e.one == one)?;
-        self.name_words(e, view)
-    }
-
-    /// Whether the special whose one is `one` has a side banner.
-    #[cfg(test)]
-    pub(super) fn banner_at(&self, one: f64) -> bool {
-        self.takes.iter().any(|e| e.one == one && e.showing.is_some())
-    }
-
-    /// The box `(x0, y0, x1, y1)` the side banner's ribbon stands in at `t`, if one shows then (its whole box, as it
-    /// stands once flown in).
-    #[cfg(test)]
-    pub(super) fn ribbon_at(&self, t: f64) -> Option<(f64, f64, f64, f64)> {
-        self.takes.iter().find_map(|e| {
-            e.showing.filter(|s| t >= s.t_in && t < s.t_out)?;
-            let (_, wd, hgt) = sized(&e.name, e.low);
-            Some(ribbon_box(!e.right, wd, TOP_BAR, hgt))
-        })
-    }
-
-    /// The side banner showing at `t`: its special, its showing, how far it has flown in (0 out of the frame, 1
-    /// standing) and how far across it stands from its place, in screen pixels. It flies out over its last 0.2 s,
-    /// unless the K.O. cuts its window: then it stands until the K.O. and is gone with it.
-    fn flown(&self, t: f64) -> Option<(&Take, Showing, f64, f64)> {
-        let (e, show) = self
-            .takes
-            .iter()
-            .find_map(|e| e.showing.filter(|s| t >= s.t_in && t < s.t_out).map(|s| (e, s)))?;
-        let (u, hold) = (t - show.t_in, show.t_out - show.t_in);
-        let (_, wd, _) = sized(&e.name, e.low);
-        let out = if show.at_ko {
-            0.0
-        } else {
-            ease_in((u - (hold - 0.2)) / 0.2)
-        };
-        let k = ease_out(u / 0.14) * (1.0 - out);
-        let off = (1.0 - k) * wd;
-        Some((e, show, k, if e.right { off } else { -off }))
-    }
-
-    /// The box `(x0, y0, x1, y1)` the side banner's words are drawn in at `t`, if they are: they ride on the
-    /// ribbon as it flies in and out (R3: the name stays on it until it has left the frame).
-    #[cfg(test)]
-    pub(super) fn banner_words_at(&self, t: f64) -> Option<(i32, i32, i32, i32)> {
-        let (e, _, k, dx) = self.flown(t)?;
-        let (mask, _, hgt) = sized(&e.name, e.low);
-        let (x0, y0, x1, y1) = words_box(&mask, !e.right, TOP_BAR, hgt);
-        let dx = dx.round() as i32;
-        (k > 0.0).then_some((x0 + dx, y0, x1 + dx, y1))
+    /// Where the name standing out at `t` is on the screen of `view`, if one does: its ribbon's whole box, as it stands
+    /// once flown in, or its words on the wall; and how far it is in, 0 (not there yet) to 1.
+    pub(super) fn name_at(&self, view: &View, t: f64) -> Option<NameAt> {
+        let e = self.at(t)?;
+        if e.on == On::Wall {
+            let (_, w, _, u) = self.wall_name(view, t)?;
+            let [x0, y0, x1, y1] = w.bx.map(f64::from);
+            return Some(((x0, y0, x1, y1), u));
+        }
+        let i = e.name(t);
+        let (_, wd, hgt) = sized(&e.names[i].1, e.low);
+        // (the second of two names comes in over the first)
+        let k = if i > 0 { 1.0 } else { flown(e, i, t) };
+        Some((ribbon_box(!e.right, wd, TOP_BAR, hgt), k))
     }
 
     /// The side banner (N4) at `t` on the frame `img`, its words filed in `log` while it stands still: a ribbon of dark
     /// glass lit in its side's colour, edged with a tube of light, the fighter's ball at its head. A sheen crosses it
-    /// once as it lands. Its words ride on it as it flies in and out.
+    /// once as it lands. Its words ride on it as it flies in and out. The second of two names flies in over the first.
     pub fn draw_banner(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, paint: &Paint) {
-        let Some((e, show, k, dx)) = self.flown(t) else {
+        let Some(e) = self.at(t).filter(|e| e.on == On::Banner) else {
             return;
         };
-        let left = !e.right;
-        let (mask, wd, hgt) = sized(&e.name, e.low);
-        let y = TOP_BAR;
-        let col = paint.ring(e.who);
-        let u = t - show.t_in;
-        ribbon(img, left, dx, wd, hgt, col, u);
-        if k > 0.0 {
-            let ball = if left { BALL_X + dx } else { W as f64 - BALL_X + dx };
-            let r = (hgt / 2.0 - 4.2).min(10.4);
-            let turn = paint.yaw(e.who);
-            let yaw = turn.0 + turn.1.max(24.0) * dmath::sin((t - e.one) * 2.4);
-            paint.big_ball(img, e.who, (ball, y + hgt / 2.0), r, yaw, 1.0, 1.0);
-            let (x0, y0, x1, y1) = words_box(&mask, left, y, hgt);
-            let dx = dx.round() as i32;
-            font::stamp(img, &mask, x0 + dx, y0, [255, 255, 255], Some(font::OUTLINE), true, 1.0);
-            if dx == 0 {
-                log.note(x0, y0, x1, y1, Kind::Caption, &e.name);
-            }
+        let i = e.name(t);
+        let k = flown(e, i, t);
+        if i > 0 && k < 1.0 && t < e.names[i].0 + FLIES_IN {
+            self.draw_ribbon(img, e, i - 1, t, 1.0, paint);
+        }
+        if let Some((x0, y0, x1, y1)) = self.draw_ribbon(img, e, i, t, k, paint) {
+            log.note(x0, y0, x1, y1, Kind::Caption, &e.names[i].1);
         }
     }
+
+    /// The ribbon with the name `i` of `e` at `t`, `k` of the way in: the words' box, if it stands still.
+    fn draw_ribbon(
+        &self,
+        img: &mut Rgb8,
+        e: &Take,
+        i: usize,
+        t: f64,
+        k: f64,
+        paint: &Paint,
+    ) -> Option<(i32, i32, i32, i32)> {
+        let left = !e.right;
+        let (from, name) = &e.names[i];
+        let (mask, wd, hgt) = sized(name, e.low);
+        let off = (1.0 - k) * wd;
+        let (y, dx) = (TOP_BAR, if left { -off } else { off });
+        ribbon(img, left, dx, wd, hgt, paint.ring(e.who), t - from);
+        if k <= 0.0 {
+            return None;
+        }
+        let ball = if left { BALL_X + dx } else { W as f64 - BALL_X + dx };
+        let r = (hgt / 2.0 - 4.2).min(10.4);
+        let turn = paint.yaw(e.who);
+        let yaw = turn.0 + turn.1.max(24.0) * dmath::sin((t - e.one) * 2.4);
+        paint.big_ball(img, e.who, (ball, y + hgt / 2.0), r, yaw, 1.0, 1.0);
+        let (x0, y0, x1, y1) = words_box(&mask, left, y, hgt);
+        let dx = dx.round() as i32;
+        font::stamp(img, &mask, x0 + dx, y0, [255, 255, 255], Some(font::OUTLINE), true, 1.0);
+        (dx == 0).then_some((x0, y0, x1, y1))
+    }
+}
+
+/// How long a side banner takes to fly in, and out.
+const FLIES_IN: f64 = 0.14;
+const FLIES_OUT: f64 = 0.2;
+
+/// How far the side banner with the name `i` of `e` has flown in at `t` (0 out of the frame, 1 standing). It flies out over
+/// the last moment of its window, unless the next name or the K.O. ends it: then it stands until that.
+fn flown(e: &Take, i: usize, t: f64) -> f64 {
+    let until = e.name_until(i);
+    let out = if e.at_ko || i + 1 < e.names.len() {
+        0.0
+    } else {
+        ease_in((t - until + FLIES_OUT) / FLIES_OUT)
+    };
+    ease_out((t - e.names[i].0) / FLIES_IN) * (1.0 - out)
+}
+
+/// A move's `name` in the letters the pixel font has.
+pub(super) fn capitals(name: &str) -> String {
+    name.to_uppercase().replace('\u{2019}', "'")
+}
+
+/// Where a special's `name` stands on the wall seen through `view`.
+fn name_words(geo: &Geo, name: &str, view: &View) -> Option<WallWords> {
+    wall_words(geo, view, TOP_BAR, name, TAKE_CELL, 0.9, 1..=3, (0.0, 0.0))
 }
 
 /// Where the ball stands on the ribbon, from its side's end.
@@ -644,15 +721,29 @@ fn ease_in(u: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::fixtures::{many, pictures, play, recorded, rings, seen};
+    use super::super::led::Led;
     use super::*;
-    use crate::dive::camera::cam_plan;
-    use crate::dive::tests::{cracking, every_kit, matches};
+    use crate::config::H;
+    use bf_dive::kit::KITS;
+    use bf_dive::record::Play;
 
-    /// The words the side banner shows at `t`, and the screen's y of the LED wall's foot then (`keys` the camera).
-    type Words = Vec<(i32, i32, i32, i32)>;
+    /// The names of `m` on a plain stage, nobody in their way.
+    fn on_plain(m: &Match) -> Banners {
+        let geo = Geo::new(5);
+        let (x, y, z) = geo.whole();
+        let whole = CamKey {
+            t: 0.0,
+            x,
+            y,
+            z,
+            flows: false,
+        };
+        Banners::new(m, &geo, &[whole], seen(m), |_, _| None)
+    }
 
     /// Plain discs in grey rings.
-    fn plain() -> Paint<'static> {
+    fn discs() -> Paint<'static> {
         Paint {
             colors: &[],
             rings: &[],
@@ -661,266 +752,193 @@ mod tests {
         }
     }
 
-    fn words_at(b: &Banners, keys: &[CamKey], geo: &Geo, t: f64) -> (Words, f64) {
-        let view = geo.view(cam_at(keys, t), (0.0, 0.0));
-        let mut img: Rgb8 = Img::new(W, crate::config::H, 3);
-        let mut log = DrawLog::new();
-        b.draw_banner(&mut img, &mut log, t, &plain());
-        (
-            log.boxes.iter().map(|n| (n.x0, n.y0, n.x1, n.y1)).collect(),
-            geo.wall_box(&view).3,
-        )
-    }
-
-    /// Ruling 47: every special's side banner, where it shows, stands just under the top bar for the takeover's
-    /// whole window (flying in and out at its ends), its ribbon at most [`RIBBON_MOST`] high and over the LED wall
-    /// the camera keeps in every frame (Ruling 51: the wall's top at most [`OVER_WALL`] under the ribbon's top),
-    /// its words inside the safe zone in one place; while it shows the wall has no words of its own (the banner is
-    /// its name); nothing from the K.O. on. At 30 and 60 frames a second.
+    /// Every special that is played before the K.O. is seen has its name from its turn's start to after its hit, or to the
+    /// K.O.; no two names ever overlap, each stands long enough to be read, and at no ability's hit a name shows.
     #[test]
-    fn every_banner_is_the_walls_name_under_the_bar() {
-        let (mut named, mut takes) = (0usize, 0usize);
-        for (i, m) in matches().iter().chain([cracking()]).chain(every_kit()).enumerate() {
-            let geo = Geo::new(m.stage);
-            let keys = cam_plan(m, &Geo::new(m.stage));
-            let banners = Banners::new(m, &geo, &keys, &Fighters::new(m, &geo));
-            let ko = Fighters::new(m, &geo).ko_shown(m).unwrap_or(f64::INFINITY);
-            for e in &banners.takes {
-                takes += 1;
-                let Some(s) = e.showing else {
-                    continue;
-                };
-                named += 1;
-                assert!(
-                    (s.t_in - (e.one - LED_BEFORE)).abs() < 1e-9,
-                    "match {i} {}: in with the wall",
-                    e.name
-                );
-                assert!(
-                    (s.t_out - (e.one + LED_AFTER).min(ko)).abs() < 1e-9,
-                    "match {i} {}: out with the wall, by the K.O.",
-                    e.name
-                );
-                let (_, wd, hgt) = sized(&e.name, e.low);
-                assert!(hgt <= RIBBON_MOST, "match {i} {}: a ribbon {hgt} high", e.name);
-                let ribbon = ribbon_box(!e.right, wd, TOP_BAR, hgt);
-                // (a 30 a second video's frames are every second one of a 60's: the kits' matches at 30 alone)
-                {
-                    let fps = if i <= matches().len() { 60.0 } else { 30.0 };
-                    let mut ys = Vec::new();
-                    let mut f = (s.t_in * fps).ceil() as i64;
-                    while (f as f64) / fps < s.t_out {
-                        let t = f as f64 / fps;
-                        let (words, wall_foot) = words_at(&banners, &keys, &geo, t);
-                        assert!(
-                            ribbon.3 <= wall_foot + 1e-9,
-                            "match {i} {} at {t:.3}: the ribbon's foot {} under the wall's {wall_foot:.1}",
-                            e.name,
-                            ribbon.3
-                        );
-                        let view = geo.view(cam_at(&keys, t), (0.0, 0.0));
-                        let wall_top = geo.wall_box(&view).1;
-                        assert!(
-                            wall_top <= TOP_BAR + OVER_WALL + 1e-6,
-                            "match {i} {} at {t:.3}: the wall's top at {wall_top:.1}, the ribbon over the sky",
-                            e.name
-                        );
-                        assert!(
-                            banners.wall_name(&view, t).is_none(),
-                            "match {i} {} at {t:.3}: the name twice",
-                            e.name
-                        );
-                        for &(bx0, by0, bx1, by1) in &words {
-                            assert_eq!(safe_overshoot(bx0, by0, bx1, by1), 0, "match {i} {}", e.name);
-                            assert!(f64::from(by0) >= TOP_BAR, "match {i} {}: below the top bar", e.name);
-                            assert!(t < ko, "match {i} {} at {t:.3}: a banner from the K.O. on", e.name);
-                            ys.push((f, by0));
-                        }
-                        if t >= s.t_in + 0.15 && t < s.t_out - 0.25 {
-                            assert!(!words.is_empty(), "match {i} {} at {t:.3}: the banner names it", e.name);
-                        }
-                        f += 1;
-                    }
-                    // one place, one run
-                    assert!(
-                        ys.windows(2).all(|w| w[0].1 == w[1].1 && w[1].0 == w[0].0 + 1),
-                        "match {i} {}: the banner's words move or come back: {ys:?}",
-                        e.name
-                    );
-                }
-            }
-        }
-        eprintln!(
-            "banners shown for {named} of {takes} specials ({:.1} %)",
-            100.0 * named as f64 / takes as f64
-        );
-        assert!(named * 10 >= takes * 9, "{named} of {takes} specials have a banner");
-    }
-
-    /// R3: a side banner's name rides on its ribbon as it flies in and out, at least half of it on the screen
-    /// from the moment it has flown in until the ribbon is half way out (so no frame of the takeover is nameless:
-    /// the wall's own words stay hidden while the banner shows).
-    #[test]
-    fn the_banner_keeps_its_name_until_it_has_flown_out() {
-        let mut seen = 0;
-        for (i, m) in matches().iter().chain([cracking()]).enumerate() {
-            let geo = Geo::new(m.stage);
-            let banners = Banners::new(m, &geo, &cam_plan(m, &Geo::new(m.stage)), &Fighters::new(m, &geo));
-            for e in &banners.takes {
-                let Some(s) = e.showing else { continue };
-                let (mask, _, _) = sized(&e.name, e.low);
-                let mut f = (s.t_in * FPS).ceil() as i64;
-                while (f as f64) / FPS < s.t_out {
-                    let t = f as f64 / FPS;
-                    f += 1;
-                    let (_, _, k, _) = banners.flown(t).expect("the banner shows");
-                    let words = banners.banner_words_at(t);
-                    assert_eq!(
-                        words.is_some(),
-                        k > 0.0,
-                        "match {i} {} at {t:.3}: words on the ribbon",
-                        e.name
-                    );
-                    if t >= s.t_in + 0.14 && t < s.t_out - 0.1 {
-                        let (x0, _, x1, _) = words.unwrap();
-                        let shows = x1.min(W as i32) - x0.max(0);
-                        assert!(
-                            2 * shows >= mask.w as i32,
-                            "match {i} {} at {t:.3}: {shows} px of its name on the screen",
-                            e.name
-                        );
-                        seen += 1;
-                    }
-                }
-            }
-        }
-        assert!(seen > 1000, "{seen} frames");
-    }
-
-    /// N3: a side banner whose window the K.O. cuts stands whole with its name from when it has flown in until
-    /// the K.O. (no fly-out, so the strike frame names the special), and from the K.O. on there is none (Ruling
-    /// 41). The fixtures, the cracking floor, the three still files (the Free For All's PEDAL TONE lands the K.O.)
-    /// and every kit, at 60 and 30 frames a second.
-    #[test]
-    fn a_banner_the_ko_cuts_stands_named_until_the_ko() {
-        let stills = crate::dive::tests::still_matches();
-        let (mut cut, mut frames) = (Vec::new(), 0);
-        for (i, m) in matches()
-            .iter()
-            .chain([cracking()])
-            .chain(stills.iter())
-            .chain(every_kit())
-            .enumerate()
-        {
-            let geo = Geo::new(m.stage);
-            let banners = Banners::new(m, &geo, &cam_plan(m, &Geo::new(m.stage)), &Fighters::new(m, &geo));
-            let Some(ko) = Fighters::new(m, &geo).ko_shown(m) else {
-                continue;
-            };
-            for e in &banners.takes {
-                let Some(s) = e.showing.filter(|s| s.at_ko) else {
-                    continue;
-                };
-                assert_eq!(s.t_out, ko, "match {i} {}", e.name);
-                cut.push(e.name.clone());
-                let (mask, _, hgt) = sized(&e.name, e.low);
-                let whole = words_box(&mask, !e.right, TOP_BAR, hgt);
-                // (a 30 a second video's frames are every second one of these)
-                {
-                    let fps = 60.0;
-                    let mut f = ((s.t_in + 0.14) * fps).ceil() as i64;
-                    while (f as f64) / fps < ko + 1.0 {
-                        let t = f as f64 / fps;
-                        f += 1;
-                        let mut img: Rgb8 = Img::new(W, crate::config::H, 3);
-                        let mut log = DrawLog::new();
-                        banners.draw_banner(&mut img, &mut log, t, &plain());
-                        let named: Vec<_> = log
-                            .boxes
-                            .iter()
-                            .map(|n| (n.x0, n.y0, n.x1, n.y1, n.info.clone()))
-                            .collect();
-                        if t < ko {
-                            let (_, _, k, dx) = banners.flown(t).expect("the banner shows");
-                            assert!(
-                                k == 1.0 && dx == 0.0,
-                                "match {i} {} at {t:.3}: flown {k:.3}, {dx:.1} px off",
-                                e.name
-                            );
-                            assert_eq!(
-                                named,
-                                vec![(whole.0, whole.1, whole.2, whole.3, e.name.clone())],
-                                "match {i} {} at {t:.3}: its name whole",
-                                e.name
-                            );
-                            frames += 1;
-                        } else {
-                            assert!(
-                                banners.flown(t).is_none() && named.is_empty(),
-                                "match {i} {} at {t:.3}: a banner from the K.O. on",
-                                e.name
-                            );
-                            assert!(
-                                img.data.iter().all(|&v| v == 0),
-                                "match {i} {} at {t:.3}: a ribbon drawn from the K.O. on",
-                                e.name
-                            );
-                        }
-                    }
-                }
-            }
-        }
-        eprintln!("K.O.-cut banners: {} ({cut:?}), {frames} frames", cut.len());
-        assert!(
-            cut.iter().any(|n| n == "PEDAL TONE"),
-            "the Free For All still's PEDAL TONE is cut by the K.O."
-        );
-    }
-
-    /// Ruling 47 and the stills' "crowded LOW": a banner's words keep a clear pixel row from its ribbon's stripe
-    /// and its foot line (a LOW name is scale 2 where scale 3 would crowd them), for every kit's specials.
-    #[test]
-    fn banner_words_keep_clear_of_the_ribbons_lines() {
-        let mut names: Vec<(String, bool)> = Vec::new();
-        for k in bf_stagedive::kit::KITS {
-            for sp in k.specials {
-                names.push((sp.name.to_string(), sp.level == Level::Low));
-            }
-        }
-        assert!(names.iter().any(|n| n.1), "a LOW special");
-        for (name, low) in names {
-            let (mask, _, hgt) = sized(&name, low);
-            let (_, y0, _, y1) = words_box(&mask, true, TOP_BAR, hgt);
-            // the words' edge above (a row) and edge and shadow below (two rows)
-            let (top, foot) = (f64::from(y0 - 1), f64::from(y1 + 2));
-            assert!(top >= TOP_BAR + 4.0, "{name}: words from {top} on the stripe");
-            assert!(
-                foot <= TOP_BAR + hgt - 4.0,
-                "{name}: words to {foot} on the foot line ({hgt} high)"
+    fn names_never_overlap() {
+        let mut specials = 0;
+        for m in recorded().iter().chain(many()) {
+            let b = on_plain(m);
+            let end = f64::from(m.clock.bars - 1) * m.clock.bar;
+            let ko = seen(m).unwrap_or(end).min(end);
+            let played: Vec<&Turn> = m.turns.iter().filter(|t| t.special().is_some()).collect();
+            let named = |t: &&&Turn| m.clock.at(t.start()) + SHORTEST <= ko;
+            assert_eq!(
+                b.takes.len(),
+                played.iter().filter(named).count(),
+                "{:?} {}",
+                m.kind,
+                m.seed
             );
+            specials += b.takes.len();
+            for (e, turn) in b.takes.iter().zip(&played) {
+                assert_eq!((e.sn, e.who), (turn.sn, turn.who));
+                assert_eq!(e.from(), m.clock.at(turn.start()));
+                let its = move_name(m, e.who, turn.special().expect("a special"));
+                assert_eq!(e.names[0].1, capitals(its));
+                assert!(
+                    e.until >= (e.one + m.clock.beat() - 1e-9).min(ko),
+                    "it stays after its hit"
+                );
+            }
+            for (e, next) in b.takes.iter().zip(b.takes.iter().skip(1)) {
+                assert!(e.until <= next.from(), "{:?} on {:?}", e.names, next.names);
+            }
+            for t in m.turns.iter().filter(|t| t.play == Play::Move(Slot::Ability)) {
+                assert!(b.at(m.clock.at(t.hit())).is_none(), "a name at an ability's hit");
+            }
         }
+        assert!(specials > 2000, "{specials} specials");
     }
 
-    /// The wall's takeover stands from its start to its end (or the K.O.).
+    /// IDENTITY CRISIS says its own name, then the one of the special it plays back, each long enough to be read, even at
+    /// 173 bpm.
     #[test]
-    fn a_takeover_stands_from_its_start_to_its_end() {
-        for (i, m) in matches().iter().enumerate() {
-            let geo = Geo::new(m.stage);
-            let banners = Banners::new(m, &geo, &cam_plan(m, &Geo::new(m.stage)), &Fighters::new(m, &geo));
-            let ko = Fighters::new(m, &geo).ko_shown(m).unwrap_or(f64::INFINITY);
-            for e in &banners.takes {
-                for t in [e.one - LED_BEFORE + 0.05, e.one, e.one + LED_AFTER - 0.05]
-                    .into_iter()
-                    .filter(|&t| t < ko)
-                {
+    fn a_copied_special_has_both_names() {
+        let player = KITS
+            .iter()
+            .find(|k| k.moves.iter().any(|m| m.name == "IDENTITY CRISIS"));
+        let player = player.expect("somebody plays it").key.to_string();
+        let mut both = 0;
+        for seed in 0..12 {
+            let m = play(
+                MatchKind::Duel,
+                &[vec![player.clone()], vec!["TUBA".into()]],
+                173.0,
+                seed,
+            );
+            for e in on_plain(&m).takes {
+                let copies = e.names[0].1 == "IDENTITY CRISIS";
+                assert!(e.names.len() == 1 || copies);
+                if let [first, second] = &e.names[..] {
+                    both += 1;
+                    let turn = m.turns.iter().find(|t| t.sn == e.sn).expect("its turn");
+                    assert!(second.1 != first.1 && !second.1.is_empty() && turn.who == e.who);
+                    assert!(second.0 - first.0 >= 0.6, "{:.2} s for the first", second.0 - first.0);
                     assert!(
-                        banners.take_at(t).is_some(),
-                        "match {i} {} at {t:.2}: the wall speaks",
-                        e.name
+                        e.at_ko || e.until - second.0 >= 0.6,
+                        "{:.2} s for the second",
+                        e.until - second.0
                     );
                 }
             }
         }
+        assert!(both >= 6, "{both} copies");
+    }
+
+    /// On whole pictures: while a name stands it shows once, on its banner or on the wall, whole, under the top bar, inside the
+    /// safe zone and off the floor, and between two there is none.
+    #[test]
+    fn a_name_shows_once_and_whole() {
+        let (mut banner, mut wall) = (0, 0);
+        for (m, pic) in pictures() {
+            let ko = pic.cues.ko().map_or(f64::INFINITY, |o| o.lands);
+            for f in (0..pic.nf()).step_by(2) {
+                let t = f as f64 / 30.0;
+                let view = pic.geo.view(cam_at(&pic.cam, t), (0.0, 0.0));
+                let mut log = DrawLog::new();
+                let mut img: Rgb8 = Img::new(W, H, 3);
+                pic.banners.draw_banner(&mut img, &mut log, t, &discs());
+                pic.banners.note_wall_name(&mut log, &view, t);
+                let Some(e) = pic.banners.at(t) else {
+                    assert!(
+                        log.boxes.is_empty() && img.data.iter().all(|&v| v == 0),
+                        "a name between two"
+                    );
+                    continue;
+                };
+                assert!(t < ko, "{:?} at {t:.2}: a name from the K.O. on", m.kind);
+                assert!(log.boxes.len() <= 1);
+                let i = e.name(t);
+                let standing = t >= e.names[i].0 + TAKE_FADE && t < e.name_until(i) - TAKE_FADE;
+                if standing {
+                    assert_eq!(log.boxes.len(), 1, "{:?} at {t:.2}: {:?}", m.kind, e.names);
+                }
+                for b in &log.boxes {
+                    assert_eq!(b.info, e.names[i].1);
+                    assert_eq!(safe_overshoot(b.x0, b.y0, b.x1, b.y1), 0, "{b:?}");
+                    assert!(f64::from(b.y0) > TOP_BAR);
+                    let floor = view.to_screen(0.0, 0.0, 0.0).1;
+                    assert!(f64::from(b.y1) <= floor, "{:?} at {t:.2}: {b:?} over the floor", m.kind);
+                    *if e.on == On::Banner { &mut banner } else { &mut wall } += 1;
+                }
+            }
+        }
+        eprintln!("{banner} frames with a banner, {wall} with a name on the wall");
+        assert!(banner > 2000);
+    }
+
+    /// N3: a banner that the K.O. cuts short stands whole with its name until the K.O.; from then on there is none.
+    #[test]
+    fn a_banner_the_ko_cuts_stands_until_it() {
+        let mut cut = 0;
+        for m in recorded().iter().chain(many()) {
+            for e in on_plain(m).takes.iter().filter(|e| e.at_ko) {
+                cut += 1;
+                assert_eq!(Some(e.until), seen(m));
+                let i = e.names.len() - 1;
+                assert_eq!(flown(e, i, e.until - 1e-6), 1.0);
+            }
+        }
+        assert!(cut >= 10, "{cut} cut by the K.O.");
+    }
+
+    /// Every letter of every move's name is one the pixel font has.
+    #[test]
+    fn every_name_can_be_written() {
+        for mv in KITS.iter().flat_map(|k| Slot::ALL.map(|slot| k.mv(slot).name)) {
+            let missing: Vec<char> = capitals(mv).chars().filter(|&c| font::glyph(c).is_none()).collect();
+            assert!(!mv.is_empty() && missing.is_empty(), "{mv}: no {missing:?}");
+        }
+    }
+
+    /// Ruling 47 and the stills' "crowded LOW": every special's name stands in its ribbon a clear pixel row from the stripe
+    /// and the foot line (a LOW name is scale 2 where scale 3 would crowd them), inside the safe zone on either side, and
+    /// the ribbon is no higher than the wall's strip.
+    #[test]
+    fn every_name_fits_its_ribbon() {
+        for k in KITS {
+            for slot in Slot::ALL.into_iter().filter(|s| s.special()) {
+                let name = &capitals(k.mv(slot).name);
+                let (mask, wd, hgt) = sized(name, slot == Slot::Low);
+                assert!(hgt <= RIBBON_MOST, "{name}: {hgt} high");
+                for left in [true, false] {
+                    let (x0, y0, x1, y1) = words_box(&mask, left, TOP_BAR, hgt);
+                    // the words' edge above (a row) and edge and shadow below (two rows)
+                    let (top, foot) = (f64::from(y0 - 1), f64::from(y1 + 2));
+                    assert!(top >= TOP_BAR + 4.0, "{name}: words from {top} on the stripe");
+                    assert!(foot <= TOP_BAR + hgt - 4.0, "{name}: words to {foot} on the foot line");
+                    assert_eq!(safe_overshoot(x0, y0, x1, y1), 0, "{name}");
+                    // beside the ball and before the slanted end (one runs over the whole frame)
+                    let (from, to) = (BALL_X + 8.0, (wd - 16.0).min(W as f64));
+                    let (a, b) = if left { (x0, x1) } else { (W as i32 - x1, W as i32 - x0) };
+                    assert!(
+                        f64::from(a) >= from && f64::from(b) < to,
+                        "{name}: {a} to {b} on its ribbon"
+                    );
+                }
+            }
+        }
+    }
+
+    /// A special of the yellow side never turns the wall the K.O.'s gold as it strikes, judged by hue and brightness (stills
+    /// #17).
+    #[test]
+    fn a_yellow_sides_special_is_not_gold() {
+        let mut seen = 0;
+        for m in recorded() {
+            let b = on_plain(m);
+            for e in b.takes.iter().filter(|e| m.fighters[e.who].side == 0) {
+                let mut led = Led::dark(&b.geo);
+                let size = led.size();
+                b.draw_led(&mut led.pen(), size, e.one + 0.4, &rings(m), &rings(m));
+                let px: Vec<V3> = led.lamps();
+                let gold = px.iter().filter(|&&c| reads_as_gold(c)).count();
+                assert!(gold * 10 < px.len(), "{gold} of {} gold", px.len());
+                seen += 1;
+            }
+        }
+        assert!(seen > 5, "{seen} specials of side A");
     }
 
     /// A takeover never fills the wall with the K.O.'s gold: side A's yellow turns to embers, other colours stay.
@@ -976,7 +994,7 @@ mod tests {
                 let (x0, y0, x1, y1) = wall_window(&geo, &view, TOP_BAR);
                 for text in ["K.O.", "FLUTTER TONGUE", "CONTRABASSOON + PICCOLO WIN"] {
                     let chars = text.len();
-                    match wall_words(&geo, &view, TOP_BAR, text, 5.0, 0.9, (0.0, 0.0)) {
+                    match wall_words(&geo, &view, TOP_BAR, text, 5.0, 0.9, 1..=3, (0.0, 0.0)) {
                         Some(w) => {
                             seen += 1;
                             let b = w.bx.map(f64::from);

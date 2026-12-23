@@ -2299,9 +2299,10 @@ fn as_stage_dive(text: String) -> String {
         "app_version = \"0.1.0\"\ngame = \"stage_dive\"\n",
         1,
     );
-    let table = "\n[stage_dive]\nkind = \"squads\"\n\
+    let table = "\n[stage_dive]\nkind = \"teams\"\n\
                  sides = [[\"FLUTE\", \"FLUTE\", \"FLUTE\"], [\"TROMBONE\", \"TROMBONE\", \"TROMBONE\"]]\n\
-                 stage = 0\nshape = \"square\"\nstart = \"line\"\nsquares = []\n\n[pair_rules]\n";
+                 stage = \"plain\"\nname = \"\"\nmap = []\nstart = \"line\"\nsquares = []\npace = 0.0\nhome = []\n\n\
+                 [pair_rules]\n";
     let out = text.replacen("\n[pair_rules]\n", table, 1);
     assert!(
         out.contains("game = \"stage_dive\"") && out.contains("[stage_dive]"),
@@ -2311,7 +2312,7 @@ fn as_stage_dive(text: String) -> String {
 }
 
 /// `frame` draws a Stage Dive file's frame at a time, the same bytes twice, scaled up with `--up`; a recording is
-/// refused in one line. Seed 65's K.O. lands at 50.7 s.
+/// refused in one line.
 #[test]
 fn frame_draws_a_stage_dive() {
     let root = TempRoot::new("dive frame");

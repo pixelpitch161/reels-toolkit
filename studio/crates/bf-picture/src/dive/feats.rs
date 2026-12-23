@@ -1,12 +1,12 @@
-//! The specials' forms that are one great thing each: the drop from the sky and the
-//! leap, the giant's ghost, the sticky charge, the guard's glass dome, the freeze and its block of ice, the swarm's
-//! comets, the bank of fog, the tricks and IDENTITY CRISIS's mirror. Written with [`super::fx`]; which special draws which
-//! is in [`super::specials`], and what every push shows on top of them in [`super::push`].
+//! The specials' forms that are one great thing each: the drop from the sky, the giant's ghost, the sticky charge, a guard
+//! going up, the freeze, the swarm's comets, the bank of fog, the tricks and IDENTITY CRISIS's mirror. Written with
+//! [`super::fx`]; which special draws which is in [`super::specials`], and what every push shows on top of them in
+//! [`super::push`]. The dome of glass and the block of ice that stay are signs ([`super::signs`]).
 
 use bf_core::dmath;
-use bf_stagedive::stage::{Dir, Sq};
 
-use super::air::{Band, Dome, P3, Panes};
+use super::air::{Band, P3, Panes};
+use super::cue::{Dir, Sq, Ways as _};
 use super::fx::{
     DUST, Fx, MID, Place, Tool, WHITE, along, along_path, angle, behind, bump, dist, ei, eo, lerp, polar, seg, up,
 };
@@ -137,10 +137,6 @@ pub(super) fn drops(fx: &mut Fx, scene: &Scene, p: &Play, leap: bool, t: f64) {
                 fx.floor()
                     .disc(at, (16.0 + 44.0 * u) * k, [10.0, 6.0, 18.0], a + 0.4 * a * u);
             }
-        }
-        // (the leaper itself is what lands: [`leap`]; where it could not, a ghost of it does)
-        if leap && p.strikes.iter().any(|s| !s.leapt.is_empty()) {
-            continue;
         }
         let on = (strike.and_then(|s| s.hits.iter().find(|h| h.at == m)).map(|h| h.who)).or_else(|| scene.on(m, land));
         let still = age > 0.0 && scene.on(m, t).is_some();
@@ -432,56 +428,6 @@ fn heavy(fx: &mut Fx, foot: P3, motif: Option<Motif>, col: V3, tilt: f64, k: f64
     fx.tool(b);
 }
 
-/// The Tenor Sax's STAGE DIVE: it goes up with a trail of its own light and comes down on its marked square, as the strike
-/// lands, as the thing that slams.
-pub(super) fn leap(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
-    let (air, col) = (p.beat / 2.0, own(scene, p.who));
-    let (Some(&off), Some(&last)) = (s.leapt.first(), s.leapt.last()) else {
-        return;
-    };
-    let me = scene.at(off);
-    if (-air..0.1).contains(&age) {
-        let left = 1.0 - seg(age, 0.0, 0.1);
-        let from = s.t - air;
-        // (it ends just short of the ball, so it stays off whoever that one lands on)
-        let pts: Vec<P3> = (2..11)
-            .rev()
-            .filter_map(|i| {
-                let was = t - 0.02 * f64::from(i);
-                let (at, _) = scene.fighters.ball3(p.who, was.max(from))?;
-                Some(behind(at, 8.0))
-            })
-            .collect();
-        fx.trail(&pts, 78.0, col, 0.75 * left);
-        fx.trail(&pts, 34.0, WHITE, 0.4 * left);
-        if let Some(&at) = pts.last() {
-            fx.glow(at, 100.0, col, 0.5 * left);
-            fx.lit(at, col, 1.2 * left, 130.0);
-        }
-        for i in 1..4 {
-            let was = t - 0.04 * f64::from(i);
-            if let Some((at, r)) = scene.fighters.ball3(p.who, was).filter(|_| was > from) {
-                fx.ghost(
-                    behind(at, 12.0 + 4.0 * f64::from(i)),
-                    p.who,
-                    r,
-                    col,
-                    (0.6 - 0.14 * f64::from(i)) * left,
-                );
-            }
-        }
-    }
-    // the boards it kicks off from
-    let since = age + air;
-    if since >= 0.0 {
-        fx.dust(me, 90.0, seg(since, 0.0, 0.5), 5);
-        fx.shock(me, 120.0, seg(since, 0.0, 0.35), col);
-    }
-    if age >= 0.0 {
-        slam(fx, scene.at(last), scene.ring(p.who), col, age, 19);
-    }
-}
-
 /// Giant: its own ball and ring swell up behind it, huge, in light, draw breath, and blast everyone away.
 pub(super) fn giant(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
     if !(-0.6..0.75).contains(&age) {
@@ -715,7 +661,7 @@ pub(super) fn orb(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t:
         return;
     };
     let (ball, r) = scene.fighters.ball(on, t).unwrap_or((me, Geo::BALL_R));
-    let to = stuck_at(ball, r, dir.dc);
+    let to = stuck_at(ball, r, dir.dc());
     let way = angle(me, (to.0, to.1));
     if (-0.45..0.0).contains(&age) {
         // the throw: up and over
@@ -807,8 +753,8 @@ fn crackle(fx: &mut Fx, at: P3, r: f64, col: V3, a: f64, t: f64) {
 /// How far a guard's dome reaches round its fighter, floor units.
 const DOME_R: f64 = 88.0;
 
-/// A guard going up: a dome of glass springs up round each fighter it guards, in that fighter's ring colour, a streak of
-/// light running over it.
+/// A guard going up: light runs up the sides of the dome that springs up round each fighter it guards, in that fighter's
+/// ring colour.
 pub(super) fn guard(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
     if !(0.0..0.9).contains(&age) {
         return;
@@ -916,77 +862,14 @@ fn angel(fx: &mut Fx, at: (f64, f64), age: f64) {
     }
 }
 
-/// The dome over a guarded fighter at `at`, up for `age` seconds, `left` seconds from going, last struck `struck` seconds
-/// ago from the way `from`: it stands in the ring colour `ring` as long as the guard holds. `k` strong, one of `n` that went up together.
-pub(super) fn dome(
-    fx: &mut Fx,
-    at: (f64, f64),
-    ring: V3,
-    (age, left): (f64, f64),
-    struck: Option<(f64, f64)>,
-    (k, n): (f64, usize),
-) {
-    if age < 0.0 || k <= 0.0 {
-        return;
-    }
-    // it springs up past its size and settles
-    let spring = 1.0 + 0.14 * dmath::sin(seg(age, 0.0, 0.3) * dmath::PI * 1.6) * (1.0 - seg(age, 0.1, 0.4));
-    let r = DOME_R * (0.84 + 0.16 * eo(seg(age, 0.0, 0.12))) * spring;
-    // (several that go up together stay fainter: they overlap)
-    // (and it clears up out of the blow it goes up with)
-    let fresh = seg(age, 0.12, 0.4) * (1.0 - seg(age, 0.6, 1.2)) / n.max(1) as f64;
-    let mut a = (0.32 + 0.36 * fresh) * (0.5 + 0.5 * seg(age, 0.05, 0.35)) * seg(left, 0.0, 0.25);
-    if n > 1 {
-        a *= 0.75;
-    }
-    let mut sheen = lerp(-1.2, 1.4, seg(age, 0.08, 0.5));
-    let mut crack = (0.0, 0.0);
-    if let Some((since, from)) = struck.filter(|b| (0.0..1.1).contains(&b.0)) {
-        let share = 1.0 / (n.max(1) as f64).sqrt();
-        // (not so strong that its light hides whoever is under it)
-        a = (a + 0.3 * share * (1.0 - seg(since, 0.0, 0.6))).min(0.75);
-        crack = (seg(since, -0.03, 0.12) * (1.0 - seg(since, 0.8, 1.1)), from);
-        sheen = lerp(-1.2, 1.4, seg(since, 0.1, 0.6));
-        // it rings: light off its rim, splinters off where it was struck
-        // (struck from the crowd's side it is low on the glass, off the fighter's face)
-        let low = dmath::sin(from).max(0.0);
-        let hit = up(polar(at, from, (0.82 + 0.2 * low) * DOME_R), 52.0 - 38.0 * low);
-        fx.star(hit, 34.0, ring, since, 61);
-        fx.chips(hit, Some(from), since, 0.6, 6, 280.0, mix(ring, WHITE, 0.55), 62);
-        fx.flash(hit, ring, 1.6 * share, 120.0, since);
-        {
-            let u = seg(since, 0.0, 0.4);
-            if u > 0.0 && u < 1.0 {
-                fx.ring3(
-                    up(at, 20.0),
-                    DOME_R + 60.0 * eo(u),
-                    9.0 * (1.0 - u) + 1.5,
-                    ring,
-                    1.0 - u,
-                );
-            }
-        }
-    }
-    fx.dome(Dome {
-        foot: at,
-        r,
-        col: ring,
-        a: a * k,
-        sheen,
-        crack,
-    });
-    // its foot on the boards
-    fx.light().ring(at, r + 3.0, 5.0, ring, 0.55 * a * k);
-}
-
-/// Where a freeze's beams go: to each fighter it roots (with the one that is), or, when it roots nobody (whom it hits goes
-/// over the edge or stands fast), to whom it hits; at nobody at all, two squares ahead.
+/// Where a freeze's beams go: to each fighter it freezes (with the one that is), or, when it freezes nobody, to whom it
+/// hits; at nobody at all, two squares ahead.
 fn frozen(scene: &Scene, p: &Play, s: &Strike, t: f64) -> Vec<(Option<usize>, (f64, f64))> {
     let me = scene.at(s.from);
     let hit = |f: usize| s.hits.iter().find(|h| h.who == f).map(|h| scene.at(h.at));
-    if !s.marked_fighters.is_empty() {
+    if !s.froze.is_empty() {
         let to = |&f: &usize| (Some(f), hit(f).unwrap_or_else(|| scene.ball(f, t, me)));
-        return s.marked_fighters.iter().map(to).collect();
+        return s.froze.iter().map(to).collect();
     }
     if !s.hits.is_empty() {
         return s.hits.iter().map(|h| (Some(h.who), scene.at(h.at))).collect();
@@ -994,8 +877,7 @@ fn frozen(scene: &Scene, p: &Play, s: &Strike, t: f64) -> Vec<(Option<usize>, (f
     vec![(None, scene.ahead(s.from, main_dir(p, s), 2.0))]
 }
 
-/// Freeze: a beam of frost from the mover to each fighter it roots ([`frozen`]), the boards white under it. The block of
-/// ice round one that is rooted is [`ice_block`].
+/// Freeze: a beam of frost from the mover to each fighter it roots ([`frozen`]), the boards white under it.
 pub(super) fn freeze(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
     if !(-0.4..0.8).contains(&age) {
         return;
@@ -1086,95 +968,6 @@ fn flake(fx: &mut Fx, at: P3, r: f64, turn: f64, k: f64) {
     fx.tool(f);
 }
 
-/// The block of ice a rooted fighter at `at` stands in, `r` its ball's radius: `grown` of the way up (0 to 1), bursting
-/// into shards for `burst` seconds once it is over (below 0: it still holds).
-pub(super) fn ice_block(fx: &mut Fx, at: (f64, f64), r: f64, grown: f64, burst: f64, seed: u64) {
-    if burst >= 0.0 {
-        let from = up(at, 44.0);
-        fx.star(behind(from, 40.0), 96.0, ICE, burst, seed);
-        for i in 0..11u64 {
-            let life = 0.75;
-            if burst >= life {
-                break;
-            }
-            let an = i as f64 * dmath::TAU / 11.0 + rnd(seed, i);
-            let d = 40.0 + (90.0 + 70.0 * rnd(seed, 20 + i)) * eo(burst / life);
-            let h = (30.0 + 250.0 * burst * (0.6 + 0.6 * rnd(seed, 40 + i)) - 620.0 * burst * burst).max(2.0);
-            shard(
-                fx,
-                up(polar(at, an, d), h),
-                (11.0 + 13.0 * rnd(seed, 60 + i)) * (1.0 - seg(burst, 0.5, life)),
-                burst * 9.0 * (rnd(seed, 80 + i) - 0.5) + an,
-            );
-        }
-        fx.dust(at, 90.0, seg(burst, 0.0, 0.5), seed);
-        fx.flash(from, ICE, 1.6, 110.0, burst);
-        return;
-    }
-    if grown <= 0.0 {
-        return;
-    }
-    // six corners round it, the top a little in and uneven, as ice breaks
-    let (w, h) = (1.36 * r, 2.32 * r * grown);
-    let corner = |i: usize| (i as f64 + 0.18) * dmath::TAU / 6.0 + 0.16 * (rnd(seed, i as u64) - 0.5);
-    let foot: Vec<P3> = (0..6).map(|i| up(polar(at, corner(i), w), 0.0)).collect();
-    let top: Vec<P3> = (0..6)
-        .map(|i| {
-            up(
-                polar(at, corner(i), 0.80 * w),
-                h * (0.88 + 0.16 * rnd(seed, 9 + i as u64)),
-            )
-        })
-        .collect();
-    let peak = up((at.0 - 6.0, at.1 - 4.0), 1.12 * h);
-    let mut panes: Vec<(Vec<P3>, V3, f64)> = Vec::new();
-    for i in 0..6 {
-        let j = (i + 1) % 6;
-        let an = (corner(i) + corner(i) + dmath::TAU / 6.0) / 2.0;
-        // (the near sides only: the far ones would only fog it)
-        if dmath::sin(an) > -0.25 {
-            let tone = 0.5 - 0.5 * dmath::cos(an + 0.5);
-            let col = mix(mix(ICE, INK, 0.10), FROST, tone);
-            // each side broken in two facets
-            panes.push((vec![foot[i], foot[j], top[j]], mix(col, ICE, 0.35), 0.32));
-            panes.push((vec![foot[i], top[j], top[i]], mix(col, WHITE, 0.18), 0.25));
-        }
-        panes.push((
-            vec![top[i], top[j], peak],
-            if i % 2 == 0 { WHITE } else { FROST },
-            if i % 2 == 0 { 0.54 } else { 0.40 },
-        ));
-    }
-    // round the outside: the near feet and the tops of the far corners
-    let mut edge: Vec<P3> = Vec::new();
-    let near: Vec<usize> = (0..6).filter(|&i| dmath::sin(corner(i)) > -0.30).collect();
-    edge.extend(near.iter().map(|&i| foot[i]));
-    if let (Some(&a), Some(&b)) = (near.first(), near.last()) {
-        let mut i = b;
-        loop {
-            edge.push(top[i]);
-            if i == a {
-                break;
-            }
-            i = (i + 1) % 6;
-        }
-    }
-    fx.panes(
-        (at.0, at.1 + 0.9 * w, 20.0),
-        Panes {
-            edge,
-            panes,
-            glint: 0.9,
-        },
-    );
-    // spikes round its foot
-    for i in 0..7u64 {
-        let an = (i as f64 + 0.3 + 0.4 * rnd(seed, 30 + i)) * dmath::PI / 7.0;
-        let p = polar(at, an, 1.42 * r);
-        spike(fx, p, (16.0 + 20.0 * rnd(seed, 50 + i)) * grown, 0.5 * dmath::cos(an));
-    }
-}
-
 /// A splinter of ice `r` long, turned by `roll`.
 fn shard(fx: &mut Fx, at: P3, r: f64, roll: f64) {
     if r < 2.0 {
@@ -1186,17 +979,6 @@ fn shard(fx: &mut Fx, at: P3, r: f64, roll: f64) {
         ICE,
     )
     .slab(&[(-0.8 * r, -0.1 * r), (r, 0.1 * r), (-0.1 * r, 0.45 * r)], FROST);
-    fx.tool(b);
-}
-
-/// A spike of ice standing at floor point `p`, `h` high, leaning by `lean`.
-fn spike(fx: &mut Fx, p: (f64, f64), h: f64, lean: f64) {
-    let mut b = Tool::new(Place::facing(up(p, 0.0), lean));
-    b.slab(
-        &[(-8.0, 0.0), (-3.0, 0.75 * h), (0.0, h), (5.0, 0.6 * h), (8.0, 0.0)],
-        ICE,
-    )
-    .slab(&[(-4.0, 0.0), (-2.0, 0.65 * h), (0.0, 0.92 * h), (1.0, 0.0)], FROST);
     fx.tool(b);
 }
 
@@ -1513,49 +1295,6 @@ pub(super) fn lights_out(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: 
     }
 }
 
-/// The Soprillo's YOUR OWN SIZE: the fighter it hits weighs no more than a feather: feathers whirl up round it and it
-/// stands in a bubble of light air.
-pub(super) fn feathers(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) {
-    if !(0.0..1.5).contains(&age) {
-        return;
-    }
-    let col = own(scene, p.who);
-    for &f in &s.marked_fighters {
-        let Some((at, _)) = scene.fighters.ball(f, t) else {
-            continue;
-        };
-        let left = 1.0 - seg(age, 1.0, 1.5);
-        for i in 0..7u32 {
-            let q = age - 0.05 * f64::from(i);
-            let u = seg(q, 0.0, 1.25);
-            if u <= 0.0 || u >= 1.0 {
-                continue;
-            }
-            let an = f64::from(i) * dmath::TAU / 7.0 + 3.4 * q;
-            let spot = up(
-                polar(at, an, 58.0 + 22.0 * bump(u)),
-                14.0 + 132.0 * u + 7.0 * dmath::sin(q * 9.0),
-            );
-            let tilt = 0.7 * dmath::sin(q * 6.0 + f64::from(i)) - 0.5;
-            let c = if i % 2 == 0 { WHITE } else { mix(col, WHITE, 0.45) };
-            feather(fx, spot, tilt, 0.85 * bump(0.12 + 0.88 * u).min(1.0), c);
-        }
-        // light air rising off the boards
-        for i in 0..2 {
-            let u = (age * 1.3 + f64::from(i) / 2.0).fract();
-            fx.ring3(
-                up(at, 6.0 + 96.0 * u),
-                94.0 - 26.0 * u,
-                7.0 * (1.0 - u) + 1.5,
-                scene.ring(f),
-                0.8 * bump(u) * left,
-            );
-        }
-        fx.pool(at, 120.0, col, 0.9 * left);
-        fx.lit(up(at, 20.0), col, 0.9 * left, 80.0);
-    }
-}
-
 /// The Soprillo's 33 CENTIMETRES: a tiny dart flies dead calm in a straight thin line, and what it touches is hit by
 /// something huge.
 pub(super) fn dart(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64) {
@@ -1694,24 +1433,22 @@ pub(super) fn mirror(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, age: f64)
 #[cfg(test)]
 mod tests {
     use super::super::air::What;
-    use super::super::fighters::Fighters;
+    use super::super::arts::Form;
+    use super::super::fixtures::few;
     use super::super::powers::Powers;
     use super::super::sheet::Sheet;
-    use super::super::tests::{every_kit, matches};
     use super::*;
-    use bf_stagedive::kit::Form;
 
     /// The first strike of a special of `form` in the fixtures that `takes`, and what it shows off the boards `age`
     /// seconds after it.
     fn shown(form: Form, age: f64, takes: fn(&Play) -> bool) -> (Play, super::super::fx::Struck) {
-        for m in every_kit().iter().chain(matches()) {
-            let geo = Geo::new(m.stage);
-            let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
-            let cols = vec![[200.0, 90.0, 40.0]; m.fighters.len()];
+        for st in few() {
+            let pw = Powers::new(&st.cues, &st.geo, &st.places);
+            let cols = vec![[200.0, 90.0, 40.0]; st.m.fighters.len()];
             for p in pw.plays() {
                 if p.special.is_some_and(|sp| sp.form == form) && takes(p) {
                     let t = p.strikes[0].t + age;
-                    let struck = pw.draw(&mut Sheet::black(&geo), t, &fs, &cols, &cols);
+                    let struck = pw.draw(&mut Sheet::black(&st.geo), t, &st.fighters, &cols, &cols);
                     return (p.clone(), struck);
                 }
             }
@@ -1738,21 +1475,20 @@ mod tests {
     #[test]
     fn a_giant_covers_nobody() {
         let (p, _) = shown(Form::Giant, 0.0, |_| true);
-        let m = &matches()[0];
-        let geo = Geo::new(m.stage);
-        let fs = Fighters::new(m, &geo);
-        let cols = vec![[200.0, 90.0, 40.0]; m.fighters.len().max(p.who + 1)];
+        let st = few().next().expect("a fight");
+        let geo = &st.geo;
+        let cols = vec![[200.0, 90.0, 40.0]; st.m.fighters.len().max(p.who + 1)];
         let scene = Scene {
-            geo: &geo,
-            fighters: &fs,
+            geo,
+            fighters: &st.fighters,
             colors: &cols,
             rings: &cols,
         };
         let s = &p.strikes[0];
         let me = scene.at(s.from);
         let far = ((me.0, me.1 - 95.0), Geo::BALL_R);
-        let mut sheet = Sheet::black(&geo);
-        let mut fx = Fx::new(&mut sheet, &geo, vec![(me, Geo::BALL_R), far]);
+        let mut sheet = Sheet::black(geo);
+        let mut fx = Fx::new(&mut sheet, geo, vec![(me, Geo::BALL_R), far]);
         giant(&mut fx, &scene, &p, s, 0.0, s.t);
         let ghost = fx.out.air.iter().find(|a| matches!(a.what, What::Ghost(..)));
         let at = ghost.expect("its ghost").at;

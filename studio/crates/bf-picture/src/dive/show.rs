@@ -3,7 +3,7 @@
 //! [`ShowNow::lit`].
 
 use bf_core::dmath;
-use bf_stagedive::time::VIDEO;
+use bf_dive::clock::VIDEO;
 
 use super::geo::Geo;
 use crate::boxlook::{Floor, Kit, Rig};
@@ -64,13 +64,13 @@ impl ShowNow {
         rig.sky = [0.13, 0.08, 0.17];
         rig.spill = 0.42;
         rig.aim_share(&floor, play, 0.5);
-        let w = geo.side();
+        let (w, d) = (geo.side(), geo.depth());
         // the sides' lamps stand further out and lower than Boxing's corner lights, and are stronger: each side's third
         // of the stage is in its colour
         for (p, x) in rig.points.iter_mut().zip([-0.08 * w, 1.08 * w]) {
-            p.0 = floor.to_world(x, 0.52 * w, 0.30 * w);
+            p.0 = floor.to_world(x, 0.52 * d, 0.30 * w);
             p.1 = p.1.map(|c| c * 2.3);
-            p.2 = 0.42 * w * floor.scale();
+            p.2 = 0.42 * w.max(d) * floor.scale();
         }
         rig.glows.clear();
         let mut now = ShowNow {
@@ -159,6 +159,22 @@ impl ShowNow {
 }
 
 impl ShowNow {
+    /// Spotlight `i` of the fight on floor point `to` in `rgb`, `k` bright (0 to 1) and `r` wide (1: a square and a bit): two
+    /// lamps of the truss leave the show, swing onto it from both sides and cross there.
+    pub(super) fn spot(&mut self, i: usize, to: (f64, f64), rgb: V3, k: f64, r: f64) {
+        let there = (3.0 * k).min(1.0);
+        let blend = |a: f64, b: f64| a + (b - a) * there;
+        for j in [i % LAMPS, LAMPS - 1 - i % LAMPS] {
+            let l = &mut self.lamps[j];
+            l.aim = (blend(l.aim.0, to.0), blend(l.aim.1, to.1));
+            l.rgb = std::array::from_fn(|c| blend(l.rgb[c], rgb[c]));
+            l.k = blend(l.k, 1.5 * k);
+            l.wide = blend(l.wide, 0.95 * r);
+            l.thin = blend(l.thin, 0.12);
+        }
+        self.beams = self.beams.max(18.0 + 60.0 * k);
+    }
+
     /// The show turns to the winners standing `at` as `k` goes from 0 to 1: every lamp swings its beam onto one of them, so
     /// that the beams cross, and sweeps there slowly, their ring's colour `rgb` and warm white in turn; a strong light
     /// stands over them, and the rest of the stage goes dark.
@@ -203,7 +219,7 @@ impl ShowNow {
 /// The truss's lamps: the left ones in the first side's colour, the right ones in the second's, sweeping over the stage
 /// a whole number of times in the video and brighter on the beat.
 fn lamps(geo: &Geo, sides: [[u8; 3]; 2], t: f64, beat: f64) -> Vec<Lamp> {
-    let w = geo.side();
+    let (w, d) = (geo.side(), geo.depth());
     let on_beat = dmath::exp(-(t / beat - (t / beat).floor()) * 3.0);
     (0..LAMPS)
         .map(|i| {
@@ -215,7 +231,7 @@ fn lamps(geo: &Geo, sides: [[u8; 3]; 2], t: f64, beat: f64) -> Vec<Lamp> {
                 at: (x, LENS * w / 700.0 + 2.6, 0.70 * w),
                 aim: (
                     w * (0.10 + 0.80 * u + 0.17 * dmath::sin(turn)),
-                    w * (0.44 + 0.22 * dmath::cos(turn * 2.0 + u)),
+                    d * (0.44 + 0.22 * dmath::cos(turn * 2.0 + u)),
                 ),
                 rgb: sides[usize::from(!left)].map(f64::from),
                 k: 0.8 + 0.2 * on_beat,

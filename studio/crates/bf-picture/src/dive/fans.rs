@@ -9,9 +9,9 @@
 use std::sync::Arc;
 
 use bf_core::dmath;
-use bf_stagedive::stage::Sq;
 
 use super::air::{Band, Finish, Form, P3, Panes, Part, What};
+use super::cue::{Sq, Ways as _};
 use super::feats::feather;
 use super::fx::{Fx, MID, Place, Tool, WHITE, along, bump, dist, ei, eo, lerp, polar, seg, up};
 use super::pen::{INK, mix};
@@ -66,7 +66,7 @@ impl Fan {
             let d = ways[i];
             // the first one standing that way as it strikes, whether it can be moved or not
             let first = (1..=3i8).find_map(|n| {
-                let q = Sq::new(s.from.c + n * d.dc, s.from.r + n * d.dr);
+                let q = Sq::new(s.from.c + n * d.dc(), s.from.r + n * d.dr());
                 scene.on(q, s.t - 1e-3).filter(|&g| g != p.who).map(|g| (g, q))
             });
             let ball = first.map(|(who, q)| {
@@ -1513,24 +1513,23 @@ fn camera(at: P3, ang: f64, k: f64, burst: f64, col: V3) -> Tool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::fighters::Fighters;
-    use super::super::geo::Geo;
+    use super::super::arts::{ARTS, Form as Special};
+    use super::super::fixtures::few;
     use super::super::powers::Powers;
     use super::super::sheet::Sheet;
-    use super::super::tests::{every_kit, matches};
     use super::*;
-    use bf_stagedive::kit::{Form as Special, KITS};
+    use bf_dive::kit::{Slot, kit};
 
     /// Every big fan of the fixtures' plays drawn as `name`, `age` after its strike: its play and what it drew.
     fn drawn(name: &str, age: f64) -> Vec<(Play, Vec<super::super::air::Air>)> {
         let mut all = Vec::new();
-        for m in every_kit().iter().chain(matches()) {
-            let geo = Geo::new(m.stage);
-            let (pw, fs) = (Powers::new(m, &geo), Fighters::new(m, &geo));
-            let cols = vec![[200.0, 90.0, 40.0]; m.fighters.len()];
+        for st in few() {
+            let (geo, fs) = (&st.geo, &st.fighters);
+            let pw = Powers::new(&st.cues, geo, &st.places);
+            let cols = vec![[200.0, 90.0, 40.0]; st.m.fighters.len()];
             let scene = Scene {
-                geo: &geo,
-                fighters: &fs,
+                geo,
+                fighters: fs,
                 colors: &cols,
                 rings: &cols,
             };
@@ -1538,9 +1537,9 @@ mod tests {
                 if p.special.is_none_or(|sp| sp.form != Special::BigFan) {
                     continue;
                 }
-                let (s, mut sheet) = (&p.strikes[0], Sheet::black(&geo));
-                let clear = (0..m.fighters.len()).filter_map(|f| fs.ball(f, s.t + age)).collect();
-                let mut fx = Fx::new(&mut sheet, &geo, clear);
+                let (s, mut sheet) = (&p.strikes[0], Sheet::black(geo));
+                let clear = (0..st.m.fighters.len()).filter_map(|f| fs.ball(f, s.t + age)).collect();
+                let mut fx = Fx::new(&mut sheet, geo, clear);
                 big_fan(&mut fx, &scene, p, s, name, s.t + age);
                 all.push((p.clone(), fx.done().air));
             }
@@ -1552,9 +1551,10 @@ mod tests {
     /// Each of the fourteen has a drawing of its own, solid as it strikes, and gone a second later.
     #[test]
     fn every_big_fan_is_a_thing_of_its_own() {
-        let names: Vec<&str> = (KITS.iter().flat_map(|k| &k.specials))
-            .filter(|s| s.form == Special::BigFan)
-            .map(|s| s.name)
+        let all = ARTS.iter().flat_map(|a| Slot::ALL.map(|slot| (a, slot)));
+        let names: Vec<&str> = all
+            .filter(|(a, slot)| a.form(*slot) == Some(Special::BigFan))
+            .map(|(a, slot)| kit(a.key).expect("its kit").mv(slot).name)
             .collect();
         assert_eq!(names.len(), 14);
         let mut seen: Vec<(&str, Vec<super::super::air::Air>)> = Vec::new();

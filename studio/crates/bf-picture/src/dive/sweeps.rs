@@ -5,9 +5,9 @@
 //! its ring's.
 
 use bf_core::dmath;
-use bf_stagedive::stage::Sq;
 
 use super::air::{Band, P3, What};
+use super::cue::Sq;
 use super::fx::behind;
 use super::fx::{DUST, Fx, MID, Place, Tool, WHITE, along, angle, bump, dist, ei, eo, lerp, polar, seg, up};
 use super::geo::Geo;
@@ -270,20 +270,13 @@ fn rays(fx: &mut Fx, at: P3, r: f64, u: f64, col: V3, seed: u64) {
 /// is one blow, which strikes whoever goes out a beat early), else the one those of its first strike `s` did, else two
 /// squares the way the mover faces.
 pub(super) fn ring_spot(geo: &Geo, p: &Play, s: &Strike) -> Sq {
-    let n = geo.n;
     let all = Strike {
         from: s.from,
         hits: p.strikes.iter().flat_map(|s| s.hits.iter().cloned()).collect(),
         ..Strike::default()
     };
-    let spot = centre_of(&all, 2, 4, n).or_else(|| centre_of(s, 2, 4, n));
-    spot.unwrap_or_else(|| {
-        let d = p.facing;
-        Sq::new(
-            (s.from.c + 2 * d.dc).clamp(0, n as i8 - 1),
-            (s.from.r + 2 * d.dr).clamp(0, n as i8 - 1),
-        )
-    })
+    let spot = centre_of(&all, 2, 4, geo).or_else(|| centre_of(s, 2, 4, geo));
+    spot.unwrap_or_else(|| geo.ahead(s.from, p.facing, 2))
 }
 
 /// How far out the great ring lies as it slams down: round the squares it strikes.
@@ -449,11 +442,11 @@ pub(super) fn line(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, col: V3, ag
     // (from the hits of all its strikes: whoever goes out is struck a beat before the others)
     let mut hits = p.strikes.iter().flat_map(|s| &s.hits).peekable();
     let row = hits.peek().is_none() || hits.any(|h| h.at.r == s.from.r);
-    let side = scene.geo.side();
+    let g = scene.geo;
     let (a, b) = if row {
-        ((0.0, me.1), (side, me.1))
+        ((g.x0, me.1), (g.x1(), me.1))
     } else {
-        ((me.0, 0.0), (me.0, side))
+        ((me.0, g.y0), (me.0, g.front()))
     };
     let tone = tones(col);
     // the track
@@ -697,7 +690,7 @@ pub(super) fn every(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, first: boo
         return;
     }
     let ring = scene.ring(p.who);
-    let side = scene.geo.side();
+    let side = scene.geo.side().max(scene.geo.depth());
     // out over the whole stage: it is among them as it strikes
     let mean = s.hits.iter().map(|h| dist(me, scene.at(h.at))).sum::<f64>() / s.hits.len().max(1) as f64;
     let mean = (mean - 70.0).clamp(130.0, 420.0);
