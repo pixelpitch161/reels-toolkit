@@ -849,7 +849,7 @@ fn defenders(fx: &mut Fx, w: &Worn) {
             return;
         }
         c = (
-            c.0 + 1.5 * u * if w.seed % 2 == 0 { 1.0 } else { -1.0 },
+            c.0 + 1.5 * u * if w.seed.is_multiple_of(2) { 1.0 } else { -1.0 },
             c.1 - 3.0 * bump(0.75 * u) - 0.6 * u,
         );
         h += 3.0 * u;
