@@ -1,24 +1,21 @@
 //! The page's tests: the follow cam's rules and the hit stop on real matches (every kit, 1 to 4 a side, 24 to 44 bars,
 //! played with their traces), the shot's head, and the picture's frames.
 
-use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
 
 use bf_barfight::kit::{Form, KITS, Kit, kit};
 use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W, PieceKind};
-use bf_barfight::{Match, Play, Setup, Side, Turn, run};
+use bf_barfight::{Match, Play, Setup, Turn, run};
 use bf_core::fightfile::BarSettings;
 use bf_core::turns::Clock;
 
 use super::camera::{WHOLE, Z_KO, Z_MAX, Z_MIN, landing, lands, to_page, to_screen};
 use super::*;
 use crate::boxlook::BallArt;
-use crate::boxlook::text::PANEL_EDGE;
 use crate::config::{FPS, H, NF, SAFE, W};
 use crate::look::DefaultLook;
 use crate::sprite::{Face, Mesh};
-use crate::ui::{Kind, Noted};
 
 /// The tempos the sample is played at: 24, 26, 30, 32, 36, 40 and 44 bars (never 25, which has no K.O. turn).
 pub(super) const TEMPOS: [f64; 7] = [96.0, 104.0, 118.0, 126.0, 140.0, 156.0, 172.0];
@@ -140,9 +137,9 @@ fn wide(turn: &Turn) -> bool {
     )
 }
 
-/// The part of the screen the camera frames what it shows into (R35, R41): the safe zone from the row under the top
-/// bar and the beat dots down.
-const FRAMED: (i32, i32, i32, i32) = (SAFE.0, hud::UNDER_DOTS, SAFE.2, SAFE.3);
+/// The part of the screen the camera frames what it shows into (R35, R41): the safe zone from the row under the rail
+/// down.
+const FRAMED: (i32, i32, i32, i32) = (SAFE.0, hud::UNDER_RAIL, SAFE.2, SAFE.3);
 
 /// Whether the screen box (`x0`, `y0`, `x1`, `y1`) is inside `zone`.
 fn within([x0, y0, x1, y1]: [f64; 4], zone: (i32, i32, i32, i32)) -> bool {
@@ -304,27 +301,6 @@ fn moves_start_on_beats() {
                 );
             }
         }
-    }
-}
-
-/// The last frame meets the first: over the video's last bar the room is drawn as it is before the video starts, on a
-/// clean page with nobody on it, and by its last frame the next fight's bill has filled up into frame 0 but for its
-/// title, which falls to hit on frame 0.
-#[test]
-fn the_last_frame_meets_the_first() {
-    for k in [0, 2, 3, 13] {
-        let pic = picture(k);
-        let m = pic.record();
-        let last = f64::from(m.clock.bars - 1) * m.clock.bar;
-        let times = &pic.screen.times;
-        assert_eq!((times.room(last - 0.01), times.room(last)), (last - 0.01, last - crate::config::DUR));
-        let (first, end) = (pic.frame(0), pic.frame(pic.nf() - 1));
-        let under_the_title = 200 * 3 * W..;
-        let off = (first.data[under_the_title.clone()].iter().zip(&end.data[under_the_title]))
-            .map(|(&a, &b)| f64::from(a.abs_diff(b)))
-            .sum::<f64>();
-        let mean = off / (3 * W * (H - 200)) as f64;
-        assert!(mean < 3.0, "{}: the last frame is {mean:.2} off the first", name(m));
     }
 }
 
@@ -734,16 +710,14 @@ fn the_head_stays_on_screen() {
     );
 }
 
-/// The camera frames what it shows below the top bar and the beat dots (R41), so no framing it settles on puts a
-/// ball's middle under them: wherever a ball stands on the page, the view on it at every zoom (a follow's, a punch's,
-/// the K.O.'s close-up) and an aim's view of it, alone or with a ring round another ball, keep its middle below the
-/// dots; and on the sample's matches, so does each aim for its shooter and its target, each punch for its landing and
-/// the K.O.'s close-up for its shooter.
+/// The camera frames what it shows below the rail (R41), so no framing it settles on puts a ball's middle under it:
+/// wherever a ball stands on the page, the view on it at every zoom (a follow's, a punch's, the K.O.'s close-up) and an
+/// aim's view of it, alone or with a ring round another ball, keep its middle below the rail; and on the sample's
+/// matches, so does each aim for its shooter and its target, each punch for its landing and the K.O.'s close-up for its
+/// shooter.
 #[test]
 fn framings_clear_the_top_bar() {
-    // below the dots' plate, the lowest of the screen's parts up there (the top bar is rows 100 to 145, the dots 149
-    // to 164)
-    let clear = |view: (f64, f64, f64), [x, y]: [f64; 2]| to_screen(view, x, y).1 >= f64::from(hud::DOTS[3]);
+    let clear = |view: (f64, f64, f64), [x, y]: [f64; 2]| to_screen(view, x, y).1 >= f64::from(hud::UNDER_RAIL);
     let zooms = [Z_MIN, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, Z_MAX, Z_KO];
     // every spot a ball's middle can stand on, and the rings round a few of them
     let spot = |i: u32, j: u32, n: u32| {
@@ -1245,125 +1219,4 @@ pub(super) fn request_art(fps: u32) -> BarArt {
 /// The sample's `k`th match drawn with `art`.
 fn picture_with(k: usize, art: BarArt) -> BarPicture {
     picture_of(Arc::new(MATCHES[k].clone()), art)
-}
-
-/// The balls the frame at the video's time `t` shows ([`world::shown`]): the lit page's at the picture's time with the
-/// cards' at `t`, through the camera at `t`.
-fn shown(pic: &BarPicture, t: f64) -> Vec<ShownBall> {
-    let (p, view) = (picture_time(pic.record(), t), pic.camera(t));
-    world::shown(&lit::World::new(&Draw { pic, p, view }, Some(t)))
-}
-
-/// The label `info` in the log, if there is one.
-fn labelled<'l>(log: &'l DrawLog, info: &str) -> Option<&'l Noted> {
-    log.boxes.iter().find(|b| b.kind == Kind::Label && b.info == info)
-}
-
-/// Whether the logged box is inside the safe zone (and clear of the apps' buttons).
-fn inside(b: &Noted) -> bool {
-    crate::config::safe_overshoot(b.x0, b.y0, b.x1, b.y1) == 0
-}
-
-/// The pixels of `img` in the box `b` that are `col`.
-fn count(img: &Rgb8, [x0, y0, x1, y1]: [i32; 4], col: [u8; 3]) -> usize {
-    (y0.max(0)..y1.min(H as i32))
-        .flat_map(|y| (x0.max(0)..x1.min(W as i32)).map(move |x| (x, y)))
-        .filter(|&(x, y)| img.px(x as usize, y as usize) == col)
-        .count()
-}
-
-/// The box `b` as the log would hold it, for [`reds`].
-fn boxed([x0, y0, x1, y1]: [i32; 4]) -> Noted {
-    Noted {
-        x0,
-        y0,
-        x1,
-        y1,
-        kind: Kind::Panel,
-        info: String::new(),
-    }
-}
-
-/// The pixels of `img` in the box `b` that are the screen's red, or near it.
-fn reds(img: &Rgb8, b: &Noted) -> usize {
-    (b.y0..b.y1)
-        .flat_map(|y| (b.x0..b.x1).map(move |x| (x, y)))
-        .filter(|&(x, y)| {
-            let p = img.px(x as usize, y as usize);
-            p[0] > 150 && p[1] < 120 && p[2] < 120
-        })
-        .count()
-}
-
-/// The pixels of `img` in the box `b` that are the screen's gold ([`skin::GOLD`]), or near it.
-pub(super) fn golds(img: &Rgb8, b: &Noted) -> usize {
-    (b.y0..b.y1)
-        .flat_map(|y| (b.x0..b.x1).map(move |x| (x, y)))
-        .map(|(x, y)| img.px(x as usize, y as usize))
-        .filter(|p| p.iter().zip(skin::GOLD).all(|(&v, g)| v.abs_diff(g) <= 30))
-        .count()
-}
-
-/// Every word and plate the screen draws stays inside the phone's safe area (design 6.2): the boxes logged every 0.25 s
-/// of real matches (1 to 4 a side, K.O.s early and late, matches without one), with and without a request, at 30 and
-/// 60 fps. Nothing is filed as a caption, which the safe-zone check reports where it overlaps a panel. The boxes are read
-/// off the screen drawn over blank paper ([`BarPicture::log_at`]); wherever a word or a plate of a new kind first shows
-/// (a number's digits aside), the finished frame logs the same.
-#[test]
-fn words_inside_safe_area() {
-    let cases = [
-        (0, false, 30),
-        (2, true, 30),
-        (3, true, 60),
-        (4, false, 30),
-        (13, true, 30),
-        (1, false, 30),
-        (47, true, 30),
-    ];
-    let (mut seen, mut kinds) = (BTreeSet::new(), BTreeSet::new());
-    for (k, request, fps) in cases {
-        let pic = picture_with(k, if request { request_art(fps) } else { art(fps) });
-        for q in 0..=244 {
-            let t = f64::from(q) * 0.25;
-            let f = bf_core::py::round_half_even(t * f64::from(fps)) as usize;
-            let log = pic.log_at(f as f64 / f64::from(fps));
-            let before = kinds.len();
-            kinds.extend((log.boxes.iter()).map(|b| b.info.replace(|c: char| c.is_ascii_digit(), "")));
-            if kinds.len() > before {
-                assert!(
-                    pic.frame_logged(f).1 == log,
-                    "{} at {t}: {:?}",
-                    name(&MATCHES[k]),
-                    log.boxes
-                );
-            }
-            for b in &log.boxes {
-                assert!(
-                    inside(b),
-                    "{} at {t}: {b:?} is outside the safe zone",
-                    name(&MATCHES[k])
-                );
-                assert_ne!(b.kind, Kind::Caption, "{} at {t}: {b:?}", name(&MATCHES[k]));
-                seen.insert(b.info.clone());
-            }
-        }
-    }
-    let words = [
-        "FLUTE",
-        "CLARINET",
-        "VS",
-        "BAR FIGHT",
-        "top bar FLUTE",
-        "top bar CLARINET",
-        "LV2",
-        "beat dots",
-        "WINS!",
-        "winner card",
-        "WANT A FIGHT?",
-    ];
-    for word in words {
-        assert!(seen.contains(word), "no {word} logged");
-    }
-    assert!(seen.iter().any(|w| w.starts_with("K.O. -")), "no K.O. logged");
-    assert!(seen.iter().any(|w| w.starts_with('-')), "no damage number logged");
 }

@@ -25,6 +25,7 @@ use super::balls::{self, FROST, GLOW, SINK, drawn_r};
 use super::bites::Bites;
 use super::camera::{WHOLE, Z_KO, to_page, to_screen};
 use super::hud;
+use super::rail;
 use super::lit::{BURN, Emitter, HB, World, lifted};
 use super::looks::{Pose, light_posed};
 use super::relief::Relief;
@@ -1473,7 +1474,7 @@ fn falling_glyph(on: f32, look: ShotLook, at: ((f64, f64), f64), p: f64, col: [f
 fn a_falling_shot_is_seen_falling() {
     // every shot a crash or an every ball of the sample drops, its glyph alone as each frame of its fall at 30 fps
     // draws it through the follow cam's own view: no pixel of it (a channel over 60, drawn in white) lies over the desk
-    // above the top bar, and from half way down none lies under the top bar or the beat dots
+    // above the rail, and from half way down none lies under the rail
     let (mut n, mut bad) = (0, Vec::new());
     for (j, m) in MATCHES.iter().enumerate() {
         let drops: Vec<usize> = (0..m.turns.len())
@@ -1501,17 +1502,17 @@ fn a_falling_shot_is_seen_falling() {
                         .find(|i| alone.px(i % W, i / W).iter().any(|&v| v > 60.0))
                         .map_or(H, |i| i / W) as i32;
                     n += 1;
-                    desk += usize::from(top < hud::TOP.0);
+                    desk += usize::from(top < rail::BOARD[1]);
                     if fall.u >= 0.5 {
                         late += 1;
-                        hidden += usize::from(top < hud::UNDER_DOTS);
+                        hidden += usize::from(top < hud::UNDER_RAIL);
                     }
                 }
             }
             assert!(late > 0, "{}, turn {}: nothing falls", name(m), turn.n);
             if hidden + desk > 0 {
                 bad.push(format!(
-                    "{}, turn {} ({:?}): {hidden} of {late} late heads under the HUD, {desk} over the desk",
+                    "{}, turn {} ({:?}): {hidden} of {late} late heads under the rail, {desk} over the desk",
                     name(m),
                     turn.n,
                     form_of(turn).expect("a form")
@@ -2020,17 +2021,4 @@ fn no_ko_of_the_sample_flashes() {
     for (what, _, by) in &steps {
         assert!(worst(by) <= 8.0 && by.iter().all(|b| b.3 < 0.25), "{what}: {by:.2?}");
     }
-}
-
-/// The match `m` cut short in its turn `k`: its last bar is the turn's aim bar, or the `bar`-th after it, and nothing
-/// lands once its balls leave the page for the line-up card, as nothing does in a whole match.
-pub(super) fn cut_short(m: &Match, k: usize, bar: u32) -> Match {
-    let mut m = m.clone();
-    m.clock.bars = (m.turns[k].t_aim / m.clock.bar).round() as u32 + bar + 1;
-    let leaves = (f64::from(m.clock.bars) - 0.25) * m.clock.bar;
-    m.turns.truncate(k + 1);
-    m.turns[k].hits.retain(|h| h.t < leaves);
-    m.turns[k].status.retain(|st| st.t < leaves);
-    (m.t_ko, m.ko_turn, m.winner) = (None, None, None);
-    m
 }

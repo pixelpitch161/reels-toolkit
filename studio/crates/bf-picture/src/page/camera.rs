@@ -22,7 +22,7 @@ use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W};
 use bf_barfight::shot::Trace;
 use bf_barfight::{Hit, Match, Play, Turn};
 
-use super::hud::UNDER_DOTS;
+use super::hud::UNDER_RAIL;
 use super::{ring_of, shot_pos};
 use crate::config::{H, SAFE, W, ease, lerp};
 
@@ -39,7 +39,7 @@ pub const WHOLE: (f64, f64, f64) = (PAGE_W / 2.0, PAGE_H / 2.0, Z_MIN);
 const MARGIN: f64 = 60.0;
 /// The part of the screen the camera frames what it shows into, as (`x0`, `y0`, `x1`, `y1`): the safe zone under the
 /// top bar and the beat dots (ruling R41), so nothing it frames sits under them.
-const FRAME: [f64; 4] = [SAFE.0 as f64, UNDER_DOTS as f64, SAFE.2 as f64, SAFE.3 as f64];
+const FRAME: [f64; 4] = [SAFE.0 as f64, UNDER_RAIL as f64, SAFE.2 as f64, SAFE.3 as f64];
 /// How far round a point a view keeps in the frame, in page units: a ball's radius (the landing of a shot is on a
 /// ball's edge, or on cover).
 const AROUND: f64 = BALL_R;

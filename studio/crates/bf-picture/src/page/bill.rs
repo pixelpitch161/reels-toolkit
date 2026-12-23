@@ -11,6 +11,8 @@
 //! - The video's last bar is the next fight's bill, still empty ([`Bill::next`]): two dotted circles with a question
 //!   mark in each. Over its last beat the inks run out, the balls drop on and the title falls, to hit on frame 0: the
 //!   video does not end, it starts the next fight.
+//! - A fight somebody asked for has their comment on a slip of paper over its foot ([`Asked`]), so whoever sees it knows
+//!   that asking works.
 //!
 //! What does not move is painted once and kept ([`Painted`]); the rest is drawn on the finished frame.
 
@@ -21,17 +23,17 @@ use bf_barfight::{Match, Side};
 use bf_core::dmath;
 use bf_core::roster::team_name;
 
-use super::cards::{FILLS_AT, OpeningTimes, Times};
+use super::cards::{FILLS_AT, OpeningTimes};
 use super::letters::{Poster, TITLE_RED};
 use super::lit::vnoise;
 use super::paint::{self, CREAM, Glass, INK, Ink, Layer, Letters, PAPER, RED, Stand, dither, disc, fat, mix, over};
 use super::paper::clef_strokes;
 use super::photo::ask;
-use super::{BarArt, BarPicture, balls, camera};
+use super::{BarArt, BarPicture, RequestArt, balls, camera};
 use crate::bold::opening;
 use crate::bold::px::{self, Surface};
 use crate::camera::V3;
-use crate::config::{SAFE, W, ease, lerp};
+use crate::config::{SAFE, W, lerp};
 use crate::img::{Img, Rgb8};
 use crate::ui::{DrawLog, Kind};
 
@@ -99,8 +101,19 @@ const PLANS: [Plan; 4] = [
         vs: (180.0, 334.0),
     },
 ];
-/// The balls and rows of three a side with somebody's comment pinned over the bill's foot.
-const WITH_COMMENT: (f64, [f64; 3], f64) = (28.0, [228.0, 300.0, 372.0], 300.0);
+/// The same with somebody's comment on the bill's foot, by how many balls a side has: a ball's glass's radius, the rows
+/// (one a side: the opening side's ball's and the other's), and VS's row.
+const WITH_COMMENT: [(f64, &[f64], f64); 4] = [
+    (45.0, &[256.0, 370.0], 306.0),
+    (38.0, &[246.0, 354.0], 302.0),
+    (28.0, &[228.0, 300.0, 372.0], 300.0),
+    (21.0, &[224.0, 281.0, 338.0, 395.0], 308.0),
+];
+/// The slip with the comment: its box, how far in its letters stand, the rows of its three lines from its top, and how
+/// many letters a line holds.
+const ASKED: ([i32; 4], i32, [i32; 3], usize) = ([20, 436, 296, 498], 10, [7, 24, 41], 21);
+/// What it says where nobody wrote more than a name.
+const ASKED_ONLY: &str = "ASKED FOR THIS FIGHT";
 
 /// The title, and its middle.
 const TITLE: Poster = Poster {
@@ -112,7 +125,7 @@ const TITLE: Poster = Poster {
     turn: -0.045,
     tones: TITLE_RED,
 };
-const TITLE_AT: (f64, f64) = (180.0, 131.0);
+const TITLE_AT: (f64, f64) = (180.0, 132.0);
 /// The names: the row of their top; the least room between the two; how far down a second line of big letters goes,
 /// and with it all that stands under the names.
 const NAMES_Y: f64 = 170.0;
@@ -173,6 +186,7 @@ pub(super) struct Bill {
     vs: f64,
     names: [Name; 2],
     inks: [Ink; 2],
+    asked: Option<Asked>,
     foot: f64,
     /// Whether the balls wear their numbers.
     numbered: bool,
@@ -218,14 +232,19 @@ impl Bill {
         // one a side: where side B opens the plan is seen in a mirror, so the opening side's ball stands on top
         let mirrored = n == 1 && m.opener == Side::B;
         let flip = |x: f64| if mirrored { W as f64 - x } else { x };
-        let comment = art.request.is_some() && n == 3;
-        let (r, vs_y) = if comment { (WITH_COMMENT.0, WITH_COMMENT.2) } else { (plan.r, plan.vs.1) };
+        let asked = art.request.as_ref().and_then(Asked::of);
+        let (with_r, with_rows, with_vs) = WITH_COMMENT[n - 1];
+        let (r, vs_y) = if asked.is_some() { (with_r, with_vs) } else { (plan.r, plan.vs.1) };
         let vs_at = (flip(plan.vs.0), vs_y + down);
         let spots = (0..2 * n)
             .filter_map(|k| {
                 let side = if k % 2 == 0 { m.opener } else { m.opener.other() };
                 let ball = *teams[side.index()].get(k / 2)?;
-                let row = if comment { WITH_COMMENT.1[k / 2] } else { plan.rows[k % 2][k / 2] };
+                let row = match (&asked, n) {
+                    (Some(_), 1) => with_rows[k],
+                    (Some(_), _) => with_rows[k / 2],
+                    _ => plan.rows[k % 2][k / 2],
+                };
                 let x = if n == 1 { flip(plan.columns[k]) } else { plan.columns[side.index()] };
                 Some(Spot {
                     ball,
@@ -244,6 +263,7 @@ impl Bill {
             vs: given.map_or(times.vs, |o| o.vs),
             names,
             inks: light,
+            asked,
             foot: if n == 4 { LONG_FOOT } else { EDGES[3] } + down,
             numbered: ko_turns(&m.clock).len() > 1,
             painted: OnceLock::new(),
@@ -442,6 +462,9 @@ impl Bill {
         self.letters(img, log, 1.0);
         if fill > 0.72 {
             self.names(img);
+            if let Some(asked) = &self.asked {
+                asked.lay(img);
+            }
             for (i, spot) in self.spots.iter().enumerate() {
                 self.number(img, log, spot, i, 1.0, 0.0);
             }
@@ -593,6 +616,7 @@ impl Bill {
         let mut words = Layer::new(REACH);
         let mut words_on = vec![(TITLE.write(&mut words, "BAR FIGHT", TITLE_AT, 1.0), "BAR FIGHT".to_string())];
         words_on.extend(self.names(&mut words));
+        words_on.extend(self.asked.iter().flat_map(|asked| asked.lay(&mut words)));
         let splat = splat(SPLAT_R * OPENED, 33, 15, 9);
         // the halves carry all that is printed on the bill
         let mut whole = full.clone();
@@ -601,6 +625,9 @@ impl Bill {
         vs_letters(&mut whole, &mut DrawLog::new(), self.vs_at, VS_SIZE, 1.0);
         TITLE.write(&mut whole, "BAR FIGHT", TITLE_AT, 1.0);
         self.names(&mut whole);
+        if let Some(asked) = &self.asked {
+            asked.lay(&mut whole);
+        }
         Painted {
             halves: [torn(&whole, -1.0), torn(&whole, 1.0)],
             full,
@@ -982,12 +1009,94 @@ fn broken(name: &str) -> Vec<String> {
     }
 }
 
+/// The comment that asked for this fight, as its slip says it: who wrote it, and what, on two lines at the most.
+struct Asked {
+    who: String,
+    said: Vec<String>,
+}
+
+impl Asked {
+    /// The comment of the request `fx`; `None` where nobody asked.
+    fn of(fx: &RequestArt) -> Option<Asked> {
+        let ([x0, _, x1, _], pad, _, letters) = ASKED;
+        let (who, _) = opening::fit(&opening::clean(fx.handle()?, 40), x1 - x0 - 2 * pad, &[2]);
+        let said = if fx.comment().is_empty() { ASKED_ONLY } else { fx.comment() };
+        Some(Asked {
+            who,
+            said: two_lines(said, letters),
+        })
+    }
+
+    /// Paints the slip in its place on `s`, and says where its words are.
+    fn lay<S: Surface + ?Sized>(&self, s: &mut S) -> Vec<([i32; 4], String)> {
+        let ([x0, y0, x1, y1], pad, rows, _) = ASKED;
+        let slip = paint::slab((x1 - x0) as usize, (y1 - y0) as usize, &[5, 3, 2, 1, 1]);
+        paint::shadow(s, &slip, (x0, y0), (3, 6), 3, 0.6);
+        over(s, &fat(&slip, 2), (x0 - 2, y0 - 2), INK, 1.0);
+        for y in 0..slip.h as i32 {
+            for (x, _) in slip.row(y as usize).iter().enumerate().filter(|&(_, &on)| on != 0) {
+                let paper = 0.95 + 0.08 * vnoise(x as f64 / 6.0, f64::from(y) / 6.0, 5);
+                s.mix(x0 + x as i32, y0 + y, paint::SLIP.map(|v| (v * paper).min(255.0)), 1.0);
+            }
+        }
+        let lines = [(&self.who, RED)].into_iter().chain(self.said.iter().map(|line| (line, INK)));
+        (lines.zip(rows))
+            .map(|((line, col), row)| {
+                let at = (f64::from(x0 + pad), f64::from(y0 + row));
+                (Letters::plain(2, col).write(s, line, at, Stand::Left, 1.0), line.clone())
+            })
+            .collect()
+    }
+}
+
+/// `words` on two lines of `letters` letters at the most, cut after the last whole word that fits with "...".
+fn two_lines(words: &str, letters: usize) -> Vec<String> {
+    let mut lines: Vec<String> = vec![String::new()];
+    for word in words.split_whitespace() {
+        let last = lines.len() - 1;
+        let line = &lines[last];
+        let room = if line.is_empty() { 0 } else { line.chars().count() + 1 };
+        if room + word.chars().count() <= letters {
+            if room > 0 {
+                lines[last].push(' ');
+            }
+            lines[last].push_str(word);
+        } else if last == 0 && room > 0 {
+            lines.push(word.chars().take(letters).collect());
+        } else {
+            // no room for this one: what is there ends in "...", without its last words where that needs their room
+            let line = &mut lines[last];
+            while line.chars().count() + 3 > letters {
+                let cut = line.rfind(' ').unwrap_or_else(|| line.char_indices().nth(letters - 3).map_or(0, |(i, _)| i));
+                line.truncate(cut);
+            }
+            line.push_str("...");
+            break;
+        }
+    }
+    lines
+}
+
 /// Files the word `word` in `log`, its letters with their ink on the box `on`.
 fn note(log: &mut DrawLog, [x0, y0, x1, y1]: [i32; 4], word: &str) {
     log.note(x0, y0, x1, y1, Kind::Label, word);
 }
 
-/// How much of the match's own screen shows at `t` as the bill goes: it drops in over the last beats' end.
-pub(super) fn eases_in(times: &Times, t: f64) -> f64 {
-    ease((t - times.tears) / (times.landed - times.tears))
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A comment stands on two lines of 21 letters at the most, broken at its spaces, and one too long for that ends in
+    /// "..." after a whole word.
+    #[test]
+    fn a_comment_fits_its_slip() {
+        let on = |words: &str| two_lines(words, ASKED.3).join("|");
+        assert_eq!(on("TUBA VS TRUMPET"), "TUBA VS TRUMPET");
+        assert_eq!(on("3 TRUMPETS VS 3 TUBAS PLEASE MY DIRECTOR NEEDS IT"), "3 TRUMPETS VS 3 TUBAS|PLEASE MY DIRECTOR...");
+        assert_eq!(on("FLUTE VS CLARINET, WHO WINS THIS ONE??"), "FLUTE VS CLARINET,|WHO WINS THIS ONE??");
+        for words in ["PLEEEEEEEEEEEEEEEEEEEEEEEEEEEEASE", "A PLEEEEEEEEEEEEEEEEEEEEEEEEEEEEASE DO", "ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE"] {
+            let lines = two_lines(words, ASKED.3);
+            assert!(lines.len() <= 2 && lines.iter().all(|l| l.chars().count() <= ASKED.3), "{lines:?}");
+        }
+    }
 }

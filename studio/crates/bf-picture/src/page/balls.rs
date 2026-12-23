@@ -1,7 +1,6 @@
 //! The balls on the page (design 5.1, 5.5, 6.2): each a glass ball the kit draws ([`glass`]: Boxing's ball with the
 //! fighter's instrument in it) at its radius through the zoom, never under [`FLOOR_R`] pixels round (a wide view still
-//! shows its instrument; ruling R66), floating over the page with its shadow under it ([`super::lit`]); the target ring
-//! closing in on the aim, a cream ring of light with four ticks and a glow ([`ring`]); a pop (a quarter rest inks in at
+//! shows its instrument; ruling R66), floating over the page with its shadow under it ([`super::lit`]); a pop (a quarter rest inks in at
 //! the ball's spot over half a beat, [`pops`], and from then stands there in the cover's relief, [`super::relief`]; the
 //! ball's glass is [`super::shatter`]'s); and what happened to a ball besides damage, while it lasts. The kit's glass
 //! wears the ball's turn and two of its states ([`glass`]): it glows while it shoots, from its aim to an eighth after
@@ -24,13 +23,12 @@ use super::looks::{
     self, CRYSTAL, Glyph, ICE, INK_COL, Pose, WHITE_HOT, blend, capsule, light_posed, light_ring, shine,
 };
 use super::strike::Struck;
-use super::{Draw, ring_of, specials};
+use super::{Draw, specials};
 use crate::bold::px;
 use crate::boxlook::{Ball, View};
 use crate::camera::V3;
-use crate::config::{W, ease, lerp, ss};
+use crate::config::{ease, lerp, ss};
 use crate::img::{Img, Rgb8};
-use crate::raster::Glow;
 
 /// The least radius a ball is drawn at on the screen, in pixels (ruling R66): a view wide enough to show a ball smaller
 /// still draws it this big, so its instrument reads. The engine's ball stays [`BALL_R`] whatever the view.
@@ -50,8 +48,6 @@ const SHEET: V3 = [214.0, 238.0, 252.0];
 /// A cluster of ice crystals on a frozen ball's rim, the biggest last (over the others): how far round from the
 /// cluster's middle each stands (radians), how long it is next to the biggest and half its width at its foot (radii).
 const CLUSTER: [(f64, f64, f64); 3] = [(-0.30, 0.55, 0.10), (0.32, 0.42, 0.09), (0.0, 1.0, 0.13)];
-/// How far the target ring starts out, past its closed size, as a share of it.
-const RING_OPEN: f64 = 1.4;
 /// A shooting ball's light on the page (look spike 2's): its reach (page units) and its strength, a share of its side's
 /// colour over 255.
 const SHOOTER: (f64, f64) = (50.0, 0.22);
@@ -231,38 +227,6 @@ fn pending_glyph(m: &Match, play: &Play, side: Side) -> Glyph {
     match play {
         Play::Special { name, .. } => looks::trap_glyph(name).unwrap_or(own),
         _ => own,
-    }
-}
-
-/// Stamps the RGBA sprite `s` with its middle pixel on the screen point `c`, mixing by its alpha times `k` (1: as it
-/// is).
-pub(crate) fn stamp(img: &mut Rgb8, s: &Img<u8>, c: (f64, f64), k: f64) {
-    if !(c.0.is_finite() && c.1.is_finite()) || c.0.abs() > 1e6 || c.1.abs() > 1e6 {
-        return;
-    }
-    let half = (s.w / 2) as i64;
-    let (x0, y0) = (c.0.floor() as i64 - half, c.1.floor() as i64 - half);
-    for sy in 0..s.h {
-        let y = y0 + sy as i64;
-        if y < 0 || y >= img.h as i64 {
-            continue;
-        }
-        for sx in 0..s.w {
-            let x = x0 + sx as i64;
-            let src = s.px(sx, sy);
-            if x < 0 || x >= W as i64 || src[3] == 0 {
-                continue;
-            }
-            let a = if k >= 1.0 {
-                u32::from(src[3])
-            } else {
-                (f64::from(src[3]) * k.max(0.0)).round() as u32
-            };
-            let dst = img.px_mut(x as usize, y as usize);
-            for (d, &v) in dst.iter_mut().zip(&src[..3]) {
-                *d = ((u32::from(v) * a + u32::from(*d) * (255 - a) + 127) / 255) as u8;
-            }
-        }
     }
 }
 
@@ -674,66 +638,5 @@ fn sharp(arr: &mut Img<f32>, c: (f64, f64), k: f64, col: V3, a: f64) {
     ] {
         capsule(arr, p, q, w, col, 0.8 * a);
         capsule(arr, p, q, 0.4 * w, WHITE_HOT, 0.8 * a);
-    }
-}
-
-/// The turn `k`'s target ring at the picture's time, while it shows: its middle on the screen, its radius (pixels), how
-/// far it has closed (0 to 1) and how much of it shows (0 to 1). As big as its shot's reach ([`ring_of`]), and as much
-/// bigger as the floor draws a ball bigger than the zoom does ([`drawn_r`]), so it stays as far out round a drawn
-/// ball; it closes in on the aim from 2.4 times its size through the aim bar, fading in over the first eighth, and
-/// fades out over the eighth after the one.
-fn ring_now(d: &Draw, k: usize) -> Option<((f64, f64), f64, f64, f64)> {
-    let (m, p, z) = (d.m(), d.p, d.z());
-    let turn = &m.turns[k];
-    let [x, y, r] = ring_of(m, turn)?;
-    let eighth = d.bar() / 8.0;
-    let (t0, t1) = (turn.t_aim, turn.t_one);
-    if p < t0 || p >= t1 + eighth {
-        return None;
-    }
-    let u = ((p - t0) / (t1 - t0)).clamp(0.0, 1.0);
-    let a = ((p - t0) / eighth).min(1.0).min(1.0 - (p - t1).max(0.0) / eighth);
-    let rad = (r * z + drawn_r(z) - BALL_R * z) * (1.0 + RING_OPEN * (1.0 - ease(u)));
-    Some((d.at(x, y), rad, u, a))
-}
-
-/// The turn `k`'s target ring ([`ring_now`]) in light, added to `arr` (look spike 2's): a ring of light in the
-/// shooter's colour ([`lifted`]) made cream, a thin white-hot ring in it, and four ticks round it in the colour made
-/// paler, which turn an eighth of a turn as it closes.
-pub(crate) fn ring(arr: &mut Img<f32>, d: &Draw, k: usize) {
-    let Some((c, rad, u, a)) = ring_now(d, k) else {
-        return;
-    };
-    let z = d.z();
-    let col = lifted(d.color(d.m().turns[k].side));
-    light_ring(arr, c, rad, (1.6 * z).max(1.1), col.map(|v| v * 0.55 + 40.0), 0.9 * a);
-    light_ring(arr, c, rad, (0.6 * z).max(0.6), WHITE_HOT, 0.55 * a);
-    for q in 0..4 {
-        let ang = f64::from(q) * dmath::TAU / 4.0 + dmath::PI / 4.0 * u;
-        let (cos, sin) = (dmath::cos(ang), dmath::sin(ang));
-        let (r0, r1) = (rad + 3.0, rad + 3.0 + 7.0 * z);
-        capsule(
-            arr,
-            (c.0 + cos * r0, c.1 + sin * r0),
-            (c.0 + cos * r1, c.1 + sin * r1),
-            (1.2 * z).max(0.8),
-            col.map(|v| v * 0.6 + 60.0),
-            0.8 * a,
-        );
-    }
-}
-
-/// The turn `k`'s target ring's glow, added to `glows` while it shows (look spike 2's): round its middle, 1.1 times
-/// its radius, in the shooter's colour ([`lifted`]) at 0.1 of how much of it shows. At its own strength:
-/// [`super::lit::World::new`] makes it as strong as the mood's `glow_k`.
-pub(crate) fn ring_glow(d: &Draw, k: usize, glows: &mut Vec<Glow>) {
-    if let Some((c, rad, _, a)) = ring_now(d, k) {
-        glows.push(Glow {
-            x: c.0,
-            y: c.1,
-            r: rad * 1.1,
-            col: lifted(d.color(d.m().turns[k].side)),
-            inten: 0.10 * a,
-        });
     }
 }
