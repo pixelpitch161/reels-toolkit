@@ -1020,7 +1020,8 @@ it falls to ash. One form; everything it does is its brain file. Boxing only.
   (`voice-engine-2-instruments.md`), built without a listening round and waiting for the owner's ear.
 - **Balance.** Every hit of its own is multiplied by `TUNE`, every hit on it counts 1.85 times (`FRAIL`). `ballfight
   pairs --only "BASS OBOE" --dmg 0.45 --seeds 12`: 62%, 1% without a K.O., the K.O. at 35 s on average. ALTO SAX, BARI
-  SAX, CLARINET, EUPHONIUM, FLUTE, HORN, ORGAN, PICCOLO, TROMBONE, VIOLIN and VOICE beat it nearly every time.
+  SAX, CLARINET, CONTRABASS, EUPHONIUM, FLUTE, HORN, ORGAN, PICCOLO, TROMBONE, VIOLIN and VOICE beat it nearly every
+  time.
 - **The Classic sound lock** has SARRUSOPHONE v BASS OBOE in the place of SARRUSOPHONE v PIANO.
 
 ### The French Horn, the fourth reworked fighter (Dec 9)

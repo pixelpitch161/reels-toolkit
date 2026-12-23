@@ -31,7 +31,8 @@ written::fights! {
     soprillo_sax: "SOPRILLO SAX" v "TROMBONE",
     oboe: "OBOE" v "TROMBONE",
     english_horn: "ENGLISH HORN" v "TRUMPET",
-    bass_oboe: "BASS OBOE" v "TRUMPET",
+    // (its backing is long held notes, so a fight of ten bars, as the one with the trumpet, is too short to count them)
+    bass_oboe: "BASS OBOE" v "CLARINET",
     bassoon: "BASSOON" v "TRUMPET",
     contrabassoon: "CONTRABASSOON" v "CLARINET",
     alto_clarinet: "ALTO CLARINET" v "FLUTE",
