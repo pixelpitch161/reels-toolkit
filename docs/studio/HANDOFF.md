@@ -17,11 +17,11 @@ guide (`guide\index.html` in the program folder, written with the app's own pict
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
 
-**What it can make.** Any of the 2,862 pairings (54 fighters, each against each of the other 53, either side), on any
+**What it can make.** Any of the 3,192 pairings (57 fighters, each against each of the other 56, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
 sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
 
-**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 54 names,
+**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 57 names,
 `bf_content::themes::PORTED_THEMES` 62).
 
 - **The 20 kit fighters are exact** against the Python kit: ACOUSTIC, ALTO SAX, BASS CLARINET, BASS DRUM, BASSOON,
@@ -30,16 +30,16 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 24 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 22), each with its own move set and VS
+- **The 27 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 22), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
   SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (these three arrived in version 1.10.0,
   Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), SUB-CONTRABASS SAX (Dec 9,
   see "The Sub-contrabass Sax" under the fight rework), SOPRILLO SAX (Dec 9, see "The Soprillo Sax" there), BASS
   TRUMPET (Dec 13, see "The Bass Trumpet" there), VOICE (Dec 18, see "The Voice" there), BASS RECORDER
   (Dec 22, see "The Bass Recorder" there), CONTRA-ALTO CLARINET (Dec 22, see "The Contra-alto Clarinet" there),
-  CIMBASSO (Dec 22, see "The Cimbasso" there), BASS FLUTE
-  (Dec 22, see "The Bass Flute" there). HORN is shown as FRENCH HORN and VOICE as MIC (their roster keys stay HORN and
-  VOICE).
+  CIMBASSO (Dec 22, see "The Cimbasso" there), BASS FLUTE (Dec 22, see "The Bass Flute" there), BASS TROMBONE (Dec 22, see
+  "The Bass Trombone" there), ALTO CLARINET (Dec 22, see "The Alto Clarinet" there), SARRUSOPHONE (Dec 22, see "The
+  Sarrusophone" there). HORN is shown as FRENCH HORN and VOICE as MIC (their roster keys stay HORN and VOICE).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
   tango, heist, horror trap, hot jazz, mambo, prog duel, second line, stadium rock.
 - **The 12 older themes were ported the same way, by eye and ear**: Balkan fire, brass house, dark breakbeat, drift
@@ -788,7 +788,14 @@ overlooked office worker who fights with paperclips. One form; everything it doe
 - **Balance.** Its hits are the design's times 1.7 (`TUNE`) and it is frail, every hit on it counting 1.72 times
   (`FRAIL`, through the ball's `guard`). `ballfight pairs --only "CONTRA-ALTO CLARINET" --dmg 0.45 --seeds 12`: 63%, 1%
   without a K.O., the K.O. at 32 s on average.
+- **It holds its spot while the chain is taut** and while the enemy is in the air (`Mode::Taut` and `Mode::Yank` keep
+  `at`; `contralto::hauls`), and the SYNTH's cables snap against it. The enemy is placed a chain's length from the
+  fighter, so whatever drags the fighter towards the enemy drags the enemy along: the SYNTH's cable once ran both out of
+  the ring that way. The test is `it_sits_fast_while_the_chain_is_taut`. Its shredder takes the enemy past the ropes on
+  purpose, for 2.4 beats, so `tests/all_pairings.rs` allows its enemy 55 frames out there (`TAKES_OUT`), and
+  `tests/second_edition.rs` does not count the time the shredder has it (`shredded`).
 - **The Classic sound lock** gained BASS RECORDER v CONTRA-ALTO CLARINET (the Bass Recorder's partner moved from the PIANO to it).
+  Its line in `golden/classic-windows.txt` was written on Linux: if `classic_golden` asks for another on the PC, write that.
 
 ### The Cimbasso, the seventh fighter born reworked (Dec 22)
 
@@ -808,7 +815,9 @@ enemy, and whoever stands where the open window lands is safe. It has one form, 
   second), WRONG DOOR (five doors: batted in at one, out at another, three times, then the last door falls on it) and
   FULL HOUSE (under 250 HP: an opera house goes up storey by storey behind the far ropes and comes down over the whole
   ring; the Cimbasso holds the one lit square). The specials go one at a time and a front that only stands folds away
-  for them. Its roster kinds (`falling_set`, `mind_glass`, `wrong_door`, `full_house`) carry only names; every number is
+  for them. That counts both fighters in a mirror match: two Cimbassos that ran at each other would each aim at where
+  the other just went and leave the ring within a few steps. A run at an enemy never leaves the ropes; one that stands
+  against them is met from beside it (`open_side`). Its roster kinds (`falling_set`, `mind_glass`, `wrong_door`, `full_house`) carry only names; every number is
   a constant in the brain files, and the picture and the sound work from its own events (`cs_*`, `cg_*`, `cd_*`,
   `ch_*`, listed at the top of each file).
 - **The picture** is `bf-content/src/fighters/cimbasso/`: `flat.rs` draws any painted board in space with thickness,
@@ -824,7 +833,7 @@ enemy, and whoever stands where the open window lands is safe. It has one form, 
 - **The model** (`scripts/models/cimbasso_model.py`, photos and notes in `reference/models/cimbasso/`) was made from
   seven Commons photos.
 - **Balance.** Untuned it won 97%. Its hits are about an eighth weaker and it is frail, every hit on it counting 1.7
-  times (`FRAIL`). `ballfight pairs --only CIMBASSO --dmg 0.45 --seeds 12`: 60%, 2% without a K.O., the K.O. at 32 s
+  times (`FRAIL`). `ballfight pairs --only CIMBASSO --dmg 0.45 --seeds 12`: 58%, 2% without a K.O., the K.O. at 32 s
   on average. Of its houses about 60% hit, 8% spare, 16% miss and 16% are knocked over the wrong way. BASS DRUM,
   DRUMS, TUBA, TURNTABLES and VIOLIN beat it every time.
 - **The Classic sound lock** gained CIMBASSO v PIANO (the list wraps round to its first name).
@@ -861,6 +870,122 @@ polite gentleman in a bowler hat. The design, how it was argued and what was cut
   (`FRAIL` 2). `ballfight pairs --only "BASS FLUTE" --dmg 0.45 --seeds 12`: 64%, 0% without a K.O., the K.O. at 37 s
   on average. ALTO SAX, BARI SAX, DRUMS and FLUTE beat it every time, CONTRA-ALTO CLARINET nearly.
 - **The Classic sound lock** gained CIMBASSO v BASS FLUTE.
+
+### The Bass Trombone, the ninth fighter born reworked (Dec 22)
+
+Another of the ten without pick rounds. Five designers put the same idea first: in Mozart's Don Giovanni the trombones play
+only when the statue of the dead Commendatore speaks. So it is THE STONE GUEST, the politest fighter in the ring, arranging
+your funeral while you are still fighting. Two rounds of critics (an artist, a fight designer, a director) took the built fighter
+apart. Design and what they changed: `2026-12-22-bass-trombone-design.md`. Boxing only; no classic form.
+
+- **The engine** is `bf-sim/src/brain/btrombone.rs` with `btrombone/wreath.rs`, `monument.rs` and `laugh.rs` (tests in
+  `btrombone/tests.rs`): TOMBSTONES (the enemy's own grave slides after it and locks, a curved row of stones shoots up from the
+  ball to it, a tap on the smallest, and they fall on each other one at a time, the biggest on beat 3; a tapped row cannot be
+  stopped; it grows with the hits it lands), CONDOLENCES. (a stone wreath thrown over the enemy like a quoit wobbles like a coin,
+  stops dead, claps flat; quicker the second time, two wreaths from the third), MIND THE STEP. (drums carry the enemy up as a
+  statue, the ball shoots the bottom ones out from under it, goes through what is left, and the enemy hangs over nothing for a beat)
+  and LAST LAUGH! (under 250 HP, once: a row falls against a hooded giant and it holds, the enemy laughs, the second row
+  wakes it, and its hand comes down on a slide for an arm; the enemy lies flat under it). It keeps to the bar line: a
+  row that would start in mid bar waits when a special is due by the next one, and `holds` keeps the enemy from starting a special
+  while it stares at the hand. Its roster kinds (`tombstone`, `wreath`, `monument`, `last_laugh`) carry only names; every number is a
+  constant in the brain files, and the picture and the sound work everything out from the moves' own events (`gs_*`, listed at the
+  top of each file).
+- **The picture** is `bf-content/src/fighters/bass_trombone/`: `stone.rs` is a small kit of real solids (convex blocks with
+  bevels, turned in space, lit by the ring's spotlight, veined, inked, with a true shadow), and everything is made of it: `row.rs`,
+  `wreath.rs`, `monument.rs`, `laugh.rs` (giant and hand), `skyline.rs` (a headstone outside the far ropes for every row that
+  lands) and `finale.rs` (HERE LIES and the loser's name; its own end is MINE.). `portrait.rs` carves the enemy's own model into the
+  stones, `words.rs` cuts words into marble plaques. The VS card's panel is a graveyard whose rows fall and get up again, and a
+  hooded figure in the corner opens its eyes once (`shared/panels.rs`). It brought opt-in look hooks to `bf-picture` (the late
+  banner of LAST LAUGH!, bodies drawn between the balls), all nothing for the others.
+- **The sound** is `sound.rs` on its own voice, Bn1 on the brass engine (`voice-engine-2-instruments.md`), built without a listening
+  round and waiting for the owner's ear. The row is a line of tongued low notes a semitone apart, one a stone; the wreath lands on a
+  three-part Amen; the drums are a chord built up and taken down; the giant's first row stops short of the low B, which a bass
+  trombone has only with its second valve, and the second row has it. What sounds while the band is silent (`Out::Alone`) goes on
+  the effects' bus after the hush: the mix sets a fighter's level by how far its own bus stands over the band, so three
+  seconds of horn over a silent band had turned it down by up to 5 dB for the rest of the fight. A fighter that hushes the band
+  has to do the same.
+- **The model** (`scripts/models/bass_trombone_model.py`) names its parts and stops when two that are not joined come within 3 px.
+- **Balance.** Its hits are the design's times 1.3 (`TUNE`) and it is frail, every hit on it counting 1.75 times (`FRAIL`).
+  `ballfight pairs --only "BASS TROMBONE" --dmg 0.45 --seeds 12`: 61%, 2% without a K.O., the K.O. at 39 s on average. BASS DRUM,
+  BASS FLUTE, CLARINET and HARP beat it every time.
+- **The Classic sound lock** gained BASS TROMBONE v PIANO (the list wraps round to its first name).
+
+### The Alto Clarinet, the tenth fighter born reworked (Dec 22)
+
+One of the ten fighters the owner asked for on Dec 22 with no pick rounds. A player's place in a band is its "chair",
+and wind bands of the 1940s debated taking the alto clarinet's away, so it brought its own: it hits the enemy with a
+chair, sits it down in it, and the chair throws it out. ALTO is also what stop signs say in Mexico and Central America, so a
+red ALTO! octagon stops the music. The design and its brainstorm: `2026-12-22-alto-clarinet-design.md`. Boxing only.
+
+- **The engine** is `bf-sim/src/brain/alto_clarinet.rs` with `alto_clarinet/chairs.rs`, `reaction.rs` and `first.rs`
+  (tests in `alto_clarinet/tests.rs`). TAKE A SEAT: the WHACK on a strong beat, the seat under the enemy a beat later, the
+  way out a beat after that. Every WHACK that lands gets it a better seat (`Seat`: folding chair, office chair, recliner, sofa).
+  MUSICAL CHAIRS (both run round two chairs; one goes, ALTO! stops the band, and the last chair has two endings, by who
+  is nearer), CHAIR REACTION (nine chairs round the ring fall like dominoes, the biggest on the enemy) and FIRST CHAIR
+  (under 250 HP: a folding chair as big as the ring snaps shut on the enemy, the band stops, the clarinet plays five
+  notes alone, and the enemy is thrown at the phone's glass). One special at a time; everything that holds the enemy
+  checks every step that nothing else drives it, and a test holds that against every other fighter. Its roster kinds
+  (`seats`, `musical_chairs`, `chair_reaction`, `first_chair`) carry only names; every number is a constant in the
+  brain files, and the picture and the sound work from its own events (`ac_*`, listed at the top of each file).
+- **The picture** is `bf-content/src/fighters/alto_clarinet/`. Its seats are real low-poly models (`seats.rs`) that
+  fold, spin, recline, tumble and open: `mesh.rs` is a small painter of its own, in the ring's camera, with a depth
+  buffer, hard-banded chrome and an ink line. A frame's seats are drawn once into a sheet and laid on the picture pixel
+  by pixel against its depth, so a ball sits **in** a chair and a leg passes in front of it. `lab.rs` says what is
+  where at a time `t` (a file for each special in `lab/`), `scenes.rs` has the two endings, SEAT TAKEN and CHAIR
+  REMOVED. Its numbers are the engine's, copied: change both. It is a dark fighter, so it brought one opt-in look hook,
+  `wins_colour` (its WINS! and its name on the HUD are a lighter green).
+- **The sound.** `sound.rs`: a figure climbs a chord note further for every better seat (3, 5, 7, 8), so the promotion
+  is a tune; MUSICAL CHAIRS runs round to *Pop Goes the Weasel*; the solo stops on the leading note, and its victory
+  plays the note that was missing. The chairs' own noises stay out of 150 to 1500 Hz, which is the clarinet's. Its
+  instrument is Acl1 on the reed engine (Ac1 is the accordion's), built without a listening round, for the owner's ear;
+  its Composer 2 sheet is in `composer2/idiom/reeds.rs`.
+- **The model** (`scripts/models/alto_clarinet_model.py`, photos and notes in `reference/models/alto_clarinet/`) was
+  made from nine Commons photos.
+- **Balance.** Two hits a bar and frail, every hit on it counting 2.2 times (`FRAIL`). `ballfight pairs --only "ALTO
+  CLARINET" --dmg 0.45 --seeds 12`: 51%, 0% without a K.O., the K.O. at 36 s on average. ALTO SAX, CONTRABASSOON, DRUMS,
+  HARP, SOPRILLO SAX, TIMPANI and TROMBONE beat it every time.
+- **The Classic sound lock** gained BASS TROMBONE v ALTO CLARINET (the Bass Trombone's partner moved from the PIANO to it).
+
+### The Sarrusophone, the eleventh fighter born reworked (Dec 22)
+
+Another of the ten the owner asked for without pick rounds ("do not wait for me - go all the way up until merging"):
+five designers worked three rounds, four of them came to the same idea on their own. Design:
+`2026-12-22-sarrusophone-design.md`. Hardly anyone has built the instrument since about 1930, so it is EXTINCT: a T. rex
+skeleton with the glass ball in its ribs, whose fight runs the dinosaurs' story backwards (bones, rock, dinosaur). One
+form; everything it does is its brain file. Boxing only.
+
+- **The engine** is `bf-sim/src/brain/sarrus.rs` with `sarrus/baby.rs`, `amber.rs` and `meteor.rs` (tests in
+  `sarrus/tests.rs`): STOMP STOMP CHOMP (left foot, right foot, a bite on three, and the tail bats the enemy into the
+  ropes on four; the tail is the score, two to eight bones: a bite that lands adds one, a solid hit knocks one onto the
+  floor to be picked up again; a bite that misses near a rope bites the rope and is fired back; a hard hit in the wind-up
+  knocks the skull off; an enemy that slips behind it gets the tail at once), BABY TEETH (an egg, a small skeleton with
+  the shell for a hat that hangs on the enemy by its teeth, a tug of war, POP; a bigger one each time), STUCK IN AMBER (a
+  drop of amber sets round the enemy, the arms are too short to push it, so the tail bats the block into the ropes, and
+  again as it comes back) and METEOR SNACK (under 250 HP: it catches the rock in its jaws, ploughs back under the push,
+  crunches it, and it beats in its ribs as a heart while the skin grows back; ROAR, and it is alive to the end, biting
+  twice as often). The specials go one at a time and it comes alive once a fight; from level 3 the first amber goes before
+  the next egg. The amber takes hold of anybody: a hopper or a walker is plucked out of its step (`pluck`), and a TUBA or
+  a CELLO in the block can neither swallow nor hold (`quiet`). Its strides and the tail's throws vary with the fight's own
+  dice (`SWAY`, `SHORT`, `WILD`), or every seed of a pair ended alike and the app's Auto-balance could not even it. Its
+  roster kinds (`trex`, `hatchling`, `amber`, `meteor`) carry only names; every number is a constant in the brain files,
+  and the picture and the sound work everything out from the moves' own events (`sx_*`, listed at the top of each file).
+  `brain/pacing.rs`' `HELD` knows its grips.
+- **The picture** is `bf-content/src/fighters/sarrusophone/`: a jointed skeleton, not sprites. `rig.rs` turns every bone (a
+  tapered rod in three flat tones) with the body and draws them far to near on the little pixel canvas of `canvas.rs`;
+  `poses.rs` the key poses, `track.rs` which pose it is in at a time and where its feet stand; `props.rs` prints, dust,
+  dropped bones, the loose skull, the comic words; `hatch.rs`, `amber.rs` and `meteor.rs` a special each. The words stand
+  under the balls, because the HP rings are drawn over everything. It brought two opt-in look hooks: `before_rings` (its
+  body passes in front of the HP rings) and `hud_alias` (its bar reads SARRUSOSAURUS once it is alive). A win: it lays one
+  more egg, and what hatches from that one is alive. A loss: the skeleton falls apart, bone by bone. Its VS-card panel is
+  a trackway of three-toed prints in layered rock (`shared/panels.rs`).
+- **The sound** is `sound.rs` on its own voice, Sr1 on the reed engine (`voice-engine-2-instruments.md`; the rattle of the
+  blades, the roar of a loud wave down a metal cone), built without a listening round and waiting for the owner's ear.
+  Its tail bones are a xylophone's, as in Saint-Saens' Fossils. Its Composer 2 sheet is in `composer2/idiom/reeds.rs`.
+- **Balance.** It is braced against a second broken bar in a row (`BRACED`), or quick fighters would never let it bite, and
+  it is frail, every hit on it counting 1.4 times (`FRAIL`). `ballfight pairs --only SARRUSOPHONE --dmg 0.45 --seeds 12`:
+  62%, none without a K.O., the K.O. at 33 s on average. ALTO SAX, BASS DRUM, BASS RECORDER, CLARINET,
+  CONTRA-ALTO CLARINET, FLUTE, ORGAN and TROMBONE beat it nearly every time.
+- **The Classic sound lock** gained SARRUSOPHONE v PIANO (the list wraps round to its first name).
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
 

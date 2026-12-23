@@ -637,7 +637,7 @@ impl<'a> Fight<'a> {
         let d = geom::add(geom::scale(away, 0.8), geom::scale(cur, 0.2));
         b.v = geom::scale(geom::div(d, geom::norm(d) + 1e-12), v_shared);
         // the rework: a heavy knock is multiplied and starts an exchange (`k` itself without it)
-        let k = crate::brain::pacing::on_knock(self, vic, k);
+        let k = crate::brain::pacing::on_knock(self, vic, k * crate::brain::btrombone::steady(self, vic));
         let b = &mut self.balls[vic];
         b.boost = geom::py_max(b.boost, k);
     }
@@ -1000,7 +1000,8 @@ impl<'a> Fight<'a> {
     /// Whether fighter `k`'s ability in `slot` waits because it could do nothing now ([`abilities::in_the_way`]): from
     /// the second edition of the fight rework's ground rules on. A fight made before it drops the ability, as it did.
     fn in_the_way(&self, k: usize, slot: Slot) -> bool {
-        self.rules.edition() >= 2 && abilities::in_the_way(self, k, slot.of(self.balls[k].cfg))
+        (self.rules.edition() >= 2 || crate::brain::btrombone::on(self, k))
+            && abilities::in_the_way(self, k, slot.of(self.balls[k].cfg))
     }
 
     /// `abilities_step`'s gates (`fight.py` 3035 to 3049), for an unlock that is not locked: a rewind (3035 to 3036), a

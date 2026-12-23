@@ -9,6 +9,7 @@ use serde_json::Value as Json;
 use crate::roster::{Entry, RosterError, join};
 
 pub mod altissimo;
+pub mod amber;
 pub mod arc;
 pub mod bad_edit;
 pub mod barrage;
@@ -17,6 +18,7 @@ pub mod below_hearing;
 pub mod buzz;
 pub mod buzz_roll;
 pub mod cannons;
+pub mod chair_reaction;
 pub mod clamp;
 pub mod company_front;
 pub mod constrict;
@@ -32,6 +34,7 @@ pub mod earthquake;
 pub mod encore;
 pub mod endless;
 pub mod far;
+pub mod first_chair;
 pub mod five_octaves;
 pub mod flam;
 pub mod flank;
@@ -45,6 +48,7 @@ pub mod full_house;
 pub mod full_set;
 pub mod great_serpent;
 pub mod greatest_hits;
+pub mod hatchling;
 pub mod headstock;
 pub mod heartbeat;
 pub mod hive;
@@ -54,12 +58,16 @@ pub mod hot_pipes;
 pub mod inversion;
 pub mod joke;
 pub mod lash;
+pub mod last_laugh;
 pub mod lights_out;
 pub mod magnet;
 pub mod melody;
+pub mod meteor;
 pub mod mind_glass;
+pub mod monument;
 pub mod mountain;
 pub mod multiball;
+pub mod musical_chairs;
 pub mod neither;
 pub mod not_a_euphonium;
 pub mod octave;
@@ -120,6 +128,7 @@ pub mod water_key;
 pub mod whip;
 pub mod word_steps;
 pub mod world;
+pub mod wreath;
 pub mod wrong_door;
 pub mod years;
 
@@ -370,6 +379,12 @@ pub enum AbilityKind {
     DooWop,
     /// `word_steps`: VOICE's WORD STEPS (a Studio kind).
     WordSteps,
+    /// `wreath`: BASS TROMBONE's CONDOLENCES. (a Studio kind).
+    Wreath,
+    /// `monument`: BASS TROMBONE's MIND THE STEP. (a Studio kind).
+    Monument,
+    /// `last_laugh`: BASS TROMBONE's LAST LAUGH! (a Studio kind).
+    LastLaugh,
     /// `earthquake`: VOICE's MIC DROP (a Studio kind).
     Earthquake,
     /// `stuck_loop`: BASS RECORDER's STUCK ON REPEAT (a Studio kind).
@@ -396,6 +411,18 @@ pub enum AbilityKind {
     UpAndAway,
     /// `one_drop`: BASS FLUTE's ONE DROP (a Studio kind).
     OneDrop,
+    /// `musical_chairs`: ALTO CLARINET's MUSICAL CHAIRS (a Studio kind).
+    MusicalChairs,
+    /// `chair_reaction`: ALTO CLARINET's CHAIR REACTION (a Studio kind).
+    ChairReaction,
+    /// `first_chair`: ALTO CLARINET's FIRST CHAIR (a Studio kind).
+    FirstChair,
+    /// `hatchling`: SARRUSOPHONE's BABY TEETH (a Studio kind).
+    Hatchling,
+    /// `amber`: SARRUSOPHONE's STUCK IN AMBER (a Studio kind).
+    Amber,
+    /// `meteor`: SARRUSOPHONE's METEOR SNACK (a Studio kind).
+    Meteor,
     /// `counting_sheep`: VIBRAPHONE's COUNTING SHEEP (a Studio kind).
     CountingSheep,
     /// `vibe_check`: VIBRAPHONE's VIBE CHECK (a Studio kind).
@@ -606,6 +633,12 @@ pub enum AbilitySettings {
     DooWop(doo_wop::DooWopCfg),
     /// Kind `word_steps`.
     WordSteps(word_steps::WordStepsCfg),
+    /// Kind `wreath`.
+    Wreath(wreath::WreathCfg),
+    /// Kind `monument`.
+    Monument(monument::MonumentCfg),
+    /// Kind `last_laugh`.
+    LastLaugh(last_laugh::LastLaughCfg),
     /// Kind `earthquake`.
     Earthquake(earthquake::EarthquakeCfg),
     /// Kind `stuck_loop`.
@@ -632,6 +665,18 @@ pub enum AbilitySettings {
     UpAndAway(up_and_away::UpAndAwayCfg),
     /// Kind `one_drop`.
     OneDrop(one_drop::OneDropCfg),
+    /// Kind `musical_chairs`.
+    MusicalChairs(musical_chairs::MusicalChairsCfg),
+    /// Kind `chair_reaction`.
+    ChairReaction(chair_reaction::ChairReactionCfg),
+    /// Kind `first_chair`.
+    FirstChair(first_chair::FirstChairCfg),
+    /// Kind `hatchling`.
+    Hatchling(hatchling::HatchlingCfg),
+    /// Kind `amber`.
+    Amber(amber::AmberCfg),
+    /// Kind `meteor`.
+    Meteor(meteor::MeteorCfg),
     /// Kind `counting_sheep`.
     CountingSheep(counting_sheep::CountingSheepCfg),
     /// Kind `vibe_check`.
@@ -748,6 +793,9 @@ impl AbilityKind {
             AbilityKind::NotAEuphonium => "not_a_euphonium",
             AbilityKind::DooWop => "doo_wop",
             AbilityKind::WordSteps => "word_steps",
+            AbilityKind::Wreath => "wreath",
+            AbilityKind::Monument => "monument",
+            AbilityKind::LastLaugh => "last_laugh",
             AbilityKind::Earthquake => "earthquake",
             AbilityKind::StuckLoop => "stuck_loop",
             AbilityKind::BadEdit => "bad_edit",
@@ -761,6 +809,12 @@ impl AbilityKind {
             AbilityKind::PrivateCloud => "private_cloud",
             AbilityKind::UpAndAway => "up_and_away",
             AbilityKind::OneDrop => "one_drop",
+            AbilityKind::MusicalChairs => "musical_chairs",
+            AbilityKind::ChairReaction => "chair_reaction",
+            AbilityKind::FirstChair => "first_chair",
+            AbilityKind::Hatchling => "hatchling",
+            AbilityKind::Amber => "amber",
+            AbilityKind::Meteor => "meteor",
             AbilityKind::CountingSheep => "counting_sheep",
             AbilityKind::VibeCheck => "vibe_check",
             AbilityKind::SweetDreams => "sweet_dreams",
@@ -874,6 +928,9 @@ impl AbilityKind {
             "not_a_euphonium" if not_a_euphonium::PORTED => AbilityKind::NotAEuphonium,
             "doo_wop" if doo_wop::PORTED => AbilityKind::DooWop,
             "word_steps" if word_steps::PORTED => AbilityKind::WordSteps,
+            "wreath" if wreath::PORTED => AbilityKind::Wreath,
+            "monument" if monument::PORTED => AbilityKind::Monument,
+            "last_laugh" if last_laugh::PORTED => AbilityKind::LastLaugh,
             "earthquake" if earthquake::PORTED => AbilityKind::Earthquake,
             "stuck_loop" if stuck_loop::PORTED => AbilityKind::StuckLoop,
             "bad_edit" if bad_edit::PORTED => AbilityKind::BadEdit,
@@ -887,6 +944,12 @@ impl AbilityKind {
             "private_cloud" if private_cloud::PORTED => AbilityKind::PrivateCloud,
             "up_and_away" if up_and_away::PORTED => AbilityKind::UpAndAway,
             "one_drop" if one_drop::PORTED => AbilityKind::OneDrop,
+            "musical_chairs" if musical_chairs::PORTED => AbilityKind::MusicalChairs,
+            "chair_reaction" if chair_reaction::PORTED => AbilityKind::ChairReaction,
+            "first_chair" if first_chair::PORTED => AbilityKind::FirstChair,
+            "hatchling" if hatchling::PORTED => AbilityKind::Hatchling,
+            "amber" if amber::PORTED => AbilityKind::Amber,
+            "meteor" if meteor::PORTED => AbilityKind::Meteor,
             "counting_sheep" if counting_sheep::PORTED => AbilityKind::CountingSheep,
             "vibe_check" if vibe_check::PORTED => AbilityKind::VibeCheck,
             "sweet_dreams" if sweet_dreams::PORTED => AbilityKind::SweetDreams,
@@ -999,6 +1062,9 @@ impl AbilityKind {
             AbilityKind::NotAEuphonium => not_a_euphonium::REQUIRED,
             AbilityKind::DooWop => doo_wop::REQUIRED,
             AbilityKind::WordSteps => word_steps::REQUIRED,
+            AbilityKind::Wreath => wreath::REQUIRED,
+            AbilityKind::Monument => monument::REQUIRED,
+            AbilityKind::LastLaugh => last_laugh::REQUIRED,
             AbilityKind::Earthquake => earthquake::REQUIRED,
             AbilityKind::StuckLoop => stuck_loop::REQUIRED,
             AbilityKind::BadEdit => bad_edit::REQUIRED,
@@ -1012,6 +1078,12 @@ impl AbilityKind {
             AbilityKind::PrivateCloud => private_cloud::REQUIRED,
             AbilityKind::UpAndAway => up_and_away::REQUIRED,
             AbilityKind::OneDrop => one_drop::REQUIRED,
+            AbilityKind::MusicalChairs => musical_chairs::REQUIRED,
+            AbilityKind::ChairReaction => chair_reaction::REQUIRED,
+            AbilityKind::FirstChair => first_chair::REQUIRED,
+            AbilityKind::Hatchling => hatchling::REQUIRED,
+            AbilityKind::Amber => amber::REQUIRED,
+            AbilityKind::Meteor => meteor::REQUIRED,
             AbilityKind::CountingSheep => counting_sheep::REQUIRED,
             AbilityKind::VibeCheck => vibe_check::REQUIRED,
             AbilityKind::SweetDreams => sweet_dreams::REQUIRED,
@@ -1126,6 +1198,9 @@ impl AbilityKind {
             AbilityKind::NotAEuphonium => not_a_euphonium::ALLOWED,
             AbilityKind::DooWop => doo_wop::ALLOWED,
             AbilityKind::WordSteps => word_steps::ALLOWED,
+            AbilityKind::Wreath => wreath::ALLOWED,
+            AbilityKind::Monument => monument::ALLOWED,
+            AbilityKind::LastLaugh => last_laugh::ALLOWED,
             AbilityKind::Earthquake => earthquake::ALLOWED,
             AbilityKind::StuckLoop => stuck_loop::ALLOWED,
             AbilityKind::BadEdit => bad_edit::ALLOWED,
@@ -1139,6 +1214,12 @@ impl AbilityKind {
             AbilityKind::PrivateCloud => private_cloud::ALLOWED,
             AbilityKind::UpAndAway => up_and_away::ALLOWED,
             AbilityKind::OneDrop => one_drop::ALLOWED,
+            AbilityKind::MusicalChairs => musical_chairs::ALLOWED,
+            AbilityKind::ChairReaction => chair_reaction::ALLOWED,
+            AbilityKind::FirstChair => first_chair::ALLOWED,
+            AbilityKind::Hatchling => hatchling::ALLOWED,
+            AbilityKind::Amber => amber::ALLOWED,
+            AbilityKind::Meteor => meteor::ALLOWED,
             AbilityKind::CountingSheep => counting_sheep::ALLOWED,
             AbilityKind::VibeCheck => vibe_check::ALLOWED,
             AbilityKind::SweetDreams => sweet_dreams::ALLOWED,
@@ -1259,6 +1340,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::NotAEuphonium => AbilitySettings::NotAEuphonium(not_a_euphonium::parse(e, prefix, ab)?),
         AbilityKind::DooWop => AbilitySettings::DooWop(doo_wop::parse(e, prefix, ab)?),
         AbilityKind::WordSteps => AbilitySettings::WordSteps(word_steps::parse(e, prefix, ab)?),
+        AbilityKind::Wreath => AbilitySettings::Wreath(wreath::parse(e, prefix, ab)?),
+        AbilityKind::Monument => AbilitySettings::Monument(monument::parse(e, prefix, ab)?),
+        AbilityKind::LastLaugh => AbilitySettings::LastLaugh(last_laugh::parse(e, prefix, ab)?),
         AbilityKind::Earthquake => AbilitySettings::Earthquake(earthquake::parse(e, prefix, ab)?),
         AbilityKind::StuckLoop => AbilitySettings::StuckLoop(stuck_loop::parse(e, prefix, ab)?),
         AbilityKind::BadEdit => AbilitySettings::BadEdit(bad_edit::parse(e, prefix, ab)?),
@@ -1272,6 +1356,12 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::PrivateCloud => AbilitySettings::PrivateCloud(private_cloud::parse(e, prefix, ab)?),
         AbilityKind::UpAndAway => AbilitySettings::UpAndAway(up_and_away::parse(e, prefix, ab)?),
         AbilityKind::OneDrop => AbilitySettings::OneDrop(one_drop::parse(e, prefix, ab)?),
+        AbilityKind::MusicalChairs => AbilitySettings::MusicalChairs(musical_chairs::parse(e, prefix, ab)?),
+        AbilityKind::ChairReaction => AbilitySettings::ChairReaction(chair_reaction::parse(e, prefix, ab)?),
+        AbilityKind::FirstChair => AbilitySettings::FirstChair(first_chair::parse(e, prefix, ab)?),
+        AbilityKind::Hatchling => AbilitySettings::Hatchling(hatchling::parse(e, prefix, ab)?),
+        AbilityKind::Amber => AbilitySettings::Amber(amber::parse(e, prefix, ab)?),
+        AbilityKind::Meteor => AbilitySettings::Meteor(meteor::parse(e, prefix, ab)?),
         AbilityKind::CountingSheep => AbilitySettings::CountingSheep(counting_sheep::parse(e, prefix, ab)?),
         AbilityKind::VibeCheck => AbilitySettings::VibeCheck(vibe_check::parse(e, prefix, ab)?),
         AbilityKind::SweetDreams => AbilitySettings::SweetDreams(sweet_dreams::parse(e, prefix, ab)?),
@@ -1385,6 +1475,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::NotAEuphonium => not_a_euphonium::check(e, prefix, ab),
         AbilityKind::DooWop => doo_wop::check(e, prefix, ab),
         AbilityKind::WordSteps => word_steps::check(e, prefix, ab),
+        AbilityKind::Wreath => wreath::check(e, prefix, ab),
+        AbilityKind::Monument => monument::check(e, prefix, ab),
+        AbilityKind::LastLaugh => last_laugh::check(e, prefix, ab),
         AbilityKind::Earthquake => earthquake::check(e, prefix, ab),
         AbilityKind::StuckLoop => stuck_loop::check(e, prefix, ab),
         AbilityKind::BadEdit => bad_edit::check(e, prefix, ab),
@@ -1398,6 +1491,12 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::PrivateCloud => private_cloud::check(e, prefix, ab),
         AbilityKind::UpAndAway => up_and_away::check(e, prefix, ab),
         AbilityKind::OneDrop => one_drop::check(e, prefix, ab),
+        AbilityKind::MusicalChairs => musical_chairs::check(e, prefix, ab),
+        AbilityKind::ChairReaction => chair_reaction::check(e, prefix, ab),
+        AbilityKind::FirstChair => first_chair::check(e, prefix, ab),
+        AbilityKind::Hatchling => hatchling::check(e, prefix, ab),
+        AbilityKind::Amber => amber::check(e, prefix, ab),
+        AbilityKind::Meteor => meteor::check(e, prefix, ab),
         AbilityKind::CountingSheep => counting_sheep::check(e, prefix, ab),
         AbilityKind::VibeCheck => vibe_check::check(e, prefix, ab),
         AbilityKind::SweetDreams => sweet_dreams::check(e, prefix, ab),

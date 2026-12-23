@@ -83,6 +83,26 @@ pub enum Pic {
     F64(Img<f64>),
 }
 
+impl Pic {
+    /// Pixel `i` (`y * W + x`).
+    pub fn at(&self, i: usize) -> V3 {
+        std::array::from_fn(|c| match self {
+            Pic::F32(a) => f64::from(a.data[i * a.c + c]),
+            Pic::F64(a) => a.data[i * a.c + c],
+        })
+    }
+
+    /// Sets pixel `i`.
+    pub fn set(&mut self, i: usize, col: V3) {
+        for (c, v) in col.into_iter().enumerate() {
+            match self {
+                Pic::F32(a) => a.data[i * a.c + c] = v as f32,
+                Pic::F64(a) => a.data[i * a.c + c] = v,
+            }
+        }
+    }
+}
+
 /// What the painter pass drew for a ball: Python's `drawn[k] = (s, rp)`, in the order the balls were drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawnBall {
@@ -264,6 +284,12 @@ pub trait Look: Send + Sync {
     /// The colour its name, HP bar and level pips take on the HUD, for a fighter whose own colour is too dark to
     /// read there (SUB-CONTRABASS SAX's pitch black); `None`: its roster colour.
     fn hud_colour(&self) -> Option<[f64; 3]> {
+        None
+    }
+
+    /// The colour of its WINS! when it has won, for a fighter whose own colour is too dark to read over the crowd;
+    /// `None`: its roster colour.
+    fn wins_colour(&self) -> Option<[f64; 3]> {
         None
     }
 
@@ -602,6 +628,12 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// Opt-in: seconds its own side banner (N4) for the move `name` waits after the move has started before it comes
+    /// in; 0 (the default) is with the move. BASS TROMBONE: LAST LAUGH! is only said once the hand has come down.
+    fn bold_banner_wait(&self, p: &PictureCtx, name: &str) -> f64 {
+        0.0
+    }
+
     /// Opt-in: the name its own hit `e` shows over its number, as HN2 names a rope slam (a name wins over ROPE
     /// SLAM when the two land together). SOPRILLO SAX: 33 CENTIMETRES' tally, which throws the enemy into a rope.
     fn hit_name(&self, p: &PictureCtx, e: &Event) -> Option<&'static str> {
@@ -699,6 +731,18 @@ pub trait Look: Send + Sync {
     /// Opt-in `after_post(img, F, drawn)`: the frame in bytes after the post effects, before the count-in; what it
     /// notes goes to the frame's draw log (`ui._note`). TURNTABLES: the VHS rewind and its glyph; VIOLA: the rests.
     fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {}
+
+    /// Opt-in: the frame's pixels (`y * W + x`) where this fighter's own body stands in front of the bold look's HP
+    /// rings, which are drawn after everything else: the rings pass behind these. `depth` is the finished picture's
+    /// depth, so what something nearer covers can be left out. SARRUSOPHONE: the T. rex round its ball.
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
+        Vec::new()
+    }
+
+    /// Opt-in: the name its bar shows at `t` instead of its own. SARRUSOPHONE: what it is once it is alive.
+    fn hud_alias(&self, p: &PictureCtx, t: f64) -> Option<&'static str> {
+        None
+    }
 
     // ------------------------------------------------------------ VIOLA's opt-ins (plan m4 Task 11)
     // Three more of #42's layers no hook above can express (`picture_patches.py`, its VIOLA section). Each default

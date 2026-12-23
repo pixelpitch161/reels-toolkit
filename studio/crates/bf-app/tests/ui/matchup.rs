@@ -195,7 +195,7 @@ fn the_whole_roster_is_offered_on_the_desk() {
     let _gpu = gpu();
     let vm = crate::music::kit_vm("bassclarinet_vs_bassoon", Some(RecipeRow::Fighters), false);
     let fighters = vm.roster.clone().expect("the roster").fighters;
-    assert!(fighters.len() >= 55, "{} fighters", fighters.len());
+    assert!(fighters.len() >= 58, "{} fighters", fighters.len());
     let harness = roster(vm);
     assert!(
         harness

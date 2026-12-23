@@ -924,6 +924,56 @@
    "idiom": "breath"
   },
   {
+   "name": "BASS TROMBONE",
+   "color": [216, 252, 240],
+   "dark": [72, 104, 98],
+   "corner": "red",
+   "view": [0, 16, 0],
+   "weapon": {"kind": "tombstone", "style": "tombstone", "name": "TOMBSTONES"},
+   "abilities": {
+    "unlock1": {"name": "CONDOLENCES.", "kind": "wreath", "every_bars": 5},
+    "unlock2": {"name": "MIND THE STEP.", "kind": "monument", "every_bars": 6},
+    "low": {"name": "LAST LAUGH!", "kind": "last_laugh"}
+   },
+   "pp": "BASS TROMBONE",
+   "register": [34, 65],
+   "idiom": "fanfare"
+  },
+  {
+   "name": "ALTO CLARINET",
+   "color": [8, 76, 56],
+   "dark": [2, 34, 26],
+   "corner": "red",
+   "view": [0, 18, 0],
+   "weapon": {"kind": "seats", "style": "seats", "name": "TAKE A SEAT"},
+   "abilities": {
+    "unlock1": {"name": "MUSICAL CHAIRS", "kind": "musical_chairs", "every_bars": 5},
+    "unlock2": {"name": "CHAIR REACTION", "kind": "chair_reaction", "every_bars": 6},
+    "low": {"name": "FIRST CHAIR", "kind": "first_chair"}
+   },
+   "pp": "ALTO CLARINET",
+   "register": [43, 72],
+   "idiom": "chalumeau"
+  },
+  {
+   "name": "SARRUSOPHONE",
+   "color": [92, 134, 0],
+   "dark": [36, 60, 4],
+   "corner": "red",
+   "view": [0, 16, 0],
+   "weapon": {"kind": "trex", "style": "trex", "name": "STOMP STOMP CHOMP"},
+   "abilities": {
+    "unlock1": {"name": "BABY TEETH", "kind": "hatchling", "every_bars": 5},
+    "unlock2": {"name": "STUCK IN AMBER", "kind": "amber", "every_bars": 6},
+    "low": {"name": "METEOR SNACK", "kind": "meteor"}
+   },
+   "pp": "SARRUSOPHONE",
+   "register": [25, 49],
+   "idiom": "bass"
+  },
+  {
+  },
+  {
    "name": "VIBRAPHONE",
    "color": [244, 184, 160],
    "dark": [138, 90, 78],

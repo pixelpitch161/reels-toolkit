@@ -14,7 +14,9 @@
 //! not multiples of the register's, so the tube plays an octave (a cone) or a twelfth (a cylinder) up; on a slur across
 //! registers each resonance hands its swing to the nearest new one. What comes out is the pressure's swing rising with
 //! frequency up to the cutoff, a little breath heard directly, the pads' knocks, then the formants the bell and the
-//! mouthpiece give.
+//! mouthpiece give. The sarrusophone (Sr1) adds four things of its own, off for every other reed: a lip that
+//! opens as it is blown harder, its two blades' knock each time they shut, the crests leaning over on their way down
+//! its wide metal cone, and low notes as loud as its high ones.
 //!
 //! The player tunes each note before playing it (a trial run at its pressure, the fingering moved until it plays in
 //! tune, and if it will not speak a little more or less breath, a firmer or looser lip, another throat, up to nine
@@ -54,6 +56,8 @@ const JOIN: f64 = 0.012;
 /// How long a released note rings on after its breath stops, s (the sketch's lines end half a second after the
 /// last note; the bore has died away well within this).
 const RING: f64 = 0.25;
+/// Where [`Reed::tall`] changes nothing, Hz.
+const TALL_AT: f64 = 130.0;
 /// A bagpipe's grace note: the chanter's high G before each note, s (the sketch's `GRACE`).
 const GRACE: f64 = 0.032;
 /// The amounts the techniques are played at (the round's riffs').
@@ -117,12 +121,23 @@ pub struct Reed {
     pub mp_h: f64,
     /// The embouchure: how much air the open reed lets through.
     pub zeta: f64,
+    /// How the embouchure opens as the player blows harder: `zeta` times the first at velocity 0, the second at 1
+    /// ((1, 1): the lip holds one opening).
+    pub open: (f64, f64),
     /// The blowing pressure at velocity 0 and at 1, as a part of what shuts the reed.
     pub g_lo: f64,
     pub g_hi: f64,
     /// The reed's own resonance (with the lip on it), Hz, and its damping (the lip).
     pub reed_f: f64,
     pub reed_d: f64,
+    /// The two blades of a double reed knocking together each time it shuts: how loud, their ring's Hz and its Q
+    /// (0 loud: not heard). The harder they shut the louder, no two knocks alike: on a low note each is heard on its
+    /// own, a rattle; higher up they run into the tone.
+    pub clap: (f64, f64, f64),
+    /// A wide metal cone's steepening: how much sooner a crest gets to the bell than the air at rest, s for each unit
+    /// of pressure at the hardest blowing (a crest travels faster than a trough, so a loud wave leans over and
+    /// brightens; 0 none).
+    pub steep: f64,
     /// The open end's cutoff (the tone-hole lattice and the bell), Hz.
     pub fc: f64,
     /// The radiation's corner (below it the sound comes out rising with frequency), Hz.
@@ -152,6 +167,9 @@ pub struct Reed {
     pub drift: f64,
     /// The sound's colour as heard (Hz, dB, Q): the mouthpiece's baffle, the bell.
     pub form: &'static [(f64, f64, f64)],
+    /// How much louder the long tube of a low note sounds than the short one of a high note: the level grows as the
+    /// pitch falls, to this power (from [`TALL_AT`] Hz; 0 as the bore gives it).
+    pub tall: f64,
     /// A darkening of what is heard, Hz (0 none), and the high-pass under it, Hz.
     pub lp_out: f64,
     pub hp_out: f64,
@@ -220,10 +238,13 @@ const BASE: Reed = Reed {
     mp_q: 2.0,
     mp_h: 0.0,
     zeta: 0.32,
+    open: (1.0, 1.0),
     g_lo: 0.38,
     g_hi: 0.72,
     reed_f: 2000.0,
     reed_d: 0.35,
+    clap: (0.0, 2000.0, 1.0),
+    steep: 0.0,
     fc: 1300.0,
     rad_f: 1300.0,
     breath: 0.012,
@@ -241,6 +262,7 @@ const BASE: Reed = Reed {
     jitter: 0.004,
     drift: 1.0,
     form: &[],
+    tall: 0.0,
     lp_out: 0.0,
     hp_out: 40.0,
     gain: 1.0,
@@ -336,6 +358,21 @@ const CLARINET: Reed = Reed {
     fc: 1500.0,
     rad_f: 1500.0,
     ..BASE
+};
+/// The alto clarinet (E flat): the clarinet's cylinder half as long again, a fifth lower, with a curved metal neck and an
+/// upturned metal bell. Its registers change a fifth lower than the clarinet's; a softer, wider reed and a lower
+/// lattice, so darker and a little breathier than the clarinet, without the bass clarinet's boom.
+const ALTO_CLARINET: Reed = Reed {
+    regs: &[(61.0, 1.0), (77.0, 3.0), (99.0, 5.0)],
+    rad2: 0.75,
+    rdir: 0.45,
+    reed_f: 2100.0,
+    fc: 1150.0,
+    rad_f: 1150.0,
+    breath: 0.016,
+    key_t: 0.007,
+    form: &[(220.0, 3.0, 0.6)],
+    ..CLARINET
 };
 const BASS_CLARINET: Reed = Reed {
     regs: &[(56.0, 1.0), (72.0, 3.0), (99.0, 5.0)],
@@ -460,6 +497,47 @@ const CONTRABASSOON: Reed = Reed {
     mp_f: 300.0,
     mp_q: 2.0,
     mp_h: 3.5,
+    ..BASE
+};
+/// The sarrusophone, the E flat contrabass (Gautrot's brass answer to the bassoons, for playing outdoors): a wide
+/// double reed on a wide metal cone. Its tube, about 4.7 m with its crook, sounds D flat 1, so the cone's missing tip
+/// is some 28 cm, and the reed's notch in the overtones lies high: the narrow, rich pulse comes through whole. The
+/// wide bore with its big holes loses more to the air than a bassoon's: lower, broader resonances (so it speaks at
+/// once, where the contrabassoon takes its time) up to a higher cutoff, and a crook too wide to ring on one overtone
+/// as a bassoon's bocal does. The lip gives as it is blown harder and the crests lean over on the way down the metal,
+/// so it opens from a round tone to a roar, and at the bottom the two blades are heard knocking, one stroke at a time.
+/// It fingers like a saxophone: one tube up to E2, the octave key to E3, then the twelfth.
+const SARRUSOPHONE: Reed = Reed {
+    x0: 0.28,
+    comb: 0.7,
+    regs: &[(40.0, 1.0), (52.0, 2.0), (99.0, 3.0)],
+    vent_low: 0.03,
+    vent_high: 0.15,
+    peak: 11.0,
+    qk: 0.4,
+    zeta: 0.5,
+    open: (0.75, 1.25),
+    g_lo: 0.47,
+    g_hi: 0.84,
+    reed_f: 1250.0,
+    reed_d: 0.48,
+    clap: (0.15, 1400.0, 1.6),
+    steep: 0.00042,
+    fc: 640.0,
+    rad_f: 640.0,
+    rad2: 1.0,
+    rdir: 1.0,
+    mp_f: 330.0,
+    mp_q: 1.2,
+    mp_h: 0.6,
+    tkick: 0.06,
+    zkick: 0.5,
+    keys: 0.01,
+    key_t: 0.01,
+    form: &[(130.0, 4.0, 0.8), (1100.0, 5.0, 1.4), (2500.0, 3.0, 1.4)],
+    tall: 0.35,
+    gain: 1.2,
+    growl_f: 74.0,
     ..BASE
 };
 
@@ -629,6 +707,12 @@ impl ReedParts {
         drones: None,
         vibrato: (0.0, 5.0, 0.3),
     };
+    /// Acl1, the alto clarinet in E flat: veiled and warm, between the two.
+    pub const ACL1: ReedParts = ReedParts {
+        reed: &ALTO_CLARINET,
+        drones: None,
+        vibrato: (7.0, 4.8, 0.35),
+    };
     /// Bc1, the bass clarinet: deep and woody.
     pub const BC1: ReedParts = ReedParts {
         reed: &BASS_CLARINET,
@@ -693,6 +777,13 @@ impl ReedParts {
         reed: &BASS_SAX,
         drones: None,
         vibrato: (14.0, 4.3, 0.4),
+    };
+    /// Sr1, the E flat contrabass sarrusophone: a double reed on a wide brass cone, rough, open and loud, its low
+    /// notes rattling stroke by stroke; the jaw's vibrato, a saxophone's.
+    pub const SR1: ReedParts = ReedParts {
+        reed: &SARRUSOPHONE,
+        drones: None,
+        vibrato: (15.0, 5.0, 0.35),
     };
     /// Sx1, the sub-contrabass saxophone: the bass an octave down, darker and slower still, its vibrato slower.
     pub const SX1: ReedParts = ReedParts {
@@ -862,6 +953,55 @@ impl Bq {
     }
 }
 
+/// The wave leaning over on its way down a metal cone ([`Reed::steep`]): each sample gets to the bell sooner the
+/// higher its pressure, and where a crest would pass the trough ahead of it the two meet in a jump.
+struct Lean {
+    /// Samples sooner for each unit of pressure, and the whole trip's delay (the most a crest can gain).
+    k: f64,
+    d0: f64,
+    /// The last sample's arrival and its pressure, the samples counted in, and the next one to come out.
+    last_at: f64,
+    last: f64,
+    n: usize,
+    next: usize,
+    ring: [f64; Lean::LEN],
+}
+
+impl Lean {
+    const LEN: usize = 512;
+    /// The most a pressure counts for (the reed's own swing stays well inside it).
+    const MOST: f64 = 3.0;
+
+    fn new(steep: f64, fs: f64) -> Lean {
+        let k = (steep * fs).clamp(0.0, 60.0);
+        Lean {
+            k,
+            d0: k * Lean::MOST,
+            last_at: 0.0,
+            last: 0.0,
+            n: 0,
+            next: 0,
+            ring: [0.0; Lean::LEN],
+        }
+    }
+
+    /// The pressure at the mouthpiece in, the pressure at the bell out (`d0` samples later); `push` how hard it is
+    /// blown, a part of the hardest.
+    fn tick(&mut self, x: f64, push: f64) -> f64 {
+        let k = self.k * push.clamp(0.0, 1.0);
+        let at = (self.n as f64 + self.d0 - k * x.clamp(-Lean::MOST, Lean::MOST)).max(self.last_at + 0.05);
+        while (self.next as f64) <= at {
+            let u = ((self.next as f64 - self.last_at) / (at - self.last_at)).clamp(0.0, 1.0);
+            self.ring[self.next % Lean::LEN] = self.last + (x - self.last) * u;
+            self.next += 1;
+        }
+        (self.last_at, self.last) = (at, x);
+        let y = self.ring[self.n % Lean::LEN];
+        self.n += 1;
+        y
+    }
+}
+
 // =====================================================================================================================
 // a line of notes, as the sketch has it
 
@@ -1013,6 +1153,11 @@ struct Bore<'a> {
     reed: Svf,
     rad: One,
     rad_b: One,
+    /// The blades' knock ([`Reed::clap`]): its ring, and how far the reed was open a sample ago.
+    clap: Svf,
+    gap: f64,
+    /// The cone's steepening ([`Reed::steep`]), if it has one.
+    lean: Option<Box<Lean>>,
     hp_a: f64,
     hp_y: f64,
     hp_v: f64,
@@ -1104,6 +1249,13 @@ impl<'a> Bore<'a> {
             reed: Svf::new(inst.reed_f, inst.reed_d, fs),
             rad: One::new(inst.rad_f, fs),
             rad_b: One::new(inst.rad_f, fs),
+            clap: if inst.clap.0 > 0.0 {
+                Svf::new(inst.clap.1, 0.5 / inst.clap.2, fs)
+            } else {
+                Svf::default()
+            },
+            gap: 1.0,
+            lean: (inst.steep > 0.0).then(|| Box::new(Lean::new(inst.steep, fs))),
             hp_a: {
                 let fc = if inst.rdir_f > 0.0 { inst.rdir_f } else { inst.fc };
                 1.0 / (1.0 + 2.0 * dmath::PI * fc / fs)
@@ -1405,11 +1557,32 @@ impl<'a> Bore<'a> {
         self.hp_v = vn;
         self.x_prev = x;
         // what comes out of the bell and the open holes: the pressure's swing, rising with frequency up to the cutoff
-        let low = self.rad.lp(x);
-        let mut out = x - low;
+        let far = match &mut self.lean {
+            // (pressures here are parts of what shuts the reed; the lip holds firmer the harder it is blown, so the
+            // real ones grow as the square)
+            Some(lean) if !self.quiet => {
+                let push = gamma.max(0.0) / self.inst.g_hi;
+                lean.tick(x, push * push)
+            }
+            _ => x,
+        };
+        let low = self.rad.lp(far);
+        let mut out = far - low;
         if self.inst.rad2 > 0.0 {
             let l2 = self.rad_b.lp(out);
             out -= self.inst.rad2 * l2;
+        }
+        let (clap, ring_f, _) = self.inst.clap;
+        if clap > 0.0 && !self.quiet {
+            // the blades meet: a knock as hard as they were closing, a little different each time
+            let gap = 1.0 + xi;
+            let mut knock = 0.0;
+            if gap <= 0.0 && self.gap > 0.0 && tau < 0.5 {
+                let speed = (self.gap - gap) * self.fs / (2.0 * dmath::PI * reed_f);
+                knock = speed.min(4.0) * (1.0 + 0.45 * noise.1).max(0.0) * self.fs / (2.0 * dmath::PI * ring_f);
+            }
+            self.gap = gap;
+            out += clap * self.clap.tick(knock).1;
         }
         if !self.quiet {
             out += air * (gamma.max(0.0) * o).sqrt() * noise.1;
@@ -1430,6 +1603,11 @@ fn reg_of(inst: &Reed, midi: f64) -> f64 {
 
 fn gamma_of(inst: &Reed, vel: f64) -> f64 {
     inst.g_lo + (inst.g_hi - inst.g_lo) * vel.clamp(0.0, 1.2)
+}
+
+/// The embouchure's opening at a strength.
+fn zeta_of(inst: &Reed, vel: f64) -> f64 {
+    inst.zeta * (inst.open.0 + (inst.open.1 - inst.open.0) * vel.clamp(0.0, 1.2))
 }
 
 /// The fingering for a pitch on a register, before tuning.
@@ -1797,7 +1975,7 @@ fn render_line(inst: &Reed, notes: &[LineNote], seed: u64, fs: f64, len: usize, 
                 Some((a, b, _)) => 0.5 * (a + b),
                 None => n.vel,
             };
-            let zeta = inst.zeta * (1.0 - 0.45 * n.sub);
+            let zeta = zeta_of(inst, v) * (1.0 - 0.45 * n.sub);
             tuned(inst, n.midi, k, gamma_of(inst, v), zeta, fs)
         })
         .collect();
@@ -1879,11 +2057,14 @@ fn render_line(inst: &Reed, notes: &[LineNote], seed: u64, fs: f64, len: usize, 
     let mut last_g = 0.0;
     // an accent's extra breath, and a tongued start's push (the air held behind the tongue as it lets go): the
     // larger of the two, as both at once would throw the reed into a flatter way of swinging
-    let target = |n: &LineNote, t: f64| -> f64 {
-        let mut v = n.vel;
-        if let Some((a, b, over)) = n.swell {
-            v = a + (b - a) * smooth((t - n.t) / over.max(1e-3));
+    let strength = |n: &LineNote, t: f64| -> f64 {
+        match n.swell {
+            Some((a, b, over)) => a + (b - a) * smooth((t - n.t) / over.max(1e-3)),
+            None => n.vel,
         }
+    };
+    let target = |n: &LineNote, t: f64| -> f64 {
+        let v = strength(n, t);
         let mut g = gamma_of(inst, v);
         let mut push: f64 = 0.0;
         if n.accent > 0.0 && t >= n.t {
@@ -1899,6 +2080,8 @@ fn render_line(inst: &Reed, notes: &[LineNote], seed: u64, fs: f64, len: usize, 
     // out each sample)
     let mut mix_at = [f64::NAN; 3];
     let mut mix_was = 0.0;
+    let mut tall_at = [f64::NAN; 3];
+    let mut tall_was = 1.0;
     let mut meant_at = [f64::NAN; 2];
     let mut meant_was = 0.0;
     let mut hz_at = (f64::NAN, 0.0);
@@ -2166,7 +2349,8 @@ fn render_line(inst: &Reed, notes: &[LineNote], seed: u64, fs: f64, len: usize, 
                 1.0
             };
             let at = if started { n.airtone } else { 0.0 };
-            let zeta = inst.zeta * (1.0 - 0.45 * sub) * (1.0 - 0.2 * bent) * zs * zk * (1.0 - 0.92 * at);
+            let zeta =
+                zeta_of(inst, strength(n, t)) * (1.0 - 0.45 * sub) * (1.0 - 0.2 * bent) * zs * zk * (1.0 - 0.92 * at);
             let reed_f = inst.reed_f * (1.0 - 0.3 * sub) * rs;
             let reed_d = inst.reed_d * (1.0 + 1.5 * sub);
             let breath_on = if n.start == Start::Breath {
@@ -2210,6 +2394,15 @@ fn render_line(inst: &Reed, notes: &[LineNote], seed: u64, fs: f64, len: usize, 
             };
             if started && n.slap > 0.0 {
                 og *= 1.0 + 0.8 * n.slap * gone((t - n.t) / 0.02);
+            }
+            if inst.tall != 0.0 {
+                // (between two notes the level moves as the fingers do)
+                if [fa.f, fbb.f, w].map(f64::to_bits) != tall_at.map(f64::to_bits) {
+                    tall_at = [fa.f, fbb.f, w];
+                    let f = dmath::exp(dmath::ln(fa.f) * (1.0 - w) + dmath::ln(fbb.f) * w);
+                    tall_was = dmath::pow(TALL_AT / f, inst.tall);
+                }
+                og *= tall_was;
             }
             *slot = y * og;
             if quiet_after < len {
@@ -3370,6 +3563,74 @@ mod tests {
                 lo < mid && mid < hi + 1.0,
                 "{m}: over 700 Hz the bass clarinet {hi:.1} dB, the contra-alto {mid:.1}, the contrabass {lo:.1}"
             );
+        }
+    }
+
+    /// The sarrusophone (Sr1) beside its neighbours: in tune over its whole register at both rates, softly and loudly;
+    /// brighter than the contrabassoon and the bass sax, brighter still the harder it is blown, quicker to speak at
+    /// the bottom than the bass sax, and a stroke at a time down there: each period's buzz stands well over the quiet
+    /// after it.
+    #[test]
+    fn the_sarrusophone_is_no_contrabassoon() {
+        let (sr, cf, bx) = (ReedParts::SR1, ReedParts::CF2, ReedParts::BX1);
+        for m in [25.0, 27.0, 31.0, 36.0, 40.0, 41.0, 46.0, 52.0, 53.0, 58.0] {
+            for (vel, fs) in [(0.3, SRF), (0.9, SRF), (0.7, 44100.0)] {
+                let x = sound(&sr, &held(m, 1.2, vel), 1.3, fs);
+                assert!(x.iter().all(|v| v.is_finite()), "{m} at {fs}");
+                let c = pitch(&x, hz_of(m), 0.5, 1.1, fs);
+                assert!(c.abs() < 12.0, "{m} at {fs}, {vel}: {c:.1} cents");
+            }
+        }
+        let edge = |p: &ReedParts, m: f64, vel: f64, over: f64| {
+            bright(&sound(p, &held(m, 0.8, vel), 0.9, SRF), 0.3, 0.7, over, SRF)
+        };
+        for m in [32.0, 38.0, 44.0, 50.0] {
+            let (x, y, z) = (
+                edge(&sr, m, 0.7, 1000.0),
+                edge(&cf, m, 0.7, 1000.0),
+                edge(&bx, m, 0.7, 1000.0),
+            );
+            assert!(x > y + 4.0 && x > z + 4.0, "{m}: {x:.1} dB over 1 kHz, {y:.1}, {z:.1}");
+        }
+        for m in [28.0, 38.0] {
+            let (soft, loud) = (edge(&sr, m, 0.1, 2500.0), edge(&sr, m, 1.0, 2500.0));
+            assert!(
+                loud > soft + 3.0,
+                "{m}: {soft:.1} dB over 2.5 kHz softly, {loud:.1} loudly"
+            );
+        }
+        // half the held level within 60 ms on its lowest notes
+        let speaks = |p: &ReedParts, m: f64| {
+            let x = sound(p, &held(m, 1.0, 0.7), 1.1, SRF);
+            let w = (SRF / hz_of(m)) as usize;
+            let lv: Vec<f64> = x.chunks(w).map(|c| c.iter().map(|v| v * v).sum::<f64>()).collect();
+            let hold = lv[lv.len() / 2..lv.len() * 3 / 4].iter().sum::<f64>() / (lv.len() / 4) as f64;
+            lv.iter().position(|&v| v > 0.25 * hold).unwrap() as f64 / hz_of(m)
+        };
+        for m in [26.0, 30.0, 34.0] {
+            let (x, y) = (speaks(&sr, m), speaks(&bx, m));
+            assert!(x < 0.06 && x < y, "{m}: {x:.3} s, the bass sax {y:.3}");
+        }
+        // the strokes: over 1 kHz the loudest twelfth of each period against its quietest
+        let x = sound(&sr, &held(25.0, 1.2, 0.8), 1.3, SRF);
+        let mut hp = (0.0, 0.0);
+        let k = dmath::exp(-2.0 * dmath::PI * 1000.0 / SRF);
+        let hi: Vec<f64> = x
+            .iter()
+            .map(|&v| {
+                hp.1 = k * (hp.1 + v - hp.0);
+                hp.0 = v;
+                hp.1
+            })
+            .collect();
+        let per = (SRF / hz_of(25.0)) as usize;
+        for cycle in hi[(0.6 * SRF) as usize..(1.0 * SRF) as usize].chunks_exact(per) {
+            let bits: Vec<f64> = cycle
+                .chunks_exact(per / 12)
+                .map(|c| c.iter().map(|v| v * v).sum())
+                .collect();
+            let (top, low) = bits.iter().fold((0.0f64, f64::MAX), |(a, b), &v| (a.max(v), b.min(v)));
+            assert!(top > 100.0 * low, "a stroke {top:.2e} over {low:.2e}");
         }
     }
 }
