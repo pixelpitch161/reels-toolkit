@@ -18,6 +18,7 @@ use bf_picture::page::strike::Shows;
 
 pub mod check;
 pub mod fighters;
+pub mod sheet;
 pub mod told;
 pub mod turns;
 pub mod verbs;

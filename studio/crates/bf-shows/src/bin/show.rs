@@ -10,7 +10,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::ExitCode;
 use std::sync::Arc;
 
 use bf_barfight::kit::{Form, KITS};
@@ -23,6 +23,7 @@ use bf_picture::img::Rgb8;
 use bf_picture::page::strike::{Show, Shows};
 use bf_picture::page::{BarPicture, shot_head};
 use bf_shows::check::check;
+use bf_shows::sheet::{self, crop, grid, write_png};
 use bf_shows::told::told;
 use bf_shows::turns::{self, ATTACKS, ENDS, End, Which};
 use bf_shows::{build_bar_picture, verbs};
@@ -556,34 +557,6 @@ impl Scene {
     }
 }
 
-/// The middle `w` by `h` pixels of `img`.
-fn crop(img: &Rgb8, (w, h): (usize, usize)) -> Rgb8 {
-    let (x0, y0) = ((img.w - w) / 2, (img.h - h) / 2);
-    let mut out = Rgb8::new(w, h, 3);
-    for y in 0..h {
-        out.row_mut(y).copy_from_slice(&img.row(y0 + y)[3 * x0..3 * (x0 + w)]);
-    }
-    out
-}
-
-/// The cells `cols` in a row, three pixels apart, each pixel `scale` times as big.
-fn grid(cells: &[Rgb8], cols: usize, scale: usize) -> Rgb8 {
-    let (cw, ch) = (cells[0].w * scale, cells[0].h * scale);
-    let rows = cells.len().div_ceil(cols);
-    let gap = 3;
-    let mut out = Rgb8::filled(cols * (cw + gap) - gap, rows * (ch + gap) - gap, &[255, 0, 160]);
-    for (i, c) in cells.iter().enumerate() {
-        let (x0, y0) = ((i % cols) * (cw + gap), (i / cols) * (ch + gap));
-        for y in 0..ch {
-            for x in 0..cw {
-                let px = c.px(x / scale, y / scale);
-                out.px_mut(x0 + x, y0 + y).copy_from_slice(px);
-            }
-        }
-    }
-    out
-}
-
 /// The attack moving, from its aim to its end, into `to`.
 fn strip(o: &Opts, s: &Scene, to: &Path) -> Result<(), String> {
     let beat = s.pic.record().clock.bar / 4.0;
@@ -608,70 +581,7 @@ fn strip(o: &Opts, s: &Scene, to: &Path) -> Result<(), String> {
         say(format!("{} ({} frames)", to.display(), frames.len()));
         return Ok(());
     }
-    folder(to)?;
-    let (w, h) = (o.cell.0 * scale / 2 * 2, o.cell.1 * scale / 2 * 2);
-    let mut cmd = Command::new("ffmpeg");
-    cmd.args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24"])
-        .args([
-            "-s",
-            &format!("{}x{}", o.cell.0, o.cell.1),
-            "-r",
-            &format!("{}", fps / o.slow as f64),
-        ])
-        .args(["-i", "-"]);
-    if kind == "gif" {
-        cmd.args([
-            "-vf",
-            &format!(
-                "scale={w}:{h}:flags=neighbor,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=none"
-            ),
-        ]);
-    } else {
-        cmd.args([
-            "-vf",
-            &format!("scale={w}:{h}:flags=neighbor"),
-            "-c:v",
-            "libx264",
-            "-crf",
-            "16",
-        ])
-        .args(["-pix_fmt", "yuv420p"]);
-    }
-    let mut child = cmd
-        .arg(to)
-        .stdin(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("ffmpeg did not start ({e}): give --strip a folder for PNGs instead"))?;
-    if let Some(mut pipe) = child.stdin.take() {
-        for f in &frames {
-            pipe.write_all(&f.data).map_err(|e| format!("ffmpeg stopped: {e}"))?;
-        }
-    }
-    let done = child.wait().map_err(|e| e.to_string())?;
-    if !done.success() {
-        return Err("ffmpeg failed".into());
-    }
+    sheet::encode(&frames, fps / o.slow as f64, scale, to)?;
     say(format!("{} ({} frames)", to.display(), frames.len()));
     Ok(())
-}
-
-fn folder(to: &Path) -> Result<(), String> {
-    match to.parent() {
-        Some(dir) if !dir.as_os_str().is_empty() => {
-            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))
-        }
-        _ => Ok(()),
-    }
-}
-
-fn write_png(to: &Path, img: &Rgb8) -> Result<(), String> {
-    folder(to)?;
-    let say = |e: &dyn std::fmt::Display| format!("{}: {e}", to.display());
-    let file = std::fs::File::create(to).map_err(|e| say(&e))?;
-    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), img.w as u32, img.h as u32);
-    enc.set_color(png::ColorType::Rgb);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.set_compression(png::Compression::Fast);
-    let mut w = enc.write_header().map_err(|e| say(&e))?;
-    w.write_image_data(&img.data).map_err(|e| say(&e))
 }
