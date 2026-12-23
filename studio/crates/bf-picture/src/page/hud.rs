@@ -284,7 +284,7 @@ impl Hud {
                 pops: h.popped,
             }));
             for st in &turn.status {
-                if let StatusKind::Healed(given) = st.what {
+                if let StatusKind::Healed(given) | StatusKind::Returned(given) = st.what {
                     changes.push(Change {
                         t: st.t,
                         ball: st.ball,
