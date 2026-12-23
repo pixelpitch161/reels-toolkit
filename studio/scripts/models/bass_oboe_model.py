@@ -34,8 +34,9 @@ import sys
 WOOD_LO = (27.0, 36.0, 104.0)
 WOOD = (38.0, 54.0, 144.0)
 WOOD_MID = (54.0, 78.0, 182.0)
-WOOD_HI = (138.0, 170.0, 250.0)
+WOOD_HI = (150.0, 182.0, 255.0)
 SILVER = (214.0, 224.0, 246.0)
+SILVER_MID = (236.0, 242.0, 255.0)
 SILVER_HI = (255.0, 255.0, 255.0)
 SILVER_LO = (134.0, 150.0, 192.0)  # the metal's shaded side (posts, the undersides of the keys)
 THREAD = (126.0, 62.0, 196.0)      # the reed's purple thread wrapping
@@ -145,10 +146,10 @@ def tube(path, radii, rgb, spec, sides=10, caps=(False, False), hi=None, mid=Non
         face(rings[-1], rgb, spec, out=fr[-1][0])
 
 
-def turned(profile, sides=14, caps=(False, False)):
+def turned(profile, sides=14, caps=(False, False), gloss=WOOD_HI):
     """Wood turned round the axis: `profile` is (height, radius) from the bottom up."""
     tube([(0.0, y, 0.0) for y, _ in profile], [r for _, r in profile], WOOD, 0.35, sides=sides, caps=caps,
-         hi=WOOD_HI, mid=WOOD_MID, lo=WOOD_LO)
+         hi=gloss, mid=WOOD_MID, lo=WOOD_LO)
 
 
 def bar(p0, p1, r, rgb=SILVER, spec=0.9, sides=4, caps=True):
@@ -177,8 +178,8 @@ def spline(pts, n):
 
 
 # --- the body ---------------------------------------------------------------------------------------------------------
-BELL_TOP = 0.235      # the ring where the bell goes on
-JOINT = 0.440         # the ring between the lower joint and the upper one
+BELL_TOP = 0.275      # the ring where the bell goes on
+JOINT = 0.470         # the ring between the lower joint and the upper one
 BODY_TOP = 0.735      # the top of the upper joint, under the cap
 CAP_TOP = 0.822       # the top of the turned cap, where the crook goes in
 
@@ -186,18 +187,19 @@ CAP_TOP = 0.822       # the top of the turned cap, where the crook goes in
 def body_r(y):
     """The wood's radius: a slow cone with a step at the joint, as in the photos."""
     if y < JOINT:
-        return lerp(0.0610, 0.0580, (y - BELL_TOP) / (JOINT - BELL_TOP))
-    return lerp(0.0540, 0.0470, (y - JOINT) / (BODY_TOP - JOINT))
+        return lerp(0.0660, 0.0630, (y - BELL_TOP) / (JOINT - BELL_TOP))
+    return lerp(0.0590, 0.0520, (y - JOINT) / (BODY_TOP - JOINT))
 
 
 # the bulb bell: a pear, its belly at three tenths of its height, closing to a rim as wide as the neck
-turned([(0.024, 0.0640), (0.036, 0.0920), (0.054, 0.1170), (0.078, 0.1320), (0.104, 0.1340), (0.130, 0.1220),
-        (0.154, 0.1010), (0.178, 0.0800), (0.205, 0.0660), (BELL_TOP, body_r(BELL_TOP))], sides=16)
-turned([(BELL_TOP, body_r(BELL_TOP)), (JOINT, body_r(JOINT - 1e-9))])
-turned([(JOINT, body_r(JOINT)), (BODY_TOP, body_r(BODY_TOP))])
+turned([(0.022, 0.0700), (0.034, 0.0980), (0.054, 0.1230), (0.080, 0.1380), (0.106, 0.1390), (0.134, 0.1280),
+        (0.164, 0.1090), (0.196, 0.0890), (0.232, 0.0745), (BELL_TOP, body_r(BELL_TOP))], sides=16)
+# the two joints: no gloss on them, so that beside the keys the wood stays dark
+turned([(BELL_TOP, body_r(BELL_TOP)), (JOINT, body_r(JOINT - 1e-9))], gloss=WOOD_MID)
+turned([(JOINT, body_r(JOINT)), (BODY_TOP, body_r(BODY_TOP))], gloss=WOOD_MID)
 # the cap: a bead, a groove, the round shoulder drawn in to the crook's socket
-turned([(BODY_TOP, 0.0500), (BODY_TOP + 0.014, 0.0560), (BODY_TOP + 0.024, 0.0760), (BODY_TOP + 0.042, 0.0820),
-        (BODY_TOP + 0.060, 0.0760), (BODY_TOP + 0.074, 0.0560), (CAP_TOP, 0.0420)], caps=(False, True))
+turned([(BODY_TOP, 0.0530), (BODY_TOP + 0.014, 0.0600), (BODY_TOP + 0.024, 0.0800), (BODY_TOP + 0.042, 0.0860),
+        (BODY_TOP + 0.060, 0.0800), (BODY_TOP + 0.074, 0.0580), (CAP_TOP, 0.0460)], caps=(False, True))
 
 
 def band(y0, y1, r, rgb=SILVER, hi=SILVER_HI, sides=14):
@@ -205,28 +207,36 @@ def band(y0, y1, r, rgb=SILVER, hi=SILVER_HI, sides=14):
     tube([(0.0, y0, 0.0), (0.0, y1, 0.0)], [r, r], rgb, 0.9, sides=sides, caps=(True, True), hi=hi, mid=hi, lo=SILVER_LO)
 
 
-band(-0.004, 0.026, 0.0720, sides=16)                      # the bell's lip
-disc((0.0, -0.0046, 0.0), (0.0, -1.0, 0.0), 0.0570, HOLE, 0.0, sides=14, emit=True)
+band(-0.004, 0.026, 0.0770, sides=16)                      # the bell's lip
+disc((0.0, -0.0046, 0.0), (0.0, -1.0, 0.0), 0.0610, HOLE, 0.0, sides=14, emit=True)
 band(BELL_TOP - 0.012, BELL_TOP + 0.014, body_r(BELL_TOP) + 0.009)
 band(JOINT - 0.011, JOINT + 0.011, body_r(JOINT - 1e-9) + 0.006)
-band(BODY_TOP - 0.006, BODY_TOP + 0.012, 0.0600)
+band(BODY_TOP - 0.006, BODY_TOP + 0.012, 0.0640)
 
 # --- the crook and the reed -------------------------------------------------------------------------------------------
-band(CAP_TOP - 0.004, CAP_TOP + 0.006, 0.0470, GOLD, CANE_HI, sides=10)
-tube([(0.0, CAP_TOP, 0.0), (0.0, CAP_TOP + 0.022, 0.0)], [0.0400, 0.0390], CORK, 0.0, sides=10, caps=(False, True))
+band(CAP_TOP - 0.004, CAP_TOP + 0.006, 0.0500, GOLD, CANE_HI, sides=10)
+tube([(0.0, CAP_TOP, 0.0), (0.0, CAP_TOP + 0.022, 0.0)], [0.0440, 0.0430], CORK, 0.0, sides=10, caps=(False, True))
 # a question mark: up out of the cork, out to the right, over the top and down on the left
 CROOK = [(0.000, CAP_TOP + 0.015), (0.006, CAP_TOP + 0.050), (0.028, CAP_TOP + 0.100), (0.030, CAP_TOP + 0.160),
          (-0.016, CAP_TOP + 0.216), (-0.092, CAP_TOP + 0.216), (-0.142, CAP_TOP + 0.158), (-0.150, CAP_TOP + 0.092)]
 crook = spline([(x, y, 0.0) for x, y in CROOK], 3)
-tube(crook, [lerp(0.0360, 0.0310, i / (len(crook) - 1)) for i in range(len(crook))], SILVER, 0.9, sides=8,
+tube(crook, [lerp(0.0400, 0.0360, i / (len(crook) - 1)) for i in range(len(crook))], SILVER_MID, 0.9, sides=8,
      caps=(True, True), hi=SILVER_HI, mid=SILVER_HI, lo=SILVER_LO)
 tip = crook[-1]
 aim = unit(sub(crook[-1], crook[-3]))      # the way the reed goes on
-tube([sub(tip, mul(aim, 0.006)), add(tip, mul(aim, 0.045))], [0.0350, 0.0320], THREAD, 0.2, sides=8,
-     caps=(True, True), hi=THREAD_HI, mid=THREAD_HI)
-# the two blades of cane, flattening and widening to the tip, their wide side to the camera
-tube([add(tip, mul(aim, s)) for s in (0.044, 0.070, 0.115)], [0.0260, 0.0340, 0.0410], CANE, 0.3, sides=8,
-     caps=(True, True), hi=CANE_HI, mid=CANE_HI, flat=[1.0, 0.6, 0.35])
+
+
+def on(s):
+    """The point `s` past the crook's end, along the reed."""
+    return add(tip, mul(aim, s))
+
+
+# its brass staple, the thread, and the two blades of cane, flattening and widening to the tip, their wide side to the
+# camera
+tube([on(-0.004), on(0.014)], [0.0340, 0.0340], GOLD, 0.6, sides=8, caps=(True, True), hi=CANE_HI, mid=CANE_HI)
+tube([on(0.012), on(0.060)], [0.0390, 0.0360], THREAD, 0.2, sides=8, caps=(True, True), hi=THREAD_HI, mid=THREAD_HI)
+tube([on(0.058), on(0.085), on(0.136)], [0.0290, 0.0390, 0.0460], CANE, 0.3, sides=8, caps=(True, True),
+     hi=CANE_HI, mid=CANE_HI, flat=[1.0, 0.6, 0.35])
 
 # --- keywork ----------------------------------------------------------------------------------------------------------
 
@@ -253,40 +263,52 @@ def cup(y, theta, r, arm=None):
     d = side(theta)
     base, top = on_body(y, theta, -0.012), on_body(y, theta, 0.012)
     tube([base, top], [r, r], SILVER_LO, 0.6, sides=9)
-    disc(top, d, r, SILVER, 0.9, sides=9)
-    disc(add(top, mul(d, 0.0016)), d, r * 0.55, SILVER_HI, 0.9, sides=7)
+    disc(top, d, r, SILVER, 0.3, sides=9)
+    disc(add(top, mul(d, 0.0016)), d, r * 0.55, SILVER_HI, 0.3, sides=7)
     if arm is not None:
-        bar(on_body(y, theta, 0.006), on_body(y, arm, 0.014), 0.0065, SILVER, 0.9)
+        bar(on_body(y, theta, 0.006), on_body(y, arm, 0.014), 0.0065, SILVER_LO, 0.6)
 
 
-def spatula(y, theta, reach, drop, r):
-    """A spoon-shaped touch out to the side on its arm."""
-    d = side(theta)
-    root = on_body(y, theta, 0.004)
-    end = add(on_body(y, theta, reach), (0.0, -drop, 0.0))
-    bar(root, end, 0.0085)
-    n = unit(add(mul(side(0.0), 0.9), mul(d, 0.35)))
-    tube([sub(end, mul(n, 0.006)), add(end, mul(n, 0.004))], [r, r], SILVER_LO, 0.6, sides=8, caps=(True, False))
-    disc(add(end, mul(n, 0.004)), n, r, SILVER, 0.9)
+def spoon(path, widths, thick=0.0060):
+    """A flat touch along `path`, half as wide at each point as `widths` says, its broad side to the camera."""
+    out = []
+    for i, w in enumerate(widths):
+        a, b = path[max(i - 1, 0)], path[min(i + 1, len(path) - 1)]
+        t = unit((b[0] - a[0], b[1] - a[1], 0.0))
+        out.append((-t[1] * w, t[0] * w, 0.0))
+    left, right = [add(p, q) for p, q in zip(path, out)], [sub(p, q) for p, q in zip(path, out)]
+    back = (0.0, 0.0, -2.0 * thick)
+    middle = add(centroid(path), mul(back, 0.5))
+    for i in range(len(path) - 1):
+        a, b, c, d = left[i], right[i], right[i + 1], left[i + 1]
+        face([a, b, c, d], SILVER_HI, 0.9, out=(0.0, 0.0, 1.0))
+        face([add(q, back) for q in (a, b, c, d)], SILVER_LO, 0.6, out=(0.0, 0.0, -1.0))
+        for p, q in ((a, d), (b, c)):
+            face([p, q, add(q, back), add(p, back)], SILVER, 0.6, inside=mul(add(path[i], path[i + 1]), 0.5))
+    for i in (0, -1):
+        face([left[i], right[i], add(right[i], back), add(left[i], back)], SILVER, 0.6, inside=middle)
 
 
 FRONT = -8.0
 ROD = 50.0
-# the finger cups, three for each hand, and the low key on the bell's side of them
-for y in (0.695, 0.635, 0.575):
-    cup(y, FRONT, 0.0240, ROD)
-for y in (0.500, 0.390, 0.330):
-    cup(y, FRONT, 0.0260, ROD)
-cup(0.278, -48.0, 0.0270)
-# the rods down both sides
-rod(0.480, 0.720, ROD, (0.488, 0.605, 0.712))
-rod(0.268, 0.420, ROD, (0.276, 0.412))
-rod(0.540, 0.700, -72.0, (0.546, 0.692))
-# out at the sides: the left little finger's cluster of two spoons, the right hand's side keys
-spatula(0.512, -84.0, 0.046, 0.000, 0.0280)
-spatula(0.470, -80.0, 0.056, 0.012, 0.0280)
-spatula(0.640, 88.0, 0.042, 0.012, 0.0250)
-spatula(0.352, 88.0, 0.042, 0.012, 0.0250)
+# the finger cups: the left hand's three, the right hand's two. They stand far enough apart that the dark wood shows
+# between them at ball size
+for y in (0.694, 0.618, 0.542):
+    cup(y, FRONT, 0.0250, ROD)
+for y in (0.412, 0.336):
+    cup(y, FRONT, 0.0270, ROD)
+# the rods down the right side
+rod(0.500, 0.720, ROD, (0.508, 0.580, 0.712))
+rod(0.304, 0.446, ROD, (0.312, 0.438))
+# the long lever down the left side, with the left little finger's two spoons under it, fanned out like a hand
+spoon([(-0.044, 0.698, 0.012), (-0.074, 0.682, 0.016), (-0.086, 0.640, 0.016), (-0.083, 0.600, 0.014),
+       (-0.077, 0.580, 0.012)], [0.0140, 0.0170, 0.0205, 0.0190, 0.0080])
+for (x0, y0), (x1, y1), (x2, y2), (x3, y3) in (((-0.048, 0.530), (-0.086, 0.538), (-0.124, 0.530), (-0.144, 0.520)),
+                                               ((-0.048, 0.506), (-0.082, 0.492), (-0.110, 0.468), (-0.122, 0.450))):
+    spoon([(x0, y0, 0.012), (x1, y1, 0.018), (x2, y2, 0.018), (x3, y3, 0.016)], [0.0130, 0.0215, 0.0240, 0.0110])
+# the right hand's side key
+spoon([(0.044, 0.650, 0.012), (0.076, 0.650, 0.016), (0.106, 0.632, 0.016), (0.122, 0.614, 0.014)],
+      [0.0120, 0.0190, 0.0230, 0.0110])
 
 # --- lean, tip, centre, scale, write ----------------------------------------------------------------------------------
 LEAN = math.radians(float(os.environ.get("LEAN", "-20")))    # about z: the top leans to the right
