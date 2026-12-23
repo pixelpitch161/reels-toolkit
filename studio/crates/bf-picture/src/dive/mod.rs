@@ -79,6 +79,7 @@ use self::fx::{Fx, Struck};
 use self::geo::Geo;
 use self::hud::{InBall, Paint, TopBar};
 use self::led::Led;
+use self::numbers::{Numbers, OnScreen};
 use self::people::People;
 use self::places::Places;
 use self::powers::Powers;
@@ -86,7 +87,7 @@ use self::scene::Scene;
 use self::sheet::Sheet;
 use self::show::ShowNow;
 use self::victory::Victory;
-use crate::boxlook::{Ball, BallArt, Kit, KitError, PostNow, Shot};
+use crate::boxlook::{Ball, BallArt, Kit, KitError, PostNow, Shot, View};
 use crate::camera::V3;
 use crate::img::Rgb8;
 use crate::ui::DrawLog;
@@ -128,6 +129,7 @@ pub struct DivePicture {
     people: People,
     banners: Banners,
     top_bar: TopBar,
+    numbers: Numbers,
     cards: Cards,
     /// The winners' show, when someone wins.
     victory: Option<Victory>,
@@ -182,6 +184,12 @@ pub fn landings(m: &Match) -> Vec<(usize, f64, f64)> {
     outs.map(|o| (o.who, o.t, fighters.lands_shown(o.who, o.t))).collect()
 }
 
+/// Where fighter `f`'s ball is on the screen of `view` at the picture's time `tp`, if it is anywhere.
+fn ball_on(fighters: &Fighters, view: &View, f: usize, tp: f64) -> Option<OnScreen> {
+    let (at, r) = fighters.drawn3(f, tp)?;
+    Some(geo::on_screen(view, at, r))
+}
+
 /// When the cover's frame is, in bars.
 const COVER: f64 = 0.58;
 
@@ -213,12 +221,18 @@ impl DivePicture {
         cards.plan_wall(&cam, &fighters);
         cards.plan_photo(&cam, &fighters);
         let ko = fighters.ko_shown(&m);
+        let mut numbers = Numbers::new(&fight, ko);
+        numbers.place(|f, then, now| {
+            let view = geo.view(cam_at(&cam, now), (0.0, 0.0));
+            ball_on(&fighters, &view, f, picture_time(&m, then))
+        });
         Ok(DivePicture {
             victory: Victory::new(&m, &fighters, &rings),
             place: Festival::new(&geo),
             kit: Arc::new(kit),
             boards: Sheet::boards(&geo),
             top_bar: TopBar::new(&fight, &art.names, ko),
+            numbers,
             floor: FloorMarks::new(&m, &geo),
             powers: Powers::new(&m, &geo),
             crowd: Crowd::new(&m, &geo, &fighters),
@@ -427,8 +441,8 @@ impl DivePicture {
         self.kit.draw(&shot, &scene).img
     }
 
-    /// What stands on the finished picture `img`: the wall's words, the side banner, the cards
-    /// and the top bar.
+    /// What stands on the finished picture `img`: the bars over the balls and the numbers, the wall's words, the side
+    /// banner, the cards and the top bar.
     fn screen(&self, img: &mut Rgb8, log: &mut DrawLog, now: &Now) {
         let (t, view, rings) = (now.t, &now.view, &self.rings);
         self.banners.note_wall_name(log, view, t);
@@ -439,6 +453,11 @@ impl DivePicture {
             kit: Some(&self.kit),
             stands: &self.stands,
         };
+        let ball = |f: usize, tp: f64| ball_on(&self.fighters, view, f, tp);
+        let balls: Vec<Option<OnScreen>> = (0..self.m.fighters.len()).map(|f| ball(f, now.tp)).collect();
+        self.numbers.draw_bars(img, t, &balls, &paint);
+        self.numbers
+            .draw(img, log, t, |f, then, _| ball(f, picture_time(&self.m, then)));
         self.banners.draw_banner(img, log, t, &paint);
         self.cards.draw(img, log, t, view, &self.fighters, &self.places, &paint);
         // over a card's light, and over a fighter that lands on a square under it
@@ -722,7 +741,7 @@ pub(super) mod tests {
     }
 
     /// A glass ball in colour `color` with a box in it.
-    fn plain_ball(color: [u8; 3]) -> BallArt {
+    pub(crate) fn plain_ball(color: [u8; 3]) -> BallArt {
         let mut mesh = Mesh { faces: Vec::new() };
         for axis in 0..3 {
             for side in [-1.0, 1.0] {
