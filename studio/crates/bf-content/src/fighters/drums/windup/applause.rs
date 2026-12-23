@@ -106,10 +106,18 @@ pub(super) fn pose(q: &Scene<'_>, e: &Round, pose: &mut Pose) {
     pose.tail = if b > LAST_TOKS[1] + 0.35 {
         Tail::Lies
     } else if b > LAST_TOKS[0] - 0.4 {
-        let near = LAST_TOKS.iter().map(|c| b - c).filter(|u| *u >= 0.0).fold(9.0, f64::min);
+        let near = LAST_TOKS
+            .iter()
+            .map(|c| b - c)
+            .filter(|u| *u >= 0.0)
+            .fold(9.0, f64::min);
         let next = LAST_TOKS.iter().map(|c| c - b).filter(|u| *u > 0.0).fold(9.0, f64::min);
         let high = if b > LAST_TOKS[0] { 0.45 } else { 0.8 };
-        Tail::Plays(if near < 0.14 { 0.0 } else { high * ramp(0.0, 0.25, next).min(ramp(0.14, 0.4, near)) })
+        Tail::Plays(if near < 0.14 {
+            0.0
+        } else {
+            high * ramp(0.0, 0.25, next).min(ramp(0.14, 0.4, near))
+        })
     } else {
         pose.tail
     };
@@ -124,7 +132,11 @@ pub(super) fn pose(q: &Scene<'_>, e: &Round, pose: &mut Pose) {
             let x = 0.85 * dmath::sin(4.0 * PI * no);
             pose.looks = Some((x, (1.0 - x * x).sqrt()));
         }
-        let lifted = FOOT_TAPS.iter().map(|c| c - b).filter(|u| *u > 0.0 && *u < 0.42).fold(9.0, f64::min);
+        let lifted = FOOT_TAPS
+            .iter()
+            .map(|c| c - b)
+            .filter(|u| *u > 0.0 && *u < 0.42)
+            .fold(9.0, f64::min);
         if lifted < 9.0 {
             pose.feet[1] = 9.0 * ramp(0.0, 0.1, lifted);
         }
@@ -177,7 +189,9 @@ fn hands(cam: &Cam, e: &Round, beat: f64, t: f64) -> Option<Lay> {
         if dx * dx + dy * dy < 1.0 || (c.0 - mid.0).abs() < 96.0 && c.1 < mid.1 || c.1 > mid.1 && c.1 < 508.0 {
             continue;
         }
-        let Some((up, apart)) = crowd(e, beat, t + 0.03 * (r(3) - 0.5)) else { continue };
+        let Some((up, apart)) = crowd(e, beat, t + 0.03 * (r(3) - 0.5)) else {
+            continue;
+        };
         let y = c.1 + 16.0 * (1.0 - up);
         let col = HANDS[(4.0 * r(4)) as usize % 4];
         let gap = 3.4 + 6.5 * apart;
@@ -251,7 +265,12 @@ pub(super) fn giant(l: &mut Lay, c: P2, s: f64, look: P2, eyes: Eyes, wide: f64,
         g.oval(0.0, y, w, 9.0, 0.0, RED[0]);
         g.rect(0.45 * w, y - h, w, y + 2.0, RED[1]);
         let zig: Vec<P2> = (0..=8)
-            .map(|i| (-w + 0.25 * w * f64::from(i), y + if i % 2 == 1 { 4.0 } else { 10.0 - h }))
+            .map(|i| {
+                (
+                    -w + 0.25 * w * f64::from(i),
+                    y + if i % 2 == 1 { 4.0 } else { 10.0 - h },
+                )
+            })
             .collect();
         g.line(&zig, 3.0, CORD);
         g.line(&monkey::round((0.0, y), w, 9.0, 0.0, 0.0, 180.0, 20), 4.0, CORD);
@@ -312,7 +331,15 @@ fn behind(show: &Show, f: &FrameCtx<'_>, t: f64) -> Option<Lay> {
     // the ring stands in front of it
     let at = |x: f64, z: f64| screen(cam, [x, z], 0.0);
     let (a, b) = (at(-AP, AP), at(AP, -AP));
-    l.hole(&[(a.0 - 60.0, a.1 + 47.0), a, back, b, (b.0 + 60.0, b.1 + 47.0), (b.0, 700.0), (a.0, 700.0)]);
+    l.hole(&[
+        (a.0 - 60.0, a.1 + 47.0),
+        a,
+        back,
+        b,
+        (b.0 + 60.0, b.1 + 47.0),
+        (b.0, 700.0),
+        (a.0, 700.0),
+    ]);
     Some(l)
 }
 
@@ -386,7 +413,10 @@ fn plates(show: &Show, cam: &Cam, e: &Round, t: f64) -> Option<Plates> {
             let v = ramp(0.0, 0.45 * beat, t - e.open);
             let v2 = 1.0 - (1.0 - v) * (1.0 - v);
             let far = [OPEN.min(c.0 - 54.0).max(50.0), OPEN];
-            let go = [ss(0.9, 1.9, (t - e.finger.0) / beat), ss(0.3, 0.75, (t - e.open) / beat)];
+            let go = [
+                ss(0.9, 1.9, (t - e.finger.0) / beat),
+                ss(0.3, 0.75, (t - e.open) / beat),
+            ];
             gap = [0, 1].map(|i| SHUT + (far[i] - SHUT) * v2 + (AWAY - far[i]) * go[i]);
             wide = [18.0 + (PRINT - 18.0) * ss(0.2, 1.0, v), 18.0 + (WIDE - 18.0) * v];
             deg = 6.0 * v;
@@ -395,7 +425,14 @@ fn plates(show: &Show, cam: &Cam, e: &Round, t: f64) -> Option<Plates> {
     }
     let gone = 1.0 - left(e, t);
     let gap = gap.map(|g| g + (AWAY - g) * gone);
-    (gap[0].min(gap[1]) < AWAY - 1.0).then_some(Plates { c, floor, gap, wide, deg, print })
+    (gap[0].min(gap[1]) < AWAY - 1.0).then_some(Plates {
+        c,
+        floor,
+        gap,
+        wide,
+        deg,
+        print,
+    })
 }
 
 /// A giant's arm from the side `sg` of the picture, its hand round what is at `c`.
@@ -404,8 +441,28 @@ fn arm(l: &mut Lay, c: P2, sg: f64) {
     let out = 420.0;
     l.part(|l| {
         let p = |v: &[P2]| v.iter().map(|q| (x + sg * q.0, y + q.1)).collect::<Vec<P2>>();
-        l.poly(&p(&[(out, -30.0), (30.0, -29.0), (7.0, -13.0), (7.0, 16.0), (30.0, 31.0), (out, 40.0)]), FUR[1]);
-        l.poly(&p(&[(out, -27.0), (30.0, -26.0), (9.0, -11.0), (9.0, 10.0), (30.0, 23.0), (out, 29.0)]), FUR[0]);
+        l.poly(
+            &p(&[
+                (out, -30.0),
+                (30.0, -29.0),
+                (7.0, -13.0),
+                (7.0, 16.0),
+                (30.0, 31.0),
+                (out, 40.0),
+            ]),
+            FUR[1],
+        );
+        l.poly(
+            &p(&[
+                (out, -27.0),
+                (30.0, -26.0),
+                (9.0, -11.0),
+                (9.0, 10.0),
+                (30.0, 23.0),
+                (out, 29.0),
+            ]),
+            FUR[0],
+        );
         l.poly(&p(&[(out, -25.0), (34.0, -24.0), (34.0, -19.0), (out, -18.0)]), FUR[2]);
     });
     for i in 0..3 {
@@ -451,7 +508,9 @@ fn brass(p: &PictureCtx, show: &Show, f: &FrameCtx<'_>, e: &Round, t: f64) -> Op
     for (i, sg) in [-1.0, 1.0].into_iter().enumerate() {
         let c = (q.c.0 + sg * q.gap[i], q.c.1);
         let b = monkey::board(c, 1.0, 0.0);
-        monkey::part(&mut l, b, 1.0, |g| monkey::brass(g, (0.0, 0.0), q.wide[i], TALL, sg * q.deg));
+        monkey::part(&mut l, b, 1.0, |g| {
+            monkey::brass(g, (0.0, 0.0), q.wide[i], TALL, sg * q.deg)
+        });
         if i == 0 && q.print {
             let foe = &f.fs[1 - show.k];
             let spr = sprite(p, 1 - show.k, foe, t, RP);

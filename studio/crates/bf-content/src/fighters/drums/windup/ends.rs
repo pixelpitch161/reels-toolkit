@@ -390,7 +390,12 @@ fn counts(e: &Ends, t: f64, pose: &mut Pose) {
 
 /// Every eighth beat it throws its left stick up and catches it: how far that is on its way (0 to 1).
 fn tossed(w: &Won, beat: f64, t: f64) -> Option<f64> {
-    let hit = w.claps.iter().enumerate().filter(|(i, c)| i % 4 == 1 && **c + 1.8 * beat < w.slows).map(|(_, c)| c + 0.15 * beat);
+    let hit = w
+        .claps
+        .iter()
+        .enumerate()
+        .filter(|(i, c)| i % 4 == 1 && **c + 1.8 * beat < w.slows)
+        .map(|(_, c)| c + 0.15 * beat);
     let u = hit.map(|c| (t - c) / (1.5 * beat)).find(|u| (0.0..1.0).contains(u))?;
     Some(u)
 }
@@ -450,7 +455,11 @@ fn wins(q: &Scene<'_>, e: &Ends, w: &Won, pose: &mut Pose) {
         return;
     }
     let out = t >= w.stops;
-    let ride = if out { 0.5 } else { stroke(w.strokes.iter().map(|s| s.0).chain([w.on]), t) };
+    let ride = if out {
+        0.5
+    } else {
+        stroke(w.strokes.iter().map(|s| s.0).chain([w.on]), t)
+    };
     let belly = if out { 0.35 } else { stroke(w.claps.iter().copied(), t) };
     let hand = |x: f64, y: f64, k: f64| (x, y - 12.0 * k);
     let toss = tossed(w, beat, t).is_some();
@@ -476,10 +485,7 @@ fn wins(q: &Scene<'_>, e: &Ends, w: &Won, pose: &mut Pose) {
         pose.way = (0.0, 1.0);
         pose.sits = 1.0;
         pose.key = open(1.1 * (w.slows - e.from) + 0.55 * long);
-        pose.hands = Hands::Sticks([
-            ((-37.0, 17.0), (-24.0, -8.0)),
-            ((35.0, 12.0), (47.0, -10.0)),
-        ]);
+        pose.hands = Hands::Sticks([((-37.0, 17.0), (-24.0, -8.0)), ((35.0, 12.0), (47.0, -10.0))]);
         if t >= w.eye {
             pose.eyes = Eyes::One;
         }
@@ -604,7 +610,13 @@ pub(super) fn things(p: &PictureCtx, show: &Show, f: &FrameCtx<'_>, t: f64, now:
                 g.line(&[(at.0, at.1 - 4.0), (at.0, at.1 - 10.0)], 2.0, STEEL[0]);
             });
             // ting
-            let near = w.strokes.iter().map(|q| t - q.0).filter(|u| *u >= 0.0).fold(9.0, f64::min).min(t - w.on);
+            let near = w
+                .strokes
+                .iter()
+                .map(|q| t - q.0)
+                .filter(|u| *u >= 0.0)
+                .fold(9.0, f64::min)
+                .min(t - w.on);
             if near < 0.1 {
                 let c = b.at(at.0 + 4.0, at.1 - 16.0);
                 monkey::rays(front, c, 9.0 * s, 16.0 * s, 7, 0.2, 2.0, WHITE);
@@ -624,10 +636,20 @@ pub(super) fn things(p: &PictureCtx, show: &Show, f: &FrameCtx<'_>, t: f64, now:
         if n >= 0.5 && t < winds - 0.2 {
             let v = (n - 0.5).rem_euclid(1.0) * 4.0;
             let out = ss(0.0, 0.3, v) * (1.0 - ss(2.0, 2.3, v));
-            let sg = if (n - 0.5).rem_euclid(2.0) < 1.0 { -e.leans } else { e.leans };
+            let sg = if (n - 0.5).rem_euclid(2.0) < 1.0 {
+                -e.leans
+            } else {
+                e.leans
+            };
             if out > 0.0 {
                 let c = b.at(sg * (12.0 + 20.0 * out), 3.0);
-                monkey::tiny(back, c, 0.9 * s, true, if v % 1.0 > 0.85 { Eyes::Shut } else { Eyes::Open });
+                monkey::tiny(
+                    back,
+                    c,
+                    0.9 * s,
+                    true,
+                    if v % 1.0 > 0.85 { Eyes::Shut } else { Eyes::Open },
+                );
             }
         }
     }
@@ -650,7 +672,12 @@ fn stand(l: &mut Lay, b: Board, s: f64, up: f64) {
 
 /// Where the ride is on its stand at `t`, and how it leans: it swings from every stroke.
 fn ride(w: &Won, t: f64) -> (P2, f64) {
-    let near = w.strokes.iter().filter(|q| q.0 <= t).map(|q| (t - q.0, q.1)).next_back();
+    let near = w
+        .strokes
+        .iter()
+        .filter(|q| q.0 <= t)
+        .map(|q| (t - q.0, q.1))
+        .next_back();
     let (u, loud) = near.unwrap_or((t - w.on, 1.4));
     let k = loud * dmath::exp(-u / 0.22);
     (RIDE, LEANS + 11.0 * k * dmath::cos(21.0 * u))
@@ -681,7 +708,11 @@ fn coil(l: &mut Lay, b: Board, s: f64, side: f64, u: f64, left: f64) {
     monkey::part(l, b, s, |g| {
         for i in 0..8 {
             let a = PI * f64::from(i) / 4.0 + 4.0 * sway;
-            g.line(&[c, (c.0 + 8.0 * dmath::cos(a), c.1 + 8.0 * dmath::sin(a))], 3.0, BRASS[1]);
+            g.line(
+                &[c, (c.0 + 8.0 * dmath::cos(a), c.1 + 8.0 * dmath::sin(a))],
+                3.0,
+                BRASS[1],
+            );
         }
         g.oval(c.0, c.1, 6.0, 6.0, 0.0, BRASS[0]);
         g.oval(c.0, c.1, 2.0, 2.0, 0.0, BRASS[1]);
@@ -700,7 +731,14 @@ fn key_goes(back: &mut Lay, front: &mut Lay, b: Board, s: f64, side: f64, l: &Lo
         let hop = 9.0 * dmath::sin(PI * ramp(0.0, 0.2, u));
         let down = ss(0.72, 1.0, u);
         let open = 1.0 - 0.62 * down + 0.2 * down * dmath::sin(40.0 * u);
-        loose(front, b, s, on((c.0, c.1 - hop + 9.0 * down)), 90.0 + side * 420.0 * far, open);
+        loose(
+            front,
+            b,
+            s,
+            on((c.0, c.1 - hop + 9.0 * down)),
+            90.0 + side * 420.0 * far,
+            open,
+        );
         return;
     }
     let u = ramp(l.grabs, l.gone, t);
@@ -744,7 +782,16 @@ pub(super) fn flies(p: &PictureCtx, show: &Show, f: &FrameCtx<'_>, t: f64) -> Op
     let mut l = Lay::round(c, 60.0 * k, 60.0 * k);
     // over and over, as a coin that is tossed
     let turn = dmath::cos(TAU * 2.0 * u).abs();
-    disc(&mut l, c, OVAL.0 * k, (OVAL.0 * turn).max(OVAL.1) * k, LEANS * u, colour(p, foe), &spr, 0.0);
+    disc(
+        &mut l,
+        c,
+        OVAL.0 * k,
+        (OVAL.0 * turn).max(OVAL.1) * k,
+        LEANS * u,
+        colour(p, foe),
+        &spr,
+        0.0,
+    );
     Some(l)
 }
 
@@ -760,6 +807,15 @@ pub(super) fn over(show: &Show, f: &FrameCtx<'_>, t: f64) -> Option<Lay> {
     let c = screen(f.cam, me.p, R + me.lift);
     let at = (c.0 + 0.97 * e.side * 40.0 * s, c.1 + 5.0 * s);
     let mut l = Lay::round(at, 100.0, 100.0);
-    monkey::rays(&mut l, at, (36.0 + 120.0 * u) * s, (54.0 + 90.0 * u) * s, 12, 0.26, 3.0, WHITE);
+    monkey::rays(
+        &mut l,
+        at,
+        (36.0 + 120.0 * u) * s,
+        (54.0 + 90.0 * u) * s,
+        12,
+        0.26,
+        3.0,
+        WHITE,
+    );
     Some(l)
 }

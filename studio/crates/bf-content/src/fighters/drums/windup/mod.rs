@@ -140,7 +140,8 @@ impl Windup {
         let z = deep(f.cam, &f.fs[self.show.k]);
         let foe = deep(f.cam, &f.fs[1 - self.show.k]);
         let near = foe::held(&self.show, t)
-            || self.show.clap(t, 0.3).is_some() || self.show.arming(t).is_some_and(|a| a.clap - t < 0.1);
+            || self.show.clap(t, 0.3).is_some()
+            || self.show.arming(t).is_some_and(|a| a.clap - t < 0.1);
         let front = if near { (z - 0.01).min(foe - 0.02) } else { z - 0.01 };
         (z + 0.02, front)
     }
@@ -234,7 +235,9 @@ impl Windup {
     pub fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
         let t = p.fx_clock(t);
         let mine = self.mine(kk);
-        !mine && empty::hides(&self.show, t) || mine && ends::hides(&self.show, t) || applause::hides(&self.show, mine, t)
+        !mine && empty::hides(&self.show, t)
+            || mine && ends::hides(&self.show, t)
+            || applause::hides(&self.show, mine, t)
     }
 
     /// What is in the enemy's glass, over its instrument.
@@ -301,7 +304,20 @@ impl Windup {
         // (what it does itself has a star of its own, behind the enemy: one on top would hide what the cymbals have between them)
         (!matches!(
             e.s(7),
-            "clap" | "soap" | "hat" | "bat" | "stamp" | "round" | "plop" | "tiny" | "snap" | "pop" | "stroke" | "tap" | "boom" | "crash"
+            "clap"
+                | "soap"
+                | "hat"
+                | "bat"
+                | "stamp"
+                | "round"
+                | "plop"
+                | "tiny"
+                | "snap"
+                | "pop"
+                | "stroke"
+                | "tap"
+                | "boom"
+                | "crash"
         ))
         .then_some(by_damage)
     }

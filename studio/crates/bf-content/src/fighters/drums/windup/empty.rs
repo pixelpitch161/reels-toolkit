@@ -60,7 +60,11 @@ pub(super) fn pose(q: &Scene<'_>, e: &Empty, pose: &mut Pose) {
         if u < shut + 0.18 {
             pose.way = way(ang);
             pose.looks = None;
-            let mid = if caught { q.foe.p } else { e.snap.map_or(q.foe.p, |s| s.1) };
+            let mid = if caught {
+                q.foe.p
+            } else {
+                e.snap.map_or(q.foe.p, |s| s.1)
+            };
             let to = q.board(screen(q.cam, mid, R + 0.1));
             let v = ramp(shut, shut + 0.18, u);
             let kick = dmath::exp(-u / 0.05);
@@ -109,7 +113,13 @@ pub(super) fn state(show: &Show, st: &mut BallState, t: f64) {
     // it bulges with every clap in it
     let near = e.claps.iter().rev().find(|&&c| c <= t).map_or(9.0, |c| t - c);
     let k = 0.13 * dmath::exp(-near / 0.07) * dmath::cos(28.0 * near);
-    let bump = e.bump.map_or(0.0, |b| if t >= b.0 { 0.22 * dmath::exp(-(t - b.0) / 0.08) } else { 0.0 });
+    let bump = e.bump.map_or(0.0, |b| {
+        if t >= b.0 {
+            0.22 * dmath::exp(-(t - b.0) / 0.08)
+        } else {
+            0.0
+        }
+    });
     st.sx = Some(1.0 + k - bump);
     st.sy = Some(1.0 - 0.8 * k + 0.6 * bump);
 }
@@ -158,7 +168,12 @@ pub(super) fn crown(show: &Show, f: &FrameCtx<'_>, t: f64) -> Option<Lay> {
     let grow = ramp(0.0, 0.1, u) * (1.0 + 0.3 * dmath::exp(-u / 0.12) * dmath::cos(22.0 * u));
     // it turns with every step it marches
     let steps = e.steps.iter().filter(|q| q.0 <= t).count() as f64;
-    let turning = e.steps.iter().rev().find(|q| q.0 <= t).map_or(1.0, |q| ramp(q.0, q.2, t));
+    let turning = e
+        .steps
+        .iter()
+        .rev()
+        .find(|q| q.0 <= t)
+        .map_or(1.0, |q| ramp(q.0, q.2, t));
     let open = dmath::cos(TAU * 0.5 * (steps - 1.0 + turning)).abs();
     let sway = 7.0 * dmath::sin(PI * (steps + turning));
     let mut l = Lay::round(c, 110.0, 110.0);
@@ -187,7 +202,12 @@ fn out(show: &Show, f: &FrameCtx<'_>, e: &Empty, t: f64) -> Option<(W2, f64, f64
     if t >= e.leaps && t < e.inn {
         let u = ramp(e.leaps, e.inn, t);
         let h = 1.0 * u + 1.7 * dmath::sin(PI * u);
-        return Some((mix(me.p, foe.p, leap + (1.0 - leap) * u), h, SMALL * (1.0 - 0.15 * u), true));
+        return Some((
+            mix(me.p, foe.p, leap + (1.0 - leap) * u),
+            h,
+            SMALL * (1.0 - 0.15 * u),
+            true,
+        ));
     }
     if let Some((at, from)) = e.pop {
         let home = e.snap.map_or(at + show.beat, |s| s.4);
@@ -216,7 +236,17 @@ pub(super) fn runs(show: &Show, f: &FrameCtx<'_>, t: f64) -> Option<(W2, Lay)> {
             monkey::key(g, (4.0, 2.0), a, dmath::cos(9.0 * u).abs(), false, 1.1);
         });
     }
-    monkey::tiny(&mut l, c, s, open, if e.pop.is_some_and(|p| t >= p.0) { Eyes::Shut } else { Eyes::Open });
+    monkey::tiny(
+        &mut l,
+        c,
+        s,
+        open,
+        if e.pop.is_some_and(|p| t >= p.0) {
+            Eyes::Shut
+        } else {
+            Eyes::Open
+        },
+    );
     Some((q, l))
 }
 

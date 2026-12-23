@@ -130,7 +130,11 @@ fn toy(i: usize, lower: bool, off: P2) -> Lay {
     let (open, since) = plates(i);
     // its whole head goes down a little with every clap, and its hat up
     let hit = dmath::exp(-0.5 * since);
-    let jump = if since < 8.0 { 15.0 * (since * (5.0 - since) / 6.25).max(0.0) } else { 0.0 };
+    let jump = if since < 8.0 {
+        15.0 * (since * (5.0 - since) / 6.25).max(0.0)
+    } else {
+        0.0
+    };
     let eyes = if since < 3.0 { Eyes::Big } else { Eyes::Open };
     let mut head = Lay::frame();
     let c = at((q.head.0, q.head.1 + 5.0 * hit));
@@ -174,7 +178,9 @@ fn arms(l: &mut Lay, q: &Place, open: f64, at: impl Fn(P2) -> P2) {
         s.edge(1, WHITE);
         let b = monkey::board(c, 1.0, 0.0);
         let mut disc = Lay::frame();
-        monkey::part(&mut disc, b, 1.0, |g| monkey::brass(g, (0.0, 0.0), wide, TALL, sg * 9.0 * open));
+        monkey::part(&mut disc, b, 1.0, |g| {
+            monkey::brass(g, (0.0, 0.0), wide, TALL, sg * 9.0 * open)
+        });
         disc.edge(2, INK);
         disc.edge(1, WHITE);
         l.lay(&s);

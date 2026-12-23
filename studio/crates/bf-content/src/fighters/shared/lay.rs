@@ -284,7 +284,9 @@ impl Lay {
     fn drawn(&self) -> Option<(i32, i32, i32, i32)> {
         let mut b: Option<(i32, i32, i32, i32)> = None;
         for (j, row) in (0..).zip(self.px.chunks(self.w.max(1) as usize)) {
-            let Some(a) = row.iter().position(Option::is_some) else { continue };
+            let Some(a) = row.iter().position(Option::is_some) else {
+                continue;
+            };
             let z = row.iter().rposition(Option::is_some).unwrap_or(a);
             let (a, z) = (a as i32, z as i32);
             b = Some(b.map_or((a, z, j, j), |b| (b.0.min(a), b.1.max(z), b.2, j)));

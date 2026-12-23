@@ -85,7 +85,13 @@ fn felt(e: &Trick) -> impl Iterator<Item = (f64, W2, f64, f64)> + '_ {
     let boom = e.boom;
     let strokes = e.strokes.iter().enumerate().filter(|(_, s)| s.how.is_some());
     strokes
-        .map(move |(i, s)| if boom == Some(i) { (s.t, s.at, 74.0, 15.0) } else { (s.t, s.at, 46.0, 10.0) })
+        .map(move |(i, s)| {
+            if boom == Some(i) {
+                (s.t, s.at, 74.0, 15.0)
+            } else {
+                (s.t, s.at, 46.0, 10.0)
+            }
+        })
         .chain(e.taps.iter().map(|m| (m.t, m.at, 28.0, 6.0)))
         .chain(e.lands.iter().map(|m| (m.t, m.at, 38.0, 7.0)))
 }
@@ -93,7 +99,9 @@ fn felt(e: &Trick) -> impl Iterator<Item = (f64, W2, f64, f64)> + '_ {
 /// The ring as the drum: its shell, its hoop, its skin with what is on it.
 pub(super) fn floor(show: &Show, f: &FrameCtx<'_>, t: f64, arr: &mut Img<f32>) {
     let Some(e) = seen(show, t) else { return };
-    let Some((up, hole)) = drum(e, show.beat, t) else { return };
+    let Some((up, hole)) = drum(e, show.beat, t) else {
+        return;
+    };
     let cam = f.cam;
     let c = rim(cam, 0.0, 0.0);
     let deep = DEEP * up;
@@ -281,7 +289,11 @@ fn keys(cam: &Cam, e: &Trick, beat: f64, i: usize) -> Vec<Key> {
         let q = screen(cam, s.at, 0.1);
         let spot = (q.0 + sg * 13.0, q.1);
         let hang = (c.0 + sg * 82.0 + 0.3 * (q.0 - c.0), c.1 - 66.0);
-        to(e.taps.last().map_or(s.t - 2.0 * beat, |m| m.t) + 0.5 * beat, hang, false);
+        to(
+            e.taps.last().map_or(s.t - 2.0 * beat, |m| m.t) + 0.5 * beat,
+            hang,
+            false,
+        );
         to(s.t - WHIPS, hang, false);
         to(s.t, spot, true);
         to(s.t + 0.6 * beat, spot, false);
@@ -341,9 +353,14 @@ fn sticks(show: &Show, cam: &Cam, t: f64) -> Option<Lay> {
     let mut l = Lay::frame();
     let mut any = false;
     for i in 0..2 {
-        let Some(p) = tip(cam, e, show.beat, i, t).filter(|p| p.1 < H as f64 + 24.0) else { continue };
+        let Some(p) = tip(cam, e, show.beat, i, t).filter(|p| p.1 < H as f64 + 24.0) else {
+            continue;
+        };
         let base = c.0 + [-128.0, 150.0][i];
-        let foot = (base + 0.3 * (p.0 - c.0 - WAITS[i].0), (H as f64 + 40.0).max(p.1 + 300.0));
+        let foot = (
+            base + 0.3 * (p.0 - c.0 - WAITS[i].0),
+            (H as f64 + 40.0).max(p.1 + 300.0),
+        );
         stick(&mut l, foot, p);
         any = true;
     }
@@ -428,8 +445,17 @@ fn carried(pose: &mut Pose, u: f64) {
 /// How far its stick `i` is up: 0 as it hits, 1 as far as it goes for a stroke, more for the last one.
 fn raised(e: &Trick, beat: f64, i: usize, t: f64) -> f64 {
     let mine = |s: &super::show::Stroke| s.stick == 2 || s.stick == i as i64;
-    let taps = e.taps.iter().enumerate().filter(|(j, _)| 1 - j % 2 == i).map(|(_, m)| (m.t, 0.7));
-    let strokes = e.strokes.iter().filter(|s| mine(s)).map(|s| (s.t, if s.stick == 2 { 1.7 } else { 1.0 }));
+    let taps = e
+        .taps
+        .iter()
+        .enumerate()
+        .filter(|(j, _)| 1 - j % 2 == i)
+        .map(|(_, m)| (m.t, 0.7));
+    let strokes = e
+        .strokes
+        .iter()
+        .filter(|s| mine(s))
+        .map(|s| (s.t, if s.stick == 2 { 1.7 } else { 1.0 }));
     let (mut next, mut last) = ((LATER, 1.0), -LATER);
     for (at, high) in taps.chain(strokes) {
         if at > t && at < next.0 {
@@ -505,7 +531,9 @@ pub(super) fn pose(q: &Scene<'_>, e: &Trick, pose: &mut Pose) {
 
 /// Broken off: the drum is back on its head with a jump.
 pub(super) fn after(show: &Show, t: f64, pose: &mut Pose) {
-    let Some(e) = Show::last(&show.tricks, t, |q| q.t) else { return };
+    let Some(e) = Show::last(&show.tricks, t, |q| q.t) else {
+        return;
+    };
     let u = t - e.end;
     if broken(e) && e.end > e.t + 1.2 * show.beat && (0.0..0.22).contains(&u) {
         pose.hat = Some(26.0 * (1.0 - u / 0.22));

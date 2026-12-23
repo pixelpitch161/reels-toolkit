@@ -189,7 +189,11 @@ fn shape(show: &Show, f: &FrameCtx<'_>, q: Flat, t: f64) -> (P2, f64, f64, f64, 
     } else {
         0.0
     };
-    let long = if shut { COIN.0 + 4.0 * dmath::exp(-(t - q.t) / 0.05) } else { COIN.0 };
+    let long = if shut {
+        COIN.0 + 4.0 * dmath::exp(-(t - q.t) / 0.05)
+    } else {
+        COIN.0
+    };
     (c, round(long) * s, round(thin) * s, deg + wobble, roll)
 }
 
@@ -247,7 +251,16 @@ pub(super) fn bang(show: &Show, f: &FrameCtx<'_>, t: f64) -> Option<Lay> {
         l.part(|l| l.poly(&p, STAR));
     }
     let r = 62.0 * k * grow + 90.0 * k * u;
-    monkey::rays(&mut l, at, r, r + 20.0 * k * (1.0 - u / 0.2), 14, 0.22 + c.angle, 3.0, STAR);
+    monkey::rays(
+        &mut l,
+        at,
+        r,
+        r + 20.0 * k * (1.0 - u / 0.2),
+        14,
+        0.22 + c.angle,
+        3.0,
+        STAR,
+    );
     Some(l)
 }
 
@@ -285,8 +298,15 @@ pub(super) fn hoop(show: &Show, f: &FrameCtx<'_>, t: f64) -> Option<(W2, Lay)> {
     let back = if t < h.there { -1.0 } else { 1.0 };
     monkey::part(&mut l, b, s, |g| {
         for (o, n) in [(-9.0, 34.0), (2.0, 40.0), (11.0, 30.0)] {
-            let a = (w.0 * back * 14.0 + p.0 * o * 0.4, w.1 * back * 14.0 + p.1 * o * 0.4 + o * 0.6);
-            g.line(&[a, (a.0 + w.0 * back * (n - 14.0), a.1 + w.1 * back * (n - 14.0))], 1.5, STAR);
+            let a = (
+                w.0 * back * 14.0 + p.0 * o * 0.4,
+                w.1 * back * 14.0 + p.1 * o * 0.4 + o * 0.6,
+            );
+            g.line(
+                &[a, (a.0 + w.0 * back * (n - 14.0), a.1 + w.1 * back * (n - 14.0))],
+                1.5,
+                STAR,
+            );
         }
     });
     let turn = rolled / R * 57.3 * w.0.signum();

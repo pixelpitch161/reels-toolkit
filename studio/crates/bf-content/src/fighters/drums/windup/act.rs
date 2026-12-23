@@ -102,7 +102,11 @@ pub(super) fn body(show: &Show, t: f64) -> Body {
         let (u, v) = (t - q.t, q.up - t);
         let fall = ramp(0.0, 0.3, u);
         // it goes over slowly, hits the floor, and rocks on its key
-        let rock = if u > 0.3 { 9.0 * dmath::exp(-(u - 0.3) / 0.35) * dmath::sin(13.0 * (u - 0.3)) } else { 0.0 };
+        let rock = if u > 0.3 {
+            9.0 * dmath::exp(-(u - 0.3) / 0.35) * dmath::sin(13.0 * (u - 0.3))
+        } else {
+            0.0
+        };
         let up = 1.0 - ss(0.0, 0.28, v);
         b.deg = side * (LIES * fall * fall - rock) * (1.0 - up);
         b.lift += 0.5 * dmath::sin(PI * ramp(0.0, 0.28, v)) * f64::from(u8::from(v < 0.28));

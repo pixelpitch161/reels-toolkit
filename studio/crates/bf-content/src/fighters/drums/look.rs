@@ -354,6 +354,11 @@ impl Look for DrumsLook {
         &["slam", "boom", "crash"]
     }
 
+    /// (it stands up the screen from who it hits, with its face where the numbers would be)
+    fn numbers_low(&self, _p: &PictureCtx) -> bool {
+        self.windup.is_some()
+    }
+
     fn title_pattern_with(&self, base: &mut RgbF, card: &Layout) {
         if !self.first {
             panel::draw(base, card, panel::STILL);

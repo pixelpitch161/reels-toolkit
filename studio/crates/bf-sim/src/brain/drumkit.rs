@@ -109,7 +109,7 @@ const HOOP_FROM: f64 = 3.15;
 pub const HAT_Z: f64 = 2.6;
 
 /// Balance: every number of its damage, times this.
-pub(crate) const TUNE: f64 = 2.8;
+pub(crate) const TUNE: f64 = 3.05;
 /// Every hit on it counts this many times (through the ball's `guard`).
 pub(crate) const FRAIL: f64 = 1.4;
 /// A clap, by its gear.

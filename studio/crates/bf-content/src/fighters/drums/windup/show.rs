@@ -492,10 +492,7 @@ impl Show {
     pub fn facing(&self, t: f64) -> f64 {
         let i = self.faces.partition_point(|f| f.0 <= t + 1e-6);
         let Some(&(ta, a)) = i.checked_sub(1).and_then(|i| self.faces.get(i)) else {
-            return self
-                .faces
-                .first()
-                .map_or(std::f64::consts::FRAC_PI_4, |f| f.1);
+            return self.faces.first().map_or(std::f64::consts::FRAC_PI_4, |f| f.1);
         };
         // (the report is of now: it is there an eighth of a beat later)
         let before = i.checked_sub(2).and_then(|i| self.faces.get(i)).map_or(a, |f| f.1);

@@ -227,7 +227,14 @@ pub(crate) fn brass(g: &mut Pen<'_>, c: P2, rx: f64, ry: f64, deg: f64) {
         }
     }
     g.oval(c.0, c.1, rx * 0.26, ry * 0.26, deg, BRASS[1]);
-    g.oval(c.0 - rx * 0.03, c.1 - ry * 0.05, rx * 0.2, ry * 0.2, deg, [255, 222, 120]);
+    g.oval(
+        c.0 - rx * 0.03,
+        c.1 - ry * 0.05,
+        rx * 0.2,
+        ry * 0.2,
+        deg,
+        [255, 222, 120],
+    );
 }
 
 /// A drumstick from the hand's end `a` to its tip `b`.
@@ -356,7 +363,11 @@ impl Pose {
                 }
             }
             Mouth::Oh => g.oval(mx + fx * 2.0, my + 2.0, 4.0 * (0.6 + 0.4 * fz.max(0.0)), 3.4, 0.0, INK),
-            Mouth::Flat => g.line(&[(mx - 5.0 + fx * 2.0, my + 2.0), (mx + 5.0 + fx * 2.0, my + 2.0)], 1.0, INK),
+            Mouth::Flat => g.line(
+                &[(mx - 5.0 + fx * 2.0, my + 2.0), (mx + 5.0 + fx * 2.0, my + 2.0)],
+                1.0,
+                INK,
+            ),
         }
     }
 
@@ -376,17 +387,18 @@ impl Pose {
             return;
         }
         let red = self.eyes == Eyes::Red;
-        let big = if matches!(self.eyes, Eyes::Big | Eyes::Out | Eyes::One) { 1.2 } else { 0.0 };
-        g.oval(
-            ex,
-            ey,
-            (5.8 + big) * w,
-            5.8 + big,
-            0.0,
-            if red { BLOOD } else { FACE },
-        );
+        let big = if matches!(self.eyes, Eyes::Big | Eyes::Out | Eyes::One) {
+            1.2
+        } else {
+            0.0
+        };
+        g.oval(ex, ey, (5.8 + big) * w, 5.8 + big, 0.0, if red { BLOOD } else { FACE });
         g.oval(ex, ey, (4.8 + big) * w, 4.8 + big, 0.0, WHITE);
-        let (qx, qy) = if self.eyes == Eyes::Out { (2.4 * sg * p.0.signum(), 0.0) } else { (f.0 * 2.2, f.1 * 0.8) };
+        let (qx, qy) = if self.eyes == Eyes::Out {
+            (2.4 * sg * p.0.signum(), 0.0)
+        } else {
+            (f.0 * 2.2, f.1 * 0.8)
+        };
         g.oval(ex + qx, ey + qy, 1.6, 1.7, 0.0, if red { [200, 0, 20] } else { INK });
         if self.eyes == Eyes::Half {
             let r = (5.0 + big) * w;
@@ -606,7 +618,9 @@ impl Pose {
                     let at = (sg * 35.0, 24.0);
                     Self::arm(&mut front, b, s, [(sg * 20.0, -6.0), (sg * 38.0, 2.0), at]);
                     if self.gone != sg {
-                        part(&mut front, b, s, |g| brass(g, (at.0 + sg * 4.0, at.1 + 3.0), 15.0, 7.0, 0.0));
+                        part(&mut front, b, s, |g| {
+                            brass(g, (at.0 + sg * 4.0, at.1 + 3.0), 15.0, 7.0, 0.0)
+                        });
                     }
                 }
             }
@@ -698,7 +712,11 @@ pub(crate) fn rays(l: &mut Lay, c: P2, r0: f64, r1: f64, n: usize, rot: f64, w: 
         for i in 0..n {
             let a = rot + TAU * i as f64 / n as f64;
             let (cs, sn) = (dmath::cos(a), 0.92 * dmath::sin(a));
-            l.line(&[(c.0 + r0 * cs, c.1 + r0 * sn), (c.0 + r1 * cs, c.1 + r1 * sn)], w, col);
+            l.line(
+                &[(c.0 + r0 * cs, c.1 + r0 * sn), (c.0 + r1 * cs, c.1 + r1 * sn)],
+                w,
+                col,
+            );
         }
     });
 }
