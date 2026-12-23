@@ -2514,21 +2514,21 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Synth (Keys and electronic): Patch cables, cables patch ball to ball
+    // Synth (Keys and electronic): Drag and drop, its mouse pointer picks the ball up and hits its friends with it
     Kit {
         fighter: "SYNTH",
         attack: Attack {
-            name: "Patch cables",
+            name: "Drag and drop",
             flight: Flight::Straight,
             landing: Landing::Chain,
             beats: &[(0, 1.0)],
             lobs: false,
         },
         specials: [
-            // LFO: the cables pulse twice as fast: two jolts
+            // RESIZE: the ball is pulled out of shape by its handles: wide, then tall
             Special {
                 level: Level::Lv2,
-                name: "LFO",
+                name: "RESIZE",
                 form: Form::TwoShots,
                 beats: &[(0, 0.9), (2, 0.9)],
                 power: 1.0,
@@ -2538,23 +2538,23 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SAWTOOTH: saw-wave cables whip across an area
+            // SCREENSAVER: the ball bounces about in a television till it hits the corner: three hits
             Special {
                 level: Level::Lv3,
-                name: "SAWTOOTH",
-                form: Form::Fan,
-                beats: &[(0, 0.8)],
+                name: "SCREENSAVER",
+                form: Form::ThreeShots,
+                beats: &[(0, 0.7), (2, 0.7), (4, 0.7)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
                 trick: None,
                 flight: None,
-                how: Some(Manner::Across),
+                how: None,
             },
-            // WHITE NOISE: a wave of static with glitch blocks
+            // LOST CURSOR: the pointer grows as big as the page and clicks; its wave runs over the enemy side
             Special {
                 level: Level::Low,
-                name: "WHITE NOISE",
+                name: "LOST CURSOR",
                 form: Form::Wave,
                 beats: &[(0, 1.0)],
                 power: 1.25,
