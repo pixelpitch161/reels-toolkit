@@ -30,7 +30,7 @@ use bf_core::roster::FighterCfg;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{H, W, bayer_full, ss};
 use bf_picture::fx::{Emit, Mark, MarkKind};
-use bf_picture::img::Img;
+use bf_picture::img::{Img, RgbF};
 use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Fx, Look, Payload, Phase, Pic, Spark};
 use bf_picture::np;
 use bf_picture::raster::Frame;
@@ -38,6 +38,8 @@ use bf_picture::ring::effects::up;
 use bf_picture::ring::state::BallState;
 use bf_picture::ring::{self, PictureCtx};
 use bf_picture::scene::{R_BALL as R, to_world};
+use bf_picture::title::Sticker;
+use bf_picture::title::layout::Layout;
 use bf_picture::ui::DrawLog;
 
 use super::form2::Prima;
@@ -330,6 +332,8 @@ impl Whirl {
 pub struct BassClarinetLook {
     /// Its second form, when the fight is fought in that: it draws everything then.
     form2: Option<Prima>,
+    /// Whether the fight file asks for its second form: the VS card is drawn before there is a fight.
+    second: bool,
     /// Its side.
     k: usize,
     /// `ANCH`: its pegs.
@@ -458,6 +462,48 @@ impl BassClarinetLook {
 }
 
 impl Look for BassClarinetLook {
+    fn form(&mut self, form: i64) {
+        self.second = form >= 2;
+    }
+
+    /// In its second form it is on the VS card in full dress, with its shoe in the enemy's face.
+    fn title_worn(&self, side: usize, r: f64) -> Option<[Img<u8>; 2]> {
+        self.second.then(|| super::form2::panel::worn(side, r))
+    }
+
+    fn title_sticker(&self, side: usize, card: &Layout) -> Option<Sticker> {
+        self.second.then(|| super::form2::panel::sticker(side, card))
+    }
+
+    fn title_deco(&self, side: usize, card: &Layout) -> Option<(RgbF, Img<f64>)> {
+        self.second.then(|| super::form2::panel::deco(side, card))
+    }
+
+    fn title_bare_fall(&self) -> bool {
+        self.second
+    }
+
+    /// In its second form it dies by itself, and takes its time ([`super::form2::finale`]).
+    fn shatters(&self) -> bool {
+        self.form2.is_none()
+    }
+
+    /// In its second form it rains roses.
+    fn own_confetti(&self) -> bool {
+        self.form2.is_some()
+    }
+
+    /// The winner's words stand on its red curtain.
+    fn wins_colour(&self) -> Option<[f64; 3]> {
+        self.form2.as_ref().map(|_| [232.0, 240.0, 255.0])
+    }
+
+    fn hides_shard(&self, p: &PictureCtx, cam: &Cam, at: V3, t: f64) -> bool {
+        self.form2
+            .as_ref()
+            .is_some_and(|prima| prima.hides_shard(p, cam, at, t))
+    }
+
     fn shards(&self) -> Vec<String> {
         // ['wood'] * 6 + ['key'] * 8 + ['neck'] * 2 + ['bell'] * 2
         [("wood", 6), ("key", 8), ("neck", 2), ("bell", 2)]
@@ -714,11 +760,17 @@ impl Look for BassClarinetLook {
     }
 
     fn ko_fx(&self, p: &PictureCtx, fx: &mut Fx, pos: V3) {
+        // (its second form is still in one piece: bits of tulle)
+        let tulle = [[250.0, 252.0, 255.0], [255.0, 150.0, 190.0]];
         let chips = Emit {
             n: Some(26),
             spread: Some(180.0),
             speed: Some((0.8, 2.2)),
-            col: Some(CHIPS.to_vec()),
+            col: Some(if self.form2.is_some() {
+                tulle.to_vec()
+            } else {
+                CHIPS.to_vec()
+            }),
             ..Emit::default()
         };
         fx.pa.emit(p.t_ko, pos, "sparks", &chips);

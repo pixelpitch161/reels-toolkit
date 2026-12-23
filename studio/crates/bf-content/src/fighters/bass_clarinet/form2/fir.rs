@@ -217,9 +217,14 @@ impl Fir {
                     w * lerp(1.0, 0.44, 2.0 * u) * dmath::sin(a),
                     lerp(hem, top, u) - sag * dmath::cos(a) * 0.8,
                 );
-                l.cut_on(b, &skirt, Tone::flat(if j % 2 == 0 { TINSEL } else { [206, 140, 34] }), |c| {
-                    c.disc(p, 1.1);
-                });
+                l.cut_on(
+                    b,
+                    &skirt,
+                    Tone::flat(if j % 2 == 0 { TINSEL } else { [206, 140, 34] }),
+                    |c| {
+                        c.disc(p, 1.1);
+                    },
+                );
             }
         }
         // snow on the points
@@ -314,9 +319,13 @@ pub(super) fn bauble(l: &mut Lay, at: P2, r: f64, which: usize, turn: f64) {
     l.cut(&b, Tone::flat(TINSEL).bare(), |c| {
         c.rod((-0.8 * r, 0.1 * r), (0.8 * r, 0.1 * r), 0.24 * r, 0.24 * r);
     });
-    l.cut(&Board::new(at, 1.0, 0.0, false), Tone::flat([255, 255, 255]).bare(), |c| {
-        c.disc((-0.34 * r, -0.36 * r), 0.3 * r);
-    });
+    l.cut(
+        &Board::new(at, 1.0, 0.0, false),
+        Tone::flat([255, 255, 255]).bare(),
+        |c| {
+            c.disc((-0.34 * r, -0.36 * r), 0.3 * r);
+        },
+    );
 }
 
 /// The star that was on its tip.
@@ -325,9 +334,13 @@ pub(super) fn gold_star(l: &mut Lay, at: P2, turn: f64, r: f64) {
         return;
     }
     let b = Board::new(at, 1.0, turn, false);
-    l.cut(&b, Tone::new([255, 214, 70], [196, 128, 24]).lit([255, 246, 176]), |c| {
-        c.poly(&star((0.0, 0.0), r, 0.45 * r, 5));
-    });
+    l.cut(
+        &b,
+        Tone::new([255, 214, 70], [196, 128, 24]).lit([255, 246, 176]),
+        |c| {
+            c.poly(&star((0.0, 0.0), r, 0.45 * r, 5));
+        },
+    );
 }
 
 /// A satin ribbon through the points, `w` pixels wide, waving in itself.
@@ -350,7 +363,13 @@ pub(super) fn ribbon_bow(l: &mut Lay, at: P2, turn: f64, k: f64) {
     let b = Board::new(at, k, turn, false);
     for x in [-1.0, 1.0] {
         l.cut(&b, RIBBON, |c| {
-            c.poly(&[(1.0 * x, 1.0), (6.0 * x, 15.0), (10.0 * x, 11.0), (13.0 * x, 14.0), (4.0 * x, -1.0)]);
+            c.poly(&[
+                (1.0 * x, 1.0),
+                (6.0 * x, 15.0),
+                (10.0 * x, 11.0),
+                (13.0 * x, 14.0),
+                (4.0 * x, -1.0),
+            ]);
         });
     }
     for x in [-1.0, 1.0] {

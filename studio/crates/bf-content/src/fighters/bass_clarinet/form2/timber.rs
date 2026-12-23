@@ -145,7 +145,11 @@ impl Timber {
     }
 
     fn shown(&self, g: &Go, s: &Scene<'_>) -> Shown {
-        let t = if g.crash.is_some_and(|c| c.0 <= g.goes(s)) { s.t } else { s.t.min(g.goes(s)) };
+        let t = if g.crash.is_some_and(|c| c.0 <= g.goes(s)) {
+            s.t
+        } else {
+            s.t.min(g.goes(s))
+        };
         let mut f = Fir::new(TALL[0].0 * pop((t - g.t0) / 0.26), TALL[0].1);
         let mut wide = 1.0;
         for (i, &at) in g.grows.iter().take(3).enumerate() {
@@ -160,7 +164,8 @@ impl Timber {
             let u = (t - at) / 0.30;
             f.tall = lerp(0.8 * TALL[i].0, tall, pop(u));
             f.skirts = skirts;
-            wide = 1.0 - 0.16 * dmath::sin(PI * u.clamp(0.0, 1.0)) + 0.05 * spring(t - at - 0.3, 3.0, 6.0) * f64::from(u8::from(u > 1.0));
+            wide = 1.0 - 0.16 * dmath::sin(PI * u.clamp(0.0, 1.0))
+                + 0.05 * spring(t - at - 0.3, 3.0, 6.0) * f64::from(u8::from(u > 1.0));
         }
         f.wide = wide;
         // it rocks to the beat; its baubles light up on it
@@ -192,7 +197,11 @@ impl Timber {
         let flat = {
             let tip = g.crash.map_or((foot.0 + 100.0 * g.side, foot.1), |c| s.px(c.1, 0.0));
             let a = dmath::atan2(tip.0 - foot.0, foot.1 - tip.1);
-            if a * g.side > 0.0 { a.abs().clamp(1.38, 1.66) * g.side } else { 1.52 * g.side }
+            if a * g.side > 0.0 {
+                a.abs().clamp(1.38, 1.66) * g.side
+            } else {
+                1.52 * g.side
+            }
         };
         let mut lean = 0.0;
         if t >= from {
@@ -205,8 +214,10 @@ impl Timber {
         let age = t - down;
         if age >= 0.0 {
             // once more off the floor, and all its needles let go
-            lean = flat * (1.0 - 0.13 * (dmath::sin(PI * (age / 0.24).min(1.0))).max(0.0)
-                - 0.04 * (dmath::sin(PI * ((age - 0.24) / 0.14).clamp(0.0, 1.0))).max(0.0));
+            lean = flat
+                * (1.0
+                    - 0.13 * (dmath::sin(PI * (age / 0.24).min(1.0))).max(0.0)
+                    - 0.04 * (dmath::sin(PI * ((age - 0.24) / 0.14).clamp(0.0, 1.0))).max(0.0));
             f.leafy = 1.0 - ss(0.04, 0.26, age);
             f.lit = 0.0;
             f.bend = 0.0;
@@ -282,7 +293,11 @@ impl Timber {
         // there!
         let point = ss(catches - 0.35 * s.beat, catches - 0.1 * s.beat, t);
         if point > 0.0 {
-            let x = if s.px(s.foe, 0.0).0 >= Timber::foot(s).0 { 1.0 } else { -1.0 };
+            let x = if s.px(s.foe, 0.0).0 >= Timber::foot(s).0 {
+                1.0
+            } else {
+                -1.0
+            };
             let mut to = [
                 Arm::new((-22.0, -8.0), (-40.0, -16.0), (-52.0, -26.0)),
                 Arm::new((22.0, -8.0), (42.0, 2.0), (62.0, 14.0)),
@@ -339,7 +354,11 @@ impl Timber {
             }
             let long = (g.end - off - 0.1).clamp(0.3, 1.25 * s.beat);
             let u = (t - off) / long;
-            let to = if s.px(s.me, 0.0).0 >= Timber::foot(s).0 + 90.0 * g.side { 1.0 } else { -1.0 };
+            let to = if s.px(s.me, 0.0).0 >= Timber::foot(s).0 + 90.0 * g.side {
+                1.0
+            } else {
+                -1.0
+            };
             if u < 1.0 {
                 let mut fly = Body::leap(n, to);
                 fly.lean = to * lerp(-0.2, 0.14, u);
@@ -524,7 +543,14 @@ impl Timber {
             // it flies, hops, and rolls to where it stays
             let roll = ss(long, long + 0.6, age);
             let near = lerp2(from, q, 0.82);
-            let c = s.px(if u < 1.0 { lerp2(from, near, u) } else { lerp2(near, q, roll) }, 0.1);
+            let c = s.px(
+                if u < 1.0 {
+                    lerp2(from, near, u)
+                } else {
+                    lerp2(near, q, roll)
+                },
+                0.1,
+            );
             let hop = if u < 1.0 {
                 150.0 * u * (1.0 - u)
             } else {
@@ -570,7 +596,10 @@ impl Timber {
                 for j in 0..8 {
                     let a = TAU * (f64::from(j) + 0.5 * rnd(i as u64, u64::from(j as u32))) / 8.0;
                     let far = 8.0 + 34.0 * (1.0 - (1.0 - v) * (1.0 - v));
-                    let q = (to.0 + far * dmath::cos(a), to.1 + 0.7 * far * dmath::sin(a) + 26.0 * v * v);
+                    let q = (
+                        to.0 + far * dmath::cos(a),
+                        to.1 + 0.7 * far * dmath::sin(a) + 26.0 * v * v,
+                    );
                     let b = Board::new(q, 1.0 - 0.8 * v, a + 6.0 * v, false);
                     l.cut(&b, Tone::new(col, dark), |c| {
                         c.poly(&[(-5.0, -3.0), (5.0, -1.0), (-1.0, 5.0)]);
@@ -586,11 +615,23 @@ impl Timber {
         let foot = Timber::foot(s);
         let up = dmath::cos(x.lean).abs();
         let half = 0.8 * x.f.half() * x.k;
-        pen::shadow(arr, (foot.0, foot.1 + 2.0), half * lerp(0.4, 1.0, up), 0.36 * half, 0.45);
+        pen::shadow(
+            arr,
+            (foot.0, foot.1 + 2.0),
+            half * lerp(0.4, 1.0, up),
+            0.36 * half,
+            0.45,
+        );
         let lies = 1.0 - up;
         if lies > 0.03 && x.f.leafy > 0.05 {
             let c = (foot.0 + 0.5 * x.f.tall * dmath::sin(x.lean), foot.1 + 6.0);
-            pen::shadow(arr, c, 0.55 * x.f.tall * dmath::sin(x.lean).abs(), 0.42 * half * x.f.leafy.max(0.2), 0.45 * lies);
+            pen::shadow(
+                arr,
+                c,
+                0.55 * x.f.tall * dmath::sin(x.lean).abs(),
+                0.42 * half * x.f.leafy.max(0.2),
+                0.45 * lies,
+            );
         }
     }
 
@@ -714,10 +755,7 @@ impl Act for Timber {
             let up = g.end - 0.24;
             let j = spring(t - at, 5.0, 9.0);
             let u = pop((t - up) / 0.24);
-            let mut b = Ball::up(0.0).squash(
-                lerp(1.75 + 0.2 * j, 1.0, u),
-                lerp(0.38 - 0.08 * j, 1.0, u),
-            );
+            let mut b = Ball::up(0.0).squash(lerp(1.75 + 0.2 * j, 1.0, u), lerp(0.38 - 0.08 * j, 1.0, u));
             b.scale = if u > 0.7 { 1.0 } else { 0.94 };
             return Some(b);
         }
@@ -761,7 +799,16 @@ impl Act for Timber {
         let mid = deep(&s.cam, [0.0; 2], R);
         let lies = g.crash.is_some_and(|c| s.t >= c.0 - 0.12);
         let over = s.t >= g.goes(s) && lies;
-        out.push((if over { f64::MAX } else if lies { mid - 1.2 } else { mid }, 2));
+        out.push((
+            if over {
+                f64::MAX
+            } else if lies {
+                mid - 1.2
+            } else {
+                mid
+            },
+            2,
+        ));
         if s.phase != Phase::Fight {
             return out;
         }
@@ -799,7 +846,16 @@ impl Act for Timber {
             0 => {
                 Timber::shadows(s, &x, arr);
                 for (i, &at) in g.grows.iter().chain([&g.t0]).enumerate() {
-                    pen::dust_ring(arr, &s.cam, [0.0; 2], s.t - at, 0.45, 9 + 2 * i, 0.8 + 0.3 * i as f64, 600 + 31 * i as u64);
+                    pen::dust_ring(
+                        arr,
+                        &s.cam,
+                        [0.0; 2],
+                        s.t - at,
+                        0.45,
+                        9 + 2 * i,
+                        0.8 + 0.3 * i as f64,
+                        600 + 31 * i as u64,
+                    );
                 }
                 if let Some((at, tip, _)) = g.crash {
                     for i in 0..5 {

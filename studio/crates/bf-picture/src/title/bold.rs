@@ -756,7 +756,15 @@ impl TitleCard {
             let n = ((spr.w as f64 * r / self.layout.balls[side].r).round() as usize).max(1);
             let small = resized(spr, n);
             let mut alpha: Img<f64> = Img::new(W, H, 1);
-            self.wear(side, 0, out, &mut alpha, (cx, cy, r));
+            // (what a look has only on for the card shrinks away as that breaks)
+            let left = if self.bare_fall[side] {
+                1.0 - (t - g.t_doors.0) / 0.12
+            } else {
+                1.0
+            };
+            if left > 0.0 {
+                self.wear(side, 0, out, &mut alpha, (cx, cy, r * left));
+            }
             panels::draw_big_ball(
                 out,
                 &mut alpha,
@@ -768,8 +776,10 @@ impl TitleCard {
                 0.25,
                 self.colors[side],
             );
-            self.wear(side, 1, out, &mut alpha, (cx, cy, r));
-            for st in self.stickers.iter().filter(|st| st.ball == side) {
+            if left > 0.0 {
+                self.wear(side, 1, out, &mut alpha, (cx, cy, r * left));
+            }
+            for (st, _) in (self.stickers.iter().zip(&self.gone)).filter(|(st, gone)| st.ball == side && !**gone) {
                 self.stick(out, st, t, (cx, cy), r / self.layout.balls[side].r);
             }
         }

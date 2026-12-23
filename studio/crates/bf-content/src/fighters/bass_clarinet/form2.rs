@@ -18,12 +18,15 @@ use bf_picture::ring::state::BallState;
 use bf_picture::scene::{R_BALL as R, to_world};
 
 mod act;
+mod before;
 mod body;
 mod catch;
 mod drapes;
+pub(super) mod finale;
 mod fir;
 mod lay;
 mod nut;
+pub(super) mod panel;
 /// The Vibraphone's drawing kit: pixels, lines, words, dust, stars.
 #[path = "../vibraphone/draw.rs"]
 #[allow(dead_code, clippy::duplicate_mod)]
@@ -34,7 +37,7 @@ mod soldier;
 mod timber;
 mod toe;
 
-use act::{Act, Ball, Place, Poses, Scene};
+use act::{Act, Ball, Left, Place, Poses, Scene};
 use body::{Body, Part};
 use lay::Lay;
 use pen::W2;
@@ -70,6 +73,8 @@ pub struct Prima {
     catch: catch::Catch,
     nut: nut::Nut,
     timber: timber::Timber,
+    before: before::Before,
+    finale: finale::Finale,
 }
 
 /// How deep the ring-frame point `q` at height `h` lies, as the painter sorts.
@@ -122,12 +127,26 @@ impl Prima {
     }
 
     /// Its moves, in the order they lie on each other. The specials are asked first ([`Prima::first`]).
-    fn all(&self) -> [&dyn Act; 4] {
-        [&self.toe, &self.catch, &self.nut, &self.timber]
+    fn all(&self) -> [&dyn Act; 6] {
+        [
+            &self.toe,
+            &self.catch,
+            &self.nut,
+            &self.timber,
+            &self.before,
+            &self.finale,
+        ]
     }
 
-    fn all_mut(&mut self) -> [&mut dyn Act; 4] {
-        [&mut self.toe, &mut self.catch, &mut self.nut, &mut self.timber]
+    fn all_mut(&mut self) -> [&mut dyn Act; 6] {
+        [
+            &mut self.toe,
+            &mut self.catch,
+            &mut self.nut,
+            &mut self.timber,
+            &mut self.before,
+            &mut self.finale,
+        ]
     }
 
     /// The first of its moves, the end and the specials before the standard attack, that has something to say.
@@ -170,7 +189,11 @@ impl Prima {
         }
         if phase == Phase::Tail {
             let end = self.scene(p, p.t_ko, p.p_ko);
-            s.left = Some((end.me, end.pose.me_z));
+            s.left = Some(Left {
+                at: end.me,
+                z: end.pose.me_z,
+                body: self.body(&end),
+            });
         }
         for a in self.all() {
             a.stage(&mut s);
@@ -212,9 +235,15 @@ impl Prima {
     }
 
     pub(super) fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase) {
-        if phase == Phase::Tail && kk == p.lose && !(kk == self.k && self.stays()) {
-            // (it lies in pieces)
-            return;
+        if phase == Phase::Tail && kk == p.lose {
+            if kk != self.k || !self.finale.whole(p, t) {
+                // (it lies in pieces)
+                return;
+            }
+            st.shattered = false;
+            st.vis = true;
+            st.scale = 1.0;
+            st.glow = 0.9 * (1.0 - pen::ss(p.t_hs, p.t_hs + 0.4, t));
         }
         if t < p.show.grid.t_doors.0 {
             return;
@@ -264,9 +293,15 @@ impl Prima {
         st.air_bias = st.air_bias.max(b.near);
     }
 
-    /// Whether it draws its own end when it has lost (else it flies to pieces like everybody).
-    pub(super) fn stays(&self) -> bool {
-        false
+    /// Whether the piece of the other's ball at `at` (ring-frame x, height, ring-frame z) is behind its curtain or under its
+    /// roses.
+    pub(super) fn hides_shard(&self, p: &PictureCtx, cam: &Cam, at: V3, t: f64) -> bool {
+        if t < p.t_hs {
+            return false;
+        }
+        let s = self.scene(p, t, [[0.0; 2]; 2]);
+        let q = [at[0], at[2]];
+        self.finale.hides(&s, pen::px(cam, q, at[1]), deep(cam, q, at[1]))
     }
 
     /// How far a ball's instrument has turned over (degrees).
@@ -319,7 +354,11 @@ impl Prima {
     }
 
     pub(super) fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
-        if t < p.show.grid.t_fight || t >= p.t_hs {
+        if t >= p.t_hs {
+            // (its own end is not the place for numbers)
+            return kk == self.k && t < p.show.grid.t_glide + 0.35;
+        }
+        if t < p.show.grid.t_fight {
             return false;
         }
         let i = p.sim_i(t.min(p.t_ko));
@@ -495,7 +534,10 @@ impl Prima {
             });
         }
         // (the two tables of the ring's own last step)
-        let (vig, scrim) = (post::vignette(0.45, 0.55, 0.5, 0.47), post::top_scrim(0.45, 100.0, 90.0));
+        let (vig, scrim) = (
+            post::vignette(0.45, 0.55, 0.5, 0.47),
+            post::top_scrim(0.45, 100.0, 90.0),
+        );
         for (i, _) in on.iter().enumerate().filter(|(_, on)| **on) {
             let k = 1.0 / (vig.data[i] * scrim.data[i]).max(0.2);
             img.set(i, img.at(i).map(|v| (v * k).min(255.0)));

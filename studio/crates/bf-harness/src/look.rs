@@ -151,6 +151,9 @@ impl Look for Spy {
     fn title_deco(&self, side: usize, card: &Layout) -> Option<(RgbF, Img<f64>)> {
         self.inner.title_deco(side, card)
     }
+    fn title_bare_fall(&self) -> bool {
+        self.inner.title_bare_fall()
+    }
     fn shatters(&self) -> bool {
         self.inner.shatters()
     }

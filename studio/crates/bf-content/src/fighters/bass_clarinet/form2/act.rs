@@ -205,8 +205,16 @@ pub(super) struct Scene<'a> {
     pub foe_ball: Ball,
     /// Whether it is so far off the floor that its skirt throws no shadow on it.
     pub aloft: bool,
-    /// After the K.O.: the spot and the height at which it was drawn when that came.
-    pub left: Option<(W2, f64)>,
+    /// After the K.O.: how it was drawn when that came.
+    pub left: Option<Left>,
+}
+
+/// The ballerina at the moment of the K.O.: over which spot, how high, how it stood.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Left {
+    pub at: W2,
+    pub z: f64,
+    pub body: Option<Body>,
 }
 
 /// The hall in the dark but for one spot.

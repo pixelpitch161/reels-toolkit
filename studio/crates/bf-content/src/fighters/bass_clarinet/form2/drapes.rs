@@ -4,16 +4,16 @@
 use bf_core::dmath::{self, PI, TAU};
 use bf_picture::config::W;
 
-use super::body::rose;
 use super::lay::{Board, INK, Lay, P2, Rgb, Tone};
 use super::pen::{lerp, rnd};
 
 /// The velvet from the bottom of a fold to its edge.
 const VELVET: [Rgb; 5] = [[82, 8, 30], [120, 12, 38], [164, 20, 46], [204, 34, 56], [238, 74, 78]];
 const GOLD: [Rgb; 3] = [[166, 104, 18], [232, 172, 48], [255, 228, 128]];
-/// Where the curtain begins (its rail), and where its hem hangs, just over the floor.
-pub(super) const RAIL: f64 = 58.0;
-pub(super) const HEM: f64 = 299.0;
+/// Where the curtain begins: its rail (the row of the picture).
+const RAIL: f64 = 58.0;
+/// How far it is drawn up when it is gone.
+const AWAY: f64 = 330.0;
 
 /// The curtain at one moment.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,6 +26,8 @@ pub(super) struct Drapes {
     pub drop: f64,
     /// How far up both are drawn again (0 to 1).
     pub up: f64,
+    /// The row its hem hangs in, just over the floor.
+    pub hem: f64,
     /// A clock for how it breathes (seconds).
     pub t: f64,
 }
@@ -37,9 +39,9 @@ impl Drapes {
             // both halves are the same, mirrored: `q` pixels from the picture's edge
             let side = if f64::from(x) + 0.5 < mid { 1.0 } else { -1.0 };
             let q = mid - (f64::from(x) + 0.5 - mid).abs();
-            let (top, foot) = (RAIL - 300.0 * self.up, HEM - 300.0 * self.up);
+            let (top, foot) = (RAIL - AWAY * self.up, self.hem - AWAY * self.up);
             for y in top.max(0.0) as i32..=(foot + 14.0).max(0.0) as i32 {
-                let v = ((f64::from(y) - RAIL + 300.0 * self.up) / (HEM - RAIL)).max(0.0);
+                let v = ((f64::from(y) - top) / (self.hem - RAIL).max(1.0)).max(0.0);
                 // where this row's leading edge is
                 let edge = (mid + 7.0) * self.shut + self.lag * v * v - 5.0 * (1.0 - self.shut);
                 if edge <= 1.0 {
@@ -84,7 +86,11 @@ impl Drapes {
                 }
                 // a gold edge where the halves meet
                 if self.shut > 0.03 && edge - q < 5.0 {
-                    let i = if edge - q < 1.2 { 0 } else { 1 + usize::from(edge - q > 3.4) };
+                    let i = if edge - q < 1.2 {
+                        0
+                    } else {
+                        1 + usize::from(edge - q > 3.4)
+                    };
                     l.put(x, y, GOLD[i]);
                     continue;
                 }
@@ -103,7 +109,7 @@ impl Drapes {
         if self.drop <= 0.0 {
             return;
         }
-        let off = -110.0 * (1.0 - self.drop) - 300.0 * self.up;
+        let off = -110.0 * (1.0 - self.drop) - AWAY * self.up;
         let n = 6.0;
         let wide = W as f64 / n;
         for x in 0..W as i32 {
@@ -120,7 +126,13 @@ impl Drapes {
                 } else if up < 1.4 {
                     INK
                 } else if up < 7.0 {
-                    GOLD[if up < 3.0 { 2 } else if up < 5.4 { 1 } else { 0 }]
+                    GOLD[if up < 3.0 {
+                        2
+                    } else if up < 5.4 {
+                        1
+                    } else {
+                        0
+                    }]
                 } else if from < 6.0 {
                     if from > 4.0 { GOLD[2] } else { GOLD[(x % 2) as usize] }
                 } else {
@@ -142,7 +154,7 @@ impl Drapes {
 
     /// How dark its shadow makes the floor `y` pixels down the picture (1: not at all).
     pub fn shade(&self, y: f64) -> f64 {
-        let d = y - HEM;
+        let d = y - self.hem;
         if self.up > 0.05 || !(0.0..12.0).contains(&d) {
             return 1.0;
         }
@@ -167,18 +179,80 @@ fn tassel(l: &mut Lay, c: P2, sway: f64) {
     });
 }
 
-/// Rose number `i` of a heap of `n`: where it lies (from the middle of the heap's foot, for a heap one pixel wide and one high), how
-/// it is turned, and whether it is on the near side. They are in the order they fall: from the foot to the top.
-pub(super) fn heap(i: usize, n: usize) -> (P2, f64, bool) {
+/// One rose of the heap: where it lies in a heap one pixel wide to each side and one high, over the middle of its foot; how it is
+/// turned, how big it is; whether it is on the near side.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Rose {
+    pub at: P2,
+    pub turn: f64,
+    pub k: f64,
+    pub near: bool,
+    /// Red, or for a change a pale one.
+    pub pale: bool,
+}
+
+/// Rose number `i` of a heap of `n`, in the order they fall: from the foot to the top.
+pub(super) fn heap(i: usize, n: usize) -> Rose {
     let r = |j: u64| rnd(4000 + i as u64, j);
-    let v = i as f64 / n.max(1) as f64;
-    let y = 0.92 * v.sqrt() * v.sqrt() + 0.10 * r(1);
-    // (a round heap)
+    let near = i % 7 < 5;
+    // (the heap is widest at its foot, and as round as a loaf)
+    let y = (i as f64 + 0.5) / n.max(1) as f64;
+    let y = y * (0.55 + 0.45 * y);
     let half = (1.0 - y * y).max(0.0).sqrt();
-    let near = i % 5 < 3;
-    let x = half * (2.0 * r(2) - 1.0);
-    let sink = if near { 0.16 * (1.0 - x * x) * (1.0 - y) } else { -0.12 };
-    ((x, -y + sink), TAU * r(3), near)
+    // (one after the other to and fro across it, so that they lie evenly)
+    let across = 2.0 * (i as f64 * 0.618_034).fract() - 1.0;
+    let x = half * (across + 0.12 * (r(2) - 0.5));
+    let sink = if near { 0.09 * (1.0 - x * x) * (1.0 - y) } else { -0.10 };
+    Rose {
+        at: (x, sink - y),
+        turn: TAU * r(3),
+        k: 0.9 + 0.28 * r(4),
+        near,
+        pale: i % 9 == 4,
+    }
+}
+
+/// The stalk of a rose whose bloom is at `at`.
+pub(super) fn stalk(l: &mut Lay, at: P2, turn: f64, k: f64) {
+    if k <= 0.1 {
+        return;
+    }
+    let b = Board::new(at, k, turn, false);
+    l.cut(&b, Tone::new([52, 158, 88], [24, 100, 66]), |c| {
+        c.rod((3.0, 0.0), (15.0, 1.5), 2.2, 1.8);
+        c.poly(&[(8.0, 1.0), (11.0, 6.5), (14.0, 1.5)]);
+    });
+}
+
+/// The bloom of a rose, seen from the front: petals round a dark heart.
+pub(super) fn bloom(l: &mut Lay, at: P2, turn: f64, k: f64, pale: bool) {
+    if k <= 0.1 {
+        return;
+    }
+    let [col, dark, light, heart]: [Rgb; 4] = if pale {
+        [[255, 158, 188], [214, 84, 134], [255, 222, 232], [176, 44, 100]]
+    } else {
+        [[226, 40, 72], [150, 16, 58], [255, 122, 134], [104, 8, 44]]
+    };
+    let b = Board::new(at, k, turn, false);
+    let all = l.cut(&b, Tone::new(col, dark).lit(light), |c| {
+        for i in 0..5 {
+            let a = TAU * f64::from(i) / 5.0;
+            c.disc((3.4 * dmath::cos(a), 3.4 * dmath::sin(a)), 3.9);
+        }
+    });
+    for (r, from, to) in [(4.6, 0.2, 2.5), (4.4, 3.3, 5.3), (2.2, 1.2, 4.2)] {
+        l.cut_on(&b, &all, Tone::flat(dark), |c| {
+            let p = |a: f64| (r * dmath::cos(a), r * dmath::sin(a));
+            for i in 0..4 {
+                let a = |j: i32| lerp(from, to, f64::from(j) / 4.0);
+                c.rod(p(a(i)), p(a(i + 1)), 1.1, 1.1);
+            }
+        });
+    }
+    l.cut_on(&b, &all, Tone::flat(heart), |c| {
+        c.disc((0.0, 0.0), 1.3);
+    });
 }
 
 /// A rose on its way from `from` to `to`: over the top in a high bow, spinning, `u` of the way.
@@ -187,7 +261,9 @@ pub(super) fn thrown(l: &mut Lay, from: P2, to: P2, high: f64, turn: f64, u: f64
         lerp(from.0, to.0, u),
         lerp(from.1, to.1, u) - 4.0 * high * u * (1.0 - u),
     );
-    rose(l, p, turn + 9.0 * (1.0 - u), k);
+    let turn = turn + 9.0 * (1.0 - u);
+    stalk(l, p, turn, k);
+    bloom(l, p, turn, k, false);
 }
 
 /// A loose petal rocking down.

@@ -30,7 +30,7 @@ const PEG: Rgb = [206, 214, 230];
 /// The tutu: its top sheet and the shade of its pleats, its under layers, light and dark, their stars.
 const TULLE: Tone = Tone::new([214, 228, 250], [160, 182, 224]).lit([250, 252, 255]);
 const PLEAT: Rgb = [160, 182, 224];
-const UNDER: [Rgb; 2] = [[110, 132, 170], [62, 78, 120]];
+pub(in super::super) const UNDER: [Rgb; 2] = [[110, 132, 170], [62, 78, 120]];
 const STAR: Rgb = [230, 236, 250];
 const SILVER: Tone = Tone::new([226, 234, 250], [150, 166, 206]).lit([255, 255, 255]);
 

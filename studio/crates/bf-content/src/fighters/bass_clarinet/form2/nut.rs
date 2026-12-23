@@ -254,7 +254,11 @@ impl Nut {
             c.0 += 2.0 * spring(t - bite, 13.0, 5.0);
             x.look = (0.5 * dmath::sin(TAU * 1.3 * (t - miss)), 0.7);
             if t >= bite {
-                (x.shut, x.brow, x.tash) = if t < bite + 0.5 * s.beat { (1.0, -1.0, 1.0) } else { (0.0, 1.0, 0.0) };
+                (x.shut, x.brow, x.tash) = if t < bite + 0.5 * s.beat {
+                    (1.0, -1.0, 1.0)
+                } else {
+                    (0.0, 1.0, 0.0)
+                };
                 x.look = (0.0, 1.0);
                 x.hat = Nut::hat(t - bite, 22.0, 0.2);
             }
@@ -527,7 +531,11 @@ impl Nut {
                 return Some(b);
             }
             let c = (mouth.0, lerp(top, mouth.1, fall * fall));
-            let z = if fall < 0.86 { lerp(24.0, DEPTH - 1.0, fall) } else { DEPTH };
+            let z = if fall < 0.86 {
+                lerp(24.0, DEPTH - 1.0, fall)
+            } else {
+                DEPTH
+            };
             b = s.foe_at(c, z, 0.95, 1.22);
             b.turn = -9.0 * (1.0 - fall);
             return Some(b);
@@ -596,11 +604,7 @@ impl Nut {
 
     /// The row of the picture where the ring's platform begins in column `x`: what is behind it is not seen under that.
     fn edge(s: &Scene<'_>) -> impl Fn(f64) -> f64 + use<> {
-        let (a, l, r) = (
-            s.px([-AP, -AP], 0.0),
-            s.px([-AP, AP], 0.0),
-            s.px([AP, -AP], 0.0),
-        );
+        let (a, l, r) = (s.px([-AP, -AP], 0.0), s.px([-AP, AP], 0.0), s.px([AP, -AP], 0.0));
         move |x| {
             let (p, q) = if x < a.0 { (l, a) } else { (a, r) };
             lerp(p.1, q.1, ((x - p.0) / (q.0 - p.0).max(1.0)).clamp(0.0, 1.0))
@@ -616,11 +620,13 @@ impl Nut {
         if let Some(m) = g.miss {
             all.push((g.bitten(s, m), 128.0));
         }
-        (all.iter().enumerate().rev()).find(|(_, c)| c.0 <= s.t).and_then(|(i, c)| {
-            let long = if c.1 > 170.0 { 0.32 } else { 0.24 };
-            let u = (s.t - c.0) / long;
-            (u < 1.0).then_some((u, c.1, 7 + 13 * i as u64))
-        })
+        (all.iter().enumerate().rev())
+            .find(|(_, c)| c.0 <= s.t)
+            .and_then(|(i, c)| {
+                let long = if c.1 > 170.0 { 0.32 } else { 0.24 };
+                let u = (s.t - c.0) / long;
+                (u < 1.0).then_some((u, c.1, 7 + 13 * i as u64))
+            })
     }
 
     /// Over everything: splinters, the shell's halves on their way, the tooth, the one word.
@@ -691,14 +697,22 @@ impl Nut {
                 if g.miss.is_some_and(|m| s.t >= g.bitten(s, m) - 0.04) && s.t < g.goes(s) {
                     // the corner post, its top between his teeth
                     let (top, foot) = (x.b.at((0.0, 20.0)), s.px([-POST, -POST], 0.0));
-                    l.cut(&Board::new((foot.0, 0.0), 1.0, 0.0, false), Tone::new([236, 234, 232], [164, 164, 186]).deep(4), |c| {
-                        c.poly(&[(-6.0, top.1), (6.0, top.1), (6.0, foot.1 + 2.0), (-6.0, foot.1 + 2.0)]);
-                    });
+                    l.cut(
+                        &Board::new((foot.0, 0.0), 1.0, 0.0, false),
+                        Tone::new([236, 234, 232], [164, 164, 186]).deep(4),
+                        |c| {
+                            c.poly(&[(-6.0, top.1), (6.0, top.1), (6.0, foot.1 + 2.0), (-6.0, foot.1 + 2.0)]);
+                        },
+                    );
                     for i in 0..2 {
                         let y = lerp(top.1, foot.1, 0.35 + 0.35 * f64::from(i));
-                        l.cut(&Board::new((foot.0, y), 1.0, 0.0, false), Tone::flat([120, 120, 146]).bare(), |c| {
-                            c.rod((-5.0, 0.0), (5.0, 0.0), 1.6, 1.6);
-                        });
+                        l.cut(
+                            &Board::new((foot.0, y), 1.0, 0.0, false),
+                            Tone::flat([120, 120, 146]).bare(),
+                            |c| {
+                                c.rod((-5.0, 0.0), (5.0, 0.0), 1.6, 1.6);
+                            },
+                        );
                     }
                 }
                 if !x.over {
@@ -774,9 +788,13 @@ impl Nut {
                         for i in 0..4 {
                             let a = PI * (0.25 + 0.5 * f64::from(i));
                             let (p, q) = (pen::polar(c, a, 9.0 + 10.0 * v), pen::polar(c, a, 15.0 + 15.0 * v));
-                            l.cut(&Board::new((0.0, 0.0), 1.0, 0.0, false), Tone::flat([255, 250, 214]), |c| {
-                                c.rod(p, q, 3.0 * (1.0 - v), 1.0);
-                            });
+                            l.cut(
+                                &Board::new((0.0, 0.0), 1.0, 0.0, false),
+                                Tone::flat([255, 250, 214]),
+                                |c| {
+                                    c.rod(p, q, 3.0 * (1.0 - v), 1.0);
+                                },
+                            );
                         }
                     }
                 }

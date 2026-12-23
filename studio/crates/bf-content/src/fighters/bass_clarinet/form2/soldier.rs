@@ -415,7 +415,11 @@ impl Soldier {
     fn knot(&self, l: &mut Lay, b: &Board) {
         both(|x| {
             l.cut(b, CLOTH, |c| {
-                c.tube(&[((50.0 * x, -8.0), 9.0), ((40.0 * x, -56.0), 9.0), ((6.0 * x, -74.0), 9.0)]);
+                c.tube(&[
+                    ((50.0 * x, -8.0), 9.0),
+                    ((40.0 * x, -56.0), 9.0),
+                    ((6.0 * x, -74.0), 9.0),
+                ]);
             });
             l.cut(b, CLOTH, |c| {
                 c.poly(&[
@@ -509,7 +513,10 @@ pub(super) fn shell(l: &mut Lay, b: &Board, x: f64, open: f64, tall: f64, cracks
                     let a = -0.42 * PI + 0.84 * PI * f64::from(j) / 12.0;
                     let k = i + 0.05 * dmath::sin(5.0 * a + 7.0 * i);
                     (
-                        (x * (open + k * r * dmath::cos(a)), 0.98 * tall * r * dmath::sin(a) * (0.75 + 0.45 * k)),
+                        (
+                            x * (open + k * r * dmath::cos(a)),
+                            0.98 * tall * r * dmath::sin(a) * (0.75 + 0.45 * k),
+                        ),
                         w,
                     )
                 })
@@ -603,14 +610,17 @@ pub(super) fn bang(l: &mut Lay, c: P2, r: f64, u: f64, seed: u64) {
             .collect()
     };
     let mut layer = Lay::new();
-    for (k, col) in [
-        (1.0, [255, 128, 44]),
-        (0.86, [255, 214, 72]),
-        (0.68, [255, 250, 222]),
-    ] {
-        layer.cut(&b, Tone { ink: if k == 1.0 { 2 } else { 0 }, ..Tone::flat(col) }, |c| {
-            c.poly(&shape(k, seed));
-        });
+    for (k, col) in [(1.0, [255, 128, 44]), (0.86, [255, 214, 72]), (0.68, [255, 250, 222])] {
+        layer.cut(
+            &b,
+            Tone {
+                ink: if k == 1.0 { 2 } else { 0 },
+                ..Tone::flat(col)
+            },
+            |c| {
+                c.poly(&shape(k, seed));
+            },
+        );
     }
     if hole > 0.0 {
         let mut gone = Cut::new(&b);
@@ -641,10 +651,7 @@ pub(super) fn splinters(l: &mut Lay, c: P2, (rx, ry): P2, far: f64, u: f64, seed
             ((rx + r) * co - w * si, (ry + r) * si + w * co)
         };
         let half = 7.0 * (1.0 - 0.6 * u);
-        for (w, tone) in [
-            (1.0, Tone::flat([255, 214, 72])),
-            (0.45, Tone::flat(WHITE).bare()),
-        ] {
+        for (w, tone) in [(1.0, Tone::flat([255, 214, 72])), (0.45, Tone::flat(WHITE).bare())] {
             l.cut(&b, tone, |c| {
                 c.poly(&[at(inn, -half * w), at(tip * (0.6 + 0.4 * w), 0.0), at(inn, half * w)]);
             });

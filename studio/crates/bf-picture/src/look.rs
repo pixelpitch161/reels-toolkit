@@ -332,6 +332,12 @@ pub trait Look: Send + Sync {
         None
     }
 
+    /// Opt-in: once the card is broken, its ball falls into the ring without what it wears ([`Look::title_worn`]), and its
+    /// stickers ([`Look::title_sticker`]) are gone. BASS CLARINET: it gets dressed again on the count.
+    fn title_bare_fall(&self) -> bool {
+        false
+    }
+
     /// Opt-in: how many pictures its panel on the bold VS card loops through, at 15 a second; 0 (the default)
     /// keeps the still panel ([`Look::title_pattern_with`]). SOPRILLO SAX: its rings as live wires.
     fn title_pattern_frames(&self) -> usize {
