@@ -46,7 +46,7 @@ cargo build --profile show -p bf-shows --bin show    # 2 to 4 minutes the first 
 ./target/show/show DRUMS --attack ordinary           # a sheet of one attack, big: about 1.5 seconds
 ./target/show/show DRUMS                             # all four at the size a phone shows them: 2 to 3 seconds
 ./target/show/show DRUMS --attack ordinary --strip /tmp/a.mp4   # it moving, at 30 frames a second
-./target/show/show DRUMS --check                     # every frame of every way it can end: about 40 seconds
+./target/show/show DRUMS --check                     # every frame of every way it can end: about a minute
 ```
 
 A change to one show is seen in under ten seconds. Look after every change.
