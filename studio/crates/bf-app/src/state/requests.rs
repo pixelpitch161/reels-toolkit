@@ -441,19 +441,9 @@ impl AppState {
         }
     }
 
-    /// `NextRequest`: starts the first request, in the list's order, that is open, that can start (`can_start`) and
-    /// that this version's health check does not call Can't make. A Stage Dive request (two teams, three or more
-    /// fighters) is taken only on a Stage Dive desk, so boxing and Bar Fight take requests as before (ruling 66).
+    /// `NextRequest`: starts the request the To post panel names as next (`post::next_request`), if there is one.
     pub(super) fn next_request(&mut self, fx: &mut Vec<Effect>) {
-        let (history, roster) = (&self.vm.history, self.vm.roster.as_ref());
-        let dive_desk = self.vm.draft.game == bf_core::fightfile::Game::StageDive;
-        let next = self.vm.requests.rows.iter().position(|row| {
-            (dive_desk || row.extra == Extra::None)
-                && can_start(row, roster)
-                && state_of(row, history) == RequestState::Open
-                && !self.cant_make(row)
-        });
-        if let Some(i) = next {
+        if let Some(i) = super::post::next_request(&self.vm) {
             self.start_request(i, fx);
         }
     }

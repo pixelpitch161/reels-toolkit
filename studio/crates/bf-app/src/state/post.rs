@@ -11,10 +11,12 @@
 
 use std::path::PathBuf;
 
+use bf_core::fightfile::Game;
+
 use super::{AppState, Effect};
 use crate::model::history::{FightRecord, History};
 use crate::model::library::LibraryEntry;
-use crate::model::requests::{Pair, RequestKind, RequestState, state_of};
+use crate::model::requests::{Extra, RequestKind, RequestState, can_start, state_of};
 use crate::seam::Command;
 use crate::state::ViewModel;
 
@@ -122,11 +124,14 @@ pub fn replies(vm: &ViewModel, id: u64) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
-/// The request N would start (`AppState::next_request`'s rule): the first in the list's order that is open, whose
-/// pair is two fighters of the app and whose health is not Can't make.
+/// The request N starts (`AppState::next_request`): the first in the list's order that is open, that can start
+/// (`can_start`) and that this version's health check does not call Can't make. A Stage Dive request (two teams, three
+/// or more fighters) is taken only on a Stage Dive desk, so boxing and Bar Fight take requests as before (ruling 66).
 pub fn next_request(vm: &ViewModel) -> Option<usize> {
+    let dive_desk = vm.draft.game == Game::StageDive;
     vm.requests.rows.iter().position(|row| {
-        matches!(&row.pair, Pair::Fighters(p) if p[0] != p[1])
+        (dive_desk || row.extra == Extra::None)
+            && can_start(row, vm.roster.as_ref())
             && state_of(row, &vm.history) == RequestState::Open
             && !matches!(vm.health_of(row), crate::model::health::Health::CantMake { .. })
     })

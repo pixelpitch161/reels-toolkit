@@ -347,22 +347,21 @@ impl AppState {
         }
     }
 
-    /// Where a request for `pair` in `d`'s game starts from when this version checked the pair in that game (boxing
-    /// for a Stage Dive, `checked_game`): the handicap found, and its figures when `d` is fed the way the checked fight
-    /// was. `None` for a pair unchecked in that game or a check that could not finish.
+    /// Where a request for `pair` in `d`'s game starts from when this version checked the pair in that game: the
+    /// handicap found, and its figures when `d` is fed the way the checked fight was. `None` for a pair unchecked in
+    /// that game or a check that could not finish, and for a Stage Dive: a pair's own check is boxing's there
+    /// (`checked_game`), and a Stage Dive has no handicap and a Balance of its own.
     pub(super) fn checked_start(&self, pair: &[String; 2], d: &Draft) -> Option<([f64; 2], Option<BalanceStats>)> {
+        if d.game == Game::StageDive {
+            return None;
+        }
         let book = &self.vm.health.book;
-        let row = book.get_in(pair, checked_game(d.game), &self.vm.health.version)?;
+        let row = book.get_in(pair, d.game, &self.vm.health.version)?;
         if row.failed.is_some() {
             return None;
         }
         let same = row.fed == self.fed_words(d);
         Some((row.handicap, same.then(|| row.stats.clone())))
-    }
-
-    /// Whether this version's check says the request's pair can't be made in the desk's game.
-    pub(super) fn cant_make(&self, row: &RequestRow) -> bool {
-        matches!(self.vm.health_of(row), Health::CantMake { .. })
     }
 }
 

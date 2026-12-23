@@ -185,13 +185,21 @@ fn next_request_takes_stage_dive_requests_only_on_a_stage_dive_desk() {
     for game in [Game::Boxing, Game::BarFight] {
         let mut s = listing();
         s.dispatch(Action::SetGame(game));
+        let said = crate::state::post::next_request(&s.vm);
+        assert_eq!(
+            said,
+            Some(row_index(&s, "Flute vs Tuba")),
+            "To post says so too: {game:?}"
+        );
         s.dispatch(Action::NextRequest);
         assert_eq!(s.vm.draft.game, game);
         assert_eq!(s.vm.draft.request.fight.as_deref(), Some("Flute vs Tuba"), "{game:?}");
     }
     let mut s = listing();
     s.dispatch(Action::SetGame(Game::StageDive));
+    let said = crate::state::post::next_request(&s.vm);
     s.dispatch(Action::NextRequest);
+    assert_eq!(s.vm.requests.selected, said);
     assert_eq!(s.vm.draft.game, Game::StageDive);
     assert_eq!(
         s.vm.draft.request.fight.as_deref(),
@@ -301,7 +309,6 @@ fn a_stage_dive_requests_health_is_its_own_matchs() {
         None,
         "the leads' own pair"
     );
-    assert!(s.cant_make(&row(&s, team)));
 
     // the many request next, as a Free For All of five: fair, each from the least to the most
     let [(pair, draft)] = &checks_sent(&fx)[..] else {
@@ -358,4 +365,23 @@ fn a_stage_dive_requests_health_is_its_own_matchs() {
     // Next request passes over the team that can't be made and takes the fair many request
     s.dispatch(Action::NextRequest);
     assert_eq!(s.vm.draft.request.fight.as_deref(), Some(many));
+}
+
+/// A pair's request started on a Stage Dive desk is balanced as the Stage Dive it is: its check was boxing's
+/// (`checked_game`), so neither the handicap that check found nor its figures are taken.
+#[test]
+fn a_pairs_request_is_not_started_from_its_boxing_check() {
+    let (mut s, _) = checking_with(crate::seam::sample::roster());
+    answer_all(&mut s, horn_trombone(), |pair| health_answer(pair, 0.5, 0.06));
+    s.dispatch(Action::SetGame(Game::StageDive));
+    let mut fx = s.dispatch(Action::StartRequest(row_index(&s, "French Horn vs Trombone")));
+    fx.extend(described(&mut s));
+    assert_eq!(s.vm.draft.fighters, horn_trombone());
+    assert_eq!(s.vm.draft.handicap, [1.0, 1.0], "a Stage Dive has no handicap");
+    assert_eq!(s.vm.balance.stats, None);
+    assert_eq!(
+        (count(&fx, is_auto_balance), count(&fx, is_start_search)),
+        (1, 0),
+        "{fx:?}"
+    );
 }
