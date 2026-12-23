@@ -41,6 +41,10 @@ const GOLD: V3 = [255.0, 214.0, 96.0];
 const HOT: V3 = [255.0, 244.0, 214.0];
 /// The red an insulted horn flushes.
 const FLUSH: V3 = [236.0, 52.0, 44.0];
+/// The toreador's own name on the HUD's dark plate and on the card, where wine cannot be read: the cape in the light.
+const CAPE_LIT: V3 = [244.0, 76.0, 124.0];
+/// And his WINS! over the crowd: the cape's gold hem.
+const HEM: V3 = [255.0, 208.0, 84.0];
 /// How high a cap flies at the top of its arc.
 const ARC_Y: f64 = R * 1.5;
 /// The height a planted cap sits at.
@@ -317,6 +321,15 @@ impl Look for BaritoneHornLook {
         } else {
             crate::fighters::shared::panels::baritone_horn(base);
         }
+    }
+
+    /// Only from form 2 on: form 1 keeps its wine.
+    fn hud_colour(&self) -> Option<[f64; 3]> {
+        self.form2.on.then_some(CAPE_LIT)
+    }
+
+    fn wins_colour(&self) -> Option<[f64; 3]> {
+        self.form2.on.then_some(HEM)
     }
 
     fn shards(&self) -> Vec<String> {
