@@ -1,9 +1,9 @@
 //! The floor: walls that shoot up, holes, and everything that lies about and hurts whoever steps on it.
 
-use crate::list::{Squares, best_of};
+use crate::list::{List, Squares, best_of};
 use crate::record::{Cause, How, Lay, What};
 use crate::stage::{At, Dir};
-use crate::state::{Fight, Laid};
+use crate::state::{FAR, Fight, Laid, SQUARES};
 
 /// What a step on something costs, as a share of an average hit of whoever laid it.
 const fn cost(what: Lay) -> f64 {
@@ -131,6 +131,33 @@ impl Fight {
             sq: f.sq(q),
             until: until.into(),
         });
+    }
+
+    /// The next square on the shortest way over the floor from `from` to the nearest of `to`, for something that walks by
+    /// itself: round everything that nobody gets onto, and round `avoid`. Of ways as short, the one that keeps nearest to
+    /// it. None when it is there already, or when no way leads there.
+    pub fn next_on_way(&self, from: At, to: Squares, avoid: Squares) -> Option<At> {
+        let mut steps = [FAR; SQUARES];
+        let mut line = List::<SQUARES>::new();
+        for q in to {
+            steps[q] = 0;
+            line.push(q);
+        }
+        let mut i = 0;
+        while let Some(s) = line.get(i) {
+            i += 1;
+            for t in Dir::ALL.into_iter().filter_map(|dir| self.step(s, dir)) {
+                if steps[t] == FAR && (t == from || !self.shut(t) && !avoid.has(t)) {
+                    steps[t] = steps[s] + 1;
+                    line.push(t);
+                }
+            }
+        }
+        let left = steps[from];
+        let next = Dir::ALL.into_iter().filter_map(|dir| self.step(from, dir));
+        let next = next.filter(|&t| left != FAR && steps[t] < left);
+        let far = |t: At| to.map(|q| self.straight(t, q)).fold(f64::INFINITY, f64::min);
+        best_of(next, |t| -far(t))
     }
 
     /// Whether a hole at `q`, with the others that stay for long, would cut the stage in two.

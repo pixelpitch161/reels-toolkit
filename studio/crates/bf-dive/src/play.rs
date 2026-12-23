@@ -3,6 +3,8 @@
 //! One at a time, side by side in turns: a fighter makes up its mind, walks, and hits on the big beat. The seed decides
 //! who starts, how hard every hit lands (up to 8 % either way), and a little of what everybody likes to do.
 
+use std::collections::VecDeque;
+
 use bf_core::rng::Generator;
 
 use crate::brain::Plan;
@@ -34,10 +36,28 @@ pub fn run(setup: &Setup) -> Match {
 
 /// The same, but `side` starts, whatever the seed says.
 pub(crate) fn run_started_by(setup: &Setup, side: u8) -> Match {
+    started_by(setup, side).play()
+}
+
+/// What a fighter does with its turns in a [`staged`] fight, one after the other: this move of it, or nothing at all.
+pub type Part = Vec<Option<Slot>>;
+
+/// Plays a fight in which the first turns of some fighters are given (`parts`, in line-up order), to look at one move at a
+/// time. A move that reaches nobody is tried again on the next turn. Side 0 starts.
+pub fn staged(setup: &Setup, parts: &[Part]) -> Match {
+    let mut game = started_by(setup, 0);
+    for (part, given) in game.parts.iter_mut().zip(parts) {
+        *part = given.iter().copied().collect();
+    }
+    game.play()
+}
+
+/// A fight before its first turn, which is one of `side`.
+fn started_by(setup: &Setup, side: u8) -> Game<'_> {
     let mut game = begin(setup);
     let first = game.order.iter().position(|&s| s == side).unwrap_or(0);
     game.order.rotate_left(first);
-    game.play()
+    game
 }
 
 /// A fight before its first turn: the seed says who starts, and is all of its luck.
@@ -74,6 +94,8 @@ struct Game<'a> {
     bold: [bool; HEADS],
     /// Every special played, in order.
     played: Vec<(usize, Slot)>,
+    /// What everybody is told to do with its next turns.
+    parts: [VecDeque<Option<Slot>>; HEADS],
     /// How everybody stood before every turn.
     stood: Vec<Snapshot>,
     turns: Vec<Turn>,
@@ -92,6 +114,7 @@ impl<'a> Game<'a> {
             order,
             bold: [false; HEADS],
             played: Vec::new(),
+            parts: Default::default(),
             stood: Vec::new(),
             turns: Vec::new(),
         }
@@ -193,20 +216,26 @@ impl<'a> Game<'a> {
             fight.against(me, v) && !matches!(act, Act::Copy | Act::Guard(_))
         });
         fight.now.heard = heard.copied();
-        let specials = fight.specials(me, *rests);
+        let mut slots = fight.specials(me, *rests);
+        slots.insert(0, Slot::Ability);
+        let told = self.parts[me].pop_front();
+        if let Some(only) = told {
+            slots = only.into_iter().collect();
+        }
+        let most = (told == Some(None)).then_some(0);
         let bold = self.bold[me];
         let mut plan = Plan::NOTHING;
         if let Some((it, _)) = taken {
             // (it walks by itself, and then the fighter does what it can from there)
             fight.let_play(it, me);
             if fight.alive(me) {
-                plan = fight.choose(me, &specials, bold, Some(0));
+                plan = fight.choose(me, &slots, bold, Some(0));
             }
             fight.set_time(hit - 3.0);
         }
         let mut planned = plan.play;
         if taken.is_none() {
-            plan = fight.choose(me, &specials, bold, None);
+            plan = fight.choose(me, &slots, bold, most);
             planned = plan.play;
         }
         let slot = planned.map(|(slot, _)| slot);
@@ -215,8 +244,11 @@ impl<'a> Game<'a> {
             fight.go(me, &plan);
             // What it met on its way may have changed what it can do.
             if fight.alive(me) && !fight.can_still(me, planned) {
-                planned = fight.choose(me, &specials, bold, Some(0)).play;
+                planned = fight.choose(me, &slots, bold, Some(0)).play;
             }
+        }
+        if let (Some(Some(slot)), None) = (told, planned) {
+            self.parts[me].push_front(Some(slot));
         }
         turn.steps = fight.now.steps;
         fight.beats(me, 3);

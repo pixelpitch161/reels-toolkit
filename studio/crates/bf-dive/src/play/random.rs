@@ -189,7 +189,10 @@ fn the_stays(fight: &Fight, log: &[Event], now: &str) {
     for v in fight.living() {
         let x = fight.of(v);
         let odd = x.away || !x.also.none();
-        assert!(!odd || !fight.stays.is_empty(), "{now}: {v} is off its square for nothing");
+        assert!(
+            !odd || !fight.stays.is_empty(),
+            "{now}: {v} is off its square for nothing"
+        );
     }
 }
 
@@ -267,7 +270,11 @@ fn the_walk(log: &[Event], turn: &Turn, now: &str) {
     let steps: Vec<f64> = mine().take(strike).filter(step).map(|e| e.beat).collect();
     assert_eq!(steps.len(), usize::from(turn.steps), "{now}");
     let takes_it = |e: &&Event| matches!(e.what, What::Move { who, .. } | What::Swap { who, .. } if who == turn.who);
-    let first = mine().skip(strike).filter(takes_it).map(|e| e.beat).fold(turn.hit(), f64::min);
+    let first = mine()
+        .skip(strike)
+        .filter(takes_it)
+        .map(|e| e.beat)
+        .fold(turn.hit(), f64::min);
     let space = first - steps[steps.len() - 1];
     assert!(
         steps[0] >= turn.start() && space > 0.0,

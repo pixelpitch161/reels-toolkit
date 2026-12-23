@@ -117,6 +117,9 @@ impl Moves {
     }
 }
 
+#[cfg(test)]
+pub(crate) mod testing;
+
 /// Everybody's files.
 macro_rules! fighters {
     ($($file:ident $name:ident,)*) => {

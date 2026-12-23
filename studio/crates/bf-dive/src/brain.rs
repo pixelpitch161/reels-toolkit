@@ -337,18 +337,16 @@ impl Fight {
         all
     }
 
-    /// What `me` does with its turn, walking at most `most` squares (none: as many as it can). `specials` are the ones it may
+    /// What `me` does with its turn, walking at most `most` squares (none: as many as it can). `moves` are the ones it may
     /// play now; a `bold` one doesn't mind danger, because it did nobody any harm last time.
-    pub fn choose(&mut self, me: usize, specials: &[Slot], bold: bool, most: Option<u8>) -> Plan {
+    pub fn choose(&mut self, me: usize, moves: &[Slot], bold: bool, most: Option<u8>) -> Plan {
         let mut moods = Moods::new(self);
         let steps = self.most_steps(me).min(most.unwrap_or(FAR));
         let limits = self.limits(me, steps);
         let mut slots = List::<4>::new();
-        if !self.of(me).hat && limits.hits {
-            slots.push(Slot::Ability as usize);
-            for &slot in specials.iter().filter(|_| limits.specials) {
-                slots.push(slot as usize);
-            }
+        let hits = !self.of(me).hat && limits.hits;
+        for &slot in moves.iter().filter(|slot| hits && (limits.specials || !slot.special())) {
+            slots.push(slot as usize);
         }
         let (to_foes, danger, reach) = (self.steps_to_foes(me), self.danger(me), self.reach(me));
         // What it minds about a square to end up on.
