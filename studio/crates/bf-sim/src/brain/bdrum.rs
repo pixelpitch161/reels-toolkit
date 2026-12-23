@@ -82,7 +82,7 @@ const SLIDE_MOST: f64 = 1.5;
 /// The shortest trap (and flop), in beats: it ends on the next beat after that.
 const TRAP_LEAST: f64 = 0.7;
 /// How far behind the ball it stands to kick it (centre to centre).
-pub const STAND_OFF: f64 = 2.1;
+pub const STAND_OFF: f64 = 2.9;
 /// The least from the spot to the goal's line.
 const RANGE: f64 = 2.3;
 /// Beats from the kick to its answer; the net holds them; they fly out of it; from the post back to its boot; the goal
@@ -1099,8 +1099,8 @@ fn kick_drum(f: &mut Fight, k: usize, dt: f64, hurt: f64) {
 }
 
 /// How high the enemy is on its boot as it turns over in the air, on its head, and as it heads them.
-pub const BOOT_Z: f64 = 1.75;
-pub const HEAD_Z: f64 = 1.05;
+pub const BOOT_Z: f64 = 2.6;
+pub const HEAD_Z: f64 = 2.0;
 pub const BASE_Z: f64 = 1.15;
 
 /// The boot meets them: hurt, everything stands still for a moment, and they fly at the aim.

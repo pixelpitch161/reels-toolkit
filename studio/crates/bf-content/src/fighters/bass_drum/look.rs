@@ -22,7 +22,7 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::config::BAYER;
 use bf_picture::fx::{Emit, Mark, MarkKind};
 use bf_picture::img::{Img, RgbF};
-use bf_picture::look::{BallSprite, CanvasCtx, FrameCtx, Fx, Look, Phase, Spark};
+use bf_picture::look::{BallSprite, CanvasCtx, FrameCtx, Fx, Look, Payload, Phase, Spark};
 use bf_picture::np;
 use bf_picture::raster::Frame;
 use bf_picture::ring::effects::up;
@@ -32,6 +32,7 @@ use bf_picture::scene::{self, R_BALL as R};
 use bf_picture::sprite::Mesh;
 use bf_picture::title::layout;
 
+use super::kick::{Kick, panel};
 use super::state::{self, Seg};
 use crate::fighters::shared::padded::padded_sprite;
 use crate::fighters::shared::reeds::{self, INK, Num, WHITE};
@@ -226,6 +227,10 @@ pub struct BassDrumLook {
     /// `self.cfg['weapon'].get('size_max')`: `None` when absent (the look takes 0.25 then) or the weapon is not a
     /// roll_charge.
     size_max: Option<f64>,
+    /// Its second form's picture, in a fight that has it in that form.
+    kick: Option<Kick>,
+    /// The fight is known and it fights in its first form there: its VS card is the first form's too.
+    first: bool,
 }
 
 impl BassDrumLook {
@@ -244,6 +249,8 @@ impl BassDrumLook {
             pp: String::new(),
             view: Some(VIEW),
             size_max: Some(0.25),
+            kick: None,
+            first: false,
         }
     }
 
@@ -341,6 +348,22 @@ impl Look for BassDrumLook {
         title_pattern(base);
     }
 
+    fn title_pattern_with(&self, base: &mut RgbF, card: &layout::Layout) {
+        title_pattern(base);
+        if !self.first {
+            panel::draw(base, card, panel::HITS + 8);
+        }
+    }
+
+    fn title_pattern_frames(&self) -> usize {
+        if self.first { 0 } else { panel::PICTURES }
+    }
+
+    fn title_pattern_frame(&self, base: &mut RgbF, card: &layout::Layout, i: usize, _n: usize) {
+        title_pattern(base);
+        panel::draw(base, card, i);
+    }
+
     fn setup(&mut self, p: &PictureCtx, k: usize) {
         self.setup_as(p, k, &p.cfg[k]);
     }
@@ -359,6 +382,8 @@ impl Look for BassDrumLook {
     /// it.)
     fn setup_as(&mut self, p: &PictureCtx, k: usize, cfg: &FighterCfg) {
         self.k = k;
+        self.kick = Kick::read(p, k);
+        self.first = self.kick.is_none();
         self.nums = bold::Nums::of(cfg);
         self.t_fight = p.show.grid.t_fight;
         let ev = &p.rec.events;
@@ -399,6 +424,9 @@ impl Look for BassDrumLook {
         rp: f64,
         yaw: f64,
     ) -> Option<BallSprite<'a>> {
+        if let Some(kick) = &self.kick {
+            return kick.ball_sprite(p, kk, st, t, rp);
+        }
         if kk != self.k || st.shattered {
             return None;
         }
@@ -423,7 +451,10 @@ impl Look for BassDrumLook {
     }
 
     // ------------------------------------------------------------ state
-    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, gl: f64) {
+        if let Some(kick) = &self.kick {
+            return kick.state(p, kk, st, t, phase, gl);
+        }
         if kk != self.k || phase != Phase::Fight {
             return;
         }
@@ -462,6 +493,9 @@ impl Look for BassDrumLook {
 
     // ------------------------------------------------------------ events -> camera, ropes, sparks
     fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+        if let Some(kick) = &self.kick {
+            return kick.shake(e);
+        }
         match e.kind.as_str() {
             "roll_boom" => Some(if e.i(5) == 0 { 1.0 } else { 0.5 }),
             "heartbeat" => Some(0.55),
@@ -807,20 +841,91 @@ impl Look for BassDrumLook {
         s: (f64, f64),
         rp: f64,
     ) {
-        if p.bold {
+        if let Some(kick) = &self.kick {
+            kick.face(p, kk, st, t, arr, s, rp);
+        } else if p.bold {
             self.bold_wheel(p, kk, st, t, arr, s, rp);
         }
     }
 
-    fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, bf_picture::look::Payload)> {
+    // (these are its second form's alone)
+    fn ball(&self, _p: &PictureCtx, kk: usize, _st: &BallState, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
+        (glass, roll + self.kick.as_ref().map_or(0.0, |k| k.roll(kk, t)))
+    }
+
+    /// (gunmetal can hardly be read over the crowd)
+    fn wins_colour(&self) -> Option<[f64; 3]> {
+        self.kick.as_ref().map(|_| [214.0, 214.0, 232.0])
+    }
+
+    /// (its second form does not fly to pieces: it lies down)
+    fn shatters(&self) -> bool {
+        self.kick.is_none()
+    }
+
+    fn squeezes_sprite(&self, _p: &PictureCtx, _k: usize, _st: &BallState, _t: f64) -> bool {
+        self.kick.is_some()
+    }
+
+    fn items_ball(&self, p: &PictureCtx, f: &FrameCtx<'_>, st: &BallState) -> Vec<(f64, Payload)> {
+        self.kick.as_ref().map_or_else(Vec::new, |k| k.items_ball(p, f, st))
+    }
+
+    fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+        if let Some(kick) = &self.kick {
+            kick.canvas_overlay(p, f, arr);
+        }
+    }
+
+    fn after_post(
+        &self,
+        p: &PictureCtx,
+        img: &mut Img<u8>,
+        _log: &mut bf_picture::ui::DrawLog,
+        f: &FrameCtx<'_>,
+        _drawn: &[bf_picture::look::DrawnBall],
+    ) {
+        if let Some(kick) = &self.kick {
+            kick.after_post(p, img, f);
+        }
+    }
+
+    fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
+        if let Some(kick) = &self.kick {
+            kick.canvas_paint(p, col, ic, c);
+        }
+    }
+
+    fn canvas_hidden(&self, p: &PictureCtx, c: &CanvasCtx<'_>) -> bool {
+        self.kick.as_ref().is_some_and(|k| k.canvas_hidden(p, c))
+    }
+
+    fn ball_late(&self, _p: &PictureCtx, kk: usize, _f: &FrameCtx<'_>, st: &BallState) -> bool {
+        self.kick.as_ref().is_some_and(|k| k.late(kk, st))
+    }
+
+    fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        self.kick.as_ref().is_some_and(|k| k.hides_hp(p, kk, t))
+    }
+
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
+        self.kick.as_ref().map_or_else(Vec::new, |k| k.before_rings(p, f, depth))
+    }
+
+    fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        if let Some(kick) = &self.kick {
+            return kick.items_free(p, f);
+        }
         if p.bold {
             return self.bold_items_free(p, f);
         }
         Vec::new()
     }
 
-    fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &bf_picture::look::Payload) {
-        if p.bold {
+    fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if let Some(kick) = &self.kick {
+            kick.draw_item(fr, payload);
+        } else if p.bold {
             self.bold_draw_item(f, fr, payload);
         }
     }
@@ -832,7 +937,9 @@ impl Look for BassDrumLook {
         f: &FrameCtx<'_>,
         drawn: &[bf_picture::look::DrawnBall],
     ) {
-        if p.bold {
+        if let Some(kick) = &self.kick {
+            kick.after_grade(p, img, f, drawn);
+        } else if p.bold {
             self.bold_after_grade(p, img, f, drawn);
         }
     }
@@ -843,6 +950,9 @@ impl Look for BassDrumLook {
         e: &Event,
         by_damage: bf_picture::bold::HitSize,
     ) -> Option<bf_picture::bold::HitSize> {
+        if let Some(kick) = &self.kick {
+            return kick.hit_size(e, by_damage);
+        }
         self.bold_hit(p, e, by_damage)
     }
 
