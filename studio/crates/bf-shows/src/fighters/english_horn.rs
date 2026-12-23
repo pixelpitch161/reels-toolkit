@@ -494,6 +494,10 @@ fn the_swan(fx: &mut Fx, s: &Strike) {
     }
     // her: turns her head away, opens her wings without haste, draws them back, and claps
     let (p, a) = at(on);
+    // (at the ball she faces it, whichever way her path turns next)
+    let (touch, way) = shot.at(1.0);
+    let ball = hits.unwrap_or(polar(touch, way, 1.0));
+    let a = turn(a, angle(p, ball), eio(s.on(-1.8, -1.1)) * (1.0 - eio(s.on(0.5, 1.4))));
     let open = eio(s.on(-1.3, -0.45)) * (1.0 - eio(seg(s.age, 0.16, 0.5)));
     let clap = -0.35 * eio(s.on(-0.45, -0.16)) * (1.0 - s.on(-0.16, -0.1))
         + ei(s.on(-0.16, 0.0)) * (1.0 - eo(seg(s.age, 0.1, 0.42)));
@@ -515,8 +519,7 @@ fn the_swan(fx: &mut Fx, s: &Strike) {
         },
     };
     swan.draw(fx, off(p, a, 0.0, 0.08 * shake), a, s.now);
-    let (touch, way) = shot.at(1.0);
-    feathers(fx, hits.unwrap_or(polar(touch, way, 1.0)), s.age, 9, s.seed);
+    feathers(fx, ball, s.age, 9, s.seed);
     if hits.is_some() {
         // it is squeezed between two wings, and rocks at each peck
         let flat = 0.3 * bump(seg(s.age, -0.03, 0.14));
