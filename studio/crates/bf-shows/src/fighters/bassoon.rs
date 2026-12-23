@@ -39,13 +39,13 @@ const CLACK: Hit = Hit {
     dust: 0.4,
     ..Hit::FULL
 };
-/// It is pulled, not struck.
+/// It is caught and pulled, not struck: the hook shuts on it with a jolt.
 const YANK: Hit = Hit {
     star: 0.0,
-    light: 0.0,
+    light: 0.4,
     chips: 0.5,
     dust: 1.0,
-    jolt: 0.0,
+    jolt: 0.7,
     ..Hit::FULL
 };
 /// Small feet, many of them.
@@ -860,11 +860,8 @@ fn foot_way(s: &Strike, c: P) -> f64 {
 
 /// The King's foot, the ball between its big toe and the next: moss, hair, and nails that nobody has cut in a hundred years.
 /// `wiggle` moves its toes, `pinch` closes the two on the ball.
-fn foot(fx: &mut Fx, c: P, h: f64, way: f64, k: f64, wiggle: impl Fn(f64) -> f64, pinch: f64) {
-    if k < 0.05 {
-        return;
-    }
-    let mut t = Tool::new(Place::along(up(c, h), way).scaled(k, k));
+fn foot(fx: &mut Fx, c: P, h: f64, way: f64, wiggle: impl Fn(f64) -> f64, pinch: f64) {
+    let mut t = Tool::new(Place::along(up(c, h), way));
     let skin = hex(0x8fb56a);
     // (it comes over the near edge or the far one: the side of it that is up the page has the lamp's light)
     let (left, right) = if way > 0.0 {
@@ -873,7 +870,7 @@ fn foot(fx: &mut Fx, c: P, h: f64, way: f64, k: f64, wiggle: impl Fn(f64) -> f64
         (hex(0x5c7f45), mix(skin, WHITE, 0.4))
     };
     // the ankle, the heel, the ball of the foot (flat: so big a thing shaded round is all dark)
-    t.taper(&[(-13.0, 0.4), (-8.0, 0.2)], 2.1, 1.9, skin).flat();
+    t.taper(&[(-26.0, 0.6), (-8.0, 0.2)], 2.3, 1.9, skin).flat();
     t.slab(
         &[
             (-8.6, 2.0),
@@ -891,13 +888,13 @@ fn foot(fx: &mut Fx, c: P, h: f64, way: f64, k: f64, wiggle: impl Fn(f64) -> f64
     )
     .flat();
     t.taper(
-        &[(-13.0, -1.2), (-7.6, -1.3), (-4.2, -2.7), (-2.4, -3.0)],
+        &[(-26.0, -1.2), (-7.6, -1.3), (-4.2, -2.7), (-2.4, -3.0)],
         0.3,
         0.3,
         left,
     )
     .flat()
-    .taper(&[(-13.0, 1.8), (-7.6, 1.6), (-4.0, 2.2), (-2.4, 2.5)], 0.3, 0.3, right)
+    .taper(&[(-26.0, 2.4), (-7.6, 1.6), (-4.0, 2.2), (-2.4, 2.5)], 0.3, 0.3, right)
     .flat();
     // the toes: the big one on one side of the ball, four on the other
     for (i, (y, r, long)) in [
@@ -1046,19 +1043,19 @@ fn mountain_king(fx: &mut Fx, s: &Strike) {
     };
     if let Some(at) = king {
         // a shadow over them all; one foot, from very high up; its toes find something
-        let falls = seg(s.b, at - 0.75, at);
+        let falls = seg(s.b, at - 1.0, at);
         let after = s.since(at);
         let lifts = eio(seg(s.b, at + 0.55, at + 1.0));
         let from = foot_way(s, c);
-        let h = MID + 0.3 + 9.0 * (1.0 - ei(falls)) + 7.0 * lifts;
+        let h = MID + 0.3 + 5.0 * (1.0 - ei(falls)) + 5.0 * lifts;
         let grips = eio(seg(after, 0.12, 0.2)) * (1.0 - eio(seg(after, 0.34, 0.45)));
         if falls > 0.0 && lifts < 1.0 {
             foot(
                 fx,
-                polar(c, from, -5.0 * (1.0 - ei(falls)) - 6.0 * lifts),
+                // (it comes in over the edge of the picture: so big a thing must not be there all at once)
+                polar(c, from, -18.0 * (1.0 - ei(falls)) - 12.0 * lifts),
                 h,
                 from,
-                pop(seg(s.b, at - 0.75, at - 0.5)) * (1.0 - ei(seg(lifts, 0.7, 1.0))),
                 |i| sin(17.0 * s.t + 1.3 * i) * seg(after, 0.05, 0.15),
                 grips,
             );
