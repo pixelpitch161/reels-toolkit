@@ -310,6 +310,9 @@ pub struct CoverGrid {
     solid: Vec<u64>,
     /// The cells bites opened that are open still, in increasing cell number, each with who opened it.
     opened: Vec<(u32, Owner)>,
+    /// For each side, side A first, a bit a cell set where the cover is that side's own writing, which its shots do not
+    /// meet: empty until it writes any.
+    own: [Vec<u64>; 2],
 }
 
 impl CoverGrid {
@@ -318,9 +321,10 @@ impl CoverGrid {
         let mut grid = CoverGrid {
             solid: vec![0; (COLS * ROWS).div_ceil(64)],
             opened: Vec::new(),
+            own: [Vec::new(), Vec::new()],
         };
         for piece in pieces {
-            grid.write(piece);
+            grid.write(piece, None);
         }
         grid
     }
@@ -328,6 +332,12 @@ impl CoverGrid {
     /// Whether the point is on cover (off the page it is not).
     pub fn solid(&self, x: f64, y: f64) -> bool {
         cell_at(x, y).is_some_and(|c| bit(&self.solid, c))
+    }
+
+    /// Whether the point is on cover that the shots of `side` meet: any but what that side wrote itself.
+    pub fn solid_for(&self, side: Side, x: f64, y: f64) -> bool {
+        let own = &self.own[side.index()];
+        cell_at(x, y).is_some_and(|c| bit(&self.solid, c) && (own.is_empty() || !bit(own, c)))
     }
 
     /// Opens the cover cells whose middles lie within `r` of (`x`, `y`), each remembering `owner` as who opened it,
@@ -353,15 +363,29 @@ impl CoverGrid {
     }
 
     /// Writes `piece` as cover: every cell whose middle it holds is cover, holes included, which forget who opened
-    /// them. What runs off the page is left out.
-    pub fn write(&mut self, piece: &CoverPiece) {
+    /// them. Where a side writes it (`by`), the cells it fills are its own, which its shots do not meet; what was cover
+    /// already stays what it was, but where the other side wrote it, it is met by both. What runs off the page is left
+    /// out.
+    pub fn write(&mut self, piece: &CoverPiece, by: Option<Side>) {
         let shape = Shape::of(piece);
         let reach = piece.s.abs() * piece.kind.reach();
         for j in span(piece.y - reach, piece.y + reach, ROWS) {
             for i in span(piece.x - reach, piece.x + reach, COLS) {
-                if shape.contains(middle(i), middle(j)) {
-                    let c = j * COLS + i;
-                    self.solid[c / 64] |= 1_u64 << (c % 64);
+                if !shape.contains(middle(i), middle(j)) {
+                    continue;
+                }
+                let c = j * COLS + i;
+                let (word, flag) = (c / 64, 1_u64 << (c % 64));
+                let was = self.solid[word] & flag != 0;
+                self.solid[word] |= flag;
+                for side in [Side::A, Side::B] {
+                    let own = &mut self.own[side.index()];
+                    if by == Some(side) && !was {
+                        own.resize(self.solid.len(), 0);
+                        own[word] |= flag;
+                    } else if by != Some(side) && !own.is_empty() {
+                        own[word] &= !flag;
+                    }
                 }
             }
         }
@@ -793,7 +817,7 @@ mod tests {
             assert!(!grid.solid(x, y) && grid.opener_at(x, y).is_none(), "{x}, {y}");
         }
         // writing the head again fills its holes, forgetting who opened them; the next bite there is B's
-        grid.write(&head);
+        grid.write(&head, None);
         assert!(grid.solid(360.0, 200.0) && grid.solid(345.0, 205.0));
         assert_eq!(grid.opener_at(360.0, 200.0), None);
         assert_eq!(grid.bite(360.0, 200.0, 10.0, b5), 80);

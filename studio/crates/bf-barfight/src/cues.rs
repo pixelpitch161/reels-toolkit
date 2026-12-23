@@ -293,7 +293,8 @@ fn strikes(turn: &Turn, beat: f64) -> Vec<Cue> {
         let first = h.from_turn != turn.n || h.t <= turn.t_one + 1e-9;
         strike(on(h.t), if first { 1.0 } else { AGAIN });
     }
-    for b in &turn.bites {
+    // (what a shot tears in passing is no blow)
+    for b in turn.bites.iter().filter(|b| !b.on_way) {
         let first = if b.t <= turn.t_one + 1e-9 { 1.0 } else { AGAIN };
         strike(on(b.t), COVER * first);
     }

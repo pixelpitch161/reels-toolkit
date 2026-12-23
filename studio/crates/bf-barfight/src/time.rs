@@ -18,8 +18,8 @@ const VIDEO: f64 = 61.0;
 /// Beats in a bar.
 const BEATS: u32 = 4;
 
-/// When LV2 specials unlock for both sides, in seconds: from the turn whose aim bar starts at or after 0:12.
-pub const LV2_AT: f64 = 12.0;
+/// When LV2 specials unlock for both sides, in seconds: from the turn whose aim bar starts at or after 0:08.
+pub const LV2_AT: f64 = 8.0;
 /// When LV3 specials unlock for both sides, in seconds: from the turn whose aim bar starts at or after 0:24.
 pub const LV3_AT: f64 = 24.0;
 /// When the match gets louder, in seconds: from the turn whose aim bar starts at or after 0:34 it plays *ff*, from 0:42

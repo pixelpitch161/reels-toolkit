@@ -37,7 +37,7 @@ const WINDOW_TITLE: &str = "K.O. window";
 
 /// The beat-grid check: every hit of the match `m` lands on its place on the grid of the match's clock. A hit of a
 /// turn's own shot lands on the one of the turn's hit bar or on one of its eighth notes; damage left on a ball in an
-/// earlier turn goes off on the turn's aim. Notes only.
+/// earlier turn goes off on the turn's aim, and its ring reaches the balls near it an eighth note later. Notes only.
 ///
 /// Numbers: `hits`, `off_grid` (the hits not on their place) and, when one is off, `worst_off_ms`.
 pub fn hits_on_grid(m: &Match) -> CheckResult {
@@ -48,11 +48,13 @@ pub fn hits_on_grid(m: &Match) -> CheckResult {
     for turn in &m.turns {
         for h in &turn.hits {
             hits += 1;
+            let eighth = c.bar / 8.0;
             let place = if h.from_turn < turn.n {
-                c.t_aim(turn.n)
+                let aim = c.t_aim(turn.n);
+                aim + ((h.t - aim) / eighth).round().clamp(0.0, 1.0) * eighth
             } else {
                 // the nearest eighth note of the hit bar
-                let k = ((h.t - c.t_one(turn.n)) / (c.bar / 8.0)).round().clamp(0.0, 7.0) as u8;
+                let k = ((h.t - c.t_one(turn.n)) / eighth).round().clamp(0.0, 7.0) as u8;
                 c.eighth(turn.n, k)
             };
             // written so a time that is not a number is off the grid too
@@ -118,7 +120,7 @@ pub fn ko_in_window(m: &Match) -> CheckResult {
         );
     };
     let numbers = [("t_ko", t), ("t_ko_landed", landed), ("ko_turn", f64::from(n))];
-    let window = format!("the window from {from:.0} to {to:.0} s");
+    let window = format!("the window from {from} to {to} s");
     let pass = from <= t && t <= to;
     let summary = if pass {
         format!("{WINDOW_TITLE}: the K.O. of turn {n} counts at {t:.2} s, inside {window}.")
@@ -215,8 +217,7 @@ mod tests {
 
     use super::*;
 
-    /// The sample Bar Fight's match (`studio/fights/bar/trumpet_vs_tuba.toml`, seed 1176): TUBA wins by K.O. on turn
-    /// 13, whose one is at 52.87 s.
+    /// The sample Bar Fight's match (`studio/fights/bar/trumpet_vs_tuba.toml`), whose seed fits.
     fn sample() -> Match {
         let ff = FightFile::parse(include_str!("../../../../fights/bar/trumpet_vs_tuba.toml")).expect("the sample");
         bf_content::bar_match(&ff, ff.seed.expect("the sample's seed")).expect("the sample's match")
@@ -293,17 +294,22 @@ mod tests {
         let m = sample();
         let r = ko_in_window(&m);
         assert!(r.pass, "{}", r.summary);
-        assert_eq!(r.numbers["ko_turn"], 13.0);
-        assert!((r.numbers["t_ko"] - m.clock.t_one(13)).abs() < 1e-9, "{:?}", r.numbers);
-        assert!(r.summary.contains("turn 13 counts at 52.87 s"), "{}", r.summary);
+        let n = m.ko_turn.expect("the sample's K.O.");
+        let one = m.clock.t_one(n);
+        assert_eq!(r.numbers["ko_turn"], f64::from(n));
+        assert!((r.numbers["t_ko"] - one).abs() < 1e-9, "{:?}", r.numbers);
+        let said = format!("turn {n} counts at {one:.2} s");
+        assert!(r.summary.contains(&said), "{}", r.summary);
     }
 
-    /// The K.O. counts on the one of its turn: a K.O. turn out of the window (turn 11 hits at 44.73 s, turn 14 at
-    /// 56.93 s) is named, early or late, and a match without a K.O. has no video.
+    /// The K.O. counts on the one of its turn: a K.O. turn out of the window is named, early or late, and a match without
+    /// a K.O. has no video.
     #[test]
     fn a_ko_outside_the_window_is_named() {
         let mut m = sample();
-        for (n, word) in [(11, "before"), (14, "after")] {
+        let turns = bf_barfight::time::ko_turns(&m.clock);
+        let (first, last) = (turns[0], turns[turns.len() - 1]);
+        for (n, word) in [(first - 1, "before"), (last + 1, "after")] {
             let mut moved = m.clone();
             moved.ko_turn = Some(n);
             let r = ko_in_window(&moved);

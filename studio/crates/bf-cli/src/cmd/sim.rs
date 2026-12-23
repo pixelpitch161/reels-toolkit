@@ -404,23 +404,29 @@ mod tests {
     /// says where it went off (final review A, Minor 1).
     #[test]
     fn the_outcome_names_the_ko_turn_as_the_cards_do() {
-        let m = crate::bar_matches::cornet(171);
-        assert_eq!(m.ko_turn, Some(14), "the match has the K.O. in turn 14");
+        use crate::bar_matches::{cornet, first, sample, went_off};
+        let told = |m: &Match| {
+            let winner = m.names[m.winner.expect("a winner").index()].clone();
+            (winner, m.ko_turn.expect("a K.O."), m.t_ko.expect("a K.O."))
+        };
+        let m = first(cornet, went_off);
+        let (winner, n, _) = told(&m);
         assert_eq!(
             outcome(&m),
             format!(
-                "CORNET wins by K.O. in turn 13, the damage it left popping the last ball at turn 14's aim ({})",
-                secs(m.clock.t_aim(14))
+                "{winner} wins by K.O. in turn {}, the damage it left popping the last ball at turn {n}'s aim ({})",
+                n - 1,
+                secs(m.clock.t_aim(n))
             )
         );
-        let m = crate::bar_matches::sample(1176);
-        assert_eq!(
-            outcome(&m),
-            format!(
-                "TUBA wins by K.O. in turn 13, the last ball popping at {}",
-                secs(m.t_ko.expect("a K.O."))
-            )
+        let m = first(sample, |m| m.winner.is_some() && !went_off(m));
+        let (winner, n, t) = told(&m);
+        let pops = format!(
+            "{winner} wins by K.O. in turn {n}, the last ball popping at {}",
+            secs(t)
         );
-        assert_eq!(outcome(&crate::bar_matches::sample(2)), "no K.O.: the turns run out");
+        assert_eq!(outcome(&m), pops);
+        let m = first(sample, |m| m.winner.is_none());
+        assert_eq!(outcome(&m), "no K.O.: the turns run out");
     }
 }
