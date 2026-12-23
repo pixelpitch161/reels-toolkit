@@ -102,7 +102,8 @@ impl Everybody {
 
     /// The children at `t`, those of the stampede that are to be seen.
     pub(super) fn children(&self, p: &PictureCtx, k: usize, t: f64) -> Vec<Kid> {
-        let Some((from, ..)) = self.kids.filter(|c| t >= c.0) else {
+        // (after the K.O. they belong to the end)
+        let Some((from, ..)) = self.kids.filter(|c| t >= c.0 && t <= self.over + 1e-6) else {
             return Vec::new();
         };
         let foe = super::act::was(p, 1 - k, t.min(self.up.unwrap_or(f64::MAX) - 0.05).max(from));

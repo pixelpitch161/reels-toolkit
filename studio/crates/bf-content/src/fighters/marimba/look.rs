@@ -159,6 +159,8 @@ pub struct MarimbaLook {
     five: Option<f64>,
     /// Its second form, NO PEEKING, when the recording is one of its: it draws everything then.
     party: Party,
+    /// Whether it fights in its second form (told before the fight is read: the VS card and its parts ask for it).
+    second: bool,
 }
 
 impl std::fmt::Debug for MarimbaLook {
@@ -197,6 +199,10 @@ impl MarimbaLook {
 
 impl Look for MarimbaLook {
     // ------------------------------------------------------------ the second form's own hooks
+    fn form(&mut self, form: i64) {
+        self.second = form >= 2;
+    }
+
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
         if self.party.on {
             self.party.state(p, kk, st, t, phase);
@@ -283,6 +289,10 @@ impl Look for MarimbaLook {
     }
 
     fn shards(&self) -> Vec<String> {
+        if self.second {
+            // (a piñata: what flies out of it is in `party/finale.rs`)
+            return Vec::new();
+        }
         [("bar", 8), ("tube", 4), ("head", 2)]
             .iter()
             .flat_map(|&(kind, n)| std::iter::repeat_n(kind.to_string(), n))
@@ -445,6 +455,9 @@ impl Look for MarimbaLook {
     }
 
     fn ko_fx(&self, p: &PictureCtx, fx: &mut Fx, pos: V3) {
+        if self.party.on {
+            return;
+        }
         let sparks = Emit {
             n: Some(26),
             spread: Some(180.0),

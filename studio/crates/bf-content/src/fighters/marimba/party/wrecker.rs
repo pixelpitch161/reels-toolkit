@@ -12,7 +12,7 @@ use super::kids::rim;
 use super::kit::{P2, W2, deep, dirv, lerp, lerp2, pop, ppu, rnd, spring, ss};
 use super::marks::{self, SQUINT};
 use super::pot::{self, Pot};
-use super::sprites::ink;
+use super::sprites::{EDGE, ink};
 
 /// Pixels a unit where the pot has its drawn size.
 const DRAWN: f64 = 39.0;
@@ -215,8 +215,8 @@ impl Wrecker {
                 s,
                 on,
                 [0.0; 2],
-                lerp(5.6, 1.75, u * u) * (0.6 + 0.4 * come),
-                lerp(0.55, 0.62, u) * come,
+                lerp(4.6, 1.75, u * u) * (0.6 + 0.4 * come),
+                lerp(0.5, 0.62, u) * come,
                 0.3 * u,
             );
             marks::dashes(
@@ -355,8 +355,12 @@ fn star_shade(s: &Scene<'_>, on: &mut dyn Paper, at: W2, r: f64, k: f64, th: f64
             // (seven points: a saw round the pot)
             let a = (dmath::atan2(v, u) + th) / TAU * 7.0;
             let saw = 2.0 * (a - a.floor() - 0.5).abs();
-            if d < lerp(0.52, 1.0, 1.0 - saw) {
+            let edge = lerp(0.52, 1.0, 1.0 - saw);
+            if d < edge - 1.6 / rx {
                 on.put(x, y, ink(b'K'), k);
+            } else if d < edge {
+                // (a light line round it, for the dark floors)
+                on.put(x, y, EDGE, 0.55 * k);
             }
         }
     }

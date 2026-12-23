@@ -192,7 +192,13 @@ impl Kid {
     /// Its shadow, if it is over the canvas.
     pub(super) fn shade(&self, s: &Scene<'_>, on: &mut dyn Paper) {
         if self.h >= 0.0 && self.at.iter().all(|v| v.abs() < AP) {
-            marks::shade(on, s.cam(), self.at, 0.25 * (1.0 - 0.25 * self.h.min(2.0)), 0.34);
+            marks::shade(
+                on,
+                s.cam(),
+                self.at,
+                0.25 * self.k.0.min(1.0) * (1.0 - 0.25 * self.h.min(2.0)),
+                0.34,
+            );
         }
     }
 }
