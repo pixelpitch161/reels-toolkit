@@ -131,3 +131,126 @@ fn shown() {
         }
     }
 }
+
+/// A fight of the moth in `form` against `other`, with stage directions of the workbench, for `beats` beats.
+fn staged(other: &str, seed: u64, form: i64, lab: &[&str], beats: f64) -> (Vec<Event>, f64) {
+    let p = pair(other);
+    let mut setup = testing::bare_setup(&p, seed);
+    setup
+        .rules
+        .apply(&BTreeMap::from([("rework".to_string(), Value::Int(2))]))
+        .expect("rules");
+    setup.rules.forms = Some([form, crate::brain::starter::latest_form(other)]);
+    setup.rules.lab = lab.iter().map(ToString::to_string).collect();
+    let mut f = testing::fight(&setup, false);
+    let mut sched = Schedule::new(&mut f);
+    let beat = f.rules.beat;
+    let end = f.rules.t_fight + beats * beat;
+    while f.t < end && f.winner.is_none() {
+        sched.step(&mut f);
+    }
+    (f.events.clone(), beat)
+}
+
+fn first(events: &[Event], kind: &str) -> f64 {
+    of(events, kind).first().map(|e| e.t).unwrap_or_else(|| panic!("no {kind}"))
+}
+
+#[test]
+fn only_a_flugelhorn_in_form_2_is_the_moth() {
+    assert_eq!(crate::brain::starter::latest_form(NAME), FORM);
+    let (events, _) = staged("TARGET DUMMY", 1, FORM, &[], 20.0);
+    assert!(events.iter().any(|e| e.kind == "fh_bonk"));
+    assert!(!events.iter().any(|e| e.kind == "wing_clap"));
+    // form 1 fights as before: nothing of the moth's happens in it
+    let (events, _) = staged("TARGET DUMMY", 1, 1, &[], 40.0);
+    assert!(!events.iter().any(|e| e.kind.starts_with("fh")));
+}
+
+#[test]
+fn a_light_a_bar_and_its_head_is_there_on_the_fourth_beat() {
+    let (events, beat) = staged("TARGET DUMMY", 1, FORM, &[], 40.0);
+    let bonks = of(&events, "fh_bonk");
+    assert!(bonks.len() >= 3, "{} bonks", bonks.len());
+    // amber, yellow, white
+    let rungs: Vec<i64> = of(&events, "fh_click").iter().filter(|e| e.i(8) != 3).map(|e| e.i(3)).collect();
+    assert_eq!(rungs[..3], [1, 2, 3]);
+    for e in of(&events, "fh_click").iter().filter(|e| e.i(8) != 3) {
+        // (after a special it can be half a beat shorter)
+        let long = (e.f(5) - e.f(4)) / beat;
+        assert!((long - 3.0).abs() < 0.06 || (long - 2.5).abs() < 0.06, "it takes {long}");
+    }
+    // the white one is held until it pops, then it is dark, then there is a clap
+    let (hug, pop) = (first(&events, "fh_hug"), first(&events, "fh_pop"));
+    let (dark, clap) = (first(&events, "fh_dark"), first(&events, "fh_clap"));
+    assert!(hug < pop && pop < dark && dark < clap && clap - hug < 5.0 * beat);
+}
+
+#[test]
+fn a_whole_jumper_comes_off() {
+    let (events, beat) = staged("BASSOON", 2, FORM, &["@1:6"], 34.0);
+    let t0 = first(&events, "fha_start");
+    let near = |kind: &str, x: f64| {
+        let b = (first(&events, kind) - t0) / beat;
+        assert!((b - x).abs() < 0.12, "{kind} comes on beat {b}");
+    };
+    near("fha_on", 1.0);
+    near("fha_thread", 2.0);
+    near("fha_ping", 6.0);
+    assert_eq!(of(&events, "fha_row").len(), 12);
+    assert!(of(&events, "fha_sleeve").len() >= 3);
+    assert_eq!(of(&events, "fha_end").len(), 1);
+}
+
+#[test]
+fn a_butterfly_flies_into_a_lamp() {
+    let (events, _) = staged("BASSOON", 2, FORM, &["@2:6"], 36.0);
+    let kinds = ["fhb_start", "fhb_cocoon", "fhb_hatch", "fhb_lamp", "fhb_bzzt", "fhb_thud", "fhb_too", "fhb_end"];
+    for w in kinds.windows(2) {
+        assert!(first(&events, w[0]) < first(&events, w[1]), "{} before {}", w[0], w[1]);
+    }
+}
+
+#[test]
+fn the_moon_is_a_lamp_and_comes_down_once() {
+    let (events, beat) = staged("BASSOON", 4, FORM, &["@low:8"], 60.0);
+    let t0 = first(&events, "fhc_start");
+    assert_eq!(of(&events, "fhc_start").len(), 1);
+    assert_eq!(of(&events, "fhc_slab").len(), 3);
+    assert!(((first(&events, "fhc_clap") - t0) / beat - 11.0).abs() < 0.1);
+    assert!(((first(&events, "fhc_crash") - t0) / beat - 14.0).abs() < 0.1);
+    assert_eq!(of(&events, "fhc_end").len(), 1);
+}
+
+/// Nobody is moved in one step to where they cannot have got to: a leap on the picture.
+#[test]
+fn nobody_jumps_and_the_enemy_has_most_of_the_fight() {
+    for (other, seed) in MANY {
+        let mut was: Option<[V2; 2]> = None;
+        let mut gone = false;
+        let (mut far, mut held, mut n) = ([(0.0_f64, 0.0); 2], 0.0, 0.0);
+        play(other, seed, 34.0, |f| {
+            if f.t < f.rules.t_fight || f.winner.is_some() {
+                return;
+            }
+            n += 1.0;
+            // (a ball that was hit flies: that is not held)
+            let s = &f.brain.flugel[0];
+            held += f64::from(u8::from(s.foe.is_some() && s.does != 3));
+            let now = [f.balls[0].p, f.balls[1].p];
+            // (while it sits on the moon nobody sees where it is)
+            let away = f.brain.flugel[0].gone;
+            if let Some(w) = was {
+                for i in 0..2 {
+                    let d = geom::norm(geom::sub(now[i], w[i]));
+                    if d > far[i].0 && !(i == 0 && (away || gone)) {
+                        far[i] = (d, f.t);
+                    }
+                }
+            }
+            (was, gone) = (Some(now), away);
+        });
+        assert!(far[0].0 < 0.45, "{other}: the moth steps {:.2} at {:.2} s", far[0].0, far[0].1);
+        assert!(held / n < 0.42, "{other} is held {:.0}% of the fight", 100.0 * held / n);
+    }
+}
