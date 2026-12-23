@@ -16,6 +16,7 @@ use bf_sound::voice::Voice;
 
 pub mod card;
 pub mod look;
+mod party;
 pub mod personality;
 pub mod sound;
 pub mod state;
