@@ -894,6 +894,9 @@ impl Schedule {
             if crate::brain::vibraphone::on(fight, k) {
                 crate::brain::vibraphone::step(fight, k, dt);
             }
+            if crate::brain::timpani::on(fight, k) {
+                crate::brain::timpani::step(fight, k, dt);
+            }
             if crate::brain::acoustic::on(fight, k) {
                 crate::brain::acoustic::step(fight, k, dt);
             }
@@ -1155,6 +1158,8 @@ impl Schedule {
         }
         // whoever a VIBRAPHONE carries is where it carries it, whatever its own weapon did above
         crate::brain::vibraphone::hold(fight);
+        // and so is whoever hangs in a TIMPANI's light
+        crate::brain::timpani::hold(fight);
 
         // and so is whoever the second form's ACOUSTIC carries
         crate::brain::acoustic::hold(fight);

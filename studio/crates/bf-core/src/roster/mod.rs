@@ -491,6 +491,11 @@ pub const CONSTELLATION: &str = "CONSTELLATION";
 pub const SATELLITE: &str = "SATELLITE";
 pub const LAST_DANCE: &str = "LAST DANCE";
 
+/// The names the TIMPANI's three specials are shown by from its second form on (its rework, Dec 23, 2026, the flying
+/// saucer): they took the places of PEDAL SLIDE, CROSS-STICKING and FULL SET, whose roster names stay form 1's.
+pub const HOLY_COW: &str = "HOLY COW";
+pub const CROP_CIRCLE: &str = "CROP CIRCLE";
+pub const MOTHERSHIP: &str = "MOTHERSHIP";
 /// The names the ACOUSTIC's three specials are shown by from its second form on (its rework, Dec 23, 2026: WHERE'S MY
 /// PICK?), in the places of CAPO, FINGERPICK and BIG STRUM, whose roster names stay form 1's.
 pub const JUST_TUNING: &str = "JUST TUNING";
@@ -506,6 +511,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("ALTO SAX", "OCTAVE KEY") if form >= 2 => CONSTELLATION,
         ("ALTO SAX", "ALTISSIMO") if form >= 2 => SATELLITE,
         ("ALTO SAX", "ENCORE") if form >= 2 => LAST_DANCE,
+        ("TIMPANI", "PEDAL SLIDE") if form >= 2 => HOLY_COW,
+        ("TIMPANI", "CROSS-STICKING") if form >= 2 => CROP_CIRCLE,
+        ("TIMPANI", "FULL SET") if form >= 2 => MOTHERSHIP,
         ("ACOUSTIC", "CAPO") if form >= 2 => JUST_TUNING,
         ("ACOUSTIC", "FINGERPICK") if form >= 2 => PRESS_F,
         ("ACOUSTIC", "BIG STRUM") if form >= 2 => LOST_PICK,

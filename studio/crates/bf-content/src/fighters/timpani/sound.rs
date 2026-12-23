@@ -22,6 +22,9 @@ use bf_sound::voice::real::{self, Repeats};
 use super::state;
 use super::voice::{REWORK, stroke};
 
+#[path = "sound_form2.rs"]
+mod form2;
+
 /// The name the part's errors carry.
 const H: &str = "TIMPANI";
 
@@ -209,6 +212,21 @@ impl Sound for TimpaniSound {
         Ok(())
     }
 
+    /// The second form plays its own part (`sound_form2.rs`), and lends the enemy's voice for one line.
+    fn play_with(&self, ctx: &MusicCtx, bed: &dyn Bed, mix: &mut Mix, enemy: &dyn Sound) -> Played {
+        if self.flies(ctx) {
+            return self.form2(ctx, mix, enemy);
+        }
+        self.play(ctx, bed, mix)
+    }
+
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        if self.flies(ctx) {
+            self.form2_hush(ctx, mix);
+        }
+        Ok(())
+    }
+
     fn play(&self, ctx: &MusicCtx, _bed: &dyn Bed, mix: &mut Mix) -> Played {
         let k = self.k;
         let ev = &ctx.rec.events;
@@ -303,6 +321,9 @@ impl Sound for TimpaniSound {
 
     /// The kettles fall over: a long glissando down on the low drum.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.flies(ctx) {
+            return self.form2_lost(ctx, mix);
+        }
         let home = self.home(ctx);
         let x = self.played(ctx, f64::from(home + 7), 1.2, 1.0, -9.0)?;
         mix.place(&self.bus(ctx), &Sig::Mono(x.to_vec()), ctx.show.t_hs, 0.40, 0.0);
@@ -310,6 +331,9 @@ impl Sound for TimpaniSound {
     }
 
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
+        if self.flies(ctx) {
+            return self.form2_won(ctx, mix);
+        }
         let home = f64::from(self.home(ctx));
         for (j, d) in [0.0, 7.0, 0.0, 12.0].into_iter().enumerate() {
             let x = self.played(ctx, home + d, 0.9, 1.0, 0.0)?;
