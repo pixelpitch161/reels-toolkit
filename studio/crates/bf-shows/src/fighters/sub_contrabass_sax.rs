@@ -118,7 +118,7 @@ fn flops(fx: &mut Fx, s: &Strike) {
     }
     if s.b < FLOPS[0].0 {
         // it wells out over the rim, and hangs there
-        let u = eio(s.on(-3.9, -3.0));
+        let u = eio(s.on(-4.2, -3.05));
         let wob = 0.08 * sin(s.b * TAU * 2.0) * u;
         let r = 1.15 * u;
         let p = polar(s.me, s.way, 0.65 + 0.85 * u);
