@@ -357,7 +357,7 @@ fn mallet_run(fx: &mut Fx, s: &Strike) {
         (along(bonk, p1, u), h, way1, -7.0 * u - 0.9 * s.on(1.0, 1.9))
     };
     if b > OFF && b < LEAP {
-        fx.streaks(up(at, h), way + PI, 1.3, 0.6, CORD, 0.7);
+        fx.streaks(up(at, h), way, 1.3, 0.6, CORD, 0.7);
     }
     wooden(fx, up(at, h), way, turned, r);
 }
@@ -488,7 +488,7 @@ fn tremolo(fx: &mut Fx, s: &Strike) {
     let home = g.holes[2];
     // the holes
     for (i, &p) in g.holes.iter().enumerate() {
-        let r = HOLE * (pop(s.on(-3.0 + 0.2 * i as f64, -2.7 + 0.2 * i as f64)) - ei(s.on(3.4, 3.65)));
+        let r = HOLE * (pop(s.on(-3.2 + 0.2 * i as f64, -2.9 + 0.2 * i as f64)) - ei(s.on(3.4, 3.65)));
         if r > 0.1 && fx.seen(p, 2.0) {
             let pts: Vec<P> = (0..22u32)
                 .map(|j| {
@@ -589,8 +589,11 @@ fn whack(fx: &mut Fx, s: &Strike, g: &Game) {
     let rim = |k: usize| if hit(k) { (1.42, 2.7) } else { (0.0, 0.8) };
     let (r0, r1, r2) = (rim(0), rim(1), rim(2));
     let fake = g.holes[1];
+    // first they roll on the page before the shooter, left, right, left, right: that is what a tremolo is
+    let warm = |side: f64| off(s.me, s.way, 2.1, 0.85 * side);
     let first = [
-        (-1.75, far(a1), 1.5, 6.0),
+        (-2.1, warm(sides.0), 0.0, 1.4),
+        (-1.7, far(a1), 1.5, 6.0),
         (-1.2, fake, 2.0, 5.0),
         (-0.74, fake, 2.4, 5.8),
         (-0.56, fake, 0.0, 0.8),
@@ -608,6 +611,8 @@ fn whack(fx: &mut Fx, s: &Strike, g: &Game) {
         (3.1, far(a1), 9.0, 7.0),
     ];
     let second = [
+        (-2.1, warm(sides.1), 0.0, 1.4),
+        (-1.6, far(a2), 1.5, 6.0),
         (-1.3, far(a2), 1.5, 6.0),
         (-0.8, two, 2.2, 5.4),
         (-0.2, two, 2.4, 5.8),
@@ -621,6 +626,17 @@ fn whack(fx: &mut Fx, s: &Strike, g: &Game) {
         (2.7, far(a2), 2.0, 6.5),
         (3.1, far(a2), 9.0, 7.0),
     ];
+    if b > -3.85 && b <= -2.1 {
+        let come = 1.0 - eo(s.on(-3.85, -3.5));
+        for (i, (ang, side)) in [(a1, sides.0), (a2, sides.1)].into_iter().enumerate() {
+            let beats = (4.0 * b + i as f64).rem_euclid(2.0) / 2.0;
+            let q = polar(warm(side), ang, 7.0 * come + 0.5 * bump(beats));
+            mallet(fx, up(q, 1.2 + 2.4 * bump(beats) + 4.0 * come), ang, 15.0, 0.95);
+            if come <= 0.0 {
+                sounds(fx, warm(side), ang, 0.7, MID, beats * s.beat / 2.0);
+            }
+        }
+    }
     for (keys, ang) in [(&first[..], a1), (&second[..], a2)] {
         let (from, to) = (keys[0].0, keys[keys.len() - 1].0);
         if b < from || b > to {
@@ -628,6 +644,10 @@ fn whack(fx: &mut Fx, s: &Strike, g: &Game) {
         }
         let (p, back, h) = keyed(b, keys);
         mallet(fx, up(polar(p, ang, back), h), ang, 15.0, 0.95);
+    }
+    // whoever else is hit gets a plain knock
+    for q in s.blows.iter().filter(|q| Some(q.ball) != g.ball) {
+        fx.star(up(q.rim, MID + 1.0), 1.5, YARN_HI, q.now, s.seed + q.i as u64);
     }
     // it hits nothing but paper, and hard
     let miss = s.since(-0.56);
@@ -927,13 +947,43 @@ fn dead_stroke(fx: &mut Fx, s: &Strike) {
         }
         other => other,
     };
+    if let Some(q) = s.blows.first() {
+        // boop: it gives a little, and a small ring goes off, that is all
+        let u = s.on(0.0, 0.7);
+        if s.age >= 0.0 && u < 1.0 {
+            fx.ring3(
+                up(touch, MID + 1.0),
+                0.35 + 1.1 * eo(u),
+                0.09 * (1.0 - u),
+                YARN_HI,
+                1.0 - u,
+            );
+            fx.ring3(
+                up(touch, MID + 1.0),
+                0.2 + 0.7 * eo(u),
+                0.07 * (1.0 - u),
+                WHITE,
+                1.0 - u,
+            );
+        }
+        if s.age >= 0.0 && !q.popped && !q.shielded {
+            fx.pose(
+                q.ball,
+                Pose {
+                    squash: -0.17 * fade(s.age, 0.3) + 0.05 * ring(s.age, 3.0, 0.4),
+                    way: PI / 2.0,
+                    ..Pose::REST
+                },
+            );
+        }
+    }
     let drop = off_rope * 1.2;
     let sleeps = if stays { s.on(1.2, 2.2) } else { 0.0 };
     let blink = 1.0 - bump(s.on(0.35, 0.55)) - bump(s.on(-3.0, -2.75));
     if speed > 0.25 {
         fx.streaks(
             (x - 1.2 * dir, y + 1.2, MID + 0.4),
-            if dir > 0.0 { PI } else { 0.0 },
+            if dir > 0.0 { 0.0 } else { PI },
             3.2 * speed,
             1.3,
             CORD,
