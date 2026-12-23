@@ -27,6 +27,9 @@ use bf_sound::music::{
 use bf_sound::synth::{self, FILTER_O};
 use bf_sound::traits::{Bed, Played, Sound};
 
+mod form2;
+mod things;
+
 /// The name the part's errors carry.
 const H: &str = "ELECTRIC";
 
@@ -312,6 +315,9 @@ impl Sound for ElectricSound {
     /// A distorted power-chord blast with a crackle of lightning (the fight file's title hits: its notes, else
     /// the tonic).
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
+        if self.second_form(ctx) {
+            return self.title_form2(ctx, mix, t);
+        }
         let hits = ctx
             .ff
             .music
@@ -347,6 +353,9 @@ impl Sound for ElectricSound {
 
     /// Power chords on the count, palm-muted chugs into FIGHT!.
     fn count_in(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.second_form(ctx) {
+            return self.count_in_form2(ctx, mix);
+        }
         let grid = &ctx.show.grid;
         let r = self.root_of(ctx, grid.bar)?;
         let bus = self.bus(ctx);
@@ -369,6 +378,10 @@ impl Sound for ElectricSound {
 
     /// LIGHTNING RIFF: every bolt a riff note; DISTORTION, TAPPING and the smash.
     fn play(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.second_form(ctx) {
+            // (all of it comes later: see `give_way`)
+            return Ok(());
+        }
         let k = self.k;
         let grid = &ctx.show.grid;
         let bus = self.bus(ctx);
@@ -533,8 +546,27 @@ impl Sound for ElectricSound {
         Ok(())
     }
 
+    /// The second form's moves, once the band and the tunes are in the mix.
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        if self.second_form(ctx) {
+            self.fight_form2(ctx, mix)?;
+        }
+        Ok(())
+    }
+
+    /// The second form's ending, over the winner's music.
+    fn last_bar(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.second_form(ctx) {
+            self.after_form2(ctx, mix)?;
+        }
+        Ok(())
+    }
+
     /// The amp dies: a dive-bombed chord, crackle and the hum fading.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.second_form(ctx) {
+            return self.fall_apart_form2(ctx, mix);
+        }
         let t0 = ctx.show.t_hs;
         let x = self.power(ctx, self.root_of(ctx, t0)?, 1.4, 1.6, 1.0, 10.0)?;
         mix.place(

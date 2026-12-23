@@ -508,6 +508,13 @@ pub const FOUL_PLAY: &str = "FOUL PLAY";
 pub const DRUM_HEAD: &str = "DRUM HEAD";
 pub const SUDDEN_DEATH: &str = "SUDDEN DEATH";
 
+/// The names the DRUMS' three specials are shown by from its second form on (its rework, Dec 23, 2026: the wind-up
+/// drummer): the tiny monkey in the enemy's glass, the ring as the drum on its head and the giant's cymbals took the places
+/// of DRUM ROLL, CRASH CYMBAL and DOUBLE KICK, whose roster names stay form 1's.
+pub const HEAD_EMPTY: &str = "HEAD EMPTY";
+pub const HAT_TRICK: &str = "HAT TRICK";
+pub const ROUND_OF_APPLAUSE: &str = "ROUND OF APPLAUSE";
+
 /// The names the CONTRABASSOON's three specials are shown by from its second form on (its rework, Dec 23, 2026: the
 /// plumber): the fishbowl, the blocked pipe and the flush took the places of WATER KEY, HOT PIPES and FIVE AND A HALF
 /// METRES, whose roster names stay form 1's.
@@ -532,6 +539,12 @@ pub const MOTHERSHIP: &str = "MOTHERSHIP";
 pub const HARP_SEAL: &str = "HARP SEAL";
 pub const SEALED: &str = "SEALED";
 pub const ORCA_STRA: &str = "ORCA-STRA";
+/// The names the CONTRABASS CLARINET's three specials are shown by from its second form on (its rework, Dec 23, 2026: the
+/// tugboat): what hangs on its tow rope took the places of FOG BANK, MOTORBOAT and SHIP'S HORN, whose roster names stay
+/// form 1's.
+pub const OH_BUOY: &str = "OH BUOY";
+pub const SHIP_AHOY: &str = "SHIP AHOY";
+pub const BIGGER_BOAT: &str = "BIGGER BOAT";
 /// The names the ACOUSTIC's three specials are shown by from its second form on (its rework, Dec 23, 2026: WHERE'S MY
 /// PICK?), in the places of CAPO, FINGERPICK and BIG STRUM, whose roster names stay form 1's.
 pub const JUST_TUNING: &str = "JUST TUNING";
@@ -543,6 +556,18 @@ pub const LOST_PICK: &str = "LOST PICK";
 /// face now.
 pub const LOOK_DOWN: &str = "LOOK DOWN";
 pub const JUST_PAINT: &str = "JUST PAINT";
+/// The names the TRUMPET's three specials are shown by from its second form on (its rework, Dec 23, 2026: a herald whose
+/// every honour flattens you), in the places of FANFARE, DOUBLE TONGUE and HIGH C, whose roster names stay form 1's.
+pub const KNIGHTY_KNIGHT: &str = "KNIGHTY KNIGHT";
+pub const GUARD_OF_HONOR: &str = "GUARD OF HONOR";
+pub const IF_THE_CROWN_FITS: &str = "IF THE CROWN FITS";
+
+/// The names the FLUGELHORN's three specials are shown by from its second form on (its rework, Dec 23, 2026: THE MOTH): the
+/// jumper, the cocoon and the moon took the places of FLANKING CALL, FEATHER SHOWER and TAKE WING, whose roster names stay
+/// form 1's.
+pub const LOOSE_THREAD: &str = "LOOSE THREAD";
+pub const GLOW_UP: &str = "GLOW UP";
+pub const BIG_LAMP: &str = "BIG LAMP";
 
 /// The names the MARIMBA's three specials are shown by from its second form on (its rework, Dec 23, 2026: NO PEEKING, the
 /// blindfolded one at a piñata party): whose turn it is, in the places of TREMOLO, DEAD STROKE and FIVE OCTAVES, whose
@@ -582,6 +607,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("BASS DRUM", "HEARTBEAT") if form >= 2 => FOUL_PLAY,
         ("BASS DRUM", "DRUM ROLL") if form >= 2 => DRUM_HEAD,
         ("BASS DRUM", "1812 OVERTURE") if form >= 2 => SUDDEN_DEATH,
+        ("DRUMS", "DRUM ROLL") if form >= 2 => HEAD_EMPTY,
+        ("DRUMS", "CRASH CYMBAL") if form >= 2 => HAT_TRICK,
+        ("DRUMS", "DOUBLE KICK") if form >= 2 => ROUND_OF_APPLAUSE,
         ("BARITONE HORN", "INVERSION") if form >= 2 => POINT_TAKEN,
         ("BARITONE HORN", "SUSPENSION") if form >= 2 => LOVE_AT_FIRST_SIGHT,
         ("BARITONE HORN", "NOT A EUPHONIUM") if form >= 2 => THE_ROSE,
@@ -591,11 +619,20 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("HARP", "PLUCK") if form >= 2 => HARP_SEAL,
         ("HARP", "ANGEL WINGS") if form >= 2 => SEALED,
         ("HARP", "47 STRINGS") if form >= 2 => ORCA_STRA,
+        ("CONTRABASS CLARINET", "FOG BANK") if form >= 2 => OH_BUOY,
+        ("CONTRABASS CLARINET", "MOTORBOAT") if form >= 2 => SHIP_AHOY,
+        ("CONTRABASS CLARINET", "SHIP'S HORN") if form >= 2 => BIGGER_BOAT,
         ("ACOUSTIC", "CAPO") if form >= 2 => JUST_TUNING,
         ("ACOUSTIC", "FINGERPICK") if form >= 2 => PRESS_F,
         ("ACOUSTIC", "BIG STRUM") if form >= 2 => LOST_PICK,
         ("TROMBONE", "POWER SLIDE") if form >= 2 => LOOK_DOWN,
+        ("FLUGELHORN", "FLANKING CALL") if form >= 2 => LOOSE_THREAD,
+        ("FLUGELHORN", "FEATHER SHOWER") if form >= 2 => GLOW_UP,
+        ("FLUGELHORN", "TAKE WING") if form >= 2 => BIG_LAMP,
         ("TROMBONE", "PEDAL TONE") if form >= 2 => JUST_PAINT,
+        ("TRUMPET", "FANFARE") if form >= 2 => KNIGHTY_KNIGHT,
+        ("TRUMPET", "DOUBLE TONGUE") if form >= 2 => GUARD_OF_HONOR,
+        ("TRUMPET", "HIGH C") if form >= 2 => IF_THE_CROWN_FITS,
         ("MARIMBA", "TREMOLO") if form >= 2 => YOUR_TURN,
         ("MARIMBA", "DEAD STROKE") if form >= 2 => GRANDMAS_TURN,
         ("MARIMBA", "FIVE OCTAVES") if form >= 2 => EVERYBODYS_TURN,

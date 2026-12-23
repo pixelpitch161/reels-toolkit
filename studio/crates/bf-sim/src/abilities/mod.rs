@@ -133,16 +133,26 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::cello::holds(fight, 1 - k)
         || crate::brain::bdrum::taken(fight, k, ab)
         || crate::brain::bdrum::holds(fight, 1 - k)
+        || crate::brain::drumkit::taken(fight, k, ab)
+        || crate::brain::drumkit::holds(fight, 1 - k)
         || crate::brain::timpani::taken(fight, k, ab)
         || crate::brain::timpani::holds(fight, 1 - k)
         || crate::brain::baritone::taken(fight, k, ab)
         || crate::brain::baritone::holds(fight, 1 - k)
         || crate::brain::harp::taken(fight, k, ab)
         || crate::brain::harp::holds(fight, 1 - k)
+        || crate::brain::cbclar::taken(fight, k, ab)
+        || crate::brain::cbclar::holds(fight, 1 - k)
         || crate::brain::acoustic::taken(fight, k, ab)
         || crate::brain::acoustic::holds(fight, 1 - k)
         || crate::brain::trombone::taken(fight, k, ab)
         || crate::brain::trombone::holds(fight, 1 - k)
+        || crate::brain::electric::taken(fight, k, ab)
+        || crate::brain::electric::holds(fight, 1 - k)
+        || crate::brain::trumpet::taken(fight, k, ab)
+        || crate::brain::trumpet::holds(fight, 1 - k)
+        || crate::brain::flugel::taken(fight, k, ab)
+        || crate::brain::flugel::holds(fight, 1 - k)
         || crate::brain::marimba::taken(fight, k, ab)
         || crate::brain::marimba::holds(fight, 1 - k)
         || match ab.kind {
@@ -177,6 +187,18 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
         // the second form's Trombone has its own three specials and no other
         return;
     }
+    if crate::brain::electric::on(fight, k) && !crate::brain::electric::takes(fight, k, &ab.kind) {
+        // the second form's Electric has its own three specials and no other
+        return;
+    }
+    if crate::brain::trumpet::on(fight, k) && !crate::brain::trumpet::takes(fight, k, &ab.kind) {
+        // the second form's Trumpet has its own three specials and no other
+        return;
+    }
+    if crate::brain::flugel::on(fight, k) && !crate::brain::flugel::takes(&ab.kind) {
+        // the second form's Flugelhorn has its own three specials and no other
+        return;
+    }
     if crate::brain::marimba::on(fight, k) && !crate::brain::marimba::takes(fight, k, &ab.kind) {
         // the second form's Marimba has its own three specials and no other
         return;
@@ -201,6 +223,10 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
         // the second form's Bass Drum has its own three specials and no other
         return;
     }
+    if crate::brain::drumkit::on(fight, k) && !crate::brain::drumkit::takes(fight, k, &ab.kind) {
+        // the second form's Drums has its own three specials and no other
+        return;
+    }
     if crate::brain::timpani::on(fight, k) && !crate::brain::timpani::takes(fight, k, &ab.kind) {
         // the second form's Timpani has its own three specials and no other
         return;
@@ -211,6 +237,10 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
     }
     if crate::brain::harp::on(fight, k) && !crate::brain::harp::takes(fight, k, &ab.kind) {
         // the second form's Harp has its own three specials and no other
+        return;
+    }
+    if crate::brain::cbclar::on(fight, k) && !crate::brain::cbclar::takes(fight, k, &ab.kind) {
+        // the second form's Contrabass Clarinet has its own three specials and no other
         return;
     }
     if crate::brain::acoustic::on(fight, k) && !crate::brain::acoustic::takes(fight, k, &ab.kind) {
@@ -274,11 +304,16 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::tenor::fire(fight, k, ab)
         || crate::brain::cello::fire(fight, k, ab)
         || crate::brain::bdrum::fire(fight, k, ab)
+        || crate::brain::drumkit::fire(fight, k, ab)
         || crate::brain::timpani::fire(fight, k, ab)
         || crate::brain::baritone::fire(fight, k, ab)
         || crate::brain::harp::fire(fight, k, ab)
+        || crate::brain::cbclar::fire(fight, k, ab)
         || crate::brain::acoustic::fire(fight, k, ab)
         || crate::brain::trombone::fire(fight, k, ab)
+        || crate::brain::electric::fire(fight, k, ab)
+        || crate::brain::trumpet::fire(fight, k, ab)
+        || crate::brain::flugel::fire(fight, k, ab)
         || crate::brain::marimba::fire(fight, k, ab)
     {
         return;

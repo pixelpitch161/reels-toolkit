@@ -459,7 +459,7 @@ impl Schedule {
                 //   5928 to 5933  volley (not on16), beam weapon (frozen kinds)
                 // 5934 to 5935
                 fight.socket("beat.combo");
-                if combo::is(fight, k) {
+                if combo::is(fight, k) && !crate::brain::trumpet::on(fight, k) {
                     combo::beat(fight, k, self.kb);
                 }
                 // 5936 to 5937
@@ -520,8 +520,17 @@ impl Schedule {
                 if crate::brain::harp::on(fight, k) {
                     crate::brain::harp::beat(fight, k, self.kb);
                 }
+                if crate::brain::cbclar::on(fight, k) {
+                    crate::brain::cbclar::beat(fight, k, self.kb);
+                }
                 if crate::brain::trombone::on(fight, k) {
                     crate::brain::trombone::beat(fight, k, self.kb);
+                }
+                if crate::brain::electric::on(fight, k) {
+                    crate::brain::electric::beat(fight, k, self.kb);
+                }
+                if crate::brain::trumpet::on(fight, k) {
+                    crate::brain::trumpet::beat(fight, k, self.kb);
                 }
                 if crate::brain::marimba::on(fight, k) {
                     crate::brain::marimba::beat(fight, k, self.kb);
@@ -532,10 +541,13 @@ impl Schedule {
                     swallow::beat(fight, k, self.kb);
                 }
                 // the Studio's own kinds (no `fight.py` line)
-                if foghorn::is(fight, k) {
+                if foghorn::is(fight, k) && !crate::brain::cbclar::on(fight, k) {
+                    // (the second form's CONTRABASS CLARINET is a tugboat: `brain::cbclar`)
                     foghorn::beat(fight, k, self.kb);
                 }
-                if wingbeat::is(fight, k) {
+                if crate::brain::flugel::on(fight, k) {
+                    crate::brain::flugel::beat(fight, k, self.kb);
+                } else if wingbeat::is(fight, k) {
                     wingbeat::beat(fight, k, self.kb);
                 }
                 // 5938 to 5939: basket drops
@@ -579,7 +591,8 @@ impl Schedule {
         // 5946 to 5963: the pulses (`next16`, DRUMS, milestone 4), a stunned fighter skipped (the `on16` volleys of
         // 5958 to 5963 are a frozen kind's)
         fight.socket("tick.pulse");
-        let pulsers = [0, 1].map(|k| pulse::is(fight, k));
+        // (the second form's DRUMS, `brain::drumkit`, claps)
+        let pulsers = [0, 1].map(|k| pulse::is(fight, k) && !crate::brain::drumkit::on(fight, k));
         if pulsers.contains(&true) && fight.t + 1e-9 >= self.next16 as f64 * self.s16 {
             let k16 = self.next16 - self.k16_0;
             self.next16 += 1;
@@ -724,7 +737,13 @@ impl Schedule {
         self.counter(fight, rests::is, |s| &mut s.n16v, rests::tick);
         // 6050 to 6054: lightning
         fight.socket("tick.lightning");
-        self.counter(fight, lightning::is, |s| &mut s.n16l, lightning::tick);
+        self.counter(
+            fight,
+            // (the second form's ELECTRIC plays no riff: `brain::electric`)
+            |f, k| lightning::is(f, k) && !crate::brain::electric::on(f, k),
+            |s| &mut s.n16l,
+            lightning::tick,
+        );
         // 6055 to 6059: tiptoe
         fight.socket("tick.tiptoe");
         self.counter(fight, tiptoe::is, |s| &mut s.n16h, tiptoe::tick);
@@ -890,7 +909,8 @@ impl Schedule {
             //   6121 to 6122  orbit (a frozen kind)
             // 6123 to 6124
             fight.socket("weapon.combo");
-            if combo::is(fight, k) {
+            // (the second form's TRUMPET punches when its carpet says so)
+            if combo::is(fight, k) && !crate::brain::trumpet::step(fight, k, dt) {
                 combo::step(fight, k, dt);
             }
             //   6125 to 6126  flail (a frozen kind)
@@ -977,8 +997,17 @@ impl Schedule {
             if crate::brain::harp::on(fight, k) {
                 crate::brain::harp::step(fight, k, dt);
             }
+            if crate::brain::cbclar::on(fight, k) {
+                crate::brain::cbclar::step(fight, k, dt);
+            }
+            if crate::brain::drumkit::on(fight, k) {
+                crate::brain::drumkit::step(fight, k, dt);
+            }
             if crate::brain::acoustic::on(fight, k) {
                 crate::brain::acoustic::step(fight, k, dt);
+            }
+            if crate::brain::electric::on(fight, k) {
+                crate::brain::electric::step(fight, k, dt);
             }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);
@@ -986,10 +1015,12 @@ impl Schedule {
                 swallow::step(fight, k, dt);
             }
             // the Studio's own kinds (no `fight.py` line)
-            if foghorn::is(fight, k) {
+            if foghorn::is(fight, k) && !crate::brain::cbclar::on(fight, k) {
                 foghorn::step(fight, k, dt);
             }
-            if wingbeat::is(fight, k) {
+            if crate::brain::flugel::on(fight, k) {
+                crate::brain::flugel::step(fight, k, dt);
+            } else if wingbeat::is(fight, k) {
                 wingbeat::step(fight, k, dt);
             }
             // 6135 to 6136
@@ -1248,12 +1279,20 @@ impl Schedule {
         crate::brain::cello::hold(fight);
         // and whoever a BASS DRUM of the second form has at its boot
         crate::brain::bdrum::hold(fight);
+        // and whoever the second form's DRUMS has between its cymbals
+        crate::brain::drumkit::hold(fight);
         // and so with whoever runs after a BARITONE HORN's cape
         crate::brain::baritone::hold(fight);
         // and so is whoever hangs in a TIMPANI's light
         crate::brain::timpani::hold(fight);
         // and whoever a second form's TROMBONE carries
         crate::brain::trombone::hold(fight);
+        // and whoever an ELECTRIC of the second form has in its box, between its feet or over the gap
+        crate::brain::electric::hold(fight);
+        // and whoever a second form's TRUMPET has on its carpet, in its avenue or under its crown
+        crate::brain::trumpet::hold(fight);
+        // and whoever a second form's FLUGELHORN has at its head, on its thread or in its silk
+        crate::brain::flugel::hold(fight);
         // and whoever a MARIMBA of the second form has in hand
         crate::brain::marimba::hold(fight);
 
@@ -1267,6 +1306,8 @@ impl Schedule {
         crate::brain::cfagott::keep(fight);
         // the same for a HARP's (form 2), and for the seal itself in a special of its own
         crate::brain::harp::keep(fight);
+        // and for whoever is on the tyre of a second form's CONTRABASS CLARINET, or in what comes out of its fog
+        crate::brain::cbclar::keep(fight);
 
         // 12. Levels and abilities (6203).
         fight.socket("abilities");

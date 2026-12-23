@@ -98,7 +98,7 @@ fn named(s: &Setup) -> String {
 
 /// What a special sends when it starts, for every fighter that cannot start one while another of its own is under way:
 /// the fighter, the ability's kind, the event.
-const STARTS: [(&str, &str, &str); 17] = [
+const STARTS: [(&str, &str, &str); 20] = [
     ("FLUTE", "haste", "blowpipe"),
     ("FLUTE", "dance", "dance"),
     ("FLUTE", "wave", "king"),
@@ -116,6 +116,9 @@ const STARTS: [(&str, &str, &str); 17] = [
     ("TENOR SAX", "runway", "tn_kids"),
     ("TENOR SAX", "subtone", "tn_bread"),
     ("TENOR SAX", "stagedive", "tn_mine"),
+    ("FLUGELHORN", "flank", "fha_start"),
+    ("FLUGELHORN", "arc", "fhb_start"),
+    ("FLUGELHORN", "take_wing", "fhc_start"),
 ];
 
 /// The specials of fighter `k` that were announced and did nothing.
@@ -280,6 +283,16 @@ fn a_contrabassoon_gets_away_from_its_own_pipes() {
     }
     let first = of(1, 1);
     assert!(first[0].0 > 5.0, "the first edition never did: {:?}", first[0]);
+}
+
+/// A CONTRABASS CLARINET's tug (its second form steers itself: the engine never walks it) keeps moving, and so does whoever
+/// it shoves about.
+#[test]
+fn a_tugboat_does_not_lie_at_anchor() {
+    let all = longest(against_all(2, &["CONTRABASS CLARINET"], 2, |s, k| {
+        [k, 1 - k].map(|i| (held(s, i, false), named(s))).to_vec()
+    }));
+    assert!(all[0].0 < 4.0, "{:?}", &all[..5]);
 }
 
 /// A TUBA in the air over its enemy (SUBSONIC) or winded after it does not charge too. Under the first edition an
