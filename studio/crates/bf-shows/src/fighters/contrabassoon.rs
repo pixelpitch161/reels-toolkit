@@ -318,12 +318,13 @@ fn lefty_loosey(fx: &mut Fx, s: &Strike) {
     let domed = shot.on == On::Dome;
     // what stands over the pipe: on a dome the jaws are open wider
     let wide = if domed { 1.0 } else { 0.0 };
+    let grip = grips(s, c, way, d);
     // it turns to the left on the left side; the other side sees it in a mirror
     let turned = CREAK * (pop(s.on(-1.5, -1.24)) + pop(s.on(-1.0, -0.74)));
     let off_it = eio(s.on(-0.74, -0.52));
     // up beside its owner, its jaws clack twice, it leans back, and over it goes
     let stands = -PI / 2.0 + 0.16 * d;
-    let to_go = ((way + PI / 2.0) * d).rem_euclid(TAU) + TAU;
+    let to_go = ((grip + PI / 2.0) * d).rem_euclid(TAU) + TAU;
     let fly = s.on(-3.0, -2.0);
     let (at, h, roll, open);
     let home = (s.me.0 + 2.9 * d, s.me.1 - 2.2);
@@ -336,23 +337,26 @@ fn lefty_loosey(fx: &mut Fx, s: &Strike) {
         roll = stands - d * lean + d * (to_go) * eio(fly);
         open = -0.9 + 1.5 * clack(-3.6) * clack(-3.2) + (0.6 + wide - 0.3) * fly;
     } else if s.age <= 0.0 {
-        roll = way - d * turned;
+        roll = grip - d * turned;
         at = polar(c, roll + PI, 0.55 * off_it);
         h = MID + 0.4;
         open = wide + (0.8 - wide) * (1.0 - eo(s.on(-2.0, -1.93))) + 0.55 * off_it;
     } else {
-        // the main kicks it off, over and over, to where the page is free
-        let from = way - d * 2.0 * CREAK;
-        let u = eo(s.on(0.0, 1.25));
-        let stays = tag(s) == 1;
-        let p = along(polar(c, from + PI, 0.55), lies(c, way, d), u);
-        let mut high = 3.4 * bump(s.on(0.0, 1.2));
-        let mut turn = from + d * 1.62 * PI * u;
-        // where it lies is the next leak: it is thrown out for good; else it has gone at once
-        let out = if stays { s.on(1.75, 2.9) } else { s.on(0.35, 1.5) };
-        high += 5.0 * eo(out);
-        turn += d * 8.0 * out;
-        at = polar(p, way + PI + 0.9 * d, 11.0 * ei(out));
+        // the main kicks it off, over and over, and out of the picture
+        let from = grip - d * 2.0 * CREAK;
+        let start = polar(c, from + PI, 0.55);
+        let flown = eo(s.on(0.0, 1.2));
+        let mut high = 2.4 * bump(s.on(0.0, 1.2));
+        let mut turn = from + d * 1.62 * PI * flown;
+        if tag(s) == 1 {
+            // or it falls where the page is free; that is the next leak, and out it goes
+            let out = s.on(1.75, 2.9);
+            at = polar(along(start, lies(c, way, d), flown), way + PI + 0.9 * d, 11.0 * ei(out));
+            high += 4.0 * eo(out);
+            turn += d * 8.0 * out;
+        } else {
+            at = along(start, polar(c, way + PI - 0.3 * d, 15.0), flown);
+        }
         h = MID + 0.4 + high;
         roll = turn;
         open = 0.6 + 0.2 * ring(s.since(1.2), 4.0, 0.4);
@@ -373,7 +377,7 @@ fn lefty_loosey(fx: &mut Fx, s: &Strike) {
         let from = if i < 2 { -1.5 } else { -1.0 };
         let k = eo(s.on(from, from + 0.12)) * hush;
         if k > 0.05 && s.age <= 0.0 {
-            let a = way + 0.9 + 1.31 * i as f64 - d * turned;
+            let a = grip + 0.9 + 1.31 * i as f64 - d * turned;
             let long = (1.3 + 0.5 * rnd(s.seed, i)) * k * (1.0 + 0.1 * sin(40.0 * s.t + i as f64));
             let pts: Vec<P> = (0..=4)
                 .map(|j| f64::from(j) / 4.0)
@@ -399,7 +403,7 @@ fn lefty_loosey(fx: &mut Fx, s: &Strike) {
     }
     // the nut it stands in: it turns with the wrench, goes up with the ball, and comes down round its neck
     let nut_up = eo(s.on(0.0, 0.8)) * (1.0 - ei(s.on(1.1, 2.0)));
-    let nut_turn = way - d * turned + if gone { 9.0 * d * s.on(0.0, 2.0) } else { 0.0 };
+    let nut_turn = grip - d * turned + if gone { 9.0 * d * s.on(0.0, 2.0) } else { 0.0 };
     let settles = 0.22 * ring(s.since(2.0), 5.0, 0.5);
     let nut_k = there * (1.0 - 0.2 * nut_up) * (1.0 - ei(s.on(3.3, 3.6)));
     let nut_at = (c.0 + shudder + 3.0 * d * nut_up, c.1 - 2.4 * nut_up);
@@ -419,11 +423,11 @@ fn lefty_loosey(fx: &mut Fx, s: &Strike) {
     .draw(fx);
     if (-3.7..-1.8).contains(&s.b) {
         let near = s.since(-2.0);
-        bite(fx, c, near, way);
+        bite(fx, c, near, grip);
     }
     // the glint: as good as new
     if s.age < 0.0 {
-        glint(fx, off(c, way - d * 2.0 * CREAK, 1.7, -1.6 * d), 2.0, s.since(-0.6));
+        glint(fx, off(c, grip - d * 2.0 * CREAK, 1.7, -1.6 * d), 2.0, s.since(-0.6));
     }
     // the ball turns with it, and up it comes on its thread; then it rides on the water
     let rides = s.on(0.0, 0.3) * (1.0 - ei(s.on(1.1, 1.5)));
@@ -464,6 +468,35 @@ fn lefty_loosey(fx: &mut Fx, s: &Strike) {
         fx.soak(c, 2.9 * eo(s.on(0.1, 0.9)), hex(0x8ec6dd), 0.75 * dry, s.seed);
     }
     after(fx, s, c, at);
+}
+
+/// Which way its jaws look as it clamps: as near as can be straight from its owner, but so that its long handle lies
+/// over nobody else, from the first creak to the bang.
+fn grips(s: &Strike, c: P, way: f64, d: f64) -> f64 {
+    let others = || {
+        s.foes
+            .iter()
+            .chain(&s.mates)
+            .map(|b| b.at)
+            .filter(|&p| dist(p, c) > 1.2)
+    };
+    let mut best = (f64::MAX, way);
+    for i in 0..24 {
+        let by = TAU * f64::from(i) / 24.0;
+        let mut cost = 0.3 * by.min(TAU - by);
+        for (turned, weight) in [(0.0, 0.7), (1.0, 1.0), (2.0, 3.0)] {
+            let handle = way + by - d * CREAK * turned + PI;
+            for p in others() {
+                let along = (p.0 - c.0) * cos(handle) + (p.1 - c.1) * sin(handle);
+                let near = dist(p, polar(c, handle, along.clamp(1.5, 5.8)));
+                cost += weight * (2.0 - near).max(0.0);
+            }
+        }
+        if cost < best.0 {
+            best = (cost, way + by);
+        }
+    }
+    best.1
 }
 
 /// Where the wrench falls when the main has kicked it off: between the two sides, a little down.
@@ -935,20 +968,14 @@ fn bowl(fx: &mut Fx, w: &Worn) {
     let comes = 1.55 * w.beat;
     let sits = pop(seg(w.age, comes, comes + 0.2)) * (1.0 - ei(seg(ends, 0.7, 1.0)));
     if sits > 0.05 {
-        let looks = if x * faces > 0.25 && x < 0.0 {
-            -1.0
-        } else if x > 0.0 {
-            1.0
-        } else {
-            -1.0
-        };
-        let nod = 0.14 * sin(3.1 * w.t) + 0.12;
+        // it sits on the bowl's shoulder and leans over the edge, the farther the nearer the fish is
+        let leans = 0.12 + 0.14 * sin(3.1 * w.t) + 0.3 * seg(-x * away, -0.4, 0.4);
         let falls = 1.6 * (1.0 - seg(w.age, comes, comes + 0.2));
         duck(
             fx,
-            up((c.0, c.1 - 1.12 - falls), MID + 0.4),
-            looks,
-            nod + 0.5 * ring(ends, 3.0, 0.8),
+            up((c.0 - 0.72 * away, c.1 - 0.98 - falls), MID + 0.4),
+            away,
+            -leans * 0.8 + 0.5 * ring(ends, 3.0, 0.8),
             0.66 * sits,
         );
     }
@@ -1099,7 +1126,7 @@ fn your_problem(fx: &mut Fx, s: &Strike) {
         );
     }
     // the duck: that was what stopped it up
-    let comes = 1.5;
+    let comes = bang - 0.5;
     let hops = s.on(comes - 0.12, comes + 0.08);
     if hops > 0.0 {
         // the bang throws it up and out of the way; it comes down on the ball's head when that has stopped turning
@@ -1121,12 +1148,11 @@ fn your_problem(fx: &mut Fx, s: &Strike) {
         } else {
             0.1 * sin(6.0 * s.t) + 0.25 * ring(s.since(bang + 1.25), 4.0, 0.4)
         };
-        let looks = if (1.72..2.0).contains(&s.b) { d } else { -d };
-        let rides = if inside || bursts < 0.0 { 1.0 } else { 0.0 };
+        let looks = if (comes + 0.22..bang).contains(&s.b) { d } else { -d };
         let sinks = 1.0 - ei(s.on(3.7, 3.95));
         duck(
             fx,
-            up(q((p.0, if rides > 0.0 { p.1 } else { 0.3 })), MID + 0.5 + lift),
+            up(q((p.0, if inside { p.1 } else { p.1.max(0.3) })), MID + 0.5 + lift),
             looks,
             tilt,
             lerp(0.95, 0.8, away) * pop(hops).max(0.3) * sinks,
@@ -1447,8 +1473,15 @@ fn royal_flush(fx: &mut Fx, s: &Strike) {
     // the duck: too light to go down, and in no hurry
     let bobs = 0.1 * sin(6.0 * s.t);
     let r = lerp(0.62, 0.0, eio(s.on(-2.6, -0.9)));
+    let free = (0..12)
+        .map(|i| TAU * f64::from(i) / 12.0)
+        .map(|a| (mid.0 + 0.6 * rx * cos(a), mid.1 + 0.6 * ry * sin(a)))
+        .map(|p| (s.foes.iter().map(|f| dist(f.at, p)).fold(9.0, f64::min), p))
+        .fold((0.0, mid), |a, b| if b.0 > a.0 + 0.01 { b } else { a })
+        .1;
+    let washed = eo(s.on(0.0, 0.7)) * (1.0 - eio(s.on(2.4, 3.2)));
     let k_duck = 0.9 * pop(s.on(-3.4, -3.1)) * (1.0 - ei(s.on(3.6, 3.95)));
-    let p = on(r, 2.2 + turned);
+    let p = along(on(r, 2.2 + turned), free, washed);
     let faces = if sin(2.2 + turned) * d > 0.0 { -1.0 } else { 1.0 };
     duck(
         fx,
