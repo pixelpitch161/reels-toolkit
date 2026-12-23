@@ -377,6 +377,8 @@ pub struct Worn {
     /// The colour of the side that gave it.
     pub col: V3,
     pub dark: V3,
+    /// That side: 0 on the left, which looks right, or 1 on the right.
+    pub side: usize,
 }
 
 /// How long after a state ended its show still draws it, seconds.
@@ -703,6 +705,7 @@ pub(super) fn worn(d: &Draw, now: f64, k: usize, u: f64) -> Vec<(Worn, f64)> {
                 seed: (m.seed ^ (u64::from(turn.n) * 131 + st.ball as u64)) & 0xFFFF_FFFF,
                 col: lifted(d.color(side)),
                 dark: d.pic.art.darks[side.index()].map(f64::from),
+                side: side.index(),
             };
             Some((w, st.t))
         })
