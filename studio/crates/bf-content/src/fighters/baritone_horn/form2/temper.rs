@@ -109,7 +109,7 @@ impl Temper {
 
     pub(super) fn finish(&mut self, p: &PictureCtx, k: usize, poses: &Poses, passes: &[Pass]) {
         self.from = p.show.grid.t_fight;
-        self.dress(p.show.grid.beat, passes);
+        self.dress(passes);
         // the bell: a weight on a string under a ball that is thrown about
         let n = ((p.t_ko - self.from) * FPS).ceil().clamp(1.0, FPS * 80.0) as usize + 1;
         let (mut th, mut w) = (0.0f64, 0.0f64);
@@ -138,7 +138,7 @@ impl Temper {
     }
 
     /// The ladder of its costume.
-    fn dress(&mut self, beat: f64, passes: &[Pass]) {
+    fn dress(&mut self, passes: &[Pass]) {
         let mut now = Worn {
             t: self.from,
             horns: 18.0,
@@ -193,7 +193,6 @@ impl Temper {
                     }
                     w.lick = false;
                 });
-                let _ = beat;
             }
         }
         for (t, what) in others {
@@ -716,7 +715,7 @@ mod tests {
             .enumerate()
             .map(|(i, &r)| pass(r, 5.0 * i as f64))
             .collect();
-        m.dress(0.5, &passes);
+        m.dress(&passes);
         m
     }
 

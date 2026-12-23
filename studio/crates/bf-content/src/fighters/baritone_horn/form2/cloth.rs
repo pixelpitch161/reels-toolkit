@@ -222,10 +222,10 @@ impl Sheet {
                 self.p[i] = mix3(h.a, h.b, i as f64 / (NU - 1) as f64);
             }
             let p = &mut self.p;
-            for j in 0..NV {
+            for (j, &wide) in across.iter().enumerate() {
                 for from in 0..2 {
                     for i in (from..NU - 1).step_by(2) {
-                        Self::tie(p, j * NU + i, j * NU + i + 1, across[j], give(i, j), give(i + 1, j));
+                        Self::tie(p, j * NU + i, j * NU + i + 1, wide, give(i, j), give(i + 1, j));
                     }
                 }
             }
@@ -237,10 +237,10 @@ impl Sheet {
                 }
             }
             if round % 2 == 0 {
-                for j in 0..NV {
+                for (j, &wide) in across.iter().enumerate() {
                     for skip in [2, 4] {
                         for i in 0..NU - skip {
-                            Self::stiff(p, j * NU + i, j * NU + i + skip, across[j] * skip as f64, 0.5);
+                            Self::stiff(p, j * NU + i, j * NU + i + skip, wide * skip as f64, 0.5);
                         }
                     }
                 }

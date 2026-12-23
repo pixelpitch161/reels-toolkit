@@ -241,13 +241,13 @@ fn horn_shape(arr: &mut Img<f32>, mid: &[P2; N], thick: f64, a: f64) {
         let n = norm(i);
         (mid[i].0 + n.0 * w(i) * u, mid[i].1 + n.1 * w(i) * u)
     };
-    for i in 0..N - 1 {
+    for (i, &m) in mid.iter().enumerate().take(N - 1) {
         p.fill(
             &[side(i, 1.0), side(i + 1, 1.0), side(i + 1, -1.0), side(i, -1.0)],
             HORN[2],
         );
         // (a fold leaves no gap)
-        p.oval(mid[i], w(i) * 0.96, w(i) * 0.96, HORN[2]);
+        p.oval(m, w(i) * 0.96, w(i) * 0.96, HORN[2]);
     }
     p.line(mid[N - 2], mid[N - 1], 1.5, HORN[2]);
     // the side the light comes from, and the other one
@@ -659,107 +659,73 @@ mod tests {
     use super::*;
     use bf_picture::config::{H, W};
 
+    const FLOOR: [f32; 3] = [124.0, 116.0, 184.0];
+
+    /// The costume on an empty picture, on a ball of the usual size at (180, 320).
+    fn on(c: &Costume) -> Img<f32> {
+        let mut arr = Img::<f32>::filled(W, H, &FLOOR);
+        for front in [false, true] {
+            c.draw(&mut arr, (180.0, 320.0), 27.5, (1.0, 1.0), front);
+        }
+        arr
+    }
+
+    fn touched(arr: &Img<f32>, x: std::ops::Range<usize>, y: std::ops::Range<usize>) -> usize {
+        y.flat_map(|y| x.clone().map(move |x| (x, y)))
+            .filter(|&(x, y)| (0..3).any(|c| arr.data[(y * W + x) * 3 + c] != FLOOR[c]))
+            .count()
+    }
+
     #[test]
-    #[ignore]
-    fn sheet() {
-        let mut arr = Img::<f32>::filled(W, H, &[124.0, 116.0, 184.0]);
-        let b = Costume::default();
-        let all = [
-            b,
-            Costume { ears: 1.0, ..b },
-            Costume {
-                ears: 0.0,
-                slide: 1.57,
-                ..b
-            },
-            Costume {
-                bell: true,
-                swing: 8.0,
-                slide: 0.6,
-                ..b
-            },
-            Costume {
-                bell: true,
-                horns: 26.0,
-                ..b
-            },
-            Costume {
-                bell: true,
-                horns: 26.0,
-                bent: 1.0,
-                swing: -14.0,
-                ..b
-            },
-            Costume {
-                bell: true,
-                horns: 26.0,
-                slip: PI,
-                ..b
-            },
-            Costume {
-                bell: true,
-                horns: 32.0,
-                daisy: true,
-                lick: true,
-                ..b
-            },
-            Costume {
-                bell: true,
-                horns: 32.0,
-                dip: 0.6,
-                ears: 0.1,
-                ..b
-            },
-            Costume {
-                bell: true,
-                horns: 26.0,
-                dip: 1.0,
-                ears: 0.0,
-                ..b
-            },
-            Costume {
-                bell: true,
-                horns: 32.0,
-                slide: -1.9,
-                ears: 0.0,
-                swing: 20.0,
-                ..b
-            },
-            Costume {
-                bell: true,
-                horns: 26.0,
-                wreath: true,
-                ..b
-            },
-        ];
-        for (i, k) in all.iter().enumerate() {
-            let c = (60.0 + 90.0 * (i % 4) as f64 - 15.0, 70.0 + 110.0 * (i / 4) as f64);
-            k.draw(&mut arr, c, 27.5, (1.0, 1.0), false);
-            super::super::draw::oval(&mut arr, c, 31.0, 31.0, INK, 1.0);
-            super::super::draw::oval(&mut arr, c, 30.0, 30.0, [250.0, 210.0, 60.0], 1.0);
-            super::super::draw::oval(&mut arr, c, 24.0, 24.0, [180.0, 200.0, 190.0], 1.0);
-            k.draw(&mut arr, c, 27.5, (1.0, 1.0), true);
-        }
-        for i in 0..2 {
-            let c = (60.0 + 90.0 * i as f64 - 15.0, 70.0 + 330.0);
-            super::super::draw::oval(&mut arr, c, 31.0, 31.0, INK, 1.0);
-            super::super::draw::oval(&mut arr, c, 30.0, 30.0, WINE[2], 1.0);
-            super::super::draw::oval(&mut arr, c, 24.0, 24.0, [180.0, 200.0, 190.0], 1.0);
-            Dress {
-                sway: i as f64 * 4.0,
-                ..Dress::default()
+    fn whatever_it_wears_its_number_is_free() {
+        let b = Costume {
+            bell: true,
+            horns: 32.0,
+            daisy: true,
+            wreath: true,
+            ..Costume::default()
+        };
+        for slip in [0.0, PI] {
+            for slide in [-2.1, -1.0, 0.0, 1.0, 2.1] {
+                for swing in [-20.0, 0.0, 20.0] {
+                    let arr = on(&Costume {
+                        slip,
+                        slide,
+                        swing,
+                        ..b
+                    });
+                    // (the number stands in the lower half of the glass, some 25 pixels wide)
+                    let n = touched(&arr, 170..191, 326..338);
+                    assert!(n < 6, "{n} pixels: slip {slip}, slide {slide}, swing {swing}");
+                    assert!(touched(&arr, 0..W, 0..H) > 900);
+                }
             }
-            .draw(&mut arr, c, 27.5, (1.0, 1.0), true);
         }
-        lying_rose(&mut arr, (230.0, 400.0), 1.0, 1.0);
-        lying_rose(&mut arr, (270.0, 400.0), 0.8, -1.0);
-        small_rose(&mut arr, (310.0, 400.0), 1.0, true);
-        horn(&mut arr, (240.0, 460.0), -1.0, 26.0, 1.0);
-        ear(&mut arr, (290.0, 450.0), 1.0, 0.5, 1.0);
-        bell(&mut arr, (330.0, 440.0), 0.0, 1.0);
-        wreath(&mut arr, (70.0, 490.0), (26.0, 12.0), (0.0, TAU), 1.0);
-        let mut out = format!("P6\n{W} {H}\n255\n").into_bytes();
-        out.extend(arr.data.iter().map(|v| *v as u8));
-        std::fs::write("/home/claude/bh/ole_lab/out/wear.ppm", out).expect("written");
+    }
+
+    #[test]
+    fn it_is_not_there_before_the_bell() {
+        let gone = Costume {
+            bell: true,
+            a: 0.0,
+            ..Costume::default()
+        };
+        assert_eq!(touched(&on(&gone), 0..W, 0..H), 0);
+    }
+
+    #[test]
+    fn longer_horns_reach_further_and_a_slipped_costume_hangs_down() {
+        let up = |c: &Costume| (0..H).find(|&y| touched(&on(c), 0..W, y..y + 1) > 0).unwrap_or(H);
+        let short = up(&Costume::default());
+        let long = up(&Costume {
+            horns: 32.0,
+            ..Costume::default()
+        });
+        assert!(long + 8 < short, "{long} {short}");
+        let slipped = on(&Costume {
+            slip: PI,
+            ..Costume::default()
+        });
+        assert!(touched(&slipped, 0..W, 345..H) > touched(&slipped, 0..W, 0..295));
     }
 }
