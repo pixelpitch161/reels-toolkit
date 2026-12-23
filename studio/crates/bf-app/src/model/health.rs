@@ -273,8 +273,9 @@ mod tests {
                 reason: own.to_string()
             }
         );
-        // K.O.s outside the window: the window's words in both games.
-        for median in [47.2, 53.4, f64::NAN] {
+        // K.O.s outside its window: the window's words, with its own times.
+        let window = "No test fight ends between 48.5 and 53.5 s.";
+        for median in [47.2, 53.6, f64::NAN] {
             s.ko_median = median;
             assert_eq!(reason(&s, Game::BarFight), window, "{median}");
         }
