@@ -34,12 +34,23 @@ pub fn even(kind: Kind, kit: &Kit) -> f64 {
     tuned(kind).even.get(kit.key).copied().unwrap_or(1.0)
 }
 
-/// A first guess for the pace on the stage `key` names; for a stage of the user's own, the mean of the ready ones.
-pub fn pace(kind: Kind, key: &str) -> f64 {
+/// A first guess for the pace of `heads` fighters on the stage `key` names; for a stage of the user's own, the mean of
+/// the ready ones.
+pub fn pace(kind: Kind, key: &str, heads: usize) -> f64 {
     let pace = &tuned(kind).pace;
-    pace.get(key)
-        .copied()
-        .unwrap_or_else(|| pace.values().sum::<f64>() / pace.len() as f64)
+    let of_all = || pace.values().sum::<f64>() / pace.len() as f64;
+    let usual = match kind {
+        Kind::Duel => 2.0,
+        Kind::Teams => 6.0,
+        Kind::FreeForAll => 4.0,
+    };
+    pace.get(key).copied().unwrap_or_else(of_all) * (heads as f64 / usual)
+}
+
+/// The three fighters that the ready stage `key` names helps the most, and the three it helps the least, one on one, as
+/// roster keys; `None` for a stage of the user's own.
+pub fn likes(_key: &str) -> Option<([&'static str; 3], [&'static str; 3])> {
+    None
 }
 
 #[cfg(test)]
@@ -58,7 +69,7 @@ mod tests {
             for key in READY.iter().map(|r| r.key).chain([PLAIN]) {
                 assert!((0.2..=5.0).contains(&t.pace[key]), "{kind:?} {key}");
             }
-            assert!((0.5..=3.0).contains(&pace(kind, "own")));
+            assert!((0.5..=3.0).contains(&pace(kind, "own", 4)));
         }
     }
 }

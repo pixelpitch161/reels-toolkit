@@ -6,7 +6,9 @@
 mod blows;
 mod brain;
 pub mod clock;
+pub mod dial;
 mod floor;
+pub mod judge;
 pub mod kit;
 mod kits;
 mod lights;

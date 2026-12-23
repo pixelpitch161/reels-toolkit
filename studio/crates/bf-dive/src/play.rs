@@ -30,6 +30,14 @@ pub fn run(setup: &Setup) -> Match {
     begin(setup).play()
 }
 
+/// The same, but `side` starts, whatever the seed says.
+pub(crate) fn run_started_by(setup: &Setup, side: u8) -> Match {
+    let mut game = begin(setup);
+    let first = game.order.iter().position(|&s| s == side).unwrap_or(0);
+    game.order.rotate_left(first);
+    game.play()
+}
+
 /// A fight before its first turn: the seed says who starts, and is all of its luck.
 fn begin(setup: &Setup) -> Game<'_> {
     let mut rng = Generator::new(setup.seed);

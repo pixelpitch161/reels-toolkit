@@ -148,7 +148,7 @@ impl Setup {
             kind,
             home: vec![1.0; sides.len()],
             sides,
-            pace: tuning::pace(kind, pick.word()),
+            pace: tuning::pace(kind, pick.word(), heads),
             pick,
             stage: Arc::new(stage),
             squares,
@@ -217,10 +217,27 @@ impl Setup {
         self.sides.iter().zip(&self.home).flat_map(side).collect()
     }
 
+    /// The same fight with its two dials set: Pace, and every side's Home ([`crate::dial::dial`] finds them).
+    pub fn with_dials(&self, pace: f64, home: &[f64]) -> Setup {
+        Setup {
+            pace,
+            home: home.to_vec(),
+            ..self.clone()
+        }
+    }
+
     /// The same fight from another seed.
     pub fn with_seed(&self, seed: u64) -> Setup {
         Setup { seed, ..self.clone() }
     }
+}
+
+/// One fighter against another on the plain square at 118 bpm.
+#[cfg(test)]
+pub(crate) fn a_duel(one: &str, other: &str) -> Setup {
+    let names = [vec![one.to_string()], vec![other.to_string()]];
+    let clock = Clock::of_tempo(118.0);
+    Setup::new(Kind::Duel, &names, Pick::Plain, Start::Line, None, clock, 1).unwrap()
 }
 
 #[cfg(test)]
@@ -251,7 +268,7 @@ mod tests {
         assert_eq!(s.squares, [Sq::new(0, 1), Sq::new(2, 1), Sq::new(0, 8), Sq::new(2, 8)]);
         assert_eq!((s.heads(), s.side_of()), (4, vec![0, 0, 1, 1]));
         assert_eq!(s.home, [1.0, 1.0]);
-        assert!((s.pace - tuning::pace(Kind::Teams, "twin")).abs() < 1e-12);
+        assert!((s.pace - tuning::pace(Kind::Teams, "twin", 4)).abs() < 1e-12);
         let plain = new(Kind::Duel, &[&["FLUTE"], &["TUBA"]], Pick::Plain, Start::Line).unwrap();
         assert_eq!(plain.stage.n(), 25);
     }
