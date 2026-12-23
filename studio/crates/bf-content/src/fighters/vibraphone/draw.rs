@@ -38,8 +38,9 @@ pub(super) const PETROL: V3 = [0.0, 84.0, 100.0];
 pub(super) const CANE: [V3; 3] = [[238.0, 206.0, 150.0], [200.0, 152.0, 92.0], [128.0, 84.0, 50.0]];
 /// The road's aluminium: the top, its bright edge, its dark front.
 pub(super) const STEEL: [V3; 3] = [[176.0, 190.0, 198.0], [236.0, 242.0, 246.0], [84.0, 100.0, 116.0]];
-/// The dream's rose-anodised bars, the same way.
-pub(super) const ROSE: [V3; 3] = [[232.0, 176.0, 186.0], [255.0, 222.0, 226.0], [130.0, 70.0, 100.0]];
+/// The dream's rose-anodised bars, the same way. (A little deeper than they look: the ring's light lies on them, and a bar
+/// that is lit has to be the bright one.)
+pub(super) const ROSE: [V3; 3] = [[214.0, 152.0, 168.0], [252.0, 214.0, 220.0], [118.0, 60.0, 92.0]];
 /// A bar that sounds: its top and its front.
 pub(super) const LIT: [V3; 2] = [[255.0, 250.0, 240.0], [205.0, 140.0, 150.0]];
 
