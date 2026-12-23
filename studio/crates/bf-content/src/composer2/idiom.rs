@@ -693,6 +693,26 @@ mod tests {
             ],
         );
         has(
+            "GLOCKENSPIEL",
+            &[
+                "Strength",
+                "Accent",
+                "Where it is struck",
+                "Mallet Rubber",
+                "Mallet Brass",
+                "Mallets of yarn, felt, wood, the hand",
+                "Roll",
+                "DeadStroke",
+                "Tongue stop",
+                "Mute Muted",
+                "As short as it goes",
+                "Pedal",
+                "Vibrato",
+                "Shaft",
+                "Bowed",
+            ],
+        );
+        has(
             "VIBRAPHONE",
             &[
                 "Strength",

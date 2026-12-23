@@ -117,6 +117,8 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::btrombone::holds(fight, 1 - k)
         || crate::brain::alto_clarinet::taken(fight, k, ab)
         || crate::brain::sarrus::taken(fight, k, ab)
+        || crate::brain::glockenspiel::taken(fight, k, ab)
+        || crate::brain::glockenspiel::holds(fight, 1 - k)
         || crate::brain::vibraphone::taken(fight, k, ab)
         || crate::brain::vibraphone::holds(fight, 1 - k)
         || match ab.kind {
@@ -200,6 +202,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::btrombone::fire(fight, k, ab)
         || crate::brain::alto_clarinet::fire(fight, k, ab)
         || crate::brain::sarrus::fire(fight, k, ab)
+        || crate::brain::glockenspiel::fire(fight, k, ab)
         || crate::brain::vibraphone::fire(fight, k, ab)
     {
         return;
@@ -386,6 +389,9 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         // SARRUSOPHONE's (Studio kinds): `brain::sarrus::fire` above took them for the T. rex itself, and its egg, its
         // amber and its meteor are its own body's, so a fighter that copies one gets nothing
         AbilityKind::Hatchling | AbilityKind::Amber | AbilityKind::Meteor => {}
+        // GLOCKENSPIEL's (Studio kinds): `brain::glockenspiel::fire` above took them for the Glockenspiel itself, and its bells,
+        // its horses and its tower are its own, so a fighter that copies one gets nothing
+        AbilityKind::MagicBells | AbilityKind::Joust | AbilityKind::RingTheBell => {}
         // VIBRAPHONE's (Studio kinds): `brain::vibraphone::fire` above took them for the Vibraphone itself, and its
         // sheep, its bow and its dream are its own, so a fighter that copies one gets nothing
         AbilityKind::CountingSheep | AbilityKind::VibeCheck | AbilityKind::SweetDreams => {}

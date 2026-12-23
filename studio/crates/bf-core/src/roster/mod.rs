@@ -32,6 +32,7 @@ pub use kinds::paperclips::PaperclipsCfg;
 pub use kinds::pick::PickCfg;
 pub use kinds::playback::PlaybackCfg;
 pub use kinds::plunger::PlungerCfg;
+pub use kinds::ricochet::RicochetCfg;
 pub use kinds::rings::RingsCfg;
 pub use kinds::seats::SeatsCfg;
 pub use kinds::serpent::SerpentCfg;
@@ -156,7 +157,7 @@ pub const OLDER_ABILITY_KINDS: [(&str, bool); 9] = [
 
 /// The weapon kinds of the fighters made from scratch in the Studio (no Python kit reference), each with its module's
 /// `PORTED`, as [`OLDER_WEAPON_KINDS`].
-pub const NEW_WEAPON_KINDS: [(&str, bool); 27] = [
+pub const NEW_WEAPON_KINDS: [(&str, bool); 28] = [
     ("plunger", kinds::plunger::PORTED),
     ("mallets", kinds::mallets::PORTED),
     ("swarm", kinds::swarm::PORTED),
@@ -181,13 +182,14 @@ pub const NEW_WEAPON_KINDS: [(&str, bool); 27] = [
     ("tombstone", kinds::tombstone::PORTED),
     ("seats", kinds::seats::PORTED),
     ("trex", kinds::trex::PORTED),
+    ("ricochet", kinds::ricochet::PORTED),
     ("sleepwalk", kinds::sleepwalk::PORTED),
     ("pick", kinds::pick::PORTED),
     ("triad", kinds::triad::PORTED),
 ];
 
 /// The ability kinds of the fighters made from scratch in the Studio, each with its module's `PORTED`.
-pub const NEW_ABILITY_KINDS: [(&str, bool); 74] = [
+pub const NEW_ABILITY_KINDS: [(&str, bool); 77] = [
     ("derby", abilities::derby::PORTED),
     ("stoptime", abilities::stoptime::PORTED),
     ("tremolo", abilities::tremolo::PORTED),
@@ -259,6 +261,9 @@ pub const NEW_ABILITY_KINDS: [(&str, bool); 74] = [
     ("hatchling", abilities::hatchling::PORTED),
     ("amber", abilities::amber::PORTED),
     ("meteor", abilities::meteor::PORTED),
+    ("magic_bells", abilities::magic_bells::PORTED),
+    ("joust", abilities::joust::PORTED),
+    ("ring_the_bell", abilities::ring_the_bell::PORTED),
     ("counting_sheep", abilities::counting_sheep::PORTED),
     ("vibe_check", abilities::vibe_check::PORTED),
     ("sweet_dreams", abilities::sweet_dreams::PORTED),
@@ -403,6 +408,8 @@ pub enum WeaponCfg {
     Seats(kinds::seats::SeatsCfg),
     /// Kind `trex` (SARRUSOPHONE's STOMP STOMP CHOMP, a Studio kind), typed by `roster::kinds::trex`.
     Trex(kinds::trex::TrexCfg),
+    /// Kind `ricochet` (GLOCKENSPIEL's RICOCHET, a Studio kind), typed by `roster::kinds::ricochet`.
+    Ricochet(kinds::ricochet::RicochetCfg),
     /// Kind `sleepwalk` (VIBRAPHONE's SLEEPWALK, a Studio kind), typed by `roster::kinds::sleepwalk`.
     Sleepwalk(kinds::sleepwalk::SleepwalkCfg),
     /// Kind `pick` (BASS GUITAR's PICK TOSS, a Studio kind), typed by `roster::kinds::pick`.
@@ -705,6 +712,7 @@ impl Entry<'_> {
             "tombstone" if kinds::tombstone::PORTED => Ok(WeaponCfg::Tombstone(kinds::tombstone::parse(self, w)?)),
             "seats" if kinds::seats::PORTED => Ok(WeaponCfg::Seats(kinds::seats::parse(self, w)?)),
             "trex" if kinds::trex::PORTED => Ok(WeaponCfg::Trex(kinds::trex::parse(self, w)?)),
+            "ricochet" if kinds::ricochet::PORTED => Ok(WeaponCfg::Ricochet(kinds::ricochet::parse(self, w)?)),
             "sleepwalk" if kinds::sleepwalk::PORTED => Ok(WeaponCfg::Sleepwalk(kinds::sleepwalk::parse(self, w)?)),
             "pick" if kinds::pick::PORTED => Ok(WeaponCfg::Pick(kinds::pick::parse(self, w)?)),
             "triad" if kinds::triad::PORTED => Ok(WeaponCfg::Triad(kinds::triad::parse(self, w)?)),
@@ -828,6 +836,7 @@ impl FighterCfg {
             WeaponCfg::Tombstone(w) => kinds::tombstone::check(&e, w)?,
             WeaponCfg::Seats(w) => kinds::seats::check(&e, w)?,
             WeaponCfg::Trex(w) => kinds::trex::check(&e, w)?,
+            WeaponCfg::Ricochet(w) => kinds::ricochet::check(&e, w)?,
             WeaponCfg::Sleepwalk(w) => kinds::sleepwalk::check(&e, w)?,
             WeaponCfg::Pick(w) => kinds::pick::check(&e, w)?,
             WeaponCfg::Triad(w) => kinds::triad::check(&e, w)?,
@@ -928,6 +937,7 @@ impl WeaponCfg {
             WeaponCfg::Tombstone(w) => return kinds::tombstone::main16(w),
             WeaponCfg::Seats(w) => return kinds::seats::main16(w),
             WeaponCfg::Trex(w) => return kinds::trex::main16(w),
+            WeaponCfg::Ricochet(w) => return kinds::ricochet::main16(w),
             WeaponCfg::Sleepwalk(w) => return kinds::sleepwalk::main16(w),
             WeaponCfg::Pick(w) => return kinds::pick::main16(w),
             WeaponCfg::Triad(w) => return kinds::triad::main16(w),
@@ -1001,6 +1011,7 @@ impl WeaponCfg {
             WeaponCfg::Tombstone(w) => kinds::tombstone::ball_start(w),
             WeaponCfg::Seats(w) => kinds::seats::ball_start(w),
             WeaponCfg::Trex(w) => kinds::trex::ball_start(w),
+            WeaponCfg::Ricochet(w) => kinds::ricochet::ball_start(w),
             WeaponCfg::Sleepwalk(w) => kinds::sleepwalk::ball_start(w),
             WeaponCfg::Pick(w) => kinds::pick::ball_start(w),
             WeaponCfg::Triad(w) => kinds::triad::ball_start(w),
@@ -1065,6 +1076,7 @@ impl WeaponCfg {
             WeaponCfg::Tombstone(_) => "tombstone",
             WeaponCfg::Seats(_) => "seats",
             WeaponCfg::Trex(_) => "trex",
+            WeaponCfg::Ricochet(_) => "ricochet",
             WeaponCfg::Sleepwalk(_) => "sleepwalk",
             WeaponCfg::Pick(_) => "pick",
             WeaponCfg::Triad(_) => "triad",

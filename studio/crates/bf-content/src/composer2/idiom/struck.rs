@@ -1,8 +1,9 @@
-//! The strikers' sheets: MARIMBA and VIBRAPHONE against "The marimba's techniques" and "The vibraphone's techniques" of
-//! the playing guide, TIMPANI, SNARE DRUM, BASS DRUM and the DRUMS kit against their tables under "Today's drums".
+//! The strikers' sheets: MARIMBA, GLOCKENSPIEL and VIBRAPHONE against their tables of the playing guide, TIMPANI, SNARE
+//! DRUM, BASS DRUM and the DRUMS kit against theirs under "Today's drums".
 //!
 //! A marimba plays the chord under the other fighter's tune, four mallets at once, a vibraphone lets it ring under
-//! its pedal and its motor, and the timpani play a bass line on their kettles. The three drums have no tune to write:
+//! its pedal and its motor, and the timpani play a bass line on their kettles. A glockenspiel backs with a music box,
+//! broken chords under a cloth, and has its tune on the high bars. The three drums have no tune to write:
 //! each plays a groove under the other fighter's tune (its [`Kit`]) and a rhythmic phrase on its own turns, bent onto
 //! its hits as any tune is. Their strokes keep the balance their voices have (a ghost note is quiet because it is
 //! struck softly), so the player does not level them.
@@ -11,14 +12,22 @@
 //! ways that turn a striker into something else are set aside: a bar's bow and shaft click, the vibraphone's and the
 //! timpani's harmonics, the timpani's dead centre, a snare with its snares off, sticks on a bass drum's hoop.
 
-use bf_sound::voice::engine2::play::{Mallet, Technique};
+use bf_sound::voice::engine2::play::{Mallet, Mute, Technique};
 
 use super::super::fight_map::Reads;
 use super::Fits::{self, LongTune, Peak, PhraseEnd, PhraseStart, Short};
 use super::{Backing, Idiom, Kit, Way, on, only};
 
 /// Every striker's sheet.
-pub(super) static SHEETS: &[&Idiom] = &[&MARIMBA, &TIMPANI, &DRUMS, &SNARE_DRUM, &BASS_DRUM, &VIBRAPHONE];
+pub(super) static SHEETS: &[&Idiom] = &[
+    &MARIMBA,
+    &GLOCKENSPIEL,
+    &TIMPANI,
+    &DRUMS,
+    &SNARE_DRUM,
+    &BASS_DRUM,
+    &VIBRAPHONE,
+];
 
 static MARIMBA: Idiom = Idiom {
     name: "MARIMBA",
@@ -81,6 +90,73 @@ static MARIMBA: Idiom = Idiom {
             "the hand's damping is on the sheet as the short stopped note",
         ),
         ("As short as it goes", "the dead stroke is its short note"),
+    ],
+};
+
+static GLOCKENSPIEL: Idiom = Idiom {
+    name: "GLOCKENSPIEL",
+    // F5 to A6: above that a phone makes steel sharp
+    tune: (77, 93),
+    top: 108,
+    centre: 84,
+    // a music box under the other's tune
+    backing: Backing::Arp,
+    back: (77, 89),
+    fastest: 0.06,
+    breath: None,
+    light: &[
+        // rubber balls early, every other phrase; a cloth lies on the bars while it backs
+        only(Way::Mallet(Mallet::Rubber), Fits::Tune),
+        only(Way::Mute(Mute::Muted), Fits::Backing),
+        on(Way::Stop, Short),
+    ],
+    middle: &[
+        // steel rings by itself: a roll is for a long note only
+        on(Way::Tech(Technique::Roll), LongTune),
+        on(Way::Roll, PhraseStart),
+        on(Way::Octave, Peak),
+        // a hand waved over the last note
+        on(Way::Vibrato(20.0), PhraseEnd),
+    ],
+    heavy: &[
+        on(Way::Mallet(Mallet::Brass), Fits::Tune),
+        on(Way::Octave, LongTune),
+        on(Way::Tech(Technique::DeadStroke), Short),
+        on(Way::Roll, PhraseEnd),
+    ],
+    heavy_hit: &[Way::Octave, Way::Roll],
+    restrike: 0.6,
+    reads: Reads {
+        // a phrase's hit; each bar it flies off on the way there rings by itself
+        plain_hits: &["ricochet"],
+        lights: &["gr_ting"],
+        // its specials are scenes of their own, with their own tunes: it rests through them
+        moves: &[("MAGIC BELLS", 0.0), ("JOUST", 0.0), ("RING THE BELL", 0.0)],
+        sounds: &[],
+        beats: &[("gm_start", 9.0), ("gj_start", 10.5), ("gh_start", 9.0)],
+    },
+    aside: &[
+        (
+            "Where it is struck",
+            "left at the player's usual spot: the bar's end is thin and sharp, and its middle loses the ting",
+        ),
+        (
+            "Shaft",
+            "left to its moves: a dry click with hardly a note in it, the ticking of JOUST's clockwork",
+        ),
+        (
+            "Bowed",
+            "left out: a bowed bar is a held whistle that takes half a second to speak",
+        ),
+        (
+            "Pedal",
+            "its notes ring on by themselves until the chord changes, and the part lifts the pedal there",
+        ),
+        ("As short as it goes", "the dead stroke is its short note"),
+        (
+            "Mallets of yarn, felt, wood, the hand",
+            "left out: too soft to make steel speak, or a rattle on it",
+        ),
     ],
 };
 

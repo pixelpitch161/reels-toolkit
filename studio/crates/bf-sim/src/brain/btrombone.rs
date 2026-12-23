@@ -273,7 +273,7 @@ pub fn steady(f: &Fight, k: usize) -> f64 {
 }
 
 /// Whether one of its specials holds fighter `k`'s own body or its grave now.
-fn busy(f: &Fight, k: usize) -> bool {
+pub(super) fn busy(f: &Fight, k: usize) -> bool {
     let s = &f.brain.btrombone[k];
     s.monument.is_some() || s.laugh.is_some() || s.wreath.as_ref().is_some_and(|w| w.flying(f.t))
 }

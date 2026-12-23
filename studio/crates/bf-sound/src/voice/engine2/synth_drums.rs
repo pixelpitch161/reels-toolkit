@@ -350,7 +350,7 @@ enum Feel {
 
 fn feel(m: Mallet) -> Feel {
     match m {
-        Mallet::Stick | Mallet::KickWood | Mallet::TimpaniWood => Feel::Stick,
+        Mallet::Stick | Mallet::KickWood | Mallet::TimpaniWood | Mallet::Plastic | Mallet::Brass => Feel::Stick,
         Mallet::Rubber | Mallet::HardYarn | Mallet::KickPlastic | Mallet::TimpaniHard | Mallet::MarchingBass => {
             Feel::Hard
         }
@@ -902,7 +902,7 @@ fn bd_touch(mut k: BdTouch, a: &Ask, accent: bool) -> BdTouch {
             k.felt *= 1.5;
             k.click = 0.5;
         }
-        Some(Mallet::Stick) => {
+        Some(Mallet::Stick | Mallet::Plastic | Mallet::Brass) => {
             k.taps = 4;
             k.click = 0.9;
             k.ring *= 0.8;
@@ -1203,7 +1203,7 @@ fn ti_touch(mut k: TiTouch, a: &Ask, accent: bool) -> TiTouch {
         None | Some(Mallet::TimpaniGeneral | Mallet::MediumYarn | Mallet::KickFelt | Mallet::MarchingBass) => {}
         Some(Mallet::TimpaniSoft | Mallet::SoftYarn | Mallet::ConcertBass) => soft(&mut k),
         Some(Mallet::TimpaniHard | Mallet::HardYarn | Mallet::Rubber | Mallet::KickPlastic) => hard(&mut k),
-        Some(Mallet::TimpaniWood | Mallet::Stick | Mallet::KickWood) => {
+        Some(Mallet::TimpaniWood | Mallet::Stick | Mallet::KickWood | Mallet::Plastic | Mallet::Brass) => {
             k.band = (300.0, 5000.0);
             k.thump_dec *= 0.35;
             k.amps[0] *= 0.9;
@@ -2004,7 +2004,7 @@ fn kick_touch(tech: Technique, a: &Ask, accent: bool) -> KickTouch {
     match a.mallet {
         None | Some(Mallet::Stick) => {}
         Some(Mallet::KickPlastic | Mallet::Rubber | Mallet::HardYarn) => k.click *= 1.5,
-        Some(Mallet::KickWood | Mallet::TimpaniWood) => {
+        Some(Mallet::KickWood | Mallet::TimpaniWood | Mallet::Plastic | Mallet::Brass) => {
             k.click *= 2.2;
             k.knock = 0.5;
         }

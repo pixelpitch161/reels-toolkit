@@ -496,6 +496,9 @@ impl Schedule {
                 if crate::brain::sarrus::on(fight, k) {
                     crate::brain::sarrus::beat(fight, k, self.kb);
                 }
+                if crate::brain::glockenspiel::on(fight, k) {
+                    crate::brain::glockenspiel::beat(fight, k, self.kb);
+                }
                 if crate::brain::vibraphone::on(fight, k) {
                     crate::brain::vibraphone::beat(fight, k, self.kb);
                 }
@@ -878,6 +881,9 @@ impl Schedule {
             if crate::brain::sarrus::on(fight, k) {
                 crate::brain::sarrus::step(fight, k, dt);
             }
+            if crate::brain::glockenspiel::on(fight, k) {
+                crate::brain::glockenspiel::step(fight, k, dt);
+            }
             if crate::brain::vibraphone::on(fight, k) {
                 crate::brain::vibraphone::step(fight, k, dt);
             }
@@ -1139,6 +1145,9 @@ impl Schedule {
         }
         // whoever a VIBRAPHONE carries is where it carries it, whatever its own weapon did above
         crate::brain::vibraphone::hold(fight);
+
+        // whatever else has pushed it, an enemy that a GLOCKENSPIEL's special carries is where the special has it
+        crate::brain::glockenspiel::keep(fight);
 
         // 12. Levels and abilities (6203).
         fight.socket("abilities");

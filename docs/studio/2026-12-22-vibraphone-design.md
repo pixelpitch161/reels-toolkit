@@ -1,6 +1,6 @@
 # The Vibraphone: design
 
-Date: December 22, 2026. The 58th fighter, for the Boxing mode. The owner asked for it to be designed without pick rounds, by subagents
+Date: December 22, 2026. The 59th fighter, for the Boxing mode. The owner asked for it to be designed without pick rounds, by subagents
 who brainstorm, critique and refine each other's ideas, and built up to (not through) the merge. Six of them drafted fifteen kits, voted twice
 and refined the winner; this is the result, with the lead's rulings where they disagreed.
 
