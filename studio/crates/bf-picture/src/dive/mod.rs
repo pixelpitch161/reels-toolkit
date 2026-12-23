@@ -18,6 +18,8 @@
 
 pub mod air;
 pub mod banner;
+// (the old picture's camera, until the new record is drawn; `camera.rs` is the new one)
+#[path = "old_camera.rs"]
 pub mod camera;
 pub mod cards;
 pub mod crowd;
@@ -34,6 +36,8 @@ pub mod led;
 mod life;
 pub mod lines;
 mod neon;
+#[path = "camera.rs"]
+pub mod new_camera;
 mod old_floor;
 pub mod pen;
 pub mod people;

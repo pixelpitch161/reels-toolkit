@@ -35,7 +35,7 @@ const CLEAR: f64 = 37.0;
 const RIDE: f64 = 54.0;
 /// How much further than the whole-stage view shows the crowd goes on to the sides and toward its foot, floor units: the
 /// camera may look aside after a diver, and down at the hands that catch it.
-const PAST: (f64, f64) = (110.0, 110.0);
+const PAST: (f64, f64) = (135.0, 110.0);
 
 /// What a person wears on its head, or its hair.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
