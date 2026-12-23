@@ -16,8 +16,10 @@
 use super::air::{MID, WHITE, What, mix};
 use super::fx::{Light, Pose, Struck, Warp, inside};
 use super::geom::{P, cos, dist, sin};
+use super::plot::{disc, span};
 use crate::boxlook::DrawnBall;
 use crate::camera::V3;
+use crate::config::{H, W};
 use crate::img::{Img, Rgb8};
 use crate::page::lit::{World, glass_lamp};
 use crate::raster::Glow;
@@ -29,6 +31,9 @@ const ON_INK: f64 = 0.5;
 const ON_BALLS: f64 = 0.62;
 /// How strong the glows a show asks for are on this bright page, next to a dark stage's.
 const GLOW_K: f64 = 0.7;
+
+/// The flat page of [`alone`].
+const FLAT: [u8; 3] = [226, 200, 162];
 
 /// A light over the page in page units, ready for a pixel's sums.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -341,6 +346,46 @@ impl Swells {
     }
 }
 
+/// What the shows of the world `w` draw, on a flat page with nothing else on it, and how many things that is: paint,
+/// light, things in the air and their shadows, and a grey round for each ball a show moves.
+pub(crate) fn alone(w: &World) -> (usize, Rgb8) {
+    let s = &w.struck;
+    let mut paper = Rgb8::filled(W, H, &FLAT);
+    s.paint(&mut paper);
+    let mut arr = Img::<f32>::new(W, H, 3);
+    for y in 0..H {
+        for x in 0..W {
+            let px = paper.px(x, y);
+            let shade = 1.0 - 0.5 * s.shaded((x as f64 + 0.5, y as f64 + 0.5));
+            let col = s.shone(x, y, [0, 1, 2].map(|c| f64::from(px[c]) * shade), false);
+            for (o, c) in arr.px_mut(x, y).iter_mut().zip(col) {
+                *o = c as f32;
+            }
+        }
+    }
+    under(&mut arr, w);
+    for (ball, pose) in &s.poses {
+        let at = w
+            .balls
+            .iter()
+            .find(|b| b.ball == *ball)
+            .map(|b| (b.at.0 / s.u, b.at.1 / s.u));
+        if let Some(at) = at.filter(|_| *pose != Pose::REST) {
+            disc(&mut arr, s.eye.at(at), s.eye.rp * pose.size, [128.0; 3], 1.0);
+        }
+    }
+    over(&mut arr, w);
+    let mut out = Rgb8::new(W, H, 3);
+    for (o, c) in out.data.iter_mut().zip(&arr.data) {
+        *o = c.round().clamp(0.0, 255.0) as u8;
+    }
+    let painted = [&s.paper, &s.stain, &s.light].iter().filter(|l| l.is_some()).count();
+    (
+        s.air.len() + s.warps.len() + s.lamps.len() + s.shines.len() + s.poses.len() + painted,
+        out,
+    )
+}
+
 /// What the shows have in the air under the balls, drawn over the page `arr`.
 pub(crate) fn under(arr: &mut Img<f32>, w: &World) {
     pass(arr, w, |h| h < MID);
@@ -407,8 +452,7 @@ pub(crate) fn on_balls(arr: &mut Img<f32>, w: &World, drawn: &[DrawnBall], n: us
         if lamps.is_empty() && white <= 0.0 {
             continue;
         }
-        let Some((xa, ya, xb, yb)) = super::plot::span((arr.w, arr.h), b.s.0 - r, b.s.1 - r, b.s.0 + r, b.s.1 + r)
-        else {
+        let Some((xa, ya, xb, yb)) = span((arr.w, arr.h), b.s.0 - r, b.s.1 - r, b.s.0 + r, b.s.1 + r) else {
             continue;
         };
         for y in ya..=yb {

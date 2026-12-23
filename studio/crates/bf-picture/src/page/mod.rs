@@ -407,6 +407,18 @@ impl BarPicture {
         self.lit(self.clock(t), Some(t), view).img
     }
 
+    /// What the fighters' shows ([`strike`]) draw at the video's time `t`, seen through the camera `view`, on a flat page
+    /// with nothing else on it, and how many things that is: a few milliseconds' work, for checking a show in all its
+    /// frames.
+    pub fn strikes_alone(&self, t: f64, view: (f64, f64, f64)) -> (usize, Rgb8) {
+        let d = Draw {
+            pic: self,
+            p: self.clock(t),
+            view,
+        };
+        strike::alone(&lit::World::new(&d, Some(t)))
+    }
+
     /// The page lit as it is at the picture's time `p`, through the camera `view`, with the cards' parts of the world
     /// at the video's time `card_t` (`None` for the page alone), with its draw log, drawn through the kit
     /// ([`world::draw`]), in this order: the bare paper, the bites scorched into it and the marks the specials left on

@@ -92,7 +92,7 @@ impl Show {
     }
 
     /// Whether it draws nothing at all.
-    fn blank(&self) -> bool {
+    pub fn blank(&self) -> bool {
         self.wears.is_none()
             && [&self.ordinary, &self.lv2, &self.lv3, &self.low]
                 .iter()

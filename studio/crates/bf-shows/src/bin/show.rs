@@ -13,15 +13,16 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Arc;
 
-use bf_barfight::kit::{Form, KITS, Level};
+use bf_barfight::kit::KITS;
 use bf_barfight::page::BALL_R;
-
 use bf_barfight::{Match, Play, Turn};
-use bf_content::{bar_match, build_bar_picture_with, starter};
-use bf_core::fightfile::{BarSettings, FightFile, Game};
+use bf_content::{bar_match, build_bar_picture_with};
+use bf_core::fightfile::FightFile;
 use bf_picture::img::Rgb8;
 use bf_picture::page::strike::{Show, Shows};
 use bf_picture::page::{BarPicture, shot_head};
+use bf_shows::check::check;
+use bf_shows::turns::{self, ATTACKS, ENDS, End, Which};
 use bf_shows::{build_bar_picture, verbs};
 use rayon::prelude::*;
 
@@ -53,18 +54,10 @@ const HELP: &str = "show FIGHTER [options]
   --slow N        the strip this many times slower
   --out FILE      where the sheet goes (/tmp/shows/<fighter>[_<attack>].png)
 
+  show FIGHTER --check          goes through every frame of its attacks, however they end, on both sides, and says what
+                                is wrong and what the show costs
   show --verbs [--out FOLDER]   every verb a show is drawn with, a picture each (/tmp/shows/verbs)
 ";
-
-/// One of a fighter's four attacks: the ordinary one or a special.
-type Which = Option<Level>;
-
-const ATTACKS: [(Which, &str); 4] = [
-    (None, "ordinary"),
-    (Some(Level::Lv2), "lv2"),
-    (Some(Level::Lv3), "lv3"),
-    (Some(Level::Low), "low"),
-];
 
 /// The moments of the sheet of all four, beats from the hit: the wind-up, the flight, the hit, right after it, later
 /// eighths, the end.
@@ -72,28 +65,6 @@ const MOMENTS: [f64; 9] = [-3.3, -1.9, -0.9, -0.25, 0.0, 0.3, 0.62, 1.15, 2.6];
 /// Those of one attack.
 const CLOSER: [f64; 16] = [
     -3.6, -2.9, -2.1, -1.4, -0.7, -0.2, 0.0, 0.27, 0.4, 0.55, 0.75, 1.02, 1.3, 1.9, 2.7, 3.8,
-];
-
-/// How a turn to look at ends.
-#[derive(Clone, Copy, PartialEq)]
-enum End {
-    Hit,
-    Pop,
-    Dome,
-    Friend,
-    Note,
-    Miss,
-    Many,
-}
-
-const ENDS: [(End, &str); 7] = [
-    (End::Hit, "hit"),
-    (End::Pop, "pop"),
-    (End::Dome, "dome"),
-    (End::Friend, "friend"),
-    (End::Note, "note"),
-    (End::Miss, "miss"),
-    (End::Many, "many"),
 ];
 
 /// What the bench's camera looks at instead of following the strike.
@@ -120,6 +91,7 @@ struct Opts {
     bpm: f64,
     end: End,
     pick: usize,
+    check: bool,
     strip: Option<PathBuf>,
     slow: usize,
     out: Option<PathBuf>,
@@ -149,6 +121,9 @@ fn run() -> Result<(), String> {
         say(HELP.trim_end());
         return Ok(());
     };
+    if o.check {
+        return checked(&o.name);
+    }
     let wanted: Vec<(Which, &str)> = ATTACKS
         .into_iter()
         .filter(|(w, _)| o.attack.is_none_or(|a| a == *w))
@@ -184,6 +159,34 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
+/// Goes through all the frames of the show of the fighter `name` and says what is wrong with it.
+fn checked(name: &str) -> Result<(), String> {
+    let found = check(name, 1, true)?;
+    if found.turns == 0 {
+        say(format!("{name} has no show yet: its attacks are drawn by their forms"));
+        return Ok(());
+    }
+    say(format!(
+        "{name}: {} frames of {} turns drawn",
+        found.frames, found.turns
+    ));
+    if let Some((mean, top, at)) = &found.cost {
+        say(format!(
+            "a frame takes {mean:.2} times as long as without the show, at the slowest {top:.2} times ({at})"
+        ));
+    }
+    for fault in &found.faults {
+        say(format!("  wrong: {fault}"));
+    }
+    match found.faults.len() {
+        0 => {
+            say("nothing wrong");
+            Ok(())
+        }
+        n => Err(format!("{n} things are wrong")),
+    }
+}
+
 /// Prints a line; one nobody reads any more (`| head -1`) is no error.
 fn say(line: impl std::fmt::Display) {
     let _ = writeln!(std::io::stdout(), "{line}");
@@ -207,6 +210,7 @@ fn opts() -> Result<Option<Opts>, String> {
         bpm: 118.0,
         end: End::Hit,
         pick: 1,
+        check: false,
         strip: None,
         slow: 1,
         out: None,
@@ -263,6 +267,7 @@ fn opts() -> Result<Option<Opts>, String> {
                     .0;
             }
             "--pick" => o.pick = (number(&value()?)? as usize).max(1),
+            "--check" => o.check = true,
             "--strip" => o.strip = Some(value()?.into()),
             "--slow" => o.slow = (number(&value()?)? as usize).max(1),
             "--out" => o.out = Some(value()?.into()),
@@ -327,39 +332,34 @@ struct Scene {
 fn find(o: &Opts, wanted: &[(Which, &str)]) -> Result<Vec<(Which, Scene)>, String> {
     let vs = (o.vs.clone()).unwrap_or_else(|| if o.name == "TRUMPET" { "TUBA" } else { "TRUMPET" }.to_string());
     let me = usize::from(o.right);
-    let pair = if o.right { [&vs, &o.name] } else { [&o.name, &vs] };
-    let mut ff = starter(pair[0], pair[1]).map_err(|e| e.to_string())?;
-    ff.game = Game::BarFight;
-    ff.bar = BarSettings {
-        balls: o.balls,
-        ..BarSettings::DEFAULT
+    let pair = if o.right {
+        [vs.as_str(), &o.name]
+    } else {
+        [o.name.as_str(), &vs]
     };
-    ff.tempo_bpm = o.bpm;
+    let ff = turns::fight(pair, o.balls, o.bpm)?;
     // the first turns that fit well, then any of the attack
     let mut best: Vec<Option<(Arc<Match>, u64, usize)>> = vec![None; wanted.len()];
     let mut any = best.clone();
     let mut left = vec![o.pick; wanted.len()];
-    for seed in 1..400 {
-        if best.iter().all(Option::is_some) {
-            break;
-        }
-        let m = Arc::new(bar_match(&ff, seed).map_err(|e| e.to_string())?);
+    turns::matches(&ff, 400, |m, seed| {
         for (j, (which, _)) in wanted.iter().enumerate() {
             for (k, turn) in m.turns.iter().enumerate() {
-                if best[j].is_some() || turn.side.index() != me || !plays(turn, *which) {
+                if best[j].is_some() || turn.side.index() != me || !turns::plays(turn, *which) {
                     continue;
                 }
-                if fits(&m, turn, o.end) {
+                if turns::fits(m, turn, o.end) {
                     left[j] -= 1;
                     if left[j] == 0 {
-                        best[j] = Some((Arc::clone(&m), seed, k));
+                        best[j] = Some((Arc::clone(m), seed, k));
                     }
                 } else if any[j].is_none() {
-                    any[j] = Some((Arc::clone(&m), seed, k));
+                    any[j] = Some((Arc::clone(m), seed, k));
                 }
             }
         }
-    }
+        best.iter().all(Option::is_some)
+    })?;
     let mut made: Vec<(u64, Arc<BarPicture>)> = Vec::new();
     let mut out = Vec::new();
     for (j, (which, name)) in wanted.iter().enumerate() {
@@ -400,14 +400,8 @@ fn find(o: &Opts, wanted: &[(Which, &str)]) -> Result<Vec<(Which, Scene)>, Strin
 
 /// Every verb's picture into the folder `to`: four moments of each, side by side.
 fn all_verbs(to: &Path) -> Result<(), String> {
-    let mut ff = starter("TRUMPET", "TUBA").map_err(|e| e.to_string())?;
-    ff.game = Game::BarFight;
-    ff.bar = BarSettings {
-        balls: 1,
-        cover: 0.0,
-        ..BarSettings::DEFAULT
-    };
-    ff.seed = Some(1);
+    let mut ff = turns::fight(["TRUMPET", "TUBA"], 1, 118.0)?;
+    (ff.bar.cover, ff.seed) = (0.0, Some(1));
     let m = Arc::new(bar_match(&ff, 1).map_err(|e| e.to_string())?);
     let turn = m
         .turns
@@ -438,44 +432,6 @@ fn picture(m: &Arc<Match>, ff: &FightFile, seed: u64) -> Result<BarPicture, Stri
     let mut ff = ff.clone();
     ff.seed = Some(seed);
     build_bar_picture(Arc::clone(m), &ff).map_err(|e| e.to_string())
-}
-
-fn plays(turn: &Turn, which: Which) -> bool {
-    match (&turn.play, which) {
-        (Play::Shot, None) => true,
-        (Play::Special { level, .. }, Some(w)) => *level == w,
-        _ => false,
-    }
-}
-
-/// Whether the turn shows its attack well and ends as `end` says; a plain hit is one on the one, on no friend and no
-/// dome, and what it hits stays.
-fn fits(m: &Match, turn: &Turn, end: End) -> bool {
-    let mine: Vec<_> = turn.hits.iter().filter(|h| h.from_turn == turn.n).collect();
-    let first = mine.first();
-    let level_with_the_middle = (turn.aim.as_ref()).is_none_or(|a| (80.0..560.0).contains(&a.y));
-    match end {
-        End::Hit => {
-            let many = m.balls.iter().filter(|b| b.side != turn.side).count() > 1;
-            let every = matches!(
-                turn.play,
-                Play::Special {
-                    form: Form::EveryBall,
-                    ..
-                }
-            );
-            mine.len() >= if every && many { 2 } else { 1 }
-                && first.is_some_and(|h| h.t == turn.t_one && !h.popped)
-                && mine.iter().all(|h| !h.friendly && !h.shielded)
-                && level_with_the_middle
-        }
-        End::Pop => first.is_some_and(|h| h.popped && !h.friendly),
-        End::Dome => first.is_some_and(|h| h.shielded),
-        End::Friend => first.is_some_and(|h| h.friendly),
-        End::Note => mine.is_empty() && turn.bites.iter().any(|b| b.t == turn.t_one),
-        End::Miss => mine.is_empty() && turn.bites.is_empty(),
-        End::Many => mine.len() >= 3,
-    }
 }
 
 impl Scene {

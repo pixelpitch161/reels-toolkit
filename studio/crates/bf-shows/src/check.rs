@@ -1,0 +1,372 @@
+//! Whether a fighter's show holds up in every frame it may have to draw ([`check`]): what the bench's `--check` tells
+//! whoever wrote it, and what the tests ask of all fifty.
+//!
+//! It plays matches until it has turns of all four attacks, from both sides of the page, with few balls and with many,
+//! ending in every way they can (a hit, a pop, a dome, a friend, a note in the way, a miss, many at once), and draws
+//! what the show has in their frames, without the page under it: as the video sees them, close up, and from over the
+//! page's four corners. How a show looks is not its business: that is for eyes, and the bench.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W};
+use bf_barfight::{Hit, Match, Turn};
+use bf_content::build_bar_picture_with;
+use bf_core::fightfile::FightFile;
+use bf_picture::config::FPS;
+use bf_picture::img::Rgb8;
+use bf_picture::page::strike::{LAST, Show, Shows};
+use bf_picture::page::{BarPicture, shot_head};
+use rayon::prelude::*;
+
+use crate::show_of;
+use crate::turns::{self, ATTACKS, ENDS, End, Which};
+
+/// What a check found.
+#[derive(Clone, Debug, Default)]
+pub struct Checked {
+    /// How many turns it went through, and how many frames of them it drew.
+    pub turns: usize,
+    pub frames: usize,
+    /// How long a frame with the show takes next to the same one without it: on average, and at its slowest with where
+    /// that was. Nothing for a check that was not asked for it.
+    pub cost: Option<(f64, f64, String)>,
+    /// What is wrong, a line each: none for a show that holds up.
+    pub faults: Vec<String>,
+}
+
+/// The most a frame may take with a show, next to the same frame without it, on average and at its slowest.
+pub const MEAN: f64 = 1.5;
+pub const SLOWEST: f64 = 2.0;
+
+/// How big the balls are close up, pixels.
+const CLOSE: f64 = 28.0;
+/// How big a part of what lies round a struck ball the frame of its hit changes at least, a share.
+const STRUCK: f64 = 0.06;
+/// How far round it that is, balls.
+const ROUND: f64 = 2.4;
+
+/// A turn to go through.
+struct Case {
+    pic: Arc<BarPicture>,
+    k: usize,
+    /// Its attack, how it ends and from which side, for a fault's line.
+    name: String,
+    /// Whether it is its attack's plain hit from the left: gone through frame by frame.
+    first: bool,
+    /// The fight file, for the same match's picture without the shows.
+    ff: FightFile,
+}
+
+/// Checks the attacks that the show of the fighter `name` draws (none of a stub's), drawing every `every`th frame (1 for
+/// all of them); `cost` for what it costs too, which takes a while longer.
+///
+/// # Errors
+/// If its matches cannot be played or drawn.
+pub fn check(name: &str, every: usize, cost: bool) -> Result<Checked, String> {
+    check_show(name, show_of(name), every, cost)
+}
+
+/// [`check`] of the show `show` as the fighter `name`'s.
+///
+/// # Errors
+/// As [`check`].
+pub fn check_show(name: &str, show: &'static Show, every: usize, cost: bool) -> Result<Checked, String> {
+    if show.blank() {
+        return Ok(Checked::default());
+    }
+    let mut cases = Vec::new();
+    for (left, balls) in [(true, 3), (false, 4), (true, 1)] {
+        find(name, show, left, balls, &mut cases)?;
+    }
+    let every = every.max(1);
+    let parts: Vec<Checked> = (cases.par_iter()).map(|c| go_through(c, every, cost)).collect();
+    let mut all = Checked::default();
+    let mut costs = Vec::new();
+    for p in parts {
+        all.turns += 1;
+        all.frames += p.frames;
+        all.faults.extend(p.faults);
+        costs.extend(p.cost);
+    }
+    if let Some(top) = costs.iter().max_by(|a, b| a.1.total_cmp(&b.1)) {
+        let mean = costs.iter().map(|c| c.0).sum::<f64>() / costs.len() as f64;
+        if mean > MEAN {
+            let line = format!("its frames take {mean:.2} times as long as without it (at most {MEAN})");
+            all.faults.push(line);
+        }
+        if top.1 > SLOWEST {
+            let line = format!(
+                "{}: this frame takes {:.2} times as long as without the show (at most {SLOWEST})",
+                top.2, top.1
+            );
+            all.faults.push(line);
+        }
+        all.cost = Some((mean, top.1, top.2.clone()));
+    }
+    // (one turn can say the same in a hundred frames)
+    all.faults.dedup();
+    all.faults.truncate(24);
+    Ok(all)
+}
+
+/// Adds to `cases` a turn of the fighter's for each attack and end that its matches with `balls` a side have, on the
+/// left side or the right.
+fn find(name: &str, show: &'static Show, left: bool, balls: u8, cases: &mut Vec<Case>) -> Result<(), String> {
+    let vs = if name == "TUBA" { "TRUMPET" } else { "TUBA" };
+    let (pair, shows) = if left {
+        ([name, vs], Shows([show, show_of(vs)]))
+    } else {
+        ([vs, name], Shows([show_of(vs), show]))
+    };
+    let ff = turns::fight(pair, balls, if left { 118.0 } else { 150.0 })?;
+    let me = usize::from(!left);
+    let mut wanted: Vec<(Which, &str, End, &str)> = ATTACKS
+        .iter()
+        .filter(|(w, _)| show.act(*w).drawn())
+        .flat_map(|&(w, a)| ENDS.iter().map(move |&(e, n)| (w, a, e, n)))
+        .collect();
+    let mut found: Vec<(Arc<Match>, u64, usize, String, bool)> = Vec::new();
+    turns::matches(&ff, 60, |m, seed| {
+        for (k, turn) in m.turns.iter().enumerate().filter(|(_, t)| t.side.index() == me) {
+            let is = |w: &(Which, &str, End, &str)| turns::plays(turn, w.0) && turns::fits(m, turn, w.2);
+            let Some(at) = wanted.iter().position(is) else { continue };
+            let (_, attack, end, word) = wanted.remove(at);
+            let side = if left { 'A' } else { 'B' };
+            let what = format!(
+                "{attack} ({word}, side {side}, {balls} balls, match {seed}, turn {})",
+                turn.n
+            );
+            found.push((Arc::clone(m), seed, k, what, left && balls == 3 && end == End::Hit));
+        }
+        wanted.is_empty()
+    })?;
+    let mut made: Vec<(u64, Arc<BarPicture>)> = Vec::new();
+    for (m, seed, k, name, first) in found {
+        let mut ff = ff.clone();
+        ff.seed = Some(seed);
+        let pic = match made.iter().find(|p| p.0 == seed) {
+            Some((_, pic)) => Arc::clone(pic),
+            None => {
+                let pic = build_bar_picture_with(m, &ff, FPS, shows).map_err(|e| e.to_string())?;
+                let pic = Arc::new(pic);
+                made.push((seed, Arc::clone(&pic)));
+                pic
+            }
+        };
+        cases.push(Case {
+            pic,
+            k,
+            name,
+            first,
+            ff,
+        });
+    }
+    Ok(())
+}
+
+/// Goes through the frames of one turn.
+fn go_through(c: &Case, every: usize, cost: bool) -> Checked {
+    let (m, turn) = (c.pic.record(), &c.pic.record().turns[c.k]);
+    let beat = m.clock.bar / 4.0;
+    let fps = f64::from(FPS);
+    let mut out = Checked::default();
+    // what stays (a dome, a charge, a mark) goes on through the turns after it
+    let (from, one) = (turn.t_aim, turn.t_one);
+    let last = (one + (LAST + 8.0) * beat).min(m.turns.last().map_or(one, |t| t.t_end));
+    let every = if c.first { every } else { 3 * every + 5 };
+    for f in (from * fps).ceil() as usize..=(last * fps) as usize {
+        let t = f as f64 / fps;
+        let b = (t - one) / beat;
+        let of_it = b <= LAST;
+        if !f.is_multiple_of(if of_it { every } else { 5 * every }) {
+            continue;
+        }
+        let mut look = |view| {
+            out.frames += 1;
+            c.pic.strikes_alone(t, view)
+        };
+        let (_, page) = look((PAGE_W / 2.0, PAGE_H / 2.0, 0.5));
+        if of_it && b > -3.85 && b <= 0.0 && changed(&page, |_, _| true).0 < 12 {
+            out.faults
+                .push(format!("{}: nothing to see {b:.2} beats from its hit", c.name));
+        }
+        look(c.pic.camera(t));
+        if f.is_multiple_of(3 * every) {
+            let (x, y) = focus(m, turn, t);
+            look((x, y, CLOSE / BALL_R));
+        }
+        if f.is_multiple_of(12 * every) {
+            for (x, y) in [(0.0, 0.0), (PAGE_W, 0.0), (0.0, PAGE_H), (PAGE_W, PAGE_H)] {
+                look((x, y, 2.0));
+            }
+        }
+    }
+    for hit in turn.hits.iter().filter(|h| h.from_turn == turn.n) {
+        let (share, same) = strikes(c, hit);
+        out.frames += 3;
+        if share < STRUCK {
+            out.faults.push(format!(
+                "{}: nothing happens on ball {} on the very frame of its hit, {:.2} beats after the one",
+                c.name,
+                hit.ball,
+                (hit.t - one) / beat
+            ));
+        }
+        if !same {
+            out.faults
+                .push(format!("{}: the same frame drawn twice is not the same", c.name));
+        }
+    }
+    if cost && c.first {
+        match build_bar_picture_with(Arc::new(m.clone()), &c.ff, FPS, Shows::NONE) {
+            Ok(bare) => out.cost = Some(costs(c, &bare, turn, beat)),
+            Err(e) => out.faults.push(format!("{}: {e}", c.name)),
+        }
+    }
+    out
+}
+
+/// How big a part of what lies round the struck ball the frame of its hit changes from the one before, and whether that
+/// frame drawn again is the same.
+fn strikes(c: &Case, hit: &Hit) -> (f64, bool) {
+    let ball = &c.pic.record().balls[hit.ball];
+    let view = (ball.x, ball.y, 26.0 / BALL_R);
+    let at = |t: f64| c.pic.strikes_alone(t, view).1;
+    let (before, now) = (at(hit.t - 1.0 / f64::from(FPS)), at(hit.t + 1e-6));
+    let r = ROUND * 26.0;
+    let near = |x: usize, y: usize| {
+        let (dx, dy) = (
+            x as f64 + 0.5 - before.w as f64 / 2.0,
+            y as f64 + 0.5 - before.h as f64 / 2.0,
+        );
+        dx * dx + dy * dy < r * r
+    };
+    let (mut round, mut other) = (0, 0);
+    for y in 0..now.h {
+        for x in (0..now.w).filter(|&x| near(x, y)) {
+            round += 1;
+            other += usize::from(before.px(x, y) != now.px(x, y));
+        }
+    }
+    (other as f64 / f64::from(round), at(hit.t + 1e-6) == now)
+}
+
+/// How many pixels of `img` where `on` says are not the flat page's, and how many are.
+fn changed(img: &Rgb8, on: impl Fn(usize, usize) -> bool) -> (usize, usize) {
+    let flat = img.px(0, 0).to_vec();
+    let (mut other, mut same) = (0, 0);
+    for y in 0..img.h {
+        for x in (0..img.w).filter(|&x| on(x, y)) {
+            if img.px(x, y) == flat {
+                same += 1;
+            } else {
+                other += 1;
+            }
+        }
+    }
+    (other, same)
+}
+
+/// The page point where the turn is at the time `t`: its shooter, its shot, what it hit.
+fn focus(m: &Match, turn: &Turn, t: f64) -> (f64, f64) {
+    let landed = (turn.hits.iter().rev()).find(|h| h.t <= t).map(|h| (h.x, h.y));
+    landed
+        .or_else(|| shot_head(m, turn, t.min(turn.t_one)).map(|p| (p[0], p[1])))
+        .or_else(|| turn.ball.map(|i| (m.balls[i].x, m.balls[i].y)))
+        .unwrap_or((PAGE_W / 2.0, PAGE_H / 2.0))
+}
+
+/// How long the turn's frames take with the show, next to the same ones in the picture `bare` without it: on average,
+/// and at the slowest with where that is.
+fn costs(c: &Case, bare: &BarPicture, turn: &Turn, beat: f64) -> (f64, f64, String) {
+    let time = |pic: &BarPicture, t: f64| {
+        let from = Instant::now();
+        std::hint::black_box(pic.look_at(t, pic.camera(t)));
+        from.elapsed().as_secs_f64()
+    };
+    // (whatever else the machine does only makes it slower: the quickest of a few is what it takes)
+    let ratio = |t: f64, tries: usize| {
+        let best = |pic: &BarPicture| (0..tries).map(|_| time(pic, t)).fold(f64::INFINITY, f64::min);
+        best(&c.pic) / best(bare)
+    };
+    let at: Vec<f64> = (0..28).map(|i| -3.9 + 0.3 * f64::from(i)).collect();
+    let took: Vec<f64> = at.iter().map(|b| ratio(turn.t_one + b * beat, 1)).collect();
+    let mut order: Vec<usize> = (0..at.len()).collect();
+    order.sort_by(|&i, &j| took[j].total_cmp(&took[i]));
+    let (mut top, mut top_at) = (0.0, 0.0);
+    for &i in &order[..3] {
+        let again = ratio(turn.t_one + at[i] * beat, 3);
+        if again > top {
+            (top, top_at) = (again, at[i]);
+        }
+    }
+    let mut sorted = took.clone();
+    sorted.sort_by(f64::total_cmp);
+    // (the middle half: a frame the machine stumbled over counts for nothing)
+    let mid = &sorted[sorted.len() / 4..sorted.len() * 3 / 4];
+    let mean = mid.iter().sum::<f64>() / mid.len() as f64;
+    (mean, top, format!("{}, {top_at:.1} beats from its hit", c.name))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use bf_picture::page::strike::{Act, Fx, Hit, MID, Strike, WHITE, up};
+
+    use super::*;
+
+    /// What the check says of a show whose ordinary attack is drawn by `draw`, without the shared hits.
+    fn faults(draw: fn(&mut Fx, &Strike)) -> String {
+        let show: &'static Show = Box::leak(Box::new(Show {
+            ordinary: Act::new(draw).hit(Hit::NONE),
+            ..Show::STUB
+        }));
+        let found = check_show("CORNET", show, 5, false).expect("its matches play");
+        assert!(found.frames > 100, "{} frames", found.frames);
+        found.faults.join("\n")
+    }
+
+    /// Something in the air where the shot is, all through the turn; on its hits, much more of it.
+    fn sound(fx: &mut Fx, s: &Strike) {
+        fx.star(up(s.me, MID), 1.0, WHITE, 0.05, s.seed);
+        for b in s.blows.iter().filter(|b| b.landed()) {
+            fx.star(up(b.at, MID), 2.0, WHITE, 0.05 + b.age, s.seed);
+        }
+    }
+
+    #[test]
+    fn a_show_that_holds_up_has_no_faults() {
+        assert_eq!(faults(sound), "");
+    }
+
+    #[test]
+    fn a_gap_in_the_wind_up_is_found() {
+        let said = faults(|fx, s| {
+            if !(-3.0..-2.0).contains(&s.b) {
+                sound(fx, s);
+            }
+        });
+        assert!(said.contains("nothing to see"), "{said}");
+    }
+
+    #[test]
+    fn a_hit_nobody_draws_is_found() {
+        let said = faults(|fx, s| fx.star(up(s.me, MID), 1.0, WHITE, 0.05, s.seed));
+        assert!(said.contains("nothing happens on ball"), "{said}");
+    }
+
+    #[test]
+    fn a_show_that_is_not_the_same_twice_is_found() {
+        static CALLS: AtomicU32 = AtomicU32::new(0);
+        let said = faults(|fx, s| {
+            sound(fx, s);
+            let n = CALLS.fetch_add(1, Ordering::Relaxed);
+            for b in s.blows.iter().filter(|b| b.landed()) {
+                fx.star(up(b.at, MID), 1.0 + f64::from(n % 7) / 5.0, WHITE, 0.05, u64::from(n));
+            }
+        });
+        assert!(said.contains("not the same"), "{said}");
+    }
+}
