@@ -688,7 +688,7 @@ fn wheels(fx: &mut Fx, at: P, nose: f64, k: f64, rolled: f64, loose: f64) {
 /// Where the wound-up ball is on its way round its mat, `go` of the way, and where its nose looks.
 fn drives(s: &Strike, c: P, way: f64, go: f64) -> (P, f64) {
     let run = 1.0 - (1.0 - go) * (1.0 - go);
-    let turned = way - 0.5 * PI + s.dir() * TAU * 2.25 * run;
+    let turned = way + s.dir() * (TAU * 2.25 * run - 0.5 * PI);
     let r = 1.9 * bump(go.sqrt()).sqrt();
     (polar(c, turned, r), turned + s.dir() * 0.5 * PI)
 }
@@ -768,10 +768,15 @@ fn just_tuning(fx: &mut Fx, s: &Strike) {
     if s.now < EVE {
         return;
     }
-    if first.is_some_and(|b| b.shielded) || first.is_none() {
-        // it clanks off and lies there
+    let burst = first.is_some_and(|b| b.popped);
+    if burst || first.is_none_or(|b| b.shielded) {
+        // it clanks off the dome, or there is nothing left to wind up: there it lies
         let u = seg(s.age, 0.0, 0.6);
-        let at = off(polar(c, way, -1.9), way, -1.8 * eo(u), 1.0 * u);
+        let at = if burst {
+            off(rim, way, 0.95 * eo(u), 0.0)
+        } else {
+            off(polar(c, way, -1.9), way, -1.8 * eo(u), 1.0 * u)
+        };
         peg(
             fx,
             up(at, 0.5 + 3.0 * bump(u) + 0.8 * (1.0 - u)),
