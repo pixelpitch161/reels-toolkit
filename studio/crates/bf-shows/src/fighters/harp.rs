@@ -13,12 +13,11 @@
 //!   and a whole row of orcas swims after it.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, angle, bump, dist, ei, eio, eo, fade, lerp, off, polar, pop, rnd, rnd2, seg, sin,
-    smooth, turn,
+    P, PI, TAU, along, angle, bump, dist, ei, eio, eo, fade, lerp, off, polar, pop, rnd, rnd2, seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, HIGH, Hit, HitKind, INK, LOW, MID, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, blob, hex,
-    mix, up,
+    Act, Col, Fx, HIGH, Hit, HitKind, INK, LOW, MID, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn, blob,
+    hex, mix, up,
 };
 
 /// The show.
@@ -26,7 +25,11 @@ pub const SHOW: Show = Show {
     ordinary: Act::new(glissando).hit(Hit { dust: 0.4, ..Hit::FULL }),
     lv2: Act::new(harp_seal).marks(scales).hit(Hit { dust: 0.4, ..Hit::FULL }),
     lv3: Act::new(sealed).marks(wax_print).hit(Hit { dust: 0.4, ..Hit::FULL }),
-    low: Act::new(orca_stra).marks(tide).hit(Hit { star: 0.55, dust: 0.0, ..Hit::FULL }),
+    low: Act::new(orca_stra).marks(tide).hit(Hit {
+        star: 0.55,
+        dust: 0.0,
+        ..Hit::FULL
+    }),
     wears: Some(posted),
 };
 
@@ -279,7 +282,11 @@ fn herring(fx: &mut Fx, at: P, h: f64, way: f64, k: f64, bent: f64) {
     .collect();
     t.slab(&body, HERRING).metal();
     t.taper(
-        &[(0.55 * k, 0.13 * k), (0.1 * k, (0.16 + y(0.1)) * k), (-0.5 * k, (0.05 + y(-0.5)) * k)],
+        &[
+            (0.55 * k, 0.13 * k),
+            (0.1 * k, (0.16 + y(0.1)) * k),
+            (-0.5 * k, (0.05 + y(-0.5)) * k),
+        ],
         0.075 * k,
         0.03 * k,
         HERRING_LO,
@@ -290,9 +297,14 @@ fn herring(fx: &mut Fx, at: P, h: f64, way: f64, k: f64, bent: f64) {
     fx.tool(t);
 }
 
-/// When the balls of a match's first turn land on their mats: it aims under the fight bill.
+/// Whether this is a match's first turn: its balls land on their mats just before the one.
+fn opening(s: &Strike) -> bool {
+    s.t - s.now < 4.5 * s.beat
+}
+
+/// Whether its ball is still on its way from the fight bill to its mat.
 fn not_there_yet(s: &Strike) -> bool {
-    s.t - s.now < 4.5 * s.beat && s.b < -0.15
+    opening(s) && s.b < -0.15
 }
 
 /// The strip of ice along `pts`, `a` of it there.
@@ -309,8 +321,13 @@ fn ice(fx: &mut Fx, pts: &[P], a: f64, seed: u64) {
         let n = i as u64;
         let way = angle(w[0], w[1]);
         let p = off(w[0], way, 0.0, 0.7 * rnd2(seed, n));
-        fx.light()
-            .line(p, polar(p, way + 0.5, 0.5 + 0.4 * rnd(seed, n + 40)), 0.07, WHITE, 0.8 * a);
+        fx.light().line(
+            p,
+            polar(p, way + 0.5, 0.5 + 0.4 * rnd(seed, n + 40)),
+            0.07,
+            WHITE,
+            0.8 * a,
+        );
     }
 }
 
@@ -327,11 +344,20 @@ fn shards(fx: &mut Fx, at: P, way: f64, up_: f64, seed: u64) {
         let lean = 0.45 * rnd2(seed, n + 20);
         let mut t = Tool::new(Place::facing(up(p, LOW + 0.05 * f64::from(i)), lean));
         t.slab(
-            &[(-0.34, -0.3), (-0.26, 0.5 * tall), (0.04, tall), (0.3, 0.42 * tall), (0.36, -0.3)],
+            &[
+                (-0.34, -0.3),
+                (-0.26, 0.5 * tall),
+                (0.04, tall),
+                (0.3, 0.42 * tall),
+                (0.36, -0.3),
+            ],
             if i % 2 == 0 { ICE } else { mix(ICE, ICE_LO, 0.3) },
         );
-        t.slab(&[(-0.2, -0.1), (-0.14, 0.45 * tall), (0.02, 0.8 * tall), (0.0, -0.1)], WHITE)
-            .flat();
+        t.slab(
+            &[(-0.2, -0.1), (-0.14, 0.45 * tall), (0.02, 0.8 * tall), (0.0, -0.1)],
+            WHITE,
+        )
+        .flat();
         fx.tool(t);
     }
 }
@@ -355,9 +381,6 @@ fn paid(fx: &mut Fx, mouth: P, way: f64, u: f64) {
 
 fn glissando(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
-    if not_there_yet(s) {
-        return;
-    }
     let (touch, way) = shot.at(1.0);
     let half = 0.5 * LONG;
     let kind = (3.0 * rnd(s.seed, 61)) as u32;
@@ -368,9 +391,7 @@ fn glissando(fx: &mut Fx, s: &Strike) {
     let home = eio(s.on(2.1, 3.7));
     // the ice: it freezes before its nose, and melts when it is home
     let reach = if s.b < 0.0 { slide } else { 1.0 };
-    let strip: Vec<P> = (0..=22)
-        .map(|i| shot.at(far * reach * f64::from(i) / 22.0).0)
-        .collect();
+    let strip: Vec<P> = (0..=22).map(|i| shot.at(far * reach * f64::from(i) / 22.0).0).collect();
     if reach > 0.03 {
         ice(fx, &strip, 1.0 - s.on(3.3, 4.2), s.seed);
     }
@@ -407,7 +428,11 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         flap: 0.3 + 0.7 * bump(s.on(-1.2, 0.3)) + 0.5 * bump(s.on(1.0, 1.5)),
         size: out,
         open: bump(s.on(1.4, 2.1)),
-        lump: if gulp > 0.0 && gulp < 1.0 { 0.1 + 0.8 * gulp } else { -1.0 },
+        lump: if gulp > 0.0 && gulp < 1.0 {
+            0.1 + 0.8 * gulp
+        } else {
+            -1.0
+        },
         ..SEAL
     };
     // its ball: on its nose, and in the air from the toss to the catch
@@ -426,15 +451,18 @@ fn glissando(fx: &mut Fx, s: &Strike) {
         on_nose
     };
     let ball = if out < 1.0 || s.b > 3.7 { s.me } else { ball };
-    fx.pose(
-        s.who,
-        Pose {
-            off: (ball.0 - s.me.0, ball.1 - s.me.1),
-            lift: if toss < 1.0 { 6.0 * bump(toss) } else { 0.0 },
-            roll: 360.0 * eio(toss) * if kind == 2 { 2.0 } else { 1.0 },
-            ..Pose::REST
-        },
-    );
+    // (in a match's first turn its ball is still in the air: it goes without)
+    if !opening(s) {
+        fx.pose(
+            s.who,
+            Pose {
+                off: (ball.0 - s.me.0, ball.1 - s.me.1),
+                lift: if toss < 1.0 { 6.0 * bump(toss) } else { 0.0 },
+                roll: 360.0 * eio(toss) * if kind == 2 { 2.0 } else { 1.0 },
+                ..Pose::REST
+            },
+        );
+    }
     if slide > 0.05 && slide < 0.98 {
         fx.streaks(up(polar(mid, looks + PI, half), LOW), looks, 2.6, 1.3, WHITE, 0.9);
     }
@@ -514,7 +542,14 @@ fn harp_seal(fx: &mut Fx, s: &Strike) {
             let u = seg(since, -0.55 * s.beat, 0.0);
             if u > 0.0 {
                 let way = q.at(0.02).1;
-                herring(fx, polar(nock, way, 0.3 - 0.9 * eo(u)), MID + 0.4, way, 1.05 * pop(u.min(0.4) / 0.4), 0.0);
+                herring(
+                    fx,
+                    polar(nock, way, 0.3 - 0.9 * eo(u)),
+                    MID + 0.4,
+                    way,
+                    1.05 * pop(u.min(0.4) / 0.4),
+                    0.0,
+                );
             }
         } else if u < 1.0 {
             let (p, way) = q.at(u);
@@ -526,7 +561,12 @@ fn harp_seal(fx: &mut Fx, s: &Strike) {
             let (p, way) = q.at(1.0);
             let u = seg(age, 0.0, 0.5);
             let side = lies_on(i);
-            let at = off(p, way, -0.25 - 0.7 * eo(u), side * (0.2 + (1.7 + 0.5 * rnd(s.seed, n)) * eo(u)));
+            let at = off(
+                p,
+                way,
+                -0.25 - 0.7 * eo(u),
+                side * (0.2 + (1.7 + 0.5 * rnd(s.seed, n)) * eo(u)),
+            );
             let turned = way + side * (1.35 + 3.4 * eo(u) + 0.6 * rnd2(s.seed, n + 7));
             let flop = 0.8 * sin(TAU * 1.6 * age / s.beat) * (1.0 - seg(age, 0.8, 1.6));
             let eaten = s.b > eaten_at(s, done, at);
@@ -543,9 +583,7 @@ fn harp_seal(fx: &mut Fx, s: &Strike) {
         if u < 1.0 {
             let way = angle(from, to);
             let nose = along(from, to, u);
-            let back: Vec<P> = (0..=8)
-                .map(|i| polar(nose, way + PI, 0.8 * f64::from(i)))
-                .collect();
+            let back: Vec<P> = (0..=8).map(|i| polar(nose, way + PI, 0.8 * f64::from(i))).collect();
             ice(fx, &back, 0.8, s.seed);
             let z = Seal {
                 nose,
@@ -630,7 +668,13 @@ fn scales(fx: &mut Fx, s: &Strike) {
         for j in 0..4 {
             let c = polar(at, turned, 0.35 - 0.28 * f64::from(j));
             let w = 0.3 - 0.05 * f64::from(j);
-            pen.line(polar(c, turned + PI / 2.0, w), polar(c, turned - PI / 2.0, w), 0.07, HERRING_LO, a);
+            pen.line(
+                polar(c, turned + PI / 2.0, w),
+                polar(c, turned - PI / 2.0, w),
+                0.07,
+                HERRING_LO,
+                a,
+            );
         }
         pen.disc(polar(at, turned, 0.72), 0.2, HERRING_LO, a);
         pen.poly(
@@ -666,7 +710,16 @@ fn sealed(fx: &mut Fx, s: &Strike) {
         if u > 0.0 && u < 1.0 {
             let mut t = Tool::new(Place::facing(up(p, MID + HIGH * (1.0 - ei(u))), 0.0));
             t.slab(
-                &[(0.0, 1.1), (0.28, 0.35), (0.42, -0.1), (0.3, -0.45), (0.0, -0.6), (-0.3, -0.45), (-0.42, -0.1), (-0.28, 0.35)],
+                &[
+                    (0.0, 1.1),
+                    (0.28, 0.35),
+                    (0.42, -0.1),
+                    (0.3, -0.45),
+                    (0.0, -0.6),
+                    (-0.3, -0.45),
+                    (-0.42, -0.1),
+                    (-0.28, 0.35),
+                ],
                 WAX,
             )
             .metal();
@@ -750,15 +803,29 @@ fn print(fx: &mut Fx, c: P, way: f64, a: f64, small: bool) {
         return;
     }
     let k = if small { 0.4 } else { 1.0 };
-    let line: Vec<P> = [(-0.75, 0.62), (-0.2, 0.62), (0.3, 0.42), (0.5, 0.0), (0.3, -0.42), (-0.2, -0.62), (-0.75, -0.62)]
-        .iter()
-        .map(|&(x, y)| off(c, way, k * x, k * y))
-        .collect();
+    let line: Vec<P> = [
+        (-0.75, 0.62),
+        (-0.2, 0.62),
+        (0.3, 0.42),
+        (0.5, 0.0),
+        (0.3, -0.42),
+        (-0.2, -0.62),
+        (-0.75, -0.62),
+    ]
+    .iter()
+    .map(|&(x, y)| off(c, way, k * x, k * y))
+    .collect();
     let mut pen = fx.paper();
     pen.stroke(&smooth(&line, 3), 0.16 * k, 0.16 * k, WAX_LO, a);
     for i in 0..4 {
         let x = -0.62 + 0.27 * f64::from(i);
-        pen.line(off(c, way, k * x, -0.5 * k), off(c, way, k * x, 0.5 * k), 0.07 * k, WAX_LO, a);
+        pen.line(
+            off(c, way, k * x, -0.5 * k),
+            off(c, way, k * x, 0.5 * k),
+            0.07 * k,
+            WAX_LO,
+            a,
+        );
     }
 }
 
@@ -773,13 +840,24 @@ fn envelope(fx: &mut Fx, c: P, u: f64, stamped: f64, gone: f64) {
     // the back of it, with its flap up, behind the ball
     let mut t = Tool::new(Place::facing(up(at, LOW), 0.0).scaled(k, k));
     t.slab(&[(-2.05, 0.75), (-0.25, 2.0), (0.25, 2.0), (2.05, 0.75)], LETTER_LO);
-    t.slab(&[(-2.05, 0.8), (2.05, 0.8), (2.05, -1.75), (-2.05, -1.75)], mix(LETTER_LO, INK, 0.25))
-        .flat();
+    t.slab(
+        &[(-2.05, 0.8), (2.05, 0.8), (2.05, -1.75), (-2.05, -1.75)],
+        mix(LETTER_LO, INK, 0.25),
+    )
+    .flat();
     fx.tool(t);
     // the front of it: the ball looks out over the fold
     let mut t = Tool::new(Place::facing(up(at, MID + 0.25), 0.0).scaled(k, k));
     t.slab(
-        &[(-1.95, 0.72), (-0.95, 0.0), (0.0, -0.42), (0.95, 0.0), (1.95, 0.72), (1.95, -1.65), (-1.95, -1.65)],
+        &[
+            (-1.95, 0.72),
+            (-0.95, 0.0),
+            (0.0, -0.42),
+            (0.95, 0.0),
+            (1.95, 0.72),
+            (1.95, -1.65),
+            (-1.95, -1.65),
+        ],
         LETTER,
     );
     for side in [-1.0, 1.0] {
@@ -795,10 +873,18 @@ fn envelope(fx: &mut Fx, c: P, u: f64, stamped: f64, gone: f64) {
             })
             .collect();
         t.slab(&edge, WAX).metal();
-        let harp: Vec<P> = [(-0.24, -0.26), (-0.24, 0.02), (-0.12, 0.2), (0.0, 0.24), (0.12, 0.2), (0.24, 0.02), (0.24, -0.26)]
-            .iter()
-            .map(|&(x, y)| (x * stamped, -0.86 + y * stamped))
-            .collect();
+        let harp: Vec<P> = [
+            (-0.24, -0.26),
+            (-0.24, 0.02),
+            (-0.12, 0.2),
+            (0.0, 0.24),
+            (0.12, 0.2),
+            (0.24, 0.02),
+            (0.24, -0.26),
+        ]
+        .iter()
+        .map(|&(x, y)| (x * stamped, -0.86 + y * stamped))
+        .collect();
         t.taper(&harp, 0.05, 0.05, WAX_LO).flat();
     }
     fx.tool(t);
@@ -884,7 +970,8 @@ fn orca(fx: &mut Fx, nose: P, way: f64, k: f64, swim: f64, h: f64, bend: f64) {
         let f = [on(0.5, 0.92 * side), on(0.58, 0.72 * side), on(0.68, 0.86 * side)];
         t.taper(&f, 0.1 * k, 0.16 * k, WHITE).flat();
     }
-    t.taper(&[on(0.46, 0.0), on(0.58, 0.0)], 0.34 * k, 0.2 * k, hex(0x8a93a3)).flat();
+    t.taper(&[on(0.46, 0.0), on(0.58, 0.0)], 0.34 * k, 0.2 * k, hex(0x8a93a3))
+        .flat();
     fx.tool(t);
     let (p, w) = back[9];
     fin(fx, p, w, 1.5 * k, (h + 0.8).min(MID - 0.1));
@@ -942,7 +1029,11 @@ fn orca_stra(fx: &mut Fx, s: &Strike) {
             .poly(&blob(s.me, 3.3 * sea, 0.3, s.seed + 1), SEA, 1.0)
             .poly(&blob(s.me, 2.42 * sea, 0.5, s.seed + 2), INK, 1.0)
             .poly(&blob(s.me, 2.28 * sea, 0.5, s.seed + 2), ICE, 1.0)
-            .poly(&blob((s.me.0 - 0.1, s.me.1 - 0.15), 1.98 * sea, 0.5, s.seed + 2), WHITE, 1.0);
+            .poly(
+                &blob((s.me.0 - 0.1, s.me.1 - 0.15), 1.98 * sea, 0.5, s.seed + 2),
+                WHITE,
+                1.0,
+            );
     }
     // the fin goes round it, faster and faster, until it sees the fish
     let circle = 0.6 * s.on(-3.8, -3.0) + 0.9 * s.on(-3.0, -1.9);
@@ -952,9 +1043,7 @@ fn orca_stra(fx: &mut Fx, s: &Strike) {
         let p = polar(s.me, an, 3.25);
         let p = (p.0 + 7.0 * d * u, p.1);
         let way = lerp(an + PI / 2.0, ahead + TAU * (circle.round()), u);
-        let wake: Vec<P> = (0..8)
-            .map(|i| polar(s.me, an - 0.14 * f64::from(i), 3.25))
-            .collect();
+        let wake: Vec<P> = (0..8).map(|i| polar(s.me, an - 0.14 * f64::from(i), 3.25)).collect();
         if u < 0.05 {
             fx.paper().stroke(&wake, 0.3, 0.05, WHITE, 0.9);
         }
@@ -1077,6 +1166,5 @@ fn tide(fx: &mut Fx, s: &Strike) {
             .collect();
         fx.stain().stroke(&pts, 0.16, 0.16, SEA, 0.5 * a);
     }
-    fx.stain()
-        .poly(&blob(s.me, 2.9, 0.4, s.seed), SEA, 0.22 * a);
+    fx.stain().poly(&blob(s.me, 2.9, 0.4, s.seed), SEA, 0.22 * a);
 }
