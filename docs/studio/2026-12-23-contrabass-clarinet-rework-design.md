@@ -69,32 +69,40 @@ the first beat of a bar. Events, all with who = the tug's side, `t0` in seconds:
 
 | event | fields after who |
 |---|---|
-| `kc_pose` 30/s | mode, heading (rad), speed (u/s), steps, foe (what the enemy does), foe height, foe turn, rope slack 0..1 |
-| `kc_toot` | n (1, 2, 3, 5), t0 |
-| `kc_sail` | t0, t1, code n, side (+1/-1) |
-| `kc_bomp` | x, y, way x, y, hit 0/1 |
-| `kc_twang` | x, y, way x, y, hit 0/1 (somebody was on the tyre), steps after |
-| `kc_loop` | t0, t snap, x, y (middle of the loop) |
-| `kc_snap` | x, y, way x, y, hit 0/1 |
+| `kc_pose` 30/s | mode, heading (rad), speed (u/s, below 0: astern), steps, foe (what the enemy does), foe height, foe turn (rad), rope slack 0..1 |
+| `kc_toot` | n (1, 2, 3, 5), t0. In a shove 1/2/3 as above; 3 also when the tug backs off before the BOOM; 5 opens BIGGER BOAT, 1 is its peep. The call that opens OH BUOY and SHIP AHOY (one long, two short) has no event of its own: `kcm_start`, `kcf_start` |
+| `kc_sail` | t0, t1, code n, side (+1/-1: the side of the enemy it comes from, seen from the post) |
+| `kc_bomp` | x, y (front of the tyre), way x, y, hit 0/1. A hit without a push after it: the enemy could not be moved, the tug bounces off |
+| `kc_twang` | x, y (the tug), way x, y, hit 0/1 (somebody was on the tyre), steps after. At beat 3; at 2.6 after a miss |
+| `kc_loop` | t0, t snap, x, y (middle of the loop). Twice: when it is laid (beat 1), and when it lies still (2.45); between the two it is dragged after the enemy |
+| `kc_snap` | x, y (the enemy), way x, y, hit 0/1 |
 | `kc_step` | steps after, t (when the lights take it) |
 | `kc_spin` | t0, t1 |
 | `kc_stop` | (the shove breaks off) |
 | `kcm_start` | t0, visit (0, 1, 2), quarters lit |
-| `kcm_glide` | from x, y, to x, y, t0, t1, who sent it (0 rope, 1 tug, 2 enemy, 3 ropes) |
-| `kcm_touch` | x, y, by (1 tug, 2 enemy, 3 enemy hard), quarters lit after |
+| `kcm_glide` | from x, y, to x, y, t0, t1, who sent it (0 rope, 1 tug, 2 enemy, 3 ropes). A straight line at even speed; a new one whenever it bends after the enemy (up to 4 a leg, the same t1). From and to may be the same place: a lob |
+| `kcm_touch` | x, y (the mine), by (1 tug, 2 enemy, 3 enemy hard), quarters lit after |
 | `kcm_boom` | x, y, on (1 tug, 2 enemy, 3 both, 0 nobody), t when they are down again |
 | `kcm_end` | |
-| `kcf_start` | t0, visit |
+| `kcf_start` | t0, visit (0, 1) |
 | `kcf_slap` | tip x, y, side (-1/+1), hit 0/1, t |
 | `kcf_grab` | x, y, got 0/1 |
-| `kcf_slam` | x, y, n |
+| `kcf_slam` | x, y, n (0, 1) |
+| `kcf_horn` | x, y (the tug) |
 | `kcf_fling` | from x, y, to x, y, t0, t1 |
 | `kcf_end` | whole 0/1 |
-| `kcs_start` | t0, across (the bow's place on `U`), depth where it stops first |
+| `kcs_start` | t0 |
+| `kcs_bow` | t0 (beat 4), across (the stem's place on `U`), depth on `D` where it stops first, t of that (beat 8), depth where it stops last, side the tug slips to (-1 left, +1 right) |
 | `kcs_tink` | x, y |
+| `kcs_pull` | t |
 | `kcs_push` | n (0..2), x, y |
+| `kcs_boop` | x, y (tyre on the hull) |
 | `kcs_anchor` | x, y, side (-1/+1), hit 0/1 |
-| `kcs_end` | whole 0/1 |
+| `kcs_end` | whole 0/1 (0: nobody ran at it, the ship went by) |
+
+`kc_pose` modes: 0 cruises, 1 toots, 2 sails (or runs on past nobody), 3 pushes, 4 the rope has it back, 5 full astern, 6 ahead with the loop,
+7 spins, 8 OH BUOY, 9 SHIP AHOY, 10 BIGGER BOAT, 11 its ball is in somebody else's hands. Foe: 0 its own thing, 1 on the tyre, 2 flying off it,
+3 flipped by the rope, 4 in an arm of the kraken, 5 flung by it, 6 blown up by the mine, 7 running at the ship, 8 flat on its stem, 9 under the anchor.
 
 ## Picture (`bf-content/src/fighters/contrabass_clarinet/form2/`)
 

@@ -78,7 +78,6 @@ pub(super) fn start(f: &mut Fight, k: usize, t0: f64) -> Kraken {
     let visit = f.brain.cbclar[k].came[1].min(1);
     let (me, base) = (f.balls[k].p, hauling(f, k));
     f.ev("kcf_start", k as i64, vec![fv(t0), iv(visit)]);
-    toot(f, k, 3, t0);
     Kraken {
         t0,
         from: me,

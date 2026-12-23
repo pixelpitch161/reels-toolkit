@@ -30,6 +30,8 @@ const ROUND: f64 = 0.45;
 const HORNS: f64 = 0.35;
 /// How often the enemy hits it back hard.
 const BACK_HARD: f64 = 0.2;
+/// How much further than its tyre reaches the tug still gets it.
+const FETCH: f64 = 0.6;
 /// It goes up by itself after this many beats.
 const FUSE: f64 = 16.0;
 /// How far a BOOM reaches, how far the tug backs off before it, and how far to the side it goes between two touches.
@@ -95,7 +97,6 @@ pub(super) fn start(f: &mut Fight, k: usize, t0: f64) -> Mine {
     let spot = heaved(f, base);
     let side = if f.rng.random() < 0.5 { 1.0 } else { -1.0 };
     f.ev("kcm_start", k as i64, vec![fv(t0), iv(visit), iv(lit)]);
-    toot(f, k, 3, t0);
     let p = post(f);
     Mine {
         t0,
@@ -153,7 +154,9 @@ fn send(f: &mut Fight, k: usize, s: &mut Mine, to: To, by: i64, x: f64) {
     let q = if to == To::Enemy {
         meets(f, k, s, LEG)
     } else {
-        geom::add(s.spot, geom::scale(unit(geom::sub(s.at, s.spot)), BOW + ROUND))
+        // (to where its ball is, if somebody has carried that off)
+        let tug = if stopped(f, k) { f.balls[k].p } else { s.spot };
+        geom::add(tug, geom::scale(unit(geom::sub(s.at, tug)), BOW + ROUND))
     };
     // three toots: it is going to be loud
     if s.lit == 3 && to == To::Enemy {
@@ -230,7 +233,13 @@ pub(super) fn step(f: &mut Fight, k: usize, mut s: Mine, _dt: f64, torn: bool) -
     if s.sent && s.to != To::Rest && x >= s.line.3 {
         let x1 = s.line.3;
         match s.to {
-            To::Tug => touch(f, k, &mut s, x1, 1),
+            To::Tug if dist(f.balls[k].p, s.at) < BOW + ROUND + FETCH => touch(f, k, &mut s, x1, 1),
+            To::Tug if x1 >= FUSE => boom(f, k, &mut s, x1, 0),
+            To::Tug => {
+                // it is not where it was: after it
+                let by = s.by;
+                send(f, k, &mut s, To::Tug, by, x1);
+            }
             To::Enemy if near(f, k, &s) => {
                 let hard = s.lit < 3 && f.rng.random() < BACK_HARD;
                 touch(f, k, &mut s, x1, if hard { 3 } else { 2 });
