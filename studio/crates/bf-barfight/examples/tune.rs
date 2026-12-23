@@ -53,7 +53,7 @@ use std::{env, fs, thread};
 use bf_barfight::kit::{Form, KITS, Kit, Level, Special, Trick, kits_with};
 use bf_barfight::play::LOUD;
 use bf_barfight::time::{Clock, clock_of, ko_turns};
-use bf_barfight::{Match, Moments, Play, Setup, Side, TEAM, run};
+use bf_barfight::{HitKind, Match, Moments, Play, Setup, Side, TEAM, run};
 use bf_core::dmath;
 use bf_core::fightfile::{BALLS, BarSettings};
 
@@ -899,6 +899,8 @@ struct Seen {
     opener_won: Option<bool>,
     /// What each turn's loudness multiplied its shot by.
     loud: Vec<f64>,
+    /// How many turns opened a way, how many blows a dome threw back, and how many turns ice stole.
+    rare: [usize; 3],
 }
 
 impl Seen {
@@ -908,6 +910,13 @@ impl Seen {
             moments: Moments::of(m),
             opener_won: m.winner.map(|w| w == m.opener),
             loud: m.turns.iter().map(|t| LOUD[usize::from(t.loud)]).collect(),
+            rare: [
+                m.turns.iter().filter(|t| t.opened).count(),
+                (m.turns.iter().flat_map(|t| &t.hits))
+                    .filter(|h| h.kind == HitKind::ThrownBack)
+                    .count(),
+                m.turns.windows(2).filter(|two| two[0].side == two[1].side).count(),
+            ],
         }
     }
 }
@@ -1047,6 +1056,12 @@ fn table(o: &Opts, powers: &[Powers]) {
         all.iter().filter(|s| s.opener_won.is_some()).count(),
     );
     row("the winner was once behind in balls", "", format!("{behind:.0} %"));
+    let rare = [0, 1, 2].map(|k| all.iter().map(|s| s.rare[k]).sum::<usize>() as f64 / n as f64);
+    row(
+        "ways opened, blows thrown back, turns stolen, a match",
+        "",
+        format!("{:.2}, {:.2}, {:.2}", rare[0], rare[1], rare[2]),
+    );
 
     let fits = |seen: &[Seen]| percent(seen.iter().filter(|s| s.outcome.fits()).count(), seen.len());
     row(

@@ -430,7 +430,7 @@ pub(super) fn strike(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64)
     let standing = |mine: bool| -> Vec<Stand> {
         (m.balls.iter().enumerate())
             .filter(|(i, b)| {
-                (b.side == turn.side) == mine && d.pic.scene.lives.popped(*i).is_none_or(|t| d.p < t || t >= turn.t_one)
+                (b.side == turn.side) == mine && d.pic.scene.lives.popped(*i, d.p).is_none_or(|t| t >= turn.t_one)
             })
             .map(|(i, _)| Stand {
                 ball: i,
@@ -720,7 +720,7 @@ fn ends(m: &Match, d: &Draw, k: usize, ball: usize, what: Wear, t0: f64) -> Opti
         Wear::Shield => by_status.map(|t| (t, hit(&|h| h.shielded).and_then(way))),
         _ => by_status.map(|t| (t, None)),
     };
-    let popped = (d.pic.scene.lives.popped(ball)).filter(|&t| t >= t0);
+    let popped = hit(&|h| h.popped).map(|h| h.t);
     match (end, popped) {
         (Some((t, _)), Some(pop)) if pop < t => Some((pop, None)),
         (None, Some(pop)) => Some((pop, None)),

@@ -778,7 +778,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 level: Level::Lv3,
                 name: "CLARION",
                 form: Form::TwoShots,
-                beats: &[(0, 0.9), (2, 0.9)],
+                beats: &[(0, 0.18), (2, 1.62)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,

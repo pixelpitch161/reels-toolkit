@@ -132,8 +132,8 @@ pub(crate) const POURS: f64 = 0.5;
 
 /// The balls' lives as the record tells them: when each popped, what it took and got back, and its states.
 pub(crate) struct Lives {
-    /// When each ball popped, if it did.
-    pops: Vec<Option<f64>>,
+    /// When each ball was out of the match, in order: from its pop until a rewind brought it back, or for good.
+    out: Vec<Vec<(f64, f64)>>,
     /// The blows each ball took, and the HP it got back, in the order they came.
     took: Vec<Vec<Took>>,
     healed: Vec<Vec<Healed>>,
@@ -148,7 +148,7 @@ impl Lives {
     /// The balls' lives in the match `m`: each state from its status until the status that ends it (a thaw, a broken
     /// dome, a recovery; damage left on a ball until it goes off), or the ball's pop, or the end.
     pub(crate) fn new(m: &Match) -> Lives {
-        let mut pops = vec![None; m.balls.len()];
+        let mut out = vec![Vec::<(f64, f64)>::new(); m.balls.len()];
         let (mut spans, mut breaks, mut heals) = (Vec::<Span>::new(), Vec::new(), Vec::new());
         let close = |spans: &mut Vec<Span>, ball: usize, what: State, t: f64| {
             if let Some(sp) = (spans.iter_mut().rev()).find(|sp| sp.ball == ball && sp.what == what && sp.t1 > t) {
@@ -157,7 +157,7 @@ impl Lives {
         };
         for (k, turn) in m.turns.iter().enumerate() {
             for h in turn.hits.iter().filter(|h| h.popped) {
-                pops[h.ball].get_or_insert(h.t);
+                out[h.ball].push((h.t, f64::INFINITY));
             }
             let open = |what: State, ball: usize, t: f64| Span {
                 ball,
@@ -189,19 +189,25 @@ impl Lives {
                             ..open(what, b, t)
                         });
                     }
-                    StatusKind::Healed(_) | StatusKind::Returned(_) => heals.push((t, b)),
+                    StatusKind::Healed(_) => heals.push((t, b)),
+                    StatusKind::Returned(_) => {
+                        heals.push((t, b));
+                        if let Some(gone) = out[b].last_mut() {
+                            gone.1 = t;
+                        }
+                    }
                     StatusKind::Shell => {}
                 }
             }
         }
         for sp in &mut spans {
-            if let Some(t) = pops[sp.ball] {
+            if let Some(&(t, _)) = out[sp.ball].iter().find(|gone| gone.0 >= sp.t0) {
                 sp.t1 = sp.t1.min(t);
             }
         }
         let (took, healed) = hp_told(m);
         Lives {
-            pops,
+            out,
             took,
             healed,
             spans,
@@ -237,9 +243,11 @@ impl Lives {
         (level.clamp(0.0, 1.0), old.clamp(0.0, 1.0))
     }
 
-    /// When the ball popped, if it did.
-    pub(crate) fn popped(&self, ball: usize) -> Option<f64> {
-        self.pops.get(ball).copied().flatten()
+    /// When the ball popped, where it is out of the match at the time `now`.
+    pub(crate) fn popped(&self, ball: usize, now: f64) -> Option<f64> {
+        (self.out.get(ball)?.iter())
+            .find(|&&(t, back)| t <= now && now < back)
+            .map(|&(t, _)| t)
     }
 
     /// Whether the ball `ball` is under a dome at the picture's time `p`.
@@ -250,8 +258,8 @@ impl Lives {
     /// Whether the ball still stands at the picture's time `p`: until it pops, and through the standstill of the blow
     /// that pops it, which holds the picture at that very time: it is cracked through then, and bursts as it is let go.
     pub(crate) fn stands(&self, ball: usize, p: f64) -> bool {
-        let held = || self.took(ball).last().is_some_and(|b| b.popped && b.held > 0.0);
-        self.popped(ball).is_none_or(|t| p < t || (p <= t && held()))
+        let held = |t: f64| (self.took(ball).iter()).any(|b| b.popped && b.t == t && b.held > 0.0);
+        self.popped(ball, p).is_none_or(|t| p <= t && held(t))
     }
 }
 
@@ -266,7 +274,7 @@ fn hp_told(m: &Match) -> (Vec<Vec<Took>>, Vec<Vec<Healed>>) {
         let mut done: Vec<(f64, usize, Result<&bf_barfight::Hit, f64>)> = Vec::new();
         done.extend(turn.hits.iter().map(|h| (h.t, h.ball, Ok(h))));
         done.extend(turn.status.iter().filter_map(|st| match st.what {
-            StatusKind::Healed(back) => Some((st.t, st.ball, Err(back))),
+            StatusKind::Healed(back) | StatusKind::Returned(back) => Some((st.t, st.ball, Err(back))),
             _ => None,
         }));
         done.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -398,7 +406,7 @@ pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]
                 .find(|(s, _)| s.ball == i)
                 .map_or(0.0, |(_, s)| s.lit);
             // (a mat whose ball is gone loses its colour)
-            let gone = lives.popped(i).map_or(0.0, |t| ss(0.0, 0.5, now - t));
+            let gone = lives.popped(i, now).map_or(0.0, |t| ss(0.0, 0.5, now - t));
             Mat {
                 at: (b.x, b.y),
                 turn: mat::crooked(m.seed, i),
@@ -413,7 +421,7 @@ pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]
                     taken: 0.0,
                     maybe: 0.0,
                 },
-                rest: lives.popped(i).map_or(0.0, |t| rest(now - t, beat)),
+                rest: lives.popped(i, now).map_or(0.0, |t| rest(now - t, beat)),
             }
         })
         .collect()
