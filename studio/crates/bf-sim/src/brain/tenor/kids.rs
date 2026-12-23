@@ -204,7 +204,10 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         }
     }
     // (the goose moves itself from the "!" on)
-    f.balls[k].carried = s.stage != Stage::Follow && !blocked;
+    let driven = s.stage != Stage::Follow && !blocked;
+    if driven || f.balls[k].carried {
+        super::moved(f, k, driven);
+    }
     f.brain.tenor[k].kids = Some(s);
 }
 
@@ -246,7 +249,7 @@ fn charge(f: &mut Fight, k: usize, s: &mut Kids) {
 /// They all go home, but one that will not.
 fn home(f: &mut Fight, k: usize) {
     let (t, beat) = (f.t, f.rules.beat);
-    f.balls[k].carried = false;
+    super::moved(f, k, false);
     let s = &mut f.brain.tenor[k];
     s.kids = None;
     s.t_done = t;

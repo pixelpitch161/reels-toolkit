@@ -13,8 +13,8 @@
 use bf_core::event::Value;
 
 use super::{
-    REACH_BAR, State, TUNE, View, Want, ang, fling, free, fv, go, halt, inside, iv, keep, next, now, stopped, stow,
-    strip, unit, when,
+    REACH_BAR, State, TUNE, View, Want, ang, fling, free, fv, go, halt, inside, iv, keep, moved, next, now, stopped,
+    stow, strip, unit, when,
 };
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
@@ -27,6 +27,8 @@ const SCREWS: [f64; 2] = [1.0, 1.5];
 const RIP: f64 = 2.0;
 const BONKS: [f64; 2] = [2.5, 3.0];
 const TURNED: f64 = 3.4;
+/// Beats it takes to shake itself when something has held it, before it sets out again.
+const SHAKE: f64 = 0.4;
 /// How fast it runs there (units a second, at most).
 const FAST: f64 = 6.5;
 /// The blows with the whole bar, how long it waits for each at most (beats), and how long one is wound up.
@@ -120,7 +122,7 @@ fn plant(f: &mut Fight, k: usize, p: V2) {
     b.p = p;
     b.boost = 0.0;
     b.stun = 0.0;
-    b.carried = true;
+    moved(f, k, true);
     let r = radius(f, k) + radius(f, o);
     let q = geom::sub(f.balls[o].p, p);
     if geom::norm(q) < r && free(f, o) {
@@ -138,11 +140,11 @@ pub(super) fn step(f: &mut Fight, k: usize) {
     let due = |t1: f64| t + 1e-9 >= t1;
     if stopped(f, k) {
         // held by something: once it is free it starts for the ropes again, if it was not through them
-        f.balls[k].carried = false;
+        moved(f, k, false);
         if let Stage::Run { .. } | Stage::At { done: 0..=3, .. } = s.stage {
             s.stage = Stage::Run {
                 from: f.balls[k].p,
-                t0: t,
+                t0: t + SHAKE * beat,
                 grab: f64::NEG_INFINITY,
             };
         }
@@ -154,7 +156,10 @@ pub(super) fn step(f: &mut Fight, k: usize) {
     match s.stage {
         Stage::Run { from, t0, grab } => {
             if grab < t0 {
-                s.stage = set_out(f, k, s.spot);
+                // (some holds let go and take hold again: only when it is really free)
+                if due(t0) {
+                    s.stage = set_out(f, k, s.spot);
+                }
             } else {
                 // there a moment before the beat
                 let u = ((t - t0) / (grab - 0.3 * beat - t0).max(1e-6)).clamp(0.0, 1.0);
@@ -185,7 +190,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
                 done += 1;
             }
             s.stage = if done == steps.len() {
-                f.balls[k].carried = false;
+                moved(f, k, false);
                 Stage::Swing {
                     n0: now(f),
                     blow: 0,
@@ -220,8 +225,8 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             b.p = mine;
             b.boost = 0.0;
             b.stun = 0.0;
-            b.carried = true;
             b.th = ang(w);
+            moved(f, k, true);
             keep(f, o, geom::add(theirs, back));
             let look = !looked && t >= t0 + LOOK * beat;
             if look {
@@ -352,7 +357,7 @@ fn swing(f: &mut Fight, k: usize, n0: f64, blow: usize, wind: Option<(f64, f64)>
 /// The bar breaks: from now on it has half of it.
 fn half(f: &mut Fight, k: usize, at: V2) {
     let (t, beat) = (f.t, f.rules.beat);
-    f.balls[k].carried = false;
+    moved(f, k, false);
     strip(f, k);
     f.ev("tn_half", k as i64, vec![fv(at[0]), fv(at[1])]);
     let n = now(f).round() as i64;

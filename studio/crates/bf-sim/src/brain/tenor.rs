@@ -91,11 +91,16 @@ const RUN: f64 = 1.95;
 const LUNGE: f64 = 1.35;
 /// Beats between two blows with the half bar.
 const BAR_EVERY: i64 = 2;
-/// A knock that leaves it this boost throws it off what it does; it drops what it carries at most this often (beats).
+/// A knock that leaves it this boost can make it drop what it carries, at most this often (beats); whatever else it does
+/// it goes on with while it slides.
 pub(super) const THROWN_OFF: f64 = 0.95;
 /// The boost above which no special of its begins.
 const UNSTEADY: f64 = 0.55;
 const DROP_EVERY: f64 = 12.0;
+/// How long something may hold it before it gives up what it was at (beats): it goes on staring in their arms.
+const PATIENCE: f64 = 1.5;
+/// How often it goes for the same number before it lets that one crumble.
+const TRIES: u8 = 3;
 /// Beats between two specials.
 const APART: f64 = 3.0;
 /// The looks at YOU: at most so many a fight, so many beats apart.
@@ -229,6 +234,8 @@ pub struct State {
     hp: f64,
     losses: (f64, f64),
     boost: f64,
+    /// Since when something has held it.
+    stopped: Option<f64>,
     /// Things taken so far (every third is a letter), and which of three it is.
     turn: i64,
     first: i64,
@@ -529,6 +536,14 @@ pub(super) fn halt(f: &mut Fight, k: usize) {
         f.ev("tn_break", k as i64, Vec::<Value>::new());
     }
     f.brain.tenor[k].act = Act::Free;
+}
+
+/// From here on a special moves the goose (`on`), or it goes on its own feet again. While it is moved nothing knocks it and
+/// no arms get round it, as with every fighter whose weapon walks it.
+pub(super) fn moved(f: &mut Fight, k: usize, on: bool) {
+    let b = &mut f.balls[k];
+    b.carried = on;
+    b.walking = on;
 }
 
 /// It puts away what it carries, before a special that needs its beak: a number is let fall, a letter goes to its heap.
@@ -936,7 +951,7 @@ fn act(f: &mut Fight, k: usize) {
                 s.turn += 1;
                 f.ev("tn_snap", k as i64, vec![iv(id), iv(l.value)]);
                 admire(f, k, 0.0);
-            } else if tries < 2 {
+            } else if tries + 1 < TRIES {
                 reach(f, k, l, tries + 1);
             } else {
                 f.ev("tn_break", k as i64, Vec::<Value>::new());
@@ -1120,27 +1135,38 @@ pub fn step(f: &mut Fight, k: usize, _dt: f64) {
         // its beak is shut on them: no knock takes it off
         f.balls[k].boost = 0.0;
     }
-    // really thrown: it drops what it has, and starts again when it has its feet back
+    // really thrown: now and then it drops the number it carries
     let boost = f.balls[k].boost;
     if rose && boost > THROWN_OFF && !matches!(f.brain.tenor[k].act, Act::Wind { .. } | Act::Fly { .. }) {
         let (t, last) = (f.t, f.brain.tenor[k].t_drop);
-        halt(f, k);
         if let Some(Loot::Number(v)) = f.brain.tenor[k].loot
             && !f.brain.tenor[k].gulped
             && t - last > DROP_EVERY * f.rules.beat
         {
+            halt(f, k);
             f.brain.tenor[k].t_drop = t;
             f.brain.tenor[k].loot = None;
             lose_at(f, k, v);
         }
     }
-    if stopped(f, k) && !matches!(f.brain.tenor[k].act, Act::Fly { .. }) {
-        halt(f, k);
-        return;
+    if stopped(f, k) {
+        // a pull or a blow ends when something takes hold of it; for the rest it has a little patience
+        let since = *f.brain.tenor[k].stopped.get_or_insert(f.t);
+        let act = f.brain.tenor[k].act;
+        if matches!(act, Act::Bite { .. } | Act::Wind { .. })
+            || !matches!(act, Act::Fly { .. } | Act::Free) && f.t > since + PATIENCE * f.rules.beat
+        {
+            halt(f, k);
+        }
+        if !matches!(act, Act::Fly { .. }) {
+            return;
+        }
+    } else {
+        f.brain.tenor[k].stopped = None;
     }
-    // what it has begun it goes on with, dazed or sliding: it even stares while it slides. It begins nothing then
+    // what it has begun it goes on with, dazed or sliding: it even stares while it slides. It begins nothing dazed
     let begins = matches!(f.brain.tenor[k].act, Act::Free | Act::Run { .. } | Act::Stalk { .. });
-    if begins && (stunned(f, k) || boost > THROWN_OFF) {
+    if begins && stunned(f, k) {
         return;
     }
     let a = ang(geom::sub(f.balls[1 - k].p, f.balls[k].p));
