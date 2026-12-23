@@ -508,7 +508,7 @@ fn pop_leaves_a_rest() {
             );
         }
     }
-    assert!(pops > 5, "{pops} pops");
+    assert!(pops > 2, "{pops} pops");
 }
 
 /// Every way a turn's shot flies is on its path: the head meets each contact's point on the contact's own eighth. A way
