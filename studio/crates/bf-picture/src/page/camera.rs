@@ -374,20 +374,10 @@ impl<'m> Plan<'m> {
     /// The K.O.'s close-up (step 5 of [`cam_plan`]'s notes), where the match has a K.O.
     fn ko(&mut self) {
         let m = self.m;
-        let (Some(t_ko), Some(n)) = (m.t_ko, m.ko_turn) else {
+        let (Some(t_ko), Some((turn, by))) = (m.t_ko, ko_by(m)) else {
             return;
         };
-        let Some(turn) = m.turns.iter().find(|turn| turn.n == n) else {
-            return;
-        };
-        // the ball whose hit popped the last ball: for a K.O. at the aim, the ball that left the damage
-        let by = (turn.hits.iter().rev())
-            .find(|h| h.popped && h.t == t_ko)
-            .map(|h| h.by)
-            .or(turn.ball);
-        let Some((by, ball)) = by.and_then(|b| m.balls.get(b).map(|ball| (b, ball))) else {
-            return;
-        };
+        let ball = &m.balls[by];
         // after the punch, where the K.O. is the first hit
         let after = if lands(turn) {
             t_ko.max(turn.t_one + self.bar / 16.0)
@@ -424,6 +414,19 @@ impl<'m> Plan<'m> {
             }
         }
     }
+}
+
+/// The turn of the K.O. of the match `m`, where it has one, and the ball whose hit popped the last ball: for a K.O. at
+/// the aim, the ball that left the damage. The K.O.'s close-up is on that ball ([`Plan::ko`]), and the winner photo
+/// stands clear of it ([`super::cards`]).
+pub(super) fn ko_by(m: &Match) -> Option<(&Turn, usize)> {
+    let (t_ko, n) = (m.t_ko?, m.ko_turn?);
+    let turn = m.turns.iter().find(|turn| turn.n == n)?;
+    let by = (turn.hits.iter().rev())
+        .find(|h| h.popped && h.t == t_ko)
+        .map(|h| h.by)
+        .or(turn.ball)?;
+    (by < m.balls.len()).then_some((turn, by))
 }
 
 /// The hits of the turn's shot: those from its one on (before it, the damage left by earlier shots going off at the

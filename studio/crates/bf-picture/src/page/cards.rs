@@ -36,10 +36,11 @@ use bf_core::dmath;
 use bf_core::rng::Generator;
 
 use super::balls::{self, DOME, PageBall};
-use super::camera::{self, CamKey, Z_KO, to_page};
+use super::camera::{self, CamKey, to_page};
 use super::hud::{big_word, layer, note, shaded};
 use super::lit::{self, CLOSE, World, lifted, norm3, penumbra, vnoise};
 use super::looks::{self, Glyph, Pose};
+use super::world::SUPERSAMPLE_BELOW;
 use super::{BallSprites, BarArt, BarPicture, Draw, picture_time, skin};
 use crate::bold::opening::{self, look::chat_card};
 use crate::bold::px;
@@ -100,6 +101,9 @@ const CLEAR: f64 = 58.0;
 const COMES: i32 = 10;
 /// At how many steps of the camera's way back the panels' places are checked against the ball's.
 const WAY_STEPS: u32 = 120;
+/// How wide the dark edge is that the kit draws round a ball's glass, in pixels: half that round a ball under
+/// [`SUPERSAMPLE_BELOW`], which it draws at twice its size and halves.
+const BALL_EDGE: f64 = 1.3;
 /// The rows of what stands on the photo's panel, down from its top, on the shortest panel and on the tallest: the
 /// side's name, WINS!'s middle, the top of the photo inside its paper edge, the middles of the top scorer's star and of
 /// the balls, and the damage each did.
@@ -758,9 +762,9 @@ pub(crate) struct Winner {
 }
 
 impl Winner {
-    /// The winner photo of the match `m` drawn with `art`, which needs a winner: its panels placed clear of the ball
-    /// the camera's plan (`keys`, and the balls each frames, `frames`, [`camera::framed_plan`]) closes up on.
-    fn new(m: &Match, art: &BarArt, keys: &[CamKey], frames: &[Vec<usize>]) -> Option<Winner> {
+    /// The winner photo of the match `m` drawn with `art`, which needs a winner: its panels placed clear of the ball the
+    /// K.O.'s close-up is on ([`camera::ko_by`]), seen through the camera's plan `keys`.
+    fn new(m: &Match, art: &BarArt, keys: &[CamKey]) -> Option<Winner> {
         let side = m.winner?;
         let mut balls: Vec<(usize, f64)> = (0..m.balls.len())
             .filter(|&i| m.balls[i].side == side)
@@ -771,15 +775,8 @@ impl Winner {
             .collect();
         balls.sort_by_key(|&(i, _)| m.balls[i].idx);
         let top = (0..balls.len()).fold(0, |best, k| if balls[k].1 > balls[best].1 { k } else { best });
-        let close_up = (keys.iter().zip(frames)).find_map(|(key, on)| match on[..] {
-            [ball] if key.z == Z_KO => Some((key.view(), ball)),
-            _ => None,
-        });
-        let row = close_up.map_or(H as f64 / 2.0, |(view, ball)| {
-            camera::to_screen(view, m.balls[ball].x, m.balls[ball].y).1
-        });
         // the close-up's ball, and whether it wears a dome when the last turn has ended
-        let ball = close_up.map(|(_, ball)| {
+        let ball = camera::ko_by(m).map(|(_, ball)| {
             let domed = (m.turns.iter().flat_map(|turn| &turn.status))
                 .filter(|st| st.ball == ball)
                 .fold(false, |on, st| match st.what {
@@ -790,16 +787,20 @@ impl Winner {
             (ball, domed)
         });
         // where it stands on the screen, and how far it reaches, as the camera goes back to the whole page over the
-        // last bar, until the photo has gone
+        // last bar, until the photo has gone: from the start of that bar, where every close-up ends; or from the
+        // photo's coming, after a K.O. so late that this is later
         let times = Times::new(m);
+        let start = times.winner.map_or(times.last, |(from, _)| from.max(times.last));
         let way: Vec<((f64, f64), f64)> = (ball.iter())
             .flat_map(|&ball| (0..=WAY_STEPS).map(move |k| (ball, f64::from(k) / f64::from(WAY_STEPS))))
             .map(|((ball, domed), u)| {
-                let view = camera::cam_at(keys, lerp(times.last, times.leaves, u));
+                let view = camera::cam_at(keys, lerp(start, times.leaves, u));
                 let at = camera::to_screen(view, m.balls[ball].x, m.balls[ball].y);
                 (at, reach(balls::drawn_r(view.2), domed))
             })
             .collect();
+        // the panels go round it where it stands as that way starts
+        let row = way.first().map_or(H as f64 / 2.0, |&((_, y), _)| y);
         let crossed = |b: [i32; 4]| {
             (way.iter())
                 .map(|&(c, r)| r - off_box(c, shaded(b)))
@@ -923,10 +924,16 @@ fn row(b: [i32; 4], at: (i32, i32)) -> i32 {
     b[1] + lerp(f64::from(at.0), f64::from(at.1), u).round() as i32
 }
 
-/// How far from its middle a ball drawn `r` pixels round reaches: its glass, or the dome it wears where it is `domed`,
-/// with the dome's rim.
+/// How far from its middle a ball drawn `r` pixels round reaches: its glass and the dark edge the kit draws round it
+/// ([`BALL_EDGE`]), or the dome it wears where it is `domed`, with the dome's rim.
 fn reach(r: f64, domed: bool) -> f64 {
-    if domed { DOME * r + 2.0 } else { r }
+    if domed {
+        DOME * r + 2.0
+    } else if r < SUPERSAMPLE_BELOW {
+        r + BALL_EDGE / 2.0
+    } else {
+        r + BALL_EDGE
+    }
 }
 
 /// The cards of one match, laid out once.
@@ -936,12 +943,11 @@ pub(crate) struct Cards {
 }
 
 impl Cards {
-    /// The cards of the match `m` drawn with `art`, seen through the camera's plan (`keys`, and the balls each frames,
-    /// `frames`, [`camera::framed_plan`]).
-    pub(crate) fn new(m: &Match, art: &BarArt, keys: &[CamKey], frames: &[Vec<usize>]) -> Cards {
+    /// The cards of the match `m` drawn with `art`, seen through the camera's plan `keys`.
+    pub(crate) fn new(m: &Match, art: &BarArt, keys: &[CamKey]) -> Cards {
         Cards {
             lineup: LineUp::new(m, art),
-            winner: Winner::new(m, art, keys, frames),
+            winner: Winner::new(m, art, keys),
         }
     }
 
@@ -1072,9 +1078,10 @@ impl Cards {
 
     /// The line-up card over the finished frame at `t`, through the camera `view` (its balls fly to and from the page
     /// as the camera shows it): first the card covers what went over it since the kit drew the frame with it (`under`),
-    /// as much as it shows ([`cover`]); then what is written on it, as much as that shows ([`Times::words`]): the names
-    /// in their sides' colours, the turn order's numbers and VS, cream, each turning gold as the music plays its note,
-    /// and the request's comment. The balls flying off it pass over its words.
+    /// as much as it shows ([`cover`]), the stamp printed on its sheet filed as long as any of it does; then what is
+    /// written on it, as much as that shows ([`Times::words`]): the names in their sides' colours, the turn order's
+    /// numbers and VS, cream, each turning gold as the music plays its note, and the request's comment. The balls
+    /// flying off it pass over its words.
     pub(crate) fn line_up(
         &self,
         img: &mut Rgb8,
@@ -1087,6 +1094,9 @@ impl Cards {
         let (times, lu) = (&pic.screen.times, &self.lineup);
         if let Some(under) = under {
             cover(img, under, times.sheet(t));
+        }
+        if times.sheet(t) > 0.0 {
+            note(log, lu.stamp, Kind::Label, "BAR FIGHT");
         }
         let a = times.words(t);
         if a <= 0.0 {
@@ -1114,8 +1124,6 @@ impl Cards {
             let (e, col) = lit(lu.vs);
             let c = (MIDDLE, VS_TOP + VS_H / 2.0);
             big_word(f, log, "VS", c, VS_H * (1.0 + VS_SWELL * e), col, "VS");
-            // the stamp is printed on the sheet
-            note(log, lu.stamp, Kind::Label, "BAR FIGHT");
             if let (Some(fx), Some(c)) = (&pic.art.request, lu.chat)
                 && let Some(b) = chat_card(f, fx, c, 1.0)
             {
@@ -1129,7 +1137,7 @@ impl Cards {
         });
         for (c, r) in flying {
             if let Some(bare) = &bare {
-                in_front(img, bare, c, r);
+                in_front(img, bare, c, reach(r, false));
             }
         }
     }
@@ -1263,12 +1271,13 @@ impl Channel for u8 {
     }
 }
 
-/// Puts back what `under` shows within `r` pixels of `c`, at its rim as much as the disc covers a pixel: the ball there
-/// stands in front of what was drawn over it since.
+/// Puts back what `under` shows within `r` pixels of `c`: the ball there stands in front of what was drawn over it
+/// since. Each pixel whole, by its middle, as the kit paints a ball's edge, so none of the page round the ball comes
+/// with it.
 fn in_front(img: &mut Rgb8, under: &Rgb8, c: (f64, f64), r: f64) {
     within(c, r, |x, y, k| {
-        for (o, &u) in img.px_mut(x, y).iter_mut().zip(under.px(x, y)) {
-            *o = o.toward(u, k);
+        if k >= 0.5 {
+            img.px_mut(x, y).copy_from_slice(under.px(x, y));
         }
     });
 }
@@ -1346,7 +1355,7 @@ mod tests {
         let ask = (Part::Ask, lined(ASK));
         let mut ways = Vec::new();
         for y in 0..=PAGE_H as i32 {
-            let (_, ball) = camera::to_screen(camera::view([360.0, f64::from(y)], Z_KO), 360.0, f64::from(y));
+            let (_, ball) = camera::to_screen(camera::view([360.0, f64::from(y)], camera::Z_KO), 360.0, f64::from(y));
             for sizes in [&[photo][..], &[photo, ask], &[photo, answer, ask]] {
                 let mut panels = placed(sizes, ball, |_| 0.0);
                 let what = format!("the ball on row {ball:.1}: {panels:?}");
@@ -1376,5 +1385,45 @@ mod tests {
             WAYS.len(),
             "the three panels stand only {ways:?} above the ball"
         );
+    }
+
+    /// The photo's balls keep their shadows as close under them as the page's do (the owner's 17:36Z note): the dark each
+    /// of 1 to 4 balls puts on the stage has its centre within 0.3 of the ball's drawn radius of its middle, straight
+    /// under it, and none of it reaches two radii out.
+    #[test]
+    fn the_photos_balls_keep_their_shadows_close() {
+        let r = WIN_R - 0.1;
+        let (w, h) = (240, 90);
+        // the light on the stage, white, with balls standing at `at`
+        let stage = |at: &[(f64, f64)]| {
+            let mut f = Img::filled(W, H, &[0, 0, 0]);
+            stage(&mut f, [0, 0, w, h], [255.0; 3], at);
+            f
+        };
+        let bare = stage(&[]);
+        for n in 1..=4 {
+            let at: Vec<(f64, f64)> = (0..n)
+                .map(|k| 120.5 + (f64::from(k) - (f64::from(n) - 1.0) / 2.0) * APART.0)
+                .map(|x| (x, 36.5))
+                .collect();
+            let shaded = stage(&at);
+            for c in at {
+                let (mut sum, mut off, mut far) = (0.0, (0.0, 0.0), 0.0_f64);
+                for (x, y) in (0..h).flat_map(|y| (0..w).map(move |x| (x as usize, y as usize))) {
+                    let (dx, dy) = (x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
+                    let dark = 1.0 - f64::from(shaded.px(x, y)[0]) / f64::from(bare.px(x, y)[0]);
+                    if dark > 0.0 && dx.abs() <= APART.0 / 2.0 {
+                        (sum, off) = (sum + dark, (off.0 + dark * dx, off.1 + dark * dy));
+                        far = far.max(dmath::hypot(dx, dy));
+                    }
+                }
+                let (x, y) = (off.0 / sum / r, off.1 / sum / r);
+                assert!(
+                    sum > r * r && x.abs() < 0.01 && y > 0.0 && dmath::hypot(x, y) <= 0.305 && far < 2.0 * r,
+                    "{n} balls, the one at {c:?}: its shadow lies ({x:.3}, {y:.3}) radii off and reaches {:.2}",
+                    far / r
+                );
+            }
+        }
     }
 }

@@ -4310,87 +4310,231 @@ fn the_cards_balls_keep_their_shadows_close() {
     }
 }
 
+/// What [`check_photo`] finds of a match's winner photo.
+struct Photo {
+    /// On how many of the frames it looks at the close-up stands still.
+    still: usize,
+    /// How tall the photo's panel is.
+    tall: i32,
+    /// How far into a panel or its shadow the winner's ball goes at the most, standing in front of it (pixels).
+    deep: f64,
+}
+
+/// Checks the winner photo of the match `m`, of a requested fight where `request`, at the photo's own frames as it comes
+/// in, as it stands and over the last bar until it has gone:
+///
+/// - none of what the photo draws lies on the ball the K.O.'s close-up is on, not one pixel, wherever the camera has it
+///   by then;
+/// - while the close-up stands still, the ball's whole dome (if it wears one, 1.25 of its radius out and its rim) is
+///   clear of the photo's panels and their shadows, on this frame's camera and on the last's and the next's, so both
+///   are seen whole; and so it is where the camera has the ball as its way back starts, or as the photo comes where
+///   that is later, though after a K.O. that late the close-up never stands still;
+/// - every panel is inside the safe zone, all the photo draws lies on its panels and their drop shadows, and every word
+///   on a panel.
+///
+/// What the photo is like; `None` for a match without it.
+fn check_photo(m: &Match, request: bool) -> Option<Photo> {
+    let pic = picture_of(Arc::new(m.clone()), if request { request_art(30) } else { art(30) });
+    let (from, until) = pic.screen.times.winner?;
+    let what = format!("{}{}", name(m), if request { ", requested" } else { "" });
+    let (by, _, _) = ko_shooter(m).expect("the K.O.'s shooter");
+    let ball = &m.balls[by];
+    assert_eq!(Some(ball.side), m.winner, "{what}");
+    let (bar, last) = (m.clock.bar, pic.screen.times.last);
+    // the ball's middle on the screen through a view, and how far round it its glass reaches, or the dome it wears
+    let seen = |view: (f64, f64, f64)| {
+        let r = drawn_r(view.2);
+        let far = if ends_domed(m, by) { 1.45 * r } else { 1.05 * r };
+        (to_screen(view, ball.x, ball.y), far)
+    };
+    let rest = photo_panels(&screen_at(&pic, (from + until) / 2.0).1);
+    let (at, far) = seen(pic.camera(last.max(from)));
+    for b in &rest {
+        let off = off_box(at, hud::shaded(*b));
+        assert!(
+            off >= far,
+            "{what}: the panel {b:?} rests {off:.1} from the ball's middle, which reaches {far:.1} out"
+        );
+    }
+    let (mut still, mut deep) = (0, 0.0_f64);
+    let times = (frame_times(&pic, from, from + bar / 8.0))
+        .chain([(from + last) / 2.0].into_iter().filter(|&t| t > from))
+        .chain(frame_times(&pic, (last - bar / 4.0).max(from), until).step_by(2));
+    for t in times {
+        let (img, log) = screen_at(&pic, t);
+        let panels = photo_panels(&log);
+        if panels.is_empty() {
+            assert!(pic.screen.times.winner_card(t) < 0.05, "{what} at {t}: no photo");
+            continue;
+        }
+        let what = format!("{what} at {t:.3} (from {from:.3}, last bar {last:.3})");
+        // whether a pixel is on a panel, or on its shadow, `more` pixels right and down of it
+        let on = |x: i32, y: i32, more: i32| {
+            (panels.iter()).any(|b| (b[0]..b[2] + more).contains(&x) && (b[1]..b[3] + more).contains(&y))
+        };
+        let (c, r) = (to_screen(pic.camera(t), ball.x, ball.y), drawn_r(pic.camera(t).2));
+        let mut covered = 0;
+        for (x, y) in (0..(H * W) as i32).map(|i| (i % W as i32, i / W as i32)) {
+            if img.px(x as usize, y as usize) != [200, 180, 150] {
+                assert!(on(x, y, 2), "{what} draws at ({x}, {y})");
+                let off = dmath::hypot(f64::from(x) + 0.5 - c.0, f64::from(y) + 0.5 - c.1);
+                covered += usize::from(off <= r - 0.5);
+            }
+        }
+        assert_eq!(covered, 0, "{what}: the photo covers the winner's ball");
+        deep = (panels.iter())
+            .map(|b| r - off_box(c, hud::shaded(*b)))
+            .fold(deep, f64::max);
+        let views = [-1.0, 0.0, 1.0].map(|f| pic.camera(t + f / f64::from(pic.fps())));
+        if views.iter().all(|v| v.2 == Z_KO) {
+            for (v, b) in views.iter().flat_map(|v| panels.iter().map(move |b| (v, b))) {
+                let (at, far) = seen(*v);
+                let off = off_box(at, hud::shaded(*b));
+                assert!(off >= far, "{what}: the panel {b:?} is {off:.1} from the ball's middle");
+            }
+            still += 1;
+        }
+        for b in &panels {
+            assert_eq!(safe_overshoot(b[0], b[1], b[2], b[3]), 0, "{what}: the panel {b:?}");
+        }
+        for w in log.boxes.iter().filter(|b| b.kind == Kind::Label) {
+            assert!(
+                on(w.x0, w.y0, 0) && on(w.x1 - 1, w.y1 - 1, 0),
+                "{what}: {w:?} on no panel"
+            );
+        }
+    }
+    let tall = rest[0][3] - rest[0][1];
+    Some(Photo { still, tall, deep })
+}
+
 #[test]
 fn the_photo_never_cuts_the_winners_ball() {
-    // over every match of the sample with a winner photo, half of them with a request, at the photo's own frames as it
-    // comes in, as it stands and over the last bar until it has gone:
-    // - none of what the photo draws lies on the ball the K.O.'s close-up shows, not one pixel, wherever the camera
-    //   has it by then;
-    // - while the close-up stands still, the ball's whole dome (if it wears one, 1.25 of its radius out and its rim) is
-    //   clear of the photo's panels and their shadows, on this frame's camera and on the last's and the next's, so
-    //   both are seen whole;
-    // - every panel is inside the safe zone, all the photo draws lies on its panels and their drop shadows, and every
-    //   word on a panel
-    // and the sample has photos on the shortest panel and on the tallest
-    let (mut photos, mut still) = (0, 0);
-    let mut heights = BTreeSet::new();
-    for (k, m) in MATCHES.iter().enumerate() {
-        let request = k % 2 == 0;
-        let pic = picture_of(Arc::new(m.clone()), if request { request_art(30) } else { art(30) });
-        let Some((from, until)) = pic.screen.times.winner else {
-            continue;
-        };
-        photos += 1;
-        let (by, _, _) = ko_shooter(m).expect("the K.O.'s shooter");
-        let ball = &m.balls[by];
-        assert_eq!(Some(ball.side), m.winner, "{}", name(m));
-        let (bar, last) = (m.clock.bar, pic.screen.times.last);
-        let times = (frame_times(&pic, from, from + bar / 8.0))
-            .chain([(from + last) / 2.0].into_iter().filter(|&t| t > from))
-            .chain(frame_times(&pic, (last - bar / 4.0).max(from), until).step_by(2));
-        for t in times {
-            let (img, log) = screen_at(&pic, t);
-            let panels = photo_panels(&log);
-            if panels.is_empty() {
-                assert!(pic.screen.times.winner_card(t) < 0.05, "{} at {t}: no photo", name(m));
-                continue;
-            }
-            let what = format!("{} at {t:.3} (from {from:.3}, last bar {last:.3})", name(m));
-            let (c, r) = (to_screen(pic.camera(t), ball.x, ball.y), drawn_r(pic.camera(t).2));
-            let covered = (0..H * W)
-                .map(|i| (i % W, i / W))
-                .filter(|&(x, y)| img.px(x, y) != [200, 180, 150])
-                .filter(|&(x, y)| dmath::hypot(x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1) <= r - 0.5)
+    // over every match of the sample with a winner photo, half of them with a request, the photo stands as it should to
+    // the ball the K.O.'s close-up shows and to the safe zone ([`check_photo`]); and the sample has photos on the
+    // shortest panel and on the tallest
+    let photos: Vec<Photo> = (MATCHES.iter().enumerate())
+        .filter_map(|(k, m)| check_photo(m, k % 2 == 0))
+        .collect();
+    let still: usize = photos.iter().map(|p| p.still).sum();
+    assert!(
+        photos.len() >= 25 && still >= 100,
+        "{} photos, {still} frames of a still close-up",
+        photos.len()
+    );
+    let heights: BTreeSet<i32> = photos.iter().map(|p| p.tall).collect();
+    let (least, most) = (heights.first(), heights.last());
+    assert_eq!((least, most), (Some(&PHOTO_H.0), Some(&PHOTO_H.1)), "{heights:?}");
+}
+
+#[test]
+fn the_photo_keeps_clear_of_the_winners_ball_after_a_late_ko() {
+    // after a K.O. in the video's last turn the close-up ends as the last bar starts, or never comes: the photo keeps
+    // clear of the ball that made the last hit all the same ([`check_photo`]), with a request and without. The K.O. is on
+    // beat 3 of the bar before the last, of 40 bars, that ball up on the page's row 100, where the photo stands when it
+    // knows of no ball; on beat 4, of 42 bars; and on the eighth after it. After the last two the photo comes with the
+    // camera on its way back, and is placed for the ball's way from there on: it goes into no panel at all
+    let mut high = MATCHES[19].clone();
+    let (by, _, _) = ko_shooter(&high).expect("a K.O.");
+    high.balls[by].y = 100.0;
+    let of_42 = |a: &str, b: &str, balls: u8, seed: u64| {
+        let [a, b] = [a, b].map(|fighter| kit(fighter).expect(fighter));
+        play(a, b, balls, 42.0 * 240.0 / 61.0, seed)
+    };
+    let fourth = of_42("VIOLA", "BASS GUITAR", 1, 11780);
+    let after = of_42("FLUGELHORN", "CELLO", 3, 16802);
+    for (m, bars, beat) in [(high, 40, 3.0), (fourth, 42, 4.0), (after, 42, 4.5)] {
+        let (_, t_ko, _) = ko_shooter(&m).expect("a K.O.");
+        let on = 1.0 + 4.0 * (t_ko / m.clock.bar - f64::from(bars - 2));
+        assert!(
+            m.clock.bars == bars && (on - beat).abs() < 1e-6,
+            "{}: the K.O. on beat {on} of the bar before the last",
+            name(&m)
+        );
+        for request in [false, true] {
+            let photo = check_photo(&m, request).unwrap_or_else(|| panic!("{}: no photo", name(&m)));
+            assert!(
+                beat < 4.0 || photo.deep <= 0.0,
+                "{} (request: {request}): the ball goes {:.1} pixels into a panel",
+                name(&m),
+                photo.deep
+            );
+        }
+    }
+}
+
+/// How wide the dark edge is that the kit draws round the glass of a ball `r` pixels round: 1.3 pixels, and half that
+/// round a ball under 16, which it draws at twice its size.
+fn edge_of(r: f64) -> f64 {
+    if r < 16.0 { 0.65 } else { 1.3 }
+}
+
+#[test]
+fn a_ball_in_front_of_a_card_keeps_its_dark_edge() {
+    // where the winner's ball crosses the photo's corner on the camera's way back, big and then small, and where the balls
+    // flying off a requested fight's line-up card cross their sides' names, as big and as small: on the finished frame
+    // the dark edge the kit drew round the ball is all there, on the card too; and where the photo is whole, nothing of
+    // the page beyond that edge shows on it
+    let frame = |pic: &BarPicture, t: f64| {
+        let view = pic.camera(t);
+        let super::Lit { img, balls, under, .. } = pic.lit(picture_time(pic.record(), t), Some(t), view);
+        let (mut done, mut log) = (img.clone(), DrawLog::new());
+        pic.screen(&mut done, &mut log, t, view, under.as_ref());
+        (img, done, log, balls)
+    };
+    // how many pixels of the edge of the ball `b` lie on something the screen drew, all of them as the kit `drew` them
+    let edge = |(drew, done, log): (&Rgb8, &Rgb8, &DrawLog), b: &super::ShownBall, what: &str| {
+        let on: Vec<(usize, usize)> = ring_px(b.s, b.rp, b.rp + edge_of(b.rp))
+            .filter(|&(x, y)| {
+                let (x, y) = (x as i32, y as i32);
+                (log.boxes.iter()).any(|b| (b.x0..b.x1).contains(&x) && (b.y0..b.y1).contains(&y))
+            })
+            .collect();
+        let lost = on.iter().filter(|&&(x, y)| done.px(x, y) != drew.px(x, y)).count();
+        assert_eq!(lost, 0, "{what}: of {} pixels of the ball's edge on the card", on.len());
+        on.len()
+    };
+    let pic = picture_of(Arc::new(MATCHES[6].clone()), art(30));
+    let (by, _, _) = ko_shooter(pic.record()).expect("the K.O.'s shooter");
+    let (mut big, mut small) = (0, 0);
+    for f in [1799, 1801, 1803, 1815, 1816, 1817] {
+        let t = f64::from(f) / 30.0;
+        let (drew, done, log, balls) = frame(&pic, t);
+        let b = balls.iter().find(|b| b.ball == by).expect("the winner's ball");
+        let on = edge((&drew, &done, &log), b, &format!("frame {f}"));
+        *(if b.rp < 16.0 { &mut small } else { &mut big }) += on;
+        if pic.screen.times.winner_card(t) >= 1.0 {
+            // the photo alone, over a page of one colour
+            let (alone, _) = screen_at(&pic, t);
+            let page = (photo_panels(&log).iter())
+                .flat_map(|&[x0, y0, x1, y1]| {
+                    (y0..y1).flat_map(move |y| (x0..x1).map(move |x| (x as usize, y as usize)))
+                })
+                .filter(|&(x, y)| alone.px(x, y) == [200, 180, 150])
+                .filter(|&(x, y)| dmath::hypot(x as f64 + 0.5 - b.s.0, y as f64 + 0.5 - b.s.1) > b.rp + edge_of(b.rp))
                 .count();
-            assert_eq!(covered, 0, "{what}: the photo covers the winner's ball");
-            let views = [-1.0, 0.0, 1.0].map(|f| pic.camera(t + f / f64::from(pic.fps())));
-            if views.iter().all(|v| v.2 == Z_KO) {
-                let reach = if ends_domed(m, by) { 1.45 * r } else { 1.05 * r };
-                for (v, b) in views.iter().flat_map(|v| panels.iter().map(move |b| (v, b))) {
-                    let off = off_box(to_screen(*v, ball.x, ball.y), hud::shaded(*b));
-                    assert!(
-                        off >= reach,
-                        "{what}: the panel {b:?} is {off:.1} from the ball's middle"
-                    );
-                }
-                still += 1;
-            }
-            let on = |x: i32, y: i32, by: i32| {
-                (panels.iter()).any(|b| (b[0]..b[2] + by).contains(&x) && (b[1]..b[3] + by).contains(&y))
-            };
-            heights.insert(panels[0][3] - panels[0][1]);
-            for b in &panels {
-                assert_eq!(safe_overshoot(b[0], b[1], b[2], b[3]), 0, "{what}: the panel {b:?}");
-            }
-            for (x, y) in (0..(H * W) as i32).map(|i| (i % W as i32, i / W as i32)) {
-                if img.px(x as usize, y as usize) != [200, 180, 150] {
-                    assert!(on(x, y, 2), "{what} draws at ({x}, {y})");
-                }
-            }
-            for w in log.boxes.iter().filter(|b| b.kind == Kind::Label) {
-                assert!(
-                    on(w.x0, w.y0, 0) && on(w.x1 - 1, w.y1 - 1, 0),
-                    "{what}: {w:?} on no panel"
-                );
-            }
+            assert_eq!(
+                page, 0,
+                "frame {f}: pixels of the page round the ball's edge on the photo"
+            );
         }
     }
     assert!(
-        photos >= 25 && still >= 100,
-        "{photos} photos, {still} frames of a still close-up"
+        big > 100 && small > 5,
+        "{big} and {small} pixels of the ball's edge on the photo"
     );
-    let (least, most) = (heights.first(), heights.last());
-    assert_eq!((least, most), (Some(&PHOTO_H.0), Some(&PHOTO_H.1)), "{heights:?}");
+    // the same match as a requested fight, whose card has less room
+    let pic = picture_of(Arc::new(MATCHES[6].clone()), request_art(30));
+    for f in [36, 37] {
+        let (drew, done, log, balls) = frame(&pic, f64::from(f) / 30.0);
+        let on: usize = (balls.iter())
+            .map(|b| edge((&drew, &done, &log), b, &format!("frame {f}")))
+            .sum();
+        assert!(
+            on > 30,
+            "frame {f}: {on} pixels of the flying balls' edges on the names"
+        );
+    }
 }
 
 #[test]
@@ -4534,8 +4678,9 @@ fn the_returned_card_shows_nothing_of_the_match() {
 fn the_line_up_and_the_match_change_cleanly() {
     // both ways, at 30 and at 60 fps, 1 to 4 a side, with a request and without: no frame writes the line-up card's
     // words and the match's screen (or the winner photo) at once, nor the screen over the card's stamp while more than
-    // a twentieth of its sheet shows, so nothing ghosts through the other; and no panel or word of the match lies on a
-    // ball flying between the card and the page
+    // a twentieth of its sheet shows, so nothing ghosts through the other; the stamp is in the draw log on every frame
+    // that shows any of the sheet it is printed on, with the card's words and without, and on no other; and no panel or
+    // word of the match lies on a ball flying between the card and the page
     for (k, request) in [(0, false), (13, true), (2, false), (3, true)] {
         for fps in [30, 60] {
             let a = if request { request_art(fps) } else { art(fps) };
@@ -4549,7 +4694,15 @@ fn the_line_up_and_the_match_change_cleanly() {
                 61.0,
             )) {
                 let (_, log) = screen_at(&pic, t);
-                let card = log.boxes.iter().any(|b| b.info == "BAR FIGHT" || b.info == "VS");
+                let filed = |word: &str| log.boxes.iter().filter(|b| b.info == word).count();
+                assert_eq!(
+                    filed("BAR FIGHT"),
+                    usize::from(times.sheet(t) > 0.0),
+                    "{} at {t:.4} ({fps} fps): the stamps in the log, {:.3} of the card showing",
+                    name(m),
+                    times.sheet(t)
+                );
+                let card = filed("VS") > 0;
                 let others: Vec<&Noted> = (log.boxes.iter()).filter(|b| b.kind == Kind::Panel).collect();
                 assert!(
                     !card || others.is_empty(),
@@ -4584,29 +4737,31 @@ fn the_line_up_and_the_match_change_cleanly() {
 
 #[test]
 fn the_card_goes_and_comes_without_a_flash() {
-    // at 30 fps, over the card's going at the start and its coming back at the end: consecutive frames' mean luma
-    // differ by at most 8, and under 25 % of the screen brightens by 20 levels or more from one frame to the next
-    let pic = picture_in(2, MOOD);
-    let (m, times) = (pic.record(), &pic.screen.times);
-    let e = m.clock.bar / 8.0;
-    for (from, to) in [
-        (times.landed - e, times.landed + 0.07),
-        (times.leaves - 0.04, times.leaves + e),
-    ] {
-        let shown: Vec<(f64, Rgb8)> = frame_times(&pic, from - 0.04, to).map(|t| (t, pic.at(t).0)).collect();
-        assert!(shown.len() >= 8, "{} frames", shown.len());
-        for w in shown.windows(2) {
-            let [(_, before), (t, now)] = [&w[0], &w[1]];
-            let up = (before.data.chunks(3).zip(now.data.chunks(3)))
-                .filter(|(a, b)| luma(b) - luma(a) >= 20.0)
-                .count() as f64
-                / (W * H) as f64;
-            let step = (mean_luma(now) - mean_luma(before)).abs();
-            assert!(
-                up < 0.25 && step <= 8.0,
-                "{} at {t:.3}: {up:.3} of the screen brightens, the mean by {step:.1}",
-                name(m)
-            );
+    // at 30 and at 60 fps, over the card's going at the start and its coming back at the end: consecutive frames' mean
+    // luma differ by at most 8, and under 25 % of the screen brightens by 20 levels or more from one frame to the next
+    for fps in [30, 60] {
+        let pic = picture_of(Arc::new(MATCHES[2].clone()), art(fps));
+        let (m, times) = (pic.record(), &pic.screen.times);
+        let e = m.clock.bar / 8.0;
+        for (from, to) in [
+            (times.landed - e, times.landed + 0.07),
+            (times.leaves - 0.04, times.leaves + e),
+        ] {
+            let shown: Vec<(f64, Rgb8)> = frame_times(&pic, from - 0.04, to).map(|t| (t, pic.at(t).0)).collect();
+            assert!(shown.len() >= 8, "{} frames", shown.len());
+            for w in shown.windows(2) {
+                let [(_, before), (t, now)] = [&w[0], &w[1]];
+                let up = (before.data.chunks(3).zip(now.data.chunks(3)))
+                    .filter(|(a, b)| luma(b) - luma(a) >= 20.0)
+                    .count() as f64
+                    / (W * H) as f64;
+                let step = (mean_luma(now) - mean_luma(before)).abs();
+                assert!(
+                    up < 0.25 && step <= 8.0,
+                    "{} at {t:.3} ({fps} fps): {up:.3} of the screen brightens, the mean by {step:.1}",
+                    name(m)
+                );
+            }
         }
     }
 }
