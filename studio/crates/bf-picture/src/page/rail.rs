@@ -56,9 +56,9 @@ const SNAPS: (f64, i32) = (0.2, 30);
 
 /// The rows of the names' and the totals' tops, the totals' size, and theirs while they have four digits.
 const NAME_Y: i32 = 102;
-const TOTAL: ((u32, i32), (u32, i32)) = ((3, 96), (2, 102));
-/// A new leader's total, on its turn's last beat: its size, its row and for how long it stands so.
-const LEADS: (u32, i32, f64) = (4, 92, 0.3);
+const TOTAL: ((u32, i32), (u32, i32)) = ((3, 97), (2, 102));
+/// A new leader's total, on its turn's last beat: its size and for how long it stands so.
+const LEADS: (u32, f64) = (4, 0.3);
 
 /// The bar of music: its middle row; its staff's columns; its heads' columns, the bar line's, and the same where the
 /// loudness stands before them.
@@ -224,10 +224,11 @@ impl Rail {
         let since_beat = t.rem_euclid(bar / 4.0);
         for (i, side) in [Side::A, Side::B].into_iter().enumerate() {
             let light = if lit == Some(side) || lit.is_none() { 1.0 } else { WAITS };
-            self.words(s, log, hud, m, (side, light), t);
             let trembles = hud.total(m, side, t) < bf_barfight::time::LOW_UNDER;
             let shake = if trembles { dmath::exp(-since_beat / 0.12) } else { 0.0 };
             self.strings(s, hud, m, (side, light), t, shake);
+            // (over the strings: a new leader's total stands on them for a moment)
+            self.words(s, log, hud, m, (side, light), t);
             for (level, x) in [Level::Lv2, Level::Lv3, Level::Low].into_iter().zip(LAMPS.0[i]) {
                 // a ready lamp pulses on beats 1 and 3
                 let pulse = dmath::exp(-t.rem_euclid(bar / 2.0) / 0.16);
@@ -271,14 +272,11 @@ impl Rail {
         note(log, on, &self.names[i]);
         let total = whole(hud.total(m, side, t)).to_string();
         let ((size, y), (less, lower)) = TOTAL;
-        let led = hud.led(side, t).filter(|&u| u < LEADS.2);
-        let on = if led.is_some() && total.len() < 4 {
+        let led = hud.led(side, t).is_some_and(|u| u < LEADS.1);
+        let on = if led && total.len() < 4 {
             // the side that has just taken the lead: big for a moment, in its own light tone
-            let letters = Letters {
-                ink: 2,
-                ..small(LEADS.0, ([255.0; 3], ink.light), (0, 2))
-            };
-            letters.write(s, &total, at(inner.0, LEADS.1), inner.1, 1.0)
+            let col = ([255.0; 3], ink.light);
+            small(LEADS.0, col, (0, 2)).write(s, &total, at(inner.0, y), inner.1, 1.0)
         } else {
             let (size, y) = if total.len() < 4 { (size, y) } else { (less, lower) };
             let col = [255.0, 246.0, 226.0];

@@ -50,6 +50,7 @@ fn the_last_frame_meets_the_first() {
 #[test]
 fn words_can_be_read() {
     let mut seen = BTreeSet::new();
+    let mut bad: Vec<String> = Vec::new();
     for (k, art) in [
         (0, art(30)),
         (13, request_art(30)),
@@ -64,14 +65,15 @@ fn words_can_be_read() {
             let t = f64::from(q) * 0.25;
             let log = pic.log_at(t);
             for b in &log.boxes {
-                let on = format!("{} at {t}: {b:?}", name(m));
-                assert_eq!(b.kind, Kind::Label, "{on}");
-                assert!(b.y1 - b.y0 >= 14, "{on} is too small");
-                assert_eq!(
-                    safe_overshoot(b.x0, b.y0, b.x1, b.y1),
-                    0,
-                    "{on} is outside the safe zone"
-                );
+                for (wrong, how) in [
+                    (b.kind != Kind::Label, "no word"),
+                    (b.y1 - b.y0 < 14, "too small"),
+                    (safe_overshoot(b.x0, b.y0, b.x1, b.y1) != 0, "outside the safe zone"),
+                ] {
+                    if wrong {
+                        bad.push(format!("{} at {t}: {b:?} is {how}", name(m)));
+                    }
+                }
                 seen.insert(b.info.clone());
             }
             let Some(turn) = (m.turns.iter()).find(|turn| turn.t_aim <= t && t < turn.t_end) else {
@@ -93,16 +95,18 @@ fn words_can_be_read() {
                     let across = x - x.clamp(f64::from(b.x0), f64::from(b.x1));
                     let down = y - y.clamp(f64::from(b.y0), f64::from(b.y1));
                     let off = across.hypot(down) - drawn_r(view.2);
-                    assert!(
-                        off >= -3.0,
-                        "{} at {t}: {b:?} is {:.0} pixels over the ball {ball}",
-                        name(m),
-                        -off
-                    );
+                    if off < -3.0 {
+                        bad.push(format!(
+                            "{} at {t}: {b:?} is {:.0} pixels over the ball {ball}",
+                            name(m),
+                            -off
+                        ));
+                    }
                 }
             }
         }
     }
+    assert!(bad.is_empty(), "{} words cannot be read: {bad:#?}", bad.len());
     let words = [
         "BAR FIGHT",
         "VS",

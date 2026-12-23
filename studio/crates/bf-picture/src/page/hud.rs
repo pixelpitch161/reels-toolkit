@@ -17,7 +17,7 @@ use std::sync::OnceLock;
 use bf_barfight::kit::Level;
 use bf_barfight::time::LOW_UNDER;
 use bf_barfight::world::StatusKind;
-use bf_barfight::{Match, Play, Side};
+use bf_barfight::{Match, Play, Side, Turn};
 use bf_core::dmath;
 
 use super::BarPicture;
@@ -57,6 +57,8 @@ const CLIMBS: (f64, f64, f64) = (1.0, 10.0, 0.5);
 const GONE: f64 = 2.0;
 /// How long it takes to go.
 const GOES: f64 = 3.0 * F;
+/// The words over a blow on the hitter's own side, and how high they are with their outline and their room.
+const FRIENDLY: (&str, f64) = ("FRIENDLY FIRE", 22.0);
 /// How far it is turned up from the way of the shot at the most, in radians; and its room from the mat, in pixels.
 const TURNS_UP: f64 = 0.94;
 const OFF_MAT: f64 = 7.0;
@@ -102,7 +104,18 @@ struct Change {
     pops: bool,
 }
 
-/// A damage number: a blow that took HP from a ball.
+/// What a number tells of its ball.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tells {
+    /// What a blow took.
+    Blow,
+    /// What a blow of its own side took.
+    Friendly,
+    /// What a special gave back.
+    Heal,
+}
+
+/// A number: a blow that took HP from a ball, or a special that gave it some back.
 struct Num {
     t: f64,
     /// When it is gone.
@@ -111,7 +124,7 @@ struct Num {
     by: usize,
     value: i64,
     hitter: Side,
-    friendly: bool,
+    tells: Tells,
     /// Its size before the slider.
     size: u32,
 }
@@ -206,25 +219,44 @@ impl Hud {
                 hitter: m.balls[h.by].side,
             }
         });
-        let nums = (m.turns.iter())
+        // to its turn's end, but a late one a beat at the least; and none stands beside K.O.!
+        let until = |turn: &Turn, t: f64| {
+            let until = (t + GONE * beat).min(turn.t_end).max(t + beat);
+            ko.as_ref().map_or(until, |ko| until.min(ko.t.max(t) + GOES))
+        };
+        let size = |hp: f64, ball: usize| {
+            let share = hp / m.balls[ball].hp0.max(1e-9);
+            SIZES.0[SIZES.1.iter().filter(|&&from| share >= from).count()]
+        };
+        let blows = (m.turns.iter())
             .flat_map(|turn| turn.hits.iter().map(move |h| (turn, h)))
             .filter(|(_, h)| h.damage > 0.0 && !ko_blow.is_some_and(|(_, k)| std::ptr::eq(k, *h)))
-            .map(|(turn, h)| {
-                let share = worth(h) / m.balls[h.ball].hp0.max(1e-9);
-                // to its turn's end, but a late one a beat at the least; and none stands beside K.O.!
-                let until = (h.t + GONE * beat).min(turn.t_end).max(h.t + beat);
-                Num {
-                    t: h.t,
-                    until: ko.as_ref().map_or(until, |ko| until.min(ko.t.max(h.t) + GOES)),
-                    ball: h.ball,
-                    by: h.by,
-                    value: shown(worth(h), 1.0),
-                    hitter: m.balls[h.by].side,
-                    friendly: h.friendly,
-                    size: SIZES.0[SIZES.1.iter().filter(|&&from| share >= from).count()],
-                }
+            .map(|(turn, h)| Num {
+                t: h.t,
+                until: until(turn, h.t),
+                ball: h.ball,
+                by: h.by,
+                value: shown(worth(h), 1.0),
+                hitter: m.balls[h.by].side,
+                tells: if h.friendly { Tells::Friendly } else { Tells::Blow },
+                size: size(worth(h), h.ball),
             });
-        let mut nums: Vec<Num> = nums.collect();
+        let heals = (m.turns.iter())
+            .flat_map(|turn| turn.status.iter().map(move |st| (turn, st)))
+            .filter_map(|(turn, st)| match st.what {
+                StatusKind::Healed(given) if given > 0.0 => Some(Num {
+                    t: st.t,
+                    until: until(turn, st.t),
+                    ball: st.ball,
+                    by: st.ball,
+                    value: shown(given, 1.0),
+                    hitter: m.balls[st.ball].side,
+                    tells: Tells::Heal,
+                    size: size(given, st.ball),
+                }),
+                _ => None,
+            });
+        let mut nums: Vec<Num> = blows.chain(heals).collect();
         nums.sort_by(|a, b| a.t.total_cmp(&b.t));
         Hud {
             changes: changes(m),
@@ -421,41 +453,35 @@ impl Hud {
             let (from, far, takes) = CLIMBS;
             let climbed = far * ease((u / beat - from) / takes);
             let at = in_zone((c.0 + by.0, c.1 + by.1 - climbed), half);
+            let top = at.1 - half.1;
+            // (one with words over it stands in its box's foot)
+            let friendly = n.tells == Tells::Friendly;
+            let at = (at.0, if friendly { at.1 + FRIENDLY.1 / 2.0 } else { at.1 });
             let frame = (u / F + 1e-6) as usize;
             let letters = Letters {
                 size: sized(n.size, pic.art.number_size),
-                face: if n.friendly {
-                    ([255.0, 176.0, 150.0], [255.0, 84.0, 62.0])
-                } else {
-                    ([255.0, 252.0, 240.0], [255.0, 224.0, 160.0])
+                face: match n.tells {
+                    Tells::Blow => ([255.0, 252.0, 240.0], [255.0, 224.0, 160.0]),
+                    Tells::Friendly => ([255.0, 176.0, 150.0], [255.0, 84.0, 62.0]),
+                    Tells::Heal => ([226.0, 255.0, 196.0], [112.0, 214.0, 92.0]),
                 },
                 ink: 3,
                 drop: Some(((2, 5), inks[n.hitter.index()].col)),
                 turn: 3.0,
                 grow: POPS.get(frame).copied().unwrap_or(1.0),
             };
-            let text = format!("-{}", n.value);
+            let text = n.text();
             let on = letters.write(img, &text, at, Stand::Middle, a);
             // (one that is still landing or already going is not there to be read)
             let reads = frame >= POPS.len() && a >= 1.0;
             if reads {
                 note(log, on, &text);
             }
-            if n.friendly {
-                let words = "FRIENDLY FIRE";
-                let w = f64::from(opening::width(words, 2)) / 2.0 + 2.0;
-                // over the number; under it where the rail is
-                let over = at.1 - half.1 - 12.0;
-                let y = if over - 9.0 >= f64::from(UNDER_RAIL) {
-                    over
-                } else {
-                    at.1 + half.1 + 12.0
-                };
-                let at = in_zone((at.0, y), (w, 9.0));
+            if friendly {
                 let small = Letters::inked(2, ([255.0, 176.0, 150.0], [255.0, 120.0, 96.0]));
-                let on = small.write(img, words, at, Stand::Middle, a);
+                let on = small.write(img, FRIENDLY.0, (at.0, top + 9.0), Stand::Middle, a);
                 if reads {
-                    note(log, on, words);
+                    note(log, on, FRIENDLY.0);
                 }
             }
         }
@@ -517,8 +543,8 @@ impl Hud {
         }
     }
 
-    /// The K.O. at `t`: the word slams in with the blow, on the next beat the blow's number under it, and before the
-    /// winners come the one flies up and the other down. Both punch on every beat.
+    /// The K.O. at `t`: the word slams in right after the blow, which has its first frame to itself; on the next beat the
+    /// blow's number under it; and before the winners come the one flies up and the other down. Both punch on every beat.
     pub(crate) fn ko(&self, img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64) {
         let Some(ko) = &self.ko else {
             return;
@@ -536,19 +562,22 @@ impl Hud {
         } else {
             0.0
         };
-        let slam = if u < KO_SLAMS.1 {
-            KO_SLAMS.0 * dmath::pow(1.0 - u / KO_SLAMS.1, 1.4)
-        } else {
-            0.05 * dmath::exp(-(u - KO_SLAMS.1) / 0.06)
-        };
-        let word = Poster {
-            size: KO.size * (1.0 + slam) * (1.0 + punch),
-            ..KO
-        };
-        let on = word.write(img, "K.O.!", (KO_AT.0, KO_AT.1 - up * gone), 1.0);
-        // (on its way out it is not there to be read)
-        if gone <= 0.0 {
-            note(log, on, "K.O.!");
+        let v = u - F;
+        if v >= 0.0 {
+            let slam = if v < KO_SLAMS.1 {
+                KO_SLAMS.0 * dmath::pow(1.0 - v / KO_SLAMS.1, 1.4)
+            } else {
+                0.05 * dmath::exp(-(v - KO_SLAMS.1) / 0.06)
+            };
+            let word = Poster {
+                size: KO.size * (1.0 + slam) * (1.0 + punch),
+                ..KO
+            };
+            let on = word.write(img, "K.O.!", (KO_AT.0, KO_AT.1 - up * gone), 1.0);
+            // (on its way out it is not there to be read)
+            if gone <= 0.0 {
+                note(log, on, "K.O.!");
+            }
         }
         // a K.O. later in its bar leaves less time: its number comes sooner
         let ((x, y), size, comes, big) = KO_NUMBER;
@@ -570,6 +599,13 @@ impl Hud {
         }
         let (dx, dy) = paint::shake(u, KO_SHAKE, 3);
         paint::jolt(img, (dx.round() as i32, dy.round() as i32));
+    }
+}
+
+impl Num {
+    /// What it says.
+    fn text(&self) -> String {
+        format!("{}{}", if self.tells == Tells::Heal { '+' } else { '-' }, self.value)
     }
 }
 
@@ -667,12 +703,19 @@ fn lamp_of(m: &Match, side: Side, level: Level) -> Vec<(f64, Lamp, usize)> {
     out
 }
 
-/// Half the box of the number `n` with its ink, across and down, with the numbers `slider` times their size.
+/// Half the box of the number `n` with its ink, across and down, with the numbers `slider` times their size; a friendly
+/// one's words stand in its box too.
 fn half_box(n: &Num, slider: f64) -> (f64, f64) {
     let size = sized(n.size, slider);
-    let w = f64::from(opening::width(&format!("-{}", n.value), size));
+    let w = f64::from(opening::width(&n.text(), size));
     // (turned a little it is a little higher, and its drop stands under it)
-    (w / 2.0 + 4.0, 3.5 * f64::from(size) + 6.0)
+    let (w, h) = (w / 2.0 + 4.0, 3.5 * f64::from(size) + 6.0);
+    if n.tells == Tells::Friendly {
+        let words = f64::from(opening::width(FRIENDLY.0, 2)) / 2.0 + 2.0;
+        (w.max(words), h + FRIENDLY.1 / 2.0)
+    } else {
+        (w, h)
+    }
 }
 
 /// `at` moved so that a box of the half size `half` round it is in the safe zone, under the rail and clear of the apps'
@@ -782,7 +825,7 @@ mod tests {
     }
 
     /// No number is smaller than the blow it tells of: every hit that took HP is told once, with what it was worth; the K.O.'s
-    /// with all its turn did to that ball, so with no less than its last blow.
+    /// with all its turn did to that ball, so with no less than its last blow. And all that was given back is told too.
     #[test]
     fn a_number_is_as_big_as_its_blow() {
         for m in MATCHES.iter() {
@@ -790,18 +833,18 @@ mod tests {
             let hits: Vec<_> = (m.turns.iter().flat_map(|turn| &turn.hits))
                 .filter(|h| h.damage > 0.0)
                 .collect();
-            assert_eq!(
-                hud.nums.len() + usize::from(hud.ko.is_some()),
-                hits.len(),
+            let (heals, blows): (Vec<&Num>, Vec<&Num>) = hud.nums.iter().partition(|n| n.tells == Tells::Heal);
+            assert_eq!(blows.len() + usize::from(hud.ko.is_some()), hits.len(), "{}", name(m));
+            let given = (m.turns.iter().flat_map(|turn| &turn.status))
+                .filter(|st| matches!(st.what, StatusKind::Healed(hp) if hp > 0.0));
+            assert!(
+                heals.iter().map(|n| (n.t, n.ball)).eq(given.map(|st| (st.t, st.ball))),
                 "{}",
                 name(m)
             );
             for h in hits {
                 let worth = h.full.max(h.damage).round() as i64;
-                let number = hud
-                    .nums
-                    .iter()
-                    .any(|n| (n.t, n.ball, n.value) == (h.t, h.ball, worth.max(1)));
+                let number = (blows.iter()).any(|n| (n.t, n.ball, n.value) == (h.t, h.ball, worth.max(1)));
                 let ko = hud
                     .ko
                     .as_ref()

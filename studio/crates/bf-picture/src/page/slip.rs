@@ -212,11 +212,11 @@ fn showing(m: &Match, t: f64) -> Option<(&Turn, Slip)> {
     Some((turn, slip))
 }
 
-/// The box the slip that shows at `t` hangs in: no number of a blow stands there.
+/// The box the slip that shows at `t` hangs in, with its ink: no number of a blow stands there.
 pub(super) fn hangs(m: &Match, t: f64) -> Option<[f64; 4]> {
     let (_, slip) = showing(m, t)?;
     let x0 = slip.left();
-    Some([x0, TOP, x0 + slip.wide().2, TOP + slip.high()].map(f64::from))
+    Some([x0 - 2, TOP - 2, x0 + slip.wide().2 + 2, TOP + slip.high() + 2].map(f64::from))
 }
 
 /// The slip of the special the turn now fires, over the finished frame at `t`.
