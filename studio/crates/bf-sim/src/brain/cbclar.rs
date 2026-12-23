@@ -45,8 +45,8 @@ const U: V2 = [S2, -S2];
 const D: V2 = [S2, S2];
 
 /// Every hit of its own is this times the design's numbers, and every hit on it counts [`FRAIL`] times (the balance).
-const TUNE: f64 = 1.9;
-const FRAIL: f64 = 1.5;
+const TUNE: f64 = 2.15;
+const FRAIL: f64 = 1.75;
 /// How differently it hits: a heavy hit is up to this much more or less, a light one that; and all the hits of a fight.
 const WILD: f64 = 0.45;
 const TAME: f64 = 0.3;
@@ -135,6 +135,8 @@ pub struct State {
     bar: i64,
     missed: Option<i64>,
     shove: Option<shove::Shove>,
+    /// Whether its last shove was the one with three toots.
+    astern: bool,
     special: Option<Special>,
     /// When its last special ended, and since when one has been waiting.
     t_done: Option<f64>,
@@ -401,7 +403,11 @@ fn fly(f: &mut Fight, k: usize, dt: f64) {
     }
     let u = clamp((f.t - fl.t0) / (fl.t1 - fl.t0).max(1e-6), 0.0, 1.0);
     // (what comes off a tyre does not slow down before the ropes)
-    let e = if fl.slam > 0.0 { u } else { ease_out(0.7 * u) / ease_out(0.7) };
+    let e = if fl.slam > 0.0 {
+        u
+    } else {
+        ease_out(0.7 * u) / ease_out(0.7)
+    };
     let high = 4.0 * fl.high * u * (1.0 - u);
     take(f, k, between(fl.from, fl.to, e), fl.foe, high);
     f.brain.cbclar[k].foe_turn += std::f64::consts::TAU * fl.turns * dt / (fl.t1 - fl.t0).max(1e-6);
@@ -727,13 +733,21 @@ fn sail(f: &mut Fight, k: usize, to: V2, speed: f64, dt: f64) -> f64 {
     let me = f.balls[k].p;
     let gap = geom::sub(to, me);
     let left = geom::norm(gap);
-    let mut way = if left > 0.05 { unit(gap) } else { dirv(f.brain.cbclar[k].th) };
+    let mut way = if left > 0.05 {
+        unit(gap)
+    } else {
+        dirv(f.brain.cbclar[k].th)
+    };
     // round the enemy, not through it
     let foe = geom::sub(f.balls[o].p, me);
     let (d, room) = (geom::norm(foe), BOW + radius(f, o) + 0.2);
     if d < room + 0.5 && d > 1e-6 && geom::dot(way, foe) > 0.0 && !f.balls[o].held {
         let n = unit(foe);
-        let side = if right_of(n, way) >= 0.0 { rot(n, 1.35) } else { rot(n, -1.35) };
+        let side = if right_of(n, way) >= 0.0 {
+            rot(n, 1.35)
+        } else {
+            rot(n, -1.35)
+        };
         let w = clamp((room + 0.5 - d) / 0.6, 0.0, 1.0);
         way = unit(between(way, side, w));
     }

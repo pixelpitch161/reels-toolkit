@@ -282,6 +282,16 @@ fn a_contrabassoon_gets_away_from_its_own_pipes() {
     assert!(first[0].0 > 5.0, "the first edition never did: {:?}", first[0]);
 }
 
+/// A CONTRABASS CLARINET's tug (its second form steers itself: the engine never walks it) keeps moving, and so does whoever
+/// it shoves about.
+#[test]
+fn a_tugboat_does_not_lie_at_anchor() {
+    let all = longest(against_all(2, &["CONTRABASS CLARINET"], 2, |s, k| {
+        [k, 1 - k].map(|i| (held(s, i, false), named(s))).to_vec()
+    }));
+    assert!(all[0].0 < 4.0, "{:?}", &all[..5]);
+}
+
 /// A TUBA in the air over its enemy (SUBSONIC) or winded after it does not charge too. Under the first edition an
 /// OOMPAH still running went on charging from up there, and knocked the enemy away from under the flop: in nearly every
 /// second one.

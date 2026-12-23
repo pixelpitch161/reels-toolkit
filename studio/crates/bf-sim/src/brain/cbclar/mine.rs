@@ -325,7 +325,11 @@ fn boom(f: &mut Fight, k: usize, s: &mut Mine, x: f64, on: i64) {
         let foe = f.balls[o].p;
         let takes = free(f, o);
         let out = geom::sub(foe, at);
-        let out = if geom::norm(out) > 0.05 { unit(out) } else { unit(geom::sub(foe, s.spot)) };
+        let out = if geom::norm(out) > 0.05 {
+            unit(out)
+        } else {
+            unit(geom::sub(foe, s.spot))
+        };
         // away from the column, but not only along the ropes
         let way = if to_rope(f, foe, out, radius(f, o)) > 1.0 {
             out

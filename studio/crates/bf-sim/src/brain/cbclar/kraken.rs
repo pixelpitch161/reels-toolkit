@@ -28,7 +28,7 @@ const HORN: f64 = 4.0;
 const FLINGS: f64 = 4.3;
 const FLIES: f64 = 0.8;
 const ENDS: f64 = 6.0;
-const GROPES: f64 = 0.75;
+const GROPES: f64 = 1.5;
 /// How far beside the enemy the arms come down, how wide they are, and how early they know where.
 const BESIDE: f64 = 1.0;
 const ARM: f64 = 0.85;
@@ -216,7 +216,12 @@ fn grope(f: &mut Fight, k: usize, s: &mut Kraken, x: f64) {
         let ahead = crate::brain::lead(f, foe, o, secs);
         let at = inside(f, geom::add(foe, geom::scale(ahead, 0.8)), radius(f, o));
         s.gropes = Some((at, there));
-        tells::publish(f, k, tells::Shape::Circle { c: at, r: 0.6 }, s.t0 + there * f.rules.beat);
+        tells::publish(
+            f,
+            k,
+            tells::Shape::Circle { c: at, r: 0.6 },
+            s.t0 + there * f.rules.beat,
+        );
         return;
     };
     if x < there {
@@ -226,6 +231,10 @@ fn grope(f: &mut Fight, k: usize, s: &mut Kraken, x: f64) {
     if got {
         s.has = Some(true);
         (s.at, s.x_in) = (foe, x);
+        if x > s.grab + 0.4 {
+            // it took a while: everything that follows is a beat later (or two)
+            s.grab = (x + 0.6).floor();
+        }
         take(f, k, foe, 4, 0.0);
         clear(f, k);
         f.ev("kcf_grab", k as i64, vec![fv(foe[0]), fv(foe[1]), iv(1)]);
@@ -265,7 +274,10 @@ fn carry(f: &mut Fight, k: usize, s: &Kraken, y: f64) {
         let sway = bf_core::dmath::sin((y - EYES) * std::f64::consts::TAU);
         let p = between(a, b, smooth(u));
         let still = smooth((y - EYES) / 0.3);
-        (geom::add(p, geom::scale(U, 0.12 * sway * still)), 0.8 * LIFT * smooth(u))
+        (
+            geom::add(p, geom::scale(U, 0.12 * sway * still)),
+            0.8 * LIFT * smooth(u),
+        )
     };
     take(f, k, p, 4, z);
     let turn = if y < SLAMS[1] { 0.6 } else { 0.15 };
@@ -290,14 +302,7 @@ fn fling(f: &mut Fight, k: usize, s: &mut Kraken) {
     let (t, secs) = (f.t, FLIES * f.rules.beat);
     pacing::flung(f, o);
     launch(f, k, to, secs, 0.5 * LIFT, 5, 1.5, DMG_FLING, KNOCK);
-    let data = vec![
-        fv(from[0]),
-        fv(from[1]),
-        fv(to[0]),
-        fv(to[1]),
-        fv(t),
-        fv(t + secs),
-    ];
+    let data = vec![fv(from[0]), fv(from[1]), fv(to[0]), fv(to[1]), fv(t), fv(t + secs)];
     f.ev("kcf_fling", k as i64, data);
 }
 

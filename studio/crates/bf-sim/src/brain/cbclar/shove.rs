@@ -34,8 +34,11 @@ const FLANK: f64 = 1.2;
 const OFF: f64 = 3.0;
 /// How far to the side of the way out from the post it shoves (radians): as it would like it, straighter, the other way.
 const ASKEW: [f64; 8] = [0.45, 0.3, 0.6, 0.15, 0.0, -0.2, -0.45, -0.7];
-/// It shoves only what is not further behind it than this (seen from the post).
-const BEHIND: f64 = 0.4;
+/// It shoves only what is not further behind it than this (seen from the post); right after three toots it goes a longer
+/// way round rather than toot three times again.
+const BEHIND: [f64; 2] = [0.7, 1.6];
+/// So far to one side of the enemy it stays on that side.
+const SIDED: f64 = 0.8;
 /// How near the front of the tyre must come: along, and to the side.
 const TOUCH: (f64, f64) = (0.6, 0.72);
 /// The longest push, how much way it leaves for the flight, and the flight's speed.
@@ -46,13 +49,13 @@ const FLIES: f64 = 10.5;
 const YANK: f64 = 1.3;
 const RUNS: f64 = 1.1;
 /// The loop: how wide it lies, how near the straight rope still trips a ball, how far the tug backs and how far it runs.
-const LOOP: f64 = 1.25;
+const LOOP: f64 = 1.35;
 const TRIPS: f64 = 0.6;
 const BACKS: f64 = 1.0;
 const AHEAD: f64 = 1.7;
 /// How fast the loop follows the enemy's feet, and until when.
 const LAYS: f64 = 5.0;
-const LIES: f64 = 2.35;
+const LIES: f64 = 2.45;
 /// Damage, of 100 HP; for every step the thing in the fog has come the flight ends harder.
 const DMG_BOMP: f64 = 3.0;
 const DMG_SLAM: f64 = 3.6;
@@ -145,7 +148,11 @@ fn way_for(f: &Fight, k: usize, foe: V2, side: f64) -> Option<V2> {
 fn foresee(f: &Fight, k: usize, secs: f64) -> V2 {
     let o = 1 - k;
     let foe = f.balls[o].p;
-    inside(f, geom::add(foe, geom::scale(lead(f, f.balls[k].p, o, secs), 0.9)), radius(f, o))
+    inside(
+        f,
+        geom::add(foe, geom::scale(lead(f, f.balls[k].p, o, secs), 0.9)),
+        radius(f, o),
+    )
 }
 
 /// The place its curve starts from: on its side of the enemy, seen from the post.
@@ -255,8 +262,13 @@ fn begin(f: &mut Fight, k: usize, dt: f64) -> bool {
     let me = f.balls[k].p;
     let foe = foresee(f, k, (1.5 - into) * beat);
     let out = unit(geom::sub(foe, post(f)));
-    let side = f.brain.cbclar[k].side;
-    let way = way_for(f, k, foe, side).filter(|_| geom::dot(geom::sub(me, foe), out) < BEHIND);
+    let rel = geom::sub(me, foe);
+    let over = right_of(out, rel);
+    if over.abs() > SIDED {
+        f.brain.cbclar[k].side = over.signum();
+    }
+    let (side, again) = (f.brain.cbclar[k].side, f.brain.cbclar[k].astern);
+    let way = way_for(f, k, foe, side).filter(|_| geom::dot(rel, out) < BEHIND[usize::from(again)]);
     let code = match way {
         None => 3,
         // (it will come round toward the way it shoves)
@@ -264,6 +276,7 @@ fn begin(f: &mut Fight, k: usize, dt: f64) -> bool {
     };
     let st = &mut f.brain.cbclar[k];
     st.bar = bar;
+    st.astern = code == 3;
     toot(f, k, code, t0);
     f.brain.cbclar[k].shove = Some(Shove {
         t0,
@@ -380,9 +393,7 @@ fn sails(f: &mut Fight, k: usize, s: &mut Shove, x: f64, dt: f64) {
     // it takes a moment to gather way
     let u = u * (0.45 + 0.55 * u);
     let v = 1.0 - u;
-    let on = |i: usize| {
-        v * v * v * s.from[i] + 3.0 * v * v * u * b[i] + 3.0 * v * u * u * c[i] + u * u * u * q[i]
-    };
+    let on = |i: usize| v * v * v * s.from[i] + 3.0 * v * v * u * b[i] + 3.0 * v * u * u * c[i] + u * u * u * q[i];
     let slope = |i: usize| v * v * (b[i] - s.from[i]) + 2.0 * v * u * (c[i] - b[i]) + u * u * (q[i] - c[i]);
     let (p, along) = ([on(0), on(1)], [slope(0), slope(1)]);
     if geom::norm(along) > 1e-6 {
@@ -401,15 +412,7 @@ fn bomp(f: &mut Fight, k: usize, s: &mut Shove) {
     let (w, front) = (s.way, geom::add(me, geom::scale(s.way, BOW)));
     (s.x0, s.from, s.was, s.off) = (BOMPS, me, me, [0.0, 0.0]);
     f.brain.cbclar[k].look = Some(ang(w));
-    let bomp = |hit: bool| {
-        vec![
-            fv(front[0]),
-            fv(front[1]),
-            fv(w[0]),
-            fv(w[1]),
-            iv(i64::from(hit)),
-        ]
-    };
+    let bomp = |hit: bool| vec![fv(front[0]), fv(front[1]), fv(w[0]), fv(w[1]), iv(i64::from(hit))];
     let pushable = near && free(f, o);
     if pushable && hit(f, k, DMG_BOMP, "bomp", foe, true) {
         f.ev("kc_bomp", k as i64, bomp(true));
@@ -423,7 +426,11 @@ fn bomp(f: &mut Fight, k: usize, s: &mut Shove) {
     let hurt = near && !pushable && !gone(f, o) && hit(f, k, DMG_BUMP, "bomp", foe, true);
     f.ev("kc_bomp", k as i64, bomp(hurt));
     s.part = Part::Misses;
-    s.far = if hurt { 0.0 } else { to_rope(f, me, w, radius(f, k) + EDGE).min(RUNS) };
+    s.far = if hurt {
+        0.0
+    } else {
+        to_rope(f, me, w, radius(f, k) + EDGE).min(RUNS)
+    };
     if hurt {
         // it does not give way: the tug does
         f.knock(o, w, KNOCK_BUMP * 0.5);
@@ -475,7 +482,17 @@ fn twang(f: &mut Fight, k: usize, s: &mut Shove, x: f64) {
         let to = geom::add(foe, geom::scale(way, room));
         let high = 0.25 + 0.2 * room;
         let slam = DMG_SLAM + DMG_STEP * steps as f64;
-        launch(f, k, to, (room / FLIES).max(0.05), high, 2, 0.5 * room, slam, KNOCK_SLAM);
+        launch(
+            f,
+            k,
+            to,
+            (room / FLIES).max(0.05),
+            high,
+            2,
+            0.5 * room,
+            slam,
+            KNOCK_SLAM,
+        );
     }
     let steps = f.brain.cbclar[k].steps;
     let data = vec![
@@ -538,9 +555,10 @@ fn astern(f: &mut Fight, k: usize, s: &mut Shove, x: f64, dt: f64) {
     }
 }
 
-/// The loop is dragged after the enemy's feet.
+/// The loop is dragged to where the enemy's feet will be when it snaps.
 fn follow(f: &Fight, k: usize, s: &mut Shove, dt: f64) {
-    let gap = geom::sub(f.balls[1 - k].p, s.aim);
+    let secs = s.t0 + TWANGS * f.rules.beat - f.t;
+    let gap = geom::sub(foresee(f, k, 0.8 * secs), s.aim);
     let d = geom::norm(gap);
     s.aim = geom::add(s.aim, geom::scale(gap, (LAYS * dt / d.max(1e-6)).min(1.0)));
 }
@@ -599,13 +617,7 @@ fn snap(f: &mut Fight, k: usize, s: &mut Shove) {
             launch(f, k, to, 0.42, 1.5, 3, 1.0, 0.0, KNOCK_SNAP);
         }
     }
-    let data = vec![
-        fv(foe[0]),
-        fv(foe[1]),
-        fv(way[0]),
-        fv(way[1]),
-        iv(i64::from(hurt)),
-    ];
+    let data = vec![fv(foe[0]), fv(foe[1]), fv(way[0]), fv(way[1]), iv(i64::from(hurt))];
     f.ev("kc_snap", k as i64, data);
     (s.part, s.x0, s.from, s.was, s.off) = (Part::Yanked, TWANGS, me, me, [0.0, 0.0]);
     s.far = (dist(me, p) - 1.6).clamp(0.0, 0.5);

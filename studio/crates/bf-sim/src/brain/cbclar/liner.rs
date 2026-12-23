@@ -184,7 +184,10 @@ pub(super) fn step(f: &mut Fight, k: usize, mut s: Liner, torn: bool) -> Option<
                 let u = clamp((x - s.x_in) / (hits - s.x_in), 0.0, 1.0);
                 let to = on_stem(f, x);
                 // a step back first
-                let back = geom::scale(unit(geom::sub(s.at, to)), 0.35 * bf_core::dmath::sin(std::f64::consts::PI * (u / 0.4).min(1.0)));
+                let back = geom::scale(
+                    unit(geom::sub(s.at, to)),
+                    0.35 * bf_core::dmath::sin(std::f64::consts::PI * (u / 0.4).min(1.0)),
+                );
                 let p = geom::add(between(s.at, to, clamp((u - 0.3) / 0.7, 0.0, 1.0)), back);
                 take(f, k, p, 7, 0.0);
             } else {
