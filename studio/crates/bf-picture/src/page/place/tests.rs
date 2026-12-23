@@ -122,7 +122,7 @@ fn nothing_on_the_counter_hides_a_ball_or_the_music() {
                 for i in (0..W * H).filter(|i| stands.at(i % W, i / W).is_some()) {
                     let (x, y) = to_page(d.view, (i % W) as f64 + 0.5, (i / W) as f64 + 0.5);
                     let music = x > RIM && x < PAGE_W - RIM && y > RIM && y < PAGE_H - RIM;
-                    let ball = (w.balls.iter()).find(|b| (b.at.0 - x).hypot(b.at.1 - y) < b.r);
+                    let ball = (w.balls.iter()).find(|b| (b.at.0 - x).hypot(b.at.1 - y) < b.r / d.z());
                     assert!(
                         !music && ball.is_none(),
                         "{} at {t:.2} s: something of the counter's stands at ({x:.0}, {y:.0}), over {}",
@@ -147,6 +147,8 @@ fn the_light_never_jumps() {
     for k in [1, 6] {
         let pic = picture(k);
         let mut before: Option<Vec<f64>> = None;
+        // the largest step, and where and when it is
+        let mut most = (0.0_f64, String::new());
         for f in (0..pic.nf()).step_by(4) {
             let t = pic.screen.times.room(seconds(f));
             let d = Draw {
@@ -159,14 +161,14 @@ fn the_light_never_jumps() {
             let now = (w.dim == 0.0 && t >= 0.0).then(|| points().map(|at| paper(&w, at)).collect::<Vec<_>>());
             if let (Some(a), Some(b)) = (&before, &now) {
                 for ((a, b), at) in a.iter().zip(b).zip(points()) {
-                    assert!(
-                        (a - b).abs() <= 20.0,
-                        "{} at {t:.2} s: the paper at {at:?} goes from L* {a:.1} to {b:.1} in 4 frames",
-                        name(pic.record()),
-                    );
+                    if (a - b).abs() > most.0 {
+                        let what = format!("at {t:.2} s the paper at {at:?} goes from L* {a:.1} to {b:.1} in 4 frames");
+                        most = ((a - b).abs(), what);
+                    }
                 }
             }
             before = now;
         }
+        assert!(most.0 <= 20.0, "{}: {}", name(pic.record()), most.1);
     }
 }

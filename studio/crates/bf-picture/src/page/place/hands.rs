@@ -509,7 +509,7 @@ fn lit(hand: &Hand, s: &Spot, (u, v): (f64, f64), n: [f64; 3], l: &Light, bayer:
     let val = dot3(n, l.from).max(0.0);
     let cloth = |c: Rgb, v: f64| -> Rgb { std::array::from_fn(|i| c[i] * (l.amb[i] + l.key[i] * v * 1.02)) };
     let skin = &SKINS[hand.skin];
-    let tv = (0.10 + val * (0.30 + 0.95 * l.pool)).clamp(0.0, 1.0);
+    let tv = (0.10 + val * (0.36 + 0.98 * l.pool)).clamp(0.0, 1.0);
     let room: Rgb = std::array::from_fn(|c| (l.amb[c] + l.key[c]).min(1.0));
     let mut c = match s.part {
         CLOTH => cloth(woven(&hand.sleeve, u, v, false), val),

@@ -111,7 +111,7 @@ const GLASS_DIM: f64 = 0.5;
 const SHADE_EDGE: (f64, f64) = (0.80, 0.86);
 /// The knee: from this brightest channel up a colour is pressed together, so much more at the most, the faster the
 /// smaller the third number; its hue stays.
-const KNEE: (f64, f64, f64) = (205.0, 42.0, 60.0);
+const KNEE: (f64, f64, f64) = (212.0, 42.0, 55.0);
 /// The eye's height over the view's middle.
 const EYE_Z: f64 = 700.0;
 /// A side light's strength over its colour's largest channel (Boxing's corner lights).
@@ -248,7 +248,7 @@ impl<'a> World<'a> {
     /// page does not reach, the brightest pressed together ([`knee`]) and dithered in steps of 5. Each pixel is its
     /// middle's; one the page's edge crosses is mixed by how much of it the page covers.
     pub(crate) fn backdrop(&self, arr: &mut Img<f32>) {
-        let unlit = Unlit::new(self, true);
+        let unlit = Unlit::new(self);
         let embers = self.embers();
         let view = self.d.view;
         let middle = |sx: usize, sy: usize| to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
@@ -814,118 +814,43 @@ pub(crate) struct Unlit {
 
 impl Unlit {
     /// The page of the world `w` before light: the bare page through its camera ([`super::paper::Paper::view`]),
-    /// scorched and torn where the bites reached ([`Settled::scorch`]), with the specials' marks on it if `marks`
-    /// ([`specials::marks`]), and the cover's relief at the frame's time over the page it reads ([`World::seen`]).
-    fn new(w: &World, marks: bool) -> Unlit {
-        let mut unlit = Unlit::on(w.d.pic.paper.view(w.d.view), w.d, marks, w.seen(), &w.struck.marks);
-        w.d.pic.scene.spills.soak(&mut unlit.paper, w.d, w.now);
-        w.struck.paint(&mut unlit.paper);
-        unlit.mats = vec![false; W * H];
-        mat::lay(&mut unlit.paper, &mut unlit.mats, w.d, &w.mats);
-        unlit
+    /// scorched and torn where the bites reached ([`Settled::scorch`]), with the specials' marks on it
+    /// ([`specials::marks`]), what was spilled and struck there and the balls' mats; and the cover's relief at the
+    /// frame's time over the page it reads ([`World::seen`]).
+    fn new(w: &World) -> Unlit {
+        let scene = &w.d.pic.scene;
+        let mut paper = w.d.pic.paper.view(w.d.view);
+        let page = scene.page.settled(w.d);
+        page.scorch(&mut paper);
+        specials::marks(&mut paper, w.d, &page, &w.struck.marks);
+        scene.spills.soak(&mut paper, w.d, w.now);
+        w.struck.paint(&mut paper);
+        let mut mats = vec![false; W * H];
+        mat::lay(&mut paper, &mut mats, w.d, &w.mats);
+        Unlit {
+            paper,
+            page,
+            fields: scene.relief.at(w.d.p, w.seen()),
+            mats,
+        }
     }
 
     /// Whether a ball's mat covers the screen pixel (`sx`, `sy`).
     fn covered(&self, sx: usize, sy: usize) -> bool {
-        self.mats.get(sy * W + sx).copied().unwrap_or(false)
-    }
-
-    /// The page of the frame `d` before light on its bare `paper`, its cover's relief read over the page rectangle
-    /// `seen`.
-    fn on(mut paper: Rgb8, d: &Draw, marks: bool, seen: [f64; 4], shown: &[usize]) -> Unlit {
-        let page = scorched(&mut paper, d, marks, shown);
-        Unlit {
-            paper,
-            page,
-            fields: d.pic.scene.relief.at(d.p, seen),
-            mats: Vec::new(),
-        }
+        self.mats[sy * W + sx]
     }
 
     /// The ink's colour before light at the screen pixel (`sx`, `sy`): [`INK_ALB`], singed as far as the bites singed
     /// it there.
     fn ink(&self, sx: usize, sy: usize) -> [f64; 3] {
-        singed(&self.page, sx, sy)
+        let k = self.page.singe(sx, sy);
+        std::array::from_fn(|c| INK_ALB[c] + (SINGED_INK[c] - INK_ALB[c]) * k)
     }
-
-    /// What lies at the page point (`x`, `y`): what is round the page (0), the paper (1) or the ink (2).
-    #[cfg(test)]
-    fn under(&self, x: f64, y: f64) -> u8 {
-        if !on_page(x, y) {
-            0
-        } else if self.fields.ink(x, y) {
-            2
-        } else {
-            1
-        }
-    }
-
-    /// Its colours before light through the camera `view`, in the screen box `b` (its first column and row, and one past
-    /// its last): at each pixel's middle the ink where the relief holds ink, and the paper elsewhere.
-    #[cfg(test)]
-    fn albedo(mut self, view: (f64, f64, f64), [x0, y0, x1, y1]: [usize; 4]) -> Rgb8 {
-        for sy in y0..y1 {
-            for sx in x0..x1 {
-                let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
-                if self.under(x, y) == 2 {
-                    let ink = self.ink(sx, sy).map(|c| (c + 0.5).clamp(0.0, 255.0) as u8);
-                    self.paper.px_mut(sx, sy).copy_from_slice(&ink);
-                }
-            }
-        }
-        self.paper
-    }
-}
-
-/// The bare page `paper` through the camera of `d` as it is at the frame's time, before light: scorched and torn where
-/// the bites reached ([`Settled::scorch`]), with the specials' marks on it if `marks` ([`specials::marks`]); and what
-/// the page's steps left, for the ink's singe.
-fn scorched(paper: &mut Rgb8, d: &Draw, marks: bool, shown: &[usize]) -> Settled {
-    let page = d.pic.scene.page.settled(d);
-    page.scorch(paper);
-    if marks {
-        specials::marks(paper, d, &page, shown);
-    }
-    page
 }
 
 /// The column (or row) `by` pixels from `s`, on a picture `n` across (or down).
 fn moved(s: usize, by: f64, n: usize) -> usize {
     (s as f64 + 0.5 + by).clamp(0.0, n as f64 - 1.0) as usize
-}
-
-/// The ink's colour before light at the screen pixel (`sx`, `sy`): [`INK_ALB`], singed as far as the bites of `page`
-/// singed it there.
-fn singed(page: &Settled, sx: usize, sy: usize) -> [f64; 3] {
-    let k = page.singe(sx, sy);
-    std::array::from_fn(|c| INK_ALB[c] + (SINGED_INK[c] - INK_ALB[c]) * k)
-}
-
-/// The page's colours before light through the frame's camera: the bare page, the bites scorched into it, the
-/// specials' marks if `marks`, and the ink ([`INK_ALB`], singed near the bites) where the cover's relief stands at each
-/// pixel's middle ([`Unlit`]). (The lit page lights them where it samples them; the tests read them here.)
-#[cfg(test)]
-pub(crate) fn albedo_view(w: &World, marks: bool) -> Rgb8 {
-    Unlit::new(w, marks).albedo(w.d.view, [0, 0, W, H])
-}
-
-/// [`albedo_view`] of the frame `d` in the screen box `b` alone (its first column and row, and one past its last), black
-/// outside it: for the tests that look at a few pixels of many frames, at the cost of those pixels.
-#[cfg(test)]
-pub(crate) fn albedo_in(d: &Draw, marks: bool, b: [usize; 4]) -> Rgb8 {
-    let [x0, y0, x1, y1] = b;
-    let mut bare = Img::new(W, H, 3);
-    if let Some(lens) = d.pic.paper.lens(d.view) {
-        for sy in y0..y1 {
-            for sx in x0..x1 {
-                let c = d.pic.paper.at(&lens, sx, sy).map(|v| (v + 0.5).clamp(0.0, 255.0) as u8);
-                bare.px_mut(sx, sy).copy_from_slice(&c);
-            }
-        }
-    }
-    let (left, top) = to_page(d.view, x0 as f64, y0 as f64);
-    let (right, bottom) = to_page(d.view, x1 as f64, y1 as f64);
-    Unlit::on(bare, d, marks, [left, top, right, bottom], &[]).albedo(d.view, b)
 }
 
 /// Whether the page point (`x`, `y`) lies on the page.

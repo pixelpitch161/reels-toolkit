@@ -102,10 +102,10 @@ struct State {
 }
 
 /// The pool's cone while a side aims: about 4.4 ball radii of the ball it stands over (r02 3.8), measured on the screen.
-const AIM_CONE: [f64; 4] = [105.0, 16.0, 0.80, 1.04];
+const AIM_CONE: [f64; 4] = [105.0, 16.0, 0.82, 1.20];
 /// The cone on the one of a hit of the least force and of the most: the harder the blow, the closer and the darker
 /// round it.
-const HIT_CONE: [[f64; 4]; 2] = [[112.0, 20.0, 0.88, 1.05], [96.0, 20.0, 0.72, 1.10]];
+const HIT_CONE: [[f64; 4]; 2] = [[112.0, 26.0, 0.88, 1.20], [98.0, 28.0, 0.76, 1.28]];
 /// What a cone opens to once the blow has had its effect, and when it starts to and how long it takes (seconds after the
 /// turn's last hit, r02 3.8).
 const OPEN_CONE: (f64, f64) = (150.0, 0.94);
@@ -177,7 +177,7 @@ impl State {
             off: [-20.0, -30.0, 130.0],
             pool: (60.0, 200.0),
             spill: 0.06,
-            cone: [92.0, 16.0, 0.50, 1.12],
+            cone: [92.0, 16.0, 0.52, 1.24],
             sides: halves((0.55, 0.16), s),
             tubes: halves((1.7, 0.18), s),
             bottles: BOTTLES.1,
@@ -194,7 +194,7 @@ impl State {
             off: [-70.0, -55.0, 150.0],
             pool: (60.0, 240.0),
             spill: 0.10,
-            cone: [104.0, 24.0, 0.66, 1.14],
+            cone: [104.0, 24.0, 0.68, 1.24],
             sides: halves((0.65, 0.25), s),
             tubes: halves((1.9, 0.35), s),
             bottles: 0.6,
@@ -221,7 +221,7 @@ impl State {
             off: [75.0, -75.0, 110.0],
             pool: (70.0, 300.0),
             spill: 0.10,
-            cone: [112.0, 40.0, 0.62, 1.12],
+            cone: [112.0, 40.0, 0.64, 1.24],
             sides: halves((0.95, 0.02), s),
             tubes: halves((2.1, 0.04), s),
             bottles: 0.6,
@@ -236,7 +236,7 @@ impl State {
             off: [-20.0, -35.0, 260.0],
             pool: (76.0, 260.0),
             spill: 0.10,
-            cone: [128.0, 30.0, 0.74, 1.06],
+            cone: [128.0, 30.0, 0.76, 1.20],
             sides: halves((0.70, 0.06), s),
             tubes: halves((1.5, 0.04), s),
             lean: 1.0,
@@ -492,11 +492,11 @@ impl Lamp {
     /// How much of the bright line on the cone's edge lies at the page point (`x`, `y`) at the zoom `z`, 0 to 1.
     pub(crate) fn rim(&self, x: f64, y: f64, z: f64) -> f64 {
         let c = &self.cone;
-        let e = (self.off(x, y, z) - c.r - 0.5 * c.soft) / RIM;
+        let e = (self.off(x, y, z) - c.r - 0.5 * c.soft) / RIM.0;
         if e.abs() > 3.0 {
             return 0.0;
         }
-        dmath::exp(-e * e) * (1.0 - c.dark)
+        RIM.1 * dmath::exp(-e * e) * (1.0 - c.dark)
     }
 
     /// How far off the cone's middle the page point (`x`, `y`) lies, in pixels at the zoom `z`.
@@ -506,8 +506,8 @@ impl Lamp {
     }
 }
 
-/// How wide the bright line on the cone's edge is, in pixels.
-const RIM: f64 = 2.2;
+/// The bright line on the cone's edge: how wide it is, in pixels, and how strong. It is light, not a ring somebody drew.
+const RIM: (f64, f64) = (2.8, 0.6);
 /// The colour of the light inside the cone and of what is left outside it.
 const IN_CONE: [f64; 3] = [1.0, 0.985, 0.95];
 const OUT_OF_IT: [f64; 3] = [1.02, 0.86, 0.93];

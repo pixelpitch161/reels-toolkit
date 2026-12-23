@@ -444,40 +444,6 @@ fn plain_sprites_are_discs() {
     assert!(sprites.at(90) == sprites.at(BallSprites::MAX_R));
 }
 
-/// A box of the page before light is the whole view's there ([`lit::albedo_in`], [`lit::albedo_view`]), with the
-/// specials' marks and without, so the tests that look at a few pixels of many frames see what the page holds: at the
-/// ends of three matches with marks on the page, boxes round its middle and at its corners, and a single pixel.
-#[test]
-fn a_box_of_the_page_is_the_whole_views() {
-    for k in [0, 47, 57] {
-        let pic = picture(k);
-        let m = pic.record();
-        let end = picture_time(m, (pic.nf() - 1) as f64 / f64::from(FPS));
-        let mk = (m.turns.iter().flat_map(|turn| &turn.marks).next()).expect("a mark on the page");
-        for view in [WHOLE, (mk.x, mk.y, 1.0), (30.0, 610.0, 0.8)] {
-            let d = Draw {
-                pic: &pic,
-                p: end,
-                view,
-            };
-            for marks in [false, true] {
-                let whole = lit::albedo_view(&lit::World::new(&d, None), marks);
-                for b in [
-                    [130, 250, 240, 390],
-                    [0, 0, 60, 40],
-                    [300, 560, W, H],
-                    [181, 322, 182, 323],
-                ] {
-                    let part = lit::albedo_in(&d, marks, b);
-                    let [x0, y0, x1, y1] = b;
-                    let same = (y0..y1).all(|y| (x0..x1).all(|x| part.px(x, y) == whole.px(x, y)));
-                    assert!(same, "{}: the box {b:?} through {view:?}, marks {marks}", name(m));
-                }
-            }
-        }
-    }
-}
-
 /// A colour's lightness, its luma (Rec. 601): 0 to 255, the ink 28.6 and the paper 236.3.
 pub(super) fn luma(c: &[u8]) -> f64 {
     0.299 * f64::from(c[0]) + 0.587 * f64::from(c[1]) + 0.114 * f64::from(c[2])

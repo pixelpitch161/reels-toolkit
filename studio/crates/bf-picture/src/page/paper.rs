@@ -1,12 +1,13 @@
 //! The page as printed (design 5.2, one look: paper and ink): old paper with a faint fibre drawn from the match's seed,
 //! browner toward its edges, four staff systems across it (lines 9 apart) with bar lines every 124 and a treble clef at
 //! each system's start, a tune printed small on them wherever neither a ball nor a piece of cover stands, and the cover
-//! in ink, each piece the exact shape the engine's cover has ([`CoverPiece::contains`]). Round the page is the desk.
+//! in ink, each piece the exact shape the engine's cover has ([`CoverPiece::contains`]). What lies round the page is
+//! the place's ([`super::place`]); a page alone has the desk's plain colour there ([`DESK`]).
 //!
-//! The page is drawn once, at two pixels a unit (1440 by 1280), smoothed at every edge, and kept with its halvings down
-//! to 180 by 160 (a mip pyramid). A frame samples it through the camera from the two halvings nearest its zoom,
+//! The page is drawn once, at two pixels a unit (1440 by 784), smoothed at every edge, and kept with its halvings down
+//! to 180 by 98 (a mip pyramid). A frame samples it through the camera from the two halvings nearest its zoom,
 //! bilinear in each and mixed between them (trilinear), so the thin staff lines neither shimmer nor pop as the camera
-//! glides. At zoom 0.5 a frame is the 360 by 320 halving itself, pixel for pixel.
+//! glides. At zoom 0.5 a frame is the 360 by 196 halving itself, pixel for pixel.
 //!
 //! A video's page is printed bare, with no cover: the paper with its fibre and its staves, on which its frames stand the
 //! cover in relief ([`super::relief`]), and what a bite scorches where it reached the paper ([`Paper::at`],

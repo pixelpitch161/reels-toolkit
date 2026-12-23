@@ -72,10 +72,11 @@ pub(super) fn draw(layer: &mut Layer, cam: &Cam, w: &World) {
         return;
     }
     let middle = (m.balls[ball].x * SMALL, m.balls[ball].y * SMALL);
-    // what stands in the way
+    // what stands in the way (a ball's radius is in the screen's pixels)
+    let z = w.d.z();
     let others: Vec<((f64, f64), f64)> = (w.balls.iter())
         .filter(|b| b.ball != ball)
-        .map(|b| ((b.at.0 * SMALL, b.at.1 * SMALL), b.r * SMALL))
+        .map(|b| ((b.at.0 * SMALL, b.at.1 * SMALL), b.r / z * SMALL))
         .collect();
     let comes = (1.0 + since / (COMES.2 * beat)).clamp(0.0, 1.0);
     let out = (1.0 - comes) * (1.0 - comes);

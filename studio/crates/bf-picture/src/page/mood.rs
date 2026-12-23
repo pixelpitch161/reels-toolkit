@@ -50,7 +50,7 @@ pub const MOOD: Mood = Mood {
     key_off: [-25.0, -40.0, 310.0],
     pool: (66.0, 228.0),
     shade: 0.22,
-    spill: 0.13,
+    spill: 0.16,
     side_k: [0.40, 0.42],
     side_r: 150.0,
     side_h: 45.0,

@@ -1,7 +1,7 @@
 //! The kit draws Bar Fight (the Bar Fight look plan, Task V9): the page's world through the Boxing look kit
 //! ([`crate::boxlook`]), its light, its post chain and its view; the balls on it are the page's own ([`balls::draw`]).
 //!
-//! - The kit's floor is the page ([`FLOOR`]: 720 x 640 units, a ball the engine's 22), so a ball is Boxing's ball at
+//! - The kit's floor is the page ([`FLOOR`]: 720 x 392 units, a ball the engine's 22), so a ball is Boxing's ball at
 //!   zoom 1. Its options ([`bar_kit_options`]) are a camera looking straight down with its optical centre on the
 //!   follow cam's middle row, and the kit sees the page through its straight-down orthographic view on the follow
 //!   cam's centre at its zoom ([`BarPicture::kit_view`](super::BarPicture::kit_view)): a page point, at any height,
