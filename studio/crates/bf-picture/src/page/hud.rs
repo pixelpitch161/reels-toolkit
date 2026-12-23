@@ -85,6 +85,8 @@ const KO: Poster = Poster {
 const KO_AT: (f64, f64) = (175.0, 230.0);
 const KO_SLAMS: (f64, f64) = (0.55, 0.10);
 const KO_PUNCH: (f64, f64) = (0.05, 0.07);
+/// Over how many frames its gold comes up as it slams in: so much of it in one frame would be a flash.
+const KO_GLOWS: f64 = 3.0;
 /// The blow's number under it: its middle, its letters' size, on which beat after the blow it comes, and from how much
 /// bigger.
 const KO_NUMBER: ((f64, f64), u32, f64, f64) = ((176.0, 404.0), 6, 1.0, 0.7);
@@ -574,7 +576,8 @@ impl Hud {
                 size: KO.size * (1.0 + slam) * (1.0 + punch),
                 ..KO
             };
-            let on = word.write(img, "K.O.!", (KO_AT.0, KO_AT.1 - up * gone), 1.0);
+            let there = ((v / F + 1.0) / KO_GLOWS).min(1.0);
+            let on = word.write(img, "K.O.!", (KO_AT.0, KO_AT.1 - up * gone), there);
             // (still landing or on its way out it is not there to be read)
             if v >= KO_SLAMS.1 && gone <= 0.0 {
                 note(log, on, "K.O.!");
