@@ -21,7 +21,8 @@
 //!   ([`World::ball_shade`]), on the paper, the ink and the desk, and on the line-up card's sheet while the card shows.
 //! - [`World::over_world`]: what is drawn over the page and the balls, its light added, what is solid of it mixed in:
 //!   each turn's special's sight ([`specials::sights`]), what the balls wear ([`balls::states`]), then each turn's
-//!   target ring ([`balls::ring`]), its shots and its hits' sparks ([`super::shots::fly`]).
+//!   target ring ([`balls::ring`]), the shots its special drops ([`specials::drops`]), its other shots and its hits'
+//!   sparks ([`super::shots::fly`]).
 //! - [`World::glows`]: the glows the page files.
 //!
 //! The kit runs the stages as its hooks ([`super::world`]): the backdrop under the glass balls it draws, what lives on
@@ -344,10 +345,11 @@ impl<'a> World<'a> {
     }
 
     /// What is drawn over the page and the balls, into `arr` (0 to 255 a channel before the clip): its light is added,
-    /// what is solid of it (a dome's glass, ice, a charge's glyph, a big shot) mixed in over what lies there. It is
-    /// each turn still on the page's special's sight ([`specials::sights`]; a cover's fog mixed in over what lies
-    /// under it), what each ball standing on the page, or flying back to the line-up card, wears ([`balls::states`]),
-    /// then each turn's target ring ([`balls::ring`]), its shots and its hits' sparks ([`shots::fly`]).
+    /// what is solid of it (a dome's glass, ice, a cover's fog, a charge's glyph, a big shot) mixed in over what lies
+    /// there. It is each turn still on the page's special's sight ([`specials::sights`]), what each ball standing on
+    /// the page, or flying back to the line-up card, wears ([`balls::states`]), then each turn's target ring
+    /// ([`balls::ring`]), the shots its special drops ([`specials::drops`]), its other shots and its hits' sparks
+    /// ([`shots::fly`]): a shot in the air is nearer the camera than the balls and their domes.
     pub(crate) fn over_world(&self, arr: &mut Img<f32>) {
         let d = self.d;
         for k in d.turns() {
@@ -357,6 +359,7 @@ impl<'a> World<'a> {
         balls::states(arr, self, &self.card);
         for k in d.turns() {
             balls::ring(arr, d, k);
+            specials::drops(arr, self, k);
             shots::fly(arr, d, k);
         }
     }

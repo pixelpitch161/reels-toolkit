@@ -2313,10 +2313,13 @@ fn first_special(form: Form, ok: impl Fn(&Turn) -> bool) -> (usize, usize) {
         .unwrap_or_else(|| panic!("no {form:?} in the sample"))
 }
 
-/// The light the turn `k`'s special's sight adds at the picture time `p` through `view`, on a flat picture at `on`.
+/// The turn `k`'s special's sight at the picture time `p` through `view`, with the shots it drops, alone on a flat
+/// picture at `on`.
 fn sight_on(pic: &BarPicture, k: usize, p: f64, view: (f64, f64, f64), on: f32) -> Img<f32> {
-    let mut arr = flat(on);
-    sights(&mut arr, &World::new(&Draw { pic, p, view }, None), k);
+    let (d, mut arr) = (Draw { pic, p, view }, flat(on));
+    let w = World::new(&d, None);
+    sights(&mut arr, &w, k);
+    specials::drops(&mut arr, &w, k);
     arr
 }
 
@@ -2450,6 +2453,74 @@ fn a_falling_shot_comes_down_onto_its_ball() {
             name(m)
         );
     }
+}
+
+#[test]
+fn a_falling_shot_is_drawn_over_its_balls_dome() {
+    // seen from above, a shot coming down is nearer than the glass dome of the ball it lands on, which stands whole
+    // until the hit breaks it: the sample's first every ball and its first crash onto a ball, that ball under a dome
+    // from the aim on, all that is drawn over the balls ([`World::over_world`]) on paper, through a view at z 0.66 on
+    // the ball. At a half, three quarters and nineteen twentieths of its fall the dome shows inside the shot's body
+    // (where its glyph hides nine tenths of what lies under it) by no more than the tenth that a big shot lets through,
+    // on every channel of every pixel (within a tenth of a level). And a dome is there to hide: before any shot is
+    // drawn it changes 60 of those pixels or more by 20 levels
+    let onto = |turn: &Turn| turn.hits.iter().any(|h| h.t == turn.t_one);
+    let mut shows = Vec::new();
+    for form in [Form::EveryBall, Form::Crash] {
+        let (j, k) = first_special(form, onto);
+        let (m, turn) = (&MATCHES[j], &MATCHES[j].turns[k]);
+        let ball = (turn.hits.iter()).find(|h| h.t == turn.t_one).expect("a hit").ball;
+        let view = (m.balls[ball].x, m.balls[ball].y, 0.66);
+        let (bare, domed) = (wearing(m, &[]), wearing(m, &[(turn.t_aim, ball, StatusKind::Shield)]));
+        let mut there = 0;
+        for u in [0.5, 0.75, 0.95] {
+            let p = turn.t_one - (1.0 - u) * m.clock.bar / 4.0;
+            let d = Draw { pic: &bare, p, view };
+            let fall = (specials::falls(&d, k).into_iter())
+                .find(|fall| fall.to == (view.0, view.1))
+                .expect("a fall");
+            let [paper, black] = [PAPER as f32, 0.0].map(|on| falling_glyph(on, fall.look, fall.seen(&d), p, [0.0; 3]));
+            let body = |i: usize| paper.data[i] - black.data[i] <= 0.1 * PAPER as f32 + 0.01;
+            // how far the dome changes each channel of each pixel of what `draw` draws on paper
+            let change = |draw: &dyn Fn(&World, &mut Img<f32>)| -> Vec<f32> {
+                let [with, without] = [&domed, &bare].map(|pic| {
+                    let mut arr = flat(PAPER as f32);
+                    draw(&World::new(&Draw { pic, p, view }, None), &mut arr);
+                    arr
+                });
+                (with.data.iter().zip(&without.data))
+                    .map(|(a, b)| (a - b).abs())
+                    .collect()
+            };
+            let under = change(&|w, arr| {
+                w.d.turns().for_each(|k| sights(arr, w, k));
+                balls::states(arr, w, &w.balls);
+            });
+            let drawn = change(&|w, arr| w.over_world(arr));
+            there += (0..W * H).filter(|&i| body(3 * i) && under[3 * i] >= 20.0).count();
+            let worst = (0..drawn.len())
+                .filter(|&i| body(i) && drawn[i] > 0.1 * under[i] + 0.1)
+                .max_by(|&a, &b| drawn[a].total_cmp(&drawn[b]));
+            if let Some(i) = worst {
+                shows.push(format!(
+                    "{} {form:?} at {u}: by {:.0} levels, the dome before any shot by {:.0}",
+                    name(m),
+                    drawn[i],
+                    under[i]
+                ));
+            }
+        }
+        assert!(
+            there >= 60,
+            "{} {form:?}: the shot hides {there} pixels of a dome",
+            name(m)
+        );
+    }
+    assert!(
+        shows.is_empty(),
+        "the dome shows inside the shot:\n{}",
+        shows.join("\n")
+    );
 }
 
 #[test]
