@@ -250,10 +250,14 @@ impl Shots<'_> {
                 // whoever has the turn waits for it
                 quiet.push((b.t, b.t + beat / 2.0));
             }
+            let Some(call) = call else { continue };
             if usize::from(turn.side) != k {
+                // what this side's dome throws back at the shooter
+                for b in turn.blows.iter().filter(|b| b.force != Force::GoesOff && usize::from(b.by) == k) {
+                    out.strikes.push((vec![figures.throws_back(b.t, call)?], false));
+                }
                 continue;
             }
-            let Some(call) = call else { continue };
             last = Some(call);
             let mut mine = turn.blows.iter().filter(|b| b.force != Force::GoesOff);
             if mine.next().is_none() {

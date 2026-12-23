@@ -548,7 +548,8 @@ impl Figures<'_> {
     /// The strikes of `turn`'s blows by this side's shooter with the attack `call`, each with what rings on after it.
     pub fn strikes(&self, turn: &BarTurn, call: &Call) -> Result<Vec<Told>, ContentError> {
         let beat = self.beat();
-        let mine: Vec<&Blow> = turn.blows.iter().filter(|b| b.force != Force::GoesOff).collect();
+        let own = |b: &&Blow| b.force != Force::GoesOff && b.by == turn.side;
+        let mine: Vec<&Blow> = turn.blows.iter().filter(own).collect();
         let Some(first) = mine.first() else {
             return Ok(Vec::new());
         };
@@ -683,6 +684,16 @@ impl Figures<'_> {
             ways: self.sheet.heavy_hit.to_vec(),
             hard: true,
             ..Told::plain(t, 0.6 * self.beat(), tones.chord(-1))
+        })
+    }
+
+    /// The attack `call` of the other side, thrown back at `t` by this side's dome: its note, struck by this instrument.
+    pub fn throws_back(&self, t: f64, call: &Call) -> Result<Told, ContentError> {
+        let tones = self.tones(Some(call), t)?;
+        Ok(Told {
+            ways: self.sheet.heavy_hit.to_vec(),
+            hard: true,
+            ..Told::plain(t, 0.45 * self.beat(), tones.chord(0))
         })
     }
 
