@@ -951,23 +951,41 @@ impl<'a> Film<'a> {
         all.map(|p| (p.0, p.1)).collect()
     }
 
-    /// The close-up on the winners standing at `at`, as big as each of them whole, their name on the LED wall over them and a
-    /// place for their plate let it be. Far from the wall, on a deep stage, it does without that: their name is on the plate.
+    /// The close-up on the winners standing at `at`: each of them whole and big, a place for their plate, and their name on
+    /// the LED wall over them. Far from the wall, on a deep stage, it does without that: their name is on the plate.
     fn winners(&self, at: &[(f64, f64)]) -> Shot {
-        let closest = self.winners_under(at, 0.0);
-        let had = plate_fits(self.geo, closest, at, 0.0);
-        // as much more of the LED wall than its strip as it can have without going much further off
-        let named = (NAME_WALL.into_iter())
-            .map(|more| (self.winners_under(at, more), more))
-            .find(|&(s, more)| s.z >= 0.85 * closest.z && (!had || plate_fits(self.geo, s, at, more)))
-            .map_or(closest, |s| s.0);
-        let lens = Lens::new(self.geo, named.z);
-        let low = whole_winners(at).any(|b| lens.stood(&b, named.y).foot > FOOT);
-        if named.z >= NO_WALL_UNDER && !low {
-            return named;
-        }
-        let away = self.winners_under(at, f64::NEG_INFINITY);
-        if low || away.z > named.z + 0.1 { away } else { named }
+        let without = f64::NEG_INFINITY;
+        let away = self.winners_under(at, without);
+        // (and the same a little further up or down, for the wall not to end in the sliver)
+        let (lens, wall) = (Lens::new(self.geo, away.z), self.geo.wall());
+        let ending = |row: f64| Shot {
+            y: wall.y - lens.y_at(row, wall.h0),
+            ..away
+        };
+        let least = SLIVER.1 - TOP_BAR - WALL_SHOWN;
+        let near = [(away, without), (ending(SLIVER.0), without), (ending(SLIVER.1), least)];
+        let with = NAME_WALL.map(|more| (self.winners_under(at, more), more));
+        let priced = |(s, more): (Shot, f64)| (self.winners_price(s, at, more), s);
+        let ways = with.into_iter().chain(near).map(priced);
+        ways.min_by(|a, b| a.0.total_cmp(&b.0)).map_or(away, |best| best.1)
+    }
+
+    /// What the view `s` of the winners standing at `at` costs, their plate `more` pixels under the LED wall's strip: a
+    /// whole zoom further off than the closest is 1.
+    fn winners_price(&self, s: Shot, at: &[(f64, f64)], more: f64) -> f64 {
+        let (lens, wall) = (Lens::new(self.geo, s.z), self.geo.wall());
+        let foot = lens.at(wall.y - s.y, wall.h0).1;
+        let name = if foot <= SLIVER.0 {
+            NAMELESS
+        } else if foot < SLIVER.1 {
+            TINY
+        } else {
+            (NAME_FOOT - foot).max(0.0) * NAME_ROW
+        };
+        let free = |b: Stood| b.top >= f64::from(SAFE.1) && b.foot <= FOOT;
+        let whole = whole_winners(at).all(|b| free(lens.stood(&b, s.y)));
+        let plate = plate_fits(self.geo, s, at, more);
+        Z_WIN - s.z + name + if whole { 0.0 } else { CUT_WINNER } + if plate { 0.0 } else { NO_PLATE }
     }
 
     /// The same with `more` pixels of the LED wall than its strip (minus infinity: with none of it): over the plate, or,
@@ -1036,10 +1054,19 @@ impl<'a> Film<'a> {
     }
 }
 
-/// The winners are filmed without the LED wall where they come no closer than this with it.
-const NO_WALL_UNDER: f64 = 1.6;
-/// How much more of the LED wall than its strip the winners' close-up shows for their name, most liked first, screen pixels.
-const NAME_WALL: [f64; 5] = [50.0, 42.0, 34.0, 26.0, 18.0];
+/// How much more of the LED wall than its strip the winners' close-up shows for their name, most liked first, screen
+/// pixels: less than the strip does too, for the top bar has gone by then and the name stands where it was.
+const NAME_WALL: [f64; 8] = [50.0, 42.0, 34.0, 26.0, 18.0, 8.0, -2.0, -12.0];
+/// Where the LED wall doesn't end over the winners, screen rows: words on it would be tiny there.
+const SLIVER: (f64, f64) = (104.0, 170.0);
+/// What the winners' view costs ([`Film::winners_price`]): no name on the wall, a tiny one, and each row that the wall ends
+/// over the one that leaves room enough; a winner who isn't whole over the phone app's words; no place for the plate.
+const NAMELESS: f64 = 0.55;
+const TINY: f64 = 0.9;
+const NAME_FOOT: f64 = 232.0;
+const NAME_ROW: f64 = 0.002;
+const CUT_WINNER: f64 = 1.0;
+const NO_PLATE: f64 = 0.7;
 
 /// Every winner standing at `at` as it must be whole: on the boards, and at the top of a hop.
 fn whole_winners(at: &[(f64, f64)]) -> impl Iterator<Item = Body> + '_ {
@@ -1684,22 +1711,27 @@ mod tests {
     /// Every fight that is decided in time shows its winners up close, from a bar or two after the last knock-out on.
     #[test]
     fn the_camera_closes_in_on_the_winners() {
-        let mut all = 0;
+        let (mut all, mut named) = (0, 0);
         for f in fights() {
             let Some(o) = f.cues.ko().filter(|o| o.t <= KO_WINDOW.1) else {
                 continue;
             };
             all += 1;
-            let (on, near) = (f.keys.iter().find(|k| k.flows), Z_WIN_LEAST.min(1.2 * CLOSE));
-            assert!(on.is_some_and(|k| k.z >= near), "{}: {on:?}", f.name);
-            let after = on.map_or(0.0, |k| k.t) - o.t;
+            let on = f.keys.iter().find(|k| k.flows).expect("a view of the winners");
+            assert!(on.z >= Z_WIN_LEAST.min(1.2 * CLOSE), "{}: {on:?}", f.name);
+            // the LED wall has room for their name, or none of it is where it could stand
+            let foot = f.geo.wall_box(&f.geo.view((on.x, on.y, on.z), (0.0, 0.0))).3;
+            let sliver = SLIVER.0 + 1.0..SLIVER.1 - 1.0;
+            assert!(!sliver.contains(&foot), "{}: the LED wall ends at {foot:.0}", f.name);
+            named += usize::from(foot >= SLIVER.1 - 1.0);
+            let after = on.t - o.t;
             assert!(
                 (o.lands - o.t..=2.0 * f.cues.clock.bar + 2.0).contains(&after),
                 "{}: {after:.1} s",
                 f.name
             );
         }
-        assert!(all > 20, "{all}");
+        assert!(all > 20 && 3 * named > 2 * all, "{named} names on the wall of {all}");
     }
 
     #[test]
