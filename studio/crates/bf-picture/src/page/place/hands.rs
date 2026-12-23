@@ -1,5 +1,5 @@
-//! The regulars' hands on the counter, seen from straight above: palm down, each in its sleeve, one with a ring, one with
-//! a watch. They drum on the wood while somebody aims, fly open at a blow and come up at the K.O.
+//! The regulars' hands on the counter, seen from straight above: palm down, each in its sleeve, one with a ring, one
+//! with a watch. They drum on the wood while somebody aims, fly open at a blow and come up at the K.O.
 //!
 //! A hand is a height field: a palm of round bones melted into one body, on it four fingers and a thumb of two round
 //! bones each with their joints and nails, behind it the cuff and the sleeve. Its heights are worked out once for each
@@ -107,8 +107,8 @@ const ACROSS: i32 = 105;
 const ARM: i32 = 460;
 const TIPS: i32 = 135;
 const FINGERS: i32 = -40;
-/// How far back an arm is drawn: out of the frame, whatever the camera sees. Past the grid's end its last [`AGAIN`] rows
-/// come again and again.
+/// How far back an arm is drawn: out of the frame, whatever the camera sees. Past the grid's end its last [`AGAIN`]
+/// rows come again and again.
 const REACHES: f64 = 1500.0;
 const AGAIN: f64 = 120.0;
 /// Over which part of its length an arm goes over into the dark below the counter.
