@@ -606,8 +606,8 @@ fn splinter(fx: &mut Fx, at: P3, r: f64, turn: f64, tilt: f64, cols: [Col; 2], s
 }
 
 /// A snake breaking up from its head back, `age` seconds after its bite, `run` balls of it a second: the splinters of
-/// what has gone lie glinting on the page, what is left is still a snake.
-fn shatter(fx: &mut Fx, sn: &Snake, line: &[P], age: f64, run: f64, seed: u64) {
+/// what has gone lie glinting on the page, what is left is still a snake. They leave the ball at `clear` in sight.
+fn shatter(fx: &mut Fx, sn: &Snake, line: &[P], age: f64, run: f64, clear: P, seed: u64) {
     let spine = Spine::new(line);
     let long = spine.long();
     let gone = age * run;
@@ -632,6 +632,12 @@ fn shatter(fx: &mut Fx, sn: &Snake, line: &[P], age: f64, run: f64, seed: u64) {
                 3.5 + 4.5 * rnd(one, 3),
                 own,
             );
+            // (a ball is not hidden by what flies about it: that goes under it)
+            let at = if dist((at.0, at.1), clear) < 1.35 {
+                (at.0, at.1, at.2.min(MID - 0.2))
+            } else {
+                at
+            };
             let spin = if lies { 0.0 } else { own };
             let tilt = if lies {
                 0.85
@@ -818,7 +824,7 @@ fn crystal_cobra(fx: &mut Fx, s: &Strike) {
     if s.age >= HELD
         && let Some((line, sn)) = &body
     {
-        shatter(fx, sn, line, s.age - HELD, 17.0, seed);
+        shatter(fx, sn, line, s.age - HELD, 17.0, s.to, seed);
         bitten(fx, s);
     }
 }
@@ -968,7 +974,9 @@ fn flutter_tongue(fx: &mut Fx, s: &Strike) {
     // the first: it looks out of the pipe, left and right, and is drawn in again with a gulp; then it is shot
     let same = s.shots.get(1).is_some_and(|b| dist(b.at(1.0).0, touch) < 1.2);
     let bitten_at = s.since(if same { SECOND.1 } else { 9.0 });
-    if s.b < -0.85 {
+    if s.b < -3.6 {
+        // (still in the pipe, and the pipe in its shooter)
+    } else if s.b < -0.85 {
         let out = eio(s.on(-3.55, -3.2)) - 1.5 * ei(s.on(-1.95, -1.72));
         if out > -1.0 {
             let head = long - 0.35 + 1.15 * out;
@@ -1010,7 +1018,7 @@ fn flutter_tongue(fx: &mut Fx, s: &Strike) {
         if ends < 0.0 {
             sn.draw(fx, &line, 0.0);
         } else {
-            shatter(fx, &sn, &line, ends, 17.0, s.seed);
+            shatter(fx, &sn, &line, ends, 17.0, s.to, s.seed);
         }
     }
     // the second flies into the first one's tail; into the ball by itself, if it goes elsewhere
@@ -1035,7 +1043,7 @@ fn flutter_tongue(fx: &mut Fx, s: &Strike) {
             if ends < 0.0 {
                 sn.draw(fx, &line, 0.0);
             } else {
-                shatter(fx, &sn, &line, ends, 17.0, s.seed + 900);
+                shatter(fx, &sn, &line, ends, 17.0, s.to, s.seed + 900);
             }
         }
     }
@@ -1273,10 +1281,11 @@ fn snake_dance(fx: &mut Fx, s: &Strike) {
         let Some((line, sn)) = dancer(fx, s, i, home) else {
             continue;
         };
+        let clear = s.shots.get(i).map_or(s.me, |t| curl(s, t).0);
         if breaks < 0.0 {
             sn.draw(fx, &line, 0.0);
         } else {
-            shatter(fx, &sn, &line, breaks, 24.0, s.seed + 700 * i as u64);
+            shatter(fx, &sn, &line, breaks, 24.0, clear, s.seed + 700 * i as u64);
         }
     }
     for (shot, b) in s
