@@ -18,6 +18,7 @@ bf-picture.workspace = true
 bf-sound.workspace = true
 bf-content.workspace = true
 bf-export.workspace = true
+bf-dive.workspace = true
 bf-stagedive.workspace = true
 clap.workspace = true
 png.workspace = true
