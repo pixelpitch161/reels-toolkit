@@ -8,8 +8,8 @@
 //!   the others: the page itself, and off it the [`Ground`]: the wall, the boards, the sheets under the page, the
 //!   counter's edge and the floor.
 //! - What stands is no picture laid on: a bottle or a glass is a solid ([`turned`]), a hand a height field ([`hands`]),
-//! leaning away from the frame's middle as the near camera sees it, lit from the lamp in a few tones ([`tone`]), with
-//! a dark outline.
+//!   leaning away from the frame's middle as the near camera sees it, lit from the lamp in a few tones ([`tone`]), with a
+//!   dark outline.
 //! - Nothing stands dead: the hands drum and the drinks ring on the beat, and a blow has the small things hop ([`life`]).
 //!   At the K.O. a glass goes over and its fizz runs out over the page ([`spill`]), and the regulars slam theirs down
 //!   round the winner ([`cheers`]).
@@ -187,8 +187,8 @@ impl Layer {
         *b = [b[0].min(x), b[1].min(y), b[2].max(x + 1), b[3].max(y + 1)];
     }
 
-    /// Gives the free pixel to the thing being drawn as clear glass: `through` (0 to 1) of what lies under it shows,
-    /// and `c` over that.
+    /// Gives the free pixel to the thing being drawn as clear glass: `through` (0 to 1) of what lies under it shows, and
+    /// `c` over that.
     fn clear(&mut self, x: usize, y: usize, through: f64, c: Rgb) {
         self.put(x, y, c);
         self.through[y * W + x] = through as f32;
@@ -239,8 +239,8 @@ const FALLS: (f64, f64) = (24.0, 0.16);
 /// The shares of that way at which the thing's shape is laid down to make its shadow.
 const STEPS: [f64; 5] = [0.35, 0.5125, 0.675, 0.8375, 1.0];
 
-/// What stands and lies on the counter in one frame: its pixels, and how dark the shadow it throws is on what lies
-/// under each pixel.
+/// What stands and lies on the counter in one frame: its pixels, and how dark the shadow it throws is on what lies under
+/// each pixel.
 pub(super) struct Stands {
     layer: Layer,
     dark: Vec<f32>,
@@ -268,8 +268,8 @@ impl Stands {
         self.spill.as_ref().map_or(c, |s| s.on(x * SMALL, y * SMALL, c))
     }
 
-    /// The colour of what stands at the pixel, and how much of what lies under it shows through that (0 for all but
-    /// clear glass); `None` where nothing stands.
+    /// The colour of what stands at the pixel, and how much of what lies under it shows through that (0 for all but clear
+    /// glass); `None` where nothing stands.
     pub(super) fn at(&self, sx: usize, sy: usize) -> Option<([f32; 3], f32)> {
         let i = sy * W + sx;
         (self.layer.of[i] != FREE).then(|| (self.layer.rgb[i], self.layer.through[i]))
@@ -287,8 +287,8 @@ impl Stands {
     }
 }
 
-/// The shadows of the things of `layer` that throw one, into `dark` (0 to 1): each thing's own shape laid down away
-/// from the lamp hanging at `key`, the farther the higher the thing is, all of them softened together.
+/// The shadows of the things of `layer` that throw one, into `dark` (0 to 1): each thing's own shape laid down away from
+/// the lamp hanging at `key`, the farther the higher the thing is, all of them softened together.
 fn shadows(layer: &Layer, cam: &Cam, key: [f64; 3], dark: &mut [f32]) {
     let [mut x0, mut y0, mut x1, mut y1] = [W, H, 0, 0];
     for cast in &layer.casts {

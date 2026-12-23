@@ -78,7 +78,6 @@ impl Ground {
         let bell = |d: f64, wide: f64| dmath::exp(-(d / wide) * (d / wide));
         let (at, high, thick) = bottles::BOARD;
         Ground {
-            board: (cam.lean(0.0, at, high).1, cam.lean(0.0, at, high - thick).1),
             neon,
             tube: across
                 .iter()
@@ -95,6 +94,7 @@ impl Ground {
                     0.95 * (dmath::exp(-d / 7.0) * 0.50 + dmath::exp(-d / 26.0) * 0.22)
                 })
                 .collect(),
+            board: (cam.lean(0.0, at, high).1, cam.lean(0.0, at, high - thick).1),
             cam,
         }
     }

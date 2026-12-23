@@ -220,7 +220,7 @@ fn the_back_bar_fills_the_top_however_wide_the_picture() {
     }
     println!("bottles stand before {:.2} of the wall: {}", barest.0, barest.1);
     assert!(
-        (0.35..1.0).contains(&barest.0),
+        (0.50..1.0).contains(&barest.0),
         "{:.2} of the wall: {}",
         barest.0,
         barest.1
