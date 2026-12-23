@@ -660,6 +660,8 @@ const ROOM: P = (1.80, 1.27);
 /// The screen's half width and height, and its case round it.
 const GLASS: P = (ROOM.0 + 1.06, ROOM.1 + 1.06);
 const CASE: f64 = 0.42;
+/// When it touches a wall, beats after the first one; the last one is the corner.
+const WALLS: [f64; 4] = [0.0, 0.5, 1.0, 2.0];
 
 /// A box with round corners, `r` round.
 fn round(x: f64, y0: f64, y1: f64, r: f64) -> Vec<P> {
@@ -724,19 +726,26 @@ fn screensaver(fx: &mut Fx, s: &Strike) {
         fx.paper().poly(&[a, (b.0, a.1), b, (a.0, b.1)], NIGHT, dark);
         ants(&mut fx.paper(), a, b, 0.07, 2.0 * s.t, 1.0);
     }
-    let shake = 0.1 * ring(s.age, 9.0, 0.3) + 0.12 * ring(s.since(2.0), 8.0, 0.5);
-    if made > 0.0 {
-        telly(fx, (mid.0 + shake, mid.1), made * (1.0 - eio(s.on(3.45, 3.8))), off_, s);
-    }
     let live = s.b >= 0.0 && s.b < 3.0;
+    let col = wall_colour(s.b);
+    // every wall lights the whole screen up in its colour, and gives the case a knock
+    let lit = |last: f64| WALLS.iter().map(|&w| fade(s.since(w), last)).fold(0.0, f64::max);
+    let glass = if live && hit.is_some() {
+        mix(NIGHT, col, 0.3 * lit(0.24))
+    } else {
+        NIGHT
+    };
+    let shake = 0.1 * ring(s.age, 9.0, 0.3) + 0.1 * ring(s.since(1.0), 9.0, 0.3) + 0.12 * ring(s.since(2.0), 8.0, 0.5);
+    if made > 0.0 {
+        let k = made * (1.0 - eio(s.on(3.45, 3.8)));
+        telly(fx, (mid.0 + shake, mid.1), k, glass, off_, s);
+    }
     let b_in = s.b.clamp(0.0, 2.0);
     let at = bounced(b_in, side, down);
     let at = (mid.0 + at.0, mid.1 + at.1);
-    let col = wall_colour(s.b);
-    let turns = [0.0, 0.5, 1.0, 2.0];
     if live {
         // its whole way as a line of light, a colour a wall
-        for w in turns.windows(2) {
+        for w in WALLS.windows(2) {
             if s.b <= w[0] {
                 break;
             }
@@ -760,7 +769,7 @@ fn screensaver(fx: &mut Fx, s: &Strike) {
     let there = hit.is_some() && lives;
     if s.b >= 0.0 && s.b < 3.6 && hit.is_some() {
         let wall = |w: f64| fade(s.since(w), 0.14);
-        let press = turns.iter().map(|&w| wall(w)).fold(0.0, f64::max);
+        let press = WALLS.iter().map(|&w| wall(w)).fold(0.0, f64::max);
         let flat = if wall(0.5) > 0.01 { PI / 2.0 } else { 0.0 };
         let cheer = 0.5 * bump(s.on(2.25, 2.6)) + 0.35 * bump(s.on(2.6, 2.9)) + 2.0 * bump(home);
         if there {
@@ -788,7 +797,7 @@ fn screensaver(fx: &mut Fx, s: &Strike) {
         }
     }
     // the walls ring where it touches them
-    for (i, &w) in turns.iter().enumerate() {
+    for (i, &w) in WALLS.iter().enumerate() {
         let age = if i == 0 { s.now } else { s.since(w) };
         if hit.is_none() || !(0.0..0.45).contains(&age) {
             continue;
@@ -906,9 +915,9 @@ fn screensaver(fx: &mut Fx, s: &Strike) {
     pointer(fx, me);
 }
 
-/// The television, its screen's middle at `c`, `k` of its size, switched `off` (0 to 1: its picture falls into a line, the
-/// line into a dot).
-fn telly(fx: &mut Fx, c: P, k: f64, off_: f64, s: &Strike) {
+/// The television, its screen's middle at `c`, `k` of its size, its `glass` so bright, switched `off` (0 to 1: its picture
+/// falls into a line, the line into a dot).
+fn telly(fx: &mut Fx, c: P, k: f64, glass: Col, off_: f64, s: &Strike) {
     if k < 0.03 {
         return;
     }
@@ -947,7 +956,7 @@ fn telly(fx: &mut Fx, c: P, k: f64, off_: f64, s: &Strike) {
     t.slab(&round(w + CASE, -h - 0.92, h + CASE, 0.55), PINK)
         .slab(&round(w + 0.14, -h - 0.14, h + 0.14, 0.4), WINE)
         .flat()
-        .slab(&round(w, -h, h, 0.3), NIGHT)
+        .slab(&round(w, -h, h, 0.3), glass)
         .flat();
     for i in 0..5 {
         let x = -w + 0.7 + 0.42 * f64::from(i);
@@ -964,31 +973,36 @@ fn telly(fx: &mut Fx, c: P, k: f64, off_: f64, s: &Strike) {
     fx.tool(t);
 }
 
-/// What SCREENSAVER leaves: the picture is burnt into the page, the line that ran to the corner and a star in it.
+/// What SCREENSAVER leaves: the picture is burnt into the page, its four corners and the way the ball went to the one.
 fn burnt_in(fx: &mut Fx, s: &Strike) {
     let Some(hit) = s.blows.iter().find(|b| b.slot == 0 && own(b)) else {
         return;
     };
-    let a = 0.5 * seg(s.b, 3.4, 4.0);
-    let side = s.dir();
-    let (w, h) = GLASS;
-    let start = bounced(0.0, side, 1.0);
+    let a = 0.8 * seg(s.b, 3.4, 4.0);
+    let start = bounced(0.0, s.dir(), 1.0);
     let mid = (hit.at.0 - start.0, hit.at.1 - start.1);
     let mut pen = fx.stain();
-    pen.line((mid.0 - w, mid.1 - h), (mid.0 - w + 1.1, mid.1 - h), 0.09, WINE, a)
-        .line((mid.0 - w, mid.1 - h), (mid.0 - w, mid.1 - h + 1.1), 0.09, WINE, a)
-        .line((mid.0 + w, mid.1 - h), (mid.0 + w - 1.1, mid.1 - h), 0.09, WINE, a)
-        .line((mid.0 + w, mid.1 - h), (mid.0 + w, mid.1 - h + 1.1), 0.09, WINE, a)
-        .line((mid.0 - w, mid.1 + h), (mid.0 - w + 1.1, mid.1 + h), 0.09, WINE, a)
-        .line((mid.0 - w, mid.1 + h), (mid.0 - w, mid.1 + h - 1.1), 0.09, WINE, a)
-        .line((mid.0 + w, mid.1 + h), (mid.0 + w - 1.1, mid.1 + h), 0.09, WINE, a)
-        .line((mid.0 + w, mid.1 + h), (mid.0 + w, mid.1 + h - 1.1), 0.09, WINE, a);
+    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+        let p = (mid.0 + x * GLASS.0, mid.1 + y * GLASS.1);
+        pen.line(p, (p.0 - 1.1 * x, p.1), 0.09, WINE, a)
+            .line(p, (p.0, p.1 - 1.1 * y), 0.09, WINE, a);
+    }
+    for w in WALLS.windows(2) {
+        let (p, q) = (bounced(w[0], s.dir(), 1.0), bounced(w[1], s.dir(), 1.0));
+        let (p, q) = ((mid.0 + p.0, mid.1 + p.1), (mid.0 + q.0, mid.1 + q.1));
+        pen.line(p, q, 0.07, WINE, 0.7 * a);
+    }
 }
 
 // ---- LOST CURSOR: where is it? THERE it is
 
 /// How long the big one's left edge is.
 const HUGE: f64 = 10.5;
+/// How often a ball that bounces away leaves a copy of itself on the page, seconds; from which beat on they are wiped off
+/// again, and how quick, seconds a copy.
+const EVERY: f64 = 0.055;
+const WIPE: f64 = 2.85;
+const QUICK: f64 = 0.014;
 
 fn lost(fx: &mut Fx, s: &Strike) {
     let hits: Vec<&Blow> = s.blows.iter().filter(own).collect();
@@ -1034,8 +1048,21 @@ fn lost(fx: &mut Fx, s: &Strike) {
         tip.0 - 2.1 * beside + 0.32 * k.clamp(1.6, 6.0) * swing,
         tip.1 + 1.1 * beside - 0.05 * k * swing.abs(),
     );
+    // at the end it runs along the first one's track and wipes the copies off
+    let prey = hits.iter().enumerate().find(|(_, b)| !b.shielded);
+    let track = |b_: f64| -> P {
+        let (Some((i, b)), true) = (prey, b_ > WIPE) else {
+            return at;
+        };
+        let gone = (b_ - WIPE) * s.beat / QUICK * EVERY;
+        along(
+            at,
+            bounces(s, b, i, gone.min(ran(s, b))),
+            eio(seg(b_, WIPE, WIPE + 0.12)),
+        )
+    };
     let me = Pointer {
-        tip: at,
+        tip: track(s.b),
         h: LOW,
         k: k * end,
         down: 0.55 * press,
@@ -1046,6 +1073,8 @@ fn lost(fx: &mut Fx, s: &Strike) {
         thud(fx, tip, 4.2, s.now, s.seed);
     }
     copies(fx, s, &hits);
+    let step = 0.045 / s.beat;
+    trails(fx, me, &[track(s.b - step), track(s.b - 2.0 * step)]);
     pointer(fx, me);
     if !hits.is_empty() {
         click(fx, tip, LOW + 0.2, 0.62 * HUGE, 0.45 * s.now, CYAN);
@@ -1055,45 +1084,48 @@ fn lost(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// How the balls leave, as the old card game's cards did when it was won: each jumps off its place on its own hit and
-/// bounces away along the page's lower edge, and what it leaves on the page is itself, again and again.
-fn copies(fx: &mut Fx, s: &Strike, hits: &[&Blow]) {
-    /// How often it leaves one, seconds; how it falls, balls a second a second, and what a bounce leaves of its speed.
-    const EVERY: f64 = 0.055;
+/// Where the `i`th ball of the wave is `t` seconds after it left: it jumps off its place and bounces away along the
+/// page's lower edge, one to this side, the next to that.
+fn bounces(s: &Strike, b: &Blow, i: usize, t: f64) -> P {
+    /// How it falls, balls a second a second, and what a bounce leaves of its speed.
     const G: f64 = 46.0;
     const LEFT: f64 = 0.80;
     let floor = s.page.1 - 1.1;
-    let wiped = s.since(2.9);
+    let vx = s.dir() * if i % 2 == 0 { 5.2 } else { -6.4 } * (1.0 + 0.2 * rnd2(s.seed, i as u64));
+    let (mut y, mut v, mut left) = (b.at.1, -9.0 - 3.0 * rnd(s.seed, 8 + i as u64), t);
+    for _ in 0..12 {
+        // when it is at the floor next
+        let lands = (-v + (v * v + 2.0 * G * (floor - y).max(0.0)).sqrt()) / G;
+        if lands >= left {
+            break;
+        }
+        left -= lands;
+        v = -(v + G * lands) * LEFT;
+        y = floor;
+    }
+    (b.at.0 + vx * t, y + v * left + 0.5 * G * left * left)
+}
+
+/// How long it has bounced by now, seconds.
+fn ran(s: &Strike, b: &Blow) -> f64 {
+    (b.now - b.held).min(s.beat * (WIPE - 0.5 * b.slot as f64))
+}
+
+/// How the balls leave, as the old card game's cards did when it was won: what each leaves on the page is itself, again
+/// and again.
+fn copies(fx: &mut Fx, s: &Strike, hits: &[&Blow]) {
+    let wiped = s.since(WIPE);
     for (i, b) in hits.iter().enumerate() {
-        let t = b.now - b.held;
-        if t < 0.0 || b.shielded {
+        let until = ran(s, b);
+        if until < 0.0 || b.shielded {
             continue;
         }
-        let vx = s.dir() * if i % 2 == 0 { 5.2 } else { -6.4 } * (1.0 + 0.2 * rnd2(s.seed, i as u64));
-        let vy = -9.0 - 3.0 * rnd(s.seed, 8 + i as u64);
-        let place = |t: f64| -> P {
-            let (mut y, mut v, mut left) = (b.at.1, vy, t);
-            for _ in 0..12 {
-                // when it is at the floor next
-                let lands = (-v + (v * v + 2.0 * G * (floor - y).max(0.0)).sqrt()) / G;
-                if lands >= left {
-                    break;
-                }
-                left -= lands;
-                v = -(v + G * lands) * LEFT;
-                y = floor;
-            }
-            (b.at.0 + vx * t, y + v * left + 0.5 * G * left * left)
-        };
-        let until = t.min(s.beat * 2.9 - b.slot as f64 * s.beat / 2.0);
-        let n = (until / EVERY).max(0.0) as u64;
-        for j in 0..=n {
+        for j in 0..=(until / EVERY) as u64 {
             // the oldest goes first
-            let own = wiped - 0.012 * j as f64;
-            if own > 0.0 {
+            if wiped > QUICK * j as f64 {
                 continue;
             }
-            let p = place(j as f64 * EVERY);
+            let p = bounces(s, b, i, j as f64 * EVERY);
             if fx.seen(p, 1.2) {
                 fx.ghost(1 - s.side, up(p, LOW), 1.0, 1.0);
             }
@@ -1101,7 +1133,7 @@ fn copies(fx: &mut Fx, s: &Strike, hits: &[&Blow]) {
         if !b.popped {
             // the ball itself runs ahead of them, and comes home from above
             let home = s.on(3.0, 3.3);
-            let p = place(until);
+            let p = bounces(s, b, i, until);
             let pose = if home <= 0.0 {
                 Pose {
                     off: (p.0 - b.at.0, p.1 - b.at.1),
@@ -1126,5 +1158,5 @@ fn pressed(fx: &mut Fx, s: &Strike) {
         .iter()
         .map(|p| (tip.0 + HUGE * p.0, tip.1 - HUGE * p.1))
         .collect();
-    fx.press(&pts, 0.5 * seg(s.b, 0.0, 0.3));
+    fx.press(&pts, 0.85 * seg(s.b, 0.0, 0.3));
 }
