@@ -1263,9 +1263,10 @@ the Cello it always was.
   that stands still; `Tell::of` puts such events on the K.O.
 - **A fight that ends without a winner so far:** `won` in `bf-picture/src/ring/state.rs` asks `get`, or a look that asks who
   won before the K.O. cannot be drawn.
-- **Balance (ground rule 9)** at `dmg_scale` 0.45 against all 60, 24 seeds each: it wins 64% at `TUNE` 2.15 and `FRAIL`
-  1.75, 4% end without a K.O., 39 s of fight. The Clarinet, Horn, Oboe, Tuba and Violin beat it nearly always, the Piano,
-  Synth, Timpani and Bagpipes lose nearly always; a damage handicap evens out every one of the 59 pairs (40 to 57%).
+- **Balance (ground rule 9)** at `dmg_scale` 0.45 against all 60, 24 seeds a corner: it wins 66% at `TUNE` 2.15 and
+  `FRAIL` 1.75, 4% end without a K.O., 41 s of fight. The Clarinet, Horn, Oboe, Tuba, Violin and Sub-contrabass Sax beat it
+  nearly always, 20 others lose nearly always; a damage handicap evened out every one of the 59 pairs (40 to 57%, with the
+  Timpani still in its first form).
 - **Dev fights:** `fights/dev/cello_tell.toml` (v ALTO SAX, all four moves, the arrow that goes up, K.O. on the last DUM),
   `cello_tell_low.toml` (the enemy survives LAST TRY, HONEST, then the cherry), `cello_tell_kiss.toml` (LOVE AT FIRST SHOT
   misses, the post kisses).
