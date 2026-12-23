@@ -335,7 +335,9 @@ fn misses(d: &mut Desk, e: &Event, of: &[&Event], t: f64, until: f64) -> Result<
         return Ok((t + 0.5 * beat).min(until));
     }
     let falls = first(of, "bc_fall").map_or(over, |e| e.t).min(over);
-    let after = (t + 0.5 * beat).min(until).min(falls);
+    // (the split lands inside the silence, and that thump is all there is to hear)
+    let half = (t + 0.5 * beat).min(until);
+    let after = if what == 2 { half } else { half.min(falls) };
     d.dip(t, after, 0.0);
     let m = low(d);
     match what {

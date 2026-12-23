@@ -174,7 +174,8 @@ pub(super) fn lost(d: &mut Desk) -> Result<(), MusicError> {
     }
     match l.first {
         Some([dead, up, over]) => {
-            sinks(d, at(l.plates[0]), at(dead), 0.5, 20.0)?;
+            sinks(d, at(l.plates[0]), at(dead), 0.6, 20.0)?;
+            d.dip_slow(at(l.plates[0]), at(dead) + 0.1, 0.4, 0.1, 0.1);
             d.fx(reed::whump(seed_at(at(dead))), at(dead), 0.4);
             // no. Not here
             d.fx(reed::creak(0.45 * (over - up), 8.0, 34.0), at(up), 0.24);
@@ -185,7 +186,10 @@ pub(super) fn lost(d: &mut Desk) -> Result<(), MusicError> {
             // (the winner has begun to play. It is not over yet)
             d.dip_slow(at(up), at(l.flat), 0.5, 0.2, 0.05);
         }
-        None => sinks(d, at(l.plates[0]), at(l.flat), 0.5, 30.0)?,
+        None => {
+            sinks(d, at(l.plates[0]), at(l.flat), 0.6, 30.0)?;
+            d.dip_slow(at(l.plates[0]), at(l.flat) + 0.1, 0.4, 0.1, 0.1);
+        }
     }
     d.fx(reed::whump(seed_at(at(l.flat))), at(l.flat), 0.5);
     // the leg, and the last note but one: it trembles, and that is where it ends
@@ -213,5 +217,6 @@ pub(super) fn lost(d: &mut Desk) -> Result<(), MusicError> {
     // and only now the glass
     d.fx(body::cracks(0.2, 6, seed_at(at(l.crack))), at(l.crack), 0.36);
     d.fx(body::shatter(seed_at(at(l.breaks))), at(l.breaks), 0.6);
+    d.dip_slow(at(l.crack) - 0.02, at(l.breaks) + 0.3, 0.35, 0.02, 0.2);
     Ok(())
 }
