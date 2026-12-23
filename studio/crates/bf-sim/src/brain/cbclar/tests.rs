@@ -236,6 +236,25 @@ fn a_hard_hit_while_it_sails_costs_the_shove_but_not_two_bars_running() {
     assert_eq!(seen(&f.events, "kc_spin").len(), 1, "it digs in");
 }
 
+#[test]
+fn a_shove_broken_off_before_its_touch_is_owed_on_the_next_beat() {
+    let p = pair("TARGET DUMMY");
+    let mut f = testing::fight(&rework(&p, 1, FORM), false);
+    let mut sched = Schedule::new(&mut f);
+    // one that has touched is done with: the next one comes with the next bar
+    until(&mut f, &mut sched, "kc_bomp", 1, 10.0);
+    let off = f.t;
+    stop(&mut f, 0);
+    until(&mut f, &mut sched, "kc_toot", 2, 5.0);
+    assert!(f.t - off > 1.5 * f.rules.beat, "it waited for {} s", f.t - off);
+    // one that has not comes at once
+    until(&mut f, &mut sched, "kc_sail", 2, 5.0);
+    let off = f.t;
+    stop(&mut f, 0);
+    until(&mut f, &mut sched, "kc_toot", 3, 5.0);
+    assert!(f.t - off < 1.1 * f.rules.beat, "it waited for {} s", f.t - off);
+}
+
 fn special_on(f: &Fight) -> bool {
     super::special(f, 0) || f.brain.cbclar[0].hand.is_some() || f.brain.cbclar[0].stand.is_some()
 }

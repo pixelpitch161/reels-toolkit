@@ -112,6 +112,11 @@ pub struct Shove {
 }
 
 impl Shove {
+    /// Whether it had not come to the enemy yet.
+    pub(super) fn touched_nobody(&self) -> bool {
+        matches!(self.part, Part::Toots | Part::Sails | Part::Ahead)
+    }
+
     /// Its number among the tug's modes (`kc_pose`).
     pub(super) fn mode(&self) -> i64 {
         match self.part {

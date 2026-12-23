@@ -578,7 +578,13 @@ fn done(f: &mut Fight, k: usize, t0: f64, slot: Slot, after: f64) {
 
 /// The shove it is in the middle of breaks off: the enemy drops where it is.
 fn stop(f: &mut Fight, k: usize) {
-    let was = f.brain.cbclar[k].shove.take().is_some();
+    let shove = f.brain.cbclar[k].shove.take();
+    let was = shove.is_some();
+    if shove.is_some_and(|s| s.touched_nobody()) {
+        // it still owes this one: as soon as it is its own again, on any beat
+        let s = &mut f.brain.cbclar[k];
+        (s.missed, s.bar) = (Some(s.bar), s.bar - 1);
+    }
     if was || f.brain.cbclar[k].hand.is_some() {
         let way = geom::sub(f.balls[1 - k].p, f.balls[k].p);
         put_down(f, k, way, 0.0);

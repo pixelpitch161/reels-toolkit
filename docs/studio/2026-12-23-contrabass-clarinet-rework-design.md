@@ -78,7 +78,7 @@ the first beat of a bar. Events, all with who = the tug's side, `t0` in seconds:
 | `kc_snap` | x, y (the enemy), way x, y, hit 0/1 |
 | `kc_step` | steps after, t (when the lights take it) |
 | `kc_spin` | t0, t1 |
-| `kc_stop` | (the shove breaks off) |
+| `kc_stop` | (the shove breaks off; if its tyre had touched nobody yet, it is owed on the next free beat) |
 | `kcm_start` | t0, visit (0, 1, 2), quarters lit |
 | `kcm_glide` | from x, y, to x, y, t0, t1, who sent it (0 rope, 1 tug, 2 enemy, 3 ropes). A straight line at even speed; a new one whenever it bends after the enemy (up to 4 a leg, the same t1). From and to may be the same place: a lob |
 | `kcm_touch` | x, y (the mine), by (1 tug, 2 enemy, 3 enemy hard), quarters lit after |
