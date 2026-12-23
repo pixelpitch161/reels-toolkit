@@ -59,7 +59,8 @@ struct Case {
     /// Its attack; that, how it ends and from which side, for a fault's line.
     which: Which,
     name: String,
-    /// Whether it is its attack's plain hit from the left: gone through frame by frame.
+    /// Whether it is gone through frame by frame, timed and looked at for a flash: one turn of each attack is, its plain
+    /// hit from the left if there is one.
     first: bool,
     /// The fight file, for the same match's picture without the shows.
     ff: FightFile,
@@ -88,10 +89,15 @@ pub fn check_show(name: &str, show: &'static Show, every: usize, cost: bool) -> 
     }
     let mut all = Checked::default();
     for (which, attack) in ATTACKS.iter().filter(|(w, _)| show.act(*w).drawn()) {
-        if !cases.iter().any(|c| c.which == *which) {
-            all.faults.push(format!(
+        if cases.iter().any(|c| c.which == *which && c.first) {
+            continue;
+        }
+        // (one that never hits plainly, as one that only gives HP back, is gone through as it comes)
+        match cases.iter_mut().find(|c| c.which == *which) {
+            Some(c) => c.first = true,
+            None => all.faults.push(format!(
                 "{attack}: it never came up in any match, so nothing of it was checked"
-            ));
+            )),
         }
     }
     let every = every.max(1);
@@ -138,10 +144,12 @@ fn find(name: &str, show: &'static Show, left: bool, balls: u8, cases: &mut Vec<
         .filter(|(w, _)| show.act(*w).drawn())
         .flat_map(|&(w, a)| ENDS.iter().map(move |&(e, n)| (w, a, e, n)))
         .collect();
-    // its first opponent; the others only for an attack that has not come up at all
+    // its first opponent; the others only for an attack that has not come up at all, and for the plain hit that is gone
+    // through frame by frame
     for (i, vs) in turns::foes(name).enumerate() {
         if i > 0 {
-            wanted.retain(|w| !cases.iter().any(|c| c.which == w.0));
+            let first = |end: End| left && balls == 3 && end == End::Hit;
+            wanted.retain(|w| first(w.2) || !cases.iter().any(|c| c.which == w.0));
         }
         if !wanted.is_empty() {
             against(name, show, vs, left, balls, &mut wanted, cases)?;
@@ -279,25 +287,26 @@ fn go_through(c: &Case, every: usize, cost: bool) -> Checked {
 }
 
 /// The most the mean brightness of the whole picture moves from one frame of the turn's video to the next, levels of
-/// 255, and how many beats from the hit that is.
+/// 255, and how many beats from the hit that is. The two are looked at through the later one's camera: a camera on its
+/// way over the page changes how bright the picture is too, and that is no flash.
 fn steps(c: &Case, turn: &Turn, beat: f64) -> (f64, f64) {
     let fps = f64::from(FPS);
     let frames = (turn.t_aim * fps).ceil() as usize..=((turn.t_one + LAST * beat) * fps) as usize;
-    let mean = |t: f64| {
-        let img = c.pic.look_at(t, c.pic.camera(t));
+    let mean = |t: f64, camera: f64| {
+        let img = c.pic.look_at(t, c.pic.camera(camera));
         let all: f64 = (img.data.as_chunks::<3>().0.iter())
             .map(|&px| luma(px.map(f64::from)))
             .sum();
         all / (img.w * img.h) as f64
     };
-    let (mut worst, mut last) = ((0.0, 0.0), mean(turn.t_aim));
-    // every other frame, and the one between them where anything happens
+    let (mut worst, mut last) = ((0.0, 0.0), mean(turn.t_aim, turn.t_aim));
+    // every other frame, and from each to the next where anything happens
     for t in frames.step_by(2).map(|f| f as f64 / fps) {
-        let now = mean(t);
+        let now = mean(t, t);
         let mut step = (now - last).abs();
         if step > STEP / 4.0 || turn.hits.iter().any(|h| (t - h.t).abs() < 3.0 / fps) {
-            let between = mean(t - 1.0 / fps);
-            step = (between - last).abs().max((now - between).abs());
+            let (one, two) = (t - 1.0 / fps, t - 2.0 / fps);
+            step = (now - mean(one, t)).abs().max((mean(one, one) - mean(two, one)).abs());
         }
         if step > worst.0 {
             worst = (step, (t - turn.t_one) / beat);
@@ -459,6 +468,22 @@ mod tests {
             }
         });
         assert!(bright > STEP, "{bright}");
+    }
+
+    #[test]
+    fn an_attack_that_never_hits_is_gone_through_too() {
+        // (TURNTABLES's REWIND only gives HP back)
+        let rewind = Box::leak(Box::new(Show {
+            low: Act::new(|fx, s| fx.star(up(s.me, MID), 1.0, WHITE, 0.05, s.seed)),
+            ..Show::STUB
+        }));
+        let found = check_show("TURNTABLES", rewind, 30, true).expect("its matches play");
+        assert!(found.step.is_some() && found.cost.is_some());
+        assert!(
+            !found.faults.iter().any(|f| f.contains("never came up")),
+            "{:?}",
+            found.faults
+        );
     }
 
     #[test]

@@ -234,7 +234,7 @@ They leave at -2 (straight, boomerang), -2.5 (curve, bank), -3 (wave path, steps
 | Swarm | 5 | Two or three shots an eighth apart, no aim, long winding ways | Small creatures with a will: each a little late, each its own. |
 | Many shots | 4 | 4 to 8 shots, an eighth apart | A machine that keeps going: one small thing, drawn cheaply. |
 | Chain | 3 | As above | |
-| Trick | 4 | LIGHTS OUT, 33 CENTIMETRES, YOUR OWN SIZE: a shot. REWIND: only HP that comes back | `fx.dim` for the dark. |
+| Trick | 4 | LIGHTS OUT, 33 CENTIMETRES, YOUR OWN SIZE: a shot. REWIND: only HP that comes back, `given: Healed` | LIGHTS OUT has the lamp in its own hand: `fx.dim(1.0)` puts it out. |
 | Cover | 1 | A shot, and three walls before its own balls | |
 
 IDENTITY CRISIS (EUPHONIUM's LV3) fires the enemy's last special back and is drawn by the enemy's show. Its own act is only seen
@@ -327,7 +327,8 @@ A frame is built in this order. Within a pass, what is drawn later lies on top.
   `boom`, `star` and `shock` use them already.
 - Light is the companion of a solid thing: `fx.pool` under what flies, `fx.flash` where it lands. `fx.lit` falls on paper, notes
   and balls alike. A frame keeps its six strongest lights.
-- `fx.dim(k)` takes the lamp down (0.7 at most) for a special that glows. Slowly in, slowly out. Never the whole screen white.
+- `fx.dim(k)` takes the lamp down for a special that glows: 0.5 is plenty, 1 is for LIGHTS OUT alone. Slowly in, slowly out: two
+  beats for the half, three for all of it. Never the whole screen white.
 - Whose blow it is shows in the side's colour (`s.col`, `s.dark`): the shared hit's star, ring and light have it. The thing thrown
   has its own colours: brass is brass on both sides.
 - **Red light means one thing: it hit one of its own.** `colour(s, blow, own)` gives red for such a blow and `own` for any other.
@@ -360,12 +361,12 @@ them again.
 
 - **`marks`** is called every frame from the hit to the end of the match, once for each time the special was fired. It paints on the
   paper only (`paper`, `stain`, `soak`, `scorch`, `cracks`, `press`): something printed, spilt or pressed flat, not light and
-  nothing in the air. It should tell which attack it was. Without one a special leaves today's mark. An ordinary attack leaves
-  nothing for good.
-- **`wears`** draws what a ball wears: `Wear::Shield`, `Frozen`, `Weak`, `Left` (the charge of a trap or a sticky shot),
-  `Healed`. It is called for every frame it lasts, and for 1.2 seconds after its end with `ended` counting (`blow` is the way
-  the blow that broke it drove). It is told `what`, `ball`, `at`, `age`, `t`, `beat`, `b`, `seed`, `col` and `dark` as a turn is.
-  Without it the ball wears today's dome, ice or charge.
+  nothing in the air. It should tell which attack it was. Without one a special leaves today's mark; `.marks(|_, _| {})` leaves
+  none. An ordinary attack leaves nothing for good.
+- **`wears`** draws what a ball wears: `Wear::Shield`, `Frozen`, `Weak`, `Left` (the charge of a trap or a sticky shot). It is
+  called for every frame it lasts, and for 1.2 seconds after its end with `ended` counting (`blow` is the way the blow that broke
+  it drove). It is told `what`, `ball`, `at`, `age`, `t`, `beat`, `b`, `seed`, `col` and `dark` as a turn is. Without it the ball
+  wears today's dome, ice or charge. (`Healed` is in `s.given` only: HP that came back is not worn.)
 
 ## The verbs
 
@@ -613,7 +614,7 @@ side, as the video sees it, close up and over the page's four corners. It says s
 - nothing happens on the ball in the very frame of a hit,
 - the same frame comes out different the second time,
 - something panics,
-- the whole picture gets brighter or darker by more than 8 levels of 255 from one frame to the next,
+- the whole picture gets brighter or darker by more than 8 levels of 255 from one frame to the next (with the camera held still),
 - a frame takes more than 1.5 times as long as without the show on average, or more than 2 times at its slowest.
 
 `cargo test --release -p bf-shows` does the same for all fifty with every sixth frame, but for the last two. There is no test of
