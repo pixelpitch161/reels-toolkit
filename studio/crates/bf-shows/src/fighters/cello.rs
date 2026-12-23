@@ -924,7 +924,11 @@ fn love(fx: &mut Fx, s: &Strike) {
     let hum = 0.16 * ring(s.now, 8.0, 0.9);
     let pulled = s.on(4.0, 4.45);
     if stays && pulled < 1.0 {
-        let p = polar(touch, end, -3.5 * eo(pulled));
+        // (it goes with the ball it is in)
+        let balls: Vec<P> = s.foes.iter().chain(&s.mates).map(|f| f.at).collect();
+        let at = s.blows.first().map_or(s.to, |b| b.at);
+        let gone_over = beside(s.dir(), at, s.page, &balls) * shuffled(|b| s.since(b));
+        let p = polar((touch.0 + gone_over, touch.1), end, -3.5 * eo(pulled));
         arrow(
             fx,
             up(p, MID + 0.6),
@@ -936,15 +940,22 @@ fn love(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// Where the cactus of a ball in love stands: beside it, on the side it does not come from, where there is room.
-fn beside(w: &Worn) -> f64 {
-    let first = if w.side == 0 { 1.0 } else { -1.0 };
+/// Where the cactus of a ball in love at `at` stands: beside it, on the side it does not come from (`dir` is the way it
+/// came), where there is room on the page and between the other `balls`.
+fn beside(dir: f64, at: P, page: P, balls: &[P]) -> f64 {
     let room = |d: f64| {
-        let p = (w.at.0 + 3.0 * d, w.at.1);
-        let on_page = p.0 > 1.6 && p.0 < w.page.0 - 1.6;
-        on_page && w.balls.iter().all(|b| dist(*b, w.at) < 0.3 || dist(*b, p) > 2.6)
+        let p = (at.0 + 3.0 * d, at.1);
+        let on_page = p.0 > 1.6 && p.0 < page.0 - 1.6;
+        on_page && balls.iter().all(|b| dist(*b, at) < 0.3 || dist(*b, p) > 2.6)
     };
-    if room(first) || !room(-first) { first } else { -first }
+    if room(dir) || !room(-dir) { dir } else { -dir }
+}
+
+/// How far toward its cactus a ball in love has shuffled, balls: a step on every half beat from the second one on (`since`
+/// tells how many seconds ago a beat was).
+fn shuffled(since: impl Fn(f64) -> f64) -> f64 {
+    let step = |b: f64| eo(seg(since(b), 0.0, 0.16));
+    1.035 * (0.09 * step(1.5) + 0.12 * (step(2.0) + step(2.5) + step(3.0) + step(3.5)))
 }
 
 /// How far from the ball's place the cactus stands.
@@ -1027,17 +1038,14 @@ fn worn(fx: &mut Fx, w: &Worn) {
 /// In love: hearts for glasses, a cactus comes down beside it with its arms wide open, it shuffles nearer on every beat, and
 /// as the trap goes off it hugs it.
 fn in_love(fx: &mut Fx, w: &Worn) {
-    let side = beside(w);
+    let side = beside(if w.side == 0 { 1.0 } else { -1.0 }, w.at, w.page, &w.balls);
     let gone = w.ended;
     let foot = (w.at.0 + APART * side, w.at.1 + 1.55);
     let since = |b: f64| w.age - b * w.beat;
     let near = 1.15;
-    // how near it has come: a step on every half beat from the second one on
-    let step = |b: f64| eo(seg(since(b), 0.0, 0.16));
-    let come = 0.09 * step(1.5) + 0.12 * (step(2.0) + step(2.5) + step(3.0) + step(3.5));
     let hugs = gone.map_or(0.0, |g| 1.0 - eo(seg(g, 0.28, 0.5)));
     let off_ = match gone {
-        None => near * come * 0.9,
+        None => shuffled(since),
         Some(g) => lerp(near * 0.52, near, eo(seg(g, 0.0, 0.05))) * hugs - 0.5 * bump(seg(g, 0.3, 0.6)),
     };
     let hop = [1.5, 2.0, 2.5, 3.0, 3.5]
