@@ -424,7 +424,8 @@ impl Part for Age {
     fn over(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
         let foe = 1 - self.k;
         let on = |q: [f64; 2]| px(f.cam, q[0], q[1], 0.6).0;
-        // where there is no room as it comes up, under it, and there it stays
+        // where there is no room as it comes up, under it (a little away from us, whose own word may stand there), and
+        // there it stays
         let beside = |t: f64, s: &str, sc: i64| {
             let [c, o] = [foe, self.k].map(|k| on(xz(p.fighter(k, t).p)));
             let left = if c.0 < o.0 { -1.0 } else { 1.0 };
@@ -434,7 +435,7 @@ impl Part for Age {
                 let out = BESIDE.max(3.0 * (sc * s.len() as i64) as f64 + 28.0);
                 (at.0 + left * out, at.1 + 10.0)
             } else {
-                (at.0, at.1 + BESIDE)
+                (at.0 + 0.4 * left * BESIDE, at.1 + BESIDE)
             }
         };
         if let Some((year, sc, gone)) = self.ash.and_then(|a| a.year(f.t)) {
