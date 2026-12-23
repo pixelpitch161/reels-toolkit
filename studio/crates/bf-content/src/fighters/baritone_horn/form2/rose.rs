@@ -727,14 +727,16 @@ impl Act for Rose {
         };
         let mut out = vec![(f64::MIN, AIR)];
         let covers = Self::covers(r, s.t);
-        if self.seen(s).is_some() {
-            let (balls, _) = Self::balls(s, covers);
+        if let Some(c) = self.seen(s) {
+            let (balls, least) = Self::balls(s, covers);
             let own = s.cam().depth(&[to_world(0.0, 0.0, 0.0)])[0];
             let zs = slots(&balls, own);
             if r.now(s.t) == Now::Lies {
                 out.push((zs[zs.len() - 1] - 0.005, HORNS));
             }
-            out.extend(zs.into_iter().enumerate().map(|(i, z)| (z, i as u32)));
+            let there = |i: usize| c.seen.has(|z| slot(&balls, z).max(least) == i);
+            let zs = zs.into_iter().enumerate().filter(|&(i, _)| there(i));
+            out.extend(zs.map(|(i, z)| (z, i as u32)));
         }
         if self.rose(s).is_some() {
             // behind both balls, whoever stands where; the small petals before the one in it

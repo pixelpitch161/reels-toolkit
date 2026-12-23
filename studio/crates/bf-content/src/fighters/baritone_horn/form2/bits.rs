@@ -88,6 +88,7 @@ pub(super) fn mark(arr: &mut Img<f32>, dark: f64, x: i64, y: i64, a: f64) {
 
 /// A burst of dust on the floor at `q`, `age` seconds old, `big` units wide: clouds that roll out all round, or only within `wide`
 /// radians of the way `to` (ring frame).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn dust(s: &Scene<'_>, arr: &mut Img<f32>, q: W2, age: f64, big: f64, n: usize, to: Option<P2>, seed: u64) {
     const LIFE: f64 = 0.55;
     if !(0.0..LIFE).contains(&age) {
@@ -194,6 +195,7 @@ pub(super) fn petal(arr: &mut Img<f32>, from: P2, v: P2, age: f64, n: u64, life:
 }
 
 /// White strokes that fly out of `c`, `age` seconds after a blow, over `life`: `n` of them from `r` pixels on, within `wide` of `to`.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn strokes(arr: &mut Img<f32>, c: P2, age: f64, life: f64, r: f64, n: i32, (to, wide): P2, col: V3) {
     let u = age / life;
     if !(0.0..1.0).contains(&u) {
@@ -268,5 +270,28 @@ pub(super) fn rope_bump(q: W2, age: f64, deep: f64, side: usize, y: f64, u: &[f6
     for (d, &v) in disp.iter_mut().zip(u) {
         let k = (v - along) / 0.17;
         *d += deep * dmath::exp(-k * k);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_body_is_drawn_between_the_balls_it_stands_between() {
+        let ball = |z: f64| Round { z, painted: z };
+        let balls = [ball(20.0), ball(17.0)];
+        // behind both, between them, before both: far to near, each layer on its own side of every ball
+        for own in [25.0, 18.5, 12.0, 20.0, 17.01] {
+            let l = slots(&balls, own);
+            assert_eq!(l.len(), 3);
+            assert!(
+                l[0] > 20.0 && (17.0..20.0).contains(&l[1]) && l[2] < 17.0,
+                "{own}: {l:?}"
+            );
+        }
+        assert_eq!(slots(&[], 18.0), [18.0]);
+        // two balls as deep as each other leave no room, but nothing breaks
+        assert_eq!(slots(&[ball(17.0), ball(17.0)], 17.0)[1], 17.0);
     }
 }

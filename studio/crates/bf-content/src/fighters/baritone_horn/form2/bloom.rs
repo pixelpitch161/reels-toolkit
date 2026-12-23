@@ -96,7 +96,7 @@ impl Plate {
         spans(&pts, |x, y| {
             if let Some(i) = self.i(x, y) {
                 let v = self.px[i];
-                if v >= RED && v % 10 > 0 {
+                if v >= RED && !v.is_multiple_of(10) {
                     self.px[i] = v - 1;
                 }
             }
@@ -235,7 +235,7 @@ impl Flower {
                     }
                     if b == 3 {
                         let (a, z) = (p.at(p.r - lip - 2.5, -0.42, 0.9), p.at(p.r - lip - 2.5, -0.12, 0.9));
-                        plate.line(a, z, red(5), |v| v >= RED && v < RIM);
+                        plate.line(a, z, red(5), |v| (RED..RIM).contains(&v));
                     }
                 }
             }
@@ -422,10 +422,10 @@ impl Flower {
         self.back.lay(arr, on);
     }
 
-    /// How large it is on the picture.
+    /// How large it is on the picture, without its leaves.
     #[cfg(test)]
     fn size(&self) -> (i64, i64) {
-        let on = |i: usize| self.back.px[i] != NOTHING && self.back.px[i] / 10 != 3;
+        let on = |i: usize| (RED..GREEN).contains(&self.back.px[i]);
         let xs: Vec<i64> = (0..self.back.px.len())
             .filter(|&i| on(i))
             .map(|i| i as i64 % Plate::W)

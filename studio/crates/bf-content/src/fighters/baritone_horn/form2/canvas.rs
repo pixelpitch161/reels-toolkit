@@ -302,12 +302,6 @@ impl Sheet {
             })
             .collect()
     }
-
-    /// The point of it nearest to `m` on the cloth.
-    pub(super) fn point(&self, m: W2) -> V3 {
-        let i = |c: usize| (((m[c] - self.lo[c]) / self.step).round().max(0.0) as usize).min(self.n - 1);
-        self.p[i(1) * self.n + i(0)]
-    }
 }
 
 impl Seen {

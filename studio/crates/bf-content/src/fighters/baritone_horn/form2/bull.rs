@@ -494,6 +494,11 @@ impl Love {
         Some(b)
     }
 
+    /// Whether his hand is to be seen: with the wreath, then on his heart.
+    fn hand(r: &Run, t: f64) -> bool {
+        t >= r.wreath_from() - 0.1 && t < r.up.min(r.end)
+    }
+
     /// How deep the bull itself lies.
     fn depth(s: &Scene<'_>, b: &Bull) -> f64 {
         s.cam().depth(&[to_world(b.at[0], b.at[1], 0.8 + b.z)])[0]
@@ -940,13 +945,27 @@ impl Act for Love {
         }
         let own = Self::depth(s, &b);
         let balls = rounds(s);
-        let mut out = vec![(f64::MAX, FLOOR)];
+        let r = self.now(s.t);
+        let mut out = Vec::new();
+        if r.is_some_and(|r| s.t < r.slurp + 3.0) {
+            out.push((f64::MAX, FLOOR));
+        }
         if !Self::outside(&b) {
             let zs = slots(&balls, own);
-            out.push((zs[0] + 0.01, UNDER));
-            out.extend(zs.into_iter().enumerate().map(|(i, z)| (z, i as u32)));
+            if r.is_some_and(|r| r.sat(s.t)) {
+                out.push((zs[0] + 0.01, UNDER));
+            }
+            let shot = shots(s).and_then(|x| x.bull.get()).and_then(Option::as_ref);
+            let there = |i: usize| shot.is_some_and(|q| q.has(|z| slot(&balls, z) == i));
+            let zs = zs.into_iter().enumerate().filter(|&(i, _)| there(i));
+            out.extend(zs.map(|(i, z)| (z, i as u32)));
         }
-        out.push((super::Form2::depth(s.cam(), &s.f.fs[s.k]) - 0.022, HIS));
+        if r.is_some_and(|r| Self::hand(r, s.t)) {
+            out.push((super::Form2::depth(s.cam(), &s.f.fs[s.k]) - 0.022, HIS));
+        }
+        if r.is_none() {
+            return out;
+        }
         out.push((f64::MIN, AIR));
         out
     }
@@ -966,7 +985,7 @@ impl Act for Love {
             }
             HIS => {
                 // his hand on his heart: he brought them together
-                if let Some(r) = r.filter(|r| s.t >= r.wreath_from() - 0.1 && s.t < r.up.min(r.end)) {
+                if let Some(r) = r {
                     let (c, q) = (s.me_px(), s.ball_r(s.me));
                     let f = s.foe_px();
                     let side = if f.0 > c.0 { 1.0 } else { -1.0 };
@@ -983,7 +1002,10 @@ impl Act for Love {
                     Self::air(r, &b, s, arr);
                 }
             }
-            i => self.part(s, arr, |z| slot(&rounds(s), z) == i as usize),
+            i => {
+                let balls = rounds(s);
+                self.part(s, arr, |z| slot(&balls, z) == i as usize);
+            }
         }
     }
 
@@ -1032,5 +1054,85 @@ impl Love {
         if let (Some(r), Some(b)) = (self.now(s.t), self.bull(s)) {
             Self::eyes(r, &b, s, arr, which);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bf_core::event::Value;
+
+    /// A move with its first event, then a stand at `at`, 30 times a second for `sec` seconds, looking along `th`.
+    fn stands(at: W2, th: f64, sec: f64) -> Run {
+        let two = |q: W2| [Value::Float(q[0]), Value::Float(q[1])];
+        let fields = [Value::Int(0), Value::Float(1.0)]
+            .into_iter()
+            .chain([at, at, [0.0; 2], [0.0; 2]].into_iter().flat_map(two))
+            .collect();
+        let mut m = Love::default();
+        m.read(&Event {
+            t: 1.0,
+            kind: "bhl_start".into(),
+            fields,
+        });
+        let mut r = m.runs.remove(0);
+        r.way = (0..=(sec * 30.0) as i32)
+            .map(|i| Where {
+                t: 1.0 + f64::from(i) / 30.0,
+                at,
+                z: 0.0,
+                th,
+                gait: 0,
+                step: 0.0,
+            })
+            .collect();
+        r
+    }
+
+    #[test]
+    fn a_bull_nobody_leads_any_more_leaves_the_ring_by_itself() {
+        for at in [[0.0, 0.0], [2.2, -2.0], [-2.3, 0.4], [1.9, 1.9], [-2.4, -2.4]] {
+            for th in [0.0, 1.5, 3.1, -1.2] {
+                let mut r = stands(at, th, 1.0);
+                r.end = 2.0;
+                r.leaves();
+                let last = r.way[r.way.len() - 1];
+                assert!(last.at[0].abs().max(last.at[1].abs()) > 4.0, "{at:?} {th}: {last:?}");
+                assert!(last.t < 4.1);
+                for w in r.way.windows(2) {
+                    let d = dmath::hypot(w[1].at[0] - w[0].at[0], w[1].at[1] - w[0].at[1]);
+                    assert!(d < 0.27 && w[1].t > w[0].t, "it jumps {d}");
+                    // (it does not go through the ropes)
+                    let out = w[1].at[0].abs().max(w[1].at[1].abs());
+                    assert!(!(2.95..3.2).contains(&out) || w[1].z > 0.8, "{at:?} {th}: {:?}", w[1]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn between_two_poses_it_moves_smoothly_and_after_the_last_it_is_gone() {
+        let mut r = stands([1.0, 0.0], 3.1, 0.5);
+        r.way[3].at = [2.0, 0.0];
+        r.way[3].th = -3.1;
+        let t = (r.way[2].t + r.way[3].t) / 2.0;
+        let w = r.at(t).unwrap();
+        assert!((w.at[0] - 1.5).abs() < 1e-6);
+        // (the short way round)
+        assert!(dmath::cos(w.th) < -0.99, "{}", w.th);
+        assert!(r.at(0.9).is_none() && r.at(2.0).is_none() && !r.on(2.0));
+    }
+
+    #[test]
+    fn it_looks_at_whom_it_loves() {
+        // it looks along the ring's x; its left is where `turn` grows
+        for (q, left) in [([4.0, 2.0], -1.0), ([4.0, -2.0], 1.0)] {
+            let mut b = Bull::stands([0.0; 2], 0.0);
+            stare(&mut b, q, 0.6, 1.0);
+            assert!(b.turn * left > 0.1, "{q:?}: {}", b.turn);
+        }
+        let mut b = Bull::stands([0.0; 2], 0.0);
+        stare(&mut b, [-3.0, 0.1], 0.6, 1.0);
+        assert!(b.turn.abs() <= 0.95 && b.look.0.abs() <= 0.9);
     }
 }

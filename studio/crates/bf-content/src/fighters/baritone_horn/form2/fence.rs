@@ -9,7 +9,7 @@ use bf_core::event::Event;
 use bf_picture::camera::V3;
 use bf_picture::img::Img;
 use bf_picture::ring::PictureCtx;
-use bf_picture::scene::{R_BALL as R, to_world};
+use bf_picture::scene::to_world;
 
 use super::act::{Act, Ball, Pose, Scene};
 use super::bits::{dust, hump, rounds, shots, slot, strokes, thud};
@@ -857,8 +857,13 @@ impl Act for Fence {
                 (None, None) => Self::depth(r, s),
             })
             .collect();
-        out.push((zs[zs.len() - 1] - 0.002, HOLES));
-        out.extend(zs.into_iter().enumerate().map(|(i, z)| (z, i as u32)));
+        if s.t >= r.thunk && s.t < r.crack.min(r.end) {
+            out.push((zs[zs.len() - 1] - 0.002, HOLES));
+        }
+        let shot = shots(s).and_then(|x| x.wood.get()).and_then(Option::as_ref);
+        let there = |i: usize| shot.is_some_and(|q| q.has(|z| slot(&balls, z) == i));
+        let zs = zs.into_iter().enumerate().filter(|&(i, _)| there(i));
+        out.extend(zs.map(|(i, z)| (z, i as u32)));
         out
     }
 
@@ -926,5 +931,98 @@ impl Act for Fence {
 
     fn rope(&self, e: &Event) -> Option<f64> {
         (e.kind == "bhp_bonk").then_some(0.8)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The move as the design has it, half a second to the beat.
+    fn whole() -> Run {
+        let b = |x: f64| 1.0 + 0.5 * x;
+        Run {
+            t0: 1.0,
+            beat: 0.5,
+            c: [0.3, 0.3],
+            way: NEAR,
+            land: [1.5, -0.8],
+            go: b(1.0),
+            whisk: b(1.75),
+            thunk: b(2.0),
+            taps: vec![b(3.0), b(3.5), b(3.75)],
+            crack: b(4.0),
+            rotor: b(4.5),
+            snap: b(5.5),
+            high: 2.0,
+            bonk: b(6.0),
+            half: b(6.5),
+            end: b(7.0),
+        }
+    }
+
+    #[test]
+    fn the_fence_comes_and_goes() {
+        let r = whole();
+        assert!(r.stands(1.1) < 0.01 && r.stands(r.go) > 0.9 && r.stands(r.crack) > 0.9);
+        assert!(r.stands(r.blown() + 0.6) < 0.01);
+        // broken off, it claps down at once
+        let off = Run {
+            crack: NO,
+            rotor: NO,
+            snap: NO,
+            bonk: NO,
+            half: NO,
+            end: 2.4,
+            ..whole()
+        };
+        assert!(off.stands(2.39) > 0.9 && off.stands(2.4 + DOWN + 0.01) < 0.01);
+        assert!(off.on(2.5) && !off.on(2.4 + STAY + 0.01));
+    }
+
+    #[test]
+    fn it_runs_along_the_picture_whichever_way_the_enemy_comes() {
+        for a in 0..12 {
+            let r = Run {
+                way: dirv(TAU * f64::from(a) / 12.0 + 0.1),
+                ..whole()
+            };
+            let e = r.along();
+            assert!(e[0] * RIGHT[0] + e[1] * RIGHT[1] > 0.0);
+            assert!((e[0] * r.way[0] + e[1] * r.way[1]).abs() < 1e-9);
+            // and its frame is a right-handed one, still
+            let m = r.frame(1.0).m;
+            for i in 0..3 {
+                for j in 0..3 {
+                    let d: f32 = (0..3).map(|c| m[i][c] * m[j][c]).sum();
+                    assert!((d - f32::from(u8::from(i == j))).abs() < 1e-5);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_hammer_flattens_left_right_and_right_again() {
+        let r = whole();
+        assert_eq!([r.flat(0, 2.4), r.flat(1, 2.4)], [0.0, 0.0]);
+        assert_eq!([r.flat(0, 2.6), r.flat(1, 2.6)], [1.0, 0.0]);
+        assert_eq!([r.flat(0, 2.8), r.flat(1, 2.8)], [1.0, 0.5]);
+        assert_eq!([r.flat(0, 2.9), r.flat(1, 2.9)], [1.0, 1.0]);
+    }
+
+    #[test]
+    fn one_half_flies_out_and_the_other_lands_on_its_head() {
+        let r = whole();
+        assert!(r.halves(r.snap - 0.01).iter().all(Option::is_none));
+        let at = |t: f64| r.halves(t).map(|p| p.map(|p| p.o.map(f64::from)));
+        let head = to_world(r.land[0], r.land[1], 1.15);
+        let [away, other] = at(r.half - 1e-6);
+        let (away, other) = (away.unwrap(), other.unwrap());
+        for i in 0..3 {
+            assert!((other[i] - head[i]).abs() < 0.02, "{other:?} {head:?}");
+        }
+        assert!(dmath::hypot(away[0] - head[0], away[2] - head[2]) > 3.0);
+        let [away, other] = at(r.snap + 1.3);
+        assert!(away.is_none() && other.unwrap()[1] < 0.15);
     }
 }

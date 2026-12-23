@@ -439,11 +439,6 @@ impl Bull {
         self.frames()[2].at(p, SIZE as f32).map(f64::from)
     }
 
-    /// Where the point `p` of its trunk (its units) is in the world.
-    pub(super) fn trunk_at(&self, p: F3) -> V3 {
-        self.frames()[1].at(p, SIZE as f32).map(f64::from)
-    }
-
     /// Where its eye on the side `s` (1: its left) is in the world.
     pub(super) fn eye_at(&self, s: f32) -> V3 {
         self.head_at([0.24 * HEAD, s * 0.165 * HEAD, 0.155 * HEAD])
@@ -481,4 +476,48 @@ fn knee(a: F3, b: F3, l: f32, way: f32, s: f32) -> F3 {
         m[1] + s * 0.06 * out.min(1.0),
         (m[2] + n[2] / nl * out).max(0.12),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fighters::baritone_horn::look::form2::draw::dirv;
+    use bf_core::dmath::TAU;
+
+    fn cam() -> Cam {
+        Cam::new([0.12, 0.25, 0.0], 27.5, 0.0, 58.0, 36.0, Some(288.0), 0.0, 0.1)
+    }
+
+    /// The box round it on the picture.
+    fn size(b: &Bull) -> (i64, i64) {
+        let shot = b.shoot(&cam()).unwrap();
+        let on = |x: i64, y: i64| shot.depth(x, y).is_some();
+        let xs: Vec<i64> = (0..360).filter(|&x| (0..640).any(|y| on(x, y))).collect();
+        let ys: Vec<i64> = (0..640).filter(|&y| (0..360).any(|x| on(x, y))).collect();
+        (xs[xs.len() - 1] - xs[0] + 1, ys[ys.len() - 1] - ys[0] + 1)
+    }
+
+    #[test]
+    fn it_is_some_three_balls_long() {
+        // across the picture, and along the way the camera looks
+        let (w, h) = size(&Bull::stands([0.0; 2], -PI / 4.0));
+        assert!((115..=145).contains(&w) && (75..=105).contains(&h), "{w} x {h}");
+        let (w, h) = size(&Bull::stands([0.0; 2], PI / 4.0));
+        assert!((75..=105).contains(&w) && (95..=125).contains(&h), "{w} x {h}");
+    }
+
+    #[test]
+    fn its_middle_is_where_it_is_told_to_be() {
+        for i in 0..8 {
+            let th = TAU * f64::from(i) / 8.0;
+            let b = Bull::stands([0.7, -0.4], th);
+            let d = dirv(th);
+            // its muzzle before that, on the way it looks
+            let nose = b.head_at([0.9, 0.0, 0.0]);
+            let mid = to_world(0.7, -0.4, 0.0);
+            let way = to_world(d[0], d[1], 0.0);
+            let ahead = (nose[0] - mid[0]) * way[0] + (nose[2] - mid[2]) * way[2];
+            assert!(ahead > 1.2 && ahead < 2.6, "{ahead}");
+        }
+    }
 }

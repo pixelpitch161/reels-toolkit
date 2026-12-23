@@ -583,6 +583,11 @@ impl Shot {
             .filter(|z| *z < 1e6)
     }
 
+    /// Whether any of its pixels is as deep as `which` says.
+    pub(super) fn has(&self, which: impl Fn(f32) -> bool) -> bool {
+        self.px.iter().any(|q| q.z < 1e6 && which(q.z))
+    }
+
     /// Draws those of its pixels that `which` lets through (where they are, and how deep), with a line of `edge` round the ink where
     /// that is some (a dark thing on a dark floor).
     pub(super) fn draw(&self, arr: &mut Img<f32>, edge: Option<(V3, f64)>, which: impl Fn(i64, i64, f32) -> bool) {
@@ -606,5 +611,34 @@ impl Shot {
                 put(arr, x, y, INK, 1.0);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ball_is_round_lit_from_the_left_and_has_one_line_round_it() {
+        const TONES: [V3; 3] = [[10.0, 0.0, 0.0], [20.0, 0.0, 0.0], [30.0, 0.0, 0.0]];
+        let cam = Cam::new([0.12, 0.25, 0.0], 27.5, 0.0, 58.0, 36.0, Some(288.0), 0.0, 0.1);
+        let mut b = Body::new(1.0);
+        let f = b.frame(Place::on([0.0; 2], 0.6, 0.0));
+        b.add(f, 1, 0.0, Paint::Tones(&TONES), Form::Rod([0.0; 3], [0.0; 3], 0.6, 0.6));
+        let s = b.shoot(&cam).unwrap();
+        let (cx, cy) = cam.wp(&[[0.0, 0.6, 0.0]])[0];
+        let on = |x: i64, y: i64| s.depth(x, y).is_some();
+        let (cx, cy) = (cx.round() as i64, cy.round() as i64);
+        let r = (0..60).take_while(|&i| on(cx + i, cy)).count() as i64;
+        assert!((14..=26).contains(&r), "{r}");
+        assert!(on(cx, cy - r + 2) && on(cx, cy + r - 2) && !on(cx + r, cy + r));
+        let mut arr = Img::filled(360, 640, &[200.0f32; 3]);
+        s.draw(&mut arr, None, |_, _, _| true);
+        let red = |x: i64, y: i64| arr.px(x as usize, y as usize)[0];
+        assert!(red(cx - r / 2, cy - r / 2) > red(cx + r / 2, cy + r / 2));
+        let ink = INK[0] as f32;
+        assert!((red(cx + r, cy) - ink).abs() < 1.0 && (red(cx + r + 2, cy) - 200.0).abs() < 1.0);
+        // nothing of it where nobody lets it through
+        assert!(!s.has(|_| false) && s.has(|z| z < 100.0));
     }
 }
