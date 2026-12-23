@@ -502,7 +502,7 @@ impl Show<'_> {
         };
         let size = if what == Kind::Fire { 0.8 } else { 1.0 };
         let (from, down) = match what {
-            Kind::Bumper { .. } => (t + 0.75, 0.3),
+            Kind::Bumper { .. } => (t, 0.3),
             _ => (t + 0.06 * i as f64, DOWN),
         };
         let k = Keys::span((from, until.max(from + UP)), 1.0, UP, down);
