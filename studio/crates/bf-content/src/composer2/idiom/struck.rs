@@ -481,12 +481,27 @@ static BASS_DRUM: Idiom = Idiom {
     heavy_hit: &[],
     restrike: 0.8,
     reads: Reads {
-        plain_hits: &["roll"],
+        plain_hits: &["roll", "trap", "kick", "net", "post", "wide", "bicycle", "bonk"],
         lights: &[],
-        // HEARTBEAT is two booms; DRUM ROLL thunders for its bar; 1812 OVERTURE's cannons play its hymn
-        moves: &[("HEARTBEAT", 0.6), ("DRUM ROLL", 2.0), ("1812 OVERTURE", 3.0)],
+        // HEARTBEAT is two booms; DRUM ROLL thunders for its bar; 1812 OVERTURE's cannons play its hymn. (Its second form: how
+        // long FOUL PLAY, DRUM HEAD and SUDDEN DEATH last is in beats, below)
+        moves: &[
+            ("HEARTBEAT", 0.6),
+            ("DRUM ROLL", 2.0),
+            ("1812 OVERTURE", 3.0),
+            ("FOUL PLAY", 0.0),
+            ("DRUM HEAD", 0.0),
+            ("SUDDEN DEATH", 0.0),
+        ],
         sounds: &[],
-        beats: &[],
+        // the second form is the groove itself: tip-tap, DOOM, the KICK, and what comes of it
+        beats: &[
+            ("bd_tap", 3.0),
+            ("bd_slide", 3.0),
+            ("bdf_start", 7.0),
+            ("bdh_start", 8.0),
+            ("bds_start", 15.0),
+        ],
     },
     aside: &[
         (

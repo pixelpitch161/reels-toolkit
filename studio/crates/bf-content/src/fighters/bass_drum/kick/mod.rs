@@ -20,7 +20,7 @@ use bf_picture::scene::{R_BALL as R, to_world};
 use bf_picture::sprite::render_sprite_padded;
 
 mod body;
-mod ends;
+pub(super) mod ends;
 mod foul;
 mod glass;
 mod goal;
