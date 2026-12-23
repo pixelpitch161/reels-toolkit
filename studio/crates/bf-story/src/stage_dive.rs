@@ -1,4 +1,4 @@
-//! Stage Dive's story by the full health rules: a whole fight ([`bf_dive::record::Match`]) read for the fight cards and
+//! Stage Dive's story: a whole fight ([`bf_dive::record::Match`]) read for the fight cards and
 //! the finale ([`facts`]), for the timeline ([`marks`]) and for its tags ([`tags`]), and judged for Find fights
 //! ([`judge`], and [`candidate`] for [`crate::search_by`]).
 //!
@@ -637,7 +637,6 @@ fn story_of(m: &Match, course: &Course) -> Story {
             Kind::Duel | Kind::Teams => course.health.iter().map(two).collect(),
         },
         turns: marks(m).iter().map(|mark| turn_mark(m, mark)).collect(),
-        dive: None,
     }
 }
 

@@ -676,7 +676,6 @@ mod tests {
                 lows: vec![],
                 lead: vec![],
                 turns: vec![],
-                dive: None,
             },
             verdict: Verdict {
                 fits,

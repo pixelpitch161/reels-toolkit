@@ -32,11 +32,9 @@ use std::time::{Duration, Instant};
 use bf_core::fightfile::{FightFile, Game};
 use bf_core::recording::Recording;
 use bf_dive::record::Match;
-use bf_export::{CheckResult, EncodeSpeed, ExportError, JobEvent, JobOpts, run_bar_job, run_job, stage};
+use bf_export::{CheckResult, EncodeSpeed, ExportError, JobEvent, JobOpts, run_bar_job, run_dive_job, run_job, stage};
 
 use super::convert::{self, fight_file, plain};
-// (a stand-in until `bf_export`'s takes the new match)
-use super::dive::stand_in::run_dive_job;
 use super::{Ctx, dive};
 use crate::model::draft::Draft;
 use crate::model::queue::{FailHint, JobSpec, JobUpdate, StepKey, StepState, step_order};
@@ -432,16 +430,16 @@ fn no_ko(which: &str) -> JobUpdate {
 
 /// The line of the check list a check fills, by the check's `name`: `levels` and `loudness` the loudness line,
 /// `band` the fighters-above-the-music line, `loop_picture` and `loop_audio` the loop point, `safezone` its own, a
-/// Bar Fight's `hits_on_grid` and a Stage Dive's `pushes_on_grid` the beat grid, their `ko_in_window` the K.O. window,
-/// every check of the finished file (`mp4_*`) the last line. The checks no longer run (focus, flash) have no line.
+/// Bar Fight's `hits_on_grid` and a Stage Dive's `hits_on_beat` the beat grid, their `ko_in_window` and a Stage Dive's
+/// `same_ending` the K.O. window, every check of the finished file (`mp4_*`) the last line. The checks no longer run (focus, flash) have no line.
 pub fn step_of_check(name: &str) -> Option<StepKey> {
     Some(match name {
         "safezone" => StepKey::SafeZone,
         "levels" | "loudness" => StepKey::Loudness,
         "band" => StepKey::Band,
         "loop_picture" | "loop_audio" => StepKey::LoopPoint,
-        "hits_on_grid" | "pushes_on_grid" => StepKey::BeatGrid,
-        "ko_in_window" => StepKey::KoWindow,
+        "hits_on_grid" | "hits_on_beat" => StepKey::BeatGrid,
+        "ko_in_window" | "same_ending" => StepKey::KoWindow,
         n if n.starts_with("mp4_") => StepKey::Verify,
         _ => return None,
     })
@@ -602,7 +600,8 @@ impl Steps {
     /// loudness line needs `levels` and `loudness` and shows the `levels` summary, the loop point both loop
     /// checks and shows the picture's). The finished file's line is done when its stage ends.
     /// A Stage Dive's over-band check is named `levels` (boxing's name for the loudness line's first check), so it
-    /// fills the fighters-above-the-music line as `band`, and its loudness line needs only `loudness`.
+    /// fills the fighters-above-the-music line as `band`, and its loudness line needs only `loudness`. Its K.O. window
+    /// line needs the picture to end as the fight does too.
     fn check(&mut self, mut r: CheckResult, out: &mut Vec<JobUpdate>) {
         let dive = self.game == Game::StageDive;
         if dive && r.name == "levels" {
@@ -619,6 +618,7 @@ impl Steps {
             StepKey::Loudness if dive => &["loudness"],
             StepKey::Loudness => &["levels", "loudness"],
             StepKey::LoopPoint => &["loop_picture", "loop_audio"],
+            StepKey::KoWindow if dive => &["ko_in_window", "same_ending"],
             StepKey::Verify => return,
             _ => &[],
         };
@@ -1151,8 +1151,9 @@ mod tests {
     }
 
     /// A Stage Dive job's check list is its own too (Ruling 82, as Bar Fight's final review C): `bf_export`'s dive job
-    /// runs no focus or flash check, so it has no Focus or Flashes line, and its `pushes_on_grid` and `ko_in_window`
-    /// fill the beat grid and the K.O. window lines with their summaries, after the loop point.
+    /// runs no focus or flash check, so it has no Focus or Flashes line, and its `hits_on_beat` and `ko_in_window` fill
+    /// the beat grid and the K.O. window lines with their summaries, after the loop point; the latter waits for
+    /// `same_ending`.
     #[test]
     fn a_stage_dive_jobs_events_fill_its_own_lines() {
         let t = Instant::now();
@@ -1172,9 +1173,9 @@ mod tests {
             .collect();
         assert_eq!(now, BAR_CHECK_LINES);
         all.extend(checks);
-        // the dive job's own two
+        // the dive job's own two with a note
         let (grid, window) = (
-            result("pushes_on_grid", true, "Grid: every hit is on the beat"),
+            result("hits_on_beat", true, "Grid: every hit is on the beat"),
             result("ko_in_window", true, "K.O.: 50.8 s"),
         );
         let notes = (plain(&grid.summary), plain(&window.summary));
@@ -1185,6 +1186,7 @@ mod tests {
             result("loudness", true, "fine"),
             grid,
             window,
+            result("same_ending", true, "fine"),
             result("loop_picture", true, "fine"),
             result("loop_audio", true, "fine"),
         ] {
@@ -1227,22 +1229,24 @@ mod tests {
             (note(StepKey::BeatGrid), note(StepKey::KoWindow)),
             (Some(notes.0), Some(notes.1))
         );
-        assert_eq!(step_of_check("pushes_on_grid"), Some(StepKey::BeatGrid));
-        // a failed push off the grid marks its own line
-        let mut s = Steps::of(Game::StageDive);
-        s.on(JobEvent::Stage(stage::CHECKS), t);
-        let u = s.on(
-            JobEvent::Check(result("pushes_on_grid", false, "Grid: a push is off")),
-            t,
-        );
-        assert_eq!(
-            u,
-            [JobUpdate::Step {
-                key: StepKey::BeatGrid,
-                state: StepState::Failed,
-                note: Some("Grid: a push is off.".to_string())
-            }]
-        );
+        // what fails marks its own line
+        for (name, key) in [
+            ("hits_on_beat", StepKey::BeatGrid),
+            ("ko_in_window", StepKey::KoWindow),
+            ("same_ending", StepKey::KoWindow),
+        ] {
+            let mut s = Steps::of(Game::StageDive);
+            s.on(JobEvent::Stage(stage::CHECKS), t);
+            let u = s.on(JobEvent::Check(result(name, false, "Something is off")), t);
+            assert_eq!(
+                u,
+                [JobUpdate::Step {
+                    key,
+                    state: StepState::Failed,
+                    note: Some("Something is off.".to_string())
+                }]
+            );
+        }
     }
 
     #[test]
@@ -1251,7 +1255,7 @@ mod tests {
         // named `levels`, the LUFS check `loudness`
         let checks = [
             ("safezone", "Safe zone fine"),
-            ("pushes_on_grid", "Pushes fine"),
+            ("hits_on_beat", "Hits fine"),
             ("ko_in_window", "K.O. fine"),
             ("loop_picture", "Loop picture fine"),
             ("levels", "Levels: each instrument stands over the band"),
@@ -1417,34 +1421,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// While the video is a stand-in, a queued Stage Dive says so in words and leaves nothing behind.
-    #[test]
-    fn a_queued_stage_dive_is_answered_in_words() {
-        let (engine, root) = clip_engine();
-        let out = root.join("Videos");
-        let spec = enqueued(&engine, crate::engine::dive::won_sample(), out.clone());
-        engine.send(Command::RunJob {
-            id: 8,
-            fight_toml: spec.fight_toml,
-            out_root: out.clone(),
-            speed: crate::model::EncodeChoice::Best,
-            fps: crate::model::FrameRate::Fps30,
-        });
-        let updates = job_until_end(&engine, 8, 60.0);
-        assert!(
-            matches!(updates.last(), Some(JobUpdate::Failed { detail, .. })
-                if detail.contains(crate::engine::dive::stand_in::NOT_YET)),
-            "{updates:?}"
-        );
-        assert!(!out.exists(), "nothing was saved");
-        engine.send(Command::Shutdown);
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
     /// A queued Stage Dive renders through `run_dive_job` with boxing's updates: its lines in order, every frame
     /// counted, every line done and a clip's folder holding only its video (skipped without ffmpeg, as boxing's).
     #[test]
-    #[ignore = "the video of the new Stage Dive comes with its picture and sound (engine/dive/stand_in.rs)"]
     fn a_queued_stage_dive_renders_to_a_folder() {
         let _one = one_encode();
         let (engine, root) = clip_engine();

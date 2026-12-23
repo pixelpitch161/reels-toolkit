@@ -239,7 +239,6 @@ mod tests {
             lows: vec!["PEDAL TONE".into(), "PICCOLO".into()],
             lead: vec![],
             turns: vec![],
-            dive: None,
         }
     }
 

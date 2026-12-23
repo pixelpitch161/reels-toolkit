@@ -17,7 +17,6 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use bf_app::app::{BfApp, Boot};
-use bf_app::engine::dive::stand_in::NOT_YET;
 use bf_app::engine::{self, EngineConfig, content};
 use bf_app::model::Settings;
 use bf_app::model::desk::{Drawer, RecipeRow};
@@ -445,7 +444,7 @@ fn the_real_desk() {
 }
 
 /// A Stage Dive on the real engine: the app makes the match fair by itself, Find fights lists its fights, and a card
-/// opens the fight turn by turn. A stage that is too small for the fight is said in words, with one where it works; a
+/// opens the fight, playing and turn by turn. A stage that is too small for the fight is said in words, with one where it works; a
 /// click takes that one, and its fights are found.
 #[test]
 fn the_real_desk_in_stage_dive() {
@@ -465,14 +464,12 @@ fn the_real_desk_in_stage_dive() {
     wait_until(&mut harness, "a fight card", 120, |h| !cards(h).is_empty());
     let card = cards(&harness).swap_remove(0);
     press(&mut harness, &card, 30);
-    // until the picture comes the stand-in's words stand in the fight's place
-    let told = |h: &Harness<'_, BfApp>| {
+    wait_until(&mut harness, "the fight's turns", 60, |h| {
         let story = h.state().state.vm.take.story.as_ref();
         story.is_some_and(|s| s.dive.as_ref().is_some_and(|told| told.marks.len() > 10))
-    };
-    wait_until(&mut harness, "the fight's turns", 60, |h| told(h) || shows(h, NOT_YET));
+    });
     harness.run_ok();
-    assert!(!told(&harness) || (shows(&harness, "Turns") && shows(&harness, "Out")));
+    assert!(shows(&harness, "Turns") && shows(&harness, "Out"));
 
     // four a side on the small club
     let club = StageChoice::of_key("club");

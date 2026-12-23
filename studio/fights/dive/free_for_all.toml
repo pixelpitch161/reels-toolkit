@@ -1,19 +1,23 @@
 format = 2
-app_version = "1.28.0"
+app_version = "1.32.0"
 game = "stage_dive"
 fighters = ["FLUTE", "TRUMPET"]
 arena = "ring"
 handicap = [1.0, 1.0]
 dmg_scale = 1.0
 tempo_bpm = 126.0
-seed = 526
+seed = 456
 
 [stage_dive]
 kind = "free_for_all"
 sides = [["FLUTE"], ["TRUMPET"], ["VIOLIN"], ["TUBA"]]
-stage = "plain"
+stage = "corners"
+name = ""
+map = []
 start = "apart"
 squares = []
+pace = 0.9026495884600424
+home = [1.0, 1.0, 1.0, 1.0]
 
 [pair_rules]
 
@@ -47,7 +51,7 @@ shard_seed = 271
 [picture.title_lines]
 
 [captions]
-caption = "Flute vs Trumpet vs Violin vs Tuba STAGE DIVE 🎸 Last one on the stage wins. Comment the next stage dive 👇"
+caption = "Flute vs Trumpet vs Violin vs Tuba STAGE DIVE 🎸 Last one standing wins. Comment the next stage dive 👇"
 instagram = "#ballfight #flute #trumpet #bandkids #marchingband #musicmemes #musician #pixelart #lowpoly #gamedev #satisfying #music #stagedive"
 tiktok = "#fyp #ballfight #flute #trumpet #bandkid #musictok #pixelart #satisfying #bandtok #music #stagedive"
 shorts = []

@@ -10,7 +10,6 @@ bf-barfight.workspace = true
 bf-core.workspace = true
 bf-sim.workspace = true
 bf-dive.workspace = true
-bf-stagedive.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]

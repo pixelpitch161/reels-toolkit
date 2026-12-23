@@ -1,19 +1,23 @@
 format = 2
-app_version = "1.28.0"
+app_version = "1.32.0"
 game = "stage_dive"
 fighters = ["TRUMPET", "TUBA"]
 arena = "ring"
 handicap = [1.0, 1.0]
 dmg_scale = 1.0
 tempo_bpm = 141.6
-seed = 38
+seed = 65
 
 [stage_dive]
 kind = "duel"
 sides = [["TRUMPET"], ["TUBA"]]
 stage = "plain"
+name = ""
+map = []
 start = "line"
 squares = []
+pace = 0.5083827893472007
+home = [1.0128485317713896, 0.9873144588076576]
 
 [pair_rules]
 
@@ -47,7 +51,7 @@ shard_seed = 271
 [picture.title_lines]
 
 [captions]
-caption = "Trumpet vs Tuba STAGE DIVE 🎸 Best of three, off the stage and into the crowd. Comment the next stage dive 👇"
+caption = "Trumpet vs Tuba STAGE DIVE 🎸 1000 health each, last one standing wins. Comment the next stage dive 👇"
 instagram = "#ballfight #trumpet #tuba #bandkids #marchingband #brassband #musicmemes #musician #pixelart #lowpoly #gamedev #satisfying #music #stagedive"
 tiktok = "#fyp #ballfight #trumpet #tuba #bandkid #musictok #pixelart #satisfying #bandtok #music #stagedive"
 shorts = []

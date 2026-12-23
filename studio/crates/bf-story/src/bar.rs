@@ -270,7 +270,6 @@ pub fn bar_story(m: &Match) -> Story {
         lows: lows.into_iter().collect(),
         lead,
         turns,
-        dive: None,
     }
 }
 

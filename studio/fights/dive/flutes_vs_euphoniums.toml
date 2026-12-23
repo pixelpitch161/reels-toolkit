@@ -1,19 +1,23 @@
 format = 2
-app_version = "1.28.0"
+app_version = "1.32.0"
 game = "stage_dive"
 fighters = ["FLUTE", "EUPHONIUM"]
 arena = "ring"
 handicap = [1.0, 1.0]
 dmg_scale = 1.0
 tempo_bpm = 118.0
-seed = 39
+seed = 2298
 
 [stage_dive]
 kind = "teams"
 sides = [["FLUTE", "FLUTE", "FLUTE"], ["EUPHONIUM", "EUPHONIUM", "EUPHONIUM"]]
-stage = "plain"
+stage = "twin"
+name = ""
+map = []
 start = "line"
 squares = []
+pace = 1.6269775055835498
+home = [1.0094108617131083, 0.990676876909035]
 
 [pair_rules]
 
@@ -47,7 +51,7 @@ shard_seed = 271
 [picture.title_lines]
 
 [captions]
-caption = "Flutes vs Euphoniums STAGE DIVE 🎸 Who goes into the crowd first? Comment the next stage dive 👇"
+caption = "Flutes vs Euphoniums STAGE DIVE 🎸 Two islands, two bridges and artillery. Who is left standing? Comment the next stage dive 👇"
 instagram = "#ballfight #flute #euphonium #bandkids #marchingband #brass #musicmemes #musician #pixelart #lowpoly #gamedev #satisfying #music #stagedive"
 tiktok = "#fyp #ballfight #flute #euphonium #bandkid #musictok #pixelart #satisfying #bandtok #music #stagedive"
 shorts = []

@@ -897,7 +897,6 @@ mod tests {
                 lows: vec![],
                 lead: vec![(9.5, -10.0), (12.0, 4.5)],
                 turns: vec![],
-                dive: None,
             },
             verdict: Verdict {
                 fits: false,

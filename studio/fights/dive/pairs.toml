@@ -1,19 +1,23 @@
 format = 2
-app_version = "1.28.0"
+app_version = "1.32.0"
 game = "stage_dive"
 fighters = ["FLUTE", "TRUMPET"]
 arena = "ring"
 handicap = [1.0, 1.0]
 dmg_scale = 1.0
 tempo_bpm = 157.4
-seed = 977
+seed = 174
 
 [stage_dive]
 kind = "teams"
 sides = [["FLUTE", "CLARINET"], ["TRUMPET", "TUBA"]]
-stage = "plain"
+stage = "pit"
+name = ""
+map = []
 start = "line"
 squares = []
+pace = 0.8893643912683313
+home = [1.0, 1.0]
 
 [pair_rules]
 

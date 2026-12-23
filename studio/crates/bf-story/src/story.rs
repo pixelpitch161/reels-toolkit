@@ -13,7 +13,6 @@ use bf_core::recording::Recording;
 use bf_core::show::captions_for;
 
 use crate::bar::TurnMark;
-use crate::dive::DiveFacts;
 use crate::score::BeatSheet;
 
 /// `fight.py` `lead_changes()` defaults: every fighter starts on 100 HP, a lead needs more than 5 HP, and a flip
@@ -57,11 +56,8 @@ pub struct Story {
     /// Not in the kit's story dict.
     pub lead: Vec<(f64, f64)>,
     /// A Bar Fight's turns in order, what each did ([`crate::bar::TurnMark`]), and a Stage Dive's read the same way
-    /// ([`crate::dive::turn_marks`]); empty for boxing. Not in the kit's story dict.
+    /// ([`crate::stage_dive::story`]); empty for boxing. Not in the kit's story dict.
     pub turns: Vec<TurnMark>,
-    /// A Stage Dive's own facts, which its tags, result words and highlights read ([`crate::dive::DiveFacts`]);
-    /// `None` for boxing and Bar Fight. Not in the kit's story dict.
-    pub dive: Option<DiveFacts>,
 }
 
 /// A fighter index element (`hp[e[3]]`); Python's negative indices never occur for a fighter.
@@ -169,6 +165,5 @@ pub fn story_at(rec: &Recording, t_fight: f64, sheet: &BeatSheet, low_names: [&s
         lows: lows.into_iter().collect(),
         lead,
         turns: Vec::new(),
-        dive: None,
     }
 }

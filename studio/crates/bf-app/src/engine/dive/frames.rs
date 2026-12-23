@@ -10,7 +10,7 @@ use std::sync::Arc;
 use bf_core::fightfile::FightFile;
 use bf_dive::record::Match;
 
-use super::stand_in;
+use super::take;
 use crate::engine::convert;
 use crate::engine::frames::{CARD, PREVIEW, PREVIEW_AT, arenas};
 use crate::model::FPS;
@@ -47,7 +47,7 @@ pub(crate) fn card_frames(
     if stopped() {
         return None;
     }
-    let Ok(picture) = stand_in::picture(&m, &ff) else {
+    let Ok(picture) = take::frames(&m, &ff) else {
         return Some(None);
     };
     let mut frames = Vec::with_capacity(times.len());
@@ -71,7 +71,7 @@ pub(crate) fn previews(
     let Some((ff, m)) = seeds.take_while(|_| !stopped()).find_map(|s| fought(draft, s)) else {
         return Vec::new();
     };
-    let Ok(picture) = stand_in::picture(&m, &ff) else {
+    let Ok(picture) = take::frames(&m, &ff) else {
         return Vec::new();
     };
     if stopped() {
@@ -91,10 +91,10 @@ mod tests {
     use crate::engine::{test_engine, wait_for};
     use crate::seam::{Command, Event};
 
-    /// Card frames are three small stills of the fight's own picture, or an answer without any (as while the picture is a
-    /// stand-in); the desk is never left waiting.
+    /// Card frames are three small stills of the fight's own picture; a seed that nobody wins is answered without any,
+    /// so the desk is never left waiting.
     #[test]
-    fn dive_card_frames_are_answered() {
+    fn dive_card_frames_are_stills_of_its_picture() {
         let (engine, root) = test_engine();
         let draft = won_sample();
         let seed = draft.seed.expect("the sample's seed");
@@ -105,15 +105,29 @@ mod tests {
             times: [12.0, 30.0, 50.0],
         });
         let is_card = |e: &Event| matches!(e, Event::CardFrames { .. } | Event::CardFramesFailed { .. });
+        let Event::CardFrames { r#gen, seed: s, frames } = wait_for(&engine, 120.0, is_card) else {
+            panic!("no card frames");
+        };
+        assert_eq!((r#gen, s, frames.len()), (1, seed, 3));
+        assert!(frames.iter().all(|f| (f.w, f.h) == CARD), "small stills");
         let (ff, m) = fought(&draft, seed).expect("a fight that is won");
-        match (wait_for(&engine, 120.0, is_card), stand_in::picture(&m, &ff)) {
-            (Event::CardFrames { r#gen, seed: s, frames }, Ok(_)) => {
-                assert_eq!((r#gen, s, frames.len()), (1, seed, 3));
-                assert!(frames.iter().all(|f| (f.w, f.h) == CARD), "small stills");
-            }
-            (Event::CardFramesFailed { r#gen, seed: s, .. }, Err(_)) => assert_eq!((r#gen, s), (1, seed)),
-            (other, _) => panic!("{other:?}"),
-        }
+        let picture = take::frames(&m, &ff).expect("its picture");
+        assert_eq!(frames[1], still(&*picture, 30.0).shrink(CARD.0, CARD.1));
+
+        let lost = (1..500)
+            .find(|&s| fought(&draft, s).is_none())
+            .expect("one that nobody wins");
+        engine.send(Command::CardFrames {
+            r#gen: 2,
+            draft,
+            seed: lost,
+            times: [12.0, 30.0, 50.0],
+        });
+        let answer = wait_for(&engine, 120.0, is_card);
+        assert!(
+            matches!(answer, Event::CardFramesFailed { r#gen: 2, seed: s, .. } if s == lost),
+            "{answer:?}"
+        );
         engine.send(Command::Shutdown);
         drop(engine);
         _ = std::fs::remove_dir_all(&root);

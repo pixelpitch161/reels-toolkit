@@ -11,7 +11,6 @@
 //! - [`frames`]: a Stage Dive's card frames and previews.
 //! - [`take`]: a Stage Dive take's fight, story, frames and sound.
 //! - [`job`]: the fight a Stage Dive's video is made of.
-//! - [`stand_in`]: what the picture, the sound and the video take until theirs know the new fights.
 
 pub mod balance;
 pub mod finder;
@@ -19,7 +18,6 @@ pub mod frames;
 pub mod health;
 pub mod job;
 pub mod search;
-pub mod stand_in;
 pub mod take;
 
 use bf_core::fightfile::FightFile;

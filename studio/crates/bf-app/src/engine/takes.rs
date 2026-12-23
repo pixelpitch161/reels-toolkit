@@ -958,7 +958,7 @@ impl Worker {
         let Some(turn) = SoundTurn::take(&self.sound, &self.me, ctx) else {
             return Ok(());
         };
-        let (audio, music) = dive::take::sound(&m, ff)?;
+        let (audio, music) = dive::take::sound(&m, ff, &candidate)?;
         drop(turn);
         if !me.heard(ctx) {
             return Ok(());
@@ -1556,7 +1556,6 @@ mod tests {
             lows: Vec::new(),
             lead: Vec::new(),
             turns: Vec::new(),
-            dive: None,
         };
         let m = markers(&story, &show);
         let want: Vec<(f32, String)> = [

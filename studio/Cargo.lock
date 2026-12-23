@@ -482,7 +482,6 @@ dependencies = [
  "bf-picture",
  "bf-sim",
  "bf-sound",
- "bf-stagedive",
  "bf-story",
  "chrono",
  "cpal",
@@ -539,7 +538,6 @@ dependencies = [
  "bf-picture",
  "bf-sim",
  "bf-sound",
- "bf-stagedive",
  "bf-testdata",
  "serde_json",
  "sha2",
@@ -579,7 +577,6 @@ dependencies = [
  "bf-picture",
  "bf-sim",
  "bf-sound",
- "bf-stagedive",
  "bf-story",
  "bf-testdata",
  "png",
@@ -624,7 +621,6 @@ dependencies = [
  "bf-barfight",
  "bf-core",
  "bf-dive",
- "bf-stagedive",
  "bf-testdata",
  "serde",
  "serde_json",
@@ -649,15 +645,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bf-stagedive"
-version = "1.32.0"
-dependencies = [
- "bf-core",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "bf-story"
 version = "1.32.0"
 dependencies = [
@@ -665,7 +652,6 @@ dependencies = [
  "bf-core",
  "bf-dive",
  "bf-sim",
- "bf-stagedive",
  "bf-testdata",
  "rayon",
  "serde_json",
