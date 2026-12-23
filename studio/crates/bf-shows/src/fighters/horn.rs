@@ -13,8 +13,8 @@
 //! left of the enemy's half is toast, and it tosses a pat of butter on it.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2,
-    seg, sin, smooth, turn,
+    P, PI, TAU, along, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd,
+    rnd2, seg, sin, smooth, turn,
 };
 use bf_picture::page::strike::{
     Act, Blow, Col, Fx, Hit, INK, LOW, MID, On, P3, Place, Pose, SCRAP, SILVER, Shot, Show, Strike, Tool, WHITE, Wear,
@@ -319,8 +319,40 @@ fn flamethrower(fx: &mut Fx, s: &Strike) {
         let k = if shot.on == On::Ball { 1.0 } else { 0.72 };
         engulf(fx, s, c, 1.3 * s.reach.max(1.9) * k, shot);
     }
+    for b in s.blows.iter().filter(|b| b.slot > 0) {
+        catches(fx, s, c, b);
+    }
     for b in s.blows.iter().filter(|b| b.landed()) {
         sooty(fx, s, b);
+    }
+}
+
+/// How the fire gets from the ball at `from` to one that stands near it: a little flame hops over, lands on its head as the
+/// blow does, and there is a second, smaller fire.
+fn catches(fx: &mut Fx, s: &Strike, from: P, b: &Blow) {
+    /// How long before the blow the flame jumps, beats.
+    const HOPS: f64 = 0.6;
+    let lands = 0.5 * b.slot as f64;
+    let u = s.on(lands - HOPS, lands);
+    if u > 0.0 && u < 1.0 {
+        let p = along((from.0, from.1 - 0.9), (b.at.0, b.at.1 - 0.9), u);
+        let at = up((p.0, p.1 - 1.7 * bump(u)), MID + 0.8);
+        let mut t = Tool::new(Place::facing(at, 0.6 * (u - 0.5) * (b.at.0 - from.0).signum()));
+        lick(&mut t, (0.0, 0.0), 1.6, lean(s.seed + 7, s.t), &FIRE[..3]);
+        fx.tool(t);
+        fx.lit(at, ORANGE, 0.6, 1.8);
+    }
+    let left = 1.0 - s.on(lands + 0.5, lands + 1.2);
+    if b.landed() && left > 0.0 {
+        let grown = 0.7 + 0.3 * pop(seg(b.now, 0.0, 0.12));
+        blaze(
+            fx,
+            up(b.at, LOW),
+            2.1 * grown * left,
+            &FIRE,
+            s.seed + 17 + b.i as u64,
+            s.t,
+        );
     }
 }
 

@@ -161,7 +161,8 @@ fn room(s: &Strike, c: P, r: f64, first: f64, above: f64) -> P {
 
 // ---- Bell mortar: the human cannonball
 
-/// When the cannon is loaded, when it goes off, and when the note that flew sticks in the page: beats from the one.
+/// When the cannon is loaded and when it goes off, beats from the one; and how long after its last bounce the note that flew
+/// sticks in the page.
 const LOADED: f64 = -3.0;
 const THUMP: f64 = -2.0;
 const STICKS: f64 = 0.6;
@@ -471,19 +472,36 @@ fn target(fx: &mut Fx, s: &Strike, at: P) {
     }
 }
 
-/// The note after the one: it bounces off, turns over, sticks head down in the page, quivers, and waves a white flag.
+/// The note after the one: it bounces off, on the head of whoever else the blast reaches, turns over, sticks head down in the
+/// page, quivers, and waves a white flag.
 fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
     const K: f64 = 0.72;
-    let c = s.aim.unwrap_or(touch);
-    let grave = room(s, c, 2.7, PI / 2.0 + 1.1 * faces(way), 0.3);
-    let u = s.on(0.0, STICKS);
+    // where it is on which beat: its hops, and its grave
+    let mut hops = vec![(0.0, off(touch, way, -0.5, 0.0))];
+    let mut last = s.aim.unwrap_or(touch);
+    let mut later: Vec<&Blow> = s.blows.iter().filter(|b| b.slot > 0).collect();
+    later.sort_by_key(|b| b.slot);
+    for b in later {
+        let (left, from) = hops[hops.len() - 1];
+        let at = 0.5 * b.slot as f64;
+        if at > left + 0.2 {
+            hops.push((at, polar(b.at, angle(b.at, from), 1.45)));
+            last = b.at;
+        }
+    }
+    let sticks = hops[hops.len() - 1].0 + STICKS;
+    let grave = room(s, last, 2.7, PI / 2.0 + 1.1 * faces(way), 0.3);
+    hops.push((sticks, grave));
+    let hop = (hops.windows(2).rev())
+        .find(|h| s.b >= h[0].0)
+        .map_or([hops[0], hops[1]], |h| [h[0], h[1]]);
+    let u = s.on(hop[0].0, hop[1].0);
     let dir = if grave.0 >= touch.0 { 1.0 } else { -1.0 };
-    let stuck = s.since(STICKS);
-    let out = eo(u);
-    let p = along(off(touch, way, -0.5, 0.0), (grave.0, grave.1), out);
-    let hop = 1.6 * bump(u);
+    let stuck = s.since(sticks);
+    let p = along(hop[0].1, hop[1].1, if hop[1].0 < sticks { u } else { eo(u) });
+    let high = 1.6 * bump(u);
     let quiver = 0.30 * ring(stuck, 5.0, 0.7);
-    let points = lerp(way, PI / 2.0 + dir * TAU, eio(u)) + quiver;
+    let points = lerp(way, PI / 2.0 + dir * TAU, eio(s.on(0.0, sticks))) + quiver;
     let limp = if stuck < 0.0 { 1.0 } else { 0.35 };
     // the hole its head is in
     if stuck >= 0.0 {
@@ -496,7 +514,7 @@ fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
     let sinks = 0.45 * seg(stuck, 0.0, 0.05);
     daredevil(
         fx,
-        up((p.0, p.1 - hop + sinks), MID + 0.4 * (1.0 - seg(u, 0.8, 1.0))),
+        up((p.0, p.1 - high + sinks), MID + if stuck < 0.0 { 0.4 } else { 0.0 }),
         points,
         K,
         s.t,
@@ -528,9 +546,9 @@ fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
     }
     fx.tool(rim);
     // the white flag on the end of its stem
-    let raised = pop(seg(s.b, 1.3, 1.55));
+    let raised = pop(seg(s.b, sticks + 0.7, sticks + 0.95));
     if raised > 0.05 {
-        let sway = 0.35 * sin(TAU * (s.b - 1.3) * 1.0);
+        let sway = 0.35 * sin(TAU * (s.b - sticks - 0.7));
         let top = (grave.0 + 0.1 * dir, grave.1 + sinks - 2.55 * K);
         let mut f = Tool::new(Place::facing(up(top, MID + 0.6), sway).scaled(dir * raised, raised));
         f.rod((0.0, -0.1), (0.0, 1.55), 0.06, hex(0x8a5a2a));
