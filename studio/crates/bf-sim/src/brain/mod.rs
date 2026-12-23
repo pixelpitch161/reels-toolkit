@@ -15,6 +15,7 @@
 
 pub mod alto;
 pub mod alto_clarinet;
+pub mod baritone;
 pub mod bflute;
 pub mod blocks;
 pub mod boboe;
@@ -200,6 +201,8 @@ pub struct State {
     pub boboe: [boboe::State; 2],
     /// What a VIBRAPHONE remembers, per fighter, with its specials.
     pub vibraphone: [vibraphone::State; 2],
+    /// What each BARITONE HORN of the second form remembers ([`baritone`]).
+    pub baritone: [baritone::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
     /// What a TIMPANI in its second form remembers, per fighter, with its cow and its specials.
@@ -240,6 +243,7 @@ impl State {
             glock: [glockenspiel::State::default(), glockenspiel::State::default()],
             boboe: [boboe::State::default(), boboe::State::default()],
             vibraphone: [vibraphone::State::default(), vibraphone::State::default()],
+            baritone: [baritone::State::default(), baritone::State::default()],
             alto: [alto::State::default(), alto::State::default()],
             timpani: [timpani::State::default(), timpani::State::default()],
             trombone: [trombone::State::default(), trombone::State::default()],

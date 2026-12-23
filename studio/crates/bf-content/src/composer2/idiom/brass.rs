@@ -698,11 +698,24 @@ static BARITONE_HORN: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Flutter), Way::Fall(-400.0)],
     restrike: 0.6,
     reads: Reads {
-        plain_hits: &["chord"],
+        plain_hits: &["chord", "yank", "crash", "dong", "whirl"],
         lights: &["cap_land"],
-        moves: &[("INVERSION", 0.0), ("SUSPENSION", 0.0), ("NOT A EUPHONIUM", 0.0)],
+        moves: &[
+            ("INVERSION", 0.0),
+            ("SUSPENSION", 0.0),
+            ("NOT A EUPHONIUM", 0.0),
+            ("POINT TAKEN", 0.0),
+            ("LOVE AT FIRST SIGHT", 0.0),
+            ("THE ROSE", 0.0),
+        ],
         sounds: &[("suspend", 1.2), ("resolve", 0.7), ("rope_start", 3.0)],
-        beats: &[],
+        beats: &[
+            ("bh_call", 2.0),
+            ("bh_lock", 2.5),
+            ("bhp_start", 7.0),
+            ("bhl_start", 9.0),
+            ("bhr_start", 10.5),
+        ],
     },
     aside: &[
         NATURAL,

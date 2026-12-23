@@ -27,6 +27,10 @@ use crate::fighters::shared::reeds::{self, Num};
 #[path = "bold.rs"]
 mod bold;
 
+/// The second form (THE TOREADOR), drawn from its events.
+#[path = "form2/mod.rs"]
+mod form2;
+
 /// The silver of a valve cap.
 const SILVER: V3 = [214.0, 220.0, 232.0];
 /// The pearl of its button.
@@ -37,6 +41,10 @@ const GOLD: V3 = [255.0, 214.0, 96.0];
 const HOT: V3 = [255.0, 244.0, 214.0];
 /// The red an insulted horn flushes.
 const FLUSH: V3 = [236.0, 52.0, 44.0];
+/// The toreador's own name on the HUD's dark plate and on the card, where wine cannot be read: the cape in the light.
+const CAPE_LIT: V3 = [244.0, 76.0, 124.0];
+/// And his WINS! over the crowd: the cape's gold hem.
+const HEM: V3 = [255.0, 208.0, 84.0];
 /// How high a cap flies at the top of its arc.
 const ARC_Y: f64 = R * 1.5;
 /// The height a planted cap sits at.
@@ -238,6 +246,8 @@ pub struct BaritoneHornLook {
     ropes: Vec<state::Rope>,
     /// When its ropes' last notes landed.
     lasts: Vec<f64>,
+    /// The second form's look; it is not on in form 1's fights.
+    form2: form2::Form2,
 }
 
 impl std::fmt::Debug for BaritoneHornLook {
@@ -306,7 +316,20 @@ impl BaritoneHornLook {
 impl Look for BaritoneHornLook {
     /// Its own panel on the VS card ([`crate::fighters::shared::panels::baritone_horn`]).
     fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
-        crate::fighters::shared::panels::baritone_horn(base);
+        if self.form2.on {
+            crate::fighters::shared::panels::baritone_cape(base);
+        } else {
+            crate::fighters::shared::panels::baritone_horn(base);
+        }
+    }
+
+    /// Only from form 2 on: form 1 keeps its wine.
+    fn hud_colour(&self) -> Option<[f64; 3]> {
+        self.form2.on.then_some(CAPE_LIT)
+    }
+
+    fn wins_colour(&self) -> Option<[f64; 3]> {
+        self.form2.on.then_some(HEM)
     }
 
     fn shards(&self) -> Vec<String> {
@@ -330,6 +353,7 @@ impl Look for BaritoneHornLook {
 
     fn setup_as(&mut self, p: &PictureCtx, k: usize, cfg: &FighterCfg) {
         self.k = k;
+        self.form2.setup(p, k);
         self.nums = bold::Nums::of(cfg);
         let ev = &p.rec.events;
         self.figs = figures(ev, k, p.t_ko);
@@ -342,9 +366,92 @@ impl Look for BaritoneHornLook {
             .collect();
     }
 
-    fn state(&self, _p: &PictureCtx, _kk: usize, _st: &mut BallState, _t: f64, _phase: Phase, _gl: f64) {}
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, gl: f64) {
+        if self.form2.on {
+            self.form2.state(p, kk, st, t, phase, gl);
+        }
+    }
 
-    fn shake(&self, _p: &PictureCtx, e: &Event) -> Option<f64> {
+    fn ball(&self, p: &PictureCtx, kk: usize, st: &BallState, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
+        if self.form2.on {
+            return self.form2.ball(p, kk, st, t, glass, roll);
+        }
+        (glass, roll)
+    }
+
+    fn rope(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if self.form2.on {
+            return self.form2.rope(p, e);
+        }
+        bf_picture::look::DefaultLook.rope(p, e)
+    }
+
+    fn rope_give(&self, p: &PictureCtx, s: usize, y: f64, t: f64, u: &[f64], disp: &mut [f64]) {
+        if self.form2.on {
+            self.form2.rope_give(p, s, y, t, u, disp);
+        }
+    }
+
+    fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        self.form2.on && self.form2.hides_hp(p, kk, t)
+    }
+
+    fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &bf_picture::look::CanvasCtx<'_>) {
+        if self.form2.on {
+            self.form2.canvas_paint(p, col, ic, c);
+        }
+    }
+
+    fn canvas_hidden(&self, p: &PictureCtx, c: &bf_picture::look::CanvasCtx<'_>) -> bool {
+        self.form2.on && self.form2.canvas_hidden(p, c)
+    }
+
+    fn after_post(
+        &self,
+        p: &PictureCtx,
+        img: &mut Img<u8>,
+        log: &mut bf_picture::ui::DrawLog,
+        f: &FrameCtx<'_>,
+        drawn: &[bf_picture::look::DrawnBall],
+    ) {
+        if self.form2.on {
+            self.form2.after_post(p, img, log, f, drawn);
+        }
+    }
+
+    fn shadows_free(&self, p: &PictureCtx, f: &FrameCtx<'_>, spot: V3) -> Vec<Vec<(f64, f64)>> {
+        if self.form2.on {
+            return self.form2.shadows_free(p, f, spot);
+        }
+        Vec::new()
+    }
+
+    fn ball_sprite<'a>(
+        &'a self,
+        p: &'a PictureCtx,
+        kk: usize,
+        st: &BallState,
+        t: f64,
+        rp: f64,
+        yaw: f64,
+    ) -> Option<bf_picture::look::BallSprite<'a>> {
+        if self.form2.on {
+            return self.form2.ball_sprite(p, kk, st, t, rp, yaw);
+        }
+        None
+    }
+
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
+        if self.form2.on {
+            return self.form2.before_rings(p, f, depth);
+        }
+        Vec::new()
+    }
+
+    fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if self.form2.on {
+            return self.form2.shake(p, e);
+        }
         match (e.kind.as_str(), how(e)) {
             ("hit", "not_euph") => Some(1.2),
             ("hit", "suspension") => Some(0.7),
@@ -439,12 +546,15 @@ impl Look for BaritoneHornLook {
     }
 
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &bf_picture::look::CanvasCtx<'_>) {
-        if p.bold {
+        if p.bold && !self.form2.on {
             self.bold_canvas(p, ic, c);
         }
     }
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, bf_picture::look::Payload)> {
+        if self.form2.on {
+            return self.form2.items_free(p, f);
+        }
         if p.bold {
             return self.bold_items_free(p, f);
         }
@@ -452,6 +562,9 @@ impl Look for BaritoneHornLook {
     }
 
     fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &bf_picture::look::Payload) {
+        if self.form2.on {
+            return self.form2.draw_item(p, f, fr, payload);
+        }
         if p.bold {
             self.bold_draw_item(f, fr, payload);
         }
@@ -464,6 +577,9 @@ impl Look for BaritoneHornLook {
         f: &FrameCtx<'_>,
         drawn: &[bf_picture::look::DrawnBall],
     ) {
+        if self.form2.on {
+            return self.form2.after_grade(p, img, f, drawn);
+        }
         if p.bold {
             self.bold_after_grade(p, img, f, drawn);
         }
@@ -475,18 +591,27 @@ impl Look for BaritoneHornLook {
 
     fn bold_hit_size(
         &self,
-        _p: &PictureCtx,
+        p: &PictureCtx,
         e: &Event,
         by_damage: bf_picture::bold::HitSize,
     ) -> Option<bf_picture::bold::HitSize> {
+        if self.form2.on {
+            return self.form2.bold_hit_size(p, e, by_damage);
+        }
         self.bold_hit(e, by_damage)
     }
 
     fn bold_banner(&self, p: &PictureCtx, name: &str, u: f64) -> Option<bf_picture::bold::BannerPlay> {
+        if self.form2.on {
+            return None;
+        }
         self.bold_banner_play(p, name, u)
     }
 
-    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _d: &mut Img<f32>) {
+    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, arr: &mut Img<f32>, d: &mut Img<f32>) {
+        if self.form2.on {
+            return self.form2.over_ring(p, f, fr, arr, d);
+        }
         if p.bold || !f.in_fight {
             return;
         }
