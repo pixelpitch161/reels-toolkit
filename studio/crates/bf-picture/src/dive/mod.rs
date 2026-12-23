@@ -17,6 +17,7 @@
 //! The stage is measured in floor units ([`geo`]): a square is 100 x 100 and the back left corner is (0, 0).
 
 pub mod air;
+pub mod arts;
 pub mod banner;
 pub mod camera;
 pub mod cards;
