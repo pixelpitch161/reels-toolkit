@@ -505,8 +505,14 @@ impl Schedule {
                 if crate::brain::vibraphone::on(fight, k) {
                     crate::brain::vibraphone::beat(fight, k, self.kb);
                 }
+                if crate::brain::bdrum::on(fight, k) {
+                    crate::brain::bdrum::beat(fight, k, self.kb);
+                }
                 if crate::brain::baritone::on(fight, k) {
                     crate::brain::baritone::beat(fight, k, self.kb);
+                }
+                if crate::brain::harp::on(fight, k) {
+                    crate::brain::harp::beat(fight, k, self.kb);
                 }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
@@ -532,7 +538,10 @@ impl Schedule {
                 if line::is(fight, k) {
                     line::beat(fight, k, self.kb);
                 } else if trap::is(fight, k) {
-                    trap::beat(fight, k, self.kb);
+                    // the second form's HARP is a seal and lays no strings (`brain::harp`)
+                    if !crate::brain::harp::on(fight, k) {
+                        trap::beat(fight, k, self.kb);
+                    }
                 } else if plumbing::is(fight, k) {
                     // CONTRABASSOON's U-BEND (made in the Studio): a pipe on its beats
                     plumbing::beat(fight, k, self.kb);
@@ -732,7 +741,13 @@ impl Schedule {
         self.counter(fight, drill::is, |s| &mut s.n16d, drill::tick);
         // 6091 to 6095: roll_charge (on `n16r`, the counter the older `rattle` shares)
         fight.socket("tick.roll_charge");
-        self.counter(fight, roll_charge::is, |s| &mut s.n16r, roll_charge::tick);
+        self.counter(
+            fight,
+            // (the second form's BASS DRUM kicks: `brain::bdrum`)
+            |f, k| roll_charge::is(f, k) && !crate::brain::bdrum::on(f, k),
+            |s| &mut s.n16r,
+            roll_charge::tick,
+        );
         // CORNET's plunger (`n16p`, a from-scratch fighter)
         fight.socket("tick.plunger");
         self.counter(fight, plunger::is, |s| &mut s.n16p, plunger::tick);
@@ -908,6 +923,9 @@ impl Schedule {
             if crate::brain::baritone::on(fight, k) {
                 crate::brain::baritone::step(fight, k, dt);
             }
+            if crate::brain::harp::on(fight, k) {
+                crate::brain::harp::step(fight, k, dt);
+            }
             if crate::brain::acoustic::on(fight, k) {
                 crate::brain::acoustic::step(fight, k, dt);
             }
@@ -1082,7 +1100,11 @@ impl Schedule {
         // 6189 to 6190
         fight.socket("later.roll_charge");
         for k in which(fight, roll_charge::is) {
-            roll_charge::step(fight, k, dt);
+            if crate::brain::bdrum::on(fight, k) {
+                crate::brain::bdrum::step(fight, k, dt);
+            } else {
+                roll_charge::step(fight, k, dt);
+            }
         }
         // 6191 to 6192: `if getattr(self, 'notes', None)` (VIOLA's whole notes, milestone 4)
         fight.socket("later.notes");
@@ -1169,6 +1191,8 @@ impl Schedule {
         }
         // whoever a VIBRAPHONE carries is where it carries it, whatever its own weapon did above
         crate::brain::vibraphone::hold(fight);
+        // and whoever a BASS DRUM of the second form has at its boot
+        crate::brain::bdrum::hold(fight);
         // and so with whoever runs after a BARITONE HORN's cape
         crate::brain::baritone::hold(fight);
         // and so is whoever hangs in a TIMPANI's light
@@ -1179,6 +1203,9 @@ impl Schedule {
 
         // whatever else has pushed it, an enemy that a GLOCKENSPIEL's special carries is where the special has it
         crate::brain::glockenspiel::keep(fight);
+
+        // the same for a HARP's (form 2), and for the seal itself in a special of its own
+        crate::brain::harp::keep(fight);
 
         // 12. Levels and abilities (6203).
         fight.socket("abilities");

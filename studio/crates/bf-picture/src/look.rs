@@ -365,6 +365,10 @@ pub trait Look: Send + Sync {
     /// the design here.
     fn wear(&mut self, design: u32, painted: Option<&Mesh>) {}
 
+    /// The form the fight file has this fighter fight in (`pair_rules.forms`; 1, the first, where it names none):
+    /// called once, right after [`Look::wear`], for what is drawn before there is a fight to read (the VS card).
+    fn form(&mut self, form: i64) {}
+
     /// `title_closeup(r)`: the look's own close-up sprite for the VS card, RGBA and square, for a ball of radius
     /// `r` pixels; `None` (the default) for the fighter's model.
     fn title_closeup(&self, r: u32) -> Option<Img<u8>> {
@@ -522,6 +526,12 @@ pub trait Look: Send + Sync {
         Vec::new()
     }
 
+    /// Opt-in: whether ball `kk` throws no shadow of its own on the canvas, because this look carries it high above something that
+    /// throws one. HARP: its ball on the seal's nose.
+    fn shadeless(&self, p: &PictureCtx, kk: usize, st: &BallState) -> bool {
+        false
+    }
+
     /// `shadows_free(F, spot)`: extra casters after both balls (things it left on the canvas).
     fn shadows_free(&self, p: &PictureCtx, f: &FrameCtx<'_>, spot: V3) -> Vec<Vec<(f64, f64)>> {
         Vec::new()
@@ -645,6 +655,12 @@ pub trait Look: Send + Sync {
     /// in; 0 (the default) is with the move. BASS TROMBONE: LAST LAUGH! is only said once the hand has come down.
     fn bold_banner_wait(&self, p: &PictureCtx, name: &str) -> f64 {
         0.0
+    }
+
+    /// Opt-in: side banners (N4) for a move that is no special, `(from, to, name)`: none by default. BASS DRUM: KICK DRUM, its standard
+    /// attack, is named once, at the first kick.
+    fn bold_banners_more(&self, p: &PictureCtx) -> Vec<(f64, f64, String)> {
+        Vec::new()
     }
 
     /// Opt-in: the name its own hit `e` shows over its number, as HN2 names a rope slam (a name wins over ROPE

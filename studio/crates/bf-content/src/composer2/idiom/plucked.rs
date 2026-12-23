@@ -313,11 +313,27 @@ static HARP: Idiom = Idiom {
     heavy_hit: &[Way::Roll, Way::Octave],
     restrike: 0.7,
     reads: Reads {
-        plain_hits: &["string"],
-        lights: &["string"],
-        moves: &[("PLUCK", 0.6), ("ANGEL WINGS", 0.5), ("47 STRINGS", 1.6)],
+        plain_hits: &["string", "slap", "slap2"],
+        lights: &["string", "hp_slide"],
+        // the reworked Harp's (its second form, the harp seal) show as HARP SEAL, SEALED and ORCA-STRA; how long they
+        // sound is below, in beats
+        moves: &[
+            ("PLUCK", 0.6),
+            ("ANGEL WINGS", 0.5),
+            ("47 STRINGS", 1.6),
+            ("HARP SEAL", 1.0),
+            ("SEALED", 1.0),
+            ("ORCA-STRA", 1.0),
+        ],
         sounds: &[],
-        beats: &[],
+        // from the slap to the end of the catch's phrase of "Over the Waves"; the bow; the specials, silences and all
+        beats: &[
+            ("hp_slap", 1.75),
+            ("hp_bow", 2.0),
+            ("hpb_bend", 8.0),
+            ("hpc_start", 12.0),
+            ("hpd_start", 16.0),
+        ],
     },
     aside: &[
         ("Hammer", OPEN),
