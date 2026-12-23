@@ -30,16 +30,22 @@ pub const SHOW: Show = Show {
     ..Show::STUB
 };
 
-/// What the shared hit adds to each: the shows' own cuts, hooves, rubble and lava are the stars.
+/// What the shared hit adds to each. The point of a sword or a lance is a small thing while the picture stands still on
+/// it, so it has the shared star behind it; the wall and the lava have their own.
 const CUT: Hit = Hit {
+    star: 1.0,
     dust: 0.0,
     ..Hit::SOFT.in_col(GLOW)
 };
 const RIDDEN: Hit = Hit {
+    star: 1.0,
     dust: 0.4,
     ..Hit::SOFT.in_col(GLOW)
 };
-const RAMMED: Hit = Hit::FULL.in_col(GOLD);
+const RAMMED: Hit = Hit {
+    star: 0.0,
+    ..Hit::FULL.in_col(GOLD)
+};
 const ERUPTED: Hit = Hit {
     light: 0.8,
     dust: 0.3,
@@ -479,7 +485,8 @@ fn cut(fx: &mut Fx, s: &Strike, b: &Blow, w: &Swing) {
     let at = jolt(b, 1.0).off;
     let c = (b.at.0 + at.0, b.at.1 + at.1);
     let u = b.age / 0.2;
-    if u < 1.0 {
+    // (while the picture stands still the blade has not gone through)
+    if u > 0.0 && u < 1.0 {
         let long = 2.5 * eo(1.6 * u);
         let pts: Vec<(P, f64)> = (0..=10)
             .map(|i| {
@@ -1042,11 +1049,9 @@ fn shield_charge(fx: &mut Fx, s: &Strike) {
             ..Pose::REST
         },
     );
-    for b in s
-        .blows
-        .iter()
-        .filter(|b| b.landed() && !b.shielded && !is_gone(s, b.ball))
-    {
+    // (what rings in the ball later in the bar is not the wall's)
+    let rammed = |b: &&Blow| b.slot == 0 && b.landed() && !b.shielded;
+    for b in s.blows.iter().filter(rammed).filter(|b| !is_gone(s, b.ball)) {
         // flat against the wall, then it peels off with a boss's print on its glass
         let flat = 1.0 - eio(seg(b.age / s.beat, 0.35, 0.7));
         fx.pose(
