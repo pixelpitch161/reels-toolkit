@@ -279,8 +279,8 @@ const KEEP: usize = 90;
 /// leaves the glyph to be read. (A beam's light ends and thins as a trail does, [`super::specials`].)
 pub(crate) const TRAIL_BACK: f64 = 0.75;
 /// The least zoom a shot's head is drawn at (carried ruling R77): through a wider view it is drawn as big as through
-/// this one, as a ball is never drawn under [`super::balls::FLOOR_R`], so each fighter's shape reads at the follow
-/// cam's wide zooms (0.5 to 0.9) and not only at 1 ([`head_px`]). Its trail keeps the zoom's size, and ends as far
+/// this one, so each fighter's shape reads at the follow cam's widest zooms (from 0.75) and not only at 1
+/// ([`head_px`]). Its trail keeps the zoom's size, and ends as far
 /// behind the head and thins over as much of it as the head is drawn bigger ([`flights`], [`fly`]).
 pub(crate) const HEAD_Z: f64 = 0.85;
 /// A trail thins toward its end over its last [`CLEAR`] head sizes, to [`THIN`] of its thickness at its very end, so
