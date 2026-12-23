@@ -69,8 +69,8 @@ lto = "thin"
 codegen-units = 16
 debug = 1
 
-# The shows' bench (`cargo run --profile show -p bf-shows --bin show`): the release code, but built for a short wait after
-# a change to one show.
+# Bar Fight's benches (`cargo run --profile show -p bf-shows --bin show`, `--bin film`) and quick tests: the release code,
+# but built for a short wait after a change to one show or to the page (seconds, where release takes minutes).
 [profile.show]
 inherits = "release"
 lto = "off"
@@ -79,6 +79,13 @@ incremental = true
 
 [profile.show.package.bf-shows]
 opt-level = 1
+codegen-units = 64
+
+[profile.show.package.bf-content]
+opt-level = 1
+codegen-units = 128
+
+[profile.show.package.bf-picture]
 codegen-units = 64
 
 [profile.dev]
