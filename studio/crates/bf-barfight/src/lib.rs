@@ -14,6 +14,7 @@ pub mod cues;
 pub mod flight;
 mod geom;
 pub mod kit;
+pub mod moments;
 pub mod page;
 pub mod play;
 pub mod read;
@@ -25,6 +26,7 @@ mod table;
 pub mod time;
 pub mod world;
 
+pub use moments::Moments;
 pub use play::{TEAM, run, scale};
 pub use read::{Blow, Fired, How};
 pub use record::{Aim, BallInfo, Bite, Chord, Hit, HitKind, Mark, Match, Play, Status, Turn, Unlock, Write};

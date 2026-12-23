@@ -193,9 +193,14 @@ impl Tool {
         self
     }
 
-    /// All of it `k` of its size, round its place.
+    /// All of it `k` of its size, round its place; a thing cut along the page ([`Place::page`]), whose place is the
+    /// page's corner, round the middle of its own points.
     pub fn shrink(&mut self, k: f64) -> &mut Tool {
-        let c = self.place.at;
+        let c = if (self.place.at.0, self.place.at.1) == (0.0, 0.0) {
+            self.middle()
+        } else {
+            (self.place.at.0, self.place.at.1)
+        };
         let to = |p: &mut P| *p = (lerp(c.0, p.0, k), lerp(c.1, p.1, k));
         for part in &mut self.parts {
             match &mut part.form {
@@ -211,6 +216,21 @@ impl Tool {
             }
         }
         self
+    }
+
+    /// The middle of all its parts' points.
+    fn middle(&self) -> P {
+        let (mut sum, mut n) = ((0.0, 0.0), 0.0);
+        for part in &self.parts {
+            let pts = match &part.form {
+                Form::Poly(pts) | Form::Rod(pts, ..) => pts.as_slice(),
+                Form::Dot(p, _) => std::slice::from_ref(p),
+            };
+            for p in pts {
+                (sum, n) = ((sum.0 + p.0, sum.1 + p.1), n + 1.0);
+            }
+        }
+        (sum.0 / f64::max(n, 1.0), sum.1 / f64::max(n, 1.0))
     }
 
     /// Every part mixed toward `col` by `k`: a thing that glows, reddens or whitens as a whole.
