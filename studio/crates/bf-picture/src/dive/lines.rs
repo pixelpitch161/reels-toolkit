@@ -4,7 +4,7 @@
 use bf_core::dmath;
 
 use super::air::P3;
-use super::cue::{Dir, Sq};
+use super::cue::{Dir, Sq, Ways};
 use super::feats::feather as loose_feather;
 use super::fx::{
     Fx, MID, Place, Tool, WHITE, along, along_path, angle, behind, bump, dist, ei, eo, lerp, polar, seg, up,

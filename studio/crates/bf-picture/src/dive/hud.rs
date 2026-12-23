@@ -1,29 +1,30 @@
-//! The top bar (design 6.2 TB2, TU1, PO1, KO1; the kit's `hud13`, `token13`, `shatter13`, `beats13`, `pills11`,
-//! `pips11`): a token for every fighter, the mover's edged white, one standing on an edge square red and shaking; the
-//! LV2, LV3 and LOW pills under each side (squads and one on one) or under each fighter (mixed pairs and Free For
-//! All); one row with every fighter's token in a Free For All (its turn and beat dots in the names' row, no VS);
-//! round dots by the token in a one on one; a fallen fighter's token
-//! shattering into an empty socket; the eight beat dots of the turn (the fifth, the one, red); at the K.O. the losing
-//! half cracking off and falling (in a Free For All the whole row but the winner's token). The bar has no K.O. of its
-//! own: the LED wall carries it (KO1, KO2). The bar is the play's: the line-up card shows everyone by itself, so the bar
-//! slides in as the fighters leave the card, and out as the camera closes in on the winners ([`TopBar::shown`]).
+//! The top bar (design section 6): a token for every fighter with its LV2, LV3 and LOW, lit while they are ready and dark
+//! while they are not. The fighter whose turn it is has a white edge; one at 300 health or less is red; one that is out is
+//! dark and crossed out. Four dots in the middle count the beats of a turn: three to walk on, and the big one. One on one
+//! has two big tokens with their health beside them; two to four a side stand in a row on their own end; a Free For All has
+//! one row, in the order of its turns.
 //!
-//! Every word is filed in the draw log while it stands still, inside the safe zone, at least as big as boxing's
-//! smallest HUD words (the font at scale 1 with an ink edge): the tokens are what the bar is read by, so the names and
-//! the pills' words stay small round them, each row clear of the next and of the bar's edges. The bar's plate runs from just above the safe zone's top to [`TOP_BAR`].
+//! As the last knock-out lands the losing half cracks off and falls, in a Free For All the whole row but the winner's
+//! token. The bar has no K.O. of its own: the LED wall carries it. The bar is the play's: the line-up card shows everyone by
+//! itself, so the bar slides in as the fighters leave the card, and out as the camera closes in on the winners
+//! ([`TopBar::shown`]).
+//!
+//! Everything it shows comes from the record alone. Every word is filed in the draw log while it stands still, inside the
+//! safe zone, at least as big as boxing's smallest HUD words (the font at scale 1 with an ink edge): the tokens are what the
+//! bar is read by, so the names and the pills' words stay small round them, each row clear of the next and of the bar's
+//! edges. The bar's plate runs from just above the safe zone's top to [`TOP_BAR`].
 
 use bf_core::dmath;
-use bf_stagedive::kit::Level;
-use bf_stagedive::lineup::Kind as MatchKind;
-use bf_stagedive::record::{Match, TurnPlay};
-use bf_stagedive::stage::Stage;
+use bf_dive::kit::Slot;
+use bf_dive::lineup::Kind as MatchKind;
+use bf_dive::record::{Match, Play};
 
 use super::banner::TOP_BAR;
 use super::festival;
-use super::fighters::{Fighters, seg};
+use super::fighters::seg;
 use super::neon::{Plate, contrast, cooling, dimmed, halo, legible, pip, tube};
+use super::numbers::{Health, bar_colour, paint_bar};
 use super::pen::{Pen, Rgba, View, mix};
-use super::places::Places;
 use crate::bold::opening::{mask, width};
 use crate::bold::px::{Surface, disc, ring, rnd};
 use crate::boxlook::{BallArt, BallOn, Kit, MAX_BALLS};
@@ -40,49 +41,43 @@ pub(super) const BAR_TOP: f64 = SAFE.1 as f64;
 const BAR_H: f64 = TOP_BAR - BAR_TOP;
 /// The bar's middle, up and down.
 const BAR_MID: f64 = BAR_TOP + BAR_H / 2.0;
-/// The top of the names' row (words at scale 1), and of the turn's big number in it (scale 2).
+/// The top of the names' row (words at scale 1).
 const NAME_Y: f64 = 99.0;
-const TURN_Y: f64 = 99.0;
 /// The names' row's middle, where a Free For All's beat dots are.
 const NAME_MID: f64 = NAME_Y + 3.5;
-/// The widest a side's name is on the bar: room beside the turn in the middle.
-const NAME_W: i32 = 119;
+/// The widest a side's name is on the bar.
+const NAME_W: i32 = 126;
 /// Where a side's name starts, from its side of the frame.
 const NAME_X: f64 = 22.0;
-/// The gap between a turn's small TURN and its big number.
-const TURN_GAP: i32 = 3;
 /// The middle of the tokens' row, where the beat dots are too: the mover's ring round a token clear of the names (to
 /// y 107) and the pills (from [`PILL_Y`]).
 const TOKEN_Y: f64 = 121.5;
-/// A token's radius (where a side has more than three, [`TOKEN_R4`]), and how much bigger the mover's is.
+/// A token's radius, and how much bigger the mover's is.
 const TOKEN_R: f64 = 9.8;
-const TOKEN_R4: f64 = 8.8;
 const MOVER_GROWS: f64 = 1.05;
 /// The mover's white edge round its token: its radius, in its ball's, and its width.
 const MOVER_RING: f64 = 1.2;
 const MOVER_W: f64 = 1.8;
-/// From one of a side's tokens to the next (where it has more than three, [`TOKEN_STEP4`]), and its first token's middle
-/// from its side's end.
-const TOKEN_X: f64 = 34.0;
-const TOKEN_STEP: f64 = 29.0;
-const TOKEN_STEP4: f64 = 25.0;
+/// Where the tokens of a side of two, three or four stand: the first's middle from its side's end, and from one to the next.
+const ROWS: [(f64, f64); 3] = [(44.0, 56.0), (42.0, 44.0), (36.0, 34.0)];
 /// The top of the pills' plates, and a plate's height: scale 1 words (7 pixels) with two pixels above and below, well
 /// off the bar's foot.
 pub(super) const PILL_Y: f64 = 137.0;
 const PILL_H: f64 = 11.0;
-/// A worded pill's (LV2, LV3, LOW) width and the step between pills; a one-letter pill's. Both keep their words
-/// apart, and a Free For All's or a pair's sets far apart.
-const PILL_W: f64 = 25.0;
-const PILL_STEP: f64 = 29.0;
-const SMALL_W: f64 = 11.0;
-const SMALL_STEP: f64 = 14.0;
-/// How far the light round a token reaches, the mover's white and the edge's red: short of the names and the pills.
+/// A worded pill's (LV2, LV3, LOW) width and the step between pills; a one-letter pill's; and one's where four stand on a
+/// side. Each set keeps further from the next one than its own pills from each other.
+const PILL: (f64, f64) = (25.0, 27.0);
+const SMALL: (f64, f64) = (11.0, 13.0);
+const NARROW: (f64, f64) = (8.0, 9.0);
+/// How far the light round a token reaches, the mover's white and the red one's: short of the names and the pills.
 const TOKEN_GLOW: f64 = 3.0;
+/// How red the ball of a fighter with little health left is.
+const RED_TINT: f64 = 0.24;
 /// How far a lit pill's pop stands out from its plate's sides at most.
 const POP_OUT: f64 = 6.0;
-/// How a pill's plate is tinted while locked: its side's colour, faint, under letters just light enough to read
+/// How a dark pill's plate is tinted: its side's colour, faint, under letters just light enough to read
 /// ([`LIT_CONTRAST`]).
-const LOCKED_TINT: f64 = 0.12;
+const DARK_TINT: f64 = 0.12;
 /// A lit one-letter pill's plate: the bar's dark tinted this far towards its side's colour at most ([`lit_plate`]),
 /// under a white letter.
 const LIT_TINT: f64 = 0.55;
@@ -90,15 +85,20 @@ const LIT_TINT: f64 = 0.55;
 const LIT_CONTRAST: f64 = 4.5;
 /// How far a word in a side's colour stands out from its dark edge at least.
 pub(super) const READS: f64 = 5.0;
-/// A worded set's first pill's middle from its side's end of the bar.
-const PILL_X: f64 = TOKEN_X;
 /// Where a Free For All's tokens run: from the first's middle to the last's, at most this far apart (a set of
 /// one-letter pills under the ends' tokens stays inside the safe zone).
 const FFA_X: (f64, f64) = (42.0, 318.0);
 const FFA_STEP: f64 = 70.0;
-/// A mixed pair's tokens: the first's middle from its side's end, and the step to the second's.
-const PAIR_X: f64 = 42.0;
-const PAIR_STEP: f64 = 56.0;
+/// One on one: the two big tokens' middles from their sides' ends and their radius; from where to where the health and
+/// the pills beside them run, and their rows.
+const BIG: (f64, f64, f64) = (41.5, 124.0, 16.4);
+const BESIDE: (f64, f64) = (69.0, 169.0);
+const HEALTH_Y: (f64, f64) = (110.0, 121.0);
+const BIG_PILL_Y: f64 = 129.0;
+/// Where the dots stand one on one: under and between the two bars of health.
+const BIG_DOTS_Y: f64 = BIG_PILL_Y + PILL_H / 2.0;
+/// The beats of a turn before its big one.
+const WALKS: usize = bf_dive::clock::WALK_BEATS as usize;
 
 /// The bar's dark (the kit's `#0c0a12`).
 pub(super) const BAR_BG: V3 = [12.0, 10.0, 18.0];
@@ -107,9 +107,9 @@ pub(super) const WHITE: V3 = [255.0, 255.0, 255.0];
 pub(super) const INK: V3 = [21.0, 15.0, 34.0];
 /// The K.O.'s gold.
 pub(super) const GOLD: V3 = [255.0, 214.0, 96.0];
-/// VS on the bar and the card (the kit's `#ffd63c`).
+/// VS on the card (the kit's `#ffd63c`).
 pub(super) const VS_GOLD: V3 = [255.0, 214.0, 60.0];
-/// The red of the one, a token on an edge, the stamp.
+/// The red of the big beat, and of whoever has little health left.
 pub(super) const RED: V3 = [255.0, 59.0, 59.0];
 /// The bar's dark at its top and at its foot, and how much of the LED wall behind it it covers.
 pub(super) const PLATE: (V3, V3) = ([26.0, 20.0, 44.0], [9.0, 7.0, 16.0]);
@@ -117,13 +117,11 @@ const BAR_COVER: f64 = 0.86;
 /// How far in from the frame's sides the bar's plate stands, and its corners' radius.
 const BAR_X: f64 = 6.0;
 const BAR_R: f64 = 7.0;
-/// The edge of what is spent or empty.
-const USED_EDGE: V3 = [74.0, 72.0, 88.0];
-/// A spent pill: a dark socket with a small unlit word in it.
-const USED: V3 = [9.0, 7.0, 14.0];
-const USED_TEXT: V3 = [130.0, 126.0, 148.0];
-/// An empty socket.
+/// The edge of the token of somebody who is out, and the dark in it.
+const OUT_EDGE: V3 = [74.0, 72.0, 88.0];
 const SOCKET: V3 = [7.0, 6.0, 12.0];
+/// The cross over it.
+const CROSS: V3 = [214.0, 70.0, 78.0];
 
 /// Where a piece of text is held: its left end, its middle or its right end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -407,30 +405,26 @@ pub(super) fn screen() -> View {
     View::frame(W as f64 / 2.0, crate::config::H as f64 / 2.0, 1.0)
 }
 
-/// `name` for many of it: FLUTES, BASSES, SAXES.
+/// More than one of an instrument, as the stories write it: "FLUTES", "BASS SAXES", "OCTOBASSES"; "BAGPIPES", "DRUMS" and
+/// "TIMPANI" stay.
 fn plural(name: &str) -> String {
-    if ["S", "X", "CH", "SH"].iter().any(|e| name.ends_with(e)) {
+    if name.ends_with("SS") || name.ends_with('X') {
         format!("{name}ES")
+    } else if name.ends_with('S') || name.ends_with('I') {
+        name.to_string()
     } else {
         format!("{name}S")
     }
 }
 
-/// What the screen calls side `side` of `m`, with the fighters' `names`: a squad's instrument for many, a one on
-/// one's or a Free For All's fighter, a mixed pair's two names.
+/// What the screen calls side `side` of `m`, with the fighters' `names`: its fighter; its instrument for many of one; the
+/// instruments of a mixed team, one after the other.
 pub(super) fn side_name(m: &Match, names: &[String], side: u8) -> String {
-    let of: Vec<&str> = m
-        .fighters
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| f.side == side)
-        .map(|(i, f)| names.get(i).map_or(f.name.as_str(), String::as_str))
-        .collect();
-    match (m.kind, of.as_slice()) {
-        (_, []) => String::new(),
-        (MatchKind::Squads, [one, ..]) => plural(one),
-        (_, [one]) => one.to_string(),
-        (_, many) => many.join(" + "),
+    let name = |f: usize| names.get(f).map_or(m.fighters[f].name.as_str(), String::as_str);
+    let of: Vec<&str> = m.of_side(side).map(name).collect();
+    match of.as_slice() {
+        [one, rest @ ..] if !rest.is_empty() && rest.iter().all(|n| n == one) => plural(one),
+        all => all.join(" + "),
     }
 }
 
@@ -443,226 +437,179 @@ pub(super) fn cut_to(text: &str, avail: i32, scale: u32) -> String {
     out.trim_end().to_string()
 }
 
-/// One set of specials and where its pills stand.
-#[derive(Clone, Debug, PartialEq)]
-struct PillSet {
-    /// The fighter holding it.
-    holder: usize,
+/// Where a fighter's token and its three pills stand on the bar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Spot {
     /// Its side.
     side: u8,
-    /// The pills' middles, LV2, LV3 and LOW.
-    xs: [f64; 3],
-    /// A pill's width.
+    /// Its token's middle, and its radius.
+    at: (f64, f64),
+    r: f64,
+    /// The pills' middles, LV2, LV3 and LOW, their top and how wide one is.
+    pills: [f64; 3],
+    pill_y: f64,
     w: f64,
-    /// Whether the pills are small, one letter each (under a fighter), or say LV2, LV3 and LOW (under a side).
+    /// Whether the pills are small, one letter each, or say LV2, LV3 and LOW.
     small: bool,
 }
 
 /// A pill's state.
-const LOCKED: u8 = 0;
+const DARK: u8 = 0;
 const LIT: u8 = 1;
+/// Dark because it was just played: it flashes.
 const FIRED: u8 = 2;
 
-/// A turn as the bar shows it.
-#[derive(Clone, Debug, PartialEq)]
-struct Mark {
-    t_start: f64,
-    t_end: f64,
-    n: u32,
-    mover: Option<usize>,
-    /// The round a round card opens.
-    card: Option<u8>,
-}
+/// The words of a set of pills.
+const WORDS: [&str; 3] = [Slot::Lv2.word(), Slot::Lv3.word(), Slot::Low.word()];
+const LETTERS: [&str; 3] = ["2", "3", "L"];
 
 /// The top bar over the whole match.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TopBar {
     kind: MatchKind,
-    stage: Stage,
     bar: f64,
     beat: f64,
     /// When the bar leaves: as the camera closes in on the winners, or as the last bar starts.
     leaves: f64,
-    t_ko: Option<f64>,
+    /// When the last knock-out is seen, if somebody won.
+    ko: Option<f64>,
     winner: Option<u8>,
-    /// Each fighter's side and its token's middle across.
-    sides: Vec<u8>,
-    xs: Vec<f64>,
+    /// Each fighter's place.
+    spots: Vec<Spot>,
     /// Each side's name (two sides).
     names: Vec<String>,
-    pills: Vec<PillSet>,
-    /// Pill changes in time order: when, which set, which pill, its new state.
+    /// The pills' changes in time order: when, whose, which, its new state.
     pill_log: Vec<(f64, usize, usize, u8)>,
-    /// Each dive's landing: who, when the record has it, and when it is seen ([`Fighters::lands_shown`]).
-    outs: Vec<(usize, f64, f64)>,
-    turns: Vec<Mark>,
-    /// A one on one's rounds won: when, by which side.
-    rounds: Vec<(f64, u8)>,
+    health: Health,
+    /// When each fighter is knocked out.
+    outs: Vec<Option<f64>>,
+    /// When each turn starts, and whose it is. Nobody waits for a fighter that misses its turn, so it has none here.
+    turns: Vec<(f64, usize)>,
 }
 
-/// The pill that `level` is.
-fn slot_of(level: Level) -> usize {
-    match level {
-        Level::Lv2 => 0,
-        Level::Lv3 => 1,
-        Level::Low => 2,
+/// Where the tokens of `m` stand: one on one two big ones, a side's from its own end, both sides' in line-up order from left
+/// to right; a Free For All's in one row in the order of its turns, evenly across.
+fn spots(m: &Match) -> Vec<Spot> {
+    let wide = W as f64;
+    let small = |side: u8, x: f64, (w, step): (f64, f64)| Spot {
+        side,
+        at: (x, TOKEN_Y),
+        r: TOKEN_R,
+        pills: [x - step, x, x + step],
+        pill_y: PILL_Y,
+        w,
+        small: true,
+    };
+    let place = |f: usize| {
+        let side = m.side(f);
+        match m.kind {
+            MatchKind::Duel => {
+                let (w, step) = PILL;
+                let x = |x: f64| if side == 0 { x } else { wide - x };
+                // LV2, LV3, LOW from left to right on both sides
+                let first = if side == 0 {
+                    BESIDE.0
+                } else {
+                    wide - BESIDE.0 - w - 2.0 * step
+                };
+                Spot {
+                    side,
+                    at: (x(BIG.0), BIG.1),
+                    r: BIG.2,
+                    pills: [0.0, 1.0, 2.0].map(|i| first + w / 2.0 + step * i),
+                    pill_y: BIG_PILL_Y,
+                    w,
+                    small: false,
+                }
+            }
+            MatchKind::Teams => {
+                let own: Vec<usize> = m.of_side(side).collect();
+                let (k, i) = (own.len(), own.iter().position(|&o| o == f).unwrap_or(0));
+                let (first, step) = ROWS[k.clamp(2, 4) - 2];
+                let x = if side == 0 {
+                    first + step * i as f64
+                } else {
+                    wide - first - step * (k - 1 - i) as f64
+                };
+                small(side, x, if k > 3 { NARROW } else { SMALL })
+            }
+            MatchKind::FreeForAll => {
+                let k = m.order.len().max(1) as f64;
+                let step = ((FFA_X.1 - FFA_X.0) / (k - 1.0).max(1.0)).min(FFA_STEP);
+                let i = m.order.iter().position(|&s| s == side).unwrap_or(0);
+                small(side, wide / 2.0 + (i as f64 - (k - 1.0) / 2.0) * step, SMALL)
+            }
+        }
+    };
+    (0..m.fighters.len()).map(place).collect()
+}
+
+/// The pill of a special.
+fn pill_of(slot: Slot) -> Option<usize> {
+    match slot {
+        Slot::Ability => None,
+        Slot::Lv2 => Some(0),
+        Slot::Lv3 => Some(1),
+        Slot::Low => Some(2),
     }
-}
-
-/// Whether a side has so many fighters (more than three) that their tokens stand closer.
-fn crowded(sides: &[u8]) -> bool {
-    (0..2u8).any(|s| sides.iter().filter(|&&x| x == s).count() > 3)
 }
 
 /// When the bar leaves in `m`, whose K.O. is seen at `ko`: as its losing half breaks, so the K.O. has the wall behind it to
 /// itself; at the latest as the last bar starts.
 fn leaves_at(m: &Match, ko: Option<f64>) -> f64 {
-    let bar = m.clock.bar;
-    let last = (f64::from(m.clock.bars) - 1.0) * bar;
-    let (Some(seen), Some(_)) = (ko, m.winner) else {
-        return last;
-    };
-    (seen + STANDS_ON).min(last)
+    let last = (f64::from(m.clock.bars) - 1.0) * m.clock.bar;
+    ko.map_or(last, |seen| (seen + STANDS_ON).min(last))
 }
 
 impl TopBar {
-    /// The top bar of the recorded match `m`, with the fighters' `names` as the video writes them; `fighters`
-    /// says when each dive is seen to land.
-    pub fn new(m: &Match, names: &[String], fighters: &Fighters) -> TopBar {
-        let ffa = m.kind == MatchKind::FreeForAll;
-        let nf = m.fighters.len();
-        let sides: Vec<u8> = m.fighters.iter().map(|f| f.side).collect();
-        // the tokens: each side's from its own end; a Free For All's in one row, in its turn order, evenly across
-        let mut xs = vec![0.0; nf];
-        if ffa {
-            let row: Vec<usize> = m
-                .order
-                .iter()
-                .filter_map(|&s| sides.iter().position(|&x| x == s))
-                .collect();
-            let k = row.len().max(1) as f64;
-            let step = ((FFA_X.1 - FFA_X.0) / (k - 1.0).max(1.0)).min(FFA_STEP);
-            for (i, &f) in row.iter().enumerate() {
-                xs[f] = W as f64 / 2.0 + (i as f64 - (k - 1.0) / 2.0) * step;
-            }
-        } else {
-            for side in 0..2u8 {
-                let (first, step) = match m.kind {
-                    MatchKind::Pairs => (PAIR_X, PAIR_STEP),
-                    _ if crowded(&sides) => (TOKEN_X, TOKEN_STEP4),
-                    _ => (TOKEN_X, TOKEN_STEP),
-                };
-                let own: Vec<usize> = (0..nf).filter(|&f| sides[f] == side).collect();
-                for (i, &f) in own.iter().enumerate() {
-                    // (a right-hand pair stands as its name over it reads)
-                    let i = if m.kind == MatchKind::Pairs && side == 1 {
-                        own.len() - 1 - i
-                    } else {
-                        i
-                    };
-                    let x = first + step * i as f64;
-                    xs[f] = if side == 0 { x } else { W as f64 - x };
-                }
-            }
+    /// The top bar of the recorded match `m`, with the fighters' `names` as the video writes them; `ko` is when the last
+    /// knock-out is seen to land in the crowd, if somebody won.
+    pub fn new(m: &Match, names: &[String], ko: Option<f64>) -> TopBar {
+        let played = |l: &bf_dive::record::Light| {
+            let its = |t: &&bf_dive::record::Turn| t.who == l.who && t.play == Play::Move(l.slot);
+            m.turns.iter().filter(its).any(|t| (t.hit() - l.beat).abs() < 1.0)
+        };
+        let pill_log = m.lights.iter().filter_map(|l| {
+            let state = if l.on {
+                LIT
+            } else if played(l) {
+                FIRED
+            } else {
+                DARK
+            };
+            Some((m.clock.at(l.beat), l.who, pill_of(l.slot)?, state))
+        });
+        let mut outs = vec![None; m.fighters.len()];
+        for o in &m.outs {
+            outs[o.who] = Some(m.clock.at(o.beat));
         }
-        // the sets of specials: a squad's with its first fighter, every other fighter its own
-        let holders: Vec<usize> = (0..nf)
-            .filter(|&f| m.kind != MatchKind::Squads || f == 0 || sides[f - 1] != sides[f])
-            .collect();
-        let under_fighter = matches!(m.kind, MatchKind::Pairs | MatchKind::FreeForAll);
-        let pills: Vec<PillSet> = holders
-            .iter()
-            .map(|&h| {
-                if under_fighter {
-                    let x = xs[h];
-                    PillSet {
-                        holder: h,
-                        side: sides[h],
-                        xs: [x - SMALL_STEP, x, x + SMALL_STEP],
-                        w: SMALL_W,
-                        small: true,
-                    }
-                } else {
-                    // LV2, LV3, LOW from left to right on both sides
-                    let at = |i: f64| {
-                        if sides[h] == 0 {
-                            PILL_X + PILL_STEP * i
-                        } else {
-                            W as f64 - PILL_X - PILL_STEP * (2.0 - i)
-                        }
-                    };
-                    PillSet {
-                        holder: h,
-                        side: sides[h],
-                        xs: [at(0.0), at(1.0), at(2.0)],
-                        w: PILL_W,
-                        small: false,
-                    }
-                }
-            })
-            .collect();
-        let pill_log = pill_log(m, &pills);
-        let outs = m
-            .turns
-            .iter()
-            .flat_map(|t| t.outs.iter().map(|o| (o.who, o.t, fighters.lands_shown(o.who, o.t))))
-            .collect();
-        let turns = m
-            .turns
-            .iter()
-            .map(|t| Mark {
-                t_start: t.t_start,
-                t_end: t.t_end,
-                n: t.n,
-                mover: t.mover,
-                card: match t.play {
-                    TurnPlay::RoundCard { round, .. } => Some(round),
-                    _ => None,
-                },
-            })
-            .collect();
-        // a one on one's rounds: each ends with the last dive before its round card, the last with the K.O.
-        let mut ends: Vec<f64> = m
-            .turns
-            .iter()
-            .filter(|t| matches!(t.play, TurnPlay::RoundCard { .. }))
-            .map(|card| {
-                m.turns
-                    .iter()
-                    .flat_map(|t| &t.outs)
-                    .filter(|o| o.t <= card.t_start)
-                    .map(|o| fighters.lands_shown(o.who, o.t))
-                    .fold(None, |a: Option<f64>, t| Some(a.map_or(t, |a| a.max(t))))
-                    .unwrap_or(card.t_start)
-            })
-            .collect();
-        let t_ko = fighters.ko_shown(m);
-        ends.extend(t_ko);
-        let rounds = ends.into_iter().zip(m.rounds.iter().copied()).collect();
-        let bar = m.clock.bar;
+        let mut turns: Vec<(f64, usize)> = Vec::new();
+        for turn in &m.turns {
+            let start = m.clock.at(turn.start());
+            // (one that missed it, or went out as it began, had the same time)
+            turns.retain(|t| t.0 < start - 1e-9);
+            turns.push((start, turn.who));
+        }
         TopBar {
             kind: m.kind,
-            stage: Stage { n: m.stage },
-            bar,
-            beat: bar / 4.0,
-            leaves: leaves_at(m, t_ko),
-            t_ko,
+            bar: m.clock.bar,
+            beat: m.clock.beat(),
+            leaves: leaves_at(m, ko.filter(|_| m.winner.is_some())),
+            ko: ko.filter(|_| m.winner.is_some()),
             winner: m.winner,
-            sides,
-            xs,
+            spots: spots(m),
             names: (0..2).map(|s| side_name(m, names, s)).collect(),
-            pills,
-            pill_log,
+            pill_log: pill_log.collect(),
+            health: Health::new(m),
             outs,
             turns,
-            rounds,
         }
     }
 
-    /// Fighter `f`'s token's middle across.
+    /// Fighter `f`'s token: its middle and its radius.
     #[cfg(test)]
-    pub(super) fn token_x(&self, f: usize) -> f64 {
-        self.xs[f]
+    pub(super) fn token(&self, f: usize) -> ((f64, f64), f64) {
+        (self.spots[f].at, self.spots[f].r)
     }
 
     /// How far the bar has slid in at `t`, 0 out of the frame, 1 in its place: in over the last beat before turn 1 starts,
@@ -672,19 +619,18 @@ impl TopBar {
         come * (1.0 - ease(seg(t, self.leaves, self.leaves + SLIDE_OUT)))
     }
 
-    /// The bar at `t` on the frame `img`, its words filed in `log` while it stands still; `places` says where each fighter
-    /// stands.
-    pub fn draw(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, places: &Places, paint: &Paint) {
+    /// The bar at `t` on the frame `img`, its words filed in `log` while it stands still.
+    pub fn draw(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, paint: &Paint) {
         let u = self.shown(t);
         if u >= 1.0 {
-            self.draw_at(img, Some(log), t, places, paint);
+            self.draw_at(img, Some(log), t, paint);
         } else if u > 0.0 {
             // it slides as turn 1 begins with it, or as the winners stand on it
             let mut layer: Img<u8> = Img::new(W, BAR_H as usize + 2, 4);
             let view = bar_layer(W as f64 / 2.0, W);
             let mut on = Rgba(&mut layer);
             let mut pen = Pen::new(&mut on, view);
-            self.paint_standing(&mut pen, None, t.max(self.bar), places, paint);
+            self.paint_standing(&mut pen, None, t.max(self.bar), paint);
             let dy = -(1.0 - u) * (TOP_BAR + 10.0);
             Pen::new(img, screen()).sprite(
                 (W as f64 / 2.0, BAR_MID + dy),
@@ -695,22 +641,26 @@ impl TopBar {
                 1.0,
                 1.0,
             );
-            self.draw_broken(img, t, places, paint);
+            self.draw_broken(img, t, paint);
         }
+    }
+
+    /// Whether the K.O. has been seen at `t`.
+    fn over(&self, t: f64) -> bool {
+        self.ko.is_some_and(|k| t >= k)
     }
 
     /// What stands of the bar at `t` through `pen`: all of it, from the K.O. on the winners' half, or in a Free For All
     /// the winner's token on a plate of its own.
-    fn paint_standing(&self, pen: &mut Pen, mut log: Option<&mut DrawLog>, t: f64, places: &Places, paint: &Paint) {
-        let over = self.t_ko.is_some_and(|k| t >= k) && self.winner.is_some();
-        let ffa = self.kind == MatchKind::FreeForAll;
+    fn paint_standing(&self, pen: &mut Pen, mut log: Option<&mut DrawLog>, t: f64, paint: &Paint) {
+        let (over, ffa) = (self.over(t), self.kind == MatchKind::FreeForAll);
         for half in 0..2u8 {
             if !over || (!ffa && Some(half) == self.winner) {
-                self.paint_half(pen, log.as_deref_mut(), t, places, paint, half, None);
+                self.paint_half(pen, log.as_deref_mut(), t, paint, half, None);
             }
         }
         if let Some(f) = self.winner_token(t) {
-            let x = self.xs[f];
+            let x = self.spots[f].at.0;
             let col = paint.ring(f);
             plate(
                 pen,
@@ -726,96 +676,74 @@ impl TopBar {
                 1.0,
                 (0.0, W as f64),
             );
-            self.paint_token(pen, f, t, places, paint);
-            if let Some(i) = self.pills.iter().position(|p| p.holder == f) {
-                self.paint_pills(pen, log.as_deref_mut(), t, i, paint);
-            }
+            self.paint_token(pen, f, t, paint);
+            self.paint_pills(pen, log, t, f, paint);
         }
-        self.paint_centre(pen, log, t, paint);
+        if !over {
+            self.paint_dots(pen, t, paint);
+        }
     }
 
     /// The fighter whose token stays as the rest of a Free For All's row breaks off at the K.O., from then on.
     fn winner_token(&self, t: f64) -> Option<usize> {
-        if self.kind != MatchKind::FreeForAll || self.t_ko.is_none_or(|k| t < k) {
+        if self.kind != MatchKind::FreeForAll || !self.over(t) {
             return None;
         }
-        self.winner.and_then(|w| self.sides.iter().position(|&s| s == w))
+        self.winner.and_then(|w| self.spots.iter().position(|s| s.side == w))
     }
 
     /// The bar as it stands at `t`, with the K.O.'s break.
-    fn draw_at(&self, img: &mut Rgb8, log: Option<&mut DrawLog>, t: f64, places: &Places, paint: &Paint) {
-        let over = self.t_ko.is_some_and(|k| t >= k) && self.winner.is_some();
-        if over && self.kind == MatchKind::FreeForAll {
+    fn draw_at(&self, img: &mut Rgb8, log: Option<&mut DrawLog>, t: f64, paint: &Paint) {
+        let (over, ffa) = (self.over(t), self.kind == MatchKind::FreeForAll);
+        if over && ffa {
             // (a Free For All's winner's token stands before the row that breaks)
-            self.draw_broken(img, t, places, paint);
+            self.draw_broken(img, t, paint);
         }
-        self.paint_standing(&mut Pen::new(img, screen()), log, t, places, paint);
-        if over && self.kind != MatchKind::FreeForAll {
-            self.draw_broken(img, t, places, paint);
+        self.paint_standing(&mut Pen::new(img, screen()), log, t, paint);
+        if over && !ffa {
+            self.draw_broken(img, t, paint);
         }
     }
 
     /// What breaks off the bar at the K.O. as at `t`, falling: the losers' half, or in a Free For All both.
-    fn draw_broken(&self, img: &mut Rgb8, t: f64, places: &Places, paint: &Paint) {
-        let ko_age = self
-            .t_ko
-            .filter(|_| self.winner.is_some())
-            .map(|k| t - k)
-            .filter(|&a| a >= 0.0);
+    fn draw_broken(&self, img: &mut Rgb8, t: f64, paint: &Paint) {
+        let Some(age) = self.ko.map(|k| t - k).filter(|a| (0.0..PIECES_GONE).contains(a)) else {
+            return;
+        };
         let ffa = self.kind == MatchKind::FreeForAll;
         let winner_token = self.winner_token(t);
         let mut broken = Vec::new();
-        for half in 0..2u8 {
-            // does this half break off?
-            let Some(age) = ko_age.filter(|_| ffa || Some(half) != self.winner) else {
-                continue;
-            };
-            if age >= PIECES_GONE {
-                continue;
-            }
+        for half in (0..2u8).filter(|&half| ffa || Some(half) != self.winner) {
             let mut layer: Img<u8> = Img::new(W / 2, BAR_H as usize + 2, 4);
             let mut surface = Rgba(&mut layer);
             let cx = W as f64 * if half == 0 { 0.25 } else { 0.75 };
             let mut pen = Pen::new(&mut surface, bar_layer(cx, W / 2));
-            self.paint_half(&mut pen, None, t, places, paint, half, winner_token);
-            broken.push((half, age, layer));
+            self.paint_half(&mut pen, None, t, paint, half, winner_token);
+            broken.push((half, layer));
         }
-        for (half, age, layer) in &broken {
-            fall_apart(img, *half, *age, layer);
+        for (half, layer) in &broken {
+            fall_apart(img, *half, age, layer);
         }
-        if let Some(age) = ko_age.filter(|_| !broken.is_empty()) {
-            crack(img, age);
-        }
+        crack(img, age);
     }
 
     /// One half of the bar as at `t` (0 the left), but `skip`'s token: its dark, its name, its tokens and pills.
-    #[allow(clippy::too_many_arguments)]
     fn paint_half(
         &self,
         pen: &mut Pen,
         mut log: Option<&mut DrawLog>,
         t: f64,
-        places: &Places,
         paint: &Paint,
         half: u8,
         skip: Option<usize>,
     ) {
-        let left = half == 0;
-        let of = |side: u8, other: V3| match self.kind {
-            MatchKind::FreeForAll => other,
-            _ => self
-                .sides
-                .iter()
-                .position(|&s| s == side)
-                .map_or(other, |f| paint.ring(f)),
-        };
-        let mid = W as f64 / 2.0;
+        let (left, mid) = (half == 0, W as f64 / 2.0);
+        let ffa = self.kind == MatchKind::FreeForAll;
+        let first = |side: u8| self.spots.iter().position(|s| s.side == side);
+        let of = |side: u8, other: V3| first(side).filter(|_| !ffa).map_or(other, |f| paint.ring(f));
         // the half that stands at the K.O. ends in a jagged edge where the other broke off
-        let stands = if self.t_ko.is_some_and(|k| t >= k) && self.kind != MatchKind::FreeForAll {
-            (mid - 12.0, mid + 12.0)
-        } else {
-            (mid, mid)
-        };
+        let broke = self.over(t) && !ffa;
+        let stands = if broke { (mid - 12.0, mid + 12.0) } else { (mid, mid) };
         plate(
             pen,
             &Plate {
@@ -830,129 +758,141 @@ impl TopBar {
             1.0,
             if left { (0.0, stands.0) } else { (stands.1, W as f64) },
         );
-        if self.t_ko.is_some_and(|k| t >= k) && self.kind != MatchKind::FreeForAll && self.winner == Some(half) {
+        if broke && self.winner == Some(half) {
             broken_edge(pen, left, of(half, WHITE));
         }
-        for f in 0..self.sides.len() {
-            if Some(f) == skip || (self.xs[f] < W as f64 / 2.0) != left {
-                continue;
-            }
-            self.paint_token(pen, f, t, places, paint);
+        let here = |f: &usize| Some(*f) != skip && (self.spots[*f].at.0 < mid) == left;
+        let own: Vec<usize> = (0..self.spots.len()).filter(here).collect();
+        if let Some(f) = self.mover(t).filter(|f| own.contains(f)) {
+            self.paint_place(pen, f, paint.ring(f));
         }
-        let (nx, align) = if left {
-            (NAME_X, Align::Left)
-        } else {
-            (W as f64 - NAME_X, Align::Right)
-        };
-        if self.kind == MatchKind::FreeForAll {
-            // the turn on the left while one is played (its beat dots in the middle), else the kind
+        for &f in &own {
+            self.paint_token(pen, f, t, paint);
+        }
+        let duel = self.kind == MatchKind::Duel;
+        let (text, col) = if ffa {
+            let standing = (0..self.spots.len()).filter(|&f| !self.out(f, t)).count();
             let text = if left {
-                self.turn_at(t)
-                    .filter(|m| m.card.is_none())
-                    .map_or("FREE FOR ALL".to_string(), |m| format!("TURN {}", m.n))
+                "FREE FOR ALL".to_string()
             } else {
-                let left = (0..self.sides.len()).filter(|&f| self.fell(f, t, places).is_none());
-                format!("{} LEFT", left.count())
+                format!("{standing} LEFT")
             };
-            let b = write(pen, &text, 1, (nx, NAME_Y), align, WHITE, Some(INK), 1.0);
-            note(log.as_deref_mut(), b, &text);
+            (text, WHITE)
         } else {
-            let side = half;
-            let col = self
-                .sides
-                .iter()
-                .position(|&s| s == side)
-                .map_or(WHITE, |f| legible(paint.ring(f), INK, READS));
-            let name = cut_to(&self.names[side as usize], NAME_W, 1);
-            let b = write(pen, &name, 1, (nx, NAME_Y), align, col, Some(INK), 1.0);
-            note(log.as_deref_mut(), b, &name);
-            if self.kind == MatchKind::Duel {
-                self.paint_round_dots(pen, t, side, col);
-            }
-        }
-        for i in 0..self.pills.len() {
-            let p = &self.pills[i];
-            if Some(p.holder) == skip || (p.xs[1] < W as f64 / 2.0) != left {
-                continue;
-            }
-            self.paint_pills(pen, log.as_deref_mut(), t, i, paint);
-        }
-    }
-
-    /// A one on one's two round dots beside its side's token (the kit's `pips11`), lit for each round its side has
-    /// won by `t`.
-    fn paint_round_dots(&self, pen: &mut Pen, t: f64, side: u8, col: V3) {
-        let won: Vec<f64> = self
-            .rounds
-            .iter()
-            .filter(|&&(at, s)| s == side && at <= t)
-            .map(|&(at, _)| at)
-            .collect();
-        let Some(token) = self.sides.iter().position(|&s| s == side).map(|f| self.xs[f]) else {
-            return;
+            let col = first(half).map_or(WHITE, |f| legible(paint.ring(f), INK, READS));
+            let standing = own.iter().filter(|&&f| !self.out(f, t)).count();
+            // (a mixed team's many names have no room: how many of them still stand has)
+            let name = self.names[usize::from(half)].as_str();
+            let fits = self.kind == MatchKind::Duel || width(name, 1) <= NAME_W;
+            (
+                if fits {
+                    cut_to(name, NAME_W, 1)
+                } else {
+                    format!("{standing} LEFT")
+                },
+                col,
+            )
         };
-        let y = TOKEN_Y;
-        for i in 0..2 {
-            let dx = 24.0 + 12.0 * i as f64;
-            let x = if side == 0 { token + dx } else { token - dx };
-            let on = i < won.len();
-            let pop = if on && i == won.len() - 1 {
-                bump(seg(t, won[i], won[i] + 0.5))
-            } else {
-                0.0
-            };
-            let lit = f64::from(u8::from(on));
-            pen_raw(pen, (x, y), |s, c| {
-                pip(s, c, 3.6 + 1.4 * pop, mix(col, WHITE, 0.8 * pop), lit);
-            });
-        }
-    }
-
-    /// The fighter at `t`: whose turn it is (with the mover's turn), before the K.O.
-    fn turn_at(&self, t: f64) -> Option<&Mark> {
-        if t < self.bar || self.t_ko.is_some_and(|k| t >= k) {
-            return None;
-        }
-        self.turns.iter().find(|m| t >= m.t_start && t < m.t_end)
-    }
-
-    /// When fighter `f` was seen to land in the crowd, if it is out at `t`: one still flying is not.
-    fn fell(&self, f: usize, t: f64, places: &Places) -> Option<f64> {
-        if places.at(f, t).is_some() {
-            return None;
-        }
-        let last = self.outs.iter().rfind(|o| o.0 == f && o.1 <= t);
-        last.map(|o| o.2).filter(|&seen| seen <= t)
-    }
-
-    /// Fighter `f`'s token at `t`: its ball in its ring, edged white while it moves, red and shaking on an edge
-    /// square; a fallen one's shattering into an empty socket.
-    fn paint_token(&self, pen: &mut Pen, f: usize, t: f64, places: &Places, paint: &Paint) {
-        let c = (self.xs[f], TOKEN_Y);
-        let own = if crowded(&self.sides) && self.kind != MatchKind::FreeForAll {
-            TOKEN_R4
+        // (beside the big token; a very long one starts over its shoulder)
+        let x = if duel {
+            BESIDE.0.min(BESIDE.1 + 5.0 - f64::from(width(&text, 1)))
         } else {
-            TOKEN_R
+            NAME_X
         };
-        if let Some(fell) = self.fell(f, t, places) {
-            shatter(pen, c, own, t - fell, paint, f);
+        let (x, align) = if left {
+            (x, Align::Left)
+        } else {
+            (W as f64 - x, Align::Right)
+        };
+        let b = write(pen, &text, 1, (x, NAME_Y), align, col, Some(INK), 1.0);
+        note(log.as_deref_mut(), b, &text);
+        for &f in &own {
+            if duel {
+                let (a, b) = BESIDE;
+                let (x0, x1) = if left { (a, b) } else { (W as f64 - b, W as f64 - a) };
+                let bx = (x0, HEALTH_Y.0, x1, HEALTH_Y.1);
+                let col = bar_colour(paint.ring(f), self.low(f, t), t, self.beat);
+                paint_bar(pen, bx, self.health.shown(f, t), col, !left, 1.0);
+            }
+            self.paint_pills(pen, log.as_deref_mut(), t, f, paint);
+        }
+    }
+
+    /// The turn at `t`: when it started and whose it is, before the K.O.
+    fn turn_at(&self, t: f64) -> Option<(f64, usize)> {
+        let past = self.turns.iter().rfind(|turn| turn.0 <= t).copied();
+        // (after the last one's big beat nobody has a turn any more)
+        past.filter(|turn| !self.over(t) && t < turn.0 + (WALKS + 1) as f64 * self.beat)
+    }
+
+    /// Whose turn it is at `t`: nobody's once it is out.
+    fn mover(&self, t: f64) -> Option<usize> {
+        self.turn_at(t).map(|turn| turn.1).filter(|&f| !self.out(f, t))
+    }
+
+    /// Whether fighter `f` is out at `t`.
+    fn out(&self, f: usize, t: f64) -> bool {
+        self.outs[f].is_some_and(|out| t >= out)
+    }
+
+    /// Whether fighter `f` has so little health left at `t` that its token is red.
+    fn low(&self, f: usize, t: f64) -> bool {
+        self.health.low_since(f, t).is_some()
+    }
+
+    /// The lit place on the bar of fighter `f`, whose turn it is, in its ring's colour `ring`: round its token and its
+    /// pills, one on one its half of the bar.
+    fn paint_place(&self, pen: &mut Pen, f: usize, ring: V3) {
+        let Spot {
+            at: (x, _), pills, w, ..
+        } = self.spots[f];
+        let half = (pills[2] - pills[0] + w) / 2.0 + 3.0;
+        let (bx, k) = match self.kind {
+            MatchKind::Duel => {
+                let (a, b) = (BAR_X + 4.0, W as f64 / 2.0 - 1.0);
+                let (x0, x1) = if x < b { (a, b) } else { (W as f64 - b, W as f64 - a) };
+                ((x0, BAR_TOP + 4.0, x1, TOP_BAR - 4.0), 0.26)
+            }
+            _ => ((x - half, TOKEN_Y - 15.0, x + half, TOP_BAR - 3.0), 0.42),
+        };
+        plate(
+            pen,
+            &Plate {
+                bx,
+                r: 5.0,
+                fill: (mix(PLATE.0, ring, k), mix(PLATE.1, ring, 0.5 * k)),
+                cover: 0.9,
+                edge: (ring, ring),
+                line: 0.0,
+                glow: (0.35, 4.0),
+            },
+            1.0,
+            (0.0, W as f64),
+        );
+    }
+
+    /// Fighter `f`'s token at `t`: its ball in its ring, edged white while it is its turn, red and blinking at 300 health
+    /// and less; one that is out breaks, and is dark and crossed out from then on.
+    fn paint_token(&self, pen: &mut Pen, f: usize, t: f64, paint: &Paint) {
+        let Spot { at: c, r: own, .. } = self.spots[f];
+        if let Some(out) = self.outs[f].filter(|&out| t >= out) {
+            crossed_out(pen, c, own, t - out, paint, f);
             return;
         }
-        // (one on its way down is still in danger)
-        let out = places.at(f, t).is_none_or(|sq| self.stage.is_edge(sq));
-        let edge = t >= self.bar && self.t_ko.is_none_or(|k| t < k) && out;
-        let dx = if edge { dmath::sin(t * 46.0) * 1.3 } else { 0.0 };
-        let mover = self.turn_at(t).and_then(|m| m.mover) == Some(f);
+        let low = self.health.low_since(f, t);
+        // (it shakes for a moment as it turns red)
+        let fright = low.map_or(0.0, |since| 1.0 - seg(t, since, since + 0.5));
+        let at = (c.0 + 1.6 * fright * dmath::sin(t * 60.0), c.1);
+        let mover = self.mover(t) == Some(f);
         let r = if mover { own * MOVER_GROWS } else { own };
-        let at = (c.0 + dx, c.1);
-        if edge {
+        if low.is_some() {
             let red = Paint {
-                rings: &vec![RED; self.sides.len()],
+                rings: &vec![bar_colour(RED, true, t, self.beat); self.spots.len()],
                 ..*paint
             };
-            let beat = 0.55 + 0.45 * dmath::sin(t * 6.0).abs();
-            pen_raw(pen, at, |s, c| halo(s, c, 1.27 * r, TOKEN_GLOW, RED, beat));
+            pen_raw(pen, at, |s, c| halo(s, c, 1.27 * r, TOKEN_GLOW, RED, 0.9));
             red.ball(pen, f, at, r, 1.0);
+            pen.disc(at, r, RED, RED_TINT);
         } else {
             paint.ball(pen, f, at, r, 1.0);
         }
@@ -964,52 +904,30 @@ impl TopBar {
         }
     }
 
-    /// The bar's middle at `t`: TURN and its eight beat dots during a turn (the one
-    /// red), nothing during a round card nor from the K.O. on.
-    fn paint_centre(&self, pen: &mut Pen, log: Option<&mut DrawLog>, t: f64, paint: &Paint) {
-        let cx = W as f64 / 2.0;
-        // from the K.O. the LED wall carries the K.O. (KO1, KO2): the bar's middle stays empty
-        if self.t_ko.is_some_and(|k| t >= k) {
-            return;
-        }
-        let ffa = self.kind == MatchKind::FreeForAll;
-        let Some(turn) = self.turns.iter().find(|m| t >= m.t_start && t < m.t_end) else {
-            return;
+    /// The beats of the turn at `t`, in the colour of whose it is: three to walk on and the big one, red. The beat that
+    /// sounds is the brightest.
+    fn paint_dots(&self, pen: &mut Pen, t: f64, paint: &Paint) {
+        let Some((start, who)) = self.turn_at(t) else { return };
+        let (y, step, small, big) = match self.kind {
+            MatchKind::Duel => (BIG_DOTS_Y, 12.0, 3.4, 4.8),
+            MatchKind::Teams if self.spots[who].w < SMALL.0 => (TOKEN_Y, 11.0, 3.2, 4.6),
+            MatchKind::Teams => (TOKEN_Y, 13.0, 3.8, 5.6),
+            MatchKind::FreeForAll => (NAME_MID, 13.0, 3.2, 4.4),
         };
-        // (the round card under the bar names the round)
-        if turn.card.is_some() {
-            return;
-        }
-        // a Free For All's turn stands on the left of the names' row, its beat dots in the middle of it
-        let dots_y = if ffa {
-            NAME_MID
-        } else {
-            // TURN small and its number big, so the sides' names keep clear of it (N6)
-            let n = turn.n.to_string();
-            let wide = f64::from(width("TURN", 1) + TURN_GAP + width(&n, 2));
-            let x0 = (cx - wide / 2.0).round();
-            let a = write(pen, "TURN", 1, (x0, TURN_Y + 7.0), Align::Left, WHITE, Some(INK), 1.0);
-            let x1 = x0 + f64::from(width("TURN", 1) + TURN_GAP);
-            let b = write(pen, &n, 2, (x1, TURN_Y), Align::Left, WHITE, Some(INK), 1.0);
-            note(log, [a[0], b[1], b[2], b[3]], &format!("TURN {n}"));
-            TOKEN_Y
-        };
-        let col = turn.mover.map_or(USED_EDGE, |f| paint.ring(f));
-        let now = ((t - turn.t_start) / self.beat).floor() as i64;
-        for i in 0..8 {
-            let x = cx - 45.0 + 12.0 * i as f64 + if i >= 4 { 6.0 } else { 0.0 } - 3.0;
-            let (on, one) = (i64::from(i) <= now, i == 4);
-            // the beat that sounds is the brightest
-            let lit = match (on, i64::from(i) == now) {
-                (false, _) => 0.0,
-                (true, false) => 0.72,
-                (true, true) => 1.0,
+        let now = ((t - start) / self.beat + 1e-6) as usize;
+        for i in 0..=WALKS {
+            let one = i == WALKS;
+            let x = W as f64 / 2.0 - 1.0 + (i as f64 - WALKS as f64 / 2.0) * step + if one { 1.0 } else { -1.0 };
+            let lit = match i.cmp(&now) {
+                std::cmp::Ordering::Less => 0.72,
+                std::cmp::Ordering::Equal => 1.0,
+                std::cmp::Ordering::Greater => 0.0,
             };
-            let r = if one { 4.4 } else { 3.2 } + if lit == 1.0 { 0.7 } else { 0.0 };
-            let col = if one { RED } else { col };
-            pen_raw(pen, (x, dots_y), |s, c| {
+            let r = if one { big } else { small } + if i == now { 0.7 } else { 0.0 };
+            let col = if one { RED } else { paint.ring(who) };
+            pen_raw(pen, (x, y), |s, c| {
                 if one {
-                    // the one is marked before it sounds
+                    // the big one is marked before it sounds
                     disc(s, c, r + 2.2, INK, 1.0);
                     ring(s, c, r + 1.2, 1.4, RED, 0.9);
                 }
@@ -1018,50 +936,37 @@ impl TopBar {
         }
     }
 
-    /// Pill `slot` of set `set` at `t`: its state and when it came to it.
-    fn pill_at(&self, set: usize, slot: usize, t: f64) -> (u8, f64) {
-        self.pill_log
-            .iter()
-            .rfind(|&&(at, s, k, _)| s == set && k == slot && at <= t)
-            .map_or((LOCKED, f64::NEG_INFINITY), |&(at, _, _, st)| (st, at))
+    /// Fighter `f`'s pill `slot` at `t`: its state and since when it has it.
+    fn pill_at(&self, f: usize, slot: usize, t: f64) -> (u8, f64) {
+        let its = |c: &&(f64, usize, usize, u8)| c.1 == f && c.2 == slot && c.0 <= t;
+        let last = self.pill_log.iter().rfind(its);
+        last.map_or((DARK, f64::NEG_INFINITY), |c| (c.3, c.0))
     }
 
-    /// Pill `slot` of set `set` as it shows at `t`: one a fighter holds alone goes dark with it as it goes out.
-    fn pill_shown(&self, set: usize, slot: usize, t: f64) -> (u8, f64) {
-        let p = &self.pills[set];
-        let gone = p.small && self.outs.iter().any(|&(who, _, at)| who == p.holder && at <= t);
-        if gone {
-            (FIRED, f64::NEG_INFINITY)
-        } else {
-            self.pill_at(set, slot, t)
+    /// Fighter `f`'s three pills at `t`: dim in the side's colour while they are not ready, glowing in it once lit (popping
+    /// as they light; a one-letter pill white on a dark plate tinted in it, [`lit_plate`]); as one is played it flashes
+    /// white-hot and cools through the side's colour. Whoever is out has none any more.
+    fn paint_pills(&self, pen: &mut Pen, mut log: Option<&mut DrawLog>, t: f64, f: usize, paint: &Paint) {
+        if self.out(f, t) {
+            return;
         }
-    }
-
-    /// Set `set`'s three pills at `t`: dim in the side's colour while locked, glowing in it once lit (popping as they
-    /// light; a one-letter pill white on a dark plate tinted in it, [`lit_plate`]), a dark socket with a word
-    /// left once fired (as they fire they flash white-hot and cool through the side's colour).
-    fn paint_pills(&self, pen: &mut Pen, mut log: Option<&mut DrawLog>, t: f64, set: usize, paint: &Paint) {
-        let p = &self.pills[set];
-        let words: [&str; 3] = if p.small {
-            ["2", "3", "L"]
-        } else {
-            ["LV2", "LV3", "LOW"]
-        };
-        let ring = paint.ring(p.holder);
-        for slot in 0..3 {
-            let (st, at) = self.pill_shown(set, slot, t);
-            let (x, w) = (p.xs[slot] - p.w / 2.0, p.w);
+        let p = &self.spots[f];
+        let ring = paint.ring(f);
+        let state = |slot: usize| self.pill_at(f, slot, t);
+        for (slot, mid) in p.pills.into_iter().enumerate() {
+            let (st, at) = state(slot);
+            let (x, w, y) = (mid - p.w / 2.0, p.w, p.pill_y);
             let look = PillLook::of(st, ring, p.small);
             let pop = seg(t, at, at + 0.5);
             // a pill that has just lit glows further, and so does one that fires
-            let extra = if st == LIT && at > 0.05 { 1.0 - pop } else { 0.0 };
+            let extra = if st == LIT { 1.0 - pop } else { 0.0 };
             let fire = firing(st, at, t);
             let out = fire.round();
-            let shot = cooling(ring, USED, fire);
+            let shot = cooling(ring, look.fill.0, fire);
             plate(
                 pen,
                 &Plate {
-                    bx: (x - out, PILL_Y - out, x + w + out, PILL_Y + PILL_H + out),
+                    bx: (x - out, y - out, x + w + out, y + PILL_H + out),
                     r: 3.0,
                     fill: if fire > 0.0 { (shot, shot) } else { look.fill },
                     cover: 1.0,
@@ -1073,31 +978,25 @@ impl TopBar {
                 (0.0, W as f64),
             );
             if extra > 0.0 {
-                pop_bracket(pen, x, w, POP_OUT * pop, 1.0 - pop);
+                pop_bracket(pen, (x, y), w, POP_OUT * pop, 1.0 - pop);
             }
         }
         // the words over all three plates, clear of the next one's glow
-        for (slot, word) in words.iter().enumerate() {
-            let (st, at) = self.pill_shown(set, slot, t);
+        for (slot, word) in (if p.small { LETTERS } else { WORDS }).into_iter().enumerate() {
+            let (st, at) = state(slot);
             let look = PillLook::of(st, ring, p.small);
-            // dark on the flash, gone once it has cooled
+            // dark on the flash until it has cooled
             let fire = firing(st, at, t);
-            if st == FIRED && fire <= 0.0 {
-                continue;
-            }
-            let (col, a) = if fire > 0.0 {
-                (INK, (2.0 * fire).min(1.0))
-            } else {
-                (look.text, 1.0)
-            };
-            let y = PILL_Y + (PILL_H - 7.0) / 2.0;
-            let b = write(pen, word, 1, (p.xs[slot], y), Align::Centre, col, None, a);
-            note(log.as_deref_mut().filter(|_| fire <= 0.0), b, word);
+            let hot = fire > 0.25;
+            let col = if hot { INK } else { look.text };
+            let y = p.pill_y + (PILL_H - 7.0) / 2.0;
+            let b = write(pen, word, 1, (p.pills[slot], y), Align::Centre, col, None, 1.0);
+            note(log.as_deref_mut(), b, word);
         }
     }
 }
 
-/// How hot the flash of a pill in state `st` since `at` is at `t`: 1 as it fires, 0 when it has not or has cooled.
+/// How hot the flash of a pill in state `st` since `at` is at `t`: 1 as it is played, 0 when it was not or has cooled.
 fn firing(st: u8, at: f64, t: f64) -> f64 {
     if st == FIRED { 1.0 - seg(t, at, at + 0.5) } else { 0.0 }
 }
@@ -1129,13 +1028,8 @@ impl PillLook {
                 glow: 1.0,
                 text: INK,
             },
-            FIRED => PillLook {
-                fill: (USED, USED),
-                glow: 0.0,
-                text: USED_TEXT,
-            },
             _ => {
-                let plate = mix(PLATE.1, ring, LOCKED_TINT).map(f64::round);
+                let plate = mix(PLATE.1, ring, DARK_TINT).map(f64::round);
                 PillLook {
                     fill: (plate, plate),
                     glow: 0.0,
@@ -1382,13 +1276,13 @@ fn crack(img: &mut Rgb8, age: f64) {
     }
 }
 
-/// A lit pill's pop: white brackets at the sides of its plate (`x` its left, `w` wide) standing `g` out from it,
-/// no higher or lower than the plate, so it keeps off the tokens' row and on the bar ([`TOP_BAR`]).
-fn pop_bracket(pen: &mut Pen, x: f64, w: f64, g: f64, a: f64) {
+/// A lit pill's pop: white brackets at the sides of its plate (its top left at `(x, y)`, `w` wide) standing `g` out from
+/// it, no higher or lower than the plate, so it keeps off the tokens' row and on the bar ([`TOP_BAR`]).
+fn pop_bracket(pen: &mut Pen, (x, y): (f64, f64), w: f64, g: f64, a: f64) {
     const LW: f64 = 2.0;
     const TICK: f64 = 3.0;
     // the lines' round ends reach half their width past their ends, and a pixel of their soft edge
-    let (top, foot) = (PILL_Y + LW / 2.0, PILL_Y + PILL_H - LW / 2.0 - 1.0);
+    let (top, foot) = (y + LW / 2.0, y + PILL_H - LW / 2.0 - 1.0);
     for (side, inward) in [(x - g, TICK), (x + w + g, -TICK)] {
         pen.line((side + inward, top), (side, top), LW, WHITE, a);
         pen.line((side, top), (side, foot), LW, WHITE, a);
@@ -1396,71 +1290,36 @@ fn pop_bracket(pen: &mut Pen, x: f64, w: f64, g: f64, a: f64) {
     }
 }
 
-/// The pills' changes over `m`: each lights when the record says it lit, and is fired on the one of the special
-/// that used it (the mover's own set when it holds that level lit, else its side's set that does).
-fn pill_log(m: &Match, sets: &[PillSet]) -> Vec<(f64, usize, usize, u8)> {
-    // unlocks first at a time, then fires
-    let mut happen: Vec<(f64, u8, usize, Level)> = m
-        .unlocks
-        .iter()
-        .map(|u| (u.t, 0, u.holder, u.level))
-        .chain(m.turns.iter().filter_map(|t| match (&t.play, t.mover) {
-            (TurnPlay::Special { level, .. }, Some(f)) => Some((t.t_one, 1, f, *level)),
-            _ => None,
-        }))
-        .collect();
-    happen.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    let mut lit = vec![[false; 3]; sets.len()];
-    let mut out = Vec::new();
-    for (t, what, f, level) in happen {
-        let k = slot_of(level);
-        if what == 0 {
-            if let Some(i) = sets.iter().position(|s| s.holder == f) {
-                lit[i][k] = true;
-                out.push((t, i, k, LIT));
-            }
-            continue;
-        }
-        let side = m.fighters[f].side;
-        let set = sets
-            .iter()
-            .position(|s| s.holder == f && lit_at(&lit, sets, s.holder, k))
-            .or_else(|| (0..sets.len()).find(|&i| sets[i].side == side && lit[i][k]))
-            .or_else(|| sets.iter().position(|s| s.holder == f))
-            .or_else(|| sets.iter().position(|s| s.side == side));
-        if let Some(i) = set {
-            lit[i][k] = false;
-            out.push((t, i, k, FIRED));
-        }
-    }
-    out
-}
-
-/// Whether `holder`'s pill `k` is lit.
-fn lit_at(lit: &[[bool; 3]], sets: &[PillSet], holder: usize, k: usize) -> bool {
-    sets.iter().position(|s| s.holder == holder).is_some_and(|i| lit[i][k])
-}
-
-/// A fallen fighter's token `age` seconds after its dive landed, round `c`: it shows white for a moment, then
-/// cracks into shards that fall away and leaves an empty socket (its ball's radius `r`).
-fn shatter(pen: &mut Pen, c: (f64, f64), r: f64, age: f64, paint: &Paint, f: usize) {
-    // an empty socket: dark, its rim lit from below, bits of glass left in it
-    pen.disc(c, r + 1.8, mix(USED_EDGE, paint.ring(f), 0.35), 1.0);
-    pen.disc((c.0, c.1 - 0.5), r + 0.6, SOCKET, 1.0);
-    if age > 0.3 {
-        let col = mix(paint.ring(f), SOCKET, 0.35);
-        for (i, &(x, y, s)) in [(-4.5, 4.6, 2.6), (0.5, 6.2, 2.0), (4.6, 3.8, 2.8)].iter().enumerate() {
-            let tri = [(x - s, y + 0.8), (x + 0.6 * s, y + 1.0), (x - 0.2 * s, y - s)];
-            let tri = tri.map(|p| (c.0 + p.0, c.1 + p.1));
-            pen.poly(&tri, if i == 1 { mix(col, WHITE, 0.5) } else { col }, 0.85);
-        }
-    }
-    if !(0.0..0.75).contains(&age) {
-        return;
-    }
+/// The token of a fighter that was knocked out `age` seconds ago, round `c` (its ball's radius `r`): it shows white for a
+/// moment, its light breaks off in shards that fall away, and it is dark and crossed out from then on.
+fn crossed_out(pen: &mut Pen, c: (f64, f64), r: f64, age: f64, paint: &Paint, f: usize) {
     if age < 0.06 {
         paint.ball(pen, f, c, r, 1.0);
         pen.ring(c, r + 3.0, 3.0, WHITE, 1.0);
+        return;
+    }
+    // a dead lamp: its ball just to be made out, its rim without light
+    pen.disc(c, r * 1.32, INK, 1.0);
+    pen.disc(c, r * RING_FAR, OUT_EDGE, 1.0);
+    pen.disc(c, r * 1.08, SOCKET, 1.0);
+    let (at, rp) = (pen.view().at(c), r * pen.view().z);
+    pen.raw(|s| match paint.kit {
+        Some(kit) => glass(s, kit, f, at, rp, 0.3),
+        None => disc(s, at, rp, paint.color(f), 0.2),
+    });
+    // the cross, one stroke after the other
+    let (k, wide) = (0.72 * r, (0.24 * r).max(2.2));
+    let strokes = [((-k, -k), (k, k), 0.12), ((k, -k), (-k, k), 0.24)];
+    for (ink, w) in [(true, wide + 2.4), (false, wide)] {
+        for (a, b, from) in strokes {
+            let u = ease_out(seg(age, from, from + 0.12));
+            if u > 0.0 {
+                let to = (c.0 + a.0 + (b.0 - a.0) * u, c.1 + a.1 + (b.1 - a.1) * u);
+                pen.line((c.0 + a.0, c.1 + a.1), to, w, if ink { SOCKET } else { CROSS }, 1.0);
+            }
+        }
+    }
+    if age >= 0.75 {
         return;
     }
     let a = 1.0 - age / 0.75;
@@ -1502,318 +1361,427 @@ fn lit_plate(ring: V3) -> V3 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::fixtures::{self, RINGS, many, names, recorded, rings, seen};
     use super::*;
-    use crate::dive::geo::Geo;
-    use crate::dive::tests::matches;
+    use bf_dive::record::What;
 
-    const RINGS: [V3; 6] = [
-        [255.0, 214.0, 60.0],
-        [176.0, 98.0, 255.0],
-        [80.0, 220.0, 120.0],
-        [255.0, 90.0, 90.0],
-        [90.0, 200.0, 255.0],
-        [240.0, 240.0, 240.0],
-    ];
-
-    fn bar_of(m: &Match, names: &[String]) -> TopBar {
-        TopBar::new(m, names, &Fighters::new(m, &Geo::new(m.stage)))
-    }
-
-    /// The bar of `m` (with `names`) drawn alone at `t`: the frame and its log.
-    fn bar_at(m: &Match, names: &[String], t: f64) -> (Rgb8, DrawLog) {
-        bar_over(m, names, t, [0.0; 3])
-    }
-
-    /// The bar of `m` (with `names`) drawn at `t` over a frame of the colour `under`: the frame and its log.
-    fn bar_over(m: &Match, names: &[String], t: f64, under: V3) -> (Rgb8, DrawLog) {
-        let bar = bar_of(m, names);
-        let rings: Vec<V3> = m.fighters.iter().map(|f| RINGS[usize::from(f.side) % 6]).collect();
+    /// The bar of `m` drawn alone at `t` over a frame of the colour `under`, its fighters plain discs in blue: the frame and
+    /// its log.
+    fn bar_over(bar: &TopBar, m: &Match, t: f64, under: V3) -> (Rgb8, DrawLog) {
+        let (colors, rings) = (vec![BLUE; m.fighters.len()], rings(m));
         let paint = Paint {
-            colors: &rings,
+            colors: &colors,
             rings: &rings,
             kit: None,
             stands: &[],
         };
-        let mut img: Rgb8 = Img::new(W, crate::config::H, 3);
-        let fill = under.map(|c| c as u8);
-        for px in img.data.chunks_mut(3) {
-            px.copy_from_slice(&fill);
-        }
+        let mut img: Rgb8 = Img::filled(W, crate::config::H, &under.map(|c| c as u8));
         let mut log = DrawLog::new();
-        bar.draw(&mut img, &mut log, t, &Places::new(m), &paint);
+        bar.draw(&mut img, &mut log, t, &paint);
         (img, log)
     }
 
-    fn names(m: &Match) -> Vec<String> {
-        m.fighters.iter().map(|f| f.name.clone()).collect()
+    const BLUE: V3 = [40.0, 60.0, 160.0];
+
+    fn bar_of(m: &Match) -> TopBar {
+        TopBar::new(m, &names(m), seen(m))
     }
 
-    /// The re-review's minor: the mover's white edge keeps off the pills' plates, in the drawn frame, for every
-    /// kind.
+    fn at(img: &Rgb8, (x, y): (f64, f64)) -> V3 {
+        let p = img.px(x as usize, y as usize);
+        std::array::from_fn(|c| f64::from(p[c]))
+    }
+
+    /// The moments a fight's bar is looked at: every 0.4 s, and 0.8 s after everything that changes it, once its flashes have
+    /// gone.
+    fn moments(m: &Match) -> Vec<f64> {
+        let until = seen(m).unwrap_or(f64::from(m.clock.bars - 1) * m.clock.bar);
+        let after = |beat: f64| m.clock.at(beat) + 0.8;
+        let changes = m
+            .lights
+            .iter()
+            .map(|l| after(l.beat))
+            .chain(m.outs.iter().map(|o| after(o.beat)));
+        let steady = (0..152).map(|i| 0.4 * f64::from(i));
+        changes
+            .chain(steady)
+            .filter(|&t| t >= m.clock.bar && t < until)
+            .collect()
+    }
+
+    /// What the bar shows at a list of moments of the six recorded fights is what the record says: whose specials are ready,
+    /// who is red, who is out, whose turn it is and which beat of it. Read off the drawn picture.
     #[test]
-    fn mover_ring_keeps_clear_of_the_pills() {
-        const { assert!(TOKEN_Y + MOVER_RING * TOKEN_R * MOVER_GROWS + MOVER_W / 2.0 <= PILL_Y) };
-        const { assert!(TOKEN_Y - MOVER_RING * TOKEN_R * MOVER_GROWS - MOVER_W / 2.0 >= NAME_Y + 8.0) };
-        let mut seen = 0;
-        for m in matches() {
-            for turn in m.turns.iter().filter(|t| t.mover.is_some()).take(6) {
-                let t = turn.t_start + 0.1;
-                if m.t_ko.is_some_and(|k| t >= k) {
+    fn the_bar_shows_what_the_record_says() {
+        let (mut lit, mut dark, mut red, mut out, mut turns) = (0, 0, 0, 0, 0);
+        for m in recorded() {
+            let bar = bar_of(m);
+            for t in moments(m) {
+                let beat = m.clock.beat_of(t);
+                let (img, log) = bar_over(&bar, m, t, [0.0; 3]);
+                let mut hp = vec![1000i32; m.fighters.len()];
+                for e in m.log.iter().filter(|e| e.beat <= beat) {
+                    match e.what {
+                        What::Hurt { who, dmg, .. } => hp[who] -= i32::from(dmg),
+                        What::Heal { who, amount, .. } => hp[who] += i32::from(amount),
+                        _ => {}
+                    }
+                }
+                let gone = |f: usize| m.outs.iter().any(|o| o.who == f && o.beat <= beat);
+                // whose turn it is: of those that start by now the last, unless it is out
+                let turn = m.turns.iter().rfind(|t| t.start() <= beat && beat < t.hit() + 1.0);
+                for f in 0..m.fighters.len() {
+                    let (c, r) = bar.token(f);
+                    let ball = at(&img, c);
+                    let what = format!("{} at {t:.2}: fighter {f}", m.seed);
+                    if gone(f) {
+                        // (the cross is drawn after a third of a second)
+                        let since = m
+                            .outs
+                            .iter()
+                            .find(|o| o.who == f)
+                            .map_or(0.0, |o| t - m.clock.at(o.beat));
+                        if since > 0.4 {
+                            assert_eq!(ball, CROSS, "{what} is crossed out");
+                            out += 1;
+                        }
+                    } else {
+                        let low = hp[f] > 0 && hp[f] <= 300;
+                        assert_eq!(ball[0] > BLUE[0] + 20.0, low, "{what} has {} left: {ball:?}", hp[f]);
+                        red += usize::from(low);
+                    }
+                    // the mover's edge is white all round, to the left of the token too
+                    let its = turn.is_some_and(|t| t.who == f) && !gone(f);
+                    let edge =
+                        (-3..=3).map(|k| at(&img, (c.0 - MOVER_RING * MOVER_GROWS * r + 0.5 * f64::from(k), c.1)));
+                    let white = edge.into_iter().any(|p| p.iter().all(|&v| v > 235.0));
+                    if RINGS[usize::from(m.side(f)) % 6] != RINGS[5] && !(gone(f) && beat % 1.0 < 0.5) {
+                        assert_eq!(white, its, "{what} has its turn: {its}");
+                        turns += usize::from(its);
+                    }
+                    for slot in [Slot::Lv2, Slot::Lv3, Slot::Low] {
+                        let i = pill_of(slot).expect("a special");
+                        let last = m
+                            .lights
+                            .iter()
+                            .rfind(|l| (l.who, l.slot) == (f, slot) && l.beat <= beat);
+                        let ready = last.is_some_and(|l| l.on) && !gone(f);
+                        let word = if bar.spots[f].small { LETTERS[i] } else { WORDS[i] };
+                        let x = bar.spots[f].pills[i];
+                        let near =
+                            |b: &&crate::ui::Noted| b.info == word && (f64::from(b.x0 + b.x1) / 2.0 - x).abs() <= 1.0;
+                        let label = log.boxes.iter().find(near);
+                        assert_eq!(label.is_some(), !gone(f), "{what}: {word}");
+                        let Some(b) = label else { continue };
+                        // (the plate beside the word; not in its first half second, when it flashes)
+                        if last.is_some_and(|l| t < m.clock.at(l.beat) + 0.55) {
+                            continue;
+                        }
+                        let plate = at(&img, (f64::from(b.x0), f64::from(b.y0 - 1)));
+                        let bright = plate.iter().copied().fold(0.0, f64::max) > 88.0;
+                        assert_eq!(bright, ready, "{what}: {word} on {plate:?}");
+                        if ready { lit += 1 } else { dark += 1 }
+                    }
+                }
+            }
+        }
+        assert!(
+            lit > 500 && dark > 500 && red > 60 && out > 60 && turns > 300,
+            "{lit} {dark} {red} {out} {turns}"
+        );
+    }
+
+    /// The four dots light up one after the other on the beats of every turn, the big one on its hit, at every tempo; and a
+    /// fighter that misses its turn, or goes out as it begins, never has the bar's white edge: the next one has it at once.
+    #[test]
+    fn dots_and_edge_follow_the_turns() {
+        let (mut missed, mut burnt) = (0, 0);
+        for m in many() {
+            let bar = bar_of(m);
+            for (i, turn) in m.turns.iter().enumerate() {
+                if bar.ko.is_some_and(|k| m.clock.t_hit(turn.n) >= k) {
                     continue;
                 }
-                let (img, _) = bar_at(m, &names(m), t);
-                let x = bar_of(m, &names(m)).xs[turn.mover.unwrap()];
-                // the lowest white pixel round the mover's token (within 12 of its middle) above the pills' edge
-                let near = |px: i32, py: i32| {
-                    let (dx, dy) = (f64::from(px) + 0.5 - x, f64::from(py) + 0.5 - TOKEN_Y);
-                    dx * dx + dy * dy <= 144.0 && f64::from(py) < PILL_Y + 1.0
-                };
-                let low = (x as i32 - 12..=x as i32 + 12)
-                    .flat_map(|px| (100..PILL_Y as i32 + 1).map(move |py| (px, py)))
-                    .filter(|&(px, py)| near(px, py) && img.px(px as usize, py as usize).iter().all(|&c| c > 200))
-                    .map(|(_, py)| py)
-                    .max();
-                let low = low.expect("the mover's white edge");
-                assert!(low < PILL_Y as i32, "the edge reaches row {low}");
-                seen += 1;
-            }
-        }
-        assert!(seen > 20);
-    }
-
-    /// N4 and N5: the bar shows no K.O. of its own; the wall carries it (design 6.2 KO1, KO2).
-    #[test]
-    fn the_bar_has_no_ko() {
-        let mut seen = 0;
-        for m in matches() {
-            let Some(k) = m.t_ko else { continue };
-            for t in [k, k + 0.2, k + 0.5, k + 1.0, k + 3.0] {
-                let (_, log) = bar_at(m, &names(m), t);
-                assert!(
-                    log.boxes.iter().all(|b| b.info != "K.O."),
-                    "a K.O. on the bar at {t:.2}"
-                );
-                seen += 1;
-            }
-        }
-        assert!(seen > 10);
-    }
-
-    /// N6: the sides' names keep clear of the turn in the middle (at least [`NAME_GAP`]) at the longest names,
-    /// every kit against every kit in a one on one.
-    #[test]
-    fn names_keep_clear_of_the_turn() {
-        const NAME_GAP: i32 = 12;
-        let m = matches().iter().find(|m| m.kind == MatchKind::Duel).unwrap();
-        let turn = m
-            .turns
-            .iter()
-            .filter(|t| t.mover.is_some() && m.t_ko.is_none_or(|k| t.t_end < k))
-            .nth(3)
-            .unwrap();
-        let kits: Vec<&str> = bf_stagedive::kit::KITS.iter().map(|k| k.fighter).collect();
-        let longest = kits.iter().max_by_key(|k| k.len()).expect("a kit");
-        let mut least = i32::MAX;
-        for a in &kits {
-            // (each fighter on both sides, by itself and by the longest name)
-            for (a, b) in [(a, a), (a, longest), (longest, a)] {
-                let names = vec![a.to_string(), b.to_string()];
-                let (_, log) = bar_at(m, &names, turn.t_start + 0.1);
-                let mid = log.boxes.iter().find(|n| n.info.starts_with("TURN")).unwrap();
-                for n in log
-                    .boxes
-                    .iter()
-                    .filter(|n| n.y1 <= mid.y1 + 4 && n.y0 < 112 && !n.info.starts_with("TURN"))
-                {
-                    let gap = (mid.x0 - n.x1).max(n.x0 - mid.x1);
-                    least = least.min(gap);
-                    assert!(gap >= NAME_GAP, "{a} v {b}: {} {gap} from {}", n.info, mid.info);
+                let next = m.turns.get(i + 1).filter(|next| next.n == turn.n);
+                let t = |beat: f64| m.clock.at(turn.start() + beat + 0.05);
+                if next.is_some() {
+                    missed += 1;
+                    burnt += usize::from(m.outs.iter().any(|o| o.who == turn.who && o.sn == turn.sn));
+                    assert_ne!(bar.mover(t(0.0)), Some(turn.who), "{} turn {}", m.seed, turn.sn);
+                    continue;
+                }
+                for beat in 0..=WALKS {
+                    let at = t(beat as f64);
+                    let (start, who) = bar.turn_at(at).expect("a turn");
+                    assert_eq!((who, ((at - start) / bar.beat) as usize), (turn.who, beat));
+                    let out = bar.outs[who].is_some_and(|out| out <= at);
+                    assert_eq!(bar.mover(at), Some(who).filter(|_| !out));
                 }
             }
         }
-        eprintln!("names to the turn: at least {least} px");
+        assert!(missed > 60 && burnt > 3, "{missed} missed, {burnt} out as it began");
     }
 
-    /// Review R4: the pills' words are small (scale 1) with air round them on their plates, those off the bar's foot, and
-    /// a Free For All's or a pair's sets keep further apart than the pills in a set.
+    /// Everything on the bar has its own room, for every kind of fight and number of fighters: the tokens with the mover's
+    /// edge, each set of pills further from the next one than its own pills from each other, the dots and the names, and all
+    /// words inside the safe zone.
     #[test]
-    fn pills_read_and_their_sets_keep_apart() {
-        for m in matches() {
-            let bar = bar_of(m, &names(m));
-            for (a, p) in bar.pills.iter().enumerate() {
-                let word = f64::from(width(if p.small { "L" } else { "LOW" }, 1));
-                for x in p.xs {
-                    assert!(x - word / 2.0 >= f64::from(SAFE.0) && x + word / 2.0 <= f64::from(SAFE.2));
-                }
-                let inside = p.xs[1] - p.xs[0] - p.w;
-                for q in &bar.pills[a + 1..] {
-                    let gap =
-                        (q.xs[0] - q.w / 2.0 - p.xs[2] - p.w / 2.0).max(p.xs[0] - p.w / 2.0 - q.xs[2] - q.w / 2.0);
+    fn everything_has_its_room() {
+        for m in recorded().iter().chain(&many()[..fixtures::COUNTS.len()]) {
+            let bar = bar_of(m);
+            let ring = |s: &Spot| s.r * MOVER_GROWS * MOVER_RING + MOVER_W / 2.0;
+            for (f, a) in bar.spots.iter().enumerate() {
+                for b in &bar.spots[f + 1..] {
+                    assert!(
+                        (a.at.0 - b.at.0).abs() >= ring(a) + ring(b) + 2.0,
+                        "{:?}: two tokens",
+                        m.kind
+                    );
+                    let inside = a.pills[1] - a.pills[0] - a.w;
+                    let gap = (a.pills[0] - b.pills[2]).max(b.pills[0] - a.pills[2]) - a.w;
                     assert!(gap >= 3.0 * inside, "{:?}: sets {gap} apart, pills {inside}", m.kind);
                 }
-            }
-            const { assert!(PILL_Y + PILL_H <= TOP_BAR - 3.0) };
-            let (_, log) = bar_at(m, &names(m), m.turns[0].t_start.max(m.clock.bar) + 0.1);
-            for b in log
-                .boxes
-                .iter()
-                .filter(|b| ["LV2", "LV3", "LOW", "2", "3", "L"].contains(&b.info.as_str()))
-            {
-                assert_eq!(b.y1 - b.y0, 7, "{b:?}");
                 assert!(
-                    f64::from(b.y0) > PILL_Y && f64::from(b.y1) < PILL_Y + PILL_H,
-                    "{b:?} on its plate"
+                    a.at.1 + ring(a) <= if a.small { a.pill_y } else { TOP_BAR },
+                    "{:?}",
+                    m.kind
                 );
+                assert!(
+                    a.at.1 - ring(a) >= if a.small { NAME_Y + 8.0 } else { BAR_TOP },
+                    "{:?}",
+                    m.kind
+                );
+                assert!(a.pill_y + PILL_H <= TOP_BAR - 3.0);
             }
-        }
-    }
-
-    /// The stills' minor: a lit pill's pop and a fired one's flash keep on the bar, nothing of them under its foot
-    /// ([`TOP_BAR`]) over the ribbon's band, at every pill's change until the K.O. (Under the pill and as far out
-    /// as its pop, away from a fallen token's shards, which fall past the bar's foot for a moment.)
-    #[test]
-    fn pills_pop_and_flash_on_the_bar() {
-        let mut seen = 0;
-        for m in matches() {
-            let bar = bar_of(m, &names(m));
-            for &(at, set, slot, _) in &bar.pill_log {
-                let p = &bar.pills[set];
-                let reach = p.w / 2.0 + POP_OUT + 3.0;
-                let xs = (p.xs[slot] - reach).max(0.0) as usize..((p.xs[slot] + reach) as usize).min(W);
-                for dt in [0.0, 0.03, 0.08, 0.15, 0.25, 0.35, 0.45] {
-                    let t = at + dt;
-                    // a fallen token's shards fall past the bar's foot for a moment
-                    let shards = bar.outs.iter().any(|&(_, _, o)| t >= o && t < o + 1.0);
-                    if at < 0.05 || shards || m.t_ko.is_some_and(|k| t >= k) {
-                        continue;
-                    }
-                    let (img, _) = bar_at(m, &names(m), t);
-                    for y in TOP_BAR as usize..img.h {
-                        for x in xs.clone() {
-                            assert!(
-                                img.px(x, y).iter().all(|&c| c == 0),
-                                "{:?} at {t:.2} ({at:.2}+{dt}): the bar at ({x}, {y}) {:?}",
-                                m.kind,
-                                img.px(x, y)
-                            );
-                        }
-                    }
-                    seen += 1;
+            for t in moments(m).into_iter().step_by(9) {
+                let (_, log) = bar_over(&bar, m, t, [0.0; 3]);
+                for (i, b) in log.boxes.iter().enumerate() {
+                    assert_eq!(crate::config::safe_overshoot(b.x0, b.y0, b.x1, b.y1), 0, "{b:?}");
+                    let meets = |o: &&crate::ui::Noted| b.x0 < o.x1 && o.x0 < b.x1 && b.y0 < o.y1 && o.y0 < b.y1;
+                    assert_eq!(
+                        log.boxes[i + 1..].iter().find(meets),
+                        None,
+                        "{:?} at {t:.2}: {b:?}",
+                        m.kind
+                    );
+                }
+                // the beat dots stand in the middle, clear of all of it
+                let (dots, y) = match m.kind {
+                    MatchKind::Duel => (24.0, BIG_DOTS_Y),
+                    MatchKind::Teams if m.fighters.len() == 8 => (23.0, TOKEN_Y),
+                    MatchKind::Teams => (27.0, TOKEN_Y),
+                    MatchKind::FreeForAll => (26.0, NAME_MID),
+                };
+                let clear = |x0: f64, x1: f64| x1 <= 180.0 - dots || x0 >= 180.0 + dots;
+                for b in log.boxes.iter().filter(|b| f64::from(b.y0) < y && f64::from(b.y1) > y) {
+                    assert!(
+                        clear(f64::from(b.x0), f64::from(b.x1)),
+                        "{:?}: {b:?} on the dots",
+                        m.kind
+                    );
+                }
+                for s in bar.spots.iter().filter(|_| y == TOKEN_Y) {
+                    assert!(
+                        clear(s.at.0 - ring(s), s.at.0 + ring(s)),
+                        "{:?}: a token on the dots",
+                        m.kind
+                    );
                 }
             }
         }
-        assert!(seen > 50, "{seen} pill changes");
     }
 
-    /// Every one-letter pill (a Free For All's "2", "3" and "L") reads as its letter at phone size in every state: a
-    /// light letter on a darker plate (the "2" of round 3 is the model); a fired one has none. Inside the letter's box every pixel where the
-    /// font is set is the letter's colour (the side's, dimmed, while locked, white when lit), and every other is at least [`LETTER_GAP`] darker (luma): so the plate's light never draws another
-    /// letter round it ("3" as "B"). A lit one (Ruling 59) is a white letter on a plate it stands at least 4.5 to 1
-    /// against (WCAG contrast), over any background (drawn over black and over the win screen's gold and over white
-    /// too), and the plate is still its side's colour, for every side colour the kits have. Over the fixtures, at the
-    /// start and 0.6 s after every change (past its pop and flash), before the K.O. and away from a fallen token's
-    /// shards.
+    /// A Free For All's bar is one row in the order of its turns, evenly spaced; a team stands in line-up order from left to
+    /// right on both sides. Under the line-up card there is no bar: the card names everyone.
+    #[test]
+    fn rows_stand_in_order() {
+        for m in many() {
+            let bar = bar_of(m);
+            let x = |f: usize| bar.token(f).0.0;
+            let row: Vec<f64> = match m.kind {
+                MatchKind::FreeForAll => m.order.iter().flat_map(|&s| m.of_side(s)).map(x).collect(),
+                _ => (0..m.fighters.len()).map(x).collect(),
+            };
+            let steps: Vec<f64> = row.windows(2).map(|w| w[1] - w[0]).collect();
+            assert!(steps.iter().all(|&d| d >= 34.0), "{:?}: {row:?}", m.kind);
+            if m.kind == MatchKind::FreeForAll {
+                assert!(steps.iter().all(|d| (d - steps[0]).abs() < 1e-9), "even: {row:?}");
+            }
+            assert_eq!(
+                row[0] + row[row.len() - 1],
+                W as f64,
+                "{:?}: in the middle of the frame",
+                m.kind
+            );
+            assert_eq!((bar.shown(0.0), bar.shown(60.97)), (0.0, 0.0));
+        }
+    }
+
+    /// Every fighter's name fits beside its big token one on one, whole, and off the token.
+    #[test]
+    fn every_name_fits_one_on_one() {
+        let m = &recorded()[0];
+        for key in bf_dive::kit::KITS.iter().map(|k| crate::names::drawn(k.key)) {
+            let bar = TopBar::new(m, &[key.to_string(), key.to_string()], seen(m));
+            let (_, log) = bar_over(&bar, m, 10.0, [0.0; 3]);
+            let its: Vec<_> = log.boxes.iter().filter(|b| b.info == key).collect();
+            assert_eq!(its.len(), 2, "{key}");
+            assert!(its[0].x1 <= 178 && its[1].x0 >= 182, "{key}: {its:?}");
+            // (how far the token with its edge reaches at the foot of the name)
+            let ((x, y), r) = bar.token(0);
+            let (ring, down) = (r * MOVER_GROWS * MOVER_RING + MOVER_W / 2.0, y - f64::from(its[0].y1));
+            assert!(
+                f64::from(its[0].x0) >= x + (ring * ring - down * down).sqrt(),
+                "{key}: {its:?}"
+            );
+        }
+    }
+
+    /// A side's name is its fighter, its instrument for many of one, or how many of a mixed team still stand where all their
+    /// names have no room.
+    #[test]
+    fn sides_are_named() {
+        let all = |m: &Match, t: f64| -> Vec<String> {
+            let (_, log) = bar_over(&bar_of(m), m, t, [0.0; 3]);
+            let words = log.boxes.into_iter().filter(|b| b.y1 < 110).map(|b| b.info);
+            words.collect()
+        };
+        let [duel, teams, squads, _, free, _] = recorded() else {
+            panic!("six fights")
+        };
+        assert_eq!(all(duel, 10.0), ["FLUTE", "TUBA"]);
+        assert_eq!(all(squads, 10.0), ["FLUTES", "EUPHONIUMS"]);
+        assert_eq!(all(teams, 10.0), ["3 LEFT", "3 LEFT"]);
+        assert_eq!(all(teams, teams.clock.at(97.0)), ["1 LEFT", "2 LEFT"]);
+        assert_eq!(all(free, 10.0), ["FREE FOR ALL", "4 LEFT"]);
+        assert_eq!(plural("BASS SAX"), "BASS SAXES");
+        assert_eq!(plural("TIMPANI"), "TIMPANI");
+    }
+
+    /// Several out at once break and are crossed out together, and the K.O. waits for the last one's flight.
+    #[test]
+    fn two_out_at_once() {
+        let mut pairs = 0;
+        for m in recorded().iter().chain(many()) {
+            let bar = bar_of(m);
+            for w in m.outs.windows(2).filter(|w| w[0].beat == w[1].beat) {
+                let t = m.clock.at(w[0].beat);
+                assert!(w.iter().all(|o| !bar.out(o.who, t - 0.01) && bar.out(o.who, t)));
+                assert!(bar.ko.is_none_or(|k| k > t));
+                pairs += 1;
+            }
+        }
+        assert!(pairs > 20, "{pairs}");
+    }
+
+    /// The bar has no K.O. of its own, stands whole until the K.O. is seen, and is gone well before its letters are read; if
+    /// nobody wins it stays until the last bar.
+    #[test]
+    fn the_bar_clears_the_wall_for_the_ko() {
+        let (mut won, mut nobody) = (0, 0);
+        for m in recorded().iter().chain(&many()[..48]) {
+            let bar = bar_of(m);
+            let last = f64::from(m.clock.bars - 1) * m.clock.bar;
+            // (a fight that is won too late for the video ends with its last bar too)
+            let Some(k) = seen(m).filter(|&k| k + 1.0 < last) else {
+                assert_eq!((bar.shown(last), bar.shown(last + 0.5)), (1.0, 0.0));
+                nobody += usize::from(m.winner.is_none());
+                continue;
+            };
+            assert_eq!(bar.shown(k), 1.0);
+            for t in [k - 0.5, k + 0.1, k + 0.25] {
+                let (_, log) = bar_over(&bar, m, t, [0.0; 3]);
+                assert!(!log.boxes.is_empty() && log.boxes.iter().all(|b| b.info != "K.O."));
+            }
+            let (img, _) = bar_over(&bar, m, k + PIECES_GONE.max(STANDS_ON + SLIDE_OUT) + 0.02, [0.0; 3]);
+            assert!(
+                img.data.iter().all(|&c| c == 0),
+                "{:?}: something of the bar is left",
+                m.kind
+            );
+            won += 1;
+        }
+        assert!(won > 20 && nobody > 0, "{won} won, {nobody} not");
+    }
+
+    /// A lit pill's pop and a played one's flash keep on the bar, nothing of them under its foot ([`TOP_BAR`]), where the
+    /// side banner is.
+    #[test]
+    fn pills_pop_and_flash_on_the_bar() {
+        let mut seen_changes = 0;
+        for m in recorded() {
+            let bar = bar_of(m);
+            for &(at, f, slot, _) in &bar.pill_log {
+                let p = &bar.spots[f];
+                let reach = p.w / 2.0 + POP_OUT + 3.0;
+                let xs = (p.pills[slot] - reach) as usize..(p.pills[slot] + reach) as usize;
+                for t in [0.0, 0.05, 0.15, 0.3, 0.45].map(|dt| at + dt) {
+                    // (a broken token's shards fall past the bar's foot for a moment)
+                    let shards = bar.outs.iter().flatten().any(|&o| t >= o && t < o + 0.8);
+                    if shards || bar.over(t) {
+                        continue;
+                    }
+                    let (img, _) = bar_over(&bar, m, t, [0.0; 3]);
+                    let under = (TOP_BAR as usize..img.h).flat_map(|y| xs.clone().map(move |x| (x, y)));
+                    for (x, y) in under {
+                        assert!(
+                            img.px(x, y).iter().all(|&c| c == 0),
+                            "{:?} at {t:.2}: ({x}, {y})",
+                            m.kind
+                        );
+                    }
+                    seen_changes += 1;
+                }
+            }
+        }
+        assert!(seen_changes > 300, "{seen_changes}");
+    }
+
+    /// Every one-letter pill reads as its letter at phone size, ready or not: a light letter on a darker plate, over whatever
+    /// is under the bar (black, the K.O.'s gold, white): inside its box every pixel of the letter has its colour, and every
+    /// other is much darker, so the plate's light never draws another letter round it ("3" as "B").
     #[test]
     fn one_letter_pills_read_as_light_letters() {
         const LETTER_GAP: f64 = 60.0;
-        let luma = |c: [f64; 3]| 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
-        for ring in RINGS {
-            let plate = lit_plate(ring).map(f64::round);
-            let ratio = contrast(WHITE, plate);
-            assert!(ratio >= 4.5, "{ring:?}: a white letter on {plate:?} is {ratio:.2} to 1");
-            // still the side's colour: tinted towards it from the bar's own dark
-            let toward = (0..3)
-                .map(|i| (plate[i] - BAR_BG[i]) * (ring[i] - BAR_BG[i]))
-                .sum::<f64>();
-            let away = (0..3)
-                .map(|i| (plate[i] - BAR_BG[i]) * (plate[i] - BAR_BG[i]))
-                .sum::<f64>();
-            assert!(
-                toward > 0.0 && away >= 30.0 * 30.0,
-                "{ring:?}: the plate {plate:?} has lost its colour"
-            );
-        }
-        let mut seen = [0; 3];
-        let mut lit_over = 0;
-        for m in matches() {
-            let bar = bar_of(m, &names(m));
-            let times = std::iter::once(m.clock.bar + 0.5).chain(bar.pill_log.iter().map(|e| e.0 + 0.6));
-            // (a fallen token's shards cross the pills for a second after its landing: left out, as before)
-            let calm = |t: f64| bar.outs.iter().all(|&(_, _, at)| t < at || t > at + 1.2);
-            for t in times.filter(|&t| t >= m.clock.bar && m.t_ko.is_none_or(|k| t < k) && calm(t)) {
-                let (img, log) = bar_at(m, &names(m), t);
-                for (set, p) in bar.pills.iter().enumerate().filter(|(_, p)| p.small) {
-                    for (slot, word) in ["2", "3", "L"].into_iter().enumerate() {
-                        let (st, _) = bar.pill_shown(set, slot, t);
-                        seen[usize::from(st)] += 1;
-                        if st == FIRED {
-                            continue;
-                        }
-                        let look = PillLook::of(st, RINGS[usize::from(p.side) % 6], true);
-                        let col = look.text;
-                        let b = log
-                            .boxes
-                            .iter()
-                            .find(|b| b.info == word && (f64::from(b.x0 + b.x1) / 2.0 - p.xs[slot]).abs() <= 1.0)
-                            .expect("the pill's letter");
-                        let glyph = mask(word, 1);
-                        for y in b.y0..b.y1 {
-                            for x in b.x0..b.x1 {
-                                let px = img.px(x as usize, y as usize);
-                                let v = [f64::from(px[0]), f64::from(px[1]), f64::from(px[2])];
-                                if glyph.row((y - b.y0) as usize)[(x - b.x0) as usize] != 0 {
-                                    let near = v.iter().zip(col).all(|(a, b)| (a - b).abs() <= 2.0);
-                                    assert!(near, "{word} (state {st}) at {t:.2} ({x}, {y}): {px:?} in the letter");
-                                } else {
-                                    assert!(
-                                        luma(v) + LETTER_GAP <= luma(col),
-                                        "{word} (state {st}) at {t:.2} ({x}, {y}): {px:?} beside the letter, not darker"
-                                    );
-                                }
-                            }
-                        }
-                    }
+        let luma = |c: V3| 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+        let mut looked = [0; 2];
+        for m in &recorded()[1..] {
+            let bar = bar_of(m);
+            for t in moments(m).into_iter().step_by(7) {
+                // (not while one flashes or a broken token's shards fall)
+                let change = |at: f64| t >= at && t < at + 0.8;
+                if bar.pill_log.iter().any(|c| change(c.0)) || bar.outs.iter().flatten().any(|&o| change(o)) {
+                    continue;
                 }
-                // a lit letter over the win screen's gold and over white: the plate stays dark enough
-                for under in [GOLD, WHITE] {
-                    let (img, log) = bar_over(m, &names(m), t, under);
-                    for (set, p) in bar.pills.iter().enumerate().filter(|(_, p)| p.small) {
-                        for (slot, word) in ["2", "3", "L"].into_iter().enumerate() {
-                            if bar.pill_shown(set, slot, t).0 != LIT {
-                                continue;
+                for under in [[0.0; 3], GOLD, WHITE] {
+                    let (img, log) = bar_over(&bar, m, t, under);
+                    for b in log.boxes.iter().filter(|b| LETTERS.contains(&b.info.as_str())) {
+                        let mid = f64::from(b.x0 + b.x1) / 2.0;
+                        let on = |x: f64| (x - mid).abs() <= 1.0;
+                        let (f, slot) = (0..bar.spots.len())
+                            .find_map(|f| Some((f, bar.spots[f].pills.iter().position(|&x| on(x))?)))
+                            .expect("its pill");
+                        let st = bar.pill_at(f, slot, t).0;
+                        let col = PillLook::of(st, RINGS[usize::from(m.side(f)) % 6], true).text;
+                        let glyph = mask(&b.info, 1);
+                        for (y, x) in (b.y0..b.y1).flat_map(|y| (b.x0..b.x1).map(move |x| (y, x))) {
+                            let v = at(&img, (f64::from(x), f64::from(y)));
+                            if glyph.row((y - b.y0) as usize)[(x - b.x0) as usize] != 0 {
+                                assert!((0..3).all(|c| (v[c] - col[c]).abs() <= 2.0), "{b:?} at {t:.2}: {v:?}");
+                            } else {
+                                assert!(luma(v) + LETTER_GAP <= luma(col), "{b:?} at {t:.2} ({x}, {y}): {v:?}");
                             }
-                            let b = log
-                                .boxes
-                                .iter()
-                                .find(|b| b.info == word && (f64::from(b.x0 + b.x1) / 2.0 - p.xs[slot]).abs() <= 1.0)
-                                .expect("the pill's letter");
-                            let glyph = mask(word, 1);
-                            for y in b.y0..b.y1 {
-                                for x in b.x0..b.x1 {
-                                    if glyph.row((y - b.y0) as usize)[(x - b.x0) as usize] != 0 {
-                                        continue;
-                                    }
-                                    let px = img.px(x as usize, y as usize);
-                                    let v = [f64::from(px[0]), f64::from(px[1]), f64::from(px[2])];
-                                    let ratio = contrast(WHITE, v);
-                                    assert!(
-                                        ratio >= 4.5,
-                                        "{word} lit at {t:.2} over {under:?} ({x}, {y}): {px:?}, {ratio:.2} to 1"
-                                    );
-                                }
-                            }
-                            lit_over += 1;
                         }
+                        looked[usize::from(st == LIT)] += 1;
                     }
                 }
             }
         }
-        assert!(seen.iter().all(|&n| n > 3), "{seen:?} letters locked, lit and fired");
-        assert!(lit_over > 6, "{lit_over} lit letters over gold and white");
+        assert!(looked.iter().all(|&n| n > 100), "{looked:?} letters dark and lit");
     }
 
-    /// Every pill's word stands out from its plate at least 4.5 to 1, in every state, for every ring colour the sides
-    /// wear and some darker and paler ones.
+    /// Every pill's word stands out from its plate at least 4.5 to 1, ready or not, for every ring colour the sides wear and
+    /// some darker and paler ones.
     #[test]
     fn pills_read_in_every_state() {
         let more = [
@@ -1823,56 +1791,28 @@ mod tests {
             [255.0, 140.0, 200.0],
         ];
         for ring in RINGS.iter().chain(&more) {
-            for st in [LOCKED, LIT, FIRED] {
-                for small in [true, false] {
-                    let look = PillLook::of(st, *ring, small);
-                    for under in [look.fill.0, look.fill.1] {
-                        let ratio = contrast(look.text, under);
-                        assert!(
-                            ratio >= LIT_CONTRAST - 0.05,
-                            "{ring:?} state {st} small {small}: {ratio:.2}"
-                        );
-                    }
+            for (st, small) in [(DARK, true), (DARK, false), (LIT, true), (LIT, false)] {
+                let look = PillLook::of(st, *ring, small);
+                for under in [look.fill.0, look.fill.1] {
+                    let ratio = contrast(look.text, under);
+                    assert!(
+                        ratio >= LIT_CONTRAST - 0.05,
+                        "{ring:?} state {st} small {small}: {ratio:.2}"
+                    );
                 }
             }
         }
     }
 
-    /// A fired pill is an empty dark socket: no word is left in it to be read as one still to come.
-    #[test]
-    fn a_fired_pill_is_an_empty_socket() {
-        let mut seen = 0;
-        for m in matches() {
-            let bar = bar_of(m, &names(m));
-            for &(at, set, slot, st) in &bar.pill_log {
-                let p = &bar.pills[set];
-                let t = at + 0.6;
-                if st != FIRED || m.t_ko.is_some_and(|k| t >= k) || bar.pill_at(set, slot, t).0 != FIRED {
-                    continue;
-                }
-                let (img, _) = bar_at(m, &names(m), t);
-                for y in PILL_Y as usize + 2..(PILL_Y + PILL_H) as usize - 2 {
-                    for x in (p.xs[slot] - p.w / 2.0) as usize + 3..(p.xs[slot] + p.w / 2.0) as usize - 3 {
-                        let px = img.px(x, y);
-                        assert!(px.iter().all(|&c| c < 60), "{:?} at {t:.2} ({x}, {y}): {px:?}", m.kind);
-                    }
-                }
-                seen += 1;
-            }
-        }
-        assert!(seen > 3, "{seen} fired pills");
-    }
-
-    /// Review R4: a token's ring stands out from the bar beside it at least 3 to 1, in every side's colour, over the dark, the
+    /// A token's ring stands out from the bar beside it at least 3 to 1, in every side's colour and red, over the dark, the
     /// K.O.'s gold and white.
     #[test]
     fn token_rings_read_on_the_bar() {
-        let m = matches().iter().find(|m| m.kind == MatchKind::Duel).unwrap();
-        let bar = bar_of(m, &names(m));
-        let t = m.turns[0].t_start.max(m.clock.bar) + 0.1;
-        let who = m.turns[0].mover.map_or(0, |f| 1 - f);
-        let x = bar.xs[who];
-        for ring in RINGS {
+        let m = &recorded()[2];
+        let bar = bar_of(m);
+        let t = m.clock.at(m.turns[0].start()) + 0.1;
+        let ((x, y), _) = bar.token((m.turns[0].who + 1) % 3);
+        for ring in RINGS.iter().copied().chain([RED]) {
             for under in [INK, GOLD, WHITE] {
                 let rings = vec![ring; m.fighters.len()];
                 let paint = Paint {
@@ -1882,71 +1822,12 @@ mod tests {
                     stands: &[],
                 };
                 let mut img: Rgb8 = Img::filled(W, crate::config::H, &under.map(|c| c as u8));
-                bar.draw(&mut img, &mut DrawLog::new(), t, &Places::new(m), &paint);
-                let at = |d: f64| -> V3 {
-                    let p = img.px((x + d) as usize, TOKEN_Y as usize);
-                    std::array::from_fn(|c| f64::from(p[c]))
-                };
-                let ring_px = (0..=16).map(|i| at(-6.0 - 0.5 * f64::from(i)));
-                let most = ring_px.fold(0.0, |k: f64, p| k.max(contrast(p, at(-17.0))));
+                bar.draw(&mut img, &mut DrawLog::new(), t, &paint);
+                let ring_px = (0..=16).map(|i| at(&img, (x - 6.0 - 0.5 * f64::from(i), y)));
+                let beside = at(&img, (x - 18.0, y));
+                let most = ring_px.fold(0.0, |k: f64, p| k.max(contrast(p, beside)));
                 assert!(most >= 3.0, "{ring:?} over {under:?}: {most:.2} to 1");
             }
-        }
-    }
-
-    /// Review R2: no token breaks while its fighter still flies: the bar waits for the hands that catch it, as the K.O. does.
-    #[test]
-    fn no_token_breaks_before_its_dive_lands() {
-        let mut seen = 0;
-        for m in matches() {
-            let fighters = Fighters::new(m, &Geo::new(m.stage));
-            let bar = TopBar::new(m, &names(m), &fighters);
-            let places = Places::new(m);
-            for o in m.turns.iter().flat_map(|t| &t.outs) {
-                let lands = fighters.lands_shown(o.who, o.t);
-                assert!(lands >= o.t - 1e-6);
-                assert_eq!(bar.fell(o.who, lands - 1e-3, &places), None, "{:?}", m.kind);
-                if m.t_ko.is_some_and(|k| o.t >= k - 1e-6) {
-                    assert!(bar.t_ko.is_none_or(|k| k >= lands - 1e-6), "the K.O. waits for it");
-                }
-                seen += 1;
-            }
-        }
-        assert!(seen > 10);
-    }
-
-    /// Review R6: a right-hand pair's tokens stand in the order its name over them has.
-    #[test]
-    fn a_pair_stands_as_its_name_reads() {
-        let mut seen = 0;
-        for m in matches().iter().filter(|m| m.kind == MatchKind::Pairs) {
-            let bar = bar_of(m, &names(m));
-            for side in 0..2 {
-                let own: Vec<usize> = (0..m.fighters.len()).filter(|&f| bar.sides[f] == side).collect();
-                assert!(
-                    own.windows(2).all(|w| bar.xs[w[0]] < bar.xs[w[1]]),
-                    "side {side}: {:?}",
-                    bar.xs
-                );
-                seen += 1;
-            }
-        }
-        assert!(seen > 0);
-    }
-
-    /// The bar is gone from before the K.O.'s letters well before they are read, and stands whole until then.
-    #[test]
-    fn the_bar_clears_the_wall_for_the_ko() {
-        for m in matches().iter().filter(|m| m.winner.is_some()) {
-            let bar = bar_of(m, &names(m));
-            let Some(k) = bar.t_ko else { continue };
-            assert_eq!(bar.shown(k), 1.0);
-            let (img, _) = bar_at(m, &names(m), k + PIECES_GONE.max(STANDS_ON + SLIDE_OUT) + 0.02);
-            assert!(
-                img.data.iter().all(|&c| c == 0),
-                "{:?}: something of the bar is left",
-                m.kind
-            );
         }
     }
 }

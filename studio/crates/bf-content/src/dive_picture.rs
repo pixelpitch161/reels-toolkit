@@ -58,7 +58,8 @@ pub fn build_dive_picture(m: Arc<Match>, ff: &FightFile, fps: u32) -> Result<Div
             "the picture could not be built: {why}"
         )))
     };
-    catch_unwind(AssertUnwindSafe(|| DivePicture::new(m, art, balls)))
+    let fight = Arc::new(bf_picture::dive::stand_in::new_match(&m));
+    catch_unwind(AssertUnwindSafe(|| DivePicture::new(m, fight, art, balls)))
         .map_err(|payload| not_built(panic_text(payload)))?
         .map_err(|e| not_built(e.to_string()))
 }

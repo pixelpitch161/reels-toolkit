@@ -213,7 +213,9 @@ impl Cards {
             .map(|f| names.get(f).cloned().unwrap_or_else(|| m.fighters[f].name.clone()))
             .collect();
         let sides: Vec<u8> = m.fighters.iter().map(|f| f.side).collect();
-        let side_names: Vec<String> = (0..2).map(|s| side_name(m, &names, s)).collect();
+        let side_names: Vec<String> = (0..2)
+            .map(|s| side_name(&super::stand_in::new_match(m), &names, s))
+            .collect();
         let fx = request.map(|r| (opening_fx(r, &names, colors), r.comment.clone()));
         let opener = m.order.first().copied().unwrap_or(0);
         let layout = layout(m, fx, &names, &side_names);
