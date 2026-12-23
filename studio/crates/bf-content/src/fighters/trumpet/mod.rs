@@ -9,6 +9,7 @@ use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
 pub mod card;
+mod herald_sound;
 pub mod look;
 pub mod sound;
 pub mod state;
