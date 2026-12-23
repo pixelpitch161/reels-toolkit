@@ -24,6 +24,7 @@ pub mod blocks;
 pub mod boboe;
 pub mod btrombone;
 pub mod btrumpet;
+pub mod cbclar;
 pub mod cello;
 pub mod cfagott;
 pub mod cimbasso;
@@ -232,6 +233,8 @@ pub struct State {
     pub timpani: [timpani::State; 2],
     /// What a HARP in its second form remembers, per fighter, with its specials.
     pub harp: [harp::State; 2],
+    /// What a CONTRABASS CLARINET in its second form remembers, per fighter, with its specials.
+    pub cbclar: [cbclar::State; 2],
     /// The ACOUSTIC's second form ([`acoustic`]).
     pub acoustic: [acoustic::State; 2],
     /// What a TROMBONE in its second form remembers, per fighter, with its specials.
@@ -286,6 +289,7 @@ impl State {
             drumkit: [drumkit::State::default(), drumkit::State::default()],
             timpani: [timpani::State::default(), timpani::State::default()],
             harp: [harp::State::default(), harp::State::default()],
+            cbclar: [cbclar::State::default(), cbclar::State::default()],
             acoustic: [acoustic::State::default(), acoustic::State::default()],
             trombone: [trombone::State::default(), trombone::State::default()],
             accordion: [accordion::State::default(), accordion::State::default()],

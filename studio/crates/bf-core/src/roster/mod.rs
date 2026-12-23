@@ -539,6 +539,12 @@ pub const MOTHERSHIP: &str = "MOTHERSHIP";
 pub const HARP_SEAL: &str = "HARP SEAL";
 pub const SEALED: &str = "SEALED";
 pub const ORCA_STRA: &str = "ORCA-STRA";
+/// The names the CONTRABASS CLARINET's three specials are shown by from its second form on (its rework, Dec 23, 2026: the
+/// tugboat): what hangs on its tow rope took the places of FOG BANK, MOTORBOAT and SHIP'S HORN, whose roster names stay
+/// form 1's.
+pub const OH_BUOY: &str = "OH BUOY";
+pub const SHIP_AHOY: &str = "SHIP AHOY";
+pub const BIGGER_BOAT: &str = "BIGGER BOAT";
 /// The names the ACOUSTIC's three specials are shown by from its second form on (its rework, Dec 23, 2026: WHERE'S MY
 /// PICK?), in the places of CAPO, FINGERPICK and BIG STRUM, whose roster names stay form 1's.
 pub const JUST_TUNING: &str = "JUST TUNING";
@@ -612,6 +618,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("HARP", "PLUCK") if form >= 2 => HARP_SEAL,
         ("HARP", "ANGEL WINGS") if form >= 2 => SEALED,
         ("HARP", "47 STRINGS") if form >= 2 => ORCA_STRA,
+        ("CONTRABASS CLARINET", "FOG BANK") if form >= 2 => OH_BUOY,
+        ("CONTRABASS CLARINET", "MOTORBOAT") if form >= 2 => SHIP_AHOY,
+        ("CONTRABASS CLARINET", "SHIP'S HORN") if form >= 2 => BIGGER_BOAT,
         ("ACOUSTIC", "CAPO") if form >= 2 => JUST_TUNING,
         ("ACOUSTIC", "FINGERPICK") if form >= 2 => PRESS_F,
         ("ACOUSTIC", "BIG STRUM") if form >= 2 => LOST_PICK,
