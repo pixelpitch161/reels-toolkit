@@ -205,7 +205,7 @@ fn walking(fx: &mut Fx, s: &Strike) {
     let near = (2.5 / shot.len.max(1.0)).min(0.6);
     let place = |k: u32| {
         let (p, way) = shot.at(lerp(near, 1.0, f64::from(k) / f64::from(n)));
-        let side = if k % 2 == 0 { 0.8 } else { -0.8 };
+        let side = if k.is_multiple_of(2) { 0.8 } else { -0.8 };
         if k == n {
             (end, way)
         } else {
