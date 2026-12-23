@@ -842,6 +842,9 @@ pub trait Look: Send + Sync {
     /// goose's neck, over the words and the score board.
     fn over_ui(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {}
 
+    /// Opt-in: the finished frame with the VS card on it. ACCORDION: it folds the other fighter's half of the card.
+    fn over_title(&self, p: &PictureCtx, img: &mut Img<u8>, t: f64) {}
+
     // ------------------------------------------------------------ VIOLA's opt-ins (plan m4 Task 11)
     // Three more of #42's layers no hook above can express (`picture_patches.py`, its VIOLA section). Each default
     // changes nothing.

@@ -37,8 +37,10 @@ pub(super) const HELD: f64 = THROW - CLAP;
 pub const ROW: f64 = 2.95;
 const INNER: f64 = 1.85;
 const ALONE: f64 = 0.98;
+/// How far behind the row it stands.
+const BEHIND: f64 = 1.72;
 /// Where the row is: this far toward us from the middle.
-pub const LINE: f64 = 0.35;
+pub const LINE: f64 = 0.5;
 
 const DMG_CLAP: f64 = 2.0;
 const DMG_DANCE: f64 = 0.8;
@@ -171,7 +173,9 @@ pub(super) fn step(f: &mut Fight, k: usize) {
     }
     take(f, k, p);
     let along = geom::add(c.land, geom::sub(p, c.foe));
-    let behind = geom::sub(p, geom::scale(ahead, NEAR));
+    // (it stands well behind the row, so that nobody is in front of anybody)
+    let away = mix(NEAR, BEHIND, smooth((b - CLAP - 0.2) / 0.7));
+    let behind = geom::sub(p, geom::scale(ahead, away));
     carry_me(f, k, lerp(along, behind, smooth((b - CLAP) / 0.6)));
     // its hands
     let wide = if b < PULL {
@@ -196,7 +200,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
     };
     {
         let s = &mut f.brain.accordion[k];
-        s.ahead = NEAR;
+        s.ahead = away;
         s.wide = wide;
         s.high = 0.55 * smooth((b - PULL) / 0.3) * (1.0 - smooth((b - SHUT) / 0.2));
     }

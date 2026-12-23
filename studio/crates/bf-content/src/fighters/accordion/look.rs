@@ -15,13 +15,15 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::config;
 use bf_picture::fx::{Emit, Mark, MarkKind};
 use bf_picture::img::Img;
-use bf_picture::look::{CanvasCtx, DefaultLook, FrameCtx, Fx, Look, Payload, Phase, Spark};
+use bf_picture::look::{CanvasCtx, DefaultLook, DrawnBall, FrameCtx, Fx, Look, Payload, Phase, Spark};
 use bf_picture::np;
 use bf_picture::raster::Frame;
 use bf_picture::ring::state::BallState;
 use bf_picture::ring::{self, PictureCtx, layer_blend, screen};
 use bf_picture::scene::{self, A, R_BALL as R};
+use bf_picture::ui::{DrawLog, HudPart, HudSide};
 
+use super::form2::Form2;
 use crate::fighters::shared::older::{Poly, annulus_polys, blend_into, mask_of_all, mask_of_lines};
 use crate::fighters::shared::reeds::Num;
 
@@ -443,6 +445,10 @@ pub struct AccordionLook {
     half: f64,
     /// SQUEEZEBOX's length in seconds, if it has a shield.
     shield_dur: Option<f64>,
+    /// Its second form, when the recording is one of its: it draws everything then.
+    form2: Form2,
+    /// Whether this fight has it in that form (the VS card is drawn before there is a fight).
+    second: bool,
 }
 
 impl AccordionLook {
@@ -456,6 +462,69 @@ impl AccordionLook {
 }
 
 impl Look for AccordionLook {
+    // ------------------------------------------------------------ the second form's own hooks
+    fn form(&mut self, form: i64) {
+        self.second = form >= 2;
+    }
+
+    fn squeezes_sprite(&self, _p: &PictureCtx, kk: usize, _st: &BallState, _t: f64) -> bool {
+        self.form2.on && self.form2.squeezes(kk)
+    }
+
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, _depth: &Img<f32>) -> Vec<usize> {
+        if self.form2.on {
+            return self.form2.before_rings(p, f);
+        }
+        Vec::new()
+    }
+
+    fn over_ui(
+        &self,
+        p: &PictureCtx,
+        img: &mut Img<u8>,
+        _log: &mut DrawLog,
+        f: &FrameCtx<'_>,
+        drawn: &[DrawnBall],
+    ) {
+        if self.form2.on {
+            self.form2.over_ui(p, img, f, drawn);
+        }
+    }
+
+    fn over_title(&self, p: &PictureCtx, img: &mut Img<u8>, t: f64) {
+        if self.form2.on {
+            self.form2.over_title(p, img, t);
+        }
+    }
+
+    fn shatters(&self) -> bool {
+        !self.form2.on
+    }
+
+    fn foe_hud(&self, _p: &PictureCtx, img: &mut Img<u8>, part: HudPart, at: &HudSide<'_>, t: f64) -> bool {
+        self.form2.on && self.form2.foe_hud(img, part, at, t)
+    }
+
+    fn rope(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if self.form2.on {
+            return self.form2.rope(e);
+        }
+        DefaultLook.rope(p, e)
+    }
+
+    fn after_post(
+        &self,
+        p: &PictureCtx,
+        img: &mut Img<u8>,
+        _log: &mut DrawLog,
+        f: &FrameCtx<'_>,
+        drawn: &[DrawnBall],
+    ) {
+        if self.form2.on {
+            self.form2.after_post(p, img, f, drawn);
+        }
+    }
+
     fn shards(&self) -> Vec<String> {
         [("button", 6), ("pleat", 6), ("key", 4)]
             .iter()
@@ -481,6 +550,7 @@ impl Look for AccordionLook {
 
     fn setup_as(&mut self, p: &PictureCtx, k: usize, cfg: &FighterCfg) {
         self.k = k;
+        self.form2 = Form2::setup(p, k);
         self.half = match &cfg.weapon {
             WeaponCfg::Bite(w) => w.half,
             _ => 38.0,
@@ -533,7 +603,10 @@ impl Look for AccordionLook {
     }
 
     // ------------------------------------------------------------ the ball lights up as the jaws snap
-    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, gl: f64) {
+        if self.form2.on {
+            return self.form2.state(p, kk, st, t, phase, gl);
+        }
         if kk != self.k || phase != Phase::Fight {
             return;
         }
@@ -548,6 +621,9 @@ impl Look for AccordionLook {
 
     // ------------------------------------------------------------ events -> camera, sparks, glows
     fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if self.form2.on {
+            return self.form2.shake(e);
+        }
         if e.kind == "hit" && e.who() == Some(self.k) {
             match how(e) {
                 "bite" => return Some(0.7),
@@ -749,6 +825,9 @@ impl Look for AccordionLook {
 
     // ------------------------------------------------------------ the painter: jaws, the clamp, the collar
     fn items_ball(&self, p: &PictureCtx, f: &FrameCtx<'_>, st: &BallState) -> Vec<(f64, Payload)> {
+        if self.form2.on {
+            return Vec::new();
+        }
         if p.bold {
             return self.bold_items_ball(p, f, st);
         }
@@ -762,6 +841,9 @@ impl Look for AccordionLook {
     }
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        if self.form2.on {
+            return self.form2.items(p, f);
+        }
         if p.bold {
             return self.bold_items_free(p, f);
         }
@@ -794,7 +876,7 @@ impl Look for AccordionLook {
         f: &FrameCtx<'_>,
         drawn: &[bf_picture::look::DrawnBall],
     ) {
-        if p.bold {
+        if p.bold && !self.form2.on {
             self.bold_after_grade(p, img, f, drawn);
         }
     }
@@ -809,6 +891,9 @@ impl Look for AccordionLook {
     }
 
     fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if self.form2.on {
+            return self.form2.draw_item(p, f, fr, payload);
+        }
         if p.bold {
             return self.bold_draw_item(p, f, fr, payload);
         }

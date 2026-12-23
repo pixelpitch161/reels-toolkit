@@ -24,6 +24,9 @@ pub const ROPE: f64 = 4.0;
 /// Beats it has him in its hands.
 pub(super) const HELD: f64 = SNAP;
 /// How long he is: shut, after the first pull, pushed together, after the second pull; what every tune adds to that.
+/// How far in front of itself it holds him.
+const AWAY: f64 = 1.5;
+/// How long he is shut, and at the ends of its two pulls; how much more each further tune has.
 const SHUT: f64 = 0.8;
 const LONG: [f64; 2] = [2.5, 3.5];
 const MORE: f64 = 0.25;
@@ -127,12 +130,14 @@ pub(super) fn step(f: &mut Fight, k: usize, mut w: Play) {
     let lean = 0.16 * dmath::sin(PI * (b - 0.5)) * smooth(b - 0.5);
     let c = geom::add(lerp(w.from, w.c, smooth(turn)), geom::scale(super::U2, lean));
     take(f, k, c);
-    carry_me(f, k, geom::sub(c, geom::scale(u, NEAR)));
+    // (at arm's length, so that all of him is to be seen)
+    let away = mix(NEAR, AWAY, smooth(turn));
+    carry_me(f, k, geom::sub(c, geom::scale(u, away)));
     let l = length(b, w.n);
     let n = 10;
     {
         let s = &mut f.brain.accordion[k];
-        s.ahead = NEAR;
+        s.ahead = away;
         s.wide = (0.5 * l).max(SHUT_W);
         s.high = 0.15 + 0.1 * smooth(b - 0.5);
         s.foe_z = 0.15;

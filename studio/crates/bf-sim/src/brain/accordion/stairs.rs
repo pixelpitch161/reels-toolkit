@@ -6,8 +6,8 @@
 //!
 //! The Accordion waits at the foot with its arms open from the first beat on. Only the post can take the last of his health.
 //!
-//! The stairs, seen from the camera: [`DEEP`] a stair, [`STEPS`] of them, from the top at [`HEAD`] to the foot at [`FOOT`] along the screen (turned round when
-//! `side` is -1), each [`RISE`] high.
+//! The stairs go along one side of the ring, so that they come down toward us and to the right (`side` 1) or to the left (-1): [`DEEP`] a stair,
+//! [`STEPS`] of them, from the top at [`HEAD`] to the foot at [`FOOT`], each [`RISE`] high ([`on`]).
 //!
 //! Events: `accc_start` (when, which side the foot is (1 right, -1 left), which fall of the fight, a beat); `accc_top` (x, y); `accc_tip` (x, y);
 //! `accc_flop` (which stair, x, y); `accc_up`; `accc_tick` (which); `accc_flat`; `accc_through` (x, y); `accc_post` (x, y); `accc_off`
@@ -35,8 +35,8 @@ pub const THROUGH: f64 = 7.5;
 pub const POST: f64 = 7.75;
 /// Beats it has him in its hands (or on its stairs).
 pub(super) const HELD: f64 = POST - 0.4;
-/// The stairs: how many, how deep and how high one is (ring units), where the top one begins and the last one ends across the screen, how far
-/// toward the camera their middle is, and how wide they are.
+/// The stairs: how many, how deep and how high one is (ring units), where the top one begins and the last one ends, where their
+/// middle line is, and how wide they are.
 pub const STEPS: usize = 4;
 pub const DEEP: f64 = 1.0;
 pub const RISE: f64 = 0.9;
@@ -44,9 +44,9 @@ pub const HEAD: f64 = -2.7;
 pub const FOOT: f64 = 1.3;
 pub const LINE: f64 = -0.1;
 pub const WIDE: f64 = 2.3;
-/// Where it waits: right of the foot, and toward the camera; and what it faces.
-const WAITS: V2 = [2.0, 1.25];
-const LOOKS: V2 = [1.35, -0.2];
+/// Where it waits, beyond the foot, and what it faces.
+const WAITS: V2 = [2.3, 0.2];
+const LOOKS: V2 = [0.8, -0.1];
 
 const DMG_STAIR: f64 = 1.5;
 const DMG_TICK: f64 = 0.8;
@@ -99,11 +99,16 @@ pub(super) fn start(f: &mut Fight, k: usize) {
     f.ev("accc_start", k as i64, vec![fv(t), iv(side as i64), iv(n), fv(beat)]);
 }
 
+/// The place `along` the stairs (down is more) and `across` them (toward the camera is more).
+pub fn on(side: f64, along: f64, across: f64) -> V2 {
+    if side > 0.0 { [along, across] } else { [across, along] }
+}
+
 /// Where stair `i` is (0 the top one; [`STEPS`] is the floor at the foot), its middle, and how high.
 fn stair(i: f64, side: f64) -> At {
     let x = HEAD + (i + 0.5) * DEEP;
     at(
-        seen_at(side * x, LINE),
+        on(side, x, LINE),
         (RISE * (STEPS as f64 - i)).max(0.0),
     )
 }
@@ -128,7 +133,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         return;
     }
     // it goes to the foot and waits there
-    let to = seen_at(c.side * WAITS[0], WAITS[1]);
+    let to = on(c.side, WAITS[0], WAITS[1]);
     let u = clamp(b / 0.95, 0.0, 1.0);
     carry_me(f, k, lerp(c.from, to, smooth(u)));
     f.brain.accordion[k].me_z = if geom::norm(geom::sub(c.from, to)) > 0.6 {
@@ -137,7 +142,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         0.0
     };
     let me = f.balls[k].p;
-    let look = geom::sub(seen_at(c.side * LOOKS[0], LOOKS[1]), me);
+    let look = geom::sub(on(c.side, LOOKS[0], LOOKS[1]), me);
     face(f, k, look, 12.0);
     if b < THROUGH {
         // open, and it cannot wait
@@ -197,12 +202,12 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         // the hand goes back a little, one corner of the board comes, and
         let nat = natural(f, k);
         let behind = at(
-            geom::add(top.p, geom::scale(super::U2, -1.15 * c.side)),
+            geom::add(top.p, on(c.side, -1.15, 0.0)),
             top.z + 0.9,
         );
         let v = smooth((b - TOP) / 0.25);
         let push = smooth((b - TIP + 0.12) / 0.12) * (1.0 - smooth((b - TIP - 0.1) / 0.3));
-        let near = geom::add(behind.p, geom::scale(super::U2, 0.55 * c.side * push));
+        let near = geom::add(behind.p, on(c.side, 0.55 * push, 0.0));
         let back = smooth((b - TIP - 0.3) / 0.5);
         let h = mix_at(mix_at(at(top.p, top.z + 1.25), behind, v), nat[arm].at, back);
         let h = if push > 0.0 { at(lerp(h.p, near, push), h.z) } else { h };
@@ -224,7 +229,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         let ends = FLOPS.get(i).copied().unwrap_or(9.0);
         let (p0, p1) = (stair(i as f64, c.side), stair(i as f64 + 1.0, c.side));
         let u = clamp((b - begins) / (ends - begins), 0.0, 1.0);
-        let e = geom::scale(super::U2, c.side);
+        let e = on(c.side, 1.0, 0.0);
         if u <= 0.0 || i >= FLOPS.len() {
             // a low stack on his stair, wobbling
             let wob = 0.05 * dmath::sin(TAU * 2.0 * b) * smooth((0.35 - (b - begins).abs()) / 0.2);
@@ -288,7 +293,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             f.ev("accc_flat", k as i64, Vec::<Value>::new());
         }
         let q = stair(1.75, c.side);
-        let foot = at(seen_at(c.side * (FOOT + 0.2), LINE), 0.0);
+        let foot = at(on(c.side, FOOT + 0.2, LINE - 0.4), 0.0);
         let post = at(seen_at(c.side * std::f64::consts::SQRT_2 * lim, 0.0), 0.0);
         let u = clamp((b - FLAT) / (THROUGH - FLAT), 0.0, 1.0);
         let v = clamp((b - THROUGH) / (POST - THROUGH), 0.0, 1.0);

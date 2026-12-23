@@ -15,6 +15,7 @@ use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
 pub mod card;
+mod form2;
 mod form2_sound;
 pub mod look;
 pub mod sound;

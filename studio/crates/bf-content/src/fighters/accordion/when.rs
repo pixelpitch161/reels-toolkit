@@ -25,10 +25,10 @@ pub(super) mod dolls {
     pub const SHUT: f64 = 7.0;
     pub const THROW: f64 = 7.35;
     /// How far toward us from the middle the row is (ring units).
-    pub const LINE: f64 = 0.35;
+    pub const LINE: f64 = 0.5;
 }
 
-/// DOWNSTAIRS, in beats, and where the stairs are (ring units: see the engine's file).
+/// DOWNSTAIRS, in beats, and where the stairs are (ring units, along one side of the ring: see the engine's file).
 pub(super) mod stairs {
     pub const TOP: f64 = 1.0;
     pub const TIP: f64 = 1.4;
