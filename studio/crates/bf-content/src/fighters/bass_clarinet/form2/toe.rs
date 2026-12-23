@@ -115,7 +115,7 @@ const ROSE_LIES: f64 = 9.0;
 const ROSES: usize = 9;
 /// How long a torn layer flies and lies.
 const TORN_FLIES: f64 = 0.75;
-const TORN_LIES: f64 = 2.6;
+const TORN_LIES: f64 = 1.4;
 /// How many of its chalk circles and peg holes stay on the floor.
 const CIRCLES: usize = 3;
 const HOLES: usize = 9;

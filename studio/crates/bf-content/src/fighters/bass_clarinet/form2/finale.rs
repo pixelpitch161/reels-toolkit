@@ -1,7 +1,8 @@
 //! The end of a fight. It has won: a red curtain closes behind it, it curtsies so deep that its ball bonks on the floor, and it is
-//! buried in roses until only a leg pokes out for the very last one. It has lost: the longest death in ballet. The layers of
-//! its skirt fall off one by one like plates, it sinks and is dead; it gets up again, runs over to the other side and dies
-//! there once more, better, one leg goes up, the toes catch a bunch of flowers, and then the glass breaks.
+//! buried in roses until only a leg pokes out for the very last one. Then it bursts out of the heap, which is its skirt from
+//! now on. It has lost: the longest death in ballet. The layers of its skirt fall off one by one like plates, it sinks and is
+//! dead; it gets up again, runs over to the other side and dies there once more, better, one leg goes up, the toes catch a
+//! bunch of flowers, and then the glass breaks. That does not keep the leg from an encore or two.
 //!
 //! Every time in here is in seconds from the end of the K.O.'s freeze ([`Won`], [`Lost`]). A tail that is short is played
 //! faster and leaves something out; a long one gives the heap of roses time for a curtsey of its own.
@@ -17,7 +18,7 @@ use super::act::{Act, Ball, Scene};
 use super::body::{Arm, Body, Leg, Part, RIG_R, UNDER, UP_CURTSEY, hoop, wide};
 use super::catch::bouquet;
 use super::drapes::{self, Drapes};
-use super::lay::{Board, INK, Lay, P2, Rgb, Tone};
+use super::lay::{Board, Lay, P2, Rgb, Tone};
 use super::pen::{self, W2, arc, deep, lerp, lerp_p, lerp2, polar, pop, ppu, rnd, spring, ss};
 use super::soldier::bang;
 
@@ -33,6 +34,14 @@ const DOWN: f64 = 0.42;
 const DANCE: f64 = 3.6;
 /// How far its feet lift it off the floor for that (rig pixels).
 const LEGGY: f64 = 23.0;
+/// How much lower and wider the heap is as a skirt, and how far the middle of its ball is over it then (rig pixels).
+const SKIRT: P2 = (0.2, 0.36);
+const OVER: f64 = 15.0;
+/// How long an encore of the leg is, and from when to when they come.
+const ENCORE: f64 = 1.7;
+const ENCORES: (f64, f64) = (1.5, 2.9);
+/// How deep in the picture whatever lies flat on the floor is: under everybody.
+const FLOOR: f64 = 900.0;
 /// Into how many pieces its ball breaks.
 const PIECES: u64 = 20;
 
@@ -49,7 +58,7 @@ pub(in super::super) struct Won {
     pub roses: [f64; 2],
     /// The leg comes out of the heap, has the very last rose between its toes, and is in again.
     pub leg: Option<[f64; 3]>,
-    /// The heap gets up on two feet and curtsies: from when to when, each time.
+    /// It bursts out of the heap, gets up in it on two feet and curtsies: from when to when, each time.
     pub dances: Vec<[f64; 2]>,
     /// The curtain goes up, and it goes home.
     pub home: f64,
@@ -70,6 +79,8 @@ pub(in super::super) struct Lost {
     /// The glass cracks, and breaks.
     pub crack: f64,
     pub breaks: f64,
+    /// The leg goes up out of the wreck once more: from when to when, each time.
+    pub encores: Vec<[f64; 2]>,
     /// The pieces fly together again, and it goes home.
     pub again: f64,
     pub home: f64,
@@ -115,6 +126,13 @@ pub(in super::super) fn lost(again: f64, home: f64) -> Lost {
     let room = again.max(home - 0.75).max(0.5 * home);
     let q = ((room - 0.1) / wants).clamp(0.05, 1.0);
     let at = |x: f64| x * q;
+    let encores = |breaks: f64| -> Vec<[f64; 2]> {
+        (0..6)
+            .map(|i| breaks + ENCORES.0 + ENCORES.1 * f64::from(i))
+            .map(|t| [t, t + ENCORE])
+            .take_while(|e| e[1] < again.min(home) - 0.3)
+            .collect()
+    };
     if long {
         Lost {
             plates: [at(0.6), at(1.5)],
@@ -125,6 +143,7 @@ pub(in super::super) fn lost(again: f64, home: f64) -> Lost {
             fallen: at(6.2),
             crack: at(6.45),
             breaks: at(6.85),
+            encores: encores(at(6.85)),
             again: again.max(at(6.85)),
             home,
         }
@@ -138,6 +157,7 @@ pub(in super::super) fn lost(again: f64, home: f64) -> Lost {
             fallen: at(3.5),
             crack: at(3.7),
             breaks: at(4.05),
+            encores: encores(at(4.05)),
             again: again.max(at(4.05) + 0.12 * home.min(2.0)),
             home,
         }
@@ -347,6 +367,63 @@ impl Finale {
         self.won && age >= self.w.roses[1] + 0.05
     }
 
+    /// How far it has burst out of the heap (0: it is in there).
+    fn risen(&self, age: f64) -> f64 {
+        self.w.dances.first().map_or(0.0, |d| pop(part(d[0], d[0] + 0.3, age)))
+    }
+
+    /// How far it is to the side of where it stood (rig pixels), and which way it runs.
+    fn runs(&self, age: f64) -> (f64, f64) {
+        for (i, &[a, b]) in self.w.dances.iter().enumerate() {
+            if age < a || age >= b {
+                continue;
+            }
+            let u = (age - a) / (b - a).max(0.1);
+            let x = if i % 2 == 0 { -1.0 } else { 1.0 };
+            // there, back past the middle, and home, in tiny steps
+            let go = lerp(0.0, 46.0, ss(0.12, 0.30, u)) - 92.0 * ss(0.33, 0.58, u) + 46.0 * ss(0.61, 0.74, u);
+            let way = if (0.12..0.30).contains(&u) || (0.61..0.74).contains(&u) {
+                1.0
+            } else if (0.33..0.58).contains(&u) {
+                -1.0
+            } else {
+                0.0
+            };
+            return (x * go, x * way);
+        }
+        (0.0, 0.0)
+    }
+
+    /// How it stands in the heap, which is its skirt now.
+    fn blooms(&self, age: f64) -> Body {
+        let ((_, dy), (_, sy), _) = self.stands(age);
+        let out = self.risen(age);
+        let mut b = Body::stand(1.0);
+        b.tutu.open = 0.0;
+        // (its legs are the heap's)
+        b.stand = b.stand.moved((0.0, -30.0));
+        b.free = b.stand;
+        b.up = lerp(24.0, HEAP.1 * sy + dy + OVER, out);
+        let first = self.w.dances.first().map_or(0.0, |d| age - d[0]);
+        let j = spring(first - 0.12, 3.2, 6.0) * f64::from(u8::from(first > 0.12));
+        (b.sx, b.sy) = (1.0 - 0.12 * j, 1.0 + 0.12 * j);
+        let (_, way) = self.runs(age);
+        // here I am! and then to every side of the house
+        let hurry = way.abs();
+        let open = wide(-8.0 + 5.0 * dmath::sin(TAU * 0.8 * age));
+        b.arms = arms_mix(hoop(), open, ss(0.7, 1.0, first));
+        let trail = if way > 0.0 { swoon(1.0) } else { swoon(-1.0) };
+        b.arms = arms_mix(b.arms, trail, 0.8 * hurry);
+        b.bend = 0.13 * way;
+        for &[a, z] in &self.w.dances {
+            let u = part(a, z, age);
+            let bow = pop(part(0.77, 0.84, u)) * (1.0 - pop(part(0.90, 0.96, u)));
+            b.arms = arms_mix(b.arms, wide(16.0), bow);
+            b.bend += 0.2 * bow;
+        }
+        b
+    }
+
     /// When rose `i` lands.
     fn lands(&self, i: usize) -> f64 {
         let v = i as f64 / (ROSES - 1) as f64;
@@ -367,17 +444,17 @@ impl Finale {
                 - 0.12 * spring(age - back, 3.0, 6.0);
             size = (1.0 - 0.6 * q, 1.0 + q);
         }
-        for (i, &[a, b]) in w.dances.iter().enumerate() {
+        let out = self.risen(age);
+        size = (size.0 * (1.0 + SKIRT.0 * out), size.1 * (1.0 - SKIRT.1 * out));
+        for &[a, b] in &w.dances {
             if age < a || age >= b {
                 continue;
             }
             let u = (age - a) / (b - a).max(0.1);
-            let x = if i % 2 == 0 { -1.0 } else { 1.0 };
             feet = pop(part(0.0, 0.09, u)) * (1.0 - ss(0.93, 0.99, u));
-            // there, back past the middle, and home, in tiny steps
-            let go = lerp(0.0, 46.0, ss(0.12, 0.30, u)) - 92.0 * ss(0.33, 0.58, u) + 46.0 * ss(0.61, 0.74, u);
             let runs = f64::from(u8::from((0.12..0.74).contains(&u)));
-            off.0 += x * go;
+            // (the lower roses swing after it)
+            off.0 += 5.0 * dmath::sin(TAU * 3.5 * age) * runs;
             off.1 += LEGGY * feet + 1.6 * runs * dmath::sin(TAU * 7.0 * age).abs();
             // its curtsey
             let bow = pop(part(0.77, 0.84, u)) * (1.0 - pop(part(0.90, 0.96, u)));
@@ -659,6 +736,40 @@ impl Finale {
         lies
     }
 
+    /// How far the leg is up in one of its encores.
+    fn encored(&self, age: f64) -> f64 {
+        self.l
+            .encores
+            .iter()
+            .map(|&[a, b]| {
+                let u = part(a, b, age);
+                let fall = part(0.74, 0.86, u);
+                let held = part(0.0, 0.1, u) * (1.0 - part(0.74, 0.75, u));
+                let shaky = 0.05 * dmath::sin(TAU * 8.0 * age) * held;
+                let after = 0.10 * spring((u - 0.86) * (b - a), 4.0, 8.0) * f64::from(u8::from(u > 0.86 && u < 1.0));
+                0.97 * ss(0.0, 0.42, u) * (1.0 - fall * fall) + shaky + after.abs()
+            })
+            .fold(0.0, f64::max)
+    }
+
+    /// What is left of it without its ball: it falls flat, and the leg still has something to say.
+    fn remains(&self, s: &Scene<'_>, age: f64) -> Body {
+        let mut b = self.dies(s, self.l.breaks - 1e-3);
+        let since = age - self.l.breaks;
+        let u = ss(0.0, 0.16, since);
+        b.up = lerp(b.up, 15.0, u);
+        b.reach = 0.0;
+        b.tutu.at.1 = 8.0;
+        b.tutu.ry = lerp(b.tutu.ry, 17.0, u);
+        b.tutu.rx = 50.0;
+        b.tutu.droop = 5.0 * spring(since - 0.16, 3.5, 7.0);
+        let up = self.encored(age);
+        if up > 0.0 {
+            b.free = flat(1.0, raised(up, 1.0), 0.0, self.legs).free;
+        }
+        b
+    }
+
     /// Where the toes are that have caught the flowers.
     fn flowers(&self, s: &Scene<'_>, age: f64) -> Option<(P2, f64, f64)> {
         let l = &self.l;
@@ -678,35 +789,30 @@ impl Finale {
             );
             return Some((arc(from, toe, 90.0, u), 7.0 * (1.0 - u), k));
         }
-        let turn = 1.35 * self.legs * ss(l.fallen - 0.24, l.fallen, age);
+        let turn = 1.35 * self.legs * ss(l.fallen - 0.24, l.fallen, age) * (1.0 - self.encored(age));
         Some((toe, turn, k))
     }
 
     /// The tip of its raised toe on the picture (also when its ball is in pieces), and how big the flowers are.
     fn toe_px(&self, s: &Scene<'_>, age: f64) -> (P2, f64) {
-        let b = self.dies(s, age.min(self.l.breaks - 1e-3));
+        let b = if age < self.l.breaks {
+            self.dies(s, age)
+        } else {
+            self.remains(s, age)
+        };
         let q = s.place(&b);
         (q.board.at((b.free.toe.0, b.free.toe.1 - 4.0)), 1.15 * q.board.k)
     }
 
-    /// Everything of it that is left without its ball: it falls flat, and flies together again.
+    /// Everything of it that is left without its ball, until it flies together again.
     fn wreck(&self, s: &Scene<'_>, age: f64) -> Lay {
         let mut l = Lay::new();
-        let since = age - self.l.breaks;
         let home = self.home(age);
-        let mut b = self.dies(s, self.l.breaks - 1e-3);
-        let q = s.place(&b);
-        let k = q.board.k * (1.0 - home).max(0.0);
+        let b = self.remains(s, age);
+        let k = s.place(&self.dies(s, self.l.breaks - 1e-3)).board.k * (1.0 - home).max(0.0);
         if k < 0.08 {
             return l;
         }
-        let u = ss(0.0, 0.16, since);
-        b.up = lerp(b.up, 15.0, u);
-        b.reach = 0.0;
-        b.tutu.at.1 = 8.0;
-        b.tutu.ry = lerp(b.tutu.ry, 17.0, u);
-        b.tutu.rx = 50.0;
-        b.tutu.droop = 5.0 * spring(since - 0.16, 3.5, 7.0);
         let foot = s.foot_px();
         let foot = lerp_p(foot, self.goal(s), home);
         let board = b.board(foot, k);
@@ -799,7 +905,7 @@ impl Finale {
                 home,
             );
             let b = Board::new(at, k0 * (1.0 - home).max(0.05), roll, false);
-            frill(&mut l, &b, (49.0 - 1.5 * j, 14.5), 1 + i as i32);
+            frill(&mut l, &b, (49.0 - 1.5 * j, 14.5), (n - 1 - i) as i32);
         }
         l
     }
@@ -855,8 +961,12 @@ fn frill(l: &mut Lay, b: &Board, (rx, ry): P2, i: i32) {
             })
             .collect()
     };
-    let [col, dark] = [UNDER[(i % 2) as usize], UNDER[((i + 1) % 2) as usize]];
-    let light = col.map(|v| v.saturating_add(52));
+    let [col, dark] = if i % 2 == 0 {
+        [[186, 204, 238], UNDER[0]]
+    } else {
+        [UNDER[0], UNDER[1]]
+    };
+    let light = col.map(|v: u8| v.saturating_add(44));
     let sheet = l.cut(b, Tone::new(col, dark).lit(light), |c| {
         c.poly(&edge(1.0));
     });
@@ -868,8 +978,8 @@ fn frill(l: &mut Lay, b: &Board, (rx, ry): P2, i: i32) {
         });
     }
     // the hole its leg was in
-    l.cut_on(b, &sheet, Tone::flat(INK), |c| {
-        c.oval((0.0, 0.0), 0.3 * rx, 0.3 * ry);
+    l.cut_on(b, &sheet, Tone::flat(UNDER[1]), |c| {
+        c.oval((0.0, 0.0), 0.17 * rx, 0.17 * ry);
     });
 }
 
@@ -963,6 +1073,8 @@ impl Act for Finale {
             }
             // (the heap has a shadow of its own)
             s.aloft |= self.buried(age);
+            let run = ad(self.runs(age).0 * R / RIG_R, 0.0);
+            s.me = [s.me[0] + run[0], s.me[1] + run[1]];
             return;
         }
         if age >= self.l.breaks {
@@ -989,7 +1101,8 @@ impl Act for Finale {
     fn body(&self, s: &Scene<'_>) -> Option<Option<Body>> {
         let age = self.age(s)?;
         if self.won {
-            return Some((age < self.w.home).then(|| self.bows(s, age)));
+            let out = self.risen(age) > 0.0;
+            return Some((age < self.w.home).then(|| if out { self.blooms(age) } else { self.bows(s, age) }));
         }
         Some((age < self.l.breaks).then(|| self.dies(s, age)))
     }
@@ -997,7 +1110,7 @@ impl Act for Finale {
     fn ball(&self, s: &Scene<'_>, own: bool) -> Option<Ball> {
         let age = self.age(s).filter(|_| own)?;
         let hidden = if self.won {
-            self.buried(age) && age < self.w.home
+            self.buried(age) && age < self.w.home && self.risen(age) <= 0.0
         } else {
             age >= self.l.breaks && age < self.l.home - 0.12
         };
@@ -1041,18 +1154,22 @@ impl Act for Finale {
             return v;
         }
         let there = deep(&s.cam, self.lies[1], R);
+        // (a wreck lies on the floor: whoever comes along walks over it)
+        let low = |z: f64| if age > l.breaks + 0.3 { FLOOR + 0.01 * z } else { z };
         if age >= l.plates[0] {
-            v.push((deep(&s.cam, self.lies[0], 0.0) + 0.4, what::PLATES));
+            v.push((FLOOR + 0.3, what::PLATES));
         }
         if age >= l.breaks {
-            v.push((there, what::PIECES));
+            v.push((low(there), what::PIECES));
         }
         if (l.crack..l.breaks).contains(&age) {
             v.push((me - 0.05, what::CRACKS));
         }
         if age >= l.flat {
-            v.push((there - 0.1, what::TIARA));
-            v.push((me - 0.2, what::FLOWERS));
+            v.push((low(there - 0.1), what::TIARA));
+            // (the leg goes up before whoever stands behind the wreck)
+            let up = self.encored(age) > 0.05;
+            v.push((if up { there - 0.2 } else { low(me - 0.2) }, what::FLOWERS));
         }
         v
     }
@@ -1083,6 +1200,11 @@ impl Act for Finale {
             }
             what::NEAR => {
                 l = self.heap(s, age, true);
+                if self.risen(age) > 0.3 && age < self.w.home {
+                    // one of them stays on its head
+                    let q = s.place(&self.blooms(age)).board;
+                    drapes::bloom(&mut l, q.at((-15.0, -17.0)), -0.5, 0.95 * q.k, false);
+                }
                 self.petals(s, age, &mut l);
             }
             what::LEG => l = self.encore(s, age),
@@ -1112,6 +1234,10 @@ impl Act for Finale {
                 }
             }
             what::FLOWERS => {
+                if age >= self.l.breaks && self.encored(age) > 0.05 {
+                    let b = self.remains(s, age);
+                    b.free.draw(&mut l, &s.place(&b).board);
+                }
                 if let Some((c, turn, k)) = self.flowers(s, age) {
                     let home = self.home(age);
                     let c = lerp_p(c, self.goal(s), home);
@@ -1165,6 +1291,7 @@ impl Finale {
         if let Some([out, _, back]) = w.leg {
             puffs.extend([(out, 11, 0.75), (back, 14, 0.7)]);
         }
+        puffs.extend(w.dances.first().map(|d| (d[0] + 0.06, 30, 0.8)));
         for (j, &(t, n, high)) in puffs.iter().enumerate() {
             let u = age - t;
             if !(0.0..0.9).contains(&u) {

@@ -188,6 +188,28 @@ enum Item {
     Look(usize, Payload),
 }
 
+/// What `draw` changes on the frame, each time so many pixels lower than it puts it, instead of there
+/// ([`crate::look::Look::ring_split`]).
+fn moved(fr: &mut Frame, lower: &[i64], draw: impl FnOnce(&mut Frame)) {
+    let (pil, dep) = (fr.pil.clone(), fr.dep.clone());
+    draw(fr);
+    let new = std::mem::replace(&mut fr.pil, pil);
+    let far = std::mem::replace(&mut fr.dep, dep);
+    let put: Vec<usize> = (0..W * H)
+        .filter(|&i| new.data[3 * i..3 * i + 3] != fr.pil.data[3 * i..3 * i + 3] || far.data[i] != fr.dep.data[i])
+        .collect();
+    for d in lower {
+        for &i in &put {
+            let y = (i / W) as i64 + d;
+            if (0..H as i64).contains(&y) {
+                let j = y as usize * W + i % W;
+                fr.pil.data[3 * j..3 * j + 3].copy_from_slice(&new.data[3 * i..3 * i + 3]);
+                fr.dep.data[j] = far.data[i];
+            }
+        }
+    }
+}
+
 /// WC4: how much of a ball is laid back over the other fighter's effects.
 const BALL_OVER: f32 = 0.82;
 /// WC4: the soft edge of what is laid back, in pixels.
@@ -336,6 +358,11 @@ impl Picture {
         p.draw_post(&mut fr, &cam, &l, BACK, t);
         p.draw_rope_side(&mut fr, &cam, &l, t, 2);
         p.draw_rope_side(&mut fr, &cam, &l, t, 3);
+        // (opt-in) the ring in two halves
+        let split = (0..2)
+            .filter(|&k| !p.fx_muted[k])
+            .find_map(|k| p.looks[k].ring_split(p, t))
+            .map(|(up, down)| (up.round() as i64, down.round() as i64));
         // ---------------- balls, the fighters' items, posts (painter by depth)
         let mut items: Vec<(f64, Item)> = Vec::new();
         // a late ball and its look's items_ball are drawn after the front ropes (opt-in `ball_late`)
@@ -370,7 +397,10 @@ impl Picture {
         let paint = |fr: &mut Frame, items: &[(f64, Item)], drawn: &mut Vec<DrawnBall>| {
             for (_, item) in items {
                 match item {
-                    Item::Post(corner) => p.draw_post(fr, &cam, &l, *corner, t),
+                    Item::Post(corner) => match split {
+                        Some((up, down)) => moved(fr, &[-up, down], |fr| p.draw_post(fr, &cam, &l, *corner, t)),
+                        None => p.draw_post(fr, &cam, &l, *corner, t),
+                    },
                     Item::Ball(k) => {
                         let (mut arr, mut depth) = (fr.array(), fr.depth());
                         let (s, rp) = p.draw_ball(&mut arr, &mut depth, &cam, *k, &fs[*k], t);
@@ -383,9 +413,15 @@ impl Picture {
         };
         paint(&mut fr, &items, &mut drawn);
         // ---------------- front ropes + posts
-        p.draw_rope_side(&mut fr, &cam, &l, t, 0);
-        p.draw_rope_side(&mut fr, &cam, &l, t, 1);
-        p.draw_post(&mut fr, &cam, &l, FRONT, t);
+        let front = |fr: &mut Frame| {
+            p.draw_rope_side(fr, &cam, &l, t, 0);
+            p.draw_rope_side(fr, &cam, &l, t, 1);
+            p.draw_post(fr, &cam, &l, FRONT, t);
+        };
+        match split {
+            Some((_, down)) => moved(&mut fr, &[down], front),
+            None => front(&mut fr),
+        }
         late_items.sort_by(by_depth);
         paint(&mut fr, &late_items, &mut drawn);
         let (mut arr, mut depth) = (fr.array(), fr.depth());

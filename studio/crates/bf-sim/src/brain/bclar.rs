@@ -409,7 +409,12 @@ fn free(f: &Fight, k: usize) -> bool {
 /// that takes its body along.
 fn heavy_feet(f: &Fight, o: usize) -> bool {
     let b = &f.balls[o];
-    b.rolling || super::glockenspiel::moving(f, o)
+    b.rolling || moving(f, o)
+}
+
+/// Whether fighter `o` is in the middle of a move of its own that takes its body along.
+fn moving(f: &Fight, o: usize) -> bool {
+    super::glockenspiel::moving(f, o) || super::drumkit::special(f, o) || super::cbclar::special(f, o)
 }
 
 /// Whether something has hold of the Bass Clarinet `k` itself, so that it can do nothing.
@@ -713,7 +718,7 @@ fn cannot(f: &Fight, k: usize, sp: Special) -> bool {
         || f.rules.a < 2.9
         || !free(f, k)
         || reaching(f, 1 - k)
-        || super::glockenspiel::moving(f, 1 - k)
+        || moving(f, 1 - k)
         || (sp != Special::Timber && s.tries < s.owed)
 }
 

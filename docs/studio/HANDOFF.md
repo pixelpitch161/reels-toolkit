@@ -1647,6 +1647,105 @@ moth on their own: *Fluegel* is a wing). It has nothing against its enemy: it wa
   2.36 and `FRAIL` 1.6. CLARINET, CONTRABASS, DRUMS, OBOE, ORGAN, SNARE DRUM and TUBA beat it every time; Auto-balance evens the DRUMS (56%) and the VIOLA
   (55%), and brings the reworked UKULELE to 60%. The TURNTABLES (form 1) stay at 75%: they lose to nearly every reworked fighter.
 
+### The Electric Guitar, reworked (Dec 23, second batch of ten): THE ONE WHO NEVER LOOKS BACK
+
+Design: `2026-12-23-electric-rework-design.md` (five designers, three rounds, no pick rounds). It sticks a lightning bolt on its
+enemy like a fuse, turns its back, strolls away and never looks at the explosion. One law runs through every move: **if it looks,
+it goes wrong**. `latest_form("ELECTRIC")` is 2, so a new fight in the app gets it; a fight with `forms = [1, n]`, or without
+`rework`, is the Electric it always was (the riff of bolts), byte for byte. The lightning, the fuzz pedal, the tapping and the
+smashed guitar are form 1's, grown up, and so are the four names.
+
+- **The moves.** WAIT FOR IT (standard: catch, plant, turn round, 4 beats, then 2, then 1, thunder always on the 1; the third
+  bolt is a dud, and it goes back to look), DISTORTION (a stomp box falls over the enemy and it comes out as a cube that must
+  be rolled over its edges), TAPPING (two bolts are its legs; it walks over the enemy and sits down on it), GUITAR SMASH (low:
+  the lamps out, the glasses off, the ring broken in two from post to post, the six strings pull it together again, and only then
+  the thunder it owed).
+- **The clock** is `bf-core/src/thunder.rs`: when what happens in a move and at both ends, in beats, for the engine, the picture
+  and the sound alike. Change a time there and all three follow.
+- **The engine** is `bf-sim/src/brain/electric.rs` (the bolts, `hold`, `el_pose` 30 times a second) and
+  `brain/electric/{square,stilts,split}.rs`; tests in `electric/tests.rs`. Events `el_*`, each described at the head of its file.
+  `TUNE` scales every damage number, `FRAIL` every hit on it. The small hits never kill: when the enemy has less left than a
+  long thunder takes, the next bolt is the long one.
+- **The picture** is `bf-content/src/fighters/electric/form2/`: `story.rs` reads the events, `scene.rs` is one moment, `man.rs` the
+  glasses, the neck and the cable, `wait.rs`, `square.rs`, `stilts.rs`, `split.rs` one move each, `finale.rs` both ends, `panel.rs` the VS
+  card, `art.rs` the folded lightning, the bursts and the cracks, `ink.rs` the pen, `sprites.txt` the pixel pictures as letters.
+- **The ring opens in the picture only.** `Look::ring_split` moves everything drawn along the way toward the camera by its side
+  of the line from post to post, so the fight itself does not know. `Look::shadow_off` takes away a ball's own shadow (it
+  stands on legs, hangs over the gap). Both answer "no" for every other fighter.
+- **The sound** is `electric/sound/form2.rs` and `things.rs` (what is no note: the box, the switch, the glasses). A thunder is only as
+  loud as what is before it, so the whole band is silent for half a beat before every one. The cube's own notes are fuzzed and
+  clipped as long as it is square. The clap of GUITAR SMASH is laid in `last_bar`, or a `give_way` of the enemy's would swallow it.
+- **It never speaks**, and nothing is written but the move names.
+- **Fights with everything in them:** `fights/dev/bold_electric2.toml` (v CORNET, won) and `bold_electric2_loss.toml` (v OBOE: the glasses
+  land on the winner).
+- **Balance.** `ballfight pairs --only ELECTRIC --dmg 0.45 --seeds 8`: it wins 63%, 4% end without a K.O., K.O. at 38 s,
+  5.0 hits in 10 s, no shut-outs, at `TUNE` 4.0 and `FRAIL` 1.32 (the reworked TRUMPET, FLUGELHORN, DRUMS and CONTRABASS CLARINET are in). BASS FLUTE, CLARINET, OBOE and VIOLA beat it
+  every time (and 94% of the fights with the VIOLA end without a K.O. at even settings, 44% with the OBOE); 14 fighters never do.
+  `ballfight balance` evens VIOLA (46%), CLARINET (45%) and the old TRUMPET (58%); OBOE ends at 40% and BASS FLUTE at 61%, a hair outside.
+- **Arenas.** `ballfight arenas` on four fights: no moment fails in any of the 17. A nearly black floor has no light to take away, so
+  there the box's landing place is lit instead of shaded, its dents have a lit lip and the light of GUITAR SMASH hangs in the air (`HAZE`).
+
+### The Contrabass Clarinet, the tugboat (reworked, Dec 23, second batch of ten)
+
+Design: `2026-12-23-contrabass-clarinet-rework-design.md` (THE TUGBOAT; no pick rounds: five designers, two rounds, and
+all five came back with the tug on their own). A small stubborn boat tows something out of a fog behind the far post, and
+every shove that lands hauls it a step nearer. `latest_form("CONTRABASS CLARINET")` is 2, so a new fight in the app gets
+the tug; a fight with `forms = [1, n]`, or without `rework`, is the foghorn it always was, byte for byte.
+
+- **The engine** is `bf-sim/src/brain/cbclar.rs` (its feet, its rudder, what it holds, the hooks) and
+  `brain/cbclar/{shove,mine,kraken,liner}.rs` (TUG LIFE, one bar; OH BUOY; SHIP AHOY; BIGGER BOAT). `TUNE` scales every
+  damage number, `FRAIL` every hit on it. Beats are counted from the fight's first (`zero`); the specials start on the
+  first beat of a bar.
+- **The names.** The specials show as OH BUOY, SHIP AHOY and BIGGER BOAT from form 2 on (`bf_core::roster::shown_move`);
+  the roster keeps form 1's.
+- **The events** start with `kc_`, `kcm_` (the mine), `kcf_` (the kraken) and `kcs_` (the ship); the design's table says
+  what each carries. Hits: `bomp`, `rope_trip`, `mine_touch`, `mine`, `kraken_slap`, `kraken_slam`, `tink`, `stem`,
+  `anchor`, `bow_wave`.
+- **The picture** is `bf-content/src/fighters/contrabass_clarinet/form2/`: `show.rs` reads the whole fight into what is
+  seen when, `mod.rs` places the tug, the enemy and the shake, `scene.rs` draws in depth order; `tug.rs` (a low-poly
+  solid at any heading), `rope.rs`, `fog.rs`, `water.rs`, `mine.rs`, `kraken.rs`, `ship.rs` and `panel.rs` (the VS card)
+  are the parts, `sheets.rs` draws each on a sheet (`cargo test … sheets -- --ignored`).
+- **The lights keep the secret.** The fog shows lights only, one more a step; steel is seen in BIGGER BOAT, or after a
+  win if BIGGER BOAT never came. After a loss the rope drags the tug away stern first and one white light is left.
+- **The sound** is `sound_form2.rs` and `sound_noises.rs`: *Drunken Sailor* in the fight's key, a line for every shove
+  that lands, the same line again after a miss; *up she rises* is the ship's. Theme that suits it: `sea_shanty`, dorian.
+  Nobody has listened to it yet.
+- **It never speaks**, and nothing is written in the ring: toots, puffs and lights say it.
+- **A shove that was broken off before its touch is owed** on the next free beat (`Shove::touched_nobody`): the UKULELE's
+  wave picks the tug up on the first beat after its toot in every bar, and it landed nothing in half of those fights.
+- **Fights with everything in them:** `fights/dev/contrabass_clarinet_tug.toml` (v VIOLIN: the four moves, a win at
+  46.6 s); with `--seed 108` the same fight is lost.
+- **Balance.** `ballfight pairs --only "CONTRABASS CLARINET" --dmg 0.45 --seeds 12`: it wins 58%, 5% end without a K.O.
+  (VIOLA, SOPRANO SAX and OBOE, which do that with everybody), K.O. at 35 s, at `TUNE` 2.15 and `FRAIL` 1.75. The CLARINET,
+  the SUB-CONTRABASS SAX and the UKULELE beat it every time at even corners. `ballfight balance` evens the UKULELE (48%),
+  CLARINET (51%), CELLO (43%), VIBRAPHONE (52%), BARI SAX (54%), VIOLA (53%) and SOPRANO SAX (54%).
+
+### The Drums, reworked (Dec 23, second batch of ten): THE WIND-UP DRUMMER
+
+Design: `2026-12-23-drums-rework-design.md` (four designers, two rounds and a vote, no pick rounds). The toy monkey with two cymbals and a key in
+its back; you are what is between the cymbals, and hitting it only winds it up. `latest_form("DRUMS")` is 2, so a new fight in the app gets
+the toy; a fight with `forms = [1, n]`, or without `rework`, is the Drums it always was (the drumhead's rings).
+
+- **The engine** is `bf-sim/src/brain/drumkit.rs` (CLAP TRAP, the key and its four gears, the topple, the hoop, the slow claps; the hooks) and
+  `brain/drumkit/{empty,hat,applause}.rs` (HEAD EMPTY, HAT TRICK, ROUND OF APPLAUSE; tests in `tests.rs`). A gear changes on a bar's first beat only.
+  What a clap makes of the enemy depends on how far off it stood (`Out`: hat, coin, pancake, soap). Whoever is thrown is on a `Leg` and `Ball::carried`.
+- **The names.** The specials show as HEAD EMPTY, HAT TRICK and ROUND OF APPLAUSE from form 2 on (`bf_core::roster::shown_move`); CLAP TRAP
+  has a banner once.
+- **The picture** is `bf-content/src/fighters/drums/windup/`: `show.rs` reads the events into plain facts (all of them are known from the first frame,
+  so ask for the time before you use one), `monkey.rs` draws the toy as a `Pose` says, `act.rs` says which pose, `foe.rs` what the claps make of the enemy,
+  `empty`, `hat`, `applause` the specials, `ends` what comes before the bell and after the K.O., `panel` the VS card. All of it is drawn on
+  `fighters/shared/lay.rs`, the Bass Drum's small pixel canvas, which moved there.
+- **The giant** in ROUND OF APPLAUSE stands behind the ropes, so it is drawn under them, but the grade darkens that part of the picture: what is still to be
+  seen of it after the ropes (`before_all`) is laid on again after the grade.
+- **The times of both ends** are in `drums/when.rs`, for the picture and the sound alike. It does not fly to pieces when it loses (`shatters`), and draws the end of an enemy it
+  beat itself (`takes_ko`): that one is its ride cymbal.
+- **The sound** is `sound/windup.rs`, `sound/windup/` and `sound/toybox.rs` (the toy kit, the key's ratchet, the spring, the clapping crowd).
+- **It never speaks**, nothing is written but the banners, and no sound is a voice.
+- **Fights with everything in them:** `fights/dev/drums_windup.toml` (won, K.O. by the giant's cymbals) and `drums_windup_lost.toml`.
+- **Balance.** `ballfight pairs --only DRUMS --dmg 0.45 --seeds 6`: it wins 61%, 5% end without a K.O., the K.O. at 36 s on average, at `TUNE` 3.05 and `FRAIL` 1.4. ALTO CLARINET, BARI SAX, BASS FLUTE,
+  CLARINET, CONTRA-ALTO CLARINET, FLUTE, OBOE and TRUMPET beat it (nearly) every time. Auto-balance evens the CLARINET (51%, handicaps 2.7 and 0.38), the OBOE (47%) and the
+  VIOLA (45%); the TURNTABLES (form 1) stay at 61%.
+
 ## The arenas (Dec 9)
 
 Twelve arenas besides the original: Main Event, Concert Hall, Rock Festival, Neon Grid, Jazz Club, Fiesta Plaza, Barn

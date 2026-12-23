@@ -579,6 +579,12 @@ fn skid(s: &Scene<'_>, n: f64, k: &Skid) -> Body {
 /// A bunch of flowers in white paper with a pink bow, its middle at `c`.
 pub(super) fn bouquet(l: &mut Lay, c: P2, turn: f64, k: f64) {
     let b = Board::new(c, k, turn, false);
+    // the stems, a hand's breadth out of the paper
+    l.cut(&b, Tone::new([64, 168, 96], [28, 104, 66]), |c| {
+        for (x, y) in [(-9.0, 27.0), (-3.5, 30.0), (3.0, 29.0), (9.0, 26.0)] {
+            c.rod((0.3 * x, 11.0), (x, y), 1.9, 1.7);
+        }
+    });
     l.cut(&b, Tone::flat([44, 140, 84]), |c| {
         c.poly(&[(-15.0, -6.0), (-10.0, -20.0), (0.0, -14.0), (10.0, -21.0), (15.0, -6.0)]);
     });

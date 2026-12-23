@@ -117,6 +117,14 @@ pub(super) fn won(d: &mut Desk) -> Result<(), MusicError> {
         d.rest(out - 0.1, done);
         d.dip_slow(out - 0.1, done, 0.4, 0.1, 0.2);
     }
+    // out it comes, in a new skirt
+    if let Some(&[t, _]) = w.dances.first() {
+        let t = hs + t;
+        d.fx(reed::whump(seed_at(t)), t, 0.4);
+        d.fx(body::sand(0.5, 0.6, 0.0, seed_at(t)), t, 0.2);
+        d.fx(body::silver(86.0), t + 0.12, 0.3);
+        d.fx(reed::tink(), t + 0.12, 0.3);
+    }
     // a heap that curtsies
     for [a, z] in w.dances {
         let deep = hs + 0.5 * (a + z);
@@ -218,5 +226,19 @@ pub(super) fn lost(d: &mut Desk) -> Result<(), MusicError> {
     d.fx(body::cracks(0.2, 6, seed_at(at(l.crack))), at(l.crack), 0.36);
     d.fx(body::shatter(seed_at(at(l.breaks))), at(l.breaks), 0.6);
     d.dip_slow(at(l.crack) - 0.02, at(l.breaks) + 0.3, 0.35, 0.02, 0.2);
+    // the leg is not done: the last note but one again, and down
+    for [a, b] in l.encores {
+        let (a, down) = (at(a), at(a + 0.82 * (b - a)));
+        let long = down - a;
+        let p = waver(
+            grow(light(Flutter, low(d) + f64::from(RUN[3]), long, 0.7), 0.4, 1.0),
+            35.0,
+            6.5,
+        );
+        let x = d.reed(&p, long + 0.05)?;
+        d.own_until(x, a, 0.3, down);
+        d.fx(reed::whump(seed_at(down)), down, 0.36);
+        d.fx(reed::tink(), down + 0.05, 0.14);
+    }
     Ok(())
 }
