@@ -2,12 +2,22 @@
 //! belly, the tension screws its lamps, the two felt mallets its antennae; it came to steal a cow, and somebody was in the
 //! way. All four come from its new world in Boxing (ABDUCTION, HOLY COW, CROP CIRCLE, MOTHERSHIP), told anew for a page
 //! that lies on a counter: things stand on it as in a picture book, up the page is up in the air.
+//!
+//! - ordinary [`abduction`]: the enemy goes up in its light, is dropped on the one, and the cow comes down after it, on
+//!   its head: on her feet, on her back, or with her pail over her face.
+//! - LV2 [`holy_cow`]: the enemy goes up, and the cow that grazed beside it; the ship stirs; and out comes one cow with
+//!   the enemy's ball for a belly. She moos, bursts, and is a rug.
+//! - LV3 [`crop_circle`]: wheat comes up round the enemy, the light drags it round the field as the pen of a landing pad,
+//!   and the ship parks on it: askew, then once more properly; and locks itself.
+//! - LOW [`mothership`]: the little one calls, and a ship as big as the page comes with a giant cow at the wheel. She takes
+//!   every enemy away and leaves her calf; they fall out of the sky, and the light comes back for the right one.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, seg, sin,
 };
 use bf_picture::page::strike::{
-    Act, Col, Fx, Hit, INK, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, blob, grow, hex, mix, up,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, blob, grow, hex, mix,
+    up,
 };
 
 /// The show.
@@ -1339,7 +1349,7 @@ fn crop_circle(fx: &mut Fx, s: &Strike) {
     let n = clock(s);
     let high = over(s, c);
     // sat down it stands askew; then square over it
-    let seat = HATCH + if c.1 < TOP { -0.1 } else { 0.34 };
+    let seat = HATCH + if c.1 < TOP { 0.12 } else { 0.34 };
     let askew = (c.0 + 0.62 * s.dir(), c.1 - seat);
     let square = (c.0, c.1 - seat);
     let deck = deck(s);
@@ -1645,7 +1655,10 @@ fn fleet(s: &Strike) -> (P, f64) {
 
 /// The beat the ball `foe` is back on its mat, the `i`th of them.
 fn back_at(s: &Strike, foe: usize, i: usize) -> f64 {
-    (s.blows.iter().find(|b| b.ball == foe)).map_or(0.5 * i as f64, |b| s.b - b.age / s.beat)
+    let own = |b: &&Blow| b.ball == foe && b.kind == HitKind::Own;
+    (s.blows.iter().find(own))
+        .or(s.blows.iter().find(|b| b.ball == foe))
+        .map_or(0.5 * i as f64, |b| s.b - b.age / s.beat)
 }
 
 fn mothership(fx: &mut Fx, s: &Strike) {
