@@ -283,6 +283,16 @@ impl Scene<'_> {
         }
     }
 
+    /// The height over the spot `q` at which a ball's middle is in row `y` of the picture (what a ball is lifted by then).
+    pub fn lift_to(&self, q: W2, y: f64) -> f64 {
+        let mut lift = 0.0;
+        for _ in 0..5 {
+            let (a, b) = (self.px(q, R + lift).1, self.px(q, R + lift + 0.2).1);
+            lift = (lift + (y - a) / ((b - a) / 0.2).min(-1.0)).clamp(-0.5, 40.0);
+        }
+        lift
+    }
+
     /// Lets `body` reach with its free leg for the place `q` of the ring at height `h`, `out` of the way.
     pub fn reach(&self, body: &mut Body, q: W2, h: f64, out: f64) {
         let place = self.place(body);

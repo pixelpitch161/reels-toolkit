@@ -61,6 +61,8 @@ fn ball_deep(cam: &Cam, st: &BallState) -> f64 {
 
 /// Where a ball's own spot on the floor is kept when it is drawn beside it.
 const SPOT: [&str; 2] = ["prima_x", "prima_z"];
+/// Kept with it when it has no shadow of its own.
+const BARE: &str = "prima_bare";
 
 impl Prima {
     /// The look of the Bass Clarinet on side `k`, if this fight is fought in its second form.
@@ -212,6 +214,9 @@ impl Prima {
             st.vis = false;
             return;
         }
+        if b.shadeless {
+            st.extra.insert(BARE.to_string(), 1.0);
+        }
         st.p = [s.foe[0] + b.off[0], s.foe[1] + b.off[1]];
         st.lift = st.lift.max(b.lift);
         if (b.sx, b.sy) != (1.0, 1.0) {
@@ -245,13 +250,18 @@ impl Prima {
         -(turn.to_degrees() / 5.0).round() * 5.0
     }
 
-    /// Whether ball `kk` has no shadow of its own: up on its toe its skirt throws one, right under it ([`Prima::items`]).
+    /// Whether ball `kk` has no shadow of its own: up on its toe its skirt throws one, right under it, and an enemy on its
+    /// own two feet throws one there ([`Ball::shadeless`]).
     pub(super) fn shadeless(&self, p: &PictureCtx, kk: usize, st: &BallState) -> bool {
         // (its own spot is kept only while it dances)
         if !st.extra.contains_key(SPOT[0]) || p.looks.is_empty() {
             return false;
         }
-        kk == self.k && st.paint_h.is_some()
+        if kk == self.k {
+            st.paint_h.is_some()
+        } else {
+            st.extra.contains_key(BARE)
+        }
     }
 
     pub(super) fn shake(&self, e: &Event) -> Option<f64> {

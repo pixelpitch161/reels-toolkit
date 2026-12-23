@@ -123,7 +123,7 @@ const HOLES: usize = 9;
 
 const CHALK: V3 = [250.0, 250.0, 255.0];
 const CHALK_EDGE: V3 = [92.0, 96.0, 132.0];
-const PALE: V3 = [255.0, 246.0, 218.0];
+const PALE: V3 = [255.0, 244.0, 196.0];
 const PINK: V3 = [255.0, 92.0, 150.0];
 const PINK_PALE: V3 = [255.0, 188.0, 212.0];
 const SHEEN: V3 = [236.0, 242.0, 255.0];
@@ -165,7 +165,11 @@ fn from(q: W2, way: f64, far: f64) -> W2 {
 
 /// Which side of the picture `way` points to: 1 to the right.
 fn side(way: f64) -> f64 {
-    if dmath::cos(Scene::on_screen(way)) >= -0.02 { 1.0 } else { -1.0 }
+    if dmath::cos(Scene::on_screen(way)) >= -0.02 {
+        1.0
+    } else {
+        -1.0
+    }
 }
 
 impl Toe {
@@ -215,18 +219,16 @@ impl Toe {
 
     /// The body with its free leg out as `pose` says. `stop`: how much of a held pose it is (0 to 1).
     fn kick(&self, s: &Scene<'_>, mut b: Body, pose: &Pose, t: f64, stop: f64) -> Body {
-        let on = Scene::on_screen(pose.way);
         // up the picture the enemy is behind its own ball: it bows aside, and the leg goes up beside it
-        let up = ss(0.3, 0.95, -dmath::sin(on)) * stop;
-        let x = side(pose.way);
-        b.lean -= 0.66 * x * up;
-        b.bend -= 0.42 * x * up;
-        b.up = lerp(b.up, 66.0, up);
-        let far = pose.sole + INTO - self.gives(t);
-        s.reach(&mut b, from(s.me, pose.way, far), SOLE_H + pose.me_z, pose.out);
-        if up > 0.15 {
-            b.behind = false;
-            b.tutu.roll = 0.2 * x * up;
+        let up = ss(0.35, 0.8, -dmath::sin(Scene::on_screen(pose.way))) * stop;
+        let q = from(s.me, pose.way, pose.sole + INTO - self.gives(t));
+        let h = SOLE_H + pose.me_z;
+        if up < 0.5 {
+            s.reach(&mut b, q, h, pose.out);
+        }
+        if up > 0.0 {
+            let foot = s.px(s.me, pose.me_z);
+            b.bow(foot, s.px(q, h), 1.0, side(pose.way), up, pose.out);
         }
         b
     }
@@ -236,13 +238,8 @@ impl Toe {
         let x = side(pose.way);
         let mut b = Body::mix(&Body::stand(layers), &Body::arabesque(layers, x), u);
         b.free = Body::stand(layers).free;
-        b.lean = -0.16 * x * u;
-        b.bend = -0.5 * x * u;
-        b.up = lerp(b.up, 70.0, u);
-        let far = pose.sole + INTO - self.gives(t);
-        s.reach(&mut b, from(s.me, pose.way, far), SOLE_H + pose.me_z, pose.out);
-        b.behind = false;
-        b.tutu.roll = 0.18 * x * u;
+        let q = from(s.me, pose.way, pose.sole + INTO - self.gives(t));
+        b.bow(s.px(s.me, pose.me_z), s.px(q, SOLE_H + pose.me_z), 1.0, x, u, pose.out);
         b
     }
 
@@ -268,7 +265,7 @@ impl Toe {
                     .find(|f| f.start <= t + 1e-6)
                     .map_or(until, |f| f.hit);
                 let u = ((t - since) / (hit - since).max(0.05)).clamp(0.0, 1.0);
-                self.bow(s, n, pose, t, pop(ss(0.0, 0.8, u)))
+                self.bow(s, n, pose, t, ss(0.0, 0.72, u))
             }
             mode::HOLD => {
                 // the photograph: only the arms go on, from open to a hoop, and it breathes
@@ -279,7 +276,11 @@ impl Toe {
                     let u = pop(ss(0.15, 0.55, age));
                     b.arms = std::array::from_fn(|i| {
                         let (a, c) = (body::fourth(side(pose.way))[i], body::hoop()[i]);
-                        body::Arm::new(lerp_p(a.from, c.from, u), lerp_p(a.by, c.by, u), lerp_p(a.hand, c.hand, u))
+                        body::Arm::new(
+                            lerp_p(a.from, c.from, u),
+                            lerp_p(a.by, c.by, u),
+                            lerp_p(a.hand, c.hand, u),
+                        )
                     });
                     self.kick(s, b, pose, t, 1.0)
                 };
@@ -323,7 +324,12 @@ impl Toe {
 
     /// Landed on its peg: down with a squash, up again, and wound up against the way it will turn.
     fn plie(&self, n: f64, t: f64) -> Body {
-        let t0 = self.hops.iter().rev().find(|h| h.lands <= t + 0.01).map_or(t, |h| h.lands);
+        let t0 = self
+            .hops
+            .iter()
+            .rev()
+            .find(|h| h.lands <= t + 0.01)
+            .map_or(t, |h| h.lands);
         let go = (self.figures.iter().find(|f| f.start > t0)).map_or(f64::MAX, |f| f.start);
         let age = t - t0;
         let deep = pop(age / 0.2) + 0.12 * dmath::sin(PI * (age / (go - t0).clamp(0.2, 4.0)).clamp(0.0, 1.0));
@@ -364,7 +370,9 @@ impl Toe {
         let on = ss(0.62, 1.0, u) * pose.out.max(0.4);
         if on > 0.0 {
             let place = s.place_at(&b, s.me, pose.me_z);
-            let toe = place.board.back(s.px(from(s.me, pose.way, pose.sole + INTO), SOLE_H.max(0.8 * pose.me_z)));
+            let toe = place
+                .board
+                .back(s.px(from(s.me, pose.way, pose.sole + INTO), SOLE_H.max(0.8 * pose.me_z)));
             let leg = Leg::to(b.free.hip, toe);
             let straight = b.free;
             b.free = Leg {
@@ -445,13 +453,21 @@ impl Toe {
     fn shoe(s: &Scene<'_>, pose: &Pose) -> (P2, P2) {
         let toe = s.px(from(s.me, pose.way, pose.sole + INTO), SOLE_H + pose.me_z);
         let hip = s.px(s.me, 1.9 + pose.me_z);
-        (hip, lerp_p(lerp_p(hip, s.px(s.me, 0.3), 0.6), toe, pose.out.clamp(0.0, 1.0)))
+        (
+            hip,
+            lerp_p(lerp_p(hip, s.px(s.me, 0.3), 0.6), toe, pose.out.clamp(0.0, 1.0)),
+        )
     }
 
     /// The ribbon its shoe draws behind it when it whips round: from where it really was in the last two frames.
     fn smear(&self, s: &Scene<'_>, arr: &mut Img<f32>) {
-        const N: usize = 14;
-        let t0 = self.figures.iter().rev().find(|f| f.start <= s.t).map_or(s.t, |f| f.start);
+        const N: usize = 48;
+        let t0 = self
+            .figures
+            .iter()
+            .rev()
+            .find(|f| f.start <= s.t)
+            .map_or(s.t, |f| f.start);
         let span = (2.4 / 30.0_f64).min(s.t - t0);
         if span <= 0.0 {
             return;
@@ -460,7 +476,15 @@ impl Toe {
             .map(|i| {
                 let pose = s.poses.at(s.t - span * i as f64 / N as f64);
                 let (hip, toe) = Toe::shoe(s, &pose);
-                (hip, toe, if matches!(pose.mode, mode::WHIRL | mode::HOLD) { pose.out } else { 0.0 })
+                (
+                    hip,
+                    toe,
+                    if matches!(pose.mode, mode::WHIRL | mode::HOLD) {
+                        pose.out
+                    } else {
+                        0.0
+                    },
+                )
             })
             .collect();
         let run: f64 = trail.windows(2).map(|w| pen::dist(w[0].1, w[1].1)).sum();
@@ -511,7 +535,14 @@ impl Toe {
             let age = s.t - r.t - TORN_FLIES;
             if (0.0..TORN_LIES).contains(&age) {
                 let mut l = Lay::new();
-                scrap(&mut l, s.px(landed(r), 0.0), 0.0, 9.0, 1.0 - ss(TORN_LIES - 0.3, TORN_LIES, age), r.layers);
+                scrap(
+                    &mut l,
+                    s.px(landed(r), 0.0),
+                    0.0,
+                    9.0,
+                    1.0 - ss(TORN_LIES - 0.3, TORN_LIES, age),
+                    r.layers,
+                );
                 l.on(arr, 1.0);
             }
         }
@@ -566,7 +597,13 @@ impl Toe {
         let c = s.px(s.me, 0.0);
         let k = ppu(&s.cam, s.me, 0.0) / 36.0;
         let less = 1.0 / (1.0 + 0.12 * s.pose.me_z.max(0.0));
-        pen::shadow(arr, (c.0, c.1 + 1.0), wide * k * less, 0.42 * wide * k * less, 0.42 * less);
+        pen::shadow(
+            arr,
+            (c.0, c.1 + 1.0),
+            wide * k * less,
+            0.42 * wide * k * less,
+            0.42 * less,
+        );
     }
 
     /// What flies: roses, a torn layer.
@@ -576,15 +613,27 @@ impl Toe {
             let u = (s.t - r.t) / ROSE_FLIES;
             if (0.0..1.0).contains(&u) {
                 let p = pen::arc(r.from, s.px(r.to, 0.0), 70.0, u);
-                rose(&mut l, p, r.turn + 9.0 * (1.0 - u) * if r.from.0 < 180.0 { 1.0 } else { -1.0 }, 1.0);
+                rose(
+                    &mut l,
+                    p,
+                    r.turn + 9.0 * (1.0 - u) * if r.from.0 < 180.0 { 1.0 } else { -1.0 },
+                    1.0,
+                );
             }
         }
         for r in &self.torn {
             let u = (s.t - r.t) / TORN_FLIES;
             if (0.0..1.0).contains(&u) {
-                let p = pen::arc(s.px(r.at, 2.4), s.px(landed(r), 0.0), 46.0, u);
+                let p = pen::arc(s.px(r.at, 2.4), s.px(landed(r), 0.0), 60.0, 1.0 - (1.0 - u) * (1.0 - u));
                 // it turns over like a hat
-                scrap(&mut l, p, 7.0 * u, 9.0 + 12.0 * dmath::cos(8.0 * u).abs(), 1.0, r.layers);
+                scrap(
+                    &mut l,
+                    p,
+                    7.0 * u,
+                    9.0 + 12.0 * dmath::cos(8.0 * u).abs(),
+                    1.0,
+                    r.layers,
+                );
             }
         }
         l.on(arr, 1.0);
@@ -607,9 +656,36 @@ impl Toe {
             // between the sole and the ball
             let c = s.px(from(b.at, b.way, -0.62 * R), SOLE_H + s.pose.me_z.min(0.4));
             let u = age / life;
-            pen::star(arr, c, 0.45 * r, r, n, u, 70 + 13 * i as u64, if b.what == What::Tock { GOLD } else { PALE });
+            let seed = 70 + 13 * i as u64;
+            let col = if b.what == What::Tock { GOLD } else { PALE };
+            burst(arr, c, 0.62 * r, age / (0.45 * life), seed, col);
+            pen::star(arr, c, 0.6 * r, 1.1 * r, n, u, seed, col);
         }
     }
+}
+
+/// A jagged flash round `c`, out in one frame and gone when `u` is 1.
+pub(super) fn burst(arr: &mut Img<f32>, c: P2, r: f64, u: f64, seed: u64, col: V3) {
+    if !(0.0..1.0).contains(&u) {
+        return;
+    }
+    let r = r * (0.8 + 0.35 * u);
+    let ring = |r: f64, inner: f64| -> Vec<P2> {
+        (0..18)
+            .map(|i| {
+                let far = if i % 2 == 0 {
+                    0.85 + 0.4 * rnd(seed + i, 7)
+                } else {
+                    inner
+                };
+                pen::polar(c, TAU * (i as f64 + 0.4 * rnd(seed + i, 8)) / 18.0, r * far)
+            })
+            .collect()
+    };
+    let p = ring(r, lerp(0.52, 0.3, u));
+    pen::edge(arr, &p, 3.0, pen::INK, 1.0);
+    pen::fill(arr, &p, col, 1.0);
+    pen::fill(arr, &ring(0.6 * r, 0.5), [255.0; 3], 1.0);
 }
 
 /// Its arms rowing: `w` from -1 to 1, one up while the other is down.
@@ -651,7 +727,10 @@ fn chips(arr: &mut Img<f32>, c: P2, age: f64, n: usize, seed: u64) {
             c.0 + v * age * dmath::cos(g),
             c.1 + v * age * dmath::sin(g) + 260.0 * age * age,
         );
-        let q = (p.0 + 3.0 * dmath::cos(9.0 * age + i as f64), p.1 + 3.0 * dmath::sin(9.0 * age + i as f64));
+        let q = (
+            p.0 + 3.0 * dmath::cos(9.0 * age + i as f64),
+            p.1 + 3.0 * dmath::sin(9.0 * age + i as f64),
+        );
         pen::line(arr, p, q, 4.0, [24.0, 18.0, 40.0], 1.0);
         pen::line(arr, p, q, 2.0, [236.0, 226.0, 210.0], 1.0);
     }
@@ -659,14 +738,17 @@ fn chips(arr: &mut Img<f32>, c: P2, age: f64, n: usize, seed: u64) {
 
 /// Where a torn layer comes down.
 fn landed(r: &Torn) -> W2 {
-    [(r.at[0] + 1.5 * r.way[0]).clamp(-2.6, 2.6), (r.at[1] + 1.5 * r.way[1]).clamp(-2.6, 2.6)]
+    [
+        (r.at[0] + 1.5 * r.way[0]).clamp(-2.6, 2.6),
+        (r.at[1] + 1.5 * r.way[1]).clamp(-2.6, 2.6),
+    ]
 }
 
 /// A torn layer of its skirt: one frilled ring, seen `ry` flat.
 fn scrap(l: &mut Lay, c: P2, turn: f64, ry: f64, k: f64, was: i64) {
     let t = Tutu {
         at: (0.0, 0.0),
-        rx: 38.0 + 2.0 * was as f64,
+        rx: 32.0 + 2.0 * was as f64,
         ry,
         turn: 3.0 * turn,
         ..Tutu::plate(1.0)
@@ -860,7 +942,11 @@ impl Act for Toe {
             What::Shoe | What::Tock => 0.3,
             _ => 0.14,
         };
-        let stuck = if s.pose.does == foe::TOCK { 1.0 } else { 1.0 - ss(0.03, 0.10, age) };
+        let stuck = if s.pose.does == foe::TOCK {
+            1.0
+        } else {
+            1.0 - ss(0.03, 0.10, age)
+        };
         b = flat(b, k * stuck);
         if matches!(hit.what, What::Shoe | What::Tock) {
             let sign = side(hit.way);
@@ -933,7 +1019,13 @@ impl Act for Toe {
                     let c = board.at((27.0 * dmath::cos(g), -48.0 + 8.0 * dmath::sin(g)));
                     let r = 5.0 + 1.6 * dmath::sin(g);
                     let p: Vec<P2> = (0..10)
-                        .map(|j| pen::polar(c, PI * (f64::from(j) / 5.0 - 0.5), if j % 2 == 0 { r } else { 0.45 * r }))
+                        .map(|j| {
+                            pen::polar(
+                                c,
+                                PI * (f64::from(j) / 5.0 - 0.5),
+                                if j % 2 == 0 { r } else { 0.45 * r },
+                            )
+                        })
                         .collect();
                     pen::edge(arr, &p, 2.0, pen::INK, 1.0);
                     pen::fill(arr, &p, GOLD, 1.0);
@@ -944,7 +1036,7 @@ impl Act for Toe {
 
     /// With the skirt over its head there is no number to read.
     fn hides_hp(&self, s: &Scene<'_>, own: bool) -> bool {
-        own && s.pose.mode == mode::BLIND
+        own && self.body(s).flatten().is_some_and(|b| b.tutu.over > 0.25)
     }
 
     fn shake(&self, e: &Event) -> Option<f64> {
@@ -998,7 +1090,11 @@ pub(super) fn bump(at: W2, age: f64, far: f64, side: usize, y: f64, u: &[f64], d
     if !on {
         return;
     }
-    let k = if age < 0.0 { 1.0 + age / 0.10 } else { spring(age, 3.4, 4.5) };
+    let k = if age < 0.0 {
+        1.0 + age / 0.10
+    } else {
+        spring(age, 3.4, 4.5)
+    };
     let far = far * k * (1.0 - (y - 0.8).abs() * 0.35);
     for (d, &v) in disp.iter_mut().zip(u) {
         let k = (v - along) / 0.17;

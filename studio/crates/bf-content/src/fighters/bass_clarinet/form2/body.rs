@@ -78,11 +78,22 @@ impl Leg {
 
     /// A leg from `hip` with its toe at `toe`: it stretches a little for a far one, and for a near one its knee comes up.
     pub fn to(hip: P2, toe: P2) -> Leg {
+        Leg::of(LIMB, hip, toe)
+    }
+
+    /// The same, but nearly straight however near its toe is: it goes away from us or comes towards us, and is seen short.
+    pub fn straight(hip: P2, toe: P2) -> Leg {
+        let far = dmath::hypot(toe.0 - hip.0, toe.1 - hip.1);
+        let k = (0.52 * (far - 17.0) / LIMB[0]).clamp(0.3, 1.0);
+        Leg::of([LIMB[0] * k, LIMB[1] * k, lerp(17.0, LIMB[2], k)], hip, toe)
+    }
+
+    fn of(limb: [f64; 3], hip: P2, toe: P2) -> Leg {
         let (dx, dy) = (toe.0 - hip.0, toe.1 - hip.1);
         let far = dmath::hypot(dx, dy).max(1.0);
-        let full = LIMB[0] + LIMB[1] + LIMB[2];
+        let full = limb[0] + limb[1] + limb[2];
         let k = (far / (0.985 * full)).max(1.0);
-        let [a, b, c] = LIMB.map(|l| l * k);
+        let [a, b, c] = limb.map(|l| l * k);
         // the foot points along the leg; the nearer the toe, the more it hangs down from the ankle
         let along = (dx / far, dy / far);
         let near = (1.0 - far / full).clamp(0.0, 0.8);
@@ -467,6 +478,8 @@ pub(in super::super) struct Body {
     pub free: Leg,
     /// Whether the free leg goes behind the skirt and the ball (it points up the picture).
     pub behind: bool,
+    /// Whether it goes up in front of the skirt instead, which it folds up (it bows, and we see it from beside).
+    pub high: bool,
     /// Its arms, and how far they are out (0: there are none).
     pub arms: [Arm; 2],
     pub reach: f64,
@@ -520,6 +533,7 @@ impl Body {
             stand: Leg::new((-2.0, 36.0), (-2.0, 50.0), (0.0, 60.0), (1.0, 71.0), -1.0).on_peg(),
             free: Leg::new((8.0, 38.0), (24.0, 50.0), (9.0, 59.0), (2.0, 68.0), 1.0),
             behind: false,
+            high: false,
             arms: hoop(),
             reach: 1.0,
             tiara: Tiara::ON,
@@ -670,6 +684,7 @@ impl Body {
             stand: Leg::mix(&a.stand, &b.stand, u),
             free: Leg::mix(&a.free, &b.free, u),
             behind: if u < 0.5 { a.behind } else { b.behind },
+            high: if u < 0.5 { a.high } else { b.high },
             arms: std::array::from_fn(|i| Arm::mix(&a.arms[i], &b.arms[i], u)),
             reach: lerp(a.reach, b.reach, u),
             tiara: Tiara {
@@ -702,6 +717,30 @@ impl Body {
         self.free = leg;
         self.tutu.roll = -19f64.to_radians() * c * out;
         self.tutu.ry = 16.0 + (3.0 * s - 1.5 * c.abs()) * out;
+    }
+
+    /// Bowed aside to the side `-x` of the picture, `u` of the way, its free leg going up behind it to the place `toe` (a pixel
+    /// of the picture; its foot stands at the pixel `foot`), `out` of the way: the leg folds the skirt up. The higher the
+    /// place, the deeper it bows, out of the way.
+    pub fn bow(&mut self, foot: P2, toe: P2, k: f64, x: f64, u: f64, out: f64) {
+        let high = ((foot.1 - toe.1 - 22.0) / 34.0).clamp(0.0, 1.0) * (1.0 - ((toe.0 - foot.0).abs() / 60.0).min(1.0));
+        self.up = lerp(self.up, 64.0 - 8.0 * high, u);
+        self.lean -= (0.42 + 0.54 * high) * x * u;
+        self.bend -= (0.70 - 0.26 * high) * x * u;
+        self.tutu.roll = lerp(self.tutu.roll, -(0.12 + 0.30 * high) * x, u);
+        self.tutu.rx = lerp(self.tutu.rx, 42.0, u);
+        self.tutu.ry = lerp(self.tutu.ry, 15.0, u);
+        self.tutu.at.1 = lerp(self.tutu.at.1, 25.0, u);
+        let b = self.board(foot, k);
+        let hip = (3.0 * x, 34.0);
+        // folded in front of its standing leg until it goes
+        let tuck = (10.0 * x, 62.0);
+        let mut leg = Leg::straight(hip, lerp_p(tuck, b.back(toe), out.clamp(0.0, 1.15)));
+        leg.g = 0.95;
+        leg.foot = 1.08;
+        self.free = leg;
+        self.behind = false;
+        self.high = u > 0.5;
     }
 
     /// The board it is drawn on: its foot at the pixel `foot`, `k` picture pixels to a rig pixel.
@@ -741,9 +780,9 @@ impl Body {
                 }
                 if self.behind {
                     self.free.draw(&mut l, b);
-                    stand.draw(&mut l, b);
-                } else {
-                    stand.draw(&mut l, b);
+                }
+                stand.draw(&mut l, b);
+                if !self.behind && !self.high {
                     self.free.draw(&mut l, b);
                 }
                 if self.tutu.over < 0.3 {
@@ -758,6 +797,9 @@ impl Body {
                 if self.tutu.seats() {
                     self.tutu.draw(&mut l, b);
                     l.keep(|x, y| self.tutu.before(b.back((f64::from(x) + 0.5, f64::from(y) + 0.5))));
+                }
+                if self.high {
+                    self.free.draw(&mut l, b);
                 }
                 self.tiara.draw(&mut l, b);
             }
