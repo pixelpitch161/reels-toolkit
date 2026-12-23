@@ -30,6 +30,10 @@ use bf_sound::voice::real::Repeats;
 use super::state;
 use super::voice::{VOICE_HONK, midi_hz, tenor_tone, tenor_tone_real};
 
+/// The second form's part: THE GOOSE.
+#[path = "sound_form2.rs"]
+mod form2;
+
 /// The name the part's errors carry.
 const H: &str = "TENOR SAX";
 
@@ -301,6 +305,9 @@ impl Sound for TenorSaxSound {
 
     /// A big rock 'n' roll honk (the fight file's title hits: a low honk with an octave and a growl on top).
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
+        if self.goose(ctx) {
+            return self.goose_title(ctx, mix, t);
+        }
         let (bus, pan) = (self.bus(ctx), self.pan());
         // hits = self.T.TITLE_HITS.get(self.name) or (self.root(0.0),)
         let hits = match ctx.ff.music.title_hits.get(self.name(ctx)) {
@@ -317,6 +324,9 @@ impl Sound for TenorSaxSound {
     }
 
     fn count_in(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.goose(ctx) {
+            return self.goose_count(ctx, mix);
+        }
         let (bus, pan) = (self.bus(ctx), self.pan());
         let grid = &ctx.show.grid;
         let (bar, beat) = (grid.bar, grid.beat);
@@ -336,6 +346,10 @@ impl Sound for TenorSaxSound {
     }
 
     fn play(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        // the second form is another animal: none of the crowd's sounds below are its own
+        if self.goose(ctx) {
+            return self.goose_play(ctx, mix);
+        }
         let (k, bus, pan) = (self.k, self.bus(ctx), self.pan());
         let grid = &ctx.show.grid;
         let (beat, s16) = (grid.beat, grid.s16);
@@ -468,8 +482,19 @@ impl Sound for TenorSaxSound {
         Ok(())
     }
 
+    /// The goose's rests, and its own horn (the first form gives way to nobody).
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        if self.goose(ctx) {
+            return self.goose_gives_way(ctx, mix);
+        }
+        Ok(())
+    }
+
     /// The honk sags a fifth and the keys rattle.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.goose(ctx) {
+            return self.goose_falls(ctx, mix);
+        }
         let t0 = ctx.show.t_hs;
         let m = self.root(ctx, t0)?;
         let x = self.tone(ctx, m, 1.3, 1.0, 1.0, 0.0)?;
@@ -488,6 +513,9 @@ impl Sound for TenorSaxSound {
     }
 
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
+        if self.goose(ctx) {
+            return self.goose_wins(ctx, mix, tw);
+        }
         let r = self.first_root(ctx)?;
         let x = self.tone(ctx, r, 0.9, 1.0, 1.0, 0.0)?;
         mix.place("solo", &Sig::Mono(gliss(&x, 2.0, 0.08)?), tw, 0.6, 0.0);
@@ -520,6 +548,9 @@ impl Sound for TenorSaxSound {
     }
 
     fn reassemble(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.goose(ctx) {
+            return self.goose_finished(ctx, mix);
+        }
         let grid = &ctx.show.grid;
         let r = self.first_root(ctx)?;
         let run = [r, r + 3, r + 5, r + 7, r + 10, r + 12, r + 15, r + 19];
@@ -533,6 +564,9 @@ impl Sound for TenorSaxSound {
 
     /// The honking low line climbs into the title slam: root, fifth, flat seventh, octave honks on the beats.
     fn last_bar(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.goose(ctx) {
+            self.goose_solo_waits(ctx, mix);
+        }
         let (bus, pan) = (self.bus(ctx), self.pan());
         let grid = &ctx.show.grid;
         let lo = self.register(ctx).0;

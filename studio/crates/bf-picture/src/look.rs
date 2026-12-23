@@ -32,7 +32,7 @@ use crate::ring::state::{BallState, Wave};
 use crate::sprite::Mesh;
 use crate::title::GLASS;
 use crate::title::layout::Layout;
-use crate::ui::DrawLog;
+use crate::ui::{DrawLog, HudPart, HudSide};
 
 /// The phase `fighter(k, t)` is in when it calls [`Look::state`]: Python's `'rev'`, `'fight'` and `'tail'`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -322,6 +322,13 @@ pub trait Look: Send + Sync {
     /// over the whole card and its opacity (one channel). The bold card draws it on each door's half, under the
     /// balls and the words. `side` is its panel (0 the top left), `card` the card's layout. `None`: nothing.
     fn title_deco(&self, side: usize, card: &Layout) -> Option<(RgbF, Img<f64>)> {
+        None
+    }
+
+    /// Opt-in: what its big ball on the bold VS card wears, for a ball of radius `r` pixels on side `side`: two RGBA
+    /// pictures, square, with the ball's middle in their middle, drawn behind the ball and in front of it wherever it flies.
+    /// TENOR SAX: the goose.
+    fn title_worn(&self, side: usize, r: f64) -> Option<[Img<u8>; 2]> {
         None
     }
 
@@ -791,6 +798,39 @@ pub trait Look: Send + Sync {
     fn hud_alias(&self, p: &PictureCtx, t: f64) -> Option<&'static str> {
         None
     }
+
+    // ------------------------------------------------------------ what a fighter takes off the screen itself
+    // TENOR SAX's goose (2026-12-23): letters out of the big words, the other fighter's name and health bar, the
+    // numbers over its own ball. Each default changes nothing.
+
+    /// Opt-in: the letter (from 0) that is missing at `t` from a big word of the show, `FIGHT!` or `K.O.`; the others
+    /// stay where they are. TENOR SAX: the goose has it.
+    fn word_gap(&self, p: &PictureCtx, word: &str, t: f64) -> Option<usize> {
+        None
+    }
+
+    /// Opt-in: draws a part of the OTHER fighter's side of the fight HUD itself, right when it is due: true, and
+    /// nothing else is drawn there. (The ability list comes over it, the bold effects' jolts move it.) TENOR SAX: the
+    /// name and the bar it has been at.
+    fn foe_hud(&self, p: &PictureCtx, img: &mut Img<u8>, part: HudPart, at: &HudSide<'_>, t: f64) -> bool {
+        false
+    }
+
+    /// Opt-in: the other fighter's health bar is not in its place at `t`, so the bold effects crack and break nothing
+    /// there. TENOR SAX: the goose has pulled it off.
+    fn foe_bar_off(&self, p: &PictureCtx, t: f64) -> bool {
+        false
+    }
+
+    /// Opt-in: when the number over its own ball whose first hit landed at `t0` is gone at once: until then it shows at
+    /// full strength, from then on not at all. `None`: it fades as every number does. TENOR SAX: it falls to the floor.
+    fn ends_number(&self, p: &PictureCtx, t0: f64) -> Option<f64> {
+        None
+    }
+
+    /// Opt-in: the frame in bytes with the count-in, the HUD and the captions on it, before the VS card. TENOR SAX: the
+    /// goose's neck, over the words and the score board.
+    fn over_ui(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {}
 
     // ------------------------------------------------------------ VIOLA's opt-ins (plan m4 Task 11)
     // Three more of #42's layers no hook above can express (`picture_patches.py`, its VIOLA section). Each default

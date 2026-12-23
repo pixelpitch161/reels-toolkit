@@ -168,6 +168,77 @@ pub struct Hud {
     pub rows: Option<[Vec<PxBox>; 2]>,
 }
 
+/// A part of one side of the HUD that the other fighter's look may draw itself ([`crate::look::Look::foe_hud`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HudPart {
+    /// The health bar with its frame.
+    Bar,
+    /// The name over it.
+    Name,
+}
+
+/// One side of the HUD as [`fight_hud_with`] is about to draw it.
+#[derive(Clone, Copy, Debug)]
+pub struct HudSide<'a> {
+    pub f: &'a Fighter,
+    /// 0 on the left, 1 on the right.
+    pub side: usize,
+    /// The bar without its frame.
+    pub bar: PxBox,
+    /// The top row of the name.
+    pub y: i32,
+    /// The name's colour, and the bar's frame's.
+    pub col: [u8; 3],
+    pub ink: [u8; 3],
+}
+
+impl HudSide<'_> {
+    /// Where a name of `n` letters starts: at the bar's outer end.
+    pub fn name_x(&self, n: usize) -> i32 {
+        if self.side == 0 {
+            self.bar.0
+        } else {
+            self.bar.1 - (n as i32 * ADV - 1)
+        }
+    }
+
+    /// Draws the bar as the HUD does.
+    pub fn draw_bar(&self, img: &mut Rgb8) {
+        bar(img, self.f, self.side, self.bar, self.ink);
+    }
+}
+
+/// Where the HUD of `rows` ability rows a side stands with these options: `(x0, y0, x1, y1)`, and its two bars.
+fn plan(rows: Option<usize>, opts: &HudOptions) -> (PxBox, [PxBox; 2]) {
+    let bar_h = opts.bar_h;
+    let x0 = opts.x0.unwrap_or(SAFE.0 + 4);
+    let y1 = opts.y1.unwrap_or(SAFE.3 - 4);
+    let mut h = ROW + 3 + bar_h + 3 + ROW;
+    if let Some(n) = rows {
+        h += (n.max(1) as i32 - 1) * ABIL_ROW;
+    }
+    let y0 = y1 - h;
+    // stays left of the app's button column
+    let x1 = opts.x1.unwrap_or_else(|| safe_x1(y0, y1) - 4);
+    let center = opts.center.as_str();
+    let cw = if center.is_empty() { 0 } else { chars(center) * ADV - 1 };
+    let mid = f64::from(x0 + x1) / 2.0;
+    let gap = if center.is_empty() { 6 } else { cw + 8 };
+    let yb0 = y0 + ROW + 3;
+    let yb1 = yb0 + bar_h;
+    let bars = [
+        (x0, round_i32(mid - f64::from(gap) / 2.0), yb0, yb1),
+        (round_i32(mid + f64::from(gap) / 2.0), x1, yb0, yb1),
+    ];
+    ((x0, y0, x1, y1), bars)
+}
+
+/// The two health bars of a fight's HUD (three ability rows a side), as [`Hud::bars`] has them, for a look that needs
+/// their place before the HUD is drawn.
+pub fn fight_bars() -> [PxBox; 2] {
+    plan(Some(3), &HudOptions::default()).1
+}
+
 /// `len(s)` as Python counts it: characters (Unicode code points).
 fn chars(s: &str) -> i32 {
     s.chars().count() as i32
@@ -532,40 +603,49 @@ pub fn fight_hud(
     abilities: Option<[&[AbilityRow]; 2]>,
     opts: &HudOptions,
 ) -> Hud {
+    fight_hud_with(img, log, left, right, abilities, opts, &|_, _, _| false)
+}
+
+/// [`fight_hud`] with parts that `own` draws: it is asked for each side's bar and name right before that is drawn, and
+/// where it says true nothing else is drawn there.
+pub fn fight_hud_with(
+    img: &mut Rgb8,
+    log: &mut DrawLog,
+    left: &Fighter,
+    right: &Fighter,
+    abilities: Option<[&[AbilityRow]; 2]>,
+    opts: &HudOptions,
+    own: &dyn Fn(&mut Rgb8, HudPart, &HudSide<'_>) -> bool,
+) -> Hud {
     assert_eq!(
         img.c, 3,
         "fight_hud wants an RGB picture, this one has {} channels",
         img.c
     );
-    let (ink, bar_h, center) = (opts.ink, opts.bar_h, opts.center.as_str());
-    let x0 = opts.x0.unwrap_or(SAFE.0 + 4);
-    let y1 = opts.y1.unwrap_or(SAFE.3 - 4);
-    let mut h = ROW + 3 + bar_h + 3 + ROW;
-    if let Some(rows) = abilities {
-        let n_rows = rows[0].len().max(rows[1].len()).max(1) as i32;
-        h += (n_rows - 1) * ABIL_ROW;
-    }
-    let y0 = y1 - h;
-    // stays left of the app's button column
-    let x1 = opts.x1.unwrap_or_else(|| safe_x1(y0, y1) - 4);
+    let (ink, center) = (opts.ink, opts.center.as_str());
+    let ((x0, y0, x1, y1), bars) = plan(abilities.map(|rows| rows[0].len().max(rows[1].len())), opts);
     let under = (opts.alpha < 0.999).then(|| img.clone());
     let (bx0, by0, bx1, by1) = (x0 - 4, y0 - 4, x1 + 4, y1 + 3);
     backing(img, (bx0, by0, bx1, by1), ink);
     log.note(bx0, by0, bx1, by1, Kind::Panel, "fight hud");
-    let cw = if center.is_empty() { 0 } else { chars(center) * ADV - 1 };
-    let mid = f64::from(x0 + x1) / 2.0;
-    let gap = if center.is_empty() { 6 } else { cw + 8 };
-    let yb0 = y0 + ROW + 3;
-    let yb1 = yb0 + bar_h;
-    let mut bars = [(0, 0, 0, 0); 2];
     let mut rows_out = [Vec::new(), Vec::new()];
     for (side, f) in [left, right].into_iter().enumerate() {
-        let (xa, xb) = if side == 0 {
-            (x0, round_i32(mid - f64::from(gap) / 2.0))
-        } else {
-            (round_i32(mid + f64::from(gap) / 2.0), x1)
+        let (xa, xb, yb0, yb1) = bars[side];
+        let col = f.color;
+        let tcol = clip_rgb(col.map(|v| if f.ko { v * 0.35 + 60.0 } else { v * 0.85 + 38.0 }));
+        let at = HudSide {
+            f,
+            side,
+            bar: bars[side],
+            y: y0,
+            col: tcol,
+            ink,
         };
-        let hp = bar(img, f, side, (xa, xb, yb0, yb1), ink);
+        let hp = if own(img, HudPart::Bar, &at) {
+            py_max(0.0, py_min(f.hp_max, f.hp))
+        } else {
+            bar(img, f, side, bars[side], ink)
+        };
         log.note(
             xa - 1,
             yb0 - 1,
@@ -575,8 +655,6 @@ pub fn fight_hud(
             &format!("hp bar {}", f.name),
         );
         // name + number above
-        let col = f.color;
-        let tcol = clip_rgb(col.map(|v| if f.ko { v * 0.35 + 60.0 } else { v * 0.85 + 38.0 }));
         // num = 'K.O.' if ko else str(int(math.ceil(hp - 1e-6)))
         let (num, num_col) = if f.ko {
             ("K.O.".to_string(), [255, 120, 96])
@@ -588,12 +666,26 @@ pub fn fight_hud(
         };
         let nw = chars(&num) * ADV - 1;
         let outline = Some(font::OUTLINE);
+        let name = |img: &mut Rgb8, log: &mut DrawLog| {
+            if !own(img, HudPart::Name, &at) {
+                label(
+                    img,
+                    log,
+                    &f.name,
+                    at.name_x(f.name.chars().count()),
+                    y0,
+                    tcol,
+                    1,
+                    outline,
+                );
+            }
+        };
         if side == 0 {
-            label(img, log, &f.name, xa, y0, tcol, 1, outline);
+            name(img, log);
             label(img, log, &num, xb - nw, y0, num_col, 1, outline);
         } else {
             label(img, log, &num, xa, y0, num_col, 1, outline);
-            label(img, log, &f.name, xb - (chars(&f.name) * ADV - 1), y0, tcol, 1, outline);
+            name(img, log);
         }
         let yp = yb1 + 3;
         match abilities {
@@ -601,11 +693,20 @@ pub fn fight_hud(
             Some(rows) => rows_out[side] = ability_rows(img, log, rows[side], side, xa, xb, yp, col),
             None => pips_and_status(img, log, f, side, (xa, xb, yp), ink),
         }
-        bars[side] = (xa, xb, yb0, yb1);
     }
     if !center.is_empty() {
-        let x = round_i32(mid - f64::from(cw) / 2.0);
-        label(img, log, center, x, yb0 - 1, [232, 220, 180], 1, Some(font::OUTLINE));
+        let mid = f64::from(x0 + x1) / 2.0;
+        let x = round_i32(mid - f64::from(chars(center) * ADV - 1) / 2.0);
+        label(
+            img,
+            log,
+            center,
+            x,
+            bars[0].2 - 1,
+            [232, 220, 180],
+            1,
+            Some(font::OUTLINE),
+        );
     }
     if let Some(under) = under {
         // img[:] = (under * (1 - alpha) + img * alpha).astype(np.uint8)
@@ -632,6 +733,43 @@ mod tests {
             Fighter::new("FLUTE", [222.0, 232.0, 246.0], 100.0),
             Fighter::new("TROMBONE", [120.0, 240.0, 184.0], 50.0),
         )
+    }
+
+    /// What a look draws itself is left to it, and nothing else changes; one that says no changes nothing at all.
+    #[test]
+    fn a_part_drawn_by_a_look_is_left_to_it() {
+        let (left, right) = pair();
+        let rows = [AbilityRow::new("A"), AbilityRow::new("B"), AbilityRow::new("C")];
+        let draw = |own: &dyn Fn(&mut Rgb8, HudPart, &HudSide<'_>) -> bool| {
+            let (mut img, mut log) = (grey(), DrawLog::new());
+            let rows = Some([&rows[..], &rows[..]]);
+            let hud = fight_hud_with(&mut img, &mut log, &left, &right, rows, &HudOptions::default(), own);
+            (img, hud)
+        };
+        let (plain, hud) = draw(&|_, _, _| false);
+        assert_eq!(hud.bars, fight_bars(), "where a look looks for them");
+        for side in [0, 1] {
+            let (bare, _) = draw(&|_, part, at| part == HudPart::Bar && at.side == side);
+            let (xa, xb, y0, y1) = hud.bars[side];
+            let mut changed = 0;
+            for y in 0..plain.h as i32 {
+                for x in 0..plain.w as i32 {
+                    if plain.px(x as usize, y as usize) != bare.px(x as usize, y as usize) {
+                        assert!((xa - 1..xb + 1).contains(&x) && (y0 - 1..y1 + 1).contains(&y));
+                        changed += 1;
+                    }
+                }
+            }
+            assert!(changed > 400);
+            // and what the HUD would have drawn there it can draw too
+            let (same, _) = draw(&|img, part, at| {
+                if part == HudPart::Bar {
+                    at.draw_bar(img);
+                }
+                part == HudPart::Bar
+            });
+            assert!(same.data == plain.data);
+        }
     }
 
     #[test]
