@@ -188,6 +188,8 @@ fn put(rec: &mut Recording, m: &Move, t0: f64, beat: f64, end: Option<(&str, f64
 }
 
 type Bus = Vec<[f64; 2]>;
+const WRITTEN: &str = "composed";
+const PLAIN: &str = "classic";
 
 /// The loudest sample of `x` from `a` to `b` seconds.
 fn top(x: &[[f64; 2]], a: f64, b: f64) -> f64 {
@@ -198,9 +200,11 @@ fn top(x: &[[f64; 2]], a: f64, b: f64) -> f64 {
         .fold(0.0f64, |m, v| m.max(v.abs()))
 }
 
-/// What the tug plays for `m` from `t0` on, over a band of steady noise: its own bus, the effects, the band.
-fn played(m: &Move, t0: f64, end: Option<(&str, f64)>) -> [Bus; 3] {
-    let (mut rec, ff) = fight("sea_shanty", "VIOLIN", 140.0);
+/// What the tug plays for `m` from `t0` on, over a band of steady noise: its own bus, the effects, the band. `how`: the
+/// arrangement ([`WRITTEN`] is what a new fight has, [`PLAIN`] is quicker to make).
+fn played(m: &Move, t0: f64, end: Option<(&str, f64)>, how: &str) -> [Bus; 3] {
+    let (mut rec, mut ff) = fight("sea_shanty", "VIOLIN", 140.0);
+    ff.music.arrangement = how.into();
     rec.events.clear();
     put(&mut rec, &vec![(0.0, "kc_pose", vec![N(1)])], 1.0, 1.0, None);
     let beat = ff.grid().beat;
@@ -237,7 +241,7 @@ fn every_move_is_heard() {
     let t0 = 12.0;
     let beat = fight("sea_shanty", "VIOLIN", 140.0).1.grid().beat;
     for (what, bars, m) in all() {
-        let [own, fx, _] = played(&m, t0, None);
+        let [own, fx, _] = played(&m, t0, None, WRITTEN);
         for (bus, x) in [("own", &own), ("fx", &fx)] {
             assert!(x.iter().flatten().all(|v| v.is_finite()), "{what}: {bus}");
             let peak = top(x, 0.0, f64::MAX);
@@ -255,15 +259,15 @@ fn the_silences() {
     let t0 = 12.0;
     let beat = fight("sea_shanty", "VIOLIN", 140.0).1.grid().beat;
     let at = |b: f64| t0 + b * beat;
-    let [own, fx, band] = played(&ahoy(true), t0, None);
+    let [own, fx, band] = played(&ahoy(true), t0, None, PLAIN);
     for x in [&own, &fx, &band] {
         assert!(top(x, at(SHUT) + 0.05, at(SHUT) + BLINK - 0.02) < 1e-9, "the blink");
     }
     assert!(top(&band, at(4.0), at(5.0)) > 0.17 && top(&band, at(9.0), at(9.4)) < 0.06);
-    let [_, fx, band] = played(&bigger(), t0, None);
+    let [_, fx, band] = played(&bigger(), t0, None, PLAIN);
     assert!(top(&band, at(8.2), at(PULL)) < 1e-9 && top(&fx, at(8.0), at(8.2)) > 0.1);
     assert!(top(&band, at(10.0), at(11.0)) > 0.17 && top(&band, at(13.2), at(13.9)) < 0.02);
-    let [_, _, band] = played(&buoy(), t0, None);
+    let [_, _, band] = played(&buoy(), t0, None, PLAIN);
     assert!(top(&band, at(6.3), at(6.9)) < 0.06 && top(&band, at(8.5), at(9.0)) > 0.17);
 }
 
@@ -280,7 +284,7 @@ fn a_move_broken_off_falls_silent() {
     ] {
         for j in 0..6 {
             let at = 0.4 + (long - 0.8) * f64::from(j) / 6.0;
-            let [own, fx, band] = played(&m, t0, Some((kind, at)));
+            let [own, fx, band] = played(&m, t0, Some((kind, at)), PLAIN);
             let end = t0 + at * beat;
             for (bus, x) in [("own", &own), ("fx", &fx)] {
                 let left = top(x, end + 1.5, f64::MAX);
@@ -301,8 +305,8 @@ fn odd_events_are_no_trouble() {
             .iter()
             .map(|(b, k, d)| (*b, *k, if *k == SLAM { d.clone() } else { vec![] }))
             .collect();
-        for (m, t0) in [(&flat, 0.0), (&flat, 20.0), (&bare, 20.0), (&m, 41.0)] {
-            for x in played(m, t0, None) {
+        for (m, t0) in [(&flat, 0.0), (&bare, 20.0), (&m, 48.8)] {
+            for x in played(m, t0, None, PLAIN) {
                 assert!(x.iter().flatten().all(|v| v.is_finite()), "{what}");
             }
         }

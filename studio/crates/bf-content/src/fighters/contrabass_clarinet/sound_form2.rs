@@ -9,7 +9,7 @@
 //! Every special begins with the call a boat really gives when it has something in tow, one long and two short, and a rope that
 //! creaks. OH BUOY: a bell, a cap, eight clicks, a glass note for every quarter, a ticking that doubles, BOOM. SHIP AHOY: a groan, two
 //! *pings*, nothing at all while the eyes blink, slaps and slams, and one toot far too big. BIGGER BOAT: five toots, the answer (one
-//! long, three short) an octave under everything, a hull that comes and comes, *tink*, "up she rises" at half speed, *boop*, CLANG,
+//! long, three short) an octave under the call, a hull that comes and comes, *tink*, "up she rises" at half speed, *boop*, CLANG,
 //! *peep*.
 //!
 //! The band stops ([`Dip`]) for whatever nobody expects. Louder is never higher here: what is big is low.
@@ -37,7 +37,7 @@ const HOME: i32 = 38;
 /// The lowest note it has.
 const DEEP: i32 = 26;
 /// How loud a note of the verse is on its bus over its loudest stretch of [`EAR`] seconds: 1 as a gain here.
-const NOTE: f64 = 0.085;
+const NOTE: f64 = 0.1;
 const EAR: f64 = 0.15;
 /// The most one of its own sounds may peak at on its bus.
 const PEAK: f64 = 0.8;
@@ -100,7 +100,7 @@ pub(super) fn toots(n: i64) -> &'static [f64] {
 /// The call before a special, over its two heaves: `(beat, beats long)`.
 const TOWING: [(f64, f64); 3] = [(0.0, 0.86), (1.0, 0.3), (1.5, 0.3)];
 /// The ship's answer, in beats from the start of BIGGER BOAT.
-const ANSWER: [(f64, f64); 4] = [(3.0, 0.72), (4.0, 0.26), (4.5, 0.26), (5.0, 0.3)];
+const ANSWER: [(f64, f64); 4] = [(3.0, 1.05), (4.5, 0.27), (5.0, 0.27), (5.5, 0.32)];
 /// The kraken's eyes light up, and blink, in beats from the start of SHIP AHOY; the blink lasts [`BLINK`] seconds.
 const EYES: [f64; 2] = [2.45, 2.6];
 const SHUT: f64 = 3.0;
@@ -330,10 +330,11 @@ impl Desk<'_, '_> {
         Ok(())
     }
 
-    /// The ship's horn on `m`, a fifth over it, blown for `secs`.
+    /// The ship's horn on `m`, a fifth over it, blown for `secs`; the shorter the sooner it is gone.
     fn horn(&mut self, m: i32, t: f64, secs: f64, gain: f64, end: f64) {
-        let mut x = noises::horn(f64::from(m), secs, 71);
-        noises::add(&mut x, &noises::horn(f64::from(m + 7), secs, 72), 0.012, 0.55);
+        let tail = (0.35 * secs).clamp(0.08, 0.5);
+        let mut x = noises::horn(f64::from(m), secs, tail, 71);
+        noises::add(&mut x, &noises::horn(f64::from(m + 7), secs, tail, 72), 0.012, 0.55);
         self.fx_until(x, t, gain, 0.0, end);
     }
 
@@ -343,7 +344,7 @@ impl Desk<'_, '_> {
         for (b, long) in TOWING {
             let at = t + b * self.beat;
             if at < end {
-                self.toot(low, at, long * self.beat, 1.35)?;
+                self.toot(low, at, long * self.beat, 1.7)?;
             }
         }
         self.heaves(t, end);
@@ -356,7 +357,7 @@ impl Desk<'_, '_> {
             let at = t + f64::from(i) * self.beat;
             if at < end {
                 let x = noises::creak(0.8 * self.beat, 22.0, 52.0 + 10.0 * f64::from(i), 60 + u64::from(i));
-                self.fx_until(x, at, 0.42, 0.0, end);
+                self.fx_until(x, at, 0.6, 0.0, end);
             }
         }
     }
@@ -419,7 +420,7 @@ impl ContraSound {
         let mut d = self.desk(ctx, mix);
         let low = d.scale(t)?.at(5) - 12;
         d.toot(low, t, 0.8 * d.beat, 1.5)?;
-        let x = noises::far(&noises::horn(f64::from(low - 5), 1.4 * d.beat, 71), 700.0);
+        let x = noises::far(&noises::horn(f64::from(low - 5), 1.4 * d.beat, 0.3, 71), 700.0);
         let at = t + 1.5 * d.beat;
         d.fx(x, at, 0.20, 0.0);
         Ok(())
@@ -454,14 +455,14 @@ impl ContraSound {
                     d.fx(
                         noises::twang(0.7, slack, seed),
                         t,
-                        if hit { 0.62 } else { 0.45 },
+                        if hit { 0.66 } else { 0.62 },
                         pan_of(e, 1),
                     );
                     if hit {
                         landed += 1;
                     } else {
                         // yanked back: the motor swallows water
-                        d.fx(noises::choke(0.8 * beat, seed), t + 0.25 * beat, 0.26, pan_of(e, 1));
+                        d.fx(noises::choke(0.8 * beat, seed), t + 0.25 * beat, 0.5, pan_of(e, 1));
                     }
                 }
                 "kc_loop" => {
@@ -499,7 +500,7 @@ impl ContraSound {
                     let secs = (when(e, 2, t + beat) - t).clamp(0.25, 1.2);
                     d.fx(noises::choke(secs, seed), t, 0.42, d.pan);
                 }
-                "kc_stop" => d.fx(noises::choke(0.2, seed), t, 0.4, d.pan),
+                "kc_stop" => d.fx(noises::choke(0.2, seed), t, 0.6, d.pan),
 
                 // ---- OH BUOY
                 "kcm_start" => {
@@ -510,10 +511,10 @@ impl ContraSound {
                 "kcm_touch" => {
                     let first = last(&mine, j, &["kcm_start", "kcm_touch"]).is_some_and(|p| p.kind == "kcm_start");
                     let (by, pan) = (whole(e, 3), pan_of(e, 1));
-                    d.fx(noises::tonk(seed), t, if by == 3 { 0.62 } else { 0.45 }, pan);
+                    d.fx(noises::tonk(seed), t, if by == 3 { 0.95 } else { 0.72 }, pan);
                     if first {
                         if by == 1 {
-                            d.fx(noises::armed(seed), t + 0.02, 0.55, pan);
+                            d.fx(noises::armed(seed), t + 0.02, 0.7, pan);
                         }
                         self.ticks(&mut d, &mine, j);
                     }
@@ -522,7 +523,7 @@ impl ContraSound {
                     for (i, q) in (lit..now).enumerate() {
                         // each a step of the chord over the one before
                         let m = s.at([1, 3, 5, 8][q as usize]) + 36;
-                        d.fx(noises::ting(f64::from(m)), t + 0.05 + 0.25 * beat * i as f64, 0.42, pan);
+                        d.fx(noises::ting(f64::from(m)), t + 0.05 + 0.25 * beat * i as f64, 0.66, pan);
                     }
                     lit = now;
                 }
@@ -564,18 +565,18 @@ impl ContraSound {
                 "kcf_slap" => {
                     let at = when(e, 5, t);
                     let hit = whole(e, 4) == 1;
-                    d.fx(noises::slap(1.0, seed), at, if hit { 1.15 } else { 0.95 }, pan_of(e, 1));
+                    d.fx(noises::slap(1.0, seed), at, if hit { 1.3 } else { 1.1 }, pan_of(e, 1));
                     let m = d.scale(at)?.at(5) - 12;
                     let x = d.reed(m, 0.25 * beat, 1.0, Technique::Slap)?;
                     d.say(x, at, 1.3);
                 }
                 "kcf_grab" => {
                     let pan = pan_of(e, 1);
-                    d.fx(noises::slap(0.8, seed), t, 0.8, pan);
+                    d.fx(noises::slap(0.8, seed), t, 1.05, pan);
                     if whole(e, 3) == 1 {
                         let stop = next(&mine, j, &["kcf_slam", "kcf_fling", "kcf_end"]).map_or(t + beat, |n| n.t);
                         let x = noises::squeeze((stop - t).clamp(0.15, 1.2 * beat));
-                        d.fx_until(x, t + 0.03, 0.75, pan, stop);
+                        d.fx_until(x, t + 0.03, 1.2, pan, stop);
                     }
                 }
                 "kcf_slam" => {
@@ -601,7 +602,7 @@ impl ContraSound {
                 "kcs_tink" => d.fx(noises::tink(), t, 0.5, 0.5 * pan_of(e, 1)),
                 "kcs_push" => {
                     // a head that goes along the canvas
-                    d.fx(noises::bomp(seed), t, 0.34, 0.5 * pan_of(e, 2));
+                    d.fx(noises::bomp(seed), t, 0.5, 0.5 * pan_of(e, 2));
                 }
                 "kcs_anchor" => {
                     let pan = pan_of(e, 1);
@@ -652,9 +653,11 @@ impl ContraSound {
                     .find(|(on, _, _)| *on <= b + 1e-9)
                     .map_or(5, |&(_, _, step)| step)
             };
+            // (five are an alarm, and an octave over what will answer it)
+            let down = if n > 3 { 0 } else { 12 };
             let when = t + b * d.beat;
             if when < stop {
-                d.toot(s.at(step) - 12, when, long * d.beat, gain)?;
+                d.toot(s.at(step) - down, when, long * d.beat, gain)?;
             }
         }
         Ok(())
@@ -689,7 +692,7 @@ impl ContraSound {
                 break;
             }
             let load = if t > pushes - 0.02 { 1.0 } else { 0.0 };
-            let loud = if i.is_multiple_of(4) { 0.55 } else { 0.38 };
+            let loud = if i.is_multiple_of(4) { 0.9 } else { 0.66 };
             let pan = d.pan;
             d.fx(
                 noises::putt(load, 200 + u64::from(i)),
@@ -711,7 +714,7 @@ impl ContraSound {
             } else {
                 Technique::BackTongue
             };
-            d.sing(m, t, long * beat, if b.fract() == 0.0 { 1.4 } else { 1.15 }, how)?;
+            d.sing(m, t, long * beat, if b.fract() == 0.0 { 1.7 } else { 1.35 }, how)?;
         }
         Ok(())
     }
@@ -731,7 +734,7 @@ impl ContraSound {
             }
             let s = d.scale(t)?;
             let m = s.at([8, 5, 8, 3][i as usize % 4]) + 24;
-            d.fx(noises::bell(f64::from(m), 0.5), t, 0.44, 0.0);
+            d.fx(noises::bell(f64::from(m), 0.5), t, 0.85, 0.0);
         }
         Ok(())
     }
@@ -758,7 +761,7 @@ impl ContraSound {
             left = t - of[at].t - 0.3;
             if left > 0.0 {
                 let k = if i.is_multiple_of(2) { 0.86 } else { 0.72 };
-                d.fx(noises::click(k, u64::from(i % 5)), t, 0.36, 0.0);
+                d.fx(noises::click(k, u64::from(i % 5)), t, 0.5, 0.0);
             }
             i += 1;
         }
@@ -777,13 +780,13 @@ impl ContraSound {
         if !next(of, at, &["kc_toot", "kcs_tink"]).is_some_and(|n| n.kind == "kc_toot" && n.t < on(1.5))
             && !called(of, at, 0.5 * beat)
         {
-            let low = d.scale(t0)?.at(5) - 12;
+            let m = d.scale(t0)?.at(5);
             for &b in toots(5) {
-                d.toot(low, on(b), 0.17 * beat, 1.35)?;
+                d.toot(m, on(b), 0.17 * beat, 1.35)?;
             }
         }
         d.heaves(on(1.0), end);
-        // the answer: the same note, an octave under the lowest the tug has
+        // the answer: the same note, an octave under the call
         for (b, long) in ANSWER {
             if on(b) < end {
                 let m = Self::fit(d.scale(on(b))?.at(5), 28, 39);
@@ -809,11 +812,12 @@ impl ContraSound {
             if t >= end {
                 break;
             }
-            let m = Self::fit(d.scale(t)?.at(step), 28, 46);
+            let m = d.scale(t)?.at(step) - 12;
             // (the first one comes up out of nothing, after the creak)
             let late = if i == 0 { 0.4 * beat } else { 0.0 };
-            d.horn(m, t + late, 0.8 * beat - late, 0.46, end);
-            d.sing(m + 12, t + late, 0.8 * beat - late, 1.1, Technique::Growl)?;
+            let long = 0.74 * beat - late;
+            d.horn(m, t + late, long, 0.62, end);
+            d.sing(m + 12, t + late, long, 1.5, Technique::Growl)?;
         }
         let clang = first("kcs_anchor", on(14.0));
         if on(BOOP) < end {
@@ -841,6 +845,18 @@ impl ContraSound {
         for (j, e) in of.iter().enumerate() {
             let end = over(of, j);
             match e.kind.as_str() {
+                // a merry bell, and after its first knock a clock
+                "kcm_start" => {
+                    let from = when(e, 1, e.t) + 2.0 * beat;
+                    let first = next(of, j, &["kcm_touch", "kcm_boom", "kcm_end"]).map_or(from, |n| n.t);
+                    add(from, first, 0.5, false, end);
+                    let boom = next(of, j, &["kcm_boom", "kcm_end"]).map_or(first, |n| n.t);
+                    add(first, boom - beat, 0.64, false, end);
+                }
+                "kcf_grab" => {
+                    let z = next(of, j, &["kcf_slam", "kcf_fling", "kcf_end"]).map_or(e.t + beat, |n| n.t);
+                    add(e.t, z, 0.5, false, f64::INFINITY);
+                }
                 // it ticks, the tug backs away, and BOOM
                 "kcm_boom" => {
                     add(e.t - beat, e.t, 0.32, false, f64::INFINITY);
@@ -869,8 +885,8 @@ impl ContraSound {
                     let (tink, clang) = (first("kcs_tink", on(8.0)), first("kcs_anchor", on(14.0)));
                     // nobody answers. Then somebody does
                     add(on(2.0), on(3.0), 0.3, false, end);
-                    add(on(3.0), on(5.4), 0.42, false, end);
-                    add(on(6.0), tink - 0.02, 0.55, false, end);
+                    add(on(3.0), on(5.9), 0.42, false, end);
+                    add(on(6.4), tink - 0.02, 0.55, false, end);
                     add(tink - 0.02, on(PULL + 0.4), 0.0, false, end);
                     add(on(BOOP) - 0.05, clang, 0.05, false, end);
                     add(clang, clang + 0.7 * beat, 0.4, false, end);
@@ -910,7 +926,7 @@ impl ContraSound {
         }
         d.fx(noises::choke(0.55, 21), gives_up, 0.36, 0.0);
         let low = d.scale(hs)?.at(1) - 12;
-        for (at, m, dull, gain) in [(near, 7, 1500.0, 0.34), (off, 3, 950.0, 0.22), (gone, 0, 620.0, 0.13)] {
+        for (at, m, dull, gain) in [(near, 7, 1500.0, 0.52), (off, 3, 950.0, 0.38), (gone, 0, 620.0, 0.26)] {
             let mut x = d.reed(low + m, 0.26, 0.8, Technique::Normal)?;
             let up = d.reed(low + m + 12, 0.26, 0.8, Technique::Normal)?;
             noises::add(&mut x, &up, 0.0, 0.9);
@@ -953,7 +969,7 @@ impl Desk<'_, '_> {
     fn blare(&mut self, t: f64, secs: f64) -> Played {
         let m = self.deepest(t)?;
         self.grunt(t, secs, 1.5)?;
-        self.fx(noises::horn(f64::from(m + 12), secs, 77), t, 0.62, 0.0);
+        self.fx(noises::horn(f64::from(m + 12), secs, 0.25, 77), t, 0.62, 0.0);
         // a squeal: blown, and hummed into, up and over
         let hum = synth::mtof(f64::from(m + 31)) * 1.5;
         let squeal = self.reed(m + 31, 0.42, 1.0, Technique::Flutter)?;
@@ -965,7 +981,7 @@ impl Desk<'_, '_> {
             .enumerate()
             .map(|(i, v)| v * (0.45 + 0.55 * bf_core::dmath::sin(bf_core::dmath::TAU * hum * i as f64 / SRF)))
             .collect();
-        self.fx(noises::evened(squeal), t + 0.24, 0.36, 0.0);
+        self.fx(noises::evened(squeal), t + 0.24, 0.75, 0.0);
         Ok(())
     }
 }

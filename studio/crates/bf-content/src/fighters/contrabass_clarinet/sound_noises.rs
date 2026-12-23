@@ -512,12 +512,11 @@ pub(super) fn ping(midi: f64) -> Vec<f64> {
 
 // ------------------------------------------------------------------------------------------------------------- the ship
 
-/// A ship's horn on the note `midi`, blown for `secs`: a steel plate as wide as a door. It starts a little flat, beats against
-/// itself, and what one hears on a small speaker is the edge of the plate.
-pub(super) fn horn(midi: f64, secs: f64, seed: u64) -> Vec<f64> {
-    const TAIL: f64 = 0.28;
+/// A ship's horn on the note `midi`, blown for `secs`, its last air gone `tail` seconds later: a steel plate as wide as a door.
+/// It starts a little flat, beats against itself, and what one hears on a small speaker is the edge of the plate.
+pub(super) fn horn(midi: f64, secs: f64, tail: f64, seed: u64) -> Vec<f64> {
     let f = synth::mtof(midi);
-    let n = len(secs + TAIL);
+    let n = len(secs + tail);
     let rise = (0.09f64).min(0.3 * secs);
     let loud = |h: f64| {
         let hz = h * f;
@@ -545,7 +544,7 @@ pub(super) fn horn(midi: f64, secs: f64, seed: u64) -> Vec<f64> {
         let mut at = 0.0;
         for (i, v) in x.iter_mut().enumerate() {
             let t = i as f64 / SRF;
-            let flat = -0.9 * dmath::exp(-t / 0.05) - 1.2 * ease((t - secs) / TAIL);
+            let flat = -0.9 * dmath::exp(-t / 0.05) - 1.2 * ease((t - secs) / tail);
             at += f * k * two_to(flat / 12.0) / SRF;
             at -= f64::floor(at);
             let p = at * TURN as f64;
@@ -559,7 +558,7 @@ pub(super) fn horn(midi: f64, secs: f64, seed: u64) -> Vec<f64> {
         let t = i as f64 / SRF;
         // (the plate rattles)
         let y = 2.2 * *v / most * (1.0 + 0.1 * dmath::sin(TAU * 24.0 * t)) + 0.10 * steam[i];
-        let on = ease(t / rise) * ease((secs + TAIL - t) / TAIL);
+        let on = ease(t / rise) * ease((secs + tail - t) / tail);
         *v = y / (1.0 + 0.5 * y.abs()) * on;
     }
     trimmed(x, 0.004, 0.05)
@@ -684,7 +683,7 @@ mod tests {
             ("slap", slap(1.0, 1)),
             ("squeeze", squeeze(0.5)),
             ("ping", ping(69.0)),
-            ("horn", horn(33.0, 0.8, 1)),
+            ("horn", horn(33.0, 0.8, 0.3, 1)),
             ("hull", hull(1.7, 1)),
             ("tink", tink()),
             ("boop", boop()),
