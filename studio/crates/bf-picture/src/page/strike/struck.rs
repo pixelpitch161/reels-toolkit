@@ -14,12 +14,13 @@
 //! - **In the air**: under the balls ([`under`]) what flies lower than their middles, over them ([`over`]) the rest.
 
 use super::air::{MID, What};
-use super::fx::{Light, Pose, Struck, Warp, inside};
+use super::fx::{Light, Pose, Struck, Tint, Warp, inside};
 use super::geom::{P, cos, dist, sin};
 use super::plot::{disc, span};
 use crate::camera::V3;
-use crate::config::{H, W};
+use crate::config::{H, W, ss};
 use crate::img::{Img, Rgb8};
+use crate::page::glass::{grain, steps};
 use crate::page::lit::{World, glass_lamp};
 use crate::raster::Glow;
 
@@ -77,18 +78,17 @@ impl Struck {
         self.turns.contains(&k)
     }
 
-    /// Whether a show draws what the turn numbered `n` of the match hits.
-    pub(crate) fn hits(&self, turns: &[bf_barfight::Turn], n: u32) -> bool {
-        self.turns.iter().any(|&k| turns[k].n == n)
-    }
-
     /// Whether a show draws what the ball `ball` was given at `t0`.
     pub(crate) fn wears(&self, ball: usize, t0: f64) -> bool {
         self.worn.contains(&(ball, t0))
     }
 
-    /// The paper's colours `paper` (a screen pixel each) soaked in the shows' stains, with their paint on them.
+    /// The paper's colours `paper` (a screen pixel each) soaked in the shows' stains, with their paint on them, and in the
+    /// colour the blows throw on it.
     pub(crate) fn paint(&self, paper: &mut Rgb8) {
+        for t in &self.tints {
+            self.tinted(paper, t);
+        }
         for (layer, soaks) in [(&self.stain, true), (&self.paper, false)] {
             let Some(layer) = layer else { continue };
             for y in 0..paper.h {
@@ -108,6 +108,32 @@ impl Struck {
                 }
             }
         }
+    }
+
+    /// The paper's colours in the light `t`: in six steps through the dither, its colour taking the others away.
+    fn tinted(&self, paper: &mut Rgb8, t: &Tint) {
+        const STEPS: f64 = 6.0;
+        let (c, r) = (self.eye.at(t.at), t.r.1 * self.eye.rp);
+        let Some((xa, ya, xb, yb)) = span((paper.w, paper.h), c.0 - r, c.1 - r, c.0 + r, c.1 + r) else {
+            return;
+        };
+        for y in ya..=yb {
+            for x in xa..=xb {
+                let d = (x as f64 + 0.5 - c.0).hypot(y as f64 + 0.5 - c.1) / self.eye.rp;
+                let k = steps(t.k * (1.0 - ss(t.r.0, t.r.1, d)), STEPS, grain(x, y));
+                if k > 0.0 {
+                    for (o, c) in paper.px_mut(x, y).iter_mut().zip(t.col) {
+                        *o = (f64::from(*o) * (1.0 - k + k * c / 255.0) + 0.5) as u8;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The colour `col` of the paper at the screen pixel (`x`, `y`) under what stands there behind the notes and the mats
+    /// ([`Struck::behind`]).
+    pub(crate) fn backed(&self, x: usize, y: usize, col: V3) -> V3 {
+        self.behind.as_ref().map_or(col, |layer| layer.over(x, y, col, 1.0))
     }
 
     /// The lit colour `col` of the screen pixel (`x`, `y`) under the light painted there, on the raised ink where `ink`.

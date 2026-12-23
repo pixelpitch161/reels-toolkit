@@ -422,6 +422,70 @@ pub(crate) fn paint(arr: &mut Img<f32>, g: &Glass) {
     }
 }
 
+/// Draws the instrument `ins` alone, out of its glass, over what `arr` holds: round the screen point `at`, as big as it
+/// is in a glass `r` pixels round, turned by `turn`, two lines of ink round it; its shadow `off` pixels from it. `shows`
+/// of its pixels are there, 0 to 1, through the dither.
+#[allow(clippy::too_many_arguments)] // a thing's own numbers
+pub(crate) fn bare(
+    arr: &mut Img<f32>,
+    ins: &Instrument,
+    at: (f64, f64),
+    r: f64,
+    turn: f64,
+    off: (f64, f64),
+    shows: f64,
+    room: f64,
+) {
+    let Some(art) = ins.at(r) else { return };
+    let ink = (2.0 * r / NOMINAL).clamp(2.0, 4.0) as i64;
+    let reach = r * FIT.1 / 2.0 + ink as f64 + 2.0;
+    let (x0, y0) = ((at.0 - reach).floor(), (at.1 - reach).floor());
+    let n = (2.0 * reach).ceil() as i64 + 1;
+    if !(x0.is_finite() && y0.is_finite() && n < 1024) {
+        return;
+    }
+    let (cos, sin) = (dmath::cos(turn), dmath::sin(turn));
+    let shown: Vec<Option<V3>> = (0..n * n)
+        .map(|i| {
+            let (x, y) = (x0 + (i % n) as f64 + 0.5 - at.0, y0 + (i / n) as f64 + 0.5 - at.1);
+            art.px((x / r, y / r), (cos, sin), 0.5 / r)
+        })
+        .collect();
+    let is = |i: i64, j: i64| i >= 0 && j >= 0 && i < n && j < n && shown[(j * n + i) as usize].is_some();
+    let (w, h) = (arr.w as i64, arr.h as i64);
+    let on_picture = |x: i64, y: i64| x >= 0 && y >= 0 && x < w && y < h;
+    let mut out: Vec<(usize, usize, V3)> = Vec::new();
+    for j in 0..n {
+        for i in 0..n {
+            let (x, y) = (x0 as i64 + i, y0 as i64 + j);
+            if !on_picture(x, y) || grain(x as usize, y as usize) >= shows {
+                continue;
+            }
+            let near = || (-ink..=ink).any(|b| (-ink..=ink).any(|a| a * a + b * b <= ink * ink && is(i + a, j + b)));
+            let col = match shown[(j * n + i) as usize] {
+                Some(c) => c,
+                None if near() => INK,
+                None => continue,
+            };
+            out.push((x as usize, y as usize, col.map(|c| c * room)));
+        }
+    }
+    // (its shadow first, where it lies on the page)
+    for j in 0..n {
+        for i in 0..n {
+            let (x, y) = (x0 as i64 + i + off.0 as i64, y0 as i64 + j + off.1 as i64);
+            if is(i, j) && on_picture(x, y) && grain(x as usize, y as usize) < shows {
+                for o in arr.px_mut(x as usize, y as usize) {
+                    *o *= 0.62;
+                }
+            }
+        }
+    }
+    for (x, y, col) in out {
+        put(arr.px_mut(x, y), col);
+    }
+}
+
 fn put(px: &mut [f32], c: V3) {
     for (o, c) in px.iter_mut().zip(c) {
         *o = c as f32;

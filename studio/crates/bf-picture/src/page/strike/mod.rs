@@ -24,8 +24,10 @@
 pub mod geom;
 
 mod air;
+mod burst;
 mod fx;
 mod hit;
+pub(crate) mod litter;
 mod pen;
 mod plot;
 mod scene;

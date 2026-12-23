@@ -5,7 +5,7 @@
 //!
 //! A mat covers what is printed under it. It lies in the balls' shadows and in the strikes' light as the paper does, but
 //! the lamp's pool does not touch it: a band reads as well outside the pool as in it. It stays where it is, whatever
-//! its ball does, also when the ball is gone.
+//! its ball does, also when the ball is gone: then it is grey, and the rest sign on it says who is silent now.
 
 use bf_core::dmath;
 
@@ -38,6 +38,18 @@ const UNDER: (f64, f64, f64, f64) = (0.13, 0.85, 0.09, 0.46);
 /// How many dashes the band of side B has where the two sides look alike.
 const DASHES: f64 = 24.0;
 
+/// The rest sign on the mat of a ball that is gone: its line, pixels at [`NOMINAL`] from the mat's middle, and half as
+/// wide as it is drawn.
+const REST: [(f64, f64); 6] = [
+    (-6.0, -24.0),
+    (5.0, -12.0),
+    (-3.0, -3.0),
+    (6.0, 6.0),
+    (-5.0, 14.0),
+    (3.0, 23.0),
+];
+const STROKE: f64 = 3.4;
+
 /// What a mat's band shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Band {
@@ -65,6 +77,8 @@ pub(crate) struct Mat {
     pub col: V3,
     pub dashed: bool,
     pub band: Band,
+    /// How big the rest sign on it is, 0 (none) to 1.
+    pub rest: f64,
 }
 
 /// How far the mat of the ball `ball` is turned, its own way in the match of the seed `seed`.
@@ -140,6 +154,8 @@ pub(crate) fn lay(paper: &mut Rgb8, covers: &mut [bool], d: &Draw, mats: &[Mat])
         let full = mix(col, WHITE, b.lit);
         let wide = (BAND * s).max(2.6);
         let line = mix(col, INK, 0.55);
+        let rest = REST.map(|(x, y)| (c.0 + x * mat.rest * r / NOMINAL, c.1 + y * mat.rest * r / NOMINAL));
+        let written = |x: f64, y: f64| mat.rest > 0.0 && near(&rest, (x, y)) < STROKE * mat.rest * r / NOMINAL;
         for y in ys {
             for x in xs.clone() {
                 let at = spot((x as f64 + 0.5, y as f64 + 0.5), c, s, turned);
@@ -171,6 +187,8 @@ pub(crate) fn lay(paper: &mut Rgb8, covers: &mut [bool], d: &Draw, mats: &[Mat])
                     }
                 } else if at.off > -wide - px.max(1.0) {
                     line
+                } else if written(x as f64 + 0.5, y as f64 + 0.5) {
+                    INK
                 } else {
                     CARD
                 };
@@ -180,6 +198,18 @@ pub(crate) fn lay(paper: &mut Rgb8, covers: &mut [bool], d: &Draw, mats: &[Mat])
             }
         }
     }
+}
+
+/// How far the point `p` is from the line through `pts`.
+fn near(pts: &[(f64, f64)], p: (f64, f64)) -> f64 {
+    (pts.windows(2))
+        .map(|w| {
+            let (a, b) = (w[0], w[1]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let u = (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / (dx * dx + dy * dy).max(1e-12)).clamp(0.0, 1.0);
+            (p.0 - a.0 - u * dx).hypot(p.1 - a.1 - u * dy)
+        })
+        .fold(f64::INFINITY, f64::min)
 }
 
 /// The mat at the page point (`x`, `y`) of the world `w`, its colour before light `alb`: in its ball's shadow and in the

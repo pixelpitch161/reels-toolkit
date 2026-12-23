@@ -21,14 +21,13 @@
 //!   ([`World::ball_shade`]), on the paper, the ink and the desk, and on the line-up card's sheet while the card shows.
 //! - [`World::over_world`]: what is drawn over the page and the balls, its light added, what is solid of it mixed in:
 //!   each turn's special's sight ([`specials::sights`]), what the balls wear ([`balls::states`]), then each turn's
-//!   target ring ([`balls::ring`]), the shots its special drops ([`specials::drops`]), its other shots and its hits'
-//!   sparks ([`super::shots::fly`]).
+//!   target ring ([`balls::ring`]), the shots its special drops ([`specials::drops`]) and its other shots
+//!   ([`super::shots::fly`]).
 //! - [`World::glows`]: the glows the page files.
 //!
 //! The kit runs the stages as its hooks ([`super::world`]): the backdrop under the glass balls it draws, what lives on
-//! the page over them, `over_world`, the glows, then Boxing's bloom, grade, vignette (the mood's) and top scrim. The
-//! popped balls' glass ([`World::glass`], [`shatter`]) goes between them: what lies on the page over the backdrop, what
-//! flies over the balls under `over_world`, and a ball cracked but still whole over it.
+//! the page over them, `over_world`, the glows, then Boxing's bloom, grade, vignette (the mood's) and top scrim. What the
+//! balls lose ([`super::strike::litter`]) goes between them: what lies on the page under the balls, what flies over them.
 //!
 //! A side's colour drawn as light or as words is [`lifted`] first: raised to luma 110 at the least, its hue kept, so a
 //! near-black side still shoots light.
@@ -72,7 +71,7 @@ use super::pose::{self, Stance};
 use super::relief::{BEVEL_K, Fields, INK_ALB, NOTE_H};
 use super::shots::{self, Settled};
 use super::strike::{self, Struck};
-use super::{Draw, Mood, shatter, specials};
+use super::{Draw, Mood, specials};
 use crate::config::{BAYER, H, W, lerp, ss};
 use crate::img::{Img, Rgb8};
 use crate::np;
@@ -164,12 +163,11 @@ pub(crate) struct World<'a> {
     pub sides: [([f64; 3], [f64; 3]); 2],
     /// The eye, over the view's middle, for the ink's gloss.
     pub eye: [f64; 3],
-    /// The point lights over the page: a shooting ball's, each fresh hit's, the K.O.'s ([`World::new`]).
+    /// The point lights over the page: a shooting ball's, a special's ([`World::new`]).
     pub emitters: Vec<Emitter>,
     /// Each shot's head's light over the page ([`World::new`]): point lights too, eased on the paper ([`eased`]).
     pub heads: Vec<Emitter>,
-    /// The glows the page files: each shot's head's and along its trail, each fresh hit's flash, each aim ring's, the
-    /// K.O.'s ([`World::new`]).
+    /// The glows the page files: each shot's head's and along its trail, each aim ring's ([`World::new`]).
     glows: Vec<Glow>,
     /// The video's time, which runs on while the picture stands still on a blow.
     pub now: f64,
@@ -179,8 +177,6 @@ pub(crate) struct World<'a> {
     pub stances: Vec<Stance>,
     /// The mats the match's balls stand on ([`balls::mats`]).
     pub mats: Vec<Mat>,
-    /// The popped balls' glass, flying or lying on the page, the lowest piece first ([`shatter::glass`]).
-    pub glass: Vec<shatter::Glass>,
     /// How dark a lights-out has the room, 0 to 1 ([`specials::dim`]): the ambient, the key and the side lights are
     /// [`lamp`] of it as strong, on the page, the ink and the desk, their gloss and sheen too.
     pub dim: f64,
@@ -248,7 +244,6 @@ impl<'a> World<'a> {
             balls,
             stances,
             mats,
-            glass: shatter::glass(d),
             dim,
             sheet,
             card,
@@ -331,8 +326,12 @@ impl<'a> World<'a> {
                     };
                 }
                 let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
-                if self.struck.light.is_some() {
-                    col = self.struck.shone(sx, sy, col, unlit.under(x + bx, y + by) == 2);
+                if self.struck.light.is_some() || self.struck.behind.is_some() {
+                    let ink = !on_mat && unlit.under(x + bx, y + by) == 2;
+                    if !on_mat && !ink {
+                        col = self.struck.backed(sx, sy, col);
+                    }
+                    col = self.struck.shone(sx, sy, col, ink);
                 }
                 if let Some(embers) = embers.as_ref().filter(|_| on_page(x, y)) {
                     for (c, e) in col.iter_mut().zip(embers[sy * W + sx]) {
@@ -401,7 +400,7 @@ impl<'a> World<'a> {
     /// what is solid of it (a dome's glass, ice, a cover's fog, a charge's glyph, a big shot) mixed in over what lies
     /// there. It is each turn still on the page's special's sight ([`specials::sights`]), what each ball standing on
     /// the page, or flying back to the line-up card, wears ([`balls::states`]), then each turn's target ring
-    /// ([`balls::ring`]), the shots its special drops ([`specials::drops`]), its other shots and its hits' sparks
+    /// ([`balls::ring`]), the shots its special drops ([`specials::drops`]) and its other shots
     /// ([`shots::fly`]): a shot in the air is nearer the camera than the balls and their domes.
     pub(crate) fn over_world(&self, arr: &mut Img<f32>) {
         let d = self.d;
@@ -651,8 +650,8 @@ impl<'a> World<'a> {
 /// The frame `d`'s own lights at their own strength, before the mood's `glow_k`: its emitters, its shots' heads' lights
 /// and its glows. The shooters' emitters (of the balls standing on the page, `standing`, in a lights-out's dark `dim`,
 /// [`balls::shooters`]); each turn still on the page's aim ring glow ([`balls::ring_glow`]), its shots' heads' lights
-/// and glows and its hits' emitters and glows ([`shots::lights`]), and its special's sight's ([`specials::lights`]);
-/// and the K.O.'s emitter and glow ([`shatter::ko_light`]).
+/// and glows ([`shots::lights`]), and its special's sight's ([`specials::lights`]). (A blow lights the page itself:
+/// [`super::strike`].)
 fn lights(d: &Draw, standing: &[PageBall], dim: f64, struck: &Struck) -> (Vec<Emitter>, Vec<Emitter>, Vec<Glow>) {
     let (mut emitters, mut heads, mut glows) = (Vec::new(), Vec::new(), Vec::new());
     balls::shooters(d, standing, dim, &mut emitters);
@@ -660,12 +659,11 @@ fn lights(d: &Draw, standing: &[PageBall], dim: f64, struck: &Struck) -> (Vec<Em
         if !struck.unringed.contains(&k) {
             balls::ring_glow(d, k, &mut glows);
         }
-        shots::lights(d, k, struck, &mut heads, &mut emitters, &mut glows);
+        shots::lights(d, k, struck, &mut heads, &mut glows);
         if !struck.draws(k) {
             specials::lights(d, k, &mut heads, &mut emitters, &mut glows);
         }
     }
-    shatter::ko_light(d, &mut emitters, &mut glows);
     (emitters, heads, glows)
 }
 

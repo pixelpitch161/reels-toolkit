@@ -32,13 +32,15 @@ pub(crate) struct Drop {
 
 /// How much a blow spills by its size: how many drops, how far the farthest go at the most, how big the pool beside
 /// the mat is.
-const DROPS: [u64; 3] = [5, 12, 22];
+const DROPS: [u64; 3] = [5, 12, 20];
 const FAR: [f64; 3] = [3.35, 4.05, 4.85];
 const POOL: [f64; 3] = [0.34, 0.62, 0.95];
 /// How many drops a popped glass throws, and the last one of the match.
-const BURST: (u64, u64) = (20, 30);
+const BURST: (u64, u64) = (16, 24);
 /// How many tongues the drink of a popped glass runs out in.
 const TONGUES: u64 = 11;
+/// Drops smaller than this leave no spot, balls: a page of specks would bury the notes.
+const DRY: f64 = 0.08;
 /// The farthest from its ball a drop comes down, balls: a stain farther off would be taken for another ball's.
 const NEAR: f64 = 4.6;
 
@@ -257,7 +259,8 @@ fn blots(at: (f64, f64), b: &Took, out: &mut Vec<Blot>) {
             splat(to(a, 1.45 + 0.35 * pool), pool, b.way, 1.35, to(a, 1.0), 0.26, 0);
         }
     }
-    for drop in drops(b) {
+    // (the smallest are dry as they come down)
+    for drop in drops(b).into_iter().filter(|d| d.r > DRY) {
         push(
             to(drop.way, drop.far),
             to(drop.way, drop.far),

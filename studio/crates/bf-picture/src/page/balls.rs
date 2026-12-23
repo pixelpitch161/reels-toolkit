@@ -63,6 +63,10 @@ const SHOOTER: (f64, f64) = (50.0, 0.22);
 /// and take the instrument in it along (the TRUMPET's would keep a third of its contrast).
 pub(crate) const GLOW: f64 = 0.45;
 
+/// The rest sign of a ball that popped: how long after it is written (beats), how long it grows (seconds) and from how
+/// big.
+const REST: (f64, f64, f64) = (0.5, 0.12, 0.3);
+
 /// How near two sides' colours may be (their distance in CIE L*a*b*) before side B's bands are dashed: closer ones are
 /// taken for one side at a glance.
 const ALIKE: f64 = 25.0;
@@ -250,6 +254,11 @@ impl Lives {
         self.pops.get(ball).copied().flatten()
     }
 
+    /// Whether the ball `ball` is under a dome at the picture's time `p`.
+    pub(crate) fn domed(&self, ball: usize, p: f64) -> bool {
+        (self.spans.iter()).any(|sp| sp.ball == ball && sp.what == State::Shield && sp.t0 < p && p < sp.t1)
+    }
+
     /// Whether the ball still stands at the picture's time `p`: until it pops, and through the standstill of the blow
     /// that pops it, which holds the picture at that very time: it is cracked through then, and bursts as it is let go.
     pub(crate) fn stands(&self, ball: usize, p: f64) -> bool {
@@ -289,7 +298,6 @@ fn hp_told(m: &Match) -> (Vec<Vec<Took>>, Vec<Vec<Healed>>) {
                         .find(|t| t.n == h.from_turn)
                         .unwrap_or(turn);
                     let (way, above) = driven(m, of, h);
-                    let special = matches!(of.play, Play::Special { .. });
                     let on_one = (h.t - turn.t_one).abs() < 1e-6 && super::camera::lands(turn);
                     let nth = took[ball].len() as u64;
                     took[ball].push(Took {
@@ -297,7 +305,7 @@ fn hp_told(m: &Match) -> (Vec<Vec<Took>>, Vec<Vec<Healed>>) {
                         held: if on_one { stop } else { 0.0 },
                         way,
                         above,
-                        size: size_of(h, all).max(if special { Size::Middle } else { Size::Small }),
+                        size: size_of(of, h, all),
                         from,
                         to: (hp[ball] / all).clamp(0.0, 1.0),
                         popped: h.popped,
@@ -394,6 +402,7 @@ pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]
     let lives = &d.pic.scene.lives;
     let cols = [Side::A, Side::B].map(|side| glass::worn_colour(d.color(side)));
     let alike = glass::apart(cols[0], cols[1]) < ALIKE;
+    let beat = d.bar() / 4.0;
     (m.balls.iter().enumerate())
         .map(|(i, b)| {
             let (level, old) = lives.level(i, now);
@@ -416,6 +425,7 @@ pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]
                     taken: 0.0,
                     maybe: 0.0,
                 },
+                rest: lives.popped(i).map_or(0.0, |t| rest(now - t, beat)),
             }
         })
         .collect()
@@ -568,31 +578,16 @@ pub(crate) fn shooters(d: &Draw, standing: &[PageBall], dim: f64, emitters: &mut
     }
 }
 
-/// The balls popping at the picture's time, drawn on the page under the balls still standing: where one popped (and
-/// stands on the page, [`super::cards::on_page`]), its rest inks in over half a beat; from then the relief stands the
-/// rest, as big as the page makes it. (Its glass is [`super::shatter`]'s.)
-pub(crate) fn pops(img: &mut Rgb8, d: &Draw) {
-    let (m, p, z) = (d.m(), d.p, d.z());
-    let lives = &d.pic.scene.lives;
-    let half = d.bar() / 8.0;
-    for (i, ball) in m.balls.iter().enumerate() {
-        let Some(t) = lives
-            .popped(i)
-            .filter(|&t| p >= t && super::cards::on_page(d.pic, i, p))
-        else {
-            continue;
-        };
-        let u = (p - t) / half;
-        if u < 1.0 {
-            let c = d.at(ball.x, ball.y);
-            rest(img, c, BALL_R * z, u);
-        }
+/// How big the rest sign on the mat of a ball is that popped `age` seconds ago, in beats of `beat` seconds, 0 to 1: it
+/// is written half a beat after the pop, once the glass has flown.
+fn rest(age: f64, beat: f64) -> f64 {
+    let (from, grows, least) = REST;
+    let u = (age - from * beat) / grows;
+    if u <= 0.0 {
+        0.0
+    } else {
+        lerp(least, 1.0, ss(0.0, 1.0, u))
     }
-}
-
-/// A quarter rest inking in at a popped ball's spot `c` (its radius `r` on the screen), in ink at strength `a`.
-fn rest(img: &mut Rgb8, c: (f64, f64), r: f64, a: f64) {
-    looks::draw_glyph(img, Glyph::Rest, Pose::at(c, 0.8 * r), INK_COL, a);
 }
 
 /// What the balls `standing` on the page of the world `w` wear over the kit's glass at the picture's time, drawn over

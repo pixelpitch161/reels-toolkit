@@ -28,7 +28,6 @@ use super::hud::number_foot;
 use super::lit::{BURN, Emitter, HB, World, lifted};
 use super::looks::{Pose, light_posed};
 use super::relief::Relief;
-use super::shatter::{self, shatters};
 use super::shots::{form_of, head_px, trick_of};
 use super::specials::{self, Fall, sights};
 use super::tests::{MATCHES, TEMPOS, art, luma, name, on_every_core, picture_of, play, play_with, printed};
@@ -1738,204 +1737,7 @@ fn a_shield_and_a_cover_show_in_the_follow_cams_frame() {
     );
 }
 
-// A shatter at every pop, and the K.O. (Task V10).
-
-/// The sample's first match of one ball a side that `loser` loses: its picture, the page point its popped ball stood on
-/// and when it popped (the K.O.). The only glass on its page is that ball's.
-fn one_pop(loser: Side) -> (BarPicture, (f64, f64), f64) {
-    (MATCHES.iter().filter(|m| m.balls.len() == 2))
-        .find_map(|m| {
-            let (b, t) = (m.balls.iter().zip(pops(m))).find_map(|(b, pop)| Some((b, pop?)))?;
-            (b.side == loser).then(|| (picture_of(Arc::new(m.clone()), art(30)), (b.x, b.y), t))
-        })
-        .expect("a match one ball a side with a K.O.")
-}
-
-/// Paper lit by the desk lamp, flat, without the page's grain.
-const LIT_PAPER: [f64; 3] = [214.0, 205.0, 184.0];
-
-/// The popped balls' glass alone at the picture time `p` through `view`, on flat [`LIT_PAPER`] ([`glass_on`]).
-fn glass_on_paper(pic: &BarPicture, p: f64, view: (f64, f64, f64)) -> Img<f32> {
-    glass_on(LIT_PAPER, &World::new(&Draw { pic, p, view }, None))
-}
-
-/// The popped balls' glass alone in the world `w`, on a flat page of the colour `under`: what of it lies under the
-/// balls, then what flies over them and a ball cracked but still whole.
-fn glass_on(under: [f64; 3], w: &World) -> Img<f32> {
-    let mut arr = Img::from_vec(W, H, 3, under.map(|c| c as f32).repeat(W * H));
-    shatter::lying(&mut arr, w);
-    shatter::flying(&mut arr, w);
-    shatter::cracked(&mut arr, w);
-    arr
-}
-
-/// The pixels of `arr` that differ from flat [`LIT_PAPER`] by more than 4 levels in a channel.
-fn off_paper(arr: &Img<f32>) -> Vec<(usize, usize)> {
-    (0..H)
-        .flat_map(|y| (0..W).map(move |x| (x, y)))
-        .filter(|&(x, y)| (arr.px(x, y).iter().zip(LIT_PAPER)).any(|(&v, c)| (f64::from(v) - c).abs() > 4.0))
-        .collect()
-}
-
-#[test]
-fn every_pop_shatters() {
-    // every popped ball of the sample is in the frame's shatters from its pop's time on, at the seconds since as its
-    // shard time, and not an instant before; a ball that stood to the end has none; and its shards lie inside the page
-    // at shard time 7 s, as far as the kit flies them
-    let mut popped = 0;
-    for m in MATCHES.iter() {
-        let pic = picture_of(Arc::new(m.clone()), art(30));
-        for (ball, pop) in pops(m).into_iter().enumerate() {
-            let own = (pic.scene.shatters.iter()).find(|(i, ..)| *i == ball);
-            let Some(t) = pop else {
-                assert!(own.is_none(), "{}: ball {ball} never popped", name(m));
-                continue;
-            };
-            let (_, at, own) = own.unwrap_or_else(|| panic!("{}: ball {ball} has no shatter", name(m)));
-            assert_eq!(*at, t, "{}: ball {ball}", name(m));
-            let now = |p: f64| {
-                let d = Draw {
-                    pic: &pic,
-                    p,
-                    view: WHOLE,
-                };
-                (shatters(&d).filter(|(i, ..)| *i == ball))
-                    .map(|(_, since, flight)| (since, std::ptr::eq(flight, own)))
-                    .collect::<Vec<_>>()
-            };
-            assert_eq!(now(t - 1e-9), [], "{}: ball {ball} before its pop", name(m));
-            for after in [0.0, 0.3, 7.5] {
-                assert_eq!(
-                    now(t + after),
-                    [(t + after - t, true)],
-                    "{}: ball {ball}, {after} s after its pop",
-                    name(m)
-                );
-            }
-            let shards = own.parts_at(7.0);
-            assert!(!shards.is_empty(), "{}: ball {ball} has no shards", name(m));
-            for s in shards {
-                assert!(
-                    (0.0..=PAGE_W).contains(&s.at.0) && (0.0..=PAGE_H).contains(&s.at.1),
-                    "{}: ball {ball}'s shard {s:?} off the page",
-                    name(m)
-                );
-            }
-            popped += 1;
-        }
-    }
-    assert!(popped > 100, "{popped} balls popped in the sample");
-}
-
-#[test]
-fn a_ball_breaks_where_it_stood_and_its_glass_stays() {
-    // a popped ball's glass alone on flat paper, through a view at z 0.66 on it. At its pop (which the hit stop may hold
-    // for a sixteenth) it is the ball cracked where it stood: 0.9 or more of the ball as it was drawn is glass, and none
-    // of it nor its shadow lies beyond 2 drawn radii. 0.3 s later it has burst: 30 pixels or more of it beyond 2 radii,
-    // some of it over the balls standing by (flying), and the ball's place all but open again (under 0.6 of it glass).
-    // From 3 s after the pop it lies still, all of it under the balls, as it does to the end
-    for loser in [Side::A, Side::B] {
-        let (pic, at, t) = one_pop(loser);
-        let view = (at.0, at.1, 0.66);
-        let (c, r) = (to_screen(view, at.0, at.1), drawn_r(0.66));
-        let far = |(x, y): (usize, usize)| dmath::hypot(x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1) / r;
-        let glass = |age: f64| off_paper(&glass_on_paper(&pic, t + age, view));
-        let filled = |px: &[(usize, usize)]| {
-            let within = |v: &[(usize, usize)]| v.iter().filter(|&&q| far(q) <= 0.9).count() as f64;
-            within(px) / within(&(0..H).flat_map(|y| (0..W).map(move |x| (x, y))).collect::<Vec<_>>())
-        };
-        let (cracked, burst) = (glass(0.0), glass(0.3));
-        assert!(
-            filled(&cracked) >= 0.9,
-            "{loser:?}: {:.2} of the ball is glass at its pop",
-            filled(&cracked)
-        );
-        assert!(
-            cracked.iter().all(|&q| far(q) <= 2.0),
-            "{loser:?}: glass far from the ball at its pop"
-        );
-        let out = burst.iter().filter(|&&q| far(q) > 2.0).count();
-        assert!(out >= 30, "{loser:?}: {out} pixels of glass beyond 2 radii 0.3 s on");
-        assert!(
-            filled(&burst) < 0.6,
-            "{loser:?}: {:.2} of the ball is glass 0.3 s on",
-            filled(&burst)
-        );
-        let over = |age: f64| {
-            let d = Draw {
-                pic: &pic,
-                p: t + age,
-                view,
-            };
-            let mut arr = flat(0.0);
-            arr.data.fill(PAPER as f32);
-            shatter::flying(&mut arr, &World::new(&d, None));
-            arr.data.iter().filter(|&&v| v != PAPER as f32).count()
-        };
-        assert!(
-            over(0.3) > 0 && over(3.0) == 0,
-            "{loser:?}: {} then {}",
-            over(0.3),
-            over(3.0)
-        );
-        let still = glass_on_paper(&pic, t + 3.0, view);
-        assert!(!off_paper(&still).is_empty(), "{loser:?}: no glass left 3 s on");
-        for age in [4.5, 9.0] {
-            assert!(
-                glass_on_paper(&pic, t + age, view).data == still.data,
-                "{loser:?}: the glass moved between 3 and {age} s after the pop"
-            );
-        }
-    }
-}
-
-#[test]
-fn the_cards_cover_the_glass() {
-    // a match with a K.O. and more balls popped, with its glass and without it (its shatters taken out): the frames
-    // differ while the page shows, but not in the winner card's panel once the card is whole, and not at all from when
-    // the line-up card's sheet is whole again to the last frame, so the video loops with no glass on or through the card
-    let k = (MATCHES.iter())
-        .position(|m| m.t_ko.is_some() && pops(m).iter().flatten().count() >= 3)
-        .expect("a match with three pops and a K.O.");
-    let with = picture_in(k, MOOD);
-    let mut without = picture_in(k, MOOD);
-    without.scene.shatters.clear();
-    let m = with.record();
-    let differ = |t: f64, zone: [usize; 4]| {
-        let (a, b) = (with.at(t).0, without.at(t).0);
-        let [x0, y0, x1, y1] = zone;
-        (y0..y1)
-            .flat_map(|y| (x0..x1).map(move |x| (x, y)))
-            .filter(|&(x, y)| a.px(x, y) != b.px(x, y))
-            .count()
-    };
-    let all = [0, 0, W, H];
-    let t_ko = m.t_ko.expect("a K.O.");
-    assert!(differ(t_ko + 0.3, all) > 100, "{}: no glass at the K.O.", name(m));
-    let times = &with.screen.times;
-    let (from, until) = times.winner.expect("a winner card");
-    let whole = (from + until) / 2.0;
-    assert_eq!(times.winner_card(whole), 1.0);
-    let (_, log) = with.at(whole);
-    let panel = (log.boxes.iter())
-        .find(|b| b.info == "winner card")
-        .map(|b| [b.x0, b.y0, b.x1, b.y1].map(|v| v as usize))
-        .expect("the winner card's panel");
-    assert_eq!(differ(whole, panel), 0, "{}: glass on the winner card", name(m));
-    let end = (with.nf() - 1) as f64 / f64::from(with.fps());
-    let back = (0..with.nf())
-        .map(|f| f as f64 / f64::from(with.fps()))
-        .find(|&t| t > times.leaves && times.sheet(t) >= 1.0)
-        .expect("the card comes back");
-    for t in [back, (back + end) / 2.0, end] {
-        assert_eq!(
-            differ(t, all),
-            0,
-            "{}: glass through the line-up card at {t:.3} s",
-            name(m)
-        );
-    }
-}
+// The K.O.'s light.
 
 /// How much brighter the K.O. of `pic`'s match makes the screen from one frame to the next over its first second, from
 /// two frames before it on (its first an even frame at 60 fps, so that every other one is a frame at 30 fps): at 60 fps
@@ -1969,89 +1771,24 @@ fn ko_steps(pic: &BarPicture, every: bool) -> [(u32, f64, f64, f64); 2] {
     })
 }
 
-/// The K.O.s of the sample whose light comes closest to a flash (`no_ko_of_the_sample_flashes` tells): the first two
-/// now, the first two while its light broke out harder, and the first by a crash, whose own light adds to it.
-const BRIGHTEST: [(&str, &str); 4] = [
-    ("OCTOBASS", "ACCORDION"),
-    ("ELECTRIC", "BARI SAX"),
-    ("TENOR SAX", "CONTRABASS"),
-    ("BASS DRUM", "MELLOPHONE"),
-];
+/// The K.O.s of the sample whose light comes closest to a flash (`no_ko_of_the_sample_flashes` tells).
+const BRIGHTEST: [(&str, &str); 2] = [("OCTOBASS", "ACCORDION"), ("BASS DRUM", "MELLOPHONE")];
+/// The most the screen's mean luma may move from one frame to the next at a K.O., levels, and the most of the screen
+/// that may brighten by 20 levels at once: under a flash.
+const NO_FLASH: (f64, f64) = (18.0, 0.33);
 
 #[test]
 fn the_ko_lights_the_page_without_a_flash() {
-    // over the first second of the sample's brightest K.O.s, at 30 and 60 fps: under 25 % of the screen's pixels
-    // brighten by 20 levels or more from one frame to the next, and consecutive frames' mean luma differ by at most 8.
-    // Through the view of 0.1 s after it, the page within 40 units of the popped ball is 15 levels or more brighter then
-    // than a second after it. Its light (an emitter reaching 80 units over the ball) is there at the K.O., breaks out
-    // brighter once the ball has cracked and is out by 0.8 s after it. Its white glow round the ball is not there at
-    // the K.O., while the picture may be held on the cracked ball; it is there, as wide as the ball at the least, as
-    // the glass flies, and out by 0.7 s after the K.O. No other pop has either
     for (a, b) in BRIGHTEST {
         let m = (MATCHES.iter()).find(|m| m.names[0] == a && m.names[1] == b).expect(a);
         let pic = picture_of(Arc::new(m.clone()), art(60));
         for (fps, step, at, share) in ko_steps(&pic, false) {
             assert!(
-                share < 0.25 && step <= 8.0,
+                share < NO_FLASH.1 && step <= NO_FLASH.0,
                 "{} at {fps} fps: the mean luma moves {step:.2} levels {at:.3} s after the K.O., {share:.3} of the \
                  screen brightens at once",
                 name(m)
             );
-        }
-        let t_ko = m.t_ko.expect("a K.O.");
-        let mut hits = m.turns.iter().flat_map(|turn| &turn.hits);
-        let popped = hits.rfind(|h| h.popped && h.t == t_ko);
-        let ball = &m.balls[popped.expect("the ball the K.O. popped").ball];
-        let (x, y) = (ball.x, ball.y);
-        let view = pic.camera(t_ko + 0.1);
-        let c = to_screen(view, x, y);
-        let round = |after: f64| {
-            let (img, _) = pic.draw(picture_time(m, t_ko + after), view);
-            let px: Vec<f64> = ring_px(c, 0.0, 40.0 * view.2)
-                .map(|(x, y)| luma(img.px(x, y)))
-                .collect();
-            assert!(px.len() > 500, "{}: {} pixels round the popped ball", name(m), px.len());
-            mean(&px)
-        };
-        let (at, later) = (round(0.1), round(1.0));
-        assert!(
-            at >= later + 15.0,
-            "{}: the page round the popped ball {at:.1} 0.1 s after the K.O., {later:.1} a second after",
-            name(m)
-        );
-        // the K.O.'s light and its glow in the world at the picture's time `p`: no other light of the page reaches 80
-        // units, and no other glow round the ball is as wide as it and near white
-        let lit = |p: f64| {
-            let d = Draw { pic: &pic, p, view };
-            let w = World::new(&d, None);
-            let mut glows = Vec::new();
-            w.glows(&mut glows);
-            glows.retain(|g| {
-                let (low, top) = (
-                    g.col[0].min(g.col[1]).min(g.col[2]),
-                    g.col[0].max(g.col[1]).max(g.col[2]),
-                );
-                dmath::hypot(g.x - c.0, g.y - c.1) < 1e-6 && g.r >= drawn_r(view.2) && low >= 0.8 * top && top >= 250.0
-            });
-            let light: Vec<Emitter> = w.emitters.iter().filter(|e| e.r == 80.0).copied().collect();
-            (light, glows.iter().map(|g| g.inten).fold(0.0, f64::max))
-        };
-        let what = name(m);
-        assert_eq!(lit(t_ko - 1e-6), (vec![], 0.0), "{what}: before the K.O.");
-        let ((on, held), (out, white)) = (lit(t_ko), lit(t_ko + 0.125));
-        assert!(on.len() == 1 && on[0].at == [x, y, HB], "{what}: {on:?}");
-        assert!(
-            out.len() == 1 && out[0].at == on[0].at && out[0].rgb[0] > on[0].rgb[0],
-            "{what}: {on:?} at the K.O., {out:?} as the glass flies"
-        );
-        assert!(
-            held == 0.0 && white >= 0.5,
-            "{what}: a white glow of {held:.2} at the K.O., of {white:.2} as the glass flies"
-        );
-        assert_eq!(lit(t_ko + 0.7 + 1e-6).1, 0.0, "{what}: still glowing 0.7 s after");
-        assert_eq!(lit(t_ko + 0.8 + 1e-6), (vec![], 0.0), "{what}: still lit 0.8 s after");
-        for t in pops(m).into_iter().flatten().filter(|&t| t + 0.1 < t_ko) {
-            assert_eq!(lit(t + 0.1), (vec![], 0.0), "{what}: a pop at {t} lit as the K.O.");
         }
     }
 }

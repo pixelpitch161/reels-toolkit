@@ -11,12 +11,13 @@
 //!   side lights); the balls (each standing on the page, [`balls::glass`], then the line-up card's,
 //!   [`Cards::glass`](super::cards::Cards::glass)); no surfaces, solids or people (the page is the backdrop), and no
 //!   lens or beam. The kit draws it with the page's stages as its hooks ([`BarWorld`]):
-//!   - `backdrop`: the lit page ([`World::backdrop`]), the balls popping on it ([`balls::pops`]), the popped balls'
-//!     glass on it ([`shatter::lying`]) and, while the line-up card shows, its sheet; the depth is left far;
-//!   - `over_world`: a lights-out's dark on the balls the kit drew standing on the page ([`glass_lamp`]), the glass
-//!     flying over them ([`shatter::flying`]), then what is drawn over them in light ([`World::over_world`]: each
-//!     turn's sight, what the balls wear, each turn's target ring, its shots and its hits' sparks) and a ball cracked
-//!     but still whole ([`shatter::cracked`]); the line-up card's sheet covers them as much as it shows;
+//!   - `backdrop`: the lit page ([`World::backdrop`]) with the mats on it, what the balls lost lying on it
+//!     ([`strike::litter::under`]), what the shows draw behind the balls ([`strike::under`]), the balls themselves
+//!     ([`balls::draw`]) and, while the line-up card shows, its sheet; the depth is left far;
+//!   - `over_world`: what is drawn over the balls in light ([`World::over_world`]: each turn's sight, what the balls
+//!     wear, each turn's target ring and its shots), what the balls just lost flying over them
+//!     ([`strike::litter::over`]) and what the shows draw over them ([`strike::over`]); the line-up card's sheet covers
+//!     them as much as it shows;
 //!   - `glows`: [`World::glows`], as the world made them (each already as strong as the mood's `glow_k` makes it);
 //!   - `after_grade`: the mood's vignette in place of the kit's, each pixel times the mood's over the kit's, and no
 //!     scrim over the line-up card's rows, as much as its sheet shows.
@@ -28,11 +29,11 @@ use bf_core::dmath;
 
 use super::cards::{CARD_Y, cover};
 use super::lit::World;
-use super::{ShownBall, balls, shatter, strike};
+use super::{ShownBall, balls, strike};
 use crate::boxlook::{CrowdNow, Drawn, DrawnBall, FloorSpec, Frame, Hooks, KitOptions, Pic, PostNow, Shot, View};
 use crate::config::{W, lerp};
 use crate::img::{Img, Rgb8};
-use crate::{np, post};
+use crate::post;
 
 /// The kit's floor: the page, a ball on it the engine's.
 pub(crate) const FLOOR: FloorSpec = FloorSpec {
@@ -145,33 +146,27 @@ struct BarWorld<'w, 'a> {
 }
 
 impl Hooks for BarWorld<'_, '_> {
-    /// The lit page, the balls popping on it, the popped balls' glass and the line-up card's sheet while the card
-    /// shows. The pops are drawn on bytes, as the page holds whole steps of 5 and the kit cuts the backdrop to bytes
-    /// after it.
+    /// The lit page with its mats, what the balls lost lying on it, what the shows draw behind the balls, the balls,
+    /// and the line-up card's sheet while the card shows.
     fn backdrop(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View) {
-        let (w, d) = (self.w, self.w.d);
+        let w = self.w;
         w.backdrop(arr);
-        let mut img = bytes(arr);
-        balls::pops(&mut img, d);
-        floats(&img, arr);
-        shatter::lying(arr, w);
+        strike::litter::under(arr, w);
         strike::under(arr, w);
         balls::draw(arr, w);
         strike::on_balls(arr, w);
-        d.pic.screen.cards.sheet(w, arr);
+        w.d.pic.screen.cards.sheet(w, arr);
     }
 
-    /// Over the balls the kit drew: a lights-out's dark on those standing on the page ([`dim_balls`]), the glass flying
-    /// over them ([`shatter::flying`]), then what the world draws over them in light ([`World::over_world`]: the
-    /// sights, what the balls wear, the target rings, the shots and the hits' sparks) and a ball cracked but still
-    /// whole ([`shatter::cracked`]). The line-up card's sheet covers them all as much as it shows.
+    /// Over the balls: what the world draws over them in light ([`World::over_world`]: the sights, what the balls wear,
+    /// the target rings and the shots), what the balls just lost flying, then what the shows draw over it all. The
+    /// line-up card's sheet covers them all as much as it shows.
     fn over_world(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View, _drawn: &[DrawnBall]) {
         let w = self.w;
         let before = (w.sheet > 0.0).then(|| arr.clone());
-        shatter::flying(arr, w);
         w.over_world(arr);
+        strike::litter::over(arr, w);
         strike::over(arr, w);
-        shatter::cracked(arr, w);
         if let Some(before) = before {
             cover(arr, &before, w.sheet);
         }
@@ -204,23 +199,6 @@ impl Hooks for BarWorld<'_, '_> {
                 }
             }
         }
-    }
-}
-
-/// The picture `arr` as bytes (`np.clip(arr, 0, 255).astype(np.uint8)`, as the kit cuts it).
-fn bytes(arr: &Img<f32>) -> Rgb8 {
-    Img::from_vec(
-        arr.w,
-        arr.h,
-        arr.c,
-        arr.data.iter().map(|&v| np::clip_u8_f32(v)).collect(),
-    )
-}
-
-/// The bytes `img` back into the picture `arr`.
-fn floats(img: &Rgb8, arr: &mut Img<f32>) {
-    for (o, &v) in arr.data.iter_mut().zip(&img.data) {
-        *o = f32::from(v);
     }
 }
 
