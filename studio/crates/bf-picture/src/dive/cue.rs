@@ -123,6 +123,8 @@ pub struct Cues {
     pub outs: Vec<Exit>,
     /// The side that is left at the end.
     pub winner: Option<u8>,
+    /// When the victory starts, a bar line after the last knock-out ([`Clock::victory`]), when somebody wins.
+    pub victory: Option<f64>,
     /// Hits that show later than the record has them, because a wave gets there later.
     pub late: Vec<Late>,
 }

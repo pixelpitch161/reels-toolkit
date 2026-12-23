@@ -318,10 +318,8 @@ impl Cards {
                 won,
             ))
         });
-        // (the camera closes in by the record, a bar's start after the last knock-out)
-        let t_close = m
-            .t_ko()
-            .map_or(f64::INFINITY, |k| ((k / bar + 1e-9).floor() + 1.0) * bar);
+        // (the camera has closed in as the victory starts)
+        let t_close = m.t_ko().map_or(f64::INFINITY, |k| f64::from(m.clock.victory(k)) * bar);
         let mut cards = Cards {
             kind: m.kind,
             geo: *geo,

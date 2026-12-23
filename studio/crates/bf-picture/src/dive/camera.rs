@@ -835,7 +835,7 @@ impl<'a> Film<'a> {
                 to,
                 lands: None,
             });
-            let (from, close) = (to + 0.4 * beat, ((o.t / bar + 1e-9).floor() + 1.0) * bar);
+            let (from, close) = (to + 0.4 * beat, self.cues.victory.unwrap_or(to));
             gaps.push(Gap {
                 from,
                 to: close.max(from + 1.6 * beat),

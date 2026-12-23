@@ -4,8 +4,8 @@
 //!
 //! Stages, in order ([`JobEvent::Stage`]): [`stage::SOUNDTRACK`] (the picture is built, and a clip's soundtrack),
 //! [`stage::CHECKS`] (a whole video only), [`stage::FRAMES`], [`stage::ENCODE`], [`stage::VERIFY`],
-//! [`stage::SAVE`]. The checks before the render: `safezone`, `levels`, `loudness`, `pushes_on_grid` and
-//! `ko_in_window` (Stage Dive's own, [`crate::checks::dive`]), `loop_picture` and `loop_audio`. As for boxing, a whole
+//! [`stage::SAVE`]. The checks before the render: `safezone`, `levels`, `loudness`, `hits_on_beat`, `ko_in_window` and
+//! `same_ending` (Stage Dive's own, [`crate::checks::dive`]), `loop_picture` and `loop_audio`. As for boxing, a whole
 //! video's soundtrack is made beside the frames the checks draw ([`sound_beside_with`]); before its checks its end is
 //! joined to its start when the loop check of the sound would fail ([`join_loop_audio`], as boxing's render fixes it).
 //! None of the checks stops the render: a failed one is only noted ([`never_stop`]). The finished file gets the `mp4_` checks; one
@@ -26,17 +26,19 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-use bf_content::{ContentError, build_dive_soundtrack, build_old_dive_picture, dive_levels};
+use bf_content::{ContentError, DiveSound, build_dive_picture, build_dive_soundtrack, dive_levels};
 use bf_core::fightfile::{FightFile, Game};
+use bf_dive::clock::VIDEO;
+use bf_dive::record::Match;
 use bf_picture::Rgb8;
 use bf_picture::dive::DivePicture;
+use bf_picture::dive::cue::Cues;
 use bf_picture::ring::FrameReport;
 use bf_picture::ui::DrawLog;
 use bf_sound::master::Soundtrack;
-use bf_stagedive::record::Match;
 
 use crate::ExportError;
-use crate::checks::dive::{dive_band_levels, dive_loudness, ko_in_window, over_band_aims, pushes_on_grid};
+use crate::checks::dive::{dive_band_levels, dive_loudness, hits_on_beat, ko_in_window, over_band_aims, same_ending};
 use crate::checks::{CheckResult, Kept, as_wav16, check_frames, in_turn, loop_audio, never_stop};
 use crate::encode::{Ffmpeg, find_ffmpeg};
 use crate::fix::{Fixed, join_loop_audio, with_notes};
@@ -89,16 +91,14 @@ fn dive_job_with(
             ff.seed.unwrap_or_default()
         )));
     }
-    if m.t_ko.is_none() {
+    if m.t_ko().is_none() {
         return Err(ExportError::Content(format!(
-            "Seed {} has no K.O. before the turns run out, so it has no video; choose another seed (ballfight search \
+            "Seed {} has no winner before the video ends, so it has no video; choose another seed (ballfight search \
              lists seeds that fit).",
             m.seed
         )));
     }
-    let frames = frames_to_make(opts, &|fps| {
-        (bf_stagedive::time::VIDEO * f64::from(fps)).round() as usize
-    })?;
+    let frames = frames_to_make(opts, &|fps| (VIDEO * f64::from(fps)).round() as usize)?;
     let pair = |k: usize| ff.fighters.get(k).map_or("", String::as_str);
     let names = [pair(0), pair(1)];
     let saved = FightFile {
@@ -117,7 +117,7 @@ fn dive_job_with(
 
 /// Every check a Stage Dive video gets before its render ([`run_dive_job`]'s [`stage::CHECKS`]), on the soundtrack
 /// and the 30 fps frames the render would make of the recorded match `m` under `ff`: `safezone`, `levels`,
-/// `loudness`, `pushes_on_grid`, `ko_in_window`, `loop_picture`, `loop_audio`, each as measured on the sound and
+/// `loudness`, `hits_on_beat`, `ko_in_window`, `same_ending`, `loop_picture`, `loop_audio`, each as measured on the sound and
 /// picture as built (before the render's fix of the loop point, and not noted through [`never_stop`]), for
 /// `ballfight check`.
 ///
@@ -130,8 +130,8 @@ pub fn dive_pre_render(
     cancel: &AtomicBool,
 ) -> Result<Vec<CheckResult>, ExportError> {
     let st = build_dive_soundtrack(m, ff)?;
-    let pic = build_old_dive_picture(m, ff, 30)?;
-    let sound = || sound_and_match(ff, m, &st, cancel);
+    let pic = build_dive_picture(m.clone(), ff, 30)?;
+    let sound = || sound_and_match(ff, m, pic.cues(), &st, cancel);
     Ok(dive_checks(&pic, 30, &sound, workers, cancel)?.0)
 }
 
@@ -150,7 +150,7 @@ impl DiveJob<'_> {
     fn make(&self, tmp: &mut TempFolder, stop: &dyn Fn() -> Result<(), ExportError>) -> Result<(), ExportError> {
         let (ff, on) = (self.ff, self.out.on);
         on(JobEvent::Stage(stage::SOUNDTRACK));
-        let pic = build_old_dive_picture(self.m, ff, self.out.fps)?;
+        let pic = build_dive_picture(self.m.clone(), ff, self.out.fps)?;
         stop()?;
         // a clip has no checks: its soundtrack is made here; a whole video's is made beside the frames the checks draw
         let mut st = if self.out.whole {
@@ -174,7 +174,7 @@ impl DiveJob<'_> {
                 .into_iter()
                 .collect()
             };
-            let measure = |st: &Soundtrack| sound_and_match(ff, self.m, st, self.out.cancel);
+            let measure = |st: &Soundtrack| sound_and_match(ff, self.m, pic.cues(), st, self.out.cancel);
             let ((results, drew), sound_made, fixes) =
                 sound_beside_with(&build, &fix, &measure, self.out.cancel, |sound| {
                     dive_checks(&pic, self.out.fps, sound, self.out.workers, self.out.cancel)
@@ -194,15 +194,23 @@ impl DiveJob<'_> {
     }
 }
 
-/// What the checks beside the frames found, in this order: `levels`, `loudness`, `loop_audio`, `pushes_on_grid` and
-/// `ko_in_window`; or why the levels they read could not be measured.
-type BesideChecks = Result<[CheckResult; 5], ExportError>;
+/// What the checks beside the frames found, in this order: `levels`, `loudness`, `loop_audio`, `hits_on_beat`,
+/// `ko_in_window` and `same_ending`; or why the sound could not be measured.
+type BesideChecks = Result<[CheckResult; 6], ExportError>;
 
 /// The checks a Stage Dive runs beside its frames, one after another ([`in_turn`]): the levels over the band, the
-/// loudness and the loop's sound of the soundtrack `st`, and the match's own two. `None` once `cancel` is set.
-fn sound_and_match(ff: &FightFile, m: &Match, st: &Soundtrack, cancel: &AtomicBool) -> Option<BesideChecks> {
-    let measured = dive_levels(m, ff, st).and_then(|levels| Ok((over_band_aims(m, ff, st)?, levels)));
-    let (aims, levels) = match measured {
+/// loudness and the loop's sound of the soundtrack `st`, and the match's own three, with its picture's `cues`. `None` once
+/// `cancel` is set.
+fn sound_and_match(
+    ff: &FightFile,
+    m: &Match,
+    cues: &Cues,
+    st: &Soundtrack,
+    cancel: &AtomicBool,
+) -> Option<BesideChecks> {
+    let measured =
+        dive_levels(m, ff, st).and_then(|levels| Ok((over_band_aims(m, ff, st)?, levels, DiveSound::of(m)?.score)));
+    let (aims, levels, score) = match measured {
         Ok(found) => found,
         Err(e) => return Some(Err(e.into())),
     };
@@ -212,8 +220,9 @@ fn sound_and_match(ff: &FightFile, m: &Match, st: &Soundtrack, cancel: &AtomicBo
             &|| dive_band_levels(&levels, &aims),
             &|| dive_loudness(&levels),
             &|| loop_audio(&master),
-            &|| pushes_on_grid(m),
+            &|| hits_on_beat(m, cues, &score),
             &|| ko_in_window(m),
+            &|| same_ending(m, cues),
         ],
         cancel,
     )?
@@ -271,13 +280,14 @@ fn checks_beside(
         let why = unmeasured.into_inner().unwrap_or_else(|e| e.into_inner());
         return Err(why.unwrap_or_else(ExportError::cancelled));
     };
-    let [levels_r, loudness_r, loop_audio_r, grid_r, window_r] = beside;
+    let [levels_r, loudness_r, loop_audio_r, beat_r, window_r, ending_r] = beside;
     let results = vec![
         frames.safezone,
         levels_r,
         loudness_r,
-        grid_r,
+        beat_r,
         window_r,
+        ending_r,
         frames.loop_picture,
         loop_audio_r,
     ];

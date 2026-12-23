@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use bf_core::fightfile::FightFile;
+use bf_dive::record::Match;
 use bf_export::{EncodeSpeed, ExportError, JobEvent, JobOpts, find_ffmpeg, run_dive_job, stage};
-use bf_stagedive::record::Match;
 use bf_testdata::repo_root;
 
 /// A folder of this test's own, removed when dropped.
@@ -40,7 +40,7 @@ fn sample() -> (FightFile, Match) {
     let ff = FightFile::parse(&text).expect("the sample parses");
     let seed = ff.seed.expect("the sample's seed");
     let m = bf_content::dive_match(&ff, seed).expect("a Stage Dive");
-    assert!(m.t_ko.is_some(), "seed {seed} has no K.O.");
+    assert!(m.t_ko().is_some(), "seed {seed} has no K.O.");
     (ff, m)
 }
 

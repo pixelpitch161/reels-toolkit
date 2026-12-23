@@ -828,6 +828,7 @@ impl<'m> Show<'m> {
             extras: self.extras,
             outs: self.outs,
             winner: self.m.winner,
+            victory: self.m.t_ko().map(|t| 4.0 * f64::from(self.m.clock.victory(t))),
             late: self.late,
         }
     }
@@ -865,6 +866,7 @@ fn in_seconds(mut cues: Cues, beat: f64) -> Cues {
         s(&mut o.t);
         s(&mut o.lands);
     }
+    cues.victory.iter_mut().for_each(s);
     for l in &mut cues.late {
         s(&mut l.t);
         s(&mut l.by);

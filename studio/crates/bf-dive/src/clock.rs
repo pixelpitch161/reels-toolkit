@@ -17,6 +17,10 @@ pub const LV3_AT: f64 = 24.0;
 pub const VIDEO: f64 = 61.0;
 /// How many beats before its hit a turn starts.
 pub const WALK_BEATS: f64 = 3.0;
+/// How many beats somebody who is knocked out flies before the crowd catches it, when its way is clear.
+pub const FLIGHT: f64 = 1.5;
+/// How many bars of victory follow the last knock-out, and how many bars after it they start at the earliest.
+pub const VICTORY: (u32, f64) = (2, 0.5);
 
 /// The video beat turn `n` (from 1) hits on.
 pub fn hit_beat(n: u32) -> f64 {
@@ -75,6 +79,17 @@ impl Clock {
         (1..).find(|&n| self.t_hit(n) >= secs - 1e-9).unwrap_or(u32::MAX)
     }
 
+    /// The bar, counted from 0, that the victory starts with after the last knock-out at `t_ko` seconds, for the music and
+    /// the picture alike: the first bar line half a bar or more after it, early enough for all of the victory
+    /// ([`VICTORY`]) in the video, and never before the knock-out.
+    pub fn victory(&self, t_ko: f64) -> u32 {
+        let line = |bars: f64| (bars - 1e-9).ceil().max(0.0) as u32;
+        let ko = t_ko / self.bar;
+        line(ko + VICTORY.1)
+            .min(self.bars.saturating_sub(VICTORY.0))
+            .max(line(ko))
+    }
+
     /// The turns whose hit lands in [`KO_WINDOW`], in order: at least one at every tempo from 80 bpm up.
     pub fn ko_turns(&self) -> Vec<u32> {
         let window = |n: &u32| self.t_hit(*n) <= KO_WINDOW.1;
@@ -110,6 +125,28 @@ mod tests {
             let clock = Clock::of_tempo(f64::from(bars) * 240.0 / VIDEO);
             assert_eq!(clock.bars, bars);
             assert!(!clock.ko_turns().is_empty(), "{bars} bars");
+        }
+    }
+
+    /// A knock-out on the big beat waits for the next bar line, one half a bar later or more for the one after it; near the
+    /// end of the video the victory moves earlier, but never before the knock-out.
+    #[test]
+    fn the_victory_follows_the_knock_out() {
+        let clock = Clock::of_tempo(118.0);
+        assert_eq!(clock.bars, 30);
+        let after = |bars: f64| clock.victory(bars * clock.bar);
+        let want = [
+            (25.0, 26),
+            (25.5, 26),
+            (25.625, 27),
+            (26.25, 27),
+            (27.0, 28),
+            (28.0, 28),
+            (28.5, 29),
+            (0.0, 1),
+        ];
+        for (ko, bar) in want {
+            assert_eq!(after(ko), bar, "a knock-out {ko} bars in");
         }
     }
 

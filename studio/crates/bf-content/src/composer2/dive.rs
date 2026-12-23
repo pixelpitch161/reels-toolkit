@@ -20,8 +20,8 @@ mod turns;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bf_barfight::time::VICTORY_BARS;
 use bf_core::harmony::Harmony;
+use bf_dive::clock::VICTORY;
 use bf_sound::music::MusicCtx;
 use bf_sound::music::bar::SEAM_IN;
 use bf_sound::music::dive::{DiveScore, DiveTurn};
@@ -107,7 +107,7 @@ pub fn write_dive_turns(
             busy: [busy(v), 0],
             backing: [None, None],
         };
-        let solo = writer::write_solo(&brief, 0, score.victory as i64 * 16, VICTORY_BARS);
+        let solo = writer::write_solo(&brief, 0, score.victory as i64 * 16, VICTORY.0 as usize);
         lead_solo = performer::perform_solo(&solo, sheets[v], guide, &clock);
     }
     let mut written = Written::default();

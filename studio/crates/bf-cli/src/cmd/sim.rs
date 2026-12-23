@@ -7,7 +7,8 @@
 //! shot made the K.O.). `--json` gives the match's own `ko_turn` and `t_ko`, as its record has them.
 //!
 //! A Stage Dive file (`game = "stage_dive"`) plays the seed's match instead, prints one line a turn ("t13 A1 FLUTE
-//! walks 2, shoves B2 EUPHONIUM off the front") and the outcome, and `--out` writes the match as JSON.
+//! walks 2, plays LV2 FLUTTER TONGUE: B2 EUPHONIUM -120; B2 EUPHONIUM is out") and the outcome, and `--out` writes the
+//! match as JSON.
 
 use std::path::{Path, PathBuf};
 
@@ -119,7 +120,7 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
 fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     let seed = seed_of(ff, &a.fight, a.seed)?;
     new_file(&a.out)?;
-    let m = dive::play(ff, &a.fight, seed, true)?;
+    let m = dive::play(ff, &a.fight, seed)?;
     stopped(ctx, "the match")?;
     let value = dive::match_json(&m)?;
     write_new(&a.out, format!("{}\n", json_text(&value)).as_bytes())?;
@@ -131,25 +132,25 @@ fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
             "kind": m.kind.word(),
             "winner": m.winner,
             "winner_side": m.winner.map(|w| dive::letter(usize::from(w)).to_string()),
-            "t_ko": m.t_ko,
+            "t_ko": m.t_ko(),
             "turns": m.turns.len(),
             "hash": dive::match_hash(&m)?,
             "out": a.out.display().to_string(),
         }));
     } else {
-        for t in &m.turns {
-            say(&dive::turn_line(&m, t));
+        for line in dive::turn_lines(&m) {
+            say(&line);
         }
-        let outcome = match (m.winner, m.t_ko) {
+        let outcome = match (m.winner, m.t_ko()) {
             (Some(w), Some(t)) => format!(
                 "{} wins by K.O. at {}",
                 dive::side_named(sides, usize::from(w)),
                 secs(t)
             ),
-            _ => "no K.O.".to_string(),
+            _ => "nobody wins before the video ends".to_string(),
         };
         say(&format!(
-            "seed {seed}: {outcome} after {} turns; saved {}",
+            "seed {seed}: {outcome}, {} turns; saved {}",
             m.turns.len(),
             a.out.display()
         ));

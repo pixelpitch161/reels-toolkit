@@ -22,7 +22,7 @@ pub fn has_moves(game: Game, name: &str) -> bool {
         // the roster is Boxing's own table: every fighter comes with its weapon and its three abilities
         Game::Boxing => roster().iter().any(|f| f.name == name),
         Game::BarFight => bf_barfight::kit::kit(name).is_some(),
-        Game::StageDive => bf_stagedive::kit::kit(name).is_some(),
+        Game::StageDive => bf_dive::kit::kit(name).is_some(),
     }
 }
 
@@ -44,7 +44,7 @@ fn no_moves(game: Game, name: &str) -> String {
     match game {
         Game::Boxing => format!("{name} has no Boxing moves yet"),
         Game::BarFight => BarError::NoKit(name.to_string()).to_string(),
-        Game::StageDive => bf_stagedive::kit::no_moves(name),
+        Game::StageDive => bf_dive::kit::no_moves(name),
     }
 }
 
@@ -78,12 +78,12 @@ mod tests {
     /// fighters of their tables and nobody else. A name nobody has is in none of them.
     #[test]
     fn each_game_answers_from_its_own_moves() {
-        let dive = &bf_stagedive::kit::KITS;
+        let dive = &bf_dive::kit::KITS;
         for f in roster() {
             assert!(has_moves(Game::Boxing, &f.name), "{} boxes", f.name);
             let kits = KITS.iter().filter(|k| k.fighter == f.name).count();
             assert_eq!(has_moves(Game::BarFight, &f.name), kits == 1, "{}: {kits} kits", f.name);
-            let rows = dive.iter().filter(|k| k.fighter == f.name).count();
+            let rows = dive.iter().filter(|k| k.key == f.name).count();
             assert_eq!(
                 has_moves(Game::StageDive, &f.name),
                 rows == 1,

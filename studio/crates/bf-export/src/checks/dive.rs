@@ -1,29 +1,37 @@
-//! Stage Dive's own checks (design sections 5 and 9), read from the recorded [`Match`] and its soundtrack's
-//! [`DiveLevels`]. Every one gives a [`CheckResult`]; the render job notes a failed one and goes on
+//! Stage Dive's own checks (design `docs/studio/2026-12-23-stage-dive-full-health-design.md` section 9): the match's
+//! record against what is drawn of it (the director's [`Cues`]) and what is played of it (the music's [`DiveScore`]), and
+//! its soundtrack's [`DiveLevels`]. Every one gives a [`CheckResult`]; the render job notes a failed one and goes on
 //! ([`super::never_stop`]).
 //!
 //! | Check (`name`) | Passes when |
 //! | --- | --- |
-//! | `pushes_on_grid` | every step, push and dive of every turn lands where the turn clock puts it ([`pushes_on_grid`]) |
-//! | `ko_in_window` | the K.O. dive lands inside [`KO_WINDOW`] ([`ko_in_window`]) |
+//! | `hits_on_beat` | every turn's steps and hits are on the beat grid, and are drawn and played there ([`hits_on_beat`]) |
+//! | `ko_in_window` | the last knock-out lands inside [`KO_WINDOW`] ([`ko_in_window`]) |
+//! | `same_ending` | whoever goes out and whoever wins is the same in the fight and in the picture ([`same_ending`]) |
 //! | `loudness` | the soundtrack is at [`loud::TARGET`] LUFS, within [`loud::WITHIN`] ([`dive_loudness`]) |
 //! | `levels` | each instrument stands within [`LEVEL_WITHIN`] dB of its place over the band ([`dive_band_levels`]) |
 
 use bf_content::dive_soundtrack::dive_buses;
 use bf_content::{ContentError, DiveLevels, DiveSound};
 use bf_core::fightfile::FightFile;
-use bf_core::turns::KO_WINDOW;
+use bf_dive::clock::{KO_WINDOW, hit_beat};
+use bf_dive::record::{Cause, Match, Play, Turn, What};
+use bf_picture::dive::cue::Cues;
 use bf_sound::heard;
 use bf_sound::master::Soundtrack;
+use bf_sound::music::dive::{DiveScore, DiveTurn};
 use bf_sound::polish::{self, loud};
-use bf_stagedive::power::What;
-use bf_stagedive::record::{Match, Turn};
-use bf_stagedive::time::TurnTimes;
 
 use super::CheckResult;
 
 /// How far a time may be from the grid, in seconds: 1 ms.
 pub const GRID_TOLERANCE: f64 = 0.001;
+
+/// How far a step may be seen to land from the grid, in seconds: less than a frame.
+const SEEN: f64 = 0.01;
+
+/// The finest part of a beat that something in a turn falls on: a thirty-second note.
+const FINEST: f64 = 0.125;
 
 /// How far an instrument may stand from its place over the band, in dB (as boxing's master holds it).
 pub const LEVEL_WITHIN: f64 = 1.5;
@@ -33,180 +41,179 @@ fn same(a: f64, b: f64) -> bool {
     (a - b).abs() <= GRID_TOLERANCE
 }
 
-/// Whether `t` lands on a sixteenth of turn `turn`'s second bar (the one is the first).
-fn in_second_bar(turn: &Turn, t: f64, sixteenth: f64) -> bool {
-    let j = ((t - turn.t_one) / sixteenth).round();
-    (0.0..16.0).contains(&j) && same(t, turn.t_one + j * sixteenth)
+/// Whether `t` is one of `times`.
+fn among(t: f64, times: &[f64]) -> bool {
+    times.iter().any(|&x| same(x, t))
 }
 
-/// The first thing in turn `turn` that is off the turn clock, in a sentence, or `None` when all of it is on it.
-fn off_grid(m: &Match, turn: &Turn) -> Option<String> {
-    let (c, n) = (&m.clock, turn.n);
-    let beat = c.beat();
-    let sixteenth = beat / 4.0;
+/// The first thing of turn `turn` that is off the beat, or not drawn (its act among the `cues`) or not played (`tune`)
+/// where it is, in a sentence; `None` when all of it is where it belongs.
+fn off_beat(m: &Match, turn: &Turn, tune: &DiveTurn, cues: &Cues) -> Option<String> {
+    let (n, big) = (turn.sn, m.clock.t_hit(turn.n));
     let at = |t: f64| format!("{t:.3} s");
-    if !same(turn.t_start, c.t_aim(n)) || !same(turn.t_one, c.t_one(n)) || !same(turn.t_end, c.t_end(n)) {
+    let Some(act) = cues.acts.iter().find(|a| a.sn == n) else {
+        // (somebody who can neither walk nor hit just stands there)
+        let stands = turn.steps == 0 && !matches!(turn.play, Play::Move(_));
+        return (!stands).then(|| format!("turn {n} isn't drawn"));
+    };
+    let heard = tune.bar as f64 * m.clock.bar;
+    if !same(act.t_one, big) || !same(heard, big) {
         return Some(format!(
-            "turn {n} runs {} to {} with its one at {}, where the clock puts {} to {} and {}",
-            at(turn.t_start),
-            at(turn.t_end),
-            at(turn.t_one),
-            at(c.t_aim(n)),
-            at(c.t_end(n)),
-            at(c.t_one(n))
+            "turn {n}'s big beat is at {}, drawn at {} and played at {}",
+            at(big),
+            at(act.t_one),
+            at(heard)
         ));
     }
-    let want = c.step_times(n, turn.steps.len().min(3) as u8);
-    let steps: Vec<f64> = turn.steps.iter().map(|s| s.0).collect();
-    if steps.len() != want.len() || steps.iter().zip(&want).any(|(a, b)| !same(*a, *b)) {
-        return Some(format!(
-            "turn {n}'s {} steps fall at {steps:.3?} s, not on beats 2 and 3 of its first bar ({want:.3?} s)",
-            steps.len()
-        ));
-    }
-    if let Some(p) = turn.pops.iter().find(|p| !same(p.t, turn.t_start)) {
-        return Some(format!(
-            "a sticky of turn {n} pops at {}, not at the turn's start ({})",
-            at(p.t),
-            at(turn.t_start)
-        ));
-    }
-    let play: Vec<_> = turn
-        .events
-        .iter()
-        .filter(|e| !matches!(e.what, What::Marked(_)))
-        .collect();
-    if let Some(first) = play.first()
-        && !same(first.t, turn.t_one)
-    {
-        return Some(format!(
-            "turn {n}'s push lands at {}, not on the turn's one ({})",
-            at(first.t),
-            at(turn.t_one)
-        ));
-    }
-    if let Some(e) = play.iter().find(|e| !in_second_bar(turn, e.t, sixteenth)) {
-        return Some(format!(
-            "a push of turn {n} lands at {}, off the eighths and sixteenths of its second bar",
-            at(e.t)
-        ));
-    }
-    if let Some(e) = turn
-        .events
-        .iter()
-        .find(|e| matches!(e.what, What::Marked(_)) && !same(e.t, turn.t_start))
-    {
-        return Some(format!(
-            "turn {n}'s drop marks land at {}, not at the turn's start",
-            at(e.t)
-        ));
-    }
-    for e in turn
-        .events
-        .iter()
-        .chain(&turn.pops)
-        .filter(|e| e.t_strike < e.t - GRID_TOLERANCE)
-    {
-        let want = if same(e.t, turn.t_one) {
-            c.t_strike_off(n)
-        } else {
-            e.t - beat
-        };
-        if !same(e.t_strike, want) {
+    // (somebody who is still being hit sets off a little later than the fight has it, and its notes with it)
+    for (i, step) in act.steps.iter().enumerate() {
+        let t = step.t.1;
+        let off = (m.clock.beat_of(t) - hit_beat(turn.n)) / FINEST;
+        let late = m.clock.at((off - off.round()) * FINEST).abs();
+        if late > SEEN || !tune.steps.get(i).is_some_and(|&heard| same(heard, t)) {
             return Some(format!(
-                "a push of turn {n} that sends someone off is struck at {} for a dive at {}, not a beat before it \
-                 ({})",
-                at(e.t_strike),
-                at(e.t),
-                at(want)
+                "a step of turn {n} at {} isn't on the beat and played there",
+                at(t)
             ));
         }
     }
-    if let Some((t, _)) = turn.falls.iter().find(|(t, _)| !same(*t, turn.t_one)) {
-        return Some(format!(
-            "a crack of turn {n} gives way at {}, not on the turn's one ({})",
-            at(*t),
-            at(turn.t_one)
-        ));
-    }
-    if let Some(o) = turn
-        .outs
-        .iter()
-        .find(|o| !same(o.t, turn.t_start) && !in_second_bar(turn, o.t, sixteenth))
-    {
-        return Some(format!(
-            "fighter {}'s dive in turn {n} lands at {}, off the beat grid",
-            o.who + 1,
-            at(o.t)
-        ));
+    for e in m.log.iter().filter(|e| e.sn == turn.sn) {
+        let (t, off) = (m.clock.at(e.beat), (e.beat - hit_beat(turn.n)) / FINEST);
+        if !same(m.clock.at(off * FINEST), m.clock.at(off.round() * FINEST)) {
+            return Some(format!("something in turn {n} happens at {}, off the beat grid", at(t)));
+        }
+        match e.what {
+            What::Strike { .. } if !same(t, big) => {
+                return Some(format!(
+                    "turn {n} strikes at {}, not on its big beat ({})",
+                    at(t),
+                    at(big)
+                ));
+            }
+            What::Hurt {
+                who,
+                by: Some(by),
+                from,
+                ..
+            } if by == turn.who && from == Cause::Hit => {
+                let shown = cues.shows(who, t);
+                if !act.does.iter().any(|d| same(d.t, shown)) || !among(t, &tune.hits) {
+                    return Some(format!("a hit of turn {n} at {} isn't drawn and played there", at(t)));
+                }
+            }
+            _ => {}
+        }
     }
     None
 }
 
-/// Every step, push and dive of `m` on the beat grid, from the match's own times within [`GRID_TOLERANCE`]: each
-/// turn starts, hits and ends where [`bf_core::turns::Clock`] says; the steps fall on beats 2 and 3 of its first bar
-/// ([`TurnTimes::step_times`]); the stickies pop and a drop's marks land at its start; its first push lands on its
-/// one and every further push on an eighth or sixteenth of its second bar; a push that sends someone off is struck
-/// a beat before its dive (beat 4 of the first bar for a dive on the one); a crack gives way on the one; every dive
-/// lands at the turn's start or in its second bar.
+/// Everything of `m` on the beat, from its own times within [`GRID_TOLERANCE`]: every turn's hit on its big beat, and all
+/// that happens in it on a thirty-second note of its bar; every step drawn by `cues` on such a note too and played by
+/// `score` just then; and every hit drawn and played at the time the fight has it.
 ///
-/// Numbers: `turns`, `pushes` (the play's events checked), `dives`, and `off` (the turns with something off the
-/// grid).
-pub fn pushes_on_grid(m: &Match) -> CheckResult {
-    const NAME: &str = "pushes_on_grid";
-    let pushes = m.turns.iter().map(|t| t.events.len() + t.pops.len()).sum::<usize>();
-    let dives = m.turns.iter().map(|t| t.outs.len()).sum::<usize>();
-    let off: Vec<String> = m.turns.iter().filter_map(|t| off_grid(m, t)).collect();
+/// Numbers: `turns` (those that have a bar), `steps`, `hits`, and `off` (the turns with something off).
+pub fn hits_on_beat(m: &Match, cues: &Cues, score: &DiveScore) -> CheckResult {
+    const NAME: &str = "hits_on_beat";
+    let turns: Vec<&Turn> = (m.turns.iter())
+        .filter(|t| {
+            m.log
+                .iter()
+                .any(|e| e.sn == t.sn && matches!(e.what, What::Turn { .. }))
+        })
+        .collect();
+    let (steps, hits) = (score.turns.iter()).fold((0, 0), |n, t| (n.0 + t.steps.len(), n.1 + t.hits.len()));
+    let mut off: Vec<String> = Vec::new();
+    if score.turns.len() != turns.len() {
+        off.push(format!(
+            "the music plays {} of the fight's {} turns",
+            score.turns.len(),
+            turns.len()
+        ));
+    } else {
+        let all = turns.iter().zip(&score.turns);
+        off.extend(all.filter_map(|(turn, tune)| off_beat(m, turn, tune, cues)));
+    }
     let numbers = [
-        ("turns", m.turns.len() as f64),
-        ("pushes", pushes as f64),
-        ("dives", dives as f64),
+        ("turns", turns.len() as f64),
+        ("steps", steps as f64),
+        ("hits", hits as f64),
         ("off", off.len() as f64),
     ];
     let summary = match off.first() {
         None => format!(
-            "Pushes on the grid: every step, push and dive of the {} turns ({pushes} pushes, {dives} dives) lands on \
-             the beat grid.",
-            m.turns.len()
+            "On the beat: every step and hit of the {} turns ({steps} steps, {hits} hits) is on the beat, in the picture \
+             and in the music.",
+            turns.len()
         ),
         Some(first) => format!(
-            "Pushes on the grid: {first}{}; this is a fault in the app, not in your fight.",
+            "On the beat: {first}{}; this is a fault in the app, not in your fight.",
             match off.len() {
                 1 => String::new(),
-                k => format!(" (and {} more turns are off the grid)", k - 1),
+                k => format!(" (and {} more turns are off)", k - 1),
             }
         ),
     };
     CheckResult::new(NAME, off.is_empty(), summary, &numbers)
 }
 
-/// The K.O. dive of `m` ([`Match::t_ko`]) lands inside [`KO_WINDOW`], 0:49 to 0:53 (both ends in).
+/// The last knock-out of `m` ([`Match::t_ko`]) lands inside [`KO_WINDOW`], 0:49 to 0:53 (both ends in).
 ///
 /// Numbers: `t_ko` (seconds), when there is a K.O.
 pub fn ko_in_window(m: &Match) -> CheckResult {
     const NAME: &str = "ko_in_window";
     let (from, to) = KO_WINDOW;
-    match m.t_ko {
-        None => CheckResult::failed(
+    let Some(t) = m.t_ko() else {
+        return CheckResult::failed(
             NAME,
             format!(
-                "K.O. in the window: the match has no K.O., so it has no ending between {from:.0} and {to:.0} s; \
-                 choose another seed (ballfight search lists seeds that fit)."
+                "K.O. in the window: nobody wins this fight, so it has no ending between {from:.0} and {to:.0} s; choose \
+                 another seed (ballfight search lists seeds that fit)."
             ),
-        ),
-        Some(t) => {
-            let pass = (from..=to).contains(&t);
-            let summary = if pass {
-                format!("K.O. in the window: the K.O. dive lands at {t:.2} s, inside {from:.0} to {to:.0} s.")
-            } else {
-                format!(
-                    "K.O. in the window: the K.O. dive lands at {t:.2} s, outside {from:.0} to {to:.0} s; choose \
-                     another seed (ballfight search lists seeds that fit)."
-                )
-            };
-            CheckResult::new(NAME, pass, summary, &[("t_ko", t)])
-        }
-    }
+        );
+    };
+    let pass = (from..=to).contains(&t);
+    let summary = if pass {
+        format!("K.O. in the window: the last knock-out lands at {t:.2} s, inside {from:.0} to {to:.0} s.")
+    } else {
+        format!(
+            "K.O. in the window: the last knock-out lands at {t:.2} s, outside {from:.0} to {to:.0} s; choose another seed \
+             (ballfight search lists seeds that fit)."
+        )
+    };
+    CheckResult::new(NAME, pass, summary, &[("t_ko", t)])
+}
+
+/// The fight `m` and its picture `cues` end the same way: the same fighters go into the crowd, each within a beat of when
+/// the fight has it (a wave gets to one after the other), and the same side is left, with somebody standing.
+///
+/// Numbers: `outs` (how many go out) and `standing` (how many of the winners stand at the end).
+pub fn same_ending(m: &Match, cues: &Cues) -> CheckResult {
+    const NAME: &str = "same_ending";
+    let gone = |f: usize| m.hp.get(f) == Some(&0);
+    let seen = |who: usize, beat: f64| {
+        let late = cues.out(who).map(|o| m.clock.beat_of(o.t) - beat);
+        late.is_some_and(|late| (-0.01..=1.0).contains(&late))
+    };
+    let standing = m.winner.map_or(0, |side| m.of_side(side).filter(|&f| !gone(f)).count());
+    let pass = cues.outs.len() == m.outs.len()
+        && m.outs.iter().all(|o| gone(o.who) && seen(o.who, o.beat))
+        && m.winner == cues.winner
+        && standing > 0;
+    let summary = if pass {
+        format!(
+            "The ending: the picture shows the same {} going out as the fight, and {standing} left standing.",
+            m.outs.len()
+        )
+    } else {
+        "The ending: the picture doesn't end as the fight does; this is a fault in the app, not in your fight."
+            .to_string()
+    };
+    CheckResult::new(
+        NAME,
+        pass,
+        summary,
+        &[("outs", m.outs.len() as f64), ("standing", standing as f64)],
+    )
 }
 
 /// The soundtrack's integrated loudness ([`DiveLevels::lufs`]) is [`loud::TARGET`] LUFS within [`loud::WITHIN`].
@@ -314,87 +321,96 @@ pub fn dive_band_levels(levels: &DiveLevels, aims: &[f64]) -> CheckResult {
 
 #[cfg(test)]
 mod tests {
+    use bf_dive::play::run;
+    use bf_dive::setup::Setup;
+    use bf_picture::dive::director::direct;
+    use bf_picture::dive::geo::Geo;
+
     use super::*;
 
-    /// The Stage Dive sample `name` of `fights/dive`.
-    fn sample(name: &str) -> FightFile {
-        let text = match name {
-            "squads" => include_str!("../../../../fights/dive/flutes_vs_euphoniums.toml"),
-            "pairs" => include_str!("../../../../fights/dive/pairs.toml"),
-            "duel" => include_str!("../../../../fights/dive/trumpet_vs_tuba_duel.toml"),
-            "free_for_all" => include_str!("../../../../fights/dive/free_for_all.toml"),
-            _ => panic!("no sample {name}"),
-        };
-        FightFile::parse(text).expect("the sample")
+    const SAMPLES: [&str; 4] = [
+        include_str!("../../../../fights/dive/flutes_vs_euphoniums.toml"),
+        include_str!("../../../../fights/dive/pairs.toml"),
+        include_str!("../../../../fights/dive/trumpet_vs_tuba_duel.toml"),
+        include_str!("../../../../fights/dive/free_for_all.toml"),
+    ];
+
+    /// The sample `i`'s fight of `seed`, with what is drawn and what is played of it.
+    fn played(i: usize, seed: u64) -> (Match, Cues, Option<DiveScore>) {
+        let ff = FightFile::parse(SAMPLES[i]).expect("the sample");
+        let m = run(&Setup::from_fight_file(&ff, seed).expect("a Stage Dive"));
+        let cues = direct(&m, &Geo::of(&m.stage), &[]);
+        let score = DiveSound::of(&m).ok().map(|s| s.score);
+        (m, cues, score)
     }
 
-    /// The match of the sample `name` with `seed`.
-    fn played(name: &str, seed: u64) -> Match {
-        bf_content::dive_match(&sample(name), seed).expect("a Stage Dive")
-    }
-
+    /// Whatever is fought is on the beat, in the picture and in the music, and ends the same way in the picture.
     #[test]
-    fn every_match_is_on_the_grid() {
-        for name in ["squads", "pairs", "duel", "free_for_all"] {
-            for seed in 0..30 {
-                let m = played(name, seed);
-                let r = pushes_on_grid(&m);
-                assert!(r.pass, "{name} seed {seed}: {}", r.summary);
+    fn every_fight_is_on_the_beat() {
+        let mut won = 0;
+        for i in 0..SAMPLES.len() {
+            for seed in 0..60 {
+                let (m, cues, score) = played(i, seed);
+                let Some(score) = score else { continue };
+                let r = hits_on_beat(&m, &cues, &score);
+                assert!(r.pass, "sample {i} seed {seed}: {}", r.summary);
                 assert_eq!(r.numbers["off"], 0.0);
+                let r = same_ending(&m, &cues);
+                assert!(r.pass, "sample {i} seed {seed}: {}", r.summary);
+                won += 1;
             }
         }
+        assert!(won > 120, "{won} fights are won");
     }
 
     #[test]
-    fn a_push_off_the_grid_fails() {
-        let mut m = played("squads", 39);
-        let turn = m
-            .turns
-            .iter_mut()
-            .find(|t| t.events.iter().any(|e| !matches!(e.what, What::Marked(_))))
-            .expect("a turn with a push");
-        let n = turn.n;
-        let e = turn
-            .events
-            .iter_mut()
-            .find(|e| !matches!(e.what, What::Marked(_)))
-            .expect("its push");
-        e.t += 0.03;
-        e.t_strike += 0.03;
-        let r = pushes_on_grid(&m);
-        assert!(!r.pass, "{}", r.summary);
-        assert_eq!(r.numbers["off"], 1.0);
-        assert!(r.summary.contains(&format!("turn {n}'s push lands")), "{}", r.summary);
+    fn a_hit_off_the_beat_fails() {
+        let (m, cues, score) = (0..99).map(|s| played(0, s)).find(|p| p.2.is_some()).expect("a fight");
+        let score = score.expect("a score");
 
-        // a dive struck on the one instead of beat 4
-        let mut m = played("squads", 39);
-        let beat = m.clock.bar / 4.0;
-        let turn = m
-            .turns
-            .iter_mut()
-            .find(|t| t.events.iter().any(|e| e.t_strike < e.t))
-            .expect("a push that sends someone off");
-        let e = turn.events.iter_mut().find(|e| e.t_strike < e.t).unwrap();
-        e.t_strike = e.t - 0.5 * beat;
-        let r = pushes_on_grid(&m);
-        assert!(!r.pass, "{}", r.summary);
-        assert!(r.summary.contains("not a beat before it"), "{}", r.summary);
+        // (one thirty-second and a half late)
+        let mut late = m.clone();
+        let hit = |e: &&mut bf_dive::record::Event| matches!(e.what, What::Hurt { by: Some(_), .. });
+        late.log.iter_mut().find(hit).expect("a hit").beat += 0.19;
+        let r = hits_on_beat(&late, &cues, &score);
+        assert!(!r.pass && r.summary.contains("off the beat grid"), "{}", r.summary);
+
+        // the picture strikes a tenth of a second late
+        let mut slow = cues.clone();
+        slow.acts[3].t_one += 0.1;
+        let r = hits_on_beat(&m, &slow, &score);
+        assert!(!r.pass && r.summary.contains("big beat"), "{}", r.summary);
+
+        // the music leaves a turn out
+        let mut short = score.clone();
+        short.turns.pop();
+        let r = hits_on_beat(&m, &cues, &short);
+        assert!(!r.pass && r.summary.contains("turns"), "{}", r.summary);
+    }
+
+    #[test]
+    fn another_ending_fails() {
+        let (m, mut cues, _) = (0..99).map(|s| played(0, s)).find(|p| p.2.is_some()).expect("a fight");
+        assert!(same_ending(&m, &cues).pass);
+        cues.outs.pop();
+        assert!(!same_ending(&m, &cues).pass);
     }
 
     #[test]
     fn the_ko_lands_in_the_window() {
-        let m = played("squads", 39);
+        let (mut m, ..) = (0..999)
+            .map(|s| played(2, s))
+            .find(|p| ko_in_window(&p.0).pass)
+            .expect("one on time");
         let r = ko_in_window(&m);
         assert!(r.pass, "{}", r.summary);
-        let t = m.t_ko.unwrap();
-        assert_eq!(r.numbers["t_ko"], t);
+        assert_eq!(Some(r.numbers["t_ko"]), m.t_ko());
 
-        let mut late = m.clone();
-        late.t_ko = Some(KO_WINDOW.1 + 0.5);
-        let r = ko_in_window(&late);
+        m.outs.last_mut().expect("the last one").beat = m.clock.beat_of(KO_WINDOW.1 + 0.5);
+        let r = ko_in_window(&m);
         assert!(!r.pass && r.summary.contains("outside 49 to 53 s"), "{}", r.summary);
-        late.t_ko = None;
-        assert!(!ko_in_window(&late).pass);
+        m.winner = None;
+        assert!(!ko_in_window(&m).pass);
     }
 
     #[test]

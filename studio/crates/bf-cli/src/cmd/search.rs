@@ -7,8 +7,8 @@
 //! A Bar Fight (`game = "bar_fight"`) searches its matches against Bar Fight's beat sheet (`bf_story::fight_bar`);
 //! its JSON names the game, and each candidate is a Bar Fight story (`story --json`'s).
 //!
-//! A Stage Dive file searches its matches, judged by Stage Dive's beat sheet; the winner is a side, by letter. Its
-//! JSON names the game too.
+//! A Stage Dive file searches its matches, judged by what Find fights asks of them (`bf_story::stage_dive`); the winner
+//! is a side, by letter. Its JSON names the game too.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -18,8 +18,7 @@ use std::time::{Duration, Instant};
 use bf_core::fightfile::{FightFile, Game};
 use bf_sim::Setup;
 use bf_story::{
-    BarSheet, BeatSheet, Candidate, DiveSheet, SearchEnd, SearchOpts, SearchProgress, SearchResult, fight_bar,
-    fight_dive, search, search_by,
+    BarSheet, BeatSheet, SearchEnd, SearchOpts, SearchProgress, SearchResult, fight_bar, search, search_by, stage_dive,
 };
 use serde_json::{Value, json};
 
@@ -99,7 +98,11 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
         }
         Game::StageDive => {
             let found = search_dive(&ff, a, &opts, &progress, ctx)?;
-            let list = found.candidates.iter().map(|c| dive_json(c, &ff)).collect();
+            let list = found
+                .candidates
+                .iter()
+                .map(|c| dive::story_json(c, None, &ff))
+                .collect();
             (found, list)
         }
     };
@@ -172,7 +175,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
     Ok(())
 }
 
-/// Stage Dive's search: the matches of the seeds under the fight file, judged by Stage Dive's beat sheet.
+/// Stage Dive's search: the matches of the seeds under the fight file, judged as the desk's Find fights judges them.
 fn search_dive(
     ff: &FightFile,
     a: &Args,
@@ -181,17 +184,14 @@ fn search_dive(
     ctx: &Ctx,
 ) -> Result<SearchResult, Fail> {
     let base = dive::setup(ff, &a.fight, 0)?;
-    let sheet = DiveSheet::new();
+    let sheet = stage_dive::Sheet::new();
+    if ff.dive.pace == 0.0 {
+        note("search: the file's Pace and Home are not set, so few of its fights may fit; balance --write sets them");
+    }
     Ok(search_by(
-        &|seed| fight_dive(&base.with_seed(seed), &sheet),
+        &|seed| stage_dive::candidate(&base.with_seed(seed), &sheet),
         opts,
         progress,
         ctx.cancel,
     ))
-}
-
-/// A Stage Dive candidate as a JSON object: its story and verdict.
-fn dive_json(c: &Candidate, ff: &FightFile) -> Value {
-    let kind = bf_stagedive::lineup::Kind::from_word(&ff.dive.kind).unwrap_or(bf_stagedive::lineup::Kind::Squads);
-    dive::story_json(c, None, ff, kind)
 }

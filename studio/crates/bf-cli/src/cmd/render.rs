@@ -145,13 +145,8 @@ fn run_dive(a: &Args, ctx: &Ctx) -> Done {
     out_is_a_folder(a)?;
     let seed = seed_of(&ff, &a.fight, a.seed)?;
     ff.seed = Some(seed);
-    let m = dive::play(&ff, &a.fight, seed, true)?;
-    if m.t_ko.is_none() {
-        return Err(Fail(format!(
-            "seed {seed} has no K.O. before the turns run out, so it has no video; choose another seed (ballfight \
-             search lists seeds that fit)."
-        )));
-    }
+    let m = dive::play(&ff, &a.fight, seed)?;
+    dive::won(&m)?;
     let m = Arc::new(m);
     let (folder, checks) = render_with(a, ctx, |opts, on, cancel| run_dive_job(&ff, m, opts, on, cancel))?;
     saved(a, ctx, &folder, ff.seed, &checks, None)

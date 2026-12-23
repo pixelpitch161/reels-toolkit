@@ -988,6 +988,7 @@ mod tests {
             extras,
             outs: Vec::new(),
             winner: None,
+            victory: None,
             late: Vec::new(),
         }
     }

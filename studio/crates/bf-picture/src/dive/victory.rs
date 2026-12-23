@@ -50,7 +50,7 @@ impl Victory {
         let ko = ko.filter(|_| m.winner.is_some())?;
         let (bar, beat) = (m.clock.bar, m.clock.beat());
         let last = (f64::from(m.clock.bars) - 1.0) * bar;
-        let full = ((ko / bar + 1e-9).floor() + 1.0) * bar;
+        let full = f64::from(m.clock.victory(m.t_ko()?)) * bar;
         Some(Victory {
             at: who.iter().map(|w| w.1).collect(),
             rgb: rings.get(who.first()?.0).copied().unwrap_or([255.0, 214.0, 90.0]),

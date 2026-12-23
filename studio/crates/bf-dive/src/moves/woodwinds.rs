@@ -497,11 +497,13 @@ fn bocal_hook(fight: &mut Fight, me: usize, foe: usize) {
 
 fn mountain_king(fight: &mut Fight, me: usize) {
     // Faster and faster up to the big beat.
+    let slips = fight.field.slips;
     let kicks = match walks_first(fight) {
         true => [-2.0, -1.25, -0.75, -0.5, -0.25, -0.125, 0.0],
-        false => [-3.0, -2.0, -1.25, -0.75, -0.4, -0.15, 0.0],
+        // (the test game's fall between the notes)
+        false if slips => [-3.0, -2.0, -1.25, -0.75, -0.4, -0.15, 0.0],
+        false => [-3.0, -2.0, -1.25, -0.75, -0.375, -0.125, 0.0],
     };
-    let slips = fight.field.slips;
     let foes = fight.near(me, 5);
     let (mut round, mut last) = (Round::default(), None);
     for (i, beats) in (0u8..).zip(kicks) {

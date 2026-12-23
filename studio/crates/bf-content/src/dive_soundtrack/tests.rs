@@ -1,3 +1,4 @@
+use bf_dive::clock::Clock;
 use bf_dive::lineup::Start;
 use bf_dive::setup::Pick;
 use bf_dive::stage::PLAIN;
@@ -721,7 +722,7 @@ fn the_winners_still_standing_play_the_victory() {
         let score = &sound.score;
         let (from, to) = (
             score.victory as f64 * score.bar,
-            (score.victory + VICTORY_BARS) as f64 * score.bar,
+            (score.victory + (VICTORY.0 as usize)) as f64 * score.bar,
         );
         let (ko, dur) = (score.ko, sound.show.grid.dur);
         assert!(

@@ -671,7 +671,7 @@ fn drafted(sides: &[Vec<&str>], game: Game) -> Captions {
         ),
         Game::StageDive => (
             " STAGE DIVE",
-            "every push on the beat",
+            "every hit on the beat",
             "Comment the next stage dive",
             "#ballfight #stagedive",
         ),
@@ -946,7 +946,7 @@ mod tests {
             c.shorts[..2],
             [
                 "Flute vs Euphonium STAGE DIVE",
-                "Flute vs Euphonium STAGE DIVE, every push on the beat. Comment the next stage dive"
+                "Flute vs Euphonium STAGE DIVE, every hit on the beat. Comment the next stage dive"
             ]
         );
         for (dive, boxing) in [

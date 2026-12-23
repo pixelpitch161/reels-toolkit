@@ -120,18 +120,18 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     Ok(())
 }
 
-/// A Stage Dive file's replay lines: each seed's match, recorded, hashed over its JSON.
+/// A Stage Dive file's replay lines: each seed's match, hashed over its JSON.
 fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     let mut fights: Vec<Value> = Vec::new();
     for &seed in &a.seeds.0 {
         stopped(ctx, "the hashing")?;
-        let m = dive::play(ff, &a.fight, seed, true)?;
+        let m = dive::play(ff, &a.fight, seed)?;
         let hash = dive::match_hash(&m)?;
         if ctx.json {
             fights.push(json!({
                 "seed": seed,
                 "winner": m.winner,
-                "t_ko": m.t_ko.map(num),
+                "t_ko": m.t_ko().map(num),
                 "turns": m.turns.len(),
                 "hash": hash,
             }));
@@ -141,7 +141,7 @@ fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
                 ff.fighters[0],
                 ff.fighters[1],
                 or_dash(m.winner.map(|w| w.to_string())),
-                or_dash(m.t_ko.map(|t| t.to_string())),
+                or_dash(m.t_ko().map(|t| t.to_string())),
                 m.turns.len(),
             ));
         }

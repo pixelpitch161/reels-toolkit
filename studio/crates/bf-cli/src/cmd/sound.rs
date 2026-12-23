@@ -12,7 +12,7 @@
 //! check hears it. `--rec` and `--played` are boxing's and are refused for a Bar Fight.
 //!
 //! A Stage Dive file (`game = "stage_dive"`) is the same: the match of the seed, scored as
-//! `bf_content::build_dive_soundtrack` does, and its K.O. and levels report, its K.O. counting when its last dive
+//! `bf_content::build_dive_soundtrack` does, and its K.O. and levels report, its K.O. counting when the last knock-out
 //! lands and every instrument of the line-up over the band.
 
 use std::path::{Path, PathBuf};
@@ -27,6 +27,7 @@ use bf_sound::polish::{OVER_BAND, loud};
 use bf_sound::wav::wav16_bytes;
 use serde_json::{Value, json};
 
+use crate::cmd::dive;
 use crate::{
     Ctx, Done, Fail, load_fight, need_ko, new_file, note, say, say_json, seed_of, stopped, the_fight, write_new,
 };
@@ -251,11 +252,8 @@ fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     }
     let seed = seed_of(ff, &a.fight, a.seed)?;
     let m = bf_content::dive_match(ff, seed).map_err(|e| Fail(format!("{file}: {e}.")))?;
-    let (Some(ko_turn), Some(t_ko)) = (m.ko_turn, m.t_ko) else {
-        return Err(Fail(format!(
-            "seed {seed} has no K.O., so it has no video; choose another seed."
-        )));
-    };
+    let t_ko = dive::won(&m)?;
+    let ko_turn = m.ko().map_or(0, |o| o.sn);
     stopped(ctx, "the soundtrack")?;
     note("sound: building the Stage Dive soundtrack");
     let st = bf_content::build_dive_soundtrack(&m, ff).map_err(|e| Fail(format!("{file}: {e}.")))?;
@@ -265,8 +263,8 @@ fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     let levels = bf_content::dive_levels(&m, ff, &st).map_err(|e| Fail(format!("{file}: {e}.")))?;
     let join = loop_audio(&as_wav16(&st.master));
     let number = |key: &str| join.numbers.get(key).copied().unwrap_or(f64::NAN);
-    // a Stage Dive is judged by when its last dive lands (design 9), not by its turn
-    let window = bf_core::turns::KO_WINDOW;
+    // a Stage Dive is judged by when its last knock-out lands, not by its turn
+    let window = bf_dive::clock::KO_WINDOW;
     if ctx.json {
         let over: serde_json::Map<String, serde_json::Value> = levels
             .over_band
@@ -305,8 +303,8 @@ fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
         "outside"
     };
     say(&format!(
-        "the K.O.: turn {ko_turn}, the last dive landing at {t_ko:.2} s, {in_window} the K.O. window ({:.0} to {:.0} \
-         s)",
+        "the K.O.: turn {ko_turn}, the last knock-out landing at {t_ko:.2} s, {in_window} the K.O. window ({:.0} to \
+         {:.0} s)",
         window.0, window.1
     ));
     let over: Vec<String> = levels

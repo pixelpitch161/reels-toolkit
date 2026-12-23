@@ -56,7 +56,6 @@ mod signs;
 mod skin;
 pub mod specials;
 mod squares;
-pub mod stand_in;
 mod sweeps;
 #[cfg(test)]
 mod tests;

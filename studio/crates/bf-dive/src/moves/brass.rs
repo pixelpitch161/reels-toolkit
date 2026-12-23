@@ -467,12 +467,13 @@ fn suspension(fight: &mut Fight, me: usize, foe: usize) {
 }
 
 fn not_a_euphonium(fight: &mut Fight, me: usize, foe: usize) {
-    // One tap for every hit it has taken, but all of them together no harder than ten (the test game stops there).
+    // One tap for every hit it has taken, but all of them together no harder than ten (the test game stops there). There
+    // are ten places for them on the way to the big beat, so more than ten come in twos.
     let taken = fight.of(me).taken;
     let taps = if fight.field.slips { taken.min(10) } else { taken };
     let part = f64::from(taps.min(10)) / f64::from(taps.max(1));
     for i in 0..taps {
-        fight.later(0.125 * part * f64::from(i) - 1.25, |fight| {
+        fight.later(0.125 * (part * f64::from(i) + 1e-9).floor() - 1.25, |fight| {
             fight.hit(me, foe, 0.1 * part);
         });
     }

@@ -4,15 +4,15 @@
 //! (`bf_story::bar`), its turns drawn as a text turn strip ([`turn_strip`]); `--rec` reads boxing recordings and is
 //! refused for it.
 //!
-//! A Stage Dive file plays the seed's match and judges it by Stage Dive's beat sheet; the text ends with its turn
-//! strip.
+//! A Stage Dive file plays the seed's match and judges it by what Find fights asks of a Stage Dive
+//! (`bf_story::stage_dive`); the text ends with its turn strip.
 
 use std::path::PathBuf;
 
 use bf_barfight::Match;
 use bf_core::fightfile::{FightFile, Game};
 use bf_core::recording::Recording;
-use bf_story::{BarSheet, BeatSheet, DiveSheet, Story, Verdict, judge_dive, score, story};
+use bf_story::{BarSheet, BeatSheet, Story, Verdict, score, stage_dive as dive_story, story};
 use serde_json::{Value, json};
 
 use crate::cmd::dive;
@@ -79,18 +79,17 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     Ok(())
 }
 
-/// `story` of a Stage Dive: the match of the seed, judged by Stage Dive's beat sheet, with its turn strip.
+/// `story` of a Stage Dive: the match of the seed, judged as Find fights judges it, with its turn strip.
 fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     dive::no_recording(&a.fight, a.rec.as_deref())?;
     let seed = seed_of(ff, &a.fight, a.seed)?;
-    // recorded, so each turn's line in the JSON has its steps
-    let m = dive::play(ff, &a.fight, seed, true)?;
+    let m = dive::play(ff, &a.fight, seed)?;
     stopped(ctx, "the story")?;
-    let c = judge_dive(&m, &DiveSheet::new());
+    let c = dive_story::judge(&m, &dive_story::Sheet::new());
     if ctx.json {
-        say_json(&dive::story_json(&c, Some(&m), ff, m.kind));
+        say_json(&dive::story_json(&c, Some(&m), ff));
     } else {
-        for line in dive::story_lines(&c, Some(&m), ff, m.kind) {
+        for line in dive::story_lines(&c, &m, ff) {
             say(&line);
         }
     }

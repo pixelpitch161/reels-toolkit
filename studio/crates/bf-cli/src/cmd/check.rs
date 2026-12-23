@@ -8,7 +8,8 @@
 //! `--rec`, which reads a boxing recording, is refused for a Bar Fight.
 //!
 //! A Stage Dive file is played from its seed and gets the checks its render runs (`bf_export::dive_pre_render`:
-//! safe zone, levels, loudness, the pushes on the beat grid, the K.O. in its window, the loop's picture and sound).
+//! safe zone, levels, loudness, every hit on the beat, the K.O. in its window, the picture and the music on the same
+//! ending, the loop's picture and sound).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -61,13 +62,8 @@ fn run_dive(a: &Args, ctx: &Ctx) -> Done {
     dive::no_recording(&a.fight, a.rec.as_deref())?;
     dive::checked(&ff, &a.fight)?;
     let seed = seed_of(&ff, &a.fight, a.seed)?;
-    let m = dive::play(&ff, &a.fight, seed, true)?;
-    if m.t_ko.is_none() {
-        return Err(Fail(format!(
-            "seed {seed} has no K.O. before the turns run out, so it has no video; choose another seed (ballfight \
-             search lists seeds that fit)."
-        )));
-    }
+    let m = dive::play(&ff, &a.fight, seed)?;
+    dive::won(&m)?;
     note(&format!(
         "check: building the soundtrack, then drawing and measuring on {} threads",
         ctx.workers

@@ -3,7 +3,8 @@
 //! of up to eight instruments.
 //!
 //! The music reads a match as [`DiveSound`]: its score ([`DiveScore`]: every turn's steps and hits, who goes out, what
-//! goes off later, the last knock-out and the victory, all read from the match's log), a show whose two fighters are the
+//! goes off later, the last knock-out and the victory, all read from the match's log, the steps as the picture's
+//! director has them), a show whose two fighters are the
 //! music's pair (the first two different instruments in line-up order, [`dive_voices`]) and whose times are the match's
 //! clock, and a recording of boxing's shape that holds only the K.O. (nobody's notes take on a hurt tone in a Stage
 //! Dive). The pair are the music context's two fighters; every other instrument's voice joins the theme's voices, so its
@@ -17,18 +18,19 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use bf_barfight::time::{VICTORY_AFTER, VICTORY_BARS};
 use bf_core::event::{Event, Value};
 use bf_core::fightfile::{FightFile, Game};
 use bf_core::grid::Grid;
 use bf_core::recording::{Array, RECORDING_FORMAT, Recording, Source};
 use bf_core::show::Show;
-use bf_dive::clock::Clock;
+use bf_dive::clock::{FLIGHT, VICTORY};
 use bf_dive::kit::Slot;
 use bf_dive::lineup::Kind;
 use bf_dive::play::run;
 use bf_dive::record::{Cause, How, Match, Play, Turn, What};
 use bf_dive::setup::Setup;
+use bf_picture::dive::director::direct;
+use bf_picture::dive::geo::Geo;
 use bf_sound::heard;
 use bf_sound::master::Soundtrack;
 use bf_sound::music::dive::{DiveScore, DiveTurn, Fall, Force, OtherVoice, score_dive};
@@ -41,9 +43,6 @@ use crate::registry::{name_status, roster};
 use crate::soundtrack::{SoundBuild, make_parts, panic_text, player, theme_of};
 use crate::themes::{self, Theme};
 use crate::{composed_parts, composer2, levels_table};
-
-/// How long somebody who is knocked out flies before the crowd catches it, beats: its falling note is as long.
-pub const FLIGHT: f64 = 1.5;
 
 /// How many turns before the last knock-out play the cool riffs, its own among them.
 pub const COOL: usize = 5;
@@ -98,8 +97,8 @@ impl DiveSound {
             }
             [] => return Err(ContentError::Sound("the match has no fighters".to_string())),
         };
-        let victory = victory_bar(t_ko, &m.clock);
-        grid.t_reassemble = grid.bar_t((victory + VICTORY_BARS) as f64).min(grid.dur);
+        let victory = m.clock.victory(t_ko);
+        grid.t_reassemble = grid.bar_t(f64::from(victory + VICTORY.0)).min(grid.dur);
         // the show's winner: the pair's instrument the winning side plays, the first's when it plays both or neither
         // (every winning instrument plays its victory on its own bus, so the show's solo bus is never used)
         let plays = |name: &str| m.fighters.iter().any(|f| f.side == winner && f.name == name);
@@ -110,7 +109,7 @@ impl DiveSound {
             lose: 1 - win,
             t_ko,
             t_hs: t_ko,
-            t_solo: grid.bar_t(victory as f64),
+            t_solo: grid.bar_t(f64::from(victory)),
             caps_ability: [Vec::new(), Vec::new()],
             cap_ko: Vec::new(),
             cap_wins: Vec::new(),
@@ -120,7 +119,7 @@ impl DiveSound {
         };
         Ok(DiveSound {
             rec: recording(m, &show, t_ko),
-            score: dive_score(m, &voices, t_ko, winner, victory),
+            score: dive_score(m, &voices, t_ko, winner, victory as usize),
             show,
         })
     }
@@ -136,16 +135,6 @@ pub fn dive_voices(m: &Match) -> Vec<String> {
         }
     }
     voices
-}
-
-/// The first of the two victory bars after the last knock-out at `t_ko` seconds, counted from 0: the first bar line half
-/// a bar or more after it, early enough for both in the video, and never before it. The music and the picture both take
-/// the victory from here; for a knock-out in time for a video it is Bar Fight's rule
-/// ([`bf_barfight::time::victory_bar`]).
-pub fn victory_bar(t_ko: f64, clock: &Clock) -> usize {
-    let line = |bars: f64| (bars - 1e-9).ceil().max(0.0) as usize;
-    let (ko, last) = (t_ko / clock.bar, (clock.bars as usize).saturating_sub(VICTORY_BARS));
-    line(ko + VICTORY_AFTER).min(last).max(line(ko))
 }
 
 /// What the log says about one turn: when its fighter steps, when its hits land, and when it goes out itself. Seconds, in
@@ -191,7 +180,7 @@ fn read(m: &Match, t: &Turn) -> Read {
 }
 
 /// The match `m` as its score reads it: every turn that has a bar, with its fighter's instrument (its place in
-/// `voices`), steps and hits; the things that go off later; who goes out; and the winners still standing, the one who
+/// `voices`), steps (when they are seen: somebody who is still being hit sets off a little later) and hits; the things that go off later; who goes out; and the winners still standing, the one who
 /// landed the last hit first.
 fn dive_score(m: &Match, voices: &[String], ko: f64, winner: u8, victory: usize) -> DiveScore {
     let voice = |f: usize| -> u8 {
@@ -203,11 +192,17 @@ fn dive_score(m: &Match, voices: &[String], ko: f64, winner: u8, victory: usize)
         .iter()
         .flat_map(|&side| m.of_side(side).map(move |f| (side, voice(f))))
         .collect();
+    let seen = direct(m, &Geo::of(&m.stage), &[]);
     let mut turns: Vec<DiveTurn> = m
         .turns
         .iter()
         .map(|t| (t, read(m, t)))
         .filter(|(_, r)| r.bar)
+        .map(|(t, mut r)| {
+            let steps = (seen.acts.iter().filter(|a| a.sn == t.sn)).flat_map(|a| a.steps.iter().map(|s| s.t.1));
+            r.steps.iter_mut().zip(steps).for_each(|(t, seen)| *t = seen);
+            (t, r)
+        })
         .map(|(t, r)| DiveTurn {
             bar: t.n as usize + 1,
             side: t.side,

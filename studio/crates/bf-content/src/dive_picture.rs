@@ -63,19 +63,6 @@ pub fn build_dive_picture(m: Arc<Match>, ff: &FightFile, fps: u32) -> Result<Div
         .map_err(|e| not_built(e.to_string()))
 }
 
-/// The same of a match by the first version's rules, until the render plays the new game (Task 8): only its line-up, its
-/// knock-outs and its winner are shown.
-///
-/// # Errors
-/// As [`build_dive_picture`].
-pub fn build_old_dive_picture(
-    m: &bf_stagedive::record::Match,
-    ff: &FightFile,
-    fps: u32,
-) -> Result<DivePicture, ContentError> {
-    build_dive_picture(Arc::new(bf_picture::dive::stand_in::new_match(m)), ff, fps)
-}
-
 /// What the picture of `m` under `ff` is drawn with, at 30 frames a second.
 fn dive_art(m: &Match, ff: &FightFile) -> Result<DiveArt, ContentError> {
     if ff.game != Game::StageDive {

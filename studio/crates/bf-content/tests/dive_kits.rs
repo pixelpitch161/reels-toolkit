@@ -1,4 +1,4 @@
-//! Stage Dive's table against the fighters this app offers (design Appendix A): every row is a fighter's of the app.
+//! Stage Dive's table against the fighters this app offers (the design's Moves table): every row is a fighter's of the app.
 //! Not every fighter has one: a fighter joins Boxing first and gets its Stage Dive moves only when they are asked for
 //! (Aedan, 2026-12-22), and until then a match with it is refused in words.
 
@@ -6,11 +6,11 @@ use std::collections::BTreeSet;
 
 use bf_content::{PORTED, dive_match, offered};
 use bf_core::fightfile::{FightFile, Game};
-use bf_stagedive::kit::{KITS, kit, no_moves};
+use bf_dive::kit::{KITS, kit, no_moves};
 
 #[test]
 fn every_row_is_a_ported_fighters() {
-    let rows: BTreeSet<&str> = KITS.iter().map(|k| k.fighter).collect();
+    let rows: BTreeSet<&str> = KITS.iter().map(|k| k.key).collect();
     assert!(rows.len() >= 49, "the 49 fighters of December 2026: {}", rows.len());
     let strangers: Vec<&&str> = rows.iter().filter(|name| !PORTED.contains(*name)).collect();
     assert!(strangers.is_empty(), "not fighters of this app: {strangers:?}");
