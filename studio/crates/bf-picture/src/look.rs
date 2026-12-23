@@ -365,6 +365,10 @@ pub trait Look: Send + Sync {
     /// the design here.
     fn wear(&mut self, design: u32, painted: Option<&Mesh>) {}
 
+    /// The form the fight file has this fighter fight in (`pair_rules.forms`; 1, the first, where it names none):
+    /// called once, right after [`Look::wear`], for what is drawn before there is a fight to read (the VS card).
+    fn form(&mut self, form: i64) {}
+
     /// `title_closeup(r)`: the look's own close-up sprite for the VS card, RGBA and square, for a ball of radius
     /// `r` pixels; `None` (the default) for the fighter's model.
     fn title_closeup(&self, r: u32) -> Option<Img<u8>> {
@@ -520,6 +524,12 @@ pub trait Look: Send + Sync {
     /// frame (world x and z).
     fn shadows(&self, p: &PictureCtx, st: &BallState, spot: V3) -> Vec<Vec<(f64, f64)>> {
         Vec::new()
+    }
+
+    /// Opt-in: whether ball `kk` throws no shadow of its own on the canvas, because this look carries it high above something that
+    /// throws one. HARP: its ball on the seal's nose.
+    fn shadeless(&self, p: &PictureCtx, kk: usize, st: &BallState) -> bool {
+        false
     }
 
     /// `shadows_free(F, spot)`: extra casters after both balls (things it left on the canvas).

@@ -511,6 +511,9 @@ impl Schedule {
                 if crate::brain::baritone::on(fight, k) {
                     crate::brain::baritone::beat(fight, k, self.kb);
                 }
+                if crate::brain::harp::on(fight, k) {
+                    crate::brain::harp::beat(fight, k, self.kb);
+                }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
                 } else if swallow::is(fight, k) {
@@ -535,7 +538,10 @@ impl Schedule {
                 if line::is(fight, k) {
                     line::beat(fight, k, self.kb);
                 } else if trap::is(fight, k) {
-                    trap::beat(fight, k, self.kb);
+                    // the second form's HARP is a seal and lays no strings (`brain::harp`)
+                    if !crate::brain::harp::on(fight, k) {
+                        trap::beat(fight, k, self.kb);
+                    }
                 } else if plumbing::is(fight, k) {
                     // CONTRABASSOON's U-BEND (made in the Studio): a pipe on its beats
                     plumbing::beat(fight, k, self.kb);
@@ -916,6 +922,9 @@ impl Schedule {
             if crate::brain::baritone::on(fight, k) {
                 crate::brain::baritone::step(fight, k, dt);
             }
+            if crate::brain::harp::on(fight, k) {
+                crate::brain::harp::step(fight, k, dt);
+            }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);
             } else if swallow::is(fight, k) {
@@ -1187,6 +1196,9 @@ impl Schedule {
 
         // whatever else has pushed it, an enemy that a GLOCKENSPIEL's special carries is where the special has it
         crate::brain::glockenspiel::keep(fight);
+
+        // the same for a HARP's (form 2), and for the seal itself in a special of its own
+        crate::brain::harp::keep(fight);
 
         // 12. Levels and abilities (6203).
         fight.socket("abilities");

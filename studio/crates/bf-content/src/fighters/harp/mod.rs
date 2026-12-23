@@ -17,6 +17,8 @@ use bf_sound::traits::Sound;
 use bf_sound::voice::Voice;
 
 pub mod card;
+/// Its second form: the harp seal.
+mod form2;
 pub mod look;
 pub mod sound;
 pub mod state;

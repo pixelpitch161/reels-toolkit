@@ -27,6 +27,7 @@ pub mod contralto;
 pub mod euphonium;
 pub mod flute;
 pub mod glockenspiel;
+pub mod harp;
 pub mod horn;
 pub mod lab;
 pub mod pacing;
@@ -209,6 +210,8 @@ pub struct State {
     pub bdrum: [bdrum::State; 2],
     /// What a TIMPANI in its second form remembers, per fighter, with its cow and its specials.
     pub timpani: [timpani::State; 2],
+    /// What a HARP in its second form remembers, per fighter, with its specials.
+    pub harp: [harp::State; 2],
 }
 
 impl State {
@@ -247,6 +250,7 @@ impl State {
             alto: [alto::State::default(), alto::State::default()],
             bdrum: [bdrum::State::default(), bdrum::State::default()],
             timpani: [timpani::State::default(), timpani::State::default()],
+            harp: [harp::State::default(), harp::State::default()],
         }
     }
 }
