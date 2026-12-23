@@ -577,7 +577,8 @@ fx.paper().poly(&star(2.1), INK, 1.0).poly(&star(1.9), RED, 1.0);
 - No red light or red star for a blow at the enemy: red says "that was one of its own".
 - No shadow of your own: everything solid throws one, close by, as the owner wants it.
 - Do not draw the instrument over its own ball again. It is in there. A double is `fx.ghost`.
-- Do not cover up the ball that is hit for more than two or three frames, nor the others at all.
+- Do not cover up the ball that is hit. The thing stops **at its rim**: TUBA's bell strikes with its lip, the tongue lies round the
+  near side. Two thirds of the ball show on the hit itself, all of it soon after; the other balls are never covered.
 - Do not take the first shot or blow for granted: `let Some(shot) = s.shots.first() else { return };`.
 - Do not count pixels. `fx.px()` is there for the rare thing that must be a number of them.
 - Do not mirror by hand. `Place::along` keeps a thing seen from the side the right way up on both sides; `s.dir()` is for the rest.

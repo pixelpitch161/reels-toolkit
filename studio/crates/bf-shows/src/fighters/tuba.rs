@@ -75,7 +75,7 @@ fn the_bell(fx: &mut Fx, s: &Strike) {
         let wobble = 0.22 * sin(9.0 * shot.gone);
         bell(
             fx,
-            up(shot.head, h),
+            up(off(shot.head, shot.way, -SHORT * shot.u, 0.0), h),
             shot.way + wobble,
             1.0,
             (1.0, 1.0),
@@ -105,6 +105,9 @@ fn bell(fx: &mut Fx, at: P3, way: f64, k: f64, sq: (f64, f64), clap: f64) {
     fx.tool(t);
 }
 
+/// How far before the ball's rim the middle of its mouth stops: its lip strikes the ball and does not cover it.
+const SHORT: f64 = 0.45;
+
 /// The bell on its mark: it claps on, tolls, and is thrown off to roll away on the page.
 fn toll(fx: &mut Fx, s: &Strike, shot: &Shot) {
     let (touch, way) = shot.at(1.0);
@@ -119,7 +122,7 @@ fn toll(fx: &mut Fx, s: &Strike, shot: &Shot) {
     let p = off(
         touch,
         way,
-        0.05 - 4.6 * eo(fly) - 0.5 * rolls,
+        -SHORT - 4.6 * eo(fly) - 0.5 * rolls,
         side * (2.2 * fly + 1.1 * eo(rolls)),
     );
     let h = if fly < 1.0 {
