@@ -31,21 +31,25 @@ pub struct Opening {
     pub vs: u32,
 }
 
-/// The opening bar (design 7, OP1; ruling R37): under the line-up card, the video's first bar, the music plays the
-/// turn order, one note per ball, then VS. With `balls` a side from 1 to 3, the ball notes go on eighths and VS on
-/// the beat after the last of them (beat 2, 3 or 4); with 4 a side, the eight notes go on sixteenths (two beats) and
-/// VS on beat 3. VS always sounds in the opening bar, so turn 1's aim bar is its shooter's alone.
+/// The opening bar (design 7, OP1; the better version, r10 3.1 and r09 3.4): on the fight bill, the video's first bar,
+/// the music plays the turn order, one note per ball, all of them within the first two beats; then VS on beat 3. With
+/// one ball a side the two notes go on the beats, with two on the eighths, with three and four on the sixteenths, so
+/// the bill has hardly been seen before it has begun to play itself. A quarter of a beat after beat 4 the bill is
+/// torn away, and turn 1's shot, which left under it, hits on the next bar's one.
 ///
-/// The music (Composer 2's opening) and the line-up card (each ball and VS shown as the music plays them) both take
-/// their timing from here. A sixteenth is `Clock::bar / 16` seconds (a swinging band moves an off-beat note by a
-/// fraction of a sixteenth).
+/// The music (Composer 2's opening) and the bill (each ball and VS shown as the music plays them) both take their
+/// timing from here. A sixteenth is `Clock::bar / 16` seconds (a swinging band moves an off-beat note by a fraction of
+/// a sixteenth).
 pub fn opening(balls: u8) -> Opening {
-    // eighths, as long as they leave VS a beat of the bar
-    let step = if balls <= 3 { 2 } else { 1 };
-    let notes: Vec<u32> = (0..2 * u32::from(balls)).map(|i| i * step).collect();
-    // the beat after the last note
-    let vs = notes.last().map_or(0, |&s| (s / 4 + 1) * 4);
-    Opening { notes, vs }
+    let step = match balls {
+        0 | 1 => 4,
+        2 => 2,
+        _ => 1,
+    };
+    Opening {
+        notes: (0..2 * u32::from(balls)).map(|i| i * step).collect(),
+        vs: 8,
+    }
 }
 
 /// The first of the victory bars after a K.O. at `t_ko` seconds, counted from 0 on the clock's bars: the first bar
@@ -72,22 +76,15 @@ mod tests {
         assert_eq!((LV2_AT, LV3_AT, LOW_UNDER, HP_SIDE), (12.0, 24.0, 250.0, 1000.0));
     }
 
-    /// The opening fits the opening bar (ruling R37): one note per ball, on eighths for 1 to 3 a side with VS on the
-    /// beat after the last (beat 2, 3 or 4), on sixteenths for 4 a side with VS on beat 3; VS and its beat inside the
-    /// bar, after every ball's note.
+    /// The opening fits the opening bar: one note per ball, on the beats for one a side, on eighths for two and on
+    /// sixteenths for three and four, all of them before VS on beat 3, which leaves beat 4 to tear the bill away.
     #[test]
     fn opening_fits_the_opening_bar() {
         #[rustfmt::skip]
-        let want: [(&[u32], u32); 4] = [
-            (&[0, 2], 4), (&[0, 2, 4, 6], 8), (&[0, 2, 4, 6, 8, 10], 12), (&[0, 1, 2, 3, 4, 5, 6, 7], 8),
-        ];
-        for (balls, (notes, vs)) in (1..=4).zip(want) {
+        let want: [&[u32]; 4] = [&[0, 4], &[0, 2, 4, 6], &[0, 1, 2, 3, 4, 5], &[0, 1, 2, 3, 4, 5, 6, 7]];
+        for (balls, notes) in (1..=4).zip(want) {
             let o = opening(balls);
-            assert_eq!((o.notes.as_slice(), o.vs), (notes, vs), "{balls} a side");
-            assert!(
-                o.notes.iter().all(|&s| s < o.vs) && o.vs + 4 <= 16,
-                "{balls} a side: {o:?}"
-            );
+            assert_eq!((o.notes.as_slice(), o.vs), (notes, 8), "{balls} a side");
         }
     }
 
