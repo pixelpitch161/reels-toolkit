@@ -11,8 +11,8 @@
 //! `dkb_land` (x, z); `dkb_end`. Hits: `stroke`, `near`, `tap`, `boom`.
 
 use super::{
-    D2, How, Leg, TUNE, U2, angle, clamp, dir, done, free, fv, go, inside, iv, land, land_light, on_beat, release, set_down,
-    take, turn, ud,
+    D2, How, Leg, TUNE, U2, angle, clamp, dir, done, free, fv, go, inside, iv, land, land_light, on_beat, release,
+    set_down, take, turn, ud,
 };
 use crate::brain::tells::{self, Shape};
 use crate::fight::{Fight, radius};
@@ -196,7 +196,10 @@ fn aim(f: &mut Fight, k: usize, i: usize, hurt: f64, when: f64) -> V2 {
     // (one that is up in the air is aimed at where it comes down)
     let foe = match f.brain.drumkit[k].foe {
         Some(pin) => pin.leg.b,
-        None => geom::add(f.balls[o].p, geom::scale(crate::brain::lead(f, f.balls[k].p, o, when - f.t), 0.6)),
+        None => geom::add(
+            f.balls[o].p,
+            geom::scale(crate::brain::lead(f, f.balls[k].p, o, when - f.t), 0.6),
+        ),
     };
     let wild = hurt >= SPOILS && i < 4;
     if wild {
@@ -224,7 +227,9 @@ fn strike(f: &mut Fight, k: usize, i: usize, spot: V2) {
     let boom = i == 4;
     let (on, near) = if boom { (ON_BOOM, NEAR_BOOM) } else { (ON, NEAR) };
     // (one that is up in the air is not there)
-    let up = f.brain.drumkit[k].hat.is_some_and(|s| s.up.is_some_and(|t1| t1 > f.t + 0.05 * f.rules.beat));
+    let up = f.brain.drumkit[k]
+        .hat
+        .is_some_and(|s| s.up.is_some_and(|t1| t1 > f.t + 0.05 * f.rules.beat));
     let there = !up && !f.balls[o].held && !f.balls[o].grabbed;
     let how = match d {
         _ if !there => 2,
@@ -233,11 +238,7 @@ fn strike(f: &mut Fight, k: usize, i: usize, spot: V2) {
         _ => 2,
     };
     let stick = if boom { 2 } else { 1 - (i as i64 % 2) };
-    let way = if d > 0.05 {
-        angle(gap)
-    } else {
-        f.rng.uniform(-3.1, 3.1)
-    };
+    let way = if d > 0.05 { angle(gap) } else { f.rng.uniform(-3.1, 3.1) };
     let kind = if boom { "dkb_boom" } else { "dkb_hit" };
     let mut data = vec![iv(i as i64), fv(spot[0]), fv(spot[1]), iv(how), iv(stick)];
     if boom {

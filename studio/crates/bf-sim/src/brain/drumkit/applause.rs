@@ -10,8 +10,8 @@
 //! pops round again); `dkc_end`. Hits: `crash`, `edge`.
 
 use super::{
-    D2, How, Leg, TUNE, U2, angle, done, dir, flatten, free, fv, go, inside, iv, land, on_beat, release, take, turn, ud,
-    wind,
+    D2, How, Leg, TUNE, U2, angle, dir, done, flatten, free, fv, go, inside, iv, land, on_beat, release, take, turn,
+    ud, wind,
 };
 use crate::brain::tells::{self, Shape};
 use crate::fight::{Fight, radius};

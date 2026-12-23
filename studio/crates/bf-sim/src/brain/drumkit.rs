@@ -869,11 +869,7 @@ fn settle(f: &mut Fight, k: usize, n: i64) {
     let least = usize::from(s.wide_awake);
     let next = if s.gear == 3 && s.bar == Bar::Groove {
         // it was fully wound: that is over
-        if s.wide_awake {
-            (1, Bar::Groove)
-        } else {
-            (0, Bar::Down)
-        }
+        if s.wide_awake { (1, Bar::Groove) } else { (0, Bar::Down) }
     } else if s.flopped && s.slows.0 < SLOWS && t >= s.slows.1 + SLOW_GAP * f.rules.beat && s.landed > 0 {
         s.slows = (s.slows.0 + 1, t);
         s.flopped = false;

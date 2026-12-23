@@ -10,8 +10,8 @@
 //! `dka_end`. Hits: `plop`, `tiny`, `bump`, `snap`, `pop`.
 
 use super::{
-    D2, How, Leg, MEET, TUNE, U2, angle, clamp, dir, done, flatten, free, fv, go, inside, iv, land, land_light, on_beat,
-    release, take, turn,
+    D2, How, Leg, MEET, TUNE, U2, angle, clamp, dir, done, flatten, free, fv, go, inside, iv, land, land_light,
+    on_beat, release, take, turn,
 };
 use crate::brain::unit;
 use crate::fight::{Fight, radius};
@@ -214,11 +214,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         } else {
             [0.0, foe[1].signum()]
         };
-        f.ev(
-            "dka_bump",
-            k as i64,
-            vec![fv(foe[0]), fv(foe[1]), fv(angle(rope))],
-        );
+        f.ev("dka_bump", k as i64, vec![fv(foe[0]), fv(foe[1]), fv(angle(rope))]);
         land_light(f, k, DMG_BUMP, "bump", geom::add(foe, geom::scale(rope, 0.55)));
     }
     let snap = at(MARCH + to_arms as f64);

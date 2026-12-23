@@ -115,7 +115,11 @@ fn only_reworked_drums_in_their_second_form_are_on() {
         let _sched = Schedule::new(&mut f);
         (on(&f, 0), on(&f, 1))
     };
-    assert_eq!(ready(&rework(&p, 1, FORM)), (true, false), "the opponent is no drum kit");
+    assert_eq!(
+        ready(&rework(&p, 1, FORM)),
+        (true, false),
+        "the opponent is no drum kit"
+    );
     assert_eq!(ready(&rework(&p, 1, 1)), (false, false));
     assert_eq!(ready(&testing::bare_setup(&p, 1)), (false, false));
     assert_eq!(crate::brain::starter::latest_form(NAME), FORM);
@@ -129,7 +133,10 @@ fn the_drumhead_of_form_1_fights_as_it_always_did() {
     while f.t < 20.0 {
         sched.step(&mut f);
     }
-    assert!(f.events.iter().all(|e| !e.kind.starts_with("dk")), "nothing of its second form");
+    assert!(
+        f.events.iter().all(|e| !e.kind.starts_with("dk")),
+        "nothing of its second form"
+    );
     assert!(f.events.iter().any(|e| e.kind == "pulse"), "its rings go out");
 }
 
@@ -172,7 +179,12 @@ fn its_key_winds_up_to_one_bar_of_frenzy_and_then_it_falls_over() {
     assert!(s.in_bar(fall.t).abs() < 0.08, "it falls on the first beat of a bar");
     let before = s.all("dk_gear").iter().any(|e| e.i(3) == 4 && e.t < fall.t);
     assert!(before, "it was fully wound before");
-    let up = s.all("dk_up").iter().map(|e| e.t).find(|&t| t > fall.t).unwrap_or(f64::MAX);
+    let up = s
+        .all("dk_up")
+        .iter()
+        .map(|e| e.t)
+        .find(|&t| t > fall.t)
+        .unwrap_or(f64::MAX);
     let mid = s.all("dk_clap").iter().any(|e| e.t > fall.t + 0.01 && e.t < up);
     assert!(!mid, "it claps at nobody as it lies there");
 }
@@ -180,7 +192,10 @@ fn its_key_winds_up_to_one_bar_of_frenzy_and_then_it_falls_over() {
 #[test]
 fn a_clap_has_every_outcome() {
     let mut seen = [0usize; 7];
-    for (i, other) in ["TRUMPET", "TARGET DUMMY", "HORN", "SNARE DRUM", "ACCORDION", "TROMBONE"].iter().enumerate() {
+    for (i, other) in ["TRUMPET", "TARGET DUMMY", "HORN", "SNARE DRUM", "ACCORDION", "TROMBONE"]
+        .iter()
+        .enumerate()
+    {
         for seed in 0..4 {
             let s = fought(other, 10 * i as u64 + seed, 30.0, None);
             for e in s.all("dk_clap") {
@@ -198,7 +213,10 @@ fn a_clap_has_every_outcome() {
 
 #[test]
 fn nobody_leaves_the_ring_or_jumps() {
-    for (i, other) in ["TRUMPET", "HORN", "PICCOLO", "TROMBONE", "VIOLIN", "OBOE"].iter().enumerate() {
+    for (i, other) in ["TRUMPET", "HORN", "PICCOLO", "TROMBONE", "VIOLIN", "OBOE"]
+        .iter()
+        .enumerate()
+    {
         for slot in [None, Some(Slot::Unlock1), Some(Slot::Unlock2), Some(Slot::Low)] {
             let s = fought(other, 40 + i as u64, 14.0, slot);
             assert!(s.out <= 3.0, "{other} {slot:?}: {} from the middle", s.out);
@@ -272,17 +290,29 @@ fn the_applause_wakes_somebody_bigger_once() {
 #[test]
 #[ignore = "prints numbers"]
 fn numbers() {
-    let names = std::env::var("AGAINST").unwrap_or_else(|_| "CLARINET,TRUMPET,CELLO,VIOLIN,PICCOLO,PIANO,HARP,TUBA,BASSOON,BASS DRUM,TIMPANI,ORGAN".into());
+    let names = std::env::var("AGAINST").unwrap_or_else(|_| {
+        "CLARINET,TRUMPET,CELLO,VIOLIN,PICCOLO,PIANO,HARP,TUBA,BASSOON,BASS DRUM,TIMPANI,ORGAN".into()
+    });
     let secs: f64 = std::env::var("SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(45.0);
-    println!("{:22} claps miss coin panc soap  hat rnd clng hoop hit | topl slow LV2 LV3 LOW | held% foe  wins   ko", "");
+    println!(
+        "{:22} claps miss coin panc soap  hat rnd clng hoop hit | topl slow LV2 LV3 LOW | held% foe  wins   ko",
+        ""
+    );
     for name in names.split(',') {
         let p = pair(name);
-        let (mut out, mut n, mut wins, mut ko, mut held, mut steps) = ([0usize; 7], BTreeMap::new(), 0, 0.0, 0usize, 0usize);
+        let (mut out, mut n, mut wins, mut ko, mut held, mut steps) =
+            ([0usize; 7], BTreeMap::new(), 0, 0.0, 0usize, 0usize);
         let seeds = 12;
         for seed in 0..seeds {
             let mut setup = rework(&p, seed, FORM);
-            let forms = Value::List(vec![Value::Int(FORM), Value::Int(crate::brain::starter::latest_form(name))]);
-            setup.rules.apply(&BTreeMap::from([("forms".to_string(), forms)])).unwrap();
+            let forms = Value::List(vec![
+                Value::Int(FORM),
+                Value::Int(crate::brain::starter::latest_form(name)),
+            ]);
+            setup
+                .rules
+                .apply(&BTreeMap::from([("forms".to_string(), forms)]))
+                .unwrap();
             setup.rules.dmg_scale = 0.45;
             let mut f = testing::fight(&setup, false);
             let mut sched = Schedule::new(&mut f);
@@ -306,9 +336,24 @@ fn numbers() {
         let pc = |i: usize| 100.0 * out[i] as f64 / all.max(1) as f64;
         println!(
             "{name:22} {:5.1} {:4.0} {:4.0} {:4.0} {:4.0} {:4.0} {:3.0} {:4.0} {:4.1} {:3.1} | {:4.1} {:4.1} {:3.1} {:3.1} {:3.1} | {:4.0}% {:3}/{seeds} {:5.1}",
-            all as f64 / seeds as f64, pc(0), pc(1), pc(2), pc(3), pc(4), pc(5), pc(6), g("dk_hoop"), g("dk_hooped"),
-            g("dk_topple"), g("dk_slow"), g("dka_start"), g("dkb_start"), g("dkc_start"),
-            100.0 * held as f64 / steps as f64, wins, ko / seeds as f64
+            all as f64 / seeds as f64,
+            pc(0),
+            pc(1),
+            pc(2),
+            pc(3),
+            pc(4),
+            pc(5),
+            pc(6),
+            g("dk_hoop"),
+            g("dk_hooped"),
+            g("dk_topple"),
+            g("dk_slow"),
+            g("dka_start"),
+            g("dkb_start"),
+            g("dkc_start"),
+            100.0 * held as f64 / steps as f64,
+            wins,
+            ko / seeds as f64
         );
     }
 }
