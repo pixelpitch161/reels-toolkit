@@ -29,7 +29,7 @@ use super::state::{self, Spout, Surf};
 mod bold;
 /// Its second form, THE JUMPING FLEA.
 #[path = "flea/mod.rs"]
-mod flea;
+pub(super) mod flea;
 
 /// `WATER`: deep, mid, lite, foam, streak.
 const DEEP: V3 = [40.0, 128.0, 170.0];
@@ -300,6 +300,8 @@ enum Item {
 pub struct UkuleleLook {
     /// The second form's picture, when the fight is one of its.
     flea: Option<Box<flea::Flea>>,
+    /// The form it fights in, as the fight file has it (0: nobody has said).
+    form: i64,
     /// The roster numbers its bold moves read, from `setup_as`'s `cfg`.
     nums: bold::Nums,
     k: usize,
@@ -394,6 +396,29 @@ impl Look for UkuleleLook {
     /// The little brother: the uke sits smaller in its ball.
     fn sprite_k(&self) -> f64 {
         0.70
+    }
+
+    fn form(&mut self, form: i64) {
+        self.form = form;
+    }
+
+    /// The flea has a fence of its own to hang its sign on.
+    fn own_panel(&self) -> bool {
+        self.form >= 2
+    }
+
+    fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
+        if self.own_panel() {
+            flea::panel::draw(base, 0);
+        }
+    }
+
+    fn title_pattern_frames(&self) -> usize {
+        if self.own_panel() { flea::panel::FRAMES } else { 0 }
+    }
+
+    fn title_pattern_frame(&self, base: &mut bf_picture::img::RgbF, _: &bf_picture::title::layout::Layout, i: usize, _: usize) {
+        flea::panel::draw(base, i);
     }
 
     fn setup(&mut self, p: &PictureCtx, k: usize) {

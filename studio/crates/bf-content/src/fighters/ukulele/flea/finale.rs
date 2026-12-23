@@ -65,6 +65,12 @@ pub(crate) fn plays(g: &Grid, solo: f64) -> Vec<(f64, Note)> {
     out
 }
 
+/// When it has lost: the moment it lands on the winner all the same, if the winner's solo from `solo` on leaves time for it.
+pub(crate) fn comes_back(g: &Grid, solo: f64) -> Option<f64> {
+    let t = solo + g.bar;
+    (t + g.bar <= g.t_reassemble).then_some(t)
+}
+
 /// The end of a fight, from the end of the K.O.'s freeze on.
 pub(super) struct End<'a> {
     p: &'a PictureCtx,
@@ -220,12 +226,8 @@ impl<'a> End<'a> {
 
     /// When it lands on the winner, if there is time for it.
     fn lands(&self) -> f64 {
-        let t = self.p.show.t_solo + self.g().bar;
-        if self.won() || t + self.g().bar > self.g().t_reassemble {
-            f64::MAX
-        } else {
-            t
-        }
+        let at = comes_back(self.g(), self.p.show.t_solo).filter(|_| !self.won());
+        at.unwrap_or(f64::MAX)
     }
 
     /// How much of the enemy is still, or again, a dog: its ears and tail; and what the paws and bites left on it.

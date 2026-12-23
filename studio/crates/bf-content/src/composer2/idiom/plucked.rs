@@ -242,11 +242,30 @@ static UKULELE: Idiom = Idiom {
     heavy_hit: &[Way::Roll, Way::Pluck(Picked)],
     restrike: 0.7,
     reads: Reads {
-        plain_hits: &["surf"],
+        // form 1's waves; form 2's bites, the enemy's own paw and what it flies into, the strummed bar's thumps
+        plain_hits: &["surf", "bite", "scratch", "rope_slam", "thump"],
         lights: &["surf"],
-        moves: &[("CHUNK", 0.3), ("SPEED STRUM", 0.3), ("UKE-NADO", 1.0)],
+        // (form 2's specials make their own room as they come, below)
+        moves: &[
+            ("CHUNK", 0.3),
+            ("SPEED STRUM", 0.3),
+            ("UKE-NADO", 1.0),
+            ("FETCH!", 1.0),
+            ("FLEA CIRCUS", 1.0),
+            ("BLESS YOU", 1.0),
+        ],
         sounds: &[],
-        beats: &[],
+        // form 2, the jumping flea, plays its fight itself, a note a beat: MY DOG HAS FLEAS from the leap to the kick, the
+        // flight, the strummed bar; the stick's three swings and their silences; the whole circus; the whole sneeze
+        beats: &[
+            ("uk_leap", 1.0),
+            ("uk_bite", 2.0),
+            ("uk_kick", 1.9),
+            ("uk_perch", 3.4),
+            ("ukf_start", 9.0),
+            ("ukc_start", 13.0),
+            ("ukb_start", 16.0),
+        ],
     },
     aside: &[WHICH_STRING, CLIPPED],
 };

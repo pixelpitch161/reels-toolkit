@@ -16,7 +16,7 @@ use bf_picture::img::Img;
 #[path = "../../horn/vfx.rs"]
 #[allow(dead_code, clippy::duplicate_mod)]
 mod vfx;
-pub(super) use vfx::rnd;
+pub(in crate::fighters::ukulele) use vfx::rnd;
 
 /// A place on the picture, in pixels; one in the ring frame.
 pub(super) type P2 = (f64, f64);

@@ -281,6 +281,13 @@ pub trait Look: Send + Sync {
     /// can move) implements that one instead.
     fn title_pattern(&self, base: &mut RgbF) {}
 
+    /// Whether its panel is its own even where the card has a pattern for the fighter's name
+    /// ([`crate::title::patterns::builtin`]): a rework's new form ([`Look::form`]) does not hang the old form's picture
+    /// on the wall. Default: the card's pattern goes first, as in Python.
+    fn own_panel(&self) -> bool {
+        false
+    }
+
     /// The colour its name, HP bar and level pips take on the HUD, for a fighter whose own colour is too dark to
     /// read there (SUB-CONTRABASS SAX's pitch black); `None`: its roster colour.
     fn hud_colour(&self) -> Option<[f64; 3]> {
@@ -364,6 +371,10 @@ pub trait Look: Send + Sync {
     /// the picture's model. A look that draws the instrument itself (its own sprite, close-up or copies) takes
     /// the design here.
     fn wear(&mut self, design: u32, painted: Option<&Mesh>) {}
+
+    /// The form the fight file has this fighter fight in (`pair_rules.forms`; 1, the first, where it names none):
+    /// called once, right after [`Look::wear`], for what is drawn before there is a fight to read (the VS card).
+    fn form(&mut self, form: i64) {}
 
     /// `title_closeup(r)`: the look's own close-up sprite for the VS card, RGBA and square, for a ball of radius
     /// `r` pixels; `None` (the default) for the fighter's model.

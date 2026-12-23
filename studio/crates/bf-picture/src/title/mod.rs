@@ -386,7 +386,9 @@ impl TitleCard {
         layout: Layout,
     ) -> Result<TitleCard, TitleError> {
         // PATTERNS.get(name): the card's own pattern for a fighter wins over its look's
-        let builtin = [patterns::builtin(&show.names[0])?, patterns::builtin(&show.names[1])?];
+        // (but not over the panel of a form that has its own)
+        let of = |k: usize| Ok(patterns::builtin(&show.names[k])?.filter(|_| !looks[k].look.own_panel()));
+        let builtin = [of(0)?, of(1)?];
         TitleCard::from_parts(show, colors, darks, looks, series_tag, layout, builtin)
     }
 
