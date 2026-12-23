@@ -20,7 +20,7 @@
 //! draws its own layers through a [`Look`] ([`look`]: the hooks of `kit/fighters/base.py`); the looks themselves
 //! live in `bf-content`.
 //!
-//! [`dive`] draws Stage Dive's videos from a recorded `bf_stagedive` match: the festival stage and its camera.
+//! [`dive`] draws Stage Dive's videos from a recorded `bf_dive` match: the festival stage and its camera.
 //! [`page`] is Bar Fight's picture: one [`page::BarPicture`] is one match's video, the page of music in paper and ink
 //! seen through the follow cam, its frames pure functions of their numbers too.
 //!
