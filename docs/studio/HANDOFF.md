@@ -1591,10 +1591,10 @@ the same byte for byte. The BASS TRUMPET and the CORNET are other fighters and u
 - **The sound** is `herald_sound.rs` and `herald_sound/`. One tune for the whole fight, a bite at a time: the prelude of Charpentier's *Te Deum* (1690s,
   public domain), written from memory and checked against nothing. It goes on only when a TAAA lands; mi, re, DO are kept for the crown.
 - **It never speaks**, and nothing is written but the move names.
-- **Balance (ground rule 9).** `ballfight pairs --only TRUMPET --dmg 0.45 --seeds 12`: 59% wins, 3% of the fights end without a K.O., median
-  K.O. 38 s, no shut-outs. Clarinet, Oboe and Piccolo always beat it, Bass Flute, Drums and Ukulele nearly always; 14 fighters never do. The Viola
-  is the one pair that seldom ends at even settings (83% without a K.O.). `ballfight balance` made all ten one-sided pairs even that were tried:
-  Clarinet, Drums, Oboe, Piccolo, Ukulele, Viola, Piano, Voice, Soprillo Sax, Tuba.
+- **Balance (ground rule 9).** `ballfight pairs --only TRUMPET --dmg 0.45 --seeds 12`: 58% wins, 3% of the fights end without a K.O., median
+  K.O. 38 s, no shut-outs. Clarinet, Oboe and Piccolo always beat it, Bass Flute, Drums, Ukulele and the new Flugelhorn nearly always; 14 fighters never do. The Viola
+  is the one pair that seldom ends at even settings (83% without a K.O.). `ballfight balance` made all eleven one-sided pairs even that were
+  tried: Clarinet, Drums, Oboe, Piccolo, Ukulele, Flugelhorn, Viola, Piano, Voice, Soprillo Sax, Tuba.
 - **Checked.** `ballfight arenas` on Trumpet v Horn: 33 moments in 17 arenas, none where the effects do not read. Dev fights: `fights/dev/bold_trumpet2.toml` (won v the HORN, all four moves; the last blow on the crown is
   the K.O.) and `bold_trumpet2_loss.toml` (lost v the OBOE).
 
