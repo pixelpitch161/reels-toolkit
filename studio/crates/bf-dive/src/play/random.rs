@@ -62,7 +62,7 @@ fn keeps_the_rules(seed: u64) -> bool {
     while game.next_turn() {
         let turn = game.turns.last().unwrap();
         let now = format!("fight {seed}, turn {}", turn.sn);
-        let log = game.fight.tape.as_ref().unwrap().log();
+        let log = game.fight.tape.as_ref().unwrap().written();
         in_the_order_of_play(&log[seen..], turn, &mut hp, &now);
         seen = log.len();
         the_board(&game.fight, &hp, &now);
@@ -70,7 +70,7 @@ fn keeps_the_rules(seed: u64) -> bool {
         the_things(&game.fight, &now);
     }
     let tape = game.fight.tape.as_ref().unwrap();
-    let log = tape.log().to_vec();
+    let log = tape.written().to_vec();
     let up: Vec<BTreeSet<Sign>> = (0..hp.len()).map(|v| tape.up(v).iter().copied().collect()).collect();
     let there: Vec<(usize, Plant)> = tape.still_there().map(|(by, what, _)| (by, what.clone())).collect();
     let times = game.times;

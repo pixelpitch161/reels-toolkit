@@ -141,7 +141,7 @@ impl Tape {
     }
 
     /// What is written down so far, in the order it was played.
-    pub fn log(&self) -> &[Event] {
+    pub fn written(&self) -> &[Event] {
         &self.log
     }
 }
