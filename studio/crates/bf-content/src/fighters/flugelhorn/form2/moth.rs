@@ -356,6 +356,7 @@ pub(super) fn scarf(sh: &mut Sheet, c: P2, k: f64, head: f64, n: usize, lag: P2,
 
 /// The hug: two wings shut round the lamp at `c` from both sides, the moth at the angle `from` seen from it (radians on the
 /// picture); `u` how far shut, `glow` the light that comes out through the eyespots.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn hug(arr: &mut Pix, c: P2, r: f64, from: f64, u: f64, glow: V3, squeeze: f64, pale: bool) {
     let k = r / 22.0;
     let mut sh = Sheet::new(c, 3.4 * r);

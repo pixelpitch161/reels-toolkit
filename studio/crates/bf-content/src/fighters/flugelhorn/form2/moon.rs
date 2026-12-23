@@ -333,7 +333,7 @@ impl Act for Moon {
             }
         }
         let up = self.lifted(b);
-        let eyes_on = b >= UP - 0.1 && b < FALLS + 0.2;
+        let eyes_on = (UP - 0.1..FALLS + 0.2).contains(&b);
         // it comes down: its light with it
         let falls = ((b - FALLS) / (CRASH - FALLS)).clamp(0.0, 1.0);
         let pool = if b >= CRASH { 1.7 } else { lerp(9.0, 1.9, falls) };
@@ -494,8 +494,7 @@ impl Moon {
         let mid = px(s.cam(), [0.0; 2], 0.0);
         let Some(w) = self.shadow(s.t, mid, mid) else { return };
         let up = self.lifted(b);
-        for side in 0..2 {
-            let u = up[side];
+        for (side, u) in up.into_iter().enumerate() {
             if u <= 0.03 {
                 continue;
             }

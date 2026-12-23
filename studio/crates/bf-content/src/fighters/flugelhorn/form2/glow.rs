@@ -222,8 +222,8 @@ fn negative(arr: &mut Pix, c: P2, rp: f64) {
             // hard: bone or no bone
             let u = ss(0.42, 0.72, 1.0 - l);
             let col = mix([16.0, 14.0, 44.0], [236.0, 246.0, 255.0], u);
-            for ch in 0..3 {
-                arr.data[i + ch] = col[ch] as f32;
+            for (to, c) in arr.data[i..i + 3].iter_mut().zip(col) {
+                *to = c as f32;
             }
         }
     }

@@ -170,7 +170,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
     }
 
     // the enemy
-    if b >= 0.3 && b < PULLS && !c.post {
+    if (0.3..PULLS).contains(&b) && !c.post {
         // it has seen it, or its feet are in the hem
         let e = &mut f.balls[o];
         if e.slow <= 0.1 {
