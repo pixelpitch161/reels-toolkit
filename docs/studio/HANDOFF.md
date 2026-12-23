@@ -1255,10 +1255,13 @@ reworked Baritone; a fight with `forms = [1, n]`, or without `rework`, is the Ba
 - **The picture** is `bf-content/src/fighters/baritone_horn/form2/`, bold look only, drawn from the `bh_`, `bhp_`,
   `bhl_` and `bhr_` events alone (every field is in the design). THE ROSE shows the boards under the canvas; they are
   darker where the arena's own floor is brown (`canvas.rs::bare`), or the Jazz Club would swallow them. Its VS panel is
-  `shared/panels.rs::baritone_cape`, only from form 2 on.
+  `shared/panels.rs::baritone_cape`, and its name is rose (gold for its WINS!), only from form 2 on.
 - **The sound** is `sound_form2.rs` and `sound_form2/`: the horn plays the refrain of the Toreador's song (Bizet, 1875,
   so free to use) in the fight's key and stops one note short; the crash is that note. The band steps back while it does.
-- **Balance.** PAIRSNUMBER
+- **Balance (ground rule 9).** `ballfight pairs --only "BARITONE HORN" --dmg 0.45 --seeds 12`: it wins 64% of its fights at
+  `TUNE` 2.25 and `FRAIL` 2.4, 2% end without a K.O., the K.O. comes at 36.5 s. The Violin (4%), the Bass Recorder, the
+  Clarinet, the Oboe and the Snare Drum (21%) beat it most; Auto-balance evens the Violin, the Trombone, the Piano and
+  the Voice to between 50 and 56%.
 
 ### The try-out workbench (for the next fighters' pages)
 
