@@ -245,7 +245,13 @@ impl Desk<'_> {
         if turn.through {
             self.ride(breath, one, Who::Band, OUT);
         } else {
-            let lufs = if turn.special() || ko { SILENCE } else { BREATH };
+            // (a softer blow steps out of a deeper breath)
+            let softer = turn
+                .blows
+                .iter()
+                .find(|b| (b.t - one).abs() < 1e-6)
+                .map_or(0.0, |b| self.less(b));
+            let lufs = if turn.special() || ko { SILENCE } else { BREATH + softer };
             self.lid(breath, one, lufs, lufs + LIFTED);
         }
         for &t in &turn.knocks {
@@ -259,6 +265,28 @@ impl Desk<'_> {
                 }
             }
         }
+    }
+
+    /// How far the blow `b` is under a full one of its turn, dB.
+    fn less(&self, b: &Blow) -> f64 {
+        if self.score.is_ko(b.t) {
+            return 0.0;
+        }
+        let less = match b.force {
+            Force::Full | Force::GoesOff => 0.0,
+            Force::Again => AGAIN,
+            Force::Rolling => ROLLING,
+            Force::FlyOn => FLY_ON,
+            Force::Cover => COVER,
+            Force::Sticks => STICKS,
+            Force::Together(3..) => THREE,
+            Force::Together(_) => TWO,
+        };
+        // what falls less than a beat ahead of the K.O. is its run-up
+        let ko = self.score.ko.map_or(f64::NEG_INFINITY, |(t, _)| t);
+        let runs_up = ko > b.t + 1e-6 && ko < b.t + self.beat - 1e-6;
+        let less = if runs_up { less.min(AGAIN) } else { less };
+        less + if b.dome { DOMED } else { 0.0 }
     }
 
     /// The blow `b` of `turn`.
@@ -278,28 +306,6 @@ impl Desk<'_> {
         let full = matches!(b.force, Force::Full | Force::GoesOff | Force::FlyOn);
         // the shot's own blow rings on; what comes before and after it does not
         let first = matches!(b.force, Force::Full | Force::Sticks);
-        let less = match b.force {
-            _ if ko => 0.0,
-            Force::Full | Force::GoesOff => 0.0,
-            Force::Again => AGAIN,
-            Force::Rolling => ROLLING,
-            Force::FlyOn => FLY_ON,
-            Force::Cover => COVER,
-            Force::Sticks => STICKS,
-            Force::Together(n) => {
-                if n >= 3 {
-                    THREE
-                } else {
-                    TWO
-                }
-            }
-        };
-        // what falls less than a beat ahead of the K.O. is its run-up
-        let runs_up = self
-            .score
-            .ko
-            .is_some_and(|(t, _)| t > b.t + 1e-6 && t < b.t + beat - 1e-6);
-        let less = if runs_up { less.min(AGAIN) } else { less };
         // a drummer's own strike is the kit of its blow: the band's kick and snare give way
         let own = self.ctx.written.as_ref().is_some_and(|w| {
             let name = &self.ctx.show.names[k];
@@ -358,8 +364,7 @@ impl Desk<'_> {
             return Ok(());
         }
         let strikes = [0, 1].map(|s| s == k && self.struck(s, b.t));
-        let domed = if b.dome { DOMED } else { 0.0 };
-        self.push(b.t, x, strikes, Aim::Blow(whole + less + domed));
+        self.push(b.t, x, strikes, Aim::Blow(whole + self.less(b)));
         // the tune is out of the blow's way, the band under it
         let (from, to) = (b.t, b.t + beat / 2.0);
         self.ride(from, to, Who::Sides, OUT);

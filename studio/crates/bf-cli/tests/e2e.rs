@@ -1611,7 +1611,7 @@ fn bar_fight_refuses_in_one_line() {
     let text = std::fs::read_to_string(bar_sample()).unwrap();
     assert!(text.contains("\ntempo_bpm = 118.0\n"), "the sample's tempo");
     let slow = root.join("slow.toml");
-    std::fs::write(&slow, text.replace("\ntempo_bpm = 118.0\n", "\ntempo_bpm = 90.0\n")).unwrap();
+    std::fs::write(&slow, text.replace("\ntempo_bpm = 118.0\n", "\ntempo_bpm = 75.0\n")).unwrap();
     let out = root.join("match.json");
     let png = root.join("frame.png");
     let runs: [&[&dyn AsRef<std::ffi::OsStr>]; 6] = [
@@ -1626,7 +1626,7 @@ fn bar_fight_refuses_in_one_line() {
         let what = args[0].as_ref().to_string_lossy().into_owned();
         let said = ballfight(&root.0, args).refused(&what);
         assert!(
-            said.contains("slow.toml: tempo_bpm: Bar Fight needs a faster tempo (at least 95 bpm)."),
+            said.contains("slow.toml: tempo_bpm: Bar Fight needs a faster tempo (at least 77 bpm)."),
             "{what}: {said}"
         );
     }
@@ -1804,15 +1804,19 @@ fn bar_fight_sound() {
     assert_eq!(
         keys,
         [
+            "blows",
             "frames",
             "game",
             "in_ko_window",
+            "ko_over",
             "ko_turn",
             "ko_window",
+            "longest_silence",
             "loop_join",
             "lufs",
             "out",
             "over_band",
+            "rise",
             "seed",
             "stems",
             "t_ko",
@@ -1828,6 +1832,13 @@ fn bar_fight_sound() {
     assert!(v["lufs"].as_f64().is_some_and(f64::is_finite), "{v}");
     assert_eq!(v["over_band"].as_array().map(Vec::len), Some(2), "{v}");
     assert!(v["loop_join"]["smooth"].is_boolean(), "{v}");
+    // every turn of this match fires something: its blow steps out of its breath, and the K.O. is the loudest of all
+    let blows = v["blows"].as_array().unwrap();
+    assert_eq!(blows.len(), 14, "{v}");
+    let level = |b: &serde_json::Value, key: &str| b[key].as_f64().unwrap();
+    assert!(blows.iter().all(|b| level(b, "blow") > level(b, "breath")), "{v}");
+    assert!(level(&v, "ko_over") > 0.0 && level(&v, "rise") > 0.0, "{v}");
+    assert!((0.0..0.75).contains(&level(&v, "longest_silence")), "{v}");
     // the K.O. counts when the story says, inside the window, though its last pop lands after it
     let story = ballfight(&root.0, &[&"story", &bar_sample(), &"--seed", &"3", &"--json"]).ok("story");
     assert_eq!(v["t_ko"], story.json()["t_ko"], "{v}");
