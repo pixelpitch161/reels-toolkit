@@ -10,7 +10,7 @@
 //! pictures of 180 x 320, each sent as soon as it is drawn. A Bar Fight is played on paper, in no arena: it has none
 //! to preview (its desk shows its page instead), so nothing is drawn for it. `PagePreview` draws the page a Bar Fight
 //! of the draft's settings is fought on with one seed, before its first turn
-//! ([`bf_picture::page::preview::empty_page`], the fighters' colours from the roster), 360 x 320; nothing is fought
+//! ([`bf_picture::page::preview::empty_page`], the fighters' colours from the roster), 360 x 196; nothing is fought
 //! for it.
 //!
 //! **One lane.** All run on one thread at a time, the newest request first. A request for an older generation than
@@ -554,7 +554,7 @@ mod tests {
     }
 
     /// The Page row's preview (design 8.2) is the empty page of the draft's settings and seed, in its fighters'
-    /// colours from the roster, 360 x 320, with the generation and the seed it was asked for.
+    /// colours from the roster, 360 x 196, with the generation and the seed it was asked for.
     #[test]
     fn the_page_preview_is_the_empty_page() {
         use bf_core::fightfile::{BarSettings, Game};
@@ -578,7 +578,7 @@ mod tests {
             unreachable!()
         };
         assert_eq!((r#gen, seed), (3, 42));
-        assert_eq!((frame.w, frame.h, frame.rgb.len()), (360, 320, 360 * 320 * 3));
+        assert_eq!((frame.w, frame.h, frame.rgb.len()), (360, 196, 360 * 196 * 3));
         let colors = draft.fighters.each_ref().map(|name| files::color_of(name));
         assert_ne!(colors[0], colors[1]);
         let page = bf_picture::page::preview::empty_page(42, &draft.bar, colors);
