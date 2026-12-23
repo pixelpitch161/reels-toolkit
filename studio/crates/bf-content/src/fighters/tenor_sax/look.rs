@@ -28,7 +28,7 @@ use bf_picture::ring::state::{BallState, Wave};
 use bf_picture::ring::{PictureCtx, layer_blend, screen};
 use bf_picture::scene::{self, R_BALL as R};
 use bf_picture::title::layout;
-use bf_picture::ui::DrawLog;
+use bf_picture::ui::{DrawLog, HudPart, HudSide};
 
 use super::form2::GooseLook;
 use super::state;
@@ -1099,6 +1099,32 @@ impl Look for TenorSaxLook {
         if let Some(g) = &self.goose {
             g.after_post(p, img, log, f, drawn);
         }
+    }
+
+    fn title_worn(&self, side: usize, r: f64) -> Option<[Img<u8>; 2]> {
+        self.goose.as_ref()?.title_worn(side, r)
+    }
+
+    fn over_ui(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        if let Some(g) = &self.goose {
+            g.over_ui(p, img, log, f, drawn);
+        }
+    }
+
+    fn word_gap(&self, p: &PictureCtx, word: &str, t: f64) -> Option<usize> {
+        self.goose.as_ref()?.word_gap(p, word, t)
+    }
+
+    fn foe_hud(&self, p: &PictureCtx, img: &mut Img<u8>, part: HudPart, at: &HudSide<'_>, t: f64) -> bool {
+        self.goose.as_ref().is_some_and(|g| g.foe_hud(p, img, part, at, t))
+    }
+
+    fn foe_bar_off(&self, p: &PictureCtx, t: f64) -> bool {
+        self.goose.as_ref().is_some_and(|g| g.foe_bar_off(p, t))
+    }
+
+    fn ends_number(&self, p: &PictureCtx, t0: f64) -> Option<f64> {
+        self.goose.as_ref()?.ends_number(p, t0)
     }
 }
 

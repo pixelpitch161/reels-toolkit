@@ -73,6 +73,9 @@ pub struct CaptionStyle {
     pub alt: [u8; 3],
     /// `puff`: the colour of the sand; `None` for no sand.
     pub puff: Option<[u8; 3]>,
+    /// The letter (from 0, without the marks) of the first line that is left out; the others stay where they are. `None`
+    /// for all of them.
+    pub gap: Option<usize>,
 }
 
 impl Default for CaptionStyle {
@@ -84,6 +87,7 @@ impl Default for CaptionStyle {
             hi: super::AMBER,
             alt: super::SKYB,
             puff: Some(PUFF),
+            gap: None,
         }
     }
 }
@@ -118,6 +122,20 @@ pub fn settled_box<S: AsRef<str>>(lines: &[S]) -> Option<(i32, i32, i32, i32)> {
     let x = round_i32(f64::from(SAFE_CX) - f64::from(w) / 2.0);
     let n = lines.len() as i32;
     Some((x, CAP_Y0, x + w, CAP_Y0 + n * 7 * scale + (n - 1) * 7))
+}
+
+/// Where letter `i` of the first of these lines stands once the caption has settled at its default place: its middle, and
+/// how many pixels a font pixel of it has. `None` if there is no such letter.
+pub fn caption_letter<S: AsRef<str>>(lines: &[S], i: usize) -> Option<((f64, f64), f64)> {
+    let n = plain(lines.first()?.as_ref()).chars().count();
+    if i >= n {
+        return None;
+    }
+    let scale = f64::from(caption_scale(lines));
+    let w = (n as f64 * f64::from(ADV) - 1.0) * scale;
+    let x0 = f64::from(round_i32(f64::from(SAFE_CX) - w / 2.0));
+    let x = x0 + (i as f64 * f64::from(ADV) + 2.5) * scale;
+    Some(((x, f64::from(CAP_Y0) + 3.5 * scale), scale))
 }
 
 /// `_line_ink(line, scale, ...)`: the line's mask at an integer scale and, for every column of it, which colour
@@ -310,6 +328,9 @@ pub fn draw_captions(img: &mut Rgb8, log: &mut DrawLog, t: f64, caps: &[Caption]
             let tl = ts + IMPACT_FALL; // ... and lands
             if t >= ts {
                 let (mut m, mut cols) = line_ink(line, scale);
+                if let (0, Some(i)) = (k, style.gap) {
+                    font::blank(&mut m, i, scale);
+                }
                 let (h, w) = (m.h, m.w);
                 let (dy, a, p, sx, sy);
                 if t < tl {
@@ -368,6 +389,36 @@ mod tests {
 
     fn grey() -> Rgb8 {
         Img::filled(360, 240, &[128, 128, 128])
+    }
+
+    /// A letter that is left out leaves a gap where [`caption_letter`] says it stands; the others do not move.
+    #[test]
+    fn a_letter_can_be_missing() {
+        let caps = [cap(0.0, 5.0, &["*K.O.*"])];
+        let draw = |gap| {
+            let mut img = grey();
+            let style = CaptionStyle {
+                gap,
+                ..CaptionStyle::default()
+            };
+            draw_captions(&mut img, &mut DrawLog::new(), 3.0, &caps, &style);
+            img
+        };
+        let (all, less) = (draw(None), draw(Some(2)));
+        let ((cx, cy), k) = caption_letter(&caps[0].lines, 2).unwrap();
+        assert_eq!(k, 3.0);
+        let mut n = 0;
+        for y in 0..all.h {
+            for x in 0..all.w {
+                if all.px(x, y) != less.px(x, y) {
+                    let (dx, dy) = ((x as f64 + 0.5 - cx).abs(), (y as f64 + 0.5 - cy).abs());
+                    assert!(dx < 3.5 * k && dy < 4.5 * k, "only the O: {x} {y}");
+                    n += 1;
+                }
+            }
+        }
+        assert!(n > 100);
+        assert_eq!(caption_letter(&caps[0].lines, 4), None);
     }
 
     #[test]

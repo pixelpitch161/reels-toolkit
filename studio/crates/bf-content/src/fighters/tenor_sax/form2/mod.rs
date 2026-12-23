@@ -20,7 +20,7 @@ use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
 use bf_picture::scene::{R_BALL as R, to_world};
-use bf_picture::ui::DrawLog;
+use bf_picture::ui::{DrawLog, HudPart, HudSide};
 
 mod board;
 mod bread;
@@ -92,15 +92,34 @@ fn reach(pose: &Pose) -> P2 {
     sub(q.beak().0, q.c)
 }
 
-/// Where the F of FIGHT! is, the near end of the enemy's health bar, the O of K.O. on the screen, for a goose of side `k`.
-fn spot(aim: Aim, k: usize) -> P2 {
-    match aim {
-        Aim::Fight if k == 0 => (82.0, 272.0),
-        Aim::Fight => (97.0, 288.0),
-        Aim::Bar if k == 0 => (188.0, 464.0),
-        Aim::Bar => (145.0, 464.0),
-        _ => (190.0, 109.0),
+/// The goose on the VS card: on the left it has room to the right of its ball, under its name; on the right over it.
+fn title_pose(side: usize, c: P2, s: f64) -> Pose {
+    let mut pose = Pose {
+        c,
+        s,
+        gape: 1.0,
+        brow: 1.0,
+        dirt: 0.25,
+        ..Pose::default()
+    };
+    if side == 0 {
+        pose.head = (48.0, -17.0);
+        pose.root = (13.0, -19.0);
+        pose.gaze = -0.05;
+        pose.bend = 0.9;
+    } else {
+        pose.head = (0.0, -56.0);
+        pose.gaze = std::f64::consts::PI + 0.1;
+        pose.bend = 1.0;
+        pose.yaw = std::f64::consts::PI - pose.yaw;
+        pose.root.0 = -pose.root.0;
+        pose.tail = -pose.tail;
+        for f in &mut pose.feet {
+            f.at.0 = -f.at.0;
+            f.yaw = std::f64::consts::PI - f.yaw;
+        }
     }
+    pose
 }
 
 /// The O of K.O. round its neck: its back half, then (`front`) the half before the neck.
@@ -133,14 +152,15 @@ impl GooseLook {
         on.then(|| {
             let col = p.col[1 - k].map(|v| v.clamp(0.0, 255.0) as u8);
             let track = track::Track::new(p, k, col);
+            let board = board::Board::read(p, k, col);
             GooseLook {
                 k,
                 show: Arc::new(Show {
-                    things: things::Things::read(p, k, &track, col),
+                    things: things::Things::read(p, k, &track, &board, col),
                     kids: kids::Kids::read(p, k),
                     feed: bread::Feed::read(p, k, &track),
                     track,
-                    board: board::Board::read(p, k),
+                    board,
                     col,
                 }),
             }
@@ -148,15 +168,15 @@ impl GooseLook {
     }
 
     /// The goose of this frame, drawn the first time it is asked for.
-    fn now<'a>(&self, f: &'a FrameCtx<'_>) -> Option<&'a Now> {
+    fn now<'a>(&self, p: &PictureCtx, f: &'a FrameCtx<'_>) -> Option<&'a Now> {
         f.memo[self.k]
-            .get_or_init(|| Box::new(self.make(f)))
+            .get_or_init(|| Box::new(self.make(p, f)))
             .downcast_ref::<Option<Now>>()?
             .as_ref()
     }
 
     /// Its pose with the frame's camera: where it stands, its feet on the floor, its head where it is drawn to.
-    fn pose(&self, f: &FrameCtx<'_>, st: &BallState, m: &Sample) -> Pose {
+    fn pose(&self, p: &PictureCtx, f: &FrameCtx<'_>, st: &BallState, m: &Sample) -> Pose {
         let cam = f.cam;
         let w = to_world(st.p[0], st.p[1], R + st.lift);
         let c = cam.wp(&[w])[0];
@@ -201,7 +221,7 @@ impl GooseLook {
                     let u = mul(d, 1.0 / len(d).max(1.0));
                     add(e, mul(u, 26.0 * scale(cam, foe.p, R) * foe.scale + out * s))
                 }
-                _ => spot(aim, self.k),
+                _ => self.spot(p, f, aim).unwrap_or(c),
             };
             let there = mul(sub(sub(to, c), reach(&pose)), 1.0 / s);
             pose.head = (lerp(pose.head.0, there.0, w), lerp(pose.head.1, there.1, w));
@@ -209,14 +229,24 @@ impl GooseLook {
         pose
     }
 
-    fn make(&self, f: &FrameCtx<'_>) -> Option<Now> {
+    /// Where the F of FIGHT! is on the screen, the near end of the enemy's health bar, the O of K.O.
+    fn spot(&self, p: &PictureCtx, f: &FrameCtx<'_>, aim: Aim) -> Option<P2> {
+        let board = &self.show.board;
+        match aim {
+            Aim::Fight => board.f_spot(p, f).map(|q| q.0),
+            Aim::Bar => Some(board.bar_spot()),
+            _ => board.o_spot(p),
+        }
+    }
+
+    fn make(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Option<Now> {
         let st = &f.fs[self.k];
         if st.shattered || !st.vis || st.scale < 0.2 {
             return None;
         }
         let m = self.show.track.at(f.t)?;
         let cam = f.cam;
-        let pose = self.pose(f, st, m);
+        let pose = self.pose(p, f, st, m);
         let (c, s) = (pose.c, pose.s);
         let ball = cam.depth(&[to_world(st.p[0], st.p[1], R)])[0] - st.air_bias;
         let foe = &f.fs[1 - self.k];
@@ -265,7 +295,7 @@ impl GooseLook {
         }
         pose.draw(&mut cv, Part::HeadUnder);
         if let Some(h) = &m.held {
-            self.loot(f, &mut cv, &pose, m, h);
+            self.loot(p, f, &mut cv, &pose, m, h);
             pose.draw(&mut cv, Part::HeadOver);
         }
         if m.ring > 0.0 && m.aim.is_some() {
@@ -304,9 +334,12 @@ impl GooseLook {
     }
 
     /// What it holds.
-    fn loot(&self, f: &FrameCtx<'_>, cv: &mut Canvas, pose: &Pose, m: &Sample, h: &Held) {
+    fn loot(&self, p: &PictureCtx, f: &FrameCtx<'_>, cv: &mut Canvas, pose: &Pose, m: &Sample, h: &Held) {
         let (beak, gaze) = pose.beak();
-        let s = pose.s * h.s;
+        let mut s = pose.s * h.s;
+        if let Some((cell, u)) = self.show.board.shrinking(p, f) {
+            s = lerp(cell / 3.0, s, u);
+        }
         match h.way {
             // a bar is the same whichever way up it is: it always has it by the near end
             Way::Beak if matches!(h.thing, Thing::Bar { .. }) => {
@@ -381,9 +414,9 @@ impl GooseLook {
     }
 
     /// The part of the goose that is out of the ring, laid on the finished picture `img`: over the ropes, the score board and
-    /// the words. (It belongs after the board is drawn.)
-    pub fn over_board(&self, f: &FrameCtx<'_>, img: &mut Img<u8>) {
-        let Some(now) = self.now(f).filter(|n| n.out) else {
+    /// the words.
+    fn over_board(&self, p: &PictureCtx, f: &FrameCtx<'_>, img: &mut Img<u8>) {
+        let Some(now) = self.now(p, f).filter(|n| n.out) else {
             return;
         };
         let cv = &now.head.cv;
@@ -398,14 +431,41 @@ impl GooseLook {
 }
 
 impl Look for GooseLook {
+    /// Its VS card's panel: webbed prints over crossed-out bread.
+    fn title_pattern(&self, base: &mut RgbF) {
+        crate::fighters::shared::panels::goose(base);
+    }
+
     /// Feathers, for its K.O.
     fn shards(&self) -> Vec<String> {
         std::iter::repeat_n("feather".to_string(), 22).collect()
     }
 
-    /// The VS card keeps the panel of the Tenor.
-    fn title_pattern(&self, base: &mut RgbF) {
-        super::look::title_pattern(base);
+    /// And the goose is there already: its neck out between the words, hissing at the enemy.
+    fn title_worn(&self, side: usize, r: f64) -> Option<[Img<u8>; 2]> {
+        let half = (3.0 * r).ceil() as i32;
+        let layer = |parts: &[Part]| {
+            let c = (f64::from(half), f64::from(half));
+            let pose = title_pose(side, c, r / 27.0);
+            let mut cv = Canvas::round(c, half, half);
+            for &part in parts {
+                pose.draw(&mut cv, part);
+            }
+            let n = 2 * half + 1;
+            let mut img = Img::<u8>::new(n as usize, n as usize, 4);
+            for y in 0..n {
+                for x in 0..n {
+                    if let Some([r, g, b]) = cv.get(x, y) {
+                        img.px_mut(x as usize, y as usize).copy_from_slice(&[r, g, b, 255]);
+                    }
+                }
+            }
+            img
+        };
+        Some([
+            layer(&[Part::Behind]),
+            layer(&[Part::Front, Part::Neck, Part::HeadUnder]),
+        ])
     }
 
     fn sprite_k(&self) -> f64 {
@@ -503,8 +563,8 @@ impl Look for GooseLook {
         self.show.feed.floor(p, f, arr);
     }
 
-    fn items_ball(&self, _p: &PictureCtx, f: &FrameCtx<'_>, _st: &BallState) -> Vec<(f64, Payload)> {
-        let Some(now) = self.now(f) else {
+    fn items_ball(&self, p: &PictureCtx, f: &FrameCtx<'_>, _st: &BallState) -> Vec<(f64, Payload)> {
+        let Some(now) = self.now(p, f) else {
             return Vec::new();
         };
         let mut out: Vec<(f64, Payload)> = vec![
@@ -524,11 +584,11 @@ impl Look for GooseLook {
         out.into_iter().map(|q| (q.z, Box::new(q) as Payload)).collect()
     }
 
-    fn draw_item(&self, _p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+    fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
         if let Some(q) = payload.downcast_ref::<Prop>() {
             q.lay(fr);
         } else if let Some(layer) = payload.downcast_ref::<Layer>()
-            && let Some(now) = self.now(f)
+            && let Some(now) = self.now(p, f)
         {
             match layer {
                 Layer::Behind => now.behind.lay(fr),
@@ -539,7 +599,7 @@ impl Look for GooseLook {
     }
 
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
-        if let Some(now) = self.now(f)
+        if let Some(now) = self.now(p, f)
             && now.out
         {
             now.head.cv.lay_over(arr, 1.0);
@@ -554,7 +614,7 @@ impl Look for GooseLook {
     fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
         let mut out = self.show.kids.before_rings(p, f, depth);
         out.extend(self.show.feed.before_rings(p, f, depth));
-        let Some(now) = self.now(f) else {
+        let Some(now) = self.now(p, f) else {
             return out;
         };
         for q in [&now.front, &now.head] {
@@ -571,15 +631,25 @@ impl Look for GooseLook {
         out
     }
 
-    fn after_post(
-        &self,
-        _p: &PictureCtx,
-        img: &mut Img<u8>,
-        _log: &mut DrawLog,
-        f: &FrameCtx<'_>,
-        _drawn: &[DrawnBall],
-    ) {
-        self.over_board(f, img);
+    fn over_ui(&self, p: &PictureCtx, img: &mut Img<u8>, _log: &mut DrawLog, f: &FrameCtx<'_>, _drawn: &[DrawnBall]) {
+        self.show.board.over(p, f, img);
+        self.over_board(p, f, img);
+    }
+
+    fn word_gap(&self, _p: &PictureCtx, word: &str, t: f64) -> Option<usize> {
+        self.show.board.word_gap(word, t)
+    }
+
+    fn foe_hud(&self, _p: &PictureCtx, img: &mut Img<u8>, part: HudPart, at: &HudSide<'_>, t: f64) -> bool {
+        self.show.board.hud(img, part, at, t)
+    }
+
+    fn foe_bar_off(&self, _p: &PictureCtx, t: f64) -> bool {
+        self.show.board.bar_off(t)
+    }
+
+    fn ends_number(&self, _p: &PictureCtx, t0: f64) -> Option<f64> {
+        self.show.board.ends_number(t0)
     }
 
     #[allow(clippy::too_many_arguments)]

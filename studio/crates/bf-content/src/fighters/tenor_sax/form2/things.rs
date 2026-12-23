@@ -2,6 +2,8 @@
 //! throws, the letters it has used (they go over its shoulder onto the heap in its corner), feathers, prints, honks.
 //! Read once from the fight's events and from its own performance (`track.rs`); a frame only asks for its time.
 
+use std::sync::OnceLock;
+
 use bf_core::dmath::{self, PI, TAU};
 use bf_picture::camera::Cam;
 use bf_picture::config::{H, W};
@@ -10,6 +12,7 @@ use bf_picture::look::FrameCtx;
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
+use super::board::{Board, FLY, HOME, NEXT};
 use super::goose::{P2, feather};
 use super::ink::{OUT, add, dice, dir, flat as fill, lerp, mul, smooth, turned};
 use super::loot::{Cut, Thing, chips};
@@ -32,6 +35,16 @@ struct Lie {
     crumbles: bool,
     tilt: f64,
     seed: u64,
+    /// When the first hit of the pop-up it was landed (0: it fell out of the beak).
+    first: f64,
+}
+
+/// Where the pop-up of a number stood when it fell: from there to the place a number falls from without one, px, and how
+/// big it was then, in its own size as a solid thing.
+#[derive(Clone, Copy, Debug)]
+struct Off {
+    by: P2,
+    s: f64,
 }
 
 /// Something that broke: when, on whom, and as it was then (from that ball's middle, px).
@@ -68,6 +81,8 @@ struct Used {
     t0: f64,
     lands: f64,
     n: usize,
+    /// Its place in the enemy's name, on the screen: `None` for the F of FIGHT!, which has none there.
+    slot: Option<P2>,
 }
 
 /// A few feathers knocked out of it.
@@ -96,6 +111,8 @@ pub(super) struct Things {
     /// The enemy's colour.
     col: Rgb,
     lies: Vec<Lie>,
+    /// Where each of them came off ([`Things::off`]).
+    offs: OnceLock<Vec<Option<Off>>>,
     breaks: Vec<Break>,
     flights: Vec<Flight>,
     used: Vec<Used>,
@@ -112,7 +129,7 @@ const PIECES: f64 = 0.75;
 const FEATHERS: f64 = 1.5;
 /// How long a print stays.
 const PRINT: f64 = 2.4;
-/// The height a number falls from, ring units.
+/// The height a number falls from if it had no pop-up, ring units.
 const HIGH: f64 = 1.75;
 
 /// Where letter `n` (from 0) lies in the heap: px from its foot, and how it is turned.
@@ -228,13 +245,13 @@ fn pool(cv: &Canvas, arr: &mut Img<f32>, col: Rgb, a: f64) {
 
 impl Things {
     /// Reads them from the events of side `k`'s goose and from its performance; `col` is the enemy's colour.
-    pub fn read(p: &PictureCtx, k: usize, track: &Track, col: Rgb) -> Things {
+    pub fn read(p: &PictureCtx, k: usize, track: &Track, board: &Board, col: Rgb) -> Things {
         let end = p.show.grid.t_glide - 0.15;
         let mut s = Things {
             k,
             col,
             end,
-            home: if p.win == k { f64::INFINITY } else { p.t_hs + 0.35 },
+            home: if p.win == k { f64::INFINITY } else { p.t_hs + HOME },
             ..Things::default()
         };
         let last = p.t_ko + 1e-6;
@@ -263,6 +280,7 @@ impl Things {
                 crumbles: taken.is_none(),
                 tilt: 0.62 * (dice(31, n as u64) - 0.5),
                 seed: 100 + n as u64,
+                first: if e.f(12) < e.t - 1e-3 { e.f(12) } else { 0.0 },
             });
         }
         // what it hits with breaks on them
@@ -348,6 +366,7 @@ impl Things {
                 t0: e.t + wait,
                 lands: e.f(5),
                 n,
+                slot: board.slot(p.t_hs + HOME + NEXT * n as f64 + FLY),
             });
         }
         for (n, h) in track.hurts.iter().enumerate() {
@@ -396,6 +415,27 @@ impl Things {
             });
         }
         s
+    }
+
+    /// Where the pop-up of number `i` stood when it came off.
+    fn off(&self, p: &PictureCtx, i: usize) -> Option<Off> {
+        self.offs.get_or_init(|| {
+            (self.lies.iter())
+                .map(|l| {
+                    if l.first <= 0.0 {
+                        return None;
+                    }
+                    let t = l.t0 - 1e-4;
+                    let cam = p.camera(t);
+                    let (at, cell) = p.number_spot(&cam, self.k, l.first, t)?;
+                    let from = screen(&cam, l.from, HIGH);
+                    Some(Off {
+                        by: (at.0 - from.0, at.1 - from.1),
+                        s: cell * 7.0 / l.thing.size().1,
+                    })
+                })
+                .collect()
+        })[i]
     }
 
     /// The foot of the heap: in its own corner, inside the ropes.
@@ -460,10 +500,17 @@ impl Things {
         if t < p.show.grid.t_fight || t >= p.show.grid.t_glide {
             return out;
         }
-        for l in self.lies.iter().filter(|l| t >= l.t0 && t < l.end + PIECES) {
+        for (i, l) in (self.lies.iter().enumerate()).filter(|(_, l)| t >= l.t0 && t < l.end + PIECES) {
             let (q, h, mut tilt) = l.place(t.min(l.end));
-            let at = screen(cam, q, h);
-            let s = scale(cam, q, h);
+            let (mut at, mut s) = (screen(cam, q, h), scale(cam, q, h));
+            if t < l.lands
+                && let Some(off) = self.off(p, i)
+            {
+                // it comes off where its pop-up stood
+                let u = 1.0 - (t - l.t0) / (l.lands - l.t0);
+                at = add(at, mul(off.by, u));
+                s = lerp(s, off.s, u * u);
+            }
             if t < l.end {
                 // it shakes when somebody runs past
                 for b in f.fs {
@@ -551,7 +598,7 @@ impl Things {
             let rest = self.nest_at(cam, u.n);
             let thing = letter(u);
             let z = depth(cam, foot, 0.0) - 0.004 * u.n as f64;
-            let away = t - self.home - 0.07 * u.n as f64;
+            let away = t - self.home - NEXT * u.n as f64;
             if t < u.lands {
                 // over its shoulder, turning
                 let v = (t - u.t0) / (u.lands - u.t0);
@@ -564,9 +611,10 @@ impl Things {
                 out.push(Prop::new(cv, depth(cam, q, h)));
             } else if away > 0.0 {
                 // home to the score board
-                let v = away / 0.55;
+                let v = away / FLY;
                 if v < 1.0 {
-                    let to = (if self.k == 0 { 285.0 } else { 40.0 } + 6.0 * u.n as f64, 455.0);
+                    // (the F leaves by the top: its word comes back with the next fight)
+                    let to = u.slot.unwrap_or((180.0, -40.0));
                     let e = v * v;
                     let at = (lerp(rest.0, to.0, e), lerp(rest.1, to.1, e) - 120.0 * hop(v));
                     let mut cv = Canvas::round(at, 40, 40);
@@ -654,6 +702,7 @@ mod tests {
             crumbles: true,
             tilt: 0.2,
             seed: 1,
+            first: 0.0,
         }
     }
 
