@@ -69,10 +69,22 @@ pub fn fix_sound(st: &mut Soundtrack, show: &Show, plan: &BandPlan) -> Vec<Fixed
 }
 
 /// The one fix of a Bar Fight's soundtrack: its loop point joined. Its loudness and its blows are the master's own work,
-/// and nothing may even them out after it (`bf_sound::polish::blows`).
+/// and nothing may even them out after it (`bf_sound::polish::blows`). The joint may raise the end over the bar of the
+/// true peak: there it is held under it, where it stands ([`loud::hold_between`]), and the loop point looked at again.
 pub fn fix_bar_sound(st: &mut Soundtrack) -> Vec<Fixed> {
-    let note = join_loop_audio(&mut st.master);
-    note.map(|note| Fixed::new("loop_audio", note)).into_iter().collect()
+    let mut fixes = Vec::new();
+    for _ in 0..SOUND_ROUNDS {
+        let Some(note) = join_loop_audio(&mut st.master) else {
+            break;
+        };
+        // (told once, as what it did the first time)
+        if fixes.is_empty() {
+            fixes.push(Fixed::new("loop_audio", note));
+        }
+        let mut stems: Vec<&mut Vec<[f64; 2]>> = st.stems.values_mut().collect();
+        loud::hold_between(&mut st.master, &mut stems, loud::TARGET, loud::PEAK);
+    }
+    fixes
 }
 
 /// [`fix_sound`] for a job that can be cancelled. The fixes can take many seconds, so it asks `stop` before each round
@@ -676,6 +688,7 @@ mod tests {
 
     use bf_picture::ring::FrameReport;
     use bf_picture::ui::DrawLog;
+    use bf_sound::heard;
 
     use super::*;
     use crate::checks::flash;
@@ -1190,5 +1203,49 @@ mod tests {
         let mut again = x.clone();
         assert!(join_loop_audio(&mut again).is_none());
         assert_eq!(again, x);
+    }
+
+    /// A Bar Fight starts with a hit and may end on a thin high note. Raised to the hit's level, that note stands far
+    /// higher between its samples than in them: the joint must not leave it over the true peak's bar, nor move the
+    /// loudness.
+    #[test]
+    fn a_bar_fights_joint_stays_under_the_true_peak() {
+        let n = 48_000 * 8;
+        let mut x: Vec<[f64; 2]> = (0..n)
+            .map(|i| {
+                let turn = std::f64::consts::TAU * i as f64;
+                let v = if i < 4_800 {
+                    0.8 * dmath::tanh(4.0 * dmath::sin(turn * 220.0 / SRF))
+                } else if i < n - 14_400 {
+                    0.2 * dmath::sin(turn * 220.0 / SRF)
+                } else {
+                    // (between two samples every time it is at its highest)
+                    0.1 * dmath::sin(turn / 4.0 + std::f64::consts::FRAC_PI_4)
+                };
+                [v, v]
+            })
+            .collect();
+        loud::to_target(&mut x, &mut [], loud::TARGET, loud::PEAK);
+        let mut st = Soundtrack {
+            stems: [("own".to_string(), x.clone())].into(),
+            master: x,
+        };
+        let peak = |x: &[[f64; 2]]| heard::db(heard::true_peak(x));
+        assert!(!loop_audio(&as_wav16(&st.master)).pass);
+        assert!(peak(&st.master) <= loud::PEAK);
+        let fixes = fix_bar_sound(&mut st);
+        assert_eq!(fixes.iter().map(|f| f.name).collect::<Vec<_>>(), ["loop_audio"]);
+        let r = loop_audio(&as_wav16(&st.master));
+        assert!(r.pass, "{}", r.summary);
+        assert!(peak(&st.master) <= loud::PEAK, "{:.2} dB", peak(&st.master));
+        let lufs = heard::integrated(&st.master);
+        assert!((lufs - loud::TARGET).abs() <= loud::WITHIN, "{lufs:.2} LUFS");
+        // the stems go with it
+        let (a, b) = (st.master[3 * 48_000 + 7][0], st.stems["own"][3 * 48_000 + 7][0]);
+        assert!((a - b).abs() < 1e-9, "{a} against {b}");
+        // a soundtrack that passes is left alone
+        let before = st.clone();
+        assert!(fix_bar_sound(&mut st).is_empty());
+        assert_eq!(st.master, before.master);
     }
 }
