@@ -1283,6 +1283,9 @@ const TALL: f64 = 0.6;
 const STEP_OFF: f64 = -2.0;
 /// How far from one to the next in the row, at the least.
 const APART: f64 = 2.6;
+/// How far before a ball the one who treads on it is on the blow: his boot comes down on its near edge, so that one sees
+/// whom he treads on; then he walks right over it.
+const TREADS: f64 = 0.95;
 
 /// The row: whether it comes down the page (else across it), and where each of them marches (its place in the row, and
 /// where he is on his way when `b` is 0).
@@ -1301,7 +1304,7 @@ impl Row {
         let hits: Vec<(f64, f64)> = (s.blows.iter())
             .map(|b| {
                 let (q, on) = put(b.at);
-                (q, on - PACE * 0.5 * b.slot as f64)
+                (q, on - PACE * 0.5 * b.slot as f64 - TREADS)
             })
             .collect();
         let (lo, hi) = if down {
@@ -1509,8 +1512,8 @@ fn company_front(fx: &mut Fx, s: &Strike) {
     }
     for b in s.blows.iter().filter(|b| b.landed() && !b.popped && !b.shielded) {
         // flat under the boot, until the boot is gone; then it springs up again
-        let flat = seg(b.age, 0.0, 0.05) * (1.0 - eo(seg(b.age, 0.3, 0.42)));
-        let boing = ring(b.age - 0.36, 3.4, 0.7);
+        let flat = lerp(0.45, 1.0, seg(b.age, 0.0, 0.12)) * (1.0 - eo(seg(b.age, 0.36, 0.48)));
+        let boing = ring(b.age - 0.42, 3.4, 0.7);
         fx.pose(
             b.ball,
             Pose {
@@ -1541,13 +1544,14 @@ fn straggler(fx: &mut Fx, s: &Strike, row: &Row) {
     let b = s.b;
     let there = row.at(lane, 0.0);
     let run = PACE * 1.25;
-    let on = if b < TRIPS {
-        run * (b - TRIPS)
-    } else if b < UP {
-        0.9 * eo(seg(b, TRIPS, TRIPS + 0.4))
-    } else {
-        0.9 + 1.5 * PACE * (b - UP)
-    };
+    let on = TREADS
+        + if b < TRIPS {
+            run * (b - TRIPS)
+        } else if b < UP {
+            0.9 * eo(seg(b, TRIPS, TRIPS + 0.4))
+        } else {
+            0.9 + 1.5 * PACE * (b - UP)
+        };
     let way = row.way();
     let ground = polar(there, way, on);
     if b < -2.6 || !fx.seen(ground, 2.5) {

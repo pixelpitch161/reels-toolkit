@@ -24,7 +24,10 @@ use bf_picture::page::strike::{
 
 /// The show.
 pub const SHOW: Show = Show {
-    ordinary: Act::new(plunger_mute),
+    ordinary: Act::new(plunger_mute).hit(Hit {
+        star: 1.45,
+        ..Hit::FULL
+    }),
     lv2: Act::new(wa_wa).marks(prints),
     lv3: Act::new(derby_hat).marks(flat_hat).hit(Hit {
         star: 0.0,

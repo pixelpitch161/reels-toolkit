@@ -32,7 +32,7 @@ pub const SHOW: Show = Show {
         dust: 0.3,
         ..Hit::FULL
     }),
-    lv3: Act::new(power_slide).marks(painted_hole).hit(Hit {
+    lv3: Act::new(power_slide).marks(spatter).hit(Hit {
         star: 0.0,
         jolt: 0.4,
         ..Hit::FULL
@@ -150,8 +150,6 @@ fn twirls(fx: &mut Fx, s: &Strike, aim: f64, wet: Col, until: f64) {
 
 /// How big the brush is.
 const REACHES: f64 = 0.92;
-/// Which point of a [`blob`] is its lowest.
-const LOWEST: f64 = 30.0;
 
 // ---- Slide lance: one stroke, and what was missing
 
@@ -211,13 +209,11 @@ fn slide_lance(fx: &mut Fx, s: &Strike) {
         return;
     };
     // a dab of it on its cheek, and that runs
-    let runs = eo(s.on(0.1, 1.2));
     let dries = 1.0 - s.on(3.2, 3.7);
-    let dab: Vec<P> = (blob((0.0, 0.0), 0.34, 0.8, s.seed + 6).into_iter().enumerate())
-        .map(|(i, p)| (p.0, p.1 - 0.6 * runs * (1.0 - (i as f64 - LOWEST).abs() / 4.0).max(0.0)))
-        .collect();
-    let mut t = Tool::new(Place::facing(up(off(c, way, -0.68, 0.0), MID + 0.05), 0.0));
-    t.slab(&dab, wet).flat().glass(0.95 * dries);
+    let mut t = Tool::new(Place::facing(up(off(c, way, -0.62, 0.0), MID + 0.05), 0.0));
+    t.slab(&dab_of_paint(eo(s.on(0.1, 1.4)), s.seed), wet)
+        .flat()
+        .glass(0.95 * dries);
     fx.tool(t);
     if framed {
         frame(fx, s, c);
@@ -250,6 +246,31 @@ fn slide_lance(fx: &mut Fx, s: &Strike) {
             },
         );
     }
+}
+
+/// A dab of wet paint on glass, on a tool's page: a round splat with two drips of it, `runs` (0 to 1) of their way down.
+fn dab_of_paint(runs: f64, seed: u64) -> Vec<P> {
+    const R: f64 = 0.42;
+    // each drip: how far beside the middle it runs, and how far down
+    const DRIPS: [(f64, f64); 2] = [(-0.11, 0.70), (0.19, 0.34)];
+    let edge = |x: f64, k: u64| {
+        let round = (1.0 - (x / R) * (x / R)).max(0.0).sqrt();
+        R * round * (1.0 + 0.16 * sin(13.0 * x + TAU * rnd(seed, 6 + k)))
+    };
+    let drips = |x: f64| -> f64 {
+        (DRIPS.iter())
+            .map(|&(at, long)| {
+                let d = (x - at) / 0.1;
+                long * (1.0 - d * d * d * d).max(0.0)
+            })
+            .sum()
+    };
+    let across = |i: i32| R * f64::from(i) / 20.0;
+    let top = (-20..=20).map(|i| (across(i), edge(across(i), 0)));
+    let low = (-20..=20)
+        .rev()
+        .map(|i| (across(i), -edge(across(i), 1) - runs * drips(across(i))));
+    top.chain(low).collect()
 }
 
 /// When the brush leaves the fighter, in beats.
@@ -615,8 +636,10 @@ fn sad_face(fx: &mut Fx, s: &Strike) {
 const DIGS: (f64, f64) = (-2.0, -0.55);
 const SHUTS: (f64, f64) = (0.62, 0.8);
 const DROPS: f64 = 0.24;
-/// How wide the hole is.
-const WELL: f64 = 1.72;
+/// How wide the hole is: the mat goes into it with whoever stands on it. And how high over the page its paint lies: over
+/// the mat, under the ball.
+const WELL: f64 = 1.95;
+const COAT: f64 = 0.03;
 
 /// Where the hole lies: under the ball the first shot hits.
 fn well(s: &Strike) -> Option<P> {
@@ -647,7 +670,7 @@ fn power_slide(fx: &mut Fx, s: &Strike) {
         let far = (hole.0 - 3.4 * dir, hole.1 - 2.3);
         let start = polar(polar(s.me, aim, -0.7), aim, 2.6);
         let round = polar(hole, TAU * 3.0 * dir * s.on(DIGS.0, DIGS.1) + PI, r);
-        let beside = polar(hole, ang + PI, 2.0);
+        let beside = polar(hole, ang + PI, 2.2);
         let p = if s.b < DIGS.0 {
             let u = eio(s.on(-3.0, DIGS.0));
             let q = along(start, beside, u);
@@ -671,8 +694,9 @@ fn power_slide(fx: &mut Fx, s: &Strike) {
         brush(fx, up(p, high), a + nod, k, TAR, if paints { 0.8 } else { 0.0 });
     }
     if s.b < 0.0 {
-        painted_hole(fx, s);
+        spatter(fx, s);
     }
+    painted_hole(fx, s, hole);
     falls(fx, s, hole);
 }
 
@@ -709,8 +733,8 @@ fn falls(fx: &mut Fx, s: &Strike, hole: P) {
             fx.pose(
                 first.ball,
                 Pose {
-                    off: (0.0, 0.3 * sinks),
-                    size: lerp(1.0, 0.16, sinks) * (1.0 - s.on(SHUTS.0 - 0.02, SHUTS.0 + 0.06)),
+                    off: (0.0, 0.12 + 0.22 * sinks),
+                    size: lerp(0.88, 0.16, sinks) * (1.0 - s.on(SHUTS.0 - 0.02, SHUTS.0 + 0.06)),
                     squash: 0.2 * fade(first.age, 0.16),
                     way: PI / 2.0,
                     roll: 540.0 * sinks * s.dir(),
@@ -759,34 +783,69 @@ fn falls(fx: &mut Fx, s: &Strike, hole: P) {
     }
 }
 
-/// The hole: black paint, wet at its edge. Pulled shut, only a ring of drops of it stays; and where a ball came down, cracks.
-fn painted_hole(fx: &mut Fx, s: &Strike) {
-    let Some(hole) = well(s) else { return };
-    if s.b < DIGS.0 || !fx.seen(hole, 4.0) {
+/// The hole: black paint, wet at its edge, over the mat and whatever else lies there, until it is pulled shut. On the
+/// one, as somebody goes in, the paint splashes up round it.
+fn painted_hole(fx: &mut Fx, s: &Strike, hole: P) {
+    let r = WELL * opened(s);
+    if r < 0.06 || !fx.seen(hole, 4.0) {
         return;
     }
-    let r = WELL * opened(s);
-    let round = |k: f64| -> Vec<P> {
-        (0..60)
-            .map(|i| {
-                let a = f64::from(i) * TAU / 60.0;
-                let wild = 1.0 + 0.07 * sin(3.0 * a + s.seed as f64) + 0.04 * sin(7.0 * a);
-                (hole.0 + k * r * wild * cos(a), hole.1 + 0.86 * k * r * wild * sin(a))
-            })
-            .collect()
-    };
-    let mut pen = fx.paper();
-    if r > 0.05 {
-        pen.poly(&round(1.08), mix(TAR, WHITE, 0.32), 1.0)
-            .poly(&round(1.0), TAR, 1.0)
-            .poly(&round(0.72), hex(0x05040a), 1.0);
+    let wild = |a: f64| 1.0 + 0.06 * sin(3.0 * a + TAU * rnd(s.seed, 29)) + 0.035 * sin(7.0 * a);
+    let at = |a: f64, k: f64| (k * r * wild(a) * cos(a), 0.9 * k * r * wild(a) * sin(a));
+    let round = |k: f64| -> Vec<P> { (0..60).map(|i| at(f64::from(i) * TAU / 60.0, k)).collect() };
+    let mut t = Tool::new(Place::facing(up(hole, COAT), 0.0));
+    let swallows =
+        (s.blows.first()).is_some_and(|b| b.landed() && !b.shielded && dist((b.at.0, b.at.1 + 0.3), hole) < 0.7);
+    if swallows {
+        let leaps = 1.0 - ei(s.on(0.25, SHUTS.0));
+        for i in 0..TONGUES {
+            // (no two alike: some long and thin, some short and fat, and a drop that has come off)
+            let r = |k: u64| rnd(s.seed, 60 + 20 * k + i);
+            let a = (i as f64 + 0.8 * r(0)) * TAU / TONGUES as f64;
+            let long = leaps * (0.10 + 0.52 * r(1) * r(1));
+            let bent = a + 0.10 * (r(2) - 0.5);
+            let tip = at(bent, 1.0 + long);
+            t.taper(
+                &[at(a, 0.88), at(a, 1.0 + 0.4 * long), tip],
+                0.46 - 0.3 * r(1),
+                0.10,
+                TAR,
+            )
+            .flat();
+            if r(1) > 0.55 {
+                t.dot(tip, 0.18 * leaps, TAR).flat();
+            } else {
+                t.dot(
+                    at(bent, 1.14 + long + 0.3 * r(3) * leaps),
+                    (0.08 + 0.09 * r(2)) * leaps,
+                    TAR,
+                )
+                .flat();
+            }
+        }
+        let flies = s.since(0.25);
+        fx.splash(up(hole, LOW), None, flies, 0.55, 12, 8.0, TAR, s.seed + 11);
     }
+    t.slab(&round(1.0), mix(TAR, WHITE, 0.34)).flat();
+    t.slab(&round(0.9), hex(0x05040a)).flat();
+    fx.tool(t);
+}
+
+/// How many tongues of paint leap up round it.
+const TONGUES: u64 = 13;
+
+/// The drops of black paint that stay round where the hole was.
+fn spatter(fx: &mut Fx, s: &Strike) {
+    let Some(hole) = well(s).filter(|&c| s.b >= DIGS.0 && fx.seen(c, 4.0)) else {
+        return;
+    };
     let a = s.on(DIGS.0 + 0.3, DIGS.1);
+    let mut pen = fx.paper();
     for i in 0..9 {
         let q = polar(
             hole,
             (i as f64 + rnd(s.seed, 30 + i)) * TAU / 9.0,
-            WELL * (1.15 + 0.35 * rnd(s.seed, 40 + i)),
+            WELL * (1.1 + 0.35 * rnd(s.seed, 40 + i)),
         );
         pen.disc(q, 0.07 + 0.11 * rnd(s.seed, 50 + i), TAR, a);
     }

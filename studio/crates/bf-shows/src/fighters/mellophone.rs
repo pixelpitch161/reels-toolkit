@@ -1050,7 +1050,7 @@ fn tossed(fx: &mut Fx, s: &Strike, b: &Blow) {
                 Foam {
                     k: 0.95 * reach,
                     wide: if i == 0 { -1.0 } else { 1.0 },
-                    col: if (b.slot + i) % 2 == 0 { GOLD } else { BLUE },
+                    col: if (b.slot + i).is_multiple_of(2) { GOLD } else { BLUE },
                     lag: 0.0,
                 },
             );
