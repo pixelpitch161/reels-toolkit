@@ -1234,6 +1234,38 @@ in the app gets the reworked Alto; a fight with `forms = [1, n]`, or without `re
   fights at `TUNE` 0.56 (12 seeds 62%; untuned 96%), and 71% of its fights end without a K.O. The band is steep
   (0.6 77%, 0.55 58%). The Clarinet, Soprillo, Trombone, Violin, Bari Sax and Bass Drum beat it nearly every time.
 
+### The Trombone, the eighth reworked fighter (Dec 23)
+
+Design: `2026-12-23-trombone-rework-design.md`. No pick rounds: five subagents drafted ten kits, voted twice, and came back as critics of the
+first whole fights. `latest_form("TROMBONE")` is 2, so a new fight in the app gets the reworked Trombone; a fight with `forms = [1, n]`, or without
+`rework`, is the Trombone it always was (the thrusting slide). The BASS TROMBONE is another fighter and untouched.
+
+- **What it is:** THE ARTIST. It paints its masterpiece on the ring floor, and its enemy is the brush. Beret, a giant paintbrush whose handle is
+  the slide; every stroke stays on the floor, and at the end all of them come back in a gold frame: STILL LIFE WITH TUBA, SOLD (or UNSOLD).
+- **The engine** is `bf-sim/src/brain/trombone.rs` (HMM., the paint, the footwork, when a special may go; tests in `trombone/tests.rs`) and
+  `trombone/{face,hole,train}.rs` (the three specials). Its events are `tb_`, `tba_` (SAD TROMBONE), `tbb_` (LOOK DOWN) and `tbc_` (JUST PAINT),
+  each described at the head of its file. Whoever it carries is put where it belongs after every step of the engine (`hold`), clamped to a ring that may
+  be shrinking (SOPRILLO SAX). While its train is still to come the enemy's own specials wait (`holds`, asked in
+  `abilities/mod.rs`), and JUST PAINT waits up to seven beats after the enemy's last special (`their_turn`).
+- **The train never kills on the way:** its first hit is a `soft_blow`, which leaves the enemy alive until the far ropes; the slam there may be the K.O.
+  So the train is always seen whole.
+- **The names.** POWER SLIDE and PEDAL TONE show as LOOK DOWN and JUST PAINT from form 2 on (`bf_core::roster::shown_move`); SAD TROMBONE kept its name.
+- **The picture** is `bf-content/src/fighters/trombone/artist.rs` and `artist/`: `paint.rs` (strokes: wet, dry, washed), `gear.rs` (brush and beret),
+  `standard.rs`, `face.rs`, `hole.rs`, `train.rs`, `masterpiece.rs` (which strokes still lie there), `finale.rs` (the frame), `card.rs` (its half of
+  the VS card and the moustache on the other's ball). `when.rs` holds the ending's times for picture and sound both.
+- **The engine's timings are written twice**, because `bf-content` does not see `bf-sim`: `brain/trombone/{hole,train}.rs` and the picture's
+  `artist/{hole,train}.rs`, `artist_sound.rs` (`mod beats`) and `composer2/idiom/brass.rs`. Change them together.
+- **The sound** is `artist_sound.rs` with `artist_sound/foley.rs` (splats, the easel, the train). Its horn cannot reach the top of an upward slide
+  that ends above F3 (it sticks a third low), so rising slides end round D3 (`UP`; a test holds them to it). The band falls silent where the
+  picture stands still (HMM., JUST PAINT's flat beat), and what sounds there goes on the fx bus.
+- **New hooks for every fighter:** `Look::title_own_panel`, `title_sticker` (something drawn on the *other* fighter's ball on the VS card) and `formed`
+  (the look learns its form before there is a fight); `FightFile::form(k)`; `composer2`'s `solo_waits` (a fighter's solo that begins later).
+- **Balance.** `ballfight pairs --only TROMBONE --dmg 0.45 --seeds 12`: it wins 60% at `TUNE` 1.85, `FRAIL` 1.42, 2% without a K.O., the K.O. at 37.5 s.
+  BARI SAX, CLARINET, DRUMS, OBOE and PICCOLO beat it every time; BARITONE HORN, CELLO, GLOCKENSPIEL, HARP, PIANO, SOUSAPHONE and some more never do.
+  Auto-balance evens such pairs out.
+- **One line outside it:** `bf-picture/src/ring/state.rs`, which stopped every fight with a SARRUSOPHONE from being drawn since the Bass Oboe's merge (found by
+  the Acoustic Guitar's rework, the same line on its branch).
+
 ### The try-out workbench (for the next fighters' pages)
 
 A fighter's ideas are built as real fights before the owner picks. What is shared and stays:
