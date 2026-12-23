@@ -11,7 +11,7 @@
 //! staves before it like snow, and rolls away like coins; and an anvil as big as a car, split by the sword, whose cracks
 //! run out full of lava and blow up under everybody.
 
-use super::horn::{blaze, drawing, lean, lick, smoke};
+use super::horn::{blaze, drawing, flare, is_gone, lean, lick, smoke};
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along_path, angle, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2,
     seg, sin, smooth, turn,
@@ -499,7 +499,7 @@ fn cut(fx: &mut Fx, s: &Strike, b: &Blow, w: &Swing) {
         GOLD,
         s.seed + 40 + b.i as u64,
     );
-    if b.popped {
+    if is_gone(s, b.ball) {
         return;
     }
     let cools = seg(b.age / s.beat, 0.0, 2.4);
@@ -888,7 +888,7 @@ fn trampled(fx: &mut Fx, s: &Strike, b: &Blow) {
         HOT,
         s.seed + 66 + b.i as u64,
     );
-    if b.popped || b.shielded {
+    if b.shielded || is_gone(s, b.ball) {
         return;
     }
     let pressed = hooves
@@ -1042,7 +1042,11 @@ fn shield_charge(fx: &mut Fx, s: &Strike) {
             ..Pose::REST
         },
     );
-    for b in s.blows.iter().filter(|b| b.landed() && !b.popped && !b.shielded) {
+    for b in s
+        .blows
+        .iter()
+        .filter(|b| b.landed() && !b.shielded && !is_gone(s, b.ball))
+    {
         // flat against the wall, then it peels off with a boss's print on its glass
         let flat = 1.0 - eio(seg(b.age / s.beat, 0.35, 0.7));
         fx.pose(
@@ -1517,11 +1521,11 @@ fn anvil(fx: &mut Fx, s: &Strike) {
     falling_sword(fx, s, foot);
     if split >= 0.0 {
         let top = (foot.0, foot.1 - 2.5);
-        fx.star(up(top, LOW + 0.3), 4.8, GOLD, split, s.seed + 4);
-        fx.flash(up(top, 2.6), GLOW, 1.8, 5.0, split);
+        fx.star(up(top, LOW + 0.3), 3.8, GOLD, split, s.seed + 4);
+        flare(fx, up(top, 2.6), GLOW, 1.3, 5.0, split);
         fx.embers(up(top, 2.4), None, split, 1.1, 26, 14.0, GOLD, s.seed + 5);
         fx.chips(up(top, 2.4), None, split, 1.1, 12, 12.0, IRON, s.seed + 6);
-        fx.lit(up(foot, 1.5), GLOW, 1.2 * (1.0 - sinks), 3.5);
+        fx.lit(up(foot, 1.5), GLOW, 1.2 * seg(split, 0.0, 0.15) * (1.0 - sinks), 3.5);
     }
     for b in s.blows.iter().filter(|b| b.landed()) {
         erupts(fx, s, b, foot);
@@ -1739,7 +1743,7 @@ fn erupts(fx: &mut Fx, s: &Strike, b: &Blow, foot: P) {
     let burns = 1.0 - eio(seg(b.age / s.beat, 0.7, 1.6));
     let grown = 0.7 + 0.3 * pop(seg(b.age, 0.0, 0.1));
     blaze(fx, up(b.at, LOW), 3.5 * grown * burns, &FORGE, seed, s.t);
-    fx.lit(up(b.at, 2.4), GLOW, 1.6 * burns, 3.6);
+    fx.lit(up(b.at, 2.4), GLOW, 1.6 * seg(b.now, -0.02, 0.06) * burns, 3.6);
     fx.scraps(up(b.at, 0.3), b.age, 1.3, 14, 9.0, SCRAP, seed + 1);
     fx.splash(up(b.at, 0.3), None, b.age, 0.9, 8, 9.0, HOT, seed + 2);
     for i in 0..5u64 {
@@ -1753,7 +1757,7 @@ fn erupts(fx: &mut Fx, s: &Strike, b: &Blow, foot: P) {
             smoke(fx, up((p.0, p.1 - 1.4 * eo(u)), 0.9), 0.75, REEK, u, seed + 20 + i);
         }
     }
-    if b.popped || b.shielded {
+    if b.shielded || is_gone(s, b.ball) {
         return;
     }
     let long = 1.35 * s.beat;

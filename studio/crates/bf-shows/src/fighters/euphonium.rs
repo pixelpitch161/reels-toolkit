@@ -11,7 +11,7 @@
 //! moustache for the time it plays the enemy; and five toy tubas with fuses, coughed up in a rage because somebody hung a
 //! label with a tuba on it.
 
-use super::horn::{drawing, smoke};
+use super::horn::{drawing, flare, smoke};
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
     smooth, turn,
@@ -99,7 +99,7 @@ fn kaboom(fx: &mut Fx, at: P, r: f64, age: f64, seed: u64) {
             seed + 60 + i,
         );
     }
-    fx.flash(up(at, LOW), GLOW, 1.0, 1.9 * r, age);
+    flare(fx, up(at, LOW), GLOW, 0.7, 1.9 * r, age);
     fx.shock(at, 1.5 * r, seg(age, 0.0, 0.42), AMBER_HI);
 }
 
@@ -526,7 +526,7 @@ fn gives_up(fx: &mut Fx, s: &Strike, touch: P, way: f64) {
     // the paper it went through, crumpled up before its helmet
     let mut rim = Tool::new(Place::facing(up((grave.0, grave.1 + 0.62), MID + 0.45), 0.0));
     let ragged = |i: usize| {
-        0.10 + if i % 2 == 0 {
+        0.10 + if i.is_multiple_of(2) {
             0.0
         } else {
             0.24 + 0.14 * rnd(s.seed, 70 + i as u64)
@@ -1124,69 +1124,130 @@ const GAGS: [f64; 2] = [-2.0, -1.5];
 const COMES_UP: f64 = -1.0;
 /// When the dud gives up.
 const PFF: f64 = 3.0;
+/// How many toy tubas it coughs up, whoever is left to throw them at; and how far from the middle of the ball it is meant
+/// for one lies until its beat, in balls.
+const TOYS: usize = 5;
+const BESIDE: f64 = 2.0;
+
+/// One of the toy tubas: where it comes down, the beat it goes off on and how many seconds ago that was (none for the dud),
+/// and its own seed.
+struct Toy {
+    at: P,
+    goes: Option<(f64, f64)>,
+    seed: u64,
+}
+
+/// The five of them. Every blow of the turn has its own, which goes off with it: on the rim of its ball what strikes on the
+/// one, beside it what comes later. Those left over come down on bare paper round the first and go off between the beats,
+/// but the last one, which is a dud.
+fn toys(s: &Strike) -> Vec<Toy> {
+    let seed = |i: usize| s.seed + 10 * i as u64;
+    let mut all: Vec<Toy> = Vec::with_capacity(TOYS);
+    let mut blows: Vec<&Blow> = s.blows.iter().collect();
+    blows.sort_by_key(|b| (b.slot, b.ball));
+    for b in blows.into_iter().take(TOYS - 1) {
+        let at = if b.slot == 0 && dist(b.rim, b.at) > 0.5 {
+            b.rim
+        } else {
+            let round = (0..12).map(|j| polar(b.at, angle(b.at, s.me) + f64::from(j) * TAU / 12.0, BESIDE));
+            roomiest(s, &all, round)
+        };
+        all.push(Toy {
+            at,
+            goes: Some((0.5 * b.slot as f64, b.now)),
+            seed: seed(all.len()),
+        });
+    }
+    let (meant, first) = (all.len(), all.first().map_or(s.to, |toy| toy.at));
+    for i in meant..TOYS {
+        let bare = (0..20).map(|j| polar(first, TAU * rnd(seed(i), 20 + j), lerp(3.0, 5.2, rnd(seed(i), 50 + j))));
+        let at = roomiest(s, &all, bare);
+        let beat = 0.5 + (i - meant) as f64;
+        all.push(Toy {
+            at,
+            goes: (i + 1 < TOYS).then(|| (beat, s.since(beat))),
+            seed: seed(i),
+        });
+    }
+    all
+}
+
+/// The one of `places` with the most room round it: on the page, away from every ball and from the toys in `all`.
+fn roomiest(s: &Strike, all: &[Toy], places: impl Iterator<Item = P>) -> P {
+    let space = |p: P| {
+        let edge = p.0.min(s.page.0 - p.0).min(p.1).min(s.page.1 - p.1);
+        let balls = s.foes.iter().chain(&s.mates).map(|b| dist(b.at, p));
+        balls
+            .chain(all.iter().map(|toy| dist(toy.at, p)))
+            .fold(1.5 * edge, f64::min)
+    };
+    places
+        .map(|p| (space(p), p))
+        .reduce(|best, one| if one.0 > best.0 + 1e-6 { one } else { best })
+        .map_or(s.to, |(_, p)| p)
+}
 
 /// The turn: a label with a tuba on it is hung on the ball; it crosses that out, blows up its bell in a rage, gags twice and
-/// coughs up five toy tubas, which tumble over the page and go off as comic stars; whom they hit wears one for a hat; one
-/// that met nobody was a dud, and says so late.
+/// coughs up five toy tubas, which tumble over the page, lie there with their fuses burning and go off one after the other
+/// as comic stars; whom they hit wears one for a hat; the last was a dud, and says so late.
 fn not_a_tuba(fx: &mut Fx, s: &Strike) {
     fx.dim(0.35 * seg(s.b, -4.0, -3.0) * (1.0 - s.on(3.0, 4.0)));
     label(fx, s);
     retches(fx, s);
-    let dud = dud(s);
-    for shot in s.shots.iter().filter(|shot| !shot.from_hit) {
-        let seed = s.seed + 10 * shot.i as u64;
-        let end = shot.at(1.0).0;
+    let all = toys(s);
+    for (i, toy) in all.iter().enumerate() {
         if s.b < 0.0 {
-            if s.b < COMES_UP {
-                continue;
-            }
-            let u = seg(s.b, COMES_UP, 0.0);
-            let from = off(s.me, s.way, 3.0, 0.0);
-            // (they part at once and hang over their places before they come down)
-            let far = eo(u);
-            let p = along(along(from, shot.at(far).0, seg(u, 0.0, 0.25)), end, seg(u, 0.85, 1.0));
-            let turned =
-                shot.at(0.0).1 + (5.0 + 3.0 * rnd(seed, 1)) * u * if shot.i.is_multiple_of(2) { 1.0 } else { -1.0 };
-            let k = 0.85 * (0.5 + 0.5 * pop(seg(u, 0.0, 0.2)));
-            let h = lerp(MID + 0.6, 5.0, sin(PI * u).max(0.0));
-            let mut o = Tool::new(Place::facing(up(p, h), turned).scaled(k, k));
-            toy(&mut o, k, Some(1.0 - 0.8 * u), s.t, seed);
-            fx.tool(o);
-        } else if Some(shot.i) == dud {
-            fizzles(fx, s, shot, seed);
+            comes_up(fx, s, toy, if i.is_multiple_of(2) { 1.0 } else { -1.0 });
         } else {
-            kaboom(fx, end, 2.35, s.now, seed + 3);
-            fx.scorch(end, 1.5, 0.45, seed);
+            match toy.goes {
+                Some((_, ago)) if ago >= 0.0 => {
+                    kaboom(fx, toy.at, 2.35, ago, toy.seed + 3);
+                    fx.scorch(toy.at, 1.5, 0.45, toy.seed);
+                }
+                _ => lies_there(fx, s, toy),
+            }
         }
     }
     // what is left of the fourteen crackles in the gaps
-    if s.b >= 0.0 && !s.shots.is_empty() {
+    if s.b >= 0.0 {
         for i in 0..9u64 {
-            let at = 0.5 + 0.25 * i as f64;
-            let near = &s.shots[(3 * i as usize + 1) % s.shots.len()];
-            let p = polar(
-                near.at(1.0).0,
-                TAU * rnd(s.seed, 200 + i),
-                2.2 + 1.1 * rnd(s.seed, 220 + i),
-            );
+            // (between the big ones)
+            let at = 0.625 + 0.25 * i as f64;
+            let near = &all[(3 * i as usize + 1) % all.len()];
+            let p = polar(near.at, TAU * rnd(s.seed, 200 + i), 2.2 + 1.1 * rnd(s.seed, 220 + i));
             let age = s.since(at);
             fx.star(up(p, LOW), 1.0, AMBER, age, s.seed + 240 + i);
             fx.puff(up(p, LOW + 0.1), 0.4, REEK, seg(age, 0.08, 0.7), s.seed + 260 + i);
         }
     }
+    let mut hats: Vec<usize> = Vec::new();
     for b in s.blows.iter().filter(|b| b.landed() && !b.popped && !b.shielded) {
-        hat(fx, s, b);
+        if !hats.contains(&b.ball) {
+            hats.push(b.ball);
+            hat(fx, s, b);
+        }
     }
 }
 
-/// Which of the five is a dud: the last one that comes down on bare paper.
-fn dud(s: &Strike) -> Option<usize> {
-    s.shots.iter().rev().find(|shot| shot.on == On::Page).map(|shot| shot.i)
+/// A toy tuba on its way: out of the bell, up in an arc, tumbling, `spin` which way round. All of them part at once and hang
+/// over their places before they come down.
+fn comes_up(fx: &mut Fx, s: &Strike, toy: &Toy, spin: f64) {
+    if s.b < COMES_UP {
+        return;
+    }
+    let u = seg(s.b, COMES_UP, 0.0);
+    let p = along(off(s.me, s.way, 3.0, 0.0), toy.at, eo(u));
+    let turned = angle(s.me, toy.at) + (5.0 + 3.0 * rnd(toy.seed, 1)) * u * spin;
+    let k = 0.85 * (0.5 + 0.5 * pop(seg(u, 0.0, 0.2)));
+    let h = lerp(MID + 0.6, 5.0, sin(PI * u).max(0.0));
+    let mut o = Tool::new(Place::facing(up(p, h), turned).scaled(k, k));
+    toy_tuba(&mut o, k, Some(1.0 - 0.5 * u), s.t, toy.seed);
+    fx.tool(o);
 }
 
 /// A toy tuba lying along the page of `o`, its bell ahead: a fat flared bell, one fat coil, three valves, its mouthpiece; a
 /// fuse in it with `fuse` of it left, burning.
-fn toy(o: &mut Tool, k: f64, fuse: Option<f64>, t: f64, seed: u64) {
+fn toy_tuba(o: &mut Tool, k: f64, fuse: Option<f64>, t: f64, seed: u64) {
     if let Some(left) = fuse {
         let end = (-0.30 - 0.5 * left, 1.02 + 0.45 * left);
         o.taper(
@@ -1275,7 +1336,7 @@ fn label(fx: &mut Fx, s: &Strike) {
     fx.tool(card);
     // the tuba on it, its bell up
     let mut tuba = Tool::new(place(MID + 0.52, -PI / 2.0, 0.78));
-    toy(&mut tuba, 0.78 * on, None, s.t, s.seed);
+    toy_tuba(&mut tuba, 0.78 * on, None, s.t, s.seed);
     fx.tool(tuba);
     let mut brush = Tool::new(place(MID + 0.54, 0.0, 1.0));
     for (i, up_) in [1.0, -1.0].into_iter().enumerate() {
@@ -1348,23 +1409,28 @@ fn retches(fx: &mut Fx, s: &Strike) {
     );
 }
 
-/// The dud: it lies there, its fuse sputters; nothing; then *pff*, and it falls over.
-fn fizzles(fx: &mut Fx, s: &Strike, shot: &Shot, seed: u64) {
-    let end = shot.at(1.0).0;
-    let gone = s.since(PFF);
-    let hop = 0.9 * bump(s.on(0.0, 0.4)) + 0.3 * bump(s.on(0.4, 0.65)) + 0.5 * bump(seg(s.b, PFF, PFF + 0.35));
-    let rocks = 0.35 * ring(s.age, 3.0, 0.9);
-    let falls = 1.35 * eio(seg(s.b, PFF + 0.05, PFF + 0.4));
-    let k = 0.95;
+/// A toy tuba that has come down and not gone off: it hops to rest, its fuse burns down, and the nearer its beat the more it
+/// shakes and swells. The dud's burns down too; nothing; then *pff*, and it falls over.
+fn lies_there(fx: &mut Fx, s: &Strike, toy: &Toy) {
+    let (end, seed) = (toy.at, toy.seed);
+    let burnt = toy.goes.map_or(2.3, |(beat, _)| beat);
+    let bursts = toy.goes.map_or(0.0, |(beat, _)| seg(s.b, beat - 0.45, beat));
+    let gone = if toy.goes.is_none() { s.since(PFF) } else { -1.0 };
+    let gives_up = if toy.goes.is_none() { s.b - PFF } else { -1.0 };
+    let hop = 0.9 * bump(s.on(0.0, 0.4)) + 0.3 * bump(s.on(0.4, 0.65)) + 0.5 * bump(seg(gives_up, 0.0, 0.35));
+    let rocks = 0.35 * ring(s.age, 3.0, 0.9) + 0.10 * bursts * sin(s.t * 67.0);
+    let falls = 1.35 * eio(seg(gives_up, 0.05, 0.4));
+    let k = 0.95 * (1.0 + 0.22 * ei(bursts));
     let mut o =
-        Tool::new(Place::facing(up((end.0, end.1 - hop), MID + hop), dud_stands(seed) + rocks + falls).scaled(k, k));
-    toy(
+        Tool::new(Place::facing(up((end.0, end.1 - hop), MID + hop), stands(seed) + rocks + falls).scaled(k, k));
+    toy_tuba(
         &mut o,
         k,
-        (s.b < 2.3).then(|| 0.2 * (1.0 - seg(s.b, 0.6, 2.3))),
+        (s.b < burnt).then(|| 0.5 * (1.0 - seg(s.b, 0.0, burnt))),
         s.t,
         seed,
     );
+    o.tint(MOLTEN, 0.45 * bursts);
     fx.tool(o);
     thud(fx, end, 1.1, s.age, seed);
     if gone >= 0.0 {
@@ -1382,48 +1448,60 @@ fn fizzles(fx: &mut Fx, s: &Strike, shot: &Shot, seed: u64) {
     }
 }
 
-/// How the dud stands: its bell nearly up.
-fn dud_stands(seed: u64) -> f64 {
+/// How a toy tuba stands where it came down: its bell nearly up.
+fn stands(seed: u64) -> f64 {
     -PI / 2.0 + 0.35 * rnd2(seed, 9)
 }
 
 /// A toy tuba on a struck ball's head, bell down like a hat: it comes down over it, sits askew, and slides off before the turn
-/// is over.
+/// is over. If the ball is popped under it, it hangs there for a moment, drops on the empty mat, and is what is left.
 fn hat(fx: &mut Fx, s: &Strike, b: &Blow) {
+    /// How long the hat hangs over nobody, beats, and how far it drops then.
+    const HANGS: f64 = 0.45;
+    const DROP: f64 = 1.05;
     let on = b.age / s.beat;
     let sits = seg(on, 0.0, 0.14);
-    let falls = ei(seg(on, 2.7, 3.2));
-    if falls >= 1.0 {
+    let popped = (s.blows.iter().filter(|o| o.popped && o.ball == b.ball)).map(|o| 0.5 * o.slot as f64);
+    let alone = s.b - popped.fold(f64::MAX, f64::min) - HANGS;
+    let drops = seg(alone, 0.0, 0.3);
+    let falls = if alone > -HANGS { 0.0 } else { ei(seg(on, 2.7, 3.2)) };
+    let stays = 1.0 - ei(seg(on, 3.5, 3.9));
+    if falls >= 1.0 || stays <= 0.05 {
         return;
     }
     let side = if rnd(s.seed, b.ball as u64) < 0.5 { 1.0 } else { -1.0 };
-    let wob = 0.22 * ring(b.age - 0.14 * s.beat, 3.0, 0.8);
+    let wob = 0.22 * ring(b.age - 0.14 * s.beat, 3.0, 0.8) + 0.3 * ring((alone - 0.3) * s.beat, 4.0, 0.5);
     let askew = side * (0.24 + wob + 1.5 * falls);
-    let head = (b.at.0 + side * 1.6 * falls, b.at.1 - 0.42 + 1.2 * falls);
-    let k = 0.86;
+    let head = (
+        b.at.0 + side * 1.6 * falls,
+        b.at.1 - 0.42 + 1.2 * falls + DROP * drops * drops,
+    );
+    let k = 0.86 * stays;
     let c = polar(head, -PI / 2.0 + askew, 0.95 * k + 1.5 * (1.0 - sits));
     let mut o = Tool::new(Place::facing(up(c, MID + 0.5), PI / 2.0 + askew).scaled(k, k * side));
-    toy(&mut o, k, None, s.t, s.seed);
+    toy_tuba(&mut o, k, None, s.t, s.seed);
     fx.tool(o);
 }
 
 /// The mark: a burn in the shape of a tuba wherever one went off, each of them crossed out; the dud lies where it fell.
 fn burnt_tubas(fx: &mut Fx, s: &Strike) {
-    let dud = dud(s);
-    for shot in s.shots.iter().filter(|shot| !shot.from_hit) {
-        let seed = s.seed + 10 * shot.i as u64;
-        let end = shot.at(1.0).0;
-        if Some(shot.i) == dud {
+    for toy in toys(s) {
+        let Some((beat, ago)) = toy.goes else {
             if s.b > PFF + 0.4 {
-                let at = dud_stands(seed) + 1.35;
-                tuba_shape(&mut fx.paper(), end, at, 1.06, INK, 1.0);
-                tuba_shape(&mut fx.paper(), end, at, 0.92, AMBER, 1.0);
+                let lies = stands(toy.seed) + 1.35;
+                tuba_shape(&mut fx.paper(), toy.at, lies, 1.06, INK, 1.0);
+                tuba_shape(&mut fx.paper(), toy.at, lies, 0.92, AMBER, 1.0);
             }
             continue;
-        }
-        let turned = -PI / 2.0 + 0.5 * rnd2(seed, 7);
-        tuba_shape(&mut fx.stain(), end, turned, 1.45, BURN, 0.72 * seg(s.age, 0.0, 0.2));
-        let done = seg(s.b, 1.25 + 0.25 * shot.i as f64, 1.65 + 0.25 * shot.i as f64);
-        crossed(&mut fx.paper(), end, 1.45, done, MOLTEN);
+        };
+        let turned = -PI / 2.0 + 0.5 * rnd2(toy.seed, 7);
+        tuba_shape(&mut fx.stain(), toy.at, turned, 1.45, BURN, 0.72 * seg(ago, 0.0, 0.2));
+        crossed(
+            &mut fx.paper(),
+            toy.at,
+            1.45,
+            seg(s.b, beat + 1.25, beat + 1.65),
+            MOLTEN,
+        );
     }
 }

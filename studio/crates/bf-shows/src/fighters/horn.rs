@@ -125,6 +125,25 @@ pub(super) fn blaze(fx: &mut Fx, at: P3, r: f64, cols: &[Col], seed: u64, t: f64
     fx.tool(tool);
 }
 
+/// Whether the ball `ball` has been popped by now in this turn: what a show put on it goes with it.
+pub(super) fn is_gone(s: &Strike, ball: usize) -> bool {
+    s.blows.iter().any(|b| b.ball == ball && b.popped && b.landed())
+}
+
+/// The light of a big blow at `at`, `age` seconds after it: up within six frames, not at once, for in the dark of a low
+/// special that would be a flash of the whole picture; gone in under half a second.
+pub(super) fn flare(fx: &mut Fx, at: P3, col: Col, k: f64, r: f64, age: f64) {
+    let left = 1.0 - seg(age, 0.0, 0.45);
+    if age >= 0.0 {
+        fx.lit(
+            up((at.0, at.1), at.2.max(1.4)),
+            col,
+            k * seg(age, -0.01, 0.10) * left * left,
+            r,
+        );
+    }
+}
+
 /// A lump of smoke as a comic draws it, `r` out at its fullest: it swells, then shrinks away as `u` goes from 0 to 1.
 pub(super) fn smoke(fx: &mut Fx, at: P3, r: f64, col: Col, u: f64, seed: u64) {
     let r = r * (0.5 + 0.5 * eo(1.8 * u)) * (1.0 - ei(seg(u, 0.4, 1.0)));
@@ -400,7 +419,7 @@ fn lane(fx: &mut Fx, s: &Strike, p: P, way: f64, to: f64) {
 /// The ball that was in the fire: soot all round it but for a window wiped round its instrument, a little flame on its
 /// head like a candle's; on the third beat it shakes itself, and the soot is off.
 fn sooty(fx: &mut Fx, s: &Strike, b: &Blow) {
-    if b.popped || b.shielded {
+    if b.shielded || is_gone(s, b.ball) {
         return;
     }
     let shake = s.since(3.0);
@@ -1286,7 +1305,11 @@ fn horn_rip(fx: &mut Fx, s: &Strike) {
             }
         }
     }
-    for b in s.blows.iter().filter(|b| b.landed() && !b.popped && !b.shielded) {
+    for b in s
+        .blows
+        .iter()
+        .filter(|b| b.landed() && !b.shielded && !is_gone(s, b.ball))
+    {
         let again = s.blows.iter().any(|o| o.ball == b.ball && o.i > b.i);
         if again {
             // it falls through the page: small and low in the hole, the torn lip before it
@@ -1579,7 +1602,8 @@ fn hob(fx: &mut Fx, s: &Strike) {
         return;
     }
     // (it burns up as it is lit, sinks as the gas gathers, and is gone where the wall has passed)
-    let high = (0.62 - 0.30 * s.on(-1.0, -0.5)) * (1.0 + 0.25 * bump(s.on(-1.6, -1.0)));
+    let left = 1.0 - ei(seg(s.b, 0.1, 0.6));
+    let high = left * (0.62 - 0.30 * s.on(-1.0, -0.5)) * (1.0 + 0.25 * bump(s.on(-1.6, -1.0)));
     let new = drawing(s.t);
     const EVERY: f64 = 0.55;
     for (n, top) in tops.into_iter().enumerate() {
@@ -1593,21 +1617,22 @@ fn hob(fx: &mut Fx, s: &Strike) {
             for (k, col) in [(1.0, GAS[0]), (0.6, GAS[1]), (0.28, GAS[2])] {
                 let first = (lo / EVERY).ceil() as u64;
                 let last = (hi / EVERY).floor() as u64;
-                let mut pts = vec![(hi, y + 0.07 * k), (lo, y + 0.07 * k)];
+                let foot = 0.07 * k * left;
+                let mut pts = vec![(hi, y + foot), (lo, y + foot)];
                 for i in first..=last {
                     let x = i as f64 * EVERY + 0.12 * rnd2(id, i);
                     let near = seg((to - x).abs(), 0.0, 1.5);
                     let h = k * high * near * (0.65 + 0.55 * rnd(s.seed + new + id, i));
-                    pts.push((x - 0.2 * k, y - 0.05 * k));
+                    pts.push((x - 0.2 * k, y - 0.7 * foot));
                     pts.push((x + 0.1 * rnd2(new + id, i), y - h));
-                    pts.push((x + 0.2 * k, y - 0.05 * k));
+                    pts.push((x + 0.2 * k, y - 0.7 * foot));
                 }
                 t.slab(&pts, col).flat();
             }
             fx.tool(t);
         }
     }
-    fx.lit(up((0.5 * (lo + hi), s.to.1), 2.4), GAS[1], 0.9 * runs, 6.0);
+    fx.lit(up((0.5 * (lo + hi), s.to.1), 2.4), GAS[1], 0.9 * runs * left, 6.0);
 }
 
 /// The wall of fire: it stands up in the middle of the page and rolls over the enemy's half and off its edge, meeting
@@ -1625,7 +1650,7 @@ fn wall(fx: &mut Fx, s: &Strike) {
     let rows = (s.page.1 / ROW).ceil() as i64 + 1;
     let front = |y: f64| on(s.front(y, ROLLS));
     // (before it rolls it stands there all along the middle of the page)
-    let stands = pop(s.on(-0.5, -0.2));
+    let stands = eo(s.on(-0.7, -0.2));
     if stands <= 0.05 {
         return;
     }
@@ -1664,9 +1689,8 @@ fn wall(fx: &mut Fx, s: &Strike) {
     for i in 0..3 {
         let y = s.page.1 * (0.2 + 0.3 * f64::from(i));
         let f = front(y);
-        if f > 0.3 && f < end {
-            fx.lit(up((start + dir * (f - 1.5), y), 2.6), ORANGE, 1.5, 5.0);
-        }
+        let k = 1.5 * stands * seg(f, -1.0, 4.0) * (1.0 - seg(f, end - 4.0, end));
+        fx.lit(up((start + dir * (f - 1.5), y), 2.6), ORANGE, k, 5.0);
     }
     for i in 0..9u64 {
         let y = s.page.1 * rnd(s.seed, 700 + i);
