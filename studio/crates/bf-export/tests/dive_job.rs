@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use bf_core::fightfile::FightFile;
-use bf_export::{EncodeSpeed, JobEvent, JobOpts, find_ffmpeg, run_dive_job, stage};
+use bf_export::{EncodeSpeed, ExportError, JobEvent, JobOpts, find_ffmpeg, run_dive_job, stage};
+use bf_stagedive::record::Match;
 use bf_testdata::repo_root;
 
 /// A folder of this test's own, removed when dropped.
@@ -32,18 +33,64 @@ impl Drop for TempRoot {
     }
 }
 
-#[test]
-fn dive_job_makes_a_clip() {
-    if let Err(e) = find_ffmpeg() {
-        println!("dive_job_makes_a_clip: skipped, ffmpeg is not usable here: {e}");
-        return;
-    }
+/// The squads sample and the match of its own seed.
+fn sample() -> (FightFile, Match) {
     let path = repo_root().join("studio/fights/dive/flutes_vs_euphoniums.toml");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let ff = FightFile::parse(&text).expect("the sample parses");
     let seed = ff.seed.expect("the sample's seed");
     let m = bf_content::dive_match(&ff, seed).expect("a Stage Dive");
     assert!(m.t_ko.is_some(), "seed {seed} has no K.O.");
+    (ff, m)
+}
+
+/// A fight file that names a fighter without Stage Dive moves (as the developers' one: every new fighter goes to Boxing
+/// first), as a lead or only on a side, is refused before any work, whatever match comes with it.
+#[test]
+fn dive_job_refuses_a_fighter_without_moves() {
+    if let Err(e) = find_ffmpeg() {
+        println!("dive_job_refuses_a_fighter_without_moves: skipped, ffmpeg is not usable here: {e}");
+        return;
+    }
+    let (ff, m) = sample();
+    let root = TempRoot::new("refused");
+    let opts = JobOpts {
+        out_root: root.0.join("out"),
+        workers: 1,
+        frames: Some(0..60),
+        speed: EncodeSpeed::Best,
+        fps: 30,
+    };
+    let mut lead = ff.clone();
+    lead.fighters[1] = "TARGET DUMMY".to_string();
+    let mut third = ff;
+    third.dive.kind = "free_for_all".to_string();
+    third.dive.sides = ["FLUTE", "EUPHONIUM", "TARGET DUMMY"]
+        .map(|n| vec![n.to_string()])
+        .to_vec();
+    for (new, field) in [(lead, "fighters"), (third, "stage_dive.sides")] {
+        let e = run_dive_job(
+            &new,
+            Arc::new(m.clone()),
+            &opts,
+            &|e| panic!("no event before the work starts: {e:?}"),
+            &AtomicBool::new(false),
+        )
+        .expect_err("refused");
+        assert!(matches!(e, ExportError::Content(_)), "{e:?}");
+        let said = format!("{field}: TARGET DUMMY has no Stage Dive moves yet.");
+        assert!(e.to_string().contains(&said), "{e}");
+        assert!(!opts.out_root.exists(), "nothing was written");
+    }
+}
+
+#[test]
+fn dive_job_makes_a_clip() {
+    if let Err(e) = find_ffmpeg() {
+        println!("dive_job_makes_a_clip: skipped, ffmpeg is not usable here: {e}");
+        return;
+    }
+    let (ff, m) = sample();
     let root = TempRoot::new("clip");
     let opts = JobOpts {
         out_root: root.0.clone(),

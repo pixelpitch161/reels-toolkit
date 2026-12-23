@@ -933,6 +933,48 @@ pub(crate) mod tests {
         d.fighters[1] = "TARGET DUMMY".to_string();
         let sentence = "Target dummy has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, \
                         or set the Mode to Boxing.";
+        let queued = BAR_SAMPLE
+            .replace("\nTUBA =", "\n\"TARGET DUMMY\" =")
+            .replace("\"TUBA\"", "\"TARGET DUMMY\"");
+        refused_by_every_command(&d, queued, sentence);
+        // in Boxing nothing is said of moves, nor of a name the roster lacks in either game: those keep their own words
+        d.base = None;
+        let words = |d: &Draft| convert::fight_file(d).map(|_| ()).unwrap_err();
+        assert_eq!(words(&d), sentence);
+        d.game = bf_core::fightfile::Game::Boxing;
+        assert_eq!(words(&d), "No music is written for Trumpet vs Target dummy yet.");
+        d.fighters[1] = "KAZOO".to_string();
+        assert_eq!(words(&d), "No music is written for Trumpet vs Kazoo yet.");
+        d.game = bf_core::fightfile::Game::BarFight;
+        assert_eq!(words(&d), "No music is written for Trumpet vs Kazoo yet.");
+    }
+
+    /// The same of a Stage Dive, whether the one without moves leads a side or is in a place of its own: mixed pairs,
+    /// first with a lead and then with a partner that has none. Its setup sheet's two asks are answered so too.
+    #[test]
+    fn a_stage_dive_without_moves_is_refused_by_every_command() {
+        const PAIRS: &str = include_str!("../../../../fights/dive/pairs.toml");
+        let sentence = "Target dummy has no Stage Dive moves yet, so it cannot play a Stage Dive. Pick another fighter, \
+                        or set the Mode to Boxing.";
+        for name in ["TRUMPET", "TUBA"] {
+            let new = |text: &str| {
+                text.replace(&format!("\n{name} ="), "\n\"TARGET DUMMY\" =")
+                    .replace(&format!("\"{name}\""), "\"TARGET DUMMY\"")
+            };
+            let ff = bf_core::fightfile::FightFile::parse(&new(PAIRS)).expect("still a fight file");
+            let mut d = convert::draft_of(&ff, PAIRS);
+            assert!(d.everyone_in(d.game).contains(&"TARGET DUMMY".to_string()), "{name}");
+            // (an auto fill keeps a locked place's fighter)
+            d.dive.fill = crate::model::draft::Fill::Fairest;
+            d.dive.places.iter_mut().for_each(|p| p.locked = true);
+            refused_by_every_command(&d, new(PAIRS), sentence);
+        }
+    }
+
+    /// Every command that would fight, balance, search, draw or queue `d`, a draft with a fighter that its game has no
+    /// moves for, is answered with `sentence`, as a queued job of the fight file `queued` is; nothing is written.
+    #[track_caller]
+    fn refused_by_every_command(d: &Draft, queued: String, sentence: &str) {
         let (engine, root) = test_engine();
         let unused = root.join("unused");
         // each command, and what its answer says of the pair (`None` for any other event)
@@ -945,7 +987,7 @@ pub(crate) mod tests {
             Event::TakeFailed { problem, .. } => Some(problem.clone()),
             _ => None,
         };
-        let asked: Vec<(Command, Said)> = vec![
+        let mut asked: Vec<(Command, Said)> = vec![
             (
                 Command::DescribeFight {
                     r#gen: 1,
@@ -1044,6 +1086,28 @@ pub(crate) mod tests {
                 },
             ),
         ];
+        if d.game == bf_core::fightfile::Game::StageDive {
+            asked.push((
+                Command::FillPlaces {
+                    r#gen: 1,
+                    draft: d.clone(),
+                },
+                |e| match e {
+                    Event::PlacesFilled { places, .. } => places.clone().err(),
+                    _ => None,
+                },
+            ));
+            asked.push((
+                Command::TestMatch {
+                    r#gen: 1,
+                    draft: d.clone(),
+                },
+                |e| match e {
+                    Event::MatchTested { shares, .. } => shares.clone().err(),
+                    _ => None,
+                },
+            ));
+        }
         for (command, said) in asked {
             let what: String = format!("{command:?}").chars().take(40).collect();
             engine.send(command);
@@ -1067,9 +1131,6 @@ pub(crate) mod tests {
         });
         wait_for(&engine, 20.0, |e| matches!(e, Event::CardFramesFailed { r#gen: 3, .. }));
         // a job queued with such a pair ends in words
-        let queued = BAR_SAMPLE
-            .replace("\nTUBA =", "\n\"TARGET DUMMY\" =")
-            .replace("\"TUBA\"", "\"TARGET DUMMY\"");
         engine.send(Command::RunJob {
             id: 9,
             fight_toml: queued,
@@ -1096,16 +1157,6 @@ pub(crate) mod tests {
         assert_eq!(headline, "The video could not be made");
         assert_eq!(detail, format!("{sentence} Nothing was saved."));
         assert!(!unused.exists(), "nothing was written");
-        // in Boxing nothing is said of moves, nor of a name the roster lacks in either game: those keep their own words
-        d.base = None;
-        let words = |d: &Draft| convert::fight_file(d).map(|_| ()).unwrap_err();
-        assert_eq!(words(&d), sentence);
-        d.game = bf_core::fightfile::Game::Boxing;
-        assert_eq!(words(&d), "No music is written for Trumpet vs Target dummy yet.");
-        d.fighters[1] = "KAZOO".to_string();
-        assert_eq!(words(&d), "No music is written for Trumpet vs Kazoo yet.");
-        d.game = bf_core::fightfile::Game::BarFight;
-        assert_eq!(words(&d), "No music is written for Trumpet vs Kazoo yet.");
         engine.send(Command::Shutdown);
         drop(engine);
         std::thread::sleep(Duration::from_millis(100));

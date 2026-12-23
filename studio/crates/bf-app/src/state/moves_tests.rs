@@ -13,14 +13,14 @@ const SENTENCE: &str = "Trombone has no Bar Fight shots yet, so it cannot play a
                         set the Mode to Boxing.";
 
 /// The sample roster with `names` as new fighters are: with moves in Boxing only.
-fn new_fighters(names: &[&str]) -> Roster {
+pub(super) fn new_fighters(names: &[&str]) -> Roster {
     let mut roster = sample::roster();
     sample::boxing_only(&mut roster, names);
     roster
 }
 
 /// `file`, a fight file's draft, opened as the owner opens a video again.
-fn reopened(s: &mut AppState, file: &Draft) -> Vec<Effect> {
+pub(super) fn reopened(s: &mut AppState, file: &Draft) -> Vec<Effect> {
     s.apply(Event::Library {
         root: s.vm.settings.output_folder.clone(),
         entries: sample::library().into_iter().map(|(entry, _)| entry).collect(),
@@ -36,7 +36,7 @@ fn reopened(s: &mut AppState, file: &Draft) -> Vec<Effect> {
 
 /// The commands that have the engine work on a fight. A description is not among them: it says at once what is wrong
 /// with the pair, and draws nothing for one that cannot fight.
-fn makes_work(c: &Command) -> bool {
+pub(super) fn makes_work(c: &Command) -> bool {
     matches!(
         c,
         Command::AutoBalance { .. }
@@ -52,11 +52,13 @@ fn makes_work(c: &Command) -> bool {
             | Command::FindFights { .. }
             | Command::PlanCard { .. }
             | Command::WallTakes { .. }
+            | Command::FillPlaces { .. }
+            | Command::TestMatch { .. }
     )
 }
 
 /// Whatever the owner presses while the pair cannot fight, the engine gets no work.
-fn assert_nothing_starts(s: &mut AppState) {
+pub(super) fn assert_nothing_starts(s: &mut AppState) {
     let filters = FilterSpec {
         min_lead_changes: 1,
         ..s.vm.filters.clone()

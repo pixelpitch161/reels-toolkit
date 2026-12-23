@@ -77,6 +77,8 @@ fn dive_job_with(
             "This fight file is not a Stage Dive, so it was not rendered as one.".into(),
         ));
     }
+    // a new fighter is in Boxing before it has moves here
+    bf_content::check_moves(ff)?;
     ff.validate(&bf_content::name_status)
         .map_err(|e| ExportError::from(ContentError::from(e)))?;
     if ff.seed.is_some_and(|s| s != m.seed) {

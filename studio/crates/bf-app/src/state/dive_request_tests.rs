@@ -19,12 +19,13 @@ const LIST: &str = r#"{"requests":[
     {"fight":"Flute vs Tuba","kind":"New","people":3}
 ]}"#;
 
-/// The sample roster with a KAZOO, a fighter that has no Stage Dive row.
+/// The sample roster with a KAZOO, a new fighter: it has moves in Boxing only.
 fn with_kazoo() -> crate::model::roster::Roster {
     let mut r = crate::seam::sample::roster();
     let mut kazoo = r.fighters[0].clone();
     kazoo.name = "KAZOO".to_string();
     kazoo.display = "Kazoo".to_string();
+    kazoo.moves = vec![Game::Boxing];
     r.fighters.push(kazoo);
     r
 }
@@ -111,15 +112,17 @@ fn a_stage_dive_request_that_cannot_start_starts_nothing() {
         s.dispatch(Action::StartRequest(i));
         assert_eq!(s.vm.draft, before, "{fight}");
     }
-    let row = |s: &AppState, fight: &str| s.vm.requests.rows[row_index(s, fight)].clone();
+    let refusal = |fight: &str| {
+        let row = &s.vm.requests.rows[row_index(&s, fight)];
+        crate::model::requests::dive_refusal(row, s.vm.roster.as_ref())
+    };
     assert_eq!(
-        crate::model::requests::dive_refusal(&row(&s, "Flute, Tuba, French Horn, Oboe, Piano, Organ and Harp"))
-            .as_deref(),
+        refusal("Flute, Tuba, French Horn, Oboe, Piano, Organ and Harp").as_deref(),
         Some("A Stage Dive holds 6 fighters at most, and this request names 7.")
     );
     assert_eq!(
-        crate::model::requests::dive_refusal(&row(&s, "Flute and Kazoo vs French Horn and Tuba")).as_deref(),
-        Some("Kazoo can't play Stage Dive yet.")
+        refusal("Flute and Kazoo vs French Horn and Tuba").as_deref(),
+        Some("Kazoo is Boxing only for now.")
     );
     // On a Stage Dive desk, Next request passes over the two (the most asked) and starts the first that can start.
     s.dispatch(Action::SetGame(Game::StageDive));
@@ -328,10 +331,16 @@ fn a_stage_dive_requests_health_is_its_own_matchs() {
         "another match of the pair"
     );
 
-    // the rest in the list's order: the seven, the kazoo's team, then the pair's own, as boxing on this desk
+    // the rest in the list's order: the seven, then the pair's own, as boxing on this desk. The kazoo's team is not
+    // checked in any game: it can't be made, as its health says
+    let kazoo = row(&s, "Flute and Kazoo vs French Horn and Tuba");
+    for game in [Game::Boxing, Game::BarFight, Game::StageDive] {
+        let reason = "Kazoo is Boxing only for now.".to_string();
+        assert_eq!(s.vm.health_in(&kazoo, game), Health::CantMake { reason }, "{game:?}");
+    }
     let mut fx = fx;
     let mut last = None;
-    for _ in 0..3 {
+    for _ in 0..2 {
         let [(pair, draft)] = &checks_sent(&fx)[..] else {
             panic!("one check: {:?}", checks_sent(&fx));
         };
@@ -344,7 +353,7 @@ fn a_stage_dive_requests_health_is_its_own_matchs() {
     let (pair, draft) = last.unwrap();
     assert_eq!((pair, draft.game), (pair_of("FLUTE", "TUBA"), Game::Boxing));
     assert!(checks_sent(&fx).is_empty(), "every check made");
-    assert_eq!((s.vm.health.done, s.vm.health.total), (5, 5));
+    assert_eq!((s.vm.health.done, s.vm.health.total), (4, 4));
 
     // Next request passes over the team that can't be made and takes the fair many request
     s.dispatch(Action::NextRequest);

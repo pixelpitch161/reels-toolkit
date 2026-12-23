@@ -22,7 +22,7 @@
 //!
 //! A locked place keeps its fighter; every other place the kind uses is filled again (a place set by hand under an
 //! auto fill is locked by the state). A fill never puts a fighter in the match twice: the pair, the locked places
-//! and the places kept so far are not offered again. Only fighters with a Stage Dive row that the roster has
+//! and the places kept so far are not offered again. Only fighters with Stage Dive moves that the roster has
 //! available are offered ([`offered`]), in roster order.
 
 use std::sync::Arc;
@@ -152,10 +152,10 @@ pub(crate) fn places_for(draft: &Draft, tests: &Tests) -> Result<Vec<String>, Ha
     }
 }
 
-/// The fighters an auto fill may offer: the roster's available fighters with a Stage Dive row, in roster order.
+/// The fighters an auto fill may offer: the roster's available fighters with Stage Dive moves, in roster order.
 pub fn offered() -> Vec<String> {
     (content::roster().fighters.into_iter())
-        .filter(|f| f.available && kit(&f.name).is_some())
+        .filter(|f| f.available && f.has_moves(Game::StageDive))
         .map(|f| f.name)
         .collect()
 }
@@ -235,7 +235,7 @@ fn fill(draft: &Draft, offered: &[String], tests: &Tests, same_family: bool) -> 
         }
         let Some(k) = nearest(tries) else {
             return Err(Halt::Failed(format!(
-                "No fighter with a Stage Dive row is left for place {}: add one by hand.",
+                "No fighter with Stage Dive moves is left for place {}: add one by hand.",
                 i + 1
             )));
         };
@@ -555,7 +555,7 @@ mod tests {
         };
         assert_eq!(
             words,
-            "No fighter with a Stage Dive row is left for place 1: add one by hand."
+            "No fighter with Stage Dive moves is left for place 1: add one by hand."
         );
     }
 

@@ -2219,6 +2219,35 @@ fn a_pair_is_not_planned_in_a_game_without_its_moves() {
     );
 }
 
+/// Nor is one planned as a Stage Dive without moves there: the row's switch does not turn to it, with the sentence, and
+/// no kind of match of that pair can be made or is checked. With moves for both it turns, and the checks begin.
+#[test]
+fn a_pair_is_not_planned_as_a_stage_dive_without_its_moves() {
+    let mut s = planning_on(moves_in(&["TUBA"], &[Game::Boxing, Game::BarFight]), None, "");
+    let dive = |fighters: &[String; 2]| A::SetGame {
+        fighters: fighters.clone(),
+        game: Game::StageDive,
+    };
+    let tuba = pair_of("FLUTE", "TUBA");
+    let before = s.vm.autopilot.plan.clone();
+    let fx = act(&mut s, dive(&tuba));
+    assert_eq!(s.vm.autopilot.plan, before, "the row stays as it was");
+    assert!(health_drafts(&fx).is_empty(), "{fx:?}");
+    let sentence = "Tuba has no Stage Dive moves yet, so it cannot play a Stage Dive. Pick another fighter, or set the \
+                    Mode to Boxing.";
+    assert_eq!(said(&s), [sentence]);
+    for kind in crate::model::draft::Kind::ALL {
+        let reason = w("Tuba has no Stage Dive moves yet.");
+        let health = s.vm.kind_health(&tuba, kind, crate::model::draft::Fill::Fairest);
+        assert_eq!(health, Health::CantMake { reason }, "{kind:?}");
+    }
+    let horn = pair_of("ALTO SAX", "HORN");
+    let fx = act(&mut s, dive(&horn));
+    let asked = health_drafts(&fx);
+    assert_eq!(asked.len(), 1, "one check at a time: {fx:?}");
+    assert!(asked.iter().all(|(pair, _)| *pair == horn), "{fx:?}");
+}
+
 /// A run saved with such a pair (its fighter had moves in the app that saved it): the pair fails with the sentence, no
 /// card is drawn for it, and the next one is found, as after a lost fighter.
 #[test]

@@ -431,13 +431,13 @@ fn open_part(ui: &mut Ui, vm: &ViewModel, row: &RequestRow, i: usize, out: &mut 
         vec2(w, crate::theme::CONTROL_H),
         Layout::left_to_right(Align::Center),
         |ui| {
-            let refusal = dive_refusal(row);
+            let refusal = dive_refusal(row, vm.roster.as_ref());
             if let Some(words) = refusal.clone().or_else(|| last_time(vm, row)) {
                 plain(ui, RichText::new(words).font(small()).color(MUTED));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 key_cap(ui, "Enter");
-                if can_start(row) {
+                if can_start(row, vm.roster.as_ref()) {
                     if buttons::boxed(ui, MAKE).clicked() {
                         out.push(Action::StartRequest(i));
                     }

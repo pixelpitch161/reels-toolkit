@@ -113,8 +113,7 @@ fn run_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
             "{path} is a Stage Dive, which has no recordings or muted effects: give --seed N alone."
         )));
     }
-    ff.validate(&bf_content::name_status)
-        .map_err(|e| Fail(format!("{path}: {e}.")))?;
+    super::dive::checked(ff, &a.fight)?;
     new_file(&a.out)?;
     let seed = seed_of(ff, &a.fight, a.seed)?;
     let setup = Setup::from_fight_file(ff, seed).map_err(|e| Fail(format!("{path}: {e}.")))?;

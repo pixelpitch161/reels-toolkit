@@ -408,7 +408,7 @@ impl AppState {
         let Pair::Fighters(pair) = &row.pair else {
             return;
         };
-        if !can_start(&row) || self.vm.roster.is_none() {
+        if !can_start(&row, self.vm.roster.as_ref()) || self.vm.roster.is_none() {
             return;
         }
         // in the desk's game, with its settings
@@ -445,11 +445,11 @@ impl AppState {
     /// that this version's health check does not call Can't make. A Stage Dive request (two teams, three or more
     /// fighters) is taken only on a Stage Dive desk, so boxing and Bar Fight take requests as before (ruling 66).
     pub(super) fn next_request(&mut self, fx: &mut Vec<Effect>) {
-        let history = &self.vm.history;
+        let (history, roster) = (&self.vm.history, self.vm.roster.as_ref());
         let dive_desk = self.vm.draft.game == bf_core::fightfile::Game::StageDive;
         let next = self.vm.requests.rows.iter().position(|row| {
             (dive_desk || row.extra == Extra::None)
-                && can_start(row)
+                && can_start(row, roster)
                 && state_of(row, history) == RequestState::Open
                 && !self.cant_make(row)
         });

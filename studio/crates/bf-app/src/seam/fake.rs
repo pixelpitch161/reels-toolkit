@@ -555,7 +555,7 @@ impl Engine {
             }
             let sections: Vec<_> = used.iter().filter_map(|n| self.entry(n)).map(|e| e.section).collect();
             let candidates: Vec<&RosterEntry> = (self.roster.fighters.iter())
-                .filter(|f| f.available && bf_stagedive::kit::kit(&f.name).is_some() && !used.contains(&f.name))
+                .filter(|f| f.available && f.has_moves(Game::StageDive) && !used.contains(&f.name))
                 .collect();
             let family = match (d.fill, d.kind) {
                 (Fill::SameFamily, Kind::Pairs) => {

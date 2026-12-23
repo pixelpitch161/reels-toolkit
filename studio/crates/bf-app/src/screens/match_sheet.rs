@@ -9,7 +9,7 @@ use egui::{
     UiBuilder, vec2,
 };
 
-use bf_core::fightfile::{DIVE_STAGE, FREE_FOR_ALL, SQUAD};
+use bf_core::fightfile::{DIVE_STAGE, FREE_FOR_ALL, Game, SQUAD};
 
 use crate::model::draft::{Fill, Kind, StartChoice};
 use crate::state::match_sheet::MatchAction;
@@ -47,7 +47,7 @@ const FILLS: [(Fill, &str); 3] = [
     (Fill::SameFamily, "Auto: same family"),
 ];
 /// What a picker's greyed fighter says on hover.
-pub const NO_ROW: &str = "Not in Stage Dive yet: it has no Stage Dive moves.";
+pub const NO_MOVES: &str = "Not in Stage Dive yet: it has no Stage Dive moves.";
 /// A grey for a place nobody fills yet.
 const NOBODY: [u8; 3] = [0x80, 0x80, 0x80];
 
@@ -284,7 +284,7 @@ fn who(ui: &mut Ui, vm: &ViewModel, picking: Option<usize>, out: &mut Vec<Action
     }
 }
 
-/// The picker for place `place`: the roster as chips, two to a row; a fighter without a Stage Dive row is greyed and
+/// The picker for place `place`: the roster as chips, two to a row; a fighter without Stage Dive moves is greyed and
 /// says why on hover.
 fn picker(ui: &mut Ui, vm: &ViewModel, place: usize, out: &mut Vec<Action>) {
     let Some(roster) = vm.roster.as_ref() else {
@@ -300,13 +300,13 @@ fn picker(ui: &mut Ui, vm: &ViewModel, place: usize, out: &mut Vec<Action>) {
     for pair in roster.fighters.chunks(2) {
         ui.horizontal(|ui| {
             for f in pair {
-                let has_row = bf_stagedive::kit::kit(&f.name).is_some();
-                let scope = ui.add_enabled_ui(has_row, |ui| {
+                let has_moves = f.has_moves(Game::StageDive);
+                let scope = ui.add_enabled_ui(has_moves, |ui| {
                     roster_chip(ui, &f.display, f.color, None, None, f.available, chip_w)
                 });
                 let got = scope.inner;
-                if !has_row {
-                    scope.response.on_disabled_hover_text(NO_ROW);
+                if !has_moves {
+                    scope.response.on_disabled_hover_text(NO_MOVES);
                 } else if got.left || got.right {
                     out.push(Action::Match(MatchAction::SetPlace {
                         place,

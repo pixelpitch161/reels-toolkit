@@ -1724,7 +1724,48 @@ fn bar_fight_refuses_a_fighter_without_moves() {
     // the developers' fighter has no Bar Fight shots
     let ff = root.join("new.toml");
     std::fs::write(&ff, with("TARGET DUMMY")).unwrap();
+    refused_by_every_command(&root, &ff, "fighters: TARGET DUMMY has no Bar Fight shots yet.");
+    let nobody = root.join("nobody.toml");
+    std::fs::write(&nobody, with("KAZOO")).unwrap();
+    let said = ballfight(&root.0, &[&"story", &nobody]).refused("story of nobody");
+    assert!(said.contains("KAZOO") && !said.contains("shots"), "{said}");
+    assert_eq!(entries(&root.0), ["new.toml", "nobody.toml"], "nothing was written");
+}
+
+/// The same of a Stage Dive, whether the fighter leads a side or only stands on one.
+#[test]
+fn stage_dive_refuses_a_fighter_without_moves() {
+    let root = TempRoot::new("stage dive without moves");
+    let samples = [
+        ("flutes_vs_euphoniums.toml", "FLUTE", "fighters"),
+        ("free_for_all.toml", "VIOLIN", "stage_dive.sides"),
+    ];
+    for (sample, was, field) in samples {
+        let text = std::fs::read_to_string(repo_root().join("studio/fights/dive").join(sample)).unwrap();
+        let with = |name: &str| {
+            text.replace(&format!("\"{was}\""), &format!("\"{name}\""))
+                .replace(&format!("\n{was} ="), &format!("\n\"{name}\" ="))
+        };
+        let ff = root.join(sample);
+        std::fs::write(&ff, with("TARGET DUMMY")).unwrap();
+        refused_by_every_command(
+            &root,
+            &ff,
+            &format!("{field}: TARGET DUMMY has no Stage Dive moves yet."),
+        );
+        std::fs::write(&ff, with("KAZOO")).unwrap();
+        let said = ballfight(&root.0, &[&"story", &ff]).refused("story of nobody");
+        assert!(said.contains("KAZOO") && !said.contains("Stage Dive moves"), "{said}");
+    }
+    assert_eq!(entries(&root.0), samples.map(|s| s.0), "nothing was written");
+}
+
+/// Every command that takes a fight file refuses `ff` in one line that ends with `said` of the file, before any work.
+#[track_caller]
+fn refused_by_every_command(root: &TempRoot, ff: &Path, said: &str) {
     let out = root.join("out");
+    let end = format!("{}: {said}", ff.file_name().unwrap().to_string_lossy());
+    let ff = &ff;
     let runs: [&[&dyn AsRef<std::ffi::OsStr>]; 14] = [
         &[&"sim", &ff, &"--out", &out],
         &[&"story", &ff],
@@ -1746,16 +1787,8 @@ fn bar_fight_refuses_a_fighter_without_moves() {
         let ran = ballfight(&root.0, args);
         assert_eq!(ran.stderr.trim().lines().count(), 1, "{what}: {}", ran.stderr);
         let said = ran.refused(&what);
-        assert!(
-            said.ends_with("new.toml: fighters: TARGET DUMMY has no Bar Fight shots yet."),
-            "{what}: {said}"
-        );
+        assert!(said.ends_with(&end), "{what}: {said}");
     }
-    let nobody = root.join("nobody.toml");
-    std::fs::write(&nobody, with("KAZOO")).unwrap();
-    let said = ballfight(&root.0, &[&"story", &nobody]).refused("story of nobody");
-    assert!(said.contains("KAZOO") && !said.contains("shots"), "{said}");
-    assert_eq!(entries(&root.0), ["new.toml", "nobody.toml"], "nothing was written");
 }
 
 /// `frame` draws a Bar Fight's frame from the match of its seed (the Bar Fight plan's Task 17): `--t` picks the frame

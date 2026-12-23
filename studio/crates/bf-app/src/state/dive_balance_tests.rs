@@ -19,7 +19,7 @@ fn balancing() -> AppState {
     s
 }
 
-fn answer(shares: &[f64], fair: bool) -> DiveBalance {
+pub(super) fn answer(shares: &[f64], fair: bool) -> DiveBalance {
     DiveBalance {
         shares: shares.to_vec(),
         no_ko: 0.01,

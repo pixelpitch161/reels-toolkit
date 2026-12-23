@@ -1312,6 +1312,8 @@ mod desk_tests;
 #[cfg(test)]
 mod dive_balance_tests;
 #[cfg(test)]
+mod dive_moves_tests;
+#[cfg(test)]
 mod dive_request_tests;
 #[cfg(test)]
 mod drawer_tests;

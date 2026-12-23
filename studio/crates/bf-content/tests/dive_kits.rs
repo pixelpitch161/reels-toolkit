@@ -4,8 +4,8 @@
 
 use std::collections::BTreeSet;
 
-use bf_content::{PORTED, dive_match};
-use bf_core::fightfile::FightFile;
+use bf_content::{PORTED, dive_match, offered};
+use bf_core::fightfile::{FightFile, Game};
 use bf_stagedive::kit::{KITS, kit, no_moves};
 
 #[test]
@@ -14,6 +14,11 @@ fn every_row_is_a_ported_fighters() {
     assert!(rows.len() >= 49, "the 49 fighters of December 2026: {}", rows.len());
     let strangers: Vec<&&str> = rows.iter().filter(|name| !PORTED.contains(*name)).collect();
     assert!(strangers.is_empty(), "not fighters of this app: {strangers:?}");
+    let offered: BTreeSet<&str> = offered(Game::StageDive).into_iter().collect();
+    assert_eq!(
+        offered, rows,
+        "Stage Dive offers the fighters of its table and no others"
+    );
 }
 
 /// The squads sample with a fighter that has no moves for its flutes: words, not a panic.
