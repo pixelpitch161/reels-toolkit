@@ -505,6 +505,9 @@ impl Schedule {
                 if crate::brain::vibraphone::on(fight, k) {
                     crate::brain::vibraphone::beat(fight, k, self.kb);
                 }
+                if crate::brain::ukulele::on(fight, k) {
+                    crate::brain::ukulele::beat(fight, k, self.kb);
+                }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
                 } else if swallow::is(fight, k) {
@@ -576,7 +579,8 @@ impl Schedule {
                 }
                 if rake::is(fight, k) {
                     rake::tick(fight, k, dc_k);
-                } else {
+                } else if !crate::brain::ukulele::on(fight, k) {
+                    // (the second form's UKULELE leaps in place of its waves)
                     surf::tick(fight, k, dc_k);
                 }
             }
@@ -893,6 +897,9 @@ impl Schedule {
             if crate::brain::vibraphone::on(fight, k) {
                 crate::brain::vibraphone::step(fight, k, dt);
             }
+            if crate::brain::ukulele::on(fight, k) {
+                crate::brain::ukulele::step(fight, k, dt);
+            }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);
             } else if swallow::is(fight, k) {
@@ -1151,6 +1158,8 @@ impl Schedule {
         }
         // whoever a VIBRAPHONE carries is where it carries it, whatever its own weapon did above
         crate::brain::vibraphone::hold(fight);
+        // and whoever a UKULELE carries: the enemy on its way, itself on the enemy's back
+        crate::brain::ukulele::hold(fight);
 
         // whatever else has pushed it, an enemy that a GLOCKENSPIEL's special carries is where the special has it
         crate::brain::glockenspiel::keep(fight);

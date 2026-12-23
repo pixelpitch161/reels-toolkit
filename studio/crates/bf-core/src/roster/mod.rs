@@ -491,6 +491,13 @@ pub const CONSTELLATION: &str = "CONSTELLATION";
 pub const SATELLITE: &str = "SATELLITE";
 pub const LAST_DANCE: &str = "LAST DANCE";
 
+/// The names the UKULELE's three specials are shown by from its second form on (its rework, Dec 23, 2026: the jumping
+/// flea): the fake throw, the cannon and the giant dog's sneeze took the places of CHUNK, SPEED STRUM and UKE-NADO,
+/// whose roster names stay form 1's.
+pub const FETCH: &str = "FETCH!";
+pub const FLEA_CIRCUS: &str = "FLEA CIRCUS";
+pub const BLESS_YOU: &str = "BLESS YOU";
+
 /// The name the move `name` of the fighter `fighter` is shown by in its form `form` (a fight's `forms` entry; 0 or
 /// 1 for a fighter as it was): the roster's, unless a rework renamed it. Every `ability` and `setup` event of a
 /// fight carries this name.
@@ -500,6 +507,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("ALTO SAX", "OCTAVE KEY") if form >= 2 => CONSTELLATION,
         ("ALTO SAX", "ALTISSIMO") if form >= 2 => SATELLITE,
         ("ALTO SAX", "ENCORE") if form >= 2 => LAST_DANCE,
+        ("UKULELE", "CHUNK") if form >= 2 => FETCH,
+        ("UKULELE", "SPEED STRUM") if form >= 2 => FLEA_CIRCUS,
+        ("UKULELE", "UKE-NADO") if form >= 2 => BLESS_YOU,
         _ => name,
     }
 }
