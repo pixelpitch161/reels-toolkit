@@ -190,7 +190,7 @@ pub(crate) struct PageBall {
 
 /// Every ball standing on the page at the frame's picture time, in ball order: on the page ([`super::cards::on_page`]:
 /// landed from the line-up card, not yet flown back to it) and not popped. The one list the balls, their shadows
-/// ([`super::lit::World`]), the sights and the mini-map read.
+/// ([`super::lit::World`]), and the sights read.
 pub(crate) fn on_page(d: &Draw) -> Vec<PageBall> {
     let (p, r) = (d.p, drawn_r(d.z()));
     let lives = &d.pic.scene.lives;

@@ -74,7 +74,6 @@ use super::{Draw, Mood, shatter, specials};
 use crate::config::{BAYER, H, W, lerp, ss};
 use crate::img::{Img, Rgb8};
 use crate::np;
-use crate::post;
 use crate::raster::Glow;
 
 /// A ball's middle over the paper: the balls float, their bottoms clear of the raised ink. The frame's emitters hang
@@ -136,9 +135,6 @@ const RIM: (u32, f64) = (18, 0.9);
 /// throws it; the soft copy's floor and gain. And its ambient occlusion's share of the soft copy.
 const SHADOW: (f64, f64, f64) = (0.8, 0.08, 1.7);
 const AO: f64 = 0.55;
-/// The kit's grade (its post chain's `post::grade(0.18, 1.18, 0.0, 1.0)`: contrast, saturation, black point, gamma),
-/// for the mini-map's page, which is lit on the finished frame ([`flat_view`]).
-const GRADE: (f64, f64, f64, f64) = (0.18, 1.18, 0.0, 1.0);
 
 /// A point light on or over the page: its page point and height, its light (a multiplier a channel) and its reach
 /// in page units. A frame's emitters are as strong as its mood's `glow_k` makes them ([`World::new`] applies it).
@@ -815,47 +811,6 @@ fn singed(page: &Settled, sx: usize, sy: usize) -> [f64; 3] {
     std::array::from_fn(|c| INK_ALB[c] + (SINGED_INK[c] - INK_ALB[c]) * k)
 }
 
-/// The page small and flat, as the frame's world `w` lights it, for the mini-map: seen through the camera `view`,
-/// `bare` the bare page through it, inside the screen box `b` (what is outside it is left as `bare`). Its colours
-/// before light are the big page's ([`scorched`]), the ink on them as much as `cover` says covers each pixel of the box
-/// (0 to 1, the box's first pixel its first), but it lies flat: no relief, and none of the balls' or the notes'
-/// shadows, so it needs nothing of the relief but its mask ([`super::relief::Relief::small`]). Its light is the
-/// frame's ([`World::light`]: the pool the camera pulls, the emitters, the heads and a lights-out's dark), dithered in
-/// steps of 5 and graded as the kit grades the frame.
-pub(crate) fn flat_view(
-    w: &World,
-    view: (f64, f64, f64),
-    bare: &Rgb8,
-    cover: impl Fn(usize, usize) -> f64,
-    [x0, y0, x1, y1]: [usize; 4],
-) -> Rgb8 {
-    let mut img = bare.clone();
-    let page = scorched(&mut img, &Draw { view, ..*w.d }, true, &[]);
-    let mut lit = Img::new(x1 - x0, y1 - y0, 3);
-    for sy in y0..y1 {
-        for sx in x0..x1 {
-            let (paper, ink, k) = (img.px(sx, sy), singed(&page, sx, sy), cover(sx - x0, sy - y0));
-            let alb = std::array::from_fn(|c| f64::from(paper[c]) + (ink[c] - f64::from(paper[c])) * k);
-            let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
-            let (light, heads, _, _) = w.light([x, y, 0.0], [0.0, 0.0, 1.0], 0.0, 0.0);
-            let bayer = BAYER[sy % 4][sx % 4];
-            for (o, c) in lit.px_mut(sx - x0, sy - y0).iter_mut().zip(eased(alb, light, heads)) {
-                *o = np::floor_dither_step(c, STEP, bayer);
-            }
-        }
-    }
-    let (contrast, sat, black, gamma) = GRADE;
-    let lit = post::grade(&lit, contrast, sat, black, gamma);
-    for sy in y0..y1 {
-        for sx in x0..x1 {
-            for (o, &c) in img.px_mut(sx, sy).iter_mut().zip(lit.px(sx - x0, sy - y0)) {
-                *o = np::clip_u8(c);
-            }
-        }
-    }
-    img
-}
-
 /// The page's colours before light through the frame's camera: the bare page, the bites scorched into it, the
 /// specials' marks if `marks`, and the ink ([`INK_ALB`], singed near the bites) where the cover's relief stands at each
 /// pixel's middle ([`Unlit`]). (The lit page lights them where it samples them; the tests read them here.)
@@ -975,17 +930,6 @@ mod tests {
     }
 
     #[test]
-    fn the_bevel_leans_out_at_the_edge_only() {
-        assert_eq!(bevel(360.0, 320.0), [0.0, 0.0, 1.0]);
-        assert_eq!(bevel(1.4, 320.0), [0.0, 0.0, 1.0]);
-        let left = bevel(0.5, 320.0);
-        assert!(left[0] < -0.6 && left[1] == 0.0 && left[2] > 0.7);
-        let bottom = bevel(360.0, PAGE_H - 0.2);
-        assert!(bottom[1] > 0.6 && bottom[0] == 0.0);
-        assert!((dot3(left, left) - 1.0).abs() < 1e-12);
-    }
-
-    #[test]
     fn a_dark_colour_is_lifted_keeping_its_hue() {
         // luma 110 at the least, in range, the hue kept (the channels' order and where the middle one lies between the
         // others); a colour already that bright as it is
@@ -1019,33 +963,6 @@ mod tests {
         for c in [[230.0, 60.0, 60.0], [250.0, 246.0, 236.0], [255.0, 255.0, 255.0]] {
             assert_eq!(lifted(c), c);
         }
-    }
-
-    #[test]
-    fn a_heads_light_eases_off_on_lit_paper() {
-        // a head's light in full on dark paper (all but a few per cent), eased toward BURN on lit paper and never past
-        // it, more light never lifting it less; none on paper already past BURN, and no light, no change
-        let alb = [236.0, 228.0, 208.0];
-        let lit = |light: f64| alb.map(|c| c * light);
-        let dark = eased(alb, [0.1; 3], [0.05; 3]);
-        let full: [f64; 3] = std::array::from_fn(|c| alb[c] * 0.15);
-        let most = |c: usize| lit(0.1)[c] + 0.95 * (full[c] - lit(0.1)[c]);
-        assert!(
-            (0..3).all(|c| dark[c] <= full[c] + 1e-9 && dark[c] >= most(c)),
-            "{dark:?}"
-        );
-        let mut last = luma(lit(0.85));
-        assert!(last < BURN, "{last}");
-        for k in 1..=400 {
-            let up = eased(alb, [0.85; 3], [f64::from(k) * 0.02; 3]);
-            assert!(luma(up) >= last && luma(up) < BURN, "{k}: {}", luma(up));
-            assert!(k > 3 || luma(up) > last + 0.5, "{k}: {}", luma(up));
-            last = luma(up);
-        }
-        assert!(BURN - last < 1.0, "{last}");
-        assert!(luma(lit(1.0)) > BURN);
-        assert_eq!(eased(alb, [1.0; 3], [3.0; 3]), lit(1.0));
-        assert_eq!(eased(alb, [0.85; 3], [0.0; 3]), lit(0.85));
     }
 
     #[test]

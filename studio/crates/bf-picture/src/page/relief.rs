@@ -13,8 +13,7 @@
 //!
 //! [`Relief::new`] makes the printed mask and each step's samples once; [`Relief::at`] works a frame's [`Fields`] out
 //! inside the page rectangle the frame sees, padded by the blurs' reach. The blurs add whole numbers, so a frame's
-//! fields are the whole page's to the bit, whatever rectangle it asks for, in any order and on any thread. The
-//! mini-map's page is flat, so it takes the mask alone, shared out over its pixels ([`Relief::small`]).
+//! fields are the whole page's to the bit, whatever rectangle it asks for, in any order and on any thread.
 
 use bf_barfight::Match;
 use bf_barfight::page::{BALL_R, CoverPiece, PAGE_H, PAGE_W};
@@ -23,7 +22,6 @@ use super::bites::{Bite, Bites};
 use super::looks::REST;
 use super::paper;
 use crate::config::ease;
-use crate::img::Img;
 
 /// Samples a page unit.
 pub(crate) const FS: f64 = 2.0;
@@ -205,27 +203,6 @@ impl Relief {
             (valid[3] + REACH).min(ROWS),
         ];
         Fields::of(valid, near, &self.mask(p, near))
-    }
-
-    /// The ink's share of each square of `n` by `n` samples at the picture's time `p`, 0 to 1, over the whole page: a
-    /// pixel a square, the first at the page's corner (a square over the page's right or bottom edge shares what it
-    /// holds of the page). It is the mask's own, no blur worked out, so the mini-map shows the cover as it stands for
-    /// next to nothing.
-    pub(crate) fn small(&self, p: f64, n: usize) -> Img<f32> {
-        let mask = self.mask(p, [0, 0, COLS, ROWS]);
-        let (w, h) = (COLS.div_ceil(n), ROWS.div_ceil(n));
-        let mut out = Vec::with_capacity(w * h);
-        for band in mask.chunks(n * COLS) {
-            let mut held = vec![(0u32, 0u32); w];
-            for row in band.as_chunks::<COLS>().0 {
-                for ((ink, of), square) in held.iter_mut().zip(row.chunks(n)) {
-                    *ink += square.iter().map(|&v| u32::from(v > FULL / 2)).sum::<u32>();
-                    *of += square.len() as u32;
-                }
-            }
-            out.extend(held.iter().map(|&(ink, of)| ink as f32 / of as f32));
-        }
-        Img::from_vec(w, h, 1, out)
     }
 
     /// The mask at the picture's time `p` within the box `near` (columns and rows, the first and one past the last),
@@ -500,30 +477,6 @@ mod tests {
                         assert_eq!(part.height(x, y).to_bits(), whole.height(x, y).to_bits(), "({x}, {y})");
                         assert_eq!(part.soft(x, y).to_bits(), whole.soft(x, y).to_bits(), "({x}, {y})");
                     }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_small_page_shares_the_mask_out() {
-        // as a piece is written and at a match's end: each pixel of the page 15 samples to a pixel (the mini-map's)
-        // holds the ink's share of its samples, the last row of what the page has left there
-        let m = &MATCHES[0];
-        let relief = Relief::new(m, &Bites::new(m));
-        let writing = (m.turns.iter().flat_map(|turn| &turn.writes).next()).map_or(1.0, |w| w.t + m.clock.bar / 16.0);
-        for p in [writing, f64::INFINITY] {
-            let (small, whole) = (relief.small(p, 15), relief.at(p, [0.0, 0.0, PAGE_W, PAGE_H]));
-            assert_eq!((small.w, small.h), (96, 86));
-            for y in 0..small.h {
-                for x in 0..small.w {
-                    let samples =
-                        (15 * y..(15 * y + 15).min(ROWS)).flat_map(|j| (15 * x..15 * x + 15).map(move |i| (i, j)));
-                    let on: Vec<bool> = samples
-                        .map(|(i, j)| whole.ink((i as f64 + 0.5) / FS, (j as f64 + 0.5) / FS))
-                        .collect();
-                    let share = on.iter().filter(|&&ink| ink).count() as f32 / on.len() as f32;
-                    assert_eq!(small.px(x, y)[0], share, "({x}, {y}) at {p}");
                 }
             }
         }

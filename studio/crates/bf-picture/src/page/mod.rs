@@ -5,7 +5,7 @@
 //!
 //! - [`paper`]: the page as printed (paper, staves, clefs, and the cover it is given, in ink), drawn once at twice the
 //!   page's size and sampled through the camera. A video's page is printed bare: its cover stands on it in relief, on
-//!   the lit page and on the mini-map both. The desk's Page row prints the cover.
+//!   the lit page. The desk's Page row prints the cover.
 //! - [`preview`]: the empty page, before the first turn, for the desk's Page row.
 //! - [`camera`]: the follow cam's plan ([`cam_plan`], [`cam_at`]) and the hit stop ([`picture_time`]).
 //! - [`looks`]: how each fighter's shots look ([`shot_look`]) and the ink they and everything on the page are drawn in.
@@ -36,8 +36,6 @@
 //! screen over it all is drawn on the video's time ([`BarPicture::screen`]):
 //!
 //! - `hud`: the top bar, the beat dots, the damage numbers and the K.O. number.
-//! - `minimap`: the whole page small in a bottom corner, lit by the frame's own light, with the camera's view, while
-//!   the camera is zoomed in and nothing it frames, nor anything a turn puts on its own side, is under the map.
 //! - `skin`: how the screen's parts are drawn: the ink panels, the bars, the pills, the pips and the light round them.
 //! - `cards`: the line-up card the video opens on (its cover) and comes back to at the end, so the last frame meets
 //!   the first, and the winner card from the victory until then.
@@ -66,7 +64,6 @@ mod cards;
 mod hud;
 mod lit;
 pub mod looks;
-mod minimap;
 mod mood;
 pub mod paper;
 pub mod preview;
@@ -222,9 +219,6 @@ pub(crate) struct Screen {
     times: cards::Times,
     hud: hud::Hud,
     cards: cards::Cards,
-    map: minimap::MiniMap,
-    /// How much of the mini-map the camera lets show.
-    fade: minimap::Fade,
 }
 
 impl BarPicture {
@@ -242,7 +236,7 @@ impl BarPicture {
             Vec::from(balls),
             world::bar_kit_options(),
         )?;
-        let (keys, frames) = camera::framed_plan(&m);
+        let keys = cam_plan(&m);
         // printed bare: the cover stands on it in relief
         let paper = paper::Paper::new(m.seed, &[]);
         let bites = bites::Bites::new(&m);
@@ -260,8 +254,6 @@ impl BarPicture {
         let screen = Screen {
             hud: hud::Hud::new(&m, times.winner.map_or(f64::INFINITY, |w| w.0)),
             cards: cards::Cards::new(&m, &art, &keys),
-            map: minimap::MiniMap::new(&paper),
-            fade: minimap::Fade::new(&m, &keys, &frames),
             times,
         };
         Ok(BarPicture {
@@ -368,8 +360,7 @@ impl BarPicture {
     }
 
     /// The screen over the page at the video's time `t`, the camera looking through `view` (its keys' view at `t`): the
-    /// top bar and its beat dots, the mini-map as far as the camera lets it show (by its zoom, and clear of what it
-    /// frames), over them the damage numbers and the K.O. number, then the winner card, and over all what is written on
+    /// top bar and its beat dots, over them the damage numbers and the K.O. number, then the winner card, and over all what is written on
     /// the line-up card, the card first covering what went over it as much as it shows (`under`: the frame as the kit
     /// drew it with the card's sheet and balls, [`Lit::under`]).
     pub(crate) fn screen(
@@ -384,9 +375,6 @@ impl BarPicture {
         let shows = s.times.match_screen(t);
         s.hud.top_bar(img, log, self, t, shows);
         s.hud.dots(img, log, t, shows);
-        // the map as much as the match's screen shows, of what the camera lets it
-        let map = shows * s.fade.at(t);
-        s.map.draw(img, log, self, self.clock(t), view, map);
         s.hud.numbers(img, log, self, t, view);
         s.hud.ko(img, log, t);
         s.cards.winner(img, log, self, t, view);

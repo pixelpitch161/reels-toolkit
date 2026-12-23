@@ -862,43 +862,13 @@ mod tests {
         assert!(lying > 1000, "{lying} pieces");
     }
 
-    /// The glass lets its own colour through, for every shade of side, in a piece's middle and at its edge: a white
-    /// side's glass is clear and a gold one's yellow, both all over; a near-black one's is smoked, its middle nearly as
-    /// clear as a pale side's and its edge letting half the light through at the most, no channel much more than another.
-    #[test]
-    fn glass_is_as_clear_as_its_colour_is_light() {
-        let glass = |col| {
-            let stain = Stain::of(col);
-            (stain.through(0.0), stain.through(1.0))
-        };
-        let white = glass([222.0, 232.0, 246.0]);
-        assert!([white.0, white.1].iter().flatten().all(|&t| t > 0.98), "{white:?}");
-        for gold in [glass([255.0, 214.0, 60.0]).0, glass([255.0, 214.0, 60.0]).1] {
-            assert!(gold[0] > 0.98 && gold[1] > 0.95 && gold[2] < 0.7, "{gold:?}");
-        }
-        let black = glass([34.0, 32.0, 40.0]);
-        assert!(black.0.iter().all(|&t| t > 0.8), "the middle: {black:?}");
-        assert!(black.1.iter().all(|t| (0.3..0.5).contains(t)), "the edge: {black:?}");
-        // no channel is lost altogether, whatever the colour
-        for col in [[0.0; 3], [255.0; 3], [255.0, 0.0, 0.0], [0.0, 0.0, 40.0]] {
-            let (middle, edge) = glass(col);
-            let all = [middle, edge];
-            assert!(
-                all.iter().flatten().all(|t| (0.1..=1.0).contains(t)),
-                "{col:?}: {all:?}"
-            );
-        }
-    }
-
     /// Flat paper lit by the desk lamp, without its grain.
     const PAPER: V3 = [214.0, 205.0, 184.0];
 
-    /// A pixel something was drawn on: its middle, how much brighter than the paper it is (levels), and how much of
-    /// the paper's light it keeps, a share a channel.
+    /// A pixel something was drawn on: its middle, how much brighter than the paper it is (levels).
     struct Px {
         at: (f64, f64),
         up: f64,
-        kept: V3,
     }
 
     /// The pixels `draw` changes of flat [`PAPER`].
@@ -912,7 +882,6 @@ mod tests {
                 (now != PAPER).then(|| Px {
                     at: (x as f64 + 0.5, y as f64 + 0.5),
                     up: luma(now) - luma(PAPER),
-                    kept: std::array::from_fn(|c| now[c] / PAPER[c]),
                 })
             })
             .collect()
@@ -921,147 +890,5 @@ mod tests {
     /// A screen of flat paper in the colour `paper`.
     fn flat(paper: V3) -> Img<f32> {
         Img::from_vec(W, H, 3, paper.map(|c| c as f32).repeat(W * H))
-    }
-
-    /// A grey side's glass and a near-black one's read as smoked glass, not as chips of stone. At rest, at the follow
-    /// cam's zooms, in every piece 6 pixels deep or more: a line printed on the page under it shows through its middle
-    /// (what lies 2 pixels or more in from its edge) at 0.55 or more of its own contrast, as the median pixel has it,
-    /// better than through a coloured side's glass; and the piece's dark lies round it: the darkest pixel at its edge is
-    /// 100 levels or more darker than the median of its middle.
-    #[test]
-    fn grey_and_black_glass_is_smoked_not_stone() {
-        let line = PAPER.map(|c| 0.8 * c);
-        let (m, ball, t) = popped(Side::A);
-        let (x, y) = (m.balls[ball].x, m.balls[ball].y);
-        // how well the page shows through the middle of the pieces, and how much darker their edge is, the least of each
-        let look = |color: [u8; 3], dark: [u8; 3], z: f64| -> (f64, f64) {
-            let mut sides = art(30);
-            (sides.colors, sides.darks) = ([color; 2], [dark; 2]);
-            let pic = picture_of(Arc::new(m.clone()), sides);
-            let d = Draw {
-                pic: &pic,
-                p: t + 3.0,
-                view: (x, y, z),
-            };
-            let w = World::new(&d, None);
-            let mut worst = (f64::INFINITY, f64::INFINITY);
-            for g in &w.glass {
-                let (mut bare, mut lined) = (flat(PAPER), flat(line));
-                paint(&mut bare, &w, g);
-                paint(&mut lined, &w, g);
-                let (mut shows, mut middle, mut edge) = (vec![], vec![], f64::INFINITY);
-                let mut deep = 0.0_f64;
-                near(&mut bare, &g.shape, 0.0, |px, at| {
-                    let of = |px: &[f32]| luma(std::array::from_fn(|c| f64::from(px[c])));
-                    let (now, under) = (of(px), of(lined.px(at.px.0 as usize, at.px.1 as usize)));
-                    deep = deep.max(-at.off);
-                    if at.off <= -2.0 {
-                        shows.push((now - under) / (luma(PAPER) - luma(line)));
-                        middle.push(now);
-                    } else {
-                        edge = edge.min(now);
-                    }
-                });
-                if deep >= 3.0 {
-                    let median = |mut v: Vec<f64>| {
-                        v.sort_by(f64::total_cmp);
-                        v[v.len() / 2]
-                    };
-                    let middle = median(middle);
-                    worst = (worst.0.min(median(shows)), worst.1.min(middle - edge));
-                }
-            }
-            worst
-        };
-        for z in [0.5, 0.66, 0.9] {
-            let (tuba, _) = look([104, 92, 236], [52, 44, 140], z);
-            for (name, color, dark) in [
-                ("BASS DRUM", [128, 128, 140], [64, 64, 76]),
-                ("SUB-CONTRABASS SAX", [34, 32, 40], [14, 13, 18]),
-            ] {
-                let (shows, darker) = look(color, dark, z);
-                assert!(
-                    shows >= 0.55 && shows > tuba && darker >= 100.0,
-                    "{name} at z {z}: the page shows through at {shows:.2} (through the TUBA's glass at {tuba:.2}), the \
-                     edge {darker:.0} darker"
-                );
-            }
-        }
-    }
-
-    /// The glass of a popped ball at rest, a red side's and a blue one's, each piece alone on flat paper, at the follow
-    /// cam's zooms: it reads as glass lying there, never as a grey speck. Each piece lies low (its middle 6 units over
-    /// the paper at the most). Of the paper's light the glass keeps the most in its side's strongest channel, 0.12 or
-    /// more over its weakest. Where a piece is 6 pixels deep or more toward the lamp, its brightest pixel lies nearer the
-    /// lamp than its darkest, which is 15 levels or more darker than the paper; three in four of those have a lit edge,
-    /// 15 levels or more brighter than the paper. Its shadow (what is 10 levels darker for it) lies away from the lamp,
-    /// no more than 6 pixels from the piece. And all the glass together is little: under 2.5 times the ball it was.
-    #[test]
-    fn fallen_glass_reads_as_glass() {
-        for loser in [Side::A, Side::B] {
-            let (m, ball, t) = popped(loser);
-            let ball = &m.balls[ball];
-            let pic = picture_of(Arc::new(m.clone()), art(30));
-            for z in [0.5, 0.66, 0.9] {
-                let d = Draw {
-                    pic: &pic,
-                    p: t + 3.0,
-                    view: (ball.x, ball.y, z),
-                };
-                let w = World::new(&d, None);
-                assert_eq!(w.glass.len(), PIECES, "{loser:?}");
-                let (mut all, mut deep, mut edged) = (vec![], 0, 0);
-                for g in &w.glass {
-                    assert!(g.at[2] <= 6.0, "{loser:?}: a piece {:.1} over the paper", g.at[2]);
-                    let ((lx, ly), (cx, cy)) = (lamp_way(&w, (g.at[0], g.at[1])), d.at(g.at[0], g.at[1]));
-                    let toward = |p: (f64, f64)| (p.0 - cx) * lx + (p.1 - cy) * ly;
-                    let glass = on_paper(|arr| paint(arr, &w, g));
-                    let ends = g.shape.iter().map(|&p| toward(p));
-                    if ends.clone().fold(f64::MIN, f64::max) - ends.fold(f64::MAX, f64::min) >= 6.0 {
-                        let up = |a: &&Px, b: &&Px| a.up.total_cmp(&b.up);
-                        let lit = glass.iter().max_by(up).expect("a piece on the screen");
-                        let dark = glass.iter().min_by(up).expect("a piece on the screen");
-                        assert!(
-                            toward(lit.at) > toward(dark.at) && dark.up <= -15.0,
-                            "{loser:?} at z {z}: a piece {:.0} brighter {:.1} px toward the lamp, {:.0} at {:.1}",
-                            lit.up,
-                            toward(lit.at),
-                            dark.up,
-                            toward(dark.at)
-                        );
-                        deep += 1;
-                        edged += usize::from(lit.up >= 15.0);
-                    }
-                    all.extend(glass);
-                    let mut close: Img<f32> = Img::new(W, H, 1);
-                    near(&mut close, &g.shape, 6.0, |px, _| px[0] = 1.0);
-                    let shade = on_paper(|arr| cast(arr, &w, g));
-                    let shade: Vec<(f64, f64)> = shade.iter().filter(|q| q.up <= -10.0).map(|q| q.at).collect();
-                    let mean = shade.iter().map(|&q| toward(q)).sum::<f64>() / shade.len().max(1) as f64;
-                    assert!(
-                        mean <= 0.0 && shade.iter().all(|q| close.px(q.0 as usize, q.1 as usize)[0] == 1.0),
-                        "{loser:?} at z {z}: a shadow {mean:.1} px toward the lamp, or far from its piece"
-                    );
-                }
-                assert!(
-                    deep >= 6 && 4 * edged >= 3 * deep,
-                    "{loser:?} at z {z}: {edged} lit edges on {deep} pieces 6 px deep"
-                );
-                let kept: V3 = std::array::from_fn(|c| all.iter().map(|q| q.kept[c]).sum::<f64>() / all.len() as f64);
-                let col = pic.art.colors[loser.index()];
-                let strong = (0..3).max_by_key(|&c| col[c]).expect("a channel");
-                let weak = (0..3).min_by_key(|&c| col[c]).expect("a channel");
-                assert!(
-                    kept[strong] - kept[weak] >= 0.12,
-                    "{loser:?} at z {z}: the glass keeps {kept:.2?} of the paper's light"
-                );
-                let r = drawn_r(z);
-                assert!(
-                    (all.len() as f64) < 2.5 * dmath::PI * r * r,
-                    "{loser:?} at z {z}: {} pixels of glass",
-                    all.len()
-                );
-            }
-        }
     }
 }

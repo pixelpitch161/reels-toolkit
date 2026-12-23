@@ -239,11 +239,10 @@ impl Times {
         }
     }
 
-    /// How much of the match's screen (the top bar, the beat dots, the mini-map) shows at `t`: coming in over the last
+    /// How much of the match's screen (the top bar and the beat dots) shows at `t`: coming in over the last
     /// three eighths of bar 1's last eighth, as the last twentieth of the line-up card goes, so the top bar never shows
     /// over the card's stamp; gone by the time the winner photo comes (or the last bar, without one) over the eighth
-    /// before, so the two never change the screen at once. The mini-map takes that share of what the camera lets it
-    /// show (`minimap::Fade`).
+    /// before, so the two never change the screen at once.
     pub(crate) fn match_screen(&self, t: f64) -> f64 {
         let e = self.eighth();
         let until = self.winner.map_or(self.last, |w| w.0);

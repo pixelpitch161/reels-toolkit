@@ -22,7 +22,7 @@
 //! It is drawn at Boxing's quality with the parts of [`super::skin`]: words outlined on ink panels the page shows dark
 //! through, a side's colour lifted so a near-black side reads. Every word and panel is filed in the draw log, inside
 //! the safe zone. A part of the screen that comes and goes fades as one [`layer`]; that and the small drawing helpers
-//! here serve the cards and the mini-map too.
+//! here serve the cards too.
 
 use bf_barfight::kit::Level;
 use bf_barfight::world::StatusKind;

@@ -39,7 +39,7 @@
 use bf_barfight::kit::{Form, Trick};
 use bf_barfight::page::{PAGE_H, PAGE_W};
 use bf_barfight::world::StatusKind;
-use bf_barfight::{Mark, Match, Play, Side, Turn};
+use bf_barfight::{Mark, Play, Side, Turn};
 use bf_core::dmath;
 use bf_core::grid::Grid;
 use bf_core::rng::Generator;
@@ -403,54 +403,6 @@ fn comes(d: &Draw, turn: &Turn) -> f64 {
 /// When a cover's fog has lifted ([`fog`]), in bars `bar` long: two beats after its turn's one.
 fn lifts(turn: &Turn, bar: f64) -> f64 {
     turn.t_one + bar / 2.0
-}
-
-/// What a turn puts on its own side ([`own_side`]): the page point it is on, and from when until when its sight shows.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Put {
-    pub(crate) at: (f64, f64),
-    pub(crate) from: f64,
-    pub(crate) to: f64,
-}
-
-/// What the turn `turn` of the match `m` puts on its own side's balls, for the mini-map to give way to
-/// ([`super::minimap::Fade`]): a dome on each ball it shields, going up from its aim, its flash gone an eighth after
-/// its status ([`domes`]); a cover's fog, from its aim until it has lifted ([`fog`]), on each wall it writes and on
-/// each ball of its side still standing, which has one in front of it; and HP given back to a ball, for the beat from
-/// its status ([`balls::states`]).
-pub(crate) fn own_side(m: &Match, turn: &Turn) -> Vec<Put> {
-    let bar = m.clock.bar;
-    let mut out: Vec<Put> = (turn.status.iter())
-        .filter_map(|st| {
-            let (from, to) = match st.what {
-                StatusKind::Shield => (turn.t_aim, st.t + bar / 8.0),
-                StatusKind::Healed(_) => (st.t, st.t + bar / 4.0),
-                _ => return None,
-            };
-            let b = m.balls.get(st.ball)?;
-            Some(Put {
-                at: (b.x, b.y),
-                from,
-                to,
-            })
-        })
-        .collect();
-    if form_of(turn) == Some(Form::Cover) {
-        let gone = |i: usize| {
-            let mut hits = m.turns.iter().flat_map(|turn| &turn.hits);
-            hits.any(|h| h.ball == i && h.popped && h.t < turn.t_one)
-        };
-        let covered = (m.balls.iter().enumerate())
-            .filter(|&(i, b)| b.side == turn.side && !gone(i))
-            .map(|(_, b)| (b.x, b.y));
-        let walls = turn.writes.iter().map(|w| (w.piece.x, w.piece.y));
-        out.extend(covered.chain(walls).map(|at| Put {
-            at,
-            from: turn.t_aim,
-            to: lifts(turn, bar),
-        }));
-    }
-    out
 }
 
 /// A beam's line at the picture's time: where it leaves and where its head is (page points) and how much of it shows,

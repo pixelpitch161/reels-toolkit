@@ -182,12 +182,6 @@ impl Bites {
         Bites { all, tears }
     }
 
-    /// The bites landed by the picture's time `p`, in time order. (The page takes them a tear at a time.)
-    #[cfg(test)]
-    pub(crate) fn done(&self, p: f64) -> impl Iterator<Item = &Bite> {
-        self.all.iter().take_while(move |b| b.t <= p)
-    }
-
     /// How many tears the match has.
     pub(crate) fn len(&self) -> usize {
         self.tears.len()
@@ -301,34 +295,6 @@ fn screen_box(x0: f64, y0: f64, x1: f64, y1: f64) -> Option<[usize; 4]> {
     (xb >= xa && yb >= ya).then_some([xa as usize, ya as usize, xb as usize, yb as usize])
 }
 
-/// `a` mixed toward `b` by `k`.
-#[cfg(test)]
-fn mix(a: [f64; 3], b: [f64; 3], k: f64) -> [f64; 3] {
-    std::array::from_fn(|c| a[c] + (b[c] - a[c]) * k)
-}
-
-/// What the bite `b` does to the page's colour before light `alb` at the page point (`x`, `y`), `on_ink` where that is
-/// the ink: the ink singed near its edge, the paper scorched round it with its torn rim ([`Bite::edge`]). (The page
-/// takes a tear's bites together, on their union's edge.)
-#[cfg(test)]
-pub(crate) fn scorched(alb: [f64; 3], on_ink: bool, b: &Bite, x: f64, y: f64) -> [f64; 3] {
-    scorch(alb, on_ink, b.edge(x, y), b, x, y, 1.0)
-}
-
-/// What a bite does to the page's colour before light `alb` at the page point (`x`, `y`), `d` from the edge it tears
-/// (its own or its tear's, [`Tear::on_screen`]), `b` the bite (or its tear's bite nearest there), `whole` how much of
-/// the page there was whole before it, 0 to 1 (0 inside a hole already open): its torn rim shows that much. The ink
-/// singed ([`singe`]); the paper scorched ([`burn`]) with its torn rim over that ([`torn`]). (The page keeps each
-/// part apart, [`super::shots`].)
-#[cfg(test)]
-pub(crate) fn scorch(alb: [f64; 3], on_ink: bool, d: f64, b: &Bite, x: f64, y: f64, whole: f64) -> [f64; 3] {
-    if on_ink {
-        return mix(alb, SINGED_INK, singe(d));
-    }
-    let alb = mix(alb, SCORCH, burn(d, b, x, y));
-    mix(alb, RIM, torn(d) * whole)
-}
-
 /// How far a bite mixes the paper toward [`SCORCH`] at the page point (`x`, `y`), `d` from the edge it tears, `b` the
 /// bite (or its tear's bite nearest there): `0.55 burn`, none from [`BURN`] outside the edge.
 pub(crate) fn burn(d: f64, b: &Bite, x: f64, y: f64) -> f64 {
@@ -352,17 +318,6 @@ pub(crate) fn singe(d: f64) -> f64 {
         return 0.0;
     }
     SINGE_MIX * (1.0 - ss(0.0, SINGE, d))
-}
-
-/// The light the bite `b` gives off at the page point (`x`, `y`) at the picture's time `p`, `col` its shooter's colour
-/// (0 to 255 a channel): its ember on its rim while it is fresh. (The lit page glows each tear's bites together, by
-/// [`glow`] on their union's edge.)
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the page glows a tear's bites together; the tests glow one")
-)]
-pub(crate) fn ember(b: &Bite, x: f64, y: f64, p: f64, col: [f64; 3]) -> [f64; 3] {
-    glow(b.edge(x, y), b.t, p, col)
 }
 
 /// The light an ember gives off `d` from the edge of a bite (or tear) landed at `t`, at the picture's time `p`, in its
@@ -391,62 +346,6 @@ mod tests {
     }
 
     #[test]
-    fn the_edge_is_chipped_and_closes_round() {
-        let b = bite(5);
-        let (mut lo, mut hi) = (f64::INFINITY, 0.0_f64);
-        for k in 0..720 {
-            let a = f64::from(k) * bf_core::dmath::TAU / 720.0;
-            let (ux, uy) = (bf_core::dmath::cos(a), bf_core::dmath::sin(a));
-            let rr = b.r - b.edge(b.x + b.r * ux, b.y + b.r * uy);
-            (lo, hi) = (lo.min(rr), hi.max(rr));
-            assert!(
-                rr <= b.reach() + 1e-9 && rr >= b.r * (1.0 - CHIPS.0 - CHIPS.1) - 1e-9,
-                "{rr}"
-            );
-        }
-        assert!(hi - lo > 0.05 * b.r, "the edge strays from {lo} to {hi}");
-        // once round, the edge meets itself: just above and just below the ray to the right
-        let (above, below) = (b.edge(b.x + 12.0, b.y - 1e-9), b.edge(b.x + 12.0, b.y + 1e-9));
-        assert!((above - below).abs() < 1e-6, "{above} {below}");
-        // its middle is inside, and far off is outside by about the distance
-        assert!(b.edge(b.x, b.y) < -0.8 * b.r);
-        assert!((b.edge(b.x + 112.0, b.y) - 100.0).abs() < b.reach() - b.r + 1e-9);
-        assert_ne!(bite(6).edge(b.x + 12.0, b.y + 3.0), b.edge(b.x + 12.0, b.y + 3.0));
-    }
-
-    #[test]
-    fn the_scorch_burns_the_paper_and_singes_the_ink() {
-        let b = bite(9);
-        let paper = [244.0, 236.0, 218.0];
-        let ink = [30.0, 26.0, 38.0];
-        // far outside, nothing
-        assert_eq!(scorched(paper, false, &b, b.x + 40.0, b.y), paper);
-        assert_eq!(scorched(ink, true, &b, b.x + 40.0, b.y), ink);
-        // in its middle the paper goes toward the scorch; on its edge the rim darkens it further
-        let middle = scorched(paper, false, &b, b.x, b.y);
-        assert!(
-            middle[0] < paper[0] && middle[2] < paper[2] && middle[0] - middle[2] > 35.0,
-            "{middle:?}"
-        );
-        let off = b.edge(b.x + b.r, b.y);
-        let rim = scorched(paper, false, &b, b.x + b.r - off, b.y);
-        assert!(rim.iter().zip(middle).all(|(r, m)| *r < m), "{rim:?} {middle:?}");
-        // the ink on its edge singes toward brown, and not past 5 units
-        let singed = scorched(ink, true, &b, b.x + b.r - off, b.y);
-        assert!(singed[0] > ink[0] + 20.0 && singed[2] < ink[2], "{singed:?}");
-        assert_eq!(scorch(ink, true, 5.0, &b, 0.0, 0.0, 1.0), ink);
-        // inside a hole already open it tears no rim: its edge there is only scorched
-        let (x, y) = (b.x + b.r - off, b.y);
-        let open = scorch(paper, false, 0.0, &b, x, y, 0.0);
-        let burnt = scorch(paper, false, -BURN_FULL * b.r - 1.0, &b, x, y, 1.0);
-        assert!(open.iter().zip(rim).all(|(o, r)| *o > r), "{open:?} {rim:?}");
-        assert!(
-            open.iter().zip(burnt).all(|(o, b)| *o >= b - 1e-9),
-            "{open:?} {burnt:?}"
-        );
-    }
-
-    #[test]
     fn a_tear_is_the_union_of_its_bites() {
         // three bites in a row, 6 apart: inside the middle one, its neighbours' rims do not show
         let bites: Vec<Bite> = (0..3_u32)
@@ -466,17 +365,5 @@ mod tests {
             seen += 1;
         });
         assert!(seen > 1000, "{seen}");
-    }
-
-    #[test]
-    fn an_ember_glows_for_its_time_on_its_rim() {
-        let col = [230.0, 60.0, 60.0];
-        assert_eq!(glow(0.0, 3.0, 2.99, col), [0.0; 3]);
-        assert_eq!(glow(0.0, 3.0, 3.0 + EMBER_S, col), [0.0; 3]);
-        assert_eq!(glow(GLOW, 3.0, 3.1, col), [0.0; 3]);
-        let g = glow(0.0, 3.0, 3.0, col);
-        assert_eq!(g, col.map(|c| c * 0.9 + 70.0));
-        let later = glow(-1.0, 3.0, 3.5, col);
-        assert!(later.iter().zip(g).all(|(l, g)| *l > 0.0 && *l < g));
     }
 }

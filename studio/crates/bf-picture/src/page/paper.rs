@@ -28,17 +28,16 @@ pub const DESK: [u8; 3] = [34, 30, 44];
 
 /// Pixels a page unit at the pyramid's base.
 const PX: f64 = 2.0;
-/// The halvings kept below the base: 720 by 640, 360 by 320 (zoom 0.5) and 180 by 160.
+/// The halvings kept below the base: 720 by 392, 360 by 196 (zoom 0.5) and 180 by 98.
 const HALVINGS: usize = 3;
-/// The staff systems' top lines, down the page: each system's middle line on a row of the cover's candidates
-/// (`bf_barfight::page::cover_pieces`: 96 + 108 r), so the big notes sit on the staves.
-const STAFF_TOPS: [f64; 5] = [78.0, 186.0, 294.0, 402.0, 510.0];
+/// The staff systems' top lines, down the page.
+const STAFF_TOPS: [f64; 4] = [38.0, 130.0, 222.0, 314.0];
 /// How far apart a staff's five lines are.
 const LINE_GAP: f64 = 9.0;
 /// Where the staves start and end across the page.
-const STAFF_X: [f64; 2] = [12.0, 708.0];
-/// How far apart the bar lines are.
-const BAR_EVERY: f64 = 180.0;
+const STAFF_X: [f64; 2] = [112.0, 608.0];
+/// How far apart the bar lines are, counted from where the staves start.
+const BAR_EVERY: f64 = 124.0;
 /// A staff line's width, and its ink's strength.
 const LINE: (f64, f32) = (1.2, 0.32);
 /// A bar line's width (the system's ends' too), and its ink's strength.
@@ -46,7 +45,7 @@ const BAR_LINE: (f64, f32) = (1.5, 0.34);
 /// The clefs' ink's strength.
 const CLEF_INK: f32 = 0.55;
 /// Where a clef's stem stands, across the page.
-const CLEF_X: f64 = 30.0;
+const CLEF_X: f64 = 125.0;
 /// The fibre: how many strands and specks the page has.
 const FIBRES: (u32, u32) = (2600, 700);
 /// The fibre's darker and lighter strands, and the specks.
@@ -90,7 +89,7 @@ const CLEF_BLOB: f64 = 0.22;
 
 /// The printed page: its pyramid.
 pub(crate) struct Paper {
-    /// The page at two pixels a unit, then each halving: 1440 by 1280 down to 180 by 160.
+    /// The page at two pixels a unit, then each halving: 1440 by 784 down to 180 by 98.
     levels: Vec<Level>,
 }
 
@@ -483,7 +482,7 @@ fn fibre(c: &mut Canvas, seed: u64) {
     }
 }
 
-/// The five staff systems: their lines, their bar lines and ends, and a clef at each one's start.
+/// The four staff systems: their lines, their bar lines and ends, and a clef at each one's start.
 fn staves(c: &mut Canvas) {
     let [left, right] = STAFF_X;
     for top in STAFF_TOPS {
@@ -494,7 +493,9 @@ fn staves(c: &mut Canvas) {
             c.rect([left, y - w / 2.0, right, y + w / 2.0], INK, a);
         }
         let (w, a) = BAR_LINE;
-        let bars = (1..).map(|k| f64::from(k) * BAR_EVERY).take_while(|&x| x < right);
+        let bars = (1..)
+            .map(|k| left + f64::from(k) * BAR_EVERY)
+            .take_while(|&x| x < right - 1.0);
         for x in [left, right].into_iter().chain(bars) {
             c.rect(
                 [x - w / 2.0, top - LINE.0 / 2.0, x + w / 2.0, bottom + LINE.0 / 2.0],
@@ -513,7 +514,11 @@ pub(crate) fn near_a_line(x: f64, y: f64, r: f64) -> bool {
     let [left, right] = STAFF_X;
     let bars: Vec<f64> = [left, right]
         .into_iter()
-        .chain((1..).map(|k| f64::from(k) * BAR_EVERY).take_while(|&x| x < right))
+        .chain(
+            (1..)
+                .map(|k| left + f64::from(k) * BAR_EVERY)
+                .take_while(|&x| x < right - 1.0),
+        )
         .collect();
     STAFF_TOPS.iter().any(|&top| {
         let bottom = top + 4.0 * LINE_GAP;

@@ -1,6 +1,6 @@
 //! The HUD's drawing at Boxing's quality (the Bar Fight look plan; look spike 2): an ink panel, a ball's HP bar, a pill
 //! lit and dark, a lit pip, the lit edge that names a side, the light round what is on, and the colours they share.
-//! The HUD ([`super::hud`]), the mini-map ([`super::minimap`]), a special's banner ([`super::specials`]) and the cards
+//! The HUD ([`super::hud`]), a special's banner ([`super::specials`]) and the cards
 //! ([`super::cards`]) draw with them, each part at its own place: nothing here knows a fighter, a side or a place on
 //! the screen.
 //!
@@ -25,7 +25,7 @@ use crate::img::Rgb8;
 use crate::np;
 use crate::ui::{self, round_i32};
 
-/// The screen's red: the shooter's edge, the one's beat and the camera's view on the mini-map.
+/// The screen's red: the shooter's edge and the one's beat.
 pub(crate) const RED: V3 = [255.0, 59.0, 48.0];
 /// A bar's fill at a quarter of the ball's HP or less, as Boxing's bars turn.
 pub(crate) const LOW: V3 = [255.0, 96.0, 52.0];
@@ -50,8 +50,6 @@ const SHADOW: (V3, f64) = ([6.0, 8.0, 18.0], 0.75);
 const WELL_SHADE: [u8; 3] = [26, 20, 36];
 /// A popped ball's bar: its crack's dark line, and the light on its edge with how strong it is.
 const CRACK: (V3, V3, f64) = ([12.0, 16.0, 30.0], [120.0, 110.0, 140.0], 0.6);
-/// How dark a panel's edge shades what is set into it.
-const INSET: f64 = 0.35;
 /// A dark pill's body inside its ink frame.
 const PILL_DARK: V3 = [30.0, 28.0, 46.0];
 
@@ -296,28 +294,4 @@ pub(crate) fn pool(img: &mut Rgb8, on: [i32; 4], c: (f64, f64), far: (f64, f64),
             }
         }
     }
-}
-
-/// A ball small on the mini-map, `r` pixels round at `c`: a lit bead in `col` ([`text::pip`], in its ink ring) with its
-/// light round it and a glint, `lamp` of it lit (a lights-out's dark).
-pub(crate) fn bead(img: &mut Rgb8, c: (f64, f64), r: f64, col: V3, lamp: f64) {
-    hud_glow(img, c, r + 2.0, col, 0.5 * lamp);
-    text::pip(img, c, r, bytes(col.map(|v| v * lamp)), 1.0);
-    px::disc(img, (c.0 - 0.3 * r, c.1 - 0.3 * r), 0.35 * r, [255.0 * lamp; 3], 0.8);
-}
-
-/// The part of `src` in the box `b` set into a panel on the same place of `img`: an ink line round it, and the shade of
-/// that edge on its top row and its first column.
-pub(crate) fn inset(img: &mut Rgb8, src: &Rgb8, b: [i32; 4]) {
-    let [x0, y0, x1, y1] = b;
-    for y in y0..y1 {
-        for x in x0..x1 {
-            let (x, y) = (x as usize, y as usize);
-            img.px_mut(x, y).copy_from_slice(src.px(x, y));
-        }
-    }
-    let ink = ui::INK.map(f64::from);
-    rect(img, [x0, y0, x1, y0 + 1], ink, INSET);
-    rect(img, [x0, y0 + 1, x0 + 1, y1], ink, INSET);
-    band(img, [x0 - 1, y0 - 1, x1 + 1, y1 + 1], 1, ink, 1.0);
 }

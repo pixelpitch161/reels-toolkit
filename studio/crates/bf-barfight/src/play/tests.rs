@@ -168,12 +168,15 @@ fn same_seed_same_match() {
             let back: Match = serde_json::from_str(&json).expect("the match reads back");
             assert_eq!(back, m, "{balls} a side, seed {seed}");
             let mut rng = Generator::new(seed);
-            let want: Vec<_> = (spots(balls, &mut rng).iter())
-                .map(|p| (p.side, p.idx, p.x, p.y))
-                .collect();
+            let placed = spots(balls, &mut rng);
+            let want: Vec<_> = (placed.iter()).map(|p| (p.side, p.idx, p.x, p.y)).collect();
             let got: Vec<_> = m.balls.iter().map(|b| (b.side, b.idx, b.x, b.y)).collect();
             assert_eq!(got, want, "{balls} a side, seed {seed}");
-            assert_eq!(m.cover, cover_pieces(0.5, 0.5, &mut rng), "{balls} a side, seed {seed}");
+            assert_eq!(
+                m.cover,
+                cover_pieces(0.5, 0.5, &placed, &mut rng),
+                "{balls} a side, seed {seed}"
+            );
             assert_eq!(
                 (m.seed, &m.names, m.clock, m.settings),
                 (seed, &s.names, s.clock, s.bar)
@@ -193,8 +196,8 @@ fn coin_toss_both_ways() {
     for seed in 1..=400 {
         let m = run(&setup("TRUMPET", "TUBA", 3, seed), false);
         let mut rng = Generator::new(seed);
-        spots(3, &mut rng);
-        cover_pieces(0.5, 0.5, &mut rng);
+        let placed = spots(3, &mut rng);
+        cover_pieces(0.5, 0.5, &placed, &mut rng);
         let want = if rng.random() < 0.5 { A } else { B };
         assert_eq!(m.opener, want, "seed {seed}");
         assert_eq!(m.turns[0].side, m.opener, "seed {seed}");

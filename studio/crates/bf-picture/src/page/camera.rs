@@ -160,7 +160,7 @@ pub fn cam_plan(m: &Match) -> Vec<CamKey> {
     framed_plan(m).0
 }
 
-/// [`cam_plan`]'s keys, each with the balls it frames, by their index in the match (ruling R53, for the mini-map):
+/// [`cam_plan`]'s keys, each with the balls it frames, by their index in the match:
 ///
 /// - an aim's key, its shooter and its target, or the balls a special that picks its own hits, and for a wide special
 ///   all it hits;

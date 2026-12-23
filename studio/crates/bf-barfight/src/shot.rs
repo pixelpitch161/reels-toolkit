@@ -1304,7 +1304,7 @@ mod tests {
         for seed in 0..3 {
             let mut rng = Generator::new(seed);
             let placed = spots(3, &mut rng);
-            let cover = cover_pieces(0.5, 0.5, &mut rng);
+            let cover = cover_pieces(0.5, 0.5, &placed, &mut rng);
             let balls = placed.iter().map(|s| ball(s.side, s.idx, [s.x, s.y])).collect();
             let mut w = world(balls, &cover);
             w.balls[4].hp = 0.0;

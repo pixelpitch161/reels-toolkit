@@ -129,7 +129,7 @@ impl<'s> Fight<'s> {
     fn new(setup: &'s Setup, record: bool) -> Fight<'s> {
         let mut rng = Generator::new(setup.seed);
         let placed = spots(setup.bar.balls, &mut rng);
-        let cover = cover_pieces(setup.bar.cover, setup.bar.mix, &mut rng);
+        let cover = cover_pieces(setup.bar.cover, setup.bar.mix, &placed, &mut rng);
         let opener = if rng.random() < 0.5 { Side::A } else { Side::B };
         // the team size as `spots` keeps it in range
         let hp = hp_split(setup.bar.balls.clamp(BALLS.0, BALLS.1));

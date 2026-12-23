@@ -1084,7 +1084,7 @@ fn every_special_plans_on_a_real_page() {
     for seed in 0..3 {
         let mut rng = Generator::new(seed);
         let placed = spots(3, &mut rng);
-        let cover = cover_pieces(0.5, 0.5, &mut rng);
+        let cover = cover_pieces(0.5, 0.5, &placed, &mut rng);
         let balls = placed.iter().map(|s| ball(s.side, s.idx, [s.x, s.y])).collect();
         let mut w = world(balls, &cover);
         for b in &mut w.balls {

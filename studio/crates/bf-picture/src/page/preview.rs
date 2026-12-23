@@ -14,7 +14,7 @@ use super::camera::{WHOLE, to_screen};
 use super::paper::{INK, Paper};
 use crate::img::{Img, Rgb8};
 
-/// The empty page's size: the whole page at zoom 0.5, 360 by 320.
+/// The empty page's size: the whole page at zoom 0.5, 360 by 196.
 pub const SIZE: (usize, usize) = ((PAGE_W * WHOLE.2) as usize, (PAGE_H * WHOLE.2) as usize);
 /// The ink round a ball, in pixels.
 const EDGE: f64 = 1.25;
@@ -24,7 +24,7 @@ const EDGE: f64 = 1.25;
 pub fn empty_page(seed: u64, bar: &BarSettings, colors: [[u8; 3]; 2]) -> Rgb8 {
     let mut rng = Generator::new(seed);
     let balls = spots(bar.balls, &mut rng);
-    let cover = cover_pieces(bar.cover, bar.mix, &mut rng);
+    let cover = cover_pieces(bar.cover, bar.mix, &balls, &mut rng);
     let frame = Paper::new(seed, &cover).view(WHOLE);
     // the page's rows of the frame, the desk above and below it left out
     let (_, top) = to_screen(WHOLE, 0.0, 0.0);
