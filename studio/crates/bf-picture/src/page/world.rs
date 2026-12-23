@@ -15,9 +15,8 @@
 //!     ([`strike::litter::under`]), what the shows draw behind the balls ([`strike::under`]) and the balls themselves
 //!     ([`balls::draw`]); the depth is left far;
 //!   - `over_world`: what is drawn over the balls in light ([`World::over_world`]: each turn's sight, what the balls
-//!     wear, each turn's target ring and its shots), what the balls just lost flying over them
-//!     ([`strike::litter::over`]), what the shows draw over them ([`strike::over`]) and the dust in the lamp's light
-//!     ([`place::motes`]);
+//!     wear, each turn's shots), what the balls just lost flying over them ([`strike::litter::over`]), what the shows
+//!     draw over them ([`strike::over`]) and the dust in the lamp's light ([`place::motes`]);
 //!   - `glows`: [`World::glows`], as the world made them (each already as strong as the mood's `glow_k` makes it);
 //!   - `after_grade`: the mood's vignette in place of the kit's and of its dark strip under Boxing's top bar, each pixel
 //!     times the mood's over the kit's: the bottles stand there, and the top bar brings its own ground.
@@ -147,9 +146,9 @@ impl Hooks for BarWorld<'_, '_> {
         strike::on_balls(arr, w);
     }
 
-    /// Over the balls: what the world draws over them in light ([`World::over_world`]: the sights, what the balls wear,
-    /// the target rings and the shots), what the balls just lost flying, what the shows draw over it all, and the
-    /// dust in the lamp's light.
+    /// Over the balls: what the world draws over them in light ([`World::over_world`]: the sights, what the balls wear
+    /// and the shots), what the balls just lost flying, what the shows draw over it all, and the dust in the lamp's
+    /// light.
     fn over_world(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View, _drawn: &[DrawnBall]) {
         let w = self.w;
         w.over_world(arr);
