@@ -1,4 +1,4 @@
-//! The plumber's drawing kit, shared by its moves: water, steel pipe, leaks, the duck, the goldfish, words.
+//! The plumber's drawing kit, shared by its moves: water, steel pipe, leaks, the duck, the goldfish, a glint.
 //!
 //! Water is never a stain: every shape of it is opaque, with ink, body and foam touching. Steel, oxblood, white and yellow
 //! tell the jokes; the water only delivers the blow. Everything has a dark ink edge, and what lies on the floor a light
@@ -615,21 +615,51 @@ pub(super) fn fish(arr: &mut Pix, c: P2, k: f64, left: bool, th: f64) {
     });
 }
 
-// ------------------------------------------------------------------ words
+// ------------------------------------------------------------------ what it thinks (it never says a word)
 
-/// One of its words, white, its middle at `c`, `age` seconds old of `life`: it pops up, stands, and is gone.
-pub(super) fn says(arr: &mut Pix, s: &str, c: P2, age: f64, life: f64, sc: i64) {
+/// Good as new, it thinks: a glint with its middle at `c`, its rays `r` long, `age` seconds old of `life`.
+pub(super) fn gleam(arr: &mut Pix, c: P2, r: f64, age: f64, life: f64) {
     if !(0.0..life).contains(&age) {
         return;
     }
-    let k = pop((age / 0.12).min(1.0)) * (1.0 - ss(life - 0.08, life, age));
-    word(
-        arr,
-        s,
-        (c.0, c.1 - 2.0 * ss(0.0, life, age)),
-        sc,
-        k,
-        [WHITE, [226.0, 230.0, 236.0]],
-        1.0,
-    );
+    let k = pop((age / 0.1).min(1.0)) * (1.0 - ss(0.55 * life, life, age));
+    let th = 0.5 * ss(0.0, life, age);
+    for (q, r, a0) in [(c, r, 0.0), ((c.0 + 0.62 * r, c.1 - 0.5 * r), 0.42 * r, 0.6)] {
+        let pts: Vec<P2> = (0..8)
+            .map(|i| {
+                let a = a0 + th + f64::from(i) * PI / 4.0;
+                let l = k * if i % 2 == 0 { r } else { 0.24 * r };
+                (q.0 + l * dmath::cos(a), q.1 + l * dmath::sin(a))
+            })
+            .collect();
+        if k * r > 3.0 {
+            edge(arr, &pts, 3.0, INK, 1.0);
+            fill(arr, &pts, WHITE, 1.0);
+        }
+    }
+}
+
+/// Three short strokes fanned out from `c` round the way `th` on the picture: it starts, or the duck quacks.
+pub(super) fn strokes(arr: &mut Pix, c: P2, th: f64, r: f64, age: f64, life: f64) {
+    if !(0.0..life).contains(&age) {
+        return;
+    }
+    let far = r * pop((age / 0.1).min(1.0));
+    let near = r * (0.35 + 0.65 * ss(0.4 * life, life, age));
+    if far < near + 1.0 {
+        return;
+    }
+    for (w, col) in [(6.4, INK), (3.0, WHITE)] {
+        for i in [-1.0, 0.0, 1.0] {
+            let a = th + 0.62 * i;
+            let at = |d: f64| (c.0 + d * dmath::cos(a), c.1 + d * dmath::sin(a));
+            line(arr, at(near), at(far), w, col, 1.0);
+        }
+    }
+}
+
+/// The duck (as [`duck`] draws it, upright) quacks, `age` seconds ago: strokes from its bill.
+pub(super) fn quack(arr: &mut Pix, c: P2, k: f64, left: bool, age: f64) {
+    let (x, th) = if left { (-9.0, PI) } else { (9.0, 0.0) };
+    strokes(arr, (c.0 + x * k, c.1 - 11.0 * k), th, 14.0, age, 0.5);
 }

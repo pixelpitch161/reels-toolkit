@@ -379,12 +379,13 @@ impl ContrabassoonSound {
                         d.fx_at(plumbing::splash(0.5, seed + 9), t + 0.04, 0.32, pan(6));
                     }
                 }
-                // it wipes its hands
-                "cf_say" => {
-                    for (i, g) in [(0.0, 1.0), (0.13, 0.8)] {
-                        d.fx(plumbing::upto(plumbing::clap(seed + 3), 0.06, 0.03), t + i, 0.12 * g);
-                    }
+                // all gleams
+                "cf_done" => {
+                    let m = d.near(t, job.scale.at(5) + 24)?;
+                    d.fx_at(plumbing::ting(f64::from(m), 0.5), t, 0.55, pan(3));
                 }
+                // and then it sees it
+                "cf_oops" => d.fx_at(plumbing::squeak(seed + 3), t, 0.3, pan(3)),
                 "cf_tap" => {
                     d.fx(plumbing::creak(0.2, 70.0, 48.0, true, seed), t, 0.24);
                     d.fx(plumbing::knock(57.0, 0.2, seed), t + 0.2, 0.3);
@@ -782,8 +783,9 @@ impl ContrabassoonSound {
             let m = d.near(t, s.at([1, 1, 3][i]))?;
             d.note(m, t, 0.22, 1.2, false)?;
         }
-        let m = d.near(w.says, s.at(5))?;
-        d.note(m, w.says, 0.3, 1.2, false)?;
+        let m = d.near(w.gleams, s.at(5))?;
+        d.note(m, w.gleams, 0.3, 1.2, false)?;
+        d.fx(plumbing::ting(f64::from(m + 24), 0.0), w.gleams, 0.36);
         d.fx(plumbing::chain((w.pulls - w.chain).max(0.1), 5), w.chain, 0.22);
         Ok(())
     }

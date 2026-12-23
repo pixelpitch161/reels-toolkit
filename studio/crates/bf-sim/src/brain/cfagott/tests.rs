@@ -107,9 +107,8 @@ fn a_job_is_a_clank_two_creaks_and_a_pop_a_beat_apart() {
     assert!(near(first("cf_clank"), 1.0) && near(first("cf_pop"), 4.0));
     let creaks = seen(&events, "cf_creak");
     assert!(near(creaks[0].t, 2.0) && near(creaks[1].t, 3.0));
-    // FIXED. comes before what it says is not true
-    let say = seen(&events, "cf_say")[0];
-    assert!(say.t < first("cf_pop") && num(say, 1) as i64 == 0);
+    // it is proud of it before the bang
+    assert!(first("cf_done") > creaks[1].t && first("cf_done") < first("cf_pop"));
     // the first one is straight: the enemy goes up on the column, is thrown, and comes down
     assert_eq!(num(seen(&events, "cf_job")[0], 1) as i64, jobs::Card::Straight as i64);
     assert_eq!(hits(&events, "clank").len(), 1);

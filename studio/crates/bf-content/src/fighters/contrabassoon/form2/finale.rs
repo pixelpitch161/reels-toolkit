@@ -1,6 +1,6 @@
-//! The end of a fight. It won: a toilet pops up under it, it writes the bill, says FIXED., pulls the chain once more, and
+//! The end of a fight. It won: a toilet pops up under it, it writes the bill, all gleams, it pulls the chain once more, and
 //! flushes itself; the duck looks out; then it comes back the way everybody else did. It lost: its wrench comes down with a
-//! CLANG, and one after the other every leak in the ring stops by itself. FIXED.
+//! CLANG, and one after the other every leak in the ring stops by itself. The wrench gleams.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_picture::camera::{Cam, V3};
@@ -12,8 +12,8 @@ use super::act::Scene;
 use super::draw::{letter, shadow};
 use super::flush::spout;
 use super::kit::{
-    self, CHINA, FOAM, INK, P2, Pix, RED, STEEL, W2, WATER, WHITE, bar, crown, deep, drops, duck, edge, fill, lerp,
-    lerp2, line, oval, pop, ppu, px, says, slab, ss, star,
+    self, CHINA, DUCK, FOAM, INK, P2, Pix, RED, STEEL, W2, WATER, WHITE, bar, crown, deep, drops, duck, edge, fill,
+    gleam, lerp, lerp2, line, oval, pop, ppu, px, quack, slab, ss, star,
 };
 use super::works::Works;
 use super::wrench;
@@ -23,6 +23,8 @@ pub(super) const PARTS: [(&str, usize); 4] = [("pipe", 4), ("bend", 2), ("nut", 
 
 /// How high it sits on its toilet (units).
 const SIT: f64 = 1.22;
+/// The green of a tick.
+const TICK: V3 = [40.0, 168.0, 84.0];
 /// Red-brown maple: the edge, the face, the light.
 const WOOD: [V3; 3] = [[58.0, 18.0, 16.0], [122.0, 46.0, 36.0], [186.0, 92.0, 70.0]];
 
@@ -32,8 +34,8 @@ pub(crate) struct Won {
     /// The toilet pops up; the bill's three lines.
     pub(crate) sits: f64,
     pub(crate) bill: [f64; 3],
-    /// FIXED.; the chain comes down; it is pulled.
-    pub(crate) says: f64,
+    /// All gleams; the chain comes down; it is pulled.
+    pub(crate) gleams: f64,
     pub(crate) chain: f64,
     pub(crate) pulls: f64,
     /// Down it goes; it is gone; it falls out of the pipe; it is back.
@@ -46,7 +48,8 @@ pub(crate) struct Won {
     pub(crate) end: f64,
 }
 
-/// The same if it lost: the wrench is down; the leaks stop, one after the other from the first on, a step apart; FIXED.
+/// The same if it lost: the wrench is down; the leaks stop, one after the other from the first on, a step apart; it
+/// gleams.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Lost {
     pub(crate) clang: f64,
@@ -65,7 +68,7 @@ pub(crate) fn won(hs: f64, end: f64) -> Won {
     Won {
         sits: at(1.45),
         bill: [at(2.1), at(2.5), at(2.9)],
-        says: at(3.5),
+        gleams: at(3.5),
         chain: at(4.0),
         pulls: at(4.4),
         glug: at(4.55),
@@ -296,8 +299,9 @@ impl End {
     /// The bill, the words, the splash.
     fn over(&self, s: &Scene<'_>, w: &Won, c: P2, arr: &mut Pix) {
         let t = s.f.t;
-        bill(arr, (c.0 + 104.0, c.1 - 52.0), w, t, self.leaks);
-        says(arr, "FIXED.", (c.0, c.1 + 30.0), t - w.says, w.glug - w.says + 0.1, 2);
+        bill(arr, (c.0 + 92.0, c.1 - 52.0), w, t, self.leaks);
+        // a job well done
+        gleam(arr, (c.0 - 33.0, c.1 - 84.0), 30.0, t - w.gleams, 0.8);
         if t > w.gone && t < w.splash + 0.45 {
             // the way back
             let u = ss(w.gone + 0.3, w.gone + 0.6, t) * (1.0 - ss(w.splash + 0.1, w.splash + 0.4, t));
@@ -335,7 +339,8 @@ impl End {
             star(arr, (c.0, c.1 - 24.0), 24.0, 70.0, 10, age / 0.16, 9, FOAM);
         }
         drops(arr, s.cam(), s.me, 1.4, age, 0.9, 20, 3.0, 2.4, None, 17);
-        says(arr, "QUACK", (c.0, c.1 + 30.0), t - w.quack, 1.1, 2);
+        let head = s.me_px();
+        quack(arr, (head.0, head.1 - s.ball_r(s.me) - 5.0), 1.15, true, t - w.quack);
     }
 
     /// The wrench of a beaten plumber, and what becomes of its work.
@@ -367,14 +372,7 @@ impl End {
             star(arr, c, 16.0, 52.0, 10, age / 0.2, 21, WHITE);
         }
         // nobody works here any more, and everything does
-        says(
-            arr,
-            "FIXED.",
-            (ground.0.clamp(60.0, 300.0), ground.1 + 26.0),
-            t - l.fixed,
-            l.end - l.fixed,
-            2,
-        );
+        gleam(arr, (c.0 - 14.0, c.1 - 12.0), 34.0, t - l.fixed, 0.9);
         // (on the side away from whoever has won)
         let beside = ground.0 + if ground.0 < 180.0 { -46.0 } else { 46.0 };
         if !self.duck {
@@ -384,18 +382,8 @@ impl End {
                 let hop = ((t - l.fixed - 0.55) / 0.2).clamp(0.0, 1.0);
                 let y = ground.1 - 12.0 - 260.0 * (1.0 - v * v) - 20.0 * hop * (1.0 - hop);
                 duck(arr, (beside, y), 1.0 - back, ground.0 > 180.0, 0.0);
+                quack(arr, (beside, y), 1.0, ground.0 > 180.0, t - l.quack);
             }
-        }
-        if t >= l.quack {
-            let at = if self.duck { ground } else { (beside, ground.1) };
-            says(
-                arr,
-                "QUACK",
-                (at.0.clamp(48.0, 312.0), at.1 - 36.0),
-                t - l.quack,
-                1.0,
-                1,
-            );
         }
     }
 }
@@ -501,7 +489,7 @@ fn bill(arr: &mut Pix, c: P2, w: &Won, t: f64, leaks: usize) {
     if on < 0.02 {
         return;
     }
-    let half = 57.0;
+    let half = 45.0;
     let (x0, x1, y0) = (c.0 - half, c.0 + half, c.1 - 34.0);
     // it runs out line by line
     let mut l = 8.0;
@@ -534,21 +522,41 @@ fn bill(arr: &mut Pix, c: P2, w: &Won, t: f64, leaks: usize) {
         oval(arr, (x, y0 - 5.0), 2.8, 7.4, [176.0, 128.0, 80.0], 1.0);
         oval(arr, (x, y0 - 5.0), 1.4, 3.6, INK, 1.0);
     }
-    let lines = [
-        ("LEAKS", leaks.to_string()),
-        ("FIXED", "0".to_string()),
-        ("BILL", "1000".to_string()),
-    ];
-    for (i, (what, n)) in lines.iter().enumerate() {
+    // its leaks, what is done, what that costs
+    for (i, n) in [leaks, 0, 1000].into_iter().enumerate() {
         if t < w.bill[i] || l < 19.0 * (i as f64 + 1.0) {
             continue;
         }
+        let n = n.to_string();
         let y = (y0 + 9.0 + 19.0 * i as f64).round() as i64;
         let dx = wave(9.0 + 19.0 * i as f64);
         let col = if i == 2 { RED[1] } else { INK };
-        write(arr, what, (x0 + 4.0 + dx).round() as i64, y, 2, col);
+        let at = (x0 + 13.0 + dx, y as f64 + 6.5);
+        match i {
+            0 => {
+                let tip = [(at.0, at.1 - 9.0), (at.0 + 4.6, at.1 + 0.5), (at.0 - 4.6, at.1 + 0.5)];
+                edge(arr, &tip, 2.6, INK, 1.0);
+                oval(arr, (at.0, at.1 + 2.0), 6.6, 6.0, INK, 1.0);
+                fill(arr, &tip, WATER[1], 1.0);
+                oval(arr, (at.0, at.1 + 2.0), 5.2, 4.6, WATER[1], 1.0);
+                oval(arr, (at.0 - 1.8, at.1 + 1.6), 1.6, 1.8, FOAM, 1.0);
+            }
+            1 => {
+                let tick = [(at.0 - 6.0, at.1), (at.0 - 1.5, at.1 + 5.0), (at.0 + 6.5, at.1 - 6.0)];
+                for (w, col) in [(6.4, INK), (3.4, TICK)] {
+                    line(arr, tick[0], tick[1], w, col, 1.0);
+                    line(arr, tick[1], tick[2], w, col, 1.0);
+                }
+            }
+            _ => {
+                oval(arr, at, 7.6, 7.6, INK, 1.0);
+                oval(arr, at, 6.0, 6.0, DUCK[1], 1.0);
+                oval(arr, at, 3.6, 3.6, DUCK[0], 1.0);
+                oval(arr, (at.0 - 0.6, at.1 - 0.6), 2.6, 2.6, DUCK[2], 1.0);
+            }
+        }
         let right = x1 - 3.0 + dx - (12.0 * n.len() as f64 - 2.0);
-        write(arr, n, right.round() as i64, y, 2, col);
+        write(arr, &n, right.round() as i64, y, 2, col);
     }
 }
 

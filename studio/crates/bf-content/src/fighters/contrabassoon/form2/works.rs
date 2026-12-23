@@ -8,17 +8,16 @@ use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
 use super::act::{Act, Ball, Pose, Scene, is, turn, was};
-use super::draw::clear_spot;
 use super::finale;
 use super::kit::{
     self, FOAM, INK, MOUTH, P2, Pix, STEEL, W2, WATER, WHITE, column, column_head, crown, deep, drops, duck, edge,
-    fill, flange, jet, leak, lerp, lerp2, line, oval, pop, ppu, puddle, px, says, ss, star, step_from, thread,
+    fill, flange, gleam, jet, leak, lerp, lerp2, line, oval, pop, ppu, puddle, px, quack, ss, star, step_from, strokes,
+    thread,
 };
 
-/// Its words.
-const WORDS: [&str; 3] = ["FIXED.", "FIXED?", "OTHER WAY"];
-/// How long one stands.
-const STANDS: f64 = 0.85;
+/// How long the glint on a job that is done lasts, and how long it starts when it sees what it has done.
+const GLEAMS: f64 = 0.5;
+const STARTS: f64 = 0.42;
 /// A column: how thick (pixels), how long it takes up and down (seconds).
 const THICK: f64 = 26.0;
 const SPRINGS: f64 = 0.13;
@@ -96,7 +95,9 @@ pub(super) struct Works {
     cols: Vec<Col>,
     clanks: Vec<Clank>,
     creaks: Vec<(f64, i64, W2)>,
-    says: Vec<(f64, usize, W2)>,
+    /// Done, it thinks: a glint. Not done at all: it starts.
+    dones: Vec<(f64, W2)>,
+    oopses: Vec<f64>,
     /// PLUG IT: from, until, which leak.
     lines: Vec<(f64, f64, i64)>,
     corks: Vec<Cork>,
@@ -116,6 +117,7 @@ pub(super) struct Works {
     /// The end: whether the duck keeps its puddle, which leak's that is, and how long this goes on.
     keeps: bool,
     dry: Option<i64>,
+    quacks: f64,
     lasts: f64,
 }
 
@@ -208,6 +210,7 @@ impl Works {
             return;
         }
         let l = finale::lost(ko, end, self.open(ko), self.beat);
+        self.quacks = l.quack;
         for (n, q) in self.leaks.iter_mut().filter(|q| q.t1 > ko).enumerate() {
             q.t1 = l.stops + l.step * n as f64;
         }
@@ -558,7 +561,8 @@ impl Act for Works {
                     c.creaks += 1;
                 }
             }
-            "cf_say" => self.says.push((e.t, e.i(3).clamp(0, 2) as usize, at(4))),
+            "cf_done" => self.dones.push((e.t, at(3))),
+            "cf_oops" => self.oopses.push(e.t),
             "cf_line" => self.lines.push((e.t, e.f(4), e.i(3))),
             "cf_cork" => self.corks.push(Cork {
                 t: e.t,
@@ -643,6 +647,18 @@ impl Act for Works {
 
     fn ball(&self, _p: &PictureCtx, t: f64, own: bool, pose: &Pose) -> Option<Ball> {
         if own {
+            let mut b = Ball::up(pose.up);
+            b.near = if pose.up > 0.02 { 0.6 } else { 0.0 };
+            if let Some(&(t0, _)) = self.dones.iter().find(|q| t >= q.0 && t < q.0 + 0.3) {
+                // proud
+                let u = dmath::sin(PI * (t - t0) / 0.3);
+                return Some(b.squash(1.0 + 0.1 * u, 1.0 + 0.16 * u));
+            }
+            if let Some(&t0) = self.oopses.iter().find(|&&t0| t >= t0 && t < t0 + 0.24) {
+                let u = (t - t0) / 0.24;
+                b.lift += 2.4 * u * (1.0 - u);
+                return Some(b.squash(1.0 - 0.16 * (1.0 - u), 1.0 + 0.22 * (1.0 - u)));
+            }
             return None;
         }
         let b = Ball::of_foe(pose);
@@ -782,6 +798,9 @@ impl Act for Works {
             kind::DUCK => {
                 if let Some((c, _, left, th, k)) = self.duck(s) {
                     duck(arr, c, k, left, th);
+                    if self.quacks > 0.0 {
+                        quack(arr, c, k, left, t - self.quacks);
+                    }
                 }
             }
             kind::SPLASH => {
@@ -823,26 +842,32 @@ impl Act for Works {
                 star(arr, c, 12.0, if big { 40.0 } else { 26.0 }, 8, (t - t0) / 0.2, 11, FOAM);
             }
         }
-        for &(t0, what, at) in &self.says {
-            let age = t - t0;
-            if !(0.0..STANDS).contains(&age) {
-                continue;
-            }
-            let c = px(s.cam(), at, 0.0);
-            let spots = [
-                (c.0, c.1 + 50.0),
-                (c.0, c.1 + 66.0),
-                (c.0 + 54.0, c.1 + 56.0),
-                (c.0 - 54.0, c.1 + 56.0),
-            ];
-            let half = (0.5 * super::draw::text_w(WORDS[what], 2) as f64, 8.0);
-            // (it stays where it was put)
-            let balls = [
-                px(s.cam(), s.was(s.k, t0 + 0.2), R),
-                px(s.cam(), s.was(1 - s.k, t0 + 0.2), R),
-            ];
-            let c = clear_spot(&spots, half, &balls);
-            says(arr, WORDS[what], c, age, STANDS, 2);
+    }
+
+    fn tops(&self, t: f64) -> bool {
+        let on = |t0: f64, life: f64| (t0..t0 + life).contains(&t);
+        self.dones.iter().any(|q| on(q.0, GLEAMS)) || self.oopses.iter().any(|&t0| on(t0, STARTS))
+    }
+
+    fn top(&self, s: &Scene<'_>, arr: &mut Pix) {
+        let r = s.ball_r(s.me);
+        for &(t0, at) in &self.dones {
+            // on the glass of whoever is there, or on the pipe in the floor
+            let on = |kk: usize| {
+                let q = s.was(kk, t0);
+                dmath::hypot(q[0] - at[0], q[1] - at[1]) < 0.6
+            };
+            let c = if on(1 - s.k) || on(s.k) {
+                let c = px(s.cam(), at, R);
+                (c.0 - 0.6 * r, c.1 - 0.7 * r)
+            } else {
+                px(s.cam(), at, 0.5)
+            };
+            gleam(arr, c, 1.25 * r, s.t - t0, GLEAMS);
+        }
+        let head = s.me_px();
+        for &t0 in &self.oopses {
+            strokes(arr, (head.0, head.1 - 1.3 * r), -0.5 * PI, 21.0, s.t - t0, STARTS);
         }
     }
 

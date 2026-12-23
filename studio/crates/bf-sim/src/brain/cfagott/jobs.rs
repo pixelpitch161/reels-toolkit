@@ -1,5 +1,5 @@
 //! LEFTY LOOSEY, the plumber's standard attack: a job is a phrase of the tune. Its jaws rattle open (beat 0), CLANK shut on
-//! the enemy (1), CREAK (2), CREAK (3), **FIXED.** (3½), POP (4). The enemy is the nut: it stays where it is, turns, and
+//! the enemy (1), CREAK (2), CREAK (3), all gleams (3½), POP (4). The enemy is the nut: it stays where it is, turns, and
 //! comes up on a thread, and the plumber walks the handle round it.
 //!
 //! What goes wrong is drawn from a deck ([`Card`]): the first job is straight, then the deck is shuffled by the fight's own
@@ -9,8 +9,8 @@
 //! plumber rides its own jet, and jumps off it at the enemy.
 //!
 //! Events (all of fighter `k`): `cf_job` (which [`Card`], when the jaws shut); `cf_clank` (1 on the enemy, 0 on the
-//! floor; where x, y; the card); `cf_creak` (which, 1 out or -1 in, x, y); `cf_say` (0 FIXED., 1 FIXED?, 2 OTHER WAY; x,
-//! y); `cf_pop` (the leak, x, y, how high, the card, 1 if the enemy is on it); `cf_none` (x, y): nothing happens;
+//! floor; where x, y; the card); `cf_creak` (which, 1 out or -1 in, x, y); `cf_done` (x, y): it is
+//! proud of that; `cf_oops` (x, y): it sees what it has done; `cf_pop` (the leak, x, y, how high, the card, 1 if the enemy is on it); `cf_none` (x, y): nothing happens;
 //! `cf_tap` (the leak): it shuts the tap; `cf_splat` (x, y); `cf_line` (the leak, when the blow falls): PLUG IT;
 //! `cf_clang` (1 on its way to the leak, 0 not; x, y; the way x, y); `cf_cork` (the leak, x, y); `cf_ride` (x, y, until
 //! when); `cf_leap` (from x, y, to x, y, when it lands); `cf_stomp` (x, y, 1 if it hit); `cf_poke` (0 jab or 1 yank,
@@ -179,8 +179,14 @@ fn over(f: &mut Fight, k: usize) {
     f.balls[k].air = false;
 }
 
-fn say(f: &mut Fight, k: usize, what: i64, at: V2) {
-    f.ev("cf_say", k as i64, vec![iv(what), fv(at[0]), fv(at[1])]);
+/// The job is done, it thinks, and shows it. It never says a word (Aedan: no fighter "speaks" during its moves).
+fn proud(f: &mut Fight, k: usize, at: V2) {
+    f.ev("cf_done", k as i64, vec![fv(at[0]), fv(at[1])]);
+}
+
+/// It sees what it has done.
+fn oops(f: &mut Fight, k: usize, at: V2) {
+    f.ev("cf_oops", k as i64, vec![fv(at[0]), fv(at[1])]);
 }
 
 /// The next card: the first job is straight, so that everybody has seen how it goes, then the deck. A card that does not
@@ -622,12 +628,12 @@ fn turn(f: &mut Fight, k: usize, mut j: Job, s: f64, dt: f64) {
         jaws(f, k, w, out, dt);
         if j.stage == 1 && s >= pop - 0.5 {
             j.stage = 2;
-            say(f, k, 0, j.at);
+            proud(f, k, j.at);
         }
         if j.card == Card::OtherWay && j.leak == -1 && s >= 3.5 {
-            // (said once)
+            // (once)
             j.leak = -2;
-            say(f, k, 2, j.at);
+            oops(f, k, j.at);
         }
         put(f, k, j);
         if s >= pop - 1e-6 {
@@ -692,7 +698,7 @@ fn turn(f: &mut Fight, k: usize, mut j: Job, s: f64, dt: f64) {
                 if j.stage == 3 && s >= pop + 0.75 {
                     j.stage = 4;
                     put(f, k, j);
-                    say(f, k, 1, j.from);
+                    oops(f, k, j.from);
                 }
             } else {
                 f.balls[k].p = j.to;
@@ -917,7 +923,7 @@ fn floor(f: &mut Fight, k: usize, mut j: Job, s: f64, dt: f64) {
         jaws(f, k, 0.5, out, dt);
         if j.stage == 1 && s >= 3.5 {
             j.stage = 2;
-            say(f, k, 0, j.at);
+            proud(f, k, j.at);
             let t1 = when(f, k, j.x0 + 4.0);
             tells::publish(f, k, tells::Shape::Circle { c: j.at, r: 0.9 }, t1);
         }
@@ -1055,7 +1061,7 @@ fn plug(f: &mut Fight, k: usize, mut j: Job, s: f64, dt: f64) {
             if j.stage == 2 && s >= 2.6 {
                 j.stage = 3;
                 put(f, k, j);
-                say(f, k, 0, j.at);
+                proud(f, k, j.at);
             }
             if s < 4.0 - 1e-6 {
                 return;

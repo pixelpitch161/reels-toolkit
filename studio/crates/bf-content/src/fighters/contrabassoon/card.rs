@@ -12,11 +12,11 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
     weapon: "Lefty loosey",
     text: "Five and a half metres of plumbing, and the worst plumber in the world. It takes the enemy for a rusty nut: a \
            giant wrench closes on them, two turns, and off they come with the main under them. Every job leaves a leak \
-           that goes on spitting at the enemy, and hardly any job goes as planned. FIXED.",
+           that goes on spitting at the enemy, and hardly any job goes as planned.",
     abilities: [
         "Fishbowl: it hangs a tap over them and fills their glass, fish and all, then knocks it off with the wrench",
         "There's your problem: the enemy goes through every bend of a huge pipe, gets stuck, and is shot across the ring",
-        "Royal Flush: it pulls the chain that says DO NOT PULL, and the whole ring is a toilet, below 250 HP",
+        "Royal Flush: it pulls the chain with the sign DO NOT PULL, and the whole ring is a toilet, below 250 HP",
     ],
     colour: "Oxblood",
     usually_plays: "Bass",

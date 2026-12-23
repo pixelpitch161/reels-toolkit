@@ -1,5 +1,5 @@
 //! The chain with the sign DO NOT PULL: it hangs into the video over the ring's top corner from the first bell on, every
-//! slam into the ropes sets it swinging, and ROYAL FLUSH pulls it.
+//! slam into the ropes sets it swinging, and ROYAL FLUSH pulls it: then the sign turns over, and has a duck on its back.
 
 use bf_core::dmath;
 use bf_core::event::Event;
@@ -8,12 +8,15 @@ use bf_picture::ring::PictureCtx;
 use super::act::{Act, Scene};
 use super::draw::letter;
 use super::finale::{self, Won};
-use super::kit::{CHINA, INK, P2, Pix, RED, STEEL, WHITE, edge, fill, lerp, line, oval, put, px, screen, ss};
+use super::kit::{CHINA, INK, P2, Pix, RED, STEEL, WHITE, duck, edge, fill, lerp, line, oval, put, px, screen, ss};
 
 /// Where its handle hangs: its lower end's height over the floor of the ring's top corner (units), and how far to the side.
 const UP: f64 = 2.8;
 const CORNER: [f64; 2] = [0.0, -4.55];
 const SIDE: f64 = 24.0;
+/// Its sign, and how long that takes to turn over.
+const SIGN: [&str; 3] = ["DO", "NOT", "PULL"];
+const TURNS: f64 = 0.4;
 
 /// The chain.
 #[derive(Default)]
@@ -56,8 +59,9 @@ impl Chain {
         a.clamp(-0.4, 0.4)
     }
 
-    /// Draws it from the top of the video to the handle whose lower end is at `end`; what the sign says.
-    pub(super) fn hang(arr: &mut Pix, top: P2, end: P2, says: &[&str]) {
+    /// Draws it from the top of the video to the handle whose lower end is at `end`; how far its sign
+    /// has turned over (0 to 1).
+    pub(super) fn hang(arr: &mut Pix, top: P2, end: P2, over: f64) {
         let l = super::kit::dist(top, end).max(1.0);
         let u = ((end.0 - top.0) / l, (end.1 - top.1) / l);
         let at = |d: f64| (top.0 + u.0 * d, top.1 + u.1 * d);
@@ -84,15 +88,10 @@ impl Chain {
         let c = at(l - 14.0);
         oval(arr, (c.0 - 2.6, c.1 - 1.0), 2.0, 6.0, WHITE, 1.0);
         line(arr, (c.0 + 5.4, c.1 - 4.0), (c.0 + 5.0, c.1 + 5.0), 2.2, CHINA[0], 1.0);
-        if says.is_empty() {
-            return;
-        }
         // the sign hangs on two of its links
         let c = at((l - 62.0).max(16.0));
-        let half = (
-            3.0 * says.iter().map(|w| w.len()).max().unwrap_or(1) as f64 + 4.0,
-            4.5 * says.len() as f64 + 3.0,
-        );
+        let flat = dmath::cos(dmath::PI * over);
+        let half = (16.0 * flat.abs().max(0.12), 16.5);
         let a = 0.6 * (end.0 - top.0) / l;
         let q = |x: f64, y: f64| (c.0 + x + a * y, c.1 + y - a * x);
         let board = [
@@ -104,9 +103,12 @@ impl Chain {
         edge(arr, &board, 4.4, INK, 1.0);
         fill(arr, &board, WHITE, 1.0);
         edge(arr, &board, 1.4, RED[1], 1.0);
-        for (i, w) in says.iter().enumerate() {
-            let y = 9.0 * (i as f64 - (says.len() as f64 - 1.0) / 2.0);
-            small(arr, w, q(0.0, y), RED[0]);
+        if flat > 0.9 {
+            for (i, w) in SIGN.iter().enumerate() {
+                small(arr, w, q(0.0, 9.0 * (i as f64 - 1.0)), RED[0]);
+            }
+        } else if flat < -0.9 {
+            duck(arr, q(0.0, 8.0), 1.0, true, a);
         }
     }
 
@@ -149,13 +151,10 @@ impl Chain {
         (top, (free.0, free.1 + 34.0 * jump))
     }
 
-    /// What its sign says at `t`.
-    pub(super) fn says(&self, t: f64) -> &'static [&'static str] {
-        if self.pulls.get(1).is_some_and(|&p| t >= p) || self.won.is_some_and(|w| t >= w.pulls) {
-            &["TOLD", "YOU"]
-        } else {
-            &["DO", "NOT", "PULL"]
-        }
+    /// How far its sign has turned over at `t`: once it has been pulled.
+    fn over(&self, t: f64) -> f64 {
+        let pulled = self.pulls.get(1).copied().or(self.won.map(|w| w.pulls));
+        pulled.map_or(0.0, |t0| ss(t0, t0 + TURNS, t))
     }
 }
 
@@ -191,7 +190,7 @@ impl Act for Chain {
 
     fn draw(&self, s: &Scene<'_>, _layer: u32, arr: &mut Pix) {
         let (top, end) = self.ends(s);
-        Self::hang(arr, top, end, self.says(s.f.t.max(s.t)));
+        Self::hang(arr, top, end, self.over(s.f.t.max(s.t)));
     }
 
     fn lasts(&self) -> f64 {

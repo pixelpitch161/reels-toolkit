@@ -35,12 +35,12 @@ pub const PATH: [[f64; 2]; 8] = [
 ];
 /// How much of the way each bend is at (its corners are the path's), when the bulge gets there.
 const BENDS: [(usize, f64); 3] = [(2, 2.0), (4, 2.5), (6, 3.0)];
-/// The beats: the blow, in the mouth, stuck, the duck, it turns its back, FIXED., the BANG, the end.
+/// The beats: the blow, in the mouth, stuck, the duck, it turns its back, proud, the BANG, the end.
 const BLOW: f64 = 1.0;
 const IN: f64 = 1.55;
 const DUCK: f64 = 4.0;
 const BACK: f64 = 5.0;
-const SAYS: f64 = 5.4;
+const PROUD: f64 = 5.4;
 const BANG: f64 = 6.0;
 const LONG: f64 = 8.0;
 /// How often the blow may miss before the pipe goes off without anybody in it.
@@ -68,7 +68,7 @@ pub(super) struct Bend {
     /// The pipe is shut and under pressure (with the enemy in it or not); it has burst.
     shut: bool,
     banged: bool,
-    /// How much it has shown of the wait: the duck, the turned back, FIXED.
+    /// How much it has shown of the wait: the duck, the turned back, its pride.
     shown: usize,
 }
 
@@ -316,14 +316,14 @@ fn behave(f: &mut Fight, k: usize, b: &mut Bend, s: f64, dt: f64) {
     if s > 1.6 {
         jaws(f, k, 0.5, NEAR, dt);
     }
-    let marks = [DUCK, BACK, SAYS];
+    let marks = [DUCK, BACK, PROUD];
     while b.shown < marks.len() && s >= marks[b.shown] - 1e-6 {
         match b.shown {
             0 => f.ev("cfb_duck", k as i64, vec![fv(bell[0]), fv(bell[1])]),
             1 => f.ev("cfb_turn", k as i64, vec![]),
             _ => {
                 let me = f.balls[k].p;
-                f.ev("cf_say", k as i64, vec![iv(0), fv(me[0]), fv(me[1])]);
+                f.ev("cf_done", k as i64, vec![fv(me[0]), fv(me[1])]);
             }
         }
         b.shown += 1;

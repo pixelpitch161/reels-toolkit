@@ -9,10 +9,10 @@ use bf_picture::look::{CanvasCtx, DrawnBall};
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
-use super::act::{Act, Ball, Pose, Scene, does, is, was};
+use super::act::{Act, Ball, Pose, Scene, does, is};
 use super::kit::{
     self, CHINA, FOAM, INK, P2, Pix, STEEL, W2, WATER, WHITE, crown, deep, drops, duck, edge, fill, lerp, line, mix,
-    oval, pop, px, rnd, says, screen, slab, ss, star,
+    oval, pop, px, quack, rnd, screen, slab, ss, star,
 };
 
 /// The beats, as in the engine (`bf_sim::brain::cfagott::flush`).
@@ -511,10 +511,10 @@ impl Act for Toilet {
     }
 
     fn after(&self, s: &Scene<'_>, arr: &mut Pix, _drawn: &[DrawnBall]) {
-        let age = s.t - self.duck;
-        if self.duck > 0.0 && (0.0..0.8).contains(&age) {
-            let c = px(s.cam(), was(s.p, 1 - self.k, self.duck), 0.0);
-            says(arr, "QUACK", (c.0, c.1 + 50.0), age, 0.8, 1);
+        if self.duck > 0.0
+            && let Some((c, _, left, _, k)) = self.duck_at(s)
+        {
+            quack(arr, c, k, left, s.t - self.duck);
         }
     }
 

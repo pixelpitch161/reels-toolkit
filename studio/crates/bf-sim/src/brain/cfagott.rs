@@ -2,7 +2,7 @@
 //! THE PLUMBER, the worst in the world. Every job it does makes it worse. A CONTRABASSOON fights this way in a rework
 //! fight whose `forms` gives it form 2; form 1 (its starter, the U-BEND and its three abilities) stays as it was.
 //!
-//! - **LEFTY LOOSEY** ([`jobs`]): its pipe wrench shuts on the enemy, unscrews it, FIXED., and a column of water throws
+//! - **LEFTY LOOSEY** ([`jobs`]): its pipe wrench shuts on the enemy, unscrews it, all gleams, and a column of water throws
 //!   it into the ropes. Every job leaves a leak.
 //! - **The leaks** ([`leaks`]): up to five stubs of pipe in the floor that turn after the enemy and shoot, each only on
 //!   its own drip of the tune.
