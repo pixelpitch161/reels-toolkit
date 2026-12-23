@@ -147,7 +147,7 @@ fn fence(p: &mut Plan, s: &Scene) {
             "tap",
             t,
             foley::tink(f64::from(into(key.at(step) + 24, (76, 90))), seed_at(t)),
-            0.34,
+            0.50,
         );
     }
     if let Some(t) = s.at("crack") {
@@ -336,33 +336,33 @@ fn rose(p: &mut Plan, s: &Scene) {
         let t = at(b);
         let m = f64::from(key.at(step) + 24);
         let ring = (bud - 0.06 - t).max(0.05);
-        p.thing("music box", t, foley::tine(m, ring), 0.36);
+        p.thing("music box", t, foley::tine(m, ring), 0.52);
     }
     if let Some(t) = s.at("rag") {
         p.thing("rag", t, foley::into_cloth(123), 0.10);
     }
     if let Some(t) = s.at("yank") {
-        p.its("yank", t, foley::pins(0.55 * q, 125), 0.5);
-        p.its("yank", t, foley::blow(0.3, 126), 0.26);
+        p.its("yank", t, foley::pins(0.55 * q, 125), 0.40);
+        p.its("yank", t, foley::blow(0.3, 126), 0.20);
     }
     if let Some(t) = s.at("over") {
         let secs = (s.at("down").unwrap_or(t + q) - t).max(0.2);
-        p.thing("sail", t, foley::sail(secs, 127), 0.32);
+        p.thing("sail", t, foley::sail(secs, 127), 0.24);
     }
     if let Some(t) = s.at("down") {
-        p.its("down", t, foley::flump(129), 0.42);
+        p.its("down", t, foley::flump(129), 0.32);
         let run = (s.at("ram").unwrap_or(t + q) - t - 0.14).max(0.1);
-        p.its("under", t + 0.12, foley::under(run, 131), 0.24);
+        p.its("under", t + 0.12, foley::under(run, 131), 0.18);
     }
     if let Some(t) = s.at("ram") {
-        p.its("ram", t, foley::blow(0.6, 133), 0.42);
+        p.its("ram", t, foley::blow(0.6, 133), 0.34);
         // (the rope has the box's own note)
         p.its("ram", t, foley::rope(f64::from(into(key.at(3), (41, 53))), 0.8), 0.16);
     }
     if let Some(t) = s.at("spin") {
         let secs = (bud - 0.05 - t).max(0.1);
-        p.its("spin", t, foley::whirl(secs, (4.0, 15.0), (240.0, 1500.0), 135), 0.36);
-        p.its("spin", t, foley::blow(0.3, 136), 0.24);
+        p.its("spin", t, foley::whirl(secs, (4.0, 15.0), (240.0, 1500.0), 135), 0.27);
+        p.its("spin", t, foley::blow(0.3, 136), 0.18);
     }
     if s.at("bloom").is_some() {
         everybody(p, key, bloom, shut);

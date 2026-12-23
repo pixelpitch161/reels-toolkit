@@ -34,6 +34,9 @@ mod foley;
 mod passes;
 #[path = "sound_form2/scenes.rs"]
 mod scenes;
+#[cfg(test)]
+#[path = "sound_form2/tests.rs"]
+mod tests;
 #[path = "sound_form2/tools.rs"]
 mod tools;
 #[path = "sound_form2/tune.rs"]
