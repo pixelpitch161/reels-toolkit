@@ -321,6 +321,13 @@ fn hugged(f: &Fight, k: usize) -> bool {
     b.grabbed && !(b.held || b.pinned || b.smashed > 0.0 || b.carried || rewinding(f, k))
 }
 
+/// Whether fighter `k` is only carried along by something (a wave, a dive): its arms are its own, and a swing that has begun
+/// goes on.
+fn swept(f: &Fight, k: usize) -> bool {
+    let b = &f.balls[k];
+    b.carried && !(b.held || b.grabbed || b.pinned || b.smashed > 0.0 || rewinding(f, k))
+}
+
 /// Takes the enemy: from now on it is at `p`. If something of its own has moved it off its place meanwhile, its weapon
 /// moves its feet, and waits with them.
 fn take(f: &mut Fight, k: usize, p: V2) {

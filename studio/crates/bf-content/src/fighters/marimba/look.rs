@@ -526,6 +526,10 @@ impl Look for MarimbaLook {
         }
     }
 
+    fn bold_banner_wait(&self, p: &PictureCtx, name: &str) -> f64 {
+        if self.party.on { self.party.waits(p, name) } else { 0.0 }
+    }
+
     fn bold_status(&self, _p: &PictureCtx, t: f64) -> Vec<bf_picture::bold::Status> {
         if self.party.on {
             return Vec::new();

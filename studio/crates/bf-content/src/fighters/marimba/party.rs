@@ -10,6 +10,7 @@
 
 use bf_core::dmath;
 use bf_core::event::Event;
+use bf_core::roster;
 use bf_picture::camera::V3;
 use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, DrawnBall, FrameCtx, Payload, Phase, Pic};
@@ -119,6 +120,10 @@ impl Party {
             me.grandma.read(e);
             me.everybody.read(e);
         }
+        for c in &p.show.caps_ability[k] {
+            let wait = c.lines.first().map_or(0.0, |name| me.waits(p, name));
+            me.hung.makes_way(c.t0 + wait, (c.t1 + wait).min(p.t_ko));
+        }
         me.dad.finish(&me.poses, p.show.grid.t_reassemble);
         let acts: [&mut dyn Act; 5] = [
             &mut me.standard,
@@ -133,6 +138,18 @@ impl Party {
         // (the children whom the K.O. finds in the ring stay for the end)
         me.finale.finds(me.everybody.children(p, k, p.t_ko));
         me
+    }
+
+    /// Seconds the banner of the move `name` waits after it has begun: EVERYBODY'S TURN is only said once the Marimba has seen
+    /// the little star and hit it.
+    pub(super) fn waits(&self, p: &PictureCtx, name: &str) -> f64 {
+        if name != roster::EVERYBODYS_TURN {
+            return 0.0;
+        }
+        let from = p.show.caps_ability[self.k]
+            .iter()
+            .find(|c| c.lines.first().is_some_and(|n| n == name));
+        from.map_or(0.0, |c| self.hung.waits(c.t0))
     }
 
     /// Its turns, in the order they are asked.
@@ -568,15 +585,16 @@ impl Party {
         }
     }
 
-    /// The little star, over the names and the banners too: it hangs where they come in. When the fight is over it is hoisted,
-    /// so that the announcement can be read.
+    /// The little star, over the names and the banners too: it hangs where they come in, so it is hoisted while one of its
+    /// fighter's banners is up, and when the fight is over, so that the words can be read.
     pub(super) fn over_ui(&self, p: &PictureCtx, img: &mut Img<u8>, f: &FrameCtx<'_>) {
         let s = self.scene(p, f);
         if !self.taken(&s, Thing::LittleStar) {
             let g = &p.show.grid;
             let up = pop(((f.t - p.t_ko) / 0.4).clamp(0.0, 1.0));
             let down = ss(g.t_reassemble - 0.1, g.t_reassemble + 0.5, f.t);
-            self.hung.draw(img, f.cam, s.t, s.beat, up * (1.0 - down));
+            let up = (up * (1.0 - down)).max(self.hung.aside(f.t));
+            self.hung.draw(img, f.cam, s.t, s.beat, up);
         }
         self.finale.photo(&s, img);
     }

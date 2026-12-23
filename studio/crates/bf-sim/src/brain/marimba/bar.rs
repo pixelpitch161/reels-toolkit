@@ -14,7 +14,7 @@ const CIRCLE: f64 = 1.8;
 const CIRCLE_WIDE: f64 = 2.1;
 /// A blow this hard (points of a hundred) makes it spin on; one this hard ends the bar.
 const WIDER: f64 = 1.5;
-const FLOORED: f64 = 6.0;
+const FLOORED: f64 = 14.0;
 /// Beats of the two pokes, how far to either side of its guess they go (radians), and how far out.
 const POKES: [f64; 2] = [4.0 / 3.0, 5.0 / 3.0];
 const POKE_A: f64 = 0.35;
@@ -188,7 +188,7 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64, hurt: f64) {
     };
     let beat = f.rules.beat;
     let b = (f.t - q.t0) / beat;
-    if (lost(f, k) && !hugged(f, k)) || stunned(f, k) || hurt > FLOORED {
+    if (lost(f, k) && !hugged(f, k) && !swept(f, k)) || stunned(f, k) || hurt > FLOORED {
         let s = &mut f.brain.marimba[k];
         s.t_free = f.t + 0.3 * beat;
         if s.me.is_some() {
@@ -322,6 +322,7 @@ fn choose(f: &mut Fight, k: usize, q: &mut Bar) {
     let sweet = s.sweets.iter().position(|w| t > w.lies && gap(w.p, me) < 1.1);
     if let Some(i) = sweet
         && slip < 0.3
+        && !f.balls[k].carried
         && me[0].abs().max(me[1].abs()) < 2.2
     {
         let at = eat(f, k, i, 0).p;

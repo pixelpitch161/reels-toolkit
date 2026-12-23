@@ -15,7 +15,8 @@ use super::sprites::{Lay, sprite};
 /// How high over the floor its middle hangs, and how long the string is that is seen of it (pixels).
 const HIGH: f64 = POST_H + 1.0;
 const STRING: f64 = 74.0;
-/// Pixels it is hoisted when the fight is over: the announcement comes in right under it.
+/// Pixels it is hoisted while one of its fighter's banners is up, and when the fight is over: the words come in right under
+/// it.
 const HOIST: f64 = 44.0;
 
 /// It has been touched: when, how hard (radians it swings out).
@@ -31,6 +32,8 @@ pub(super) struct Hung {
     pushes: Vec<Push>,
     /// When the Marimba hits it with all its might.
     tiks: Vec<f64>,
+    /// When its fighter's banners come in and go: it is pulled up out of their way.
+    names: Vec<(f64, f64)>,
 }
 
 impl Hung {
@@ -46,6 +49,23 @@ impl Hung {
             _ => return,
         };
         self.pushes.push(Push { t: e.t, k });
+    }
+
+    /// A banner of its fighter is up from `t0` to `t1`.
+    pub(super) fn makes_way(&mut self, t0: f64, t1: f64) {
+        self.names.push((t0, t1));
+    }
+
+    /// Seconds from `t0`, when the last turn began, until the Marimba has hit it: nobody pulls it up before.
+    pub(super) fn waits(&self, t0: f64) -> f64 {
+        let hit = self.tiks.iter().find(|&&t| t >= t0 - 1e-6);
+        hit.map_or(0.0, |t| t - t0 + 0.2)
+    }
+
+    /// How far the banners have it pulled up at `t` (0 to 1).
+    pub(super) fn aside(&self, t: f64) -> f64 {
+        let up = |&(t0, t1): &(f64, f64)| ss(t0 - 0.04, t0 + 0.14, t) * (1.0 - ss(t1 - 0.05, t1 + 0.45, t));
+        self.names.iter().map(up).fold(0.0, f64::max)
     }
 
     /// How far it hangs to the right at `t` (radians).
