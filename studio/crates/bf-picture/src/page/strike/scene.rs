@@ -232,6 +232,8 @@ pub struct Given {
     pub what: Wear,
     /// Seconds since it was given (negative before: a wind-up can already build it).
     pub age: f64,
+    /// Seconds since it ended ([`Worn::ended`]): none before, so that what its end leaves on the page can be marked.
+    pub ended: Option<f64>,
 }
 
 /// A wall the turn writes on the page (it rises out of the paper by itself).
@@ -362,6 +364,11 @@ pub struct Worn {
     pub ended: Option<f64>,
     /// The way the blow that ended it drove (a dome's), if one did.
     pub blow: Option<f64>,
+    /// Seconds until it ends, where the record says when; none once it ended, or for one that lasts to the end.
+    pub left: Option<f64>,
+    /// The middles of the balls that stood when it was given, and how big the page is: where there is room beside it.
+    pub balls: Vec<P>,
+    pub page: P,
     /// The video's time, a beat's length, and beats since the turn's one.
     pub t: f64,
     pub beat: f64,
@@ -466,11 +473,15 @@ pub(super) fn strike(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64)
         marks,
         given: (turn.status.iter())
             .filter_map(|st| {
+                let what = wear(st.what)?;
                 Some(Given {
                     ball: st.ball,
                     at: ball(st.ball),
-                    what: wear(st.what)?,
+                    what,
                     age: d.p - st.t,
+                    ended: (ends(m, d, k, st.ball, what, st.t))
+                        .map(|(t, _)| d.p - t)
+                        .filter(|&s| s >= 0.0),
                 })
             })
             .collect(),
@@ -682,6 +693,12 @@ pub(super) fn worn(d: &Draw, now: f64, k: usize, u: f64) -> Vec<(Worn, f64)> {
                 age: d.p - st.t,
                 ended,
                 blow: end.and_then(|(_, way)| way),
+                left: end.map(|(t, _)| t - d.p).filter(|&s| s > 0.0),
+                balls: (m.balls.iter().enumerate())
+                    .filter(|(i, _)| d.pic.scene.lives.popped(*i).is_none_or(|t| t >= turn.t_one))
+                    .map(|(_, b)| (b.x / u, b.y / u))
+                    .collect(),
+                page: (PAGE_W / u, PAGE_H / u),
                 t: now,
                 beat,
                 b: (d.p - turn.t_one) / beat,
