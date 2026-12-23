@@ -7,8 +7,8 @@ use bf_picture::scene::R_BALL as R;
 
 use super::hop::{self, Hop};
 use super::ink::{
-    CREAM, Fit, GOLD, GOLD_D, INK, Mask, P2, PINK, Pen, RED, RED_D, WHITE, dust_ring, lerp_p, mix, pop,
-    puff, rnd, sprite, ss, star, still, word,
+    CREAM, Fit, GOLD, GOLD_D, INK, Mask, P2, PINK, Pen, RED, RED_D, WHITE, dust_ring, lerp_p, mix, pop, puff, rnd,
+    sprite, ss, star, still, word,
 };
 use super::mutt::{self, Ears, Mutt};
 use super::scene::{Ball, Scene, on_screen};
@@ -122,12 +122,14 @@ fn gun(s: &Scene<'_>, d: &Circus) -> Option<Fit> {
     let c = s.px(d.gun, 0.0);
     let z = s.size(d.gun);
     let base = Fit::at((c.0 + d.side * back * z, c.1 + (8.0 - lift) * z));
-    Some(Fit {
-        ky: z * sq,
-        kx: z * (2.0 - sq),
-        ..base
-    }
-    .mirrored(d.side > 0.0))
+    Some(
+        Fit {
+            ky: z * sq,
+            kx: z * (2.0 - sq),
+            ..base
+        }
+        .mirrored(d.side > 0.0),
+    )
 }
 
 /// The sprite's middle, over the fit's foot.
@@ -153,7 +155,12 @@ pub(super) fn cannon(s: &Scene<'_>, d: &Circus, pen: &mut Pen<'_>) {
     let a = aim(s, d);
     let floor = s.px(d.gun, 0.0);
     let lift = ((floor.1 + 8.0 - f.o.1) / 300.0).clamp(0.0, 0.8);
-    pen.shadow((floor.0, floor.1 + 6.0), 52.0 * (1.0 - 0.5 * lift), 14.0 * (1.0 - 0.5 * lift), 0.42);
+    pen.shadow(
+        (floor.0, floor.1 + 6.0),
+        52.0 * (1.0 - 0.5 * lift),
+        14.0 * (1.0 - 0.5 * lift),
+        0.42,
+    );
     // two ears look out of it: behind the mouth's ring
     let (m, b, th) = a.bore();
     let inside = d.load.is_some_and(|l| s.t >= l) && s.t < d.fired();
@@ -173,9 +180,9 @@ pub(super) fn cannon(s: &Scene<'_>, d: &Circus, pen: &mut Pen<'_>) {
         let wig = 0.12 * dmath::sin(TAU * s.t * 3.0);
         mutt::ears_out(
             pen,
-            &Fit::at(at).scaled(1.15 * f.ky * up * shy).turned(
-                (if d.side > 0.0 { -1.0 } else { 1.0 }) * (th + 0.5 * PI) + wig,
-            ),
+            &Fit::at(at)
+                .scaled(1.15 * f.ky * up * shy)
+                .turned((if d.side > 0.0 { -1.0 } else { 1.0 }) * (th + 0.5 * PI) + wig),
             s.coat,
         );
     }
@@ -184,15 +191,26 @@ pub(super) fn cannon(s: &Scene<'_>, d: &Circus, pen: &mut Pen<'_>) {
     if let Some(l) = d.load.filter(|&l| s.t >= l) {
         let fired = d.fired();
         let down = ss(0.02, 0.34, s.t - l);
-        let u = if s.t < fired { down } else { 1.0 - ss(0.0, 0.07, s.t - fired) };
-        let k = if s.t < fired { 1.0 } else { 1.0 - ss(0.05, 0.08, s.t - fired) };
+        let u = if s.t < fired {
+            down
+        } else {
+            1.0 - ss(0.0, 0.07, s.t - fired)
+        };
+        let k = if s.t < fired {
+            1.0
+        } else {
+            1.0 - ss(0.05, 0.08, s.t - fired)
+        };
         if k > 0.05 {
             let c = lerp_p((m.0 - 12.0, m.1 + 4.0), (b.0 + 6.0, b.1 - 2.0), 0.86 * u);
             let fat = 1.0 + 0.05 * dmath::sin(TAU * s.t * 4.0);
             let (rx, ry) = (22.0 * k, 25.0 * k * fat);
             let ball = body.ell(c, rx, ry, th);
             pen.obj(&ball, RED, Some(RED_D), (if d.side > 0.0 { 2 } else { -2 }, -5), 2);
-            pen.put(&body.ell((c.0 - 3.0, c.1 - 14.0 * k), 9.0 * k, 4.0 * k, th).and(&ball), ROSY);
+            pen.put(
+                &body.ell((c.0 - 3.0, c.1 - 14.0 * k), 9.0 * k, 4.0 * k, th).and(&ball),
+                ROSY,
+            );
             // the band round it, stretched
             let (co, si) = (dmath::cos(th), dmath::sin(th));
             let q = |x: f64, y: f64| (c.0 + x * co - y * si, c.1 + x * si + y * co);
@@ -236,7 +254,13 @@ fn bang(s: &Scene<'_>, d: &Circus, pen: &mut Pen<'_>, t0: f64, at: P2, big: f64)
             at.0 + w * (6.0 + (20.0 + 62.0 * rnd(id, 2)) * go * big),
             at.1 + (rnd(id, 3) - 0.6) * 58.0 * go * big,
         );
-        puff(pen, c, (6.0 + 9.0 * rnd(id, 4)) * big * (0.6 + 0.6 * go), SMOKE, 1.0 - u * u);
+        puff(
+            pen,
+            c,
+            (6.0 + 9.0 * rnd(id, 4)) * big * (0.6 + 0.6 * go),
+            SMOKE,
+            1.0 - u * u,
+        );
     }
     if age < 0.2 {
         let r = big * 46.0 * (0.55 + 0.45 * ss(0.0, 0.05, age)) * (1.0 - ss(0.12, 0.2, age));
@@ -296,7 +320,10 @@ pub(super) fn lens(s: &Scene<'_>, d: &Circus, pen: &mut Pen<'_>) {
         ..Fit::at((c.0 + strain * z, c.1 + (2.0 - hup) * z))
     };
     sprite(who).draw(pen, &man);
-    for (w, a) in [([(-30.0, -10.0), (-14.0, -31.0)], 5.0), ([(-33.0, 2.0), (-32.0, -3.0)], 4.0)] {
+    for (w, a) in [
+        ([(-30.0, -10.0), (-14.0, -31.0)], 5.0),
+        ([(-33.0, 2.0), (-32.0, -3.0)], 4.0),
+    ] {
         pen.glaze(&f.line(&w, a), WHITE, 0.85);
     }
 }
@@ -379,9 +406,7 @@ pub(super) fn mutt(d: &Circus, t: f64, idle: &Mutt, wind: (f64, f64)) -> Option<
         return None;
     }
     if let Some((t0, t1)) = d.panic.filter(|p| t >= p.0) {
-        let mut m = idle
-            .ears(Ears::Alert, Ears::Alert)
-            .blown((wind.0, wind.1.min(0.0)));
+        let mut m = idle.ears(Ears::Alert, Ears::Alert).blown((wind.0, wind.1.min(0.0)));
         m.runs = 1.0;
         m.wag = 0.0;
         m.off.1 = 2.0 * dmath::sin(TAU * t * 9.0).abs();
@@ -531,7 +556,10 @@ pub(super) fn over(s: &Scene<'_>, pen: &mut Pen<'_>) {
                 let u = (age * 1.4 + 0.5 * f64::from(i)).rem_euclid(1.0);
                 puff(
                     pen,
-                    (c.0 + z * (6.0 * dmath::sin(5.0 * u + f64::from(i)) - 4.0), c.1 - z * (28.0 + 30.0 * u)),
+                    (
+                        c.0 + z * (6.0 * dmath::sin(5.0 * u + f64::from(i)) - 4.0),
+                        c.1 - z * (28.0 + 30.0 * u),
+                    ),
                     z * (3.0 + 5.0 * u),
                     mix(SMOKE, INK, 0.25),
                     (1.0 - u) * (1.0 - ss(1.5, 1.9, age)),
@@ -551,14 +579,16 @@ pub(super) fn words(s: &Scene<'_>, pen: &mut Pen<'_>) {
         if (0.0..long).contains(&age) {
             let k = pop((age / 0.1).min(1.0)) * (1.0 - ss(long - 0.1, long, age));
             let c = s.px(d.gun, 1.0);
-            let jolt = |n: usize| (0.0, 6.0 * dmath::sin(44.0 * age + 2.0 * n as f64) * dmath::exp(-6.0 * age));
+            let jolt = |n: usize| {
+                (
+                    0.0,
+                    6.0 * dmath::sin(44.0 * age + 2.0 * n as f64) * dmath::exp(-6.0 * age),
+                )
+            };
             word(
                 pen,
                 "BOOM!",
-                (
-                    180.0 + 0.45 * (c.0 - 180.0),
-                    top.unwrap_or((c.1 - 104.0).max(158.0)),
-                ),
+                (180.0 + 0.45 * (c.0 - 180.0), top.unwrap_or((c.1 - 104.0).max(158.0))),
                 cell * k,
                 col,
                 jolt,
@@ -587,5 +617,4 @@ pub(super) fn words(s: &Scene<'_>, pen: &mut Pen<'_>) {
             );
         }
     }
-
 }

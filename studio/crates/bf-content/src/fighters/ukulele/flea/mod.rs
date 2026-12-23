@@ -245,9 +245,7 @@ impl Flea {
                 out.push((s.ball_deep(1 - self.k) + 0.04, Item::Lens));
             }
         }
-        out.into_iter()
-            .map(|(d, i)| (d, Box::new(i) as Payload))
-            .collect()
+        out.into_iter().map(|(d, i)| (d, Box::new(i) as Payload)).collect()
     }
 
     /// What is drawn before the ropes: whoever sleeps behind the ring.
@@ -442,12 +440,11 @@ impl Flea {
     /// How far the top of a corner post leans (ring units): one was run into.
     pub(super) fn post_lean(&self, p: &PictureCtx, corner: usize, t: f64) -> [f64; 2] {
         let c = bf_picture::scene::CORNERS[corner];
-        fetch::crooked(&self.st, corner, p.fx_clock(t))
-            .map_or([0.0; 2], |(_, k)| {
-                // (straight again when the video begins again)
-                let k = 0.3 * k * (1.0 - End::of(p, self.k, t).map_or(0.0, |e| e.home()));
-                [k * c[0].signum(), k * c[1].signum()]
-            })
+        fetch::crooked(&self.st, corner, p.fx_clock(t)).map_or([0.0; 2], |(_, k)| {
+            // (straight again when the video begins again)
+            let k = 0.3 * k * (1.0 - End::of(p, self.k, t).map_or(0.0, |e| e.home()));
+            [k * c[0].signum(), k * c[1].signum()]
+        })
     }
 }
 

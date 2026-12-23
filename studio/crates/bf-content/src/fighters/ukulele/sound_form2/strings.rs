@@ -55,13 +55,28 @@ pub(super) fn pick(midi: f64, j: usize, hard: f64, ring: f64, how: Technique, va
 
 /// The strings of `chord` one after another, `gap` seconds apart, from the G down to the A, or back `up`.
 pub(super) fn roll(chord: &Four, hard: f64, gap: f64, up: bool, ring: f64, variant: u64) -> Vec<f64> {
-    let how = if hard > 0.6 { Technique::Nails } else { Technique::Fingers };
+    let how = if hard > 0.6 {
+        Technique::Nails
+    } else {
+        Technique::Fingers
+    };
     let mut x = Vec::new();
     for i in 0..4 {
         let j = if up { 3 - i } else { i };
         // (the hand is fastest in the middle of its way, and an up stroke hardly reaches the last string)
-        let g = if up { [1.0, 0.9, 0.75, 0.55][i] } else { [0.85, 0.95, 1.0, 1.0][i] };
-        let y = pick(chord[j], j, hard * (0.94 + 0.02 * i as f64), ring, how, variant + i as u64);
+        let g = if up {
+            [1.0, 0.9, 0.75, 0.55][i]
+        } else {
+            [0.85, 0.95, 1.0, 1.0][i]
+        };
+        let y = pick(
+            chord[j],
+            j,
+            hard * (0.94 + 0.02 * i as f64),
+            ring,
+            how,
+            variant + i as u64,
+        );
         add(&mut x, &y, gap * i as f64, 0.5 * g);
     }
     x

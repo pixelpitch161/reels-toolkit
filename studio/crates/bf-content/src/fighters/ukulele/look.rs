@@ -417,7 +417,13 @@ impl Look for UkuleleLook {
         if self.own_panel() { flea::panel::FRAMES } else { 0 }
     }
 
-    fn title_pattern_frame(&self, base: &mut bf_picture::img::RgbF, _: &bf_picture::title::layout::Layout, i: usize, _: usize) {
+    fn title_pattern_frame(
+        &self,
+        base: &mut bf_picture::img::RgbF,
+        _: &bf_picture::title::layout::Layout,
+        i: usize,
+        _: usize,
+    ) {
         flea::panel::draw(base, i);
     }
 

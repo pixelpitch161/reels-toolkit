@@ -282,7 +282,12 @@ fn paint(s: &Scene<'_>, d: &Dog, pen: &mut Pen<'_>) {
     let (c, z) = place(s);
     if d.front {
         let lift = (-d.down).max(0.0);
-        pen.shadow((c.0, c.1 + 34.0 * z), 92.0 * z, 17.0 * z, 0.4 * (1.0 - lift / 130.0).max(0.0));
+        pen.shadow(
+            (c.0, c.1 + 34.0 * z),
+            92.0 * z,
+            17.0 * z,
+            0.4 * (1.0 - lift / 130.0).max(0.0),
+        );
     }
     pen.light = d.light;
     let at = Fit::at((c.0, c.1 + d.down * z)).scaled(z * d.big);
@@ -318,7 +323,11 @@ pub(super) fn head(s: &Scene<'_>, pen: &mut Pen<'_>) {
     let Some(q) = &s.st.sneeze else { return };
     if let Some((t0, ..)) = q.choo.filter(|c| s.t >= c.0) {
         let (c, z) = place(s);
-        hound::snort(pen, &Fit::at((c.0, c.1 + d.down * z)).scaled(z * d.big), (s.t - t0) / 0.4);
+        hound::snort(
+            pen,
+            &Fit::at((c.0, c.1 + d.down * z)).scaled(z * d.big),
+            (s.t - t0) / 0.4,
+        );
     }
 }
 
@@ -372,7 +381,11 @@ pub(super) fn hop(d: &Sneeze, t: f64) -> Hop {
     let beat = d.beat;
     let up = |at: f64, long: f64| ss(at, at + long / beat, b);
     let ride = lerp(
-        lerp(dy(&hound::AH) * up(AH - 0.05, 0.1), dy(&hound::AAH), up(AAH - 0.05, 0.12)),
+        lerp(
+            dy(&hound::AH) * up(AH - 0.05, 0.1),
+            dy(&hound::AAH),
+            up(AAH - 0.05, 0.12),
+        ),
         0.0,
         up(LULL, 0.22),
     );
@@ -418,7 +431,9 @@ pub(super) fn hop(d: &Sneeze, t: f64) -> Hop {
 pub(super) fn mutt(d: &Sneeze, w: &World<'_>, t: f64, idle: &Mutt, wind: P2) -> Mutt {
     if let Some((t0, _, _, t1, _)) = d.choo.filter(|c| t >= c.0) {
         let u = ((t - t0) / (t1 - t0).max(1e-3)).clamp(0.0, 1.0);
-        let mut m = idle.ears(Ears::Half, Ears::Half).blown((1.6 * wind.0, 1.6 * wind.1 - 6.0));
+        let mut m = idle
+            .ears(Ears::Half, Ears::Half)
+            .blown((1.6 * wind.0, 1.6 * wind.1 - 6.0));
         m.turn = TAU * u;
         (m.sx, m.sy) = (0.88, 1.14);
         m.runs = 0.6;
@@ -490,7 +505,12 @@ pub(super) fn floor(s: &Scene<'_>, pen: &mut Pen<'_>) {
         if age > air && dry > 0.0 {
             let c = lane(s, far, side, 0.0);
             let z = s.size(s.foe) * (0.7 + 0.8 * rnd(i, 13)) * dry * pop(((age - air) / 0.12).min(1.0));
-            let m = Mask::ell(c, 9.0 * z, 4.4 * z, 0.0).or(&Mask::ell((c.0 + 7.0 * z, c.1 + 2.5 * z), 4.0 * z, 2.2 * z, 0.0));
+            let m = Mask::ell(c, 9.0 * z, 4.4 * z, 0.0).or(&Mask::ell(
+                (c.0 + 7.0 * z, c.1 + 2.5 * z),
+                4.0 * z,
+                2.2 * z,
+                0.0,
+            ));
             pen.obj(&m, SPRAY_D, None, (0, 0), 1);
             pen.put(&Mask::ell((c.0 - 2.0 * z, c.1 - z), 4.0 * z, 1.6 * z, 0.0), SPRAY);
         }
@@ -548,7 +568,16 @@ pub(super) fn over(s: &Scene<'_>, pen: &mut Pen<'_>) {
     };
     let b = beats(s, d);
     if cut(s, d).is_none() {
-        dust_ring(pen, s.cam(), from_screen(0.0, NOSE_AT + 0.4), (b - CHIN) * d.beat, 0.55, 14, 2.4, 91);
+        dust_ring(
+            pen,
+            s.cam(),
+            from_screen(0.0, NOSE_AT + 0.4),
+            (b - CHIN) * d.beat,
+            0.55,
+            14,
+            2.4,
+            91,
+        );
     }
     if let Some((t0, _)) = d.toot {
         // one note
@@ -556,7 +585,9 @@ pub(super) fn over(s: &Scene<'_>, pen: &mut Pen<'_>) {
         if (0.0..0.45).contains(&age) {
             let c = s.foe_px();
             let k = 2.6 * pop((age / 0.09).min(1.0)) * (1.0 - ss(0.36, 0.45, age));
-            let f = Fit::at((c.0 + 26.0, c.1 - 34.0 - 26.0 * age)).scaled(k.max(0.01)).turned(0.2 * dmath::sin(30.0 * age));
+            let f = Fit::at((c.0 + 26.0, c.1 - 34.0 - 26.0 * age))
+                .scaled(k.max(0.01))
+                .turned(0.2 * dmath::sin(30.0 * age));
             if k > 0.3 {
                 pen.obj(&super::scratch::quaver(&f), GOLD, None, (0, 0), 2);
             }
@@ -568,10 +599,23 @@ pub(super) fn over(s: &Scene<'_>, pen: &mut Pen<'_>) {
         let (far, side, air) = drop_of(i);
         if (0.0..air).contains(&age) {
             let u = age / air;
-            let at = |u: f64| lane(s, far * u, side, 0.7 * (1.0 - u) + (0.8 + rnd(i, 14)) * 4.0 * u * (1.0 - u));
+            let at = |u: f64| {
+                lane(
+                    s,
+                    far * u,
+                    side,
+                    0.7 * (1.0 - u) + (0.8 + rnd(i, 14)) * 4.0 * u * (1.0 - u),
+                )
+            };
             let (c, q) = (at(u), at((u - 0.12).max(0.0)));
             let r = 3.0 + 3.5 * rnd(i, 13);
-            pen.obj(&Mask::ell(c, r, r, 0.0).or(&Mask::line(&[q, c], r)), SPRAY, Some(SPRAY_D), (-1, -2), 1);
+            pen.obj(
+                &Mask::ell(c, r, r, 0.0).or(&Mask::line(&[q, c], r)),
+                SPRAY,
+                Some(SPRAY_D),
+                (-1, -2),
+                1,
+            );
         }
     }
     if (0.0..1.3).contains(&age) {
@@ -579,7 +623,13 @@ pub(super) fn over(s: &Scene<'_>, pen: &mut Pen<'_>) {
             let u = age / (0.7 + 0.6 * rnd(i, 41));
             if u < 1.0 {
                 let c = lane(s, 0.5 + 5.5 * rnd(i, 42), 2.0 * rnd(i, 43) - 1.0, 0.3 + 0.7 * u);
-                puff(pen, c, (7.0 + 9.0 * rnd(i, 44)) * (0.7 + 0.5 * u), SPRAY, (1.0 - u) * ss(0.1, 0.22, age));
+                puff(
+                    pen,
+                    c,
+                    (7.0 + 9.0 * rnd(i, 44)) * (0.7 + 0.5 * u),
+                    SPRAY,
+                    (1.0 - u) * ss(0.1, 0.22, age),
+                );
             }
         }
     }
@@ -622,7 +672,10 @@ pub(super) fn words(s: &Scene<'_>, pen: &mut Pen<'_>) {
     let k = show(CHOO, WHO + 0.3);
     if k > 0.0 {
         word(pen, "CHOO!", (mid, y), 10.0 * k, [WHITE, PINK], |n| {
-            (0.0, 7.0 * dmath::sin(46.0 * age + 1.7 * n as f64) * dmath::exp(-5.0 * age))
+            (
+                0.0,
+                7.0 * dmath::sin(46.0 * age + 1.7 * n as f64) * dmath::exp(-5.0 * age),
+            )
         });
     }
     // the crowd, politely: two words, one after the other

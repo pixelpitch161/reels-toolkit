@@ -24,13 +24,32 @@ pub(super) enum Breed {
 impl Breed {
     pub(super) fn of(name: &str) -> Breed {
         const BRASS: [&str; 9] = [
-            "TRUMPET", "TROMBONE", "TUBA", "HORN", "CORNET", "EUPHONIUM", "BUGLE", "CIMBASSO", "SOUSAPHONE",
+            "TRUMPET",
+            "TROMBONE",
+            "TUBA",
+            "HORN",
+            "CORNET",
+            "EUPHONIUM",
+            "BUGLE",
+            "CIMBASSO",
+            "SOUSAPHONE",
         ];
         const REED: [&str; 11] = [
-            "FLUTE", "PICCOLO", "CLARINET", "SAX", "OBOE", "BASSOON", "RECORDER", "SARRUSOPHONE", "SOPRILLO",
-            "HARMONICA", "OCARINA",
+            "FLUTE",
+            "PICCOLO",
+            "CLARINET",
+            "SAX",
+            "OBOE",
+            "BASSOON",
+            "RECORDER",
+            "SARRUSOPHONE",
+            "SOPRILLO",
+            "HARMONICA",
+            "OCARINA",
         ];
-        const STRING: [&str; 8] = ["VIOLIN", "VIOLA", "CELLO", "BASS", "HARP", "GUITAR", "BANJO", "ELECTRIC"];
+        const STRING: [&str; 8] = [
+            "VIOLIN", "VIOLA", "CELLO", "BASS", "HARP", "GUITAR", "BANJO", "ELECTRIC",
+        ];
         let has = |all: &[&str]| all.iter().any(|w| name.contains(w));
         if name == "ENGLISH HORN" {
             Breed::Spaniel

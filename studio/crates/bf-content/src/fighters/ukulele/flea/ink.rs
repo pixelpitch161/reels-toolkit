@@ -136,7 +136,10 @@ impl Fit {
     }
 
     pub(super) fn turned(self, th: f64) -> Fit {
-        Fit { th: self.th + th, ..self }
+        Fit {
+            th: self.th + th,
+            ..self
+        }
     }
 
     pub(super) fn p(&self, q: P2) -> P2 {

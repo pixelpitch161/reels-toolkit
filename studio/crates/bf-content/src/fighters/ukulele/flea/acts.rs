@@ -29,10 +29,7 @@ const LOOK: f64 = 0.62;
 impl World<'_> {
     /// How fast ball `kk` goes on the picture at `t` (pixels a second).
     pub(super) fn speed(&self, kk: usize, t: f64) -> (f64, f64) {
-        let v = mul(
-            sub(was(self.p, kk, t + 0.02), was(self.p, kk, t - 0.05)),
-            36.0 / 0.07,
-        );
+        let v = mul(sub(was(self.p, kk, t + 0.02), was(self.p, kk, t - 0.05)), 36.0 / 0.07);
         (dot(v, U2), dot(v, D2))
     }
 
@@ -307,8 +304,9 @@ fn mutt_now(w: &World<'_>, t: f64) -> Mutt {
     {
         return itches(w, i, t, &idle);
     }
-    if let Some(d) = last(&st.perches, t + 0.35, |d| d.t.min(d.strokes.first().map_or(f64::MAX, |s| s.0)))
-        && d.strokes.last().is_some_and(|s| t < s.0 + 0.2)
+    if let Some(d) = last(&st.perches, t + 0.35, |d| {
+        d.t.min(d.strokes.first().map_or(f64::MAX, |s| s.0))
+    }) && d.strokes.last().is_some_and(|s| t < s.0 + 0.2)
         && d.strokes.iter().any(|s| s.2)
     {
         // the ukulele plays its leg
@@ -356,10 +354,7 @@ fn itches(w: &World<'_>, i: &Itch, t: f64, idle: &Mutt) -> Mutt {
             return m;
         }
         return if u < 0.62 {
-            m.leg(
-                s,
-                Hind::new((10.0, 14.0), (30.0, 25.0), (22.0 + 2.0 * wob, 37.0), DOWN),
-            )
+            m.leg(s, Hind::new((10.0, 14.0), (30.0, 25.0), (22.0 + 2.0 * wob, 37.0), DOWN))
         } else {
             m.leg(s, Hind::new((11.0, 13.0), (40.0, 20.0), (47.0, 2.0 + 5.0 * wob), LEFT))
         };

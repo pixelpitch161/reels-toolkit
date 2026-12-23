@@ -79,15 +79,7 @@ pub const PEDALS: [f64; 5] = [0.0, 0.5, 1.0, 1.5, 2.0];
 const HEAVY: f64 = 7.0;
 /// Its strum bar: beats, and what the hand does (0 down, 1 up, 2 a chunk, 3 it stops in the air); and the same when it
 /// comes to the ropes late (the enemy on its back took the bar's first beats).
-pub const STRUM: [(f64, i64); 7] = [
-    (0.0, 0),
-    (1.0, 0),
-    (1.5, 1),
-    (2.0, 0),
-    (2.5, 3),
-    (3.0, 0),
-    (3.5, 2),
-];
+pub const STRUM: [(f64, i64); 7] = [(0.0, 0), (1.0, 0), (1.5, 1), (2.0, 0), (2.5, 3), (3.0, 0), (3.5, 2)];
 pub const STRUM_LATE: [(f64, i64); 4] = [(2.0, 0), (2.5, 3), (3.0, 0), (3.5, 2)];
 /// Bars of the standard attack between two of its earned specials.
 const BETWEEN: i64 = 3;

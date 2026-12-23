@@ -8,8 +8,8 @@ use bf_picture::scene::R_BALL as R;
 use super::acts::{CONTACT, LUMP};
 use super::hop;
 use super::ink::{
-    CREAM, Fit, GOLD, INK, Mask, P2, PINK, PLUM, Pen, ROSE, W2, WHITE, dust_ring, lerp2, mix, pop, puff,
-    rnd, ss, star, still, word,
+    CREAM, Fit, GOLD, INK, Mask, P2, PINK, PLUM, Pen, ROSE, W2, WHITE, dust_ring, lerp2, mix, pop, puff, rnd, ss, star,
+    still, word,
 };
 use super::scene::{Scene, add, mul, norm, sub};
 use super::story::Kick;
@@ -218,7 +218,14 @@ pub(super) fn words(s: &Scene<'_>, pen: &mut Pen<'_>) {
         let age = s.t - i.paw;
         let k = pop((age / 0.12).min(1.0)) * out;
         let jolt = |n: usize| (0.0, 4.0 * dmath::sin(40.0 * age + n as f64) * dmath::exp(-7.0 * age));
-        word(pen, "FLEAS!", (180.0, 74.0), 5.0 * k, [mix(PINK, WHITE, 0.4), PINK], jolt);
+        word(
+            pen,
+            "FLEAS!",
+            (180.0, 74.0),
+            5.0 * k,
+            [mix(PINK, WHITE, 0.4), PINK],
+            jolt,
+        );
     }
 }
 
@@ -239,7 +246,11 @@ pub(super) fn note(pen: &mut Pen<'_>, s: &Scene<'_>, age: f64, down: bool, t0: f
     }
     let (me, z) = (s.me_px(), s.size(s.me));
     let u = age / 0.5;
-    let way = if ((t0 / (0.5 * s.beat)).round() as i64) % 4 < 2 { 1.0 } else { -1.0 };
+    let way = if ((t0 / (0.5 * s.beat)).round() as i64) % 4 < 2 {
+        1.0
+    } else {
+        -1.0
+    };
     let c = (
         me.0 + z * way * (20.0 + 16.0 * u) + 3.0 * dmath::sin(9.0 * u),
         me.1 - z * (26.0 + 30.0 * u),

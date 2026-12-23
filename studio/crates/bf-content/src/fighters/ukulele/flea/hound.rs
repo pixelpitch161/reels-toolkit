@@ -352,7 +352,11 @@ pub(super) fn draw(pen: &mut Pen<'_>, at: &Fit, f: &Face, live: &Alive) {
         o: (at.o.0, at.o.1 + (f.dy / 3.0).max(-2.0) * k),
         ..*at
     };
-    let (ax, ay, cy) = if f.tight { (92.0, 60.0, -50.0) } else { (91.0, 64.0, -48.0) };
+    let (ax, ay, cy) = if f.tight {
+        (92.0, 60.0, -50.0)
+    } else {
+        (91.0, 64.0, -48.0)
+    };
     let ring = |d: f64| cone.ell((0.0, cy), ax - d, ay - d, 0.0);
     pen.obj(&ring(0.0), WHITE, None, (0, 0), 2);
     pen.put(&ring(3.0), PINK);
@@ -371,7 +375,10 @@ pub(super) fn draw(pen: &mut Pen<'_>, at: &Fit, f: &Face, live: &Alive) {
     // the paws
     if live.paws > 0.02 {
         for s in [-1.0, 1.0] {
-            let c = (s * (66.0 + 8.0 * live.slide), 24.0 + 6.0 * live.slide + 14.0 * (1.0 - live.paws) - if s > 0.0 { live.thump } else { 0.0 });
+            let c = (
+                s * (66.0 + 8.0 * live.slide),
+                24.0 + 6.0 * live.slide + 14.0 * (1.0 - live.paws) - if s > 0.0 { live.thump } else { 0.0 },
+            );
             pen.obj(&at.ell(c, 19.0, 12.0 * live.paws, 0.0), FUR, Some(FUR_D), (0, -5), 2);
             for t in [-7.0, s, 8.0] {
                 pen.put(&at.line(&[(c.0 + t, c.1 + 3.0), (c.0 + t, c.1 + 10.0)], 2.0), INK);
@@ -408,9 +415,12 @@ pub(super) fn draw(pen: &mut Pen<'_>, at: &Fit, f: &Face, live: &Alive) {
         (12.0, -90.0),
     ];
     pen.obj(&head.poly(&tuft), FUR, None, (0, 0), 2);
-    let skull = head
-        .ell((0.0, -63.0), 45.0, 37.0, 0.0)
-        .or(&head.poly(&[(-30.0, -50.0), (30.0, -50.0), (36.0, 2.0), (-36.0, 2.0)]));
+    let skull = head.ell((0.0, -63.0), 45.0, 37.0, 0.0).or(&head.poly(&[
+        (-30.0, -50.0),
+        (30.0, -50.0),
+        (36.0, 2.0),
+        (-36.0, 2.0),
+    ]));
     pen.obj(&skull, FUR, None, (0, 0), 2);
     let patch = head.ell((30.0, -73.0), 27.0, 33.0, 0.0).and(&skull);
     pen.put(&patch, BROWN);
@@ -637,8 +647,14 @@ fn eye_of(pen: &mut Pen<'_>, head: &Fit, f: &Face, i: usize) {
             let o = head.p((c.0, c.1 - ry + 2.0 * ry * e.lid));
             let edge = |x: i64| o.1 + s * (x as f64 + 0.5 - o.0) / rx * e.slant;
             pen.put(&ball.only(|x, y| (y as f64) < edge(x)), fur);
-            pen.put(&ball.only(|x, y| (y as f64) < edge(x) && y as f64 >= edge(x) - 4.0), dark);
-            pen.put(&ball.only(|x, y| (y as f64) >= edge(x) && (y as f64) < edge(x) + 3.0), INK);
+            pen.put(
+                &ball.only(|x, y| (y as f64) < edge(x) && y as f64 >= edge(x) - 4.0),
+                dark,
+            );
+            pen.put(
+                &ball.only(|x, y| (y as f64) >= edge(x) && (y as f64) < edge(x) + 3.0),
+                INK,
+            );
         }
     }
     if let Some(b) = f.brow[i] {
@@ -662,13 +678,7 @@ pub(super) fn snort(pen: &mut Pen<'_>, at: &Fit, u: f64) {
         let q = |x: f64, y: f64| (s * x, y);
         let mut m = Mask::default();
         if u < 0.45 {
-            m = big.poly(&[
-                q(17.0, 7.0),
-                q(26.0, 2.0),
-                q(70.0, 4.0),
-                q(72.0, 30.0),
-                q(40.0, 50.0),
-            ]);
+            m = big.poly(&[q(17.0, 7.0), q(26.0, 2.0), q(70.0, 4.0), q(72.0, 30.0), q(40.0, 50.0)]);
         }
         for (j, (x, y, r)) in [
             (72.0, 6.0, 8.0),

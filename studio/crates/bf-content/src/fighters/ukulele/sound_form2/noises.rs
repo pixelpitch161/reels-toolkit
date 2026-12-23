@@ -69,7 +69,12 @@ pub(super) fn knock(size: f64, seed: u64) -> Vec<f64> {
 /// A fingernail on the wood: *tick*.
 pub(super) fn nail(seed: u64) -> Vec<f64> {
     let f = 1480.0 * (0.94 + 0.12 * rnd(seed, 2));
-    let modes = [(0.36 * f, 0.014, 0.5), (f, 0.009, 1.0), (1.87 * f, 0.005, 0.7), (2.9 * f, 0.003, 0.4)];
+    let modes = [
+        (0.36 * f, 0.014, 0.5),
+        (f, 0.009, 1.0),
+        (1.87 * f, 0.005, 0.7),
+        (2.9 * f, 0.003, 0.4),
+    ];
     struck(0.09, &modes, (1.2, 2200.0, 9000.0), seed)
 }
 
@@ -216,7 +221,9 @@ pub(super) fn choo(seed: u64) -> Vec<f64> {
             // the voice in it: a big dog's
             let f = 96.0 + 150.0 * dmath::exp(-t / 0.09);
             ph += f / SRF;
-            let v = (0..5).map(|h| dmath::sin(TAU * ph * f64::from(h + 1)) / f64::from(h + 1)).sum::<f64>();
+            let v = (0..5)
+                .map(|h| dmath::sin(TAU * ph * f64::from(h + 1)) / f64::from(h + 1))
+                .sum::<f64>();
             let flap = 0.75 + 0.25 * dmath::sin(TAU * 26.0 * t);
             1.5 * ch[i] * dmath::exp(-t / 0.07) * ease(t / 0.006)
                 + 2.4 * oo[i] * dmath::exp(-t / 0.3) * ease((t - 0.02) / 0.03) * flap

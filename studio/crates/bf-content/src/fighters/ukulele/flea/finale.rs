@@ -11,12 +11,12 @@ use bf_picture::scene::R_BALL as R;
 
 use super::acts::{self, COCKED, HIT};
 use super::hop::{self, Hop};
+use super::ink::W2;
 use super::ink::{
-    CREAM, CREAM_D, DUST, Fit, GOLD, KOA, KOA_D, KOA_L, PINK, PLUM, Pen, WHITE, dust_ring, lerp, lerp_p, lerp2, mix, pop,
-    ppu, puff, px, spring, sprite, ss, still, word,
+    CREAM, CREAM_D, DUST, Fit, GOLD, KOA, KOA_D, KOA_L, PINK, PLUM, Pen, WHITE, dust_ring, lerp, lerp_p, lerp2, mix,
+    pop, ppu, puff, px, spring, sprite, ss, still, word,
 };
 use super::mutt::{Ears, Grown, Mutt};
-use super::ink::W2;
 use super::scene::Scene;
 use super::{scratch, sneeze};
 
@@ -86,7 +86,11 @@ impl<'a> End<'a> {
             p,
             k,
             t,
-            notes: if p.win == k { plays(&p.show.grid, p.show.t_solo) } else { Vec::new() },
+            notes: if p.win == k {
+                plays(&p.show.grid, p.show.t_solo)
+            } else {
+                Vec::new()
+            },
         })
     }
 
@@ -106,7 +110,11 @@ impl<'a> End<'a> {
     /// The last note that has sounded and how long ago; how long until the next, and which.
     fn note(&self, want: impl Fn(Note) -> bool) -> (Option<(f64, Note)>, Option<(f64, Note)>) {
         let i = self.notes.partition_point(|n| n.0 <= self.t);
-        let last = self.notes[..i].iter().rev().find(|n| want(n.1)).map(|n| (self.t - n.0, n.1));
+        let last = self.notes[..i]
+            .iter()
+            .rev()
+            .find(|n| want(n.1))
+            .map(|n| (self.t - n.0, n.1));
         let next = self.notes[i..].iter().find(|n| want(n.1)).map(|n| (n.0 - self.t, n.1));
         (last, next)
     }
@@ -114,7 +122,9 @@ impl<'a> End<'a> {
     /// The dog's paw: how high (pixels), and how long ago it came down.
     pub(super) fn paw(&self) -> (f64, f64) {
         let (last, next) = self.note(|n| n == Note::Thump);
-        let up = next.map_or(0.0, |n| ss(0.62 * self.g().beat, 0.36 * self.g().beat, n.0) * ss(0.0, 0.05, n.0));
+        let up = next.map_or(0.0, |n| {
+            ss(0.62 * self.g().beat, 0.36 * self.g().beat, n.0) * ss(0.0, 0.05, n.0)
+        });
         (40.0 * up, last.map_or(9.0, |l| l.0))
     }
 
@@ -157,7 +167,11 @@ impl<'a> End<'a> {
         };
         // every thump throws it up, a little higher every time
         let (_, age) = self.paw();
-        let n = self.notes.iter().filter(|n| n.1 == Note::Thump && n.0 <= self.t).count() as f64;
+        let n = self
+            .notes
+            .iter()
+            .filter(|n| n.1 == Note::Thump && n.0 <= self.t)
+            .count() as f64;
         let long = 0.8 * self.g().beat;
         if age < long {
             let v = age / long;
@@ -180,7 +194,11 @@ impl<'a> End<'a> {
             h
         };
         if u < 1.0 {
-            let up = if u > 0.0 { Hop::with(hop::TUCK) } else { Hop::with(hop::FOLD) };
+            let up = if u > 0.0 {
+                Hop::with(hop::TUCK)
+            } else {
+                Hop::with(hop::FOLD)
+            };
             return low(Hop::between(was, &up, settle));
         }
         let mut h = Hop::with(hop::NOSE);
@@ -199,7 +217,14 @@ impl<'a> End<'a> {
                 _ => (4.0, 4.0),
             };
             let y = lerp(lerp(from, to, hit), -8.0, back);
-            h.hand = (if matches!(what, Note::Stop | Note::Chunk) { 6.0 } else { 11.0 }, y);
+            h.hand = (
+                if matches!(what, Note::Stop | Note::Chunk) {
+                    6.0
+                } else {
+                    11.0
+                },
+                y,
+            );
             h.lean = 0.004 * y;
             h.sy = 1.0 - 0.06 * dmath::exp(-age / 0.09);
             h.sx = 1.0 + 0.05 * dmath::exp(-age / 0.09);
@@ -343,7 +368,11 @@ impl<'a> End<'a> {
             26.0 * 4.0 * u * (1.0 - u)
         };
         let c = top();
-        let air = if self.t - land > 4.0 * beat { up(3.0) + up(3.5) } else { 0.0 };
+        let air = if self.t - land > 4.0 * beat {
+            up(3.0) + up(3.5)
+        } else {
+            0.0
+        };
         Some(((c.0, c.1 - air * z), false))
     }
 
@@ -358,12 +387,21 @@ impl<'a> End<'a> {
                 let u = age / 0.42;
                 if u < 1.0 {
                     let g = 0.35 + 0.6 * f64::from(i);
-                    let at = (c.0 + z * 34.0 * u * dmath::cos(g), c.1 + z * (6.0 + 9.0 * u * dmath::sin(g)));
+                    let at = (
+                        c.0 + z * 34.0 * u * dmath::cos(g),
+                        c.1 + z * (6.0 + 9.0 * u * dmath::sin(g)),
+                    );
                     puff(pen, at, z * 7.0 * (1.0 - 0.6 * u), DUST, 1.0 - u);
                 }
             }
             for &(t0, what) in self.notes.iter().filter(|n| !matches!(n.1, Note::Stop | Note::Chunk)) {
-                scratch::note(pen, s, self.t - t0, what == Note::Down || matches!(what, Note::Tune(_)), t0);
+                scratch::note(
+                    pen,
+                    s,
+                    self.t - t0,
+                    what == Note::Down || matches!(what, Note::Tune(_)),
+                    t0,
+                );
             }
             return;
         }
@@ -398,7 +436,14 @@ impl<'a> End<'a> {
             if (0.0..1.6 * beat).contains(&age) {
                 let k = pop((age / 0.14).min(1.0)) * (1.0 - ss(1.45 * beat, 1.6 * beat, age));
                 let c = s.foe_px();
-                word(pen, "-1", (c.0 + 62.0, c.1 - 30.0), 7.0 * k, [mix(PINK, WHITE, 0.4), PINK], still);
+                word(
+                    pen,
+                    "-1",
+                    (c.0 + 62.0, c.1 - 30.0),
+                    7.0 * k,
+                    [mix(PINK, WHITE, 0.4), PINK],
+                    still,
+                );
             }
             return;
         }
@@ -419,7 +464,14 @@ impl<'a> End<'a> {
                 let age = self.t - w[3].0;
                 let k = pop((age / 0.12).min(1.0)) * out;
                 let jolt = |n: usize| (0.0, 4.0 * dmath::sin(40.0 * age + n as f64) * dmath::exp(-7.0 * age));
-                word(pen, "FLEAS!", (180.0, 62.0), 5.0 * k, [mix(PINK, WHITE, 0.4), PINK], jolt);
+                word(
+                    pen,
+                    "FLEAS!",
+                    (180.0, 62.0),
+                    5.0 * k,
+                    [mix(PINK, WHITE, 0.4), PINK],
+                    jolt,
+                );
             }
         }
     }
@@ -445,9 +497,13 @@ pub(crate) fn part(arr: &mut Img<f32>, cam: &Cam, kind: &str, pos: [f64; 3], rot
     match kind {
         "neck" => {
             // a thigh: a neck with its frets, broken off at one end
-            let m = f
-                .line(&[(-15.0, 0.0), (14.0, 0.0)], 8.0)
-                .or(&f.poly(&[(12.0, -4.0), (21.0, -2.0), (15.0, 0.0), (19.0, 4.0), (12.0, 4.0)]));
+            let m = f.line(&[(-15.0, 0.0), (14.0, 0.0)], 8.0).or(&f.poly(&[
+                (12.0, -4.0),
+                (21.0, -2.0),
+                (15.0, 0.0),
+                (19.0, 4.0),
+                (12.0, 4.0),
+            ]));
             pen.obj(&m, KOA_D, Some(KOA), (1, 2), 2);
             for x in [-11.0, -5.0, 0.0, 5.0, 9.0] {
                 pen.put(&f.line(&[(x, -3.4), (x, 3.4)], 1.3).and(&m), CREAM);

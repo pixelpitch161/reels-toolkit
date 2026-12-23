@@ -75,7 +75,14 @@ struct Dip {
 impl Dip {
     /// A silence before something that has to be loud: gone at once, and back with the blow.
     fn before(a: f64, z: f64, to: f64) -> Dip {
-        Dip { a, z, to, foe: FOE, go: 0.05, back: 0.02 }
+        Dip {
+            a,
+            z,
+            to,
+            foe: FOE,
+            go: 0.05,
+            back: 0.02,
+        }
     }
 
     fn gain(&self, t: f64) -> f64 {
@@ -188,7 +195,11 @@ impl<'a, 'b> Desk<'a, 'b> {
 
     /// Open string `j`, plucked.
     fn string(&mut self, j: usize, t: f64, hard: f64, ring: f64, gain: f64) {
-        let how = if hard > 0.6 { Technique::Nails } else { Technique::Fingers };
+        let how = if hard > 0.6 {
+            Technique::Nails
+        } else {
+            Technique::Fingers
+        };
         let x = strings::pick(self.open[j], j, hard, ring, how, seed_at(t));
         self.say(x, t, gain);
     }
@@ -218,7 +229,11 @@ impl<'a, 'b> Desk<'a, 'b> {
         let c = self.shape(t)?;
         match kind {
             0 => self.say(strings::roll(&c, 0.85, 0.013, false, ring, seed_at(t)), t, 0.95 * gain),
-            1 => self.say(strings::roll(&c, 0.6, 0.010, true, 0.7 * ring, seed_at(t)), t, 0.62 * gain),
+            1 => self.say(
+                strings::roll(&c, 0.6, 0.010, true, 0.7 * ring, seed_at(t)),
+                t,
+                0.62 * gain,
+            ),
             2 => self.chunk(t, 0.9 * gain)?,
             _ => {}
         }
@@ -244,7 +259,10 @@ impl<'a, 'b> Desk<'a, 'b> {
             let b = self.mix.bus_mut(name);
             for d in dips {
                 let floor = if *name == foe { d.foe } else { 0.0 };
-                let d = Dip { to: d.to.max(floor), ..*d };
+                let d = Dip {
+                    to: d.to.max(floor),
+                    ..*d
+                };
                 let i0 = (d.a.max(0.0) * SRF) as usize;
                 let i1 = (((d.z + d.back) * SRF).max(0.0) as usize).min(b.len());
                 for (i, s) in b.iter_mut().enumerate().take(i1).skip(i0) {
@@ -283,12 +301,18 @@ fn mine<'a>(ctx: &'a MusicCtx, k: usize) -> Vec<&'a Event> {
 fn specials<'a>(mine: &[&'a Event], t_ko: f64) -> Vec<Special<'a>> {
     let mut all: Vec<Special> = Vec::new();
     for e in mine {
-        let Some((_, what)) = e.kind.split_once('_') else { continue };
+        let Some((_, what)) = e.kind.split_once('_') else {
+            continue;
+        };
         if e.kind.starts_with("uk_") {
             continue;
         }
         if what == "start" {
-            all.push(Special { of: Vec::new(), t0: e.t, end: t_ko });
+            all.push(Special {
+                of: Vec::new(),
+                t0: e.t,
+                end: t_ko,
+            });
         }
         if let Some(s) = all.last_mut() {
             s.of.push(e);
@@ -449,7 +473,14 @@ fn fetch_dips(s: &Special, beat: f64) -> Vec<Dip> {
     let b = |n: f64| s.t0 + n * beat;
     if s.nth("ukf_fake", 0).is_some() {
         // where the A belongs
-        dips.push(Dip { a: b(2.55), z: b(3.9), to: HUSH, foe: FOE, go: 0.06, back: 0.05 });
+        dips.push(Dip {
+            a: b(2.55),
+            z: b(3.9),
+            to: HUSH,
+            foe: FOE,
+            go: 0.06,
+            back: 0.05,
+        });
     }
     if let (Some(_), Some(t)) = (s.nth("ukf_fake", 1), s.nth("ukf_crash", 1)) {
         dips.push(Dip::before(b(5.4), t - 0.02, HUSH));
@@ -525,9 +556,17 @@ fn circus(d: &mut Desk, s: &Special) -> Played {
     if let Some(t) = s.at("ukc_lens") {
         // ta-DAA
         let c = d.shape(t)?;
-        let step = if s.at("ukc_hup").is_some_and(|h| h - t < 0.7 * beat) { 0.25 } else { 0.5 };
+        let step = if s.at("ukc_hup").is_some_and(|h| h - t < 0.7 * beat) {
+            0.25
+        } else {
+            0.5
+        };
         d.say(strings::roll(&c, 0.7, 0.008, true, 0.2 * beat, 72), t, 0.75);
-        d.say(strings::roll(&c, 1.0, 0.02, false, 0.9 * step * 2.0 * beat, 73), t + step * beat, 1.15);
+        d.say(
+            strings::roll(&c, 1.0, 0.02, false, 0.9 * step * 2.0 * beat, 73),
+            t + step * beat,
+            1.15,
+        );
     }
     if let Some(t) = s.at("ukc_hup") {
         d.string(1, t, 0.9, 0.3 * beat, 0.95);
@@ -571,7 +610,14 @@ fn circus_dips(s: &Special, beat: f64) -> Vec<Dip> {
     let mut dips = Vec::new();
     if let Some(t) = s.at("ukc_boom") {
         let z = s.at("ukc_rise").unwrap_or(t + 2.9 * beat);
-        dips.push(Dip { a: t + 0.4 * beat, z: z - 0.1, to: HUSH, foe: FOE, go: 0.12, back: 0.12 });
+        dips.push(Dip {
+            a: t + 0.4 * beat,
+            z: z - 0.1,
+            to: HUSH,
+            foe: FOE,
+            go: 0.12,
+            back: 0.12,
+        });
     }
     if let Some(t) = s.at("ukc_fire") {
         let quiet = s.at("ukc_look").unwrap_or(t - 1.15 * beat).max(t - 2.5 * beat);
@@ -605,13 +651,21 @@ fn sneeze(d: &mut Desk, s: &Special) -> Played {
     if let Some(t) = one {
         // DOG, as long as there is air
         let z = two.unwrap_or(s.end);
-        d.say(strings::tremolo(d.open[1], 1, (z - t - 0.04).max(0.1), every, 0.22, 0.6, 41), t, 0.95);
+        d.say(
+            strings::tremolo(d.open[1], 1, (z - t - 0.04).max(0.1), every, 0.22, 0.6, 41),
+            t,
+            0.95,
+        );
         d.fx_until(noises::gasp((z - t) * 0.86, 42), t, 0.32, z);
     }
     if let Some(t) = two {
         // HAS, and there it stops
         let z = lull.unwrap_or(s.end);
-        d.say(strings::tremolo(d.open[2], 2, (z - t).max(0.1), every, 0.5, 1.0, 43), t, 1.35);
+        d.say(
+            strings::tremolo(d.open[2], 2, (z - t).max(0.1), every, 0.5, 1.0, 43),
+            t,
+            1.35,
+        );
         d.fx_until(noises::gasp(z - t, 44), t, 0.6, z);
     }
     if let Some(t) = s.at("ukb_choo") {
@@ -642,10 +696,24 @@ fn sneeze_dips(s: &Special, beat: f64) -> Vec<Dip> {
     });
     if let (Some(t), Some(z)) = (s.at("ukb_lull"), choo) {
         // where the A belongs there is nothing at all
-        dips.push(Dip { a: t, z: z - 0.02, to: HUSH, foe: 0.0, go: 0.08, back: 0.02 });
+        dips.push(Dip {
+            a: t,
+            z: z - 0.02,
+            to: HUSH,
+            foe: 0.0,
+            go: 0.08,
+            back: 0.02,
+        });
     }
     if let Some(t) = s.at("ukb_bless") {
-        dips.push(Dip { a: t - 0.1, z: t + 1.7 * beat, to: 0.35, foe: FOE, go: 0.1, back: 0.5 });
+        dips.push(Dip {
+            a: t - 0.1,
+            z: t + 1.7 * beat,
+            to: 0.35,
+            foe: FOE,
+            go: 0.1,
+            back: 0.5,
+        });
     }
     dips
 }
@@ -733,7 +801,10 @@ pub(super) fn reassemble(ctx: &MusicCtx, mix: &mut Mix, k: usize) -> Played {
             bar += grid.bar;
         }
     }
-    let run = [1, 2, 0, 3].into_iter().map(|j| (j, 0.0)).chain([1, 2, 0, 3].into_iter().map(|j| (j, 12.0)));
+    let run = [1, 2, 0, 3]
+        .into_iter()
+        .map(|j| (j, 0.0))
+        .chain([1, 2, 0, 3].into_iter().map(|j| (j, 12.0)));
     for (i, (j, up)) in run.enumerate() {
         let t = ctx.q16(grid.t_reassemble + (grid.t_glide - grid.t_reassemble) * i as f64 / 8.0);
         let x = strings::pick(d.open[j] + up, j, 0.7, 0.2, Technique::Nails, 110 + i as u64);

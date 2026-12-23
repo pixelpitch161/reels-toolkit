@@ -7,8 +7,8 @@ use bf_picture::scene::{CORNERS, R_BALL as R};
 
 use super::hop::Hop;
 use super::ink::{
-    CREAM, Fit, GOLD, GOLD_D, INK, Mask, P2, PINK, Pen, WHITE, dust_ring, lerp_p, lerp2, pop, puff, rnd, sprite, ss, star,
-    word,
+    CREAM, Fit, GOLD, GOLD_D, INK, Mask, P2, PINK, Pen, WHITE, dust_ring, lerp_p, lerp2, pop, puff, rnd, sprite, ss,
+    star, word,
 };
 use super::mutt::{Ears, Mutt};
 use super::scene::{Scene, add, mul};
@@ -329,10 +329,15 @@ pub(super) fn over(s: &Scene<'_>, pen: &mut Pen<'_>) {
             let (a, b) = (ss(0.0, 0.06, age), ss(0.03, 0.13, age));
             let at = |u: f64, r: f64| {
                 let th = -2.9 + 3.0 * u;
-                (me.0 + d.way * k * r * dmath::cos(th), me.1 + k * (r * dmath::sin(th) - 6.0))
+                (
+                    me.0 + d.way * k * r * dmath::cos(th),
+                    me.1 + k * (r * dmath::sin(th) - 6.0),
+                )
             };
             let n = 10;
-            let mut pts: Vec<P2> = (0..=n).map(|i| at(b + (a - b) * f64::from(i) / f64::from(n), 74.0)).collect();
+            let mut pts: Vec<P2> = (0..=n)
+                .map(|i| at(b + (a - b) * f64::from(i) / f64::from(n), 74.0))
+                .collect();
             pts.extend((0..=n).rev().map(|i| {
                 let u = f64::from(i) / f64::from(n);
                 at(b + (a - b) * u, 74.0 - 34.0 * u)
@@ -356,7 +361,10 @@ pub(super) fn over(s: &Scene<'_>, pen: &mut Pen<'_>) {
         dust_ring(pen, s.cam(), c.2, age, 0.42, 9, 1.0, (c.0 * 40.0) as u64);
         if c.1 == 1 {
             let k = pop((age / 0.1).min(1.0)) * (1.0 - ss(0.75, 0.9, age));
-            let c = ((at.0 - 60.0 * u.0.signum()).clamp(60.0, 300.0), (at.1 - 96.0).max(150.0));
+            let c = (
+                (at.0 - 60.0 * u.0.signum()).clamp(60.0, 300.0),
+                (at.1 - 96.0).max(150.0),
+            );
             // (it goes on ringing)
             let ring = |n: usize| (2.5 * dmath::sin(70.0 * age + n as f64) * dmath::exp(-3.0 * age), 0.0);
             word(pen, "DONG", c, 4.0 * k, [WHITE, GOLD], ring);
@@ -388,7 +396,10 @@ pub(super) fn over(s: &Scene<'_>, pen: &mut Pen<'_>) {
         for (j, a) in [(2, 0.25), (1, 0.5)] {
             // (two ghosts of where it was)
             let v = (u - 0.05 * f64::from(j)).max(0.0);
-            let c = s.px(lerp2(from, s.foe, v), R + 0.9 * (1.0 - v) + 0.7 * v + 5.2 * v * (1.0 - v));
+            let c = s.px(
+                lerp2(from, s.foe, v),
+                R + 0.9 * (1.0 - v) + 0.7 * v + 5.2 * v * (1.0 - v),
+            );
             let was = pen.a;
             pen.a = was * a;
             draw_stick(pen, c, s.size(q), d.way * TAU * 2.5 * v, d.way < 0.0);
@@ -455,7 +466,13 @@ fn stars(pen: &mut Pen<'_>, c: P2, z: f64, age: f64, front: bool) {
 
 /// Behind the enemy's ball.
 pub(super) fn behind(s: &Scene<'_>, pen: &mut Pen<'_>) {
-    if let Some(t0) = s.st.fetches.iter().rev().filter_map(|d| d.bonk).map(|b| b.0).find(|&b| b <= s.t)
+    if let Some(t0) =
+        s.st.fetches
+            .iter()
+            .rev()
+            .filter_map(|d| d.bonk)
+            .map(|b| b.0)
+            .find(|&b| b <= s.t)
         && s.t - t0 < DIZZY
     {
         stars(pen, s.foe_px(), s.size(s.foe), s.t - t0, false);
@@ -481,6 +498,5 @@ mod tests {
         assert_eq!(stick(&d, 12.3), Some(HIDDEN));
         assert!(stick(&d, 10.5).is_some_and(|k| k.front && k.k > 0.9));
         assert_eq!(stick(&d, 12.9), None);
-
     }
 }
