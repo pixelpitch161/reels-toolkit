@@ -13,13 +13,12 @@
 //!   every enemy away and leaves her calf; they fall out of the sky, and the light comes back for the right one.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, seg, sin,
-    smooth,
+    P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, seg,
+    sin, smooth,
 };
 use bf_picture::page::strike::{
-    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, blob, grow, hex, inside,
-    mix,
-    up,
+    Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, P3, Place, Pose, Show, Strike, Tool, WHITE, blob, grow, hex,
+    inside, mix, up,
 };
 
 /// The show.
@@ -1371,25 +1370,33 @@ fn face(s: &Strike) -> Vec<P> {
 /// Whether `q` lies in the oval round `c`, `rx` by `ry`, turned by `turn`.
 fn within(q: P, c: P, (rx, ry): P, turn: f64) -> bool {
     let (x, y) = (q.0 - c.0, q.1 - c.1);
-    let (a, b) = ((x * cos(turn) + y * sin(turn)) / rx, (y * cos(turn) - x * sin(turn)) / ry);
+    let (a, b) = (
+        (x * cos(turn) + y * sin(turn)) / rx,
+        (y * cos(turn) - x * sin(turn)) / ry,
+    );
     a * a + b * b < 1.0
 }
 
 /// Where a mallet stamps an ear or a horn of hers, as `i` counts them: left ear, right ear, left horn, right horn.
 fn tip(i: usize) -> P {
     let (x, y) = if i < 2 { EARS } else { HORNS };
-    (if i % 2 == 0 { -x } else { x }, y)
+    (if i.is_multiple_of(2) { -x } else { x }, y)
 }
 
 /// Its outline.
 fn ear_or_horn(i: usize) -> Vec<P> {
-    let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+    let side = if i.is_multiple_of(2) { -1.0 } else { 1.0 };
     if i < 2 {
         let turn = -0.32;
         return (0..18)
             .map(|j| f64::from(j) * TAU / 18.0)
             .map(|a| (1.14 * cos(a), 0.52 * sin(a)))
-            .map(|(x, y)| (EARS.0 + x * cos(turn) - y * sin(turn), EARS.1 + x * sin(turn) + y * cos(turn)))
+            .map(|(x, y)| {
+                (
+                    EARS.0 + x * cos(turn) - y * sin(turn),
+                    EARS.1 + x * sin(turn) + y * cos(turn),
+                )
+            })
             .map(|(x, y)| (side * x, y))
             .collect();
     }
