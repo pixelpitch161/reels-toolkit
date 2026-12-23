@@ -44,6 +44,8 @@ const STAR: Col = hex(0xffe58a);
 const STAR_LO: Col = hex(0xe09a2c);
 /// What white paper turns to at night.
 const NIGHT: Col = hex(0x4c58c8);
+/// How long a great blow's light takes to come up, seconds: all of it in one frame would be a flash of the whole picture.
+const COMES_UP: f64 = 0.1;
 
 /// A four-pointed glint of light on the page.
 fn glint(pen: &mut Pen, p: P, r: f64, turn: f64, col: Col, a: f64) {
@@ -1012,7 +1014,7 @@ fn column(fx: &mut Fx, w: &Worn, p: P, k: f64, age: f64) {
     let from = polar(p, way, 1.1);
     let wide = k * (1.0 + 0.08 * sin(w.t * 80.0));
     let mut pen = fx.light();
-    let r = (2.0 + 0.5 * eo(age / 0.15)) * k;
+    let r = (1.2 + 1.3 * eo(age / COMES_UP)) * k;
     pen.disc(w.at, r + 0.5, ORCHID, 0.8)
         .disc(w.at, r, mix(ORCHID, WHITE, 0.6), 0.95)
         .disc(w.at, 0.8 * r, WHITE, 1.0);
@@ -1025,7 +1027,7 @@ fn column(fx: &mut Fx, w: &Worn, p: P, k: f64, age: f64) {
     fx.band(LOW, line(1.4), ORCHID, 0.0, true, 1.0);
     fx.band(LOW, line(1.1), mix(ORCHID, WHITE, 0.6), 0.0, false, 1.0);
     fx.band(LOW, line(0.8), WHITE, 0.0, false, 1.0);
-    fx.lit(up(w.at, 2.6), ORCHID, 2.2 * k, 4.6);
+    fx.lit(up(w.at, 2.6), ORCHID, 2.2 * k * seg(age, 0.0, COMES_UP), 4.6);
 }
 
 /// What it leaves: a round burn with the cross hairs and the four brackets printed round it.
@@ -1190,12 +1192,12 @@ fn lift_off(fx: &mut Fx, s: &Strike, b: &Blow) {
     let high = (0.35 + 0.65 * shoots) * (1.0 - falls);
     let gone = 1.0 - s.on(3.0, 3.8);
     // the light that comes up all round it
-    let glow = fade(b.now, 0.85);
+    let (glow, comes) = (fade(b.now, 0.85), seg(b.now, 0.0, COMES_UP));
     if glow > 0.0 {
         let far = half * (1.2 + 1.7 * eo(b.now / 0.3));
         let mut pen = fx.light();
         for (k, a) in [(1.0, 0.30), (0.78, 0.4), (0.6, 0.5)] {
-            pen.poly(&square(far * k), mix(col, WHITE, 1.0 - k), a * glow);
+            pen.poly(&square(far * k), mix(col, WHITE, 1.0 - k), a * glow * comes);
         }
         for side in 0..4 {
             for i in 0..3 {
@@ -1243,7 +1245,7 @@ fn lift_off(fx: &mut Fx, s: &Strike, b: &Blow) {
             },
         );
     }
-    fx.lit(up(b.at, 2.4), col, 2.0 * glow, 4.0);
+    fx.lit(up(b.at, 2.4), col, 2.0 * glow * comes, 4.0);
 }
 
 /// The mirror ball: let down on its cord between the two sides, turning, its spots of light going round the page; drawn

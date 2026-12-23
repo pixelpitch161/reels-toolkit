@@ -1335,7 +1335,8 @@ fn dropped(fx: &mut Fx, s: &Strike, c: P) {
     } else {
         broken(fx, c, turned, breaks);
     }
-    // hard waves: square, three of them
+    // hard waves: square, three of them (each swells as it leaves: as broad as this and there at once, one of them lights
+    // up the whole picture)
     for i in 0..3 {
         let since = age - 0.13 * f64::from(i);
         let u = seg(since, 0.0, 0.75);
@@ -1344,7 +1345,7 @@ fn dropped(fx: &mut Fx, s: &Strike, c: P) {
             fx.ring3(
                 up(c, 0.2),
                 ROOM + 0.4 + 5.0 * eo(u),
-                0.5 * (1.0 - u) + 0.05,
+                (0.36 * (1.0 - u) + 0.04) * seg(since, 0.0, 0.24).max(0.12),
                 if i == 1 { WHITE } else { ACID },
                 (1.6 * (1.0 - u)).min(1.0),
             );
