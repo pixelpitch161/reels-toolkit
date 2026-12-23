@@ -195,8 +195,9 @@ fn a_fight_replays() {
 
 #[test]
 fn he_leaps_in_one_arc_whoever_runs_from_him() {
-    // (seeds in which the enemy runs along the ropes: he used to change his mind about the side in the air, and was there)
-    for seed in 1..=10 {
+    // (seeds in which the enemy runs along the ropes: he used to change his mind about the side in the air, and was there;
+    // and in one special of seven he was beside the enemy at once instead of where he had come down)
+    for seed in 1..=60 {
         let p = pair("PIANO");
         let mut f = testing::fight(&rework(&p, seed, FORM), false);
         let mut sched = Schedule::new(&mut f);

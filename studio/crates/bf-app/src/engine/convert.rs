@@ -1819,17 +1819,26 @@ mod tests {
         assert!(versions >= 24, "{versions}");
     }
 
+    /// A fight file 1.28.0 wrote as today's version writes the same fight: with its own version stamp.
+    fn written_today(text: &str) -> String {
+        let stamp = |version: &str| format!("app_version = \"{version}\"");
+        text.replace(&stamp("1.28.0"), &stamp(env!("CARGO_PKG_VERSION")))
+    }
+
+    /// The new fight of the starting pair 1.28.0 queued, as today's version starts it: with its own version stamp, and
+    /// both fighters in the newest form they have by now (1.28.0's Trombone was in its first).
+    fn begun_today(text: &str) -> String {
+        use bf_sim::brain::starter::latest_form;
+        assert!(text.contains("\nforms = [2, 1]\n"), "{text}");
+        let forms = format!("forms = [{}, {}]", latest_form("FLUTE"), latest_form("TROMBONE"));
+        written_today(text).replace("forms = [2, 1]", &forms)
+    }
+
     /// A boxing draft converts to the fight file the app wrote before Bar Fight, byte for byte but for the version
     /// stamp, whatever Bar Fight settings the draft keeps (ruling R10): the two fights 1.28.0 queued (a new match-up
     /// of the starting pair at an even handicap, `tests/compat.rs`), and 1.28.0's fight file opened and written again.
     #[test]
     fn boxing_file_unchanged() {
-        let today = |text: &str| {
-            text.replace(
-                "app_version = \"1.28.0\"",
-                &format!("app_version = \"{}\"", env!("CARGO_PKG_VERSION")),
-            )
-        };
         let queue = saved_queue("1.28.0");
         assert_eq!(queue.jobs.len(), 2);
         let kept = BarSettings {
@@ -1850,7 +1859,7 @@ mod tests {
                 };
                 let ff = fight_file(&d).expect("a boxing fight");
                 assert_boxing(&ff);
-                assert_eq!(ff.to_toml(), today(text), "seed {}", job.spec.seed);
+                assert_eq!(ff.to_toml(), begun_today(text), "seed {}", job.spec.seed);
             }
         }
         let text = std::fs::read_to_string(compat().join("1.28.0").join("fight.toml")).expect("1.28.0's fight file");
@@ -1858,7 +1867,7 @@ mod tests {
         assert_eq!((d.game, d.bar), (Game::Boxing, BarSettings::DEFAULT));
         let again = fight_file(&d).expect("written again");
         assert_boxing(&again);
-        assert_eq!(again.to_toml(), today(&text));
+        assert_eq!(again.to_toml(), written_today(&text));
     }
 
     /// A Stage Dive of the starting pair (Flute and Trombone) with seed 7 and `dive`.
@@ -2052,12 +2061,6 @@ mod tests {
             start: Start::Apart,
             ..DiveDraft::default()
         };
-        let today = |text: &str| {
-            text.replace(
-                "app_version = \"1.28.0\"",
-                &format!("app_version = \"{}\"", env!("CARGO_PKG_VERSION")),
-            )
-        };
         let queue = saved_queue("1.28.0");
         assert_eq!(queue.jobs.len(), 2);
         for job in &queue.jobs {
@@ -2072,7 +2075,7 @@ mod tests {
             };
             let ff = fight_file(&d).expect("a boxing fight");
             assert_boxing(&ff);
-            assert_eq!(ff.to_toml(), today(text), "seed {}", job.spec.seed);
+            assert_eq!(ff.to_toml(), begun_today(text), "seed {}", job.spec.seed);
         }
 
         let bar = Draft {

@@ -226,11 +226,10 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         s.done += 1;
     }
     if b < OK {
-        // (the first moment it is shoved to where there is room)
+        // (the first moment it is shoved to where there is room; he stays where he came down)
         let u = smooth((b - THOCK) / 0.3);
-        let q = lerp(s.from, p, u);
-        take(f, k, q, 0.0);
-        carry_me(f, k, geom::add(q, geom::scale(U2, side * PEG)), 0.0);
+        take(f, k, lerp(s.from, p, u), 0.0);
+        carry_me(f, k, geom::add(p, geom::scale(U2, side * PEG)), 0.0);
     } else if b + 1e-9 >= MORE && b < BACK && s.back.is_none() && s.done == 3 {
         s.back = Some(f.balls[k].p);
         f.ev("agt_more", k as i64, Vec::<bf_core::event::Value>::new());
