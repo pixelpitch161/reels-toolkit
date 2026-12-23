@@ -479,8 +479,14 @@ impl Love {
             lie: g.down,
             ..Bull::stands(g.at, g.th)
         };
-        stare(&mut b, s.me, 0.8, 0.6);
         let calm = ss(0.8, 1.0, g.down);
+        // (at him; then at whoever watches)
+        stare(
+            &mut b,
+            lerp2(s.me, along_way(g.at, NEAR, 3.0), 0.75 * calm),
+            0.8,
+            0.6 + 0.4 * calm,
+        );
         b.lid = lerp(-1.0, 0.62, calm).max(lerp(-1.0, 1.0, hump((s.t / 1.7).fract() * 1.7 / 0.16)));
         b.nod -= 0.10 * calm;
         b.ears = lerp_p((0.6, 0.6), (0.35, 0.35), calm);

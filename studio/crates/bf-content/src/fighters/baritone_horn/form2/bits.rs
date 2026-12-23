@@ -5,11 +5,13 @@ use std::sync::OnceLock;
 use bf_core::dmath::{self, PI, TAU};
 use bf_picture::camera::V3;
 use bf_picture::img::Img;
-use bf_picture::scene::{R_BALL as R, to_world};
+use bf_picture::scene::{POST, R_BALL as R, to_world};
 
 use super::act::Scene;
+use super::bloom::Flower;
 use super::body::Shot;
-use super::draw::{BLACK_EDGE, INK, P2, Patch, W2, WHITE, WINE, dim, put, px, rnd, ss};
+use super::draw::{BLACK_EDGE, INK, P2, Patch, W2, WHITE, WINE, dim, put, px, rnd, spring, ss};
+use super::rose::Cloth;
 use super::temper::{DUST, cloud};
 
 /// The bodies of a frame as the camera sees them: looked at once, drawn in several layers.
@@ -17,6 +19,8 @@ use super::temper::{DUST, cloud};
 pub(super) struct Shots {
     pub(super) bull: OnceLock<Option<Shot>>,
     pub(super) wood: OnceLock<Option<Shot>>,
+    pub(super) cloth: OnceLock<Option<Cloth>>,
+    pub(super) rose: OnceLock<Option<Flower>>,
 }
 
 /// This frame's.
@@ -236,5 +240,33 @@ pub(super) fn hump(u: f64) -> f64 {
         dmath::sin(u * PI)
     } else {
         0.0
+    }
+}
+
+/// How far a rope hangs out where something ran into it at `q`, `age` seconds ago and `deep` units at most: adds to `disp`
+/// ([`super::act::Act::rope_give`]).
+pub(super) fn rope_bump(q: W2, age: f64, deep: f64, side: usize, y: f64, u: &[f64], disp: &mut [f64]) {
+    if !(-0.10..1.4).contains(&age) {
+        return;
+    }
+    const REACH: f64 = 1.9;
+    let (on, along) = match side {
+        0 => (q[1] > REACH, (q[0] + POST) / (2.0 * POST)),
+        1 => (q[0] > REACH, (POST - q[1]) / (2.0 * POST)),
+        2 => (q[1] < -REACH, (POST - q[0]) / (2.0 * POST)),
+        _ => (q[0] < -REACH, (q[1] + POST) / (2.0 * POST)),
+    };
+    if !on {
+        return;
+    }
+    let k = if age < 0.0 {
+        1.0 + age / 0.10
+    } else {
+        spring(age, 3.4, 4.5)
+    };
+    let deep = deep * k * (1.0 - (y - 0.8).abs() * 0.35);
+    for (d, &v) in disp.iter_mut().zip(u) {
+        let k = (v - along) / 0.17;
+        *d += deep * dmath::exp(-k * k);
     }
 }
