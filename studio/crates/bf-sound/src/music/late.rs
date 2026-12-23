@@ -125,6 +125,7 @@ pub fn late(ctx: &MusicCtx, bed: &dyn Bed, score: &BarScore, strikes: &Strikes) 
     if let Some((from, to)) = score.last_breath() {
         desk.lid(from, to, SILENCE, SILENCE + LIFTED);
     }
+    desk.acts();
     desk.moments(bed)?;
     desk.after_the_ko()?;
     let bars = score.victory.map_or(0..0, |v| v..score.n_bars);
@@ -250,7 +251,7 @@ impl Desk<'_> {
                 .blows
                 .iter()
                 .find(|b| (b.t - one).abs() < 1e-6)
-                .map_or(0.0, |b| self.less(b));
+                .map_or(0.0, |b| self.less(turn, b));
             let lufs = if turn.special() || ko { SILENCE } else { BREATH + softer };
             self.lid(breath, one, lufs, lufs + LIFTED);
         }
@@ -268,11 +269,12 @@ impl Desk<'_> {
     }
 
     /// How far the blow `b` is under a full one of its turn, dB.
-    fn less(&self, b: &Blow) -> f64 {
+    fn less(&self, turn: &BarTurn, b: &Blow) -> f64 {
         if self.score.is_ko(b.t) {
             return 0.0;
         }
         let less = match b.force {
+            Force::Full | Force::Sticks if turn.under != 0.0 => turn.under,
             Force::Full | Force::GoesOff => 0.0,
             Force::Again => AGAIN,
             Force::Rolling => ROLLING,
@@ -364,7 +366,7 @@ impl Desk<'_> {
             return Ok(());
         }
         let strikes = [0, 1].map(|s| s == k && self.struck(s, b.t));
-        self.push(b.t, x, strikes, Aim::Blow(whole + self.less(b)));
+        self.push(b.t, x, strikes, Aim::Blow(whole + self.less(turn, b)));
         // the tune is out of the blow's way, the band under it
         let (from, to) = (b.t, b.t + beat / 2.0);
         self.ride(from, to, Who::Sides, OUT);
@@ -400,6 +402,16 @@ impl Desk<'_> {
         let c = self.tones(t)?;
         let at = |i: usize| c.get(i).or(c.last()).copied().unwrap_or(72);
         Ok(vec![at(3) + 24, at(2) + 24, at(1) + 24, at(0) + 24, at(2) + 12])
+    }
+
+    /// What happens after the blows, each sound by itself over a band that makes room for it.
+    fn acts(&mut self) {
+        for &(t, side, lufs) in &self.strikes.acts {
+            self.push(t, Vec::new(), [side == 0, side == 1], Aim::Alone(lufs));
+        }
+        for &(from, to, db) in &self.strikes.room {
+            self.ride(from, to, Who::Band, db);
+        }
     }
 
     /// The match's small moments: each by a sound of its own, on the grid, never over a blow and never in the breath
