@@ -22,8 +22,8 @@ use bf_core::event::Value;
 use super::super::Want;
 use super::super::blocks::View;
 use super::{
-    D2, DMG_SLAM, GUARDED, TUNE, U2, bv, carry_me, foe_lost, free, fv, inside, iv, lerp, lim_of, over, release, seized, set_down,
-    smooth, strike, sway, take,
+    D2, DMG_SLAM, GUARDED, TUNE, U2, bv, carry_me, foe_lost, free, fv, inside, iv, lerp, lim_of, over, release, seized,
+    set_down, smooth, strike, sway, take,
 };
 use crate::fight::Fight;
 use crate::geom::{self, V2};
@@ -94,7 +94,11 @@ pub(super) fn start(f: &mut Fight, k: usize) {
     f.ev("agl_start", k as i64, vec![fv(hole[0]), fv(hole[1]), fv(t0)]);
     let me = f.balls[k].p;
     // he ends up on the side of the heap he comes from
-    let side = if geom::dot(me, U2) > geom::dot(hole, U2) { 1.0 } else { -1.0 };
+    let side = if geom::dot(me, U2) > geom::dot(hole, U2) {
+        1.0
+    } else {
+        -1.0
+    };
     let heap = geom::scale(D2, 1.05);
     let post = geom::add(geom::scale(D2, 1.0), geom::scale(U2, 2.0 * side));
     f.brain.acoustic[k].lost = Some(Lost {
@@ -227,7 +231,10 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         (lerp(s.me, to, smooth(u)), 0.5 * dmath::sin(PI * u))
     } else if b < SLAP + 0.25 {
         let was = inside(geom::add(s.hole, geom::scale(D2, -2.0)), lim_of(f, k));
-        (lerp(was, up, smooth((b - PLOP) / 0.75)), 0.3 * smooth((b - PLOP) / 0.75))
+        (
+            lerp(was, up, smooth((b - PLOP) / 0.75)),
+            0.3 * smooth((b - PLOP) / 0.75),
+        )
     } else {
         let u = ((b - SLAP - 0.25) / 0.75).clamp(0.0, 1.0);
         (lerp(up, s.post, smooth(u)), 0.3 * (1.0 - u) + 1.4 * dmath::sin(PI * u))
@@ -251,7 +258,11 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         let i = s.done;
         s.done += 1;
         let at = f.balls[o].p;
-        let data = if (1..=3).contains(&i) { vec![iv(i as i64 - 1)] } else { Vec::new() };
+        let data = if (1..=3).contains(&i) {
+            vec![iv(i as i64 - 1)]
+        } else {
+            Vec::new()
+        };
         f.ev(MARKS[i].1, k as i64, data);
         match i {
             1..=3 => {

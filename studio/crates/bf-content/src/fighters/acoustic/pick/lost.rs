@@ -13,8 +13,8 @@ use bf_picture::scene::R_BALL as R;
 use super::act::{Act, Ball, Pose, Scene, turn};
 use super::guitar::{HOLE, Lie, SUNBURST};
 use super::kit::{
-    CREAM, Lay, OUT, P2, PICKS, W2, arc, bubble, deep, dist, hp_number, lerp, lerp_p, line, pick_px, polar, px, put, rnd, shadow,
-    spring, sprite, ss, star,
+    CREAM, Lay, OUT, P2, PICKS, W2, arc, bubble, deep, dist, hp_number, lerp, lerp_p, line, pick_px, polar, put, px,
+    rnd, shadow, spring, sprite, ss, star,
 };
 use super::man::Man;
 
@@ -85,7 +85,10 @@ fn jerk(b: f64) -> P2 {
             let u = ss(-0.5, -0.08, r);
             out = (-20.0 * u, 0.1 * side * u);
         } else if (0.0..0.5).contains(&r) {
-            out = (12.0 * dmath::exp(-7.0 * r) * dmath::cos(20.0 * r), -0.1 * side * dmath::exp(-6.0 * r) * dmath::cos(14.0 * r));
+            out = (
+                12.0 * dmath::exp(-7.0 * r) * dmath::cos(20.0 * r),
+                -0.1 * side * dmath::exp(-6.0 * r) * dmath::cos(14.0 * r),
+            );
         }
     }
     out
@@ -146,7 +149,11 @@ impl Go {
         };
         // its neck down to the floor, and up with a slap
         let dip = ss(DOWN - 0.05, DOWN + 0.3, b) * (1.0 - ss(DOWN + 0.34, SLAP, b));
-        let slap = if b >= SLAP { spring((b - SLAP) * beat, 5.0, 7.0) } else { 0.0 };
+        let slap = if b >= SLAP {
+            spring((b - SLAP) * beat, 5.0, 7.0)
+        } else {
+            0.0
+        };
         // and off it goes, over the ropes behind it
         let away = ((b - 7.2) / 1.1).clamp(0.0, 1.0);
         let away = away * away;
@@ -172,10 +179,17 @@ struct Bit {
 fn bit(i: u64) -> Bit {
     let front = i % 4 == 0;
     let a = if front { PI * rnd(i, 1) } else { TAU * rnd(i, 1) };
-    let r = if front { 0.35 + 0.65 * rnd(i, 2) } else { dmath::exp(0.6 * dmath::ln(rnd(i, 2).max(1e-3))) };
+    let r = if front {
+        0.35 + 0.65 * rnd(i, 2)
+    } else {
+        dmath::exp(0.6 * dmath::ln(rnd(i, 2).max(1e-3)))
+    };
     let (rx, ry) = if front { (46.0, 17.0) } else { (56.0, 20.0) };
     Bit {
-        at: (rx * r * dmath::cos(a), 23.0 + ry * r * dmath::sin(a) - if front { 0.0 } else { 6.0 * (1.0 - r) }),
+        at: (
+            rx * r * dmath::cos(a),
+            23.0 + ry * r * dmath::sin(a) - if front { 0.0 } else { 6.0 * (1.0 - r) },
+        ),
         ang: TAU * rnd(i, 3),
         col: PICKS[(rnd(i, 4) * 8.0) as usize % 8],
         from: SLAP + 0.04 + 0.75 * rnd(i, 5),
@@ -186,7 +200,9 @@ fn bit(i: u64) -> Bit {
 impl Lost {
     fn now(&self, t: f64) -> Option<&Go> {
         let i = self.all.partition_point(|g| g.start <= t + 1e-9);
-        i.checked_sub(1).map(|i| &self.all[i]).filter(|g| t < g.end + STAYS * self.beat)
+        i.checked_sub(1)
+            .map(|i| &self.all[i])
+            .filter(|g| t < g.end + STAYS * self.beat)
     }
 
     /// The heap's front or back picks at beat `b`, pixel by pixel.
@@ -196,7 +212,11 @@ impl Lost {
         let k = s.size(heap);
         let c = px(s.cam(), heap, R);
         let hole = px(s.cam(), [0.0, 0.0], R + LIFTED);
-        let after = if s.t > g.end { (s.t - g.end) / (STAYS * self.beat) } else { 0.0 };
+        let after = if s.t > g.end {
+            (s.t - g.end) / (STAYS * self.beat)
+        } else {
+            0.0
+        };
         // the strum shakes it
         let hop = g.strum.map_or(0.0, |q| spring(s.t - q, 5.0, 6.0));
         for i in 0..HEAP + WILD {
@@ -249,7 +269,11 @@ impl Lost {
         }
         if b < TOCK {
             let u = (b - SLIDE - 0.3) / 0.2;
-            return Some((arc(chin, stands, 14.0, u), -side * 0.5 - side * 1.5 * PI * u * 0.0 + 0.12 * u, false));
+            return Some((
+                arc(chin, stands, 14.0, u),
+                -side * 0.5 - side * 1.5 * PI * u * 0.0 + 0.12 * u,
+                false,
+            ));
         }
         if b < OH + 0.35 {
             let w = 0.35 * spring(s.t - t0 - (TOCK - SLIDE) * self.beat, 9.0, 9.0);
@@ -290,11 +314,18 @@ impl Lost {
                 let r = lerp(far * k + back, 22.0 * k, into * into);
                 let r = lerp(24.0, r, up);
                 let bob = 2.0 * dmath::sin(3.0 * s.t + 2.0 * id as f64) * up * (1.0 - into);
-                let at = (c.0 + r * dmath::cos(a), c.1 + 0.86 * r * dmath::sin(a) + 14.0 * (1.0 - up) + bob);
+                let at = (
+                    c.0 + r * dmath::cos(a),
+                    c.1 + 0.86 * r * dmath::sin(a) + 14.0 * (1.0 - up) + bob,
+                );
                 if dist(at, me) < s.ball_r(s.me) + 9.0 {
                     continue;
                 }
-                let ang = lerp(TAU * rnd(id, 22), dmath::atan2((c.1 - at.1) / 0.9, c.0 - at.0), ss(0.2, 1.0, up));
+                let ang = lerp(
+                    TAU * rnd(id, 22),
+                    dmath::atan2((c.1 - at.1) / 0.9, c.0 - at.0),
+                    ss(0.2, 1.0, up),
+                );
                 out.push((at, ang, PICKS[id as usize % 8], up));
             }
         }
@@ -386,7 +417,10 @@ impl Act for Lost {
             let up = ss(PLOP + 0.1, PLOP + 0.75, b);
             let mut q = Ball::up(LIFTED * up - dy / TALL);
             // it rattles about in there
-            let rattle: f64 = SHAKES.iter().map(|s| if b >= *s { dmath::exp(-5.0 * (b - s)) } else { 0.0 }).sum();
+            let rattle: f64 = SHAKES
+                .iter()
+                .map(|s| if b >= *s { dmath::exp(-5.0 * (b - s)) } else { 0.0 })
+                .sum();
             q.lift += 0.22 * rattle * dmath::sin(41.0 * t);
             q.turn = 0.9 * rattle * dmath::sin(23.0 * t) + 0.25 * dmath::sin(5.0 * t);
             q.scale = 0.94;
@@ -458,7 +492,13 @@ impl Act for Lost {
                 let shake = SHAKES
                     .into_iter()
                     .chain([PLOP, SLAP])
-                    .map(|q| if b >= q { 3.0 * spring((b - q) * self.beat, 14.0, 6.0) } else { 0.0 })
+                    .map(|q| {
+                        if b >= q {
+                            3.0 * spring((b - q) * self.beat, 14.0, 6.0)
+                        } else {
+                            0.0
+                        }
+                    })
                     .sum();
                 let (dark, wood) = SUNBURST.giant(&l, WIDE, 11, shake);
                 if layer != WOOD {
@@ -488,19 +528,38 @@ impl Act for Lost {
                 let i = (i - ITEM) as usize;
                 let Some(&(name, x, y)) = JUNK.get(i) else { return };
                 let u = ((b - SHAKES[i]) / 0.8).clamp(0.0, 1.0);
-                let gone = if s.t > g.end { 1.0 - ss(g.end + 0.6 * self.beat, g.end + STAYS * self.beat, s.t) } else { 1.0 };
+                let gone = if s.t > g.end {
+                    1.0 - ss(g.end + 0.6 * self.beat, g.end + STAYS * self.beat, s.t)
+                } else {
+                    1.0
+                };
                 let from = px(s.cam(), [0.0, 0.0], R + LIFTED - 1.0);
                 let to = px(s.cam(), place(x, y), 0.15);
                 let c = arc(from, to, 40.0, u);
-                let bounce = if u >= 1.0 { 7.0 * (dmath::sin(PI * ((b - SHAKES[i] - 0.8) / 0.3).clamp(0.0, 1.0))) } else { 0.0 };
+                let bounce = if u >= 1.0 {
+                    7.0 * (dmath::sin(PI * ((b - SHAKES[i] - 0.8) / 0.3).clamp(0.0, 1.0)))
+                } else {
+                    0.0
+                };
                 shadow(arr, (to.0, to.1 + 5.0), 9.0, 3.5, 0.35 * u * gone);
                 let th = 3.0 * TAU * (1.0 - u);
                 let c = (c.0, c.1 - bounce);
                 if name.is_empty() {
                     // a pick! a blue one
-                    pick_px(c, PI / 2.0 + th, 21.0, PICKS[2], false, |x, y, col| put(arr, x, y, col, gone));
+                    pick_px(c, PI / 2.0 + th, 21.0, PICKS[2], false, |x, y, col| {
+                        put(arr, x, y, col, gone)
+                    });
                 } else {
-                    sprite(name).draw(arr, c, &Lay { th, a: gone, k: (1.2, 1.2), ..Lay::default() });
+                    sprite(name).draw(
+                        arr,
+                        c,
+                        &Lay {
+                            th,
+                            a: gone,
+                            k: (1.2, 1.2),
+                            ..Lay::default()
+                        },
+                    );
                 }
             }
         }
@@ -525,7 +584,9 @@ impl Act for Lost {
     }
 
     fn top(&self, s: &Scene<'_>, arr: &mut Img<f32>) {
-        let Some(g) = self.now(s.t).filter(|g| g.on(s.t)) else { return };
+        let Some(g) = self.now(s.t).filter(|g| g.on(s.t)) else {
+            return;
+        };
         let b = g.b(s.t, self.beat);
         let (me, foe) = (s.me_px(), s.foe_px());
         let r = s.ball_r(s.me);

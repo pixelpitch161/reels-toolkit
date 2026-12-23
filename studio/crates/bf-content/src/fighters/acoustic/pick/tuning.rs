@@ -9,8 +9,8 @@ use bf_picture::scene::R_BALL as R;
 
 use super::act::{Act, Ball, Pose, Scene};
 use super::kit::{
-    GREEN, Lay, OUT, P2, RING, W2, YELLOW, bubble, hp_number, hp_ring, lerp, line, polar, pop, ppu, px, rnd, spring, sprite, ss,
-    star, word,
+    GREEN, Lay, OUT, P2, RING, W2, YELLOW, bubble, hp_number, hp_ring, lerp, line, polar, pop, ppu, px, rnd, spring,
+    sprite, ss, star, word,
 };
 
 /// A needle's and a pancake's glass, against a round one's: across and down.
@@ -61,7 +61,9 @@ impl Go {
             // it snaps: round again, and it goes on ringing
             Some((tp, ..)) if t >= tp => 0.9 * dmath::exp(-5.0 * (t - tp)) * dmath::cos(26.0 * (t - tp)),
             // the last one is too much for it
-            _ if self.cranks.last().is_some_and(|c| c.1 == 3 && c.0 <= t) => v + (0.1 + 0.25 * age.min(1.0)) * dmath::sin(95.0 * t),
+            _ if self.cranks.last().is_some_and(|c| c.1 == 3 && c.0 <= t) => {
+                v + (0.1 + 0.25 * age.min(1.0)) * dmath::sin(95.0 * t)
+            }
             _ => v,
         }
     }
@@ -74,7 +76,11 @@ impl Go {
             .map(|&(tc, i)| {
                 let i = i.clamp(0, 3) as usize;
                 // the hand is ahead of the string; the last crank goes on until it snaps
-                let (a, z) = if i == 3 { (tc - 0.1, tc + 0.9 * beat) } else { (tc - 0.16, tc + 0.06) };
+                let (a, z) = if i == 3 {
+                    (tc - 0.1, tc + 0.9 * beat)
+                } else {
+                    (tc - 0.16, tc + 0.06)
+                };
                 BY[i] * ss(a, z, t)
             })
             .sum()
@@ -261,19 +267,37 @@ impl Act for Tuning {
         if g.on(t) && st.scale < 0.95 && st.vis && g.peg.is_some_and(|p| p.2 && t >= p.0) {
             let w = lerp(RING - 2.0, THIN, shape.abs().min(1.0));
             let rr = r * st.scale;
-            hp_ring(arr, c, (rr * sx + 0.5, rr * sy + 0.5), w, s.p.col[foe], s.p.hp_at(foe, s.f.t) / 100.0);
+            hp_ring(
+                arr,
+                c,
+                (rr * sx + 0.5, rr * sy + 0.5),
+                w,
+                s.p.col[foe],
+                s.p.hp_at(foe, s.f.t) / 100.0,
+            );
             hp_number(arr, s.p, foe, s.f.t, (c.0, c.1 + rr * sy + 12.0));
         }
         if inside {
             let edge = r * st.scale * sx + if shape.abs() > 0.06 { THIN } else { RING };
             let ext = 38.0 - (edge + 14.0);
-            let jig = if g.back.is_none() && g.cranks.len() == 3 { dmath::sin(TAU * t / self.beat) } else { 0.0 };
+            let jig = if g.back.is_none() && g.cranks.len() == 3 {
+                dmath::sin(TAU * t / self.beat)
+            } else {
+                0.0
+            };
             peg(arr, (c.0 + side * edge, c.1 + jig), side, ext, turned, 0.0);
         } else if t < g.end && g.peg.is_none() {
             // in his hand, over his head and at it
             let u = ((t - g.t0) / self.beat).clamp(0.0, 1.0);
             let rr = s.ball_r(s.me);
-            peg(arr, (me.0 - side * (rr + 14.0 + 6.0 * u), me.1 - 4.0), side, 0.0, 0.0, side * 0.5 * (1.0 - u));
+            peg(
+                arr,
+                (me.0 - side * (rr + 14.0 + 6.0 * u), me.1 - 4.0),
+                side,
+                0.0,
+                0.0,
+                side * 0.5 * (1.0 - u),
+            );
         } else if let Some((tl, ..)) = g.pling
             && t < tl + LOOKS * self.beat
         {
@@ -281,19 +305,42 @@ impl Act for Tuning {
             let u = (t - tl) / (LOOKS * self.beat);
             let drop = 40.0 * ss(0.75, 1.0, u) * ss(0.75, 1.0, u);
             let rr = s.ball_r(s.me);
-            peg(arr, (me.0 - side * (rr + 14.0), me.1 + drop), side, 0.0, 6.0 * TAU * u * (1.0 - u), 0.0);
+            peg(
+                arr,
+                (me.0 - side * (rr + 14.0), me.1 + drop),
+                side,
+                0.0,
+                6.0 * TAU * u * (1.0 - u),
+                0.0,
+            );
         } else if let Some((tp, _, false)) = g.peg
             && t < tp + 0.6
         {
             // it missed: the peg sticks in the floor and shivers
             let rr = s.ball_r(s.me);
             let th = 0.5 * spring(t - tp, 11.0, 7.0);
-            peg(arr, (me.0 - side * (rr + 16.0), me.1 + 12.0), side, 0.0, 0.0, th - side * 0.5);
+            peg(
+                arr,
+                (me.0 - side * (rr + 16.0), me.1 + 12.0),
+                side,
+                0.0,
+                0.0,
+                th - side * 0.5,
+            );
         }
         if let Some((tp, _, true)) = g.peg {
             let age = t - tp;
             if (0.0..0.25).contains(&age) {
-                star(arr, (c.0 + side * 28.0, c.1), 12.0, 34.0, 6, age / 0.25, 77, [240.0, 246.0, 255.0]);
+                star(
+                    arr,
+                    (c.0 + side * 28.0, c.1),
+                    12.0,
+                    34.0,
+                    6,
+                    age / 0.25,
+                    77,
+                    [240.0, 246.0, 255.0],
+                );
             }
         }
         // the words, under it
@@ -346,7 +393,15 @@ impl Act for Tuning {
                     );
                 }
                 let k = pop(age / 0.14);
-                word(arr, "PLING", (at.0, px(s.cam(), from, 0.0).1 + 34.0), 2.0 * k, 3.0 * k, YELLOW, a);
+                word(
+                    arr,
+                    "PLING",
+                    (at.0, px(s.cam(), from, 0.0).1 + 34.0),
+                    2.0 * k,
+                    3.0 * k,
+                    YELLOW,
+                    a,
+                );
             }
             if (0.0..FLIES * self.beat).contains(&age) {
                 // what is left of the string goes with it

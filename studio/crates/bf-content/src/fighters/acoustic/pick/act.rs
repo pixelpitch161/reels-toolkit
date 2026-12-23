@@ -35,7 +35,11 @@ pub(super) struct Poses(Vec<Pose>);
 /// From angle `a` towards `b` the short way.
 pub(super) fn turn(a: f64, b: f64, u: f64) -> f64 {
     let d = (b - a).rem_euclid(bf_core::dmath::TAU);
-    a + u * if d > bf_core::dmath::PI { d - bf_core::dmath::TAU } else { d }
+    a + u * if d > bf_core::dmath::PI {
+        d - bf_core::dmath::TAU
+    } else {
+        d
+    }
 }
 
 impl Poses {

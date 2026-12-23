@@ -14,8 +14,8 @@ use super::super::Want;
 use super::super::blocks::View;
 use super::super::tells::{self, Shape};
 use super::{
-    U2, ang, bv, carry_me, daze, dirv, foe_lost, free, fv, go, gripped, inside, iv, lerp, lim_of, over, release, seized, set_down,
-    slam, smooth, strike, sway, take, to_rope,
+    U2, ang, bv, carry_me, daze, dirv, foe_lost, free, fv, go, gripped, inside, iv, lerp, lim_of, over, release,
+    seized, set_down, slam, smooth, strike, sway, take, to_rope,
 };
 use crate::fight::Fight;
 use crate::geom::{self, V2};
@@ -85,7 +85,14 @@ fn leap(f: &mut Fight, k: usize, t0: f64, tries: i64) {
     f.ev(
         "agt_go",
         k as i64,
-        vec![fv(from[0]), fv(from[1]), fv(spot[0]), fv(spot[1]), fv(t0 + secs), iv(tries)],
+        vec![
+            fv(from[0]),
+            fv(from[1]),
+            fv(spot[0]),
+            fv(spot[1]),
+            fv(t0 + secs),
+            iv(tries),
+        ],
     );
     f.brain.acoustic[k].tuning = Some(Tuning {
         t0,
@@ -131,11 +138,15 @@ fn off(f: &mut Fight, k: usize, whole: bool) {
 }
 
 pub(super) fn step(f: &mut Fight, k: usize) {
-    let Some(mut s) = f.brain.acoustic[k].tuning else { return };
+    let Some(mut s) = f.brain.acoustic[k].tuning else {
+        return;
+    };
     let o = 1 - k;
     let (t, beat) = (f.t, f.rules.beat);
     let b = (t - s.t0) / beat;
-    if seized(f, k) || foe_lost(f, k) || (s.peg.is_some() && (gripped(f, o) || (f.balls[o].carried && f.brain.acoustic[k].foe.is_none())))
+    if seized(f, k)
+        || foe_lost(f, k)
+        || (s.peg.is_some() && (gripped(f, o) || (f.balls[o].carried && f.brain.acoustic[k].foe.is_none())))
     {
         off(f, k, false);
         return;
@@ -148,7 +159,11 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             let want = geom::add(s.said, if d > LEASH { geom::scale(want, LEASH / d) } else { want });
             let to = geom::sub(want, s.spot);
             let (d, most) = (geom::norm(to), 5.0 * f.rules.dt);
-            s.spot = if d > most { geom::add(s.spot, geom::scale(to, most / d)) } else { want };
+            s.spot = if d > most {
+                geom::add(s.spot, geom::scale(to, most / d))
+            } else {
+                want
+            };
         }
         let (q, side) = places(s.spot, s.from, lim_of(f, o), lim_of(f, k));
         let to = geom::add(q, geom::scale(U2, side * PEG));

@@ -378,7 +378,11 @@ fn swing(f: &mut Fight, k: usize, mut s: Swing) {
         let to = geom::sub(f.balls[1 - k].p, s.spot);
         let step = 9.0 * f.rules.dt;
         let d = geom::norm(to);
-        s.spot = if d > step { geom::add(s.spot, geom::scale(to, step / d)) } else { f.balls[1 - k].p };
+        s.spot = if d > step {
+            geom::add(s.spot, geom::scale(to, step / d))
+        } else {
+            f.balls[1 - k].p
+        };
         f.brain.acoustic[k].smash.mode = Mode::Swing(s);
         return;
     }
@@ -399,10 +403,18 @@ fn swing(f: &mut Fight, k: usize, mut s: Swing) {
         let want = ahead(f, k, left * beat);
         let gap = geom::sub(want, said);
         let d = geom::norm(gap);
-        let want = if d > leash { geom::add(said, geom::scale(gap, leash / d)) } else { want };
+        let want = if d > leash {
+            geom::add(said, geom::scale(gap, leash / d))
+        } else {
+            want
+        };
         let to = geom::sub(want, s.spot);
         let (d, step) = (geom::norm(to), follow * f.rules.dt);
-        s.spot = if d > step { geom::add(s.spot, geom::scale(to, step / d)) } else { want };
+        s.spot = if d > step {
+            geom::add(s.spot, geom::scale(to, step / d))
+        } else {
+            want
+        };
     } else if s.leap.is_none() {
         if !sure {
             let (a, r) = (f.rng.uniform(0.0, TAU), f.rng.uniform(0.0, OFF));
@@ -411,7 +423,11 @@ fn swing(f: &mut Fight, k: usize, mut s: Swing) {
         s.spot = inside(s.spot, lim_of(f, 1 - k));
         let me = f.balls[k].p;
         s.lob |= geom::norm(geom::sub(s.spot, me)) > LOB + 0.5;
-        let post = if s.lob || seized(f, k) { me } else { stand(s.spot, me, lim_of(f, k)) };
+        let post = if s.lob || seized(f, k) {
+            me
+        } else {
+            stand(s.spot, me, lim_of(f, k))
+        };
         s.leap = Some((me, post));
         f.ev(
             "ag_lock",
@@ -436,7 +452,11 @@ fn swing(f: &mut Fight, k: usize, mut s: Swing) {
     if sure && s.leap.is_some() {
         let to = geom::sub(ahead(f, k, left.max(0.0) * beat), s.spot);
         let (d, step) = (geom::norm(to), follow * f.rules.dt);
-        s.spot = if d > step { geom::add(s.spot, geom::scale(to, step / d)) } else { geom::add(s.spot, to) };
+        s.spot = if d > step {
+            geom::add(s.spot, geom::scale(to, step / d))
+        } else {
+            geom::add(s.spot, to)
+        };
     }
     if let Some((from, post)) = s.leap
         && !seized(f, k)
@@ -449,7 +469,11 @@ fn swing(f: &mut Fight, k: usize, mut s: Swing) {
     }
     f.brain.acoustic[k].smash.mode = Mode::Swing(s);
     // (a CLARINET is elsewhere on every beat: it gets the guitar as it gets ready to jump)
-    let early = if crate::kinds::jump::is(f, 1 - k) { 1.5 * f.rules.dt } else { 1e-9 };
+    let early = if crate::kinds::jump::is(f, 1 - k) {
+        1.5 * f.rules.dt
+    } else {
+        1e-9
+    };
     if t + early >= s.t_hit {
         land(f, k, &s);
     }
@@ -505,7 +529,11 @@ fn land(f: &mut Fight, k: usize, s: &Swing) {
             return;
         }
         let t_hit = s.t_hit + RETRY * beat;
-        f.ev("ag_guitar", k as i64, vec![iv(n), iv(tag), fv(t_hit), iv(0), iv(0), iv(misses)]);
+        f.ev(
+            "ag_guitar",
+            k as i64,
+            vec![iv(n), iv(tag), fv(t_hit), iv(0), iv(0), iv(misses)],
+        );
         raise(f, k, t_hit);
         return;
     }
@@ -643,7 +671,11 @@ fn worn(f: &mut Fight, k: usize, mut w: Worn) {
         let foe = f.balls[o].p;
         let end = inside(geom::add(foe, geom::scale(dirv(w.neck), STAND)), lim_of(f, k));
         let far = geom::norm(geom::sub(end, from));
-        let z = if far > 0.4 { (0.2 * far).min(0.8) * dmath::sin(PI * u.clamp(0.0, 1.0)) } else { 0.0 };
+        let z = if far > 0.4 {
+            (0.2 * far).min(0.8) * dmath::sin(PI * u.clamp(0.0, 1.0))
+        } else {
+            0.0
+        };
         carry_me(f, k, lerp(from, end, smooth(u)), z);
         if u + 1e-9 >= 1.0 {
             start_sling(f, k, &w);

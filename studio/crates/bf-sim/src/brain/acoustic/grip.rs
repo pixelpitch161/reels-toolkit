@@ -22,7 +22,8 @@ use super::super::Want;
 use super::super::blocks::View;
 use super::super::tells::{self, Shape};
 use super::{
-    bv, carry_me, foe_lost, free, fv, gripped, inside, iv, lerp, lim_of, over, release, seized, set_down, smooth, strike, sway, take,
+    bv, carry_me, foe_lost, free, fv, gripped, inside, iv, lerp, lim_of, over, release, seized, set_down, smooth,
+    strike, sway, take,
 };
 use crate::fight::{Fight, radius};
 use crate::geom::{self, V2};
@@ -149,7 +150,11 @@ fn hand(f: &Fight, k: usize) -> (Hand, f64, f64) {
         (h, c, (across - c).abs())
     };
     let (a, b) = (one(Hand::Right), one(Hand::Left));
-    if a.2 < b.2 - 1e-9 || ((a.2 - b.2).abs() < 1e-9 && a.1 <= b.1) { a } else { b }
+    if a.2 < b.2 - 1e-9 || ((a.2 - b.2).abs() < 1e-9 && a.1 <= b.1) {
+        a
+    } else {
+        b
+    }
 }
 
 pub(super) fn fits(f: &Fight, k: usize) -> bool {
@@ -221,7 +226,11 @@ fn walls(f: &mut Fight, k: usize, s: &mut Grip) {
             continue;
         }
         let just = b - lands(i) < 0.15;
-        let (nx, ny) = if d < 0.05 || (just && dy.abs() < 0.3) { (-1.0, 0.0) } else { (dx / d, dy / d) };
+        let (nx, ny) = if d < 0.05 || (just && dy.abs() < 0.3) {
+            (-1.0, 0.0)
+        } else {
+            (dx / d, dy / d)
+        };
         let to = s.hand.ring(x + nx * most, near + ny * most);
         let lim = lim_of(f, o);
         let to = inside(to, lim);
@@ -267,7 +276,11 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         s.down += 1;
         let was = s.touched;
         walls(f, k, &mut s);
-        f.ev("agf_finger", k as i64, vec![iv(ORDER[s.down - 1] as i64), bv(s.touched && !was)]);
+        f.ev(
+            "agf_finger",
+            k as i64,
+            vec![iv(ORDER[s.down - 1] as i64), bv(s.touched && !was)],
+        );
     }
     if b < up {
         walls(f, k, &mut s);
@@ -354,14 +367,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             f.ev(
                 "agf_clean",
                 k as i64,
-                vec![
-                    iv(1),
-                    fv(p[0]),
-                    fv(p[1]),
-                    fv(to[0]),
-                    fv(to[1]),
-                    fv(s.t0 + STOP * beat),
-                ],
+                vec![iv(1), fv(p[0]), fv(p[1]), fv(to[0]), fv(to[1]), fv(s.t0 + STOP * beat)],
             );
         }
     } else if let Some((p, to)) = s.out {

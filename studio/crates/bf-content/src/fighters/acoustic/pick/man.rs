@@ -67,11 +67,6 @@ impl Man {
         !self.off.iter().any(|o| (o.0..o.1).contains(&t))
     }
 
-    /// Whether he has the pick in his hand.
-    pub(super) fn has_it(&self) -> bool {
-        self.found.is_some()
-    }
-
     /// Where it sits: on the ball whose middle is `c`, `r` its radius without the ring, `sy` how it is squashed.
     pub(super) fn seat(c: P2, r: f64, ring: f64, sx: f64, sy: f64) -> P2 {
         let h = sprite("pick_up").h as f64;
@@ -101,7 +96,11 @@ impl Man {
             .find(|&(a, len)| t >= a - 1e-9 && t < a + len * self.beat);
         if let Some((a, len)) = up {
             let u = ((t - a) / (len * self.beat)).clamp(0.0, 1.0);
-            let from = if a == self.toss { (c.0 + 0.55 * r, c.1 + 0.35 * r) } else { seat };
+            let from = if a == self.toss {
+                (c.0 + 0.55 * r, c.1 + 0.35 * r)
+            } else {
+                seat
+            };
             let q = lerp_p(from, seat, u);
             let y = q.1 - HIGH * 4.0 * u * (1.0 - u);
             let k = 1.0 + 0.25 * dmath::sin(PI * u);
@@ -135,7 +134,11 @@ impl Man {
         let was = s.p.run.p(s.p.sim_i(t - 0.07), s.k);
         let old = px(s.cam(), was, R + s.me_z);
         let lag = ((c.0 - old.0) * 0.035).clamp(-0.3, 0.3);
-        let last = self.knocks.iter().rfind(|k| t >= **k).map_or(self.toss + TOSS * self.beat, |k| k + KNOCK * self.beat);
+        let last = self
+            .knocks
+            .iter()
+            .rfind(|k| t >= **k)
+            .map_or(self.toss + TOSS * self.beat, |k| k + KNOCK * self.beat);
         let rock = 0.35 * spring(t - last, 5.0, 6.0);
         let straight = 1.0 - preen;
         sp.draw(
@@ -148,7 +151,16 @@ impl Man {
         );
         let age = t - last;
         if (0.0..0.22).contains(&age) {
-            star(arr, (seat.0, seat.1 + 8.0), 14.0, 26.0, 5, age / 0.22, 5, [255.0, 240.0, 200.0]);
+            star(
+                arr,
+                (seat.0, seat.1 + 8.0),
+                14.0,
+                26.0,
+                5,
+                age / 0.22,
+                5,
+                [255.0, 240.0, 200.0],
+            );
         }
     }
 
@@ -163,8 +175,16 @@ impl Man {
         // how fast he goes, and which way
         let was = s.p.run.p(s.p.sim_i(t - 0.1), s.k);
         let v: W2 = [(s.me[0] - was[0]) / 0.1, (s.me[1] - was[1]) / 0.1];
-        let fast = if s.f.in_fight { dmath::hypot(v[0], v[1]).min(4.0) } else { 0.0 };
-        let left = if fast > 0.25 { v[0] - v[1] < 0.0 } else { s.faces() < 0.0 };
+        let fast = if s.f.in_fight {
+            dmath::hypot(v[0], v[1]).min(4.0)
+        } else {
+            0.0
+        };
+        let left = if fast > 0.25 {
+            v[0] - v[1] < 0.0
+        } else {
+            s.faces() < 0.0
+        };
         let up = (s.me_z * ppu(s.cam(), s.me, 0.0)).max(0.0);
         // in the air they dangle under the ball
         let foot = ball.1 + r * st.sy.unwrap_or(1.0) + 9.0 * k;
@@ -174,7 +194,15 @@ impl Man {
             let step = (fast / 1.5).min(1.0);
             let lift = (dmath::sin(a)).max(0.0) * 4.0 * step;
             let run = dmath::cos(a) * 4.0 * step;
-            let q = (c.0 + side * 9.0 * k + run, foot - lift + if up > 2.0 { 2.0 * dmath::sin(9.0 * t + side) } else { 0.0 });
+            let q = (
+                c.0 + side * 9.0 * k + run,
+                foot - lift
+                    + if up > 2.0 {
+                        2.0 * dmath::sin(9.0 * t + side)
+                    } else {
+                        0.0
+                    },
+            );
             sprite(if i == 0 { "sandal_a" } else { "sandal_b" }).draw(
                 arr,
                 q,

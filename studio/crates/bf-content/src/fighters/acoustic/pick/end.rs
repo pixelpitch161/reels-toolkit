@@ -14,48 +14,13 @@ use bf_picture::scene::R_BALL as R;
 use super::act::Scene;
 use super::guitar::{HOLE, Lie, PIECES, SUNBURST, piece};
 use super::kit::{
-    CREAM, Lay, OUT, P2, PICKS, W2, YELLOW, arc, bubble, dist, lerp, lerp_p, line, pick_px, pop, ppu, put, px, rnd, shadow, spring,
-    sprite, ss, star, word,
+    CREAM, Lay, OUT, P2, PICKS, W2, YELLOW, arc, bubble, dist, lerp, lerp_p, line, pick_px, pop, ppu, put, px, rnd,
+    shadow, spring, sprite, ss, star, word,
 };
 use super::man::{HIGH, Man, OFF, TILT};
-
-/// Seconds from the end of the K.O.'s freeze until he stands in the middle with his guitar.
-const READY: f64 = 1.7;
-/// Beats from then on: the chord, the bow, the pick slips, it is in, he looks at us, he turns the guitar over, the first shake, one shake to the next.
-const CHORD: f64 = 1.0;
-const BOW: f64 = 2.6;
-const SLIP: f64 = 3.6;
-const PLINK: f64 = 4.8;
-const TURN: f64 = 7.0;
-const SHAKE: f64 = 8.5;
-const EACH: f64 = 2.5;
-/// Beats before all that if the pick is still on his head: the enemy says it, it slides, he sees it.
-const SAYS: f64 = 0.5;
-const SLIDES: f64 = 2.5;
-const SEES: f64 = 3.5;
-const LATE: f64 = 5.5;
-/// What falls out of it, one thing a shake; then only picks.
-const THINGS: [&str; 9] = ["coin", "sock", "keys", "sandwich", "glasses", "toaster", "dust_bunny", "plant", "gnome"];
-/// How long the pick flies to the winner's head (seconds), and beats until he sees it there, and from one try to tell to the next.
-const FLIES: f64 = 1.5;
-const TELLS: f64 = 5.0;
-const AGAIN: f64 = 9.0;
-
-/// Who won, and what the pick was doing.
-#[derive(Clone, Debug, Default)]
-pub(super) struct End {
-    won: bool,
-    /// He had found the pick.
-    found: bool,
-    /// The enemy had begun to tell him.
-    began: bool,
-    /// The K.O.'s freeze is over; when he begins; when everything comes back together.
-    hs: f64,
-    from: f64,
-    till: f64,
-    glide: f64,
-    beat: f64,
-}
+use crate::fighters::acoustic::ending::{
+    BOW, CHORD, EACH, Ending, FLIES, LATE, PLINK, SAYS, SEES, SHAKE, SLIDES, SLIP, THINGS, TURN,
+};
 
 /// His shatter parts, and how many of each.
 const PARTS: [(&str, usize); 2] = [("string", 4), ("sandal", 2)];
@@ -64,7 +29,11 @@ pub(super) fn parts() -> Vec<String> {
     (0..PIECES)
         .map(|i| format!("wood{i}"))
         .chain((0..6).map(|i| format!("pick{i}")))
-        .chain(PARTS.iter().flat_map(|&(kind, n)| std::iter::repeat_n(kind.to_string(), n)))
+        .chain(
+            PARTS
+                .iter()
+                .flat_map(|&(kind, n)| std::iter::repeat_n(kind.to_string(), n)),
+        )
         .collect()
 }
 
@@ -81,7 +50,9 @@ pub(super) fn part(arr: &mut Img<f32>, cam: &Cam, kind: &str, pos: V3, rot: f64,
         return true;
     }
     if let Some(i) = kind.strip_prefix("pick").and_then(|i| i.parse::<usize>().ok()) {
-        pick_px(c, rot, 11.0 * k, PICKS[i % 8], false, |x, y, col| put(arr, x, y, col, 1.0));
+        pick_px(c, rot, 11.0 * k, PICKS[i % 8], false, |x, y, col| {
+            put(arr, x, y, col, 1.0)
+        });
         return true;
     }
     match kind {
@@ -99,25 +70,21 @@ pub(super) fn part(arr: &mut Img<f32>, cam: &Cam, kind: &str, pos: V3, rot: f64,
     true
 }
 
-impl End {
-    pub(super) fn of(p: &PictureCtx, k: usize, found: bool, began: bool) -> End {
-        let beat = p.show.grid.beat;
-        let hs = p.t_hs;
-        End {
-            won: k == p.win,
-            found,
-            began,
-            hs,
-            from: hs + READY + if found { 0.0 } else { LATE * beat },
-            till: p.show.grid.t_reassemble,
-            glide: p.show.grid.t_glide,
-            beat,
-        }
-    }
+/// Who won, and what the pick was doing.
+#[derive(Clone, Debug, Default)]
+pub(super) struct End(Ending);
 
-    /// Beats since he began with his guitar.
-    fn b(&self, t: f64) -> f64 {
-        (t - self.from) / self.beat
+impl std::ops::Deref for End {
+    type Target = Ending;
+
+    fn deref(&self) -> &Ending {
+        &self.0
+    }
+}
+
+impl End {
+    pub(super) fn of(p: &PictureCtx, k: usize) -> End {
+        End(Ending::of(&p.show, &p.rec.events, k))
     }
 
     /// Whether his guitar covers his number.
@@ -133,11 +100,6 @@ impl End {
         })
     }
 
-    /// Whether there is time for shake `n`.
-    fn fits(&self, n: usize) -> bool {
-        self.from + (SHAKE + EACH * n as f64 + 1.2) * self.beat < self.till
-    }
-
     /// How he himself moves when he has won: his roll, and how he is squashed.
     pub(super) fn moves(&self, t: f64) -> (f64, f64, f64) {
         if !self.won || t < self.hs || t >= self.till {
@@ -145,7 +107,11 @@ impl End {
         }
         let b = self.b(t);
         let bow = ss(BOW, BOW + 0.7, b) * (1.0 - ss(SLIP + 0.1, SLIP + 0.35, b));
-        let mut sq = if b >= CHORD { 0.14 * spring((b - CHORD) * self.beat, 3.0, 8.0) } else { 0.0 };
+        let mut sq = if b >= CHORD {
+            0.14 * spring((b - CHORD) * self.beat, 3.0, 8.0)
+        } else {
+            0.0
+        };
         // he sees it on himself, and he hears it fall in
         for q in [SEES - LATE, PLINK] {
             if b >= q && (q > 0.0 || !self.found) {
@@ -192,7 +158,9 @@ impl End {
         if s.f.t < self.hs || s.f.t >= self.glide {
             return;
         }
-        let Some(b) = drawn.iter().find(|b| b.k == s.p.win) else { return };
+        let Some(b) = drawn.iter().find(|b| b.k == s.p.win) else {
+            return;
+        };
         if self.won {
             self.wins(s, arr, b);
         } else {
@@ -224,7 +192,11 @@ impl End {
             let seat = End::seat(ball, sy, ring);
             let foe = px(s.cam(), s.p.p_ko[1 - s.k], 0.1);
             if (SAYS..SLIDES + 0.3).contains(&q) {
-                let lines: &[&str] = if self.began { &["-HEAD."] } else { &["IT'S ON", "YOUR HEAD."] };
+                let lines: &[&str] = if self.began {
+                    &["-HEAD."]
+                } else {
+                    &["IT'S ON", "YOUR HEAD."]
+                };
                 let side = if foe.0 > c.0 { 1.0 } else { -1.0 };
                 bubble(
                     arr,
@@ -290,10 +262,22 @@ impl End {
             if b < at || !self.fits(n) || n > 40 {
                 break;
             }
-            self.thing(arr, n, self.lie(c, k, at).p(HOLE, 0.0), c, k, (b - at) * self.beat, gone);
+            self.thing(
+                arr,
+                n,
+                self.lie(c, k, at).p(HOLE, 0.0),
+                c,
+                k,
+                (b - at) * self.beat,
+                gone,
+            );
         }
         let l = self.lie(c, k, b);
-        let shake = if b >= CHORD { 4.5 * spring((b - CHORD) * self.beat, 17.0, 2.2) * (1.0 - ss(SLIP, PLINK, b)) } else { 0.0 };
+        let shake = if b >= CHORD {
+            4.5 * spring((b - CHORD) * self.beat, 17.0, 2.2) * (1.0 - ss(SLIP, PLINK, b))
+        } else {
+            0.0
+        };
         let st = SUNBURST.whole(&l, 4, shake);
         st.lay(arr, gone);
         let hole = l.p(HOLE, 0.0);
@@ -318,7 +302,11 @@ impl End {
             }
         }
         if b < SLIP {
-            let down = if b >= CHORD { 9.0 * (1.0 - ss(0.0, 0.3, (b - CHORD) * self.beat)) } else { -5.0 * ss(CHORD - 0.6, CHORD, b) };
+            let down = if b >= CHORD {
+                9.0 * (1.0 - ss(0.0, 0.3, (b - CHORD) * self.beat))
+            } else {
+                -5.0 * ss(CHORD - 0.6, CHORD, b)
+            };
             let h = hand(&l);
             up.draw(
                 arr,
@@ -351,7 +339,15 @@ impl End {
             }
             if b < TURN - 0.6 {
                 let kk = 2.0 * pop(age / 0.16);
-                word(arr, "PLINK", (c.0, c.1 + ball.rp + 44.0), kk, kk, YELLOW, 1.0 - ss(TURN - 1.2, TURN - 0.6, b));
+                word(
+                    arr,
+                    "PLINK",
+                    (c.0, c.1 + ball.rp + 44.0),
+                    kk,
+                    kk,
+                    YELLOW,
+                    1.0 - ss(TURN - 1.2, TURN - 0.6, b),
+                );
             }
             // a full beat: he looks at us
             if (PLINK + 0.7..TURN).contains(&b) {
@@ -376,12 +372,19 @@ impl End {
             const AT: [f64; 9] = [0.32, 0.62, 0.45, 0.8, 0.2, 0.55, 0.92, 0.7, 0.08];
             let th = PI * AT[i % 9];
             let far = 1.0 + 0.16 * (rnd(i as u64, 61) - 0.5) + 0.28 * ((i / 9) % 2) as f64;
-            (c.0 + 84.0 * k * far * dmath::cos(th), c.1 + 26.0 * k + 58.0 * k * far * dmath::sin(th))
+            (
+                c.0 + 84.0 * k * far * dmath::cos(th),
+                c.1 + 26.0 * k + 58.0 * k * far * dmath::sin(th),
+            )
         };
         let fall = |to: P2, i: u64| {
             let u = (age / (0.42 + 0.1 * rnd(i, 3))).min(1.0);
             let late = age - 0.45;
-            let hop = if (0.0..0.22).contains(&late) { 8.0 * dmath::sin(PI * late / 0.22) } else { 0.0 };
+            let hop = if (0.0..0.22).contains(&late) {
+                8.0 * dmath::sin(PI * late / 0.22)
+            } else {
+                0.0
+            };
             let q = arc(hole, to, 26.0, u);
             ((q.0, q.1 - hop), u)
         };
@@ -389,7 +392,11 @@ impl End {
             let to = spot(n);
             let (q, u) = fall(to, n as u64);
             shadow(arr, (to.0, to.1 + 8.0), 11.0, 4.0, 0.32 * u * a);
-            let th = if *name == "gnome" || *name == "plant" { TAU * (1.0 - u) } else { 2.0 * TAU * (1.0 - u) + 0.3 * (rnd(n as u64, 9) - 0.5) };
+            let th = if *name == "gnome" || *name == "plant" {
+                TAU * (1.0 - u)
+            } else {
+                2.0 * TAU * (1.0 - u) + 0.3 * (rnd(n as u64, 9) - 0.5)
+            };
             let big = if *name == "coin" { 1.5 } else { 1.0 };
             sprite(name).draw(
                 arr,
@@ -409,7 +416,14 @@ impl End {
             let to = (to.0 + 16.0 * (rnd(id, 1) - 0.5), to.1 + 10.0 * (rnd(id, 2) - 0.5));
             let (q, u) = fall(to, id);
             shadow(arr, (to.0, to.1 + 4.0), 5.0, 2.2, 0.32 * u * a);
-            pick_px(q, TAU * rnd(id, 4) + 8.0 * (1.0 - u), 13.0, PICKS[id as usize % 8], false, |x, y, col| put(arr, x, y, col, a));
+            pick_px(
+                q,
+                TAU * rnd(id, 4) + 8.0 * (1.0 - u),
+                13.0,
+                PICKS[id as usize % 8],
+                false,
+                |x, y, col| put(arr, x, y, col, a),
+            );
         }
     }
 
@@ -449,7 +463,16 @@ impl End {
                 },
             );
             if late < 0.22 {
-                star(arr, (seat.0, seat.1 + 8.0), 14.0, 26.0, 5, late / 0.22, 5, [255.0, 240.0, 200.0]);
+                star(
+                    arr,
+                    (seat.0, seat.1 + 8.0),
+                    14.0,
+                    26.0,
+                    5,
+                    late / 0.22,
+                    5,
+                    [255.0, 240.0, 200.0],
+                );
             }
         } else if back < 1.0 {
             let q = arc(seat, start, HIGH, back);
@@ -464,12 +487,17 @@ impl End {
         }
         // he tries to tell it: shorter every time
         let floor = px(s.cam(), s.p.p_ko[s.k], 0.1);
-        for (i, lines) in [&["IT'S ON", "YOUR-"][..], &["ON YOUR-"], &["YOUR-"], &["..."]].into_iter().enumerate() {
-            let q = (late / self.beat) - (TELLS - 3.0) - AGAIN * i as f64;
-            let end = self.till - 0.2;
-            if !(0.0..3.0).contains(&q) || t + (2.8 - q).max(0.0) * self.beat > end + 0.5 {
+        for (i, lines) in [&["IT'S ON", "YOUR-"][..], &["ON YOUR-"], &["YOUR-"], &["..."]]
+            .into_iter()
+            .enumerate()
+        {
+            let Some(q) = self
+                .tries(i)
+                .map(|a| (t - a) / self.beat)
+                .filter(|q| (0.0..3.0).contains(q))
+            else {
                 continue;
-            }
+            };
             // up, and it falls flat again
             let drop = ss(2.3, 2.9, q);
             let side = if floor.0 > ball.s.0 { 1.0 } else { -1.0 };

@@ -15,8 +15,8 @@ use bf_picture::scene::R_BALL as R;
 
 use super::act::{Act, Ball, Pose, Scene};
 use super::kit::{
-    CREAM, GREEN, Mask, OUT, P2, Stamp, W2, WHITE, YELLOW, deep, dim, dist, fill, hp_ring, lerp, line, mix, pop, ppu, puff, px, rnd,
-    round, spring, ss, star, word,
+    CREAM, GREEN, Mask, OUT, P2, Stamp, W2, WHITE, YELLOW, deep, dim, dist, fill, hp_ring, lerp, line, mix, pop, ppu,
+    puff, px, rnd, round, spring, ss, star, word,
 };
 
 /// Beats, as the fight has them.
@@ -36,10 +36,20 @@ const TIP: f64 = 2.75;
 const WIDE: f64 = 42.0;
 const HALF_SAID: f64 = 0.55;
 /// The knuckles' places: up the neck from the index finger's, along the hand, high; how big.
-const KNUCKLES: [(f64, f64, f64); 4] = [(0.0, -4.75, 27.0), (1.25, -4.95, 25.0), (2.1, -4.95, 24.0), (2.85, -4.7, 21.0)];
+const KNUCKLES: [(f64, f64, f64); 4] = [
+    (0.0, -4.75, 27.0),
+    (1.25, -4.95, 25.0),
+    (2.1, -4.95, 24.0),
+    (2.85, -4.7, 21.0),
+];
 const KNUCKLE_Z: f64 = 0.9;
 /// Skin, from the light to the shade; a nail: its white, its pink, its shade.
-const SKIN: [V3; 4] = [[250.0, 204.0, 154.0], [238.0, 178.0, 122.0], [190.0, 122.0, 74.0], [140.0, 82.0, 48.0]];
+const SKIN: [V3; 4] = [
+    [250.0, 204.0, 154.0],
+    [238.0, 178.0, 122.0],
+    [190.0, 122.0, 74.0],
+    [140.0, 82.0, 48.0],
+];
 const NAIL: [V3; 3] = [[255.0, 240.0, 224.0], [255.0, 214.0, 190.0], [226.0, 168.0, 140.0]];
 /// The neck: rosewood and its grain, a fret's shadow, silver and shine, bronze and steel strings, bone.
 const WOOD: [V3; 2] = [[96.0, 48.0, 32.0], [82.0, 39.0, 27.0]];
@@ -127,9 +137,15 @@ impl Grip {
 
     /// The index finger's lane at `t`.
     fn lane_at(&self, t: f64, beat: f64) -> f64 {
-        let Some((t1, c1)) = self.lane.filter(|l| t >= l.0) else { return self.root };
+        let Some((t1, c1)) = self.lane.filter(|l| t >= l.0) else {
+            return self.root;
+        };
         let u = ss(t1, t1 + (LOCK - LANE) * beat, t);
-        lerp(lerp(self.root, c1, ss(t1, t1 + 0.2 * beat, t)), self.locked.unwrap_or(c1), u)
+        lerp(
+            lerp(self.root, c1, ss(t1, t1 + 0.2 * beat, t)),
+            self.locked.unwrap_or(c1),
+            u,
+        )
     }
 
     /// How far the hand is drawn back over the ropes (ring units).
@@ -316,7 +332,9 @@ impl Press {
         // it trembles from the first strum until it presses harder
         let shiver = match (g.buzz, g.press) {
             (Some(tb), tp) if t >= tb && tp.is_none_or(|tp| t < tp) => 1.3 * dmath::sin(TAU * 13.0 * t),
-            (_, Some(tp)) if g.clean.is_none_or(|c| t < c.0) => 0.8 * dmath::sin(TAU * 17.0 * t) * (1.0 - ss(tp, tp + 0.3, t)),
+            (_, Some(tp)) if g.clean.is_none_or(|c| t < c.0) => {
+                0.8 * dmath::sin(TAU * 17.0 * t) * (1.0 - ss(tp, tp + 0.3, t))
+            }
             _ => 0.0,
         };
         let pressed = g.press.map_or(0.0, |tp| ss(tp, tp + 0.12, t)) * (1.0 - lift);
@@ -343,7 +361,11 @@ impl Press {
             // (it gives a little as it lands)
             let tap = 0.12 * spring((b - LANDS[i]) * beat, 6.0, 9.0);
             Finger {
-                a: at(base + KNUCKLES[i + 1].0, KNUCKLES[i + 1].1 + 0.15, KNUCKLE_Z + 0.4 * raise),
+                a: at(
+                    base + KNUCKLES[i + 1].0,
+                    KNUCKLES[i + 1].1 + 0.15,
+                    KNUCKLE_Z + 0.4 * raise,
+                ),
                 b: tip(g.root + up_neck + out, along + tap, raise),
                 w: w * k,
                 z: raise,
@@ -354,7 +376,11 @@ impl Press {
         Pose4 {
             fingers: [index, other(0), other(1), other(2)],
             knuckles: KNUCKLES.map(|(up_neck, along, _)| at(base + up_neck, along, KNUCKLE_Z)),
-            back: [at(base + 0.7, -5.7, KNUCKLE_Z), at(base + 2.0, -5.75, KNUCKLE_Z), at(base + 1.2, -10.5, KNUCKLE_Z)],
+            back: [
+                at(base + 0.7, -5.7, KNUCKLE_Z),
+                at(base + 2.0, -5.75, KNUCKLE_Z),
+                at(base + 1.2, -10.5, KNUCKLE_Z),
+            ],
             k,
         }
     }
@@ -366,16 +392,16 @@ impl Press {
         let mut st = Stamp::new(c, far, far);
         let k = q.k;
         let wrist = |x: f64, y: f64| {
-            let (a, b) = (((q.back[0].0 + q.back[1].0) / 2.0, (q.back[0].1 + q.back[1].1) / 2.0), q.back[2]);
+            let (a, b) = (
+                ((q.back[0].0 + q.back[1].0) / 2.0, (q.back[0].1 + q.back[1].1) / 2.0),
+                q.back[2],
+            );
             let l2 = (b.0 - a.0) * (b.0 - a.0) + (b.1 - a.1) * (b.1 - a.1);
             let u = (((x - a.0) * (b.0 - a.0) + (y - a.1) * (b.1 - a.1)) / l2.max(1.0)).clamp(0.0, 1.0);
             dist((x, y), (a.0 + u * (b.0 - a.0), a.1 + u * (b.1 - a.1))) < lerp(56.0, 40.0, (3.0 * u).min(1.0)) * k
         };
         let m = st.mask(|x, y| {
-            q.knuckles
-                .iter()
-                .zip(KNUCKLES)
-                .any(|(p, n)| dist((x, y), *p) < n.2 * k)
+            q.knuckles.iter().zip(KNUCKLES).any(|(p, n)| dist((x, y), *p) < n.2 * k)
                 || q.back[..2].iter().any(|p| dist((x, y), *p) < 44.0 * k)
                 || wrist(x, y)
         });
@@ -399,7 +425,11 @@ impl Press {
     /// Whether finger `i` (0 the index finger) stands in front of somebody at `q`.
     fn before(g: &Grip, i: usize, lane: f64, q: W2) -> bool {
         let [across, along] = g.hand.local(q);
-        let (x, tip) = if i == 0 { (lane, TIP) } else { (g.root + OTHERS[i - 1].0, OTHERS[i - 1].1) };
+        let (x, tip) = if i == 0 {
+            (lane, TIP)
+        } else {
+            (g.root + OTHERS[i - 1].0, OTHERS[i - 1].1)
+        };
         if along > tip + 0.35 {
             return false;
         }
@@ -450,7 +480,11 @@ impl Act for Press {
     fn ball(&self, _p: &PictureCtx, t: f64, own: bool, pose: &Pose) -> Option<Ball> {
         let g = self.now(t)?;
         if own {
-            let strum = [g.buzz, g.clean.map(|c| c.0)].into_iter().flatten().filter(|q| *q <= t).fold(f64::NEG_INFINITY, f64::max);
+            let strum = [g.buzz, g.clean.map(|c| c.0)]
+                .into_iter()
+                .flatten()
+                .filter(|q| *q <= t)
+                .fold(f64::NEG_INFINITY, f64::max);
             let mut b = Ball::up(pose.me_z);
             let age = t - strum;
             if age < 0.4 {
@@ -480,7 +514,10 @@ impl Act for Press {
             let w = 0.35 * spring(t - tc, 6.0, 5.0);
             let mut b = Ball::up(pose.foe_z).squash(1.0 + w, 1.0 - w);
             b.near = 0.0;
-            b.turn = 3.0 * TAU * ss(0.0, 1.0, (t - tc) / (stop - tc).max(1e-6)) * if g.hand == Hand::Right { -1.0 } else { 1.0 };
+            b.turn = 3.0
+                * TAU
+                * ss(0.0, 1.0, (t - tc) / (stop - tc).max(1e-6))
+                * if g.hand == Hand::Right { -1.0 } else { 1.0 };
             return Some(b);
         }
         None
@@ -497,7 +534,10 @@ impl Act for Press {
         let (from, to) = (edge(from), edge(to));
         let lane = g.lane_at(t, beat);
         // what each string does: how far it swings, from the finger to where he strums
-        let ring = |ts: Option<f64>, much: f64, damp: f64| ts.filter(|q| t >= *q).map_or(0.0, |q| much * dmath::exp(-damp * (t - q)));
+        let ring = |ts: Option<f64>, much: f64, damp: f64| {
+            ts.filter(|q| t >= *q)
+                .map_or(0.0, |q| much * dmath::exp(-damp * (t - q)))
+        };
         let clean = ring(g.clean.map(|c| c.0), 0.17, 2.4);
         let buzz = ring(g.buzz, 0.13, 3.5);
         let swing: [f64; 6] = std::array::from_fn(|i| {
@@ -517,7 +557,11 @@ impl Act for Press {
                 continue;
             }
             let up = a - g.root;
-            let mut out = if ((l * 9.0 + 0.6 * dmath::sin(2.0 * a)).floor() as i64).rem_euclid(3) == 0 { WOOD[1] } else { WOOD[0] };
+            let mut out = if ((l * 9.0 + 0.6 * dmath::sin(2.0 * a)).floor() as i64).rem_euclid(3) == 0 {
+                WOOD[1]
+            } else {
+                WOOD[0]
+            };
             if up < NUT {
                 // the head begins behind the nut
                 out = out.map(|v| v * 0.62);
@@ -570,7 +614,13 @@ impl Act for Press {
                     out = if d.abs() < w {
                         let base = if i < 4 { BRONZE } else { STEEL };
                         let wound = i < 4 && ((a * 16.0).floor() as i64).rem_euclid(2) == 0;
-                        let v = if d < -0.3 * w { 1.12 } else if wound { 0.82 } else { 1.0 };
+                        let v = if d < -0.3 * w {
+                            1.12
+                        } else if wound {
+                            0.82
+                        } else {
+                            1.0
+                        };
                         mix(base.map(|q| q * v), WHITE, 0.45 * glow * env)
                     } else {
                         SILVER[0]
@@ -605,7 +655,11 @@ impl Act for Press {
             out.push((foe - 0.005, HEALTH));
         }
         // the far one first
-        let order: [u32; 4] = if g.hand == Hand::Right { [0, 1, 2, 3] } else { [3, 2, 1, 0] };
+        let order: [u32; 4] = if g.hand == Hand::Right {
+            [0, 1, 2, 3]
+        } else {
+            [3, 2, 1, 0]
+        };
         let mut last = f64::INFINITY;
         for i in order {
             let front = i == 0 && g.under(s.t) || Self::before(g, i as usize, lane, s.foe);
@@ -716,7 +770,15 @@ impl Act for Press {
             if (0.0..0.75).contains(&age) && g.clean.is_none_or(|c| t < c.0) {
                 let k = pop(age / 0.12);
                 let jit = |n: u64| 5.0 * (rnd((age * 24.0) as u64, n) - 0.5) * (1.0 - age / 0.75);
-                word(arr, "BZZT", (low.0 + jit(1), low.1 + jit(2)), 3.0 * k, 3.0 * k, YELLOW, 1.0 - ss(0.62, 0.75, age));
+                word(
+                    arr,
+                    "BZZT",
+                    (low.0 + jit(1), low.1 + jit(2)),
+                    3.0 * k,
+                    3.0 * k,
+                    YELLOW,
+                    1.0 - ss(0.62, 0.75, age),
+                );
             }
             // a drop of sweat, down the side of the finger
             let u = (t - tb - 0.25 * beat) / (0.8 * beat);
@@ -731,7 +793,15 @@ impl Act for Press {
             let age = t - tc;
             if (0.0..1.0).contains(&age) {
                 let k = pop(age / 0.16);
-                word(arr, "F", (low.0, low.1 + 6.0), 6.0 * k, 6.0 * k, GREEN, 1.0 - ss(0.8, 1.0, age));
+                word(
+                    arr,
+                    "F",
+                    (low.0, low.1 + 6.0),
+                    6.0 * k,
+                    6.0 * k,
+                    GREEN,
+                    1.0 - ss(0.8, 1.0, age),
+                );
                 if age < 0.3 {
                     star(arr, (low.0, low.1 + 6.0), 34.0, 64.0, 8, age / 0.3, 12, CREAM);
                 }
@@ -746,10 +816,17 @@ impl Act for Press {
                     }
                     let q = s.p.run.p(s.p.sim_i(tc + at), 1 - s.k);
                     let c = px(s.cam(), q, 0.3);
-                    let c = (c.0 + 20.0 * (rnd(i, 1) - 0.5), c.1 + 12.0 * (rnd(i, 2) - 0.5) - 22.0 * u);
+                    let c = (
+                        c.0 + 20.0 * (rnd(i, 1) - 0.5),
+                        c.1 + 12.0 * (rnd(i, 2) - 0.5) - 22.0 * u,
+                    );
                     let r = 2.5 + 3.5 * rnd(i, 3);
                     round(c, r, r, |x, y, d| {
-                        let col = if d > 0.55 { [236.0, 248.0, 255.0] } else { [170.0, 214.0, 240.0] };
+                        let col = if d > 0.55 {
+                            [236.0, 248.0, 255.0]
+                        } else {
+                            [170.0, 214.0, 240.0]
+                        };
                         super::kit::put(arr, x, y, col, if d > 0.55 { 1.0 - u } else { 0.35 * (1.0 - u) });
                     });
                 }
@@ -796,8 +873,19 @@ fn drop(arr: &mut Img<f32>, c: P2, r: f64) {
     }
     for (more, col) in [(1.6, OUT), (0.0, [110.0, 190.0, 250.0])] {
         let r = r + more;
-        fill(arr, &[(c.0, c.1 - 2.2 * r), (c.0 + 0.85 * r, c.1 - 0.3 * r), (c.0 - 0.85 * r, c.1 - 0.3 * r)], col, 1.0);
+        fill(
+            arr,
+            &[
+                (c.0, c.1 - 2.2 * r),
+                (c.0 + 0.85 * r, c.1 - 0.3 * r),
+                (c.0 - 0.85 * r, c.1 - 0.3 * r),
+            ],
+            col,
+            1.0,
+        );
         round(c, r, r, |x, y, _| super::kit::put(arr, x, y, col, 1.0));
     }
-    round((c.0 - 0.3 * r, c.1 - 0.1 * r), 0.3 * r, 0.4 * r, |x, y, _| super::kit::put(arr, x, y, WHITE, 1.0));
+    round((c.0 - 0.3 * r, c.1 - 0.1 * r), 0.3 * r, 0.4 * r, |x, y, _| {
+        super::kit::put(arr, x, y, WHITE, 1.0)
+    });
 }

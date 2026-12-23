@@ -12,7 +12,8 @@ use bf_picture::img::Img;
 use bf_picture::ring::PictureCtx;
 
 pub(super) use super::draw::{
-    P2, W2, arc, deep, dim, dirv, dist, fill, lerp, lerp_p, lerp2, line, mix, polar, pop, ppu, puff, put, px, rnd, round, shadow, spring, ss, star,
+    P2, W2, arc, deep, dim, dirv, dist, fill, lerp, lerp_p, lerp2, line, mix, polar, pop, ppu, puff, put, px, rnd,
+    round, shadow, spring, ss, star,
 };
 
 /// The outline of everything of his, nearly black brown; the cream line inside it; fresh, broken wood.
@@ -138,7 +139,13 @@ pub(super) struct Stamp {
 impl Stamp {
     /// An empty one, `rx` and `ry` pixels to each side of `c`, cut to the frame.
     pub(super) fn new(c: P2, rx: f64, ry: f64) -> Stamp {
-        let bound = |v: f64, most: usize| if v.is_finite() { v.clamp(0.0, most as f64) as i64 } else { 0 };
+        let bound = |v: f64, most: usize| {
+            if v.is_finite() {
+                v.clamp(0.0, most as f64) as i64
+            } else {
+                0
+            }
+        };
         let (x0, x1) = (bound((c.0 - rx).floor(), W), bound((c.0 + rx).ceil(), W));
         let (y0, y1) = (bound((c.1 - ry).floor(), H), bound((c.1 + ry).ceil(), H));
         let (w, h) = ((x1 - x0).max(0) as usize, (y1 - y0).max(0) as usize);
@@ -156,10 +163,7 @@ impl Stamp {
         let mut on = Vec::with_capacity(self.w * self.h);
         for y in 0..self.h {
             for x in 0..self.w {
-                on.push(f(
-                    (self.x0 + x as i64) as f64 + 0.5,
-                    (self.y0 + y as i64) as f64 + 0.5,
-                ));
+                on.push(f((self.x0 + x as i64) as f64 + 0.5, (self.y0 + y as i64) as f64 + 0.5));
             }
         }
         Mask {
@@ -184,10 +188,7 @@ impl Stamp {
             for x in 0..self.w {
                 let i = y * self.w + x;
                 if m.on[i] {
-                    let c = f(
-                        (self.x0 + x as i64) as f64 + 0.5,
-                        (self.y0 + y as i64) as f64 + 0.5,
-                    );
+                    let c = f((self.x0 + x as i64) as f64 + 0.5, (self.y0 + y as i64) as f64 + 0.5);
                     self.px[i] = Some(c.map(|v| v as f32));
                 }
             }
@@ -444,7 +445,9 @@ pub(super) fn print(arr: &mut Img<f32>, s: &str, at: P2, sc: f64, col: V3, a: f6
 
 /// Where a thing `half` its size may lie so that it is whole on the picture, clear of the HUD's rows.
 pub(super) fn keep(c: P2, half: P2) -> P2 {
-    let fit = |v: f64, half: f64, lo: f64, hi: f64| v.clamp((lo + half).min((lo + hi) / 2.0), (hi - half).max((lo + hi) / 2.0));
+    let fit = |v: f64, half: f64, lo: f64, hi: f64| {
+        v.clamp((lo + half).min((lo + hi) / 2.0), (hi - half).max((lo + hi) / 2.0))
+    };
     (fit(c.0, half.0, 4.0, W as f64 - 4.0), fit(c.1, half.1, 100.0, 520.0))
 }
 
@@ -536,7 +539,10 @@ pub(super) fn tag(arr: &mut Img<f32>, s: &str, from: P2, th: f64, sc: f64) {
     let hang = 5.0 + 4.0 * sc;
     let eye = (from.0 + hang * dmath::sin(th), from.1 + hang * dmath::cos(th));
     line(arr, from, eye, 1.0, CREAM, 0.9);
-    let c = keep((eye.0 + 0.5 * dmath::sin(th) * h, eye.1 + h / 2.0 - 1.0), (w / 2.0 + 2.0, h / 2.0 + 2.0));
+    let c = keep(
+        (eye.0 + 0.5 * dmath::sin(th) * h, eye.1 + h / 2.0 - 1.0),
+        (w / 2.0 + 2.0, h / 2.0 + 2.0),
+    );
     let c = (c.0.round(), c.1.round());
     let mut st = Stamp::new(c, w / 2.0 + 3.0, h / 2.0 + 3.0);
     let body = st.mask(|x, y| {
@@ -576,7 +582,19 @@ pub(super) fn hp_ring(arr: &mut Img<f32>, c: P2, r: P2, w: f64, col: V3, hp: f64
             let a = dmath::atan2(dx / r.0.max(1.0), -dy / r.1.max(1.0)).rem_euclid(dmath::TAU) / dmath::TAU;
             let on = a <= hp;
             let rim = !within(dx, dy, w) && !on;
-            put(arr, x, y, if on { col } else if rim { pale } else { gone }, 1.0);
+            put(
+                arr,
+                x,
+                y,
+                if on {
+                    col
+                } else if rim {
+                    pale
+                } else {
+                    gone
+                },
+                1.0,
+            );
         }
     }
 }

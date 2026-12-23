@@ -12,6 +12,8 @@
 //! The solo picks each single note and strums each chord (the config's `SOLO` entry whose note is a tuple: a fight
 //! file's `[beat, [note, ...], beats]`), down on the beat and up on the off-beats.
 
+use std::sync::Arc;
+
 use bf_core::dmath;
 use bf_core::fightfile::SoloNote;
 use bf_core::harmony::{HarmonyError, parse_chord};
@@ -21,8 +23,12 @@ use bf_sound::mix::{Mix, Sig};
 use bf_sound::music::{MusicCtx, MusicError, Samples, event_int, event_is, event_is_str, event_number, noise_seed};
 use bf_sound::synth::{self, FILTER_O, THUD_SEED, WHOOSH_RISE, WHOOSH_SEED};
 use bf_sound::traits::{Bed, Played, Sound};
+use bf_sound::voice::engine2::play::Play;
 
 use crate::fighters::shared::keyed::{HARMONIC_MINOR, keyed};
+
+mod pick;
+mod wood;
 
 /// The name the part's errors carry.
 const H: &str = "ACOUSTIC";
@@ -279,7 +285,7 @@ impl Sound for AcousticSound {
     }
 
     /// `voice(m, dur, vel=0.85)`: `self.note(m, dur, max(0.6, dur + 0.3), vel)`.
-    fn voice(&self, ctx: &MusicCtx, m: f64, dur: f64, vel: f64) -> Result<std::sync::Arc<[f64]>, MusicError> {
+    fn voice(&self, ctx: &MusicCtx, m: f64, dur: f64, vel: f64) -> Result<Arc<[f64]>, MusicError> {
         Ok(self.note(ctx, m, dur, py_max(0.6, dur + 0.3), vel)?.into())
     }
 
@@ -312,8 +318,32 @@ impl Sound for AcousticSound {
         Ok(())
     }
 
+    /// A note of the written part, as the second form plays it.
+    fn written_note(&self, ctx: &MusicCtx, play: &Play, cap: f64, t: f64) -> Option<Result<Arc<[f64]>, MusicError>> {
+        self.written_form2(ctx, play, cap, t).map(|x| x.map(Arc::from))
+    }
+
+    /// The second form's moves, once the band and the tunes are in the mix.
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        if self.second_form(ctx) {
+            self.fight_form2(ctx, mix)?;
+        }
+        Ok(())
+    }
+
+    /// The second form's ending, over the winner's music.
+    fn last_bar(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.second_form(ctx) {
+            self.after_form2(ctx, mix)?;
+        }
+        Ok(())
+    }
+
     /// Bar 1's chord strummed on the count-in.
     fn count_in(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.second_form(ctx) {
+            return self.count_in_form2(ctx, mix);
+        }
         let ch = self.chord_of_bar(ctx, 1)?;
         let bus = self.bus(ctx);
         for (tc, _) in ctx.show.grid.count.iter().take(3) {
@@ -332,6 +362,10 @@ impl Sound for AcousticSound {
     /// FINGERPICK whips are single picked notes up the chord, a landed whip a harmonic ping; BIG STRUM one giant
     /// strum; CAPO a metal click and a ring.
     fn play(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.second_form(ctx) {
+            // (all of it comes later: see `give_way`)
+            return Ok(());
+        }
         let k = self.k;
         let bus = self.bus(ctx);
         let pan = self.pan();
@@ -487,6 +521,9 @@ impl Sound for AcousticSound {
 
     /// The strings snapping, top to bottom, and the body cracking.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.second_form(ctx) {
+            return self.slack(ctx, mix);
+        }
         let t_hs = ctx.show.t_hs;
         let snap = [64, 59, 55, 50, 45, 40];
         for (j, &m) in snap.iter().enumerate() {

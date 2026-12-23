@@ -11,8 +11,8 @@ use bf_picture::scene::R_BALL as R;
 use super::act::{Act, Ball, Pose, Scene, floor_ang, turn};
 use super::guitar::{Guitar, LEN, Lie, MID, PIECES, piece};
 use super::kit::{
-    CREAM, GREEN, Lay, OUT, P2, Stamp, W2, WHITE, YELLOW, arc, bubble, deep, dirv, lerp, lerp_p, line, mix, pop, puff, px, rnd, shadow,
-    spring, sprite, ss, star, tag, word,
+    CREAM, GREEN, Lay, OUT, P2, Stamp, W2, WHITE, YELLOW, arc, bubble, deep, dirv, lerp, lerp_p, line, mix, pop, puff,
+    px, rnd, shadow, spring, sprite, ss, star, tag, word,
 };
 
 /// The price tags, by the engine's numbers.
@@ -21,7 +21,16 @@ const GOLD: i64 = 2;
 const MUSEUM: i64 = 4;
 const TOY: i64 = 5;
 /// What falls out, by the engine's numbers.
-const THINGS: [&str; 8] = ["dust_bunny", "keys", "sock", "gnome", "toaster", "sandwich", "glasses", "plant"];
+const THINGS: [&str; 8] = [
+    "dust_bunny",
+    "keys",
+    "sock",
+    "gnome",
+    "toaster",
+    "sandwich",
+    "glasses",
+    "plant",
+];
 const GNOME: usize = 3;
 /// Beats before the blow its shadow shows; the blow's own swing; from the blow to the slam.
 const SHADOW: f64 = 2.0;
@@ -244,7 +253,16 @@ impl Smash {
     }
 
     /// The pieces of a guitar, `age` seconds after it broke at `at` (ring frame), thrown along `u` with force `f`.
-    fn pieces(&self, s: &Scene<'_>, g: &Go, i: usize, at: W2, u: W2, f: f64, age: f64) -> Option<(f64, P2, f64, f64, f64)> {
+    fn pieces(
+        &self,
+        s: &Scene<'_>,
+        g: &Go,
+        i: usize,
+        at: W2,
+        u: W2,
+        f: f64,
+        age: f64,
+    ) -> Option<(f64, P2, f64, f64, f64)> {
         let q = g.n as u64 * 97 + i as u64 * 13;
         let r = |n: u64| rnd(q, n);
         // off the ropes and up, then two bounces
@@ -412,7 +430,9 @@ impl Act for Smash {
             {
                 // he stretches into it
                 let u = ((t - q.t) / (g.t_hit - q.t).max(1e-6)).clamp(0.0, 1.0);
-                return Some(Ball::up(pose.me_z).squash(1.0 - 0.1 * dmath::sin(PI * u), 1.0 + 0.12 * dmath::sin(PI * u)));
+                return Some(
+                    Ball::up(pose.me_z).squash(1.0 - 0.1 * dmath::sin(PI * u), 1.0 + 0.12 * dmath::sin(PI * u)),
+                );
             }
             if let Some(&q) = g.strums.iter().rfind(|q| **q <= t)
                 && t - q < 0.3
@@ -448,7 +468,10 @@ impl Act for Smash {
             if g.worn(s.t) {
                 let near = if s.foe_z > 0.02 { 0.6 } else { 0.0 };
                 // (a ball that is over everything is painted where it would be on the floor)
-                out.push((deep(s.cam(), s.foe, R) - near + 0.02, id + if g.tag == TOY { HAT } else { WORN }));
+                out.push((
+                    deep(s.cam(), s.foe, R) - near + 0.02,
+                    id + if g.tag == TOY { HAT } else { WORN },
+                ));
             }
             if let Some((t, _, at, _)) = g.drop
                 && s.t >= t
@@ -491,15 +514,31 @@ impl Act for Smash {
                 };
                 let (st, m) = Guitar::shape(&l);
                 let locked = g.lock.is_some_and(|q| s.t >= q.t);
-                let blink = if left < 1.0 && ((s.t * 14.0) as i64) % 2 == 0 || locked { 1.0 } else { 0.7 };
-                Stamp::shadow_of(&m, &st, arr, lerp(0.8, 0.5, near), Some((CREAM, blink * ss(0.0, 0.15, near))));
+                let blink = if left < 1.0 && ((s.t * 14.0) as i64) % 2 == 0 || locked {
+                    1.0
+                } else {
+                    0.7
+                };
+                Stamp::shadow_of(
+                    &m,
+                    &st,
+                    arr,
+                    lerp(0.8, 0.5, near),
+                    Some((CREAM, blink * ss(0.0, 0.15, near))),
+                );
             }
             WORN => {
                 let l = Self::on_foe(s);
                 let c = px(s.cam(), s.foe, 0.0);
                 if s.foe_z < 1.2 {
                     let d = dirv(l.ang);
-                    shadow(arr, (c.0 + 20.0 * d[0], c.1 + 16.0 * d[1] + 3.0), 58.0 * l.k, 26.0 * l.k, 0.34);
+                    shadow(
+                        arr,
+                        (c.0 + 20.0 * d[0], c.1 + 16.0 * d[1] + 3.0),
+                        58.0 * l.k,
+                        26.0 * l.k,
+                        0.34,
+                    );
                 }
                 let (back, _) = wood.worn(&l, s.ball_r(s.foe), Self::sounds(g, s.t), g.n as u64 * 7);
                 back.lay(arr, 1.0);
@@ -585,7 +624,14 @@ impl Act for Smash {
                         for i in 3..12 {
                             let a = dir + sg * 0.09 * f64::from(i);
                             let p = |a: f64| (me.0 + rr * dmath::cos(a), me.1 + rr * dmath::sin(a) * 0.95);
-                            line(arr, p(a), p(a + sg * 0.09), 2.0, WHITE, 0.55 * (1.0 - f64::from(i) / 12.0));
+                            line(
+                                arr,
+                                p(a),
+                                p(a + sg * 0.09),
+                                2.0,
+                                WHITE,
+                                0.55 * (1.0 - f64::from(i) / 12.0),
+                            );
                         }
                     }
                 }
@@ -650,7 +696,11 @@ impl Smash {
             let c = (me.0 - 4.0, me.1 - s.ball_r(s.me) - 34.0);
             sprite("toy_guitar").draw(
                 arr,
-                if front { lerp_p(c, l.at, ss(0.0, 0.2, s.t - g.lock.map_or(s.t, |q| q.t))) } else { c },
+                if front {
+                    lerp_p(c, l.at, ss(0.0, 0.2, s.t - g.lock.map_or(s.t, |q| q.t)))
+                } else {
+                    c
+                },
                 &Lay {
                     k: (1.4 * l.k, 1.4 * l.k),
                     th: l.ang,
@@ -658,15 +708,24 @@ impl Smash {
                 },
             );
         } else {
-            let quiver = if g.misses > 0 { 4.0 * spring(b * s.beat, 15.0, 5.0) } else { 0.0 };
-            wood.whole(&l, if l.sq < 0.95 { (8.0 * l.k) as usize } else { 3 }, quiver).lay(arr, 1.0);
+            let quiver = if g.misses > 0 {
+                4.0 * spring(b * s.beat, 15.0, 5.0)
+            } else {
+                0.0
+            };
+            wood.whole(&l, if l.sq < 0.95 { (8.0 * l.k) as usize } else { 3 }, quiver)
+                .lay(arr, 1.0);
             if g.long && g.tag == GOLD && (0.6..3.0).contains(&b) {
                 // himself, in gold: the ring, the glass and something red on top
                 let c = l.p(MID, 0.0);
                 let a = 0.8 * ss(0.6, 0.9, b) * (1.0 - ss(2.8, 3.0, b));
                 let r = 21.0 * l.k;
                 super::kit::round(c, r, r, |x, y, d| {
-                    let col = if d > 0.68 { s.p.col[s.k] } else { mix([206.0, 214.0, 196.0], [255.0, 226.0, 120.0], 0.35) };
+                    let col = if d > 0.68 {
+                        s.p.col[s.k]
+                    } else {
+                        mix([206.0, 214.0, 196.0], [255.0, 226.0, 120.0], 0.35)
+                    };
                     super::kit::put(arr, x, y, col, a);
                 });
                 let th = -0.28 * (1.0 - self.preens(s.t));
@@ -681,7 +740,14 @@ impl Smash {
                     },
                 );
                 for (o, w) in [(-9.0, 3.0), (-2.0, 1.5)] {
-                    line(arr, l.p(MID + 30.0 + o, -30.0), l.p(MID - 30.0 + o, 26.0), w, WHITE, 0.5 * a);
+                    line(
+                        arr,
+                        l.p(MID + 30.0 + o, -30.0),
+                        l.p(MID - 30.0 + o, 26.0),
+                        w,
+                        WHITE,
+                        0.5 * a,
+                    );
                 }
             }
         }
@@ -697,8 +763,18 @@ impl Smash {
         }
         let swing = 0.6 * spring((b - 0.25) * s.beat, 1.6, 1.3) + 0.08 * dmath::sin(4.0 * s.t);
         let side = if dmath::cos(l.ang) > 0.0 { -1.0 } else { 1.0 };
-        let from = if g.tag == TOY { (l.at.0 + 26.0, l.at.1 - 62.0) } else { l.p(30.0, side * 38.0) };
-        tag(arr, TAGS[g.tag as usize], from, swing, 2.0 * pop(((b - 0.25) / 0.4).clamp(0.0, 1.0)).max(0.5));
+        let from = if g.tag == TOY {
+            (l.at.0 + 26.0, l.at.1 - 62.0)
+        } else {
+            l.p(30.0, side * 38.0)
+        };
+        tag(
+            arr,
+            TAGS[g.tag as usize],
+            from,
+            swing,
+            2.0 * pop(((b - 0.25) / 0.4).clamp(0.0, 1.0)).max(0.5),
+        );
     }
 
     /// The toy sits on the enemy like a hat.
@@ -743,13 +819,25 @@ impl Smash {
             if v < 1.0 { 0.35 * dmath::sin(PI * v) } else { 0.0 }
         };
         let sp = sprite(THINGS[what]);
-        let gone = if life.is_finite() { 1.0 - ss(life - 1.0, life, b) } else { 1.0 };
+        let gone = if life.is_finite() {
+            1.0 - ss(life - 1.0, life, b)
+        } else {
+            1.0
+        };
         let foot = px(s.cam(), q, 0.0);
         let c = px(s.cam(), q, hop);
-        let th = if u < 1.0 { 4.0 * PI * u * if rnd(what as u64, 1) < 0.5 { 1.0 } else { -1.0 } } else { 0.0 };
+        let th = if u < 1.0 {
+            4.0 * PI * u * if rnd(what as u64, 1) < 0.5 { 1.0 } else { -1.0 }
+        } else {
+            0.0
+        };
         shadow(arr, (foot.0, foot.1 + 1.0), sp.w as f64 * 0.42, 4.0, 0.4 * gone);
         // the bunny breathes
-        let puffed = if what == 0 { 1.0 + 0.05 * dmath::sin(6.0 * s.t) } else { 1.0 };
+        let puffed = if what == 0 {
+            1.0 + 0.05 * dmath::sin(6.0 * s.t)
+        } else {
+            1.0
+        };
         let k = ss(0.0, 0.15, u).max(0.4);
         sp.draw(
             arr,
@@ -768,7 +856,10 @@ impl Smash {
                 let a = PI * (1.0 + f64::from(i) / 4.0);
                 puff(
                     arr,
-                    (foot.0 + 20.0 * v * dmath::cos(a) * 1.3, foot.1 - 3.0 + 8.0 * v * dmath::sin(a)),
+                    (
+                        foot.0 + 20.0 * v * dmath::cos(a) * 1.3,
+                        foot.1 - 3.0 + 8.0 * v * dmath::sin(a),
+                    ),
                     3.5 * (1.0 - v),
                     [196.0, 200.0, 214.0],
                     0.9,
@@ -782,7 +873,11 @@ impl Smash {
         if let (Some(b), Some((_, _, _, foe))) = (g.blow, g.drop.filter(|d| s.t >= d.0)) {
             let at = (s.t - b.t) / s.beat;
             if (1.35..2.75).contains(&at) && g.drop.is_some() {
-                let (c, r) = if foe { (s.foe_px(), s.ball_r(s.foe)) } else { (s.me_px(), s.ball_r(s.me)) };
+                let (c, r) = if foe {
+                    (s.foe_px(), s.ball_r(s.foe))
+                } else {
+                    (s.me_px(), s.ball_r(s.me))
+                };
                 let side = if c.0 > 180.0 { -1.0 } else { 1.0 };
                 let u = ((at - 1.35) / 0.3).clamp(0.0, 1.0);
                 bubble(
@@ -827,11 +922,6 @@ impl Smash {
         }
     }
 
-    /// Whether the enemy ever began to tell him.
-    pub(super) fn began_to_tell(&self) -> bool {
-        self.all.iter().any(|g| g.say.is_some())
-    }
-
     /// How far down his hand is in a stroke at `t`, 0 to 1.
     pub(super) fn stroke(&self, t: f64) -> f64 {
         self.now(t)
@@ -839,4 +929,3 @@ impl Smash {
             .map_or(0.0, |q| 1.0 - ss(0.0, 0.25, t - q))
     }
 }
-

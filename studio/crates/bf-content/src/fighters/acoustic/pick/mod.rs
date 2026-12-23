@@ -83,7 +83,7 @@ impl PickLook {
             l.man.read(e);
         }
         l.man.finish(p);
-        l.end = End::of(p, k, l.man.has_it(), l.smash.began_to_tell());
+        l.end = End::of(p, k);
         Some(l)
     }
 

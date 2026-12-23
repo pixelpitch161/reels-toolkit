@@ -243,10 +243,15 @@ impl Guitar {
             if shiny && ((u + v * 0.7).rem_euclid(46.0) < 7.0 || (u + v * 0.7).rem_euclid(46.0) > 43.5) {
                 return mix(top, WHITE, 0.75);
             }
-            if worn_out && ((u - v * 0.4 - 22.0).abs() < 0.9 && v < -4.0 || (u + v * 0.6 - 60.0).abs() < 0.8 && v > 6.0) {
+            if worn_out && ((u - v * 0.4 - 22.0).abs() < 0.9 && v < -4.0 || (u + v * 0.6 - 60.0).abs() < 0.8 && v > 6.0)
+            {
                 return mix(top, WHITE, 0.45);
             }
-            if v.floor().rem_euclid(5.0) == 0.0 { top.map(|c| c * 0.94) } else { top }
+            if v.floor().rem_euclid(5.0) == 0.0 {
+                top.map(|c| c * 0.94)
+            } else {
+                top
+            }
         });
         // the hole and its rosette
         let disc = |st: &Stamp, r: f64| {
@@ -307,7 +312,11 @@ impl Guitar {
         for i in 0..6 {
             // the low ones are on the bass side; the two plain ones are the thin, bright ones
             let v0 = -7.5 + 3.0 * f64::from(i);
-            let col: V3 = if i < 4 { [236.0, 206.0, 138.0] } else { [244.0, 244.0, 250.0] };
+            let col: V3 = if i < 4 {
+                [236.0, 206.0, 138.0]
+            } else {
+                [244.0, 244.0, 250.0]
+            };
             if broken && i >= 4 {
                 continue;
             }
@@ -351,7 +360,11 @@ impl Guitar {
             st.paint(&m.grow(1), OUT);
             st.shade(&m, |x, y| {
                 let (u, v) = uv(x, y);
-                if (u - 14.0).abs() < 1.0 && v.abs() < 10.0 { [150.0, 96.0, 24.0] } else { [252.0, 206.0, 72.0] }
+                if (u - 14.0).abs() < 1.0 && v.abs() < 10.0 {
+                    [150.0, 96.0, 24.0]
+                } else {
+                    [252.0, 206.0, 72.0]
+                }
             });
         }
         self.neck(&mut st, &q, l, HOLE);
@@ -393,7 +406,14 @@ impl Guitar {
         let clear = |u: f64, v: f64| (u - HOLE_WORN) * (u - HOLE_WORN) + v * v > 14.5 * 14.5;
         // the hole it was torn open to: wider than the ball, and split along the grain at both ends
         let r = ball / l.k + 3.0;
-        let splits = [(-22.0, 7.0), (-13.0, 12.0), (-3.0, 6.0), (7.0, 13.0), (16.0, 8.0), (24.0, 10.0)];
+        let splits = [
+            (-22.0, 7.0),
+            (-13.0, 12.0),
+            (-3.0, 6.0),
+            (7.0, 13.0),
+            (16.0, 8.0),
+            (24.0, 10.0),
+        ];
         let inner = q.body.shrink(3);
         let op = st.mask(|x, y| {
             let (u, v) = uv(x, y);
@@ -496,12 +516,17 @@ pub(super) fn piece(arr: &mut Img<f32>, g: &Guitar, i: usize, c: P2, th: f64, k:
                 for y in [-12.0, 12.0] {
                     let p = q(x, y);
                     round(p, 3.2 * k, 3.2 * k, |x, y, _| super::kit::put(arr, x, y, OUT, 1.0));
-                    round(p, 2.2 * k, 2.2 * k, |x, y, _| super::kit::put(arr, x, y, [226.0, 232.0, 240.0], 1.0));
+                    round(p, 2.2 * k, 2.2 * k, |x, y, _| {
+                        super::kit::put(arr, x, y, [226.0, 232.0, 240.0], 1.0)
+                    });
                 }
             }
         }
         1 => {
-            poly(&[(-13.0, -5.0), (11.0, -5.0), (14.0, 0.0), (10.0, 5.0), (-13.0, 5.0)], g.board);
+            poly(
+                &[(-13.0, -5.0), (11.0, -5.0), (14.0, 0.0), (10.0, 5.0), (-13.0, 5.0)],
+                g.board,
+            );
             for x in [-9.0, -3.0, 3.0, 9.0] {
                 line(arr, q(x, -4.0), q(x, 4.0), 1.2, [214.0, 214.0, 206.0], 1.0);
             }
@@ -526,7 +551,14 @@ pub(super) fn piece(arr: &mut Img<f32>, g: &Guitar, i: usize, c: P2, th: f64, k:
         }
         3 => {
             poly(
-                &[(-12.0, -8.0), (4.0, -10.0), (13.0, -3.0), (8.0, 9.0), (-6.0, 8.0), (-9.0, 1.0)],
+                &[
+                    (-12.0, -8.0),
+                    (4.0, -10.0),
+                    (13.0, -3.0),
+                    (8.0, 9.0),
+                    (-6.0, 8.0),
+                    (-9.0, 1.0),
+                ],
                 g.top[1],
             );
             let p = q(8.0, 9.0);
@@ -541,7 +573,17 @@ pub(super) fn piece(arr: &mut Img<f32>, g: &Guitar, i: usize, c: P2, th: f64, k:
             line(arr, q(-12.0, -8.0), q(4.0, -10.0), 2.0, FRESH, 1.0);
         }
         4 => {
-            poly(&[(-11.0, -3.0), (11.0, -3.0), (13.0, 0.0), (11.0, 3.0), (-11.0, 3.0), (-13.0, 0.0)], [98.0, 48.0, 30.0]);
+            poly(
+                &[
+                    (-11.0, -3.0),
+                    (11.0, -3.0),
+                    (13.0, 0.0),
+                    (11.0, 3.0),
+                    (-11.0, 3.0),
+                    (-13.0, 0.0),
+                ],
+                [98.0, 48.0, 30.0],
+            );
             for x in [-8.0, -4.8, -1.6, 1.6, 4.8, 8.0] {
                 let p = q(x, 0.0);
                 round(p, 1.2, 1.2, |x, y, _| super::kit::put(arr, x, y, CREAM, 1.0));
@@ -549,7 +591,10 @@ pub(super) fn piece(arr: &mut Img<f32>, g: &Guitar, i: usize, c: P2, th: f64, k:
         }
         _ => {
             let far = 7.0 + 3.0 * (i % 3) as f64;
-            poly(&[(-far, -1.5), (far, 0.0), (-far, 2.0)], if i % 2 == 0 { FRESH } else { g.top[1] });
+            poly(
+                &[(-far, -1.5), (far, 0.0), (-far, 2.0)],
+                if i % 2 == 0 { FRESH } else { g.top[1] },
+            );
         }
     }
     let _ = polar;
