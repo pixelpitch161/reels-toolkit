@@ -71,8 +71,8 @@ const NOTE: ((f64, f64), f64, f64) = ((5.2, 3.9), 12.0, 9.0);
 /// How long the third one's burst takes.
 const BURSTS: f64 = 0.25;
 
-/// K.O.!: its letters and its middle; from how much bigger it slams in and how long that takes; and its punch on every
-/// beat after the first.
+/// K.O.!: its letters and its middle; from how much bigger it slams in (as wide as the frame, and no flash) and how long
+/// that takes; and its punch on every beat after the first.
 const KO: Poster = Poster {
     size: 113.0,
     wide: 0.86,
@@ -83,7 +83,7 @@ const KO: Poster = Poster {
     tones: KO_GOLD,
 };
 const KO_AT: (f64, f64) = (175.0, 230.0);
-const KO_SLAMS: (f64, f64) = (0.75, 0.10);
+const KO_SLAMS: (f64, f64) = (0.55, 0.10);
 const KO_PUNCH: (f64, f64) = (0.05, 0.07);
 /// The blow's number under it: its middle, its letters' size, on which beat after the blow it comes, and from how much
 /// bigger.

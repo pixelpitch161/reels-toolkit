@@ -5,16 +5,20 @@
 //! it locks, red and thick, and a breath before the one it snaps shut on the ball. On its top a rest sign on a cream
 //! disc says what is to come: standing there from beat 2, the ball is as good as gone; blinking on the beat, it hangs
 //! on the dice.
+//!
+//! Where the camera does not show the shooter as its turn starts, or the ball it aims at, a small portrait of it stands
+//! at the edge of the screen, in line with it, with an arrow ([`outside`]).
 
 use bf_core::dmath;
 
 use super::balls::drawn_r;
 use super::camera::to_screen;
-use super::paint::{self, INK, Ink, RED, disc, fat, mix, over};
-use super::{BarPicture, ring_of};
+use super::hud::UNDER_RAIL;
+use super::paint::{self, Glass, INK, Ink, RED, disc, fat, mix, over};
+use super::{BarPicture, ring_of, slip};
 use crate::bold::px::Surface;
 use crate::camera::V3;
-use crate::config::{ease, lerp};
+use crate::config::{H, SAFE, SAFE_BUTTONS, W, ease, lerp};
 use crate::img::{Img, Rgb8};
 
 /// How far out the ring stands on each beat of the aim, in the radii of the ball as it is drawn; from how far it opens;
@@ -32,6 +36,12 @@ const PUNCH: f64 = 0.15;
 const ARC: f64 = 0.56;
 /// The disc its rest sign stands on, and the sign's height, in pixels.
 const SIGN: (f64, f64) = (11.0, 16.0);
+/// The portrait of a ball outside the frame: its glass's radius and its ring's width; how long its arrow is; how far its
+/// middle stays inside the room the fight has, arrow, ink and all; and for how many beats of the aim the shooter has one.
+const PORTRAIT: (f64, f64) = (12.0, 3.0);
+const ARROW: usize = 6;
+const INSIDE: f64 = 26.0;
+const SHOOTER: f64 = 2.0;
 
 /// The ring of the turn now over the finished frame at `t`, the camera looking through `view`; for the turns `unringed`,
 /// whose shows mark their targets themselves, only its rest sign.
@@ -85,6 +95,76 @@ pub(super) fn draw(img: &mut Rgb8, pic: &BarPicture, t: f64, view: (f64, f64, f6
             1.0,
         );
     }
+}
+
+/// The portraits over the finished frame at `t`, the camera looking through `view`: of the shooter now until its shot
+/// leaves and of the ball it aims at until the one, where their middles are outside the frame or behind the rail.
+pub(super) fn outside(img: &mut Rgb8, pic: &BarPicture, t: f64, view: (f64, f64, f64)) {
+    let m = &pic.m;
+    let Some(turn) = m.turns.iter().find(|turn| turn.t_aim <= t && t < turn.t_one) else {
+        return;
+    };
+    let shooter = turn.ball.filter(|_| t < turn.t_aim + SHOOTER * m.clock.bar / 4.0);
+    for ball in shooter.into_iter().chain(turn.aim.as_ref().map(|aim| aim.ball)) {
+        let ball = &m.balls[ball];
+        let (x, y) = to_screen(view, ball.x, ball.y);
+        if (0.0..=W as f64).contains(&x) && (f64::from(UNDER_RAIL)..=H as f64).contains(&y) {
+            continue;
+        }
+        let mut cy = y.clamp(f64::from(UNDER_RAIL) + INSIDE, f64::from(SAFE.3) - INSIDE);
+        let right = if cy + INSIDE > f64::from(SAFE_BUTTONS.1) {
+            SAFE_BUTTONS.0
+        } else {
+            SAFE.2
+        };
+        let cx = x.clamp(f64::from(SAFE.0) + INSIDE, f64::from(right) - INSIDE);
+        // clear of a special's slip
+        if let Some([x0, y0, x1, y1]) = slip::hangs(pic, t) {
+            let beside = cx + INSIDE < x0 || cx - INSIDE > x1 || cy + INSIDE < y0 || cy - INSIDE > y1;
+            if !beside {
+                let under_the_rail = y0 < f64::from(UNDER_RAIL) + INSIDE;
+                cy = if under_the_rail { y1 + INSIDE } else { y0 - INSIDE };
+            }
+        }
+        let (dx, dy) = (x - cx, y - cy);
+        let way = if dx.abs() >= dy.abs() {
+            (dx.signum() as i32, 0)
+        } else {
+            (0, dy.signum() as i32)
+        };
+        let ink = Ink::of(pic.art.colors)[ball.side.index()];
+        let glass = Glass {
+            sprites: &pic.art.sprites[ball.side.index()],
+            ink,
+            r: PORTRAIT.0,
+            ring: PORTRAIT.1,
+            bright: 1.05,
+            out: false,
+        };
+        let head = arrow(ARROW, way);
+        let far = glass.reach() + ARROW as f64 / 2.0;
+        let at = (
+            (cx + far * f64::from(way.0)).round() as i32 - (head.w / 2) as i32,
+            (cy + far * f64::from(way.1)).round() as i32 - (head.h / 2) as i32,
+        );
+        over(img, &fat(&head, 2), (at.0 - 2, at.1 - 2), INK, 1.0);
+        over(img, &head, at, ink.light, 1.0);
+        glass.draw(img, (cx, cy), (2.0, 4.0), 0.5);
+    }
+}
+
+/// An arrow's head `n` pixels long that points the way `way`: left, right, up or down.
+fn arrow(n: usize, way: (i32, i32)) -> Img<u8> {
+    let (long, wide) = (n, 2 * n - 1);
+    let (w, h) = if way.0 != 0 { (long, wide) } else { (wide, long) };
+    let mut m: Img<u8> = Img::new(w, h, 1);
+    for (i, o) in m.data.iter_mut().enumerate() {
+        let (x, y) = (i % w, i / w);
+        let (along, across) = if way.0 != 0 { (x, y) } else { (y, x) };
+        let out = if way.0 + way.1 > 0 { along } else { n - 1 - along };
+        *o = u8::from(across.abs_diff(n - 1) < n - out);
+    }
+    m
 }
 
 /// The ring itself, `far` pixels round `c`, `wide` pixels thick, in `col`.

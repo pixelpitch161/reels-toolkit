@@ -104,7 +104,8 @@ fn words_can_be_read() {
             let Some(turn) = (m.turns.iter()).find(|turn| turn.t_aim <= t && t < turn.t_end) else {
                 continue;
             };
-            if t < m.clock.bar || m.t_ko.is_some_and(|ko| t >= ko) {
+            // (not under the opening's bill, nor under the last bar's in a match without a K.O.)
+            if t < m.clock.bar || !pic.screen.times.matched(t) || m.t_ko.is_some_and(|ko| t >= ko) {
                 continue;
             }
             for (i, b) in log.boxes.iter().enumerate() {

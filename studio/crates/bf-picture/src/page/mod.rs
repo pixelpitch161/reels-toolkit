@@ -383,13 +383,14 @@ impl BarPicture {
         log
     }
 
-    /// The screen over the page at the video's time `t`, the camera looking through `view`: the heads of the chords and
-    /// NEXT beside their balls, the rail and the special's slip that comes out from under it, the numbers and the K.O.,
-    /// and over all the cards.
+    /// The screen over the page at the video's time `t`, the camera looking through `view`: the heads of the chords, the
+    /// portrait of a shooter outside the frame and NEXT beside their balls, the rail and the special's slip that comes out
+    /// from under it, the numbers and the K.O., and over all the cards.
     pub(crate) fn screen(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, view: (f64, f64, f64)) {
         let s = &self.screen;
         if s.times.matched(t) {
             s.hud.chord(img, self, t, view);
+            ring::outside(img, self, t, view);
             slip::next(img, log, self, t, view);
             slip::draw(img, log, self, t);
             s.rail.draw(img, log, self, t);

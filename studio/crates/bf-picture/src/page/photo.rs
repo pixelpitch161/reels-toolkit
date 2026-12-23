@@ -205,11 +205,13 @@ impl Photo {
         if t >= lands {
             self.photo(img, log, pic, t);
         } else if t > lands - SLAM.0 {
-            // it falls: painted as it will lie, bigger the higher it is
+            // it falls: painted as it will lie, bigger and fainter the higher it is (all of its light at once would be a
+            // flash)
             let mut whole = Layer::new(PRINT_ON);
             self.photo(&mut whole, &mut DrawLog::new(), pic, lands);
-            let k = 1.0 + SLAM.1 * (lands - t) / SLAM.0;
-            whole.lay_turned(img, PRINT_AT, (0.0, 0.0), 0.0, k);
+            let high = (lands - t) / SLAM.0;
+            whole.fade(1.0 - high);
+            whole.lay_turned(img, PRINT_AT, (0.0, 0.0), 0.0, 1.0 + SLAM.1 * high);
         }
         // the headline, which lands on its bar line and punches on every beat
         let u = t - won;
