@@ -16,8 +16,8 @@ const SENDS: [(f64, f64); 2] = [(3.5, 4.0), (5.5, 6.0)];
 const HUNTS: f64 = 6.5;
 const LOCK: f64 = 7.5;
 const CRACK: f64 = 8.0;
-const HUSH: f64 = 10.0;
-const KIDS: f64 = 10.25;
+const HUSH: f64 = 9.5;
+const KIDS: f64 = 10.0;
 const FIRST: f64 = 11.0;
 const BARE: f64 = 13.0;
 const UP: f64 = 13.6;
@@ -35,6 +35,7 @@ const HUNT_V: f64 = 2.6;
 const UNDER: f64 = 1.9;
 /// Blows of the sweets and of the children, and how many come if the mountain lies beside the enemy.
 const DROPS: usize = 8;
+const DROP_EVERY: f64 = 1.0 / 6.0;
 const TRAMPS: usize = 10;
 const TRAMPS_BESIDE: usize = 6;
 
@@ -278,7 +279,7 @@ fn big_star(f: &mut Fight, k: usize, q: &mut Every, b: f64, dt: f64) {
                 k as i64,
                 vec![iv(i as i64), fv(p[0]), fv(p[1]), fv(w[0]), fv(w[1]), fv(t_send[i])],
             );
-            tells::publish(f, k, Shape::Circle { c: w, r: REACH }, t_send[i]);
+            tells::publish(f, k, Shape::Circle { c: w, r: REACH }, t_send[i] - 0.12);
         }
         if once(&mut q.done, 4 + 2 * i as u32, b, to) {
             q.state = i as i64;
@@ -301,7 +302,7 @@ fn big_star(f: &mut Fight, k: usize, q: &mut Every, b: f64, dt: f64) {
     if once(&mut q.done, 7, b, LOCK) {
         let p = q.star;
         f.ev("mbc_lock", k as i64, vec![fv(p[0]), fv(p[1]), fv(t_crack)]);
-        tells::publish(f, k, Shape::Circle { c: p, r: UNDER }, t_crack);
+        tells::publish(f, k, Shape::Circle { c: p, r: UNDER }, t_crack - 0.12);
     }
     if f.t >= q.t_said && b >= DOWN.0 && b < CRACK {
         q.t_said = f.t + 1.0 / 30.0 - 1e-9;
@@ -352,8 +353,7 @@ fn mountain(f: &mut Fight, k: usize, q: &mut Every, b: f64) {
             b.boost = 0.0;
         }
     }
-    let quarter = 0.25 * q.drops as f64;
-    if q.drops < DROPS && b >= CRACK + quarter {
+    if q.drops < DROPS && b >= CRACK + DROP_EVERY * q.drops as f64 {
         let i = q.drops;
         q.drops += 1;
         let foe = f.balls[o].p;

@@ -3,7 +3,6 @@
 //! mallet and waits. A loop that comes up empty costs the enemy a slipper instead, and that never misses.
 
 use super::*;
-use crate::brain::tells::{self, Shape};
 
 /// The beats: the loop locks, is pulled; the Marimba's swing; the mallet at the Dad's, and home; Grandma sets out, is there, takes
 /// the mallet, has it on her shoulder, waits, BONK; the rope snaps, the enemy is in the corner; the end.
@@ -39,8 +38,8 @@ const ROPE: f64 = 1.5;
 const SWINGS: f64 = 0.55;
 const YANK: f64 = 1.3;
 /// Where the Marimba and Grandma stand, from the enemy: across the screen, and toward the camera.
-const MY_PLACE: V2 = [1.95, 0.55];
-const HER_PLACE: V2 = [0.95, 0.55];
+const MY_PLACE: V2 = [2.62, 1.0];
+const HER_PLACE: V2 = [1.38, 0.78];
 /// The slipper: how fast it flies, turns (radians a second), and how fast once it is tired of it; the beats after which it
 /// hurries, and goes straight.
 const SLIPPER_V: f64 = 6.5;
@@ -131,7 +130,7 @@ fn end(f: &mut Fight, k: usize, q: &Gran) {
 /// A place beside the hanging enemy: `p` across the screen (on their side) and toward the camera.
 fn beside(q: &Gran, p: V2) -> V2 {
     let across = geom::scale(U2, -q.side * p[0]);
-    geom::add(q.hangs, geom::add(across, geom::scale(D2, p[1])))
+    inside(geom::add(q.hangs, geom::add(across, geom::scale(D2, p[1]))), 2.8)
 }
 
 /// Where Grandma stands, and where she comes in: under the lowest rope of the nearer upper side.
@@ -179,7 +178,8 @@ fn on_rope(q: &Gran, was: V2, b: f64) -> (V2, f64, i64) {
     }
     let u = settle((b - PULL) / 0.8);
     // it swings to and fro, and at the BONK it comes by the middle, away from her
-    let much = SWINGS * smooth((b - PULL - 0.3) / 1.5);
+    // (while she waits it hangs quite still)
+    let much = SWINGS * smooth((b - PULL - 0.3) / 1.5) * (1.0 - smooth((b - ON_SHOULDER) / 0.9));
     let x = much * dmath::sin(PI * (b - BONK)) * q.side;
     let p = geom::add(lerp(was, q.hangs, u), geom::scale(U2, x));
     (p, HANGS * u + yanked(b) + 0.12 * arch(u), 5)
@@ -266,7 +266,6 @@ fn loop_comes(f: &mut Fight, k: usize, q: &mut Gran, b: f64, dt: f64) {
         q.at = geom::add(q.at, geom::scale(d, (0.5 / far.max(1e-6)).min(1.0)));
         let (at, t1) = (q.at, q.t0 + PULL * f.rules.beat);
         f.ev("mbb_lock", k as i64, vec![fv(at[0]), fv(at[1]), fv(t1)]);
-        tells::publish(f, k, Shape::Circle { c: at, r: CATCH }, t1);
     }
 }
 

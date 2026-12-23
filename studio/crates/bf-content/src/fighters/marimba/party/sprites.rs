@@ -27,7 +27,6 @@ pub(super) struct Sprite {
     /// Its own point in it: a person's feet, a thing's middle, the lower edge of a pair of eyes.
     pub(super) anchor: (i64, i64),
     /// Where the hand is that holds something, from the anchor.
-    #[allow(dead_code)] // Grandma and the child hold things
     pub(super) hand: Option<(i64, i64)>,
     px: Vec<u8>,
 }
@@ -36,7 +35,6 @@ pub(super) struct Sprite {
 struct Book {
     all: BTreeMap<String, Sprite>,
     inks: Inks,
-    #[allow(dead_code)] // the children come with EVERYBODY'S TURN
     kids: [Inks; KIDS],
 }
 
@@ -122,7 +120,6 @@ pub(super) fn ink(letter: u8) -> V3 {
 }
 
 /// The colours of child `i` in a shirt of the colour `shirt`, which is its fighter's.
-#[allow(dead_code)] // the children come with EVERYBODY'S TURN
 pub(super) fn kid_inks(i: usize, shirt: V3) -> Inks {
     let mut all = book().kids[i % KIDS];
     all[usize::from(b'1')] = shirt;
@@ -174,7 +171,6 @@ impl Default for Lay<'_> {
 
 impl Lay<'_> {
     /// Mirrored if `left`.
-    #[allow(dead_code)] // whoever walks
     pub(super) fn facing(left: bool) -> Self {
         Lay { left, ..Lay::default() }
     }
@@ -189,7 +185,6 @@ impl Sprite {
     }
 
     /// Where its hand is on the picture when its anchor is at `at`.
-    #[allow(dead_code)] // Grandma and the child hold things
     pub(super) fn hand_at(&self, at: P2, left: bool) -> P2 {
         let (x, y) = self.hand.unwrap_or((0, 0));
         (at.0 + if left { -x } else { x } as f64, at.1 + y as f64)
@@ -271,7 +266,7 @@ pub(super) fn sweet(which: i64) -> &'static Sprite {
 /// The Dad's six states, as his pictures are called.
 pub(super) const DADS: [&str; 6] = ["0_party", "1_plaster", "2_collar", "3_sling", "4_crutch", "5_mummy"];
 
-/// The Dad in state `state`, doing `what` (`film_a`, `film_b`, `hit`).
+/// The Dad in state `state`, doing `what` (`film_a`, `film_b`, `hit`, `low`: he has let the camera down, `swing`).
 pub(super) fn dad(state: i64, what: &str) -> &'static Sprite {
     sprite(&format!("dad_{}_{what}", DADS[state.clamp(0, 5) as usize]))
 }
@@ -287,7 +282,7 @@ pub(super) mod tests {
 
     #[test]
     fn every_picture_is_there_and_whole() {
-        assert_eq!(book().all.len(), 61);
+        assert_eq!(book().all.len(), 73);
         for (name, s) in &book().all {
             assert_eq!(s.px.len(), s.w * s.h, "{name}: {} x {}", s.w, s.h);
             let (ax, ay) = s.anchor;
@@ -307,14 +302,14 @@ pub(super) mod tests {
     fn every_name_the_party_asks_for_is_in_the_file() {
         let mut all: Vec<String> = SWEETS.iter().map(|s| (*s).to_string()).collect();
         for d in DADS {
-            all.extend(["film_a", "film_b", "hit"].map(|w| format!("dad_{d}_{w}")));
+            all.extend(["film_a", "film_b", "hit", "low", "swing"].map(|w| format!("dad_{d}_{w}")));
         }
         for g in [
             "walk0", "walk1", "bag", "shoulder", "wind", "swing", "bend", "slipper", "throw",
         ] {
             all.push(format!("grandma_{g}"));
         }
-        for c in ["run0", "run1", "up", "dive", "carry", "film"] {
+        for c in ["run0", "run1", "up", "dive", "carry", "film", "stand"] {
             all.push(format!("child_{c}"));
         }
         for e in ["ahead", "side", "up", "wide", "shut", "sorry", "dizzy"] {
@@ -323,7 +318,7 @@ pub(super) mod tests {
         for i in 0..4 {
             all.push(format!("slipper_{i}"));
         }
-        for x in ["dad_5_mummy_swing", "dad_camera_up", "handbag", "little_star"] {
+        for x in ["dad_camera_up", "handbag", "little_star"] {
             all.push(x.to_string());
         }
         for name in &all {

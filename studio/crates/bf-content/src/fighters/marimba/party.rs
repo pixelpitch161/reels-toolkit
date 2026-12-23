@@ -20,17 +20,21 @@ use bf_picture::ring::state::BallState;
 mod act;
 mod blows;
 mod can;
+pub(super) mod card;
 mod cones;
 mod dad;
+mod everybody;
+mod finale;
 mod gear;
 mod grandma;
+mod heap;
 mod hung;
+mod kids;
 /// The Vibraphone's drawing kit: places on the picture, eases, chance.
 #[path = "../vibraphone/draw.rs"]
 #[allow(dead_code, clippy::duplicate_mod)]
 mod kit;
 mod marks;
-#[allow(dead_code)] // the big star comes with EVERYBODY'S TURN
 mod pot;
 mod props;
 #[cfg(test)]
@@ -38,12 +42,16 @@ mod sheet;
 mod sprites;
 mod standard;
 mod sweets;
+mod turn;
+mod wrecker;
 mod your_turn;
 
 use act::{Act, Ball, Eyes, Foe, Pose, Poses, Scene, Thing};
 use can::{Can, On, Paper, Seen};
 use cones::Cones;
 use dad::Dad;
+use everybody::Everybody;
+use finale::Finale;
 use gear::Held;
 use grandma::GrandmasTurn;
 use hung::Hung;
@@ -87,6 +95,8 @@ pub(super) struct Party {
     standard: Standard,
     your_turn: YourTurn,
     grandma: GrandmasTurn,
+    everybody: Everybody,
+    finale: Finale,
 }
 
 impl Party {
@@ -107,18 +117,33 @@ impl Party {
             me.standard.read(e);
             me.your_turn.read(e);
             me.grandma.read(e);
+            me.everybody.read(e);
         }
         me.dad.finish(&me.poses, p.show.grid.t_reassemble);
-        let acts: [&mut dyn Act; 3] = [&mut me.standard, &mut me.your_turn, &mut me.grandma];
+        let acts: [&mut dyn Act; 5] = [
+            &mut me.standard,
+            &mut me.your_turn,
+            &mut me.grandma,
+            &mut me.everybody,
+            &mut me.finale,
+        ];
         for a in acts {
             a.finish(p, k, &me.poses);
         }
+        // (the children whom the K.O. finds in the ring stay for the end)
+        me.finale.finds(me.everybody.children(p, k, p.t_ko));
         me
     }
 
     /// Its turns, in the order they are asked.
-    fn all(&self) -> [&dyn Act; 3] {
-        [&self.standard, &self.your_turn, &self.grandma]
+    fn all(&self) -> [&dyn Act; 5] {
+        [
+            &self.standard,
+            &self.your_turn,
+            &self.grandma,
+            &self.everybody,
+            &self.finale,
+        ]
     }
 
     /// The turns that are on at `t`: from the bell until the hit that ends the fight, and then as long as each needs to clear
@@ -164,6 +189,7 @@ impl Party {
             if t >= p.show.grid.t_reassemble {
                 (q.cones, q.size, q.eyes) = (0, 0, Eyes::Blind);
             }
+            self.finale.poses(&mut q, t);
             return q;
         }
         self.poses.at(t.min(p.t_ko))
@@ -266,6 +292,16 @@ impl Party {
     // ------------------------------------------------------------ the look's hooks
 
     pub(super) fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase) {
+        if phase == Phase::Tail
+            && let Some(b) = self.finale.body(p, kk, t, st.p)
+        {
+            st.p = b.at.unwrap_or(st.p);
+            st.lift = st.lift.max(b.lift);
+            if (b.sx - 1.0).abs() > 0.004 {
+                (st.sx, st.sy) = (Some(b.sx), Some(b.sy));
+            }
+            return;
+        }
         if phase == Phase::Tail && kk == p.win && t < p.t_hs + 0.5 {
             // whoever won was in the air: it comes down, it does not drop out of the picture
             let b = self.ball_at(p, kk, p.t_ko);
@@ -299,8 +335,11 @@ impl Party {
 
     /// Who reels, slides or flies turns over.
     pub(super) fn turn(&self, p: &PictureCtx, kk: usize, t: f64) -> f64 {
-        if t < p.show.grid.t_fight || t >= p.t_hs {
+        if t < p.show.grid.t_fight {
             return 0.0;
+        }
+        if t >= p.t_hs {
+            return self.finale.turned(p, kk, t);
         }
         self.ball_at(p, kk, t.min(p.t_ko)).turn
     }
@@ -311,6 +350,10 @@ impl Party {
 
     pub(super) fn rope(&self, e: &Event) -> Option<f64> {
         self.all().iter().find_map(|a| a.rope(e))
+    }
+
+    pub(super) fn shakes(&self, e: &Event) -> Vec<(f64, f64)> {
+        self.all().iter().flat_map(|a| a.shakes(e)).collect()
     }
 
     /// More give on a rope.
@@ -535,5 +578,6 @@ impl Party {
             let down = ss(g.t_reassemble - 0.1, g.t_reassemble + 0.5, f.t);
             self.hung.draw(img, f.cam, s.t, s.beat, up * (1.0 - down));
         }
+        self.finale.photo(&s, img);
     }
 }

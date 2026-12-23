@@ -159,6 +159,8 @@ pub struct MarimbaLook {
     five: Option<f64>,
     /// Its second form, NO PEEKING, when the recording is one of its: it draws everything then.
     party: Party,
+    /// Whether it fights in its second form (told before the fight is read: the VS card and its parts ask for it).
+    second: bool,
 }
 
 impl std::fmt::Debug for MarimbaLook {
@@ -197,6 +199,10 @@ impl MarimbaLook {
 
 impl Look for MarimbaLook {
     // ------------------------------------------------------------ the second form's own hooks
+    fn form(&mut self, form: i64) {
+        self.second = form >= 2;
+    }
+
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
         if self.party.on {
             self.party.state(p, kk, st, t, phase);
@@ -223,6 +229,13 @@ impl Look for MarimbaLook {
             return self.party.rope(e);
         }
         DefaultLook.rope(p, e)
+    }
+
+    fn shake_more(&self, _p: &PictureCtx, e: &Event) -> Vec<(f64, f64)> {
+        if self.party.on {
+            return self.party.shakes(e);
+        }
+        Vec::new()
     }
 
     fn rope_give(&self, p: &PictureCtx, s: usize, y: f64, t: f64, u: &[f64], disp: &mut [f64]) {
@@ -270,12 +283,33 @@ impl Look for MarimbaLook {
     }
 
     // ------------------------------------------------------------ both forms' hooks
-    /// Its own panel on the VS card ([`crate::fighters::shared::panels::marimba`]).
+    /// Its own panel on the VS card ([`crate::fighters::shared::panels::marimba`]); the second form's is a piñata's skin.
     fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
-        crate::fighters::shared::panels::marimba(base);
+        if self.second {
+            super::party::card::panel(base);
+        } else {
+            crate::fighters::shared::panels::marimba(base);
+        }
+    }
+
+    fn title_own_panel(&self) -> bool {
+        self.second
+    }
+
+    /// The second form is blindfolded there, and whacks its own panel.
+    fn title_sticker(
+        &self,
+        side: usize,
+        card: &bf_picture::title::layout::Layout,
+    ) -> Option<bf_picture::title::Sticker> {
+        self.second.then(|| super::party::card::sticker(side, card))
     }
 
     fn shards(&self) -> Vec<String> {
+        if self.second {
+            // (a piñata: what flies out of it is in `party/finale.rs`)
+            return Vec::new();
+        }
         [("bar", 8), ("tube", 4), ("head", 2)]
             .iter()
             .flat_map(|&(kind, n)| std::iter::repeat_n(kind.to_string(), n))
@@ -438,6 +472,9 @@ impl Look for MarimbaLook {
     }
 
     fn ko_fx(&self, p: &PictureCtx, fx: &mut Fx, pos: V3) {
+        if self.party.on {
+            return;
+        }
         let sparks = Emit {
             n: Some(26),
             spread: Some(180.0),

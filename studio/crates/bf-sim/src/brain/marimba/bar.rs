@@ -483,9 +483,10 @@ fn wind_up(f: &mut Fight, k: usize, q: &mut Bar, b: f64, dt: f64) {
     if q.lock.is_none() && b >= q.blow - 0.5 {
         q.lock = Some(off);
         f.ev("mb_lock", k as i64, vec![fv(land[0]), fv(land[1]), fv(t1)]);
-        if q.who == Who::Foe && !q.close {
+        if q.who == Who::Foe && !q.close && !q.found {
+            // (nobody steps aside in the last moment: it would only look like a miss that hurts)
             let r = head_r(&f.brain.marimba[k]) + 0.1;
-            tells::publish(f, k, Shape::Circle { c: land, r }, t1);
+            tells::publish(f, k, Shape::Circle { c: land, r }, t1 - 0.1);
         }
     }
     if q.who == Who::Foe {
@@ -723,7 +724,7 @@ fn after(f: &mut Fight, k: usize, q: &mut Bar, b: f64, dt: f64) {
     }
     if f.brain.marimba[k].stuck.is_some() {
         let ring = 0.05 * dmath::exp(-9.0 * (f.t - t1)) * dmath::sin(60.0 * (f.t - t1));
-        put_head(f, k, land, 0.3 + ring);
+        steer(f, k, land, 0.3 + ring, dt, 60.0);
         return;
     }
     if let Some((at, hand)) = q.again {
@@ -740,7 +741,14 @@ fn after(f: &mut Fight, k: usize, q: &mut Bar, b: f64, dt: f64) {
         let u = clamp((b - from) / (at - from), 0.0, 1.0);
         let r = mix(gap(land, me).min(2.2), clamp(gap(foe, me), 1.2, 2.1), u);
         let z = 0.8 + 0.8 * arch(u);
-        put_head(f, k, geom::add(me, geom::scale(dirv(a0 + sweep * u * u), r)), z);
+        steer(
+            f,
+            k,
+            geom::add(me, geom::scale(dirv(a0 + sweep * u * u), r)),
+            z,
+            dt,
+            55.0,
+        );
         if b + 1e-9 < at {
             return;
         }
