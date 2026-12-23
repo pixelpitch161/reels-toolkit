@@ -84,6 +84,14 @@ const SKID: f64 = 1.2;
 const STAND: f64 = 1.75;
 const STEP: f64 = 1.5;
 const STILL: f64 = 0.15;
+/// No two steps and no two claps are quite alike, or every seed of a pairing would end the same way: how far beside its
+/// place it may stop, the least share of a step it takes, the slant from noon it likes to throw an enemy at, how much
+/// slower or faster it throws, and how often it takes a bar's breath before the clock opens again.
+const SWAY: f64 = 0.45;
+const SHORT: f64 = 0.8;
+const SLANT: [f64; 2] = [55.0, 125.0];
+const FLING: [f64; 2] = [0.82, 1.08];
+const BREATH: f64 = 0.25;
 const LEAN: f64 = 2.1;
 const LEAN_STEP: f64 = 0.6;
 /// The knock's boost on the fighter that breaks a loop, the beats until one can be broken again, the beats the hands
@@ -474,7 +482,10 @@ impl Closing {
             if self.phase == Phase::Walk && steady(f, k) {
                 let out = if geom::norm(foe) > 0.35 { foe } else { way };
                 let n = geom::norm(out).max(1e-9);
-                step_to(f, k, geom::sub(foe, geom::scale(out, STAND / n)), STEP);
+                let to = geom::sub(foe, geom::scale(out, STAND / n));
+                let (off, turn) = (f.rng.uniform(0.0, SWAY), f.rng.uniform(0.0, 2.0 * PI));
+                let most = STEP * f.rng.uniform(SHORT, 1.0);
+                step_to(f, k, geom::add(to, geom::scale(dirv(turn), off)), most);
             }
             return;
         }
@@ -620,9 +631,11 @@ impl Closing {
         let foe = f.balls[o].p;
         let mut way = [0.0; 2];
         let mut caught = false;
+        let fast = V_PIP * f.rng.uniform(FLING[0], FLING[1]);
         if self.clean {
             self.claps += 1;
-            self.rest = kb + self.rest(f, o);
+            let breath = if f.rng.uniform(0.0, 1.0) < BREATH { 2 } else { 0 };
+            self.rest = kb + self.rest(f, o) + breath;
             if flies {
                 // it catches the beard of an old one, but not when a special is due on this beat: that takes the
                 // enemy itself; nor one that would not fly well clear of the hands
@@ -652,7 +665,7 @@ impl Closing {
             self.jump(f, k, 1, 2.0 * PI, WHIRL, Why::Whirl);
             f.damage(k, o, DMG_CLAP, "clap", foe, 0);
             if flies {
-                release(f, o, way, V_PIP);
+                release(f, o, way, fast);
             }
         } else {
             self.jump(f, k, 1, 0.0, CLAP, Why::Clap);
@@ -678,6 +691,7 @@ impl Closing {
         let (me, foe) = (f.balls[k].p, f.balls[o].p);
         let lim = f.rules.a - radius(f, o);
         let clear = radius(f, o) + radius(f, k) + 0.1;
+        let likes = f.rng.uniform(SLANT[0], SLANT[1]);
         let mut best = (-1.0, self.noon, me);
         for back in 0..3 {
             let back = 0.5 * f64::from(back);
@@ -697,7 +711,12 @@ impl Closing {
                     free = free.min((along - (clear * clear - off * off).sqrt()).max(0.0));
                 }
                 // on its beard it flies straight off the hands, so that it comes straight back
-                let score = free - if caught { 0.015 * (a - 95.0).abs() } else { 0.004 * a };
+                let score = free
+                    - if caught {
+                        0.015 * (a - 95.0).abs()
+                    } else {
+                        0.006 * (a - likes).abs()
+                    };
                 if score > best.0 + 0.05 {
                     best = (score, to, stand);
                 }
