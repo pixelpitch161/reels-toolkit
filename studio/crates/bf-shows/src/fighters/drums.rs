@@ -730,7 +730,7 @@ fn piece(fx: &mut Fx, s: &Strike, shot: &Shot, b: Option<&Blow>, kit: &Kit, side
     let h = MID - 0.4 + 1.8 * bump(rise);
     drum(
         fx,
-        up(place, h.min(MID - 0.05).max(LOW)),
+        up(place, h.clamp(LOW, MID - 0.05)),
         from + PI,
         (PI / 2.0 - 0.32) * eo(rise),
         0.2,
