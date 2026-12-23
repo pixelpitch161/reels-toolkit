@@ -741,6 +741,11 @@ pub trait Look: Send + Sync {
     /// bass thud. SOPRILLO SAX: the rope pulled back into a slingshot.
     fn rope_give(&self, p: &PictureCtx, s: usize, y: f64, t: f64, u: &[f64], disp: &mut [f64]) {}
 
+    /// Opt-in: how far the top of corner post `corner` leans at `t`, in ring units (its foot stays where it is).
+    fn post_lean(&self, p: &PictureCtx, corner: usize, t: f64) -> [f64; 2] {
+        [0.0; 2]
+    }
+
     /// Opt-in `rope_events()`: more rope events, added to `ROPE_EV` once the picture is built (after the effects)
     /// and sorted with the recording's as Python sorts the tuples. BARI SAX: a pressed rope springing back.
     fn rope_events(&self, p: &PictureCtx) -> Vec<RopeEv> {

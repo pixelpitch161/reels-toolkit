@@ -32,18 +32,13 @@ fn tuft(pen: &mut Pen<'_>, c: P2, k: f64, th: f64, col: V3) {
     if k < 0.1 {
         return;
     }
-    let hairs = [
-        (-5.0, 3.0),
-        (-7.0, -3.5),
-        (-2.5, 0.0),
-        (0.5, -7.0),
-        (2.5, 0.0),
-        (7.0, -3.0),
-        (5.0, 3.0),
-        (0.0, 5.0),
-    ];
-    let m = Fit::at(c).scaled(k).turned(0.6 * dmath::sin(th)).poly(&hairs);
-    pen.obj(&m, mix(col, WHITE, 0.4), Some(col), (0, -3), 1);
+    let hairs = [(-7.0, -1.0), (-3.0, -5.0), (1.5, -6.0), (7.0, -3.0)];
+    let f = Fit::at(c).scaled(k).turned(0.6 * dmath::sin(th));
+    let mut m = Mask::default();
+    for tip in hairs {
+        m = m.or(&f.line(&[(0.0, 3.0), (0.6 * tip.0, 0.3 * tip.1 + 1.0), tip], 2.2));
+    }
+    pen.obj(&m, mix(col, WHITE, 0.4), Some(col), (-1, 0), 1);
 }
 
 /// The tufts of one kick: where each is (ring frame, height), how big, how it is turned.

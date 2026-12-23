@@ -1437,7 +1437,7 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         slips(f, k);
         begin(f, k);
         fetch::step(f, k);
-        circus::step(f, k);
+        circus::step(f, k, dt);
         sneeze::step(f, k, dt);
         act(f, k, hurt);
     }

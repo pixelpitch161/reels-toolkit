@@ -275,6 +275,13 @@ fn ear(pen: &mut Pen<'_>, f: &Fit, c: &Coat, e: &Ear, s: f64, grown: f64) {
     pen.obj(&m, c.ear, Some(c.dark), (if s < 0.0 { 2 } else { -2 }, -3), 2);
 }
 
+/// Two ears that look out of something, upright at the fit's origin.
+pub(super) fn ears_out(pen: &mut Pen<'_>, f: &Fit, c: &Coat) {
+    for s in [-1.0, 1.0] {
+        ear(pen, f, c, &[(5.0, 6.0), (13.0, -26.0), (30.0, -12.0)], s, 1.0);
+    }
+}
+
 /// What lies behind the ball: the tail, and a leg that is not on its own glass.
 pub(super) fn behind(pen: &mut Pen<'_>, f: &Fit, c: &Coat, m: &Mutt, g: Grown, t: f64, back: f64) {
     if g.tail > 0.02 {

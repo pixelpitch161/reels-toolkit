@@ -438,6 +438,10 @@ impl Look for UkuleleLook {
         }
     }
 
+    fn post_lean(&self, p: &PictureCtx, corner: usize, t: f64) -> [f64; 2] {
+        self.flea.as_ref().map_or([0.0; 2], |fl| fl.post_lean(p, corner, t))
+    }
+
     fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
         self.flea.as_ref().map_or(Vec::new(), |fl| fl.before_rings(p, f, depth))
     }
@@ -627,6 +631,12 @@ impl Look for UkuleleLook {
             }
         }
         out
+    }
+
+    fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+        if let Some(fl) = &self.flea {
+            fl.canvas_overlay(p, f, arr);
+        }
     }
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {

@@ -42,6 +42,11 @@ enum Item {
     /// The flea's legs and headstock behind its ball, its hand on it.
     Me(bool),
     Over,
+    /// The cannon; the magnifying glass.
+    Cannon,
+    Lens,
+    /// The giant dog, its chin on the canvas.
+    Dog,
 }
 
 /// The look of the second form.
@@ -63,6 +68,11 @@ impl Flea {
                 coat: Coat::of(&p.names[1 - k], p.col[1 - k]),
             })
         })
+    }
+
+    /// The circus that is in the ring, or on its way out of it.
+    fn show(&self, t: f64) -> Option<&story::Circus> {
+        story::last(&self.st.circuses, t, |d| d.t0).filter(|d| t < d.end + 0.4)
     }
 
     fn world<'a>(&'a self, p: &'a PictureCtx) -> World<'a> {
@@ -99,6 +109,9 @@ impl Flea {
         let pose = self.st.pose(t);
         if kk == self.k {
             let h = acts::hop(&w, t);
+            if let Some(d) = self.st.sneeze.as_ref().filter(|_| pose.mode == 6) {
+                return sneeze::ball(d, t, &h, pose.me_z);
+            }
             Ball {
                 off: h.off,
                 sx: h.sx,
@@ -107,6 +120,9 @@ impl Flea {
                 ..Ball::up(on_top(pose.me_z))
             }
         } else {
+            if let Some(b) = self.st.circus(t).and_then(|d| circus::ball(d, t)) {
+                return b;
+            }
             let m = acts::mutt(&w, t);
             Ball {
                 off: m.off,
@@ -167,9 +183,22 @@ impl Flea {
         if f.t >= p.show.grid.t_fight && f.t < p.t_hs {
             out.push((f64::MIN, Item::Over));
         }
+        if let Some(d) = sneeze::deep(&s) {
+            out.push((d, Item::Dog));
+        }
+        if let Some(d) = self.show(s.t).filter(|_| f.t < p.t_hs) {
+            out.push((circus::deep(&s, d), Item::Cannon));
+            let foe = s.ball_deep(1 - self.k);
+            out.push((foe + 0.04, Item::Lens));
+        }
         out.into_iter()
             .map(|(d, i)| (d, Box::new(i) as Payload))
             .collect()
+    }
+
+    /// What is drawn before the ropes: whoever sleeps behind the ring.
+    pub(super) fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+        sneeze::behind(&self.scene(p, f), arr);
     }
 
     pub(super) fn draw(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
@@ -187,18 +216,42 @@ impl Flea {
     fn item(&self, s: &Scene<'_>, item: Item, pen: &mut Pen<'_>) {
         let w = self.world(s.p);
         match item {
-            Item::Floor => scratch::floor(s, pen),
+            Item::Floor => {
+                scratch::floor(s, pen);
+                fetch::floor(s, pen);
+                sneeze::floor(s, pen);
+            }
             Item::Over => {
                 scratch::notes(s, pen);
                 scratch::over(s, pen);
+                fetch::over(s, pen);
+                circus::over(s, pen);
+                sneeze::over(s, pen);
+            }
+            Item::Dog => sneeze::head(s, pen),
+            Item::Cannon | Item::Lens => {
+                if let Some(d) = self.show(s.t) {
+                    if item == Item::Lens {
+                        circus::lens(s, d, pen);
+                    } else {
+                        circus::cannon(s, d, pen);
+                    }
+                }
             }
             Item::Me(front) => {
                 let h = acts::hop(&w, s.t);
                 let fit = Fit::at(s.me_px()).scaled(s.size(s.me)).turned(h.lean);
+                let stick = |pen: &mut Pen<'_>| {
+                    if let Some(d) = self.st.fetch(s.t) {
+                        fetch::held(s, d, pen, &fit, front);
+                    }
+                };
                 if front {
+                    stick(pen);
                     hop::before(pen, &fit, &h);
                 } else {
                     hop::behind(pen, &fit, &h);
+                    stick(pen);
                 }
             }
             Item::Foe(front) => {
@@ -210,6 +263,7 @@ impl Flea {
                     self.marks(s, pen, &fit);
                     mutt::before(pen, &fit, s.coat, &m, g, &acts::lumps(&w, s.t));
                 } else {
+                    fetch::behind(s, pen);
                     mutt::behind(pen, &fit, s.coat, &m, g, s.t, side);
                 }
             }
@@ -255,6 +309,8 @@ impl Flea {
         on_pic(img, |arr| {
             let mut pen = Pen::on(arr);
             scratch::words(&s, &mut pen);
+            circus::words(&s, &mut pen);
+            sneeze::words(&s, &mut pen);
         });
     }
 
@@ -315,6 +371,13 @@ impl Flea {
             "uk_slam" | "ukf_crash" | "ukc_slam" | "ukb_land" => Some(0.9),
             _ => None,
         }
+    }
+
+    /// How far the top of a corner post leans (ring units): one was run into.
+    pub(super) fn post_lean(&self, p: &PictureCtx, corner: usize, t: f64) -> [f64; 2] {
+        let c = bf_picture::scene::CORNERS[corner];
+        fetch::crooked(&self.st, corner, p.fx_clock(t))
+            .map_or([0.0; 2], |(_, k)| [0.3 * k * c[0].signum(), 0.3 * k * c[1].signum()])
     }
 
     pub(super) fn part(&self, arr: &mut Img<f32>, cam: &Cam, kind: &str, pos: [f64; 3], rot: f64, size: f64) {

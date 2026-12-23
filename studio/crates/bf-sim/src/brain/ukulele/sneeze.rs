@@ -41,7 +41,7 @@ pub const NOSE_AT: f64 = -2.05;
 /// Outside the ropes, where the dark is.
 const OUT: f64 = -5.2;
 /// How far from the nose the enemy is drawn, and how fast (ring units a second), AH and AAH.
-const BEFORE: f64 = 1.75;
+const BEFORE: f64 = 2.1;
 const PULL: [f64; 2] = [2.0, 4.0];
 /// How near the head an enemy may stand while it comes down: it is pushed out of the way, this fast.
 const CLEAR: f64 = 1.5;
@@ -106,7 +106,7 @@ fn tug(f: &mut Fight, k: usize, at: V2) {
 }
 
 /// Moves the enemy by `by` without taking its own feet from it.
-fn nudge(f: &mut Fight, k: usize, by: V2) {
+pub(super) fn nudge(f: &mut Fight, k: usize, by: V2) {
     let o = 1 - k;
     if !free(f, k) || f.brain.ukulele[k].foe.is_some() {
         return;

@@ -268,9 +268,19 @@ fn mutt_now(w: &World<'_>, t: f64) -> Mutt {
         (c(v.0), c(v.1).min(6.0))
     };
     let idle = Mutt::REST.blown(wind(1.0));
+    if let Some(d) = st.circuses.iter().rev().find(|d| d.t0 <= t && t < d.end + 1.0)
+        && pose.does != 1
+        && let Some(m) = circus::mutt(d, t, &idle, wind(1.6))
+    {
+        return m;
+    }
     if let Some(m) = match pose.does {
-        4..=6 => st.fetch(t).map(|d| fetch::mutt(d, t, &idle, pose.does, wind(1.6))),
-        7..=9 => st.circus(t).map(|d| circus::mutt(d, t, &idle, wind(1.6))),
+        0 | 4..=6 => st
+            .fetches
+            .iter()
+            .rev()
+            .find(|d| d.t0 <= t)
+            .and_then(|d| fetch::mutt(d, t, &idle, pose.does, wind(1.6))),
         10 | 11 => st.sneeze.as_ref().map(|d| sneeze::mutt(d, w, t, &idle, wind(1.6))),
         _ => None,
     } {

@@ -79,6 +79,10 @@ pub const FUSE: f64 = 6.0;
 const STAND: (f64, f64) = (2.1, 0.35);
 const MOUTH: f64 = 1.3;
 const BREECH: f64 = 1.35;
+/// How far from the mouth the enemy has to be for the first shot to have somewhere to fly: where the cannon lands it is
+/// pushed away, this fast.
+const CLEAR: f64 = 2.0;
+const SHOVE: f64 = 5.5;
 /// How high the strongman lifts the enemy (ring units).
 pub const LIFT: f64 = 2.3;
 /// How far toward the camera and to the sides the enemy may be for the glass under it to be on the picture.
@@ -201,7 +205,7 @@ fn panicking(c: &Circus, p: &Plan, since: f64) -> (V2, f64) {
 
 /// Its step.
 #[allow(clippy::too_many_lines)]
-pub(super) fn step(f: &mut Fight, k: usize) {
+pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
     let o = 1 - k;
     let (t, beat) = (f.t, f.rules.beat);
     let Some(mut c) = f.brain.ukulele[k].circus.clone() else {
@@ -239,6 +243,12 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             // in the barrel
             f.brain.ukulele[k].foe_z = 1.0;
             take_whole(f, k, c.gun);
+        }
+    }
+    if c.done == 0 && c.visit != 1 && since > 1.0 {
+        let gap = CLEAR + c.side * on_screen(geom::sub(foe, c.mouth)).0;
+        if gap > 0.0 {
+            super::sneeze::nudge(f, k, geom::scale(U2, -c.side * (SHOVE * dt).min(gap)));
         }
     }
     match c.done {

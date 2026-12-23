@@ -161,9 +161,10 @@ pub(super) fn before(pen: &mut Pen<'_>, f: &Fit, h: &Hop) {
     if h.arm < 0.1 {
         return;
     }
-    let from = (19.0, 10.0);
+    let s = if h.hand.0 < 0.0 { -1.0 } else { 1.0 };
+    let from = (19.0 * s, 10.0);
     let to = lerp_p(from, h.hand, h.arm);
-    let bend = ((from.0 + to.0) / 2.0 + 7.0, (from.1 + to.1) / 2.0 + 6.0);
+    let bend = ((from.0 + to.0) / 2.0 + 7.0 * s, (from.1 + to.1) / 2.0 + 6.0);
     pen.obj(&f.line(&[from, bend, to], 3.4), KOA, None, (0, 0), 1);
     pen.obj(&f.ell(to, 4.6, 4.0, 0.0), CREAM, Some(CREAM_D), (-1, -2), 2);
 }
