@@ -177,9 +177,8 @@ impl<'a> Game<'a> {
         let plan = fight.choose(me, &fight.specials(me, *rests), self.bold[me]);
         let slot = plan.play.map(|(slot, _)| slot);
         fight.note(|_| What::Turn { who: me, slot });
-        turn.steps = plan.path.len() as u8;
-        let lead = slot.map_or(0.0, |slot| fight.lead(me, slot, turn.steps));
-        fight.walk(me, plan.path, hit, lead);
+        let lead = slot.map_or(0.0, |slot| fight.lead(me, slot, plan.path.len() as u8));
+        turn.steps = fight.walk(me, plan.path, hit, lead);
         if !fight.alive(me) {
             fight.end_turn(me);
             return;
@@ -189,9 +188,7 @@ impl<'a> Game<'a> {
         let before = fight.snapshot();
         if let Some((slot, aim)) = plan.play {
             fight.strike(me, slot);
-            fight.now.hitting = true;
-            fight.act(me, slot).play(fight, me, aim);
-            fight.now.hitting = false;
+            fight.play(me, slot, aim);
             if slot.special() {
                 self.played.push((me, slot));
             } else {

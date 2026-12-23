@@ -105,12 +105,19 @@ impl Fight {
         }
     }
 
+    /// What lies on `q` is gone before its time.
+    pub fn clear(&mut self, q: At) {
+        self.board.laid[q] = None;
+        self.note(|f| What::Clear { sq: vec![f.sq(q)] });
+    }
+
     /// `me` breaks the floor at `q` for `n` rounds (two, if a longer hole would cut the stage in two). Whoever stands
     /// there is pushed off towards `dir`, or wherever there is room; without any, the floor holds.
     pub fn hole(&mut self, me: usize, q: At, dir: Dir, n: u16) {
         let n = if n > 2 && self.cuts(q) { 2 } else { n };
         if let Some(v) = self.who(q)
             && self.push_exactly(v, dir, 1, How::Push).squares == 0
+            && (self.alive(v) || self.field.slips)
         {
             let room = best_of(self.spots(q, 1), |t| -self.straight(t, q));
             let Some(room) = room else { return };

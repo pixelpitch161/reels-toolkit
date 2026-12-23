@@ -1,7 +1,7 @@
 //! The start and the end of a turn: what was only up until then, what goes off, and what hurts.
 
 use crate::list::best_of;
-use crate::record::{Cause, Guard, How, Lay, Plant, Sign, What};
+use crate::record::{Cause, Guard, How, Lay, Sign, What};
 use crate::stage::{At, Dir};
 use crate::state::{Fight, Kept, Row, Thing, ThingKind};
 
@@ -12,10 +12,15 @@ const HARDER: f64 = 0.16;
 impl Fight {
     /// The turn of `me` starts. It may go out over that.
     pub fn start_turn(&mut self, me: usize) {
-        for thing in self.things.clone() {
-            if matches!(thing.kind, ThingKind::Hive { until, .. } if until <= self.now.sn) {
-                self.gone(&thing);
+        let sn = self.now.sn;
+        let over = |t: &Thing| matches!(t.kind, ThingKind::Hive { until, .. } if until <= sn);
+        if self.field.slips {
+            // (the test game still counts on them until somebody has had a turn)
+            for thing in self.things.clone().iter().filter(|t| over(t)) {
+                self.gone(thing);
             }
+        } else {
+            self.clear_things(over);
         }
         self.end_own_signs(me);
         if let Some(rings) = self.of_mut(me).rings.take() {
@@ -55,37 +60,27 @@ impl Fight {
 
     /// Everything that waited for this turn of `me` goes off, or ends; a snake round it squeezes.
     fn set_off_things(&mut self, me: usize) {
-        let things = std::mem::take(&mut self.things);
-        let waits = |t: &Thing| usize::from(t.by) == me && t.kind.goes_off_at_its_turn();
-        // (all of it goes off, even if `me` goes out over the first)
-        let due: Vec<Option<Plant>> = things
-            .iter()
-            .map(|t| if waits(t) { self.due(t) } else { None })
-            .collect();
-        for (thing, plant) in things.into_iter().zip(due) {
+        for thing in std::mem::take(&mut self.things) {
+            let its = usize::from(thing.by) == me;
             match thing.kind {
-                _ if waits(&thing) => self.go_off(thing, plant),
-                ThingKind::Beam { .. } | ThingKind::Buzz if usize::from(thing.by) == me => self.gone(&thing),
+                // (in the test game everything goes off, even when `me` goes out over the first)
+                _ if self.lost(&thing) && !self.field.slips => self.gone(&thing),
+                _ if its && thing.kind.goes_off_at_its_turn() => self.go_off(thing),
+                ThingKind::Beam { .. } | ThingKind::Buzz if its => self.gone(&thing),
                 ThingKind::Coil { on, squeezed } if usize::from(on) == me => self.squeeze(me, thing, squeezed),
                 _ => self.things.push(thing),
             }
         }
     }
 
-    fn go_off(&mut self, thing: Thing, plant: Option<Plant>) {
+    fn go_off(&mut self, thing: Thing) {
         let (me, share) = (usize::from(thing.by), thing.share);
-        let nobody_there = thing.kind.on().is_some_and(|v| !self.alive(v));
-        if let Some(what) = plant {
-            self.note(|_| match nobody_there {
-                true => What::Gone { by: me, what },
-                false => What::Boom { by: me, what },
-            });
-        }
+        self.boom(&thing);
         match thing.kind {
             ThingKind::Pop { on } => {
                 self.hit_by(me, on.into(), share, Cause::Pop);
             }
-            ThingKind::Chord { on } if !nobody_there => {
+            ThingKind::Chord { on } if self.alive(on.into()) => {
                 let on = usize::from(on);
                 for foe in self.near_to(me, self.at(on), 1) {
                     self.hit_by(me, foe, if foe == on { share } else { share * 0.5 }, Cause::Chord);
@@ -226,6 +221,7 @@ impl Fight {
             (x.bank, x.paid) = (0.0, false);
         }
         (x.hat, x.slow, x.scared) = (false, false, None);
+
         (x.shiver, x.since) = (0.0, 0);
         let x = *self.of(me);
         let over = [
@@ -270,6 +266,10 @@ impl Fight {
     fn go_on(&mut self, me: usize) {
         for mut thing in std::mem::take(&mut self.things) {
             let (by, share) = (usize::from(thing.by), thing.share);
+            if self.lost(&thing) && !self.field.slips {
+                self.gone(&thing);
+                continue;
+            }
             if let ThingKind::Echo { row, until } = thing.kind {
                 if until > self.now.sn {
                     self.things.push(thing);
@@ -310,15 +310,18 @@ impl Fight {
             ThingKind::Hive { until, .. } | ThingKind::Spout { until, .. } => until <= self.now.sn,
             _ => false,
         };
-        let lost = thing.kind.needs_its_owner() && !self.alive(thing.by.into());
-        time_up || lost || thing.kind.on().is_some_and(|v| !self.alive(v))
+        time_up || self.lost(thing)
+    }
+
+    /// Whether the fighter who set a thing up is out, or the one it sits on.
+    pub fn lost(&self, thing: &Thing) -> bool {
+        let needs_it = !self.field.slips || thing.kind.needs_its_owner();
+        needs_it && !self.alive(thing.by.into()) || thing.kind.on().is_some_and(|v| !self.alive(v))
     }
 
     fn echo(&mut self, thing: &Thing, row: Option<Row>) {
         let by = usize::from(thing.by);
-        if let Some(what) = self.due(thing) {
-            self.note(|_| What::Boom { by, what });
-        }
+        self.boom(thing);
         if !self.alive(by) {
             return;
         }
@@ -349,11 +352,12 @@ impl Fight {
 
     /// `me` walks along `path`, and whatever lies there hurts it at every step: one step a beat up to the beat before its
     /// hit at `t`, or two a beat for who walks further than three squares. With a move that begins `lead` beats before
-    /// its hit it has arrived by then, in even steps, as long ones as there is time for.
-    pub fn walk(&mut self, me: usize, path: Row, t: f64, lead: f64) {
+    /// its hit it has arrived by then, in even steps, as long ones as there is time for. How many steps it gets: it stops
+    /// when it goes out on its way.
+    pub fn walk(&mut self, me: usize, path: Row, t: f64, lead: f64) -> u8 {
         let n = path.len();
         if n == 0 {
-            return;
+            return 0;
         }
         let (mut last, mut space) = (t - 1.0, if n > 3 { 0.5 } else { 1.0 });
         let mut off_beat = t - 0.5;
@@ -363,7 +367,12 @@ impl Fight {
             last = t - lead - space;
             off_beat = last + space / 2.0;
         }
+        let mut steps = 0;
         for (i, q) in path.into_iter().enumerate() {
+            if !self.alive(me) && !self.field.slips {
+                break;
+            }
+            steps += 1;
             self.set_time(last - space * (n - 1 - i) as f64);
             if self.who(self.at(me)) == Some(me) {
                 self.stand(self.at(me), None);
@@ -385,7 +394,7 @@ impl Fight {
             if self.who(self.at(me)) == Some(me) {
                 self.stand(self.at(me), None);
             }
-            return;
+            return steps;
         }
         // Who plays between the beats hits whoever comes next to it.
         self.set_time(off_beat);
@@ -394,6 +403,7 @@ impl Fight {
                 self.hit_by(foe, me, 0.5, Cause::Skank);
             }
         }
+        steps
     }
 
     /// Its ability done, `me` runs on for as many squares as it still can, to where it is safest.

@@ -6,6 +6,9 @@ use crate::state::{Cable, Fight, HEADS, HEALTH, Held, Kept};
 /// How much harder everybody hits a fighter in the spotlight.
 const SPOTLIGHT: f64 = 1.5;
 
+/// What the hornets of BUZZ OFF take off who hits their fighter, as a share of an average hit.
+const STING: f64 = 0.45;
+
 impl Fight {
     /// How hard `me` hits just now.
     fn force(&self, me: usize) -> f64 {
@@ -34,8 +37,17 @@ impl Fight {
         self.blow(me, foe, share, from, false)
     }
 
-    /// Any hit: how hard it is, what stops, halves or turns it, and who else feels it.
+    /// Any hit. Who goes out over its own move stops there.
     fn blow(&mut self, me: usize, foe: usize, share: f64, from: Cause, through: bool) -> u16 {
+        let took = self.land(me, foe, share, from, through);
+        if self.now.hitting && !self.alive(me) && !self.field.slips {
+            self.set_aside();
+        }
+        took
+    }
+
+    /// How hard a hit is, what stops, halves or turns it, and who else feels it.
+    fn land(&mut self, me: usize, foe: usize, share: f64, from: Cause, through: bool) -> u16 {
         if !self.alive(foe) || share <= 0.0 {
             return 0;
         }
@@ -73,6 +85,8 @@ impl Fight {
         if d <= 0.0 {
             return 0;
         }
+        // (a sting comes after the hit it is for)
+        let stung = x.shield == Some(Guard::Sting) && self.of(foe).shield.is_none() && !self.field.slips;
         if let Some(held) = x.hug.map(usize::from).filter(|&w| self.alive(w)) {
             self.hurt(held, d / 2.0, Some(foe), Cause::Hug);
             d /= 2.0;
@@ -100,7 +114,16 @@ impl Fight {
         if self.is_real() {
             self.now.last_hit[usize::from(self.field.side[me])] = share;
         }
+        if stung && self.alive(foe) {
+            self.sting(foe, me);
+        }
         took
+    }
+
+    /// The hornets round `v` sting `foe` back.
+    fn sting(&mut self, v: usize, foe: usize) {
+        let d = STING * self.field.average * self.field.strength[v];
+        self.hurt(foe, d, Some(v), Cause::Sting);
     }
 
     /// Writes down that a hit of `me` on `foe` is stopped or halved.
@@ -159,9 +182,8 @@ impl Fight {
                 d * 0.5
             }
             Guard::Sting => {
-                let sting = own(0.45);
-                if first {
-                    self.hurt(me, sting, Some(foe), Cause::Sting);
+                if first && self.field.slips {
+                    self.sting(foe, me);
                 }
                 d * 0.5
             }
@@ -171,7 +193,7 @@ impl Fight {
     /// Takes `d` health off `v`, no questions asked; returns how much it was.
     pub fn hurt(&mut self, v: usize, d: f64, by: Option<usize>, from: Cause) -> u16 {
         let hp = self.hp(v);
-        if hp == 0 || d <= 0.0 {
+        if hp == 0 || d <= 0.0 || self.now.won {
             return 0;
         }
         let mut d = (d + 0.5).floor().min(f64::from(hp)) as u16;
@@ -204,10 +226,14 @@ impl Fight {
         if self.who(q) == Some(v) {
             self.stand(q, None);
         }
+        self.show_out(v, by);
+        if !self.field.slips {
+            self.now.won = self.over_without(v);
+            self.let_go(v);
+        }
         if !self.is_real() {
             return;
         }
-        self.show_out(v, by);
         for w in self.living() {
             if self.of(w).hug == Some(v as u8) {
                 self.off(w, Sign::Hug);
@@ -217,6 +243,29 @@ impl Fight {
         if let Some(stung) = self.of(v).queen {
             self.queen_leaves(usize::from(stung));
         }
+    }
+
+    /// `v` is out: what it kept up on others ends, and everything it set up is gone.
+    fn let_go(&mut self, v: usize) {
+        let its = |by: u8| usize::from(by) == v;
+        for w in self.living() {
+            let x = self.of_mut(w);
+            let ends = [
+                (Sign::Arch, x.arch.take_if(|by| its(*by)).is_some()),
+                (Sign::Fog, x.fog.take_if(|by| its(*by)).is_some()),
+                (Sign::Mark, x.mark.take_if(|kept| its(kept.by)).is_some()),
+                (Sign::Scared, x.scared.take_if(|by| its(*by)).is_some()),
+                (Sign::Stuck, x.held_by.take_if(|by| its(*by)).is_some()),
+            ];
+            x.cable.take_if(|c| its(c.kept.by));
+            if ends[4].1 {
+                x.stuck = 0;
+            }
+            for (sign, _) in ends.into_iter().filter(|&(_, ends)| ends) {
+                self.off(w, sign);
+            }
+        }
+        self.clear_things(|t| its(t.by) || t.kind.on() == Some(v));
     }
 
     /// Gives `v` back `share` of an average hit in health, up to full health.
@@ -251,7 +300,7 @@ impl Fight {
         let x = self.of_mut(v);
         match sign {
             Sign::Freeze => x.freeze = true,
-            Sign::Stuck => x.stuck = n,
+            Sign::Stuck => (x.stuck, x.held_by) = (n, None),
             Sign::Slow => x.slow = true,
             Sign::Hat => x.hat = true,
             Sign::Scared => x.scared = by_whom,
@@ -281,6 +330,14 @@ impl Fight {
             | Sign::Link => unreachable!("{sign:?} comes with a number of its own"),
         }
         self.on(v, sign, n, by);
+    }
+
+    /// `me` holds `v`, so that it can't walk on its next turn, or until `me` goes out.
+    pub fn hold(&mut self, me: usize, v: usize) {
+        self.sign(v, Sign::Stuck, 1, me);
+        if self.alive(v) {
+            self.of_mut(v).held_by = Some(me as u8);
+        }
     }
 
     /// Sets `v` on fire: on each of its next three turns it loses 0.22 of a hit.

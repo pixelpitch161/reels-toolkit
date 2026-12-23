@@ -219,6 +219,8 @@ pub(crate) struct Fighter {
     pub freeze: bool,
     /// It can't walk for so many turns.
     pub stuck: u8,
+    /// Who holds it so that it can't: it is free when that one goes out.
+    pub held_by: Option<u8>,
     /// One step at most on its next turn.
     pub slow: bool,
     /// Under a hat: it can't hit on its next turn.
@@ -276,6 +278,7 @@ impl Fighter {
             shiver: 0.0,
             freeze: false,
             stuck: 0,
+            held_by: None,
             slow: false,
             hat: false,
             scared: None,
@@ -378,7 +381,8 @@ impl ThingKind {
         )
     }
 
-    /// Whether it is gone when its fighter goes out: an echo still comes back, and a snake and hornets don't care.
+    /// Whether it is gone when its fighter goes out in the test game: there an echo still comes back, and a snake and
+    /// hornets don't care.
     pub fn needs_its_owner(self) -> bool {
         !matches!(
             self,
@@ -403,6 +407,8 @@ pub(crate) struct Now {
     pub sn: u16,
     /// Whether the move of the fighter whose turn it is is being played: nothing else can end a fight.
     pub hitting: bool,
+    /// Whether only one side stands: nothing hurts anybody any more.
+    pub won: bool,
     /// How many squares it walked first.
     pub steps: u8,
     /// How it was one round ago.
@@ -462,6 +468,16 @@ pub(crate) struct Fight {
     pub busy: bool,
     /// Luck, time and the log; none in a head.
     pub tape: Option<Box<Tape>>,
+    /// The fight as it stood when the one whose move is being played went out over it.
+    aside: Option<Box<Aside>>,
+}
+
+/// What of a [`Fight`] the rest of a move can't change any more. The move doesn't know that its fighter is out and is
+/// played to its end, but only in thought.
+struct Aside {
+    board: Board,
+    things: Vec<Thing>,
+    tape: Option<Box<Tape>>,
 }
 
 /// The straight distance between two squares, `x` columns and `y` rows apart.
@@ -495,6 +511,7 @@ impl Fight {
             now: Now {
                 sn: 0,
                 hitting: false,
+                won: false,
                 steps: 0,
                 before: Snapshot {
                     at: [0; HEADS],
@@ -505,6 +522,7 @@ impl Fight {
             },
             busy: false,
             tape: Some(Box::new(tape)),
+            aside: None,
         };
         fight.now.before = fight.snapshot();
         fight
@@ -519,6 +537,7 @@ impl Fight {
             now: self.now,
             busy: false,
             tape: None,
+            aside: None,
         }
     }
 
@@ -528,6 +547,26 @@ impl Fight {
         self.things.clone_from(&other.things);
         self.now = other.now;
         self.busy = false;
+        self.aside = None;
+    }
+
+    /// The one whose move is being played is out: from here on the move is only played in thought.
+    pub fn set_aside(&mut self) {
+        if self.aside.is_none() {
+            self.aside = Some(Box::new(Aside {
+                board: self.board,
+                things: self.things.clone(),
+                tape: self.tape.take(),
+            }));
+        }
+    }
+
+    /// The move is over: what it only did in thought is forgotten.
+    pub fn take_back(&mut self) {
+        if let Some(aside) = self.aside.take() {
+            (self.board, self.things, self.tape) = (aside.board, aside.things, aside.tape);
+            self.on_time();
+        }
     }
 
     /// Whether this fight is really played, not only thought through.

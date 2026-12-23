@@ -68,7 +68,7 @@ fn lines(m: &Match) -> Vec<String> {
     for (i, e) in m.log.iter().enumerate() {
         let mut e = e.clone();
         let kept = match &mut e.what {
-            What::Off { .. } | What::Gone { .. } => false,
+            What::Off { .. } | What::Gone { .. } | What::Clear { .. } => false,
             What::Boom { what, .. } => matches!(
                 what,
                 Plant::Echo { .. } | Plant::Pool { .. } | Plant::Years { .. } | Plant::Kettle { .. }

@@ -160,6 +160,14 @@ impl Fight {
         self.field.acts[me][slot as usize]
     }
 
+    /// `me` plays its move in `slot`, aimed at `aim`, up to where it goes out over that, if it does.
+    pub fn play(&mut self, me: usize, slot: Slot, aim: Aim) {
+        self.now.hitting = true;
+        self.act(me, slot).play(self, me, aim);
+        self.now.hitting = false;
+        self.take_back();
+    }
+
     /// Whose move `me` plays with the one in its `slot`: its own, or the one it plays back.
     fn really(&self, me: usize, slot: Slot) -> (usize, Slot) {
         match self.act(me, slot) {
@@ -309,6 +317,7 @@ impl Fight {
         for aim in act.aims(self, me) {
             tried.think_again(self);
             act.play(&mut tried, me, aim);
+            tried.take_back();
             let mut harm = 0.0;
             for v in self.foes(me) {
                 let knocked_out = if tried.alive(v) { 0.0 } else { self.field.average };

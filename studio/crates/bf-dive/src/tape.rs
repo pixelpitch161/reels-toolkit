@@ -107,11 +107,12 @@ impl Tape {
         }
     }
 
-    /// `who` is out: with that every sign on it ends, and everything that sits on it or needs it is gone.
-    fn out(&mut self, who: usize, by: Option<usize>) {
+    /// `who` is out: with that every sign on it ends, and everything that sits on it or is its own is gone (`slips`: only
+    /// what needs it).
+    fn out(&mut self, who: usize, by: Option<usize>, slips: bool) {
         self.write(What::Out { who, by });
         self.up[who].clear();
-        let its = |t: &Thing| usize::from(t.by) == who && t.kind.needs_its_owner();
+        let its = |t: &Thing| usize::from(t.by) == who && (!slips || t.kind.needs_its_owner());
         let gone = |t: &Thing| t.kind.on() == Some(who) || its(t);
         let all = self.open.iter().map(|o| o.thing);
         for thing in all.filter(gone).collect::<Vec<_>>() {
@@ -193,6 +194,13 @@ impl Fight {
         self.tape.as_mut().map(|t| t.luck.random())
     }
 
+    /// Back from what comes later than its time, or sooner.
+    pub fn on_time(&mut self) {
+        if let Some(tape) = &mut self.tape {
+            tape.later = 0.0;
+        }
+    }
+
     /// Does something `beats` later (below 0: sooner) than now.
     pub fn later(&mut self, beats: f64, what: impl FnOnce(&mut Fight)) {
         let before = self.tape.as_ref().map(|t| t.later);
@@ -245,7 +253,7 @@ impl Fight {
     /// Writes down that `who` is out, and what ends with that.
     pub fn show_out(&mut self, who: usize, by: Option<usize>) {
         if let Some(tape) = &mut self.tape {
-            tape.out(who, by);
+            tape.out(who, by, self.field.slips);
         }
     }
 
@@ -292,7 +300,7 @@ impl Fight {
         let by = me as u8;
         let thing = Thing { kind, by, share, id };
         // (its fighter may have gone out over the hit that came with it)
-        let lost = kind.needs_its_owner() && !self.alive(me);
+        let lost = self.lost(&thing);
         if let Some(tape) = &mut self.tape {
             let plant = kind.plant(&self.field);
             let what = plant.clone();
@@ -320,9 +328,12 @@ impl Fight {
         }
     }
 
-    /// Takes a thing that is about to go off out of the tape's hands: it goes off even if its fighter goes out first.
-    pub fn due(&mut self, thing: &Thing) -> Option<Plant> {
-        let tape = self.tape.as_mut()?;
-        tape.close(thing.id).map(|o| o.plant)
+    /// Writes down that a thing goes off, and is gone with that.
+    pub fn boom(&mut self, thing: &Thing) {
+        if let Some(tape) = &mut self.tape {
+            tape.close(thing.id);
+            let (by, what) = (thing.by.into(), thing.kind.plant(&self.field));
+            tape.write(What::Boom { by, what });
+        }
     }
 }

@@ -229,11 +229,14 @@ pub enum What {
         sq: Vec<Sq>,
         until: u32,
     },
+    /// What lay on these squares is gone before its time, and nothing comes in its place.
+    Clear { sq: Vec<Sq> },
     /// Something is set up that goes off later.
     Plant { by: usize, what: Plant },
     /// What was set up goes off, and is gone with that; `what` as it was set up.
     Boom { by: usize, what: Plant },
-    /// What was set up is gone without going off, or ends; `what` as it was set up.
+    /// What was set up is gone without going off, or ends; `what` as it was set up. That goes for everything of a fighter
+    /// who goes out.
     Gone { by: usize, what: Plant },
     /// A move runs along these squares, in order; from `bend` on it goes on after bouncing off the edge.
     Row {

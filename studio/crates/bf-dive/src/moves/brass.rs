@@ -457,7 +457,7 @@ fn inversion(fight: &mut Fight, me: usize, dir: Dir) {
 fn suspension(fight: &mut Fight, me: usize, foe: usize) {
     fight.hit(me, foe, 0.45);
     if fight.alive(foe) {
-        fight.sign(foe, Sign::Stuck, 1, me);
+        fight.hold(me, foe);
         fight.plant(me, ThingKind::Chord { on: foe as u8 }, 1.1);
     }
 }
@@ -514,7 +514,7 @@ fn company_front(fight: &mut Fight, me: usize, dir: Dir) {
 fn keyed_serpent(fight: &mut Fight, me: usize, foe: usize) {
     fight.hit(me, foe, 0.8);
     fight.pull(foe, fight.at(me), 3, How::Pull);
-    fight.sign(foe, Sign::Stuck, 1, me);
+    fight.hold(me, foe);
 }
 
 fn shed_skin(fight: &mut Fight, me: usize) {

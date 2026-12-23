@@ -172,7 +172,7 @@ fn viola_joke(fight: &mut Fight, me: usize, foe: usize) {
 fn the_embrace(fight: &mut Fight, me: usize, foe: usize) {
     fight.hit(me, foe, 1.0);
     if fight.alive(foe) {
-        fight.sign(foe, Sign::Stuck, 1, me);
+        fight.hold(me, foe);
         fight.hug(me, foe);
     }
 }
@@ -440,7 +440,8 @@ fn toss(fight: &Fight, me: usize, dir: Dir) -> (Vec<At>, Option<usize>) {
     for _ in 0..24 {
         let here = fight.field.sq(q);
         let to = |dc: i8, dr: i8| stage.find(Sq::new(here.c + dc, here.r + dr));
-        let mut next = to(dc, dr).filter(|&t| !fight.walled(t));
+        // (in the test game a wall turns it round, but not right after a bounce)
+        let mut next = to(dc, dr).filter(|&t| !fight.walled(t) || !fight.field.slips);
         if next.is_none() {
             bounces += 1;
             if bounces > 3 {
@@ -456,7 +457,9 @@ fn toss(fight: &Fight, me: usize, dir: Dir) -> (Vec<At>, Option<usize>) {
             }
             next = to(dc, dr);
         }
-        let Some(next) = next else { break };
+        let Some(next) = next.filter(|&t| !fight.walled(t) || fight.field.slips) else {
+            break;
+        };
         q = next;
         way.push(q);
         if let Some(v) = fight.who(q).filter(|&v| v != me) {

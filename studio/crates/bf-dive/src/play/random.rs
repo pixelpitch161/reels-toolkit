@@ -8,7 +8,7 @@ use crate::kit::KITS;
 use crate::lineup::{Kind, Start, dice};
 use crate::record::{Cause, How, Light, Plant, Sign, Stop};
 use crate::setup::Pick;
-use crate::stage::{Stage, that_fit};
+use crate::stage::{Sq, Stage, that_fit};
 use crate::state::HEALTH;
 
 const FIGHTS: u64 = 400;
@@ -68,6 +68,7 @@ fn keeps_the_rules(seed: u64) -> bool {
         the_board(&game.fight, &hp, &now);
         the_squares(&game.fight, log, &setup, &now);
         the_walk(log, turn, &now);
+        the_floor(&game.fight, log, &now);
         the_signs(&game.fight, &now);
         the_things(&game.fight, &now);
     }
@@ -107,7 +108,7 @@ fn who(what: &What) -> (Vec<usize>, Option<usize>) {
         }
         Wall { by, .. } | Hole { by, .. } | Lay { by, .. } | Plant { by, .. } | Spout { by, .. } => (vec![], Some(by)),
         // (what somebody left behind, and a crash comes after its hit)
-        Out { .. } | Boom { .. } | Gone { .. } | Crash { .. } => (vec![], None),
+        Out { .. } | Boom { .. } | Gone { .. } | Clear { .. } | Crash { .. } => (vec![], None),
     }
 }
 
@@ -135,11 +136,7 @@ fn in_the_order_of_play(events: &[Event], turn: &Turn, hp: &mut [u16], now: &str
         }
         let (to, by) = who(&e.what);
         assert!(!to.iter().any(|&v| out[v]), "{now}: {e:?} after its knock-out");
-        // (who goes out on its way or over its own attack, hit back, still finishes that)
-        assert!(
-            !by.is_some_and(|v| out[v] && v != turn.who),
-            "{now}: {e:?} by who is out"
-        );
+        assert!(!by.is_some_and(|v| out[v]), "{now}: {e:?} by who is out");
     }
     let without_a_word = (0..hp.len()).find(|&v| (hp[v] == 0) != out[v]);
     assert_eq!(without_a_word, None, "{now}: out without a word");
@@ -171,6 +168,34 @@ fn the_squares(fight: &Fight, log: &[Event], setup: &Setup, now: &str) {
     }
     for v in fight.living() {
         assert_eq!(at[v], fight.field.sq(fight.at(v)), "{now}: the square of {v} by time");
+    }
+}
+
+/// So does who goes through it for what stands and lies on every square.
+fn the_floor(fight: &Fight, log: &[Event], now: &str) {
+    let n = fight.field.stage.n();
+    let (mut walls, mut holes, mut lies) = (vec![0; n], vec![0; n], vec![None; n]);
+    let at = |sq: &Sq| fight.field.stage.find(*sq).unwrap();
+    let mut log: Vec<&Event> = log.iter().collect();
+    log.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    for e in log {
+        match &e.what {
+            What::Wall { sq, until, .. } => sq.iter().for_each(|s| walls[at(s)] = *until),
+            What::Hole { sq, until, .. } => (holes[at(sq)], lies[at(sq)]) = (*until, None),
+            What::Lay { by, what, sq, until } => sq.iter().for_each(|s| lies[at(s)] = Some((*by, *what, *until))),
+            What::Clear { sq } => sq.iter().for_each(|s| lies[at(s)] = None),
+            _ => {}
+        }
+    }
+    let sn = u32::from(fight.now.sn);
+    for q in 0..n {
+        assert_eq!(
+            (walls[q] > sn, holes[q] > sn),
+            (fight.walled(q), fight.broken(q)),
+            "{now}: {q}"
+        );
+        let there = fight.lies(q).map(|l| (usize::from(l.by), l.what, u32::from(l.until)));
+        assert_eq!(lies[q].filter(|l| l.2 > sn), there, "{now}: {q}");
     }
 }
 
@@ -253,19 +278,19 @@ fn under(fight: &Fight, v: usize) -> BTreeSet<Sign> {
     up.chain(x.shield.map(Sign::Shield)).collect()
 }
 
-/// Everything set up is written down as such, until nothing comes of it any more.
+/// Everything set up is written down as such, and nobody who is out has anything left.
 fn the_things(fight: &Fight, now: &str) {
     let written: BTreeSet<u16> = fight.tape.as_ref().unwrap().still_there().map(|(.., id)| id).collect();
     let there: BTreeSet<u16> = fight.things.iter().map(|t| t.id).collect();
-    assert!(written.is_subset(&there), "{now}: {written:?} of {there:?}");
+    assert_eq!(written, there, "{now}");
     for thing in &fight.things {
-        let over = fight.is_over(thing);
-        assert!(written.contains(&thing.id) || over, "{now}: {thing:?} went too soon");
+        assert!(!fight.lost(thing), "{now}: {thing:?} belongs to who is out");
     }
 }
 
 /// The sides take turns, and so do the fighters of a side; whoever is out is skipped, and nobody waits for a missed one.
 fn the_turns(m: &Match, now: &str) {
+    assert!(m.hp.iter().any(|&hp| hp > 0), "{now} leaves nobody");
     let mut place = 0;
     let mut last = vec![None; m.sides()];
     let mut rests = vec![false; m.sides()];

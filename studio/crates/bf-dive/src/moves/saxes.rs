@@ -228,13 +228,15 @@ fn pad_bumpers(fight: &mut Fight, me: usize, foe: usize) {
         return;
     };
     // Four of its bumpers at most: the first one goes for a fifth.
-    let its = |q: &At| {
-        let there = fight.lies(*q);
-        there.is_some_and(|l| l.what == Lay::Bumper && usize::from(l.by) == me)
+    let its = |q: At| {
+        let there = fight
+            .lies(q)
+            .filter(|l| l.what == Lay::Bumper && usize::from(l.by) == me);
+        there.map(|l| (if fight.field.slips { 0 } else { l.until }, q))
     };
-    let mine: Vec<At> = (0..fight.field.stage.n()).filter(its).collect();
-    if mine.len() >= 4 {
-        fight.board.laid[mine[0]] = None;
+    let mine: Vec<(u16, At)> = (0..fight.field.stage.n()).filter_map(its).collect();
+    if let (Some(&(_, first)), true) = (mine.iter().min(), mine.len() >= 4) {
+        fight.clear(first);
     }
     fight.lay(me, Lay::Bumper, [bumper], 2);
 }

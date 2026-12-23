@@ -330,8 +330,7 @@ impl Fight {
                 for aim in act.aims(&there, me) {
                     idle = false;
                     tried.think_again(&there);
-                    tried.now.hitting = true;
-                    act.play(&mut tried, me, aim);
+                    tried.play(me, slot, aim);
                     let mut worth = tried.worth(me) + base;
                     let end = tried.at(me);
                     if tried.alive(me) && end != q {

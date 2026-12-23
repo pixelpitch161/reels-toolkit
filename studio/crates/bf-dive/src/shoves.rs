@@ -4,7 +4,7 @@ use crate::kit::Size;
 use crate::list::best_of;
 use crate::record::{Cause, How, Lay, What};
 use crate::stage::{At, Dir};
-use crate::state::Fight;
+use crate::state::{FAR, Fight};
 
 /// What a bumper takes off whoever is pushed into one of another side, as a share of an average hit.
 const BUMPER: f64 = 0.35;
@@ -43,10 +43,27 @@ impl Pushed {
 }
 
 impl Fight {
-    /// Puts `v` on `q`.
+    /// Puts `v` on `q`, or on the nearest free square if somebody was just pushed onto that one. Nobody who is out is put
+    /// anywhere.
     pub fn put(&mut self, v: usize, q: At, how: How) {
-        self.stand(self.at(v), None);
-        self.move_to(v, q, how);
+        let from = self.at(v);
+        if self.field.slips {
+            self.stand(from, None);
+            self.move_to(v, q, how);
+            return;
+        }
+        if !self.alive(v) {
+            return;
+        }
+        self.stand(from, None);
+        let free = match self.free(q) {
+            true => Some(q),
+            false => best_of(self.spots(q, FAR), |t| -self.straight(t, q)),
+        };
+        match free.filter(|&q| q != from) {
+            Some(q) => self.move_to(v, q, how),
+            None => self.stand(from, Some(v)),
+        }
     }
 
     /// The same, but the square it leaves isn't free with that: for several who change places at once.
