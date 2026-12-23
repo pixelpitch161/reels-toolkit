@@ -56,7 +56,12 @@ impl Still {
     pub fn new() -> Still {
         let cam = Cam::new([0.12, 0.25, 0.0], 27.5, 0.0, 58.0, 36.0, Some(288.0), 0.0, 0.1);
         let corner = |a: f64, b: f64| px(&cam, [a * A, b * A], 0.0);
-        let (left, right, top, low) = (corner(-1.0, 1.0), corner(1.0, -1.0), corner(-1.0, -1.0), corner(1.0, 1.0));
+        let (left, right, top, low) = (
+            corner(-1.0, 1.0),
+            corner(1.0, -1.0),
+            corner(-1.0, -1.0),
+            corner(1.0, 1.0),
+        );
         Still {
             mid: (0.5 * (left.0 + right.0), 0.5 * (top.1 + low.1)),
             half: (0.5 * (right.0 - left.0), 0.5 * (low.1 - top.1)),
@@ -319,7 +324,11 @@ impl Actor {
         // whom it goes for
         let aim = s.still.ball(aim, 0.0);
         let target = if hit || x < BITES && ending != 2 { s.foe } else { aim };
-        if let Some(c) = b.cracks.last().filter(|c| s.t >= c.t && !(c.how == 3 && s.show.told(s.t).foe == 1)) {
+        if let Some(c) = b
+            .cracks
+            .last()
+            .filter(|c| s.t >= c.t && !(c.how == 3 && s.show.told(s.t).foe == 1))
+        {
             return self.cracked(s, b, x, c.t, c.way);
         }
         if x >= BITES && !hit {
@@ -397,11 +406,7 @@ impl Actor {
             _ => {}
         }
         // the rattle shakes it all a little
-        let shiver = if rattles(b, x) {
-            1.4 * dm::sin(s.t * 120.0)
-        } else {
-            0.0
-        };
+        let shiver = if rattles(b, x) { 1.4 * dm::sin(s.t * 120.0) } else { 0.0 };
         let mut g = self.coils(s, pose, (away.0 * back + shiver, away.1 * back + dip), face);
         if x < 1.0 {
             g.late = LATE.min(0.4 * beat);
@@ -587,11 +592,7 @@ impl Actor {
             // it flies on: into the ropes, or onto its nose
             let u = (v / 0.2).clamp(0.0, 1.0);
             let from = self.spine.joint();
-            let stop = if ropes {
-                [at.0, at.1, 22.0]
-            } else {
-                [at.0, at.1, 8.0]
-            };
+            let stop = if ropes { [at.0, at.1, 22.0] } else { [at.0, at.1, 8.0] };
             let part = if u >= 1.0 { 1.0 } else { 0.35 + 0.4 * u };
             let j = [0, 1, 2].map(|i| from[i] + (stop[i] - from[i]) * part);
             let flat = ropes && u >= 0.8;
@@ -612,15 +613,7 @@ impl Actor {
         if !ropes {
             // it lies there a moment, and pulls itself back
             let pose = self.eyes(s.foe.mid());
-            let mut g = self.coils(
-                s,
-                pose,
-                (0.0, 0.0),
-                Face {
-                    lid: 2,
-                    ..CALM
-                },
-            );
+            let mut g = self.coils(s, pose, (0.0, 0.0), Face { lid: 2, ..CALM });
             g.head = 0.09;
             return g;
         }

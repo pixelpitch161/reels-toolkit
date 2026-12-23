@@ -410,7 +410,9 @@ fn fanned(s: &[Slice]) -> Vec<Slice> {
     let mut out = Vec::with_capacity(s.len() + s.len() / 2);
     for (i, b) in s.iter().enumerate() {
         if let Some(a) = i.checked_sub(1).map(|i| &s[i]) {
-            let turn = (a.tx * b.ty - a.ty * b.tx).abs().max(if a.tx * b.tx + a.ty * b.ty < 0.0 { 1.0 } else { 0.0 });
+            let turn = (a.tx * b.ty - a.ty * b.tx)
+                .abs()
+                .max(if a.tx * b.tx + a.ty * b.ty < 0.0 { 1.0 } else { 0.0 });
             let n = ((turn * b.r / 0.6) as usize).min(24);
             for j in 1..=n {
                 let u = j as f64 / (n + 1) as f64;

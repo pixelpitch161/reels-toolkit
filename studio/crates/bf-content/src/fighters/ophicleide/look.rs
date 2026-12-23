@@ -24,7 +24,7 @@ use bf_picture::ring::{self, PictureCtx};
 use bf_picture::scene::{R_BALL as R, to_world};
 use bf_picture::shadows::proj_point;
 
-use super::form2::Second;
+use super::form2::{Second, poster};
 use super::state::{self, Row};
 use crate::fighters::shared::reeds::{self, Num};
 
@@ -531,7 +531,34 @@ impl OphicleideLook {
 impl Look for OphicleideLook {
     /// Its own panel on the VS card ([`crate::fighters::shared::panels::ophicleide`]).
     fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
-        crate::fighters::shared::panels::ophicleide(base);
+        if self.form >= 2 {
+            poster::still(base);
+        } else {
+            crate::fighters::shared::panels::ophicleide(base);
+        }
+    }
+
+    fn title_own_panel(&self) -> bool {
+        self.form >= 2
+    }
+
+    fn title_pattern_frames(&self) -> usize {
+        if self.form >= 2 { poster::FRAMES } else { 0 }
+    }
+
+    fn title_pattern_frame(
+        &self,
+        base: &mut bf_picture::img::RgbF,
+        _: &bf_picture::title::layout::Layout,
+        i: usize,
+        _: usize,
+    ) {
+        poster::panel(base, i);
+    }
+
+    /// It lies round its big ball there too.
+    fn title_worn(&self, side: usize, r: f64) -> Option<[Img<u8>; 2]> {
+        (self.form >= 2).then(|| poster::worn(side, r))
     }
 
     fn form(&mut self, form: i64) {
@@ -653,6 +680,9 @@ impl Look for OphicleideLook {
     }
 
     fn spark(&self, p: &PictureCtx, e: &Event) -> Spark {
+        if self.second.is_some() {
+            return Second::spark(how(e));
+        }
         let col = p.col[owner(e)];
         match how(e) {
             "butt" => (HOT, 14, 2.8, 0.3),

@@ -55,7 +55,10 @@ impl Shot<'_> {
 
     /// The enemy and what it wears move together: a place seen from its middle.
     pub fn on_foe(&self, x: f64, y: f64) -> Pt {
-        (whole(self.foe.0 + x * self.foe_size), whole(self.foe.1 + y * self.foe_size))
+        (
+            whole(self.foe.0 + x * self.foe_size),
+            whole(self.foe.1 + y * self.foe_size),
+        )
     }
 }
 

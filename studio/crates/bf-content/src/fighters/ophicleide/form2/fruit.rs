@@ -163,7 +163,14 @@ pub(super) fn goal(a: &mut Actor, s: &Scene<'_>, q: &Apple) -> Option<Goal> {
             face = line(0, (0, 0));
         } else if x < b.points {
             pose = Pose::AT_US;
-            face = line(0, if x > b.cloud + 0.35 { UP } else { (-whole(q.side) * 2, -2) });
+            face = line(
+                0,
+                if x > b.cloud + 0.35 {
+                    UP
+                } else {
+                    (-whole(q.side) * 2, -2)
+                },
+            );
         }
     } else if x < b.crime {
         // it cannot take its eyes off it
@@ -227,7 +234,10 @@ pub(super) fn goal(a: &mut Actor, s: &Scene<'_>, q: &Apple) -> Option<Goal> {
         }
         if x >= b.bolt {
             pose = side;
-            j = (j0.0 - q.side * 8.0 * (1.0 - go(x, b.bolt + 0.4, b.bolt + 0.9)), j0.1 - 4.0);
+            j = (
+                j0.0 - q.side * 8.0 * (1.0 - go(x, b.bolt + 0.4, b.bolt + 0.9)),
+                j0.1 - 4.0,
+            );
             face = Face {
                 lid: 0,
                 jaw: if x < b.bolt + 0.5 { Jaw::Gaping } else { Jaw::Shut },
@@ -242,7 +252,11 @@ pub(super) fn goal(a: &mut Actor, s: &Scene<'_>, q: &Apple) -> Option<Goal> {
                 face = Face {
                     lid: 2,
                     lips: Lips::Smile,
-                    pupil: if x < b.bolt + 1.1 { (whole(q.side) * 2, 1) } else { (0, 0) },
+                    pupil: if x < b.bolt + 1.1 {
+                        (whole(q.side) * 2, 1)
+                    } else {
+                        (0, 0)
+                    },
                     ..CALM
                 };
             }
@@ -297,7 +311,14 @@ pub(super) fn dress(s: &Shot<'_>, q: &Apple, set: &mut Set) {
     if u > 0.05 {
         let wide = u.min(1.0);
         let grass = (at.0 + whole(q.side * 8.0), at.1 + 2);
-        props::garden(&mut set.floor, grass, whole(84.0 * wide).max(4), whole(27.0 * wide).max(3), brown, on);
+        props::garden(
+            &mut set.floor,
+            grass,
+            whole(84.0 * wide).max(4),
+            whole(27.0 * wide).max(3),
+            brown,
+            on,
+        );
     }
     let down = whole((1.0 - u) * 176.0);
     let mut c = Canvas::screen();
@@ -328,21 +349,35 @@ pub(super) fn dress(s: &Shot<'_>, q: &Apple, set: &mut Set) {
             0.0
         };
         let mut p = lerp(lerp(from, home, come), foe, over);
-        let gone = go(x, if struck.is_some() { b.bolt + 0.6 } else { end }, if struck.is_some() { b.bolt + 1.5 } else { end + SINKS });
+        let gone = go(
+            x,
+            if struck.is_some() { b.bolt + 0.6 } else { end },
+            if struck.is_some() { b.bolt + 1.5 } else { end + SINKS },
+        );
         p.0 += q.side * 330.0 * gone;
         p.1 += 2.0 * dm::sin(TAU * x / 2.0);
         let size = whole(66.0 + 26.0 * over + 8.0 * go(x, b.locks, b.bolt));
         let under = lerp((s.joint.0, foot.1 + 4.0), s.foe_floor, over);
         if gone < 0.2 && come > 0.6 {
             let locked = go(x, b.locks - 0.1, b.locks + 0.05);
-            shade(&mut set.floor, under, 46.0 - 10.0 * locked, whole(72.0 - 26.0 * locked).max(1) as u32, on);
+            shade(
+                &mut set.floor,
+                under,
+                46.0 - 10.0 * locked,
+                whole(72.0 - 26.0 * locked).max(1) as u32,
+                on,
+            );
         }
         if let Some(z) = struck {
             let v = (s.t - z.0) / s.show.beat;
             // (it flickers twice)
             if v < 0.2 || (0.28..0.4).contains(&v) {
                 let hit = s.floor(z.1);
-                props::bolt(&mut set.front, (whole(p.0) + 4, whole(p.1) + 26), (whole(hit.0), whole(hit.1)));
+                props::bolt(
+                    &mut set.front,
+                    (whole(p.0) + 4, whole(p.1) + 26),
+                    (whole(hit.0), whole(hit.1)),
+                );
             }
         }
         props::cloud(&mut set.front, (whole(p.0), whole(p.1)), size);
@@ -355,7 +390,11 @@ pub(super) fn dress(s: &Shot<'_>, q: &Apple, set: &mut Set) {
         c.fade((100.0 * (1.0 - go(x, end - 0.2, end + SINKS))) as u32, 100);
         set.floor.stamp(&c);
         if v < 2.0 {
-            props::smoke(&mut set.front, (whole(hit.0), whole(hit.1) - 4), whole(8.0 + v * 46.0).min(100));
+            props::smoke(
+                &mut set.front,
+                (whole(hit.0), whole(hit.1) - 4),
+                whole(8.0 + v * 46.0).min(100),
+            );
         }
     }
 }
@@ -414,7 +453,11 @@ fn apple(s: &Shot<'_>, q: &Apple, x: f64, set: &mut Set) {
             put(&mut set.front, hung, Bite::Whole);
         } else {
             hangs(s, q, own, &mut set.front);
-            put(&mut set.front, own, if x >= b.crime { Bite::Bitten } else { Bite::Whole });
+            put(
+                &mut set.front,
+                own,
+                if x >= b.crime { Bite::Bitten } else { Bite::Whole },
+            );
         }
         return;
     }
@@ -461,7 +504,15 @@ fn falling(s: &Shot<'_>, q: &Apple, x: f64, b: &Beats, set: &mut Set) {
         for i in 0..9_usize {
             let v = i as f64;
             let dx = -66.0 + 132.0 * (v * 0.618).fract();
-            one(b.bolt + 0.1 + 0.09 * v, 1.0 + 0.3 * (v * 0.37).fract(), dx, -96.0, 16.0, true, i);
+            one(
+                b.bolt + 0.1 + 0.09 * v,
+                1.0 + 0.3 * (v * 0.37).fract(),
+                dx,
+                -96.0,
+                16.0,
+                true,
+                i,
+            );
         }
     }
 }

@@ -155,7 +155,11 @@ pub(super) fn dress(s: &Shot<'_>, q: &Game, set: &mut Set) {
             if (0.0..0.22).contains(&v) { Key::Lit } else { Key::Shut }
         }
         Some((t, false, _)) => {
-            if wave(t) > (24 - i.min(24)) as f64 / 24.0 { Key::Open } else { Key::Shut }
+            if wave(t) > (24 - i.min(24)) as f64 / 24.0 {
+                Key::Open
+            } else {
+                Key::Shut
+            }
         }
         None => {
             let new = q.steps.get(i).is_some_and(|&t| (0.0..0.13).contains(&(s.t - t)));
@@ -172,7 +176,8 @@ pub(super) fn dress(s: &Shot<'_>, q: &Game, set: &mut Set) {
     });
     if dark > 0.0 {
         let num = whole(100.0 - 48.0 * dark) as u32;
-        set.floor.recolour(|_, _, c| c.map(|v| (u32::from(v) * num / 100) as u8));
+        set.floor
+            .recolour(|_, _, c| c.map(|v| (u32::from(v) * num / 100) as u8));
     }
     // ------------------------------------------------------------------ its head
     let at = s.floor(head(q, s.t));
@@ -237,7 +242,15 @@ pub(super) fn dress(s: &Shot<'_>, q: &Game, set: &mut Set) {
         };
         // (a little jolt with every note)
         let jolt = 3.0 * (1.0 - since / 0.1).clamp(0.0, 1.0);
-        board::cube_run(&mut c, &g, foot(STANDS - jolt + 3.0), way, open, u8::from(n < 15), turns || since < 0.1);
+        board::cube_run(
+            &mut c,
+            &g,
+            foot(STANDS - jolt + 3.0),
+            way,
+            open,
+            u8::from(n < 15),
+            turns || since < 0.1,
+        );
     }
     set.tall = Some((row, c));
 }

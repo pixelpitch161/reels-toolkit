@@ -91,15 +91,27 @@ fn broken(show: &Show, q: &Hair) -> Option<f64> {
 
 /// On which side of the ring the blue one comes.
 fn side(still: &Still, q: &Hair) -> f64 {
-    if still.ball(q.ball, 0.0).mid().0 >= BACK { 1.0 } else { -1.0 }
+    if still.ball(q.ball, 0.0).mid().0 >= BACK {
+        1.0
+    } else {
+        -1.0
+    }
 }
 
 /// Where the bridge of her nose is.
 fn nose(show: &Show, q: &Hair, x: f64) -> P2 {
     let up = go(x, RISES, THERE);
     let awake = go(x, OPEN, OPEN + 0.3);
-    let breath = if x < OPEN { 1.6 * dm::sin(TAU * x / 4.0) * go(x, THERE, THERE + 0.5) } else { 0.0 };
-    let shiver = if (GLANCE..GREY).contains(&x) && (x * 14.0) as i64 % 2 == 0 { 2.0 } else { 0.0 };
+    let breath = if x < OPEN {
+        1.6 * dm::sin(TAU * x / 4.0) * go(x, THERE, THERE + 0.5)
+    } else {
+        0.0
+    };
+    let shiver = if (GLANCE..GREY).contains(&x) && (x * 14.0) as i64 % 2 == 0 {
+        2.0
+    } else {
+        0.0
+    };
     let sinks = broken(show, q).map_or(0.0, |b| 270.0 * go(x, b, b + SINKS));
     let y = HIGH[0] + (HIGH[1] - HIGH[0]) * up + (HIGH[2] - HIGH[1]) * awake;
     (NOSE + shiver, y + breath + sinks)
@@ -213,13 +225,23 @@ fn hangs(at: P2) -> Vec<V> {
 fn reaches(at: P2, j: V, neck: P2) -> Vec<V> {
     let jaws = (j[0], j[1] - j[2]);
     let mut c: Vec<V> = Vec::new();
-    for (a, b) in [(18.0, -54.0), (44.0, -70.0), (78.0, -52.0), (96.0, -10.0), (88.0, 28.0), (98.0, 62.0)] {
+    for (a, b) in [
+        (18.0, -54.0),
+        (44.0, -70.0),
+        (78.0, -52.0),
+        (96.0, -10.0),
+        (88.0, 28.0),
+        (98.0, 62.0),
+    ] {
         c.push(aloft((at.0 + a, at.1 + b), ROW));
     }
     let last = (at.0 + 98.0, at.1 + 62.0);
     let nape = (jaws.0 + neck.0 * 44.0, jaws.1 + neck.1 * 44.0 - 16.0);
     let mid = lerp(last, nape, 0.55);
-    c.push(aloft((mid.0 + 0.24 * (nape.1 - last.1).abs().min(90.0), mid.1), 0.5 * (ROW + j[1])));
+    c.push(aloft(
+        (mid.0 + 0.24 * (nape.1 - last.1).abs().min(90.0), mid.1),
+        0.5 * (ROW + j[1]),
+    ));
     c.push(aloft(nape, j[1]));
     c.push(aloft((jaws.0 + neck.0 * 12.0, jaws.1 + neck.1 * 12.0), j[1]));
     c.push(j);
@@ -299,9 +321,24 @@ pub(super) fn goal(a: &mut Actor, s: &Scene<'_>, q: &Hair) -> Option<Goal> {
         return None;
     }
     let foe = glance(way((at.0 + 92.0, at.1 + 40.0), s.foe.mid()).0);
-    let still = |lid, pupil, lips| Face { lid, pupil, lips, ..CALM };
+    let still = |lid, pupil, lips| Face {
+        lid,
+        pupil,
+        lips,
+        ..CALM
+    };
     let mut face = if x < THERE {
-        still(0, if x < 3.55 { (-2, 0) } else if x < 3.85 { (2, 0) } else { (-2, 0) }, Lips::Line)
+        still(
+            0,
+            if x < 3.55 {
+                (-2, 0)
+            } else if x < 3.85 {
+                (2, 0)
+            } else {
+                (-2, 0)
+            },
+            Lips::Line,
+        )
     } else if x < WAKES + 0.6 {
         still(3, (0, 0), Lips::Smile)
     } else if x < OPEN {
@@ -346,7 +383,13 @@ pub(super) fn goal(a: &mut Actor, s: &Scene<'_>, q: &Hair) -> Option<Goal> {
             pose = bites;
         }
         face = Face {
-            jaw: if x < OURS { Jaw::Gaping } else if x < LETS_GO + 0.1 { Jaw::Open } else { Jaw::Shut },
+            jaw: if x < OURS {
+                Jaw::Gaping
+            } else if x < LETS_GO + 0.1 {
+                Jaw::Open
+            } else {
+                Jaw::Shut
+            },
             lid: 0,
             brow: x < LETS_GO,
             ..CALM
@@ -570,7 +613,20 @@ pub(super) fn dress(s: &Shot<'_>, q: &Hair, hers: Option<&Canvas>, set: &mut Set
     if on {
         for (sd, i, u, shut) in biting(s, q, s.t) {
             let to = s.on_foe(f64::from(sd) * 20.0, -18.0);
-            let r = medusa::hair_bite(at, sd, i, to, u, if u < 0.2 { Jaw::Shut } else if shut { Jaw::Open } else { Jaw::Gaping });
+            let r = medusa::hair_bite(
+                at,
+                sd,
+                i,
+                to,
+                u,
+                if u < 0.2 {
+                    Jaw::Shut
+                } else if shut {
+                    Jaw::Open
+                } else {
+                    Jaw::Gaping
+                },
+            );
             r.back(&mut set.front);
             r.front(&mut set.front);
         }

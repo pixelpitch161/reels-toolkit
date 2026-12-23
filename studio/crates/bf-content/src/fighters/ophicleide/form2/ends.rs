@@ -163,7 +163,11 @@ fn wins(a: &mut Actor, p: &PictureCtx, s: &Scene<'_>) -> Goal {
     let mut c: Vec<P2> = vec![(47.0, -8.0)];
     let n = pose.neck();
     if pose == Pose::DOWN {
-        c.extend([(46.0, -34.0), (62.0, -66.0 + 0.3 * (at.1 + 40.0)), (86.0, -72.0 + 0.6 * (at.1 + 40.0))]);
+        c.extend([
+            (46.0, -34.0),
+            (62.0, -66.0 + 0.3 * (at.1 + 40.0)),
+            (86.0, -72.0 + 0.6 * (at.1 + 40.0)),
+        ]);
     } else if n.1 < -0.8 {
         // in an arch over its own head
         c.push((58.0, -34.0));

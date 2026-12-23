@@ -6,10 +6,10 @@
 //! and what is in front of what.
 
 use bf_core::event::Event;
-use bf_picture::camera::Cam;
+use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{H, W};
 use bf_picture::img::Img;
-use bf_picture::look::{FrameCtx, Payload, Phase};
+use bf_picture::look::{FrameCtx, Payload, Phase, Spark};
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
@@ -25,6 +25,7 @@ mod game;
 mod gorgon;
 mod head;
 mod medusa;
+pub(super) mod poster;
 mod props;
 mod show;
 mod spine;
@@ -257,7 +258,11 @@ impl Second {
                     arc += apart(l, seen);
                 }
                 last = Some(seen);
-                let z = if up > 0.0 { q[2].max(up + q[2].min(20.0) - 0.8 * arc) } else { q[2] };
+                let z = if up > 0.0 {
+                    q[2].max(up + q[2].min(20.0) - 0.8 * arc)
+                } else {
+                    q[2]
+                };
                 let z = if i == 0 { q[2] + up } else { z };
                 Node::new(x + dx, y + dy, z, THIN.get(i).copied().unwrap_or(THICK) * s)
             })
@@ -317,7 +322,11 @@ impl Second {
 
     /// The fight's clock: it stands still from the K.O. on, until that has been seen.
     fn clock(p: &PictureCtx, t: f64) -> f64 {
-        if t < p.t_hs { t.min(p.t_ko) } else { p.t_ko + (t - p.t_hs) }
+        if t < p.t_hs {
+            t.min(p.t_ko)
+        } else {
+            p.t_ko + (t - p.t_hs)
+        }
     }
 
     fn make(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Option<Now> {
@@ -365,7 +374,9 @@ impl Second {
             gorgon::dress(&shot, q, hers.as_ref(), &mut set);
             set.stone = gorgon::stone(&shot, q).or(set.stone);
             set.behind = hers.or(set.behind);
-            let then = self.play.at((if f.t < p.t_hs { f.t.min(p.t_ko) } else { f.t }) - 0.5 * self.show.beat);
+            let then = self
+                .play
+                .at((if f.t < p.t_hs { f.t.min(p.t_ko) } else { f.t }) - 0.5 * self.show.beat);
             gorgon::left_over(&shot, p, q, &self.head(then), then.belly, &mut set.floor, f.t);
         }
         self.on_the_floor(p, f, &mut set.floor);
@@ -412,7 +423,13 @@ impl Second {
                 let worn = if kk == self.k { None } else { set.worn.get(x, y) };
                 let c = jaws
                     .and_then(|q| q.head.get(x, y))
-                    .or_else(|| if near || worn.is_some() { top(x, y, floor + 0.5) } else { None })
+                    .or_else(|| {
+                        if near || worn.is_some() {
+                            top(x, y, floor + 0.5)
+                        } else {
+                            None
+                        }
+                    })
                     .or(worn);
                 if let Some(c) = c {
                     out.push((y as usize * W + x as usize, c));
@@ -458,7 +475,9 @@ impl Second {
         let mut shadow = Canvas::screen();
         let m = Moved::new(&self.still, f.cam);
         if !body.aloft {
-            body::shadow(&mut shadow, &path, 4.0, 6.0, SHADE, |x, y| m.out(&self.still, x, y) < 1.06);
+            body::shadow(&mut shadow, &path, 4.0, 6.0, SHADE, |x, y| {
+                m.out(&self.still, x, y) < 1.06
+            });
         }
         // how far along the body each of its points is, and the row it is over
         let mut rows = Vec::with_capacity(path.len());
@@ -546,7 +565,11 @@ impl Second {
                 if let Some(q) = n.stone.filter(|_| *kk != self.k) {
                     petrified(pic, f, *kk, q);
                 }
-                let dark = if *kk == self.k && *kk == p.lose { ends::dark(p, f.t) } else { 0.0 };
+                let dark = if *kk == self.k && *kk == p.lose {
+                    ends::dark(p, f.t)
+                } else {
+                    0.0
+                };
                 if dark > 0.0 {
                     // its light goes out
                     let less = 1.0 - 0.62 * dark;
@@ -645,6 +668,24 @@ impl Second {
         })
     }
 
+    /// What flies off where it hits, by the hit's own name.
+    pub(super) fn spark(how: &str) -> Spark {
+        const FANG: V3 = [255.0, 250.0, 226.0];
+        const GOLD: V3 = [255.0, 224.0, 120.0];
+        const GREEN: V3 = [150.0, 240.0, 110.0];
+        const STONE: V3 = [206.0, 210.0, 214.0];
+        match how {
+            "bite" | "back" => (FANG, 7, 1.8, 0.16),
+            "crack" | "rip" | "double" => (GOLD, 14, 3.2, 0.26),
+            "spin" => (GOLD, 5, 2.0, 0.16),
+            "bolt" => ([255.0, 255.0, 200.0], 22, 3.8, 0.34),
+            "gulp" | "pop" => (GREEN, 14, 2.6, 0.28),
+            "stone" | "hair" => (STONE, 6, 1.6, 0.2),
+            "gorgon" => (STONE, 24, 3.4, 0.4),
+            _ => (GOLD, 5, 1.6, 0.16),
+        }
+    }
+
     pub(super) fn rope(&self, e: &Event) -> Option<f64> {
         if e.who() != Some(self.k) {
             return None;
@@ -659,7 +700,12 @@ impl Second {
 
 /// Puts a ball's middle on the place `to` of the still picture: moves it to the side and lifts it.
 fn put(st: &mut BallState, still: &Still, to: P2) {
-    let aside = |q: [f64; 2], x: f64| [q[0] + x * std::f64::consts::FRAC_1_SQRT_2, q[1] - x * std::f64::consts::FRAC_1_SQRT_2];
+    let aside = |q: [f64; 2], x: f64| {
+        [
+            q[0] + x * std::f64::consts::FRAC_1_SQRT_2,
+            q[1] - x * std::f64::consts::FRAC_1_SQRT_2,
+        ]
+    };
     for _ in 0..6 {
         let at = |x: f64, h: f64| still.at(aside(st.p, x), R + st.lift + h);
         let (from, side, up) = (at(0.0, 0.0), at(0.1, 0.0), at(0.0, 0.1));
@@ -731,7 +777,10 @@ fn petrified(pic: &mut [u8], f: &FrameCtx<'_>, kk: usize, (level, n): (f64, usiz
     let r = STONED * scale(f.cam, st.p) * st.scale;
     let mut c = Canvas::screen();
     for q in &CRACKS[..(n + usize::from(n > 4)).min(CRACKS.len())] {
-        let p: Vec<_> = q.iter().map(|&(a, b)| (whole(mid.0 + a * r), whole(mid.1 + b * r))).collect();
+        let p: Vec<_> = q
+            .iter()
+            .map(|&(a, b)| (whole(mid.0 + a * r), whole(mid.1 + b * r)))
+            .collect();
         let lit: Vec<_> = p.iter().map(|&(x, y)| (x + 1, y + 1)).collect();
         c.path(&lit, STONE[6], 1);
         c.path(&p, STONE[0], 1);
