@@ -441,8 +441,8 @@ fn the_page_row_holds_the_page_and_its_sliders() {
     let r#gen = harness.state().state.vm.pictures.r#gen;
     let frame = Frame {
         w: 360,
-        h: 320,
-        rgb: vec![200; 360 * 320 * 3].into(),
+        h: 196,
+        rgb: vec![200; 360 * 196 * 3].into(),
     };
     harness
         .state_mut()
@@ -466,7 +466,7 @@ fn the_page_row_holds_the_page_and_its_sliders() {
         "the page over the sliders, wider than one: {shown:?} over {rect:?}"
     );
     assert!(
-        (shown.height() / shown.width() - 640.0 / 720.0).abs() < 0.01,
+        (shown.height() / shown.width() - 392.0 / 720.0).abs() < 0.01,
         "the page's shape: {shown:?}"
     );
     // the last of the Bar Fight settings sent (the page is asked for again in the frames after them, as nothing

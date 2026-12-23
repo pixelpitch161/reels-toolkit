@@ -1,7 +1,7 @@
 //! The empty page (design 8.2): the page a Bar Fight is fought on, before its first turn, as the desk's Page row shows
 //! it over its Cover and Mix sliders. It is the page as printed ([`super::paper`]: the paper, the staves, the cover in
-//! ink) at zoom 0.5, as the video shows it whole, and each side's balls on their spots: plain discs of the side's
-//! colour, edged in ink.
+//! ink), all of it, at half its size, and each side's balls on their spots: plain discs of the side's colour, edged in
+//! ink.
 //!
 //! It is drawn from the seed and the settings alone, as the match draws its page (`bf_barfight::page`: the spots, then
 //! the cover, from the seed's generator), so it is the page of the match the seed plays, without playing it.
@@ -14,7 +14,7 @@ use super::camera::{WHOLE, to_screen};
 use super::paper::{INK, Paper};
 use crate::img::{Img, Rgb8};
 
-/// The empty page's size: the whole page at zoom 0.5, 360 by 196.
+/// The empty page's size: the whole page ([`WHOLE`]), 360 by 196.
 pub const SIZE: (usize, usize) = ((PAGE_W * WHOLE.2) as usize, (PAGE_H * WHOLE.2) as usize);
 /// The ink round a ball, in pixels.
 const EDGE: f64 = 1.25;
@@ -95,7 +95,7 @@ mod tests {
     }
 
     /// The empty page is the page the seed's match is fought on: its paper and cover as the video prints them (the
-    /// whole page at zoom 0.5), with every ball of the match on its spot in its side's colour, and the paper
+    /// whole page), with every ball of the match on its spot in its side's colour, and the paper
     /// untouched away from the balls.
     #[test]
     fn the_empty_page_is_the_matchs_page() {
@@ -120,9 +120,11 @@ mod tests {
         ] {
             let m = played(bar, seed);
             let page = empty_page(seed, &bar, COLORS);
-            assert_eq!((page.w, page.h, page.c), (360, 320, 3));
+            assert_eq!((page.w, page.h, page.c), (360, 196, 3));
             assert_eq!(m.balls.len(), 2 * usize::from(bar.balls));
             let printed = Paper::new(seed, &m.cover).view(WHOLE);
+            // (the page in the middle of that frame, the desk over it and under it)
+            let above = (printed.h - page.h) / 2;
             let near_a_ball = |x: f64, y: f64| {
                 (m.balls.iter())
                     .any(|b| (b.x - x) * (b.x - x) + (b.y - y) * (b.y - y) <= (BALL_R + 4.0) * (BALL_R + 4.0))
@@ -132,7 +134,7 @@ mod tests {
                     // the page point under this pixel's middle
                     let (px, py) = (2.0 * (x as f64 + 0.5), 2.0 * (y as f64 + 0.5));
                     if !near_a_ball(px, py) {
-                        assert_eq!(page.px(x, y), printed.px(x, y + 160), "the page at ({x}, {y})");
+                        assert_eq!(page.px(x, y), printed.px(x, y + above), "the page at ({x}, {y})");
                     }
                 }
             }
