@@ -23,6 +23,7 @@ mod acts;
 mod canvas;
 mod letter;
 mod orca;
+pub(super) mod panel;
 mod seal;
 mod show;
 

@@ -12,20 +12,21 @@ use bf_core::event::Event;
 use bf_core::py::{py_max, py_min};
 use bf_core::roster::{AbilityKind, FighterCfg};
 use bf_picture::camera::{Cam, V3};
-use bf_picture::img::Img;
+use bf_picture::img::{Img, RgbF};
 use bf_picture::look::{DefaultLook, FrameCtx, Look, Payload, Phase, Spark};
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::ropes::RopeEv;
 use bf_picture::ring::state::BallState;
 use bf_picture::scene::{self, R_BALL as R};
+use bf_picture::title::layout::Layout;
 
 use crate::fighters::shared::older::{
     Dart, PEARL_35 as PEARL, Poly, blend_into, draw_dart, mask_of_lines, mask_of_polys,
 };
 use crate::fighters::shared::reeds::Num;
 
-use super::form2::Second;
+use super::form2::{self, Second};
 
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
@@ -82,6 +83,8 @@ fn how(e: &Event) -> &str {
 /// HARP's look.
 #[derive(Clone, Debug, Default)]
 pub struct HarpLook {
+    /// The form it fights in, for the VS card.
+    form: i64,
     /// The roster numbers its bold moves read, from `setup_as`'s `cfg`.
     nums: bold::Nums,
     k: usize,
@@ -249,6 +252,15 @@ fn draw_halo(arr: &mut Img<f32>, cam: &Cam, cx: f64, cz: f64, t: f64, k: f64) {
 }
 
 impl Look for HarpLook {
+    fn form(&mut self, form: i64) {
+        self.form = form;
+    }
+
+    /// From the second form on, the seal holds up the card's ball.
+    fn title_deco(&self, side: usize, card: &Layout) -> Option<(RgbF, Img<f64>)> {
+        (self.form >= 2).then(|| form2::panel::deco(side, card))
+    }
+
     fn spark_big(&self) -> &[&str] {
         if self.second.is_some() {
             return &["slap", "slap2", "post", "splat", "letter", "breach", "tail"];
