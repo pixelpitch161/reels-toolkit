@@ -10,13 +10,13 @@
 //!
 //! - [`World::backdrop`]: the lit page pass, the page and the place round it lit per pixel and dithered in steps of 5
 //!   as Boxing's canvas is. What stands on the counter is drawn first ([`Stands`]) and the pixels it takes are
-//!   done, but where the page shows through clear glass. The paper's colours before light are the bare page's, bitten and scorched, and marked ([`Unlit`]); its edge
-//!   is bevelled. The cover stands on it in relief ([`super::relief`]): its ink raised to its height, its normal leaning
-//!   down its slope, glossy, singed near the bites, with a dark line round it and, where its rim faces a light, a lit
-//!   one; on the paper round it its shadow, cast away from the lamp, and its ambient occlusion. A fresh bite's ember
-//!   adds its light on its rim ([`World::embers`]). Off the page lies the counter ([`Ground`]). The balls float
-//!   [`HB`] over the paper: each casts a soft shadow away from the lamp, held close under it, and darkens the page round
-//!   its middle ([`World::ball_shade`]), on the paper and the ink.
+//!   done, but where the page shows through clear glass. The paper's colours before light are the bare page's, bitten
+//!   and scorched, and marked ([`Unlit`]); its edge is bevelled. The cover stands on it in relief ([`super::relief`]):
+//!   its ink raised to its height, its normal leaning down its slope, glossy, singed near the bites, with a dark line
+//!   round it and, where its rim faces a light, a lit one; on the paper round it its shadow, cast away from the lamp,
+//!   and its ambient occlusion. A fresh bite's ember adds its light on its rim ([`World::embers`]). Off the page lies
+//!   the counter ([`Ground`]). The balls float [`HB`] over the paper: each casts a soft shadow away from the lamp, held
+//!   close under it, and darkens the page round its middle ([`World::ball_shade`]), on the paper and the ink.
 //!   However many lights meet on it, the paper never burns white ([`knee`]).
 //! - [`World::over_world`]: what is drawn over the page and the balls, its light added, what is solid of it mixed in:
 //!   each turn's special's sight ([`specials::sights`]), what the balls wear ([`balls::states`]), then the shots each
