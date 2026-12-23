@@ -45,6 +45,7 @@ pub mod tenor;
 #[cfg(test)]
 mod tests;
 pub mod timpani;
+pub mod trombone;
 pub mod tuba;
 pub mod vibraphone;
 pub mod violin;
@@ -224,6 +225,8 @@ pub struct State {
     pub harp: [harp::State; 2],
     /// The ACOUSTIC's second form ([`acoustic`]).
     pub acoustic: [acoustic::State; 2],
+    /// What a TROMBONE in its second form remembers, per fighter, with its specials.
+    pub trombone: [trombone::State; 2],
 }
 
 impl State {
@@ -267,6 +270,7 @@ impl State {
             timpani: [timpani::State::default(), timpani::State::default()],
             harp: [harp::State::default(), harp::State::default()],
             acoustic: [acoustic::State::default(), acoustic::State::default()],
+            trombone: [trombone::State::default(), trombone::State::default()],
         }
     }
 }

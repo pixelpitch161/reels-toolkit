@@ -9,9 +9,12 @@ use bf_sound::voice::Voice;
 
 use crate::cards::FighterCard;
 
+mod artist;
+mod artist_sound;
 pub mod look;
 pub mod sound;
 pub mod voice;
+mod when;
 
 pub use look::TromboneLook;
 pub use sound::TromboneSound;

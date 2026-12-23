@@ -514,10 +514,38 @@ impl TitleCard {
                         self.colors[side],
                     );
                 }
+                for st in &self.stickers {
+                    if let Some((cx, cy, _)) = self.bold_ball(st.ball, t) {
+                        self.stick(&mut out, st, t, (cx + sx, cy + sy), 1.0);
+                    }
+                }
             }
         }
         zoom(&mut out, zoom_at(g, t));
         out
+    }
+
+    /// What lies on a ball ([`super::Sticker`]) at `t`, its middle at `at`, `k` times its size.
+    fn stick(&self, out: &mut RgbF, st: &super::Sticker, t: f64, at: (f64, f64), k: f64) {
+        let g = &self.grid;
+        let u = t - py_max(g.title[0], g.title[2]) - st.from;
+        if u < 0.0 || st.pics.is_empty() || k <= 0.0 {
+            return;
+        }
+        let pic = &st.pics[((u * st.fps) as usize).min(st.pics.len() - 1)];
+        let (hw, hh) = (pic.w as f64 / 2.0, pic.h as f64 / 2.0);
+        let (x0, y0) = (round_i32(at.0 - hw * k), round_i32(at.1 - hh * k));
+        let (x1, y1) = (round_i32(at.0 + hw * k), round_i32(at.1 + hh * k));
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let (u, v) = ((f64::from(x - x0) + 0.5) / k, (f64::from(y - y0) + 0.5) / k);
+                let p = pic.px((u as usize).min(pic.w - 1), (v as usize).min(pic.h - 1));
+                if p[3] > 0 {
+                    let col = [p[0], p[1], p[2]].map(f64::from);
+                    blend(out, x, y, col, f64::from(p[3]) / 255.0);
+                }
+            }
+        }
     }
 
     /// One door of the bold card at `t`: the live panel, the ball where its flight has taken it, the tag, the
@@ -741,6 +769,9 @@ impl TitleCard {
                 self.colors[side],
             );
             self.wear(side, 1, out, &mut alpha, (cx, cy, r));
+            for st in self.stickers.iter().filter(|st| st.ball == side) {
+                self.stick(out, st, t, (cx, cy), r / self.layout.balls[side].r);
+            }
         }
     }
 

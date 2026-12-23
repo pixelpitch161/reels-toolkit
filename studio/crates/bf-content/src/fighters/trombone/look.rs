@@ -22,7 +22,7 @@ use bf_core::roster::FighterCfg;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{BAYER, FPS, ease, ss};
 use bf_picture::fx::{Emit, Mark, MarkKind};
-use bf_picture::img::Img;
+use bf_picture::img::{Img, RgbF};
 use bf_picture::lighting::{Lights, shade};
 use bf_picture::look::{CanvasCtx, DefaultLook, DrawnBall, FrameCtx, Fx, Look, Payload, Phase, Pic, Spark};
 use bf_picture::raster::Frame;
@@ -31,7 +31,12 @@ use bf_picture::ring::state::{BallState, Wave};
 use bf_picture::ring::{PictureCtx, layer_blend, screen};
 use bf_picture::scene::{self, R_BALL as R};
 use bf_picture::shadows::proj_point;
+use bf_picture::title::Sticker;
+use bf_picture::title::layout::Layout;
+use bf_picture::ui::DrawLog;
 use bf_picture::{np, pil};
+
+use super::artist::Artist;
 
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
@@ -422,6 +427,10 @@ pub struct TromboneLook {
     solo_lo: i32,
     /// `solo_hi`: the solo's highest note (1 without a solo).
     solo_hi: i32,
+    /// Its second form, THE ARTIST, when the recording is one of its: it draws everything then.
+    artist: Artist,
+    /// Whether this fight has it in that form (the VS card is drawn before there is a fight).
+    second: bool,
     /// `self.cfg['abilities']['low']['radius']`: PEDAL TONE's radius, `None` for a low ability without one.
     low_radius: Option<f64>,
 }
@@ -468,6 +477,94 @@ impl TromboneLook {
 }
 
 impl Look for TromboneLook {
+    // ------------------------------------------------------------ the second form's own hooks
+    fn form(&mut self, form: i64) {
+        self.second = form >= 2;
+    }
+
+    fn title_own_panel(&self) -> bool {
+        self.second
+    }
+
+    fn title_pattern(&self, base: &mut RgbF) {
+        if self.second {
+            super::artist::panel(base);
+        }
+    }
+
+    fn title_sticker(&self, side: usize, card: &Layout) -> Option<Sticker> {
+        self.second.then(|| super::artist::sticker(side, card))
+    }
+
+    fn bold_banner_wait(&self, p: &PictureCtx, name: &str) -> f64 {
+        // the banner JUST PAINT comes when the enemy finds out: with the SMACK
+        if self.artist.on && name == bf_core::roster::JUST_PAINT {
+            5.0 * p.show.grid.beat
+        } else {
+            0.0
+        }
+    }
+
+    fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        if self.artist.on {
+            self.artist.items(p, f)
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
+        if self.artist.on {
+            self.artist.canvas_paint(p, col, ic, c);
+        }
+    }
+
+    fn ball(&self, p: &PictureCtx, kk: usize, _st: &BallState, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
+        if self.artist.on {
+            return (glass, roll + self.artist.turn(p, kk, t));
+        }
+        (glass, roll)
+    }
+
+    fn takes_ko(&self) -> bool {
+        self.artist.on
+    }
+
+    fn own_confetti(&self) -> bool {
+        self.artist.on
+    }
+
+    fn squeezes_sprite(&self, _p: &PictureCtx, kk: usize, _st: &BallState, _t: f64) -> bool {
+        self.artist.on && self.artist.squeezes(kk)
+    }
+
+    fn rope(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if self.artist.on {
+            return self.artist.rope(e);
+        }
+        DefaultLook.rope(p, e)
+    }
+
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
+        if self.artist.on {
+            return self.artist.before_rings(p, f, depth);
+        }
+        Vec::new()
+    }
+
+    fn after_post(
+        &self,
+        p: &PictureCtx,
+        img: &mut Img<u8>,
+        _log: &mut DrawLog,
+        f: &FrameCtx<'_>,
+        _drawn: &[DrawnBall],
+    ) {
+        if self.artist.on {
+            self.artist.after_post(p, img, f);
+        }
+    }
+
     fn shards(&self) -> Vec<String> {
         // ['slidebit'] * 4 + ['tube'] * 4 + ['bellbit'] * 6
         [("slidebit", 4), ("tube", 4), ("bellbit", 6)]
@@ -494,6 +591,7 @@ impl Look for TromboneLook {
 
     fn setup_as(&mut self, p: &PictureCtx, k: usize, cfg: &FighterCfg) {
         self.k = k;
+        self.artist = Artist::setup(p, k);
         self.low_radius = cfg.low.get("radius");
         self.thr_t = p
             .rec
@@ -508,7 +606,10 @@ impl Look for TromboneLook {
         self.solo_hi = self.solo_n.iter().map(|n| n.1).max().unwrap_or(1);
     }
 
-    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, gl: f64) {
+        if self.artist.on {
+            return self.artist.state(p, kk, st, t, phase, gl);
+        }
         let k = self.k;
         if kk != k {
             return;
@@ -538,6 +639,9 @@ impl Look for TromboneLook {
 
     /// Trapped under PEDAL TONE's bell.
     fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        if self.artist.on {
+            return self.artist.hides_hp(p, kk, t);
+        }
         if !(p.show.grid.t_fight <= t && t < p.t_hs) {
             return false;
         }
@@ -550,6 +654,9 @@ impl Look for TromboneLook {
 
     // ------------------------------------------------------------ events
     fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        if self.artist.on {
+            return self.artist.shake(e);
+        }
         match how(e) {
             "blade" => return Some(0.55),
             "slam" => return Some(2.5),
@@ -581,6 +688,9 @@ impl Look for TromboneLook {
     }
 
     fn fx_event(&self, p: &PictureCtx, fx: &mut Fx, e: &Event) {
+        if self.artist.on {
+            return;
+        }
         let t = e.t;
         let Some(att) = e.who().filter(|&k| k < 2) else { return };
         if e.kind == "hit" {
@@ -658,6 +768,9 @@ impl Look for TromboneLook {
     }
 
     fn fx_after(&self, p: &PictureCtx, fx: &mut Fx) {
+        if self.artist.on {
+            return;
+        }
         // PEDAL TONE's bell hovers mint-lit
         let ev = &p.rec.events;
         for e in ev {
@@ -694,6 +807,9 @@ impl Look for TromboneLook {
 
     // ------------------------------------------------------------ canvas
     fn shadows(&self, _p: &PictureCtx, st: &BallState, spot: V3) -> Vec<Vec<(f64, f64)>> {
+        if self.artist.on {
+            return Vec::new();
+        }
         if st.shattered {
             return Vec::new();
         }
@@ -706,6 +822,9 @@ impl Look for TromboneLook {
     }
 
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
+        if self.artist.on {
+            return;
+        }
         if p.bold {
             return self.bold_canvas(p, ic, c);
         }
@@ -752,6 +871,9 @@ impl Look for TromboneLook {
     }
 
     fn canvas_wave(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>, w: &Wave) {
+        if self.artist.on {
+            return;
+        }
         if p.bold {
             return self.bold_canvas_wave(p, ic, c, w);
         }
@@ -773,6 +895,9 @@ impl Look for TromboneLook {
     }
 
     fn canvas_after(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
+        if self.artist.on {
+            return;
+        }
         if p.bold {
             return self.bold_canvas_after(p, ic, c);
         }
@@ -819,6 +944,9 @@ impl Look for TromboneLook {
 
     // ------------------------------------------------------------ the lance, the bell, shards
     fn items_ball(&self, _p: &PictureCtx, f: &FrameCtx<'_>, st: &BallState) -> Vec<(f64, Payload)> {
+        if self.artist.on {
+            return Vec::new();
+        }
         if st.shattered {
             return Vec::new();
         }
@@ -830,7 +958,10 @@ impl Look for TromboneLook {
         vec![(depth, slide)]
     }
 
-    fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, _payload: &Payload) {
+    fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if self.artist.on {
+            return self.artist.draw_item(p, f, fr, payload);
+        }
         if p.bold {
             return self.bold_draw_item(p, f, fr);
         }
@@ -853,6 +984,9 @@ impl Look for TromboneLook {
     }
 
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, arr: &mut Img<f32>, depth: &mut Img<f32>) {
+        if self.artist.on {
+            return;
+        }
         if p.bold {
             return self.bold_over_ring(p, f, fr, arr, depth);
         }
@@ -952,6 +1086,9 @@ impl Look for TromboneLook {
 
     // ------------------------------------------------------------ lens, glows
     fn shimmer(&self, _p: &PictureCtx, img: &mut Pic, cam: &Cam, t: f64, w: &Wave) {
+        if self.artist.on {
+            return;
+        }
         if w.kind == "shockwave" {
             let c = scene::to_world(w.cx, w.cz, 0.05);
             img.shimmer_world(cam, c, w.r, 0.4, 3.0, t, 1.0 - w.r / w.rmax, w.owner as f64);
@@ -959,6 +1096,9 @@ impl Look for TromboneLook {
     }
 
     fn shimmer_after(&self, p: &PictureCtx, img: &mut Pic, cam: &Cam, t: f64) {
+        if self.artist.on {
+            return;
+        }
         for e in &p.rec.events {
             if e.kind == "slam" && e.who() == Some(self.k) && 0.0 <= t - e.t && t - e.t < 0.6 && t < p.t_hs {
                 let u = (t - e.t) / 0.6;
@@ -973,6 +1113,9 @@ impl Look for TromboneLook {
     }
 
     fn glows(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, _drawn: &[DrawnBall]) {
+        if self.artist.on {
+            return;
+        }
         // the crook flares as the lance strikes
         let st = &f.fs[self.k];
         if st.thr_k > 0.2 && !st.shattered && st.vis {
@@ -986,6 +1129,9 @@ impl Look for TromboneLook {
 
     // ------------------------------------------------------------ the bold effects
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        if self.artist.on {
+            return self.artist.after_grade(p, img, f, drawn);
+        }
         if p.bold {
             self.bold_after_grade(p, img, f, drawn);
         }

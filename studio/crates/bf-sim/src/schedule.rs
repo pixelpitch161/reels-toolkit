@@ -517,6 +517,9 @@ impl Schedule {
                 if crate::brain::harp::on(fight, k) {
                     crate::brain::harp::beat(fight, k, self.kb);
                 }
+                if crate::brain::trombone::on(fight, k) {
+                    crate::brain::trombone::beat(fight, k, self.kb);
+                }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
                 } else if swallow::is(fight, k) {
@@ -663,7 +666,8 @@ impl Schedule {
                 let main16 = blade::main16(fight, k);
                 let every16 = (py::round_half_even(main16 as f64 / fight.ab_mult(k)) as i64).max(1);
                 // `and not self._stunned(k)`
-                if k16t % every16 == 0 && !stunned(fight, k) {
+                // (the second form's TROMBONE carries a brush, not a lance)
+                if k16t % every16 == 0 && !stunned(fight, k) && !crate::brain::trombone::on(fight, k) {
                     blade::start_thrust(fight, k);
                 }
             }
@@ -856,7 +860,10 @@ impl Schedule {
             // 6119 to 6120: `blade_step`. In thrust mode that is the thrust step, which is also where a live lance
             // swats the enemy's cobras (`swat_cobras`, fight.py 753 to 754) and shells (`swat_shells`, 755 to 756).
             fight.socket("weapon.blade");
-            if blade::is_blade(fight, k) && !crate::brain::violin::step(fight, k, dt) {
+            if blade::is_blade(fight, k)
+                && !crate::brain::violin::step(fight, k, dt)
+                && !crate::brain::trombone::step(fight, k, dt)
+            {
                 blade::step(fight, k, dt);
             }
             // the second form's PICCOLO (`brain::piccolo`): its needles are off, it fires its bank shot
@@ -1223,6 +1230,8 @@ impl Schedule {
         crate::brain::baritone::hold(fight);
         // and so is whoever hangs in a TIMPANI's light
         crate::brain::timpani::hold(fight);
+        // and whoever a second form's TROMBONE carries
+        crate::brain::trombone::hold(fight);
 
         // and so is whoever the second form's ACOUSTIC carries
         crate::brain::acoustic::hold(fight);
