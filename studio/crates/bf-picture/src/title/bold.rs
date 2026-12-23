@@ -422,6 +422,9 @@ impl TitleCard {
     /// Whether the ring must not draw its own fighters at `t`: on a bold card whose balls fall into the ring,
     /// until they land at the start of bar 1. Before that the card's own balls are the fighters.
     pub fn hides_fighters(&self, t: f64) -> bool {
+        if let Some(w) = &self.walk {
+            return w.hides_fighters(t);
+        }
         self.bold.as_ref().is_some_and(|b| b.landing.is_some()) && t < self.grid.bar
     }
 
@@ -556,7 +559,7 @@ impl TitleCard {
         let mut layer = self.live_panel(side, if closing { 0.0 } else { t }, !closing);
         let mut alpha = self.alpha[side].clone();
         // the looks' things across the divider, on this door's half, under the ball and the words
-        for (dl, da) in &self.deco {
+        for (_, (dl, da)) in &self.deco {
             for y in 0..H {
                 for x in 0..W {
                     let a = da.px(x, y)[0];
@@ -752,16 +755,24 @@ impl TitleCard {
             let Some((cx, cy, r)) = self.falling_ball(side, to, t) else {
                 continue;
             };
-            self.lay_ball(out, side, t, (cx, cy, r));
+            self.lay_ball(out, side, t, (cx, cy, r), None);
         }
     }
 
-    /// Draws the ball of `side`, with all it wears, round `(cx, cy)` with the radius `r`. Gives how much of each pixel it
-    /// covers.
-    fn lay_ball(&self, out: &mut RgbF, side: usize, t: f64, (cx, cy, r): (f64, f64, f64)) -> Img<f64> {
-        let spr = &self.sprites[side];
-        let n = ((spr.w as f64 * r / self.layout.balls[side].r).round() as usize).max(1);
-        let small = resized(spr, n);
+    /// Draws the ball of `side`, with all it wears, round `(cx, cy)` with the radius `r`, with `turned` in it instead of its
+    /// close-up if there is one. Gives how much of each pixel it covers.
+    fn lay_ball(
+        &self,
+        out: &mut RgbF,
+        side: usize,
+        t: f64,
+        (cx, cy, r): (f64, f64, f64),
+        turned: Option<&Img<u8>>,
+    ) -> Img<f64> {
+        let small = turned.cloned().unwrap_or_else(|| {
+            let spr = &self.sprites[side];
+            resized(spr, ((spr.w as f64 * r / self.layout.balls[side].r).round() as usize).max(1))
+        });
         let mut alpha: Img<f64> = Img::new(out.w, out.h, 1);
         self.wear(side, 0, out, &mut alpha, (cx, cy, r));
         panels::draw_big_ball(
@@ -783,15 +794,15 @@ impl TitleCard {
     }
 
     /// The ball of `side` on its own, `r` pixels in radius, in the middle of a clear picture: for the Main Event, whose
-    /// fighters roll out of their entrances.
-    pub(crate) fn ball_picture(&self, side: usize, t: f64, r: f64) -> Img<u8> {
+    /// fighters roll out of their entrances. `turned`: the instrument as it is seen now, instead of the close-up.
+    pub(crate) fn ball_picture(&self, side: usize, t: f64, r: f64, turned: Option<&Img<u8>>) -> Img<u8> {
         // (what it wears reaches past the glass)
         let worn = self.worn[side].as_ref().map_or(0.0, |w| w[0].w as f64 / 2.0 / self.layout.balls[side].r);
         let half = (r * worn.max(1.0)).ceil() as usize + 4;
         let n = 2 * half + 1;
         let mut out: RgbF = Img::new(n, n, 3);
         let mid = half as f64 + 0.5;
-        let alpha = self.lay_ball(&mut out, side, t, (mid, mid, r));
+        let alpha = self.lay_ball(&mut out, side, t, (mid, mid, r), turned);
         let mut pic = Img::new(n, n, 4);
         for (i, px) in pic.data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             if alpha.data[i] > 0.5 {

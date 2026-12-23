@@ -315,7 +315,7 @@ impl Board {
 
     /// Where the O of K.O. is.
     pub fn o_spot(&self, p: &PictureCtx) -> Option<P2> {
-        Some(ui::caption_letter(&p.show.cap_ko.first()?.lines, 2)?.0)
+        Some(p.ko_letter(2)?.0)
     }
 
     /// The inner, empty end of the enemy's health bar.

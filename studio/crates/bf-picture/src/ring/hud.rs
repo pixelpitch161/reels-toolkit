@@ -325,7 +325,8 @@ impl PictureCtx {
     /// With [`PictureCtx::counts_inside`] every count is kept inside the safe zone ([`inside_safe`]). A letter that a
     /// look has taken ([`crate::look::Look::word_gap`]) is missing.
     pub(super) fn countdown(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, cs: (f64, f64)) {
-        if let Some(c) = self.count_at(t, cs) {
+        // (the Main Event's stand in the ring: `Entrance::big`)
+        if let Some(c) = self.count_at(t, cs).filter(|_| self.entrance.is_none()) {
             let gap = self.word_gap(c.text, t);
             big_text_without(img, log, c.text, gap, c.at.0, c.at.1, c.size, c.col, c.alpha);
         }
@@ -339,6 +340,9 @@ impl PictureCtx {
     /// Where letter `i` of the count that is up at `t` stands (3, 2, 1, FIGHT!), with that moment's camera: its middle, and
     /// how many pixels a font pixel of it has.
     pub fn count_letter(&self, cam: &Cam, t: f64, i: usize) -> Option<((f64, f64), f64)> {
+        if let Some(e) = &self.entrance {
+            return e.count_letter(&self.show.grid, t, i);
+        }
         let c = self.count_at(t, cam.wp(&[COUNT_AT])[0])?;
         let n = c.text.chars().count();
         let k = c.size / 7.0;
@@ -450,6 +454,9 @@ impl PictureCtx {
         card_closed: bool,
     ) {
         let g = &self.show.grid;
+        if let Some(e) = &self.entrance {
+            e.weather(img, t);
+        }
         if !card_closed {
             for d in drawn {
                 let st = &fs[d.k];
@@ -561,7 +568,10 @@ impl PictureCtx {
         if let Some(e) = &self.entrance {
             // each fighter's special on a cloth from its own sign
             e.cloths(self, img, log, t);
-        } else if self.bold {
+            e.big(self, img, log, t, &|word| self.word_gap(word, t));
+            return;
+        }
+        if self.bold {
             // (bold effects, N4) each fighter's special on a ribbon from its own side, so two can show at once
             self.bold_banners(img, log, t);
         } else {

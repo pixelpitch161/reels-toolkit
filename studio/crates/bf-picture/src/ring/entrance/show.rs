@@ -372,30 +372,39 @@ pub(super) struct Stay {
     pub out: f64,
 }
 
+/// Where a word of the size `(w, h)` is at a moment, `(x, y)` the middle of its feet: its left end and its top, and how much
+/// wider and how much lower it is than it is painted.
+pub(super) fn standing((w, h): (f64, f64), (x, y): (f64, f64), s: Stay) -> ((f64, f64), f64, f64) {
+    let squash = if s.d > s.drop {
+        let q = s.d - s.drop;
+        1.0 - 0.16 * dmath::exp(-q * 13.0) * dmath::cos(q * 34.0)
+    } else {
+        1.0
+    };
+    let wide = if squash < 1.0 { 2.0 - squash } else { 1.0 / squash };
+    let (wide, squash) = if (squash - 1.0).abs() > 0.01 { (wide, squash) } else { (1.0, 1.0) };
+    ((x - w * wide / 2.0, y - h * squash + 5.0 - height(s)), wide, squash)
+}
+
+/// How high over its place it is.
+fn height(s: Stay) -> f64 {
+    let u = (s.d / s.drop).min(1.0);
+    let q = ((s.d - s.out) / 0.16).max(0.0);
+    (1.0 - u * u) * 230.0 + q * q * 330.0
+}
+
 /// Thick letters fall into the ring, stand there on their feet with a shadow, and fly out again. `(x, y)`: the middle of
 /// their feet. Gives the place they stand at now, their left end and their top.
 pub(super) fn stand(img: &mut Rgb8, sp: &Img<u8>, (x, y): (f64, f64), s: Stay) -> (f64, f64) {
     let w = sp.w as f64;
-    let u = (s.d / s.drop).min(1.0);
-    let mut z = (1.0 - u * u) * 230.0;
-    let mut squash = 1.0;
-    if s.d > s.drop {
-        let q = s.d - s.drop;
-        squash = 1.0 - 0.16 * dmath::exp(-q * 13.0) * dmath::cos(q * 34.0);
-    }
-    if s.d > s.out {
-        let q = (s.d - s.out) / 0.16;
-        z += q * q * 330.0;
-    }
+    let z = height(s);
     let k = 1.0 - (z / 260.0).min(1.0);
     change(img, Area::round(x, y - 1.0, w * 0.56 + 1.0, 13.0), |px, py, c| {
         let (a, b) = ((f64::from(px) - x) / (w * 0.56), (f64::from(py) - y + 1.0) / 11.0);
         if a * a + b * b < k { mul(c, 0.42) } else { c }
     });
-    let wide = if squash < 1.0 { 2.0 - squash } else { 1.0 / squash };
-    let moved = (squash - 1.0).abs() > 0.01;
-    let sq = if moved { scaled(sp, wide, squash) } else { sp.clone() };
-    let at = (x - sq.w as f64 / 2.0, y - sq.h as f64 + 5.0 - z);
+    let (at, wide, squash) = standing((w, sp.h as f64), (x, y), s);
+    let sq = if squash == 1.0 { sp.clone() } else { scaled(sp, wide, squash) };
     paste(img, &sq, at.0.round() as i32, at.1.round() as i32);
     if s.drop < s.d && s.d < s.drop + 0.5 {
         // dust from under the feet
@@ -430,8 +439,8 @@ pub(super) const GREAT_W: i32 = 326;
 /// The row they hang from.
 pub(super) const GREAT_Y: i32 = 84;
 
-/// Paints one of the great cloths. `name`: the ramp the winner's name is written in.
-pub(super) fn great(kit: &Kit, kind: Great, name: &[Px; 7]) -> Img<u8> {
+/// Paints one of the great cloths. `name`: the ramp the winner's name is written in; `ask`: the question's two lines.
+pub(super) fn great(kit: &Kit, kind: Great, name: &[Px; 7], ask: &[String]) -> Img<u8> {
     let look = kit.look;
     let win = kind == Great::Winner;
     let (w, h) = (GREAT_W, if win { 158 } else { 128 });
@@ -494,11 +503,12 @@ pub(super) fn great(kit: &Kit, kind: Great, name: &[Px; 7]) -> Img<u8> {
         word(n, sc, if sc == 3 { 22 } else { 28 }, name);
         word(kit.wins(), 4, 82, name);
     } else {
-        let ask = "WANT A FIGHT?";
-        word(ask, if tall_w(ask, 3) < 300 { 3 } else { 2 }, 20, &look.ask);
+        let line = |i: usize| ask.get(i).map_or("", String::as_str);
+        let sc = if tall_w(line(0), 3) < 300 { 3 } else { 2 };
+        word(line(0), sc, 20, &look.ask);
         let y = 84;
-        small(&mut a, "COMMENT YOUR MATCH-UP", (w / 2 + 1, y + 2), Hang::Mid, 2, [20, 12, 30], None);
-        small(&mut a, "COMMENT YOUR MATCH-UP", (w / 2, y), Hang::Mid, 2, [255, 250, 236], Some([12, 7, 20]));
+        small(&mut a, line(1), (w / 2 + 1, y + 2), Hang::Mid, 2, [20, 12, 30], None);
+        small(&mut a, line(1), (w / 2, y), Hang::Mid, 2, [255, 250, 236], Some([12, 7, 20]));
     }
     outline(&a, [10, 6, 16])
 }

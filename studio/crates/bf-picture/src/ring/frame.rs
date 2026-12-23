@@ -261,6 +261,14 @@ impl Picture {
         }
         let mut report = FrameReport::default();
         let t = f as f64 / f64::from(g.fps);
+        if let (None, Some(e), Some(w)) = (stop, &p.entrance, self.card.walk())
+            && w.covers(t)
+        {
+            // the Main Event's card covers the hall: there is nothing else to draw
+            let (mut out, mut log) = (Rgb8::new(W, H, 3), DrawLog::new());
+            e.walk(p, &self.card, &mut out, &mut log, t);
+            return Rendered::Frame(out, log, report);
+        }
         let cam = p.camera(t);
         let l = p.lights(t, &cam);
         let mut fs = [p.fighter(0, t), p.fighter(1, t)];
@@ -670,7 +678,10 @@ impl Picture {
         }
         stage!(Stage::Hud, StagePic::U8(out), None);
         // the VS title card, over everything
-        self.card.draw_logged(&mut out, &mut log, t);
+        match &p.entrance {
+            Some(e) => e.walk(p, &self.card, &mut out, &mut log, t),
+            None => self.card.draw_logged(&mut out, &mut log, t),
+        }
         stage!(Stage::Title, StagePic::U8(out), None);
         Rendered::Frame(out, log, report)
     }

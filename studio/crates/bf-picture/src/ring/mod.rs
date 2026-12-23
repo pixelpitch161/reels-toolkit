@@ -671,6 +671,8 @@ impl Picture {
             p.rope_ev.extend(more);
             p.rope_ev.sort_by(ropes::tuple_order);
         }
+        let main = p.venue.as_ref().is_some_and(|v| v.kind == venue::Kind::Main);
+        let plain = p.title.clone();
         let card = TitleCard::with_layout(
             &p.show,
             p.col,
@@ -682,10 +684,9 @@ impl Picture {
                 roll: p.view[k].2,
             }),
             ff.series_tag.as_deref(),
-            p.title.clone(),
+            if main { crate::title::walk::big_balls(plain) } else { plain },
         )
         .map_err(PictureError::Title)?;
-        p.entrance = entrance::Entrance::new(&p, &card).map(Box::new);
         // a fight with the bold effects has the bold card: its balls fall into the ring and land where the
         // fighters stand on the first frame of bar 1, from which the ring draws them itself
         // the signs' holders are picked with the camera as it shakes, so after the shake is known
@@ -694,7 +695,10 @@ impl Picture {
             Some(fx) => card.with_opening(fx.clone()),
             None => card,
         };
-        let card = if p.bold {
+        p.entrance = entrance::Entrance::new(&p, &card).map(Box::new);
+        let card = if main {
+            card.into_walk()
+        } else if p.bold {
             let g = &p.show.grid;
             let fps = f64::from(g.fps);
             let t = (g.bar * fps).ceil() / fps;
@@ -777,6 +781,13 @@ impl Picture {
     pub fn stage(&self, f: usize, stage: Stage) -> RgbF {
         self.stage_buffers(f, stage).rgb.to_f64()
     }
+}
+
+/// The title card of a Main Event fight on its cover frame, before any fight exists, as the picture of that fight draws it.
+/// `card`: the fighters' card with the layout of [`crate::title::walk::big_balls`] and the file's opening; `mood`: the word of
+/// the fight file's `picture.venue_mood`.
+pub fn main_event_cover(mood: &str, card: TitleCard, names: &[String; 2], col: [V3; 2]) -> Rgb8 {
+    entrance::cover(venue::Mood::from_word(mood), card, names, col)
 }
 
 /// `upscale3(img)`: the frame three times as large, nearest neighbour: 1080 x 1920.

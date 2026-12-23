@@ -171,6 +171,18 @@ impl Ink {
     }
 }
 
+/// The middle of letter `i` of a word in tall letters, from the word's left end.
+pub(super) fn tall_mid(s: &str, i: usize) -> Option<f64> {
+    let mut x = 0;
+    for (n, g) in s.chars().filter_map(glyph).enumerate() {
+        if n == i {
+            return Some(f64::from(x) + f64::from(g.w) / 2.0);
+        }
+        x += g.w + GAP;
+    }
+    None
+}
+
 /// Draws a word in tall letters. `slope` says how many pixels lower a letter stands whose middle is at a column (the
 /// letters stay upright).
 pub(super) fn tall(
@@ -334,15 +346,20 @@ pub(super) const SLAB_PAD: i32 = 4;
 /// A word as thick slabs: each pixel of its tall letters is `sc` pixels wide, with a lit upper edge, a dark lower one
 /// and a side below. `ramps` colours its left and its right half.
 pub(super) fn slab(look: &Look, txt: &str, sc: i32, ramps: [&Ramp; 2]) -> Img<u8> {
+    slab_without(look, txt, sc, ramps, None)
+}
+
+/// [`slab`] with nothing where letter `gap` would stand; the others keep their places.
+pub(super) fn slab_without(look: &Look, txt: &str, sc: i32, ramps: [&Ramp; 2], gap: Option<usize>) -> Img<u8> {
     let depth = sc + 1;
     let (mw, mh) = (tall_w(txt, sc), TALL_H * sc);
     let (w, h) = (mw + 2 * SLAB_PAD + depth / 2 + 1, mh + 2 * SLAB_PAD + depth);
     let mut face = vec![false; (w * h) as usize];
     let mut cx = SLAB_PAD;
-    for g in txt.chars().filter_map(glyph) {
+    for (i, g) in txt.chars().filter_map(glyph).enumerate() {
         for y in 0..mh {
             for x in 0..g.w * sc {
-                if g.on(x / sc, y / sc) {
+                if gap != Some(i) && g.on(x / sc, y / sc) {
                     face[((y + SLAB_PAD) * w + cx + x) as usize] = true;
                 }
             }

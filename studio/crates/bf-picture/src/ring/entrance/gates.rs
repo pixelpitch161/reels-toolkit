@@ -703,7 +703,7 @@ fn curtain_gate(s: &Side<'_>, e: &mut Easel<'_>) {
 }
 
 /// The glass of the warm bulbs.
-const WARM: Px = [255, 214, 130];
+pub(super) const WARM: Px = [255, 214, 130];
 
 fn curtain_sign(s: &Side<'_>, e: &mut Easel<'_>) {
     let (m, hall, rt) = (s.look.metal, &s.look.hall, s.ramp);

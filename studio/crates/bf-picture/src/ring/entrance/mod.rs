@@ -14,6 +14,9 @@ mod people;
 mod px;
 mod show;
 mod signs;
+mod under;
+mod walk;
+mod words;
 
 use bf_core::dmath;
 
@@ -117,34 +120,62 @@ pub(super) struct Entrance {
     /// The canvas as the camera at rest sees it, one colour a pixel.
     canvas: Vec<[f32; 3]>,
     moves: Vec<Move>,
+    /// Whose side the ones who asked for the fight stand on, with their names on boards.
     held: Vec<(usize, Held)>,
     /// The cloths with the specials' names, in time order.
     drops: Vec<Drop>,
+    card: walk::Card,
+    words: words::Words,
+    under: under::Under,
+    /// The winner's great cloth and the one with the question.
+    great: [Img<u8>; 2],
+}
+
+/// What every part of the hall is painted with, its cloth cut from the patterns of `card`.
+fn kit(mood: Mood, card: &TitleCard, names: &[String; 2], col: [V3; 2], win: usize) -> Kit {
+    let own: [Px; 2] = col.map(|c| c.map(|v| v.clamp(0.0, 255.0) as u8));
+    let (panels, balls) = card.cloth();
+    Kit {
+        look: Look::of(mood),
+        cloth: [0, 1].map(|k| cloth::Cloth::new(k, &panels[k], &balls[k])),
+        ramp: own.map(|c| ramp_of(tinted(c))),
+        col: own,
+        light: own.map(light_of),
+        tint: own.map(tinted),
+        win,
+        names: [0, 1].map(|k| crate::names::drawn(&names[k]).to_uppercase()),
+        smoke: [
+            Smoke::new(3, [(40, 14, 1.0), (18, 7, 0.55), (7, 3, 0.25)]),
+            Smoke::new(8, [(60, 7, 1.0), (22, 5, 0.55), (9, 3, 0.25)]),
+            Smoke::new(5, [(9, 9, 1.0), (5, 5, 0.55), (3, 3, 0.25)]),
+        ],
+        cam: hall::home(),
+    }
+}
+
+/// The card of the Main Event in `mood` on its cover frame, before any fight exists: `card` with its opening, for the
+/// fighters `names` in their colours.
+pub(super) fn cover(mood: Mood, card: TitleCard, names: &[String; 2], col: [V3; 2]) -> Rgb8 {
+    let kit = kit(mood, &card, names, col, 0);
+    let (people, fans) = hall::front_rows(&kit);
+    let own = walk::Card::with_fans(&kit, &card, fans);
+    let under = under::Under::new(&kit, card.opening());
+    let card = card.into_walk();
+    let t = card.cover_frame() as f64 / f64::from(card.grid().fps);
+    let (mut img, mut log) = (Rgb8::new(W, H, 3), DrawLog::new());
+    // (nothing rolls on this frame)
+    let now = walk::Moment { t, spots: [((0.0, 0.0), 1.0); 2], turn: &|_, _, _| None };
+    own.draw((&kit, &people), &card, &mut img, &mut log, &now);
+    let when = under::When { t, grid: card.grid(), t_ko: card.grid().dur, sign: (0.0, 0.0) };
+    under.draw(&mut img, &mut log, &when);
+    img
 }
 
 impl Entrance {
     /// The hall for the fight of `p`, with its cloth cut from the patterns of `card`.
     pub(super) fn new(p: &PictureCtx, card: &TitleCard) -> Option<Entrance> {
         let v = p.venue.as_ref().filter(|v| v.kind == Kind::Main)?;
-        let look = Look::of(v.mood);
-        let own: [Px; 2] = p.col.map(|c| c.map(|v| v.clamp(0.0, 255.0) as u8));
-        let (panels, balls) = card.cloth();
-        let kit = Kit {
-            look,
-            cloth: [0, 1].map(|k| cloth::Cloth::new(k, &panels[k], &balls[k])),
-            ramp: own.map(|c| ramp_of(tinted(c))),
-            col: own,
-            light: own.map(light_of),
-            tint: own.map(tinted),
-            win: p.win,
-            names: [0, 1].map(|k| crate::names::drawn(&p.names[k]).to_uppercase()),
-            smoke: [
-                Smoke::new(3, [(40, 14, 1.0), (18, 7, 0.55), (7, 3, 0.25)]),
-                Smoke::new(8, [(60, 7, 1.0), (22, 5, 0.55), (9, 3, 0.25)]),
-                Smoke::new(5, [(9, 9, 1.0), (5, 5, 0.55), (3, 3, 0.25)]),
-            ],
-            cam: hall::home(),
-        };
+        let kit = kit(v.mood, card, &p.names, p.col, p.win);
         let hall = Hall::new(&kit);
         let canvas = canvas_seen(&kit);
         let moves = (p.status.iter())
@@ -155,12 +186,27 @@ impl Entrance {
             })
             .collect();
         let drops = drops(p, &kit, card);
+        // the first one who asked stands on the side of the fighter they back
+        let fx = p.opening.as_ref();
+        let first = fx.and_then(|fx| fx.pick()).unwrap_or(0);
+        let held = (fx.map_or(&[][..], |fx| fx.handles()).iter().zip([(first, 0), (1 - first, 0), (first, 1), (1 - first, 1)]))
+            .map(|(name, (k, n))| (k, hall.holder(&kit, name, k, n)))
+            .collect();
+        let name = p.looks[p.win].wins_colour().map_or(kit.ramp[p.win], |c| {
+            ramp_of(tinted(c.map(|v| v.clamp(0.0, 255.0) as u8)))
+        });
+        let ask: Vec<String> = (p.show.cap_comment.first())
+            .map_or_else(Vec::new, |c| c.lines.iter().map(|l| l.replace('*', "")).collect());
         Some(Entrance {
-            hall,
             canvas,
             moves,
-            held: Vec::new(),
+            held,
             drops,
+            card: walk::Card::new(&kit, card, &hall),
+            words: words::Words::new(&p.show.grid),
+            under: under::Under::new(&kit, fx),
+            great: [show::Great::Winner, show::Great::Question].map(|g| show::great(&kit, g, &name, &ask)),
+            hall,
             kit,
         })
     }
@@ -204,6 +250,69 @@ impl Entrance {
             }),
             rows: Some(boxes),
         }
+    }
+
+    /// What floats in the hall, before the signs.
+    pub(super) fn weather(&self, img: &mut Rgb8, t: f64) {
+        show::weather(&self.kit, img, t, &|_, _| true);
+    }
+
+    /// The confetti, the count, K.O. and the two great cloths, over the signs. `gap`: the letter of a word that a look has
+    /// taken.
+    pub(super) fn big(&self, p: &PictureCtx, img: &mut Rgb8, log: &mut DrawLog, t: f64, gap: &dyn Fn(&str) -> Option<usize>) {
+        let g = &p.show.grid;
+        let ko = t - p.t_ko;
+        if ko >= 0.0 && t < g.t_glide + 0.6 && !p.looks[p.win].own_confetti() {
+            show::confetti(&self.kit, img, ko - 0.35, g.t_glide - p.t_ko - 0.9);
+        }
+        self.words.draw(&self.kit, img, log, g, (t, ko), gap);
+        let at = |caps: &[bf_core::show::Cap]| caps.first().map(|c| c.t0);
+        let (Some(w0), Some(q0)) = (at(&p.show.cap_wins), at(&p.show.cap_comment)) else {
+            return;
+        };
+        if !(w0..g.t_glide + 0.5).contains(&t) {
+            return;
+        }
+        // the winner's cloth is rolled up again when the question's comes down
+        const ROLL: (f64, f64) = (0.30, 0.04);
+        let down = |t0: f64| px::back_out(px::clamp01((t - t0) / 0.34), 1.2);
+        let up = |t0: f64, long: f64| 1.0 - px::ease_out(px::clamp01((t - t0) / long));
+        let (i, u) = if t < q0 {
+            (0, down(w0).min(up(q0 - ROLL.0, ROLL.0 - ROLL.1)))
+        } else {
+            (1, if t < g.t_glide { down(q0) } else { up(g.t_glide, 0.3) })
+        };
+        let art = &self.great[i];
+        show::hang_great(&self.kit, img, art, u, t);
+        if u >= 1.0 {
+            let (w, h) = (art.w as i32, art.h as i32);
+            let x = (WI - w) / 2;
+            let name = if i == 0 { format!("{} {}", self.kit.names[p.win], self.kit.wins()) } else { "the question".into() };
+            log.note(x, show::GREAT_Y, x + w, show::GREAT_Y + h, NoteKind::Panel, &name);
+        }
+    }
+
+    /// The card, the walk in and what stands under the ring, over everything.
+    pub(super) fn walk(&self, p: &PictureCtx, title: &TitleCard, img: &mut Rgb8, log: &mut DrawLog, t: f64) {
+        let cam = p.camera(t);
+        let now = walk::Moment {
+            t,
+            spots: [0, 1].map(|k| p.ball_on_screen(&cam, &p.fighter(k, t))),
+            turn: &|k, r, by| Some(p.sprite(k, r, p.view[k].0 + by, p.view[k].2)),
+        };
+        self.card.draw((&self.kit, self.hall.people()), title, img, log, &now);
+        let when = under::When {
+            t,
+            grid: &p.show.grid,
+            t_ko: p.t_ko,
+            sign: self.held.first().map_or((180.0, 170.0), |h| h.1.middle()),
+        };
+        self.under.draw(img, log, &when);
+    }
+
+    /// Where letter `i` of the count that is up at `t` stands.
+    pub(super) fn count_letter(&self, g: &bf_core::grid::Grid, t: f64, i: usize) -> Option<((f64, f64), f64)> {
+        self.words.count_letter(g, t, i)
     }
 
     /// The cloths with the specials' names, under their fighters' signs.
@@ -381,8 +490,16 @@ impl Entrance {
                 duck: if afx.on { afx.duck(s.row, s.at, &balls, t) } else { 0.0 },
             }
         };
-        let still = self.hall.draw(&self.kit, &now, &stir, &[], &|img| self.fires(img, &now, p));
+        let held: Vec<(&Held, f64)> = self.held.iter().map(|(k, h)| (h, self.sign_up(p, *k, t))).collect();
+        let still = self.hall.draw(&self.kit, &now, &stir, &held, &|img| self.fires(img, &now, p));
         self.seen(p, cam, t, still)
+    }
+
+    /// How far up the boards with the requesters' names are on side `k`: from FIGHT! on, but not behind a cloth.
+    fn sign_up(&self, p: &PictureCtx, k: usize, t: f64) -> f64 {
+        let g = &p.show.grid;
+        let cloth = self.drops.iter().any(|d| d.k == k && d.at(t).is_some());
+        if cloth { 0.0 } else { px::clamp01((t - self.under.sign_from(g)) / 0.1).min(px::clamp01((g.t_glide + 0.2 - t) / 0.2)) }
     }
 
     /// The fountains over the entrances: at a special, at FIGHT!, when the fighters walk in, and for the winner.
@@ -488,7 +605,7 @@ const BALL_ON_CLOTH: f64 = 9.0;
 /// Every special's cloth. They come and go with the bold banners, and without the bold effects with the moves.
 fn drops(p: &PictureCtx, kit: &Kit, card: &TitleCard) -> Vec<Drop> {
     let g = &p.show.grid;
-    let ball = [0, 1].map(|k| card.ball_picture(k, 0.0, BALL_ON_CLOTH));
+    let ball = [0, 1].map(|k| card.ball_picture(k, 0.0, BALL_ON_CLOTH, None));
     // (the word K.O. takes their place)
     let end = |t: f64| t.min(p.t_ko + 0.1);
     let mut all: Vec<Drop> = if p.bold {
@@ -553,6 +670,15 @@ impl PictureCtx {
             Some((b[0], b[1], b[2], b[3]))
         };
         Some(e.drops.iter().filter_map(one).collect())
+    }
+
+    /// Where letter `i` of the word K.O. stands and how many pixels a font pixel of it has: in the ring in the Main Event, at
+    /// the top of the picture everywhere else.
+    pub fn ko_letter(&self, i: usize) -> Option<((f64, f64), f64)> {
+        match &self.entrance {
+            Some(e) => e.words.ko_letter(i),
+            None => crate::ui::caption_letter(&self.show.cap_ko.first()?.lines, i),
+        }
     }
 
     /// The box the Main Event's K.O. stands in; `None` in every other arena, which has it at the top of the picture.

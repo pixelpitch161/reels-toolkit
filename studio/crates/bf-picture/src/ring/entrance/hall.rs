@@ -258,19 +258,28 @@ impl Hall {
         }
     }
 
+    /// Everyone before the ring.
+    pub(super) fn front(&self) -> impl Iterator<Item = &Seat> {
+        self.near.iter().chain(&self.big)
+    }
+
+    pub(super) fn people(&self) -> &People {
+        &self.people
+    }
+
     /// The still layer of the two signs.
     pub(super) fn signs(&self) -> &Layer {
         &self.own.signs
     }
 
-    /// Everything behind, beside and before the ring. `stir`: what the fight does to a seat; `held`: who holds a sign
-    /// up; `fires`: draws the fountains over the entrances.
+    /// Everything behind, beside and before the ring. `stir`: what the fight does to a seat; `held`: who has a sign
+    /// and how far up it is; `fires`: draws the fountains over the entrances.
     pub(super) fn draw(
         &self,
         kit: &Kit,
         now: &Now,
         stir: &dyn Fn(&Seat) -> Stir,
-        held: &[Held],
+        held: &[(&Held, f64)],
         fires: &dyn Fn(&mut Rgb8),
     ) -> Rgb8 {
         let mut a = self.bowl.clone();
@@ -291,10 +300,14 @@ impl Hall {
         sides.gates.lay(img, still);
         crowd(img, &self.mid, now.heat);
         self.floor.lay(img, still);
-        for h in held {
-            h.draw(img, &self.people, now);
-        }
+        let boards = |img: &mut Rgb8, near: bool| {
+            for (h, up) in held.iter().filter(|h| h.0.near == near) {
+                h.draw(img, &self.people, now, *up);
+            }
+        };
+        boards(img, false);
         self.board(img, kit, now, 0);
+        boards(img, true);
         self.wave(img, kit, now, false);
         crowd(img, &self.fans, now.heat);
         sides.ramps.lay(img, still);
@@ -1098,6 +1111,13 @@ fn lit(kit: &Kit, x: f64, amb: [f64; 3], key: [f64; 3], rim: f64) -> Lit {
     }
 }
 
+/// The people of the mood of `kit` and those before the ring, for a card without a hall behind it.
+pub(super) fn front_rows(kit: &Kit) -> (People, Vec<Seat>) {
+    let people = People::new(kit.look.outfit);
+    let Seats { near, big, .. } = Seats::new(kit, &people);
+    (people, near.into_iter().chain(big).collect())
+}
+
 impl Seats {
     fn new(kit: &Kit, people: &People) -> Seats {
         let cam = &kit.cam;
@@ -1205,40 +1225,61 @@ impl Seats {
 pub(super) struct Held {
     who: Seat,
     board: Img<u8>,
+    /// The left end of the board, and its foot under the seat's row.
+    left: i32,
     foot: i32,
+    /// They stand before the ring's far boards, not behind them.
+    near: bool,
 }
+
+/// The longest name on a board; a longer one ends in dots.
+const HELD_MOST: usize = 16;
 
 impl Hall {
     /// The holder of `name`, on fighter `k`'s side; `n`: the first or the second one there.
     pub(super) fn holder(&self, kit: &Kit, name: &str, k: usize, n: usize) -> Held {
         let look = kit.look;
-        let who = self.people.pick(Group::Sign, 0, None);
-        let who = who[n % who.len()];
+        let name = &crate::bold::opening::cut(name, HELD_MOST);
+        let folk = self.people.pick(Group::Sign, 0, None);
+        let who = folk[n % folk.len()];
         let w = small_w(name, 1) + 8;
         let mut a = sprite(w as usize, 13);
         paint(&mut a, Area::new(0, 0, w, 13), |_, y| Some(if y >= 11 { kit.ramp[k][3] } else { look.paper }));
         small(&mut a, name, (4, 2), Hang::Left, 1, [34, 20, 48], None);
         let board = outline(&a, [14, 9, 24]);
-        // beside the inner edge of the way down, and never over the middle of the hall
-        let half = f64::from(board.w as i32) / 2.0;
-        let x = (138.0 + 26.0 * n as f64).min(178.0 - half).max(116.0 + half.min(30.0));
-        let y = 187.0 + 17.0 * n as f64;
-        let x = if k == 0 { x } else { f64::from(WI) - x + 2.0 };
+        // beside the inner edge of the way down; the board never reaches over the middle of the hall
+        let (x, y) = (140.0 - 24.0 * n as f64, 187.0 + 17.0 * n as f64);
+        let w = board.w as i32;
+        let left = (x as i32 - w / 2).min(178 - w);
+        let (x, left) = if k == 0 { (x, left) } else { (f64::from(WI) - x, WI - left - w) };
         let light = lit(kit, x, [0.86, 0.78, 0.92], [0.50, 0.44, 0.50], 0.8);
         let seat = Seat::new(&self.people, (x, y), who, 71 + 3 * n as i64, Some((k, kit.col[k])), &light);
         Held {
             who: seat.posed(Pose::Sign),
             board,
+            left,
             foot: sign_foot(self.people.folk[who].r),
+            near: n > 0,
         }
     }
 }
 
 impl Held {
-    fn draw(&self, img: &mut Rgb8, people: &People, now: &Now) {
+    /// The middle of the board when it is up.
+    pub(super) fn middle(&self) -> (f64, f64) {
+        let (w, h) = (self.board.w as f64, self.board.h as f64);
+        (f64::from(self.left) + w / 2.0, f64::from(self.who.y + self.foot - 13) + h / 2.0)
+    }
+
+    fn draw(&self, img: &mut Rgb8, people: &People, now: &Now, up: f64) {
         let mut s = self.who.clone();
-        s.y -= i32::from((now.t / now.beat).rem_euclid(2.0) < 1.0);
+        let hop = i32::from((now.t / now.beat).rem_euclid(2.0) < 1.0);
+        s.y -= hop;
         s.draw(img, people, now.heat, Stir::default());
-        paste(img, &self.board, s.x - self.board.w as i32 / 2, s.y + self.foot - 13);
+        if up > 0.0 {
+            // it comes up from behind the head
+            let low = ((1.0 - up) * 14.0).round() as i32;
+            paste(img, &self.board, self.left, self.who.y - hop + self.foot - 13 + low);
+        }
     }
 }
