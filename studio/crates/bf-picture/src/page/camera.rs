@@ -228,6 +228,11 @@ fn ko(m: &Match) -> Option<Ko<'_>> {
     })
 }
 
+/// The ball the camera goes to after the K.O. ([`Ko`]).
+pub(super) fn winner(m: &Match) -> Option<usize> {
+    ko(m).map(|ko| ko.winner)
+}
+
 /// The follow cam's keys for the match `m`, in time order on the video's time (see the module's notes).
 pub fn cam_plan(m: &Match) -> Vec<CamKey> {
     framed_plan(m).0
