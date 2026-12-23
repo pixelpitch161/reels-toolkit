@@ -37,6 +37,7 @@ pub mod subsax;
 pub mod tells;
 #[cfg(test)]
 mod tests;
+pub mod timpani;
 pub mod tuba;
 pub mod vibraphone;
 pub mod violin;
@@ -200,6 +201,8 @@ pub struct State {
     pub vibraphone: [vibraphone::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
+    /// What a TIMPANI in its second form remembers, per fighter, with its cow and its specials.
+    pub timpani: [timpani::State; 2],
 }
 
 impl State {
@@ -235,6 +238,7 @@ impl State {
             boboe: [boboe::State::default(), boboe::State::default()],
             vibraphone: [vibraphone::State::default(), vibraphone::State::default()],
             alto: [alto::State::default(), alto::State::default()],
+            timpani: [timpani::State::default(), timpani::State::default()],
         }
     }
 }
