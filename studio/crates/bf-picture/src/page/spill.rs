@@ -50,7 +50,7 @@ pub(crate) fn drops(b: &Took) -> Vec<Drop> {
         return Vec::new();
     }
     let r = |i: u64, k: u64| rnd(b.seed, 1000 + 16 * i + k);
-    if b.popped {
+    if b.bursts() {
         let n = if b.last { BURST.1 } else { BURST.0 };
         return (0..n)
             .map(|i| Drop {
@@ -226,7 +226,7 @@ fn blots(at: (f64, f64), b: &Took, out: &mut Vec<Blot>) {
             );
         }
     };
-    if b.popped {
+    if b.bursts() {
         let big = if b.last { 1.25 } else { 1.0 };
         splat(at, 1.35, b.way, 1.0, at, 0.20, 0);
         for i in 0..TONGUES {

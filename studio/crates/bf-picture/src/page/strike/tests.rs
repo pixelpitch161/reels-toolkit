@@ -124,7 +124,10 @@ fn a_charge_lasts_until_it_goes_off() {
             }
         }
     }
-    assert!(left > 20 && struck_again > 0, "{left} charges, {struck_again} blows after them in their own turn");
+    assert!(
+        left > 20 && struck_again > 0,
+        "{left} charges, {struck_again} blows after them in their own turn"
+    );
 }
 
 /// The front of a wave is at each ball it hits itself on that ball's own hit, on both sides, and only ever runs on (in

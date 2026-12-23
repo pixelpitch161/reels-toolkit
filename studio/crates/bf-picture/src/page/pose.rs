@@ -13,6 +13,7 @@ use bf_barfight::{Play, Turn, flight};
 use bf_core::dmath;
 
 use super::balls::{self, PageBall, Took, drawn_r};
+use super::spares;
 use super::strike::geom::{P, PI, TAU, angle, bump, len, rnd};
 use super::strike::signs::GOING;
 use super::strike::{MID, Pose, Struck, grow};
@@ -137,7 +138,7 @@ fn swing(t: f64, life: f64, period: f64) -> f64 {
 /// stands, the shows' poses in `struck` on it.
 pub(crate) fn stand(d: &Draw, now: f64, struck: &Struck) -> (Vec<PageBall>, Vec<Stance>) {
     let u = drawn_r(d.z()) / d.z();
-    (balls::on_page(d).into_iter())
+    (balls::on_page(d, now).into_iter())
         .map(|b| {
             let s = stance(d, now, struck, b.ball);
             let at = (b.at.0 + s.off.0 * u, b.at.1 + s.off.1 * u);
@@ -192,7 +193,8 @@ pub(crate) fn stance(d: &Draw, now: f64, struck: &Struck, ball: usize) -> Stance
     if let Some(p) = shown {
         s.add(&p);
     }
-    let level = d.pic.scene.lives.level(ball, now).0;
+    spares::steps_in(&mut s, d, ball, now);
+    let level = d.pic.scene.lives.drink(ball, now).0;
     if level > 0.0 && level <= GOING {
         // (it is about to go: it trembles)
         s.off.0 += 0.05 * (1.0 - frozen) * dmath::sin(TAU * 9.0 * now);

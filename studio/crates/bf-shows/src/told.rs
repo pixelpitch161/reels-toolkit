@@ -95,6 +95,7 @@ fn tell(_: &mut Fx, s: &Strike) {
         );
         for (is, word) in [
             (b.popped, ", pops it"),
+            (b.shell, ", bursts its glass (it goes on in the next one)"),
             (b.shielded, ", its dome takes it"),
             (b.friendly, ", one of its own"),
         ] {

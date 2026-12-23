@@ -197,8 +197,8 @@ A **shot** (`s.shots`) is one thing in the air, from where it leaves to where it
 A **blow** (`s.blows`) is one hit on one ball: `ball`, `at` (the ball's middle), `rim` (where on it), `way` (which way it
 drives), `age`, `now`, `held` (how long the ball is pressed before it is let go: 0 for all but what lands on the one), `slot`
 (which eighth), `size` (`Small`, `Middle`, `Big`), `above` (from above: nothing flew), `kind` (why it was hit: `HitKind::Own`, or
-the blast's `Ring`, a `Piece`, a `Jump` ...), and how it ends: `popped`, `last` (the match's last pop), `shielded` (a dome took
-it), `friendly` (one of its own). The rest is small: `s.given` has a `ball`, `at`, `what` and `age`; `s.walls` and `s.marks` have
+the blast's `Ring`, a `Piece`, a `Jump` ...), and how it ends: `popped`, `shell` (its glass bursts and the ball goes on in its next
+one, [below](#spare-glasses)), `last` (the match's last pop), `shielded` (a dome took it), `friendly` (one of its own). The rest is small: `s.given` has a `ball`, `at`, `what` and `age`; `s.walls` and `s.marks` have
 `at`, `r` and `age`; `s.foes` and `s.mates` have a `ball`, `at` and `domed` (it stands under a dome already: a special that gives
 domes gives this one none, so show that dome lock again).
 
@@ -346,7 +346,7 @@ A frame is built in this order. Within a pass, what is drawn later lies on top.
 
 Every blow gets, without a line from you: the ball pressed flat, white and trembling while the picture stands still; an impact
 star between the two, under the ball; its colour on the paper; then a hard ring that runs out, the paper's shiver under it, the
-knock back, dust, and the notes that hop as the ring reaches them. How big goes by how much of a ball it takes (`blow.size`: under
+knock back, dust, and the notes that hop as the ring reaches them. How big goes by how much of a glass it takes (`blow.size`: under
 15 %, up to 35 %, more) and by the special, whose first blow stands in one dark frame of ink (small enough for `--check`: no show
 needs `star: 0.0` because of it any more). A blow from above has its star all round the ball. One on a dome is ice, and nothing of
 it gets in. A note that the shot tears through on its way (no note stops one: it flies on with half its strength) throws a small
@@ -373,12 +373,22 @@ Two rings round one hit fight each other, and so do two stars. If the picture is
 `land(fx, s, blow, &Hit::FULL)` draws it where you call it, for an act that asked for `NONE` and wants it on some blows.
 
 The page draws some things itself round your show: the target's ring until the hit (`fx.no_ring()` leaves it out), the bite in
-a note or in the paper with its glowing rim, the damage number, the special's name. Around the shooter: its side's colour on the
+a note or in the paper with its glowing rim, a beam's bright lane and the brown one it leaves (`Act::new(f).cold()` leaves both out,
+for a beam that burns nothing: OBOE's is a wire), the damage number, the special's name. Around the shooter: its side's colour on the
 paper while it aims, its lean away from the shot with its drink piled up behind it, a small star and two puffs at its rim as
 something leaves it, its kick back (a show that moves its shooter with `fx.pose` has the lean and the kick to itself). In the bar
 after: the struck ball's mates start, the side that landed one hops, the struck ball shakes the last drops off, the next shooter is
 called. And what goes from ball to ball with no shot of its own: the drink that flies on from a popped ball, the shot that a dome
 throws back. Do not draw them again.
+
+### Spare glasses
+
+With one ball a side a fighter has three glasses, with two a side each ball has two (with more it has the one it stands in). The
+spares wait small and full on the corners of its mat, 1.1 balls out and away from the enemy. When a glass is empty it bursts as a
+popped ball does, only without the rest a pop has (`blow.shell`): star, shards, ring, the colour of the glass. Its instrument is
+tossed up, the next glass hops into the middle within a quarter of a second and catches it, and there the ball stands again, full.
+The first glass is 12 % bigger than a plain ball, the second 6 %. All of that is the page's: a show draws such a blow as it draws any
+hit on a ball that stays, and need not know. Only do not hide the ball in the first two beats after the hit: that is when it changes.
 
 ## What stays
 
@@ -595,7 +605,8 @@ fx.paper().poly(&star(2.1), INK, 1.0).poly(&star(1.9), RED, 1.0);
 
 - No glyph with a trail, no ball of light as the whole attack. `fx.shot` and `fx.trail` are for the small ones among many.
 - No whole white screen, no flicker, nothing that jumps to the beat over the whole picture. The mode has no flashes: the picture as
-  a whole may get brighter or darker by at most 8 levels of 255 from one frame to the next (`--check` says it). A big light grows
+  a whole may get brighter or darker by at most 8 levels of 255 from one frame to the next (`--check` says it; the beat after the
+  match's last pop may have 18). A big light grows
   over three or four frames; a long one runs out with the thing that gives it, as HIGH C's beam does. A show cannot move the
   camera, and it should not feel as if it did.
 - **Nobody speaks.** The owner, on 23 December: "I don't want the fighters to "speak" during their attacks or moves." So no
@@ -644,7 +655,8 @@ side, as the video sees it, close up and over the page's four corners. It says s
 - nothing happens on the ball in the very frame of a hit,
 - the same frame comes out different the second time,
 - something panics,
-- the whole picture gets brighter or darker by more than 8 levels of 255 from one frame to the next (with the camera held still),
+- the whole picture gets brighter or darker by more than 8 levels of 255 from one frame to the next, in the beat after the match's
+  last pop by more than 18 (with the camera held still),
 - a frame takes more than 1.5 times as long as without the show on average, or more than 2 times at its slowest.
 
 `cargo test --release -p bf-shows` does the same for all fifty with every sixth frame, but for the last two. There is no test of

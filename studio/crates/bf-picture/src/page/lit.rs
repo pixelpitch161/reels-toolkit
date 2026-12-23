@@ -401,11 +401,12 @@ impl<'a> World<'a> {
 
     /// The light the fresh bites give off on the page, a screen pixel at a time (row by row): each tear's ember on its
     /// rim in its shooter's colour while it is fresh ([`bites::glow`], on the edge of the tear's bites together).
-    /// `None` while no bite is fresh.
+    /// `None` while no bite is fresh, or none of a turn that burns.
     pub(crate) fn embers(&self) -> Option<Vec<[f64; 3]>> {
         let (d, p) = (self.d, self.d.p);
         let mut out: Option<Vec<[f64; 3]>> = None;
-        for tear in (d.pic.scene.bites.tears_done(p)).filter(|tear| p < tear.t() + EMBER_S) {
+        let glows = |tear: &bites::Tear| p < tear.t() + EMBER_S && !self.struck.cold.contains(&tear.turn);
+        for tear in (d.pic.scene.bites.tears_done(p)).filter(glows) {
             let (t, col) = (tear.t(), d.color(tear.side()));
             let out = out.get_or_insert_with(|| vec![[0.0; 3]; W * H]);
             tear.on_screen(d.view, bites::GLOW, |sx, sy, _, _, e, _| {
@@ -836,7 +837,7 @@ impl Unlit {
     fn new(w: &World) -> Unlit {
         let scene = &w.d.pic.scene;
         let mut paper = w.d.pic.paper.view(w.d.view);
-        let page = scene.page.settled(w.d);
+        let page = scene.page.settled(w.d, &w.struck.cold);
         page.scorch(&mut paper);
         specials::marks(&mut paper, w.d, &page, &w.struck.marks);
         scene.spills.soak(&mut paper, w.d, w.now);

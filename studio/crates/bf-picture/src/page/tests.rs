@@ -6,6 +6,7 @@ use std::sync::{Arc, LazyLock};
 
 use bf_barfight::kit::{KITS, Kit, kit};
 use bf_barfight::page::{BALL_R, PieceKind};
+use bf_barfight::world::{StatusKind, shells};
 use bf_barfight::{Match, Play, Setup, run};
 use bf_core::fightfile::BarSettings;
 use bf_core::turns::Clock;
@@ -160,6 +161,44 @@ fn every_kit_is_in_the_sample() {
         let its_own = MATCHES.iter().any(|m| m.names[0] == k.fighter);
         assert!(its_own, "{}: give it a match in EXTRA", k.fighter);
     }
+}
+
+/// With one and two balls a side every glass that the rules break bursts on that blow, and the ball goes on in its next
+/// one: it has that many fewer in hand, the new one holds what the ball has over the spares' share, and only a ball
+/// without a spare is ever drunk down to nothing. With more a side no ball has a second glass.
+#[test]
+fn a_glass_bursts_where_the_rules_break_it() {
+    let mut broken = 0;
+    for m in MATCHES.iter() {
+        let lives = balls::Lives::new(m);
+        let all = usize::from(shells((m.balls.len() / 2) as u8));
+        let told: Vec<(usize, f64)> = (m.turns.iter().flat_map(|t| &t.status))
+            .filter(|st| st.what == StatusKind::Shell)
+            .map(|st| (st.ball, st.t))
+            .collect();
+        for ball in 0..m.balls.len() {
+            assert_eq!(lives.spare(ball, 0.0), all, "{}", name(m));
+            for b in lives.took(ball) {
+                let gone = told.iter().filter(|&&(of, t)| of == ball && t <= b.t).count();
+                let free = b.t + b.held;
+                assert_eq!(
+                    lives.spare(ball, free),
+                    all - gone,
+                    "{}, ball {ball} at {}",
+                    name(m),
+                    b.t
+                );
+                let (drink, _) = lives.drink(ball, free);
+                assert!((0.0..=1.0).contains(&drink) && (drink > 0.0 || b.popped), "{}", name(m));
+                if b.broke > 0 {
+                    assert!(lives.marks(ball, free).is_empty(), "{}: cracks in a new glass", name(m));
+                    assert_eq!(lives.shed(ball, free), Some(0.0));
+                }
+            }
+        }
+        broken += told.len();
+    }
+    assert!(broken > 20, "only {broken} glasses burst in the sample");
 }
 
 #[test]

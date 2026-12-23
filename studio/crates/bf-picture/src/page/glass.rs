@@ -244,7 +244,7 @@ pub(crate) struct Glass<'a> {
     pub way: f64,
     pub along: f64,
     pub across: f64,
-    /// How far its instrument is turned, radians, and how big it is next to its own size.
+    /// How far its instrument is turned, radians, and how big it is next to its own size (0 for a glass without one).
     pub turn: f64,
     pub size: f64,
     /// How white a blow has it, 0 to 1, from the side opposite to [`Glass::way`].
@@ -301,7 +301,7 @@ pub(crate) fn paint(arr: &mut Img<f32>, g: &Glass) {
     let mid = |i: usize, j: usize| ((xa + i) as f64 + 0.5, (ya + j) as f64 + 0.5);
     // the instrument: where it is, and the line round it
     let (tc, ts) = (dmath::cos(g.turn), dmath::sin(g.turn));
-    let art = g.instrument.at(r * g.size);
+    let art = g.instrument.at(r * g.size).filter(|_| g.size > 0.0);
     let half = 0.5 / r;
     let mut shown: Vec<Option<V3>> = vec![None; nx * ny];
     if let Some(art) = art {
@@ -553,7 +553,7 @@ const CRACKS_S: f64 = 0.034;
 
 /// The cracks in a glass that took the blows `took`, at the video's time `now`: lines from corner to corner, radii from
 /// its middle. Each blow cuts its own from the point it touched, longer by the frame while the picture stands still, and
-/// they stay; the one that pops the ball cuts it through.
+/// they stay; the one that bursts it cuts it through.
 pub(crate) fn cracks(took: &[Took], now: f64) -> Vec<Vec<(f64, f64)>> {
     let mut out = Vec::new();
     let landed = took
@@ -562,7 +562,7 @@ pub(crate) fn cracks(took: &[Took], now: f64) -> Vec<Vec<(f64, f64)>> {
     for b in landed.take(CRACKED) {
         let since = now - b.t;
         let grown = if since < b.held { 0.55 + 4.5 * since } else { 1.0 };
-        if b.popped {
+        if b.bursts() {
             let n = 4 + 2 * (since * 30.0) as u64;
             cut(&mut out, b, n.min(10), 2.3 / n as f64, 5, 1.6);
         } else if b.above {

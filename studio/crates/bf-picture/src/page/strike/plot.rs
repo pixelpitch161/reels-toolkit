@@ -9,7 +9,7 @@ use crate::page::glass::{grain, steps};
 pub(super) type S = (f64, f64);
 
 /// Something shapes are drawn on.
-pub(super) trait Canvas {
+pub(crate) trait Canvas {
     /// Its width and height, pixels.
     fn size(&self) -> (usize, usize);
     /// Mixes the pixel (`x`, `y`), which is on it, toward `col` by `a` (0 to 1).
@@ -126,7 +126,7 @@ fn about(mid: f64, half: f64, (xa, xb): (usize, usize), inside: impl Fn(usize) -
 }
 
 /// A filled disc round `c`.
-pub(super) fn disc(s: &mut impl Canvas, c: S, r: f64, col: V3, a: f64) {
+pub(crate) fn disc(s: &mut impl Canvas, c: S, r: f64, col: V3, a: f64) {
     if r.is_nan() || r <= 0.0 || a <= 0.0 {
         return;
     }

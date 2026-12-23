@@ -22,6 +22,8 @@ pub struct Act {
     marks: Option<fn(&mut Fx, &Strike)>,
     /// How its hits look.
     hit: Hit,
+    /// Whether what it bites out of the page is burnt: the paper scorched round it, embers along its rim.
+    burns: bool,
 }
 
 impl Act {
@@ -30,6 +32,7 @@ impl Act {
         draw: None,
         marks: None,
         hit: Hit::FULL,
+        burns: true,
     };
 
     /// An attack drawn by `draw`, its hits the shared ones, its mark (a special's) today's.
@@ -38,6 +41,7 @@ impl Act {
             draw: Some(draw),
             marks: None,
             hit: Hit::FULL,
+            burns: true,
         }
     }
 
@@ -51,6 +55,13 @@ impl Act {
     /// Its hits look as `hit` says.
     pub const fn hit(mut self, hit: Hit) -> Act {
         self.hit = hit;
+        self
+    }
+
+    /// It burns nothing: the notes it goes through are cut, with no scorch on the paper and no embers along the cut (a wire,
+    /// a blade, water).
+    pub const fn cold(mut self) -> Act {
+        self.burns = false;
         self
     }
 
@@ -177,6 +188,9 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
         }
         if act.marks.is_some() {
             fx.out.marks.push(k);
+        }
+        if !act.burns {
+            fx.out.cold.push(k);
         }
         for (i, (at, way, age)) in hops::torn(d, k).into_iter().enumerate() {
             let seed = m.seed ^ (k as u64 * 6961 + i as u64 * 83 + 5);

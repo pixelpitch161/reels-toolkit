@@ -14,7 +14,8 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use bf_barfight::time::ko_turns;
-use bf_barfight::{Match, Play, Turn};
+use bf_barfight::world::StatusKind;
+use bf_barfight::{Hit, Match, Play, Turn};
 use bf_content::bar_match;
 use bf_picture::img::Rgb8;
 use bf_shows::sheet::{encode, grid, shrink, write_png};
@@ -28,7 +29,8 @@ const HELP: &str = "film FIGHTER FIGHTER [options]
 
   --at LIST       the moments, in seconds of the video: 0,2.5,49 or a run from:to or from:to:step (a run without a step
                   takes every frame for --strip, a second for a sheet). Without it the sheet shows what matters: the
-                  opening, the first turn, a special, a pop, the K.O. and what follows it, the last frame
+                  opening, the first turn, a special, a glass that bursts, a pop, the K.O. and what follows it, the last
+                  frame
   --seed N        the match (else the first one whose K.O. lands in its window)
   --balls N       how many balls a side (3)
   --bpm N         the tempo (118)
@@ -136,8 +138,13 @@ fn say(line: impl std::fmt::Display) {
     let _ = writeln!(std::io::stdout(), "{line}");
 }
 
-/// The moments that matter: the opening, turn 1, the first special, the first pop, the K.O., what follows it and the
-/// last frame.
+/// Whether the hit `h` of the turn `t` bursts a glass of its ball that goes on in the next.
+fn bursts(t: &Turn, h: &Hit) -> bool {
+    (t.status.iter()).any(|st| st.what == StatusKind::Shell && st.ball == h.ball && st.t == h.t)
+}
+
+/// The moments that matter: the opening, turn 1, the first special, the first glass that bursts, the first pop, the K.O.,
+/// what follows it and the last frame.
 fn what_matters(m: &Match) -> Vec<f64> {
     let beat = m.clock.bar / 4.0;
     let mut at = vec![0.0, 3.0 * beat];
@@ -147,6 +154,10 @@ fn what_matters(m: &Match) -> Vec<f64> {
     }
     if let Some(special) = m.turns.iter().find(|t| matches!(t.play, Play::Special { .. })) {
         turn(&mut at, special);
+    }
+    if let Some((t, h)) = (m.turns.iter()).find_map(|t| t.hits.iter().find(|h| bursts(t, h)).map(|h| (t, h))) {
+        at.extend([-0.5, 0.0].map(|b| t.t_one + b * beat));
+        at.extend([0.0, 0.6, 1.0, 2.0].map(|b| h.t + b * beat));
     }
     if let Some(pop) = m.turns.iter().find(|t| t.hits.iter().any(|h| h.popped)) {
         turn(&mut at, pop);
@@ -184,6 +195,7 @@ fn told(m: &Match) {
         ));
         for h in &t.hits {
             let how = match (h.popped, h.shielded, h.friendly) {
+                _ if bursts(t, h) => ", a glass bursts",
                 (true, _, true) => ", its own, popped",
                 (true, ..) => ", popped",
                 (_, true, _) => ", a dome took it",

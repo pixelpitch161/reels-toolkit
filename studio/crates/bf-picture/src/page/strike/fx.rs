@@ -158,8 +158,9 @@ pub(crate) struct Struck {
     pub(crate) marks: Vec<usize>,
     /// The balls whose dome, ice or charge a show draws, or whose HP coming back (the ball, and when it was given it).
     pub(crate) worn: Vec<(usize, f64)>,
-    /// The turns whose target ring a show does without.
+    /// The turns whose target ring a show does without, and those whose bites burn nothing.
     pub(crate) unringed: Vec<usize>,
+    pub(crate) cold: Vec<usize>,
     /// What the paper is soaked in, the paint on it, both under the light; and light painted on the page.
     pub(crate) stain: Option<Layer>,
     pub(crate) paper: Option<Layer>,
