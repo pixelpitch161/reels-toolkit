@@ -368,6 +368,7 @@ fn after(s: &mut Stance, d: &Draw, turn: &Turn, ball: usize, now: f64) {
         free(2.0).then(|| slot(2.0))
     };
     let hit = |i: usize| blows.iter().any(|h| h.ball == i);
+    let shakes = shakes(turn, ball, beat);
     if let Some(t) = answer.map(|t| now - t) {
         let good = blows.iter().any(|h| !h.friendly);
         if good && me.side == turn.side && !hit(ball) {
@@ -392,8 +393,7 @@ fn after(s: &mut Stance, d: &Draw, turn: &Turn, ball: usize, now: f64) {
             s.wave += 2.4 * dmath::exp(-t / 0.3);
         }
     }
-    if hit(ball) && free(2.0) {
-        let t = now - slot(2.0);
+    if let Some(t) = shakes.map(|from| now - from).filter(|&t| t >= 0.0) {
         s.off.0 += 0.1 * dmath::exp(-t / 0.14) * dmath::sin(TAU * t / 0.11);
         s.turn += 0.46 * swing(t, 0.20, 0.20) * ss(0.0, 0.05, t);
         s.wave += 2.6 * dmath::exp(-t / 0.3);
@@ -407,6 +407,27 @@ fn after(s: &mut Stance, d: &Draw, turn: &Turn, ball: usize, now: f64) {
         let t = now - turn.t_one;
         s.off.0 += 0.12 * dmath::exp(-t.max(0.0) / 0.25) * dmath::sin(TAU * t / 0.22) * ss(0.0, 0.03, t);
     }
+}
+
+/// When the ball `ball` shakes itself after the blows of the turn `turn`, in beats of `beat` seconds: on the third beat
+/// of the bar, where the last of them has landed by then.
+fn shakes(turn: &Turn, ball: usize, beat: f64) -> Option<f64> {
+    let blows = || (turn.hits.iter()).filter(|h| h.from_turn == turn.n && !h.shielded);
+    let last = blows().map(|h| h.t).fold(f64::NEG_INFINITY, f64::max);
+    let from = turn.t_one + 2.0 * beat;
+    (blows().any(|h| h.ball == ball) && from >= last + 0.6 * beat).then_some(from)
+}
+
+/// How long ago the ball `ball` began to shake itself at the video's time `now`, seconds, and after which turn's blows,
+/// if it has just done so.
+pub(crate) fn shaken(d: &Draw, ball: usize, now: f64) -> Option<(f64, usize)> {
+    let beat = d.bar() / 4.0;
+    (d.m().turns.iter().enumerate())
+        .filter(|(_, turn)| (turn.t_one..turn.t_end + beat).contains(&now))
+        .find_map(|(k, turn)| {
+            let t = now - shakes(turn, ball, beat)?;
+            (0.0..beat).contains(&t).then_some((t, k))
+        })
 }
 
 /// What the blow `b` does to a glass's drink at the video's time `now`: it shivers while the picture stands still, then

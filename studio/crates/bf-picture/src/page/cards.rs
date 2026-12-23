@@ -16,7 +16,7 @@ use bf_barfight::time::{VICTORY_AFTER, victory_bar};
 use super::bill::{self, Bill};
 use super::photo::Photo;
 use super::{BarArt, BarPicture};
-use crate::config::{DUR, ease};
+use crate::config::DUR;
 use crate::img::Rgb8;
 use crate::ui::DrawLog;
 
@@ -122,12 +122,10 @@ impl Times {
         self.ko.map_or(0.0, |ko| until - ko)
     }
 
-    /// How much of the match's screen (the top bar and the beat dots) shows at `t`: coming in as the bill's halves fly
-    /// off; gone by the time the winners' headline comes (or the last bar, without one) over the eighth before.
-    pub(crate) fn match_screen(&self, t: f64) -> f64 {
-        let e = self.bar / 8.0;
-        let until = self.won.unwrap_or(self.last);
-        bill::eases_in(self, t).min(1.0 - ease((t - (until - e)) / e))
+    /// Whether the match's own screen (the rail, the slips, the numbers and the K.O.) is on at `t`: from the video's start,
+    /// where the bill lies over it, until the winners' headline (or the last bar, without one).
+    pub(crate) fn matched(&self, t: f64) -> bool {
+        t < self.won.unwrap_or(self.last)
     }
 }
 

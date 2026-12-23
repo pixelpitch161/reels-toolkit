@@ -1,6 +1,8 @@
 //! What a blow knocks off a ball (the better version, r02 3.4 and 3.8): drops of its drink, which come down on the stains
 //! they leave ([`spill::drops`]), and chips of its glass; and of a ball that pops the shards of all of it, and its
-//! instrument, thrown out of its glass up at the lens. Glass is solid here, white where the light meets its edge: it
+//! instrument, thrown out of its glass up at the lens. What is left of a blow that pops its ball flies on to the next
+//! one as a lump of the drink, and a shot that a dome throws back flies home in ice ([`flung`]); a struck ball shakes the
+//! last drops off. Glass is solid here, white where the light meets its edge: it
 //! flies, falls and lies on the page to the end of the match.
 //!
 //! All of it is what the *ball* loses, so no show can switch it off or change it: it goes by the blow alone ([`Took`]).
@@ -20,7 +22,7 @@ use crate::img::Img;
 use crate::page::balls::{Burst, Took, drawn_r};
 use crate::page::glass::{self, NOMINAL};
 use crate::page::lit::{World, glass_lamp};
-use crate::page::spill;
+use crate::page::{pose, spill};
 
 /// A piece of glass knocked off a ball. Lengths are in balls, times in seconds from when the ball is let go.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,6 +57,16 @@ const BOW: f64 = 0.35;
 /// ball's middle, how big, and how high (balls).
 const GUSH: f64 = 0.09;
 const BLOBS: [(f64, f64, f64); 3] = [(1.02, 0.33, 0.08), (1.30, 0.25, 0.15), (1.55, 0.18, 0.23)];
+
+/// What flies on from one ball to the next ([`flung`]): a popped ball's drink is so many beats on its way, so high (balls);
+/// a shot that a dome throws back so many.
+const FLIES_ON: (f64, f64) = (1.0, 0.9);
+const THROWN_BACK: f64 = 0.7;
+/// The drops of a popped ball's drink that flies on: how far behind it, a share of its way, and how big (balls).
+const LUMP: [(f64, f64); 4] = [(0.17, 0.11), (0.11, 0.17), (0.055, 0.25), (0.0, 0.40)];
+/// The drops a struck ball shakes off itself: how many, from when to when they fly (seconds from when it starts), how
+/// big, how far out they come down and how high (balls).
+const SHAKEN: (u64, (f64, f64), f64, f64, f64) = (6, (0.03, 0.38), 0.10, 2.0, 0.35);
 
 /// The chips the blow `b` knocks off its ball: mostly out of the side it is driven to.
 fn chips(b: &Took) -> impl Iterator<Item = Chip> {
@@ -215,6 +227,8 @@ pub(crate) fn under(arr: &mut Img<f32>, w: &World) {
 pub(crate) fn over(arr: &mut Img<f32>, w: &World) {
     let (d, z) = (w.d, w.d.z());
     let scale = Scale::of(w);
+    flung(arr, w, scale);
+    shaken(arr, w, scale);
     burst(w, |b, c, free| {
         for slab in slabs(b).filter(|s| free < s.flies) {
             glint(arr, &slab, c, free, COLD[usize::from(b.ice)], scale, z);
@@ -281,6 +295,78 @@ pub(crate) fn over(arr: &mut Img<f32>, w: &World) {
             );
         }
     });
+}
+
+/// What flies on from one ball of the world `w` to the next, drawn into `arr`: what was left in a popped ball, in one lump
+/// with splinters of its glass in it, dripping; and the shot that a dome throws back at its shooter, in ice.
+fn flung(arr: &mut Img<f32>, w: &World, scale: Scale) {
+    let d = w.d;
+    let beat = d.bar() / 4.0;
+    for f in d.pic.scene.lives.flung() {
+        let long = beat * if f.back { THROWN_BACK } else { FLIES_ON.0 };
+        let u = 1.0 - (f.t - w.now) / long;
+        if !(0.0..1.0).contains(&u) {
+            continue;
+        }
+        let (a, b) = (&d.m().balls[f.from], &d.m().balls[f.to]);
+        let (p, q) = (d.at(a.x, a.y), d.at(b.x, b.y));
+        let way = angle(p, q);
+        // (from the rim of the dome, or out of the middle of the burst, to the rim of the next)
+        let far = len(q.0 - p.0, q.1 - p.1) - scale.rp;
+        let first = if f.back { DOME * scale.rp } else { 0.0 };
+        let at = |u: f64| polar(p, way, first + (far - first) * u.max(0.0));
+        if f.back {
+            let cold = COLD[0];
+            for (i, r) in [(2_u32, 0.13), (1, 0.19), (0, 0.30)] {
+                let v = u - 0.07 * f64::from(i);
+                if v > 0.0 {
+                    let turn = 9.0 * v + f64::from(i);
+                    let seed = f.seed + u64::from(i);
+                    slab(arr, at(v), 0.5 * scale.rp, r * scale.rp, turn, cold, seed, scale.line, scale.room);
+                }
+            }
+            continue;
+        }
+        let wet = mix(glass::worn_colour(d.color(a.side)), [0.0; 3], 0.05);
+        let high = |u: f64| 4.0 * FLIES_ON.1 * u * (1.0 - u) * scale.rp;
+        for (late, r) in LUMP {
+            let v = u - late;
+            if v > 0.0 {
+                // (it wobbles as it flies)
+                let long = 1.3 + 0.15 * sin(TAU * 3.0 * v);
+                drop(arr, at(v), high(v), r * scale.rp, way, long, wet, scale);
+            }
+        }
+        for i in 0..3_u64 {
+            let r = |k: u64| rnd(f.seed, 10 * i + k);
+            let on = polar(at(u), TAU * (i as f64 + r(0)) / 3.0, 0.30 * scale.rp);
+            let (turn, size) = (TAU * r(1) + 6.0 * u, (0.12 + 0.07 * r(2)) * scale.rp);
+            let col = mix(wet, WHITE, 0.45);
+            slab(arr, on, high(u) + 0.2 * scale.rp, size, turn, col, f.seed + i, scale.line, scale.room);
+        }
+    }
+}
+
+/// The drops the struck balls of the world `w` shake off themselves ([`pose::shaken`]), drawn into `arr`.
+fn shaken(arr: &mut Img<f32>, w: &World, scale: Scale) {
+    let (n, (from, to), r, far, high) = SHAKEN;
+    let (d, z) = (w.d, w.d.z());
+    for ball in &w.balls {
+        let Some((t, turn)) = pose::shaken(d, ball.ball, w.now).filter(|s| (from..to).contains(&s.0)) else {
+            continue;
+        };
+        let at = &d.m().balls[ball.ball];
+        let (c, u) = (d.at(at.x, at.y), (t - from) / (to - from));
+        let wet = mix(glass::worn_colour(d.color(ball.side)), [0.0; 3], 0.05);
+        let seed = d.m().seed ^ (turn as u64 * 8111 + ball.ball as u64);
+        for i in 0..n {
+            let k = |j: u64| rnd(seed, 7000 + 8 * i + j);
+            let way = TAU * (i as f64 + 0.7 * k(0)) / n as f64;
+            let on = out(c, way, 0.95 + (far * (0.8 + 0.4 * k(1)) - 0.95) * u, z);
+            let up = 4.0 * high * u * (1.0 - u) * scale.rp;
+            drop(arr, on, up, r * scale.rp * (0.8 + 0.5 * k(2)), way, 1.4, wet, scale);
+        }
+    }
 }
 
 /// The piece of glass `chip` in the colour `col`, `free` seconds after its ball at `c` was let go: in the air on its

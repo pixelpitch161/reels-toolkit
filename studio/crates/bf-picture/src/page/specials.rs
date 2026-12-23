@@ -32,9 +32,6 @@
 //!   beats after its one, never a flash. The world dims its ambient, key and side lights by it
 //!   ([`super::lit::World::dim`]), the shooter's glow and light with them, and the glass balls a little less, so the
 //!   fighters still read in the dark; the shots, the sights and the hits keep their light.
-//! - The banner names the special through its aim bar: an ink panel with the words outlined in cream and the fighter's
-//!   colour lit on its outer edge, on its side's edge of the safe zone under the top bar, fading in and out over an
-//!   eighth.
 
 use bf_barfight::kit::{Form, Trick};
 use bf_barfight::page::{PAGE_H, PAGE_W};
@@ -46,34 +43,22 @@ use bf_core::rng::Generator;
 
 use super::balls::{self, PageBall, drawn_r};
 use super::camera::to_page;
-use super::hud::{SEE, layer, shaded};
 use super::lit::{self, Emitter, HB, World, glass_lamp, lamp, lifted, vnoise};
 use super::glass::NOMINAL;
 use super::looks::{self, ICE, INK_COL, Pose, WHITE_HOT, capsule, light_posed, light_ring, shine};
 use super::strike::{DOME, signs};
 use super::shots::{CLEAR, Settled, THIN, TRAIL_BACK, form_of, head_glow, head_px, span, sparks, trick_of};
-use super::{Draw, ShotLook, lengths, point_along, skin, way_flown};
+use super::{Draw, ShotLook, lengths, point_along, way_flown};
 use crate::bold::px;
-use crate::boxlook::text::OUTLINE;
 use crate::camera::V3;
-use crate::config::{BAYER, H, SAFE, W, ease, lerp};
-use crate::font;
+use crate::config::{BAYER, H, W, ease, lerp};
 use crate::img::{Img, Rgb8};
 use crate::raster::Glow;
-use crate::ui::{DrawLog, Kind};
 
 /// A burn's scorch.
 pub(crate) const SCORCH: V3 = [125.0, 88.0, 56.0];
 /// A cover's fog: where the light falls on it, and in its own shade.
 const FOG: [V3; 2] = [[246.0, 245.0, 242.0], [164.0, 172.0, 198.0]];
-/// Where the banner's top stands, under the top bar and its beat dots.
-const BANNER_Y: i32 = 172;
-/// The widest the banner's words may run, in pixels.
-const BANNER_ROOM: usize = 280;
-/// The banner's room round its words, and the width of its colour edge, in pixels.
-const BANNER_PAD: (i32, i32) = (10, 8);
-const BANNER_EDGE: i32 = 5;
-
 /// How a special's mark looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MarkKind {
@@ -368,7 +353,7 @@ const CRASH_FLASH_S: f64 = 0.25;
 const CRASH: (f64, f64) = (22.0, 36.0);
 /// Each shot an every ball drops, the same: how many times as big as its fighter shoots it. With four balls a side a
 /// ball may stand so near the top bar that the shot falling onto it still reaches above row 168
-/// ([`super::hud::UNDER_DOTS`]) in the last half of its fall: 41 of 2,292 did, 10 because the ball itself reaches above
+/// ([`super::hud::UNDER_RAIL`]) in the last half of its fall: 41 of 2,292 did, 10 because the ball itself reaches above
 /// it, 31 by up to about 8 pixels of the shot's own size, all beside the beat dots and under no panel. That is
 /// accepted: a shot small enough at first to keep below the row would hardly come down at all.
 const DROP: (f64, f64) = (1.0, 1.9);
@@ -933,91 +918,6 @@ fn snaps(arr: &mut Img<f32>, d: &Draw, turn: &Turn, col: V3) {
             );
             capsule(arr, p0, p1, (0.07 * r).max(0.8), col, 0.8 * a);
             capsule(arr, p0, p1, (0.025 * r).max(0.4), WHITE_HOT, 0.8 * a);
-        }
-    }
-}
-
-/// The banner's words: the special's name (its curly apostrophe as the font's) on one line, or split at a space into
-/// two, at the biggest of three and two font pixels a pixel that fits the room.
-fn words(name: &str) -> (Vec<String>, u32) {
-    let name = &name.replace('\u{2019}', "'");
-    let wide = |s: &str, scale: u32| (s.chars().count() * font::ADV as usize).saturating_sub(1) * scale as usize;
-    for scale in [3, 2] {
-        if wide(name, scale) <= BANNER_ROOM {
-            return (vec![name.to_string()], scale);
-        }
-        let split = (name.char_indices())
-            .filter(|&(_, c)| c == ' ')
-            .map(|(i, _)| (&name[..i], &name[i + 1..]))
-            .min_by_key(|(a, b)| wide(a, scale).max(wide(b, scale)));
-        if let Some((a, b)) = split.filter(|(a, b)| wide(a, scale).max(wide(b, scale)) <= BANNER_ROOM) {
-            return (vec![a.to_string(), b.to_string()], scale);
-        }
-    }
-    (vec![name.to_string()], 2)
-}
-
-/// The side banner naming the special whose aim bar it is, logged as a panel and its words as a label on it, as the
-/// boxing HUD logs the words on its panels (a caption is a line of its own, which the safe-zone check names wherever
-/// it lies over a panel).
-pub(crate) fn banner(img: &mut Rgb8, log: &mut DrawLog, d: &Draw) {
-    let (m, p) = (d.m(), d.p);
-    let Some(turn) = m.turns.iter().find(|turn| turn.t_aim <= p && p < turn.t_one) else {
-        return;
-    };
-    let Play::Special { name, .. } = &turn.play else {
-        return;
-    };
-    let eighth = d.bar() / 8.0;
-    let a = ease((p - turn.t_aim) / eighth).min(ease((turn.t_one - p) / eighth));
-    if a <= 0.0 {
-        return;
-    }
-    let (lines, scale) = words(name);
-    let masks: Vec<Img<u8>> = lines.iter().map(|line| font::text_mask(line, scale)).collect();
-    let n = masks.len() as i32;
-    let text_w = masks.iter().map(|mk| mk.w as i32).max().unwrap_or(1);
-    let (line_h, gap) = (7 * scale as i32, 2 * scale as i32);
-    let text_h = line_h * n + gap * (n - 1);
-    let (pad_x, pad_y) = BANNER_PAD;
-    let (w, h) = (text_w + 2 * pad_x + BANNER_EDGE, text_h + 2 * pad_y);
-    let y0 = BANNER_Y;
-    let (x0, edge, tx0) = match turn.side {
-        Side::A => (SAFE.0, SAFE.0 + 1, SAFE.0 + BANNER_EDGE + pad_x),
-        Side::B => (SAFE.2 - w, SAFE.2 - 1 - BANNER_EDGE, SAFE.2 - w + pad_x),
-    };
-    let col = lifted(d.color(turn.side));
-    let b = [x0, y0, x0 + w, y0 + h];
-    layer(img, a, shaded(b), |img| {
-        skin::ink_panel(img, b, SEE);
-        skin::lit_edge(img, [edge, y0 + 1, edge + BANNER_EDGE, y0 + h - 1], col);
-        for (i, mk) in masks.iter().enumerate() {
-            let x = tx0 + (text_w - mk.w as i32) / 2;
-            let y = y0 + pad_y + i as i32 * (line_h + gap);
-            font::stamp(img, mk, x, y, skin::CREAM, Some(OUTLINE), true, 1.0);
-        }
-    });
-    log.note(x0, y0, x0 + w, y0 + h, Kind::Panel, "special banner");
-    log.note(tx0, y0 + pad_y, tx0 + text_w, y0 + pad_y + text_h, Kind::Label, name);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Every special's name fits its banner inside the safe zone: on one line or two, at two or three font pixels a
-    /// pixel.
-    #[test]
-    fn every_banner_fits() {
-        for k in bf_barfight::kit::KITS.iter() {
-            for sp in &k.specials {
-                let (lines, scale) = words(sp.name);
-                assert!(lines.len() <= 2 && scale >= 2, "{}", sp.name);
-                let wide = lines.iter().map(|l| font::text_mask(l, scale).w).max().unwrap_or(0);
-                assert!(wide <= BANNER_ROOM, "{}: {wide}", sp.name);
-                let plate = wide as i32 + 2 * BANNER_PAD.0 + BANNER_EDGE;
-                assert!(plate <= SAFE.2 - SAFE.0, "{}", sp.name);
-            }
         }
     }
 }

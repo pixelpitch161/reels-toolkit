@@ -8,27 +8,21 @@
 //!   frame, moved by what happens to it, [`super::pose`]'s; what is drawn of it [`super::glass`]'s ([`draw`]), its mat
 //!   [`super::mat`]'s ([`mats`]), what it wears [`super::strike::signs`]', what it loses [`super::strike::litter`]'s and
 //!   [`super::spill`]'s.
-//! - The target ring closes in on the aim, a cream ring of light with four ticks and a glow ([`ring`]), and a ball that
-//!   shoots lights the page round it ([`shooters`]), as dim as a lights-out has the room.
+//! - A ball that shoots lights the page round it ([`shooters`]), as dim as a lights-out has the room.
 
 use bf_barfight::page::BALL_R;
 use bf_barfight::world::StatusKind;
-use bf_barfight::{Match, Side};
-use bf_core::dmath;
+use bf_barfight::{HitKind, Match, Side};
 
+use super::Draw;
 use super::glass::{self, Drink, Glass};
 use super::lit::{Emitter, HB, World, glass_lamp, lamp, lifted};
-use super::looks::{WHITE_HOT, capsule, light_ring};
 use super::mat::{self, Band, Mat};
 use super::pose::Stance;
 use super::strike::{Size, driven, size_of};
-use super::{Draw, ring_of};
 use crate::config::{ease, lerp, ss};
 use crate::img::Img;
-use crate::raster::Glow;
 
-/// How far the target ring starts out, past its closed size, as a share of it.
-const RING_OPEN: f64 = 1.4;
 /// A shooting ball's light on the page (look spike 2's): its reach (page units) and its strength, a share of its side's
 /// colour over 255.
 const SHOOTER: (f64, f64) = (50.0, 0.22);
@@ -125,6 +119,21 @@ pub(crate) struct Lives {
     spans: Vec<Span>,
     /// The domes and the blocks of ice that burst.
     burst: Vec<Burst>,
+    /// What flew on from a ball that was hit to the next.
+    flung: Vec<Flung>,
+}
+
+/// What flies on from one ball to another with no shot of its own to draw: what was left of a popped ball's drink, or the
+/// shot a dome threw back at its shooter.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Flung {
+    pub from: usize,
+    pub to: usize,
+    /// When it lands.
+    pub t: f64,
+    /// Whether it is a shot thrown back.
+    pub back: bool,
+    pub seed: u64,
 }
 
 /// A dome or a block of ice that bursts.
@@ -219,12 +228,29 @@ impl Lives {
                 })
             })
             .collect();
+        let flung = (m.turns.iter().flat_map(|t| &t.hits).enumerate())
+            .filter_map(|(i, h)| {
+                let (from, back) = match h.kind {
+                    HitKind::FlyOn(popped) => (popped, false),
+                    HitKind::ThrownBack => (h.by, true),
+                    _ => return None,
+                };
+                Some(Flung {
+                    from,
+                    to: h.ball,
+                    t: h.t,
+                    back,
+                    seed: m.seed ^ (i as u64 * 6151 + 17),
+                })
+            })
+            .collect();
         Lives {
             out,
             took,
             healed,
             spans,
             burst,
+            flung,
         }
     }
 
@@ -257,6 +283,11 @@ impl Lives {
     /// The domes and the blocks of ice that burst.
     pub(crate) fn burst(&self) -> &[Burst] {
         &self.burst
+    }
+
+    /// What flew on from a ball that was hit to the next.
+    pub(crate) fn flung(&self) -> &[Flung] {
+        &self.flung
     }
 
     /// How full the ball `ball`'s glass is at the video's time `now` and how full the slice it is just losing still
@@ -583,62 +614,95 @@ fn rest(age: f64, beat: f64) -> f64 {
     }
 }
 
-/// The turn `k`'s target ring at the picture's time, while it shows: its middle on the screen, its radius (pixels), how
-/// far it has closed (0 to 1) and how much of it shows (0 to 1). As big as its shot's reach ([`ring_of`]); it closes in
-/// on the aim from 2.4 times its size through the aim bar, fading in over the first eighth, and fades out over the
-/// eighth after the one.
-fn ring_now(d: &Draw, k: usize) -> Option<((f64, f64), f64, f64, f64)> {
-    let (m, p, z) = (d.m(), d.p, d.z());
-    let turn = &m.turns[k];
-    let [x, y, r] = ring_of(m, turn)?;
-    let eighth = d.bar() / 8.0;
-    let (t0, t1) = (turn.t_aim, turn.t_one);
-    if p < t0 || p >= t1 + eighth {
-        return None;
-    }
-    let u = ((p - t0) / (t1 - t0)).clamp(0.0, 1.0);
-    let a = ((p - t0) / eighth).min(1.0).min(1.0 - (p - t1).max(0.0) / eighth);
-    let rad = r * z * (1.0 + RING_OPEN * (1.0 - ease(u)));
-    Some((d.at(x, y), rad, u, a))
-}
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
 
-/// The turn `k`'s target ring ([`ring_now`]) in light, added to `arr` (look spike 2's): a ring of light in the
-/// shooter's colour ([`lifted`]) made cream, a thin white-hot ring in it, and four ticks round it in the colour made
-/// paler, which turn an eighth of a turn as it closes.
-pub(crate) fn ring(arr: &mut Img<f32>, d: &Draw, k: usize) {
-    let Some((c, rad, u, a)) = ring_now(d, k) else {
-        return;
-    };
-    let z = d.z();
-    let col = lifted(d.color(d.m().turns[k].side));
-    light_ring(arr, c, rad, (1.6 * z).max(1.1), col.map(|v| v * 0.55 + 40.0), 0.9 * a);
-    light_ring(arr, c, rad, (0.6 * z).max(0.6), WHITE_HOT, 0.55 * a);
-    for q in 0..4 {
-        let ang = f64::from(q) * dmath::TAU / 4.0 + dmath::PI / 4.0 * u;
-        let (cos, sin) = (dmath::cos(ang), dmath::sin(ang));
-        let (r0, r1) = (rad + 3.0, rad + 3.0 + 7.0 * z);
-        capsule(
-            arr,
-            (c.0 + cos * r0, c.1 + sin * r0),
-            (c.0 + cos * r1, c.1 + sin * r1),
-            (1.2 * z).max(0.8),
-            col.map(|v| v * 0.6 + 60.0),
-            0.8 * a,
-        );
-    }
-}
+    use super::super::tests::{MATCHES, art, name, picture_of};
+    use super::*;
 
-/// The turn `k`'s target ring's glow, added to `glows` while it shows (look spike 2's): round its middle, 1.1 times
-/// its radius, in the shooter's colour ([`lifted`]) at 0.1 of how much of it shows. At its own strength:
-/// [`super::lit::World::new`] makes it as strong as the mood's `glow_k`.
-pub(crate) fn ring_glow(d: &Draw, k: usize, glows: &mut Vec<Glow>) {
-    if let Some((c, rad, _, a)) = ring_now(d, k) {
-        glows.push(Glow {
-            x: c.0,
-            y: c.1,
-            r: rad * 1.1,
-            col: lifted(d.color(d.m().turns[k].side)),
-            inten: 0.10 * a,
-        });
+    /// The drink is the HP and the band on the mat is the drink: as a turn ends, once its last blow has run out, every
+    /// glass holds just what the record says its ball has left.
+    #[test]
+    fn a_glass_holds_its_balls_hp() {
+        let mut seen = 0;
+        for m in MATCHES.iter() {
+            let lives = Lives::new(m);
+            for turn in &m.turns {
+                for (i, b) in m.balls.iter().enumerate() {
+                    let last = (lives.took(i).iter().map(|b| b.t + b.held))
+                        .chain(lives.healed(i).iter().map(|h| h.t))
+                        .filter(|&t| t < turn.t_end)
+                        .fold(0.0, f64::max);
+                    if turn.t_end - last < POURS + SLICE.1 {
+                        continue;
+                    }
+                    let (level, old) = lives.level(i, turn.t_end);
+                    let left = turn.hp[i] / b.hp0;
+                    assert!(
+                        (level - left).abs() < 1e-6 && (old - left).abs() < 1e-6,
+                        "{}, turn {}: ball {i} holds {level} and shows {old}, it has {left}",
+                        name(m),
+                        turn.n
+                    );
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 1000, "{seen} glasses read");
+    }
+
+    /// What the shot in the air will take is never more than the glass holds, and is told on the mat as on the drink.
+    #[test]
+    fn a_forecast_is_no_more_than_the_drink() {
+        let mut told = 0;
+        for m in MATCHES.iter().step_by(6) {
+            let pic = picture_of(Arc::new(m.clone()), art(30));
+            for turn in m.turns.iter().filter(|t| t.aim.is_some()) {
+                let p = turn.t_one - 0.3 * m.clock.bar / 4.0;
+                let d = Draw {
+                    pic: &pic,
+                    p,
+                    view: super::super::camera::WHOLE,
+                };
+                for mat in mats(&d, p, &[], &[]) {
+                    let band = mat.band;
+                    assert!(
+                        band.taken >= 0.0 && band.maybe >= 0.0 && band.taken + band.maybe <= band.level + 1e-9,
+                        "{}, turn {}: {band:?}",
+                        name(m),
+                        turn.n
+                    );
+                    told += usize::from(band.taken > 0.0);
+                }
+            }
+        }
+        assert!(told > 50, "{told} forecasts");
+    }
+
+    /// A ball that a rewind brings back stands again, in a glass without a crack, with something in it.
+    #[test]
+    fn a_ball_brought_back_has_a_new_glass() {
+        let mut back = 0;
+        for m in MATCHES.iter() {
+            let lives = Lives::new(m);
+            for st in m.turns.iter().flat_map(|t| &t.status) {
+                if !matches!(st.what, StatusKind::Returned(_)) {
+                    continue;
+                }
+                let before = st.t - 1e-3;
+                assert!(!lives.stands(st.ball, before), "{}: it is gone till then", name(m));
+                assert!(
+                    lives.stands(st.ball, st.t) && lives.marks(st.ball, st.t).is_empty(),
+                    "{}: ball {} at {}",
+                    name(m),
+                    st.ball,
+                    st.t
+                );
+                assert!(lives.level(st.ball, st.t + POURS).0 > 0.0, "{}", name(m));
+                back += 1;
+            }
+        }
+        assert!(back > 0, "nobody is brought back in the sample");
     }
 }

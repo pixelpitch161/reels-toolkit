@@ -49,6 +49,7 @@ pub use self::scene::{Blow, Given, On, Shot, Size, Spot, Stand, Strike, Wall, We
 pub use self::show::{Act, Show, Shows};
 pub use self::tool::{Place, Tool};
 pub use crate::camera::V3 as Col;
+pub use bf_barfight::HitKind;
 
 pub(crate) use self::air::Eye;
 pub(crate) use self::fx::Struck;

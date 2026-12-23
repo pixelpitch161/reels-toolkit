@@ -11,7 +11,6 @@
 use bf_core::dmath;
 
 use super::INK;
-use crate::bold::pale;
 use crate::bold::px;
 use crate::camera::V3;
 use crate::config::ss;

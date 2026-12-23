@@ -9,7 +9,7 @@ use bf_core::dmath;
 
 use super::balls::Took;
 use super::relief::Fields;
-use super::strike::geom::{P, PI, TAU, angle, bump, len};
+use super::strike::geom::{P, TAU, angle, bump, len};
 use super::strike::ring_reach;
 use super::{Draw, camera, pose};
 
@@ -248,6 +248,7 @@ fn within(b: &Box4, p: P) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::strike::geom::PI;
     use super::*;
 
     #[test]

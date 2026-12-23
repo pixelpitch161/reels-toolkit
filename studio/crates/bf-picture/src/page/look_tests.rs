@@ -1,14 +1,13 @@
 //! The new look's tests (the Bar Fight look plan): the page lit by its mood as look spike 2 measured it, the pool
 //! following the camera, the mood's vignette, the frame's emitters lighting the page, a fresh bite's ember, the
 //! cover standing in relief (its bevel lit from the key, its shadows cast away from it, written cover rising on its
-//! time, at any cover, the same on any thread), the floating balls (drawn at the zoom, their shadows
-//! cast away from the key and held close under them, the numbers standing on them, the kit's glass wearing the turn and
-//! the states), the shots in light (each fighter's own shape, at the wide zooms too, a dark or a pale side's too, the
-//! heads lighting the page, the hits' sparks, the mood's glow_k applied once), and the specials in light (each one's
-//! sight, a lights-out dimming the page and the shooter's glow, a shield's glass dome, what a shield and a cover bring
-//! their own side shown while the follow cam is there, MIC DROP's microphone), and the popped balls' glass (one shatter
-//! a pop, breaking where the ball stood and lying still to the end, under the cards) and the K.O.'s light, which is no
-//! flash. They pin relations between regions and colour families, never one PC's pixels.
+//! time, at any cover, the same on any thread), the balls (drawn at the zoom, their shadows close under them on their
+//! mats, the numbers standing on them, what they wear reading on glass and paper), the shots in light (each fighter's
+//! own shape, at the wide zooms too, a dark or a pale side's too, the heads lighting the page, the hits' sparks, the
+//! mood's glow_k applied once), the specials in light (each one's sight, a lights-out dimming the page and the shooter's
+//! glow, a shield's glass dome, what a shield and a cover bring their own side shown while the follow cam is there, MIC
+//! DROP's microphone), and the K.O.'s light, which is no flash. They pin relations between regions and colour families,
+//! never one PC's pixels.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -27,6 +26,7 @@ use super::camera::{WHOLE, to_page, to_screen};
 use super::hud;
 use super::lit::{BURN, Emitter, HB, World, lifted};
 use super::looks::{Pose, light_posed};
+use super::rail;
 use super::relief::Relief;
 use super::shots::{form_of, head_px, trick_of};
 use super::specials::{self, Fall, sights};
@@ -502,65 +502,28 @@ fn bare_page(at: (f64, f64)) -> BarPicture {
     picture_of(Arc::new(m), art(30))
 }
 
-#[test]
-fn a_ball_casts_its_shadow_away_from_the_key() {
-    // a ball at z 1.0: in the ring from rp + 1 to 1.3 rp px round its middle, the ball darkens the quarter away from
-    // the key by >= 5 levels more than the quarter toward it
-    let (px, (ax, ay)) = ball_shade((360.0, 150.0), 1.0, false);
-    let rp = drawn_r(1.0);
-    let (mut away, mut toward) = (Vec::new(), Vec::new());
-    for ((dx, dy), dark) in px {
-        let d = dmath::hypot(dx, dy);
-        if !(rp + 1.0..=1.3 * rp).contains(&d) {
-            continue;
-        }
-        let along = (dx * ax + dy * ay) / d;
-        if along >= std::f64::consts::FRAC_1_SQRT_2 {
-            away.push(dark);
-        } else if along <= -std::f64::consts::FRAC_1_SQRT_2 {
-            toward.push(dark);
-        }
-    }
-    assert!(
-        away.len() > 100 && toward.len() > 100,
-        "{} and {} pixels",
-        away.len(),
-        toward.len()
-    );
-    let (shaded, lit) = (mean(&away), mean(&toward));
-    assert!(
-        shaded >= lit + 5.0,
-        "away from the key the ball takes {shaded:.1}, toward it {lit:.1}"
-    );
-}
-
 /// A screen pixel round a ball: its offset from the ball's middle (px), and how much darker the ball makes it (levels
 /// of luma).
 type Shaded = ((f64, f64), f64);
 
-/// What a ball standing on bare paper ([`bare_page`]) at the page point `at` takes off the lit page, seen through
-/// a view on it at the zoom `z`, the key moved right over it if `under`: each screen pixel within 2.5 drawn
-/// radii of its middle, as its offset from the middle (px) and how much darker the backdrop is there with the ball than
-/// with no ball (levels of luma); and the direction away from the key on the screen (none under it).
-fn ball_shade(at: (f64, f64), z: f64, under: bool) -> (Vec<Shaded>, (f64, f64)) {
+/// What a ball standing on its mat in the middle of a bare page ([`bare_page`]) takes off the lit page, seen through a
+/// view on it at the zoom `z`, the lamp's key `key` page units off from right over it: each screen pixel within 2.5
+/// drawn radii of its middle, as its offset from the middle (px) and how much darker the backdrop is there with the
+/// ball than with no ball (levels of luma).
+fn ball_shade(z: f64, key: (f64, f64)) -> Vec<Shaded> {
+    let at = (PAGE_W / 2.0, PAGE_H / 2.0);
     let pic = bare_page(at);
     let (p, view) = (landed(&pic), (at.0, at.1, z));
     let d = Draw { pic: &pic, p, view };
     let backdrop = |ball: bool| {
         let mut w = World::new(&d, None);
-        if under {
-            w.key = [at.0, at.1, w.key[2]];
-        }
+        w.key = [at.0 + key.0, at.1 + key.1, w.key[2]];
         w.balls.retain(|b| ball && b.ball == 0);
         let mut arr: Img<f32> = Img::new(W, H, 3);
         w.backdrop(&mut arr);
-        (arr, w.key)
+        arr
     };
-    let ((with, key), (without, _)) = (backdrop(true), backdrop(false));
-    let luma32 = |a: &Img<f32>, sx: usize, sy: usize| {
-        let c = a.px(sx, sy);
-        0.299 * f64::from(c[0]) + 0.587 * f64::from(c[1]) + 0.114 * f64::from(c[2])
-    };
+    let (with, without) = (backdrop(true), backdrop(false));
     let (rp, (cx, cy)) = (drawn_r(z), to_screen(view, at.0, at.1));
     let reach = 2.5 * rp;
     let mut px = Vec::new();
@@ -568,23 +531,17 @@ fn ball_shade(at: (f64, f64), z: f64, under: bool) -> (Vec<Shaded>, (f64, f64)) 
         for sx in (cx - reach).max(0.0) as usize..((cx + reach).ceil() as usize).min(W) {
             let (dx, dy) = (sx as f64 + 0.5 - cx, sy as f64 + 0.5 - cy);
             if dx * dx + dy * dy <= reach * reach {
-                px.push(((dx, dy), luma32(&without, sx, sy) - luma32(&with, sx, sy)));
+                px.push(((dx, dy), luma_f(&without, sx, sy) - luma_f(&with, sx, sy)));
             }
         }
     }
-    let away = if under {
-        (0.0, 0.0)
-    } else {
-        unit(at.0 - key[0], at.1 - key[1])
-    };
-    (px, away)
+    px
 }
 
-/// The darkness-weighted centre of `px` (each pixel's offset and darkness, as [`ball_shade`] gives them) over the
-/// pixels whose offset's length `keep` keeps.
-fn darkness_centre(px: &[Shaded], keep: impl Fn(f64) -> bool) -> (f64, f64) {
+/// The darkness-weighted centre of `px` (each pixel's offset and darkness, as [`ball_shade`] gives them).
+fn darkness_centre(px: &[Shaded]) -> (f64, f64) {
     let (mut sum, mut at) = (0.0, (0.0, 0.0));
-    for &((dx, dy), dark) in px.iter().filter(|((dx, dy), _)| keep((dx * dx + dy * dy).sqrt())) {
+    for &((dx, dy), dark) in px {
         sum += dark;
         at = (at.0 + dark * dx, at.1 + dark * dy);
     }
@@ -594,36 +551,14 @@ fn darkness_centre(px: &[Shaded], keep: impl Fn(f64) -> bool) -> (f64, f64) {
 
 #[test]
 fn the_shadow_stays_close_under_the_ball() {
-    // the owner's 17:36Z note: for a ball on bare paper at each page corner (60 units in), the page's
-    // middle and the page's middle with the key right over it, at z 0.5, 1.0 and 1.8, the ball's shade (paper with the
-    // ball minus paper without it):
-    // - all of it (the backdrop draws no ball over it): its darkness-weighted centre lies within 0.3 drawn radii of
-    //   the ball's middle, on the side away from the key;
-    // - what shows round the drawn ball: its darkness-weighted centre is on the side away from the key, and >= 85% of
-    //   its darkness lies within half a drawn radius of the ball's edge (the spike's shadows, a radius off, keep 45 to
-    //   80% there where the key is far)
-    // (What shows round the ball is the far side of the shadow only, so its own centre lies 0.45 to 0.75 drawn radii
-    // out for a shadow centred 0.3 radii off: within 0.3 it would hold only for a shadow about 0.08 radii off.)
-    let spots = [
-        (60.0, 60.0),
-        (PAGE_W - 60.0, 60.0),
-        (60.0, PAGE_H - 60.0),
-        (PAGE_W - 60.0, PAGE_H - 60.0),
-        (PAGE_W / 2.0, PAGE_H / 2.0),
-    ];
-    let mut wrong = Vec::new();
-    let mut cases = 0;
-    for (at, under) in spots
-        .iter()
-        .map(|&at| (at, false))
-        .chain([((PAGE_W / 2.0, PAGE_H / 2.0), true)])
-    {
-        for z in [0.5, 1.0, 1.8] {
-            let (px, (ax, ay)) = ball_shade(at, z, under);
-            let rp = drawn_r(z);
-            let along = |(cx, cy): (f64, f64)| (cx * ax + cy * ay) / rp;
-            let all = darkness_centre(&px, |_| true);
-            let shows = darkness_centre(&px, |d| d > rp);
+    // a ball on its mat, the lamp far to its left, far to its right, below it and right over it, at the camera's widest
+    // and its nearest: its shade's middle lies within 0.3 drawn radii of its own, down the page from it (so it stands
+    // on the mat and does not float), and leans away from the lamp; nearly all of what shows of it round the ball lies
+    // within half a radius of the ball's edge
+    for z in [0.75, 1.85] {
+        let rp = drawn_r(z);
+        let centre = |key: (f64, f64)| {
+            let px = ball_shade(z, key);
             let dark = |keep: &dyn Fn(f64) -> bool| -> f64 {
                 (px.iter())
                     .filter(|((dx, dy), _)| keep((dx * dx + dy * dy).sqrt()))
@@ -631,27 +566,18 @@ fn the_shadow_stays_close_under_the_ball() {
                     .sum()
             };
             let near = dark(&|d| d > rp && d <= 1.5 * rp) / dark(&|d| d > rp);
-            let off = (all.0 * all.0 + all.1 * all.1).sqrt() / rp;
-            let away = under || (along(all) > 0.0 && along(shows) > 0.0);
-            if off > 0.3 || !away || near < 0.85 {
-                wrong.push(format!(
-                    "{at:?}{} z {z}: its centre {off:.3} radii off ({:.3} away), what shows {:.3} away, {:.0}% \
-                     of it near the ball",
-                    if under { " under the key" } else { "" },
-                    along(all),
-                    along(shows),
-                    100.0 * near
-                ));
-            }
-            cases += 1;
-        }
+            let (x, y) = darkness_centre(&px);
+            let (x, y) = (x / rp, y / rp);
+            assert!(
+                (x * x + y * y).sqrt() <= 0.3 && y > 0.02 && near >= 0.85,
+                "z {z}, the key at {key:?}: its middle ({x:.3}, {y:.3}) radii off, {:.0}% of what shows near the ball",
+                100.0 * near
+            );
+            x
+        };
+        let [left, over, right, _] = [(-300.0, 0.0), (0.0, 0.0), (300.0, 0.0), (0.0, 300.0)].map(centre);
+        assert!(left > over + 0.02 && right < over - 0.02, "z {z}: {left:.3}, {over:.3}, {right:.3}");
     }
-    assert!(
-        cases == 18 && wrong.is_empty(),
-        "{} of {cases}: {}",
-        wrong.len(),
-        wrong.join("; ")
-    );
 }
 
 #[test]
@@ -853,8 +779,8 @@ fn a_head_never_burns_the_paper() {
 fn glow_k_scales_each_light_once() {
     // carried V1 minor m2: one place (World::new) applies the mood's glow_k, to every emitter, every head's light and
     // every glow the page files. Mid-flight of a shot, a picture whose glow_k is 2.5 has each emitter (the shooter's)
-    // and each head's light 2.5 times the light of one whose glow_k is 1, and each glow (the head's, the trail's, the
-    // aim ring's) 2.5 times as strong; the kit's glows hook files the world's glows as they are (world.rs)
+    // and each head's light 2.5 times the light of one whose glow_k is 1, and each glow (the head's, the trail's) 2.5
+    // times as strong; the kit's glows hook files the world's glows as they are (world.rs)
     let m = trumpet_tuba();
     let (_, p, head, _) = mid_flight(&m, Side::A);
     let view = (head.0, head.1, 1.0);
@@ -1215,7 +1141,7 @@ fn falling_glyph(on: f32, look: ShotLook, at: ((f64, f64), f64), p: f64, col: [f
 fn a_falling_shot_is_seen_falling() {
     // every shot a crash or an every ball of the sample drops, its glyph alone as each frame of its fall at 30 fps
     // draws it through the follow cam's own view: no pixel of it (a channel over 60, drawn in white) lies over the desk
-    // above the top bar, and from half way down none lies under the top bar or the beat dots
+    // above the rail, and from half way down none lies under the rail
     let (mut n, mut bad) = (0, Vec::new());
     for (j, m) in MATCHES.iter().enumerate() {
         let drops: Vec<usize> = (0..m.turns.len())
@@ -1243,17 +1169,17 @@ fn a_falling_shot_is_seen_falling() {
                         .find(|i| alone.px(i % W, i / W).iter().any(|&v| v > 60.0))
                         .map_or(H, |i| i / W) as i32;
                     n += 1;
-                    desk += usize::from(top < hud::TOP.0);
+                    desk += usize::from(top < rail::BOARD[1]);
                     if fall.u >= 0.5 {
                         late += 1;
-                        hidden += usize::from(top < hud::UNDER_DOTS);
+                        hidden += usize::from(top < hud::UNDER_RAIL);
                     }
                 }
             }
             assert!(late > 0, "{}, turn {}: nothing falls", name(m), turn.n);
             if hidden + desk > 0 {
                 bad.push(format!(
-                    "{}, turn {} ({:?}): {hidden} of {late} late heads under the HUD, {desk} over the desk",
+                    "{}, turn {} ({:?}): {hidden} of {late} late heads under the rail, {desk} over the desk",
                     name(m),
                     turn.n,
                     form_of(turn).expect("a form")
