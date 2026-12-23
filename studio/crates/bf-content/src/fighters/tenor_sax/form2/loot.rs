@@ -9,6 +9,7 @@ use bf_core::dmath;
 use bf_picture::font;
 
 use super::ink::{OUT, P2, add, cubic, dice, dir, flat, len, lerp, mul, rod, smooth, sub, turned};
+use super::track::GOLD;
 use crate::fighters::sarrusophone::canvas::{Canvas, Rgb, mix};
 
 /// How much of the health bar is there.
@@ -68,6 +69,8 @@ const FRAME: Rgb = [214, 210, 224];
 const WELL: Rgb = [44, 34, 58];
 
 const FACE: Rgb = [255, 250, 236];
+/// The edge of a letter out of a gold word.
+const GILT: Rgb = [146, 78, 26];
 /// Crust (lit, mid, shade) and crumb.
 const CRUST: [Rgb; 3] = [[232, 170, 88], [196, 122, 50], [132, 72, 28]];
 const CRUMB: [Rgb; 2] = [[255, 238, 194], [240, 208, 146]];
@@ -312,9 +315,15 @@ impl Thing {
                 }
             }
             Thing::Letter { ch, rim } => {
-                let (rim, web) = (legible(rim), web(rot));
+                // (one of the gold words' letters stays gold)
+                let (face, rim) = if rim == GOLD {
+                    (GOLD, GILT)
+                } else {
+                    (FACE, legible(rim))
+                };
+                let web = web(rot);
                 Flat {
-                    ink: Box::new(move |x, y| dot(ch, x / 3.0 + 2.5, y / 3.0 + 3.5, web).then_some(FACE)),
+                    ink: Box::new(move |x, y| dot(ch, x / 3.0 + 2.5, y / 3.0 + 3.5, web).then_some(face)),
                     round: boxed((-7.5, -10.5), (7.5, 10.5)),
                     rim: Some((rim, 2.0)),
                     side: shade(rim),
@@ -499,6 +508,41 @@ impl Thing {
         lay.at = sub(add(at, at), lay.px(self.middle()));
         lay
     }
+}
+
+/// A name in the numbers' lettering, its middle at `at`: `cell` pixels to a font pixel, `wide` and `high` times that,
+/// the edge in the colour `rim`.
+pub(super) fn sign(cv: &mut Canvas, text: &str, at: P2, cell: f64, (wide, high): P2, rim: Rgb) {
+    let text: Vec<char> = text.chars().collect();
+    let half = 3.0 * text.len() as f64 - 0.5;
+    let rim = legible(rim);
+    let f = Flat {
+        ink: Box::new(move |x, y| {
+            let (u, v) = (x / cell + half, y / cell + 3.5);
+            if u < 0.0 || u >= 2.0 * half {
+                return None;
+            }
+            let i = (u / 6.0) as usize;
+            dot(*text.get(i)?, u - 6.0 * i as f64, v, 0.0).then_some(FACE)
+        }),
+        round: vec![
+            (-half * cell, -3.5 * cell),
+            (half * cell, -3.5 * cell),
+            (half * cell, 3.5 * cell),
+            (-half * cell, 3.5 * cell),
+        ],
+        rim: Some((rim, if cell < 2.5 { 1.3 } else { 2.0 })),
+        side: shade(rim),
+    };
+    let lay = Lay {
+        at,
+        ang: 0.0,
+        sx: wide,
+        sy: high,
+        flat: 1.0,
+        solid: cell,
+    };
+    stamp(cv, &f, &lay);
 }
 
 /// The health bar's flat drawing.

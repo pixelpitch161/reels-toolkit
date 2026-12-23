@@ -416,7 +416,7 @@ impl Picture {
             arr = new;
         }
         // the countdown's spot in the ring
-        let cs = cam.wp(&[[0.0, 0.3, 0.0]])[0];
+        let cs = cam.wp(&[super::hud::COUNT_AT])[0];
         stage!(Stage::Particles, StagePic::F32(arr), Some(depth));
         fr.set_array(&arr, Some(&depth));
         // ---------------- lens (focus locked on the ring), glows, the spot beam, bloom, grade
@@ -625,11 +625,17 @@ impl Picture {
             }
         }
         // ---------------- UI: countdown, HP numbers in the balls, fight HUD, captions
-        p.countdown(&mut out, &mut log, t, cs, self.counts_inside);
+        p.countdown(&mut out, &mut log, t, cs);
         stage!(Stage::Countdown, StagePic::U8(out), None);
         // the title card covers the HUD: skip it
         let card_closed = self.card.door_offset(t) == 0.0;
         p.draw_ui(&mut out, &mut log, t, &fs, &drawn, card_closed);
+        // the looks' overlays over all of that (opt-in `over_ui`)
+        for (k, look) in p.looks.iter().enumerate() {
+            if !p.fx_muted[k] {
+                look.over_ui(p, &mut out, &mut log, &fc, &drawn);
+            }
+        }
         stage!(Stage::Hud, StagePic::U8(out), None);
         // the VS title card, over everything
         self.card.draw_logged(&mut out, &mut log, t);
@@ -662,7 +668,7 @@ impl Picture {
     /// reach out of it (into the apps' buttons, as FIGHT! does at 138 BPM) is drawn smaller, or moved in. The
     /// render turns this on only when the safe-zone check fails, so a video that passes is drawn as before.
     pub fn keep_counts_inside(&mut self) {
-        self.counts_inside = true;
+        self.p.counts_inside = true;
     }
 
     /// Leaves fighter `k`'s own effects out of every frame (its canvas marks, lights, items in the air, effects

@@ -10,6 +10,7 @@ use serde_json::Value as Json;
 
 use super::state::BallState;
 use super::{PictureCtx, PictureError, owner};
+use crate::camera::Cam;
 use crate::config::{H, SAFE, W, safe_overshoot, safe_x1, ss};
 use crate::font::{self, ADV};
 use crate::img::Rgb8;
@@ -22,6 +23,9 @@ use crate::ui::{self, AbilityRow, CaptionStyle, DrawLog, Fighter, HudOptions, Ki
 pub const SLOTS: [(&str, &str); 3] = [("unlock1", "LV2"), ("unlock2", "LV3"), ("low", "LOW")];
 /// `SWEEP_T`: the seconds the glow takes to sweep across a name as it unlocks.
 pub const SWEEP_T: f64 = 0.45;
+
+/// The spot in the ring (world) that the count-in is centred on.
+pub(super) const COUNT_AT: [f64; 3] = [0.0, 0.3, 0.0];
 
 /// The HUD's ability list of one picture: when each slot unlocked, when it was used, how long a use stays lit.
 #[derive(Clone, Debug, PartialEq)]
@@ -188,8 +192,27 @@ pub fn big_text(
     col: [u8; 3],
     alpha: f64,
 ) {
+    big_text_without(img, log, text, None, cx, cy, size_px, col, alpha);
+}
+
+/// [`big_text`] without its letter `gap` (from 0), the others where they are.
+#[allow(clippy::too_many_arguments)] // big_text's
+fn big_text_without(
+    img: &mut Rgb8,
+    log: &mut DrawLog,
+    text: &str,
+    gap: Option<usize>,
+    cx: f64,
+    cy: f64,
+    size_px: f64,
+    col: [u8; 3],
+    alpha: f64,
+) {
     let outline = [16u8, 10, 26];
-    let base = font::text_mask(text, 4);
+    let mut base = font::text_mask(text, 4);
+    if let Some(i) = gap {
+        font::blank(&mut base, i, 4);
+    }
     let (h0, w0) = (base.h, base.w);
     let sc = size_px / h0 as f64;
     let side = |n: usize| round_i32(n as f64 * sc).max(1) as usize;
@@ -287,10 +310,45 @@ fn inside_safe(text: &str, cx: f64, cy: f64, size_px: f64) -> (f64, f64, f64) {
     (cx + dx, cy + dy, size)
 }
 
+/// One count of the count-in as it is drawn at one moment.
+struct Count {
+    text: &'static str,
+    /// Its middle and its height, pixels.
+    at: (f64, f64),
+    size: f64,
+    col: [u8; 3],
+    alpha: f64,
+}
+
 impl PictureCtx {
     /// `countdown(img, t, cs)`: 3, 2, 1, FIGHT! in the ring, one count a beat, centred on `cs`.
-    /// With `inside` every count is kept inside the safe zone ([`inside_safe`]).
-    pub(super) fn countdown(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, cs: (f64, f64), inside: bool) {
+    /// With [`PictureCtx::counts_inside`] every count is kept inside the safe zone ([`inside_safe`]). A letter that a
+    /// look has taken ([`crate::look::Look::word_gap`]) is missing.
+    pub(super) fn countdown(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64, cs: (f64, f64)) {
+        if let Some(c) = self.count_at(t, cs) {
+            let gap = self.word_gap(c.text, t);
+            big_text_without(img, log, c.text, gap, c.at.0, c.at.1, c.size, c.col, c.alpha);
+        }
+    }
+
+    /// The letter of `word` that is missing at `t`, if a look has taken one.
+    fn word_gap(&self, word: &str, t: f64) -> Option<usize> {
+        self.looks.iter().find_map(|l| l.word_gap(self, word, t))
+    }
+
+    /// Where letter `i` of the count that is up at `t` stands (3, 2, 1, FIGHT!), with that moment's camera: its middle, and
+    /// how many pixels a font pixel of it has.
+    pub fn count_letter(&self, cam: &Cam, t: f64, i: usize) -> Option<((f64, f64), f64)> {
+        let c = self.count_at(t, cam.wp(&[COUNT_AT])[0])?;
+        let n = c.text.chars().count();
+        let k = c.size / 7.0;
+        let x = c.at.0 + k * (i as f64 * f64::from(ADV) + 2.5 - 0.5 * (n as f64 * f64::from(ADV) - 1.0));
+        (i < n).then_some(((x, c.at.1), k))
+    }
+
+    /// The count that is up at `t`, centred on `cs`.
+    fn count_at(&self, t: f64, cs: (f64, f64)) -> Option<Count> {
+        let inside = self.counts_inside;
         let count = &self.show.grid.count;
         for (j, &(tc, txt)) in count.iter().enumerate() {
             let tn = count.get(j + 1).map_or(tc + 0.85, |c| c.0);
@@ -309,9 +367,16 @@ impl PictureCtx {
                 } else {
                     (cs.0, cs.1, size_px)
                 };
-                big_text(img, log, txt, cx, cy, size_px, col, 1.0 - out);
+                return Some(Count {
+                    text: txt,
+                    at: (cx, cy),
+                    size: size_px,
+                    col,
+                    alpha: 1.0 - out,
+                });
             }
         }
+        None
     }
 
     /// `status(k, t)`: the ability fighter `k` used in the last 1.6 s and how strongly its name shows.
@@ -445,7 +510,7 @@ impl PictureCtx {
         });
         if !card_closed {
             let rows = [self.ability_rows(0, t), self.ability_rows(1, t)];
-            let drawn = ui::fight_hud(
+            let drawn = ui::fight_hud_with(
                 img,
                 log,
                 &hud[0],
@@ -455,6 +520,7 @@ impl PictureCtx {
                     hp_x: self.hp_x,
                     ..HudOptions::default()
                 },
+                &|img, part, at| self.looks[1 - at.side].foe_hud(self, img, part, at, t),
             );
             for (k, look) in self.looks.iter().enumerate() {
                 let (xa, xb, yb0, _) = drawn.bars[k];
@@ -496,7 +562,11 @@ impl PictureCtx {
             hi: gold,
             ..CaptionStyle::default()
         };
-        ui::draw_captions(img, log, t, &self.show.cap_ko, &hi_gold);
+        let ko = CaptionStyle {
+            gap: self.word_gap("K.O.", t),
+            ..hi_gold.clone()
+        };
+        ui::draw_captions(img, log, t, &self.show.cap_ko, &ko);
         let wins = CaptionStyle {
             base: tint(self.looks[self.win].wins_colour().unwrap_or(self.col[self.win])),
             ..CaptionStyle::default()
