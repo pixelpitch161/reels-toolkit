@@ -2,9 +2,9 @@
 //! its filters and search, and a side panel for the selected fight.
 //!
 //! Layout, in the window between the toolbar and the status bar: a bar 48 tall (the search "Search episodes", the
-//! chips "All {n}", "Not uploaded {n}", "Asked for {n}", "This week {n}", the game chips "Boxing", "Bar Fight" and
-//! "Stage Dive", and at the right the note that the episodes from before the app are here too); with Stage Dive on, a
-//! line (40 tall) of its kinds of fight under it ("Kind of fight": "One on one", "Teams", "Free For All"); the
+//! chips "All {n}", "Not uploaded {n}", "Asked for {n}", "This week {n}", the game chips "Boxing" and "Stage Dive"
+//! ("Bar Fight" between them once there is such a video, `model::draft::OFFERED`), and at the right the note that the
+//! episodes from before the app are here too); with Stage Dive on, a line (40 tall) of its kinds of fight under it ("Kind of fight": "One on one", "Teams", "Free For All"); the
 //! column names, the rows (48 tall: cover, pair,
 //! Mode (a Stage Dive's match under its name), winner and HP left, seed, arena · theme (a Bar Fight's theme only),
 //! made, asked, the Uploaded tick) and a line on how to reopen; the side panel (360 wide) at the right: cover, title, seed and date,
@@ -24,7 +24,7 @@ use egui::{
 use bf_core::fightfile::Game;
 
 use super::requests::{key_cap, now};
-use crate::model::draft::{GAMES, Kind, game_name, kind_name};
+use crate::model::draft::{GAMES, Kind, OFFERED, game_name, kind_name};
 use crate::model::episodes::{EpisodeFilter, EpisodeRow, episodes, listed};
 use crate::model::history::FightRecord;
 use crate::state::episodes::{why_not_post, why_not_reopen};
@@ -219,10 +219,11 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
             out.push(Action::FilterEpisodes(filter));
         }
     }
-    // the game chips: one game's videos, or (clicked again) both games'. No counts, so the note at the right still
-    // fits the bar at 1440 wide.
+    // the game chips: one game's videos, or (clicked again) every game's; a game the app does not offer yet only when it
+    // has a video. No counts, so the note at the right still fits the bar at 1440 wide.
     top.add_space(8.0);
-    for game in GAMES {
+    let chips = (GAMES.into_iter()).filter(|g| OFFERED.contains(g) || rows.iter().any(|r| r.game == *g));
+    for game in chips {
         let on = view.game == Some(game);
         if buttons::toggle(&mut top, game_name(game), on).clicked() {
             out.push(Action::FilterEpisodeGame((!on).then_some(game)));
@@ -742,23 +743,25 @@ mod tests {
     fn the_match_chips_fit_at_1440_and_1280() {
         let (mut vm, _) = drawers::episodes();
         vm.episodes.game = Some(Game::StageDive);
-        for size in [(1440.0, 836.0), (1280.0, 736.0)] {
+        let mut with_bar = vm.clone();
+        let mut video = (with_bar.history.fights.iter_mut()).find_map(|f| f.video.as_mut());
+        video.as_mut().expect("a video").game = Game::BarFight;
+        let sizes = [(1440.0, 836.0), (1280.0, 736.0)];
+        for (vm, size) in [&vm, &with_bar].into_iter().flat_map(|vm| sizes.map(|size| (vm, size))) {
             let right = size.0 - SIDE_W - PAD;
             let ctx = context();
             set_now(&ctx, drawers::NOW);
-            let nodes = drawn(&ctx, &vm, size);
+            let nodes = drawn(&ctx, vm, size);
             let find = |words: &str| {
                 (nodes.iter().find(|n| n.0 == words)).unwrap_or_else(|| panic!("{words:?} at {size:?}: {nodes:?}"))
             };
-            let bar: Vec<&str> = [
-                "Search episodes",
-                "All 31",
-                "This week 4",
-                "Boxing",
-                "Bar Fight",
-                "Stage Dive",
-            ]
-            .into();
+            let mut bar = vec!["Search episodes", "All 31", "This week 4", "Boxing", "Stage Dive"];
+            // Bar Fight's chip is there only once there is a video of it (the app does not offer it yet)
+            let bar_fight = std::ptr::eq(vm, &with_bar);
+            assert_eq!(nodes.iter().any(|n| n.0 == "Bar Fight"), bar_fight, "at {size:?}");
+            if bar_fight {
+                bar.push("Bar Fight");
+            }
             let chips = Kind::ALL.map(kind_name);
             for words in bar.into_iter().chain(chips).chain([MATCHES]) {
                 let (x0, x1) = (find(words).1, find(words).2);

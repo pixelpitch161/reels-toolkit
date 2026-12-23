@@ -1623,6 +1623,11 @@ printed on the page are cover that shots bite away, and nobody moves. The last b
 matches whose K.O. lands between 0:49 and 0:53 of the 61 s video. A follow cam glides with every shot, and Composer 2
 writes the music turn by turn (only the shooter's side plays; the band keeps the groove).
 
+**The app does not offer Bar Fight yet.** Aedan wants it better first (Dec 23, of its pull request #124: "Don't merge.
+Finish what you're working on."). Its code came into the build branch with Stage Dive's (#126), which is built on it, so
+the switches leave it out: `OFFERED` in `bf-app/src/model/draft.rs` lists the games they show. A Bar Fight file still
+opens, and the command line still makes one. When Aedan says yes to Bar Fight, add it to `OFFERED`.
+
 **Bar Fight is outside the every-arena rule** (the section above): it has one look, paper and ink, and no arenas
 (its own arenas, when they come, get a rule of their own). It must not change any boxing arena drawing, nor anything
 else of boxing: boxing's fights, files, frames, sound and searches stay byte for byte as they were.

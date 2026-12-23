@@ -166,7 +166,7 @@ pub enum AutopilotAction {
         cell: Cell,
     },
     /// Make the plan's pair `fighters` (a request row's or one added by hand) in `game`, for this plan: the row's
-    /// Boxing / Bar Fight / Stage Dive switch.
+    /// Boxing / Stage Dive switch.
     SetGame {
         fighters: [String; 2],
         game: Game,

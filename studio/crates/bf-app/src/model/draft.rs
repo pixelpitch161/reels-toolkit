@@ -695,9 +695,23 @@ pub fn new_venue_mood() -> String {
     bf_core::fightfile::VENUE_MOODS[0].to_string()
 }
 
-/// The games the recipe's Mode row offers, in its order. A new game is one more entry here, and one more arm in each
-/// `match` on [`Game`] (its name, its recipe rows, the bars it is played at, ...).
+/// The games the app makes, in the order its switches show them. A new game is one more entry here, and one more arm in
+/// each `match` on [`Game`] (its name, its recipe rows, the bars it is played at, ...).
 pub const GAMES: [Game; 3] = [Game::Boxing, Game::BarFight, Game::StageDive];
+
+/// The games the app's switches offer (the recipe's Mode row, an autopilot row, the episodes' chips). Bar Fight is not
+/// among them yet: Aedan wants it better before it is in the app (Dec 23, 2026: "Don't merge", of its pull request
+/// #124). Its code came along with Stage Dive's, which is built on it. Once he says yes to Bar Fight, it is one more
+/// entry here and nothing else.
+pub const OFFERED: [Game; 2] = [Game::Boxing, Game::StageDive];
+
+/// What a switch shows while it stands at `current`: the games offered ([`OFFERED`]), and `current` itself if it is not
+/// one of them (a fight file made as a Bar Fight, opened on the desk), so the switch never stands at nothing.
+pub fn offered(current: Game) -> Vec<Game> {
+    let mut games = GAMES.to_vec();
+    games.retain(|game| OFFERED.contains(game) || *game == current);
+    games
+}
 
 /// A game's shown name: "Boxing", "Bar Fight", "Stage Dive".
 pub fn game_name(game: Game) -> &'static str {

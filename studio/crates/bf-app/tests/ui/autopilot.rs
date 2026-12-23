@@ -386,18 +386,19 @@ fn a_switch_does_not_turn_to_a_game_without_the_pairs_moves() {
     let roster = vm.roster.as_mut().expect("the sample roster");
     bf_app::seam::sample::boxing_only(roster, &["TUBA", "ORGAN"]);
     let mut harness = view(TALL, vm);
-    // the Bar Fight side of a pair's switch: where it is, and whether it can be chosen
-    let bar_fight = |harness: &Harness<'_, Slot>, pair: &str| {
+    assert!(!has(&harness, "Bar Fight"), "not offered yet");
+    // the Stage Dive side of a pair's switch: where it is, and whether it can be chosen
+    let stage_dive = |harness: &Harness<'_, Slot>, pair: &str| {
         let name = format!("Made as, {pair}");
         let switch = harness.get_by_role_and_label(Role::RadioGroup, &name);
-        let side = switch.get_by_role_and_label(Role::RadioButton, "Bar Fight");
+        let side = switch.get_by_role_and_label(Role::RadioButton, "Stage Dive");
         (side.rect().center(), !side.accesskit_node().is_disabled())
     };
     for (pair, why) in [
         ("Flute vs Tuba", "Tuba is Boxing only for now."),
         ("Piano vs Organ", "Organ is Boxing only for now."),
     ] {
-        let (at, turns) = bar_fight(&harness, pair);
+        let (at, turns) = stage_dive(&harness, pair);
         assert!(!turns, "{pair}");
         assert!(!has(&harness, why), "{pair}: said when it is pointed at");
         harness.hover_at(at);
@@ -407,11 +408,11 @@ fn a_switch_does_not_turn_to_a_game_without_the_pairs_moves() {
         press(&mut harness, at);
     }
     assert!(pushed(&harness).is_empty(), "neither turned");
-    let (at, turns) = bar_fight(&harness, "Alto Sax vs French Horn");
+    let (at, turns) = stage_dive(&harness, "Alto Sax vs French Horn");
     assert!(turns);
     press(&mut harness, at);
     let fighters = ["ALTO SAX".to_string(), "HORN".to_string()];
-    let game = Game::BarFight;
+    let game = Game::StageDive;
     assert_eq!(pushed(&harness), [AutopilotAction::SetGame { fighters, game }]);
 }
 

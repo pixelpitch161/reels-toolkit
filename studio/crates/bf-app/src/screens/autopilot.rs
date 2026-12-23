@@ -6,7 +6,7 @@
 //! pushes `Action::Autopilot(..)` and `Action::Go(View::Review)`; the run itself is `state::autopilot`'s.
 //!
 //! Layout, inside the workspace: 20 at the top and 32 at the sides, in one scroll area. The plan: the request rows on
-//! the left (55 % of the width; each pair's row has its Boxing / Bar Fight / Stage Dive switch, "Made as", before how
+//! the left (55 % of the width; each pair's row has its Boxing / Stage Dive switch, "Made as", before how
 //! many ask; it does not turn to a game that has no moves for the pair), how far it may go, when it renders, Start and
 //! Start by itself on the right; under both the run plan (a Bar Fight's Arena and Mood cells a dash; a Stage Dive's its
 //! kind of fight and its stage), its house rules and their table when open. Running: a header with
@@ -26,7 +26,7 @@ use crate::model::autopilot::{
     When, card_key, clock_words, post_words,
 };
 use crate::model::draft::{
-    DiveDraft, GAMES, Kind, MOOD_NAMES, VENUE_NAMES, game_name, game_tempo, mood_name, venue_name,
+    DiveDraft, Kind, MOOD_NAMES, VENUE_NAMES, game_name, game_tempo, mood_name, offered, venue_name,
 };
 use crate::model::health::{self, Health};
 use crate::model::history::FightRecord;
@@ -64,7 +64,7 @@ const PAD_X: f32 = 32.0;
 const PAD_TOP: i8 = 20;
 const GAP: f32 = 32.0;
 const ROW_H: f32 = 50.0;
-/// The room at a request row's right for how many ask, and the width of its Boxing / Bar Fight / Stage Dive switch.
+/// The room at a request row's right for how many ask, and the width of its Boxing / Stage Dive switch.
 const COUNT_W: f32 = 72.0;
 const SWITCH_W: f32 = 222.0;
 const PLAN_ROW_H: f32 = 104.0;
@@ -339,19 +339,20 @@ fn game_switch(
             .max_rect(Rect::from_min_size(at, vec2(SWITCH_W, buttons::SEGMENT_H)))
             .layout(Layout::left_to_right(Align::Center)),
     );
-    let why = GAMES.map(|g| vm.left_out(fighters, g));
-    let options: Vec<_> = (GAMES.iter().zip(&why))
+    let games = offered(game);
+    let why: Vec<_> = games.iter().map(|&g| vm.left_out(fighters, g)).collect();
+    let options: Vec<_> = (games.iter().zip(&why))
         .map(|(&g, why)| (game_name(g), why.as_deref()))
         .collect();
-    let chosen = GAMES.iter().position(|&g| g == game);
+    let chosen = games.iter().position(|&g| g == game);
     if let Some(k) = buttons::segmented(&mut c, &format!("Made as, {title}"), &options, chosen, SWITCH_W)
-        && GAMES[k] != game
+        && games[k] != game
     {
         push(
             out,
             AutopilotAction::SetGame {
                 fighters: fighters.clone(),
-                game: GAMES[k],
+                game: games[k],
             },
         );
     }

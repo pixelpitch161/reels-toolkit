@@ -26,7 +26,7 @@ fn one_row_open_at_a_time() {
 fn rows_per_game() {
     use bf_core::fightfile::Game;
 
-    use crate::model::draft::{GAMES, game_name};
+    use crate::model::draft::{GAMES, game_name, offered};
     use RecipeRow::{Balance, Caption, Fighters, Match, Mode, Music, Page, Request, Show};
 
     assert_eq!(
@@ -55,6 +55,10 @@ fn rows_per_game() {
         ["Mode", "Request", "Fighters", "Match", "Balance", "Music", "Caption"]
     );
     assert_eq!(GAMES.map(game_name), ["Boxing", "Bar Fight", "Stage Dive"]);
+    // Bar Fight is in the app's code but not offered yet (Aedan, Dec 23): only a draft that is one already shows it.
+    assert_eq!(offered(Game::Boxing), [Game::Boxing, Game::StageDive]);
+    assert_eq!(offered(Game::StageDive), [Game::Boxing, Game::StageDive]);
+    assert_eq!(offered(Game::BarFight), GAMES);
     for game in GAMES {
         assert_eq!(RecipeRow::rows(game).first(), Some(&Mode), "{game:?}");
     }

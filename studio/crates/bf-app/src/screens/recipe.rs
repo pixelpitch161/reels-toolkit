@@ -22,7 +22,7 @@ use bf_core::fightfile::{BALLS, BarSettings, Game};
 
 use crate::model::Platform;
 use crate::model::desk::{RecipeRow, RightPanel};
-use crate::model::draft::{GAMES, MOOD_NAMES, ShowChoices, VENUE_NAMES, game_name, mood_name, venue_name};
+use crate::model::draft::{MOOD_NAMES, ShowChoices, VENUE_NAMES, game_name, mood_name, offered, venue_name};
 use crate::model::health::{self, Health};
 use crate::model::library::FolderState;
 use crate::model::roster::{Roster, RosterEntry, Section};
@@ -369,16 +369,17 @@ fn field_row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui, f32)) {
 // Mode
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The game, a switch between the games the app makes (`GAMES`), and what a flip does: Balance and Find fights run
+/// The game, a switch between the games the app offers (`offered`), and what a flip does: Balance and Find fights run
 /// again for the game chosen (design 8.1).
 fn mode(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
-    let options: Vec<(&str, Option<&str>)> = GAMES.iter().map(|&game| (game_name(game), None)).collect();
-    let chosen = GAMES.iter().position(|&game| game == vm.draft.game);
+    let games = offered(vm.draft.game);
+    let options: Vec<(&str, Option<&str>)> = games.iter().map(|&game| (game_name(game), None)).collect();
+    let chosen = games.iter().position(|&game| game == vm.draft.game);
     let w = ui.available_width();
     if let Some(i) = buttons::segmented(ui, GAME, &options, chosen, w)
         && Some(i) != chosen
     {
-        out.push(Action::SetGame(GAMES[i]));
+        out.push(Action::SetGame(games[i]));
     }
     wrapped(ui, RichText::new(MODE_LINE).font(small()).color(MUTED));
 }
@@ -1203,6 +1204,7 @@ fn add_to_queue(ui: &mut Ui, vm: &ViewModel, why: Option<String>, out: &mut Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::draft::GAMES;
 
     #[test]
     fn the_find_field_ranks_shown_names_first() {
