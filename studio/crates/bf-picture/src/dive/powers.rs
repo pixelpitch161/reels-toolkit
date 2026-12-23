@@ -518,7 +518,7 @@ fn to_middle(s: Sq, geo: &Geo) -> Dir {
 impl Powers {
     /// The strikes of `cues` on the stage `geo`, with the fighters where `places` has them.
     pub fn new(cues: &Cues, geo: &Geo, places: &Places) -> Powers {
-        let acts = cues.acts.iter().filter(|a| a.plays != Plays::Nothing);
+        let acts = cues.acts.iter().filter(|a| a.plays != Plays::Nothing && !a.own);
         Powers {
             geo: *geo,
             plays: acts.map(|a| Self::play(cues, a, geo, places)).collect(),

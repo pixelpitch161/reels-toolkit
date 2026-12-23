@@ -67,7 +67,7 @@ pub(crate) fn view(m: &Match, candidate: &Candidate) -> StoryView {
 
 /// The take's frames: the fight's picture as the render builds it, at the preview's frame rate.
 pub(crate) fn frames(m: &Arc<Match>, ff: &FightFile) -> Result<Arc<dyn FrameSource>, String> {
-    let picture = bf_content::build_dive_picture(Arc::clone(m), ff, FPS).map_err(|e| plain(&e))?;
+    let picture = bf_dive_art::build_dive_picture(Arc::clone(m), ff, FPS).map_err(|e| plain(&e))?;
     Ok(Arc::new(DiveSource(picture)))
 }
 
@@ -247,7 +247,7 @@ mod tests {
         assert_eq!((story.seed, story.t_ko), (seed, m.t_ko()));
         assert_eq!(story.dive.as_deref(), Some(&Told::of(&m)));
         assert_eq!(frames.frames(), 61 * FPS);
-        let picture = bf_content::build_dive_picture(Arc::clone(&m), &ff, FPS).expect("the picture");
+        let picture = bf_dive_art::build_dive_picture(Arc::clone(&m), &ff, FPS).expect("the picture");
         for f in [0, 900, 1_829] {
             let frame = frames.draw(f);
             assert_eq!((frame.w, frame.h), (360, 640));

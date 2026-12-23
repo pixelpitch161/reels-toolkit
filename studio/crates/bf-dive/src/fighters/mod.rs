@@ -217,6 +217,11 @@ const fn rebuilt(new: [Kit; 49], has: [bool; 49]) -> [Kit; 49] {
     all
 }
 
+/// Whether a fighter has its new moves, by its roster key: those tell the picture of all they do themselves.
+pub fn has_new_moves(key: &str) -> bool {
+    moves(key).is_some()
+}
+
 /// The moves of a fighter by its roster key, if it has its new ones.
 pub(crate) fn moves(key: &str) -> Option<&'static Moves> {
     let place = KITS.iter().position(|k| k.key == key)?;

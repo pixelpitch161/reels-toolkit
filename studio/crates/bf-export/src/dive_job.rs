@@ -26,10 +26,11 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-use bf_content::{ContentError, DiveSound, build_dive_picture, build_dive_soundtrack, dive_levels};
+use bf_content::{ContentError, DiveSound, build_dive_soundtrack, dive_levels};
 use bf_core::fightfile::{FightFile, Game};
 use bf_dive::clock::VIDEO;
 use bf_dive::record::Match;
+use bf_dive_art::build_dive_picture;
 use bf_picture::Rgb8;
 use bf_picture::dive::DivePicture;
 use bf_picture::dive::cue::Cues;

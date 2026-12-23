@@ -1,17 +1,22 @@
-//! Stage Dive's look: named moments of the four fights in `studio/fights/dive/`, found by rule from the record, and every
-//! fighter's four moves, for judging the picture by eye.
+//! Stage Dive's look, for judging the picture by eye. Everything is written to the folder `DIVE_LOOK_OUT` names.
 //!
-//! `DIVE_LOOK_OUT=dir cargo test --release -p bf-content --test dive_look -- --ignored stills` writes the moments there,
-//! 1080 x 1920 (`<fight>_<number>_<moment>.png`), with a contact sheet a fight at a third of the size
-//! (`<fight>_sheet.png`). `DIVE_LOOK=name,name` keeps the fights and moments whose file names hold one of the names.
-//! `DIVE_LOOK_FIGHTS=dir` looks at the fight files in another folder.
-//! `DIVE_LOOK_AT=t,t` looks at those times (seconds; `ko+0.3`: after the K.O.) instead of the moments.
-//! `moves` writes every fighter's ability and its three specials there, each at four moments: 0.1 s before it strikes, as
-//! it strikes, 0.12 s and 0.35 s after. Contact sheets of five rows, the name in each (`moves_<number>.png`);
-//! `DIVE_LOOK="FLUTE,HORN"` keeps the moves whose names hold one of its words, and `DIVE_LOOK_AGES="-0.4,0,0.2,0.4"` takes
-//! four other moments.
-//! `timings` prints how long a frame takes on one thread beside Boxing's.
-//! `strip` writes the camera's way through three turns or the end in small stills (`DIVE_LOOK_STRIP`).
+//! The fighters' moves, one at a time ([`scenes`]):
+//!
+//! - `cargo test -p bf-dive-art --test look -- --ignored moves` writes a contact sheet for every scene in `looks/*.txt`
+//!   (`<file>_<number>_<name>.png`): what is played there is told in the file, and which beats are shown. `DIVE_LOOK=flute,marching`
+//!   keeps the scenes whose file or name holds one of the words; `DIVE_LOOK_FILE=path` takes another file.
+//! - `clips` writes the same scenes as videos with their sound (`.mp4`).
+//!
+//! Whole fights, those of `studio/fights/dive/`, played from their files' seeds:
+//!
+//! - `stills` writes named moments found by rule from the record, 1080 x 1920 (`<fight>_<number>_<moment>.png`), with a
+//!   contact sheet a fight at a third of the size (`<fight>_sheet.png`). `DIVE_LOOK=name,name` keeps the fights and moments
+//!   whose file names hold one of the names, `DIVE_LOOK_FIGHTS=dir` looks at the fight files in another folder, and
+//!   `DIVE_LOOK_AT=t,t` at those times (seconds; `ko+0.3`: after the K.O.) instead of the moments.
+//! - `strip` writes the camera's way through three turns or the end in small stills (`DIVE_LOOK_STRIP`).
+//! - `timings` prints how long a frame takes on one thread beside Boxing's.
+
+mod scenes;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -19,7 +24,7 @@ use std::sync::{Arc, OnceLock};
 
 use bf_core::fightfile::FightFile;
 use bf_dive::clock::VIDEO;
-use bf_dive::kit::{KITS, Slot, kit};
+use bf_dive::kit::kit;
 use bf_dive::play::run;
 use bf_dive::record::{Match, Play, What};
 use bf_dive::setup::Setup;
@@ -36,7 +41,7 @@ struct Fight {
 impl Fight {
     fn new(name: String, ff: &FightFile, m: Match) -> Fight {
         let m = Arc::new(m);
-        let pic = bf_content::build_dive_picture(m.clone(), ff, 30).expect("the picture");
+        let pic = bf_dive_art::build_dive_picture(m.clone(), ff, 30).expect("the picture");
         Fight { name, m, pic }
     }
 
@@ -201,82 +206,6 @@ fn stills() {
         }
         if only.is_empty() {
             write(&dir.join(format!("{}_sheet.png", fight.name)), &sheet(&drawn, 8));
-        }
-    }
-}
-
-/// The fight file of `side` against `foes` at 118 beats a minute.
-fn against(side: [&str; 2], foes: [&str; 2]) -> FightFile {
-    let base = include_str!("../../../fights/dive/pairs.toml");
-    let mut ff = FightFile::parse(base).expect("a fight file");
-    let sides = [side, foes].map(|s| s.map(str::to_string).to_vec());
-    ff.fighters = sides.iter().map(|s| s[0].clone()).collect();
-    ff.dive.kind = "teams".to_string();
-    ff.dive.sides = sides.to_vec();
-    ff.tempo_bpm = 30.0 * 240.0 / VIDEO;
-    ff.music.roles = Default::default();
-    ff
-}
-
-/// Two of `name` against two TUBAs, or against others where they never play `slot`: see [`played_against`].
-fn played(name: &str, slot: Slot) -> Option<(FightFile, Match, f64)> {
-    let mut foes = ["TUBA", "TROMBONE", "FLUTE"].into_iter().filter(|&foe| foe != name);
-    foes.find_map(|foe| played_against(name, foe, slot))
-}
-
-/// Two of `name` against two of `foe`, from the first seed where one of them plays `slot` and that hurts somebody, or plays
-/// it at all; and when it strikes, in seconds.
-fn played_against(name: &str, foe: &str, slot: Slot) -> Option<(FightFile, Match, f64)> {
-    let ff = against([name; 2], [foe; 2]);
-    let setup = Setup::from_fight_file(&ff, 0).expect("the set-up");
-    let mut any = None;
-    for seed in 0..120 {
-        let m = run(&setup.with_seed(seed));
-        // (over the last bar the line-up comes back)
-        let last = f64::from(m.clock.bars) - 1.5;
-        let its = (m.turns.iter()).filter(|t| t.side == 0 && t.play == Play::Move(slot) && t.hit() < 4.0 * last);
-        let hurts = |sn: u32, me: usize| {
-            m.log.iter().any(|e| {
-                e.sn == sn
-                    && matches!(e.what, What::Hurt { who, by, .. } if by == Some(me) && m.fighters[who].side != 0)
-            })
-        };
-        let its: Vec<(f64, bool)> = its.map(|t| (m.clock.at(t.hit()), hurts(t.sn, t.who))).collect();
-        if let Some(&(t, _)) = its.iter().find(|t| t.1) {
-            return Some((ff, m, t));
-        }
-        if let (None, Some(&(t, _))) = (&any, its.first()) {
-            any = Some((ff.clone(), m, t));
-        }
-    }
-    any
-}
-
-#[test]
-#[ignore = "writes contact sheets to look at: DIVE_LOOK_OUT=dir"]
-fn moves() {
-    let (dir, only) = (out(), words("DIVE_LOOK"));
-    let ages: Vec<f64> = words("DIVE_LOOK_AGES").iter().filter_map(|v| v.parse().ok()).collect();
-    let ages = <[f64; 4]>::try_from(ages).unwrap_or([-0.1, 0.0, 0.12, 0.35]);
-    let slots = [Slot::Ability, Slot::Lv2, Slot::Lv3, Slot::Low];
-    let jobs: Vec<(String, &str, Slot)> = (KITS.iter())
-        .flat_map(|k| slots.map(|slot| (format!("{}: {}", k.key, k.mv(slot).name), k.key, slot)))
-        .filter(|j| kept(&j.0, &only))
-        .collect();
-    // (five to a sheet, one after the other: a picture is big)
-    for (n, page) in jobs.chunks(5).enumerate() {
-        let rows = on_all_cores(page.len(), |i| {
-            let (words, name, slot) = &page[i];
-            let Some((ff, m, t)) = played(name, *slot) else {
-                println!("{words}: never played");
-                return Vec::new();
-            };
-            let fight = Fight::new(words.clone(), &ff, m);
-            ages.map(|age| named(&fight.at(t + age), words)).to_vec()
-        });
-        let all: Vec<Rgb8> = rows.into_iter().flatten().collect();
-        if !all.is_empty() {
-            write(&dir.join(format!("moves_{n:02}.png")), &sheet(&all, 4));
         }
     }
 }

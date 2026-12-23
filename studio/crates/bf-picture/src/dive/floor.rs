@@ -997,6 +997,7 @@ mod tests {
     /// Fighter 0's special at `t`, which does `what`.
     fn special(sn: u32, t: f64, what: Vec<Did>) -> Act {
         Act {
+            own: false,
             sn,
             who: 0,
             t_start: t - 1.5,

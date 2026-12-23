@@ -12,8 +12,8 @@
 mod things;
 
 use bf_core::dmath;
-use bf_dive::kit::Slot;
-use bf_dive::record::{Cause, Event, How, Lay, Match, Plant, Sign, Turn, What};
+use bf_dive::kit::{Slot, has_new_moves};
+use bf_dive::record::{Cause, Event, How, Lay, Match, Plant, Sign, Turn, Way, What};
 
 use super::arts::{Art, Form, On, Shape, art};
 use super::cue::{Act, Carry, Cues, Deed, Did, Dir, Exit, Extras, Jump, Keys, Late, Place, Plays, Sq, Step, Ways as _};
@@ -32,6 +32,7 @@ pub fn direct(m: &Match, geo: &Geo, rings: &[V3]) -> Cues {
         show.play(turn);
     }
     show.set_up();
+    show.hurts();
     in_seconds(show.done(), m.clock.beat())
 }
 
@@ -207,8 +208,8 @@ enum Item {
     Step(Sq),
     /// One of its blows.
     Blow(usize),
-    /// Somebody goes somewhere else.
-    Goes(usize, Sq, How),
+    /// Somebody goes somewhere else, in some way of a move's own.
+    Goes(usize, Sq, How, Option<Way>),
     /// The one whose turn it is and somebody else trade places.
     Swap(usize),
     /// Somebody is knocked out.
@@ -256,6 +257,18 @@ impl<'m> Show<'m> {
         }
     }
 
+    /// The hits by what stands on the stage.
+    fn hurts(&mut self) {
+        let its = |e: &Event| match e.what {
+            What::Hurt {
+                who, from: Cause::Own, ..
+            } => Some((who, e.beat)),
+            _ => None,
+        };
+        self.extras.hurts = self.m.log.iter().filter_map(its).collect();
+        self.extras.hurts.sort_by(|a, b| a.1.total_cmp(&b.1));
+    }
+
     /// The colour of fighter `f`'s side.
     fn colour(&self, f: usize) -> V3 {
         self.rings.get(f).copied().unwrap_or([200.0; 3])
@@ -274,7 +287,8 @@ impl<'m> Show<'m> {
             What::Copy { of, slot, .. } => Some((of, slot)),
             _ => None,
         });
-        let move_art = strike.and_then(|(_, slot)| self.art_of(me, slot, copied));
+        let own = has_new_moves(&self.m.fighters[me].name);
+        let move_art = strike.filter(|_| !own).and_then(|(_, slot)| self.art_of(me, slot, copied));
         let form = move_art.as_ref().and_then(|a| a.1);
         let on_foot = |e: &Event| matches!(e.what, What::Move { who, how: How::Step, .. } if who == me && e.beat < one);
         let steps: Vec<(f64, Sq)> = (log.iter().filter(|e| on_foot(e)))
@@ -288,7 +302,10 @@ impl<'m> Show<'m> {
         let (mut blows, others) = self.blows(me, one, &log, on_foot, &stood);
         let me_at = steps.last().map_or(stood[me], |s| s.1);
         let row = self.row(me, turn.sn, one, form, &log);
-        let (face, delays) = self.facing(me, one, me_at, move_art, &log, &blows, &stood);
+        let (face, delays) = match own {
+            true => (None, Vec::new()),
+            false => self.facing(me, one, me_at, move_art, &log, &blows, &stood),
+        };
         let delay = |who: usize, beat: f64| {
             let its = delays.iter().find(|d| d.0 == who && beat >= one - 1e-6);
             its.map_or(0.0, |d| d.1)
@@ -317,7 +334,8 @@ impl<'m> Show<'m> {
                     walked.push(Step { t, to });
                 }
                 Item::Blow(i) => does.extend(self.hit(&mut blows[i], t, one)),
-                Item::Goes(who, to, how) => self.goes(who, to, how, t, who == me),
+                Item::Goes(who, to, _, Some(way)) => self.sent(who, to, way, t),
+                Item::Goes(who, to, how, None) => self.goes(who, to, how, t, who == me),
                 Item::Swap(with) => {
                     let (mine, its) = (self.tracks[me].here(), self.tracks[with].here());
                     let what = Did::Swapped(with);
@@ -339,10 +357,11 @@ impl<'m> Show<'m> {
         if plays == Plays::Nothing && walked.is_empty() {
             return;
         }
-        if strike.is_some() {
+        if strike.is_some() && !own {
             self.brings(me, one, move_art, &log, &blows, &stood, &mut does);
         }
-        let first = does.iter().map(|d| d.struck.min(d.t)).fold(one, f64::min);
+        // (one with drawings of its own winds up until the big beat, whatever it does before)
+        let first = does.iter().map(|d| d.struck.min(d.t)).filter(|_| !own).fold(one, f64::min);
         let start = walked
             .first()
             .map_or(first - RING_ON.1, |s| s.t.1.min(first) - RING_ON.0);
@@ -357,6 +376,7 @@ impl<'m> Show<'m> {
             does,
             face,
             row,
+            own,
         });
     }
 
@@ -436,6 +456,15 @@ impl<'m> Show<'m> {
         let mut here = stood.to_vec();
         for e in log.iter().filter(|e| !on_foot(e)) {
             match e.what {
+                What::Move {
+                    who,
+                    to,
+                    how,
+                    way: way @ Some(_),
+                } => {
+                    others.push((e.beat, Item::Goes(who, to, how, way)));
+                    here[who] = to;
+                }
                 What::Move { who, to, how, .. } => {
                     // the blow it comes from: one that has sent it nowhere yet, or on the same way as this one
                     let its = |b: &&mut Blow| {
@@ -454,7 +483,7 @@ impl<'m> Show<'m> {
                                 false => b.path.extend(line(here[who], to)),
                             }
                         }
-                        None => others.push((e.beat, Item::Goes(who, to, how))),
+                        None => others.push((e.beat, Item::Goes(who, to, how, None))),
                     }
                     here[who] = to;
                 }
@@ -657,6 +686,23 @@ impl<'m> Show<'m> {
         })
     }
 
+    /// Fighter `who` gets to `to` by a move with drawings of its own, on the way the move says: it is there at `t`, or it sets
+    /// off then.
+    fn sent(&mut self, who: usize, to: Sq, way: Way, t: f64) {
+        let time = if way.lands { (t - way.beats, t) } else { (t, t + way.beats) };
+        let to = spot(to);
+        self.jump(who, time, to, false, |from| Jump {
+            who,
+            t: time,
+            from,
+            to,
+            lift: way.lift,
+            turns: way.turns,
+            h: (0.0, 0.0),
+            slides: way.lift <= 0.0 && way.beats > 0.0 && from != to,
+        });
+    }
+
     /// Fighter `who` gets to `to` at `t` some other way: one of its `own`, or sent by somebody.
     fn goes(&mut self, who: usize, to: Sq, how: How, t: f64, own: bool) {
         let here = self.tracks[who].here();
@@ -702,6 +748,7 @@ impl<'m> Show<'m> {
             lift,
             turns: 0.0,
             h: (0.0, 0.0),
+            slides: false,
         });
     }
 
@@ -740,6 +787,7 @@ impl<'m> Show<'m> {
             lift: 1.2,
             turns: right,
             h: (0.0, HANDS),
+            slides: false,
         });
         let stays = (gap.0 + 0.1 * right, gap.1 + 0.3);
         self.extras.carries.push(Carry {
@@ -987,6 +1035,7 @@ fn in_seconds(mut cues: Cues, beat: f64) -> Cues {
         c.way.iter_mut().for_each(|w| s(&mut w.0));
     }
     e.sizes.iter_mut().for_each(|z| keys(&mut z.1));
+    e.hurts.iter_mut().for_each(|h| s(&mut h.1));
     cues
 }
 

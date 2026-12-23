@@ -439,6 +439,8 @@ pub(crate) struct Now {
     pub through: bool,
     /// Whether something has ended its walk.
     pub halted: bool,
+    /// The square it has been told to walk to ([`crate::play::Given`]).
+    pub wish: Option<u8>,
     /// How it was one round ago.
     pub before: Snapshot,
     /// The last special the other sides fired that somebody can play after them: whose, and which.
@@ -559,6 +561,7 @@ impl Fight {
                 walks: None,
                 through: false,
                 halted: false,
+                wish: None,
                 before: Snapshot {
                     at: [0; HEADS],
                     hp: [0; HEADS],

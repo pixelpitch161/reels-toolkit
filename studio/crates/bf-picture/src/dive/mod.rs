@@ -38,6 +38,7 @@ pub mod hud;
 pub mod led;
 mod life;
 pub mod lines;
+pub mod moves;
 mod neon;
 pub mod numbers;
 pub mod pen;
@@ -88,6 +89,7 @@ use self::fx::{Fx, Struck};
 use self::geo::Geo;
 use self::hud::{InBall, Paint, TopBar};
 use self::led::Led;
+use self::moves::{Arts, Script};
 use self::numbers::{Numbers, OnScreen};
 use self::people::People;
 use self::places::Places;
@@ -114,6 +116,8 @@ pub struct DiveArt {
     pub request: Option<RequestArt>,
     /// Frames a second: 30 or 60.
     pub fps: u32,
+    /// The drawings of the fighters' own moves.
+    pub moves: Arts,
 }
 
 /// One Stage Dive video: the match, its art, and what is worked out from them once.
@@ -130,6 +134,7 @@ pub struct DivePicture {
     cam: Vec<CamKey>,
     shakes: Shakes,
     fighters: Fighters,
+    script: Arc<Script>,
     floor: FloorMarks,
     powers: Powers,
     crowd: Crowd,
@@ -222,6 +227,8 @@ impl DivePicture {
         crowd::carry_off(&mut cues, &geo, &cam);
         let places = Places::new(&cues);
         let mut fighters = Fighters::new(&cues, &geo, &places);
+        let script = Arc::new(Script::new(&m, &cues, art.moves, &colors, &rings));
+        fighters.moved_by(script.clone());
         let ko = cues.ko().map(|o| o.lands);
         let mut cards = Cards::new(&m, &geo, &art.names, &colors, art.request.as_ref(), ko);
         let (from, until) = cards.on_stage();
@@ -252,6 +259,7 @@ impl DivePicture {
             shakes: Shakes::new(&cues),
             cues: Arc::new(cues),
             fighters,
+            script,
             cam,
             colors,
             rings,
@@ -374,6 +382,7 @@ impl DivePicture {
         for at in self.ringed(tp) {
             sheet.put_back(&marked, at, Geo::BALL_R * fighters::RING.1 + 1.5);
         }
+        struck.join(self.script.draw(&mut sheet, &self.geo, &self.fighters, tp));
         let mut fx = Fx::new(&mut sheet, &self.geo, Vec::new());
         self.floor.draw_air(&mut fx, tp);
         if let Some(v) = &self.victory {
@@ -403,9 +412,9 @@ impl DivePicture {
         let (sheet, struck) = self.sheet(now);
         // (copied only while there are walls between squares)
         let walls = self.floor.walls(now.tp);
-        let solids = match walls.is_empty() {
+        let solids = match walls.is_empty() && struck.solids.is_empty() {
             true => Cow::Borrowed(self.place.solids()),
-            false => Cow::Owned([self.place.solids(), &walls].concat()),
+            false => Cow::Owned([self.place.solids(), &walls, &struck.solids].concat()),
         };
         let on_stage = self.fighters.balls(now.tp, now.t);
         let heat = on_stage.iter().map(|&(f, _)| self.fighters.heat(f, now.tp)).collect();
@@ -421,6 +430,7 @@ impl DivePicture {
         let balls: Vec<Ball> = on_stage
             .into_iter()
             .chain(self.crowd.balls(now.tp))
+            .chain(struck.balls.iter().map(|b| (b.art, b.clone())))
             .map(|(f, ball)| Ball {
                 // (drawn from the model at every size, as on the cards: a look's own sprite may end at a small one)
                 art: self.stands.get(f).map_or(ball.art, |s| s.big),

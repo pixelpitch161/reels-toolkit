@@ -434,6 +434,11 @@ impl Fight {
 
     /// Where `me` may want to walk to: anywhere it can, or, on the run from somebody, only as far from that one as it gets.
     fn where_to(&self, me: usize, walks: &Walks) -> List<SQUARES> {
+        if let Some(wish) = self.now.wish {
+            let left = |q: At| self.dist(q, wish.into());
+            let least = walks.ends.into_iter().map(left).min();
+            return walks.ends.only(|q| Some(left(q)) == least);
+        }
         let Some(scarer) = self.of(me).scared else {
             return walks.ends;
         };

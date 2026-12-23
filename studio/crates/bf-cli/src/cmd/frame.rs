@@ -124,7 +124,7 @@ fn run_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
         )));
     }
     stopped(ctx, "the frame")?;
-    let pic = bf_content::build_dive_picture(Arc::new(m), ff, 30).map_err(|e| Fail(format!("{path}: {e}.")))?;
+    let pic = bf_dive_art::build_dive_picture(Arc::new(m), ff, 30).map_err(|e| Fail(format!("{path}: {e}.")))?;
     let f = frame_of(a, FPS, NF);
     saved(a, ctx, seed, f, pic.frame(f))
 }

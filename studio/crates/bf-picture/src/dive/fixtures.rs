@@ -217,6 +217,7 @@ pub(crate) fn art(m: &Match) -> DiveArt {
             pick: Some(0),
         }),
         fps: 30,
+        moves: super::moves::Arts::default(),
     }
 }
 

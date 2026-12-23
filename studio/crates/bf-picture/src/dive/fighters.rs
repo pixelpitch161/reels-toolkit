@@ -9,6 +9,8 @@
 //! Positions are in squares (fractions between them) and become world points through [`Geo`]. Every time here is
 //! the picture's time (the hit stop held).
 
+use std::sync::Arc;
+
 use bf_core::dmath;
 
 use super::arts::{Shape, art};
@@ -16,6 +18,7 @@ use super::camera::CamKey;
 use super::cue::{Cues, Deed, Did, Keys, Plays, Sq};
 use super::geo::Geo;
 use super::life::{Life, Living};
+use super::moves::{Body, Script};
 use super::pen::mix;
 use super::places::Places;
 use super::powers::slide_s;
@@ -101,6 +104,8 @@ pub struct Fighters {
     shown: (f64, f64),
     /// What they do of their own while nothing plays.
     life: Life,
+    /// Their own moves: what those do to anybody's ball.
+    script: Arc<Script>,
 }
 
 /// `u` eased in and out.
@@ -239,6 +244,7 @@ impl Fighters {
                 .collect(),
             shown: (f64::NEG_INFINITY, f64::INFINITY),
             life: Life::default(),
+            script: Arc::default(),
         };
         fs.looks(cues);
         fs.live(cues, places);
@@ -249,7 +255,9 @@ impl Fighters {
     fn looks(&mut self, cues: &Cues) {
         for act in cues.acts.iter().filter(|a| a.plays != Plays::Nothing) {
             let mover = act.who;
-            let mut strikes: Vec<f64> = act.does.iter().map(|d| d.struck).collect();
+            // (a move with drawings of its own strikes on the big beat, whatever it does before)
+            let strikes = act.does.iter().map(|d| d.struck).filter(|_| !act.own);
+            let mut strikes: Vec<f64> = strikes.collect();
             let first = strikes.iter().copied().fold(act.t_one, f64::min);
             self.windups.push(Windup {
                 who: mover,
@@ -274,11 +282,35 @@ impl Fighters {
                 }
             }
             let shape = art(&cues.fighters[mover].name).map(|a| a.shape);
-            if shape == Some(Shape::Spin) && act.plays == Plays::Ability {
+            if shape == Some(Shape::Spin) && act.plays == Plays::Ability && !act.own {
                 let half = self.beat / 2.0;
                 self.spins.push((mover, act.t_one - half, act.t_one + half));
             }
         }
+        self.hits.extend(&cues.extras.hurts);
+    }
+
+    /// Their own moves `script` in this fight.
+    pub fn moved_by(&mut self, script: Arc<Script>) {
+        self.script = script;
+    }
+
+    /// From when the crowd has fighter `f`, if it is ever knocked out.
+    pub(super) fn gone(&self, f: usize) -> f64 {
+        self.gone.get(f).copied().unwrap_or(f64::NEG_INFINITY)
+    }
+
+    /// What the moves do to fighter `f`'s ball at `t`.
+    fn body(&self, f: usize, t: f64) -> Body {
+        self.script.body(&self.geo, self, f, t)
+    }
+
+    /// The middle of fighter `f`'s ball at `t` and its radius, until the crowd has it: as it is drawn, or `bare`, where the
+    /// rules have it.
+    pub(super) fn ball_now(&self, f: usize, t: f64, bare: bool) -> Option<((f64, f64, f64), f64)> {
+        let p = if bare { self.bare(f, t) } else { self.pose(f, t) }?;
+        let (x, y) = self.at(&p);
+        Some(((x, y, Fighters::height(&p)), Geo::BALL_R * p.scale))
     }
 
     /// Gives the fighters their life between the strikes ([`Life`]): still round every strike and move, a hop for the side
@@ -353,13 +385,31 @@ impl Fighters {
 
     /// Fighter `f`'s ball at `t` as [`Fighters::ball3`], lifted as it is drawn.
     pub(super) fn drawn3(&self, f: usize, t: f64) -> Option<((f64, f64, f64), f64)> {
-        let p = self.pose(f, t)?;
+        let p = self.pose(f, t).filter(|_| !self.body(f, t).hidden)?;
         let ((x, y, h), r) = self.ball3(f, t)?;
         Some(((x, y, h + self.living(f, t, &p).lift), r))
     }
 
     /// Fighter `f`'s pose at `t`, or `None` when the crowd has it (or there is no such fighter).
     pub fn pose(&self, f: usize, t: f64) -> Option<Pose> {
+        let (p, b) = (self.bare(f, t)?, self.body(f, t));
+        Some(if b == Body::SAME { p } else { self.worn(p, &b) })
+    }
+
+    /// Pose `p` with `b` done to it.
+    fn worn(&self, p: Pose, b: &Body) -> Pose {
+        Pose {
+            c: p.c + b.by.0 / self.geo.cw,
+            r: p.r + b.by.1 / self.geo.ch,
+            lift: p.lift + b.by.2,
+            angle: p.angle + b.roll * dmath::PI / 180.0,
+            scale: p.scale * b.scale,
+            grounded: p.grounded && b.by.2 == 0.0,
+        }
+    }
+
+    /// Fighter `f`'s pose at `t` as the rules have it, whatever its or somebody's move does to its ball.
+    fn bare(&self, f: usize, t: f64) -> Option<Pose> {
         let list = self.segs.get(f).filter(|_| t < self.gone[f])?;
         let i = list.partition_point(|s| s.t0 <= t).max(1) - 1;
         let s = &list[i];
@@ -543,7 +593,9 @@ impl Fighters {
     pub fn balls(&self, t: f64, now: f64) -> Vec<(usize, Ball)> {
         let mut out = Vec::new();
         for f in (0..self.segs.len()).filter(|_| self.on_stage(t)) {
-            let Some(p) = self.pose(f, t) else { continue };
+            let Some(p) = self.bare(f, t) else { continue };
+            let body = self.body(f, t);
+            let p = self.worn(p, &body);
             let (x, y) = self.at(&p);
             let life = self.living(f, t, &p);
             let mut ball = Ball::new(f, (x, y, Fighters::height(&p) + life.lift));
@@ -568,6 +620,15 @@ impl Fighters {
                 ball.tint = Some([1.0 + (TINT - 1.0) * white; 3]);
             }
             ball.contact = p.lift >= 0.0;
+            if body != Body::SAME {
+                ball.yaw_by = (body.turn / ROLL_STEP).round() * ROLL_STEP;
+                let (sx, sy) = ball.squash.unwrap_or((1.0, 1.0));
+                ball.squash = Some((sx * body.squash.0, sy * body.squash.1));
+                let tint = ball.tint.unwrap_or([1.0; 3]);
+                ball.tint = Some(std::array::from_fn(|c| tint[c] * body.tint[c]));
+                ball.glow = ball.glow.max(body.glow);
+                ball.visible = !body.hidden;
+            }
             out.push((f, ball));
         }
         out
@@ -583,7 +644,8 @@ impl Fighters {
                 let col = rings.get(f).copied().unwrap_or([200.0; 3]);
                 // a fighter in the air leaves its ring on the floor, fainter
                 let on = 1.0 - 0.5 * seg(p.lift + self.living(f, t, &p).lift, 0.0, Geo::SQ);
-                Some((self.at(&p), col, on, self.windup(f, t)))
+                let on = on * self.body(f, t).ring;
+                (on > 0.0).then(|| (self.at(&p), col, on, self.windup(f, t)))
             })
             .collect();
         // a strike's flash ring runs out under every fighter's own ring

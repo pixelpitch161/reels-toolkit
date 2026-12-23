@@ -52,7 +52,7 @@ use super::pen::{INK, Pen, mix};
 use super::sheet::Sheet;
 use super::show::ShowNow;
 use crate::bold::px::rnd;
-use crate::boxlook::{DrawnBall, Rig, View, fx::Spray};
+use crate::boxlook::{Ball, DrawnBall, Rig, Solid, View, fx::Spray};
 use crate::camera::V3;
 use crate::img::Img;
 use crate::raster;
@@ -146,7 +146,7 @@ pub fn up(p: (f64, f64), h: f64) -> P3 {
 
 /// The point `by` farther from the camera than `at`, over floor and height each, at about the same place on the screen
 /// (the camera looks down at 45 degrees): what is set there breaks out round whoever stands before it.
-pub(super) fn behind(at: P3, by: f64) -> P3 {
+pub fn behind(at: P3, by: f64) -> P3 {
     (at.0, at.1 - by, at.2 - by)
 }
 
@@ -215,6 +215,11 @@ impl Place {
         }
     }
 
+    /// The same page moved to `at`.
+    pub fn moved(self, at: P3) -> Place {
+        Place { at, ..self }
+    }
+
     /// Lying level (a record, a drumhead), its page's right at angle `ang` over the floor.
     pub fn level(at: P3, ang: f64) -> Place {
         let (c, s) = (dmath::cos(ang), dmath::sin(ang));
@@ -240,16 +245,29 @@ impl Place {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tool {
     place: Place,
+    /// Everything on its page is this much of the size it is given in.
+    size: f64,
     parts: Vec<Part>,
 }
 
 impl Tool {
     /// Nothing yet, at `place`.
     pub fn new(place: Place) -> Tool {
+        Tool::sized(place, 1.0)
+    }
+
+    /// Nothing yet, at `place`, and `size` times as big as what is drawn on its page, round the page's middle.
+    pub fn sized(place: Place, size: f64) -> Tool {
         Tool {
             place,
+            size,
             parts: Vec::new(),
         }
+    }
+
+    /// The world point of page point `p`.
+    fn point(&self, p: (f64, f64)) -> P3 {
+        self.place.point((self.size * p.0, self.size * p.1))
     }
 
     fn part(&mut self, form: Form, col: V3) -> &mut Tool {
@@ -263,7 +281,7 @@ impl Tool {
 
     /// A flat plate with these corners.
     pub fn slab(&mut self, pts: &[(f64, f64)], col: V3) -> &mut Tool {
-        let pts = pts.iter().map(|&p| self.place.point(p)).collect();
+        let pts = pts.iter().map(|&p| self.point(p)).collect();
         self.part(Form::Poly(pts), col)
     }
 
@@ -285,14 +303,14 @@ impl Tool {
 
     /// A round rod through `pts`, its radius `r0` at the first and `r1` at the last.
     pub fn taper(&mut self, pts: &[(f64, f64)], r0: f64, r1: f64, col: V3) -> &mut Tool {
-        let pts = pts.iter().map(|&p| self.place.point(p)).collect();
-        self.part(Form::Rod(pts, r0, r1), col)
+        let pts = pts.iter().map(|&p| self.point(p)).collect();
+        self.part(Form::Rod(pts, r0 * self.size, r1 * self.size), col)
     }
 
     /// A ball of radius `r` at `c`.
     pub fn dot(&mut self, c: (f64, f64), r: f64, col: V3) -> &mut Tool {
-        let c = self.place.point(c);
-        self.part(Form::Dot(c, r), col)
+        let c = self.point(c);
+        self.part(Form::Dot(c, r * self.size), col)
     }
 
     /// The last part is polished metal.
@@ -376,6 +394,10 @@ pub struct Struck {
     pub sprays: Vec<Spray>,
     /// How far the show's own lights are down, 0 to 1 (LIGHTS OUT).
     pub dark: f64,
+    /// More glass balls beside the fighters': doubles of somebody, or small ones.
+    pub balls: Vec<Ball>,
+    /// Blocks and panels that stand in the world with the light and the shadows of the stage's own.
+    pub solids: Vec<Solid>,
 }
 
 impl Struck {
@@ -386,6 +408,8 @@ impl Struck {
         self.lights.extend(other.lights);
         self.sprays.extend(other.sprays);
         self.dark = self.dark.max(other.dark);
+        self.balls.extend(other.balls);
+        self.solids.extend(other.solids);
     }
 
     /// The show's rig with the strikes' strongest lights in it.
@@ -994,6 +1018,46 @@ impl<'a> Fx<'a> {
             let size = r * (0.24 + 0.14 * rnd(seed, 50 + i));
             self.puff(up(polar(at, an, out), 6.0 + 10.0 * u), size, DUST, u, seed * 13 + i);
         }
+    }
+
+    /// One more glass ball: `Ball { scale: 0.4, ..Ball::new(who, at) }` is a small double of fighter `who` with its middle at
+    /// `at`. It takes the light and casts a shadow as the fighters do.
+    pub fn ball(&mut self, ball: Ball) {
+        self.out.balls.push(ball);
+    }
+
+    /// A block or a panel that stands in the world as the stage does, with its light on every face and its shadow. (A
+    /// [`Tool`] has the dark outline of the strikes instead.)
+    pub fn block(&mut self, block: Solid) {
+        self.out.solids.push(block);
+    }
+
+    /// A blow that lands at `at`, `age` seconds ago, going `way` over the floor (nothing: from above, every way), in `col`:
+    /// its star, its white hot point, its sparks, its light on whoever stands there and on the boards, and the dust under it.
+    /// `size` is 1 for a hit of usual strength.
+    pub fn blow(&mut self, at: P3, way: Option<f64>, col: V3, size: f64, age: f64, seed: u64) {
+        if !(0.0..1.0).contains(&age) {
+            return;
+        }
+        self.star(at, 50.0 * size, col, age, seed);
+        let hot = 1.0 - seg(age, 0.03, 0.22);
+        if hot > 0.0 {
+            self.glow(at, 26.0 * size, WHITE, 0.28 * hot * hot);
+            self.glow(at, 46.0 * size, col, 0.30 * hot);
+        }
+        self.flash(at, col, 1.2 * size, 84.0, age);
+        let ember = mix(col, [255.0, 214.0, 120.0], 0.45);
+        let n = (15.0 * size).round() as u64;
+        match way {
+            Some(way) => self.embers(at, way, age, 0.55, n, 330.0, ember, seed),
+            None => (0..3u64).for_each(|i| {
+                let way = (i as f64 + rnd(seed, i)) * dmath::TAU / 3.0;
+                self.embers(at, way, age, 0.55, n.div_ceil(3), 300.0, ember, seed + i);
+            }),
+        }
+        let foot = (at.0, at.1);
+        self.pool(foot, 104.0 * size, col, 0.9 * (1.0 - seg(age, 0.02, 0.34)));
+        self.dust(foot, 62.0 * size, seg(age, 0.02, 0.55), seed);
     }
 
     // ---- light

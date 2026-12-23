@@ -15,6 +15,7 @@ use crate::luck::Luck;
 use crate::moves::Act;
 use crate::record::{Event, FighterInfo, Match, Out, Play, Turn, What};
 use crate::setup::Setup;
+use crate::stage::Sq;
 use crate::state::{Fight, HEADS, Snapshot};
 use crate::tape::Tape;
 
@@ -39,8 +40,21 @@ pub(crate) fn run_started_by(setup: &Setup, side: u8) -> Match {
     started_by(setup, side).play()
 }
 
-/// What a fighter does with its turns in a [`staged`] fight, one after the other: this move of it, or nothing at all.
-pub type Part = Vec<Option<Slot>>;
+/// What a fighter is told to do with one of its turns in a [`staged`] fight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Given {
+    /// Nothing at all.
+    Nothing,
+    /// To walk to this square, or as near to it as it gets, and to do nothing there.
+    Walk(Sq),
+    /// This one of its moves, from where it likes, or from this square.
+    Move(Slot, Option<Sq>),
+    /// Whatever it likes.
+    Free,
+}
+
+/// What a fighter does with its turns in a [`staged`] fight, one after the other. After that it does what it likes.
+pub type Part = Vec<Given>;
 
 /// Plays a fight in which the first turns of some fighters are given (`parts`, in line-up order), to look at one move at a
 /// time. A move that reaches nobody is tried again on the next turn. Side 0 starts.
@@ -95,7 +109,7 @@ struct Game<'a> {
     /// Every special played, in order.
     played: Vec<(usize, Slot)>,
     /// What everybody is told to do with its next turns.
-    parts: [VecDeque<Option<Slot>>; HEADS],
+    parts: [VecDeque<Given>; HEADS],
     /// How everybody stood before every turn.
     stood: Vec<Snapshot>,
     turns: Vec<Turn>,
@@ -218,11 +232,16 @@ impl<'a> Game<'a> {
         fight.now.heard = heard.copied();
         let mut slots = fight.specials(me, *rests);
         slots.insert(0, Slot::Ability);
-        let told = self.parts[me].pop_front();
-        if let Some(only) = told {
-            slots = only.into_iter().collect();
+        let told = self.parts[me].pop_front().unwrap_or(Given::Free);
+        match told {
+            Given::Nothing | Given::Walk(_) => slots.clear(),
+            Given::Move(slot, _) => slots = vec![slot],
+            Given::Free => {}
         }
-        let most = (told == Some(None)).then_some(0);
+        if let Given::Walk(to) | Given::Move(_, Some(to)) = told {
+            fight.now.wish = fight.field.stage.sq.iter().position(|&q| q == to).map(|q| q as u8);
+        }
+        let most = (told == Given::Nothing).then_some(0);
         let bold = self.bold[me];
         let mut plan = Plan::NOTHING;
         if let Some((it, _)) = taken {
@@ -247,8 +266,9 @@ impl<'a> Game<'a> {
                 planned = fight.choose(me, &slots, bold, Some(0)).play;
             }
         }
-        if let (Some(Some(slot)), None) = (told, planned) {
-            self.parts[me].push_front(Some(slot));
+        fight.now.wish = None;
+        if let (Given::Move(..), None) = (told, planned) {
+            self.parts[me].push_front(told);
         }
         turn.steps = fight.now.steps;
         fight.beats(me, 3);

@@ -4,6 +4,8 @@
 //!
 //! A fighter's ball is the Boxing look kit's ([`ball_art`]): the glass in the fighter's colour and its look's glass, its
 //! instrument's model inside at its roster view, in the colour design the file gives it.
+//! The drawings of the fighters' own moves are handed in: they are in a crate over this one (`bf-dive-art`), which is where
+//! the app and the render job get the picture from.
 //! The request's texts are boxing's opening hooks ([`OpeningFx`]) of the file's `picture.opening`.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -14,6 +16,7 @@ use bf_dive::clock::Clock;
 use bf_dive::record::Match;
 use bf_picture::bold::opening::OpeningFx;
 use bf_picture::boxlook::BallArt;
+use bf_picture::dive::moves::Arts;
 use bf_picture::dive::{DiveArt, DivePicture, RequestArt};
 use bf_picture::ring::PictureError;
 
@@ -34,7 +37,7 @@ const RINGS: [[u8; 3]; 6] = [
 
 /// The picture of the recorded Stage Dive match `m` under the fight file `ff` at `fps` frames a second (30 or 60):
 /// every frame of its video, drawn on demand ([`DivePicture::frame`]), `Send + Sync`, each frame a pure function of
-/// its number.
+/// its number. `moves`: the drawings of the fighters' own moves.
 ///
 /// # Errors
 /// - [`ContentError::FightFile`]: the file is not a Stage Dive, `FightFile::validate` refuses it (with this app's
@@ -42,7 +45,12 @@ const RINGS: [[u8; 3]; 6] = [
 /// - [`ContentError::Picture`]: the match was not played from this file (other fighters or another tempo), a
 ///   fighter's roster view cannot be read, `fps` is neither 30 nor 60, or the picture code panicked while it was
 ///   built (caught here).
-pub fn build_dive_picture(m: Arc<Match>, ff: &FightFile, fps: u32) -> Result<DivePicture, ContentError> {
+pub fn build_dive_picture(
+    m: Arc<Match>,
+    ff: &FightFile,
+    fps: u32,
+    moves: Arts,
+) -> Result<DivePicture, ContentError> {
     if fps != 30 && fps != 60 {
         return Err(ContentError::Picture(PictureError::Recording(format!(
             "a Stage Dive is drawn at 30 or 60 frames a second, not {fps}"
@@ -50,6 +58,7 @@ pub fn build_dive_picture(m: Arc<Match>, ff: &FightFile, fps: u32) -> Result<Div
     }
     let art = DiveArt {
         fps,
+        moves,
         ..dive_art(&m, ff)?
     };
     let balls = balls(&m, ff)?;
@@ -87,6 +96,7 @@ fn dive_art(m: &Match, ff: &FightFile) -> Result<DiveArt, ContentError> {
         colors,
         request: request(m, ff),
         fps: 30,
+        moves: Arts::default(),
     })
 }
 
@@ -196,7 +206,7 @@ mod tests {
             let cfg = roster().iter().find(|f| f.name == name).expect("in the roster");
             assert_eq!(art.colors[0], cfg.color, "{name}");
             assert_eq!(art.rings, RINGS[..2].to_vec(), "{name}");
-            let pic = build_dive_picture(m, &ff, 30).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let pic = build_dive_picture(m, &ff, 30, Arts::default()).unwrap_or_else(|e| panic!("{name}: {e}"));
             let f = pic.frame(900);
             assert_eq!((f.w, f.h, f.c), (360, 640, 3), "{name}");
             assert!(f.data.iter().any(|&v| v != f.data[0]), "{name}: one colour");
@@ -207,8 +217,8 @@ mod tests {
     fn frames_repeat() {
         let ff = dive_file("teams", &[&["CELLO"; 3], &["TUBA"; 3]]);
         let m = played(&ff, 3);
-        let a = build_dive_picture(m.clone(), &ff, 30).expect("the picture");
-        let b = build_dive_picture(m, &ff, 30).expect("the picture again");
+        let a = build_dive_picture(m.clone(), &ff, 30, Arts::default()).expect("the picture");
+        let b = build_dive_picture(m, &ff, 30, Arts::default()).expect("the picture again");
         for f in [0, 450, 900, 1500, 1829] {
             let fa = a.frame(f);
             assert!(fa.data == a.frame(f).data, "frame {f} twice");
@@ -260,8 +270,8 @@ mod tests {
     fn draws_at_30_or_60_frames_a_second() {
         let ff = dive_file("duel", &[&["OBOE"], &["HORN"]]);
         let m = played(&ff, 0);
-        let at30 = build_dive_picture(m.clone(), &ff, 30).expect("30 fps");
-        let at60 = build_dive_picture(m.clone(), &ff, 60).expect("60 fps");
+        let at30 = build_dive_picture(m.clone(), &ff, 30, Arts::default()).expect("30 fps");
+        let at60 = build_dive_picture(m.clone(), &ff, 60, Arts::default()).expect("60 fps");
         assert_eq!(at30.nf(), 1830);
         assert_eq!(at60.nf(), 3660);
         // the same moment at either rate
@@ -273,7 +283,7 @@ mod tests {
             );
         }
         for fps in [0, 24, 25, 50, 120] {
-            let e = build_dive_picture(m.clone(), &ff, fps)
+            let e = build_dive_picture(m.clone(), &ff, fps, Arts::default())
                 .expect_err("refused")
                 .to_string();
             assert!(e.contains("30 or 60 frames a second"), "{fps}: {e}");

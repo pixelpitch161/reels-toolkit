@@ -65,6 +65,8 @@ pub struct Ball {
     /// The instrument's yaw in degrees; `None`: Boxing's wobble from the position (the art's yaw centre plus its
     /// swing times `sin(1.25 sx + 0.45 sz)` of the ball's world point in Boxing's ring axes, `scene::to_ring`).
     pub yaw: Option<f64>,
+    /// Added to that yaw: the instrument turned about its upright, degrees.
+    pub yaw_by: f64,
     /// Added to the art's roll (a tilt).
     pub roll: f64,
     /// Boxing's `sink` (0..1: sinks by 0.75 sink radii, shrinks by 0.35 sink, darkens).
@@ -91,6 +93,7 @@ impl Ball {
             scale: 1.0,
             glow: 0.0,
             yaw: None,
+            yaw_by: 0.0,
             roll: 0.0,
             sink: 0.0,
             squash: None,
@@ -294,6 +297,7 @@ impl Kit {
             let p = scene::to_ring(w[0], w[2]);
             yc + sw * dmath::sin(1.25 * p.0 + 0.45 * p.1)
         });
+        let yaw = yaw + ball.yaw_by;
         let gb = GlassBall {
             s,
             rp,

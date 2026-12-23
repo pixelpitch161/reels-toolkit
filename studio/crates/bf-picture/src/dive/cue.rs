@@ -173,6 +173,9 @@ pub struct Act {
     pub face: Option<Dir>,
     /// The squares its strike runs along, or shoots from: its row or three of them, or where the strings of its harp stand.
     pub row: Vec<Sq>,
+    /// It is a move with drawings of its own ([`super::moves`]): everything about it is told there, and only who is hit, and
+    /// where they all go, is here too.
+    pub own: bool,
 }
 
 /// A step: a hop from one square to the next.
@@ -282,6 +285,8 @@ pub struct Extras {
     pub carries: Vec<Carry>,
     /// Balls that shrink or grow: whose, and its size (1 as it is).
     pub sizes: Vec<(usize, Keys)>,
+    /// Hits by what stands on the stage, whoever's turn it is: on whom, and when.
+    pub hurts: Vec<(usize, f64)>,
 }
 
 /// A wall on one square. Walls of one kind on squares side by side are one wall.
@@ -480,6 +485,8 @@ pub struct Jump {
     pub turns: f64,
     /// How high over the floor it starts and lands, in floor units (100 a square).
     pub h: (f64, f64),
+    /// It is sent over the boards by a move with drawings of its own: it scuffs up dust on its way.
+    pub slides: bool,
 }
 
 /// A knocked-out fighter on the crowd's hands.

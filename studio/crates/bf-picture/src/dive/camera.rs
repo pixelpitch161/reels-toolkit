@@ -622,6 +622,10 @@ impl<'a> Film<'a> {
                 }
             }
         }
+        for &(who, t) in &cues.extras.hurts {
+            let t = (t - BEFORE * beat, t + AFTER * beat);
+            need(t.0, t.1, Subject::Fighter(who), Why::Walk);
+        }
         for o in &cues.outs {
             let who = Subject::Fighter(o.who);
             need(o.t - BEFORE * beat, o.lands + HELD * beat, who, Why::Out);
@@ -1290,6 +1294,10 @@ impl Shakes {
 
 /// When the first hit of `act` lands on somebody.
 fn first_hit(act: &Act) -> Option<f64> {
+    if act.own {
+        // (a move with drawings of its own strikes on the big beat, whatever it does before)
+        return act.does.iter().any(|d| struck(d).is_some()).then_some(act.t_one);
+    }
     let hits = act.does.iter().filter(|d| struck(d).is_some());
     hits.map(|d| d.t).min_by(f64::total_cmp)
 }
