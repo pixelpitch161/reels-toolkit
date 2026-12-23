@@ -10,7 +10,8 @@
 //! - LV3, DOUBLE TIME (2 shots): its marching trousers mark time under it, run off without it, kick the enemy with the
 //!   left boot, then with the right, find that nobody is in them, and run home.
 //! - LOW, COMPANY FRONT (wave): a whole row of marching notes with sousaphones round them falls in, steps off with the left
-//!   foot and does not go round anybody. A small one runs after them with its shako over its eyes.
+//!   foot and does not go round anybody. A small one runs after them with its shako over its eyes, trips over the first
+//!   ball they have trodden on and falls flat on it; the ball springs up again and throws it after the others.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
@@ -1278,14 +1279,17 @@ fn steps(fx: &mut Fx, s: &Strike) {
 
 /// How far a marcher gets in a beat (balls), and how big they are.
 const PACE: f64 = 3.5;
-const TALL: f64 = 0.6;
+const TALL: f64 = 0.8;
 /// When they step off.
 const STEP_OFF: f64 = -2.0;
 /// How far from one to the next in the row, at the least.
-const APART: f64 = 2.6;
+const APART: f64 = 3.5;
 /// How far before a ball the one who treads on it is on the blow: his boot comes down on its near edge, so that one sees
 /// whom he treads on; then he walks right over it.
 const TREADS: f64 = 0.95;
+
+/// How far one of the row that treads on nobody is behind.
+const LAGS: f64 = 1.5;
 
 /// The row: whether it comes down the page (else across it), and where each of them marches (its place in the row, and
 /// where he is on his way when `b` is 0).
@@ -1332,13 +1336,22 @@ impl Row {
         let lanes = lanes
             .into_iter()
             .map(|q| {
-                // the row bends so that each boot is on its ball on that ball's eighth
+                // the row bends so that each boot is on its ball on that ball's eighth; those who tread on nobody hang
+                // back a little, so that one sees the ball past them
                 let (mut sum, mut all) = (0.0, 0.0);
+                let near = hits.iter().map(|h| (h.0 - q).abs()).fold(APART, f64::min);
                 for &(at, on) in &hits {
                     let k = 1.0 / ((at - q) * (at - q) + 0.02);
                     (sum, all) = (sum + k * on, all + k);
                 }
-                (q, if all > 0.0 { sum / all } else { start })
+                (
+                    q,
+                    if all > 0.0 {
+                        sum / all - LAGS * near / APART
+                    } else {
+                        start
+                    },
+                )
             })
             .collect();
         Row { down, dir, lanes }
@@ -1363,11 +1376,11 @@ impl Row {
     }
 }
 
-/// One of the row: a note in the band's red coat, a sousaphone round it. `at` the ground under it, `bob`
-/// how far it is lifted by its step, `sunk` how far its shako has slipped down.
-fn marcher(fx: &mut Fx, at: P3, walk: Walk, bob: f64, sunk: f64, sway: f64) {
+/// One of the row: a note in the band's red coat, a sousaphone round it. It stands on the middle of `place`; `bob`
+/// how far it is lifted by its step, `sunk` how far its shako has slipped down (none: it has lost it).
+fn marcher(fx: &mut Fx, place: Place, walk: Walk, bob: f64, sunk: Option<f64>, sway: f64) {
     let Walk { dir, k, feet } = walk;
-    let mut t = Tool::new(Place::facing(at, 0.0).scaled(k, k));
+    let mut t = Tool::new(place.scaled(k, k));
     let hip = (0.0, HIPS - 0.12 + bob);
     let p = |x: f64, y: f64| (dir * x, hip.1 + y);
     let put = |i: usize| (dir * feet[i].0.0, ANKLE + feet[i].0.1);
@@ -1411,7 +1424,9 @@ fn marcher(fx: &mut Fx, at: P3, walk: Walk, bob: f64, sunk: f64, sway: f64) {
     )
     .metal();
     t.dot(p(0.0, 1.6), 0.46 * k, hex(0x201a2c));
-    dress(&mut t, p(0.0, 1.8 - 0.5 * sunk), 0.7 * k, dir * 0.7, sway);
+    if let Some(sunk) = sunk {
+        dress(&mut t, p(0.0, 1.8 - 0.5 * sunk), 0.7 * k, dir * 0.7, sway);
+    }
     t.taper(&coil(PI - 0.2, TAU + 0.2), 0.22 * k, 0.22 * k, BRASS).metal();
     // the bell over it all, turned to where they go
     let mouth = p(1.36, 2.66);
@@ -1484,14 +1499,14 @@ fn company_front(fx: &mut Fx, s: &Strike) {
         let sway = 0.5 * sin(s.b * TAU + 0.6 * i as f64);
         marcher(
             fx,
-            up((ground.0, ground.1 + 0.35 - 7.0 * drop), h),
+            Place::facing(up((ground.0, ground.1 + 0.35 - 7.0 * drop), h), 0.0),
             Walk {
                 dir: row.dir,
                 k: TALL,
                 feet,
             },
             bob,
-            0.0,
+            Some(0.0),
             sway,
         );
         fx.dust(
@@ -1528,9 +1543,21 @@ fn company_front(fx: &mut Fx, s: &Strike) {
     straggler(fx, s, &row);
 }
 
-/// The small one: late, twice as fast, its shako over its eyes; it falls over the first ball it meets, gets up and runs on.
+/// The small one: late, its shako over its eyes, two steps for each of theirs. It trips over the first ball they have
+/// trodden on and falls flat on it, brass and all; the ball springs up again and throws it after the others, head over
+/// heels and right into its shako.
 fn straggler(fx: &mut Fx, s: &Strike, row: &Row) {
-    let lane = (s.blows.first())
+    // its foot catches, it lies there on the beat, it is thrown, it lands
+    const TRIPS: f64 = 1.75;
+    const FLOP: f64 = 2.0;
+    const UP: f64 = 2.75;
+    const LANDS: f64 = 3.2;
+    /// How far before the ball its foot catches, and how far it is thrown.
+    const SHORT: f64 = 1.2;
+    const THROWN: f64 = 4.2;
+    const K: f64 = 0.6;
+    let first = s.blows.first();
+    let lane = first
         .and_then(|b| {
             (0..row.lanes.len()).min_by(|&i, &j| {
                 let q = if row.down { b.at.0 } else { b.at.1 };
@@ -1538,81 +1565,112 @@ fn straggler(fx: &mut Fx, s: &Strike, row: &Row) {
             })
         })
         .unwrap_or(0);
-    // it trips on the beat after the hit
-    const TRIPS: f64 = 1.5;
-    const UP: f64 = 2.25;
     let b = s.b;
-    let there = row.at(lane, 0.0);
-    let run = PACE * 1.25;
-    let on = TREADS
-        + if b < TRIPS {
-            run * (b - TRIPS)
-        } else if b < UP {
-            0.9 * eo(seg(b, TRIPS, TRIPS + 0.4))
-        } else {
-            0.9 + 1.5 * PACE * (b - UP)
-        };
     let way = row.way();
-    let ground = polar(there, way, on);
-    if b < -2.6 || !fx.seen(ground, 2.5) {
+    // the ball it falls on lies there, on the way of the first of the row
+    let ball = polar(row.at(lane, 0.0), way, TREADS);
+    let on = -SHORT
+        + if b < TRIPS {
+            PACE * (b - TRIPS)
+        } else if b < LANDS {
+            THROWN * seg(b, UP, LANDS)
+        } else {
+            THROWN + 2.0 * PACE * (b - LANDS)
+        };
+    // how far it lies: over its own feet slowly and then all at once, and up again as it is thrown
+    let lies = if b < UP {
+        ei(seg(b, TRIPS, FLOP))
+    } else {
+        1.0 - seg(b, UP, LANDS)
+    };
+    let mut ground = polar(ball, way, on);
+    if row.down {
+        // (it falls to the side it looks to: its belly on the ball all the same)
+        ground = (ground.0 - 1.4 * lies, ground.1 + SHORT * lies);
+    }
+    if b < -2.6 || !fx.seen(ground, 4.0) {
         return;
     }
-    let k = 0.42;
-    if (TRIPS..UP).contains(&b) {
-        // flat on its face, feet in the air; its shako rolls on
-        let fall = eo(seg(b, TRIPS, TRIPS + 0.3));
-        let kicks = 0.4 * sin(s.t * 26.0) * seg(b, TRIPS + 0.3, TRIPS + 0.5) * (1.0 - seg(b, UP - 0.2, UP));
-        let mut t = Tool::new(
-            Place::facing(
-                up(
-                    (ground.0, ground.1 + 0.2 - 1.2 * bump(seg(b, TRIPS, TRIPS + 0.3))),
-                    MID + 0.6,
-                ),
-                -row.dir * 1.45 * fall,
-            )
-            .scaled(k, k),
+    if let Some(hit) = first.filter(|b| !b.popped && !b.shielded) {
+        // the ball: flat again under it, and up
+        let flat = seg(b, FLOP - 0.04, FLOP + 0.06) * (1.0 - seg(b, UP, UP + 0.08));
+        let boing = ring(s.since(UP), 3.4, 0.7);
+        fx.pose(
+            hit.ball,
+            Pose {
+                off: (0.0, 0.3 * flat - 0.35 * boing.max(0.0)),
+                squash: -0.42 * flat + 0.28 * boing,
+                way: PI / 2.0,
+                ..Pose::REST
+            },
         );
-        let p = |x: f64, y: f64| (row.dir * x, y);
-        leg(&mut t, p(-0.1, 1.2), p(-0.3 + kicks, -0.1), 0.0, row.dir, k, true);
-        leg(&mut t, p(0.1, 1.2), p(0.3 - kicks, -0.1), 0.0, row.dir, k, false);
-        t.slab(&[p(-0.5, 1.1), p(-0.56, 2.2), p(0.56, 2.2), p(0.5, 1.1)], RED);
-        t.dot(p(0.0, 2.6), 0.48 * k, hex(0x201a2c));
-        fx.tool(t);
-        let roll = eo(seg(b, TRIPS, UP - 0.2));
-        shako(
-            fx,
-            up(off(ground, way, 1.4 + 1.5 * roll, 0.35), 0.9),
-            row.dir * TAU * 1.1 * roll + 1.5 * row.dir,
-            0.36,
-            0.3,
-        );
-        fx.dust(
-            polar(ground, way, 0.8),
-            1.2,
-            seg(s.since(TRIPS + 0.3), 0.0, 0.4),
-            s.seed + 90,
-        );
-        return;
     }
     let steps = b * 4.0;
+    let (roll, high, feet, bob, sunk) = if !(TRIPS..LANDS).contains(&b) {
+        (
+            0.0,
+            0.0,
+            gait(steps, 1.7, 0.8),
+            0.14 * bump(steps - steps.floor()),
+            Some(1.0),
+        )
+    } else if b < UP {
+        // there it lies and kicks
+        let kicks = sin(s.since(FLOP) * 24.0) * fade(s.since(FLOP), 0.4) * seg(b, FLOP, FLOP + 0.1);
+        let bounce = 0.08 * ring(s.since(FLOP), 5.0, 0.2);
+        let feet = [
+            ((0.3 + 0.35 * kicks, 0.5 * lies), -0.7 * lies),
+            ((-0.3 - 0.35 * kicks, 0.2 * lies), -0.5 * lies),
+        ];
+        let hat = if b < FLOP { Some(1.0) } else { None };
+        (1.5 * lies - bounce, 0.0, feet, 0.0, hat)
+    } else {
+        // head over heels
+        let u = seg(b, UP, LANDS);
+        let feet = [((0.5, 0.35), -0.4), ((-0.4, 0.2), 0.5)];
+        (lerp(1.5, TAU, u), 3.2 * bump(u), feet, 0.0, None)
+    };
     marcher(
         fx,
-        up((ground.0, ground.1 + 0.75), MID + 0.7),
+        Place::facing(up((ground.0, ground.1 + 0.6 - high), MID + 0.7), row.dir * roll),
         Walk {
             dir: row.dir,
-            k,
-            feet: gait(steps, 1.7, 0.8),
+            k: K,
+            feet,
         },
-        0.14 * bump(steps - steps.floor()),
-        1.0,
+        bob,
+        sunk,
         sin(s.t * 20.0),
     );
-    fx.dust(
-        (ground.0 - 0.4 * cos(way), ground.1 + 0.8),
-        0.6,
-        steps - steps.floor(),
-        s.seed + 95 + steps.abs() as u64,
-    );
+    if (FLOP..LANDS).contains(&b) {
+        // its shako rolls on, and waits where it will come down
+        let gone = eo(seg(b, FLOP, FLOP + 0.7));
+        let at = lerp(1.9, THROWN - SHORT, gone);
+        shako(
+            fx,
+            up(off(ball, way, at, 0.35 - 0.9 * bump(seg(b, FLOP, FLOP + 0.35))), 0.9),
+            row.dir * TAU * gone,
+            0.42,
+            0.3,
+        );
+    }
+    let dust = [(FLOP, 0.6, 1.7), (LANDS, THROWN - SHORT, 1.1)];
+    for (i, (at, on, r)) in dust.into_iter().enumerate() {
+        fx.dust(
+            polar(ball, way, on),
+            r,
+            seg(s.since(at), 0.0, 0.4),
+            s.seed + 90 + i as u64,
+        );
+    }
+    if !(TRIPS..LANDS).contains(&b) {
+        fx.dust(
+            (ground.0 - 0.4 * cos(way), ground.1 + 0.7),
+            0.7,
+            steps - steps.floor(),
+            s.seed + 95 + steps.abs() as u64,
+        );
+    }
 }
 
 /// What the row leaves: its steps in ranks over the half it marched on.
@@ -1626,7 +1684,7 @@ fn trodden(fx: &mut Fx, s: &Strike) {
             let a = seg(s.b, b, b + 0.1);
             let side = if n % 2 == 0 { 0.2 } else { -0.2 };
             let at = off(row.at(i, b), way, 0.45, side);
-            sole(fx, (at.0, at.1 + 0.4), way, 0.85, 0.8 * a);
+            sole(fx, (at.0, at.1 + 0.4), way, 1.05, 0.8 * a);
         }
     }
 }
