@@ -22,14 +22,16 @@ mod blows;
 mod can;
 mod cones;
 mod dad;
+mod everybody;
 mod gear;
+mod heap;
 mod hung;
+mod kids;
 /// The Vibraphone's drawing kit: places on the picture, eases, chance.
 #[path = "../vibraphone/draw.rs"]
 #[allow(dead_code, clippy::duplicate_mod)]
 mod kit;
 mod marks;
-#[allow(dead_code)] // the big star comes with EVERYBODY'S TURN
 mod pot;
 mod props;
 #[cfg(test)]
@@ -37,11 +39,13 @@ mod sheet;
 mod sprites;
 mod standard;
 mod sweets;
+mod wrecker;
 
 use act::{Act, Ball, Eyes, Foe, Pose, Poses, Scene, Thing};
 use can::{Can, On, Paper, Seen};
 use cones::Cones;
 use dad::Dad;
+use everybody::Everybody;
 use gear::Held;
 use hung::Hung;
 use kit::{lerp, lerp2, pop, ss};
@@ -81,6 +85,7 @@ pub(super) struct Party {
     dad: Dad,
     hung: Hung,
     standard: Standard,
+    everybody: Everybody,
 }
 
 impl Party {
@@ -99,9 +104,10 @@ impl Party {
             me.dad.read(e);
             me.hung.read(e);
             me.standard.read(e);
+            me.everybody.read(e);
         }
         me.dad.finish(&me.poses, p.show.grid.t_reassemble);
-        let acts: [&mut dyn Act; 1] = [&mut me.standard];
+        let acts: [&mut dyn Act; 2] = [&mut me.standard, &mut me.everybody];
         for a in acts {
             a.finish(p, k, &me.poses);
         }
@@ -109,8 +115,8 @@ impl Party {
     }
 
     /// Its turns, in the order they are asked.
-    fn all(&self) -> [&dyn Act; 1] {
-        [&self.standard]
+    fn all(&self) -> [&dyn Act; 2] {
+        [&self.standard, &self.everybody]
     }
 
     /// The turns that are on at `t`: from the bell until the hit that ends the fight, and then as long as each needs to clear
@@ -300,6 +306,10 @@ impl Party {
 
     pub(super) fn rope(&self, e: &Event) -> Option<f64> {
         self.all().iter().find_map(|a| a.rope(e))
+    }
+
+    pub(super) fn shakes(&self, e: &Event) -> Vec<(f64, f64)> {
+        self.all().iter().flat_map(|a| a.shakes(e)).collect()
     }
 
     /// More give on a rope.

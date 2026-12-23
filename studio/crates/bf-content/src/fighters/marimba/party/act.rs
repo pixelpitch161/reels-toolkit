@@ -25,7 +25,6 @@ pub(super) const NO_PEEKING: i64 = 1;
 pub(super) const YOUR_TURN: i64 = 2;
 #[allow(dead_code)]
 pub(super) const GRANDMAS_TURN: i64 = 3;
-#[allow(dead_code)]
 pub(super) const EVERYBODYS_TURN: i64 = 4;
 
 /// Who has the mallet.
@@ -164,7 +163,6 @@ impl Poses {
         self.0.is_empty()
     }
 
-    #[allow(dead_code)] // for the turns to come
     pub(super) fn all(&self) -> &[Pose] {
         &self.0
     }
@@ -433,6 +431,11 @@ pub(super) trait Act: Send + Sync {
 
     fn rope(&self, e: &Event) -> Option<f64> {
         None
+    }
+
+    /// More jolts of the camera that one of its events brings, each at its own time: when, and how hard.
+    fn shakes(&self, e: &Event) -> Vec<(f64, f64)> {
+        Vec::new()
     }
 
     /// How far side `s`'s rope at the height `y` gives at `t`, outward (ring units), at `u` along it (0 to 1).

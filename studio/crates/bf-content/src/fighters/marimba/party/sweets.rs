@@ -137,7 +137,13 @@ impl Sweets {
             "mb_eaten" => {
                 let no = e.i(3);
                 if let Some(s) = self.all.iter_mut().rev().find(|s| s.no == no && s.gone.is_none()) {
-                    s.gone = Some((e.t, e.i(4)));
+                    // (the children take one here and one there, not all of them in the same moment)
+                    let early = if e.i(4) == 2 {
+                        0.8 * rnd(400 + no.unsigned_abs(), 9)
+                    } else {
+                        0.0
+                    };
+                    s.gone = Some(((e.t - early).max(s.lies), e.i(4)));
                 }
             }
             _ => {}

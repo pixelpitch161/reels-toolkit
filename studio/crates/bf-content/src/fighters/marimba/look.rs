@@ -225,6 +225,13 @@ impl Look for MarimbaLook {
         DefaultLook.rope(p, e)
     }
 
+    fn shake_more(&self, _p: &PictureCtx, e: &Event) -> Vec<(f64, f64)> {
+        if self.party.on {
+            return self.party.shakes(e);
+        }
+        Vec::new()
+    }
+
     fn rope_give(&self, p: &PictureCtx, s: usize, y: f64, t: f64, u: &[f64], disp: &mut [f64]) {
         if self.party.on {
             self.party.give(p, s, y, t, u, disp);
