@@ -4,6 +4,8 @@
 //! [`show`] reads the fight, [`monkey`] draws the toy as a [`monkey::Pose`] says, [`act`] says which pose that is, [`foe`] what the claps make of the enemy;
 //! [`empty`], [`hat`] and [`applause`] are its specials, [`ends`] what comes before the bell and after the K.O., [`panel`] its VS card.
 
+use std::sync::OnceLock;
+
 use bf_core::event::Event;
 use bf_picture::bold::HitSize;
 use bf_picture::camera::{Cam, V3};
@@ -38,6 +40,8 @@ struct Item(Lay, f64);
 struct Drawn {
     back: Lay,
     front: Lay,
+    /// What is to be seen of the giant behind the ring, once the ropes are drawn.
+    giant: OnceLock<Option<Lay>>,
 }
 
 /// Everything of the second form, for one fight.
@@ -113,7 +117,11 @@ impl Windup {
                 back.edge(1, RIM);
                 front.edge(1, RIM);
             }
-            Box::new(Drawn { back, front })
+            Box::new(Drawn {
+                back,
+                front,
+                giant: OnceLock::new(),
+            })
         });
         any.downcast_ref::<Drawn>().expect("nobody else writes its memo")
     }
@@ -183,6 +191,7 @@ impl Windup {
 
     pub fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         let t = p.fx_clock(f.t);
+        applause::floor(&self.show, f, t, arr);
         hat::floor(&self.show, f, t, arr);
         foe::floor(&self.show, f, t, arr);
         empty::floor(&self.show, f, t, arr);
@@ -192,12 +201,23 @@ impl Windup {
         false
     }
 
+    pub fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &Img<f32>) {
+        let t = p.fx_clock(f.t);
+        self.toy(p, f)
+            .giant
+            .get_or_init(|| applause::before_all(&self.show, f, t, arr));
+    }
+
     pub fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, _drawn: &[DrawnBall]) {
         let t = p.fx_clock(f.t);
+        if let Some(l) = self.toy(p, f).giant.get().and_then(Option::as_ref) {
+            l.on(img, 0.9);
+        }
         for l in foe::over(&self.show, f, t)
             .into_iter()
             .chain(empty::over(&self.show, f, t))
             .chain(hat::over(&self.show, f, t))
+            .chain(applause::over(p, &self.show, f, t))
         {
             l.on(img, 1.0);
         }
@@ -205,7 +225,7 @@ impl Windup {
 
     pub fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
         let t = p.fx_clock(t);
-        !self.mine(kk) && empty::hides(&self.show, t)
+        !self.mine(kk) && empty::hides(&self.show, t) || applause::hides(&self.show, self.mine(kk), t)
     }
 
     /// What is in the enemy's glass, over its instrument.
@@ -219,7 +239,9 @@ impl Windup {
     /// Its head, its arms and its cymbals pass in front of the HP rings.
     pub fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
         let st = &f.fs[self.show.k];
-        let mut out = hat::covers(&self.show, f, p.fx_clock(f.t));
+        let t = p.fx_clock(f.t);
+        let mut out = hat::covers(&self.show, f, t);
+        out.extend(applause::covers(p, &self.show, f, t));
         if !st.vis || st.shattered {
             return out;
         }

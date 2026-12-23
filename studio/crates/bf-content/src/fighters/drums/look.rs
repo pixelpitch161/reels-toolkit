@@ -331,15 +331,15 @@ impl DrumsLook {
 
 impl Look for DrumsLook {
     fn spark_big(&self) -> &[&str] {
-        &["pulse", "slam"]
+        &["pulse", "slam", "snap", "boom", "crash"]
     }
 
     fn flash_hits(&self) -> &[&str] {
-        &["pulse", "slam"]
+        &["pulse", "slam", "boom", "crash"]
     }
 
     fn fringe_hits(&self) -> &[&str] {
-        &["slam"]
+        &["slam", "boom", "crash"]
     }
 
     /// A hit on CRASH CYMBAL: a bronze spray.
@@ -551,7 +551,11 @@ impl Look for DrumsLook {
 
     /// DOUBLE KICK: the beater, a tap an 8th early, then the stomp.
     fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _depth: &mut Img<f32>) {
-        if p.bold || self.windup.is_some() {
+        if let Some(w) = &self.windup {
+            w.over_ring(p, f, arr);
+            return;
+        }
+        if p.bold {
             // the bold beater is drawn after the grade
             return;
         }

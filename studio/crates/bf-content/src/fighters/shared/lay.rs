@@ -218,6 +218,20 @@ impl Lay {
         }
     }
 
+    /// Keeps only the frame's pixels of which `keep` says so (x, y, its colour).
+    pub fn only_where(&mut self, keep: impl Fn(usize, usize, Rgb) -> bool) {
+        for j in 0..self.h {
+            for i in 0..self.w {
+                let (x, y) = (self.x0 + i, self.y0 + j);
+                let q = &mut self.px[(j * self.w + i) as usize];
+                let on = x >= 0 && y >= 0 && x < W as i32 && y < H as i32;
+                if q.is_some_and(|c| !on || !keep(x as usize, y as usize, c)) {
+                    *q = None;
+                }
+            }
+        }
+    }
+
     /// Takes out everything below the row `y`.
     pub fn above(&mut self, y: f64) {
         let y = y.round() as i32;
