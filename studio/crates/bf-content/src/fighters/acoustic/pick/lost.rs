@@ -177,7 +177,7 @@ struct Bit {
 }
 
 fn bit(i: u64) -> Bit {
-    let front = i % 4 == 0;
+    let front = i.is_multiple_of(4);
     let a = if front { PI * rnd(i, 1) } else { TAU * rnd(i, 1) };
     let r = if front {
         0.35 + 0.65 * rnd(i, 2)

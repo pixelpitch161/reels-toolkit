@@ -253,6 +253,7 @@ impl Smash {
     }
 
     /// The pieces of a guitar, `age` seconds after it broke at `at` (ring frame), thrown along `u` with force `f`.
+    #[allow(clippy::too_many_arguments)]
     fn pieces(
         &self,
         s: &Scene<'_>,

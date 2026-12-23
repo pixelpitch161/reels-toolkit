@@ -593,7 +593,7 @@ pub(super) fn piece(arr: &mut Img<f32>, g: &Guitar, i: usize, c: P2, th: f64, k:
             let far = 7.0 + 3.0 * (i % 3) as f64;
             poly(
                 &[(-far, -1.5), (far, 0.0), (-far, 2.0)],
-                if i % 2 == 0 { FRESH } else { g.top[1] },
+                if i.is_multiple_of(2) { FRESH } else { g.top[1] },
             );
         }
     }
