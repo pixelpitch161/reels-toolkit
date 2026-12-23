@@ -495,6 +495,12 @@ pub const LOVE_AT_FIRST_SHOT: &str = "LOVE AT FIRST SHOT";
 pub const TAKE_A_BOW: &str = "TAKE A BOW";
 pub const LAST_TRY: &str = "LAST TRY, HONEST";
 
+/// The names the TIMPANI's three specials are shown by from its second form on (its rework, Dec 23, 2026, the flying
+/// saucer): they took the places of PEDAL SLIDE, CROSS-STICKING and FULL SET, whose roster names stay form 1's.
+pub const HOLY_COW: &str = "HOLY COW";
+pub const CROP_CIRCLE: &str = "CROP CIRCLE";
+pub const MOTHERSHIP: &str = "MOTHERSHIP";
+
 /// The name the move `name` of the fighter `fighter` is shown by in its form `form` (a fight's `forms` entry; 0 or
 /// 1 for a fighter as it was): the roster's, unless a rework renamed it. Every `ability` and `setup` event of a
 /// fight carries this name.
@@ -507,6 +513,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("CELLO", "VIBRATO") if form >= 2 => LOVE_AT_FIRST_SHOT,
         ("CELLO", "PRELUDE") if form >= 2 => TAKE_A_BOW,
         ("CELLO", "SWAN SONG") if form >= 2 => LAST_TRY,
+        ("TIMPANI", "PEDAL SLIDE") if form >= 2 => HOLY_COW,
+        ("TIMPANI", "CROSS-STICKING") if form >= 2 => CROP_CIRCLE,
+        ("TIMPANI", "FULL SET") if form >= 2 => MOTHERSHIP,
         _ => name,
     }
 }

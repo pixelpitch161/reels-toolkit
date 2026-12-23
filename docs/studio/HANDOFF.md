@@ -1240,7 +1240,8 @@ One of the ten Boxing reworks of 2026-12-23 (no pick rounds: a brainstorm among 
 owner's okay). Design: `2026-12-23-cello-rework-design.md`. An archer with a cello bow: it aims at the fruit on the enemy's
 head all fight long, hits the enemy every time and plays innocent. It never speaks (the owner, Dec 23: no fighter says
 anything in its attacks): `Manner` in `form2/shot.rs` has the three things it does with its hat instead.
-`latest_form("CELLO")` is 2, so a new fight in the app gets it; a fight with `forms = [1, n]`, or without `rework`, is the Cello it always was.
+`latest_form("CELLO")` is 2, so a new fight in the app gets it; a fight with `forms = [1, n]`, or without `rework`, is
+the Cello it always was.
 
 - **The engine** is `bf-sim/src/brain/cello.rs` (HOLD STILL: the plant, the locked line, the arrow, the nail in the ropes,
   the run round the ring; and who holds whom) and `brain/cello/{love,bow,last}.rs` (the three specials), tests in
@@ -1268,6 +1269,33 @@ anything in its attacks): `Manner` in `form2/shot.rs` has the three things it do
 - **Dev fights:** `fights/dev/cello_tell.toml` (v ALTO SAX, all four moves, the arrow that goes up, K.O. on the last DUM),
   `cello_tell_low.toml` (the enemy survives LAST TRY, HONEST, then the cherry), `cello_tell_kiss.toml` (LOVE AT FIRST SHOT
   misses, the post kisses).
+
+### The Timpani, reworked (Dec 23)
+
+Design: `2026-12-23-timpani-rework-design.md`. THE FLYING SAUCER: a UFO that came for a cow. One of the ten boxing reworks made
+without pick rounds. `latest_form("TIMPANI")` is 2, so a new fight in the app gets the reworked Timpani; a fight with
+`forms = [1, n]`, or without `rework`, is the Timpani it always was (the two kettles).
+
+- **The engine** is `bf-sim/src/brain/timpani.rs` (ABDUCTION, the loop of one bar, its hooks; tests in
+  `brain/timpani/tests.rs`) and `brain/timpani/{cow,holy,crop,mother}.rs` (the cow and the three specials; their state
+  is inside `f.brain.timpani`). `TUNE` scales every damage number, `FRAIL` what it takes. `timpani::holds` keeps the
+  enemy's specials waiting while one of its own runs; `timpani::beyond` says when nothing reaches it.
+- **The names.** The specials show as HOLY COW, CROP CIRCLE and MOTHERSHIP from form 2 on (`bf_core::roster::shown_move`);
+  the roster keeps form 1's.
+- **The picture** is `bf-content/src/fighters/timpani/saucer/` (its `mod.rs` says which file draws what), bold look only,
+  drawn from the `tk_`, `tkb_`, `tkc_` and `tkd_` events. The engine tells it 30 times a second how high everything is
+  (`tk_pose`). Everything is laid on `kit::Sheet`s, whole pixels with one ink outline. The drum is a real solid
+  (`craft::Drum`, a ray per pixel), so it tips, swells and shows its hatch. `beats.rs` repeats the engine's beats; its
+  test holds the two together.
+- **The sound** is `sound_form2.rs`; `Sound::play_with` lends it the enemy's instrument for the moo in HOLY COW.
+- **Nobody speaks** in its attacks: no bubbles, no written lines (Aedan, Dec 23: "I don't want the fighters to 'speak' during
+  their attacks or moves").
+- **Near-black floors** (`PictureCtx::dark_floor`) swallow a shadow: there its shadows are pale pools and its dents have a
+  light edge.
+- **Balance.** `TUNE` 2.4 and `FRAIL` 2.0: `ballfight pairs --only TIMPANI --dmg 0.45 --seeds 12` gives 61% wins over the 59
+  others, 3% without a K.O., K.O. at 39 s. The Cimbasso lands nothing on it in 17 of 24 fights, the Bari Sax in 3. Every
+  hit has dice (42% either way), so Auto-balance has something to work with: of its 12 most one-sided pairs 11 end
+  within 40 to 60%, the Electric Guitar at 62%.
 
 ### The try-out workbench (for the next fighters' pages)
 

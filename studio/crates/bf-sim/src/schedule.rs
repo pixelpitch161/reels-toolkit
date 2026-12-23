@@ -909,6 +909,9 @@ impl Schedule {
             if crate::brain::cello::on(fight, k) {
                 crate::brain::cello::step(fight, k, dt);
             }
+            if crate::brain::timpani::on(fight, k) {
+                crate::brain::timpani::step(fight, k, dt);
+            }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);
             } else if swallow::is(fight, k) {
@@ -1169,6 +1172,8 @@ impl Schedule {
         crate::brain::vibraphone::hold(fight);
         // and whoever a CELLO has on its arrow or in a special
         crate::brain::cello::hold(fight);
+        // and so is whoever hangs in a TIMPANI's light
+        crate::brain::timpani::hold(fight);
 
         // whatever else has pushed it, an enemy that a GLOCKENSPIEL's special carries is where the special has it
         crate::brain::glockenspiel::keep(fight);
