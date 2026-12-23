@@ -1,6 +1,6 @@
-# BALLFIGHT Studio: handoff brief (updated Dec 18)
+# BALLFIGHT Studio: handoff brief (updated Dec 23)
 
-## Status (Dec 18, version 1.31.0 and the Voice): the packaged Studio, 50 fighters, 62 themes, the music system, the bold effects, the sound upgrade (Voice Engine 2), the fight rework
+## Status (Dec 23, version 1.32.0 and the seven fighters of Dec 22): the packaged Studio, 57 fighters, 62 themes, the music system, the bold effects, the sound upgrade (Voice Engine 2), the fight rework
 
 **Rust is now the source of truth for BALLFIGHT. The Python kit in `projects/ballfight/` is a frozen archive: it is
 kept so old episodes replay, and no new work goes there.** Its README is not edited by this build (nothing under
@@ -19,7 +19,8 @@ Removal is a button in Settings; it keeps settings, the queue, logs and every vi
 
 **What it can make.** Any of the 3,192 pairings (57 fighters, each against each of the other 56, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
-sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
+sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`. That
+is Boxing: Bar Fight plays the fighters it has moves for (its section below, "Who it offers").
 
 **The roster** (counted from the registry: `bf_content::registry::PORTED` holds 57 names,
 `bf_content::themes::PORTED_THEMES` 62).
