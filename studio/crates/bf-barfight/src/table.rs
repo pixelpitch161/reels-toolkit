@@ -1809,23 +1809,23 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Harp (Strings): The strings, strings in front of the ball it hit
+    // Harp (Strings): Glissando, slides over on ice and slaps with its tail; the ice piles up in front of the ball it hit
     Kit {
         fighter: "HARP",
         attack: Attack {
-            name: "The strings",
+            name: "Glissando",
             flight: Flight::Curve,
             landing: Landing::MakesCover,
             beats: &[(0, 1.0)],
             lobs: false,
         },
         specials: [
-            // PLUCK: seven strings plucked in a fan
+            // HARP SEAL: the seal bends into a harp and shoots five herrings off its strings, then eats them
             Special {
                 level: Level::Lv2,
-                name: "PLUCK",
+                name: "HARP SEAL",
                 form: Form::Fan,
-                beats: &[(0, 0.3), (1, 0.3), (2, 0.3), (3, 0.3), (4, 0.3), (5, 0.3), (6, 0.3)],
+                beats: &[(0, 0.42), (1, 0.42), (2, 0.42), (3, 0.42), (4, 0.42)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -1833,10 +1833,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: Some(Manner::DealtOut),
             },
-            // ANGEL WINGS: wings fold over the side
+            // SEALED: an envelope round every ball of its side; the seal stamps the enemy into golden wax
             Special {
                 level: Level::Lv3,
-                name: "ANGEL WINGS",
+                name: "SEALED",
                 form: Form::Shield,
                 beats: &[(0, 1.0)],
                 power: 1.0,
@@ -1846,10 +1846,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // 47 STRINGS: all 47 strings sweep across the enemy side
+            // ORCA-STRA: a row of orcas swims across the enemy side after the fish
             Special {
                 level: Level::Low,
-                name: "47 STRINGS",
+                name: "ORCA-STRA",
                 form: Form::Wave,
                 beats: &[(0, 1.0)],
                 power: 1.25,
@@ -1873,7 +1873,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // FACEPALM: a bent palm tree slaps, and its coconuts come down all round, one on the slapped ball too
+            // FACEPALM: a bent palm tree slaps, its coconuts come down all round
             Special {
                 level: Level::Lv2,
                 name: "FACEPALM",
@@ -1886,7 +1886,7 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // FLOOR IS LAVA: it jumps on the enemy, and a beat later it has ridden it over the lava like a surfboard
+            // FLOOR IS LAVA: it jumps on the enemy and rides it over the lava
             Special {
                 level: Level::Lv3,
                 name: "FLOOR IS LAVA",

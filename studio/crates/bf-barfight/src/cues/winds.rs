@@ -453,13 +453,13 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "HARP",
         winds: [
-            // The strings
+            // Glissando
             Wind::from(&[A1, A2], A4),
-            // PLUCK
+            // HARP SEAL
             Wind::by_path(&[A1]),
-            // ANGEL WINGS
+            // SEALED
             Wind::by_path(&[A1]),
-            // 47 STRINGS
+            // ORCA-STRA
             Wind::by_path(&[A1]),
         ],
     },
