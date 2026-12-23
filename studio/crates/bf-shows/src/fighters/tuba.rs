@@ -122,16 +122,15 @@ fn toll(fx: &mut Fx, s: &Strike, shot: &Shot) {
         0.7
     };
     let turned = way + swing + side * (fly * 1.25 * TAU + 1.2 * eo(rolls));
-    // its sound: fat hoops out to where it reaches
-    for i in 0..2 {
-        let u = seg(age, 0.12 * f64::from(i) - 0.02, 0.5 + 0.12 * f64::from(i));
+    // its sound: a fat hoop out to where it reaches, and a thin one as it tolls again
+    for (from, w, col) in [(-0.02, 0.44, GOLD), (0.26, 0.2, WHITE)] {
+        let u = seg(age, from, from + 0.5);
         if u > 0.0 && u < 1.0 {
-            let out = r * (0.62 + 0.52 * eo(u));
             fx.ring3(
                 up(c, LOW),
-                out,
-                0.46 * (1.0 - 0.7 * u),
-                if i == 1 { WHITE } else { GOLD },
+                r * (0.62 + 0.52 * eo(u)),
+                w * (1.0 - 0.7 * u),
+                col,
                 (1.0 - u) * 1.8,
             );
         }
@@ -144,7 +143,7 @@ fn toll(fx: &mut Fx, s: &Strike, shot: &Shot) {
         0.9 * (1.0 - s.on(2.6, 4.2)),
         s.seed,
     );
-    if age < 0.7 {
+    if fly < 0.4 {
         for dir in [-1.0, 1.0] {
             // the shakes on both its sides
             for i in 0..2 {
@@ -157,7 +156,7 @@ fn toll(fx: &mut Fx, s: &Strike, shot: &Shot) {
                     a + 0.45,
                     0.2,
                     WHITE,
-                    (1.0 - fly) * 0.95,
+                    0.95 * (1.0 - 2.5 * fly),
                 );
             }
         }

@@ -197,6 +197,9 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
                 for b in &s.blows {
                     hit::land(&mut fx, &s, b, &act.hit);
                 }
+                for shot in &s.shots {
+                    hit::blocked(&mut fx, &s, shot, &act.hit);
+                }
             }
         }
         // what it left on balls: it goes off with the shared hit, turns later

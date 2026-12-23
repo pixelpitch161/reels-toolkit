@@ -10,10 +10,10 @@
 
 use bf_core::dmath;
 
-use super::air::{INK, WHITE, mix};
+use super::air::{INK, WHITE, hex, mix};
 use super::fx::{DUST, FRIENDLY, Fx, Pose, SCRAP, torn, up};
 use super::geom::{P, PI, TAU, bump, ei, eo, fade, off, polar, ring, rnd, seg, sin};
-use super::scene::{Blow, Size};
+use super::scene::{Blow, On, Shot, Size};
 use super::{LOW, MID, Place, Strike};
 use crate::camera::V3;
 use bf_barfight::kit::Level;
@@ -77,6 +77,9 @@ impl Hit {
 pub fn colour(s: &Strike, b: &Blow, own: Option<V3>) -> V3 {
     if b.friendly { FRIENDLY } else { own.unwrap_or(s.col) }
 }
+
+/// The ink a struck note spills.
+const SPILT: V3 = hex(0x2b2440);
 
 /// How long the shared hit shows after it lands, seconds.
 pub(super) const LASTS_S: f64 = 1.1;
@@ -173,21 +176,68 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
     }
 }
 
+/// What a shot that a note stops does to the note, as much as `hit` says: the same blow, smaller, and in ink. It bursts
+/// out of the note round the place and scraps of the paper fly.
+pub(super) fn blocked(fx: &mut Fx, s: &Strike, shot: &Shot, hit: &Hit) {
+    if shot.on != On::Note || !(0.0..LASTS_S).contains(&shot.age) {
+        return;
+    }
+    let (age, now) = (shot.age, s.now - (s.age - shot.age));
+    let (p, way) = shot.at(1.0);
+    let k = 0.7 * special(s);
+    let seed = s.seed ^ (shot.i as u64 * 131 + 77);
+    if hit.star > 0.0 {
+        fx.crown(up(p, LOW), 2.0 * k * hit.star, (now + 0.05) / 0.55, SPILT, seed);
+        fx.star(up(p, LOW), 1.25 * k * hit.star, mix(SCRAP, INK, 0.3), now, seed + 1);
+    }
+    if hit.light > 0.0 {
+        fx.flash(up(p, 1.9), hit.col.unwrap_or(s.col), 1.2 * hit.light, 2.4, now);
+        fx.shock(p, 2.6 * k, seg(age, 0.0, 0.34), SPILT);
+    }
+    // (as the picture lets go)
+    if age > 0.012 {
+        let back = Some(way + PI);
+        fx.splash(
+            up(p, 0.6),
+            back,
+            age,
+            0.55,
+            (6.0 * hit.chips).round() as u64,
+            6.5,
+            SPILT,
+            seed + 2,
+        );
+        fx.scraps(
+            up(p, 0.5),
+            age,
+            0.7,
+            (4.0 * hit.dust).round() as u64,
+            5.5,
+            SCRAP,
+            seed + 3,
+        );
+    }
+}
+
 /// Which size of the shared hit the blow `b` of the strike `s` has, and how many times that a special makes it.
 fn weight(s: &Strike, b: &Blow) -> (usize, f64) {
-    let special = match s.level {
-        None => 1.0,
-        Some(Level::Lv2) => 1.05,
-        Some(Level::Lv3) => 1.12,
-        Some(Level::Low) => 1.25,
-    };
     // (a special never hits small)
     let size = if s.level.is_some() {
         b.size.max(Size::Middle)
     } else {
         b.size
     };
-    (size as usize, special)
+    (size as usize, special(s))
+}
+
+/// How many times as big as an ordinary attack's a special makes the shared hit.
+fn special(s: &Strike) -> f64 {
+    match s.level {
+        None => 1.0,
+        Some(Level::Lv2) => 1.05,
+        Some(Level::Lv3) => 1.12,
+        Some(Level::Low) => 1.25,
+    }
 }
 
 /// The ball the blow `b` strikes, `k` as hard as its size says: pressed flat against it and trembling while the picture

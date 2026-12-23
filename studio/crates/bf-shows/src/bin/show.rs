@@ -13,8 +13,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Arc;
 
-use bf_barfight::kit::{KITS, Level};
+use bf_barfight::kit::{Form, KITS, Level};
 use bf_barfight::page::BALL_R;
+
 use bf_barfight::{Match, Play, Turn};
 use bf_content::{bar_match, build_bar_picture_with, starter};
 use bf_core::fightfile::{BarSettings, FightFile, Game};
@@ -45,6 +46,8 @@ const HELP: &str = "show FIGHTER [options]
   --side B        it fights from the right-hand side
   --balls N       how many balls a side (3)
   --bpm N         the tempo (118)
+  --end WORD      a turn that ends so: hit (the default: a ball that stays), pop, dome, friend, note (one stopped it),
+                  miss, or many (three balls or more)
   --pick N        the Nth fitting turn instead of the first (1)
   --strip FILE    one attack moving, at 30 frames a second, into an .mp4 or a .gif (needs ffmpeg), or a folder of PNGs
   --slow N        the strip this many times slower
@@ -71,6 +74,28 @@ const CLOSER: [f64; 16] = [
     -3.6, -2.9, -2.1, -1.4, -0.7, -0.2, 0.0, 0.27, 0.4, 0.55, 0.75, 1.02, 1.3, 1.9, 2.7, 3.8,
 ];
 
+/// How a turn to look at ends.
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    Hit,
+    Pop,
+    Dome,
+    Friend,
+    Note,
+    Miss,
+    Many,
+}
+
+const ENDS: [(End, &str); 7] = [
+    (End::Hit, "hit"),
+    (End::Pop, "pop"),
+    (End::Dome, "dome"),
+    (End::Friend, "friend"),
+    (End::Note, "note"),
+    (End::Miss, "miss"),
+    (End::Many, "many"),
+];
+
 /// What the bench's camera looks at instead of following the strike.
 #[derive(Clone, Copy)]
 enum Look {
@@ -93,6 +118,7 @@ struct Opts {
     right: bool,
     balls: u8,
     bpm: f64,
+    end: End,
     pick: usize,
     strip: Option<PathBuf>,
     slow: usize,
@@ -174,12 +200,17 @@ fn opts() -> Result<Option<Opts>, String> {
         right: false,
         balls: 3,
         bpm: 118.0,
+        end: End::Hit,
         pick: 1,
         strip: None,
         slow: 1,
         out: None,
     };
-    let mut words = std::env::args().skip(1);
+    // (`--at=-1,0` is `--at -1,0`)
+    let mut words = std::env::args().skip(1).flat_map(|w| match w.split_once('=') {
+        Some((option, value)) if option.starts_with("--") => vec![option.to_string(), value.to_string()],
+        _ => vec![w],
+    });
     while let Some(word) = words.next() {
         let mut value = || words.next().ok_or(format!("{word} needs a value"));
         match word.as_str() {
@@ -219,6 +250,13 @@ fn opts() -> Result<Option<Opts>, String> {
             "--side" => o.right = value()?.eq_ignore_ascii_case("b"),
             "--balls" => o.balls = number(&value()?)? as u8,
             "--bpm" => o.bpm = number(&value()?)?,
+            "--end" => {
+                let v = value()?.to_lowercase();
+                let found = ENDS.iter().find(|(_, name)| *name == v);
+                o.end = found
+                    .ok_or(format!("no end {v}: hit, pop, dome, friend, note, miss or many"))?
+                    .0;
+            }
             "--pick" => o.pick = (number(&value()?)? as usize).max(1),
             "--strip" => o.strip = Some(value()?.into()),
             "--slow" => o.slow = (number(&value()?)? as usize).max(1),
@@ -306,7 +344,7 @@ fn find(o: &Opts, wanted: &[(Which, &str)]) -> Result<Vec<(Which, Scene)>, Strin
                 if best[j].is_some() || turn.side.index() != me || !plays(turn, *which) {
                     continue;
                 }
-                if fits(&m, turn) {
+                if fits(&m, turn, o.end) {
                     left[j] -= 1;
                     if left[j] == 0 {
                         best[j] = Some((Arc::clone(&m), seed, k));
@@ -322,6 +360,12 @@ fn find(o: &Opts, wanted: &[(Which, &str)]) -> Result<Vec<(Which, Scene)>, Strin
     for (j, (which, name)) in wanted.iter().enumerate() {
         let (m, seed, k) = (best[j].clone().or(any[j].clone()))
             .ok_or(format!("{} never fired its {name} in 400 matches against {vs}", o.name))?;
+        if best[j].is_none() && o.end != End::Hit {
+            return Err(format!(
+                "{}'s {name} never ended so in 400 matches against {vs}",
+                o.name
+            ));
+        }
         let pic = match made.iter().find(|(s, _)| *s == seed) {
             Some((_, pic)) => Arc::clone(pic),
             None => {
@@ -401,19 +445,34 @@ fn plays(turn: &Turn, which: Which) -> bool {
     }
 }
 
-/// Whether the turn shows its attack well: it hits on the one, no friend, no dome, and what it hits stays.
-fn fits(m: &Match, turn: &Turn) -> bool {
+/// Whether the turn shows its attack well and ends as `end` says; a plain hit is one on the one, on no friend and no
+/// dome, and what it hits stays.
+fn fits(m: &Match, turn: &Turn, end: End) -> bool {
     let mine: Vec<_> = turn.hits.iter().filter(|h| h.from_turn == turn.n).collect();
-    let many = m.balls.iter().filter(|b| b.side != turn.side).count() > 1;
-    let form = match &turn.play {
-        Play::Special { form, .. } => format!("{form:?}"),
-        _ => String::new(),
-    };
-    let enough = if form == "EveryBall" && many { 2 } else { 1 };
-    mine.len() >= enough
-        && (mine.first()).is_some_and(|h| h.t == turn.t_one && !h.popped)
-        && mine.iter().all(|h| !h.friendly && !h.shielded)
-        && (turn.aim.as_ref()).is_none_or(|a| (80.0..560.0).contains(&a.y))
+    let first = mine.first();
+    let level_with_the_middle = (turn.aim.as_ref()).is_none_or(|a| (80.0..560.0).contains(&a.y));
+    match end {
+        End::Hit => {
+            let many = m.balls.iter().filter(|b| b.side != turn.side).count() > 1;
+            let every = matches!(
+                turn.play,
+                Play::Special {
+                    form: Form::EveryBall,
+                    ..
+                }
+            );
+            mine.len() >= if every && many { 2 } else { 1 }
+                && first.is_some_and(|h| h.t == turn.t_one && !h.popped)
+                && mine.iter().all(|h| !h.friendly && !h.shielded)
+                && level_with_the_middle
+        }
+        End::Pop => first.is_some_and(|h| h.popped && !h.friendly),
+        End::Dome => first.is_some_and(|h| h.shielded),
+        End::Friend => first.is_some_and(|h| h.friendly),
+        End::Note => mine.is_empty() && turn.bites.iter().any(|b| b.t == turn.t_one),
+        End::Miss => mine.is_empty() && turn.bites.is_empty(),
+        End::Many => mine.len() >= 3,
+    }
 }
 
 impl Scene {
@@ -439,6 +498,8 @@ impl Scene {
         let landed = (turn.hits.iter().rev())
             .find(|h| h.from_turn == turn.n && h.t <= self.time(b.max(0.0)) + 1e-6)
             .map(|h| (m.balls[h.ball].x, m.balls[h.ball].y))
+            // (stopped by a note: there)
+            .or_else(|| shot_head(m, turn, turn.t_one).map(|p| (p[0], p[1])))
             .or(turn.aim.as_ref().map(|a| (a.x, a.y)))
             .unwrap_or(me);
         let blast = (turn.marks.iter()).find(|k| k.r > 40.0).map(|k| (k.x, k.y));

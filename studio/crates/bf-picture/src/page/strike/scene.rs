@@ -23,6 +23,19 @@ pub struct Stand {
     pub at: P,
 }
 
+/// What a shot lands on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum On {
+    /// A ball: its hit is one of [`Strike::blows`].
+    Ball,
+    /// The dome of a ball, which takes it whole and breaks.
+    Dome,
+    /// A note, which it is stopped by and bites.
+    Note,
+    /// The bare page: nothing stopped it.
+    Page,
+}
+
 /// One thing the shooter's shot sends flying, from the ball it leaves to where it lands: a burst has one an eighth, a
 /// chain one a jump, a split one a piece.
 #[derive(Clone, Debug, PartialEq)]
@@ -43,6 +56,8 @@ pub struct Shot {
     pub way: f64,
     /// How long its way is up to where it lands, in balls.
     pub len: f64,
+    /// What it lands on: on a note or a dome the same thing strikes, smaller.
+    pub on: On,
     /// How far along its way its head is, in balls.
     flown: f64,
     pts: Arc<[P]>,
@@ -535,6 +550,7 @@ fn shots_of(d: &Draw, k: usize, u: f64) -> Vec<Shot> {
                 head: (head[0] / u, head[1] / u),
                 way: if p == q { 0.0 } else { angle((p[0], p[1]), (q[0], q[1])) },
                 len: first / u,
+                on: lands_on(turn, at(first), landed + shift),
                 flown: flown / u,
                 pts: Arc::clone(&pts),
                 along: Arc::clone(&along),
@@ -542,6 +558,19 @@ fn shots_of(d: &Draw, k: usize, u: f64) -> Vec<Shot> {
         }
     }
     out
+}
+
+/// What the shot of `turn` that lands at the page point `p` at the time `t` lands on.
+fn lands_on(turn: &Turn, p: [f64; 2], t: f64) -> On {
+    let near = |x: f64, y: f64, r: f64| dist((x, y), (p[0], p[1])) < r;
+    let now = |at: f64| (at - t).abs() < 1e-6;
+    let hit = (turn.hits.iter()).find(|h| h.from_turn == turn.n && now(h.t) && near(h.x, h.y, 6.0));
+    match hit {
+        Some(h) if h.shielded => On::Dome,
+        Some(_) => On::Ball,
+        None if turn.bites.iter().any(|b| now(b.t) && near(b.x, b.y, b.r + 6.0)) => On::Note,
+        None => On::Page,
+    }
 }
 
 /// When what flies `trace` leaves and when it first lands, and how far along its way (`total` long) it lands, in a turn
