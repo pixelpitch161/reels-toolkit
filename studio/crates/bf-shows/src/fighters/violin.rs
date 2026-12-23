@@ -40,9 +40,10 @@ const CUT: Hit = Hit {
     ..Hit::FULL
 };
 
-/// A stroke that rubs: sparks and smoke instead of a star.
+/// A stroke that rubs: sparks and smoke instead of a star. (Behind the star of a special stands a frame of ink, and the
+/// whole picture flashes.)
 const RUB: Hit = Hit {
-    star: 0.55,
+    star: 0.0,
     chips: 0.3,
     dust: 0.0,
     ..Hit::FULL
@@ -71,13 +72,15 @@ const FIRE: [Col; 3] = [hex(0xf0601c), hex(0xffbe2e), hex(0xfff6cc)];
 // ---- the bow
 
 /// How it is held: how long it is, how many times as thick as a real one, which side its hair is on (1: the right of the
-/// way its tip points, -1: the left) and how far its stick is bent away from the hair.
+/// way its tip points, -1: the left), how far its stick is bent away from the hair, and what its grip is wound with. (The
+/// VIOLA eats with two of them.)
 #[derive(Clone, Copy)]
-struct Bow {
-    long: f64,
-    k: f64,
-    hair: f64,
-    bend: f64,
+pub(super) struct Bow {
+    pub(super) long: f64,
+    pub(super) k: f64,
+    pub(super) hair: f64,
+    pub(super) bend: f64,
+    pub(super) grip: Col,
 }
 
 /// The bow it fights with.
@@ -86,11 +89,12 @@ const BOW: Bow = Bow {
     k: 1.0,
     hair: 1.0,
     bend: 0.0,
+    grip: VIOLET,
 };
 
 /// The bow with its middle at `at`, its tip pointing at `way`: a polished stick, a broad ribbon of white hair, the black
 /// frog with its pearl eye, the pale head.
-fn bow(fx: &mut Fx, at: P3, way: f64, b: Bow) {
+pub(super) fn bow(fx: &mut Fx, at: P3, way: f64, b: Bow) {
     let (k, from, to) = (b.k, -0.5 * b.long, 0.5 * b.long);
     let mut t = Tool::new(Place::facing(at, way).scaled(1.0, b.hair));
     let arch = |x: f64, y: f64| (x, y + b.bend * (1.0 - (2.0 * x / b.long) * (2.0 * x / b.long)));
@@ -109,7 +113,7 @@ fn bow(fx: &mut Fx, at: P3, way: f64, b: Bow) {
         &[arch(from + 0.62 * k, 0.12 * k), arch(from + 1.05 * k, 0.12 * k)],
         0.19 * k,
         0.19 * k,
-        VIOLET,
+        b.grip,
     );
     // the head
     t.slab(
@@ -228,6 +232,7 @@ fn bow_blade(fx: &mut Fx, s: &Strike) {
             k: BOW.k * k.max(0.5),
             hair: hand,
             bend: 0.14 * ring(age, 7.0, 0.5),
+            ..BOW
         };
         bow(fx, up(at, h), spun, b);
     }
@@ -467,6 +472,7 @@ fn pizzicato(fx: &mut Fx, s: &Strike) {
             k: 1.05 * k,
             hair: -d,
             bend: -0.55 * tight,
+            ..BOW
         };
         let h = MID + 1.0 + 2.0 * bump(fall);
         bow(
@@ -496,7 +502,13 @@ fn pizzicato(fx: &mut Fx, s: &Strike) {
             s.me.1 + LINES * (i as f64 - 2.0) - 0.32,
         );
         if *gone < 0.0 {
-            quaver(fx, up(seat, MID + 0.6 + 1.6 * bump(hop)), 1.5 * pop(hop), 0.14 * d);
+            quaver(
+                fx,
+                up(seat, MID + 0.6 + 1.6 * bump(hop)),
+                1.5 * pop(hop),
+                0.14 * d,
+                VIOLET,
+            );
         } else if let Some(shot) = shots.get(i) {
             flies(fx, s, shot, seat, seg(*gone, 0.0, TWANG * s.beat));
         }
@@ -557,14 +569,14 @@ fn strings(fx: &mut Fx, s: &Strike, x: f64, hook: f64, pull: f64, gone: &[f64], 
     fx.flash(up(s.me, 2.4), VIOLET, 1.2, 3.4, first);
 }
 
-/// A quaver, solid and black with a violet rim, `size` high, leaning by `tilt`.
-fn quaver(fx: &mut Fx, at: P3, size: f64, tilt: f64) {
+/// A quaver, solid and black with a rim of `edge`, `size` high, leaning by `tilt`.
+pub(super) fn quaver(fx: &mut Fx, at: P3, size: f64, tilt: f64, edge: Col) {
     if size < 0.1 {
         return;
     }
     let k = size / 2.0;
     let mut t = Tool::new(Place::facing(at, tilt).scaled(k, k));
-    for (grown, col) in [(0.12, VIOLET), (0.0, WET)] {
+    for (grown, col) in [(0.12, edge), (0.0, WET)] {
         let w = grown * k;
         t.taper(&[(0.42, -0.5), (0.42, 1.0)], 0.11 * k + w, 0.11 * k + w, col);
         t.taper(
@@ -590,7 +602,7 @@ fn flies(fx: &mut Fx, s: &Strike, shot: &Shot, seat: P, u: f64) {
         let h = MID + 0.6 + 2.2 * bump(u);
         let tail: Vec<P> = (0..6).map(|i| at((u - 0.32 + 0.064 * f64::from(i)).max(0.0))).collect();
         fx.trail(MID, &tail, 0.7, VIOLET, 0.7);
-        quaver(fx, up(p, h), 1.5 + 0.5 * u, 9.0 * u * s.dir());
+        quaver(fx, up(p, h), 1.5 + 0.5 * u, 9.0 * u * s.dir(), VIOLET);
         return;
     }
     let now = shot.age + s.now - s.age;
@@ -691,6 +703,7 @@ fn tremolo(fx: &mut Fx, s: &Strike) {
         k: 1.1,
         hair: -1.0,
         bend: 0.12,
+        ..BOW
     };
     if first.age < 0.0 {
         // over the page like a boomerang, and down across the glass
@@ -772,6 +785,7 @@ fn rosin(fx: &mut Fx, s: &Strike, until: f64) {
         k: 1.1 * out,
         hair: side,
         bend: 0.1,
+        ..BOW
     };
     bow(fx, up(at, MID + 0.8), way, b);
     let x = 1.5 * sin(TAU * 1.0 * (s.b + 4.0) - PI / 2.0) * s.dir();
@@ -938,6 +952,7 @@ fn campfire(fx: &mut Fx, s: &Strike, c: P, ball: Option<usize>) {
         k,
         hair: d,
         bend: 0.08,
+        ..BOW
     };
     let h = MID + 1.4 + 2.0 * bump(goes);
     bow(fx, up(polar(point, spun, -0.5 * b.long), h), spun, b);

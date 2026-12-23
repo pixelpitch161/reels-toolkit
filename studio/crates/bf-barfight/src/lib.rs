@@ -23,6 +23,8 @@ pub mod setup;
 pub mod shot;
 pub mod special;
 mod table;
+#[cfg(test)]
+mod testing;
 pub mod time;
 pub mod world;
 

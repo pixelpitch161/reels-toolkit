@@ -3,12 +3,15 @@
 
     python3 studio/tools/bar_fight/make_table.py
 
-It reads `docs/studio/bar-fight/attacks.csv` (Appendix A: each fighter's attack, how it flies and what it does where it
-lands) and `specials.csv` (Appendix B: its LV2, LV3 and low specials and their forms), maps their words onto the types of
-`bf_barfight::kit`, and fills in what the tables only describe in words: an attack's hits, and a special's count, power,
-ignore_cover, weaken and trick. The keyword rules below decide those, then HAND for the rows the rules get wrong. The
-file goes through rustfmt (the toolchain `studio/rust-toolchain.toml` pins), so the same CSVs give the same bytes.
-Standard library only.
+It reads `docs/studio/bar-fight/attacks.csv` (Appendix A: each fighter's attack, how it flies, what it does where it lands
+and the beats it strikes on) and `specials.csv` (Appendix B: its LV2, LV3 and low specials, their forms and their beats),
+maps their words onto the types of `bf_barfight::kit`, and fills in what the tables only describe in words: a special's
+power, ignore_cover, weaken and trick. The file goes through rustfmt (the toolchain `studio/rust-toolchain.toml` pins), so
+the same CSVs give the same bytes. Standard library only.
+
+A row's `beats` are what it strikes: "0:0.6 2:1.2" is 0.6 on the one and 1.2 on beat two, the eighths of the hit bar
+counted from 0, each a share of what the attack's landing does, or for a special of a plain hit. A row's `how` says what
+it does differently from the other attacks of its landing or form (HOWS), where it does.
 """
 
 import csv
@@ -25,8 +28,8 @@ OUT = STUDIO / "crates" / "bf-barfight" / "src" / "table.rs"
 FLIGHTS = {word: word for word in ("Straight", "Curve", "Wave", "Homing", "Boomerang", "Bank", "Steps")}
 LANDINGS = {
     "Plain hit": "Plain",
-    "Area": "Area { r: 64.0 }",
-    "Area (small)": "Area { r: 44.0 }",
+    "Area": "Area { r: 100.0 }",
+    "Area (small)": "Area { r: 80.0 }",
     "Pierce": "Pierce",
     "Chain": "Chain",
     "Split": "Split",
@@ -55,21 +58,23 @@ FORMS = {
 }
 LEVELS = {"LV2": "Lv2", "LV3": "Lv3", "LOW": "Low"}
 
-# The keyword rules. A count is a number the words name, in digits or words, then up to two more words, then a plural
-# noun: "three quick blasts", "six lines", "five cannon shots", "chase two balls". Plural nouns after a number that
-# count no hits do not make one ("pulls back two beats", "thirteen metres of tube", "164 years"): a guard for new rows,
-# since today's such rows are forms that take no count from their words.
-NUMBERS = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen".split()
-NAMED_COUNT = re.compile(r"\b(\d+|%s)(?:\s+[\w’'-]+){0,2}?\s+([\w’'-]+s)\b" % "|".join(NUMBERS))
-NOT_COUNTED = {"beats", "metres", "years"}
-# A special's count where its description names none: its form's own number (two shots 2, three shots 3, a run of
-# many shots through the bar 8, a fan 5, a swarm 4: one piece at each enemy ball, at most 4 a side), else 1.
-FORM_COUNT = {"TwoShots": 2, "ThreeShots": 3, "ManyShots": 8, "Fan": 5, "Swarm": 4}
-# The forms whose numbers use a count the words can set: many shots (that many shots), a swarm (up to that many enemy
-# balls), and a crash, big ring or freeze whose words name several hits ("two kicks", "ticks four times", "four stabs":
-# the form's damage split into that many hits). Every other form keeps its own number whatever its words say: two
-# shots 2, three shots 3, a fan 5 (FIVE OCTAVES' "61 mallets" is a look, not 61 pieces), else 1 (88 KEYS' wave).
-WORD_COUNT_FORMS = {"ManyShots", "Swarm", "Crash", "BigRing", "Freeze"}
+# What a special does differently from its form (its `how`), and what bf_barfight::kit calls it.
+HOWS = {
+    "mirrored": "Mirrored",
+    "splashes": "Splashes",
+    "ploughs": "Ploughs",
+    "swings on": "SwingsOn",
+    "from the far edge": "FarEdge",
+    "from the top": "Top",
+    "a line across": "Across",
+    "over every ball": "OverAll",
+    "dealt out": "DealtOut",
+    "walks": "Walks",
+}
+# The special whose shots fly another way than its fighter's attack, by its `how`.
+FLIES = {"flies straight": "Straight"}
+# An attack thrown over everything, by its `how`.
+LOBBED = "lobbed"
 # The low special hits harder than its form's numbers ("LOW specials x1.25"); LV2 and LV3 as they are.
 LOW_POWER = 1.25
 # Cover neither stops nor softens: forms and tricks that always go over or through it (a beam goes through balls and
@@ -89,20 +94,14 @@ TRICK_WORDS = {
     "goes dark": "LightsOut",
 }
 
-# The rows the keyword rules get wrong, by fighter and "attack" or a special's level: the fields to set, and why.
-HAND = {
-    # "two at once": the two kettles, a count with no noun after it.
-    ("Timpani", "attack"): {"hits": 2},
-}
 
-
-def named_count(text):
-    """The number of hits, shots, pieces or balls `text` names, or None."""
-    for m in NAMED_COUNT.finditer(text.lower()):
-        word, noun = m.groups()
-        if noun not in NOT_COUNTED:
-            return int(word) if word.isdigit() else NUMBERS.index(word) + 1
-    return None
+def beats_of(row):
+    """A row's beats as a Rust slice literal: the eighths in order, 0 to 7, each share above 0."""
+    beats = [(int(slot), float(share)) for slot, share in (b.split(":") for b in row["beats"].split())]
+    slots = [slot for slot, _ in beats]
+    if slots != sorted(set(slots)) or any(not 0 <= slot <= 7 for slot in slots) or any(s <= 0 for _, s in beats):
+        sys.exit(f"{row['fighter']}: its beats {row['beats']!r} are not eighths in order with shares above 0")
+    return "&[" + ", ".join(f"({slot}, {share!r})" for slot, share in beats) + "]"
 
 
 def read(name):
@@ -117,45 +116,45 @@ def roster_key(fighter):
 
 
 def attack_of(row):
-    """An attack's fields from its row of attacks.csv: hits as many as its note names, else 1."""
-    attack = {
+    """An attack's fields from its row of attacks.csv."""
+    if row["how"] not in ("", LOBBED):
+        sys.exit(f"{row['fighter']}: no attack goes {row['how']!r}")
+    return {
         "name": row["attack"],
         "flight": FLIGHTS[row["path"]],
         "landing": LANDINGS[row["landing"]],
-        "hits": named_count(row["note"]) or 1,
+        "beats": beats_of(row),
+        "lobs": row["how"] == LOBBED,
     }
-    attack.update(HAND.get((row["fighter"], "attack"), {}))
-    return attack
 
 
 def special_of(row):
-    """A special's fields from its row of specials.csv, by the keyword rules and then HAND."""
+    """A special's fields from its row of specials.csv, by its words and the keyword rules."""
     form, what = FORMS[row["form"]], row["what_it_does"].lower()
     trick = None
     if form == "Trick":
         trick = next((kind for words, kind in TRICK_WORDS.items() if words in what), None)
-    special = {
+        if trick is None:
+            sys.exit(f"{row['fighter']} {row['name']}: a trick whose rule no TRICK_WORDS names")
+    if row["how"] and row["how"] not in HOWS and row["how"] not in FLIES:
+        sys.exit(f"{row['fighter']} {row['name']}: no special goes {row['how']!r}")
+    return {
         "level": LEVELS[row["special"]],
         "name": row["name"],
         "form": form,
-        "count": (named_count(what) if form in WORD_COUNT_FORMS else None) or FORM_COUNT.get(form, 1),
+        "beats": beats_of(row),
         "power": LOW_POWER if row["special"] == "LOW" else 1.0,
         "ignore_cover": form in COVER_FORMS or trick in COVER_TRICKS or bool(OVER_COVER.search(what)),
         "weaken": WEAKER in what or trick == "Shrink",
         "trick": trick,
+        "flight": FLIES.get(row["how"]),
+        "how": HOWS.get(row["how"]),
     }
-    special.update(HAND.get((row["fighter"], row["special"]), {}))
-    return special
 
 
-def check(fighter, special):
-    """Stops on a special the rules made wrong for its form: a trick without its rule, a count its form cannot have."""
-    form, count = special["form"], special["count"]
-    if form == "Trick" and special["trick"] is None:
-        sys.exit(f"{fighter} {special['name']}: a trick whose rule no TRICK_WORDS names (add it to HAND)")
-    fixed = form in ("TwoShots", "ThreeShots") and count != FORM_COUNT[form]
-    if fixed or (form == "ManyShots" and count not in (4, 8)):
-        sys.exit(f"{fighter} {special['name']}: {count} shots for {form} (add it to HAND)")
+def some(kind, name):
+    """An optional value of the Rust enum `kind`: `name` of it, or None."""
+    return f"Some({kind}::{name})" if name else "None"
 
 
 def rust_str(text):
@@ -174,23 +173,25 @@ def rust_kit(row, attack, specials):
         f"            name: {rust_str(attack['name'])},",
         f"            flight: Flight::{attack['flight']},",
         f"            landing: Landing::{attack['landing']},",
-        f"            hits: {attack['hits']},",
+        f"            beats: {attack['beats']},",
+        f"            lobs: {str(attack['lobs']).lower()},",
         "        },",
         "        specials: [",
     ]
     for srow, s in specials:
-        trick = f"Some(Trick::{s['trick']})" if s["trick"] else "None"
         out += [
             f"            // {srow['name']}: {srow['what_it_does']}",
             "            Special {",
             f"                level: Level::{s['level']},",
             f"                name: {rust_str(s['name'])},",
             f"                form: Form::{s['form']},",
-            f"                count: {s['count']},",
+            f"                beats: {s['beats']},",
             f"                power: {s['power']!r},",
             f"                ignore_cover: {str(s['ignore_cover']).lower()},",
             f"                weaken: {str(s['weaken']).lower()},",
-            f"                trick: {trick},",
+            f"                trick: {some('Trick', s['trick'])},",
+            f"                flight: {some('Flight', s['flight'])},",
+            f"                how: {some('Manner', s['how'])},",
             "            },",
         ]
     out += ["        ],", "        power: 1.0,", "    },"]
@@ -204,7 +205,7 @@ HEADER = """\
 //! Generated by `studio/tools/bar_fight/make_table.py`: never edit this file by hand. Change the CSVs or the script's
 //! rules and run `python3 studio/tools/bar_fight/make_table.py` again.
 
-use crate::kit::{Attack, Flight, Form, Kit, Landing, Level, Special, Trick};
+use crate::kit::{Attack, Flight, Form, Kit, Landing, Level, Manner, Special, Trick};
 
 """
 
@@ -219,8 +220,6 @@ def main():
         if [s["fighter"] for s in three] != [row["fighter"]] * 3 or [s["special"] for s in three] != list(LEVELS):
             sys.exit(f"specials.csv: {row['fighter']} needs its LV2, LV3 and LOW rows in order")
         made = [(s, special_of(s)) for s in three]
-        for _, special in made:
-            check(row["fighter"], special)
         lines += rust_kit(row, attack_of(row), made)
     lines.append("];")
     OUT.write_text(HEADER + "\n".join(lines) + "\n", encoding="utf-8", newline="\n")
