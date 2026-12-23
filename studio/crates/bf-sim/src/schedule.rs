@@ -508,6 +508,9 @@ impl Schedule {
                 if crate::brain::cello::on(fight, k) {
                     crate::brain::cello::beat(fight, k, self.kb);
                 }
+                if crate::brain::baritone::on(fight, k) {
+                    crate::brain::baritone::beat(fight, k, self.kb);
+                }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
                 } else if swallow::is(fight, k) {
@@ -768,8 +771,13 @@ impl Schedule {
         self.counter(fight, serpent::is, |s| &mut s.n16op, serpent::tick);
         // BASS GUITAR's picks (a Studio kind, no socket)
         self.counter(fight, pick::is, |s| &mut s.n16bg, pick::tick);
-        // BARITONE HORN's triads (a Studio kind, no socket)
-        self.counter(fight, triad::is, |s| &mut s.n16bh, triad::tick);
+        // BARITONE HORN's triads (a Studio kind, no socket; its second form has none)
+        self.counter(
+            fight,
+            |f, k| triad::is(f, k) && !crate::brain::baritone::on(f, k),
+            |s| &mut s.n16bh,
+            triad::tick,
+        );
         // BASS SAX's pads (a Studio kind, no socket)
         self.counter(fight, bumpers::is, |s| &mut s.n16bs, bumpers::tick);
         // ENGLISH HORN's swans (a Studio kind, no socket)
@@ -911,6 +919,9 @@ impl Schedule {
             }
             if crate::brain::timpani::on(fight, k) {
                 crate::brain::timpani::step(fight, k, dt);
+            }
+            if crate::brain::baritone::on(fight, k) {
+                crate::brain::baritone::step(fight, k, dt);
             }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);
@@ -1172,6 +1183,8 @@ impl Schedule {
         crate::brain::vibraphone::hold(fight);
         // and whoever a CELLO has on its arrow or in a special
         crate::brain::cello::hold(fight);
+        // and so with whoever runs after a BARITONE HORN's cape
+        crate::brain::baritone::hold(fight);
         // and so is whoever hangs in a TIMPANI's light
         crate::brain::timpani::hold(fight);
 

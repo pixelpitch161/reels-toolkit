@@ -495,6 +495,12 @@ pub const LOVE_AT_FIRST_SHOT: &str = "LOVE AT FIRST SHOT";
 pub const TAKE_A_BOW: &str = "TAKE A BOW";
 pub const LAST_TRY: &str = "LAST TRY, HONEST";
 
+/// The names the BARITONE HORN's three specials are shown by from its second form on (its rework, Dec 23, 2026: THE
+/// TOREADOR); the roster's INVERSION, SUSPENSION and NOT A EUPHONIUM stay form 1's.
+pub const POINT_TAKEN: &str = "POINT TAKEN";
+pub const LOVE_AT_FIRST_SIGHT: &str = "LOVE AT FIRST SIGHT";
+pub const THE_ROSE: &str = "THE ROSE";
+
 /// The names the TIMPANI's three specials are shown by from its second form on (its rework, Dec 23, 2026, the flying
 /// saucer): they took the places of PEDAL SLIDE, CROSS-STICKING and FULL SET, whose roster names stay form 1's.
 pub const HOLY_COW: &str = "HOLY COW";
@@ -513,6 +519,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("CELLO", "VIBRATO") if form >= 2 => LOVE_AT_FIRST_SHOT,
         ("CELLO", "PRELUDE") if form >= 2 => TAKE_A_BOW,
         ("CELLO", "SWAN SONG") if form >= 2 => LAST_TRY,
+        ("BARITONE HORN", "INVERSION") if form >= 2 => POINT_TAKEN,
+        ("BARITONE HORN", "SUSPENSION") if form >= 2 => LOVE_AT_FIRST_SIGHT,
+        ("BARITONE HORN", "NOT A EUPHONIUM") if form >= 2 => THE_ROSE,
         ("TIMPANI", "PEDAL SLIDE") if form >= 2 => HOLY_COW,
         ("TIMPANI", "CROSS-STICKING") if form >= 2 => CROP_CIRCLE,
         ("TIMPANI", "FULL SET") if form >= 2 => MOTHERSHIP,

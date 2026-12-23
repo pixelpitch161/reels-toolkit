@@ -243,8 +243,12 @@ pub fn step(f: &mut Fight, k: usize, dt: f64) {
         if dist > w.length {
             let n = geom::div(rel, dist);
             let n_cables = state(f, k).cables.len();
-            // (a CONTRA-ALTO CLARINET that hauls this fighter on its chain does not budge: the cables give way)
-            if f.balls[o].boost > w.snap * n_cables as f64 || crate::brain::contralto::hauls(f, o) {
+            // (a CONTRA-ALTO CLARINET that hauls this fighter on its chain does not budge, nor does a BARITONE HORN with its
+            // cape out: the cables give way)
+            if f.balls[o].boost > w.snap * n_cables as f64
+                || crate::brain::contralto::hauls(f, o)
+                || crate::brain::baritone::stands(f, o)
+            {
                 let op = f.balls[o].p;
                 let data = vec![Value::Int(n_cables as i64), Value::Float(op[0]), Value::Float(op[1])];
                 f.ev("snap", k as i64, data);
