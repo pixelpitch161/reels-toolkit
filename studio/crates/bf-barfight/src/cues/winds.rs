@@ -622,14 +622,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "SYNTH",
         winds: [
-            // Patch cables
-            Wind::from(&[A1, A2, A3], A4),
-            // LFO
-            Wind::from(&[A1, A2, A3, A4], A2),
-            // SAWTOOTH
-            Wind::from(&[A1, A2, A3, A4], A2),
-            // WHITE NOISE
-            Wind::from(&[A1, A2], A3),
+            // Drag and drop
+            Wind::from(&[A1, A2, A2N], A3),
+            // RESIZE
+            Wind::from(&[A1, A2N, A3N, A4], A4N),
+            // SCREENSAVER
+            Wind::from(&[A1, A2, A3, A4], A4N),
+            // LOST CURSOR
+            Wind::from(&[A1, A2, A3, A4], A4N),
         ],
     },
     Row {
