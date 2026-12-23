@@ -16,8 +16,8 @@
 //!   pixel) and by the number size slider, a size up for its first two frames; friendly fire's in red. A newer number
 //!   on the same ball sends the older away. They run on the video's time, so the one's number lands while the hit stop
 //!   holds the picture.
-//! - The K.O.: the finishing blow's number slams in big and gold with a dark edge, in a warm glow, and stands for 40
-//!   frames (gone by the winner card at the latest).
+//! - The K.O.: K.O.! slams in in gold poster letters over the ball that goes, and on the next beat under it, as big as
+//!   the blow was, its number.
 //!
 //! It is drawn at Boxing's quality with the parts of [`super::skin`]: words outlined on ink panels the page shows dark
 //! through, a side's colour lifted so a near-black side reads. Every word and panel is filed in the draw log, inside
@@ -30,14 +30,16 @@ use bf_barfight::{Match, Play, Side};
 use bf_core::dmath;
 
 use super::balls::drawn_r;
+use super::letters::{KO_GOLD, Poster};
 use super::lit::lifted;
+use super::paint::{self, Ink, Letters, Stand};
 use super::skin::{self, RED, rect};
 use super::{BarPicture, camera};
 use crate::bold::hits::{self, draw_number, shown, sized};
 use crate::bold::{self, ease_out, opening, px};
-use crate::boxlook::text::{OUTLINE, big_text};
+use crate::boxlook::text::OUTLINE;
 use crate::camera::V3;
-use crate::config::{SAFE, SAFE_BUTTONS, W};
+use crate::config::{SAFE, SAFE_BUTTONS, ease};
 use crate::img::Rgb8;
 use crate::ui::{self, DrawLog, Kind};
 
@@ -77,14 +79,28 @@ const F: f64 = 1.0 / 30.0;
 const NUM_LIFE: f64 = 20.0 * F;
 const NUM_FADE: f64 = 6.0 * F;
 const GIVE_WAY: f64 = 3.0 * F;
-/// How long the K.O. number shows at most, and fades at its end; the top of its digits; and the glow behind it: its
-/// colour, how far it reaches and how strong it is.
-const KO_LIFE: f64 = 40.0 * F;
-const KO_FADE: f64 = 8.0 * F;
-const KO_TOP: f64 = 186.0;
-const KO_GLOW: (V3, f64, f64) = ([255.0, 200.0, 90.0], 60.0, 0.35);
-/// How far past its letters big lettering's edge reaches (left and up, right and down, its shadow's with it).
-const BIG_EDGE: [i32; 4] = [2, 2, 4, 5];
+/// K.O.!: its letters and its middle; from how much bigger it slams in and how long that takes; and its punch on every
+/// beat after the first.
+const KO: Poster = Poster {
+    size: 113.0,
+    wide: 0.86,
+    gap: 5,
+    arc: 0.0,
+    depth: 8,
+    turn: -0.06,
+    tones: KO_GOLD,
+};
+const KO_AT: (f64, f64) = (184.0, 230.0);
+const KO_SLAMS: (f64, f64) = (0.75, 0.10);
+const KO_PUNCH: (f64, f64) = (0.05, 0.07);
+/// The blow's number under it: its middle, its letters' size, on which beat after the blow it comes, and from how much
+/// bigger.
+const KO_NUMBER: ((f64, f64), u32, f64, f64) = ((176.0, 404.0), 6, 1.0, 0.7);
+/// How many beats before the winners' headline the two leave, how long that takes, and how far the word flies up and
+/// the number down.
+const KO_LEAVES: (f64, f64, (f64, f64)) = (0.7, 0.45, (330.0, 260.0));
+/// How hard the K.O. shakes the picture, in pixels.
+const KO_SHAKE: f64 = 8.0;
 /// How long the bars the K.O. blow emptied take to break, how long their pieces are white-hot and how long they fade at
 /// the end, about how wide a piece is, and how far off the bars they fly at the most (up, down and to each side).
 const BREAK_S: f64 = 0.6;
@@ -145,28 +161,6 @@ pub(crate) fn layer(img: &mut Rgb8, a: f64, region: [i32; 4], draw: impl FnOnce(
     }
 }
 
-/// `text` in Boxing's big outlined lettering ([`big_text`]), `size` pixels high in `col`, its middle at `c`; filed in
-/// `log` as a word of the screen's own, `info`, with its edge and its shadow. The K.O. number, VS on the line-up card
-/// and WINS! on the winner photo.
-pub(crate) fn big_word(
-    img: &mut Rgb8,
-    log: &mut DrawLog,
-    text: &str,
-    c: (f64, f64),
-    size: f64,
-    col: [u8; 3],
-    info: &str,
-) {
-    // the lettering files itself as a caption, which the safe-zone check reports where it lies on a panel
-    let mut drawn = DrawLog::new();
-    big_text(img, &mut drawn, text, c.0, c.1, size, col, 1.0);
-    let [left, up, right, down] = BIG_EDGE;
-    for b in &drawn.boxes {
-        let b = [b.x0 - left, b.y0 - up, b.x1 + right, b.y1 + down];
-        note(log, b, Kind::Label, info);
-    }
-}
-
 /// Files the box `b` in `log` as `kind`, named `info`.
 pub(crate) fn note(log: &mut DrawLog, [x0, y0, x1, y1]: [i32; 4], kind: Kind, info: &str) {
     log.note(x0, y0, x1, y1, kind, info);
@@ -199,6 +193,11 @@ pub(crate) fn bar_box(s: usize, k: usize, n: usize) -> [i32; 4] {
     [bx.round() as i32, BARS_Y.0, (bx + bw).round() as i32, BARS_Y.1]
 }
 
+/// What the blow `h` was worth, in HP: the number a pop shows is never what little the ball had left.
+fn worth(h: &bf_barfight::Hit) -> f64 {
+    h.damage
+}
+
 /// A side's HP as its total shows it: whole, and never 0 while it has any.
 fn shown_hp(hp: f64) -> i64 {
     if hp <= 0.0 { 0 } else { (hp.round() as i64).max(1) }
@@ -224,12 +223,12 @@ struct Num {
     base: u32,
 }
 
-/// The K.O. blow: when it lands, its number, the balls it popped (the beaten side's last) and until when it shows.
+/// The K.O. blow: when it lands, what it was worth, who struck it and the balls it popped (the beaten side's last).
 struct Ko {
     t: f64,
     value: i64,
+    hitter: Side,
     popped: Vec<usize>,
-    until: f64,
 }
 
 /// A turn as the screen reads it: when it aims and when it ends, its shooter, and the special it fires (whose, and of
@@ -269,8 +268,8 @@ pub(crate) struct Hud {
 }
 
 impl Hud {
-    /// The screen's reading of the match `m`, the K.O. number showing at most until `ko_until` (the winner card).
-    pub(crate) fn new(m: &Match, ko_until: f64) -> Hud {
+    /// The screen's reading of the match `m`.
+    pub(crate) fn new(m: &Match) -> Hud {
         let team = [Side::A, Side::B].map(|side| {
             let mut balls: Vec<usize> = (0..m.balls.len()).filter(|&i| m.balls[i].side == side).collect();
             balls.sort_by_key(|&i| m.balls[i].idx);
@@ -302,13 +301,18 @@ impl Hud {
             let turn = m.turns.iter().find(|turn| turn.n == n)?;
             let pops = || turn.hits.iter().filter(|h| h.popped && h.t == t_ko);
             let h = pops().next_back()?;
+            // all the turn's blows on that ball together: the K.O. is as big as what brought it
+            let worth: f64 = (turn.hits.iter())
+                .filter(|o| o.ball == h.ball && o.by == h.by)
+                .map(worth)
+                .sum();
             Some((
                 h,
                 Ko {
                     t: t_ko,
-                    value: shown(h.damage, 1.0),
+                    value: shown(worth, 1.0),
+                    hitter: m.balls[h.by].side,
                     popped: pops().map(|h| h.ball).collect(),
-                    until: ko_until.min(t_ko + KO_LIFE),
                 },
             ))
         });
@@ -326,7 +330,7 @@ impl Hud {
             .map(|h| Num {
                 t: h.t,
                 ball: h.ball,
-                value: shown(h.damage, 1.0),
+                value: shown(worth(h), 1.0),
                 hitter: m.balls[h.by].side,
                 friendly: h.friendly,
                 base: if h.damage < light {
@@ -466,35 +470,55 @@ impl Hud {
         }
     }
 
-    /// The K.O. number at `t`: the finishing blow's, slamming in big and shaking for a moment, gold with a dark edge in
-    /// Boxing's big lettering ([`big_text`]) and a warm glow behind it, over the middle of the screen under the top
-    /// bar; it fades as its time ends.
-    pub(crate) fn ko(&self, img: &mut Rgb8, log: &mut DrawLog, t: f64) {
+    /// The K.O. at `t`: the word slams in with the blow, on the next beat the blow's number under it, and before the
+    /// winners come the one flies up and the other down. Both punch on every beat.
+    pub(crate) fn ko(&self, img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64) {
         let Some(ko) = &self.ko else {
             return;
         };
         let u = t - ko.t;
-        if u < 0.0 || t >= ko.until {
+        let beat = pic.m.clock.bar / 4.0;
+        let (b, long) = (u / beat, pic.screen.times.ko_lasts() / beat);
+        let (before, takes, (up, down)) = KO_LEAVES;
+        let gone = ease((b - (long - before)) / takes);
+        if u < 0.0 || gone >= 1.0 {
             return;
         }
-        let a = ((ko.until - t) / KO_FADE).clamp(0.0, 1.0);
-        let frames = (u / F + 1e-6).floor() as i64;
-        let sc = if u < 3.0 * F { 9 - frames.clamp(0, 3) as u32 } else { 6 };
-        let jx = match (u < 8.0 * F, frames % 2 == 1) {
-            (true, true) => 3.0,
-            (true, false) => -3.0,
-            _ => 0.0,
+        let punch = if b >= 1.0 { KO_PUNCH.0 * dmath::exp(-b.fract() * beat / KO_PUNCH.1) } else { 0.0 };
+        let slam = if u < KO_SLAMS.1 {
+            KO_SLAMS.0 * dmath::pow(1.0 - u / KO_SLAMS.1, 1.4)
+        } else {
+            0.05 * dmath::exp(-(u - KO_SLAMS.1) / 0.06)
         };
-        let text = format!("-{}", ko.value);
-        let size = f64::from(7 * sc);
-        let c = (180.0 + jx, KO_TOP + size / 2.0);
-        let (glow, r, k) = KO_GLOW;
-        // the rows the glow reaches, right across the screen: the number stands inside them
-        let region = [0, (c.1 - r).floor() as i32 - 1, W as i32, (c.1 + r).ceil() as i32 + 2];
-        layer(img, a, region, |f| {
-            skin::hud_glow(f, c, r, glow, k);
-            big_word(f, log, &text, c, size, skin::GOLD, &format!("K.O. {text}"));
-        });
+        let word = Poster {
+            size: KO.size * (1.0 + slam) * (1.0 + punch),
+            ..KO
+        };
+        let on = word.write(img, "K.O.!", (KO_AT.0, KO_AT.1 - up * gone), 1.0);
+        // (on its way out it is not there to be read)
+        if gone <= 0.0 {
+            note(log, on, Kind::Label, "K.O.!");
+        }
+        // a K.O. later in its bar leaves less time: its number comes sooner
+        let ((x, y), size, comes, big) = KO_NUMBER;
+        let v = (b - comes.min(long / 4.0)) * beat;
+        if v >= 0.0 {
+            let letters = Letters {
+                size,
+                face: ([255.0, 238.0, 150.0], [255.0, 190.0, 60.0]),
+                ink: 3,
+                drop: Some(((2, 5), Ink::of(pic.art.colors)[ko.hitter.index()].col)),
+                turn: 2.0,
+                grow: 1.0 + big * dmath::exp(-v / 0.05) + punch,
+            };
+            let text = format!("-{}", ko.value);
+            let on = letters.write(img, &text, (x, y + down * gone), Stand::Middle, 1.0);
+            if gone <= 0.0 {
+                note(log, on, Kind::Label, &format!("K.O. {text}"));
+            }
+        }
+        let (dx, dy) = paint::shake(u, KO_SHAKE, 3);
+        paint::jolt(img, (dx.round() as i32, dy.round() as i32));
     }
 
     /// The top bar at `t`, at strength `a`.

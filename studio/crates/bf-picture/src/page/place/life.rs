@@ -31,8 +31,6 @@ pub(super) struct Life {
     beat: f64,
     /// How much the hands pound, 0 to 1: only after the K.O.
     cheer: f64,
-    /// How much they move by themselves, 0 to 1: not at all while the bill lies over the counter.
-    idle: f64,
     /// The blows still felt: how long ago each was (seconds), how hard (0 to 1), and whether it was the K.O.
     blows: Vec<(f64, f64, bool)>,
 }
@@ -54,11 +52,9 @@ impl Life {
             })
             .collect();
         let beat = 4.0 / w.d.bar();
-        let idle = 1.0 - w.sheet;
         Life {
             beat: (p - first) * beat,
-            cheer: m.t_ko.map_or(0.0, |t| ease((p - t) * beat - 1.0)) * idle,
-            idle,
+            cheer: m.t_ko.map_or(0.0, |t| ease((p - t) * beat - 1.0)),
             blows,
         }
     }
@@ -82,7 +78,7 @@ impl Life {
     pub(super) fn rings(&self) -> (f64, f64) {
         let since = self.beat.rem_euclid(2.0);
         let since = if self.cheer > 0.0 { since.rem_euclid(1.0) } else { since };
-        let own = (THUMP.0 * (1.0 - since / THUMP.1).max(0.0) * self.idle, 0.35 * since);
+        let own = (THUMP.0 * (1.0 - since / THUMP.1).max(0.0), 0.35 * since);
         self.blows.iter().fold(own, |most, &(age, force, _)| {
             let ring = force * (1.0 - age / RINGS.0).max(0.0);
             if ring > most.0 { (ring, RINGS.1 * age) } else { most }
@@ -118,11 +114,11 @@ impl Life {
                 let u = eighths - eighths.floor();
                 Move::Tap(
                     (eighths.floor() as i64).rem_euclid(4) as usize,
-                    self.idle * dmath::sin(dmath::PI * u),
+                    dmath::sin(dmath::PI * u),
                 )
             }
-            1 => Move::Middle(self.idle * near(1.96, 2.0, 0.38)),
-            2 => Move::Tap(0, self.idle * near(3.0, 4.0, 0.45)),
+            1 => Move::Middle(near(1.96, 2.0, 0.38)),
+            2 => Move::Tap(0, near(3.0, 4.0, 0.45)),
             _ => Move::Still,
         };
         (does, 0.0)
@@ -130,6 +126,6 @@ impl Life {
 
     /// How far the foam of a drink has drifted.
     pub(super) fn drift(&self) -> f64 {
-        0.6 * dmath::sin(dmath::TAU * self.beat / 8.0) * self.idle
+        0.6 * dmath::sin(dmath::TAU * self.beat / 8.0)
     }
 }

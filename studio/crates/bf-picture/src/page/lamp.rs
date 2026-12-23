@@ -11,7 +11,7 @@
 //! - A special takes the room down round its shooter and turns the lamp to the side's colour, and opens on its one.
 //!   The last three turns are the last orders: the night turns red and the pool closes in. At the K.O. the lamp swings
 //!   low over the last ball, and the loser's half of the tube goes out; then it settles over the winner.
-//! - While the bill lies on the counter (the video's first and last seconds) the lamp hangs still over it.
+//! - While the fight bill lies on the counter (the video's first and last bars) the lamp hangs over it, its pool wide.
 //!
 //! Every change but the K.O.'s stutter is a ramp, never a cut: nothing flashes.
 
@@ -19,7 +19,7 @@ use bf_barfight::{Hit, Play, Turn};
 use bf_core::dmath;
 
 use super::mood::Mood;
-use super::{Draw, cards};
+use super::{BarPicture, Draw, cards};
 use crate::config::{ease, lerp, ss};
 
 /// The cone the lamp's shade throws round whom it stands over: what lies in it is as light as the pool makes it, what
@@ -89,7 +89,7 @@ const FULL_BLOW: f64 = 120.0;
 const TUBES: [(f64, f64); 3] = [(1.15, 0.55), (1.35, 0.60), (0.85, 0.85)];
 /// How far the hit knocks the lamp (page units), how fast the swing dies and how long one swing takes (beats).
 const KNOCK: (f64, f64, f64) = (9.0, 0.7, 0.9);
-/// How far the lamp's aim and the lamp itself sway while somebody aims (page units): once every two bars.
+/// How far the lamp's aim and the lamp itself sway (page units): once every two bars.
 const SWAY: (f64, f64) = (3.0, 8.0);
 /// How many of the last turns are the last orders.
 const LAST_ORDERS: usize = 3;
@@ -304,10 +304,11 @@ fn on_way(a: (f64, f64), b: (f64, f64), k: f64) -> (f64, f64) {
 }
 
 impl Lamp {
-    /// The light of the frame `d`, while `sheet` (0 to 1) of the bill lies over the counter.
-    pub(crate) fn at(d: &Draw, sheet: f64) -> Lamp {
+    /// The light of the frame `d`.
+    pub(crate) fn at(d: &Draw) -> Lamp {
         let base = &d.pic.art.mood;
         let (m, p, beat) = (d.m(), d.p, d.bar() / 4.0);
+        let bill = bill_lies(d.pic, p);
         let seen = (d.view.0, d.view.1);
         let now = m.turns.iter().rposition(|turn| turn.t_aim <= p);
         // the turn that plays, and the one the lamp already goes to over the turn's last beat
@@ -339,11 +340,11 @@ impl Lamp {
                 (state, on) = (state.to(State::over_winner(base, s), k), on_way(on, seen, k));
             }
         }
-        (state, on) = (state.to(State::bill(base), sheet), on_way(on, seen, sheet));
+        (state, on) = (state.to(State::bill(base), bill), on_way(on, seen, bill));
         let mut lamp = Lamp::of(base, state, on);
         lamp.run = now.and_then(|k| running(&m.turns[k], p));
-        lamp.red = lasts(m.turns.len(), now, |k| m.turns[k].t_aim, p, beat) * (1.0 - sheet);
-        lamp.swing(d, now, 1.0 - sheet);
+        lamp.red = lasts(m.turns.len(), now, |k| m.turns[k].t_aim, p, beat);
+        lamp.swing(d, now);
         lamp.stutter(d);
         lamp
     }
@@ -377,16 +378,16 @@ impl Lamp {
         }
     }
 
-    /// Moves the lamp as it swings, `by` as much: it sways while somebody aims, and each blow knocks it along its way.
-    fn swing(&mut self, d: &Draw, now: Option<usize>, by: f64) {
+    /// Moves the lamp as it swings: it always sways a little, and each blow knocks it along its way.
+    fn swing(&mut self, d: &Draw, now: Option<usize>) {
         let (m, p, bar) = (d.m(), d.p, d.bar());
         let beat = bar / 4.0;
         let turning = dmath::TAU * p / (2.0 * bar);
         let (sway, far) = (dmath::sin(turning), dmath::sin(turning + 1.0));
-        self.aim.0 += SWAY.0 * sway * by;
-        self.aim.1 += 0.5 * SWAY.0 * far * by;
-        self.mood.key_off[0] += SWAY.1 * sway * by;
-        self.mood.key_off[1] += 0.5 * SWAY.1 * far * by;
+        self.aim.0 += SWAY.0 * sway;
+        self.aim.1 += 0.5 * SWAY.0 * far;
+        self.mood.key_off[0] += SWAY.1 * sway;
+        self.mood.key_off[1] += 0.5 * SWAY.1 * far;
         let Some(turn) = now.map(|k| &m.turns[k]) else {
             return;
         };
@@ -401,7 +402,7 @@ impl Lamp {
             (long * lerp(0.5, 1.0, force(turn)), dies, swings)
         };
         let age = (p - m.t_ko.filter(|&t| p >= t).unwrap_or(turn.t_one)) / beat;
-        let push = long * dmath::exp(-age / dies) * dmath::sin(dmath::TAU * age / swings) * by;
+        let push = long * dmath::exp(-age / dies) * dmath::sin(dmath::TAU * age / swings);
         let (dx, dy) = (to.0 - from.0, to.1 - from.1);
         let way = (dx * dx + dy * dy).sqrt().max(1e-6);
         self.mood.key_off[0] += 2.0 * push * dx / way;
@@ -457,6 +458,13 @@ const RIM: f64 = 2.2;
 /// The colour of the light inside the cone and of what is left outside it.
 const IN_CONE: [f64; 3] = [1.0, 0.985, 0.95];
 const OUT_OF_IT: [f64; 3] = [1.02, 0.86, 0.93];
+
+/// How much of the fight bill lies on the counter at the picture's time `p`, 0 to 1: all of it until it is torn (and
+/// before the match, as in the video's last bar), none once its balls have landed on the page.
+fn bill_lies(pic: &BarPicture, p: f64) -> f64 {
+    let times = &pic.screen.times;
+    1.0 - ease((p - times.tears) / (times.landed - times.tears))
+}
 
 /// The light of the turn `k` at the picture's time `p` (its aim's until its shot leaves), and whom the lamp stands over.
 fn moment(d: &Draw, base: &Mood, k: usize, p: f64) -> (State, (f64, f64)) {

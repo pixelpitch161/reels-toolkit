@@ -24,7 +24,7 @@ use crate::widgets::ribbon::{DUR, x_of};
 pub const GOLD: Color32 = Color32::from_rgb(0xec, 0xbe, 0x54);
 pub const LOW: Color32 = Color32::from_rgb(0xff, 0x9a, 0x6a);
 /// The K.O. window, in seconds.
-const KO_WINDOW: (f32, f32) = (49.0, 53.0);
+const KO_WINDOW: (f32, f32) = (48.5, 53.5);
 /// The small strip's height.
 const SMALL_H: f32 = 28.0;
 /// How far a block stands above the strip's bottom, and the room above its tallest.

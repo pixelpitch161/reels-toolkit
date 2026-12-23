@@ -667,6 +667,15 @@ fn staves(c: &mut Canvas) {
     }
 }
 
+/// A treble clef's strokes as points close together, in staff spaces from the G line at its stem ([`CLEF`]), each with
+/// its half width: the last is the blob at its tail's end.
+pub(super) fn clef_strokes() -> Vec<[f64; 3]> {
+    let mut strokes = smooth(&CLEF, 16);
+    let [bx, by, _] = CLEF[0];
+    strokes.push([bx, by, CLEF_BLOB]);
+    strokes
+}
+
 /// A treble clef with its stem at `x` and its spiral on the G line at `y` (page units).
 fn clef(c: &mut Canvas, x: f64, y: f64) {
     let at = |p: [f64; 3]| [x + p[0] * LINE_GAP, y + p[1] * LINE_GAP, p[2] * LINE_GAP];

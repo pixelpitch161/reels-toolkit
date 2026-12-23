@@ -16,7 +16,7 @@
 //!   one; on the paper round it its shadow, cast away from the lamp, and its ambient occlusion. A fresh bite's ember
 //!   adds its light on its rim ([`World::embers`]). Off the page lies the counter ([`Ground`]). The balls float
 //!   [`HB`] over the paper: each casts a soft shadow away from the lamp, held close under it, and darkens the page round
-//!   its middle ([`World::ball_shade`]), on the paper and the ink, and on the line-up card's sheet while the card shows.
+//!   its middle ([`World::ball_shade`]), on the paper and the ink.
 //!   However many lights meet on it, the paper never burns white ([`knee`]).
 //! - [`World::over_world`]: what is drawn over the page and the balls, its light added, what is solid of it mixed in:
 //!   each turn's special's sight ([`specials::sights`]), what the balls wear ([`balls::states`]), then each turn's
@@ -156,9 +156,6 @@ pub(crate) struct Emitter {
 pub(crate) struct World<'a> {
     /// The frame: the picture, the picture's time and the camera.
     pub d: &'a Draw<'a>,
-    /// The video's time, for the cards' parts of the world (the line-up card's sheet and balls); `None` for the page
-    /// alone.
-    pub card_t: Option<f64>,
     /// The mood the frame is lit in: the picture's, as the lamp has it now ([`Lamp::mood`]).
     pub mood: Mood,
     /// What the light of the place does now.
@@ -185,27 +182,17 @@ pub(crate) struct World<'a> {
     /// How dark a lights-out has the room, 0 to 1 ([`specials::dim`]): the ambient, the key and the side lights are
     /// [`lamp`] of it as strong, on the page, the ink and the desk, their gloss and sheen too.
     pub dim: f64,
-    /// How much of the line-up card's sheet shows, 0 (as for the page alone) to 1 ([`super::cards::Times::sheet`]).
-    /// The card covers the match: as much of it as shows, so much weaker are the match's lights and a lights-out's
-    /// dark, and so much more does the lamp hang still over it ([`Lamp::at`]).
-    pub sheet: f64,
-    /// The line-up card's balls, standing on it or flying to or from the page ([`Cards::balls`](super::cards::Cards)):
-    /// they cast their shadows as the page's balls do.
-    pub card: Vec<PageBall>,
     /// What the fighters' shows draw in the frame ([`super::strike`]): nothing for fighters without one.
     pub struck: Struck,
 }
 
 impl<'a> World<'a> {
-    /// The world of the frame `d`, at the video's time `card_t` for the cards' parts (`None` for the page alone): the
-    /// picture's mood worked out for the frame's camera, a lights-out's dark ([`specials::dim`]), the balls standing
-    /// on the page and on the line-up card, and the frame's own lights ([`lights`]), each emitter's and each head's
-    /// light and each glow's strength times the mood's `glow_k`: the one place it is applied. The lights and the dark
-    /// are the match's, so they go as the line-up card's sheet comes over it.
-    pub(crate) fn new(d: &'a Draw<'a>, card_t: Option<f64>) -> World<'a> {
-        let screen = &d.pic.screen;
-        let sheet = card_t.map_or(0.0, |t| screen.times.sheet(t));
-        let lamp = Lamp::at(d, sheet);
+    /// The world of the frame `d`, its shows at the video's time `now` (`None`: at the picture's): the light of the place
+    /// as it is now ([`Lamp`]), a lights-out's dark ([`specials::dim`]), the balls standing on the page, and the frame's
+    /// own lights ([`lights`]), each emitter's and each head's light and each glow's strength times the mood's `glow_k`:
+    /// the one place it is applied.
+    pub(crate) fn new(d: &'a Draw<'a>, now: Option<f64>) -> World<'a> {
+        let lamp = Lamp::at(d);
         let (mood, aim) = (lamp.mood, lamp.aim);
         let (cx, cy, _) = d.view;
         let key = [aim.0 + mood.key_off[0], aim.1 + mood.key_off[1], mood.key_off[2]];
@@ -219,12 +206,11 @@ impl<'a> World<'a> {
             ([mood.side_in, PAGE_H / 2.0, mood.side_h], side(0)),
             ([PAGE_W - mood.side_in, PAGE_H / 2.0, mood.side_h], side(1)),
         ];
-        let struck = strike::gather(d, card_t.unwrap_or(d.p), (key[0], key[1]));
+        let struck = strike::gather(d, now.unwrap_or(d.p), (key[0], key[1]));
         let balls = balls::posed(balls::on_page(d), &struck);
-        let card = card_t.map_or_else(Vec::new, |t| screen.cards.balls(d.pic, t, d.view));
-        let dim = specials::dim(d, &struck.turns).max(struck.dim) * (1.0 - sheet);
+        let dim = specials::dim(d, &struck.turns).max(struck.dim);
         let (mut emitters, mut heads, mut glows) = lights(d, &balls, dim, &struck);
-        let shine = mood.glow_k * (1.0 - sheet);
+        let shine = mood.glow_k;
         for e in emitters.iter_mut().chain(&mut heads) {
             e.rgb = e.rgb.map(|c| c * shine);
         }
@@ -234,7 +220,6 @@ impl<'a> World<'a> {
         struck.glows(shine, &mut glows);
         World {
             d,
-            card_t,
             mood,
             lamp,
             aim,
@@ -247,8 +232,6 @@ impl<'a> World<'a> {
             balls,
             glass: shatter::glass(d),
             dim,
-            sheet,
-            card,
             struck,
         }
     }
@@ -398,7 +381,6 @@ impl<'a> World<'a> {
             specials::sights(arr, self, k);
         }
         balls::states(arr, self, &self.balls);
-        balls::states(arr, self, &self.card);
         for k in d.turns() {
             if !self.struck.unringed.contains(&k) {
                 balls::ring(arr, d, k);
@@ -558,7 +540,7 @@ impl<'a> World<'a> {
         let span = (self.key[2] - HB).max(1e-6);
         let (grow, deep) = ((self.key[2] - h) / span, 1.0 - h / HB);
         let (mut shadow, mut ao) = (0.0_f64, 0.0_f64);
-        for b in self.balls.iter().chain(&self.card) {
+        for b in &self.balls {
             let r = b.r / z;
             let rs = r * grow;
             let (dx, dy) = (x - b.at.0, y - b.at.1);

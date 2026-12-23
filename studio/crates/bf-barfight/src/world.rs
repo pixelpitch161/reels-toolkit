@@ -63,6 +63,8 @@ pub enum StatusKind {
     Shield,
     /// Its dome took a hit and broke.
     ShieldBroken,
+    /// Its dome folded up: no hit came.
+    ShieldGone,
     /// Its next shot is weaker.
     Weakened,
     /// It shot weaker, and its shots are back to full.
@@ -71,6 +73,10 @@ pub enum StatusKind {
     Pending,
     /// It got this much HP back.
     Healed(f64),
+    /// It had popped, and is back in the match with this much HP.
+    Returned(f64),
+    /// One of its shells broke off.
+    Shell,
 }
 
 /// The match as it stands between shots: every ball, popped ones too (a ball keeps its index all match), and the
@@ -176,7 +182,10 @@ pub fn apply(world: &mut World, p: &Planned, owner: Owner) -> Applied {
             StatusKind::Shield
             | StatusKind::Thawed
             | StatusKind::ShieldBroken
+            | StatusKind::ShieldGone
             | StatusKind::Recovered
+            | StatusKind::Returned(_)
+            | StatusKind::Shell
             | StatusKind::Pending => None,
         };
         if let Some(what) = changed {
@@ -205,6 +214,7 @@ pub fn apply(world: &mut World, p: &Planned, owner: Owner) -> Applied {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::record::HitKind;
     use crate::shot::PlannedHit;
 
     /// Who bites: side A in turn 3, not on purpose.
@@ -249,6 +259,7 @@ mod tests {
                     damage,
                     x: 0.0,
                     y: 0.0,
+                    kind: HitKind::Own,
                 })
                 .collect(),
             ..Planned::default()

@@ -105,6 +105,12 @@ const ACROSS: i32 = 105;
 const ARM: i32 = 460;
 const TIPS: i32 = 135;
 const FINGERS: i32 = -40;
+/// How far back an arm is drawn: out of the frame, whatever the camera sees. Past the grid's end its last [`AGAIN`] rows
+/// come again and again.
+const REACHES: f64 = 1500.0;
+const AGAIN: f64 = 120.0;
+/// Over which part of its length an arm goes over into the dark below the counter.
+const FADES: (f64, f64) = (330.0, 900.0);
 /// How high a hand floats over the wood for the camera's lean, and for its shadow.
 const OVER: f64 = 30.0;
 const THROWS: f64 = 46.0;
@@ -312,7 +318,12 @@ fn palm_at(u: f64, v: f64) -> (f64, u8) {
 /// The arm at the point: the wrist, over it the cuff and the sleeve with its folds, and the `watch`.
 fn arm_at(watch: bool, u: f64, v: f64) -> (f64, u8) {
     let (mut h, mut part) = palm_at(u, v);
-    let sleeve = ((0.0, -74.0), (0.0, f64::from(-ARM - 60)), 37.0, 64.0);
+    // wider up to the elbow, and as wide from there on
+    let sleeve = if v > -330.0 {
+        ((0.0, -74.0), (0.0, -330.0), 37.0, 56.0)
+    } else {
+        ((0.0, -330.0), (0.0, -9999.0), 56.0, 56.0)
+    };
     if let Some(high) = round(u, v, sleeve, 2.0, 0.72).filter(|_| v < -70.0) {
         let folds = 2.0 * dmath::sin(v * 0.13 + 1.7 * dmath::sin(u * 0.06)) + 1.4 * dmath::sin(v * 0.31 + u * 0.09);
         (h, part) = (high + folds, CLOTH);
@@ -406,10 +417,9 @@ pub(super) fn draw(layer: &mut Layer, cam: &Cam, hand: &Hand, m: Move, up: f64, 
     let (ca, sa) = (dmath::cos(hand.turn), dmath::sin(hand.turn));
     let flip = if hand.left { -1.0 } else { 1.0 };
     // the box of the pixels the hand and its arm can reach
-    let corners = [(-ACROSS, TIPS), (ACROSS, TIPS), (-ACROSS, -ARM), (ACROSS, -ARM)].map(|(a, b)| {
-        let (a, b) = (f64::from(a), f64::from(b));
-        cam.at(ox + (a * ca + b * sa) * size, oy + (a * sa - b * ca) * size)
-    });
+    let (wide, tips) = (f64::from(ACROSS), f64::from(TIPS));
+    let corners = [(-wide, tips), (wide, tips), (-wide, -REACHES), (wide, -REACHES)]
+        .map(|(a, b)| cam.at(ox + (a * ca + b * sa) * size, oy + (a * sa - b * ca) * size));
     let span = |of: fn(&(f64, f64)) -> f64, most: usize| {
         let least = corners.iter().map(of).fold(f64::INFINITY, f64::min);
         let last = corners.iter().map(of).fold(f64::NEG_INFINITY, f64::max);
@@ -434,10 +444,13 @@ pub(super) fn draw(layer: &mut Layer, cam: &Cam, hand: &Hand, m: Move, up: f64, 
             let (x, y) = cam.on(sx as f64 + 0.5, sy as f64 + 0.5);
             let (dx, dy) = ((x - ox) / size, (y - oy) / size);
             let (u, v) = ((dx * ca + dy * sa) * flip, dx * sa - dy * ca);
-            if u.abs() >= f64::from(ACROSS) || v >= f64::from(TIPS) || v < f64::from(-ARM) {
+            if u.abs() >= wide || v >= tips || v < -REACHES {
                 continue;
             }
-            let mut spot = if v < f64::from(FINGERS) {
+            let past = (f64::from(-ARM) - v).max(0.0);
+            let mut spot = if past > 0.0 {
+                arm.at(u, f64::from(-ARM) + AGAIN - past.rem_euclid(AGAIN))
+            } else if v < f64::from(FINGERS) {
                 arm.at(u, v)
             } else {
                 fingers.at(u, v)
@@ -464,8 +477,7 @@ pub(super) fn draw(layer: &mut Layer, cam: &Cam, hand: &Hand, m: Move, up: f64, 
                 key: std::array::from_fn(|c| lerp(t.key[c], elbow.key[c], down)),
             };
             let col = lit(hand, &spot, (u, v), n, &light, bayer(sx, sy));
-            // the arm's end lies in the dark
-            layer.put(sx, sy, times(col, ss(f64::from(-ARM), f64::from(-ARM + 110), v)));
+            layer.put(sx, sy, times(col, lerp(1.0, 0.12, ss(FADES.0, FADES.1, -v))));
         }
     }
     layer.outline();
