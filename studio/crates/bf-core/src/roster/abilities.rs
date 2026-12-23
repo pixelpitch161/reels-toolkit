@@ -23,6 +23,7 @@ pub mod clamp;
 pub mod company_front;
 pub mod constrict;
 pub mod copy;
+pub mod counting_sheep;
 pub mod dead_stroke;
 pub mod derby;
 pub mod detune;
@@ -116,6 +117,7 @@ pub mod suspension;
 pub mod sustain;
 pub mod swan;
 pub mod sweep;
+pub mod sweet_dreams;
 pub mod take_a_number;
 pub mod take_wing;
 pub mod tapping;
@@ -126,6 +128,7 @@ pub mod tremolo;
 pub mod twin;
 pub mod up_and_away;
 pub mod valkyrie_ride;
+pub mod vibe_check;
 pub mod vibrato;
 pub mod water_key;
 pub mod whip;
@@ -438,6 +441,12 @@ pub enum AbilityKind {
     HappyReturns,
     /// `last_grain`: BASS OBOE's THE LAST GRAIN (a Studio kind).
     LastGrain,
+    /// `counting_sheep`: VIBRAPHONE's COUNTING SHEEP (a Studio kind).
+    CountingSheep,
+    /// `vibe_check`: VIBRAPHONE's VIBE CHECK (a Studio kind).
+    VibeCheck,
+    /// `sweet_dreams`: VIBRAPHONE's SWEET DREAMS (a Studio kind).
+    SweetDreams,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).
     Unsupported(String),
@@ -698,6 +707,12 @@ pub enum AbilitySettings {
     HappyReturns(happy_returns::HappyReturnsCfg),
     /// Kind `last_grain`.
     LastGrain(last_grain::LastGrainCfg),
+    /// Kind `counting_sheep`.
+    CountingSheep(counting_sheep::CountingSheepCfg),
+    /// Kind `vibe_check`.
+    VibeCheck(vibe_check::VibeCheckCfg),
+    /// Kind `sweet_dreams`.
+    SweetDreams(sweet_dreams::SweetDreamsCfg),
 }
 
 impl AbilityKind {
@@ -836,6 +851,9 @@ impl AbilityKind {
             AbilityKind::TheWorks => "the_works",
             AbilityKind::HappyReturns => "happy_returns",
             AbilityKind::LastGrain => "last_grain",
+            AbilityKind::CountingSheep => "counting_sheep",
+            AbilityKind::VibeCheck => "vibe_check",
+            AbilityKind::SweetDreams => "sweet_dreams",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
     }
@@ -974,6 +992,9 @@ impl AbilityKind {
             "the_works" if the_works::PORTED => AbilityKind::TheWorks,
             "happy_returns" if happy_returns::PORTED => AbilityKind::HappyReturns,
             "last_grain" if last_grain::PORTED => AbilityKind::LastGrain,
+            "counting_sheep" if counting_sheep::PORTED => AbilityKind::CountingSheep,
+            "vibe_check" if vibe_check::PORTED => AbilityKind::VibeCheck,
+            "sweet_dreams" if sweet_dreams::PORTED => AbilityKind::SweetDreams,
             other => AbilityKind::Unsupported(other.to_string()),
         }
     }
@@ -1111,6 +1132,9 @@ impl AbilityKind {
             AbilityKind::TheWorks => the_works::REQUIRED,
             AbilityKind::HappyReturns => happy_returns::REQUIRED,
             AbilityKind::LastGrain => last_grain::REQUIRED,
+            AbilityKind::CountingSheep => counting_sheep::REQUIRED,
+            AbilityKind::VibeCheck => vibe_check::REQUIRED,
+            AbilityKind::SweetDreams => sweet_dreams::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1250,6 +1274,9 @@ impl AbilityKind {
             AbilityKind::TheWorks => the_works::ALLOWED,
             AbilityKind::HappyReturns => happy_returns::ALLOWED,
             AbilityKind::LastGrain => last_grain::ALLOWED,
+            AbilityKind::CountingSheep => counting_sheep::ALLOWED,
+            AbilityKind::VibeCheck => vibe_check::ALLOWED,
+            AbilityKind::SweetDreams => sweet_dreams::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1395,6 +1422,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::TheWorks => AbilitySettings::TheWorks(the_works::parse(e, prefix, ab)?),
         AbilityKind::HappyReturns => AbilitySettings::HappyReturns(happy_returns::parse(e, prefix, ab)?),
         AbilityKind::LastGrain => AbilitySettings::LastGrain(last_grain::parse(e, prefix, ab)?),
+        AbilityKind::CountingSheep => AbilitySettings::CountingSheep(counting_sheep::parse(e, prefix, ab)?),
+        AbilityKind::VibeCheck => AbilitySettings::VibeCheck(vibe_check::parse(e, prefix, ab)?),
+        AbilityKind::SweetDreams => AbilitySettings::SweetDreams(sweet_dreams::parse(e, prefix, ab)?),
     })
 }
 
@@ -1533,6 +1563,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::TheWorks => the_works::check(e, prefix, ab),
         AbilityKind::HappyReturns => happy_returns::check(e, prefix, ab),
         AbilityKind::LastGrain => last_grain::check(e, prefix, ab),
+        AbilityKind::CountingSheep => counting_sheep::check(e, prefix, ab),
+        AbilityKind::VibeCheck => vibe_check::check(e, prefix, ab),
+        AbilityKind::SweetDreams => sweet_dreams::check(e, prefix, ab),
     }
 }
 

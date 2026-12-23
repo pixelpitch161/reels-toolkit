@@ -121,6 +121,8 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::glockenspiel::holds(fight, 1 - k)
         || crate::brain::boboe::taken(fight, k, ab)
         || crate::brain::boboe::holds(fight, 1 - k)
+        || crate::brain::vibraphone::taken(fight, k, ab)
+        || crate::brain::vibraphone::holds(fight, 1 - k)
         || match ab.kind {
             AbilityKind::FretSlide | AbilityKind::Slingshot => !pick::can_dash(fight, k),
             AbilityKind::Runway => fight.balls[k].dive.is_some(),
@@ -204,6 +206,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::sarrus::fire(fight, k, ab)
         || crate::brain::glockenspiel::fire(fight, k, ab)
         || crate::brain::boboe::fire(fight, k, ab)
+        || crate::brain::vibraphone::fire(fight, k, ab)
     {
         return;
     }
@@ -395,6 +398,9 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         // BASS OBOE's (Studio kinds): `brain::boboe::fire` above took them for the oboe itself, and its gears, its
         // cake and its hourglass are its own, so a fighter that copies one gets nothing
         AbilityKind::TheWorks | AbilityKind::HappyReturns | AbilityKind::LastGrain => {}
+        // VIBRAPHONE's (Studio kinds): `brain::vibraphone::fire` above took them for the Vibraphone itself, and its
+        // sheep, its bow and its dream are its own, so a fighter that copies one gets nothing
+        AbilityKind::CountingSheep | AbilityKind::VibeCheck | AbilityKind::SweetDreams => {}
         // BASS GUITAR's (Studio kinds, in its weapon's module)
         AbilityKind::FretSlide => pick::start_fret_slide(fight, k, ab),
         AbilityKind::Headstock => pick::start_headstock(fight, k, ab),

@@ -681,6 +681,12 @@ pub trait Look: Send + Sync {
         false
     }
 
+    /// Opt-in (Studio): whether its shatter parts pass behind the winner's ball and lie behind it. The usual splinters are
+    /// small enough to go over it; bars and tubes are not. VIBRAPHONE.
+    fn shards_behind(&self) -> bool {
+        false
+    }
+
     /// Opt-in `ball_tint(kk, st, t, col)`: ball `kk`'s colour, as its glass mix and its rim read it. Returns the
     /// colour. VIOLA: VIOLA JOKE's frozen ball.
     fn ball_tint(&self, p: &PictureCtx, kk: usize, st: &BallState, t: f64, col: V3) -> V3 {

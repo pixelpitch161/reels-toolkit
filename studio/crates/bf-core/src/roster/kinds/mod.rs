@@ -42,6 +42,7 @@ pub mod scratch_floor;
 pub mod seats;
 pub mod serpent;
 pub mod slapback;
+pub mod sleepwalk;
 pub mod spotlight;
 pub mod sticks;
 pub mod surf;

@@ -502,6 +502,9 @@ impl Schedule {
                 if crate::brain::boboe::on(fight, k) {
                     crate::brain::boboe::beat(fight, k, self.kb);
                 }
+                if crate::brain::vibraphone::on(fight, k) {
+                    crate::brain::vibraphone::beat(fight, k, self.kb);
+                }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
                 } else if swallow::is(fight, k) {
@@ -887,6 +890,9 @@ impl Schedule {
             if crate::brain::boboe::on(fight, k) {
                 crate::brain::boboe::step(fight, k, dt);
             }
+            if crate::brain::vibraphone::on(fight, k) {
+                crate::brain::vibraphone::step(fight, k, dt);
+            }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);
             } else if swallow::is(fight, k) {
@@ -1143,6 +1149,8 @@ impl Schedule {
         if tuonela::live(fight) {
             tuonela::step(fight);
         }
+        // whoever a VIBRAPHONE carries is where it carries it, whatever its own weapon did above
+        crate::brain::vibraphone::hold(fight);
 
         // whatever else has pushed it, an enemy that a GLOCKENSPIEL's special carries is where the special has it
         crate::brain::glockenspiel::keep(fight);

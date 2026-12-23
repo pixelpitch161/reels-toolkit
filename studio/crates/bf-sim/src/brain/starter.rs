@@ -253,7 +253,7 @@ pub const DEAD_AIR_CHARGE: Charge = Charge {
 pub const FOLLOW_PACE: f64 = 1.8;
 
 /// The starter rows, in roster order.
-pub const ROWS: [Starter; 60] = [
+pub const ROWS: [Starter; 61] = [
     keep("PIANO", Heavy, 1.0, 0.0, 2.8),
     hunt("DRUMS", Middle, 1.0, 0.0, 1.3, Cost::None),
     circle("VIOLIN", Light, 1.0, 1.9),
@@ -328,6 +328,8 @@ pub const ROWS: [Starter; 60] = [
     circle(super::glockenspiel::NAME, Light, 1.0, 1.9),
     // a rework fighter from the start: it stands and steps on the beat (`super::boboe`), this row only its class
     circle(super::boboe::NAME, Middle, 1.0, 1.75),
+    // a rework fighter from the start: its footwork is its own (`super::vibraphone::want`), this row only its class
+    circle(super::vibraphone::NAME, Middle, 1.0, 2.6),
     Starter {
         name: "TARGET DUMMY",
         class: Middle,
@@ -479,6 +481,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
         return w;
     }
     if let Some(w) = super::contralto::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::vibraphone::want(f, k, &v) {
         return w;
     }
     if pacing::dead_air(f) {

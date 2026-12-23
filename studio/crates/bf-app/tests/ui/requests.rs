@@ -173,7 +173,7 @@ fn filters_and_search() {
     assert_eq!(
         fights(&harness),
         [
-            "Marimba vs Vibraphone",
+            "Marimba vs Xylophone",
             "Marimba vs Snare Drum",
             "Bari Sax vs Bass Sax",
             "Cornet vs Trumpet"

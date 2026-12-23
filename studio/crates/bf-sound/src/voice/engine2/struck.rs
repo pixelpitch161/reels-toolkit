@@ -17,15 +17,22 @@
 //! left to the voice's [`super::space::Space`]). A bar is the same bar every time it is played (its tuning a few
 //! cents off, drawn from its note); each stroke (`variant`, the note's repeat) lands its own way: its strength, its
 //! spot, its hand and the knock's noise drawn from the stroke's number, its note and its strength.
+//!
+//! The vibraphone (Vb1, 2026-12-22) is the same engine with aluminium bars and what a vibraphone has besides
+//! ([`VibesParts`]): the motor's discs turning in the tube mouths ([`Motor`]), the damper bar's felt under the pedal,
+//! a bar bent by a hard mallet dragged on it, the bar's two-octave harmonic, and a mallet, a hand or the felt each
+//! stopping it its own way. A marimba has none of these and comes out as it did, to the bit.
 
 use bf_core::dmath::{self, PI};
 
-use super::play::{Mallet, Mute, Play, Technique};
+use super::play::{Bend, Mallet, Mute, Play, Swell, Technique, Vibrato};
+use super::synth_drums::{DRAG_LEAD, FLAM_LEAD};
 
 /// Which struck body, with its settings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum StruckParts {
-    /// A marimba (a bar with its tube for each note), or a glockenspiel (a steel bar on a shallow case).
+    /// A marimba or a vibraphone (a bar with its tube for each note), or a glockenspiel (a steel bar on a shallow
+    /// case).
     Bar(BarParts),
 }
 
@@ -35,9 +42,12 @@ impl StruckParts {
     pub const MC: StruckParts = StruckParts::Bar(BarParts::MC);
     /// GLOCKENSPIEL, Gk1: thick steel bars that ring for seconds, hard plastic balls, no tubes, a shallow wooden case.
     pub const GK1: StruckParts = StruckParts::Bar(BarParts::GK1);
+    /// VIBRAPHONE, Vb1: a concert vibraphone, F3 to F6: aluminium bars ringing for many seconds over closed tubes,
+    /// medium cord mallets, a slow motor, the pedal.
+    pub const VB1: StruckParts = StruckParts::Bar(BarParts::VB1);
 }
 
-/// A marimba's bars: the sketch's settings and the marimba round 2's.
+/// A marimba's bars: the sketch's settings and the marimba round 2's; a vibraphone's with [`BarParts::vibes`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BarParts {
     pub name: &'static str,
@@ -99,6 +109,8 @@ pub struct BarParts {
     pub hands: [f64; 2],
     /// A steel bar on a case (a glockenspiel) instead of a wooden one over its tube.
     pub steel: Option<Steel>,
+    /// What a vibraphone has besides (none: a marimba).
+    pub vibes: Option<VibesParts>,
 }
 
 /// A glockenspiel's bars and case, where they are not a marimba's.
@@ -121,7 +133,114 @@ pub struct Steel {
     pub damp: f64,
 }
 
+/// What a vibraphone has that a marimba has not: discs turning in the tube mouths, a damper bar under a pedal, and
+/// thin metal bars that a pressed mallet can bend.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VibesParts {
+    /// The motor as it runs with none asked: its waves a second (two a turn of the discs) and how deep they go (0
+    /// the discs standing open, 1 the tubes shut at every wave).
+    pub motor_hz: f64,
+    pub motor_depth: f64,
+    /// The cents of an asked [`Vibrato`] that shut the tubes all the way.
+    pub motor_full: f64,
+    /// How much of the tube is left with its disc flat across it.
+    pub shut: f64,
+    /// How far the open tube pulls the bar's note, cents.
+    pub pull: f64,
+    /// How much longer than at 262 Hz a bar may ring, s, on a note let ring (its longest, end to end).
+    pub longest: f64,
+    /// The damper bar's felt: the ring it leaves the lowest bar (F3) and the highest (F6), s.
+    pub felt: [f64; 2],
+    /// A mallet or a finger pressed on a ringing bar (a choke): the ring it leaves, s.
+    pub press: f64,
+    /// The hand lying on the bar as it is struck: the ring it leaves, s.
+    pub hand: f64,
+    /// How much faster the felt, the mallet and the hand stop a higher mode: its ratio to the note to this power.
+    pub soft: f64,
+    /// The dragged mallet's bend: the ring it leaves the note at the full half step, and the higher modes, s.
+    pub drag: f64,
+    pub drag_high: f64,
+    /// The soft mallet's touch as a part of the marimba's softest (a vibraphonist's soft cord is firmer: on thin metal
+    /// that ringed yarn would hardly speak up high).
+    pub cord: f64,
+    /// What a mallet landing on a bar that still rings leaves of its ring.
+    pub lands: f64,
+    /// The level by pitch: the whole note times (its frequency / 523 Hz) to this power.
+    pub even: f64,
+    /// A harmonic's level over the plain stroke's (the finger takes the note itself away).
+    pub harmonic: f64,
+    /// The bow: pressed as a bar ringing this long would need, s, and its speed at full strength, m/s.
+    pub bow_ring: f64,
+    pub bow_speed: f64,
+}
+
 impl BarParts {
+    /// Vb1: a concert vibraphone's aluminium bar. It rings about twice as long as rosewood at C4 and falls off more
+    /// slowly up the keyboard (measured bars lose a thousandth of their energy a turn: 15 s to -60 dB at F3), its
+    /// first three ways of bending tuned 1 : 4 : 10, the fourth and the twist weak; no wood in the strike, so no
+    /// knock; a narrower tube, closed at its foot; medium cord mallets, nearly alike all the way up.
+    pub const VB1: BarParts = BarParts {
+        name: "Vb1",
+        t60: 11.0,
+        t60_exp: 0.65,
+        t60_max: 16.0,
+        mass: 0.9,
+        tube_q: 14.0,
+        tube_gain: 2.0,
+        tube_drain: 0.85,
+        tune_err2: 2.0,
+        tune_err3: 5.0,
+        tune3_top: 90.0,
+        out: [0.6, 0.85, 0.9, 0.35],
+        tors: 0.2,
+        grade: 0.45,
+        tilt: 0.0,
+        mallet: Mallet::MediumYarn,
+        mallet_hi: Mallet::MediumYarn,
+        pos: 0.42,
+        yoff: 0.1,
+        edge_pos: 0.06,
+        vmax: 2.6,
+        roll_lo: 8.0,
+        roll_hi: 11.0,
+        dead_t60: 0.11,
+        gain: 1.0,
+        mallet_t: 1.0,
+        roll_hz: 700.0,
+        roll: 0.8,
+        lift_hz: 100.0,
+        lift: 0.0,
+        losses: 0.45,
+        knock: 0.0,
+        knock_x: 6.0,
+        knock_lo: 1500.0,
+        knock_lp: 3000.0,
+        vel_jit: 0.06,
+        pos_jit: 0.03,
+        hands: [0.96, 1.04],
+        vibes: Some(VibesParts {
+            motor_hz: 4.6,
+            motor_depth: 0.4,
+            motor_full: 25.0,
+            shut: 0.1,
+            pull: 1.5,
+            longest: 12.0,
+            felt: [0.2, 0.12],
+            press: 0.08,
+            hand: 0.28,
+            soft: 0.35,
+            drag: 5.0,
+            drag_high: 0.12,
+            cord: 0.6,
+            lands: 0.35,
+            even: -0.25,
+            harmonic: 2.0,
+            bow_ring: 1.3,
+            bow_speed: 0.2,
+        }),
+        steel: None,
+    };
+
     /// Mc: the sketch's Ma1 (its defaults) as the marimba round 2 changed it, as a real marimba measures: the
     /// ring 4.4 s at 262 Hz scaling as (262 / f)^0.9 (at most 7 s; Ma1's 1.3 s, 0.8, 5 s), the tube draining the
     /// fundamental less (0.9; Ma1's 0.75), the high bars' overtones rolled off, the low bars' third lifted, the
@@ -166,6 +285,7 @@ impl BarParts {
         pos_jit: 0.045,
         hands: [0.94, 1.06],
         steel: None,
+        vibes: None,
     };
 
     /// Gk1: a concert glockenspiel's steel bars, 30 by 9 mm, F5 26 cm and 0.55 kg to C8 10.5 cm and 0.22 kg (the
@@ -217,6 +337,118 @@ impl BarParts {
         }),
         ..BarParts::MC
     };
+}
+
+/// The motor as a note hears it: the discs in the tube mouths, from the note's start on. A disc turned flat shuts its
+/// tube and turned on edge opens it, twice a turn, so the bar's note comes and goes in waves while its higher modes,
+/// which the tube hardly feeds, stay as they are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Motor {
+    /// Where in a wave the discs are at the note's start: 0 open, 0.5 shut, 1 open again.
+    pub at: f64,
+    /// How far they shut the tubes, 0 (standing open) to 1.
+    pub depth: f64,
+    /// Waves a second: `from` until `wait` seconds in, then in a straight line to `to` over the next `over` seconds.
+    pub from: f64,
+    pub to: f64,
+    pub wait: f64,
+    pub over: f64,
+}
+
+/// The fastest a motor turns, waves a second.
+const MOTOR_TOP: f64 = 12.0;
+/// How long a motor switched on takes to come up to speed, s.
+const MOTOR_SPIN: f64 = 0.5;
+/// Where a stroke finds the discs with no motor given: a hair before they stand open, so that every note starts at its
+/// full tone and the notes of a chord wave together.
+const MOTOR_START: f64 = 0.94;
+
+impl Motor {
+    /// Switched off, its discs standing open: a straight, steady tone.
+    pub const OFF: Motor = Motor {
+        at: 0.0,
+        depth: 0.0,
+        from: 0.0,
+        to: 0.0,
+        wait: 0.0,
+        over: 0.0,
+    };
+
+    /// Turning at `hz` waves a second, `depth` deep.
+    pub fn steady(hz: f64, depth: f64) -> Motor {
+        Motor {
+            at: MOTOR_START,
+            depth,
+            from: hz,
+            to: hz,
+            wait: 0.0,
+            over: 0.0,
+        }
+    }
+
+    /// The motor a note asks for: none asked, the instrument's own; 0 cents (or 0 waves a second) switched off. With a
+    /// `wait` the discs stand open until then and come up to speed in half a second.
+    fn asked(v: &VibesParts, vibrato: Option<Vibrato>) -> Motor {
+        let Some(ask) = vibrato else {
+            return Motor::steady(v.motor_hz, v.motor_depth);
+        };
+        let hz = strength(ask.hz).clamp(0.0, MOTOR_TOP);
+        let depth = (strength(ask.cents).abs() / v.motor_full).min(1.0);
+        if hz <= 0.0 || depth <= 0.0 {
+            return Motor::OFF;
+        }
+        let wait = strength(ask.wait).max(0.0);
+        if wait > 0.0 {
+            Motor {
+                at: 0.0,
+                depth,
+                from: 0.0,
+                to: hz,
+                wait,
+                over: MOTOR_SPIN,
+            }
+        } else {
+            Motor::steady(hz, depth)
+        }
+    }
+
+    /// How many waves have passed `t` seconds in, from the discs' place at the start.
+    pub fn waves(&self, t: f64) -> f64 {
+        let held = t.min(self.wait);
+        let rising = (t - self.wait).clamp(0.0, self.over);
+        let rest = (t - self.wait - self.over).max(0.0);
+        let climb = if self.over > 0.0 {
+            self.from * rising + (self.to - self.from) * rising * rising / (2.0 * self.over)
+        } else {
+            0.0
+        };
+        self.at + self.from * held + climb + self.to * rest
+    }
+
+    /// How open the tubes are at `t` seconds, 1 (open) to 0 (shut), whatever the depth.
+    pub fn open(&self, t: f64) -> f64 {
+        let c = dmath::cos(PI * self.waves(t));
+        c * c
+    }
+
+    /// The same motor `t` seconds on, for a note struck then: one motor turns under every bar.
+    pub fn later(&self, t: f64) -> Motor {
+        let done = if self.over > 0.0 {
+            ((t - self.wait) / self.over).clamp(0.0, 1.0)
+        } else if t < self.wait {
+            0.0
+        } else {
+            1.0
+        };
+        Motor {
+            at: self.waves(t).rem_euclid(1.0),
+            depth: self.depth,
+            from: self.from + (self.to - self.from) * done,
+            to: self.to,
+            wait: (self.wait - t).max(0.0),
+            over: self.over * (1.0 - done),
+        }
+    }
 }
 
 /// The knock's level by the bar's note, as log2 of its frequency: strongest on the low bars, as a real marimba's
@@ -485,9 +717,11 @@ struct Damp {
     t: f64,
     ramp: f64,
     t60: f64,
+    /// How much faster a higher mode goes: its ratio to the first to this power (0: all alike).
+    soft: f64,
 }
 
-/// A bow drawn on the body at `pos` from `t0` to `t1`: its speed (m/s) and its weight (N).
+/// A bow drawn on the body at `pos` from `t0` to `t1`: its speed (m/s) and its weight (N), and a swell of its speed.
 #[derive(Clone, Debug)]
 struct Bow {
     t0: f64,
@@ -495,6 +729,110 @@ struct Bow {
     pos: f64,
     speed: f64,
     weight: f64,
+    swell: Option<Swell>,
+    /// The bow is lifted off the bar still moving, and the bar rings on (else it stops on the bar, which stops too).
+    lifted: bool,
+}
+
+/// What moves under a ringing vibraphone bar: the motor, and a mallet dragged on the bar.
+#[derive(Clone, Debug)]
+struct Live {
+    parts: VibesParts,
+    /// The bar's own ring over the ring it has with its tube open ([`BarParts::tube_drain`]).
+    drain: f64,
+    motor: Motor,
+    /// The pitch the note asks for over time, and how far over its written pitch its bar is.
+    slide: Slide,
+    /// When a mallet lands on the bar again while it rings.
+    again: Vec<f64>,
+}
+
+/// How long a mallet landing on a ringing bar takes to hush it, s, just before it strikes.
+const LANDS_OVER: f64 = 0.008;
+
+/// The pitch of a note that is bent, as its [`Play`] asks: a scoop into it and a bend of it.
+#[derive(Clone, Copy, Debug)]
+struct Slide {
+    scoop: Option<Bend>,
+    bend: Option<Bend>,
+    /// How many cents over the written note its bar sounds: a pressed mallet can only make a bar sink, so a note that
+    /// ends up over the written one is the bar up there, held down and let go.
+    bar: f64,
+}
+
+/// The most a dragged mallet makes a bar sink, cents.
+const DRAG_MOST: f64 = 100.0;
+
+impl Slide {
+    fn of(play: &Play) -> Slide {
+        let real = |b: &Bend| b.cents.is_finite() && b.at.is_finite() && b.over.is_finite() && b.cents != 0.0;
+        let (scoop, bend) = (play.scoop.filter(real), play.bend.filter(real));
+        let top = |b: Option<Bend>| b.map_or(0.0, |b| b.cents.clamp(0.0, DRAG_MOST));
+        Slide {
+            scoop,
+            bend,
+            bar: top(scoop).max(top(bend)),
+        }
+    }
+
+    fn still(&self) -> bool {
+        self.scoop.is_none() && self.bend.is_none()
+    }
+
+    /// How far the bar is made to sink at `t` seconds, cents (0 to [`DRAG_MOST`]).
+    fn sinks(&self, t: f64) -> f64 {
+        let done = |b: Bend| smooth((t - b.at) / b.over.max(0.01));
+        let asked =
+            self.scoop.map_or(0.0, |b| b.cents * (1.0 - done(b))) + self.bend.map_or(0.0, |b| b.cents * done(b));
+        (self.bar - asked).clamp(0.0, DRAG_MOST)
+    }
+}
+
+impl Live {
+    /// How much of the tubes sounds at `t` seconds: all of it with the discs on edge, [`VibesParts::shut`] of it with
+    /// them flat (the narrowest gap already lets much past, so the tube comes and goes as smoothly as a sine), as far
+    /// between as the motor is deep.
+    fn gate(&self, t: f64) -> f64 {
+        if self.motor.depth <= 0.0 {
+            return 1.0;
+        }
+        1.0 - self.motor.depth * (1.0 - self.parts.shut) * (1.0 - self.motor.open(t))
+    }
+
+    /// What the tubes and a dragged mallet do to the bar at `t` seconds: the first mode loses less with its tube shut
+    /// and sits a hair lower; the mallet makes the bar sink and takes its higher modes first (they are gone in a tenth
+    /// of a second: the tone darkens), then the note, the more the further it is dragged.
+    fn under(&self, t: f64, sig0: &[f64], w0: &[f64], extra: &mut [f64], w: &mut [f64]) {
+        let sinks = if self.slide.still() { 0.0 } else { self.slide.sinks(t) };
+        let down = cents(-sinks);
+        for (wk, w0k) in w.iter_mut().zip(w0) {
+            *wk = w0k * down;
+        }
+        let shut = 1.0 - self.gate(t);
+        if shut > 0.0 {
+            w[0] *= cents(-self.parts.pull * shut);
+            // the shut tube takes nothing from the bar
+            extra[0] -= sig0[0] * (1.0 - self.drain) * shut;
+        }
+        if self.again.iter().any(|s| (s - LANDS_OVER..*s).contains(&t)) {
+            let loss = -dmath::ln(self.parts.lands) / LANDS_OVER;
+            for ex in extra.iter_mut() {
+                *ex = ex.max(loss);
+            }
+        }
+        if sinks > 0.0 {
+            let on = smooth(sinks / 20.0);
+            let deep = sinks / DRAG_MOST;
+            for (k, (ex, s0)) in extra.iter_mut().zip(sig0).enumerate() {
+                let press = if k == 0 {
+                    6.91 / self.parts.drag * deep
+                } else {
+                    6.91 / self.parts.drag_high * on
+                };
+                *ex = ex.max((press - s0).max(0.0));
+            }
+        }
+    }
 }
 
 /// How mode `md` moves at `pos` along the bar (`ang` how far off its centre line, for the twist): how a force there
@@ -532,6 +870,8 @@ struct Asks {
     strokes: Vec<Stroke>,
     damps: Vec<Damp>,
     bow: Option<Bow>,
+    /// A vibraphone's motor and bend (none: a marimba).
+    live: Option<Live>,
 }
 
 /// One note: the body's modes from rest, struck by the strokes, damped by the damps, for `len` seconds or until it
@@ -620,6 +960,26 @@ fn render(body: &Body, asks: &Asks, len: f64, keep: usize, rng: &mut Rng, fs: f6
     let mut extra_t = vec![0.0; nm];
     // the losses the coefficients were last worked out for (none yet)
     let mut steps_for = vec![f64::NAN; nm];
+    // each mode's pitch as it is now (a dragged mallet makes it sink, the open tube pulls it a hair)
+    let mut w = w0.clone();
+    let mut pitch_for = w0.clone();
+    // how much faster each damper stops each mode (1: alike)
+    let faster: Vec<Vec<f64>> = damps
+        .iter()
+        .map(|d| {
+            w0.iter()
+                .map(|wk| {
+                    if d.soft == 0.0 {
+                        1.0
+                    } else {
+                        dmath::pow(wk / w0[0], d.soft)
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    // how open the discs leave the tubes, now and a step a sample toward the next block's
+    let (mut gate, mut gate_step) = (1.0f64, 0.0f64);
     let mut bow_y = 0.0;
     let mut end = n;
     let mut died = false;
@@ -628,7 +988,7 @@ fn render(body: &Body, asks: &Asks, len: f64, keep: usize, rng: &mut Rng, fs: f6
         if i % blk == 0 {
             // the block's losses (dampers)
             extra_t.fill(0.0);
-            for d in damps {
+            for (d, fast) in damps.iter().zip(&faster) {
                 if t >= d.t {
                     let r = smooth((t - d.t) / d.ramp.max(1e-3));
                     if r <= 0.0 {
@@ -636,25 +996,31 @@ fn render(body: &Body, asks: &Asks, len: f64, keep: usize, rng: &mut Rng, fs: f6
                     }
                     let target = 6.91 / d.t60;
                     for k in 0..nm {
-                        let ex = (target - sig0[k]).max(0.0) * r;
+                        let ex = (target * fast[k] - sig0[k]).max(0.0) * r;
                         if ex > extra_t[k] {
                             extra_t[k] = ex;
                         }
                     }
                 }
             }
-            // the steps' coefficients, worked out again only when the losses changed (the same numbers give the
-            // same coefficients: a long ring with no damper takes them once)
-            if extra_t != steps_for {
+            if let Some(v) = &asks.live {
+                v.under(t, &sig0, &w0, &mut extra_t, &mut w);
+                gate = v.gate(t);
+                gate_step = (v.gate(t + blk as f64 * h) - gate) / blk as f64;
+            }
+            // the steps' coefficients, worked out again only when the losses (or the pitch) changed (the same numbers
+            // give the same coefficients: a long ring with no damper takes them once)
+            if extra_t != steps_for || w != pitch_for {
                 for k in 0..nm {
                     let sg = sig0[k] + extra_t[k];
-                    let s = C::new(-sg, w0[k]);
+                    let s = C::new(-sg, w[k]);
                     p[k] = s.exp_of(h);
                     c[k] = C::new(p[k].re - 1.0, p[k].im).div(s);
                     ps[k] = s.exp_of(hs);
                     cs[k] = C::new(ps[k].re - 1.0, ps[k].im).div(s);
                 }
                 steps_for.clone_from(&extra_t);
+                pitch_for.clone_from(&w);
             }
         }
         // strokes due
@@ -701,7 +1067,9 @@ fn render(body: &Body, asks: &Asks, len: f64, keep: usize, rng: &mut Rng, fs: f6
                     }
                 }
                 let weight = b.weight * on;
-                let f = bow_force(b.speed * on.sqrt(), v_free, y, weight, &mut bow_y, rng);
+                let drawn = b.speed * b.swell.map_or(1.0, |s| swell_now(s, t));
+                let going = if b.lifted { smooth((t - b.t0) / 0.08) } else { on };
+                let f = bow_force(drawn * going.sqrt(), v_free, y, weight, &mut bow_y, rng);
                 for k in 0..nm {
                     force[k] += bow_shape[k] * f;
                 }
@@ -800,10 +1168,12 @@ fn render(body: &Body, asks: &Asks, len: f64, keep: usize, rng: &mut Rng, fs: f6
             let src0 = z[0].re;
             for (ti, tb) in body.tubes.iter().enumerate() {
                 let src = if tb.from_all { src_all } else { src0 };
-                zt[ti] = pt[ti].mul(zt[ti]).add(ct[ti].scale(tube_in[ti] * src));
-                l += tube_l[ti] * zt[ti].re;
-                r += tube_r[ti] * zt[ti].re;
+                // (a disc across the mouth shuts the tube off from the bar and from the room)
+                zt[ti] = pt[ti].mul(zt[ti]).add(ct[ti].scale(tube_in[ti] * src * gate));
+                l += tube_l[ti] * zt[ti].re * gate;
+                r += tube_r[ti] * zt[ti].re * gate;
             }
+            gate += gate_step;
         }
         // the mallet's own knock (its push, high-passed)
         click_lp += click_a * (fclick - click_lp);
@@ -901,7 +1271,7 @@ fn bow_force(speed: f64, v_free: f64, y: f64, weight: f64, rosin: &mut f64, rng:
 
 // ------------------------------------------------------------------------------------------------ the bodies
 
-/// A marimba bar of note `midi` with its tube.
+/// A marimba's (or a vibraphone's) bar of note `midi` with its tube.
 fn marimba(p: &BarParts, midi: f64, rng: &mut Rng) -> Body {
     let f1 = hz(midi) * cents(rng.gauss() * 0.7);
     // a high bar's second (and fourth) mode quieter, a low bar's third louder, as a real marimba measures
@@ -992,8 +1362,8 @@ fn marimba(p: &BarParts, midi: f64, rng: &mut Rng) -> Body {
         // the sketch's pan by pitch is the voice's tilt here: centred
         pan: 0.0,
         width: 0.0,
-        max_len: (t60(f1) * 1.6 + 0.3).min(8.0),
-        gain: p.gain,
+        max_len: (t60(f1) * 1.6 + 0.3).min(p.vibes.map_or(8.0, |v| v.longest)),
+        gain: p.gain * p.vibes.map_or(1.0, |v| dmath::pow(f1 / 523.0, v.even)),
         floor: 3e-5,
         knock: p.knock * knock_of(f1),
         knock_f: (f1 * p.knock_x).clamp(p.knock_lo, KNOCK_TOP),
@@ -1069,9 +1439,14 @@ fn knock_of(f1: f64) -> f64 {
 /// A swell over the note's strokes, from its `from` to its `to` over its `over` seconds.
 fn swell_at(play: &Play, t: f64) -> f64 {
     match play.swell {
-        Some(s) => s.from + (s.to - s.from) * smooth(t / s.over.max(1e-3)),
+        Some(s) => swell_now(s, t),
         None => 1.0,
     }
+}
+
+/// Where the swell `s` is at `t` seconds.
+fn swell_now(s: Swell, t: f64) -> f64 {
+    s.from + (s.to - s.from) * smooth(t / s.over.max(1e-3))
 }
 
 /// The strokes of a roll held for `dur`: alternating hands at `rate` a second, a hair uneven.
@@ -1109,10 +1484,72 @@ fn strength(x: f64) -> f64 {
     if x.is_finite() { x } else { 0.0 }
 }
 
-/// The marimba's stroke: the sketch's `play_marimba`, and the new shaft click and bowed bar (worked out as far as a
-/// note kept to `keep` samples needs).
-fn bar_note(p: &BarParts, play: &Play, variant: u64, keep: usize, fs: f64) -> Vec<f64> {
-    let midi = play.midi;
+/// What a caller can give a note beside its [`Play`]: a motor already turning, and more strokes on the same bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct More<'a> {
+    /// The vibraphone's motor as it is when the note starts (none: the one the note's vibrato asks for). Notes that
+    /// share one motor ([`Motor::later`]) wave together.
+    pub motor: Option<Motor>,
+    /// The bar's strokes, each its time (seconds from the note's start) and its strength (none: one, on the start). A
+    /// bar struck again while it rings goes on from where it is, as a real one does.
+    pub strokes: &'a [(f64, f64)],
+}
+
+/// The felt of a vibraphone's damper bar on a bar sounding `f` (its ring to -60 dB, s): longer on the big low bars.
+fn felt_of(v: &VibesParts, f: f64) -> f64 {
+    let (low, high) = (hz(53.0), hz(89.0));
+    let up = (dmath::ln(f / low) / dmath::ln(high / low)).clamp(0.0, 1.0);
+    v.felt[0] * dmath::pow(v.felt[1] / v.felt[0], up)
+}
+
+/// How a vibraphone's bar (of ring `free` left alone, sounding `f`) is stopped: the pedal's damper bar, a mallet, a
+/// finger or a hand, as its [`Play`] asks.
+fn vibes_damps(v: &VibesParts, play: &Play, f: f64, free: f64) -> Vec<Damp> {
+    let dur = strength(play.dur).max(0.0);
+    let felt = felt_of(v, f);
+    let mut out = Vec::new();
+    let mut stop = |t: f64, ramp: f64, t60: f64| {
+        out.push(Damp {
+            t,
+            ramp,
+            t60,
+            soft: v.soft,
+        });
+    };
+    // the pedal: up, the felt meets the bar as the note ends; down, it stays off until the pedal comes up; part way it
+    // brushes the bar from the note's end on
+    let down = strength(play.pedals.sustain).clamp(0.0, 1.0);
+    if down < PEDAL_DOWN {
+        let part = down / PEDAL_DOWN;
+        stop(dur, FELT_LANDS, felt * dmath::pow((free / felt).max(1.0), part));
+    }
+    if let Some(up) = play.pedals.lift.filter(|u| u.is_finite()) {
+        stop(up.max(dur), FELT_LANDS, felt);
+    }
+    match play.mute {
+        Mute::Open => {}
+        Mute::Choked => stop(dur, 0.02, v.press),
+        Mute::Clipped => stop(0.02, 0.02, v.press),
+        // (every other mute is a hand on the bar as it is struck)
+        _ => {
+            stop(0.0, 0.004, v.hand);
+            stop(dur, 0.02, v.press);
+        }
+    }
+    out
+}
+
+/// From this far down the pedal holds the felt clear of the bars (as the piano's).
+const PEDAL_DOWN: f64 = 0.9;
+/// How long the damper bar takes to press its felt home, s.
+const FELT_LANDS: f64 = 0.04;
+
+/// The bar's stroke: the sketch's `play_marimba`, and the new shaft click and bowed bar (worked out as far as a note
+/// kept to `keep` samples needs), and a vibraphone's motor, pedal, bend and harmonic.
+fn bar_note(p: &BarParts, play: &Play, more: &More, variant: u64, keep: usize, fs: f64) -> Vec<f64> {
+    let slide = Slide::of(play);
+    // (a vibraphone's note that is let up to a higher pitch is played on the bar up there)
+    let midi = play.midi + if p.vibes.is_some() { slide.bar / 100.0 } else { 0.0 };
     // the bar is the same bar every time (its tuning drawn from its note); the stroke differs every time (its
     // strength, spot, hand and knock drawn from the stroke's number, its note and its strength)
     let sixteenths = (midi * 16.0).round() as u64;
@@ -1122,7 +1559,7 @@ fn bar_note(p: &BarParts, play: &Play, variant: u64, keep: usize, fs: f64) -> Ve
     let mut rng = Rng::new(seed(stroke));
     let rng = &mut rng;
     let mut own = Rng::new(seed(sixteenths.wrapping_add(10_000)));
-    let body = match &p.steel {
+    let mut body = match &p.steel {
         Some(s) => steel(p, s, midi, &mut own),
         None => marimba(p, midi, &mut own),
     };
@@ -1134,7 +1571,12 @@ fn bar_note(p: &BarParts, play: &Play, variant: u64, keep: usize, fs: f64) -> Ve
     let asked = play.mallet.map(kind);
     // the two hands' mallets a little unlike (one a touch harder), taking turns
     let hand = p.hands[(variant.wrapping_add(midi.round() as u64) % 2) as usize];
-    let mal = hit(asked.unwrap_or_else(|| kind(p.mallet)), p.mallet_t * reg * hand);
+    let struck_with = asked.unwrap_or_else(|| kind(p.mallet));
+    let cord = p
+        .vibes
+        .filter(|_| struck_with == kind(Mallet::SoftYarn))
+        .map_or(1.0, |v| v.cord);
+    let mal = hit(struck_with, p.mallet_t * reg * hand * cord);
     let mal2 = match asked {
         Some(_) => mal,
         None => hit(kind(p.mallet_hi), p.mallet_t * reg),
@@ -1160,6 +1602,27 @@ fn bar_note(p: &BarParts, play: &Play, variant: u64, keep: usize, fs: f64) -> Ve
         };
     }
     let mut asks = Asks::default();
+    if let Some(v) = &p.vibes {
+        if let Technique::Harmonic(_) = tech {
+            // a finger on the bar's middle and the mallet at its end: the ways of bending that move the middle (the
+            // note's own first) are stopped, and the second, still there, rings on two octaves up
+            pos = p.edge_pos + 0.01 * rng.sym();
+            for md in &mut body.modes {
+                if shape_of(md, 0.5, 0.3).0.abs() > 0.1 {
+                    md.t60 = md.t60.min(0.05);
+                }
+            }
+            body.gain *= v.harmonic;
+        }
+        let motor = more.motor.unwrap_or_else(|| Motor::asked(v, play.vibrato));
+        asks.live = Some(Live {
+            parts: *v,
+            drain: p.tube_drain,
+            motor,
+            slide,
+            again: Vec::new(),
+        });
+    }
     match tech {
         Technique::Roll => {
             let rate = p.roll_lo + (p.roll_hi - p.roll_lo) * ((midi - 36.0) / 60.0).clamp(0.0, 1.0);
@@ -1171,12 +1634,12 @@ fn bar_note(p: &BarParts, play: &Play, variant: u64, keep: usize, fs: f64) -> Ve
         Technique::Bowed => {
             // a bass bow drawn on the bar's end, pressed as hard as the bar needs to speak (a few times the weight at
             // which the hair's grip feeds the fundamental more than it loses), drawn faster for a louder note
-            let speed = BOW_SPEED * (0.3 + 0.7 * vel);
+            let (full, ring) = p.vibes.map_or((BOW_SPEED, BOW_RING), |v| (v.bow_speed, v.bow_ring));
+            let speed = full * (0.3 + 0.7 * vel);
             let weight = body.modes.first().map_or(0.0, |m1| {
                 let at = beam(1, BOW_AT);
                 let meff = m1.mass / (at * at);
-                let need =
-                    2.0 * 6.91 / m1.t60.min(BOW_RING) * meff * (V0 + speed) * (V0 + speed) / ((MU_S - MU_D) * V0);
+                let need = 2.0 * 6.91 / m1.t60.min(ring) * meff * (V0 + speed) * (V0 + speed) / ((MU_S - MU_D) * V0);
                 BOW_PRESS * need * (1.0 + 0.4 * acc)
             });
             asks.bow = Some(Bow {
@@ -1185,6 +1648,8 @@ fn bar_note(p: &BarParts, play: &Play, variant: u64, keep: usize, fs: f64) -> Ve
                 pos: BOW_AT,
                 speed,
                 weight,
+                swell: play.swell.filter(|_| p.vibes.is_some()),
+                lifted: p.vibes.is_some(),
             });
         }
         Technique::Shaft => {
@@ -1212,23 +1677,56 @@ fn bar_note(p: &BarParts, play: &Play, variant: u64, keep: usize, fs: f64) -> Ve
                     t: 0.004,
                     ramp: 0.01,
                     t60: p.dead_t60,
+                    soft: p.vibes.map_or(0.0, |v| v.soft),
                 });
             }
         }
     }
-    match &p.steel {
+    // the caller's own strokes on the bar; or a vibraphonist's grace strokes before the main one, timed as a drum's
+    let several: Vec<(f64, f64)> = match tech {
+        _ if !more.strokes.is_empty() => more.strokes.to_vec(),
+        Technique::Flam if p.vibes.is_some() => vec![(0.0, 0.4 * vel), (FLAM_LEAD, vel)],
+        Technique::Drag if p.vibes.is_some() => {
+            vec![(0.0, 0.42 * vel), (0.5 * DRAG_LEAD, 0.34 * vel), (DRAG_LEAD, vel)]
+        }
+        _ => Vec::new(),
+    };
+    if let Some(first) = asks.strokes.first().cloned().filter(|_| !several.is_empty()) {
+        // (each stroke a little its own way)
+        asks.strokes = several
+            .iter()
+            .filter(|(t, v)| t.is_finite() && v.is_finite())
+            .map(|(t, v)| Stroke {
+                t: t.max(0.0),
+                v: first.v / vel.max(1e-3) * v * (1.0 + p.vel_jit * rng.sym()),
+                pos: (first.pos + p.pos_jit * rng.sym()).clamp(0.02, 0.98),
+                ..first.clone()
+            })
+            .collect();
+        asks.strokes.sort_by(|a, b| a.t.total_cmp(&b.t));
+    }
+    if let Some(live) = &mut asks.live {
+        live.again = asks.strokes.iter().skip(1).map(|s| s.t).collect();
+    }
+    match &p.vibes {
+        Some(v) => {
+            let (f, free) = body.modes.first().map_or((hz(midi), p.t60), |m| (m.f, m.t60));
+            asks.damps.extend(vibes_damps(v, play, f, free));
+        }
         // a cloth laid on a glockenspiel's bars, from the stroke on
-        Some(_) if play.mute == Mute::Muted => asks.damps.push(Damp {
+        None if p.steel.is_some() && play.mute == Mute::Muted => asks.damps.push(Damp {
             t: 0.0,
             ramp: 0.01,
             t60: CLOTH_T60,
+            soft: 0.0,
         }),
-        steel => {
+        None => {
             if let Some(at) = stop_at(play) {
                 asks.damps.push(Damp {
                     t: at,
                     ramp: 0.02,
-                    t60: steel.map_or(0.08, |s| s.damp),
+                    t60: p.steel.map_or(0.08, |s| s.damp),
+                    soft: 0.0,
                 });
             }
         }
@@ -1239,6 +1737,7 @@ fn bar_note(p: &BarParts, play: &Play, variant: u64, keep: usize, fs: f64) -> Ve
             t: at.max(0.0),
             ramp: 0.05,
             t60: PEDAL_T60,
+            soft: 0.0,
         });
     }
     let last = asks
@@ -1299,15 +1798,24 @@ fn stop_at(play: &Play) -> Option<f64> {
 /// The note `play` on the struck instrument `p`: `len` samples at sample rate `fs`, as repeat `variant` (each the
 /// sketch's note of that number in a riff), mono.
 pub fn note(p: &StruckParts, play: &Play, len: usize, variant: u64, fs: f64) -> Vec<f64> {
+    note_with(p, play, &More::default(), len, variant, fs)
+}
+
+/// As [`note`], with `more`: a motor that is already turning, strokes that follow one another on the same bar.
+pub fn note_with(p: &StruckParts, play: &Play, more: &More, len: usize, variant: u64, fs: f64) -> Vec<f64> {
     if !(play.midi.is_finite() && play.dur.is_finite()) || len == 0 {
         return vec![0.0; len];
     }
-    let mut x = match p {
-        StruckParts::Bar(b) => bar_note(b, play, variant, len, fs),
+    let (mut x, fade) = match p {
+        // (a vibraphone's bar rings on at nearly its full level: it takes a longer fade)
+        StruckParts::Bar(b) => (
+            bar_note(b, play, more, variant, len, fs),
+            if b.vibes.is_some() { 0.04 } else { 0.01 },
+        ),
     };
     if x.len() > len {
         // cut before it has died away: a short fade, so the cut does not click
-        let nf = ((0.01 * fs) as usize).min(len);
+        let nf = ((fade * fs) as usize).min(len);
         for j in 0..nf {
             x[len - 1 - j] *= 0.5 - 0.5 * dmath::cos(PI * (j as f64 + 0.5) / nf as f64);
         }
@@ -1335,16 +1843,35 @@ pub fn rings_for(p: &StruckParts, play: &Play, longest: f64) -> f64 {
                 1.0
             };
             let t60 = (b.t60 * dmath::pow(262.0 / f, b.t60_exp)).min(b.t60_max);
-            held + (t60 * 1.6 + 0.3).min(8.0)
+            match &b.vibes {
+                Some(v) => vibes_ring(b, v, play, f, t60, held),
+                None => held + (t60 * 1.6 + 0.3).min(8.0),
+            }
         }
     };
     secs.min(longest)
 }
 
+/// How long a vibraphone's note rings, s: until whatever stops it first has (the felt, a mallet, a hand) or, let
+/// ring, as long as its bar does; its last stroke `held` seconds in. (Far under its lowest bar the tube's own ring is
+/// the longer one.)
+fn vibes_ring(b: &BarParts, v: &VibesParts, play: &Play, f: f64, t60: f64, held: f64) -> f64 {
+    let free = held + (t60 * 1.6 + 0.3).min(v.longest);
+    let dead = (play.technique == Technique::DeadStroke).then_some((0.014, b.dead_t60));
+    let tube = 2.2 * b.tube_q / f;
+    vibes_damps(v, play, f, t60)
+        .iter()
+        .map(|d| (d.t + d.ramp, d.t60))
+        .chain(dead)
+        .map(|(t, t60)| t.max(held) + t60.max(tube) * 1.6 + 0.35)
+        .fold(free, f64::min)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::voice::engine2::play::{Pedals, Swell, Vibrato};
+    use crate::synth;
+    use crate::voice::engine2::play::Pedals;
 
     const FS: f64 = 48_000.0;
 
@@ -1570,6 +2097,7 @@ mod tests {
     fn every_technique_and_mallet_is_finite_and_heard() {
         every_way_is_heard(StruckParts::MC, 62.0);
         every_way_is_heard(StruckParts::GK1, 84.0);
+        every_way_is_heard(StruckParts::VB1, 62.0);
     }
 
     fn every_way_is_heard(parts: StruckParts, m: f64) {
@@ -1603,6 +2131,7 @@ mod tests {
     fn odd_asks_stay_finite_and_end() {
         odd_asks_end(StruckParts::MC);
         odd_asks_end(StruckParts::GK1);
+        odd_asks_end(StruckParts::VB1);
     }
 
     fn odd_asks_end(parts: StruckParts) {
@@ -1656,8 +2185,10 @@ mod tests {
 
     #[test]
     fn a_note_rings_no_longer_than_its_length_says() {
-        for m in [36.0, 48.0, 60.0, 84.0] {
-            let parts = if m < 84.0 { StruckParts::MC } else { StruckParts::GK1 };
+        let (mc, gk1, vb1) = (StruckParts::MC, StruckParts::GK1, StruckParts::VB1);
+        let all = [36.0, 48.0, 60.0, 84.0];
+        let (wood, thin) = (all.map(|m| (mc, m)), all.map(|m| (vb1, m)));
+        for (parts, m) in wood.into_iter().chain(thin).chain([(gk1, 84.0)]) {
             for (tech, mute) in [
                 (Technique::Normal, Mute::Open),
                 (Technique::Roll, Mute::Open),
@@ -1681,11 +2212,12 @@ mod tests {
 
     #[test]
     fn the_same_note_twice_is_the_same_and_its_repeats_differ() {
-        let parts = StruckParts::MC;
-        let p = Play::plain(45.0, 0.5, 0.7);
-        let a = note(&parts, &p, 24_000, 1, FS);
-        assert_eq!(a, note(&parts, &p, 24_000, 1, FS));
-        assert_ne!(a, note(&parts, &p, 24_000, 2, FS));
+        for parts in [StruckParts::MC, StruckParts::VB1] {
+            let p = Play::plain(45.0, 0.5, 0.7);
+            let a = note(&parts, &p, 24_000, 1, FS);
+            assert_eq!(a, note(&parts, &p, 24_000, 1, FS));
+            assert_ne!(a, note(&parts, &p, 24_000, 2, FS));
+        }
     }
 
     /// The power of `lo..hi` Hz over `a..b` seconds (no window, padded to at least 8192 points), dB.
@@ -1935,9 +2467,11 @@ mod tests {
     fn any_repeat_number_is_safe() {
         for v in [u64::MAX, u64::MAX - 1, 1 << 63] {
             for m in [-40.0, 60.0, 127.0] {
-                let p = Play::plain(m, 0.5, 0.7);
-                let x = ring(&StruckParts::MC, &p, v, FS);
-                assert!(x.iter().all(|s| s.is_finite() && s.abs() < 20.0), "{m} {v}");
+                for parts in [StruckParts::MC, StruckParts::VB1] {
+                    let p = Play::plain(m, 0.5, 0.7);
+                    let x = ring(&parts, &p, v, FS);
+                    assert!(x.iter().all(|s| s.is_finite() && s.abs() < 20.0), "{m} {v}");
+                }
             }
         }
     }
@@ -1974,5 +2508,458 @@ mod tests {
         let x = note(&StruckParts::MC, &Play::plain(48.0, 1.0, 0.8), 4_800, 0, FS);
         assert_eq!(x.len(), 4_800);
         assert!(x[4_799].abs() < 1e-3 * x.iter().fold(0.0f64, |a, v| a.max(v.abs())));
+    }
+
+    // -------------------------------------------------------------------------------------------- the vibraphone
+
+    const VB: StruckParts = StruckParts::VB1;
+
+    /// The motor switched off.
+    const STILL: Option<Vibrato> = Some(Vibrato {
+        cents: 0.0,
+        hz: 0.0,
+        wait: 0.0,
+    });
+
+    /// A bar let ring (the pedal down), the motor off.
+    fn rung(m: f64) -> Play {
+        Play {
+            pedals: Pedals::SUSTAIN,
+            vibrato: STILL,
+            ..Play::plain(m, 0.5, 0.7)
+        }
+    }
+
+    /// How long the partial at `f` takes to fall 60 dB, from its fall from `a` to `b` seconds.
+    fn t60_of(x: &[f64], f: f64, a: f64, b: f64) -> f64 {
+        let w = 0.2 * (b - a);
+        60.0 * (b - a) / (at(x, f, a, a + w, FS) - at(x, f, b, b + w, FS))
+    }
+
+    #[test]
+    fn a_vibraphone_bar_is_in_tune_and_rings_for_seconds() {
+        for m in [53.0, 60.0, 67.0, 72.0, 79.0, 84.0, 89.0] {
+            let x = ring(&VB, &rung(m), 0, FS);
+            let c = fine(&x, hz(m), 12.0, 0.5, 0.3, 1.3);
+            assert!(c.abs() <= 2.5, "MIDI {m}: {c} cents");
+            // its first three ways of bending 1 : 4 : 10
+            let near = |r: f64, a: f64, b: f64| fine(&x, r * hz(m), 60.0, 1.0, a, b);
+            assert!(m > 84.0 || near(4.0, 0.02, 0.3).abs() < 14.0, "MIDI {m}: its second");
+            assert!(m > 65.0 || near(10.0, 0.01, 0.15).abs() < 25.0, "MIDI {m}: its third");
+        }
+        // the ring to -60 dB: twelve seconds and more on the lowest bar, about three on the highest, the marimba's far
+        // shorter; the overtones gone sooner
+        let t = |p: &StruckParts, m: f64| t60_of(&ring(p, &rung(m), 0, FS), hz(m), 0.5, 2.0);
+        let (low, mid, high) = (t(&VB, 53.0), t(&VB, 72.0), t(&VB, 89.0));
+        assert!((11.0..16.0).contains(&low), "F3 {low} s");
+        assert!((5.0..8.0).contains(&mid), "C5 {mid} s");
+        assert!((2.5..5.0).contains(&high), "F6 {high} s");
+        assert!(mid > 2.0 * t(&StruckParts::MC, 72.0));
+        let x = ring(&VB, &rung(60.0), 0, FS);
+        let second = t60_of(&x, 4.0 * hz(60.0), 0.1, 0.6);
+        assert!((1.5..4.0).contains(&second), "C4's second {second} s");
+    }
+
+    #[test]
+    fn the_vibraphones_bars_are_as_loud_as_one_another() {
+        let l: Vec<f64> = (53..=89)
+            .step_by(4)
+            .map(|m| db(&ring(&VB, &rung(f64::from(m)), 0, FS), 0.0, 0.3, FS))
+            .collect();
+        let (lo, hi) = l.iter().fold((f64::MAX, f64::MIN), |a, v| (a.0.min(*v), a.1.max(*v)));
+        assert!(hi - lo < 4.0, "{l:?}");
+        // and no wood knocks: over 6 kHz a soft stroke has next to nothing
+        let x = ring(&VB, &Play { vel: 0.4, ..rung(53.0) }, 0, FS);
+        let high = peak(&synth::hp(&x, 6000.0, 4), 0.0, 1.0) - peak(&x, 0.0, 1.0);
+        assert!(high < -45.0, "{high} dB");
+    }
+
+    /// The greatest sample over `a..b` seconds, dB.
+    fn peak(x: &[f64], a: f64, b: f64) -> f64 {
+        let p = seg(x, a, b, FS).iter().fold(0.0f64, |p, v| p.max(v.abs()));
+        20.0 * dmath::log10(p.max(1e-30))
+    }
+
+    /// How strong the note at `f` is every 10 ms from `a` to `b` seconds, dB.
+    fn wave(x: &[f64], f: f64, a: f64, b: f64) -> Vec<f64> {
+        let w = (6.0 / f).max(0.03);
+        (0..((b - a) / 0.01) as usize)
+            .map(|i| a + 0.01 * i as f64)
+            .map(|t| at(x, f, t - w, t + w, FS))
+            .collect()
+    }
+
+    #[test]
+    fn the_motor_waves_the_note_and_leaves_its_overtone_and_its_pitch() {
+        let f = hz(65.0);
+        let asked = |cents: f64, hz: f64| Some(Vibrato { cents, hz, wait: 0.0 });
+        let note = |vibrato| ring(&VB, &Play { vibrato, ..rung(65.0) }, 0, FS);
+        let still = note(STILL);
+        // each against the still bar: how deep the note waves, and how often a second
+        let against = |x: &[f64], f: f64, a: f64, b: f64| -> Vec<f64> {
+            wave(x, f, a, b)
+                .iter()
+                .zip(wave(&still, f, a, b))
+                .map(|(p, q)| p - q)
+                .collect()
+        };
+        let deep = |d: &[f64]| d.iter().fold(f64::MIN, |m, v| m.max(*v)) - d.iter().fold(f64::MAX, |m, v| m.min(*v));
+        let rate = |d: &[f64]| {
+            let mid = d.iter().sum::<f64>() / d.len() as f64;
+            let ups: Vec<usize> = (1..d.len()).filter(|&i| d[i - 1] < mid && d[i] >= mid).collect();
+            (ups.len() - 1) as f64 / (0.01 * (ups[ups.len() - 1] - ups[0]) as f64)
+        };
+        for (ask, waves, least, most) in [
+            // its own: slow and gentle; asked deep; asked shallow and fast; far too fast
+            (None, 4.6, 2.5, 5.0),
+            (asked(25.0, 5.0), 5.0, 6.0, 11.0),
+            (asked(8.0, 7.0), 7.0, 1.2, 4.0),
+            (asked(500.0, 99.0), MOTOR_TOP, 2.0, 11.0),
+        ] {
+            let x = note(ask);
+            let d = against(&x, f, 0.5, 3.0);
+            assert!((least..most).contains(&deep(&d)), "{ask:?}: {} dB deep", deep(&d));
+            assert!((rate(&d) - waves).abs() < 0.15, "{ask:?}: {} a second", rate(&d));
+            // the bar's own overtone hardly changes, nor does the pitch
+            assert!(deep(&against(&x, 4.0 * f, 0.1, 0.6)) < 0.4, "{ask:?}");
+            assert!(fine(&x, f, 12.0, 0.5, 0.5, 2.5).abs() < 3.0, "{ask:?}");
+        }
+        // none asked for is none: 0 cents, or a motor that stands still
+        assert_eq!(note(asked(0.0, 5.0)), still);
+        assert_eq!(note(asked(20.0, 0.0)), still);
+        // switched on after a second: straight until then
+        let late = note(Some(Vibrato {
+            cents: 25.0,
+            hz: 5.0,
+            wait: 1.0,
+        }));
+        assert_eq!(late[..(0.99 * FS) as usize], still[..(0.99 * FS) as usize]);
+        assert!(deep(&against(&late, f, 1.6, 3.0)) > 6.0);
+    }
+
+    #[test]
+    fn one_motor_turns_under_every_bar() {
+        // the same motor later on: its waves go on where they were, spinning up or not
+        for m in [
+            Motor::steady(4.6, 0.4),
+            Motor {
+                at: 0.2,
+                depth: 1.0,
+                from: 0.0,
+                to: 5.0,
+                wait: 0.5,
+                over: 1.5,
+            },
+        ] {
+            for t in [0.0, 0.3, 0.9, 1.7, 4.0] {
+                for dt in [0.0, 0.2, 1.0, 3.0] {
+                    let (a, b) = (m.open(t + dt), m.later(t).open(dt));
+                    assert!((a - b).abs() < 1e-9, "{t} + {dt}: {a} {b}");
+                }
+            }
+        }
+        assert_eq!(Motor::OFF.open(3.0), 1.0);
+        // a note given a motor plays it, whatever its own vibrato
+        let more = More {
+            motor: Some(Motor::OFF),
+            ..More::default()
+        };
+        let p = Play {
+            vibrato: None,
+            ..rung(60.0)
+        };
+        assert_eq!(
+            note_with(&VB, &p, &more, 48_000, 0, FS),
+            note(&VB, &rung(60.0), 48_000, 0, FS)
+        );
+    }
+
+    #[test]
+    fn the_pedal_holds_the_note_and_its_felt_stops_it() {
+        for m in [53.0, 70.0, 89.0] {
+            let held = ring(&VB, &rung(m), 0, FS);
+            let ped = |sustain: f64, lift: Option<f64>| {
+                let pedals = Pedals {
+                    sustain,
+                    lift,
+                    ..Pedals::UP
+                };
+                ring(&VB, &Play { pedals, ..rung(m) }, 0, FS)
+            };
+            // up: the note until its end, then the felt: a fifth of a second and it is gone
+            let up = ped(0.0, None);
+            assert!((db(&up, 0.2, 0.45, FS) - db(&held, 0.2, 0.45, FS)).abs() < 0.1, "{m}");
+            assert!(
+                db(&up, 0.53, 0.56, FS) > db(&held, 0.4, 0.5, FS) - 20.0,
+                "{m}: not a cut"
+            );
+            assert!(db(&up, 0.72, 0.8, FS) < db(&held, 0.72, 0.8, FS) - 35.0, "{m}");
+            // down, and up again at 1.2 s
+            let lifted = ped(1.0, Some(1.2));
+            assert!(
+                (db(&lifted, 0.9, 1.15, FS) - db(&held, 0.9, 1.15, FS)).abs() < 0.1,
+                "{m}"
+            );
+            assert!(db(&lifted, 1.42, 1.5, FS) < db(&held, 1.42, 1.5, FS) - 35.0, "{m}");
+            // half way: between the two
+            let half = ped(0.45, None);
+            let l = |x: &[f64]| db(x, 0.7, 0.9, FS);
+            assert!(l(&up) + 15.0 < l(&half) && l(&half) + 3.0 < l(&held), "{m}");
+        }
+    }
+
+    #[test]
+    fn a_mallet_a_hand_and_a_dead_stroke_stop_the_bar_under_the_pedal() {
+        let usual = ring(&VB, &rung(62.0), 0, FS);
+        for (technique, mute, by) in [
+            (Technique::DeadStroke, Mute::Open, 0.15),
+            (Technique::Normal, Mute::Choked, 0.65),
+            (Technique::Normal, Mute::Clipped, 0.15),
+            (Technique::Normal, Mute::Muted, 0.3),
+        ] {
+            let x = ring(
+                &VB,
+                &Play {
+                    technique,
+                    mute,
+                    ..rung(62.0)
+                },
+                0,
+                FS,
+            );
+            let gone = db(&usual, by, by + 0.1, FS) - db(&x, by, by + 0.1, FS);
+            assert!(gone > 25.0, "{technique:?} {mute:?}: {gone} dB");
+            assert!(
+                db(&x, 0.0, 0.01, FS) > db(&usual, 0.0, 0.01, FS) - 3.0,
+                "{technique:?} {mute:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_dragged_mallet_bends_the_bar_down_a_half_step_and_never_up() {
+        let f = hz(60.0);
+        let to = |cents: f64| {
+            let bend = Some(Bend {
+                cents,
+                at: 0.5,
+                over: 0.4,
+            });
+            ring(&VB, &Play { bend, ..rung(60.0) }, 0, FS)
+        };
+        let c = |x: &[f64], a: f64, b: f64| fine(x, f, 260.0, 2.0, a, b);
+        // down a half step, and no further however far it is asked; darker, the overtone gone first
+        for (ask, low) in [(-50.0, -50.0), (-100.0, -100.0), (-700.0, -100.0)] {
+            let x = to(ask);
+            assert!(c(&x, 0.1, 0.45).abs() <= 2.0, "{ask}: starts true");
+            assert!((c(&x, 1.0, 1.5) - low).abs() <= 4.0, "{ask}: {}", c(&x, 1.0, 1.5));
+            let second = |x: &[f64], a: f64| top(x, 3.6 * f, 4.2 * f, a, a + 0.2) - db(x, a, a + 0.2, FS);
+            assert!(
+                second(&x, 1.0) < second(&ring(&VB, &rung(60.0), 0, FS), 1.0) - 30.0,
+                "{ask}: dark"
+            );
+        }
+        // up: the bar a half step over, struck bent down and let go
+        for ask in [100.0, 300.0] {
+            let x = to(ask);
+            assert!(
+                c(&x, 0.1, 0.45).abs() <= 4.0,
+                "{ask}: starts on its note, {}",
+                c(&x, 0.1, 0.45)
+            );
+            assert!((c(&x, 1.0, 1.5) - 100.0).abs() <= 3.0, "{ask}: {}", c(&x, 1.0, 1.5));
+        }
+        // a scoop is the note itself, struck bent and let up
+        let scoop = Some(Bend {
+            cents: -200.0,
+            at: 0.2,
+            over: 0.2,
+        });
+        let x = ring(&VB, &Play { scoop, ..rung(60.0) }, 0, FS);
+        assert!((c(&x, 0.02, 0.2) + 100.0).abs() <= 6.0 && c(&x, 0.6, 1.2).abs() <= 3.0);
+        // the marimba's rosewood does not bend
+        let bent = Play {
+            bend: scoop,
+            ..rung(60.0)
+        };
+        assert_eq!(
+            ring(&StruckParts::MC, &bent, 0, FS),
+            ring(&StruckParts::MC, &rung(60.0), 0, FS)
+        );
+    }
+
+    #[test]
+    fn a_bowed_vibraphone_bar_speaks_swells_and_rings_on() {
+        for m in [53.0, 62.0, 72.0, 84.0] {
+            let bow = Play {
+                technique: Technique::Bowed,
+                dur: 1.5,
+                ..rung(m)
+            };
+            let x = ring(&VB, &bow, 0, FS);
+            let full = db(&x, 1.1, 1.4, FS);
+            // it speaks in 0.2 to 0.45 s
+            let speaks = (0..200)
+                .map(|i| 0.01 * f64::from(i))
+                .find(|t| db(&x, *t, t + 0.03, FS) > full - 6.0)
+                .unwrap();
+            assert!((0.15..0.45).contains(&speaks), "{m}: speaks after {speaks} s");
+            let f = hz(m);
+            assert!(
+                at(&x, f, 0.9, 1.4, FS) > top(&x, 3.6 * f, 4.4 * f, 0.9, 1.4) + 10.0,
+                "{m}: pure"
+            );
+            assert!(fine(&x, f, 15.0, 0.5, 0.8, 1.4).abs() < 8.0, "{m}: in tune");
+            // the bow lifted, the bar rings on by itself
+            let fell = db(&x, 1.4, 1.5, FS) - db(&x, 1.9, 2.0, FS);
+            assert!(
+                (0.5..12.0).contains(&fell),
+                "{m}: falls {fell} dB in the half second after the bow"
+            );
+            // a swell is the bow's speed
+            let swell = Some(Swell {
+                from: 0.2,
+                to: 1.0,
+                over: 1.5,
+            });
+            let y = ring(&VB, &Play { swell, ..bow }, 0, FS);
+            assert!(db(&y, 1.3, 1.5, FS) > db(&y, 0.5, 0.7, FS) + 5.0, "{m}: swells");
+        }
+    }
+
+    #[test]
+    fn the_harmonic_sounds_two_octaves_up_and_a_roll_stays_even() {
+        let f = hz(60.0);
+        let x = ring(
+            &VB,
+            &Play {
+                technique: Technique::Harmonic(4),
+                ..rung(60.0)
+            },
+            0,
+            FS,
+        );
+        assert!(top(&x, 3.9 * f, 4.1 * f, 0.2, 0.5) > at(&x, f, 0.2, 0.5, FS) + 30.0);
+        for m in [53.0, 72.0, 84.0] {
+            let roll = Play {
+                technique: Technique::Roll,
+                dur: 3.0,
+                ..rung(m)
+            };
+            let x = ring(&VB, &roll, 0, FS);
+            let l: Vec<f64> = (1..10)
+                .map(|i| db(&x, 0.3 * f64::from(i), 0.3 * f64::from(i + 1), FS))
+                .collect();
+            let (lo, hi) = l.iter().fold((f64::MAX, f64::MIN), |a, v| (a.0.min(*v), a.1.max(*v)));
+            assert!(hi - lo < 7.0, "{m}: {l:?}");
+        }
+    }
+
+    #[test]
+    fn soft_and_hard_mallets_and_the_spot_colour_the_bar() {
+        let f = hz(65.0);
+        let bright = |p: Play| {
+            let x = ring(&VB, &p, 0, FS);
+            top(&x, 3.8 * f, 4.2 * f, 0.01, 0.2) - at(&x, f, 0.01, 0.2, FS)
+        };
+        let with = |k: Mallet| {
+            bright(Play {
+                mallet: Some(k),
+                ..rung(65.0)
+            })
+        };
+        let (soft, usual, hard) = (with(Mallet::SoftYarn), bright(rung(65.0)), with(Mallet::HardYarn));
+        assert!(soft + 5.0 < usual && usual + 1.5 < hard, "{soft} {usual} {hard}");
+        let spot = |at: f64| {
+            bright(Play {
+                position: Some(at),
+                ..rung(65.0)
+            })
+        };
+        assert!(spot(0.0) + 10.0 < usual, "the middle leaves the overtone out");
+        assert!(spot(1.0) > spot(0.0) + 10.0);
+    }
+
+    #[test]
+    fn nothing_on_the_vibraphone_clicks_or_folds_over() {
+        // over the highest bar's fourth way there is nothing but the strike itself: neither as the felt, a mallet, a
+        // bend or a wave comes in, nor at a cut
+        let quiet = |what: &str, p: &Play, secs: f64, from: f64| {
+            let n = ((secs * FS) as usize).min((rings_for(&VB, p, 12.0) * FS) as usize);
+            let mut x = note(&VB, p, n, 0, FS);
+            x.extend([0.0; 4800]);
+            let end = x.len() as f64 / FS;
+            let high = peak(&synth::hp(&x, 15_000.0, 4), from, end) - peak(&x, 0.0, end);
+            assert!(high < -85.0, "{what}: {high} dB");
+        };
+        for m in [53.0, 72.0, 89.0] {
+            let up = Play {
+                pedals: Pedals::UP,
+                ..rung(m)
+            };
+            quiet("the felt", &up, 3.0, 0.2);
+            quiet(
+                "a choke",
+                &Play {
+                    mute: Mute::Choked,
+                    ..rung(m)
+                },
+                3.0,
+                0.2,
+            );
+            quiet(
+                "the motor",
+                &Play {
+                    vibrato: Some(Vibrato {
+                        cents: 25.0,
+                        hz: 7.0,
+                        wait: 0.0,
+                    }),
+                    ..rung(m)
+                },
+                3.0,
+                0.2,
+            );
+            quiet(
+                "a bend",
+                &Play {
+                    bend: Some(Bend {
+                        cents: -100.0,
+                        at: 0.4,
+                        over: 0.2,
+                    }),
+                    ..rung(m)
+                },
+                3.0,
+                0.2,
+            );
+            quiet("a cut", &rung(m), 1.0, 0.2);
+        }
+    }
+
+    #[test]
+    fn strokes_on_one_bar_follow_one_another() {
+        let more = More {
+            strokes: &[(0.0, 0.5), (0.4, 0.8)],
+            ..More::default()
+        };
+        let x = note_with(&VB, &rung(65.0), &more, 96_000, 0, FS);
+        assert!(db(&x, 0.4, 0.5, FS) > db(&x, 0.25, 0.35, FS) + 2.0);
+        assert!(db(&x, 0.3, 0.38, FS) < db(&x, 0.0, 0.1, FS));
+        // a flam and a drag: soft strokes on the note's start, the main one after them (the marimba has neither)
+        for (technique, lead) in [(Technique::Flam, FLAM_LEAD), (Technique::Drag, DRAG_LEAD)] {
+            let p = Play {
+                technique,
+                ..rung(72.0)
+            };
+            let x = ring(&VB, &p, 0, FS);
+            assert!(
+                db(&x, lead + 0.004, lead + 0.02, FS) > db(&x, 0.0, lead, FS) + 4.0,
+                "{technique:?}"
+            );
+            assert!((db(&x, 0.2, 0.4, FS) - db(&ring(&VB, &rung(72.0), 0, FS), 0.2, 0.4, FS)).abs() < 3.0);
+            let mc = &StruckParts::MC;
+            assert_eq!(ring(mc, &p, 0, FS)[..4800], ring(mc, &rung(72.0), 0, FS)[..4800]);
+        }
     }
 }

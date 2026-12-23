@@ -37,6 +37,7 @@ pub use kinds::ricochet::RicochetCfg;
 pub use kinds::rings::RingsCfg;
 pub use kinds::seats::SeatsCfg;
 pub use kinds::serpent::SerpentCfg;
+pub use kinds::sleepwalk::SleepwalkCfg;
 pub use kinds::sticks::SticksCfg;
 pub use kinds::swarm::SwarmCfg;
 pub use kinds::tombstone::TombstoneCfg;
@@ -157,7 +158,7 @@ pub const OLDER_ABILITY_KINDS: [(&str, bool); 9] = [
 
 /// The weapon kinds of the fighters made from scratch in the Studio (no Python kit reference), each with its module's
 /// `PORTED`, as [`OLDER_WEAPON_KINDS`].
-pub const NEW_WEAPON_KINDS: [(&str, bool); 28] = [
+pub const NEW_WEAPON_KINDS: [(&str, bool); 29] = [
     ("plunger", kinds::plunger::PORTED),
     ("mallets", kinds::mallets::PORTED),
     ("swarm", kinds::swarm::PORTED),
@@ -184,12 +185,13 @@ pub const NEW_WEAPON_KINDS: [(&str, bool); 28] = [
     ("trex", kinds::trex::PORTED),
     ("ricochet", kinds::ricochet::PORTED),
     ("closing_time", kinds::closing_time::PORTED),
+    ("sleepwalk", kinds::sleepwalk::PORTED),
     ("pick", kinds::pick::PORTED),
     ("triad", kinds::triad::PORTED),
 ];
 
 /// The ability kinds of the fighters made from scratch in the Studio, each with its module's `PORTED`.
-pub const NEW_ABILITY_KINDS: [(&str, bool); 77] = [
+pub const NEW_ABILITY_KINDS: [(&str, bool); 80] = [
     ("derby", abilities::derby::PORTED),
     ("stoptime", abilities::stoptime::PORTED),
     ("tremolo", abilities::tremolo::PORTED),
@@ -267,6 +269,9 @@ pub const NEW_ABILITY_KINDS: [(&str, bool); 77] = [
     ("the_works", abilities::the_works::PORTED),
     ("happy_returns", abilities::happy_returns::PORTED),
     ("last_grain", abilities::last_grain::PORTED),
+    ("counting_sheep", abilities::counting_sheep::PORTED),
+    ("vibe_check", abilities::vibe_check::PORTED),
+    ("sweet_dreams", abilities::sweet_dreams::PORTED),
 ];
 
 /// One fighter's roster entry.
@@ -412,6 +417,8 @@ pub enum WeaponCfg {
     Ricochet(kinds::ricochet::RicochetCfg),
     /// `closing_time`: the two hands of a clock (BASS OBOE).
     ClosingTime(kinds::closing_time::ClosingTimeCfg),
+    /// Kind `sleepwalk` (VIBRAPHONE's SLEEPWALK, a Studio kind), typed by `roster::kinds::sleepwalk`.
+    Sleepwalk(kinds::sleepwalk::SleepwalkCfg),
     /// Kind `pick` (BASS GUITAR's PICK TOSS, a Studio kind), typed by `roster::kinds::pick`.
     Pick(kinds::pick::PickCfg),
     /// Kind `triad` (BARITONE HORN's TRIAD, a Studio kind), typed by `roster::kinds::triad`.
@@ -716,6 +723,7 @@ impl Entry<'_> {
             "closing_time" if kinds::closing_time::PORTED => {
                 Ok(WeaponCfg::ClosingTime(kinds::closing_time::parse(self, w)?))
             }
+            "sleepwalk" if kinds::sleepwalk::PORTED => Ok(WeaponCfg::Sleepwalk(kinds::sleepwalk::parse(self, w)?)),
             "pick" if kinds::pick::PORTED => Ok(WeaponCfg::Pick(kinds::pick::parse(self, w)?)),
             "triad" if kinds::triad::PORTED => Ok(WeaponCfg::Triad(kinds::triad::parse(self, w)?)),
             _ => Ok(WeaponCfg::Unsupported(kind)),
@@ -840,6 +848,7 @@ impl FighterCfg {
             WeaponCfg::Trex(w) => kinds::trex::check(&e, w)?,
             WeaponCfg::Ricochet(w) => kinds::ricochet::check(&e, w)?,
             WeaponCfg::ClosingTime(w) => kinds::closing_time::check(&e, w)?,
+            WeaponCfg::Sleepwalk(w) => kinds::sleepwalk::check(&e, w)?,
             WeaponCfg::Pick(w) => kinds::pick::check(&e, w)?,
             WeaponCfg::Triad(w) => kinds::triad::check(&e, w)?,
             WeaponCfg::Unsupported(_) => {}
@@ -941,6 +950,7 @@ impl WeaponCfg {
             WeaponCfg::Trex(w) => return kinds::trex::main16(w),
             WeaponCfg::Ricochet(w) => return kinds::ricochet::main16(w),
             WeaponCfg::ClosingTime(w) => return kinds::closing_time::main16(w),
+            WeaponCfg::Sleepwalk(w) => return kinds::sleepwalk::main16(w),
             WeaponCfg::Pick(w) => return kinds::pick::main16(w),
             WeaponCfg::Triad(w) => return kinds::triad::main16(w),
             WeaponCfg::Unsupported(_) => return None,
@@ -1015,6 +1025,7 @@ impl WeaponCfg {
             WeaponCfg::Trex(w) => kinds::trex::ball_start(w),
             WeaponCfg::Ricochet(w) => kinds::ricochet::ball_start(w),
             WeaponCfg::ClosingTime(w) => kinds::closing_time::ball_start(w),
+            WeaponCfg::Sleepwalk(w) => kinds::sleepwalk::ball_start(w),
             WeaponCfg::Pick(w) => kinds::pick::ball_start(w),
             WeaponCfg::Triad(w) => kinds::triad::ball_start(w),
             WeaponCfg::Unsupported(_) => BallStart::default(),
@@ -1080,6 +1091,7 @@ impl WeaponCfg {
             WeaponCfg::Trex(_) => "trex",
             WeaponCfg::Ricochet(_) => "ricochet",
             WeaponCfg::ClosingTime(_) => "closing_time",
+            WeaponCfg::Sleepwalk(_) => "sleepwalk",
             WeaponCfg::Pick(_) => "pick",
             WeaponCfg::Triad(_) => "triad",
             WeaponCfg::Unsupported(kind) => kind,
