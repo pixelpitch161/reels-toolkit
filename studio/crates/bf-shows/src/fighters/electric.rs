@@ -869,7 +869,13 @@ fn cranked(fx: &mut Fx, s: &Strike, b: &Blow) {
         return;
     }
     // it is turned with its knob, shakes itself to pieces at the top, and comes off on its spring
-    let shake = 0.16 * mad * if (s.t * 30.0) as u64 % 2 == 0 { 1.0 } else { -1.0 };
+    let shake = 0.16
+        * mad
+        * if ((s.t * 30.0) as u64).is_multiple_of(2) {
+            1.0
+        } else {
+            -1.0
+        };
     let loose = b.age - 0.8 * s.beat;
     let sprung = pop(seg(loose, 0.0, 0.12)) * (1.0 - ei(seg(loose, 1.1 * s.beat, 1.45 * s.beat)));
     let lean = -PI / 2.0 + 0.9 * rnd2(seed, 5) + 0.75 * ring(loose, 3.2, 1.3 * s.beat);
