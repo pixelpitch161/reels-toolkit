@@ -13,9 +13,10 @@ use bf_picture::scene::R_BALL as R;
 use super::ricochet::Ricochet;
 use super::scene::StickAt;
 use super::steel::{
-    BRASS, BRASS_LIGHT, P2, Pen, STRIPE_BLUE, STRIPE_WHITE, W2, add, cast, mix, mul, norm, on_screen, perp, scale, ss,
-    sub, to_ud, ud, unit, world,
+    BRASS, BRASS_LIGHT, P2, Pen, STRIPE_BLUE, STRIPE_WHITE, W2, add, cast, dot, mix, mul, norm, on_screen, perp, scale,
+    ss, sub, to_ud, ud, unit, world,
 };
+use super::strike::WHIP;
 
 /// Steps a second its swing is worked out at.
 const RATE: f64 = 120.0;
@@ -30,6 +31,15 @@ pub(super) const WIDE: f64 = 8.0;
 const BAND: f64 = 5.5;
 /// Its angle while it is held aside: to the left, a little toward the camera.
 const ASIDE: f64 = 0.93 * PI;
+/// Before a blow it is cocked: this far round to the side from its place behind the ball, and its end this
+/// much higher where it points up the screen.
+const COCK: f64 = 1.75;
+const COCK_HIGH: f64 = 0.6;
+/// The blow swings it through that place to this far on its other side.
+const THROUGH: f64 = 0.75;
+/// How far back in steps its smear reaches, and the least turn in that time that leaves one.
+const SMEAR: usize = 5;
+const FAST: f64 = 0.62;
 /// Below this HP it has a kink.
 const HURT: f64 = 25.0;
 
@@ -92,8 +102,26 @@ impl Stick {
         let n = ((p.t_ko - g.t_fight).max(0.0) * RATE) as usize + 1;
         let (mut a, mut v, mut h, mut w) = (-PI / 2.0, 0.0, 0.4, 0.0);
         let mut next = 0;
+        // the side it is cocked to, and the blow it is in: how it stood when that began
+        let (mut side, mut swing): (f64, Option<(f64, f64)>) = (1.0, None);
         for i in 0..n {
             let t = g.t_fight + i as f64 / RATE;
+            if let Some(b) = r.strike.blow(t) {
+                // a mallet's blow: it whips round behind the ball, faster and faster, into the contact
+                let back = angle(mul(b.way, -1.0));
+                let (from, high) = *swing.get_or_insert((wrap(a - back), h));
+                let u = 1.0 - (b.t - t) / WHIP;
+                let on = back + from + (-side * THROUGH - from) * dmath::pow(u, 1.7);
+                v = 0.8 * wrap(on - a) * RATE;
+                a = wrap(on);
+                h = high + (0.25 - high) * u * u;
+                w += (0.5 + 0.35 * v.abs()) / RATE;
+                s.ang.push(a);
+                s.end.push(h);
+                s.wound.push(w);
+                continue;
+            }
+            let landed = swing.take().is_some();
             let q = p.sim_i(t);
             let (me, foe) = (p.run.p(q, k), p.run.p(q, 1 - k));
             // tapping the beat with its end while it waits
@@ -110,19 +138,31 @@ impl Stick {
                 mul(way, -1.0)
             } else if let Some(l) = r.leg(t) {
                 to_h = 0.5;
-                // sprung back it still points away from them
-                let way = unit(sub(l.to, l.from));
-                if l.what == 2 {
-                    unit(sub(me, foe))
-                } else {
-                    mul(way, -1.0)
+                let back = unit(sub(l.from, l.to));
+                match l.what {
+                    // on the way to the enemy it stays behind to one side, raised for the blow
+                    1 => {
+                        if t - l.t0 < 1.5 / RATE {
+                            side = if wrap(a - angle(back)) < 0.0 { -1.0 } else { 1.0 };
+                        }
+                        stiff = 1.3;
+                        let on = angle(back) + side * COCK;
+                        // (pointing at the camera it would only look shorter)
+                        to_h = 0.5 + COCK_HIGH * (-dmath::sin(on)).max(0.0);
+                        ud(dmath::cos(on), dmath::sin(on))
+                    }
+                    // sprung back it still points away from them
+                    2 => unit(sub(me, foe)),
+                    _ => back,
                 }
             } else {
                 unit(sub(me, foe))
             };
             if hits.get(next).is_some_and(|&th| th <= t) {
                 next += 1;
-                v += 15.0;
+                if !landed {
+                    v += 15.0;
+                }
             }
             let k = SPRING * stiff;
             v += (wrap(angle(to) - a) * k * k - 2.0 * DAMP * k * v) / RATE;
@@ -181,6 +221,14 @@ impl Stick {
         )
     }
 
+    /// Whether it reaches over the ball at `foe`: then it passes behind that one, clear of its instrument.
+    pub fn over(&self, st: &BallState, foe: W2, t: f64) -> bool {
+        let ([(a, _), (b, _)], _) = self.line(st, t);
+        let (to, from) = (sub(b, a), sub(foe, a));
+        let u = (dot(from, to) / dot(to, to).max(1e-9)).clamp(0.0, 1.0);
+        norm(sub(from, mul(to, u))) < 1.3 * R
+    }
+
     /// Its shadow.
     pub fn shadow(&self, st: &BallState, spot: V3, t: f64) -> Vec<(f64, f64)> {
         let ([(a, ya), (b, yb)], _) = self.line(st, t);
@@ -192,6 +240,37 @@ impl Stick {
             world(sub(a, n), ya),
         ];
         cast(&q, spot)
+    }
+
+    /// Where it swept in the last moment when it is whipped round: its stripes smeared into arcs, thinning out backward.
+    fn smear(&self, f: &FrameCtx<'_>, pen: &mut Pen<'_>, st: &BallState, t: f64) {
+        const CUTS: usize = 7;
+        let x = (t - self.t0) * RATE;
+        if x < SMEAR as f64 || x as usize >= self.ang.len() {
+            return;
+        }
+        let i = x as usize;
+        let turns: Vec<f64> = (i - SMEAR..i).map(|j| wrap(self.ang[j + 1] - self.ang[j])).collect();
+        let all: f64 = turns.iter().sum();
+        if all.abs() < FAST {
+            return;
+        }
+        let y = 0.92 * R + st.lift + self.end[i] - 0.42;
+        let at = |u: f64, r: f64| -> P2 {
+            let a = self.ang[i] - all * (1.0 - u);
+            on_screen(f.cam, add(st.p, mul(ud(dmath::cos(a), dmath::sin(a)), r * st.scale)), y)
+        };
+        for j in 0..CUTS {
+            let (u0, u1) = (j as f64 / CUTS as f64, (j + 1) as f64 / CUTS as f64);
+            for b in 0..4_u8 {
+                let (r0, r1) = (0.82 + 0.225 * f64::from(b), 0.82 + 0.225 * f64::from(b + 1));
+                let col = if b % 2 == 0 { STRIPE_WHITE } else { STRIPE_BLUE };
+                pen.poly_by(&[at(u0, r0), at(u1, r0), at(u1, r1), at(u0, r1)], |x, y| {
+                    let d = bf_picture::config::BAYER[y as usize % 4][x as usize % 4];
+                    (col, if d < 0.15 + 0.85 * u1 { 0.9 } else { 0.0 })
+                });
+            }
+        }
     }
 
     /// Draws it, right behind the ball `z` deep.
@@ -210,6 +289,7 @@ impl Stick {
             pts = vec![pa, m, (m.0 + c * dx - s * dy, m.1 + s * dx + c * dy)];
         }
         let mut pen = Pen { fr, clip: None, z };
+        self.smear(f, &mut pen, st, t);
         let w = WIDE * st.scale;
         pen.pole_by(&pts, w, w * 0.92, true, |s, n, of| stripes(s, n, of, wound));
     }

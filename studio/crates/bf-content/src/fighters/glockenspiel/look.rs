@@ -23,7 +23,7 @@ use super::panel;
 use super::ricochet::Ricochet;
 use super::rooster::Rooster;
 use super::scene::{Scene, StickAt};
-use super::steel::{BRASS, SKY, world};
+use super::steel::{BRASS, SKY, add, world};
 use super::stick::Stick;
 use super::tower::Tower;
 
@@ -126,6 +126,12 @@ impl Look for GlockenspielLook {
                     st.sx = Some(sx);
                     st.sy = Some(sy);
                     st.paint_h = Some(R);
+                    if let Some((_, dig)) = self.rico.strike.own(t) {
+                        st.p = add(st.p, dig);
+                    }
+                }
+                if !mine {
+                    self.rico.strike.enemy(st, t);
                 }
                 for s in self.scenes() {
                     s.state(mine, st, t);
@@ -183,9 +189,13 @@ impl Look for GlockenspielLook {
     }
 
     fn bold_hit_size(&self, _p: &PictureCtx, e: &Event, by_damage: HitSize) -> Option<HitSize> {
-        // the lances' hits, the bell on the enemy's head, the crash under it and the shoe's kick have their own marks,
+        // its ricochet's blows, the lances' hits, the bell on the enemy's head, the crash under it and the shoe's kick have their own marks,
         // where they happen
-        (!matches!(e.s(7), "lance" | "strike" | "corner" | "ding" | "bellfall" | "kick")).then_some(by_damage)
+        (!matches!(
+            e.s(7),
+            "ricochet" | "tap" | "lance" | "strike" | "corner" | "ding" | "bellfall" | "kick"
+        ))
+        .then_some(by_damage)
     }
 
     fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
@@ -249,7 +259,7 @@ impl Look for GlockenspielLook {
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         if c.t >= p.show.grid.t_fight {
             let t = p.fx_clock(c.t);
-            self.rico.canvas(ic, c, t);
+            self.rico.canvas(p, ic, c, t);
             for s in self.scenes() {
                 s.canvas(p, ic, c, t);
             }
@@ -283,8 +293,15 @@ impl Look for GlockenspielLook {
         let st = &f.fs[self.k];
         if st.vis && !st.shattered && self.has_stick(t) {
             // right behind its own ball
-            let h = st.paint_h.unwrap_or(R + st.lift);
-            let z = f.cam.depth(&[to_world(st.p[0], st.p[1], h)])[0] - st.air_bias + 0.02;
+            let deep = |b: &BallState| {
+                let h = b.paint_h.unwrap_or(R + b.lift);
+                f.cam.depth(&[to_world(b.p[0], b.p[1], h)])[0] - b.air_bias + 0.02
+            };
+            let foe = &f.fs[1 - self.k];
+            let mut z = deep(st);
+            if self.stick.over(st, foe.p, t) {
+                z = z.max(deep(foe));
+            }
             out.push((z, Box::new(Item::Stick(z))));
         }
         if f.t >= p.show.grid.t_fight {
@@ -332,12 +349,19 @@ impl Look for GlockenspielLook {
         }
         if f.in_fight {
             let t = p.fx_clock(f.t);
-            let foe = drawn.iter().find(|d| d.k != self.k).map(|d| d.s);
-            self.rico.words(img, foe, t);
+            self.rico.strike.flash(img, f.cam, t);
+            self.rico.strike.words(img, p, f.cam, t);
             for s in self.scenes() {
                 s.after(p, f, img, drawn, t);
             }
         }
+    }
+
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
+        if !f.in_fight {
+            return Vec::new();
+        }
+        self.rico.strike.in_front(depth.w, depth.h, f.cam, p.fx_clock(f.t))
     }
 
     #[allow(clippy::too_many_arguments)]

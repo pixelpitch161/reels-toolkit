@@ -49,6 +49,8 @@ pub(super) const STRUCK: [V3; 3] = [[246.0, 252.0, 255.0], [196.0, 236.0, 250.0]
 /// The rail under it: dark blue felt on wood, and the lit edge that shows it on a black floor.
 const FELT: V3 = [30.0, 38.0, 74.0];
 const FELT_EDGE: V3 = [84.0, 108.0, 160.0];
+/// The light in its slot as it comes up or goes down.
+const SLOT_LIGHT: V3 = [44.0, 176.0, 226.0];
 /// The pins it tips up on.
 pub(super) const PIN: V3 = [150.0, 160.0, 178.0];
 
@@ -417,7 +419,7 @@ pub(super) struct Plate {
     pub glint: Option<f64>,
     /// How much of the mallet's mark it carries.
     pub dent: f64,
-    /// 1: it is out of the floor; 0: it is down in its slot, and the slot is shut.
+    /// 1: it is out of the floor; 0: it is down in its slot, and the slot is shut to a line of light, and gone.
     pub up: f64,
 }
 
@@ -493,28 +495,33 @@ impl Plate {
         let z = cam.depth(&[world(self.mid, 0.1)])[0];
         let mut pen = Pen { fr, clip: None, z };
         let scr = |w: V3| -> P2 { cam.wp(&[w])[0] };
-        // the rail in the floor: it opens from its middle line, and closes over the bar when it sinks
-        let open = ss(0.0, 0.45, self.up);
-        let rail = |grow: f64, y: f64| -> Vec<P2> {
-            let (l, d) = (self.len / 2.0 + grow + 0.03, (self.deep / 2.0 + grow) * open.max(0.06));
+        // its place in the floor: a slot of light that opens from a line, with the bar in it; once the bar is out, its felt rail
+        let lit_slot = 1.0 - ss(0.75, 1.0, self.up);
+        let (open, long) = (ss(0.12, 0.6, self.up), ss(0.0, 0.2, self.up));
+        let rail = |grow: f64| -> Vec<P2> {
+            let (l, d) = ((self.len / 2.0 + grow + 0.03) * long, (self.deep / 2.0 + grow) * open);
             let a = self.along();
             [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
                 .iter()
-                .map(|&(s, v)| scr(world(add(self.mid, add(mul(a, s * l), mul(self.m, v * d))), y)))
+                .map(|&(s, v)| scr(world(add(self.mid, add(mul(a, s * l), mul(self.m, v * d))), 0.0)))
                 .collect()
         };
-        let slot = rail(0.07, 0.0);
-        pen.path(&slot, true, 3.0, INK, 1.0);
-        pen.poly(&slot, FELT, 1.0);
+        let slot = rail(0.07);
+        pen.path(&slot, true, 3.0, mix(INK, DEEP_BLUE, lit_slot), 1.0);
+        pen.poly(&slot, mix(FELT, SLOT_LIGHT, lit_slot), 1.0);
+        if lit_slot > 0.0 {
+            // (its rim: a line of light even when it is all but shut)
+            pen.path(&slot, true, 1.0, mix(FELT_EDGE, WHITE, lit_slot), 1.0);
+        }
         // its lower edge catches the light, so the rail shows on a black floor
         let low = (0..4).max_by(|&i, &j| {
             let mid = |i: usize| slot[i].1 + slot[(i + 1) % 4].1;
             mid(i).total_cmp(&mid(j))
         });
         if let Some(i) = low {
-            pen.line(slot[i], slot[(i + 1) % 4], 1.0, FELT_EDGE, 1.0);
+            pen.line(slot[i], slot[(i + 1) % 4], 1.0, mix(FELT_EDGE, WHITE, lit_slot), 1.0);
         }
-        let risen = ss(0.3, 1.0, self.up);
+        let risen = ss(0.35, 1.0, self.up);
         if risen <= 0.02 {
             return;
         }
@@ -523,7 +530,7 @@ impl Plate {
             ..*self
         };
         if risen < 0.98 {
-            // still in its slot: only what is inside the opening shows, darker the deeper it is
+            // still in its slot: only what is inside the opening shows, paler the deeper it is in the light
             pen.clip = Some(slot.clone());
         }
         let edge = |v: f64, under: bool| -> Vec<P2> {
@@ -550,12 +557,11 @@ impl Plate {
         let state = |i: usize| -> V3 {
             let c = mix(STEEL[i], RINGING[i], self.ring);
             let c = mix(c, DEAD[i], self.dead);
-            mix(c, STRUCK[i], self.flash)
+            mix(mix(c, STRUCK[i], self.flash), SKY, 0.35 * lit_slot)
         };
         let nrm = me.normal();
         let at = me.at(0.0, 0.5, false);
-        let sunk = 0.45 + 0.55 * risen;
-        let light = lit(p, f, nrm, at).map(|v| v.max(0.9 * self.flash) * sunk);
+        let light = lit(p, f, nrm, at).map(|v| v.max(0.9 * self.flash));
         let (face, shade, side) = (state(0), state(1), state(2));
         let (near, far) = (edge(0.0, false), edge(1.0, false));
         let (near_u, far_u) = (edge(0.0, true), edge(1.0, true));
@@ -572,15 +578,17 @@ impl Plate {
         }
         // the face, near edge to far: a bright line of light lies across it and slides up as it tips
         let floor = floor_colour(p, self.mid, f.t);
+        // (what lies dead has lost its shine, not its steel)
+        let shine = mix(WHITE, face, 0.4 * self.dead * (1.0 - self.flash));
         let streak = 0.3 + 0.35 * ramp(0.0, 0.8, self.tip);
         let bands: [(f64, f64, V3); 7] = [
             (0.0, 0.16, mix(shade, floor, 0.3 * (1.0 - self.flash))),
             (0.16, streak, face),
-            (streak, streak + 0.07, mix(face, WHITE, 0.5)),
-            (streak + 0.07, streak + 0.19, WHITE),
+            (streak, streak + 0.07, mix(face, shine, 0.5)),
+            (streak + 0.07, streak + 0.19, shine),
             (streak + 0.19, 0.8, face),
             (0.8, 0.93, mix(face, shade, 0.7)),
-            (0.93, 1.0, mix(face, WHITE, 0.55)),
+            (0.93, 1.0, mix(face, shine, 0.55)),
         ];
         for (a, b, col) in bands {
             pen.poly(&ring_of(&edge(a, false), &edge(b, false)), times(col, light), 1.0);
@@ -593,7 +601,7 @@ impl Plate {
                     .iter()
                     .map(|&(s, v)| scr(me.at(s.clamp(-1.0, 1.0), v, false)))
                     .collect();
-                pen.poly(&q, WHITE, k * sunk);
+                pen.poly(&q, WHITE, k);
             }
         }
         // the mallet's mark
@@ -606,7 +614,7 @@ impl Plate {
         for s in [-NODE, NODE] {
             let c = scr(me.at(s, 0.5, false));
             pen.oval(c, 3.1, 2.5, INK, 1.0);
-            pen.oval((c.0 + 0.3, c.1 + 0.9), 1.5, 0.9, scale(PIN, sunk), 1.0);
+            pen.oval((c.0 + 0.3, c.1 + 0.9), 1.5, 0.9, PIN, 1.0);
         }
     }
 

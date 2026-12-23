@@ -13,7 +13,6 @@ use bf_core::event::Event;
 use bf_picture::bold::px::{self, Surface};
 use bf_picture::bold::{ease_out, light};
 use bf_picture::camera::V3;
-use bf_picture::font;
 use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, FrameCtx};
 use bf_picture::raster::Frame;
@@ -24,6 +23,7 @@ use super::steel::{
     self, BLUE, CREAM, DEEP_BLUE, INK, P2, Plate, SKY, W2, WHITE, add, bayer, brightness, dot, echo, echo_paint,
     floor_colour, lerp, mix, mul, norm, on_screen, oval, perp, ramp, rnd, spring, ss, sub, to_ud, unit,
 };
+use super::strike::{Dodge, Hit, Strikes};
 
 // ------------------------------------------------------------------ the engine's numbers (keep in step)
 
@@ -46,7 +46,10 @@ const RISE: f64 = 0.17;
 const HOLD: f64 = 0.13;
 const FALL: f64 = 0.12;
 const SLOT: f64 = 0.16;
-const SINK: f64 = 0.3;
+const SINK: f64 = 0.24;
+/// Bars that rise as others sink wait this long, but stand up this long before the first ting at the latest.
+const LATE: f64 = 0.1;
+const UP_BY: f64 = 0.24;
 /// How far a struck bar's ends whip back, in ring units, and how fast it settles.
 const BEND: f64 = 0.25;
 const SETTLE: f64 = 0.1;
@@ -86,8 +89,6 @@ struct BarLife {
     hushed: Vec<f64>,
     /// It landed there already ringing (the tower's).
     laid: bool,
-    /// Dead already, it makes room for a new bar: from when to when it is down in its slot.
-    away: Vec<(f64, f64)>,
 }
 
 impl BarLife {
@@ -105,21 +106,17 @@ impl BarLife {
             flat: vec![],
             hushed: vec![],
             laid: false,
-            away: vec![],
         }
-    }
-
-    /// Its middle as it was last turned.
-    fn mid(&self) -> W2 {
-        middle(self.at, self.ways.last().map_or(steel::D, |w| w.1))
     }
 }
 
-/// One phrase's way: the nodes the ball flies through, first where it stood, last where it should hit.
+/// A way to the enemy: the nodes the ball flies through, first where it stood, last where it should hit. A phrase is one;
+/// a rally, and a phrase that met the enemy too soon, has a new one after each time it touches them.
 #[derive(Clone, Debug)]
 struct Phrase {
     t0: f64,
-    kind: i64,
+    /// It begins at the cue, with the ball drawing back (not off the enemy).
+    cue: bool,
     nodes: Vec<W2>,
     /// When it is at each node.
     at: Vec<f64>,
@@ -149,16 +146,6 @@ struct Ting {
     of: i64,
 }
 
-/// A hit on the enemy.
-#[derive(Clone, Copy, Debug)]
-struct Hit {
-    t: f64,
-    at: W2,
-    way: W2,
-    last: bool,
-    kind: i64,
-}
-
 /// The ricochets of a fight.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Ricochet {
@@ -167,9 +154,8 @@ pub(super) struct Ricochet {
     phrases: Vec<Phrase>,
     pub legs: Vec<Leg>,
     tings: Vec<Ting>,
-    hits: Vec<Hit>,
-    /// It sailed past them: when, where they stood, when the word goes and whether a hit breaks it.
-    dodges: Vec<(f64, W2, f64, bool)>,
+    /// The blows at the end of them, and the times it sailed past the enemy.
+    pub strike: Strikes,
     /// The enemy played a bar: when, where.
     touches: Vec<(f64, W2, i64)>,
 }
@@ -201,7 +187,26 @@ impl Ricochet {
         let beat = p.show.grid.beat;
         let mut r = Ricochet {
             beat,
+            strike: Strikes {
+                beat,
+                foe: 1 - k,
+                ..Strikes::default()
+            },
             ..Ricochet::default()
+        };
+        // the bars a rally still has to go to, the next one last, with their times; and when it ends
+        let (mut rally, mut to_hit): (Vec<(W2, f64)>, f64) = (Vec::new(), 0.0);
+        // when bars sink: those that rise in the same moment wait until these are going
+        let sinks: Vec<f64> = (p.rec.events.iter())
+            .filter(|e| e.who() == Some(k) && e.kind == "gr_sink")
+            .map(|e| e.t)
+            .collect();
+        let late = |t: f64, due: f64| -> f64 {
+            if sinks.iter().any(|&s| (s - t).abs() < 1e-6) {
+                LATE.min((due - t - UP_BY).max(0.0))
+            } else {
+                0.0
+            }
         };
         let last = p.t_ko + 0.55;
         for e in p.rec.events.iter().filter(|e| e.who() == Some(k)) {
@@ -217,6 +222,7 @@ impl Ricochet {
                     let foe = w(7);
                     let mut nodes = vec![p.run.p(i, k)];
                     let mut at = vec![t];
+                    let wait = late(t, e.f(16));
                     for j in 0..n {
                         let b = 10 + 7 * j;
                         let (no, q, m, len, when) = (e.i(b), w(b + 1), w(b + 3), e.f(b + 5), e.f(b + 6));
@@ -226,37 +232,34 @@ impl Ricochet {
                             Some(bar) => {
                                 bar.ways.push((up, m));
                                 bar.ups.push(up);
-                                if let Some(a) = bar.away.last_mut() {
-                                    a.1 = a.1.min(up);
-                                }
                             }
-                            None => {
-                                let new = BarLife::new(no, q, m, len, up, last);
-                                r.make_room(&new, t);
-                                r.bars.push(new);
-                            }
+                            None => r.bars.push(BarLife::new(no, q, m, len, up + wait, last)),
                         }
                         nodes.push(q);
                         at.push(when);
                     }
+                    let mut due = e.f(6);
+                    rally.clear();
+                    if e.i(4) == 2 && n > 1 {
+                        // a rally meets the enemy after every bar: this way goes to the first time
+                        rally = (nodes.drain(2..).zip(at.drain(2..))).rev().collect();
+                        let next = rally.last().map_or(due, |b| b.1);
+                        (due, to_hit) = (0.5 * (at[1] + next), due);
+                    }
                     nodes.push(foe);
-                    at.push(e.f(6));
+                    at.push(due);
                     r.phrases.push(Phrase {
                         t0: t,
-                        kind: e.i(4),
+                        cue: true,
                         nodes,
                         at,
-                        end: f64::INFINITY,
+                        end: p.t_ko,
                     });
                 }
                 "gr_again" => {
                     let (no, q, m, len) = (e.i(3), w(4), w(6), e.f(8));
-                    let new = BarLife::new(no, q, m, len, t, last);
-                    r.make_room(&new, t);
-                    r.bars.push(new);
-                    if let Some(q) = r.phrases.last_mut() {
-                        q.end = q.end.min(t);
-                    }
+                    r.bars.push(BarLife::new(no, q, m, len, t + late(t, e.f(9)), last));
+                    r.on(t, w(4), [e.f(9), e.f(10)], (p, k));
                 }
                 "gr_lay" => r.bars.push(BarLife {
                     ups: vec![],
@@ -335,26 +338,34 @@ impl Ricochet {
                         b.sink = b.sink.min(t);
                     }
                 }
-                "gr_dodge" => r.dodges.push((t, w(3), t + 2.0 * beat, false)),
+                "gr_dodge" => r.strike.dodges.push(Dodge {
+                    t,
+                    end: (t + 2.0 * beat).min(p.t_ko),
+                    broken: false,
+                }),
                 "gr_hit" => {
                     let last = e.i(7) == 1;
-                    r.hits.push(Hit {
+                    r.strike.hits.push(Hit {
                         t,
                         at: w(3),
-                        way: w(5),
+                        way: unit(w(5)),
                         last,
                         kind: e.i(8),
                     });
-                    if let Some(d) = r.dodges.last_mut()
+                    if let Some(d) = r.strike.dodges.last_mut()
                         && last
-                        && t < d.2
+                        && t <= d.end
                     {
-                        (d.2, d.3) = (t, true);
+                        (d.end, d.broken) = (t, true);
+                    }
+                    if !last && let Some((q, when)) = rally.pop() {
+                        let due = rally.last().map_or(to_hit, |b| 0.5 * (when + b.1));
+                        r.on(t, q, [when, due], (p, k));
                     }
                 }
                 "gr_miss" => {
-                    if let Some(d) = r.dodges.last_mut() {
-                        d.2 = d.2.min(t);
+                    if let Some(d) = r.strike.dodges.last_mut() {
+                        d.end = d.end.min(t);
                     }
                     if let Some(q) = r.phrases.last_mut() {
                         q.end = q.end.min(t);
@@ -366,21 +377,22 @@ impl Ricochet {
         r
     }
 
-    // -------------------------------------------------------------- the bars
-
-    /// A bar whose note is over sinks where the new one `b` comes up over it, so that they never lie crossed.
-    fn make_room(&mut self, b: &BarLife, t: f64) {
-        let ring = RING * self.beat;
-        for o in &mut self.bars {
-            let done = (o.hushed.iter().chain(&o.flat).copied()).reduce(f64::max);
-            let over = o.struck.last().is_some_and(|&s| t > s + ring)
-                || done.is_some_and(|h| o.ups.last().is_none_or(|&u| h >= u));
-            let here = o.away.last().is_none_or(|a| a.1 < t);
-            if over && here && t < o.sink && norm(sub(o.mid(), b.mid())) < 1.5 {
-                o.away.push((t, f64::INFINITY));
-            }
+    /// Off the enemy at `t` its way goes on: by the bar at `bar` to them again (`at`: when it is at each).
+    fn on(&mut self, t: f64, bar: W2, at: [f64; 2], (p, k): (&PictureCtx, usize)) {
+        if let Some(q) = self.phrases.last_mut() {
+            q.end = q.end.min(t);
         }
+        let i = p.sim_i(t);
+        self.phrases.push(Phrase {
+            t0: t,
+            cue: false,
+            nodes: vec![p.run.p(i, k), bar, p.run.p(i, 1 - k)],
+            at: vec![t, at[0], at[1]],
+            end: p.t_ko,
+        });
     }
+
+    // -------------------------------------------------------------- the bars
 
     /// The way into bar `b` at `t`: it turns quickly and overshoots a little.
     fn way(b: &BarLife, t: f64) -> W2 {
@@ -410,16 +422,6 @@ impl Ricochet {
         } else {
             ramp(b.born, b.born + SLOT, t)
         };
-        if let Some(&(a, z)) = b.away.iter().rev().find(|a| a.0 <= t) {
-            q.up = if t < z {
-                1.0 - ramp(a, a + SINK, t)
-            } else {
-                q.up.min(ramp(z, z + SLOT, t))
-            };
-            if q.up <= 0.0 {
-                return None;
-            }
-        }
         let up = b.ups.iter().rev().find(|&&u| u <= t).copied();
         let struck = b.struck.iter().rev().find(|&&s| s <= t).copied();
         let flat = b.flat.iter().rev().find(|&&s| s <= t).copied();
@@ -490,6 +492,16 @@ impl Ricochet {
         } else if let Some(d) = flat {
             q.dead = ss(0.0, 0.25, t - d);
         }
+        // it lies flat before it goes down
+        q.tip *= 1.0 - ramp(b.sink - 0.02, b.sink + 0.06, t);
+        // a hit off every bar: those that lie there jump
+        if q.tip < 0.05
+            && t < b.sink
+            && let Some((y, flash)) = self.strike.hop(q.mid, t)
+        {
+            q.y += y;
+            q.flash = q.flash.max(flash);
+        }
         // before its ting a light runs along it, once: here it is
         if let Some(u) = up
             && struck.is_none_or(|s| s < u)
@@ -533,11 +545,8 @@ impl Ricochet {
                 return (0.05, 1.0 + 0.16 * k * (0.8 * d - a), 1.0 + 0.16 * k * (0.8 * a - d));
             }
         }
-        if let Some(h) = self.hits.iter().rev().find(|h| h.t <= t && t < h.t + 0.1) {
-            let k = 1.0 - (t - h.t) / 0.1;
-            let w = to_ud(h.way);
-            let (a, d) = (w[0].abs(), w[1].abs());
-            return (0.05, 1.0 + 0.14 * k * (0.8 * d - a), 1.0 + 0.14 * k * (0.8 * a - d));
+        if let Some(((sx, sy), _)) = self.strike.own(t) {
+            return (0.05, sx, sy);
         }
         if let Some(l) = self.leg(t) {
             let u = ramp(l.t0, l.t1, t);
@@ -561,6 +570,7 @@ impl Ricochet {
         }
         // the cue: it crouches as it draws back, and trembles before it goes
         if let Some(q) = self.phrases.iter().rev().find(|q| q.t0 <= t)
+            && q.cue
             && t < q.end
             && self.legs.iter().rev().find(|l| l.t0 <= t).is_none_or(|l| l.t0 < q.t0)
         {
@@ -572,7 +582,7 @@ impl Ricochet {
 
     /// The way it is about to be shot off, while it draws back.
     pub fn cue(&self, t: f64) -> Option<W2> {
-        let q = self.phrases.iter().rev().find(|q| q.t0 <= t)?;
+        let q = self.phrases.iter().rev().find(|q| q.t0 <= t).filter(|q| q.cue)?;
         let shot = self.legs.iter().find(|l| l.t0 >= q.t0 - 1e-6).map_or(q.at[1], |l| l.t0);
         (t < shot.min(q.end)).then(|| unit(sub(q.nodes[1], q.nodes[0])))
     }
@@ -582,14 +592,14 @@ impl Ricochet {
     /// Where the phrase at `t` is going: its nodes as they stand now (a turning bar moves the last), and how far along it is.
     fn line(&self, t: f64) -> Option<(&Phrase, Vec<W2>, f64)> {
         let q = self.phrases.iter().rev().find(|q| q.t0 <= t)?;
-        if t >= q.end || q.kind == 2 {
+        if t >= q.end {
             return None;
         }
         let mut nodes = q.nodes.clone();
         let n = nodes.len();
         // the last leg goes where the last bar sends it
         let last = nodes[n - 2];
-        let far = (norm(sub(q.nodes[n - 1], last)) - 0.0).max(0.8);
+        let far = norm(sub(q.nodes[n - 1], last)).max(0.8);
         if let Some(b) = self.bars.iter().find(|b| norm(sub(b.at, last)) < 1e-6 && t >= b.born) {
             let came = unit(sub(last, nodes[n - 3]));
             nodes[n - 1] = add(last, mul(bounce(came, Self::way(b, t)), far));
@@ -622,12 +632,17 @@ impl Ricochet {
     }
 
     /// Light on the floor.
-    pub fn canvas(&self, ic: &mut [V3], c: &CanvasCtx<'_>, t: f64) {
+    pub fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>, t: f64) {
         let sky = light(SKY);
         for b in &self.bars {
             let Some(bar) = self.plate(b, t) else {
                 continue;
             };
+            // the light of its slot, open while it rises or sinks
+            let shine = 0.45 * ss(0.0, 0.3, bar.up) * (1.0 - ss(0.55, 1.0, bar.up));
+            if shine > 0.02 {
+                halo(ic, c, &bar, 0.3, shine);
+            }
             let Some(s) = b.struck.iter().rev().find(|&&s| s <= t).copied() else {
                 continue;
             };
@@ -659,15 +674,7 @@ impl Ricochet {
             // and while it rings its own blue lies round it
             let glow = 0.3 * (1.0 - ramp(0.0, RING * self.beat, age));
             if glow > 0.02 {
-                for (j, l) in ic.iter_mut().enumerate() {
-                    let d = flat.outside([c.sxp[j], c.szp[j]]);
-                    if d < 0.42 {
-                        let v = steel::steps(c, j, 1.0 - d.max(0.0) / 0.42) * glow;
-                        for ch in 0..3 {
-                            l[ch] += v * sky[ch];
-                        }
-                    }
-                }
+                halo(ic, c, &flat, 0.42, glow);
             }
         }
         // the place it will hit: a dashed ring that turns and draws tight as the hit comes near
@@ -680,24 +687,7 @@ impl Ricochet {
             let tint = light(mix(SKY, WHITE, near));
             dashes(ic, c, at, r, t * (1.0 + 2.2 * near), tint, show * (0.8 + 0.6 * near));
         }
-        // the hit: the ring bursts, its dashes fly off
-        for h in self.hits.iter().filter(|h| h.last && (0.0..0.26).contains(&(t - h.t))) {
-            let u = (t - h.t) / 0.26;
-            let big = if h.kind == 3 { 1.5 } else { 1.0 };
-            let foe = add(h.at, mul(h.way, 0.6));
-            dashes(
-                ic,
-                c,
-                foe,
-                TARGET + 0.75 * big * ease_out(u),
-                0.4,
-                light(WHITE),
-                1.4 * (1.0 - u),
-            );
-            if u < 0.5 {
-                bf_picture::bold::floor::disc(ic, c, foe[0], foe[1], 1.0 * big, sky, 0.7 * (1.0 - u / 0.5));
-            }
-        }
+        self.strike.canvas(p, ic, c, t);
     }
 
     /// The painted edges that keep that light readable on a bright floor.
@@ -731,6 +721,7 @@ impl Ricochet {
                 }
             }
         }
+        self.strike.paint(p, col, c, t);
         if let Some((q, nodes, _)) = self.line(t) {
             let at = nodes[nodes.len() - 1];
             let bright = ss(0.45, 0.75, brightness(floor_colour(p, at, t)));
@@ -814,7 +805,7 @@ impl Ricochet {
         for g in self.tings.iter().filter(|g| (0.0..SPARKS).contains(&(t - g.t))) {
             let age = t - g.t;
             let last = g.i + 1 == g.of;
-            let c = on_screen(cam, add(g.at, mul(g.m, 0.66)), 0.42);
+            let c = on_screen(cam, add(g.at, mul(g.m, 0.88)), 0.3);
             let mid = middle(g.at, g.m);
             let len = self.bars.iter().find(|b| b.no == g.bar).map_or(2.2, |b| b.len);
             // sparks off both of its ends, where nothing hides them
@@ -849,23 +840,7 @@ impl Ricochet {
                 fr.glow(c.0, c.1, 30.0, SKY, 0.8 * (1.0 - u));
             }
         }
-        for h in self.hits.iter().filter(|h| (0.0..0.4).contains(&(t - h.t))) {
-            let age = t - h.t;
-            let big = if h.kind == 3 && h.last { 1.35 } else { 1.0 };
-            let c = on_screen(cam, h.at, 0.55);
-            if h.last {
-                px::chips(arr, c, age, 0.4, 9, 40.0 * big, (h.t * 1000.0) as u64, SKY);
-                px::chips(arr, c, age, 0.34, 6, 30.0 * big, (h.t * 1000.0) as u64 + 9, WHITE);
-            }
-            let life = if h.last { 0.17 } else { 0.1 };
-            if age < life {
-                let u = age / life;
-                let r = if h.last { 19.0 * big } else { 11.0 } * (1.0 - 0.4 * u);
-                px::ink_star(arr, c, r, r * 0.44, 9, 0.2 + u, STAR_GOLD, 1.0);
-                px::star(arr, c, r * 0.66, r * 0.32, 9, 0.6 + u, WHITE, 1.0);
-                fr.glow(c.0, c.1, 34.0 * big, SKY, 0.9 * (1.0 - u));
-            }
-        }
+        self.strike.over(cam, fr, arr, t);
         // a sting: the bar shocks the enemy standing on it
         for &(tt, q, _) in self.touches.iter().filter(|x| (0.0..0.22).contains(&(t - x.0))) {
             let u = (t - tt) / 0.22;
@@ -880,54 +855,37 @@ impl Ricochet {
         }
     }
 
-    /// The word DODGE over the enemy it sailed past, as any dodge has it, and its two halves when the hit in the back breaks it.
-    pub fn words<S: Surface + ?Sized>(&self, s: &mut S, foe: Option<P2>, t: f64) {
-        let Some(&(t0, _, t1, broken)) = self.dodges.iter().rev().find(|d| d.0 <= t) else {
-            return;
-        };
-        let Some(c) = foe else {
-            return;
-        };
-        let y = c.1 - 48.0 - 10.0 * ease_out((t - t0) / 0.2);
-        let cx = c.0.clamp(50.0, 296.0);
-        if t < t1 {
-            let sc = if t - t0 < 0.07 { 3 } else { 2 };
-            text(s, "DODGE", (cx, y), sc, WHITE, INK, 1.0);
-        } else if broken {
-            let u = (t - t1) / 0.3;
-            if u < 1.0 {
-                let a = 1.0 - ss(0.45, 1.0, u);
-                let drop = 26.0 * u * u - 9.0 * u;
-                text(s, "DOD", (cx - 13.0 - 11.0 * u, y + drop), 2, WHITE, INK, a);
-                text(
-                    s,
-                    "GE",
-                    (cx + 19.0 + 14.0 * u, y + 1.3 * drop + 3.0 * u),
-                    2,
-                    WHITE,
-                    INK,
-                    a,
-                );
-            }
-        }
-    }
-
     /// How hard an event of its shakes the picture.
     pub fn shake(e: &Event) -> Option<f64> {
         match e.kind.as_str() {
             "gr_ting" => Some(0.12),
-            "gr_hit" if e.i(7) == 1 => Some(if e.i(8) == 3 { 1.0 } else { 0.4 }),
+            "gr_hit" if e.i(7) == 1 => Some([0.55, 0.9, 0.55, 1.2][e.i(8).clamp(0, 3) as usize]),
             _ => None,
         }
     }
 
-    /// The light of its tings, on the balls near them: where, and how strong.
+    /// The light of its tings and its blows, on the balls near them: where, and how strong.
     pub fn flashes(&self, t: f64) -> Vec<(W2, f64)> {
         self.tings
             .iter()
             .filter(|g| (0.0..0.2).contains(&(t - g.t)))
             .map(|g| (middle(g.at, g.m), 1.0 - (t - g.t) / 0.2))
+            .chain(self.strike.flashes(t))
             .collect()
+    }
+}
+
+/// Its blue lying round a bar, `far` out.
+fn halo(ic: &mut [V3], c: &CanvasCtx<'_>, bar: &Plate, far: f64, k: f64) {
+    let sky = light(SKY);
+    for (j, l) in ic.iter_mut().enumerate() {
+        let d = bar.outside([c.sxp[j], c.szp[j]]);
+        if d < far {
+            let v = steel::steps(c, j, 1.0 - d.max(0.0) / far) * k;
+            for ch in 0..3 {
+                l[ch] += v * sky[ch];
+            }
+        }
     }
 }
 
@@ -969,28 +927,6 @@ fn wedge(arr: &mut Img<f32>, a: P2, b: P2, half: P2, col: V3, k: f64) {
             let d = bf_picture::config::BAYER[y.rem_euclid(4) as usize][x.rem_euclid(4) as usize];
             let v = ((u * 3.0 + d).floor() / 3.0).clamp(0.0, 1.0);
             arr.mix(x, y, col, k * v);
-        }
-    }
-}
-
-/// A word in the pixel font, its middle at `c`, `sc` pixels to a dot, with a dark edge.
-pub(super) fn text<S: Surface + ?Sized>(s: &mut S, word: &str, c: P2, sc: u32, col: V3, edge: V3, a: f64) {
-    if a <= 0.01 {
-        return;
-    }
-    let m = font::text_mask(word, sc);
-    let o = font::dilate(&m, 2);
-    let (x, y) = (
-        (c.0 - m.w as f64 / 2.0).round() as i32,
-        (c.1 - m.h as f64 / 2.0).round() as i32,
-    );
-    for (mask, off, col) in [(&o, 2, edge), (&m, 0, col)] {
-        for j in 0..mask.h {
-            for (i, &v) in mask.row(j).iter().enumerate() {
-                if v != 0 {
-                    s.mix(x + i as i32 - off, y + j as i32 - off, col, a);
-                }
-            }
         }
     }
 }

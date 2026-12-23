@@ -4,7 +4,7 @@
 //! and in time, into the enemy), the level 2 special MAGIC BELLS, the level 3 special JOUST and the low special RING THE BELL.
 //!
 //! `look.rs` is its `Look` (the model as the ball, the stick, the winning rooster) and hands each move to its own file:
-//! `ricochet.rs`, and the specials (each a `Scene`, `scene.rs`) `bells.rs` (with `bells_dance.rs`, `bells_kick.rs`,
+//! `ricochet.rs` (the blow at its end in `strike.rs`), and the specials (each a `Scene`, `scene.rs`) `bells.rs` (with `bells_dance.rs`, `bells_kick.rs`,
 //! `bells_art.rs` and `bells_marks.rs`), `joust.rs` (with `joust_art.rs`, `joust_lance.rs`, `joust_fx.rs` and
 //! `joust_sign.rs`) and `tower.rs` (with `tower_run.rs` and `tower_art.rs`), each reading the fight's events; `stick.rs` is
 //! the stick, `steel.rs` draws the steel bars and holds the pens they all share, `panel.rs` is its half of the VS card,
@@ -38,6 +38,7 @@ mod scene;
 pub mod sound;
 mod steel;
 mod stick;
+mod strike;
 mod tower;
 mod tower_art;
 mod tower_run;
