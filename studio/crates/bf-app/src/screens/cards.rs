@@ -53,6 +53,9 @@ const TAG_PAD: f32 = 6.0;
 const STAR: f32 = 18.0;
 /// A card's lines under its frames: the result, the tags, the ribbon (28) and the gaps.
 const LINES_H: f32 = 18.0 + LINE_GAP + TAG_H + LINE_GAP + 28.0;
+/// What the result's and the tags' lines take more than that (a line is `CONTROL_H` tall): without it the card ends before
+/// its strip does. Only Stage Dive's cards have it; the others stay as they are.
+const LINES_MORE: f32 = 16.0;
 
 /// While the pair is balanced, before the search starts.
 pub const BALANCING: &str = "Balancing, then the search starts";
@@ -91,33 +94,31 @@ pub fn result_words(s: &StoryView, names: &[String; 2]) -> String {
     }
 }
 
-/// Who won, as the review wall's winner line says it: "Flute wins"; a Stage Dive's winners as its result words name them:
-/// a team's "FLUTES win", a fighter's of its own "TUBA wins", on whatever side it is. `None` without a winner.
+/// Who won, as the review wall's winner line says it: "Flute wins"; a Stage Dive's side, on whatever side it is: "Flutes
+/// win", "Tuba wins". `None` without a winner.
 pub fn winner_words(s: &StoryView, names: &[String; 2]) -> Option<String> {
     let w = s.winner?;
     if s.game == Game::StageDive
-        && let Some(d) = &s.dive
+        && let Some(told) = &s.dive
     {
-        let side = d.facts.sides.get(w)?;
-        let win = if d.facts.kind == Kind::Teams { "win" } else { "wins" };
-        return Some(format!("{} {win}", side.name));
+        return told.won_by(w);
     }
     names.get(w).map(|name| format!("{name} wins"))
 }
 
-/// A Stage Dive's result line, its winners named as its match names them: a team with how many it has left ("FLUTES win
-/// with 2 left · K.O. 0:50.8"), a fighter of its own with its health left ("TUBA wins by 120 HP · K.O. 0:50.8"); "No
-/// K.O." without a winner. `None` for a story without a Stage Dive's facts, which reads as boxing's.
+/// A Stage Dive's result line: a team with how many it has left ("Flutes win with 2 left · K.O. 0:50.8"), a fighter of its
+/// own with its health left ("Tuba wins by 120 HP · K.O. 0:50.8"); "No K.O." without a winner. `None` for a story without
+/// a Stage Dive's facts, which reads as boxing's.
 fn dive_result_words(s: &StoryView) -> Option<String> {
-    let d = s.dive.as_ref()?;
-    let (Some((w, side)), Some(t)) = (s.winner.and_then(|w| Some((w, d.facts.sides.get(w)?))), ko_time(s)) else {
+    let told = s.dive.as_ref()?;
+    let (Some((side, won)), Some(t)) = (s.winner.and_then(|w| Some((w, told.won_by(w)?))), ko_time(s)) else {
         return Some("No K.O.".to_string());
     };
-    let ko = clock(t);
-    Some(match d.facts.kind {
-        Kind::Teams => format!("{} win with {} left · K.O. {ko}", side.name, d.standing(w)),
-        Kind::Duel | Kind::FreeForAll => format!("{} wins by {} HP · K.O. {ko}", side.name, hp_words(s)),
-    })
+    let how = match told.facts.kind {
+        Kind::Teams => format!("with {} left", told.standing(side)),
+        Kind::Duel | Kind::FreeForAll => format!("by {} HP", hp_words(s)),
+    };
+    Some(format!("{won} {how} · K.O. {}", clock(t)))
 }
 
 /// The winner's shown HP, in words.
@@ -314,7 +315,12 @@ fn grid(
         .max(60.0);
     let frame_w = ((card_w - 2.0 * CARD_PAD - 2.0 * FRAME_GAP) / 3.0).floor();
     let frame_h = (frame_w * 16.0 / 9.0).round();
-    let card_h = 2.0 * CARD_PAD + frame_h + LINE_GAP + LINES_H;
+    let more = if vm.draft.game == Game::StageDive {
+        LINES_MORE
+    } else {
+        0.0
+    };
+    let card_h = 2.0 * CARD_PAD + frame_h + LINE_GAP + LINES_H + more;
     for chunk in rows.chunks(columns) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = CARD_GAP;
@@ -522,29 +528,41 @@ mod tests {
         let names = ["Flute".to_string(), "Euphonium".to_string()];
         let mut s = crate::seam::sample::dive_story(7);
         s.t_ko = Some(50.84);
-        assert_eq!(result_words(&s, &names), "FLUTES win with 1 left · K.O. 0:50.8");
+        assert_eq!(result_words(&s, &names), "Flutes win with 1 left · K.O. 0:50.8");
         // a mixed team that lost nobody
         let mut s = told(|d| {
-            d.facts.sides[0].name = "FLUTE + CLARINET".to_string();
+            d.fighters[1].0 = "CLARINET".to_string();
             d.facts.fighters.iter_mut().for_each(|f| f.out = None);
         });
         s.t_ko = Some(50.84);
-        assert_eq!(
-            result_words(&s, &names),
-            "FLUTE + CLARINET win with 3 left · K.O. 0:50.8"
-        );
+        assert_eq!(result_words(&s, &names), "Flute's team wins with 3 left · K.O. 0:50.8");
         // a one on one won by the right side, and a Free For All by its third fighter
-        for (kind, w, words) in [
-            (Kind::Duel, 1, "EUPHONIUMS wins by 120 HP · K.O. 0:50.8"),
-            (Kind::FreeForAll, 2, "TUBA wins by 120 HP · K.O. 0:50.8"),
+        for (kind, fighters, w, words) in [
+            (
+                Kind::Duel,
+                &["FLUTE", "EUPHONIUM"][..],
+                1,
+                "Euphonium wins by 120 HP · K.O. 0:50.8",
+            ),
+            (
+                Kind::FreeForAll,
+                &["FLUTE", "HARP", "TUBA"],
+                2,
+                "Tuba wins by 120 HP · K.O. 0:50.8",
+            ),
+            (
+                Kind::FreeForAll,
+                &["TUBA", "HARP", "TUBA"],
+                2,
+                "Tuba 2 wins by 120 HP · K.O. 0:50.8",
+            ),
         ] {
             let mut s = told(|d| {
                 d.facts.kind = kind;
-                let tuba = bf_story::stage_dive::Sums {
-                    name: "TUBA".to_string(),
-                    ..Default::default()
-                };
-                d.facts.sides.push(tuba);
+                d.fighters = (0u8..)
+                    .zip(fighters)
+                    .map(|(side, name)| (name.to_string(), side))
+                    .collect();
             });
             (s.winner, s.winner_hp, s.t_ko) = (Some(w), 120.3, Some(50.84));
             assert_eq!(result_words(&s, &names), words);
@@ -560,15 +578,18 @@ mod tests {
     fn the_wall_names_stage_dive_winners() {
         let names = ["Flute".to_string(), "Euphonium".to_string()];
         let mut s = crate::seam::sample::dive_story(7);
-        assert_eq!(winner_words(&s, &names).as_deref(), Some("FLUTES win"));
+        assert_eq!(winner_words(&s, &names).as_deref(), Some("Flutes win"));
         s.winner = Some(1);
-        assert_eq!(winner_words(&s, &names).as_deref(), Some("EUPHONIUMS win"));
+        assert_eq!(winner_words(&s, &names).as_deref(), Some("Euphoniums win"));
         let mut s = told(|d| {
             d.facts.kind = Kind::FreeForAll;
-            d.facts.sides[1].name = "HARP".to_string();
+            d.fighters = (0u8..)
+                .zip(["FLUTE", "HARP", "TUBA"])
+                .map(|(side, name)| (name.to_string(), side))
+                .collect();
         });
         s.winner = Some(1);
-        assert_eq!(winner_words(&s, &names).as_deref(), Some("HARP wins"));
+        assert_eq!(winner_words(&s, &names).as_deref(), Some("Harp wins"));
         s.winner = None;
         assert_eq!(winner_words(&s, &names), None);
         // boxing's: the pair's name

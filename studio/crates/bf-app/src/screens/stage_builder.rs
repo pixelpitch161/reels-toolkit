@@ -77,7 +77,8 @@ fn controls(ui: &mut Ui, vm: &ViewModel, b: &Builder, out: &mut Vec<Action>) {
         build(out, BuildAction::Mirror(mirrors[i].0));
     }
 
-    heading(ui, "Islands");
+    // (a painted stage has no such numbers: a press starts it over, and Undo brings it back)
+    heading(ui, "Or start from a shape");
     for dial in Dial::ALL {
         let idle = b.dials.islands == 1 && matches!(dial, Dial::Gap | Dial::Bridges);
         let value = if idle {

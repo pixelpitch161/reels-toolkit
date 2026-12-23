@@ -7,8 +7,8 @@
 //! low special), and each ball a turn popped a white ring, stacked up from the bottom of the block.
 //!
 //! A Stage Dive's turns are a bar long and read the same way: a block per turn in the mover's colour (every fighter has
-//! its own), as tall as the health its attack took (`min(1, 0.25 + health / 500)`), a star for a special, a white ▼ for
-//! each fighter that went out (where Bar Fight has its rings) and the K.O. turn gold; a turn that hit nobody is the
+//! its own), as tall as the health its attack took (`min(1, 0.25 + health / 500)`), a star over it for a special, a white
+//! ▼ for each fighter that went out (where Bar Fight has its rings) and the K.O. turn gold; a turn that hit nobody is the
 //! outline. On the timeline a dot in the colour of each fighter it hit stands at the foot of the block.
 //!
 //! It is 61 tall on the timeline's Story lane (drawn there with [`paint`], where the timeline's scrub owns the input)
@@ -42,6 +42,8 @@ const SMALL_H: f32 = 28.0;
 /// How far a block stands above the strip's bottom, and the room above its tallest.
 const BOTTOM: f32 = 2.0;
 const ROOM: f32 = 6.0;
+/// The same room in a Stage Dive, whose specials are often its tallest blocks: the star stands clear over each.
+const STAR_ROOM: f32 = 14.0;
 /// A cover-only turn's outline: its height.
 const OUTLINE_H: f32 = 4.0;
 /// The share of the room the smallest block fills, and the damage that adds the whole room to it.
@@ -104,11 +106,13 @@ fn usable(rect: Rect) -> bool {
     rect.is_finite() && size.x.is_finite() && size.y.is_finite() && size.x > 0.0 && size.y > 0.0
 }
 
-/// Where a strip's blocks stand: the strip's rect and the sizes of its marks.
+/// Where a strip's blocks stand: the strip's rect, the sizes of its marks and the room over the tallest block (with that
+/// under it).
 #[derive(Clone, Copy)]
 struct Strip {
     rect: Rect,
     size: Size,
+    room: f32,
 }
 
 impl Strip {
@@ -127,7 +131,7 @@ impl Strip {
     /// A block `share` of the room tall.
     fn block(self, (left, right): (f32, f32), share: f32) -> Rect {
         let (rect, bottom) = (self.rect, self.rect.max.y - BOTTOM);
-        let room = (rect.height() - ROOM).max(0.0);
+        let room = (rect.height() - self.room).max(0.0);
         let top = (bottom - share.min(1.0) * room).max(rect.min.y);
         Rect::from_x_y_ranges(left..=right, top..=bottom).intersect(rect)
     }
@@ -164,7 +168,8 @@ pub fn blocks(story: &StoryView, rect: Rect, colors: &[Color32], size: Size) -> 
     if !usable(rect) {
         return Vec::new();
     }
-    let strip = Strip { rect, size };
+    let room = if story.dive.is_some() { STAR_ROOM } else { ROOM };
+    let strip = Strip { rect, size, room };
     match (story.game, &story.dive) {
         (Game::StageDive, Some(told)) => dive_blocks(told, strip, colors),
         (Game::StageDive, None) => Vec::new(),
@@ -583,7 +588,14 @@ mod tests {
             }
             assert_eq!(block.fill, Some(if m.ko { GOLD } else { colors[m.who] }));
             let share = (LEAST + m.dealt as f32 / HEALTH_FULL).min(1.0);
-            assert!(near(block.rect.height(), share * 55.0), "{:?}", block.rect);
+            assert!(
+                near(block.rect.height(), share * (61.0 - STAR_ROOM)),
+                "{:?}",
+                block.rect
+            );
+            let (radius, _) = Size::Lane.radii();
+            let clear = |(at, _): (Pos2, Color32)| at.y + radius <= block.rect.min.y;
+            assert!(block.star.is_none_or(clear), "the star stands over its block");
             let hit: Vec<Color32> = block.hits.iter().map(|h| h.1).collect();
             let want: Vec<Color32> = m.hurt.iter().map(|h| colors[h.0]).collect();
             assert_eq!(hit, want);

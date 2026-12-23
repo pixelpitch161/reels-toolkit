@@ -55,7 +55,7 @@ impl Told {
         format!("{name} {}", (0..=f).filter(same).count())
     }
 
-    /// A turn in words: who hit whom and how hard, and who went out: "Tuba's OOMPAH hits Flute for 240 and Harp for 120.
+    /// A turn in words: who hit whom and how hard, and who went out: "Tuba's Oompah hits Flute for 240 and Harp for 120.
     /// Harp is out."
     pub fn turn_words(&self, m: &Mark) -> String {
         let who = self.name_of(m.who);
@@ -64,7 +64,7 @@ impl Told {
         let hits: Vec<String> = (m.hurt.iter().filter(by_it))
             .map(|h| format!("{} for {}", self.name_of(h.0), h.1))
             .collect();
-        let mut words = match (m.play, m.name) {
+        let mut words = match (m.play, m.name.map(wording::display_name)) {
             (Play::Move(_), Some(name)) if hits.is_empty() => format!("{who} plays {name}."),
             (Play::Move(_), Some(name)) => format!("{who}'s {name} hits {}.", list(&hits)),
             (Play::Missed, _) => format!("{who} misses a turn."),
@@ -88,6 +88,20 @@ impl Told {
         let now = self.marks.iter().filter(|m| (m.from..m.from + self.bar).contains(&t));
         let words: Vec<String> = now.map(|m| self.turn_words(m)).collect();
         (!words.is_empty()).then(|| words.join(" "))
+    }
+
+    /// That `side` won, as the desk names it: "Flutes win", "Flute's team wins", and a fighter of its own, "Tuba wins".
+    pub fn won_by(&self, side: usize) -> Option<String> {
+        let of_side = |f: &usize| usize::from(self.fighters[*f].1) == side;
+        let its: Vec<usize> = (0..self.fighters.len()).filter(of_side).collect();
+        if let [one] = its[..] {
+            return Some(format!("{} wins", self.name_of(one)));
+        }
+        let names: Vec<&str> = its.iter().map(|&f| self.fighters[f].0.as_str()).collect();
+        let first = names.first()?;
+        let alike = names.iter().all(|name| name == first);
+        let wins = if alike { "win" } else { "wins" };
+        Some(format!("{} {wins}", wording::side_name(&names)))
     }
 
     /// How many of `side`'s fighters are still in at the end.

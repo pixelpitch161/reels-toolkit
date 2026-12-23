@@ -64,9 +64,9 @@ const PAD_X: f32 = 32.0;
 const PAD_TOP: i8 = 20;
 const GAP: f32 = 32.0;
 const ROW_H: f32 = 50.0;
-/// The room at a request row's right for how many ask, and the Boxing / Bar Fight switch's width.
-const COUNT_W: f32 = 90.0;
-const SWITCH_W: f32 = 150.0;
+/// The room at a request row's right for how many ask, and the width of its Boxing / Bar Fight / Stage Dive switch.
+const COUNT_W: f32 = 72.0;
+const SWITCH_W: f32 = 222.0;
 const PLAN_ROW_H: f32 = 104.0;
 const CARD_THUMB: egui::Vec2 = egui::Vec2::new(50.0, 89.0);
 const CARD: egui::Vec2 = egui::Vec2::new(120.0, 213.0);
@@ -147,10 +147,20 @@ fn heading(ui: &mut Ui, words: &str, after: &str) {
     });
 }
 
+/// How wide `words` are in the small font.
+fn words_width(ui: &Ui, words: &str) -> f32 {
+    ui.painter().layout_no_wrap(words.to_owned(), small(), TEXT).size().x
+}
+
+/// How wide [`tag`] draws `words`.
+fn tag_width(ui: &Ui, words: &str) -> f32 {
+    words_width(ui, words) + 12.0
+}
+
 /// A small outlined word ("Rematch").
 pub(crate) fn tag(ui: &mut Ui, words: &str) {
     let galley = ui.painter().layout_no_wrap(words.to_owned(), small(), TEXT);
-    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x + 12.0, 20.0), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(tag_width(ui, words), 20.0), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, words));
     ui.painter()
         .rect_stroke(rect, RADIUS, Stroke::new(1.0, LINE), StrokeKind::Inside);
@@ -404,19 +414,27 @@ fn request_row(
         words_rect,
         |ui| {
             let colours = row.fighters.as_ref().map(|f| [colour(vm, &f[0]), colour(vm, &f[1])]);
+            let kind = match request.map(|r| r.kind) {
+                Some(RequestKind::Rematch) => Some("Rematch"),
+                Some(RequestKind::New) => Some("New"),
+                Some(RequestKind::NotInApp) => Some("Not in the app yet"),
+                _ => None,
+            };
             if let Some(c) = colours {
                 fighter_bar(ui, c[0], 14.0);
             }
             let colour_text = if row.tickable { TEXT } else { MUTED };
-            plain(ui, RichText::new(&row.fight).font(body()).color(colour_text));
+            // (a long fight ends in an ellipsis before what stands after it)
+            let after = colours.map_or(0.0, |_| 10.0) + kind.map_or(0.0, |words| 6.0 + tag_width(ui, words));
+            ui.scope(|ui| {
+                ui.set_max_width((ui.available_width() - after).max(0.0));
+                plain(ui, RichText::new(&row.fight).font(body()).color(colour_text));
+            });
             if let Some(c) = colours {
                 fighter_bar(ui, c[1], 14.0);
             }
-            match request.map(|r| r.kind) {
-                Some(RequestKind::Rematch) => tag(ui, "Rematch"),
-                Some(RequestKind::New) => tag(ui, "New"),
-                Some(RequestKind::NotInApp) => tag(ui, "Not in the app yet"),
-                _ => {}
+            if let Some(words) = kind {
+                tag(ui, words);
             }
         },
         |ui| {
@@ -428,8 +446,10 @@ fn request_row(
                 (_, Some(why)) => why.clone(),
             };
             muted(ui, words);
-            if matches!(row.health, Health::Uneven { .. }) && !ticked {
-                muted(ui, "· Tick it to make it anyway.");
+            const ANYWAY: &str = "· Tick it to make it anyway.";
+            let fits = |ui: &Ui| words_width(ui, ANYWAY) <= ui.available_width();
+            if matches!(row.health, Health::Uneven { .. }) && !ticked && fits(ui) {
+                muted(ui, ANYWAY);
             }
         },
     );
@@ -899,7 +919,13 @@ fn run_plan(ui: &mut Ui, vm: &ViewModel, width: f32, out: &mut Vec<Action>) {
         let (head, _) = ui.allocate_exact_size(vec2(width - 2.0, 34.0), Sense::hover());
         divider(ui, head);
         let saves = [(3usize, CellKind::Arena), (4, CellKind::Mood), (5, CellKind::Theme)];
-        for (i, word) in ["Pair", "Title card", "Arena", "Mood", "Theme", "Tempo", "Intro"]
+        // (a Stage Dive has its kind of fight and its stage where boxing has its arena and mood)
+        let [arena, mood] = if plan.shows.iter().any(|show| show.game == Game::StageDive) {
+            ["Arena, fight", "Mood, stage"]
+        } else {
+            ["Arena", "Mood"]
+        };
+        for (i, word) in ["Pair", "Title card", arena, mood, "Theme", "Tempo", "Intro"]
             .iter()
             .enumerate()
         {
@@ -1720,11 +1746,11 @@ fn video_card(ui: &mut Ui, vm: &ViewModel, run: &Run, i: usize, width: f32, toda
                 ui.spacing_mut().item_spacing.y = 6.0;
                 barred_title(ui, vm, &pair.fighters, &title, strong());
                 if let Some(r) = record {
-                    let winner = r
-                        .winner
-                        .as_ref()
-                        .and_then(|w| pair.fighters.iter().position(|f| f == w))
-                        .map(|k| names[k].clone());
+                    // (in a Stage Dive somebody else than the pair can win)
+                    let winner = r.winner.as_ref().map(|w| {
+                        let of_pair = pair.fighters.iter().position(|f| f == w);
+                        of_pair.map_or_else(|| wording::display_name(w), |k| names[k].clone())
+                    });
                     let hp = r.video.as_ref().and_then(|v| v.winner_hp);
                     let mut story = r.seed.map(|s| format!("Seed {s}")).unwrap_or_default();
                     if let (Some(w), Some(hp)) = (winner, hp) {

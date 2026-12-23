@@ -18,6 +18,7 @@ use egui::{
 
 use crate::model::desk::SheetPage;
 use crate::model::draft::{Kind, Start, kind_name};
+use crate::model::roster::RosterEntry;
 use crate::model::stages::{StageChoice, liked};
 use crate::screens::{stage_builder, stage_menu};
 use crate::state::match_sheet::{MatchAction, StageAction};
@@ -48,11 +49,13 @@ const TEAM_BAND: f32 = 3.0;
 /// The sheet's title, and its Done.
 pub const TITLE: &str = "Set up the match";
 pub const DONE: &str = "Done";
-/// What a picker's greyed fighter says on hover, and the line under the roster.
+/// What a fighter greyed out in the roster says on hover, and the line over all of them.
 pub const NO_MOVES: &str = "Not in Stage Dive yet: it has no Stage Dive moves.";
-pub const GREYED: &str = "Greyed out: no Stage Dive moves yet.";
+pub const GREYED: &str = "No Stage Dive moves yet";
 /// While the app sets the match's dials.
 pub const MAKING_FAIR: &str = "Making it fair";
+/// By how many wins of 100 a side may be over its even share in a match that is called fair.
+const FAIR_BY: i64 = 5;
 /// A grey for a fighter the roster does not know.
 const NOBODY: [u8; 3] = [0x80, 0x80, 0x80];
 
@@ -245,7 +248,7 @@ fn controls(ui: &mut Ui, vm: &ViewModel, picking: Option<usize>, out: &mut Vec<A
         Kind::FreeForAll => {
             let n = d.heads();
             let (down, up) = (n > FREE_FOR_ALL.0, n < FREE_FOR_ALL.1);
-            if let Some(more) = stepper(ui, "Fighters", &n.to_string(), down, up) {
+            if let Some(more) = stepper(ui, "How many", &n.to_string(), down, up) {
                 push(out, MatchAction::SetPlayers(if more { n + 1 } else { n - 1 } as u8));
             }
         }
@@ -363,7 +366,7 @@ fn spot(ui: &mut Ui, vm: &ViewModel, i: usize, name: &str, picking: Option<usize
     }
 }
 
-/// The roster, to put somebody on spot `spot`: chips three to a row, those without moves here greyed out.
+/// The roster, to put somebody on spot `spot`: chips three to a row, and under them, greyed out, those without moves here.
 fn picker(ui: &mut Ui, vm: &ViewModel, spot: usize, out: &mut Vec<Action>) {
     let Some(roster) = vm.roster.as_ref() else {
         return;
@@ -381,38 +384,46 @@ fn picker(ui: &mut Ui, vm: &ViewModel, spot: usize, out: &mut Vec<Action>) {
     let area = ScrollArea::vertical()
         .id_salt("match sheet roster")
         .auto_shrink([false, false]);
+    let (here, not_yet): (Vec<_>, Vec<_>) = roster.fighters.iter().partition(|f| f.has_moves(Game::StageDive));
     buttons::scrolled(ui, area, |ui| {
-        ui.spacing_mut().item_spacing = vec2(GAP, GAP - 2.0);
-        let chip_w = ((ui.available_width() - 2.0 * GAP) / 3.0).floor();
-        for row in roster.fighters.chunks(3) {
-            ui.horizontal(|ui| {
-                for f in row {
-                    let why = if !f.has_moves(Game::StageDive) {
-                        Some(NO_MOVES)
-                    } else {
-                        AppState::spot_refused(vm, spot, &f.name)
-                    };
-                    let scope = ui.add_enabled_ui(why.is_none(), |ui| {
-                        roster_chip(ui, &f.display, f.color, None, None, f.available, chip_w)
-                    });
-                    match why {
-                        Some(why) => _ = scope.response.on_disabled_hover_text(why),
-                        None if scope.inner.left || scope.inner.right => push(
-                            out,
-                            MatchAction::SetSpot {
-                                spot,
-                                name: f.name.clone(),
-                            },
-                        ),
-                        None => {}
-                    }
-                }
-            });
-        }
-        if roster.fighters.iter().any(|f| !f.has_moves(Game::StageDive)) {
-            words(ui, RichText::new(GREYED).font(small()).color(MUTED));
+        ui.spacing_mut().item_spacing = vec2(GAP, 3.0);
+        chips(ui, vm, spot, &here, out);
+        if !not_yet.is_empty() {
+            heading(ui, GREYED);
+            chips(ui, vm, spot, &not_yet, out);
         }
     });
+}
+
+/// `fighters` as chips three to a row; a click puts one on spot `spot`. One that can't go there is greyed out and says
+/// why.
+fn chips(ui: &mut Ui, vm: &ViewModel, spot: usize, fighters: &[&RosterEntry], out: &mut Vec<Action>) {
+    let width = ((ui.available_width() - 2.0 * GAP) / 3.0).floor();
+    for row in fighters.chunks(3) {
+        ui.horizontal(|ui| {
+            for f in row {
+                let why = if f.has_moves(Game::StageDive) {
+                    AppState::spot_refused(vm, spot, &f.name)
+                } else {
+                    Some(NO_MOVES)
+                };
+                let scope = ui.add_enabled_ui(why.is_none(), |ui| {
+                    roster_chip(ui, &f.display, f.color, None, None, f.available, width)
+                });
+                match why {
+                    Some(why) => _ = scope.response.on_disabled_hover_text(why),
+                    None if scope.inner.left || scope.inner.right => push(
+                        out,
+                        MatchAction::SetSpot {
+                            spot,
+                            name: f.name.clone(),
+                        },
+                    ),
+                    None => {}
+                }
+            }
+        });
+    }
 }
 
 /// Whom `stage` helps the most, in words: "Likes Euphonium, Alto sax and Tuba".
@@ -468,7 +479,8 @@ pub struct Verdict {
 }
 
 /// How the draft's Stage Dive stands: what is wrong with it and a stage where it works; that the app is making it fair;
-/// or how often who wins ("Fair · Flutes 48%"; a Free For All's least and most, "Fair · Tuba 22% to Flute 28%").
+/// or how often who wins ("Fair · Flutes 48%"; a Free For All's least and most, "Fair · Tuba 22% to Flute 28%"; who wins
+/// more often than that, as a stage may help a side a little, "Favourite: Flutes 60%").
 pub fn verdict(vm: &ViewModel) -> Verdict {
     let found = vm.balance.dive.as_ref();
     let own = || vm.draft.dive.trouble(&vm.draft.fighters);
@@ -501,15 +513,18 @@ fn shares_line(vm: &ViewModel, shares: &[f64]) -> Option<String> {
         side => wording::side_name(side),
     };
     let pct = |i: usize| (shares[i] * 100.0).round() as i64;
-    if shares.len() == 2 {
-        return Some(format!("Fair · {} {}%", name(0), pct(0)));
-    }
     let first = |better: fn(f64, f64) -> bool| {
         (0..shares.len())
             .reduce(|a, b| if better(shares[b], shares[a]) { b } else { a })
             .unwrap_or(0)
     };
     let (least, most) = (first(|b, a| b < a), first(|b, a| b > a));
+    if pct(most) > 100 / shares.len() as i64 + FAIR_BY {
+        return Some(format!("Favourite: {} {}%", name(most), pct(most)));
+    }
+    if shares.len() == 2 {
+        return Some(format!("Fair · {} {}%", name(0), pct(0)));
+    }
     if pct(least) == pct(most) {
         return Some(format!("Fair · each {}%", pct(least)));
     }
@@ -599,11 +614,15 @@ mod tests {
         v.draft.dive.players = 3;
         v.draft.dive.others = vec!["CLARINET".to_string()];
         assert_eq!(line(&v), MAKING_FAIR, "the shares are another match's");
+        // a stage may help a side a little: said as it is
+        assert_eq!(line(&vm(&[0.40, 0.60])), "Favourite: Trombones 60%");
         let mut three = vm(&[0.36, 0.30, 0.34]);
         three.draft.dive = v.draft.dive.clone();
         assert_eq!(line(&three), "Fair · Trombone 30% to Flute 36%");
         three.balance.dive.as_mut().unwrap().shares = vec![1.0 / 3.0; 3];
         assert_eq!(line(&three), "Fair · each 33%");
+        three.balance.dive.as_mut().unwrap().shares = vec![0.43, 0.25, 0.32];
+        assert_eq!(line(&three), "Favourite: Flute 43%");
 
         let mut v = vm(&[0.48, 0.52]);
         v.balance.dive = None;

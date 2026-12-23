@@ -274,7 +274,7 @@ pub fn stage_map(ui: &mut Ui, view: &MapView, size: Vec2) -> Option<Moved> {
     moved
 }
 
-/// A fighter's disc at `centre`: its colour, a ring in its team's, and its name's first two letters.
+/// A fighter's disc at `centre`: its colour, a ring in its team's, and two letters of its name.
 fn disc(painter: &Painter, centre: Pos2, cell: f32, f: &MapFighter, lifted: bool) {
     let radius = (cell * DISC * if lifted { 1.1 } else { 1.0 }).max(4.0);
     if let Some(team) = f.team {
@@ -286,8 +286,23 @@ fn disc(painter: &Painter, centre: Pos2, cell: f32, f: &MapFighter, lifted: bool
         painter.circle_stroke(centre, radius + 5.0, Stroke::new(1.5, TEXT_STRONG));
     }
     if radius >= 9.0 {
-        let mark: String = f.name.chars().take(2).collect();
-        painter.text(centre, Align2::CENTER_CENTER, mark, small(), ON_LIGHT);
+        painter.text(centre, Align2::CENTER_CENTER, mark(&f.name), small(), ON_LIGHT);
+    }
+}
+
+/// The two letters on a fighter's disc: the first of both words of its name, or the first two of its one word.
+fn mark(name: &str) -> String {
+    let first = |word: &str| word.chars().next();
+    let mut words = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty());
+    match (words.next(), words.next()) {
+        (Some(one), Some(two)) => first(one)
+            .into_iter()
+            .chain(first(two))
+            .flat_map(char::to_uppercase)
+            .collect(),
+        (one, _) => one.unwrap_or_default().chars().take(2).collect(),
     }
 }
 
@@ -326,6 +341,24 @@ mod tests {
             team: None,
             square,
         }
+    }
+
+    /// Two letters tell the fighters on the map apart, also those whose names begin alike.
+    #[test]
+    fn a_disc_has_two_letters() {
+        let marks = [
+            "Flute",
+            "Bass clarinet",
+            "Bagpipes",
+            "Contra-alto clarinet",
+            "French horn",
+        ]
+        .map(mark);
+        assert_eq!(marks, ["Fl", "BC", "Ba", "CA", "FH"]);
+        assert_eq!(
+            (mark("Pick one"), mark("X"), mark("")),
+            ("PO".to_string(), "X".to_string(), String::new())
+        );
     }
 
     /// The map's own rule matches the draft's: any other square of floor or bridge, never a gap or beside the stage.

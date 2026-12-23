@@ -1,9 +1,9 @@
-//! Every view at the smallest window, 1280 x 800 (Review Focus 5): the desk with each recipe row open, each drawer,
-//! Episodes and Settings; every control named, none outside the window unless it sits in a scroll area, "Add to
-//! queue" inside the window wherever the recipe shows, and pictures of Episodes and Settings.
+//! Every view at the smallest window, 1280 x 800 (Review Focus 5): the desk with each recipe row open, each drawer, each
+//! page of Stage Dive's setup sheet, Episodes and Settings; every control named, none outside the window unless it sits
+//! in a scroll area, "Add to queue" inside the window wherever the recipe shows, and pictures of Episodes and Settings.
 
 use bf_app::app::BfApp;
-use bf_app::fixtures::{desk, drawers, recipe, settings};
+use bf_app::fixtures::{desk, dive, drawers, recipe, settings};
 use bf_app::model::View;
 use bf_app::model::desk::{Drawer, RecipeRow};
 use bf_app::seam::sample;
@@ -44,6 +44,17 @@ fn screens() -> Vec<(String, ViewModel, &'static [&'static str], bool)> {
     let mut queue = recipe::queue();
     queue.desk.drawer = Some(Drawer::Queue);
     all.push(("Queue".to_string(), queue, &[][..], true));
+    let pages: [(&str, ViewModel, &'static [&'static str]); 6] = [
+        ("the match", dive::teams(), &["Done"]),
+        ("a Free For All", dive::free_for_all(), &["Done"]),
+        ("the roster", dive::picker(), &["Done", "Cancel"]),
+        ("the stage menu", dive::stages(), &["Back"]),
+        ("the stage builder", dive::builder(), &["Save", "Back"]),
+        ("a match that isn't fair", dive::unfair(), &["Use the big field"]),
+    ];
+    for (name, vm, primaries) in pages {
+        all.push((format!("Stage Dive, {name}"), vm, primaries, false));
+    }
     all.push(("episodes".to_string(), episodes(), &[][..], false));
     all.push(("settings".to_string(), settings::vm(), &[][..], false));
     all

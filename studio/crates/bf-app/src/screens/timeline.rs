@@ -361,8 +361,13 @@ fn story_lanes(
         Some(told) => {
             let color = |f: usize| turn_colors.get(f).map_or(MUTED, |&c| rgb(c));
             let special = |m: &&Mark| matches!(m.play, Play::Move(slot) if slot.special());
-            let specials = (told.marks.iter().filter(special))
-                .map(|m| (m.t as f32, m.name.unwrap_or_default().into(), color(m.who)));
+            let specials = (told.marks.iter().filter(special)).map(|m| {
+                (
+                    m.t as f32,
+                    m.name.map(wording::display_name).unwrap_or_default().into(),
+                    color(m.who),
+                )
+            });
             let outs = (told.marks.iter())
                 .flat_map(|m| m.outs.iter().map(|&f| (m.t as f32, f)))
                 .map(|(t, f)| (t, told.name_of(f).into(), color(f)));

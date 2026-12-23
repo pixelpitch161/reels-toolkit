@@ -1203,9 +1203,10 @@ impl AppState {
     /// 6. the sound device was not found or was lost: "No sound device was found, so the preview is silent."
     ///    (widget rule 14; it stands where the take's own line would);
     /// 7. a take is loaded: "Seed {n} is ready";
-    /// 8. there are balance numbers (a Stage Dive's test matches too): "Balanced on {n} fights in {s} s" (without the
-    ///    time when it is not a real one, widget rule 9);
-    /// 9. "{Left} vs {Right}, not balanced yet".
+    /// 8. a Stage Dive's balance found something wrong with the match: what;
+    /// 9. there are balance numbers (a Stage Dive's too): "Balanced on {n} fights in {s} s" (without the time when it is
+    ///    not a real one, widget rule 9);
+    /// 10. "{Left} vs {Right}, not balanced yet".
     ///
     /// Before the roster arrives it is empty.
     pub(crate) fn status(&self) -> String {
@@ -1236,6 +1237,9 @@ impl AppState {
         }
         if let Some(story) = &vm.take.story {
             return format!("Seed {} is ready", story.seed);
+        }
+        if let Some(trouble) = vm.balance.dive.as_ref().and_then(|d| d.trouble.as_ref()) {
+            return trouble.clone();
         }
         let numbers = (vm.balance.stats.as_ref().map(|s| (s.fights, s.seconds)))
             .or_else(|| vm.balance.dive.as_ref().map(|d| (d.fights, d.seconds)));
