@@ -77,19 +77,18 @@ fn the_wind_up_of_a_tell_is_drawn() {
 
 /// `left` against `right` in the bold look as a new fight, each in its newest form: the first seed with a K.O.
 fn newest(left: &str, right: &str) -> (FightFile, Recording) {
-    newest_after(left, right, 0)
+    in_forms(left, right, [left, right].map(bf_sim::brain::starter::latest_form))
 }
 
-/// The same with the first such seed after `seed`.
-fn newest_after(left: &str, right: &str, seed: u64) -> (FightFile, Recording) {
+/// As [`newest`], with the fighters in the forms `forms`.
+fn in_forms(left: &str, right: &str, forms: [i64; 2]) -> (FightFile, Recording) {
     let mut ff = bf_content::starter(left, right).expect("a starter");
     ff.picture.effects = "bold".into();
-    let form = |n: &str| Value::Int(bf_sim::brain::starter::latest_form(n));
     ff.pair_rules.insert("rework".into(), Value::Int(1));
     ff.pair_rules
-        .insert("forms".into(), Value::List(vec![form(left), form(right)]));
+        .insert("forms".into(), Value::List(forms.map(Value::Int).to_vec()));
     let base = bf_sim::setup_from(&ff, bf_content::roster(), 0).expect("a set-up");
-    let rec = (seed + 1..60)
+    let rec = (1..60)
         .map(|seed| bf_sim::run(&Setup { seed, ..base.clone() }, true).expect("the fight runs"))
         .find(|rec| rec.t_ko.is_some())
         .unwrap_or_else(|| panic!("{left} v {right}: a seed with a K.O."));
@@ -136,64 +135,60 @@ fn the_second_edition_of_the_ground_rules_is_drawn_as_the_first() {
 #[test]
 fn a_hits_number_does_not_jump_between_two_frames() {
     for (left, right) in [("SOPRILLO SAX", "SOUSAPHONE"), ("BASS DRUM", "CELLO"), ("TUBA", "OBOE")] {
-        // (one fight, or two: some pairs land few, heavy hits)
-        let (mut seen, mut seed) = (0, 0);
-        while seen <= 300 {
-            let (ff, rec) = newest_after(left, right, seed);
-            seed = rec.seed;
-            seen += numbers_that_keep_their_place(&format!("{left} v {right}, seed {seed}"), &ff, rec);
-        }
-    }
-}
-
-/// Fails if a number of the hits jumps between two frames of the fight; how many frames of numbers it looked at.
-fn numbers_that_keep_their_place(name: &str, ff: &FightFile, rec: Recording) -> usize {
-    let pic = build_picture(Arc::new(rec), ff).expect("the picture builds");
-    let ctx = pic.ctx();
-    // the numbers of frame `f`, each with its box and its ball's place on the screen
-    let at = |f: usize| {
-        let t = f as f64 / 30.0;
-        let cam = ctx.camera(t);
-        let ball = |j: usize| {
-            let b = ctx.fighter(ctx.hit_fx.nums[j].vic, ctx.fx_clock(t));
-            cam.wp(&[to_world(b.p[0], b.p[1], R_BALL + b.lift)])[0]
-        };
-        ctx.numbers_at(t)
-            .into_iter()
-            .map(|(j, b)| (j, b, ball(j)))
-            .collect::<Vec<_>>()
-    };
-    // how far a number jumped: on the screen and away from its ball, which went `d` (a fast ball takes its number
-    // along, and one carried against a banner stays there). Its edges went `a` and `b`: one that only grows has
-    // not moved
-    let least = |a: f64, b: f64| if a.abs() < b.abs() { a } else { b };
-    let jump = |a: f64, b: f64, d: f64| {
-        let (there, aside) = (least(a, b), least(a - d, b - d));
-        if there * aside > 0.0 {
-            least(there, aside).abs()
+        // the BASS DRUM and the CELLO as they were when this pair was picked: in their second forms they land a dozen
+        // hits in all, each shown, which is too few for this test
+        let (ff, rec) = if left == "BASS DRUM" {
+            in_forms(left, right, [1, 1])
         } else {
-            0.0
-        }
-    };
-    let mut seen = 0;
-    let mut last = at(0);
-    for f in 1..pic.nf() {
-        let now = at(f);
-        for &(j, n, ball) in &now {
-            let Some(&(_, was, ball0)) = last.iter().find(|l| l.0 == j) else {
-                continue;
+            newest(left, right)
+        };
+        let pic = build_picture(Arc::new(rec), &ff).expect("the picture builds");
+        let ctx = pic.ctx();
+        // the numbers of frame `f`, each with its box and its ball's place on the screen
+        let at = |f: usize| {
+            let t = f as f64 / 30.0;
+            let cam = ctx.camera(t);
+            let ball = |j: usize| {
+                let b = ctx.fighter(ctx.hit_fx.nums[j].vic, ctx.fx_clock(t));
+                cam.wp(&[to_world(b.p[0], b.p[1], R_BALL + b.lift)])[0]
             };
-            seen += 1;
-            let x = jump(n.0 - was.0, n.2 - was.2, ball.0 - ball0.0);
-            let y = jump(n.1 - was.1, n.3 - was.3, ball.1 - ball0.1);
-            assert!(
-                x <= 40.0 && y <= 40.0,
-                "{name}: number {j} jumps {x:.0} x {y:.0} pixels into frame {f}"
-            );
+            ctx.numbers_at(t)
+                .into_iter()
+                .map(|(j, b)| (j, b, ball(j)))
+                .collect::<Vec<_>>()
+        };
+        // how far a number jumped: on the screen and away from its ball, which went `d` (a fast ball takes its number
+        // along, and one carried against a banner stays there). Its edges went `a` and `b`: one that only grows has
+        // not moved
+        let least = |a: f64, b: f64| if a.abs() < b.abs() { a } else { b };
+        let jump = |a: f64, b: f64, d: f64| {
+            let (there, aside) = (least(a, b), least(a - d, b - d));
+            if there * aside > 0.0 {
+                least(there, aside).abs()
+            } else {
+                0.0
+            }
+        };
+        let mut seen = 0;
+        let mut last = at(0);
+        for f in 1..pic.nf() {
+            let now = at(f);
+            for &(j, n, ball) in &now {
+                let Some(&(_, was, ball0)) = last.iter().find(|l| l.0 == j) else {
+                    continue;
+                };
+                seen += 1;
+                let x = jump(n.0 - was.0, n.2 - was.2, ball.0 - ball0.0);
+                let y = jump(n.1 - was.1, n.3 - was.3, ball.1 - ball0.1);
+                assert!(
+                    x <= 40.0 && y <= 40.0,
+                    "{left} v {right}: number {j} jumps {x:.0} x {y:.0} pixels into frame {f}"
+                );
+            }
+            last = now;
         }
-        last = now;
+        assert!(seen > 300, "{left} v {right}: only {seen} frames of numbers");
     }
-    seen
 }
 
 /// Two numbers of the hits do not stay on top of each other, and the K.O. number leaves the word "K.O." at the top of

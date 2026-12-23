@@ -339,6 +339,13 @@ pub trait Sound: Send + Sync {
         Ok(())
     }
 
+    /// Whether it plays its victory solo itself ([`Sound::solo`]) in a fight whose parts the composer writes, because that
+    /// solo is part of what it is (the UKULELE's farewell). Default: it does not, and the written solo is played.
+    fn own_solo(&self, ctx: &MusicCtx) -> bool {
+        let _ = ctx;
+        false
+    }
+
     /// `solo(mix, t0)`: it won: its solo (the fight file's) from `t0`, stopping at the reassembly.
     fn solo(&self, ctx: &MusicCtx, bed: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
         let _ = (ctx, bed, mix, t0);
