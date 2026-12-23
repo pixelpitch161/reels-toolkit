@@ -13,7 +13,7 @@ use bf_sound::traits::{Bed, Played, Sound};
 use bf_sound::voice::engine2::play::Mallet;
 
 use super::super::joust::{AGAIN, BEND, READY, SHATTER, SLAM, TURN};
-use super::super::tower_run::{BARS, BELL_ON, CLIP, CRATER, DING, HANG, PASS, SLIP, SMASH, TAP};
+use super::super::tower_run::{BARS, BELL_ON, CLIP, HANG, PASS, SMASH};
 use super::{GlockenspielSound, LOW, Pen, pan_of, seed_at};
 
 /// Where along the rail the Glockenspiel's horse is heard at `b` beats, -1 to 1 in the way of its first pass.
@@ -41,6 +41,14 @@ impl Scene<'_, '_> {
     /// `b` beats into it.
     fn on(&self, b: f64) -> f64 {
         self.t0 + b * self.beat
+    }
+
+    /// When `kind` happens, `b` beats into it if it has not (the fight ends before it, or it is broken off).
+    fn when(&self, pen: &Pen, kind: &str, b: f64) -> f64 {
+        self.events
+            .iter()
+            .find(|e| e.kind == kind)
+            .map_or(self.on(b), |e| pen.at(e.t))
     }
 }
 
@@ -88,7 +96,7 @@ const DANCE: [(usize, u32); 9] = [(4, 2), (4, 2), (3, 2), (3, 2), (2, 1), (3, 1)
 
 /// MAGIC BELLS: three bells with a shoe's slap each, the clamp; a polka on the bars, a stamp and a low bell on every beat, the
 /// heels between them, the soles hissing hotter each time; a roll that hangs in the air on the rope, the fall, a silence, and
-/// the empty shoes: tap, tap, kick, and one polite ting.
+/// the empty shoes: tap, tap, a creak of leather and a swing, and a real kick that sends the enemy off with a whistle.
 fn magic_bells(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
     let foe = pan_of(s.start.f(7), s.start.f(8));
     let me = pan_of(s.start.f(5), s.start.f(6));
@@ -174,19 +182,33 @@ fn magic_bells(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
                 for (b, g) in [(0.5, 0.12), (0.54, 0.10)] {
                     pen.fx(synth::thud(0.07, 380.0, 140.0, seed + 3), t + b * s.beat, g, pan);
                 }
-                let swing = 0.3 * s.beat;
+                // (the leather creaks as it goes back, a third of a beat before the kick)
+                let kick = s.when(pen, "gm_kick", 8.0);
+                pen.fx(creak(0.14 * s.beat, 60.0, 90.0, seed), kick - 0.40 * s.beat, 0.12, pan);
+                let swing = 0.22 * s.beat;
                 pen.fx(
-                    synth::whoosh(swing, 400.0, 1800.0, true, seed),
-                    t + s.beat - swing,
-                    0.07,
+                    synth::whoosh((swing - 0.5 * GAP).max(0.05), 500.0, 2600.0, true, seed),
+                    kick - swing,
+                    0.22,
                     pan,
                 );
             }
+            // the toe meets the ball: a smack as hard as a drum, everything stands for four pictures, and off it goes
             "gm_kick" => {
-                let pan = pan_of(e.f(3), e.f(4));
-                pen.blow(t, 0.55, pan);
-                let m = pen.root(LOW + 6, t)?;
-                pen.ring(m, 0.7, Mallet::Plastic, t, 0.36, pan)?;
+                let (pan, way) = (pan_of(e.f(3), e.f(4)), pan_of(e.f(5), e.f(6)));
+                pen.blow(t, 1.35, pan);
+                pen.boom(bed, t, 0.45)?;
+                pen.fx(synth::thud(0.045, 1500.0, 620.0, seed + 5), t, 0.75, pan);
+                pen.fx(synth::thud(0.11, 720.0, 250.0, seed + 6), t, 0.75, pan);
+                let [r, _, fifth] = pen.triad(LOW - 5, t)?;
+                for (m, g) in [(r, 0.34), (fifth, 0.24), (r + 12, 0.26)] {
+                    pen.ring_for(m, 1.0, 0.28 * s.beat, t, g, pan)?;
+                }
+                pen.steel(r, 0.28 * s.beat, t, 0.60, pan)?;
+                let gone = t + KICK_STOP;
+                let off = (pan + 1.6 * way).clamp(-0.8, 0.8);
+                pen.fx(whistle(1750.0, 620.0, 0.60, seed), gone, 0.24, off);
+                pen.fx(synth::whoosh(0.4, 400.0, 2200.0, false, seed + 7), gone, 0.20, off);
                 // then they fall over, one after the other
                 for (secs, g) in [(0.66, 0.09), (1.08, 0.07)] {
                     pen.fx(synth::thud(0.08, 330.0, 120.0, seed + 4), t + secs, g, pan);
@@ -197,6 +219,26 @@ fn magic_bells(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
         }
     }
     Ok(())
+}
+
+/// How long everything stands still as the shoe meets the enemy, s (as the engine has it).
+const KICK_STOP: f64 = 0.07;
+
+/// Something sent flying: a slide whistle, `from` to `to` Hz over `secs`, a breath of air in it.
+fn whistle(from: f64, to: f64, secs: f64, seed: u64) -> Vec<f64> {
+    let sr = bf_sound::SRF;
+    let n = (secs.max(0.05) * sr) as usize;
+    let air = synth::bp(&synth::noise(seed, n), 900.0, 2600.0, 2);
+    let mut ph = 0.0;
+    (0..n)
+        .map(|i| {
+            let (t, u) = (i as f64 / sr, i as f64 / n as f64);
+            let f = from * dmath::pow(to / from, u * u) * (1.0 + 0.012 * dmath::sin(2.0 * PI * 9.0 * t));
+            ph += 2.0 * PI * f / sr;
+            let loud = (t / 0.012).min(1.0) * (1.0 - u);
+            (dmath::sin(ph) + 0.12 * dmath::sin(2.0 * ph) + 0.25 * air[i]) * loud
+        })
+        .collect()
 }
 
 /// The polka, from the first stamp: its tune, and a music box's two notes off the beat.
@@ -229,14 +271,18 @@ const FANFARE: [(usize, f64, f64); 6] = [
     (2, 1.5, 0.15),
     (4, 1.75, 0.70),
 ];
-/// The steps of the horse that lost its rider, slower and slower (the picture's), and the tone of the chord the clockwork
-/// still finds for each.
-const RUNDOWN: [(f64, usize); 5] = [(7.03, 5), (7.42, 4), (7.9, 3), (8.42, 1), (9.0, 0)];
+/// The steps of the Glockenspiel's own horse as its clockwork runs down, slower and slower, and the tone of the chord it still
+/// finds for each; its last tick; and when it sinks into the floor.
+const RUNDOWN: [(f64, usize); 6] = [(8.25, 6), (8.52, 5), (8.83, 4), (9.18, 3), (9.58, 1), (10.05, 0)];
+const LAST_TICK: f64 = 10.3;
+const SINKS: (f64, f64) = (10.5, 11.0);
+/// The steps of the one that lost its rider: straight out of the ring.
+const BOLTS: [f64; 4] = [8.14, 8.39, 8.64, 8.89];
 
 /// JOUST: the tower's low bell and a clockwork fanfare as two horses leap in and are rolled back, wound up like toys; hooves,
 /// two strides a beat, a line that climbs into the first pass, and its clash; the clock ticking alone while they rear and
 /// turn; the second ride, higher and closer, the lance groaning as it bends under a roll that swells; it shatters, and for a
-/// moment nothing moves; splinters, the corner, and the clockwork runs down with the empty horse.
+/// moment nothing moves; splinters, the corner; the empty horse bolts, and the other trots on until its clockwork has run down.
 fn joust_scene(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
     let way = s.start.f(5);
     // the riders' places: the Glockenspiel's, the enemy's the mirror image
@@ -335,30 +381,55 @@ fn joust_scene(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
                     0.16,
                     1.5 * pan,
                 );
-                // the horse with nobody on it: step by step slower, a note of the clockwork for each, then it hangs its head
-                for (j, (b, i)) in RUNDOWN.into_iter().enumerate() {
-                    let at = s.on(b);
-                    let soft = 1.0 - 0.13 * j as f64;
-                    let tones = pen.tones(LOW - 6, LOW + 14, at)?;
-                    let m = tones.get(i).copied().unwrap_or(LOW);
-                    pen.box_note(m, 0.75 * soft, at, 0.34 * soft, pan)?;
-                    pen.tick(m, at, 0.40 * soft, pan)?;
-                    pen.fx(synth::thud(0.08, 180.0, 66.0, 90 + j as u64), at, 0.11 * soft, pan);
-                }
-                pen.tick(LOW, s.on(9.1), 0.35, pan)?;
             }
             "gj_slam" => {
                 let pan = pan_of(e.f(3), e.f(4));
-                pen.blow(t, 1.3, pan);
-                pen.boom(bed, t, 0.5)?;
-                pen.fx(synth::thud(0.5, 82.0, 30.0, seed + 7), t, 0.30, 0.5 * pan);
-                pen.fx(synth::chime(f64::from(pen.root(43, t)?), 1.8), t, 0.16, pan);
+                pen.blow(t, 1.45, pan);
+                pen.boom(bed, t, 0.55)?;
+                pen.fx(synth::thud(0.5, 82.0, 30.0, seed + 7), t, 0.42, 0.5 * pan);
+                pen.fx(synth::chime(f64::from(pen.root(43, t)?), 1.8), t, 0.34, pan);
+                ride_off(pen, s, way * super::WIDE)?;
             }
             _ => {}
         }
     }
     Ok(())
 }
+
+/// After the slam: the enemy's horse bolts to the side it was riding to (`side`), the Glockenspiel's trots on the other way, a
+/// note of its clockwork and a tick for every step, slower and slower, stops, and sinks into its slot.
+fn ride_off(pen: &mut Pen, s: &Scene, side: f64) -> Played {
+    for (j, b) in BOLTS.into_iter().enumerate() {
+        let out = (0.4 + 0.45 * j as f64).min(1.5);
+        hooves(pen, s, b, out * side, 1.35 - 0.28 * j as f64, 40 + j as u64);
+    }
+    let mut last = 8.0;
+    for (j, (b, i)) in RUNDOWN.into_iter().enumerate() {
+        let at = s.on(b);
+        let soft = 1.0 - 0.09 * j as f64;
+        let pan = -side * (0.15 + 0.09 * j as f64);
+        let tones = pen.tones(LOW - 6, LOW + 14, at)?;
+        let m = tones.get(i).copied().unwrap_or(LOW);
+        pen.box_note(m, 0.75 * soft, at, 0.36 * soft, pan)?;
+        pen.fx(synth::thud(0.09, 200.0, 72.0, 90 + j as u64), at, 0.17 * soft, pan);
+        pen.fx(synth::thud(0.025, 760.0, 380.0, 96 + j as u64), at, 0.08 * soft, pan);
+        // the escapement between the steps
+        pen.tick(LOW + 5, s.on(0.5 * (last + b)), 0.40 * soft, pan)?;
+        last = b;
+    }
+    let pan = -0.7 * side;
+    pen.tick(LOW, s.on(LAST_TICK), 0.45, pan)?;
+    // the slot takes it down, notch by notch
+    let (from, to) = SINKS;
+    for j in 0..5 {
+        let t = s.on(from + (to - from) * f64::from(j) / 5.0);
+        let f = 420.0 - 45.0 * f64::from(j);
+        pen.fx(synth::thud(0.03, f, 0.5 * f, 110 + j as u64), t, 0.15, pan);
+    }
+    pen.fx(synth::thud(0.12, 190.0, 80.0, 116), s.on(to), 0.22, pan);
+    Ok(())
+}
+
 /// How long everything stands still when the lance has burst, in beats (as the engine has it).
 const HELD: f64 = 0.28;
 
@@ -401,9 +472,14 @@ fn splinters(pen: &mut Pen, s: &Scene, t: f64, pan: f64) -> Played {
     Ok(())
 }
 
+/// When the bell lands on the enemy, and when both land on the floor, in beats (as the engine has it; used where the fight has
+/// not got that far).
+const DING: f64 = 6.0;
+const CRATER: f64 = 7.0;
+
 /// The tower's scale: a note for each of its bars, from the root of the chord its bell will ring in.
 fn scale(pen: &Pen, s: &Scene) -> Result<[i32; BARS], bf_sound::MusicError> {
-    let ding = s.on(DING);
+    let ding = s.when(pen, "gh_ding", DING);
     let mut notes = [0; BARS];
     for (deg, n) in notes.iter_mut().enumerate() {
         *n = pen.step(LOW - 3, deg, ding)?;
@@ -414,9 +490,9 @@ fn scale(pen: &Pen, s: &Scene) -> Result<[i32; BARS], bf_sound::MusicError> {
 
 /// RING THE BELL: the see-saw's scoop, the tower's bars rattling into their place, the shortest first; the hops up the stick,
 /// and the bell that lands on its hook and topples the climber; the hammer; a scale of seven notes as the enemy flies past
-/// the bars, slower and slower; then nothing, the band gone too ([`hush`]); one polite tap on the lowest bar, the bars
-/// shivering up; and the eighth note, the bell on its head. All the way down, a crater with the bell over it, the enemy
-/// knocking inside; the tower comes down in a falling scale; the bell bursts.
+/// the bars, slower and slower; then nothing, the band gone too ([`hush`]); one polite tap on the lowest bar, and a run of seven
+/// notes up the bars, a beat long; and the eighth, the bell on its head, the biggest note it has, ringing alone over the fall. A
+/// crater with the bell over it, the enemy knocking inside; the tower comes down in a falling scale; the bell bursts.
 fn ring_the_bell(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
     let me = pan_of(s.start.f(6), s.start.f(7));
     let foot = pan_of(s.start.f(10), s.start.f(11));
@@ -470,36 +546,43 @@ fn ring_the_bell(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
                     pen.ring_for(notes[j], vel, long * s.beat, s.on(b), 0.40, foot)?;
                 }
             }
-            // in the silence: one polite tap, the bars shiver upward, the bell slips its hook
+            // in the silence: one polite tap, and the notes climb the bars, one every eighth of the beat, louder and louder
             "gh_tap" => {
-                pen.ring_for(notes[0], 0.5, 1.6 * s.beat, t, 0.42, foot)?;
+                pen.ring_for(notes[0], 0.5, 0.45 * s.beat, t, 0.40, foot)?;
+                let step = (s.when(pen, "gh_ding", DING) - t) / 8.0;
                 for (j, m) in notes.into_iter().enumerate().take(BARS - 1) {
-                    let at = t + (0.03 + 0.042 * j as f64) * s.beat;
-                    pen.box_note(m, 0.30 + 0.03 * j as f64, at, 0.17, foot)?;
+                    let u = j as f64 / 6.0;
+                    let at = t + step * (j as f64 + 1.0);
+                    let (vel, gain) = (0.35 + 0.45 * u, 0.24 + 0.16 * u);
+                    pen.ring_for(m, vel, 2.2 * step, at, gain, foot)?;
                 }
-                pen.tick(notes[7], t + (SLIP - TAP) * s.beat, 0.6, foot)?;
             }
-            // the bell on its head: the note that was missing
+            // the bell on its head: the note that was missing. It rings until both of them are down
             "gh_ding" => {
-                pen.ring_for(notes[7], 1.0, 4.0 * s.beat, t, 0.52, plate)?;
-                pen.ring_for(notes[7] - 12, 0.9, 4.0 * s.beat, t, 0.30, plate)?;
-                pen.fx(synth::chime(f64::from(notes[7] - 24), 1.8), t, 0.16, plate);
-                pen.fx(synth::thud(0.12, 420.0, 140.0, seed), t, 0.28, plate);
-                let fall = (CRATER - DING) * s.beat;
+                let fall = s.when(pen, "gh_crater", CRATER) - t;
+                pen.ring_for(notes[7], 1.0, fall, t, 0.62, plate)?;
+                pen.ring_for(notes[7] - 12, 1.0, fall, t, 0.42, plate)?;
+                pen.steel(notes[7], fall, t, 0.70, 0.6 * plate)?;
+                pen.fx(great_bell(f64::from(notes[7] - 12), fall), t, 0.78, 0.6 * plate);
+                pen.fx(synth::thud(0.12, 420.0, 140.0, seed), t, 0.34, plate);
+                pen.fx(synth::thud(0.30, 130.0, 52.0, seed + 1), t, 0.34, 0.5 * plate);
                 pen.fx(
-                    synth::whoosh((0.85 * fall - GAP).max(0.05), 300.0, 2000.0, false, seed),
-                    t + 0.15 * fall,
+                    synth::whoosh((0.6 * fall - GAP).max(0.05), 300.0, 2000.0, false, seed),
+                    t + 0.4 * fall,
                     0.15,
                     plate,
                 );
             }
             // all the way down, the bell over it
             "gh_crater" => {
-                pen.blow(t, 1.4, plate);
-                pen.boom(bed, t, 0.6)?;
-                pen.fx(synth::thud(0.9, 74.0, 27.0, seed + 7), t, 0.48, 0.5 * plate);
-                pen.fx(synth::chime(f64::from(notes[0] - 24), 2.2), t, 0.16, plate);
+                pen.blow(t, 1.6, plate);
+                pen.boom(bed, t, 0.7)?;
+                pen.fx(synth::thud(0.9, 74.0, 27.0, seed + 7), t, 0.62, 0.5 * plate);
+                pen.fx(synth::chime(f64::from(notes[0] - 24), 2.2), t, 0.40, plate);
+                pen.fx(synth::thud(0.34, 190.0, 70.0, seed + 6), t, 0.85, plate);
+                pen.fx(synth::crash(0.6), t + 0.005, 0.22, plate);
                 pen.ring_for(notes[0] - 12, 1.0, 2.0 * s.beat, t, 0.40, plate)?;
+                pen.steel(notes[0] - 12, 0.9 * s.beat, t, 0.90, plate)?;
                 // the tower comes down: its scale, falling faster than it rose, each bar with a clatter
                 for (j, m) in notes.into_iter().rev().enumerate() {
                     let at = t + (0.15 + 0.1 * j as f64) * s.beat;
@@ -518,7 +601,7 @@ fn ring_the_bell(pen: &mut Pen, bed: &dyn Bed, s: &Scene) -> Played {
             "gh_burst" => {
                 pen.blow(t, 1.3, plate);
                 pen.boom(bed, t, 0.55)?;
-                pen.fx(cracked(f64::from(notes[0] - 24), 1.3, seed), t, 0.26, plate);
+                pen.fx(cracked(f64::from(notes[0] - 24), 1.3, seed), t, 0.42, plate);
                 let [r, third, fifth] = pen.triad(LOW - 5, t)?;
                 for (j, m) in [r, third, fifth, r + 12].into_iter().enumerate() {
                     pen.ring(m, 1.0, Mallet::Brass, t + 0.005 * j as f64, 0.24, plate)?;
@@ -538,6 +621,33 @@ impl Pen<'_, '_> {
         let mallet = if vel >= 0.9 { Mallet::Brass } else { Mallet::Plastic };
         self.stopped(m, vel, mallet, round_nd(secs, 3), t, gain, pan)
     }
+}
+
+/// The golden bell of the tower, note `m`, for `secs`: its hum an octave under it, its octaves and the upper ones a cast bell
+/// has, each dying sooner the higher it is.
+fn great_bell(m: f64, secs: f64) -> Vec<f64> {
+    let sr = bf_sound::SRF;
+    let f0 = synth::mtof(m);
+    let ways: [(f64, f64, f64); 6] = [
+        (0.5, 0.55, 1.5),
+        (1.0, 0.70, 1.1),
+        (1.003, 0.25, 1.0),
+        (2.0, 0.45, 0.7),
+        (3.01, 0.16, 0.35),
+        (4.2, 0.10, 0.15),
+    ];
+    let n = (secs.max(0.1) * sr) as usize;
+    let long = n as f64 / sr;
+    (0..n)
+        .map(|i| {
+            let t = i as f64 / sr;
+            let x: f64 = ways
+                .iter()
+                .map(|(k, a, d)| a * dmath::sin(2.0 * PI * k * f0 * t) * dmath::exp(-t / d))
+                .sum();
+            x * (t / 0.001).min(1.0) * ((long - t) / 0.03).min(1.0)
+        })
+        .collect()
 }
 
 /// A wooden thing bent till it groans: it slips and catches `from` to `to` times a second, each catch knocking its two ways of
@@ -599,36 +709,59 @@ fn cracked(m: f64, secs: f64, seed: u64) -> Vec<f64> {
         .collect()
 }
 
-/// How far the band goes down in RING THE BELL's silence, over how long, s.
+/// How far the band goes down in RING THE BELL's silence, over how long, s; and how far it still is while the bell rings over
+/// the fall.
 const HUSH: f64 = 0.02;
 const DOWN: f64 = 0.16;
+const UNDER: f64 = 0.25;
 
-/// Its silences: from where the enemy hangs to where the bell lands on it, or the move is broken off, or the fight ends.
-fn silences(part: &GlockenspielSound, ctx: &MusicCtx) -> Vec<(f64, f64)> {
+/// A silence: from where the enemy hangs to where the bell lands on it, and on to where they both land; or to where the move is
+/// broken off, or the fight ends.
+#[derive(Clone, Copy, Debug)]
+struct Quiet {
+    from: f64,
+    ding: f64,
+    to: f64,
+}
+
+/// Its silences.
+fn silences(part: &GlockenspielSound, ctx: &MusicCtx) -> Vec<Quiet> {
     let mine = part.mine(ctx);
     let mut out = Vec::new();
     for (i, e) in mine.iter().enumerate() {
         if e.kind == "gh_hang" {
-            let end = mine[i + 1..]
-                .iter()
-                .find(|n| matches!(n.kind.as_str(), "gh_ding" | "gh_break" | "gh_end"))
-                .map_or(ctx.show.t_ko, |n| n.t);
-            out.push((e.t, end.min(ctx.show.t_ko) - 0.004));
+            let next = |kinds: [&str; 3]| {
+                mine[i + 1..]
+                    .iter()
+                    .find(|n| kinds.contains(&n.kind.as_str()))
+                    .map_or(ctx.show.t_ko, |n| n.t)
+                    .min(ctx.show.t_ko)
+                    - 0.004
+            };
+            out.push(Quiet {
+                from: e.t,
+                ding: next(["gh_ding", "gh_break", "gh_end"]),
+                to: next(["gh_crater", "gh_break", "gh_end"]),
+            });
         }
     }
     out
 }
 
-/// The gain the band has at `t` around a silence `(a, b)`: down over [`DOWN`], back at once with the bell.
-fn hush_gain(t: f64, a: f64, b: f64) -> f64 {
-    if t < a || t >= b {
+/// The gain the band has at `t` around a silence: down over [`DOWN`], a little of it back with the bell, all of it at once with
+/// the crash.
+fn hush_gain(t: f64, q: &Quiet) -> f64 {
+    if t < q.from || t >= q.to.max(q.ding) {
         1.0
+    } else if t < q.ding {
+        1.0 - (1.0 - HUSH) * ((t - q.from) / DOWN).min(1.0)
     } else {
-        1.0 - (1.0 - HUSH) * ((t - a) / DOWN).min(1.0)
+        UNDER
     }
 }
 
-/// RING THE BELL's silence: every bus but its own falls away while the enemy hangs there. (After every part has played.)
+/// RING THE BELL's silence: every bus but its own falls away while the enemy hangs there, and stays low under the bell's ring
+/// (the blows on `fx` are heard in full again). (After every part has played.)
 pub(super) fn hush(part: &GlockenspielSound, ctx: &MusicCtx, mix: &mut Mix) {
     let quiet = silences(part, ctx);
     if quiet.is_empty() {
@@ -639,10 +772,11 @@ pub(super) fn hush(part: &GlockenspielSound, ctx: &MusicCtx, mix: &mut Mix) {
     let names: Vec<String> = mix.bus_names().iter().map(|s| (*s).to_string()).collect();
     for name in names.iter().filter(|n| **n != own) {
         let bus = mix.bus_mut(name);
-        for &(a, b) in &quiet {
-            let (i0, i1) = ((a * sr) as usize, ((b * sr) as usize).min(bus.len()));
+        for q in &quiet {
+            let to = if name == "fx" { q.ding } else { q.to.max(q.ding) };
+            let (i0, i1) = ((q.from * sr) as usize, ((to * sr) as usize).min(bus.len()));
             for (i, f) in bus.iter_mut().enumerate().take(i1).skip(i0) {
-                let g = hush_gain(i as f64 / sr, a, b);
+                let g = hush_gain(i as f64 / sr, q);
                 f[0] *= g;
                 f[1] *= g;
             }
@@ -669,10 +803,39 @@ mod tests {
     }
 
     #[test]
-    fn the_silence_ends_at_once() {
-        assert_eq!(hush_gain(0.99, 1.0, 2.0), 1.0);
-        assert!((hush_gain(1.5, 1.0, 2.0) - HUSH).abs() < 1e-12);
-        assert_eq!(hush_gain(2.0, 1.0, 2.0), 1.0);
+    fn the_silence_lets_the_bell_ring_and_ends_with_the_crash() {
+        let q = Quiet {
+            from: 1.0,
+            ding: 2.0,
+            to: 2.5,
+        };
+        assert_eq!(hush_gain(0.99, &q), 1.0);
+        assert!((hush_gain(1.5, &q) - HUSH).abs() < 1e-12);
+        assert_eq!(hush_gain(2.0, &q), UNDER);
+        assert_eq!(hush_gain(2.5, &q), 1.0);
+        // broken off before the bell: the band is back at once
+        let q = Quiet {
+            ding: 1.4,
+            to: 1.4,
+            ..q
+        };
+        assert_eq!(hush_gain(1.41, &q), 1.0);
+    }
+
+    #[test]
+    fn the_clockwork_runs_down_and_stops() {
+        let gaps: Vec<f64> = RUNDOWN.windows(2).map(|w| w[1].0 - w[0].0).collect();
+        assert!(gaps.windows(2).all(|w| w[1] > w[0]), "{gaps:?}");
+        assert!(RUNDOWN[0].0 > SLAM && LAST_TICK > RUNDOWN[5].0 && SINKS.0 > LAST_TICK && SINKS.1 > SINKS.0);
+    }
+
+    #[test]
+    fn a_bell_and_a_whistle_die_away() {
+        for x in [great_bell(74.0, 0.43), whistle(1750.0, 620.0, 0.55, 3)] {
+            assert!(x.iter().all(|v| v.is_finite() && v.abs() < 3.0));
+            assert!(x[x.len() - 1].abs() < 0.01);
+            assert!(x[0].abs() < 0.01);
+        }
     }
 
     #[test]
