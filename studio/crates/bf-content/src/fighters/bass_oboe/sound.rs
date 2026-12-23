@@ -84,6 +84,9 @@ const YEARS: [f64; 4] = [0.0, 1.0, 2.0, 3.0];
 const LAST_TICK: f64 = 8.0;
 const ASH: (f64, f64) = (8.2, 12.8);
 
+/// An event this many seconds after the K.O. is still the K.O.'s own blow (the show's time of it is rounded).
+const SAME: f64 = 0.01;
+
 fn bad(e: HarmonyError) -> MusicError {
     MusicError::new(H, e.to_string())
 }
@@ -221,14 +224,14 @@ impl<'a> Plan<'a> {
     }
 
     fn put(&mut self, cue: Cue) {
-        if cue.t <= cue.stop.min(self.t_ko) + 1e-6 {
+        if cue.t <= cue.stop.min(self.t_ko) + SAME {
             self.cues.push(cue);
         }
     }
 
     /// A thing struck at `t`: it rings out whatever happens after.
     fn hit(&mut self, what: &'static str, t: f64, x: Vec<f64>, gain: f64, pan: f64) {
-        if t <= self.until + 1e-6 {
+        if t <= self.until + SAME {
             self.put(Cue {
                 what,
                 t,
@@ -277,9 +280,9 @@ impl<'a> Plan<'a> {
         });
     }
 
-    /// The note of a blow: it is held to its end, over the K.O. too.
+    /// The note of a blow: it is held to its end, over the K.O. too (and never waits for the grid until after it).
     fn blow(&mut self, what: &'static str, t: f64, play: Play, gain: f64) {
-        self.note(what, t, play, gain);
+        self.note(what, t.min(self.t_ko), play, gain);
         if let Some(c) = self.cues.last_mut().filter(|c| c.what == what) {
             c.stop = f64::INFINITY;
         }
@@ -305,7 +308,7 @@ impl<'a> Plan<'a> {
     /// The part up to the K.O.
     fn all(mut self, events: &[&Event]) -> Result<Vec<Cue>, MusicError> {
         for (i, e) in events.iter().enumerate() {
-            if e.t > self.until + 1e-6 {
+            if e.t > self.until + SAME {
                 self.until = self.t_ko;
             }
             match e.kind.get(..4) {
@@ -395,11 +398,11 @@ impl<'a> Plan<'a> {
                     .map_or(f64::INFINITY, |n| n.t - t);
                 let secs = (1.5 * beat).min(next).max(0.4 * beat);
                 let held = swelling(Play::plain(f64::from(r), 0.95 * secs, 0.85), 1.0, 0.35);
-                let gain = if self.busy(tq, secs) { 0.026 } else { 0.042 };
-                self.blow("dong", tq, held, gain);
-                self.hit("dong", t, foley::bell(f64::from(r), 0.9, third - r == 4), 0.2, 0.0);
-                self.hit("dong", t, foley::wood(up(r)), 0.2, self.side(0));
-                self.hit("dong", t, synth::thud(0.25, 120.0, 45.0, seed_at(t)), 0.22, 0.0);
+                self.blow("dong", tq, held, 0.06);
+                self.hit("dong", t, foley::bell(f64::from(r), 0.9, third - r == 4), 0.75, 0.0);
+                self.hit("dong", t, foley::wood(up(r)), 0.35, self.side(0));
+                self.hit("dong", t, foley::silver(up(r)), 0.35, self.side(1));
+                self.hit("dong", t, foley::boom(0.25, 120.0, 45.0, seed_at(t)), 0.36, 0.0);
             }
             "bo_shut" => {
                 self.hit("clap", t, foley::wood(up(r)), 0.24, self.side(0));
@@ -422,12 +425,12 @@ impl<'a> Plan<'a> {
             }
             // the clock springs back: TOCK, TICK, each from its end to its start
             "bo_kcot" => {
-                self.hit("kcot", t, foley::reversed(foley::silver(up(fifth))), 0.1, self.pan);
+                self.hit("kcot", t, foley::reversed(foley::silver(up(fifth))), 0.28, self.pan);
                 self.hit(
                     "kcot",
                     t + 0.6 * s16,
                     foley::reversed(foley::wood(up(r))),
-                    0.26,
+                    0.36,
                     self.pan,
                 );
                 let short = |m: i32| Play::plain(f64::from(m), 0.09, 0.6);
@@ -516,7 +519,7 @@ impl<'a> Plan<'a> {
             }
             "bow_clank" => {
                 self.hit("clank", t, foley::brass(f64::from(r + 12), 0.4), 0.28, 0.0);
-                self.hit("clank", t, synth::thud(0.2, 140.0, 58.0, seed), 0.22, 0.0);
+                self.hit("clank", t, foley::boom(0.2, 140.0, 58.0, seed), 0.24, 0.0);
             }
             // a heave of the lever: the pawl lets go, the tooth lands, and the horn is a step further up the chord
             "bow_tooth" => {
@@ -530,10 +533,10 @@ impl<'a> Plan<'a> {
                     accent: 0.3,
                     ..Play::plain(f64::from(m), 0.16, 0.7 + 0.08 * n as f64)
                 };
-                self.note("heave", tq, heave, 0.042);
+                self.note("heave", tq, heave, 0.036);
             }
             "bow_crunch" if e.i(3) == 1 => {
-                self.hit("bite", t, foley::crunch(1.0, seed), 0.5, 0.0);
+                self.hit("bite", t, foley::crunch(1.0, seed), 0.62, 0.0);
                 let secs = 3.8 * self.q;
                 self.run(
                     "strain",
@@ -549,14 +552,14 @@ impl<'a> Plan<'a> {
                 self.note("strain", tq, swelling(growl, 0.4, 1.0), 0.036);
             }
             "bow_crunch" => {
-                self.hit("bite", t, foley::crunch(1.4, seed), 0.62, 0.0);
+                self.hit("bite", t, foley::crunch(1.4, seed), 1.0, 0.0);
                 self.hit("cork", t + 0.03, foley::cork(seed), 0.13, self.pan);
                 self.hit("clack", t + 0.09, foley::brass(f64::from(r + 12), 0.3), 0.24, 0.0);
                 let home = Play {
                     accent: 0.6,
                     ..Play::plain(f64::from(r), 1.9 * self.grid.beat, 1.0)
                 };
-                self.blow("home", tq, swelling(home, 1.0, 0.4), 0.045);
+                self.blow("home", tq, swelling(home, 1.0, 0.3), 0.036);
             }
             // the broken teeth land on the canvas, one after another
             "bow_mesh" => {
@@ -640,8 +643,8 @@ impl<'a> Plan<'a> {
                     slur_from: Some(f64::from(r + 12)),
                     ..Play::plain(f64::from(r), 0.95 * q, 1.0)
                 };
-                self.note("out", self.at(OUT), high, 0.05);
-                self.note("out", self.at(OUT + 1.0), low, 0.055);
+                self.note("out", self.at(OUT), high, 0.034);
+                self.note("out", self.at(OUT + 1.0), low, 0.038);
                 // dark; a spark runs back up the wick, and it is all alight again
                 self.hit("spark", self.at(SPARK), foley::scratch(0.16, seed + 4), 0.1, 0.0);
                 self.hit("relight", self.at(RELIGHT), foley::whoomp(seed + 5), 0.2, 0.0);
@@ -671,18 +674,18 @@ impl<'a> Plan<'a> {
                 );
             }
             "bor_cake" => {
-                let g = if e.i(3) == 1 { 0.36 } else { 0.2 };
+                let g = if e.i(3) == 1 { 0.3 } else { 0.18 };
                 self.hit("splat", t, foley::splat(seed), g, 0.0);
             }
             "bor_fire" => {
-                let g = if e.i(3) == 1 { 0.42 } else { 0.24 };
+                let g = if e.i(3) == 1 { 0.34 } else { 0.2 };
                 self.hit("one fire", t, foley::whoomp(seed), g, 0.0);
                 self.hit("one fire", t, foley::crunch(0.8, seed + 1), 0.4 * g, 0.0);
                 let high = Play {
                     accent: 0.6,
                     ..Play::plain(f64::from(r), 1.1 * self.grid.beat, 1.0)
                 };
-                self.blow("one fire", q16(t, self.grid.s16), swelling(high, 1.0, 0.45), 0.055);
+                self.blow("one fire", q16(t, self.grid.s16), swelling(high, 1.0, 0.35), 0.032);
                 if e.i(3) == 1 {
                     let at = t + (ROPES - FIRE) * self.q;
                     self.hit("ropes", at, synth::thud(0.16, 160.0, 62.0, seed + 2), 0.18, 0.0);
@@ -714,7 +717,7 @@ impl<'a> Plan<'a> {
             if i % every == 0 {
                 let secs = (0.8 * gap * every as f64).min(0.12);
                 let play = Play::plain(f64::from((*m).min(TOP)), secs, 0.6 + 0.25 * up);
-                self.note("candle", at, play, 0.04);
+                self.note("candle", at, play, 0.026);
             }
         }
         Ok(())
@@ -740,25 +743,25 @@ impl<'a> Plan<'a> {
                 self.line(r)?;
             }
             "bog_meet" => {
-                self.hit("thoom", t, synth::thud(0.5, 92.0, 38.0, seed), 0.34, 0.0);
+                self.hit("thoom", t, foley::boom(0.5, 92.0, 38.0, seed), 0.34, 0.0);
                 self.hit("thoom", t, foley::glass(f64::from(fifth + 24), 0.9), 0.07, 0.0);
             }
             "bog_pour" => self.run("sand", t, foley::sand(e.f(3).max(0.1), 0.35, 1.0, seed), 0.14, 0.0),
             "bog_turn" => {
                 let secs = e.f(3).max(0.1);
-                self.run("turn", t, foley::creak(secs, 15.0, 24.0, 240.0, seed), 0.1, 0.0);
-                self.run("turn", t, foley::air(secs, 140.0, 620.0, true, seed + 1), 0.07, 0.0);
+                self.run("turn", t, foley::creak(secs, 15.0, 24.0, 240.0, seed), 0.24, 0.0);
+                self.run("turn", t, foley::air(secs, 160.0, 900.0, true, seed + 1), 0.18, 0.0);
             }
             "bog_cork" => {
-                self.hit("corked", t, foley::cork(seed), 0.14, 0.0);
-                self.hit("corked", t, synth::thud(0.12, 150.0, 65.0, seed), 0.2, 0.0);
+                self.hit("corked", t, foley::cork(seed), 0.24, 0.0);
+                self.hit("corked", t, foley::boom(0.12, 150.0, 65.0, seed), 0.24, 0.0);
             }
             "bog_raise" => {
                 self.run(
                     "raise",
                     t,
-                    foley::air(e.f(3).max(0.1), 160.0, 900.0, true, seed),
-                    0.045,
+                    foley::air(e.f(3).max(0.1), 160.0, 1200.0, true, seed),
+                    0.14,
                     self.pan,
                 );
             }
@@ -772,7 +775,7 @@ impl<'a> Plan<'a> {
             }
             // the glass bursts, and there is the root the line never reached
             "bog_burst" => {
-                let g = if e.i(5) == 1 { 0.46 } else { 0.26 };
+                let g = if e.i(5) == 1 { 0.9 } else { 0.45 };
                 self.hit("burst", t, foley::shatter(seed), g, 0.0);
                 let root = Play {
                     accent: 0.6,
@@ -859,7 +862,7 @@ impl BassOboeSound {
         ctx.rec
             .events
             .iter()
-            .take_while(|e| e.t <= ctx.show.t_ko + 0.01)
+            .take_while(|e| e.t <= ctx.show.t_ko + SAME)
             .filter(|e| e.who() == Some(self.k))
             .collect()
     }
@@ -1166,7 +1169,7 @@ mod tests {
 
     fn plan(t_ko: f64, tune: &[(f64, f64)], events: &[Event]) -> Vec<Cue> {
         let (h, g) = harmony();
-        let mine: Vec<&Event> = events.iter().take_while(|e| e.t <= t_ko + 0.01).collect();
+        let mine: Vec<&Event> = events.iter().take_while(|e| e.t <= t_ko + SAME).collect();
         Plan::new(&h, &g, t_ko, -0.15, tune.to_vec()).all(&mine).unwrap()
     }
 
@@ -1286,7 +1289,7 @@ mod tests {
                     e.t
                 );
             }
-            assert!(cues.iter().all(|c| c.gain > 0.0 && c.gain < 0.7), "too loud");
+            assert!(cues.iter().all(|c| c.gain > 0.0 && c.gain <= 1.0), "too loud");
         }
     }
 
@@ -1349,18 +1352,37 @@ mod tests {
             while q < secs {
                 let t = 6.0 + q * Q;
                 let cues = plan(t, &[], &events);
-                assert!(cues.iter().all(|c| c.t <= t + 1e-6), "a sound after the K.O. at {q}");
+                assert!(cues.iter().all(|c| c.t <= t + SAME), "a sound after the K.O. at {q}");
                 let kind = events[0].kind.get(..3).unwrap();
                 let mut cut: Vec<Event> = events.iter().filter(|e| e.t < t).cloned().collect();
                 cut.push(event(t, &format!("{kind}_end"), &[1.0, q]));
                 let broken = plan(50.0, &[], &cut);
-                assert!(broken.iter().all(|c| c.t <= t + 1e-6), "a sound after the break at {q}");
+                assert!(broken.iter().all(|c| c.t <= t + SAME), "a sound after the break at {q}");
                 for c in cues.iter().chain(&broken).filter(|c| c.stop == f64::INFINITY) {
                     // what may ring on is struck, or the note of a blow
                     assert!(end(c) - c.t < 1.7, "{} goes on for {}", c.what, end(c) - c.t);
                 }
                 q += 1.7;
             }
+        }
+    }
+
+    /// The blow of the K.O. itself is heard whole, though the show's time of the K.O. is a hair before the event's.
+    #[test]
+    fn the_blow_of_the_ko_sounds() {
+        for (events, blow, what) in [
+            (works(6.0), "bow_crunch", "bite"),
+            (returns(6.0, 5.0), "bor_fire", "one fire"),
+            (grain(6.0), "bog_burst", "burst"),
+        ] {
+            let t = events.iter().rfind(|e| e.kind == blow).unwrap().t;
+            let cues = plan(t - 4e-5, &[], &events);
+            let of = |c: &&Cue| (c.t - t).abs() < 0.06 && c.stop == f64::INFINITY;
+            assert!(
+                cues.iter().filter(of).any(|c| c.what == what && c.out == Out::Fx),
+                "{blow}"
+            );
+            assert!(cues.iter().filter(of).any(|c| c.out == Out::Own), "{blow}: no note");
         }
     }
 

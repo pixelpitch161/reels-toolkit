@@ -103,10 +103,10 @@ pub fn bell(m: f64, secs: f64, major: bool) -> Vec<f64> {
             (1.0, d, 0.8),
             (tierce, 0.8 * d, 0.5),
             (1.5, 0.5 * d, 0.25),
-            (2.0, 0.6 * d, 0.7),
+            (2.0, 0.6 * d, 0.9),
             (2.5, 0.35 * d, 0.2),
-            (3.0, 0.3 * d, 0.2),
-            (4.1, 0.15 * d, 0.12),
+            (3.0, 0.3 * d, 0.3),
+            (4.1, 0.15 * d, 0.16),
         ],
     )
 }
@@ -122,21 +122,42 @@ fn click(lo: f64, hi: f64, fall: f64, seed: u64) -> Vec<f64> {
     )
 }
 
-/// The wheels bite into something: a boom, splinters over 90 ms and a bent plate under them. `big` 1 is the first bite.
+/// `x` pushed `k` times over a soft limit: the blow in it stays, all that is under it comes up (and its end is faded out
+/// over the last third).
+fn driven(x: Vec<f64>, k: f64) -> Vec<f64> {
+    let n = x.len() as f64;
+    let out = |j: usize| (3.0 * (1.0 - j as f64 / n)).min(1.0);
+    full(
+        full(x)
+            .iter()
+            .enumerate()
+            .map(|(j, v)| out(j) * k * v / (1.0 + k * v.abs()))
+            .collect(),
+    )
+}
+
+/// A boom from `f0` down to `f1` Hz with its overtones brought up, so a phone plays it too.
+pub fn boom(secs: f64, f0: f64, f1: f64, seed: u64) -> Vec<f64> {
+    driven(synth::thud(secs, f0, f1, seed), 5.0)
+}
+
+/// The wheels bite into something: a boom, the crack of it (all of the crunch that a phone plays), splinters over 90 ms
+/// and a bent plate under them. `big` 1 is the first bite.
 pub fn crunch(big: f64, seed: u64) -> Vec<f64> {
     let mut x = vec![0.0; len(0.5 + 0.2 * big)];
-    lay(&mut x, &full(synth::thud(0.3 * big, 110.0, 38.0, seed)), 0.0, 1.0);
-    lay(&mut x, &full(synth::thud(0.12, 300.0, 130.0, seed + 1)), 0.0, 0.45);
+    lay(&mut x, &boom(0.3 * big, 110.0, 38.0, seed), 0.0, 0.8);
+    lay(&mut x, &boom(0.12, 300.0, 130.0, seed + 1), 0.0, 0.8);
+    lay(&mut x, &click(280.0, 1900.0, 0.02 * big, seed + 9), 0.0, 1.1);
     let n = (14.0 * big) as usize;
     let (when, tone) = (dice(seed + 2, n), dice(seed + 3, n));
     for j in 0..n {
         let lo = 700.0 + 1400.0 * tone[j];
-        let bit = click(lo, 2.2 * lo, 0.004, seed + 4 + j as u64);
-        lay(&mut x, &bit, 0.09 * big * when[j], 0.5 - 0.3 * when[j]);
+        let bit = click(lo, 2.2 * lo, 0.004, seed + 10 + j as u64);
+        lay(&mut x, &bit, 0.09 * big * when[j], 0.75 - 0.4 * when[j]);
     }
     let plate = [(1.0, 0.13, 1.0), (1.34, 0.1, 0.75), (2.2, 0.06, 0.5), (3.1, 0.04, 0.25)];
-    lay(&mut x, &struck(196.0 / big, 0.5, &plate), 0.004, 0.4);
-    full(x)
+    lay(&mut x, &struck(196.0 / big, 0.5, &plate), 0.004, 0.7);
+    driven(x, 4.0)
 }
 
 /// Something under strain that slips and sticks, `from` to `to` times a second over `secs`; `f` is its lowest tone.
@@ -242,9 +263,9 @@ pub fn fire(secs: f64, dying: f64, seed: u64) -> Vec<f64> {
 /// It catches: the soft boom of a flame that takes all at once.
 pub fn whoomp(seed: u64) -> Vec<f64> {
     let mut x = vec![0.0; len(0.6)];
-    lay(&mut x, &full(synth::thud(0.35, 120.0, 52.0, seed)), 0.0, 1.0);
+    lay(&mut x, &boom(0.35, 120.0, 52.0, seed), 0.0, 1.0);
     lay(&mut x, &air(0.45, 160.0, 1100.0, false, seed + 1), 0.0, 0.6);
-    full(x)
+    driven(x, 2.0)
 }
 
 /// A match drawn over a box: a scrape that flares and is gone.
@@ -266,12 +287,12 @@ pub fn scratch(secs: f64, seed: u64) -> Vec<f64> {
 /// A heavy thing into a soft wet one: a slap, a dull splash and three bubbles of cream.
 pub fn splat(seed: u64) -> Vec<f64> {
     let mut x = vec![0.0; len(0.5)];
-    lay(&mut x, &full(synth::thud(0.22, 170.0, 60.0, seed)), 0.0, 1.0);
+    lay(&mut x, &boom(0.22, 170.0, 60.0, seed), 0.0, 1.0);
     lay(&mut x, &click(250.0, 1500.0, 0.03, seed + 1), 0.0, 0.7);
     for (at, f, g) in [(0.07, 210.0, 0.4), (0.13, 290.0, 0.3), (0.21, 240.0, 0.22)] {
         lay(&mut x, &bubble(f, 1.9 * f, 0.05), at, g);
     }
-    full(x)
+    driven(x, 3.0)
 }
 
 /// A tone that slides from `f0` to `f1` Hz within `secs` and is gone.
@@ -336,8 +357,8 @@ pub fn cracks(secs: f64, n: usize, seed: u64) -> Vec<f64> {
 /// The glass bursts: a boom, forty shards that ring as they fall, and the sand pouring out.
 pub fn shatter(seed: u64) -> Vec<f64> {
     let mut x = vec![0.0; len(1.3)];
-    lay(&mut x, &full(synth::thud(0.4, 130.0, 45.0, seed)), 0.0, 1.0);
-    lay(&mut x, &click(700.0, 3600.0, 0.014, seed + 1), 0.0, 0.6);
+    lay(&mut x, &boom(0.4, 130.0, 45.0, seed), 0.0, 1.0);
+    lay(&mut x, &click(500.0, 3200.0, 0.022, seed + 1), 0.0, 1.0);
     let n = 40;
     let (when, tone, ring) = (dice(seed + 2, n), dice(seed + 3, n), dice(seed + 4, n));
     for j in 0..n {
@@ -347,10 +368,10 @@ pub fn shatter(seed: u64) -> Vec<f64> {
             &[(1.0, 0.015 + 0.045 * ring[j], 1.0), (1.47, 0.012, 0.4)],
         );
         let at = 0.7 * when[j] * when[j];
-        lay(&mut x, &shard, at, (0.1 + 0.16 * ring[j]) * (1.0 - at));
+        lay(&mut x, &shard, at, (0.16 + 0.24 * ring[j]) * (1.0 - at));
     }
     lay(&mut x, &sand(0.9, 1.0, 0.1, seed + 5), 0.05, 0.22);
-    full(x)
+    driven(x, 4.0)
 }
 
 /// `x` backwards.
@@ -377,6 +398,7 @@ mod tests {
             ("glass", glass(91.0, 0.6)),
             ("brass", brass(67.0, 0.2)),
             ("bell", bell(55.0, 1.2, false)),
+            ("boom", boom(0.5, 92.0, 38.0, 2)),
             ("crunch", crunch(1.4, 3)),
             ("creak", creak(0.5, 18.0, 60.0, 700.0, 4)),
             ("ratchet", ratchet(0.4, 7, 76.0, true)),
