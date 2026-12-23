@@ -159,6 +159,22 @@ impl ShowNow {
 }
 
 impl ShowNow {
+    /// Spotlight `i` of the fight on floor point `to` in `rgb`, `k` bright (0 to 1) and `r` wide (1: a square and a bit): two
+    /// lamps of the truss leave the show, swing onto it from both sides and cross there.
+    pub(super) fn spot(&mut self, i: usize, to: (f64, f64), rgb: V3, k: f64, r: f64) {
+        let there = (3.0 * k).min(1.0);
+        let blend = |a: f64, b: f64| a + (b - a) * there;
+        for j in [i % LAMPS, LAMPS - 1 - i % LAMPS] {
+            let l = &mut self.lamps[j];
+            l.aim = (blend(l.aim.0, to.0), blend(l.aim.1, to.1));
+            l.rgb = std::array::from_fn(|c| blend(l.rgb[c], rgb[c]));
+            l.k = blend(l.k, 1.5 * k);
+            l.wide = blend(l.wide, 0.95 * r);
+            l.thin = blend(l.thin, 0.12);
+        }
+        self.beams = self.beams.max(18.0 + 60.0 * k);
+    }
+
     /// The show turns to the winners standing `at` as `k` goes from 0 to 1: every lamp swings its beam onto one of them, so
     /// that the beams cross, and sweeps there slowly, their ring's colour `rgb` and warm white in turn; a strong light
     /// stands over them, and the rest of the stage goes dark.

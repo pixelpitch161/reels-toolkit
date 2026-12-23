@@ -38,6 +38,7 @@ pub mod pen;
 pub mod people;
 pub mod places;
 pub mod powers;
+mod props;
 mod push;
 pub mod rounds;
 mod runs;
@@ -45,8 +46,10 @@ pub mod scene;
 pub mod shapes;
 pub mod sheet;
 pub mod show;
+mod signs;
 mod skin;
 pub mod specials;
+mod squares;
 mod sweeps;
 mod victory;
 mod waves;
@@ -287,6 +290,7 @@ impl DivePicture {
         if let Some((at, k)) = self.fighters.mover(tp) {
             show.follow(at, k);
         }
+        props::aim_spots(&mut show, &self.extras, tp, &self.geo);
         if let Some(v) = &self.victory {
             show.win(&v.at, v.rgb, v.on(tp), t);
         }
@@ -329,6 +333,9 @@ impl DivePicture {
         let (tp, colors, rings) = (now.tp, &self.colors, &self.rings);
         let mut sheet = self.boards.clone();
         self.place.draw_rims(&mut sheet, now.pulse());
+        for cell in &self.extras.cells {
+            squares::draw(&mut sheet, &self.geo, cell, cell.k.at(tp), now.pulse());
+        }
         self.floor.draw(&mut sheet, tp, &self.fighters, colors, rings);
         let marked = sheet.clone();
         let mut struck = self.powers.draw(&mut sheet, tp, &self.fighters, colors, rings);
@@ -338,6 +345,8 @@ impl DivePicture {
         let mut fx = Fx::new(&mut sheet, &self.geo, Vec::new());
         self.floor.draw_air(&mut fx, tp, &self.fighters, rings);
         self.floor.draw_stickies(&mut fx, tp, &self.fighters, rings);
+        props::draw_spots(&mut fx, &self.extras, tp, &self.geo);
+        props::draw(&mut fx, &self.extras, now, &self.fighters, &self.geo);
         if let Some(v) = &self.victory {
             v.draw(&mut fx, tp, &self.fighters);
         }
