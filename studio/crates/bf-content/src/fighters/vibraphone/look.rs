@@ -122,6 +122,13 @@ impl Look for VibraphoneLook {
     }
 
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+        if kk == self.k
+            && t >= p.t_ko
+            && let Some(lift) = self.acts().iter().find_map(|a| a.settles(p, t))
+        {
+            st.lift = st.lift.max(lift);
+            st.paint_h = Some(R);
+        }
         if phase != Phase::Fight || t >= p.t_ko {
             return;
         }
@@ -181,25 +188,31 @@ impl Look for VibraphoneLook {
     }
 
     fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
-        if Self::plays(p, c.t) {
-            for a in self.acts() {
+        for a in self.acts() {
+            if Self::plays(p, c.t) || a.lingers(c.t) {
                 a.paint(p, self.k, col, ic, c);
             }
         }
     }
 
     fn canvas_hidden(&self, p: &PictureCtx, c: &CanvasCtx<'_>) -> bool {
-        Self::plays(p, c.t) && self.acts().iter().any(|a| a.hides_floor(c.t))
+        self.acts()
+            .iter()
+            .any(|a| (Self::plays(p, c.t) || a.lingers(c.t)) && a.hides_floor(c.t))
     }
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
         let mut items: Vec<(f64, Payload)> = Vec::new();
-        if !Self::plays(p, f.t) {
+        let plays = Self::plays(p, f.t);
+        if !plays && !self.acts().iter().any(|a| a.lingers(f.t)) {
             return items;
         }
         let s = self.scene(p, f);
         // (the painter keeps the order of what lies equally deep)
         for (i, a) in self.acts().iter().enumerate() {
+            if !plays && !a.lingers(f.t) {
+                continue;
+            }
             for (d, layer) in a.layers(&s) {
                 items.push((d, Box::new(Item::Act(i, layer))));
             }

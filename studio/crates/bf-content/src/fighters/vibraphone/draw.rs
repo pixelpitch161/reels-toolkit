@@ -648,7 +648,7 @@ pub(super) fn text_w(s: &str, sc: i64) -> i64 {
 }
 
 /// The font's letter, but a D with feet: the font's own reads as an O once it is drawn big with an edge round it.
-fn letter(ch: char) -> Option<[[bool; 5]; 7]> {
+pub(super) fn letter(ch: char) -> Option<[[bool; 5]; 7]> {
     if ch == 'D' {
         let bar = [true, true, true, true, false];
         let side = [false, true, false, false, true];

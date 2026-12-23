@@ -225,6 +225,16 @@ pub(super) trait Act: Send + Sync {
         false
     }
 
+    /// Whether it is still leaving the ring at `t`, after the K.O.'s hit-stop (then its floor and its layers are drawn on).
+    fn lingers(&self, t: f64) -> bool {
+        false
+    }
+
+    /// How high its own ball still is at `t`, from the K.O. on, when the K.O. caught it off the floor.
+    fn settles(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        None
+    }
+
     /// The camera's shake and the ropes' for one of its events.
     fn shake(&self, e: &Event) -> Option<f64> {
         None
