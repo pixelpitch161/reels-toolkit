@@ -47,6 +47,9 @@ const DMG_CLAP: f64 = 2.0;
 const DMG_DANCE: f64 = 0.8;
 const DMG_SHUT: f64 = 4.4;
 
+/// How often its first clap may miss before it gives up.
+const TRIES: i64 = 2;
+
 /// PAPER DOLLS under way.
 #[derive(Clone, Copy, Debug)]
 pub struct Dolls {
@@ -54,6 +57,8 @@ pub struct Dolls {
     from: V2,
     /// Which side of him it lands on.
     side: V2,
+    /// How often its first clap has found nobody.
+    tries: i64,
     foe: V2,
     /// Where it landed.
     land: V2,
@@ -66,16 +71,21 @@ pub struct Dolls {
     shut: bool,
 }
 
+/// Which side of him it lands on: the one it is on.
+fn beside(f: &Fight, k: usize) -> V2 {
+    let gap = geom::sub(f.balls[k].p, f.balls[1 - k].p);
+    if geom::norm(gap) > 0.3 {
+        crate::brain::unit(gap)
+    } else {
+        D2
+    }
+}
+
 /// Starts it.
 pub(super) fn start(f: &mut Fight, k: usize) {
     let (t, beat) = (on_beat(f, k), f.rules.beat);
     let from = f.balls[k].p;
-    let gap = geom::sub(from, f.balls[1 - k].p);
-    let side = if geom::norm(gap) > 0.3 {
-        crate::brain::unit(gap)
-    } else {
-        D2
-    };
+    let side = beside(f, k);
     let s = &mut f.brain.accordion[k];
     s.rows += 1;
     let n = s.rows;
@@ -83,6 +93,7 @@ pub(super) fn start(f: &mut Fight, k: usize) {
         t0: t,
         from,
         side,
+        tries: 0,
         foe: [0.0; 2],
         land: from,
         has: false,
@@ -155,6 +166,19 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         // (whoever is near is caught: it has leapt right at him)
         c.has = free(f, o) && geom::norm(geom::sub(foe, me)) < NEAR + 1.3;
         f.ev("accb_clap", k as i64, vec![fv(foe[0]), fv(foe[1]), bv(c.has)]);
+        if !c.has && c.tries < TRIES {
+            // once more, at once
+            let from = me;
+            f.brain.accordion[k].dolls = Some(Dolls {
+                t0: c.t0 + beat,
+                from,
+                side: beside(f, k),
+                tries: c.tries + 1,
+                ..c
+            });
+            f.ev("accb_start", k as i64, vec![fv(c.t0 + beat), iv(f.brain.accordion[k].rows), fv(beat)]);
+            return;
+        }
         if !c.has {
             end(f, k);
             super::miss(f, k, there, 0);
@@ -263,6 +287,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
     let e = dirv(way);
     f.ev("accb_throw", k as i64, vec![fv(p[0]), fv(p[1]), fv(e[0]), fv(e[1])]);
     end(f, k);
+    f.brain.accordion[k].t_let = t;
     after(f, k, 1.5);
     f.brain.accordion[k].t_free = t + 1.25 * beat;
     f.brain.accordion[k].fold = Fold::Folded;

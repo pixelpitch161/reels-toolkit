@@ -27,6 +27,8 @@ pub(super) const HELD: f64 = SNAP;
 /// How long he is: shut, after the first pull, pushed together, after the second pull; what every tune adds to that.
 /// How far in front of itself it holds him.
 const AWAY: f64 = 1.5;
+/// How far beside him it stands when he hangs from its hand.
+const BESIDE: f64 = 1.75;
 /// How long he is shut, and at the ends of its two pulls; how much more each further tune has.
 const SHUT: f64 = 0.8;
 const LONG: [f64; 2] = [2.5, 3.5];
@@ -64,8 +66,9 @@ pub(super) fn start(f: &mut Fight, k: usize, c: V2) {
     let half = 0.5 * long(n, 1) + 0.3;
     let (x, y) = (geom::dot(c, super::U2), geom::dot(c, D2));
     let y = clamp(y, -0.9, 1.5);
-    let room = (std::f64::consts::SQRT_2 * (f.rules.a - 0.25) - y.abs() - if hangs { 0.8 } else { half }).max(0.0);
-    let there = seen_at(clamp(x, -room, room), y);
+    let room = std::f64::consts::SQRT_2 * (f.rules.a - 0.25) - y.abs();
+    let (left, right) = if hangs { (0.8, BESIDE + 0.7) } else { (half, half) };
+    let there = seen_at(clamp(x, (left - room).min(0.0), (room - right).max(0.0)), y);
     s.mode = Mode::Play(Play {
         t0: t,
         n,
@@ -129,9 +132,11 @@ pub(super) fn step(f: &mut Fight, k: usize, mut w: Play) {
     let lean = 0.16 * dmath::sin(PI * (b - 0.5)) * smooth(b - 0.5);
     let c = geom::add(lerp(w.from, w.c, smooth(turn)), geom::scale(super::U2, lean));
     take(f, k, c);
-    // (at arm's length, so that all of him is to be seen)
-    let away = mix(NEAR, AWAY, smooth(turn));
-    carry_me(f, k, geom::sub(c, geom::scale(u, away)));
+    // (at arm's length, so that all of him is to be seen; whoever hangs has it beside him)
+    let away = mix(NEAR, if w.hangs { 0.3 } else { AWAY }, smooth(turn));
+    let beside = if w.hangs { BESIDE * smooth(turn) } else { 0.0 };
+    let me = geom::sub(c, geom::scale(u, away));
+    carry_me(f, k, geom::sub(me, geom::scale(keys_side(u), beside)));
     let l = length(b, w.n);
     let n = 10;
     {
@@ -152,8 +157,8 @@ pub(super) fn step(f: &mut Fight, k: usize, mut w: Play) {
         let a = nat[0].a + geom::wrap(q - nat[0].a) * up;
         hand(f, k, 0, mix_at(nat[0].at, top, up), a);
         let beside = at(
-            geom::add(p, geom::scale(keys_side(u), -1.15)),
-            0.5 + 0.35 * dmath::sin(TAU * b).abs(),
+            geom::add(p, geom::scale(keys_side(u), -0.72)),
+            0.7 + 0.35 * dmath::sin(TAU * b).abs(),
         );
         hand(f, k, 1, mix_at(nat[1].at, beside, up), nat[1].a);
         let (x, y) = (nat[0].at, nat[1].at);
@@ -196,6 +201,7 @@ pub(super) fn step(f: &mut Fight, k: usize, mut w: Play) {
         vec![fv(c[0]), fv(c[1]), fv(e[0]), fv(e[1]), iv(w.slips as i64)],
     );
     set_down(f, k);
+    f.brain.accordion[k].t_let = t;
     after(f, k, 1.5);
     f.brain.accordion[k].t_free = t + 1.5 * beat;
     f.brain.accordion[k].fold = Fold::Sprung;

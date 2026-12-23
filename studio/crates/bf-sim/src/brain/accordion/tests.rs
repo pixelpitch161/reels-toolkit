@@ -25,8 +25,13 @@ fn pair(other: &str) -> [FighterCfg; 2] {
 
 /// A rework fight with the Accordion (left) in the form `form`.
 fn rework(pair: &[FighterCfg; 2], seed: u64, form: i64) -> Setup<'_> {
+    with_forms(pair, seed, form, 1)
+}
+
+/// The same, and the enemy in the form `his`.
+fn with_forms(pair: &[FighterCfg; 2], seed: u64, form: i64, his: i64) -> Setup<'_> {
     let mut setup = testing::bare_setup(pair, seed);
-    let forms = Value::List(vec![Value::Int(form), Value::Int(1)]);
+    let forms = Value::List(vec![Value::Int(form), Value::Int(his)]);
     setup
         .rules
         .apply(&BTreeMap::from([
@@ -39,9 +44,14 @@ fn rework(pair: &[FighterCfg; 2], seed: u64, form: i64) -> Setup<'_> {
 
 /// Steps a fight against `other` for `secs`, hands it to `look` after every step, and gives its events and the length
 /// of a beat.
-fn play(other: &str, seed: u64, secs: f64, mut look: impl FnMut(&mut Fight)) -> (Vec<Event>, f64) {
+fn play(other: &str, seed: u64, secs: f64, look: impl FnMut(&mut Fight)) -> (Vec<Event>, f64) {
+    against(other, 1, seed, secs, look)
+}
+
+/// The same against `other` in the form `his`.
+fn against(other: &str, his: i64, seed: u64, secs: f64, mut look: impl FnMut(&mut Fight)) -> (Vec<Event>, f64) {
     let p = pair(other);
-    let setup = rework(&p, seed, FORM);
+    let setup = with_forms(&p, seed, FORM, his);
     let mut f = testing::fight(&setup, false);
     let mut sched = Schedule::new(&mut f);
     for _ in 0..(secs / f.rules.dt) as usize {
@@ -71,6 +81,37 @@ fn low(f: &mut Fight) {
 fn alive(f: &mut Fight) {
     f.balls[1].hp = f.balls[1].hp.max(60.0);
     f.balls[0].hp = f.balls[0].hp.max(40.0);
+}
+
+/// Everybody else in the rosters, in the form a new fight gives them.
+fn others() -> Vec<(String, i64)> {
+    let mut all = parse_roster(include_str!("../../../../bf-content/data/roster.json")).expect("the roster loads");
+    all.extend(
+        parse_roster(include_str!("../../../../bf-content/data/roster_new.json")).expect("the roster loads"),
+    );
+    all.iter()
+        .filter(|c| c.name != NAME)
+        .map(|c| (c.name.clone(), crate::brain::starter::latest_form(&c.name)))
+        .collect()
+}
+
+/// Once THE BIG SQUEEZE has begun nobody takes the Accordion out of it: the video cannot be an accordion without one.
+#[test]
+fn nobody_takes_it_out_of_the_big_squeeze() {
+    let mut wrong = BTreeMap::new();
+    for (other, form) in others() {
+        for seed in 1..=2 {
+            against(&other, form, seed, 40.0, |f| {
+                alive(f);
+                low(f);
+                let on = f.brain.accordion[0].big.is_some();
+                if on && lost(f, 0) {
+                    *wrong.entry(other.clone()).or_insert(0) += 1;
+                }
+            });
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
 }
 
 /// Every clap is on the beat it was announced for, and the glad ones on a half.

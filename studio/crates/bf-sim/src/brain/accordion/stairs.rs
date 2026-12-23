@@ -21,7 +21,7 @@ use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Value;
 
 use super::{
-    At, Fold, Is, V2, after, at, between, blow, broken, carry_me, clamp, face, free, fv, gripped, hand, iv, lerp, lost,
+    At, Fold, Is, Mode, V2, at, between, blow, broken, carry_me, clamp, face, free, fv, gripped, hand, iv, lerp, lost,
     mix, mix_at, natural, on_beat, reach, release, seen_at, set_down, set_fold, smooth, soft_blow, sway, take,
 };
 use crate::fight::{Fight, radius};
@@ -78,9 +78,8 @@ pub(super) fn start(f: &mut Fight, k: usize) {
     let (t, beat) = (on_beat(f, k), f.rules.beat);
     let from = f.balls[k].p;
     let foe = f.balls[1 - k].p;
-    // the foot is on the side it is on already
-    let x = geom::dot(geom::sub(from, foe), super::U2) + f.rng.uniform(-0.5, 0.5);
-    let side = if x >= 0.0 { 1.0 } else { -1.0 };
+    // the top is on the side away from its own name on the screen
+    let side = if k == 0 { -1.0 } else { 1.0 };
     let s = &mut f.brain.accordion[k];
     s.falls += 1;
     let n = s.falls;
@@ -335,8 +334,11 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             q.t_slam[o] = t;
             q.t_flown[o] = t;
             q.slam_armed[o] = false;
-            after(f, k, 0.5);
-            f.brain.accordion[k].t_free = t + 1.25 * beat;
+            // it still stands there, its arms round nobody
+            let s = &mut f.brain.accordion[k];
+            s.t_let = t;
+            s.mode = Mode::Sulk { t1: t + 0.9 * beat };
+            s.t_free = t + 1.25 * beat;
             blow(f, k, post.p, DMG_POST, "post");
             return;
         }

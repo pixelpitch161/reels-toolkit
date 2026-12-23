@@ -83,10 +83,10 @@ const BOX: f64 = 0.78;
 const BOX_MORE: f64 = 1.5;
 /// How far away he is when a board flies out for him instead, how far it goes, the beat it is there.
 const FAR: f64 = 2.75;
-const REEL_MOST: f64 = 4.6;
+const REEL_MOST: f64 = 5.4;
 const THERE: f64 = 1.5;
 /// Beats he stays folded or sprung when it leaves him alone.
-const POPS: f64 = 12.0;
+const POPS: f64 = 8.0;
 /// Beats it hugs itself when nobody was there.
 const SULK: f64 = 1.0;
 /// Beats of strolling after a squeeze, and after a tune (its own dice add a little).
@@ -97,11 +97,14 @@ const ROOTED: f64 = 0.35;
 const BETWEEN: i64 = 2;
 /// Beats the low special leaves the enemy for a special of its own.
 const THEIRS: f64 = 7.0;
+/// Beats an earned one waits after the enemy has begun one of his, and after it had him in its hands for long.
+const AFTER_THEIRS: f64 = 4.0;
+const BREATH: f64 = 4.0;
 /// The smallest ring its specials fit in (SOPRILLO SAX's SMALL WORLD shrinks it).
 pub const ROOM: f64 = 2.95;
 /// The share of a fight it may hold its enemy, and the beats a fight is taken to last at least when that is counted.
-pub const HELD_MOST: f64 = 0.29;
-const FIGHT_BEATS: f64 = 84.0;
+pub const HELD_MOST: f64 = 0.30;
+const FIGHT_BEATS: f64 = 80.0;
 /// An enemy that was let go in the middle of a move of its own catches up with that move no faster than this (ring
 /// units a second), for so many seconds.
 const LEASH: f64 = 13.0;
@@ -111,8 +114,8 @@ const DAZE: f64 = 0.05;
 
 /// Balance: see the numbers in `docs/studio/HANDOFF.md`. Every damage number times [`TUNE`], and every hit on it
 /// counts [`FRAIL`] times.
-pub(crate) const TUNE: f64 = 2.15;
-pub(crate) const FRAIL: f64 = 1.38;
+pub(crate) const TUNE: f64 = 2.2;
+pub(crate) const FRAIL: f64 = 1.45;
 const DMG_FOLD: f64 = 3.0;
 const DMG_SPRING: f64 = 2.6;
 const DMG_ROPE: f64 = 2.6;
@@ -329,6 +332,8 @@ pub struct State {
     misses: i64,
     owed: i64,
     last: Kind,
+    /// Whether its last clap was one he ran into.
+    glad: bool,
     t_free: f64,
     /// How hard its blows are in this fight ([`DAY`]).
     day: f64,
@@ -342,8 +347,9 @@ pub struct State {
     pub(super) held: f64,
     /// Where the enemy it let go was a step ago, and until when that matters ([`LEASH`]).
     leash: Option<(V2, f64)>,
-    /// When the enemy's last special began.
+    /// When the enemy's last special began; when it last let go of him after a tune or a special.
     t_theirs: f64,
+    t_let: f64,
     /// How he looks: his two ends, his arch, his turn, how many pleats; the heights; how much air is out of it.
     is: Is,
     ends: [At; 2],
@@ -623,6 +629,11 @@ pub(super) fn busy(f: &Fight, k: usize) -> bool {
     on(f, k) && (special(s) || s.foe.is_some())
 }
 
+/// Whether its THE BIG SQUEEZE is under way: it lies flat on the floor, or is the clasp of the video.
+pub(super) fn squeezes(f: &Fight, k: usize) -> bool {
+    on(f, k) && f.brain.accordion[k].big.is_some()
+}
+
 /// The first step of a fight.
 fn ready(f: &mut Fight, k: usize) {
     if f.brain.accordion[k].ready {
@@ -641,6 +652,7 @@ fn ready(f: &mut Fight, k: usize) {
         seen,
         t_pose: -1.0,
         t_theirs: f64::NEG_INFINITY,
+        t_let: f64::NEG_INFINITY,
         ahead: 0.35,
         wide: IDLE_W,
         th: angle(to),
@@ -672,7 +684,13 @@ fn due(f: &Fight, k: usize) -> bool {
     let low = !b.low_done && b.hp < f.rules.low_hp && !their_turn(f, k);
     let s = &f.brain.accordion[k];
     let earned = s.n >= s.owed && b.ready.iter().flatten().any(|r| f.t + 0.5 * f.rules.beat >= *r);
-    f.rules.a >= ROOM && (low || (earned && may_hold(f, k, dolls::HELD)))
+    f.rules.a >= ROOM && (low || (earned && rested(f, k) && may_hold(f, k, dolls::HELD)))
+}
+
+/// Whether an earned special may come now: not right after one of the enemy's, nor right after a long hold of its own.
+fn rested(f: &Fight, k: usize) -> bool {
+    let (s, beat) = (&f.brain.accordion[k], f.rules.beat);
+    f.t + 1e-6 >= (s.t_theirs + AFTER_THEIRS * beat).max(s.t_let + BREATH * beat)
 }
 
 /// Whether it may have its enemy in hand for `beats` more: less than [`HELD_MOST`] of the fight.
@@ -755,6 +773,7 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
             !idle(s)
                 || s.n < s.owed
                 || !free(f, 1 - k)
+                || !rested(f, k)
                 || !may_hold(f, k, dolls::HELD)
                 || (both_due(f, k) && s.earned == Some(Special::Dolls))
         }
@@ -762,6 +781,7 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
             !idle(s)
                 || s.n < s.owed
                 || !free(f, 1 - k)
+                || !rested(f, k)
                 || !may_hold(f, k, stairs::HELD)
                 || (both_due(f, k) && s.earned != Some(Special::Dolls))
         }
@@ -776,8 +796,7 @@ fn their_turn(f: &Fight, k: usize) -> bool {
 
 /// Whether ACCORDION `k` has its enemy in its hands, in the air or in a special: its enemy's own specials wait.
 pub fn holds(f: &Fight, k: usize) -> bool {
-    let s = &f.brain.accordion[k];
-    on(f, k) && (s.foe.is_some() || s.big.is_some())
+    busy(f, k)
 }
 
 /// How hard a blow comes out: its own dice. Without them every fight of a pair ends much alike, and the app's
@@ -1053,7 +1072,8 @@ fn hug(f: &mut Fight, k: usize, mut g: Hug) {
     let left = g.t_clap - t;
     let grown = (GROW * f.brain.accordion[k].tunes as f64).min(GROWN);
     // he runs into its arms: it is just glad
-    if g.off.is_none() && g.kind != Kind::Glad && b > 0.4 && left > 0.75 * beat && d < 1.35 && free(f, o) {
+    let again = f.brain.accordion[k].glad;
+    if g.off.is_none() && g.kind != Kind::Glad && !again && b > 0.4 && left > 0.75 * beat && d < 1.35 && free(f, o) {
         let half = 0.5 * beat;
         let t1 = g.t0 + (((t + SHUTS - g.t0) / half).ceil()) * half;
         if t1 < g.t_clap - 1e-6 {
@@ -1262,6 +1282,7 @@ fn clasp(f: &mut Fight, k: usize, kind: Kind) {
     let s = &mut f.brain.accordion[k];
     s.claps += 1;
     s.misses = 0;
+    s.glad = kind == Kind::Glad;
     let first = s.claps == 1;
     if s.me.is_none() {
         let me = f.balls[k].p;
@@ -1626,7 +1647,12 @@ fn listen(f: &mut Fight, k: usize) {
         .map(|e| e.t);
     f.brain.accordion[k].seen = f.events.len();
     if let Some(t) = theirs {
-        f.brain.accordion[k].t_theirs = t;
+        let s = &mut f.brain.accordion[k];
+        s.t_theirs = t;
+        // he takes a deep breath for it, and is round again
+        if s.fold == Fold::Folded && s.foe.is_none() && s.flight.is_none() {
+            pop(f, k, 1);
+        }
     }
 }
 
