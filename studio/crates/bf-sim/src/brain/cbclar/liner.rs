@@ -24,7 +24,7 @@ const STOPS: f64 = 8.0;
 /// The enemy stares, runs at it, and may still do so until.
 const STARES: f64 = 6.0;
 const RUNS: f64 = 7.0;
-const TRIES: f64 = 8.4;
+const TRIES: f64 = 9.0;
 /// The tug's tiny pull, the ship's way to the near ropes, the tyre on the hull, the anchor, the peep, the end.
 const PULLS: f64 = 9.0;
 const PUSHES: [f64; 3] = [10.0, 11.0, 12.0];
