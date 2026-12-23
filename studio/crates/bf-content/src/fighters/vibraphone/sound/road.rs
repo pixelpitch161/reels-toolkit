@@ -244,14 +244,14 @@ fn smack(d: &mut Desk, e: &Event, tune: [usize; 4], bars_n: usize) -> Result<(),
         // into the floor: a dull thump, home struck dead; the note itself comes when the pancake lets go
         d.say(noises::deeper(&bars::dead(s.at(1), 0.9)), t, 2.2);
         d.fx(noises::wool(1.0, seed), t, 0.62);
-        d.fx(synth::thud(0.3, 120.0, 46.0, seed), t, 0.45);
+        d.fx(noises::blow(0.3, 120.0, 46.0, seed), t, 0.45);
         return Ok(());
     }
     // (it rings past the ropes, and is stopped before the song has gone on to another chord)
     let ring = e.f(9).max(t) + 1.1 * d.beat;
     d.say_long(bars::smack_on(&s.home(), 0.95, 0.8), t, 3.2, ring, 0.3);
     d.fx(noises::wool(1.0, seed), t, 0.5);
-    d.fx(synth::thud(0.26, 150.0, 52.0, seed), t, 0.3);
+    d.fx(noises::blow(0.26, 150.0, 52.0, seed), t, 0.3);
     // the bars flip up under it as it flies, from the club outwards: the tune backwards, half as loud
     let (from, to, t1) = ([e.f(3), e.f(4)], [e.f(10), e.f(11)], e.f(9));
     let far = dmath::hypot(to[0] - from[0], to[1] - from[1]).max(0.1);

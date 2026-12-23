@@ -104,7 +104,7 @@ pub(super) fn play(d: &mut Desk, of: &[&Event]) -> Result<(), MusicError> {
                 if e.i(4) == 0 {
                     // thrown: it comes down half a beat later
                     d.fx(noises::wool(1.0, seed + 2), t + 0.5 * beat, 0.32);
-                    d.fx(synth::thud(0.25, 130.0, 48.0, seed), t + 0.5 * beat, 0.24);
+                    d.fx(noises::blow(0.25, 130.0, 48.0, seed), t + 0.5 * beat, 0.24);
                 }
             }
             "vp_verdict" => verdict(d, t, e.i(3), end)?,

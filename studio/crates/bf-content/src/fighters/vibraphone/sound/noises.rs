@@ -311,11 +311,16 @@ pub(super) fn growl(midi: f64, secs: f64) -> Vec<f64> {
     trimmed(y, 0.02, 0.03)
 }
 
+/// [`synth::thud`] with its end faded: by itself it stops a little before it has died away, which is a tick.
+pub(super) fn blow(secs: f64, from: f64, to: f64, seed: u64) -> Vec<f64> {
+    upto(synth::thud(secs, from, to, seed), 0.99 * secs, 0.25 * secs)
+}
+
 /// SNAP: jaws shutting on the two lowest bars, a half step apart, dead under them, and the teeth.
 pub(super) fn snap(midi: f64) -> Vec<f64> {
     let mut x = bars::dead(midi, 1.0);
     add(&mut x, &bars::dead(midi + 1.0, 0.95), 0.004, 0.9);
-    add(&mut x, &synth::thud(0.2, 190.0, 62.0, 77), 0.0, 0.75);
+    add(&mut x, &blow(0.2, 190.0, 62.0, 77), 0.0, 0.75);
     for (i, (f, at)) in [(1150.0, 0.0), (1480.0, 0.007), (960.0, 0.016)].into_iter().enumerate() {
         let n = len(0.045);
         let hiss = synth::bp(&synth::noise(600 + i as u64, n), 0.7 * f, 2.6 * f, 2);
@@ -430,7 +435,7 @@ pub(super) fn sheet(f: f64, size: f64, seed: u64) -> Vec<f64> {
     let size = size.clamp(0.0, 1.0);
     let secs = 0.9 + 0.5 * size;
     let n = len(secs);
-    let mut x = synth::thud(0.5, 2.4 * f, 0.8 * f, seed);
+    let mut x = blow(0.5, 2.4 * f, 0.8 * f, seed);
     x.resize(n, 0.0);
     // the modes of a square plate with free edges, against its lowest
     let modes = [
@@ -534,6 +539,7 @@ mod tests {
             ("arf", arf(62.0)),
             ("growl", growl(53.0, 0.8)),
             ("snap", snap(53.0)),
+            ("a blow", trimmed(blow(0.26, 150.0, 52.0, 2), 1e-5, 1e-5)),
             ("a cap", wool(0.0, 3)),
             ("a ball", wool(1.0, 4)),
             ("in", breath(0.6, true, 5)),
