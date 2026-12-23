@@ -679,6 +679,9 @@ impl PictureCtx {
                     } else if hop {
                         y -= if fin > 0.5 && rh >= 1.4 { 2.0 } else { 1.0 };
                     }
+                    // (opt-in crowd_wave) the stadium wave: up, and lit, seated or not
+                    let (up, lamp) = self.crowd_wave(t, sp[j]);
+                    y -= up;
                     // (opt-in crowd_laugh) heads bob "ha-ha-ha", bodies rock, each at its own phase, seated or not
                     let mut sway = 0.0;
                     if lk > 0.0 {
@@ -718,7 +721,7 @@ impl PictureCtx {
                     };
                     let body: V3 = std::array::from_fn(|c| {
                         // (a crowd that bows is lit: else nobody sees it in the dark)
-                        let lit = 1.0 + 0.9 * tint[j][c] + 0.9 * bow;
+                        let lit = 1.0 + 0.9 * tint[j][c] + 0.9 * bow + lamp;
                         let tn = if v.kind == Kind::Lights { 1.0 } else { tone[c] };
                         np::clip(shirt[c] * tn * spill * lit * (1.0 + 0.25 * lk), 0.0, 255.0)
                     });
