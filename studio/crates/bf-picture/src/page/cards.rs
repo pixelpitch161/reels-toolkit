@@ -1345,7 +1345,7 @@ mod tests {
         assert_eq!(small, [["SUB-CONTRABASS SAX"; 2]]);
     }
 
-    /// Wherever on the page the winner's ball stands, the K.O.'s close-up leaves the photo's panels room, with a
+    /// On whatever row the winner's close-up has the ball, it leaves the photo's panels room, with a
     /// request's answer and end ask, with the end ask alone and with neither: each keeps to the rows they may take,
     /// clear of the ball and of the next panel, and the photo is as tall as [`PHOTO_H`] has it.
     #[test]
@@ -1354,8 +1354,8 @@ mod tests {
         let answer = (Part::Answer, lined([("NOT TODAY,", 2), ("@REQUESTER", 2)]));
         let ask = (Part::Ask, lined(ASK));
         let mut ways = Vec::new();
-        for y in 0..=PAGE_H as i32 {
-            let (_, ball) = camera::to_screen(camera::view([360.0, f64::from(y)], camera::Z_KO), 360.0, f64::from(y));
+        for row in 220..=448 {
+            let ball = f64::from(row);
             for sizes in [&[photo][..], &[photo, ask], &[photo, answer, ask]] {
                 let mut panels = placed(sizes, ball, |_| 0.0);
                 let what = format!("the ball on row {ball:.1}: {panels:?}");

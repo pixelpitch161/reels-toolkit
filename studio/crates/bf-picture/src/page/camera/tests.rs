@@ -1,0 +1,275 @@
+//! The follow cam's tests: what must stay true of its pictures and of how it moves, measured over many whole matches
+//! (every kit, one to four a side, the slowest tempo to the fastest). `cargo test ... page::camera -- --nocapture` prints
+//! what it measured.
+
+use bf_barfight::kit::KITS;
+
+use super::*;
+use crate::page::tests::{MATCHES, name, play};
+
+/// The middle of the free part of the screen, left of the buttons.
+const CENTRE: (f64, f64) = (180.0, 334.0);
+
+/// The matches the camera is measured on: the sample's, and for every number of balls some at the slowest and the
+/// fastest tempo.
+fn many() -> Vec<Match> {
+    let more = (0..40).map(|i| {
+        let (a, b) = (&KITS[(3 * i + 5) % KITS.len()], &KITS[(11 * i + 30) % KITS.len()]);
+        play(
+            a,
+            b,
+            (i % 4) as u8 + 1,
+            [118.0, 76.0, 176.0][i / 4 % 3],
+            7000 + i as u64,
+        )
+    });
+    MATCHES.iter().cloned().chain(more).collect()
+}
+
+/// Each frame of the match at 30 a second from `from` to `to`: its time and its view.
+fn frames(keys: &[CamKey], from: f64, to: f64) -> impl Iterator<Item = (f64, View)> {
+    let (a, b) = ((from * 30.0).ceil() as usize, (to * 30.0).floor() as usize);
+    (a..=b).map(|f| f as f64 / 30.0).map(|t| (t, cam_at(keys, t)))
+}
+
+/// How far a ball `r` round at the page point (`x`, `y`) reaches out of the free part of the screen, in pixels.
+fn out(view: View, [x, y, r]: Circle) -> f64 {
+    let ((sx, sy), r) = (to_screen(view, x, y), r * view.2);
+    [
+        FREE[0] - (sx - r),
+        sx - right_of(sy, r),
+        FREE[1] - (sy - r),
+        sy + r - FREE[3],
+    ]
+    .into_iter()
+    .fold(0.0, f64::max)
+}
+
+/// How far the page point `p` is from the middle of the free part of the screen, in pixels.
+fn off(view: View, p: [f64; 2]) -> f64 {
+    let (x, y) = to_screen(view, p[0], p[1]);
+    dmath::hypot(x - CENTRE.0, y - CENTRE.1)
+}
+
+/// The value a share `u` of the way up the sorted `v`.
+fn part(v: &mut [f64], u: f64) -> f64 {
+    assert!(!v.is_empty());
+    v.sort_by(f64::total_cmp);
+    v[((v.len() - 1) as f64 * u).round() as usize]
+}
+
+/// The share of `v` that is at most `most`.
+fn share(v: &[f64], most: f64) -> f64 {
+    v.iter().filter(|&&x| x <= most).count() as f64 / v.len() as f64
+}
+
+/// What the camera made of some matches.
+#[derive(Default)]
+struct Seen {
+    matches: usize,
+    turns: usize,
+    /// The balls' radius in every frame from the first aim to the K.O., on each aim, on each hit, on the K.O.
+    all: Vec<f64>,
+    aims: Vec<f64>,
+    hits: Vec<f64>,
+    kos: Vec<f64>,
+    /// How far the picture moves from frame to frame while the match is on, and after the K.O.
+    moves: Vec<f64>,
+    after: Vec<f64>,
+    /// How far from the middle of the free part a blow on one ball lands, and the K.O.
+    off: Vec<f64>,
+    ko_off: Vec<f64>,
+    /// The turns that do not show whole what they are about, and how many start with their shooter hidden.
+    cut: Vec<String>,
+    hidden: usize,
+    /// How much closer or farther one picture is than the one before, but the K.O.'s; and the K.O.'s.
+    swing: Vec<f64>,
+    ko_swing: Vec<f64>,
+    /// How long the place of the last ball stays in the picture, in seconds.
+    stay: Vec<f64>,
+    /// The frames in which a shot's head flies, and those in which it is in the picture.
+    flying: usize,
+    seen: usize,
+}
+
+impl Seen {
+    /// Looks at the match `m`.
+    fn look(&mut self, m: &Match) {
+        let (keys, framed) = framed_plan(m);
+        self.matches += 1;
+        let first = m.turns.first().map_or(0.0, |turn| turn.t_aim);
+        let end = m.t_ko.unwrap_or(m.turns.last().map_or(0.0, |turn| turn.t_end));
+        self.all.extend(frames(&keys, first, end).map(|(_, v)| BALL_R * v.2));
+        let views: Vec<(f64, View)> = frames(&keys, 0.0, 60.9).collect();
+        for w in views.windows(2) {
+            let by = way_px(w[0].1, w[1].1);
+            if w[1].0 <= end {
+                &mut self.moves
+            } else {
+                &mut self.after
+            }
+            .push(by);
+        }
+        let ball = |b: usize, r: f64| [m.balls[b].x, m.balls[b].y, r];
+        let mut last: Option<f64> = None;
+        for f in &framed {
+            let turn = &m.turns[f.turn];
+            self.turns += 1;
+            let (aim, hit) = (cam_at(&keys, f.aim), cam_at(&keys, f.hit));
+            self.aims.push(BALL_R * aim.2);
+            self.hits.push(BALL_R * hit.2);
+            let ko = m.t_ko.is_some_and(|t| t >= turn.t_one && t < turn.t_end);
+            let by = |a: f64, b: f64| (a / b).max(b / a);
+            self.swing.extend(last.map(|last| by(last, aim.2)));
+            if ko { &mut self.ko_swing } else { &mut self.swing }.push(by(aim.2, hit.2));
+            last = Some(hit.2);
+            // the shooter and the ring round its target as it aims, every ball it strikes as it strikes
+            let on = struck(blows(turn));
+            let me = ball(turn.ball.expect("a shooter"), BALL_R);
+            let mut whole = vec![(aim, me, "its shooter")];
+            if Filmed::of(&turn.play) != Filmed::Home {
+                whole.extend(ring(m, turn).map(|ring| (aim, ring, "its ring")));
+            }
+            if !ko {
+                whole.extend(on.iter().map(|&b| (hit, ball(b, BALL_R), "a ball it strikes")));
+            }
+            let far = whole
+                .iter()
+                .map(|&(view, c, what)| (out(view, c), what))
+                .max_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((far, what)) = far.filter(|&(far, _)| far > 1.0) {
+                let (n, play) = (turn.n, &turn.play);
+                self.cut
+                    .push(format!("{}: turn {n} ({play:?}) shows {what} {far:.0} px out", name(m)));
+            }
+            if let ([one], false) = (&on[..], ko) {
+                self.off.push(off(hit, [m.balls[*one].x, m.balls[*one].y]));
+            }
+            let start = cam_at(&keys, turn.t_aim);
+            let (x, y) = to_screen(start, me[0], me[1]);
+            self.hidden += usize::from(!clear(x, y, BALL_R * start.2 - 6.0));
+            // the head of a shot that hits
+            if let Some(trace) = turn.traces.first().filter(|tr| !tr.contacts.is_empty()) {
+                for (t, view) in frames(&keys, turn.t_aim, turn.t_one) {
+                    if let Some([x, y]) = shot_pos(trace, turn.t_one, m.clock.bar, t) {
+                        let (x, y) = to_screen(view, x, y);
+                        self.flying += 1;
+                        self.seen += usize::from((SEEN[0]..=SEEN[2]).contains(&x) && (SEEN[1]..=SEEN[3]).contains(&y));
+                    }
+                }
+            }
+        }
+        if let Some(Ko { t, last, .. }) = ko(m) {
+            let (at, v) = (
+                [m.balls[last].x, m.balls[last].y],
+                cam_at(&keys, t + m.clock.bar / 16.0),
+            );
+            self.kos.push(BALL_R * v.2);
+            self.ko_off.push(off(v, at));
+            let gone = (frames(&keys, t, 60.9)).find(|&(_, v)| {
+                let (x, y) = to_screen(v, at[0], at[1]);
+                !(0.0..=W as f64).contains(&x) || !(0.0..=H as f64).contains(&y)
+            });
+            self.stay.extend(gone.map(|(gone, _)| gone - t));
+        }
+    }
+
+    /// What it saw, in words.
+    fn told(&mut self, what: &str) -> String {
+        let row = |label: &str, v: &mut [f64], dec: usize| {
+            let [least, low, mid, high, most] = [0.0, 0.1, 0.5, 0.9, 1.0].map(|u| part(v, u));
+            format!("  {label:44} {least:6.dec$} {low:6.dec$} {mid:6.dec$} {high:6.dec$} {most:6.dec$}\n")
+        };
+        let mut s = format!("{what}: {} matches, {} turns\n", self.matches, self.turns);
+        s += &format!(
+            "  {:44} {:>6} {:>6} {:>6} {:>6} {:>6}\n",
+            "", "least", "10%", "median", "90%", "most"
+        );
+        s += &row("ball radius, every frame of the match, px", &mut self.all, 1);
+        s += &row("ball radius at the aim", &mut self.aims, 1);
+        s += &row("ball radius on the hit", &mut self.hits, 1);
+        s += &row("ball radius at the K.O.", &mut self.kos, 1);
+        s += &row("a blow on one ball, from the middle, px", &mut self.off, 1);
+        s += &row("the K.O., from the middle", &mut self.ko_off, 1);
+        s += &row("the last place in the picture, s", &mut self.stay, 2);
+        s += &row("zoom from picture to picture", &mut self.swing, 2);
+        s += &row("... to the K.O.", &mut self.ko_swing, 2);
+        s += &row("the picture's move, px a frame", &mut self.moves, 1);
+        s += &row("... after the K.O.", &mut self.after, 1);
+        s += &format!(
+            "  at most 8.5 px a frame {:.2}%; dead still {:.1}%; shows all it is about {:.2}%; shooter hidden as its turn starts \
+             {:.1}%; a shot's head in the picture {:.2}%\n",
+            100.0 * share(&self.moves, 8.5),
+            100.0 * share(&self.moves, 1e-9),
+            100.0 * (1.0 - self.cut.len() as f64 / self.turns as f64),
+            100.0 * self.hidden as f64 / self.turns as f64,
+            100.0 * self.seen as f64 / self.flying as f64,
+        );
+        s
+    }
+}
+
+/// The review's numbers for the camera (its report r08, 3.11): the balls are big, bigger on a blow, biggest at the K.O.;
+/// what a turn is about is whole in the free part of the screen and its blow lands in the middle of it; nothing whips and
+/// nothing lunges.
+#[test]
+fn the_pictures_hold_what_they_must() {
+    let matches = many();
+    for balls in 1..=4 {
+        let mut some = Seen::default();
+        matches
+            .iter()
+            .filter(|m| m.settings.balls == balls)
+            .for_each(|m| some.look(m));
+        println!("{}", some.told(&format!("{balls} a side")));
+    }
+    let mut all = Seen::default();
+    matches.iter().for_each(|m| all.look(m));
+    println!("{}", all.told("all"));
+    println!("{}", all.cut.join("\n"));
+    let turns = all.turns as f64;
+    assert!(part(&mut all.all, 0.0) >= 16.0, "a ball is too small");
+    assert!(part(&mut all.hits, 0.5) >= 26.0, "the blows are too far off");
+    assert!(part(&mut all.kos, 0.0) >= 35.0, "a K.O. is too far off");
+    assert!(all.cut.len() as f64 <= 0.01 * turns, "turns are cut: {:#?}", all.cut);
+    assert!(part(&mut all.off, 1.0) <= 65.0, "a blow lands off the middle");
+    assert!(part(&mut all.ko_off, 1.0) <= 30.0, "a K.O. is off the middle");
+    assert!(share(&all.moves, 8.5) >= 0.98, "the camera hurries");
+    assert!(
+        all.hidden as f64 <= turns / 8.0,
+        "too many turns start with their shooter hidden"
+    );
+    assert!(part(&mut all.swing, 1.0) <= 1.75, "the camera lunges");
+    assert!(
+        all.seen as f64 >= 0.98 * all.flying as f64,
+        "the camera loses the shots"
+    );
+}
+
+/// The camera never cuts, never moves off the music's grid and never moves with the beat: every glide starts and ends on
+/// an eighth, but the punch, a sixteenth long on a blow; between the glides the picture creeps in and does nothing else; and
+/// the last bar takes it back to the picture the video opened on.
+#[test]
+fn it_glides_on_the_grid_and_comes_home() {
+    for m in many() {
+        let (keys, eighth) = (cam_plan(&m), m.clock.bar / 8.0);
+        let on_grid = |t: f64| (t / eighth - (t / eighth).round()).abs() < 1e-6;
+        for w in keys.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let what = || format!("{}: {a:?} to {b:?}", name(&m));
+            assert!(b.t > a.t, "{} takes no time", what());
+            if b.even {
+                let by = way_px(a.view(), b.view()) / ((b.t - a.t) * 30.0);
+                assert!(b.z >= a.z && by < 0.6, "{} is no creep: {by:.2} px a frame", what());
+            } else if a.view() != b.view() {
+                let punch = (b.t - a.t - eighth / 2.0).abs() < 1e-6 && b.z > a.z;
+                assert!(on_grid(a.t) && (on_grid(b.t) || punch), "{} is off the grid", what());
+            }
+        }
+        for w in frames(&keys, 0.0, 60.99).collect::<Vec<_>>().windows(2) {
+            let by = way_px(w[0].1, w[1].1);
+            assert!(by < 30.0, "{}: {by:.0} px in the frame at {}", name(&m), w[1].0);
+        }
+        assert_eq!(cam_at(&keys, 0.0), cam_at(&keys, 60.99), "{}: the loop", name(&m));
+    }
+}

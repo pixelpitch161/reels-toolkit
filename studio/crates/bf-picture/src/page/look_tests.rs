@@ -1,7 +1,7 @@
 //! The new look's tests (the Bar Fight look plan): the page lit by its mood as look spike 2 measured it, the pool
 //! following the camera, the mood's vignette, the frame's emitters lighting the page, a fresh bite's ember, the
 //! cover standing in relief (its bevel lit from the key, its shadows cast away from it, written cover rising on its
-//! time, at any cover, the same on any thread), the floating balls (drawn no smaller than the floor, their shadows
+//! time, at any cover, the same on any thread), the floating balls (drawn at the zoom, their shadows
 //! cast away from the key and held close under them, the numbers standing on them, the kit's glass wearing the turn and
 //! the states), the shots in light (each fighter's own shape, at the wide zooms too, a dark or a pale side's too, the
 //! heads lighting the page, the hits' sparks, the mood's glow_k applied once), and the specials in light (each one's
@@ -735,7 +735,7 @@ fn kit_balls_sit_where_the_page_puts_them() {
     // first weakened ball at z 1.8 on it while it is sunk: every ball standing on the page (balls::on_page) whose
     // middle the camera shows is in Lit.balls, its middle within 1.5 px of where the follow cam puts it and its radius
     // within 0.5 px of drawn_r(z) shrunk by 0.35 of its sink (balls::glass's, the kit's shrink: a weakened ball is
-    // drawn smaller, under the floor even, ruling R76); every ball Lit.balls shows stands on the page, and no popped
+    // drawn smaller, ruling R76); every ball Lit.balls shows stands on the page, and no popped
     // ball is in it; the weakened ball is sunk all the way (SINK)
     let first = picture_in(0, MOOD);
     let m = first.record();

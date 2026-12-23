@@ -1,13 +1,13 @@
 //! The balls on the page (design 5.1, 5.5, 6.2): each a glass ball the kit draws ([`glass`]: Boxing's ball with the
-//! fighter's instrument in it) at its radius through the zoom, never under [`FLOOR_R`] pixels round (a wide view still
-//! shows its instrument; ruling R66), floating over the page with its shadow under it ([`super::lit`]); the target ring
+//! fighter's instrument in it) at its radius through the zoom ([`drawn_r`]; the follow cam shows none under 16 pixels),
+//! floating over the page with its shadow under it ([`super::lit`]); the target ring
 //! closing in on the aim, a cream ring of light with four ticks and a glow ([`ring`]); a pop (a quarter rest inks in at
 //! the ball's spot over half a beat, [`pops`], and from then stands there in the cover's relief, [`super::relief`]; the
 //! ball's glass is [`super::shatter`]'s); and what happened to a ball besides damage, while it lasts. The kit's glass
 //! wears the ball's turn and two of its states ([`glass`]): it glows while it shoots, from its aim to an eighth after
 //! its one ([`shooting`]), as dim as a lights-out has the room ([`super::lit::lamp`]), and lights the page round it
 //! then ([`shooters`]); it is tinted ice blue while it is frozen, until its skipped turn; and it sinks into the page
-//! while it is weakened (drawn smaller and darker, under the floor even, ruling R76), until it has shot; each state
+//! while it is weakened (drawn smaller and darker, ruling R76), until it has shot; each state
 //! coming in over an eighth and going out over the eighth after it ends. The rest are drawn over it ([`states`]), solid
 //! things as Boxing draws its own (crisp, lit from up on the left, with a dark edge so they read on glass and paper
 //! alike) and light: a dome of glass while it is shielded, until a hit breaks it and its pieces fly; ice over its glass
@@ -32,9 +32,6 @@ use crate::config::{W, ease, lerp, ss};
 use crate::img::{Img, Rgb8};
 use crate::raster::Glow;
 
-/// The least radius a ball is drawn at on the screen, in pixels (ruling R66): a view wide enough to show a ball smaller
-/// still draws it this big, so its instrument reads. The engine's ball stays [`BALL_R`] whatever the view.
-pub(crate) const FLOOR_R: f64 = 14.0;
 /// A frozen ball's tint over its glass and rim, a multiplier a channel: ice blue.
 pub(crate) const FROST: [f64; 3] = [0.78, 0.92, 1.15];
 /// How far a weakened ball sinks into the page (Boxing's `sink`: drawn smaller and darker), and how much of its radius
@@ -172,9 +169,9 @@ impl Lives {
 }
 
 /// The radius a ball is drawn at on the screen through a view at the zoom `z`, in pixels: the engine's ball through the
-/// zoom ([`BALL_R`] times `z`), never under [`FLOOR_R`].
+/// zoom ([`BALL_R`] times `z`). The follow cam never shows one under 16 ([`super::camera`]).
 pub(crate) fn drawn_r(z: f64) -> f64 {
-    (BALL_R * z).max(FLOOR_R)
+    BALL_R * z
 }
 
 /// A ball standing on the page in a frame ([`on_page`]): which ball, its side, its page point and the radius it is
@@ -269,7 +266,7 @@ pub(crate) fn stamp(img: &mut Rgb8, s: &Img<u8>, c: (f64, f64), k: f64) {
 /// ([`drawn_r`]); glowing ([`GLOW`]) while it shoots, from its turn's aim to an eighth after its one (in and out over a
 /// sixteenth), as dim as a lights-out has the room ([`World::dim`]: the kit files the glass's glow in its own post
 /// chain, so it is dimmed here); tinted [`FROST`] while it is frozen and sunk [`SINK`] into the page while it is
-/// weakened (shrunk by 0.35 of that, so under the floor even, ruling R76), each coming in over the eighth from its
+/// weakened (shrunk by 0.35 of that, ruling R76), each coming in over the eighth from its
 /// status and going out over the eighth after the status that ends it ([`Span::shown`]). It casts no shadow of the
 /// kit's (the lit page casts its own, close under it), and its instrument turns with its place as Boxing's does.
 pub(crate) fn glass(w: &World, standing: &[PageBall], view: &View) -> Vec<Ball> {
@@ -676,10 +673,9 @@ fn sharp(arr: &mut Img<f32>, c: (f64, f64), k: f64, col: V3, a: f64) {
 }
 
 /// The turn `k`'s target ring at the picture's time, while it shows: its middle on the screen, its radius (pixels), how
-/// far it has closed (0 to 1) and how much of it shows (0 to 1). As big as its shot's reach ([`ring_of`]), and as much
-/// bigger as the floor draws a ball bigger than the zoom does ([`drawn_r`]), so it stays as far out round a drawn
-/// ball; it closes in on the aim from 2.4 times its size through the aim bar, fading in over the first eighth, and
-/// fades out over the eighth after the one.
+/// far it has closed (0 to 1) and how much of it shows (0 to 1). As big as its shot's reach ([`ring_of`]); it closes in
+/// on the aim from 2.4 times its size through the aim bar, fading in over the first eighth, and fades out over the
+/// eighth after the one.
 fn ring_now(d: &Draw, k: usize) -> Option<((f64, f64), f64, f64, f64)> {
     let (m, p, z) = (d.m(), d.p, d.z());
     let turn = &m.turns[k];
@@ -691,7 +687,7 @@ fn ring_now(d: &Draw, k: usize) -> Option<((f64, f64), f64, f64, f64)> {
     }
     let u = ((p - t0) / (t1 - t0)).clamp(0.0, 1.0);
     let a = ((p - t0) / eighth).min(1.0).min(1.0 - (p - t1).max(0.0) / eighth);
-    let rad = (r * z + drawn_r(z) - BALL_R * z) * (1.0 + RING_OPEN * (1.0 - ease(u)));
+    let rad = r * z * (1.0 + RING_OPEN * (1.0 - ease(u)));
     Some((d.at(x, y), rad, u, a))
 }
 

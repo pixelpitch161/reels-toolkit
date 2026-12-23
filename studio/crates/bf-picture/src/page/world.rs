@@ -46,11 +46,11 @@ const VIGNETTE: (f64, f64, f64) = (0.55, 0.5, 0.47);
 /// The kit's scrim over the top of the frame (its post chain's `post::top_scrim(0.45, 100, 90)`).
 const KIT_SCRIM: (f64, f64, f64) = (0.45, 100.0, 90.0);
 /// The least radius, in pixels, the kit renders an instrument at inside a ball: the kit's value for a whole-page view.
-/// It holds only under about 10 pixels (a long line-up's card balls, a ball growing in), so the balls at the size floor
-/// keep Boxing's instrument to ball proportion.
+/// It holds only under about 10 pixels (a long line-up's card balls, a ball growing in), so the balls on the page keep
+/// Boxing's instrument to ball proportion.
 const SPRITE_MIN: u32 = 8;
-/// Balls drawn smaller than this radius, in pixels, are drawn at twice the size and box-filtered down: the size floor's
-/// balls, and a weakened one shrunk under it, get a smooth rim. No more than that: a look's own sprite may stop short
+/// Balls drawn smaller than this radius, in pixels, are drawn at twice the size and box-filtered down: the card's balls,
+/// and a weakened one shrunk under it, get a smooth rim. No more than that: a look's own sprite may stop short
 /// of twice its size (the TRUMPET's stops at radius 19, Boxing's own sizes), and a supersampled ball shows it at half.
 pub(super) const SUPERSAMPLE_BELOW: f64 = 16.0;
 
