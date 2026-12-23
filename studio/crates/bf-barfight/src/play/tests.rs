@@ -591,7 +591,7 @@ fn turns_hold_together() {
                     .collect();
                 let odd = |h: &&Hit| h.shielded || matches!(h.kind, HitKind::FlyOn(_) | HitKind::ThrownBack);
                 let took: f64 = blows.iter().map(|h| h.damage).sum();
-                if t.hp[aim.ball] > 0.0 && !blows.iter().any(|h| odd(h)) {
+                if t.hp[aim.ball] > 0.0 && !blows.iter().any(odd) {
                     assert!(
                         (least - 1e-9..=most + 1e-9).contains(&took),
                         "{at}: {took}, {least} to {most}"

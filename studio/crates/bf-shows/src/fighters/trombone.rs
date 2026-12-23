@@ -2,13 +2,13 @@
 //! paints with a brush as long as a lane, whose handle is its own slide. All four come from its new world in Boxing (HMM.,
 //! SAD TROMBONE, LOOK DOWN, JUST PAINT), told anew for a page that lies on a counter.
 //!
-//! - Ordinary, Slide lance (pierce): twirls the brush and paints one wet stroke right up to the enemy: SPLAT. It steps back,
+//! - Ordinary, Hmm.: twirls the brush and paints one wet stroke right up to the enemy: SPLAT. It steps back,
 //!   hmm, and adds what was missing: a moustache, or a gold picture frame.
 //! - LV2, SAD TROMBONE (big ring): paints a giant sad face on the page round the enemy; its ball is the nose. Honk, and wah,
 //!   wah, wah, waaah: the face gets sadder and cries the whole ring wet.
-//! - LV3, POWER SLIDE (2 shots): paints a black hole under the enemy, and the hole is real. It looks down, falls in, and a
+//! - LV3, LOOK DOWN (2 shots): paints a black hole under the enemy, and the hole is real. It looks down, falls in, and a
 //!   beat later it falls out of the sky, back onto the page.
-//! - LOW, PEDAL TONE (crash): paints a tunnel and a railway. Nothing happens. Then a real steam train comes out of the
+//! - LOW, JUST PAINT (crash): paints a tunnel and a railway. Nothing happens. Then a real steam train comes out of the
 //!   paint, and the enemy bounces along over all its wagons.
 
 use bf_picture::page::strike::geom::{
@@ -151,7 +151,7 @@ fn twirls(fx: &mut Fx, s: &Strike, aim: f64, wet: Col, until: f64) {
 /// How big the brush is.
 const REACHES: f64 = 0.92;
 
-// ---- Slide lance: one stroke, and what was missing
+// ---- Hmm.: one stroke, and what was missing
 
 fn slide_lance(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
@@ -630,7 +630,7 @@ fn sad_face(fx: &mut Fx, s: &Strike) {
     }
 }
 
-// ---- POWER SLIDE: look down
+// ---- LOOK DOWN: the hole is real
 
 /// When the hole is painted, in beats; when it is pulled shut; how long the ball falls from the sky.
 const DIGS: (f64, f64) = (-2.0, -0.55);
@@ -851,7 +851,7 @@ fn spatter(fx: &mut Fx, s: &Strike) {
     }
 }
 
-// ---- PEDAL TONE: just paint
+// ---- JUST PAINT: and a real train comes out of it
 
 /// When the tunnel and the rails are painted, in beats; when the train comes out; how fast it goes before and after the
 /// blow, balls a beat.

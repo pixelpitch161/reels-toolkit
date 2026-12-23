@@ -6,7 +6,7 @@
 //!   and spins it like a top; the shako comes down on its head.
 //! - LV2, HORN FLASH (fan): what a crowd throws into a bell that big (a rubber duck, a sneaker, a paper cup, a tennis
 //!   ball, a banana skin) goes in on the eighths, glup, glup; then the bell swings round and coughs it all up, each thing
-//!   landing as what it is.
+//!   landing as what it is. What flew at nobody is stuck, and drops out last, with a hiccup each.
 //! - LV3, DOUBLE TIME (2 shots): its marching trousers mark time under it, run off without it, kick the enemy with the
 //!   left boot, then with the right, find that nobody is in them, and run home.
 //! - LOW, COMPANY FRONT (wave): a whole row of marching notes with sousaphones round them falls in, steps off with the left
@@ -927,33 +927,66 @@ fn horn_flash(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// The `i`th thing that was stuck: a hiccup, and it drops out of the bell that points to `aim`, and lies before it.
+/// The `i`th thing that was stuck: a hiccup, and it drops out of the bell that points to `aim`, hops on, lower and lower,
+/// and lies there in the middle of the page.
 fn drops_out(fx: &mut Fx, s: &Strike, i: usize, aim: f64) {
     let since = s.since(drops(s, i));
     if since < 0.0 {
         return;
     }
     let what = kind(s, s.shots.len() + i);
+    let n = i as f64;
     let side = if i.is_multiple_of(2) { 1.0 } else { -1.0 };
     let from = polar(s.me, aim, 2.4);
-    let rest = off(from, aim, 0.95 - 0.3 * (i / 2) as f64, side * (0.75 + 0.55 * i as f64));
-    let (falls, again) = (seg(since, 0.0, 0.3), seg(since, 0.3, 0.46));
-    let p = along(from, rest, falls);
-    let hop = 0.8 * bump(falls) + 0.3 * bump(again);
-    let lies = if what == CUP { side * PI / 2.0 * falls } else { 0.0 };
+    // (into the picture, which has gone on to the enemy's side, but not up to anybody)
+    let rest = [
+        (2.0 + 0.45 * n, side * (0.7 + 0.5 * n)),
+        (1.5 + 0.3 * n, side * (0.5 + 0.4 * n)),
+        (2.0 + 0.45 * n, -side * (0.7 + 0.5 * n)),
+        (1.1, side * (0.5 + 0.5 * n)),
+    ]
+    .map(|(on, out)| off(from, aim, on, out))
+    .into_iter()
+    .find(|p| s.foes.iter().chain(s.mates.iter()).all(|f| dist(f.at, *p) > 2.1))
+    .unwrap_or(off(from, aim, 1.1, 0.6 * side));
+    // three hops: how far it has come with each, and how high they are
+    let hops = [(0.0, 0.28, 0.46, 0.9), (0.28, 0.5, 0.34, 0.5), (0.5, 0.64, 0.2, 0.2)];
+    let (mut on, mut high, mut flat) = (0.0, 0.0, 0.0);
+    for (k, (t0, t1, share, up_)) in hops.into_iter().enumerate() {
+        let u = seg(since, t0, t1);
+        on += share * u;
+        high += up_ * bump(u);
+        flat += fade(since - t1, 0.1) * up_;
+        let down = along(from, rest, on);
+        fx.dust(
+            down,
+            0.8,
+            seg(since, t1 - 0.02, t1 + 0.3),
+            s.seed + 200 + 5 * i as u64 + k as u64,
+        );
+    }
+    let p = along(from, rest, on);
+    let lies = if what == CUP { side * PI / 2.0 * on } else { 0.0 };
     thing(
         fx,
         what,
-        up((p.0, p.1 - 0.4 * hop), 0.8 + hop + 1.4 * (1.0 - falls)),
-        side * TAU * (falls - 1.0) * 0.5 + lies + 0.12 * ring(since - 0.46, 3.0, 0.6),
-        lerp(0.62, 0.96, falls),
+        up((p.0, p.1 - 0.4 * high), 0.8 + high + 1.4 * (1.0 - on)),
+        side * TAU * (on - 1.0) + lies + 0.14 * ring(since - 0.64, 3.0, 0.6),
+        lerp(0.62, 0.96, seg(on, 0.0, 0.4)),
         s.dir(),
-        fade(since - 0.3, 0.14),
+        flat,
     );
-    fx.dust(rest, 0.9, seg(since, 0.28, 0.6), s.seed + 200 + i as u64);
     if what == DUCK {
         // quack
-        fx.blast(up(from, MID + 0.6), aim, 1.9, 1.0, YELLOW, (since - 0.02) / 0.34, 3);
+        fx.blast(
+            up((rest.0, rest.1 - 0.4), MID + 0.6),
+            aim,
+            1.9,
+            1.0,
+            YELLOW,
+            (since - 0.7) / 0.34,
+            3,
+        );
     }
 }
 

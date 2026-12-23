@@ -11,6 +11,8 @@
 //! - The video's last bar is the next fight's bill, still empty ([`Bill::next`]): two dotted circles with a question
 //!   mark in each. Over its last beat the inks run out, the balls drop on and the title falls, to hit on frame 0: the
 //!   video does not end, it starts the next fight.
+//! - A fight somebody asked for has their comment on a slip of paper over its foot ([`Asked`]), so whoever sees it knows
+//!   that asking works.
 //!
 //! What does not move is painted once and kept ([`Painted`]); the rest is drawn on the finished frame.
 
@@ -21,13 +23,14 @@ use bf_barfight::{Match, Side};
 use bf_core::dmath;
 use bf_core::roster::team_name;
 
-use super::cards::{FILLS_AT, OpeningTimes, Times};
+use super::cards::{FILLS_AT, OpeningTimes};
+use super::glass::Drink;
 use super::letters::{Poster, TITLE_RED};
 use super::lit::vnoise;
-use super::paint::{self, CREAM, Glass, INK, Ink, Layer, Letters, PAPER, RED, Stand, dither, disc, fat, mix, over};
+use super::paint::{self, CREAM, Glass, INK, Ink, Layer, Letters, PAPER, RED, Stand, disc, dither, fat, mix, over};
 use super::paper::clef_strokes;
 use super::photo::ask;
-use super::{BarArt, BarPicture, balls, camera};
+use super::{BarArt, BarPicture, RequestArt, balls, camera};
 use crate::bold::opening;
 use crate::bold::px::{self, Surface};
 use crate::camera::V3;
@@ -99,8 +102,19 @@ const PLANS: [Plan; 4] = [
         vs: (180.0, 334.0),
     },
 ];
-/// The balls and rows of three a side with somebody's comment pinned over the bill's foot.
-const WITH_COMMENT: (f64, [f64; 3], f64) = (28.0, [228.0, 300.0, 372.0], 300.0);
+/// The same with somebody's comment on the bill's foot, by how many balls a side has: a ball's glass's radius, the rows
+/// (one a side: the opening side's ball's and the other's), and VS's row.
+const WITH_COMMENT: [(f64, &[f64], f64); 4] = [
+    (45.0, &[256.0, 370.0], 306.0),
+    (38.0, &[246.0, 354.0], 302.0),
+    (28.0, &[228.0, 300.0, 372.0], 300.0),
+    (21.0, &[224.0, 281.0, 338.0, 395.0], 308.0),
+];
+/// The slip with the comment: its box, how far in its letters stand, the rows of its three lines from its top, and how
+/// many letters a line holds.
+const ASKED: ([i32; 4], i32, [i32; 3], usize) = ([20, 436, 296, 498], 10, [7, 24, 41], 21);
+/// What it says where nobody wrote more than a name.
+const ASKED_ONLY: &str = "ASKED FOR THIS FIGHT";
 
 /// The title, and its middle.
 const TITLE: Poster = Poster {
@@ -112,7 +126,7 @@ const TITLE: Poster = Poster {
     turn: -0.045,
     tones: TITLE_RED,
 };
-const TITLE_AT: (f64, f64) = (180.0, 131.0);
+const TITLE_AT: (f64, f64) = (180.0, 132.0);
 /// The names: the row of their top; the least room between the two; how far down a second line of big letters goes,
 /// and with it all that stands under the names.
 const NAMES_Y: f64 = 170.0;
@@ -127,7 +141,7 @@ const SPLAT: (V3, V3) = ([198.0, 20.0, 26.0], [60.0, 8.0, 14.0]);
 /// A number's box, and how far out from its ball's middle it stands, of the ball's whole reach, across and up.
 const NUMBER: ((usize, usize), (f64, f64)) = ((17, 20), (0.80, 0.74));
 /// The empty bill's two circles: their middles, their radius, how many dots each has and the question marks' size.
-const EMPTY: ([(f64, f64); 2], f64, u32, u32) = ([(92.0, 290.0), (268.0, 290.0)], 68.0, 34, 13);
+const EMPTY: ([(f64, f64); 2], f64, u32, u32) = ([(96.0, 290.0), (264.0, 290.0)], 68.0, 34, 13);
 
 /// How far over its place on the photo the ask's mat lies on the empty bill, and in how many beats it slides away as
 /// the bill fills up.
@@ -138,6 +152,8 @@ const ASK_GOES: f64 = 0.35;
 /// long they take.
 const HALVES_FLY: f64 = 0.6;
 const BALLS_DROP: (f64, f64) = (0.04, 0.55);
+/// From when until when in its fall a ball's glass fills with its side's soda.
+const POURED: (f64, f64) = (0.25, 0.85);
 /// How many beats after the tear the balls have all landed and the halves have gone.
 pub(super) const TORN_AFTER: f64 = 0.6;
 /// How many seconds the next bill takes to push the last picture up and out.
@@ -173,6 +189,7 @@ pub(super) struct Bill {
     vs: f64,
     names: [Name; 2],
     inks: [Ink; 2],
+    asked: Option<Asked>,
     foot: f64,
     /// Whether the balls wear their numbers.
     numbered: bool,
@@ -218,15 +235,28 @@ impl Bill {
         // one a side: where side B opens the plan is seen in a mirror, so the opening side's ball stands on top
         let mirrored = n == 1 && m.opener == Side::B;
         let flip = |x: f64| if mirrored { W as f64 - x } else { x };
-        let comment = art.request.is_some() && n == 3;
-        let (r, vs_y) = if comment { (WITH_COMMENT.0, WITH_COMMENT.2) } else { (plan.r, plan.vs.1) };
+        let asked = art.request.as_ref().and_then(Asked::of);
+        let (with_r, with_rows, with_vs) = WITH_COMMENT[n - 1];
+        let (r, vs_y) = if asked.is_some() {
+            (with_r, with_vs)
+        } else {
+            (plan.r, plan.vs.1)
+        };
         let vs_at = (flip(plan.vs.0), vs_y + down);
         let spots = (0..2 * n)
             .filter_map(|k| {
                 let side = if k % 2 == 0 { m.opener } else { m.opener.other() };
                 let ball = *teams[side.index()].get(k / 2)?;
-                let row = if comment { WITH_COMMENT.1[k / 2] } else { plan.rows[k % 2][k / 2] };
-                let x = if n == 1 { flip(plan.columns[k]) } else { plan.columns[side.index()] };
+                let row = match (&asked, n) {
+                    (Some(_), 1) => with_rows[k],
+                    (Some(_), _) => with_rows[k / 2],
+                    _ => plan.rows[k % 2][k / 2],
+                };
+                let x = if n == 1 {
+                    flip(plan.columns[k])
+                } else {
+                    plan.columns[side.index()]
+                };
                 Some(Spot {
                     ball,
                     side,
@@ -244,6 +274,7 @@ impl Bill {
             vs: given.map_or(times.vs, |o| o.vs),
             names,
             inks: light,
+            asked,
             foot: if n == 4 { LONG_FOOT } else { EDGES[3] } + down,
             numbered: ko_turns(&m.clock).len() > 1,
             painted: OnceLock::new(),
@@ -263,7 +294,6 @@ impl Bill {
             r: self.r * k,
             ring: (self.ring * k).round(),
             bright: 1.0 + 0.5 * glow,
-            drink: None,
             out: false,
         }
     }
@@ -306,7 +336,14 @@ impl Bill {
                 let (m, n) = paint::ring(far, far + 7.0 * (1.0 - q) + 1.5);
                 let at = (spot.at.0 as i32 - n, spot.at.1 as i32 - n);
                 over(img, &m, at, ink.light, (1.0 - q) * 0.95);
-                paint::drops(img, spot.at, ink.col, (far * 0.98, 4.0 * (1.0 - q) + 0.6), 10, 40 + i as u64);
+                paint::drops(
+                    img,
+                    spot.at,
+                    ink.col,
+                    (far * 0.98, 4.0 * (1.0 - q) + 0.6),
+                    10,
+                    40 + i as u64,
+                );
             }
             let off = (5.0 + hop * 0.5 + (k - 1.0) * 12.0, 8.0 + hop + (k - 1.0) * 20.0);
             let at = (spot.at.0, spot.at.1 - hop);
@@ -319,11 +356,19 @@ impl Bill {
         }
         for (i, spot) in self.spots.iter().enumerate() {
             let u = since(spot.note);
-            let punch = if (0.0..0.3).contains(&u) { 0.6 * dmath::exp(-u / 0.06) } else { 0.0 };
+            let punch = if (0.0..0.3).contains(&u) {
+                0.6 * dmath::exp(-u / 0.06)
+            } else {
+                0.0
+            };
             self.number(img, log, spot, i, 1.0 + punch, hop);
         }
         // the title hit on frame 0, each note shakes it a little, VS hard
-        let notes = self.spots.iter().enumerate().map(|(i, s)| (since(s.note), 1.6, i as u64));
+        let notes = self
+            .spots
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (since(s.note), 1.6, i as u64));
         let (dx, dy) = [(since(0.0), 4.0, 0), (uv, 7.0, 2)]
             .into_iter()
             .chain(notes)
@@ -344,22 +389,33 @@ impl Bill {
             }
         }
         let (from, long) = BALLS_DROP;
-        let e = 1.0 - dmath::pow(1.0 - ((u - from) / long).clamp(0.0, 1.0), 2.2);
+        let fall = ((u - from) / long).clamp(0.0, 1.0);
+        let e = 1.0 - dmath::pow(1.0 - fall, 2.2);
         let up = dmath::sin(dmath::PI * e);
         for (i, spot) in self.spots.iter().enumerate() {
             let b = &pic.m.balls[spot.ball];
             let page = camera::to_screen(view, b.x, b.y);
-            let r = lerp(self.r, balls::drawn_r(view.2), e);
             let at = (
                 lerp(spot.at.0, page.0, e),
                 lerp(spot.at.1, page.1, e) - 46.0 * up * (0.5 + 0.09 * i as f64),
             );
-            let glass = Glass {
-                r,
-                ring: lerp(self.ring, 4.0_f64.min(self.ring), e).round(),
-                ..self.glass(pic, spot, 1.0, 0.0)
+            let (off, dark) = ((4.0 + 10.0 * up, 6.0 + 22.0 * up), 0.5);
+            let on_paper = self.glass(pic, spot, 1.0, 0.0);
+            if fall <= 0.0 {
+                on_paper.draw(img, at, off, dark);
+                continue;
+            }
+            // in the air it is the page's own glass, and its soda shoots up in it: full, and still slopping, as it lands
+            let r = lerp(on_paper.reach(), balls::drawn_r(view.2), e);
+            paint::soft_disc(img, (at.0 + off.0, at.1 + off.1), r, 4.0, dark);
+            let full = ease((fall - POURED.0) / (POURED.1 - POURED.0));
+            let drink = Drink {
+                tilt: 0.5 * (1.0 - fall) * if spot.side == Side::A { 1.0 } else { -1.0 },
+                wave: lerp(3.5, 1.0, fall),
+                bubbles: 9,
+                ..Drink::still(full)
             };
-            glass.draw(img, at, (4.0 + 10.0 * up, 6.0 + 22.0 * up), 0.5);
+            paint::page_glass(img, pic, spot.side, (at, r), drink, t);
         }
     }
 
@@ -403,7 +459,11 @@ impl Bill {
                 over(img, &m, (at.0.round() as i32 - n, at.1.round() as i32 - n), INK, 1.0);
             }
             let hop = b - 1.0 - k as f64;
-            let hop = if (0.0..0.5).contains(&hop) { 9.0 * dmath::sin(hop / 0.5 * dmath::PI) } else { 0.0 };
+            let hop = if (0.0..0.5).contains(&hop) {
+                9.0 * dmath::sin(hop / 0.5 * dmath::PI)
+            } else {
+                0.0
+            };
             let mark = Letters {
                 face: (RED, [150.0, 14.0, 20.0]),
                 ink: 3,
@@ -436,12 +496,16 @@ impl Bill {
                 let up = 60.0 * (1.0 - v);
                 let k = 1.0 + 1.1 * dmath::pow(1.0 - v, 1.6);
                 let at = (spot.at.0, spot.at.1 - 0.6 * up);
-                self.glass(pic, spot, k, 0.0).draw(img, at, (5.0 + 0.4 * up, 8.0 + up), 0.5);
+                self.glass(pic, spot, k, 0.0)
+                    .draw(img, at, (5.0 + 0.4 * up, 8.0 + up), 0.5);
             }
         }
         self.letters(img, log, 1.0);
         if fill > 0.72 {
             self.names(img);
+            if let Some(asked) = &self.asked {
+                asked.lay(img);
+            }
             for (i, spot) in self.spots.iter().enumerate() {
                 self.number(img, log, spot, i, 1.0, 0.0);
             }
@@ -533,7 +597,10 @@ impl Bill {
             spot.at.1 + if spot.low { whole * up } else { -whole * up } - hop,
         );
         let card = paint::grown(&paint::slab(w, h, &[]), punch);
-        let at = ((c.0 - card.w as f64 / 2.0).round() as i32, (c.1 - card.h as f64 / 2.0).round() as i32);
+        let at = (
+            (c.0 - card.w as f64 / 2.0).round() as i32,
+            (c.1 - card.h as f64 / 2.0).round() as i32,
+        );
         paint::shadow(img, &card, at, (2, 3), 1, 0.5);
         over(img, &fat(&card, 2), (at.0 - 2, at.1 - 2), INK, 1.0);
         over(img, &card, at, [255.0, 246.0, 224.0], 1.0);
@@ -580,7 +647,7 @@ impl Bill {
             let d = ran * (320.0 + 60.0 * more) - far;
             let ink = p.full.read(x, y);
             if d > 0.0 && ink[3] > 0.0 && y < y1 {
-                let k = 1.0 - 0.40 * (-d / 3.2).exp();
+                let k = 1.0 - 0.40 * dmath::exp(f64::from(-d / 3.2)) as f32;
                 let col = [ink[0], ink[1], ink[2]].map(|v| f64::from(v * k));
                 img.mix(x, y, col, f64::from(ink[3]));
             }
@@ -591,8 +658,12 @@ impl Bill {
     fn paint(&self) -> Painted {
         let (full, bare, way) = self.sheet();
         let mut words = Layer::new(REACH);
-        let mut words_on = vec![(TITLE.write(&mut words, "BAR FIGHT", TITLE_AT, 1.0), "BAR FIGHT".to_string())];
+        let mut words_on = vec![(
+            TITLE.write(&mut words, "BAR FIGHT", TITLE_AT, 1.0),
+            "BAR FIGHT".to_string(),
+        )];
         words_on.extend(self.names(&mut words));
+        words_on.extend(self.asked.iter().flat_map(|asked| asked.lay(&mut words)));
         let splat = splat(SPLAT_R * OPENED, 33, 15, 9);
         // the halves carry all that is printed on the bill
         let mut whole = full.clone();
@@ -601,6 +672,9 @@ impl Bill {
         vs_letters(&mut whole, &mut DrawLog::new(), self.vs_at, VS_SIZE, 1.0);
         TITLE.write(&mut whole, "BAR FIGHT", TITLE_AT, 1.0);
         self.names(&mut whole);
+        if let Some(asked) = &self.asked {
+            asked.lay(&mut whole);
+        }
         Painted {
             halves: [torn(&whole, -1.0), torn(&whole, 1.0)],
             full,
@@ -664,7 +738,10 @@ impl Bill {
                     way.push((f32::INFINITY, 0.0));
                     continue;
                 }
-                let (big, small) = (vnoise(u / 46.0, v / 46.0, 23) - 0.5, vnoise(u / 11.0, v / 11.0, 24) - 0.5);
+                let (big, small) = (
+                    vnoise(u / 46.0, v / 46.0, 23) - 0.5,
+                    vnoise(u / 11.0, v / 11.0, 24) - 0.5,
+                );
                 let fine = vnoise(u / 4.0, v / 4.0, 25) - 0.5;
                 let paper = printed(u, v, &clefs);
                 let line = bar_line(u, v);
@@ -750,7 +827,11 @@ fn bar_line(u: f64, v: f64) -> bool {
 fn printed(u: f64, v: f64, clefs: &Img<u8>) -> V3 {
     let (tops, gap, staff, clef, _) = STAVES;
     let tone = (0.965 + 0.07 * vnoise(u / 42.0, v / 42.0, 3)) * (0.985 + 0.03 * vnoise(u / 5.0, v / 5.0, 4));
-    let speck = if px::rnd((v.floor() * 401.0 + u.floor()) as u64, 5) > 0.985 { 0.93 } else { 1.0 };
+    let speck = if px::rnd((v.floor() * 401.0 + u.floor()) as u64, 5) > 0.985 {
+        0.93
+    } else {
+        1.0
+    };
     let mut col = PAPER.map(|c| c * tone * speck);
     let on_staff = |top: &f64| {
         let k = ((v - top) / gap).round();
@@ -795,7 +876,11 @@ fn spilled(paper: V3, ink: &Ink, side: usize, d: f64, at: (f64, f64), small: f64
     let stripe = ink.stripe(on.0, on.1);
     let share = ink.col.map(|c| c / 255.0);
     // a dark ink would swallow the page: more of its own colour lies on top
-    let own = if 0.3 * share[0] + 0.59 * share[1] + 0.11 * share[2] > 0.5 { 0.10 } else { 0.20 };
+    let own = if 0.3 * share[0] + 0.59 * share[1] + 0.11 * share[2] > 0.5 {
+        0.10
+    } else {
+        0.20
+    };
     let wet = [0, 1, 2].map(|k| (paper[k] * (share[k] * bloom).min(1.1) + ink.col[k] * own) * stripe);
     // its very edge is a little soft
     mix(paper, wet, (d / 1.2).min(1.0))
@@ -816,7 +901,13 @@ fn splat(r: f64, dice: u64, spikes: u64, drops: u64) -> Img<u8> {
     let roll = |k: u64| px::rnd(dice, k);
     let turn = 2.0 * dmath::PI;
     let spikes: Vec<(f64, f64, f64)> = (0..spikes)
-        .map(|k| (roll(3 * k) * turn, 0.08 + 0.16 * roll(3 * k + 1), r * (0.15 + 0.55 * roll(3 * k + 2))))
+        .map(|k| {
+            (
+                roll(3 * k) * turn,
+                0.08 + 0.16 * roll(3 * k + 1),
+                r * (0.15 + 0.55 * roll(3 * k + 2)),
+            )
+        })
         .collect();
     let drops: Vec<(f64, f64, f64)> = (0..drops)
         .map(|k| {
@@ -843,7 +934,10 @@ fn splat(r: f64, dice: u64, spikes: u64, drops: u64) -> Img<u8> {
 
 /// Lays the splat `m` with its middle at `c`, on its own shadow, at strength `a`.
 fn lay_splat<S: Surface + ?Sized>(s: &mut S, m: &Img<u8>, c: (f64, f64), a: f64) {
-    let at = (c.0.round() as i32 - (m.w / 2) as i32, c.1.round() as i32 - (m.h / 2) as i32);
+    let at = (
+        c.0.round() as i32 - (m.w / 2) as i32,
+        c.1.round() as i32 - (m.h / 2) as i32,
+    );
     let (red, dark) = SPLAT;
     over(s, m, (at.0 + 2, at.1 + 4), dark, 0.8 * a);
     for y in 0..m.h {
@@ -891,7 +985,11 @@ fn torn(whole: &Layer, way: f64) -> Layer {
             if shape.row((y - y0) as usize)[(x - x0) as usize] != 0 {
                 let p = whole.read(x, y);
                 let edge = rip(x, y).abs() < 4.5;
-                let col = if edge { [250.0, 240.0, 216.0] } else { [p[0], p[1], p[2]].map(f64::from) };
+                let col = if edge {
+                    [250.0, 240.0, 216.0]
+                } else {
+                    [p[0], p[1], p[2]].map(f64::from)
+                };
                 half.mix(x, y, col, 1.0);
             }
         }
@@ -902,7 +1000,10 @@ fn torn(whole: &Layer, way: f64) -> Layer {
 /// Lays a torn half of the bill on the frame, `v` of its flight gone, flung to the side `way` and turning about its
 /// foot.
 fn fly(img: &mut Rgb8, half: &Layer, way: f64, v: f64) {
-    let by = (way * (10.0 + 330.0 * dmath::pow(v, 1.7)), if way < 0.0 { -26.0 * v } else { 15.6 * v });
+    let by = (
+        way * (10.0 + 330.0 * dmath::pow(v, 1.7)),
+        if way < 0.0 { -26.0 * v } else { 15.6 * v },
+    );
     let about = (W as f64 / 2.0 + 90.0 * way, 560.0);
     half.lay_turned(img, about, by, (way * 13.0 * v).to_radians(), 1.0);
 }
@@ -931,7 +1032,11 @@ fn named(names: [&str; 2], columns: [f64; 2]) -> ([Name; 2], f64) {
     let last = ways.len() - 1;
     let (lines, size) = ways.iter().find(fits).unwrap_or(&ways[last]);
     // two lines of big letters push the balls down; two of small ones fit in the room of one of big ones and a little
-    let down = if [0, 1].iter().any(|&s| lines[s].len() > 1 && size[s] == 3) { SECOND_LINE } else { 0.0 };
+    let down = if [0, 1].iter().any(|&s| lines[s].len() > 1 && size[s] == 3) {
+        SECOND_LINE
+    } else {
+        0.0
+    };
     let names = [0, 1].map(|s| {
         let half = f64::from(widest(&lines[s], size[s])) / 2.0 + 3.0;
         let x = if s == 0 {
@@ -982,12 +1087,118 @@ fn broken(name: &str) -> Vec<String> {
     }
 }
 
+/// The comment that asked for this fight, as its slip says it: who wrote it, and what, on two lines at the most.
+struct Asked {
+    who: String,
+    said: Vec<String>,
+}
+
+impl Asked {
+    /// The comment of the request `fx`; `None` where nobody asked.
+    fn of(fx: &RequestArt) -> Option<Asked> {
+        let ([x0, _, x1, _], pad, _, letters) = ASKED;
+        let (who, _) = opening::fit(&opening::clean(fx.handle()?, 40), x1 - x0 - 2 * pad, &[2]);
+        let said = if fx.comment().is_empty() {
+            ASKED_ONLY
+        } else {
+            fx.comment()
+        };
+        Some(Asked {
+            who,
+            said: two_lines(said, letters),
+        })
+    }
+
+    /// Paints the slip in its place on `s`, and says where its words are.
+    fn lay<S: Surface + ?Sized>(&self, s: &mut S) -> Vec<([i32; 4], String)> {
+        let ([x0, y0, x1, y1], pad, rows, _) = ASKED;
+        let slip = paint::slab((x1 - x0) as usize, (y1 - y0) as usize, &[5, 3, 2, 1, 1]);
+        paint::shadow(s, &slip, (x0, y0), (3, 6), 3, 0.6);
+        over(s, &fat(&slip, 2), (x0 - 2, y0 - 2), INK, 1.0);
+        for y in 0..slip.h as i32 {
+            for (x, _) in slip.row(y as usize).iter().enumerate().filter(|&(_, &on)| on != 0) {
+                let paper = 0.95 + 0.08 * vnoise(x as f64 / 6.0, f64::from(y) / 6.0, 5);
+                s.mix(x0 + x as i32, y0 + y, paint::SLIP.map(|v| (v * paper).min(255.0)), 1.0);
+            }
+        }
+        let lines = [(&self.who, RED)]
+            .into_iter()
+            .chain(self.said.iter().map(|line| (line, INK)));
+        (lines.zip(rows))
+            .map(|((line, col), row)| {
+                let at = (f64::from(x0 + pad), f64::from(y0 + row));
+                (
+                    Letters::plain(2, col).write(s, line, at, Stand::Left, 1.0),
+                    line.clone(),
+                )
+            })
+            .collect()
+    }
+}
+
+/// `words` on two lines of `letters` letters at the most, cut after the last whole word that fits with "...".
+fn two_lines(words: &str, letters: usize) -> Vec<String> {
+    let mut lines: Vec<String> = vec![String::new()];
+    for word in words.split_whitespace() {
+        let last = lines.len() - 1;
+        let line = &lines[last];
+        let room = if line.is_empty() { 0 } else { line.chars().count() + 1 };
+        if room + word.chars().count() <= letters {
+            if room > 0 {
+                lines[last].push(' ');
+            }
+            lines[last].push_str(word);
+        } else if last == 0 && room > 0 {
+            lines.push(word.chars().take(letters).collect());
+        } else {
+            // no room for this one: what is there ends in "...", without its last words where that needs their room
+            let line = &mut lines[last];
+            while line.chars().count() + 3 > letters {
+                let cut = line
+                    .rfind(' ')
+                    .unwrap_or_else(|| line.char_indices().nth(letters - 3).map_or(0, |(i, _)| i));
+                line.truncate(cut);
+            }
+            line.push_str("...");
+            break;
+        }
+    }
+    lines
+}
+
 /// Files the word `word` in `log`, its letters with their ink on the box `on`.
 fn note(log: &mut DrawLog, [x0, y0, x1, y1]: [i32; 4], word: &str) {
     log.note(x0, y0, x1, y1, Kind::Label, word);
 }
 
-/// How much of the match's own screen shows at `t` as the bill goes: it drops in over the last beats' end.
-pub(super) fn eases_in(times: &Times, t: f64) -> f64 {
-    ease((t - times.tears) / (times.landed - times.tears))
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A comment stands on two lines of 21 letters at the most, broken at its spaces, and one too long for that ends in
+    /// "..." after a whole word.
+    #[test]
+    fn a_comment_fits_its_slip() {
+        let on = |words: &str| two_lines(words, ASKED.3).join("|");
+        assert_eq!(on("TUBA VS TRUMPET"), "TUBA VS TRUMPET");
+        assert_eq!(
+            on("3 TRUMPETS VS 3 TUBAS PLEASE MY DIRECTOR NEEDS IT"),
+            "3 TRUMPETS VS 3 TUBAS|PLEASE MY DIRECTOR..."
+        );
+        assert_eq!(
+            on("FLUTE VS CLARINET, WHO WINS THIS ONE??"),
+            "FLUTE VS CLARINET,|WHO WINS THIS ONE??"
+        );
+        for words in [
+            "PLEEEEEEEEEEEEEEEEEEEEEEEEEEEEASE",
+            "A PLEEEEEEEEEEEEEEEEEEEEEEEEEEEEASE DO",
+            "ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE",
+        ] {
+            let lines = two_lines(words, ASKED.3);
+            assert!(
+                lines.len() <= 2 && lines.iter().all(|l| l.chars().count() <= ASKED.3),
+                "{lines:?}"
+            );
+        }
+    }
 }
