@@ -363,13 +363,19 @@ pub(super) fn pennant(dye: Dye<'_>, w: i32, h: i32, pic: usize) -> Img<u8> {
     outline(&a, [16, 9, 14])
 }
 
+/// The widest a cloth with a move's name gets, and how far from its outer end the ball's middle is.
+pub(super) const PLATE_W: i32 = 346;
+pub(super) const PLATE_BALL: i32 = 17;
+
 /// The cloth with a move's name that drops from a fighter's sign: its ball is sewn on the outer end. `tail` at the
-/// inner end.
-pub(super) fn plate(dye: Dye<'_>, light: Px, tint: Px, k: usize, txt: &str, ball: &Img<u8>) -> Img<u8> {
-    use super::letters::{Hang, Ink, level, tall, tall_w};
+/// inner end. `bare`: the words are not written on it, for somebody else plays with them.
+pub(super) fn plate(dye: Dye<'_>, (light, tint): (Px, Px), k: usize, txt: &str, bare: bool, ball: &Img<u8>) -> Img<u8> {
+    use super::letters::{Hang, Ink, level, small_w, tall, tall_w};
     let Dye { cloth, ramp: rt, .. } = dye;
     let h = 27;
-    let w = (tall_w(txt, 1) + 46).max(104);
+    // (words that are played with are written in the series' letters, twice their size)
+    let words = if bare { small_w(txt, 2) } else { tall_w(txt, 1) };
+    let w = (words + 46).clamp(104, PLATE_W);
     let piece = cloth.cut(w, h, 1.0).every_x(60.0);
     let mut a = sprite(w as usize, h as usize);
     paint(&mut a, Area::new(0, 0, w, h), |x, y| {
@@ -391,9 +397,13 @@ pub(super) fn plate(dye: Dye<'_>, light: Px, tint: Px, k: usize, txt: &str, ball
     });
     let mut a = outline(&a, [10, 6, 16]);
     let (x, hang) = if k == 0 { (32, Hang::Left) } else { (w + 2 - 32, Hang::Right) };
-    tall(&mut a, txt, (x, 9), hang, Ink::on_cloth(light, tint), &level);
-    let cx = if k == 0 { 17 } else { w + 2 - 17 };
-    px::paste_mid(&mut a, ball, f64::from(cx), f64::from(h) / 2.0 + 1.0 - ball.h as f64 / 2.0);
+    if !bare {
+        tall(&mut a, txt, (x, 9), hang, Ink::on_cloth(light, tint), &level);
+    }
+    if words + 46 <= PLATE_W {
+        let cx = if k == 0 { PLATE_BALL } else { w + 2 - PLATE_BALL };
+        px::paste_mid(&mut a, ball, f64::from(cx), f64::from(h) / 2.0 + 1.0 - ball.h as f64 / 2.0);
+    }
     a
 }
 

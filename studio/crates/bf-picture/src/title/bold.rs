@@ -752,27 +752,54 @@ impl TitleCard {
             let Some((cx, cy, r)) = self.falling_ball(side, to, t) else {
                 continue;
             };
-            let spr = &self.sprites[side];
-            let n = ((spr.w as f64 * r / self.layout.balls[side].r).round() as usize).max(1);
-            let small = resized(spr, n);
-            let mut alpha: Img<f64> = Img::new(W, H, 1);
-            self.wear(side, 0, out, &mut alpha, (cx, cy, r));
-            panels::draw_big_ball(
-                out,
-                &mut alpha,
-                &small,
-                self.glass[side],
-                cx,
-                cy,
-                r,
-                0.25,
-                self.colors[side],
-            );
-            self.wear(side, 1, out, &mut alpha, (cx, cy, r));
-            for st in self.stickers.iter().filter(|st| st.ball == side) {
-                self.stick(out, st, t, (cx, cy), r / self.layout.balls[side].r);
+            self.lay_ball(out, side, t, (cx, cy, r));
+        }
+    }
+
+    /// Draws the ball of `side`, with all it wears, round `(cx, cy)` with the radius `r`. Gives how much of each pixel it
+    /// covers.
+    fn lay_ball(&self, out: &mut RgbF, side: usize, t: f64, (cx, cy, r): (f64, f64, f64)) -> Img<f64> {
+        let spr = &self.sprites[side];
+        let n = ((spr.w as f64 * r / self.layout.balls[side].r).round() as usize).max(1);
+        let small = resized(spr, n);
+        let mut alpha: Img<f64> = Img::new(out.w, out.h, 1);
+        self.wear(side, 0, out, &mut alpha, (cx, cy, r));
+        panels::draw_big_ball(
+            out,
+            &mut alpha,
+            &small,
+            self.glass[side],
+            cx,
+            cy,
+            r,
+            0.25,
+            self.colors[side],
+        );
+        self.wear(side, 1, out, &mut alpha, (cx, cy, r));
+        for st in self.stickers.iter().filter(|st| st.ball == side) {
+            self.stick(out, st, t, (cx, cy), r / self.layout.balls[side].r);
+        }
+        alpha
+    }
+
+    /// The ball of `side` on its own, `r` pixels in radius, in the middle of a clear picture: for the Main Event, whose
+    /// fighters roll out of their entrances.
+    pub(crate) fn ball_picture(&self, side: usize, t: f64, r: f64) -> Img<u8> {
+        // (what it wears reaches past the glass)
+        let worn = self.worn[side].as_ref().map_or(0.0, |w| w[0].w as f64 / 2.0 / self.layout.balls[side].r);
+        let half = (r * worn.max(1.0)).ceil() as usize + 4;
+        let n = 2 * half + 1;
+        let mut out: RgbF = Img::new(n, n, 3);
+        let mid = half as f64 + 0.5;
+        let alpha = self.lay_ball(&mut out, side, t, (mid, mid, r));
+        let mut pic = Img::new(n, n, 4);
+        for (i, px) in pic.data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            if alpha.data[i] > 0.5 {
+                let c = &out.data[i * 3..i * 3 + 3];
+                *px = [c[0], c[1], c[2], 255.0].map(|v| v.clamp(0.0, 255.0) as u8);
             }
         }
+        pic
     }
 
     /// What the ball of `side` wears behind it (`n` 0) or in front of it (1), if its look gives it something, for a ball

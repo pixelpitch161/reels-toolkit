@@ -12,9 +12,9 @@ use super::px::{Area, HI, Px, Ramp, Smoke, WI, bulb, clamp01, dot, f3, glow, hol
 use super::px::{lerp, sprite, steps, tone};
 use crate::img::Img;
 
-/// How much lower the entrance stands at column `x`: its inner end is a little higher.
+/// How much lower the entrance stands at column `x`: its inner end is a little higher, as the hall is round.
 pub(super) fn rise(x: f64) -> f64 {
-    -(x - 86.0) * 0.05
+    -(x - 86.0) * 0.03
 }
 
 /// The middle and the floor of the mouth in the hall, and half its width.

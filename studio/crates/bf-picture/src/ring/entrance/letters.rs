@@ -8,6 +8,7 @@ use super::px::{self, Px, Ramp, bayer, clamp01, mixc, mul, put, tone};
 use crate::bold::opening;
 use crate::font;
 use crate::img::Img;
+use crate::ui::NameFace;
 
 /// The height of the tall letters.
 pub(super) const TALL_H: i32 = 12;
@@ -222,6 +223,71 @@ pub(super) fn tall(
         let v = f64::from(ry) / f64::from(TALL_H - 1);
         mixc(ink.top, ink.foot, clamp01((v * 5.0).floor() / 4.0))
     });
+}
+
+// ---------------------------------------------------------------- a fighter's name on its sign
+
+/// The width of a letter on a sign, without the room after it.
+pub(crate) fn name_letter_w(face: NameFace, ch: char) -> i32 {
+    match (face, ch) {
+        (NameFace::Tall, _) => glyph(ch).map_or(0, |g| g.w),
+        (NameFace::Narrow, ' ') => 2,
+        _ => font::ADV - 1,
+    }
+}
+
+/// How far the next letter stands from this one.
+pub(crate) fn name_step(face: NameFace, ch: char) -> i32 {
+    name_letter_w(face, ch) + if face == NameFace::Tall { GAP } else { 1 }
+}
+
+/// Whether a pixel of a letter is set: the tall one's own, or the series' small one drawn out to the tall ones' height.
+fn name_on(face: NameFace, ch: char, m: &Img<u8>, x: i32, y: i32) -> bool {
+    match face {
+        NameFace::Tall => glyph(ch).is_some_and(|g| g.on(x, y)),
+        _ => {
+            let row = y * 7 / TALL_H;
+            y >= 0 && x >= 0 && x < m.w as i32 && row < m.h as i32 && m.data[row as usize * m.w + x as usize] > 0
+        }
+    }
+}
+
+/// Draws one letter of a name, its upper left corner at `(x, y)`: shaded from `top` to `foot`, with an outline.
+pub(crate) fn name_letter(img: &mut Img<u8>, face: NameFace, ch: char, (x, y): (i32, i32), [top, foot, out]: [Px; 3]) {
+    let m = font::text_mask(ch.encode_utf8(&mut [0; 4]), 1);
+    let w = name_letter_w(face, ch);
+    let on = |a: i32, b: i32| (0..TALL_H).contains(&b) && name_on(face, ch, &m, a, b);
+    for b in -1..=TALL_H {
+        for a in -1..=w {
+            if on(a, b) {
+                let v = f64::from(b) / f64::from(TALL_H - 1);
+                put(img, x + a, y + b, mixc(top, foot, clamp01((v * 5.0).floor() / 4.0)));
+            } else if (-1..=1).any(|i| (-1..=1).any(|j| on(a + i, b + j))) {
+                put(img, x + a, y + b, out);
+            }
+        }
+    }
+}
+
+/// Draws a name on a sign, each letter as much lower as `lows` says. The letters `lit.0..lit.1` have the colour `lit.2`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn name(
+    img: &mut Img<u8>,
+    face: NameFace,
+    s: &str,
+    (x, y): (i32, i32),
+    hang: Hang,
+    ink: Ink,
+    lows: &[i32],
+    lit: Option<(usize, usize, Px)>,
+) {
+    let mut cx = hang.start(x, face.width(s));
+    for (i, ch) in s.chars().enumerate() {
+        let own = lit.filter(|l| (l.0..l.1).contains(&i)).map(|l| [l.2, mul(l.2, 0.8)]);
+        let [top, foot] = own.unwrap_or([ink.top, ink.foot]);
+        name_letter(img, face, ch, (cx, y + lows[i]), [top, foot, ink.out.unwrap_or(foot)]);
+        cx += name_step(face, ch);
+    }
 }
 
 /// The letters all stand on one level.

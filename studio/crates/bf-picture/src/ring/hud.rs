@@ -17,7 +17,7 @@ use crate::img::Rgb8;
 use crate::look::DrawnBall;
 use crate::np;
 use crate::np::index::resample_index;
-use crate::ui::{self, AbilityRow, CaptionStyle, DrawLog, Fighter, HudOptions, Kind, round_i32};
+use crate::ui::{self, AbilityRow, CaptionStyle, DrawLog, Fighter, HudOptions, HudPlan, Kind, round_i32};
 
 /// `SLOTS`: the HUD's ability list: the slot and its tag.
 pub const SLOTS: [(&str, &str); 3] = [("unlock1", "LV2"), ("unlock2", "LV3"), ("low", "LOW")];
@@ -425,6 +425,14 @@ impl PictureCtx {
             .collect()
     }
 
+    /// Where the names and the health bars of this arena's HUD stand.
+    pub fn hud_plan(&self) -> HudPlan {
+        match &self.venue {
+            Some(v) if v.kind == super::venue::Kind::Main => super::entrance::plan(),
+            _ => HudPlan::default(),
+        }
+    }
+
     /// `under_something(k, t)`: is fighter `k` covered right now (no HP number on it)?
     pub fn under_something(&self, k: usize, t: f64) -> bool {
         self.looks.iter().any(|l| l.hides_hp(self, k, t))
@@ -508,7 +516,12 @@ impl PictureCtx {
                 t,
             }
         });
-        if !card_closed {
+        if let Some(e) = self.entrance.as_deref().filter(|_| !card_closed) {
+            // the Main Event's health stands on the signs over the entrances
+            let rows = [self.ability_rows(0, t), self.ability_rows(1, t)];
+            let drawn = e.signs(self, img, log, t, &hud, [&rows[0], &rows[1]]);
+            self.hud_marks(img, &drawn, t);
+        } else if !card_closed {
             let rows = [self.ability_rows(0, t), self.ability_rows(1, t)];
             let drawn = ui::fight_hud_with(
                 img,
@@ -545,7 +558,10 @@ impl PictureCtx {
             ..CaptionStyle::default()
         };
         ui::draw_captions(img, log, t, &[], &style);
-        if self.bold {
+        if let Some(e) = &self.entrance {
+            // each fighter's special on a cloth from its own sign
+            e.cloths(self, img, log, t);
+        } else if self.bold {
             // (bold effects, N4) each fighter's special on a ribbon from its own side, so two can show at once
             self.bold_banners(img, log, t);
         } else {

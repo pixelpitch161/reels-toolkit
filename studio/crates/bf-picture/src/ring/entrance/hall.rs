@@ -182,7 +182,7 @@ fn through(x: f64, pts: &[(f64, f64)]) -> f64 {
 }
 
 /// The left half's part of a pixel's light, dithered where the halves meet.
-fn part(x: i32, y: i32) -> f64 {
+pub(super) fn part(x: i32, y: i32) -> f64 {
     steps(clamp01((210.0 - f64::from(x)) / 60.0), 8.0, x, y)
 }
 
@@ -299,6 +299,8 @@ impl Hall {
         crowd(img, &self.fans, now.heat);
         sides.ramps.lay(img, still);
         self.run(img, kit, now);
+        // (for the light they throw: what stands on them comes at the very end, crisp)
+        sides.signs.lay(img, still);
         self.light(img, kit, now);
         fires(img);
         self.board(img, kit, now, 1);

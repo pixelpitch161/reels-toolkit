@@ -703,6 +703,12 @@ pub trait Look: Send + Sync {
     /// is red while it records.
     fn hud_name(&self, p: &PictureCtx, img: &mut Img<u8>, at: (i32, i32), t: f64) {}
 
+    /// Opt-in: letters of its own name that are lit in a colour of their own on the Main Event's sign, whose letters are not
+    /// the HUD's: from, to, and the colour. What [`Look::hud_name`] draws on every other HUD.
+    fn hud_name_lit(&self, p: &PictureCtx, t: f64) -> Option<(usize, usize, [u8; 3])> {
+        None
+    }
+
     /// Opt-in: drawn over its own side banner (N4) on the finished bytes, after the ribbon and its dot and before
     /// the move's name. SOPRILLO SAX: a live wire drawn round the ribbon.
     fn bold_banner_over(&self, p: &PictureCtx, img: &mut Img<u8>, at: &crate::bold::BannerAt<'_>) {}
