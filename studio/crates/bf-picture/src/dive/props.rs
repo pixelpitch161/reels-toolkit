@@ -411,11 +411,7 @@ fn hive(fx: &mut Fx, s: &Shown) {
         let way = if dmath::sin(a) > 0.0 { -1.0 } else { 1.0 };
         let mut one = Tool::new(Place::facing(q, 0.0));
         one.slab(
-            &[
-                (-1.0 * way * u, 2.0 * u),
-                (-7.0 * way * u, 9.0 * u),
-                (3.0 * way * u, 8.0 * u),
-            ],
+            &[(-way * u, 2.0 * u), (-7.0 * way * u, 9.0 * u), (3.0 * way * u, 8.0 * u)],
             [226.0, 240.0, 250.0],
         )
         .oval((0.0, 0.0), 7.4 * u, 4.8 * u, GOLD)

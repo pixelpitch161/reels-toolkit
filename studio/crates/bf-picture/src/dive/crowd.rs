@@ -939,12 +939,9 @@ fn amid(fr: &mut Frame, view: &View, p: &Person, act: &Act) {
     let own = view.depth(x, y, h) as f32;
     for (y, was) in (ya..yb).zip(&was) {
         let near = &fr.dep.data[y * W + xa..y * W + xb];
-        for ((now, was), _) in (fr.pil.data[row(y)].chunks_exact_mut(3))
-            .zip(was.chunks_exact(3))
-            .zip(near)
-            .filter(|(_, d)| **d < own)
-        {
-            now.copy_from_slice(was);
+        let (now, was) = (fr.pil.data[row(y)].as_chunks_mut::<3>().0, was.as_chunks::<3>().0);
+        for ((now, was), _) in now.iter_mut().zip(was).zip(near).filter(|(_, d)| **d < own) {
+            *now = *was;
         }
     }
 }

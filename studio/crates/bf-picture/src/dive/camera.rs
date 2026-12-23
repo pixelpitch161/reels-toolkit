@@ -461,6 +461,9 @@ impl Track {
     }
 }
 
+/// From when until when somebody goes: who, and where to, or with whom it changes places.
+type Way = ((f64, f64), usize, Result<P3, usize>);
+
 /// Every fighter's track through what `cues` play.
 fn tracks(cues: &Cues, geo: &Geo) -> Vec<Track> {
     let stand = |(c, r): (f64, f64)| {
@@ -475,7 +478,7 @@ fn tracks(cues: &Cues, geo: &Geo) -> Vec<Track> {
         })
         .collect();
     // who goes where, or changes places with whom
-    let mut ways: Vec<((f64, f64), usize, Result<P3, usize>)> = Vec::new();
+    let mut ways: Vec<Way> = Vec::new();
     for a in &cues.acts {
         ways.extend(a.steps.iter().map(|s| (s.t, a.who, Ok(on(s.to)))));
         for d in &a.does {

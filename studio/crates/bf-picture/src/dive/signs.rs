@@ -147,7 +147,7 @@ fn ice(fx: &mut Fx, s: &Shown) {
     // a hand's breadth of rough ice where it is frozen to the boards
     let ragged = |r: f64| -> Vec<(f64, f64)> {
         let point = |i: u64| {
-            let out = if i % 2 == 0 { 1.0 } else { 0.80 } + 0.16 * rnd(seed, i);
+            let out = if i.is_multiple_of(2) { 1.0 } else { 0.80 } + 0.16 * rnd(seed, i);
             let a = i as f64 * dmath::TAU / 18.0;
             (
                 at.0 + 1.12 * r * out * dmath::cos(a),
@@ -321,7 +321,7 @@ fn clamp(fx: &mut Fx, s: &Shown) {
     for a in [0.13, 0.87, -0.12, 1.12] {
         let mut bolt = Tool::new(Place::facing(at(a * dmath::PI, 5.0), 0.0));
         bolt.dot((0.0, 0.0), 7.0 * size, IRON)
-            .dot((-1.0 * size, 1.4 * size), 3.4 * size, mix(s.col, WHITE, 0.65))
+            .dot((-size, 1.4 * size), 3.4 * size, mix(s.col, WHITE, 0.65))
             .flat();
         fx.tool(bolt);
     }
