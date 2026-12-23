@@ -991,17 +991,20 @@ fn stadium_echo(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// One hand of the wave at `p`, `b` beats after its beat: up, stretched, and down again, under every ball.
+/// One hand of the wave at `p`, `b` beats after its beat: up, stretched, and down again, under every ball. It swells, and
+/// nobody is quite as quick as the next: a whole row there at once would flash.
 fn raised(fx: &mut Fx, p: P, b: f64, k: f64, gold: bool, seed: u64) {
+    let b = b - 0.14 * rnd(seed, 4);
     if !(-RISES..SINKS).contains(&b) {
         return;
     }
+    let u = seg(b, -RISES, 0.0);
     let rise = if b < 0.0 {
-        eo(seg(b, -RISES, 0.0))
+        u * (2.0 - u)
     } else {
         1.0 - ei(seg(b, 0.12, SINKS))
     };
-    let k = k * (0.92 + 0.16 * rnd(seed, 1)) * pop(rise.min(1.0)).min(1.12);
+    let k = k * (0.92 + 0.16 * rnd(seed, 1)) * (rise + 0.1 * bump(u));
     let sway = 0.16 * rnd2(seed, 2) + 0.12 * sin(b * TAU);
     let col = if gold { GOLD } else { BLUE };
     foam(
