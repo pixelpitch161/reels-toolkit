@@ -7,15 +7,24 @@ use super::goose::{Foot, Head, Neck, Wing, petal, tail, webbed};
 use super::ink::{Ink, P2, add, dir, flat, hull, len, lerp, mul, rod, shape, smooth, sub, turned};
 use crate::fighters::sarrusophone::canvas::{Canvas, Rgb};
 
+/// The face of a goose behind the ropes, as in [`super::goose::Pose`]: how far its beak is open, its eyes are shut, and
+/// how grim its brow is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Face {
+    pub gape: f64,
+    pub blink: f64,
+    pub brow: f64,
+}
+
 /// A goose behind the ropes: neck and head only. The neck comes out of `base` and the skull's middle is at `head`;
 /// `gaze` and `front` as in [`super::goose::Pose`]. The base has a flat end: whatever stands in front hides it.
-pub(super) fn neck_only(cv: &mut Canvas, base: P2, head: P2, gaze: f64, front: f64, s: f64) {
+pub(super) fn neck_only(cv: &mut Canvas, base: P2, head: P2, gaze: f64, front: f64, s: f64, face: Face) {
     let ink = Ink::new(0.0);
     let h = Head::new(head, gaze, front, s);
     let lean = dmath::cos(gaze) * (1.0 - front.clamp(0.0, 1.0));
     let n = Neck::new(base, (0.0, -1.0), h.nape(), (0.0, 0.0), 0.7, lean, s);
     n.draw(cv, &ink, s, false, 0.0);
-    h.under(cv, &ink, 0.0, 0.0, 0.0);
+    h.under(cv, &ink, face.gape, face.blink, face.brow);
 }
 
 /// What a goose of the flock is doing. Every value may move freely between its ends.
@@ -126,8 +135,9 @@ pub(super) fn goose_small(cv: &mut Canvas, at: P2, yaw: f64, step: f64, s: f64, 
 /// What a gosling feels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Mood {
-    /// Head over heels: hearts for eyes, and one over its head that beats with `step`.
+    /// Head over heels: hearts for eyes, and one over its head.
     Love,
+    /// Its own eyes open.
     Run,
     /// It has been bumped into: beak open, wings out.
     Peep,
@@ -135,12 +145,24 @@ pub(super) enum Mood {
     Sit,
 }
 
+/// How a gosling is drawn at a moment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Chick {
+    /// Counts its strides.
+    pub step: f64,
+    /// Whether it is on its feet and going (or flapping, in [`Mood::Peep`]).
+    pub walks: bool,
+    pub mood: Mood,
+    /// How big the heart over its head is ([`Mood::Love`]): 0 none.
+    pub heart: f64,
+}
+
 /// A gosling's yellow (lit, mid, shade), its beak, and the red of its heart.
 const FLUFF: [Rgb; 3] = [[255, 240, 138], [250, 208, 66], [206, 144, 36]];
 const HEART: [Rgb; 2] = [[255, 70, 96], [255, 190, 200]];
 
 /// A small heart, `w` px wide, its middle at `c`.
-fn heart(cv: &mut Canvas, c: P2, w: f64, out: Option<Rgb>) {
+pub(super) fn heart(cv: &mut Canvas, c: P2, w: f64, out: Option<Rgb>) {
     let k = w / 2.0;
     let p: Vec<P2> = [
         (0.0, 0.95),
@@ -165,13 +187,17 @@ fn heart(cv: &mut Canvas, c: P2, w: f64, out: Option<Rgb>) {
     }
 }
 
-/// A gosling, a yellow ball of fluff about 15 px high at `s` 1, its feet at `at`, facing `yaw` on the drawing. `step`
-/// counts its strides, and beats its heart.
-pub(super) fn gosling(cv: &mut Canvas, at: P2, yaw: f64, step: f64, mood: Mood, s: f64) {
+/// A gosling, a yellow ball of fluff about 15 px high at `s` 1, its feet at `at`, facing `yaw` on the drawing.
+pub(super) fn gosling(cv: &mut Canvas, at: P2, yaw: f64, look: Chick, s: f64) {
     let ink = Ink::new(0.0);
+    let mood = look.mood;
     let (cy, sy) = (dmath::cos(yaw), dmath::sin(yaw));
-    let swing = dmath::sin(step * dmath::TAU);
-    let moving = matches!(mood, Mood::Love | Mood::Run | Mood::Peep);
+    let moving = look.walks && matches!(mood, Mood::Love | Mood::Run | Mood::Peep);
+    let swing = if moving {
+        dmath::sin(look.step * dmath::TAU)
+    } else {
+        0.0
+    };
     let hop = if moving { swing.abs() * 1.6 } else { 0.0 };
     let low = match mood {
         Mood::Sit => 2.6,
@@ -289,12 +315,11 @@ pub(super) fn gosling(cv: &mut Canvas, at: P2, yaw: f64, step: f64, mood: Mood, 
             }
         }
     }
-    if mood == Mood::Love {
-        let beat = 0.5 + 0.5 * dmath::sin(step * dmath::TAU);
+    if mood == Mood::Love && look.heart > 0.05 {
         heart(
             cv,
-            q((head.0, head.1 - 11.5 - beat)),
-            (6.5 + 1.8 * beat) * s,
+            q((head.0, head.1 - 11.0 - look.heart)),
+            8.0 * look.heart * s,
             Some(line),
         );
     }

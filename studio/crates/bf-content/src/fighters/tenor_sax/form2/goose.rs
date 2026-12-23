@@ -10,8 +10,7 @@ use bf_core::dmath;
 use super::ink::{Ink, add, cubic, flat, hull, len, lerp, mul, rod, shape, smooth, sub, tube, turned};
 use crate::fighters::sarrusophone::canvas::{Canvas, Rgb, mix};
 
-// what the flock looks like is the goose's business too: its users find it here
-pub(super) use super::flock::{Mood, Small, feather, goose_small, gosling, neck_only};
+pub(super) use super::flock::feather;
 pub(super) use super::ink::P2;
 
 /// One webbed foot.

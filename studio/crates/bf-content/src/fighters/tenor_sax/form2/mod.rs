@@ -137,9 +137,9 @@ impl GooseLook {
                 k,
                 show: Arc::new(Show {
                     things: things::Things::read(p, k, &track, col),
-                    track,
                     kids: kids::Kids::read(p, k),
-                    feed: bread::Feed::read(p, k),
+                    feed: bread::Feed::read(p, k, &track),
+                    track,
                     board: board::Board::read(p, k),
                     col,
                 }),
@@ -551,11 +551,12 @@ impl Look for GooseLook {
         self.show.feed.over(p, f, arr);
     }
 
-    fn before_rings(&self, _p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
+    fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
+        let mut out = self.show.kids.before_rings(p, f, depth);
+        out.extend(self.show.feed.before_rings(p, f, depth));
         let Some(now) = self.now(f) else {
-            return Vec::new();
+            return out;
         };
-        let mut out = Vec::new();
         for q in [&now.front, &now.head] {
             if q.z >= now.ball && !now.out {
                 continue;
