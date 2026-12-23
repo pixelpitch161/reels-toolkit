@@ -8,8 +8,9 @@
 //! - LV3, FEATHER SHOWER (fan): it shakes a pillow, and feathers rock over the page, ever so softly. One settles on the
 //!   enemy, and it weighs a ton: the page cracks. A breath of air takes it away again. The rest of the shower comes down
 //!   where nobody is, and weighs nothing.
-//! - LOW, TAKE WING (giant): a shadow glides over the quiet page, and out of the camera drops a giant white owl. She takes
-//!   the enemy for her egg: sits down with it between her claws, shuffles it into place, turns her head right round.
+//! - LOW, TAKE WING (giant): a shadow glides over the quiet page, and out of the dark over the lamp drops a giant white owl,
+//!   her eyes first. She takes the enemy for her egg: sits down with it between her claws, shuffles it into place, turns her
+//!   head right round.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, bump, cos, curve, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
@@ -864,14 +865,16 @@ fn sunk(fx: &mut Fx, s: &Strike) {
 
 // ---- TAKE WING: the owl and her egg
 
-/// When she takes off again, in beats.
-const LEAVES: f64 = 3.3;
-/// When she drops out of the dark over the lamp, in beats, how high over the ball that is (out of the picture), and when the
-/// lamp's light begins to reach her.
+/// When she drops out of the dark over the lamp and when its light begins to reach her, when she takes off again, when the
+/// light has lost her and when she is gone, in beats.
 const DROPS: f64 = -1.0;
-const HIGH: f64 = 18.0;
 const LIT: f64 = -0.62;
-/// What she looks like till then: as dark as the room. Only her eyes glow.
+const LEAVES: f64 = 3.2;
+const LOST: f64 = 4.1;
+const GONE: f64 = 4.4;
+/// How high over the ball she comes from and goes to: out of the picture.
+const HIGH: f64 = 18.0;
+/// What she looks like up there: as dark as the room. Only her eyes glow.
 const GLOOM: Col = hex(0x2c1f33);
 
 fn take_wing(fx: &mut Fx, s: &Strike) {
@@ -884,16 +887,16 @@ fn take_wing(fx: &mut Fx, s: &Strike) {
         circles(fx, s, c);
     }
     let falls = s.on(DROPS, 0.0);
-    if falls <= 0.0 || s.b > LEAVES + 1.0 {
+    if falls <= 0.0 || s.b > GONE {
         return;
     }
-    let rises = ei(s.on(LEAVES, LEAVES + 0.95));
+    let rises = s.on(LEAVES, GONE);
     let fluffed = 0.05 * bump(s.on(0.9, 1.3)) + 0.02 * sin(s.b * PI);
-    let far = 1.0 - falls;
-    let at = (c.0, c.1 - HIGH * far * far * (0.6 + 0.4 * far) - 7.0 * rises);
+    let far = if s.b < 0.0 { 1.0 - falls } else { rises };
+    let at = (c.0, c.1 - HIGH * far * far * (0.6 + 0.4 * far));
     let sits = falls >= 1.0 && rises <= 0.0;
     let o = Owl {
-        k: (1.0 + 1.4 * far * far + 1.6 * rises) * (1.0 + fluffed),
+        k: (1.0 + 1.4 * far * far) * (1.0 + fluffed),
         open: 1.0 - 0.94 * eio(s.on(0.55, 1.0)) * (1.0 - eo(s.on(LEAVES - 0.35, LEAVES - 0.05))),
         beat: if s.b > LEAVES - 0.1 {
             sin((s.b - LEAVES) * TAU * 1.6)
@@ -908,7 +911,7 @@ fn take_wing(fx: &mut Fx, s: &Strike) {
             .into_iter()
             .fold(0.0, f64::max),
         lean: 0.09 * sin(s.b * TAU * 2.0) * s.on(1.0, 1.1) * (1.0 - s.on(1.4, 1.5)),
-        dusk: 1.0 - eio(s.on(LIT, -0.05)),
+        dusk: 1.0 - eio(s.on(LIT, -0.05)) * (1.0 - eio(s.on(LEAVES + 0.2, LOST))),
     };
     owl(fx, up(at, if sits { LOW - 0.1 } else { MID + 2.0 }), &o);
     if sits && on_ball {
