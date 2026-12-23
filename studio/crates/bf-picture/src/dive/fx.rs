@@ -639,6 +639,9 @@ impl<'a> Fx<'a> {
 
     /// Soot and dust blown out over the boards round `at`, `r` in radius, `a` dark: ragged, from `seed`.
     pub fn scorch(&mut self, at: (f64, f64), r: f64, a: f64, seed: u64) {
+        if a <= 0.0 {
+            return;
+        }
         let ragged = |k: f64| -> Vec<(f64, f64)> {
             (0..26u64)
                 .map(|i| {
@@ -826,9 +829,10 @@ impl<'a> Fx<'a> {
         }
     }
 
-    /// A puff of dust or smoke, `r` in radius at its fullest, swelling and thinning as `u` goes from 0 to 1.
+    /// A puff of dust or smoke, `r` in radius at its fullest, swelling and thinning as `u` goes from 0 to 1 (at 0 it is not
+    /// there yet).
     pub fn puff(&mut self, at: P3, r: f64, col: V3, u: f64, seed: u64) {
-        if (0.0..1.0).contains(&u) {
+        if u > 0.0 && u < 1.0 {
             self.air(at, What::Puff(r, col, u, seed));
         }
     }
@@ -1009,7 +1013,7 @@ impl<'a> Fx<'a> {
 
     /// Dust thrown up in a ring round the foot at `at`: `r` out at the end, as `u` goes from 0 to 1.
     pub fn dust(&mut self, at: (f64, f64), r: f64, u: f64, seed: u64) {
-        if !(0.0..1.0).contains(&u) {
+        if u <= 0.0 || u >= 1.0 {
             return;
         }
         for i in 0..9u64 {

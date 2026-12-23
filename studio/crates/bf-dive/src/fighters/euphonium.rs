@@ -119,7 +119,8 @@ fn marching_orders(fight: &mut Fight, me: usize) {
         he = Some(fight.comes_to_stay(me, Own::Marcher(m), Span::Rounds(2), say("marcher").at(start)));
     });
     let Some(he) = he else { return };
-    for beat in 1..=4 {
+    // (from the big beat on he goes by himself, but not in a head, where no time goes by)
+    for beat in 1..=if fight.is_real() { 3 } else { 4 } {
         fight.later(f64::from(beat) - 4.0, |fight| {
             if let Some(m) = marcher(fight, he) {
                 march(fight, he, m);

@@ -215,7 +215,7 @@ fn named(img: &Rgb8, words: &str) -> Rgb8 {
     let mut out: Rgb8 = Img::new(img.w, 400, 3);
     for y in 0..out.h {
         for x in 0..out.w {
-            out.px_mut(x, y).copy_from_slice(img.px(x, y + 150));
+            out.px_mut(x, y).copy_from_slice(img.px(x, y + 120));
         }
     }
     let words = bf_picture::font::text_mask(words, 1);

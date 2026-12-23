@@ -39,19 +39,22 @@ pub(crate) fn sq(fight: &Fight, v: usize) -> (i8, i8) {
     (s.c, s.r)
 }
 
-/// `me` plays `slot`, aimed at `aim`, from where it stands.
+/// `me` plays `slot`, aimed at `aim`, from where it stands. The beats of its turn go by.
 pub(crate) fn play_at(fight: &mut Fight, me: usize, slot: Slot, aim: Aim) {
     assert!(
         fight.act(me, slot).aims(fight, me).contains(&aim),
         "{aim:?} is no aim of {slot:?}"
     );
+    fight.beats(me, 3);
+    fight.set_time(fight.now.hit);
     fight.play(me, slot, aim);
+    fight.beats(me, 4);
 }
 
 /// The same, aimed at the first thing it can be aimed at.
 pub(crate) fn play(fight: &mut Fight, me: usize, slot: Slot) {
     let aim = fight.act(me, slot).aims(fight, me)[0];
-    fight.play(me, slot, aim);
+    play_at(fight, me, slot, aim);
 }
 
 /// `me` has a turn in which it only walks over `path`, column and row of every square: all that goes with a turn happens.

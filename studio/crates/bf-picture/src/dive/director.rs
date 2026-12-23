@@ -33,6 +33,7 @@ pub fn direct(m: &Match, geo: &Geo, rings: &[V3]) -> Cues {
     }
     show.set_up();
     show.hurts();
+    show.told();
     in_seconds(show.done(), m.clock.beat())
 }
 
@@ -254,6 +255,18 @@ impl<'m> Show<'m> {
             extras: Extras::default(),
             outs: Vec::new(),
             late: Vec::new(),
+        }
+    }
+
+    /// The squares a move tells of as it is played.
+    fn told(&mut self) {
+        for e in &self.m.log {
+            let (What::Comes { by, sq, .. } | What::Does { id: None, by, sq, .. }) = &e.what else {
+                continue;
+            };
+            if has_new_moves(&self.m.fighters[*by].name) {
+                self.extras.told.extend(sq.iter().map(|&q| (q, e.beat)));
+            }
         }
     }
 
@@ -1036,6 +1049,7 @@ fn in_seconds(mut cues: Cues, beat: f64) -> Cues {
     }
     e.sizes.iter_mut().for_each(|z| keys(&mut z.1));
     e.hurts.iter_mut().for_each(|h| s(&mut h.1));
+    e.told.iter_mut().for_each(|q| s(&mut q.1));
     cues
 }
 

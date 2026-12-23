@@ -38,7 +38,7 @@ fn body(_: &Scene, p: &Played, b: f64, who: usize) -> Body {
 fn held(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     match it.came.name.as_str() {
         "snake" => sliding(s, it, b, who),
-        "poison" => poisoned(it, b, who),
+        "poison" => poisoned(s, it, b, who),
         _ => Body::SAME,
     }
 }
@@ -52,6 +52,8 @@ fn plays(b: f64) -> Body {
     }
 }
 
+/// Its tune.
+const TUNE_GOLD: V3 = [255.0, 184.0, 28.0];
 /// The colours of its snakes.
 const STEEL: V3 = [92.0, 150.0, 214.0];
 const DEEP: V3 = [44.0, 84.0, 150.0];
@@ -124,8 +126,8 @@ fn charm_offensive(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         fx.band(
             Band {
                 pts,
-                col: GOLD,
-                core: 0.34,
+                col: TUNE_GOLD,
+                core: 0.18,
                 ink: true,
                 a: 1.0 - gone,
             },
@@ -136,7 +138,7 @@ fn charm_offensive(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             let v = (f64::from(i) / 7.0 + 0.17 * (b + 4.0)).rem_euclid(1.0);
             if v < grown - 0.02 && gone < 0.5 {
                 let (x, y, h) = spot(v);
-                fx.note((x, y, h + 12.0), 21.0, mix(GOLD, WHITE, 0.25), 0.3 * wave(0.5 * b + f64::from(i) / 7.0));
+                fx.note((x, y, h + 14.0), 25.0, GOLD, 0.3 * wave(0.5 * b + f64::from(i) / 7.0));
             }
         }
         fx.lit(up(foot, 60.0), GOLD, 0.7 * grown, 90.0);
@@ -183,7 +185,7 @@ fn basket_flies(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let (t0, t1) = THROWN;
     if (t0..t1).contains(&b) {
         let from = s.mid_at(p.who, p.one + t0 * s.beat);
-        let fly = Throw::new(up((from.0, from.1), 2.0 * MID), up(q, 0.0), 210.0);
+        let fly = Throw::new(up((from.0, from.1), 2.0 * MID), up(q, 0.0), 210.0).in_view(s, 48.0);
         let u = seg(b, t0, t1);
         fx.trail(&fly.trail(u, 0.35), 34.0, MINT, 0.35);
         basket(fx, fly.at(u), 0.55 + 0.45 * eo(3.0 * u), 1.1 * wave(0.9 * u), 0.0, 0.0);
@@ -454,14 +456,74 @@ impl Lies {
     }
 }
 
+/// When the dice leave the Flute, and when they lie still.
+const ROLLS: (f64, f64) = (-2.9, -1.1);
+
+/// Two dice roll over the boards, as in any board game.
+fn dice_roll(fx: &mut Fx, s: &Scene, p: &Played, lies: &Lies, b: f64) {
+    if !(ROLLS.0..0.5).contains(&b) {
+        return;
+    }
+    let from = s.foot_at(p.who, s.t - (b - ROLLS.0) * s.beat);
+    // beside where the snake is going to lie, if there is floor
+    let mid = along(lies.head, lies.tail, 0.5);
+    let beside = [(mid.0, mid.1 + 92.0), (mid.0, mid.1 - 92.0), along(from, mid, 0.5)];
+    let to = beside.into_iter().find(|&q| s.geo.holds(q)).unwrap_or((from.0, from.1 + 20.0));
+    let u = seg(b, ROLLS.0, ROLLS.1);
+    // three hops, each lower than the one before; off they jump when the snake comes down
+    let hops = [(0.0, 0.45, 95.0), (0.45, 0.78, 42.0), (0.78, 1.0, 14.0)];
+    let high: f64 = hops.iter().map(|&(a, z, h)| h * bump(seg(u, a, z))).sum();
+    let away = seg(b, 0.0, 0.5);
+    for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
+        let at = along(from, (to.0 + 30.0 * side, to.1 + 11.0 * side), eo(u));
+        let h = 23.0 + high * (1.0 - 0.12 * side) + 70.0 * (1.0 - u) * (1.0 - u) + 260.0 * away;
+        let still = u >= 1.0 - 0.06 * i as f64;
+        let face = if still { [6, 5][i] } else { 1 + (b * 9.0 + 100.0 + 2.0 * i as f64) as u32 % 6 };
+        let roll = (1.0 - u) * (5.0 + side) + 0.16 * side + 9.0 * away;
+        die(fx, up(at, h), roll, face, 1.25 - 0.9 * away);
+    }
+}
+
+/// A white die with `face` spots at `at`.
+fn die(fx: &mut Fx, at: P3, roll: f64, face: u32, size: f64) {
+    const W: f64 = 16.0;
+    let mut t = Tool::sized(Place::facing(at, roll), size);
+    t.slab(&[(-W, W), (-W + 7.0, W + 8.0), (W + 7.0, W + 8.0), (W, W)], WHITE)
+        .slab(&[(W, W), (W + 7.0, W + 8.0), (W + 7.0, -W + 8.0), (W, -W)], [176.0, 178.0, 206.0])
+        .slab(&[(-W, -W), (-W, W), (W, W), (W, -W)], [238.0, 238.0, 248.0]);
+    const FAR: f64 = 8.6;
+    let spots: &[(f64, f64)] = match face {
+        1 => &[(0.0, 0.0)],
+        2 => &[(-FAR, FAR), (FAR, -FAR)],
+        3 => &[(-FAR, FAR), (0.0, 0.0), (FAR, -FAR)],
+        4 => &[(-FAR, FAR), (FAR, FAR), (-FAR, -FAR), (FAR, -FAR)],
+        5 => &[(-FAR, FAR), (FAR, FAR), (0.0, 0.0), (-FAR, -FAR), (FAR, -FAR)],
+        _ => &[(-FAR, FAR), (FAR, FAR), (-FAR, 0.0), (FAR, 0.0), (-FAR, -FAR), (FAR, -FAR)],
+    };
+    for &q in spots {
+        t.dot(q, 3.4, [34.0, 28.0, 52.0]);
+    }
+    fx.tool(t);
+}
+
 /// It comes down out of the sky, tail first.
 fn snake_falls(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
+    let Some(lies) = p.told("snake").and_then(|t| Lies::of(s, &t.sq)) else { return };
+    dice_roll(fx, s, p, &lies, b);
+    // its shadow comes first, from the tail on
+    if (-1.6..0.0).contains(&b) {
+        let near = seg(b, -1.6, 0.0);
+        for i in 0..=24 {
+            let u = f64::from(i) / 24.0;
+            let k = seg(near, 0.5 * (1.0 - u), 0.5 * (1.0 - u) + 0.5);
+            fx.floor().disc(lies.spot(u), 10.0 + 12.0 * k, [8.0, 6.0, 20.0], 0.26 * k);
+        }
+    }
     if !(-1.3..0.0).contains(&b) {
         return;
     }
-    let Some(lies) = p.told("snake").and_then(|t| Lies::of(s, &t.sq)) else { return };
     let height = |u: f64| 520.0 * (1.0 - ei(seg(b, -1.3 - 0.3 * u, 0.0 - 0.25 * u))) + 24.0 * wave(1.5 * u + 2.0 * b) * -b;
-    snake(fx, s, &lies, 0.0, height, b, p.sn);
+    snake(fx, s, &lies, 0.0, height, b);
 }
 
 fn snake_and_ladder(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
@@ -479,7 +541,7 @@ fn snake_and_ladder(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     let gone = seg(out, 0.0, 1.9);
     let long = dist(lies.head, lies.tail);
     let shift = gone * gone * (long + 620.0) / long;
-    snake(fx, s, &lies, shift, |_| 0.0, b, it.id);
+    snake(fx, s, &lies, shift, |_| 0.0, b);
     let (at, way) = lies.beside(fx);
     let drops = if b < 0.95 { 330.0 * (1.0 - ei(seg(b, 0.35, 0.95))) } else { 16.0 * hop(b, 0.95, 1.25) };
     let h = drops + 420.0 * ei(seg(out, 0.1, 0.9));
@@ -520,7 +582,7 @@ fn sliding(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
 }
 
 /// The big snake along `lies`, gone on by `shift` of its length over its head, and `lifted` off the floor.
-fn snake(fx: &mut Fx, s: &Scene, lies: &Lies, shift: f64, lifted: impl Fn(f64) -> f64, b: f64, seed: u32) {
+fn snake(fx: &mut Fx, s: &Scene, lies: &Lies, shift: f64, lifted: impl Fn(f64) -> f64, b: f64) {
     const N: usize = 30;
     let long = dist(lies.head, lies.tail).max(1.0);
     // past the edge of the stage it goes down the side of it
@@ -552,7 +614,6 @@ fn snake(fx: &mut Fx, s: &Scene, lies: &Lies, shift: f64, lifted: impl Fn(f64) -
             .flat();
         fx.tool(spots);
     }
-    let _ = seed;
     let Some(head) = spot(0.0) else { return };
     // its head, flat and wide, two eyes, a tongue
     let way = angle(lies.spot(0.06 - shift), lies.spot(-shift));
@@ -603,8 +664,9 @@ fn ladder(fx: &mut Fx, at: P3, way: f64, long: f64) {
 
 fn piccolo(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let Some(way) = p.told("snake") else { return };
-    let (Some(&foe), [q0, q1]) = (way.who.first(), way.sq.as_slice()) else { return };
-    let (from, to) = (s.at(*q0), s.at(*q1));
+    let (Some(&foe), Some(&nips)) = (way.who.first(), way.sq.last()) else { return };
+    // (it puts the basket down where it stands, and goes its own way)
+    let (from, to) = (s.at(p.from), s.at(nips));
     let ang = angle(from, to);
     // the smallest basket there ever was, at its foot
     let there_now = there(b, -3.7, 0.9, 0.3);
@@ -613,8 +675,7 @@ fn piccolo(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     // and out of it a shoelace of a snake
     let stop = polar(to, ang, -MID - 2.0);
     let long = dist(door, stop).max(1.0);
-    let u = seg(b, -3.0, 0.0);
-    let u = 0.85 * seg(b, -3.0, -0.35) + 0.15 * ei(seg(b, -0.35, 0.0)) + 0.0 * u;
+    let u = 0.85 * seg(b, -3.0, -0.35) + 0.15 * ei(seg(b, -0.35, 0.0));
     let gone = seg(b, 0.05, 0.5);
     let body = (118.0 / long).min(0.9);
     if b > -3.0 && gone < 1.0 {
@@ -661,7 +722,7 @@ fn piccolo(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
 }
 
 /// Green from the bottom up, and swollen.
-fn poisoned(it: &Stay, b: f64, who: usize) -> Body {
+fn poisoned(s: &Scene, it: &Stay, b: f64, who: usize) -> Body {
     if it.came.who.first() != Some(&who) {
         return Body::SAME;
     }
@@ -669,7 +730,7 @@ fn poisoned(it: &Stay, b: f64, who: usize) -> Body {
     let gulp = it.all("hurts").map(|t| hop(b, t.b, t.b + 0.7)).fold(hop(b, 0.5, 1.4), f64::max);
     let ill = 0.05 * wave(0.5 * b) * k;
     Body {
-        tint: [lerp(1.0, 0.42, k), lerp(1.0, 1.12, k), lerp(1.0, 0.40, k)],
+        tint: dyed(s.color(who), VENOM, 0.85 * k),
         squash: (1.0 + 0.13 * gulp + ill, 1.0 + 0.10 * gulp - ill),
         roll: 5.0 * k * wave(0.25 * b),
         ..Body::SAME

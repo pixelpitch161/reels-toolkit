@@ -82,6 +82,8 @@ const LOOK: f64 = 2.0;
 const BEFORE: f64 = 1.0;
 const AFTER: f64 = 0.25;
 const HELD: f64 = 0.75;
+/// The same after something has happened on a square that a move tells of.
+const TOLD: f64 = 1.25;
 /// How long after its hit a special's name stands ([`super::banner`]), in beats; it comes as its turn starts.
 const NAMED: f64 = 2.0;
 
@@ -621,6 +623,9 @@ impl<'a> Film<'a> {
                     sq.iter().for_each(|&q| need(d.t, t.1, Subject::Square(q), Why::Walk));
                 }
             }
+        }
+        for &(q, t) in &cues.extras.told {
+            need(t - BEFORE * beat, t + TOLD * beat, Subject::Square(q), Why::Walk);
         }
         for &(who, t) in &cues.extras.hurts {
             let t = (t - BEFORE * beat, t + AFTER * beat);

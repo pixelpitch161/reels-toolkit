@@ -8,7 +8,8 @@
 //! the other (`a` its ability, `2`, `3`, `low`, `-` nothing, `>4,3` walk to column 4, row 3, `2>4,3` walk there and play LV2;
 //! no word: nothing); the stage (`plain` or a ready one's key) and where they stand, in the same order (none: the usual
 //! line-up); and what is shown: from the big beat of the first turn, from 4 beats before it until 12 after it, a still every
-//! half a beat. The first side starts, then the sides take turns. A line that starts with `#` is a remark.
+//! half a beat. The first side starts, then the sides take turns. A line that starts with `#` is a remark; a scene whose
+//! name starts with `*` is one of the fighter's film (the word `*` asks for those).
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -126,8 +127,14 @@ impl Shown {
 
     /// Its fight: from the first seed with a knock-out at the end (there is no music without one), or the first one.
     fn fight(&self) -> (FightFile, Match) {
+        self.fight_at(1.0)
+    }
+
+    /// Its fight with every hit `harder` times as hard.
+    fn fight_at(&self, harder: f64) -> (FightFile, Match) {
         let ff = self.file();
         let setup = Setup::from_fight_file(&ff, 0).unwrap_or_else(|e| panic!("{}: {e:?}", self.name));
+        let setup = setup.with_dials(harder * setup.pace, &setup.home);
         // (until all is shown, who has nothing to do does nothing)
         let turns = self.turn as usize + (self.beats.1.max(0.0) / 4.0).ceil() as usize + 1;
         let part = |told: &Part| -> Part {
@@ -168,8 +175,9 @@ fn scenes() -> Vec<Shown> {
         let text = std::fs::read_to_string(&path).expect("the file");
         let lines = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'));
         for (i, line) in lines.enumerate() {
+            let (best, line) = line.strip_prefix('*').map_or(("", line), |rest| ("*", rest));
             let shown = Shown::parse(&file, i + 1, line).unwrap_or_else(|| panic!("{file}: {line}"));
-            if kept(&shown.name, &only) {
+            if kept(&format!("{}{best}", shown.name), &only) {
                 scenes.push(shown);
             }
         }
@@ -191,8 +199,16 @@ fn moves() {
             let t = fight.m.clock.at(one + beats[i]);
             named(&fight.at(t.min(VIDEO - 0.04)), &format!("{:+.2}", beats[i]))
         });
-        write(&dir.join(format!("{}.png", shown.name)), &sheet(&stills, 4));
-        println!("{}: {n} stills", shown.name);
+        // (a bigger picture would be seen smaller)
+        let pages = stills.chunks(12).enumerate().map(|(i, some)| {
+            let name = match n {
+                0..=12 => shown.name.clone(),
+                _ => format!("{}_{}", shown.name, i + 1),
+            };
+            write(&dir.join(format!("{name}.png")), &sheet(some, 4));
+            name
+        });
+        println!("{}", pages.collect::<Vec<_>>().join(", "));
     }
 }
 
@@ -204,7 +220,12 @@ fn clips() {
         let (ff, m) = shown.fight();
         let (from, to) = shown.times(&m);
         let wav = dir.join(format!("{}.wav", shown.name));
-        match bf_content::build_dive_soundtrack(&m, &ff) {
+        // (a fight nobody wins has no music: it borrows the music of the same fight with harder hits)
+        let sound = bf_content::build_dive_soundtrack(&m, &ff).or_else(|_| {
+            let (ff, m) = shown.fight_at(3.0);
+            bf_content::build_dive_soundtrack(&m, &ff)
+        });
+        match sound {
             Ok(sound) => bf_sound::write_wav16(&wav, &sound.master).expect("the sound"),
             Err(e) => println!("{}: silent: {e:?}", shown.name),
         }
@@ -225,7 +246,9 @@ fn encode(fight: &Fight, which: std::ops::Range<usize>, wav: &Path, video: &Path
     ffmpeg.args(["-i", "pipe:0"]);
     if wav.exists() {
         ffmpeg.args(["-ss", &format!("{:.5}", which.start as f64 / 30.0)]).arg("-i").arg(wav);
-        ffmpeg.args(["-t", &format!("{:.5}", which.len() as f64 / 30.0), "-c:a", "aac", "-b:a", "192k"]);
+        let long = which.len() as f64 / 30.0;
+        ffmpeg.args(["-t", &format!("{long:.5}"), "-c:a", "aac", "-b:a", "192k"]);
+        ffmpeg.args(["-af", &format!("afade=in:d=0.02,afade=out:st={:.3}:d=0.08", long - 0.08)]);
     }
     ffmpeg.args(["-vf", "scale=1080:1920:flags=neighbor", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19"]);
     ffmpeg.args(["-pix_fmt", "yuv420p", "-movflags", "+faststart"]).arg(video);

@@ -4,6 +4,7 @@ use bf_core::dmath;
 use bf_picture::camera::V3;
 use bf_picture::dive::air::P3;
 use bf_picture::dive::fx::{Fx, Place, Tool, WHITE, bump, eo, lerp, polar, seg, up};
+use bf_picture::dive::moves::Scene;
 use bf_picture::dive::pen::mix;
 
 /// A number from 0 to 1 that is always the same for the same `(seed, n)`.
@@ -54,6 +55,17 @@ impl Throw {
         Throw { from, to, lift }
     }
 
+    /// The same throw, lower if it has to be: at its highest something `r` in radius still shows under the ribbon with
+    /// the move's name.
+    pub fn in_view(self, s: &Scene, r: f64) -> Throw {
+        let mid = between(self.from, self.to, 0.5);
+        let most = (headroom(s, mid) - r - mid.2).max(40.0);
+        Throw {
+            lift: self.lift.min(most),
+            ..self
+        }
+    }
+
     /// Where it is after `u` of its way.
     pub fn at(&self, u: f64) -> P3 {
         let u = u.clamp(0.0, 1.0);
@@ -76,7 +88,7 @@ impl Throw {
 
 /// `n` puffs of `col` blown out of `at` every way, `r` far, each about a third of that big, as `u` goes from 0 to 1.
 pub fn cloud(fx: &mut Fx, at: P3, r: f64, n: u64, col: V3, u: f64, seed: u32) {
-    if !(0.0..1.0).contains(&u) {
+    if u <= 0.0 || u >= 1.0 {
         return;
     }
     for i in 0..n {
@@ -154,10 +166,37 @@ pub fn little_star(fx: &mut Fx, at: P3, r: f64, roll: f64, col: V3) {
     fx.tool(star);
 }
 
+/// How far beat `b` is through the `lasts` beats after `at`, 0 to 1; none before and after them. For everything that bursts,
+/// rings out or flies off: `if let Some(u) = after(b, hit.b, 0.6) { … }`.
+pub fn after(b: f64, at: f64, lasts: f64) -> Option<f64> {
+    let u = (b - at) / lasts;
+    (0.0..1.0).contains(&u).then_some(u)
+}
+
+/// How high over the boards a thing that hangs over `p` may reach before the ribbon with the move's name hides it, in
+/// the view of the whole stage: much in the front rows, little in the back.
+pub fn headroom(s: &Scene, p: P3) -> f64 {
+    /// The ribbon's foot on the screen.
+    const RIBBON: f64 = 184.0;
+    let (x, y, _) = s.geo.whole();
+    let view = s.geo.view((x, y, 1.0), (0.0, 0.0));
+    let (mut low, mut high) = (0.0, 1000.0);
+    for _ in 0..12 {
+        let mid = 0.5 * (low + high);
+        if view.to_screen(p.0, p.1, mid).1 > RIBBON { low = mid } else { high = mid }
+    }
+    low
+}
+
 /// How much of something that comes at beat `a` and is gone at beat `z` is there at beat `b`: it grows in over `over` beats
 /// and shrinks away as fast.
 pub fn there(b: f64, a: f64, z: f64, over: f64) -> f64 {
     seg(b, a, a + over) * (1.0 - seg(b, z - over, z))
+}
+
+/// What a ball in the colour `of` is to be tinted with to look `col`, `k` (0 to 1) of the way.
+pub fn dyed(of: V3, col: V3, k: f64) -> V3 {
+    std::array::from_fn(|c| lerp(1.0, col[c] / of[c].max(24.0), k))
 }
 
 /// Up and down once between beats `a` and `z`.

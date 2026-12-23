@@ -287,6 +287,8 @@ pub struct Extras {
     pub sizes: Vec<(usize, Keys)>,
     /// Hits by what stands on the stage, whoever's turn it is: on whom, and when.
     pub hurts: Vec<(usize, f64)>,
+    /// Squares a move tells of, and when: what happens there is to be seen.
+    pub told: Vec<(Sq, f64)>,
 }
 
 /// A wall on one square. Walls of one kind on squares side by side are one wall.

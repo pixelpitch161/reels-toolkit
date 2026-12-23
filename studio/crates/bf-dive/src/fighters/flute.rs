@@ -234,15 +234,20 @@ fn flutter_tongue(fight: &mut Fight, me: usize, q: At) {
 /// How somebody gets down the snake.
 const DOWN: Way = Way::slides(1.0);
 
-/// Its head goes under an enemy up to 4 squares away, and its tail as far from there as it reaches, in any direction.
+/// Its head goes under an enemy up to 4 squares away, and its tail as far from there as it reaches, in the directions with
+/// the most room.
 fn heads_and_tails(fight: &Fight, me: usize) -> Vec<Aim> {
     let mut aims = Vec::new();
     for foe in fight.near(me, 4).only(|v| !fight.of(v).dug) {
-        for dir in Dir::ALL {
-            let row = fight.row(fight.at(foe), dir, Line::flies(5));
-            let tail = row.reversed().into_iter().find(|&q| fight.free(q));
-            aims.extend(tail.map(|q| Aim::At(foe, q)));
-        }
+        let head = fight.at(foe);
+        let tail = |dir| {
+            let row = fight.row(head, dir, Line::flies(5));
+            row.reversed().into_iter().find(|&q| fight.free(q))
+        };
+        let tails: Vec<At> = Dir::ALL.into_iter().filter_map(tail).collect();
+        let far = |q: At| fight.dist(head, q);
+        let most = tails.iter().map(|&q| far(q)).max().unwrap_or(0);
+        aims.extend(tails.into_iter().filter(|&q| far(q) + 1 >= most).map(|q| Aim::At(foe, q)));
     }
     aims
 }

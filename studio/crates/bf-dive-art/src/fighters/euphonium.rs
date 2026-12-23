@@ -23,7 +23,7 @@ fn body(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
     match p.slot {
         Slot::Ability if who == p.who => SHOTS.iter().fold(Body::SAME, |all, &at| all.and(recoil(b - at, 0.13))),
         Slot::Lv2 if who == p.who => recoil(b - OUT, 0.16),
-        Slot::Lv3 => switched(s, p, b, who),
+        Slot::Lv3 => switched(p, b, who),
         _ => Body::SAME,
     }
 }
@@ -301,12 +301,15 @@ fn marcher(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
     const FLIES: f64 = 0.5;
     let beat = b + OUT;
     // he stamps on every head
+    const SIZE: f64 = 1.2;
     for (i, on) in it.all("step").filter(|t| t.n == 1.0).enumerate() {
         let age = (b - on.b) * s.beat;
         if let (Some(&q), Some(_)) = (on.sq.get(1), on.who.first()) {
             let at = up(s.at(q), 2.0 * MID - 4.0);
             fx.blow(at, None, AMBER, 0.85, age, u64::from(it.id) * 5 + i as u64);
-            fx.ring3(at, 26.0 + 60.0 * eo(seg(age, 0.0, 0.3)), 7.0, WHITE, 1.0 - seg(age, 0.05, 0.3));
+            if let Some(u) = after(b, on.b, 0.6) {
+                fx.ring3(at, 26.0 + 60.0 * eo(u), 7.0, WHITE, 1.0 - u);
+            }
         }
     }
     // a little dust with every step on the boards
@@ -317,20 +320,26 @@ fn marcher(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         }
     }
     if b < FLIES {
-        // head over heels out of the bell, and on his feet
+        // out of the bell and right onto the square of his first step
         let from = up(s.foot_at(it.by, it.from), 2.0 * MID);
         let u = seg(b, 0.0, FLIES);
-        let to = up(s.at(it.came.sq[0]), 0.0);
-        let at = Throw::new(from, (to.0, to.1 + 6.0, 0.0), 92.0).at(u);
-        let mut he = Bandsman::new(at, dmath::PI / 2.0, beat);
-        he.size = 0.45 + 0.55 * eo(1.6 * u);
+        let first = it.next("step", b).filter(|t| t.sq[0] != t.sq[1]);
+        let to = first.map_or(s.at(it.came.sq[0]), |t| s.at(t.sq[1]));
+        let at = Throw::new(from, up(to, height_at(s, to)), 80.0).at(u);
+        let way = first.map_or(dmath::PI / 2.0, |t| angle(s.at(t.sq[0]), to));
+        let mut he = Bandsman::new(at, way, beat);
+        he.size = SIZE * (0.4 + 0.6 * eo(1.6 * u));
         he.draw(fx);
         return;
     }
     let gone = b - it.goes;
     if gone < 0.0 {
         let (at, way) = on_his_way(s, it, b);
-        Bandsman::new(at, way, beat).draw(fx);
+        let he = Bandsman {
+            size: SIZE,
+            ..Bandsman::new(at, way, beat)
+        };
+        he.draw(fx);
         return;
     }
     // he salutes, and is gone
@@ -340,7 +349,7 @@ fn marcher(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
         let jump = seg(gone, 1.0, 1.25);
         let he = Bandsman {
             at: up((at.0, at.1), at.2 + 50.0 * jump),
-            size: 1.0 - 0.8 * ei(jump),
+            size: SIZE * (1.0 - 0.8 * ei(jump)),
             march: 0.0,
             salute: spring(seg(gone, 0.05, 0.45)),
             ..Bandsman::new(at, way, beat)
@@ -356,8 +365,7 @@ fn marcher(fx: &mut Fx, s: &Scene, it: &Stay, b: f64) {
 /// When the two change places.
 const SWITCH: f64 = -0.5;
 
-fn switched(s: &Scene, p: &Played, b: f64, who: usize) -> Body {
-    let _ = s;
+fn switched(p: &Played, b: f64, who: usize) -> Body {
     let foe = p.told("bomb").and_then(|t| t.who.first().copied());
     if who != p.who && Some(who) != foe {
         return Body::SAME;
@@ -389,9 +397,9 @@ fn identity_crisis(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         let on = seg(b, -3.0, -2.6);
         let pulse = 1.0 - (b.rem_euclid(1.0));
         let r = 62.0;
-        fx.floor().ring(here, r, 13.0, INK, 0.5 * on);
-        fx.floor().ring(here, r, 8.0, RED, 0.95 * on);
-        fx.light().ring(here, r, 9.0, [255.0, 60.0, 50.0], on * (0.25 + 0.5 * pulse));
+        fx.floor().ring(here, r, 17.0, INK, 0.55 * on);
+        fx.floor().ring(here, r, 11.0, RED, on);
+        fx.light().ring(here, r, 11.0, [255.0, 40.0, 40.0], on * (0.15 + 0.6 * pulse));
         fx.lit(up(here, 26.0), [255.0, 70.0, 50.0], on * (0.4 + 0.9 * pulse), 90.0);
         // the shadow of what comes grows
         let near = seg(b, -2.4, 0.0);
@@ -399,24 +407,18 @@ fn identity_crisis(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             fx.floor().disc(here, (16.0 + 34.0 * near) * (1.0 - 0.17 * f64::from(k)), [10.0, 6.0, 16.0], 0.16 * near);
         }
     }
-    // up out of the bell, out of sight, and down again
-    const TOP: f64 = 620.0;
-    let h = if b < -1.5 {
-        from.2 + TOP * eo(seg(b, -3.0, -1.5))
-    } else {
-        let u = seg(b, -1.5, 0.0);
-        lerp(from.2 + TOP, 74.0, u * u)
-    };
+    // up out of the bell, high over it, and down again
     if (-3.0..0.0).contains(&b) {
-        let at = up(here, h);
-        let way = if b < -1.5 { 1.0 } else { -1.0 };
-        let fast: Vec<P3> = (0..=6).map(|i| up(here, h - way * 74.0 * (1.0 - f64::from(i) / 6.0))).collect();
-        if (-2.6..-1.0).contains(&b) {
-            // (it is out of sight)
-        } else {
-            fx.trail(&fast, 30.0, SMOKE, 0.45);
-        }
-        round_bomb(fx, at, 26.0, 0.9 * b, b);
+        // (it hangs there for a while, under the ribbon with the name)
+        let low = from.2 + 6.0;
+        let top = (headroom(s, up(here, 0.0)) - 68.0).clamp(low + 60.0, low + 180.0);
+        let high = |b: f64| {
+            let hangs = 5.0 * wave(0.5 * b) * there(b, -2.3, -0.7, 0.4);
+            low + (top - low + hangs) * eo(seg(b, -3.0, -2.2)) * (1.0 - ei(seg(b, -0.85, 0.0)))
+        };
+        let fast: Vec<P3> = (0..=6).map(|i| up(here, high((b - 0.04 * (6.0 - f64::from(i))).max(-3.0)))).collect();
+        fx.trail(&fast, 28.0, SMOKE, 0.5);
+        round_bomb(fx, up(here, high(b)), 27.0, 1.3 * b, b);
     }
     // two brass puffs: they have changed places
     let other = p.told("blast").map_or(here, |_| s.foot(p.who));
@@ -431,9 +433,7 @@ fn identity_crisis(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
         }
     }
     if b >= 0.0 {
-        let (x, y, h) = s.mid(foe);
-        let _ = (x, y);
-        explosion(fx, up(here, h + 26.0), 106.0, age, p.sn);
+        explosion(fx, up(here, s.mid(foe).2 + 26.0), 106.0, age, p.sn);
     }
 }
 
@@ -502,8 +502,9 @@ fn not_a_tuba(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
     let many = round.len().max(1) as f64;
     for (i, &q) in round.iter().enumerate() {
         let (late, his) = (i as f64 / many, s.at(q));
-        // (he stands at the edge of his square nearest to it, where his sticks reach its glass)
-        let place = along(his, on, 0.22);
+        // (he stands on his square, and jumps up to its glass to hit it)
+        let jump = 0.34 * (ei(seg(b, -0.3, 0.0)) - eo(seg(b, 0.25, 0.6)));
+        let place = along(his, on, 0.06 + jump);
         let out = seg(b, OPENS + 0.25 + 0.45 * late, STAND - 0.25 + 0.25 * late);
         let home = seg(b, BACK + 0.35 * (1.0 - late), LEAVES - 0.35 + 0.1 * (1.0 - late));
         if out <= 0.0 || home >= 1.0 {
@@ -527,7 +528,11 @@ fn not_a_tuba(fx: &mut Fx, s: &Scene, p: &Played, b: f64) {
             march: if runs { 1.0 } else { 0.0 },
             sticks: (!runs).then_some(up_now),
             salute: if runs { 0.0 } else { spring(seg(b, 0.45, 0.75)) },
-            ..Bandsman::new(up(here, 0.0), way, if runs { 2.0 * b + late } else { 0.0 })
+            ..Bandsman::new(
+                up(here, 34.0 * hop(b, -0.32, 0.55)),
+                way,
+                if runs { 2.0 * b + late } else { 0.0 },
+            )
         };
         he.draw(fx);
         if b >= 0.0 {
@@ -560,7 +565,7 @@ fn round_the(mid: (f64, f64), from: (f64, f64), to: (f64, f64), u: f64) -> (f64,
     polar(mid, a0 + by * u, far.max(66.0))
 }
 
-/// A tuba of planks painted gold, as high as three balls, on a cart with two wheels: standing at floor point `at`, its bell
+/// A tuba of planks painted gold, more than twice as high as a ball, on a cart with two wheels: standing at floor point `at`, its bell
 /// leaning to the side `off`, `rolls` far along, tipped by `tip`, the flap in its belly `open` (0 to 1).
 fn wooden_tuba(fx: &mut Fx, at: (f64, f64), off: f64, rolls: f64, tip: f64, open: f64) {
     const PAINT: V3 = [238.0, 184.0, 62.0];
@@ -569,7 +574,7 @@ fn wooden_tuba(fx: &mut Fx, at: (f64, f64), off: f64, rolls: f64, tip: f64, open
     const PLANK: V3 = [168.0, 108.0, 58.0];
     let m = |x: f64| -off * x;
     let bob = 2.5 * wave(rolls * 0.5).abs() * f64::from(u8::from(rolls.abs() > 0.05));
-    let mut t = Tool::new(Place::facing(up((at.0, at.1 - 26.0), 8.0), tip));
+    let mut t = Tool::sized(Place::facing(up((at.0, at.1 - 22.0), 6.0), tip), 0.8);
     // the bell, wide open at the top, its mouth and its rim
     t.slab(
         &[
