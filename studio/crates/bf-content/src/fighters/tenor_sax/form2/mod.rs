@@ -2,7 +2,13 @@
 //! The horn that honks is a goose: the glass ball is its body, and it takes things off the screen and hits you with
 //! them.
 //!
-//! `goose.rs` draws the goose itself, `loot.rs` the solid things it carries.
+//! `goose.rs` draws the goose itself, `flock.rs` its flock and its children, `loot.rs` the solid things it carries, all
+//! with the brushes of `ink.rs`.
 
+// nothing calls the drawings until the form's track and look do; take this away then
+#![allow(dead_code, unused_imports)]
+
+mod flock;
 mod goose;
+mod ink;
 mod loot;
