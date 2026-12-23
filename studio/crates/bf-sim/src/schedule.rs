@@ -320,7 +320,7 @@ impl Schedule {
         }
         // 5894 to 5899: crowd
         fight.socket("setup.crowd");
-        for k in which(fight, crowd::is) {
+        for k in which(fight, crowd::plays) {
             crowd::setup(fight, k);
         }
         // 5900 to 5905: drill
@@ -747,7 +747,7 @@ impl Schedule {
         self.counter(fight, spotlight::is, |s| &mut s.n16s, spotlight::tick);
         // 6081 to 6085: crowd
         fight.socket("tick.crowd");
-        self.counter(fight, crowd::is, |s| &mut s.n16c, crowd::tick);
+        self.counter(fight, crowd::plays, |s| &mut s.n16c, crowd::tick);
         // 6086 to 6090: drill
         fight.socket("tick.drill");
         self.counter(fight, drill::is, |s| &mut s.n16d, drill::tick);
@@ -929,6 +929,9 @@ impl Schedule {
             if crate::brain::vibraphone::on(fight, k) {
                 crate::brain::vibraphone::step(fight, k, dt);
             }
+            if crate::brain::tenor::on(fight, k) {
+                crate::brain::tenor::step(fight, k, dt);
+            }
             if crate::brain::cello::on(fight, k) {
                 crate::brain::cello::step(fight, k, dt);
             }
@@ -1101,7 +1104,7 @@ impl Schedule {
         }
         // 6185 to 6186
         fight.socket("later.crowd");
-        for k in which(fight, crowd::is) {
+        for k in which(fight, crowd::plays) {
             crowd::step(fight, k, dt);
         }
         // 6187 to 6188

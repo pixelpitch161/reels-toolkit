@@ -17,7 +17,7 @@ use bf_core::dmath::{self, PI};
 use bf_core::py::{self, py_max};
 use bf_core::rng::Generator;
 use bf_sound::dsp::{self, FilterKind};
-use bf_sound::voice::engine2::reed::ReedParts;
+use bf_sound::voice::engine2::reed::{self, LineNote, Reed, ReedParts, Start};
 use bf_sound::voice::engine2::space::{Home, Space};
 use bf_sound::voice::engine2::{Instrument, Parts};
 use bf_sound::voice::pp::{self, SRF};
@@ -300,6 +300,204 @@ fn whole(x: f64) -> i64 {
     x as i64
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// the goose: the tenor's second form (`sound_form2.rs`)
+
+/// How long before the blow a honk's first syllable starts, seconds: "a-HONK".
+pub const GRUNT: f64 = 0.06;
+/// How often the goose's throat rolls in a honk, times a second (the ear hears 30 a second as rough, not as a note).
+pub const ROLL: f64 = 30.0;
+/// How deep it rolls: a honk drops to this at the bottom of each roll.
+const ROLLED: f64 = 0.44;
+/// How loud the grunt is beside the honk, and the low note that rumbles on under it.
+const GRUNT_LEVEL: f64 = 0.36;
+const RUMBLE: f64 = 0.35;
+/// A honk is cut dead: over this many seconds.
+const CUT: f64 = 0.018;
+/// The breath builds behind the tongue this long before a line's first note, seconds (it is cut off again).
+const LEAD: f64 = 0.04;
+
+/// The goose's reed: the tenor's own with the chamber's hum at 650 Hz nearly gone (it drowned the low grunt) and the
+/// nose's bands in its place, near 1 and 2.6 kHz.
+const GOOSE: Reed = Reed {
+    mp_h: 0.4,
+    breath: 0.022,
+    air: 0.008,
+    form: &[(1020.0, 4.0, 1.4), (2600.0, 9.0, 1.1), (3900.0, 4.0, 1.2)],
+    ..*ReedParts::TS2.reed
+};
+
+/// The shapes its beak makes, so no two honks in a row are the same word: how open it is at the grunt, at the honk and
+/// at its end (the band it lifts, Hz), and how much it lifts.
+pub const VOWELS: [(f64, f64, f64, f64); 5] = [
+    (560.0, 1080.0, 640.0, 1.5),
+    (480.0, 940.0, 520.0, 1.7),
+    (640.0, 1240.0, 900.0, 1.4),
+    (520.0, 1010.0, 1010.0, 1.6),
+    (600.0, 860.0, 480.0, 1.8),
+];
+
+/// One honk.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Honk {
+    /// The low note it grunts on and rumbles on; it breaks to the octave over it.
+    pub midi: f64,
+    /// How long it is held after the blow, seconds.
+    pub secs: f64,
+    /// Which of [`VOWELS`].
+    pub vowel: usize,
+    /// How far off its note the bird is, cents.
+    pub cents: f64,
+    /// How hard it honks, 0 to 1.
+    pub force: f64,
+    /// Its overtones fight: the octave, the twelfth and a sour octave at once.
+    pub split: bool,
+    /// How far it sags at its end, semitones.
+    pub fall: f64,
+}
+
+/// A smooth step from 0 to 1 over `0..1`.
+fn ease(u: f64) -> f64 {
+    let u = u.clamp(0.0, 1.0);
+    u * u * (3.0 - 2.0 * u)
+}
+
+/// How loud `x` is (RMS) from `a` to `b` seconds.
+fn loud(x: &[f64], a: f64, b: f64) -> f64 {
+    let at = |t: f64| ((t.max(0.0) * bf_sound::SRF) as usize).min(x.len());
+    let s = &x[at(a)..at(b).max(at(a))];
+    (s.iter().map(|v| v * v).sum::<f64>() / s.len().max(1) as f64).sqrt() + 1e-9
+}
+
+/// The beak: lifts one band of `x` by `amount`, its centre moving as `at` says (Hz at a time in seconds).
+fn beak(x: &mut [f64], amount: f64, at: impl Fn(f64) -> f64) {
+    const R: f64 = 0.5 / 2.6;
+    let (mut s1, mut s2, mut g) = (0.0, 0.0, 0.0);
+    for (i, v) in x.iter_mut().enumerate() {
+        if i % 16 == 0 {
+            g = dmath::tan(PI * at(i as f64 / bf_sound::SRF) / bf_sound::SRF);
+        }
+        let hp = (*v - (2.0 * R + g) * s1 - s2) / (1.0 + 2.0 * R * g + g * g);
+        let bp = g * hp + s1;
+        let lp = g * bp + s2;
+        s1 = g * hp + bp;
+        s2 = g * bp + lp;
+        *v += amount * 2.0 * R * bp;
+    }
+}
+
+/// `notes` on `reed`, from time 0 on, `secs` long, at 48,000 Hz (their level the reed's own).
+fn blown(reed: &Reed, notes: &[LineNote], seed: u64, secs: f64) -> Vec<f64> {
+    let late: Vec<LineNote> = notes.iter().map(|n| LineNote { t: n.t + LEAD, ..*n }).collect();
+    let mut x = reed::line(reed, &late, seed, LEAD + secs, bf_sound::SRF);
+    x.drain(..((LEAD * bf_sound::SRF) as usize).min(x.len()));
+    x
+}
+
+/// A honk at 48,000 Hz: "a-HONK". It starts with a slapped grunt on the low note, scooped up into it, [`GRUNT`]
+/// seconds long, and breaks over the octave key on the blow, the low note rumbling on under it; the beak opens as it
+/// breaks and closes at the end, the throat rolls [`ROLL`] times a second, and it is cut dead. The honk proper is
+/// 1 loud (RMS).
+pub fn honk(h: &Honk, seed: u64) -> Vec<f64> {
+    let secs = h.secs.max(0.05);
+    let (low, end) = (h.midi + h.cents / 100.0, GRUNT + secs);
+    let len = end + 0.04;
+    let vel = 0.55 + 0.45 * h.force.clamp(0.0, 1.0);
+    let rolled = |n: LineNote| LineNote {
+        growl: 1.0,
+        growl_hz: Some(ROLL),
+        ..n
+    };
+    let grunt = rolled(LineNote {
+        slap: 1.0,
+        scoop: Some((150.0, 0.0, 0.8 * GRUNT)),
+        ..LineNote::plain(0.0, low, GRUNT, 0.75 * vel)
+    });
+    let sag = Some((-100.0 * h.fall, 0.55 * secs, 0.45 * secs));
+    let body = |midi: f64, reg: f64| {
+        rolled(LineNote {
+            reg: Some(reg),
+            accent: 0.8,
+            stop_tongue: true,
+            bend: sag,
+            ..LineNote::plain(GRUNT, midi, secs, vel)
+        })
+    };
+    let broken = LineNote {
+        start: Start::Slur,
+        scoop: Some((90.0, 0.0, 0.03)),
+        ..body(low + 12.0, 2.0)
+    };
+    let mut x = blown(&GOOSE, &[grunt, broken], seed, len);
+    if h.split {
+        for (midi, reg, much) in [(low + 18.55, 3.0, 0.8), (low + 12.6, 2.0, 0.6)] {
+            let y = blown(&GOOSE, &[body(midi, reg)], seed + reg as u64, len);
+            x.iter_mut().zip(&y).for_each(|(o, v)| *o += much * v);
+        }
+    }
+    // the low note under it all, only its bottom
+    let under = LineNote {
+        t: 0.0,
+        dur: end,
+        bend: sag.map(|(c, at, over)| (c, GRUNT + at, over)),
+        ..body(low, 1.0)
+    };
+    let under = bf_sound::synth::lp(&blown(&GOOSE, &[under], seed + 5, len), 260.0, 2);
+    let k = RUMBLE * loud(&x, GRUNT, end) / loud(&under, GRUNT, end);
+    x.iter_mut().zip(&under).for_each(|(o, u)| *o += k * u);
+    let (shut, open, close, amount) = VOWELS[h.vowel % VOWELS.len()];
+    beak(&mut x, amount, |t| {
+        if t < GRUNT + 0.03 {
+            shut + (open - shut) * ease((t - GRUNT + 0.01) / 0.04)
+        } else {
+            open + (close - open) * ease((t - GRUNT - 0.5 * secs) / (0.5 * secs))
+        }
+    });
+    // each syllable to its level, the honk pushed into its own grit, and then the roll
+    let (a, b) = (loud(&x, 0.01, GRUNT), loud(&x, GRUNT, end));
+    for (i, v) in x.iter_mut().enumerate() {
+        let on = i as f64 / bf_sound::SRF - GRUNT;
+        let up = ease(0.5 + on / 0.008);
+        *v = dmath::tanh(*v * (GRUNT_LEVEL / a * (1.0 - up) + 1.1 / b * up));
+        if on > 0.0 {
+            *v *= 1.0 - 0.5 * (1.0 - ROLLED) * ease(on / 0.03) * (1.0 - dmath::cos(2.0 * PI * ROLL * on));
+        }
+        *v *= 1.0 - ease((on - secs) / CUT);
+    }
+    let b = loud(&x, GRUNT, end);
+    x.iter_mut().for_each(|v| *v /= b);
+    x
+}
+
+/// `notes` sung on the tenor as it is, from the first one's start, at 48,000 Hz, as loud as 1 (RMS) while they are
+/// held: the goose's own tune, its pulling and its falling.
+pub fn sung(notes: &[LineNote], seed: u64) -> Vec<f64> {
+    let end = notes.iter().map(|n| n.t + n.dur).fold(0.0, f64::max);
+    let over = notes.iter().filter_map(|n| n.fall).map(|f| f.1).fold(0.0, f64::max);
+    let mut x = blown(ReedParts::TS2.reed, notes, seed, end + over + 0.15);
+    // (its low notes are all spikes: pushed a little, they are as loud without them)
+    let k = 0.45 / loud(&x, 0.0, end);
+    x.iter_mut().for_each(|v| *v = dmath::tanh(k * *v));
+    let k = 1.0 / loud(&x, 0.0, end);
+    x.iter_mut().for_each(|v| *v *= k);
+    x
+}
+
+/// A gosling at 48,000 Hz: a mouthpiece alone, one short note that chirps up into `midi` and falls `fall` semitones
+/// (up again under 0). Its loudest sample is 1.
+pub fn peep(midi: f64, fall: f64, seed: u64) -> Vec<f64> {
+    let note = LineNote {
+        scoop: Some((350.0, 0.0, 0.025)),
+        bend: Some((-100.0 * fall, 0.04, 0.05)),
+        stop_tongue: true,
+        ..LineNote::plain(0.0, midi, 0.09, 0.7)
+    };
+    let mut x = blown(ReedParts::SO1.reed, &[note], seed, 0.15);
+    let peak = x.iter().fold(1e-9f64, |m, v| m.max(v.abs()));
+    x.iter_mut().for_each(|v| *v /= peak);
+    x
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -384,5 +582,118 @@ mod tests {
     #[test]
     fn the_voice_is_the_tone_with_its_honk() {
         assert_eq!(synth(46.0, 0.6, 0.12), tenor_tone(midi_hz(46.0), 0.12, 0.6, 0.35, 0.0));
+    }
+
+    // ---- the goose
+
+    /// How loud `x` is at `f` Hz over `secs` from `t` on (Hann window).
+    fn at_hz(x: &[f64], f: f64, t: f64, secs: f64) -> f64 {
+        let (i, n) = ((t * bf_sound::SRF) as usize, (secs * bf_sound::SRF) as usize);
+        let (mut c, mut s) = (0.0, 0.0);
+        for (j, v) in x[i..i + n].iter().enumerate() {
+            let w = 0.5 - 0.5 * dmath::cos(2.0 * PI * j as f64 / n as f64);
+            let ph = 2.0 * PI * f * j as f64 / bf_sound::SRF;
+            c += v * w * dmath::cos(ph);
+            s += v * w * dmath::sin(ph);
+        }
+        (c * c + s * s).sqrt() / n as f64
+    }
+
+    fn a_honk(midi: f64, vowel: usize) -> Honk {
+        Honk {
+            midi,
+            secs: 0.26,
+            vowel,
+            cents: 0.0,
+            force: 1.0,
+            split: false,
+            fall: 0.0,
+        }
+    }
+
+    /// Before the blow every overtone of the low note sounds; from the blow on those of its octave (the even ones) do.
+    #[test]
+    fn a_honk_breaks_to_its_octave_on_the_blow() {
+        for (j, midi) in [44.0, 47.0, 48.0, 51.0, 52.0, 55.0].into_iter().enumerate() {
+            let x = honk(&a_honk(midi, j), 3 + j as u64);
+            let f = midi_hz(midi);
+            // the odd ones against the even ones, over three swings of the low note (the lowest is the rumble's)
+            let odd = |t: f64| {
+                let power = |h: &f64| {
+                    let a = at_hz(&x, h * f, t, 3.0 / f);
+                    a * a
+                };
+                let sum = |hs: [f64; 4]| hs.iter().map(power).sum::<f64>();
+                sum([3.0, 5.0, 7.0, 9.0]) / sum([2.0, 4.0, 6.0, 8.0])
+            };
+            let (before, after) = (odd(GRUNT - 3.0 / f - 0.004), odd(GRUNT + 0.012));
+            assert!(
+                before > 0.25 && after < 0.12 && before > 8.0 * after,
+                "{midi}: {before:.2} {after:.3}"
+            );
+        }
+    }
+
+    /// The honk proper is 1 loud and never a spike, the grunt well under it; it honks through the nose near 1 kHz, rolls 30
+    /// times a second, and is cut dead.
+    #[test]
+    fn a_honk_is_rough_and_nasal_and_cut_dead() {
+        for vowel in 0..VOWELS.len() {
+            for split in [false, true] {
+                let h = Honk {
+                    split,
+                    ..a_honk(47.0, vowel)
+                };
+                let x = honk(&h, 9);
+                assert_eq!(x, honk(&h, 9));
+                assert!((loud(&x, GRUNT, GRUNT + 0.26) - 1.0).abs() < 1e-3);
+                assert!(
+                    (0.15..0.6).contains(&loud(&x, 0.01, GRUNT - 0.005)),
+                    "{}",
+                    loud(&x, 0.01, GRUNT)
+                );
+                assert!(peak(&x) < 2.2, "{}", peak(&x));
+                assert!(loud(&x, GRUNT + 0.26 + CUT, 1.0) < 1e-6);
+                let stereo: Vec<[f64; 2]> = x.iter().map(|v| [*v; 2]).collect();
+                let nose = bf_sound::heard::share(&stereo, (700.0, 1500.0));
+                assert!(nose > 0.35, "vowel {vowel}: {nose}");
+                // its loudness from the top of a roll to the bottom
+                let ms5 = |t: f64| loud(&x, GRUNT + t - 0.006, GRUNT + t + 0.006);
+                let (top, bottom) = (
+                    (ms5(2.0 / ROLL) + ms5(4.0 / ROLL)) / 2.0,
+                    (ms5(1.5 / ROLL) + ms5(3.5 / ROLL)) / 2.0,
+                );
+                assert!(bottom < 0.75 * top, "vowel {vowel}: {top} {bottom}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_split_honk_has_a_twelfth_in_it() {
+        let f = midi_hz(44.0 + 18.55);
+        let of = |split| {
+            at_hz(
+                &honk(
+                    &Honk {
+                        split,
+                        ..a_honk(44.0, 0)
+                    },
+                    5,
+                ),
+                f,
+                GRUNT + 0.05,
+                0.2,
+            )
+        };
+        assert!(of(true) > 3.0 * of(false), "{} {}", of(true), of(false));
+    }
+
+    #[test]
+    fn a_gosling_peeps_high_and_briefly() {
+        let x = peep(88.0, 1.0, 4);
+        assert!((peak(&x) - 1.0).abs() < 1e-9 && x.iter().all(|v| v.is_finite()));
+        let near = |f: f64| at_hz(&x, f, 0.03, 0.05);
+        assert!(near(midi_hz(87.7)) > 4.0 * near(midi_hz(76.0)));
+        assert!(loud(&x, 0.12, 0.15) < 0.05 * loud(&x, 0.02, 0.09));
     }
 }

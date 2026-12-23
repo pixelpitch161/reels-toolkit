@@ -270,31 +270,31 @@ pub(super) fn iv(x: i64) -> Value {
     Value::Int(x)
 }
 
-fn ang(v: V2) -> f64 {
+pub(super) fn ang(v: V2) -> f64 {
     dmath::atan2(v[1], v[0])
 }
 
-fn dirv(a: f64) -> V2 {
+pub(super) fn dirv(a: f64) -> V2 {
     [dmath::cos(a), dmath::sin(a)]
 }
 
-fn smooth(u: f64) -> f64 {
+pub(super) fn smooth(u: f64) -> f64 {
     let u = clamp(u, 0.0, 1.0);
     u * u * (3.0 - 2.0 * u)
 }
 
-fn between(a: V2, b: V2, u: f64) -> V2 {
+pub(super) fn between(a: V2, b: V2, u: f64) -> V2 {
     geom::add(a, geom::scale(geom::sub(b, a), u))
 }
 
 /// `p` kept `m` inside the ropes.
-fn inside(f: &Fight, p: V2, m: f64) -> V2 {
+pub(super) fn inside(f: &Fight, p: V2, m: f64) -> V2 {
     let lim = f.rules.a - m;
     [clamp(p[0], -lim, lim), clamp(p[1], -lim, lim)]
 }
 
 /// How far the nearest rope is from `p`.
-fn room(f: &Fight, p: V2) -> f64 {
+pub(super) fn room(f: &Fight, p: V2) -> f64 {
     f.rules.a - p[0].abs().max(p[1].abs())
 }
 
@@ -350,14 +350,14 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
 }
 
 /// Whether something else holds fighter `k` (swallowed, grabbed, pinned, in pieces, rewinding): it cannot move itself.
-fn stopped(f: &Fight, k: usize) -> bool {
+pub(super) fn stopped(f: &Fight, k: usize) -> bool {
     let b = &f.balls[k];
     b.held || b.grabbed || b.pinned || b.smashed > 0.0 || rewinding(f, k)
 }
 
 /// Whether nothing holds or drives fighter `o`: its teeth can hold it. One that hops or walks on feet of its own can be
 /// plucked out of its step ([`pluck`]).
-fn free(f: &Fight, o: usize) -> bool {
+pub(super) fn free(f: &Fight, o: usize) -> bool {
     let b = &f.balls[o];
     let feet = b.air || b.walking || b.walker;
     !(b.held
@@ -379,7 +379,7 @@ fn steps(f: &Fight, o: usize) -> bool {
 }
 
 /// Takes fighter `o` out of the hop or the step it is in, so that it stays where it is put.
-fn pluck(f: &mut Fight, o: usize) {
+pub(super) fn pluck(f: &mut Fight, o: usize) {
     if !steps(f, o) || !(f.balls[o].air || f.balls[o].walking) {
         return;
     }
@@ -394,7 +394,7 @@ fn pluck(f: &mut Fight, o: usize) {
 }
 
 /// Holds the enemy at `p` for this step, dazed.
-fn keep(f: &mut Fight, o: usize, p: V2) {
+pub(super) fn keep(f: &mut Fight, o: usize, p: V2) {
     let p = inside(f, p, radius(f, o));
     pluck(f, o);
     let b = &mut f.balls[o];
@@ -404,7 +404,7 @@ fn keep(f: &mut Fight, o: usize, p: V2) {
 }
 
 /// Sends fighter `o` flying along `way` with knock `kk`: at once, whatever way it was going.
-fn fling(f: &mut Fight, o: usize, way: V2, kk: f64) {
+pub(super) fn fling(f: &mut Fight, o: usize, way: V2, kk: f64) {
     let v = f.rules.v;
     // no two throws are quite alike
     let way = dirv(ang(way) + f.rng.uniform(-WILD, WILD));

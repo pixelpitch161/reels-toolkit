@@ -226,6 +226,8 @@ pub struct PictureCtx {
     /// The fighters whose own effects are left out of the frame ([`Picture::mute_effects`]): the every-arena
     /// check draws a moment with and without them to measure how well they show. False in every video.
     pub fx_muted: [bool; 2],
+    /// The count-in is kept inside the safe zone ([`Picture::keep_counts_inside`]).
+    pub counts_inside: bool,
 }
 
 /// One fight's video: the frames of `kit.picture.render`.
@@ -235,8 +237,6 @@ pub struct Picture {
     /// The lens's sharp zone of each frame when the focus was widened ([`Picture::widen_focus`]); empty: the
     /// kit's [`SHARP`] on every frame.
     sharp: Vec<f64>,
-    /// The count-in is kept inside the safe zone ([`Picture::keep_counts_inside`]).
-    counts_inside: bool,
 }
 
 /// The lens's sharp zone (`sharp` of `reelkit.lens.coc_map`): the part of the depth around the focus that is not
@@ -595,6 +595,7 @@ impl Picture {
             number_size: ff.picture.number_size,
             venue,
             fx_muted: [false; 2],
+            counts_inside: false,
             cfg,
             show,
             rec,
@@ -704,7 +705,6 @@ impl Picture {
             p,
             card,
             sharp: Vec::new(),
-            counts_inside: false,
         })
     }
 
