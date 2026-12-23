@@ -356,21 +356,6 @@ fn in_poly(p: &[P2], x: f64, y: f64) -> bool {
     inside
 }
 
-/// Words on a turned board: `k` pixels to a font pixel, their middle at `at` on it.
-pub(super) fn words_on(l: &mut Lay, b: &Board, s: &str, at: P2, k: f64, col: Rgb) {
-    let n = s.chars().count() as f64;
-    let (x0, y0) = (at.0 - 0.5 * (n * 6.0 - 1.0) * k, at.1 - 3.5 * k);
-    for (i, ch) in s.chars().enumerate() {
-        let Some(rows) = font::glyph(ch) else { continue };
-        for (j, row) in rows.iter().enumerate() {
-            for (h, _) in row.iter().enumerate().filter(|(_, on)| **on) {
-                let (x, y) = (x0 + (i as f64 * 6.0 + h as f64) * k, y0 + j as f64 * k);
-                l.poly(&b.all(&[(x, y), (x + k, y), (x + k, y + k), (x, y + k)]), col);
-            }
-        }
-    }
-}
-
 /// The corners of a star with `n` points round `c`, turned by `rot` radians.
 pub(super) fn star(c: P2, out: f64, inn: f64, n: usize, rot: f64) -> Vec<P2> {
     (0..2 * n)

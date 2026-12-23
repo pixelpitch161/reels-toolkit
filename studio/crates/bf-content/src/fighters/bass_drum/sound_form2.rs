@@ -1,6 +1,6 @@
 //! BASS DRUM's second form (`bf_sim::brain::bdrum`, drawn in `kick`), heard. Two hands play all of it, as in Mozart's day: a big beater and a bundle of
 //! twigs. The beater plays the player: "tip-tap" the touches, "DOOM" the planted foot, a tick, and the KICK; the drum gets deeper with every
-//! goal ([`Drum::note`]). The twigs play the stands: they clap the score. A dive howls (a wet thumb on the skin, sliding down), the referee whistles, a
+//! goal ([`Drum::note`]). The twigs play the stands: they clap the score. A dive bends (the skin goes slack, and tears rain on the canvas), the referee whistles, a
 //! card is one dead flat smack.
 //!
 //! SUDDEN DEATH is that same groove in slow motion: tip-tap ... DOOM ... tick, then nothing at all for a beat ([`BassDrumSound::hold_breath`] keeps
@@ -68,36 +68,54 @@ fn drag(dur: f64, rate: f64, seed: u64) -> Vec<f64> {
         .collect()
 }
 
-/// The howl: a wet thumb pushed over the skin, which moans "OW": it slides down from `hi` Hz to `lo`, and the mouth closes.
-fn howl(dur: f64, hi: f64, lo: f64) -> Vec<f64> {
-    const PARTIALS: usize = 11;
+/// A skin that is struck and let go slack at once: its note bends from `hi` Hz down to `lo`, wobbling. (Nothing in it is a voice.)
+fn bend(dur: f64, hi: f64, lo: f64, seed: u64) -> Vec<f64> {
+    /// A round skin's first modes, how loud each is and how much sooner than the first it is gone.
+    const MODES: [(f64, f64, f64); 5] = [
+        (1.0, 1.0, 1.0),
+        (1.594, 0.75, 1.5),
+        (2.136, 0.5, 2.1),
+        (2.653, 0.32, 2.8),
+        (3.156, 0.2, 3.6),
+    ];
     let n = samples(dur);
+    let slap = synth::bp(&synth::noise(seed, n), 700.0, 4200.0, FILTER_O);
     let mut ph = 0.0;
     synth::tt(n)
         .iter()
-        .map(|&t| {
+        .zip(&slap)
+        .map(|(&t, v)| {
             let u = t / dur;
-            // up a little first, then all the way down, and it wobbles with self-pity
             let slide = (1.0 - dmath::exp(-u * 3.4)) / (1.0 - dmath::exp(-3.4));
-            let f = hi
-                * dmath::pow(lo / hi, slide)
-                * (1.0 - 0.16 * dmath::exp(-t / 0.03))
-                * (1.0 + 0.022 * dmath::sin(2.0 * PI * 6.5 * t) * u);
+            let f = hi * dmath::pow(lo / hi, slide) * (1.0 + 0.03 * dmath::sin(2.0 * PI * 7.0 * t) * u);
             ph += 2.0 * PI * f / SRF;
-            // from "ah" to "oo"
-            let (a, b) = (860.0 - 520.0 * u, 1350.0 - 640.0 * u);
-            let mut x = 0.0;
-            for k in 1..=PARTIALS {
-                let fk = f * k as f64;
-                let near = |c: f64, w: f64| dmath::exp(-((fk - c) / w) * ((fk - c) / w));
-                let amp = (0.16 + near(a, 230.0) + 0.55 * near(b, 260.0)) / dmath::pow(k as f64, 0.55);
-                x += amp * dmath::sin(ph * k as f64);
-            }
-            // the skin sticks and slips under the thumb
-            let rough = 1.0 - 0.22 * (0.5 + 0.5 * dmath::sin(ph * 0.5));
-            0.5 * x * rough * (t / 0.018).min(1.0) * ((1.0 - u) / 0.22).min(1.0)
+            let x: f64 = MODES
+                .iter()
+                .map(|&(r, a, q)| a * dmath::exp(-2.6 * q * u) * dmath::sin(ph * r))
+                .sum();
+            (0.42 * x + 0.9 * v * dmath::exp(-t / 0.012)) * (t / 0.002).min(1.0) * ((1.0 - u) / 0.2).min(1.0)
         })
         .collect()
+}
+
+/// Tears that rain on the canvas: `n` drops, each a tiny blip that goes up.
+fn drops(dur: f64, n: usize, seed: u64) -> Vec<f64> {
+    let mut out = vec![0.0; samples(dur + 0.06)];
+    let long = samples(0.045);
+    for i in 0..n {
+        // (scattered without dice: the same drops in every render)
+        let q = (0.618 * (i as f64 + 1.0) + 0.137 * seed as f64).fract();
+        let from = samples(dur * (i as f64 + 0.7 * q) / n as f64);
+        let f = 1250.0 + 1500.0 * q;
+        for (j, &t) in synth::tt(long).iter().enumerate() {
+            let u = t / 0.045;
+            let blip = dmath::sin(2.0 * PI * f * t * (1.0 + 0.5 * u)) * dmath::exp(-u * 4.0) * (u * 12.0).min(1.0);
+            if let Some(x) = out.get_mut(from + j) {
+                *x += blip * (0.5 + 0.5 * (1.0 - q));
+            }
+        }
+    }
+    out
 }
 
 /// The referee's whistle: a pea in it.
@@ -328,10 +346,21 @@ impl Drum<'_, '_> {
         Ok(())
     }
 
-    /// A howl, `loud` of three.
-    fn howls(&mut self, t: f64, loud: usize, pan: f64) {
+    /// It makes a scene, `loud` of three: its skin goes slack with a wobble, and the tears rain.
+    fn wails(&mut self, t: f64, loud: usize, pan: f64) {
         let i = loud.min(3) as f64;
-        self.fx(howl(0.40 + 0.07 * i, 430.0 + 45.0 * i, 165.0), t, 0.36 + 0.09 * i, pan);
+        self.fx(
+            bend(0.40 + 0.07 * i, 330.0 + 45.0 * i, 105.0, 101 + loud as u64),
+            t,
+            0.46 + 0.10 * i,
+            pan,
+        );
+        self.fx(
+            drops(0.42, 5 + 3 * loud.min(3), 7 + loud as u64),
+            t + 0.06,
+            0.10 + 0.03 * i,
+            pan,
+        );
     }
 
     /// "Tip-tap": two touches of the ball; under a slide the twigs.
@@ -419,8 +448,8 @@ impl Drum<'_, '_> {
                 "bd_wide" => {
                     let m = self.drum(t, 0)?;
                     self.stroke(m, t, 0.4, TAP)?;
-                    // oooh
-                    self.fx(howl(0.75, 300.0, 170.0), t + 0.05, 0.26, 0.0);
+                    // and its skin sags
+                    self.fx(bend(0.6, 260.0, 110.0, 111), t + 0.05, 0.30, 0.0);
                     self.stands(t, 0.9, 0.18, Some(0.6))?;
                 }
                 "bd_bonk" => {
@@ -442,7 +471,7 @@ impl Drum<'_, '_> {
         Ok(())
     }
 
-    /// FOUL PLAY: howls, a beat apart, each louder; trrrt; the smack; and it is up, perfectly fine.
+    /// FOUL PLAY: a scene on every beat, each louder; trrrt; the smack; and it is up, perfectly fine.
     fn foul(&mut self, mine: &[&Event]) -> Played {
         let beat = self.ctx.show.grid.beat;
         let me = self.part.pan();
@@ -462,7 +491,7 @@ impl Drum<'_, '_> {
                     for i in 0..3 {
                         let at = e.f(6) + i as f64 * beat;
                         if at <= e.f(7) - 0.3 * beat && at < broken && at <= self.ctx.show.t_ko {
-                            self.howls(at, i + first, me);
+                            self.wails(at, i + first, me);
                             // and it thumps over the canvas, over and over
                             let m = self.drum(at, 1)?;
                             self.stroke(m, at + 0.5 * beat, 0.3, TAP)?;
@@ -660,10 +689,10 @@ impl Drum<'_, '_> {
         Ok(())
     }
 
-    /// A fall nobody had a part in: the bump, and the howl.
+    /// A fall nobody had a part in: the bump, and the scene it makes.
     fn falls(&mut self, f: &ends::Fall, loud: usize, pan: f64) -> Played {
         let m = self.drum(f.down, 1)?;
-        self.howls(f.down + 0.05, loud, pan);
+        self.wails(f.down + 0.05, loud, pan);
         self.stroke(m, f.down + 0.26, 0.55, TAP)?;
         // one eye opens: tick
         self.fx(tick(1900.0, 15), f.peek, 0.12, pan);
@@ -753,7 +782,7 @@ impl BassDrumSound {
     }
 
     /// The others make room: nobody in the hall breathes in the beat in which the giant boot is at the ball, nor while they hang in the air over
-    /// DRUM HEAD, nor when the card is up; and the band plays under the howls, the grass and the KICK.
+    /// DRUM HEAD, nor when the card is up; and the band plays under the scenes it makes, the grass and the KICK.
     pub(super) fn hold_breath(&self, ctx: &MusicCtx, mix: &mut Mix) {
         let beat = ctx.show.grid.beat;
         let mine = self.form2_mine(ctx);
@@ -803,7 +832,7 @@ impl BassDrumSound {
         }
     }
 
-    /// It has won: its skin comes off, goes round, lands on it again; and it falls over, howling louder each time.
+    /// It has won: its skin comes off, goes round, lands on it again; and it falls over, with a louder scene each time.
     pub(super) fn form2_won(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
         let grid = &ctx.show.grid;
         let w = ends::won(ctx.show.t_hs, grid.beat, grid.t_glide);

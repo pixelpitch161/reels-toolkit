@@ -27,7 +27,7 @@ bass drum to ten World Cups (FIFA). Diving and taking the shirt off are a yellow
 - Dice: spot, aim, answer, and 40% (`SWING`) more or less on every hit, so that Auto-balance has something to work with.
 
 ### LV2: FOUL PLAY
-0: something touches it, ever so lightly, or nothing does. 0.5: OW! It goes down, clutches its shin, rolls over the ring and howls once a beat, louder each time.
+0: something touches it, ever so lightly, or nothing does. 0.5: it goes down, clutches its shin, rolls over the ring and cries two fountains of tears, a gush on every beat, each higher than the last, into a puddle.
 3.75: it lies still, opens one eye. 4: the referee, a mole with thick glasses, comes up out of the canvas beside the ENEMY. 4.75: a card taller than the referee. 6: it topples: SLAP. 6.75: the
 drum hops up, perfectly fine. The first card is yellow, the second red, twice as big and heavier. Only the card hurts. While it acts, hits on it are worth less (`GUARD` 0.65): half of what hurts it is only acted.
 
@@ -36,22 +36,24 @@ drum hops up, perfectly fine. The first card is yellow, the second red, twice as
 with its drum head. 5.75: SPLAT, flat on the inside of your screen, which cracks. 6.75: they slide down it, squeaking. 7.5: they drop off. 8: they land.
 
 ### LOW: SUDDEN DEATH (under 250 HP)
-0: it falls over, nobody was near. 1: PENALTY, three whistles. 2: grass rolls out and takes the enemy to the spot; the goal is the big one. 4: the drum stands outside the ropes and stares. 4.5, 5.25, 6: with every
+0: it falls over, nobody was near. 1: three whistles, and an arrow hops over the spot. 2: grass rolls out and takes the enemy to the spot; the goal is the big one. 4: the drum stands outside the ropes and stares. 4.5, 5.25, 6: with every
 stroke the boot is bigger, at last as long as the ring is wide, and gold. 8: DOOM. 9: the boot is at the ball, and for a whole beat there is no sound at all. 10: gone, through the net, over the
 stands, a twinkle. 10.5: the word writes itself with a hole in it: GOOO AL. 13: the enemy falls out of the sky into the hole: it is the O. 14.75: the letters fall.
 No hit before the O ends a fight (`land_light`).
 
 ## Around the fight
 - VS card: a striped leg swings in over its half, and the boot kicks the VS as it slams.
-- Countdown: 3, the goal lands on the ropes; 2, it falls over with nobody near it, OW; 1, it lies there, one eye open; FIGHT!, up, perfectly fine.
-- Win: it tears its shirt off (its skin); under it a yellow one that says THANKS REF. It whirls the skin, falls over, the skin lands on it; and it goes on falling over while there is time.
-- Loss: for once it is really hurt: on its back, not a sound. The referee books it for diving: GET UP. Much later a boot falls off.
+- Countdown: 3, the goal lands on the ropes; 2, it falls over with nobody near it, in tears; 1, it lies there, one eye open; FIGHT!, up, perfectly fine.
+- It never speaks (Aedan, Dec 23): no word is drawn that somebody says, and no sound is a voice. GOOOAL is the one word that stays, at his wish;
+  KICK DRUM is the move's name on its side's banner, once, at the first kick.
+- Win: it tears its shirt off (its skin); under it a yellow one with the referee in a big heart. It whirls the skin, falls over, the skin lands on it; and it goes on falling over while there is time.
+- Loss: for once it is really hurt: on its back, not a sound. The referee books it for diving. Much later a boot falls off.
 
 ## Rules between the moves
 - One special at a time, four beats between two (`BREATH`); a special that is due holds up a kick for one beat only (`HOPES`). Specials wait for its first goal (or two kicks). FOUL PLAY lets DRUM HEAD go
   first when it is that one's turn (`TURNS` 24 beats at most).
 - Whoever it takes along is on a `Leg` (from, to, when, how high): `Ball::carried`, put there after every step. An enemy whose own weapon moves its feet has a weapon that sleeps meanwhile.
-- A hold by the enemy: before the whistle it goes on howling there and the rest waits (9 beats at most); after it the card falls all the same. The standard attack is dropped.
+- A hold by the enemy: before the whistle it goes on crying there and the rest waits (9 beats at most); after it the card falls all the same. The standard attack is dropped.
 - In SUDDEN DEATH it stands outside the ropes at (0, 3.7), and a hit on it counts a quarter.
 
 ## Events
@@ -62,8 +64,8 @@ All start with `bd`; the lists with their fields stand at the top of `brain/bdru
 `sound_form2.rs`, on the voice it has. Every stroke of the groove stands alone: it rings for its time, then a hand is laid on the skin; only the BOOM and the O ring freely.
 - Five drums: the first for the touches, one lower with every goal, the deepest for SUDDEN DEATH.
 - A phone cannot play a bass drum: every stroke has a slap of felt (1.1 to 4.2 kHz) and a knock at 210 Hz over it.
-- The howl is a wet thumb on the skin ("OW": formants from "ah" to "oo"), the whistle has a pea in it, the net is twigs dragged over the skin, the post a steel tube, a card one dead flat smack.
-- The band makes room (`give_way`): down to half under the howls and the grass, nearly nothing before the card and the BOOM, and nobody at all while the giant boot is at the ball.
+- A scene is a skin struck and let go slack at once (its note bends down, wobbling) and drops that rain on the canvas; nothing in it is a voice. The whistle has a pea in it, the net is twigs dragged over the skin, the post a steel tube, a card one dead flat smack.
+- The band makes room (`give_way`): down to half under the scenes and the grass, nearly nothing before the card and the BOOM, and nobody at all while the giant boot is at the ball.
 
 ## Balance
 `TUNE` 2.0 (all its damage), `FRAIL` 2.9 (a hit on it counts that many times). `ballfight pairs --only "BASS DRUM" --dmg 0.45 --seeds 8`: 60%, none without a K.O., the K.O. at 36 s on average.

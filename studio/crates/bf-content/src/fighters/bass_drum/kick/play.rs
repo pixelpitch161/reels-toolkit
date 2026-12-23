@@ -349,10 +349,9 @@ fn slide_track(show: &Show, f: &FrameCtx<'_>, t: f64, arr: &mut Img<f32>) {
 
 // ------------------------------------------------------------------ over the picture
 
-/// The score plate and the two words of the first kick, on the finished picture.
+/// The score plate, on the finished picture.
 pub(super) fn over(show: &Show, p: &PictureCtx, img: &mut Img<u8>, t: f64) {
     plate(show, p, img, t);
-    words(show, img, t);
 }
 
 /// The orange streak of the boot's swing in the last pictures before the ball.
@@ -429,20 +428,4 @@ fn plate<S: Surface + ?Sized>(show: &Show, p: &PictureCtx, s: &mut S, t: f64) {
     l.words("-", c, 2, [160, 160, 176]);
     l.words(&right.to_string(), (c.0 + 19.0, c.1), 3, ink(k == 1));
     l.on(s, 1.0);
-}
-
-/// KICK DRUM, once, in the empty front of the ring as the boot meets them for the first time.
-fn words<S: Surface + ?Sized>(show: &Show, s: &mut S, t: f64) {
-    const LONG: f64 = 1.05;
-    let Some(k) = show.kicks.first() else { return };
-    let dt = t - k.t;
-    if !(0.0..LONG).contains(&dt) {
-        return;
-    }
-    let c = (180.0, 414.0);
-    let y = c.1 + if dt < 0.09 { 5.0 } else { 0.0 } + 40.0 * ss(LONG - 0.16, LONG, dt);
-    let mut l = Lay::round((c.0, y), 130.0, 26.0);
-    l.words("KICK     ", (c.0, y), 4, [255, 112, 44]);
-    l.words("     DRUM", (c.0, y), 4, WHITE);
-    l.ink(3).on(s, 1.0);
 }

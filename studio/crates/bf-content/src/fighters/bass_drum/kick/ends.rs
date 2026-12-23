@@ -1,5 +1,5 @@
 //! Before the bell and after the K.O. On the count the BASS DRUM falls over with nobody near it, lies there with one eye open, and is up again at FIGHT!
-//! When it has won it does what a footballer does: it tears its shirt off (its skin), whirls it round, and has another one under it that says THANKS REF.
+//! When it has won it does what a footballer does: it tears its shirt off (its skin), whirls it round, and has another one under it, with the referee on it in a big heart.
 //! Then it falls over with nobody near it. When it has lost it is really hurt for once, lies on its back and says nothing at all; and the referee
 //! comes up and books it for diving.
 
@@ -10,7 +10,8 @@ use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
 
 use super::body::{HEAD, Mood, RP, UP, face};
-use super::lay::{Board, INK, Lay, P2, Rgb, words_on};
+use super::foul::{FUR, LENS, PAW};
+use super::lay::{Board, INK, Lay, P2, Rgb};
 use super::show::{Act, Card, Dive, Do, Show, W2, ud};
 
 /// How big its ball is as it shows what is under its shirt.
@@ -29,6 +30,9 @@ const INSIDE: f64 = 2.45;
 /// Its undershirt: yellow, as the card that a shirt off is worth.
 const SHIRT: Rgb = [255, 222, 74];
 const SHIRT_SHADE: Rgb = [214, 160, 28];
+/// The heart on it.
+const HEART: Rgb = [238, 44, 62];
+const HEART_EDGE: Rgb = [130, 12, 36];
 
 /// A fall that nobody had a part in: when it goes down, when it opens one eye, when it is up again.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -331,20 +335,42 @@ pub(super) fn undershirt(l: &mut Lay, c: P2, (rx, ry): P2, s: f64, deg: f64, fli
     l.oval(c, rx, ry, 0.0, SHIRT_SHADE);
     l.oval((c.0 - 1.0, c.1 - 1.0), rx - 2.0, ry - 2.0, 0.0, SHIRT);
     let b = Board::new(c, s, deg, flip);
-    // two happy eyes over the words
+    // two happy eyes over the picture
     for x in [-5.5, 5.5] {
-        let y = -9.5 + 0.6 * dmath::sin(t * 9.0);
+        let y = -13.0 + 0.6 * dmath::sin(t * 9.0);
         l.line(
             &b.all(&[(x - 2.8, y + 1.3), (x, y - 1.5), (x + 2.8, y + 1.3)]),
             1.8 * s,
             INK,
         );
     }
-    // (words are never drawn in a mirror; whole pixels while it stands)
-    let w = Board::new((c.0.round(), c.1.round()), 1.0, if flip { -deg } else { deg }, false);
-    let k = s.round().max(1.0);
-    words_on(l, &w, "THANKS", (0.5, (0.5 * s).round()), k, INK);
-    words_on(l, &w, "REF.", (0.5, (9.0 * s).round()), k, INK);
+    // a heart that beats, and in it the mole: thick glasses, a pink nose
+    let beat = 1.0 + 0.07 * dmath::sin(t * 9.0);
+    let heart = |k: f64| -> Vec<P2> {
+        (0..40)
+            .map(|i| {
+                let a = TAU * f64::from(i) / 40.0;
+                let sn = dmath::sin(a);
+                let x = 16.0 * sn * sn * sn;
+                let y =
+                    13.0 * dmath::cos(a) - 5.0 * dmath::cos(2.0 * a) - 2.0 * dmath::cos(3.0 * a) - dmath::cos(4.0 * a);
+                b.at(k * x, 6.0 - k * y)
+            })
+            .collect()
+    };
+    l.poly(&heart(0.92 * beat), HEART_EDGE);
+    l.poly(&heart(0.82 * beat), HEART);
+    let turn = b.turn();
+    let oval = |l: &mut Lay, x: f64, y: f64, rx: f64, ry: f64, col: Rgb| l.oval(b.at(x, y), rx * s, ry * s, turn, col);
+    oval(l, 0.0, 4.4, 8.0, 6.6, INK);
+    oval(l, 0.0, 4.4, 7.2, 5.8, FUR);
+    for x in [-3.4, 3.4] {
+        oval(l, x, 3.2, 3.4, 3.4, INK);
+        oval(l, x, 3.2, 2.5, 2.5, LENS);
+        oval(l, x, 3.6, 0.8, 0.8, INK);
+    }
+    oval(l, 0.0, 7.8, 2.4, 1.8, INK);
+    oval(l, 0.0, 7.8, 1.7, 1.2, PAW);
 }
 
 /// The skin while it is off: round over its head, then up, and down on it again. `c`, `s`: the middle and the size of its ball; `head` its head's

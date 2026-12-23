@@ -1,4 +1,4 @@
-//! DRUM HEAD in the picture: the shadow that grows while the enemy comes down, the BOOM, and the enemy flat on the inside of the screen the viewer
+//! DRUM HEAD in the picture: the shadow that grows while the enemy comes down, the blow, and the enemy flat on the inside of the screen the viewer
 //! is holding: SPLAT, three cracks, held a beat, a squeaking slide down, and back into the ring.
 
 use bf_core::dmath::{self, PI, TAU};
@@ -130,7 +130,6 @@ pub(super) fn over(show: &Show, p: &PictureCtx, f: &FrameCtx<'_>, out: &mut Img<
             cracks(out, t - s.on, 1.0 - ss(s.drops + STAYS, s.drops + STAYS + HEALS, t));
         }
     }
-    word(show, out, t);
     let Some((h, s)) = off_ring(show, t) else { return };
     let k = 1 - show.k;
     let from = screen(f.cam, h.under, R + 2.1);
@@ -313,17 +312,6 @@ fn cracks(out: &mut Img<u8>, dt: f64, a: f64) {
     }
     l.edge(1, INK);
     l.on(out, a);
-}
-
-/// BOOM! in the empty front of the ring.
-fn word(show: &Show, out: &mut Img<u8>, t: f64) {
-    const LONG: f64 = 0.62;
-    let Some((dt, _)) = boom(show, t, LONG) else { return };
-    let k = if dt < 0.05 { 6 } else { 5 };
-    let c = (180.0, 408.0 + 50.0 * ss(LONG - 0.14, LONG, dt));
-    let mut l = Lay::round(c, 130.0, 34.0);
-    l.words("BOOM!", c, k, YELLOW);
-    l.ink(3).on(out, 1.0);
 }
 
 /// What it does to the enemy's ball in the ring.

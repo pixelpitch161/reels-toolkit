@@ -13,7 +13,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
            the foot down, and a shot at one of two goals: the net holds the enemy, the post sends it back for a \
            volley. Every goal counts, and the crowd claps the score.",
     abilities: [
-        "Foul Play: the enemy brushes it, and it rolls over the canvas howling; the referee shows the enemy a card as \
+        "Foul Play: the enemy brushes it, and it rolls over the canvas crying fountains; the referee shows the enemy a card as \
          big as a door, and a second yellow is a red",
         "Drum Head: it chips the enemy up high, jumps after it and heads it against the glass of your screen",
         "Sudden Death: a penalty on fresh grass with a golden boot, through the goal, out of the arena and into the O \

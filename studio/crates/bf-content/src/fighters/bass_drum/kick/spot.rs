@@ -187,21 +187,41 @@ pub(super) fn bang(show: &Show, f: &FrameCtx<'_>, t: f64) -> Option<Lay> {
     Some(l)
 }
 
-/// Over the picture: the word, and the enemy as a speck over the stands.
+/// Over the picture: where the ball goes, the enemy as a speck over the stands, and the word.
 pub(super) fn over(show: &Show, p: &PictureCtx, f: &FrameCtx<'_>, img: &mut Pic, t: f64) {
     let Some(q) = show.pens.iter().rev().find(|q| t >= q.whistle) else {
         return;
     };
-    let dt = t - q.whistle;
-    if (0.0..1.6 * show.beat).contains(&dt) {
-        let k = if dt < 0.05 { 5 } else { 4 };
-        let y = 414.0 + 40.0 * ss(1.35 * show.beat, 1.6 * show.beat, dt);
-        let mut l = Lay::round((180.0, y), 140.0, 28.0);
-        l.words("PENALTY!", (180.0, y), k, YELLOW);
-        l.ink(3).on(img, 1.0);
-    }
+    there(show, f, q, img, t);
     speck(show, p, f, q, img, t);
     word(f, q, img, t);
+}
+
+/// The referee whistles for the spot: an arrow hops over it, twice a beat.
+fn there(show: &Show, f: &FrameCtx<'_>, q: &Penalty, img: &mut Pic, t: f64) {
+    let (dt, long) = (t - q.whistle, 2.0 * show.beat);
+    if !(0.0..long).contains(&dt) || q.grass.0 >= super::show::LATER {
+        return;
+    }
+    let g = screen(f.cam, q.spot, 0.0);
+    let hop = 13.0 * dmath::sin(2.0 * PI * dt / show.beat).abs();
+    let k = ss(0.0, 0.08, dt) * (1.0 - ss(long - 0.12, long, dt));
+    let y = g.1 - 8.0 - hop;
+    let at = |x: f64, h: f64| (g.0 + x * k, y - h * k);
+    let mut l = Lay::round((g.0, y - 24.0), 34.0, 40.0);
+    l.poly(
+        &[
+            at(0.0, 0.0),
+            at(19.0, 21.0),
+            at(8.5, 21.0),
+            at(8.5, 44.0),
+            at(-8.5, 44.0),
+            at(-8.5, 21.0),
+            at(-19.0, 21.0),
+        ],
+        YELLOW,
+    );
+    l.ink(3).on(img, 1.0);
 }
 
 /// They are gone: smaller and smaller over the stands, and a last twinkle.

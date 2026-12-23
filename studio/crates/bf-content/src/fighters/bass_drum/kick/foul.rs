@@ -1,10 +1,10 @@
-//! FOUL PLAY in the picture: the howls, and the referee: a mole with thick round glasses that comes up out of the canvas beside the enemy, holds up a card
+//! FOUL PLAY in the picture: the fountains of tears, and the referee: a mole with thick round glasses that comes up out of the canvas beside the enemy, holds up a card
 //! bigger than itself, and swats the enemy flat with it.
 
 use bf_core::dmath::{self, PI};
-use bf_picture::config::W;
 use bf_picture::img::Img;
 use bf_picture::look::{FrameCtx, Pic};
+use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
 use super::body::screen;
@@ -13,16 +13,20 @@ use super::play::puff;
 use super::show::{Card, Show, W2};
 use super::spot;
 
-const FUR: Rgb = [226, 204, 190];
+pub(super) const FUR: Rgb = [226, 204, 190];
 const FUR_SHADE: Rgb = [178, 150, 142];
-const PAW: Rgb = [255, 134, 164];
+pub(super) const PAW: Rgb = [255, 134, 164];
 const PAW_SHADE: Rgb = [214, 84, 124];
 const SHIRT: Rgb = [38, 36, 52];
-const LENS: Rgb = [196, 236, 255];
+pub(super) const LENS: Rgb = [196, 236, 255];
 const EARTH: Rgb = [134, 92, 62];
 const EARTH_LIGHT: Rgb = [168, 122, 84];
 const EARTH_DARK: Rgb = [96, 62, 46];
 const HOLE: Rgb = [40, 24, 30];
+/// Its tears: the water, its light and its shade.
+const TEAR: Rgb = [120, 206, 255];
+const SHINE: Rgb = [226, 246, 255];
+const DEEP: Rgb = [30, 96, 190];
 /// The cards: their face, their edge and their light, yellow and red.
 const CARDS: [[Rgb; 3]; 2] = [
     [[255, 220, 48], [200, 140, 16], [255, 244, 150]],
@@ -350,8 +354,9 @@ fn cards(show: &Show, f: &FrameCtx<'_>, t: f64) -> Vec<Lay> {
         .collect()
 }
 
-/// On the canvas: the earth the mole throws up.
-pub(super) fn floor(show: &Show, f: &FrameCtx<'_>, t: f64, arr: &mut Img<f32>) {
+/// On the canvas: the puddle, and the earth the mole throws up.
+pub(super) fn floor(show: &Show, p: &PictureCtx, f: &FrameCtx<'_>, t: f64, arr: &mut Img<f32>) {
+    puddle(show, p, f, t, arr);
     for c in &show.cards {
         puff(f.cam, c.mole, t - c.t, 1.2, arr);
         if c.hit {
@@ -360,26 +365,12 @@ pub(super) fn floor(show: &Show, f: &FrameCtx<'_>, t: f64, arr: &mut Img<f32>) {
     }
 }
 
-/// Over the picture: the card, and the howls.
+/// Over the picture: the card, and the tears.
 pub(super) fn over(show: &Show, f: &FrameCtx<'_>, img: &mut Pic, t: f64) {
     for l in cards(show, f, t) {
         l.on(img, 1.0);
     }
-    howls(show, f, img, t);
-    get_up(show, f, img, t);
-}
-
-/// What the referee has to say to the drum when that is really hurt.
-fn get_up(show: &Show, f: &FrameCtx<'_>, img: &mut Pic, t: f64) {
-    let Some(c) = show.cards.iter().find(|c| c.mine && t >= c.up && t < c.gone) else {
-        return;
-    };
-    let g = screen(f.cam, c.mole, 0.0);
-    let x = g.0.clamp(48.0, W as f64 - 48.0);
-    let y = g.1 + 26.0 - if t - c.up < 0.06 { 4.0 } else { 0.0 };
-    let mut l = Lay::round((x, y), 60.0, 16.0);
-    l.words("GET UP.", (x, y), 2, WHITE);
-    l.ink(2).on(img, 1.0);
+    tears(show, f, img, t);
 }
 
 /// The pixels no HP ring may be drawn over.
@@ -387,34 +378,109 @@ pub(super) fn covers(show: &Show, f: &FrameCtx<'_>, t: f64) -> Vec<usize> {
     cards(show, f, t).iter().flat_map(Lay::covers).collect()
 }
 
-/// OW!, once a beat, wherever it is just then, and each louder than the one before.
-fn howls(show: &Show, f: &FrameCtx<'_>, img: &mut Pic, t: f64) {
-    let Some(d) = show.dives.iter().rev().find(|d| d.t <= t) else {
+/// How it cries at `t`: how hard (0 to 1), and how far the fountains have come out (they come in a gush on every beat, each harder than the
+/// one before; the less it was touched, the harder).
+fn weeps(show: &Show, t: f64) -> Option<(f64, f64)> {
+    let d = show.dives.iter().rev().find(|d| d.t <= t)?;
+    let i = ((t - d.ow) / show.beat).floor();
+    let from = d.ow + i * show.beat;
+    let more = if d.once {
+        i < 1.0
+    } else {
+        i < 3.0 && from <= d.lies - 0.3 * show.beat
+    };
+    if i < 0.0 || !more {
+        return None;
+    }
+    let u = (t - from) / show.beat;
+    let hard = i + f64::from(d.loud) + if d.touched { 0.0 } else { 1.0 };
+    Some((
+        (hard / 3.0).min(1.0),
+        ss(0.0, 0.16, u) * (1.0 - 0.55 * ss(0.55, 1.0, u)),
+    ))
+}
+
+/// Two fountains of tears out of its eyes, wherever it is just then.
+fn tears(show: &Show, f: &FrameCtx<'_>, img: &mut Pic, t: f64) {
+    let Some((hard, out)) = weeps(show, t) else { return };
+    let me = &f.fs[show.k];
+    let c = screen(f.cam, me.p, R + me.lift);
+    let s = me.scale;
+    let (wide, high) = ((30.0 + 26.0 * hard) * s, (17.0 + 27.0 * hard) * s);
+    let mut l = Lay::round(c, wide + 44.0 * s, high + 64.0 * s);
+    let mut light = Lay::round(c, wide + 44.0 * s, high + 64.0 * s);
+    for sd in [-1.0, 1.0] {
+        let eye = (c.0 + 11.0 * sd * s, c.1 - 6.0 * s);
+        // up out of the corner of the eye, over, and down to the floor beside it
+        let at = |u: f64, k: f64| {
+            (
+                eye.0 + sd * wide * k * u,
+                eye.1 - 4.0 * high * k * u * (1.0 - u) + 32.0 * s * u * u,
+            )
+        };
+        // two jets, the inner one lower: whole where they leave the eye, and drops from the top of the arc on
+        for (k, w, late) in [(1.0, 1.7 + 0.9 * hard, 0.0), (0.62, 1.2 + 0.6 * hard, 0.37)] {
+            let whole = 0.5 * out;
+            let n = 10;
+            for i in 0..n {
+                let (u, v) = (
+                    whole * f64::from(i) / f64::from(n),
+                    whole * f64::from(i + 1) / f64::from(n),
+                );
+                l.rod(at(u, k), at(v, k), w * s, w * s, TEAR);
+                light.line(&[at(u, k), at(v, k)], 0.8 * w * s, SHINE);
+            }
+            for i in 0..6 {
+                let v = (2.6 * t + late + f64::from(i) / 6.0).fract();
+                let u = whole + (out - whole) * v;
+                if out - whole < 0.08 {
+                    continue;
+                }
+                let (q, on) = (at(u, k), at(u + 0.05, k));
+                // a drop: round in front, a tail behind
+                let r = (1.7 + 1.3 * hard) * (if i % 2 == 0 { 1.0 } else { 0.75 }) * s;
+                l.rod(q, on, 0.45 * r, r, TEAR);
+                light.disc((on.0 - 0.35 * r, on.1 - 0.4 * r), 0.42 * r, SHINE);
+            }
+        }
+    }
+    l.edge(1, DEEP);
+    l.lay(&light);
+    l.on(img, 1.0);
+}
+
+/// On the canvas: the puddle it cries, bigger with every gush, dry again soon after.
+fn puddle(show: &Show, p: &PictureCtx, f: &FrameCtx<'_>, t: f64, arr: &mut Img<f32>) {
+    const DRY: f64 = 1.1;
+    let Some(d) = show.dives.iter().rev().find(|d| d.ow <= t) else {
         return;
     };
-    // (the harder it was touched, the less it says: a dive that nothing touched is the loudest)
-    let first = if d.touched { 0 } else { 1 };
-    for i in 0..3 {
-        let from = d.ow + f64::from(i) * show.beat;
-        let dt = t - from;
-        let more = if d.once {
-            i == 0
-        } else {
-            from <= d.lies - 0.3 * show.beat
-        };
-        if !more || !(0.0..0.85 * show.beat).contains(&dt) {
-            continue;
-        }
-        let me = &f.fs[show.k];
-        let c = screen(f.cam, me.p, R + me.lift);
-        let k = (2 + i + first).min(4);
-        let s = ["OW!", "OWW!", "OWWWW!"][(i + d.loud).min(2) as usize];
-        let wide = 0.5 * f64::from((s.len() as i32 * 6 - 1) * k);
-        let jolt = 2.0 * dmath::sin(dt * 70.0) * dmath::exp(-dt * 7.0);
-        let x = (c.0 + jolt).clamp(wide + 8.0, W as f64 - wide - 8.0);
-        let y = c.1 - 50.0 * me.scale - 0.5 * f64::from(7 * k) + if dt < 0.05 { 6.0 } else { 0.0 };
-        let mut l = Lay::round((x, y), wide + 8.0, 26.0);
-        l.words(s, (x, y), k, [255, 96, 84]);
-        l.ink(2).on(img, 1.0);
+    let ends = if d.once { d.ow + show.beat } else { d.lies.max(d.ow) };
+    if t > ends + DRY {
+        return;
     }
+    // (it stays where the drum lay last)
+    let at = if d.once || t < ends {
+        f.fs[show.k].p
+    } else {
+        p.run.p(p.sim_i(ends), show.k)
+    };
+    let g = screen(f.cam, at, 0.0);
+    let full = ss(d.ow, ends.max(d.ow + 0.3), t) * (1.0 - ss(ends, ends + DRY, t));
+    if full < 0.03 {
+        return;
+    }
+    let big = (22.0 + 30.0 * full) * (0.6 + 0.4 * full);
+    let mut l = Lay::round(g, big + 14.0, 0.6 * big + 10.0);
+    for (x, y, k) in [
+        (0.0, 0.0, 1.0),
+        (-0.62, 0.14, 0.46),
+        (0.66, -0.1, 0.42),
+        (0.3, 0.3, 0.4),
+    ] {
+        l.oval((g.0 + x * big, g.1 + y * big), k * big, 0.46 * k * big, 0.0, TEAR);
+    }
+    l.edge(1, DEEP);
+    l.oval((g.0 - 0.45 * big, g.1 - 0.16 * big), 0.2 * big, 0.06 * big, 0.0, SHINE);
+    l.on(arr, 0.85 * full.min(0.5) * 2.0);
 }

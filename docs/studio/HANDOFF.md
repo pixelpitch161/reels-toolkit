@@ -1245,6 +1245,8 @@ DRUM")` is 2, so a new fight in the app gets it; a fight with `forms = [1, n]`, 
   `Ball::carried`: `bdrum::hold` puts them there after every step, whatever their own weapon did. In SUDDEN DEATH it stands outside the
   ropes on purpose, and the net of its goal holds the enemy behind them (`GOES_OUT` and `TAKES_OUT` in `tests/all_pairings.rs`;
   `ALL_PAIRINGS_ONLY="BASS DRUM"` runs only one fighter's pairs of that test, with many more seeds in the same time).
+- **It never speaks** (Aedan, Dec 23: "I don't want the fighters to speak during their attacks or moves"): no word that somebody says, no sound that is
+  a voice. He kept GOOOAL. A look can name a move that is no special on its side's banner: `Look::bold_banners_more` (KICK DRUM, once).
 - **The names.** The specials show as FOUL PLAY, DRUM HEAD and SUDDEN DEATH from form 2 on (`bf_core::roster::shown_move`).
 - **The picture** is `bf-content/src/fighters/bass_drum/kick/`: `show.rs` reads the events into plain facts, `lay.rs` is a small pixel
   canvas with an outline (`ink`) that everything is drawn on, `body.rs` the legs, boots, gloves and the face on its skin, and a file for

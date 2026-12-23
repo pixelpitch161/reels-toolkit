@@ -958,6 +958,10 @@ impl Look for BassDrumLook {
         self.bold_hit(p, e, by_damage)
     }
 
+    fn bold_banners_more(&self, p: &PictureCtx) -> Vec<(f64, f64, String)> {
+        self.kick.as_ref().map_or_else(Vec::new, |k| k.banner(p))
+    }
+
     // ------------------------------------------------------------ its parts (K.O. shatter)
     fn draw_shard(
         &self,

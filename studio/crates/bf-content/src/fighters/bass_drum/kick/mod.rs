@@ -333,7 +333,7 @@ impl Kick {
     pub fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         let t = p.fx_clock(f.t);
         play::floor(&self.show, f, t, arr);
-        foul::floor(&self.show, f, t, arr);
+        foul::floor(&self.show, p, f, t, arr);
         glass::floor(&self.show, f, t, arr);
         spot::floor(&self.show, f, t, arr);
     }
@@ -383,6 +383,19 @@ impl Kick {
         }
         out.extend(foul::covers(&self.show, f, t));
         out
+    }
+
+    /// Its standard attack has a name too: on its side's banner, once, as the boot meets them for the first time (not when one of its specials
+    /// has the banner).
+    pub fn banner(&self, p: &PictureCtx) -> Vec<(f64, f64, String)> {
+        const LONG: f64 = 1.6;
+        let free = |t: f64| {
+            !p.show.caps_ability[self.show.k]
+                .iter()
+                .any(|c| c.t0 - 1.0 < t + LONG && t < c.t1 + 0.1)
+        };
+        let first = self.show.kicks.iter().map(|k| k.t).find(|&t| free(t));
+        first.map_or_else(Vec::new, |t| vec![(t, t + LONG, "KICK DRUM".to_string())])
     }
 
     // ------------------------------------------------------------ what its events do to the rest of the picture

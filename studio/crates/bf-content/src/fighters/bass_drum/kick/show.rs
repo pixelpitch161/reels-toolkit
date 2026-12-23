@@ -227,7 +227,7 @@ pub(super) struct Show {
     fps: f64,
 }
 
-const LATER: f64 = 1e9;
+pub(super) const LATER: f64 = 1e9;
 
 impl Show {
     /// Reads fighter `k`'s show.
