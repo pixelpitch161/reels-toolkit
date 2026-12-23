@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use bf_barfight::Turn;
 use bf_barfight::page::{PAGE_H, PAGE_W};
+use bf_barfight::{Play, Turn};
 
 use super::super::camera::to_page;
 use super::super::lit::{World, knee, lamp};
@@ -80,11 +80,25 @@ fn moved(a: &Rgb8, b: &Rgb8) -> f64 {
     n.count() as f64 / (w * h) as f64
 }
 
+/// How light bare paper would be at the point (`sx`, `sy`) of the world `w`'s screen, L*.
+fn paper(w: &World, (sx, sy): (f64, f64)) -> f64 {
+    let (x, y) = to_page(w.d.view, sx, sy);
+    let (light, _, _) = w.room([x, y, 0.0], [0.0, 0.0, 1.0], 0.0, 0.0, lamp(w.dim));
+    seen(knee(std::array::from_fn(|c| f64::from(PAPER[c]) * light[c]))).0
+}
+
+/// Points all over the screen, 40 pixels apart.
+fn points() -> Vec<(f64, f64)> {
+    let across = |n: usize| (0..n).map(|i| 20.0 + 40.0 * i as f64);
+    across(16).flat_map(|y| across(9).map(move |x| (x, y))).collect()
+}
+
 #[test]
 fn an_aim_is_a_lit_spot_in_a_coloured_night_and_never_stands_still() {
     for k in [1, 6] {
         let pic = picture(k);
-        let turn = played(&pic).nth(3).expect("a fourth turn");
+        // (a normal attack: a special brings its own light)
+        let turn = (played(&pic).filter(|turn| matches!(turn.play, Play::Shot)).nth(2)).expect("a third shot");
         let f = frame_at(&pic, lerp(turn.t_aim, turn.t_one, 0.3));
         let [now, later] = [f, f + 2 * FPS as usize / 5].map(|f| pic.at(seconds(f)).0);
         let looks: Vec<(f64, f64)> = (now.data.chunks(3))
@@ -94,15 +108,43 @@ fn an_aim_is_a_lit_spot_in_a_coloured_night_and_never_stands_still() {
             looks.iter().filter(|&&(light, chroma)| is(light, chroma)).count() as f64 / looks.len() as f64
         };
         let (light, coloured) = (share(&|light, _| light > 70.0), share(&|_, chroma| chroma > 40.0));
-        let what = format!("{} at {:.2} s", name(pic.record()), seconds(f));
-        assert!(light < 0.20, "{what}: {light:.3} of the frame is light");
-        assert!(
-            coloured >= 0.12,
-            "{what}: {coloured:.3} of the frame is in strong colour"
+        let moves = moved(&now, &later);
+        let what = format!(
+            "{} at {:.2} s: {light:.3} of the frame is light, {coloured:.3} in strong colour, {moves:.3} has moved .4 s \
+             later",
+            name(pic.record()),
+            seconds(f),
         );
-        let share = moved(&now, &later);
-        assert!(share >= 0.03, "{what}: {share:.3} of the frame has moved .4 s later");
+        println!("{what}");
+        assert!(light < 0.20 && coloured >= 0.12 && moves >= 0.03, "{what}");
     }
+}
+
+#[test]
+fn the_night_round_a_special_is_no_blackout() {
+    let pic = picture(1);
+    let mut aims = 0;
+    for turn in played(&pic).filter(|turn| matches!(turn.play, Play::Special { .. })) {
+        let t = seconds(frame_at(&pic, lerp(turn.t_aim, turn.t_one, 0.4)));
+        let d = Draw {
+            pic: &pic,
+            p: pic.clock(t),
+            view: pic.camera(t),
+        };
+        let w = World::new(&d, Some(t));
+        // a special that puts the lights out is dark on purpose
+        if w.dim > 0.0 {
+            continue;
+        }
+        aims += 1;
+        let darkest = points().iter().map(|&at| paper(&w, at)).fold(100.0, f64::min);
+        assert!(
+            darkest >= 7.0,
+            "{} at {t:.2} s: the paper is as dark as L* {darkest:.1}",
+            name(pic.record()),
+        );
+    }
+    assert!(aims > 0, "the match has a special's aim");
 }
 
 #[test]
@@ -137,14 +179,7 @@ fn nothing_on_the_counter_hides_a_ball_or_the_music() {
 
 #[test]
 fn the_light_never_jumps() {
-    // how light bare paper would be at a point of the screen, L*
-    let paper = |w: &World, (sx, sy): (f64, f64)| {
-        let (x, y) = to_page(w.d.view, sx, sy);
-        let (light, _, _) = w.room([x, y, 0.0], [0.0, 0.0, 1.0], 0.0, 0.0, lamp(w.dim));
-        seen(knee(std::array::from_fn(|c| f64::from(PAPER[c]) * light[c]))).0
-    };
-    let across = |n: usize| (0..n).map(|i| 20.0 + 40.0 * i as f64);
-    let points: Vec<(f64, f64)> = across(16).flat_map(|y| across(9).map(move |x| (x, y))).collect();
+    let points = points();
     let pic = picture(6);
     let mut before: Option<Vec<f64>> = None;
     // the largest change of the screen's mean in 4 frames, and the largest share of the screen that changes by more than
