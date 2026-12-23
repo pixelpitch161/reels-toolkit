@@ -12,7 +12,7 @@ use bf_barfight::{Hit as Landed, Match, Play, Turn, flight};
 use super::geom::{P, angle, dist, polar, seg};
 use crate::camera::V3;
 use crate::page::lit::lifted;
-use crate::page::{Draw, Leaves, lengths, point_along, ring_of, shots, way_flown};
+use crate::page::{Draw, Leaves, lengths, point_along, ring_of, way_flown};
 
 /// A ball standing on the page.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -479,7 +479,12 @@ fn wear(what: StatusKind) -> Option<Wear> {
         StatusKind::Weakened => Wear::Weak,
         StatusKind::Pending => Wear::Left,
         StatusKind::Healed(_) => Wear::Healed,
-        StatusKind::Thawed | StatusKind::ShieldBroken | StatusKind::Recovered => return None,
+        StatusKind::Returned(_) => Wear::Healed,
+        StatusKind::Thawed
+        | StatusKind::ShieldBroken
+        | StatusKind::ShieldGone
+        | StatusKind::Recovered
+        | StatusKind::Shell => return None,
     })
 }
 
@@ -560,7 +565,7 @@ fn shots_of(d: &Draw, k: usize, u: f64) -> Vec<Shot> {
         let pts: Arc<[P]> = trace.path.pts.iter().map(|p| (p[0] / u, p[1] / u)).collect();
         let along: Arc<[f64]> = far.iter().map(|s| s / u).collect();
         // a burst's shots fly the one way an eighth apart
-        let copies = if i == 0 && shots::fires_attack(turn) {
+        let copies = if i == 0 && m.fires_attack(turn.index()) {
             d.pic.scene.looks[turn.side.index()].count.max(1)
         } else {
             1
@@ -666,7 +671,7 @@ fn ends(m: &Match, d: &Draw, k: usize, ball: usize, what: Wear, t0: f64) -> Opti
     let over = |s: StatusKind| {
         matches!(
             (what, s),
-            (Wear::Shield, StatusKind::ShieldBroken)
+            (Wear::Shield, StatusKind::ShieldBroken | StatusKind::ShieldGone)
                 | (Wear::Frozen, StatusKind::Thawed)
                 | (Wear::Weak, StatusKind::Recovered)
         )
