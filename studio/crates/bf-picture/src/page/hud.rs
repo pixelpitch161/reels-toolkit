@@ -377,7 +377,13 @@ impl Hud {
             .filter(|&i| i != n.ball && self.popped(i, n.t).is_none())
             .map(|i| square(on_screen(i), r))
             .collect();
-        let tries = (0..8).flat_map(|k| if k == 0 { vec![0.0] } else { vec![f64::from(k), -f64::from(k)] });
+        let tries = (0..8).flat_map(|k| {
+            if k == 0 {
+                vec![0.0]
+            } else {
+                vec![f64::from(k), -f64::from(k)]
+            }
+        });
         let best = tries.map(|k| {
             let (cos, sin) = (dmath::cos(first + k * STEP), dmath::sin(first + k * STEP));
             let edge = (MAT * r / cos.abs().max(1e-6)).min(MAT * r / sin.abs().max(1e-6));
@@ -440,7 +446,11 @@ impl Hud {
                 let w = f64::from(opening::width(words, 2)) / 2.0 + 2.0;
                 // over the number; under it where the rail is
                 let over = at.1 - half.1 - 12.0;
-                let y = if over - 9.0 >= f64::from(UNDER_RAIL) { over } else { at.1 + half.1 + 12.0 };
+                let y = if over - 9.0 >= f64::from(UNDER_RAIL) {
+                    over
+                } else {
+                    at.1 + half.1 + 12.0
+                };
                 let at = in_zone((at.0, y), (w, 9.0));
                 let small = Letters::inked(2, ([255.0, 176.0, 150.0], [255.0, 120.0, 96.0]));
                 let on = small.write(img, words, at, Stand::Middle, a);
@@ -467,7 +477,9 @@ impl Hud {
             let closed = (before.filter(|c| c.notes == 2 && u < BURSTS))
                 .filter(|c| turn.hits.iter().any(|h| h.ball == c.ball && h.from_turn == turn.n));
             let (ball, notes, burst) = match (turn.chord, closed) {
-                (_, Some(c)) if turn.chord.is_none_or(|now| now.notes < 2 || now.ball != c.ball) => (c.ball, 3, u / BURSTS),
+                (_, Some(c)) if turn.chord.is_none_or(|now| now.notes < 2 || now.ball != c.ball) => {
+                    (c.ball, 3, u / BURSTS)
+                }
                 (Some(c), _) => (c.ball, i32::from(c.notes), 0.0),
                 _ => continue,
             };
@@ -483,14 +495,24 @@ impl Hud {
             let ink = Ink::of(pic.art.colors)[side.index()];
             for k in 0..notes {
                 // a new note pops in
-                let pops = if k + 1 == notes && u < 0.12 { 1.7 - 0.7 * u / 0.12 } else { 1.0 };
+                let pops = if k + 1 == notes && u < 0.12 {
+                    1.7 - 0.7 * u / 0.12
+                } else {
+                    1.0
+                };
                 let k_size = pops * (1.0 + 0.8 * burst);
                 let (head, n) = paint::head(rx * k_size, ry * k_size, -20.0);
                 let y = y + (f64::from(notes - 1) / 2.0 - f64::from(k)) * apart * (1.0 + burst);
                 let at = (x.round() as i32 - n, y.round() as i32 - n);
                 let a = 1.0 - burst * burst;
                 over(img, &fat(&head, 2), (at.0 - 2, at.1 - 2), INK, a);
-                over(img, &head, at, if burst > 0.0 { [255.0, 250.0, 236.0] } else { ink.light }, a);
+                over(
+                    img,
+                    &head,
+                    at,
+                    if burst > 0.0 { [255.0, 250.0, 236.0] } else { ink.light },
+                    a,
+                );
             }
         }
     }
@@ -509,7 +531,11 @@ impl Hud {
         if u < 0.0 || gone >= 1.0 {
             return;
         }
-        let punch = if b >= 1.0 { KO_PUNCH.0 * dmath::exp(-b.fract() * beat / KO_PUNCH.1) } else { 0.0 };
+        let punch = if b >= 1.0 {
+            KO_PUNCH.0 * dmath::exp(-b.fract() * beat / KO_PUNCH.1)
+        } else {
+            0.0
+        };
         let slam = if u < KO_SLAMS.1 {
             KO_SLAMS.0 * dmath::pow(1.0 - u / KO_SLAMS.1, 1.4)
         } else {
@@ -653,7 +679,11 @@ fn half_box(n: &Num, slider: f64) -> (f64, f64) {
 /// buttons.
 fn in_zone(at: (f64, f64), half: (f64, f64)) -> (f64, f64) {
     let y = at.1.clamp(f64::from(UNDER_RAIL) + half.1, f64::from(SAFE.3) - half.1);
-    let right = if y + half.1 > f64::from(SAFE_BUTTONS.1) { SAFE_BUTTONS.0 } else { SAFE.2 };
+    let right = if y + half.1 > f64::from(SAFE_BUTTONS.1) {
+        SAFE_BUTTONS.0
+    } else {
+        SAFE.2
+    };
     (at.0.clamp(f64::from(SAFE.0) + half.0, f64::from(right) - half.0), y)
 }
 
@@ -686,12 +716,28 @@ mod tests {
                     if turn.hits.iter().all(|h| h.t < t - 0.25) {
                         let sum: f64 = balls().map(|i| turn.hp[i]).sum();
                         let total = hud.total(m, side, t);
-                        assert!((total - sum).abs() < 1e-6, "{}, turn {}: {total} for {sum}", name(m), turn.n);
+                        assert!(
+                            (total - sum).abs() < 1e-6,
+                            "{}, turn {}: {total} for {sum}",
+                            name(m),
+                            turn.n
+                        );
                     }
                     for i in balls() {
                         let share = hud.left(m, i, t).hp;
-                        assert!((share * m.balls[i].hp0 - turn.hp[i]).abs() < 1e-6, "{}, turn {}", name(m), turn.n);
-                        assert_eq!(hud.popped(i, t).is_some(), turn.hp[i] <= 0.0, "{}, turn {}", name(m), turn.n);
+                        assert!(
+                            (share * m.balls[i].hp0 - turn.hp[i]).abs() < 1e-6,
+                            "{}, turn {}",
+                            name(m),
+                            turn.n
+                        );
+                        assert_eq!(
+                            hud.popped(i, t).is_some(),
+                            turn.hp[i] <= 0.0,
+                            "{}, turn {}",
+                            name(m),
+                            turn.n
+                        );
                     }
                 }
             }
@@ -705,17 +751,22 @@ mod tests {
         let mut fired = 0;
         for m in MATCHES.iter() {
             let hud = Hud::new(m);
-            for (side, level) in
-                [Side::A, Side::B].into_iter().flat_map(|s| [Level::Lv2, Level::Lv3, Level::Low].map(|l| (s, l)))
+            for (side, level) in [Side::A, Side::B]
+                .into_iter()
+                .flat_map(|s| [Level::Lv2, Level::Lv3, Level::Low].map(|l| (s, l)))
             {
                 let unlock = (m.unlocks.iter().find(|u| u.side == side && u.level == level)).map_or(f64::MAX, |u| u.t);
                 for turn in &m.turns {
-                    let fires = turn.side == side
-                        && matches!(turn.play, Play::Special { level: l, .. } if l == level);
+                    let fires = turn.side == side && matches!(turn.play, Play::Special { level: l, .. } if l == level);
                     let at = |t: f64| hud.lamp(m, side, level, t).0;
                     if fires {
                         fired += 1;
-                        assert_eq!((at(turn.t_aim), at(turn.t_one)), (Lamp::Fires, Lamp::Fires), "{}", name(m));
+                        assert_eq!(
+                            (at(turn.t_aim), at(turn.t_one)),
+                            (Lamp::Fires, Lamp::Fires),
+                            "{}",
+                            name(m)
+                        );
                         assert_eq!(at(turn.t_end), Lamp::Used, "{}, turn {}", name(m), turn.n);
                     } else {
                         assert_ne!(at(turn.t_one), Lamp::Fires, "{}, turn {}", name(m), turn.n);
@@ -736,12 +787,25 @@ mod tests {
     fn a_number_is_as_big_as_its_blow() {
         for m in MATCHES.iter() {
             let hud = Hud::new(m);
-            let hits: Vec<_> = (m.turns.iter().flat_map(|turn| &turn.hits)).filter(|h| h.damage > 0.0).collect();
-            assert_eq!(hud.nums.len() + usize::from(hud.ko.is_some()), hits.len(), "{}", name(m));
+            let hits: Vec<_> = (m.turns.iter().flat_map(|turn| &turn.hits))
+                .filter(|h| h.damage > 0.0)
+                .collect();
+            assert_eq!(
+                hud.nums.len() + usize::from(hud.ko.is_some()),
+                hits.len(),
+                "{}",
+                name(m)
+            );
             for h in hits {
                 let worth = h.full.max(h.damage).round() as i64;
-                let number = hud.nums.iter().any(|n| (n.t, n.ball, n.value) == (h.t, h.ball, worth.max(1)));
-                let ko = hud.ko.as_ref().is_some_and(|ko| ko.t == h.t && h.popped && ko.value >= worth);
+                let number = hud
+                    .nums
+                    .iter()
+                    .any(|n| (n.t, n.ball, n.value) == (h.t, h.ball, worth.max(1)));
+                let ko = hud
+                    .ko
+                    .as_ref()
+                    .is_some_and(|ko| ko.t == h.t && h.popped && ko.value >= worth);
                 assert!(number || ko, "{}: {h:?}", name(m));
             }
         }

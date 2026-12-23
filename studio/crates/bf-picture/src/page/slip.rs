@@ -11,12 +11,12 @@ use bf_barfight::kit::Level;
 use bf_barfight::{Match, Play, Side, Turn};
 use bf_core::dmath;
 
+use super::BarPicture;
 use super::balls::drawn_r;
 use super::camera::to_screen;
 use super::hud::{UNDER_RAIL, note};
 use super::lit::vnoise;
 use super::paint::{self, Glass, INK, Ink, Layer, Letters, MAT, Stand, face, fat, mix, over};
-use super::BarPicture;
 use crate::bold::opening;
 use crate::bold::px::Surface;
 use crate::config::{SAFE, SAFE_BUTTONS, W};
@@ -79,7 +79,12 @@ impl Slip {
     /// How wide its tag is, its words are, and it is in all.
     fn wide(&self) -> (i32, i32, i32) {
         let tag = opening::width(self.tag, 2) + 12;
-        let words = self.lines.iter().map(|l| opening::width(l, self.size)).max().unwrap_or(0);
+        let words = self
+            .lines
+            .iter()
+            .map(|l| opening::width(l, self.size))
+            .max()
+            .unwrap_or(0);
         (tag, words, 34 + tag + 8 + words + 14)
     }
 
@@ -90,7 +95,11 @@ impl Slip {
 
     /// Where it starts from the left.
     fn left(&self) -> i32 {
-        if self.side == Side::A { SAFE.0 } else { SAFE.2 - self.wide().2 }
+        if self.side == Side::A {
+            SAFE.0
+        } else {
+            SAFE.2 - self.wide().2
+        }
     }
 
     /// Paints it in its place, with its ball from `pic`, and says where its words are.
@@ -133,11 +142,19 @@ impl Slip {
         let (ball, tag, words) = if left {
             (x0 + 17, x0 + 36, x0 + 36 + tag_w + 8)
         } else {
-            (x0 + wide - 17, x0 + wide - 36 - tag_w, x0 + wide - 36 - tag_w - 8 - words_w)
+            (
+                x0 + wide - 17,
+                x0 + wide - 36 - tag_w,
+                x0 + wide - 36 - tag_w - 8 - words_w,
+            )
         };
         let dark = paint::slab(tag_w as usize, TAG_H as usize, &[1]);
         over(&mut on, &dark, (tag, middle.round() as i32 - TAG_H / 2), INK, 1.0);
-        let tag_col = if self.tag == "LOW" { [255.0, 120.0, 90.0] } else { [255.0, 236.0, 196.0] };
+        let tag_col = if self.tag == "LOW" {
+            [255.0, 120.0, 90.0]
+        } else {
+            [255.0, 236.0, 196.0]
+        };
         let at = (f64::from(tag) + f64::from(tag_w) / 2.0, middle);
         let mut said = vec![(
             Letters::plain(2, tag_col).write(&mut on, self.tag, at, Stand::Middle, 1.0),
@@ -212,7 +229,10 @@ pub(super) fn draw(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64) 
     let (paper, words) = slip.paint(pic);
     let out = if slip.side == Side::A { 1.0 } else { -1.0 };
     let wide = f64::from(slip.wide().2);
-    let outer = (if slip.side == Side::A { 0.0 } else { W as f64 }, f64::from(TOP) + f64::from(slip.high()) / 2.0);
+    let outer = (
+        if slip.side == Side::A { 0.0 } else { W as f64 },
+        f64::from(TOP) + f64::from(slip.high()) / 2.0,
+    );
     let (u, off) = (t - turn.t_aim, t - turn.t_one - TORN.0 * beat);
     if off >= 0.0 {
         // torn off: it drops and tumbles out at its side
@@ -224,7 +244,11 @@ pub(super) fn draw(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64) 
     let left = (1.0 - u / OUT).max(0.0);
     let slides = -out * (wide + 40.0) * left * left;
     let hit = t - turn.t_one;
-    let swell = if hit >= 0.0 { SWELLS * dmath::exp(-hit / 0.09) } else { 0.0 };
+    let swell = if hit >= 0.0 {
+        SWELLS * dmath::exp(-hit / 0.09)
+    } else {
+        0.0
+    };
     if left > 0.0 || swell > 0.01 {
         paper.lay_turned(img, outer, (slides, 0.0), 0.0, 1.0 + swell);
     } else {
@@ -260,12 +284,23 @@ pub(super) fn next(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64, 
     let half = (f64::from(w) / 2.0, f64::from(h) / 2.0);
     // under the ball; over it where that is too low
     let under = y + mat + NEXT_OFF + half.1;
-    let (cy, up) = if under + half.1 + 2.0 <= f64::from(SAFE.3) { (under, true) } else { (y - mat - NEXT_OFF - half.1, false) };
+    let (cy, up) = if under + half.1 + 2.0 <= f64::from(SAFE.3) {
+        (under, true)
+    } else {
+        (y - mat - NEXT_OFF - half.1, false)
+    };
     let cy = cy.max(f64::from(UNDER_RAIL) + half.1 + 2.0);
-    let right = if cy + half.1 > f64::from(SAFE_BUTTONS.1) { SAFE_BUTTONS.0 } else { SAFE.2 };
+    let right = if cy + half.1 > f64::from(SAFE_BUTTONS.1) {
+        SAFE_BUTTONS.0
+    } else {
+        SAFE.2
+    };
     let cx = x.clamp(f64::from(SAFE.0) + half.0 + 2.0, f64::from(right) - half.0 - 2.0);
     let slip = paint::grown(&paint::slab(w as usize, h as usize, &[1]), grow);
-    let at = ((cx - slip.w as f64 / 2.0).round() as i32, (cy - slip.h as f64 / 2.0).round() as i32);
+    let at = (
+        (cx - slip.w as f64 / 2.0).round() as i32,
+        (cy - slip.h as f64 / 2.0).round() as i32,
+    );
     paint::shadow(img, &slip, at, (2, 4), 2, 0.55);
     over(img, &fat(&slip, 2), (at.0 - 2, at.1 - 2), INK, 1.0);
     // an arrow on its edge towards the ball, where the ball is
@@ -274,14 +309,28 @@ pub(super) fn next(img: &mut Rgb8, log: &mut DrawLog, pic: &BarPicture, t: f64, 
         arrow.row_mut(if up { 5 - j } else { j })[j..11 - j].fill(1);
     }
     let tip = (x.round() as i32).clamp(at.0 + 8, at.0 + slip.w as i32 - 9);
-    let tip = (tip - 5, if up { at.1 - arrow.h as i32 } else { at.1 + slip.h as i32 });
+    let tip = (
+        tip - 5,
+        if up {
+            at.1 - arrow.h as i32
+        } else {
+            at.1 + slip.h as i32
+        },
+    );
     over(img, &fat(&arrow, 2), (tip.0 - 2, tip.1 - 2), INK, 1.0);
     let light = mix(ink.col, [255.0; 3], 0.35);
     face(img, &slip, at, (light, ink.col), 1.0);
     over(img, &arrow, tip, if up { light } else { ink.col }, 1.0);
     let letters = Letters {
         grow,
-        ..Letters::plain(2, if paint::dark(ink.col) { [255.0, 252.0, 240.0] } else { INK })
+        ..Letters::plain(
+            2,
+            if paint::dark(ink.col) {
+                [255.0, 252.0, 240.0]
+            } else {
+                INK
+            },
+        )
     };
     let on = letters.write(img, "NEXT", (cx + 0.5, cy + 0.5), Stand::Middle, 1.0);
     if u >= STAMPED {

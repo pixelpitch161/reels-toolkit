@@ -33,9 +33,11 @@ fn the_last_frame_meets_the_first() {
         assert_eq!((times.room(last - 0.01), times.room(last)), (last - 0.01, last - DUR));
         let (first, end) = (pic.frame(0), pic.frame(pic.nf() - 1));
         let under_the_title = 200 * 3 * W..;
-        let off = (first.data[under_the_title.clone()].iter().zip(&end.data[under_the_title]))
-            .map(|(&a, &b)| f64::from(a.abs_diff(b)))
-            .sum::<f64>();
+        let off = (first.data[under_the_title.clone()]
+            .iter()
+            .zip(&end.data[under_the_title]))
+        .map(|(&a, &b)| f64::from(a.abs_diff(b)))
+        .sum::<f64>();
         let mean = off / (3 * W * (H - 200)) as f64;
         assert!(mean < 3.0, "{}: the last frame is {mean:.2} off the first", name(m));
     }
@@ -48,7 +50,13 @@ fn the_last_frame_meets_the_first() {
 #[test]
 fn words_can_be_read() {
     let mut seen = BTreeSet::new();
-    for (k, art) in [(0, art(30)), (13, request_art(30)), (2, art(30)), (3, request_art(30)), (58, art(30))] {
+    for (k, art) in [
+        (0, art(30)),
+        (13, request_art(30)),
+        (2, art(30)),
+        (3, request_art(30)),
+        (58, art(30)),
+    ] {
         let pic = picture(k, art);
         let m = pic.record();
         let beat = m.clock.bar / 4.0;
@@ -59,7 +67,11 @@ fn words_can_be_read() {
                 let on = format!("{} at {t}: {b:?}", name(m));
                 assert_eq!(b.kind, Kind::Label, "{on}");
                 assert!(b.y1 - b.y0 >= 14, "{on} is too small");
-                assert_eq!(safe_overshoot(b.x0, b.y0, b.x1, b.y1), 0, "{on} is outside the safe zone");
+                assert_eq!(
+                    safe_overshoot(b.x0, b.y0, b.x1, b.y1),
+                    0,
+                    "{on} is outside the safe zone"
+                );
                 seen.insert(b.info.clone());
             }
             let Some(turn) = (m.turns.iter()).find(|turn| turn.t_aim <= t && t < turn.t_end) else {
@@ -70,7 +82,10 @@ fn words_can_be_read() {
             }
             // the balls that matter now, as they are drawn
             let next = m.turns.get(turn.index() + 1).and_then(|next| next.ball);
-            let struck = turn.hits.iter().filter(|h| h.t <= t && t < h.t + 2.0 * beat && !h.popped);
+            let struck = turn
+                .hits
+                .iter()
+                .filter(|h| h.t <= t && t < h.t + 2.0 * beat && !h.popped);
             let view = pic.camera(t);
             for ball in struck.map(|h| h.ball).chain(turn.ball).chain(next) {
                 let (x, y) = to_screen(view, m.balls[ball].x, m.balls[ball].y);
@@ -78,13 +93,29 @@ fn words_can_be_read() {
                     let across = x - x.clamp(f64::from(b.x0), f64::from(b.x1));
                     let down = y - y.clamp(f64::from(b.y0), f64::from(b.y1));
                     let off = across.hypot(down) - drawn_r(view.2);
-                    assert!(off >= -3.0, "{} at {t}: {b:?} is {:.0} pixels over the ball {ball}", name(m), -off);
+                    assert!(
+                        off >= -3.0,
+                        "{} at {t}: {b:?} is {:.0} pixels over the ball {ball}",
+                        name(m),
+                        -off
+                    );
                 }
             }
         }
     }
     let words = [
-        "BAR FIGHT", "VS", "K.O.!", "FLUTE", "CLARINET", "LV2", "2", "3", "!", "NEXT", "DAMAGE DONE", "WANT A FIGHT?",
+        "BAR FIGHT",
+        "VS",
+        "K.O.!",
+        "FLUTE",
+        "CLARINET",
+        "LV2",
+        "2",
+        "3",
+        "!",
+        "NEXT",
+        "DAMAGE DONE",
+        "WANT A FIGHT?",
     ];
     for word in words {
         assert!(seen.contains(word), "no {word} in {seen:?}");
@@ -104,7 +135,11 @@ fn the_ask_can_be_read() {
         let times = super::cards::Times::new(m);
         let (won, ask) = (times.won.expect("a headline"), times.ask.expect("an ask"));
         let gone = times.last + super::cards::FILLS_AT * times.bar / 4.0;
-        assert!(gone - ask >= 3.0 - 1e-6 && ask - won >= times.bar / 4.0 - 1e-6, "{}: {ask} to {gone}", name(m));
+        assert!(
+            gone - ask >= 3.0 - 1e-6 && ask - won >= times.bar / 4.0 - 1e-6,
+            "{}: {ask} to {gone}",
+            name(m)
+        );
         n += 1;
     }
     assert!(n >= 10, "{n} matches end in the window");

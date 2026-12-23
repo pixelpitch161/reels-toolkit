@@ -61,7 +61,13 @@ pub(super) fn draw(img: &mut Rgb8, pic: &BarPicture, t: f64, view: (f64, f64, f6
     }
     if !unringed.contains(&k) {
         let ink = Ink::of(pic.art.colors)[turn.side.index()];
-        ring(img, c, far * r, if locked { RED } else { ink.col }, if locked { WIDE.1 } else { WIDE.0 });
+        ring(
+            img,
+            c,
+            far * r,
+            if locked { RED } else { ink.col },
+            if locked { WIDE.1 } else { WIDE.0 },
+        );
     }
     // the rest sign: for sure, or on the beat while it may be
     let blinks = u.rem_euclid(beat) < beat / 2.0;
@@ -71,7 +77,13 @@ pub(super) fn draw(img: &mut Rgb8, pic: &BarPicture, t: f64, view: (f64, f64, f6
         over(img, &fat(&d, 2), (at.0 - n - 2, at.1 - n - 2), INK, 1.0);
         over(img, &d, (at.0 - n, at.1 - n), [255.0, 246.0, 224.0], 1.0);
         let sign = paint::rest(SIGN.1);
-        over(img, &sign, (at.0 - (sign.w / 2) as i32, at.1 - (sign.h / 2) as i32), INK, 1.0);
+        over(
+            img,
+            &sign,
+            (at.0 - (sign.w / 2) as i32, at.1 - (sign.h / 2) as i32),
+            INK,
+            1.0,
+        );
     }
 }
 

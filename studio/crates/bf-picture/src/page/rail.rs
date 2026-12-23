@@ -170,11 +170,18 @@ impl Rail {
         });
         let (deg, (px, py), jolts) = HANGS;
         let swing = deg * (1.0 - dmath::exp(-u / 0.10) * dmath::cos(17.0 * u));
-        let (about, turn) = if beaten == 0 { ((px, py), -swing) } else { ((W as f64 - px, py), swing) };
+        let (about, turn) = if beaten == 0 {
+            ((px, py), -swing)
+        } else {
+            ((W as f64 - px, py), swing)
+        };
         halves[1 - beaten].lay_turned(img, (0.0, 0.0), (0.0, up), 0.0, 1.0);
         halves[beaten].lay_turned(img, about, (0.0, up), turn.to_radians(), 1.0);
         let out = if beaten == 0 { 1.0 } else { -1.0 };
-        for (from, col, n, dice) in [(60.0, self.inks[beaten].col, 12, 21), (112.0, [150.0, 96.0, 52.0], 10, 12)] {
+        for (from, col, n, dice) in [
+            (60.0, self.inks[beaten].col, 12, 21),
+            (112.0, [150.0, 96.0, 52.0], 10, 12),
+        ] {
             let x = if beaten == 0 { from } else { W as f64 - from };
             splinters(img, (x, 178.0), col, n, u, dice + out as u64);
         }
@@ -196,7 +203,11 @@ impl Rail {
     fn names_only(&self, log: &mut DrawLog) {
         for (s, name) in self.names.iter().enumerate() {
             let w = opening::width(name, 2);
-            let x = if s == 0 { STRINGS.0[0] } else { STRINGS.0[1] + STRINGS.1 - w };
+            let x = if s == 0 {
+                STRINGS.0[0]
+            } else {
+                STRINGS.0[1] + STRINGS.1 - w
+            };
             note(log, [x, NAME_Y, x + w, NAME_Y + 14], name);
         }
     }
@@ -249,7 +260,12 @@ impl Rail {
             ..Letters::plain(size, INK)
         };
         let name = mix([255.0; 3], ink.col, 0.30);
-        let (outer, inner) = if i == 0 { ((x0, Stand::Left), (x1, Stand::Right)) } else { ((x1, Stand::Right), (x0, Stand::Left)) };
+        // (the names a pixel in: the ink round them ends where the safe zone does)
+        let (outer, inner) = if i == 0 {
+            ((x0 + 1, Stand::Left), (x1, Stand::Right))
+        } else {
+            ((x1 - 1, Stand::Right), (x0, Stand::Left))
+        };
         let at = |x: i32, y: i32| (f64::from(x), f64::from(y));
         let on = small(2, (name, name), (1, 1)).write(s, &self.names[i], at(outer.0, NAME_Y), outer.1, 1.0);
         note(log, on, &self.names[i]);
@@ -272,15 +288,7 @@ impl Rail {
     }
 
     /// The side's strings at `t`, in `light`, each trembling by `shake` pixels.
-    fn strings<S: Surface>(
-        &self,
-        s: &mut S,
-        hud: &Hud,
-        m: &Match,
-        (side, light): (Side, f64),
-        t: f64,
-        shake: f64,
-    ) {
+    fn strings<S: Surface>(&self, s: &mut S, hud: &Hud, m: &Match, (side, light): (Side, f64), t: f64, shake: f64) {
         let i = side.index();
         let ink = &self.inks[i];
         let team = &hud.team[i];
@@ -298,7 +306,14 @@ impl Rail {
             // from the outer end to the inner one
             let at = |j: i32| if i == 0 { left + j } else { left + long - 1 - j };
             if let Some(u) = hud.popped(ball, t) {
-                snapped(s, &at, y0 + thick / 2, ink.col.map(|v| 0.5 * v), if n < 4 { 15.0 } else { 11.0 }, u);
+                snapped(
+                    s,
+                    &at,
+                    y0 + thick / 2,
+                    ink.col.map(|v| 0.5 * v),
+                    if n < 4 { 15.0 } else { 11.0 },
+                    u,
+                );
                 continue;
             }
             let now = hud.left(m, ball, t);
@@ -343,7 +358,13 @@ impl Rail {
                 }
             }
             if turn.is_some_and(|turn| turn.ball == Some(ball) && t < turn.t_one) {
-                clip(s, if i == 0 { left - 6 } else { left + long - 2 }, y0 - 3, thick + 6, i == 1);
+                clip(
+                    s,
+                    if i == 0 { left - 6 } else { left + long - 2 },
+                    y0 - 3,
+                    thick + 6,
+                    i == 1,
+                );
             }
         }
     }
@@ -358,11 +379,19 @@ impl Rail {
         for line in [-5, 0, 5] {
             rect(s, [x0, MUSIC_Y + line, x1, MUSIC_Y + line + 1], [150.0, 112.0, 70.0]);
         }
-        rect(s, [BAR_LINE[loud], MUSIC_Y - 7, BAR_LINE[loud] + 2, MUSIC_Y + 8], [236.0, 204.0, 150.0]);
+        rect(
+            s,
+            [BAR_LINE[loud], MUSIC_Y - 7, BAR_LINE[loud] + 2, MUSIC_Y + 8],
+            [236.0, 204.0, 150.0],
+        );
         if loud > 0 {
             // a new one is struck in on beat 1
             let u = t - turn.t_aim;
-            let k = if turn.louder && u < 0.12 { 1.8 - 0.8 * u / 0.12 } else { 1.0 };
+            let k = if turn.louder && u < 0.12 {
+                1.8 - 0.8 * u / 0.12
+            } else {
+                1.0
+            };
             forte(s, usize::from(turn.loud) + 1, k);
         }
         for (i, x) in HEADS[loud].into_iter().enumerate() {
@@ -504,7 +533,11 @@ fn lamp<S: Surface + ?Sized>(
     let sign = match how {
         Lamp::Off => {
             over(s, &body, (x, y), [34.0, 22.0, 20.0], 1.0);
-            rect(s, [x + 1, y + h as i32 - 1, x + w as i32 - 1, y + h as i32], [70.0, 48.0, 38.0]);
+            rect(
+                s,
+                [x + 1, y + h as i32 - 1, x + w as i32 - 1, y + h as i32],
+                [70.0, 48.0, 38.0],
+            );
             None
         }
         Lamp::Used => {

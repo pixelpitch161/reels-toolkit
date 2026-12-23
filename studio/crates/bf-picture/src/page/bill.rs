@@ -24,16 +24,17 @@ use bf_core::dmath;
 use bf_core::roster::team_name;
 
 use super::cards::{FILLS_AT, OpeningTimes};
+use super::glass::{self, Drink};
 use super::letters::{Poster, TITLE_RED};
 use super::lit::vnoise;
-use super::paint::{self, CREAM, Glass, INK, Ink, Layer, Letters, PAPER, RED, Stand, dither, disc, fat, mix, over};
+use super::paint::{self, CREAM, Glass, INK, Ink, Layer, Letters, PAPER, RED, Stand, disc, dither, fat, mix, over};
 use super::paper::clef_strokes;
 use super::photo::ask;
 use super::{BarArt, BarPicture, RequestArt, balls, camera};
 use crate::bold::opening;
 use crate::bold::px::{self, Surface};
 use crate::camera::V3;
-use crate::config::{SAFE, W, lerp};
+use crate::config::{SAFE, W, ease, lerp};
 use crate::img::{Img, Rgb8};
 use crate::ui::{DrawLog, Kind};
 
@@ -151,6 +152,8 @@ const ASK_GOES: f64 = 0.35;
 /// long they take.
 const HALVES_FLY: f64 = 0.6;
 const BALLS_DROP: (f64, f64) = (0.04, 0.55);
+/// From when until when in its fall a ball's glass fills with its side's soda.
+const POURED: (f64, f64) = (0.25, 0.85);
 /// How many beats after the tear the balls have all landed and the halves have gone.
 pub(super) const TORN_AFTER: f64 = 0.6;
 /// How many seconds the next bill takes to push the last picture up and out.
@@ -234,7 +237,11 @@ impl Bill {
         let flip = |x: f64| if mirrored { W as f64 - x } else { x };
         let asked = art.request.as_ref().and_then(Asked::of);
         let (with_r, with_rows, with_vs) = WITH_COMMENT[n - 1];
-        let (r, vs_y) = if asked.is_some() { (with_r, with_vs) } else { (plan.r, plan.vs.1) };
+        let (r, vs_y) = if asked.is_some() {
+            (with_r, with_vs)
+        } else {
+            (plan.r, plan.vs.1)
+        };
         let vs_at = (flip(plan.vs.0), vs_y + down);
         let spots = (0..2 * n)
             .filter_map(|k| {
@@ -245,7 +252,11 @@ impl Bill {
                     (Some(_), _) => with_rows[k / 2],
                     _ => plan.rows[k % 2][k / 2],
                 };
-                let x = if n == 1 { flip(plan.columns[k]) } else { plan.columns[side.index()] };
+                let x = if n == 1 {
+                    flip(plan.columns[k])
+                } else {
+                    plan.columns[side.index()]
+                };
                 Some(Spot {
                     ball,
                     side,
@@ -326,7 +337,14 @@ impl Bill {
                 let (m, n) = paint::ring(far, far + 7.0 * (1.0 - q) + 1.5);
                 let at = (spot.at.0 as i32 - n, spot.at.1 as i32 - n);
                 over(img, &m, at, ink.light, (1.0 - q) * 0.95);
-                paint::drops(img, spot.at, ink.col, (far * 0.98, 4.0 * (1.0 - q) + 0.6), 10, 40 + i as u64);
+                paint::drops(
+                    img,
+                    spot.at,
+                    ink.col,
+                    (far * 0.98, 4.0 * (1.0 - q) + 0.6),
+                    10,
+                    40 + i as u64,
+                );
             }
             let off = (5.0 + hop * 0.5 + (k - 1.0) * 12.0, 8.0 + hop + (k - 1.0) * 20.0);
             let at = (spot.at.0, spot.at.1 - hop);
@@ -339,11 +357,19 @@ impl Bill {
         }
         for (i, spot) in self.spots.iter().enumerate() {
             let u = since(spot.note);
-            let punch = if (0.0..0.3).contains(&u) { 0.6 * dmath::exp(-u / 0.06) } else { 0.0 };
+            let punch = if (0.0..0.3).contains(&u) {
+                0.6 * dmath::exp(-u / 0.06)
+            } else {
+                0.0
+            };
             self.number(img, log, spot, i, 1.0 + punch, hop);
         }
         // the title hit on frame 0, each note shakes it a little, VS hard
-        let notes = self.spots.iter().enumerate().map(|(i, s)| (since(s.note), 1.6, i as u64));
+        let notes = self
+            .spots
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (since(s.note), 1.6, i as u64));
         let (dx, dy) = [(since(0.0), 4.0, 0), (uv, 7.0, 2)]
             .into_iter()
             .chain(notes)
@@ -364,22 +390,33 @@ impl Bill {
             }
         }
         let (from, long) = BALLS_DROP;
-        let e = 1.0 - dmath::pow(1.0 - ((u - from) / long).clamp(0.0, 1.0), 2.2);
+        let fall = ((u - from) / long).clamp(0.0, 1.0);
+        let e = 1.0 - dmath::pow(1.0 - fall, 2.2);
         let up = dmath::sin(dmath::PI * e);
         for (i, spot) in self.spots.iter().enumerate() {
             let b = &pic.m.balls[spot.ball];
             let page = camera::to_screen(view, b.x, b.y);
-            let r = lerp(self.r, balls::drawn_r(view.2), e);
             let at = (
                 lerp(spot.at.0, page.0, e),
                 lerp(spot.at.1, page.1, e) - 46.0 * up * (0.5 + 0.09 * i as f64),
             );
-            let glass = Glass {
-                r,
-                ring: lerp(self.ring, 4.0_f64.min(self.ring), e).round(),
-                ..self.glass(pic, spot, 1.0, 0.0)
+            let (off, dark) = ((4.0 + 10.0 * up, 6.0 + 22.0 * up), 0.5);
+            let on_paper = self.glass(pic, spot, 1.0, 0.0);
+            if fall <= 0.0 {
+                on_paper.draw(img, at, off, dark);
+                continue;
+            }
+            // in the air it is the page's own glass, and its soda shoots up in it: full, and still slopping, as it lands
+            let r = lerp(on_paper.reach(), balls::drawn_r(view.2), e);
+            paint::soft_disc(img, (at.0 + off.0, at.1 + off.1), r, 4.0, dark);
+            let full = ease((fall - POURED.0) / (POURED.1 - POURED.0));
+            let drink = Drink {
+                tilt: 0.5 * (1.0 - fall) * if spot.side == Side::A { 1.0 } else { -1.0 },
+                wave: lerp(3.5, 1.0, fall),
+                bubbles: 9,
+                ..Drink::still(full)
             };
-            glass.draw(img, at, (4.0 + 10.0 * up, 6.0 + 22.0 * up), 0.5);
+            page_glass(img, pic, spot, (at, r), drink, t);
         }
     }
 
@@ -423,7 +460,11 @@ impl Bill {
                 over(img, &m, (at.0.round() as i32 - n, at.1.round() as i32 - n), INK, 1.0);
             }
             let hop = b - 1.0 - k as f64;
-            let hop = if (0.0..0.5).contains(&hop) { 9.0 * dmath::sin(hop / 0.5 * dmath::PI) } else { 0.0 };
+            let hop = if (0.0..0.5).contains(&hop) {
+                9.0 * dmath::sin(hop / 0.5 * dmath::PI)
+            } else {
+                0.0
+            };
             let mark = Letters {
                 face: (RED, [150.0, 14.0, 20.0]),
                 ink: 3,
@@ -456,7 +497,8 @@ impl Bill {
                 let up = 60.0 * (1.0 - v);
                 let k = 1.0 + 1.1 * dmath::pow(1.0 - v, 1.6);
                 let at = (spot.at.0, spot.at.1 - 0.6 * up);
-                self.glass(pic, spot, k, 0.0).draw(img, at, (5.0 + 0.4 * up, 8.0 + up), 0.5);
+                self.glass(pic, spot, k, 0.0)
+                    .draw(img, at, (5.0 + 0.4 * up, 8.0 + up), 0.5);
             }
         }
         self.letters(img, log, 1.0);
@@ -556,7 +598,10 @@ impl Bill {
             spot.at.1 + if spot.low { whole * up } else { -whole * up } - hop,
         );
         let card = paint::grown(&paint::slab(w, h, &[]), punch);
-        let at = ((c.0 - card.w as f64 / 2.0).round() as i32, (c.1 - card.h as f64 / 2.0).round() as i32);
+        let at = (
+            (c.0 - card.w as f64 / 2.0).round() as i32,
+            (c.1 - card.h as f64 / 2.0).round() as i32,
+        );
         paint::shadow(img, &card, at, (2, 3), 1, 0.5);
         over(img, &fat(&card, 2), (at.0 - 2, at.1 - 2), INK, 1.0);
         over(img, &card, at, [255.0, 246.0, 224.0], 1.0);
@@ -614,7 +659,10 @@ impl Bill {
     fn paint(&self) -> Painted {
         let (full, bare, way) = self.sheet();
         let mut words = Layer::new(REACH);
-        let mut words_on = vec![(TITLE.write(&mut words, "BAR FIGHT", TITLE_AT, 1.0), "BAR FIGHT".to_string())];
+        let mut words_on = vec![(
+            TITLE.write(&mut words, "BAR FIGHT", TITLE_AT, 1.0),
+            "BAR FIGHT".to_string(),
+        )];
         words_on.extend(self.names(&mut words));
         words_on.extend(self.asked.iter().flat_map(|asked| asked.lay(&mut words)));
         let splat = splat(SPLAT_R * OPENED, 33, 15, 9);
@@ -691,7 +739,10 @@ impl Bill {
                     way.push((f32::INFINITY, 0.0));
                     continue;
                 }
-                let (big, small) = (vnoise(u / 46.0, v / 46.0, 23) - 0.5, vnoise(u / 11.0, v / 11.0, 24) - 0.5);
+                let (big, small) = (
+                    vnoise(u / 46.0, v / 46.0, 23) - 0.5,
+                    vnoise(u / 11.0, v / 11.0, 24) - 0.5,
+                );
                 let fine = vnoise(u / 4.0, v / 4.0, 25) - 0.5;
                 let paper = printed(u, v, &clefs);
                 let line = bar_line(u, v);
@@ -777,7 +828,11 @@ fn bar_line(u: f64, v: f64) -> bool {
 fn printed(u: f64, v: f64, clefs: &Img<u8>) -> V3 {
     let (tops, gap, staff, clef, _) = STAVES;
     let tone = (0.965 + 0.07 * vnoise(u / 42.0, v / 42.0, 3)) * (0.985 + 0.03 * vnoise(u / 5.0, v / 5.0, 4));
-    let speck = if px::rnd((v.floor() * 401.0 + u.floor()) as u64, 5) > 0.985 { 0.93 } else { 1.0 };
+    let speck = if px::rnd((v.floor() * 401.0 + u.floor()) as u64, 5) > 0.985 {
+        0.93
+    } else {
+        1.0
+    };
     let mut col = PAPER.map(|c| c * tone * speck);
     let on_staff = |top: &f64| {
         let k = ((v - top) / gap).round();
@@ -822,7 +877,11 @@ fn spilled(paper: V3, ink: &Ink, side: usize, d: f64, at: (f64, f64), small: f64
     let stripe = ink.stripe(on.0, on.1);
     let share = ink.col.map(|c| c / 255.0);
     // a dark ink would swallow the page: more of its own colour lies on top
-    let own = if 0.3 * share[0] + 0.59 * share[1] + 0.11 * share[2] > 0.5 { 0.10 } else { 0.20 };
+    let own = if 0.3 * share[0] + 0.59 * share[1] + 0.11 * share[2] > 0.5 {
+        0.10
+    } else {
+        0.20
+    };
     let wet = [0, 1, 2].map(|k| (paper[k] * (share[k] * bloom).min(1.1) + ink.col[k] * own) * stripe);
     // its very edge is a little soft
     mix(paper, wet, (d / 1.2).min(1.0))
@@ -843,7 +902,13 @@ fn splat(r: f64, dice: u64, spikes: u64, drops: u64) -> Img<u8> {
     let roll = |k: u64| px::rnd(dice, k);
     let turn = 2.0 * dmath::PI;
     let spikes: Vec<(f64, f64, f64)> = (0..spikes)
-        .map(|k| (roll(3 * k) * turn, 0.08 + 0.16 * roll(3 * k + 1), r * (0.15 + 0.55 * roll(3 * k + 2))))
+        .map(|k| {
+            (
+                roll(3 * k) * turn,
+                0.08 + 0.16 * roll(3 * k + 1),
+                r * (0.15 + 0.55 * roll(3 * k + 2)),
+            )
+        })
         .collect();
     let drops: Vec<(f64, f64, f64)> = (0..drops)
         .map(|k| {
@@ -870,7 +935,10 @@ fn splat(r: f64, dice: u64, spikes: u64, drops: u64) -> Img<u8> {
 
 /// Lays the splat `m` with its middle at `c`, on its own shadow, at strength `a`.
 fn lay_splat<S: Surface + ?Sized>(s: &mut S, m: &Img<u8>, c: (f64, f64), a: f64) {
-    let at = (c.0.round() as i32 - (m.w / 2) as i32, c.1.round() as i32 - (m.h / 2) as i32);
+    let at = (
+        c.0.round() as i32 - (m.w / 2) as i32,
+        c.1.round() as i32 - (m.h / 2) as i32,
+    );
     let (red, dark) = SPLAT;
     over(s, m, (at.0 + 2, at.1 + 4), dark, 0.8 * a);
     for y in 0..m.h {
@@ -918,7 +986,11 @@ fn torn(whole: &Layer, way: f64) -> Layer {
             if shape.row((y - y0) as usize)[(x - x0) as usize] != 0 {
                 let p = whole.read(x, y);
                 let edge = rip(x, y).abs() < 4.5;
-                let col = if edge { [250.0, 240.0, 216.0] } else { [p[0], p[1], p[2]].map(f64::from) };
+                let col = if edge {
+                    [250.0, 240.0, 216.0]
+                } else {
+                    [p[0], p[1], p[2]].map(f64::from)
+                };
                 half.mix(x, y, col, 1.0);
             }
         }
@@ -926,10 +998,49 @@ fn torn(whole: &Layer, way: f64) -> Layer {
     half
 }
 
+/// The ball of `spot` over the finished frame as the page draws its balls ([`glass::paint`]): its middle and its radius
+/// `on`, `drink` in it, at the time `t`.
+fn page_glass(img: &mut Rgb8, pic: &BarPicture, spot: &Spot, (at, r): ((f64, f64), f64), drink: Drink, t: f64) {
+    // painted on nothing, so that what it covers can be told from what it does not
+    const NOTHING: f32 = -1.0;
+    let n = (2.0 * r).ceil() as usize + 8;
+    let corner = ((at.0 - n as f64 / 2.0).floor(), (at.1 - n as f64 / 2.0).floor());
+    let mut on = Img::<f32>::new(n, n, 3);
+    on.data.fill(NOTHING);
+    glass::paint(
+        &mut on,
+        &glass::Glass {
+            at: (at.0 - corner.0, at.1 - corner.1),
+            r,
+            col: glass::worn_colour(pic.art.colors[spot.side.index()].map(f64::from)),
+            instrument: &pic.scene.instruments[spot.side.index()],
+            drink,
+            way: 0.0,
+            along: 1.0,
+            across: 1.0,
+            turn: 0.0,
+            size: 1.0,
+            white: 0.0,
+            cracks: &[],
+            faded: 0.0,
+            frozen: 0.0,
+            room: 1.0,
+            t,
+        },
+    );
+    for (i, px) in on.data.chunks_exact(3).enumerate().filter(|(_, px)| px[0] != NOTHING) {
+        let (x, y) = (corner.0 as i32 + (i % n) as i32, corner.1 as i32 + (i / n) as i32);
+        img.mix(x, y, [px[0], px[1], px[2]].map(f64::from), 1.0);
+    }
+}
+
 /// Lays a torn half of the bill on the frame, `v` of its flight gone, flung to the side `way` and turning about its
 /// foot.
 fn fly(img: &mut Rgb8, half: &Layer, way: f64, v: f64) {
-    let by = (way * (10.0 + 330.0 * dmath::pow(v, 1.7)), if way < 0.0 { -26.0 * v } else { 15.6 * v });
+    let by = (
+        way * (10.0 + 330.0 * dmath::pow(v, 1.7)),
+        if way < 0.0 { -26.0 * v } else { 15.6 * v },
+    );
     let about = (W as f64 / 2.0 + 90.0 * way, 560.0);
     half.lay_turned(img, about, by, (way * 13.0 * v).to_radians(), 1.0);
 }
@@ -958,7 +1069,11 @@ fn named(names: [&str; 2], columns: [f64; 2]) -> ([Name; 2], f64) {
     let last = ways.len() - 1;
     let (lines, size) = ways.iter().find(fits).unwrap_or(&ways[last]);
     // two lines of big letters push the balls down; two of small ones fit in the room of one of big ones and a little
-    let down = if [0, 1].iter().any(|&s| lines[s].len() > 1 && size[s] == 3) { SECOND_LINE } else { 0.0 };
+    let down = if [0, 1].iter().any(|&s| lines[s].len() > 1 && size[s] == 3) {
+        SECOND_LINE
+    } else {
+        0.0
+    };
     let names = [0, 1].map(|s| {
         let half = f64::from(widest(&lines[s], size[s])) / 2.0 + 3.0;
         let x = if s == 0 {
@@ -1020,7 +1135,11 @@ impl Asked {
     fn of(fx: &RequestArt) -> Option<Asked> {
         let ([x0, _, x1, _], pad, _, letters) = ASKED;
         let (who, _) = opening::fit(&opening::clean(fx.handle()?, 40), x1 - x0 - 2 * pad, &[2]);
-        let said = if fx.comment().is_empty() { ASKED_ONLY } else { fx.comment() };
+        let said = if fx.comment().is_empty() {
+            ASKED_ONLY
+        } else {
+            fx.comment()
+        };
         Some(Asked {
             who,
             said: two_lines(said, letters),
@@ -1039,11 +1158,16 @@ impl Asked {
                 s.mix(x0 + x as i32, y0 + y, paint::SLIP.map(|v| (v * paper).min(255.0)), 1.0);
             }
         }
-        let lines = [(&self.who, RED)].into_iter().chain(self.said.iter().map(|line| (line, INK)));
+        let lines = [(&self.who, RED)]
+            .into_iter()
+            .chain(self.said.iter().map(|line| (line, INK)));
         (lines.zip(rows))
             .map(|((line, col), row)| {
                 let at = (f64::from(x0 + pad), f64::from(y0 + row));
-                (Letters::plain(2, col).write(s, line, at, Stand::Left, 1.0), line.clone())
+                (
+                    Letters::plain(2, col).write(s, line, at, Stand::Left, 1.0),
+                    line.clone(),
+                )
             })
             .collect()
     }
@@ -1067,7 +1191,9 @@ fn two_lines(words: &str, letters: usize) -> Vec<String> {
             // no room for this one: what is there ends in "...", without its last words where that needs their room
             let line = &mut lines[last];
             while line.chars().count() + 3 > letters {
-                let cut = line.rfind(' ').unwrap_or_else(|| line.char_indices().nth(letters - 3).map_or(0, |(i, _)| i));
+                let cut = line
+                    .rfind(' ')
+                    .unwrap_or_else(|| line.char_indices().nth(letters - 3).map_or(0, |(i, _)| i));
                 line.truncate(cut);
             }
             line.push_str("...");
@@ -1092,11 +1218,24 @@ mod tests {
     fn a_comment_fits_its_slip() {
         let on = |words: &str| two_lines(words, ASKED.3).join("|");
         assert_eq!(on("TUBA VS TRUMPET"), "TUBA VS TRUMPET");
-        assert_eq!(on("3 TRUMPETS VS 3 TUBAS PLEASE MY DIRECTOR NEEDS IT"), "3 TRUMPETS VS 3 TUBAS|PLEASE MY DIRECTOR...");
-        assert_eq!(on("FLUTE VS CLARINET, WHO WINS THIS ONE??"), "FLUTE VS CLARINET,|WHO WINS THIS ONE??");
-        for words in ["PLEEEEEEEEEEEEEEEEEEEEEEEEEEEEASE", "A PLEEEEEEEEEEEEEEEEEEEEEEEEEEEEASE DO", "ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE"] {
+        assert_eq!(
+            on("3 TRUMPETS VS 3 TUBAS PLEASE MY DIRECTOR NEEDS IT"),
+            "3 TRUMPETS VS 3 TUBAS|PLEASE MY DIRECTOR..."
+        );
+        assert_eq!(
+            on("FLUTE VS CLARINET, WHO WINS THIS ONE??"),
+            "FLUTE VS CLARINET,|WHO WINS THIS ONE??"
+        );
+        for words in [
+            "PLEEEEEEEEEEEEEEEEEEEEEEEEEEEEASE",
+            "A PLEEEEEEEEEEEEEEEEEEEEEEEEEEEEASE DO",
+            "ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE",
+        ] {
             let lines = two_lines(words, ASKED.3);
-            assert!(lines.len() <= 2 && lines.iter().all(|l| l.chars().count() <= ASKED.3), "{lines:?}");
+            assert!(
+                lines.len() <= 2 && lines.iter().all(|l| l.chars().count() <= ASKED.3),
+                "{lines:?}"
+            );
         }
     }
 }

@@ -34,7 +34,7 @@ const FINE: i32 = 4;
 
 /// How far a side of a ball's beer mat is from the ball's middle, in the radii of the ball as it is drawn: what must be
 /// seen of a ball lies within.
-pub(super) const MAT: f64 = 1.35;
+pub(super) use super::mat::HALF as MAT;
 
 /// `a` toward `b` by `u`.
 pub(super) fn mix(a: V3, b: V3, u: f64) -> V3 {
@@ -279,14 +279,7 @@ pub(super) fn turned(m: &Img<u8>, deg: f64) -> Img<u8> {
 
 /// The soft shadow of the mask `m`, whose top left is at `at`, thrown `off` pixels right and down and blurred over
 /// about `r` pixels, `a` dark under the thing's middle.
-pub(super) fn shadow<S: Surface + ?Sized>(
-    s: &mut S,
-    m: &Img<u8>,
-    at: (i32, i32),
-    off: (i32, i32),
-    r: usize,
-    a: f64,
-) {
+pub(super) fn shadow<S: Surface + ?Sized>(s: &mut S, m: &Img<u8>, at: (i32, i32), off: (i32, i32), r: usize, a: f64) {
     let pad = 2 * r + 1;
     let (w, h) = (m.w + 2 * pad, m.h + 2 * pad);
     let mut soft = vec![0.0_f32; w * h];
@@ -428,7 +421,12 @@ impl Letters {
             over(s, &edge, on, INK, a);
         }
         face(s, &m, (x, y), self.face, a);
-        [x - self.ink, y - self.ink, x + m.w as i32 + self.ink, y + m.h as i32 + self.ink]
+        [
+            x - self.ink,
+            y - self.ink,
+            x + m.w as i32 + self.ink,
+            y + m.h as i32 + self.ink,
+        ]
     }
 }
 
@@ -572,7 +570,11 @@ impl Ink {
     /// How much of its light the ink keeps at the frame's pixel (`x`, `y`): less in a stripe of its hatch.
     pub(super) fn stripe(&self, x: i32, y: i32) -> f64 {
         let (every, wide, k) = HATCH;
-        if self.hatch && (x + y).rem_euclid(every) < wide { k } else { 1.0 }
+        if self.hatch && (x + y).rem_euclid(every) < wide {
+            k
+        } else {
+            1.0
+        }
     }
 }
 
@@ -580,10 +582,20 @@ impl Ink {
 fn lab(c: V3) -> V3 {
     let lin = c.map(|v| {
         let v = v / 255.0;
-        if v <= 0.040_45 { v / 12.92 } else { dmath::pow((v + 0.055) / 1.055, 2.4) }
+        if v <= 0.040_45 {
+            v / 12.92
+        } else {
+            dmath::pow((v + 0.055) / 1.055, 2.4)
+        }
     });
     let row = |k: V3| k[0] * lin[0] + k[1] * lin[1] + k[2] * lin[2];
-    let f = |v: f64| if v > 0.008_856 { dmath::pow(v, 1.0 / 3.0) } else { 7.787 * v + 16.0 / 116.0 };
+    let f = |v: f64| {
+        if v > 0.008_856 {
+            dmath::pow(v, 1.0 / 3.0)
+        } else {
+            7.787 * v + 16.0 / 116.0
+        }
+    };
     let [x, y, z] = [
         f(row([0.4124, 0.3576, 0.1805]) / 0.950_47),
         f(row([0.2126, 0.7152, 0.0722])),
@@ -670,7 +682,8 @@ impl Glass<'_> {
                 let col = if d <= self.r + 0.3 {
                     let c = seen(x, y);
                     let beside = |(dx, dy): (i32, i32)| !clear(seen(x + dx, y + dy));
-                    let edge = clear(c) && d < self.r - 2.0 && [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().any(beside);
+                    let edge =
+                        clear(c) && d < self.r - 2.0 && [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().any(beside);
                     let c = if edge { mix(c, INK, OUTLINED) } else { c };
                     let c = self.poured(c, y);
                     if self.out {
@@ -722,7 +735,12 @@ fn clear_glass(seen: &dyn Fn(i32, i32) -> V3, r: f64) -> impl Fn(V3) -> bool {
     let share = |c: V3| c.map(|v| v / (c[0] + c[1] + c[2]).max(1.0));
     let round: Vec<V3> = (0..48)
         .map(|k| f64::from(k) / 48.0 * 2.0 * dmath::PI)
-        .map(|w| seen((0.86 * r * dmath::cos(w)).round() as i32, (0.86 * r * dmath::sin(w)).round() as i32))
+        .map(|w| {
+            seen(
+                (0.86 * r * dmath::cos(w)).round() as i32,
+                (0.86 * r * dmath::sin(w)).round() as i32,
+            )
+        })
         .collect();
     let middle = |of: &dyn Fn(&V3) -> f64| {
         let mut all: Vec<f64> = round.iter().map(of).collect();
@@ -755,14 +773,7 @@ pub(super) fn soft_disc<S: Surface + ?Sized>(s: &mut S, c: (f64, f64), r: f64, s
 
 /// Drops of the colour `col` in their own ink flung round `c`, `n` of them, most about `r` pixels off it and up to
 /// `big` pixels round, `dice` their own places.
-pub(super) fn drops<S: Surface + ?Sized>(
-    s: &mut S,
-    c: (f64, f64),
-    col: V3,
-    (r, big): (f64, f64),
-    n: u64,
-    dice: u64,
-) {
+pub(super) fn drops<S: Surface + ?Sized>(s: &mut S, c: (f64, f64), col: V3, (r, big): (f64, f64), n: u64, dice: u64) {
     for i in 0..n {
         let roll = |k: u64| px::rnd(dice, 3 * i + k);
         let (way, off, size) = (roll(0) * 2.0 * dmath::PI, roll(1), roll(2));
