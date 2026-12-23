@@ -1650,21 +1650,21 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Cello (Strings): The embrace, holds on, then squeezes
+    // Cello (Strings): Hold still, an arrow at the fruit on its head, and it is in the enemy
     Kit {
         fighter: "CELLO",
         attack: Attack {
-            name: "The embrace",
+            name: "Hold still",
             flight: Flight::Curve,
             landing: Landing::Sticky,
             beats: &[(0, 1.0)],
             lobs: false,
         },
         specials: [
-            // VIBRATO: a shivering note sits on a ball until its next turn
+            // LOVE AT FIRST SHOT: an arrow with a heart for a point: the enemy falls in love with a cactus, and hugs it next turn
             Special {
                 level: Level::Lv2,
-                name: "VIBRATO",
+                name: "LOVE AT FIRST SHOT",
                 form: Form::Trap,
                 beats: &[(0, 0.5)],
                 power: 1.0,
@@ -1674,21 +1674,12 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // PRELUDE: the prelude: eight notes in its rhythm
+            // TAKE A BOW: it bows politely, and the giant bow on its back knocks the enemy flat; the enemy gets up, and the bow comes back
             Special {
                 level: Level::Lv3,
-                name: "PRELUDE",
-                form: Form::ManyShots,
-                beats: &[
-                    (0, 0.35),
-                    (1, 0.35),
-                    (2, 0.35),
-                    (3, 0.35),
-                    (4, 0.35),
-                    (5, 0.35),
-                    (6, 0.35),
-                    (7, 0.35),
-                ],
+                name: "TAKE A BOW",
+                form: Form::TwoShots,
+                beats: &[(0, 0.9), (4, 1.18)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -1696,10 +1687,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SWAN SONG: the swan rises, glides and dives on one ball
+            // LAST TRY, HONEST: straight up out of the picture, and down comes an apple as big as a house
             Special {
                 level: Level::Low,
-                name: "SWAN SONG",
+                name: "LAST TRY, HONEST",
                 form: Form::Crash,
                 beats: &[(0, 2.0)],
                 power: 1.25,
