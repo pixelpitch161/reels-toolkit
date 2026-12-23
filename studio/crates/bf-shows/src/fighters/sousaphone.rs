@@ -1414,13 +1414,27 @@ const TREADS: f64 = 0.95;
 
 /// How far one of the row that treads on nobody is behind.
 const LAGS: f64 = 1.5;
+/// How far beside a ball one of them must stand to hide nothing of it, on its right and on its left (where his bell is
+/// between them), and how far before it he hides it with his head.
+const BROAD: (f64, f64) = (1.9, 2.6);
+const HIGH_AS: f64 = 4.2;
 
-/// The row: whether it comes down the page (else across it), and where each of them marches (its place in the row, and
-/// where he is on his way when `b` is 0).
+/// The row: whether it comes down the page (else across it), and where each of them marches.
 struct Row {
     down: bool,
     dir: f64,
-    lanes: Vec<(f64, f64)>,
+    lanes: Vec<Lane>,
+}
+
+/// Where one of the row marches: which of the wave's blows is his, where he treads on somebody; his place in the row `q`;
+/// where he is on his way when `b` is 0. One who would hide a ball that is trodden on before his own marches `aside` of
+/// his place until that has happened, and steps in from the one beat to the other of `steps`.
+struct Lane {
+    own: Option<usize>,
+    q: f64,
+    on: f64,
+    aside: f64,
+    steps: (f64, f64),
 }
 
 impl Row {
@@ -1447,36 +1461,64 @@ impl Row {
             (2.6, s.page.1 - 0.3)
         };
         // one goes right over each ball it hits, the others stand evenly between them
-        let mut lanes: Vec<f64> = hits.iter().map(|h| h.0).collect();
-        lanes.sort_by(f64::total_cmp);
+        let mut places: Vec<(f64, Option<usize>)> = hits.iter().enumerate().map(|(j, h)| (h.0, Some(j))).collect();
+        places.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut ends = vec![lo - APART];
-        ends.extend(lanes.iter().copied());
+        ends.extend(places.iter().map(|p| p.0));
         ends.push(hi + APART);
         for gap in ends.windows(2) {
             let n = ((gap[1] - gap[0]) / APART).floor().max(1.0);
-            lanes.extend((1..n as i32).map(|i| lerp(gap[0], gap[1], f64::from(i) / n)));
+            places.extend((1..n as i32).map(|i| (lerp(gap[0], gap[1], f64::from(i) / n), None)));
         }
-        lanes.sort_by(f64::total_cmp);
+        places.sort_by(|a, b| a.0.total_cmp(&b.0));
         let start = put(s.to).1;
-        let lanes = lanes
+        let beat = |j: usize| 0.5 * rolls[j].slot as f64;
+        let lanes = places
             .into_iter()
-            .map(|q| {
-                // the row bends so that each boot is on its ball on that ball's eighth; those who tread on nobody hang
-                // back a little, so that one sees the ball past them
+            .map(|(q, own)| {
+                if let Some(j) = own {
+                    // his boot is on his ball on its eighth; does he stand before one that is trodden on earlier?
+                    let on = hits[j].1;
+                    let hidden = (0..j).rev().find(|&i| {
+                        let past = on + PACE * beat(i) - (hits[i].1 + PACE * beat(i) + TREADS);
+                        (q - hits[i].0).abs() < BROAD.1 && (-1.0..HIGH_AS).contains(&past)
+                    });
+                    let (aside, steps) = hidden.map_or((0.0, (0.0, 1.0)), |i| {
+                        let off_ = q - hits[i].0;
+                        let aside = if off_ >= 0.0 {
+                            (BROAD.0 - off_).max(0.0)
+                        } else {
+                            -BROAD.1 - off_
+                        };
+                        (aside, (beat(i) + 0.1, beat(j) - 0.04))
+                    });
+                    return Lane {
+                        own,
+                        q,
+                        on,
+                        aside,
+                        steps,
+                    };
+                }
+                // the row bends between those; who treads on nobody hangs back a little, so that one sees the ball past him
                 let (mut sum, mut all) = (0.0, 0.0);
                 let near = hits.iter().map(|h| (h.0 - q).abs()).fold(APART, f64::min);
                 for &(at, on) in &hits {
                     let k = 1.0 / ((at - q) * (at - q) + 0.02);
                     (sum, all) = (sum + k * on, all + k);
                 }
-                (
+                let on = if all > 0.0 {
+                    sum / all - LAGS * near / APART
+                } else {
+                    start
+                };
+                Lane {
+                    own,
                     q,
-                    if all > 0.0 {
-                        sum / all - LAGS * near / APART
-                    } else {
-                        start
-                    },
-                )
+                    on,
+                    aside: 0.0,
+                    steps: (0.0, 1.0),
+                }
             })
             .collect();
         Row { down, dir, lanes }
@@ -1484,8 +1526,9 @@ impl Row {
 
     /// The ground under the one in the lane `i` at the beat `b`.
     fn at(&self, i: usize, b: f64) -> P {
-        let (q, on) = self.lanes[i];
-        let on = on + PACE * b.max(STEP_OFF);
+        let lane = &self.lanes[i];
+        let on = lane.on + PACE * b.max(STEP_OFF);
+        let q = lane.q + lane.aside * (1.0 - eio(seg(b, lane.steps.0, lane.steps.1)));
         if self.down { (q, on) } else { (self.dir * on, q) }
     }
 
@@ -1616,7 +1659,7 @@ fn company_front(fx: &mut Fx, s: &Strike) {
             continue;
         }
         let over = s.blows.iter().any(|b| dist((b.at.0, b.at.1), ground) < 2.2);
-        let h = if over || row.lanes[i].0 > 0.0 && s.b > -1.0 {
+        let h = if over || row.lanes[i].q > 0.0 && s.b > -1.0 {
             MID + 0.3
         } else {
             LOW
@@ -1683,14 +1726,7 @@ fn straggler(fx: &mut Fx, s: &Strike, row: &Row) {
     const THROWN: f64 = 4.2;
     const K: f64 = 0.6;
     let first = rolls(s).first().copied();
-    let lane = first
-        .and_then(|b| {
-            (0..row.lanes.len()).min_by(|&i, &j| {
-                let q = if row.down { b.at.0 } else { b.at.1 };
-                (row.lanes[i].0 - q).abs().total_cmp(&(row.lanes[j].0 - q).abs())
-            })
-        })
-        .unwrap_or(0);
+    let lane = row.lanes.iter().position(|lane| lane.own == Some(0)).unwrap_or(0);
     let b = s.b;
     let way = row.way();
     // the ball it falls on lies there, on the way of the first of the row
