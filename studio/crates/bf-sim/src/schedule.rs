@@ -478,6 +478,24 @@ impl Schedule {
                 if crate::brain::voice::on(fight, k) {
                     crate::brain::voice::beat(fight, k, self.kb);
                 }
+                if crate::brain::recorder::on(fight, k) {
+                    crate::brain::recorder::beat(fight, k, self.kb);
+                }
+                if crate::brain::contralto::on(fight, k) {
+                    crate::brain::contralto::beat(fight, k, self.kb);
+                }
+                if crate::brain::cimbasso::on(fight, k) {
+                    crate::brain::cimbasso::beat(fight, k, self.kb);
+                }
+                if crate::brain::btrombone::on(fight, k) {
+                    crate::brain::btrombone::beat(fight, k, self.kb);
+                }
+                if crate::brain::alto_clarinet::on(fight, k) {
+                    crate::brain::alto_clarinet::beat(fight, k, self.kb);
+                }
+                if crate::brain::sarrus::on(fight, k) {
+                    crate::brain::sarrus::beat(fight, k, self.kb);
+                }
                 if crate::brain::tuba::on(fight, k) {
                     crate::brain::tuba::beat(fight, k, self.kb);
                 } else if swallow::is(fight, k) {
@@ -835,6 +853,27 @@ impl Schedule {
             }
             if crate::brain::voice::on(fight, k) {
                 crate::brain::voice::step(fight, k, dt);
+            }
+            if crate::brain::recorder::on(fight, k) {
+                crate::brain::recorder::step(fight, k, dt);
+            }
+            if crate::brain::contralto::on(fight, k) {
+                crate::brain::contralto::step(fight, k, dt);
+            }
+            if crate::brain::cimbasso::on(fight, k) {
+                crate::brain::cimbasso::step(fight, k, dt);
+            }
+            if crate::brain::bflute::on(fight, k) {
+                crate::brain::bflute::step(fight, k, dt);
+            }
+            if crate::brain::btrombone::on(fight, k) {
+                crate::brain::btrombone::step(fight, k, dt);
+            }
+            if crate::brain::alto_clarinet::on(fight, k) {
+                crate::brain::alto_clarinet::step(fight, k, dt);
+            }
+            if crate::brain::sarrus::on(fight, k) {
+                crate::brain::sarrus::step(fight, k, dt);
             }
             if crate::brain::tuba::on(fight, k) {
                 crate::brain::tuba::step(fight, k, dt);

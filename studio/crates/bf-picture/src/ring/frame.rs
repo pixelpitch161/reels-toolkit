@@ -621,7 +621,16 @@ impl Picture {
         p.post_fx(&mut img, &cam, t, &fs, &drawn);
         if p.bold {
             // (bold hit effects) the HP rings, the white flash and the crowd's camera flashes, under the marks
+            let front: Vec<(usize, V3)> = p
+                .looks
+                .iter()
+                .flat_map(|l| l.before_rings(p, &fc, &depth))
+                .map(|i| (i, img.at(i)))
+                .collect();
             p.bold_hits_under(&mut img, &cam, t, &fs, &drawn);
+            for (i, c) in front {
+                img.set(i, c);
+            }
             p.bold_marks(&mut img, &cam, t, &fs, &drawn);
             // (bold hit effects) the hits' numbers, over every mark
             p.bold_hits_over(&mut img, &cam, t);

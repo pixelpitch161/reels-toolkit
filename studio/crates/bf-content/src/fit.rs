@@ -61,7 +61,7 @@ const fn t(category: &'static str, likes: &'static [(&'static str, u8)], lo: f64
     }
 }
 
-const FIGHTERS: [(&str, FighterFit); 50] = [
+const FIGHTERS: [(&str, FighterFit); 57] = [
     ("FLUTE", f(&["airy", "high", "classical", "folk"], 3)),
     ("PICCOLO", f(&["airy", "high", "folk", "classical"], 3)),
     ("OBOE", f(&["reedy", "high", "classical", "folk"], 2)),
@@ -88,9 +88,12 @@ const FIGHTERS: [(&str, FighterFit); 50] = [
     ("OPHICLEIDE", f(&["brassy", "low", "classical", "sinister"], 2)),
     ("BARITONE HORN", f(&["brassy", "low", "folk", "classical"], 2)),
     ("BASS TRUMPET", f(&["brassy", "low", "classical", "sinister"], 2)),
+    ("BASS TROMBONE", f(&["brassy", "low", "classical", "sinister"], 2)),
     ("MARIMBA", f(&["percussive", "high", "folk", "jazz"], 3)),
     ("TIMPANI", f(&["percussive", "low", "classical", "sinister"], 2)),
+    ("SARRUSOPHONE", f(&["reedy", "low", "sinister", "jazz"], 1)),
     ("CONTRABASSOON", f(&["reedy", "low", "sinister", "classical"], 1)),
+    ("CIMBASSO", f(&["brassy", "low", "classical", "sinister"], 1)),
     ("TUBA", f(&["brassy", "low", "folk"], 1)),
     ("SOUSAPHONE", f(&["brassy", "low", "jazz", "folk"], 2)),
     ("VIOLIN", f(&["bowed", "high", "classical", "folk"], 3)),
@@ -111,7 +114,11 @@ const FIGHTERS: [(&str, FighterFit); 50] = [
     ("BASS DRUM", f(&["percussive", "low", "rock"], 1)),
     ("SNARE DRUM", f(&["percussive", "high", "rock", "folk"], 3)),
     ("OCTOBASS", f(&["bowed", "low", "classical", "sinister"], 1)),
+    ("CONTRA-ALTO CLARINET", f(&["reedy", "low", "jazz", "sinister"], 2)),
     ("VOICE", f(&["high", "jazz", "rock", "club"], 3)),
+    ("BASS RECORDER", f(&["airy", "folk", "classical", "club"], 2)),
+    ("BASS FLUTE", f(&["airy", "low", "jazz", "sinister"], 1)),
+    ("ALTO CLARINET", f(&["reedy", "low", "jazz", "classical"], 2)),
 ];
 
 const JAZZ: &str = CATEGORIES[0];

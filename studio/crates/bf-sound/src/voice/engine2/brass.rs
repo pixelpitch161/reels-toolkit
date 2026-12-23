@@ -1,6 +1,7 @@
 //! Brass: the trumpet, the cornet, the flugelhorn, the horn, the mellophone, the trombone, the euphonium, the tuba
 //! and the sousaphone (`docs/studio/voice-engine-2-instruments.md`; the sketch `br.rs` and `winds.py`, Aedan's picks
-//! Tp1, Co1, Fh1, Hn1, Me1, Tb1, Eu1, Tu1 and Su1).
+//! Tp1, Co1, Fh1, Hn1, Me1, Tb1, Eu1, Tu1 and Su1); and the ones built on it since: the ophicleide, the baritone horn,
+//! the bass trumpet and the bass trombone (Op1, Bh1, Bt1, Bn1).
 //!
 //! The player's lips are a valve: a mass on a spring that the mouth's pressure squeezes shut (inward striking, which
 //! plays in tune and speaks quickly where the outward-striking model did not), letting puffs of air into the horn.
@@ -612,8 +613,107 @@ impl BrassParts {
         top: 74.0,
         ..TRUMPET
     };
+    /// Ci1, the modern cimbasso in F (Dec 2026): a contrabass trombone on five rotary valves. About
+    /// 3.7 m of tube, most of it a cylinder (18.5 mm across, wider than a trombone's 13.9), a trombone's bell (25 to
+    /// 29 cm) pointing straight at the listener, and a mouthpiece the size of a tuba's, blown with a cool, fast air
+    /// stream. So it has the tuba's weight of lips and depth of ring on a trombone's long cylinder and small bell:
+    /// darker and heavier than the trombone, far brighter and more focused than the tuba, and brassy early when it is
+    /// played loud. The five valves together reach the F at the bottom of its range (a line down there stays even),
+    /// and the open horn's pedal of the same F, asked for as natural note 1, is some 6 dB louder: its great low
+    /// blast. Played straight. It takes the straight, cup, harmon, plunger and practice mutes; no hand in the bell,
+    /// so a stopped note is an open one. (`Cb1` is the contrabass's pick on the bowed strings.)
+    pub const CI1: BrassParts = BrassParts {
+        name: "Ci1",
+        m0: 29.0,
+        valves: 12,
+        minpart: 1,
+        maxpart: 12,
+        nmodes: 22,
+        r1: 0.72,
+        w1: 0.28,
+        zc: 1.5e6,
+        zp: 17e6,
+        fmp: 300.0,
+        sig: 1.3,
+        fc: 620.0,
+        q0: 28.0,
+        qlo: 14.0,
+        mu: 3.6,
+        lw: 0.018,
+        lcyl: 2.6,
+        bell_fc: 440.0,
+        bell2: 0.42,
+        bell_lp: 4600.0,
+        fref: 123.0,
+        pmin: 750.0,
+        pmax: 6500.0,
+        vib_cents: 3.5,
+        vib_hz: 5.0,
+        vib_wait: 0.35,
+        amin: -0.6,
+        nalpha: 9,
+        wsettle: 0.6,
+        mute_ok: 0x07F,
+        mutes: super::brass_tune::CI1_MUTES,
+        full: super::brass_tune::CI1_FULL,
+        gain: super::brass_tune::CI1_GAIN,
+        table: super::brass_tune::CI1,
+        top: 67.0,
+        ..TRUMPET
+    };
+
+    /// Bn1, the bass trombone in B flat with its two valves (the 51st fighter's, Dec 2026): the tenor trombone's length
+    /// of tube (their fundamentals are the same B flat), a wider bore (14.3 mm against 13.9), the biggest mouthpiece and
+    /// bell of the family, and two valves (F and G flat, both together D) beside the slide, so every note is there down
+    /// to the pedals, where the tenor has a gap. The deep cup rings lower and the wide lips are heavier, so it is
+    /// slower to speak and darker, the fundamental some 4 dB stronger in it; but the slide and the two valves' coils
+    /// are one long cylinder, and the player has a great deal of breath to give, so pushed hard it steepens into the
+    /// blare: soft it is the darkest of the trombones, loud it rattles like the tenor. A narrow, slow vibrato on long
+    /// notes. It takes the straight, cup, harmon, plunger and practice mutes; no hand in the bell, so a stopped note
+    /// is an open one.
+    pub const BN1: BrassParts = BrassParts {
+        name: "Bn1",
+        m0: 34.0,
+        valves: 11,
+        minpart: 1,
+        maxpart: 12,
+        nmodes: 16,
+        r1: 0.74,
+        w1: 0.34,
+        zc: 2.2e6,
+        zp: 22e6,
+        fmp: 360.0,
+        sig: 1.3,
+        fc: 560.0,
+        q0: 28.0,
+        qlo: 15.0,
+        mu: 2.7,
+        lw: 0.015,
+        lcyl: 2.9,
+        bell_fc: 420.0,
+        bell2: 0.42,
+        bell_lp: 6200.0,
+        fref: 175.0,
+        pmin: 750.0,
+        pmax: 9500.0,
+        att: 0.006,
+        over: 0.3,
+        vib_cents: 5.0,
+        vib_hz: 5.0,
+        vib_wait: 0.35,
+        amin: -0.3,
+        nalpha: 7,
+        wsettle: 0.5,
+        mute_ok: 0x07F,
+        mutes: super::brass_tune::BN1_MUTES,
+        full: super::brass_tune::BN1_FULL,
+        gain: super::brass_tune::BN1_GAIN,
+        table: super::brass_tune::BN1,
+        top: 70.0,
+        ..TRUMPET
+    };
     /// Every pick, for the table maker and the tests.
-    pub const PICKS: [BrassParts; 12] = [
+    pub const PICKS: [BrassParts; 14] = [
         BrassParts::TP1,
         BrassParts::CO1,
         BrassParts::FH1,
@@ -626,6 +726,8 @@ impl BrassParts {
         BrassParts::OP1,
         BrassParts::BH1,
         BrassParts::BT1,
+        BrassParts::CI1,
+        BrassParts::BN1,
     ];
 
     /// What a lowering costs the player: the valves pressed, or on a keyed horn the keys moved from the whole tube
@@ -2946,6 +3048,7 @@ pub(super) mod tests {
         for (name, a, b) in [
             ("Tp1", 67.0, 69.0),
             ("Tb1", 53.0, 58.0),
+            ("Bn1", 46.0, 41.0),
             ("Tu1", 36.0, 40.0),
             ("Tp1", 67.0, 67.0),
         ] {
@@ -3008,6 +3111,14 @@ pub(super) mod tests {
                     ..Play::plain(34.0, 0.8, 1.0)
                 },
             ),
+            (
+                "Bn1",
+                Play {
+                    accent: 1.0,
+                    ..Play::plain(34.0, 0.8, 1.0)
+                },
+            ),
+            ("Bn1", Play::plain(29.0, 0.8, 1.0)),
             ("Tu1", Play::plain(24.0, 0.8, 1.0)),
             (
                 "Su1",
@@ -3227,6 +3338,68 @@ pub(super) mod tests {
         }
     }
 
+    /// The bass trombone (Bn1) sits on its notes from its pedal B flat to the top of its fighter's register, held
+    /// (vibrato off), with no gap between the pedals and the low E, where the tenor's one valve leaves one.
+    #[test]
+    fn the_bass_trombone_plays_in_tune_down_to_its_pedals() {
+        let p = pick("Bn1");
+        for m in [
+            31.0, 34.0, 35.0, 36.0, 37.0, 38.0, 39.0, 40.0, 43.0, 46.0, 50.0, 53.0, 58.0, 62.0, 65.0,
+        ] {
+            let x = render(&p, &still(m, 1.0, 0.7), 0, FS);
+            let c = pitch(&x, hz(m), 0.4, 0.9, FS);
+            assert!(c.abs() < 3.0, "Bn1 {m}: {c:.2} cents");
+        }
+        // (the tenor's ear finds no clean note there)
+        let t = tune_plain(&pick("Tb1"), 36.0, 0.7, FS);
+        assert!(t.1 >= 1.0, "{t:?}");
+    }
+
+    /// The bass trombone is not a big tenor: on the same notes its upper harmonics (6th to 12th) stand lower against
+    /// the fundamental, and it speaks later (its level reaches nine tenths of the held one later); but pushed from
+    /// soft to loud it turns to brass by as much as the tenor does.
+    #[test]
+    fn the_bass_trombone_is_darker_and_slower_than_the_trombone_and_blares() {
+        let up = |x: &[f64], m: f64| upper(x, hz(m), 6, 12, 0.3, 0.7, FS);
+        // the energy over 1.5 kHz against the whole, dB
+        let edge = |x: &[f64]| {
+            let s = seg(x, 0.3, 0.7, FS);
+            let mut h = s.to_vec();
+            hp1(&mut h, 1500.0, FS);
+            hp1(&mut h, 1500.0, FS);
+            db(&h, 0.0, 1.0, FS) - db(s, 0.0, 1.0, FS)
+        };
+        let speaks = |x: &[f64]| {
+            let held = db(x, 0.3, 0.7, FS);
+            (0..300)
+                .map(|i| f64::from(i) * 0.001)
+                .find(|t| db(x, *t, t + 0.01, FS) > held - 0.92)
+                .unwrap_or(0.3)
+        };
+        let (mut later, mut blare) = (0.0, [0.0, 0.0]);
+        for m in [41.0, 46.0, 53.0, 58.0] {
+            let of = |name: &str, v: f64| render(&pick(name), &still(m, 0.8, v), 0, FS);
+            let (tb, bn) = (of("Tb1", 0.7), of("Bn1", 0.7));
+            assert!(
+                up(&bn, m) < up(&tb, m) - 3.0,
+                "{m}: Tb1 {:.1}, Bn1 {:.1} dB",
+                up(&tb, m),
+                up(&bn, m)
+            );
+            later += (speaks(&bn) - speaks(&tb)) / 4.0;
+            for (b, name) in blare.iter_mut().zip(["Tb1", "Bn1"]) {
+                *b += (edge(&of(name, 1.0)) - edge(&of(name, 0.35))) / 4.0;
+            }
+        }
+        assert!(later > 0.003, "it speaks {:.1} ms later", later * 1000.0);
+        assert!(
+            blare[1] > blare[0] && blare[1] > 4.0,
+            "Tb1 {:.1}, Bn1 {:.1} dB",
+            blare[0],
+            blare[1]
+        );
+    }
+
     /// The baritone is not a euphonium: on the same notes its upper harmonics (6th to 12th) stand higher against
     /// the fundamental than the euphonium's, and lower than the trombone's.
     #[test]
@@ -3242,5 +3415,59 @@ pub(super) mod tests {
                 "{m}: Eu1 {eu:.1}, Bh1 {bh:.1}, Tb1 {tb:.1} dB"
             );
         }
+    }
+
+    /// The cimbasso (Ci1) sits on its notes from the bottom of its fighter's register to the top, soft, middling and
+    /// loud, held (vibrato off): the table's trial runs.
+    #[test]
+    fn the_cimbasso_plays_in_tune_across_its_range() {
+        let p = pick("Ci1");
+        for v in [0.4, 0.7, 1.0] {
+            for m in [29.0, 31.0, 34.0, 36.0, 41.0, 46.0, 50.0, 53.0, 58.0, 62.0, 65.0] {
+                let x = render(&p, &still(m, 1.0, v), 0, FS);
+                let c = pitch(&x, hz(m), 0.4, 0.9, FS);
+                assert!(c.abs() < 3.0, "Ci1 {m} at {v}: {c:.2} cents");
+            }
+        }
+    }
+
+    /// The cimbasso is neither a trombone nor a tuba: a trombone's cylinder and bell, wider and longer, on a tuba's
+    /// mouthpiece, so on the same notes, soft and loud, its upper harmonics (6th to 12th) stand under the trombone's
+    /// and well over the tuba's.
+    #[test]
+    fn the_cimbasso_sits_between_the_tuba_and_the_trombone() {
+        for m in [41.0, 46.0, 53.0] {
+            for v in [0.5, 0.9] {
+                let up = |name: &str| {
+                    let x = render(&pick(name), &still(m, 0.6, v), 0, FS);
+                    upper(&x, hz(m), 6, 12, 0.2, 0.5, FS)
+                };
+                let (tu, ci, tb) = (up("Tu1"), up("Ci1"), up("Tb1"));
+                assert!(
+                    ci > tu + 6.0 && ci < tb - 2.0,
+                    "{m} at {v}: Tu1 {tu:.1}, Ci1 {ci:.1}, Tb1 {tb:.1} dB"
+                );
+            }
+        }
+    }
+
+    /// The cimbasso's bottom F has two fingerings: all five valves (the player's usual, level with the notes over
+    /// it) and the open horn's pedal, asked for as natural note 1, louder and just as much in tune.
+    #[test]
+    fn the_cimbassos_pedal_is_its_great_low_blast() {
+        let p = pick("Ci1");
+        let at = |technique: Technique, m: f64| {
+            let play = Play {
+                technique,
+                ..still(m, 1.0, 0.7)
+            };
+            let x = render(&p, &play, 0, FS);
+            (db(&x, 0.3, 0.9, FS), pitch(&x, hz(m), 0.4, 0.9, FS))
+        };
+        let (line, over) = (at(Technique::Normal, 29.0), at(Technique::Normal, 31.0));
+        let pedal = at(Technique::Harmonic(1), 29.0);
+        assert!((line.0 - over.0).abs() < 3.0, "F1 {:.1}, G1 {:.1} dB", line.0, over.0);
+        assert!(pedal.0 > line.0 + 3.0, "pedal {:.1}, valves {:.1} dB", pedal.0, line.0);
+        assert!(pedal.1.abs() < 3.0, "{:.2} cents", pedal.1);
     }
 }

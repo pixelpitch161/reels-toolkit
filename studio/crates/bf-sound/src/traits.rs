@@ -318,6 +318,14 @@ pub trait Sound: Send + Sync {
         self.play(ctx, bed, mix)
     }
 
+    /// The fight's notes are all in the mix, the written parts too (Composer 2): a move that makes everything give way
+    /// for a moment does it here, the tune with the band (the BASS FLUTE's hush before ONE DROP opens). Default:
+    /// nothing.
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        let _ = (ctx, mix);
+        Ok(())
+    }
+
     /// `fall_apart(mix)`: it lost: the sound of it shattering (from the end of the hit-stop, `P.T_HS`).
     fn fall_apart(&self, ctx: &MusicCtx, bed: &dyn Bed, mix: &mut Mix) -> Played {
         let _ = (ctx, bed, mix);
