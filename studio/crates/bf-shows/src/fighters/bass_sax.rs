@@ -373,10 +373,23 @@ fn rolls(fx: &mut Fx, s: &Strike, shot: &Shot) {
         let long = w[0].age - w[1].age;
         let to = off(w[1].at, angle(from, w[1].at), -1.0 - BALL, 0.0);
         if w[1].age < 0.0 {
+            // (back off the first and round it, the more the further behind it the next one stands: never over it)
             let u = 1.0 + w[1].age / long.max(0.01);
-            let p = along(from, to, u);
-            fx.trail(MID, &[along(from, p, 0.3), p], 0.7 * BALL, GLEAM, 0.8);
-            chrome(fx, up(p, MID + 0.4 + 1.5 * bump(u)), BALL, angle(from, to), 2.0 * u);
+            let back = angle(w[0].at, from);
+            let turn = angle(w[0].at, to) - back;
+            let side = if sin(turn) < 0.0 { -1.0 } else { 1.0 };
+            let round = along(
+                along(from, to, 0.5),
+                off(from, back, 1.0, 4.2 * side),
+                (1.0 - cos(turn)) / 2.0,
+            );
+            let path = curve(from, round, to, 24);
+            let (p, head) = along_path(&path, u);
+            let tail: Vec<P> = (0..=6)
+                .map(|i| along_path(&path, u * lerp(0.4, 1.0, f64::from(i) / 6.0)).0)
+                .collect();
+            fx.trail(MID, &tail, 0.7 * BALL, GLEAM, 0.8);
+            chrome(fx, up(p, MID + 0.4 + 1.5 * bump(u)), BALL, head, 2.0 * u);
             return;
         }
         from = to;

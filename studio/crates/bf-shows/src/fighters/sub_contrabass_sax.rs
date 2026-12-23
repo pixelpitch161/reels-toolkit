@@ -218,6 +218,9 @@ fn flops(fx: &mut Fx, s: &Strike) {
 
 /// The hood of lacquer on a ball it flopped on: it runs down it, sets, will not be shaken off, and cracks.
 fn hood(fx: &mut Fx, s: &Strike, b: &Blow) {
+    if s.blows.iter().any(|o| o.ball == b.ball && o.popped && o.landed()) {
+        return;
+    }
     let runs = eo(s.on(0.0, 1.6));
     let falls = eo(seg(s.now, 0.0, 0.12));
     // (shake, shake: it stays on)
@@ -339,20 +342,23 @@ fn hooded(fx: &mut Fx, c: P, roll: f64, k: f64, runs: f64, dry: f64, seed: u64) 
     fx.tool(t);
 }
 
-/// What goes off on the ball it left something on: the shell flies off in black splinters, and the ball with them.
+/// What goes off on the ball it left something on, and throws it up in the air: the lacquer's shell in black splinters, or
+/// the horn of 1846 with all its gold keys.
 fn bursts(fx: &mut Fx, w: &Worn) {
     if w.what != Wear::Left {
         return;
     }
+    let built = w.level.is_some();
     let Some(gone) = w.ended else {
-        if w.b >= 4.4 {
+        if w.b >= 4.4 && !built {
             // (it waits longer than its own turn: it is dry)
             hooded(fx, w.at, 0.0, 1.0, 1.0, 1.0, w.seed);
         }
         return;
     };
-    fx.chips(up(w.at, MID + 1.0), None, gone, 0.9, 18, 10.0, LACQUER, w.seed);
-    fx.chips(up(w.at, MID + 1.0), None, gone, 0.7, 8, 7.0, SHEEN, w.seed + 1);
+    let (many, few) = if built { (GOLD, LACQUER) } else { (LACQUER, SHEEN) };
+    fx.chips(up(w.at, MID + 1.0), None, gone, 0.9, 18, 10.0, many, w.seed);
+    fx.chips(up(w.at, MID + 1.0), None, gone, 0.7, 8, 7.0, few, w.seed + 1);
     fx.lit(up(w.at, 3.0), GOLD, 1.3 * fade(gone, 0.5), 4.5);
     fx.shock(w.at, 5.0 * eo(seg(gone, 0.0, 0.4)), seg(gone, 0.0, 0.45), LACQUER);
     let fly = seg(gone, 0.0, 0.75);

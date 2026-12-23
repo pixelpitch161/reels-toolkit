@@ -262,7 +262,7 @@ fn wrecking_ball(fx: &mut Fx, s: &Strike) {
                 ..Pose::REST
             },
         );
-    } else if b.landed() && !b.popped {
+    } else if !s.blows.iter().any(|o| o.ball == b.ball && o.popped && o.landed()) {
         let dizzy = pop(s.on(0.5, 0.9)) * (1.0 - s.on(3.3, 3.8));
         sees_stars(fx, s, b, dizzy);
         fx.pose(
@@ -573,15 +573,11 @@ fn tears(b: &Blow) -> f64 {
 fn loose(fx: &mut Fx, s: &Strike, from: P, b: &Blow) {
     let way = angle(from, b.at);
     let to = polar(b.at, way, -1.0 - BEAD);
-    let (u, back) = (seg(-b.age / s.beat, 0.5 * b.slot as f64 - tears(b), 0.0), seg(b.age, 0.0, 0.4));
+    let long = (0.5 * b.slot as f64 - tears(b)) * s.beat;
+    let (u, back) = (seg(b.age, -long, 0.0), seg(b.age, 0.0, 0.4));
     let p = polar(along(from, to, u), way, -1.6 * eo(back));
     let hop = 2.0 * bump(u) + 0.9 * bump(back);
-    iron_ball(
-        fx,
-        up(p, MID + 0.3 + hop),
-        BEAD * (1.0 - ei(s.on(3.3, 3.8))),
-        false,
-    );
+    iron_ball(fx, up(p, MID + 0.3 + hop), BEAD * (1.0 - ei(s.on(3.3, 3.8))), false);
 }
 
 fn cradle(fx: &mut Fx, s: &Strike) {
@@ -607,7 +603,10 @@ fn cradle(fx: &mut Fx, s: &Strike) {
     let sky = -14.0 * (1.0 - comes + goes);
     let jolt = 0.12 * ring(s.since(-3.55), 4.0, 0.35);
     // (whom the shot reaches behind you, once you are gone)
-    let next = s.blows.iter().find(|b| s.blows[0].ball != b.ball && b.ball != s.who && b.slot > 1);
+    let next = s
+        .blows
+        .iter()
+        .find(|b| s.blows[0].ball != b.ball && b.ball != s.who && b.slot > 1);
     let hang = |p: P| (p.0, p.1 + sky + jolt);
     // two rails, a bar at each end, four striped feet
     let (a, z) = (
@@ -862,12 +861,14 @@ fn cable_snap(fx: &mut Fx, s: &Strike) {
         s.seed,
     );
     fx.ripple(rest, 15.0 * eo(seg(s.now, 0.0, 0.9)), 1.4, 3.0, 0.7 * fade(s.now, 0.9));
+    // (the dust rolls out from below it and up both its sides: all at once would be a flash)
     for i in 0..9u64 {
         let a = i as f64 * TAU / 9.0;
+        let since = s.now - 0.09 * (1.0 - sin(a));
         fx.dust(
-            polar(rest, a, HOUSE + 0.4 + 1.5 * eo(seg(s.now, 0.0, 0.5))),
+            polar(rest, a, HOUSE + 0.4 + 1.5 * eo(seg(since, 0.0, 0.5))),
             1.9,
-            s.now / 0.8,
+            since / 0.8,
             s.seed + 20 + i,
         );
     }

@@ -94,11 +94,18 @@ fn hit_of<'a>(s: &'a Strike, shot: &Shot) -> Option<&'a Blow> {
     (s.blows.iter()).find(|b| (b.age - shot.age).abs() < 1e-6 && dist(b.at, touch) < 1.6)
 }
 
+/// Whether the ball `b` hit is still there: no blow that has landed has popped it.
+fn stands(s: &Strike, b: &Blow) -> bool {
+    b.landed() && !s.blows.iter().any(|o| o.ball == b.ball && o.popped && o.landed())
+}
+
 fn live_wire(fx: &mut Fx, s: &Strike) {
     if s.shots.is_empty() {
         return;
     }
-    let last = s.blows.last().map_or(0.0, |b| b.slot as f64 * 0.5);
+    // (whom the cable reaches, one after the other)
+    let lit: Vec<&Blow> = s.shots.iter().filter_map(|shot| hit_of(s, shot)).collect();
+    let last = lit.last().map_or(0.0, |b| b.slot as f64 * 0.5);
     let fuse = last + FUSE;
     let home = ei(s.on(fuse + 0.5, fuse + 1.3));
     fx.dim(0.3 * eio(s.on(-4.0, -3.0)) * (1.0 - eio(s.on(fuse, fuse + 0.8))));
@@ -178,7 +185,7 @@ fn live_wire(fx: &mut Fx, s: &Strike) {
         }
         from = hit.map_or(touch, |b| polar(b.at, way, COILS));
     }
-    for b in &s.blows {
+    for b in lit {
         bulb(fx, s, b, fuse);
     }
 }
@@ -188,7 +195,7 @@ const COILS: f64 = 1.3;
 
 /// A ball that has come on: coils of cable round it, a screw base under it, coloured light all round; until the fuse goes.
 fn bulb(fx: &mut Fx, s: &Strike, b: &Blow, fuse: f64) {
-    if !b.landed() || b.popped {
+    if !stands(s, b) {
         return;
     }
     let col = lamp(s, b.i);
@@ -379,7 +386,7 @@ fn lasso(fx: &mut Fx, s: &Strike) {
     );
     for (i, b0) in TUGS.into_iter().enumerate() {
         let since = s.since(b0);
-        if hit.is_some_and(|b| b.landed() && !b.popped) {
+        if hit.is_some_and(|b| stands(s, b)) {
             // eek
             for j in 0..6 {
                 let a = f64::from(j) * TAU / 6.0 + 0.4 * i as f64;

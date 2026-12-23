@@ -563,6 +563,19 @@ fn figure(fx: &mut Fx, s: &Strike, sky: &dyn Fn(P) -> P) {
     }
 }
 
+/// The middle of the ball `shot` ends at, or else where it ends.
+fn reaches(s: &Strike, shot: &Shot) -> P {
+    let touch = shot.at(1.0).0;
+    (s.blows.iter())
+        .find(|b| dist(b.at, touch) < 1.6)
+        .map_or(touch, |b| b.at)
+}
+
+/// Whether the ball `b` hit is still there: no blow that has landed has popped it.
+fn stands(s: &Strike, b: &Blow) -> bool {
+    b.landed() && !s.blows.iter().any(|o| o.ball == b.ball && o.popped && o.landed())
+}
+
 /// The shooting star: up out of the bell, small and far away, down on the first ball as big as it is, and on from ball to
 /// ball, a line of light behind it.
 fn shooting(fx: &mut Fx, s: &Strike, bell: P) {
@@ -606,8 +619,7 @@ fn shooting(fx: &mut Fx, s: &Strike, bell: P) {
         if shot.gone < 0.0 || left <= 0.0 {
             continue;
         }
-        let from = s.blows.get(i - 1).map_or(shot.at(0.0).0, |b| b.at);
-        let to = s.blows.get(i).map_or(shot.at(1.0).0, |b| b.at);
+        let (from, to) = (reaches(s, &s.shots[i - 1]), reaches(s, shot));
         let head = along(from, to, eo(shot.u));
         fx.band(LOW, [(from, 0.1), (head, 0.1)], STAR, 0.5, true, left);
     }
@@ -647,7 +659,7 @@ fn shooting(fx: &mut Fx, s: &Strike, bell: P) {
                 s.seed + b.i as u64,
             );
         }
-        if b.popped || b.age < 0.05 {
+        if !stands(s, b) || b.age < 0.05 {
             continue;
         }
         // ... and each keeps a star of its own, to the turn's end

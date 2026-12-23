@@ -392,9 +392,14 @@ fn whetstone(fx: &mut Fx, s: &Strike, c: P, k: f64) {
     }
 }
 
+/// Whether the ball `b` hit is still there: no blow that has landed has popped it.
+fn stands(s: &Strike, b: &Blow) -> bool {
+    b.landed() && !s.blows.iter().any(|o| o.ball == b.ball && o.popped && o.landed())
+}
+
 /// The ball that was stung: up into the air, and down with a bump that throbs.
 fn stung(fx: &mut Fx, s: &Strike, b: &Blow) {
-    if !b.landed() || b.popped {
+    if !stands(s, b) {
         return;
     }
     let jump = seg(b.age, 0.02, 0.42);
@@ -630,7 +635,7 @@ fn cloud(fx: &mut Fx, s: &Strike, shot: &Shot, i: usize, c: P) {
         let k = 0.5 * pop(s.on(b0 + 0.05 * j as f64, b0 + 0.3 + 0.05 * j as f64)) * home;
         hornet(fx, up(p, MID + 0.8 + 0.3 * own), w, k, flaps, Dress::Plain, 0.45);
     }
-    if let Some(b) = land.filter(|b| b.landed() && !b.popped) {
+    if let Some(b) = land.filter(|b| stands(s, b)) {
         let on = 1.0 - seg(b.age, stays - 0.2, stays);
         for j in 0..5u64 {
             let own = (b.age * 3.0 + j as f64 / 5.0).fract();
@@ -936,8 +941,8 @@ fn queen(fx: &mut Fx, s: &Strike) {
     let mut needle = 1.0;
     if s.age >= 0.0 {
         // she sits. Then up and away, without her needle
-        let away = ei(s.on(1.1, 3.0));
-        needle = if s.b < 1.1 { 1.0 } else { 0.0 };
+        let away = ei(s.on(RISES, 3.0));
+        needle = if s.b < RISES { 1.0 } else { 0.0 };
         let door = off(s.me, line, -9.0, 0.0);
         let shuffle = 0.16 * ring(s.age, 3.0, 0.6);
         p = off(seat, line, shuffle, 0.0);
@@ -964,16 +969,34 @@ fn queen(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// The ball with her needle through it: nailed down, it turns once round it; and at the end the needle gives, plop.
+/// When she gets up, without her needle.
+const RISES: f64 = 1.1;
+
+/// The ball with her needle through it: nailed down, it turns once round it; and at the end the needle gives, plop. If
+/// that ball popped, the needle flies on like a dart, into the one that what is left of the blow hits.
 fn pinned(fx: &mut Fx, s: &Strike, b: &Blow, line: f64) {
-    if !b.landed() || b.popped {
+    let first = &s.blows[0];
+    let thrown = b.slot > 0;
+    if thrown && (b.ball == first.ball || !first.popped) {
         return;
     }
+    let sticks = if thrown { 0.5 * b.slot as f64 } else { RISES };
+    let flies = if thrown {
+        s.on(sticks.min(RISES + 0.5) - 0.5, sticks)
+    } else {
+        1.0
+    };
+    let gone = b.landed() && !stands(s, b);
+    let there = if thrown { flies > 0.0 } else { s.b >= RISES };
     let out = ei(s.on(3.2, 3.5));
-    if s.b >= 1.1 && out < 1.0 {
+    if there && !gone && out < 1.0 {
         // the needle, stuck, its thick end up; it swings a little
-        let a = line + PI + 0.25 * ring(s.since(1.1), 5.0, 1.0);
-        let foot = b.at;
+        let back = if thrown { angle(b.at, first.at) } else { line + PI };
+        let a = back + 0.25 * ring(s.since(sticks), 5.0, 1.0);
+        let foot = along(first.at, b.at, flies * flies);
+        if flies < 1.0 {
+            fx.streaks(up(polar(foot, back, 2.6), MID), back, 3.0, 0.5, WHITE, flies);
+        }
         let top = polar(foot, a, 2.5);
         let mut t = Tool::new(Place::along(up(foot, MID + 1.0 + 5.0 * out), a));
         let l = dist(foot, top);
@@ -984,7 +1007,11 @@ fn pinned(fx: &mut Fx, s: &Strike, b: &Blow, line: f64) {
             .flat();
         fx.tool(t);
     }
-    let spin = eio(s.on(0.4, 1.1));
+    if !b.landed() || gone {
+        return;
+    }
+    let turns = if thrown { sticks } else { 0.4 };
+    let spin = eio(s.on(turns, turns + 0.7));
     fx.pose(
         b.ball,
         Pose {
