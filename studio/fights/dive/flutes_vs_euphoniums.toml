@@ -9,10 +9,9 @@ tempo_bpm = 118.0
 seed = 39
 
 [stage_dive]
-kind = "squads"
+kind = "teams"
 sides = [["FLUTE", "FLUTE", "FLUTE"], ["EUPHONIUM", "EUPHONIUM", "EUPHONIUM"]]
-stage = 0
-shape = "square"
+stage = "plain"
 start = "line"
 squares = []
 

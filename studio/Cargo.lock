@@ -557,6 +557,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bf-dive"
+version = "1.32.0"
+dependencies = [
+ "bf-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bf-export"
 version = "1.32.0"
 dependencies = [

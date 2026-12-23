@@ -11,8 +11,7 @@ seed = 38
 [stage_dive]
 kind = "duel"
 sides = [["TRUMPET"], ["TUBA"]]
-stage = 0
-shape = "square"
+stage = "plain"
 start = "line"
 squares = []
 

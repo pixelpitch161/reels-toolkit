@@ -263,13 +263,16 @@ impl BarSettings {
 }
 
 /// The `[stage_dive]` keys, in the canonical order, each with the format it came in.
-const DIVE_KEYS: [(&str, u32); 6] = [
+const DIVE_KEYS: [(&str, u32); 9] = [
     ("kind", 2),
     ("sides", 2),
     ("stage", 2),
-    ("shape", 2),
+    ("name", 2),
+    ("map", 2),
     ("start", 2),
     ("squares", 2),
+    ("pace", 2),
+    ("home", 2),
 ];
 
 impl DiveSettings {
@@ -297,9 +300,13 @@ impl DiveSettings {
                 .map(|(i, side)| str_list(side, &format!("stage_dive.sides[{i}]")))
                 .collect::<Result<_, _>>()?,
         };
-        let stage = match t.get("stage") {
-            None => d.stage,
-            Some(v) => small(v, "stage_dive.stage")?,
+        let map = match t.get("map") {
+            None => d.map,
+            Some(v) => str_list(v, "stage_dive.map")?,
+        };
+        let home = match t.get("home") {
+            None => d.home,
+            Some(v) => f64_list(v, "stage_dive.home")?,
         };
         let squares = match t.get("squares") {
             None => d.squares,
@@ -320,10 +327,13 @@ impl DiveSettings {
         Ok(DiveSettings {
             kind: opt_str(t, p, "kind")?.unwrap_or(d.kind),
             sides,
-            stage,
-            shape: opt_str(t, p, "shape")?.unwrap_or(d.shape),
+            stage: opt_str(t, p, "stage")?.unwrap_or(d.stage),
+            name: opt_str(t, p, "name")?.unwrap_or(d.name),
+            map,
             start: opt_str(t, p, "start")?.unwrap_or(d.start),
             squares,
+            pace: opt_f64(t, p, "pace")?.unwrap_or(d.pace),
+            home,
         })
     }
 }

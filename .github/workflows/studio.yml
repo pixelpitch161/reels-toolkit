@@ -126,11 +126,11 @@ jobs:
 
       # bf-pack's tests need no network (its one download test is ignored) and work in temp folders only. The output
       # is kept in the runner's temp folder, so "Name what failed in the packaging steps" can annotate a failure.
-      - name: Test bf-core, bf-sim, bf-barfight, bf-stagedive and bf-pack
+      - name: Test bf-core, bf-sim, bf-barfight, bf-stagedive, bf-dive and bf-pack
         id: core-tests
         run: |
           log="$(cygpath -u '${{ runner.temp }}')/core-tests.log"
-          cargo test --release --locked --no-fail-fast -p bf-core -p bf-sim -p bf-barfight -p bf-stagedive -p bf-pack 2>&1 | tee "$log"
+          cargo test --release --locked --no-fail-fast -p bf-core -p bf-sim -p bf-barfight -p bf-stagedive -p bf-dive -p bf-pack 2>&1 | tee "$log"
 
       # The command line end to end, with the app's own ffmpeg: the build pinned in studio/packaging/ffmpeg.toml (the
       # same exe the owner's PC renders with), not whatever a package manager has today. Only the archive is kept

@@ -11,9 +11,8 @@ seed = 526
 [stage_dive]
 kind = "free_for_all"
 sides = [["FLUTE"], ["TRUMPET"], ["VIOLIN"], ["TUBA"]]
-stage = 0
-shape = "square"
-start = "ring"
+stage = "plain"
+start = "apart"
 squares = []
 
 [pair_rules]

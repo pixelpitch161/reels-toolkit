@@ -34,9 +34,10 @@ impl FightFile {
     /// never count.
     ///
     /// A Stage Dive's key is that string with
-    /// `|game=stage_dive|kind=<word>|sides=[[<texts>],...]|stage=<n>|start=<word>|squares=[(c,r),...]` after it: the
-    /// kind and start words as they are (checked words), the fighters' names as texts, the stage (0 for Auto) and the
-    /// squares as whole numbers. The shape is not in it (Square is the only one).
+    /// `|game=stage_dive|kind=<word>|sides=[[<texts>],...]|stage=<word>|map=<rows>|start=<word>|squares=[(c,r),...]|pace=<bits>|home=[<bits>,...]`
+    /// after it: the kind, stage and start words as they are (checked words), the fighters' names as texts, the rows of
+    /// a stage of the user's own with slashes between, the squares as whole numbers and the dials as the hex of their
+    /// bits. What the user calls the stage is not in it.
     pub fn search_key(&self, feeds_fight: &[bool]) -> String {
         let mut o = self.base_key(feeds_fight);
         if self.game == Game::BarFight {
@@ -50,10 +51,20 @@ impl FightFile {
             let d = &self.dive;
             let _ = write!(o, "|game={}|kind={}|sides=", self.game.word(), d.kind);
             k_list(&mut o, &d.sides, |o, side| k_list(o, side, |o, s| k_str(o, s)));
-            let _ = write!(o, "|stage={}|start={}|squares=", d.stage, d.start);
+            let _ = write!(
+                o,
+                "|stage={}|map={}|start={}|squares=",
+                d.stage,
+                d.map.join("/"),
+                d.start
+            );
             k_list(&mut o, &d.squares, |o, [c, r]| {
                 let _ = write!(o, "({c},{r})");
             });
+            o.push_str("|pace=");
+            k_f64(&mut o, d.pace);
+            o.push_str("|home=");
+            k_list(&mut o, &d.home, |o, &x| k_f64(o, x));
         }
         o
     }

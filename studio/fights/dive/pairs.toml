@@ -9,10 +9,9 @@ tempo_bpm = 157.4
 seed = 977
 
 [stage_dive]
-kind = "pairs"
+kind = "teams"
 sides = [["FLUTE", "CLARINET"], ["TRUMPET", "TUBA"]]
-stage = 0
-shape = "square"
+stage = "plain"
 start = "line"
 squares = []
 

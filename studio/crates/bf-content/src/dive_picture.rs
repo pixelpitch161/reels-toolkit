@@ -174,7 +174,7 @@ mod tests {
                 .iter()
                 .map(|s| s.iter().map(|n| n.to_string()).collect())
                 .collect(),
-            start: if kind == "free_for_all" { "ring" } else { "line" }.to_string(),
+            start: if kind == "free_for_all" { "apart" } else { "line" }.to_string(),
             ..DiveSettings::default()
         };
         ff
@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn frames_repeat() {
-        let ff = dive_file("squads", &[&["CELLO"; 3], &["TUBA"; 3]]);
+        let ff = dive_file("teams", &[&["CELLO"; 3], &["TUBA"; 3]]);
         let m = played(&ff, 3);
         let a = build_dive_picture(m.clone(), &ff, 30).expect("the picture");
         let b = build_dive_picture(m, &ff, 30).expect("the picture again");
@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn the_request_backs_a_side() {
-        let mut ff = dive_file("squads", &[&["OBOE"; 2], &["HORN"; 2]]);
+        let mut ff = dive_file("teams", &[&["OBOE"; 2], &["HORN"; 2]]);
         ff.picture.opening = Some(Opening {
             requested_by: vec!["@diver".to_string(), "@crowd".to_string()],
             comment: "send them flying".to_string(),

@@ -192,7 +192,7 @@ fn squads(names: &[Vec<String>; 2], seed: u64) -> (FightFile, Match) {
     let base = include_str!("../../../fights/dive/pairs.toml");
     let mut ff = FightFile::parse(base).expect("a fight file");
     ff.fighters = names.iter().map(|s| s[0].clone()).collect();
-    ff.dive.kind = "squads".to_string();
+    ff.dive.kind = "teams".to_string();
     ff.dive.sides = names.to_vec();
     ff.tempo_bpm = 30.0 * 240.0 / VIDEO;
     ff.music.roles = Default::default();

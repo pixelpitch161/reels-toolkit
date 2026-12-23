@@ -33,8 +33,8 @@
 //! file holds, boxing when it says none, and a Bar Fight's `[bar_fight]` table holds its [`BarSettings`] (balls a
 //! side, cover and mix). Both are format 2 settings, written only for a Bar Fight, so every boxing file reads and
 //! writes as it did; a `[bar_fight]` table in a boxing file is refused. Stage Dive (2026-12-17;
-//! `docs/studio/2026-12-17-stage-dive-design.md`) is the third game: its `[stage_dive]` table holds its
-//! [`DiveSettings`] (the kind of match, the sides, the stage and the start squares), written only for a Stage Dive;
+//! `docs/studio/2026-12-23-stage-dive-full-health-design.md`) is the third game: its `[stage_dive]` table holds its
+//! [`DiveSettings`] (the kind of fight, the sides, the stage, the start and its dials), written only for a Stage Dive;
 //! its `fighters` are the pair, the first two sides' first fighters. `dive.rs` holds its settings and checks.
 //!
 //! This file holds the types and the checks; `read.rs` is the TOML reader, `write.rs` the canonical writer, `key.rs`
@@ -57,7 +57,7 @@ mod write;
 #[cfg(test)]
 mod tests;
 
-pub use dive::{DIVE_KINDS, DIVE_SHAPES, DIVE_STAGE, DIVE_STARTS, DiveSettings, FREE_FOR_ALL, SQUAD};
+pub use dive::{DIAL, DIVE_KINDS, DIVE_STARTS, DiveSettings, FREE_FOR_ALL, OWN_STAGE, PLAIN_STAGE, TEAM};
 
 /// The newest fight-file format this app reads and writes (it reads 1 and 2, and writes 2).
 pub const FIGHT_FORMAT: u32 = 2;
@@ -235,7 +235,7 @@ pub struct FightFile {
 
 /// The games this app makes (`docs/studio/2026-12-17-bar-fight-design.md`): boxing, two balls in the ring; Bar
 /// Fight, teams of balls of one instrument a side trading two-bar turns of shots on a page of music; and Stage Dive,
-/// fighters pushing each other off a festival stage in two-bar turns. In JSON (a saved draft, a match record) a game
+/// fighters on a festival stage taking one-bar turns, a walk and a hit each. In JSON (a saved draft, a match record) a game
 /// is its fight-file word, [`Game::word`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -245,8 +245,8 @@ pub enum Game {
     Boxing,
     /// Teams of balls trading two-bar turns of shots on a page of music.
     BarFight,
-    /// Fighters on a square festival stage taking two-bar turns to push each other off into the crowd
-    /// (`docs/studio/2026-12-17-stage-dive-design.md`).
+    /// Fighters on a festival stage of any shape, one at a time a walk and a hit on the big beat; at zero health into
+    /// the crowd (`docs/studio/2026-12-23-stage-dive-full-health-design.md`).
     StageDive,
 }
 

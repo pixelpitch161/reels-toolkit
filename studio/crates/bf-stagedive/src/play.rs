@@ -119,21 +119,26 @@ impl Setup {
         ff.validate(&|_| NameStatus::Known)
             .map_err(|e| DiveError(e.to_string()))?;
         let d = &ff.dive;
-        let kind = Kind::from_word(&d.kind).ok_or_else(|| DiveError(format!("{} is no kind of match", d.kind)))?;
+        // the old rules on the new file, until the new engine has taken over: any stage is the plain square
+        let one_instrument = d.sides.iter().all(|s| s.iter().all(|n| *n == s[0]));
+        let kind = match d.kind.as_str() {
+            "teams" if !one_instrument => Kind::Pairs,
+            "teams" => Kind::Squads,
+            word => Kind::from_word(word).ok_or_else(|| DiveError(format!("{word} is no kind of match")))?,
+        };
         // `validate` lets only these words through; the dice and by hand come with their squares
         let preset = match d.start.as_str() {
             "wall" => Formation::Wall,
             "arrow" => Formation::Arrow,
-            "ring" => Formation::Ring,
+            "apart" => Formation::Ring,
             _ => Formation::Line,
         };
         let squares =
             (!d.squares.is_empty()).then(|| d.squares.iter().map(|&[c, r]| Sq::new(c as i8, r as i8)).collect());
-        let stage = (d.stage != 0).then_some(d.stage);
         Setup::new(
             kind,
             &d.sides,
-            stage,
+            None,
             squares,
             preset,
             Clock::of_tempo(ff.tempo_bpm),
