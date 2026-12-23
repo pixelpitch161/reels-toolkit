@@ -41,7 +41,7 @@ const STILL: &[f64] = &[0.0];
 pub const VERBS: &[Verb] = &[
     verb(
         "paper().disc / ring / poly / line / stroke / arc",
-        "paint on the page, under everything; covers what is printed",
+        "paint on the paper, under everything: it covers the print, the lamp's light and the shadows fall on it",
         STILL,
         |fx, _, c, _| {
             fx.paper()
@@ -82,7 +82,7 @@ pub const VERBS: &[Verb] = &[
     ),
     verb(
         "splat(at, r, col, a, seed)",
-        "a flat burst of paint on the page",
+        "a jagged star of light that a hard blow throws on the page",
         &[0.0, 0.08, 0.16, 0.24],
         |fx, _, c, age| {
             fx.splat(c, 2.1 + 2.0 * age, GOLD, 0.95 * (1.0 - age / 0.3), 3);
@@ -165,7 +165,7 @@ pub const VERBS: &[Verb] = &[
     ),
     verb(
         "light().disc / ring / poly / line",
-        "a pen of light on the page: it adds to the paper, so keep it for the brightest places",
+        "the same pen in light: it shines by itself, whatever the lamp and the shadows do",
         STILL,
         |fx, _, c, _| {
             fx.light()

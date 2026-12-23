@@ -13,8 +13,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Arc;
 
-use bf_barfight::kit::KITS;
+use bf_barfight::kit::{Form, KITS};
 use bf_barfight::page::BALL_R;
+use bf_barfight::world::StatusKind;
 use bf_barfight::{Match, Play, Turn};
 use bf_content::{bar_match, build_bar_picture_with};
 use bf_core::fightfile::FightFile;
@@ -39,8 +40,9 @@ const HELP: &str = "show FIGHTER [options]
   --zoom Z        the same as the camera's zoom (a ball is 22 pixels at zoom 1)
   --cell WxH      the part of the frame each cell shows, in its own pixels (240x200)
   --whole         the whole frame, 360x640, as the bench's camera sees it
-  --look WHERE    what its camera looks at instead of the strike: me (the shooter), target (what is hit), page (all of
-                  it: say --zoom 0.5 too) or a page point X,Y (the page is 720 by 640)
+  --look WHERE    what its camera looks at instead of the strike: me (the shooter: what it looks at anyway for domes,
+                  walls and heals), target (what is hit), page (all of it: say --zoom 0.5 too) or a page point X,Y
+                  (the page is 720 by 640)
   --video         the whole frame as the video has it: its own camera, the bars and the numbers over it
   --scale N       how many times bigger the sheet is than the frame (2 for one attack, 1 for all)
   --cols N        cells in a row, for one attack (4)
@@ -485,14 +487,22 @@ impl Scene {
         self.turn().t_one + b * self.pic.record().clock.bar / 4.0
     }
 
+    /// Whether the turn is about its own side, not about what it hits: it gives its balls domes or HP, or writes walls.
+    fn for_its_own(&self) -> bool {
+        let turn = self.turn();
+        let gives = |what: StatusKind| matches!(what, StatusKind::Shield | StatusKind::Healed(_));
+        turn.status.iter().any(|st| gives(st.what)) || matches!(turn.play, Play::Special { form: Form::Cover, .. })
+    }
+
     /// The page point the bench's camera looks at: the shooter as it winds up (a little ahead of it), the shot as it
-    /// flies, what it hit after that.
+    /// flies, what it hit after that; the shooter all the time for a turn about its own side.
     fn focus(&self, b: f64, look: Option<Look>) -> (f64, f64) {
         let (m, turn) = (self.pic.record(), self.turn());
         let me = turn.ball.map_or((360.0, 320.0), |i| (m.balls[i].x, m.balls[i].y));
         match look {
             Some(Look::Me) => return me,
             Some(Look::At(x, y)) => return (x, y),
+            None if self.for_its_own() => return me,
             Some(Look::Target) | None => {}
         }
         let landed = (turn.hits.iter().rev())

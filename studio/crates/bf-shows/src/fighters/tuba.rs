@@ -7,8 +7,8 @@
 //!
 //! What is drawn: it takes three gulps of air and blows its own bell off, clapper and all, which tolls on whom it hits;
 //! in a felt hat it throws a full stein (oom) and a pretzel (pah); riveted brass plates lock round its side's balls and
-//! stand until a blow bursts them; and it pumps the page like a loudspeaker until the paper is water that throws the
-//! enemy's balls up.
+//! stand until a blow bursts them; and it pumps the page like a loudspeaker, a note so low that only whales hear it: the
+//! paper under every enemy ball turns to water, and a whale's tail comes up and tosses it.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, bump, cos, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin, smooth,
@@ -700,14 +700,14 @@ fn plates(fx: &mut Fx, w: &Worn) {
     fx.shock(w.at, 4.2, seg(gone, 0.0, 0.36), BRASS_HI);
 }
 
-// ---- SUBSONIC: it pumps the page until the paper is water
+// ---- SUBSONIC: it pumps the page until the paper is water, and the whales answer
 
 fn subsonic(fx: &mut Fx, s: &Strike) {
     fx.dim(0.45 * eio(s.on(-4.0, -2.0)) * (1.0 - eio(s.on(2.6, 3.8))));
     charge(fx, s, WATER, 1.0, -0.1);
     speaker(fx, s);
     for blow in &s.blows {
-        geyser(fx, s, blow);
+        whale(fx, s, blow);
     }
 }
 
@@ -762,73 +762,51 @@ fn speaker(fx: &mut Fx, s: &Strike) {
     );
 }
 
-/// The page turned to water under an enemy's ball: a pool spreads, and on its hit it throws the ball up.
-fn geyser(fx: &mut Fx, s: &Strike, b: &Blow) {
+/// The page turned to water under an enemy's ball. What answers a note so low is a whale: its shadow comes up under the
+/// ball, and on the hit its tail breaks out of the page and tosses the ball.
+fn whale(fx: &mut Fx, s: &Strike, b: &Blow) {
     let col = if b.friendly { hex(0xff5a5a) } else { WATER };
     let age = b.age;
     let seed = s.seed + b.ball as u64 * 17;
-    let r = 2.55 * eio(seg(age, -1.5, -0.15)) * (1.0 - eio(seg(age, 1.0, 1.9)));
+    let r = 3.0 * eio(seg(age, -1.5, -0.3)) * (1.0 - eio(seg(age, 1.0, 1.9)));
     if r > 0.05 {
-        let shape = |k: f64, wild: f64| -> Vec<P> {
-            (0..36)
-                .map(|i| {
-                    let an = f64::from(i) * TAU / 36.0;
-                    let w = 1.0 + wild * (0.05 * sin(5.0 * an + 5.0 * s.t) + 0.035 * sin(9.0 * an - 7.0 * s.t));
-                    polar(b.at, an, r * k * w)
-                })
-                .collect()
-        };
-        let deep = mix(DEEP, col, 0.12);
-        let mut pen = fx.paper();
-        pen.poly(&shape(1.05, 1.0), INK, 0.9)
-            .poly(&shape(1.0, 1.0), mix(col, WHITE, 0.35), 1.0)
-            .poly(&shape(0.93, 1.0), mix(DEEP, col, 0.55), 1.0)
-            .poly(&shape(0.72, 1.2), mix(DEEP, col, 0.3), 1.0)
-            .poly(&shape(0.46, 1.4), deep, 1.0);
-        // rings running out from the ball, broken by the light
-        for i in 0..3 {
-            let u = (s.t * 0.9 + f64::from(i) / 3.0).fract();
-            let q = r * (0.42 + 0.5 * u);
-            for a0 in [-2.9, -0.4, 1.7] {
-                let a = a0 + 0.7 * f64::from(i);
-                pen.arc(b.at, q, 0.07, a, a + 1.0 + 0.5 * u, mix(col, WHITE, 0.6), 0.9 * bump(u));
-            }
-        }
+        pool(fx, s, b, r, col);
+    }
+    // its tail: upright on the screen, leaning a little
+    let lean = 0.32 * rnd2(seed, 3);
+    if (-1.0..-0.05).contains(&age) {
+        let near = seg(age, -1.0, -0.05);
+        let k = 0.3 + 0.75 * ei(near);
+        let shape: Vec<P> = (fluke().iter())
+            .map(|p| Place::facing(up(b.at, 0.0), lean).point((p.0 * k, p.1 * k)))
+            .collect();
+        fx.paper().poly(&shape, hex(0x0a1236), 0.35 + 0.5 * near);
     }
     if age < 0.0 {
-        // it bobs on the water and is drawn down before the blow
+        // the ball bobs on the water, and is lifted by the swell before it
         let on = eio(seg(age, -1.4, -0.4));
         fx.pose(
             b.ball,
             Pose {
-                lift: 0.3 * on * sin(s.t * 6.0 + b.i as f64),
+                lift: 0.3 * on * sin(s.t * 6.0 + b.i as f64) + 0.5 * ei(seg(age, -0.3, 0.0)),
                 roll: 9.0 * on * sin(s.t * 4.0 + 2.0 * b.i as f64),
-                size: 1.0 - 0.1 * ei(seg(age, -0.25, 0.0)),
                 ..Pose::REST
             },
         );
+    }
+    let out = seg(age, -0.05, 0.0);
+    if out > 0.0 {
+        tail(fx, b, lean, out, col, seed);
+    }
+    if age < 0.0 {
         return;
     }
-    let up_ = seg(age, 0.0, 0.7);
-    // the crown of water it bursts out of, and the smaller one it falls back into
-    fx.crown(up(b.at, LOW), 3.9, seg(age, -0.06, 0.62), mix(col, DEEP, 0.15), seed);
-    let wall = 1.0 - ei(seg(age, 0.16, 0.5));
-    if wall > 0.03 {
-        // (its wall, seen from above: white where it breaks)
-        let out = (1.6 + 0.9 * eo(age / 0.2 + 0.3)) * (0.6 + 0.4 * wall);
-        let edge = |k: f64, inner: f64, n: u64| jagged((0.0, 0.0), out * k, 13, inner, 0.7, 0.3, seed + n);
-        let mut t = Tool::new(Place::facing(up(b.at, LOW + 0.1), 0.0));
-        t.slab(&edge(1.0, 0.68, 0), WHITE)
-            .slab(&edge(0.78, 0.84, 1), mix(col, WHITE, 0.35))
-            .flat();
-        fx.tool(t);
-    }
-    fx.crown(up(b.at, LOW), 2.9, seg(age, 0.7, 1.2), mix(col, WHITE, 0.3), seed + 5);
-    let drops = mix(col, WHITE, 0.25);
+    let drops = mix(col, WHITE, 0.35);
     if age > 0.012 {
-        fx.splash(up(b.at, 1.4), None, age, 1.0, 12, 11.0, drops, seed);
-        fx.splash(up(b.at, 0.6), None, age - 0.7, 0.6, 8, 6.5, drops, seed + 1);
+        fx.splash(up(b.at, 1.4), None, age, 1.0, 14, 12.0, drops, seed);
+        fx.splash(up(b.at, 0.6), None, age - 0.7, 0.6, 9, 6.5, drops, seed + 1);
     }
+    fx.shock(b.at, 3.0, seg(age, 0.7, 1.05), WATER);
     for from in [0.0, 0.7] {
         let since = age - from;
         if (0.0..1.1).contains(&since) {
@@ -837,16 +815,132 @@ fn geyser(fx: &mut Fx, s: &Strike, b: &Blow) {
         }
     }
     if !b.popped {
+        let toss = seg(age, 0.0, 0.7);
         fx.pose(
             b.ball,
             Pose {
-                lift: 0.7 * fade(age, 0.05) + 6.0 * bump(up_),
-                roll: 360.0 * eio(up_),
+                lift: 0.7 * fade(age, 0.05) + 6.0 * bump(toss),
+                roll: 360.0 * eio(toss),
                 size: 1.0 - 0.14 * fade(age - 0.7, 0.2),
                 ..Pose::REST
             },
         );
     }
+}
+
+/// The water under the ball, `r` out: deep in the middle, its edge lapping, rings running out over it.
+fn pool(fx: &mut Fx, s: &Strike, b: &Blow, r: f64, col: Col) {
+    let shape = |k: f64, wild: f64| -> Vec<P> {
+        (0..36)
+            .map(|i| {
+                let an = f64::from(i) * TAU / 36.0;
+                let w = 1.0 + wild * (0.05 * sin(5.0 * an + 5.0 * s.t) + 0.035 * sin(9.0 * an - 7.0 * s.t));
+                polar(b.at, an, r * k * w)
+            })
+            .collect()
+    };
+    let mut pen = fx.paper();
+    pen.poly(&shape(1.05, 1.0), INK, 0.9)
+        .poly(&shape(1.0, 1.0), mix(col, WHITE, 0.35), 1.0)
+        .poly(&shape(0.93, 1.0), mix(DEEP, col, 0.55), 1.0)
+        .poly(&shape(0.72, 1.2), mix(DEEP, col, 0.3), 1.0)
+        .poly(&shape(0.46, 1.4), mix(DEEP, col, 0.12), 1.0);
+    for i in 0..3 {
+        let u = (s.t * 0.9 + f64::from(i) / 3.0).fract();
+        let q = r * (0.42 + 0.5 * u);
+        for a0 in [-2.9, -0.4, 1.7] {
+            let a = a0 + 0.7 * f64::from(i);
+            pen.arc(b.at, q, 0.07, a, a + 1.0 + 0.5 * u, mix(col, WHITE, 0.6), 0.9 * bump(u));
+        }
+    }
+}
+
+/// The outline of a whale's tail as it is known: its stock toward the bottom, its two flukes spread to both sides, the
+/// notch between them at the top.
+fn fluke() -> Vec<P> {
+    let ahead = smooth(
+        &[
+            (0.42, -3.0),
+            (0.32, -2.0),
+            (0.42, -1.35),
+            (0.95, -0.98),
+            (1.75, -0.55),
+            (2.55, 0.12),
+            (3.15, 1.12),
+        ],
+        3,
+    );
+    let behind = smooth(
+        &[
+            (3.15, 1.12),
+            (2.5, 0.92),
+            (1.8, 0.86),
+            (1.1, 1.08),
+            (0.45, 1.24),
+            (0.0, 0.7),
+        ],
+        3,
+    );
+    let half: Vec<P> = ahead.into_iter().chain(behind.into_iter().skip(1)).collect();
+    let other: Vec<P> = half.iter().rev().skip(1).map(|p| (-p.0, p.1)).collect();
+    half.into_iter().chain(other).collect()
+}
+
+/// The tail out of the water by `out` (0 to 1) in its foam, `b` the blow it deals: it lifts the ball, tips up and slides
+/// back into the deep.
+fn tail(fx: &mut Fx, b: &Blow, lean: f64, out: f64, col: Col, seed: u64) {
+    let age = b.age;
+    let foam = 1.0 - ei(seg(age, 0.12, 0.5));
+    if foam > 0.03 {
+        let wide = (2.6 + 1.2 * eo(age / 0.2 + 0.25)) * out * (0.55 + 0.45 * foam);
+        // (round, so that the tail alone has points; dark water inside its ring, for the tail to stand out from)
+        let edge = |k: f64, inner: f64, n: u64| -> Vec<P> {
+            let mut pts = jagged((0.0, 0.0), wide * k, 12, inner, 0.45, 0.3, seed + n);
+            pts.push(pts[0]);
+            smooth(&pts, 3)
+        };
+        let mut t = Tool::new(Place::facing(up(b.at, 0.3), 0.0));
+        t.slab(&edge(1.0, 0.86, 0), WHITE)
+            .slab(&edge(0.88, 0.88, 1), mix(col, WHITE, 0.6))
+            .flat()
+            .slab(&edge(0.78, 0.92, 2), mix(DEEP, col, 0.35))
+            .flat();
+        fx.tool(t);
+    }
+    for i in 0..8u64 {
+        // spray rolling off it
+        let an = (i as f64 + 0.6 * rnd(seed, 60 + i)) * TAU / 8.0;
+        let u = seg(age, -0.03, 0.6 + 0.15 * rnd(seed, 70 + i));
+        let at = polar(b.at, an, 2.2 + (1.4 + 0.6 * rnd(seed, 80 + i)) * eo(u));
+        fx.puff(up(at, 0.45), 0.62, mix(WHITE, col, 0.05), u, seed + i);
+    }
+    let (rise, dive) = (eo(seg(age, 0.0, 0.22)), eio(seg(age, 0.24, 0.62)));
+    if dive >= 1.0 {
+        return;
+    }
+    let k = (0.8 + 0.2 * out) * (1.0 + 0.1 * rise - 0.25 * dive);
+    let down = polar(b.at, lean + PI / 2.0, 2.4 * dive);
+    let place = Place::facing(up(down, LOW + 0.8 * rise * (1.0 - dive)), lean).scaled(k, k * (1.0 - 0.85 * dive));
+    let skin = hex(0x4a6db4);
+    let mut t = Tool::new(place);
+    t.slab(&fluke(), skin);
+    for side in [-1.0, 1.0] {
+        // its pale marks, as every whale has its own, and the ribs under its skin
+        let patch: Vec<P> = [(1.15, -0.42), (1.75, -0.1), (2.4, 0.5), (1.8, 0.42), (1.25, 0.5)]
+            .map(|(x, y)| (side * (x + 0.12 * rnd2(seed, 90)), y + 0.1 * rnd2(seed, 91)))
+            .to_vec();
+        t.slab(&patch, hex(0xdfe9ff)).flat();
+        t.taper(
+            &[(side * 0.35, -0.9), (side * 1.3, -0.3), (side * 2.5, 0.62)],
+            0.09,
+            0.03,
+            mix(skin, INK, 0.45),
+        )
+        .flat();
+    }
+    t.taper(&[(0.0, -2.6), (0.0, 0.2)], 0.1, 0.04, mix(skin, INK, 0.45))
+        .flat();
+    fx.tool(t);
 }
 
 /// What the subsonic leaves: the page dried in rings where it was water, cockled and stained.
