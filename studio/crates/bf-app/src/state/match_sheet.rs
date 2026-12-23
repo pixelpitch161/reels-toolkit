@@ -35,7 +35,7 @@ pub enum MatchAction {
     SetPlayers(u8),
     /// The picker opens for an extra place, or (`None`) closes.
     Pick(Option<usize>),
-    /// An extra place takes a fighter (a roster name with a Stage Dive row); under an auto fill it is locked.
+    /// An extra place takes a fighter (a roster name with Stage Dive moves); under an auto fill it is locked.
     SetPlace { place: usize, name: String },
     /// A place's lock: kept when an auto fill fills the others.
     Lock { place: usize, locked: bool },
@@ -176,10 +176,10 @@ impl AppState {
         self.vm.waiting = false;
     }
 
-    /// Whether a place may take `name`: a fighter of the roster that is in the app and has a Stage Dive row.
+    /// Whether a place may take `name`: a fighter of the roster that is in the app and has Stage Dive moves.
     pub(crate) fn offered(&self, name: &str) -> bool {
-        let known = (self.vm.roster.as_ref()).is_some_and(|r| r.fighters.iter().any(|f| f.name == name && f.available));
-        known && bf_stagedive::kit::kit(name).is_some()
+        (self.vm.roster.as_ref())
+            .is_some_and(|r| (r.fighters.iter()).any(|f| f.name == name && f.available && f.has_moves(Game::StageDive)))
     }
 
     /// The next roll of the dice's seed: the music seed and how many times the dice were rolled.
@@ -188,15 +188,22 @@ impl AppState {
         self.vm.draft.music_seed ^ self.dice_rolls.wrapping_mul(0x9e37_79b9_7f4a_7c15)
     }
 
-    /// Asks the engine to fill the places by the draft's auto fill, for this generation.
+    /// Asks the engine to fill the places by the draft's auto fill, for this generation. Nobody is looked for beside a
+    /// corner whose fighter has no Stage Dive moves: the sheet says so, and the ask stands until the corner has another
+    /// (`ask_fill_again`).
     fn ask_fill(&mut self, fx: &mut Vec<Effect>) {
         if self.fed.is_none() {
             return;
         }
+        let problem = self.vm.no_moves(&self.vm.draft.fighters, Game::StageDive);
+        let waits = problem.is_some();
         if let Some(sheet) = self.vm.desk.sheet.as_mut() {
-            sheet.fill_problem = None;
+            sheet.fill_problem = problem;
         }
         self.fill_asked = Some((self.generation, self.vm.draft.dive.fill));
+        if waits {
+            return;
+        }
         fx.push(Effect::Send(Command::FillPlaces {
             r#gen: self.generation,
             draft: self.vm.draft.clone(),

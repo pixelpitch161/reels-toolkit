@@ -12,7 +12,7 @@ use bf_core::fightfile::Game;
 use bf_story::{DiveFacts, TurnMark};
 
 use crate::model::balance::BalanceStats;
-use crate::model::draft::{CaptionTexts, Draft};
+use crate::model::draft::{CaptionTexts, Draft, GAMES};
 use crate::model::library::LibraryEntry;
 use crate::model::roster::{AbilityLine, FighterCard, PairMusic, PixelMask, Roster, RosterEntry, Section, ThemeEntry};
 use crate::model::story::{AbilityMark, StoryView};
@@ -204,6 +204,7 @@ pub fn roster() -> Roster {
                 section,
                 color: rgb(hex),
                 available: true,
+                moves: GAMES.to_vec(),
                 music_feeds_fight: name == "PIANO",
                 written: matches!(name.as_str(), "TRUMPET" | "CLARINET" | "TUBA"),
                 mask: mask(&name),
@@ -239,6 +240,19 @@ pub fn roster() -> Roster {
         app_version: "0.1.0".to_string(),
         kit_pairs: Vec::new(),
         episode_pairs: Vec::new(),
+    }
+}
+
+/// Makes `names` (roster names) of `roster` what a new fighter is: one with moves in Boxing only.
+///
+/// # Panics
+/// When the roster lacks one of them.
+pub fn boxing_only(roster: &mut Roster, names: &[&str]) {
+    for name in names {
+        let f = (roster.fighters.iter_mut())
+            .find(|f| f.name == *name)
+            .unwrap_or_else(|| panic!("the roster lacks {name}"));
+        f.moves = vec![Game::Boxing];
     }
 }
 

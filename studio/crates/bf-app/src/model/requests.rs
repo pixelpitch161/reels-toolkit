@@ -15,6 +15,7 @@
 //! `kind` the app does not know reads as New, and the rows keep the file's order (the sheet's: most asked first).
 //! Only text that is not that JSON at all is refused, in a sentence.
 
+use bf_core::fightfile::Game;
 use serde::Deserialize;
 
 use crate::model::history::History;
@@ -109,6 +110,17 @@ pub enum Extra {
     Partners([String; 2]),
     /// Many fighters: the third on (a Free For All's places, in order).
     Others(Vec<String>),
+}
+
+impl Extra {
+    /// The names, in the places' order; none for a plain pair.
+    pub fn names(&self) -> &[String] {
+        match self {
+            Extra::None => &[],
+            Extra::Partners(partners) => partners,
+            Extra::Others(others) => others,
+        }
+    }
 }
 
 /// One person's ask.
@@ -233,6 +245,8 @@ pub fn parse_requests(json: &str, roster: &Roster) -> Result<(Vec<RequestRow>, u
 fn row_from(r: RowIn, roster: &Roster) -> Option<RequestRow> {
     let fight = r.fight.map(|f| f.trim().to_string()).filter(|f| !f.is_empty())?;
     let asked = split_match(&fight);
+    // a fighter the sheet writes by its roster name is listed by its shown name ("Drums vs Voice" is "Drums vs Mic")
+    let fight = as_shown(&fight);
     let known = |name: &str| roster_name(name, roster).unwrap_or_else(|| name.to_string());
     let (pair, extra) = match &asked {
         None => (Pair::Missing(fight.clone()), Extra::None),
@@ -293,18 +307,22 @@ pub fn split_fight(fight: &str) -> Option<(String, String)> {
     Some((words[..at].join(" "), words[at + 1..].join(" ")))
 }
 
+/// `text` with a space on each side of every ",", "&" and "+", so each is a word of its own.
+fn spaced(text: &str) -> String {
+    text.chars()
+        .flat_map(|c| match c {
+            ',' | '&' | '+' => vec![' ', c, ' '],
+            _ => vec![c],
+        })
+        .collect()
+}
+
 /// What a fight asks for (Task 23a): its names, split at "vs", "vs.", "v" or "v." between spaces (as `split_fight`)
 /// and joined by "and", "&", "+" or ",", in any case and spacing. Two names are a pair; "vs" between two sides of
 /// exactly two names each is two teams; three or more names in any other arrangement (a 2 v 1, three sides, a
 /// list) are many. `None` for fewer than two names, or a side with none.
 pub fn split_match(text: &str) -> Option<Asked> {
-    let spaced: String = text
-        .chars()
-        .flat_map(|c| match c {
-            ',' | '&' | '+' => vec![' ', c, ' '],
-            _ => vec![c],
-        })
-        .collect();
+    let spaced = spaced(text);
     let mut sides: Vec<Vec<String>> = vec![Vec::new()];
     let mut name: Vec<&str> = Vec::new();
     let end_name = |name: &mut Vec<&str>, sides: &mut Vec<Vec<String>>| {
@@ -346,16 +364,15 @@ pub fn split_match(text: &str) -> Option<Asked> {
 
 /// Why a Stage Dive request (one naming two teams or three or more fighters, all in the app) cannot be started, in
 /// a sentence: a team with one instrument twice, two teams led by one instrument (ruling 66), more fighters than a
-/// Free For All holds, or a fighter with no Stage Dive row. `None` when it can, and for any other row.
-pub fn dive_refusal(row: &RequestRow) -> Option<String> {
+/// Free For All holds, or fighters that Stage Dive has no moves for (by `roster`, in the words of the request's
+/// health). `None` when it can, and for any other row.
+pub fn dive_refusal(row: &RequestRow, roster: Option<&Roster>) -> Option<String> {
     let Pair::Fighters(pair) = &row.pair else {
         return None;
     };
-    let extra: &[String] = match &row.extra {
-        Extra::None => return None,
-        Extra::Partners(partners) => partners,
-        Extra::Others(others) => others,
-    };
+    if row.extra == Extra::None {
+        return None;
+    }
     let shown = crate::wording::display_name;
     if let Extra::Partners(partners) = &row.extra {
         // mixed pairs: two different instruments a team, and two different leads for the fight file's first pair
@@ -372,7 +389,7 @@ pub fn dive_refusal(row: &RequestRow) -> Option<String> {
             ));
         }
     }
-    let names: Vec<&String> = pair.iter().chain(extra).collect();
+    let names = [pair, row.extra.names()].concat();
     let most = bf_core::fightfile::FREE_FOR_ALL.1;
     if names.len() > most {
         return Some(format!(
@@ -380,15 +397,13 @@ pub fn dive_refusal(row: &RequestRow) -> Option<String> {
             names.len()
         ));
     }
-    (names.into_iter())
-        .find(|name| bf_stagedive::kit::kit(name).is_none())
-        .map(|name| format!("{} can't play Stage Dive yet.", shown(name)))
+    crate::wording::left_out_by_name(&roster?.without_moves(&names, Game::StageDive), Game::StageDive)
 }
 
 /// Whether `row` can be started: its pair is two different fighters in the app and, for a Stage Dive request,
 /// `dive_refusal` has nothing against it.
-pub fn can_start(row: &RequestRow) -> bool {
-    matches!(&row.pair, Pair::Fighters(p) if p[0] != p[1]) && dive_refusal(row).is_none()
+pub fn can_start(row: &RequestRow, roster: Option<&Roster>) -> bool {
+    matches!(&row.pair, Pair::Fighters(p) if p[0] != p[1]) && dive_refusal(row, roster).is_none()
 }
 
 /// The roster name of the fighter `name` stands for: its roster name, its name as listed or as shown ("French
@@ -410,6 +425,62 @@ pub fn roster_name(name: &str, roster: &Roster) -> Option<String> {
         .map(|f| f.name.clone())
 }
 
+/// `fight` ("Drums vs Voice") with each fighter written by a roster name that is shown otherwise written by its shown
+/// name, in title case ("Drums vs Mic", "French Horn and Tuba vs Trombone and Mic"); unchanged when no name needs it,
+/// and when it names no two fighters ([`split_match`], whose words between the names these are).
+pub fn as_shown(fight: &str) -> String {
+    if split_match(fight).is_none() {
+        return fight.to_string();
+    }
+    let shown = |name: &str| {
+        bf_core::roster::SHOWN_NAMES
+            .iter()
+            .find(|(roster, _)| squeeze(roster) == squeeze(name))
+            .map(|(_, shown)| title_case(shown))
+    };
+    let spaced = spaced(fight);
+    let mut out: Vec<String> = Vec::new();
+    let mut name: Vec<&str> = Vec::new();
+    let mut renamed = false;
+    // (a last "," ends the last name; it is not written)
+    for word in spaced.split_whitespace().chain([","]) {
+        let between = match word.to_lowercase().as_str() {
+            "vs" | "vs." | "v" | "v." => "vs",
+            "and" | "&" | "+" | "," => word,
+            _ => {
+                name.push(word);
+                continue;
+            }
+        };
+        let written = name.join(" ");
+        name.clear();
+        let new = shown(&written);
+        renamed |= new.is_some();
+        out.push(new.unwrap_or(written));
+        out.push(between.to_string());
+    }
+    out.pop();
+    if renamed {
+        let words: Vec<String> = out.into_iter().filter(|w| !w.is_empty()).collect();
+        words.join(" ").replace(" ,", ",")
+    } else {
+        fight.to_string()
+    }
+}
+
+/// "FRENCH HORN" -> "French Horn".
+fn title_case(name: &str) -> String {
+    name.split_whitespace()
+        .map(|w| {
+            let lower = w.to_lowercase();
+            let mut c = lower.chars();
+            c.next()
+                .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// `text` lower case, hyphens as spaces, one space between words.
 fn squeeze(text: &str) -> String {
     text.to_lowercase()
@@ -424,13 +495,14 @@ fn squeeze(text: &str) -> String {
 /// answers the row only when it was made on or after the day of the row's newest ask (this PC's day), so people
 /// asking for the same pair again later reopen it; a row with no date it can read is answered by any such video.
 pub fn state_of(row: &RequestRow, history: &History) -> RequestState {
-    let want = squeeze(&row.fight);
+    // (a video made while the sheet wrote "Drums vs Voice" answers the row "Drums vs Mic")
+    let want = squeeze(&as_shown(&row.fight));
     let asked = chrono::NaiveDate::parse_from_str(row.last_asked.trim(), "%Y-%m-%d").ok();
     let made = history.fights.iter().filter(|f| {
         f.video
             .as_ref()
             .and_then(|v| v.request.as_ref())
-            .is_some_and(|r| squeeze(&r.fight) == want)
+            .is_some_and(|r| squeeze(&as_shown(&r.fight)) == want)
             && asked.is_none_or(|asked| day_of(f.made).is_none_or(|made| made >= asked))
     });
     let newest = |uploaded: bool| {
@@ -524,6 +596,55 @@ mod tests {
         let mut off = r.clone();
         off.fighters.iter_mut().find(|f| f.name == "TUBA").unwrap().available = false;
         assert_eq!(roster_name("Tuba", &off), None);
+    }
+
+    #[test]
+    fn fights_are_listed_by_the_shown_names() {
+        assert_eq!(as_shown("Drums vs Voice"), "Drums vs Mic");
+        assert_eq!(as_shown("voice v Tuba"), "Mic vs Tuba");
+        assert_eq!(as_shown("Horn vs Trombone"), "French Horn vs Trombone");
+        assert_eq!(as_shown("French Horn vs Trombone"), "French Horn vs Trombone");
+        assert_eq!(
+            as_shown("Bari Sax v. Tuba"),
+            "Bari Sax v. Tuba",
+            "no renamed fighter: as written"
+        );
+        assert_eq!(as_shown("Battle royale"), "Battle royale");
+        // two teams and many fighters too, the words between them as written
+        assert_eq!(
+            as_shown("Horn & Tuba vs. Flute and voice"),
+            "French Horn & Tuba vs Flute and Mic"
+        );
+        assert_eq!(as_shown("Voice, Tuba, Horn"), "Mic, Tuba, French Horn");
+        assert_eq!(as_shown("Tuba, Flute,and Cello"), "Tuba, Flute,and Cello");
+        assert_eq!(as_shown("Voice"), "Voice", "one name is no fight");
+        // a video made while the sheet wrote the roster name still answers the row
+        let (rows, _) = parse_requests(r#"{"requests":[{"fight":"Horn vs Trombone"}]}"#, &sample::roster()).unwrap();
+        assert_eq!(rows[0].fight, "French Horn vs Trombone");
+        let mut h = History::default();
+        let id = h.record(["HORN".to_string(), "TROMBONE".to_string()], 5, None, 100);
+        h.set_video(
+            id,
+            VideoFacts {
+                game: bf_core::fightfile::Game::Boxing,
+                venue: "original".to_string(),
+                mood: None,
+                folder: None,
+                winner_hp: None,
+                t_ko: None,
+                lead_changes: None,
+                tags: Vec::new(),
+                request: Some(RequestLink {
+                    fight: "horn vs trombone".to_string(),
+                    handles: Vec::new(),
+                    people: 1,
+                    comment: String::new(),
+                }),
+                run: None,
+                post_day: None,
+            },
+        );
+        assert_eq!(state_of(&rows[0], &h), RequestState::Made { fight_id: id });
     }
 
     #[test]
@@ -712,6 +833,7 @@ mod tests {
         let mut kazoo = roster.fighters[0].clone();
         kazoo.name = s("KAZOO");
         kazoo.display = s("Kazoo");
+        kazoo.moves = vec![Game::Boxing, Game::BarFight];
         roster.fighters.push(kazoo);
         let json = r#"{"requests":[
             {"fight":"Flute, Tuba, Horn, Oboe, Piano, Organ and Harp"},
@@ -720,16 +842,20 @@ mod tests {
             {"fight":"Flute vs Kazoo"}
         ]}"#;
         let (rows, _) = parse_requests(json, &roster).unwrap();
+        let refusal = |row: &RequestRow| dive_refusal(row, Some(&roster));
         assert_eq!(
-            dive_refusal(&rows[0]).as_deref(),
+            refusal(&rows[0]).as_deref(),
             Some("A Stage Dive holds 6 fighters at most, and this request names 7.")
         );
         assert_eq!(
-            dive_refusal(&rows[1]).as_deref(),
-            Some("Kazoo can't play Stage Dive yet.")
+            refusal(&rows[1]).as_deref(),
+            Some("Kazoo has no Stage Dive moves yet."),
+            "in the words of its health, whoever it is on the team"
         );
-        assert_eq!(dive_refusal(&rows[2]), None, "six is a Free For All");
-        assert_eq!(dive_refusal(&rows[3]), None, "a plain pair is no Stage Dive request");
+        assert!(!can_start(&rows[1], Some(&roster)));
+        assert_eq!(refusal(&rows[2]), None, "six is a Free For All");
+        assert_eq!(refusal(&rows[3]), None, "a plain pair is no Stage Dive request");
+        assert!(can_start(&rows[3], Some(&roster)));
     }
 
     /// The most a Stage Dive holds is the fight file's, not a number of the sentence's own.
@@ -743,7 +869,7 @@ mod tests {
         let json = format!(r#"{{"requests":[{{"fight":"{}"}}]}}"#, names.join(", "));
         let (rows, _) = parse_requests(&json, &sample::roster()).unwrap();
         assert_eq!(
-            dive_refusal(&rows[0]),
+            dive_refusal(&rows[0], Some(&sample::roster())),
             Some(format!(
                 "A Stage Dive holds {most} fighters at most, and this request names {}.",
                 most + 1
@@ -761,22 +887,24 @@ mod tests {
             {"fight":"Flute and Tuba vs Flute and Horn"},
             {"fight":"Flute and Tuba vs Tuba and Flute"}
         ]}"#;
-        let (rows, _) = parse_requests(json, &sample::roster()).unwrap();
+        let roster = sample::roster();
+        let (rows, _) = parse_requests(json, &roster).unwrap();
+        let refusal = |row: &RequestRow| dive_refusal(row, Some(&roster));
         assert_eq!(
-            dive_refusal(&rows[0]).as_deref(),
+            refusal(&rows[0]).as_deref(),
             Some("Flute is on one team twice, and a mixed pair is two different instruments.")
         );
         assert_eq!(
-            dive_refusal(&rows[1]).as_deref(),
+            refusal(&rows[1]).as_deref(),
             Some("French horn is on one team twice, and a mixed pair is two different instruments.")
         );
         assert_eq!(
-            dive_refusal(&rows[2]).as_deref(),
+            refusal(&rows[2]).as_deref(),
             Some("Both teams are led by Flute, and the two leads must be different instruments.")
         );
-        assert!(!can_start(&rows[2]));
-        assert_eq!(dive_refusal(&rows[3]), None, "one instrument on each team");
-        assert!(can_start(&rows[3]));
+        assert!(!can_start(&rows[2], Some(&roster)));
+        assert_eq!(refusal(&rows[3]), None, "one instrument on each team");
+        assert!(can_start(&rows[3], Some(&roster)));
     }
 
     /// A pick is the corner it names. One that names no fighter of the fight is no pick, also when the fight's other

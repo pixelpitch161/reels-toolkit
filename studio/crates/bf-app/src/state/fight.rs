@@ -1,16 +1,23 @@
 //! The draft and what feeds the fight: the game, the fighters, the tempo, the handicap and the music settings, the
 //! balance run, the captions, and the one place where a new generation begins (`AppState::settle`), which also starts
 //! the fight's background work as soon as both corners are filled (`AppState::kick`, US3).
+//!
+//! A pair whose game has no moves for one of its fighters (`ViewModel::no_moves`) stays in its corners and gets no work:
+//! the sentence about it is `ViewModel::fight_problem` from the moment its generation begins, so nothing is asked of the
+//! engine but the description (ruling R94).
+
+use std::collections::BTreeSet;
 
 use bf_core::fightfile::{BALLS, BarSettings, DiveSettings, Game};
 
 use super::{AppState, BalanceView, Effect, FightKey, MusicKey, TakeView, TuningAsk, idle_shortlist};
 use crate::model::Platform;
-use crate::model::balance::BalanceStats;
+use crate::model::balance::{BalanceStats, DiveBalance};
 use crate::model::draft::{CaptionTexts, Draft, FighterTuning};
 use crate::model::health::{self, Health};
 use crate::model::roster::Roster;
-use crate::model::shortlist::SearchState;
+use crate::model::shortlist::{FilterSpec, SearchState, Shortlist};
+use crate::model::story::StoryTag;
 use crate::model::take::PlayerCmd;
 use crate::seam::Command;
 use crate::widgets::ribbon::RibbonScale;
@@ -33,18 +40,40 @@ fn line_up(dive: &DiveSettings) -> (&str, Vec<&str>) {
     (dive.kind.as_str(), places)
 }
 
-/// What an opened fight file was when the Mode row left its game (ruling R56): flipping back with its fighters opens
-/// it again as it was (`AppState::set_game`).
+/// The pair's fight in a game that the Mode row left: flipping back brings it back as it was (`AppState::set_game`).
+/// An opened fight file is kept so (ruling R56), and any fight whose pair the next game has no moves for (ruling R94).
 #[derive(Debug)]
-pub(crate) struct KeptFile {
-    /// What fed its fight: its fighters in their corners, its game, its handicap.
+pub(crate) struct KeptFight {
+    /// What fed it: its fighters in their corners, its game, its handicap.
     key: FightKey,
-    /// The fight file, as TOML (`Draft::base`).
-    base: String,
+    /// The fight file it was opened from, as TOML (`Draft::base`), if it was.
+    base: Option<String>,
     by_hand: bool,
     seed: Option<u64>,
     captions: CaptionTexts,
     captions_edited: bool,
+    /// What the desk had found for it, when the pair was left with no moves: that flip starts nothing over.
+    found: Option<Box<Found>>,
+}
+
+/// What the desk has found for a fight, and what the owner marked in it: all that a new generation forgets.
+#[derive(Debug)]
+struct Found {
+    waiting: bool,
+    stats: Option<BalanceStats>,
+    /// A Stage Dive's Balance, in place of `stats`.
+    dive: Option<DiveBalance>,
+    balance_stopped: bool,
+    balance_failed: bool,
+    shortlist: Shortlist,
+    /// The filters the shortlist went through.
+    filters: FilterSpec,
+    failed_fits: Vec<(u64, String)>,
+    ribbon: RibbonScale,
+    ribbon_fixed: bool,
+    stars: BTreeSet<u64>,
+    tag: Option<StoryTag>,
+    starred_only: bool,
 }
 
 impl AppState {
@@ -104,13 +133,13 @@ impl AppState {
     /// A whole new draft (the roster's starting draft, or a fight file that was opened): always a new generation,
     /// as if the fighters had changed, even when it feeds the same fight as the draft before, so the fighters are
     /// described again and everything found or asked for before is dropped. The draft's own seed is kept; the
-    /// caller asks for its take (`ask_take`) when it has one. Task 12 calls this for `Event::FightOpened`. A fight file
-    /// kept aside for the other game (`set_game`) is forgotten: this is another match-up.
+    /// caller asks for its take (`ask_take`) when it has one. Task 12 calls this for `Event::FightOpened`. The fights
+    /// kept aside for the other games (`set_game`) are forgotten: this is another match-up.
     pub(super) fn open_draft(&mut self, draft: Draft, fx: &mut Vec<Effect>) {
         let seed = draft.seed;
         self.vm.draft = draft;
         self.by_hand = false;
-        self.kept = None;
+        self.kept.clear();
         self.fed = self.fight_key();
         if self.fed.is_none() {
             return;
@@ -178,7 +207,8 @@ impl AppState {
 
     /// The fight changed: forget everything found for the old one and stop what is still working on it. The draft's
     /// seed becomes `seed` (`None` unless a whole draft was opened). A new match-up (other fighters, another order or
-    /// another game) is described again, and what was known of the old one is forgotten.
+    /// another game) is described again, and what was known of the old one is forgotten; when its game has no moves for
+    /// one of the two, that is the fight's problem at once, so nothing is asked for it (`can_ask`).
     fn begin_generation(&mut self, new_matchup: bool, seed: Option<u64>, fx: &mut Vec<Effect>) {
         self.generation += 1;
         self.vm.waiting = false;
@@ -200,7 +230,8 @@ impl AppState {
             self.title_card = None;
             self.vm.pair_rules.clear();
             self.vm.pair_music = None;
-            self.vm.fight_problem = None;
+            let d = &self.vm.draft;
+            self.vm.fight_problem = self.vm.no_moves(&d.everyone_in(d.game), d.game);
             self.described = self.generation;
             self.fighters_known = false;
             self.held = false;
@@ -351,15 +382,15 @@ impl AppState {
         })
     }
 
+    /// The fighter `name` in corner `side`: only one the app offers and the draft's game has moves for, as the roster
+    /// panel lists them.
     pub(super) fn pick_fighter(&mut self, side: usize, name: &str) {
         if side > 1 {
             return;
         }
-        let known = self
-            .vm
-            .roster
-            .as_ref()
-            .is_some_and(|r| r.fighters.iter().any(|f| f.name == name && f.available));
+        let game = self.vm.draft.game;
+        let known = (self.vm.roster.as_ref())
+            .is_some_and(|r| (r.fighters.iter()).any(|f| f.name == name && f.available && f.has_moves(game)));
         if known {
             // also the fighter already there: picked now
             self.vm.waiting = false;
@@ -388,8 +419,8 @@ impl AppState {
         d.base = None;
         d.captions_edited = false;
         self.by_hand = false;
-        // a new match-up: the file kept aside for the other game goes too (ruling R56)
-        self.kept = None;
+        // a new match-up: the fights kept aside for the other games go too (ruling R56)
+        self.kept.clear();
         self.vm.draft.bass = self.first_bass();
         self.start_pair();
         // a new video: Settings' show choices, and a rematch's look (US21)
@@ -488,39 +519,92 @@ impl AppState {
     /// the file again as it was (`reopen`), so "flipping back to Boxing finds the boxing fights again" holds for an
     /// episode reopened too, whichever games the Mode row passes through on the way; a fighter picked or another draft
     /// opened meanwhile forgets it.
+    ///
+    /// The pair stays in its corners, also when the new game has no moves for one of them (ruling R94): the desk then
+    /// says so and starts nothing (`begin_generation`). As there is no fight to start over in that game, the one left is
+    /// kept aside whole, with everything found for it, and flipping back shows it as it was.
     pub(super) fn set_game(&mut self, game: Game, fx: &mut Vec<Effect>) {
         if game == self.vm.draft.game {
             return;
         }
-        if let Some(kept) = self.kept.take()
-            && self.is_pair(&kept.key.fighters)
-        {
-            if kept.key.game == game {
+        self.keep_fight(game);
+        if let Some(at) = self.kept.iter().position(|kept| kept.key.game == game) {
+            let kept = self.kept.remove(at);
+            if self.is_pair(&kept.key.fighters) {
                 self.reopen(kept, fx);
                 return;
             }
-            // on the way through the third game the file still waits for its own
-            self.kept = Some(kept);
-        }
-        let key = self.fight_key();
-        let d = &mut self.vm.draft;
-        if let (Some(base), Some(key)) = (d.base.take(), key) {
-            self.kept = Some(KeptFile {
-                key,
-                base,
-                by_hand: self.by_hand,
-                seed: d.seed,
-                captions: d.captions.clone(),
-                captions_edited: d.captions_edited,
-            });
         }
         let even = [1.0, 1.0];
         let handicap = (self.vm.roster.as_ref()).map_or(even, |r| start_handicap(r, &self.vm.draft.fighters, game));
         let d = &mut self.vm.draft;
+        d.base = None;
         d.game = game;
         d.handicap = handicap;
         self.by_hand = false;
         self.held = false;
+    }
+
+    /// The Mode row leaves the draft's game for `game`: its fight is kept aside when it is a fight file's, or when
+    /// `game` has no moves for the pair, then with what was found for it (`set_game`).
+    fn keep_fight(&mut self, game: Game) {
+        let d = &self.vm.draft;
+        let no_moves = self.vm.no_moves(&d.everyone_in(game), game).is_some();
+        let Some(key) = self.fight_key().filter(|_| d.base.is_some() || no_moves) else {
+            return;
+        };
+        let kept = KeptFight {
+            base: d.base.clone(),
+            by_hand: self.by_hand,
+            seed: d.seed,
+            captions: d.captions.clone(),
+            captions_edited: d.captions_edited,
+            found: no_moves.then(|| Box::new(self.found())),
+            key,
+        };
+        self.kept.retain(|other| other.key.game != kept.key.game);
+        self.kept.push(kept);
+    }
+
+    /// What the desk has found for the fight as it stands.
+    fn found(&self) -> Found {
+        let vm = &self.vm;
+        Found {
+            waiting: vm.waiting,
+            stats: vm.balance.stats.clone(),
+            dive: vm.balance.dive.clone(),
+            balance_stopped: self.balance_stopped,
+            balance_failed: self.balance_failed,
+            shortlist: vm.shortlist.clone(),
+            filters: vm.filters.clone(),
+            failed_fits: vm.failed_fits.clone(),
+            ribbon: vm.ribbon,
+            ribbon_fixed: self.ribbon_fixed,
+            stars: vm.desk.stars.clone(),
+            tag: vm.desk.tag,
+            starred_only: vm.desk.starred_only,
+        }
+    }
+
+    /// Puts back what was found for the fight that the draft is again. A search that ran, or one whose list went
+    /// through other filters than the desk's now, goes on by itself (`kick`): the engine takes it up where it was.
+    fn put_back(&mut self, found: Found) {
+        let vm = &mut self.vm;
+        vm.waiting = found.waiting;
+        vm.balance.stats = found.stats;
+        vm.balance.dive = found.dive;
+        self.balance_stopped = found.balance_stopped;
+        self.balance_failed = found.balance_failed;
+        vm.shortlist = found.shortlist;
+        if vm.shortlist.state == SearchState::Searching || vm.filters != found.filters {
+            vm.shortlist.state = SearchState::Idle;
+        }
+        vm.failed_fits = found.failed_fits;
+        vm.ribbon = found.ribbon;
+        self.ribbon_fixed = found.ribbon_fixed;
+        vm.desk.stars = found.stars;
+        vm.desk.tag = found.tag;
+        vm.desk.starred_only = found.starred_only;
     }
 
     /// The draft's two fighters are `pair`, either way round.
@@ -529,13 +613,13 @@ impl AppState {
         *now == *pair || (now[0] == pair[1] && now[1] == pair[0])
     }
 
-    /// The fight file kept aside for its game (`set_game`), opened again as it was in that game (`open_draft`: a new
+    /// The fight kept aside for its game (`set_game`), opened again as it was in that game (`open_draft`: a new
     /// generation, the fighters described again, its take asked for): its base, handicap, seed and captions, its
     /// handicap kept as it was (by hand or by the file: measured, never balanced away). The fighters stay in the
     /// corners they are in now: changed over meanwhile, each one's handicap goes along, as a swap in its game leaves
-    /// it. Its seed comes back only while what feeds the fight is still the file's (the same corners, tempo and
-    /// music), as a change of any of them drops it in its game too.
-    fn reopen(&mut self, kept: KeptFile, fx: &mut Vec<Effect>) {
+    /// it. Its seed, and what was found for it, come back only while what feeds the fight is still the same (the
+    /// corners, tempo and music), as a change of any of them drops them in its game too.
+    fn reopen(&mut self, kept: KeptFight, fx: &mut Vec<Effect>) {
         let mut d = self.vm.draft.clone();
         let [left, right] = kept.key.handicap;
         d.game = kept.key.game;
@@ -544,14 +628,20 @@ impl AppState {
         } else {
             [right, left]
         };
-        d.base = Some(kept.base);
+        d.base = kept.base;
         d.captions = kept.captions;
         d.captions_edited = kept.captions_edited;
         let same = self.key_of(&d).as_ref() == Some(&kept.key);
         d.seed = kept.seed.filter(|_| same);
+        // the same pair: what is kept of it for the other games stays
+        let others = std::mem::take(&mut self.kept);
         self.open_draft(d, fx);
+        self.kept = others;
         self.by_hand = kept.by_hand;
         self.held = false;
+        if let Some(found) = kept.found.filter(|_| same) {
+            self.put_back(*found);
+        }
         self.ask_take(fx);
     }
 

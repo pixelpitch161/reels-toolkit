@@ -84,6 +84,8 @@ fn bar_job_with(
 ) -> Result<PathBuf, ExportError> {
     let stop = || stopped(cancel);
     stop()?;
+    // a new fighter is in Boxing before it has moves here
+    bf_content::check_moves(ff)?;
     // the sides' buses against the band: the plan also checks that the file is a Bar Fight this app can play
     let plan = BandPlan::of_bar(ff)?;
     let saved = belongs(ff, &m)?;

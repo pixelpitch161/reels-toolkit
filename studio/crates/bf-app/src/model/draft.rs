@@ -751,6 +751,17 @@ fn bars_bpm(bars: u32) -> f64 {
 }
 
 impl Draft {
+    /// Everyone who fights when the draft is played as `game` (roster names, the pair first): in a Stage Dive also who
+    /// is in the places its kind uses, where one that says Add is nobody. Whether a game has moves for a draft is asked
+    /// of them all.
+    pub fn everyone_in(&self, game: Game) -> Vec<String> {
+        let mut names = self.fighters.to_vec();
+        if game == Game::StageDive {
+            names.extend(self.dive.places_in_use().into_iter().flatten().map(str::to_string));
+        }
+        names
+    }
+
     /// A Stage Dive's kind of match; `None` in the other games (what a rematch keeps beside the pair and the game).
     pub fn dive_kind(&self) -> Option<Kind> {
         (self.game == Game::StageDive).then_some(self.dive.kind)

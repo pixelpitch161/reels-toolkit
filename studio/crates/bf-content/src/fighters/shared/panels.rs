@@ -726,6 +726,406 @@ pub fn voice(base: &mut RgbF) {
     });
 }
 
+/// BASS RECORDER: a ribbon of tape running from reel to reel down the panel, the reels turning the light, a red lamp by every
+/// other one.
+pub fn bass_recorder(base: &mut RgbF) {
+    const CELL: f64 = 92.0;
+    shade(base, |x, y, _| {
+        let row = (y / CELL).floor();
+        let (gx, gy) = (
+            (x / CELL).fract() * CELL - CELL / 2.0,
+            (y / CELL).fract() * CELL - CELL / 2.0,
+        );
+        let r = dmath::hypot(gx, gy);
+        let a = dmath::atan2(gy, gx) + 0.7 * row + 1.3 * (x / CELL).floor();
+        if r < 27.0 {
+            if r > 24.5 {
+                return (1.0, 0.24);
+            }
+            if r < 5.0 {
+                return if r < 2.4 { (0.6, 0.0) } else { (1.0, 0.3) };
+            }
+            let window = (a / std::f64::consts::TAU * 3.0).rem_euclid(1.0);
+            if (9.0..21.0).contains(&r) && (0.16..0.84).contains(&window) {
+                let ring = ((r / 2.4).floor() as i64) % 2 == 0;
+                return if ring { (0.58, 0.0) } else { (0.68, 0.0) };
+            }
+            return (1.0, 0.12);
+        }
+        // the tape: from the bottom of one reel over to the top of the next, a light edge on it
+        let u = (x / CELL).fract();
+        let ty = 27.0 * dmath::cos(std::f64::consts::PI * u);
+        let d = gy - ty;
+        if d.abs() < 4.5 {
+            return if d < -3.0 { (1.0, 0.3) } else { (0.66, 0.0) };
+        }
+        (1.0, 0.0)
+    });
+}
+
+/// CONTRA-ALTO CLARINET: rows of paperclips, every other one the other way up, their wire lit along one side; one in
+/// each few is linked into the next.
+pub fn contra_alto_clarinet(base: &mut RgbF) {
+    const CELL: f64 = 96.0;
+    /// The distance from `(u, v)` to a paperclip's wire, 62 long and 28 wide, its bite at the left.
+    fn wire(u: f64, v: f64) -> f64 {
+        // runs along it, from where to where, and the bends that join them
+        let run = |y: f64, a: f64, b: f64| dmath::hypot((u - u.clamp(a, b)).abs(), v - y);
+        let bend = |cx: f64, cy: f64, r: f64, right: bool| {
+            if (u > cx) == right {
+                (dmath::hypot(u - cx, v - cy) - r).abs()
+            } else {
+                f64::MAX
+            }
+        };
+        [
+            run(13.0, -18.0, 14.0),
+            bend(-18.0, 0.0, 13.0, false),
+            run(-13.0, -18.0, 20.5),
+            bend(20.5, -2.5, 10.5, true),
+            run(8.0, -13.0, 20.5),
+            bend(-13.0, 0.5, 7.5, false),
+            run(-7.0, -13.0, 12.0),
+        ]
+        .into_iter()
+        .fold(f64::MAX, f64::min)
+    }
+    shade(base, |x, y, _| {
+        let row = (y / CELL).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { CELL / 2.0 };
+        let col = ((x + ox) / CELL).floor();
+        let (gx, gy) = (
+            (((x + ox) / CELL).fract() - 0.5) * CELL,
+            ((y / CELL).fract() - 0.5) * CELL,
+        );
+        let flip = (col as i64 + row as i64).rem_euclid(2) == 1;
+        let a: f64 = if flip { 0.7 } else { -0.7 };
+        let (sa, ca) = (dmath::sin(a), dmath::cos(a));
+        let clip = |gx: f64, gy: f64| {
+            let (u, v) = (gx * ca + gy * sa, -gx * sa + gy * ca);
+            wire(u, if flip { -v } else { v })
+        };
+        let d = clip(gx, gy);
+        if d < 2.6 {
+            // lit from above: the wire's upper side catches the light
+            return if clip(gx - 1.2, gy - 1.6) < clip(gx + 1.2, gy + 1.6) {
+                (0.82, 0.0)
+            } else {
+                (1.0, 0.24)
+            };
+        }
+        // its shadow on the paper, and the paper's rules
+        if clip(gx - 3.0, gy - 5.0) < 2.8 {
+            return (0.84, 0.0);
+        }
+        if (y / 24.0).fract() < 0.07 {
+            (0.95, 0.0)
+        } else {
+            (1.0, 0.0)
+        }
+    });
+}
+
+/// CIMBASSO: a street of painted house fronts, row over row, each with its gable and its small windows, and in every other one
+/// the big window lit, with a ball standing in it.
+pub fn cimbasso(base: &mut RgbF) {
+    const W: f64 = 78.0;
+    const H: f64 = 104.0;
+    shade(base, |x, y, _| {
+        let row = (y / H).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { W / 2.0 };
+        let col = ((x + ox) / W).floor();
+        let kind = (col as i64 * 2 + row as i64 * 3).rem_euclid(3);
+        // from the middle of the house, up from its foot
+        let (a, v) = ((((x + ox) / W).fract() - 0.5) * W, H - (y / H).fract() * H - 6.0);
+        let (half, wall) = (32.0, [58.0, 66.0, 52.0][kind as usize]);
+        if v < 0.0 {
+            return (0.8, 0.0);
+        }
+        let roof = match kind {
+            // a gable, a stepped gable, a saloon's false front
+            0 => wall + 30.0 - a.abs() * 0.82,
+            1 => wall + 28.0 - (a.abs() / 8.0).floor() * 7.0,
+            _ => wall + if a.abs() < 17.0 { 26.0 } else { 17.0 },
+        };
+        let over = if v > wall { half + 3.0 } else { half };
+        if a.abs() > over || v > roof {
+            return (0.8, 0.0);
+        }
+        if a.abs() > over - 2.0 || v > roof - 2.6 || (v - wall).abs() < 1.3 {
+            return (1.0, 0.24);
+        }
+        if v > wall {
+            // tiles
+            let r = (v / 6.0).floor();
+            let t = (a / 9.0 + if r as i64 % 2 == 0 { 0.0 } else { 0.5 }).rem_euclid(1.0);
+            return if (v / 6.0).fract() < 0.2 || t < 0.12 {
+                (0.8, 0.0)
+            } else {
+                (1.0, 0.05)
+            };
+        }
+        // the big window, with a ball in it in every other house
+        let (wa, wv) = (a, v - 31.0);
+        if wa.abs() < 17.0 && wv.abs() < 17.0 {
+            if wa.abs() > 14.6 || wv.abs() > 14.6 {
+                return (1.0, 0.34);
+            }
+            if (col as i64 + row as i64).rem_euclid(2) == 0 {
+                let r = dmath::hypot(wa, wv + 4.0);
+                if r < 9.6 {
+                    let glint = dmath::hypot(wa + 3.4, wv + 0.6) < 2.2;
+                    return if r > 8.0 || glint { (1.0, 0.4) } else { (1.0, 0.24) };
+                }
+                return (1.0, 0.15);
+            }
+            return if wa.abs() < 1.1 || wv.abs() < 1.1 {
+                (1.0, 0.24)
+            } else {
+                (0.7, 0.0)
+            };
+        }
+        // boards
+        if (v / 7.0).fract() < 0.14 {
+            (0.88, 0.0)
+        } else {
+            (1.0, 0.02)
+        }
+    });
+}
+
+/// BASS FLUTE: rain slanting down the whole panel, and one big umbrella seen from above keeping a round patch of it
+/// dry: eight panels in turn light and dark, scalloped between their ribs, a small bright cap in the middle.
+pub fn bass_flute(base: &mut RgbF) {
+    const R: f64 = 150.0;
+    const DRY: f64 = 196.0;
+    let (w, h) = (base.w as f64, base.h as f64);
+    shade(base, |x, y, s| {
+        // the umbrella stands out from its own corner, clear of the ball
+        let (cx, cy) = if s > 0.0 {
+            (0.2 * w, 0.115 * h)
+        } else {
+            (0.8 * w, 0.885 * h)
+        };
+        let (dx, dy) = (x - cx, y - cy);
+        let r = dmath::hypot(dx, dy);
+        let a = dmath::atan2(dy, dx) + 0.2;
+        let seg = std::f64::consts::FRAC_PI_4;
+        let i = (a / seg).floor();
+        let q = a / seg - i;
+        // the rim: tips on the ribs, scalloped in between them
+        let rim = R * (1.0 - 0.34 * q * (1.0 - q) * 1.6);
+        if r < 7.0 {
+            return (1.0, 0.42);
+        }
+        if r < rim {
+            let rib = q.min(1.0 - q) * seg * r;
+            if rib < 1.6 || rim - r < 3.0 {
+                return (0.42, 0.0);
+            }
+            let lit = if (i as i64).rem_euclid(2) == 0 { 0.34 } else { 0.0 };
+            // each panel falls away from its middle, so the cloth has a fold
+            let fold = 0.05 * (1.0 - (2.0 * q - 1.0).abs()) * (r / R);
+            return (1.0, lit + fold);
+        }
+        if r < DRY {
+            return if DRY - r < 3.0 { (1.0, 0.16) } else { (1.0, 0.03) };
+        }
+        // the rain: short strokes on slanting lanes, each lane falling out of step with its neighbours
+        let (u, v) = (x + 0.36 * y, y);
+        let lane = (u / 17.0).floor();
+        let along = (v + 53.0 * (lane * 0.618).rem_euclid(1.0) * 3.0) / 74.0;
+        let fx = (u / 17.0).fract();
+        if fx < 0.13 && along.rem_euclid(1.0) < 0.42 {
+            (1.0, 0.17)
+        } else {
+            (0.86, 0.0)
+        }
+    });
+}
+
+/// BASS TROMBONE: a graveyard, rows of gravestones, all of them standing, and the Stone Guest over them.
+pub fn bass_trombone(base: &mut RgbF) {
+    bass_trombone_falling(base, 0, 24);
+}
+
+/// BASS TROMBONE on the bold card: picture `i` of `n` of its graveyard. The stones of every row go over like
+/// dominoes, one after another across the panel, and get up again the same way, so the pictures loop; the Stone Guest opens
+/// its eyes once a round.
+pub fn bass_trombone_falling(base: &mut RgbF, i: usize, n: usize) {
+    const PITCH: f64 = 45.0;
+    const ROW: f64 = 80.0;
+    const HW: f64 = 16.0;
+    const TALL: f64 = 44.0;
+    // how far over a fallen stone lies on the next (radians), and how much of the loop one takes to get there
+    const OVER: f64 = 1.02;
+    const TIP: f64 = 0.15;
+    let turn = i as f64 / n.max(1) as f64;
+    let lean = |row: f64, col: f64| {
+        let u = (turn - 0.075 * col - 0.37 * row).rem_euclid(1.0);
+        let k = if u < TIP {
+            (u / TIP) * (u / TIP)
+        } else if u < 0.5 {
+            1.0
+        } else {
+            let v = 1.0 - ((u - 0.5) / TIP).min(1.0);
+            v * v * v
+        };
+        OVER * k
+    };
+    // who stands over them: a pointed hood with nothing in it but the dark, and two eyes that open once a round
+    let lit = |a: f64, b: f64| {
+        let v = ((turn - a) / (b - a)).clamp(0.0, 1.0);
+        v * v * (3.0 - 2.0 * v)
+    };
+    let open = lit(0.3, 0.4) * (1.0 - lit(0.86, 0.94));
+    let hood = |x: f64, y: f64, half: f64, tall: f64| {
+        // how far inside a pointed arch with its foot at 0, `y` up, a point is
+        let u = ((y / tall - 0.3) / 0.7).clamp(0.0, 1.0);
+        let w = half * dmath::cos(0.5 * std::f64::consts::PI * u * u * (1.5 - 0.5 * u));
+        (w - x.abs()).min(0.6 * (tall - y))
+    };
+    shade(base, |x, y, s| {
+        let (mx, my) = if s > 0.0 { (300.0, 92.0) } else { (62.0, 640.0) };
+        let (hx, hy) = (x - mx, my - y);
+        let d = hood(hx, hy, 45.0, 88.0);
+        if d >= 0.0 && hy >= 0.0 {
+            let face = hood(hx, hy - 6.0, 30.0, 62.0);
+            if face >= 0.0 && hy >= 6.0 {
+                let slit = |side: f64| {
+                    let (ex, ey) = (side * hx - 11.5, hy - 31.0 - 0.42 * (side * hx - 11.5));
+                    let u = ex / 8.5;
+                    u.abs() < 1.0 && ey.abs() < 4.2 * open * (1.0 - u * u).sqrt()
+                };
+                return if slit(1.0) || slit(-1.0) {
+                    (1.0, 0.75)
+                } else {
+                    (0.16, 0.0)
+                };
+            }
+            let line = d < 2.4 || (face > -2.0 && hy >= 4.0);
+            let folds = 0.05 * dmath::sin(0.32 * hx + 0.03 * hy);
+            return if line {
+                (0.3, 0.0)
+            } else {
+                (0.9, 0.17 + folds + if hx < 0.0 { 0.06 } else { 0.0 })
+            };
+        }
+        let row = (y / ROW).floor();
+        let shift = if row as i64 % 2 == 0 { 0.0 } else { PITCH / 2.0 };
+        let ground = (row + 1.0) * ROW - 14.0;
+        let up = ground - y;
+        let here = ((x + shift) / PITCH).floor();
+        if up >= 0.0 {
+            // the stones that can reach here, the one that lies on top first
+            for col in [here - 1.0, here] {
+                let a = lean(row, col);
+                let (sa, ca) = (dmath::sin(a), dmath::cos(a));
+                // it turns on its right foot
+                let foot = (col + 0.5) * PITCH - shift + HW;
+                let (dx, dy) = (x - foot, up);
+                let (u, v) = (dx * ca - dy * sa + HW, dx * sa + dy * ca);
+                let head = TALL - HW;
+                let edge = if v < 0.0 {
+                    -1.0
+                } else if v < head {
+                    (HW - u.abs()).min(v + 3.0)
+                } else {
+                    HW - dmath::hypot(u, v - head)
+                };
+                if edge < 0.0 {
+                    continue;
+                }
+                if edge < 1.6 {
+                    return (0.42, 0.0);
+                }
+                if edge < 3.4 {
+                    return if u < 0.0 || v > head { (1.0, 0.3) } else { (0.86, 0.02) };
+                }
+                // the line cut round its face, and what is written on it
+                if (5.0..6.2).contains(&edge) {
+                    return (0.86, 0.0);
+                }
+                let line = [(27.0, 6.0), (21.0, 8.0), (15.0, 5.0)];
+                if line.iter().any(|&(at, long)| (v - at).abs() < 1.1 && u.abs() < long) {
+                    return (0.62, 0.0);
+                }
+                return (1.0, 0.13 + 0.05 * (v / TALL));
+            }
+        } else if up > -2.0 {
+            return (0.7, 0.0);
+        }
+        (if up < -2.0 { 0.9 } else { 0.96 }, 0.0)
+    });
+}
+
+/// SARRUSOPHONE: a dinosaur trackway. The rock lies in slow layers, and rows of three-toed prints walk over it, left
+/// foot and right foot, sunk into the stone with the light on their far edge; between them the odd bone sticks out.
+pub fn sarrusophone(base: &mut RgbF) {
+    /// How far `q` is outside a stroke from `a` (as thick as `ra`) to `b` (`rb`); negative inside.
+    fn stroke(q: (f64, f64), a: (f64, f64), b: (f64, f64), ra: f64, rb: f64) -> f64 {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let u = (((q.0 - a.0) * dx + (q.1 - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+        dmath::hypot(q.0 - a.0 - dx * u, q.1 - a.1 - dy * u) - (ra + (rb - ra) * u)
+    }
+    /// How far `q` is outside a print that points along +x.
+    fn print(q: (f64, f64)) -> f64 {
+        let heel = stroke(q, (-15.0, 0.0), (-3.0, 0.0), 7.0, 8.5);
+        let toes = [(26.0, 0.0), (17.0, 18.0), (17.0, -18.0)]
+            .into_iter()
+            .map(|to| stroke(q, (-1.0, to.1 * 0.22), to, 7.0, 2.2));
+        toes.fold(heel, f64::min)
+    }
+    const STEP: f64 = 70.0;
+    const ROW: f64 = 116.0;
+    // the way they walk: up to the right
+    let (c, sn) = (dmath::cos(-0.42), dmath::sin(-0.42));
+    shade(base, |x, y, _| {
+        let (u, v) = (x * c + y * sn, -x * sn + y * c);
+        let row = (v / ROW).floor();
+        let along = u + 37.0 * row;
+        let step = (along / STEP).floor();
+        let side = if step as i64 % 2 == 0 { -15.0 } else { 15.0 };
+        let q = (
+            (along / STEP - step - 0.5) * STEP,
+            (v / ROW - row - 0.5) * ROW + 10.0 - side,
+        );
+        let d = print(q);
+        if d < 0.0 {
+            return if d > -1.8 { (0.52, 0.0) } else { (0.66, 0.0) };
+        }
+        // the light catches the lower right lip of the hollow
+        if print((q.0 - 1.9, q.1 - 1.9)) < 0.0 {
+            return (1.0, 0.30);
+        }
+        // a bone in the rock between two rows, every third step
+        if (step as i64 + 2 * row as i64).rem_euclid(3) == 0 {
+            let w = (q.0 + 0.5 * (q.1 + side), (v / ROW - row) * ROW - 6.0);
+            let (a, b) = ((-9.0, 2.0), (9.0, -2.0));
+            let knob = |e: (f64, f64), s: f64| dmath::hypot(w.0 - e.0, w.1 - e.1 - s * 2.6) - 3.2;
+            let bone = stroke(w, a, b, 2.1, 2.1)
+                .min(knob(a, 1.0))
+                .min(knob(a, -1.0))
+                .min(knob(b, 1.0))
+                .min(knob(b, -1.0));
+            if bone < 0.0 {
+                return if w.1 < 0.6 { (1.0, 0.34) } else { (1.0, 0.18) };
+            }
+            if bone < 1.2 {
+                return (0.8, 0.0);
+            }
+        }
+        // the layers of the rock
+        let wave = 7.0 * dmath::sin(x / 61.0) + 3.0 * dmath::sin(x / 23.0 + 1.3);
+        let layer = ((y + wave) / 34.0).rem_euclid(3.0);
+        let edge = layer.fract() * 34.0;
+        if edge < 1.4 {
+            return (0.9, 0.0);
+        }
+        (1.0 - 0.035 * layer.floor(), 0.0)
+    });
+}
+
 /// TARGET DUMMY (a developer fighter): rows of small bullseyes, each ring alternately lit and shaded.
 pub fn target_dummy(base: &mut RgbF) {
     shade(base, |x, y, _| {
@@ -741,5 +1141,63 @@ pub fn target_dummy(base: &mut RgbF) {
         } else {
             (0.9, 0.0)
         }
+    });
+}
+
+/// ALTO CLARINET: rows of band chairs seen from the front, one place in every row empty: only the dust where a chair
+/// stood.
+pub fn alto_clarinet(base: &mut RgbF) {
+    const CELL: f64 = 66.0;
+    const TALL: f64 = 78.0;
+    shade(base, |x, y, _| {
+        let row = (y / TALL).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { CELL / 2.0 };
+        let col = ((x + ox) / CELL).floor();
+        let gx = (((x + ox) / CELL).fract() - 0.5) * CELL;
+        let gy = (y / TALL).fract() * TALL;
+        // the riser they stand on
+        if gy > TALL - 7.0 {
+            return if gy < TALL - 5.0 { (1.0, 0.10) } else { (0.80, 0.0) };
+        }
+        let gone = (col as i64 * 2 + row as i64 * 3).rem_euclid(5) == 0;
+        let ax = gx.abs();
+        if gone {
+            // four marks where its feet were
+            return if gy > TALL - 11.0 && ((ax - 17.0).abs() < 3.0 || (ax - 9.0).abs() < 2.0) {
+                (0.72, 0.0)
+            } else {
+                (1.0, 0.0)
+            };
+        }
+        // the frame: two uprights bent over at the top
+        let top = 12.0;
+        let bend = 7.0;
+        let frame = if gy >= top + bend {
+            (ax - 17.0).abs() < 1.7 && gy < TALL - 8.0
+        } else {
+            let (dx, dy) = ((ax - (17.0 - bend)).max(0.0), top + bend - gy);
+            (dmath::hypot(dx, dy) - bend).abs() < 1.7
+        };
+        if frame {
+            return if gx < 0.0 { (1.0, 0.30) } else { (1.0, 0.16) };
+        }
+        // the back, with its hand hole and its stripe; the seat, seen from a little above; the legs' bar
+        if ax < 15.0 && (18.0..34.0).contains(&gy) {
+            if ax < 5.0 && (21.0..24.0).contains(&gy) {
+                return (0.62, 0.0);
+            }
+            return if (30.0..31.5).contains(&gy) {
+                (1.0, 0.26)
+            } else {
+                (1.0, 0.11)
+            };
+        }
+        if ax < 17.0 + (gy - 44.0) * 0.2 && (44.0..52.0).contains(&gy) {
+            return if gy > 49.5 { (0.70, 0.0) } else { (1.0, 0.15) };
+        }
+        if ax < 16.0 && (61.0..63.0).contains(&gy) {
+            return (1.0, 0.16);
+        }
+        (1.0, 0.0)
     });
 }

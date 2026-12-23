@@ -8,9 +8,9 @@
 //! bilinear in each and mixed between them (trilinear), so the thin staff lines neither shimmer nor pop as the camera
 //! glides. At zoom 0.5 a frame is the 360 by 320 halving itself, pixel for pixel.
 //!
-//! The page is also drawn bare, with the same pyramid: the paper with its fibre and staves and none of its cover. Where
-//! a bite takes a note's ink away, a frame's pixels there move from the printed page to the bare one
-//! ([`Paper::bare_at`]), which the bite scorches ([`super::bites`]).
+//! A video's page is printed bare, with no cover: the paper with its fibre and its staves, on which its frames stand the
+//! cover in relief ([`super::relief`]), and what a bite scorches where it reached the paper ([`Paper::at`],
+//! [`super::bites`]). The page with its cover printed on it is the desk's Page row's ([`super::preview`]).
 
 use bf_barfight::page::{CoverPiece, PAGE_H, PAGE_W, PieceKind};
 use bf_core::dmath;
@@ -88,12 +88,10 @@ const CLEF: [[f64; 3]; 28] = [
 /// The round blob at the end of a clef's tail, its radius in staff spaces.
 const CLEF_BLOB: f64 = 0.22;
 
-/// The printed page: its pyramid, and the bare page's.
+/// The printed page: its pyramid.
 pub(crate) struct Paper {
     /// The page at two pixels a unit, then each halving: 1440 by 1280 down to 180 by 160.
     levels: Vec<Level>,
-    /// The page without its cover, the same way: where the cover was, the paper and the staves under it.
-    bare: Vec<Level>,
 }
 
 /// How the camera sees the pyramid: the level nearest its zoom and, between two, the next one down, each with its
@@ -122,19 +120,21 @@ struct Level {
 }
 
 impl Paper {
-    /// The page of a match with the seed `seed` and the cover `cover`, printed and halved, and bare and halved.
+    /// The page of a match with the seed `seed`, with the pieces of `cover` printed on it (none: the bare page), and its
+    /// halvings.
     pub(crate) fn new(seed: u64, cover: &[CoverPiece]) -> Paper {
         let mut c = Canvas::new((PAGE_W * PX) as usize, (PAGE_H * PX) as usize, PAPER);
         fibre(&mut c, seed);
         staves(&mut c);
-        let bare = Level::pyramid(&c);
         for piece in cover {
             print(&mut c, piece);
         }
-        Paper {
-            levels: Level::pyramid(&c),
-            bare,
+        let mut levels = vec![Level::of(&c)];
+        for k in 0..HALVINGS {
+            let half = levels[k].halved();
+            levels.push(half);
         }
+        Paper { levels }
     }
 
     /// How the camera `view` (`cx`, `cy`, `z`) sees the pyramid: the level that spans as many base pixels as a screen
@@ -169,50 +169,28 @@ impl Paper {
     /// The page through the camera `view` (`cx`, `cy`, `z`), 360 by 640: each pixel samples the page point under its
     /// middle ([`super::camera::to_page`]) from the two levels nearest the zoom; past the page it is the desk.
     pub(crate) fn view(&self, view: (f64, f64, f64)) -> Rgb8 {
-        Paper::view_of(&self.levels, self.lens(view))
-    }
-
-    /// The bare page (the paper and its staves, without the cover) through the camera `view`, as [`Paper::view`] sees
-    /// the printed one: the page of the lit look, whose cover stands in relief ([`super::relief`]).
-    pub(crate) fn bare_view(&self, view: (f64, f64, f64)) -> Rgb8 {
-        Paper::view_of(&self.bare, self.lens(view))
-    }
-
-    /// The pyramid `levels` through `lens`: the desk where it sees no page.
-    fn view_of(levels: &[Level], lens: Option<Lens>) -> Rgb8 {
-        let Some(lens) = lens else {
+        let Some(lens) = self.lens(view) else {
             return Img::filled(W, H, &DESK);
         };
         let mut acc = vec![0.0_f32; W * H * 3];
         for part in &lens.parts {
-            levels[part.level].sample(part, &mut acc);
+            self.levels[part.level].sample(part, &mut acc);
         }
         let px = acc.iter().map(|&v| (v + 0.5).clamp(0.0, 255.0) as u8).collect();
         Img::from_vec(W, H, 3, px)
     }
 
-    /// The bare page (the paper and its staves, without the cover) at the screen pixel (`x`, `y`) seen through `lens`,
-    /// as [`Paper::view`] samples the printed one there.
-    pub(crate) fn bare_at(&self, lens: &Lens, x: usize, y: usize) -> [f32; 3] {
-        let mut bare = [0.0_f32; 3];
+    /// The page at the screen pixel (`x`, `y`) seen through `lens`, as [`Paper::view`] samples it there.
+    pub(crate) fn at(&self, lens: &Lens, x: usize, y: usize) -> [f32; 3] {
+        let mut page = [0.0_f32; 3];
         for part in &lens.parts {
-            self.bare[part.level].add_at(part.cols[x], part.rows[y], part.weight, &mut bare);
+            self.levels[part.level].add_at(part.cols[x], part.rows[y], part.weight, &mut page);
         }
-        bare
+        page
     }
 }
 
 impl Level {
-    /// The canvas's pyramid: the canvas as the base level, then each halving.
-    fn pyramid(c: &Canvas) -> Vec<Level> {
-        let mut levels = vec![Level::of(c)];
-        for _ in 0..HALVINGS {
-            let half = levels[levels.len() - 1].halved();
-            levels.push(half);
-        }
-        levels
-    }
-
     /// The base level: the canvas rounded to bytes, with the desk round it.
     fn of(c: &Canvas) -> Level {
         let mut level = Level::desk(c.w, c.h, PX);

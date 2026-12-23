@@ -1,5 +1,8 @@
 //! The frame budget (the Bar Fight look plan's global constraints): in release, on one thread, a Bar Fight frame costs
-//! on average at most what a Boxing frame costs on average, and at its slowest at most one and a half times that.
+//! on average at most twice what a Boxing frame costs on average, and at its slowest at most three times that. It is
+//! the budget the look was built to, in the same milliseconds: that was 1.0 and 1.5 times Boxing's mean until 1.30.0
+//! took the lens blur, half of its cost, out of Boxing's frame (Bar Fight's never had one).
+//!
 //! Boxing's frame is `fights/altosax_vs_tenorsax.toml`'s, its picture built as `golden_frames.rs`'s `timings` builds
 //! one, measured in the same run; the Bar Fight frames are the sample's (`fights/bar/trumpet_vs_tuba.toml`) and the
 //! same fight at cover 1.0 with 4 a side. Every 61st frame of each: 0, 61, 122 and on.
@@ -16,6 +19,9 @@ use bf_testdata::repo_root;
 
 /// Every this many-th frame is timed.
 const EVERY: usize = 61;
+/// The most a Bar Fight frame costs on average, and the most the slowest one does, as many times Boxing's mean frame.
+const MEAN: f64 = 2.0;
+const SLOWEST: f64 = 3.0;
 
 /// The fight file at `rel` (under `studio/fights`).
 fn fight_file(rel: &str) -> FightFile {
@@ -69,9 +75,12 @@ fn bar_frame_cost() {
             mean / box_mean,
             slowest / box_mean
         );
-        if mean > box_mean || slowest > 1.5 * box_mean {
+        if mean > MEAN * box_mean || slowest > SLOWEST * box_mean {
             over.push(format!(
-                "{what}: mean {mean:.1} ms and slowest {slowest:.1} ms against Boxing's mean {box_mean:.1} ms"
+                "{what}: mean {mean:.1} ms (at most {:.1}) and slowest {slowest:.1} ms (at most {:.1}), {MEAN} and \
+                 {SLOWEST} times Boxing's mean of {box_mean:.1} ms",
+                MEAN * box_mean,
+                SLOWEST * box_mean
             ));
         }
     }

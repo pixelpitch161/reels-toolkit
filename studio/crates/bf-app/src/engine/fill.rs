@@ -22,14 +22,14 @@
 //!
 //! A locked place keeps its fighter; every other place the kind uses is filled again (a place set by hand under an
 //! auto fill is locked by the state). A fill never puts a fighter in the match twice: the pair, the locked places
-//! and the places kept so far are not offered again. Only fighters with a Stage Dive row that the roster has
+//! and the places kept so far are not offered again. Only fighters with Stage Dive moves that the roster has
 //! available are offered ([`offered`]), in roster order.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bf_core::fightfile::Game;
-use bf_stagedive::kit::{Kit, kit};
+use bf_stagedive::kit::{Kit, kit, no_moves};
 use bf_stagedive::lineup::{Formation, Kind as DiveKind, formation};
 use bf_stagedive::play::{CAUTION, Setup, WARM_UP};
 use bf_stagedive::stage::{Sq, size_for};
@@ -152,10 +152,10 @@ pub(crate) fn places_for(draft: &Draft, tests: &Tests) -> Result<Vec<String>, Ha
     }
 }
 
-/// The fighters an auto fill may offer: the roster's available fighters with a Stage Dive row, in roster order.
+/// The fighters an auto fill may offer: the roster's available fighters with Stage Dive moves, in roster order.
 pub fn offered() -> Vec<String> {
     (content::roster().fighters.into_iter())
-        .filter(|f| f.available && kit(&f.name).is_some())
+        .filter(|f| f.available && f.has_moves(Game::StageDive))
         .map(|f| f.name)
         .collect()
 }
@@ -201,6 +201,13 @@ fn fill(draft: &Draft, offered: &[String], tests: &Tests, same_family: bool) -> 
     let locked: Vec<Option<String>> = (0..count)
         .map(|i| d.places.get(i).filter(|p| p.locked).and_then(|p| p.name.clone()))
         .collect();
+    // nobody is looked for beside a fighter that stays in the match and has no moves
+    let staying: Vec<String> = (draft.fighters.iter().chain(locked.iter().flatten()))
+        .cloned()
+        .collect();
+    if let Some(problem) = convert::no_moves(draft.game, &staying) {
+        return Err(Halt::Failed(problem));
+    }
     let offered: Vec<&'static Kit> = offered.iter().filter_map(|name| kit(name)).collect();
     let mut kept: Vec<String> = Vec::with_capacity(count);
     for i in 0..count {
@@ -228,7 +235,7 @@ fn fill(draft: &Draft, offered: &[String], tests: &Tests, same_family: bool) -> 
         }
         let Some(k) = nearest(tries) else {
             return Err(Halt::Failed(format!(
-                "No fighter with a Stage Dive row is left for place {}: add one by hand.",
+                "No fighter with Stage Dive moves is left for place {}: add one by hand.",
                 i + 1
             )));
         };
@@ -294,7 +301,7 @@ fn setup_of(draft: &Draft, sides: &[Vec<String>]) -> Result<Setup, String> {
     let sides: Vec<Vec<&'static Kit>> = (sides.iter())
         .map(|side| {
             (side.iter())
-                .map(|name| kit(name).ok_or_else(|| format!("{name} has no Stage Dive row yet")))
+                .map(|name| kit(name).ok_or_else(|| no_moves(name)))
                 .collect()
         })
         .collect::<Result<_, _>>()?;
@@ -548,7 +555,7 @@ mod tests {
         };
         assert_eq!(
             words,
-            "No fighter with a Stage Dive row is left for place 1: add one by hand."
+            "No fighter with Stage Dive moves is left for place 1: add one by hand."
         );
     }
 

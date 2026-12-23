@@ -274,6 +274,11 @@ pub fn kit(name: &str) -> Option<&'static Kit> {
     KITS.iter().find(|k| k.fighter == name)
 }
 
+/// Why the fighter with this roster key, one with no [`kit`], is not in a match, by the name it is shown by.
+pub fn no_moves(name: &str) -> String {
+    format!("{} has no Stage Dive moves yet", bf_core::roster::shown_name(name))
+}
+
 /// The balance pass's changes to one fighter's power: each one left out keeps the table's number.
 #[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -436,6 +441,12 @@ mod tests {
         } else {
             shown.to_uppercase()
         }
+    }
+
+    #[test]
+    fn a_fighter_without_moves_is_named_as_shown() {
+        assert_eq!(no_moves("VOICE"), "MIC has no Stage Dive moves yet");
+        assert_eq!(no_moves("TARGET DUMMY"), "TARGET DUMMY has no Stage Dive moves yet");
     }
 
     #[test]

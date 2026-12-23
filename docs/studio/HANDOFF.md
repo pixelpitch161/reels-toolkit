@@ -1,6 +1,6 @@
 # BALLFIGHT Studio: handoff brief (updated Dec 18)
 
-## Status (Dec 16, version 1.27.0): the packaged Studio, 49 fighters, 62 themes, the music system, the bold effects, the sound upgrade (Voice Engine 2), the fight rework
+## Status (Dec 18, version 1.31.0 and the Voice): the packaged Studio, 50 fighters, 62 themes, the music system, the bold effects, the sound upgrade (Voice Engine 2), the fight rework
 
 **Rust is now the source of truth for BALLFIGHT. The Python kit in `projects/ballfight/` is a frozen archive: it is
 kept so old episodes replay, and no new work goes there.** Its README is not edited by this build (nothing under
@@ -17,11 +17,11 @@ guide (`guide\index.html` in the program folder, written with the app's own pict
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
 
-**What it can make.** Any of the 2,450 pairings (50 fighters, each against each of the other 49, either side), on any
+**What it can make.** Any of the 3,192 pairings (57 fighters, each against each of the other 56, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
 sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
 
-**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 50 names,
+**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 57 names,
 `bf_content::themes::PORTED_THEMES` 62).
 
 - **The 20 kit fighters are exact** against the Python kit: ACOUSTIC, ALTO SAX, BASS CLARINET, BASS DRUM, BASSOON,
@@ -30,13 +30,17 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 20 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 18), each with its own move set and VS
+- **The 27 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 22), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
   SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (these three arrived in version 1.10.0,
   Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), SUB-CONTRABASS SAX (Dec 9,
   see "The Sub-contrabass Sax" under the fight rework), SOPRILLO SAX (Dec 9, see "The Soprillo Sax" there), BASS
-  TRUMPET (Dec 13, see "The Bass Trumpet" there), VOICE (Dec 18, see "The Voice" there). HORN is shown as FRENCH
-  HORN (its roster key stays HORN).
+  TRUMPET (Dec 13, see "The Bass Trumpet" there), VOICE (Dec 18, see "The Voice" there), BASS RECORDER
+  (Dec 22, see "The Bass Recorder" there), CONTRA-ALTO CLARINET (Dec 22, see "The Contra-alto Clarinet" there),
+  CIMBASSO (Dec 22, see "The Cimbasso" there), BASS FLUTE (Dec 22, see "The Bass Flute" there), BASS TROMBONE (Dec 22, see
+  "The Bass Trombone" there), ALTO CLARINET (Dec 22, see "The Alto Clarinet" there), SARRUSOPHONE (Dec 22, see "The
+  Sarrusophone" there). HORN is shown as FRENCH HORN and VOICE as MIC (`bf_core::roster::shown_name`; their roster keys
+  stay HORN and VOICE).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
   tango, heist, horror trap, hot jazz, mambo, prog duel, second line, stadium rock.
 - **The 12 older themes were ported the same way, by eye and ear**: Balkan fire, brass house, dark breakbeat, drift
@@ -728,6 +732,270 @@ then given its roster place; it has one form, everything it does is its brain fi
   against the other 49 at the default setting.
 - **The Classic sound lock** gained BASS TRUMPET v VOICE (the Bass Trumpet's partner moved from the PIANO to it).
 
+### The Bass Recorder, the fifth fighter born reworked (Dec 22)
+
+One of the ten fighters the owner asked for on Dec 22 without pick rounds: each thread held its own brainstorm between
+subagents and built right up to the merge. Four designers picked the pun in the instrument's name: "to record" is to learn by
+heart, so it tapes whatever its enemy does and plays it back at them, always to the one tune everybody learned on a recorder
+(Hot Cross Buns). The design and what the critics changed: `docs/studio/2026-12-22-bass-recorder-design.md`. Boxing only.
+
+- **The engine** is `bf-sim/src/brain/recorder.rs` with `recorder/stuck.rs`, `edit.rs` and `hits.rs`: PLAYBACK (the
+  enemy's own last path stands on the floor as a ribbon of tape; a double of the enemy, wound out of it, runs along the path
+  and lands on the tune's *do*, a smaller one on *re* from level 2 and a tiny one on *mi* from level 3; in the third bar the double stays
+  and slaps its owner eight times), STUCK ON REPEAT (a loop of tape between two reels: the same hit four times on the same
+  spot, then the belt snaps and lets all the knocks go at once), BAD EDIT (the enemy is cut in two with shears, the halves
+  bonk each other out of step and are taped back crooked, and it skips on the next beats) and GREATEST HITS (under 250 HP:
+  wound up in tape round a giant pencil, and the three biggest hits of this very fight land again, each at its own
+  strength). The tape is fixed when a take leaves and the double turns after its owner only slowly, so a hard turn gets away from it. The specials go one at a time. Its roster kinds (`playback`,
+  `stuck_loop`, `bad_edit`, `greatest_hits`) carry only names; every number is a constant in the brain files, and the picture
+  and the sound work everything out from the moves' own events (`br_*`, `bl_*`, `be_*`, `bg_*`, listed at the top of each
+  file).
+  It tapes through the first bar (FIGHT! stands over the ring then) and the tune starts on the second.
+- **The picture** is `bf-content/src/fighters/bass_recorder/`: `tape.rs` the shared things (tape on its edge, the pearwood reels, the
+  signs carved from a recorder, the doubles in sepia), one file a move, `end.rs` the endings (a win plays the K.O. back beside the
+  loser; a loss runs the tape out). While it records, a red REC blinks by its name (`Look::hud_name`, new, nothing for the others). Its
+  VS-card panel is rows of turning reels with tape run between them and red lamps (`shared/panels.rs`).
+- **The sound.** The tune is in the fight: *mi re do* on the beats the takes land, a missed *do* cracks into a squeak. Its
+  instrument is Rc1 on the flute engine, a duct flute (`voice-engine-2-instruments.md`, "The bass recorder"), Flattement and
+  Sputato new in `Technique`, built without a listening round and waiting for the owner's ear. Its Composer 2 sheet is in
+  `composer2/idiom/flutes.rs` (a low second part under its own tune, resting through the specials).
+- **Balance.** Its takes do 10 (100 shown) and it is frail: every hit on it counts 1.62 times (`FRAIL`). `ballfight pairs --only
+  "BASS RECORDER" --dmg 0.45 --seeds 12`: 60%, 4% without a K.O., the K.O. at 37 s on average. ALTO SAX, BASS DRUM, HORN, ORGAN,
+  SUB-CONTRABASS SAX and TROMBONE beat it every time, TRUMPET and TURNTABLES nearly always.
+
+### The Contra-alto Clarinet, the sixth fighter born reworked (Dec 22)
+
+Another of the ten the owner asked for without pick rounds ("do not wait for me - go all the way up until merging"):
+four subagents made and judged the ideas, a fresh critic took the chosen one apart. Design:
+`2026-12-22-contra-alto-clarinet-design.md`. The metal contra-alto really is nicknamed the paperclip, so it is the
+overlooked office worker who fights with paperclips. One form; everything it does is its brain file.
+
+- **The engine** is `bf-sim/src/brain/contralto.rs` with `contralto/stamp.rs`, `meeting.rs` and `shredder.rs` (tests in
+  `contralto/tests.rs`): SEE ATTACHED (it flicks paperclips on the beat; each bites the enemy or the last clip on it, so
+  the enemy drags a chain that swings; with three on, it jumps onto the chain's end and sits on it, the enemy runs on,
+  the chain goes tight and the enemy is yanked over its head; an enemy that wrestles it while it sits is thrown the same
+  way at arm's length), TAKE A NUMBER (a stamp bigger than a ball follows the enemy: No. 1, No. 3, DENIED, and the
+  enemy's next special after a DENIED is refused; the fighter stands beside the stamp, so the block never hides it),
+  PULLED INTO A MEETING (a box of clips, a horseshoe magnet at a back rope, the enemy flies to it, and the fighter is
+  dragged in after; an enemy the box missed gets its clips anyway, two leap off the floor at it, so the magnet has it
+  nearly every time) and NO PAPERCLIPS (under 250 HP: the floor becomes paper running into a shredder; the clips on the
+  floor and on the enemy are spat out by the teeth, the enemy goes in, comes out as strips, the fighter jams the machine,
+  and it coughs the enemy back striped). Its roster kinds (`paperclips`, `take_a_number`, `magnet`, `shredder`) carry only names; every
+  number is a constant in the brain files, and the picture and the sound work everything out from the moves' own events
+  (`ca_*`, `cs_*`, `cm_*`, `cp_*`, listed at the top of each file).
+- **The picture** is `bf-content/src/fighters/contra_alto_clarinet/`: `draw.rs` the pixel kit (clips, paper, stamp
+  letters), `clips.rs` the chain, `stamp.rs`, `meeting.rs`, `shredder.rs` (the paper floor is painted into the canvas
+  with the canvas's own light, so it reads in every arena; the shredded ball is the enemy's own pixels cut in strips)
+  and `finale.rs` (EMPLOYEE OF THE MONTH with its running gag of notes, the pink slip, its own shards, the VS card's
+  note). What the K.O. stops does not vanish with it: each move's `finish` lets its machine, magnet or stamp stand
+  through the hit-stop and leave. It brought two opt-in look hooks: `canvas_hidden` (its paint covers the floor whole,
+  so an arena's floor marks are not dimmed through it) and `hides_shard` (no splinters over the winner's portrait). Its name is the longest of
+  all: two lines on the VS card (`names::card_lines`) and CONTRA-ALTO CL. on the HUD (`names::hud`).
+- **The sound** is `sound.rs` on its own voice, Ca1 on the reed engine (`reed.rs` tests it between the bass clarinet and
+  the contrabass clarinet). Its chain climbs the odd partials of its closed tube, a clip a partial, and the yank brings
+  the chord home.
+- **Balance.** Its hits are the design's times 1.7 (`TUNE`) and it is frail, every hit on it counting 1.72 times
+  (`FRAIL`, through the ball's `guard`). `ballfight pairs --only "CONTRA-ALTO CLARINET" --dmg 0.45 --seeds 12`: 63%, 1%
+  without a K.O., the K.O. at 32 s on average.
+- **It holds its spot while the chain is taut** and while the enemy is in the air (`Mode::Taut` and `Mode::Yank` keep
+  `at`; `contralto::hauls`), and the SYNTH's cables snap against it. The enemy is placed a chain's length from the
+  fighter, so whatever drags the fighter towards the enemy drags the enemy along: the SYNTH's cable once ran both out of
+  the ring that way. The test is `it_sits_fast_while_the_chain_is_taut`. Its shredder takes the enemy past the ropes on
+  purpose, for 2.4 beats, so `tests/all_pairings.rs` allows its enemy 55 frames out there (`TAKES_OUT`), and
+  `tests/second_edition.rs` does not count the time the shredder has it (`shredded`).
+- **The Classic sound lock** gained BASS RECORDER v CONTRA-ALTO CLARINET (the Bass Recorder's partner moved from the PIANO to it).
+  Its line in `golden/classic-windows.txt` was written on Linux: if `classic_golden` asks for another on the PC, write that.
+
+### The Cimbasso, the seventh fighter born reworked (Dec 22)
+
+One of the ten fighters the owner asked for on Dec 22 with no pick rounds: its world and moves were chosen by its own
+brainstorm (five pitchers, two critics), written down in `2026-12-22-cimbasso-fighter-design.md`. The Cimbasso lives in
+two places, the opera pit and the film studio, so what it throws is **scenery**: painted house fronts that fall on the
+enemy, and whoever stands where the open window lands is safe. It has one form, everything it does is its brain file.
+
+- **The engine** is `bf-sim/src/brain/cimbasso.rs` with `cimbasso/glass.rs`, `doors.rs` and `house.rs` (tests in
+  `cimbasso/tests.rs`). HOUSE DOWN: a front comes up with a clack on the second or fourth beat, the Cimbasso drives it
+  ahead of itself, blows, and it lands a beat later on the strong beat: wood hits and throws, the window spares (its
+  shutters clap instead). An enemy that slips in close, on its own side of the front, gets the oldest gag there is: it
+  breathes IN and the house comes down over both of them, the window round the Cimbasso (`Front::back`). Every fourth
+  front hangs half way until a second note, about one in five is lined up to spare, a hard knock topples one the wrong
+  way (never two running), and every hit builds a taller house: cottage, town house, saloon, tenement, castle, palace.
+  MIND THE GLASS (two stagehands carry a pane across, the enemy goes through it into the ropes and back through the
+  second), WRONG DOOR (five doors: batted in at one, out at another, three times, then the last door falls on it) and
+  FULL HOUSE (under 250 HP: an opera house goes up storey by storey behind the far ropes and comes down over the whole
+  ring; the Cimbasso holds the one lit square). The specials go one at a time and a front that only stands folds away
+  for them. That counts both fighters in a mirror match: two Cimbassos that ran at each other would each aim at where
+  the other just went and leave the ring within a few steps. A run at an enemy never leaves the ropes; one that stands
+  against them is met from beside it (`open_side`). Its roster kinds (`falling_set`, `mind_glass`, `wrong_door`, `full_house`) carry only names; every number is
+  a constant in the brain files, and the picture and the sound work from its own events (`cs_*`, `cg_*`, `cd_*`,
+  `ch_*`, listed at the top of each file).
+- **The picture** is `bf-content/src/fighters/cimbasso/`: `flat.rs` draws any painted board in space with thickness,
+  a front and a back, holes and planks that drop away; `art.rs` paints the six houses and their rooms, `fronts.rs`,
+  `glass.rs`, `doors.rs` and `theatre.rs` are the four moves, `men.rs` the stagehands, `bits.rs` chips and dust. The
+  numbers it shares with the engine are copied in `nums.rs` and held to it by `bf-harness`'s `cimbasso_numbers` test.
+  What lies past the ropes breaks off there, and the shadows have a lit edge so that they read on dark floors (Neon
+  Grid). Camera facts for scenery: a front that falls up the screen keeps its painted face, one that falls toward the
+  camera shows its back (so there is a room painted there), and nothing may fall straight sideways, where it is a line.
+- **The sound.** `sound.rs` and `noises.rs` (clack, creak, slam, glass, doors, applause); its instrument is `voice.rs`,
+  Ci1 on the brass engine with every technique, built without a listening round, for the owner's ear; `braaam.rs` is
+  the film-trailer note under the falls. Its Composer 2 sheet is in `composer2/idiom/brass.rs`.
+- **The model** (`scripts/models/cimbasso_model.py`, photos and notes in `reference/models/cimbasso/`) was made from
+  seven Commons photos.
+- **Balance.** Untuned it won 97%. Its hits are about an eighth weaker and it is frail, every hit on it counting 1.7
+  times (`FRAIL`). `ballfight pairs --only CIMBASSO --dmg 0.45 --seeds 12`: 58%, 2% without a K.O., the K.O. at 32 s
+  on average. Of its houses about 60% hit, 8% spare, 16% miss and 16% are knocked over the wrong way. BASS DRUM,
+  DRUMS, TUBA, TURNTABLES and VIOLIN beat it every time.
+- **The Classic sound lock** gained CIMBASSO v PIANO (the list wraps round to its first name).
+
+### The Bass Flute, the eighth fighter born reworked (Dec 22)
+
+The owner asked for ten new fighters at once, each brainstormed by its own thread's subagents instead of with them and
+built up to the merge. Turn a bass flute over and it is an umbrella: a silver shaft with a J for a handle, carried by a
+polite gentleman in a bowler hat. The design, how it was argued and what was cut:
+`docs/studio/2026-12-22-bass-flute-design.md`. Boxing only (the owner's rule of Dec 22 for new fighters).
+
+- **The engine** is `bf-sim/src/brain/bflute.rs` with `bflute/cloud.rs`, `flight.rs` and `storm.rs`: HOOK AND POP (a
+  loop of one bar: the J catches the enemy on beat 4 and swings it round, and the canopy pops open in its face on the
+  1; a landed pop turns three of the eight panels crimson, a blow on the open canopy one, and with all eight the next
+  is the BIG POP), JUST YOU (a private raincloud, the lent umbrella, and one drop as big as a ball), UP AND AWAY (the
+  J carries the enemy off over the edge of the picture and back in on the other side, where the umbrella turns inside
+  out) and ONE DROP (under 250 HP: eight umbrellas as one wall, sweeping the enemy into both ropes and opening round
+  it as a flower). Its specials start on a bar's first beat, one at a time, and end just before one, so the pop is
+  always on the 1. Its roster kinds (`umbrella`, `private_cloud`, `up_and_away`, `one_drop`) carry only names; every
+  number is a constant in the brain files, and the picture and the sound work everything out from the moves' own
+  events (`bf_*`, listed at the top of each file). What the J carries is `Ball::held`.
+- **The picture** is `bf-content/src/fighters/bass_flute/` (`mod.rs` says which file is what). The shaft of the umbrella
+  is the fighter's own model, turned; the canopy is drawn from eight ribs in space (`kit.rs`), so it can open, tilt,
+  turn inside out and show its lining. The beats in `cloud.rs`, `flight.rs` and `storm.rs` are the engine's: change both.
+  How high anything is, and that they leave the picture, is only the picture's. On near-black floors puddles and cloud
+  take a light edge and the whole wet floor a blue sheen (`dark_floor()`): a wet floor only darkens, and Neon Grid is
+  dark already.
+- **The sound.** Every noise of its moves is one a flute makes: tongue rams, key slams, jet whistles, whistle tones,
+  flutter and breath (`sound.rs`); a new optional hook of the `Sound` trait, `give_way`, lets it take the band down for
+  the freeze and the hush. Its instrument is Bf1 on the flute engine (`voice-engine-2-instruments.md`, "The bass
+  flute"), built without a listening round and waiting for the owner's ear. Its Composer 2 sheet is in
+  `composer2/idiom/flutes.rs`.
+- **Balance.** It lands one blow a bar where others land four, so its hits are big (`TUNE` 2.42) and it is frail
+  (`FRAIL` 2). `ballfight pairs --only "BASS FLUTE" --dmg 0.45 --seeds 12`: 64%, 0% without a K.O., the K.O. at 37 s
+  on average. ALTO SAX, BARI SAX, DRUMS and FLUTE beat it every time, CONTRA-ALTO CLARINET nearly.
+- **The Classic sound lock** gained CIMBASSO v BASS FLUTE.
+
+### The Bass Trombone, the ninth fighter born reworked (Dec 22)
+
+Another of the ten without pick rounds. Five designers put the same idea first: in Mozart's Don Giovanni the trombones play
+only when the statue of the dead Commendatore speaks. So it is THE STONE GUEST, the politest fighter in the ring, arranging
+your funeral while you are still fighting. Two rounds of critics (an artist, a fight designer, a director) took the built fighter
+apart. Design and what they changed: `2026-12-22-bass-trombone-design.md`. Boxing only; no classic form.
+
+- **The engine** is `bf-sim/src/brain/btrombone.rs` with `btrombone/wreath.rs`, `monument.rs` and `laugh.rs` (tests in
+  `btrombone/tests.rs`): TOMBSTONES (the enemy's own grave slides after it and locks, a curved row of stones shoots up from the
+  ball to it, a tap on the smallest, and they fall on each other one at a time, the biggest on beat 3; a tapped row cannot be
+  stopped; it grows with the hits it lands), CONDOLENCES. (a stone wreath thrown over the enemy like a quoit wobbles like a coin,
+  stops dead, claps flat; quicker the second time, two wreaths from the third), MIND THE STEP. (drums carry the enemy up as a
+  statue, the ball shoots the bottom ones out from under it, goes through what is left, and the enemy hangs over nothing for a beat)
+  and LAST LAUGH! (under 250 HP, once: a row falls against a hooded giant and it holds, the enemy laughs, the second row
+  wakes it, and its hand comes down on a slide for an arm; the enemy lies flat under it). It keeps to the bar line: a
+  row that would start in mid bar waits when a special is due by the next one, and `holds` keeps the enemy from starting a special
+  while it stares at the hand. Its roster kinds (`tombstone`, `wreath`, `monument`, `last_laugh`) carry only names; every number is a
+  constant in the brain files, and the picture and the sound work everything out from the moves' own events (`gs_*`, listed at the
+  top of each file).
+- **The picture** is `bf-content/src/fighters/bass_trombone/`: `stone.rs` is a small kit of real solids (convex blocks with
+  bevels, turned in space, lit by the ring's spotlight, veined, inked, with a true shadow), and everything is made of it: `row.rs`,
+  `wreath.rs`, `monument.rs`, `laugh.rs` (giant and hand), `skyline.rs` (a headstone outside the far ropes for every row that
+  lands) and `finale.rs` (HERE LIES and the loser's name; its own end is MINE.). `portrait.rs` carves the enemy's own model into the
+  stones, `words.rs` cuts words into marble plaques. The VS card's panel is a graveyard whose rows fall and get up again, and a
+  hooded figure in the corner opens its eyes once (`shared/panels.rs`). It brought opt-in look hooks to `bf-picture` (the late
+  banner of LAST LAUGH!, bodies drawn between the balls), all nothing for the others.
+- **The sound** is `sound.rs` on its own voice, Bn1 on the brass engine (`voice-engine-2-instruments.md`), built without a listening
+  round and waiting for the owner's ear. The row is a line of tongued low notes a semitone apart, one a stone; the wreath lands on a
+  three-part Amen; the drums are a chord built up and taken down; the giant's first row stops short of the low B, which a bass
+  trombone has only with its second valve, and the second row has it. What sounds while the band is silent (`Out::Alone`) goes on
+  the effects' bus after the hush: the mix sets a fighter's level by how far its own bus stands over the band, so three
+  seconds of horn over a silent band had turned it down by up to 5 dB for the rest of the fight. A fighter that hushes the band
+  has to do the same.
+- **The model** (`scripts/models/bass_trombone_model.py`) names its parts and stops when two that are not joined come within 3 px.
+- **Balance.** Its hits are the design's times 1.3 (`TUNE`) and it is frail, every hit on it counting 1.75 times (`FRAIL`).
+  `ballfight pairs --only "BASS TROMBONE" --dmg 0.45 --seeds 12`: 61%, 2% without a K.O., the K.O. at 39 s on average. BASS DRUM,
+  BASS FLUTE, CLARINET and HARP beat it every time.
+- **The Classic sound lock** gained BASS TROMBONE v PIANO (the list wraps round to its first name).
+
+### The Alto Clarinet, the tenth fighter born reworked (Dec 22)
+
+One of the ten fighters the owner asked for on Dec 22 with no pick rounds. A player's place in a band is its "chair",
+and wind bands of the 1940s debated taking the alto clarinet's away, so it brought its own: it hits the enemy with a
+chair, sits it down in it, and the chair throws it out. ALTO is also what stop signs say in Mexico and Central America, so a
+red ALTO! octagon stops the music. The design and its brainstorm: `2026-12-22-alto-clarinet-design.md`. Boxing only.
+
+- **The engine** is `bf-sim/src/brain/alto_clarinet.rs` with `alto_clarinet/chairs.rs`, `reaction.rs` and `first.rs`
+  (tests in `alto_clarinet/tests.rs`). TAKE A SEAT: the WHACK on a strong beat, the seat under the enemy a beat later, the
+  way out a beat after that. Every WHACK that lands gets it a better seat (`Seat`: folding chair, office chair, recliner, sofa).
+  MUSICAL CHAIRS (both run round two chairs; one goes, ALTO! stops the band, and the last chair has two endings, by who
+  is nearer), CHAIR REACTION (nine chairs round the ring fall like dominoes, the biggest on the enemy) and FIRST CHAIR
+  (under 250 HP: a folding chair as big as the ring snaps shut on the enemy, the band stops, the clarinet plays five
+  notes alone, and the enemy is thrown at the phone's glass). One special at a time; everything that holds the enemy
+  checks every step that nothing else drives it, and a test holds that against every other fighter. Its roster kinds
+  (`seats`, `musical_chairs`, `chair_reaction`, `first_chair`) carry only names; every number is a constant in the
+  brain files, and the picture and the sound work from its own events (`ac_*`, listed at the top of each file).
+- **The picture** is `bf-content/src/fighters/alto_clarinet/`. Its seats are real low-poly models (`seats.rs`) that
+  fold, spin, recline, tumble and open: `mesh.rs` is a small painter of its own, in the ring's camera, with a depth
+  buffer, hard-banded chrome and an ink line. A frame's seats are drawn once into a sheet and laid on the picture pixel
+  by pixel against its depth, so a ball sits **in** a chair and a leg passes in front of it. `lab.rs` says what is
+  where at a time `t` (a file for each special in `lab/`), `scenes.rs` has the two endings, SEAT TAKEN and CHAIR
+  REMOVED. Its numbers are the engine's, copied: change both. It is a dark fighter, so it brought one opt-in look hook,
+  `wins_colour` (its WINS! and its name on the HUD are a lighter green).
+- **The sound.** `sound.rs`: a figure climbs a chord note further for every better seat (3, 5, 7, 8), so the promotion
+  is a tune; MUSICAL CHAIRS runs round to *Pop Goes the Weasel*; the solo stops on the leading note, and its victory
+  plays the note that was missing. The chairs' own noises stay out of 150 to 1500 Hz, which is the clarinet's. Its
+  instrument is Acl1 on the reed engine (Ac1 is the accordion's), built without a listening round, for the owner's ear;
+  its Composer 2 sheet is in `composer2/idiom/reeds.rs`.
+- **The model** (`scripts/models/alto_clarinet_model.py`, photos and notes in `reference/models/alto_clarinet/`) was
+  made from nine Commons photos.
+- **Balance.** Two hits a bar and frail, every hit on it counting 2.2 times (`FRAIL`). `ballfight pairs --only "ALTO
+  CLARINET" --dmg 0.45 --seeds 12`: 51%, 0% without a K.O., the K.O. at 36 s on average. ALTO SAX, CONTRABASSOON, DRUMS,
+  HARP, SOPRILLO SAX, TIMPANI and TROMBONE beat it every time.
+- **The Classic sound lock** gained BASS TROMBONE v ALTO CLARINET (the Bass Trombone's partner moved from the PIANO to it).
+
+### The Sarrusophone, the eleventh fighter born reworked (Dec 22)
+
+Another of the ten the owner asked for without pick rounds ("do not wait for me - go all the way up until merging"):
+five designers worked three rounds, four of them came to the same idea on their own. Design:
+`2026-12-22-sarrusophone-design.md`. Hardly anyone has built the instrument since about 1930, so it is EXTINCT: a T. rex
+skeleton with the glass ball in its ribs, whose fight runs the dinosaurs' story backwards (bones, rock, dinosaur). One
+form; everything it does is its brain file. Boxing only.
+
+- **The engine** is `bf-sim/src/brain/sarrus.rs` with `sarrus/baby.rs`, `amber.rs` and `meteor.rs` (tests in
+  `sarrus/tests.rs`): STOMP STOMP CHOMP (left foot, right foot, a bite on three, and the tail bats the enemy into the
+  ropes on four; the tail is the score, two to eight bones: a bite that lands adds one, a solid hit knocks one onto the
+  floor to be picked up again; a bite that misses near a rope bites the rope and is fired back; a hard hit in the wind-up
+  knocks the skull off; an enemy that slips behind it gets the tail at once), BABY TEETH (an egg, a small skeleton with
+  the shell for a hat that hangs on the enemy by its teeth, a tug of war, POP; a bigger one each time), STUCK IN AMBER (a
+  drop of amber sets round the enemy, the arms are too short to push it, so the tail bats the block into the ropes, and
+  again as it comes back) and METEOR SNACK (under 250 HP: it catches the rock in its jaws, ploughs back under the push,
+  crunches it, and it beats in its ribs as a heart while the skin grows back; ROAR, and it is alive to the end, biting
+  twice as often). The specials go one at a time and it comes alive once a fight; from level 3 the first amber goes before
+  the next egg. The amber takes hold of anybody: a hopper or a walker is plucked out of its step (`pluck`), and a TUBA or
+  a CELLO in the block can neither swallow nor hold (`quiet`). Its strides and the tail's throws vary with the fight's own
+  dice (`SWAY`, `SHORT`, `WILD`), or every seed of a pair ended alike and the app's Auto-balance could not even it. Its
+  roster kinds (`trex`, `hatchling`, `amber`, `meteor`) carry only names; every number is a constant in the brain files,
+  and the picture and the sound work everything out from the moves' own events (`sx_*`, listed at the top of each file).
+  `brain/pacing.rs`' `HELD` knows its grips.
+- **The picture** is `bf-content/src/fighters/sarrusophone/`: a jointed skeleton, not sprites. `rig.rs` turns every bone (a
+  tapered rod in three flat tones) with the body and draws them far to near on the little pixel canvas of `canvas.rs`;
+  `poses.rs` the key poses, `track.rs` which pose it is in at a time and where its feet stand; `props.rs` prints, dust,
+  dropped bones, the loose skull, the comic words; `hatch.rs`, `amber.rs` and `meteor.rs` a special each. The words stand
+  under the balls, because the HP rings are drawn over everything. It brought two opt-in look hooks: `before_rings` (its
+  body passes in front of the HP rings) and `hud_alias` (its bar reads SARRUSOSAURUS once it is alive). A win: it lays one
+  more egg, and what hatches from that one is alive. A loss: the skeleton falls apart, bone by bone. Its VS-card panel is
+  a trackway of three-toed prints in layered rock (`shared/panels.rs`).
+- **The sound** is `sound.rs` on its own voice, Sr1 on the reed engine (`voice-engine-2-instruments.md`; the rattle of the
+  blades, the roar of a loud wave down a metal cone), built without a listening round and waiting for the owner's ear.
+  Its tail bones are a xylophone's, as in Saint-Saens' Fossils. Its Composer 2 sheet is in `composer2/idiom/reeds.rs`.
+- **Balance.** It is braced against a second broken bar in a row (`BRACED`), or quick fighters would never let it bite, and
+  it is frail, every hit on it counting 1.4 times (`FRAIL`). `ballfight pairs --only SARRUSOPHONE --dmg 0.45 --seeds 12`:
+  62%, none without a K.O., the K.O. at 33 s on average. ALTO SAX, BASS DRUM, BASS RECORDER, CLARINET,
+  CONTRA-ALTO CLARINET, FLUTE, ORGAN and TROMBONE beat it nearly every time.
+- **The Classic sound lock** gained SARRUSOPHONE v PIANO (the list wraps round to its first name).
+
 ### The French Horn, the fourth reworked fighter (Dec 9)
 
 Design and the owner's picks: `2026-12-09-horn-rework-design.md` (RA1 the flamethrower, RS1 the backdraft, RR2 the
@@ -936,6 +1204,43 @@ writes the music turn by turn (only the shooter's side plays; the band keeps the
 (its own arenas, when they come, get a rule of their own). It must not change any boxing arena drawing, nor anything
 else of boxing: boxing's fights, files, frames, sound and searches stay byte for byte as they were.
 
+- **Who it offers.** Each game offers only the fighters it has moves for, because new fighters go to Boxing first
+  (Aedan, Dec 22, 2026: "For future reference when adding new fighters, it will only be to the Boxing mode first. They
+  can be added to the other modes when I ask."). One function says who has moves in which game, each game from its own
+  kits: `bf_content::has_moves(game, fighter)` (`bf-content/src/moves.rs`), in Boxing the whole roster, in Bar Fight the
+  fighters in `bf_barfight::kit::KITS`, in Stage Dive those in `bf_stagedive::kit::KITS` (a Stage Dive is asked about
+  everyone in it, not only its pair). Nothing else works it out: the app's roster carries the answer
+  (`RosterEntry::has_moves`, filled once in `engine/content.rs`) for the desk's fighter list, the autopilot, the request
+  list and whatever starts by itself, the engine asks it for every draft and job, and `ballfight` for every fight file
+  it is given and every pair it lists. A fighter without moves is left out of a game's lists ("1 fighter is Boxing only
+  for now."). A pair that has one is never changed: it stays, says why it cannot be played (`wording::no_moves`), and
+  nothing is searched, balanced or rendered for it. A new game answers in the `match` of `has_moves` and with its words
+  in the two `no_moves` (`moves.rs` and the app's `wording.rs`); nothing builds until it does.
+- **Giving a fighter its moves here,** only when Aedan asks for it. The Voice's commit, `8ac7c0e4d`, is the example.
+  1. Its rows: its attack at the end of `docs/studio/bar-fight/attacks.csv`, and its LV2, LV3 and LOW, in that order, at
+     the end of `specials.csv`: its four Boxing moves in the tables' own words for flights, landings and forms. Its name
+     there is its roster key in any capitals (only HORN goes by another, "French Horn"). The design's text and its
+     Appendices A and B get the same rows and the new counts.
+  2. The counts of kits: in `studio/tools/bar_fight/make_table.py` (50 in the table's heading, 50 and 150 in `main`),
+     `bf-barfight/src/kit.rs` (`KITS`, `powered`, the test `form_counts`), the tests of `bf-barfight/examples/tune.rs`
+     (350 is 7 times the kits) and `LOOKS` in `bf-picture/src/page/looks.rs`.
+  3. The table: `python3 studio/tools/bar_fight/make_table.py` writes `bf-barfight/src/table.rs`. It takes the hits, the
+     counts and what passes cover from the rows' words, so read the new kit there; what the words get wrong goes in the
+     script's `HAND`.
+  4. Its power, from `studio/`: `cargo run --release -p bf-barfight --example tune -- --only <FIGHTER> --write` (about a
+     minute) writes its line in `bf-barfight/data/power.json`. The win share it prints last is to be between 0.47 and
+     0.53. Every other power stays as it is, so no other Bar Fight match changes; `--write` without `--only` tunes
+     every fighter again, which changes them all.
+  5. Its shots' look: a row in `LOOKS`, with a `Glyph` that says its attack (a new one if none does) and as many shots
+     as the attack has hits. What a trap leaves on a ball and what a crash drops, where its words name a thing, are in
+     `trap_glyph` and `crash_glyph` beside it.
+  6. A match of its own in `EXTRA` of `bf-picture/src/page/tests.rs`, from a seed in which it fires all three specials
+     and a K.O. comes (`ballfight story <file> --seed N` names both). Choose it after the power, which is part of the
+     match. `PAIRED` stays as it is, so the matches that other tests name keep their places.
+  7. The tests, in release: `-p bf-barfight`, `-p bf-picture --lib page::`, and `-p bf-content` with `--test bar_kits`
+     and `--test bar_picture`. Then look at its shot, its three specials and its cards
+     (`ballfight frame <file> --t SECONDS --out <file.png>`), and say in its own section of this file what it got, as
+     "The Voice" does. The app and `ballfight` offer it by themselves.
 - **The fight file.** `game = "bar_fight"` (`bf_core::fightfile::Game`; a file without it is boxing) and a
   `[bar_fight]` table: `balls` (1 to 4), `cover` and `mix` (0 to 1; the desk's Balls a side and its Page row's Cover
   and Mix sliders; `BarSettings::DEFAULT` is 3, 0.5 and 0.5). Both are format 2 and written only for a Bar Fight, so
@@ -957,7 +1262,7 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     wrap them and answer as before.
   - `bf-picture`: `page/` (the paper, the follow cam, the shots, balls and specials, the top bar, beat dots and
     numbers, the mini-map, the line-up and winner cards: a `BarPicture` from a `Match` and its `BarArt`;
-    `preview.rs` is the desk's empty page).
+    `preview.rs` is the desk's empty page). How it all looks, and which file draws what, is "The look" below.
   - `bf-sound`: `music/bar.rs` (`BarScore`, `score_bar`) and `Bed::play_bar_fight` (`traits.rs`), which the layered
     beds of `music/layers.rs` play: the groove, a kick and snare on each hit, stop time under a special's aim, a
     beat's rest and glass on a pop, the low sting, the tape stop.
@@ -967,7 +1272,7 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   - `bf-content`: `bar_soundtrack.rs` (`bar_match`, `build_bar_soundtrack`: always the theme's Composed band, then
     boxing's master), `bar_picture.rs` (`build_bar_picture`, and `FighterBall`, the one drawing of a fighter's ball,
     which the page's balls and the app's corner-card portraits share), `starter.rs` (`draft_captions_in`: "Trumpet
-    vs Tuba BAR FIGHT", "comment the next bar fight", #barfight).
+    vs Tuba BAR FIGHT", "comment the next bar fight", #barfight), `moves.rs` (who has moves in which game, above).
   - `bf-export`: `bar_job.rs` (`run_bar_job`: boxing's stages, folder, fixes and files around a Bar Fight's
     soundtrack and page, the soundtrack made beside the check frames as boxing's is) and `checks/bar.rs`
     (`hits_on_grid`, `ko_in_window`, and `pre_render`: the shared checks, then those two); `BandPlan::of_bar` in
@@ -985,12 +1290,52 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     the desk's game first (`state/health.rs`), the Boxing / Bar Fight switch on each autopilot plan row
     (`screens/autopilot.rs`, `PairShow.game`: a Bar Fight row plays 3 a side on the default cover, and the
     autopilot never switches a pair itself) and Episodes' Mode column and game chips (`screens/episodes.rs`).
+- **The look** (Dec 18 to 22; plan `docs/studio/2026-12-18-bar-fight-look-plan.md`; the look spike whose stills Aedan
+  picked from, part by part: `docs/studio/bar-fight/look-spike2.md`). Aedan wanted Boxing's art style, visual quality
+  and instrument models adapted to Bar Fight's own page and view, "not literally a one for one copy" of Boxing's
+  arena or HUD. So the page is a lit sheet of music on a desk, seen straight from above: raised, glossy ink that
+  casts shadows (`page/relief.rs` and `lit.rs`), chipped bites with scorched paper round them (`bites.rs`), Boxing's
+  glass balls with the real instruments in them (`balls.rs`), shots and specials drawn in light, each fighter's in its
+  own shape (`shots.rs`, `looks.rs`, `specials.rs`), a popped ball's glass that lies on the page to the end
+  (`shatter.rs`), and the top bar, banner, mini-map and cards on ink panels with outlined words (`skin.rs`, `hud.rs`,
+  `minimap.rs`, `cards.rs`).
+  - **It draws through the Boxing look kit**, `bf_picture::boxlook`: `page/world.rs` hands `Kit::draw` the balls, to be
+    drawn as Boxing's glass balls, and the page's own stages as the kit's `Hooks` (the lit page as the backdrop, the
+    shots and flying glass over the balls, the glows), seen through the kit's straight-down view of the follow cam; the
+    kit adds Boxing's glows, bloom and grade, and a vignette as strong as the mood's. The kit is every new mode's: do
+    not change `boxlook/` for Bar Fight, whose own drawing stays in `page/`. Boxing never calls the kit, so nothing
+    here can change a Boxing frame.
+  - **The mood is one line.** `page/mood.rs` holds every number of the light that differs between the two moods:
+    `MOOD_A`, the desk lamp Aedan picked on Dec 18, and `MOOD_B`, a stage light in a dark room. `pub const MOOD: Mood =
+    MOOD_A;` there is the one every Bar Fight is drawn in, and changing that line changes them all. Nothing else in the
+    picture asks which mood it is: a number that has to differ is a new field of `Mood`.
+  - **Shadows stay close** (Aedan, Dec 18: "the shadows should probably stay pretty close to the fighters"): on screen
+    a ball's shadow lies at most 0.3 of the ball's radius off its middle, at any zoom (`CLOSE` in `page/lit.rs`), and
+    a ball that breaks starts with the same shadow. A ball on the page is drawn with a radius of 14 pixels at the least
+    (`FLOOR_R` in `page/balls.rs`; only a weakened one sinks a little under it), so its instrument reads in a wide
+    view; the engine's ball stays 22 units.
+  - **The frame budget:** in release and on one thread, a Bar Fight frame costs at most 2.0 times Boxing's mean frame on
+    average and 3.0 times at its slowest, on the sample and on the same fight at cover 1.0 with 4 a side. Check it
+    after a change to what the page draws, with nothing else running: `cargo test --release -p bf-content --test
+    bar_frame_cost -- --ignored --nocapture` (seconds once it is built; it prints the numbers). On Dec 22 the sample
+    cost 1.51 times Boxing's mean on average and 1.77 at its slowest, cover 1.0 with 4 a side 1.52 and 1.87.
+  - **The stills:** `BF_STILLS_OUT=<folder> cargo test --release -p bf-content --test bar_look_stills -- --ignored`
+    draws the sample at five moments in both moods, at the video's size (`A_a.png` to `B_e.png`: an aim, a hit, the
+    K.O.'s close-up, the line-up card, the winner photo). Look at them after a change to the look, and before one of
+    the mood. Any other frame: `ballfight frame <fight file> --t <seconds> --up --out <file>`.
+  - **No flash:** a frame's mean brightness moves at most 8 of 255 levels to the next. The quick tests draw the closest
+    moments; after a change to the K.O.'s light, a lights-out or the camera, run the whole sweeps by hand: `cargo test
+    --release -p bf-picture --lib -- --ignored no_ko_of_the_sample_flashes a_whole_lights_out_never_flashes`.
+  - **Its tests** in bf-picture: `src/page/look_tests.rs` says how it looks, `src/page/tests.rs` what is drawn, when and
+    where, and several modules of `page/` have their own (the light, the bites, the glass). None holds the bytes of a
+    frame: they compare parts of a picture, so a change to the look that keeps its rules passes.
 - **The command line.** `sim`, `story`, `search`, `balance`, `frame`, `sound`, `check`, `render` and `hash` take a
   Bar Fight file and fight the match of its seed (`--seed N`, else the file's); `--rec`, which reads a boxing
   recording, is refused for one, and so are `frame --mute` and `sound --played`. `sim` saves the match as JSON and
   prints a line a turn, `story` draws the turns as a text turn strip, `balance --write` writes a Bar Fight's
   handicap only when the answer is in the band, and `hash` prints `left right seed winner t_ko n_turns hash`.
-  `levels`, `bench`, `moves`, `events` and `arenas` work on boxing fights only and refuse a Bar Fight in one line.
+  `levels`, `bench`, `moves`, `events` and `arenas` work on boxing fights only and refuse a Bar Fight in one line. A
+  file of a fighter its game has no moves for is refused in one line too, by all of them (`check_moves`).
   `frame` takes `--t SECONDS` as well as `--frame N` (the frame showing then, in either game): `ballfight frame
   fights/bar/trumpet_vs_tuba.toml --t 52.9 --out ko.png`.
 - **Tuning** (where the numbers live). Every one of them is part of every match: changing one changes the match a
@@ -1019,16 +1364,17 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     0.65: gone at zoom 0.6 and below, whole from 0.65, eased with the glides, ruling R48; and it gives way where a
     ball the camera frames, or a damage number's foot, would be under it, ruling R53).
 - **Tests.** The main files: bf-core `src/turns.rs` (`ko_turns_match_design_table`) and `src/fightfile/tests.rs`
-  (`boxing_text_unchanged`); bf-barfight `src/play/tests.rs`, `src/brain/tests.rs`, `src/special/tests.rs`, the
-  tests beside each module and `examples/tune.rs`'s own (`play::tests::speed` is ignored: run it by name);
-  bf-story `src/bar/tests.rs` and `tests/balance.rs`, `search.rs` and `stats.rs` (the closure forms answer as
-  boxing's did); bf-picture `src/page/tests.rs`; bf-sound the Bar Fight band's tests in `music/layers.rs`;
-  bf-content `tests/bar_kits.rs`, `tests/bar_picture.rs` and the tests in `bar_soundtrack.rs`,
-  `composer2/turns.rs` and `starter.rs`; bf-export `tests/bar_job.rs` and `src/checks/bar.rs`; bf-cli the
-  `bar_fight_*` tests of `tests/e2e.rs` (`bar_fight_whole_render`, a whole video, is ignored); bf-app the Bar Fight
-  tests of the lib (in `engine::{balance, search, takes, frames}`, `model::{story, draft}`, the `state` tests and
-  `widgets::turn_strip`), `tests/compat.rs` (saved drafts, queues, runs and history without the new keys load as
-  boxing) and `tests/ui/` (`recipe.rs`'s Mode and Page rows among them).
+  (`boxing_text_unchanged`); bf-barfight `src/play/tests.rs`, `src/brain/tests.rs`, `src/special/tests.rs`, the tests
+  beside each module and `examples/tune.rs`'s own (`play::tests::speed` is ignored: run it by name); bf-story
+  `src/bar/tests.rs` and `tests/balance.rs`, `search.rs` and `stats.rs` (the closure forms answer as boxing's did);
+  bf-picture `src/page/tests.rs`; bf-sound the Bar Fight band's tests in `music/layers.rs`; bf-content
+  `tests/bar_kits.rs` (every kit is a fighter's, each once; that a fighter has no kit is no fault),
+  `tests/bar_picture.rs` and the tests in `moves.rs`, `bar_soundtrack.rs`, `composer2/turns.rs` and `starter.rs`;
+  bf-export `tests/bar_job.rs` and `src/checks/bar.rs`; bf-cli the `bar_fight_*` tests of `tests/e2e.rs`
+  (`bar_fight_whole_render`, a whole video, is ignored); bf-app the Bar Fight tests of the lib (in `engine::{balance,
+  search, takes, frames}`, `model::{story, draft}`, the `state` tests and `widgets::turn_strip`), `tests/compat.rs`
+  (saved drafts, queues, runs and history without the new keys load as boxing) and `tests/ui/` (`recipe.rs`'s Mode and
+  Page rows among them).
   **Where they run:** CI runs them all (the release steps above) except bf-cli's `bar_fight_*` tests and bf-app's
   `tests/ui/` and `tests/guide.rs`, which run on this PC through `PC-Tests:` lines; bf-export's Bar Fight clips print a
   notice and pass where no ffmpeg is found. The interface snapshots are made on this PC only
@@ -1105,7 +1451,8 @@ vent, the player's tuning and ear; the accordion's free reeds; the bagpipe's gra
 since stage 5 the trumpet, cornet, flugelhorn, horn, mellophone, trombone, euphonium, tuba and sousaphone play the brass
 engine (`brass.rs`, the picks Tp1, Co1, Fh1, Hn1, Me1, Tb1, Eu1, Tu1, Su1: the lips a mass on a spring against the
 horn's resonances, the blare of the bore, the player's ear made offline into `brass_tune.rs`, mutes and the hand) and
-the flute and piccolo the flute engine (`flute.rs`, Fl1, Pc1: an air jet driving the tube); the VOICE (Dec 18) has a
+the flute and piccolo the flute engine (`flute.rs`, Fl1, Pc1: an air jet driving the tube; since Dec 22 the bass
+recorder too, Rc1, its chiff and its windway four more numbers); the VOICE (Dec 18) has a
 family engine of its own, the sung engine (`sung.rs`, Vo1: the folds' buzz through five vowel formants and the
 singer's ring, built without a listening round); since stage 6a the
 marimba plays the struck-body engine (`struck.rs`: a bar's modes struck by a mallet on a nonlinear spring, its
@@ -1182,16 +1529,11 @@ new fighter's fights need not match anything bit for bit. A theme is added the s
    (`personality.rs`, 2 to 4 signature motifs). Its colour is a new, unique one in the table of
    `docs/ballfight/RULES.md`.
 3. **Offer it:** add the name to `PORTED` in `bf-content/src/registry.rs`, and give it a starter pairing and a home
-   theme in `bf-content/src/starter.rs`, as the older fighters have. Give it a Bar Fight kit too, or Bar Fight refuses
-   it in plain words (`bf_barfight::BarError::NoKit`) and `bf-content/tests/bar_kits.rs` fails: its attack's row in
-   `docs/studio/bar-fight/attacks.csv` and its LV2, LV3 and low special's rows in `specials.csv`, then
-   `python3 studio/tools/bar_fight/make_table.py` (count up the 50 there, in `bf-barfight/src/kit.rs` and in the tests
-   of `bf-barfight/examples/tune.rs`), its shots' look in `bf-picture/src/page/looks.rs` (its table counts too), and a
-   match of its own among the picture tests' (`EXTRA` in `bf-picture/src/page/tests.rs`). Its Bar Fight power is 1.0
-   until it has a line in `bf-barfight/data/power.json`: tune it alone, from `studio/`, with
-   `cargo run --release -p bf-barfight --example tune -- --only <FIGHTER> --write`, and see that the win share it prints
-   is between 0.47 and 0.53. Every other power stays as it is, so no other Bar Fight match changes; `--write` without
-   `--only` retunes every fighter, which changes them all.
+   theme in `bf-content/src/starter.rs`, as the older fighters have. That puts it in Boxing, and **a new fighter goes to
+   Boxing first** (Aedan, Dec 22, 2026): it needs nothing for Bar Fight. That game has no moves for it, so it does not
+   offer it anywhere, says "Boxing only for now" where somebody looks for it, and none of its tests asks for a kit. Add
+   nothing there until Aedan asks for the fighter in that mode; the steps are then in the Bar Fight section, "Giving a
+   fighter its moves here".
 4. **Proof, small:** a short test file like `studio/crates/bf-sim/tests/violin_quick.rs` (its fights against 3 or 4
    different fighters run to the end and a K.O. happens in a normal share of seeds), run with
    `cargo test -p bf-sim --test <slug>_quick`; `cargo test -p bf-content` (the registry and personality tests take
@@ -1230,14 +1572,15 @@ fighter_<slug>` (and with `-- --include-ignored`), `cargo test --release -p bf-s
 
 - **The render fixes what a check would fail instead of stopping** (Aedan, Nov 18, 2026: "All tests that would
   make the render fail should be fixed rather than just stopping the render"). `bf-export/src/fix.rs` holds the
-  fixes and its table: the lens's sharp zone is widened where a fighter would be blurred (focus), when the safe-zone
-  check fails the count-in is kept inside the safe zone and the checks run again (this cures FIGHT! at 138 BPM; anything
-  still sticking out is only noted: the safe zone never stops a render, Aedan, Nov 22, 2026), a fighter covered by the music is turned up there, and where 12 dB is not enough the music is turned down there too (band), the loudness is evened out (levels), the
-  loop point's sound and picture are joined, flashes are softened (on the checked stretch and, by a guard, on every
-  frame given to ffmpeg), and a finished file that fails its own checks (or an ffmpeg that stops) is made once more
-  with the flashes held one under the rule. Each fix leaves a passing video exactly as it was and adds a sentence
-  to its check's summary. **No check stops a render** (Aedan, Dec 2, 2026, after the band check stopped a TUBA vs
-  SOUSAPHONE render): a check that still fails after its fix (and the finished file's one re-make) is only noted
+  fixes and its table: when the safe-zone check fails the count-in is kept inside the safe zone and the checks run again
+  (this cures FIGHT! at 138 BPM; anything still sticking out is only noted: the safe zone never stops a render, Aedan,
+  Nov 22, 2026), a fighter covered by the music is turned up there, and where 12 dB is not enough the music is turned
+  down there too (band), the loudness is evened out (levels), the loop point's sound and picture are joined, and a
+  finished file that fails its own checks (or an ffmpeg that stops) is made once more with the flashes held one under
+  the rule. Focus and flashes have no check and no fix since 1.31.0: there is no lens blur since 1.30.0, and a guard on
+  every frame given to ffmpeg keeps the flash rule. Each fix leaves a passing video exactly as it was and adds a
+  sentence to its check's summary. **No check stops a render** (Aedan, Dec 2, 2026, after the band check stopped a TUBA
+  vs SOUSAPHONE render): a check that still fails after its fix (and the finished file's one re-make) is only noted
   and the video is made anyway, under either arrangement (`checks::never_stop`, in `job.rs`); the app's Music view
   notes it the same way, so a take is never kept off the queue by a check. Only a fault that leaves no video (a
   frame that cannot be drawn, ffmpeg stopping) still stops it. The band check never measures a fighter against its

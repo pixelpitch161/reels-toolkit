@@ -23,18 +23,25 @@ pub mod striker;
 pub use abilities::{AbilityCfg, AbilityKind, AbilitySettings, SlowCfg};
 pub use blade::{BladeCfg, BladeMode, MAX_FRETS0};
 pub use kinds::bumpers::BumpersCfg;
+pub use kinds::falling_set::FallingSetCfg;
 pub use kinds::hammer_throw::HammerThrowCfg;
 pub use kinds::hertz::HertzCfg;
 pub use kinds::karaoke::KaraokeCfg;
 pub use kinds::levers::LeversCfg;
+pub use kinds::paperclips::PaperclipsCfg;
 pub use kinds::pick::PickCfg;
+pub use kinds::playback::PlaybackCfg;
 pub use kinds::plunger::PlungerCfg;
 pub use kinds::rings::RingsCfg;
+pub use kinds::seats::SeatsCfg;
 pub use kinds::serpent::SerpentCfg;
 pub use kinds::sticks::SticksCfg;
 pub use kinds::swarm::SwarmCfg;
+pub use kinds::tombstone::TombstoneCfg;
+pub use kinds::trex::TrexCfg;
 pub use kinds::triad::TriadCfg;
 pub use kinds::tuonela::TuonelaCfg;
+pub use kinds::umbrella::UmbrellaCfg;
 pub use kinds::{
     anchor::AnchorCfg, combo::ComboCfg, crowd::CrowdCfg, drill::DrillCfg, echo::EchoCfg, grapple::GrappleCfg,
     jump::JumpCfg, kettles::KettlesCfg, lightning::LightningCfg, line::LineCfg, mallets::MalletsCfg, mortar::MortarCfg,
@@ -148,7 +155,7 @@ pub const OLDER_ABILITY_KINDS: [(&str, bool); 9] = [
 
 /// The weapon kinds of the fighters made from scratch in the Studio (no Python kit reference), each with its module's
 /// `PORTED`, as [`OLDER_WEAPON_KINDS`].
-pub const NEW_WEAPON_KINDS: [(&str, bool); 19] = [
+pub const NEW_WEAPON_KINDS: [(&str, bool); 26] = [
     ("plunger", kinds::plunger::PORTED),
     ("mallets", kinds::mallets::PORTED),
     ("swarm", kinds::swarm::PORTED),
@@ -166,12 +173,19 @@ pub const NEW_WEAPON_KINDS: [(&str, bool); 19] = [
     ("rings", kinds::rings::PORTED),
     ("hammer_throw", kinds::hammer_throw::PORTED),
     ("karaoke", kinds::karaoke::PORTED),
+    ("playback", kinds::playback::PORTED),
+    ("paperclips", kinds::paperclips::PORTED),
+    ("falling_set", kinds::falling_set::PORTED),
+    ("umbrella", kinds::umbrella::PORTED),
+    ("tombstone", kinds::tombstone::PORTED),
+    ("seats", kinds::seats::PORTED),
+    ("trex", kinds::trex::PORTED),
     ("pick", kinds::pick::PORTED),
     ("triad", kinds::triad::PORTED),
 ];
 
 /// The ability kinds of the fighters made from scratch in the Studio, each with its module's `PORTED`.
-pub const NEW_ABILITY_KINDS: [(&str, bool); 50] = [
+pub const NEW_ABILITY_KINDS: [(&str, bool); 71] = [
     ("derby", abilities::derby::PORTED),
     ("stoptime", abilities::stoptime::PORTED),
     ("tremolo", abilities::tremolo::PORTED),
@@ -222,6 +236,27 @@ pub const NEW_ABILITY_KINDS: [(&str, bool); 50] = [
     ("doo_wop", abilities::doo_wop::PORTED),
     ("word_steps", abilities::word_steps::PORTED),
     ("earthquake", abilities::earthquake::PORTED),
+    ("stuck_loop", abilities::stuck_loop::PORTED),
+    ("bad_edit", abilities::bad_edit::PORTED),
+    ("greatest_hits", abilities::greatest_hits::PORTED),
+    ("take_a_number", abilities::take_a_number::PORTED),
+    ("magnet", abilities::magnet::PORTED),
+    ("shredder", abilities::shredder::PORTED),
+    ("mind_glass", abilities::mind_glass::PORTED),
+    ("wrong_door", abilities::wrong_door::PORTED),
+    ("full_house", abilities::full_house::PORTED),
+    ("private_cloud", abilities::private_cloud::PORTED),
+    ("up_and_away", abilities::up_and_away::PORTED),
+    ("one_drop", abilities::one_drop::PORTED),
+    ("wreath", abilities::wreath::PORTED),
+    ("monument", abilities::monument::PORTED),
+    ("last_laugh", abilities::last_laugh::PORTED),
+    ("musical_chairs", abilities::musical_chairs::PORTED),
+    ("chair_reaction", abilities::chair_reaction::PORTED),
+    ("first_chair", abilities::first_chair::PORTED),
+    ("hatchling", abilities::hatchling::PORTED),
+    ("amber", abilities::amber::PORTED),
+    ("meteor", abilities::meteor::PORTED),
 ];
 
 /// One fighter's roster entry.
@@ -349,6 +384,20 @@ pub enum WeaponCfg {
     HammerThrow(kinds::hammer_throw::HammerThrowCfg),
     /// Kind `karaoke` (VOICE's KARAOKE, a Studio kind), typed by `roster::kinds::karaoke`.
     Karaoke(kinds::karaoke::KaraokeCfg),
+    /// Kind `playback` (BASS RECORDER's PLAYBACK, a Studio kind), typed by `roster::kinds::playback`.
+    Playback(kinds::playback::PlaybackCfg),
+    /// Kind `paperclips` (CONTRA-ALTO CLARINET's SEE ATTACHED, a Studio kind), typed by `roster::kinds::paperclips`.
+    Paperclips(kinds::paperclips::PaperclipsCfg),
+    /// Kind `falling_set` (CIMBASSO's HOUSE DOWN, a Studio kind), typed by `roster::kinds::falling_set`.
+    FallingSet(kinds::falling_set::FallingSetCfg),
+    /// Kind `umbrella` (BASS FLUTE's HOOK AND POP, a Studio kind), typed by `roster::kinds::umbrella`.
+    Umbrella(kinds::umbrella::UmbrellaCfg),
+    /// Kind `tombstone` (BASS TROMBONE's TOMBSTONES, a Studio kind), typed by `roster::kinds::tombstone`.
+    Tombstone(kinds::tombstone::TombstoneCfg),
+    /// Kind `seats` (ALTO CLARINET's TAKE A SEAT, a Studio kind), typed by `roster::kinds::seats`.
+    Seats(kinds::seats::SeatsCfg),
+    /// Kind `trex` (SARRUSOPHONE's STOMP STOMP CHOMP, a Studio kind), typed by `roster::kinds::trex`.
+    Trex(kinds::trex::TrexCfg),
     /// Kind `pick` (BASS GUITAR's PICK TOSS, a Studio kind), typed by `roster::kinds::pick`.
     Pick(kinds::pick::PickCfg),
     /// Kind `triad` (BARITONE HORN's TRIAD, a Studio kind), typed by `roster::kinds::triad`.
@@ -397,13 +446,18 @@ impl std::error::Error for RosterError {}
 
 /// A fighter's name as the picture and the app show it, where it differs from its roster name (the key fight
 /// files, records and models use). HORN is shown as FRENCH HORN (Aedan, 2026-12-03), so it reads apart from the
-/// ENGLISH HORN; its roster name stays HORN so saved fights still load.
+/// ENGLISH HORN; its roster name stays HORN so saved fights still load. VOICE is shown as MIC (Aedan, 2026-12-22:
+/// the fighter is a stage mic); its roster name stays VOICE for the same reason.
 pub fn shown_name(roster_name: &str) -> &str {
-    match roster_name {
-        "HORN" => "FRENCH HORN",
-        other => other,
-    }
+    SHOWN_NAMES
+        .iter()
+        .find(|(roster, _)| *roster == roster_name)
+        .map_or(roster_name, |(_, shown)| shown)
 }
+
+/// Every fighter whose shown name differs from its roster name: (roster name, shown name). [`shown_name`] reads it;
+/// text written by hand (the request sheet) may use either name.
+pub const SHOWN_NAMES: &[(&str, &str)] = &[("HORN", "FRENCH HORN"), ("VOICE", "MIC")];
 
 /// The name the HORN's low-HP move is shown by from its second form on (Aedan, 2026-12-09: "Final Flick should be
 /// renamed"); its roster name, FINAL FLICK, stays form 1's, so fights made before replay with the name they had.
@@ -635,6 +689,15 @@ impl Entry<'_> {
                 Ok(WeaponCfg::HammerThrow(kinds::hammer_throw::parse(self, w)?))
             }
             "karaoke" if kinds::karaoke::PORTED => Ok(WeaponCfg::Karaoke(kinds::karaoke::parse(self, w)?)),
+            "playback" if kinds::playback::PORTED => Ok(WeaponCfg::Playback(kinds::playback::parse(self, w)?)),
+            "paperclips" if kinds::paperclips::PORTED => Ok(WeaponCfg::Paperclips(kinds::paperclips::parse(self, w)?)),
+            "falling_set" if kinds::falling_set::PORTED => {
+                Ok(WeaponCfg::FallingSet(kinds::falling_set::parse(self, w)?))
+            }
+            "umbrella" if kinds::umbrella::PORTED => Ok(WeaponCfg::Umbrella(kinds::umbrella::parse(self, w)?)),
+            "tombstone" if kinds::tombstone::PORTED => Ok(WeaponCfg::Tombstone(kinds::tombstone::parse(self, w)?)),
+            "seats" if kinds::seats::PORTED => Ok(WeaponCfg::Seats(kinds::seats::parse(self, w)?)),
+            "trex" if kinds::trex::PORTED => Ok(WeaponCfg::Trex(kinds::trex::parse(self, w)?)),
             "pick" if kinds::pick::PORTED => Ok(WeaponCfg::Pick(kinds::pick::parse(self, w)?)),
             "triad" if kinds::triad::PORTED => Ok(WeaponCfg::Triad(kinds::triad::parse(self, w)?)),
             _ => Ok(WeaponCfg::Unsupported(kind)),
@@ -750,6 +813,13 @@ impl FighterCfg {
             WeaponCfg::Rings(w) => kinds::rings::check(&e, w)?,
             WeaponCfg::HammerThrow(w) => kinds::hammer_throw::check(&e, w)?,
             WeaponCfg::Karaoke(w) => kinds::karaoke::check(&e, w)?,
+            WeaponCfg::Playback(w) => kinds::playback::check(&e, w)?,
+            WeaponCfg::Paperclips(w) => kinds::paperclips::check(&e, w)?,
+            WeaponCfg::FallingSet(w) => kinds::falling_set::check(&e, w)?,
+            WeaponCfg::Umbrella(w) => kinds::umbrella::check(&e, w)?,
+            WeaponCfg::Tombstone(w) => kinds::tombstone::check(&e, w)?,
+            WeaponCfg::Seats(w) => kinds::seats::check(&e, w)?,
+            WeaponCfg::Trex(w) => kinds::trex::check(&e, w)?,
             WeaponCfg::Pick(w) => kinds::pick::check(&e, w)?,
             WeaponCfg::Triad(w) => kinds::triad::check(&e, w)?,
             WeaponCfg::Unsupported(_) => {}
@@ -842,6 +912,13 @@ impl WeaponCfg {
             WeaponCfg::Rings(w) => return kinds::rings::main16(w),
             WeaponCfg::HammerThrow(w) => return kinds::hammer_throw::main16(w),
             WeaponCfg::Karaoke(w) => return kinds::karaoke::main16(w),
+            WeaponCfg::Playback(w) => return kinds::playback::main16(w),
+            WeaponCfg::Paperclips(w) => return kinds::paperclips::main16(w),
+            WeaponCfg::FallingSet(w) => return kinds::falling_set::main16(w),
+            WeaponCfg::Umbrella(w) => return kinds::umbrella::main16(w),
+            WeaponCfg::Tombstone(w) => return kinds::tombstone::main16(w),
+            WeaponCfg::Seats(w) => return kinds::seats::main16(w),
+            WeaponCfg::Trex(w) => return kinds::trex::main16(w),
             WeaponCfg::Pick(w) => return kinds::pick::main16(w),
             WeaponCfg::Triad(w) => return kinds::triad::main16(w),
             WeaponCfg::Unsupported(_) => return None,
@@ -907,6 +984,13 @@ impl WeaponCfg {
             WeaponCfg::Rings(w) => kinds::rings::ball_start(w),
             WeaponCfg::HammerThrow(w) => kinds::hammer_throw::ball_start(w),
             WeaponCfg::Karaoke(w) => kinds::karaoke::ball_start(w),
+            WeaponCfg::Playback(w) => kinds::playback::ball_start(w),
+            WeaponCfg::Paperclips(w) => kinds::paperclips::ball_start(w),
+            WeaponCfg::FallingSet(w) => kinds::falling_set::ball_start(w),
+            WeaponCfg::Umbrella(w) => kinds::umbrella::ball_start(w),
+            WeaponCfg::Tombstone(w) => kinds::tombstone::ball_start(w),
+            WeaponCfg::Seats(w) => kinds::seats::ball_start(w),
+            WeaponCfg::Trex(w) => kinds::trex::ball_start(w),
             WeaponCfg::Pick(w) => kinds::pick::ball_start(w),
             WeaponCfg::Triad(w) => kinds::triad::ball_start(w),
             WeaponCfg::Unsupported(_) => BallStart::default(),
@@ -963,6 +1047,13 @@ impl WeaponCfg {
             WeaponCfg::Rings(_) => "rings",
             WeaponCfg::HammerThrow(_) => "hammer_throw",
             WeaponCfg::Karaoke(_) => "karaoke",
+            WeaponCfg::Playback(_) => "playback",
+            WeaponCfg::Paperclips(_) => "paperclips",
+            WeaponCfg::FallingSet(_) => "falling_set",
+            WeaponCfg::Umbrella(_) => "umbrella",
+            WeaponCfg::Tombstone(_) => "tombstone",
+            WeaponCfg::Seats(_) => "seats",
+            WeaponCfg::Trex(_) => "trex",
             WeaponCfg::Pick(_) => "pick",
             WeaponCfg::Triad(_) => "triad",
             WeaponCfg::Unsupported(kind) => kind,

@@ -21,9 +21,11 @@ use serde_json::{Value, json};
 
 use crate::{Done, Fail, num, secs};
 
-/// Checks a Stage Dive file as this app reads it: every check of the fight file, with this app's fighter names.
+/// Checks a Stage Dive file as this app reads it: Stage Dive's moves for everyone in it, then every check of the fight
+/// file, with this app's fighter names.
 pub fn checked(ff: &FightFile, path: &Path) -> Done {
-    ff.validate(&bf_content::name_status)
+    bf_content::check_moves(ff)
+        .and_then(|()| Ok(ff.validate(&bf_content::name_status)?))
         .map_err(|e| Fail(format!("{}: {e}.", path.display())))
 }
 

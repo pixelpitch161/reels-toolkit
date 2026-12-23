@@ -389,9 +389,13 @@ impl Played {
 }
 
 /// The fight of the job's fight file, recorded, in its game (a Stage Dive's match, [`dive::job::fight`]); or why
-/// there is none (as the job's failure).
+/// there is none (as the job's failure). A job can be older than this app, so its game is asked here too whether it has
+/// moves for everyone in it ([`convert::no_moves_in`]).
 fn fight(fight_toml: &str) -> Result<(FightFile, Played), JobUpdate> {
     let ff = FightFile::parse(fight_toml).map_err(|e| not_made(&format!("This fight cannot be used: {e}")))?;
+    if let Some(problem) = convert::no_moves_in(&ff) {
+        return Err(not_made(&problem));
+    }
     let Some(seed) = ff.seed else {
         return Err(not_made("This fight file names no seed."));
     };

@@ -350,8 +350,8 @@ mod tests {
     }
 
     /// The table is the design's: every fighter by its roster key, once, with its attack's name, flight and landing,
-    /// then each special's name, level and form, all in the tables' order. The 50 are the fighters the app offers,
-    /// bf-content's `registry::PORTED`, which this crate cannot see.
+    /// then each special's name, level and form, all in the tables' order. This crate cannot see the roster: that
+    /// each is a fighter of it is bf-content's `bar_kits` to test.
     #[test]
     fn table_matches_csv() {
         let attacks = rows(ATTACKS_CSV);
@@ -371,7 +371,7 @@ mod tests {
         let mut names: Vec<_> = KITS.iter().map(|k| k.fighter).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 50);
+        assert_eq!(names.len(), KITS.len());
 
         let specials_csv = rows(SPECIALS_CSV);
         assert_eq!(specials_csv.len(), 3 * KITS.len());

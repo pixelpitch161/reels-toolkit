@@ -6,7 +6,7 @@
 //! and cracks due this turn give way after it.
 
 use crate::brain::{BrainCtx, Play, decide, give_way, holder_of};
-use crate::kit::{Kit, Level, Power, Special, kit};
+use crate::kit::{Kit, Level, Power, Special, kit, no_moves};
 use crate::lineup::{Formation, Kind, formation};
 use crate::power::{Aim, Event, What, act, push};
 use crate::record::{FighterInfo, Floor, Match, Out, TimedEvent, Turn, TurnPlay, Unlock};
@@ -76,7 +76,7 @@ impl Setup {
             for name in side {
                 match kit(name) {
                     Some(k) => kits.push(k),
-                    None => return refuse(&format!("{name} has no Stage Dive row yet")),
+                    None => return refuse(&no_moves(name)),
                 }
             }
             sides.push(kits);

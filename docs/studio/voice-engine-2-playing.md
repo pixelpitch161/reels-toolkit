@@ -195,16 +195,39 @@ tongue never touches the reed.
 | Bellows shake (ACCORDION) | `technique = Tremolo` | the bellows shaken 7 times a second |
 | Bend, wobble (ACCORDION) | `bend`, `vibrato` | the bellows pushed for a bend; a vibrato is the bellows' wobble of the level (its cents over 100 the share of the level that swings, at most 0.6) |
 
+ALTO CLARINET (Acl1) plays every clarinet technique above, with a light vibrato of its own (7 cents at 4.8 Hz), its
+growl on the root and its slaps under its fighter's WHACKs.
+
+CONTRA-ALTO CLARINET (Ca1) plays every clarinet technique above: no vibrato unless asked for, its harmonics the odd ones
+(`Harmonic(3)`, `Harmonic(5)`), its slap the short notes once a fight has warmed up.
+
 BASS SAX (Bx1) plays every saxophone technique above: its vibrato 14 cents at 4.3 Hz, its growl's buzz at 82 Hz, its
 harmonics (`Harmonic(2)`, `Harmonic(3)`) the altissimo.
+
+SARRUSOPHONE (Sr1) plays every row above but the bagpipe's and the accordion's own. It is a double reed, but it is
+also played with a single-reed mouthpiece, and Sidney Bechet slapped, smeared and growled on it in 1924, so it has the
+saxophones' slap tongue, smear and subtone too. What is its own:
+
+| Technique | Ask for it with | On the SARRUSOPHONE |
+|---|---|---|
+| Strength | `vel` | a round, dark tone when soft, a brassy roar when hard: the lip opens and the wave leans over in the metal cone (its 2 to 5 kHz rise by about 12 dB from the softest to the loudest) |
+| Tongued start | `technique = Normal` | speaks at once even at the bottom, and opens over the first quarter of a second as a half-holed bassoon note does, hollow first |
+| Growl | `technique = Growl` | the throat at 74 Hz |
+| Honk | `technique = Growl` with `accent` 1, `vel` 1 and a `scoop` from 100 to 200 cents under over 0.07 s | one bark; a `bend` of -600 cents near its end makes it drop |
+| Roar | `technique = Growl` with a `swell` from 0.25 to 1.15 | the growl opening up, held on a low note |
+| Vibrato | `vibrato` | none asked: the jaw's, 15 cents at 5 Hz; the lip's is narrower and slower (12 cents at 4 Hz) |
+| Register, harmonic | `technique = Harmonic(n)` | its own fingering is the 1st resonance up to MIDI 40, the 2nd up to 52, the 3rd above |
+| Two notes at once (a multiphonic) | `technique = Sung(n)` | the voice hums n semitones from the note; a whole chord is several notes at once, the composition system's |
+| Mutes | `mute` | none taken (as on a saxophone most of the sound leaves by the open holes, so a mute in the bell would do little): any mute but the tongue's own stops, `Choked` and `Clipped`, plays the open horn |
 
 Trills, runs, repeated tonguing, a rip and multiphonics in a row are the composition system's, made of single notes;
 a note's repeats already take turns among three slightly different takes (the breath and the player's wander).
 
 ## The brass and flutes' techniques
 
-The brass engine (TRUMPET, CORNET, FLUGELHORN, HORN, MELLOPHONE, TROMBONE, EUPHONIUM, TUBA, SOUSAPHONE) and the flute
-engine (FLUTE, PICCOLO) take the winds' fields below; this is how each sounds on them.
+The brass engine (TRUMPET, CORNET, FLUGELHORN, HORN, MELLOPHONE, TROMBONE, BASS TROMBONE, EUPHONIUM, TUBA, SOUSAPHONE,
+CIMBASSO) and the flute engine (FLUTE, PICCOLO, BASS RECORDER, BASS FLUTE) take the winds' fields below; this is how
+each sounds on them.
 
 | Technique | Ask for it with | What the engine does |
 |---|---|---|
@@ -221,7 +244,7 @@ engine (FLUTE, PICCOLO) take the winds' fields below; this is how each sounds on
 | Vibrato | `vibrato` | none asked: the player's own on notes of half a second or more (Tp1 5 cents, Tb1 4.8, Fl1 6 at 5.2 Hz, Pc1 5 at 5.8 Hz, Su1 none); 0 cents none |
 | Tongue stop, shortest note | `mute = Choked`, `Clipped` | the breath cut in 5 ms; a note of 60 ms at most |
 | Lip shake | `technique = Shake` | the lips flick to the next natural note up and back, 6.5 times a second, after 0.15 s |
-| Flutter tongue | `technique = Flutter` | the tongue rolls an R: the air cut and let go about 24 times a second |
+| Flutter tongue | `technique = Flutter` | the tongue rolls an R: the air cut and let go about 24 times a second (the bass flute's wide jet 22, nearly shut each time) |
 | Growl | `technique = Growl` | the player hums into the horn: a rough 92 Hz buzz in the breath under the note |
 | Half valve | `technique = HalfValve` | the valves half down: a choked, nasal note a little flat (Fh1 0.55, the rest 0.6) |
 | Natural note | `technique = Harmonic(n)` | brass: the n-th natural note, its fingering found to suit; flutes: the note fingered as the n-th harmonic of a lower one |
@@ -231,20 +254,43 @@ engine (FLUTE, PICCOLO) take the winds' fields below; this is how each sounds on
 | Stopped horn | `mute = Stopped` | the hand closing the bell: brassy and buzzing |
 | Whistle tone, jet whistle | `technique = WhistleTone`, `JetWhistle` | flutes: a faint pure whistle on a high harmonic; a rush of air through the tube |
 | Key clicks, air | `technique = KeyClick`, `AirTone` | flutes: the pads alone, pitched by the tube; the breath through the flute with no note |
+| Tongue ram | `technique = Slap` | flutes: the tongue shut into the mouth hole: a dark thump of the stopped tube at the note asked for (fingered a seventh higher), odd harmonics only |
 | Singing while playing | `technique = Sung(n)` | flutes: a hummed note n semitones from the played one, beating against it |
 
-A brass note over the player's reliable top (MELLOPHONE 81, EUPHONIUM 72, SOUSAPHONE 56, OPHICLEIDE and BARITONE HORN
-72), or one no lip tension sounds cleanly, is played an octave down, as a player out of reach would.
+BASS RECORDER (Rc1, the flute engine as a duct flute, since the Bass Recorder's build of 2026-12-22) takes the flutes'
+rows above, with these:
 
-OPHICLEIDE (Op1) and BARITONE HORN (Bh1) take the brass rows above, with these:
+| Technique | Ask for it with | What the engine does |
+|---|---|---|
+| Plain note | `Play::plain` | a "tu": a spit of air through the windway (the chiff, the tube's upper notes for 16 ms) and a push of held breath, then the round low tone; F3 speaks in 40 to 60 ms |
+| Strength | `vel` | its edge is where the maker put it and no lip can turn on it, so more breath is hardly louder, a little sharper at the start and airier |
+| Double tonguing | `technique = BackTongue` | a "k": half the chiff of the "t", so t-k-t-k is heard as a pair |
+| Finger vibrato (flattement) | `technique = Flattement` | a finger shading the edge of a hole: 45 cents down and back 5 times a second, never over the note |
+| Spat "t" (sputato) | `technique = Sputato` | almost only the consonant: a hard chiff and 28 ms of note |
+| Squeak | `technique = Harmonic(5)`, a `scoop` up into it | the low note overblown to a high one of the tube's |
+| Shading off | `bend` of 0 cents with `slur_from`; `bend` | the fingers slid off the holes one by one, not in steps |
+
+A lip shake and a growl need lips or a reed: on a recorder they are the plain note (its player sings into it instead,
+`Sung(n)`).
+
+A brass note over the player's reliable top (MELLOPHONE 81, EUPHONIUM 72, SOUSAPHONE 56, OPHICLEIDE and BARITONE HORN
+72, BASS TROMBONE 70, CIMBASSO 67), or one no lip tension sounds cleanly, is played an octave down, as a player out of reach would.
+
+OPHICLEIDE (Op1), BARITONE HORN (Bh1) and CIMBASSO (Ci1) take the brass rows above, with these:
 
 | Technique | Ask for it with | What the engine does |
 |---|---|---|
 | Key click (OPHICLEIDE) | `technique = KeyClick` | the pads slapped shut with no breath: the tube rings at the note fingered (on the valve brass KeyClick is a plain note) |
 | Half-opened key (OPHICLEIDE) | `technique = HalfValve` | the key half open: the muffled, unsteady note of the valves' half valve |
 | Fingering (OPHICLEIDE) | `string` | semitones under the shortest tube (all keys open): 11 the whole tube (C2's harmonics), 12 the bell key shut, under 11 a key opened |
-| Mutes | `mute` | OPHICLEIDE: none taken, any mute plays the open horn; BARITONE HORN: straight, cup, harmon (stem in and out), plunger and practice; `Stopped` and `StopMute` play the open horn |
-| Vibrato | `vibrato` | none asked: OPHICLEIDE 8 cents at 5 Hz, BARITONE HORN 7 at 5.2 Hz |
+| Mutes | `mute` | OPHICLEIDE: none taken, any mute plays the open horn; BARITONE HORN and CIMBASSO: straight, cup, harmon (stem in and out), plunger and practice; `Stopped` and `StopMute` play the open horn |
+| Vibrato | `vibrato` | none asked: OPHICLEIDE 8 cents at 5 Hz, BARITONE HORN 7 at 5.2 Hz, CIMBASSO 3.5 at 5 Hz |
+| Pedal note (CIMBASSO) | `technique = Harmonic(1)` | the open horn's own fundamental, F1 (and with the valves the notes under it): about 6 dB louder than the plain F1, which takes all five valves |
+
+BASS TROMBONE (Bn1) takes every brass row above: the slide's glides, scoops, falls and doits, flutter, growl, shake and
+natural notes, and the straight, cup, harmon (stem in and out), plunger and practice mutes (`Stopped` and `StopMute`
+play the open horn). Its half valve is one of its two valves half turned. Its own vibrato is narrow, 5 cents at 5 Hz.
+Its pedals (B flat 1 and under) are played as any other note, down to E 1 or so.
 
 ## The marimba's techniques
 
@@ -319,7 +365,7 @@ same fields. A wind takes the ones its players have and leaves the rest (a flute
 | Fall, doit, bend | `bend` (down a fall, up a doit) |
 | Tongue stop | `mute = Choked` |
 | Flutter tongue, growl | `technique = Flutter`, `Growl` |
-| Slap tongue (reeds) | `technique = Slap` |
+| Slap tongue (reeds), tongue ram (flutes) | `technique = Slap` |
 | Subtone (saxophones) | `technique = Subtone` |
 | Air tone | `technique = AirTone` |
 | Key clicks | `technique = KeyClick` |

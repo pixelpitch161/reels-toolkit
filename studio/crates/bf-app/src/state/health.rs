@@ -7,6 +7,10 @@
 //!   is in Bar Fight (ruling R52); a pair the autopilot's plan has set to Bar Fight is checked in Bar Fight before
 //!   them all, as the owner asked for it. A Bar Fight is checked at its default settings (3 a side, the default cover
 //!   and mix). The count the status bar shows (`HealthView::done` of `total`) is of the checks in the desk's game.
+//! - A pair that a game has no moves for (`ViewModel::no_moves`) is never checked in it, nor counted: its health there
+//!   is Can't make, with who is Boxing only (`ViewModel::left_out`), whatever a check once said. A Stage Dive request
+//!   is asked about everyone it names, and on a Stage Dive desk a pair without moves there is Can't make too, though
+//!   its check is boxing's.
 //! - Only while the foreground is quiet: no balance running or measuring, no search running, no video rendering,
 //!   neither the preview nor the review wall playing. When such work starts while a check runs, the check is stopped
 //!   (`Command::StopHealth`, sent once); its pair, still without a row, is the first checked again once it is quiet.
@@ -59,7 +63,8 @@ pub struct HealthView {
     pub done: usize,
     /// How many checks the lane makes in the desk's game (the status bar's count): one for each different pair in
     /// the app the request list has (in boxing on a Stage Dive desk) and each Stage Dive request's match, and in Bar
-    /// Fight one for each other pair the autopilot's plan has set to Bar Fight.
+    /// Fight one for each other pair the autopilot's plan has set to Bar Fight; none for a pair the game has no moves
+    /// for.
     pub total: usize,
 }
 
@@ -95,6 +100,11 @@ impl Check {
             extra: Extra::None,
             chip: None,
         }
+    }
+
+    /// Everyone its fight names: the pair, and a Stage Dive request's others.
+    fn everyone(&self) -> Vec<String> {
+        [&self.pair, self.extra.names()].concat()
     }
 
     /// Its match as the book keys it (`dive_key`, `chip_key`).
@@ -141,7 +151,8 @@ impl AppState {
     /// Bar Fight; then the listed requests whose pairs are in the app (two different fighters), in the list's order:
     /// a pair's request its pair in the desk's game, the one a request starts in (ruling R52; boxing on a Stage Dive
     /// desk, `checked_game`), a Stage Dive request its pair and match; then, when the desk is in Bar Fight, the listed
-    /// pairs in boxing too.
+    /// pairs in boxing too. A pair, or a Stage Dive request's match, is left out of a game that has no moves for
+    /// everyone in it.
     fn wanted_checks(&self) -> Vec<Check> {
         let mut checks: Vec<Check> = (self.plan_pairs_in(Game::BarFight).into_iter())
             .filter(|p| p[0] != p[1])
@@ -188,6 +199,7 @@ impl AppState {
                 }
             }
         }
+        checks.retain(|check| self.vm.no_moves(&check.everyone(), check.game).is_none());
         checks
     }
 
@@ -335,43 +347,67 @@ impl AppState {
         }
     }
 
-    /// Where a request for `pair` in `d`'s game starts from when this version checked the pair in that game (boxing
-    /// for a Stage Dive, `checked_game`): the handicap found, and its figures when `d` is fed the way the checked fight
-    /// was. `None` for a pair unchecked in that game or a check that could not finish.
+    /// Where a request for `pair` in `d`'s game starts from when this version checked the pair in that game: the
+    /// handicap found, and its figures when `d` is fed the way the checked fight was. `None` for a pair unchecked in
+    /// that game or a check that could not finish, and for a Stage Dive: a pair's own check is boxing's there
+    /// (`checked_game`), and a Stage Dive has no handicap and a Balance of its own.
     pub(super) fn checked_start(&self, pair: &[String; 2], d: &Draft) -> Option<([f64; 2], Option<BalanceStats>)> {
+        if d.game == Game::StageDive {
+            return None;
+        }
         let book = &self.vm.health.book;
-        let row = book.get_in(pair, checked_game(d.game), &self.vm.health.version)?;
+        let row = book.get_in(pair, d.game, &self.vm.health.version)?;
         if row.failed.is_some() {
             return None;
         }
         let same = row.fed == self.fed_words(d);
         Some((row.handicap, same.then(|| row.stats.clone())))
     }
-
-    /// Whether this version's check says the request's pair can't be made in the desk's game.
-    pub(super) fn cant_make(&self, row: &RequestRow) -> bool {
-        matches!(self.vm.health_of(row), Health::CantMake { .. })
-    }
 }
 
 impl super::ViewModel {
-    /// A request's health as the desk shows it: in the desk's game (a request starts in it; boxing on a Stage Dive
-    /// desk, `checked_game`), [`Self::health_in`].
+    /// A request's health as the desk shows it: Can't make, and who is left out, when the desk's game, the one a request
+    /// starts in, has no moves for it; else its health in that game (boxing on a Stage Dive desk, `checked_game`),
+    /// [`Self::health_in`].
     pub fn health_of(&self, row: &RequestRow) -> Health {
-        self.health_in(row, checked_game(self.draft.game))
+        let game = self.draft.game;
+        if let Some(reason) = self.request_left_out(row, game) {
+            return Health::CantMake { reason };
+        }
+        self.health_in(row, checked_game(game))
     }
 
-    /// The health of the autopilot's Stage Dive pair `pair` made as `kind` of match, its places filled by `fill`:
-    /// this version's check of that match (`chip_key`), Checking while it runs.
+    /// The health of the autopilot's Stage Dive pair `pair` made as `kind` of match, its places filled by `fill`: Can't
+    /// make, and who is left out, when Stage Dive has no moves for the pair; else this version's check of that match
+    /// (`chip_key`), Checking while it runs.
     pub fn kind_health(&self, pair: &[String; 2], kind: Kind, fill: Fill) -> Health {
+        if let Some(reason) = self.left_out(pair, Game::StageDive) {
+            return Health::CantMake { reason };
+        }
         let h = &self.health;
         let running = (h.running.as_ref()).map(|p| (p, h.running_game, h.running_dive.as_deref()));
         match_health(pair, &chip_key(kind, fill), &h.book, running, &h.version)
     }
 
-    /// A request's health in `game`: this version's check of its pair in that game (a Stage Dive request's, of its
-    /// match), Checking while it runs.
+    /// Who a request names that has no moves where it is made (`Self::left_out`): in `game`, or in Stage Dive for one
+    /// that names two teams or many fighters, whatever the game.
+    fn request_left_out(&self, row: &RequestRow, game: Game) -> Option<String> {
+        let Pair::Fighters(pair) = &row.pair else {
+            return None;
+        };
+        match &row.extra {
+            Extra::None => self.left_out(pair, game),
+            extra => self.left_out(&[pair, extra.names()].concat(), Game::StageDive),
+        }
+    }
+
+    /// A request's health in `game`: Can't make, and who is left out, when the game has no moves for its pair (a Stage
+    /// Dive request: when Stage Dive has none for someone it names); else this version's check of the pair in that game
+    /// (a Stage Dive request's, of its match), Checking while it runs.
     pub fn health_in(&self, row: &RequestRow, game: Game) -> Health {
+        if let Some(reason) = self.request_left_out(row, game) {
+            return Health::CantMake { reason };
+        }
         let h = &self.health;
         let running = (h.running.as_ref()).map(|pair| (pair, h.running_game, h.running_dive.as_deref()));
         health_in(row, &h.book, running, &h.version, game)

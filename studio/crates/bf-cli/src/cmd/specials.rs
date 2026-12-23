@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bf_content::SoundBuild;
 use bf_core::event::Value;
-use bf_core::fightfile::{FightFile, REWORK};
+use bf_core::fightfile::{FightFile, Game, REWORK};
 use bf_core::recording::Recording;
 use bf_core::roster::FighterCfg;
 use bf_core::show::Show;
@@ -265,7 +265,7 @@ fn listen(
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
     let roster = bf_content::roster();
-    let offered = bf_content::available();
+    let offered = bf_content::offered(Game::Boxing);
     let find = |name: &str| roster.iter().find(|f| f.name == name);
     if a.fights == 0 || a.dmg.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
         return Err(Fail::new("--fights and --dmg must be above 0."));

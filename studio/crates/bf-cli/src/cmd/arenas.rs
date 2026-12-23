@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use bf_content::arena_check::{self, ArenaFrames, Share};
 use bf_core::event::{Event, Value};
-use bf_core::fightfile::{EFFECTS, FightFile, REWORK};
+use bf_core::fightfile::{EFFECTS, FightFile, Game, REWORK};
 use bf_core::recording::Recording;
 use bf_export::output::png_bytes;
 use bf_picture::font;
@@ -358,7 +358,7 @@ fn roster_ko(base: &FightFile, path: &Path, name: &str, first: u64) -> Option<(F
 /// # Errors
 /// Names in `only` that are no such fighter's.
 fn checked_names(only: &[String]) -> Result<Vec<String>, Fail> {
-    let all = bf_content::available();
+    let all = bf_content::offered(Game::Boxing);
     let asked = |n: &str| only.iter().any(|o| o.trim().eq_ignore_ascii_case(n));
     let unknown: Vec<&str> = only
         .iter()
@@ -492,7 +492,7 @@ mod tests {
     #[test]
     fn every_fighter_of_the_roster_gets_a_fight_with_a_ko() {
         let base = bf_content::starter("HORN", "TRUMPET").expect("a starter fight");
-        let none: Vec<&str> = bf_content::available()
+        let none: Vec<&str> = bf_content::offered(Game::Boxing)
             .into_iter()
             .filter(|name| roster_ko(&base, Path::new("the starter fight"), name, 630).is_none())
             .collect();

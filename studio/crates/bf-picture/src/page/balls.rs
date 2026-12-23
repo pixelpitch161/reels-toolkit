@@ -1,9 +1,9 @@
 //! The balls on the page (design 5.1, 5.5, 6.2): each a glass ball the kit draws ([`glass`]: Boxing's ball with the
 //! fighter's instrument in it) at its radius through the zoom, never under [`FLOOR_R`] pixels round (a wide view still
 //! shows its instrument; ruling R66), floating over the page with its shadow under it ([`super::lit`]); the target ring
-//! closing in on the aim, a cream ring of light with four ticks and a glow ([`ring`]); a pop (the ball's ring shatters
-//! in eight shards over half a beat as a quarter rest inks in at its spot, [`pops`]; from then the rest stands there in
-//! the cover's relief, [`super::relief`]); and what happened to a ball besides damage, while it lasts. The kit's glass
+//! closing in on the aim, a cream ring of light with four ticks and a glow ([`ring`]); a pop (a quarter rest inks in at
+//! the ball's spot over half a beat, [`pops`], and from then stands there in the cover's relief, [`super::relief`]; the
+//! ball's glass is [`super::shatter`]'s); and what happened to a ball besides damage, while it lasts. The kit's glass
 //! wears the ball's turn and two of its states ([`glass`]): it glows while it shoots, from its aim to an eighth after
 //! its one ([`shooting`]), as dim as a lights-out has the room ([`super::lit::lamp`]), and lights the page round it
 //! then ([`shooters`]); it is tinted ice blue while it is frozen, until its skipped turn; and it sinks into the page
@@ -19,7 +19,7 @@ use bf_barfight::world::StatusKind;
 use bf_barfight::{Match, Play, Side};
 use bf_core::dmath;
 
-use super::lit::{Emitter, HB, glass_lamp, hash2, lamp, lifted, vnoise};
+use super::lit::{Emitter, HB, World, glass_lamp, hash2, lamp, lifted, vnoise};
 use super::looks::{
     self, CRYSTAL, Glyph, ICE, INK_COL, Pose, WHITE_HOT, blend, capsule, light_posed, light_ring, shine,
 };
@@ -54,6 +54,10 @@ const RING_OPEN: f64 = 1.4;
 /// A shooting ball's light on the page (look spike 2's): its reach (page units) and its strength, a share of its side's
 /// colour over 255.
 const SHOOTER: (f64, f64) = (50.0, 0.22);
+/// How much of the kit's glow a ball wears as it shoots ([`glass`]), and on the line-up card as its note sounds. The kit
+/// glows as Boxing does, for a dark ring: over a lit page all of it would bleach a gold, a cream or a white side's glass
+/// and take the instrument in it along (the TRUMPET's would keep a third of its contrast).
+pub(crate) const GLOW: f64 = 0.45;
 
 /// What a ball is while a state lasts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -241,20 +245,20 @@ pub(crate) fn stamp(img: &mut Rgb8, s: &Img<u8>, c: (f64, f64), k: f64) {
     }
 }
 
-/// The kit's glass ball for each ball standing on the page (`standing`, [`on_page`], in its order) through the kit's
-/// view `view`: in its side's art, its middle [`HB`] over its page point, as big as the page draws it ([`drawn_r`]);
-/// glowing while it shoots, from its turn's aim to an eighth after its one (in and out over a sixteenth), as dim as a
-/// lights-out has the room ([`lamp`]: the kit files the glass's glow in its own post chain, so it is dimmed here);
-/// tinted [`FROST`] while it is frozen and sunk [`SINK`] into the page while it is weakened (shrunk by 0.35 of that, so
-/// under the floor even, ruling R76), each coming in over the eighth from its status and going out over the eighth
-/// after the status that ends it ([`Span::shown`]). It casts no shadow of the kit's (the lit page casts its own, close
-/// under it), and its instrument turns with its place as Boxing's does.
-pub(crate) fn glass(d: &Draw, standing: &[PageBall], view: &View) -> Vec<Ball> {
-    let room = lamp(specials::dim(d));
+/// The kit's glass ball for each ball standing on the page of the world `w` (`standing`, [`on_page`], in its order)
+/// through the kit's view `view`: in its side's art, its middle [`HB`] over its page point, as big as the page draws it
+/// ([`drawn_r`]); glowing ([`GLOW`]) while it shoots, from its turn's aim to an eighth after its one (in and out over a
+/// sixteenth), as dim as a lights-out has the room ([`World::dim`]: the kit files the glass's glow in its own post
+/// chain, so it is dimmed here); tinted [`FROST`] while it is frozen and sunk [`SINK`] into the page while it is
+/// weakened (shrunk by 0.35 of that, so under the floor even, ruling R76), each coming in over the eighth from its
+/// status and going out over the eighth after the status that ends it ([`Span::shown`]). It casts no shadow of the
+/// kit's (the lit page casts its own, close under it), and its instrument turns with its place as Boxing's does.
+pub(crate) fn glass(w: &World, standing: &[PageBall], view: &View) -> Vec<Ball> {
+    let (d, room) = (w.d, lamp(w.dim));
     (standing.iter())
         .map(|b| {
             let (x, y) = b.at;
-            let glow = shooting(d, b.ball) * room;
+            let glow = GLOW * shooting(d, b.ball) * room;
             let (frozen, weak) = (wears(d, b.ball, State::Frozen), wears(d, b.ball, State::Weakened));
             Ball {
                 scale: b.r / (BALL_R * view.px_per_unit(x, y, HB)),
@@ -304,11 +308,11 @@ pub(crate) fn shooting(d: &Draw, ball: usize) -> f64 {
 
 /// The shooters' light on the page, added to `emitters`: each ball standing on the page (`standing`) while it shoots
 /// ([`shooting`]), a light [`HB`] over its page point, its side's colour ([`lifted`]) over 255 times 0.22, reaching 50
-/// units (look spike 2's), as much of it as the ball glows, as dim as a lights-out has the room ([`lamp`], as its
-/// glass's glow, [`glass`]). At its own strength: [`super::lit::World::new`] makes it as strong as the mood's
+/// units (look spike 2's), as much of it as the ball glows, as dim as a lights-out has the room (`dim`, [`World::dim`];
+/// as its glass's glow, [`glass`]). At its own strength: [`super::lit::World::new`] makes it as strong as the mood's
 /// `glow_k`. (The glow round the ball is the kit's, Boxing's.)
-pub(crate) fn shooters(d: &Draw, standing: &[PageBall], emitters: &mut Vec<Emitter>) {
-    let room = lamp(specials::dim(d));
+pub(crate) fn shooters(d: &Draw, standing: &[PageBall], dim: f64, emitters: &mut Vec<Emitter>) {
+    let room = lamp(dim);
     for b in standing {
         let g = shooting(d, b.ball) * room;
         if g > 0.0 {
@@ -323,8 +327,8 @@ pub(crate) fn shooters(d: &Draw, standing: &[PageBall], emitters: &mut Vec<Emitt
 }
 
 /// The balls popping at the picture's time, drawn on the page under the balls still standing: where one popped (and
-/// stands on the page, [`super::cards::on_page`]), its ring's shards fly for half a beat as its rest inks in; from then
-/// the relief stands the rest, as big as the page makes it.
+/// stands on the page, [`super::cards::on_page`]), its rest inks in over half a beat; from then the relief stands the
+/// rest, as big as the page makes it. (Its glass is [`super::shatter`]'s.)
 pub(crate) fn pops(img: &mut Rgb8, d: &Draw) {
     let (m, p, z) = (d.m(), d.p, d.z());
     let lives = &d.pic.scene.lives;
@@ -340,7 +344,6 @@ pub(crate) fn pops(img: &mut Rgb8, d: &Draw) {
         if u < 1.0 {
             let c = d.at(ball.x, ball.y);
             rest(img, c, BALL_R * z, u);
-            shards(img, c, drawn_r(z), d.color(ball.side), u);
         }
     }
 }
@@ -350,35 +353,20 @@ fn rest(img: &mut Rgb8, c: (f64, f64), r: f64, a: f64) {
     looks::draw_glyph(img, Glyph::Rest, Pose::at(c, 0.8 * r), INK_COL, a);
 }
 
-/// A ring of radius `r` round `c` shattered: its eight shards flying out and turning as `u` runs from 0 to 1, in
-/// `col` with an ink edge, fading.
-fn shards(img: &mut Rgb8, c: (f64, f64), r: f64, col: V3, u: f64) {
-    let w = (0.22 * r).max(2.0);
-    let piece = dmath::TAU / 8.0;
-    for k in 0..8 {
-        let (a0, a1) = (f64::from(k) * piece + 0.08, f64::from(k + 1) * piece - 0.08);
-        let mid = (a0 + a1) / 2.0;
-        let turn = if k % 2 == 0 { 0.5 } else { -0.5 } * u;
-        let out = 1.1 * r * u;
-        let at = (c.0 + out * dmath::cos(mid), c.1 + out * dmath::sin(mid));
-        looks::ink_arc(img, at, r - w / 2.0, w, a0 + turn, a1 + turn, col, 1.0 - u);
-    }
-}
-
-/// What the balls standing on the page (`standing`) wear over the kit's glass at the picture's time, drawn over `arr`:
-/// while a ball is shielded, its glass dome ([`dome`]), until a hit breaks it, then the dome's shards flying for an
-/// eighth ([`dome_shards`]); while it is frozen, the ice on it ([`frost`]); while damage is left on it, the charge
+/// What the balls `standing` on the page of the world `w` wear over the kit's glass at the picture's time, drawn over
+/// `arr`: while a ball is shielded, its glass dome ([`dome`]), until a hit breaks it, then the dome's shards flying for
+/// an eighth ([`dome_shards`]); while it is frozen, the ice on it ([`frost`]); while damage is left on it, the charge
 /// ([`charge`]), until it goes off; and for a beat after it gets HP back a ring going out and a sharp rising
 /// ([`sharp`]). Each state comes in over the eighth from its status and goes out over the eighth after it ends
 /// ([`Span::shown`]), but a dome, which stands whole from its status (its special's sight has put it up by then,
-/// [`super::specials::sights`]) and which its shards end. (Its glass wears its frost tint and its sink, [`glass`];
-/// what is drawn here fits the glass as it is drawn, smaller while it is sunk.) What is solid of it is as lit in a
+/// [`super::specials::sights`]) and which its shards end. (Its glass wears its frost tint and its sink, [`glass`]; what
+/// is drawn here fits the glass as it is drawn, smaller while it is sunk.) What is solid of it is as lit in a
 /// lights-out as the balls are ([`glass_lamp`]); its light shines on.
-pub(crate) fn states(arr: &mut Img<f32>, d: &Draw, standing: &[PageBall]) {
+pub(crate) fn states(arr: &mut Img<f32>, w: &World, standing: &[PageBall]) {
+    let (d, room) = (w.d, glass_lamp(w.dim));
     let (p, bar) = (d.p, d.bar());
     let eighth = bar / 8.0;
     let lives = &d.pic.scene.lives;
-    let room = glass_lamp(specials::dim(d));
     for b in standing {
         let c = d.at(b.at.0, b.at.1);
         let r = glass_r(d, b);
@@ -403,7 +391,7 @@ pub(crate) fn states(arr: &mut Img<f32>, d: &Draw, standing: &[PageBall]) {
                         ..Pose::at((c.0 + 0.6 * r, c.1 - 0.6 * r), 0.6 * r)
                     };
                     let turns = (p - sp.t0) / (2.0 * bar);
-                    let beat = specials::pulse(p, bar / 4.0);
+                    let beat = specials::pulse(d);
                     charge(arr, (c, r), turns, glyph, pose, lifted(d.color(by)), g, room, beat);
                 }
             }

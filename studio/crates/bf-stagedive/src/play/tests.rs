@@ -644,7 +644,7 @@ fn setup_refuses_a_fighter_without_row() {
         1,
     )
     .unwrap_err();
-    assert_eq!(err, DiveError("TARGET DUMMY has no Stage Dive row yet".into()));
+    assert_eq!(err, DiveError("TARGET DUMMY has no Stage Dive moves yet".into()));
     let refused = |kind: Kind, sides: &[&[&str]]| {
         Setup::new(kind, &names(sides), None, None, Formation::Line, c, 1)
             .unwrap_err()
@@ -1011,7 +1011,7 @@ fn from_fight_file_builds_the_setup() {
     let dummy = FightFile::parse(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(
         Setup::from_fight_file(&dummy, 1).unwrap_err(),
-        DiveError("TARGET DUMMY has no Stage Dive row yet".into())
+        DiveError("TARGET DUMMY has no Stage Dive moves yet".into())
     );
     let mut ring = ff.clone();
     ring.dive.start = "ring".into();

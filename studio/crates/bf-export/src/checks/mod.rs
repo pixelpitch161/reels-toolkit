@@ -32,7 +32,7 @@
 //! the samples of a decoded file. [`band`] takes the [`Soundtrack`] and reads its stems that way itself.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -417,10 +417,9 @@ pub struct Checked {
     pub count_in_outside: bool,
 }
 
-/// [`pre_render`] that also gives back every frame it drew (424 of a 61 s video at 30 fps), so
-/// the render can use them instead of drawing them again. A frame is a pure function of its number, so the video
-/// made from them is the same file. The results are [`pre_render`]'s; a frame that could not be drawn is not
-/// kept.
+/// [`pre_render`] that also gives back every frame it drew (400 of a 61 s video at 30 fps, 580 at 60), so the render
+/// can use them instead of drawing them again. A frame is a pure function of its number, so the video made from them
+/// is the same file. The results are [`pre_render`]'s; a frame that could not be drawn is not kept.
 pub fn pre_render_keeping(
     pic: &Picture,
     sound: &SoundChecks<'_>,
@@ -508,7 +507,8 @@ pub(crate) struct FrameChecks {
 /// `workers`. A frame that cannot be drawn (a panic) fails the checks that needed it, with the frame named.
 ///
 /// `None` when `beside` gives `None`, or once `cancel` is set: it is looked at before each frame is started and
-/// before `beside`, which then looks at it itself ([`in_turn`]).
+/// before `beside`, which then looks at it itself ([`in_turn`]). Once `beside` has given `None`, or panicked (its
+/// panic goes on up), no more frames are started either: nothing would read them.
 pub(crate) fn check_frames<T>(
     draw_frame: &(dyn Fn(usize) -> (Rgb8, DrawLog) + Sync),
     nf: usize,
@@ -543,11 +543,13 @@ pub(crate) fn check_frames<T>(
     };
     let next = AtomicUsize::new(0);
     let drawn: Mutex<BTreeMap<usize, Result<Drawn, String>>> = Mutex::new(BTreeMap::new());
+    // `beside` gave `None`, or panicked: nothing would read the frames any more
+    let unread = AtomicBool::new(false);
     let beside = std::thread::scope(|s| {
         for _ in 0..workers.max(1) {
             s.spawn(|| {
                 loop {
-                    if cancelled() {
+                    if cancelled() || unread.load(Ordering::SeqCst) {
                         break;
                     }
                     let i = next.fetch_add(1, Ordering::Relaxed);
@@ -561,7 +563,11 @@ pub(crate) fn check_frames<T>(
         if cancelled() {
             return None;
         }
-        beside()
+        let given = catch_unwind(AssertUnwindSafe(beside));
+        if !matches!(given, Ok(Some(_))) {
+            unread.store(true, Ordering::SeqCst);
+        }
+        given.unwrap_or_else(|panic| resume_unwind(panic))
     });
     if cancelled() {
         return None;
@@ -768,6 +774,25 @@ mod tests {
         )
         .expect("not cancelled");
         assert!(rs.iter().all(|r| r.pass), "{rs:?}");
+    }
+
+    #[test]
+    fn the_checks_draw_each_frame_they_need_once() {
+        // a frame every quarter of a second for the safe zone, the last 5 s and the first second for the loop, those
+        // that both need drawn once: of a 61 s video 400 frames at 30 a second and 580 at 60. (The job's docs name
+        // these numbers, and the memory that they take at 360 x 640 x 3 bytes a frame)
+        for (fps, want) in [(30, 244 + 180 - 24), (60, 244 + 360 - 24)] {
+            let drawn = Mutex::new(BTreeMap::new());
+            let draw = |f: usize| {
+                *drawn.lock().unwrap().entry(f).or_insert(0) += 1;
+                (Rgb8::filled(36, 64, &[90, 90, 90]), DrawLog::new())
+            };
+            let nf = 61 * fps as usize;
+            assert!(check_frames(&draw, nf, fps, 4, &AtomicBool::new(false), || Some(())).is_some());
+            let drawn = drawn.into_inner().unwrap();
+            assert_eq!(drawn.len(), want, "at {fps} fps");
+            assert!(drawn.iter().all(|(&f, &n)| f < nf && n == 1), "at {fps} fps: {drawn:?}");
+        }
     }
 
     #[test]
