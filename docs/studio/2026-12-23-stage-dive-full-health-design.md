@@ -143,7 +143,8 @@ Every fighter has its own LV2, LV3 and LOW, listed in the Moves tab.
 
 ## 6. The picture
 
-- **The camera** fits the whole stage, whatever its shape. It leans toward the fighter that is moving, a bit closer on big stages so nobody looks tiny, and pulls back for the big specials. It pushes in when somebody lands in the crowd, and closes in on the winner at the end. It never moves to the beat.
+- **The camera** fits the whole stage, whatever its shape. It leans toward the fighter that is moving, a bit closer on big stages so nobody looks tiny, and pulls back for the big specials. It pushes in when somebody lands in the crowd, and closes in on the winner at the end, where the crowd carries off anyone who would lie in that picture. It never moves to the beat.
+- **A pit**, a gap with the stage all round it, has no crowd. Fog drifts in it, and floor lamps shine up through it on the beat (your note on the first videos, December 23). People stand only in the gaps that are open to the field.
 - **On screen:** a health bar over every ball, the damage numbers, and the top bar with a token for everyone and its LV2, LV3 and LOW. A token turns red at 300 health and goes dark when its fighter is out. Four dots count the beats of a turn.
 - **Only the fighter whose turn it is** shows where it aims. Things that wait, such as a kettle or the pool of STILL WATER, show their squares.
 - **A special** puts its name on the LED wall and on the side banner.

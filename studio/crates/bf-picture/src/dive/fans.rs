@@ -1509,13 +1509,17 @@ fn keyboard(fx: &mut Fx, scene: &Scene, p: &Play, t: f64) {
     /// How thick a key lies on the boards.
     const LIES: f64 = 9.0;
     let (first, last) = (p.t_one, p.t_one + 0.5 * p.beat);
-    if !(first - 0.55..last + 0.75).contains(&t) {
+    let Some(s) = p.strikes.first() else { return };
+    // (it comes no sooner than the mover is on its square)
+    let ready = s.ready.clamp(first - 0.52, first - 0.1);
+    let pace = (first - ready) / 0.52;
+    if !(ready..last + 0.75).contains(&t) {
         return;
     }
-    let me = p.strikes.first().map_or((0.0, 0.0), |s| scene.at(s.from));
+    let me = scene.at(s.from);
     let col = own(scene, p.who);
     let far = scene.geo.side().max(scene.geo.depth());
-    let (ivory, front) = ([250.0, 247.0, 240.0], [150.0, 142.0, 170.0]);
+    let (ivory, front) = ([236.0, 230.0, 216.0], [150.0, 142.0, 170.0]);
     let (ebony, side) = ([44.0, 40.0, 58.0], [20.0, 16.0, 28.0]);
     // everyone's place, and how high over the boards the lowest of the ball is: no key comes up into it
     let under: Vec<((f64, f64), f64)> = (0..scene.colors.len())
@@ -1528,7 +1532,7 @@ fn keyboard(fx: &mut Fx, scene: &Scene, p: &Play, t: f64) {
         let at = (x + w / 2.0, y + d / 2.0);
         // the keyboard spreads out from the mover, and sinks back as it came
         let way = 0.2 * (dist(me, at) / far).min(1.0);
-        let lies = eo(seg(t, first - 0.52 + way, first - 0.3 + way))
+        let lies = eo(seg(t, ready + way * pace, ready + (way + 0.22) * pace))
             * (1.0 - ei(seg(t, last + 0.36 + way, last + 0.54 + way)));
         if lies <= 0.02 {
             continue;
@@ -1559,7 +1563,12 @@ fn keyboard(fx: &mut Fx, scene: &Scene, p: &Play, t: f64) {
                 if h > 1.0 {
                     fx.air(
                         (x + half / 2.0, at.1, h),
-                        What::Body(slab_box(edge(x, y, half, d), (0.0, h), mix(ivory, WHITE, leap), front)),
+                        What::Body(slab_box(
+                            edge(x, y, half, d),
+                            (0.0, h),
+                            mix(ivory, WHITE, 0.25 * leap),
+                            front,
+                        )),
                     );
                 }
             }

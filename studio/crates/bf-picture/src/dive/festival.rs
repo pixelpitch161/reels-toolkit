@@ -11,6 +11,7 @@ use super::banner::TOP_BAR;
 use super::geo::{Edge, Geo, Side};
 use super::led::Led;
 use super::pen::{INK, hex, mix};
+use super::pits::Pits;
 use super::sheet::{EDGE, RIM, Sheet};
 use super::show::{LENS, ShowNow};
 use crate::bold::px::rnd;
@@ -33,6 +34,8 @@ pub const LIGHT: V3 = hex(0xffe8c0);
 pub const STAGE: u32 = 0;
 /// The field.
 pub const FIELD: u32 = 1;
+/// The fog in the pits.
+pub const FOG: u32 = 2;
 
 /// The motes in the light.
 const MOTES: u64 = 90;
@@ -47,6 +50,8 @@ const ARRAYS: u64 = 5;
 const SUBS: u64 = 6;
 const STALLS: u64 = 7;
 const FESTOONS: u64 = 8;
+/// (the pits' lamps, one key each)
+const LAMPS: u64 = 500;
 /// Keys from here on are the picture's own.
 pub const OWN: u64 = 1000;
 
@@ -66,6 +71,7 @@ pub struct Festival {
     edges: Vec<Edge>,
     nooks: Vec<((f64, f64), (f64, f64))>,
     lips: Vec<(f64, f64, f64)>,
+    pits: Pits,
     solids: Vec<Solid>,
     people: Vec<Person>,
 }
@@ -208,8 +214,8 @@ fn smooth(e0: f64, e1: f64, x: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// A smooth unevenness of the field, 0 to 1: random heights on a net of `size` floor units, blended.
-fn uneven(seed: u64, x: f64, y: f64, size: f64) -> f64 {
+/// A smooth unevenness, 0 to 1: random heights on a net of `size` floor units, blended.
+pub(super) fn uneven(seed: u64, x: f64, y: f64, size: f64) -> f64 {
     let (u, v) = (x / size + 4096.0, y / size + 4096.0);
     let (i, j) = (u.floor(), v.floor());
     let (a, b) = (smooth(0.0, 1.0, u - i), smooth(0.0, 1.0, v - j));
@@ -220,7 +226,7 @@ fn uneven(seed: u64, x: f64, y: f64, size: f64) -> f64 {
 
 /// `under` with light `col` over it, `k` strong: brighter toward `col`, never past white, so a coloured light keeps its
 /// colour on a bright picture.
-fn lit(under: f64, col: f64, k: f64) -> f64 {
+pub(super) fn lit(under: f64, col: f64, k: f64) -> f64 {
     under + col * k * (1.0 - under / 255.0).max(0.0)
 }
 
@@ -256,8 +262,8 @@ const METAL: V3 = [58.0, 54.0, 72.0];
 const BOX: V3 = [34.0, 31.0, 44.0];
 
 impl Festival {
-    /// The festival round the stage `geo`.
-    pub fn new(geo: &Geo) -> Festival {
+    /// The festival round the stage `geo`, its lights in the `sides`' colours, left and right.
+    pub fn new(geo: &Geo, sides: [[u8; 3]; 2]) -> Festival {
         let u = geo.side() / 700.0;
         let sky_y = -600.0 * u;
         let mut place = Festival {
@@ -269,6 +275,7 @@ impl Festival {
             edges: geo.edges(),
             nooks: geo.nooks(),
             lips: geo.lips(),
+            pits: Pits::new(geo, sides),
             solids: Vec::new(),
             people: Festival::strollers(geo),
         };
@@ -501,7 +508,7 @@ impl Festival {
         all
     }
 
-    /// The surfaces: the stage's top, in as many rectangles as its shape has, and the field.
+    /// The surfaces: the stage's top, in as many rectangles as its shape has, the fog in its pits and the field.
     pub fn surfaces(&self) -> Vec<Surface> {
         let (w, d) = (self.geo.side(), self.geo.depth());
         let far = 2600.0 * self.u;
@@ -512,6 +519,7 @@ impl Festival {
             step: 5.0,
         };
         let mut all: Vec<Surface> = self.geo.slabs().into_iter().map(top).collect();
+        all.extend(self.pits.surfaces(FOG));
         all.push(Surface {
             key: FIELD,
             h: Geo::FIELD_H,
@@ -626,6 +634,11 @@ impl Festival {
         }
     }
 
+    /// The colour and light of the pits' fog at the surface's pixels at `t`, `pulse` the beat's.
+    pub fn fog(&self, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>, t: f64, pulse: f64) {
+        self.pits.fog(px, out, t, pulse);
+    }
+
     /// The light strips along the stage's open edges on its top, `pulse` the beat's: painted on this frame's `sheet` as
     /// light.
     pub fn draw_rims(&self, sheet: &mut Sheet, pulse: f64) {
@@ -670,6 +683,7 @@ impl Festival {
         .iter()
         .map(|&(key, at)| Item { at, key })
         .chain(lips)
+        .chain(self.pits.items(LAMPS))
         .collect()
     }
 
@@ -683,6 +697,7 @@ impl Festival {
             STALLS => self.draw_stalls(fr, view),
             FESTOONS => self.draw_festoons(fr, view),
             SUBS => self.draw_subs(fr, view),
+            LAMPS.. => self.pits.draw_lamp((key - LAMPS) as usize, fr, view, pulse),
             _ => {
                 let lip = key.checked_sub(LIPS).and_then(|i| self.lips.get(i as usize));
                 if let Some(&lip) = lip {
@@ -1091,6 +1106,7 @@ impl Festival {
     /// The glows the bloom catches: the light strips, the footlights, the festoons' bulbs and the stalls' doorways. (The
     /// sun's halo is the sky's own, the lamps' the air's: a glow over a bright disc bleaches it.)
     pub fn glows(&self, fr: &mut Frame, view: &View, pulse: f64) {
+        self.pits.glows(fr, view, pulse);
         let warm = [255.0, 150.0, 66.0];
         for (bulbs, _) in self.festoons() {
             for (x, y, h) in bulbs {
@@ -1126,8 +1142,9 @@ impl Festival {
         }
     }
 
-    /// The air: a thin haze, thicker toward the wall, the lamps' beams through it, and motes in the light.
-    pub fn air(&self, img: &mut Img<f64>, view: &View, now: &ShowNow, t: f64) {
+    /// The air: a thin haze, thicker toward the wall, the lamps' beams through it, the light out of the pits (`pulse` the
+    /// beat's) and motes in the light.
+    pub fn air(&self, img: &mut Img<f64>, view: &View, now: &ShowNow, t: f64, pulse: f64) {
         let w = self.geo.side();
         let back = view.to_screen(w / 2.0, 0.0, 0.0).1;
         let front = view.to_screen(w / 2.0, self.geo.front(), 0.0).1;
@@ -1148,6 +1165,7 @@ impl Festival {
             *px = lit(*px, f64::from(*b), 1.0);
         }
         self.halos(img, view, now);
+        self.pits.air(img, view, pulse);
         for m in 0..MOTES {
             let r = |n: u64| rnd(500 + n, m);
             // each mote drifts round its place a whole number of times in the video
@@ -1424,13 +1442,16 @@ mod tests {
     use crate::config::SAFE;
     use bf_core::grid::Grid;
 
+    /// The two sides' colours.
+    const SIDES: [[u8; 3]; 2] = [[255, 214, 60], [176, 98, 255]];
+
     /// The sky drawn by the row is the kit's own, pixel for pixel, and the field hides every row it leaves out.
     #[test]
     fn the_skys_rows_are_the_kits() {
         for n in 5..=8 {
             let geo = Geo::new(n);
             let (w, (x, y, _)) = (geo.side(), geo.whole());
-            let place = Festival::new(&geo);
+            let place = Festival::new(&geo, SIDES);
             for (at, shake) in [
                 ((x, y, 1.0), (0.0, 0.0)),
                 ((x, y, 1.0), (3.0, -4.0)),
@@ -1474,6 +1495,7 @@ mod tests {
         fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
             match key {
                 STAGE => self.sheet.fill(px, out),
+                FOG => self.place.fog(px, out, 3.0, 0.5),
                 _ => self.place.field(px, out),
             }
         }
@@ -1491,18 +1513,18 @@ mod tests {
         }
 
         fn air(&self, img: &mut Img<f64>, view: &View) {
-            self.place.air(img, view, self.show, 3.0);
+            self.place.air(img, view, self.show, 3.0, 0.5);
         }
     }
 
     /// Every stage there is and one's own at the limits stand in the frame, whole and from near: each square is lit boards,
-    /// each gap a dark hole beside them, and the stage's edge glows along the crowd.
+    /// each gap a dark hole beside them (in a pit the fog lets it be a little lighter), and the stage's edge glows along the
+    /// crowd.
     #[test]
     fn every_stage_is_drawn_as_its_map_says() {
         for (name, geo) in all() {
-            let (place, mut sheet) = (Festival::new(&geo), Sheet::boards(&geo));
+            let (place, mut sheet) = (Festival::new(&geo, SIDES), Sheet::boards(&geo));
             place.draw_rims(&mut sheet, 0.5);
-            let sides = [[255, 214, 60], [176, 98, 255]];
             let kit = Kit::new(
                 geo.floor_spec(),
                 Grid::new(118.0),
@@ -1510,9 +1532,9 @@ mod tests {
                 Geo::options(),
             )
             .unwrap();
-            let led = Led::rest(&geo, 3.0, 0.5, sides.map(|c: [u8; 3]| c.map(f64::from)));
+            let led = Led::rest(&geo, 3.0, 0.5, SIDES.map(|c| c.map(f64::from)));
             let (x, y, _) = geo.whole();
-            let show = ShowNow::new(&kit, &geo, sides, 3.0, 0.5, led.mean(), (x, 0.5 * geo.depth()));
+            let show = ShowNow::new(&kit, &geo, SIDES, 3.0, 0.5, led.mean(), (x, 0.5 * geo.depth()));
             let surfaces = place.surfaces();
             let drawn = |at: (f64, f64, f64)| {
                 let view = geo.view(at, (0.0, 0.0));
@@ -1561,6 +1583,7 @@ mod tests {
                 };
                 let cells = (0..geo.rows).flat_map(|r| (0..geo.cols).map(move |c| (i32::from(c), i32::from(r))));
                 let (on, off): (Vec<_>, Vec<_>) = cells.partition(|&(c, r)| geo.on(c, r));
+                let (pits, off): (Vec<_>, Vec<_>) = off.into_iter().partition(|&(c, r)| geo.enclosed(c, r));
                 let lights = |q: &[(i32, i32)]| -> Vec<f64> {
                     let mid = q.iter().map(|&(c, r)| geo.tc(f64::from(c), f64::from(r)));
                     mid.filter_map(light).collect()
@@ -1571,6 +1594,22 @@ mod tests {
                     least > 40.0 && least > most + 5.0,
                     "{name} at {at:.1?}: boards {least:.0}, gaps {most:.0}"
                 );
+                // (a pit's lamps and the lights in its walls are bright, but between them it is dark: no one takes it for
+                // boards)
+                let near = |v: i32| f64::from(v) / 6.0;
+                let round = |c: i32, r: i32| (0..25).map(move |i| (c, r, near(i % 5 - 2), near(i / 5 - 2)));
+                let points = pits.iter().flat_map(|&(c, r)| round(c, r));
+                let spot = |(c, r, x, y)| light(geo.tc(f64::from(c) + x, f64::from(r) + y));
+                let mut fog: Vec<f64> = points.filter_map(spot).collect();
+                fog.sort_by(f64::total_cmp);
+                if !pits.is_empty() && 3 * fog.len() >= 25 * pits.len() {
+                    let (dark, boards) = (fog[fog.len() / 3], lights(&on));
+                    let boards = boards.iter().sum::<f64>() / boards.len() as f64;
+                    assert!(
+                        dark < 0.75 * boards,
+                        "{name} at {at:.1?}: boards {boards:.0}, a third of the pits under {dark:.0}"
+                    );
+                }
             }
         }
     }

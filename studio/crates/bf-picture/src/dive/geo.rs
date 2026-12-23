@@ -188,15 +188,26 @@ impl Geo {
 
     /// Whether floor point `p` is on the stage.
     pub fn holds(&self, p: (f64, f64)) -> bool {
-        let at = |v: f64, from: f64| ((v - from) / Geo::SQ).floor() as i32;
-        self.on(at(p.0, self.x0), at(p.1, self.y0))
+        let (c, r) = self.square_at(p);
+        self.on(c, r)
     }
 
     /// The floor as rectangles `(x0, y0, x1, y1)`, floor units.
     pub fn slabs(&self) -> Vec<(f64, f64, f64, f64)> {
+        self.rects(|c, r| self.on(c, r))
+    }
+
+    /// The pits ([`Geo::enclosed`]) as rectangles likewise.
+    pub fn pit_slabs(&self) -> Vec<(f64, f64, f64, f64)> {
+        let pits = self.pits();
+        self.rects(|c, r| pits.contains(&(c, r)))
+    }
+
+    /// The squares that are `on` as rectangles, floor units.
+    fn rects(&self, on: impl Fn(i32, i32) -> bool) -> Vec<(f64, f64, f64, f64)> {
         let mut out: Vec<(i32, i32, i32, i32)> = Vec::new();
         for r in 0..i32::from(self.rows) {
-            for (a, b) in runs(i32::from(self.cols), |c| self.on(c, r)) {
+            for (a, b) in runs(i32::from(self.cols), |c| on(c, r)) {
                 match out.iter_mut().find(|s| (s.0, s.2, s.3) == (a, b, r)) {
                     Some(s) => s.3 = r + 1,
                     None => out.push((a, r, b, r + 1)),
@@ -283,21 +294,37 @@ impl Geo {
         out
     }
 
-    /// Whether the gap at `(c, r)` has stage all round it, as the crowd in a pit has: whoever lies there lies in the middle
-    /// of everything.
+    /// Whether the gap at `(c, r)` is a pit: the stage, its bridges and the LED wall shut it in all round, so the crowd
+    /// can't get there.
     pub fn enclosed(&self, c: i32, r: i32) -> bool {
         let (mut seen, mut next) = (Vec::new(), vec![(c, r)]);
         while let Some((c, r)) = next.pop() {
             if self.on(c, r) || seen.contains(&(c, r)) {
                 continue;
             }
-            if !(0..i32::from(self.cols)).contains(&c) || !(0..i32::from(self.rows)).contains(&r) {
+            // (behind the back row stands the wall)
+            if r < 0 {
+                continue;
+            }
+            if !(0..i32::from(self.cols)).contains(&c) || r >= i32::from(self.rows) {
                 return false;
             }
             seen.push((c, r));
             next.extend([(c - 1, r), (c + 1, r), (c, r - 1), (c, r + 1)]);
         }
         true
+    }
+
+    /// The squares of the pits ([`Geo::enclosed`]), row by row from the back.
+    pub fn pits(&self) -> Vec<(i32, i32)> {
+        let all = (0..i32::from(self.rows)).flat_map(|r| (0..i32::from(self.cols)).map(move |c| (c, r)));
+        all.filter(|&(c, r)| !self.on(c, r) && self.enclosed(c, r)).collect()
+    }
+
+    /// The square floor point `p` is on, of the stage or not.
+    pub fn square_at(&self, p: (f64, f64)) -> (i32, i32) {
+        let at = |v: f64, from: f64| ((v - from) / Geo::SQ).floor() as i32;
+        (at(p.0, self.x0), at(p.1, self.y0))
     }
 
     /// Every square of the stage, row by row from the back.
@@ -682,5 +709,8 @@ pub(super) mod tests {
         // the gap has stage all round it; one that is open to a side has not, nor has the crowd outside
         assert!(g.enclosed(1, 1) && !g.enclosed(-1, 1) && !g.enclosed(3, 0));
         assert!(!of(&["###", "#..", "###"]).enclosed(1, 1));
+        // the LED wall shuts a gap in the back row, and bridges do as the floor does
+        assert!(of(&["#.#", "###"]).enclosed(1, 0) && !of(&["###", "#.#"]).enclosed(1, 1));
+        assert_eq!(of(&["####", "=..=", "####"]).pits(), [(1, 1), (2, 1)]);
     }
 }

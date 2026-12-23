@@ -42,6 +42,7 @@ mod neon;
 pub mod numbers;
 pub mod pen;
 pub mod people;
+mod pits;
 pub mod places;
 pub mod powers;
 mod props;
@@ -216,8 +217,9 @@ impl DivePicture {
         let kit = Kit::new(geo.floor_spec(), grid, balls, Geo::options())?;
         let (colors, rings): (Vec<V3>, Vec<V3>) = (0..m.fighters.len()).map(|f| colours(&m, &art, f)).unzip();
         let sides = lights(&m, &art);
-        let cues = direct(&m, &geo, &rings);
+        let mut cues = direct(&m, &geo, &rings);
         let cam = cam_plan(&cues, &geo);
+        crowd::carry_off(&mut cues, &geo, &cam);
         let places = Places::new(&cues);
         let mut fighters = Fighters::new(&cues, &geo, &places);
         let ko = cues.ko().map(|o| o.lands);
@@ -236,7 +238,7 @@ impl DivePicture {
         numbers.place(|t| banners.name_at(&geo.view(cam_at(&cam, t), (0.0, 0.0)), t), ball);
         Ok(DivePicture {
             victory: Victory::new(&m, ko, &fighters, &rings),
-            place: Festival::new(&geo),
+            place: Festival::new(&geo, sides),
             kit: Arc::new(kit),
             boards: Sheet::boards(&geo),
             top_bar: TopBar::new(&m, &art.names, ko, &seen),

@@ -3,10 +3,13 @@
 use bf_core::dmath;
 use bf_dive::record::{Cause, How as Way, Match, Play, Sign, What};
 
-use super::super::crowd::Crowd;
+use super::super::camera::{cam_at, cam_plan};
+use super::super::crowd::{Crowd, carry_off};
 use super::super::cue::{CellStyle, Did, Kind, Place, Plays, Sq, Thing};
 use super::super::fixtures::{Staged, all, hits, moves};
+use super::super::geo::Geo;
 use super::{ONE_AT_A_TIME, near};
+use crate::config::{H, W};
 
 /// Which fight, for a failure's words.
 fn of(s: &Staged) -> String {
@@ -264,7 +267,7 @@ fn who_is_out_is_in_the_crowds_hands() {
                 "{what}: lands on the stage at {:?}",
                 (to.c, to.r)
             );
-            // (nor in a pit, where it would look as if it were still in the fight)
+            // (nor in a pit, where nobody could catch it)
             assert!(
                 !s.geo.enclosed(to.c.round() as i32, to.r.round() as i32),
                 "{what}: lands in a pit"
@@ -326,6 +329,29 @@ fn who_is_out_is_in_the_crowds_hands() {
         }
     }
     assert!(outs > 900, "{outs} outs");
+}
+
+/// As the last bar comes the winners are alone in their close-up: the crowd has carried off whoever landed by them, but
+/// for the odd one the stage leaves no way out.
+#[test]
+fn the_winners_are_alone_in_their_close_up() {
+    let (mut seen, mut all) = (Vec::new(), 0);
+    for s in made() {
+        let t = (f64::from(s.m.clock.bars) - 1.0) * s.m.clock.bar - 0.1;
+        let (mut cues, cam) = (s.cues.clone(), cam_plan(&s.cues, &s.geo));
+        carry_off(&mut cues, &s.geo, &cam);
+        let view = s.geo.view(cam_at(&cam, t), (0.0, 0.0));
+        for (who, ball) in Crowd::new(&cues, &s.geo).balls(t) {
+            all += 1;
+            let (x, y, h) = ball.at;
+            let (at, r) = (view.to_screen(x, y, h), Geo::BALL_R * view.px_per_unit(x, y, h));
+            let inside = |v: f64, to: usize| v + r > 0.0 && v - r < to as f64;
+            if inside(at.0, W) && inside(at.1, H) {
+                seen.push(format!("{}: {who} at {at:.0?}", of(s)));
+            }
+        }
+    }
+    assert!(all > 50 && 20 * seen.len() <= all, "{} of {all}: {seen:#?}", seen.len());
 }
 
 fn on(thing: &Thing, f: usize) -> bool {

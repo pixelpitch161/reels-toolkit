@@ -234,11 +234,12 @@ impl People {
         People { all, rail, amid }
     }
 
-    /// The sea of people round the stage and in its gaps: rows from the LED wall down to the first row before the stage,
-    /// everywhere but on the stage, close to its light.
+    /// The sea of people round the stage and in the gaps it leaves open: rows from the LED wall down to the first row before
+    /// the stage, everywhere but on the stage, close to its light, and in its pits, where nobody could get to.
     fn amid(geo: &Geo, view: &View, sides: [[u8; 3]; 2], rng: &mut Generator, all: &mut Vec<Person>) {
         let (w, x0) = (geo.side(), geo.whole().0);
         let gap = 0.92 * APART.0;
+        let pits = geo.pits();
         let (mut y, mut row) = (22.0, 1usize);
         while y < geo.front() + FIRST_ROW - 0.55 * ROW {
             let half = (W as f64 / 2.0 + 24.0) / view.px_per_unit(x0, y, Geo::FIELD_H + HEAD_H) + PAST.0;
@@ -248,7 +249,7 @@ impl People {
                 // beside the set they leave the speakers' towers free, and don't stand on the stalls
                 let beside = (-at.0).max(at.0 - w);
                 let free = beside < 0.0 || beside < 210.0 && at.1 > 90.0;
-                if free && geo.off(at) > CLEAR {
+                if free && geo.off(at) > CLEAR && !pits.contains(&geo.square_at(at)) {
                     let back = 0.10 + 0.10 * rng.random() + 0.0012 * beside.max(0.0);
                     let mut one = one(rng, at, row, back, w, sides);
                     one.up -= 3.0;
@@ -718,4 +719,29 @@ fn phone(fr: &mut Frame, at: (f64, f64), r: f64, k: f64) {
         }
     }
     fr.glow(at.0, at.1, 2.1 * r, [190.0, 200.0, 255.0], 0.30 * k);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::geo::tests::all;
+    use super::*;
+
+    /// Nobody stands on the stage or in one of its pits, where nobody could get to; in the gaps it leaves open they do.
+    #[test]
+    fn nobody_stands_where_nobody_gets_to() {
+        let mut gaps = 0;
+        for (name, geo) in all() {
+            let (people, pits) = (People::new(&geo, [[255, 214, 60], [176, 98, 255]]), geo.pits());
+            for p in &people.all {
+                let (c, r) = geo.square_at(p.at);
+                assert!(
+                    !geo.on(c, r) && !pits.contains(&(c, r)),
+                    "{name}: somebody at {:?}",
+                    p.at
+                );
+                gaps += usize::from((0..i32::from(geo.cols)).contains(&c) && (0..i32::from(geo.rows)).contains(&r));
+            }
+        }
+        assert!(gaps > 50, "{gaps} in the open gaps");
+    }
 }

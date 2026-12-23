@@ -887,6 +887,10 @@ mod tests {
                     if s.t - s.ready < 0.9 {
                         pressed += 1;
                     }
+                    // (the keyboard is one for all of its strikes)
+                    if k > 0 && p.special.as_ref().is_some_and(|f| f.name == "88 KEYS") {
+                        continue;
+                    }
                     // (every strike just before; one in three further back too, where a longer wind-up would show)
                     let further = if k % 3 == 0 { &[0.001, 0.2][..] } else { &[0.001] };
                     for before in further {
@@ -897,9 +901,14 @@ mod tests {
                         checked += 1;
                         let shown = alone(st, p, k, t);
                         assert_eq!(
-                            shown, 0,
-                            "fight {i}: fighter {}'s strike at {:.3} shows at {t:.3}, before it came onto {:?} at {:.3}",
-                            p.who, s.t, s.from, s.ready
+                            shown,
+                            0,
+                            "fight {i}: {}'s {:?} at {:.3} shows at {t:.3}, before it came onto {:?} at {:.3}",
+                            st.m.fighters[p.who].name,
+                            p.special.as_ref().map(|f| f.name),
+                            s.t,
+                            s.from,
+                            s.ready
                         );
                     }
                 }

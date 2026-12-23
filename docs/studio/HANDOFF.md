@@ -1775,7 +1775,9 @@ not change a byte of boxing or of Bar Fight, in files, matches, frames, sound or
     toward the camera), `scene.rs`, `places.rs` (who is on which square when), `camera.rs` (the whole video's camera
     plan, the hit stop, the shakes).
   - The place: `festival.rs`, `sheet.rs` (the stage's top, painted flat, then lit), `squares.rs` (squares that light
-    up), `led.rs`, `show.rs` (the lights), `floor.rs` (cracks, holes, walls, wet squares), `crowd.rs`, `people.rs`.
+    up), `led.rs`, `show.rs` (the lights), `floor.rs` (cracks, holes, walls, wet squares), `pits.rs` (fog and lamps in
+    the gaps nobody can get to, `Geo::enclosed`: Aedan did not want a crowd there), `crowd.rs` (its `carry_off` clears
+    the winners' close-up), `people.rs`.
   - The fighters: `fighters.rs`, `life.rs`, `signs.rs` (what a fighter is under, no words), `numbers.rs` (health bars and
     damage numbers), `victory.rs`.
   - The strikes: `powers.rs` (from an act to a `Strike`, and `look_of`, each fighter's motif and colours), `fx.rs` (`Fx`,

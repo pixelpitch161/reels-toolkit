@@ -12,6 +12,7 @@
 
 use bf_core::dmath;
 
+use super::camera::{CamKey, cam_at};
 use super::cards::RequestArt;
 use super::cue::{Cues, Plays};
 use super::festival::{LIGHT, OWN};
@@ -43,6 +44,52 @@ const READY: f64 = 0.55;
 const CLEAR: (f64, f64) = (155.0, 205.0);
 /// How far the gap they open reaches, floor units.
 const GAP: f64 = 100.0;
+
+/// How long after the last one has landed the crowd starts to carry off who lies in the winners' picture, and how long it
+/// takes for that: at least, more for each square, and at most. In beats.
+const WAITS: f64 = 0.5;
+const CARRIES: (f64, f64, f64) = (1.0, 1.0, 5.0);
+/// How many squares it carries somebody at most.
+const FARTHEST: f64 = 9.0;
+
+/// As the camera `cam` closes in on who wins, the crowd carries off everyone who would lie in that picture of the stage
+/// `geo`, the shortest way that is open: the end shows the winners alone.
+pub fn carry_off(cues: &mut Cues, geo: &Geo, cam: &[CamKey]) {
+    let (beat, clock) = (cues.beat(), cues.clock);
+    let last = (f64::from(clock.bars) - 1.0) * clock.bar;
+    let Some(from) = cues.ko().map(|o| o.lands + WAITS * beat).filter(|&t| t < last) else {
+        return;
+    };
+    // (it drifts back until then: nothing before that shows more)
+    let view = geo.view(cam_at(cam, last), (0.0, 0.0));
+    let seen = |c: f64, r: f64| {
+        let (x, y) = geo.tc(c, r);
+        let ((x, y), r) = on_screen(&view, (x, y, HELD), 1.12 * Geo::BALL_R);
+        x + r > 0.0 && x - r < W as f64 && y + r > 0.0 && y - r < H as f64
+    };
+    let far = i32::from(geo.cols.max(geo.rows)) + 1;
+    for c in &mut cues.extras.carries {
+        let [(lands, x, y), (rests, x1, y1), (end, ..)] = c.way[..] else {
+            continue;
+        };
+        let u = ease(seg(from, lands, rests));
+        let (x, y) = (x + (x1 - x) * u, y + (y1 - y) * u);
+        let ways = [(-1, 0), (1, 0), (0, 1)].into_iter().filter(|&(dx, dy)| {
+            let (c, r) = (x.round() as i32, y.round() as i32);
+            (1..=far).all(|n| !geo.on(c + n * dx, r + n * dy))
+        });
+        let ends = ways.filter_map(|(dx, dy)| {
+            let at = |k: i32| (x + 0.1 * f64::from(k * dx), y + 0.1 * f64::from(k * dy));
+            let k = (0..(10.0 * FARTHEST) as i32).find(|&k| !seen(at(k).0, at(k).1))?;
+            Some((0.1 * f64::from(k), at(k)))
+        });
+        if let Some((d, to)) = ends.min_by(|a, b| a.0.total_cmp(&b.0)).filter(|e| e.0 > 0.0) {
+            let long = (CARRIES.0 + CARRIES.1 * d).min(CARRIES.2) * beat;
+            let there = (from + long).min(last);
+            c.way = vec![c.way[0], (from, x, y), (there, to.0, to.1), (end, to.0, to.1)];
+        }
+    }
+}
 
 /// One fighter caught by the crowd.
 #[derive(Clone, Debug, PartialEq)]

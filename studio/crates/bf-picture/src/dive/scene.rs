@@ -82,6 +82,7 @@ impl Hooks for Scene<'_> {
     fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
         match key {
             festival::STAGE => self.sheet.fill(px, out),
+            festival::FOG => self.place.fog(px, out, self.now.t, self.now.pulse()),
             _ => self.place.field(px, out),
         }
     }
@@ -167,7 +168,7 @@ impl Hooks for Scene<'_> {
     }
 
     fn air(&self, img: &mut Img<f64>, view: &View) {
-        self.place.air(img, view, &self.now.show, self.now.t);
+        self.place.air(img, view, &self.now.show, self.now.t, self.now.pulse());
     }
 
     fn after_grade(&self, img: &mut Pic, _view: &View, _drawn: &[DrawnBall]) {

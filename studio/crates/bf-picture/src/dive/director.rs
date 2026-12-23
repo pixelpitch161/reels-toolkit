@@ -754,8 +754,8 @@ impl<'m> Show<'m> {
     }
 
     /// The place in the crowd somebody at `q`, hit from `a`, is thrown to: close by and on the way of the hit, not where
-    /// somebody lies already, rather not in front, not in the middle of the stage, where it would look as if it were
-    /// still in the fight, and out of the way of who wins: the end shows them alone.
+    /// somebody lies already, rather not in front, not in a pit, where nobody would catch it, and out of the way of who
+    /// wins: the end shows them alone.
     fn gap_for(&self, q: Spot, a: Spot) -> Spot {
         let (dx, dy) = (q.0 - a.0, q.1 - a.1);
         let far = dmath::hypot(dx, dy);
@@ -764,11 +764,12 @@ impl<'m> Show<'m> {
         let taken: Vec<Spot> = (self.extras.carries.iter())
             .filter_map(|c| c.way.first().map(|w| (w.1, w.2)))
             .collect();
+        let pits = self.geo.pits();
         let mut best: Option<(f64, Spot)> = None;
         for r in 0..=h {
             for c in -1..=w {
                 let beside = c < 0 || c >= w;
-                if self.geo.on(c, r) || r >= h && beside {
+                if self.geo.on(c, r) || r >= h && beside || pits.contains(&(c, r)) {
                     continue;
                 }
                 let x = f64::from(c)
@@ -785,13 +786,7 @@ impl<'m> Show<'m> {
                 let turned = 1.0 - (gx * dx + gy * dy) / (d * far);
                 let full = taken.iter().filter(|t| dmath::hypot(t.0 - x, t.1 - y) < 1.2).count() as f64;
                 let front = if r >= h { 1.2 } else { 0.0 };
-                let inside = if beside || r >= h {
-                    0.0
-                } else if self.geo.enclosed(c, r) {
-                    9.0
-                } else {
-                    0.8
-                };
+                let inside = if beside || r >= h { 0.0 } else { 0.8 };
                 let crowds = (self.winners.iter())
                     .map(|w| (1.0 - dmath::hypot(w.0 - x, w.1 - y) / ALONE).max(0.0))
                     .fold(0.0, f64::max);
