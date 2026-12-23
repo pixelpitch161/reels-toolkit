@@ -41,7 +41,7 @@ pub const SHOW: Show = Show {
 The loop, from `studio/`:
 
 ```sh
-cargo build --profile show -p bf-shows --bin show    # about 4 minutes the first time, then 1 to 3 seconds
+cargo build --profile show -p bf-shows --bin show    # 2 to 4 minutes the first time, then 1 to 3 seconds
 ./target/show/show DRUMS --told                      # what flies, when it leaves and lands, what it hits
 ./target/show/show DRUMS --attack ordinary           # a sheet of one attack, big: about 1.5 seconds
 ./target/show/show DRUMS                             # all four at the size a phone shows them: 2 to 3 seconds
@@ -633,7 +633,8 @@ out of sight (`fx.seen(p, r)`).
 - If a verb is missing, build it in your file out of the pens, `Tool` and `band`. If it should be everybody's, say so to whoever holds
   the engine (`studio/crates/bf-picture/src/page/strike/`) and go on without it. The engine, the bench, the page and Boxing's look
   kit (`boxlook/`) are not yours to change: ten people draw with them.
-- One worktree each, `nice -n 10`, `-j 3`: a machine is shared.
+- One worktree each with its own `studio/target` (1.5 GB; in a shared one you would overwrite each other's `show`), `nice -n 10`,
+  `-j 3`: a machine is shared.
 - Commit by path, one attack at a time: `git add studio/crates/bf-shows/src/fighters/<name>.rs`.
 
 ## Before you say it is done
