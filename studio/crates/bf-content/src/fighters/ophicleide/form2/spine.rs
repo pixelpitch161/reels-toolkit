@@ -181,7 +181,7 @@ pub(super) fn risen(b: &Ball, c: &[P2], total: f64, turn: f64) -> Vec<V> {
 }
 
 /// `left` px of body round the ball, from the rim to the place where the neck goes up.
-fn ring(b: &Ball, left: f64, turn: f64) -> Vec<V> {
+pub(super) fn ring(b: &Ball, left: f64, turn: f64) -> Vec<V> {
     let (rx, ry) = (ROUND * b.s, ROUND * FLAT * b.s);
     let sweep = left / (0.87 * rx);
     let n = (sweep / 0.25).ceil().max(3.0) as usize;
@@ -342,10 +342,18 @@ impl Spine {
         self.p[N - 1]
     }
 
-    /// Follows the shape `goal` for `dt` seconds: the head and the end at the ball are there at once, the rest a little later, the
-    /// middle `late` seconds.
-    pub fn follow(&mut self, goal: &[V], dt: f64, late: f64) {
-        let e = even(goal, N);
+    /// Follows the shape `goal` for `dt` seconds: the end at the ball is there at once, the middle `late` seconds later, the head
+    /// `head` seconds, and the neck goes with it.
+    pub fn follow(&mut self, goal: &[V], dt: f64, late: f64, head: f64) {
+        let mut e = even(goal, N);
+        if head > 0.0 {
+            let left = dm::exp(-dt / head);
+            let off = [0, 1, 2].map(|c| (self.p[N - 1][c] - e[N - 1][c]) * left);
+            for (i, q) in e.iter_mut().enumerate() {
+                let w = go(i as f64 / (N - 1) as f64, 0.45, 0.95);
+                (0..3).for_each(|c| q[c] += off[c] * w);
+            }
+        }
         for (i, (p, g)) in self.p.iter_mut().zip(e).enumerate() {
             let u = i as f64 / (N - 1) as f64;
             let slow = late * (1.0 - (2.0 * u - 1.0).abs()).min(0.5) * 2.0;

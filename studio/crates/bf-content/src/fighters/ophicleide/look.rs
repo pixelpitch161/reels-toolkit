@@ -806,11 +806,18 @@ impl Look for OphicleideLook {
         self.second.as_ref().is_some_and(|s| s.shadeless(kk, st))
     }
 
-    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _d: &mut Img<f32>) {
+    fn away(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        self.second.as_ref().and_then(|s| s.away(p, t))
+    }
+
+    fn behind_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         if let Some(s) = &self.second {
-            return s.over(p, f, arr);
+            s.behind_ring(p, f, arr);
         }
-        if p.bold || !f.in_fight || f.fs[self.k].shattered {
+    }
+
+    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _fr: &mut Frame, arr: &mut Img<f32>, _d: &mut Img<f32>) {
+        if self.second.is_some() || p.bold || !f.in_fight || f.fs[self.k].shattered {
             return;
         }
         // the husks: a pale line that fades as their time runs out

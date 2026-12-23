@@ -148,6 +148,7 @@ const HAIR_PAINT: Paint<'static> = Paint {
     scales: false,
     belly_up: false,
     lumps: &[],
+    behind: &[],
 };
 
 fn node(at: Pt, side: i32, (a, b): Pt, r: f64) -> Node {

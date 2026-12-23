@@ -114,6 +114,8 @@ pub(super) struct Paint<'a> {
     /// Cream plates up.
     pub belly_up: bool,
     pub lumps: &'a [Lump],
+    /// The parts of it (from, to: pixels from the ball) that go behind the rest: they are painted first.
+    pub behind: &'a [(f64, f64)],
 }
 
 impl Default for Paint<'_> {
@@ -125,6 +127,7 @@ impl Default for Paint<'_> {
             scales: true,
             belly_up: false,
             lumps: &[],
+            behind: &[],
         }
     }
 }
@@ -373,13 +376,16 @@ pub(super) fn tube(c: &mut Canvas, p: &[Node], how: &Paint<'_>) -> Tube {
     let mut own = Owner::round(&s.0);
     let (ramp, edge) = (how.skin.ramp(), how.skin.edge());
     let look = Look::new(how);
-    for s in &s.0 {
+    let behind = |s: &Slice| how.behind.iter().any(|q| s.arc >= q.0 && s.arc < q.1);
+    let fan = fanned(&s.0);
+    let far = fan.iter().filter(|s| behind(s));
+    for s in far.chain(fan.iter().filter(|s| !behind(s))) {
         cast(c, &mut own, s);
         for u in [-s.r - 1.3, -s.r - 0.8, -s.r - 0.3, s.r + 0.3, s.r + 0.8, s.r + 1.3] {
             // the outline: never over a piece of body that is less than NEAR away
             let (x, y) = s.beside(0.0, u);
             if let Some(o) = own.at(x, y)
-                && (*o <= 0.0 || s.arc - f64::from(*o) >= NEAR)
+                && (*o <= 0.0 || (s.arc - f64::from(*o)).abs() >= NEAR)
             {
                 *o = 0.0;
                 c.px(x, y, edge);
@@ -399,6 +405,35 @@ pub(super) fn tube(c: &mut Canvas, p: &[Node], how: &Paint<'_>) -> Tube {
     }
 }
 
+/// The slices with more of them where the body turns so sharply that its outer edge would have gaps.
+fn fanned(s: &[Slice]) -> Vec<Slice> {
+    let mut out = Vec::with_capacity(s.len() + s.len() / 2);
+    for (i, b) in s.iter().enumerate() {
+        if let Some(a) = i.checked_sub(1).map(|i| &s[i]) {
+            let turn = (a.tx * b.ty - a.ty * b.tx).abs().max(if a.tx * b.tx + a.ty * b.ty < 0.0 { 1.0 } else { 0.0 });
+            let n = ((turn * b.r / 0.6) as usize).min(24);
+            for j in 1..=n {
+                let u = j as f64 / (n + 1) as f64;
+                let mix = |p: f64, q: f64| p + (q - p) * u;
+                let (tx, ty) = (mix(a.tx, b.tx), mix(a.ty, b.ty));
+                let q = (tx * tx + ty * ty).sqrt();
+                if q > 0.05 {
+                    out.push(Slice {
+                        arc: mix(a.arc, b.arc),
+                        x: mix(a.x, b.x),
+                        y: mix(a.y, b.y),
+                        r: mix(a.r, b.r),
+                        tx: tx / q,
+                        ty: ty / q,
+                    });
+                }
+            }
+        }
+        out.push(*b);
+    }
+    out
+}
+
 /// The shadow a slice throws on an older part of the body, on its low side only.
 fn cast(c: &mut Canvas, own: &mut Owner, s: &Slice) {
     if s.tx.abs() <= 0.25 {
@@ -409,7 +444,7 @@ fn cast(c: &mut Canvas, own: &mut Owner, s: &Slice) {
         let (x, y) = s.beside(0.0, (s.r + 1.5 + 0.5 * f64::from(i)) * low);
         if let Some(o) = own.at(x, y)
             && *o > 0.0
-            && s.arc - f64::from(*o) >= NEAR
+            && (s.arc - f64::from(*o)).abs() >= NEAR
         {
             *o = -1.0;
             c.dim(x, y, 1, 2);

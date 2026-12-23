@@ -142,6 +142,8 @@ pub(super) struct Show {
     pub hurts: Vec<(f64, f64)>,
     /// The ropes a spinning enemy has met.
     pub spins: Vec<(f64, W2)>,
+    /// When the ropes stop the enemy.
+    pub slams: Vec<f64>,
 }
 
 impl Show {
@@ -159,15 +161,23 @@ impl Show {
             what: Vec::new(),
             hurts: Vec::new(),
             spins: Vec::new(),
+            slams: Vec::new(),
         };
         let end = p.t_ko;
         for e in &p.rec.events {
             if e.kind == "hit" && e.i(3) == k as i64 {
                 s.hurts.push((e.t, e.f(4) * p.hp_x));
             }
+            if e.kind == "rope_slam" && e.who() == Some(1 - k) {
+                s.slams.push(e.t);
+            }
             if e.who() == Some(k) {
                 s.hears(e, end);
             }
+        }
+        // (what bursts the statue is the K.O.: all the rest of it goes on)
+        for q in s.hairs.iter_mut().filter(|q| q.end >= end && q.ours.is_some()) {
+            q.end = q.t0 + super::gorgon::ENDS * s.beat;
         }
         s
     }

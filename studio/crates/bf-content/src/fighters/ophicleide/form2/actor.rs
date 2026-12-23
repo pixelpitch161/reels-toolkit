@@ -12,7 +12,7 @@ use bf_picture::scene::{A, R_BALL as R, to_world};
 use super::head::{Head, Jaw, Lips, Pose, View};
 use super::show::{Bar, Show, W2, What};
 use super::spine::{Ball, N, P2, Spine, V, apart, coiled, go, kicked, lerp, lying, round, seen, waves, way, wrapped};
-use super::{ends, fruit, game, gorgon};
+use super::{Second, ends, fruit, game, gorgon};
 
 /// Moments a second.
 const RATE: f64 = 60.0;
@@ -66,6 +66,11 @@ impl Still {
 
     pub fn floor(&self, q: W2) -> P2 {
         px(&self.cam, q, 0.0)
+    }
+
+    /// Where a place `h` units over the floor is on it.
+    pub fn at(&self, q: W2, h: f64) -> P2 {
+        px(&self.cam, q, h)
     }
 
     pub fn ball(&self, q: W2, lift: f64) -> Ball {
@@ -142,6 +147,8 @@ pub(super) struct Body {
     pub holds: bool,
     /// The snake is not to be seen like this now: the board has its own, or it is behind the ropes.
     pub hidden: bool,
+    /// It is not in the ring: no floor under it.
+    pub aloft: bool,
 }
 
 /// Where the snake has to be, and how it gets there.
@@ -160,6 +167,8 @@ pub(super) struct Scene<'a> {
     pub still: &'a Still,
     pub show: &'a Show,
     pub t: f64,
+    /// The fight's clock, which goes on after the K.O.
+    pub clock: f64,
     pub me: Ball,
     pub foe: Ball,
     /// How long it is now.
@@ -216,6 +225,7 @@ impl Actor {
                 flat: false,
                 holds: false,
                 hidden: false,
+                aloft: false,
             },
             spine,
             off,
@@ -740,6 +750,7 @@ impl Actor {
         b.keys = told.keys.clamp(0, 11) as usize;
         (b.hump, b.cup, b.lit, b.open) = (None, None, 0, 0);
         (b.belly, b.flat, b.holds, b.hidden) = (false, false, told.foe == 1, false);
+        b.aloft = false;
         // out of the old skin: it shoots out of its mouth
         if s.show.skins.iter().any(|q| (0.0..1.0 / RATE).contains(&(s.t - q.t))) {
             let mouth = self.spine.joint();
@@ -747,7 +758,11 @@ impl Actor {
         }
         let show = s.show;
         let (what, since) = show.what(s.t);
-        let goal = if s.t >= p.t_hs {
+        let goal = if let Some(i) = gorgon::holds(show, s.clock) {
+            // (that goes on after the K.O. it was)
+            s.t = s.clock;
+            gorgon::goal(self, s, &show.hairs[i])
+        } else if s.t >= p.t_hs {
             ends::goal(self, p, k, s)
         } else {
             match what {
@@ -774,24 +789,12 @@ impl Actor {
             }
         };
         if let Some(g) = goal {
-            let dt = 1.0 / RATE;
-            let was = self.spine.joint();
-            self.spine.follow(&g.path, dt, g.late);
-            if g.head > 0.0 {
-                // the head is a little late too, and the neck with it
-                let u = 1.0 - dm::exp(-dt / g.head);
-                let to = self.spine.joint();
-                let off = [0, 1, 2].map(|i| (was[i] - to[i]) * (1.0 - u));
-                for (i, q) in self.spine.p.iter_mut().enumerate() {
-                    let w = go(i as f64 / (N - 1) as f64, 0.45, 0.95);
-                    (0..3).for_each(|c| q[c] += off[c] * w);
-                }
-            }
+            self.spine.follow(&g.path, 1.0 / RATE, g.late, g.head);
             self.body.pose = g.pose;
             self.body.face = g.face;
         }
         for (i, q) in self.spine.p.iter_mut().enumerate() {
-            if i > 1 && q[2] < 14.0 && !self.body.flat {
+            if i > 1 && q[2] < 14.0 && !self.body.flat && !self.body.aloft {
                 *q = s.still.inside(*q);
             }
         }
@@ -842,11 +845,18 @@ impl Play {
             // (the picture holds its breath at the K.O.)
             let at = if t < p.t_hs { t.min(p.t_ko) } else { t };
             let told = show.told(at);
+            let clock = Second::clock(p, t);
+            let real = still.ball(ends::ball(p, still, k, k, at), 0.0);
             let mut s = Scene {
                 still,
                 show,
                 t: at,
-                me: still.ball(ends::ball(p, still, k, k, at), 0.0),
+                clock,
+                me: gorgon::place(still, show, clock, real.mid()).map_or(real, |(mid, _)| Ball {
+                    x: mid.0,
+                    y: mid.1 + real.up,
+                    ..real
+                }),
                 foe: still.ball(ends::ball(p, still, k, 1 - k, at), told.foe_z),
                 long: LONG.0,
             };
