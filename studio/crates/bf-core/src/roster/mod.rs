@@ -490,6 +490,10 @@ pub const FLASHOVER: &str = "FLASHOVER";
 pub const CONSTELLATION: &str = "CONSTELLATION";
 pub const SATELLITE: &str = "SATELLITE";
 pub const LAST_DANCE: &str = "LAST DANCE";
+/// The CELLO's three from its second form on (its roster keeps VIBRATO, PRELUDE and SWAN SONG).
+pub const LOVE_AT_FIRST_SHOT: &str = "LOVE AT FIRST SHOT";
+pub const TAKE_A_BOW: &str = "TAKE A BOW";
+pub const LAST_TRY: &str = "LAST TRY, HONEST";
 
 /// The name the move `name` of the fighter `fighter` is shown by in its form `form` (a fight's `forms` entry; 0 or
 /// 1 for a fighter as it was): the roster's, unless a rework renamed it. Every `ability` and `setup` event of a
@@ -500,6 +504,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("ALTO SAX", "OCTAVE KEY") if form >= 2 => CONSTELLATION,
         ("ALTO SAX", "ALTISSIMO") if form >= 2 => SATELLITE,
         ("ALTO SAX", "ENCORE") if form >= 2 => LAST_DANCE,
+        ("CELLO", "VIBRATO") if form >= 2 => LOVE_AT_FIRST_SHOT,
+        ("CELLO", "PRELUDE") if form >= 2 => TAKE_A_BOW,
+        ("CELLO", "SWAN SONG") if form >= 2 => LAST_TRY,
         _ => name,
     }
 }

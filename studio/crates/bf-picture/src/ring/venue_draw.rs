@@ -555,6 +555,7 @@ impl PictureCtx {
             .filter(|(k, _)| !self.fx_muted[*k])
             .filter_map(|(_, look)| look.crowd_laugh(self, t))
             .fold(0.0, py_max);
+        let bow = self.crowd_bow(t);
         // the crowd's flashbulbs (as the original arena): on the hits the looks list, every ability and the K.O.
         let recent: Vec<f64> = self
             .flash_t
@@ -670,7 +671,10 @@ impl PictureCtx {
                     if seated {
                         y += 0.7 * rh;
                     }
-                    if duck > 0.3 {
+                    if bow > 0.0 {
+                        // (opt-in crowd_bow) everybody bows, and stays down
+                        y += (super::arena::BOW * rh * bow).round();
+                    } else if duck > 0.3 {
                         y += (1.6 * rh * duck).round().max(1.0);
                     } else if hop {
                         y -= if fin > 0.5 && rh >= 1.4 { 2.0 } else { 1.0 };
@@ -778,7 +782,9 @@ impl PictureCtx {
                         continue;
                     }
                     // (opt-in crowd_laugh) arms thrown up, every third person
-                    if lk > 0.3 && duck <= 0.3 && rh >= 1.2 && j % 3 == 0 {
+                    if bow > 0.0 {
+                        // (nobody waves who bows)
+                    } else if lk > 0.3 && duck <= 0.3 && rh >= 1.2 && j % 3 == 0 {
                         let ya = y + 0.9 * rh;
                         let arm = ink(sc(body, 0.8));
                         let up = ya - 1.6 * rh * lk;
