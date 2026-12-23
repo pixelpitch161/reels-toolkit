@@ -162,6 +162,14 @@ impl Sweets {
         let Some((x, n)) = self.all.get(i as usize).and_then(|x| Some((x, x.at(s.t)?))) else {
             return;
         };
+        let k = super::cones::away(s);
+        let n = Now {
+            k: (n.k.0 * k, n.k.1 * k),
+            ..n
+        };
+        if k < 0.05 {
+            return;
+        }
         marks::shade(on, s.cam(), n.q, 0.24 * n.k.0 * (1.0 - 0.3 * n.h.min(2.0)), 0.35);
         let c = s.px(n.q, n.h);
         sweet(x.which).draw(

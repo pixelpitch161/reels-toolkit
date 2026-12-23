@@ -13,7 +13,7 @@ use super::sprites::{EDGE, ink};
 pub(super) const STAR: f64 = 0.26;
 
 /// The star where a blow lands at `c`, `r` pixels big, `age` seconds ago: white with a yellow heart, a jolt bigger in its
-/// first moment, and at its end only its rim.
+/// first moment, and at its end only its points.
 pub(super) fn impact(on: &mut dyn Paper, c: P2, r: f64, age: f64, seed: u64) {
     if !(0.0..STAR).contains(&age) {
         return;
@@ -26,8 +26,9 @@ pub(super) fn impact(on: &mut dyn Paper, c: P2, r: f64, age: f64, seed: u64) {
     let heart = 0.76 * big * (1.0 - ss(0.5, 0.75, u));
     spike(&mut s, c, heart, b'y', 8, 0.62, th);
     if u > 0.5 {
-        // it opens from its middle
-        spike(&mut s, c, big * 0.93 * ss(0.5, 1.0, u), b'.', 8, 0.72, th + 0.1);
+        // it opens from its middle, until only its points are left
+        let hole = big * 0.92 * ss(0.45, 1.0, u);
+        s.fill(&s.ell(c, hole, hole), b'.');
     }
     s.outline();
     s.lay(on);
@@ -252,7 +253,7 @@ pub(super) fn shade(on: &mut dyn Paper, cam: &Cam, at: W2, r: f64, k: f64) {
 }
 
 /// How high a circle on the floor is on the picture, against its width.
-pub(super) const SQUINT: f64 = 0.62;
+pub(super) const SQUINT: f64 = 0.8;
 
 /// A dashed ring on the floor round `at`, `r` units big, turned by `th`: `n` dashes, each `k` of its share long, `w` pixels
 /// wide. `k` 1 is a whole ring.

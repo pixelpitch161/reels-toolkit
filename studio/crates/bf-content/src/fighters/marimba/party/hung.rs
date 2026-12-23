@@ -15,6 +15,8 @@ use super::sprites::{Lay, sprite};
 /// How high over the floor its middle hangs, and how long the string is that is seen of it (pixels).
 const HIGH: f64 = POST_H + 1.0;
 const STRING: f64 = 74.0;
+/// Pixels it is hoisted when the fight is over: the announcement comes in right under it.
+const HOIST: f64 = 44.0;
 
 /// It has been touched: when, how hard (radians it swings out).
 #[derive(Clone, Copy, Debug)]
@@ -60,17 +62,19 @@ impl Hung {
         th.clamp(-1.25, 1.25)
     }
 
-    /// Where its middle is on the picture at `t`.
-    pub(super) fn middle(&self, cam: &Cam, t: f64, beat: f64) -> P2 {
+    /// Where its middle is on the picture at `t`, `up` pixels hoisted.
+    pub(super) fn middle(&self, cam: &Cam, t: f64, beat: f64, up: f64) -> P2 {
         let c = px(cam, corner(0), HIGH);
         let th = self.swing(t, beat);
-        (c.0 + STRING * dmath::sin(th), c.1 - STRING + STRING * dmath::cos(th))
+        let long = STRING - up;
+        (c.0 + long * dmath::sin(th), c.1 - STRING + long * dmath::cos(th))
     }
 
-    pub(super) fn draw(&self, on: &mut dyn Paper, cam: &Cam, t: f64, beat: f64) {
+    /// `up`: how far somebody has hoisted it (0 to 1), out of everybody's reach.
+    pub(super) fn draw(&self, on: &mut dyn Paper, cam: &Cam, t: f64, beat: f64, up: f64) {
         let c = px(cam, corner(0), HIGH);
         let nail = (c.0, c.1 - STRING);
-        let at = self.middle(cam, t, beat);
+        let at = self.middle(cam, t, beat, HOIST * up);
         let mut s = Can::over(&[nail, at], 6.0);
         pot::rope(&mut s, nail, at, 2.4, 0.0);
         s.outline();

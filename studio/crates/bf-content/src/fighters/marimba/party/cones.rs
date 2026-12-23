@@ -108,6 +108,8 @@ impl Cones {
             0.0
         };
         let shock = spring(self.age(n - 1, s.t), 5.0, 7.0);
+        // (they stand on the health ring, and on the glass when that has gone)
+        let foot = lerp(26.0, 20.5, ss(s.p.t_hs, s.p.t_hs + 0.16, s.f.t));
         let mut paper = Can::round(c, 76.0 * k * s.press(kk).0.max(1.0), 76.0 * k * s.press(kk).1.max(1.0));
         for i in 0..n {
             let age = self.age(i, s.t);
@@ -121,7 +123,7 @@ impl Cones {
             // the tassel hangs behind the way the ball goes
             let sway = ((v.0 * dmath::sin(th) - v.1 * dmath::cos(th)) * 0.02).clamp(-6.0, 6.0) + 5.0 * own;
             let cone = Cone {
-                foot: 26.0 * k,
+                foot: foot * k,
                 long: 27.0 * k,
                 half: 11.0 * k,
                 k: s.press(kk),
@@ -133,6 +135,11 @@ impl Cones {
         }
         paper.outline();
         paper.lay(on);
+    }
+
+    /// Whether some that have come off are still in the air.
+    pub(super) fn any_loose(&self, t: f64) -> bool {
+        self.offs.iter().any(|o| (0.0..OFF).contains(&(t - o.t)))
     }
 
     /// Those that have come off, tumbling away from where the enemy was.
@@ -182,20 +189,31 @@ impl Cones {
             .map_or(9.0, |b| s.t - b.0);
         let th = (base + side) / 180.0 * PI + 0.7 * spring(hit, 4.0, 3.2);
         let at = s.px(corner(which), 0.93 * POST_H);
+        // (a video begins again where it ends: they are gone by then)
+        let left = away(s);
+        if left < 0.05 {
+            return;
+        }
         let cone = Cone {
             foot: 3.0,
             long: 20.0,
             half: 8.0,
-            tassel: tassel(age),
+            tassel: tassel(age) * left,
             sway: 6.0 * spring(hit, 4.0, 3.2),
             ..Cone::new(at, th, PAPERS[(i as usize) % 5])
         }
-        .sized(grown(age));
+        .sized(grown(age) * left);
         let mut paper = Can::round(at, 42.0, 42.0);
         cone.draw(&mut paper);
         paper.outline();
         paper.lay(on);
     }
+}
+
+/// How much is left of what the fight has left behind, at the end of the video (1 until everything is put away).
+pub(super) fn away(s: &Scene<'_>) -> f64 {
+    let t = s.p.show.grid.t_reassemble;
+    1.0 - ss(t - 0.3, t, s.f.t)
 }
 
 /// A cone that stands on nothing, its middle at `p`.

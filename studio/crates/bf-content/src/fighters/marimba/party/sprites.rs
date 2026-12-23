@@ -27,6 +27,7 @@ pub(super) struct Sprite {
     /// Its own point in it: a person's feet, a thing's middle, the lower edge of a pair of eyes.
     pub(super) anchor: (i64, i64),
     /// Where the hand is that holds something, from the anchor.
+    #[allow(dead_code)] // Grandma and the child hold things
     pub(super) hand: Option<(i64, i64)>,
     px: Vec<u8>,
 }
@@ -35,6 +36,7 @@ pub(super) struct Sprite {
 struct Book {
     all: BTreeMap<String, Sprite>,
     inks: Inks,
+    #[allow(dead_code)] // the children come with EVERYBODY'S TURN
     kids: [Inks; KIDS],
 }
 
@@ -120,6 +122,7 @@ pub(super) fn ink(letter: u8) -> V3 {
 }
 
 /// The colours of child `i` in a shirt of the colour `shirt`, which is its fighter's.
+#[allow(dead_code)] // the children come with EVERYBODY'S TURN
 pub(super) fn kid_inks(i: usize, shirt: V3) -> Inks {
     let mut all = book().kids[i % KIDS];
     all[usize::from(b'1')] = shirt;
@@ -171,6 +174,7 @@ impl Default for Lay<'_> {
 
 impl Lay<'_> {
     /// Mirrored if `left`.
+    #[allow(dead_code)] // whoever walks
     pub(super) fn facing(left: bool) -> Self {
         Lay { left, ..Lay::default() }
     }
@@ -185,6 +189,7 @@ impl Sprite {
     }
 
     /// Where its hand is on the picture when its anchor is at `at`.
+    #[allow(dead_code)] // Grandma and the child hold things
     pub(super) fn hand_at(&self, at: P2, left: bool) -> P2 {
         let (x, y) = self.hand.unwrap_or((0, 0));
         (at.0 + if left { -x } else { x } as f64, at.1 + y as f64)

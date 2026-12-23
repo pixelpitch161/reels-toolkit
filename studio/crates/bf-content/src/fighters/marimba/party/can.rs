@@ -204,6 +204,7 @@ impl Can {
         })
     }
 
+    #[allow(dead_code)] // for the turns to come
     pub(super) fn rect(&self, a: P2, b: P2) -> Mask {
         self.mask(|x, y| x >= a.0 && x <= b.0 && y >= a.1 && y <= b.1)
     }

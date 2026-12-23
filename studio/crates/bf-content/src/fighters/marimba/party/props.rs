@@ -59,6 +59,7 @@ impl Cone {
     }
 
     /// Its tip on the picture.
+    #[allow(dead_code)] // for the turns to come
     pub(super) fn tip(&self) -> P2 {
         let r = self.foot + self.long;
         (
@@ -510,7 +511,7 @@ impl Bandana {
 
 /// The solid crescent behind the mallet's head, round `c` with the radius `r`, from the angle `a0` to `a1` (either way round,
 /// less than one turn): as thin as a line where it begins, `w` pixels wide at its end, `sy` as high as it is wide.
-#[allow(clippy::too_many_arguments)]
+#[allow(dead_code, clippy::too_many_arguments)] // the other turns' own swings
 pub(super) fn crescent(s: &mut Can, c: P2, r: f64, a0: f64, a1: f64, w: f64, sy: f64) {
     let all = (a1 - a0).abs().clamp(1e-3, TAU);
     for (x, y, i) in s.spots() {

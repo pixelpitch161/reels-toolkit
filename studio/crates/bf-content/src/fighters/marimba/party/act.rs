@@ -13,7 +13,7 @@ use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
-use super::can::Paper;
+use super::can::{Paper, Seen};
 use super::dad::DadPose;
 use super::gear::Held;
 use super::kit::{P2, W2, deep, lerp, lerp2, ppu, px};
@@ -164,6 +164,7 @@ impl Poses {
         self.0.is_empty()
     }
 
+    #[allow(dead_code)] // for the turns to come
     pub(super) fn all(&self) -> &[Pose] {
         &self.0
     }
@@ -269,7 +270,9 @@ pub(super) struct Scene<'a> {
     /// Both on the floor (ring frame), and how high they are drawn.
     pub(super) me: W2,
     pub(super) foe: W2,
+    #[allow(dead_code)] // for the turns to come
     pub(super) me_z: f64,
+    #[allow(dead_code)]
     pub(super) foe_z: f64,
     pub(super) pose: Pose,
     pub(super) poses: &'a Poses,
@@ -342,6 +345,18 @@ pub(super) fn was(p: &PictureCtx, kk: usize, t: f64) -> W2 {
     p.run.p(p.sim_i(t.clamp(p.show.grid.t_fight, p.t_ko)), kk)
 }
 
+/// What is always there, and what a turn may want to draw itself for a while.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Thing {
+    Mallet,
+    Bandana,
+    Eyes,
+    Cones,
+    Sweets,
+    Dad,
+    LittleStar,
+}
+
 /// One of its turns.
 #[allow(unused_variables)] // most turns need a few of these
 pub(super) trait Act: Send + Sync {
@@ -362,6 +377,11 @@ pub(super) trait Act: Send + Sync {
         None
     }
 
+    /// Whether it draws `what` itself now (or wants it away): then the party does not.
+    fn takes(&self, s: &Scene<'_>, what: Thing) -> bool {
+        false
+    }
+
     /// Which eyes the Marimba makes when the bandana is not over them: the name in `sprites.txt` without `eyes_`.
     fn eyes(&self, s: &Scene<'_>) -> Option<&'static str> {
         None
@@ -370,8 +390,11 @@ pub(super) trait Act: Send + Sync {
     /// Straight on the floor: `col` the lit floor as it is, `ic` the light on it.
     fn paint(&self, p: &PictureCtx, k: usize, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {}
 
-    /// What it draws in the ring: how deep each lies (`f64::MAX`: on the floor under everything; `f64::MIN`: over
-    /// everything) and its own number for it.
+    /// Drawn on the floor, under everything that stands on it and under the upper ropes: rings, shadows, tracks, dust.
+    fn floor(&self, s: &Scene<'_>, on: &mut dyn Paper) {}
+
+    /// What it draws in the ring: how deep each lies (`f64::MAX`: behind everything in the ring, but before the upper
+    /// ropes; `f64::MIN`: over everything) and its own number for it.
     fn layers(&self, s: &Scene<'_>) -> Vec<(f64, u32)> {
         Vec::new()
     }
@@ -379,8 +402,8 @@ pub(super) trait Act: Send + Sync {
     /// Draws one of them.
     fn draw(&self, s: &Scene<'_>, layer: u32, fr: &mut Frame) {}
 
-    /// What of it stands in front of the balls' health rings: the same pixels once more.
-    fn front(&self, s: &Scene<'_>, on: &mut dyn Paper) {}
+    /// What of it stands in front of the balls' health rings: the same pixels once more, with `on.z` as deep as each lies.
+    fn front(&self, s: &Scene<'_>, on: &mut Seen<'_>) {}
 
     /// Over the finished picture (after the low-health light has dimmed it).
     fn after(&self, s: &Scene<'_>, arr: &mut Img<f32>, drawn: &[DrawnBall]) {}
@@ -391,7 +414,7 @@ pub(super) trait Act: Send + Sync {
     }
 
     /// Over the health rings and the hits' numbers too, only under the number in the ball.
-    fn top(&self, s: &Scene<'_>, arr: &mut Img<f32>) {}
+    fn top(&self, s: &Scene<'_>, on: &mut dyn Paper) {}
 
     /// How many seconds it goes on after the K.O.'s freeze (0: it is gone at once).
     fn lasts(&self) -> f64 {
