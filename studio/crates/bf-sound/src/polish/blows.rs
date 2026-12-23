@@ -56,9 +56,9 @@ const ROUNDS: usize = 4;
 /// How much of what a round missed the next one gives back, and the most it may add up to, dB.
 const GIVE: f64 = 0.85;
 const MOST: f64 = 6.0;
-/// How hard the instruments of a held blow are pressed together ([`blow::press`]): a low one's peaks would keep it from
+/// How hard the instruments of a held blow are pressed together ([`blow::press`]): the peaks of brass would keep it from
 /// being as loud as it is to be.
-const PRESSED: f64 = 2.0;
+const PRESSED: f64 = 3.0;
 /// What the blow bus sends to the room.
 const KIT_SEND: f64 = 0.1;
 
@@ -451,9 +451,7 @@ pub(super) fn lay_on(
     let mut hits: Vec<&LateHit> = late.hits.iter().filter(|h| frames(h.t) < n).collect();
     hits.sort_by(|a, b| a.t.total_cmp(&b.t));
     for hit in hits.iter().filter(|h| matches!(h.aim, Aim::Held(_))) {
-        for (_, x) in strikes.iter_mut().enumerate().filter(|(k, _)| hit.strikes[*k]) {
-            blow::press(&mut x[frames(hit.t)..], PRESSED);
-        }
+        pressed_as_one(&mut strikes, hit);
     }
     // once the blows are laid on it is known how far the whole is turned up in the end: what of the bed then stands
     // over its top is held once more, and they are laid on what is left
@@ -472,6 +470,42 @@ pub(super) fn lay_on(
     for (name, x) in [(KIT, kit), (STRIKES[0], a), (STRIKES[1], b)] {
         add(m, &x, 1.0);
         stems.insert(name.to_string(), x);
+    }
+}
+
+/// How much a strike `x` is turned up to be as loud as the other side's over its first `first` frames; 0 where it is
+/// silent.
+fn evened(x: &[[f64; 2]], first: usize) -> f64 {
+    let w = weigh(x);
+    let own = inner(&w, &w, first.min(w.len()).max(1)).sqrt();
+    if own > 0.0 { 1.0 / own } else { 0.0 }
+}
+
+/// The strikes of the held blow `hit`, pressed as the one sound they are laid on as: both under the gain that presses
+/// their sum. Pressed each by itself, their peaks would still meet.
+fn pressed_as_one(strikes: &mut [Stereo; 2], hit: &LateHit) {
+    let (at, first) = (frames(hit.t), frames(hit.aim.over()));
+    let even = [0, 1].map(|k| {
+        let x = &strikes[k][at..];
+        if hit.strikes[k] {
+            evened(&x[..x.len().min(2 * first)], first)
+        } else {
+            0.0
+        }
+    });
+    let of = |f: &[[f64; 2]; 2], c: usize| even[0] * f[0][c] + even[1] * f[1][c];
+    let both = strikes[0][at..].iter().zip(&strikes[1][at..]).map(|(a, b)| [*a, *b]);
+    let sum: Stereo = both.map(|f| [of(&f, 0), of(&f, 1)]).collect();
+    let mut pressed = sum.clone();
+    blow::press(&mut pressed, PRESSED);
+    for (_, x) in strikes.iter_mut().enumerate().filter(|(k, _)| hit.strikes[*k]) {
+        for (f, (s, p)) in x[at..].iter_mut().zip(sum.iter().zip(&pressed)) {
+            for c in 0..2 {
+                if s[c] != 0.0 {
+                    f[c] *= p[c] / s[c];
+                }
+            }
+        }
     }
 }
 
@@ -524,14 +558,7 @@ fn settled(m: &Stereo, pieces: &[Piece], strikes: &[Stereo; 2], rounds: usize) -
 
 /// What there is to know of `hit` before any round: see [`Known`]. Its strike has `hold` frames to stand out in; `bed` is
 /// the bed as the ear weighs it and in [`SPEAKS`].
-fn known(
-    hit: &LateHit,
-    at: usize,
-    until: [usize; 2],
-    hold: usize,
-    strikes: &[Stereo; 2],
-    bed: [&Stereo; 2],
-) -> Known {
+fn known(hit: &LateHit, at: usize, until: [usize; 2], hold: usize, strikes: &[Stereo; 2], bed: [&Stereo; 2]) -> Known {
     let first = frames(hit.aim.over());
     // the filters settle over what follows the stretch measured: a piece is cut a little longer
     let long = first.max(frames(HOLD)) + frames(0.05);
@@ -546,12 +573,8 @@ fn known(
     let mut even = [0.0; 2];
     let mut strike = vec![[0.0; 2]; long];
     for (k, x) in &sides {
-        let w = weigh(x);
-        let own = inner(&w, &w, first.min(w.len()).max(1)).sqrt();
-        if own > 0.0 {
-            even[*k] = 1.0 / own;
-            add(&mut strike, x, even[*k]);
-        }
+        even[*k] = evened(x, first);
+        add(&mut strike, x, even[*k]);
     }
     let kit = cut(&hit.kit, 0, hit.kit.len());
     let (kw, sw) = (weigh(&kit), weigh(&strike));

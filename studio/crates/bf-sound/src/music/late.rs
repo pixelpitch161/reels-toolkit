@@ -33,7 +33,7 @@ const ROLLING: f64 = -4.0;
 const COVER: f64 = -3.0;
 const STICKS: f64 = -3.0;
 /// The same for a blow a dome takes: a knock on glass.
-const DOMED: f64 = -1.5;
+const DOMED: f64 = -1.0;
 const FLY_ON: f64 = -1.0;
 const TWO: f64 = -6.0;
 const THREE: f64 = -3.0;
@@ -76,7 +76,8 @@ const ANSWER: f64 = -17.0;
 /// something.
 const AFTER: f64 = -12.5;
 /// The loudest the bed may be there in the finished video, LUFS, however far the whole is turned up in the end: a bit
-/// under an ordinary blow's hit, two steps under the K.O.; from the blow on, where the blows ring over it, less.
+/// under an ordinary blow's hit, two steps under the K.O.; from the blow on, where the blows ring over it, less; and in
+/// the first turns ([`EARLY`]) lower by as much as they are.
 const TOP: f64 = -11.5;
 const TOP_UNDER: f64 = -13.0;
 /// How far over its lid a held breath may end up in the finished video, dB.
@@ -215,25 +216,26 @@ impl Desk<'_> {
         let into = aim / until.max(1e-9);
         let early = EARLY.iter().find(|(part, _)| into < *part).map_or(0.0, |&(_, db)| db);
         let level = early + FINAL[usize::from(turn.loud).min(2)];
+        let (top, under) = (TOP + level.min(0.0), TOP_UNDER + level.min(0.0));
         if level != 0.0 {
             self.ride(aim, end, Who::All, level);
         }
         let ko = turn.blows.iter().any(|b| score.is_ko(b.t));
         if !score.fires(turn) {
-            self.lid(aim, end, FLIGHT + level, TOP);
+            self.lid(aim, end, FLIGHT + level, top);
             return;
         }
         // the call, its flight and the answer each stay under the blow
         let (breath, half) = (one - beat / 2.0, aim + 2.0 * beat);
-        self.lid(aim, half, CALL + level, TOP);
-        self.lid(half, breath, FLIGHT + level, TOP);
+        self.lid(aim, half, CALL + level, top);
+        self.lid(half, breath, FLIGHT + level, top);
         if !ko {
             // the band crashes in under the blow and carries the turn alone until the tune answers
             let to = score.back(turn).map_or(end, |(_, to)| to);
             self.ride(one + beat / 2.0, to, Who::Band, FULL);
-            self.lid(one, to, BACK + level, TOP_UNDER);
+            self.lid(one, to, BACK + level, under);
             if to < end - 1e-6 {
-                self.lid(to, end, ANSWER + level, TOP);
+                self.lid(to, end, ANSWER + level, top);
             }
         }
         for (i, &db) in LEAN.iter().enumerate().filter(|(_, db)| **db != 0.0) {
