@@ -1,0 +1,332 @@
+//! What a blow knocks off a ball (the better version, r02 3.4 and 3.8): drops of its drink, which come down on the stains
+//! they leave ([`spill::drops`]), and chips of its glass; and of a ball that pops the shards of all of it, and its
+//! instrument, thrown out of its glass up at the lens. Glass is solid here, white where the light meets its edge: it
+//! flies, falls and lies on the page to the end of the match.
+//!
+//! All of it is what the *ball* loses, so no show can switch it off or change it: it goes by the blow alone ([`Took`]).
+//! What flies low and what lies goes under the balls ([`under`]), the rest over them ([`over`]).
+
+use bf_barfight::page::BALL_R;
+use bf_core::dmath::{PI, TAU, cos, sin};
+
+use super::air::{INK, WHITE, mix};
+use super::geom::{angle, polar, rnd};
+use super::plot::{self, Mask, S};
+use crate::camera::V3;
+use crate::config::ss;
+use crate::img::Img;
+use crate::page::balls::{Took, drawn_r};
+use crate::page::glass::{self, NOMINAL};
+use crate::page::lit::{World, glass_lamp};
+use crate::page::spill;
+
+/// A piece of glass knocked off a ball. Lengths are in balls, times in seconds from when the ball is let go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Chip {
+    /// Which way it flies from the ball's middle, how far out it starts and how far it comes down.
+    way: f64,
+    from: f64,
+    far: f64,
+    /// How long it flies and how high.
+    flies: f64,
+    high: f64,
+    /// How big it is, how it lies and how far it turns in the air (radians).
+    r: f64,
+    lies: f64,
+    turns: f64,
+    seed: u64,
+}
+
+/// How many chips a blow knocks off by its size, and how many shards a popped ball breaks into: any, and the last one of
+/// the match.
+const CHIPS: [u64; 3] = [0, 3, 7];
+const SHARDS: (u64, u64) = (14, 18);
+/// How long a popped ball's instrument is in the air, seconds, and when it starts to go.
+const THROWN: (f64, f64) = (0.95, 0.80);
+/// How long the drink gushes out of a struck glass before it is drops, seconds; and its three blobs: how far out of the
+/// ball's middle, how big, and how high (balls).
+/// How far up the screen a thing in the air is drawn for its height over the page, a share of it: a little, so that it
+/// flies in a bow; most of its height shows in its shadow and its size, or it would hide the ball it left.
+const BOW: f64 = 0.35;
+const GUSH: f64 = 0.09;
+const BLOBS: [(f64, f64, f64); 3] = [(1.02, 0.33, 0.08), (1.30, 0.25, 0.15), (1.55, 0.18, 0.23)];
+
+/// The chips the blow `b` knocks off its ball: mostly out of the side it is driven to.
+fn chips(b: &Took) -> impl Iterator<Item = Chip> {
+    let (seed, way, above) = (b.seed, b.way, b.above);
+    let r = move |i: u64, k: u64| rnd(seed, 3000 + 16 * i + k);
+    let n = if b.popped || b.shielded || b.from <= b.to {
+        0
+    } else {
+        CHIPS[b.size as usize]
+    };
+    (0..n).map(move |i| Chip {
+        way: if above {
+            TAU * (i as f64 + r(i, 0)) / n as f64
+        } else {
+            way + 2.2 * (r(i, 0) - 0.5)
+        },
+        from: 1.0,
+        far: 1.6 + 2.0 * r(i, 1),
+        flies: 0.22 + 0.16 * r(i, 2),
+        high: 0.38 + 0.69 * r(i, 3),
+        r: 0.10 + 0.08 * r(i, 4),
+        lies: TAU * r(i, 5),
+        turns: 6.0 * (r(i, 6) - 0.5),
+        seed: seed ^ (i * 131),
+    })
+}
+
+/// The shards the ball breaks into that the blow `b` pops: all round, farther the way it was driven.
+fn shards(b: &Took) -> impl Iterator<Item = Chip> {
+    let (seed, way, above) = (b.seed, b.way, b.above);
+    let r = move |i: u64, k: u64| rnd(seed, 4000 + 16 * i + k);
+    let n = match (b.popped, b.last) {
+        (false, _) => 0,
+        (true, false) => SHARDS.0,
+        (true, true) => SHARDS.1,
+    };
+    (0..n).map(move |i| {
+        let a = TAU * i as f64 / n as f64 + 0.5 * (r(i, 0) - 0.5);
+        let ahead = if above || cos(a - way) > 0.0 { 1.2 } else { 0.85 };
+        Chip {
+            way: a,
+            from: 0.6,
+            far: (1.7 + 2.9 * r(i, 1)) * ahead,
+            flies: 0.26 + 0.24 * r(i, 2),
+            high: 0.77 + 1.3 * r(i, 3),
+            r: 0.155 + 0.25 * r(i, 4),
+            lies: TAU * r(i, 5),
+            turns: 8.0 * (r(i, 6) - 0.5),
+            seed: seed ^ (i * 137),
+        }
+    })
+}
+
+/// How the frame lays the page: how many pixels a ball is, and how thick its lines are.
+#[derive(Clone, Copy)]
+struct Scale {
+    rp: f64,
+    line: f64,
+    /// How lit the room is.
+    room: f64,
+}
+
+/// Every blow that has let its ball go by now, with the ball's middle on the screen, how long ago that was, its side's
+/// colour and how a frame draws it.
+fn each(w: &World, mut f: impl FnMut(usize, &Took, S, f64, V3, Scale)) {
+    let d = w.d;
+    let rp = drawn_r(d.z());
+    let scale = Scale {
+        rp,
+        line: (rp / NOMINAL).max(0.7),
+        room: glass_lamp(w.dim),
+    };
+    for (i, ball) in d.m().balls.iter().enumerate() {
+        let c = d.at(ball.x, ball.y);
+        let col = glass::worn_colour(d.color(ball.side));
+        for b in d.pic.scene.lives.took(i) {
+            let free = w.now - b.t - b.held;
+            if free > 0.0 && !b.shielded {
+                f(i, b, c, free, col, scale);
+            }
+        }
+    }
+}
+
+/// The screen point `far` balls from the ball at `c` the way `way`, through the zoom `z`: as far over the page as the
+/// stains lie, whatever size the balls are drawn at.
+fn out(c: S, way: f64, far: f64, z: f64) -> S {
+    polar(c, way, far * BALL_R * z)
+}
+
+/// What lies on the page by now and the chips flying low over it, drawn into `arr` under the balls of the world `w`.
+pub(crate) fn under(arr: &mut Img<f32>, w: &World) {
+    let z = w.d.z();
+    each(w, |_, b, c, free, col, scale| {
+        for chip in chips(b) {
+            glint(arr, &chip, c, free, mix(col, WHITE, 0.25), scale, z);
+        }
+        for shard in shards(b).filter(|s| free >= s.flies) {
+            glint(arr, &shard, c, free, mix(col, WHITE, 0.22), scale, z);
+        }
+    });
+}
+
+/// What flies over the balls of the world `w`, drawn into `arr`: drops, shards, a popped ball's instrument.
+pub(crate) fn over(arr: &mut Img<f32>, w: &World) {
+    let (d, z) = (w.d, w.d.z());
+    each(w, |i, b, c, free, col, scale| {
+        let wet = mix(col, [0.0; 3], 0.05);
+        for shard in shards(b).filter(|s| free < s.flies) {
+            glint(arr, &shard, c, free, mix(col, WHITE, 0.22), scale, z);
+        }
+        if free < GUSH && !b.above && !b.popped && b.from > b.to {
+            let off = (w.balls.iter().zip(&w.stances))
+                .find(|(ball, _)| ball.ball == i)
+                .map_or((0.0, 0.0), |(_, s)| s.off);
+            let c = (c.0 + off.0 * scale.rp, c.1 + off.1 * scale.rp);
+            for (n, (far, r, high)) in BLOBS.into_iter().enumerate() {
+                let at = polar(
+                    polar(c, b.way, far * scale.rp),
+                    b.way + PI / 2.0,
+                    0.08 * scale.rp * [-1.0, 1.0][n % 2],
+                );
+                let r = r * (1.0 - 0.4 * free / GUSH);
+                drop(arr, at, high * scale.rp, r * scale.rp, b.way, 1.66, wet, scale);
+            }
+        }
+        for one in spill::drops(b) {
+            let u = free / one.flies;
+            if u < 1.0 {
+                let from = if b.popped { 0.5 } else { 0.9 };
+                let at = out(c, one.way, from + (one.far - from) * u, z);
+                let high = 4.0 * one.high * u * (1.0 - u) * scale.rp;
+                // (its tail follows it, up and over)
+                let tilt = -0.25 * (1.0 - 2.0 * u);
+                let (vx, vy) = (cos(one.way), sin(one.way) + tilt);
+                let way = angle((0.0, 0.0), (vx, vy));
+                drop(
+                    arr,
+                    at,
+                    high,
+                    1.08 * one.r * scale.rp,
+                    way,
+                    1.0 + 0.54 * vx.hypot(vy),
+                    wet,
+                    scale,
+                );
+            }
+        }
+        if b.popped && free < THROWN.0 {
+            let u = free / THROWN.0;
+            let size = 1.0 + 2.0 * sin((1.15 * u).min(1.0) * PI / 2.0);
+            let up = (5.8 * u - 2.3 * u * u) * scale.rp;
+            let ahead = if b.above { 0.0 } else { cos(b.way) };
+            let at = (c.0 + (2.7 * ahead - 0.77) * u * scale.rp, c.1 + 1.15 * u * scale.rp);
+            let side = d.m().balls[i].side.index();
+            glass::bare(
+                arr,
+                &d.pic.scene.instruments[side],
+                (at.0, at.1 - up),
+                size * scale.rp,
+                0.4 + 7.2 * u,
+                (4.0 * scale.line + 0.35 * up, 6.0 * scale.line + 1.25 * up),
+                1.0 - ss(THROWN.1, THROWN.0, free),
+                scale.room,
+            );
+        }
+    });
+}
+
+/// The piece of glass `chip` in the colour `col`, `free` seconds after its ball at `c` was let go: in the air on its
+/// way, turning, or where it lies.
+fn glint(arr: &mut Img<f32>, chip: &Chip, c: S, free: f64, col: V3, scale: Scale, z: f64) {
+    let u = (free / chip.flies).min(1.0);
+    let at = out(c, chip.way, chip.from + (chip.far - chip.from) * u, z);
+    let arc = 4.0 * u * (1.0 - u);
+    let r = chip.r * (1.0 + 0.35 * arc) * scale.rp;
+    if at.0 + 3.0 * r < 0.0
+        || at.0 - 3.0 * r > arr.w as f64
+        || at.1 + 3.0 * r < 0.0
+        || at.1 - 4.0 * scale.rp > arr.h as f64
+    {
+        return;
+    }
+    slab(
+        arr,
+        at,
+        arc * chip.high * scale.rp,
+        r,
+        chip.lies + chip.turns * u,
+        col,
+        chip.seed,
+        scale.line,
+        scale.room,
+    );
+}
+
+/// A splinter of glass `r` pixels in radius round the screen point `at`, `high` pixels over the page, turned by `turn`:
+/// three to five corners, white along its upper left edge, darker along the other, its shadow on the page under it.
+#[allow(clippy::too_many_arguments)] // a splinter's own numbers
+pub(super) fn slab(arr: &mut Img<f32>, at: S, high: f64, r: f64, turn: f64, col: V3, seed: u64, line: f64, room: f64) {
+    let k = |i: u64| rnd(seed, 60 + i);
+    let n = 3 + (3.0 * k(0)) as u64;
+    let shape = |c: S| -> Vec<S> {
+        (0..n)
+            .map(|i| {
+                let a = turn + TAU * i as f64 / n as f64;
+                let (p, q) = (a + 0.6 * (k(10 + i) - 0.5), a + 0.6 * (k(20 + i) - 0.5));
+                (
+                    c.0 + cos(p) * r * (0.6 + 0.55 * k(30 + i)),
+                    c.1 + sin(q) * r * (0.5 + 0.5 * k(40 + i)),
+                )
+            })
+            .collect()
+    };
+    plot::poly(
+        arr,
+        &shape((at.0 + 1.5 * line + 0.3 * high, at.1 + 2.0 * line + 0.55 * high)),
+        [0.0; 3],
+        0.45,
+    );
+    let pts = shape((at.0, at.1 - BOW * high));
+    let Some(mut on) = Mask::round(&pts, 2.0, (arr.w, arr.h)) else {
+        return;
+    };
+    on.poly(&pts);
+    let (face, dark) = (mix(col, WHITE, 0.35), mix(col, [0.0; 3], 0.25));
+    on.paint(arr, |on, x, y| {
+        let tone = match (on.has(x, y), on.has(x - 1, y - 1), on.has(x + 1, y + 1)) {
+            (true, false, _) => WHITE,
+            (true, true, false) => dark,
+            (true, true, true) => face,
+            _ if on.beside(x, y) => INK,
+            _ => return None,
+        };
+        Some(tone.map(|c| c * room))
+    });
+}
+
+/// A drop of drink of the colour `col`, `r` pixels in radius, over the screen point `at`, `high` pixels up, flying the
+/// way `way` and `long` times as long as wide: ink round it, a pale upper edge, a white glint, its shadow on the page.
+#[allow(clippy::too_many_arguments)] // a drop's own numbers
+fn drop(arr: &mut Img<f32>, at: S, high: f64, r: f64, way: f64, long: f64, col: V3, scale: Scale) {
+    let r = r.max(1.3);
+    let oval = |c: S, a: f64, b: f64| -> Vec<S> {
+        (0..14)
+            .map(|i| {
+                let t = TAU * f64::from(i) / 14.0;
+                let (x, y) = (a * cos(t), b * sin(t));
+                (c.0 + x * cos(way) - y * sin(way), c.1 + x * sin(way) + y * cos(way))
+            })
+            .collect()
+    };
+    let under = (at.0 + scale.line + 0.3 * high, at.1 + 2.0 * scale.line + 0.55 * high);
+    plot::poly(arr, &oval(under, 0.9 * r, 0.7 * r), [0.0; 3], 0.42);
+    let c = (at.0, at.1 - BOW * high);
+    let pts = oval(c, r * long, r / long.sqrt());
+    let Some(mut on) = Mask::round(&pts, 2.0, (arr.w, arr.h)) else {
+        return;
+    };
+    on.poly(&pts);
+    let pale = mix(col, WHITE, 0.55);
+    let shine = (c.0 - 0.35 * r, c.1 - 0.30 * r);
+    on.paint(arr, |on, x, y| {
+        let tone = if on.has(x, y) {
+            let (dx, dy) = (f64::from(x) + 0.5 - shine.0, f64::from(y) + 0.5 - shine.1);
+            if r >= 2.2 && dx * dx + dy * dy < 0.9 * (r / 3.0).max(1.0) {
+                WHITE
+            } else if on.has(x - 1, y - 1) {
+                col
+            } else {
+                pale
+            }
+        } else if on.beside(x, y) {
+            INK
+        } else {
+            return None;
+        };
+        Some(tone.map(|c| c * scale.room))
+    });
+}

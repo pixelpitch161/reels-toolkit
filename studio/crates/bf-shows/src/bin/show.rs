@@ -14,7 +14,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use bf_barfight::kit::{Form, KITS};
-use bf_barfight::page::BALL_R;
+use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W};
 use bf_barfight::world::StatusKind;
 use bf_barfight::{Match, Play, Turn};
 use bf_content::{bar_match, build_bar_picture_with};
@@ -37,13 +37,14 @@ const HELP: &str = "show FIGHTER [options]
   --at LIST       the moments, in beats from the hit (-4 the aim, 0 the hit, 4 the end): -3,-1,0,0.5 or a run
                   from:to:step, -1:1:0.1. An eighth is 0.5, a frame at 30 a second about 0.066; from 0 to 0.25 the
                   picture stands still on the hit
-  --ball PX       how big the balls are drawn: their radius in pixels (26, a close hit's; the whole page has 14)
+  --ball PX       how big the balls are drawn: their radius in pixels. Without it as big as the video's own camera has
+                  them at that moment of that match: 17 to 29 at the aim, 26 to 31 on the hit, 35 at the K.O.
   --zoom Z        the same as the camera's zoom (a ball is 22 pixels at zoom 1)
   --cell WxH      the part of the frame each cell shows, in its own pixels (240x200)
   --whole         the whole frame, 360x640, as the bench's camera sees it
   --look WHERE    what its camera looks at instead of the strike: me (the shooter: what it looks at anyway for domes,
                   walls and heals), target (what is hit), page (all of it: say --zoom 0.5 too) or a page point X,Y
-                  (the page is 720 by 640)
+                  (the page is 720 by 392)
   --video         the whole frame as the video has it: its own camera, the bars and the numbers over it
   --scale N       how many times bigger the sheet is than the frame (2 for one attack, 1 for all)
   --cols N        cells in a row, for one attack (4)
@@ -73,6 +74,9 @@ const CLOSER: [f64; 16] = [
     -3.6, -2.9, -2.1, -1.4, -0.7, -0.2, 0.0, 0.27, 0.4, 0.55, 0.75, 1.02, 1.3, 1.9, 2.7, 3.8,
 ];
 
+/// The middle of the page.
+const PAGE: (f64, f64) = (PAGE_W / 2.0, PAGE_H / 2.0);
+
 /// What the bench's camera looks at instead of following the strike.
 #[derive(Clone, Copy)]
 enum Look {
@@ -85,7 +89,8 @@ struct Opts {
     name: String,
     attack: Option<Which>,
     at: Option<Vec<f64>>,
-    zoom: f64,
+    /// The zoom of its camera; none for the video's own at each moment.
+    zoom: Option<f64>,
     cell: (usize, usize),
     look: Option<Look>,
     video: bool,
@@ -219,7 +224,7 @@ fn opts() -> Result<Option<Opts>, String> {
         name: String::new(),
         attack: None,
         at: None,
-        zoom: 26.0 / BALL_R,
+        zoom: None,
         cell: (240, 200),
         look: None,
         video: false,
@@ -252,8 +257,8 @@ fn opts() -> Result<Option<Opts>, String> {
                 o.attack = Some(found.ok_or(format!("no attack {v}: ordinary, lv2, lv3 or low"))?.0);
             }
             "--at" => o.at = Some(moments(&value()?)?),
-            "--ball" => o.zoom = number(&value()?)? / BALL_R,
-            "--zoom" => o.zoom = number(&value()?)?,
+            "--ball" => o.zoom = Some(number(&value()?)? / BALL_R),
+            "--zoom" => o.zoom = Some(number(&value()?)?),
             "--cell" => {
                 let v = value()?;
                 let (w, h) = v.split_once('x').ok_or("--cell takes a size like 240x200")?;
@@ -265,7 +270,7 @@ fn opts() -> Result<Option<Opts>, String> {
                 o.look = Some(match v.as_str() {
                     "me" => Look::Me,
                     "target" => Look::Target,
-                    "page" => Look::At(360.0, 320.0),
+                    "page" => Look::At(PAGE.0, PAGE.1),
                     _ => {
                         let (x, y) = v
                             .split_once(',')
@@ -468,7 +473,7 @@ fn all_verbs(to: &Path) -> Result<(), String> {
     let one = turn.t_one;
     let shows = Shows([&verbs::SHOW, &Show::STUB]);
     let pic = build_bar_picture_with(Arc::clone(&m), &ff, 30, shows).map_err(|e| e.to_string())?;
-    let me = turn.ball.map_or((360.0, 320.0), |b| (m.balls[b].x, m.balls[b].y));
+    let me = turn.ball.map_or(PAGE, |b| (m.balls[b].x, m.balls[b].y));
     let balls: Vec<_> = m.balls.iter().map(|b| (b.x / BALL_R, b.y / BALL_R)).collect();
     for (i, v) in verbs::VERBS.iter().enumerate() {
         let (at, from) = verbs::spot(i, &balls);
@@ -507,7 +512,7 @@ impl Scene {
     /// flies, what it hit after that; the shooter all the time for a turn about its own side.
     fn focus(&self, b: f64, look: Option<Look>) -> (f64, f64) {
         let (m, turn) = (self.pic.record(), self.turn());
-        let me = turn.ball.map_or((360.0, 320.0), |i| (m.balls[i].x, m.balls[i].y));
+        let me = turn.ball.map_or(PAGE, |i| (m.balls[i].x, m.balls[i].y));
         match look {
             Some(Look::Me) => return me,
             Some(Look::At(x, y)) => return (x, y),
@@ -550,8 +555,9 @@ impl Scene {
             self.pic
                 .frame((self.time(b) * f64::from(self.pic.fps())).round() as usize)
         } else {
-            let (x, y) = self.focus(b, o.look);
-            self.pic.look_at(self.time(b), (x, y, o.zoom))
+            let ((x, y), t) = (self.focus(b, o.look), self.time(b));
+            let zoom = o.zoom.unwrap_or_else(|| self.pic.camera(t).2);
+            self.pic.look_at(t, (x, y, zoom))
         };
         crop(&img, o.cell)
     }

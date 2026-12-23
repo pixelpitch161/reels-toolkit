@@ -4,6 +4,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use bf_barfight::Match;
+use bf_barfight::page::{PAGE_H, PAGE_W};
 use bf_content::build_bar_picture_with;
 use bf_core::fightfile::FightFile;
 use bf_picture::config::FPS;
@@ -32,7 +33,7 @@ pub fn told(m: &Arc<Match>, ff: &FightFile, k: usize) -> Result<Vec<String>, Str
     let mut lines = LINES.lock().unwrap_or_else(PoisonError::into_inner);
     lines.clear();
     drop(lines);
-    pic.strikes_alone(m.turns[k].t_one, (360.0, 320.0, 0.5));
+    pic.strikes_alone(m.turns[k].t_one, (PAGE_W / 2.0, PAGE_H / 2.0, 0.5));
     lines = LINES.lock().unwrap_or_else(PoisonError::into_inner);
     Ok(std::mem::take(&mut *lines))
 }

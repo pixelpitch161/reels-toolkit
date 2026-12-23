@@ -291,12 +291,15 @@ fn strum(fx: &mut Fx, s: &Strike) {
 
 ## Size
 
-- **1 is the ball's radius as it is drawn**, whatever the zoom. At a hit that is about 26 pixels of a frame 360
-  wide, on the whole page 14, and both may still change. One number in the engine says how big a ball is drawn (`drawn_r` in
-  `page/balls.rs`), and a show that keeps to balls follows it: TRUMPET's and TUBA's do, with balls a quarter bigger.
-- What flies: 1.5 to 3.5 balls long. The hit's picture: 5 to 7 balls across. The whole frame is 14 balls wide at a hit.
-- What matters is at least 0.25 thick (6 pixels). A line of 0.12 is 3 pixels at a hit and gone on the whole page. Five big parts
-  read; twelve small ones are noise.
+- **1 is the ball's radius as it is drawn**, whatever the zoom. The camera comes closer and goes back, so that is 17 to 29
+  pixels while somebody aims (mostly 23), 26 to 31 on the hit (mostly 28; less where many are struck far apart), 35 at the
+  K.O., and 41 on the winner. One number in the engine says how big a ball is drawn (`drawn_r` in `page/balls.rs`), and a
+  show that keeps to balls follows it.
+- The whole frame is 16 of them wide while somebody aims, 13 on the hit. The shooter and its target are both in the picture till
+  the camera leans in along the shot, one to three beats before the hit; the blow then lands in the middle, on the row 330 of
+  640. **The hit's picture is 5 to 7 across**: what is bigger goes under the bars and the phone's buttons.
+- What flies: 1.5 to 3.5 long. What matters is at least 0.25 thick (6 pixels). A line of 0.12 is 3 pixels at a hit and 2 as
+  somebody aims. Five big parts read; twelve small ones are noise.
 - Everything is drawn at the frame's own 360 x 640 pixels with hard edges, and the video shows each three times as large. What
   you cannot read in the plain sheet, a viewer will not see.
 
@@ -315,8 +318,7 @@ A frame is built in this order. Within a pass, what is drawn later lies on top.
 4. Light on the page: `light`, `pool`, `shock`, `splat`, `lane`. It shines by itself.
 5. Shadows of what is in the air, then what is in the air **under** the balls (height below `MID`).
 6. The balls, as `pose` has them.
-7. What is in the air **over** the balls (from `MID` up), glows, and last the bars, numbers and the mini-map, which are not
-   yours.
+7. What is in the air **over** the balls (from `MID` up), glows, and last the bars and numbers, which are not yours.
 
 ## Colour and light
 
@@ -596,7 +598,7 @@ real instruments in the balls. `--help` lists everything. What you will use:
 | `--at=-3,-1,0,0.5` or `--at=-1:1:0.1` | These moments, in beats from the hit; a run of them |
 | `--end hit` (`pop`, `dome`, `friend`, `note`, `miss`, `many`) | A turn that ends so |
 | `--side B`, `--balls 1`, `--vs PIANO`, `--bpm 160`, `--pick 2` | From the right-hand side; how many a side; the enemy; the tempo; the second turn that fits |
-| `--ball 26`, `--zoom 0.64` | How big the balls are; the whole page's zoom |
+| `--ball 26`, `--zoom 0.5` | How big the balls are (without it as big as the video's camera has them then); the whole page's zoom |
 | `--cell 240x200`, `--whole`, `--look me` | What each cell shows; the whole frame; the shooter all the time |
 | `--video` | The frame as the video has it: its own camera, bars and numbers |
 | `--strip a.mp4`, `--strip a.gif`, `--slow 3` | It moving, at 30 frames a second; three times slower |
