@@ -102,10 +102,6 @@ pub struct Turn {
     pub status: Vec<Status>,
     /// Every ball's HP after the turn.
     pub hp: Vec<f64>,
-    /// Whether the shooter opened a way: it shot to open one ([`Play::Open`]) and bit cover.
-    pub opened: bool,
-    /// Whether the shot flew through a hole its side opened on purpose in an earlier turn and hit an enemy ball.
-    pub through_hole: bool,
     /// The least and the most HP the shot can take from the ball aimed at in this turn, before its blows' spread is
     /// drawn: the sum of its planned blows there times `1 - SPREAD` and `1 + SPREAD` ([`crate::play::SPREAD`]), what a
     /// dome will take left out, never capped at what the ball has. At or above the ball's HP, the least pops it for
@@ -142,8 +138,6 @@ impl Turn {
             marks: Vec::new(),
             status: Vec::new(),
             hp: Vec::new(),
-            opened: false,
-            through_hole: false,
             forecast: None,
             loud: loud_at(clock.t_aim(n)),
             chord: None,
@@ -163,7 +157,8 @@ pub struct Chord {
 /// What the shooter did with its turn.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Play {
-    /// Its normal attack.
+    /// Its normal attack. (Records written while a shot could be fired to open a way through cover say `Open` for those.)
+    #[serde(alias = "Open")]
     Shot,
     /// One of its specials. Names repeat across fighters: the turn's side and the level say whose it is.
     Special {
@@ -174,8 +169,6 @@ pub enum Play {
         /// Its form; for a copy, the form of the special it fired back.
         form: Form,
     },
-    /// Its normal attack, fired at cover to open a way for the side's next shooter.
-    Open,
     /// Nobody shot: only in records written before ice stole a turn.
     Lost,
     /// The match ended at the turn's aim, before anybody shot: damage left on a ball went off and popped a side's last

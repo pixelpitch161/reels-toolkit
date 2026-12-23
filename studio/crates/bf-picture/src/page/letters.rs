@@ -162,20 +162,33 @@ impl Poster {
         cropped(&m)
     }
 
-    /// How wide the word `text` is set so, in pixels.
-    pub(super) fn width(&self, text: &str) -> i32 {
-        self.row(text).w as i32
+    /// How far the word set in the row `row` reaches from its middle, bent and turned: across, and up and down.
+    fn half(&self, row: &Img<u8>) -> (i32, i32) {
+        let (w, h) = (row.w as f64, row.h as f64);
+        let (cos, sin) = (dmath::cos(self.turn).abs(), dmath::sin(self.turn).abs());
+        let half = |a: f64, b: f64| ((a * cos + b * sin) / 2.0).ceil() as i32 + 2;
+        (half(w, h), half(h, w) + self.arc.abs().ceil() as i32)
     }
 
-    /// Paints the word `text` with its middle at `c`, at strength `a`, and says which box of the frame it takes, its
-    /// ink edge and its foot with it.
+    /// The box of the frame the word `text` takes with its middle at `c`, its ink edge and its foot with it.
+    pub(super) fn takes(&self, text: &str, c: (f64, f64)) -> [i32; 4] {
+        let (hw, hh) = self.half(&self.row(text));
+        let (mx, my) = (c.0.round() as i32, c.1.round() as i32);
+        [
+            mx - hw - EDGE,
+            my - hh - EDGE,
+            mx + hw + 1 + EDGE,
+            my + hh + 1 + self.depth.max(0) + EDGE,
+        ]
+    }
+
+    /// Paints the word `text` with its middle at `c`, at strength `a`, and says which box of the frame it takes
+    /// ([`Poster::takes`]).
     pub(super) fn write<S: Surface + ?Sized>(&self, s: &mut S, text: &str, c: (f64, f64), a: f64) -> [i32; 4] {
         let row = self.row(text);
         let (w, h) = (row.w as f64, row.h as f64);
         let (cos, sin) = (dmath::cos(self.turn), dmath::sin(self.turn));
-        // the box the bent and turned word takes, round its middle
-        let half = |a: f64, b: f64| ((a * cos.abs() + b * sin.abs()) / 2.0).ceil() as i32 + 2;
-        let (hw, hh) = (half(w, h), half(h, w) + self.arc.abs().ceil() as i32);
+        let (hw, hh) = self.half(&row);
         let (mx, my) = (c.0.round() as i32, c.1.round() as i32);
         let depth = self.depth.max(0);
         let mut m: Img<u8> = Img::new(2 * hw as usize + 1, (2 * hh + 1 + depth) as usize, 1);

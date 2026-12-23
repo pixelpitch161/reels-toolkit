@@ -50,8 +50,6 @@ pub enum StoryTag {
     BackAndForth,
     /// The last lead change came 3 s or less before the K.O. (in a Bar Fight: in the K.O. turn or the one before).
     LastSecondSwing,
-    /// Bar Fight: a ball shot through a hole its own side opened on purpose in an earlier turn (SR1).
-    ThroughTheHole,
     /// Bar Fight: one shot popped two balls or more (SR2).
     TwoInOne,
     /// Bar Fight: a side popped one of its own balls (SR3).
@@ -69,13 +67,12 @@ const BOXING_TAGS: [StoryTag; 4] = [
     StoryTag::BackAndForth,
     StoryTag::LastSecondSwing,
 ];
-/// Bar Fight's tags: boxing's four, then its own five.
-const BAR_TAGS: [StoryTag; 9] = [
+/// Bar Fight's tags: boxing's four, then its own four.
+const BAR_TAGS: [StoryTag; 8] = [
     StoryTag::Comeback,
     StoryTag::PhotoFinish,
     StoryTag::BackAndForth,
     StoryTag::LastSecondSwing,
-    StoryTag::ThroughTheHole,
     StoryTag::TwoInOne,
     StoryTag::FriendlyFire,
     StoryTag::LastBallStanding,
@@ -97,7 +94,6 @@ impl StoryTag {
             StoryTag::PhotoFinish => "Photo finish",
             StoryTag::BackAndForth => "Back and forth",
             StoryTag::LastSecondSwing => "Last-second swing",
-            StoryTag::ThroughTheHole => "Through the hole",
             StoryTag::TwoInOne => "Two in one",
             StoryTag::FriendlyFire => "Friendly fire",
             StoryTag::LastBallStanding => "Last ball standing",
@@ -134,7 +130,7 @@ pub fn tags(s: &StoryView) -> Vec<StoryTag> {
     tags_for(s.game).iter().copied().filter(|&tag| earns(s, tag)).collect()
 }
 
-/// Whether `s` earns `tag`. Bar Fight's own five are read off its turns, so a boxing fight (no turns) never earns them.
+/// Whether `s` earns `tag`. Bar Fight's own four are read off its turns, so a boxing fight (no turns) never earns them.
 fn earns(s: &StoryView, tag: StoryTag) -> bool {
     let won = s.winner.is_some();
     match tag {
@@ -148,7 +144,6 @@ fn earns(s: &StoryView, tag: StoryTag) -> bool {
         }
         StoryTag::BackAndForth => s.lead_changes >= BACK_AND_FORTH,
         StoryTag::LastSecondSwing => last_second_swing(s),
-        StoryTag::ThroughTheHole => s.turns.iter().any(|m| m.through_hole),
         StoryTag::TwoInOne => s.turns.iter().any(|m| m.pops >= 2),
         StoryTag::FriendlyFire => s.turns.iter().any(|m| m.own_pops > 0),
         StoryTag::LastBallStanding => last_ball_standing(s),
@@ -547,7 +542,6 @@ mod tests {
             special: None,
             ko: false,
             cover_only: false,
-            through_hole: false,
             lost: false,
         }
     }
@@ -620,16 +614,7 @@ mod tests {
         assert_eq!(tags_for(Game::Boxing), BOXING_TAGS);
         assert_eq!(tags_for(Game::BarFight), BAR_TAGS);
         let words: Vec<&str> = BAR_TAGS[4..].iter().map(|t| t.words()).collect();
-        assert_eq!(
-            words,
-            [
-                "Through the hole",
-                "Two in one",
-                "Friendly fire",
-                "Last ball standing",
-                "Stomp"
-            ]
-        );
+        assert_eq!(words, ["Two in one", "Friendly fire", "Last ball standing", "Stomp"]);
         let base = bar_view();
         assert!(tags(&base).is_empty(), "{:?}", tags(&base));
         assert_eq!(ko_turn(&base), Some(13));
@@ -662,11 +647,6 @@ mod tests {
             s.lc_t = vec![24.25, last];
             assert_eq!(has(&s, StoryTag::LastSecondSwing), swing, "a lead change at {last}");
         }
-
-        // Through the hole: a ball shot through its own side's hole
-        let mut s = bar_view();
-        s.turns[10].through_hole = true;
-        assert_eq!(tags(&s), [StoryTag::ThroughTheHole]);
 
         // Two in one: one shot popped two balls (turn 5 pops two of B's, turn 11 none)
         let mut s = bar_view();
@@ -722,7 +702,6 @@ mod tests {
         // a boxing fight never earns Bar Fight's tags, whatever its turns say
         let mut s = bar_view();
         s.game = Game::Boxing;
-        s.turns[10].through_hole = true;
         s.winner_hp = 600.0;
         assert!(tags(&s).is_empty(), "{:?}", tags(&s));
     }

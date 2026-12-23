@@ -180,7 +180,7 @@ struct Dome {
 /// 3. Its other statuses, in its order: [`StatusKind::Frozen`] ices the ball and [`StatusKind::Weakened`] weakens it,
 ///    unless a dome took its hits; [`StatusKind::Healed`] gives a ball still in HP back, up to its `hp0`, and
 ///    [`StatusKind::Returned`] brings a popped one back with them. No plan sets the rest.
-/// 4. Its bites open the cover, each cell remembering `owner` as who opened it; then its writes are written, the
+/// 4. Its bites open the cover; then its writes are written, the
 ///    owner's own, filling holes: a plan's shots never bite the cover it writes.
 /// 5. Each of its pendings goes onto its ball, from `owner`'s turn, unless a dome took its hits or it popped.
 pub fn apply(world: &mut World, p: &Planned, owner: Owner) -> Applied {
@@ -231,7 +231,7 @@ pub fn apply(world: &mut World, p: &Planned, owner: Owner) -> Applied {
         }
     }
     for b in &p.bites {
-        world.cover.bite(b.x, b.y, b.r, owner);
+        world.cover.bite(b.x, b.y, b.r);
     }
     for piece in &p.writes {
         world.cover.write(piece, Some(owner.side));
@@ -511,7 +511,7 @@ mod tests {
 
     /// The states a plan sets: domes go up before the hits land; what it gives back goes up to what the ball started with,
     /// and brings a popped ball back; ice, weakness and what is left to go off go on the balls it hit, once, on the eighth of
-    /// its first blow there. Its bites open the cover for whoever made them, its writes are its own side's.
+    /// its first blow there. Its bites open the cover, its writes are its own side's.
     #[test]
     fn what_else_a_plan_does() {
         let mut w = duel(&[[400.0, 321.0], [600.0, 321.0]], &[head(300.0, 321.0, 0.6)]);
@@ -533,11 +533,7 @@ mod tests {
             on_way: None,
         }];
         p.writes = vec![head(500.0, 100.0, 0.6)];
-        let theirs = Owner {
-            side: Side::B,
-            turn: 3,
-            on_purpose: true,
-        };
+        let theirs = Owner { side: Side::B, turn: 3 };
         let done = apply(&mut w, &p, theirs);
         assert_eq!(
             done.status,
@@ -550,7 +546,7 @@ mod tests {
             ]
         );
         assert_eq!((w.balls[2].hp, w.balls[1].hp, w.balls[1].shield), (120.0, 333.0, true));
-        assert!(!w.cover.solid(300.0, 321.0) && w.cover.opener_at(300.0, 321.0) == Some(theirs));
+        assert!(!w.cover.solid(300.0, 321.0));
         assert!(w.cover.solid_for(Side::A, 500.0, 100.0) && !w.cover.solid_for(Side::B, 500.0, 100.0));
         // the same again changes nothing that is so already
         let again = apply(&mut w, &p, theirs);

@@ -7,9 +7,7 @@ use bf_core::fightfile::BarSettings;
 
 use super::*;
 use crate::Side::{A, B};
-use crate::flight;
 use crate::kit::{Attack, Flight, KITS, Kit, Landing, kit};
-use crate::testing::head;
 use crate::time::{clock_of, ko_turns};
 use crate::world::Pending;
 
@@ -507,35 +505,6 @@ fn specials_see_the_enemys_last_turn() {
     assert_eq!(f.ctx(B), SpecialCtx::default());
 }
 
-/// A shot flies through a hole of its side where a point of its way, up to its last contact, lies on a cell the side opened
-/// on purpose.
-#[test]
-fn through_the_hole() {
-    let trace = |contacts: &[(f64, u8)]| Trace {
-        flight: Flight::Straight,
-        path: flight::path(Flight::Straight, 0, [121.0, 321.0], [500.0, 321.0]),
-        contacts: contacts.to_vec(),
-        from: None,
-    };
-    let through = |on_purpose: bool, contacts: &[(f64, u8)], side: Side| {
-        let mut cover = CoverGrid::from_pieces(&[head(300.0, 321.0, 0.15)]);
-        let owner = Owner {
-            side: A,
-            turn: 1,
-            on_purpose,
-        };
-        cover.bite(300.0, 321.0, 12.0, owner);
-        through_hole(&cover, &[trace(contacts)], side)
-    };
-    assert!(through(true, &[(1.0, 0)], A));
-    assert!(through(true, &[(0.3, 0), (0.9, 2)], A));
-    // the enemy's, short of it, touching nothing, torn in passing
-    assert!(!through(true, &[(1.0, 0)], B));
-    assert!(!through(true, &[(0.3, 0)], A));
-    assert!(!through(true, &[], A));
-    assert!(!through(false, &[(1.0, 0)], A));
-}
-
 /// The search's record (`run(.., false)`) is the full record without what only the picture draws: its traces keep
 /// their contacts but no path, and it has no bites, writes or marks; all a story reads is the same.
 #[test]
@@ -600,35 +569,6 @@ fn turns_hold_together() {
             }
             if let Play::Special { name, .. } = &t.play {
                 assert!(!t.hits.is_empty() || !t.status.is_empty(), "{at}: {name} did nothing");
-            }
-        }
-    }
-}
-
-/// The cover replayed from the record, turn by turn (each turn's bites, by its side, on purpose where it opened a way; then
-/// its writes), tells which turns opened a way and which flew through a hole their side had opened on purpose before the
-/// turn, and hit an enemy ball.
-#[test]
-fn record_replays_the_cover() {
-    for m in SAMPLE.iter() {
-        let mut cover = CoverGrid::from_pieces(&m.cover);
-        for t in &m.turns {
-            let at = format!("{} vs {}, seed {}, turn {}", m.names[0], m.names[1], m.seed, t.n);
-            let hits_enemy = t.hits.iter().any(|h| h.from_turn == t.n && !h.friendly);
-            assert_eq!(
-                t.through_hole,
-                hits_enemy && through_hole(&cover, &t.traces, t.side),
-                "{at}"
-            );
-            let owner = Owner {
-                side: t.side,
-                turn: t.n,
-                on_purpose: t.play == Play::Open,
-            };
-            let opened: u32 = t.bites.iter().map(|b| cover.bite(b.x, b.y, b.r, owner)).sum();
-            assert_eq!(t.opened, t.play == Play::Open && opened > 0, "{at}");
-            for w in &t.writes {
-                cover.write(&w.piece, Some(t.side));
             }
         }
     }

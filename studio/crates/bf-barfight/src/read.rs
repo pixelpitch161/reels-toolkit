@@ -114,13 +114,11 @@ impl Match {
         kit.specials.iter().find(|s| s.level == *level)
     }
 
-    /// Whether the turn `k` fired its fighter's normal attack: a shot, an opening shot, or the shot a shield or a cover
-    /// fires.
+    /// Whether the turn `k` fired its fighter's normal attack: a shot, or the shot a shield or a cover fires.
     pub fn fires_attack(&self, k: usize) -> bool {
         matches!(
             self.turns[k].play,
             Play::Shot
-                | Play::Open
                 | Play::Special {
                     form: Form::Shield | Form::Cover,
                     ..

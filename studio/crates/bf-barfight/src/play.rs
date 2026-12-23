@@ -40,7 +40,7 @@ use crate::kit::{Form, Level, Special, Trick};
 use crate::page::{BALL_R, CoverGrid, Owner, cover_pieces, spots};
 use crate::record::{Aim, BallInfo, Bite, Chord, Hit, HitKind, Mark, Match, Play, Status, Turn, Unlock, Write};
 use crate::setup::Setup;
-use crate::shot::{Planned, PlannedBite, PlannedHit, Trace, facing, share, tune_chord};
+use crate::shot::{Planned, PlannedBite, PlannedHit, Trace, facing, tune_chord};
 use crate::special::SpecialCtx;
 use crate::time::{Clock, HP_SIDE, LOW_UNDER, LV2_AT, LV3_AT, ko_mean};
 use crate::world::{BallState, Landed, StatusKind, World, apply, shells};
@@ -130,8 +130,6 @@ struct Team {
     low_fired: bool,
     /// The last special it fired, as its kit has it (a copy is a copy).
     last: Option<&'static Special>,
-    /// Whether it has opened cover on purpose.
-    opened: bool,
     /// The ball it is hunting ([`Turn::chord`]).
     chord: Option<Chord>,
 }
@@ -167,7 +165,6 @@ impl<'s> Fight<'s> {
             fired: [(None, 0); 2],
             low_fired: false,
             last: None,
-            opened: false,
             chord: None,
         };
         let sides = [team(Side::A), team(Side::B)];
@@ -296,7 +293,6 @@ impl<'s> Fight<'s> {
                 let owner = Owner {
                     side: self.world.balls[p.by].side,
                     turn: p.from_turn,
-                    on_purpose: false,
                 };
                 let hp: Vec<f64> = self.world.balls.iter().map(|b| b.hp).collect();
                 let done = apply(&mut self.world, &plan, owner);
@@ -392,7 +388,6 @@ impl<'s> Fight<'s> {
         let kit = self.setup.kits[s];
         let avail = self.avail(side, turn.t_aim);
         let ctx = self.ctx(side);
-        let next = Some(self.sides[s].peek(&self.world)).filter(|&b| b != shooter);
         let weak = if weakened { WEAK } else { 1.0 };
         let dmg = kit.power
             * self.setup.handicap[s]
@@ -402,13 +397,11 @@ impl<'s> Fight<'s> {
             * weak;
         let turned = Turned {
             ctx: &ctx,
-            next,
             chord: self.sides[s].chord,
         };
         let decision = decide(&self.world, side, shooter, kit, &avail, dmg, &turned, &mut self.rng);
         let (play, aimed, form) = match decision.choice {
             Choice::Shot { target, .. } => (Play::Shot, Some(target), None),
-            Choice::Open { blocked, .. } => (Play::Open, Some(blocked), None),
             Choice::Special { level, target, .. } => {
                 let sp = (kit.specials.iter())
                     .find(|sp| sp.level == level)
@@ -449,19 +442,7 @@ impl<'s> Fight<'s> {
             p.damage *= self.rng.uniform(1.0 - SPREAD, 1.0 + SPREAD);
         }
         let (n, side, s) = (turn.n, turn.side, turn.side.index());
-        let owner = Owner {
-            side,
-            turn: n,
-            on_purpose: turn.play == Play::Open,
-        };
-        if owner.on_purpose {
-            // whether it bites cover, tried on a copy of the cover
-            let mut cover = self.world.cover.clone();
-            turn.opened = plan.bites.iter().any(|b| cover.bite(b.x, b.y, b.r, owner) > 0);
-        }
-        // the holes as they were before this shot
-        let through = self.sides[s].opened && through_hole(&self.world.cover, &plan.traces, side);
-
+        let owner = Owner { side, turn: n };
         let hp: Vec<f64> = self.world.balls.iter().map(|b| b.hp).collect();
         let done = apply(&mut self.world, &plan, owner);
         if let Some((_, slot)) = done.ko {
@@ -469,9 +450,7 @@ impl<'s> Fight<'s> {
         }
         let from = (turn.t_one, n);
         let loser = self.landed(turn, &done.landed, hp, from, &done.status);
-        turn.through_hole = through && turn.hits.iter().any(|h| h.from_turn == n && !h.friendly);
         self.sides[s].chord = self.chord_after(side, turn);
-        self.sides[s].opened |= turn.opened;
         self.write_down(turn, plan, form);
         let Some(loser) = loser else {
             return false;
@@ -714,27 +693,6 @@ fn cut(plan: &mut Planned, slot: u8) {
         // the shot's own way stays: it flew
         mem::replace(&mut own, false) || !touched || !tr.contacts.is_empty()
     });
-}
-
-/// Whether one of the ways `traces` flies through a hole `side` opened on purpose: a point of its path, up to its last
-/// contact, on a cell of `cover` that side opened on purpose. A way that touched nothing flew through nothing.
-fn through_hole(cover: &CoverGrid, traces: &[Trace], side: Side) -> bool {
-    traces.iter().any(|tr| {
-        let Some(&(last, _)) = tr.contacts.last() else {
-            return false;
-        };
-        let pts = &tr.path.pts;
-        // how far along the path each point lies, summed as `shot::lengths` sums it, so the contact's point is at
-        // its contact's share exactly
-        let length: f64 = pts.windows(2).fold(0.0, |l, w| l + dist(w[0], w[1]));
-        let mut along = 0.0;
-        pts.iter().enumerate().any(|(i, &p)| {
-            if i > 0 {
-                along += dist(pts[i - 1], p);
-            }
-            share(along, length) <= last && cover.opener_at(p[0], p[1]).is_some_and(|o| o.side == side)
-        })
-    })
 }
 
 #[cfg(test)]
