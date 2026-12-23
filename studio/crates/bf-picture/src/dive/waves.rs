@@ -22,10 +22,12 @@ const LEAD: f64 = 0.55;
 struct Wave {
     /// Its front's distance from the mover, floor units.
     gone: f64,
-    /// The far edge's distance from the mover.
+    /// The far edge's distance from the mover, and that of the edge behind the mover.
     far: f64,
-    /// The stage's side.
+    back: f64,
+    /// The stage's width across the way, and where that starts.
     side: f64,
+    from: f64,
     /// The mover's place along the way, the way's sign and whether it goes toward the camera or away from it.
     mine: f64,
     sign: f64,
@@ -40,7 +42,8 @@ struct Wave {
     /// The way it goes, as an angle and a step over the floor.
     ang: f64,
     way: (f64, f64),
-    /// The mover's lane (its place across the way), and those of everyone who stands before it at the strike.
+    /// The mover's lane (its place across the way, from 0 to `side`), and those of everyone who stands before it at the
+    /// strike.
     lane: f64,
     lanes: Vec<f64>,
 }
@@ -49,11 +52,18 @@ impl Wave {
     fn new(scene: &Scene, p: &Play, s: &Strike, age: f64, t: f64) -> Wave {
         let d = main_dir(p, s);
         let across = d.dc == 0;
-        let side = scene.geo.side();
+        let g = scene.geo;
+        let (wide, deep) = ((g.x0, g.x1()), (g.y0, g.front()));
+        let (along, over) = if across { (deep, wide) } else { (wide, deep) };
         let sign = f64::from(if across { d.dr } else { d.dc });
         let me = scene.at(s.from);
         let (mine, lane) = if across { (me.1, me.0) } else { me };
-        let far = (if sign > 0.0 { side - mine } else { mine }).max(1.0);
+        let (ahead, behind) = if sign > 0.0 {
+            (along.1 - mine, mine - along.0)
+        } else {
+            (mine - along.0, along.1 - mine)
+        };
+        let far = ahead.max(1.0);
         let on = |q: (f64, f64)| ((if across { q.1 } else { q.0 }) - mine) * sign;
         // as it strikes, its foot is at the first one it moves; going away from the camera it has just rolled over them,
         // so it does not hide them
@@ -77,7 +87,9 @@ impl Wave {
         Wave {
             gone,
             far,
-            side,
+            back: behind,
+            side: over.1 - over.0,
+            from: over.0,
             mine,
             sign,
             across,
@@ -88,20 +100,20 @@ impl Wave {
             t,
             ang: dmath::atan2(way.1, way.0),
             way,
-            lane,
+            lane: lane - over.0,
             lanes: (0..scene.colors.len())
                 .filter(|&f| f != p.who)
                 .filter_map(|f| scene.fighters.ball3(f, s.t))
                 .map(|(at, _)| (at.0, at.1))
                 .filter(|&q| on(q) > 0.0)
-                .map(|q| if across { q.0 } else { q.1 })
+                .map(|q| if across { q.0 } else { q.1 } - over.0)
                 .collect(),
         }
     }
 
     /// The floor point `f` along the way from the mover, `lane` across it.
     fn point(&self, f: f64, lane: f64) -> (f64, f64) {
-        let q = self.mine + self.sign * f;
+        let (q, lane) = (self.mine + self.sign * f, self.from + lane);
         if self.across { (lane, q) } else { (q, lane) }
     }
 
@@ -269,7 +281,7 @@ fn sheet(
     };
     if w.across {
         // (all of it is as near)
-        fx.air((w.side / 2.0, foot, 0.0), What::Skin(skin, 0, n));
+        fx.air((w.from + w.side / 2.0, foot, 0.0), What::Skin(skin, 0, n));
     } else {
         file(fx, &skin, 2);
     }
@@ -291,7 +303,8 @@ fn block(
 ) {
     let (a, b) = (w.point(f0, l0), w.point(f1, l1));
     let (x0, x1, y0, y1) = (a.0.min(b.0), a.0.max(b.0), a.1.min(b.1), a.1.max(b.1));
-    if x1 - x0 < 2.0 || y1 - y0 < 2.0 {
+    // (nothing leaps out of a gap)
+    if x1 - x0 < 2.0 || y1 - y0 < 2.0 || !fx.over_boards(((x0 + x1) / 2.0, (y0 + y1) / 2.0)) {
         return;
     }
     let mut parts = vec![
@@ -622,7 +635,7 @@ fn flashover(fx: &mut Fx, w: &Wave) {
 fn keys(fx: &mut Fx, w: &Wave) {
     const DEEP: f64 = 58.0;
     // (some rows lie behind the mover, so the run is whole as it sets off)
-    let back = 120.0_f64.min(w.side - w.far);
+    let back = 120.0_f64.min(w.back);
     let shown = (w.gone + 60.0).min(w.far);
     // where it lies the boards are its bed, felt red at its front line
     let left = w.left();
@@ -1202,7 +1215,7 @@ fn planks(fx: &mut Fx, w: &Wave, lift: impl Fn(f64) -> f64, edge: V3, hot: f64) 
     const DEEP: f64 = 30.0;
     const LONG: f64 = 100.0;
     let wood = [hex(0x9a6a9c), hex(0x86588e), hex(0xa8769e), hex(0x7a5088)];
-    let back = (100.0_f64).min(w.side - w.far);
+    let back = (100.0_f64).min(w.back);
     let rows = ((w.far + back) / DEEP).ceil() as u64;
     let lanes = (w.side / LONG).round() as u64 * 2;
     for r in 0..rows {
@@ -1611,7 +1624,7 @@ fn strum(fx: &mut Fx, w: &Wave) {
             let k = i as f64;
             let f = w.gone - 40.0 * k * seg(w.age, -LEAD, -0.1).max(0.25);
             // (never between the camera and the mover)
-            let least = if w.away { 14.0 } else { 60.0 - (w.side - w.far) };
+            let least = if w.away { 14.0 } else { 60.0 - w.back };
             if f < least && i > 0 {
                 continue;
             }
@@ -1793,7 +1806,9 @@ mod tests {
         Wave {
             gone: 220.0,
             far: 450.0,
+            back: 250.0,
             side: 700.0,
+            from: 0.0,
             mine: if sign > 0.0 { 250.0 } else { 450.0 },
             sign,
             across,

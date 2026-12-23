@@ -7,6 +7,7 @@ use bf_stagedive::stage::Sq;
 use super::air::{Band, P3};
 use super::feats::feather;
 use super::fx::{Fx, MID, Place, Tool, WHITE, along, angle, behind, bump, dist, ei, eo, lerp, polar, seg, up};
+use super::geo::Geo;
 use super::pen::{INK, mix};
 use super::powers::{Look, Motif, Play, Scene, Strike, centre_of};
 use super::push::touch;
@@ -266,20 +267,14 @@ fn swing(age: f64, lead: f64, rest: f64, back: f64) -> (f64, f64) {
 }
 
 /// Where a lob lands: the middle of the eight it sent, else two squares ahead of the mover.
-fn lob_centre(p: &Play, s: &Strike, n: u8) -> Sq {
-    centre_of(s, 1, 5, n).unwrap_or_else(|| {
-        let d = p.facing;
-        Sq::new(
-            (s.from.c + 2 * d.dc).clamp(0, n as i8 - 1),
-            (s.from.r + 2 * d.dr).clamp(0, n as i8 - 1),
-        )
-    })
+fn lob_centre(p: &Play, s: &Strike, geo: &Geo) -> Sq {
+    centre_of(s, 1, 5, geo).unwrap_or_else(|| geo.ahead(s.from, p.facing, 2))
 }
 
 /// Lob: lands over heads, and the eight round it go outward.
 pub(super) fn lob(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look, age: f64) {
     let me = scene.at(s.from);
-    let centre = lob_centre(p, s, scene.geo.n);
+    let centre = lob_centre(p, s, scene.geo);
     let land = scene.at(centre);
     let on = (s.hits.iter().find(|h| h.at == centre).map(|h| h.who)).or_else(|| scene.on(centre, s.t));
     // round who it lands on, in its ring colour (stills #18); on the bare floor, the look's own
@@ -2426,7 +2421,7 @@ mod tests {
                     continue;
                 }
                 for s in &p.strikes {
-                    let centre = lob_centre(p, s, geo.n);
+                    let centre = lob_centre(p, s, &geo);
                     let on = (s.hits.iter().find(|h| h.at == centre).map(|h| h.who)).or_else(|| scene.on(centre, s.t));
                     let Some(f) = on else { continue };
                     let (all, _) = in_ring_colour(m, f, s.t + 0.15, None);

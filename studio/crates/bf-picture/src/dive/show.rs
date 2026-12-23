@@ -64,13 +64,13 @@ impl ShowNow {
         rig.sky = [0.13, 0.08, 0.17];
         rig.spill = 0.42;
         rig.aim_share(&floor, play, 0.5);
-        let w = geo.side();
+        let (w, d) = (geo.side(), geo.depth());
         // the sides' lamps stand further out and lower than Boxing's corner lights, and are stronger: each side's third
         // of the stage is in its colour
         for (p, x) in rig.points.iter_mut().zip([-0.08 * w, 1.08 * w]) {
-            p.0 = floor.to_world(x, 0.52 * w, 0.30 * w);
+            p.0 = floor.to_world(x, 0.52 * d, 0.30 * w);
             p.1 = p.1.map(|c| c * 2.3);
-            p.2 = 0.42 * w * floor.scale();
+            p.2 = 0.42 * w.max(d) * floor.scale();
         }
         rig.glows.clear();
         let mut now = ShowNow {
@@ -203,7 +203,7 @@ impl ShowNow {
 /// The truss's lamps: the left ones in the first side's colour, the right ones in the second's, sweeping over the stage
 /// a whole number of times in the video and brighter on the beat.
 fn lamps(geo: &Geo, sides: [[u8; 3]; 2], t: f64, beat: f64) -> Vec<Lamp> {
-    let w = geo.side();
+    let (w, d) = (geo.side(), geo.depth());
     let on_beat = dmath::exp(-(t / beat - (t / beat).floor()) * 3.0);
     (0..LAMPS)
         .map(|i| {
@@ -215,7 +215,7 @@ fn lamps(geo: &Geo, sides: [[u8; 3]; 2], t: f64, beat: f64) -> Vec<Lamp> {
                 at: (x, LENS * w / 700.0 + 2.6, 0.70 * w),
                 aim: (
                     w * (0.10 + 0.80 * u + 0.17 * dmath::sin(turn)),
-                    w * (0.44 + 0.22 * dmath::cos(turn * 2.0 + u)),
+                    d * (0.44 + 0.22 * dmath::cos(turn * 2.0 + u)),
                 ),
                 rgb: sides[usize::from(!left)].map(f64::from),
                 k: 0.8 + 0.2 * on_beat,

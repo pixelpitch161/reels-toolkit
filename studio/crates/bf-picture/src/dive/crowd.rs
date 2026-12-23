@@ -25,7 +25,7 @@ use super::fighters::{Fighters, seg};
 use super::fx::DUST;
 use super::geo::{Geo, on_screen};
 use super::pen::mix;
-use super::people::{Act, Arm, FIRST_ROW, HEAD, People, from_line};
+use super::people::{Act, Arm, FIRST_ROW, HEAD, People, Person, from_line};
 use super::places::Places;
 use super::scene::Now;
 use crate::boxlook::{Ball, Frame, Img, Item, View, fx};
@@ -882,6 +882,10 @@ impl Audience<'_> {
         } else {
             let i = key as usize;
             let (p, act) = (&self.people.all[i], &self.acts[i]);
+            if i >= self.people.amid {
+                amid(fr, view, p, act);
+                return;
+            }
             p.draw(fr, view, act);
             if let Some((_, request)) = self.sign.filter(|s| s.0 == i)
                 && let Some(handle) = request.handles.first()
@@ -911,6 +915,36 @@ impl Audience<'_> {
                 let k0 = (1.0 - u / (0.7 + 0.15 * f64::from(k % 3))).clamp(0.0, 1.0);
                 sparkle(arr, s, 1.0 + 3.4 * k0, *ring, k0);
             }
+        }
+    }
+}
+
+/// Draws a person who stands in a gap of the stage or beside it: whatever is nearer to the camera, as the floor before
+/// it, hides it.
+fn amid(fr: &mut Frame, view: &View, p: &Person, act: &Act) {
+    let (x, y, h) = p.head(act);
+    let r = HEAD * p.size * view.px_per_unit(x, y, h);
+    let s = view.to_screen(x, y, h);
+    let span = |a: f64, b: f64, n: usize| (a.max(0.0) as usize, (b.ceil().max(0.0) as usize).min(n));
+    let ((xa, xb), (ya, yb)) = (
+        span(s.0 - 7.0 * r, s.0 + 7.0 * r, W),
+        span(s.1 - 7.0 * r, s.1 + 9.0 * r, H),
+    );
+    if xa >= xb || ya >= yb {
+        return;
+    }
+    let row = |y: usize| (y * W + xa) * 3..(y * W + xb) * 3;
+    let was: Vec<Vec<u8>> = (ya..yb).map(|y| fr.pil.data[row(y)].to_vec()).collect();
+    p.draw(fr, view, act);
+    let own = view.depth(x, y, h) as f32;
+    for (y, was) in (ya..yb).zip(&was) {
+        let near = &fr.dep.data[y * W + xa..y * W + xb];
+        for ((now, was), _) in (fr.pil.data[row(y)].chunks_exact_mut(3))
+            .zip(was.chunks_exact(3))
+            .zip(near)
+            .filter(|(_, d)| **d < own)
+        {
+            now.copy_from_slice(was);
         }
     }
 }

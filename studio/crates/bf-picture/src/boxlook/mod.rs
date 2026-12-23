@@ -207,7 +207,7 @@ use crate::scene::R_BALL;
 use crate::sprite::SpriteCache;
 
 /// The most ball arts a kit takes.
-pub const MAX_BALLS: usize = 8;
+pub const MAX_BALLS: usize = 32;
 
 /// The stages [`Kit::draw_laps`] names, in the order a frame first reaches them: the backdrop; the casters (the
 /// solids' faces in the world, the shadow casters, the balls as the surfaces see them); the surface pass's rays and

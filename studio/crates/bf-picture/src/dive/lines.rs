@@ -9,18 +9,19 @@ use super::feats::feather as loose_feather;
 use super::fx::{
     Fx, MID, Place, Tool, WHITE, along, along_path, angle, behind, bump, dist, ei, eo, lerp, polar, seg, up,
 };
+use super::geo::Geo;
 use super::pen::{INK, mix};
 use super::powers::{Hit, Look, Motif, Play, Scene, Strike, fan_main, links, main_dir};
 use crate::bold::px::rnd;
 use crate::camera::V3;
 
-/// The rest of a straight line from `s` along `d` to the stage's edge, in squares (at least 1).
-fn to_edge(s: Sq, d: Dir, n: u8) -> f64 {
+/// The rest of a straight line from `s` along `d` to the stage's outermost edge, in squares (at least 1): over its gaps.
+fn to_edge(s: Sq, d: Dir, geo: &Geo) -> f64 {
     let mut k = 0;
     let mut q = s;
     loop {
         let next = q + d;
-        if next.c < 0 || next.r < 0 || next.c >= n as i8 || next.r >= n as i8 {
+        if next.c < 0 || next.r < 0 || next.c >= geo.cols as i8 || next.r >= geo.rows as i8 {
             break;
         }
         q = next;
@@ -80,7 +81,7 @@ pub(super) fn shove(fx: &mut Fx, scene: &Scene, p: &Play, s: &Strike, look: Look
         }
         Motif::Piercing => {
             // the tiny note runs the whole line
-            let end = scene.ahead(s.from, d, to_edge(s.from, d, scene.geo.n));
+            let end = scene.ahead(s.from, d, to_edge(s.from, d, scene.geo));
             piercing(fx, &way, end, col, hi, age);
         }
         Motif::Endpin => endpin(fx, &way, col, hi, age),
@@ -863,7 +864,7 @@ fn steamroller(fx: &mut Fx, w: &Way, (from, to): ((f64, f64), (f64, f64)), col: 
 
 /// How far a strike's line runs from `s` along `d` over floor units: `n` squares, or less where the stage ends.
 fn run(scene: &Scene, s: Sq, d: Dir, n: f64) -> f64 {
-    dist(scene.at(s), scene.ahead(s, d, n.min(to_edge(s, d, scene.geo.n))))
+    dist(scene.at(s), scene.ahead(s, d, n.min(to_edge(s, d, scene.geo))))
 }
 
 /// The front of a ball its own instrument is seen on, as far as a thing at `at` standing `h` tall before it would hide it:

@@ -920,7 +920,7 @@ pub(super) fn main_dir(p: &Play, s: &Strike) -> Dir {
 /// The square at the middle of a strike that pushes everyone outward from it: one within `within` of the mover's
 /// square (not that square itself), within `r` of every hit and from which every hit went straight away, nearest the
 /// hits' middle; `None` when there is none.
-pub(super) fn centre_of(s: &Strike, r: i8, within: i8, n: u8) -> Option<Sq> {
+pub(super) fn centre_of(s: &Strike, r: i8, within: i8, geo: &Geo) -> Option<Sq> {
     if s.hits.is_empty() {
         return None;
     }
@@ -931,8 +931,8 @@ pub(super) fn centre_of(s: &Strike, r: i8, within: i8, n: u8) -> Option<Sq> {
     let (mc, mr) = (mc / s.hits.len() as f64, mr / s.hits.len() as f64);
     let cheb = |a: Sq, b: Sq| (a.c - b.c).abs().max((a.r - b.r).abs());
     let mut best: Option<(f64, Sq)> = None;
-    for c in 0..n as i8 {
-        for rr in 0..n as i8 {
+    for c in 0..geo.cols as i8 {
+        for rr in 0..geo.rows as i8 {
             let q = Sq::new(c, rr);
             if q == s.from || cheb(q, s.from) > within {
                 continue;
@@ -1222,8 +1222,8 @@ mod tests {
             hits: vec![hit(2, 3, Dir::NW), hit(4, 3, Dir::NE), hit(3, 5, Dir::S)],
             ..Strike::default()
         };
-        assert_eq!(centre_of(&s, 1, 5, 6), Some(Sq::new(3, 4)));
-        assert_eq!(centre_of(&Strike::default(), 1, 5, 6), None);
+        assert_eq!(centre_of(&s, 1, 5, &Geo::new(6)), Some(Sq::new(3, 4)));
+        assert_eq!(centre_of(&Strike::default(), 1, 5, &Geo::new(6)), None);
     }
 
     #[test]
