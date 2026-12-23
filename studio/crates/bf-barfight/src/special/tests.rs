@@ -324,25 +324,25 @@ fn beam_hits_everything_on_its_line() {
 fn wave_sweeps_the_enemy_side() {
     let balls = vec![
         ball(A, 0, SHOOTER),
-        ball(A, 1, [200.0, 500.0]),
+        ball(A, 1, [200.0, 370.0]),
         ball(B, 0, [620.0, 150.0]), // 260 from the middle line
         ball(B, 1, [500.0, 300.0]), // 140: first
-        ball(B, 2, [560.0, 450.0]), // 200, with a note between it and the middle line
+        ball(B, 2, [560.0, 370.0]), // 200, with a note between it and the middle line
     ];
     // the note before B2, and one behind B1, which does not soften it
-    let w = world(balls, &[head(450.0, 450.0, 0.8), head(640.0, 300.0, 0.6)]);
+    let w = world(balls, &[head(450.0, 370.0, 0.8), head(640.0, 300.0, 0.6)]);
     let wave = special(Form::Wave, 1);
     let p = plan(&w, &kit_of(Straight), &wave, 1.0, [500.0, 300.0]);
     assert_hits(&p, &[(0, 3, 130.0), (1, 4, 65.0), (2, 2, 130.0)]);
     let at: Vec<_> = p.hits.iter().map(hit_at).collect();
     assert!(
-        same(at[0], [478.0, 300.0]) && same(at[1], [538.0, 450.0]) && same(at[2], [598.0, 150.0]),
+        same(at[0], [478.0, 300.0]) && same(at[1], [538.0, 370.0]) && same(at[2], [598.0, 150.0]),
         "{at:?}"
     );
     assert!(p.bites.is_empty() && p.traces.is_empty());
     let marks = [
         (0, [478.0, 300.0], 16.0),
-        (1, [538.0, 450.0], 16.0),
+        (1, [538.0, 370.0], 16.0),
         (2, [598.0, 150.0], 16.0),
     ];
     assert_marks(&p, &marks);
@@ -363,12 +363,12 @@ fn every_ball_from_above() {
         ball(A, 0, SHOOTER),
         ball(A, 1, [200.0, 150.0]),
         ball(B, 0, [600.0, 150.0]), // 508.6 from the shooter
-        ball(B, 1, [400.0, 500.0]), // 331.5: first
+        ball(B, 1, [400.0, 380.0]), // 285.2: first
         ball(B, 2, [500.0, 321.0]), // 379
     ];
     let walls = [
         head(300.0, 321.0, 0.8),
-        head(300.0, 480.0, 0.8),
+        head(300.0, 365.0, 0.8),
         head(450.0, 150.0, 0.8),
     ];
     let w = world(balls, &walls);
@@ -379,7 +379,7 @@ fn every_ball_from_above() {
     let p = plan(&w, &kit_of(Straight), &every, 1.0, [500.0, 321.0]);
     let each = 0.9 * 130.0;
     assert_hits(&p, &[(0, 3, each), (1, 4, each), (2, 2, each)]);
-    let tops = [[400.0, 478.0], [500.0, 299.0], [600.0, 128.0]];
+    let tops = [[400.0, 358.0], [500.0, 299.0], [600.0, 128.0]];
     assert!(
         p.hits.iter().zip(tops).all(|(h, top)| same(hit_at(h), top)),
         "{:?}",
@@ -511,7 +511,7 @@ fn swarm_chases_the_nearest_balls() {
         ball(A, 0, SHOOTER),
         ball(B, 0, [600.0, 150.0]), // 508.6 from the shooter
         ball(B, 1, [400.0, 321.0]), // 279: first
-        ball(B, 2, [450.0, 500.0]), // 374.5
+        ball(B, 2, [450.0, 150.0]), // 370.8
     ];
     let each = 0.85 * 130.0;
     let w = world(balls.clone(), &[]);
@@ -527,7 +527,7 @@ fn swarm_chases_the_nearest_balls() {
     assert!(curved.traces.iter().all(|t| t.flight == Curve));
 
     // a note on the way to B2
-    let w = world(balls, &[head(285.0, 410.0, 0.8)]);
+    let w = world(balls, &[head(285.0, 236.0, 0.8)]);
     let p = plan(&w, &kit_of(Straight), &special(Form::Swarm, 2), 1.0, [600.0, 150.0]);
     assert_hits(&p, &[(0, 2, each)]);
     assert_eq!(bites(&p), [(1, 12.0)]);

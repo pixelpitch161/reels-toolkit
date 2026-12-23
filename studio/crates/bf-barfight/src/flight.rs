@@ -98,7 +98,7 @@ pub fn beats(f: Flight) -> f64 {
 /// - Boomerang: out on Curve's bend, 0 +0.35, 1 -0.35, through the aim and on to its turning point
 ///   ([`Path::back_from`]), then back on the way out mirrored in the line from the rim to the turning point, to the
 ///   first point where it meets the shooter's rim, where it ends: it never passes inside the shooter's ball.
-/// - Bank: 0 off the top edge (y 0), 1 off the bottom (y 640): a straight line from the rim towards the aim mirrored in
+/// - Bank: 0 off the top edge (y 0), 1 off the bottom (y 392): a straight line from the rim towards the aim mirrored in
 ///   that edge, reflecting where it meets the edge (a point of the path) and on through the aim.
 /// - Steps: three steps from the rim to the aim, each a move up or down and then a move across. The moves across split
 ///   the way across evenly and the moves up or down the way down, with 30 more on the middle step (0 up, 1 down) taken
@@ -201,7 +201,7 @@ fn boomerang(line: &Line, share: f64) -> Path {
     pen.finish(Some(back_from))
 }
 
-/// Bank: from the rim straight towards the aim mirrored in the edge at `edge` (y 0 or 640), reflecting where that line
+/// Bank: from the rim straight towards the aim mirrored in the edge at `edge` (y 0 or 392), reflecting where that line
 /// meets the edge, and on through the aim.
 fn bank(line: &Line, edge: f64) -> Path {
     let ([x0, y0], [x1, y1]) = (line.from, line.to);
@@ -548,15 +548,15 @@ mod tests {
     fn curves_bend_both_ways() {
         // the shot's ends, and which way is to the left of it (y grows down)
         for (from, to, left) in [
-            ([120.0, 320.0], [600.0, 320.0], -1.0),
-            ([600.0, 320.0], [120.0, 320.0], 1.0),
+            ([200.0, 196.0], [520.0, 196.0], -1.0),
+            ([520.0, 196.0], [200.0, 196.0], 1.0),
         ] {
             for (v, share) in [(0, 0.25), (1, -0.25), (2, 0.5), (3, -0.5)] {
                 let p = path(Flight::Curve, v, from, to);
                 assert!(passes(&p.pts, to), "{v}: through the aim");
                 let k = nearest(&p.pts, to);
-                let want = left * share * 480.0;
-                let far = farthest(p.pts[..=k].iter().map(|q| q[1] - 320.0), want);
+                let want = left * share * 320.0;
+                let far = farthest(p.pts[..=k].iter().map(|q| q[1] - 196.0), want);
                 assert!((far - want).abs() < 1.0, "{from:?} {v}: bends {far}, not {want}");
             }
         }
@@ -617,7 +617,7 @@ mod tests {
     /// the turning point, ending where it meets the shooter's rim; no other flight turns back.
     #[test]
     fn boomerang_comes_back() {
-        let (from, to) = ([120.0, 320.0], [600.0, 320.0]);
+        let (from, to) = ([120.0, 196.0], [600.0, 196.0]);
         for (v, want) in [(0, -0.35 * 480.0), (1, 0.35 * 480.0)] {
             let p = path(Flight::Boomerang, v, from, to);
             let k = p.back_from.expect("a boomerang turns");
@@ -627,7 +627,7 @@ mod tests {
                 (gap(p.pts[k], to) - RUN_ON).abs() < 1e-9,
                 "{v}: turns three radii past it"
             );
-            let far = farthest(out.iter().map(|q| q[1] - 320.0), want);
+            let far = farthest(out.iter().map(|q| q[1] - 196.0), want);
             assert!((far - want).abs() < 1.0, "{v}: bends {far}, not {want}");
             let (rim, axis) = (
                 p.pts[0],
@@ -659,11 +659,11 @@ mod tests {
     #[test]
     fn boomerang_ends_where_it_meets_its_rim() {
         let shots = [
-            ([120.0, 320.0], [600.0, 320.0]),
-            ([600.0, 320.0], [120.0, 320.0]),
-            ([150.0, 420.0], [570.0, 260.0]),
-            ([360.0, 100.0], [360.0, 540.0]),
-            ([200.0, 500.0], [260.0, 470.0]),
+            ([120.0, 196.0], [600.0, 196.0]),
+            ([600.0, 196.0], [120.0, 196.0]),
+            ([150.0, 300.0], [570.0, 140.0]),
+            ([360.0, 50.0], [360.0, 340.0]),
+            ([200.0, 330.0], [260.0, 300.0]),
         ];
         for (from, to) in shots.into_iter().chain(random_pairs()) {
             for v in 0..variants(Flight::Boomerang) {
@@ -719,7 +719,7 @@ mod tests {
     /// the third, so even a level shot reads as steps.
     #[test]
     fn steps_go_up_or_down_and_across() {
-        for (from, to) in [([120.0, 320.0], [600.0, 320.0]), ([120.0, 500.0], [600.0, 200.0])] {
+        for (from, to) in [([120.0, 320.0], [600.0, 320.0]), ([120.0, 340.0], [600.0, 40.0])] {
             for (v, swing) in [(0, -30.0), (1, 30.0)] {
                 let p = path(Flight::Steps, v, from, to);
                 let rim = p.pts[0];

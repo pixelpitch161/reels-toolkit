@@ -2483,7 +2483,7 @@ fn ends_domed(m: &Match, ball: usize) -> bool {
         .filter(|st| st.ball == ball)
         .fold(false, |on, st| match st.what {
             StatusKind::Shield => true,
-            StatusKind::ShieldBroken => false,
+            StatusKind::ShieldBroken | StatusKind::ShieldGone => false,
             _ => on,
         })
 }

@@ -254,20 +254,20 @@ impl Draft {
         bars_bpm(self.game_bars())
     }
 
-    /// The bar count the draft's game is played at: `bars`, but never 25 in a Bar Fight, where no turn's first hit
-    /// lands in the K.O. window; there 25 is played at 26 bars (`bf_core::turns::fit_bars` at the 25-bar tempo), as
-    /// the game plays a fight file of that tempo.
+    /// The bar count the draft's game is played at: `bars`, but in a Bar Fight a count at which only one side could land
+    /// the K.O. moves by a bar where that lets both (`bf_barfight::time::fit_bars` at the count's own tempo), as the game
+    /// plays a fight file of that tempo.
     pub fn game_bars(&self) -> u32 {
         played_bars(self.game, self.bars)
     }
 }
 
 /// The bar count `game` is played at when the desk asks for `bars` ([`Draft::game_bars`]): `bars`, but a Bar Fight's
-/// 25 is 26.
+/// 30 is 31.
 pub fn played_bars(game: Game, bars: u32) -> u32 {
     match game {
         Game::Boxing => bars,
-        Game::BarFight => bf_core::turns::fit_bars(bars, bars_bpm(bars)),
+        Game::BarFight => bf_barfight::time::fit_bars(bars, bars_bpm(bars)),
     }
 }
 
@@ -276,21 +276,23 @@ pub fn tempo_of(draft: &Draft, bars: u32) -> f64 {
     game_tempo(draft.game, bars)
 }
 
-/// The tempo of `bars` bars in `game` (a Bar Fight's 25 bars are played at 26: [`played_bars`]).
+/// The tempo of `bars` bars in `game` (a Bar Fight's 30 bars are played at 31: [`played_bars`]).
 pub fn game_tempo(game: Game, bars: u32) -> f64 {
     bars_bpm(played_bars(game, bars))
 }
 
-/// The bar count in `range` whose tempo is nearest `bpm` (the lower one on a tie), among those the draft's game is
-/// played at (a Bar Fight is never 25 bars: [`Draft::game_bars`]).
+/// The bar count in `range` whose tempo is nearest `bpm` (the lower one on a tie); in a Bar Fight the count a file of
+/// the tempo `bpm` is played at (`bf_barfight::time::fit_bars`), kept in `range`.
 pub fn nearest_bars(draft: &Draft, range: (u32, u32), bpm: f64) -> u32 {
-    (range.0..=range.1)
-        .filter(|&bars| played_bars(draft.game, bars) == bars)
-        .min_by(|&a, &b| {
-            let (da, db) = ((tempo_of(draft, a) - bpm).abs(), (tempo_of(draft, b) - bpm).abs());
-            da.total_cmp(&db)
-        })
-        .unwrap_or(draft.bars)
+    let near = (range.0..=range.1).min_by(|&a, &b| {
+        let (da, db) = ((bars_bpm(a) - bpm).abs(), (bars_bpm(b) - bpm).abs());
+        da.total_cmp(&db)
+    });
+    match (near, draft.game) {
+        (None, _) => draft.bars,
+        (Some(bars), Game::Boxing) => bars,
+        (Some(bars), Game::BarFight) => bf_barfight::time::fit_bars(bars, bpm).clamp(range.0, range.1),
+    }
 }
 
 #[cfg(test)]
