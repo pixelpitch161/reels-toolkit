@@ -69,3 +69,27 @@ turntable.
   knight wins; one mounted knight (dark armour, red-and-white trappings) is visible at the upper left of the whole-
   bay photo. Lower stage: the coopers' dance, figures in red coats, yellow aprons and green caps holding up green
   garland hoops. The figures are painted and about life-size, with strong flat colours.
+
+## Model and previews
+
+`studio/scripts/models/glockenspiel_model.py` writes `studio/crates/bf-content/data/models/GLOCKENSPIEL.json` (303 faces) in the
+other models' frame and format. The case is the Deagan's (dark wood, brass corners, a latch and a leather handle on the front, red
+felt rails) with the Malletech's plan (a trapezoid, deep at the low end); the bars are the players' view's: every bar as wide as the
+others, only the length makes the note, naturals in front, accidentals behind in twos and threes and a step higher, each with two pins
+22.4 % from its ends. The steel is the photos' satin silver, a little cooler.
+
+Changed on purpose, so it reads at ball size:
+
+- **Bars.** One octave, 8 and 5, where a real one has about 30: more of them turn to grey noise at 30 pixels. They are drawn wider for
+  their length than in life, and get shorter a little faster (0.66 of the length an octave up, where a real bar of the same
+  thickness is 0.71), so the slope of the case can be seen with so few of them.
+- **Case.** Deeper than in life and tipped 52 degrees towards the player, so both rows face the camera.
+- **Left out.** The lid, the stand, the note names; the clasps are one latch.
+
+The mallet is not part of the model: it is drawn by `fighters/glockenspiel/stick.rs` after the bell mallets' proportions (a round hard
+head on a thin stick; the photos' heads are black plastic, clear acrylic or brass, ours is brass, and the stick is Munich's blue and
+white). The bars on the floor, the bells, the horses and the tower are pictures too: the horses' cloths, the red and white and the
+blue and white knight, the bell and the golden rooster come from the two Munich photos.
+
+`render_vs_card_x3.png` is the model as the game shows it on the VS card (frame 20, the ball cropped, three times), and
+`render_fight_x7.png` the ball with its mallet at the end of a fight it won (seven times).

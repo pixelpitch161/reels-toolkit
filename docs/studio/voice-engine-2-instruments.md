@@ -936,7 +936,7 @@ rams want more of the room.
 
 ## The glockenspiel (fighter GLOCKENSPIEL)
 
-Built for the 53rd fighter (2026-12-22) on the marimba's engine (`bf-sound/src/voice/engine2/struck.rs`) from how a steel
+Built for the 58th fighter (2026-12-22) on the marimba's engine (`bf-sound/src/voice/engine2/struck.rs`) from how a steel
 bar works, without a listening round (for Aedan to judge by ear). The marimba plays the same to the bit as before.
 
 ### Working parts
