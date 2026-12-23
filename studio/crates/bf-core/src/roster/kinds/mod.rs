@@ -6,6 +6,7 @@
 pub mod anchor;
 pub mod bite;
 pub mod bumpers;
+pub mod closing_time;
 pub mod combo;
 pub mod crowd;
 pub mod drill;

@@ -31,6 +31,7 @@
 //!   pick by ear): each plays its pick, in tune across its fighter's
 //!   register, and every technique its instrument has sounds and changes the note.
 //! - SARRUSOPHONE on the reed engine (Sr1, built without a listening round, for Aedan to judge by ear): the same.
+//! - BASS OBOE on the reed engine (Hb1, built without a listening round, for Aedan to judge by ear): the same.
 //! - VOICE on the sung engine (Vo1, the Voice's build of 2026-12-18, built without a listening round, for Aedan to
 //!   judge by ear): it sings its plain note in tune across its fighter's register (within its own wander), every
 //!   technique a singer has sounds and changes the note, and the vowels sit where the chart puts them.
@@ -946,7 +947,7 @@ fn repeats_differ_and_the_same_note_is_the_same() {
 }
 
 /// The stage 6f fighters and the ones since: the pick's code, the fighter, its register (the roster's).
-const NEW: [(&str, &str, (i32, i32)); 13] = [
+const NEW: [(&str, &str, (i32, i32)); 14] = [
     ("Op1", "OPHICLEIDE", (36, 67)),
     ("Bh1", "BARITONE HORN", (43, 70)),
     ("Bx1", "BASS SAX", (32, 58)),
@@ -960,6 +961,7 @@ const NEW: [(&str, &str, (i32, i32)); 13] = [
     ("Bn1", "BASS TROMBONE", (34, 65)),
     ("Acl1", "ALTO CLARINET", (43, 72)),
     ("Sr1", "SARRUSOPHONE", (25, 58)),
+    ("Hb1", "BASS OBOE", (47, 77)),
 ];
 
 #[test]
@@ -977,6 +979,7 @@ fn the_new_fighters_play_their_built_engines() {
                     "Ca1" => engine2::reed::ReedParts::CA1,
                     "Acl1" => engine2::reed::ReedParts::ACL1,
                     "Sr1" => engine2::reed::ReedParts::SR1,
+                    "Hb1" => engine2::reed::ReedParts::HB1,
                     _ => engine2::reed::ReedParts::BX1,
                 };
                 assert_eq!(*r, want, "{name}");
@@ -1040,7 +1043,7 @@ fn the_new_fighters_are_in_tune_across_their_registers() {
     for (code, name, (lo, hi)) in NEW {
         let inst = instrument(name);
         // the reed's ear holds a note within a few cents as it wanders (the reeds' own test allows 12)
-        let allowed = if matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1" | "Ca1" | "Sr1") {
+        let allowed = if matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1" | "Ca1" | "Sr1" | "Hb1") {
             12.0
         } else {
             3.0
@@ -1187,10 +1190,10 @@ fn asks(code: &str, base: &Play) -> Vec<(&'static str, Play)> {
             // a double reed has no single reed for the lip to damp or the tongue to slap (the sarrusophone is also
             // played with a single-reed mouthpiece, and has both), a recorder has no reed; a flute's slap is its
             // tongue ram
-            if !matches!(code, "Eh1" | "Rc1" | "Bf1") {
+            if !matches!(code, "Eh1" | "Rc1" | "Bf1" | "Hb1") {
                 v.push(("subtone", tech(Technique::Subtone)));
             }
-            if code != "Eh1" {
+            if !matches!(code, "Eh1" | "Hb1") {
                 v.push(("slap", tech(Technique::Slap)));
             }
             v.push(("air tone", tech(Technique::AirTone)));
@@ -1269,7 +1272,7 @@ fn every_technique_of_the_new_fighters_sounds_and_changes_the_note() {
         // a natural note asked for (another than the player's own for the pitch: the ophicleide's C4 on its 3rd
         // with five keys open, not the whole tube's 4th; the baritone's A flat on its 5th with all three valves; the
         // cimbasso's on its 6th, where its player takes the 5th)
-        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1" | "Ca1" | "Bf1" | "Sr1") {
+        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1" | "Ca1" | "Bf1" | "Sr1" | "Hb1") {
             let (m, n) = match code {
                 "Op1" => (60.0, 3),
                 "Ci1" => (56.0, 6),
@@ -1292,7 +1295,7 @@ fn every_technique_of_the_new_fighters_sounds_and_changes_the_note() {
             technique: Technique::Harmonic(1),
             ..Play::plain(f64::from(lo), 0.6, 0.7)
         };
-        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1" | "Ca1" | "Bf1" | "Sr1") {
+        if !matches!(code, "Bx1" | "Eh1" | "Sx1" | "So1" | "Ca1" | "Bf1" | "Sr1" | "Hb1") {
             let x = engine2::play(inst, &pedal, 1.0, 0);
             assert!(
                 x.iter().all(|v| v.is_finite()) && rms(&x) > level * 0.003,

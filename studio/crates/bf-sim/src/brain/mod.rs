@@ -17,6 +17,7 @@ pub mod alto;
 pub mod alto_clarinet;
 pub mod bflute;
 pub mod blocks;
+pub mod boboe;
 pub mod btrombone;
 pub mod btrumpet;
 pub mod cimbasso;
@@ -192,6 +193,8 @@ pub struct State {
     pub sarrus: [sarrus::State; 2],
     /// What a GLOCKENSPIEL remembers, per fighter, with its specials.
     pub glock: [glockenspiel::State; 2],
+    /// What a BASS OBOE remembers, per fighter.
+    pub boboe: [boboe::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
 }
@@ -226,6 +229,7 @@ impl State {
             altcl: [alto_clarinet::State::default(), alto_clarinet::State::default()],
             sarrus: [sarrus::State::default(), sarrus::State::default()],
             glock: [glockenspiel::State::default(), glockenspiel::State::default()],
+            boboe: [boboe::State::default(), boboe::State::default()],
             alto: [alto::State::default(), alto::State::default()],
         }
     }

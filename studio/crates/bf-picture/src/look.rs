@@ -480,6 +480,19 @@ pub trait Look: Send + Sync {
         false
     }
 
+    /// Whether it draws the K.O. itself when it wins: then the loser does not shatter (no glass, none of its parts, no
+    /// spray and no burst of its colour), and this look shows the loser's end from its own [`Look::state`] in
+    /// [`Phase::Tail`], where the ring has the loser shattered and unseen until the glide home.
+    fn takes_ko(&self) -> bool {
+        false
+    }
+
+    /// Whether fighter `k`'s instrument is squeezed as its ball is (`st.sx`, `st.sy`). Otherwise it keeps its shape
+    /// and sticks out of a ball that is squashed flat or pressed thin.
+    fn squeezes_sprite(&self, _p: &PictureCtx, _k: usize, _st: &BallState, _t: f64) -> bool {
+        false
+    }
+
     /// `ko_fx(pos)`: its K.O. spray (it lost): particles from where it shattered.
     fn ko_fx(&self, p: &PictureCtx, fx: &mut Fx, pos: V3) {
         // self.P.PA.emit(self.P.T_KO, pos, 'sparks', n=30, spread=180, speed=(0.8, 2.2))

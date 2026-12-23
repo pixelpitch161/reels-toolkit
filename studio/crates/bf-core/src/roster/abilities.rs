@@ -47,6 +47,7 @@ pub mod full_house;
 pub mod full_set;
 pub mod great_serpent;
 pub mod greatest_hits;
+pub mod happy_returns;
 pub mod hatchling;
 pub mod headstock;
 pub mod heartbeat;
@@ -58,6 +59,7 @@ pub mod inversion;
 pub mod joke;
 pub mod joust;
 pub mod lash;
+pub mod last_grain;
 pub mod last_laugh;
 pub mod lights_out;
 pub mod magic_bells;
@@ -117,6 +119,7 @@ pub mod sweep;
 pub mod take_a_number;
 pub mod take_wing;
 pub mod tapping;
+pub mod the_works;
 pub mod tilt;
 pub mod tiny;
 pub mod tremolo;
@@ -429,6 +432,12 @@ pub enum AbilityKind {
     Joust,
     /// `ring_the_bell`: GLOCKENSPIEL's RING THE BELL (a Studio kind).
     RingTheBell,
+    /// `the_works`: BASS OBOE's THE WORKS (a Studio kind).
+    TheWorks,
+    /// `happy_returns`: BASS OBOE's HAPPY RETURNS (a Studio kind).
+    HappyReturns,
+    /// `last_grain`: BASS OBOE's THE LAST GRAIN (a Studio kind).
+    LastGrain,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).
     Unsupported(String),
@@ -683,6 +692,12 @@ pub enum AbilitySettings {
     Joust(joust::JoustCfg),
     /// Kind `ring_the_bell`.
     RingTheBell(ring_the_bell::RingTheBellCfg),
+    /// Kind `the_works`.
+    TheWorks(the_works::TheWorksCfg),
+    /// Kind `happy_returns`.
+    HappyReturns(happy_returns::HappyReturnsCfg),
+    /// Kind `last_grain`.
+    LastGrain(last_grain::LastGrainCfg),
 }
 
 impl AbilityKind {
@@ -818,6 +833,9 @@ impl AbilityKind {
             AbilityKind::MagicBells => "magic_bells",
             AbilityKind::Joust => "joust",
             AbilityKind::RingTheBell => "ring_the_bell",
+            AbilityKind::TheWorks => "the_works",
+            AbilityKind::HappyReturns => "happy_returns",
+            AbilityKind::LastGrain => "last_grain",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
     }
@@ -953,6 +971,9 @@ impl AbilityKind {
             "magic_bells" if magic_bells::PORTED => AbilityKind::MagicBells,
             "joust" if joust::PORTED => AbilityKind::Joust,
             "ring_the_bell" if ring_the_bell::PORTED => AbilityKind::RingTheBell,
+            "the_works" if the_works::PORTED => AbilityKind::TheWorks,
+            "happy_returns" if happy_returns::PORTED => AbilityKind::HappyReturns,
+            "last_grain" if last_grain::PORTED => AbilityKind::LastGrain,
             other => AbilityKind::Unsupported(other.to_string()),
         }
     }
@@ -1087,6 +1108,9 @@ impl AbilityKind {
             AbilityKind::MagicBells => magic_bells::REQUIRED,
             AbilityKind::Joust => joust::REQUIRED,
             AbilityKind::RingTheBell => ring_the_bell::REQUIRED,
+            AbilityKind::TheWorks => the_works::REQUIRED,
+            AbilityKind::HappyReturns => happy_returns::REQUIRED,
+            AbilityKind::LastGrain => last_grain::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1223,6 +1247,9 @@ impl AbilityKind {
             AbilityKind::MagicBells => magic_bells::ALLOWED,
             AbilityKind::Joust => joust::ALLOWED,
             AbilityKind::RingTheBell => ring_the_bell::ALLOWED,
+            AbilityKind::TheWorks => the_works::ALLOWED,
+            AbilityKind::HappyReturns => happy_returns::ALLOWED,
+            AbilityKind::LastGrain => last_grain::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1365,6 +1392,9 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::MagicBells => AbilitySettings::MagicBells(magic_bells::parse(e, prefix, ab)?),
         AbilityKind::Joust => AbilitySettings::Joust(joust::parse(e, prefix, ab)?),
         AbilityKind::RingTheBell => AbilitySettings::RingTheBell(ring_the_bell::parse(e, prefix, ab)?),
+        AbilityKind::TheWorks => AbilitySettings::TheWorks(the_works::parse(e, prefix, ab)?),
+        AbilityKind::HappyReturns => AbilitySettings::HappyReturns(happy_returns::parse(e, prefix, ab)?),
+        AbilityKind::LastGrain => AbilitySettings::LastGrain(last_grain::parse(e, prefix, ab)?),
     })
 }
 
@@ -1500,6 +1530,9 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::MagicBells => magic_bells::check(e, prefix, ab),
         AbilityKind::Joust => joust::check(e, prefix, ab),
         AbilityKind::RingTheBell => ring_the_bell::check(e, prefix, ab),
+        AbilityKind::TheWorks => the_works::check(e, prefix, ab),
+        AbilityKind::HappyReturns => happy_returns::check(e, prefix, ab),
+        AbilityKind::LastGrain => last_grain::check(e, prefix, ab),
     }
 }
 

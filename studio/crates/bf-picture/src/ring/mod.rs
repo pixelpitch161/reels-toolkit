@@ -644,7 +644,7 @@ impl Picture {
         }
         p.shk = effects::shake(&p, &looks);
         p.wave_ev = ropes::wave_events(&p, &looks);
-        (p.parts, p.traj) = if looks[p.lose].shatters() {
+        (p.parts, p.traj) = if looks[p.lose].shatters() && !looks[1 - p.lose].takes_ko() {
             shards::shards(p.shard_seed, p.p_ko[p.lose], &looks[p.lose].shards())
         } else {
             (Vec::new(), Vec::new())

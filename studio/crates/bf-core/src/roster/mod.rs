@@ -23,6 +23,7 @@ pub mod striker;
 pub use abilities::{AbilityCfg, AbilityKind, AbilitySettings, SlowCfg};
 pub use blade::{BladeCfg, BladeMode, MAX_FRETS0};
 pub use kinds::bumpers::BumpersCfg;
+pub use kinds::closing_time::ClosingTimeCfg;
 pub use kinds::falling_set::FallingSetCfg;
 pub use kinds::hammer_throw::HammerThrowCfg;
 pub use kinds::hertz::HertzCfg;
@@ -156,7 +157,7 @@ pub const OLDER_ABILITY_KINDS: [(&str, bool); 9] = [
 
 /// The weapon kinds of the fighters made from scratch in the Studio (no Python kit reference), each with its module's
 /// `PORTED`, as [`OLDER_WEAPON_KINDS`].
-pub const NEW_WEAPON_KINDS: [(&str, bool); 27] = [
+pub const NEW_WEAPON_KINDS: [(&str, bool); 28] = [
     ("plunger", kinds::plunger::PORTED),
     ("mallets", kinds::mallets::PORTED),
     ("swarm", kinds::swarm::PORTED),
@@ -182,12 +183,13 @@ pub const NEW_WEAPON_KINDS: [(&str, bool); 27] = [
     ("seats", kinds::seats::PORTED),
     ("trex", kinds::trex::PORTED),
     ("ricochet", kinds::ricochet::PORTED),
+    ("closing_time", kinds::closing_time::PORTED),
     ("pick", kinds::pick::PORTED),
     ("triad", kinds::triad::PORTED),
 ];
 
 /// The ability kinds of the fighters made from scratch in the Studio, each with its module's `PORTED`.
-pub const NEW_ABILITY_KINDS: [(&str, bool); 74] = [
+pub const NEW_ABILITY_KINDS: [(&str, bool); 77] = [
     ("derby", abilities::derby::PORTED),
     ("stoptime", abilities::stoptime::PORTED),
     ("tremolo", abilities::tremolo::PORTED),
@@ -262,6 +264,9 @@ pub const NEW_ABILITY_KINDS: [(&str, bool); 74] = [
     ("magic_bells", abilities::magic_bells::PORTED),
     ("joust", abilities::joust::PORTED),
     ("ring_the_bell", abilities::ring_the_bell::PORTED),
+    ("the_works", abilities::the_works::PORTED),
+    ("happy_returns", abilities::happy_returns::PORTED),
+    ("last_grain", abilities::last_grain::PORTED),
 ];
 
 /// One fighter's roster entry.
@@ -405,6 +410,8 @@ pub enum WeaponCfg {
     Trex(kinds::trex::TrexCfg),
     /// Kind `ricochet` (GLOCKENSPIEL's RICOCHET, a Studio kind), typed by `roster::kinds::ricochet`.
     Ricochet(kinds::ricochet::RicochetCfg),
+    /// `closing_time`: the two hands of a clock (BASS OBOE).
+    ClosingTime(kinds::closing_time::ClosingTimeCfg),
     /// Kind `pick` (BASS GUITAR's PICK TOSS, a Studio kind), typed by `roster::kinds::pick`.
     Pick(kinds::pick::PickCfg),
     /// Kind `triad` (BARITONE HORN's TRIAD, a Studio kind), typed by `roster::kinds::triad`.
@@ -706,6 +713,9 @@ impl Entry<'_> {
             "seats" if kinds::seats::PORTED => Ok(WeaponCfg::Seats(kinds::seats::parse(self, w)?)),
             "trex" if kinds::trex::PORTED => Ok(WeaponCfg::Trex(kinds::trex::parse(self, w)?)),
             "ricochet" if kinds::ricochet::PORTED => Ok(WeaponCfg::Ricochet(kinds::ricochet::parse(self, w)?)),
+            "closing_time" if kinds::closing_time::PORTED => {
+                Ok(WeaponCfg::ClosingTime(kinds::closing_time::parse(self, w)?))
+            }
             "pick" if kinds::pick::PORTED => Ok(WeaponCfg::Pick(kinds::pick::parse(self, w)?)),
             "triad" if kinds::triad::PORTED => Ok(WeaponCfg::Triad(kinds::triad::parse(self, w)?)),
             _ => Ok(WeaponCfg::Unsupported(kind)),
@@ -829,6 +839,7 @@ impl FighterCfg {
             WeaponCfg::Seats(w) => kinds::seats::check(&e, w)?,
             WeaponCfg::Trex(w) => kinds::trex::check(&e, w)?,
             WeaponCfg::Ricochet(w) => kinds::ricochet::check(&e, w)?,
+            WeaponCfg::ClosingTime(w) => kinds::closing_time::check(&e, w)?,
             WeaponCfg::Pick(w) => kinds::pick::check(&e, w)?,
             WeaponCfg::Triad(w) => kinds::triad::check(&e, w)?,
             WeaponCfg::Unsupported(_) => {}
@@ -929,6 +940,7 @@ impl WeaponCfg {
             WeaponCfg::Seats(w) => return kinds::seats::main16(w),
             WeaponCfg::Trex(w) => return kinds::trex::main16(w),
             WeaponCfg::Ricochet(w) => return kinds::ricochet::main16(w),
+            WeaponCfg::ClosingTime(w) => return kinds::closing_time::main16(w),
             WeaponCfg::Pick(w) => return kinds::pick::main16(w),
             WeaponCfg::Triad(w) => return kinds::triad::main16(w),
             WeaponCfg::Unsupported(_) => return None,
@@ -1002,6 +1014,7 @@ impl WeaponCfg {
             WeaponCfg::Seats(w) => kinds::seats::ball_start(w),
             WeaponCfg::Trex(w) => kinds::trex::ball_start(w),
             WeaponCfg::Ricochet(w) => kinds::ricochet::ball_start(w),
+            WeaponCfg::ClosingTime(w) => kinds::closing_time::ball_start(w),
             WeaponCfg::Pick(w) => kinds::pick::ball_start(w),
             WeaponCfg::Triad(w) => kinds::triad::ball_start(w),
             WeaponCfg::Unsupported(_) => BallStart::default(),
@@ -1066,6 +1079,7 @@ impl WeaponCfg {
             WeaponCfg::Seats(_) => "seats",
             WeaponCfg::Trex(_) => "trex",
             WeaponCfg::Ricochet(_) => "ricochet",
+            WeaponCfg::ClosingTime(_) => "closing_time",
             WeaponCfg::Pick(_) => "pick",
             WeaponCfg::Triad(_) => "triad",
             WeaponCfg::Unsupported(kind) => kind,
