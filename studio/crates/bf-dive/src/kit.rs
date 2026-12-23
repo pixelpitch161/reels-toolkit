@@ -142,6 +142,39 @@ mod tests {
         assert_eq!(kit("VOICE"), None);
     }
 
+    /// The parts of a line of a CSV file.
+    fn parts(line: &str) -> Vec<String> {
+        let (mut all, mut now, mut quoted) = (Vec::new(), String::new(), false);
+        let mut chars = line.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' if quoted && chars.peek() == Some(&'"') => now.extend(chars.next()),
+                '"' => quoted = !quoted,
+                ',' if !quoted => all.push(std::mem::take(&mut now)),
+                c => now.push(c),
+            }
+        }
+        all.push(now);
+        all
+    }
+
+    /// Everybody's moves are those Aedan approved, word for word (`docs/studio/stage-dive/moves.csv`).
+    #[test]
+    fn the_moves_are_the_approved_ones() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../docs/studio/stage-dive/moves.csv");
+        let table = std::fs::read_to_string(path).expect("the approved moves");
+        let rows: Vec<Vec<String>> = table.lines().skip(1).map(parts).collect();
+        assert_eq!(rows.len(), 4 * KITS.len());
+        for (k, four) in KITS.iter().zip(rows.chunks(4)) {
+            for (slot, row) in Slot::ALL.into_iter().zip(four) {
+                let m = k.mv(slot);
+                assert_eq!((m.name, m.say), (row[4].as_str(), row[5].as_str()), "{}", k.key);
+                let (size, walk) = (format!("{:?}", k.size).to_lowercase(), k.walk.to_string());
+                assert_eq!((&size, &walk), (&row[1], &row[2]), "{}", k.key);
+            }
+        }
+    }
+
     #[test]
     fn sizes_and_walks_of_the_design() {
         let count = |s| KITS.iter().filter(|k| k.size == s).count();

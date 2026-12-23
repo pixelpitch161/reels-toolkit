@@ -1,5 +1,7 @@
 # Stage Dive implementation plan
 
+> **Replaced on 2026-12-23** by [2026-12-23-stage-dive-full-health-plan.md](2026-12-23-stage-dive-full-health-plan.md). The crate it builds, `bf-stagedive`, is gone.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to
 > implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Project rule: once a design is approved,
 > build through to merge into the build branch without stopping for approval. No install unless Aedan asks.

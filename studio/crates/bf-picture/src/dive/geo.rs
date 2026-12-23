@@ -283,6 +283,23 @@ impl Geo {
         out
     }
 
+    /// Whether the gap at `(c, r)` has stage all round it, as the crowd in a pit has: whoever lies there lies in the middle
+    /// of everything.
+    pub fn enclosed(&self, c: i32, r: i32) -> bool {
+        let (mut seen, mut next) = (Vec::new(), vec![(c, r)]);
+        while let Some((c, r)) = next.pop() {
+            if self.on(c, r) || seen.contains(&(c, r)) {
+                continue;
+            }
+            if !(0..i32::from(self.cols)).contains(&c) || !(0..i32::from(self.rows)).contains(&r) {
+                return false;
+            }
+            seen.push((c, r));
+            next.extend([(c - 1, r), (c + 1, r), (c, r - 1), (c, r + 1)]);
+        }
+        true
+    }
+
     /// Every square of the stage, row by row from the back.
     pub fn squares(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
         let all = (0..i32::from(self.rows)).flat_map(|r| (0..i32::from(self.cols)).map(move |c| (c, r)));
@@ -662,5 +679,8 @@ pub(super) mod tests {
         let area: f64 = g.slabs().iter().map(|s| (s.2 - s.0) * (s.3 - s.1)).sum();
         assert_eq!(area, 8.0 * Geo::SQ * Geo::SQ);
         assert_eq!((g.off((at(1.5), 150.0)), g.off((at(0.5), 150.0))), (50.0, 0.0));
+        // the gap has stage all round it; one that is open to a side has not, nor has the crowd outside
+        assert!(g.enclosed(1, 1) && !g.enclosed(-1, 1) && !g.enclosed(3, 0));
+        assert!(!of(&["###", "#..", "###"]).enclosed(1, 1));
     }
 }

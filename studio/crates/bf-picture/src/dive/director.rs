@@ -735,7 +735,8 @@ impl<'m> Show<'m> {
     }
 
     /// The place in the crowd somebody at `q`, hit from `a`, is thrown to: close by and on the way of the hit, not where
-    /// somebody lies already, and rather not in front.
+    /// somebody lies already, rather not in front, and not in the middle of the stage, where it would look as if it were
+    /// still in the fight.
     fn gap_for(&self, q: Spot, a: Spot) -> Spot {
         let (dx, dy) = (q.0 - a.0, q.1 - a.1);
         let far = dmath::hypot(dx, dy);
@@ -765,7 +766,13 @@ impl<'m> Show<'m> {
                 let turned = 1.0 - (gx * dx + gy * dy) / (d * far);
                 let full = taken.iter().filter(|t| dmath::hypot(t.0 - x, t.1 - y) < 1.2).count() as f64;
                 let front = if r >= h { 1.2 } else { 0.0 };
-                let inside = if !beside && r < h { 0.8 } else { 0.0 };
+                let inside = if beside || r >= h {
+                    0.0
+                } else if self.geo.enclosed(c, r) {
+                    9.0
+                } else {
+                    0.8
+                };
                 let v = d + 1.6 * turned + 4.0 * full + front + inside;
                 if best.is_none_or(|b| v < b.0) {
                     best = Some((v, (x, y)));

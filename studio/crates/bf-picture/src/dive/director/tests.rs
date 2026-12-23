@@ -263,6 +263,11 @@ fn who_is_out_is_in_the_crowds_hands() {
                 "{what}: lands on the stage at {:?}",
                 (to.c, to.r)
             );
+            // (nor in a pit, where it would look as if it were still in the fight)
+            assert!(
+                !s.geo.enclosed(to.c.round() as i32, to.r.round() as i32),
+                "{what}: lands in a pit"
+            );
             for t in [x.lands + 1e-6, x.lands + 1.0, 60.9] {
                 assert!(s.fighters.pose(o.who, t).is_none(), "{what}: stands at {t}");
             }

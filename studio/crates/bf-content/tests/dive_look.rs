@@ -328,7 +328,9 @@ fn strip() {
             let all = turns.flat_map(|n| (0..10).map(move |i| clock.t_start(n) + 0.1 * f64::from(i) * clock.bar));
             all.collect()
         };
-        let all = on_all_cores(times.len(), |i| third(&fight.at(times[i])));
+        // (stills asked for by their times keep their size)
+        let small = |f: Rgb8| if own.is_some() { f } else { third(&f) };
+        let all = on_all_cores(times.len(), |i| small(fight.at(times[i])));
         let name = if own.is_some() { "strip" } else { what.as_str() };
         write(&dir.join(format!("{}_{name}.png", fight.name)), &sheet(&all, 10));
     }

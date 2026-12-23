@@ -1,5 +1,7 @@
 # Stage Dive: the whole design
 
+> **Replaced on 2026-12-23** by [2026-12-23-stage-dive-full-health-design.md](2026-12-23-stage-dive-full-health-design.md): a full health fight instead of pushing each other off the edge. This page still holds for what that one does not change (the desk's flow, the festival, the cards).
+
 > Exported 2026-12-17 from the Claude Doc https://claude.ai/artifact/4mXG3h4kR2XjERxNAgfRtw (the source of truth). Approved in advance by Aedan (2026-12-17 07:32Z): "Once the design is written, approve it and build in this thread". Appendix A is the doc's Powers tab and Appendix B its Specials tab; both tables are also CSV files in docs/studio/stage-dive/.
 
 Dec 17, 2026 · @Aedan
