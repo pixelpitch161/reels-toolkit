@@ -32,6 +32,8 @@ use bf_core::dmath;
 use super::{ring_of, shot_pos};
 use crate::config::{FPS, H, W, lerp, ss};
 
+mod acts;
+
 /// Where the camera looks: the page point in the middle of the screen (`cx`, `cy`) and the zoom `z`.
 type View = (f64, f64, f64);
 /// A circle of the page: its middle and its radius.
@@ -55,12 +57,20 @@ const SLIP_COSTS: f64 = 0.86;
 /// How much of its zoom the picture of a side whose domes or wall go up keeps at least where it shows the ball their
 /// shooter aims at too.
 const TARGET_COSTS: f64 = 0.75;
+/// How much of its zoom a hit keeps at least where it shows the second act its attack plays elsewhere too ([`acts`]); where
+/// that would cost more, the camera goes there after the hit.
+const ACT_COSTS: f64 = 0.8;
+/// How far off the picture of a blow that goes on to others may be for the blow to land in the middle.
+const NEAR_ENOUGH: f64 = 0.95;
+/// Where on the screen the page's lower edge lies where an attack plays on it.
+const FOOT_AT: (f64, f64) = (170.0, 470.0);
 /// What a picture shows without needing it whole (a shot's way): inside these edges of the screen.
 const SEEN: [f64; 4] = [6.0, 96.0, 354.0, 590.0];
 /// The one place of the screen where a blow lands.
 pub(crate) const STAGE: (f64, f64) = (176.0, 330.0);
-/// How far from it a hit may be moved, across and up or down, to show the next shooter too or for the page's edges.
-const TUCK: (f64, f64) = (44.0, 50.0);
+/// How far from it a hit may be moved, across and up or down (the half axes of an ellipse round it), to show the next
+/// shooter too or for the page's edges.
+const TUCK: (f64, f64) = (48.0, 52.0);
 /// The page's top edge never comes lower on the screen than the first row, its bottom edge never higher than the
 /// second: what lies round the page frames the fight and does not fill the picture.
 const EDGES: (f64, f64) = (210.0, 460.0);
@@ -240,12 +250,12 @@ pub fn cam_plan(m: &Match) -> Vec<CamKey> {
 
 /// What the camera made of a turn: the turn's place in the match, when it stands on its aim and when on its hit.
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "only the tests ask what a turn's pictures show")
+)]
 pub(crate) struct Framed {
     pub turn: usize,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "only the tests ask what a turn's pictures show")
-    )]
     pub aim: f64,
     pub hit: f64,
 }
@@ -274,7 +284,8 @@ struct Picture<'a> {
     whole: &'a [Circle],
     /// Page points that must be in the frame.
     seen: &'a [[f64; 2]],
-    /// The page point it is about, where on the screen that belongs, and how far from there it may be moved.
+    /// The page point it is about, where on the screen that belongs, and how far from there it may be moved (the half axes
+    /// of an ellipse).
     about: [f64; 2],
     at: (f64, f64),
     tuck: (f64, f64),
@@ -353,7 +364,13 @@ fn solve(p: &Picture) -> Option<View> {
             if best.is_some_and(|(cost, ..)| cost <= far + up) {
                 continue;
             }
-            let mut cols = (wx - p.tuck.0, wx + p.tuck.0);
+            let across = if p.tuck.0.is_finite() {
+                let down = (ty - wy) / p.tuck.1;
+                p.tuck.0 * (1.0 - down * down).max(0.0).sqrt()
+            } else {
+                f64::INFINITY
+            };
+            let mut cols = (wx - across, wx + across);
             for &[x, y, r] in p.whole {
                 cols = (
                     cols.0.max(x0 - (x - r) * z),
@@ -781,11 +798,76 @@ impl<'m> Plan<'m> {
         let done = first + self.bar / 16.0;
         self.glide(first, done, view);
         self.stand(done, turn.t_end, on);
+        self.second_act(k, shooter);
         self.framed.push(Framed {
             turn: k,
             aim: settled,
             hit: done,
         });
+    }
+
+    /// Goes from the hit of the turn `k` to where its attack's second act plays ([`acts`]), where that is not in the picture
+    /// already: once the last blow has been seen, in one glide that is there as it begins, or as soon as it can.
+    fn second_act(&mut self, k: usize, shooter: usize) {
+        let turn = &self.m.turns[k];
+        let Some(act) = acts::of(self.m, k) else {
+            return;
+        };
+        let hit = struck(blows(turn));
+        let (Some(&first), Some(last)) = (hit.first(), blows(turn).map(|h| h.t).reduce(f64::max)) else {
+            return;
+        };
+        let few = crowd(self.standing(k).len());
+        let (me, q) = (self.ball(shooter), self.ball(first));
+        let (to, on) = match act.round(me) {
+            // with the ball it struck, where that costs little; else alone
+            Some(round) => {
+                let both = [&self.round(&[first], ROUND)[..], &[round]].concat();
+                let show = |whole: &[Circle], least: f64| {
+                    let on = middle(whole);
+                    let to = solve(&Picture {
+                        whole,
+                        about: on,
+                        zoom: (HIT[few], least),
+                        ..Picture::default()
+                    });
+                    to.map(|to| (Some(to), on))
+                };
+                show(&both, ACT_COSTS * HIT[few])
+                    .or_else(|| show(&[round], Z_MIN))
+                    .unwrap_or((None, me))
+            }
+            None => {
+                let on = [lerp(me[0], q[0], 0.5), PAGE_H];
+                let wide = match act.wants {
+                    acts::Wants::Foot(balls) => (FREE[2] - FREE[0]) / (balls * BALL_R),
+                    acts::Wants::Shooter(..) => AIM[few],
+                };
+                let z = wide.clamp(Z_MIN, AIM[few]);
+                let (dx, dy) = ((FOOT_AT.0 - MID.0) / z, (FOOT_AT.1 - MID.1) / z);
+                (Some((on[0] - dx, on[1] - dy, z)), on)
+            }
+        };
+        let seen = |view: View| match act.round(me) {
+            Some(round) => {
+                let (x, y) = to_screen(view, round[0], round[1]);
+                clear(x, y, round[2] * view.2)
+            }
+            None => to_screen(view, on[0], on[1]).1 <= FREE[3],
+        };
+        let Some(to) = to.filter(|_| !seen(self.at(last))) else {
+            return;
+        };
+        let eighth = self.bar / 8.0;
+        let from = self.eighth(last) + eighth;
+        let takes = self.eighths(way_px(self.at(from), to), HURRIED.0).max(2.0) * eighth;
+        // (as late as it can: the blow has the picture until then)
+        let from = from.max(turn.t_one + act.from * self.beat - takes);
+        let from = self.eighth(from);
+        if from + takes < turn.t_end {
+            self.glide(from, from + takes, to);
+            self.stand(from + takes, turn.t_end, on);
+        }
     }
 
     /// Whether the head of the turn's own shot stays in the picture, as far as the view `from` has it in, while the camera
@@ -881,6 +963,9 @@ impl<'m> Plan<'m> {
             whole.extend(self.round(&given, ROUND));
             used.extend(given);
         }
+        // what plays at the shooter's while it winds up
+        let act = acts::of(self.m, k).filter(|act| act.from < 0.0);
+        whole.extend(act.and_then(|act| act.round(self.ball(shooter))));
         let mates: Vec<[f64; 2]> = (standing.iter())
             .filter(|b| !used.contains(b))
             .map(|&b| self.ball(b))
@@ -961,8 +1046,7 @@ impl<'m> Plan<'m> {
     /// it has one, flies nowhere.
     fn hit(&self, k: usize, shooter: usize, aim: View) -> Option<(View, [f64; 2], f64)> {
         let turn = &self.m.turns[k];
-        // the K.O. is the picture of its turn where it comes within two beats: the camera is on the last ball by then
-        if let Some(ko) = ko(self.m).filter(|ko| ko.turn.n == turn.n && ko.t < turn.t_one + 2.0 * self.beat + 1e-6) {
+        if let Some(ko) = ko(self.m).filter(|ko| ko.turn.n == turn.n && self.is_the_hit(ko)) {
             let (view, on) = self.last_ball(ko.last)?;
             let late = ko.t > first_blow(turn) + 1e-6;
             return Some(if late {
@@ -1001,8 +1085,9 @@ impl<'m> Plan<'m> {
                 whole.extend(turn.aim.iter().flat_map(|aim| self.round(&[aim.ball], ROUND)));
                 middle(&whole)
             }
-            [one] => {
-                // the ball, and a little to the side the blow comes from
+            [one, ref others @ ..] if others.is_empty() || filmed != Filmed::Wide => {
+                // the ball it was meant for, and a little to the side the blow comes from: where the others stand, whom it
+                // goes on to or splashes, is in the picture too, but its show plays here
                 let (me, q) = (self.ball(shooter), self.ball(one));
                 let d = dmath::hypot(me[0] - q[0], me[1] - q[1]).max(1.0);
                 let by = if turn.traces.is_empty() { 0.0 } else { 0.36 * BALL_R / d };
@@ -1018,13 +1103,19 @@ impl<'m> Plan<'m> {
             whole: &whole,
             about: on,
             tuck: TUCK,
-            zoom: (closest.min(self.near(k)), Z_MIN),
+            // (the punch starts from a hair farther off)
+            zoom: (closest.min(self.near(k)), Z_MIN * punch),
             mates: &mates,
             next: self.next(k).map(|p| (p, 90.0)),
             ..Picture::default()
         };
         let free = (f64::INFINITY, f64::INFINITY);
-        let view = solve(&ask)
+        // in the middle where the balls stay big enough so; else a little beside it
+        let near = Picture {
+            zoom: (ask.zoom.0, NEAR_ENOUGH.min(ask.zoom.0)),
+            ..ask
+        };
+        let view = solve(&near)
             .or_else(|| solve(&Picture { tuck: free, ..ask }))
             .or_else(|| {
                 solve(&Picture {
@@ -1033,7 +1124,19 @@ impl<'m> Plan<'m> {
                     ..ask
                 })
             })?;
-        Some((view, on, punch))
+        // with the second act its attack plays at the shooter's, where that costs little, or where that is on already
+        let act = acts::of(self.m, k);
+        let round = act.and_then(|act| Some((act, act.round(self.ball(shooter))?)));
+        let both = round.and_then(|(act, round)| {
+            let both = solve(&Picture {
+                whole: &[&whole[..], &[round]].concat(),
+                tuck: free,
+                next: None,
+                ..ask
+            })?;
+            (act.from < 1.0 || both.2 >= ACT_COSTS * view.2).then_some(both)
+        });
+        Some((both.unwrap_or(view), on, punch))
     }
 
     /// The picture of the last ball as it goes, and its middle.
@@ -1053,28 +1156,65 @@ impl<'m> Plan<'m> {
         Some((view, on))
     }
 
+    /// Whether the K.O. is the picture of its turn's hit: where that strikes nobody but the last ball, and it goes within
+    /// two beats. The camera is on it as the first blow lands then.
+    fn is_the_hit(&self, ko: &Ko) -> bool {
+        ko.turn.play != Play::Over
+            && ko.t < ko.turn.t_one + 2.0 * self.beat + 1e-6
+            && blows(ko.turn).all(|h| h.ball == ko.last)
+    }
+
+    /// Brings the camera to the last ball where the picture of its turn's hit is another: over the two beats before the ball
+    /// goes, but never away from another ball that is struck until then: from an eighth after that on. Where that leaves too
+    /// little time, in on the empty place as K.O.! slams in (the last ball is in the picture either way). `view` is the
+    /// picture of the last ball, `on` its middle. Gives when the camera stands there.
+    fn to_the_last_ball(&mut self, ko: &Ko, (view, on): (View, [f64; 2])) -> f64 {
+        let (t, eighth) = (ko.t, self.bar / 8.0);
+        let others = (self.m.turns.iter().flat_map(|turn| &turn.hits))
+            .filter(|h| h.ball != ko.last && h.t <= t)
+            .map(|h| h.t)
+            .fold(0.0, f64::max);
+        let from = (self.eighth(others) + eighth).clamp(t - 2.0 * self.beat, t);
+        let short = closer(view, on, 1.0 / BIG_PUNCH);
+        let way = way_px(self.at(from), short);
+        let takes = |most: f64| self.eighths(way, most).max(2.0) * eighth;
+        if from + takes(HURRIED.0) <= t + 1e-6 {
+            self.glide(from, t, short);
+            self.glide(t, t + eighth / 2.0, view);
+            t + eighth / 2.0
+        } else {
+            let there = from + takes(HURRIED.1);
+            self.glide(from, there, view);
+            there
+        }
+    }
+
     /// The K.O. and what follows it.
     fn ko(&mut self) {
         let (m, beat) = (self.m, self.beat);
-        let Some(Ko { turn, t, last, winner }) = ko(m) else {
+        let Some(ko) = ko(m) else {
             return;
         };
-        let Some((view, on)) = self.last_ball(last) else {
+        let Some(last) = self.last_ball(ko.last) else {
             return;
         };
-        // the camera comes to the last ball over the two beats before it goes, where its turn has not brought it there
-        if turn.play == Play::Over || t > turn.t_one + 2.0 * beat + 1e-6 {
-            self.glide(t - 2.0 * beat, t, closer(view, on, 1.0 / BIG_PUNCH));
-        }
-        if t > self.at_hit(turn) {
-            self.glide(t, t + self.bar / 16.0, view);
-        }
+        let (t, (view, on)) = (ko.t, last);
+        let stands = t + self.bar / 16.0;
+        let stands = if !self.is_the_hit(&ko) {
+            self.to_the_last_ball(&ko, last)
+        } else {
+            if t > first_blow(ko.turn) + 1e-6 {
+                // (its turn's hit has the camera on it already, and a hair farther off)
+                self.glide(t, stands, view);
+            }
+            stands
+        };
         // it stays two beats on the empty place, and arrives at the winner on the victory's one if that comes later
         let end = self.last_bar();
         let on_beat = (t / beat - 1e-6).ceil() * beat;
         let victory = victory_bar(t, &m.clock) as f64 * self.bar;
         let there = (on_beat + 4.0 * beat).max(victory);
-        let ball = self.ball(winner);
+        let ball = self.ball(ko.winner);
         let come = solve(&Picture {
             whole: &[[ball[0], ball[1], BALL_R + 6.0]],
             about: ball,
@@ -1084,7 +1224,7 @@ impl<'m> Plan<'m> {
         });
         let Some(come) = come.filter(|_| there + beat <= end) else {
             // too late for the winner: the camera stays
-            self.stand(t + self.bar / 16.0, end, on);
+            self.stand(stands, end, on);
             return;
         };
         let glide = if self.eighths(way_px(view, come), HURRIED.1) > 4.0 {
@@ -1093,14 +1233,9 @@ impl<'m> Plan<'m> {
             2.0
         };
         let leave = there - glide * beat;
-        self.stand(t + self.bar / 16.0, leave, on);
+        self.stand(stands, leave, on);
         self.glide(leave, there, come);
         self.go(there, end, closer(come, ball, Z_WINNER.1 / come.2), true);
-    }
-
-    /// When the picture of the turn's own hit stands.
-    fn at_hit(&self, turn: &Turn) -> f64 {
-        (self.framed.iter().find(|f| self.m.turns[f.turn].n == turn.n)).map_or(f64::NEG_INFINITY, |f| f.hit)
     }
 
     /// When the last bar starts: the next fight's bill has the screen from then on.

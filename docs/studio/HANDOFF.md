@@ -1664,7 +1664,7 @@ is left out there and nowhere else: a file of it still opens, and the command li
 out that way while the build branch had it only because Stage Dive (#126) is built on its code (Aedan, Dec 23, of Bar
 Fight's own pull request #124: "Don't merge. Finish what you're working on."). Bar Fight's own branch offers it.
 
-**Bar Fight is outside the every-arena rule** (the section above): it has one look, paper and ink, and no arenas
+**Bar Fight is outside the every-arena rule** (the section above): it has one look, the counter of a soda bar, and no arenas
 (its own arenas, when they come, get a rule of their own). It must not change any boxing arena drawing, nor anything
 else of boxing: boxing's fights, files, frames, sound and searches stay byte for byte as they were.
 
@@ -1685,7 +1685,9 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
   the shooter, what is left of a blow that popped a ball flies on to the nearest other one, and every special reaches
   somebody. A side's shots in a row on one ball make a chord (the second rings after it by a quarter, the third by half
   and closes it). Ice steals the enemy's next turn, so a side can shoot twice in a row. Shots hit harder from 0:34 and
-  again from 0:42. A match in which a dome threw the last blow back is won by the side that did not shoot. The sides aim
+  again from 0:42. What a crash or a splash is drawn over it also hits, and SUDDEN DEATH's volley never pops the last ball
+  but one. Nobody shoots only to open cover any more (records that say so still read). An LV3 is worth at least a tenth
+  more than its fighter's LV2 (`tune` keeps to it). A match in which a dome threw the last blow back is won by the side that did not shoot. The sides aim
   from the first bar on (no lead-in), and a bar count at which only one side could land the K.O. is played one bar
   longer or shorter (`time.rs`, `fit_bars`). `cargo run --release -p bf-barfight --example tune -- --table` prints how
   the rules play (empty turns, wasted specials, who wins) beside their aims: judge a change of the rules by it.
@@ -1739,10 +1741,8 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     `TurnMark`). The search, the statistics and the balance take a game's fight as a closure (`search_by`,
     `stats_by`, `auto_balance_by` with the game's `BalanceTarget`); boxing's `search`, `stats` and `auto_balance`
     wrap them and answer as before.
-  - `bf-picture`: `page/` (the paper, the follow cam, the shots, balls and specials, the top bar, beat dots and
-    numbers, the mini-map, the line-up and winner cards: a `BarPicture` from a `Match` and its `BarArt`;
-    `preview.rs` is the desk's empty page; `strike/` is what the fighters' shows are drawn with). How it all looks, and
-    which file draws what, is "The look" below.
+  - `bf-picture`: `page/`, a `BarPicture` from a `Match` and its `BarArt`; the head of `page/mod.rs` says which file draws
+    what. `preview.rs` is the desk's empty page; `strike/` is what the fighters' shows are drawn with.
   - `bf-sound`: `music/bar.rs` (`BarScore`, `score_bar`) and `Bed::play_bar_fight` (`traits.rs`), which the layered
     beds of `music/layers.rs` play: the groove, a kick and snare on each hit, stop time under a special's aim, a
     beat's rest and glass on a pop, the low sting, the tape stop.
@@ -1768,56 +1768,47 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     (`engine/balance.rs`: the balance, measuring, the request health, the finder) and `Seeded` (`engine/search.rs`:
     the search and the finder); `engine/takes.rs`, `frames.rs`, `jobs.rs` and `content.rs` make a Bar Fight's
     preview, card frames and page preview, render and line-up card. The story tags (`model/story.rs`, `tags_for`:
-    boxing's four, and Bar Fight's five beside them), the turn strip in place of the lead ribbon
+    boxing's four, and Bar Fight's four beside them), the turn strip in place of the lead ribbon
     (`widgets/turn_strip.rs`: the fight cards, the review tiles, the timeline's Story lane), the request health in
     the desk's game first (`state/health.rs`), the Boxing / Bar Fight switch on each autopilot plan row
     (`screens/autopilot.rs`, `PairShow.game`: a Bar Fight row plays 3 a side on the default cover, and the
     autopilot never switches a pair itself) and Episodes' Mode column and game chips (`screens/episodes.rs`).
-- **The look** (Dec 18 to 22; plan `docs/studio/2026-12-18-bar-fight-look-plan.md`; the look spike whose stills Aedan
-  picked from, part by part: `docs/studio/bar-fight/look-spike2.md`). Aedan wanted Boxing's art style, visual quality
-  and instrument models adapted to Bar Fight's own page and view, "not literally a one for one copy" of Boxing's
-  arena or HUD. So the page is a lit sheet of music on a desk, seen straight from above: raised, glossy ink that
-  casts shadows (`page/relief.rs` and `lit.rs`), chipped bites with scorched paper round them (`bites.rs`), Boxing's
-  glass balls with the real instruments in them (`balls.rs`), shots and specials drawn in light, each fighter's in its
-  own shape (`shots.rs`, `looks.rs`, `specials.rs`), a popped ball's glass that lies on the page to the end
-  (`shatter.rs`), and the top bar, banner, mini-map and cards on ink panels with outlined words (`skin.rs`, `hud.rs`,
-  `minimap.rs`, `cards.rs`).
-  - **Each fighter has a show** (Dec 23; guide `docs/studio/bar-fight/shows.md`): its four attacks drawn in full by its
-    own file in `bf-shows/src/fighters/`, from the wind-up to what they leave, with the verbs of `page/strike/` (solid
-    things in the air over the page, seen from above, their shadows, light and marks; every size in ball radii). A
-    show gets the turn as it was played and can change nothing about it. TRUMPET and TUBA have theirs; a fighter whose
-    show is still `Show::STUB` is drawn as before, by the forms of its attacks. `show NAME` is the bench (a sheet of
-    moments, a strip, `--check`); no test says how a show looks.
-  - **It draws through the Boxing look kit**, `bf_picture::boxlook`: `page/world.rs` hands `Kit::draw` the balls, to be
-    drawn as Boxing's glass balls, and the page's own stages as the kit's `Hooks` (the lit page as the backdrop, the
-    shots and flying glass over the balls, the glows), seen through the kit's straight-down view of the follow cam; the
-    kit adds Boxing's glows, bloom and grade, and a vignette as strong as the mood's. The kit is every new mode's: do
-    not change `boxlook/` for Bar Fight, whose own drawing stays in `page/`. Boxing never calls the kit, so nothing
-    here can change a Boxing frame.
-  - **The mood is one line.** `page/mood.rs` holds every number of the light that differs between the two moods:
-    `MOOD_A`, the desk lamp Aedan picked on Dec 18, and `MOOD_B`, a stage light in a dark room. `pub const MOOD: Mood =
-    MOOD_A;` there is the one every Bar Fight is drawn in, and changing that line changes them all. Nothing else in the
-    picture asks which mood it is: a number that has to differ is a new field of `Mood`.
-  - **Shadows stay close** (Aedan, Dec 18: "the shadows should probably stay pretty close to the fighters"): on screen
-    a ball's shadow lies at most 0.3 of the ball's radius off its middle, at any zoom (`CLOSE` in `page/lit.rs`), and
-    a ball that breaks starts with the same shadow. A ball on the page is drawn with a radius of 14 pixels at the least
-    (`FLOOR_R` in `page/balls.rs`; only a weakened one sinks a little under it), so its instrument reads in a wide
-    view; the engine's ball stays 22 units.
+- **The look** (Dec 23; plan `docs/studio/2026-12-23-bar-fight-better-plan.md`, which replaced the desk of Dec 18). The page
+  lies on the counter of a soda bar at closing time, seen from straight above: bottles behind it, neon along its edge, one
+  warm lamp that stands over whoever is on (`place.rs`, `lamp.rs`, `mood.rs`: one mood, every number of it in `MOOD`).
+  Every ball is a glass of its side's drink on a square mat, the real instrument in it; the drink is its HP, and what it
+  loses stains the page (`glass.rs`, `mat.rs`, `spill.rs`, `pose.rs`). Nobody speaks, no hands, nothing alcoholic.
+  - **Each fighter has a show** (guide `docs/studio/bar-fight/shows.md`): its four attacks drawn in full by its own file in
+    `bf-shows/src/fighters/`, with the verbs of `page/strike/`. A show gets the turn as it was played and can change nothing
+    about it. An attack left at `Act::OLD` is drawn by its form (`shots.rs`, `specials.rs`). The benches: `show NAME` for a
+    show, `film NAME NAME` for moments of a whole match as its video has them (`--at 44:48:0.25`, `--strip`, `--told`).
+  - **The screen** (`cards.rs` has every time): the video opens on the fight bill, which the music plays and tears away in
+    its first bar, and ends on the next fight's empty one, so it loops (`bill.rs`). Over the page: the board with both
+    sides' HP and the turns (`rail.rs`), the slip with a special's name and NEXT (`slip.rs`), the ring (`ring.rs`), the
+    numbers and K.O.! (`hud.rs`), the winner's photo (`photo.rs`). A word is at least 14 pixels high, inside the phone's
+    safe zone, and over no ball that matters: a slip that would hide a blow is torn off before it.
+  - **The camera** (`camera.rs`): the aim, then the hit, each one picture found by one function (`solve`): what must be
+    whole in the free part of the screen (20 to 340 across, 176 to 500 down, clear of the phone's buttons), and how close
+    it may come (`AIM`, `HIT`, `Z_MIN` 0.75 to `Z_KO` 1.6). No blow lands out of that part, whatever its beat. It films a
+    turn by what it strikes; an attack that plays on somewhere else (at the shooter's, on the page's edge) has a row in
+    `camera/acts.rs`.
+  - **It draws through the Boxing look kit**, `bf_picture::boxlook`: `page/world.rs` hands `Kit::draw` the balls and the
+    page's own stages as the kit's `Hooks`. The kit is every new mode's: do not change `boxlook/` for Bar Fight. Boxing never
+    calls it, so nothing here can change a Boxing frame.
   - **The frame budget:** in release and on one thread, a Bar Fight frame costs at most 2.0 times Boxing's mean frame on
     average and 3.0 times at its slowest, on the sample and on the same fight at cover 1.0 with 4 a side. Check it
     after a change to what the page draws, with nothing else running: `cargo test --release -p bf-content --test
     bar_frame_cost -- --ignored --nocapture` (seconds once it is built; it prints the numbers). On Dec 22 the sample
     cost 1.51 times Boxing's mean on average and 1.77 at its slowest, cover 1.0 with 4 a side 1.52 and 1.87.
-  - **The stills:** `BF_STILLS_OUT=<folder> cargo test --release -p bf-content --test bar_look_stills -- --ignored`
-    draws the sample at five moments in both moods, at the video's size (`A_a.png` to `B_e.png`: an aim, a hit, the
-    K.O.'s close-up, the line-up card, the winner photo). Look at them after a change to the look, and before one of
-    the mood. Any other frame: `ballfight frame <fight file> --t <seconds> --up --out <file>`.
-  - **No flash:** a frame's mean brightness moves at most 8 of 255 levels to the next. The quick tests draw the closest
+  - **The stills:** `BF_STILLS_OUT=<folder> cargo test --release -p bf-content --test bar_look_stills -- --ignored` draws the
+    sample at five moments. Any other frame: `film` above, or `ballfight frame <fight file> --t <seconds> --up --out <file>`.
+  - **No flash:** a frame's mean brightness moves at most 8 of 255 levels to the next (the last pop may have 18). The quick tests draw the closest
     moments; after a change to the K.O.'s light, a lights-out or the camera, run the whole sweeps by hand: `cargo test
     --release -p bf-picture --lib -- --ignored no_ko_of_the_sample_flashes a_whole_lights_out_never_flashes`. Those
     draw without the fighters' shows; what flashes in a show is found by its bench's `--check`.
   - **Its tests** in bf-picture: `src/page/look_tests.rs` says how it looks, `src/page/tests.rs` what is drawn, when and
-    where, and several modules of `page/` have their own (the light, the bites, the glass). None holds the bytes of a
+    where, `src/page/screen_tests.rs` that the words can be read, `src/page/camera/tests.rs` what the camera must show, and
+    several modules of `page/` have their own (the light, the bites, the glass). None holds the bytes of a
     frame: they compare parts of a picture, so a change to the look that keeps its rules passes.
 - **The command line.** `sim`, `story`, `search`, `balance`, `frame`, `sound`, `check`, `render` and `hash` take a
   Bar Fight file and fight the match of its seed (`--seed N`, else the file's); `--rec`, which reads a boxing
@@ -1836,7 +1827,7 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     `bf-barfight/data/power.json`, and the team sizes' factors are `TEAM` (`play.rs`, with `scale`: the kits'
     numbers are for a K.O. on turn 13 at 3 a side); `cargo run --release -p bf-barfight --example tune` measures
     them, and its `--write` tunes every fighter's four numbers again. `-- --only <FIGHTER>` plays that fighter's pairs
-    alone, and with `--write` tunes its power alone: no match without it changes.
+    alone, and with `--write` tunes its four numbers alone: no match without it changes.
   - The balance spread: `bf_barfight::play::SPREAD` (0.15: each hit is times a draw between 0.85 and 1.15, so a
     pair answers its handicap smoothly). The desk's Balance aims at `bf_story::bar_balance_target`: side A wins 40
     to 60 % of the decided matches, and the mean K.O. time, a match with no K.O. counting at 61 s, comes within a
@@ -1849,11 +1840,8 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
     (`BAR_PHOTO_FINISH`; boxing keeps 10) and Stomp 275 or more (`STOMP`), each set to mark about as many fits as
     boxing's Photo finish does (9.9 and 9.8 % of 1,261 fits over 12 balanced pairs, boxing's 9.0 %); the design's
     Stomp at 500 marked 0.2 % (ruling R49). The lead counts with `bf_story::bar::LEAD_HYST` (50 shown HP).
-  - The camera: `bf-picture/src/page/camera.rs` (`Z_MIN` 0.5, the whole page; `Z_MAX` 1.4; `Z_KO` 1.8, the K.O.'s
-    close-up; `PUSH` 0.15 as it follows a shot; `PUNCH` 0.12 on the hit; `MARGIN`; `FRAME`, the safe zone under the
-    top bar and the beat dots). The mini-map: `page/minimap.rs` (`MAP`, where it sits; `GONE` 0.6 and `WHOLE_AT`
-    0.65: gone at zoom 0.6 and below, whole from 0.65, eased with the glides, ruling R48; and it gives way where a
-    ball the camera frames, or a damage number's foot, would be under it, ruling R53).
+  - The camera's zooms and speeds are the constants at the top of `bf-picture/src/page/camera.rs`; the screen's times are in
+    `page/cards.rs`.
 - **Tests.** The main files: bf-core `src/turns.rs` (`ko_turns_match_design_table`) and `src/fightfile/tests.rs`
   (`boxing_text_unchanged`); bf-barfight `src/play/tests.rs`, `src/brain/tests.rs`, `src/special/tests.rs`, the tests
   beside each module and `examples/tune.rs`'s own (`play::tests::speed` is ignored: run it by name); bf-story

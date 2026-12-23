@@ -80,6 +80,8 @@ pub struct BarTurn {
     pub knocks: Vec<f64>,
     /// How its blow rings on.
     pub tail: Tail,
+    /// How far its blow is under a full one, dB: some jokes are a small one.
+    pub under: f64,
     /// What lands in the turn, in order: one [`Blow`] a moment, however many balls are struck then.
     pub blows: Vec<Blow>,
     /// How loud the match has become: 0, then 1 and 2 in its last turns.
@@ -182,6 +184,11 @@ pub struct Strikes {
     pub opening: Vec<(f64, u8)>,
     /// When both sides play VS.
     pub vs: Option<f64>,
+    /// What happens after a blow, a sound at a time (a bell, a wah, a spring): when it starts, whose it is, and how loud it
+    /// is by itself, LUFS. Its notes are among `notes`.
+    pub acts: Vec<(f64, u8, f64)>,
+    /// Where the band makes room for an attack: from when to when, seconds, and by how much, dB.
+    pub room: Vec<(f64, f64, f64)>,
 }
 
 impl BarTurn {

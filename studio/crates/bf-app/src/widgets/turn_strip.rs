@@ -440,7 +440,6 @@ mod tests {
             special: None,
             ko: false,
             cover_only: false,
-            through_hole: false,
             lost: false,
         }
     }

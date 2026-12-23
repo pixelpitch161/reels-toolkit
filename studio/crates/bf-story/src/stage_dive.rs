@@ -660,7 +660,6 @@ fn turn_mark(m: &Match, mark: &Mark) -> TurnMark {
         special: special.map(|level| (level, mark.name.unwrap_or_default().to_string())),
         ko: mark.ko,
         cover_only: false,
-        through_hole: false,
         lost: mark.play == Play::Missed,
     }
 }

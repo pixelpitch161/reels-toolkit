@@ -174,7 +174,7 @@ pub fn bar_score(m: &Match) -> BarScore {
             let t = &m.turns[k];
             let call = Call::of(m, k);
             let level = match &t.play {
-                Play::Shot | Play::Open => Some(0),
+                Play::Shot => Some(0),
                 Play::Special { level, .. } => Some(match level {
                     Level::Lv2 => 1,
                     Level::Lv3 => 2,
@@ -193,11 +193,14 @@ pub fn bar_score(m: &Match) -> BarScore {
                 knocks: call.as_ref().map_or(Vec::new(), |c| {
                     // (steps are the shooter's own notes)
                     let bounces = c.corners.iter().filter(|_| c.flight == Flight::Bank);
-                    let under_way = c.gestures.iter().filter(|&&g| g > c.leaves + 0.05);
+                    // (and an attack that is heard as itself has its gestures' knocks in its wind-up)
+                    let gestures = c.gestures.iter().filter(|_| !c.heard());
+                    let under_way = gestures.filter(|&&g| g > c.leaves + 0.05);
                     let at = bounces.chain(under_way);
                     at.map(|b| t.t_one + b * m.clock.bar / 4.0).collect()
                 }),
                 tail: call.as_ref().map_or(Tail::Dry, tail),
+                under: call.as_ref().map_or(0.0, Call::under),
                 blows: blows(m, t, call.as_ref()),
                 loud: t.loud,
                 ramp: ramp(t.n),
@@ -221,13 +224,23 @@ fn tail(call: &Call) -> Tail {
     match (call.form, call.landing) {
         (Some(Form::BigRing), _) => Tail::Roll(2.0),
         (Some(Form::Giant), _) => Tail::Roll(1.0),
-        (Some(Form::Trap), _) | (None, Landing::Sticky) => Tail::Ticks,
+        // (what waits on a ball ticks there, unless its show has something better)
+        _ if waits(call) && call.acts() => Tail::Dry,
+        _ if waits(call) => Tail::Ticks,
         (Some(Form::Shield | Form::Freeze), _) => Tail::Choked,
         (Some(Form::Cover), _) | (None, Landing::MakesCover) => Tail::Written,
         (None, Landing::Area { r }) => Tail::Roll(if r > 50.0 { 1.0 } else { 0.5 }),
         (None, Landing::Dig) => Tail::Buried,
         _ => Tail::Dry,
     }
+}
+
+/// Whether what `call` lands stays on its ball and goes off a bar later.
+fn waits(call: &Call) -> bool {
+    matches!(
+        (call.form, call.landing),
+        (Some(Form::Trap), _) | (None, Landing::Sticky)
+    )
 }
 
 /// What lands in the turn `t` of `m`, which fires `call`: one blow a moment, however many balls are struck then. A shot
@@ -291,7 +304,7 @@ fn blows(m: &Match, t: &Turn, call: Option<&Call>) -> Vec<Blow> {
         let most = |a: &usize, b: &usize| out[*a].1.total_cmp(&out[*b].1).then(b.cmp(a));
         let main = (first + 1..out.len()).filter(heaviest).max_by(most).unwrap_or(first);
         // a thing that sticks saves half of it up
-        let sticks = call.is_some_and(|c| tail(c) == Tail::Ticks);
+        let sticks = call.is_some_and(waits);
         out[main].0.force = if sticks { Force::Sticks } else { Force::Full };
         if main != first {
             out[first].0.force = Force::Again;

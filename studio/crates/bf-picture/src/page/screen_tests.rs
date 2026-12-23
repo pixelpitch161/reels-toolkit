@@ -5,9 +5,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use bf_barfight::kit::kit;
-use bf_barfight::time::{clock_at, clock_of};
-use bf_barfight::{Match, Setup, Side, run};
+use bf_barfight::Side;
+use bf_barfight::time::clock_of;
 
 use super::balls::drawn_r;
 use super::camera::to_screen;
@@ -18,30 +17,14 @@ use super::{BarArt, BarPicture};
 use crate::config::{DUR, H, W, safe_overshoot};
 use crate::ui::Kind;
 
-/// The match `m` of the sample played again on the clock the videos have: turn 1 aims while the card is still there. (The
-/// sample's own has a bar before it.)
-fn on_air(m: &Match) -> Match {
-    let kits = [0, 1].map(|i| kit(&m.names[i]).expect("a kit"));
-    let setup = Setup {
-        names: m.names.clone(),
-        kits,
-        bar: m.settings,
-        clock: clock_at(m.clock.bpm),
-        handicap: [1.0; 2],
-        dmg_scale: 1.0,
-        seed: m.seed,
-    };
-    run(&setup, true)
-}
-
 /// How many pixels of a ball's rim a word's box may cover: less than a quarter of the ball, whose instrument stands clear.
 const RIM: f64 = 12.0;
 /// How many pixels a word's box may reach into another's: their ink.
 const COVERS: i32 = 6;
 
-/// The sample's `k`th match on the videos' clock drawn with `art`.
+/// The sample's `k`th match drawn with `art`.
 fn picture(k: usize, art: BarArt) -> BarPicture {
-    picture_of(Arc::new(on_air(&MATCHES[k])), art)
+    picture_of(Arc::new(MATCHES[k].clone()), art)
 }
 
 /// The last frame meets the first: over the video's last bar the room is drawn as it is before the video starts, on a

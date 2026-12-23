@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use bf_barfight::kit::{Form, Trick, kit};
 use bf_barfight::page::{BALL_R, CoverPiece, PAGE_H, PAGE_W, PieceKind};
-use bf_barfight::time::{Clock, KO_WINDOW};
+use bf_barfight::time::{KO_WINDOW, clock_of};
 use bf_barfight::world::StatusKind;
 use bf_barfight::{Match, Play, Side, Status, Turn, flight};
 use bf_core::dmath;
@@ -41,8 +41,8 @@ fn picture_in(k: usize, mood: Mood) -> BarPicture {
     picture_of(Arc::new(MATCHES[k].clone()), BarArt { mood, ..art(30) })
 }
 
-/// The picture time just before the match's first turn aims: the page bare but for its printed cover, the balls still
-/// flying to it from the line-up card (they land as the turn aims, [`landed`]).
+/// The picture time just before the match's first turn aims, at the video's start: the page as it is printed, nobody on it
+/// yet.
 fn first_aim(pic: &BarPicture) -> f64 {
     pic.record()
         .turns
@@ -94,7 +94,8 @@ fn an_emitter_lights_the_page() {
     // r: 45.0 } over bare paper: the paper within 10 units of (x, y) rises by >= 20 levels; a 10 x 10 patch
     // 300 units away by < 2 on average
     let pic = picture_in(0, MOOD);
-    let p = first_aim(&pic);
+    // (as the first blow is about to land: the bill has gone, and the lamps are on the page)
+    let p = pic.record().turns[0].t_one - 1e-3;
     // a spot on bare paper, with bare paper 300 units below it too; the view a pixel a unit, both on the screen
     let page = printed(&pic);
     let (x, y, view) = (0..27)
@@ -1071,13 +1072,13 @@ const PAPER: f64 = 210.0;
 
 #[test]
 fn what_a_ball_wears_reads_on_glass_and_paper() {
-    // a ball frozen, shielded and with a charge left on it a quarter of a bar before, as the balls land, through a view
+    // a ball frozen, shielded and with a charge left on it a quarter of a bar before turn 2 aims, through a view
     // at z 0.66 on it, what it wears alone: round the ball, on paper, it has a dark edge (12 pixels or more from 1.02
     // to 1.9 drawn radii out 40 levels darker than the paper) and stands lit (12 or more 8 levels brighter); over the
     // ball it is seen through (within half the radius 0.6 or more of what lies under it still shows, from what is left
     // there of the step from black to white), so the fighter reads
     let m = trumpet_tuba();
-    let (p, t) = (m.turns[0].t_aim, m.turns[0].t_aim - m.clock.bar / 4.0);
+    let (p, t) = (m.turns[1].t_aim, m.turns[1].t_aim - m.clock.bar / 4.0);
     let (x, y) = (m.balls[1].x, m.balls[1].y);
     let view = (x, y, 0.66);
     let (c, r) = (to_screen(view, x, y), drawn_r(0.66));
@@ -1196,13 +1197,19 @@ fn a_falling_shot_comes_down_onto_its_ball() {
     // shadow (where the sight is 6 levels or more darker than the glyph alone on the paper, 100 pixels or more within
     // 50 of the ball) lies nearer to it each time (its middle by 3 pixels or more) and is darker (at its darkest by 8
     // levels or more). It lands about as big as the ball (its own size for an every ball's), and on its hit it is gone
-    let onto = |turn: &Turn| turn.hits.iter().any(|h| h.t == turn.t_one);
+    // (a ball struck twice has the next shot falling on it already)
+    let once = |turn: &Turn| {
+        let falls_on = |b: usize| turn.hits.iter().filter(|h| h.ball == b).count();
+        (turn.hits.iter())
+            .find(|h| h.t == turn.t_one && falls_on(h.ball) == 1)
+            .map(|h| h.ball)
+    };
     for form in [Form::EveryBall, Form::Crash] {
-        let (j, k) = first_special(form, onto);
+        let (j, k) = first_special(form, |turn| once(turn).is_some());
         let pic = picture_in(j, MOOD);
         let m = pic.record();
         let (turn, falls_for) = (&m.turns[k], m.clock.bar / 4.0);
-        let ball = (turn.hits.iter()).find(|h| h.t == turn.t_one).expect("a hit").ball;
+        let ball = once(turn).expect("a hit");
         let on = (m.balls[ball].x, m.balls[ball].y);
         let view = (on.0, on.1, 0.66);
         let c = to_screen(view, on.0, on.1);
@@ -1331,7 +1338,7 @@ fn a_fall_ends_exactly_on_its_hit() {
     // not an instant sooner
     let look = shot_look("TROMBONE");
     for bars in 24..=44 {
-        let clock = Clock::of_tempo(f64::from(bars) * 4.0 * 60.0 / 61.0);
+        let clock = clock_of(bars);
         assert_eq!(clock.bars, bars);
         let eighth = clock.bar / 8.0;
         for (n, q) in (1..=clock.max_turns()).flat_map(|n| (0..8).map(move |q| (n, q))) {
@@ -1442,9 +1449,9 @@ fn the_ko_lights_the_page_without_a_flash() {
     }
 }
 
-/// Every K.O. of the sample, drawn: over its first second at 30 and 60 fps none is a flash ([`NO_FLASH`]). (The sample's
-/// clock has a bar of lead-in that no video has, so its K.O.s come up to a bar later than a video's; those later still
-/// run into the photo and the next video's first frame, and are left out.) Ignored for its time (some 60 frames a K.O.).
+/// Every K.O. of the sample, drawn: over its first second at 30 and 60 fps none is a flash ([`NO_FLASH`]). (Nobody
+/// searched for the sample's matches, as a video's is searched for, so some end late: those more than a bar past the
+/// K.O. window run into the photo and are left out.) Ignored for its time (some 60 frames a K.O.).
 /// Run it by hand after a change to the K.O.'s light, the page's light or the camera's punch (`-- --ignored --nocapture`
 /// lists them, the closest to a flash first), and put its first two in [`BRIGHTEST`].
 #[test]
