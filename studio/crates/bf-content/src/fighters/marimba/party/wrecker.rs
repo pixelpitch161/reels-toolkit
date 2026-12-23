@@ -215,7 +215,7 @@ impl Wrecker {
                 s,
                 on,
                 [0.0; 2],
-                lerp(4.6, 1.75, u * u) * (0.6 + 0.4 * come),
+                lerp(3.9, 1.75, u * u) * (0.6 + 0.4 * come),
                 lerp(0.5, 0.62, u) * come,
                 0.3 * u,
             );
@@ -356,11 +356,11 @@ fn star_shade(s: &Scene<'_>, on: &mut dyn Paper, at: W2, r: f64, k: f64, th: f64
             let a = (dmath::atan2(v, u) + th) / TAU * 7.0;
             let saw = 2.0 * (a - a.floor() - 0.5).abs();
             let edge = lerp(0.52, 1.0, 1.0 - saw);
-            if d < edge - 1.6 / rx {
+            if d < edge - 2.6 / rx {
                 on.put(x, y, ink(b'K'), k);
             } else if d < edge {
                 // (a light line round it, for the dark floors)
-                on.put(x, y, EDGE, 0.55 * k);
+                on.put(x, y, EDGE, (1.5 * k).min(0.8));
             }
         }
     }
