@@ -7,7 +7,7 @@
 //! It carries one tool, a giant paintbrush whose handle is the slide: bristles at one end, the slide's U-bend at the
 //! other, and either end slides out to whoever is far and in to whoever is near.
 //!
-//! - **HMM.** ([`Gesture`]), its standard attack, four beats: it walks beside its enemy and turns the wrong way (0), comes round
+//! - **The gesture** ([`Gesture`]), its standard attack, four beats: it walks beside its enemy and turns the wrong way (0), comes round
 //!   with the bristles, SPLAT (1), looks at that and does nothing at all (2), and turns on, so that the hard end comes round:
 //!   BONK (3). The enemy flies, and its flight is the next stroke of the painting ([`Flight`]). Every third BONK is the
 //!   **full brush**: rope to rope to rope, a beat a leg.
@@ -25,10 +25,10 @@
 //! the canvas), its height, the Trombone's own height, 1 if the Trombone is not to be seen); `tb_wind` (when it begins, which way round, from
 //! which angle to which the bristles will come, how far out, when they land, the paint, which gesture of the fight);
 //! `tb_splat` (x, y, the way round, the paint); `tb_wet` (its number, middle x, y, radius, from angle, to angle, the paint,
-//! until when it is sticky); `tb_look` (x, y, 1 if it says HMM.); `tb_bonk` (x, y, way x, y, 1 if it is the full brush, the
+//! until when it is sticky); `tb_look` (x, y, 1 if it thinks twice about it); `tb_bonk` (x, y, way x, y, 1 if it is the full brush, the
 //! paint); `tb_stroke` (its number, the paint, how wide, when it began, when it will end); `tb_dry` (its number, where it
-//! ended x, y, how long it is); `tb_slam` (x, y, which leg, 1 if it is the full brush); `tb_says` (0 YES., 1 MORE of the
-//! paint, 2 VOILA., x, y, the paint); `tb_clip` (x, y, 1 if it hit); `tb_off` (the gesture was broken off). The specials'
+//! ended x, y, how long it is); `tb_slam` (x, y, which leg, 1 if it is the full brush); `tb_verdict` (0 good, 1 not enough of the
+//! paint, 2 a great one, x, y, the paint); `tb_clip` (x, y, 1 if it hit); `tb_off` (the gesture was broken off). The specials'
 //! events are in their files. Hits: `splat`, `bonk`, `rope_slam`, `clip`.
 
 use bf_core::dmath::{self, PI, TAU};
@@ -89,7 +89,7 @@ pub const WIDE: f64 = 0.36;
 pub const FULL_WIDE: f64 = 0.56;
 /// Which BONK is the full brush: every third.
 const FULL: i64 = 3;
-/// A stroke shorter than this is not enough: MORE PINK.
+/// A stroke shorter than this is not enough: once more in the same paint.
 const ENOUGH: f64 = 3.3;
 /// Beats a wet arc is sticky, and how much of its speed an enemy keeps in it.
 const WET: f64 = 4.0;
@@ -151,8 +151,8 @@ struct Gesture {
     hit: bool,
     looked: bool,
     struck: bool,
-    /// Whether it says HMM. this time.
-    hmm: bool,
+    /// Whether it thinks twice about the splat this time.
+    ponders: bool,
 }
 
 /// What it is doing apart from its specials.
@@ -754,7 +754,7 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
             hit: true,
             looked: true,
             struck: false,
-            hmm: false,
+            ponders: false,
         });
         return;
     }
@@ -786,8 +786,8 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
         hit: false,
         looked: false,
         struck: false,
-        // the first says everything; after that it says one thing at a time
-        hmm: n == 1 || (n % 2 == 0) != (h < 0.15),
+        // the first shows everything; after that it shows one thing at a time
+        ponders: n == 1 || (n % 2 == 0) != (h < 0.15),
     };
     let s = &mut f.brain.trombone[k];
     s.mode = Mode::Gesture(g);
@@ -904,8 +904,8 @@ fn gesture(f: &mut Fight, k: usize, mut g: Gesture) {
         }
         if t + 1e-9 >= t2 && !g.looked {
             g.looked = true;
-            let hmm = g.hmm;
-            f.ev("tb_look", k as i64, vec![fv(me[0]), fv(me[1]), bv(hmm)]);
+            let twice = g.ponders;
+            f.ev("tb_look", k as i64, vec![fv(me[0]), fv(me[1]), bv(twice)]);
         }
         if t + 1e-9 >= t3 {
             g.struck = true;
@@ -1188,7 +1188,7 @@ fn flight(f: &mut Fight, k: usize) {
     dry(f, k, &w, p);
 }
 
-/// The stroke is done, at `p`: what it says to that.
+/// The stroke is done, at `p`: what it thinks of that.
 fn dry(f: &mut Fight, k: usize, w: &Flight, p: V2) {
     let u = clamp((f.t - w.t0) / (w.t1 - w.t0).max(1e-6), 0.0, 1.0);
     let far = (w.way.len() - 1) as f64 * u;
@@ -1204,16 +1204,20 @@ fn dry(f: &mut Fight, k: usize, w: &Flight, p: V2) {
         return;
     }
     let s = &mut f.brain.trombone[k];
-    let speaks = matches!(s.n, 1) || !quiet(s.n);
+    let judges = matches!(s.n, 1) || !quiet(s.n);
     // more of it is really more of it: the same paint once again, and then it is enough
-    s.more = speaks && !w.full && long < ENOUGH && !s.more;
-    let says = if w.full { 2 } else { i64::from(s.more) };
+    s.more = judges && !w.full && long < ENOUGH && !s.more;
+    let verdict = if w.full { 2 } else { i64::from(s.more) };
     if !s.more {
         next_paint(s, w.full);
     }
-    if speaks || w.full {
+    if judges || w.full {
         let me = f.balls[k].p;
-        f.ev("tb_says", k as i64, vec![iv(says), fv(me[0]), fv(me[1]), iv(w.paint)]);
+        f.ev(
+            "tb_verdict",
+            k as i64,
+            vec![iv(verdict), fv(me[0]), fv(me[1]), iv(w.paint)],
+        );
     }
 }
 
@@ -1222,7 +1226,7 @@ fn next_paint(s: &mut State, full: bool) {
     s.paint = (s.paint + if full { 2 } else { 1 }).rem_euclid(3);
 }
 
-/// Whether gesture `n` keeps its verdict to itself (it has said HMM. already).
+/// Whether gesture `n` keeps its verdict to itself (it has thought twice already).
 fn quiet(n: i64) -> bool {
     n % 2 == 0
 }

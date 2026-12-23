@@ -497,7 +497,7 @@ impl Look for TromboneLook {
     }
 
     fn bold_banner_wait(&self, p: &PictureCtx, name: &str) -> f64 {
-        // JUST PAINT is what it says when the enemy finds out: with the SMACK
+        // the banner JUST PAINT comes when the enemy finds out: with the SMACK
         if self.artist.on && name == bf_core::roster::JUST_PAINT {
             5.0 * p.show.grid.beat
         } else {

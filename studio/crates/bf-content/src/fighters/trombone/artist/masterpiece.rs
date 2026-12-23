@@ -28,11 +28,7 @@ pub(super) fn seen(x: f64, y: f64) -> W2 {
 }
 
 fn plain(col: [f64; 3]) -> Paint {
-    Paint {
-        name: "",
-        wet: col,
-        dry: col,
-    }
+    Paint { wet: col, dry: col }
 }
 
 /// An eye at `c`: its blob, its black, its light, painted at `t`.

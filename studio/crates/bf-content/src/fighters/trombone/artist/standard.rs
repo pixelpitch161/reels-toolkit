@@ -1,31 +1,30 @@
-//! The Artist's standard attack, HMM.: it turns the wrong way, the bristles come round (SPLAT), it stands back and thinks
-//! about it (HMM.), the hard end comes round (BONK), and the enemy flies, and paints. What it says about its work it says on
-//! a plate.
+//! The Artist's standard attack: it turns the wrong way, the bristles come round (SPLAT), it stands back and tilts its head at
+//! that, the hard end comes round (BONK), and the enemy flies, and paints. It never says a word (the owner's rule for every
+//! fighter): a nod, a shake of the head or a lifted beret is what it thinks of its work.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Event;
 use bf_picture::camera::V3;
 use bf_picture::img::Img;
-use bf_picture::look::DrawnBall;
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
 use super::act::{Act, Ball, Pose, Scene};
 use super::gear::Brush;
-use super::kit::{
-    P2, W2, clear_spot, dirv, dist, dust_ring, lerp, line, oval, polar, pop, px, rnd, round, ss, star, text_w,
-};
+use super::kit::{P2, W2, dirv, dist, dust_ring, lerp, line, oval, polar, pop, px, rnd, round, ss, star};
 use super::paint::{INK, Palette};
 
 /// Seconds the brush takes for its swing, and for its turn before the BONK (the engine's).
 const SWING: f64 = 0.27;
 const TURN: f64 = 0.2;
-/// Seconds a plate is read.
-const PLATE: f64 = 0.95;
+/// Seconds it nods (twice), shakes its head, has its beret off.
+const NODS: f64 = 0.56;
+const SHAKES: f64 = 0.74;
+const LIFTS: f64 = 0.82;
 
 const WHITE: V3 = [255.0; 3];
-const CREAM: V3 = [255.0, 250.0, 235.0];
+const SWEAT: V3 = [150.0, 222.0, 255.0];
 
 /// A blow: when, where, which way, its paint.
 #[derive(Clone, Copy, Debug)]
@@ -38,13 +37,6 @@ struct Blow {
     big: bool,
 }
 
-/// What it says, when, and about whom (true: its own head; else the enemy's).
-#[derive(Clone, Debug)]
-struct Says {
-    t: f64,
-    text: String,
-}
-
 /// The standard attack.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Standard {
@@ -54,9 +46,10 @@ pub(super) struct Standard {
     bonks: Vec<Blow>,
     slams: Vec<Blow>,
     clips: Vec<Blow>,
-    says: Vec<Says>,
-    /// (what is still to be named by its paint)
-    more: Vec<(usize, i64)>,
+    /// When it looks at the splat, and whether it thinks twice about it.
+    looks: Vec<(f64, bool)>,
+    /// When a stroke is done, and what it thinks of it: 0 good, 1 not enough, 2 a great one.
+    verdicts: Vec<(f64, i64)>,
     pal: Palette,
     beat: f64,
 }
@@ -136,86 +129,96 @@ impl Standard {
         }
     }
 
-    /// Where a plate goes: under its picture, as in a museum (the hits' numbers fly up from its head); else over its head.
-    /// If it only thinks, on the side away from the enemy and the brush.
-    fn spot(s: &Scene<'_>, w: f64, away: bool) -> P2 {
-        let (c, foe) = (s.me_px(), s.foe_px());
-        let under = (c.0, c.1 + 51.0);
-        let over = (c.0, c.1 - 62.0);
-        let (one, two) = if under.1 < 428.0 { (under, over) } else { (over, under) };
-        let end = |a: f64, l: f64| {
-            let d = dirv(a);
-            px(s.cam(), [s.me[0] + d[0] * l, s.me[1] + d[1] * l], 0.8)
-        };
-        let balls = [foe, end(s.pose.th, s.pose.len + 0.4), end(s.pose.th + PI, s.pose.butt)];
-        clear_spot(
-            &[
-                one,
-                (c.0 - 0.5 * w - 28.0, c.1 + 30.0),
-                (c.0 + 0.5 * w + 28.0, c.1 + 30.0),
-                two,
-            ],
-            (0.5 * w, 12.0),
-            if away { &balls } else { &balls[..1] },
-        )
+    /// How far its head leans to one side at `t` (radians): at its look at the splat, and when it shakes it.
+    pub(super) fn tilt(&self, t: f64) -> f64 {
+        let i = self.looks.partition_point(|q| q.0 <= t + 1e-9);
+        if let Some((n, &(t0, twice))) = i.checked_sub(1).map(|i| (i, &self.looks[i])) {
+            // (it is over before the BONK)
+            let k = tilts((t - t0) / self.beat.max(1e-6));
+            if k > 0.0 {
+                return k * if twice { 0.46 } else { 0.24 } * if n % 2 == 0 { 1.0 } else { -1.0 };
+            }
+        }
+        match self.verdict(t) {
+            Some((1, age)) if age < SHAKES => {
+                0.5 * dmath::sin(TAU * age / 0.33) * (1.0 - ss(0.62 * SHAKES, SHAKES, age))
+            }
+            Some((2, age)) => 0.2 * lifts(age),
+            _ => 0.0,
+        }
+    }
+
+    /// How deep it nods.
+    fn nod(&self, t: f64) -> f64 {
+        match self.verdict(t) {
+            Some((0, age)) => nods(age),
+            _ => 0.0,
+        }
+    }
+
+    /// The last verdict and its age.
+    fn verdict(&self, t: f64) -> Option<(i64, f64)> {
+        let i = self.verdicts.partition_point(|q| q.0 <= t + 1e-9);
+        i.checked_sub(1).map(|i| (self.verdicts[i].1, t - self.verdicts[i].0))
     }
 }
 
-/// A museum plate with a word on it, its middle at `c`, popped up by `k`, its point toward `to`.
-pub(super) fn plate(arr: &mut Img<f32>, says: &str, c: P2, k: f64, to: Option<P2>) {
-    use bf_picture::config::{H, W};
+/// A head that tilts, holds and comes back, `u` beats after it began: how far (0 to 1).
+pub(super) fn tilts(u: f64) -> f64 {
+    ss(0.0, 0.22, u) * (1.0 - ss(0.62, 0.8, u))
+}
+
+/// Two nods, `age` seconds after they began: how deep (0 to 1).
+pub(super) fn nods(age: f64) -> f64 {
+    if !(0.0..NODS).contains(&age) {
+        return 0.0;
+    }
+    let v = dmath::sin(TAU * age / NODS);
+    v * v
+}
+
+/// A beret that is lifted and put back: how high (0 to 1).
+pub(super) fn lifts(age: f64) -> f64 {
+    ss(0.0, 0.14, age) * (1.0 - ss(LIFTS - 0.18, LIFTS, age))
+}
+
+/// Pixels a beret is lifted.
+pub(super) const DOFF: f64 = 23.0;
+
+/// Somebody is in trouble: drops of sweat off the head of the ball at `c`, `r` big, `age` seconds in; `k` fades them.
+pub(super) fn sweat(arr: &mut Img<f32>, c: P2, r: f64, age: f64, k: f64) {
     if k <= 0.05 {
         return;
     }
-    let sc = 2;
-    let (w, h) = (f64::from(text_w(says, sc) as i32) + 14.0, 24.0);
-    let keep = |v: f64, half: f64, most: f64| v.clamp(half + 3.0, most - half - 3.0);
-    let c = (
-        keep(c.0, 0.5 * w, W as f64).round(),
-        keep(c.1, 0.5 * h, H as f64).round(),
-    );
-    let (hw, hh) = (0.5 * w * k, 0.5 * h * k);
-    let boxed = |arr: &mut Img<f32>, g: f64, col: V3| {
-        for y in (c.1 - hh - g).round() as i64..(c.1 + hh + g).round() as i64 {
-            for x in (c.0 - hw - g).round() as i64..(c.0 + hw + g).round() as i64 {
-                super::kit::put(arr, x, y, col, 1.0);
+    const EACH: f64 = 0.4;
+    for (i, a) in [-1.2, 0.72, -0.3, 1.2, -0.76, 0.26].into_iter().enumerate() {
+        // (three at once, then the other three)
+        let n = age / EACH - 0.5 * (i % 2) as f64;
+        if n < 0.0 {
+            continue;
+        }
+        let u = n.fract();
+        let d = (dmath::sin(a), -dmath::cos(a));
+        // up and out, and it begins to fall; its tail points back at the head
+        let far = r + 13.0 + 26.0 * u;
+        let at = (c.0 + d.0 * far, c.1 + d.1 * far + 13.0 * u * u);
+        let size = 6.6 * k * (1.0 - 0.45 * u) * pop(u / 0.15);
+        let tail = (at.0 - d.0 * 2.3 * size, at.1 - (d.1 - 0.9 * u) * 2.3 * size);
+        for (g, col) in [(1.7, INK), (0.0, SWEAT)] {
+            for j in 0..=5 {
+                let v = f64::from(j) / 5.0;
+                let w = size * (1.0 - 0.85 * v) + g;
+                oval(arr, (lerp(at.0, tail.0, v), lerp(at.1, tail.1, v)), w, w, col, 1.0);
             }
         }
-    };
-    if let Some(to) = to.filter(|_| k > 0.8) {
-        // its point
-        let s = if to.1 > c.1 { 1.0 } else { -1.0 };
-        let x = to.0.clamp(c.0 - hw + 8.0, c.0 + hw - 8.0);
-        let y = c.1 + s * hh;
-        super::kit::fill(arr, &[(x - 6.5, y), (x + 6.5, y), (x, y + s * 9.0)], INK, 1.0);
-        boxed(arr, 2.0, INK);
-        boxed(arr, 0.0, CREAM);
-        super::kit::fill(
+        oval(
             arr,
-            &[(x - 4.0, y - s * 2.0), (x + 4.0, y - s * 2.0), (x, y + s * 5.0)],
-            CREAM,
+            (at.0 - 0.3 * size, at.1 - 0.3 * size),
+            0.32 * size,
+            0.32 * size,
+            WHITE,
             1.0,
         );
-    } else {
-        boxed(arr, 2.0, INK);
-        boxed(arr, 0.0, CREAM);
-    }
-    let cell = sc as f64 * k;
-    let (x0, y0) = (c.0 - 0.5 * text_w(says, sc) as f64 * k, c.1 - 3.5 * cell);
-    for (i, ch) in says.chars().enumerate() {
-        let Some(g) = super::kit::letter(ch) else { continue };
-        for (gy, row) in g.iter().enumerate() {
-            for (gx, &on) in row.iter().enumerate() {
-                if on {
-                    let (x, y) = (x0 + (i as f64 * 6.0 + gx as f64) * cell, y0 + gy as f64 * cell);
-                    for yy in y.round() as i64..(y + cell).round() as i64 {
-                        for xx in x.round() as i64..(x + cell).round() as i64 {
-                            super::kit::put(arr, xx, yy, INK, 1.0);
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -374,26 +377,13 @@ impl Act for Standard {
         match e.kind.as_str() {
             "tb_wind" => self.swings.push((e.f(3), e.f(8), e.f(4))),
             "tb_splat" => self.splats.push(blow([e.f(3), e.f(4)], [e.f(5), 0.0], e.i(6), true)),
-            "tb_look" if e.i(5) == 1 => self.says.push(Says {
-                t: e.t,
-                text: "HMM.".into(),
-            }),
+            "tb_look" => self.looks.push((e.t, e.i(5) == 1)),
             "tb_bonk" => self
                 .bonks
                 .push(blow([e.f(3), e.f(4)], [e.f(5), e.f(6)], e.i(8), e.i(7) == 1)),
             "tb_slam" => self.slams.push(blow([e.f(3), e.f(4)], [0.0; 2], 0, e.i(6) == 1)),
             "tb_clip" => self.clips.push(blow([e.f(3), e.f(4)], [0.0; 2], 0, e.i(5) == 1)),
-            "tb_says" => {
-                let text = match e.i(3) {
-                    0 => "YES.".to_string(),
-                    2 => "VOILA.".to_string(),
-                    _ => {
-                        self.more.push((self.says.len(), e.i(6)));
-                        String::new()
-                    }
-                };
-                self.says.push(Says { t: e.t, text });
-            }
+            "tb_verdict" => self.verdicts.push((e.t, e.i(3))),
             _ => {}
         }
     }
@@ -401,9 +391,6 @@ impl Act for Standard {
     fn finish(&mut self, p: &PictureCtx, k: usize) {
         self.beat = p.show.grid.beat;
         self.pal = Palette::new(p, k);
-        for &(i, paint) in &self.more {
-            self.says[i].text = format!("MORE {}.", self.pal.at(paint).name);
-        }
     }
 
     fn ball(&self, _p: &PictureCtx, t: f64, own: bool, q: &Pose) -> Option<Ball> {
@@ -414,6 +401,12 @@ impl Act for Standard {
             let k = front.max(back);
             if k > 0.02 {
                 b = b.squash(1.0 + 0.1 * k, 1.0 - 0.1 * k);
+            }
+            if matches!(q.mode, 0..=3) {
+                let k = self.nod(t);
+                b.sx += 0.09 * k;
+                b.sy -= 0.2 * k;
+                b.turn = self.tilt(t);
             }
             return Some(b);
         }
@@ -444,6 +437,13 @@ impl Act for Standard {
             b = b.squash(1.0 - k * w, 1.0 + 0.8 * k * w);
         }
         (b != Ball::up(0.0)).then_some(b)
+    }
+
+    fn hat(&self, t: f64) -> (f64, f64) {
+        match self.verdict(t) {
+            Some((2, age)) => (0.0, DOFF * lifts(age)),
+            _ => (0.0, -4.0 * self.nod(t)),
+        }
     }
 
     fn layers(&self, s: &Scene<'_>) -> Vec<(f64, u32)> {
@@ -570,24 +570,6 @@ impl Act for Standard {
             }
         }
         write_back(&arr, fr);
-    }
-
-    fn after(&self, s: &Scene<'_>, arr: &mut Img<f32>, _drawn: &[DrawnBall]) {
-        let i = self.says.partition_point(|q| q.t <= s.t + 1e-9);
-        let Some(q) = i.checked_sub(1).map(|i| &self.says[i]) else {
-            return;
-        };
-        let age = s.t - q.t;
-        // (what it thinks is over before the BONK)
-        let hmm = q.text == "HMM.";
-        let long = if hmm { 0.8 * s.beat } else { PLATE };
-        if age >= long || !matches!(s.pose.mode, 0..=3) {
-            return;
-        }
-        let k = pop(age / 0.14) * (1.0 - ss(long - 0.08, long, age));
-        let w = text_w(&q.text, 2) as f64 + 14.0;
-        let c = Self::spot(s, w, hmm);
-        plate(arr, &q.text, c, k, Some(s.me_px()));
     }
 
     fn shake(&self, e: &Event) -> Option<f64> {

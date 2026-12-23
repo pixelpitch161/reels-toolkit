@@ -83,7 +83,7 @@ fn low(f: &mut Fight) {
 
 /// The SPLAT is on the beat after the wrong turn, the BONK two beats after the SPLAT, and nothing comes in between.
 #[test]
-fn hmm_keeps_its_beats() {
+fn the_gesture_keeps_its_beats() {
     for (other, seed) in [("CLARINET", 3), ("TRUMPET", 2), ("PICCOLO", 4)] {
         let (events, beat) = play(other, seed, 30.0, |_| {});
         let winds = of(&events, "tb_wind");
@@ -123,7 +123,7 @@ fn hmm_keeps_its_beats() {
 }
 
 /// Every BONK sends the enemy off on a stroke of the painting; every third is the full brush, which is wider and longer;
-/// and no two strokes one after the other have the same paint, unless it said MORE of it, which it never says twice running.
+/// and no two strokes one after the other have the same paint, unless there was not enough of it, which it never finds twice running.
 #[test]
 fn every_third_is_the_full_brush() {
     let (events, _) = play("TARGET DUMMY", 2, 40.0, |_| {});
@@ -139,9 +139,9 @@ fn every_third_is_the_full_brush() {
         assert_eq!(last == Some(s.i(4)), more, "the paint of stroke {}", s.i(3));
         last = Some(s.i(4));
         let dry = next(&events, "tb_dry", s.t).map_or(f64::MAX, |e| e.t);
-        let says = of(&events, "tb_says").into_iter().find(|e| (e.t - dry).abs() < 1e-6);
-        let again = says.is_some_and(|e| e.i(3) == 1);
-        assert!(!(more && again), "MORE twice, stroke {}", s.i(3));
+        let verdict = of(&events, "tb_verdict").into_iter().find(|e| (e.t - dry).abs() < 1e-6);
+        let again = verdict.is_some_and(|e| e.i(3) == 1);
+        assert!(!(more && again), "the same paint a third time, stroke {}", s.i(3));
         more = again;
         let long = next(&events, "tb_dry", s.t).map(|d| d.f(6));
         if let Some(long) = long {

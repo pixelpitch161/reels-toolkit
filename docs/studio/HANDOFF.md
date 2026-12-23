@@ -1242,7 +1242,9 @@ first whole fights. `latest_form("TROMBONE")` is 2, so a new fight in the app ge
 
 - **What it is:** THE ARTIST. It paints its masterpiece on the ring floor, and its enemy is the brush. Beret, a giant paintbrush whose handle is
   the slide; every stroke stays on the floor, and at the end all of them come back in a gold frame: STILL LIFE WITH TUBA, SOLD (or UNSOLD).
-- **The engine** is `bf-sim/src/brain/trombone.rs` (HMM., the paint, the footwork, when a special may go; tests in `trombone/tests.rs`) and
+- **It never speaks**, nor does its enemy: no speech plates, no written sounds, no ? or ! (the owner's rule for every fighter, Dec 23). Its opinions are
+  `Standard::tilt`, `nod` and a lifted beret (`hat`), at the end `finale::manners`; an enemy in trouble sweats (`standard::sweat`).
+- **The engine** is `bf-sim/src/brain/trombone.rs` (the gesture, the paint, the footwork, when a special may go; tests in `trombone/tests.rs`) and
   `trombone/{face,hole,train}.rs` (the three specials). Its events are `tb_`, `tba_` (SAD TROMBONE), `tbb_` (LOOK DOWN) and `tbc_` (JUST PAINT),
   each described at the head of its file. Whoever it carries is put where it belongs after every step of the engine (`hold`), clamped to a ring that may
   be shrinking (SOPRILLO SAX). While its train is still to come the enemy's own specials wait (`holds`, asked in
@@ -1257,7 +1259,7 @@ first whole fights. `latest_form("TROMBONE")` is 2, so a new fight in the app ge
   `artist/{hole,train}.rs`, `artist_sound.rs` (`mod beats`) and `composer2/idiom/brass.rs`. Change them together.
 - **The sound** is `artist_sound.rs` with `artist_sound/foley.rs` (splats, the easel, the train). Its horn cannot reach the top of an upward slide
   that ends above F3 (it sticks a third low), so rising slides end round D3 (`UP`; a test holds them to it). The band falls silent where the
-  picture stands still (HMM., JUST PAINT's flat beat), and what sounds there goes on the fx bus.
+  picture stands still (the look at the splat, JUST PAINT's flat beat), and what sounds there goes on the fx bus.
 - **New hooks for every fighter:** `Look::title_own_panel`, `title_sticker` (something drawn on the *other* fighter's ball on the VS card) and `formed`
   (the look learns its form before there is a fight); `FightFile::form(k)`; `composer2`'s `solo_waits` (a fighter's solo that begins later).
 - **Balance.** `ballfight pairs --only TROMBONE --dmg 0.45 --seeds 12`: it wins 60% at `TUNE` 1.85, `FRAIL` 1.42, 2% without a K.O., the K.O. at 37.5 s.

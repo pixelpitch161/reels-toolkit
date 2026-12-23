@@ -17,25 +17,24 @@ pub(super) const INK: V3 = [10.0, 6.0, 18.0];
 /// The line round what is dark on a dark floor.
 const PALE: V3 = [250.0, 246.0, 255.0];
 
-/// A paint: its name, wet, dry.
+/// A paint: wet, dry.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Paint {
-    pub(super) name: &'static str,
     pub(super) wet: V3,
     pub(super) dry: V3,
 }
 
-const fn paint(name: &'static str, wet: V3, dry: V3) -> Paint {
-    Paint { name, wet, dry }
+const fn paint(wet: V3, dry: V3) -> Paint {
+    Paint { wet, dry }
 }
 
-const PINK: Paint = paint("PINK", [255.0, 64.0, 150.0], [212.0, 52.0, 130.0]);
-const SKY: Paint = paint("BLUE", [20.0, 190.0, 255.0], [24.0, 146.0, 206.0]);
-const YELLOW: Paint = paint("YELLOW", [250.0, 190.0, 30.0], [228.0, 164.0, 50.0]);
-const PURPLE: Paint = paint("PURPLE", [130.0, 60.0, 220.0], [100.0, 46.0, 170.0]);
-const ORANGE: Paint = paint("ORANGE", [255.0, 128.0, 36.0], [222.0, 98.0, 40.0]);
-const WHITE: Paint = paint("WHITE", [250.0, 248.0, 240.0], [214.0, 210.0, 214.0]);
-const BLACK: Paint = paint("BLACK", [44.0, 32.0, 62.0], [44.0, 32.0, 62.0]);
+const PINK: Paint = paint([255.0, 64.0, 150.0], [212.0, 52.0, 130.0]);
+const SKY: Paint = paint([20.0, 190.0, 255.0], [24.0, 146.0, 206.0]);
+const YELLOW: Paint = paint([250.0, 190.0, 30.0], [228.0, 164.0, 50.0]);
+const PURPLE: Paint = paint([130.0, 60.0, 220.0], [100.0, 46.0, 170.0]);
+const ORANGE: Paint = paint([255.0, 128.0, 36.0], [222.0, 98.0, 40.0]);
+const WHITE: Paint = paint([250.0, 248.0, 240.0], [214.0, 210.0, 214.0]);
+const BLACK: Paint = paint([44.0, 32.0, 62.0], [44.0, 32.0, 62.0]);
 
 /// Its paints in one fight: the three it goes round in, the face's blue, the black.
 #[derive(Clone, Copy, Debug)]

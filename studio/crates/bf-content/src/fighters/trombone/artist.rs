@@ -186,11 +186,22 @@ impl Artist {
 
     /// The beret on its head.
     fn beret(&self, s: &Scene<'_>) -> Option<Beret> {
-        let (late, up) = self
+        let (late, mut up) = self
             .acts(s.p, s.f.t)
             .map(|(_, a)| a.hat(s.t))
             .find(|h| *h != (0.0, 0.0))
             .unwrap_or_default();
+        // (it goes with the head)
+        let mut tilt = 0.0;
+        if s.f.t >= s.p.t_hs {
+            if self.k == s.p.win {
+                let m = finale::manners(s.p, s.f.t);
+                tilt = m.0;
+                up += standard::DOFF * m.1 - 4.0 * m.2;
+            }
+        } else if matches!(s.pose.mode, 0..=3) {
+            tilt = self.standard.tilt(s.t);
+        }
         // (it may be behind its ball: then it is where that was)
         let was = (late > 0.0).then(|| {
             let mut st = s.f.fs[self.k].clone();
@@ -205,7 +216,6 @@ impl Artist {
             return None;
         }
         let c = kit::px(s.cam(), st.p, R + st.lift);
-        let c = (c.0, c.1 - up);
         let r = s.ball_r(st.p) * st.scale;
         // it hangs to the side the brush does not point to, and jumps when its ball is squashed
         let d = kit::dirv(s.pose.th);
@@ -216,9 +226,10 @@ impl Artist {
         } else {
             0.0
         };
+        let high = r * sy + 1.5 + up;
         Some(Beret {
-            at: (c.0, c.1 - r * sy - 1.5),
-            th: nod - 0.05 * side,
+            at: (c.0 + high * dmath::sin(tilt), c.1 - high * dmath::cos(tilt)),
+            th: nod - 0.05 * side + tilt,
             k: st.scale * (0.5 + 0.5 * sx),
             flat: 1.0,
             side,
@@ -282,6 +293,9 @@ impl Artist {
     pub(super) fn turn(&self, p: &PictureCtx, kk: usize, t: f64) -> f64 {
         if t >= p.t_hs && self.k == p.win && kk == p.lose {
             return finale::turn(p, t);
+        }
+        if t >= p.t_hs && self.k == p.win && kk == self.k {
+            return finale::manners(p, t).0;
         }
         if t < p.show.grid.t_fight || t >= p.t_hs {
             return 0.0;

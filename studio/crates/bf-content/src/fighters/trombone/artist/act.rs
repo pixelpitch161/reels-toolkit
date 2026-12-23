@@ -152,11 +152,7 @@ impl<'a> Scene<'a> {
         self.f.cam
     }
 
-    /// The middle of its own ball on the picture; the enemy's.
-    pub(super) fn me_px(&self) -> P2 {
-        px(self.cam(), self.me, R + self.me_z)
-    }
-
+    /// The middle of the enemy's ball on the picture.
     pub(super) fn foe_px(&self) -> P2 {
         px(self.cam(), self.foe, R + self.foe_z)
     }

@@ -4,7 +4,6 @@
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Event;
 use bf_picture::camera::V3;
-use bf_picture::config::W;
 use bf_picture::img::Img;
 use bf_picture::look::{CanvasCtx, DrawnBall};
 use bf_picture::raster::Frame;
@@ -13,10 +12,10 @@ use bf_picture::scene::R_BALL as R;
 
 use super::act::{Act, Ball, Pose, Scene};
 use super::gear::Brush;
-use super::kit::{P2, W2, dust_ring, lerp, lerp2, line, pop, puff, px, rnd, ss, star, word};
+use super::kit::{W2, dust_ring, lerp, lerp2, line, puff, px, rnd, ss, star};
 use super::masterpiece::seen;
 use super::paint::INK;
-use super::standard::write_back;
+use super::standard::{sweat, write_back};
 
 const RIM: V3 = [255.0, 246.0, 226.0];
 /// The strata from the top down, and how light the ledge between them is.
@@ -30,8 +29,6 @@ const ROCK: [V3; 6] = [
 ];
 const DEEP: V3 = [36.0, 16.0, 44.0];
 const RIVER: V3 = [84.0, 220.0, 255.0];
-const ASKS: [V3; 2] = [[255.0, 248.0, 176.0], [255.0, 214.0, 64.0]];
-const SHOUTS: [V3; 2] = [[255.0, 226.0, 200.0], [255.0, 96.0, 70.0]];
 /// How far down the picture the bottom of the hole is from its middle, in its own radii.
 const DOWN: f64 = 0.6;
 /// How high over the ring somebody appears who comes down again.
@@ -164,9 +161,11 @@ impl Hole {
         if o.falls.is_empty() {
             // it hangs there, and has a look: its head goes down
             let mut b = Ball::up(0.05 + 0.04 * dmath::sin(TAU * 2.0 * (t - t_oh)));
-            b.at = Some(at);
             b.near = 0.0;
             let u = ss(0.45, 0.62, (t - t_oh) / self.beat);
+            // (and then it shivers)
+            let v = 0.035 * u * dmath::sin(TAU * 13.0 * t);
+            b.at = Some([at[0] + v, at[1] - v]);
             b.turn = PI * u;
             return Some(b);
         }
@@ -176,15 +175,6 @@ impl Hole {
 
 const BACK: u32 = 0;
 const FRONT: u32 = 1;
-
-/// Where a "?" goes: over the head at `c`, or beside it where the names and the banners are.
-pub(super) fn beside(c: P2, up: f64) -> P2 {
-    if c.1 - up > 150.0 {
-        return (c.0, c.1 - up);
-    }
-    let side = if c.0 > 0.5 * W as f64 { -1.0 } else { 1.0 };
-    (c.0 + 46.0 * side, c.1 - 12.0)
-}
 
 impl Act for Hole {
     fn read(&mut self, e: &Event) {
@@ -439,7 +429,7 @@ impl Act for Hole {
         write_back(&arr, fr);
     }
 
-    /// It looks down.
+    /// It has looked down.
     fn after(&self, s: &Scene<'_>, arr: &mut Img<f32>, _drawn: &[DrawnBall]) {
         let Some(o) = self.now(s.t) else { return };
         let Some((t1, at, _)) = o.oh else { return };
@@ -448,15 +438,10 @@ impl Act for Hole {
         if !(0.0..end + 0.25).contains(&age) {
             return;
         }
-        let c = px(s.cam(), at, R);
-        let spot = beside(c, 48.0);
-        let half = 0.55 * end;
-        if age < half {
-            word(arr, "?", spot, 4, pop(age / 0.25), ASKS, 1.0);
-        } else {
-            let u = age - half;
-            let k = pop(u / 0.2) * (1.0 - ss(end + 0.1, end + 0.25, age));
-            word(arr, "!", spot, 4, k, SHOUTS, 1.0);
+        let half = 0.4 * end;
+        if age >= half {
+            let k = 1.0 - ss(end + 0.1, end + 0.25, age);
+            sweat(arr, px(s.cam(), at, R), s.ball_r(at), (age - half) * self.beat, k);
         }
     }
 

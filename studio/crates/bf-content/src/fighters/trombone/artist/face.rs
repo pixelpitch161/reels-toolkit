@@ -1,28 +1,20 @@
-//! SAD TROMBONE: the enemy sticks to the bristles and draws, WAH, an eye, WAH, an eye, WAH, a tear, WAAAAH, the mouth of
-//! one sad face right across the ring. (The face itself is on the floor: `masterpiece.rs`.)
+//! SAD TROMBONE: the enemy sticks to the bristles and draws, on four sad notes, an eye, an eye, a tear and the mouth of one
+//! sad face right across the ring. (The face itself is on the floor: `masterpiece.rs`.)
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Event;
 use bf_picture::camera::V3;
-use bf_picture::img::Img;
-use bf_picture::look::DrawnBall;
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
 use super::act::{Act, Ball, Pose, Scene};
 use super::gear::Brush;
-use super::kit::{W2, dist, dust_ring, lerp, pop, px, ss, star, word};
-use super::masterpiece::mouth;
+use super::kit::{W2, dist, dust_ring, lerp, px, ss, star};
 use super::paint::Palette;
 use super::standard::{coat, splash, write_back};
 
-/// The words: pale above, blue below.
-const WAH: [V3; 2] = [[236.0, 250.0, 255.0], [120.0, 214.0, 255.0]];
 const WHITE: V3 = [255.0; 3];
-/// The long one, letter by letter.
-const LONG: &str = "WAAAAH";
-
 /// One of them.
 #[derive(Clone, Debug, Default)]
 struct One {
@@ -219,44 +211,6 @@ impl Act for Face {
             }
         }
         write_back(&arr, fr);
-    }
-
-    /// What the trombone says, under each stroke: WAH, WAH, WAH, WAAAAH.
-    fn after(&self, s: &Scene<'_>, arr: &mut Img<f32>, _drawn: &[DrawnBall]) {
-        let Some(o) = self.now(s.t) else { return };
-        let t = s.t;
-        for (i, &(t1, at)) in o.marks.iter().enumerate() {
-            let age = t - t1;
-            let life = 0.9 * self.beat;
-            if !(0.0..life).contains(&age) {
-                continue;
-            }
-            let k = pop(age / 0.12) * (1.0 - ss(life - 0.08, life, age));
-            let c = px(s.cam(), at, 0.0);
-            // (it droops)
-            let y = c.1 + if i == 2 { 40.0 } else { 44.0 } + 9.0 * ss(0.1, life, age);
-            word(arr, "WAH", (c.0, y), 2, k, WAH, 1.0);
-        }
-        let Some((a, z)) = o.mouth.filter(|(a, z)| t >= *a && t < *z + 0.9 * self.beat) else {
-            return;
-        };
-        // letter by letter along under the mouth, each a little lower
-        let n = LONG.chars().count();
-        let u = ((t - a) / (z - a)).min(1.0);
-        let out = 1.0 - ss(z + 0.7 * self.beat, z + 0.9 * self.beat, t);
-        for (i, ch) in LONG.chars().enumerate() {
-            // (it is read from the left, whichever way the mouth is drawn)
-            let when = i as f64 / n as f64;
-            if u < when {
-                continue;
-            }
-            let v = (i as f64 + 0.5) / n as f64;
-            let q = mouth(-1.0, v);
-            let c = px(s.cam(), q, 0.0);
-            let age = (u - when) * (z - a);
-            let y = c.1 + 34.0 + 2.5 * dmath::sin(TAU * 5.5 * t + 0.9 * i as f64) * (1.0 - ss(z, z + 0.1, t));
-            word(arr, &ch.to_string(), (c.0, y), 3, pop(age / 0.1) * out, WAH, 1.0);
-        }
     }
 
     fn shake(&self, e: &Event) -> Option<f64> {

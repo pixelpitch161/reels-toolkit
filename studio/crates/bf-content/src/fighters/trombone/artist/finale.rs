@@ -19,12 +19,11 @@ use super::kit::{P2, W2, deep, dust_ring, lerp, lerp2, oval, pop, put, px, ss, t
 use super::masterpiece::{eye, mouth, seen, tear};
 use super::mesh::{Kind, Mesh, Pose as Put, Sheet, Turn};
 use super::paint::{Daub, Hand, INK, Paint};
-use super::standard::{plate, splash, write_back};
+use super::standard::{lifts, nods, splash, tilts, write_back};
 
 const GOLD: [V3; 3] = [[255.0, 206.0, 58.0], [196.0, 128.0, 30.0], [255.0, 232.0, 128.0]];
 const CREAM: V3 = [255.0, 250.0, 235.0];
 const PINK: V3 = [255.0, 64.0, 150.0];
-const WAH: [V3; 2] = [[236.0, 250.0, 255.0], [120.0, 214.0, 255.0]];
 const REDS: [V3; 2] = [[255.0, 96.0, 84.0], [232.0, 30.0, 44.0]];
 /// The frame lies between these (ring units from the middle).
 const INNER: f64 = 2.6;
@@ -119,6 +118,11 @@ pub(super) fn state(p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, gl: f
         st.p = lerp2(st.p, post(p), u);
         let hop = (t - p.t_hs - 0.1).clamp(0.0, 1.0);
         st.lift = st.lift.max(0.5 * dmath::sin(PI * hop));
+        let nod = manners(p, t).2;
+        if nod > 0.0 {
+            st.sx = Some(1.0 + 0.09 * nod);
+            st.sy = Some(1.0 - 0.2 * nod);
+        }
         return;
     }
     if t >= end + 0.9 {
@@ -157,6 +161,25 @@ pub(super) fn state(p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, gl: f
 pub(super) fn turn(p: &PictureCtx, t: f64) -> f64 {
     let u = ((t - p.t_hs) / FLIES).clamp(0.0, 1.0);
     TAU * 2.0 * u
+}
+
+/// What the winner makes of its own work, without a word: how far its head leans, how high its beret is lifted (0 to 1), how deep
+/// it nods. A lifted beret for the moustache; then a tilt of the head before every other thing it paints, and a nod after it.
+pub(super) fn manners(p: &PictureCtx, t: f64) -> (f64, f64, f64) {
+    let mut out = (0.0, 0.0, 0.0);
+    if !over(p) || when(p).quick {
+        return out;
+    }
+    for (i, (_, a, b)) in touches(p).enumerate() {
+        if i == 0 {
+            out.1 += lifts(t - b - 0.05);
+            continue;
+        }
+        let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+        out.0 += 0.46 * side * tilts((t - a + 0.95) / 1.05);
+        out.2 += nods(t - b - 0.1);
+    }
+    out
 }
 
 /// The brush of whoever has won: it points at the picture; it paints the moustache.
@@ -486,55 +509,14 @@ pub(super) fn draw(s: &Scene<'_>, arr: &mut Img<f32>, blue: V3) {
             if i == 2 { 7 } else { 13 },
             900 + 31 * i as u64,
         );
-        let life = 0.95 * s.beat;
-        if age < life {
-            let c = px(s.cam(), at, 0.0);
-            let k = pop(age / 0.12) * (1.0 - ss(life - 0.08, life, age));
-            word(arr, "WAH", (c.0, c.1 + 44.0 + 9.0 * age / life), 2, k, WAH, 1.0);
-        }
     }
-    let (t3, titled) = (bang(p, 3), when(p).titled());
-    if t >= t3 && t < titled && !when(p).quick {
-        for (i, ch) in "WAAAAH".chars().enumerate() {
-            let when = i as f64 / 6.0 * s.beat;
-            let age = t - t3 - when;
-            if age < 0.0 {
-                continue;
-            }
-            let c = px(s.cam(), mouth(-1.0, (i as f64 + 0.5) / 6.0), 0.0);
-            let y = c.1 + 34.0 + 2.5 * dmath::sin(TAU * 5.5 * t + 0.9 * i as f64);
-            let k = pop(age / 0.1) * (1.0 - ss(titled - 0.12, titled, t));
-            word(arr, &ch.to_string(), (c.0, y), 3, k, WAH, 1.0);
-        }
-    }
+    let titled = when(p).titled();
     // the moustache
     let st = &s.f.fs[p.lose];
-    let me = s.me_px();
-    let says = |arr: &mut Img<f32>, what: &str, from: f64, long: f64| {
-        let age = t - from;
-        if (0.0..long).contains(&age) {
-            let k = pop(age / 0.14) * (1.0 - ss(long - 0.1, long, age));
-            plate(arr, what, (me.0, me.1 + 51.0), k, Some(me));
-        }
-    };
     let c = px(s.cam(), st.p, R + st.lift);
-    for (i, (what, a, b)) in touches(p).enumerate() {
+    for (what, a, b) in touches(p) {
         if t >= a {
             touch(arr, what, c, (t - a) / (b - a));
-        }
-        if i == 0 {
-            if !when(p).quick {
-                says(arr, "VOILA.", b + 0.05, 0.85);
-            }
-        } else {
-            // a look at it first, and what it wants
-            says(arr, "HMM.", a - 0.95, 0.85);
-            says(
-                arr,
-                if what == Touch::Nose { "MORE PINK." } else { "VOILA." },
-                a + 0.05,
-                1.3,
-            );
         }
     }
     // its title
@@ -626,23 +608,6 @@ fn lost(s: &Scene<'_>, arr: &mut Img<f32>, stays: f64) {
     let (p, t) = (s.p, s.f.t);
     let at = small(p, s.k);
     let c = px(s.cam(), at, 0.0);
-    for i in 0..3 {
-        let age = t - bang(p, i);
-        let life = 0.9 * s.beat;
-        if (0.0..life).contains(&age) {
-            let k = pop(age / 0.12) * (1.0 - ss(life - 0.08, life, age));
-            let x = c.0 + 22.0 * (i as f64 - 1.0);
-            word(
-                arr,
-                "WAH",
-                (x, c.1 - 20.0 + 14.0 * i as f64 + 12.0 * age / life),
-                2,
-                0.9 * k,
-                WAH,
-                1.0,
-            );
-        }
-    }
     let from = unsold(p) + 0.45;
     if t >= from {
         let d = hangs(p, s.k);

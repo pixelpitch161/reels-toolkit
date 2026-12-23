@@ -1,8 +1,8 @@
 //! The second form's part in the score: THE ARTIST (`bf_sim::brain::trombone`). The slide does the talking: every move of
-//! the brush is a glissando as long as the stroke it paints, on the chord of the song, and what the plates say is said
-//! through a plunger, a note a syllable.
+//! the brush is a glissando as long as the stroke it paints, on the chord of the song, and what it thinks of its
+//! work is a note or two through a plunger.
 //!
-//! **HMM.** The wrong turn is a shut "mwah" that sinks; the bristles come round on a smear that arrives with the SPLAT; the
+//! **The gesture**: the wrong turn is a shut "mwah" that sinks; the bristles come round on a smear that arrives with the SPLAT; the
 //! look is a rest, for the whole band too, and a small "hm?"; the BONK is a growl that falls for as long as the enemy
 //! flies. The full brush: three long slides, down, up and down, one a leg.
 //!
@@ -55,7 +55,7 @@ const WAH: f64 = 0.36;
 
 /// The engine's beats, where a sound begins before its event or without one (`bf_sim::brain::trombone`: keep in sync).
 mod beats {
-    /// HMM.: from the BONK on, how long the enemy flies; the full brush's legs.
+    /// The gesture: from the BONK on, how long the enemy flies; the full brush's legs.
     pub const FLY: f64 = 1.5;
     /// SAD TROMBONE: it sticks; the mouth begins.
     pub const STICKS: f64 = 1.0;
@@ -285,15 +285,15 @@ impl Plan<'_> {
         Ok([r, up(1, 4), up(2, 7)])
     }
 
-    /// What a plate says: a note a syllable, each `(note, seconds, plunger from, to)`, from `t` on.
-    fn says(&mut self, t: f64, syllables: &[(i32, f64, f64, f64)], gain: f64) {
+    /// What it thinks of its work, on the horn: a note or two, each `(note, seconds, plunger from, to)`, from `t` on.
+    fn mutters(&mut self, t: f64, notes: &[(i32, f64, f64, f64)], gain: f64) {
         let mut at = t;
-        for &(m, secs, a, b) in syllables {
+        for &(m, secs, a, b) in notes {
             let play = Play {
                 technique: Technique::SoftTongue,
                 ..plunger(a, b, 0.6 * secs, tone(m, 0.82 * secs, 0.6))
             };
-            self.horn("says", at, play, gain);
+            self.horn("mutters", at, play, gain);
             at += secs;
         }
     }
@@ -355,7 +355,7 @@ impl Plan<'_> {
         ]
     }
 
-    // ---------------------------------------------------------------- HMM.
+    // ---------------------------------------------------------------- the gesture
 
     fn gesture(&mut self, e: &Event, later: &[&Event]) -> Result<(), MusicError> {
         let (t, beat) = (e.t, self.beat);
@@ -413,7 +413,7 @@ impl Plan<'_> {
                     foe: to.max(0.25),
                     hush: rest.then_some(z),
                 });
-                // (a silence says it better)
+                // (a silence is better)
                 if e.i(5) == 1 && !rest {
                     let tq = self.on(t);
                     let m = self.near(tq, HIGH - 5)?;
@@ -462,18 +462,18 @@ impl Plan<'_> {
                 self.fx("slap", t, foley::splat(1.25, seed), 0.6);
                 self.fx("ropes", t, synth::thud(0.24, 150.0, 60.0, seed + 1), 0.3);
             }
-            "tb_says" => {
+            "tb_verdict" => {
                 let tq = self.on(t);
                 let m = self.near(tq, HIGH - 1)?;
                 match e.i(3) {
-                    // YES.
-                    0 => self.says(tq, &[(m, 0.55 * beat, 0.0, 0.9)], 0.62),
-                    // MORE PINK.
-                    1 => self.says(tq, &[(m, 0.45 * beat, 0.0, 0.6), (m - 2, 0.5 * beat, 0.7, 0.1)], 0.62),
-                    // VOILA.
+                    // good: it nods
+                    0 => self.mutters(tq, &[(m, 0.55 * beat, 0.0, 0.9)], 0.62),
+                    // not enough: it shakes its head
+                    1 => self.mutters(tq, &[(m, 0.45 * beat, 0.0, 0.6), (m - 2, 0.5 * beat, 0.7, 0.1)], 0.62),
+                    // a great one: it lifts its beret
                     _ => {
                         let low = self.near(tq, m - 4)?;
-                        self.says(tq, &[(low, 0.3 * beat, 0.0, 0.5), (m, 0.9 * beat, 0.3, 1.0)], 0.75);
+                        self.mutters(tq, &[(low, 0.3 * beat, 0.0, 0.5), (m, 0.9 * beat, 0.3, 1.0)], 0.75);
                     }
                 }
             }
@@ -1183,7 +1183,7 @@ mod tests {
     }
 
     /// One standard attack from `t` on, with the BONK a full brush if `full`.
-    fn hmm(t: f64, beat: f64, full: bool) -> Vec<Event> {
+    fn gesture(t: f64, beat: f64, full: bool) -> Vec<Event> {
         let full = f64::from(u8::from(full));
         vec![
             event(t, "tb_wind", &[t, 1.0, 0.0, 2.0, 1.5, t + beat, 0.0, 1.0]),
@@ -1249,7 +1249,7 @@ mod tests {
         for bar in 2..14 {
             for full in [false, true] {
                 let t = f64::from(bar) * g.bar;
-                let (cues, dips) = plan_to(50.0, &hmm(t, g.beat, full));
+                let (cues, dips) = plan_to(50.0, &gesture(t, g.beat, full));
                 let (at, smear) = &notes(&cues, "smear")[0];
                 assert!((at + smear.bend.unwrap().over - t - g.beat).abs() < 1e-3);
                 assert!(is_chord_tone(&h, t + g.beat, smear.midi));
@@ -1318,7 +1318,7 @@ mod tests {
         let (_, g) = harmony();
         for i in 0..64 {
             let t = (16.0 + f64::from(i)) * g.beat;
-            let mut events = hmm(t, g.beat, i % 3 == 2);
+            let mut events = gesture(t, g.beat, i % 3 == 2);
             events.extend(sad(t + 8.0 * g.beat, g.beat));
             let ko = t + 13.2 * g.beat;
             let (cues, _) = plan_to(ko, &events);
@@ -1340,7 +1340,7 @@ mod tests {
         for i in 0..64 {
             let t = (16.0 + f64::from(i)) * g.beat;
             let at = |b: f64| t + b * g.beat;
-            let mut events = hmm(t, g.beat, i % 2 == 1);
+            let mut events = gesture(t, g.beat, i % 2 == 1);
             events.extend(sad(at(8.0), g.beat));
             events.push(event(at(20.0), "tbb_start", &[at(20.0), 1.0, 1.0, 1.4, 1.0]));
             events.push(event(at(23.0), "tbb_oh", &[1.0, 1.0, 0.0]));

@@ -12,10 +12,10 @@ use bf_picture::scene::{R_BALL as R, to_world};
 
 use super::act::{Act, Ball, Pose, Scene};
 use super::gear::{Beret, Brush};
-use super::kit::{P2, W2, dust_ring, lerp, mix, pop, puff, px, rnd, ss, star, word};
+use super::kit::{P2, W2, dust_ring, lerp, mix, pop, puff, px, rnd, ss, star};
 use super::mesh::{Kind, Mesh, Pose as Put, Sheet, Turn};
 use super::paint::INK;
-use super::standard::write_back;
+use super::standard::{sweat, write_back};
 
 /// Its beats, and where the rails and the train are: the engine's own (`bf_sim::brain::trombone::train`).
 mod engine {
@@ -92,9 +92,6 @@ const MINT: V3 = [120.0, 240.0, 184.0];
 const IRON: V3 = [46.0, 38.0, 62.0];
 const LAMP: V3 = [255.0, 250.0, 190.0];
 const LONG: f64 = engine::LONG;
-
-const ASKS: [V3; 2] = [[255.0, 248.0, 176.0], [255.0, 214.0, 64.0]];
-const SHOUTS: [V3; 2] = [[255.0, 226.0, 200.0], [255.0, 96.0, 70.0]];
 
 /// One of them.
 #[derive(Clone, Debug, Default)]
@@ -975,16 +972,11 @@ impl Act for Train {
             return;
         };
         let b = o.b(s.t);
-        let c = s.foe_px();
-        let spot = super::hole::beside(c, 44.0);
-        for (from, to, says, col) in [
-            (engine::DOT + 0.5, engine::LOCK - 0.1, "?", ASKS),
-            (engine::LOCK, engine::TRAIN + 0.35, "!", SHOUTS),
-        ] {
-            if (from..to).contains(&b) {
-                let k = pop((b - from) / 0.25) * (1.0 - ss(to - 0.15, to, b));
-                word(arr, says, spot, 4, k, col, 1.0);
-            }
+        // the rails have it: it knows what comes
+        let (from, to) = (engine::LOCK, engine::TRAIN + 0.35);
+        if (from..to).contains(&b) {
+            let k = 1.0 - ss(to - 0.15, to, b);
+            sweat(arr, s.foe_px(), s.ball_r(s.foe), (b - from) * s.beat, k);
         }
     }
 
