@@ -111,6 +111,10 @@ pub(crate) struct Pose {
     pub keyed: bool,
     /// The tiny one on its head, under the hat: where, how big, its cymbals open.
     pub tiny: Option<(P2, f64, bool)>,
+    /// The drum on its lap: the middle of its bottom, how wide to either side, how high.
+    pub lap: Option<(P2, f64, f64)>,
+    /// How far it sits, its feet out to the sides (0 it stands, 1).
+    pub sits: f64,
     /// Which cymbal is not in its hand (-1 or 1), if one is gone.
     pub gone: f64,
     /// Which sweep its arms leave behind (0 none).
@@ -137,6 +141,8 @@ impl Default for Pose {
             blur: false,
             keyed: true,
             tiny: None,
+            lap: None,
+            sits: 0.0,
             gone: 0.0,
             sweep: 0.0,
         }
@@ -393,7 +399,7 @@ impl Pose {
         let (fx, fz) = self.way;
         part(l, b, k, |g| {
             for (sg, up) in [(-1.0, self.feet[0]), (1.0, self.feet[1])] {
-                let x = -sg * fz * 11.0 + fx * 5.0;
+                let x = -sg * fz * (11.0 + 14.0 * self.sits) + fx * 5.0;
                 let y = 26.0 + sg * fx * 4.0 + fz * 2.0 - up;
                 g.oval(x, y + 1.0, 8.0, 4.5, 0.0, FUR[1]);
                 g.oval(x + fx, y, 7.0, 3.5, 0.0, FUR[0]);
@@ -573,6 +579,9 @@ impl Pose {
             self.back_key(&mut front, b, s);
         }
         self.head(&mut front, b, s);
+        if let Some((at, w, h)) = self.lap {
+            part(&mut front, b, s, |g| drum(g, at, w, h));
+        }
         match self.hands {
             Hands::Sticks(two) => {
                 for (i, (hand, tip)) in two.into_iter().enumerate() {

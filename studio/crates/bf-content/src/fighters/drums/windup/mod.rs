@@ -86,6 +86,7 @@ impl Windup {
         }
         foe::state(&self.show, st, t);
         empty::state(&self.show, st, t);
+        hat::state(&self.show, st, t);
     }
 
     /// How the kit in its ball is turned: with it, when it lies on its back.
@@ -107,6 +108,7 @@ impl Windup {
             let held = foe::held(&self.show, t);
             let between = if held { foe::draw(p, &self.show, f, t) } else { None };
             let [mut back, mut front] = now.pose.draw(now.c, now.s, between.as_ref());
+            hat::tiny(p, &self.show, f, t, &now, &mut front);
             if p.dark_floor() > 0.0 {
                 back.edge(1, RIM);
                 front.edge(1, RIM);
@@ -156,6 +158,9 @@ impl Windup {
         if let Some(l) = empty::bang(show, f, t) {
             out.push((z.max(deep(f.cam, me)) + 0.05, l));
         }
+        if let Some(l) = hat::bang(show, f, t) {
+            out.push((z.max(deep(f.cam, me)) + 0.05, l));
+        }
         if let Some(l) = empty::crown(show, f, t) {
             out.push((z - 0.03, l));
         }
@@ -178,6 +183,7 @@ impl Windup {
 
     pub fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         let t = p.fx_clock(f.t);
+        hat::floor(&self.show, f, t, arr);
         foe::floor(&self.show, f, t, arr);
         empty::floor(&self.show, f, t, arr);
     }
@@ -191,6 +197,7 @@ impl Windup {
         for l in foe::over(&self.show, f, t)
             .into_iter()
             .chain(empty::over(&self.show, f, t))
+            .chain(hat::over(&self.show, f, t))
         {
             l.on(img, 1.0);
         }
@@ -212,12 +219,12 @@ impl Windup {
     /// Its head, its arms and its cymbals pass in front of the HP rings.
     pub fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
         let st = &f.fs[self.show.k];
+        let mut out = hat::covers(&self.show, f, p.fx_clock(f.t));
         if !st.vis || st.shattered {
-            return Vec::new();
+            return out;
         }
         let toy = self.toy(p, f);
         let (back, front) = self.depths(p, f);
-        let mut out = Vec::new();
         for (l, z) in [(&toy.back, back), (&toy.front, front)] {
             out.extend(
                 l.covers()

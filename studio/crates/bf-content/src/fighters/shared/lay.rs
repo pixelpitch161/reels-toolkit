@@ -322,6 +322,15 @@ impl Lay {
         over.each(|x, y, c| self.put(x, y, c));
     }
 
+    /// Lays `over` on this one, but only where something is.
+    pub fn lay_on(&mut self, over: &Lay) {
+        over.each(|x, y, c| {
+            if self.get(x, y).is_some() {
+                self.put(x, y, c);
+            }
+        });
+    }
+
     /// Lays `under` beneath what is on this one.
     pub fn lay_under(&mut self, under: &Lay) {
         under.each(|x, y, c| {

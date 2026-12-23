@@ -208,6 +208,7 @@ pub(super) fn now(p: &PictureCtx, show: &Show, f: &FrameCtx<'_>, t: f64) -> Now 
         applause::pose(&q, e, &mut pose);
     } else {
         claps(&mut q, &mut pose);
+        hat::after(show, t, &mut pose);
     }
     Now { pose, c: q.c, s }
 }

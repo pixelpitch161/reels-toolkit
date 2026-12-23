@@ -10,7 +10,7 @@ use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
 use bf_picture::scene::R_BALL as R;
 
-use super::act::{dir, scale, screen, way};
+use super::act::{scale, screen, way};
 use super::monkey::{self, Pen, RP};
 use super::show::{Flat, Out, Show, W2, ramp, ss};
 use crate::fighters::shared::lay::{Lay, P2, Rgb, WHITE};
