@@ -18,6 +18,7 @@ pub const SHOW: Show = Show {
     ordinary: Act::new(surfs_up).hit(SPLASH),
     lv2: Act::new(facepalm).marks(hand_print).hit(SLAP),
     lv3: Act::new(floor_is_lava).marks(cooled).hit(STOMP),
+    low: Act::new(hang_ten).marks(tide_mark).hit(SPLASH),
     ..Show::STUB
 };
 
@@ -134,6 +135,21 @@ impl Rider {
         let c = self.deck();
         if self.left > 0.0 {
             board(&mut t, c, self.left);
+        }
+        if self.toes > 0.9 {
+            // ten toes over the nose, for all to see
+            for (hip, x) in [(-0.30, -0.66), (0.42, 0.66)] {
+                let sole = (c.0 + LONG - 0.35 + x, c.1 + 0.26);
+                t.taper(&[(hip, -0.8), (sole.0, sole.1 + 0.2)], 0.22, 0.20, PINK);
+                t.oval((sole.0, sole.1), 0.66, 0.30, PINK);
+                for i in 0..5 {
+                    let u = f64::from(i) - 2.0;
+                    t.dot((sole.0 + 0.25 * u, sole.1 - 0.30 + 0.035 * u * u), 0.165, ROSE);
+                }
+            }
+            fx.tool(t);
+            self.pose(fx, s);
+            return;
         }
         let apart = if self.left > 0.0 { self.left.max(0.42) } else { 1.0 };
         for (hip, x, kick) in [(-0.42, -0.72, self.kick), (0.40, 0.42, -self.kick)] {
@@ -418,13 +434,30 @@ impl Breaker {
             p[from..].iter().copied().chain(q[from..].iter().rev().copied()).collect()
         };
         let [body, upper, light, lines, _] = self.cols;
+        if self.high > BIG {
+            // one looks into its barrel: the dark far wall of it, with the water running round
+            let foot = (1.02 * self.high, 0.0);
+            let mut wall: Vec<P> = face[2..].to_vec();
+            wall.push(foot);
+            t.slab(&wall, DEEP).flat();
+            for k in 1..=4 {
+                let pts: Vec<P> = (2..n)
+                    .map(|i| {
+                        let u = f64::from(i as u32) / f64::from(n as u32 - 1);
+                        along(face[i], along(foot, back[n - 1], u), 0.21 * f64::from(k))
+                    })
+                    .collect();
+                t.taper(&pts, 0.013 * self.high, 0.005 * self.high, mix(DEEP, body, 0.75)).flat();
+            }
+        }
         t.slab(&strip(0.0, 1.0, 0), body);
         t.slab(&strip(0.42, 1.0, n / 4), upper).flat();
         t.slab(&strip(0.55, 1.0, n * 6 / 11), light).flat();
         // the staff's five lines run up its face
-        for k in 1..=5 {
-            let pts = line(0.06 + 0.155 * f64::from(k));
-            let r = (0.014 * self.high).max(0.045);
+        let (many, apart) = if self.high > BIG { (9, 0.094) } else { (5, 0.155) };
+        for k in 1..=many {
+            let pts = line(0.06 + apart * f64::from(k));
+            let r = (0.07 * apart * self.high).max(0.045);
             t.taper(&pts[1..n - 1], r, 0.7 * r, lines).flat();
         }
         self.foam(&mut t, &back, &face, n);
@@ -446,24 +479,40 @@ impl Breaker {
             t.taper(&[p, polar(p, q + 0.5 * PI, 3.6 * r)], 0.28 * r, 0.28 * r, PRINT).flat();
             t.dot(p, r, PRINT);
         }
-        let tip = back[n - 1];
-        for i in 0..4u64 {
-            let x = tip.0 + h * (0.06 - 0.09 * i as f64);
-            let y = tip.1 + h * (0.055 * i as f64 + 0.03);
-            let long = h * (0.13 + 0.08 * rnd(self.seed, 40 + i)) * open;
-            t.taper(&[(x, y), (x + 0.2 * long, y - long)], 0.055 * h, 0.02 * h, foam);
+        // claws hang from its lip, on a giant all along it
+        let (claws, starts, long) = if h > BIG { (15u64, 0.42, 0.55) } else { (4, 0.90, 1.0) };
+        for i in 0..claws {
+            let u = lerp(starts, 1.0, i as f64 / (claws - 1) as f64);
+            let (p, a) = along_path(back, u);
+            let long = long * h * (0.12 + 0.09 * rnd(self.seed, 40 + i)) * open;
+            // (they hang the straighter down the nearer they are to the tip)
+            let hangs = turn(a, -0.42 * PI, 0.35 + 0.4 * u);
+            let reach = polar(p, hangs, long);
+            t.taper(&[p, reach], 0.42 * long.min(0.13 * h), 0.13 * long.min(0.13 * h), foam);
+            if h > BIG {
+                let side = polar(polar(p, hangs, 0.3 * long), hangs + 0.75, 0.6 * long);
+                t.taper(&[polar(p, hangs, 0.2 * long), side], 0.24 * long, 0.09 * long, foam);
+            }
         }
-        for i in (0..12u64).rev() {
-            let at = back[(n - 1).saturating_sub(i as usize * n / 26)];
-            t.dot(at, 0.075 * h * lump(i) * (1.0 - 0.05 * i as f64), foam);
+        let (lumps, size, apart) = if h > BIG { (44u64, 0.038, 74) } else { (12, 0.075, 26) };
+        for i in (0..lumps).rev() {
+            let at = back[(n - 1).saturating_sub(i as usize * n / apart)];
+            let stray = if h > BIG { 0.022 * h } else { 0.0 };
+            let at = (at.0 + stray * (rnd(self.seed, 100 + i) - 0.5) * 2.0, at.1 + stray * (rnd(self.seed, 150 + i) - 0.2));
+            t.dot(at, size * h * lump(i) * (1.0 - 0.6 * i as f64 / lumps as f64), foam);
         }
-        for i in 0..16u64 {
-            let x = lerp(0.88 * back[0].0, 0.86 * face[0].0, i as f64 / 15.0);
-            let up = 0.07 * h * rnd(self.seed, 60 + i);
-            t.dot((x, up - 0.02 * h), 0.078 * h * lump(20 + i) * (0.7 + 0.35 * bump(i as f64 / 15.0)), foam);
+        let (lumps, size) = if h > BIG { (40, 0.032) } else { (16, 0.078) };
+        for i in 0..lumps {
+            let v = i as f64 / (lumps - 1) as f64;
+            let x = lerp(0.88 * back[0].0, 0.86 * face[0].0, v);
+            let up = 0.9 * size * h * rnd(self.seed, 60 + i);
+            t.dot((x, up - 0.02 * h), size * h * lump(20 + i) * (0.7 + 0.35 * bump(v)), foam);
         }
     }
 }
+
+/// From this height on a wave is a giant, and drawn with more to it.
+const BIG: f64 = 8.0;
 
 /// The water of the sea.
 const SEA: [Col; 5] = [BODY, TEAL, THIN, GLINT, FOAM];
@@ -1192,7 +1241,7 @@ impl Lake {
         }
         // it shines by itself, all round the rock and up its stream
         let [_, stream, mut round] = self.shapes(open, -0.55);
-        let cut = |p: &P| dist(*p, self.e) > 2.9;
+        let cut = |p: &P| dist(*p, self.e) > 2.9 && dist(*p, self.from) > 2.0;
         let stream: Vec<P> = stream.into_iter().filter(cut).collect();
         if stream.len() > 2 {
             fx.light().poly(&stream, LAVA, 0.7 * hot);
@@ -1466,5 +1515,226 @@ fn cooled(fx: &mut Fx, s: &Strike) {
             .poly(&leaf(1.0), LEAF_HI, 1.0)
             .poly(&leaf(-1.0), LEAF, 1.0)
             .line(c, (c.0, c.1 + 0.4), 0.08, LEAF, 1.0);
+    }
+}
+
+// ---- HANG TEN
+
+/// The beats the ripple touches the enemy on, before and after; and the wave: out of the sea, hanging, gone.
+const BLIP: f64 = -3.0;
+const AGAIN: f64 = 3.0;
+const RISES: f64 = -2.6;
+const HANGS_ON: f64 = -0.7;
+const GONE: f64 = 2.5;
+/// How high the wave is.
+const GIANT: f64 = 13.5;
+
+/// The giant wave at the beat `b`: its crest's own page, for whoever rides on it.
+fn giant(s: &Strike, first: P, dir: f64) -> Breaker {
+    let b = s.b;
+    let grows = eo(s.on(RISES, -0.9));
+    let falls = s.on(0.0, GONE);
+    let high = GIANT * grows * (1.0 - 0.72 * ei(falls).powf(0.6));
+    // its lip is at the first of them on the one
+    let meets = first.0 - dir * 0.93 * GIANT;
+    let from = if dir > 0.0 { -9.0 } else { s.page.0 + 9.0 };
+    let x = if b < 0.0 {
+        lerp(from, meets, 0.9 * eio(s.on(RISES, HANGS_ON)) + 0.1 * ei(s.on(HANGS_ON, 0.0)))
+    } else {
+        meets + dir * (30.0 * falls * (0.45 + 0.55 * falls))
+    };
+    Breaker {
+        at: (x, s.page.1 - 0.4),
+        dir,
+        high,
+        curl: 0.1 + 0.9 * eio(s.on(-1.9, HANGS_ON)) + 0.85 * eio(s.on(-0.2, 0.9)),
+        t: 0.5 * s.t,
+        seed: s.seed,
+        cols: SEA,
+    }
+}
+
+impl Breaker {
+    /// The point of the page `u` of the way up its back and over to its tip, and how steep it is there.
+    fn on_its_back(&self, u: f64) -> (P, f64) {
+        let (back, _) = self.sides();
+        let (p, a) = along_path(&back, u);
+        ((self.at.0 + self.dir * p.0, self.at.1 - p.1), a)
+    }
+}
+
+/// The ripple, four pixels high and shaped like the one that is still to come: at the ball at `e` on the beat `touches`,
+/// then it runs back.
+fn blip(fx: &mut Fx, s: &Strike, e: P, dir: f64, touches: f64) {
+    let comes = s.on(touches - 1.1, touches);
+    let back = s.on(touches + 0.1, touches + 0.7);
+    if comes <= 0.0 || back >= 1.0 {
+        return;
+    }
+    let x = e.0 - dir * (1.95 + 7.0 * (1.0 - comes) + 1.5 * back);
+    let high = 1.15 * eo(seg(comes, 0.0, 0.25)) * (1.0 - back);
+    Breaker {
+        at: (x, e.1 + 1.0),
+        dir,
+        high,
+        curl: 0.9,
+        t: s.t,
+        seed: s.seed + 21,
+        cols: SEA,
+    }
+    .draw(fx);
+    let t = s.since(touches);
+    fx.splash(up((e.0 - 0.95 * dir, e.1 + 0.4), MID), Some(if dir > 0.0 { 2.4 } else { 0.7 }), t, 0.5, 3, 4.0, WATER, s.seed + 22);
+}
+
+fn hang_ten(fx: &mut Fx, s: &Strike) {
+    let own: Vec<&Blow> = s.blows.iter().filter(|b| b.kind == HitKind::Own).collect();
+    let first = own.first().map_or(s.to, |b| b.at);
+    let dir = if first.0 >= s.me.0 { 1.0 } else { -1.0 };
+    // the tide goes out
+    let out = s.on(-4.0, -3.3);
+    if out < 1.0 {
+        let x = lerp(first.0 + 5.0 * dir, s.me.0 - 6.0 * dir, eio(out));
+        tide_line(fx, x, s.page.1, 0.24, 1.0, s.seed);
+    }
+    blip(fx, s, first, dir, BLIP);
+    // the wave, and its shadow before it
+    let wave = giant(s, first, dir);
+    if s.b > RISES && s.b < GONE {
+        let dark = s.on(-2.0, HANGS_ON) * (1.0 - s.on(0.0, 1.0));
+        let x = wave.at.0 + dir * 0.5 * wave.high;
+        for i in 0..4 {
+            let w = 4.0 + 2.2 * f64::from(i);
+            fx.paper().poly(&[(x, -1.0), (x + dir * w, -1.0), (x + dir * (w + 1.5), s.page.1 + 1.0), (x, s.page.1 + 1.0)], INK, 0.10 * dark);
+        }
+        wave.draw(fx);
+    }
+    // its own ones float up on it, and nothing happens to them
+    for m in s.mates.iter().filter(|m| m.ball != s.who) {
+        let u = seg((wave.at.0 - m.at.0) * dir, -0.55 * GIANT, 1.1 * GIANT);
+        if s.b > RISES && u > 0.0 && u < 1.0 {
+            fx.pose(m.ball, Pose { off: (0.5 * dir * bump(u), -1.2 * bump(u)), lift: 1.5 * bump(u), roll: 16.0 * sin(TAU * u), ..Pose::REST });
+        }
+    }
+    // the Ukulele: in the barrel, out to the nose of its board, and out of it as the lip comes down
+    let mut r = Rider::on((s.me.0, s.me.1 - 0.9), dir);
+    let tube = (wave.at.0 + 0.68 * GIANT * dir, wave.at.1 - 0.17 * GIANT - 1.75);
+    r.toes = eio(s.on(-1.4, HANGS_ON));
+    if s.b < RISES + 0.3 {
+        let up_ = eo(s.on(-2.95, -2.6));
+        r.at = along(s.me, r.at, up_);
+        r.legs = lerp(-0.7, 0.45, up_);
+        r.left = pop(s.on(-2.9, -2.5));
+    } else if s.b < GONE - 0.2 {
+        let rides = eio(s.on(RISES + 0.3, -0.9));
+        r.at = along(r.at, tube, rides);
+        r.pitch = 0.22 * bump(rides) + 0.05 * sin(s.t * 5.0);
+        if s.b > 0.0 {
+            let there = (first.0 - 0.25 * GIANT * dir, tube.1);
+            let u = s.on(0.0, 1.7);
+            r.at = (there.0 + 15.0 * dir * u * (0.5 + 0.5 * u), there.1 + 1.6 * eio(s.on(0.0, 0.5)));
+            r.pitch = 0.14 * sin(TAU * u);
+            fx.streaks(up((r.at.0 - 2.4 * dir, r.at.1 + 1.6), LOW + 0.3), if dir > 0.0 { 0.0 } else { PI }, 3.0, 0.8, FOAM, 0.9 * (1.0 - u));
+        }
+    } else {
+        // once round the world, and home on the ripple
+        let u = s.on(GONE - 0.2, 4.0);
+        let far = s.me.0 - 11.0 * dir;
+        r.toes = 0.0;
+        r.at = (lerp(far, s.me.0, eo(u)), r.at.1);
+        r.pitch = 0.08 * sin(s.t * 6.0);
+        let off = s.on(3.8, 4.2);
+        r.at.1 = lerp(r.at.1, s.me.1, off);
+        r.legs = lerp(0.45, -0.7, off);
+        r.left = 1.0 - off;
+        Breaker {
+            at: (r.at.0 - 1.6 * dir, r.at.1 + 2.0),
+            dir,
+            high: 1.6 * (1.0 - eo(off)),
+            curl: 0.4,
+            t: s.t,
+            seed: s.seed + 23,
+            cols: SEA,
+        }
+        .draw(fx);
+    }
+    r.draw(fx, s);
+    // and behind it, on a stump it has found somewhere, the crab
+    if s.b > -0.5 && s.b < GONE {
+        let (p, a) = wave.on_its_back(0.36);
+        let mut t = Tool::new(Place::facing(up((p.0, p.1 - 0.35), LOW + 0.3), -0.7 * a * dir).scaled(dir, 1.0));
+        board(&mut t, (0.0, 0.0), 0.3);
+        fx.tool(t);
+        crab(fx, (p.0, p.1 - 0.3), LOW + 0.35, -0.7 * a * dir, dir, 1.15, 0.0, 1.0);
+    }
+    // whoever is under it goes round and round in it, and comes down where it was
+    for (i, b) in own.iter().enumerate() {
+        if b.landed() {
+            fx.crown(up(b.at, LOW + 0.3), 2.8, seg(b.age, 0.0, 0.7), WATER, s.seed + 24 + i as u64);
+            if !b.popped {
+                let u = seg(b.age, 0.0, (2.6 - 0.5 * b.slot as f64).max(1.2) * s.beat);
+                fx.pose(
+                    b.ball,
+                    Pose {
+                        off: (2.6 * dir * sin(TAU * u) * (1.0 - u), -2.0 * bump(u)),
+                        lift: 4.0 * bump(u),
+                        roll: dir * 720.0 * eio(u),
+                        ..Pose::REST
+                    },
+                );
+            }
+        } else if s.b > -1.9 {
+            // it looks up
+            let u = s.on(-1.9, -0.8);
+            fx.pose(
+                b.ball,
+                Pose {
+                    off: (0.45 * dir * u + 0.05 * u * sin(s.t * 55.0 + i as f64), 0.0),
+                    squash: -0.10 * u,
+                    ..Pose::REST
+                },
+            );
+        }
+    }
+    let nudged = fade(s.since(BLIP), 0.35);
+    if let (Some(b), true) = (own.first(), nudged > 0.0) {
+        fx.pose(b.ball, Pose { off: (0.18 * dir * nudged, 0.0), roll: 9.0 * dir * nudged, ..Pose::REST });
+    }
+    // the same ripple once more: and now they all jump
+    blip(fx, s, first, dir, AGAIN);
+    let u = s.on(AGAIN, AGAIN + 0.7);
+    if u > 0.0 && u < 1.0 {
+        for foe in s.foes.iter().filter(|f| !s.blows.iter().any(|b| b.popped && b.ball == f.ball)) {
+            let k = 0.8 + 0.4 * rnd(s.seed, 30 + foe.ball as u64);
+            fx.pose(foe.ball, Pose { off: (0.0, -1.0 * k * bump(u)), lift: 4.2 * k * bump(u), roll: 20.0 * dir * sin(TAU * u), ..Pose::REST });
+        }
+    }
+}
+
+/// A line of foam down the whole page at `x`, `w` wide.
+fn tide_line(fx: &mut Fx, x: f64, tall: f64, w: f64, a: f64, seed: u64) {
+    let pts: Vec<P> = (0..=22u64)
+        .map(|i| {
+            let y = tall * i as f64 / 22.0;
+            (x + 0.5 * sin(0.9 * y + rnd(seed, 1) * TAU) + 0.35 * sin(2.3 * y), y)
+        })
+        .collect();
+    fx.paper().stroke(&pts, 1.8 * w, 1.8 * w, INK, 0.5 * a).stroke(&pts, w, w, FOAM, a);
+}
+
+/// How far the water came stays on the page, and a starfish's print.
+fn tide_mark(fx: &mut Fx, s: &Strike) {
+    let since = s.now / s.beat;
+    let a = 0.4 * seg(since, 1.0, 2.0);
+    let to = s.to.0 + 4.0 * s.dir();
+    let mut pen = fx.stain();
+    for (k, col) in [(0.0, BODY), (0.7, TEAL)] {
+        let pts: Vec<P> = (0..=22u64)
+            .map(|i| {
+                let y = s.page.1 * i as f64 / 22.0;
+                (to + k + 0.6 * sin(0.8 * y + rnd(s.seed, 2) * TAU), y)
+            })
+            .collect();
+        pen.stroke(&pts, 0.16, 0.16, col, a);
     }
 }
