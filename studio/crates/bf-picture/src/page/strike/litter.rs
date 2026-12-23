@@ -22,7 +22,7 @@ use crate::img::Img;
 use crate::page::balls::{Burst, Took, drawn_r};
 use crate::page::glass::{self, NOMINAL};
 use crate::page::lit::{World, glass_lamp};
-use crate::page::{pose, spill};
+use crate::page::{pose, spares, spill};
 
 /// A piece of glass knocked off a ball. Lengths are in balls, times in seconds from when the ball is let go.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,8 +41,8 @@ struct Chip {
     seed: u64,
 }
 
-/// How many chips a blow knocks off by its size, and how many shards a popped ball breaks into: any, and the last one of
-/// the match.
+/// How many chips a blow knocks off by its size, and how many shards a glass bursts into: any, and the last one of the
+/// match.
 const CHIPS: [u64; 3] = [0, 3, 7];
 const SHARDS: (u64, u64) = (14, 18);
 /// How long a popped ball's instrument is in the air, seconds, and when it starts to go.
@@ -75,7 +75,7 @@ const SHAKEN: (u64, (f64, f64), f64, f64, f64) = (6, (0.03, 0.38), 0.10, 2.0, 0.
 fn chips(b: &Took) -> impl Iterator<Item = Chip> {
     let (seed, way, above) = (b.seed, b.way, b.above);
     let r = move |i: u64, k: u64| rnd(seed, 3000 + 16 * i + k);
-    let n = if b.popped || b.shielded || b.from <= b.to {
+    let n = if b.bursts() || b.shielded || b.from <= b.to {
         0
     } else {
         CHIPS[b.size as usize]
@@ -97,11 +97,11 @@ fn chips(b: &Took) -> impl Iterator<Item = Chip> {
     })
 }
 
-/// The shards the ball breaks into that the blow `b` pops: all round, farther the way it was driven.
+/// The shards the glass breaks into that the blow `b` bursts: all round, farther the way it was driven.
 fn shards(b: &Took) -> impl Iterator<Item = Chip> {
     let (seed, way, above) = (b.seed, b.way, b.above);
     let r = move |i: u64, k: u64| rnd(seed, 4000 + 16 * i + k);
-    let n = match (b.popped, b.last) {
+    let n = match (b.bursts(), b.last) {
         (false, _) => 0,
         (true, false) => SHARDS.0,
         (true, true) => SHARDS.1,
@@ -152,11 +152,11 @@ fn slabs(b: &Burst) -> impl Iterator<Item = Chip> {
 
 /// How the frame lays the page: how many pixels a ball is, and how thick its lines are.
 #[derive(Clone, Copy)]
-pub(super) struct Scale {
-    pub(super) rp: f64,
-    pub(super) line: f64,
+pub(crate) struct Scale {
+    pub(crate) rp: f64,
+    pub(crate) line: f64,
     /// How lit the room is.
-    pub(super) room: f64,
+    pub(crate) room: f64,
 }
 
 impl Scale {
@@ -242,7 +242,7 @@ pub(crate) fn over(arr: &mut Img<f32>, w: &World) {
         for shard in shards(b).filter(|s| free < s.flies) {
             glint(arr, &shard, c, free, mix(col, WHITE, 0.22), scale, z);
         }
-        if free < GUSH && !b.above && !b.popped && b.from > b.to {
+        if free < GUSH && !b.above && !b.bursts() && b.from > b.to {
             let off = (w.balls.iter().zip(&w.stances))
                 .find(|(ball, _)| ball.ball == i)
                 .map_or((0.0, 0.0), |(_, s)| s.off);
@@ -260,7 +260,7 @@ pub(crate) fn over(arr: &mut Img<f32>, w: &World) {
         for one in spill::drops(b) {
             let u = free / one.flies;
             if u < 1.0 {
-                let from = if b.popped { 0.5 } else { 0.9 };
+                let from = if b.bursts() { 0.5 } else { 0.9 };
                 let at = out(c, one.way, from + (one.far - from) * u, z);
                 let high = 4.0 * one.high * u * (1.0 - u) * scale.rp;
                 // (its tail follows it, up and over)
@@ -279,13 +279,16 @@ pub(crate) fn over(arr: &mut Img<f32>, w: &World) {
                 );
             }
         }
+        let side = d.m().balls[i].side.index();
+        if b.broke > 0 {
+            spares::toss(arr, w, side, c, free, scale);
+        }
         if b.popped && free < THROWN.0 {
             let u = free / THROWN.0;
             let size = 1.0 + 2.0 * sin((1.15 * u).min(1.0) * PI / 2.0);
             let up = (5.8 * u - 2.3 * u * u) * scale.rp;
             let ahead = if b.above { 0.0 } else { cos(b.way) };
             let at = (c.0 + (2.7 * ahead - 0.77) * u * scale.rp, c.1 + 1.15 * u * scale.rp);
-            let side = d.m().balls[i].side.index();
             glass::bare(
                 arr,
                 &d.pic.scene.instruments[side],

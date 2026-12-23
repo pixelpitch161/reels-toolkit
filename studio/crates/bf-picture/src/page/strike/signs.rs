@@ -211,11 +211,11 @@ pub(crate) fn over(arr: &mut Img<f32>, w: &World) {
     for &of in &all {
         let seed = d.m().seed ^ of.ball as u64;
         for h in lives.healed(of.ball).iter().filter(|h| !w.struck.wears(of.ball, h.t)) {
-            pour(arr, &of, now - h.t, lives.level(of.ball, now).0);
+            pour(arr, &of, now - h.t, lives.drink(of.ball, now).0);
         }
         if balls::low(d, of.ball, now) {
             sweat(arr, &of, now / beat);
-            if lives.level(of.ball, now).0 <= GOING {
+            if lives.drink(of.ball, now).0 <= GOING {
                 ticks(arr, &of);
             }
         }

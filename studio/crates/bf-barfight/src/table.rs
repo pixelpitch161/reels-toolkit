@@ -1279,23 +1279,23 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Tenor Sax (Saxes): Crowd pleaser, a volley
+    // Tenor Sax (Saxes): Finders keepers, steals the target ring and smashes it over the enemy; its pieces fly on
     Kit {
         fighter: "TENOR SAX",
         attack: Attack {
-            name: "Crowd pleaser",
+            name: "Finders keepers",
             flight: Flight::Straight,
             landing: Landing::Split,
             beats: &[(0, 1.0)],
             lobs: false,
         },
         specials: [
-            // WALK THE BAR: three honks walking along a line of balls
+            // MY KIDS!: its goslings cuddle up to the enemy: it charges, and two of them charge after it
             Special {
                 level: Level::Lv2,
-                name: "WALK THE BAR",
+                name: "MY KIDS!",
                 form: Form::ThreeShots,
-                beats: &[(0, 0.7), (2, 0.7), (4, 0.7)],
+                beats: &[(0, 1.3), (2, 0.4), (4, 0.4)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -1303,12 +1303,12 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SUBTONE: a hush, then two shots twice as hard
+            // DO NOT FEED: toast on the enemy's head: every goose there is on the one, a gosling for the last crumb on three
             Special {
                 level: Level::Lv3,
-                name: "SUBTONE",
+                name: "DO NOT FEED",
                 form: Form::TwoShots,
-                beats: &[(0, 0.5), (2, 1.3)],
+                beats: &[(0, 1.3), (4, 0.5)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -1316,10 +1316,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // STAGE DIVE: leaps over all cover and crashes down with a ring
+            // MINE NOW: a goose too big for the page snaps the enemy up, swallows it and lays it again as an egg
             Special {
                 level: Level::Low,
-                name: "STAGE DIVE",
+                name: "MINE NOW",
                 form: Form::Crash,
                 beats: &[(0, 2.0)],
                 power: 1.25,
@@ -1862,7 +1862,7 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Ukulele (Plucked): Surf’s up, a splash
+    // Ukulele (Plucked): Surf’s up, a wave out of the staff that it rides
     Kit {
         fighter: "UKULELE",
         attack: Attack {
@@ -1873,12 +1873,12 @@ pub(crate) const TABLE: [Kit; 50] = [
             lobs: false,
         },
         specials: [
-            // CHUNK: a splash ring where it lands
+            // FACEPALM: a bent palm tree slaps, and its coconuts come down all round, one on the slapped ball too
             Special {
                 level: Level::Lv2,
-                name: "CHUNK",
+                name: "FACEPALM",
                 form: Form::BigRing,
-                beats: &[(0, 1.7)],
+                beats: &[(0, 1.3), (2, 0.4)],
                 power: 1.0,
                 ignore_cover: false,
                 weaken: false,
@@ -1886,10 +1886,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // SPEED STRUM: two waves, on the one and on two
+            // FLOOR IS LAVA: it jumps on the enemy, and a beat later it has ridden it over the lava like a surfboard
             Special {
                 level: Level::Lv3,
-                name: "SPEED STRUM",
+                name: "FLOOR IS LAVA",
                 form: Form::TwoShots,
                 beats: &[(0, 0.9), (2, 0.9)],
                 power: 1.0,
@@ -1899,10 +1899,10 @@ pub(crate) const TABLE: [Kit; 50] = [
                 flight: None,
                 how: None,
             },
-            // UKE-NADO: a waterspout winds across the enemy side
+            // HANG TEN: a wave as high as the page rolls over the enemy side
             Special {
                 level: Level::Low,
-                name: "UKE-NADO",
+                name: "HANG TEN",
                 form: Form::Wave,
                 beats: &[(0, 1.0)],
                 power: 1.25,
@@ -2240,47 +2240,47 @@ pub(crate) const TABLE: [Kit; 50] = [
         ],
         power: 1.0,
     },
-    // Timpani (Percussion): Two kettles, two at once
+    // Timpani (Percussion): Abduction, lifted in its light, dropped on the one, and the cow comes after
     Kit {
         fighter: "TIMPANI",
         attack: Attack {
-            name: "Two kettles",
+            name: "Abduction",
             flight: Flight::Curve,
             landing: Landing::Area { r: 100.0 },
             beats: &[(0, 0.575), (1, 0.575)],
-            lobs: false,
+            lobs: true,
         },
         specials: [
-            // PEDAL SLIDE: the pitch slides up and the ring grows as it goes
+            // HOLY COW: pulled up over all cover, stirred with a cow, and down it comes: a cow, and her landing rings out wide
             Special {
                 level: Level::Lv2,
-                name: "PEDAL SLIDE",
+                name: "HOLY COW",
                 form: Form::BigRing,
                 beats: &[(0, 1.7)],
                 power: 1.0,
-                ignore_cover: false,
+                ignore_cover: true,
                 weaken: false,
                 trick: None,
                 flight: None,
                 how: None,
             },
-            // CROSS-STICKING: crossed sticks: two kettles at once
+            // CROP CIRCLE: comes in over all cover, draws its landing pad in the wheat with the enemy, parks on it, and parks again
             Special {
                 level: Level::Lv3,
-                name: "CROSS-STICKING",
+                name: "CROP CIRCLE",
                 form: Form::TwoShots,
                 beats: &[(0, 0.9), (2, 0.9)],
                 power: 1.0,
-                ignore_cover: false,
+                ignore_cover: true,
                 weaken: false,
                 trick: None,
                 flight: None,
                 how: None,
             },
-            // FULL SET: every kettle: a boom on every enemy ball
+            // MOTHERSHIP: a drum as wide as the page takes every enemy ball away, and they fall out of the sky
             Special {
                 level: Level::Low,
-                name: "FULL SET",
+                name: "MOTHERSHIP",
                 form: Form::EveryBall,
                 beats: &[(0, 0.9)],
                 power: 1.25,

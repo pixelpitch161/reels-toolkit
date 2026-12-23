@@ -11,7 +11,7 @@
 //! - A ball that shoots lights the page round it ([`shooters`]), as dim as a lights-out has the room.
 
 use bf_barfight::page::BALL_R;
-use bf_barfight::world::StatusKind;
+use bf_barfight::world::{StatusKind, shells};
 use bf_barfight::{HitKind, Match, Side};
 
 use super::Draw;
@@ -19,6 +19,7 @@ use super::glass::{self, Drink, Glass};
 use super::lit::{Emitter, HB, World, glass_lamp, lamp, lifted};
 use super::mat::{self, Band, Mat};
 use super::pose::Stance;
+use super::spares;
 use super::strike::{Size, driven, size_of};
 use crate::config::{ease, lerp, ss};
 use crate::img::Img;
@@ -89,10 +90,19 @@ pub(crate) struct Took {
     pub popped: bool,
     pub last: bool,
     pub shielded: bool,
+    /// How many of the ball's glasses it broke, where the ball goes on in the next ([`spares`]).
+    pub broke: usize,
     /// The turn it came in.
     pub turn: usize,
     /// Its own number, for what chance decides.
     pub seed: u64,
+}
+
+impl Took {
+    /// Whether the glass the ball stood in bursts: it pops, or goes on in the next one.
+    pub(crate) fn bursts(&self) -> bool {
+        self.popped || self.broke > 0
+    }
 }
 
 /// HP a ball got back: when, and how full its glass was before it and after it.
@@ -117,6 +127,8 @@ pub(crate) struct Lives {
     took: Vec<Vec<Took>>,
     healed: Vec<Vec<Healed>>,
     spans: Vec<Span>,
+    /// How many glasses each ball has at the start.
+    glasses: usize,
     /// The domes and the blocks of ice that burst.
     burst: Vec<Burst>,
     /// What flew on from a ball that was hit to the next.
@@ -249,6 +261,7 @@ impl Lives {
             took,
             healed,
             spans,
+            glasses: glasses(m),
             burst,
             flung,
         }
@@ -260,14 +273,47 @@ impl Lives {
     }
 
     /// The blows that marked the glass the ball `ball` has at the video's time `now`, in order: a ball that was brought
-    /// back into the match has a new one.
+    /// back into the match has a new one, and one that goes on in its next glass.
     pub(crate) fn marks(&self, ball: usize, now: f64) -> &[Took] {
         let took = self.took(ball);
         let back = (self.out.get(ball).into_iter().flatten())
             .map(|&(_, back)| back)
             .filter(|&back| back <= now)
             .fold(f64::NEG_INFINITY, f64::max);
-        &took[took.partition_point(|b| b.t < back)..]
+        let burst = (took.iter().rposition(|b| b.broke > 0 && b.t + b.held <= now)).map_or(0, |i| i + 1);
+        &took[took.partition_point(|b| b.t < back).max(burst)..]
+    }
+
+    /// How many glasses the ball `ball` has in hand at the video's time `now`, besides the one it stands in.
+    pub(crate) fn spare(&self, ball: usize, now: f64) -> usize {
+        let broke: usize = (self.took(ball).iter())
+            .take_while(|b| b.t + b.held <= now)
+            .map(|b| b.broke)
+            .sum();
+        (self.glasses - 1).saturating_sub(broke)
+    }
+
+    /// How long ago the last glass of the ball `ball` burst that it went on from in the next one, seconds at the video's
+    /// time `now`, if one has.
+    pub(crate) fn shed(&self, ball: usize, now: f64) -> Option<f64> {
+        (self.took(ball).iter().rev())
+            .filter(|b| b.broke > 0)
+            .map(|b| now - b.t - b.held)
+            .find(|&t| t >= 0.0)
+    }
+
+    /// How full the glass is that the ball `ball` stands in at the video's time `now`, and how full the slice it is just
+    /// losing still shows it, 0 to 1 each: its share of the ball's HP ([`Lives::level`]), all of them for a ball that has
+    /// no other glass.
+    pub(crate) fn drink(&self, ball: usize, now: f64) -> (f64, f64) {
+        let (level, old) = self.level(ball, now);
+        // (one that was brought back with less HP than its spares hold stands in its last)
+        let all = self.glasses as f64;
+        let spare = (self.spare(ball, now) as f64)
+            .min((level * all - 1e-9).ceil() - 1.0)
+            .max(0.0);
+        let of = |share: f64| (share * all - spare).clamp(0.0, 1.0);
+        (of(level), of(old))
     }
 
     /// When the ball `ball` got HP back, in order.
@@ -327,6 +373,16 @@ impl Lives {
     }
 }
 
+/// How many glasses each ball of the match `m` has at its start, the one it stands in and its spares.
+fn glasses(m: &Match) -> usize {
+    1 + usize::from(shells((m.balls.len() / 2) as u8))
+}
+
+/// How much HP one glass of the ball `ball` of the match `m` holds: what a blow's size is measured by.
+pub(crate) fn a_glass(m: &Match, ball: usize) -> f64 {
+    m.balls[ball].hp0 / glasses(m) as f64
+}
+
 /// The blows each ball of the match `m` took and the HP it got back, each list in time.
 fn hp_told(m: &Match) -> (Vec<Vec<Took>>, Vec<Vec<Healed>>) {
     let n = m.balls.len();
@@ -342,6 +398,10 @@ fn hp_told(m: &Match) -> (Vec<Vec<Took>>, Vec<Vec<Healed>>) {
             _ => None,
         }));
         done.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let shells_off = |ball: usize, t: f64| {
+            let off = |st: &&bf_barfight::Status| st.what == StatusKind::Shell && st.ball == ball && st.t == t;
+            turn.status.iter().filter(off).count()
+        };
         for (t, ball, what) in done {
             let all = m.balls[ball].hp0.max(1.0);
             let from = (hp[ball] / all).clamp(0.0, 1.0);
@@ -360,17 +420,22 @@ fn hp_told(m: &Match) -> (Vec<Vec<Took>>, Vec<Vec<Healed>>) {
                     let (way, above) = driven(m, of, h);
                     let on_one = (h.t - turn.t_one).abs() < 1e-6 && super::camera::lands(turn);
                     let nth = took[ball].len() as u64;
+                    // (of several blows at once the last one breaks the glass: the others' cracks are in the old one)
+                    if let Some(b) = took[ball].last_mut().filter(|b: &&mut Took| b.t == t) {
+                        b.broke = 0;
+                    }
                     took[ball].push(Took {
                         t,
                         held: if on_one { stop } else { 0.0 },
                         way,
                         above,
-                        size: size_of(of, h, all),
+                        size: size_of(of, h, a_glass(m, ball)),
                         from,
                         to: (hp[ball] / all).clamp(0.0, 1.0),
                         popped: h.popped,
                         last: h.popped && Some(h.t) == m.t_ko,
                         shielded: h.shielded,
+                        broke: shells_off(ball, t),
                         turn: k,
                         seed: m.seed.wrapping_mul(0x9E37_79B9) ^ ((k as u64) << 20) ^ (ball as u64 * 97 + nth * 13),
                     });
@@ -401,7 +466,7 @@ pub(crate) struct PageBall {
 /// Every ball standing on the page at the frame's picture time, in ball order, each in its place: on the page
 /// ([`super::cards::on_page`]: the match has begun) and not popped. Where they stand
 /// in the frame, moved by what happens to them, is [`super::pose::stand`]'s.
-pub(crate) fn on_page(d: &Draw) -> Vec<PageBall> {
+pub(crate) fn on_page(d: &Draw, now: f64) -> Vec<PageBall> {
     let (p, r) = (d.p, drawn_r(d.z()));
     let lives = &d.pic.scene.lives;
     (d.m().balls.iter().enumerate())
@@ -410,7 +475,7 @@ pub(crate) fn on_page(d: &Draw) -> Vec<PageBall> {
             ball: i,
             side: b.side,
             at: (b.x, b.y),
-            r,
+            r: r * spares::size(lives.spare(i, now)),
             lift: 0.0,
         })
         .collect()
@@ -422,9 +487,10 @@ pub(crate) fn draw(arr: &mut Img<f32>, w: &World) {
     let d = w.d;
     let lives = &d.pic.scene.lives;
     let room = glass_lamp(w.dim);
+    spares::draw(arr, w);
     for (b, s) in w.balls.iter().zip(&w.stances) {
-        let (level, old) = level(d, b.ball, w.now);
-        let (taken, maybe) = forecast(d, b.ball, w.now, level);
+        let (level, old) = drink(d, b.ball, w.now);
+        let (taken, maybe) = forecast(d, b.ball, w.now, level, a_glass(d.m(), b.ball));
         let cracks = glass::cracks(lives.marks(b.ball, w.now), w.now);
         let (along, across) = s.sides();
         glass::paint(
@@ -447,7 +513,7 @@ pub(crate) fn draw(arr: &mut Img<f32>, w: &World) {
                 along,
                 across,
                 turn: s.turn,
-                size: 1.0,
+                size: if spares::empty(d, b.ball, w.now) { 0.0 } else { 1.0 },
                 white: s.white,
                 cracks: &cracks,
                 faded: weakened(d, b.ball),
@@ -473,7 +539,7 @@ pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]
     (m.balls.iter().enumerate())
         .map(|(i, b)| {
             let (level, old) = level(d, i, now);
-            let (taken, maybe) = forecast(d, i, now, level);
+            let (taken, maybe) = forecast(d, i, now, level, b.hp0);
             let lit = (standing.iter().zip(stances))
                 .find(|(s, _)| s.ball == i)
                 .map_or(0.0, |(_, s)| if low(d, i, now) { s.lit.max(flash) } else { s.lit });
@@ -492,6 +558,7 @@ pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]
                     gold: gold(d, i, now),
                     taken,
                     maybe,
+                    glasses: lives.glasses,
                 },
                 rest: lives.popped(i, now).map_or(0.0, |t| rest(now - t, beat)),
             }
@@ -502,12 +569,21 @@ pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]
 /// From how much drink down a ball is low.
 const LOW: f64 = 0.20;
 
-/// How full the ball `ball`'s glass is at the video's time `now`, and how full the slice it is just losing still shows it
-/// ([`Lives::level`]); a winner's glass fills up again in a bar.
+/// How much of its HP the ball `ball` has at the video's time `now`, and how much the slice it is just losing still shows
+/// ([`Lives::level`]): what its mat's band tells; a winner's fills up again in a bar.
 pub(crate) fn level(d: &Draw, ball: usize, now: f64) -> (f64, f64) {
-    let (level, old) = d.pic.scene.lives.level(ball, now);
+    filled(d, ball, now, d.pic.scene.lives.level(ball, now))
+}
+
+/// The same of the glass it stands in ([`Lives::drink`]).
+pub(crate) fn drink(d: &Draw, ball: usize, now: f64) -> (f64, f64) {
+    filled(d, ball, now, d.pic.scene.lives.drink(ball, now))
+}
+
+/// The level and the slice `of` as a winner's fill up again.
+fn filled(d: &Draw, ball: usize, now: f64, of: (f64, f64)) -> (f64, f64) {
     let full = cheers(d, ball, now).map_or(0.0, |t| ss(0.0, d.bar(), t));
-    (level + (1.0 - level) * full, old + (1.0 - old) * full)
+    (of.0 + (1.0 - of.0) * full, of.1 + (1.0 - of.1) * full)
 }
 
 /// How long the ball `ball` has been cheering at the video's time `now`, seconds, if its side has won: from a beat after
@@ -523,19 +599,22 @@ fn gold(d: &Draw, ball: usize, now: f64) -> f64 {
     cheers(d, ball, now).map_or(0.0, |t| ss(0.0, d.bar() / 8.0, t))
 }
 
-/// Whether the ball `ball` is low at the video's time `now` (a fifth of its drink or less is left), and nothing else is
-/// being said about it: nobody aims at it (the target's ring stands there) and no blow is landing on it.
+/// Whether the ball `ball` is low at the video's time `now` (a fifth of the drink in its last glass or less is left), and
+/// nothing else is being said about it: nobody aims at it (the target's ring stands there) and no blow is landing on it.
 pub(crate) fn low(d: &Draw, ball: usize, now: f64) -> bool {
-    let (level, old) = level(d, ball, now);
+    if d.pic.scene.lives.spare(ball, now) > 0 {
+        return false;
+    }
+    let (level, old) = drink(d, ball, now);
     let aimed = (d.m().turns.iter())
         .any(|t| t.aim.as_ref().is_some_and(|a| a.ball == ball) && (t.t_aim..t.t_one + 0.6).contains(&now));
     level > 0.0 && level <= LOW && old - level < 0.01 && !aimed
 }
 
-/// What the shot aimed at the ball `ball` takes of its drink at the video's time `now`, shares of its glass, of the
-/// `level` it holds: for sure, and besides that perhaps (r07 3.10: will it pop?). It is read off the drink and the mat
+/// What the shot aimed at the ball `ball` takes at the video's time `now`, shares of `all` HP (its glass's, or its own) of
+/// which it has `level`: for sure, and besides that perhaps (r07 3.10: will it pop?). It is read off the drink and the mat
 /// from the aim's second beat until the first blow lands; what may go blinks, there for the first half of every beat.
-fn forecast(d: &Draw, ball: usize, now: f64, level: f64) -> (f64, f64) {
+fn forecast(d: &Draw, ball: usize, now: f64, level: f64, all: f64) -> (f64, f64) {
     let (m, beat) = (d.m(), d.bar() / 4.0);
     let told = (m.turns.iter())
         .find(|t| t.aim.as_ref().is_some_and(|a| a.ball == ball) && (t.t_aim + beat..t.t_one).contains(&now))
@@ -543,7 +622,7 @@ fn forecast(d: &Draw, ball: usize, now: f64, level: f64) -> (f64, f64) {
     let Some([least, most]) = told else {
         return (0.0, 0.0);
     };
-    let all = m.balls[ball].hp0.max(1.0);
+    let all = all.max(1.0);
     let (least, most) = ((least / all).min(level), (most / all).min(level));
     let there = (now / beat).rem_euclid(1.0) < 0.5;
     (least, if there { most - least } else { 0.0 })

@@ -323,14 +323,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "TENOR SAX",
         winds: [
-            // Crowd pleaser
-            Wind::from(&[A1, A2], A4),
-            // WALK THE BAR
-            Wind::from(&[A1, A2], A3),
-            // SUBTONE
-            Wind::from(&[A1], A3N),
-            // STAGE DIVE
-            Wind::by_path(&[A1]),
+            // Finders keepers
+            Wind::from(&[A1, A3, A4], A2),
+            // MY KIDS!
+            Wind::from(&[A1, A1N, A2, A4], A4N),
+            // DO NOT FEED
+            Wind::from(&[A1, A3, A3N, A4], A2),
+            // MINE NOW
+            Wind::from(&[A1, A2, A3], A4N),
         ],
     },
     Row {
@@ -467,12 +467,12 @@ pub(super) const WINDS: [Row; 50] = [
         fighter: "UKULELE",
         winds: [
             // Surf’s up
-            Wind::by_path(&[A1]),
-            // CHUNK
-            Wind::from(&[A2, A3], A4),
-            // SPEED STRUM
-            Wind::from(&[A1, A2, A3], A4),
-            // UKE-NADO
+            Wind::by_path(&[A1, A1N]),
+            // FACEPALM
+            Wind::from(&[A1, A2, A3, A4], A4N),
+            // FLOOR IS LAVA
+            Wind::from(&[A1, A1N], A2),
+            // HANG TEN
             Wind::from(&[A1, A2], A3),
         ],
     },
@@ -557,14 +557,14 @@ pub(super) const WINDS: [Row; 50] = [
     Row {
         fighter: "TIMPANI",
         winds: [
-            // Two kettles
-            Wind::from(&[A1, A2, A3, A4], A4),
-            // PEDAL SLIDE
-            Wind::from(&[A1, A2, A3, A4], A2),
-            // CROSS-STICKING
-            Wind::from(&[A1, A2, A3], A4),
-            // FULL SET
-            Wind::from(&[A1, A2, A3, A4], A3),
+            // Abduction
+            Wind::from(&[A1N, A2, A3], A2N),
+            // HOLY COW
+            Wind::from(&[A1N, A2, A3N, A4], A2N),
+            // CROP CIRCLE
+            Wind::from(&[A1N, A2, A3, A4], A2N),
+            // MOTHERSHIP
+            Wind::from(&[A1N, A2, A3, A3N], A2),
         ],
     },
     Row {

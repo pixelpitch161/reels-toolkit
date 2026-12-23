@@ -19,7 +19,7 @@ use bf_picture::page::strike::geom::{
 };
 use bf_picture::page::strike::{
     Act, Blow, Col, Fx, HIGH, Hit, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn,
-    colour, hex, jolt, land, mix, up,
+    hex, jolt, land, mix, up,
 };
 
 /// The show.
@@ -28,12 +28,8 @@ pub const SHOW: Show = Show {
         star: 1.45,
         ..Hit::FULL
     }),
-    lv2: Act::new(wa_wa).marks(prints).hit(Hit { star: 0.0, ..Hit::FULL }),
-    lv3: Act::new(derby_hat).marks(flat_hat).hit(Hit {
-        star: 0.0,
-        dust: 1.6,
-        ..Hit::FULL
-    }),
+    lv2: Act::new(wa_wa).marks(prints),
+    lv3: Act::new(derby_hat).marks(flat_hat).hit(Hit { dust: 1.6, ..Hit::FULL }),
     low: Act::new(stop_time).marks(crumbs).hit(Hit::NONE),
     wears: Some(worn),
 };
@@ -439,16 +435,6 @@ fn helm(fx: &mut Fx, at: P3, roll: f64, k: f64, flat: f64, nod: f64) {
 const WAS: [f64; 3] = [-2.0, -1.5, -0.5];
 
 fn wa_wa(fx: &mut Fx, s: &Strike) {
-    // (the star is its own: the shared one of a special comes with a frame of ink, and the page must not flash)
-    for b in &s.blows {
-        // (on a dome it stands on the dome, in ice)
-        let (at, col) = if b.shielded {
-            (polar(b.at, b.way + PI, 1.8), hex(0xa8e2ff))
-        } else {
-            (b.rim, colour(s, b, None))
-        };
-        fx.star(up(at, LOW), 1.35, col, b.now, s.seed + 70 + b.i as u64);
-    }
     let domes = || s.given.iter().filter(|g| g.what == Wear::Shield);
     let wa = WAS
         .map(|b| eo(seg(s.b, b, b + 0.12)) * (1.0 - ei(seg(s.b, b + 0.18, b + 0.42))))

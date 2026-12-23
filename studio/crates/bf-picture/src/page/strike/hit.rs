@@ -166,7 +166,7 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
     let free = b.now - b.held;
     if let HitKind::Chord(notes) = b.kind {
         chord(fx, b, notes, hit, &heat);
-        if b.popped {
+        if b.popped || b.shell {
             rings(fx, s, b, k, &heat, free);
             burst_open(fx, b, free, seed);
         }
@@ -174,7 +174,8 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
     }
     // (what comes later in the bar has no standstill: its star starts on its second drawing)
     let t = if b.held > 0.0 { b.now } else { b.now + burst::DRAWN[0] };
-    let plain = match (b.popped, b.last) {
+    let bursts = b.popped || b.shell;
+    let plain = match (bursts, b.last) {
         (true, true) => POPS.1,
         (true, false) => POPS.0,
         _ => STARS[size],
@@ -223,7 +224,7 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
     if hit.dust > 0.0 {
         dust(fx, b, touch, hit.dust, seed);
     }
-    if b.popped {
+    if bursts {
         burst_open(fx, b, free, seed);
     }
     if b.friendly && b.now < BLINKS.0 && (b.now / BLINKS.1) as i64 % 2 == 0 {
@@ -244,15 +245,16 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
             },
         );
     }
-    if hit.jolt > 0.0 && (!b.popped || free < 0.0) {
+    // (a glass that has burst is not knocked any more: the next one comes, [`crate::page::spares`])
+    if hit.jolt > 0.0 && (!bursts || free < 0.0) {
         fx.pose(b.ball, jolt(b, k.min(1.25) * hit.jolt));
     }
 }
 
-/// How far out the ring of a blow of the size `size` runs, balls: that of one that pops its ball, or that is the match's
+/// How far out the ring of a blow of the size `size` runs, balls: that of one that bursts a glass, or that is the match's
 /// last, runs farther.
-pub(crate) fn ring_reach(size: Size, popped: bool, last: bool) -> f64 {
-    match (popped, last) {
+pub(crate) fn ring_reach(size: Size, bursts: bool, last: bool) -> f64 {
+    match (bursts, last) {
         (true, true) => POP_RINGS.1,
         (true, false) => POP_RINGS.0,
         _ => RINGS[size as usize],
@@ -260,12 +262,13 @@ pub(crate) fn ring_reach(size: Size, popped: bool, last: bool) -> f64 {
 }
 
 /// The ring that runs out over the page from the ball the blow `b` struck, `free` seconds after it was let go, `k`
-/// times as far as the blow's size says; a big blow's has a second one in it, a popped ball's is its own colour, and the
+/// times as far as the blow's size says; a big blow's has a second one in it, a burst glass's is its own colour, and the
 /// paper shivers under it.
 fn rings(fx: &mut Fx, s: &Strike, b: &Blow, k: f64, heat: &[V3; 3], free: f64) {
     let own = heats(b.glass);
-    let reach = ring_reach(b.size, b.popped, b.last);
-    let (runs, reach, wide, heat, inner) = match (b.popped, b.last) {
+    let bursts = b.popped || b.shell;
+    let reach = ring_reach(b.size, bursts, b.last);
+    let (runs, reach, wide, heat, inner) = match (bursts, b.last) {
         (true, true) => (RUNS.2, reach, (3.0, 8.0), heat, Some((0.60, 0.10, 3.4))),
         (true, false) => (RUNS.1, reach, (1.6, 5.0), &own, Some((0.60, 0.10, 3.4))),
         _ => {
@@ -290,7 +293,7 @@ fn rings(fx: &mut Fx, s: &Strike, b: &Blow, k: f64, heat: &[V3; 3], free: f64) {
             b.at,
             at(share * reach, v),
             px(1.0 + w * (1.0 - u)),
-            &own_or(heat, &own, b.popped),
+            &own_or(heat, &own, bursts),
             keep,
         );
     }
@@ -347,7 +350,7 @@ fn chord(fx: &mut Fx, b: &Blow, notes: u8, hit: &Hit, heat: &[V3; 3]) {
         fx.tint(b.at, (0.9, far), mix(heat[1], heat[0], 0.35), glow);
         fx.flash(up(b.at, 1.9), heat[1], 0.5 * hit.light, far, b.now);
     }
-    if hit.jolt > 0.0 && !b.popped && b.now < shakes {
+    if hit.jolt > 0.0 && !b.popped && !b.shell && b.now < shakes {
         let k = 1.0 - b.now / shakes;
         fx.pose(
             b.ball,
@@ -360,9 +363,9 @@ fn chord(fx: &mut Fx, b: &Blow, notes: u8, hit: &Hit, heat: &[V3; 3]) {
     }
 }
 
-/// The heats of a second ring: the popped ball's own, else the blow's.
-fn own_or(heat: &[V3; 3], own: &[V3; 3], popped: bool) -> [V3; 3] {
-    if popped { *own } else { *heat }
+/// The heats of a second ring: the burst glass's own, else the blow's.
+fn own_or(heat: &[V3; 3], own: &[V3; 3], bursts: bool) -> [V3; 3] {
+    if bursts { *own } else { *heat }
 }
 
 /// The dust the blow `b` knocks out of the paper, `k` as much as its size says: rolling off to both sides of where it
@@ -389,8 +392,8 @@ fn dust(fx: &mut Fx, b: &Blow, touch: P, k: f64, seed: u64) {
     }
 }
 
-/// The ball the blow `b` pops, bursting `free` seconds after it is let go: a second star, in its own colour, where it
-/// stood, and dust. (Its glass, its drink and its instrument are [`super::litter`]'s.)
+/// The glass the blow `b` bursts, `free` seconds after it is let go: a second star, in its own colour, where it stood, and
+/// dust. (Its splinters, its drink and its instrument are [`super::litter`]'s.)
 fn burst_open(fx: &mut Fx, b: &Blow, free: f64, seed: u64) {
     if free < 0.0 {
         return;
@@ -612,13 +615,10 @@ pub fn jolt(b: &Blow, k: f64) -> Pose {
     let k = k.max(0.0);
     if b.now < b.held {
         let odd = if frame % 2 == 1 { 1.0 } else { -1.0 };
-        let shiver = TREMBLE[frame] * k.min(1.2) * if b.popped { 1.25 } else { 1.0 };
-        // (a ball about to burst stays white to the end of it)
-        let white = if b.popped {
-            [1.0, 0.75, 0.75, 0.90][frame]
-        } else {
-            white
-        };
+        let bursts = b.popped || b.shell;
+        let shiver = TREMBLE[frame] * k.min(1.2) * if bursts { 1.25 } else { 1.0 };
+        // (a glass about to burst stays white to the end of it)
+        let white = if bursts { [1.0, 0.75, 0.75, 0.90][frame] } else { white };
         return if b.above {
             Pose {
                 off: (0.67 * shiver, 0.0),

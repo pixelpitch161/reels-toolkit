@@ -36,6 +36,8 @@ const SHADOW: ((f64, f64), f64, f64) = ((2.0, 3.0), 2.4, 0.42);
 /// The ball's shadow on its mat: how far it lies from under the ball, how much farther a ball lifted by its radius has
 /// it, how soft it is and how dark.
 const UNDER: (f64, f64, f64, f64) = (0.13, 0.85, 0.09, 0.46);
+/// How wide a notch in the band is, a share of the mat's half side.
+const NOTCH: f64 = 0.075;
 /// How many dashes the band of side B has where the two sides look alike.
 const DASHES: f64 = 24.0;
 
@@ -66,6 +68,8 @@ pub(crate) struct Band {
     /// The piece the shot in the air will take for sure, and what it may take besides, shares of the band.
     pub taken: f64,
     pub maybe: f64,
+    /// How many glasses the ball's HP are in: a notch cuts the band where one is empty and the next begins.
+    pub glasses: usize,
 }
 
 /// A mat on the page.
@@ -156,6 +160,8 @@ pub(crate) fn lay(paper: &mut Rgb8, covers: &mut [bool], d: &Draw, mats: &[Mat])
         let wide = (BAND * s).max(2.6);
         let line = mix(col, INK, 0.55);
         let rest = REST.map(|(x, y)| (c.0 + x * mat.rest * r / NOMINAL, c.1 + y * mat.rest * r / NOMINAL));
+        // (the way round is eight half sides long)
+        let notched = |u: f64| (1..b.glasses).any(|i| (u - i as f64 / b.glasses as f64).abs() * 8.0 < 0.5 * NOTCH);
         let written = |x: f64, y: f64| mat.rest > 0.0 && near(&rest, (x, y)) < STROKE * mat.rest * r / NOMINAL;
         for y in ys {
             for x in xs.clone() {
@@ -164,7 +170,7 @@ pub(crate) fn lay(paper: &mut Rgb8, covers: &mut [bool], d: &Draw, mats: &[Mat])
                     continue;
                 }
                 covers[y * W + x] = true;
-                let c = if at.off > 0.0 {
+                let c = if at.off > 0.0 || at.off > -wide && notched(at.round) {
                     INK
                 } else if at.off > -wide {
                     let u = at.round;

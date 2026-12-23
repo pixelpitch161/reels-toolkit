@@ -7,7 +7,7 @@
 //!
 //! In Boxing the ring is its violin: it bows the ropes, lets them fire it, saws at them and makes all four scream. Here
 //! the page is: the staff's lines are its strings, and one bow does everything. What is drawn: it salutes with the bow and
-//! throws it like a sabre, and a moment after the clean cut the ball falls open along it and snaps shut; the bow hooks the
+//! throws it like a sabre, and a moment after the clean cut the ball's rind falls open along it and snaps shut; the bow hooks the
 //! staff's five lines and draws them back like rubber bands (Boxing's slingshot), and their notes burst on whom they meet,
 //! full of ink; it saws to and fro on the enemy until it smokes, sparks and burns, and toasts a marshmallow in the fire;
 //! and all its own balls put on ear defenders before a bow as long as the page is high is scraped over the staves: their
@@ -40,10 +40,8 @@ const CUT: Hit = Hit {
     ..Hit::FULL
 };
 
-/// A stroke that rubs: sparks and smoke instead of a star. (Behind the star of a special stands a frame of ink, and the
-/// whole picture flashes.)
+/// A stroke that rubs: sparks and smoke, and no dust.
 const RUB: Hit = Hit {
-    star: 0.0,
     chips: 0.3,
     dust: 0.0,
     ..Hit::FULL
@@ -250,7 +248,7 @@ fn bow_blade(fx: &mut Fx, s: &Strike) {
     let open = eo(seg(age, 0.0, 0.1)) * (1.0 - s.on(2.2, 3.4));
     let long = if shot.on == On::Note { 1.9 } else { 3.2 };
     slit(fx, c, edge, long, 0.075 * open);
-    if let Some(b) = hit.filter(|b| !b.popped && !b.shielded) {
+    if let Some(b) = hit.filter(|b| !b.popped && !b.shell && !b.shielded) {
         melon(fx, s, b, edge);
     }
 }
@@ -321,17 +319,30 @@ fn slit(fx: &mut Fx, c: P, edge: f64, long: f64, wide: f64) {
         .poly(&lens(wide, 0.0), hex(0x1c1018), 1.0);
 }
 
-/// When the cut ball falls open and when it is shut again, in beats after the hit.
+/// When the cut ball falls open and when it is shut again, in beats after the hit; how long before another blow on it it
+/// is shut in any case, and how long it is open at least, else it stays shut.
 const OPENS: f64 = 0.42;
 const SHUTS: f64 = 1.72;
+const AHEAD: f64 = 0.08;
+const AT_LEAST: f64 = 0.35;
 
-/// The ball as it notices: a bright line across the glass first; then it falls open along it, a melon in two halves with
-/// notes for pips, which rock on the page and snap shut again.
+/// How far the halves lie apart, how far each has rolled over to show its flesh, and how big the ball that sits between
+/// them is meanwhile, like the stone in the fruit: its instrument is seen all the time.
+const APART: f64 = 0.62;
+const ROLLED: f64 = 0.5;
+const STONE: f64 = 0.74;
+
+/// The ball as it notices: a bright line across the glass first; then its rind falls open along it, a melon in two halves
+/// with notes for pips, which rock on the page beside it and snap shut again.
 fn melon(fx: &mut Fx, s: &Strike, b: &Blow, edge: f64) {
     let at = jolt(b, 1.0).off;
     let c = (b.at.0 + at.0, b.at.1 + at.1);
     let falls = s.since(OPENS);
-    let shut = s.since(SHUTS);
+    // (a note that joins in, a shot thrown back: whatever strikes it next strikes a whole ball)
+    let next = (s.blows.iter().filter(|x| x.ball == b.ball && x.age < b.age))
+        .map(|x| (b.age - x.age) / s.beat - AHEAD)
+        .fold(SHUTS, f64::min);
+    let shut = s.since(if next < OPENS + AT_LEAST { OPENS } else { next });
     let line = eo(seg(b.now, 0.0, 0.07)) * (1.0 - seg(shut, 0.1, 0.35));
     if falls < 0.0 || shut >= 0.0 {
         // the line the edge went along
@@ -354,9 +365,9 @@ fn melon(fx: &mut Fx, s: &Strike, b: &Blow, edge: f64) {
     }
     // how far the halves have rolled back from each other, showing what is inside
     let open = pop(seg(falls, 0.0, 0.16)) * (1.0 - ei(seg(shut, -0.09, 0.0))) + 0.14 * ring(falls - 0.12, 2.6, 0.5);
-    let tilt = 0.46 * open.max(0.0);
-    let gap = 0.07 * open.clamp(0.0, 1.0);
-    let place = Place::facing(up(c, MID + 0.3), edge);
+    let tilt = ROLLED * open.max(0.0);
+    let gap = APART * open.clamp(0.0, 1.2);
+    let place = Place::facing(up(c, LOW), edge);
     let skin = b.glass;
     for side in [-1.0, 1.0] {
         let mid = side * (gap + tilt);
@@ -391,12 +402,10 @@ fn melon(fx: &mut Fx, s: &Strike, b: &Blow, edge: f64) {
         fx.tool(t);
     }
     fx.splash(up(c, MID + 0.6), None, falls, 0.45, 5, 6.5, FLESH, s.seed + 3);
-    // (its ball lies under one of them meanwhile)
     fx.pose(
         b.ball,
         Pose {
-            size: 0.1,
-            off: polar((0.0, 0.0), edge + PI / 2.0, gap + tilt + 0.5),
+            size: lerp(1.0, STONE, open.clamp(0.0, 1.0)),
             ..Pose::REST
         },
     );

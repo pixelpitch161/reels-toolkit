@@ -11,6 +11,7 @@ use bf_barfight::{Hit as Landed, HitKind, Match, Play, Turn, flight};
 
 use super::geom::{P, angle, dist, polar, seg};
 use crate::camera::V3;
+use crate::page::balls::a_glass;
 use crate::page::lit::lifted;
 use crate::page::{Draw, Leaves, lengths, point_along, ring_of, way_flown};
 
@@ -188,6 +189,9 @@ pub struct Blow {
     /// pop.
     pub popped: bool,
     pub last: bool,
+    /// Whether the glass it hits bursts and the ball goes on in the next one: with one or two balls a side each has more
+    /// than one glass. The ball stays; what its glass does is drawn by the page.
+    pub shell: bool,
     /// Whether a dome took it whole, and broke.
     pub shielded: bool,
     /// Why the ball was hit: the shot itself, its blast, a jump, what flew on from a popped ball, a chord's note.
@@ -540,7 +544,7 @@ pub(crate) fn driven(m: &Match, turn: &Turn, h: &Landed) -> (f64, bool) {
     (from.map_or(0.0, |c| angle(c, at)), true)
 }
 
-/// How big the hit `h` of the turn `turn`'s shot is to a ball of `all` HP: by the share of it that it takes, and a size
+/// How big the hit `h` of the turn `turn`'s shot is to a glass of `all` HP: by the share of it that it takes, and a size
 /// up for the last of three or more. A special's is never small.
 pub(crate) fn size_of(turn: &Turn, h: &Landed, all: f64) -> Size {
     let share = match h.damage / all.max(1.0) {
@@ -584,11 +588,12 @@ fn blows_of(d: &Draw, now: f64, turn: &Turn, hits: &[&Landed], u: f64) -> Vec<Bl
                 },
                 slot: ((h.t - turn.t_one) / eighth).round().max(0.0) as usize,
                 force: (h.damage / 110.0).clamp(0.5, 1.6),
-                size: size_of(turn, h, b.hp0),
+                size: size_of(turn, h, a_glass(m, h.ball)),
                 glass: lifted(d.color(b.side)),
                 friendly: h.friendly,
                 popped: h.popped,
                 last: h.popped && m.t_ko == Some(h.t),
+                shell: (d.pic.scene.lives.took(h.ball).iter()).any(|b| b.broke > 0 && b.t == h.t),
                 shielded: h.shielded,
                 kind: h.kind,
             }
@@ -725,7 +730,7 @@ pub(super) fn worn(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64) -
 
 /// When what the ball `ball` was given at `t0` in the turn `k` ends, and the way the blow that ended it drove, if one
 /// did.
-fn ends(m: &Match, k: usize, ball: usize, what: Wear, t0: f64) -> Option<(f64, Option<f64>)> {
+pub(super) fn ends(m: &Match, k: usize, ball: usize, what: Wear, t0: f64) -> Option<(f64, Option<f64>)> {
     let over = |s: StatusKind| {
         matches!(
             (what, s),

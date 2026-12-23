@@ -25,16 +25,13 @@ use bf_picture::page::strike::{
 pub const SHOW: Show = Show {
     ordinary: Act::new(lever_punch).hit(PUNCH),
     lv2: Act::new(foot_pedal).marks(hobnails).hit(STAMP),
-    lv3: Act::new(seven_levers).marks(knuckles).hit(PUNCHES),
+    lv3: Act::new(seven_levers).marks(knuckles).hit(PUNCH),
     low: Act::new(below_hearing).marks(boarded_up).hit(CELLAR),
     wears: Some(boot_on),
 };
 
 /// A glove full of horsehair.
 const PUNCH: Hit = Hit { dust: 0.6, ..Hit::FULL };
-
-/// Seven of them: with their own stars, for a special's frame of ink in its dark brown would make the whole picture flash.
-const PUNCHES: Hit = Hit { star: 0.0, ..PUNCH };
 
 /// A boot from above.
 const STAMP: Hit = Hit {
@@ -616,9 +613,6 @@ fn seven_levers(fx: &mut Fx, s: &Strike) {
                 thud(fx, q, 1.4, s.since(0.0), s.seed + i as u64);
             }
         }
-    }
-    for (i, b) in s.blows.iter().enumerate() {
-        fx.star(up(b.rim, LOW), 1.5, hex(0xfff2c0), b.now, s.seed + i as u64);
     }
     let kick = fade(s.since(0.0), 0.3) * f64::from(s.b >= 0.0);
     let back = polar((0.0, 0.0), look, -0.45 * kick);

@@ -93,8 +93,9 @@ impl Page {
 
     /// What the page's steps left on the screen by the picture's time: a tear takes the ink within its edge away and
     /// scorches the paper and singes the ink round it ([`burn`]), written cover is fresh ink over whatever was bitten
-    /// under it ([`write`]) from when it is whole, and a later tear bites that in turn.
-    pub(crate) fn settled(&self, d: &Draw) -> Settled {
+    /// under it ([`write`]) from when it is whole, and a later tear bites that in turn. The tears of the turns `cold` burn
+    /// nothing.
+    pub(crate) fn settled(&self, d: &Draw, cold: &[usize]) -> Settled {
         let (m, p, eighth) = (d.pic.m.as_ref(), d.p, d.bar() / 8.0);
         let (bites, paper) = (&d.pic.scene.bites, &d.pic.paper);
         let lens = paper.lens(d.view);
@@ -104,7 +105,7 @@ impl Page {
                 Step::Tear(j) => {
                     let tear = bites.tear(j);
                     if let Some(lens) = lens.as_ref().filter(|_| tear.t() <= p) {
-                        burn(&mut state, tear, d, lens);
+                        burn(&mut state, tear, d, lens, cold.contains(&tear.turn));
                     }
                 }
                 Step::Write { turn, k } => {
@@ -171,21 +172,24 @@ pub(crate) fn span(x0: f64, y0: f64, x1: f64, y1: f64) -> Option<(usize, usize, 
 /// where no bite reached it before) and its ink singed ([`bites::singe`]), and as much of its ink taken away as lies
 /// within the edge (all of it a half pixel inside, none a half pixel outside), the most any bite took. The tear bites
 /// away the rims torn before where it opens the page, and tears its own as far as the page was whole (not bitten open
-/// since it was last written, [`bites::torn`]).
-fn burn(state: &mut Vec<Spot>, tear: Tear, d: &Draw, lens: &Lens) {
+/// since it was last written, [`bites::torn`]). One that is `cold` takes the ink, and leaves the paper as it was.
+fn burn(state: &mut Vec<Spot>, tear: Tear, d: &Draw, lens: &Lens, cold: bool) {
     let (z, paper) = (d.z(), &d.pic.paper);
     tear.on_screen(d.view, bites::BURN.max(0.5 / z), |sx, sy, x, y, e, b| {
         if state.is_empty() {
             *state = vec![Spot::default(); W * H];
         }
         let spot = &mut state[sy * W + sx];
+        let whole = 1.0 - f64::from(spot.taken) / 255.0;
+        let hole = (0.5 - e * z).clamp(0.0, 1.0);
+        spot.taken = spot.taken.max((hole * 255.0).round() as u8);
+        if cold {
+            return;
+        }
         if !spot.burnt {
             spot.burnt = true;
             spot.paper = paper.at(lens, sx, sy);
         }
-        let whole = 1.0 - f64::from(spot.taken) / 255.0;
-        let hole = (0.5 - e * z).clamp(0.0, 1.0);
-        spot.taken = spot.taken.max((hole * 255.0).round() as u8);
         let k = bites::burn(e, b, x, y);
         for (c, s) in spot.paper.iter_mut().zip(bites::SCORCH) {
             *c = (f64::from(*c) + (s - f64::from(*c)) * k) as f32;
