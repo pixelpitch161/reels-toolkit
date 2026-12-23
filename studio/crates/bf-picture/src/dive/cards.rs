@@ -2113,7 +2113,12 @@ impl<'a> Back<'a> {
                     .all(|h| dmath::hypot(x.0 - h.0, x.1 - h.1) >= room + RING_OUT * c.layout.r)
         };
         let (nx, ny) = ((W as f64 / ROUTE_STEP) as i32 + 1, (H as f64 / ROUTE_STEP) as i32 + 1);
-        let node = |x: Point| ((x.0 / ROUTE_STEP).round() as i32, (x.1 / ROUTE_STEP).round() as i32);
+        // a token can start outside the frame, where its fighter stands out of the camera's view: it comes onto the
+        // grid at the nearest edge
+        let node = |x: Point| {
+            let cell = |v: f64, n: i32| ((v / ROUTE_STEP).round() as i32).clamp(0, n - 1);
+            (cell(x.0, nx), cell(x.1, ny))
+        };
         let at = |n: (i32, i32)| (f64::from(n.0) * ROUTE_STEP, f64::from(n.1) * ROUTE_STEP);
         let index = |n: (i32, i32)| (n.1 * nx + n.0) as usize;
         let (from, to) = (node(p), node(q));
@@ -2408,6 +2413,32 @@ mod tests {
             }
         }
         assert!(seen > 1000);
+    }
+
+    /// Looking for a way home from outside the frame, on any side of it (a fighter the last bar's camera does not
+    /// show), is no crash: there is one from its middle to its spot, or none and the plain ways are left.
+    #[test]
+    fn a_route_can_start_outside_the_frame() {
+        let c = cards(&matches()[0], false);
+        let back = Back {
+            keys: &[],
+            ticks: Vec::new(),
+            starts: Vec::new(),
+            words: Vec::new(),
+        };
+        let (w, h) = (W as f64, H as f64);
+        let q = (w / 2.0, h / 2.0);
+        for p in [
+            (-60.0, 300.0),
+            (w + 60.0, 300.0),
+            (150.0, -80.0),
+            (150.0, h + 90.0),
+            (w + 40.0, h + 40.0),
+        ] {
+            if let Some(way) = back.route(&c, p, 30.0, q, &[]) {
+                assert_eq!((way.first(), way.last()), (Some(&p), Some(&q)));
+            }
+        }
     }
 
     /// The starter's line keeps clear of the balls' rings and of the coin (stills #13's FLUTES START).

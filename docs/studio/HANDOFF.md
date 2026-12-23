@@ -1388,6 +1388,14 @@ else of boxing: boxing's fights, files, frames, sound and searches stay byte for
 
 ## Stage Dive (Dec 17 to 22)
 
+**Not merged, on purpose (the owner, Dec 22, 2026): "you don't need to merge because I won't be using this version
+anyways".** The look stays ("very good, even better than Boxing now"), and so do walking before attacking and the moves
+landing on the music. The rules below (push the others off the edge) are being designed again: "It limits what abilities
+can actually do, and it's very obvious that the fighters purposefully miss to make the fights long enough". This branch
+(PR #126) is the base the new rules are built on. Left unfixed for that reason: few line-ups can be made (about 58 % of
+3 v 3 and 20 % of one on ones with every side winning 30 % or more), a REWIND breaks the lead count, and "Hanging on" is
+missing from searches.
+
 Stage Dive is the Studio's third game: two teams (or 3 to 6 fighters each for itself) stand on a square festival stage
 and take two-bar turns to walk and push each other off it, into the crowd. The last side with a fighter on the stage
 wins, and the search keeps the matches whose last dive lands between 0:49 and 0:53 of the 61 s video. Design:
@@ -1499,7 +1507,6 @@ not change a byte of boxing or of Bar Fight, in files, matches, frames, sound or
 - **Known, and left:**
   - Balance (`docs/studio/stage-dive/tuning-report.md`): 20 of the 49 fighters win outside 40 to 60 %, from CORNET (15
     %) to BASS SAX (75 %). The desk's Balance says so for a pair and offers the extra fighter.
-  - bf-picture's `dive::` test `fighters_are_drawn_where_the_camera_puts_them` fails (Dec 22; its fix is under way).
   - A frame costs about 1.3 of Boxing's; the slowest specials and the winners' show cost more.
   - A catch is filmed wider than the design's close-up (zoom about 1.1, not 1.35), because the LED wall, the back row
     and the hands must all fit.
