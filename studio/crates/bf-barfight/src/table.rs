@@ -1922,7 +1922,7 @@ pub(crate) const TABLE: [Kit; 50] = [
             name: "Smash hit",
             flight: Flight::Straight,
             landing: Landing::Split,
-            beats: &[(0, 1.15)],
+            beats: &[(0, 1.0)],
             lobs: false,
         },
         specials: [

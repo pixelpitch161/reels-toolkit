@@ -347,8 +347,8 @@ fn splinters(fx: &mut Fx, c: P, out: f64, seed: u64) {
 
 fn smash_hit(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
-    let which = s.seed % 3;
-    let skin = SKINS[which as usize];
+    let which = (s.seed / 3) % 3;
+    let skin = SKINS[(s.seed % 3) as usize];
     let blow = s.blows.first();
     let c = blow.map_or_else(|| shot.at(1.0).0, |b| b.at);
     let dome = blow.is_some_and(|b| b.shielded);
@@ -400,7 +400,8 @@ fn smash_hit(fx: &mut Fx, s: &Strike) {
     }
     // what was in it flies on, and hangs there
     for (i, piece) in s.shots.iter().filter(|p| p.from_hit).enumerate() {
-        if piece.gone < 0.0 {
+        // (while the picture stands still they are still in the guitar)
+        if piece.gone < 0.02 {
             continue;
         }
         let u = eo(seg(piece.gone, 0.0, piece.gone - piece.age));
@@ -521,38 +522,30 @@ fn half(t: &mut Tool, skin: Skin, up_side: f64, turn: impl Fn(P) -> P) {
 /// A tuning peg, its shaft along x to its end at the origin; `face` is how much of its button looks at us, -1 to 1.
 fn peg(fx: &mut Fx, at: P3, way: f64, face: f64, k: f64) {
     let mut t = Tool::new(Place::along(at, way).scaled(k, k));
-    // its button from the side is as wide as a finger, from the front two round wings with a hole each
+    // its button from the side is as wide as a finger, from the front a plate of two round wings with a hole each
     let wide = face.abs().max(0.14);
-    t.rod((-1.2, 0.0), (0.0, 0.0), 0.15, CHROME)
-        .metal()
-        .bar(-0.6, -0.34, -0.3, 0.34, GOLD)
-        .metal();
-    let wings: Vec<P> = smooth(
-        &[
-            (-1.02, 0.0),
-            (-1.02, 0.42),
-            (-1.2, 1.06),
-            (-1.66, 1.3),
-            (-2.12, 1.02),
-            (-2.14, 0.48),
-            (-1.9, 0.0),
-            (-2.14, -0.48),
-            (-2.12, -1.02),
-            (-1.66, -1.3),
-            (-1.2, -1.06),
-            (-1.02, -0.42),
-            (-1.02, 0.0),
-        ],
-        3,
-    );
-    let wings: Vec<P> = wings.iter().map(|&(x, y)| (x, y * wide)).collect();
-    let inner: Vec<P> = wings.iter().map(|&(x, y)| (-1.6 + 0.78 * (x + 1.6), 0.8 * y)).collect();
-    t.slab(&wings, GOLD).metal().slab(&inner, hex(0xffd766)).flat();
+    let steel = hex(0xb7c4dc);
+    let plate = |r: f64| -> Vec<P> {
+        let mut pts = Vec::new();
+        for (up_side, from) in [(1.0, -1.02), (-1.0, PI - 1.02)] {
+            for i in 0..=14 {
+                let a = from + (PI + 2.04) * f64::from(i) / 14.0;
+                pts.push((-1.92 + r * cos(a), wide * (0.64 * up_side + r * sin(a))));
+            }
+        }
+        pts
+    };
+    t.rod((-1.5, 0.0), (0.0, 0.0), 0.18, steel).metal();
+    t.slab(&plate(0.75), steel).metal();
     if face.abs() > 0.3 {
         for up_side in [1.0, -1.0] {
-            t.oval((-1.62, up_side * 0.78 * wide), 0.2, 0.24 * wide, hex(0x5a3a1a)).flat();
+            t.oval((-1.96, up_side * 0.74 * wide), 0.21, 0.21 * wide, hex(0x23263c)).flat();
         }
     }
+    t.bar(-1.4, -0.27, -1.0, 0.27, CHROME_LO)
+        .metal()
+        .bar(-0.64, -0.36, -0.34, 0.36, GOLD)
+        .metal();
     fx.tool(t);
 }
 
@@ -953,11 +946,11 @@ const PICKS: [Col; 7] = [
 ];
 
 /// How big the biggest one is.
-const GIANT: f64 = 2.7;
+const GIANT: f64 = 2.42;
 
 /// Where the giant guitar's sound hole is when it hangs over the page.
 fn mouth(s: &Strike) -> P {
-    (0.5 * s.page.0 - 1.9 * s.dir(), 8.2)
+    (0.5 * s.page.0 - 1.0 * s.dir(), 8.4)
 }
 
 /// One more pick in a heap, in ink and in its colour.
@@ -970,8 +963,9 @@ fn lost_pick(fx: &mut Fx, s: &Strike) {
     let n = clock(s);
     let dir = s.dir();
     let hole = mouth(s);
+    found(fx, s, n);
     // -- the guitar: down out of the dark, shaken, slapped, tipped out, gone
-    let comes = eo(s.on(-4.0, -3.2));
+    let comes = eio(s.on(-4.0, -3.05));
     let goes = ei(seg(n, 1.3, 2.4));
     let mut shake = 0.0;
     for k in [-3.0, -2.5, -2.0, -1.5] {
@@ -981,12 +975,14 @@ fn lost_pick(fx: &mut Fx, s: &Strike) {
     }
     let slap = fade((s.now + s.beat).max(0.0), 0.25) * f64::from(u8::from(s.b >= -1.0));
     let tip = eio(s.on(-0.9, -0.45)) * (1.0 - seg(n, 1.2, 2.0));
-    let roll = dir * (-0.12 + 0.13 * shake - 0.42 * tip);
-    let high = 26.0 * (1.0 - comes + goes);
+    let roll = dir * (0.05 + 0.13 * shake + 0.5 * tip);
+    let high = 15.5 * (1.0 - comes + goes);
     let at = (hole.0 + 0.9 * shake * dir, hole.1 - high - 1.3 * slap);
-    if high < 25.0 {
-        let mut t = Tool::new(Place::facing(up(at, 5.0 + slap), roll));
+    if high < 15.4 {
+        let mut t = Tool::new(Place::facing(up(at, 4.0 + slap), roll));
         guitar(&mut t, BIGGEST, GIANT / 1.35, true, |p| (-p.1, p.0 - HOLE * GIANT / 1.35));
+        // out of the dark, and back into it
+        t.tint(hex(0x1a1428), 0.85 * (1.0 - s.on(-3.6, -2.7)).max(seg(n, 1.5, 2.3)));
         fx.tool(t);
     }
     // -- a coin; nothing; the other sock; nothing
@@ -1008,8 +1004,6 @@ fn lost_pick(fx: &mut Fx, s: &Strike) {
     }
     // -- the avalanche: it pours out of the hole, fans out, and every pick lies down where the front has passed
     avalanche(fx, s, n, hole);
-    // -- and the red one
-    found(fx, s, n);
 }
 
 fn avalanche(fx: &mut Fx, s: &Strike, n: f64, hole: P) {
