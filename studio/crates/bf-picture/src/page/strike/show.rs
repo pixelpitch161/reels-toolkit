@@ -195,7 +195,7 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
             }
         }
         if let Some(wears) = show.wears.filter(|_| act.drawn()) {
-            for (w, t0) in scene::worn(d, now, k, u) {
+            for (w, t0) in scene::worn(d, now, k, level, u) {
                 fx.out.worn.push((w.ball, t0));
                 wears(&mut fx, &w);
             }

@@ -131,7 +131,10 @@ impl Poster {
                 None => None,
             })
             .collect();
-        let w: usize = set.iter().map(|(on, w)| w + if on.is_empty() { 0 } else { self.gap }).sum();
+        let w: usize = set
+            .iter()
+            .map(|(on, w)| w + if on.is_empty() { 0 } else { self.gap })
+            .sum();
         let mut m: Img<u8> = Img::new(w.max(1), h, 1);
         let mut x0 = 0;
         for (on, w) in set {
@@ -230,7 +233,12 @@ impl Poster {
                 s.mix(at.0 + x, at.1 + y, col, a);
             }
         }
-        [at.0 - EDGE, at.1 - EDGE, at.0 + m.w as i32 + EDGE, at.1 + m.h as i32 + EDGE]
+        [
+            at.0 - EDGE,
+            at.1 - EDGE,
+            at.0 + m.w as i32 + EDGE,
+            at.1 + m.h as i32 + EDGE,
+        ]
     }
 
     /// The face's tone `v` of the way up from its dark (0) to its light (1), dithered at the frame's pixel (`x`, `y`).

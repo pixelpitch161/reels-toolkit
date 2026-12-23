@@ -511,7 +511,10 @@ pub fn short_team_name(shown: &str, balls: usize) -> String {
     if fits(&team) {
         return team;
     }
-    let short = SHORT_NAMES.iter().find(|(long, _)| *long == shown).map(|(_, short)| *short);
+    let short = SHORT_NAMES
+        .iter()
+        .find(|(long, _)| *long == shown)
+        .map(|(_, short)| *short);
     match short {
         _ if fits(shown) => shown.to_string(),
         Some(short) => short.to_string(),
@@ -1162,7 +1165,10 @@ mod tests {
                 let short = short_team_name(shown, balls);
                 assert!(short.chars().count() <= SHORT_NAME, "{short}");
                 let known = short == shown || short == team_name(shown, balls);
-                assert!(known || SHORT_NAMES.iter().any(|(_, s)| *s == short), "{shown}: {short}");
+                assert!(
+                    known || SHORT_NAMES.iter().any(|(_, s)| *s == short),
+                    "{shown}: {short}"
+                );
             }
         }
     }
