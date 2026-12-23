@@ -3,7 +3,7 @@
 
 use std::f64::consts::FRAC_PI_4;
 
-use bf_core::dmath::{self as dm, TAU};
+use bf_core::dmath as dm;
 
 use super::canvas::{Canvas, P2, Rgb};
 use super::fog::cloud;
@@ -146,39 +146,4 @@ pub(super) fn smoke(cv: &mut Canvas, at: P2, r: f64, u: f64, black: bool) {
     } else {
         puff(cv, at, r, u);
     }
-}
-
-/// Drops flung out from `at`, `u` of their life (0 to 1).
-pub(super) fn splash(cv: &mut Canvas, at: P2, u: f64, s: f64) {
-    if !(0.0..1.0).contains(&u) {
-        return;
-    }
-    let mut own = Canvas::new(cv.x0, cv.y0, cv.w, cv.h);
-    for i in 0..9 {
-        let a = TAU * (f64::from(i) + 0.3 * dm::sin(5.0 * f64::from(i))) / 9.0;
-        let (out, high) = (
-            16.0 + 14.0 * dm::sin(3.7 * f64::from(i)).abs(),
-            26.0 + 9.0 * dm::cos(2.3 * f64::from(i)),
-        );
-        let r = s * 3.0 * (1.0 - u).max(0.0).sqrt();
-        let p = (
-            at.0 + s * out * (0.35 + u) * dm::cos(a),
-            at.1 + s * (0.6 * out * (0.35 + u) * dm::sin(a) - 4.0 * high * u * (1.0 - u)),
-        );
-        own.disc(p, r, FOAM[1]);
-        own.disc((p.0 - 0.4, p.1 - 0.6), 0.65 * r, FOAM[2]);
-    }
-    own.outline(LINE);
-    cv.stamp(&own);
-}
-
-/// A line of foam along `pts`, `w` pixels thick in the middle and running out at both ends.
-pub(super) fn foam_line(cv: &mut Canvas, pts: &[P2], w: f64) {
-    let n = pts.len().max(2) as f64 - 1.0;
-    let l = pts
-        .iter()
-        .enumerate()
-        .map(|(i, p)| (*p, w * (0.35 + 0.65 * dm::sin(0.5 * TAU * i as f64 / n))))
-        .collect();
-    ribbon(cv, &[l]);
 }

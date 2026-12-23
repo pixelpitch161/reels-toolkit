@@ -181,11 +181,7 @@ impl Second {
                 tug.funnel = tug.funnel.max(swell(t - w));
             }
         }
-        let mut boat = Boat {
-            tug,
-            at,
-            in_fog: false,
-        };
+        let mut boat = Boat { tug, at, in_fog: false };
         if !s.won && t >= s.t_hs && t < s.t_glide {
             self.lost(p, cam, t, &mut boat)?;
         }
@@ -200,7 +196,12 @@ impl Second {
         tug.pitch += if push > 0.0 { 0.075 * push } else { 0.05 * push };
         tug.pitch += 0.13 * s.bulge(r) * if (8..=10).contains(&pose.mode) { 1.0 } else { -0.4 };
         let flat = if pose.foe == 1 { 0.55 } else { 0.0 };
-        let hit = s.bomps.iter().filter(|b| b.2).map(|b| jolt(r, b.0, 0.4)).fold(0.0, f64::max);
+        let hit = s
+            .bomps
+            .iter()
+            .filter(|b| b.2)
+            .map(|b| jolt(r, b.0, 0.4))
+            .fold(0.0, f64::max);
         let bump = s
             .mines
             .iter()
@@ -338,7 +339,12 @@ impl Second {
             }
             8 => {
                 // flat on the stem, a little up it
-                let on = s.liners.iter().filter_map(|m| m.tink).map(|q| go(r, q.0, q.0 + 0.12)).fold(0.0, f64::max);
+                let on = s
+                    .liners
+                    .iter()
+                    .filter_map(|m| m.tink)
+                    .map(|q| go(r, q.0, q.0 + 0.12))
+                    .fold(0.0, f64::max);
                 to.1 -= 13.0 * on;
                 let press = s
                     .liners

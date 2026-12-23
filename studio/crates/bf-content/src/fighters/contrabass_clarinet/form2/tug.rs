@@ -83,24 +83,17 @@ pub(super) struct Places {
     /// Where the tow rope is tied.
     pub stern: P2,
     /// The front of the tyre.
+    #[cfg(test)]
     pub tyre: P2,
-    /// The floor under the bow, and under the stern.
-    pub bow: P2,
-    pub floor: P2,
 }
 
 /// The tug, drawn.
 pub(super) struct Drawn {
-    /// What lies behind its ball, what lies before it, and the tyre alone (over an enemy's ball).
+    /// What lies behind its ball, and what lies before it.
     pub back: Canvas,
     pub front: Canvas,
-    pub tyre_canvas: Canvas,
-    /// The middle of its ball, the funnel's mouth, where the tow rope is tied, the front of the tyre, the floor under the bow.
-    pub ball: P2,
-    pub funnel: P2,
+    /// Where the tow rope is tied.
     pub stern: P2,
-    pub tyre: P2,
-    pub bow: P2,
 }
 
 impl Default for Tug {
@@ -272,8 +265,7 @@ impl Tug {
     pub fn draw(&self) -> Drawn {
         let r = |v: f64| (v * self.s.max(0.2)).ceil() as i32 + 2;
         let up = r(96.0) + (self.lift * KZ * self.s).ceil().max(0.0) as i32;
-        let make = || Solid::new(self.at, self.s, r(72.0), up, r(56.0));
-        let mut d = make();
+        let mut d = Solid::new(self.at, self.s, r(72.0), up, r(56.0));
         self.hull(&mut d);
         self.nose(&mut d);
         for a in [-0.55, 0.30] {
@@ -298,18 +290,10 @@ impl Tug {
                 near > plane
             }
         });
-        let mut only = make();
-        self.nose(&mut only);
-        let p = self.places();
         Drawn {
-            ball: p.ball,
-            funnel: p.funnel,
-            stern: p.stern,
-            tyre: p.tyre,
-            bow: p.bow,
+            stern: self.places().stern,
             back,
             front,
-            tyre_canvas: only.finish(|_, _| true).1,
         }
     }
 
@@ -331,9 +315,8 @@ impl Tug {
             ball: on(self.seat()),
             funnel: on(mouth),
             stern: on(self.put([-1.52, 0.0, 1.02])),
+            #[cfg(test)]
             tyre: on(self.put([2.14 - 0.2 * self.squash, 0.0, 0.70])),
-            bow: on(self.put([1.85, 0.0, 0.0])),
-            floor: on(self.put([-1.60, 0.0, 0.0])),
         }
     }
 

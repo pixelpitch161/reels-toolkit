@@ -87,18 +87,6 @@ fn plate(t: f64, v: f64) -> P2 {
     (w.0 + (d.0 - w.0) * out, w.1 + (d.1 - w.1) * v)
 }
 
-/// The floor or picture the hull covers: its outline, for a shadow or to know what it hides.
-pub(super) fn outline(cx: f64, by: f64, k: f64) -> Vec<P2> {
-    let side = |s: f64| -> Vec<P2> {
-        let mut p: Vec<P2> = (0..=10).map(|i| water_at(f64::from(i) / 10.0)).collect();
-        p.push(deck_at(1.0));
-        p.iter().map(|q| (cx + s * q.0 * k, by - q.1 * k)).collect()
-    };
-    let mut p = side(1.0);
-    p.extend(side(-1.0).into_iter().rev());
-    p
-}
-
 /// The bow with its stem's foot at (`cx`, `by`), scale `k` ([`FULL`] is the biggest). Behind the balls it goes on one canvas;
 /// who is flat on its stem is drawn over it.
 pub(super) fn bow(cv: &mut Canvas, cx: f64, by: f64, k: f64, o: &Bow) {

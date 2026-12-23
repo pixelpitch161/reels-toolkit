@@ -90,7 +90,12 @@ fn lay(arr: &mut Img<f32>, a: f64, g: impl Fn(&mut Canvas)) {
 /// Lays `c` on the picture where `on` says so.
 fn lay_where(c: &Canvas, arr: &mut Img<f32>, on: impl Fn(f64, f64) -> bool) {
     c.each(|x, y, col| {
-        if x >= 0 && y >= 0 && (x as usize) < arr.w && (y as usize) < arr.h && on(f64::from(x) + 0.5, f64::from(y) + 0.5) {
+        if x >= 0
+            && y >= 0
+            && (x as usize) < arr.w
+            && (y as usize) < arr.h
+            && on(f64::from(x) + 0.5, f64::from(y) + 0.5)
+        {
             for (v, s) in arr.px_mut(x as usize, y as usize).iter_mut().zip(col) {
                 *v = f32::from(s);
             }
@@ -183,7 +188,9 @@ impl Second {
             }
             Item::Column => {
                 if let Some((b, u)) = self.show.column(r) {
-                    lay(&mut arr, 1.0, |c| mine::column(c, px(f.cam, b.1, 0.0), u, scale(f.cam, b.1)));
+                    lay(&mut arr, 1.0, |c| {
+                        mine::column(c, px(f.cam, b.1, 0.0), u, scale(f.cam, b.1))
+                    });
                 }
             }
             Item::Mine => lay(&mut arr, 1.0, |c| self.buoy(f, r, c)),
@@ -192,7 +199,9 @@ impl Second {
                     d.back.lay(&mut arr, 1.0);
                     if dm::sin(b.tug.th + std::f64::consts::FRAC_PI_4) < 0.0 {
                         // its stern is nearer to us than the ball: the rope goes back over it
-                        lay_where(&n.rope, &mut arr, |x, y| d.back.get(x.floor() as i32, y.floor() as i32).is_some());
+                        lay_where(&n.rope, &mut arr, |x, y| {
+                            d.back.get(x.floor() as i32, y.floor() as i32).is_some()
+                        });
                     }
                 }
             }
@@ -219,7 +228,11 @@ impl Second {
         let bank = Bank {
             wide,
             // (the winner's name is written over it)
-            dark: if s.won { 0.35 + 0.6 * go(f.t, s.t_hs, s.horn) } else { 0.35 } * wide,
+            dark: if s.won {
+                0.35 + 0.6 * go(f.t, s.t_hs, s.horn)
+            } else {
+                0.35
+            } * wide,
             bulge: if f.t < s.t_hs { s.bulge(r) } else { self.dragged(f.t) },
             t: f.t,
             lights: s.lights(f.t),
@@ -247,16 +260,25 @@ impl Second {
     /// The fog's middle bulges as the lost tug is pulled into it.
     fn dragged(&self, t: f64) -> f64 {
         let s = &self.show;
-        if s.won { 0.0 } else { jolt(t, s.t_hs + show::LEFT_BEHIND - 0.2, 0.4).max(0.5 * jolt(t, s.t_hs, 0.4)) }
+        if s.won {
+            0.0
+        } else {
+            jolt(t, s.t_hs + show::LEFT_BEHIND - 0.2, 0.4).max(0.5 * jolt(t, s.t_hs, 0.4))
+        }
     }
 
     /// The kraken's head: bored, until somebody toots at it.
     fn head(&self, f: &FrameCtx<'_>, r: f64, rise: f64, post: P2, cv: &mut Canvas) {
         let beat = self.show.beat;
-        let Some((m, x, _)) = self.show.kraken_at(r) else { return };
+        let Some((m, x, _)) = self.show.kraken_at(r) else {
+            return;
+        };
         let foe = &f.fs[1 - self.k];
         let b = px(f.cam, foe.p, R + foe.lift);
-        let look = (((b.0 - post.0) / 110.0).clamp(-1.0, 1.0), ((b.1 - post.1 - 40.0) / 160.0).clamp(-0.4, 1.0));
+        let look = (
+            ((b.0 - post.0) / 110.0).clamp(-1.0, 1.0),
+            ((b.1 - post.1 - 40.0) / 160.0).clamp(-0.4, 1.0),
+        );
         if m.horn.is_some_and(|t| r >= t) {
             // the whole head jumps
             let jump = m.horn.map_or(0.0, |t| jolt(r, t, 0.3));
@@ -265,7 +287,10 @@ impl Second {
         }
         // it blinks slowly, once in a while, and looks closer at what it has caught
         let blink = jolt(x, 5.6, 0.4).max(jolt(x, 7.45, 0.35));
-        let closer = m.slams.last().map_or(0.0, |q| go(r, q.0 + 0.35 * beat, q.0 + 0.9 * beat));
+        let closer = m
+            .slams
+            .last()
+            .map_or(0.0, |q| go(r, q.0 + 0.35 * beat, q.0 + 0.9 * beat));
         let lids = (0.48 - 0.30 * closer + 0.6 * blink.sqrt()).min(1.0);
         kraken::head(cv, post, rise, lids, Pupil::Bar(1.0), look);
     }
@@ -278,7 +303,9 @@ impl Second {
             for (t, tip, side) in &m.slaps {
                 let a = go(r, t - 1.0 * s.beat, t - 0.4 * s.beat) * (1.0 - go(r, t + 0.7 * s.beat, t + 1.1 * s.beat));
                 if a > 0.02 {
-                    lay(arr, 0.45 * a, |c| c.poly(&kraken::strip(*side, px(cam, *tip, 0.0), 20.0), [6, 10, 20]));
+                    lay(arr, 0.45 * a, |c| {
+                        c.poly(&kraken::strip(*side, px(cam, *tip, 0.0), 20.0), [6, 10, 20])
+                    });
                 }
             }
         }
@@ -318,7 +345,9 @@ impl Second {
             if t >= s.t_hs && ti < s.t_hs || ti < s.t_fight && t >= s.t_fight {
                 break;
             }
-            let Some(q) = self.was(p, cam, ti).filter(|q| !q.in_fog) else { break };
+            let Some(q) = self.was(p, cam, ti).filter(|q| !q.in_fog) else {
+                break;
+            };
             let c = px(cam, q.at, 0.0);
             let fast = last.map_or(0.0, |l| far(l, c) / EVERY / 150.0);
             last = Some(c);
@@ -360,7 +389,14 @@ impl Second {
             let k = scale(cam, mid);
             let grows = go(r, l.t0, l.t0 + 0.3 * s.beat);
             let snaps = ((r - l.gone) / 0.08).clamp(0.0, 1.0);
-            rope::lay_loop(cv, d.stern, px(cam, mid, 0.0), k * (14.0 + 24.0 * grows), px(cam, POST, POST_TOP), snaps);
+            rope::lay_loop(
+                cv,
+                d.stern,
+                px(cam, mid, 0.0),
+                k * (14.0 + 24.0 * grows),
+                px(cam, POST, POST_TOP),
+                snaps,
+            );
         }
         let mut crown = |t0: f64, q: W2, big: f64, len: f64| {
             let u = (r - t0) / len;
@@ -528,7 +564,13 @@ impl Second {
             // it hangs on the rope at first and grows as it comes
             let near = go(r, m.enters(), m.enters() + 0.6 * self.show.beat);
             let at = (foot.0, foot.1 - 23.0 * s);
-            mine::buoy(cv, at, s * (0.45 + 0.55 * near), 0.20 * dm::sin(5.5 * r), dm::sin(8.0 * r));
+            mine::buoy(
+                cv,
+                at,
+                s * (0.45 + 0.55 * near),
+                0.20 * dm::sin(5.5 * r),
+                dm::sin(8.0 * r),
+            );
             return;
         }
         let since = open.map_or(9.0, |o| r - o.0);
@@ -595,7 +637,9 @@ impl Second {
             star(q.0, px(cam, q.1, 0.1), 0.8, 0.2);
         }
         for m in &s.mines {
-            m.touches.iter().for_each(|q| star(q.0, mid(q.1), if q.2 == 3 { 0.7 } else { 0.45 }, 0.16));
+            m.touches
+                .iter()
+                .for_each(|q| star(q.0, mid(q.1), if q.2 == 3 { 0.7 } else { 0.45 }, 0.16));
         }
         for m in &s.krakens {
             m.slams.iter().for_each(|q| star(q.0, mid(q.1), 1.15, 0.24));
@@ -619,7 +663,10 @@ impl Second {
             }
             let (size, black) = if (s.t_fight..s.t_ko).contains(&tb) {
                 let q = s.pose(tb);
-                let heaves = (8..=10).contains(&q.mode) && s.jerks.iter().any(|h| h.1 >= 1.0 && (h.0 - 0.1..h.0 + 0.35).contains(&tb));
+                let heaves = (8..=10).contains(&q.mode)
+                    && s.jerks
+                        .iter()
+                        .any(|h| h.1 >= 1.0 && (h.0 - 0.1..h.0 + 0.35).contains(&tb));
                 let v = q.v.abs() / 5.0;
                 (if heaves { 7.5 } else { 2.4 + 3.4 * v.min(1.0) }, heaves || q.v < -0.4)
             } else if !s.won && tb >= s.t_hs && tb < s.t_glide {
@@ -631,7 +678,9 @@ impl Second {
             } else {
                 (2.6, false)
             };
-            let Some(b) = self.was(p, f.cam, tb).filter(|b| !b.in_fog) else { continue };
+            let Some(b) = self.was(p, f.cam, tb).filter(|b| !b.in_fog) else {
+                continue;
+            };
             let c = b.tug.places().funnel;
             let u = (f.t - tb) / SMOKE;
             let sway = 3.0 * dm::sin(2.0 * tb * 7.0 + 3.0 * u);
@@ -651,12 +700,13 @@ impl Second {
             let Some(b) = self.was(p, f.cam, *t0) else { continue };
             let c = b.tug.places().funnel;
             let i = *i as f64;
-            let u = if r < *gone { (0.6 * age).min(0.68) } else { 0.70 + 0.30 * (r - gone) / 0.35 };
+            let u = if r < *gone {
+                (0.6 * age).min(0.68)
+            } else {
+                0.70 + 0.30 * (r - gone) / 0.35
+            };
             let rise = 13.0 * (1.0 - dm::exp(-3.0 * age)) + 2.0 * age;
-            let at = (
-                (c.0 + 17.0 * i - 8.0).clamp(12.0, 348.0),
-                c.1 - 5.0 - rise - 5.0 * i,
-            );
+            let at = ((c.0 + 17.0 * i - 8.0).clamp(12.0, 348.0), c.1 - 5.0 - rise - 5.0 * i);
             water::puff(cv, at, 9.5 * b.tug.s, u);
         }
         for (i, t0) in s.calls.iter().enumerate() {
@@ -695,7 +745,8 @@ impl Second {
             // it rises beside the ring, stands, falls, lies there, and slides back over the ropes
             let to = px(f.cam, *tip, 0.0);
             let u = ((r - t) / (0.24 * beat) + 1.0).clamp(0.0, 1.0);
-            let off = 190.0 * (1.0 - go(r, t - 1.0 * beat, t - 0.45 * beat)) + 260.0 * go(r, t + 0.65 * beat, t + 1.35 * beat);
+            let off = 190.0 * (1.0 - go(r, t - 1.0 * beat, t - 0.45 * beat))
+                + 260.0 * go(r, t + 0.65 * beat, t + 1.35 * beat);
             let sway = if u <= 0.0 { 3.0 * dm::sin(9.0 * r) } else { 0.0 };
             let path: Vec<P2> = kraken::slapped(*side, to, u)
                 .into_iter()
@@ -710,7 +761,10 @@ impl Second {
             let ball = px(f.cam, foe.p, R + foe.lift);
             let first = px(f.cam, at, R);
             let side = if first.0 < 180.0 { -1.0 } else { 1.0 };
-            let from = (if side < 0.0 { -14.0 } else { 374.0 }, (first.1 + 120.0).clamp(330.0, 430.0));
+            let from = (
+                if side < 0.0 { -14.0 } else { 374.0 },
+                (first.1 + 120.0).clamp(330.0, 430.0),
+            );
             let hides = (from.0 + side * 90.0, from.1 - 60.0);
             let lets_go = if got { m.lets_go(beat) } else { t + 0.3 * beat };
             let there = go(r, t - 0.8 * beat, t) * (1.0 - go(r, lets_go, lets_go + 0.9 * beat));
@@ -720,7 +774,10 @@ impl Second {
             } else {
                 m.fling.map_or(first, |(tf, q)| {
                     let c = px(f.cam, q, R);
-                    (c.0, c.1 - s.pose(tf - 0.04).foe_z * (px(f.cam, q, 0.0).1 - px(f.cam, q, 1.0).1))
+                    (
+                        c.0,
+                        c.1 - s.pose(tf - 0.04).foe_z * (px(f.cam, q, 0.0).1 - px(f.cam, q, 1.0).1),
+                    )
                 })
             };
             if there > 0.01 {
@@ -741,7 +798,10 @@ impl Second {
         lay_where(&a.lying, arr, |x, y| {
             let at = (x.floor() as i32, y.floor() as i32);
             let hull = own.is_some_and(|d| d.back.get(at.0, at.1).is_some() || d.front.get(at.0, at.1).is_some());
-            let ball = balls.iter().flatten().any(|(c, r)| c.1 + r > a.line + 6.0 && far(*c, (x, y)) < *r);
+            let ball = balls
+                .iter()
+                .flatten()
+                .any(|(c, r)| c.1 + r > a.line + 6.0 && far(*c, (x, y)) < *r);
             !hull && !ball
         });
         a.free.lay(arr, 1.0);

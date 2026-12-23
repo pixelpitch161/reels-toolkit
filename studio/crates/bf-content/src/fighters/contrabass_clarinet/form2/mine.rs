@@ -8,9 +8,8 @@ use super::canvas::{Canvas, P2, Rgb, mix};
 use super::fog::{Puff, cloud};
 use super::water::FOAM;
 
-/// The mine's body and the buoy's: their radius at scale 1. With its horns the mine is [`REACH`] wide on each side.
+/// The mine's body and the buoy's: their radius at scale 1. With its horns the mine is 38 pixels wide on each side.
 pub(super) const RADIUS: f64 = 27.0;
-pub(super) const REACH: f64 = 38.0;
 
 const PAINT: [Rgb; 3] = [[142, 20, 34], [212, 44, 48], [246, 100, 80]];
 const WHITE: [Rgb; 3] = [[170, 176, 190], [232, 234, 236], [255, 255, 255]];

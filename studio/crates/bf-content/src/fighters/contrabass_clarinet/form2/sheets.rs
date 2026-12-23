@@ -163,7 +163,7 @@ fn afloat(im: &mut Img<f32>, t: &Tug, rope: impl FnOnce(&mut Canvas)) -> Drawn {
     let mut d = t.draw();
     rope(&mut d.back);
     d.back.lay(im, 1.0);
-    ball(im, d.ball, t.s, [24, 124, 132]);
+    ball(im, t.places().ball, t.s, [24, 124, 132]);
     d.front.lay(im, 1.0);
     d
 }
@@ -315,7 +315,7 @@ fn the_tug_at_sea() {
             ..Tug::default()
         };
         let d = t.draw();
-        if d.stern.1 < d.ball.1 + 12.0 {
+        if d.stern.1 < t.places().ball.1 + 12.0 {
             rope::tow(
                 &mut cv,
                 d.stern,
@@ -328,7 +328,8 @@ fn the_tug_at_sea() {
         }
         shade(&mut im, &t.foot(), 0.5);
         cv.lay(&mut im, 1.0);
-        let d = afloat(&mut im, &t, |_| {});
+        afloat(&mut im, &t, |_| {});
+        let d = t.places();
         let mut cv = Canvas::screen();
         for j in 0..i + 1 {
             let j = j as f64;
@@ -732,7 +733,7 @@ fn the_card() {
 #[ignore = "draws sheets to look at"]
 fn the_tyre_and_the_poses() {
     let mut sheet = Sheet::new();
-    // the tyre pressed flat on an enemy: it lies over the enemy's ball
+    // the tyre pressed flat on an enemy
     for th in [-0.35, 0.9] {
         for i in 0..7_u8 {
             let mut im = frame([DARK, ICE, SAND][usize::from(i) % 3]);
@@ -741,11 +742,11 @@ fn the_tyre_and_the_poses() {
                 squash: f64::from(i) / 6.0,
                 ..Tug::default()
             };
-            let d = sail(&mut im, &t);
+            sail(&mut im, &t);
+            let d = t.places();
             let a = th + std::f64::consts::FRAC_PI_4;
             let e = (d.tyre.0 + 22.0 * dm::cos(a), d.tyre.1 + 18.0 * dm::sin(a) - 4.0);
             ball(&mut im, e, 1.0, [232, 184, 60]);
-            d.tyre_canvas.lay(&mut im, 1.0);
             sheet.add(&im, 100, 210, 190, 150);
         }
     }
@@ -777,14 +778,14 @@ fn it_turns_steadily_and_never_covers_its_number() {
             th: dm::TAU * f64::from(i) / 720.0,
             ..Tug::default()
         };
-        let d = t.draw();
+        let (d, at) = (t.draw(), t.places().ball);
         let mut cv = Canvas::screen();
         cv.stamp(&d.back);
-        cv.disc(d.ball, 31.0, [1, 2, 3]);
+        cv.disc(at, 31.0, [1, 2, 3]);
         cv.stamp(&d.front);
         for y in 6..19 {
             for x in -12..=12 {
-                let q = ((d.ball.0 + f64::from(x)) as i32, (d.ball.1 + f64::from(y)) as i32);
+                let q = ((at.0 + f64::from(x)) as i32, (at.1 + f64::from(y)) as i32);
                 assert!(
                     d.front.get(q.0, q.1).is_none(),
                     "heading {i}: the front lies on the number at {x} {y}"

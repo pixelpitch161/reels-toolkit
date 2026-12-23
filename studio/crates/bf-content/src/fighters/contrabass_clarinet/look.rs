@@ -223,7 +223,15 @@ impl Look for ContraLook {
 
     fn spark_big(&self) -> &[&str] {
         if self.second.is_some() {
-            return &["bomp", "rope_trip", "mine", "kraken_slap", "kraken_slam", "stem", "anchor"];
+            return &[
+                "bomp",
+                "rope_trip",
+                "mine",
+                "kraken_slap",
+                "kraken_slam",
+                "stem",
+                "anchor",
+            ];
         }
         &["wall"]
     }

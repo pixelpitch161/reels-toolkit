@@ -29,11 +29,6 @@ pub(super) fn spot(across: f64, depth: f64) -> W2 {
     [(across + depth) * S, (depth - across) * S]
 }
 
-/// How far across and how deep `q` lies.
-pub(super) fn across(q: W2) -> (f64, f64) {
-    ((q[0] - q[1]) * S, (q[0] + q[1]) * S)
-}
-
 pub(super) fn between(a: W2, b: W2, u: f64) -> W2 {
     [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]
 }
@@ -47,7 +42,11 @@ pub(super) fn go(u: f64, a: f64, b: f64) -> f64 {
 /// 0 until `a`, there at once, and gone again after about `len`.
 pub(super) fn jolt(t: f64, a: f64, len: f64) -> f64 {
     let v = (t - a) / len;
-    if (0.0..1.0).contains(&v) { (1.0 - v) * (1.0 - v) } else { 0.0 }
+    if (0.0..1.0).contains(&v) {
+        (1.0 - v) * (1.0 - v)
+    } else {
+        0.0
+    }
 }
 
 /// The way from the angle `a` to `b`, the short way round.
@@ -178,7 +177,11 @@ pub(super) struct Kraken {
 impl Kraken {
     /// When its arms let go of everything.
     pub fn lets_go(&self, beat: f64) -> f64 {
-        self.fling.map(|q| q.0).or(self.horn).unwrap_or(self.end - 1.5 * beat).min(self.end)
+        self.fling
+            .map(|q| q.0)
+            .or(self.horn)
+            .unwrap_or(self.end - 1.5 * beat)
+            .min(self.end)
     }
 }
 
@@ -204,7 +207,6 @@ pub(super) struct Stem {
     first: f64,
     t1: f64,
     last: f64,
-    pub side: f64,
 }
 
 impl Stem {
@@ -228,7 +230,6 @@ impl Stem {
 /// The whole performance.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Show {
-    pub k: usize,
     pub won: bool,
     pub beat: f64,
     pub t_fight: f64,
@@ -264,7 +265,6 @@ impl Show {
         let ev: Vec<&Event> = p.rec.events.iter().filter(|e| e.who() == Some(k)).collect();
         let g = &p.show.grid;
         let mut s = Show {
-            k,
             won: p.win == k,
             beat: g.beat,
             t_fight: g.t_fight,
@@ -316,7 +316,8 @@ impl Show {
             match e.kind.as_str() {
                 "kc_toot" => {
                     let (n, t0) = (e.i(3), e.f(4));
-                    let over = later(&["kc_stop", "kc_spin", "kc_bomp", "kc_snap", "kc_twang"], 3.4).map_or(t0 + 2.2 * beat, |q| q.t);
+                    let over = later(&["kc_stop", "kc_spin", "kc_bomp", "kc_snap", "kc_twang"], 3.4)
+                        .map_or(t0 + 2.2 * beat, |q| q.t);
                     self.call(t0, n, over);
                 }
                 "kc_step" => {
@@ -451,7 +452,9 @@ impl Show {
         };
         for q in own {
             match q.kind.as_str() {
-                "kcf_slap" => m.slaps.push((q.t, [q.f(3), q.f(4)], if q.f(5) < 0.0 { -1.0 } else { 1.0 })),
+                "kcf_slap" => m
+                    .slaps
+                    .push((q.t, [q.f(3), q.f(4)], if q.f(5) < 0.0 { -1.0 } else { 1.0 })),
                 "kcf_grab" => m.grab = Some((q.t, [q.f(3), q.f(4)], q.i(5) != 0)),
                 "kcf_slam" => m.slams.push((q.t, [q.f(3), q.f(4)])),
                 "kcf_horn" => {
@@ -488,7 +491,6 @@ impl Show {
                         first: q.f(5),
                         t1: q.f(6),
                         last: q.f(7),
-                        side: q.f(8),
                     });
                 }
                 "kcs_tink" => m.tink = Some((q.t, [q.f(3), q.f(4)])),
@@ -585,7 +587,10 @@ impl Show {
 
     /// The ship that has come out of the fog by `r`, if it has.
     pub fn liner_at(&self, r: f64) -> Option<(&Liner, Stem)> {
-        self.liners.iter().rev().find_map(|m| m.bow.filter(|b| r >= b.t0).map(|b| (m, b)))
+        self.liners
+            .iter()
+            .rev()
+            .find_map(|m| m.bow.filter(|b| r >= b.t0).map(|b| (m, b)))
     }
 
     /// How far the fog has spread at the picture's time `t` (0 the small bank, 1 across the picture).
@@ -593,11 +598,16 @@ impl Show {
         let (r, beat) = (self.run(t), self.beat);
         let mut w: f64 = 0.0;
         for m in &self.krakens {
-            w = w.max(go(r, m.t0 + 0.3 * beat, m.t0 + SPREADS * beat) * (1.0 - go(r, m.end - 0.5 * beat, m.end + 1.3 * beat)));
+            w = w.max(
+                go(r, m.t0 + 0.3 * beat, m.t0 + SPREADS * beat) * (1.0 - go(r, m.end - 0.5 * beat, m.end + 1.3 * beat)),
+            );
         }
         for m in &self.liners {
             let back = if m.bow.is_some() { BACKS_OFF } else { 0.0 };
-            w = w.max(go(r, m.t0 + 2.4 * beat, m.t0 + 4.2 * beat) * (1.0 - go(r, m.end + 0.4 * beat, m.end + (back + 0.6) * beat)));
+            w = w.max(
+                go(r, m.t0 + 2.4 * beat, m.t0 + 4.2 * beat)
+                    * (1.0 - go(r, m.end + 0.4 * beat, m.end + (back + 0.6) * beat)),
+            );
         }
         if self.won {
             w = w.max(0.85 * go(t, self.t_hs, self.horn));
@@ -617,7 +627,11 @@ impl Show {
             };
         }
         if !self.won && t > self.t_hs + LEFT_BEHIND {
-            return if t < self.t_hs + LEFT_BEHIND + 0.3 { Lights::Off } else { Lights::Stern };
+            return if t < self.t_hs + LEFT_BEHIND + 0.3 {
+                Lights::Off
+            } else {
+                Lights::Stern
+            };
         }
         if self.liner_at(r).is_some() || self.won && t >= self.t_hs {
             return Lights::Off;
@@ -628,7 +642,11 @@ impl Show {
                 let since = (x - SHUT) * beat;
                 let shut = m.visit == 0 && (0.0..BLINK).contains(&since);
                 let ducks = x > POPS[m.visit] - 0.12;
-                return if ducks { Lights::Off } else { Lights::Eyes(if shut { 0.0 } else { go(x, 1.6, EYES + 0.15) }) };
+                return if ducks {
+                    Lights::Off
+                } else {
+                    Lights::Eyes(if shut { 0.0 } else { go(x, 1.6, EYES + 0.15) })
+                };
             }
             if x > 2.0 && r < m.end - 0.4 * beat {
                 return Lights::Off;
