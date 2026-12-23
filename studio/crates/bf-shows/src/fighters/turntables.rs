@@ -1096,7 +1096,8 @@ const FISH: f64 = 1.3;
 fn bass_drop(fx: &mut Fx, s: &Strike) {
     let c = s.spot();
     fx.no_ring();
-    fx.dim(0.58 * eio(s.on(-4.0, -1.8)) * (1.0 - eio(seg(s.age, 0.0, 0.95))));
+    // (the light comes back late and slowly: the picture runs at twice its pace after its standstill)
+    fx.dim(0.58 * eio(s.on(-4.0, -1.8)) * (1.0 - eio(seg(s.age, 0.1, 1.5))));
     climb(fx, s, c);
     // the light left in the silence stands on the enemy
     let hush = eio(s.on(-2.2, -1.5)) * (1.0 - eo(seg(s.age, 0.0, 0.3)));
