@@ -238,8 +238,7 @@ pub fn cam_plan(m: &Match) -> Vec<CamKey> {
     framed_plan(m).0
 }
 
-/// What the camera made of a turn: the turn's place in the match, when it stands on its aim, until when, and when it
-/// stands on its hit.
+/// What the camera made of a turn: the turn's place in the match, when it stands on its aim and when on its hit.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Framed {
     pub turn: usize,
@@ -248,11 +247,6 @@ pub(crate) struct Framed {
         expect(dead_code, reason = "only the tests ask what a turn's pictures show")
     )]
     pub aim: f64,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "only the tests ask what a turn's pictures show")
-    )]
-    pub follow: f64,
     pub hit: f64,
 }
 
@@ -790,7 +784,6 @@ impl<'m> Plan<'m> {
         self.framed.push(Framed {
             turn: k,
             aim: settled,
-            follow,
             hit: done,
         });
     }
