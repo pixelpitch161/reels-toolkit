@@ -280,8 +280,13 @@ pub fn holds_special(f: &mut Fight, k: usize, slot: Slot) -> bool {
         return false;
     }
     let ab = slot.of(f.balls[k].cfg);
-    // (the second forms' TROMBONE and TRUMPET go to their enemy, or get it, themselves)
-    if !lands_near(&ab.kind) || super::acoustic::on(f, k) || super::trombone::on(f, k) || super::trumpet::on(f, k) {
+    // (the second forms' TROMBONE, TRUMPET and BASS CLARINET go to their enemy, or get it, themselves)
+    if !lands_near(&ab.kind)
+        || super::acoustic::on(f, k)
+        || super::trombone::on(f, k)
+        || super::trumpet::on(f, k)
+        || super::bclar::on(f, k)
+    {
         return false;
     }
     let t = f.t;

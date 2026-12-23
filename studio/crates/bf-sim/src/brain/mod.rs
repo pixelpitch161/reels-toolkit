@@ -17,6 +17,7 @@ pub mod acoustic;
 pub mod alto;
 pub mod alto_clarinet;
 pub mod baritone;
+pub mod bclar;
 pub mod bdrum;
 pub mod bflute;
 pub mod blocks;
@@ -212,6 +213,8 @@ pub struct State {
     pub vibraphone: [vibraphone::State; 2],
     /// What a UKULELE in its second form remembers, per fighter, with its specials.
     pub ukulele: [ukulele::State; 2],
+    /// What a BASS CLARINET in its second form remembers, per fighter, with its specials.
+    pub bclar: [bclar::State; 2],
     /// What a CELLO in its second form remembers, per fighter, with its specials.
     pub cello: [cello::State; 2],
     /// What each BARITONE HORN of the second form remembers ([`baritone`]).
@@ -271,6 +274,7 @@ impl State {
             boboe: [boboe::State::default(), boboe::State::default()],
             vibraphone: [vibraphone::State::default(), vibraphone::State::default()],
             ukulele: [ukulele::State::default(), ukulele::State::default()],
+            bclar: [bclar::State::default(), bclar::State::default()],
             cello: [cello::State::default(), cello::State::default()],
             baritone: [baritone::State::default(), baritone::State::default()],
             alto: [alto::State::default(), alto::State::default()],

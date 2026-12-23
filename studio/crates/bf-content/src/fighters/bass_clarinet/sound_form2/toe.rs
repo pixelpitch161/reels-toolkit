@@ -91,14 +91,7 @@ pub(super) fn play(d: &mut Desk, mine: &Mine) -> Result<(), MusicError> {
 
 /// One attack from its first step on: `of` is what came of it, `until` when the next thing begins, `free` when it was done
 /// with the last. When it is done with this one.
-fn attack(
-    d: &mut Desk,
-    e: &Event,
-    of: &[&Event],
-    until: f64,
-    free: f64,
-    poses: &Poses,
-) -> Result<f64, MusicError> {
+fn attack(d: &mut Desk, e: &Event, of: &[&Event], until: f64, free: f64, poses: &Poses) -> Result<f64, MusicError> {
     let beat = d.beat;
     let (peg, hoped) = (e.f(3), e.f(8));
     let bar = e.i(9).clamp(0, 3) as usize;
@@ -123,7 +116,10 @@ fn attack(
         asked = asked.min(t);
         ask(d, t, by, long * beat, 0.37)?;
         if layers >= 3 {
-            let x = d.reed(&light(Normal, high(d) - 12.0 + f64::from(by), 0.6 * long * beat, 0.7), long * beat)?;
+            let x = d.reed(
+                &light(Normal, high(d) - 12.0 + f64::from(by), 0.6 * long * beat, 0.7),
+                long * beat,
+            )?;
             d.beside(x, t, 0.1, -d.pan);
         }
     }
@@ -225,7 +221,10 @@ fn early(d: &mut Desk, e: &Event, due: f64) -> Result<(), MusicError> {
     let quarter = 0.25 * d.beat;
     let j = ((e.t - (due - ANSWERS * d.beat)) / quarter).round().clamp(0.0, 3.0);
     let t = near(due - ANSWERS * d.beat + j * quarter, e.t);
-    let x = d.reed(&hard(Slap, low(d) + f64::from(RUN[j as usize]), 0.2 * d.beat), 0.3 * d.beat)?;
+    let x = d.reed(
+        &hard(Slap, low(d) + f64::from(RUN[j as usize]), 0.2 * d.beat),
+        0.3 * d.beat,
+    )?;
     d.own(x, t, 0.62);
     d.fx(reed::whump(seed_at(t)), t, 0.32);
     d.fx(body::boom(0.14, 180.0, 90.0, seed_at(t)), t, 0.36);

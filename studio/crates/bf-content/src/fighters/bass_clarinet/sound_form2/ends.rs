@@ -175,7 +175,11 @@ pub(super) fn lost(d: &mut Desk) -> Result<(), MusicError> {
     }
     d.fx(body::sand(0.2, 0.7, 0.0, seed_at(at(l.catch))), at(l.catch), 0.2);
     for j in 0..3 {
-        d.fx(reed::tink(), at(l.catch) + 0.08 * f64::from(j), 0.26 - 0.06 * f64::from(j));
+        d.fx(
+            reed::tink(),
+            at(l.catch) + 0.08 * f64::from(j),
+            0.26 - 0.06 * f64::from(j),
+        );
     }
     d.fx(reed::whump(seed_at(fallen)), fallen, 0.46);
     // and only now the glass

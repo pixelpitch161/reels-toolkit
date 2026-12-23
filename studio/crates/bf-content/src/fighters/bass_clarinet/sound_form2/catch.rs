@@ -176,7 +176,14 @@ fn lifts(d: &mut Desk, t0: f64, of: &[&Event], end: f64) -> Result<(), MusicErro
         }
     }
     let go = first(of, "bcc_go").map_or(at(6.0), |e| near(at(6.0), e.t));
-    runs(d, go, &RUN, 0.25 * (over - go).clamp(0.2, 1.5 * beat), (0.36, 0.5), over)?;
+    runs(
+        d,
+        go,
+        &RUN,
+        0.25 * (over - go).clamp(0.2, 1.5 * beat),
+        (0.36, 0.5),
+        over,
+    )?;
     let Some(t) = bonk.filter(|&t| t <= end + 0.01) else {
         return Ok(());
     };

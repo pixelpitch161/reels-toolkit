@@ -50,7 +50,7 @@ struct Thrown {
 pub(super) struct Timber(Vec<Go>);
 
 /// How tall the tree is at first and after every jump (pixels), and how many skirts it has.
-const TALL: [(f64, usize); 4] = [(44.0, 2), (76.0, 3), (114.0, 4), (156.0, 5)];
+const TALL: [(f64, usize); 4] = [(44.0, 2), (76.0, 3), (110.0, 4), (146.0, 5)];
 /// How long it takes to get smaller again when it is over; how long it lies there bare before that when it has fallen.
 const LEAVES: f64 = 0.4;
 const LIES: f64 = 1.1;

@@ -148,7 +148,10 @@ fn leans(d: &mut Desk, t: f64, over: f64) -> Result<(), MusicError> {
         }
         let n = m + f64::from(by);
         let u = j as f64 / 7.0;
-        let x = d.reed(&slur(light(Normal, n, 0.97 * long, 0.75 + 0.25 * u), before), long + 0.05)?;
+        let x = d.reed(
+            &slur(light(Normal, n, 0.97 * long, 0.75 + 0.25 * u), before),
+            long + 0.05,
+        )?;
         d.own_until(x, at, 0.26 + 0.44 * u * u, over);
         before = Some(n);
     }
@@ -175,7 +178,12 @@ fn falls(d: &mut Desk, t: f64, e: &Event, end: f64) -> Result<(), MusicError> {
     }
     // needles
     d.fx_at(body::sand(1.1, 0.9, 0.0, seed), t, 0.34, pan);
-    for (b, m, at) in [(0.5, 79.0, 0.5), (0.67, 84.0, -0.4), (0.83, 76.0, 0.1), (1.5, 81.0, -0.6)] {
+    for (b, m, at) in [
+        (0.5, 79.0, 0.5),
+        (0.67, 84.0, -0.4),
+        (0.83, 76.0, 0.1),
+        (1.5, 81.0, -0.6),
+    ] {
         if t + b * beat < end {
             d.fx_at(body::glass(m, 0.3), t + b * beat, 0.24, at);
         }

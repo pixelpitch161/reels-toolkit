@@ -210,10 +210,7 @@ impl<'a, 'b> Desk<'a, 'b> {
         let (lo, hi) = self.ctx.voices[foe].register();
         let dur = round_nd(dur.max(0.05), 2);
         let m = fold(m, f64::from(lo), f64::from(hi));
-        Ok(self
-            .ctx
-            .note(&self.ctx.cfg[foe].pp, m, dur, dur + 0.15, 0.9)?
-            .to_vec())
+        Ok(self.ctx.note(&self.ctx.cfg[foe].pp, m, dur, dur + 0.15, 0.9)?.to_vec())
     }
 
     fn over(&self, t: f64) -> bool {

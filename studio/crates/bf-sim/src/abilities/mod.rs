@@ -131,6 +131,8 @@ pub fn in_the_way(fight: &Fight, k: usize, ab: &AbilityCfg) -> bool {
         || crate::brain::tenor::holds(fight, 1 - k)
         || crate::brain::cello::taken(fight, k, ab)
         || crate::brain::cello::holds(fight, 1 - k)
+        || crate::brain::bclar::taken(fight, k, ab)
+        || crate::brain::bclar::holds(fight, 1 - k)
         || crate::brain::bdrum::taken(fight, k, ab)
         || crate::brain::bdrum::holds(fight, 1 - k)
         || crate::brain::timpani::taken(fight, k, ab)
@@ -201,6 +203,10 @@ pub fn trigger(fight: &mut Fight, k: usize, slot: Slot) {
     }
     if crate::brain::cello::on(fight, k) && !crate::brain::cello::takes(fight, k, &ab.kind) {
         // the second form's Cello has its own three specials and no other
+        return;
+    }
+    if crate::brain::bclar::on(fight, k) && !crate::brain::bclar::takes(&ab.kind) {
+        // the second form's Bass Clarinet has its own three specials and no other
         return;
     }
     if crate::brain::bdrum::on(fight, k) && !crate::brain::bdrum::takes(fight, k, &ab.kind) {
@@ -279,6 +285,7 @@ pub fn fire<'a>(fight: &mut Fight<'a>, k: usize, ab: &'a AbilityCfg) {
         || crate::brain::cfagott::fire(fight, k, ab)
         || crate::brain::tenor::fire(fight, k, ab)
         || crate::brain::cello::fire(fight, k, ab)
+        || crate::brain::bclar::fire(fight, k, ab)
         || crate::brain::bdrum::fire(fight, k, ab)
         || crate::brain::timpani::fire(fight, k, ab)
         || crate::brain::baritone::fire(fight, k, ab)
