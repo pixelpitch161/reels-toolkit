@@ -388,6 +388,8 @@ fn band(img: &mut Img<f32>, eye: &Eye, b: &Band, k: f64) {
         ) else {
             continue;
         };
+        // (a stretch's thick end may reach past the box about the points' own widths)
+        let (sa, ta, sb, tb) = (sa.max(xa), ta.max(ya), sb.min(xb), tb.min(yb));
         // the side of the line that looks up
         let up = if vx >= 0.0 { 1.0 } else { -1.0 };
         for y in ta..=tb {

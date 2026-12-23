@@ -176,7 +176,7 @@ pub(crate) fn gather(d: &Draw, lamp: (f64, f64)) -> Struck {
         if (live.is_some() || marks.is_some())
             && let Some(s) = scene::strike(d, k, u)
         {
-            fx.solid = 1.0;
+            (fx.solid, fx.turn) = (1.0, k);
             if let Some(marks) = marks {
                 marks(&mut fx, &s);
             }

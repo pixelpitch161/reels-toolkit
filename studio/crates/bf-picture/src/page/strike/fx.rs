@@ -173,6 +173,8 @@ pub struct Fx {
     pub(crate) out: Struck,
     /// How much of their size solid things have, 1 to 0 (a show's things shrink away as it leaves).
     pub solid: f64,
+    /// The turn being drawn.
+    pub(super) turn: usize,
 }
 
 /// The page point `p` at the height `h`.
@@ -188,6 +190,7 @@ impl Fx {
             lamp,
             out: Struck::default(),
             solid: 1.0,
+            turn: 0,
         }
     }
 
@@ -882,8 +885,8 @@ impl Fx {
     }
 
     /// The turn's target ring is not drawn: the show marks its target itself.
-    pub fn no_ring(&mut self, turn: usize) {
-        self.out.unringed.push(turn);
+    pub fn no_ring(&mut self) {
+        self.out.unringed.push(self.turn);
     }
 }
 

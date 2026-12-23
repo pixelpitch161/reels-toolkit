@@ -17,6 +17,7 @@ use bf_picture::page::BarPicture;
 use bf_picture::page::strike::Shows;
 
 pub mod fighters;
+pub mod verbs;
 
 pub use fighters::{SHOWS, show_of};
 

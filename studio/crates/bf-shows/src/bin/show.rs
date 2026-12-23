@@ -16,11 +16,12 @@ use std::sync::Arc;
 use bf_barfight::kit::{KITS, Level};
 use bf_barfight::page::BALL_R;
 use bf_barfight::{Match, Play, Turn};
-use bf_content::{bar_match, starter};
+use bf_content::{bar_match, build_bar_picture_with, starter};
 use bf_core::fightfile::{BarSettings, FightFile, Game};
 use bf_picture::img::Rgb8;
+use bf_picture::page::strike::{Show, Shows};
 use bf_picture::page::{BarPicture, shot_head};
-use bf_shows::build_bar_picture;
+use bf_shows::{build_bar_picture, verbs};
 use rayon::prelude::*;
 
 const HELP: &str = "show FIGHTER [options]
@@ -45,6 +46,8 @@ const HELP: &str = "show FIGHTER [options]
   --strip FILE    one attack moving, at 30 frames a second, into an .mp4 or a .gif (needs ffmpeg), or a folder of PNGs
   --slow N        the strip this many times slower
   --out FILE      where the sheet goes (/tmp/shows/<fighter>[_<attack>].png)
+
+  show --verbs [--out FOLDER]   every verb a show is drawn with, a picture each (/tmp/shows/verbs)
 ";
 
 /// One of a fighter's four attacks: the ordinary one or a special.
@@ -95,6 +98,15 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), String> {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    if words.first().is_some_and(|w| w == "--verbs") {
+        let to = match &words[1..] {
+            [] => PathBuf::from("/tmp/shows/verbs"),
+            [out, to] if out == "--out" => PathBuf::from(to),
+            _ => return Err("--verbs takes only --out FOLDER".into()),
+        };
+        return all_verbs(&to);
+    }
     let Some(o) = opts()? else {
         print!("{HELP}");
         return Ok(());
@@ -308,6 +320,44 @@ fn find(o: &Opts, wanted: &[(Which, &str)]) -> Result<Vec<(Which, Scene)>, Strin
         out.push((*which, Scene { pic, k, words }));
     }
     Ok(out)
+}
+
+/// Every verb's picture into the folder `to`: four moments of each, side by side.
+fn all_verbs(to: &Path) -> Result<(), String> {
+    let mut ff = starter("TRUMPET", "TUBA").map_err(|e| e.to_string())?;
+    ff.game = Game::BarFight;
+    ff.bar = BarSettings {
+        balls: 1,
+        cover: 0.0,
+        ..BarSettings::DEFAULT
+    };
+    ff.seed = Some(1);
+    let m = Arc::new(bar_match(&ff, 1).map_err(|e| e.to_string())?);
+    let turn = m
+        .turns
+        .iter()
+        .find(|t| t.side.index() == 0 && t.play == Play::Shot)
+        .ok_or("no shot")?;
+    let one = turn.t_one;
+    let shows = Shows([&verbs::SHOW, &Show::STUB]);
+    let pic = build_bar_picture_with(Arc::clone(&m), &ff, 30, shows).map_err(|e| e.to_string())?;
+    for (i, v) in verbs::VERBS.iter().enumerate() {
+        let (x, y) = verbs::spot(i);
+        let still = v.ages.iter().all(|a| *a == v.ages[0]);
+        let ages = if still { &v.ages[..1] } else { &v.ages[..] };
+        let cells: Vec<Rgb8> = (ages.par_iter())
+            .map(|a| {
+                crop(
+                    &pic.look_at(one + a, (x * BALL_R, y * BALL_R, 26.0 / BALL_R)),
+                    (160, 110),
+                )
+            })
+            .collect();
+        let file = to.join(format!("{i:02}.png"));
+        write_png(&file, &grid(&cells, cells.len(), 2))?;
+        println!("{} {}", file.display(), v.name);
+    }
+    Ok(())
 }
 
 fn picture(m: &Arc<Match>, ff: &FightFile, seed: u64) -> Result<BarPicture, String> {
