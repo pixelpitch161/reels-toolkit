@@ -12,14 +12,17 @@ use bf_core::py::py_min;
 use bf_core::roster::FighterCfg;
 use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
-use bf_picture::look::{FrameCtx, Look, Payload, Phase, Spark};
+use bf_picture::look::{CanvasCtx, DefaultLook, DrawnBall, FrameCtx, Look, Payload, Phase, Pic, Spark};
 use bf_picture::raster::Frame;
 use bf_picture::ring::PictureCtx;
 use bf_picture::ring::state::BallState;
 use bf_picture::scene;
+use bf_picture::ui::DrawLog;
 
 use crate::fighters::shared::older::{Poly, blend_into, mask_of_lines, mask_of_polys};
 use crate::fighters::shared::reeds::Num;
+
+use super::form2::Plumber;
 
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
@@ -41,6 +44,8 @@ const WOOD_DK: V3 = [44.0, 14.0, 12.0];
 const SILVER: V3 = [214.0, 218.0, 228.0];
 /// HOT PIPES' glow.
 const HOT: V3 = [255.0, 132.0, 40.0];
+/// The second form on the HUD and in WINS!.
+const HUD: V3 = [240.0, 98.0, 92.0];
 /// WATER KEY's droplets.
 const WATER: V3 = [140.0, 206.0, 255.0];
 
@@ -103,8 +108,10 @@ fn part_of(pts: &[[f64; 2]], frac: f64) -> Vec<[f64; 2]> {
 }
 
 /// CONTRABASSOON's look.
-#[derive(Clone, Debug, Default)]
+#[derive(Default)]
 pub struct ContrabassoonLook {
+    /// Its second form, THE PLUMBER ([`super::form2`]), if that is who fights: then it draws everything.
+    form2: Option<Box<Plumber>>,
     /// The roster numbers its bold moves read, from `setup_as`'s `cfg`.
     nums: bold::Nums,
     k: usize,
@@ -221,12 +228,28 @@ fn draw_spray(arr: &mut Img<f32>, cam: &Cam, x: f64, z: f64, age: f64) {
 
 impl Look for ContrabassoonLook {
     /// Its own panel on the VS card ([`crate::fighters::shared::panels::contrabassoon`]).
+    /// Oxblood cannot be read on the HUD's dark plate, nor over the crowd: the plumber's name, health bar and WINS! are the red
+    /// of its wrench.
+    fn hud_colour(&self) -> Option<[f64; 3]> {
+        self.form2.is_some().then_some(HUD)
+    }
+
+    fn wins_colour(&self) -> Option<[f64; 3]> {
+        self.form2.is_some().then_some(HUD)
+    }
+
     fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
-        crate::fighters::shared::panels::contrabassoon(base);
+        match &self.form2 {
+            Some(form2) => form2.title_pattern(base),
+            None => crate::fighters::shared::panels::contrabassoon(base),
+        }
     }
 
     /// Its shatter parts: maple sticks, silver keys and bends, the reed.
     fn shards(&self) -> Vec<String> {
+        if let Some(form2) = &self.form2 {
+            return form2.shards();
+        }
         [("wood", 7), ("key", 6), ("reed", 2)]
             .iter()
             .flat_map(|&(kind, n)| std::iter::repeat_n(kind.to_string(), n))
@@ -252,6 +275,7 @@ impl Look for ContrabassoonLook {
     /// Everything from side `k`'s events; only the bold spray's reach from `cfg`.
     fn setup_as(&mut self, p: &PictureCtx, k: usize, cfg: &FighterCfg) {
         self.k = k;
+        self.form2 = if p.bold { Plumber::of(p, k) } else { None };
         self.nums = bold::Nums::of(cfg);
         let ev = &p.rec.events;
         let mut pipes: Vec<PipeL> = Vec::new();
@@ -310,7 +334,11 @@ impl Look for ContrabassoonLook {
     }
 
     /// The ball thumps on every pipe it lays.
-    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, _gl: f64) {
+    fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, gl: f64) {
+        if let Some(form2) = &self.form2 {
+            form2.state(p, kk, st, t, phase, gl);
+            return;
+        }
         if kk != self.k || phase != Phase::Fight || self.laid.is_empty() {
             return;
         }
@@ -322,6 +350,9 @@ impl Look for ContrabassoonLook {
     }
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
+        if let Some(form2) = &self.form2 {
+            return form2.items_free(p, f);
+        }
         if p.bold {
             return self.bold_items_free(p, f);
         }
@@ -369,6 +400,10 @@ impl Look for ContrabassoonLook {
     }
 
     fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
+        if let Some(form2) = &self.form2 {
+            form2.draw_item(p, f, fr, payload);
+            return;
+        }
         if p.bold {
             return Self::bold_draw_item(f, fr, payload);
         }
@@ -384,21 +419,96 @@ impl Look for ContrabassoonLook {
     }
 
     // ------------------------------------------------------------ the bold effects (nothing without `p.bold`)
-    fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &bf_picture::look::CanvasCtx<'_>) {
-        if p.bold {
+    fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
+        if p.bold && self.form2.is_none() {
             self.bold_canvas(p, ic, c);
         }
     }
 
-    fn after_grade(
+    fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        if let Some(form2) = &self.form2 {
+            form2.after_grade(p, img, f, drawn);
+        } else if p.bold {
+            self.bold_after_grade(p, img, f, drawn);
+        }
+    }
+
+    // ------------------------------------------------------------ what only the second form does
+    fn shards_behind(&self) -> bool {
+        self.form2.is_some()
+    }
+
+    fn ball(&self, p: &PictureCtx, kk: usize, st: &BallState, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
+        match &self.form2 {
+            Some(form2) => form2.ball(p, kk, st, t, glass, roll),
+            None => (glass, roll),
+        }
+    }
+
+    fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        match &self.form2 {
+            Some(form2) => form2.shake(p, e),
+            None => DefaultLook.shake(p, e),
+        }
+    }
+
+    fn rope(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
+        match &self.form2 {
+            Some(form2) => form2.rope(p, e),
+            None => DefaultLook.rope(p, e),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)] // the ring's signature
+    fn ball_after_sprite(
         &self,
         p: &PictureCtx,
-        img: &mut bf_picture::look::Pic,
-        f: &FrameCtx<'_>,
-        drawn: &[bf_picture::look::DrawnBall],
+        kk: usize,
+        st: &BallState,
+        t: f64,
+        arr: &mut Img<f32>,
+        s: (f64, f64),
+        rp: f64,
     ) {
-        if p.bold {
-            self.bold_after_grade(p, img, f, drawn);
+        if let Some(form2) = &self.form2 {
+            form2.ball_after_sprite(p, kk, st, t, arr, s, rp);
+        }
+    }
+
+    fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
+        self.form2.as_ref().is_some_and(|form2| form2.hides_hp(p, kk, t))
+    }
+
+    fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
+        if let Some(form2) = &self.form2 {
+            form2.canvas_paint(p, col, ic, c);
+        }
+    }
+
+    fn canvas_hidden(&self, p: &PictureCtx, c: &CanvasCtx<'_>) -> bool {
+        self.form2.as_ref().is_some_and(|form2| form2.canvas_hidden(p, c))
+    }
+
+    fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
+        if let Some(form2) = &self.form2 {
+            form2.after_post(p, img, log, f, drawn);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)] // the ring's signature
+    fn draw_shard(
+        &self,
+        p: &PictureCtx,
+        arr: &mut Img<f32>,
+        cam: &Cam,
+        kind: &str,
+        pos: V3,
+        rot: f64,
+        size: f64,
+        curl: f64,
+    ) {
+        if let Some(form2) = &self.form2 {
+            form2.draw_shard(p, arr, cam, kind, pos, rot, size, curl);
         }
     }
 }

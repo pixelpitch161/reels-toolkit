@@ -1,5 +1,6 @@
-//! CONTRABASSOON's card: what the Match-up corner card and the Music screen say about it (its moves from
-//! `docs/studio/2026-11-16-contrabassoon.md`, colour oxblood).
+//! CONTRABASSOON's card: what the Match-up corner card and the Music screen say about it. The weapon and its abilities are the
+//! reworked Contrabassoon's (its second form, the plumber, `docs/studio/2026-12-23-contrabassoon-rework-design.md`), the one a
+//! new fight gets; its colour is oxblood.
 
 use crate::cards::FighterCard;
 
@@ -8,20 +9,20 @@ const TAGS: [&str; 2] = ["#contrabassoon", "#doublereed"];
 
 /// Its card.
 pub static CARD: Option<FighterCard> = Some(FighterCard {
-    weapon: "U-bend",
-    text: "Five and a half metres of tube has to go somewhere. Every bar it lays a bent piece of its tubing in the \
-           ring as a short wall, right in the enemy's path. The enemy gets hurt bouncing off a pipe; the \
-           contrabassoon speeds up off them. Every pipe hit that lands makes the next one hurt more.",
+    weapon: "Lefty loosey",
+    text: "Five and a half metres of plumbing, and the worst plumber in the world. It takes the enemy for a rusty nut: a \
+           giant wrench closes on them, two turns, and off they come with the main under them. Every job leaves a leak \
+           that goes on spitting at the enemy, and hardly any job goes as planned. FIXED.",
     abilities: [
-        "Every pipe end sprays water from the water key",
-        "Hot pipes: for 8 beats every pipe hits twice as hard",
-        "Its whole tube boxes the enemy in for a bar, below 250 HP.",
+        "Fishbowl: it hangs a tap over them and fills their glass, fish and all, then knocks it off with the wrench",
+        "There's your problem: the enemy goes through every bend of a huge pipe, gets stuck, and is shot across the ring",
+        "Royal Flush: it pulls the chain that says DO NOT PULL, and the whole ring is a toilet, below 250 HP",
     ],
     colour: "Oxblood",
     usually_plays: "Bass",
-    music_title: "Contrabassoon, the plumbing",
-    music_text: "A low grumbling reed under everything, a hollow clank on every pipe, a riff that steps down in \
-                 fourths.",
+    music_title: "Contrabassoon, the worst plumber",
+    music_text: "The Blue Danube, an octave lower than anybody asked for: a clank, two creaks and a bang are its first four \
+                 notes, and every leak in the ring answers with one of the high ones.",
     can_play_bass: true,
     // There is no bassoon emoji: the double reeds' caption uses the flute.
     emoji: "\u{1FA88}",

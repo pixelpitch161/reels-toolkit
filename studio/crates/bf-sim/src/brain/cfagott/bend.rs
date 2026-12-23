@@ -273,7 +273,8 @@ fn pressure(f: &mut Fight, k: usize, b: &mut Bend, s: f64, dt: f64) {
         carry(f, o, bell, true);
         f.damage(k, o, dmg, "bang", bell, 0);
         f.balls[o].boost = 0.0;
-        throw(f, k, way, FLUNG, 0.6, 0.6, 1.0, -1, true);
+        // (clean across the ring: it does not skip over the leaks)
+        throw(f, k, way, FLUNG, 0.6, 0.6, 1.0, -1, false);
         return;
     }
     let foe = f.balls[o].p;
