@@ -516,7 +516,7 @@ mod tests {
     /// Everybody's ball on the screen of `pic` at `t`.
     fn balls(pic: &DivePicture, t: f64) -> Vec<Option<OnScreen>> {
         let view = pic.geo.view(cam_at(&pic.cam, t), (0.0, 0.0));
-        let tp = picture_time(&pic.m, t);
+        let tp = picture_time(&pic.cues, t);
         (0..pic.m.fighters.len())
             .map(|f| ball_on(&pic.fighters, &view, f, tp))
             .collect()
@@ -608,7 +608,7 @@ mod tests {
                 let live = pic.numbers.pops.iter().enumerate().filter(|(_, p)| p.lives(t));
                 let boxes: Vec<(usize, [i32; 4], OnScreen)> = live
                     .filter_map(|(i, p)| {
-                        let ball = ball_on(&pic.fighters, &now.view, p.who, picture_time(&pic.m, p.from()))?;
+                        let ball = ball_on(&pic.fighters, &now.view, p.who, picture_time(&pic.cues, p.from()))?;
                         Some((i, p.drawn(t, ball, p.off).bx, ball))
                     })
                     .collect();

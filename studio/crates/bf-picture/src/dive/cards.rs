@@ -2434,7 +2434,7 @@ mod tests {
         ALL.get_or_init(|| {
             let both = |(m, pic): &'static (&'static Match, DivePicture)| {
                 let mut plain = Cards::new(m, &pic.geo, &pic.art.names, &pic.colors, None, pic.cards.ko);
-                plain.plan(&pic.cam, &|f, t| pic.fighters.drawn3(f, picture_time(&pic.m, t)));
+                plain.plan(&pic.cam, &|f, t| pic.fighters.drawn3(f, picture_time(&pic.cues, t)));
                 [(*m, pic, pic.cards.clone()), (*m, pic, plain)]
             };
             pictures().iter().flat_map(both).collect()
@@ -2942,7 +2942,7 @@ mod tests {
                 assert_eq!(b.info, "K.O.", "{say}");
                 assert!(b.y1 - b.y0 >= 28, "{say}: K.O. {} px high", b.y1 - b.y0);
                 kos += 1;
-                let balls = (0..m.fighters.len()).filter_map(|f| pic.fighters.ball3(f, picture_time(&pic.m, t)));
+                let balls = (0..m.fighters.len()).filter_map(|f| pic.fighters.ball3(f, picture_time(&pic.cues, t)));
                 over += usize::from(
                     balls
                         .map(|(at, r)| on_screen(&v, at, r))
@@ -3011,7 +3011,7 @@ mod tests {
                 let balls = s
                     .standing
                     .iter()
-                    .filter_map(|&f| pic.fighters.ball3(f, picture_time(&pic.m, t)));
+                    .filter_map(|&f| pic.fighters.ball3(f, picture_time(&pic.cues, t)));
                 off &= balls
                     .map(|(at, r)| on_screen(&v, at, r))
                     .all(|(at, r)| box_gap(at, r, &bx) >= 0.0);

@@ -116,7 +116,7 @@ const HIGHEST_FRONT: f64 = 390.0;
 const SUNK: f64 = 44.0;
 /// How much more of the field to one side of the stage a view may show than the whole-stage view, floor units: a fighter
 /// going off that side stays in the picture.
-pub(super) const BESIDE: f64 = 100.0;
+pub(super) const BESIDE: f64 = 125.0;
 /// How much more of the field in front of the stage a view may show under the whole-stage view's foot, floor units: the
 /// hands that catch a dive show over the words of the phone's app. The crowd's rows reach this far and more.
 pub(super) const BELOW: f64 = 110.0;

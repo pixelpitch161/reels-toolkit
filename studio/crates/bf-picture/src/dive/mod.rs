@@ -20,6 +20,7 @@
 pub mod air;
 pub mod arts;
 pub mod banner;
+pub mod camera;
 pub mod cards;
 pub mod crowd;
 pub mod cue;
@@ -61,69 +62,6 @@ mod sweeps;
 mod tests;
 mod victory;
 mod waves;
-
-/// PLACE FOR `camera.rs`: until it reads the new record, a camera that shows the whole stage and holds still.
-pub mod camera {
-    use bf_dive::record::Match;
-
-    use super::geo::Geo;
-
-    /// How much of the LED wall shows under the top bar, at least.
-    pub(super) const WALL_SHOWN: f64 = 30.0;
-
-    /// Where the camera looks from `t` on.
-    #[derive(Clone, Copy, Debug, PartialEq)]
-    pub struct CamKey {
-        /// When, seconds.
-        pub t: f64,
-        /// The floor point it looks at.
-        pub x: f64,
-        /// The floor point it looks at.
-        pub y: f64,
-        /// Its zoom.
-        pub z: f64,
-        /// It keeps moving.
-        pub flows: bool,
-    }
-
-    /// The camera over the match.
-    pub fn cam_plan(_: &Match, geo: &Geo) -> Vec<CamKey> {
-        let (x, y, z) = geo.whole();
-        vec![CamKey {
-            t: 0.0,
-            x,
-            y,
-            z,
-            flows: false,
-        }]
-    }
-
-    /// The camera at `t`.
-    pub fn cam_at(keys: &[CamKey], _: f64) -> (f64, f64, f64) {
-        (keys[0].x, keys[0].y, keys[0].z)
-    }
-
-    /// The picture's time at the music's time `t`.
-    pub fn picture_time(_: &Match, t: f64) -> f64 {
-        t
-    }
-
-    /// How the picture shakes.
-    #[derive(Clone, Debug, Default, PartialEq)]
-    pub struct Shakes;
-
-    impl Shakes {
-        /// The shakes of the match.
-        pub fn new(_: &Match) -> Shakes {
-            Shakes
-        }
-
-        /// How far the picture is moved at `t`.
-        pub fn shake_at(&self, _: f64) -> (f64, f64) {
-            (0.0, 0.0)
-        }
-    }
-}
 
 use std::borrow::Cow;
 use std::fmt;
@@ -280,7 +218,7 @@ impl DivePicture {
         let (colors, rings): (Vec<V3>, Vec<V3>) = (0..m.fighters.len()).map(|f| colours(&m, &art, f)).unzip();
         let sides = lights(&m, &art);
         let cues = direct(&m, &geo, &rings);
-        let cam = cam_plan(&m, &geo);
+        let cam = cam_plan(&cues, &geo);
         let places = Places::new(&cues);
         let mut fighters = Fighters::new(&cues, &geo, &places);
         let ko = cues.ko().map(|o| o.lands);
@@ -288,10 +226,10 @@ impl DivePicture {
         let (from, until) = cards.on_stage();
         fighters.show_between(from, until);
         fighters.filmed(&cam);
-        cards.plan(&cam, &|f, t| fighters.drawn3(f, picture_time(&m, t)));
+        cards.plan(&cam, &|f, t| fighters.drawn3(f, picture_time(&cues, t)));
         let ball = |f, then, now| {
             let view = geo.view(cam_at(&cam, now), (0.0, 0.0));
-            ball_on(&fighters, &view, f, picture_time(&m, then))
+            ball_on(&fighters, &view, f, picture_time(&cues, then))
         };
         let banners = Banners::new(&m, &geo, &cam, ko, |f, t| ball(f, t, t));
         let mut numbers = Numbers::new(&m, ko);
@@ -309,7 +247,7 @@ impl DivePicture {
             crowd: Crowd::new(&cues, &geo),
             people: People::new(&geo, sides),
             banners,
-            shakes: Shakes::new(&m),
+            shakes: Shakes::new(&cues),
             cues: Arc::new(cues),
             fighters,
             cam,
@@ -362,7 +300,7 @@ impl DivePicture {
 
     /// The moment `t`: the clocks, the camera and the show's lights (`wall` the LED wall's mean colour).
     fn now(&self, t: f64, wall: V3) -> Now {
-        let tp = picture_time(&self.m, t);
+        let tp = picture_time(&self.cues, t);
         let beat = self.m.clock.beat();
         let cam = cam_at(&self.cam, t);
         let mut show = ShowNow::new(&self.kit, &self.geo, self.sides, t, beat, wall, (cam.0, cam.1));
@@ -544,7 +482,7 @@ impl DivePicture {
         self.numbers
             .draw_bars(img, t, &balls, self.banners.name_at(view, t), &paint);
         self.numbers
-            .draw(img, log, t, |f, then, _| ball(f, picture_time(&self.m, then)));
+            .draw(img, log, t, |f, then, _| ball(f, picture_time(&self.cues, then)));
         self.banners.draw_banner(img, log, t, &paint);
         self.cards.draw(img, log, t, view, &paint);
         // over a card's light, and over a fighter that lands on a square under it
