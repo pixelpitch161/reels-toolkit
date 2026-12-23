@@ -510,8 +510,8 @@ pub(crate) mod tests {
         d
     }
 
-    /// The Studio's sample Bar Fight: TRUMPET vs TUBA, 3 a side, cover and mix 0.5, 118 bpm, handicap 1.14 and 1.09,
-    /// seed 1176 (a K.O. in the window).
+    /// The Studio's sample Bar Fight: TRUMPET vs TUBA, 3 a side, cover and mix 0.5, 118 bpm, handicap 1.06 and 1.03,
+    /// seed 871 (a K.O. in the window).
     pub(crate) const BAR_SAMPLE: &str = include_str!("../../../../fights/bar/trumpet_vs_tuba.toml");
 
     /// [`BAR_SAMPLE`] as the desk opens it.
@@ -939,7 +939,7 @@ pub(crate) mod tests {
         engine.send(Command::CardFrames {
             r#gen: 3,
             draft: d.clone(),
-            seed: 1176,
+            seed: 871,
             times: [10.0, 20.0, 30.0],
         });
         wait_for(&engine, 20.0, |e| matches!(e, Event::CardFramesFailed { r#gen: 3, .. }));
