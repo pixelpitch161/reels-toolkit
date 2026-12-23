@@ -158,10 +158,16 @@ fn wins(a: &mut Actor, p: &PictureCtx, s: &Scene<'_>) -> Goal {
         };
         pose = Pose::AT_US;
     }
+    // (up on the right of its ball, and so it comes over from the right)
+    pose.mirror |= pose.view == Pose::AT_US.view;
     let mut c: Vec<P2> = vec![(47.0, -8.0)];
     let n = pose.neck();
     if pose == Pose::DOWN {
         c.extend([(46.0, -34.0), (62.0, -66.0 + 0.3 * (at.1 + 40.0)), (86.0, -72.0 + 0.6 * (at.1 + 40.0))]);
+    } else if n.1 < -0.8 {
+        // in an arch over its own head
+        c.push((58.0, -34.0));
+        c.extend([(27.0, 2.0), (28.0, -22.0), (17.0, -34.0), (6.0, -26.0)].map(|(x, y)| (at.0 + x, at.1 + y)));
     } else {
         c.push((58.0, -34.0));
         c.push((at.0 + n.0 * 26.0, at.1 + n.1 * 26.0));

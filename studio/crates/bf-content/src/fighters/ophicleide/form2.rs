@@ -546,6 +546,15 @@ impl Second {
                 if let Some(q) = n.stone.filter(|_| *kk != self.k) {
                     petrified(pic, f, *kk, q);
                 }
+                let dark = if *kk == self.k && *kk == p.lose { ends::dark(p, f.t) } else { 0.0 };
+                if dark > 0.0 {
+                    // its light goes out
+                    let less = 1.0 - 0.62 * dark;
+                    ball_pixels(f, *kk, 22.4, |x, y, _| {
+                        let i = 3 * (y * W + x);
+                        pic[i..i + 3].iter_mut().for_each(|v| *v = (f64::from(*v) * less) as u8);
+                    });
+                }
                 for &(i, c) in &n.before[*kk] {
                     pic[3 * i..3 * i + 3].copy_from_slice(&c);
                 }
@@ -606,7 +615,7 @@ impl Second {
         self.now(p, f).map_or_else(Vec::new, |n| {
             let mut out: Vec<usize> = n.before.iter().flatten().map(|q| q.0).collect();
             if n.stone.is_some() {
-                stone_pixels(f, 1 - self.k, |x, y, _| out.push(y * W + x));
+                ball_pixels(f, 1 - self.k, STONED, |x, y, _| out.push(y * W + x));
             }
             n.front.each(|x, y, _, amount| {
                 if amount > 127 && x >= 0 && y >= 0 && x < W as i32 && y < H as i32 {
@@ -661,14 +670,17 @@ fn put(st: &mut BallState, still: &Still, to: P2) {
     }
 }
 
-/// Every pixel of ball `kk` with its ring: its place, and how far from the middle (1 at the rim of the ring).
-fn stone_pixels(f: &FrameCtx<'_>, kk: usize, mut each: impl FnMut(usize, usize, (f64, f64))) {
+/// How big a ball of stone is, its ring and all (pixels).
+const STONED: f64 = 30.5;
+
+/// Every pixel within `r` px of the middle of ball `kk`: its place, and how far from there it is (1 at `r`).
+fn ball_pixels(f: &FrameCtx<'_>, kk: usize, r: f64, mut each: impl FnMut(usize, usize, (f64, f64))) {
     let st = &f.fs[kk];
     if !st.vis || st.shattered {
         return;
     }
     let mid = px(f.cam, st.p, R + st.lift);
-    let r = 30.5 * scale(f.cam, st.p) * st.scale;
+    let r = r * scale(f.cam, st.p) * st.scale;
     for y in (mid.1 - r).floor() as i32..=(mid.1 + r).ceil() as i32 {
         for x in (mid.0 - r).floor() as i32..=(mid.0 + r).ceil() as i32 {
             let (a, b) = ((f64::from(x) - mid.0) / r, (f64::from(y) - mid.1) / r);
@@ -691,7 +703,7 @@ fn petrified(pic: &mut [u8], f: &FrameCtx<'_>, kk: usize, (level, n): (f64, usiz
         &[(-0.6, 0.8), (-0.4, 0.52), (-0.1, 0.56), (0.0, 0.3)],
         &[(0.2, -0.08), (-0.18, -0.2), (-0.22, 0.12), (0.0, 0.3), (0.16, 0.36)],
     ];
-    stone_pixels(f, kk, |x, y, (a, b)| {
+    ball_pixels(f, kk, STONED, |x, y, (a, b)| {
         let front = 1.0 - 2.0 * level + 0.09 * f64::from(((x * 7) % 5) as i32 - 2) / 2.0;
         if level < 1.0 && b < front {
             return;
@@ -716,7 +728,7 @@ fn petrified(pic: &mut [u8], f: &FrameCtx<'_>, kk: usize, (level, n): (f64, usiz
     });
     let st = &f.fs[kk];
     let mid = px(f.cam, st.p, R + st.lift);
-    let r = 30.5 * scale(f.cam, st.p) * st.scale;
+    let r = STONED * scale(f.cam, st.p) * st.scale;
     let mut c = Canvas::screen();
     for q in &CRACKS[..(n + usize::from(n > 4)).min(CRACKS.len())] {
         let p: Vec<_> = q.iter().map(|&(a, b)| (whole(mid.0 + a * r), whole(mid.1 + b * r))).collect();

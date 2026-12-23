@@ -18,12 +18,12 @@ use super::spine::{N, P2, V, coiled, even, go, lerp, round, way};
 use super::stage::{Set, Shot};
 
 /// The beats: the blue one looks over the rope; reaches; has it; it hangs; both go over the rope; are gone.
-const PEEPS: f64 = 0.35;
-const HAS: f64 = 0.85;
-const HANGS: f64 = 1.3;
-const YANKS: f64 = 1.5;
-const OVER: f64 = 1.72;
-const GONE: f64 = 1.98;
+const PEEPS: f64 = 0.5;
+const HAS: f64 = 0.95;
+const HANGS: f64 = 1.45;
+const YANKS: f64 = 1.85;
+const OVER: f64 = 2.12;
+const GONE: f64 = 2.5;
 /// She rises; is there; her hair wakes; her eyes open.
 const RISES: f64 = 3.0;
 const THERE: f64 = 4.1;
@@ -194,7 +194,7 @@ pub(super) fn dark(show: &Show, t: f64) -> Option<f64> {
     let x = beats(show, q, t);
     let last = FALLS.0 + FALLS.1;
     let (a, b) = broken(show, q).map_or((last - 0.8, last), |b| (b, b + SINKS));
-    (x < b).then(|| go(x, 1.6, 2.6) * (1.0 - go(x, a, b)))
+    (x < b).then(|| go(x, 1.8, 2.8) * (1.0 - go(x, a, b)))
 }
 
 // ---- the snake ---------------------------------------------------------------------------------------------------------------
