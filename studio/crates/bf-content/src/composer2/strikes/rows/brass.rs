@@ -55,7 +55,7 @@ pub(super) const ROWS: [Row; 12] = [
                     n(-1.0, 0.22, C(2)).by(STAC),
                     n(-0.75, 0.22, C(2)).by(STAC),
                 ],
-                &[&[n(0.0, 1.3, C(3)).by(SHAKE)]],
+                &[&[n(0.0, 0.17, C(2)).by(STAC), n(0.2, 1.1, C(3)).by(SHAKE)]],
             )
             .stays(&[
                 n(1.5, 0.2, C(2)).by(STAC).pan(-0.7),

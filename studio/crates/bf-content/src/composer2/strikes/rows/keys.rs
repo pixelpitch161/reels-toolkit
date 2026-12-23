@@ -188,7 +188,7 @@ pub(super) const ROWS: [Row; 6] = [
                     n(-2.0, 0.45, C(0)).with(&[C(-1)]).by(BREATHS),
                     n(-1.5, 0.95, C(-1)).with(&[C(-2)]).by(STRINGS),
                 ],
-                &[&[n(0.0, 1.0, C(2)).with(&[C(-2), C(0), C(1)]).by(CHORUS)]],
+                &[&[n(0.0, 1.0, C(4)).with(&[C(-3), C(-1), C(2)]).by(CHORUS)]],
             )
             .stays(&[
                 n(1.0, 0.7, C(5)).by(BELL),

@@ -331,9 +331,11 @@ impl Shots<'_> {
             out.acts.extend(acts);
             if call.heard() {
                 out.winds.extend(flight);
-                // (a chord that is written out is the whole side's already)
+                // (a chord that is written out is the whole side's already, and the K.O. is always everybody's)
+                let (ko, strikes): (Vec<Told>, Vec<Told>) = strikes.into_iter().partition(|n| score.is_ko(n.t));
                 let written = strikes.iter().any(|n| !n.with.is_empty());
                 out.strikes.push((strikes, turn.special() && !written));
+                out.strikes.push((ko, turn.special()));
             } else {
                 out.flights.extend(flight);
                 out.strikes.push((strikes, turn.special()));
@@ -357,15 +359,12 @@ impl Shots<'_> {
         out.strikes.push((under(true, figures.chord(self.vs, beat)?), false));
         if let Some((ko, winner)) = score.ko {
             let won = usize::from(winner) == k;
-            let at_ko = |n: &Told| (n.t - ko).abs() < 1e-3;
-            let mine = out.strikes.iter().flat_map(|(n, _)| n).find(|n| at_ko(n));
-            // (an attack that is heard as itself strikes as it does, and the side's chord holds it)
-            let own = last.is_some_and(Call::heard);
-            if mine.is_none() || own {
+            let struck = out.strikes.iter().flat_map(|(n, _)| n).any(|n| (n.t - ko).abs() < 1e-3);
+            if !struck {
                 out.strikes.push((under(won, figures.chord(ko, 1.5 * beat)?), false));
             }
             // (it is held until all of it winds down)
-            for n in out.strikes.iter_mut().filter(|_| !own).flat_map(|(n, _)| n) {
+            for n in out.strikes.iter_mut().flat_map(|(n, _)| n) {
                 if (n.t - ko).abs() < 1e-3 {
                     n.dur = 1.5 * beat;
                 }
@@ -713,7 +712,11 @@ mod tests {
                 let fired = |t: &BarTurn| (t.aim_bar..t.aim_bar + 2).contains(&bar_of(&sound, n));
                 let turn = sound.score.turns.iter().position(|t| fired(t));
                 let own = turn.is_some_and(|i| sound.calls[i].as_ref().is_some_and(Call::heard));
-                let range = if own { s.tune.0.min(s.back.0)..=s.top } else { s.tune.0..=s.tune.1 };
+                let range = if own {
+                    s.tune.0.min(s.back.0)..=s.top
+                } else {
+                    s.tune.0..=s.tune.1
+                };
                 assert!(range.contains(&m), "{}: {m} at {:.3} s", s.name, n.t);
             }
         }

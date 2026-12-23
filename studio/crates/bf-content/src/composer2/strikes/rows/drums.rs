@@ -109,8 +109,8 @@ pub(super) const ROWS: [Row; 5] = [
                     n(-1.0, 0.4, HAT),
                 ],
                 &[
-                    &[n(0.0, 1.0, CRASH).with(&[HIGH_TOM])],
-                    &[n(0.0, 1.0, RIDE).with(&[LOW_TOM])],
+                    &[n(0.0, 1.0, CRASH).with(&[LOW_TOM])],
+                    &[n(0.0, 1.0, RIDE).with(&[HIGH_TOM])],
                     &[n(0.0, 1.0, CRASH).with(&[FLOOR])],
                 ],
             )

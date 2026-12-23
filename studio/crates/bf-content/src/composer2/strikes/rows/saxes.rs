@@ -439,10 +439,10 @@ pub(super) const ROWS: [Row; 7] = [
                     n(-1.0, 0.3, C(1)).by(SLAP),
                 ],
                 &[&[
-                    n(0.0, 0.15, C(4)).by(SLAP),
+                    n(0.0, 0.15, C(2)).by(SLAP),
                     n(0.17, 0.15, C(3)).by(SLAP),
-                    n(0.34, 0.15, C(4)).by(SLAP),
-                    n(0.5, 0.2, C(2)).by(SLAP),
+                    n(0.34, 0.15, C(2)).by(SLAP),
+                    n(0.5, 0.2, C(0)).by(SLAP),
                 ]],
             )
             .act(&[

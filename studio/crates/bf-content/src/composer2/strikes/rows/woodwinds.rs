@@ -226,8 +226,8 @@ pub(super) const ROWS: [Row; 10] = [
                     n(-1.0, 0.45, L(0)).by(ROARS),
                 ],
                 &[
-                    &[n(0.0, 0.15, C(3)).by(SLAP), n(0.17, 0.8, L(0)).by(GROWL)],
-                    &[n(0.0, 0.15, C(2)).by(SLAP), n(0.17, 0.3, L(1)).by(GROWL)],
+                    &[n(0.0, 0.15, C(2)).by(SLAP), n(0.17, 0.8, L(0)).by(GROWL)],
+                    &[n(0.0, 0.15, C(3)).by(SLAP), n(0.17, 0.3, L(1)).by(GROWL)],
                     &[n(0.0, 0.15, C(1)).by(SLAP), n(0.17, 0.3, L(0)).by(GROWL)],
                 ],
             )
@@ -479,7 +479,7 @@ pub(super) const ROWS: [Row; 10] = [
                     n(-2.5, 1.9, C(1)).by(RISES),
                 ],
                 &[
-                    &[n(0.0, 0.3, C(3)).by(STOP)],
+                    &[n(0.0, 0.3, C(0)).by(STOP)],
                     &[n(0.0, 0.13, C(1)), n(0.14, 1.0, C(0)).by(DRONES)],
                 ],
             )

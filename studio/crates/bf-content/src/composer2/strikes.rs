@@ -496,7 +496,7 @@ impl Figures<'_> {
     }
 
     /// The strikes of a row at this side's blows `mine` of `turn`: the shot's own are the row's, one after the other; what
-    /// the rules add to it (a ring, a chord, a shot that flies on) is the shot's last note again, short.
+    /// the rules add to it (a ring, a chord, a shot that flies on) is one hard note, short.
     fn struck(&self, own: &Own, turn: &BarTurn, call: &Call, mine: &[&Blow]) -> Result<Vec<Told>, ContentError> {
         let beat = self.beat();
         let end = (turn.hit_bar() + 1) as f64 * self.score.bar;
@@ -505,6 +505,15 @@ impl Figures<'_> {
         for (i, b) in mine.iter().enumerate() {
             let next = mine.get(i + 1).map_or(end, |n| n.t);
             let keys = self.keys(b.t, Self::lower(call))?;
+            if self.score.is_ko(b.t) {
+                // the K.O. is everybody's: one hard note in the middle of the instrument, and the side's chord under it
+                out.push(Told {
+                    ways: self.sheet.heavy_hit.to_vec(),
+                    hard: true,
+                    ..Told::plain(b.t, 1.5 * beat, self.piece(&keys, P::C(0)))
+                });
+                break;
+            }
             let shot = matches!(b.force, Force::Full | Force::Again | Force::Sticks | Force::Cover);
             if !shot {
                 let under = match b.force {
