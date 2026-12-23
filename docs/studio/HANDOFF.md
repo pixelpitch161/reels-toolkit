@@ -39,7 +39,8 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
   (Dec 22, see "The Bass Recorder" there), CONTRA-ALTO CLARINET (Dec 22, see "The Contra-alto Clarinet" there),
   CIMBASSO (Dec 22, see "The Cimbasso" there), BASS FLUTE (Dec 22, see "The Bass Flute" there), BASS TROMBONE (Dec 22, see
   "The Bass Trombone" there), ALTO CLARINET (Dec 22, see "The Alto Clarinet" there), SARRUSOPHONE (Dec 22, see "The
-  Sarrusophone" there), BASS OBOE (Dec 22, see "The Bass Oboe" there). HORN is shown as FRENCH HORN and VOICE as MIC (their roster keys stay HORN and VOICE).
+  Sarrusophone" there), BASS OBOE (Dec 22, see "The Bass Oboe" there). HORN is shown as FRENCH HORN and VOICE as MIC
+  (their roster keys stay HORN and VOICE).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
   tango, heist, horror trap, hot jazz, mambo, prog duel, second line, stadium rock.
 - **The 12 older themes were ported the same way, by eye and ear**: Balkan fire, brass house, dark breakbeat, drift
@@ -991,33 +992,35 @@ form; everything it does is its brain file. Boxing only.
 
 Another of the ten the owner asked for without pick rounds: four designers and a critic, three rounds. Design:
 `docs/superpowers/specs/2026-12-22-bass-oboe-fighter-design.md`. Its one famous solo is Holst's *Saturn, the Bringer of
-Old Age*, so it ages its enemy: the health the enemy has lost is its age, a year for every hundredth, and at a hundred it
-falls to ash. One form; everything it does is its brain file. Boxing only.
+Old Age*, so it ages its enemy: the health the enemy has lost is its age, a year for every hundredth, and at a hundred
+it falls to ash. One form; everything it does is its brain file. Boxing only.
 
 - **The engine** is `bf-sim/src/brain/boboe.rs` with `boboe/closing.rs`, `works.rs`, `returns.rs` and `grain.rs` (tests
-  beside each): CLOSING TIME (the instrument comes apart into the two hands of a clock, body and crook, which close round
-  the enemy a beat at a time: TICK, TOCK, and DONG squeezes it out like a pip; the hands are solid and every touch is
-  aimed to land on the grid; a hard hit knocks the clock back, KCOT; from age 60 a clap can catch the beard, and the enemy
-  comes back on it a beat later, BOINK), THE WORKS (level 2: the canvas opens on two brass gears, the beard goes in tooth
-  by tooth, CRUNCH, and the instrument is the lever that turns them), HAPPY RETURNS (level 3: a birthday cake with a
-  candle for every ten years; it blows them out, they relight, and the whole cake goes up) and THE LAST GRAIN (under 250
-  HP: old Saturn's hands put the enemy in an hourglass, turn it, and the last grain falls in silence). The specials go one
-  at a time, start on a clap or between two loops, and carry the enemy themselves (`seize`, `carry`, `release`); while they
-  do, the enemy's own special waits (`holds`). They wait while the SOPRILLO SAX has the ring drawn in (`cramped`). Its
-  steps and throws vary with the fight's own dice (`SWAY`, `SHORT`, `SLANT`, `FLING`, `BREATH`, `ROLL`), so that Auto-balance can
-  even a pairing. Its roster kinds carry only names; every number is a constant in the brain files, and the picture and
-  the sound work everything out from the moves' own events (`bo_*`, `bow_*`, `bor_*`, `bog_*`).
-- **The picture** is `bf-content/src/fighters/bass_oboe/`: `look.rs` hands every hook to the parts `age.rs` (beard, cracked
-  glass, dust, ash), `closing.rs` (`clock.rs` draws the hands, `dial.rs` the face), `works.rs` (`pit.rs`), `returns.rs`
-  (`cake.rs`, `fire.rs`) and `grain.rs` (`hourglass.rs`, `hands.rs`, `dunes.rs`; the dunes stay on the floor to the end).
-  It brought two opt-in look hooks: `takes_ko` (the loser is not burst, it falls to ash and the beard stays on the heap)
-  and `squeezes_sprite` (the ball squeezed flat between the wheels). Its VS-card panel is a wall of clocks closing on
-  twelve (`shared/panels.rs`). Model: `scripts/models/bass_oboe_model.py`, from six real photos (`reference/models/bass_oboe`).
+  beside each): CLOSING TIME (the instrument comes apart into the two hands of a clock, body and crook, which close
+  round the enemy a beat at a time: TICK, TOCK, and DONG squeezes it out like a pip; the hands are solid and every touch
+  is aimed to land on the grid; a hard hit knocks the clock back, KCOT; from age 60 a clap can catch the beard, and the
+  enemy comes back on it a beat later, BOINK), THE WORKS (level 2: the canvas opens on two brass gears, the beard goes
+  in tooth by tooth, CRUNCH, and the instrument is the lever that turns them), HAPPY RETURNS (level 3: a birthday cake
+  with a candle for every ten years; it blows them out, they relight, and the whole cake goes up) and THE LAST GRAIN
+  (under 250 HP: old Saturn's hands put the enemy in an hourglass, turn it, and the last grain falls in silence). The
+  specials go one at a time, start on a clap or between two loops, and carry the enemy themselves (`seize`, `carry`,
+  `release`); while they do, the enemy's own special waits (`holds`). They wait while the SOPRILLO SAX has the ring
+  drawn in (`cramped`). Its steps and throws vary with the fight's own dice (`SWAY`, `SHORT`, `SLANT`, `FLING`,
+  `BREATH`, `SLIP`, `ROLL`, `BRITTLE`), so that Auto-balance can even a pairing. Its roster kinds carry only names;
+  every number is a constant in the brain files, and the picture and the sound work everything out from the moves' own
+  events (`bo_*`, `bow_*`, `bor_*`, `bog_*`).
+- **The picture** is `bf-content/src/fighters/bass_oboe/`: `look.rs` hands every hook to the parts `age.rs` (beard,
+  cracked glass, dust, ash), `closing.rs` (`clock.rs` draws the hands, `dial.rs` the face), `works.rs` (`pit.rs`),
+  `returns.rs` (`cake.rs`, `fire.rs`) and `grain.rs` (`hourglass.rs`, `hands.rs`, `dunes.rs`; the dunes stay on the
+  floor to the end). It brought two opt-in look hooks: `takes_ko` (the loser is not burst, it falls to ash and the beard
+  stays on the heap) and `squeezes_sprite` (the ball squeezed flat between the wheels). Its VS-card panel is a wall of
+  clocks closing on twelve (`shared/panels.rs`). Model: `scripts/models/bass_oboe_model.py`, from six real photos
+  (`reference/models/bass_oboe`).
 - **The sound** is `sound.rs` and `sound/foley.rs` on its own voice, Hb1 on the reed engine
   (`voice-engine-2-instruments.md`), built without a listening round and waiting for the owner's ear.
-- **Balance.** Every hit of its own is multiplied by `TUNE`, every hit on it counts 1.85 times (`FRAIL`).
-  `ballfight pairs --only "BASS OBOE" --dmg 0.45 --seeds 12`: 62%, 1% without a K.O., the K.O. at 35 s on average. ALTO
-  SAX, BARI SAX, CLARINET, EUPHONIUM, FLUTE, HORN, ORGAN, PICCOLO, TROMBONE, VIOLIN and VOICE beat it nearly every time.
+- **Balance.** Every hit of its own is multiplied by `TUNE`, every hit on it counts 1.85 times (`FRAIL`). `ballfight
+  pairs --only "BASS OBOE" --dmg 0.45 --seeds 12`: 62%, 1% without a K.O., the K.O. at 35 s on average. ALTO SAX, BARI
+  SAX, CLARINET, EUPHONIUM, FLUTE, HORN, ORGAN, PICCOLO, TROMBONE, VIOLIN and VOICE beat it nearly every time.
 - **The Classic sound lock** has SARRUSOPHONE v BASS OBOE in the place of SARRUSOPHONE v PIANO.
 
 ### The French Horn, the fourth reworked fighter (Dec 9)

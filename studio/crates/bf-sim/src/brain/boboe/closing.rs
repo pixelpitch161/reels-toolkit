@@ -86,12 +86,14 @@ const STEP: f64 = 1.5;
 const STILL: f64 = 0.15;
 /// No two steps and no two claps are quite alike, or every seed of a pairing would end the same way: how far beside its
 /// place it may stop, the least share of a step it takes, the slant from noon it likes to throw an enemy at, how much
-/// slower or faster it throws, and how often it takes a bar's breath before the clock opens again.
+/// slower or faster it throws, and how often it takes two beats' breath before the clock opens again.
 const SWAY: f64 = 0.45;
 const SHORT: f64 = 0.8;
 const SLANT: [f64; 2] = [55.0, 125.0];
 const FLING: [f64; 2] = [0.82, 1.08];
 const BREATH: f64 = 0.3;
+/// How far noon may be off the enemy as the clock opens.
+const SLIP: f64 = 14.0 * DEG;
 const LEAN: f64 = 2.1;
 const LEAN_STEP: f64 = 0.6;
 /// The knock's boost on the fighter that breaks a loop, the beats until one can be broken again, the beats the hands
@@ -514,7 +516,7 @@ impl Closing {
     fn open(&mut self, f: &mut Fight, k: usize, kb: i64, foe: V2) {
         let o = 1 - k;
         let me = f.balls[k].p;
-        let noon = ang(geom::sub(foe, me));
+        let noon = ang(geom::sub(foe, me)) + f.rng.uniform(-SLIP, SLIP);
         let lim = f.rules.a - radius(f, o);
         let from = boxed_in(geom::add(me, geom::scale(dirv(noon), 1.8)), lim);
         let longest = |s: f64| {

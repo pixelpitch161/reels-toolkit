@@ -39,8 +39,10 @@ pub const Z: V2 = [std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQR
 /// The balance: what every hit of its own is multiplied by, and how much of a hit lands on it (it is frail).
 pub(crate) const TUNE: f64 = 0.30;
 const FRAIL: f64 = 1.85;
+/// Old glass: some beats it takes a knock better than others, by up to this share either way.
+const BRITTLE: f64 = 0.25;
 /// No two of its big blows weigh quite the same: the least and the most of its share a blow does.
-const ROLL: [f64; 2] = [0.85, 1.15];
+const ROLL: [f64; 2] = [0.7, 1.3];
 /// Seconds one step of its footwork takes, and the furthest it goes.
 pub const STEP_SECS: f64 = 0.10;
 /// The boost above which it has lost its footing and takes no step.
@@ -65,6 +67,8 @@ pub struct State {
     ready: bool,
     /// The ring's half side as the fight began.
     ring: f64,
+    /// How much of a hit lands on it this beat.
+    guard: f64,
     /// The step under way.
     walk: Option<Walk>,
     /// The last decade whose bell has rung.
@@ -271,6 +275,7 @@ fn ready(f: &mut Fight, k: usize) {
     f.balls[k].hopper = true;
     f.brain.boboe[k].ready = true;
     f.brain.boboe[k].ring = f.rules.a;
+    f.brain.boboe[k].guard = FRAIL;
 }
 
 /// Starts one step of its footwork to `to` (kept inside the ropes), over `secs`.
@@ -317,6 +322,7 @@ fn stride(f: &mut Fight, k: usize) {
 /// The fighter's beat.
 pub fn beat(f: &mut Fight, k: usize, kb: i64) {
     ready(f, k);
+    f.brain.boboe[k].guard = FRAIL * f.rng.uniform(1.0 - BRITTLE, 1.0 + BRITTLE);
     if !special(f, k) {
         closing::beat(f, k, kb);
     }
@@ -326,7 +332,7 @@ pub fn beat(f: &mut Fight, k: usize, kb: i64) {
 pub fn step(f: &mut Fight, k: usize, dt: f64) {
     ready(f, k);
     f.balls[k].resting = true;
-    f.balls[k].guard = FRAIL;
+    f.balls[k].guard = f.brain.boboe[k].guard;
     stride(f, k);
     closing::step(f, k, dt);
     works::step(f, k, dt);
