@@ -14,7 +14,8 @@
 //! [`bar`] is Bar Fight's: a match's story and verdict ([`bar_story`], [`bar::judge`]), its fight of a seed for those
 //! forms ([`fight_bar`]) and its balance target ([`bar_balance_target`]).
 //! [`dive`] is Stage Dive's: the story and verdict of a recorded match ([`judge_dive`], [`fight_dive`] for the
-//! search) and each side's win shares for Balance ([`dive_shares`]).
+//! search) and each side's win shares for Balance ([`dive_shares`]). [`stage_dive`] is the same by the full health
+//! rules, which take its place.
 
 pub mod balance;
 pub mod bar;
@@ -22,6 +23,7 @@ pub mod dive;
 pub mod filters;
 pub mod score;
 pub mod search;
+pub mod stage_dive;
 pub mod stats;
 pub mod story;
 
