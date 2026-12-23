@@ -1484,7 +1484,7 @@ mod tests {
 
     impl Player<'_> {
         /// `told` as it comes off the instrument, from `from` for `long` seconds.
-        fn heard(&self, told: &[Told], from: f64, long: f64) -> Vec<f64> {
+        fn heard(&self, told: &[Told], from: f64, long: f64) -> Vec<[f64; 2]> {
             let clock = Clock {
                 s16: self.song.0.s16,
                 swung: &|s| s,
@@ -1581,9 +1581,10 @@ mod tests {
             let keys = figures.keys(at, 0).expect("its keys");
             let level = |told: Told| {
                 let x = p.heard(&[told], at, LOUD);
-                let peak = x.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-                let first = x.iter().position(|v| v.abs() > peak / 2.0).unwrap_or(0);
-                let rms = (x.iter().map(|v| v * v).sum::<f64>() / x.len().max(1) as f64).sqrt();
+                let mid: Vec<f64> = x.iter().map(|[l, r]| (l + r) / 2.0).collect();
+                let peak = mid.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+                let first = mid.iter().position(|v| v.abs() > peak / 2.0).unwrap_or(0);
+                let rms = (mid.iter().map(|v| v * v).sum::<f64>() / mid.len().max(1) as f64).sqrt();
                 (20.0 * rms.max(1e-9).log10(), 1000.0 * first as f64 / bf_sound::SRF)
             };
             let plain = level(Told::plain(at, LOUD, p.sheet.centre)).0;
