@@ -174,8 +174,8 @@ impl Search {
         (1.0 - far / 0.04).max(0.0)
     }
 
-    /// Sets the best of all dials that it has tried: those with which the most fights fit, unless a side wins too often.
-    /// Fights with nearly the same dials count too: that is less luck, and safer.
+    /// Sets the best of all dials that it has tried: those with which the most fights fit, or at least end on time,
+    /// unless a side wins too often. Fights with nearly the same dials count too: that is less luck, and safer.
     fn take_the_best(&mut self) {
         let mut best = (f64::NEG_INFINITY, self.now.clone());
         for (pace, home, _) in &self.tried {
@@ -184,7 +184,7 @@ impl Search {
             for (pace, home, tally) in &self.tried {
                 let near = self.near(*pace, home);
                 fights += near * f64::from(tally.fights);
-                fits += near * f64::from(tally.fits);
+                fits += near * (0.8 * f64::from(tally.fits) + 0.2 * f64::from(tally.on_time));
                 let shares: Vec<f64> = tally
                     .wins
                     .iter()
@@ -270,7 +270,7 @@ pub fn trouble(dials: &Dials) -> Option<Trouble> {
     let most = if form.wins.len() == 2 {
         0.7
     } else {
-        1.0 / form.wins.len() as f64 + 0.2
+        1.0 / form.wins.len() as f64 + 0.25
     };
     let far_too_often = (0u8..).zip(&form.wins).find(|&(_, &p)| p > most);
     if form.on_time < 0.1 {
@@ -395,6 +395,45 @@ mod tests {
         assert_eq!(trouble(&dials), None, "{dials:?}");
         // The seed of the set-up doesn't change them.
         assert_eq!(dial(&setup.with_seed(99), &|| false), dials);
+    }
+
+    #[test]
+    fn home_makes_up_for_strength() {
+        let even = a_duel("TRUMPET", "TUBA");
+        let before = dial(&even, &|| false);
+        assert!(before.home.iter().all(|h| (h - 1.0).abs() < 0.05), "{before:?}");
+        // The same two, but one of them hits a tenth harder.
+        let mut uneven = even.clone();
+        uneven.even[1] *= 1.1;
+        let after = dial(&uneven, &|| false);
+        assert!(after.home[1] < before.home[1] - 0.02, "{before:?}, then {after:?}");
+        assert!(after.form.wins[1] < 0.7, "{after:?}");
+    }
+
+    #[test]
+    fn what_is_wrong_with_a_match_up() {
+        let said = |on_time: f64, length: f64, wins: &[f64]| {
+            let form = Form {
+                fights: 100,
+                ended: 1.0,
+                on_time,
+                fits: on_time,
+                wins: wins.to_vec(),
+                length,
+                specials: 10.0,
+            };
+            let home = vec![1.0; wins.len()];
+            trouble(&Dials { pace: 1.0, home, form })
+        };
+        assert_eq!(said(0.3, 51.0, &[0.4, 0.6]), None);
+        assert_eq!(said(0.3, 51.0, &[0.2, 0.8]), Some(Trouble::Unfair { side: 1 }));
+        assert_eq!(said(0.3, 51.0, &[0.5, 0.1, 0.4]), None);
+        assert_eq!(
+            said(0.3, 51.0, &[0.6, 0.1, 0.1, 0.2]),
+            Some(Trouble::Unfair { side: 0 })
+        );
+        assert_eq!(said(0.05, 40.0, &[0.2, 0.8]), Some(Trouble::TooFast));
+        assert_eq!(said(0.05, 61.0, &[0.5, 0.5]), Some(Trouble::TooSlow));
     }
 
     #[test]
