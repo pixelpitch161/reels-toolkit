@@ -20,7 +20,8 @@ const GONE: (f64, f64) = (when::POST + 0.25, when::POST + 0.95);
 /// Stairs a beat that the escalator goes up.
 const SPEED: f64 = 2.0;
 
-/// The people who ride past him: which stair each stands on (4 is the first one that comes out of the floor), on his near side or not, a colour.
+/// The people who ride past him: which stair each stands on (4 is the first one that comes out of the floor), on his
+/// near side or not, a colour.
 const RIDERS: [(f64, bool, V3); 3] = [
     (4.0, true, [96.0, 150.0, 214.0]),
     (5.0, false, [226.0, 122.0, 84.0]),
@@ -91,7 +92,11 @@ impl Now<'_, '_> {
         for i in 0..n {
             let xa = x0 + i as f64 * 0.5 * w;
             let xb = xa + 0.5 * w;
-            let c = if i % 2 == 0 { dimmed(LIT, 0.62) } else { dimmed(DARK, 0.62) };
+            let c = if i % 2 == 0 {
+                dimmed(LIT, 0.62)
+            } else {
+                dimmed(DARK, 0.62)
+            };
             l.fill(
                 &[
                     self.at(xa, y1, self.slant(xa)),
@@ -182,7 +187,8 @@ impl Now<'_, '_> {
 
     /// One of the escalator's rails, along `y`: it runs up with the stairs.
     fn rail(&self, l: &mut Layer, y: f64) {
-        let up = ss(when::UP - 0.35, when::UP + 0.05, self.b) * (1.0 - ss(when::FLAT - 0.05, when::FLAT + 0.25, self.b));
+        let up =
+            ss(when::UP - 0.35, when::UP + 0.05, self.b) * (1.0 - ss(when::FLAT - 0.05, when::FLAT + 0.25, self.b));
         if up < 0.05 {
             return;
         }
@@ -225,7 +231,15 @@ impl Now<'_, '_> {
             } else {
                 0.0
             };
-            person(l, self.at(x, y, z), 1.2 * size, coat, i, self.b >= when::FLAT, self.side);
+            person(
+                l,
+                self.at(x, y, z),
+                1.2 * size,
+                coat,
+                i,
+                self.b >= when::FLAT,
+                self.side,
+            );
         }
     }
 }
@@ -248,7 +262,11 @@ fn person(l: &mut Layer, p: P2, k: f64, coat: V3, who: usize, sits: bool, side: 
     match who % 3 {
         0 | 2 => {
             // a hat, and a newspaper
-            let hat = if who % 3 == 0 { [66.0, 50.0, 92.0] } else { [140.0, 60.0, 60.0] };
+            let hat = if who.is_multiple_of(3) {
+                [66.0, 50.0, 92.0]
+            } else {
+                [140.0, 60.0, 60.0]
+            };
             l.line(q(-6.0, -24.0 + low), q(6.0, -24.0 + low), 2.0 * k, hat);
             l.oval(q(0.0, -26.0 + low), 3.8 * k, 3.0 * k, hat);
             let (a, b) = (q(-11.5, -19.0 + low), q(-2.5, -8.0 + low));

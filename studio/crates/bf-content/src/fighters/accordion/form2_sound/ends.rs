@@ -1,5 +1,5 @@
-//! The VS card and both ends. When it wins it is the video that is squeezed, and the music with it ([`squeezed`]); when it loses,
-//! the last fold has only air in it.
+//! The VS card and both ends. When it wins it is the video that is squeezed, and the music with it ([`squeezed`]);
+//! when it loses, the last fold has only air in it.
 
 use bf_core::dmath::{self, TAU};
 use bf_sound::SRF;

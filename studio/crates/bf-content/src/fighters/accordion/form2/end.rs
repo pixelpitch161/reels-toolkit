@@ -1,5 +1,6 @@
-//! The end. It has won: its arms close where he was, on nothing; it looks left, it looks right, it looks at us, comes up to the glass and hugs the video
-//! with us in it. It has lost: it falls open, groans, pats the winner with one limp board, and breathes out.
+//! The end. It has won: its arms close where he was, on nothing; it looks left, it looks right, it looks at us, comes
+//! up to the glass and hugs the video with us in it. It has lost: it falls open, groans, pats the winner with one
+//! limp board, and breathes out.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_picture::config::{H, W};
@@ -11,9 +12,9 @@ use bf_picture::scene::R_BALL as R;
 
 use super::super::when::{Bar, End};
 use super::fold::Fold;
-use super::kit::{P2, lerp, lerp2, lerp_p, px as place, rnd, ss};
+use super::kit::{P2, lerp, lerp_p, lerp2, px as place, rnd, ss};
 use super::pose::{At, Hand, Scene};
-use super::px::{self, INK, Layer, RIDGE, VALLEY};
+use super::px::{self, INK, Layer};
 
 /// How far the boards are from the middle of the video: off it, holding on to its edges.
 const OFF: f64 = 206.0;
@@ -25,7 +26,8 @@ pub(super) fn clock(p: &PictureCtx) -> End {
     End::new(&p.show.grid, p.t_hs)
 }
 
-/// Whether the end is its own to show: it has won, or it has lost to somebody who doesn't show the K.O. in a way of his own.
+/// Whether the end is its own to show: it has won, or it has lost to somebody who doesn't show the K.O. in a way of
+/// his own.
 pub(super) fn own(p: &PictureCtx, k: usize) -> bool {
     p.t_ko.is_finite() && (p.win == k || !p.looks[p.win].takes_ko())
 }
@@ -39,7 +41,11 @@ fn close(e: &End, t: f64) -> f64 {
 /// Up and down again once, from `t0` on, for `d` seconds.
 fn hop(t: f64, t0: f64, d: f64) -> f64 {
     let u = (t - t0) / d;
-    if (0.0..1.0).contains(&u) { dmath::sin(PI * u) } else { 0.0 }
+    if (0.0..1.0).contains(&u) {
+        dmath::sin(PI * u)
+    } else {
+        0.0
+    }
 }
 
 /// How much air is out of it after it has lost.
@@ -62,10 +68,15 @@ pub(super) fn state(p: &PictureCtx, st: &mut BallState, t: f64) {
     if t < e.away + 0.3 {
         // a step to the left, a step to the right
         if let Some([l, r]) = e.looks() {
-            let x = 0.17 * (r_ease(t, r) * 2.0 - r_ease(t, l) - r_ease(t, e.sees() - 0.1)) * std::f64::consts::FRAC_1_SQRT_2;
+            let x = 0.17
+                * (r_ease(t, r) * 2.0 - r_ease(t, l) - r_ease(t, e.sees() - 0.1))
+                * std::f64::consts::FRAC_1_SQRT_2;
             st.p = [st.p[0] + x, st.p[1] - x];
         }
-        st.lift = st.lift.max(0.9 * hop(t, e.sees(), 0.34)).max(0.3 * hop(t, e.hugs_air() + 0.1, 0.25));
+        st.lift = st
+            .lift
+            .max(0.9 * hop(t, e.sees(), 0.34))
+            .max(0.3 * hop(t, e.hugs_air() + 0.1, 0.25));
         let u = close(&e, t);
         st.scale *= 1.0 + NEAR * u;
         let to = 0.75 * u;
@@ -83,7 +94,8 @@ pub(super) fn state(p: &PictureCtx, st: &mut BallState, t: f64) {
     }
 }
 
-/// The same after it has lost: it falls open where it stands, and is still there when everybody goes back to the corners.
+/// The same after it has lost: it falls open where it stands, and is still there when everybody goes back to the
+/// corners.
 pub(super) fn beaten(p: &PictureCtx, k: usize, st: &mut BallState, t: f64) {
     let glide = p.show.grid.t_glide;
     st.vis = true;
@@ -227,7 +239,10 @@ pub(super) fn hands(s: &Scene<'_>, k: f64) -> ([Hand; 2], f64) {
         h
     });
     let back = ss(e.away - 0.55, e.away, t);
-    (std::array::from_fn(|i| glide(h[i], idle[i], back)), 9.0 * (1.0 - back) + 4.0)
+    (
+        std::array::from_fn(|i| glide(h[i], idle[i], back)),
+        9.0 * (1.0 - back) + 4.0,
+    )
 }
 
 fn glide(a: Hand, b: Hand, u: f64) -> Hand {
@@ -324,7 +339,15 @@ fn smooths(img: &mut Img<u8>, b: f64) {
             if (yy as f64) < y && b > 0.7 {
                 continue;
             }
-            for (dx, k) in [(-3, 1.12), (-2, 1.2), (-1, 1.35), (0, 0.45), (1, 0.6), (2, 0.8), (3, 0.9)] {
+            for (dx, k) in [
+                (-3, 1.12),
+                (-2, 1.2),
+                (-1, 1.35),
+                (0, 0.45),
+                (1, 0.6),
+                (2, 0.8),
+                (3, 0.9),
+            ] {
                 let i = (yy * W + (x as i64 + dx) as usize) * c;
                 for v in &mut img.data[i..i + 3] {
                     *v = lerp(f64::from(*v), (f64::from(*v) * k).min(255.0), left) as u8;
@@ -338,7 +361,12 @@ fn smooths(img: &mut Img<u8>, b: f64) {
     let far = (W as f64 + 40.0, hand.1 + 120.0);
     px::bellows(
         &mut l,
-        &px::bezier(far, (far.0 - 20.0, far.1 - 50.0), (hand.0 + 70.0, hand.1 + 14.0), (hand.0 + 20.0, hand.1)),
+        &px::bezier(
+            far,
+            (far.0 - 20.0, far.1 - 50.0),
+            (hand.0 + 70.0, hand.1 + 14.0),
+            (hand.0 + 20.0, hand.1),
+        ),
         7,
         19.0,
     );
@@ -346,5 +374,4 @@ fn smooths(img: &mut Img<u8>, b: f64) {
     l.outline(INK);
     l.shade(img, 6, 14, 0.35);
     l.lay(img, 1.0);
-    let _ = (RIDGE, VALLEY);
 }

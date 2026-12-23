@@ -1,5 +1,5 @@
-//! The video itself as a bellows: a finished picture folded into sixteen pleats between two boards as tall as the phone. THE BIG SQUEEZE does it to
-//! its enemy, and after a win it hugs us with it.
+//! The video itself as a bellows: a finished picture folded into sixteen pleats between two boards as tall as the
+//! phone. THE BIG SQUEEZE does it to its enemy, and after a win it hugs us with it.
 
 use bf_core::dmath;
 use bf_picture::camera::V3;
@@ -59,7 +59,8 @@ impl Fold {
         self.mid + q.signum() * lerp(self.edges[k], self.edges[k + 1], u)
     }
 
-    /// Folds `img`. `down` says how far a key (or a button) is pressed: the board (0 the buttons, 1 the keys) and which one from the top.
+    /// Folds `img`. `down` says how far a key (or a button) is pressed: the board (0 the buttons, 1 the keys) and
+    /// which one from the top.
     pub(super) fn lay(&self, img: &mut Img<u8>, down: impl Fn(usize, i64) -> f64) {
         let src = img.data.clone();
         let c = img.c;
@@ -81,14 +82,22 @@ impl Fold {
             let ridge = 1.0 - (2.0 * u - 1.0).abs();
             let lit = (u < 0.5) != side;
             // the folds stand up: their tops and their feet are a row of teeth
-            let z = if f < 0.02 { 0.0 } else { 2.0 + 13.0 * (0.12 + 1.25 * f).min(1.0) };
+            let z = if f < 0.02 {
+                0.0
+            } else {
+                2.0 + 13.0 * (0.12 + 1.25 * f).min(1.0)
+            };
             let up = (ridge * z).round() as i64;
             let top = ((1.0 - ridge) * z * 1.2).round() as i64;
-            let light = if lit { 1.0 + 0.16 * (3.0 * f).min(1.0) + 0.06 * f } else { 1.0 - 0.2 * (4.0 * f).min(1.0) - 0.30 * f };
+            let light = if lit {
+                1.0 + 0.16 * (3.0 * f).min(1.0) + 0.06 * f
+            } else {
+                1.0 - 0.2 * (4.0 * f).min(1.0) - 0.30 * f
+            };
             let valley = f > 0.02 && u * w < 1.0;
             let peak = f > 0.02 && (u - 0.5).abs() * w < 0.6;
             // (the board's shadow lies on the last ones)
-            let shade = 1.0 - 0.45 * (1.0 - (most - q) / 11.0).max(0.0);
+            let shade = 1.0 - 0.45 * (1.0 - (most.max(self.half) - q) / 11.0).max(0.0);
             for y in 0..H {
                 let i = (y * W + x) * c;
                 let (yy, sy) = (y as i64, y as i64 - up);
@@ -135,7 +144,11 @@ impl Fold {
             } else if q < 1.0 {
                 RIDGE
             } else if q < FRAME - 1.0 {
-                if y % 9 < 3 && (3.0..6.0).contains(&q) { [96.0, 16.0, 84.0] } else { DARK }
+                if y % 9 < 3 && (3.0..6.0).contains(&q) {
+                    [96.0, 16.0, 84.0]
+                } else {
+                    DARK
+                }
             } else if q < FRAME + 1.0 {
                 INK
             } else if keys {
@@ -151,12 +164,13 @@ impl Fold {
     }
 }
 
-/// Folds one half of a VS card, the one above its divider (`above`) or below it: pleats across the divider's way, two boards that push
-/// them together along it. `half` is how far each is from the middle of that half, in pixels.
+/// Folds one half of a VS card, the one above its divider (`above`) or below it: pleats across the divider's way, two
+/// boards that push them together along it. `half` is how far each is from the middle of that half, in pixels.
 pub(super) fn half_card(img: &mut Img<u8>, above: bool, half: f64) {
     use bf_picture::title::layout::{DA, dd, normal};
     let (d, n) = (dd(), normal());
-    // the middle of the half (its big ball and its name are on both sides of it), and how much of the picture is on each side
+    // the middle of the half (its big ball and its name are on both sides of it), and how much of the picture is on
+    // each side
     let (mid, all) = if above { (250.0, 330.0) } else { (175.0, 330.0) };
     if half >= all {
         return;
@@ -262,7 +276,11 @@ fn key(u: f64, y: f64, down: impl Fn(i64) -> f64) -> V3 {
         [126.0, 116.0, 140.0]
     } else if d > 0.0 {
         // it is pressed: there is light under it
-        let c = if r < 5.0 { [176.0, 70.0, 150.0] } else { [255.0, 176.0, 232.0] };
+        let c = if r < 5.0 {
+            [176.0, 70.0, 150.0]
+        } else {
+            [255.0, 176.0, 232.0]
+        };
         mix(WHITE, c, d.min(1.0))
     } else if r < 2.0 {
         [255.0; 3]
@@ -279,12 +297,20 @@ fn dot(u: f64, y: f64, down: impl Fn(i64) -> f64) -> V3 {
     let y = y + 8.0 * col;
     let row = (y / 21.0).floor();
     let (du, dv) = (u - DOT * col - 11.0, y - 21.0 * row - 10.5);
-    let d = if col < 3.0 { down(row as i64 * 3 + col as i64) } else { 0.0 };
+    let d = if col < 3.0 {
+        down(row as i64 * 3 + col as i64)
+    } else {
+        0.0
+    };
     let r = dmath::hypot(du, dv);
     if d > 0.3 {
         let r = dmath::hypot(du, dv - 1.5);
         return if r < 6.5 {
-            if du + dv < -4.0 { [255.0, 226.0, 248.0] } else { [255.0, 120.0, 220.0] }
+            if du + dv < -4.0 {
+                [255.0, 226.0, 248.0]
+            } else {
+                [255.0, 120.0, 220.0]
+            }
         } else if r < 9.0 {
             INK
         } else {
@@ -305,5 +331,79 @@ fn dot(u: f64, y: f64, down: impl Fn(i64) -> f64) -> V3 {
         dimmed(SHADE, 0.92)
     } else {
         CREAM
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MID: f64 = 0.5 * W as f64;
+
+    /// Wide open, every column is where it was; shut, they are all between the two boards and none has passed another.
+    #[test]
+    fn a_fold_keeps_the_columns_in_order_between_its_boards() {
+        let open = Fold::new(MID, MID);
+        for half in [30.0, 80.0, 112.0, 170.0] {
+            let shut = Fold::new(half, MID + 9.0);
+            let mut last = f64::MIN;
+            for x in 0..=W {
+                let x = x as f64;
+                assert!((open.x(x) - x).abs() < 1e-6, "{x}");
+                let now = shut.x(x);
+                assert!(
+                    now >= last && (now - MID - 9.0).abs() <= half + 1e-6,
+                    "{half}: {x} is at {now}"
+                );
+                last = now;
+            }
+            // the middle, where he is, gives way last
+            let wide = |k: usize| shut.edges[k + 1] - shut.edges[k];
+            assert!((1..PLEATS).all(|k| wide(k) <= wide(k - 1) + 1e-9), "{half}");
+        }
+    }
+
+    /// Folding a picture paints every pixel between the edges of the video, and nothing at all when it is wide open.
+    #[test]
+    fn a_folded_picture_has_two_boards_and_an_open_one_is_untouched() {
+        let grey = Img::<u8>::filled(W, H, &[90, 90, 90]);
+        let at = |i: &Img<u8>, x: usize, y: usize| [0, 1, 2].map(|n| i.data[(y * W + x) * i.c + n]);
+        let mut open = grey.clone();
+        Fold::new(206.0, MID).lay(&mut open, |_, _| 0.0);
+        assert!(open.data == grey.data);
+        let mut shut = grey.clone();
+        Fold::new(80.0, MID).lay(&mut shut, |_, _| 0.0);
+        assert!((0..H).all(|y| at(&shut, 20, y) != [90; 3] && at(&shut, W - 20, y) != [90; 3]));
+        // a key that is pressed looks pressed
+        let mut chord = grey.clone();
+        Fold::new(80.0, MID).lay(&mut chord, |side, i| f64::from(side == 1 && i == 9));
+        assert!(chord.data != shut.data);
+    }
+
+    /// The VS card's fold touches the enemy's half alone.
+    #[test]
+    fn the_card_is_folded_on_one_side_of_its_divider() {
+        use bf_picture::title::layout::{DA, normal};
+        let grey = Img::<u8>::filled(W, H, &[90, 90, 90]);
+        for above in [true, false] {
+            let mut img = grey.clone();
+            half_card(&mut img, above, 150.0);
+            let mut changed = 0;
+            for y in 0..H {
+                for x in 0..W {
+                    let i = (y * W + x) * img.c;
+                    if img.data[i..i + 3] != grey.data[i..i + 3] {
+                        let n = normal();
+                        let m = (x as f64 + 0.5 - DA[0]) * n[0] + (y as f64 + 0.5 - DA[1]) * n[1];
+                        assert!((m > 0.0) == above, "{x}, {y}");
+                        changed += 1;
+                    }
+                }
+            }
+            assert!(changed > W * H / 4);
+            let mut open = grey.clone();
+            half_card(&mut open, above, 330.0);
+            assert!(open.data == grey.data);
+        }
     }
 }

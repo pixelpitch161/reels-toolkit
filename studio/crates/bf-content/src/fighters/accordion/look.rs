@@ -447,8 +447,6 @@ pub struct AccordionLook {
     shield_dur: Option<f64>,
     /// Its second form, when the recording is one of its: it draws everything then.
     form2: Form2,
-    /// Whether this fight has it in that form (the VS card is drawn before there is a fight).
-    second: bool,
 }
 
 impl AccordionLook {
@@ -463,10 +461,6 @@ impl AccordionLook {
 
 impl Look for AccordionLook {
     // ------------------------------------------------------------ the second form's own hooks
-    fn form(&mut self, form: i64) {
-        self.second = form >= 2;
-    }
-
     fn squeezes_sprite(&self, _p: &PictureCtx, kk: usize, _st: &BallState, _t: f64) -> bool {
         self.form2.on && self.form2.squeezes(kk)
     }
@@ -478,14 +472,7 @@ impl Look for AccordionLook {
         Vec::new()
     }
 
-    fn over_ui(
-        &self,
-        p: &PictureCtx,
-        img: &mut Img<u8>,
-        _log: &mut DrawLog,
-        f: &FrameCtx<'_>,
-        drawn: &[DrawnBall],
-    ) {
+    fn over_ui(&self, p: &PictureCtx, img: &mut Img<u8>, _log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
         if self.form2.on {
             self.form2.over_ui(p, img, f, drawn);
         }
@@ -512,14 +499,7 @@ impl Look for AccordionLook {
         DefaultLook.rope(p, e)
     }
 
-    fn after_post(
-        &self,
-        p: &PictureCtx,
-        img: &mut Img<u8>,
-        _log: &mut DrawLog,
-        f: &FrameCtx<'_>,
-        drawn: &[DrawnBall],
-    ) {
+    fn after_post(&self, p: &PictureCtx, img: &mut Img<u8>, _log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
         if self.form2.on {
             self.form2.after_post(p, img, f, drawn);
         }

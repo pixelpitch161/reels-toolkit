@@ -1,5 +1,5 @@
-//! PAPER DOLLS: out of its enemy it pulls a whole row of him, two white paper dolls, the real one, two more, hand in hand, and one of
-//! them it wears from then on.
+//! PAPER DOLLS: out of its enemy it pulls a whole row of him, two white paper dolls, the real one, two more, hand in
+//! hand, and one of them it wears from then on.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Event;
@@ -99,8 +99,8 @@ fn cut(tool: &Img<u8>, kick: i32) -> Cut {
     }
     let (px, py) = (0.5 * (x0 + x1) as f64, 0.5 * (y0 + y1) as f64);
     let k = (x1 - x0).max(y1 - y0) as f64 / 25.0;
-    for y in 4..31 {
-        for x in 8..36 {
+    for (y, row) in m.iter_mut().enumerate().take(31).skip(4) {
+        for (x, cell) in row.iter_mut().enumerate().take(36).skip(8) {
             let (dx, dy) = (x as f64 - cx, y as f64 - cy);
             let (u, v) = (px + k * dx, py + k * dy);
             if dmath::hypot(dx, dy) < 12.6
@@ -110,7 +110,7 @@ fn cut(tool: &Img<u8>, kick: i32) -> Cut {
                 && (v as usize) < tool.h
                 && solid(u as usize, v as usize)
             {
-                m[y][x] = 3;
+                *cell = 3;
             }
         }
     }
@@ -118,6 +118,7 @@ fn cut(tool: &Img<u8>, kick: i32) -> Cut {
 }
 
 /// A half of a doll between two folds: the columns `u` of `m`, from `a` to `b` on the floor, `k` its size.
+#[allow(clippy::too_many_arguments)]
 fn panel(l: &mut Layer, m: &Cut, u: (f64, f64), a: P2, b: P2, k: f64, col: V3, lit: bool) {
     let n = (b.0 - a.0).abs().round().max(1.0) as i64;
     let way = if b.0 < a.0 { -1 } else { 1 };
@@ -202,15 +203,16 @@ impl Dolls {
             .is_some_and(|b| (when::PULL..when::PACKS[1] + 0.4).contains(&b))
     }
 
-    /// He has noticed that he is alone: he looks to one side, to the other, and does not move (how far, ring units along the screen).
+    /// He has noticed that he is alone: he looks to one side, to the other, and does not move (how far, ring units
+    /// along the screen).
     pub(super) fn looks(&self, t: f64, beat: f64) -> f64 {
         let i = self.rows.partition_point(|r| r.0 <= t);
         let Some(r) = self.rows[..i].last().filter(|r| t < r.1) else {
             return 0.0;
         };
         let b = (t - r.0) / beat;
-        0.10 * (ss(when::STILL, when::STILL + 0.08, b) * -1.0
-            + 2.0 * ss(when::STILL + 0.32, when::STILL + 0.4, b)
+        0.10 * (2.0 * ss(when::STILL + 0.32, when::STILL + 0.4, b)
+            - ss(when::STILL, when::STILL + 0.08, b)
             - ss(when::SHUT - 0.12, when::SHUT - 0.04, b))
     }
 
@@ -238,7 +240,11 @@ impl Dolls {
         let packed = ss(when::PACKS[0], when::PACKS[0] + 0.35, b);
         let mut l = Layer::new();
         for sgn in [-1.0, 1.0] {
-            let hand = if (hands[1].0 > hands[0].0) == (sgn > 0.0) { hands[1] } else { hands[0] };
+            let hand = if (hands[1].0 > hands[0].0) == (sgn > 0.0) {
+                hands[1]
+            } else {
+                hands[0]
+            };
             let (e, h) = (floor.0 + sgn * 25.0 * k, hand.0 - sgn * 10.0 * k);
             let gap = sgn * (h - e);
             if gap < 4.0 {
@@ -305,7 +311,10 @@ impl Dolls {
             }
             let v = ((t - s.p.t_hs - 2.7) / 2.6).clamp(0.0, 1.0);
             let sail = dmath::sin(TAU * 1.5 * v) * (1.0 - v);
-            let p = (to.0 - 14.0 * v + 13.0 * sail, to.1 - 22.0 * dmath::sin(PI * v.min(0.5)) * (1.0 - v) + 22.0 * v * k);
+            let p = (
+                to.0 - 14.0 * v + 13.0 * sail,
+                to.1 - 22.0 * dmath::sin(PI * v.min(0.5)) * (1.0 - v) + 22.0 * v * k,
+            );
             return Some((p, k, 0.9 * sail + 1.35 * ss(0.8, 1.0, v)));
         }
         let was = place(s.cam(), s.was(s.k, s.f.t - 0.12), 0.6);

@@ -38,23 +38,32 @@ fn way(a: P2, b: P2) -> f64 {
     dmath::atan2(b.1 - a.1, b.0 - a.0)
 }
 
-/// Its hands when it stands at `q` and faces along `th` (ring frame), half `wide` from each other, `ahead` of it and `high`, all of it `k` times
-/// as big: the engine's `natural`.
+/// Its hands when it stands at `q` and faces along `th` (ring frame), half `wide` from each other, `ahead` of it and
+/// `high`, all of it `k` times as big: the engine's `natural`.
 pub(super) fn hang(s: &Scene<'_>, q: W2, th: f64, wide: f64, ahead: f64, high: f64, k: f64) -> [Hand; 2] {
     let u = dirv(th);
     let (wide, ahead, high) = (k * wide, k * ahead, k * high);
     let e = [-u[1] * wide, u[0] * wide];
     let z = high + s.f.fs[s.k].lift;
     let c = [q[0] + u[0] * ahead, q[1] + u[1] * ahead];
-    let (keys, buttons) = (At { p: [c[0] + e[0], c[1] + e[1]], z }, At { p: [c[0] - e[0], c[1] - e[1]], z });
+    let (keys, buttons) = (
+        At {
+            p: [c[0] + e[0], c[1] + e[1]],
+            z,
+        },
+        At {
+            p: [c[0] - e[0], c[1] - e[1]],
+            z,
+        },
+    );
     let far = ahead + 0.9 * (wide - 0.4);
-    let mark = At { p: [q[0] + u[0] * far, q[1] + u[1] * far], z };
+    let mark = At {
+        p: [q[0] + u[0] * far, q[1] + u[1] * far],
+        z,
+    };
     let (k, m, b) = (keys.px(s.cam()), mark.px(s.cam()), buttons.px(s.cam()));
     [
-        Hand {
-            at: keys,
-            a: way(k, m),
-        },
+        Hand { at: keys, a: way(k, m) },
         Hand {
             at: buttons,
             a: way(m, b),
@@ -83,7 +92,11 @@ impl Body {
         let scale = if limp { 1.0 } else { st.scale };
         let k = s.size(s.me) * scale;
         let grid = &s.p.show.grid;
-        let mut sags = if matches!(s.pose.doing, 0 | doing::AFTER) { 6.0 } else { 2.0 };
+        let mut sags = if matches!(s.pose.doing, 0 | doing::AFTER) {
+            6.0
+        } else {
+            2.0
+        };
         let (hands, faces) = if s.fighting() {
             (s.pose.hands, s.pose.faces)
         } else if s.f.t >= s.p.t_hs && super::end::own(s.p, s.k) {

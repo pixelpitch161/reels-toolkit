@@ -1,6 +1,6 @@
 //! Its enemy, folded: whatever becomes of him is the same body ([`px::folded`]) along another curve.
 
-use bf_core::dmath::{self, PI, TAU};
+use bf_core::dmath::{self, TAU};
 use bf_picture::camera::V3;
 use bf_picture::raster::Frame;
 use bf_picture::scene::R_BALL as R;
@@ -15,7 +15,11 @@ pub(super) fn depth(s: &Scene<'_>) -> f64 {
         is::LINE | is::ARCH | is::WHEEL => {
             let [a, b] = s.his.ends;
             let mid = [0.5 * (a.p[0] + b.p[0]), 0.5 * (a.p[1] + b.p[1])];
-            let up = if s.his.is == is::ARCH || s.his.z > 0.1 { 0.6 } else { 0.0 };
+            let up = if s.his.is == is::ARCH || s.his.z > 0.1 {
+                0.6
+            } else {
+                0.0
+            };
             deep(s.cam(), mid, R) - up
         }
         _ => deep(s.cam(), s.foe, R),
@@ -33,7 +37,11 @@ struct Shape {
 
 /// From left to right, so that nobody's instrument is on its head.
 fn rightward(a: P2, b: P2) -> (P2, P2) {
-    if b.0 < a.0 - 0.5 || (b.0 - a.0).abs() <= 0.5 && b.1 < a.1 { (b, a) } else { (a, b) }
+    if b.0 < a.0 - 0.5 || (b.0 - a.0).abs() <= 0.5 && b.1 < a.1 {
+        (b, a)
+    } else {
+        (a, b)
+    }
 }
 
 /// Which way he walks, as a slant on the picture: never steep, so that he can be read.
@@ -111,7 +119,11 @@ fn shape(s: &Scene<'_>, poses: &Poses) -> Shape {
             let long = 0.5 + 0.5 * dmath::cos(TAU * b);
             let wobbles = loose == is::WOBBLES;
             let c = place(s.cam(), s.foe, R + s.his.z);
-            let l = k * if wobbles { 60.0 + 14.0 * long } else { 44.0 + 18.0 * long };
+            let l = k * if wobbles {
+                60.0 + 14.0 * long
+            } else {
+                44.0 + 18.0 * long
+            };
             let hump = k * (4.0 + 13.0 * (1.0 - long));
             let th = slant(s);
             let (dx, dy) = (0.5 * l * dmath::cos(th), 0.5 * l * dmath::sin(th));
@@ -185,10 +197,4 @@ pub(super) fn number_at(s: &Scene<'_>, poses: &Poses) -> P2 {
         return (x, y + 8.0);
     }
     (x, y + q.h * 0.9 + 7.0)
-}
-
-/// How far he is turned over when he is a ball in the air.
-#[allow(dead_code)]
-pub(super) fn tumble(age: f64) -> f64 {
-    PI * age
 }

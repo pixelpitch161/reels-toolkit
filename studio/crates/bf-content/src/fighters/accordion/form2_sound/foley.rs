@@ -1,6 +1,6 @@
-//! What the second form's moves need besides reeds: two boards, card pleats, a lot of air, paper dolls, glass, stairs that
-//! run, a rope. All made here; every function gives mono samples at [`SRF`] that start and end in silence and peak at 1, and
-//! the same call gives the same samples.
+//! What the second form's moves need besides reeds: two boards, card pleats, a lot of air, paper dolls, glass, stairs
+//! that run, a rope. All made here; every function gives mono samples at [`SRF`] that start and end in silence and
+//! peak at 1, and the same call gives the same samples.
 
 use bf_core::dmath::{self, TAU};
 use bf_sound::SRF;
@@ -43,8 +43,8 @@ fn spread(seed: u64, n: usize) -> Vec<f64> {
         .collect()
 }
 
-/// `x` read at a speed that changes: `bend(t)` semitones up from what it was at `t` seconds of the result, which is as long
-/// as `x` or ends with it.
+/// `x` read at a speed that changes: `bend(t)` semitones up from what it was at `t` seconds of the result, which is
+/// as long as `x` or ends with it.
 pub(super) fn bent(x: &[f64], bend: impl Fn(f64) -> f64) -> Vec<f64> {
     let mut out = Vec::with_capacity(x.len());
     let (mut p, mut rate) = (0.0f64, 1.0);
@@ -71,7 +71,8 @@ pub(super) fn bent(x: &[f64], bend: impl Fn(f64) -> f64) -> Vec<f64> {
     out
 }
 
-/// Struck things: partials of `f` as `(times f, how loud, how long it rings)`, and the click of the stroke (`hard` 0 to 1).
+/// Struck things: partials of `f` as `(times f, how loud, how long it rings)`, and the click of the stroke (`hard` 0
+/// to 1).
 fn struck(secs: f64, f: f64, partials: &[(f64, f64, f64)], hard: f64, seed: u64) -> Vec<f64> {
     let n = count(secs);
     let click = synth::bp(&synth::noise(seed, n), 1100.0, 6200.0, 2);
@@ -98,8 +99,8 @@ pub(super) fn knock(heft: f64, seed: u64) -> Vec<f64> {
     trimmed(struck(0.16 * heft + 0.04, 330.0 / heft, &wood, 0.8, seed), 0.0005, 0.02)
 }
 
-/// CLAP: the two boards of an accordion meet. Two flat pieces of wood a few thousandths of a second apart, the air that is
-/// slapped out between them, and the hollow of the box after it.
+/// CLAP: the two boards of an accordion meet. Two flat pieces of wood a few thousandths of a second apart, the air
+/// that is slapped out between them, and the hollow of the box after it.
 pub(super) fn boards(heft: f64, seed: u64) -> Vec<f64> {
     let secs = 0.26 * heft + 0.06;
     let mut x = vec![0.0; count(secs)];
@@ -119,8 +120,8 @@ pub(super) fn boards(heft: f64, seed: u64) -> Vec<f64> {
     trimmed(x, 0.0005, 0.03)
 }
 
-/// Card pleats that fold (or spring open) one after another: `n` dry clicks in `secs`, closer and closer together if they
-/// `shut`, further and further apart if they open.
+/// Card pleats that fold (or spring open) one after another: `n` dry clicks in `secs`, closer and closer together if
+/// they `shut`, further and further apart if they open.
 pub(super) fn pleats(n: usize, secs: f64, shut: bool, seed: u64) -> Vec<f64> {
     let mut x = vec![0.0; count(secs + 0.07)];
     for (j, high) in spread(seed + 9, n).into_iter().enumerate() {
@@ -145,8 +146,8 @@ pub(super) fn pleats(n: usize, secs: f64, shut: bool, seed: u64) -> Vec<f64> {
     trimmed(x, 0.0004, 0.02)
 }
 
-/// Bellows: air for `secs`, drawn in (`pull`: it grows, and stops) or pressed out (all at once, and dies away). `big` 1 is
-/// the instrument's own; more is lower.
+/// Bellows: air for `secs`, drawn in (`pull`: it grows, and stops) or pressed out (all at once, and dies away). `big`
+/// 1 is the instrument's own; more is lower.
 pub(super) fn air(secs: f64, pull: bool, big: f64, seed: u64) -> Vec<f64> {
     let n = count(secs);
     let low = synth::bp(&synth::noise(seed, n), 260.0 / big, 1500.0 / big.sqrt(), 2);

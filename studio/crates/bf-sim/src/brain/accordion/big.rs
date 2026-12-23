@@ -1,22 +1,24 @@
-//! Its low special, THE BIG SQUEEZE (in FULL BELLOWS' place), twelve beats, once: all its air runs out, and it lies there, flat, for three
-//! beats ([`FLAT`]). Then two hands come over the two edges of the video ([`HANDS`]), two boards as tall as the phone slide in, and
-//! **the video itself is the bellows**: shut to three fifths, open, shut to two fifths, open ([`SQUEEZES`]), and SHUT ([`SHUT`]), a strip as wide as a
-//! thumb with the Accordion as its clasp. It rocks, left, right ([`ROCKS`]). Click ([`CLICK`]). It bursts open ([`BURST`]), and he flies out folded, into the
-//! ropes.
+//! Its low special, THE BIG SQUEEZE (in FULL BELLOWS' place), twelve beats, once: all its air runs out, and it lies
+//! there, flat, for three beats ([`FLAT`]). Then two hands come over the two edges of the video ([`HANDS`]), two
+//! boards as tall as the phone slide in, and **the video itself is the bellows**: shut to three fifths, open, shut to
+//! two fifths, open ([`SQUEEZES`]), and SHUT ([`SHUT`]), a strip as wide as a thumb with the Accordion as its clasp.
+//! It rocks, left, right ([`ROCKS`]). Click ([`CLICK`]). It bursts open ([`BURST`]), and he flies out folded, into
+//! the ropes.
 //!
-//! The picture closes; here nobody is held until it is SHUT, so the enemy walks and hits as he likes. While it squeezes the Accordion takes
-//! [`GUARD`] of any damage, and shut in, nothing. Only the burst and the rope can take the last of his health.
+//! The picture closes; here nobody is held until it is SHUT, so the enemy walks and hits as he likes. While it
+//! squeezes the Accordion takes [`GUARD`] of any damage, and shut in, nothing. Only the burst and the rope can take
+//! the last of his health.
 //!
-//! Events: `accd_start` (when, a beat); `accd_flat` (x, y); `accd_hands`; `accd_squeeze` (which, x, y); `accd_open` (which); `accd_shut`;
-//! `accd_rock` (which); `accd_click`; `accd_burst` (x, y, way x, y). Hits: `squeeze`, `burst`, `rope_slam`.
+//! Events: `accd_start` (when, a beat); `accd_flat` (x, y); `accd_hands`; `accd_squeeze` (which, x, y); `accd_open`
+//! (which); `accd_shut`; `accd_rock` (which); `accd_click`; `accd_burst` (x, y, way x, y). Hits: `squeeze`, `burst`,
+//! `rope_slam`.
 
 use bf_core::dmath::{self, PI};
 use bf_core::event::Value;
 
 use super::{
-    D2, DMG_ROPE, Fold, Is, NEAR, U2, V2, after, angle, at, blow, carry_me, curve, dirv, fly, free, fv,
-    gripped, hand, iv, lerp, natural, on_beat, reach, release, seen_at, set_down, smooth, soft_blow, sway, take,
-    to_rope,
+    D2, DMG_ROPE, Fold, Is, NEAR, U2, V2, after, angle, at, blow, carry_me, curve, dirv, fly, free, fv, gripped, hand,
+    iv, lerp, natural, on_beat, reach, release, seen_at, set_down, smooth, soft_blow, sway, take, to_rope,
 };
 use crate::fight::{Fight, radius};
 use crate::geom;
@@ -200,7 +202,10 @@ pub(super) fn step(f: &mut Fight, k: usize) {
     // open: he flies out of it, folded
     let p = f.balls[o].p;
     let side = if f.rng.random() < 0.5 { 1.0 } else { -1.0 };
-    let way = angle(geom::add(geom::scale(U2, side), geom::scale(D2, f.rng.uniform(-0.6, 0.35))));
+    let way = angle(geom::add(
+        geom::scale(U2, side),
+        geom::scale(D2, f.rng.uniform(-0.6, 0.35)),
+    ));
     let e = dirv(way);
     f.ev("accd_burst", k as i64, vec![fv(p[0]), fv(p[1]), fv(e[0]), fv(e[1])]);
     f.brain.accordion[k].big = None;
@@ -220,7 +225,17 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         let p = super::inside(p, lim);
         let room = to_rope(p, e, lim);
         let (pts, ropes) = curve(p, way, room + 1.4, lim);
-        fly(f, k, pts, ropes, t + 1.2 * beat, 2.6, 1.2 * DMG_ROPE, Fold::Folded, false);
+        fly(
+            f,
+            k,
+            pts,
+            ropes,
+            t + 1.2 * beat,
+            2.6,
+            1.2 * DMG_ROPE,
+            Fold::Folded,
+            false,
+        );
     } else {
         super::set_fold(f, k, Fold::Folded);
         release(f, k, e, 0.0);

@@ -1,25 +1,28 @@
-//! Its level 3 special, DOWNSTAIRS (in SQUEEZEBOX's place), eight beats: its bellows unfold into four stairs across the ring, and
-//! a hand sets him down on top ([`TOP`]). One fingertip ([`TIP`]), and he goes down end over end like the toy, a stair a beat
-//! ([`FLOPS`]). Then **the stairs start going up** ([`UP`]): people from the crowd ride past him, and he goes on falling, faster, and gets nowhere
-//! ([`TICKS`]). They fold flat ([`FLAT`]), he slides, right through its open arms, which close on nothing ([`THROUGH`]), and into the corner
-//! post ([`POST`]). He is sprung then: the next clap plays him.
+//! Its level 3 special, DOWNSTAIRS (in SQUEEZEBOX's place), eight beats: its bellows unfold into four stairs across
+//! the ring, and a hand sets him down on top ([`TOP`]). One fingertip ([`TIP`]), and he goes down end over end like
+//! the toy, a stair a beat ([`FLOPS`]). Then **the stairs start going up** ([`UP`]): people from the crowd ride past
+//! him, and he goes on falling, faster, and gets nowhere ([`TICKS`]). They fold flat ([`FLAT`]), he slides, right
+//! through its open arms, which close on nothing ([`THROUGH`]), and into the corner post ([`POST`]). He is sprung
+//! then: the next clap plays him.
 //!
-//! The Accordion waits at the foot with its arms open from the first beat on. Only the post can take the last of his health.
+//! The Accordion waits at the foot with its arms open from the first beat on. Only the post can take the last of his
+//! health.
 //!
-//! The stairs go along one side of the ring, so that they come down toward us and to the right (`side` 1) or to the left (-1): [`DEEP`] a stair,
-//! [`STEPS`] of them, from the top at [`HEAD`] to the foot at [`FOOT`], each [`RISE`] high ([`on`]).
+//! The stairs go along one side of the ring, so that they come down toward us and to the right (`side` 1) or to the
+//! left (-1): [`DEEP`] a stair, [`STEPS`] of them, from the top at [`HEAD`] to the foot at [`FOOT`], each [`RISE`]
+//! high ([`on`]).
 //!
-//! Events: `accc_start` (when, which side the foot is (1 right, -1 left), which fall of the fight, a beat); `accc_top` (x, y); `accc_tip` (x, y);
-//! `accc_flop` (which stair, x, y); `accc_up`; `accc_tick` (which); `accc_flat`; `accc_through` (x, y); `accc_post` (x, y); `accc_off`
-//! (something broke it off). Hits: `stair`, `post`.
+//! Events: `accc_start` (when, which side the foot is (1 right, -1 left), which fall of the fight, a beat);
+//! `accc_top` (x, y); `accc_tip` (x, y); `accc_flop` (which stair, x, y); `accc_up`; `accc_tick` (which);
+//! `accc_flat`; `accc_through` (x, y); `accc_post` (x, y); `accc_off` (something broke it off). Hits: `stair`,
+//! `post`.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Value;
 
 use super::{
-    At, Fold, Is, V2, after, at, between, blow, broken, carry_me, clamp, face, free, fv, gripped, hand, iv,
-    lerp, lost, mix, mix_at, natural, on_beat, reach, release, seen_at, set_down, set_fold, smooth,
-    soft_blow, sway, take,
+    At, Fold, Is, V2, after, at, between, blow, broken, carry_me, clamp, face, free, fv, gripped, hand, iv, lerp, lost,
+    mix, mix_at, natural, on_beat, reach, release, seen_at, set_down, set_fold, smooth, soft_blow, sway, take,
 };
 use crate::fight::{Fight, radius};
 use crate::geom;
@@ -35,8 +38,8 @@ pub const THROUGH: f64 = 7.5;
 pub const POST: f64 = 7.75;
 /// Beats it has him in its hands (or on its stairs).
 pub(super) const HELD: f64 = POST - 0.4;
-/// The stairs: how many, how deep and how high one is (ring units), where the top one begins and the last one ends, where their
-/// middle line is, and how wide they are.
+/// The stairs: how many, how deep and how high one is (ring units), where the top one begins and the last one ends,
+/// where their middle line is, and how wide they are.
 pub const STEPS: usize = 4;
 pub const DEEP: f64 = 1.0;
 pub const RISE: f64 = 0.9;
@@ -107,10 +110,7 @@ pub fn on(side: f64, along: f64, across: f64) -> V2 {
 /// Where stair `i` is (0 the top one; [`STEPS`] is the floor at the foot), its middle, and how high.
 fn stair(i: f64, side: f64) -> At {
     let x = HEAD + (i + 0.5) * DEEP;
-    at(
-        on(side, x, LINE),
-        (RISE * (STEPS as f64 - i)).max(0.0),
-    )
+    at(on(side, x, LINE), (RISE * (STEPS as f64 - i)).max(0.0))
 }
 
 fn end(f: &mut Fight, k: usize) {
@@ -201,10 +201,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         }
         // the hand goes back a little, one corner of the board comes, and
         let nat = natural(f, k);
-        let behind = at(
-            geom::add(top.p, on(c.side, -1.15, 0.0)),
-            top.z + 0.9,
-        );
+        let behind = at(geom::add(top.p, on(c.side, -1.15, 0.0)), top.z + 0.9);
         let v = smooth((b - TOP) / 0.25);
         let push = smooth((b - TIP + 0.12) / 0.12) * (1.0 - smooth((b - TIP - 0.1) / 0.3));
         let near = geom::add(behind.p, on(c.side, 0.55 * push, 0.0));
@@ -254,8 +251,22 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             // first the front end, then the back one
             let front = smooth(u * 1.15);
             let rear = smooth((u - 0.55) / 0.45);
-            let a = at(lerp(geom::add(p0.p, geom::scale(e, -0.3)), geom::add(p1.p, geom::scale(e, -0.3)), rear), mix(p0.z, p1.z, rear));
-            let z = at(lerp(geom::add(p0.p, geom::scale(e, 0.3)), geom::add(p1.p, geom::scale(e, 0.3)), front), mix(p0.z, p1.z, front));
+            let a = at(
+                lerp(
+                    geom::add(p0.p, geom::scale(e, -0.3)),
+                    geom::add(p1.p, geom::scale(e, -0.3)),
+                    rear,
+                ),
+                mix(p0.z, p1.z, rear),
+            );
+            let z = at(
+                lerp(
+                    geom::add(p0.p, geom::scale(e, 0.3)),
+                    geom::add(p1.p, geom::scale(e, 0.3)),
+                    front,
+                ),
+                mix(p0.z, p1.z, front),
+            );
             take(f, k, lerp(p0.p, p1.p, 0.5 * (front + rear)));
             between(f, k, a, z, 9, 0.75 + 2.6 * dmath::sin(PI * clamp(u * 1.05, 0.0, 1.0)));
             f.brain.accordion[k].foe_z = mix(p0.z, p1.z, 0.5 * (front + rear));
@@ -279,7 +290,8 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         s.ends = [at(q.p, q.z + r + bob), at(q.p, q.z + r + bob)];
         s.arch = r;
         s.foe_z = q.z + bob;
-        s.turned = c.side * TAU * (0.6 * (b - FLOPS[2]).max(0.0) + 0.22 * (b - FLOPS[2]).max(0.0) * (b - FLOPS[2]).max(0.0));
+        s.turned =
+            c.side * TAU * (0.6 * (b - FLOPS[2]).max(0.0) + 0.22 * (b - FLOPS[2]).max(0.0) * (b - FLOPS[2]).max(0.0));
         if c.ticks < TICKS.len() && b + 1e-9 >= TICKS[c.ticks] {
             c.ticks += 1;
             let dmg = DMG_TICK * sway(f, k);

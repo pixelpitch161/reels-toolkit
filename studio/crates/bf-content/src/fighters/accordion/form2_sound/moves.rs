@@ -1,5 +1,5 @@
-//! The specials: PAPER DOLLS, DOWNSTAIRS and THE BIG SQUEEZE. Each begins on its first beat, `t0`; what is known of it then is
-//! written from there, and what may still be broken off is written when it happens.
+//! The specials: PAPER DOLLS, DOWNSTAIRS and THE BIG SQUEEZE. Each begins on its first beat, `t0`; what is known of
+//! it then is written from there, and what may still be broken off is written when it happens.
 
 use bf_core::dmath;
 use bf_core::event::Event;
@@ -10,8 +10,8 @@ use bf_sound::voice::engine2::play::{Play, Register};
 use super::when::{big, dolls, stairs};
 use super::{A, B, Bent, C, D, Dip, E, Out, Plan, Voice, first, foley, seed_at, shaken, swelling, tone};
 
-/// The falling fifths he dances to, a beat each: the bass, and three reeds that hardly move over it (semitones over the song's
-/// tonic).
+/// The falling fifths he dances to, a beat each: the bass, and three reeds that hardly move over it (semitones over
+/// the song's tonic).
 const FIFTHS: [(i32, [i32; 3]); 5] = [
     (C, [E - 12, 10 - 12, C]),
     (8, [8 - 12, A, C]),
@@ -23,14 +23,15 @@ const FIFTHS: [(i32, [i32; 3]); 5] = [
 /// The slow half of the song, a note a breath: the fifth note is not played. It is what bursts.
 const SLOW: [i32; 4] = [E - 12, C - 12, D - 12, B - 12];
 
-/// What falls for ever: so many notes to a beat, each as many of itself in octaves as there are here, the ones in the middle the
-/// loudest.
+/// What falls for ever: so many notes to a beat, each as many of itself in octaves as there are here, the ones in the
+/// middle the loudest.
 const FALLS: f64 = 4.0;
 const OCTAVES: i32 = 5;
 const HEART: f64 = 64.0;
 const WIDTH: f64 = 8.0;
 
-/// Note `j` of what falls for ever: its reeds, and how much of each. A step of the scale lower each time, and never lower.
+/// Note `j` of what falls for ever: its reeds, and how much of each. A step of the scale lower each time, and never
+/// lower.
 pub(super) fn falls(tonic: i32, j: usize) -> [(i32, f64); OCTAVES as usize] {
     // (the scale from the fifth down)
     const DOWN: [i32; 7] = [7, 5, 3, 2, 0, -2, -4];

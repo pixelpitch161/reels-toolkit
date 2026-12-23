@@ -1,5 +1,5 @@
-//! THE BIG SQUEEZE: the video is the bellows. Two boards as tall as the phone come in over its edges and shut it, with the fight in it; it is the
-//! clasp; click, and it bursts open.
+//! THE BIG SQUEEZE: the video is the bellows. Two boards as tall as the phone come in over its edges and shut it,
+//! with the fight in it; it is the clasp; click, and it bursts open.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Event;
@@ -100,7 +100,8 @@ impl Big {
         Some((Fold::new(h, mid), b))
     }
 
-    /// Folds the finished picture. `spots` are the pixels of whoever is folded in it and his number (they are not squeezed with the rest).
+    /// Folds the finished picture. `spots` are the pixels of whoever is folded in it and his number (they are not
+    /// squeezed with the rest).
     pub(super) fn over(&self, s: &Scene<'_>, img: &mut Img<u8>, drawn: &[DrawnBall], foe: Option<(Layer, P2)>) {
         let t = s.f.t.min(s.p.t_ko);
         self.creases(t, img);
@@ -111,7 +112,11 @@ impl Big {
         // the notes: a chord a squeeze, on both boards
         let chord = |from: f64, i: i64, n: u64| -> f64 {
             let on = ss(from, from + 0.06, b) * (1.0 - ss(from + 0.7, from + 0.86, b));
-            if on > 0.0 && (0..3).any(|k| 9 + (rnd(n, k) * 6.0) as i64 == i) { on } else { 0.0 }
+            if on > 0.0 && (0..3).any(|k| 9 + (rnd(n, k) * 6.0) as i64 == i) {
+                on
+            } else {
+                0.0
+            }
         };
         fold.lay(img, |side, i| {
             let i = if side == 0 { i / 3 } else { i };
@@ -123,7 +128,7 @@ impl Big {
                 .map(|(j, x)| chord(*x, i, 40 + j as u64 + 9 * side as u64))
                 .fold(0.0, f64::max)
         });
-        if b < when::BURST && b >= when::SHUT + 0.2 {
+        if (when::SHUT + 0.2..when::BURST).contains(&b) {
             self.strap(s, img, &fold, b);
         }
         // the two of them are as they were: they are not of paper
@@ -179,7 +184,12 @@ impl Big {
             let tip = -16.0 * open;
             let q = |x: f64, up: f64, dy: f64| (x, y + dy + up);
             l.fill(
-                &[q(from, tip, -11.0), q(end, 0.0, -11.0), q(end, 0.0, 11.0), q(from, tip, 11.0)],
+                &[
+                    q(from, tip, -11.0),
+                    q(end, 0.0, -11.0),
+                    q(end, 0.0, 11.0),
+                    q(from, tip, 11.0),
+                ],
                 STRAP,
             );
             l.line(q(from, tip, -8.5), q(end, 0.0, -8.5), 2.0, dimmed(STRAP, 1.6));
@@ -245,7 +255,11 @@ impl Big {
         let age = t - burst;
         let to = 0.62 + 0.3 * dmath::exp(-age / 0.22) * dmath::cos(TAU * 4.0 * age);
         let wide = ((m.w as f64 * to).round() as i64).max(8);
-        let x0 = if at.side == 0 { i64::from(at.bar.0) } else { i64::from(at.bar.1) - wide + 1 };
+        let x0 = if at.side == 0 {
+            i64::from(at.bar.0)
+        } else {
+            i64::from(at.bar.1) - wide + 1
+        };
         let col = at.col.map(f64::from);
         for pass in 0..2 {
             for x in 0..wide {
@@ -279,5 +293,45 @@ fn dab(img: &mut Img<u8>, x: i64, y: i64, c: [f64; 3]) {
     let i = (y as usize * W + x as usize) * img.c;
     for (n, v) in c.iter().enumerate() {
         img.data[i + n] = v.clamp(0.0, 255.0) as u8;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bf_core::event::Value;
+
+    fn event(t: f64, kind: &str, rest: &[f64]) -> Event {
+        let mut fields = vec![Value::Int(0)];
+        fields.extend(rest.iter().map(|x| Value::Float(*x)));
+        Event {
+            t,
+            kind: kind.to_string(),
+            fields,
+        }
+    }
+
+    /// Two squeezes, shut, and open for good at the burst: never a jump of the boards on the way there.
+    #[test]
+    fn the_video_is_squeezed_twice_and_shut_and_bursts_open() {
+        const BEAT: f64 = 0.4;
+        let mut big = Big::default();
+        big.read(&event(10.0, "accd_start", &[10.0, BEAT]));
+        let half = |big: &Big, b: f64| big.fold(10.0 + BEAT * b).map(|f| f.0.half);
+        let at = |b: f64| half(&big, b).unwrap();
+        assert!(half(&big, when::HANDS - 0.1).is_none());
+        let [a, b, c, d] = [when::SQUEEZES[0], when::OPENS[0], when::SQUEEZES[1], when::OPENS[1]].map(|x| at(x + 0.9));
+        assert!(a < b && c < a && c < d && d < b, "{a} {b} {c} {d}");
+        assert!((at(when::ROCKS[0]) - SHUT).abs() < 1e-9 && big.shut(10.0 + BEAT * when::ROCKS[0]));
+        let mut x = when::HANDS + 0.01;
+        while x + 0.04 < when::BURST {
+            assert!((at(x + 0.04) - at(x)).abs() < 16.0, "a jump at beat {x}");
+            x += 0.04;
+        }
+        // broken off, it is simply gone; burst, it flies open
+        assert!(half(&big, when::BURST + 0.1).is_none());
+        big.read(&event(10.0 + BEAT * when::BURST, "accd_burst", &[0.0, 0.0]));
+        assert!(half(&big, when::BURST + 0.1).unwrap() > SHUT + 5.0);
+        assert!(half(&big, when::BURST + 0.5).is_none() && !big.shut(10.0 + BEAT * (when::BURST + 0.1)));
     }
 }

@@ -1,11 +1,12 @@
-//! The third clap: it does not let go. It turns round to face us, with its enemy across its front like the instrument he is by
-//! now, and plays him, four beats: squeezed shut (0), pulled ([`PULLS`]), pushed, pulled further, and then one end slips out of
-//! its hand ([`SNAP`]) and he shoots off into the ropes ([`ROPE`]), a ball again.
+//! The third clap: it does not let go. It turns round to face us, with its enemy across its front like the instrument
+//! he is by now, and plays him, four beats: squeezed shut (0), pulled ([`PULLS`]), pushed, pulled further, and then
+//! one end slips out of its hand ([`SNAP`]) and he shoots off into the ropes ([`ROPE`]), a ball again.
 //!
-//! The first tune of a fight he is held sideways, the second he hangs from one hand, the third is as wide as its arms go, and it
-//! shakes; then from the start. Only the snap and the rope can take the last of his health.
+//! The first tune of a fight he is held sideways, the second he hangs from one hand, the third is as wide as its arms
+//! go, and it shakes; then from the start. Only the snap and the rope can take the last of his health.
 //!
-//! Events: `acc_play`, `acc_snap` (see the module above), `acc_note` (which: 0 pulls, 1 pushes, 2 pulls again; until when).
+//! Events: `acc_play`, `acc_snap` (see the module above), `acc_note` (which: 0 pulls, 1 pushes, 2 pulls again; until
+//! when).
 
 use bf_core::dmath::{self, PI, TAU};
 
@@ -77,13 +78,7 @@ pub(super) fn start(f: &mut Fight, k: usize, c: V2) {
     f.ev(
         "acc_play",
         k as i64,
-        vec![
-            fv(t),
-            iv(n),
-            bv(hangs),
-            fv(t + SNAP * beat),
-            fv(t + ROPE * beat),
-        ],
+        vec![fv(t), iv(n), bv(hangs), fv(t + SNAP * beat), fv(t + ROPE * beat)],
     );
 }
 
@@ -108,7 +103,11 @@ fn length(b: f64, n: i64) -> f64 {
         let u = clamp((b - PULLS[2]) / (SNAP - PULLS[2]), 0.0, 1.0);
         let l = mix(SHUT + 0.15, long(n, 1), 0.68 * smooth(u * 2.6) + 0.32 * u);
         // it shakes him: four to a beat
-        let shake = if shakes { 0.32 * smooth((u - 0.2) * 5.0) } else { 0.05 * smooth(u * 4.0) };
+        let shake = if shakes {
+            0.32 * smooth((u - 0.2) * 5.0)
+        } else {
+            0.05 * smooth(u * 4.0)
+        };
         l - shake * (0.5 - 0.5 * dmath::cos(TAU * 4.0 * b))
     }
 }

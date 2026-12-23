@@ -1,22 +1,23 @@
-//! Its level 2 special, PAPER DOLLS (in POLKA's place), eight beats: in one leap it is at him, CLAP ([`CLAP`]), a packet. It carries him to
-//! the middle and pulls, and out comes **a whole row of him** ([`PULL`]): two white paper dolls, the real one, two more, hand in
-//! hand. They dance, a kick a beat ([`KICKS`]), and he joins in, half a beat late, so that nobody notices. It folds the dolls away from
-//! both ends ([`PACKS`]). He dances on, alone; he notices; he stands very still ([`STILL`]). CLAP ([`SHUT`]), and into the ropes ([`THROW`]). He is folded then,
-//! and the next clap springs him.
+//! Its level 2 special, PAPER DOLLS (in POLKA's place), eight beats: in one leap it is at him, CLAP ([`CLAP`]), a
+//! packet. It carries him to the middle and pulls, and out comes **a whole row of him** ([`PULL`]): two white paper
+//! dolls, the real one, two more, hand in hand. They dance, a kick a beat ([`KICKS`]), and he joins in, half a beat
+//! late, so that nobody notices. It folds the dolls away from both ends ([`PACKS`]). He dances on, alone; he notices;
+//! he stands very still ([`STILL`]). CLAP ([`SHUT`]), and into the ropes ([`THROW`]). He is folded then, and the next
+//! clap springs him.
 //!
 //! It keeps one of the paper dolls, on its strap, for the rest of the fight (the picture's business).
 //!
-//! Events: `accb_start` (when, which row of the fight, a beat); `accb_clap` (x, y, 1 if it got him); `accb_pull` (x, y);
-//! `accb_kick` (which); `accb_hop` (which); `accb_pack` (which: 0 the outer two, 1 the inner two); `accb_still` (x, y); `accb_shut` (x, y);
-//! `accb_throw` (x, y, way x, y); `accb_off` (something broke it off). Hits: `fold`, `dance`, `shut`, `rope_slam`.
+//! Events: `accb_start` (when, which row of the fight, a beat); `accb_clap` (x, y, 1 if it got him); `accb_pull` (x,
+//! y); `accb_kick` (which); `accb_hop` (which); `accb_pack` (which: 0 the outer two, 1 the inner two); `accb_still`
+//! (x, y); `accb_shut` (x, y); `accb_throw` (x, y, way x, y); `accb_off` (something broke it off). Hits: `fold`,
+//! `dance`, `shut`, `rope_slam`.
 
 use bf_core::dmath::{self, PI};
 use bf_core::event::Value;
 
 use super::{
-    D2, DMG_ROPE, Fold, Is, NEAR, SHUT_W, U2, V2, after, angle, broken, bv, carry_me, clamp, curve, dirv,
-    face, fly, free, fv, gripped, iv, lerp, lost, mix, on_beat, packet, reach, set_down, smooth, soft_blow, sway, take,
-    to_rope,
+    D2, DMG_ROPE, Fold, Is, NEAR, SHUT_W, U2, V2, after, angle, broken, bv, carry_me, clamp, curve, dirv, face, fly,
+    free, fv, gripped, iv, lerp, lost, mix, on_beat, packet, reach, set_down, smooth, soft_blow, sway, take, to_rope,
 };
 use crate::fight::{Fight, radius};
 use crate::geom;
@@ -70,7 +71,11 @@ pub(super) fn start(f: &mut Fight, k: usize) {
     let (t, beat) = (on_beat(f, k), f.rules.beat);
     let from = f.balls[k].p;
     let gap = geom::sub(from, f.balls[1 - k].p);
-    let side = if geom::norm(gap) > 0.3 { crate::brain::unit(gap) } else { D2 };
+    let side = if geom::norm(gap) > 0.3 {
+        crate::brain::unit(gap)
+    } else {
+        D2
+    };
     let s = &mut f.brain.accordion[k];
     s.rows += 1;
     let n = s.rows;
@@ -251,13 +256,12 @@ pub(super) fn step(f: &mut Fight, k: usize) {
     }
     // into the ropes with him, to one side
     let side = if f.rng.random() < 0.5 { 1.0 } else { -1.0 };
-    let way = angle(geom::add(geom::scale(U2, side), geom::scale(D2, f.rng.uniform(-0.5, 0.5))));
+    let way = angle(geom::add(
+        geom::scale(U2, side),
+        geom::scale(D2, f.rng.uniform(-0.5, 0.5)),
+    ));
     let e = dirv(way);
-    f.ev(
-        "accb_throw",
-        k as i64,
-        vec![fv(p[0]), fv(p[1]), fv(e[0]), fv(e[1])],
-    );
+    f.ev("accb_throw", k as i64, vec![fv(p[0]), fv(p[1]), fv(e[0]), fv(e[1])]);
     end(f, k);
     after(f, k, 1.5);
     f.brain.accordion[k].t_free = t + 1.25 * beat;
@@ -265,5 +269,15 @@ pub(super) fn step(f: &mut Fight, k: usize) {
     f.brain.accordion[k].t_fold = t;
     let room = to_rope(p, e, lim);
     let (pts, ropes) = curve(p, way, room + 1.2, lim);
-    fly(f, k, pts, ropes, t + 1.2 * beat, 1.8, 1.3 * DMG_ROPE, Fold::Folded, false);
+    fly(
+        f,
+        k,
+        pts,
+        ropes,
+        t + 1.2 * beat,
+        1.8,
+        1.3 * DMG_ROPE,
+        Fold::Folded,
+        false,
+    );
 }

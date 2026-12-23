@@ -1,5 +1,5 @@
-//! Fights for the Accordion's second form, the hug: its beats, what a clap does to a round, a folded and a sprung enemy, its three
-//! specials, and that the starter Accordion is left alone.
+//! Fights for the Accordion's second form, the hug: its beats, what a clap does to a round, a folded and a sprung
+//! enemy, its three specials, and that the starter Accordion is left alone.
 use std::collections::BTreeMap;
 
 use bf_core::event::Event;
@@ -37,8 +37,8 @@ fn rework(pair: &[FighterCfg; 2], seed: u64, form: i64) -> Setup<'_> {
     setup
 }
 
-/// Steps a fight against `other` for `secs`, hands it to `look` after every step, and gives its events and the length of a
-/// beat.
+/// Steps a fight against `other` for `secs`, hands it to `look` after every step, and gives its events and the length
+/// of a beat.
 fn play(other: &str, seed: u64, secs: f64, mut look: impl FnMut(&mut Fight)) -> (Vec<Event>, f64) {
     let p = pair(other);
     let setup = rework(&p, seed, FORM);
@@ -86,9 +86,14 @@ fn it_claps_on_the_beat() {
             assert!((on - on.round()).abs() < 0.03, "{other}: it opens off the beat");
             assert!((o.f(6) - o.f(3) - CLAP * beat).abs() < 1e-6);
             let done = next(&events, "acc_clap", o.t).or_else(|| next(&events, "acc_miss", o.t));
-            let Some(c) = done.filter(|c| c.t < o.f(6) + 0.05) else { continue };
+            let Some(c) = done.filter(|c| c.t < o.f(6) + 0.05) else {
+                continue;
+            };
             let half = (c.t - o.f(3)) / (0.5 * beat);
-            assert!((half - half.round()).abs() < 0.05, "{other}: a clap {half} halves after");
+            assert!(
+                (half - half.round()).abs() < 0.05,
+                "{other}: a clap {half} halves after"
+            );
             whole += 1;
         }
         assert!(whole >= 4, "{other}: {whole} whole squeezes");
@@ -209,7 +214,9 @@ fn the_big_squeeze_comes_once() {
             f.balls[1].hp = f.balls[1].hp.max(40.0);
             f.balls[0].hp = f.balls[0].hp.max(5.0);
             let hp = f.balls[0].hp;
-            let shut = f.brain.accordion[0].big.is_some_and(|c| f.t > c.t0 + (big::SHUT + 0.05) * f.rules.beat);
+            let shut = f.brain.accordion[0]
+                .big
+                .is_some_and(|c| f.t > c.t0 + (big::SHUT + 0.05) * f.rules.beat);
             assert!(!shut || was.is_none_or(|w| hp >= w), "{other}: hurt while it is shut");
             was = shut.then_some(hp);
         });
@@ -230,7 +237,8 @@ fn the_big_squeeze_comes_once() {
     }
 }
 
-/// Nobody jumps: between two steps of the engine a ball it moves goes a little way only, stays inside the ropes, and is let go in the end.
+/// Nobody jumps: between two steps of the engine a ball it moves goes a little way only, stays inside the ropes, and
+/// is let go in the end.
 #[test]
 fn nobody_jumps() {
     for (other, seed) in [
@@ -276,7 +284,11 @@ fn nobody_jumps() {
                 }
             }
             if s.foe.is_none() && idle(s) {
-                assert!(matches!(s.is, Is::Round | Is::Walks | Is::Wobbles), "{other} at {}", f.t);
+                assert!(
+                    matches!(s.is, Is::Round | Is::Walks | Is::Wobbles),
+                    "{other} at {}",
+                    f.t
+                );
             }
             was = Some((p, mine));
         });

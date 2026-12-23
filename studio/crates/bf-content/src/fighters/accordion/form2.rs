@@ -1,10 +1,11 @@
-//! The ACCORDION's second form (design `docs/studio/2026-12-23-accordion-rework-design.md`): it hugs its enemy into an accordion, and
-//! then it plays him. The magenta ball it always was, and its two halves are two big flat hands on pleated arms: a board of piano
-//! keys, a board of buttons.
+//! The ACCORDION's second form (design `docs/studio/2026-12-23-accordion-rework-design.md`): it hugs its enemy into
+//! an accordion, and then it plays him. The magenta ball it always was, and its two halves are two big flat hands on
+//! pleated arms: a board of piano keys, a board of buttons.
 //!
-//! Who does what in a frame: `body.rs` has its arms and its boards, `foe.rs` its enemy folded, `hug.rs` the squeeze and the tune,
-//! `dolls.rs`, `stairs.rs` and `big.rs` its three specials, `end.rs` the end, `card.rs` the VS card, `px.rs` the pixels and the pleats, `pose.rs` what
-//! the engine says. Here is who is in front of whom. `AccordionLook` hands its frames over to [`Form2`] when the recording is
+//! Who does what in a frame: `body.rs` has its arms and its boards, `foe.rs` its enemy folded, `hug.rs` the squeeze
+//! and the tune, `dolls.rs`, `stairs.rs` and `big.rs` its three specials, `end.rs` the end, `fold.rs` a picture
+//! folded like a bellows (the VS card, the whole video), `px.rs` the pixels and the pleats, `pose.rs` what the engine
+//! says. Here is who is in front of whom. `AccordionLook` hands its frames over to [`Form2`] when the recording is
 //! one of this form's.
 
 use bf_core::event::Event;
@@ -196,11 +197,7 @@ impl Form2 {
             add(f64::MAX, Item::Marks);
         }
         let folds = Form2::folds(&s);
-        let his = if folds {
-            foe::depth(&s)
-        } else {
-            deep(f.cam, s.foe, R)
-        };
+        let his = if folds { foe::depth(&s) } else { deep(f.cam, s.foe, R) };
         if folds {
             add(his, Item::Foe);
         }
@@ -219,14 +216,20 @@ impl Form2 {
         if f.fs[self.k].extra.contains_key(LIMP) {
             add(deep(f.cam, s.me, R), Item::Limp);
         }
-        if let Some(b) = Body::of(&s).filter(|_| !(s.fighting() && self.big.shut(s.t)) && !end::holds_us(p, self.k, f.t)) {
+        if let Some(b) =
+            Body::of(&s).filter(|_| !(s.fighting() && self.big.shut(s.t)) && !end::holds_us(p, self.k, f.t))
+        {
             let ball = deep(f.cam, s.me, R + f.fs[self.k].lift) - f.fs[self.k].air_bias;
             for i in 0..2 {
                 let hand = deep(f.cam, b.hands[i].at.p, R);
-                // (a board that holds him is in front of him; its arm goes round behind its own ball if the board is behind it)
+                // (a board that holds him is in front of him; its arm goes round behind its own ball if the board is
+                // behind it)
                 let holds = s.fighting() && b.holds && folds;
                 let d = if holds { hand.min(his - 0.05) } else { hand };
-                add(0.5 * (ball + hand) + if hand > ball { 0.05 } else { -0.05 }, Item::Arm(i));
+                add(
+                    0.5 * (ball + hand) + if hand > ball { 0.05 } else { -0.05 },
+                    Item::Arm(i),
+                );
                 add(d - 0.05, Item::Board(i));
             }
         }

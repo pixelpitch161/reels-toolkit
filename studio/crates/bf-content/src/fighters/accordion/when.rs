@@ -1,13 +1,11 @@
-//! When the things of the second form happen, for its picture (`form2.rs`) and its sound (`form2_sound.rs`) alike. The beats of its
-//! moves are written in the engine too (`bf_sim::brain::accordion`): change them together.
+//! When the things of the second form happen, for its picture (`form2.rs`) and its sound (`form2_sound.rs`) alike.
+//! The beats of its moves are written in the engine too (`bf_sim::brain::accordion`): change them together.
 
 use bf_core::grid::Grid;
 
-/// Beats of a squeeze, from its opening: it runs, it claps.
-pub(super) const RUN: f64 = 1.0;
-pub(super) const CLAP: f64 = 2.0;
-
-/// The tune, in beats from the clap: it pulls, pushes, pulls again; one end slips; he is at the rope.
+/// The tune, in beats from the clap: it pulls, pushes, pulls again; one end slips; he is at the rope. (The picture
+/// and the sound go by the engine's events there.)
+#[cfg(test)]
 pub(super) mod play {
     pub const PULLS: [f64; 3] = [0.5, 1.5, 2.25];
     pub const SNAP: f64 = 3.5;
@@ -19,22 +17,21 @@ pub(super) mod dolls {
     pub const CLAP: f64 = 1.0;
     pub const PULL: f64 = 2.0;
     pub const KICKS: [f64; 4] = [2.5, 3.0, 4.0, 5.0];
+    #[cfg(test)]
     pub const HOPS: [f64; 4] = [3.5, 4.5, 5.5, 6.0];
     pub const PACKS: [f64; 2] = [5.0, 5.5];
     pub const STILL: f64 = 6.25;
     pub const SHUT: f64 = 7.0;
+    #[cfg(test)]
     pub const THROW: f64 = 7.35;
-    /// How far toward us from the middle the row is (ring units).
-    pub const LINE: f64 = 0.5;
 }
 
 /// DOWNSTAIRS, in beats, and where the stairs are (ring units, along one side of the ring: see the engine's file).
 pub(super) mod stairs {
     pub const TOP: f64 = 1.0;
-    pub const TIP: f64 = 1.4;
+    #[cfg(test)]
     pub const FLOPS: [f64; 3] = [2.0, 3.0, 4.0];
     pub const UP: f64 = 4.5;
-    pub const TICKS: [f64; 4] = [5.0, 5.5, 6.0, 6.5];
     pub const FLAT: f64 = 7.0;
     pub const THROUGH: f64 = 7.5;
     pub const POST: f64 = 7.75;
@@ -59,7 +56,8 @@ pub(super) mod big {
     pub const BURST: f64 = 11.0;
 }
 
-/// The VS card, in beats from the video's first frame: its arms reach over and shut on the enemy's half; that springs back.
+/// The VS card, in beats from the video's first frame: its arms reach over and shut on the enemy's half; that springs
+/// back.
 pub(super) mod card {
     pub const REACH: f64 = 1.5;
     pub const SHUT: f64 = 2.3;
@@ -133,7 +131,8 @@ impl End {
         self.away - 1.25
     }
 
-    /// What it does with the video, a bar each, from its first beat: gentle, a little less gentle, and the crease that stayed.
+    /// What it does with the video, a bar each, from its first beat: gentle, a little less gentle, and the crease
+    /// that stayed.
     pub(super) fn bars(&self) -> impl Iterator<Item = (f64, Bar)> + use<> {
         let bar = 4.0 * self.beat;
         let first = (((self.grips() + 0.9 * self.beat) / bar) - 1e-6).ceil() * bar;

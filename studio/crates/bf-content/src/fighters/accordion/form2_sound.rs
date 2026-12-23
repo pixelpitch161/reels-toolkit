@@ -1,18 +1,18 @@
-//! The second form's part in the score (`bf_sim::brain::accordion`): it hugs its enemy into an accordion, and plays him. The
-//! whole fight is one song, **Korobeiniki** (a Russian folk song of 1861), in the fight's own key, and it is squeezed out of
-//! the fight: a line is a squeeze, a long note a pull, a short one a step.
+//! The second form's part in the score (`bf_sim::brain::accordion`): it hugs its enemy into an accordion, and plays
+//! him. The whole fight is one song, **Korobeiniki** (a Russian folk song of 1861), in the fight's own key, and it is
+//! squeezed out of the fight: a line is a squeeze, a long note a pull, a short one a step.
 //!
-//! **The squeeze** ([`LINES`]): the first note while the arms fly open and stay open, two short ones as it runs, CLAP: two boards
-//! and a squeezed chord under the tune's note. The line's last notes are the enemy's own, in his own voice, as he walks off.
-//! A clap that finds nobody leaves a hole where its note was.
+//! **The squeeze** ([`LINES`]): the first note while the arms fly open and stay open, two short ones as it runs,
+//! CLAP: two boards and a squeezed chord under the tune's note. The line's last notes are the enemy's own, in his own
+//! voice, as he walks off. A clap that finds nobody leaves a hole where its note was.
 //!
-//! **The tune on him**: the fourth line is played on the enemy, in his voice, two of him a few cents apart, with the air
-//! hissing through him ([`Voice::Foe`]). One end slips one note before the last; the last note is the rope.
+//! **The tune on him**: the fourth line is played on the enemy, in his voice, two of him a few cents apart, with the
+//! air hissing through him ([`Voice::Foe`]). One end slips one note before the last; the last note is the rope.
 //!
-//! **PAPER DOLLS** and **DOWNSTAIRS** and **THE BIG SQUEEZE** are in `moves.rs`, the VS card and both ends in `ends.rs`, wood, card,
-//! paper and air in `foley.rs`. The times are the picture's ([`super::when`]). The band gives way ([`Dip`]) where a joke is a silence
-//! and where somebody has to be heard; the drums mostly stay. Nothing goes up to say that there is more of it: more is
-//! lower, wider, longer.
+//! **PAPER DOLLS** and **DOWNSTAIRS** and **THE BIG SQUEEZE** are in `moves.rs`, the VS card and both ends in
+//! `ends.rs`, wood, card, paper and air in `foley.rs`. The times are the picture's ([`super::when`]). The band gives
+//! way ([`Dip`]) where a joke is a silence and where somebody has to be heard; the drums mostly stay. Nothing goes up
+//! to say that there is more of it: more is lower, wider, longer.
 
 use bf_core::dmath::{self, TAU};
 use bf_core::event::Event;
@@ -43,11 +43,11 @@ const LEAST: f64 = 0.0505;
 /// How loud a note of its written tune stands on its own bus (`AccordionSound::written_gain`), and the same without one
 /// (Classic): 1 as a gain here.
 const NOTE: [f64; 2] = [0.25, 0.6];
-/// What its reeds play while the band is silent goes on the effects' bus (on its own the mix would turn it down for standing
-/// so far over the rest of the fight). Turned up by this there, under Composed and under Classic.
+/// What its reeds play while the band is silent goes on the effects' bus (on its own the mix would turn it down for
+/// standing so far over the rest of the fight). Turned up by this there, under Composed and under Classic.
 const ALONE: [f64; 2] = [6.4, 1.2];
-/// How far apart the two of him are that a tune is played on, in cents, and how much of its own reeds is in him: of a voice
-/// that has notes, and of one that has none (a drum's).
+/// How far apart the two of him are that a tune is played on, in cents, and how much of its own reeds is in him: of a
+/// voice that has notes, and of one that has none (a drum's).
 const APART: f64 = 15.0;
 const REEDY: [f64; 2] = [0.4, 1.0];
 
@@ -67,8 +67,8 @@ struct Line {
     after: &'static [(f64, f64, i32)],
 }
 
-/// The first three lines: one for a round enemy (he folds), one for a folded one (he springs), one for a sprung one. The fourth
-/// is [`FOURTH`].
+/// The first three lines: one for a round enemy (he folds), one for a folded one (he springs), one for a sprung one.
+/// The fourth is [`FOURTH`].
 const LINES: [Line; 3] = [
     Line {
         before: &[(2.0, 1.0, E), (1.0, 0.5, B), (0.5, 0.5, C)],
@@ -89,7 +89,8 @@ const LINES: [Line; 3] = [
 /// What it plays on him, pull, push, pull: the end of the third line and all of the fourth but its last note.
 const FOURTH: [i32; 3] = [E, C, A];
 
-/// The song's tonic in a fight: near its own A, E to E flat. It is a minor song: in a major key it has the key's relative.
+/// The song's tonic in a fight: near its own A, E to E flat. It is a minor song: in a major key it has the key's
+/// relative.
 fn tonic(harmony: &Harmony) -> i32 {
     let minor = harmony.scale.contains(&3) && !harmony.scale.contains(&4);
     let pc = harmony.key_pc + if minor { 0 } else { 9 };
@@ -188,8 +189,8 @@ enum Bent {
 enum Voice {
     /// Its own reeds, all at once: each a note and its share.
     Reeds(Vec<(Play, f64)>, Bent),
-    /// The enemy in its hands: a note of the song (semitones over its tonic) in his voice for so many seconds, pulled (it grows, and is cut off) or pushed,
-    /// and shaken so many times a second.
+    /// The enemy in its hands: a note of the song (semitones over its tonic) in his voice for so many seconds, pulled
+    /// (it grows, and is cut off) or pushed, and shaken so many times a second.
     Foe {
         step: i32,
         secs: f64,
@@ -961,8 +962,8 @@ impl Cue {
     }
 }
 
-/// How many semitones, whole octaves, the song on the tonic `tonic` moves to lie in `register`, or as near to it as it gets: the
-/// same for every note of it.
+/// How many semitones, whole octaves, the song on the tonic `tonic` moves to lie in `register`, or as near to it as
+/// it gets: the same for every note of it.
 fn octave(tonic: i32, register: (i32, i32)) -> i32 {
     let (lo, hi) = register;
     (-4..=3)

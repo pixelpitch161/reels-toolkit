@@ -5,9 +5,9 @@ use bf_core::event::Event;
 use bf_picture::camera::V3;
 use bf_picture::raster::Frame;
 
-use super::kit::{P2, W2, lerp, px as place, rnd, ss};
+use super::kit::{P2, W2, lerp, mix, px as place, rnd, ss};
 use super::pose::{Scene, doing};
-use super::px::{DUSK, INK, LIT, Layer, RIDGE, WHITE};
+use super::px::{INK, LIT, Layer, RIDGE, WHITE};
 
 /// One thing that happened: when, where (ring frame), and a number that says more.
 #[derive(Clone, Copy, Debug)]
@@ -117,7 +117,16 @@ impl Squeezes {
         if let Some((c, age)) = last(&self.claps, t).filter(|q| q.1 < 0.26) {
             // two rows of little dashes, out of the gap between the boards
             let p = place(s.cam(), c.at, 0.85);
-            burst(&mut l, p, 34.0, 1.0, age / 0.26, if c.what == 3 { 14 } else { 10 }, WHITE, c.a);
+            burst(
+                &mut l,
+                p,
+                34.0,
+                1.0,
+                age / 0.26,
+                if c.what == 3 { 14 } else { 10 },
+                WHITE,
+                c.a,
+            );
         }
         if let Some((m, age)) = last(&self.misses, t).filter(|q| q.1 < 0.5) {
             // a puff of air, that was all
@@ -126,7 +135,12 @@ impl Squeezes {
                 let a = TAU * f64::from(i) / 5.0 + 0.4;
                 let r = 8.0 + 22.0 * (1.0 - (1.0 - age / 0.5) * (1.0 - age / 0.5));
                 let k = (4.0 * (1.0 - age / 0.5)).max(0.6);
-                l.oval((p.0 + r * dmath::cos(a), p.1 + 0.8 * r * dmath::sin(a) - 8.0 * age), k, k, WHITE);
+                l.oval(
+                    (p.0 + r * dmath::cos(a), p.1 + 0.8 * r * dmath::sin(a) - 8.0 * age),
+                    k,
+                    k,
+                    WHITE,
+                );
             }
         }
         if let Some((r, age)) = last(&self.ropes, t).filter(|q| q.1 < 0.3) {
@@ -137,7 +151,13 @@ impl Squeezes {
         if let Some((q, age)) = last(&self.pops, t).filter(|q| q.1 < 0.34) {
             // he pops round: the pleats fly off as rings
             let p = place(s.cam(), q.at, 0.6);
-            ring(&mut l, p, 24.0 + 26.0 * ss(0.0, 0.34, age), 2.6 * (1.0 - age / 0.34) + 0.4, RIDGE);
+            ring(
+                &mut l,
+                p,
+                24.0 + 26.0 * ss(0.0, 0.34, age),
+                2.6 * (1.0 - age / 0.34) + 0.4,
+                RIDGE,
+            );
         }
         if let Some((q, age)) = last(&self.taps, t).filter(|q| q.1 < 0.22) {
             let p = place(s.cam(), q.at, 1.1);
@@ -162,7 +182,7 @@ impl Squeezes {
             let r = lerp(74.0, 34.0, u) + 10.0 * rnd(32, i as u64);
             let w = 12.0 * (1.0 - u);
             let q = |r: f64| (c.0 + r * dmath::cos(a), c.1 + 0.8 * r * dmath::sin(a));
-            l.line(q(r), q(r + w), 1.8, mix_with(WHITE, LIT, 0.35));
+            l.line(q(r), q(r + w), 1.8, mix(WHITE, LIT, 0.35));
         }
         l.lay(&mut fr.pil, 0.8 * (1.0 - 0.5 * u));
     }
@@ -182,11 +202,8 @@ impl Squeezes {
     }
 }
 
-fn mix_with(a: V3, b: V3, u: f64) -> V3 {
-    super::kit::mix(a, b, u)
-}
-
-/// `n` thick strokes that fly out from `c`, from `r0` on, `k` times their size, at the moment `u` (0 to 1) of their life.
+/// `n` thick strokes that fly out from `c`, from `r0` on, `k` times their size, at the moment `u` (0 to 1) of their
+/// life.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn burst(l: &mut Layer, c: P2, r0: f64, k: f64, u: f64, n: usize, col: V3, turn: f64) {
     let out = 1.0 - (1.0 - u) * (1.0 - u);
@@ -209,5 +226,4 @@ pub(super) fn ring(l: &mut Layer, c: P2, r: f64, w: f64, col: V3) {
     for i in 0..n {
         l.line(q(i), q(i + 1), w, col);
     }
-    let _ = DUSK;
 }

@@ -1,35 +1,40 @@
-//! ACCORDION's second form, its rework of Dec 23, 2026 (design `docs/studio/2026-12-23-accordion-rework-design.md`): **IT
-//! HUGS YOU INTO AN ACCORDION, AND THEN IT PLAYS YOU**. An ACCORDION fights this way in a rework fight whose `forms` gives it
-//! form 2; form 1 (its starter, BELLOWS BITE) and every fight without `rework` keep the roster's weapon and abilities
-//! untouched. A form is frozen once it is merged: a later rework of the Accordion is a form 3 beside this file.
+//! ACCORDION's second form, its rework of Dec 23, 2026 (design `docs/studio/2026-12-23-accordion-rework-design.md`):
+//! **IT HUGS YOU INTO AN ACCORDION, AND THEN IT PLAYS YOU**. An ACCORDION fights this way in a rework fight whose
+//! `forms` gives it form 2; form 1 (its starter, BELLOWS BITE) and every fight without `rework` keep the roster's
+//! weapon and abilities untouched. A form is frozen once it is merged: a later rework of the Accordion is a form 3
+//! beside this file.
 //!
-//! It has two hands, a board of piano keys and a board of buttons, on arms that are its bellows ([`Hand`]). Whoever it hugs
-//! is pleated ([`Fold`]).
+//! It has two hands, a board of piano keys and a board of buttons, on arms that are its bellows ([`Hand`]). Whoever
+//! it hugs is pleated ([`Fold`]).
 //!
-//! - **The squeeze** ([`Hug`]), its standard attack, a bar: both arms fly open and stay open (0), it runs at its enemy (1), CLAP
-//!   (2), and lets go half a beat later. The clap reads the enemy: a round one FOLDS, a folded one SPRINGS out of its hands, off a
-//!   rope and back ([`Flight`]), and with a sprung one it does not let go: it PLAYS him ([`play`]), a bar long (or folds him up again, if it has had him in its hands
-//!   too long already ([`may_play`])).
-//! - No two claps alike ([`Kind`]): to his face, round his back, from above like a paper lantern, one board shot across the ring
-//!   that reels him in, against a rope; and when he runs into its open arms it is just glad.
+//! - **The squeeze** ([`Hug`]), its standard attack, a bar: both arms fly open and stay open (0), it runs at its
+//!   enemy (1), CLAP (2), and lets go half a beat later. The clap reads the enemy: a round one FOLDS, a folded one
+//!   SPRINGS out of its hands, off a rope and back ([`Flight`]), and with a sprung one it does not let go: it PLAYS
+//!   him ([`play`]), a bar long (or folds him up again, if it has had him in its hands too long already
+//!   ([`may_play`])).
+//! - No two claps alike ([`Kind`]): to his face, round his back, from above like a paper lantern, one board shot
+//!   across the ring that reels him in, against a rope; and when he runs into its open arms it is just glad.
 //! - A clap that finds nobody is a hug of its own: it goes square and stands there for a beat ([`Mode::Sulk`]).
-//! - **PAPER DOLLS** ([`dolls`], in POLKA's place), **DOWNSTAIRS** ([`stairs`], in SQUEEZEBOX's) and, low, **THE BIG SQUEEZE**
-//!   ([`big`], in FULL BELLOWS'). The roster keeps form 1's names, and `bf_core::roster::shown_move` shows these from form 2 on.
+//! - **PAPER DOLLS** ([`dolls`], in POLKA's place), **DOWNSTAIRS** ([`stairs`], in SQUEEZEBOX's) and, low, **THE BIG
+//!   SQUEEZE** ([`big`], in FULL BELLOWS'). The roster keeps form 1's names, and `bf_core::roster::shown_move` shows
+//!   these from form 2 on.
 //!
-//! It holds its enemy for less than a third of a fight: no hold starts that would take it past [`HELD_MOST`] ([`may_hold`]).
-//! Whoever it carries is put where it belongs after every step of the engine ([`hold`]).
+//! It holds its enemy for less than a third of a fight: no hold starts that would take it past [`HELD_MOST`]
+//! ([`may_hold`]). Whoever it carries is put where it belongs after every step of the engine ([`hold`]).
 //!
-//! Events: `acc_pose` (30 a second: what it is doing ([`doing`]), the board of keys x, y, height, the way across it from its back to
-//! its face as an angle on the screen, the same of the board of buttons (its face to its back), the ball's height, how much air is out of
-//! it (0 to 1), the way it faces); `acc_foe` (30 a second: how its enemy looks ([`Is`]), how many pleats, his one end x, y, height, his
-//! other end x, y, height, how high he arches, how far he has turned); `acc_open` (when it began, the kind of clap ([`Kind::code`]),
-//! how folded he is (0 round, 1 folded, 2 sprung), when it claps, where x, y, which clap of the fight); `acc_tap` (x, y);
-//! `acc_reel` (from x, y, to x, y, when the board is there); `acc_catch` (x, y); `acc_clap` (x, y, what it did (0 folds, 1 springs, 2 plays),
-//! the axis as an angle on the screen, the kind, when it lets go, how many times it rocks); `acc_miss` (x, y, 0 nobody there, 1 a shield);
-//! `acc_let` (x, y, way x, y, how folded he is now); `acc_spring` (way x, y, when he is off, when he lands); `acc_rope` (x, y, which
-//! rope of it); `acc_play` (when it began, which tune of the fight, 1 if it hangs him from one hand, when he snaps, when he is at the
-//! rope); `acc_snap` (x, y, way x, y); `acc_round` (x, y, 0 at a rope, 1 by himself): he is a ball again; `acc_off` (something
-//! broke it off). The specials' events are in their files. Hits: `fold`, `spring`, `rope_slam`, `tune`, `snap`.
+//! Events: `acc_pose` (30 a second: what it is doing ([`doing`]), the board of keys x, y, height, the way across it
+//! from its back to its face as an angle on the screen, the same of the board of buttons (its face to its back), the
+//! ball's height, how much air is out of it (0 to 1), the way it faces); `acc_foe` (30 a second: how its enemy looks
+//! ([`Is`]), how many pleats, his one end x, y, height, his other end x, y, height, how high he arches, how far he
+//! has turned); `acc_open` (when it began, the kind of clap ([`Kind::code`]), how folded he is (0 round, 1 folded, 2
+//! sprung), when it claps, where x, y, which clap of the fight); `acc_tap` (x, y); `acc_reel` (from x, y, to x, y,
+//! when the board is there); `acc_catch` (x, y); `acc_clap` (x, y, what it did (0 folds, 1 springs, 2 plays), the
+//! axis as an angle on the screen, the kind, when it lets go, how many times it rocks); `acc_miss` (x, y, 0 nobody
+//! there, 1 a shield); `acc_let` (x, y, way x, y, how folded he is now); `acc_spring` (way x, y, when he is off, when
+//! he lands); `acc_rope` (x, y, which rope of it); `acc_play` (when it began, which tune of the fight, 1 if it hangs
+//! him from one hand, when he snaps, when he is at the rope); `acc_snap` (x, y, way x, y); `acc_round` (x, y, 0 at a
+//! rope, 1 by himself): he is a ball again; `acc_off` (something broke it off). The specials' events are in their
+//! files. Hits: `fold`, `spring`, `rope_slam`, `tune`, `snap`.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Value;
@@ -65,8 +70,8 @@ const LOCK: f64 = 0.21;
 /// How far from its own middle his is when it holds him, and how fast it runs at him (ring units a second).
 pub const NEAR: f64 = 0.96;
 const RUNS: f64 = 4.4;
-/// Half the way between its hands: hanging, wide open, running, shut round a packet; and what every tune played adds to the open
-/// arms, at most.
+/// Half the way between its hands: hanging, wide open, running, shut round a packet; and what every tune played adds
+/// to the open arms, at most.
 const IDLE_W: f64 = 0.98;
 const OPEN_W: f64 = 1.45;
 const RUN_W: f64 = 1.2;
@@ -97,8 +102,8 @@ pub const ROOM: f64 = 2.95;
 /// The share of a fight it may hold its enemy, and the beats a fight is taken to last at least when that is counted.
 pub const HELD_MOST: f64 = 0.29;
 const FIGHT_BEATS: f64 = 84.0;
-/// An enemy that was let go in the middle of a move of its own catches up with that move no faster than this (ring units
-/// a second), for so many seconds.
+/// An enemy that was let go in the middle of a move of its own catches up with that move no faster than this (ring
+/// units a second), for so many seconds.
 const LEASH: f64 = 13.0;
 const LEASH_S: f64 = 0.6;
 /// Seconds of daze given each step while something of its own carries the enemy whole.
@@ -213,8 +218,9 @@ fn at(p: V2, z: f64) -> At {
     At { p, z }
 }
 
-/// One of its two hands: where, how high, and the way across it as an angle on the screen (for the keys from the back of the board to its
-/// face, for the buttons from the face to the back, so that in a clap both are the clap's own axis).
+/// One of its two hands: where, how high, and the way across it as an angle on the screen (for the keys from the back
+/// of the board to its face, for the buttons from the face to the back, so that in a clap both are the clap's own
+/// axis).
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Hand {
     at: At,
@@ -271,7 +277,8 @@ enum Mode {
     },
 }
 
-/// The enemy in the air: the way, when it began and when he is down, the ropes he meets on it, and what he is at its end.
+/// The enemy in the air: the way, when it began and when he is down, the ropes he meets on it, and what he is at its
+/// end.
 #[derive(Clone, Debug)]
 pub(super) struct Flight {
     way: Vec<V2>,
@@ -288,7 +295,8 @@ pub(super) struct Flight {
     pops: bool,
 }
 
-/// Whoever it carries: where, and whether something of the enemy's own moves its ball, so that its weapon has to wait too.
+/// Whoever it carries: where, and whether something of the enemy's own moves its ball, so that its weapon has to wait
+/// too.
 #[derive(Clone, Copy, Debug)]
 struct Pin {
     p: V2,
@@ -313,7 +321,8 @@ pub struct State {
     /// How folded he is, and since when.
     pub(super) fold: Fold,
     t_fold: f64,
-    /// Squeezes begun, claps that landed, tunes played, misses in a row; how many squeezes the next earned special waits for.
+    /// Squeezes begun, claps that landed, tunes played, misses in a row; how many squeezes the next earned special
+    /// waits for.
     n: i64,
     claps: i64,
     tunes: i64,
@@ -421,10 +430,7 @@ fn seen_at(x: f64, y: f64) -> V2 {
 /// The way from `p` to `q` as an angle on the screen (0 to the right, a quarter turn down).
 fn screen_angle(p: At, q: At) -> f64 {
     let d = geom::sub(q.p, p.p);
-    let (x, y) = (
-        geom::dot(d, U2) * PX[0],
-        geom::dot(d, D2) * PX[1] - (q.z - p.z) * PX[2],
-    );
+    let (x, y) = (geom::dot(d, U2) * PX[0], geom::dot(d, D2) * PX[1] - (q.z - p.z) * PX[2]);
     if x.abs() + y.abs() < 1e-9 {
         0.0
     } else {
@@ -676,16 +682,21 @@ pub(super) fn may_hold(f: &Fight, k: usize, beats: f64) -> bool {
     f.brain.accordion[k].held / beat + beats <= HELD_MOST * gone.max(FIGHT_BEATS)
 }
 
-/// Whether there is time for a tune: the first of a fight always, and after it only what its two earned specials leave if they
-/// have not been yet.
+/// Whether there is time for a tune: the first of a fight always, and after it only what its two earned specials
+/// leave if they have not been yet.
 fn may_play(f: &Fight, k: usize) -> bool {
     let s = &f.brain.accordion[k];
     let kept = |n: i64, beats: f64| if n == 0 && f.rules.a >= ROOM { beats } else { 0.0 };
-    s.tunes == 0 || may_hold(f, k, play::HELD + kept(s.rows, dolls::HELD) + kept(s.falls, stairs::HELD))
+    s.tunes == 0
+        || may_hold(
+            f,
+            k,
+            play::HELD + kept(s.rows, dolls::HELD) + kept(s.falls, stairs::HELD),
+        )
 }
 
-/// `fire`'s branch for it: PAPER DOLLS ([`dolls`]), DOWNSTAIRS ([`stairs`]) and THE BIG SQUEEZE ([`big`]); says whether it took
-/// it.
+/// `fire`'s branch for it: PAPER DOLLS ([`dolls`]), DOWNSTAIRS ([`stairs`]) and THE BIG SQUEEZE ([`big`]); says
+/// whether it took it.
 pub fn fire(f: &mut Fight, k: usize, ab: &AbilityCfg) -> bool {
     if !takes(f, k, &ab.kind) {
         return false;
@@ -727,8 +738,8 @@ fn both_due(f: &Fight, k: usize) -> bool {
     f.balls[k].ready.iter().all(|r| r.is_some_and(|r| f.t + 1e-9 >= r))
 }
 
-/// Whether its special `ab` cannot start now: it is busy, or the enemy cannot be taken hold of, or the ring is too small
-/// for it, or it has held him enough.
+/// Whether its special `ab` cannot start now: it is busy, or the enemy cannot be taken hold of, or the ring is too
+/// small for it, or it has held him enough.
 pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
     if !takes(f, k, &ab.kind) {
         return false;
@@ -757,8 +768,8 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
     }
 }
 
-/// Whether the enemy's own special is still going on: a picture as big as THE BIG SQUEEZE wants the phone to itself. (Nobody says
-/// when a special is over, so it is given [`THEIRS`] beats; and nobody waits who is all but beaten.)
+/// Whether the enemy's own special is still going on: a picture as big as THE BIG SQUEEZE wants the phone to itself.
+/// (Nobody says when a special is over, so it is given [`THEIRS`] beats; and nobody waits who is all but beaten.)
 fn their_turn(f: &Fight, k: usize) -> bool {
     f.balls[k].hp > 0.45 * f.rules.low_hp && f.t < f.brain.accordion[k].t_theirs + THEIRS * f.rules.beat
 }
@@ -769,8 +780,8 @@ pub fn holds(f: &Fight, k: usize) -> bool {
     on(f, k) && (s.foe.is_some() || s.big.is_some())
 }
 
-/// How hard a blow comes out: its own dice. Without them every fight of a pair ends much alike, and the app's Auto-balance
-/// finds no handicap that makes some pairs even.
+/// How hard a blow comes out: its own dice. Without them every fight of a pair ends much alike, and the app's
+/// Auto-balance finds no handicap that makes some pairs even.
 fn sway(f: &mut Fight, k: usize) -> f64 {
     f.brain.accordion[k].day * (1.0 + f.rng.uniform(-SWAY, SWAY))
 }
@@ -965,7 +976,10 @@ fn natural(f: &Fight, k: usize) -> [Hand; 2] {
     let e = geom::scale(keys_side(u), s.wide);
     let z = s.high + s.me_z;
     // what they face: him when they are shut, somewhere ahead when they hang
-    let mark = at(geom::add(me, geom::scale(u, (s.ahead + 0.9 * (s.wide - SHUT_W)).max(s.ahead))), z);
+    let mark = at(
+        geom::add(me, geom::scale(u, (s.ahead + 0.9 * (s.wide - SHUT_W)).max(s.ahead))),
+        z,
+    );
     let keys = at(geom::add(c, e), z);
     let buttons = at(geom::sub(c, e), z);
     [
@@ -1100,7 +1114,10 @@ fn hug(f: &mut Fight, k: usize, mut g: Hug) {
             // one from above, one from below
             let u = smooth((b - RUN) / 0.6);
             let shut = 1.0 - clamp(left / SHUTS, 0.0, 1.0);
-            let (hi, lo) = (at(there, mix(2.6, 1.05, shut * shut)), at(there, mix(-0.9, -0.25, shut)));
+            let (hi, lo) = (
+                at(there, mix(2.6, 1.05, shut * shut)),
+                at(there, mix(-0.9, -0.25, shut)),
+            );
             let nat = natural(f, k);
             let q = PI / 2.0;
             for (i, to) in [(0, hi), (1, lo)] {
@@ -1179,7 +1196,11 @@ fn reel(f: &mut Fight, k: usize, mut g: Hug, b: f64, left: f64) {
         let p = geom::add(me, {
             let r = geom::sub(p, me);
             let n = geom::norm(r);
-            if n > REEL_MOST { geom::scale(r, REEL_MOST / n) } else { r }
+            if n > REEL_MOST {
+                geom::scale(r, REEL_MOST / n)
+            } else {
+                r
+            }
         });
         let h = at(p, 0.3 + 0.5 * dmath::sin(PI * u));
         hand(f, k, ARM, h, screen_angle(at(me, 0.3), at(to, 0.3)));
@@ -1249,7 +1270,11 @@ fn clasp(f: &mut Fight, k: usize, kind: Kind) {
     let me = f.balls[k].p;
     let u = {
         let g = geom::sub(foe, me);
-        if geom::norm(g) > 0.1 { unit(g) } else { dirv(f.brain.accordion[k].th) }
+        if geom::norm(g) > 0.1 {
+            unit(g)
+        } else {
+            dirv(f.brain.accordion[k].th)
+        }
     };
     let c = geom::add(me, geom::scale(u, NEAR));
     take(f, k, c);
@@ -1404,8 +1429,8 @@ fn spring(f: &mut Fight, k: usize, p: V2, away: V2) {
     fly(f, k, pts, ropes, t1, 2.6, DMG_ROPE, Fold::Sprung, false);
 }
 
-/// A way `l` long from `p` in the direction `a`, off the ropes like a ball: a point every twentieth of a unit, and the points
-/// at which it meets a rope.
+/// A way `l` long from `p` in the direction `a`, off the ropes like a ball: a point every twentieth of a unit, and
+/// the points at which it meets a rope.
 fn curve(p: V2, a: f64, l: f64, lim: f64) -> (Vec<V2>, Vec<usize>) {
     const D: f64 = 0.05;
     let n = (l / D).ceil().max(2.0) as usize;
@@ -1435,17 +1460,7 @@ fn curve(p: V2, a: f64, l: f64, lim: f64) -> (Vec<V2>, Vec<usize>) {
 
 /// He is off along `way` until `t1`.
 #[allow(clippy::too_many_arguments)]
-fn fly(
-    f: &mut Fight,
-    k: usize,
-    way: Vec<V2>,
-    ropes: Vec<usize>,
-    t1: f64,
-    high: f64,
-    dmg: f64,
-    then: Fold,
-    pops: bool,
-) {
+fn fly(f: &mut Fight, k: usize, way: Vec<V2>, ropes: Vec<usize>, t1: f64, high: f64, dmg: f64, then: Fold, pops: bool) {
     let t = f.t;
     let from = way[0];
     f.brain.accordion[k].flight = Some(Flight {
@@ -1647,8 +1662,8 @@ fn act(f: &mut Fight, k: usize) {
     }
 }
 
-/// What it is doing, as the picture reads it: 0 strolls, 1 its arms open, 2 runs, 3 has him, 4 plays him, 5 reaches after him, 6 hugs
-/// itself, 7 PAPER DOLLS, 8 DOWNSTAIRS, 9 THE BIG SQUEEZE.
+/// What it is doing, as the picture reads it: 0 strolls, 1 its arms open, 2 runs, 3 has him, 4 plays him, 5 reaches
+/// after him, 6 hugs itself, 7 PAPER DOLLS, 8 DOWNSTAIRS, 9 THE BIG SQUEEZE.
 fn doing(s: &State, t: f64, beat: f64) -> i64 {
     if s.dolls.is_some() {
         7

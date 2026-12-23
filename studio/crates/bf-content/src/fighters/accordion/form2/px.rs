@@ -1,5 +1,6 @@
-//! The second form's drawing kit: a layer of its own pixels ([`Layer`]) that gets one dark outline and one shadow, and what is drawn
-//! on it: pleats along any curve ([`sweep`]), its arms ([`bellows`]), somebody folded ([`folded`]), its two boards ([`board`]).
+//! The second form's drawing kit: a layer of its own pixels ([`Layer`]) that gets one dark outline and one shadow,
+//! and what is drawn on it: pleats along any curve ([`sweep`]), its arms ([`bellows`]), somebody folded ([`folded`]),
+//! its two boards ([`board`]).
 
 use bf_core::dmath;
 use bf_picture::camera::V3;
@@ -194,7 +195,9 @@ impl Layer {
 
 /// `n` points on the way from `a` to `b`.
 pub(super) fn straight(a: P2, b: P2) -> Vec<P2> {
-    (0..=24).map(|i| super::kit::lerp_p(a, b, f64::from(i) / 24.0)).collect()
+    (0..=24)
+        .map(|i| super::kit::lerp_p(a, b, f64::from(i) / 24.0))
+        .collect()
 }
 
 /// A curve from `a` to `d` that leaves toward `b` and arrives from `c`.
@@ -216,8 +219,8 @@ pub(super) fn length(pts: &[P2]) -> f64 {
     pts.windows(2).map(|w| super::kit::dist(w[0], w[1])).sum()
 }
 
-/// Goes along `pts` and across it: `half(s)` is half its width in pixels at `s` (0 to 1 along it), and `shade(s, v)` its colour there,
-/// `v` from -1 to 1 across it (`None`: nothing).
+/// Goes along `pts` and across it: `half(s)` is half its width in pixels at `s` (0 to 1 along it), and `shade(s, v)`
+/// its colour there, `v` from -1 to 1 across it (`None`: nothing).
 pub(super) fn sweep(
     l: &mut Layer,
     pts: &[P2],
@@ -266,7 +269,8 @@ pub(super) fn sweep(
     }
 }
 
-/// 0 in the valley between two pleats, 1 on a ridge, of `n` pleats along `s`; and whether `s` is on a pleat's first half.
+/// 0 in the valley between two pleats, 1 on a ridge, of `n` pleats along `s`; and whether `s` is on a pleat's first
+/// half.
 fn tooth(s: f64, n: f64) -> (f64, bool) {
     let x = (s * n).rem_euclid(1.0);
     (1.0 - (2.0 * x - 1.0).abs(), x < 0.5)
@@ -318,8 +322,8 @@ pub(super) fn readable(c: V3) -> V3 {
     }
 }
 
-/// Him along `pts`, in `n` pleats, `h` pixels to either side: two half glass balls with his rim are the two ends, his instrument lies
-/// across the pleats in the middle, bent once per pleat.
+/// Him along `pts`, in `n` pleats, `h` pixels to either side: two half glass balls with his rim are the two ends, his
+/// instrument lies across the pleats in the middle, bent once per pleat.
 pub(super) fn folded(l: &mut Layer, pts: &[P2], who: &Who<'_>, n: usize, h: f64) {
     let long = length(pts);
     let col = readable(who.col);
@@ -374,12 +378,20 @@ pub(super) fn folded(l: &mut Layer, pts: &[P2], who: &Who<'_>, n: usize, h: f64)
         let end = s < cap || s > 1.0 - cap;
         if end {
             // glass: his rim, a dark line, the light on it
-            let u = if s < cap { (cap - s) / cap } else { (s - 1.0 + cap) / cap };
+            let u = if s < cap {
+                (cap - s) / cap
+            } else {
+                (s - 1.0 + cap) / cap
+            };
             let along = u * cap * long;
             let from_edge = ((1.0 - v.abs()) * hh).min(cap * long - along);
             let c = if from_edge < 3.2 {
                 // (his health goes out of the rim from the far end)
-                if 0.5 + 0.5 * v < 1.0 - who.hp { dimmed(col, 0.42) } else { col }
+                if 0.5 + 0.5 * v < 1.0 - who.hp {
+                    dimmed(col, 0.42)
+                } else {
+                    col
+                }
             } else if from_edge < 4.4 {
                 INK
             } else if v < -0.35 && u < 0.5 {
@@ -407,7 +419,8 @@ pub(super) fn folded(l: &mut Layer, pts: &[P2], who: &Who<'_>, n: usize, h: f64)
     });
 }
 
-/// A glass ball without any air in it, `sag` flat (0 to 1): its middle would be at `c`, its radius is `r`. Its rim says how much health it has.
+/// A glass ball without any air in it, `sag` flat (0 to 1): its middle would be at `c`, its radius is `r`. Its rim
+/// says how much health it has.
 pub(super) fn limp(l: &mut Layer, c: P2, r: f64, sag: f64, who: &Who<'_>) {
     let (kx, ky) = (1.0 + 0.42 * sag, 1.0 - 0.62 * sag);
     // (it lies on the floor as it did)
@@ -429,7 +442,11 @@ pub(super) fn limp(l: &mut Layer, c: P2, r: f64, sag: f64, who: &Who<'_>) {
                 let c = readable(who.col);
                 if a < who.hp { c } else { dimmed(c, 0.42) }
             } else {
-                let glass = mix(mix([246.0, 240.0, 250.0], who.col, 0.18), who.col, 0.30 * (0.5 + 0.5 * v));
+                let glass = mix(
+                    mix([246.0, 240.0, 250.0], who.col, 0.18),
+                    who.col,
+                    0.30 * (0.5 + 0.5 * v),
+                );
                 let (tx, ty) = ((0.5 + 0.5 * u / 0.86 * 1.02) * n, (0.5 + 0.5 * v / 0.86 * 1.02) * n);
                 let i = (ty.clamp(0.0, n - 1.0) as usize * who.tool.w + tx.clamp(0.0, n - 1.0) as usize) * who.tool.c;
                 let t = &who.tool.data[i..i + 4];
@@ -440,7 +457,11 @@ pub(super) fn limp(l: &mut Layer, c: P2, r: f64, sag: f64, who: &Who<'_>) {
                 } else {
                     // a wrinkle or two
                     let fold = ((u * 3.0 + v * 1.4) * 2.0).rem_euclid(2.0);
-                    if sag > 0.4 && fold < 0.16 { dimmed(glass, 0.82) } else { glass }
+                    if sag > 0.4 && fold < 0.16 {
+                        dimmed(glass, 0.82)
+                    } else {
+                        glass
+                    }
                 }
             };
             l.put(c.0.round() as i64 + x, c.1.round() as i64 + y, col);
@@ -461,7 +482,8 @@ pub(super) enum Side {
 pub(super) const KEYS: (f64, f64) = (23.0, 53.0);
 pub(super) const BUTTONS: (f64, f64) = (19.0, 48.0);
 
-/// The colour of a board at `u` across it (from the side away from the bellows for the keys, from the bellows for the buttons) and `v` along it, both in its own pixels.
+/// The colour of a board at `u` across it (from the side away from the bellows for the keys, from the bellows for the
+/// buttons) and `v` along it, both in its own pixels.
 fn board_at(side: Side, u: f64, v: f64) -> Option<V3> {
     let (w, h) = match side {
         Side::Keys => KEYS,
@@ -523,7 +545,8 @@ fn board_at(side: Side, u: f64, v: f64) -> Option<V3> {
     })
 }
 
-/// Draws a board, its middle at `c`, the way across it (see the engine's `Hand`) at the angle `a` on the picture, `k` times its size.
+/// Draws a board, its middle at `c`, the way across it (see the engine's `Hand`) at the angle `a` on the picture, `k`
+/// times its size.
 pub(super) fn board(l: &mut Layer, side: Side, c: P2, a: f64, k: f64) {
     let (w, h) = match side {
         Side::Keys => KEYS,

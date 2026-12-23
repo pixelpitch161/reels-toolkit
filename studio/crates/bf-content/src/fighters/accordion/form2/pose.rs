@@ -1,5 +1,5 @@
-//! What the engine says 30 times a second (`acc_pose`, `acc_foe`: see `bf_sim::brain::accordion`), and one frame as the second form
-//! draws it ([`Scene`]).
+//! What the engine says 30 times a second (`acc_pose`, `acc_foe`: see `bf_sim::brain::accordion`), and one frame as
+//! the second form draws it ([`Scene`]).
 
 use bf_core::event::Event;
 use bf_core::py::wrap_pi;
@@ -44,16 +44,12 @@ pub(super) mod doing {
     pub const HAS: i64 = 3;
     pub const PLAYS: i64 = 4;
     pub const AFTER: i64 = 5;
-    pub const SULKS: i64 = 6;
     pub const DOLLS: i64 = 7;
-    pub const STAIRS: i64 = 8;
-    pub const BIG: i64 = 9;
 }
 
 /// How its enemy looks (`acc_foe`'s first number).
 pub(super) mod is {
     pub const ROUND: i64 = 0;
-    pub const WALKS: i64 = 1;
     pub const WOBBLES: i64 = 2;
     pub const LINE: i64 = 3;
     pub const ARCH: i64 = 4;
@@ -164,7 +160,9 @@ impl Poses {
 
     pub(super) fn foe(&self, t: f64) -> Foe {
         let (a, b) = between(&self.foe, t, |p| p.t);
-        let Some((b, u)) = b.filter(|b| b.0.is == a.is) else { return a };
+        let Some((b, u)) = b.filter(|b| b.0.is == a.is) else {
+            return a;
+        };
         Foe {
             ends: std::array::from_fn(|i| a.ends[i].to(b.ends[i], u)),
             arch: lerp(a.arch, b.arch, u),
