@@ -11,13 +11,15 @@ use super::super::lit::{World, knee, lamp};
 use super::super::paper::PAPER;
 use super::super::tests::{MATCHES, art, name, picture_of};
 use super::super::{BarPicture, Draw};
-use super::Stands;
+use super::{BACK, Cam, Stands};
 use crate::config::{FPS, H, W, lerp};
 use crate::img::Rgb8;
 
 /// How far from the page's edge the music and the balls begin (page units): what lies on the counter may lie over the
 /// rim of the paper, no more.
 const RIM: f64 = 14.0;
+/// The frame's rows over the score's rail.
+const TOP: usize = 80;
 
 /// The picture of the sample's `k`th match.
 fn picture(k: usize) -> BarPicture {
@@ -188,13 +190,51 @@ fn nothing_on_the_counter_hides_a_ball_or_the_music() {
 }
 
 #[test]
+fn the_back_bar_fills_the_top_however_wide_the_picture() {
+    let mut barest = (1.0_f64, String::new());
+    for k in [1, 6] {
+        let pic = picture(k);
+        for turn in played(&pic) {
+            let t = seconds(frame_at(&pic, lerp(turn.t_aim, turn.t_one, 0.5)));
+            let d = Draw {
+                pic: &pic,
+                p: pic.clock(t),
+                view: pic.camera(t),
+            };
+            // the rows over the rail in which the wall is seen: none of them where the camera is close
+            let cam = Cam::of(d.view);
+            let wall = (0..TOP).filter(|&sy| cam.on(0.0, sy as f64 + 0.5).1 < BACK).count();
+            if wall < TOP / 2 {
+                continue;
+            }
+            let stands = Stands::new(&World::new(&d, Some(t)));
+            let taken = (0..W * wall).filter(|i| stands.at(i % W, i / W).is_some()).count();
+            let share = taken as f64 / (W * wall) as f64;
+            if share < barest.0 {
+                barest = (
+                    share,
+                    format!("{} at {t:.2} s, zoom {:.2}", name(pic.record()), d.view.2),
+                );
+            }
+        }
+    }
+    println!("bottles stand before {:.2} of the wall: {}", barest.0, barest.1);
+    assert!(
+        (0.35..1.0).contains(&barest.0),
+        "{:.2} of the wall: {}",
+        barest.0,
+        barest.1
+    );
+}
+
+#[test]
 fn the_light_never_jumps() {
     let points = points();
     let pic = picture(6);
     let mut before: Option<Vec<f64>> = None;
-    // the largest change of the screen's mean in 4 frames, and the largest share of the screen that changes by more than
-    // 20 L* in them (the lamp goes from one ball to the next, so its circle leaves one place and comes to another; what
-    // may not be is that the room flashes), each with when
+    // the largest change of the screen's mean in 4 frames, and the largest share of the screen that changes by more
+    // than 20 L* in them (the lamp goes from one ball to the next, so its circle leaves one place and comes to
+    // another; what may not be is that the room flashes), each with when
     let (mut mean, mut share) = ((0.0_f64, 0.0), (0.0_f64, 0.0));
     for f in (0..pic.nf()).step_by(4) {
         let t = pic.screen.times.room(seconds(f));

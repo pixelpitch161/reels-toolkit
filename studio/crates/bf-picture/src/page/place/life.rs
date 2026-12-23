@@ -1,7 +1,7 @@
 //! How the things on the counter move, from the match's record alone: a little on the beat while somebody aims, so
-//! nothing before the page stands dead; what a blow does to them: the small things hop and come down where they lay, the
-//! drinks ring, the hands fly open; and after the K.O. the hands on the winner's side of the counter pound it on the
-//! beat.
+//! nothing before the page stands dead; what a blow does to them: the small things hop and come down where they lay,
+//! the drinks ring, the hands fly open; and after the K.O. the hands on the winner's side of the counter pound it on
+//! the beat.
 
 use super::super::lamp::blow;
 use super::super::lit::World;

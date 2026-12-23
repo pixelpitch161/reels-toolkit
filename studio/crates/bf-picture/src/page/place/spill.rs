@@ -26,8 +26,8 @@ const WALL: f64 = 0.84;
 /// What stays of the fizz in it: a pool from this share of its length on to its mouth, how wide at first and at last
 /// (shares of the glass's width), its back end round over this share of the length.
 const POOL: (f64, [f64; 2], f64) = (0.17, [0.84, 0.56], 0.20);
-/// The lumps of ice: half their size, where each lies from the middle of the mouth (along the glass and across) while it
-/// stands and when it is down, how far it slides out and how it lies (radians).
+/// The lumps of ice: half their size, where each lies from the middle of the mouth (along the glass and across) while
+/// it stands and when it is down, how far it slides out and how it lies (radians).
 const LUMP: f64 = 12.0;
 const LUMPS: [Lump; 2] = [
     Lump {
@@ -66,7 +66,8 @@ pub(super) struct Spill {
     /// Where its foot is, and which way its mouth points (radians, from across the page downward).
     foot: (f64, f64),
     points: f64,
-    /// How far it is over: 0 standing, 1 lying; how long it has been down (seconds), and how far its fizz has run, 0 to 1.
+    /// How far it is over: 0 standing, 1 lying; how long it has been down (seconds), and how far its fizz has run, 0
+    /// to 1.
     over: f64,
     since: f64,
     run: f64,
@@ -194,7 +195,8 @@ impl Spill {
         }
     }
 
-    /// Whether a bubble of the fizz shows at the page's point (`x`, `y`): each grows and pops, and there are ever fewer.
+    /// Whether a bubble of the fizz shows at the page's point (`x`, `y`): each grows and pops, and there are ever
+    /// fewer.
     fn bubble(&self, x: f64, y: f64) -> bool {
         let (cell, many, last, often, most) = BUBBLES;
         let (i, j) = ((x / cell).floor(), (y / cell).floor());

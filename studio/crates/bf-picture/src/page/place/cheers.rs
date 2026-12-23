@@ -49,8 +49,8 @@ const GUESTS: [Guest; 4] = [
 /// How far behind their glass the middle of their palm lies, and how far back along the arm nothing may stand.
 const BEHIND: f64 = 76.0;
 const ARM: f64 = 260.0;
-/// How far a ball that still stands keeps from a glass and from an arm, beyond its own edge: where one is nearer, nobody
-/// comes on that side.
+/// How far a ball that still stands keeps from a glass and from an arm, beyond its own edge: where one is nearer,
+/// nobody comes on that side.
 const CLEAR: (f64, f64) = (46.0, 40.0);
 /// How high the glasses are held as they come in, how much farther out they start, and how long it takes (beats).
 const COMES: (f64, f64, f64) = (150.0, 330.0, 1.0);

@@ -1,16 +1,21 @@
-//! What lies round the page and stands no higher than the counter: the wall behind the bottles, the boards with the
-//! lamp's sheen and the neon in their varnish, the two sheets under the page, the counter's front edge with its brass lip
-//! and the tube of neon, and the floor in the dark with the stools.
+//! What lies round the page and stands no higher than the counter: the wall behind the bottles with its shelf, the
+//! boards with the lamp's sheen and the neon in their varnish, the two sheets under the page, the counter's front edge
+//! with its brass lip and the tube of neon, and the floor in the dark with the stools.
 
 use super::super::lit::World;
-use super::{BACK, BAR, Cam, FRONT, INK, PAGE, Rgb, SMALL, bayer, by, front, hx, mix, times, tone, wood};
+use super::{BACK, BAR, Cam, FRONT, INK, PAGE, Rgb, SMALL, bayer, bottles, by, front, hx, mix, times, tone, wood};
 use crate::config::{H, W, ss};
 use crate::page::paper::PAPER;
 use bf_core::dmath;
 
-/// The wall's own colour, and the bar's own light at its foot.
+/// The wall's own colour, and the bar's own light: at the wall's foot and along its shelf.
 const WALL: Rgb = hx(0x14_0C_26);
 const WALL_LIGHT: Rgb = hx(0xFF_5A_8A);
+/// How strong that light is along the shelf, how far down from the board it shines and how far up behind the second
+/// row.
+const SHELF_LIGHT: (f64, f64, f64) = (0.24, 60.0, 130.0);
+/// The shelf's board from the front: its upper edge and its face.
+const BOARD: [Rgb; 2] = [hx(0xB0_58_38), hx(0x4A_1A_1C)];
 /// The red lamp of the last orders over the wall.
 const RED: Rgb = hx(0xFF_30_2C);
 /// The floor's tiles (light, dark, the joints), how wide they are and how far below the counter.
@@ -29,11 +34,12 @@ const SHEETS: [([f64; 2], [f64; 2], f64, f64); 2] = [
 ];
 /// How far out of the page the sheets can lie.
 const SHEETS_REACH: f64 = 34.0;
-/// Where along the counter each side's neon lies in the varnish, and where one half of the tube goes over into the other.
+/// Where along the counter each side's neon lies in the varnish, and where one half of the tube goes over into the
+/// other.
 const NEON_AT: [f64; 2] = [320.0, 1120.0];
 const MIDDLE: (f64, f64) = (690.0, 750.0);
-/// The counter's front edge in pixels from its line: the dark band it lies in, its brass lip, the tube and the tube's hot
-/// core.
+/// The counter's front edge in pixels from its line: the dark band it lies in, its brass lip, the tube and the tube's
+/// hot core.
 const EDGE: (f64, f64) = (-2.0, 9.0);
 const LIP: (f64, f64) = (-1.0, 3.0);
 const TUBE: (f64, f64) = (4.0, 7.0);
@@ -54,6 +60,8 @@ pub(in crate::page) struct Ground {
     sheen: (Vec<f64>, Vec<f64>),
     /// The glow of the tube at each row.
     glow: Vec<f64>,
+    /// Where the front of the wall's shelf is seen on the counter's plane: its upper edge and its lower one.
+    board: (f64, f64),
 }
 
 impl Ground {
@@ -68,7 +76,9 @@ impl Ground {
         let down: Vec<f64> = (0..H).map(|sy| cam.on(0.0, sy as f64 + 0.5).1).collect();
         let (kx, ky) = (w.key[0] * SMALL, w.key[1] * SMALL);
         let bell = |d: f64, wide: f64| dmath::exp(-(d / wide) * (d / wide));
+        let (at, high, thick) = bottles::BOARD;
         Ground {
+            board: (cam.lean(0.0, at, high).1, cam.lean(0.0, at, high - thick).1),
             neon,
             tube: across
                 .iter()
@@ -111,12 +121,28 @@ impl Ground {
         self.counter(w, sx, sy, (x, y), shade)
     }
 
-    /// The wall behind the counter, lit from its foot by the neon and the bar's own light.
+    /// The wall behind the counter, lit from its foot by the neon and the bar's own light; in a bar with its shelf,
+    /// and the light along that.
     fn wall(&self, w: &World, sx: usize, y: f64) -> Rgb {
         let up = dmath::exp(-(BACK - y) / 90.0);
         let red = w.lamp.red * 0.30 * (0.4 + 0.6 * up);
         let tube = &self.tube[sx];
-        std::array::from_fn(|c| WALL[c] + tube[c] * 0.34 * up + WALL_LIGHT[c] * 0.08 * up + RED[c] * red)
+        let bare = std::array::from_fn(|c| WALL[c] + tube[c] * 0.34 * up + WALL_LIGHT[c] * 0.08 * up + RED[c] * red);
+        if !BAR {
+            return bare;
+        }
+        let (top, foot) = self.board;
+        if (top..foot).contains(&y) {
+            let face = BOARD[usize::from((y - top) * self.cam.z >= 1.0)];
+            return std::array::from_fn(|c| face[c] * w.lamp.bottles + 0.5 * RED[c] * red);
+        }
+        let (strong, down, behind) = SHELF_LIGHT;
+        let near = if y < top {
+            dmath::exp((y - top) / behind)
+        } else {
+            dmath::exp((foot - y) / down)
+        };
+        std::array::from_fn(|c| bare[c] + WALL_LIGHT[c] * strong * w.lamp.bottles * near)
     }
 
     /// The boards at the point `at`: lit, darker close round the page, the lamp's sheen in long broken streaks and each
@@ -166,8 +192,8 @@ impl Ground {
         col
     }
 
-    /// The counter's front edge `below` pixels under its line: the brass lip and, in a dark band, the tube on its studs,
-    /// with the light that runs along it while a side aims.
+    /// The counter's front edge `below` pixels under its line: the brass lip and, in a dark band, the tube on its
+    /// studs, with the light that runs along it while a side aims.
     fn edge(&self, w: &World, sx: usize, sy: usize, x: f64, below: f64) -> Rgb {
         let within = |(a, b): (f64, f64)| below >= a && below < b;
         if within(LIP) {

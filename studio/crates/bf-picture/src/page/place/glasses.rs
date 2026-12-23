@@ -154,8 +154,8 @@ fn handle(layer: &mut Layer, cam: &Cam, at: (f64, f64), up: f64, turn: f64, lit:
     layer.outline();
 }
 
-/// A lump of ice seen from above, `half` as wide as its sides are long: its colour at (`u`, `v`) from its middle, along its
-/// sides; `None` beside it.
+/// A lump of ice seen from above, `half` as wide as its sides are long: its colour at (`u`, `v`) from its middle,
+/// along its sides; `None` beside it.
 pub(super) fn lump(u: f64, v: f64, half: f64, bayer: f64) -> Option<Rgb> {
     let far = u.abs().max(v.abs());
     (far < half).then(|| {
@@ -167,8 +167,8 @@ pub(super) fn lump(u: f64, v: f64, half: f64, bayer: f64) -> Option<Rgb> {
     })
 }
 
-/// A short glass of the fizz `drink` with two lumps of ice at `at`, held `up` over the counter, in the light `t`; `ring`
-/// (0 to 1) is how strongly the drink rings from a blow, `out` how far its rings have run.
+/// A short glass of the fizz `drink` with two lumps of ice at `at`, held `up` over the counter, in the light `t`;
+/// `ring` (0 to 1) is how strongly the drink rings from a blow, `out` how far its rings have run.
 pub(super) fn short(
     layer: &mut Layer,
     cam: &Cam,
