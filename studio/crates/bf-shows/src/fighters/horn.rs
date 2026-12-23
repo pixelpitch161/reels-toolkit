@@ -73,12 +73,12 @@ const BUTTER_LO: Col = hex(0xe0a01e);
 // ---- The fire all four are made of
 
 /// The fire's own clock: it is redrawn twelve times a second, like a drawn film.
-fn drawing(t: f64) -> u64 {
+pub(super) fn drawing(t: f64) -> u64 {
     (t * 12.0).floor().max(0.0) as u64
 }
 
 /// A burst of fire round `at`, its longest tongues `r` out, each blown its own way: its layers in `cols`.
-fn blaze(fx: &mut Fx, at: P3, r: f64, cols: &[Col], seed: u64, t: f64) {
+pub(super) fn blaze(fx: &mut Fx, at: P3, r: f64, cols: &[Col], seed: u64, t: f64) {
     if r < 0.25 || !fx.seen((at.0, at.1), r) {
         return;
     }
@@ -126,7 +126,7 @@ fn blaze(fx: &mut Fx, at: P3, r: f64, cols: &[Col], seed: u64, t: f64) {
 }
 
 /// A lump of smoke as a comic draws it, `r` out at its fullest: it swells, then shrinks away as `u` goes from 0 to 1.
-fn smoke(fx: &mut Fx, at: P3, r: f64, col: Col, u: f64, seed: u64) {
+pub(super) fn smoke(fx: &mut Fx, at: P3, r: f64, col: Col, u: f64, seed: u64) {
     let r = r * (0.5 + 0.5 * eo(1.8 * u)) * (1.0 - ei(seg(u, 0.4, 1.0)));
     if !(0.0..1.0).contains(&u) || r < 0.08 {
         return;
@@ -238,7 +238,7 @@ impl Jet {
 }
 
 /// One flame of the tool's own page standing on `c`, `k` high, its tip blown aside by `lean`, its layers in `cols`.
-fn lick(tool: &mut Tool, c: P, k: f64, lean: f64, cols: &[Col]) {
+pub(super) fn lick(tool: &mut Tool, c: P, k: f64, lean: f64, cols: &[Col]) {
     for (j, col) in cols.iter().enumerate() {
         let q = k * [1.0, 0.70, 0.42, 0.25][j.min(3)];
         let p = |x: f64, y: f64| (c.0 + q * x, c.1 + q * y);
@@ -252,7 +252,7 @@ fn lick(tool: &mut Tool, c: P, k: f64, lean: f64, cols: &[Col]) {
 }
 
 /// How a flame leans in its drawing of the moment `t`.
-fn lean(seed: u64, t: f64) -> f64 {
+pub(super) fn lean(seed: u64, t: f64) -> f64 {
     0.26 * rnd2(seed + drawing(t), 9)
 }
 
@@ -972,7 +972,7 @@ fn mitts(fx: &mut Fx, w: &Worn) {
     if w.what != Wear::Shield {
         return;
     }
-    let tilt = 0.24 * if w.ball % 2 == 0 { 1.0 } else { -1.0 };
+    let tilt = 0.24 * if w.ball.is_multiple_of(2) { 1.0 } else { -1.0 };
     let Some(gone) = w.ended else {
         let clap = fade(w.age, 0.16);
         hold(fx, w.at, 0.24 * mitt_side(w), 0.95 * (1.0 + 0.10 * clap), 1.0);
@@ -1300,7 +1300,7 @@ fn pit(fx: &mut Fx, c: P, k: f64, seed: u64) {
     // (`r` out at angle `i`, torn in and out by turns, `more` balls wider than the hole itself)
     let at = |i: u64, more: f64| {
         let i = i % N;
-        let wild = if i % 2 == 0 { 1.32 } else { 1.72 };
+        let wild = if i.is_multiple_of(2) { 1.32 } else { 1.72 };
         polar(
             c,
             i as f64 * TAU / N as f64 + 0.1 * rnd2(seed, i),
