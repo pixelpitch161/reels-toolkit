@@ -79,7 +79,7 @@ const ROOTED: f64 = 0.35;
 /// Balance: see the numbers in `docs/studio/HANDOFF.md`. Every damage number times [`TUNE`], and every hit on it counts
 /// [`FRAIL`] times; less in the middle of a special, when it has given its mallet away.
 pub(crate) const TUNE: f64 = 2.15;
-pub(crate) const FRAIL: f64 = 1.35;
+pub(crate) const FRAIL: f64 = 1.45;
 const GUARD_TURN: f64 = 0.7;
 const GUARD_LOW: f64 = 0.4;
 /// What a hit on it counts more while the mallet's head is stuck in the canvas.
@@ -148,6 +148,8 @@ pub struct State {
     /// The bar in which it was last certain of somebody else, and the last one with a whack and a backhand.
     wrong: i64,
     quick: i64,
+    /// Its whacks into the floor since the last one that hit somebody.
+    misses: i64,
     /// The mallet's head (x, y and how high), who has it (`mb_pose` number 7), and where it is stuck in the canvas.
     head: [f64; 3],
     holder: i64,

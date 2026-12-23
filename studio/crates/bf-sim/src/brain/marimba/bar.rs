@@ -15,6 +15,8 @@ const CIRCLE_WIDE: f64 = 2.1;
 /// A blow this hard (points of a hundred) makes it spin on; one this hard ends the bar.
 const WIDER: f64 = 1.5;
 const FLOORED: f64 = 14.0;
+/// An enemy no farther off than this gets the backhand after the second whack into the floor in a row.
+const TURNS_ROUND: f64 = 2.4;
 /// Beats of the two pokes, how far to either side of its guess they go (radians), and how far out.
 const POKES: [f64; 2] = [4.0 / 3.0, 5.0 / 3.0];
 const POKE_A: f64 = 0.35;
@@ -456,9 +458,11 @@ fn wind_up(f: &mut Fight, k: usize, q: &mut Bar, b: f64, dt: f64) {
             f.rng.uniform(OFF.0, OFF.1),
             f.rng.uniform(0.0, OFF_FOUND),
         );
-        // (the first whack of a fight lands, if it can: everybody has to see what it does)
-        let sure = q.found || q.kind == 3 || f.brain.marimba[k].bars == 1;
-        let r = if sure { r1 } else { r };
+        // (the first whack of a fight lands, if it can: everybody has to see what it does; and whoever has just hit nothing but
+        // the floor listens better)
+        let s = &f.brain.marimba[k];
+        q.found |= q.who == Who::Foe && (s.bars == 1 || s.misses > 0);
+        let r = if q.found || q.kind == 3 { r1 } else { r };
         q.err = geom::scale(dirv(a), r);
         let dir = unit(aim(f, k, q, left));
         let back = geom::sub(me, geom::scale(dir, 1.4));
@@ -585,6 +589,7 @@ fn landed(f: &mut Fight, k: usize, code: i64, dmg: f64, how: &str, way: V2, shor
         return false;
     }
     whack(f, k, foe, code, way);
+    f.brain.marimba[k].misses = 0;
     if burst {
         let s = &mut f.brain.marimba[k];
         s.cones = 0;
@@ -675,6 +680,14 @@ fn strike(f: &mut Fight, k: usize, q: &mut Bar, land: V2) {
     }
     whack(f, k, land, 0, out);
     let s = &mut f.brain.marimba[k];
+    s.misses += 1;
+    if s.misses > 1 && gap(me, foe) < TURNS_ROUND {
+        // (once is bad luck; the second time in a row it hears where the enemy has gone, and comes round with the back of the
+        // mallet)
+        q.again = Some((q.blow + 0.5, true));
+        q.end = q.end.max(q.blow + 1.4);
+        return;
+    }
     s.stuck = Some(land);
     s.holder = 4;
 }
