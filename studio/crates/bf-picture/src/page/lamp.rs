@@ -32,7 +32,8 @@ pub(crate) struct Cone {
     /// Its radius, and how wide its edge is, in pixels of the 360 wide frame.
     pub r: f64,
     pub soft: f64,
-    /// How much of the lamp's light is left outside it, how much of the night's own, and how much of both there is inside.
+    /// How much of the lamp's light is left outside it, how much of the night's own (inside, all of it), and how much of
+    /// the lamp's there is inside.
     pub dark: f64,
     pub night: f64,
     pub gain: f64,
@@ -103,10 +104,10 @@ struct State {
 }
 
 /// The pool's cone while a side aims: about 4.4 ball radii of the ball it stands over (r02 3.8), measured on the screen.
-const AIM_CONE: [f64; 5] = [105.0, 16.0, 0.82, 0.82, 1.20];
+const AIM_CONE: [f64; 5] = [105.0, 16.0, 0.82, 0.82, 1.25];
 /// The cone on the one of a hit of the least force and of the most: the harder the blow, the closer and the darker
 /// round it.
-const HIT_CONE: [[f64; 5]; 2] = [[112.0, 26.0, 0.88, 0.88, 1.20], [98.0, 28.0, 0.76, 0.82, 1.28]];
+const HIT_CONE: [[f64; 5]; 2] = [[112.0, 26.0, 0.88, 0.88, 1.25], [98.0, 28.0, 0.76, 0.82, 1.34]];
 /// How much of the night's own light the darkest cones leave outside them, a special's and the K.O.'s: the paper and the
 /// hands there stay readable in violet, however little of the lamp they get.
 const NIGHT: f64 = 0.95;
@@ -181,7 +182,7 @@ impl State {
             off: [-20.0, -30.0, 130.0],
             pool: (60.0, 200.0),
             spill: 0.06,
-            cone: [92.0, 16.0, 0.52, NIGHT, 1.24],
+            cone: [92.0, 16.0, 0.52, NIGHT, 1.30],
             sides: halves((0.55, 0.16), s),
             tubes: halves((1.7, 0.18), s),
             bottles: BOTTLES.1,
@@ -198,7 +199,7 @@ impl State {
             off: [-70.0, -55.0, 150.0],
             pool: (60.0, 240.0),
             spill: 0.10,
-            cone: [104.0, 24.0, 0.68, NIGHT, 1.24],
+            cone: [104.0, 24.0, 0.68, NIGHT, 1.30],
             sides: halves((0.65, 0.25), s),
             tubes: halves((1.9, 0.35), s),
             bottles: 0.6,
@@ -225,7 +226,7 @@ impl State {
             off: [75.0, -75.0, 110.0],
             pool: (70.0, 300.0),
             spill: 0.10,
-            cone: [112.0, 40.0, 0.64, NIGHT, 1.24],
+            cone: [112.0, 40.0, 0.64, NIGHT, 1.29],
             sides: halves((0.95, 0.02), s),
             tubes: halves((2.1, 0.04), s),
             bottles: 0.6,
@@ -240,7 +241,7 @@ impl State {
             off: [-20.0, -35.0, 260.0],
             pool: (76.0, 260.0),
             spill: 0.10,
-            cone: [128.0, 30.0, 0.76, 0.82, 1.20],
+            cone: [128.0, 30.0, 0.76, 0.82, 1.25],
             sides: halves((0.70, 0.06), s),
             tubes: halves((1.5, 0.04), s),
             lean: 1.0,
@@ -491,7 +492,7 @@ impl Lamp {
         // how much of the cone there is: none of its colours where it leaves everything
         let cut = out * (1.0 - c.dark).min(0.2) * 5.0;
         let tint: [f64; 3] = std::array::from_fn(|i| lerp(IN_CONE[i], OUT_OF_IT[i], cut));
-        [c.dark, c.night].map(|left| tint.map(|v| v * lerp(c.gain, left, out)))
+        [(c.gain, c.dark), (1.0, c.night)].map(|(inside, left)| tint.map(|v| v * lerp(inside, left, out)))
     }
 
     /// How much of the bright line on the cone's edge lies at the page point (`x`, `y`) at the zoom `z`, 0 to 1.
