@@ -24,7 +24,7 @@ use bf_core::dmath;
 use bf_core::roster::team_name;
 
 use super::cards::{FILLS_AT, OpeningTimes};
-use super::glass::{self, Drink};
+use super::glass::Drink;
 use super::letters::{Poster, TITLE_RED};
 use super::lit::vnoise;
 use super::paint::{self, CREAM, Glass, INK, Ink, Layer, Letters, PAPER, RED, Stand, disc, dither, fat, mix, over};
@@ -294,7 +294,6 @@ impl Bill {
             r: self.r * k,
             ring: (self.ring * k).round(),
             bright: 1.0 + 0.5 * glow,
-            drink: None,
             out: false,
         }
     }
@@ -416,7 +415,7 @@ impl Bill {
                 bubbles: 9,
                 ..Drink::still(full)
             };
-            page_glass(img, pic, spot, (at, r), drink, t);
+            paint::page_glass(img, pic, spot.side, (at, r), drink, t);
         }
     }
 
@@ -996,42 +995,6 @@ fn torn(whole: &Layer, way: f64) -> Layer {
         }
     }
     half
-}
-
-/// The ball of `spot` over the finished frame as the page draws its balls ([`glass::paint`]): its middle and its radius
-/// `on`, `drink` in it, at the time `t`.
-fn page_glass(img: &mut Rgb8, pic: &BarPicture, spot: &Spot, (at, r): ((f64, f64), f64), drink: Drink, t: f64) {
-    // painted on nothing, so that what it covers can be told from what it does not
-    const NOTHING: f32 = -1.0;
-    let n = (2.0 * r).ceil() as usize + 8;
-    let corner = ((at.0 - n as f64 / 2.0).floor(), (at.1 - n as f64 / 2.0).floor());
-    let mut on = Img::<f32>::new(n, n, 3);
-    on.data.fill(NOTHING);
-    glass::paint(
-        &mut on,
-        &glass::Glass {
-            at: (at.0 - corner.0, at.1 - corner.1),
-            r,
-            col: glass::worn_colour(pic.art.colors[spot.side.index()].map(f64::from)),
-            instrument: &pic.scene.instruments[spot.side.index()],
-            drink,
-            way: 0.0,
-            along: 1.0,
-            across: 1.0,
-            turn: 0.0,
-            size: 1.0,
-            white: 0.0,
-            cracks: &[],
-            faded: 0.0,
-            frozen: 0.0,
-            room: 1.0,
-            t,
-        },
-    );
-    for (i, px) in on.data.chunks_exact(3).enumerate().filter(|(_, px)| px[0] != NOTHING) {
-        let (x, y) = (corner.0 as i32 + (i % n) as i32, corner.1 as i32 + (i / n) as i32);
-        img.mix(x, y, [px[0], px[1], px[2]].map(f64::from), 1.0);
-    }
 }
 
 /// Lays a torn half of the bill on the frame, `v` of its flight gone, flung to the side `way` and turning about its

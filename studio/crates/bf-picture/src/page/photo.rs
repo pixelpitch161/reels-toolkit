@@ -20,6 +20,7 @@ use bf_core::dmath;
 use bf_core::roster::team_name;
 
 use super::cards::Times;
+use super::glass::Drink;
 use super::letters::{Poster, Tones};
 use super::lit::vnoise;
 use super::paint::{self, CREAM, GOLD, Glass, INK, Ink, Layer, Letters, RED, SLIP, Stand, face, fat, mix, over};
@@ -271,14 +272,14 @@ impl Photo {
                 r,
                 ring,
                 bright: 1.08,
-                drink: Some(p.left),
                 out,
             };
             let across = middle + (i as f64 - (n as f64 - 1.0) / 2.0) * apart;
             let stands = counter + ON_COUNTER - glass.reach();
             let c = on_print((across, stands - hop - falls));
-            glass.draw(s, c, (4.0, 6.0 + 0.8 * (hop + falls)), 0.5);
+            let off = (4.0, 6.0 + 0.8 * (hop + falls));
             if out {
+                glass.draw(s, c, off, 0.5);
                 let sign = paint::rest(1.5 * r);
                 let at = (
                     c.0.round() as i32 - (sign.w / 2) as i32,
@@ -286,6 +287,15 @@ impl Photo {
                 );
                 over(s, &fat(&sign, 2), (at.0 - 2, at.1 - 2), INK, 1.0);
                 over(s, &sign, at, [255.0, 248.0, 232.0], 1.0);
+            } else {
+                // the page's own glass, with what it has left in it, slopping as it hops
+                paint::soft_disc(s, (c.0 + off.0, c.1 + off.1), glass.reach(), 7.0, 0.5);
+                let drink = Drink {
+                    wave: 0.8 + 0.2 * hop,
+                    bubbles: 9,
+                    ..Drink::still(p.left)
+                };
+                paint::page_glass(s, pic, self.side, (c, glass.reach() - 2.0), drink, t);
             }
             let best = i == self.best;
             let done = ((t - p.comes) / COUNTS).clamp(0.0, 1.0) * p.damage;
@@ -529,7 +539,7 @@ fn stamp(img: &mut Rgb8, log: &mut DrawLog, word: &str, who: &str, u: f64) {
 /// The ask, WANT A FIGHT? COMMENT YOUR MATCH-UP on its beer mat, `up` pixels over where it lies on the photo's foot and
 /// `dx` pixels right of there.
 pub(super) fn ask(img: &mut Rgb8, log: &mut DrawLog, up: i32, dx: i32) {
-    static MAT_KEPT: OnceLock<(Layer, Vec<([i32; 4], &'static str)>)> = OnceLock::new();
+    static MAT_KEPT: OnceLock<Mat> = OnceLock::new();
     let (mat, words) = MAT_KEPT.get_or_init(mat);
     mat.lay(img, (dx, -up), 1.0);
     // (a word half out of the picture is on its way in or out: nobody reads it yet)
@@ -538,8 +548,11 @@ pub(super) fn ask(img: &mut Rgb8, log: &mut DrawLog, up: i32, dx: i32) {
     }
 }
 
+/// The ask's mat as it is painted once, and its words with their boxes.
+type Mat = (Layer, Vec<([i32; 4], &'static str)>);
+
 /// Paints the ask's mat, and says where its words are.
-fn mat() -> (Layer, Vec<([i32; 4], &'static str)>) {
+fn mat() -> Mat {
     let ((x0, x1), y0, h) = MAT;
     let mut on = Layer::new([0, y0 - 16, W as i32, (y0 + h + 24).min(H as i32)]);
     let (w, high) = ((x1 - x0) as usize, h as usize);

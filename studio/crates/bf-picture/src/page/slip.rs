@@ -176,7 +176,6 @@ impl Slip {
             r: BALL,
             ring: 3.0,
             bright: 1.05,
-            drink: None,
             out: false,
         };
         glass.draw(&mut on, (f64::from(ball), middle), (2.0, 4.0), 0.5);

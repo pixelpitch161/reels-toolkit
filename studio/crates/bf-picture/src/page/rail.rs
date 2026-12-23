@@ -204,9 +204,9 @@ impl Rail {
         for (s, name) in self.names.iter().enumerate() {
             let w = opening::width(name, 2);
             let x = if s == 0 {
-                STRINGS.0[0]
+                STRINGS.0[0] + 1
             } else {
-                STRINGS.0[1] + STRINGS.1 - w
+                STRINGS.0[1] + STRINGS.1 - 1 - w
             };
             note(log, [x, NAME_Y, x + w, NAME_Y + 14], name);
         }

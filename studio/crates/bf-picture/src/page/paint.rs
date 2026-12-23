@@ -6,11 +6,13 @@
 //! nothing is painted, which is kept and laid on every frame that shows it. Shapes are masks of whole pixels, as all
 //! of the picture is pixel art: a pixel is on or off, and only shadows and light are soft.
 
+use bf_barfight::Side;
 use bf_core::dmath;
 
-use super::BallSprites;
+use super::glass::{self, Drink};
 use super::lit::vnoise;
 use super::looks::REST;
+use super::{BallSprites, BarPicture};
 use crate::bold::opening;
 use crate::bold::px::{self, Surface};
 use crate::camera::V3;
@@ -617,8 +619,8 @@ fn bright_enough(c: V3) -> V3 {
         .unwrap_or(c)
 }
 
-/// A ball as the screen's paper things show it: the clear glass with its instrument, in a ring of its side's colour
-/// between two lines of ink.
+/// A ball as the screen's paper things show it: the clear glass with its instrument and no drink in it, in a ring of its
+/// side's colour between two lines of ink.
 pub(super) struct Glass<'a> {
     pub(super) sprites: &'a BallSprites,
     pub(super) ink: Ink,
@@ -627,8 +629,6 @@ pub(super) struct Glass<'a> {
     pub(super) ring: f64,
     /// How bright the glass is.
     pub(super) bright: f64,
-    /// How much of its drink it has left, 0 to 1; a clear glass with none in it for the bill.
-    pub(super) drink: Option<f64>,
     /// Whether it is out of the match: grey, its ring gone out.
     pub(super) out: bool,
 }
@@ -685,7 +685,6 @@ impl Glass<'_> {
                     let edge =
                         clear(c) && d < self.r - 2.0 && [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().any(beside);
                     let c = if edge { mix(c, INK, OUTLINED) } else { c };
-                    let c = self.poured(c, y);
                     if self.out {
                         [(c[0] + c[1] + c[2]) / 3.0 * 0.62 + 20.0; 3]
                     } else {
@@ -702,25 +701,6 @@ impl Glass<'_> {
                 };
                 s.mix(px, py, col, 1.0);
             }
-        }
-    }
-}
-
-impl Glass<'_> {
-    /// The glass's colour `c` with its drink over it, `y` pixels under its middle: the side's own soda up to its
-    /// surface, a line of light on that.
-    fn poured(&self, c: V3, y: i32) -> V3 {
-        let Some(left) = self.drink.filter(|&left| left > 0.0 && !self.out) else {
-            return c;
-        };
-        let surface = self.r * 0.86 * (1.0 - 2.0 * left.min(1.0));
-        let under = f64::from(y) - surface;
-        if under < 0.0 {
-            c
-        } else if under < self.line() {
-            mix(c, self.ink.light, 0.8)
-        } else {
-            mix(c, self.ink.col.map(|v| 0.72 * v), 0.6)
         }
     }
 }
@@ -753,6 +733,51 @@ fn clear_glass(seen: &dyn Fn(i32, i32) -> V3, r: f64) -> impl Fn(V3) -> bool {
         let off = share(c).iter().zip(hue).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
         // (the glint on the glass is white)
         c.iter().all(|&v| v > 235.0) || (off <= 0.03 && c[0] + c[1] + c[2] > 0.5 * bright)
+    }
+}
+
+/// A ball of the side `side` over a finished picture as the page draws its balls ([`glass::paint`]): its middle and its
+/// radius `on`, `drink` in it, at the time `t`.
+pub(super) fn page_glass<S: Surface + ?Sized>(
+    s: &mut S,
+    pic: &BarPicture,
+    side: Side,
+    on: ((f64, f64), f64),
+    drink: Drink,
+    t: f64,
+) {
+    // painted on nothing, so that what it covers can be told from what it does not
+    const NOTHING: f32 = -1.0;
+    let (at, r) = on;
+    let n = (2.0 * r).ceil() as usize + 8;
+    let corner = [at.0, at.1].map(|v| (v - n as f64 / 2.0).floor());
+    let mut on = Img::<f32>::new(n, n, 3);
+    on.data.fill(NOTHING);
+    glass::paint(
+        &mut on,
+        &glass::Glass {
+            at: (at.0 - corner[0], at.1 - corner[1]),
+            r,
+            col: glass::worn_colour(pic.art.colors[side.index()].map(f64::from)),
+            instrument: &pic.scene.instruments[side.index()],
+            drink,
+            way: 0.0,
+            along: 1.0,
+            across: 1.0,
+            turn: 0.0,
+            size: 1.0,
+            white: 0.0,
+            cracks: &[],
+            faded: 0.0,
+            frozen: 0.0,
+            room: 1.0,
+            t,
+        },
+    );
+    let (pixels, _) = on.data.as_chunks::<3>();
+    for (i, px) in pixels.iter().enumerate().filter(|(_, px)| px[0] != NOTHING) {
+        let (x, y) = (corner[0] as i32 + (i % n) as i32, corner[1] as i32 + (i / n) as i32);
+        s.mix(x, y, px.map(f64::from), 1.0);
     }
 }
 
