@@ -66,6 +66,8 @@ fn keeps_the_rules(seed: u64) -> bool {
         in_the_order_of_play(&log[seen..], turn, &mut hp, &now);
         seen = log.len();
         the_board(&game.fight, &hp, &now);
+        the_squares(&game.fight, log, &setup, &now);
+        the_walk(log, turn, &now);
         the_signs(&game.fight, &now);
         the_things(&game.fight, &now);
     }
@@ -153,6 +155,42 @@ fn the_board(fight: &Fight, hp: &[u16], now: &str) {
         assert_eq!(fight.who(q), Some(v), "{now}: {v} isn't alone on its square");
         assert!(!fight.shut(q), "{now}: {v} stands in a wall, a hole or a bumper");
     }
+}
+
+/// Who goes through the log in time order finds everybody on its square after every turn.
+fn the_squares(fight: &Fight, log: &[Event], setup: &Setup, now: &str) {
+    let mut at = setup.squares.clone();
+    let mut log: Vec<&Event> = log.iter().collect();
+    log.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    for e in log {
+        match e.what {
+            What::Move { who, to, .. } => at[who] = to,
+            What::Swap { who, with } => at.swap(who, with),
+            _ => {}
+        }
+    }
+    for v in fight.living() {
+        assert_eq!(at[v], fight.field.sq(fight.at(v)), "{now}: the square of {v} by time");
+    }
+}
+
+/// A fighter has arrived before its move begins to hit or takes it along, and its steps come one after the other.
+fn the_walk(log: &[Event], turn: &Turn, now: &str) {
+    let mine = || log.iter().filter(|e| e.sn == turn.sn);
+    let step = |e: &&Event| matches!(e.what, What::Move { who, how: How::Step, .. } if who == turn.who);
+    let strike = mine().position(|e| matches!(e.what, What::Strike { .. }));
+    let (Some(strike), true) = (strike, turn.steps > 0) else {
+        return;
+    };
+    let steps: Vec<f64> = mine().take(strike).filter(step).map(|e| e.beat).collect();
+    assert_eq!(steps.len(), usize::from(turn.steps), "{now}");
+    let first = mine().skip(strike).map(|e| e.beat).fold(turn.hit(), f64::min);
+    let space = first - steps[steps.len() - 1];
+    assert!(
+        steps[0] >= turn.start() && space > 0.0,
+        "{now}: {steps:?}, and it begins at {first}"
+    );
+    assert!(steps.is_sorted_by(|a, b| b - a > 0.12), "{now}: {steps:?}");
 }
 
 /// The signs that are written down as up are the ones everybody is under.

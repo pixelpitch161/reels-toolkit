@@ -57,7 +57,7 @@ impl Case {
             last: 59,
         };
         let luck = Box::new(TestGame::new(self.state));
-        Game::new(&setup, self.order.clone(), times, luck).play()
+        Game::new(&setup, self.order.clone(), times, luck, true).play()
     }
 }
 

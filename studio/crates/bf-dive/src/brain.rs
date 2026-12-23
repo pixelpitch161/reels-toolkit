@@ -323,7 +323,7 @@ impl Fight {
             there.now.steps = walks.steps[q];
             let mut idle = true;
             for &slot in &moves {
-                if kit.mv(slot).still && q != from {
+                if self.still(me, slot) && q != from {
                     continue;
                 }
                 let act = self.act(me, slot);

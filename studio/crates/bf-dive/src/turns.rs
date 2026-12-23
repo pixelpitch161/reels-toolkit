@@ -347,14 +347,24 @@ impl Fight {
         q
     }
 
-    /// `me` walks along `path` up to a beat before its hit at `t`; whatever lies there hurts it at every step.
-    pub fn walk(&mut self, me: usize, path: Row, t: f64) {
+    /// `me` walks along `path`, and whatever lies there hurts it at every step: one step a beat up to the beat before its
+    /// hit at `t`, or two a beat for who walks further than three squares. With a move that begins `lead` beats before
+    /// its hit it has arrived by then, in even steps, as long ones as there is time for.
+    pub fn walk(&mut self, me: usize, path: Row, t: f64, lead: f64) {
         let n = path.len();
+        if n == 0 {
+            return;
+        }
+        let (mut last, mut space) = (t - 1.0, if n > 3 { 0.5 } else { 1.0 });
+        let mut off_beat = t - 0.5;
+        if lead > 0.0 && !self.field.slips {
+            let fits = |space: &f64| space * n as f64 <= 3.0 - lead;
+            space = [1.0, 0.5, 0.25].into_iter().find(fits).unwrap_or(0.125);
+            last = t - lead - space;
+            off_beat = last + space / 2.0;
+        }
         for (i, q) in path.into_iter().enumerate() {
-            let to_go = (n - 1 - i) as f64;
-            // (a step a beat, or two for who walks further than three)
-            let a_step = if n > 3 { 0.5 } else { 1.0 };
-            self.set_time(t - 1.0 - a_step * to_go);
+            self.set_time(last - space * (n - 1 - i) as f64);
             if self.who(self.at(me)) == Some(me) {
                 self.stand(self.at(me), None);
             }
@@ -371,8 +381,18 @@ impl Fight {
             self.step_on(me, q);
             self.hurt(me, self.of(me).shiver, None, Cause::Shiver);
         }
-        if !self.alive(me) && self.who(self.at(me)) == Some(me) {
-            self.stand(self.at(me), None);
+        if !self.alive(me) {
+            if self.who(self.at(me)) == Some(me) {
+                self.stand(self.at(me), None);
+            }
+            return;
+        }
+        // Who plays between the beats hits whoever comes next to it.
+        self.set_time(off_beat);
+        for foe in self.foes(me) {
+            if self.of(foe).skank && self.apart(me, foe) <= 1 {
+                self.hit_by(foe, me, 0.5, Cause::Skank);
+            }
         }
     }
 

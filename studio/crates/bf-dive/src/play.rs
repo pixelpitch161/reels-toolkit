@@ -42,7 +42,7 @@ fn begin(setup: &Setup) -> Game<'_> {
         lv3: clock.first_turn(LV3_AT),
         last: (1..).take_while(in_time).last().unwrap_or(1),
     };
-    Game::new(setup, order, times, Box::new(rng))
+    Game::new(setup, order, times, Box::new(rng), false)
 }
 
 /// A fight, and what is remembered from turn to turn.
@@ -70,10 +70,11 @@ struct Game<'a> {
 }
 
 impl<'a> Game<'a> {
-    fn new(setup: &'a Setup, order: Vec<u8>, times: Times, luck: Box<dyn Luck>) -> Game<'a> {
+    /// `slips`: like the test game, slips and all.
+    fn new(setup: &'a Setup, order: Vec<u8>, times: Times, luck: Box<dyn Luck>, slips: bool) -> Game<'a> {
         Game {
             setup,
-            fight: Fight::new(setup, Tape::new(luck)),
+            fight: Fight::new(setup, Tape::new(luck), slips),
             times,
             n: 1,
             place: 0,
@@ -177,15 +178,8 @@ impl<'a> Game<'a> {
         let slot = plan.play.map(|(slot, _)| slot);
         fight.note(|_| What::Turn { who: me, slot });
         turn.steps = plan.path.len() as u8;
-        fight.walk(me, plan.path, hit);
-        if turn.steps > 0 && fight.alive(me) {
-            fight.set_time(hit - 0.5);
-            for foe in fight.foes(me) {
-                if fight.of(foe).skank && fight.apart(me, foe) <= 1 {
-                    fight.hit_by(foe, me, 0.5, Cause::Skank);
-                }
-            }
-        }
+        let lead = slot.map_or(0.0, |slot| fight.lead(me, slot, turn.steps));
+        fight.walk(me, plan.path, hit, lead);
         if !fight.alive(me) {
             fight.end_turn(me);
             return;

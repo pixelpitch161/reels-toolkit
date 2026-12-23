@@ -62,13 +62,15 @@ pub(crate) struct Field {
     pub strength: [f64; HEADS],
     /// The health an average hit takes: the numbers in the moves are shares of it.
     pub average: f64,
+    /// Whether everything goes as in the test game, slips and all: only to play its recorded fights again.
+    pub slips: bool,
     /// The squares within 0 to 4 squares of every square.
     within: Vec<[Squares; 5]>,
 }
 
 impl Field {
-    /// The field of a set-up.
-    pub fn new(setup: &Setup) -> Field {
+    /// The field of a set-up; `slips` as in [`Field::slips`].
+    pub fn new(setup: &Setup, slips: bool) -> Field {
         let kits: Vec<&'static Kit> = setup.sides.iter().flatten().copied().collect();
         // (the places nobody has are filled with the last fighter's numbers; nobody asks for them)
         let everyone = |i: usize| i.min(kits.len() - 1);
@@ -86,6 +88,7 @@ impl Field {
             runs_on: std::array::from_fn(|i| moves::runs_on(kits[everyone(i)].key)),
             strength: std::array::from_fn(|i| strengths[everyone(i)]),
             average: 100.0 * setup.pace,
+            slips,
         }
     }
 
@@ -468,9 +471,9 @@ pub(crate) fn straight(x: i8, y: i8) -> f64 {
 }
 
 impl Fight {
-    /// Everybody on their start squares, before the first turn.
-    pub fn new(setup: &Setup, tape: Tape) -> Fight {
-        let field = Field::new(setup);
+    /// Everybody on their start squares, before the first turn; `slips` as in [`Field::slips`].
+    pub fn new(setup: &Setup, tape: Tape, slips: bool) -> Fight {
+        let field = Field::new(setup, slips);
         let start = |i: usize| {
             let q = setup.squares.get(i).and_then(|&s| field.stage.find(s));
             q.map_or(0, |q| q as u8)

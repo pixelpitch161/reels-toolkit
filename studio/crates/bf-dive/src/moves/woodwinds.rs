@@ -411,9 +411,15 @@ fn tiptoe(fight: &mut Fight, me: usize, foe: usize) {
     fight.hit(me, foe, 0.7 + 0.13 * steps);
 }
 
+/// Whether it walks in the first of the beats that lead up to the big one, and only has the others for its move.
+fn walks_first(fight: &Fight) -> bool {
+    fight.now.steps > 0 && !fight.field.slips
+}
+
 fn staccato(fight: &mut Fight, me: usize) {
+    let first = if walks_first(fight) { -2.0 } else { -3.0 };
     for i in 0..4u8 {
-        fight.later(f64::from(i) - 3.0, |fight| {
+        fight.later(first + f64::from(i), |fight| {
             let foes = fight.near(me, 1);
             if let Some(foe) = foes.get(usize::from(i) % foes.len().max(1)) {
                 fight.hit(me, foe, 0.4);
@@ -429,10 +435,13 @@ fn bocal_hook(fight: &mut Fight, me: usize, foe: usize) {
 
 fn mountain_king(fight: &mut Fight, me: usize) {
     // Faster and faster up to the big beat.
-    const KICKS: [f64; 7] = [-3.0, -2.0, -1.25, -0.75, -0.4, -0.15, 0.0];
+    let kicks = match walks_first(fight) {
+        true => [-2.0, -1.25, -0.75, -0.5, -0.25, -0.125, 0.0],
+        false => [-3.0, -2.0, -1.25, -0.75, -0.4, -0.15, 0.0],
+    };
     let foes = fight.near(me, 5);
     let mut last = None;
-    for (i, beats) in (0u8..).zip(KICKS) {
+    for (i, beats) in (0u8..).zip(kicks) {
         let standing = foes.only(|v| fight.alive(v));
         let Some(foe) = standing.get(usize::from(i) % standing.len().max(1)) else {
             break;

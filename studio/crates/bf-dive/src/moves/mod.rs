@@ -125,6 +125,23 @@ pub(crate) fn runs_on(key: &str) -> u8 {
     if key == "SOPRILLO SAX" { 2 } else { 0 }
 }
 
+/// How many beats before the big one a fighter's move begins to hit, or to take it along, when it has walked `steps`
+/// squares first: by then it has to have arrived.
+fn lead(key: &str, slot: Slot, steps: u8) -> f64 {
+    match (key, slot) {
+        // (Walking bass: a beat for every step it has left)
+        ("CONTRABASS", Slot::Ability) => f64::from(3_u8.saturating_sub(steps)),
+        ("CONTRABASS", Slot::Lv3) => 2.5,
+        ("DRUMS" | "TENOR SAX" | "ACCORDION", Slot::Lv2)
+        | ("CONTRABASS CLARINET", Slot::Lv3)
+        | ("ENGLISH HORN" | "ORGAN", Slot::Low) => 2.0,
+        ("BARITONE HORN", Slot::Low) => 1.25,
+        // (they take all the time there is, or all but the first beat for who has to walk in that)
+        ("BASSOON", Slot::Lv2 | Slot::Low) => 2.0,
+        _ => 0.0,
+    }
+}
+
 // ---- what many moves have in common
 
 /// Such a move can always be played.
@@ -141,6 +158,30 @@ impl Fight {
     /// A move of `me`.
     pub fn act(&self, me: usize, slot: Slot) -> Act {
         self.field.acts[me][slot as usize]
+    }
+
+    /// Whose move `me` plays with the one in its `slot`: its own, or the one it plays back.
+    fn really(&self, me: usize, slot: Slot) -> (usize, Slot) {
+        match self.act(me, slot) {
+            Act::Copy => self.now.heard.unwrap_or((me, slot)),
+            _ => (me, slot),
+        }
+    }
+
+    /// How many beats before the big one the move of `me` in `slot` begins, when it has walked `steps` squares first.
+    pub fn lead(&self, me: usize, slot: Slot, steps: u8) -> f64 {
+        let (whose, slot) = self.really(me, slot);
+        lead(self.field.kit[whose].key, slot, steps)
+    }
+
+    /// Whether `me` has to stand still for its move in `slot`.
+    pub fn still(&self, me: usize, slot: Slot) -> bool {
+        let (whose, really) = if self.field.slips {
+            (me, slot)
+        } else {
+            self.really(me, slot)
+        };
+        self.field.kit[whose].mv(really).still
     }
 
     /// The last special of the other sides, for who can play it back.
