@@ -1,7 +1,7 @@
 //! The kit draws Bar Fight (the Bar Fight look plan, Task V9): the page's world through the Boxing look kit
 //! ([`crate::boxlook`]), its light, its post chain and its view; the balls on it are the page's own ([`balls::draw`]).
 //!
-//! - The kit's floor is the page ([`FLOOR`]: 720 x 640 units, a ball the engine's 22), so a ball is Boxing's ball at
+//! - The kit's floor is the page ([`FLOOR`]: 720 x 392 units, a ball the engine's 22), so a ball is Boxing's ball at
 //!   zoom 1. Its options ([`bar_kit_options`]) are a camera looking straight down with its optical centre on the
 //!   follow cam's middle row, and the kit sees the page through its straight-down orthographic view on the follow
 //!   cam's centre at its zoom ([`BarPicture::kit_view`](super::BarPicture::kit_view)): a page point, at any height,
@@ -15,10 +15,11 @@
 //!     ([`strike::litter::under`]), what the shows draw behind the balls ([`strike::under`]) and the balls themselves
 //!     ([`balls::draw`]); the depth is left far;
 //!   - `over_world`: what is drawn over the balls in light ([`World::over_world`]: each turn's sight, what the balls
-//!     wear, each turn's target ring and its shots), what the balls just lost flying over them
-//!     ([`strike::litter::over`]) and what the shows draw over them ([`strike::over`]);
+//!     wear, each turn's shots), what the balls just lost flying over them ([`strike::litter::over`]), what the shows
+//!     draw over them ([`strike::over`]) and the dust in the lamp's light ([`place::motes`]);
 //!   - `glows`: [`World::glows`], as the world made them (each already as strong as the mood's `glow_k` makes it);
-//!   - `after_grade`: the mood's vignette in place of the kit's, each pixel times the mood's over the kit's.
+//!   - `after_grade`: the mood's vignette in place of the kit's and of its dark strip under Boxing's top bar, each pixel
+//!     times the mood's over the kit's: the bottles stand there, and the top bar brings its own ground.
 //!
 //! The balls a frame shows ([`ShownBall`]) are those standing on the page, each where and as big as it is drawn.
 
@@ -26,7 +27,7 @@ use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W};
 use bf_core::dmath;
 
 use super::lit::World;
-use super::{ShownBall, balls, strike};
+use super::{ShownBall, balls, place, strike};
 use crate::boxlook::{CrowdNow, Drawn, DrawnBall, FloorSpec, Frame, Hooks, KitOptions, Pic, PostNow, Shot, View};
 use crate::img::{Img, Rgb8};
 use crate::post;
@@ -40,6 +41,8 @@ pub(crate) const FLOOR: FloorSpec = FloorSpec {
 /// middle's height the mood's vignette shares with it.
 const KIT_VIGNETTE: f64 = 0.45;
 const VIGNETTE: (f64, f64, f64) = (0.55, 0.5, 0.47);
+/// The kit's dark strip along the top of the frame (its post chain's `post::top_scrim(0.45, 100, 90)`).
+const KIT_SCRIM: (f64, f64, f64) = (0.45, 100.0, 90.0);
 /// The least radius, in pixels, the kit renders an instrument at inside a ball: the kit's value for a whole-page view.
 /// It holds only under about 10 pixels (a long line-up's card balls, a ball growing in), so the balls on the page keep
 /// Boxing's instrument to ball proportion.
@@ -143,13 +146,15 @@ impl Hooks for BarWorld<'_, '_> {
         strike::on_balls(arr, w);
     }
 
-    /// Over the balls: what the world draws over them in light ([`World::over_world`]: the sights, what the balls wear,
-    /// the target rings and the shots), what the balls just lost flying, then what the shows draw over it all.
+    /// Over the balls: what the world draws over them in light ([`World::over_world`]: the sights, what the balls wear
+    /// and the shots), what the balls just lost flying, what the shows draw over it all, and the dust in the lamp's
+    /// light.
     fn over_world(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View, _drawn: &[DrawnBall]) {
         let w = self.w;
         w.over_world(arr);
         strike::litter::over(arr, w);
         strike::over(arr, w);
+        place::motes(arr, w);
     }
 
     /// The world's glows, as the world made them: each is already as strong as the mood's `glow_k` makes it
@@ -158,14 +163,15 @@ impl Hooks for BarWorld<'_, '_> {
         self.w.glows(&mut fr.glows);
     }
 
-    /// The mood's vignette in place of the kit's: each pixel times the mood's vignette over the kit's.
+    /// The mood's vignette in place of the kit's vignette and top scrim: each pixel times the mood's over the kit's.
     fn after_grade(&self, img: &mut Pic, _view: &View, _drawn: &[DrawnBall]) {
         let (start, cap, cy) = VIGNETTE;
         let mood = post::vignette(self.w.mood.vig, start, cap, cy);
         let kit = post::vignette(KIT_VIGNETTE, start, cap, cy);
+        let scrim = post::top_scrim(KIT_SCRIM.0, KIT_SCRIM.1, KIT_SCRIM.2);
         let data = &mut img.widen().data;
         for (i, c) in data.iter_mut().enumerate() {
-            *c *= mood.data[i / 3] / kit.data[i / 3];
+            *c = (*c * mood.data[i / 3] / (kit.data[i / 3] * scrim.data[i / 3])).min(255.0);
         }
     }
 }
@@ -176,7 +182,7 @@ mod tests {
 
     use super::*;
     use crate::page::tests::{MATCHES, art, picture_of};
-    use crate::page::{BarArt, Draw, MOOD_A, Mood};
+    use crate::page::{BarArt, Draw, MOOD, Mood};
 
     /// The kit's glows hook files the world's glows as the world made them: the mood's `glow_k` is applied once, where
     /// the world gathers its lights ([`World::new`]), never again here.
@@ -188,7 +194,7 @@ mod tests {
             .expect("a turn that aims");
         let p = (turn.t_aim + turn.t_one) / 2.0;
         let art = BarArt {
-            mood: Mood { glow_k: 2.5, ..MOOD_A },
+            mood: Mood { glow_k: 2.5, ..MOOD },
             ..art(30)
         };
         let pic = picture_of(m.clone(), art);

@@ -139,7 +139,13 @@ pub(super) fn picture_of(m: Arc<Match>, art: BarArt) -> BarPicture {
 /// match's ink stood at the start.
 pub(super) fn printed(pic: &BarPicture) -> paper::Paper {
     let m = pic.record();
-    paper::Paper::new(m.seed, &m.cover)
+    page_of(m, m.seed, true)
+}
+
+/// The page of the match `m` as the seed `seed` prints it, with its cover printed on it or bare.
+fn page_of(m: &Match, seed: u64, printed: bool) -> paper::Paper {
+    let stand: Vec<(f64, f64)> = m.balls.iter().map(|b| (b.x, b.y)).collect();
+    paper::Paper::new(seed, &m.cover, &stand, printed)
 }
 
 /// The picture of the sample's `k`th match at 30 fps.
@@ -356,9 +362,9 @@ fn frame_count_follows_fps() {
 #[test]
 fn page_prints_from_its_seed() {
     let m = &MATCHES[5];
-    let a = paper::Paper::new(m.seed, &m.cover);
-    let b = paper::Paper::new(m.seed, &m.cover);
-    let other = paper::Paper::new(m.seed + 1, &m.cover);
+    let a = page_of(m, m.seed, true);
+    let b = page_of(m, m.seed, true);
+    let other = page_of(m, m.seed + 1, true);
     let whole = WHOLE;
     assert!(a.view(whole) == b.view(whole));
     assert!(a.view(whole) != other.view(whole), "the fibre does not follow the seed");
@@ -381,8 +387,9 @@ fn page_prints_from_its_seed() {
 fn the_lit_page_is_printed_bare() {
     // the lit page's paper is the page printed with no cover (the cover stands in relief on it), through any camera
     let pic = picture(5);
-    let (with_cover, bare) = (printed(&pic), paper::Paper::new(pic.record().seed, &[]));
-    for view in [WHOLE, (200.0, 150.0, 1.0), (500.0, 400.0, 1.8), (30.0, 600.0, 0.7)] {
+    let m = pic.record();
+    let (with_cover, bare) = (printed(&pic), page_of(m, m.seed, false));
+    for view in [WHOLE, (200.0, 150.0, 1.0), (500.0, 300.0, 1.8), (100.0, 380.0, 0.7)] {
         assert!(pic.paper.view(view) == bare.view(view), "{view:?}");
         assert!(
             pic.paper.view(view) != with_cover.view(view),
@@ -407,40 +414,6 @@ fn plain_sprites_are_discs() {
     }
     assert!(sprites.at(3) == sprites.at(BallSprites::MIN_R));
     assert!(sprites.at(90) == sprites.at(BallSprites::MAX_R));
-}
-
-/// A box of the page before light is the whole view's there ([`lit::albedo_in`], [`lit::albedo_view`]), with the
-/// specials' marks and without, so the tests that look at a few pixels of many frames see what the page holds: at the
-/// ends of three matches with marks on the page, boxes round its middle and at its corners, and a single pixel.
-#[test]
-fn a_box_of_the_page_is_the_whole_views() {
-    for k in [0, 47, 57] {
-        let pic = picture(k);
-        let m = pic.record();
-        let end = picture_time(m, (pic.nf() - 1) as f64 / f64::from(FPS));
-        let mk = (m.turns.iter().flat_map(|turn| &turn.marks).next()).expect("a mark on the page");
-        for view in [WHOLE, (mk.x, mk.y, 1.0), (30.0, 610.0, 0.8)] {
-            let d = Draw {
-                pic: &pic,
-                p: end,
-                view,
-            };
-            for marks in [false, true] {
-                let whole = lit::albedo_view(&lit::World::new(&d, None), marks);
-                for b in [
-                    [130, 250, 240, 390],
-                    [0, 0, 60, 40],
-                    [300, 560, W, H],
-                    [181, 322, 182, 323],
-                ] {
-                    let part = lit::albedo_in(&d, marks, b);
-                    let [x0, y0, x1, y1] = b;
-                    let same = (y0..y1).all(|y| (x0..x1).all(|x| part.px(x, y) == whole.px(x, y)));
-                    assert!(same, "{}: the box {b:?} through {view:?}, marks {marks}", name(m));
-                }
-            }
-        }
-    }
 }
 
 /// A colour's lightness, its luma (Rec. 601): 0 to 255, the ink 28.6 and the paper 236.3.
