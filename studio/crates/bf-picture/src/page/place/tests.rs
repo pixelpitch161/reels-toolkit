@@ -121,10 +121,9 @@ fn an_aim_is_a_lit_spot_in_a_coloured_night_and_never_stands_still() {
             assert!(light < 0.20 && moves >= 0.03, "{what}");
             colour.push(coloured);
         }
-        // the look asks for 12% of a video's frame; the tests' plain discs bring less than instruments and shows do
         let mean = colour.iter().sum::<f64>() / colour.len() as f64;
         assert!(
-            colour.len() == 3 && mean >= 0.10,
+            colour.len() == 3 && mean >= 0.12,
             "{}: {mean:.3} of its aims is in strong colour ({colour:.3?})",
             name(pic.record()),
         );
