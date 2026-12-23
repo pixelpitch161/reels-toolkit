@@ -1431,7 +1431,7 @@ fn fetch(f: &mut Fight, k: usize) {
     let since = (t - zero) / beat;
     let lim = f.rules.a - radius(f, k);
     let by = inside(geom::add(at, geom::scale(back, 0.95)), lim);
-    if since >= SEEN && since < OUT {
+    if (SEEN..OUT).contains(&since) {
         let me = f.balls[k].p;
         let p0 = *from.get_or_insert(me);
         let q = clamp((since - SEEN) / (THERE - SEEN), 0.0, 1.0);

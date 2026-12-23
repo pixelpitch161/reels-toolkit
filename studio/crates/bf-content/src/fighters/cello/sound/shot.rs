@@ -119,7 +119,7 @@ pub(super) fn play(d: &mut Desk, mine: &Mine) -> Result<(), MusicError> {
 /// A new fruit lands on the enemy's head.
 fn new_fruit(d: &mut Desk, begins: bool, t0: f64, kind: usize) {
     let t = if begins {
-        d.ctx.show.grid.t_fight + 0.7 * d.beat
+        d.ctx.show.grid.t_fight - 0.7 * d.beat
     } else {
         t0 - 0.55 * d.beat
     };
@@ -245,7 +245,7 @@ fn draw(d: &mut Desk, m: f64, from: f64, stop: f64, blind: bool) -> Result<(), M
     // the same an octave up, for whoever has no bass
     p.midi += 12.0;
     let x = d.cello(&p, secs + 0.1)?;
-    d.beside_until(x, from, 0.22, d.pan, stop);
+    d.beside_until(x, from, 0.42, d.pan, stop);
     let x = body::creak(secs + 0.2, 8.0, 34.0, 300.0, seed_at(from));
     d.fx_until(x, from, 0.13, stop);
     Ok(())

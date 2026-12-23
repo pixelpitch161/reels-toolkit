@@ -160,8 +160,9 @@ fn skips(d: &mut Desk, from: f64, end: f64, step: f64) -> Result<(), MusicError>
 /// SMACK.
 fn smack(d: &mut Desk, t: f64) -> Result<(), MusicError> {
     let r = d.scale(t, 36)?.at(1);
-    d.fx(slap(synth::mtof(r + 12.0), 1.0, DUR), t, 0.7);
-    d.fx(synth::clap(), t, 0.62);
+    d.fx(slap(synth::mtof(r + 12.0), 1.0, DUR), t, 0.95);
+    d.fx(synth::clap(), t, 0.85);
+    d.fx(body::boom(0.2, 160.0, 70.0, seed_at(t)), t, 0.6);
     let x = d.cello(&hard(SnapPizz, r, 0.5), 0.9)?;
     d.own(x, t, 0.9);
     Ok(())
@@ -174,9 +175,9 @@ fn bonk(d: &mut Desk, t: f64) -> Result<(), MusicError> {
     d.own(x, t, 0.95);
     let x = d.cello(&hard(SnapPizz, r, 0.5), 0.8)?;
     d.beside(x, t, 0.35, d.pan);
-    d.fx(boing(seed_at(t)), t + 0.02, 0.62);
-    d.fx(body::wood(43.0), t, 0.6);
-    d.fx(body::boom(0.3, 140.0, 55.0, seed_at(t)), t, 0.6);
+    d.fx(boing(seed_at(t)), t + 0.02, 0.8);
+    d.fx(body::wood(43.0), t, 0.8);
+    d.fx(body::boom(0.3, 140.0, 55.0, seed_at(t)), t, 0.95);
     Ok(())
 }
 
@@ -242,8 +243,8 @@ fn plonk(d: &mut Desk, t: f64) -> Result<(), MusicError> {
     d.own(x, t, 1.0);
     let x = d.cello(&dead(hard(ColLegno, s.at(8), 0.2)), 0.3)?;
     d.beside(x, t, 0.28, d.pan);
-    d.fx(body::boom(0.35, 120.0, 45.0, seed_at(t)), t, 0.74);
-    d.fx(reed::whump(seed_at(t)), t, 0.4);
+    d.fx(body::boom(0.35, 120.0, 45.0, seed_at(t)), t, 1.0);
+    d.fx(reed::whump(seed_at(t)), t, 0.6);
     for (j, step) in [10, 12, 15].into_iter().enumerate() {
         let x = d.cello(&light(LeftHandPizz, s.at(step), 0.15, 0.6), 0.4)?;
         d.beside(x, t + 0.17 + 0.05 * j as f64, 0.1, -d.pan);

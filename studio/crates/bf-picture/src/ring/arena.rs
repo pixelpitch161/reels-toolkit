@@ -20,7 +20,7 @@ use crate::v3;
 /// `WP = 61.0 / 137`: the period of a phone's twinkle (a whole number of cycles in 61 s).
 const WP: f64 = 61.0 / 137.0;
 /// How far a head goes down when the whole crowd bows ([`Look::crowd_bow`]), in its own radii.
-pub(super) const BOW: f64 = 3.4;
+pub(super) const BOW: f64 = 4.4;
 
 /// The static draw lists `kit/picture.py` derives from the scene: `STAND_N`, `STAND_C`, `STAND_A`, `BAR_N`,
 /// `BAR_C` (the crowd's columns are read from the scene's people).
@@ -254,7 +254,8 @@ impl PictureCtx {
                     };
                     // crowd_lit = 1.0 + 0.9 * FL.tint(heads, tc)
                     let body: V3 = std::array::from_fn(|c| {
-                        let lit = 1.0 + 0.9 * tint[j][c];
+                        // (a crowd that bows is lit: else nobody sees it in the dark)
+                        let lit = 1.0 + 0.9 * tint[j][c] + 0.9 * bow;
                         if lk > 0.0 {
                             np::clip(
                                 CROWD_COLS[q.ci][c] * tone[c] * spill * lit * (1.0 + 0.25 * lk),

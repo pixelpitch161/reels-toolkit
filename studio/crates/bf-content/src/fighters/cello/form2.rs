@@ -58,8 +58,19 @@ impl Tell {
         }
         let mut t = Tell { k, ..Tell::default() };
         let acts: [&mut dyn Act; 5] = [&mut t.shots, &mut t.love, &mut t.bow, &mut t.last, &mut t.finale];
+        // the recording rounds an event's time: the blow of the K.O. can be a hair later than the K.O. itself, and would not
+        // be in the picture that stands still
+        let events: Vec<Event> = (p.rec.events.iter().filter(mine))
+            .map(|e| {
+                let mut e = e.clone();
+                if (p.t_ko..p.t_ko + 1e-3).contains(&e.t) {
+                    e.t = p.t_ko;
+                }
+                e
+            })
+            .collect();
         for a in acts {
-            for e in p.rec.events.iter().filter(mine) {
+            for e in &events {
                 a.read(e);
             }
             a.finish(p, k);

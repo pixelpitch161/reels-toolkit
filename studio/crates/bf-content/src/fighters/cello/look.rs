@@ -853,6 +853,10 @@ impl Look for CelloLook {
         }
     }
 
+    fn numbers_low(&self, _p: &PictureCtx) -> bool {
+        self.form2.is_some()
+    }
+
     fn crowd_bow(&self, p: &PictureCtx, t: f64) -> Option<f64> {
         self.form2.as_ref().and_then(|tell| tell.crowd_bow(p, t))
     }

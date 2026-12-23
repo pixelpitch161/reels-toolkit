@@ -294,7 +294,7 @@ impl Bows {
     /// not understood.
     fn light_house(&self, s: &Scene<'_>, o: &One, arr: &mut Img<f32>) {
         let q = o.s(s.t);
-        let alone = ss(o.obeys() + 1.3, o.obeys() + 1.45, q) * (1.0 - ss(o.blow(), o.blow() + 0.06, q));
+        let alone = ss(o.obeys() + 0.85, o.obeys() + 1.0, q) * (1.0 - ss(o.blow(), o.blow() + 0.06, q));
         let alone = if o.touched.is_empty() || s.t >= o.end() {
             0.0
         } else {
@@ -401,7 +401,7 @@ impl Bows {
         let blow = o.whack.map_or(f64::MAX, |w| w.1);
         if t < blow {
             let down = pop((s - o.obeys() + 0.1) / 0.3);
-            let up = s - o.obeys() - 1.45;
+            let up = s - o.obeys() - 1.0;
             if up < 0.0 {
                 // it bows: as low as it goes, and it shivers as the bow passes over it
                 let fear =
@@ -844,7 +844,7 @@ impl Act for Bows {
         let half = (text_w("BOW!", 3) as f64 / 2.0 + 4.0, 14.0);
         let c = px(s.cam(), s.was(s.k, o.at(CALL)), R);
         let spots =
-            [(-half.0 - 36.0, 2.0), (-half.0 - 36.0, -26.0), (half.0 + 70.0, 2.0)].map(|w| (c.0 + w.0, c.1 + w.1));
+            [(-half.0 - 33.0, 16.0), (-half.0 - 36.0, -26.0), (half.0 + 70.0, 2.0)].map(|w| (c.0 + w.0, c.1 + w.1));
         let e = [0.0, 0.5, 1.0].map(|u| px(s.cam(), s.was(foe, t + u * life), R));
         let at = clear_spot(&spots, half, &[c, e[0], e[1], e[2]]);
         let k = pop(age / 0.13) * (1.0 - ss(life - 0.1, life, age));

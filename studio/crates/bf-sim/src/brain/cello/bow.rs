@@ -201,7 +201,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         let p = place(lim, from + (to - from) * out, 0.0);
         let does = if s < obeys - 0.1 {
             Foe::Flat
-        } else if s < obeys + 1.45 {
+        } else if s < obeys + 1.0 {
             Foe::Bows
         } else {
             Foe::Proud

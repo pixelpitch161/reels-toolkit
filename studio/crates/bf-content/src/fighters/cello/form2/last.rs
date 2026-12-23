@@ -28,13 +28,19 @@ const PRESS: [f64; 3] = [1.0, 2.0, 3.0];
 const HUSH: f64 = 4.75;
 const BULL: f64 = 6.0;
 const CUT: f64 = 11.9;
-const DUM: [f64; 3] = [14.0, 15.0, 16.0];
-/// The crosshair comes down on to the ball, and is there; the feather leaves the hat, is an arrow, lies on the bow.
-const SLIDES: (f64, f64) = (12.2, 12.75);
-const FEATHER: (f64, f64, f64) = (12.7, 13.1, 13.4);
+const DUM: [f64; 3] = [16.0, 17.0, 18.0];
+/// The crosshair comes down on to the ball, and is there; the feather leaves the hat, is an arrow held up high, lies on the
+/// bow.
+const SLIDES: (f64, f64) = (12.4, 13.4);
+const FEATHER: (f64, f64, f64) = (13.5, 14.5, 15.0);
 /// The bow is drawn a second time, and let go.
-const DRAWS: (f64, f64) = (13.2, 13.7);
-const LOOSE: f64 = 13.88;
+const DRAWS: (f64, f64) = (14.9, 15.55);
+const LOOSE: f64 = 15.88;
+/// The board turns over this many beats after the arrow is through the apple.
+pub(super) const COUNTS: f64 = 3.1;
+/// The small board is away until this many beats after it, and the big one comes this many after it.
+pub(super) const BIG: f64 = CUT - BULL;
+const BOARD: f64 = 2.6;
 /// How wide the apple is when it lands and after every swelling, how flat the enemy lies under it then.
 const WIDE: [f64; 4] = [20.0, 60.0, 110.0, 178.0];
 const FLAT: [(f64, f64); 4] = [(1.0, 1.0), (1.14, 0.8), (1.3, 0.6), (1.46, 0.42)];
@@ -257,7 +263,7 @@ impl Last {
             a.k = (a.k.0 * (1.0 - 0.1 * q), a.k.1 * (1.0 - 0.14 * q));
             a.th += 0.05 * q * dmath::sin(60.0 * b * z);
         }
-        if b >= BULL && b < CUT {
+        if (BULL..CUT).contains(&b) {
             // the arrow knocks it back; then it dances on the enemy's head
             let age = (b - BULL) * z;
             let q = spring(age, 3.0, 5.0);
@@ -301,12 +307,12 @@ impl Last {
 }
 
 /// The apple drops from the air, lands, and falls open; its halves set out for the enemy.
-const FALLS: f64 = 14.2;
-const LANDS: f64 = 14.48;
-const OPENS: f64 = 14.55;
-const LEAVES: f64 = 14.76;
+const FALLS: f64 = DUM[0] + 0.2;
+const LANDS: f64 = DUM[0] + 0.48;
+const OPENS: f64 = DUM[0] + 0.55;
+const LEAVES: f64 = DUM[0] + 0.76;
 /// They hang over it and under it.
-const HANGS: f64 = 15.3;
+const HANGS: f64 = DUM[1] + 0.3;
 
 /// The bow of the last try, held so that its hair runs behind the ball at `c`.
 fn low(c: P2, aim: f64, open: f64, k: f64) -> Bow {
@@ -440,7 +446,8 @@ fn board(arr: &mut Img<f32>, c: P2, says: &str, k: f64, flip: f64) {
         }
     }
     if flip > 0.6 {
-        word(arr, says, c, 4, k, GOLD, 1.0);
+        // (a nought as an O: the font's has a stroke through it, like the board)
+        word(arr, &says.replace('0', "O"), c, 4, k, GOLD, 1.0);
     }
 }
 
@@ -494,8 +501,8 @@ fn shell(arr: &mut Img<f32>, at: P2, k: f64, side: f64, th: f64) {
 }
 
 /// The confetti: `age` seconds after the shot; `blown`: seconds since a blow threw it out of the air, from `from`. None of it
-/// lies on `from` or on `face`.
-fn confetti(arr: &mut Img<f32>, age: f64, blown: f64, from: P2, face: P2) {
+/// lies on `from` or on `face`; `k`: how strong it is.
+fn confetti(arr: &mut Img<f32>, age: f64, blown: f64, from: P2, face: P2, k: f64) {
     let go = 1.0 - dmath::exp(-5.5 * blown.max(0.0));
     if go > 0.985 {
         return;
@@ -532,7 +539,7 @@ fn confetti(arr: &mut Img<f32>, age: f64, blown: f64, from: P2, face: P2) {
         for (g, col) in [(1.0, EDGE), (0.0, col)] {
             for y in (p.1 - h * small - g).round() as i64..(p.1 + h * small + g).round() as i64 {
                 for x in (p.0 - w * small - g).round() as i64..(p.0 + w * small + g).round() as i64 {
-                    put(arr, x, y, col, if g > 0.0 { 0.8 } else { 1.0 });
+                    put(arr, x, y, col, k * if g > 0.0 { 0.8 } else { 1.0 });
                 }
             }
         }
@@ -701,7 +708,7 @@ impl Last {
         };
         // when it has shot, the bow stays where it pointed
         let shot = angle(c, px(s.cam(), r.e, R));
-        let home = ss(16.55, 16.95, b);
+        let home = ss(DUM[2] + 0.55, DUM[2] + 0.95, b);
         let mut bow = low(c, shot, open, small);
         bow.wob = twang(gone, 16.0);
         if home > 0.0 {
@@ -750,7 +757,7 @@ impl Last {
             };
             Some((a, true))
         } else {
-            Some((carried, false)).filter(|_| b > HOME.1)
+            (b > HOME.1).then_some((carried, false))
         };
         h
     }
@@ -765,17 +772,18 @@ impl Last {
         let tail = (at.0 + r.side * lerp(19.0, 12.0, u), at.1 - 32.0 - 92.0 * u);
         let out = lerp_a(stood, up, u);
         if b < FEATHER.1 {
-            let mut a = Arrow::from(tail, out, lerp(26.0, SECOND, u));
-            a.head = if u > 0.9 { Tip::Steel } else { Tip::In };
-            a.u = 1.25;
+            let mut a = Arrow::from(tail, out, lerp(26.0, HIGH, u));
+            a.head = if u > 0.7 { Tip::Steel } else { Tip::In };
+            a.u = lerp(1.25, 1.9, u);
             return a;
         }
         // it swings over on to the bow
         let v = ss(FEATHER.1, FEATHER.2, b);
         let to = Arrow::from(bow.nock(), aim, SECOND);
-        let from = Arrow::from(tail, out, SECOND);
-        let mut a = Arrow::from(lerp_p(from.tail(), to.tail(), v), lerp_a(out, aim, v), SECOND);
-        a.u = lerp(1.25, 1.4, v);
+        let from = Arrow::from(tail, out, HIGH);
+        let long = lerp(HIGH, SECOND, v);
+        let mut a = Arrow::from(lerp_p(from.tail(), to.tail(), v), lerp_a(out, aim, v), long);
+        a.u = lerp(1.9, 1.4, v);
         a
     }
 
@@ -794,10 +802,10 @@ impl Last {
         let top = h != r.side;
         let u = ((b - LEAVES) / (HANGS - LEAVES)).clamp(0.0, 1.0);
         let ease = u * u * (3.0 - 2.0 * u);
-        let shut = ((b - 15.87) / 0.13).clamp(0.0, 1.0);
+        let shut = ((b - DUM[2] + 0.13) / 0.13).clamp(0.0, 1.0);
         let shut = shut * shut * shut;
         // they gape as wide as they can before they shut
-        let wide = lerp(lerp(72.0, 98.0, ss(15.56, 15.84, b)), GAP, shut);
+        let wide = lerp(lerp(72.0, 98.0, ss(DUM[2] - 0.44, DUM[2] - 0.16, b)), GAP, shut);
         let gape = h * 0.3 * (1.0 - shut) * ss(0.5, 1.0, u);
         let goal = Last::cut(s, r, h, wide);
         th = lerp(th, lies + gape, ease);
@@ -817,13 +825,15 @@ impl Last {
 
 /// How far it leans out over the ropes (ring units), how long the arrow in the big apple is and the second one, how far
 /// each half stands off the middle when they have clapped shut, when its first arrow flies home.
-const LEANS: f64 = 0.9;
+const LEANS: f64 = 0.55;
 const PIERCED: f64 = 272.0;
 const SECOND: f64 = 124.0;
+/// How long the second one is drawn while it is held up for all to see.
+const HIGH: f64 = 168.0;
 const GAP: f64 = 9.0;
 /// How long the halves stay shut (seconds).
 const HOLDS: f64 = 0.2;
-const HOME: (f64, f64) = (OPENS, 15.7);
+const HOME: (f64, f64) = (OPENS, DUM[1] + 0.7);
 
 impl Act for Last {
     fn read(&mut self, e: &Event) {
@@ -874,7 +884,7 @@ impl Act for Last {
         if !own {
             let mut ball = self.foe(b, r.side);
             ball.lift = pose.foe_z;
-            if b >= CUT && b < DUM[0] {
+            if (CUT..DUM[0]).contains(&b) {
                 ball.lift = 0.26 * (1.0 - ((b - CUT) * z / 0.07).min(1.0));
             }
             ball.near = if ball.lift > 0.02 { 0.6 } else { 0.0 };
@@ -1009,7 +1019,7 @@ impl Act for Last {
         };
         let e = s.foe_px();
         self.thrown(s, r, b, arr);
-        if b >= BULL && b < CUT {
+        if (BULL..CUT).contains(&b) {
             hats(arr, b - BULL);
         }
         if let Some(a) = self.apple(s, r, b) {
@@ -1055,16 +1065,22 @@ impl Act for Last {
                 let at = sprite(name).place(a.foot, hole, &o);
                 (at.0, at.1 - 38.0)
             });
-            confetti(arr, (b.min(CUT) - BULL) * z, (b - DUM[0]) * z, hit, face);
+            // (it hangs in the air when the music stops, and makes way for what comes now)
+            let dim = if b < DUM[0] {
+                lerp(1.0, 0.36, ss(CUT, CUT + 0.35, b))
+            } else {
+                1.0
+            };
+            confetti(arr, (b.min(CUT) - BULL) * z, (b - DUM[0]) * z, hit, face, dim);
         }
-        if b >= BULL && b < CUT {
+        if (BULL..CUT).contains(&b) {
             // it hit it
             let word_on = 1.0 - ss(8.3, 8.6, b);
             let beat = 0.05 * dmath::exp(-6.0 * b.rem_euclid(1.0));
             let k = (pop((b - BULL) * z / 0.2) + beat) * word_on;
             word(arr, "BULLSEYE!", (180.0, WORDS), 4, k, GOLD, 1.0);
-            let on = pop((b - 8.6) * z / 0.22);
-            let turn = ((b - 9.1) * z / 0.22).clamp(0.0, 1.0);
+            let on = pop((b - BULL - BOARD) * z / 0.22);
+            let turn = ((b - BULL - COUNTS) * z / 0.22).clamp(0.0, 1.0);
             let flip = dmath::cos(PI * turn).abs().max(0.12);
             let (hits, tries) = (s.pose.hits, s.pose.tries);
             let says = if turn < 0.5 {
@@ -1081,11 +1097,11 @@ impl Act for Last {
             }
         }
         // the steel looks out of the hat
-        let glint = (b - FEATHER.1 + 0.05) * z / 0.2;
+        let glint = (b - FEATHER.1 + 0.3) * z / 0.34;
         if (0.0..1.0).contains(&glint)
             && let Some(a) = self.hands(s).and_then(|h| h.arrow)
         {
-            star(arr, a.0.tip, 6.0, 26.0, 4, glint, 77, WHITE);
+            star(arr, a.0.tip, 9.0, 46.0, 4, glint, 77, WHITE);
         }
         self.blows(s, r, b, arr);
         if let Some(shut) = r.dums[2] {
@@ -1459,14 +1475,13 @@ impl Last {
         Last::owns_up(s, arr, shut + 0.3);
     }
 
-    /// The one time it does not have an excuse, from `from` on. The word stays where the Cello stood when it said it.
+    /// The one time it does not have an excuse, from `from` on: in the middle, for everybody to read.
     fn owns_up(s: &Scene<'_>, arr: &mut Img<f32>, from: f64) {
-        let (age, life) = (s.t - from, 1.15);
+        let (age, life) = (s.t - from, 2.0);
         if !(0.0..life).contains(&age) {
             return;
         }
-        let c = px(s.cam(), s.was(s.k, from), R);
         let k = pop(age / 0.2) * (1.0 - ss(life - 0.12, life, age));
-        word(arr, "ON PURPOSE.", (c.0, c.1 + 50.0), 3, k, SAID, 1.0);
+        word(arr, "ON PURPOSE.", (180.0, WORDS + 33.0), 3, k, SAID, 1.0);
     }
 }

@@ -160,6 +160,8 @@ pub(super) struct Shots {
     tosses: Vec<Toss>,
     /// The board: when it is turned, to what (fruit hit, arrows shot).
     board: Vec<(f64, i64, i64)>,
+    /// From when to when BULLSEYE!'s big board is up: the small one is away then.
+    big: Option<(f64, f64)>,
     /// Its specials, from when to when: the words and the wood are theirs.
     specials: Vec<(f64, f64)>,
     beat: f64,
@@ -172,10 +174,12 @@ pub(super) struct Shots {
 
 // Its layers.
 const DUST: u32 = 0;
-const BOARD: u32 = 1;
-const SPIKE: u32 = 2;
-const FALLS: u32 = 3;
-const STUCK: u32 = 4;
+const SPIKE: u32 = 1;
+const FALLS: u32 = 2;
+const STUCK: u32 = 3;
+
+/// Where the health bars begin: no word of its goes that far down.
+const BARS: f64 = 430.0;
 
 /// How long the bow is on its back.
 const SMALL: f64 = 96.0 / 180.0;
@@ -289,7 +293,7 @@ impl Shots {
         let len = |c: P2, target: P2| {
             (dist(c, target) - FRUIT[kind].2 + 25.0)
                 .min([128.0, 140.0, 152.0, 128.0][kind])
-                .max(96.0)
+                .max(64.0)
         };
         // the bow
         let aim = if t < gone {
@@ -341,10 +345,9 @@ impl Shots {
         }
         if let Some(u) = &sh.up
             && sh.thunk.is_none()
+            && let Some(a) = self.fallen(s, sh, u)
         {
-            if let Some(a) = self.fallen(s, sh, u) {
-                return a;
-            }
+            return a;
         }
         if let Some(p) = &sh.pop
             && t >= p.t
@@ -550,10 +553,11 @@ impl Shots {
         }
     }
 
-    /// Where the board hangs: on the ropes at the back, on its own side.
+    /// Where the board stands: outside the ring, under the ropes of its own side, where nobody fights.
     fn board_at(s: &Scene<'_>) -> P2 {
-        let q: W2 = if s.k == 0 { [-A - 0.05, 0.4] } else { [0.4, -A - 0.05] };
-        px(s.cam(), q, 1.45)
+        let corner: W2 = if s.k == 0 { [-A, A] } else { [A, -A] };
+        let c = px(s.cam(), corner, 0.0);
+        (c.0 + if s.k == 0 { 38.0 } else { -38.0 }, c.1 + 76.0)
     }
 
     /// The board that counts: fruit hit, of arrows shot.
@@ -561,61 +565,43 @@ impl Shots {
         let Some(i) = self.board.partition_point(|b| b.0 <= s.t).checked_sub(1) else {
             return;
         };
+        if self.big.is_some_and(|(a, z)| (a..z).contains(&s.t)) {
+            return;
+        }
         let (at, hits, tries) = self.board[i];
         let age = s.t - at;
         let c = Shots::board_at(s);
         let says = format!("{hits}/{tries}");
-        let w = text_w(&says, 2) as f64 / 2.0 + 5.0;
+        let w = text_w(&says, 3) as f64 / 2.0 + 6.0;
         // it turns over with every shot
         let flip = if i == 0 {
             pop(age / 0.3)
         } else {
             dmath::cos(PI * (1.0 - (age / 0.22).min(1.0))).abs().max(0.12)
         };
-        let hh = 11.0 * flip;
+        let hh = 15.0 * flip;
+        // its two legs
+        for x in [-0.55 * w, 0.55 * w] {
+            for (wide, col) in [(5.0, EDGE), (2.4, PALE)] {
+                line(arr, (c.0 + x, c.1), (c.0 + 1.25 * x, c.1 + 27.0), wide, col, 1.0);
+            }
+        }
         let was = (age < 0.11 && i > 0).then(|| self.board[i - 1]);
-        for (g, col) in [(2.0, PALE), (1.0, EDGE), (0.0, [58.0, 34.0, 40.0])] {
+        for (g, col) in [(4.0, EDGE), (3.0, PALE), (1.0, EDGE), (0.0, [58.0, 34.0, 40.0])] {
             for y in (c.1 - hh - g).round() as i64..(c.1 + hh + g).round() as i64 {
                 for x in (c.0 - w - g).round() as i64..(c.0 + w + g).round() as i64 {
                     put(arr, x, y, col, 1.0);
                 }
             }
         }
-        // two strings to the rope
-        for x in [-0.6 * w, 0.6 * w] {
-            line(
-                arr,
-                (c.0 + x, c.1 - hh - 2.0),
-                (c.0 + 0.7 * x, c.1 - 19.0),
-                1.0,
-                PALE,
-                1.0,
-            );
-        }
         if flip > 0.5 {
             let says = was.map_or(says, |b| format!("{}/{}", b.1, b.2));
-            let mut x0 = c.0 - text_w(&says, 2) as f64 / 2.0;
-            for ch in says.chars() {
-                if let Some(g) = super::pen::letter(ch) {
-                    for (gy, row) in g.iter().enumerate() {
-                        for (gx, _) in row.iter().enumerate().filter(|(_, on)| **on) {
-                            for (i, j) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                                let (x, y) = (
-                                    x0 + (2 * gx + i) as f64,
-                                    c.1 + (2.0 * gy as f64 + j as f64 - 7.0) * flip,
-                                );
-                                put(arr, x.round() as i64, y.round() as i64, SAID[usize::from(gy >= 3)], 1.0);
-                            }
-                        }
-                    }
-                }
-                x0 += 12.0;
-            }
+            chalk(arr, &says, c, 3, flip);
         }
     }
 
-    /// The crosshair: always on the fruit, and it never holds still.
-    pub(super) fn draw_cross(arr: &mut Img<f32>, at: P2, r: f64, shake: f64, t: f64) {
+    /// The crosshair: always on the fruit, and it never holds still. `k`: how strong it is.
+    fn draw_cross(arr: &mut Img<f32>, at: P2, r: f64, shake: f64, t: f64, k: f64) {
         let n = (30.0 * t).floor() as u64;
         let c = (
             at.0 + shake * (2.0 * rnd(9100 + n, 1) - 1.0),
@@ -632,7 +618,7 @@ impl Shots {
                     (c.0 + r * q.0, c.1 + r * q.1),
                     w,
                     col,
-                    1.0,
+                    k,
                 );
             }
             for i in 0..4 {
@@ -643,7 +629,7 @@ impl Shots {
                     (c.0 + (r + 6.0) * d.0, c.1 + (r + 6.0) * d.1),
                     w,
                     col,
-                    1.0,
+                    k,
                 );
             }
         }
@@ -657,14 +643,18 @@ impl Shots {
         }
         let half = (text_w(says, 2) as f64 / 2.0 + 3.0, 10.0);
         let side = half.0 + 34.0;
-        let ways = [(0.0, 46.0), (-side, 4.0), (side, 4.0), (0.0, -62.0)];
+        let mut ways = vec![(-side, 4.0), (side, 4.0), (0.0, -62.0)];
         // where it and the enemy are when half of it is said
         let (c, e) = (
             px(s.cam(), s.was(s.k, from + 0.4 * life), R),
             px(s.cam(), s.was(1 - s.k, from + 0.4 * life), R),
         );
+        // under it, if that is not where the health bars are
+        if c.1 + 46.0 + half.1 < BARS {
+            ways.insert(0, (0.0, 46.0));
+        }
         let fruit = (e.0, e.1 - 42.0);
-        let spots = ways.map(|w| (c.0 + w.0, c.1 + w.1));
+        let spots: Vec<P2> = ways.iter().map(|w| (c.0 + w.0, c.1 + w.1)).collect();
         let at = clear_spot(&spots, half, &[e, fruit, Shots::board_at(s)]);
         let now = s.me_px();
         let x = (now.0 + at.0 - c.0).clamp(half.0 + 2.0, bf_picture::config::W as f64 - half.0 - 2.0);
@@ -704,6 +694,28 @@ impl Shots {
             let q = (p.0 + back * 17.0 * dmath::cos(a) * on, p.1 + 17.0 * dmath::sin(a) * on);
             line(arr, p, q, 6.0, EDGE, 1.0);
             line(arr, p, q, 3.6, [226.0, 58.0, 70.0], 1.0);
+        }
+    }
+}
+
+/// Figures on the dark of a board, without an edge: `sc` pixels to a dot, `flip` how far the board is turned. (A nought is
+/// written as an O: the font's has a stroke through it, and next to the board's own stroke nobody could read it.)
+fn chalk(arr: &mut Img<f32>, says: &str, c: P2, sc: i64, flip: f64) {
+    let x0 = (c.0 - text_w(says, sc) as f64 / 2.0).round() as i64;
+    for (n, ch) in says.chars().enumerate() {
+        let Some(g) = super::pen::letter(if ch == '0' { 'O' } else { ch }) else {
+            continue;
+        };
+        for (gy, row) in g.iter().enumerate() {
+            let y = |v: usize| (c.1 + (v as f64 - 3.5) * sc as f64 * flip).round() as i64;
+            for (gx, _) in row.iter().enumerate().filter(|(_, on)| **on) {
+                let x = x0 + (6 * n + gx) as i64 * sc;
+                for yy in y(gy)..y(gy + 1) {
+                    for xx in x..x + sc {
+                        put(arr, xx, yy, SAID[usize::from(gy >= 3)], 1.0);
+                    }
+                }
+            }
         }
     }
 }
@@ -885,11 +897,20 @@ impl Act for Shots {
             s.beat = g.beat;
         }
         self.board.insert(0, (g.t_fight + 0.3, 0, 0));
-        // the fruit: the first at the bell, a bigger one before the shot that is aimed at it
+        // (the big board of BULLSEYE! turns over first)
+        for i in 1..self.board.len() {
+            if self.board[i].1 > self.board[i - 1].1 {
+                let next = self.board.get(i + 1).map_or(f64::MAX, |n| n.0 - 0.01);
+                let bull = self.board[i].0;
+                self.board[i].0 = (bull + super::last::COUNTS * g.beat).min(next);
+                self.big = Some((bull, bull + super::last::BIG * g.beat));
+            }
+        }
+        // the fruit: the first before the bell, a bigger one before the shot that is aimed at it
         let b = g.beat;
         let mut on = Toss {
-            t: g.t_fight - 0.15,
-            there: g.t_fight + 0.7 * b,
+            t: g.t_fight - 2.1 * b,
+            there: g.t_fight - 0.7 * b,
             kind: self.shots.first().map_or(0, |s| s.fruit),
             before: None,
         };
@@ -1010,7 +1031,9 @@ impl Act for Shots {
         // it plops down, and hops with every blow
         let mut q = 0.4 * spring(t - f.there, 4.0, 9.0);
         if let Some(sh) = self.shot_before(t) {
+            // (an arrow that comes down from the sky beside the enemy leaves the fruit where it is)
             if let Some(m) = &sh.miss
+                && sh.up.is_none()
                 && let Some(x) = self.left_hanging(s, m, fr)
             {
                 return Some(Some(x));
@@ -1039,7 +1062,7 @@ impl Act for Shots {
 
     fn layers(&self, s: &Scene<'_>) -> Vec<(f64, u32)> {
         let t = s.t;
-        let mut v = vec![(f64::MAX, BOARD)];
+        let mut v = Vec::new();
         if let Some(sh) = self.shot_before(t) {
             if (0.0..0.5).contains(&(t - sh.t0)) || sh.pop.is_some_and(|p| (0.0..0.5).contains(&(t - p.lands))) {
                 v.push((f64::MAX, DUST));
@@ -1059,9 +1082,6 @@ impl Act for Shots {
 
     fn draw(&self, s: &Scene<'_>, layer: u32, arr: &mut Img<f32>) {
         let t = s.t;
-        if layer == BOARD {
-            return self.draw_board(s, arr);
-        }
         let Some(sh) = self.shot_before(t) else {
             return;
         };
@@ -1105,6 +1125,7 @@ impl Act for Shots {
 
     fn top(&self, s: &Scene<'_>, arr: &mut Img<f32>) {
         let t = s.t;
+        self.draw_board(s, arr);
         // a fruit on its way to the enemy's head, and the one it knocks off
         if let Some(i) = self.tosses.iter().rposition(|f| f.t <= t) {
             let f = &self.tosses[i];
@@ -1175,16 +1196,26 @@ impl Act for Shots {
         if sh.blind && self.shot(t).is_some() {
             self.draw_scarf(s, sh, arr);
         }
-        // the crosshair, from the spike to the shot
-        if t >= sh.t0 && t < sh.gone().min(sh.ends()).min(self.ko) {
+        // the crosshair, from the spike to the shot; it stays on the fruit a moment longer: that was the plan
+        let since = (t - sh.gone()).max(0.0);
+        if t >= sh.t0
+            && since < 0.45
+            && t < sh.ends().min(self.ko)
+            && let Some(Some(f)) = self.fruit(s)
+        {
             let u = ss(sh.t0, sh.hush, t);
-            let r = FRUIT[sh.fruit.clamp(0, 3) as usize].2;
+            let (_, up, r) = FRUIT[sh.fruit.clamp(0, 3) as usize];
             Shots::draw_cross(
                 arr,
-                self.target(s),
+                (f.at.0, f.at.1 - up),
                 lerp(r + 22.0, 0.62 * r + 3.0, u),
-                lerp(5.0, 2.2, u),
+                if since > 0.0 { 0.0 } else { lerp(5.0, 2.2, u) },
                 t,
+                if since > 0.0 {
+                    0.75 - 0.75 * ss(0.2, 0.45, since)
+                } else {
+                    1.0
+                },
             );
         }
         let life = 2.0 * sh.beat;

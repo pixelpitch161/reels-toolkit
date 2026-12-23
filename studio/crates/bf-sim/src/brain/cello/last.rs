@@ -25,8 +25,8 @@ pub const PRESSED: [f64; 3] = [1.0, 2.0, 3.0];
 pub const HUSH: f64 = 4.75;
 pub const BULL: f64 = 6.0;
 pub const CUT: f64 = 11.9;
-pub const DUM: [f64; 3] = [14.0, 15.0, 16.0];
-pub const END: f64 = 17.0;
+pub const DUM: [f64; 3] = [16.0, 17.0, 18.0];
+pub const END: f64 = 19.0;
 
 const DMG_PRESS: f64 = 0.5;
 const DMG_SECOND: f64 = 6.0;
@@ -172,16 +172,16 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         }
         l.done += 1;
     }
-    // the bow, for the picture: drawn from beat 3, let go on 6, and again on 14 with the arrow from its hat
+    // the bow, for the picture: drawn from beat 3, let go on 6, and again on 16 with the arrow from its hat
     let c = &mut f.brain.cello[k];
     c.open = if s < 2.5 {
         0.35 * smooth((s - 2.0) / 0.5)
     } else if s < BULL - 0.1 {
         0.35 + 0.65 * smooth((s - 2.5) / 2.2)
-    } else if s < 13.2 {
+    } else if s < 14.9 {
         0.35
     } else if s < DUM[0] - 0.1 {
-        0.35 + 0.65 * smooth((s - 13.2) / 0.5)
+        0.35 + 0.65 * smooth((s - 14.9) / 0.65)
     } else {
         0.35
     };

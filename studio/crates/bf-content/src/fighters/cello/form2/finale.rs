@@ -165,12 +165,12 @@ impl Act for Finale {
         self.side = if self.foe[0] - self.foe[1] < 0.0 { -1.0 } else { 1.0 };
         let q = squeeze(self.glide - 0.3, 8.9);
         let at = |x: f64| 2.0 + (x - 2.0) * q;
-        self.bites = [2.75, 4.7, 6.7].iter().map(|&x| at(x)).collect();
+        self.bites = [2.75, 4.1, 5.5].iter().map(|&x| at(x)).collect();
         if q < 0.55 {
             self.bites.remove(1);
         }
-        self.oops = at(7.75);
-        self.flag = at(8.35);
+        self.oops = at(6.5);
+        self.flag = at(7.2);
         let q = squeeze(self.again, 5.6);
         let at = |x: f64| 1.0 + (x - 1.0) * q;
         self.leaves = at(1.45);
@@ -212,7 +212,7 @@ impl Act for Finale {
 impl Finale {
     /// Seconds since the freeze was over, if it is.
     pub(super) fn age(&self, t: f64) -> Option<f64> {
-        (t >= self.hs).then(|| t - self.hs)
+        (t >= self.hs).then_some(t - self.hs)
     }
 
     /// Whether its things lie about without a ball: it lost, and it is not put together again yet.

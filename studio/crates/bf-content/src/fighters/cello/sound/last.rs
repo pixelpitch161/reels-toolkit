@@ -3,7 +3,7 @@
 //! nothing at all, longer than ever. BULLSEYE!, and here comes the galop that everybody has waited for all fight long. It
 //! is cut off one note before its end, the cheer with it.
 //!
-//! It owes three notes: 1, 2, 3, the ones its tune climbs. After two beats of nothing they come, twice as slow, each
+//! It owes three notes: 1, 2, 3, the ones its tune climbs. After a bar of nothing but a click, a blade and a string they come, twice as slow, each
 //! bigger than the last: DUM, the arrow. DUM, the far corner. DUM, the two halves of the apple.
 //!
 //! The galop is the one of Rossini's overture (1829), from memory; the dawn is a reduction of its opening to the tones of
@@ -26,11 +26,17 @@ use crate::fighters::bass_oboe::sound::foley as body;
 const DAWN: f64 = 3.25;
 const HUSH: f64 = 4.75;
 const BULL: f64 = 6.0;
+/// In the bar of nothing (the times of the picture): the crosshair is on the ball, the arrow comes out of the hat and is
+/// held up, the bow is drawn; from then on nothing makes a sound until the first of the three notes.
+const LOCKS: f64 = 13.4;
+const HAT: (f64, f64) = (13.6, 14.3);
+const DRAWS: (f64, f64) = (14.9, 15.55);
+const QUIET: f64 = 15.6;
 /// The band under the thumps, under the five cellos and the galop.
 const SWELLS: f64 = 0.4;
 const UNDER: f64 = 0.1;
-/// How long after the start the band is back, if the fight goes on: the bar's first beat after the three notes.
-const BACK: f64 = 18.0;
+/// How long after the start the band is back, if the fight goes on: half a bar after the last of the three notes.
+const BACK: f64 = 20.0;
 /// The galop, a bar of four beats: when each note comes, half steps over home, and whether it is one of the long ones.
 const GALOP: [(f64, i32, bool); 12] = [
     (0.0, -5, true),
@@ -120,6 +126,7 @@ pub(super) fn play(d: &mut Desk, e: &Event, of: &[&Event], until: f64) -> Result
     if at(12.0) < over {
         d.fx_at(body::wood(76.0), at(12.0), 0.09, -d.pan);
     }
+    second_arrow(d, &at, over);
     let dums: Vec<(f64, i64)> = of
         .iter()
         .filter(|e| e.kind == "cec_dum")
@@ -135,6 +142,35 @@ pub(super) fn play(d: &mut Desk, e: &Event, of: &[&Event], until: f64) -> Result
     d.dip(cut, back.min(d.t_ko.max(cut)), 0.0);
     d.rest(t0 - 0.05, back);
     Ok(())
+}
+
+/// In the bar of nothing: the crosshair clicks on to the ball, the blade comes out of the hat, the bow is drawn. `at`: the
+/// time of a beat.
+fn second_arrow(d: &mut Desk, at: &impl Fn(f64) -> f64, over: f64) {
+    let seed = seed_at(at(LOCKS));
+    let sounds = [
+        (LOCKS, body::wood(88.0), 0.2, -d.pan),
+        (LOCKS + 0.12, body::wood(83.0), 0.16, -d.pan),
+        (
+            HAT.0,
+            synth::whoosh(at(HAT.1) - at(HAT.0), 1500.0, 7000.0, true, seed),
+            0.24,
+            d.pan,
+        ),
+        (HAT.1, body::glass(98.0, 0.7), 0.26, d.pan),
+        (
+            DRAWS.0,
+            body::creak(at(DRAWS.1) - at(DRAWS.0), 8.0, 50.0, 260.0, seed),
+            0.24,
+            d.pan,
+        ),
+    ];
+    for (b, x, loud, pan) in sounds {
+        if at(b) < over {
+            let x = upto(x, at(QUIET).min(over) - at(b), 0.02);
+            d.fx_at(x, at(b), loud, pan);
+        }
+    }
 }
 
 /// The apple swells, for the `i`th time: a thump, lower each time.
@@ -203,9 +239,9 @@ fn gallops(d: &mut Desk, t: f64, cut: f64) -> Result<(), MusicError> {
         // (the first one is under the THUNK already)
         let m = h + f64::from(by);
         let (dur, vel, accent, loud) = if long {
-            (0.42 * beat, 0.97, 0.8, 0.46)
+            (0.42 * beat, 0.97, 0.8, 0.64)
         } else {
-            (0.2 * beat, 0.75, 0.25, 0.34)
+            (0.2 * beat, 0.75, 0.25, 0.47)
         };
         let short = |technique, m: f64| Play {
             mute: Mute::Clipped,
@@ -236,8 +272,8 @@ fn gallops(d: &mut Desk, t: f64, cut: f64) -> Result<(), MusicError> {
             let m = if climbs { h - 12.0 } else { (h - 17.0).max(36.0) };
             let m = if !climbs && h - 17.0 < 36.0 { h - 5.0 } else { m };
             let x = d.cello(&dead(hard(Pizzicato, m, 0.3 * beat)), 0.35 * beat)?;
-            d.beside_until(x, from, 0.46, 0.1, cut);
-            d.fx_until(body::boom(0.16, 130.0, 55.0, seed_at(from)), from, 0.42, cut);
+            d.beside_until(x, from, 0.62, 0.1, cut);
+            d.fx_until(body::boom(0.16, 130.0, 55.0, seed_at(from)), from, 0.54, cut);
             if j >= 2 {
                 d.fx_until(claps(j as u64), from, 0.5, cut);
             }
@@ -298,18 +334,19 @@ fn dum(d: &mut Desk, t: f64, i: usize, next: f64) -> Result<(), MusicError> {
                     ..grow(light(Arco, m, 2.0 * beat, 1.0), 1.3, 0.35)
                 };
                 let x = d.cello(&p, 2.0 * beat + 0.4)?;
-                d.beside(x, t, 0.46, 0.25 * (j as f64 - 2.0));
+                d.beside(x, t, 0.66, 0.25 * (j as f64 - 2.0));
             }
-            d.fx_at(body::splat(seed), t, 0.8, 0.0);
-            d.fx_at(body::crunch(0.35, seed), t, 0.5, 0.0);
-            d.fx_at(thin(&synth::crash(1.4), 900.0), t, 0.7, 0.0);
+            d.fx_at(body::splat(seed), t, 1.0, 0.0);
+            d.fx_at(body::boom(0.7, 90.0, 30.0, seed + 5), t, 0.8, 0.0);
+            d.fx_at(body::crunch(0.35, seed), t, 0.7, 0.0);
+            d.fx_at(thin(&synth::crash(1.4), 900.0), t, 0.95, 0.0);
             d.fx_at(synth::clap(), t, 0.5, 0.0);
             let mut x = roar(6.0 * beat, seed)?;
             let n = x.len() as f64;
             for (i, v) in x.iter_mut().enumerate() {
                 *v *= (i as f64 / (0.12 * SRF)).min(1.0) * (1.0 - i as f64 / n);
             }
-            d.fx_at(x, t, 0.4, 0.0);
+            d.fx_at(x, t, 0.55, 0.0);
         }
     }
     Ok(())

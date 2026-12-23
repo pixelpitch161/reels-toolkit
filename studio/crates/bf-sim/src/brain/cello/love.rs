@@ -67,7 +67,8 @@ impl Love {
     }
 }
 
-/// Starts it: the post is the nearest one, the top ones a little nearer, as the camera sees them better.
+/// Starts it: the post is the nearest one; the top one counts as nearer than it is, as the camera sees all of it and of the
+/// enemy's flight there.
 pub(super) fn start(f: &mut Fight, k: usize) {
     let t0 = super::on_beat(f, k);
     let foe = f.balls[1 - k].p;
@@ -75,7 +76,7 @@ pub(super) fn start(f: &mut Fight, k: usize) {
     let mut post = 0;
     let mut least = f64::MAX;
     for (i, c) in POSTS.iter().enumerate() {
-        let far = geom::norm(geom::sub(geom::scale(*c, lim), foe)) + [0.0, 0.6, 1.4, 0.6][i];
+        let far = geom::norm(geom::sub(geom::scale(*c, lim), foe)) + [0.0, 3.2, 3.4, 3.2][i];
         if far < least {
             (least, post) = (far, i);
         }

@@ -24,8 +24,8 @@ use crate::fighters::horn::sound::snap;
 /// Seconds from the end of the freeze, at the picture's own pace: the fruit is put down in front of it, its three bites,
 /// OOPS., the worm's white flag.
 const SERVED: f64 = 2.06;
-const BITES: [f64; 3] = [2.75, 4.7, 6.7];
-const OOPS: f64 = 7.75;
+const BITES: [f64; 3] = [2.75, 4.1, 5.5];
+const OOPS: f64 = 6.5;
 /// The hat of a Cello that lost is on the floor; the fruit leaves the winner's head, sits down on the hat; how long after
 /// the first second the arrow comes down.
 const HAT: f64 = 0.95;
@@ -122,7 +122,7 @@ pub(super) fn won(d: &mut Desk, tw: f64) -> Result<(), MusicError> {
         }
         // the worm has some too
         if j == 0 && q > 0.55 {
-            for u in [1.15, 1.6] {
+            for u in [0.85, 1.17] {
                 let t = at(b) + u * q;
                 d.fx(thin(&body::crunch(0.12, seed_at(t)), 1400.0), t, 0.26);
             }

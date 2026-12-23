@@ -374,7 +374,7 @@ impl Love {
         if h < 6.0 {
             return;
         }
-        let half = 17.0 * p.grow.min(1.0).max(0.4) * (1.0 / p.sy.max(0.3)).sqrt().clamp(0.85, 1.5);
+        let half = 17.0 * p.grow.clamp(0.4, 1.0) * (1.0 / p.sy.max(0.3)).sqrt().clamp(0.85, 1.5);
         let on = Love::spine(base, side, h, &p);
         self.body(s, o, arr, &on, half, h);
         let up = if o.post == 0 { 0.74 } else { 0.68 };
@@ -630,6 +630,10 @@ impl Love {
         for u in [0.0, 0.25, 0.5, 0.75, 1.0] {
             let b = balls(u, kk);
             keep.extend([b, (b.0, b.1 - 40.0)]);
+            // (and of the number of the blow, which stands beside the ball)
+            if kk != s.k {
+                keep.push((b.0 + if b.0 < e.0 { -58.0 } else { 58.0 }, b.1 + 6.0));
+            }
         }
         let out = half.0 + 36.0;
         let far = if c.0 < W as f64 / 2.0 { 1.0 } else { -1.0 };
@@ -640,6 +644,9 @@ impl Love {
             (far * out, 40.0),
             (-far * out, 40.0),
             (0.0, 64.0),
+            (0.0, 88.0),
+            (-far * out, 62.0),
+            (far * out, 62.0),
             (far * out, -30.0),
             (-far * out, -30.0),
         ]
@@ -991,7 +998,9 @@ impl Act for Love {
                 hat.th = 0.3 * dirp(aim).0 * out;
             }
             if s.t < loose {
-                let mut a = Arrow::from(bow.nock(), aim, lerp(70.0, 112.0, ss(0.0, 0.16, q)));
+                // (its point stops short of an enemy that stands close)
+                let long = dist(hip, goal(s.t)).clamp(62.0, 112.0);
+                let mut a = Arrow::from(bow.nock(), aim, lerp(0.62 * long, long, ss(0.0, 0.16, q)));
                 a.head = Tip::Heart;
                 h.arrow = Some((a, true));
                 return Some(h);

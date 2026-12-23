@@ -717,7 +717,8 @@ impl PictureCtx {
                         _ => v.pal.crowd[q.ci],
                     };
                     let body: V3 = std::array::from_fn(|c| {
-                        let lit = 1.0 + 0.9 * tint[j][c];
+                        // (a crowd that bows is lit: else nobody sees it in the dark)
+                        let lit = 1.0 + 0.9 * tint[j][c] + 0.9 * bow;
                         let tn = if v.kind == Kind::Lights { 1.0 } else { tone[c] };
                         np::clip(shirt[c] * tn * spill * lit * (1.0 + 0.25 * lk), 0.0, 255.0)
                     });
