@@ -50,7 +50,7 @@ use super::hud::{SEE, layer, shaded};
 use super::lit::{self, Emitter, HB, World, glass_lamp, lamp, lifted, vnoise};
 use super::looks::{self, ICE, INK_COL, Pose, WHITE_HOT, capsule, light_posed, light_ring, shine};
 use super::shots::{CLEAR, Settled, THIN, TRAIL_BACK, form_of, head_glow, head_px, span, sparks, trick_of};
-use super::{Draw, ShotLook, lengths, point_along, shatter, skin, way_flown};
+use super::{Draw, ShotLook, lengths, point_along, skin, way_flown};
 use crate::bold::px;
 use crate::boxlook::text::OUTLINE;
 use crate::camera::V3;
@@ -613,6 +613,13 @@ pub(crate) fn drops(arr: &mut Img<f32>, w: &World, k: usize) {
     }
 }
 
+/// The way across the page from the page point `at` toward the lamp: a unit vector.
+fn lamp_way(w: &World, at: (f64, f64)) -> (f64, f64) {
+    let (x, y) = (w.key[0] - at.0, w.key[1] - at.1);
+    let long = dmath::hypot(x, y);
+    if long > 1e-9 { (x / long, y / long) } else { (0.0, 0.0) }
+}
+
 /// A falling shot ([`Fall`]): the shadow it casts on what lies under it ([`CAST`]), which slides in under it from the
 /// side away from the lamp, tightening and darkening as the shot nears; a ring of light closing on it with the shot
 /// ([`CLOSING`]); and its glyph in light as a big shot's ([`Pose::big`]), hiding nine tenths of what lies under it,
@@ -625,7 +632,7 @@ fn falling(arr: &mut Img<f32>, w: &World, fall: &Fall, col: V3) {
         ..Pose::of_shot(fall.look, c, size, dmath::PI / 2.0, d.p)
     };
     let [low, high] = CAST;
-    let (lx, ly) = shatter::lamp_way(w, fall.to);
+    let (lx, ly) = lamp_way(w, fall.to);
     let push = lerp(low.0, high.0, fall.up) * z;
     let under = Pose {
         c: (c.0 - lx * push, c.1 - ly * push),
@@ -747,16 +754,14 @@ fn swell(arr: &mut Img<f32>, c: (f64, f64), rad: f64, w: f64, col: V3, k: f64) {
     light_ring(arr, c, rad, 0.4 * w, WHITE_HOT, 0.6 * k);
 }
 
-/// The balls standing on the page ([`balls::on_page`]) that the turn puts the status `what` on, each as big as its
-/// glass is drawn ([`balls::glass_r`]), and when it does.
+/// The balls standing on the page ([`balls::on_page`]) that the turn puts the status `what` on, and when it does.
 fn given(d: &Draw, turn: &Turn, what: StatusKind) -> Vec<(PageBall, f64)> {
     let standing = balls::on_page(d);
     (turn.status.iter())
         .filter(|st| st.what == what)
         .filter_map(|st| {
             let b = standing.iter().find(|b| b.ball == st.ball)?;
-            let r = balls::glass_r(d, b);
-            Some((PageBall { r, ..*b }, st.t))
+            Some((*b, st.t))
         })
         .collect()
 }

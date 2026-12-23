@@ -45,7 +45,7 @@ fn told(m: &Match, pic: &BarPicture, at: impl Fn(f64, f64) -> f64) -> Vec<(usize
         .filter_map(|k| {
             let p = at(m.turns[k].t_one, m.clock.bar / 4.0);
             let d = Draw { pic, p, view: WHOLE };
-            scene::strike(&d, p, k, scene::unit(&d)).map(|s| (k, p, s))
+            scene::strike(&d, p, k, None, scene::unit(&d)).map(|s| (k, p, s))
         })
         .collect()
 }
@@ -204,7 +204,7 @@ fn a_hit_shows_on_its_hit() {
                     name(m)
                 );
                 found.0 += 1;
-            } else if let Some(s) = scene::strike(&d(turn.t_one), turn.t_one, k, 22.0)
+            } else if let Some(s) = scene::strike(&d(turn.t_one), turn.t_one, k, None, 22.0)
                 && s.shots.iter().any(|shot| shot.on == On::Note && shot.age == 0.0)
             {
                 assert!(now.0 > before.0, "{}, turn {k}: nothing bursts", name(m));
@@ -261,7 +261,7 @@ fn a_heal_is_its_shows() {
                     p,
                     view: WHOLE,
                 };
-                let s = scene::strike(&d, p, k, scene::unit(&d)).expect("a turn with a shooter");
+                let s = scene::strike(&d, p, k, None, scene::unit(&d)).expect("a turn with a shooter");
                 let given = |g: &scene::Given| g.ball == st.ball && g.what == Wear::Healed && g.age > 0.0;
                 assert!(s.given.iter().any(given), "{}, turn {k}", name(m));
                 heals += 1;

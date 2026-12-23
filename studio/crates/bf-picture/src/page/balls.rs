@@ -1,13 +1,13 @@
 //! The balls on the page (design 5.1, 5.5, 6.2): each a glass ball the kit draws ([`glass`]: Boxing's ball with the
-//! fighter's instrument in it) at its radius through the zoom, never under [`FLOOR_R`] pixels round (a wide view still
-//! shows its instrument; ruling R66), floating over the page with its shadow under it ([`super::lit`]); the target ring
+//! fighter's instrument in it) at its radius through the zoom ([`drawn_r`]; the follow cam shows none under 16 pixels),
+//! floating over the page with its shadow under it ([`super::lit`]); the target ring
 //! closing in on the aim, a cream ring of light with four ticks and a glow ([`ring`]); a pop (a quarter rest inks in at
 //! the ball's spot over half a beat, [`pops`], and from then stands there in the cover's relief, [`super::relief`]; the
 //! ball's glass is [`super::shatter`]'s); and what happened to a ball besides damage, while it lasts. The kit's glass
 //! wears the ball's turn and two of its states ([`glass`]): it glows while it shoots, from its aim to an eighth after
 //! its one ([`shooting`]), as dim as a lights-out has the room ([`super::lit::lamp`]), and lights the page round it
 //! then ([`shooters`]); it is tinted ice blue while it is frozen, until its skipped turn; and it sinks into the page
-//! while it is weakened (drawn smaller and darker, under the floor even, ruling R76), until it has shot; each state
+//! while it is weakened (drawn smaller and darker, ruling R76), until it has shot; each state
 //! coming in over an eighth and going out over the eighth after it ends. The rest are drawn over it ([`states`]), solid
 //! things as Boxing draws its own (crisp, lit from up on the left, with a dark edge so they read on glass and paper
 //! alike) and light: a dome of glass while it is shielded, until a hit breaks it and its pieces fly; ice over its glass
@@ -19,28 +19,21 @@ use bf_barfight::world::StatusKind;
 use bf_barfight::{Match, Play, Side};
 use bf_core::dmath;
 
+use super::glass::{self, Drink, Glass};
 use super::lit::{Emitter, HB, World, glass_lamp, hash2, lamp, lifted, vnoise};
 use super::looks::{
     self, CRYSTAL, Glyph, ICE, INK_COL, Pose, WHITE_HOT, blend, capsule, light_posed, light_ring, shine,
 };
-use super::strike::Struck;
+use super::mat::{self, Band, Mat};
+use super::pose::Stance;
+use super::strike::{Size, driven, size_of};
 use super::{Draw, ring_of, specials};
 use crate::bold::px;
-use crate::boxlook::{Ball, View};
 use crate::camera::V3;
-use crate::config::{W, ease, lerp, ss};
-use crate::img::{Img, Rgb8};
+use crate::config::{ease, lerp, ss};
+use crate::img::Img;
 use crate::raster::Glow;
 
-/// The least radius a ball is drawn at on the screen, in pixels (ruling R66): a view wide enough to show a ball smaller
-/// still draws it this big, so its instrument reads. The engine's ball stays [`BALL_R`] whatever the view.
-pub(crate) const FLOOR_R: f64 = 14.0;
-/// A frozen ball's tint over its glass and rim, a multiplier a channel: ice blue.
-pub(crate) const FROST: [f64; 3] = [0.78, 0.92, 1.15];
-/// How far a weakened ball sinks into the page (Boxing's `sink`: drawn smaller and darker), and how much of its radius
-/// the kit takes off a ball sunk whole (Boxing's too).
-pub(crate) const SINK: f64 = 0.35;
-const SHRINK: f64 = 0.35;
 /// How far out a dome stands round its ball, in the ball's drawn radii, and how deep the hoop it is drawn up by looks
 /// next to its width ([`dome`]).
 pub(crate) const DOME: f64 = 1.25;
@@ -55,10 +48,14 @@ const RING_OPEN: f64 = 1.4;
 /// A shooting ball's light on the page (look spike 2's): its reach (page units) and its strength, a share of its side's
 /// colour over 255.
 const SHOOTER: (f64, f64) = (50.0, 0.22);
-/// How much of the kit's glow a ball wears as it shoots ([`glass`]), and on the line-up card as its note sounds. The kit
-/// glows as Boxing does, for a dark ring: over a lit page all of it would bleach a gold, a cream or a white side's glass
-/// and take the instrument in it along (the TRUMPET's would keep a third of its contrast).
-pub(crate) const GLOW: f64 = 0.45;
+
+/// The rest sign of a ball that popped: how long after it is written (beats), how long it grows (seconds) and from how
+/// big.
+const REST: (f64, f64, f64) = (0.5, 0.12, 0.3);
+
+/// How near two sides' colours may be (their distance in CIE L*a*b*) before side B's bands are dashed: closer ones are
+/// taken for one side at a glance.
+const ALIKE: f64 = 25.0;
 
 /// What a ball is while a state lasts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,10 +90,53 @@ impl Span {
     }
 }
 
-/// The balls' lives as the record tells them: when each popped, and its states.
+/// A blow a ball took, as its life remembers it: what the drink, the band, the cracks and the stain go by. Its times
+/// are the video's (which are the picture's too, but for the standstill on the one).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Took {
+    /// When it landed, and how long the picture stands still on it (the turn's first blow; 0 for the later ones): the
+    /// ball is let go then.
+    pub t: f64,
+    pub held: f64,
+    /// The way it drove the ball, and whether it came from above.
+    pub way: f64,
+    pub above: bool,
+    /// How big it was to the ball (a special's never small).
+    pub size: Size,
+    /// How full the glass was before it and after it, 0 to 1.
+    pub from: f64,
+    pub to: f64,
+    /// Whether it popped the ball, whether that was the match's last pop, and whether a dome took it whole.
+    pub popped: bool,
+    pub last: bool,
+    pub shielded: bool,
+    /// The turn it came in.
+    pub turn: usize,
+    /// Its own number, for what chance decides.
+    pub seed: u64,
+}
+
+/// HP a ball got back: when, and how full its glass was before it and after it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Healed {
+    pub t: f64,
+    pub from: f64,
+    pub to: f64,
+}
+
+/// How long the drink takes to sink after a blow has let the ball go, from when and how long the slice it lost stays to
+/// be seen (seconds after that), and how long a heal takes to pour in.
+const SINKS: f64 = 0.24;
+const SLICE: (f64, f64) = (0.20, 0.42);
+pub(crate) const POURS: f64 = 0.5;
+
+/// The balls' lives as the record tells them: when each popped, what it took and got back, and its states.
 pub(crate) struct Lives {
     /// When each ball popped, if it did.
     pops: Vec<Option<f64>>,
+    /// The blows each ball took, and the HP it got back, in the order they came.
+    took: Vec<Vec<Took>>,
+    healed: Vec<Vec<Healed>>,
     spans: Vec<Span>,
     /// When a dome broke, and on which ball.
     breaks: Vec<(f64, usize)>,
@@ -159,24 +199,120 @@ impl Lives {
                 sp.t1 = sp.t1.min(t);
             }
         }
+        let (took, healed) = hp_told(m);
         Lives {
             pops,
+            took,
+            healed,
             spans,
             breaks,
             heals,
         }
     }
 
+    /// The blows the ball `ball` took in the match, in order.
+    pub(crate) fn took(&self, ball: usize) -> &[Took] {
+        self.took.get(ball).map_or(&[], Vec::as_slice)
+    }
+
+    /// When the ball `ball` got HP back, in order.
+    pub(crate) fn healed(&self, ball: usize) -> &[Healed] {
+        self.healed.get(ball).map_or(&[], Vec::as_slice)
+    }
+
+    /// How full the ball `ball`'s glass is at the video's time `now` and how full the slice it is just losing still
+    /// shows it, 0 to 1 each: the drink sinks once a blow has let the ball go, the slice closes a moment later, and HP
+    /// it gets back is poured in.
+    pub(crate) fn level(&self, ball: usize, now: f64) -> (f64, f64) {
+        let (mut level, mut old) = (1.0, 1.0);
+        for b in self.took(ball) {
+            let free = now - b.t - b.held;
+            level -= (b.from - b.to) * ss(0.0, SINKS, free);
+            old -= (b.from - b.to) * ss(SLICE.0, SLICE.1, free);
+        }
+        for h in self.healed(ball) {
+            let k = (h.to - h.from) * ss(0.0, POURS, now - h.t);
+            (level, old) = (level + k, old + k);
+        }
+        (level.clamp(0.0, 1.0), old.clamp(0.0, 1.0))
+    }
+
     /// When the ball popped, if it did.
     pub(crate) fn popped(&self, ball: usize) -> Option<f64> {
         self.pops.get(ball).copied().flatten()
     }
+
+    /// Whether the ball `ball` is under a dome at the picture's time `p`.
+    pub(crate) fn domed(&self, ball: usize, p: f64) -> bool {
+        (self.spans.iter()).any(|sp| sp.ball == ball && sp.what == State::Shield && sp.t0 < p && p < sp.t1)
+    }
+
+    /// Whether the ball still stands at the picture's time `p`: until it pops, and through the standstill of the blow
+    /// that pops it, which holds the picture at that very time: it is cracked through then, and bursts as it is let go.
+    pub(crate) fn stands(&self, ball: usize, p: f64) -> bool {
+        let held = || self.took(ball).last().is_some_and(|b| b.popped && b.held > 0.0);
+        self.popped(ball).is_none_or(|t| p < t || (p <= t && held()))
+    }
+}
+
+/// The blows each ball of the match `m` took and the HP it got back, each list in time.
+fn hp_told(m: &Match) -> (Vec<Vec<Took>>, Vec<Vec<Healed>>) {
+    let n = m.balls.len();
+    let (mut took, mut healed) = (vec![Vec::new(); n], vec![Vec::new(); n]);
+    let mut hp: Vec<f64> = m.balls.iter().map(|b| b.hp0).collect();
+    let stop = m.clock.bar / 16.0;
+    for (k, turn) in m.turns.iter().enumerate() {
+        // what the turn does to HP, in time
+        let mut done: Vec<(f64, usize, Result<&bf_barfight::Hit, f64>)> = Vec::new();
+        done.extend(turn.hits.iter().map(|h| (h.t, h.ball, Ok(h))));
+        done.extend(turn.status.iter().filter_map(|st| match st.what {
+            StatusKind::Healed(back) => Some((st.t, st.ball, Err(back))),
+            _ => None,
+        }));
+        done.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (t, ball, what) in done {
+            let all = m.balls[ball].hp0.max(1.0);
+            let from = (hp[ball] / all).clamp(0.0, 1.0);
+            match what {
+                Err(back) => {
+                    hp[ball] = (hp[ball] + back).min(all);
+                    let to = (hp[ball] / all).clamp(0.0, 1.0);
+                    healed[ball].push(Healed { t, from, to });
+                }
+                Ok(h) => {
+                    hp[ball] = if h.popped { 0.0 } else { (hp[ball] - h.damage).max(0.0) };
+                    // (what a turn left on a ball goes off in a later one: it is still that turn's blow)
+                    let of = (m.turns[..=k].iter().rev())
+                        .find(|t| t.n == h.from_turn)
+                        .unwrap_or(turn);
+                    let (way, above) = driven(m, of, h);
+                    let on_one = (h.t - turn.t_one).abs() < 1e-6 && super::camera::lands(turn);
+                    let nth = took[ball].len() as u64;
+                    took[ball].push(Took {
+                        t,
+                        held: if on_one { stop } else { 0.0 },
+                        way,
+                        above,
+                        size: size_of(of, h, all),
+                        from,
+                        to: (hp[ball] / all).clamp(0.0, 1.0),
+                        popped: h.popped,
+                        last: h.popped && Some(h.t) == m.t_ko,
+                        shielded: h.shielded,
+                        turn: k,
+                        seed: m.seed.wrapping_mul(0x9E37_79B9) ^ ((k as u64) << 20) ^ (ball as u64 * 97 + nth * 13),
+                    });
+                }
+            }
+        }
+    }
+    (took, healed)
 }
 
 /// The radius a ball is drawn at on the screen through a view at the zoom `z`, in pixels: the engine's ball through the
-/// zoom ([`BALL_R`] times `z`), never under [`FLOOR_R`].
+/// zoom ([`BALL_R`] times `z`). The follow cam never shows one under 16 ([`super::camera`]).
 pub(crate) fn drawn_r(z: f64) -> f64 {
-    (BALL_R * z).max(FLOOR_R)
+    BALL_R * z
 }
 
 /// A ball standing on the page in a frame ([`on_page`]): which ball, its side, its page point and the radius it is
@@ -190,14 +326,14 @@ pub(crate) struct PageBall {
     pub lift: f64,
 }
 
-/// Every ball standing on the page at the frame's picture time, in ball order: on the page ([`super::cards::on_page`]:
-/// landed from the line-up card, not yet flown back to it) and not popped. The one list the balls, their shadows
-/// ([`super::lit::World`]), and the sights read.
+/// Every ball standing on the page at the frame's picture time, in ball order, each in its place: on the page
+/// ([`super::cards::on_page`]: the match has begun) and not popped. Where they stand
+/// in the frame, moved by what happens to them, is [`super::pose::stand`]'s.
 pub(crate) fn on_page(d: &Draw) -> Vec<PageBall> {
     let (p, r) = (d.p, drawn_r(d.z()));
     let lives = &d.pic.scene.lives;
     (d.m().balls.iter().enumerate())
-        .filter(|&(i, _)| super::cards::on_page(d.pic, i, p) && lives.popped(i).is_none_or(|t| p < t))
+        .filter(|&(i, _)| super::cards::on_page(d.pic, p) && lives.stands(i, p))
         .map(|(i, b)| PageBall {
             ball: i,
             side: b.side,
@@ -208,20 +344,87 @@ pub(crate) fn on_page(d: &Draw) -> Vec<PageBall> {
         .collect()
 }
 
-/// The balls `standing` as the frame's shows pose them ([`super::strike::Pose`]): moved, lifted and scaled. (Their
-/// squash, roll and white are the glass's, [`glass`], and [`super::strike::on_balls`].)
-pub(crate) fn posed(mut standing: Vec<PageBall>, struck: &Struck) -> Vec<PageBall> {
-    if struck.poses.is_empty() {
-        return standing;
+/// The balls standing on the page of the world `w`, drawn into `arr`: each a glass with its drink, its instrument in it
+/// ([`glass::paint`]), as it stands ([`Stance`]).
+pub(crate) fn draw(arr: &mut Img<f32>, w: &World) {
+    let d = w.d;
+    let lives = &d.pic.scene.lives;
+    let room = glass_lamp(w.dim);
+    for (b, s) in w.balls.iter().zip(&w.stances) {
+        let (level, old) = lives.level(b.ball, w.now);
+        let cracks = glass::cracks(lives.took(b.ball), w.now);
+        glass::paint(
+            arr,
+            &Glass {
+                at: d.at(b.at.0, b.at.1),
+                r: b.r,
+                col: glass::worn_colour(d.color(b.side)),
+                instrument: &d.pic.scene.instruments[b.side.index()],
+                drink: Drink {
+                    old,
+                    tilt: s.tilt,
+                    wave: s.wave,
+                    bubbles: s.bubbles.round() as u32,
+                    ..Drink::still(level)
+                },
+                way: s.way,
+                along: (1.0 + s.squash).clamp(0.5, 1.6),
+                across: (1.0 - 0.55 * s.squash).clamp(0.6, 1.4),
+                turn: s.turn,
+                size: 1.0,
+                white: s.white,
+                cracks: &cracks,
+                faded: weakened(d, b.ball),
+                frozen: frozen(d, b.ball),
+                room,
+                t: w.now,
+            },
+        );
     }
-    for b in &mut standing {
-        if let Some(pose) = struck.pose(b.ball) {
-            b.at = (b.at.0 + pose.off.0 * struck.u, b.at.1 + pose.off.1 * struck.u);
-            b.r *= pose.size.clamp(0.1, 3.0) * super::strike::grow(super::strike::MID + pose.lift);
-            b.lift = pose.lift.max(0.0);
-        }
-    }
-    standing
+}
+
+/// The mats on the page of the frame `d`, which the video has at its time `now`, one for every ball of the match, also
+/// for one that is gone, the balls standing on it, `standing`, as `stances` says.
+pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]) -> Vec<Mat> {
+    let m = d.m();
+    let lives = &d.pic.scene.lives;
+    let cols = [Side::A, Side::B].map(|side| glass::worn_colour(d.color(side)));
+    let alike = glass::apart(cols[0], cols[1]) < ALIKE;
+    let beat = d.bar() / 4.0;
+    (m.balls.iter().enumerate())
+        .map(|(i, b)| {
+            let (level, old) = lives.level(i, now);
+            let lit = (standing.iter().zip(stances))
+                .find(|(s, _)| s.ball == i)
+                .map_or(0.0, |(_, s)| s.lit);
+            // (a mat whose ball is gone loses its colour)
+            let gone = lives.popped(i).map_or(0.0, |t| ss(0.0, 0.5, now - t));
+            Mat {
+                at: (b.x, b.y),
+                turn: mat::crooked(m.seed, i),
+                col: cols[b.side.index()],
+                dashed: alike && b.side == Side::B,
+                band: Band {
+                    level,
+                    old,
+                    lit,
+                    faded: (0.9 * gone).max(weakened(d, i)),
+                    gold: 0.0,
+                    taken: 0.0,
+                    maybe: 0.0,
+                },
+                rest: lives.popped(i).map_or(0.0, |t| rest(now - t, beat)),
+            }
+        })
+        .collect()
+}
+
+/// How far a ball is frozen at the picture's time, and how far it is weakened, 0 to 1 each.
+pub(crate) fn frozen(d: &Draw, ball: usize) -> f64 {
+    wears(d, ball, State::Frozen)
+}
+pub(crate) fn weakened(d: &Draw, ball: usize) -> f64 {
+    wears(d, ball, State::Weakened)
 }
 
 /// What sits on a ball damage was left on: a trap's own thing where its words name one, else the shot's glyph (a sticky
@@ -234,82 +437,6 @@ fn pending_glyph(m: &Match, play: &Play, side: Side) -> Glyph {
     }
 }
 
-/// Stamps the RGBA sprite `s` with its middle pixel on the screen point `c`, mixing by its alpha times `k` (1: as it
-/// is).
-pub(crate) fn stamp(img: &mut Rgb8, s: &Img<u8>, c: (f64, f64), k: f64) {
-    if !(c.0.is_finite() && c.1.is_finite()) || c.0.abs() > 1e6 || c.1.abs() > 1e6 {
-        return;
-    }
-    let half = (s.w / 2) as i64;
-    let (x0, y0) = (c.0.floor() as i64 - half, c.1.floor() as i64 - half);
-    for sy in 0..s.h {
-        let y = y0 + sy as i64;
-        if y < 0 || y >= img.h as i64 {
-            continue;
-        }
-        for sx in 0..s.w {
-            let x = x0 + sx as i64;
-            let src = s.px(sx, sy);
-            if x < 0 || x >= W as i64 || src[3] == 0 {
-                continue;
-            }
-            let a = if k >= 1.0 {
-                u32::from(src[3])
-            } else {
-                (f64::from(src[3]) * k.max(0.0)).round() as u32
-            };
-            let dst = img.px_mut(x as usize, y as usize);
-            for (d, &v) in dst.iter_mut().zip(&src[..3]) {
-                *d = ((u32::from(v) * a + u32::from(*d) * (255 - a) + 127) / 255) as u8;
-            }
-        }
-    }
-}
-
-/// The kit's glass ball for each ball standing on the page of the world `w` (`standing`, [`on_page`], in its order)
-/// through the kit's view `view`: in its side's art, its middle [`HB`] over its page point, as big as the page draws it
-/// ([`drawn_r`]); glowing ([`GLOW`]) while it shoots, from its turn's aim to an eighth after its one (in and out over a
-/// sixteenth), as dim as a lights-out has the room ([`World::dim`]: the kit files the glass's glow in its own post
-/// chain, so it is dimmed here); tinted [`FROST`] while it is frozen and sunk [`SINK`] into the page while it is
-/// weakened (shrunk by 0.35 of that, so under the floor even, ruling R76), each coming in over the eighth from its
-/// status and going out over the eighth after the status that ends it ([`Span::shown`]). It casts no shadow of the
-/// kit's (the lit page casts its own, close under it), and its instrument turns with its place as Boxing's does.
-pub(crate) fn glass(w: &World, standing: &[PageBall], view: &View) -> Vec<Ball> {
-    let (d, room) = (w.d, lamp(w.dim));
-    (standing.iter())
-        .map(|b| {
-            let (x, y) = b.at;
-            let glow = GLOW * shooting(d, b.ball) * room;
-            let pose = w.struck.pose(b.ball);
-            let squash = pose.filter(|p| p.squash != 0.0).map(|p| squashed(p.squash, p.way));
-            // (the kit squashes a ball about its bottom: it is set as much lower as keeps its middle in place)
-            let y = squash.map_or(y, |(_, sy)| y - b.r / d.z() * (1.0 - sy));
-            let (frozen, weak) = (wears(d, b.ball, State::Frozen), wears(d, b.ball, State::Weakened));
-            Ball {
-                scale: b.r / (BALL_R * view.px_per_unit(x, y, HB)),
-                glow: pose.map_or(glow, |p| glow.max(p.glow * room)),
-                roll: pose.map_or(0.0, |p| p.roll),
-                squash,
-                sink: SINK * weak,
-                tint: (frozen > 0.0).then(|| FROST.map(|c| lerp(1.0, c, frozen))),
-                shadow: false,
-                contact: false,
-                ..Ball::new(b.side.index(), (x, y, HB))
-            }
-        })
-        .collect()
-}
-
-/// How much as wide and as high as itself a ball is that is stretched by `k` of its size along the angle `way` (squashed
-/// for `k` under 0) and as much thinner across it: the kit squashes only across and down the screen, so a slanted one is
-/// shared out between the two.
-fn squashed(k: f64, way: f64) -> (f64, f64) {
-    let (c, s) = (dmath::cos(way), dmath::sin(way));
-    let (on, across) = (1.0 + k, 1.0 - 0.6 * k);
-    let along = |c2: f64| (on * c2 + across * (1.0 - c2)).clamp(0.4, 1.8);
-    (along(c * c), along(s * s))
-}
-
 /// How much of the state `what` the ball `ball` is in at the picture's time, 0 to 1 ([`Span::shown`]).
 fn wears(d: &Draw, ball: usize, what: State) -> f64 {
     (d.pic.scene.lives.spans.iter())
@@ -318,15 +445,8 @@ fn wears(d: &Draw, ball: usize, what: State) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// The radius the kit draws the glass of the ball `b` at, standing on the page (pixels): its own, less what it loses as
-/// it sinks while it is weakened ([`glass`]).
-pub(crate) fn glass_r(d: &Draw, b: &PageBall) -> f64 {
-    b.r * (1.0 - SHRINK * SINK * wears(d, b.ball, State::Weakened))
-}
-
 /// How much the ball `ball` glows as it shoots at the picture's time, 0 to 1: from its turn's aim to an eighth after
-/// its one, coming in and going out over a sixteenth. The kit's glass wears it ([`glass`]), and the page's light round
-/// the ball follows it ([`shooters`]).
+/// its one, coming in and going out over a sixteenth. The page's light round the ball follows it ([`shooters`]).
 pub(crate) fn shooting(d: &Draw, ball: usize) -> f64 {
     let (p, bar) = (d.p, d.bar());
     let (eighth, s16) = (bar / 8.0, bar / 16.0);
@@ -345,9 +465,8 @@ pub(crate) fn shooting(d: &Draw, ball: usize) -> f64 {
 
 /// The shooters' light on the page, added to `emitters`: each ball standing on the page (`standing`) while it shoots
 /// ([`shooting`]), a light [`HB`] over its page point, its side's colour ([`lifted`]) over 255 times 0.22, reaching 50
-/// units (look spike 2's), as much of it as the ball glows, as dim as a lights-out has the room (`dim`, [`World::dim`];
-/// as its glass's glow, [`glass`]). At its own strength: [`super::lit::World::new`] makes it as strong as the mood's
-/// `glow_k`. (The glow round the ball is the kit's, Boxing's.)
+/// units (look spike 2's), as much of it as the ball glows, as dim as a lights-out has the room (`dim`, [`World::dim`]).
+/// At its own strength: [`super::lit::World::new`] makes it as strong as the mood's `glow_k`.
 pub(crate) fn shooters(d: &Draw, standing: &[PageBall], dim: f64, emitters: &mut Vec<Emitter>) {
     let room = lamp(dim);
     for b in standing {
@@ -363,31 +482,16 @@ pub(crate) fn shooters(d: &Draw, standing: &[PageBall], dim: f64, emitters: &mut
     }
 }
 
-/// The balls popping at the picture's time, drawn on the page under the balls still standing: where one popped (and
-/// stands on the page, [`super::cards::on_page`]), its rest inks in over half a beat; from then the relief stands the
-/// rest, as big as the page makes it. (Its glass is [`super::shatter`]'s.)
-pub(crate) fn pops(img: &mut Rgb8, d: &Draw) {
-    let (m, p, z) = (d.m(), d.p, d.z());
-    let lives = &d.pic.scene.lives;
-    let half = d.bar() / 8.0;
-    for (i, ball) in m.balls.iter().enumerate() {
-        let Some(t) = lives
-            .popped(i)
-            .filter(|&t| p >= t && super::cards::on_page(d.pic, i, p))
-        else {
-            continue;
-        };
-        let u = (p - t) / half;
-        if u < 1.0 {
-            let c = d.at(ball.x, ball.y);
-            rest(img, c, BALL_R * z, u);
-        }
+/// How big the rest sign on the mat of a ball is that popped `age` seconds ago, in beats of `beat` seconds, 0 to 1: it
+/// is written half a beat after the pop, once the glass has flown.
+fn rest(age: f64, beat: f64) -> f64 {
+    let (from, grows, least) = REST;
+    let u = (age - from * beat) / grows;
+    if u <= 0.0 {
+        0.0
+    } else {
+        lerp(least, 1.0, ss(0.0, 1.0, u))
     }
-}
-
-/// A quarter rest inking in at a popped ball's spot `c` (its radius `r` on the screen), in ink at strength `a`.
-fn rest(img: &mut Rgb8, c: (f64, f64), r: f64, a: f64) {
-    looks::draw_glyph(img, Glyph::Rest, Pose::at(c, 0.8 * r), INK_COL, a);
 }
 
 /// What the balls `standing` on the page of the world `w` wear over the kit's glass at the picture's time, drawn over
@@ -406,7 +510,7 @@ pub(crate) fn states(arr: &mut Img<f32>, w: &World, standing: &[PageBall]) {
     let lives = &d.pic.scene.lives;
     for b in standing {
         let c = d.at(b.at.0, b.at.1);
-        let r = glass_r(d, b);
+        let r = b.r;
         let col = lifted(d.color(b.side));
         let old = |t0: f64| !w.struck.wears(b.ball, t0);
         for sp in lives.spans.iter().filter(|sp| sp.ball == b.ball && old(sp.t0)) {
@@ -678,10 +782,9 @@ fn sharp(arr: &mut Img<f32>, c: (f64, f64), k: f64, col: V3, a: f64) {
 }
 
 /// The turn `k`'s target ring at the picture's time, while it shows: its middle on the screen, its radius (pixels), how
-/// far it has closed (0 to 1) and how much of it shows (0 to 1). As big as its shot's reach ([`ring_of`]), and as much
-/// bigger as the floor draws a ball bigger than the zoom does ([`drawn_r`]), so it stays as far out round a drawn
-/// ball; it closes in on the aim from 2.4 times its size through the aim bar, fading in over the first eighth, and
-/// fades out over the eighth after the one.
+/// far it has closed (0 to 1) and how much of it shows (0 to 1). As big as its shot's reach ([`ring_of`]); it closes in
+/// on the aim from 2.4 times its size through the aim bar, fading in over the first eighth, and fades out over the
+/// eighth after the one.
 fn ring_now(d: &Draw, k: usize) -> Option<((f64, f64), f64, f64, f64)> {
     let (m, p, z) = (d.m(), d.p, d.z());
     let turn = &m.turns[k];
@@ -693,7 +796,7 @@ fn ring_now(d: &Draw, k: usize) -> Option<((f64, f64), f64, f64, f64)> {
     }
     let u = ((p - t0) / (t1 - t0)).clamp(0.0, 1.0);
     let a = ((p - t0) / eighth).min(1.0).min(1.0 - (p - t1).max(0.0) / eighth);
-    let rad = (r * z + drawn_r(z) - BALL_R * z) * (1.0 + RING_OPEN * (1.0 - ease(u)));
+    let rad = r * z * (1.0 + RING_OPEN * (1.0 - ease(u)));
     Some((d.at(x, y), rad, u, a))
 }
 

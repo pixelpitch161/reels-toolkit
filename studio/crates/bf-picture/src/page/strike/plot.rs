@@ -240,6 +240,79 @@ pub(super) fn taper(s: &mut impl Canvas, (p, r0): (S, f64), (q, r1): (S, f64), c
     }
 }
 
+/// Which pixels of a box shapes cover: what a small thing's outline, its lit edge and its shaded one are read from. The
+/// box may reach past the picture, so an edge of the picture is no edge of the thing.
+pub(super) struct Mask {
+    /// The box's first column and row, and its size.
+    at: (i32, i32),
+    w: usize,
+    h: usize,
+    on: Vec<bool>,
+}
+
+impl Mask {
+    /// An empty one round `pts` and `rim` pixels past them; `None` where none of it lies on a picture of `size`, or
+    /// where it is no small thing.
+    pub(super) fn round(pts: &[S], rim: f64, (w, h): (usize, usize)) -> Option<Mask> {
+        const MOST: f64 = 512.0;
+        let (mut lo, mut hi) = ((f64::INFINITY, f64::INFINITY), (f64::NEG_INFINITY, f64::NEG_INFINITY));
+        for p in pts {
+            lo = (lo.0.min(p.0 - rim), lo.1.min(p.1 - rim));
+            hi = (hi.0.max(p.0 + rim), hi.1.max(p.1 + rim));
+        }
+        let shows = hi.0 > 0.0 && hi.1 > 0.0 && lo.0 < w as f64 && lo.1 < h as f64;
+        (shows && hi.0 - lo.0 < MOST && hi.1 - lo.1 < MOST).then(|| {
+            let (x, y) = (lo.0.floor(), lo.1.floor());
+            let (w, h) = ((hi.0.ceil() - x) as usize, (hi.1.ceil() - y) as usize);
+            Mask {
+                at: (x as i32, y as i32),
+                w,
+                h,
+                on: vec![false; w * h],
+            }
+        })
+    }
+
+    /// Takes the inside of the polygon `pts` in.
+    pub(super) fn poly(&mut self, pts: &[S]) {
+        let moved: Vec<S> = (pts.iter())
+            .map(|p| (p.0 - f64::from(self.at.0), p.1 - f64::from(self.at.1)))
+            .collect();
+        poly(self, &moved, [0.0; 3], 1.0);
+    }
+
+    /// Whether the picture's pixel (`x`, `y`) is in it.
+    pub(super) fn has(&self, x: i32, y: i32) -> bool {
+        let (i, j) = (x - self.at.0, y - self.at.1);
+        i >= 0 && j >= 0 && (i as usize) < self.w && (j as usize) < self.h && self.on[j as usize * self.w + i as usize]
+    }
+
+    /// Whether the pixel (`x`, `y`) touches it, side by side.
+    pub(super) fn beside(&self, x: i32, y: i32) -> bool {
+        self.has(x - 1, y) || self.has(x + 1, y) || self.has(x, y - 1) || self.has(x, y + 1)
+    }
+
+    /// Paints every pixel of its box that lies on `img` the colour `tone` gives it, where it gives one.
+    pub(super) fn paint(&self, img: &mut Img<f32>, tone: impl Fn(&Mask, i32, i32) -> Option<V3>) {
+        for y in self.at.1.max(0)..(self.at.1 + self.h as i32).min(img.h as i32) {
+            for x in self.at.0.max(0)..(self.at.0 + self.w as i32).min(img.w as i32) {
+                if let Some(col) = tone(self, x, y) {
+                    img.mix(x as usize, y as usize, col, 1.0);
+                }
+            }
+        }
+    }
+}
+
+impl Canvas for Mask {
+    fn size(&self) -> (usize, usize) {
+        (self.w, self.h)
+    }
+    fn mix(&mut self, x: usize, y: usize, _: V3, _: f64) {
+        self.on[y * self.w + x] = true;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
