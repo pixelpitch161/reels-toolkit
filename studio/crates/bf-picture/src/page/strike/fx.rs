@@ -7,7 +7,7 @@ use std::sync::Arc;
 use bf_core::dmath;
 
 use super::air::{self, Air, Band, Eye, HIGH, INK, MID, P3, Shade, WHITE, What, grow, heats, hex, mix, straight};
-use super::geom::{P, TAU, along, angle, bump, cos, dist, ei, eo, lerp, off, polar, rnd, seg, sin, smooth};
+use super::geom::{P, TAU, along, angle, bump, cos, dist, ei, eio, eo, lerp, off, polar, rnd, seg, sin, smooth};
 use super::pen::{Layer, Pen};
 use super::struck::Lamp;
 use super::tool::{Place, Tool};
@@ -255,6 +255,19 @@ impl Fx {
         }
     }
 
+    /// A puddle (beer, water, ink) that soaks into the paper round `at`, `r` out and `a` strong, what is printed showing
+    /// through it: a dark tide line round it, paler toward its middle. Let `r` grow as it runs out and `a` sink as it
+    /// dries.
+    pub fn soak(&mut self, at: P, r: f64, col: V3, a: f64, seed: u64) {
+        if r <= 0.0 || a <= 0.0 || !self.seen(at, 1.2 * r) {
+            return;
+        }
+        self.stain()
+            .poly(&blob(at, r, 1.0, seed), mix(col, INK, 0.28), a)
+            .poly(&blob(at, 0.95 * r, 1.0, seed), col, a)
+            .poly(&blob(at, 0.6 * r, 1.0, seed), mix(col, WHITE, 0.45), 0.9 * a);
+    }
+
     /// A shape pressed into the paper (a footprint, a seal, a coin's edge): dark along the edge that keeps the lamp off,
     /// lit along the one that faces it, `k` deep (0 to 1).
     pub fn press(&mut self, pts: &[P], k: f64) {
@@ -480,8 +493,7 @@ impl Fx {
     }
 
     /// The piece of the page inside `pts`, with all that is printed on it, turned by `turn` about its middle and moved by
-    /// `by`; where it lay the dark desk shows through. At no turn and no way it lies in its place. Draw its edge
-    /// yourself.
+    /// `by`; where it lay the dark desk shows through. At no turn and no way it lies in its place.
     pub fn slide(&mut self, pts: &[P], turn: f64, by: P) {
         if pts.len() >= 3 {
             self.out.warps.push(Warp::Piece(pts.to_vec(), turn, by));
@@ -1119,6 +1131,19 @@ pub fn jagged(c: P, r: f64, n: u32, inner: f64, wild: f64, turn: f64, seed: u64)
             let long = k * (1.0 - wild * 0.45 * rnd(seed, i));
             let an = turn + (i as f64 + 0.4 * wild * (rnd(seed, 90 + i) - 0.5)) * TAU / f64::from(2 * n);
             (c.0 + cos(an) * r * long, c.1 + sin(an) * r * long)
+        })
+        .collect()
+}
+
+/// A soft uneven edge round `c`, about `r` out, `wild` its lobes (1 a puddle's): the outline of what ran out.
+pub fn blob(c: P, r: f64, wild: f64, seed: u64) -> Vec<P> {
+    const LOBES: u64 = 8;
+    let lobe = |k: u64| 0.12 - 0.36 * rnd(seed, k % LOBES);
+    (0..40u64)
+        .map(|i| {
+            let (k, u) = (i * LOBES / 40, (i * LOBES % 40) as f64 / 40.0);
+            let long = 1.0 + wild * lerp(lobe(k), lobe(k + 1), eio(u));
+            polar(c, i as f64 * TAU / 40.0, r * long)
         })
         .collect()
 }

@@ -498,25 +498,9 @@ fn spilt(fx: &mut Fx, s: &Strike) {
     for (i, m) in s.marks.iter().enumerate().filter(|(_, m)| m.age >= 0.0) {
         let seed = s.seed + 100 * i as u64;
         if i % 2 == 0 {
-            let mut pen = fx.stain();
             let r = 2.3 * eo(m.age / 0.35 + 0.35);
-            let shape = |k: f64| -> Vec<P> {
-                (0..28u64)
-                    .map(|j| {
-                        let an = j as f64 * TAU / 28.0;
-                        polar(
-                            m.at,
-                            an,
-                            r * k * (0.86 + 0.2 * rnd(seed, j) + 0.1 * sin(3.0 * an + seed as f64)),
-                        )
-                    })
-                    .collect()
-            };
             let dry = seg(m.age, 1.0, 8.0);
-            // (a dark tide line round what soaked in, paler where it dried)
-            pen.poly(&shape(1.0), hex(0xb8762a), lerp(0.95, 0.75, dry))
-                .poly(&shape(0.95), hex(0xf0b24c), lerp(1.0, 0.7, dry))
-                .poly(&shape(0.6), hex(0xf7cf86), lerp(0.9, 0.6, dry));
+            fx.soak(m.at, r, hex(0xf0b24c), lerp(1.0, 0.72, dry), seed);
             let mut pen = fx.paper();
             for j in 0..16u64 {
                 let p = polar(

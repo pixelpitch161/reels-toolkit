@@ -12,10 +12,12 @@
 //! - **A height over the page** ([`up`]) says which side of the balls a thing passes ([`MID`] is their middle), how much
 //!   bigger it is drawn and how far its shadow lies from it. It never moves a thing on the screen: the camera looks
 //!   straight down.
-//! - **The passes**, from the bottom up: paint on the paper ([`Fx::paper`]), light on the page ([`Fx::light`]), things in
-//!   the air under the balls, the balls, things in the air over them, glows. Within a pass things lie in the order they
-//!   are drawn. A strike's light ([`Fx::lit`], [`Fx::flash`]) falls on the paper, the notes and the balls.
-//! - **What every hit has in common** is drawn for every show by [`hit`]; an act says how much of it it wants ([`Hit`]).
+//! - **The passes**, from the bottom up: the paper itself, bent, moved or torn ([`Fx::ripple`], [`Fx::slide`],
+//!   [`Fx::hole`]); what soaks into it ([`Fx::stain`]); paint on it ([`Fx::paper`]); light on the page ([`Fx::light`]);
+//!   things in the air under the balls; the balls; things in the air over them; glows. Within a pass things lie in the
+//!   order they are drawn. A strike's light ([`Fx::lit`], [`Fx::flash`]) falls on the paper, the notes and the balls.
+//! - **What every hit has in common**, on a ball ([`land`]) and on a note that stops a shot, is drawn for every show by
+//!   [`hit`]; an act says how much of it it wants ([`Hit`]).
 //! - The shows themselves are not here: they are content (`bf-shows`), and a match is given its two fighters' as a
 //!   [`Shows`] in its art. A fighter without one is drawn by its shots' forms, as before.
 
@@ -34,7 +36,7 @@ mod tool;
 pub use self::air::{Finish, HIGH, INK, LOW, MID, P3, WHITE, grow, heats, hex, luma, mix};
 pub use self::fx::{
     BRASS, BRASS_HI, BRASS_LO, DUST, FLASH_S, FRIENDLY, Fx, Pose, SCRAP, SILVER, SILVER_HI, SILVER_LO, SMOKE, STAR_S,
-    inside, jagged, up,
+    blob, inside, jagged, up,
 };
 pub use self::hit::{Hit, charge, colour, jolt, land, thud};
 pub use self::pen::Pen;

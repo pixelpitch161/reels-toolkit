@@ -146,7 +146,7 @@ fn run() -> Result<(), String> {
         return all_verbs(&to);
     }
     let Some(o) = opts()? else {
-        print!("{HELP}");
+        say(HELP.trim_end());
         return Ok(());
     };
     let wanted: Vec<(Which, &str)> = ATTACKS
@@ -176,12 +176,17 @@ fn run() -> Result<(), String> {
     });
     write_png(&to, &sheet)?;
     for (_, s) in &found {
-        println!("{}", s.words);
+        say(&s.words);
     }
     let shown: Vec<String> = at.iter().map(|b| format!("{b}")).collect();
-    println!("beats from the hit: {}", shown.join(" "));
-    println!("{}", to.display());
+    say(format!("beats from the hit: {}", shown.join(" ")));
+    say(to.display());
     Ok(())
+}
+
+/// Prints a line; one nobody reads any more (`| head -1`) is no error.
+fn say(line: impl std::fmt::Display) {
+    let _ = writeln!(std::io::stdout(), "{line}");
 }
 
 /// The command line's options; `None` for a call for help.
@@ -412,22 +417,20 @@ fn all_verbs(to: &Path) -> Result<(), String> {
     let one = turn.t_one;
     let shows = Shows([&verbs::SHOW, &Show::STUB]);
     let pic = build_bar_picture_with(Arc::clone(&m), &ff, 30, shows).map_err(|e| e.to_string())?;
+    let me = turn.ball.map_or((360.0, 320.0), |b| (m.balls[b].x, m.balls[b].y));
+    let balls: Vec<_> = m.balls.iter().map(|b| (b.x / BALL_R, b.y / BALL_R)).collect();
     for (i, v) in verbs::VERBS.iter().enumerate() {
-        let (x, y) = verbs::spot(i);
-        let still = v.ages.iter().all(|a| *a == v.ages[0]);
-        let ages = if still { &v.ages[..1] } else { &v.ages[..] };
-        let cells: Vec<Rgb8> = (ages.par_iter())
-            .map(|a| {
-                crop(
-                    &pic.look_at(one + a, (x * BALL_R, y * BALL_R, 26.0 / BALL_R)),
-                    (160, 110),
-                )
-            })
+        let (at, from) = verbs::spot(i, &balls);
+        let (x, y) = at.map_or(me, |p| (p.0 * BALL_R, p.1 * BALL_R));
+        let cells: Vec<Rgb8> = (v.ages.par_iter())
+            .map(|a| crop(&pic.look_at(one + from + a, (x, y, 26.0 / BALL_R)), (160, 110)))
             .collect();
         let file = to.join(format!("{i:02}.png"));
         write_png(&file, &grid(&cells, cells.len(), 2))?;
-        println!("{} {}", file.display(), v.name);
+        // (a line of the guide's list)
+        say(format!("![{0}](verbs/{i:02}.png)\n`{0}`: {1}.\n", v.name, v.what));
     }
+    say(to.display());
     Ok(())
 }
 
@@ -578,7 +581,7 @@ fn strip(o: &Opts, s: &Scene, to: &Path) -> Result<(), String> {
     let beats: Vec<f64> = (0..=n).map(|i| b0 + i as f64 / fps / beat).collect();
     let frames: Vec<Rgb8> = beats.par_iter().map(|&b| s.cell(o, b)).collect();
     let scale = o.scale.unwrap_or(2);
-    println!("{}", s.words);
+    say(&s.words);
     let kind = to.extension().and_then(|e| e.to_str()).unwrap_or("");
     if !matches!(kind, "mp4" | "gif") {
         for (i, f) in frames.iter().enumerate() {
@@ -587,7 +590,7 @@ fn strip(o: &Opts, s: &Scene, to: &Path) -> Result<(), String> {
                 &grid(std::slice::from_ref(f), 1, scale),
             )?;
         }
-        println!("{} ({} frames)", to.display(), frames.len());
+        say(format!("{} ({} frames)", to.display(), frames.len()));
         return Ok(());
     }
     folder(to)?;
@@ -633,7 +636,7 @@ fn strip(o: &Opts, s: &Scene, to: &Path) -> Result<(), String> {
     if !done.success() {
         return Err("ffmpeg failed".into());
     }
-    println!("{} ({} frames)", to.display(), frames.len());
+    say(format!("{} ({} frames)", to.display(), frames.len()));
     Ok(())
 }
 

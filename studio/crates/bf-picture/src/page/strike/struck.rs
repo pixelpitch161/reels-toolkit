@@ -15,7 +15,7 @@
 
 use super::air::{MID, WHITE, What, mix};
 use super::fx::{Light, Pose, Struck, Warp, inside};
-use super::geom::{P, cos, sin};
+use super::geom::{P, cos, dist, sin};
 use crate::boxlook::DrawnBall;
 use crate::camera::V3;
 use crate::img::{Img, Rgb8};
@@ -172,6 +172,7 @@ impl Struck {
                             mid: scaled((sum.0 / n, sum.1 / n)),
                             back: (cos(-turn), sin(-turn)),
                             by: scaled(*by),
+                            edge: (u / self.eye.rp, out_of_place(pts, *turn, *by, self.eye.rp)),
                         });
                     }
                 }
@@ -211,12 +212,32 @@ struct Fold {
     steep: f64,
 }
 
-/// A piece of the page out of its place: its outline there, its middle, the turn that brings it back, how far it moved.
+/// A piece of the page out of its place: its outline there, its middle, the turn that brings it back, how far it moved;
+/// how wide its cut edge is and how plainly it shows.
 struct Piece {
     pts: Vec<P>,
     mid: P,
     back: (f64, f64),
     by: P,
+    edge: (f64, f64),
+}
+
+/// How plainly the cut edge of a piece turned by `turn` and moved by `by` shows, 0 where it lies in its place to 1 two
+/// pixels out of it. A ball has `rp` pixels.
+fn out_of_place(pts: &[P], turn: f64, by: P, rp: f64) -> f64 {
+    let wide = pts.iter().map(|p| dist(*p, pts[0])).fold(0.0, f64::max);
+    ((dist(by, (0.0, 0.0)) + 0.5 * wide * turn.abs()) * rp / 2.0).min(1.0)
+}
+
+/// Whether `p` lies nearer than `d` to the outline `pts`.
+fn at_edge(p: P, pts: &[P], d: f64) -> bool {
+    (pts.iter().zip(pts.iter().cycle().skip(1))).any(|(a, b)| {
+        let (vx, vy) = (b.0 - a.0, b.1 - a.1);
+        let long = (vx * vx + vy * vy).max(1e-12);
+        let t = (((p.0 - a.0) * vx + (p.1 - a.1) * vy) / long).clamp(0.0, 1.0);
+        let (ex, ey) = (p.0 - a.0 - t * vx, p.1 - a.1 - t * vy);
+        ex * ex + ey * ey < d * d
+    })
 }
 
 /// How the paper is bent and moved ([`Struck::swells`]).
@@ -252,9 +273,11 @@ impl Swells {
             let (c, s) = piece.back;
             let from = (piece.mid.0 + dx * c - dy * s, piece.mid.1 + dx * s + dy * c);
             if inside(from, &piece.pts) {
+                let (wide, plain) = piece.edge;
+                let cut = plain > 0.0 && at_edge(from, &piece.pts, wide);
                 return Some(Swell {
                     by: (from.0 - x, from.1 - y),
-                    lit: 1.0,
+                    lit: if cut { 1.0 - 0.72 * plain } else { 1.0 },
                     glint: 0.0,
                     gone: false,
                 });
