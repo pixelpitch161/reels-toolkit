@@ -33,6 +33,9 @@ use bf_sound::voice::real::{self, Repeats};
 use super::state::{self, Seg};
 use super::voice::{REWORK, bd_hit, bd_roll};
 
+#[path = "sound_form2.rs"]
+mod form2;
+
 /// The name the part's errors carry.
 const H: &str = "BASS DRUM";
 
@@ -502,11 +505,17 @@ impl Sound for BassDrumSound {
         mix.place("fx", &Sig::Mono(synth::thud(0.6, 100.0, 30.0, 5)), t, 0.22, 0.0);
         let x = self.roll(ctx, r, beat * 0.5, 0.6)?;
         mix.place(&bus, &Self::sig(&x), t + beat * 0.5, 0.30, pan);
+        if self.kicks(ctx) {
+            self.form2_card(ctx, mix)?;
+        }
         Ok(())
     }
 
     /// A boom on each count, a roll into FIGHT!
     fn count_in(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.kicks(ctx) {
+            return self.form2_count(ctx, mix);
+        }
         let (bus, pan) = (self.bus(ctx), self.pan());
         let grid = &ctx.show.grid;
         let r = f64::from(self.root_of(ctx, grid.bar)?);
@@ -520,6 +529,13 @@ impl Sound for BassDrumSound {
     }
 
     fn play(&self, ctx: &MusicCtx, bed: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.kicks(ctx) {
+            // (not written by the composer: the kick on every beat stays, as thin as its HP)
+            if !ctx.writes(self.name(ctx)) {
+                self.kick(ctx, mix, &[])?;
+            }
+            return self.form2(ctx, mix);
+        }
         let ev = &ctx.rec.events;
         let segs = state::segs(ev, self.k);
         let drolls = state::drolls(ev, self.k);
@@ -540,8 +556,17 @@ impl Sound for BassDrumSound {
         self.events(ctx, bed, mix, &state::cannons(ev, self.k))
     }
 
+    /// SUDDEN DEATH's boot at the ball: everybody holds their breath.
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        self.hold_breath(ctx, mix);
+        Ok(())
+    }
+
     /// The drum caves in: a dying roll, a last flat thud, the rods rattling.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.kicks(ctx) {
+            return self.form2_lost(ctx, mix);
+        }
         let t0 = ctx.show.t_hs;
         let r = f64::from(self.root_of(ctx, t0)?);
         mix.place(
@@ -577,6 +602,9 @@ impl Sound for BassDrumSound {
             0.6,
             0.0,
         );
+        if self.kicks(ctx) {
+            self.form2_won(ctx, mix)?;
+        }
         Ok(())
     }
 

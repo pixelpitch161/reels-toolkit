@@ -1278,6 +1278,29 @@ with `forms = [1, n]`, or without `rework`, is the Tenor it always was (the crow
 - **To measure it again:** `cargo test --release -p bf-sim --lib brain::tenor::tests::whole_fights -- --ignored --nocapture`
   prints a line per opponent (`TN_ONLY="CELLO,TUBA"`, `TN_SEEDS=6`); `where_its_time_goes` and `what_stops_it` beside it.
 
+### The Bass Drum, reworked (Dec 23)
+
+One of the ten reworks the owner asked for without pick rounds. Design: `2026-12-23-bass-drum-rework-design.md`. In a drum kit the bass
+drum is the KICK drum, so it kicks, and the enemy is the ball: a great shot that falls over when nobody touches it. `latest_form("BASS
+DRUM")` is 2, so a new fight in the app gets it; a fight with `forms = [1, n]`, or without `rework`, is the steamroller it always was.
+
+- **The engine** is `bf-sim/src/brain/bdrum.rs` (KICK DRUM: trap, plant, kick, and the answer: goal, post, wide; the hooks) and
+  `brain/bdrum/{foul,head,penalty}.rs` (the three specials; tests in `bdrum/tests.rs`). Whoever it takes along is on a `Leg` and
+  `Ball::carried`: `bdrum::hold` puts them there after every step, whatever their own weapon did. In SUDDEN DEATH it stands outside the
+  ropes on purpose, and the net of its goal holds the enemy behind them (`GOES_OUT` and `TAKES_OUT` in `tests/all_pairings.rs`;
+  `ALL_PAIRINGS_ONLY="BASS DRUM"` runs only one fighter's pairs of that test, with many more seeds in the same time).
+- **It never speaks** (Aedan, Dec 23: "I don't want the fighters to speak during their attacks or moves"): no word that somebody says, no sound that is
+  a voice. He kept GOOOAL. A look can name a move that is no special on its side's banner: `Look::bold_banners_more` (KICK DRUM, once).
+- **The names.** The specials show as FOUL PLAY, DRUM HEAD and SUDDEN DEATH from form 2 on (`bf_core::roster::shown_move`).
+- **The picture** is `bf-content/src/fighters/bass_drum/kick/`: `show.rs` reads the events into plain facts, `lay.rs` is a small pixel
+  canvas with an outline (`ink`) that everything is drawn on, `body.rs` the legs, boots, gloves and the face on its skin, and a file for
+  each place: `goal`, `play`, `foul`, `glass`, `spot`, `ends` (before the bell and after the K.O.), `panel` (the VS card). `ends` holds the
+  times of both ends as plain functions, which the sound uses too.
+- **The sound** is `sound_form2.rs`, on the voice it had. Every stroke is choked after its time, so the groove "tip-tap, DOOM, KICK" can be
+  heard, and has a slap and a knock a phone can play. `give_way` silences the band in SUDDEN DEATH's still beat.
+- **Balance.** `ballfight pairs --only "BASS DRUM" --dmg 0.45 --seeds 8`: 60%, none without a K.O., the K.O. at 36 s on average.
+  TROMBONE, ALTO SAX and FLUTE beat it nearly every time; Auto-balance makes those fights even.
+
 ### The Timpani, reworked (Dec 23)
 
 Design: `2026-12-23-timpani-rework-design.md`. THE FLYING SAUCER: a UFO that came for a cow. One of the ten boxing reworks made
