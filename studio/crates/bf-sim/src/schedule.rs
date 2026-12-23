@@ -532,7 +532,9 @@ impl Schedule {
                 if foghorn::is(fight, k) {
                     foghorn::beat(fight, k, self.kb);
                 }
-                if wingbeat::is(fight, k) {
+                if crate::brain::flugel::on(fight, k) {
+                    crate::brain::flugel::beat(fight, k, self.kb);
+                } else if wingbeat::is(fight, k) {
                     wingbeat::beat(fight, k, self.kb);
                 }
                 // 5938 to 5939: basket drops
@@ -976,7 +978,9 @@ impl Schedule {
             if foghorn::is(fight, k) {
                 foghorn::step(fight, k, dt);
             }
-            if wingbeat::is(fight, k) {
+            if crate::brain::flugel::on(fight, k) {
+                crate::brain::flugel::step(fight, k, dt);
+            } else if wingbeat::is(fight, k) {
                 wingbeat::step(fight, k, dt);
             }
             // 6135 to 6136
@@ -1241,6 +1245,8 @@ impl Schedule {
         crate::brain::timpani::hold(fight);
         // and whoever a second form's TROMBONE carries
         crate::brain::trombone::hold(fight);
+        // and whoever a second form's FLUGELHORN has at its head, on its thread or in its silk
+        crate::brain::flugel::hold(fight);
 
         // and so is whoever the second form's ACOUSTIC carries
         crate::brain::acoustic::hold(fight);
