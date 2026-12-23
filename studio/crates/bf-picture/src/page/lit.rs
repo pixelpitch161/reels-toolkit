@@ -67,6 +67,8 @@ use bf_core::dmath;
 use super::balls::{self, PageBall};
 use super::bites::{self, EMBER_S, SINGED_INK};
 use super::camera::to_page;
+use super::mat::{self, Mat};
+use super::pose::{self, Stance};
 use super::relief::{BEVEL_K, Fields, INK_ALB, NOTE_H};
 use super::shots::{self, Settled};
 use super::strike::{self, Struck};
@@ -169,8 +171,14 @@ pub(crate) struct World<'a> {
     /// The glows the page files: each shot's head's and along its trail, each fresh hit's flash, each aim ring's, the
     /// K.O.'s ([`World::new`]).
     glows: Vec<Glow>,
-    /// The balls standing on the page, floating at [`HB`] and casting their shadows on it ([`balls::on_page`]).
+    /// The video's time, which runs on while the picture stands still on a blow.
+    pub now: f64,
+    /// The balls standing on the page, floating at [`HB`] and casting their shadows on it, each where it stands in the
+    /// frame, and how it stands ([`super::pose::stand`]).
     pub balls: Vec<PageBall>,
+    pub stances: Vec<Stance>,
+    /// The mats the match's balls stand on ([`balls::mats`]).
+    pub mats: Vec<Mat>,
     /// The popped balls' glass, flying or lying on the page, the lowest piece first ([`shatter::glass`]).
     pub glass: Vec<shatter::Glass>,
     /// How dark a lights-out has the room, 0 to 1 ([`specials::dim`]): the ambient, the key and the side lights are
@@ -208,8 +216,10 @@ impl<'a> World<'a> {
             ([-mood.side_out, PAGE_H / 2.0, mood.side_h], side(0)),
             ([PAGE_W + mood.side_out, PAGE_H / 2.0, mood.side_h], side(1)),
         ];
-        let struck = strike::gather(d, card_t.unwrap_or(d.p), (key[0], key[1]));
-        let balls = balls::posed(balls::on_page(d), &struck);
+        let now = card_t.unwrap_or(d.p);
+        let struck = strike::gather(d, now, (key[0], key[1]));
+        let (balls, stances) = pose::stand(d, now, &struck);
+        let mats = balls::mats(d, now, &balls, &stances);
         let screen = &d.pic.screen;
         let sheet = card_t.map_or(0.0, |t| screen.times.sheet(t));
         let card = card_t.map_or_else(Vec::new, |t| screen.cards.balls(d.pic, t, d.view));
@@ -234,7 +244,10 @@ impl<'a> World<'a> {
             emitters,
             heads,
             glows,
+            now,
             balls,
+            stances,
+            mats,
             glass: shatter::glass(d),
             dim,
             sheet,
@@ -266,8 +279,10 @@ impl<'a> World<'a> {
         });
         for sy in 0..H {
             for sx in 0..W {
-                // where a strike's swell runs under the paper, what shows here is printed a little way off
-                let swell = swells.as_ref().and_then(|s| {
+                // where a strike's swell runs under the paper, what shows here is printed a little way off; a mat lies on
+                // the paper and stays as it is
+                let on_mat = unlit.covered(sx, sy);
+                let swell = swells.as_ref().filter(|_| !on_mat).and_then(|s| {
                     let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
                     s.at(x, y).filter(|_| on_page(x, y))
                 });
@@ -276,14 +291,23 @@ impl<'a> World<'a> {
                     Some(_) => (moved(sx, bx * view.2, W), moved(sy, by * view.2, H)),
                     None => (sx, sy),
                 };
+                let (px, py) = if on_mat || !unlit.covered(px, py) {
+                    (px, py)
+                } else {
+                    (sx, sy)
+                };
                 let a = unlit.paper.px(px, py);
                 let (paper, ink) = ([a[0], a[1], a[2]].map(f64::from), unlit.ink(px, py));
-                let split = corners.as_ref().is_some_and(|under| {
-                    let at = |i: usize, j: usize| under[j * (W + 1) + i];
-                    let k = at(px, py);
-                    at(px + 1, py) != k || at(px, py + 1) != k || at(px + 1, py + 1) != k
-                });
-                let mut col = if split {
+                let split = !on_mat
+                    && corners.as_ref().is_some_and(|under| {
+                        let at = |i: usize, j: usize| under[j * (W + 1) + i];
+                        let k = at(px, py);
+                        at(px + 1, py) != k || at(px, py + 1) != k || at(px + 1, py + 1) != k
+                    });
+                let mut col = if on_mat {
+                    let (x, y) = to_page(view, sx as f64 + 0.5, sy as f64 + 0.5);
+                    mat::lit(self, x + bx, y + by, paper)
+                } else if split {
                     let mut sum = [0.0; 3];
                     for (fx, fy) in QUARTERS {
                         let (x, y) = to_page(view, sx as f64 + fx, sy as f64 + fy);
@@ -730,6 +754,8 @@ pub(crate) struct Unlit {
     page: Settled,
     /// The cover's relief over the page the frame reads.
     fields: Fields,
+    /// The pixels a ball's mat covers: what is printed there does not show.
+    mats: Vec<bool>,
 }
 
 impl Unlit {
@@ -738,8 +764,16 @@ impl Unlit {
     /// ([`specials::marks`]), and the cover's relief at the frame's time over the page it reads ([`World::seen`]).
     fn new(w: &World, marks: bool) -> Unlit {
         let mut unlit = Unlit::on(w.d.pic.paper.view(w.d.view), w.d, marks, w.seen(), &w.struck.marks);
+        w.d.pic.scene.spills.soak(&mut unlit.paper, w.d, w.now);
         w.struck.paint(&mut unlit.paper);
+        unlit.mats = vec![false; W * H];
+        mat::lay(&mut unlit.paper, &mut unlit.mats, w.d, &w.mats);
         unlit
+    }
+
+    /// Whether a ball's mat covers the screen pixel (`sx`, `sy`).
+    fn covered(&self, sx: usize, sy: usize) -> bool {
+        self.mats.get(sy * W + sx).copied().unwrap_or(false)
     }
 
     /// The page of the frame `d` before light on its bare `paper`, its cover's relief read over the page rectangle
@@ -750,6 +784,7 @@ impl Unlit {
             paper,
             page,
             fields: d.pic.scene.relief.at(d.p, seen),
+            mats: Vec::new(),
         }
     }
 

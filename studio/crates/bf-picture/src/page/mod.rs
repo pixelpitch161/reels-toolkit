@@ -61,17 +61,21 @@ mod balls;
 mod bites;
 pub mod camera;
 mod cards;
+mod glass;
 mod hud;
 mod lit;
 pub mod looks;
+mod mat;
 mod mood;
 pub mod paper;
+mod pose;
 pub mod preview;
 mod relief;
 mod shatter;
 mod shots;
 mod skin;
 mod specials;
+mod spill;
 pub mod strike;
 mod world;
 
@@ -207,8 +211,12 @@ pub(crate) struct Scene {
     page: shots::Page,
     /// The cover in relief: printed, bitten, written and the rests.
     relief: relief::Relief,
-    /// The balls' pops and states.
+    /// The balls' HP, pops and states.
     lives: balls::Lives,
+    /// The drink spilt on the page.
+    spills: spill::Spills,
+    /// Each side's instrument as its glasses show it.
+    instruments: [glass::Instrument; 2],
     /// Each popped ball's glass: the ball, when it popped and its shatter's flight ([`shatter::of_pops`]).
     shatters: Vec<(usize, f64, Shatter)>,
 }
@@ -230,6 +238,7 @@ impl BarPicture {
     /// What the kit refuses ([`Kit::new`]): a ball art whose model has no faces.
     pub fn new(m: Arc<Match>, art: BarArt, balls: [BallArt; 2]) -> Result<BarPicture, KitError> {
         let fps = art.fps.max(1);
+        let instruments = balls.each_ref().map(glass::Instrument::new);
         let kit = Kit::new(
             world::FLOOR,
             Grid::new(m.clock.bpm).at_fps(fps),
@@ -248,6 +257,8 @@ impl BarPicture {
             relief: relief::Relief::new(&m, &bites),
             bites,
             shatters: shatter::of_pops(&m, &lives, kit.floor()),
+            spills: spill::Spills::new(&m, &lives),
+            instruments,
             lives,
         };
         let times = cards::Times::new(&m);

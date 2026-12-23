@@ -167,6 +167,9 @@ pub struct Blow {
     pub age: f64,
     /// The same on the video's clock, which runs on while the picture stands still.
     pub now: f64,
+    /// How long the picture stands still on it, seconds: a sixteenth for what lands on the one, 0 for what comes later.
+    /// The ball is pressed that long and let go then: `now - held` is how long ago that was.
+    pub held: f64,
     /// Which eighth of the hit bar it lands on, from 0.
     pub slot: usize,
     /// How hard it hits next to a plain shot: about 0.5 to 1.6.
@@ -390,7 +393,7 @@ pub(super) fn strike(d: &Draw, now: f64, k: usize, u: f64) -> Option<Strike> {
         .collect();
     let aim = turn.aim.as_ref().map(|a| to_p(a.x, a.y));
     let mine: Vec<&Landed> = turn.hits.iter().filter(|h| h.from_turn == turn.n).collect();
-    let blows = blows_of(d, now, turn, &mine, me, u);
+    let blows = blows_of(d, now, turn, &mine, u);
     let ahead = if side == 0 { 6.0 } else { -6.0 };
     let middle = |pts: Vec<P>| {
         let n = pts.len() as f64;
@@ -472,29 +475,41 @@ fn wear(what: StatusKind) -> Option<Wear> {
     })
 }
 
-/// The hits `hits` of the turn `turn`'s shot, its shooter at `me`.
-fn blows_of(d: &Draw, now: f64, turn: &Turn, hits: &[&Landed], me: P, u: f64) -> Vec<Blow> {
+/// The angle at which the hit `h` of the turn `turn`'s shot drives its ball, and whether it comes from above: nothing
+/// flew at the ball over the page. What lands with a blast is driven out from its middle.
+pub(crate) fn driven(m: &Match, turn: &Turn, h: &Landed) -> (f64, bool) {
+    let b = &m.balls[h.ball];
+    let (at, on) = ((b.x, b.y), (h.x, h.y));
+    if dist(on, at) >= 3.0 {
+        return (angle(on, at), false);
+    }
+    let blast = (turn.marks.iter().filter(|mk| mk.r > 30.0))
+        .map(|mk| (mk.x, mk.y))
+        .next();
+    let me = turn.ball.map(|i| (m.balls[i].x, m.balls[i].y));
+    let from = (blast.filter(|&c| dist(c, at) > 0.5)).or(me.filter(|&c| dist(c, at) > 1e-6));
+    (from.map_or(0.0, |c| angle(c, at)), true)
+}
+
+/// How big the hit `h` is to a ball of `all` HP.
+pub(crate) fn size_of(h: &Landed, all: f64) -> Size {
+    match h.damage / all.max(1.0) {
+        _ if h.popped => Size::Big,
+        share if share < 0.15 => Size::Small,
+        share if share < 0.35 => Size::Middle,
+        _ => Size::Big,
+    }
+}
+
+/// The hits `hits` of the turn `turn`'s shot.
+fn blows_of(d: &Draw, now: f64, turn: &Turn, hits: &[&Landed], u: f64) -> Vec<Blow> {
     let m = d.m();
     let eighth = d.bar() / 8.0;
-    // what lands with a blast is driven out from its middle
-    let blast = (turn.marks.iter().filter(|mk| mk.r > 30.0))
-        .map(|mk| (mk.x / u, mk.y / u))
-        .next();
     (hits.iter().enumerate())
         .map(|(i, h)| {
             let b = &m.balls[h.ball];
             let at = (b.x / u, b.y / u);
-            let on = (h.x / u, h.y / u);
-            let above = dist(on, at) < 3.0 / u;
-            let way = if !above {
-                angle(on, at)
-            } else if let Some(c) = blast.filter(|&c| dist(c, at) > 0.5) {
-                angle(c, at)
-            } else if dist(me, at) > 1e-6 {
-                angle(me, at)
-            } else {
-                0.0
-            };
+            let (way, above) = driven(m, turn, h);
             Blow {
                 i,
                 of: hits.len(),
@@ -505,14 +520,14 @@ fn blows_of(d: &Draw, now: f64, turn: &Turn, hits: &[&Landed], me: P, u: f64) ->
                 above,
                 age: d.p - h.t,
                 now: now - h.t,
+                held: if (h.t - turn.t_one).abs() < 1e-6 && crate::page::camera::lands(turn) {
+                    eighth / 2.0
+                } else {
+                    0.0
+                },
                 slot: ((h.t - turn.t_one) / eighth).round().max(0.0) as usize,
                 force: (h.damage / 110.0).clamp(0.5, 1.6),
-                size: match h.damage / b.hp0.max(1.0) {
-                    _ if h.popped => Size::Big,
-                    share if share < 0.15 => Size::Small,
-                    share if share < 0.35 => Size::Middle,
-                    _ => Size::Big,
-                },
+                size: size_of(h, b.hp0),
                 glass: lifted(d.color(b.side)),
                 friendly: h.friendly,
                 popped: h.popped,
@@ -526,12 +541,10 @@ fn blows_of(d: &Draw, now: f64, turn: &Turn, hits: &[&Landed], me: P, u: f64) ->
 pub(super) fn late(d: &Draw, now: f64, k: usize, u: f64) -> Vec<Blow> {
     let m = d.m();
     let turn = &m.turns[k];
-    let Some(who) = turn.ball else { return Vec::new() };
-    let me = (m.balls[who].x / u, m.balls[who].y / u);
     let hits: Vec<&Landed> = (m.turns[k + 1..].iter().take(2))
         .flat_map(|later| later.hits.iter().filter(|h| h.from_turn == turn.n))
         .collect();
-    blows_of(d, now, turn, &hits, me, u)
+    blows_of(d, now, turn, &hits, u)
 }
 
 /// What flies in the turn `k`.

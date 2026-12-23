@@ -27,7 +27,7 @@ use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W};
 use bf_core::dmath;
 
 use super::cards::{CARD_Y, cover};
-use super::lit::{World, glass_lamp};
+use super::lit::World;
 use super::{ShownBall, balls, shatter, strike};
 use crate::boxlook::{CrowdNow, Drawn, DrawnBall, FloorSpec, Frame, Hooks, KitOptions, Pic, PostNow, Shot, View};
 use crate::config::{W, lerp};
@@ -100,11 +100,8 @@ fn draw_with(w: &World, hooks: &dyn Hooks) -> (Rgb8, Vec<ShownBall>) {
     rig.spot.aim = floor.to_world(w.aim.0, w.aim.1, 0.0);
     rig.points.clear();
     rig.glows.clear();
-    // the balls standing on the page, then the line-up card's: each with its ball and whether it is the card's
-    let mut glass = balls::glass(w, &w.balls, &view);
-    let mut whose: Vec<(usize, bool)> = w.balls.iter().map(|b| (b.ball, false)).collect();
-    glass.extend(pic.screen.cards.glass(w, &view));
-    whose.extend(w.card.iter().map(|b| (b.ball, true)));
+    // (the balls standing on the page are drawn on it, under the line-up card's sheet: [`balls::draw`])
+    let glass = pic.screen.cards.glass(w, &view);
     let shot = Shot {
         t: d.p,
         view,
@@ -127,15 +124,19 @@ fn draw_with(w: &World, hooks: &dyn Hooks) -> (Rgb8, Vec<ShownBall>) {
         },
     };
     let Drawn { img, balls, .. } = pic.kit.draw(&shot, hooks);
-    let shown = (balls.iter())
-        .map(|b| ShownBall {
-            ball: whose[b.k].0,
-            s: b.s,
-            rp: b.rp,
-            on_card: whose[b.k].1,
-        })
-        .collect();
-    (img, shown)
+    let on_page = w.balls.iter().map(|b| ShownBall {
+        ball: b.ball,
+        s: d.at(b.at.0, b.at.1),
+        rp: b.r,
+        on_card: false,
+    });
+    let on_card = balls.iter().map(|b| ShownBall {
+        ball: w.card[b.k].ball,
+        s: b.s,
+        rp: b.rp,
+        on_card: true,
+    });
+    (img, on_page.chain(on_card).collect())
 }
 
 /// The page's stages as the kit's hooks, for one frame: its world.
@@ -155,6 +156,8 @@ impl Hooks for BarWorld<'_, '_> {
         floats(&img, arr);
         shatter::lying(arr, w);
         strike::under(arr, w);
+        balls::draw(arr, w);
+        strike::on_balls(arr, w);
         d.pic.screen.cards.sheet(w, arr);
     }
 
@@ -162,11 +165,9 @@ impl Hooks for BarWorld<'_, '_> {
     /// over them ([`shatter::flying`]), then what the world draws over them in light ([`World::over_world`]: the
     /// sights, what the balls wear, the target rings, the shots and the hits' sparks) and a ball cracked but still
     /// whole ([`shatter::cracked`]). The line-up card's sheet covers them all as much as it shows.
-    fn over_world(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View, drawn: &[DrawnBall]) {
+    fn over_world(&self, arr: &mut Img<f32>, _depth: &mut Img<f32>, _view: &View, _drawn: &[DrawnBall]) {
         let w = self.w;
         let before = (w.sheet > 0.0).then(|| arr.clone());
-        dim_balls(arr, drawn, w.balls.len(), glass_lamp(w.dim));
-        strike::on_balls(arr, w, drawn, w.balls.len());
         shatter::flying(arr, w);
         w.over_world(arr);
         strike::over(arr, w);
@@ -200,41 +201,6 @@ impl Hooks for BarWorld<'_, '_> {
                 let k = scrim.data[i];
                 for c in &mut data[3 * i..3 * i + 3] {
                     *c *= lerp(k, 1.0, self.w.sheet) / k;
-                }
-            }
-        }
-    }
-}
-
-/// The glass balls the kit drew standing on the page (those of `drawn` among the shot's first `n`; the line-up
-/// card's come after them) dimmed to `k` of their light: each pixel within a ball's drawn radius, its edge's as much as
-/// the ball covers it.
-fn dim_balls(arr: &mut Img<f32>, drawn: &[DrawnBall], n: usize, k: f64) {
-    if k >= 1.0 {
-        return;
-    }
-    for b in drawn.iter().filter(|b| b.k < n) {
-        let ((cx, cy), r) = (b.s, b.rp);
-        let (x0, x1) = (
-            (cx - r - 1.0).floor().max(0.0),
-            (cx + r + 1.0).ceil().min(arr.w as f64 - 1.0),
-        );
-        let (y0, y1) = (
-            (cy - r - 1.0).floor().max(0.0),
-            (cy + r + 1.0).ceil().min(arr.h as f64 - 1.0),
-        );
-        if !(x0 <= x1 && y0 <= y1) {
-            continue;
-        }
-        for y in y0 as usize..=y1 as usize {
-            for x in x0 as usize..=x1 as usize {
-                let d = dmath::hypot(x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
-                let cover = (r + 0.5 - d).clamp(0.0, 1.0);
-                if cover > 0.0 {
-                    let f = (1.0 - (1.0 - k) * cover) as f32;
-                    for o in arr.px_mut(x, y) {
-                        *o *= f;
-                    }
                 }
             }
         }

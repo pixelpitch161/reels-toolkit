@@ -19,11 +19,14 @@ use bf_barfight::world::StatusKind;
 use bf_barfight::{Match, Play, Side};
 use bf_core::dmath;
 
+use super::glass::{self, Drink, Glass};
 use super::lit::{Emitter, HB, World, glass_lamp, hash2, lamp, lifted, vnoise};
 use super::looks::{
     self, CRYSTAL, Glyph, ICE, INK_COL, Pose, WHITE_HOT, blend, capsule, light_posed, light_ring, shine,
 };
-use super::strike::Struck;
+use super::mat::{self, Band, Mat};
+use super::pose::Stance;
+use super::strike::{Size, driven, size_of};
 use super::{Draw, ring_of, specials};
 use crate::bold::px;
 use crate::boxlook::{Ball, View};
@@ -60,6 +63,10 @@ const SHOOTER: (f64, f64) = (50.0, 0.22);
 /// and take the instrument in it along (the TRUMPET's would keep a third of its contrast).
 pub(crate) const GLOW: f64 = 0.45;
 
+/// How near two sides' colours may be (their distance in CIE L*a*b*) before side B's bands are dashed: closer ones are
+/// taken for one side at a glance.
+const ALIKE: f64 = 25.0;
+
 /// What a ball is while a state lasts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
@@ -93,10 +100,53 @@ impl Span {
     }
 }
 
-/// The balls' lives as the record tells them: when each popped, and its states.
+/// A blow a ball took, as its life remembers it: what the drink, the band, the cracks and the stain go by. Its times
+/// are the video's (which are the picture's too, but for the standstill on the one).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Took {
+    /// When it landed, and how long the picture stands still on it (the turn's first blow; 0 for the later ones): the
+    /// ball is let go then.
+    pub t: f64,
+    pub held: f64,
+    /// The way it drove the ball, and whether it came from above.
+    pub way: f64,
+    pub above: bool,
+    /// How big it was to the ball (a special's never small).
+    pub size: Size,
+    /// How full the glass was before it and after it, 0 to 1.
+    pub from: f64,
+    pub to: f64,
+    /// Whether it popped the ball, whether that was the match's last pop, and whether a dome took it whole.
+    pub popped: bool,
+    pub last: bool,
+    pub shielded: bool,
+    /// The turn it came in.
+    pub turn: usize,
+    /// Its own number, for what chance decides.
+    pub seed: u64,
+}
+
+/// HP a ball got back: when, and how full its glass was before it and after it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Healed {
+    pub t: f64,
+    pub from: f64,
+    pub to: f64,
+}
+
+/// How long the drink takes to sink after a blow has let the ball go, from when and how long the slice it lost stays to
+/// be seen (seconds after that), and how long a heal takes to pour in.
+const SINKS: f64 = 0.24;
+const SLICE: (f64, f64) = (0.20, 0.42);
+pub(crate) const POURS: f64 = 0.5;
+
+/// The balls' lives as the record tells them: when each popped, what it took and got back, and its states.
 pub(crate) struct Lives {
     /// When each ball popped, if it did.
     pops: Vec<Option<f64>>,
+    /// The blows each ball took, and the HP it got back, in the order they came.
+    took: Vec<Vec<Took>>,
+    healed: Vec<Vec<Healed>>,
     spans: Vec<Span>,
     /// When a dome broke, and on which ball.
     breaks: Vec<(f64, usize)>,
@@ -157,18 +207,110 @@ impl Lives {
                 sp.t1 = sp.t1.min(t);
             }
         }
+        let (took, healed) = hp_told(m);
         Lives {
             pops,
+            took,
+            healed,
             spans,
             breaks,
             heals,
         }
     }
 
+    /// The blows the ball `ball` took in the match, in order.
+    pub(crate) fn took(&self, ball: usize) -> &[Took] {
+        self.took.get(ball).map_or(&[], Vec::as_slice)
+    }
+
+    /// When the ball `ball` got HP back, in order.
+    pub(crate) fn healed(&self, ball: usize) -> &[Healed] {
+        self.healed.get(ball).map_or(&[], Vec::as_slice)
+    }
+
+    /// How full the ball `ball`'s glass is at the video's time `now` and how full the slice it is just losing still
+    /// shows it, 0 to 1 each: the drink sinks once a blow has let the ball go, the slice closes a moment later, and HP
+    /// it gets back is poured in.
+    pub(crate) fn level(&self, ball: usize, now: f64) -> (f64, f64) {
+        let (mut level, mut old) = (1.0, 1.0);
+        for b in self.took(ball) {
+            let free = now - b.t - b.held;
+            level -= (b.from - b.to) * ss(0.0, SINKS, free);
+            old -= (b.from - b.to) * ss(SLICE.0, SLICE.1, free);
+        }
+        for h in self.healed(ball) {
+            let k = (h.to - h.from) * ss(0.0, POURS, now - h.t);
+            (level, old) = (level + k, old + k);
+        }
+        (level.clamp(0.0, 1.0), old.clamp(0.0, 1.0))
+    }
+
     /// When the ball popped, if it did.
     pub(crate) fn popped(&self, ball: usize) -> Option<f64> {
         self.pops.get(ball).copied().flatten()
     }
+
+    /// Whether the ball still stands at the picture's time `p`: until it pops, and through the standstill of the blow
+    /// that pops it, which holds the picture at that very time: it is cracked through then, and bursts as it is let go.
+    pub(crate) fn stands(&self, ball: usize, p: f64) -> bool {
+        let held = || self.took(ball).last().is_some_and(|b| b.popped && b.held > 0.0);
+        self.popped(ball).is_none_or(|t| p < t || (p <= t && held()))
+    }
+}
+
+/// The blows each ball of the match `m` took and the HP it got back, each list in time.
+fn hp_told(m: &Match) -> (Vec<Vec<Took>>, Vec<Vec<Healed>>) {
+    let n = m.balls.len();
+    let (mut took, mut healed) = (vec![Vec::new(); n], vec![Vec::new(); n]);
+    let mut hp: Vec<f64> = m.balls.iter().map(|b| b.hp0).collect();
+    let stop = m.clock.bar / 16.0;
+    for (k, turn) in m.turns.iter().enumerate() {
+        // what the turn does to HP, in time
+        let mut done: Vec<(f64, usize, Result<&bf_barfight::Hit, f64>)> = Vec::new();
+        done.extend(turn.hits.iter().map(|h| (h.t, h.ball, Ok(h))));
+        done.extend(turn.status.iter().filter_map(|st| match st.what {
+            StatusKind::Healed(back) => Some((st.t, st.ball, Err(back))),
+            _ => None,
+        }));
+        done.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (t, ball, what) in done {
+            let all = m.balls[ball].hp0.max(1.0);
+            let from = (hp[ball] / all).clamp(0.0, 1.0);
+            match what {
+                Err(back) => {
+                    hp[ball] = (hp[ball] + back).min(all);
+                    let to = (hp[ball] / all).clamp(0.0, 1.0);
+                    healed[ball].push(Healed { t, from, to });
+                }
+                Ok(h) => {
+                    hp[ball] = if h.popped { 0.0 } else { (hp[ball] - h.damage).max(0.0) };
+                    // (what a turn left on a ball goes off in a later one: it is still that turn's blow)
+                    let of = (m.turns[..=k].iter().rev())
+                        .find(|t| t.n == h.from_turn)
+                        .unwrap_or(turn);
+                    let (way, above) = driven(m, of, h);
+                    let special = matches!(of.play, Play::Special { .. });
+                    let on_one = (h.t - turn.t_one).abs() < 1e-6 && super::camera::lands(turn);
+                    let nth = took[ball].len() as u64;
+                    took[ball].push(Took {
+                        t,
+                        held: if on_one { stop } else { 0.0 },
+                        way,
+                        above,
+                        size: size_of(h, all).max(if special { Size::Middle } else { Size::Small }),
+                        from,
+                        to: (hp[ball] / all).clamp(0.0, 1.0),
+                        popped: h.popped,
+                        last: h.popped && Some(h.t) == m.t_ko,
+                        shielded: h.shielded,
+                        turn: k,
+                        seed: m.seed.wrapping_mul(0x9E37_79B9) ^ ((k as u64) << 20) ^ (ball as u64 * 97 + nth * 13),
+                    });
+                }
+            }
+        }
+    }
+    (took, healed)
 }
 
 /// The radius a ball is drawn at on the screen through a view at the zoom `z`, in pixels: the engine's ball through the
@@ -188,14 +330,14 @@ pub(crate) struct PageBall {
     pub lift: f64,
 }
 
-/// Every ball standing on the page at the frame's picture time, in ball order: on the page ([`super::cards::on_page`]:
-/// landed from the line-up card, not yet flown back to it) and not popped. The one list the balls, their shadows
-/// ([`super::lit::World`]), and the sights read.
+/// Every ball standing on the page at the frame's picture time, in ball order, each in its place: on the page
+/// ([`super::cards::on_page`]: landed from the line-up card, not yet flown back to it) and not popped. Where they stand
+/// in the frame, moved by what happens to them, is [`super::pose::stand`]'s.
 pub(crate) fn on_page(d: &Draw) -> Vec<PageBall> {
     let (p, r) = (d.p, drawn_r(d.z()));
     let lives = &d.pic.scene.lives;
     (d.m().balls.iter().enumerate())
-        .filter(|&(i, _)| super::cards::on_page(d.pic, i, p) && lives.popped(i).is_none_or(|t| p < t))
+        .filter(|&(i, _)| super::cards::on_page(d.pic, i, p) && lives.stands(i, p))
         .map(|(i, b)| PageBall {
             ball: i,
             side: b.side,
@@ -206,20 +348,85 @@ pub(crate) fn on_page(d: &Draw) -> Vec<PageBall> {
         .collect()
 }
 
-/// The balls `standing` as the frame's shows pose them ([`super::strike::Pose`]): moved, lifted and scaled. (Their
-/// squash, roll and white are the glass's, [`glass`], and [`super::strike::on_balls`].)
-pub(crate) fn posed(mut standing: Vec<PageBall>, struck: &Struck) -> Vec<PageBall> {
-    if struck.poses.is_empty() {
-        return standing;
+/// The balls standing on the page of the world `w`, drawn into `arr`: each a glass with its drink, its instrument in it
+/// ([`glass::paint`]), as it stands ([`Stance`]).
+pub(crate) fn draw(arr: &mut Img<f32>, w: &World) {
+    let d = w.d;
+    let lives = &d.pic.scene.lives;
+    let room = glass_lamp(w.dim);
+    for (b, s) in w.balls.iter().zip(&w.stances) {
+        let (level, old) = lives.level(b.ball, w.now);
+        let cracks = glass::cracks(lives.took(b.ball), w.now);
+        glass::paint(
+            arr,
+            &Glass {
+                at: d.at(b.at.0, b.at.1),
+                r: b.r,
+                col: glass::worn_colour(d.color(b.side)),
+                instrument: &d.pic.scene.instruments[b.side.index()],
+                drink: Drink {
+                    old,
+                    tilt: s.tilt,
+                    wave: s.wave,
+                    bubbles: s.bubbles.round() as u32,
+                    ..Drink::still(level)
+                },
+                way: s.way,
+                along: (1.0 + s.squash).clamp(0.5, 1.6),
+                across: (1.0 - 0.55 * s.squash).clamp(0.6, 1.4),
+                turn: s.turn,
+                size: 1.0,
+                white: s.white,
+                cracks: &cracks,
+                faded: weakened(d, b.ball),
+                frozen: frozen(d, b.ball),
+                room,
+                t: w.now,
+            },
+        );
     }
-    for b in &mut standing {
-        if let Some(pose) = struck.pose(b.ball) {
-            b.at = (b.at.0 + pose.off.0 * struck.u, b.at.1 + pose.off.1 * struck.u);
-            b.r *= pose.size.clamp(0.1, 3.0) * super::strike::grow(super::strike::MID + pose.lift);
-            b.lift = pose.lift.max(0.0);
-        }
-    }
-    standing
+}
+
+/// The mats on the page of the frame `d`, which the video has at its time `now`, one for every ball of the match, also
+/// for one that is gone, the balls standing on it, `standing`, as `stances` says.
+pub(crate) fn mats(d: &Draw, now: f64, standing: &[PageBall], stances: &[Stance]) -> Vec<Mat> {
+    let m = d.m();
+    let lives = &d.pic.scene.lives;
+    let cols = [Side::A, Side::B].map(|side| glass::worn_colour(d.color(side)));
+    let alike = glass::apart(cols[0], cols[1]) < ALIKE;
+    (m.balls.iter().enumerate())
+        .map(|(i, b)| {
+            let (level, old) = lives.level(i, now);
+            let lit = (standing.iter().zip(stances))
+                .find(|(s, _)| s.ball == i)
+                .map_or(0.0, |(_, s)| s.lit);
+            // (a mat whose ball is gone loses its colour)
+            let gone = lives.popped(i).map_or(0.0, |t| ss(0.0, 0.5, now - t));
+            Mat {
+                at: (b.x, b.y),
+                turn: mat::crooked(m.seed, i),
+                col: cols[b.side.index()],
+                dashed: alike && b.side == Side::B,
+                band: Band {
+                    level,
+                    old,
+                    lit,
+                    faded: (0.9 * gone).max(weakened(d, i)),
+                    gold: 0.0,
+                    taken: 0.0,
+                    maybe: 0.0,
+                },
+            }
+        })
+        .collect()
+}
+
+/// How far a ball is frozen at the picture's time, and how far it is weakened, 0 to 1 each.
+pub(crate) fn frozen(d: &Draw, ball: usize) -> f64 {
+    wears(d, ball, State::Frozen)
+}
+pub(crate) fn weakened(d: &Draw, ball: usize) -> f64 {
+    wears(d, ball, State::Weakened)
 }
 
 /// What sits on a ball damage was left on: a trap's own thing where its words name one, else the shot's glyph (a sticky

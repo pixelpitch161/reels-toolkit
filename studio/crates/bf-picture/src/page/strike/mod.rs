@@ -49,6 +49,7 @@ pub use crate::camera::V3 as Col;
 
 pub(crate) use self::air::Eye;
 pub(crate) use self::fx::Struck;
+pub(crate) use self::scene::{driven, size_of};
 pub(crate) use self::show::gather;
 pub(crate) use self::struck::{DESK, alone, on_balls, over, under};
 

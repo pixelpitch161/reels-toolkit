@@ -13,17 +13,15 @@
 //! - **Light painted on the page** ([`Struck::shone`]): over the lit paper, fainter on the notes' dark ink.
 //! - **In the air**: under the balls ([`under`]) what flies lower than their middles, over them ([`over`]) the rest.
 
-use super::air::{MID, WHITE, What, mix};
+use super::air::{MID, What};
 use super::fx::{Light, Pose, Struck, Warp, inside};
 use super::geom::{P, cos, dist, sin};
 use super::plot::{disc, span};
-use crate::boxlook::DrawnBall;
 use crate::camera::V3;
 use crate::config::{H, W};
 use crate::img::{Img, Rgb8};
 use crate::page::lit::{World, glass_lamp};
 use crate::raster::Glow;
-use crate::ring::bayer;
 
 /// How much of what is painted in light shows on the raised ink, a share: the dark notes stay readable in it.
 const ON_INK: f64 = 0.5;
@@ -481,33 +479,30 @@ fn stamp(arr: &mut Img<f32>, s: &Img<u8>, c: (f64, f64), k: f64, room: f64) {
     }
 }
 
-/// The strikes' lights on the balls the kit drew standing on the page (those of `drawn` among the shot's first `n`), and
-/// the white of a blow on those a show whitens.
-pub(crate) fn on_balls(arr: &mut Img<f32>, w: &World, drawn: &[DrawnBall], n: usize) {
+/// The strikes' lights on the glass of the balls standing on the page, drawn over them in `arr`. (The white of a blow is
+/// the glass's own: [`crate::page::glass`].)
+pub(crate) fn on_balls(arr: &mut Img<f32>, w: &World) {
     let s = &w.struck;
-    if s.lamps.is_empty() && s.poses.is_empty() {
+    if s.lamps.is_empty() {
         return;
     }
-    for b in drawn.iter().filter(|b| b.k < n) {
-        let ball = &w.balls[b.k];
-        let pose = s.pose(ball.ball).unwrap_or(Pose::REST);
-        let (white, way) = (pose.white.clamp(0.0, 1.0), (cos(pose.way), sin(pose.way)));
-        let (r, u) = (b.rp.max(1.0), s.u);
+    for ball in &w.balls {
+        let (at, r, u) = (w.d.at(ball.at.0, ball.at.1), ball.r.max(1.0), s.u);
         let lamps: Vec<&Lamp> = (s.lamps.iter())
             .filter(|l| {
                 let (dx, dy) = (l.at[0] - ball.at.0, l.at[1] - ball.at.1);
                 dx * dx + dy * dy < (2.0 * l.r + u) * (2.0 * l.r + u)
             })
             .collect();
-        if lamps.is_empty() && white <= 0.0 {
+        if lamps.is_empty() {
             continue;
         }
-        let Some((xa, ya, xb, yb)) = span((arr.w, arr.h), b.s.0 - r, b.s.1 - r, b.s.0 + r, b.s.1 + r) else {
+        let Some((xa, ya, xb, yb)) = span((arr.w, arr.h), at.0 - r, at.1 - r, at.0 + r, at.1 + r) else {
             continue;
         };
         for y in ya..=yb {
             for x in xa..=xb {
-                let (dx, dy) = ((x as f64 + 0.5 - b.s.0) / r, (y as f64 + 0.5 - b.s.1) / r);
+                let (dx, dy) = ((x as f64 + 0.5 - at.0) / r, (y as f64 + 0.5 - at.1) / r);
                 let d2 = dx * dx + dy * dy;
                 if d2 > 1.0 {
                     continue;
@@ -521,24 +516,9 @@ pub(crate) fn on_balls(arr: &mut Img<f32>, w: &World, drawn: &[DrawnBall], n: us
                     let near = (1.0 - 0.5 * d / l.r).max(0.0);
                     let facing = ((n[0] * v[0] + n[1] * v[1] + n[2] * v[2]) / d).max(0.0);
                     // (strongest on the rim that faces it, so the instrument in the middle keeps its colours)
-                    let k = l.k * near * near * facing * (0.35 + 0.65 * d2) * ON_BALLS;
+                    let k = l.k * near * near * facing * (0.2 + 0.8 * d2 * d2) * ON_BALLS;
                     for (o, c) in px.iter_mut().zip(l.unit) {
                         *o += (150.0 * c * k.min(1.4)) as f32;
-                    }
-                }
-                if white > 0.0 {
-                    // white hot all along its edge, and inside from the side it was struck on, thinning out through the
-                    // dither: its instrument is still seen
-                    let k = if d2 > 0.70 {
-                        white
-                    } else {
-                        let from = 0.5 - 0.62 * (dx * way.0 + dy * way.1);
-                        let steps = (white * from * 4.0 + bayer(x, y) * 0.9).floor() / 4.0;
-                        0.8 * steps.clamp(0.0, 1.0)
-                    };
-                    let was = [f64::from(px[0]), f64::from(px[1]), f64::from(px[2])];
-                    for (o, c) in px.iter_mut().zip(mix(was, WHITE, k)) {
-                        *o = c as f32;
                     }
                 }
             }
