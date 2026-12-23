@@ -75,7 +75,7 @@ pub(super) fn play(d: &mut Desk, of: &[&Event]) -> Result<(), MusicError> {
             "vs_shorn" => {
                 let s = d.scale(t, HOME)?;
                 d.fx(noises::baa(s.at(5)), t, 0.24);
-                d.fx(synth::whoosh(0.12, 900.0, 2600.0, true, seed_at(t)), t, 0.07);
+                d.fx(synth::whoosh(0.12, 900.0, 2600.0, true, seed_at(t)), t, 0.25);
             }
             "vs_bite" => {
                 if e.i(5) == 1 {

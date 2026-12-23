@@ -140,7 +140,7 @@ pub(super) fn play(d: &mut Desk, of: &[&Event], tune: [usize; 4]) -> Result<(), 
     let (flick, land) = (t0 + FLICK * beat, t0 + LAND * beat);
     if flick < gone {
         let air = synth::whoosh((0.5 * beat).max(0.08), 420.0, 1500.0, false, seed_at(t0));
-        d.fx_until(air, flick, 0.1, land.min(gone));
+        d.fx_until(air, flick, 0.4, land.min(gone));
     }
     if land < gone + 1e-6 {
         d.fx(noises::wool(0.0, seed_at(land)), land, if caught { 0.2 } else { 0.12 });
@@ -183,7 +183,7 @@ pub(super) fn play(d: &mut Desk, of: &[&Event], tune: [usize; 4]) -> Result<(), 
                     d.say(bars::dead(s.at(5), 0.75), t, 1.1);
                     d.fx(noises::wool(0.5, seed_at(t)), t, 0.3);
                 } else {
-                    d.fx(synth::whoosh(0.12, 500.0, 1600.0, true, seed_at(t)), t - 0.03, 0.14);
+                    d.fx(synth::whoosh(0.12, 500.0, 1600.0, true, seed_at(t)), t - 0.03, 0.9);
                 }
             }
             _ => {}
