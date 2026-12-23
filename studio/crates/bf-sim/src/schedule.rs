@@ -517,6 +517,9 @@ impl Schedule {
                 if crate::brain::harp::on(fight, k) {
                     crate::brain::harp::beat(fight, k, self.kb);
                 }
+                if crate::brain::cbclar::on(fight, k) {
+                    crate::brain::cbclar::beat(fight, k, self.kb);
+                }
                 if crate::brain::trombone::on(fight, k) {
                     crate::brain::trombone::beat(fight, k, self.kb);
                 }
@@ -526,7 +529,8 @@ impl Schedule {
                     swallow::beat(fight, k, self.kb);
                 }
                 // the Studio's own kinds (no `fight.py` line)
-                if foghorn::is(fight, k) {
+                if foghorn::is(fight, k) && !crate::brain::cbclar::on(fight, k) {
+                    // (the second form's CONTRABASS CLARINET is a tugboat: `brain::cbclar`)
                     foghorn::beat(fight, k, self.kb);
                 }
                 if wingbeat::is(fight, k) {
@@ -957,6 +961,9 @@ impl Schedule {
             if crate::brain::harp::on(fight, k) {
                 crate::brain::harp::step(fight, k, dt);
             }
+            if crate::brain::cbclar::on(fight, k) {
+                crate::brain::cbclar::step(fight, k, dt);
+            }
             if crate::brain::acoustic::on(fight, k) {
                 crate::brain::acoustic::step(fight, k, dt);
             }
@@ -966,7 +973,7 @@ impl Schedule {
                 swallow::step(fight, k, dt);
             }
             // the Studio's own kinds (no `fight.py` line)
-            if foghorn::is(fight, k) {
+            if foghorn::is(fight, k) && !crate::brain::cbclar::on(fight, k) {
                 foghorn::step(fight, k, dt);
             }
             if wingbeat::is(fight, k) {
@@ -1243,6 +1250,8 @@ impl Schedule {
         crate::brain::cfagott::keep(fight);
         // the same for a HARP's (form 2), and for the seal itself in a special of its own
         crate::brain::harp::keep(fight);
+        // and for whoever is on the tyre of a second form's CONTRABASS CLARINET, or in what comes out of its fog
+        crate::brain::cbclar::keep(fight);
 
         // 12. Levels and abilities (6203).
         fight.socket("abilities");
