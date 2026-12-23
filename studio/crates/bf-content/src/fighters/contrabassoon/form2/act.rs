@@ -266,11 +266,6 @@ pub(super) trait Act: Send + Sync {
         false
     }
 
-    /// Whether the duck of the leaks is not in its puddle at `t`, because this move has it.
-    fn has_duck(&self, t: f64) -> bool {
-        false
-    }
-
     /// Whether the wrench is not in its hands at `t`: 1 it is on its back, 2 it is gone.
     fn stows(&self, t: f64) -> u32 {
         0

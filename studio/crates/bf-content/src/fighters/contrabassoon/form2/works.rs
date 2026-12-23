@@ -11,9 +11,8 @@ use super::act::{Act, Ball, Pose, Scene, is, turn, was};
 use super::draw::clear_spot;
 use super::finale;
 use super::kit::{
-    self, FOAM, INK, MOUTH, P2, Pix, STEEL, W2, WATER, WHITE, column, column_head, crown, deep, dirv, drops, duck,
-    edge, fill, flange, jet, leak, lerp, lerp_p, lerp2, line, oval, polar, pop, ppu, puddle, px, rnd, says, ss, star,
-    step_from, thread,
+    self, FOAM, INK, MOUTH, P2, Pix, STEEL, W2, WATER, WHITE, column, column_head, crown, deep, drops, duck, edge,
+    fill, flange, jet, leak, lerp, lerp2, line, oval, pop, ppu, puddle, px, says, ss, star, step_from, thread,
 };
 
 /// Its words.
@@ -312,7 +311,7 @@ impl Works {
             flange(arr, cam, c.at, r * pop(((t - c.t) / 0.12).min(1.0)), 0.0);
         }
         // PLUG IT: arrowheads run to the leak
-        for &(t0, t1, id) in self.lines.iter().filter(|q| t >= q.0 && t < q.1 + 0.05) {
+        for &(t0, _, id) in self.lines.iter().filter(|q| t >= q.0 && t < q.1 + 0.05) {
             let Some(l) = self.leaks.iter().find(|l| l.id == id) else {
                 continue;
             };
@@ -332,7 +331,6 @@ impl Works {
                 fill(arr, &head, FOAM, 1.0);
                 x += 17.0;
             }
-            let _ = t1;
         }
         // where somebody will land
         for c in self.cols.iter().filter(|c| t >= c.t1 && t < c.t1 + 0.9 && c.shut) {
@@ -352,7 +350,7 @@ impl Works {
 
     /// The jet of shot `q`.
     fn shoot(&self, s: &Scene<'_>, q: &Shot, arr: &mut Pix) {
-        let (cam, t) = (s.cam(), s.t);
+        let t = s.t;
         let (a, b) = Self::line_of(s, q);
         let stay = STAYS[usize::from(q.big)];
         let u = if t < q.t {
@@ -363,7 +361,6 @@ impl Works {
         let w = if q.big { 19.0 } else { 11.0 };
         jet(arr, a, b, w, u, t);
         let age = t - q.t;
-        let _ = cam;
         if (0.0..0.16).contains(&age) && q.hit {
             star(
                 arr,
@@ -863,10 +860,4 @@ pub(super) fn spit(s: &Scene<'_>, at: W2, th: f64, t: f64, arr: &mut Pix) {
         let h = MOUTH.0 * (1.0 - u * u) + 0.12 * u * (1.0 - u);
         kit::drop(arr, px(cam, step_from(at, th, far, 0.0), h), 2.6 - 0.6 * u);
     }
-    let _ = (
-        rnd(0, 0),
-        dirv(0.0),
-        polar((0.0, 0.0), 0.0, 0.0),
-        lerp_p((0.0, 0.0), (0.0, 0.0), 0.0),
-    );
 }

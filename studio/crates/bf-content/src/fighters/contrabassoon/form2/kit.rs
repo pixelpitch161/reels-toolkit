@@ -11,8 +11,8 @@ use bf_picture::camera::{Cam, V3};
 use bf_picture::img::Img;
 
 pub(super) use super::draw::{
-    P2, W2, along, deep, dirv, dist, dust_ring, edge, fill, lerp, lerp_p, lerp2, line, mix, oval, polar, pop, ppu, put,
-    px, rnd, round, shadow, spans, spring, ss, star, word,
+    P2, W2, along, deep, dirv, dist, edge, fill, lerp, lerp_p, lerp2, line, mix, oval, polar, pop, ppu, put, px, rnd,
+    round, ss, star, word,
 };
 
 pub(super) const INK: V3 = [20.0, 16.0, 34.0];
@@ -193,6 +193,7 @@ pub(super) fn drops(
 
 /// A crown of water standing on the oval `rx` by `ry` at `c`: a wall that runs up into `n` tongues with a drop on each, `h`
 /// pixels high; `front`: the near half, seen from outside, else the far one, seen from inside.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn crown(arr: &mut Pix, c: P2, rx: f64, ry: f64, h: f64, n: usize, front: bool, turn: f64) {
     if h < 2.0 {
         return;

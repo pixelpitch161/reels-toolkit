@@ -330,7 +330,7 @@ impl Act for Toilet {
         }
     }
 
-    fn ball(&self, p: &PictureCtx, t: f64, own: bool, pose: &Pose) -> Option<Ball> {
+    fn ball(&self, _p: &PictureCtx, t: f64, own: bool, pose: &Pose) -> Option<Ball> {
         if !self.on(t) {
             return None;
         }
@@ -353,7 +353,6 @@ impl Act for Toilet {
             is::FALLS if self.splash.is_some_and(|q| t >= q.0) => {
                 // flat, and slowly round again
                 let u = 1.0 - ((x - SPLASH) / 1.0).clamp(0.0, 1.0);
-                let _ = p;
                 return Some(b.squash(1.0 + 0.42 * u, 1.0 - 0.45 * u));
             }
             is::FALLS => return Some(b.squash(0.86, 1.18)),
@@ -458,9 +457,7 @@ impl Act for Toilet {
                 } else {
                     let s = (3.0 * (a / TAU * self.way - rot) + 0.62 * q).rem_euclid(1.0);
                     let calm = self.x(c.t) > GLUG + 0.5;
-                    if q > far - 0.1 {
-                        FOAM
-                    } else if s < if calm { 0.06 } else { 0.17 } {
+                    if q > far - 0.1 || s < if calm { 0.06 } else { 0.17 } {
                         FOAM
                     } else if s < 0.3 {
                         WATER[2]

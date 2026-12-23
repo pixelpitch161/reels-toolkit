@@ -921,11 +921,27 @@ static CONTRABASSOON: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Growl), Way::Fall(-350.0)],
     restrike: 0.6,
     reads: Reads {
-        plain_hits: &["pipe"],
+        plain_hits: &["pipe", "clank"],
         lights: &["pipe"],
-        moves: &[("WATER KEY", 0.5), ("HOT PIPES", 0.7), ("FIVE AND A HALF METRES", 1.0)],
+        // the reworked Contrabassoon's (its second form, the plumber) show as FISHBOWL, THERE'S YOUR PROBLEM and ROYAL FLUSH
+        moves: &[
+            ("WATER KEY", 0.5),
+            ("HOT PIPES", 0.7),
+            ("FIVE AND A HALF METRES", 1.0),
+            ("FISHBOWL", 1.0),
+            ("THERE'S YOUR PROBLEM", 1.0),
+            ("ROYAL FLUSH", 1.0),
+        ],
         sounds: &[],
-        beats: &[],
+        // a job's five notes are a line of their own; the Trout, and the wrench after it; the pipe from the first bend to the
+        // BANG; the waltz, the silence after it and the SPLASH
+        beats: &[
+            ("cf_job", 4.4),
+            ("cf_pop", 1.0),
+            ("cfa_start", 12.0),
+            ("cfb_start", 9.0),
+            ("cfc_start", 16.5),
+        ],
     },
     aside: &[NO_SUBTONE, NO_SLAP, NO_SMEAR, SUNG, KEY_CLICK, AIR_TONE, OVERBLOWN],
 };

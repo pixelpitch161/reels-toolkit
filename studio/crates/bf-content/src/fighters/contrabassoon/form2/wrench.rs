@@ -6,7 +6,7 @@ use bf_core::dmath::{self, PI};
 use bf_picture::camera::{Cam, V3};
 use bf_picture::scene::R_BALL as R;
 
-use super::kit::{INK, P2, Pix, RED, STEEL, W2, deep, dirv, dist, edge, fill, lerp, line, px, slab, ss, step_from};
+use super::kit::{INK, P2, Pix, RED, STEEL, W2, deep, dirv, edge, fill, lerp, line, px, slab, ss, step_from};
 
 /// How long its handle is, from its butt to the heel jaw; how thick; how thick the jaws are (units).
 const HANDLE: f64 = 1.3;
@@ -55,11 +55,6 @@ impl Wrench {
 
     fn p(&self, cam: &Cam, x: f64, y: f64) -> P2 {
         px(cam, step_from(self.at, self.th, x, y + self.aside()), self.h)
-    }
-
-    /// Where its jaws' middle is on the floor.
-    pub(super) fn mouth(&self) -> W2 {
-        step_from(self.at, self.th, self.out, self.aside())
     }
 
     /// How deep a part lies, as the painter sorts.
@@ -187,12 +182,6 @@ impl Wrench {
         }
         edge(arr, &pts, 2.0, INK, 0.7 * a);
         fill(arr, &pts, STEEL[2], a);
-    }
-
-    /// How long it looks on the picture, for whoever must keep clear of it.
-    #[allow(dead_code)]
-    pub(super) fn length(&self, cam: &Cam) -> f64 {
-        dist(self.p(cam, 0.75, 0.0), self.p(cam, self.out + 0.6, 0.0))
     }
 }
 

@@ -26,6 +26,8 @@ mod kit;
 mod works;
 mod wrench;
 
+pub(super) use finale::{lost, won};
+
 use act::{Act, Ball, Pose, Poses, Scene, does, is};
 use kit::{Pix, ss};
 use wrench::{Part, Wrench};
@@ -84,7 +86,7 @@ impl Plumber {
                 "cfb_start" | "cf_line" => wound = Some(e.f(4)),
                 "cfa_clonk" | "cfb_swing" | "cf_clang" => {
                     if let Some(t) = wound.take() {
-                        let side = if s.swings.len() % 2 == 0 { 1.0 } else { -1.0 };
+                        let side = if s.swings.len().is_multiple_of(2) { 1.0 } else { -1.0 };
                         s.swings.push((t.min(e.t), side));
                     }
                 }

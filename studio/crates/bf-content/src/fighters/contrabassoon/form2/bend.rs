@@ -143,8 +143,8 @@ impl Pipe {
             let i = (1..8).find(|&i| d <= miles[i]).unwrap_or(7);
             let (p, q) = (px(cam, corner(o.m, i - 1), HIGH), px(cam, corner(o.m, i), HIGH));
             let mut c = lerp_p(p, q, (d - miles[i - 1]) / (miles[i] - miles[i - 1]).max(1e-6));
-            for j in 1..7 {
-                let e = (d - miles[j]).abs();
+            for (j, &mile) in miles.iter().enumerate().take(7).skip(1) {
+                let e = (d - mile).abs();
                 if e < TIGHT {
                     let (x, y, z) = (
                         px(cam, corner(o.m, j - 1), HIGH),
@@ -421,7 +421,7 @@ impl Pipe {
         let u = ((t - o.duck) / 0.36).min(1.0);
         let q = kit::lerp2(from, land, u);
         let mut z = HIGH * (1.0 - u) + 2.6 * u * (1.0 - u);
-        let mut th = 6.28 * u * o.m;
+        let mut th = dmath::TAU * u * o.m;
         if u >= 1.0 {
             th = 0.0;
             // the bang lifts it off the floor, and it comes down again as it was
