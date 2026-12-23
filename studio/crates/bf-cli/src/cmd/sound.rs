@@ -293,8 +293,8 @@ fn ko_report(m: &Match) -> Option<(String, Value)> {
         "after"
     };
     let line = format!(
-        "the K.O. of turn {turn} counts at {counts:.2} s, landed at {landed:.2} s: {place} the K.O. window ({from:.0} \
-         to {to:.0} s)"
+        "the K.O. of turn {turn} counts at {counts:.2} s, landed at {landed:.2} s: {place} the K.O. window ({from} to \
+         {to} s)"
     );
     let keys = json!({
         "ko_turn": turn,
@@ -348,10 +348,8 @@ fn empty_folder(dir: &Path) -> Done {
 
 #[cfg(test)]
 mod tests {
-    use bf_barfight::Play;
-
     use super::*;
-    use crate::bar_matches::{cornet, sample};
+    use crate::bar_matches::{cornet, first, sample, went_off};
 
     /// A Bar Fight's K.O. is judged by when it counts, as the story and the render's K.O.-window check count it, with
     /// when its last pop landed beside it, and named by its turn as the fight cards name it (final review A, Minor 1).
@@ -360,60 +358,53 @@ mod tests {
         let window = |counts: f64, landed: f64, place: &str| {
             format!("counts at {counts:.2} s, landed at {landed:.2} s: {place} the K.O. window (48.5 to 53.5 s)")
         };
-        // CORNET's damage left on a ball in turn 13 goes off at turn 14's aim, 51.47 s, and makes the K.O. there: it
-        // counts then, inside the window, and it is turn 13's, whose shot left the damage
-        let m = cornet(171);
-        let over = m.turns.last().expect("the turns");
-        assert_eq!(
-            (over.n, &over.play),
-            (14, &Play::Over),
-            "seed 171's K.O. goes off at turn 14's aim"
-        );
-        let aim = m.clock.t_aim(14);
-        assert!((48.5..=53.5).contains(&aim), "{aim}");
+        let in_window = |t: f64| (48.5..=53.5).contains(&t);
+        // damage left on a ball goes off at the next turn's aim and makes the K.O. there, inside the window: it counts
+        // then, and it is the turn's before, whose shot left the damage
+        let m = first(cornet, |m| went_off(m) && m.t_ko.is_some_and(in_window));
+        let (n, aim) = (m.ko_turn.expect("a K.O."), m.t_ko.expect("a K.O."));
+        assert_eq!(aim, m.clock.t_aim(n));
         let (line, keys) = ko_report(&m).expect("a K.O.");
-        assert_eq!(line, format!("the K.O. of turn 13 {}", window(aim, aim, "inside")));
+        let left = n - 1;
+        assert_eq!(line, format!("the K.O. of turn {left} {}", window(aim, aim, "inside")));
         assert_eq!(
             keys,
-            json!({"ko_turn": 13, "t_ko": aim, "t_ko_landed": aim, "ko_window": [48.5, 53.5], "in_ko_window": true})
+            json!({"ko_turn": left, "t_ko": aim, "t_ko_landed": aim, "ko_window": [48.5, 53.5], "in_ko_window": true})
         );
-        // the sample's seed 75: the K.O. counts on turn 13's one, inside the window, though its last pop lands two
-        // eighths later, after it
-        let m = sample(75);
-        let (one, landed) = (m.clock.t_one(13), m.t_ko.expect("a K.O."));
-        assert_eq!(m.ko_turn, Some(13));
-        assert!(
-            landed > 53.0 && (landed - m.clock.eighth(13, 2)).abs() < 1e-9,
-            "{landed}"
-        );
+        // a K.O. counts on its turn's one, though its last pop lands later in the bar
+        let one = |m: &Match| m.ko_turn.map_or(0.0, |n| m.clock.t_one(n));
+        let late = |m: &Match| !went_off(m) && m.t_ko.is_some_and(|t| t > one(m));
+        let m = first(sample, |m| late(m) && in_window(one(m)));
+        let (n, counts, landed) = (m.ko_turn, one(&m), m.t_ko.expect("a K.O."));
         let (line, keys) = ko_report(&m).expect("a K.O.");
-        assert_eq!(line, format!("the K.O. of turn 13 {}", window(one, landed, "inside")));
+        let turn = n.expect("a K.O.");
+        assert_eq!(
+            line,
+            format!("the K.O. of turn {turn} {}", window(counts, landed, "inside"))
+        );
         assert_eq!(
             keys,
-            json!({"ko_turn": 13, "t_ko": one, "t_ko_landed": landed, "ko_window": [48.5, 53.5], "in_ko_window": true})
+            json!({"ko_turn": turn, "t_ko": counts, "t_ko_landed": landed, "ko_window": [48.5, 53.5], "in_ko_window": true})
         );
-        // seed 3's counts on turn 12's one, before the window, though its last pop lands inside it; seed 12's on turn
-        // 14's one, after it
-        for (seed, n, place) in [(3, 12, "before"), (12, 14, "after")] {
-            let m = sample(seed);
-            let (one, landed) = (m.clock.t_one(n), m.t_ko.expect("a K.O."));
-            assert_eq!(m.ko_turn, Some(n), "seed {seed}");
+        // before the window, though its last pop may land inside it, and after it
+        for place in ["before", "after"] {
+            let m = first(sample, |m| {
+                let out = if place == "before" {
+                    one(m) < 48.5
+                } else {
+                    one(m) > 53.5
+                };
+                m.winner.is_some() && !went_off(m) && out
+            });
+            let (n, counts, landed) = (m.ko_turn.expect("a K.O."), one(&m), m.t_ko.expect("a K.O."));
             let (line, keys) = ko_report(&m).expect("a K.O.");
-            assert_eq!(
-                line,
-                format!("the K.O. of turn {n} {}", window(one, landed, place)),
-                "seed {seed}"
-            );
+            assert_eq!(line, format!("the K.O. of turn {n} {}", window(counts, landed, place)));
             assert_eq!(
                 (keys["t_ko"].as_f64(), keys["in_ko_window"].as_bool()),
-                (Some(one), Some(false))
+                (Some(counts), Some(false))
             );
         }
-        assert!(
-            (48.5..=53.5).contains(&sample(3).t_ko.expect("a K.O.")),
-            "seed 3's pop lands in the window"
-        );
-        // a seed with no K.O. has no report
-        assert_eq!(ko_report(&sample(2)), None);
+        // a match with no K.O. has no report
+        assert_eq!(ko_report(&first(sample, |m| m.winner.is_none())), None);
     }
 }

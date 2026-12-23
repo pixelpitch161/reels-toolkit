@@ -21,6 +21,9 @@ pub struct Stand {
     pub ball: usize,
     /// Its middle.
     pub at: P,
+    /// Whether it stands under a dome already as the turn begins: a special that gives domes gives this one none, and
+    /// shows it lock again instead.
+    pub domed: bool,
 }
 
 /// What a shot lands on.
@@ -167,18 +170,24 @@ pub struct Blow {
     pub age: f64,
     /// The same on the video's clock, which runs on while the picture stands still.
     pub now: f64,
+    /// How long the picture stands still on it, seconds: a sixteenth for what lands on the one, 0 for what comes later.
+    /// The ball is pressed that long and let go then: `now - held` is how long ago that was.
+    pub held: f64,
     /// Which eighth of the hit bar it lands on, from 0.
     pub slot: usize,
     /// How hard it hits next to a plain shot: about 0.5 to 1.6.
     pub force: f64,
-    /// How big a blow it is to the ball: what the shared hit's size goes by.
+    /// How big a blow it is to the ball: what the shared hit's size goes by. A special's is never small; the last of
+    /// three or more in a turn is a size up.
     pub size: Size,
     /// The struck ball's own colour: what is chipped off it.
     pub glass: V3,
     /// Whether it hits a ball of the shooter's own side: what it draws is red.
     pub friendly: bool,
-    /// Whether it pops the ball: from then on the ball is gone and its glass flies.
+    /// Whether it pops the ball: from then on the ball is gone and its glass flies. And whether that is the match's last
+    /// pop.
     pub popped: bool,
+    pub last: bool,
     /// Whether a dome took it whole, and broke.
     pub shielded: bool,
 }
@@ -223,6 +232,8 @@ pub struct Given {
     pub what: Wear,
     /// Seconds since it was given (negative before: a wind-up can already build it).
     pub age: f64,
+    /// Seconds since it ended ([`Worn::ended`]): none before, so that what its end leaves on the page can be marked.
+    pub ended: Option<f64>,
 }
 
 /// A wall the turn writes on the page (it rises out of the paper by itself).
@@ -254,7 +265,10 @@ pub struct Strike {
     pub beat: f64,
     /// This turn's own number, for what chance decides: the same in every frame, another in every turn.
     pub seed: u64,
-    /// Which special it is; none for the ordinary attack.
+    /// How long the picture stands still on the one, seconds: a sixteenth, or 0 for a turn in which nothing lands.
+    pub held: f64,
+    /// Which special it is; none for the ordinary attack. For a special that fires the enemy's last one back it is the
+    /// level it copied, whose act draws it.
     pub level: Option<Level>,
     /// The ball that shoots, the side it is on (0 or 1), and its middle.
     pub who: usize,
@@ -326,10 +340,12 @@ impl Strike {
         self.dir() * (lead + speed * self.b)
     }
 
-    /// Where the first of its hits lands, else where it goes: what a blast is drawn round.
+    /// Where the first of its hits lands, or the note that takes its shot stands, else where it goes: what a blast is
+    /// drawn round.
     pub fn spot(&self) -> P {
         (self.marks.first().map(|m| m.at))
             .or(self.blows.first().map(|b| b.at))
+            .or(self.shots.first().filter(|s| s.on == On::Note).map(|s| s.at(1.0).0))
             .unwrap_or(self.to)
     }
 }
@@ -339,6 +355,8 @@ impl Strike {
 pub struct Worn {
     /// What it wears.
     pub what: Wear,
+    /// Which special of the show gave it; none for the ordinary attack.
+    pub level: Option<Level>,
     /// The ball and its middle.
     pub ball: usize,
     pub at: P,
@@ -348,6 +366,11 @@ pub struct Worn {
     pub ended: Option<f64>,
     /// The way the blow that ended it drove (a dome's), if one did.
     pub blow: Option<f64>,
+    /// Seconds until it ends, where the record says when; none once it ended, or for one that lasts to the end.
+    pub left: Option<f64>,
+    /// The middles of the balls that stood when it was given, and how big the page is: where there is room beside it.
+    pub balls: Vec<P>,
+    pub page: P,
     /// The video's time, a beat's length, and beats since the turn's one.
     pub t: f64,
     pub beat: f64,
@@ -356,6 +379,8 @@ pub struct Worn {
     /// The colour of the side that gave it.
     pub col: V3,
     pub dark: V3,
+    /// That side: 0 on the left, which looks right, or 1 on the right.
+    pub side: usize,
 }
 
 /// How long after a state ended its show still draws it, seconds.
@@ -366,9 +391,18 @@ pub(super) fn unit(d: &Draw) -> f64 {
     crate::page::balls::drawn_r(d.z()) / d.z()
 }
 
-/// The turn `k` of the frame `d`, which the video has at `now`, in balls of `u` page units; `None` for a turn nobody
-/// shot in.
-pub(super) fn strike(d: &Draw, now: f64, k: usize, u: f64) -> Option<Strike> {
+/// How long the picture stands still on the one of `turn`, seconds, in bars of `bar`.
+fn stop(turn: &Turn, bar: f64) -> f64 {
+    if crate::page::camera::lands(turn) {
+        bar / 16.0
+    } else {
+        0.0
+    }
+}
+
+/// The turn `k` of the frame `d`, which the video has at `now`, drawn by the act of the level `level`, in balls of `u`
+/// page units; `None` for a turn nobody shot in.
+pub(super) fn strike(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64) -> Option<Strike> {
     let m = d.m();
     let turn = &m.turns[k];
     let who = turn.ball?;
@@ -390,7 +424,7 @@ pub(super) fn strike(d: &Draw, now: f64, k: usize, u: f64) -> Option<Strike> {
         .collect();
     let aim = turn.aim.as_ref().map(|a| to_p(a.x, a.y));
     let mine: Vec<&Landed> = turn.hits.iter().filter(|h| h.from_turn == turn.n).collect();
-    let blows = blows_of(d, now, turn, &mine, me, u);
+    let blows = blows_of(d, now, turn, &mine, u);
     let ahead = if side == 0 { 6.0 } else { -6.0 };
     let middle = |pts: Vec<P>| {
         let n = pts.len() as f64;
@@ -407,9 +441,13 @@ pub(super) fn strike(d: &Draw, now: f64, k: usize, u: f64) -> Option<Strike> {
     let standing = |mine: bool| -> Vec<Stand> {
         (m.balls.iter().enumerate())
             .filter(|(i, b)| {
-                (b.side == turn.side) == mine && d.pic.scene.lives.popped(*i).is_none_or(|t| d.p < t || t >= turn.t_one)
+                (b.side == turn.side) == mine && d.pic.scene.lives.popped(*i, d.p).is_none_or(|t| t >= turn.t_one)
             })
-            .map(|(i, _)| Stand { ball: i, at: ball(i) })
+            .map(|(i, _)| Stand {
+                ball: i,
+                at: ball(i),
+                domed: d.pic.scene.lives.domed(i, turn.t_aim),
+            })
             .collect()
     };
     let ring = ring_of(m, turn).map_or(0.0, |r| r[2]);
@@ -421,10 +459,8 @@ pub(super) fn strike(d: &Draw, now: f64, k: usize, u: f64) -> Option<Strike> {
         b: age / beat,
         beat,
         seed: m.seed.wrapping_mul(0x9E37_79B9).wrapping_add(u64::from(turn.n) * 7919) & 0xFFFF_FFFF,
-        level: match &turn.play {
-            Play::Special { level, .. } => Some(*level),
-            _ => None,
-        },
+        held: stop(turn, d.bar()),
+        level,
         who,
         side,
         me,
@@ -439,11 +475,15 @@ pub(super) fn strike(d: &Draw, now: f64, k: usize, u: f64) -> Option<Strike> {
         marks,
         given: (turn.status.iter())
             .filter_map(|st| {
+                let what = wear(st.what)?;
                 Some(Given {
                     ball: st.ball,
                     at: ball(st.ball),
-                    what: wear(st.what)?,
+                    what,
                     age: d.p - st.t,
+                    ended: (ends(m, d, k, st.ball, what, st.t))
+                        .map(|(t, _)| d.p - t)
+                        .filter(|&s| s >= 0.0),
                 })
             })
             .collect(),
@@ -477,29 +517,49 @@ fn wear(what: StatusKind) -> Option<Wear> {
     })
 }
 
-/// The hits `hits` of the turn `turn`'s shot, its shooter at `me`.
-fn blows_of(d: &Draw, now: f64, turn: &Turn, hits: &[&Landed], me: P, u: f64) -> Vec<Blow> {
+/// The angle at which the hit `h` of the turn `turn`'s shot drives its ball, and whether it comes from above: nothing
+/// flew at the ball over the page. What lands with a blast is driven out from its middle.
+pub(crate) fn driven(m: &Match, turn: &Turn, h: &Landed) -> (f64, bool) {
+    let b = &m.balls[h.ball];
+    let (at, on) = ((b.x, b.y), (h.x, h.y));
+    if dist(on, at) >= 3.0 {
+        return (angle(on, at), false);
+    }
+    let blast = (turn.marks.iter().filter(|mk| mk.r > 30.0))
+        .map(|mk| (mk.x, mk.y))
+        .next();
+    let me = turn.ball.map(|i| (m.balls[i].x, m.balls[i].y));
+    let from = (blast.filter(|&c| dist(c, at) > 0.5)).or(me.filter(|&c| dist(c, at) > 1e-6));
+    (from.map_or(0.0, |c| angle(c, at)), true)
+}
+
+/// How big the hit `h` of the turn `turn`'s shot is to a ball of `all` HP: by the share of it that it takes, and a size
+/// up for the last of three or more. A special's is never small.
+pub(crate) fn size_of(turn: &Turn, h: &Landed, all: f64) -> Size {
+    let share = match h.damage / all.max(1.0) {
+        _ if h.popped => Size::Big,
+        share if share < 0.15 => Size::Small,
+        share if share < 0.35 => Size::Middle,
+        _ => Size::Big,
+    };
+    let own = || turn.hits.iter().filter(|o| o.from_turn == turn.n);
+    let last = own().count() >= 3 && own().next_back().is_some_and(|o| std::ptr::eq(o, h));
+    match (share, last || matches!(turn.play, Play::Special { .. })) {
+        (Size::Small, true) => Size::Middle,
+        (Size::Middle, true) if last => Size::Big,
+        (share, _) => share,
+    }
+}
+
+/// The hits `hits` of the turn `turn`'s shot.
+fn blows_of(d: &Draw, now: f64, turn: &Turn, hits: &[&Landed], u: f64) -> Vec<Blow> {
     let m = d.m();
     let eighth = d.bar() / 8.0;
-    // what lands with a blast is driven out from its middle
-    let blast = (turn.marks.iter().filter(|mk| mk.r > 30.0))
-        .map(|mk| (mk.x / u, mk.y / u))
-        .next();
     (hits.iter().enumerate())
         .map(|(i, h)| {
             let b = &m.balls[h.ball];
             let at = (b.x / u, b.y / u);
-            let on = (h.x / u, h.y / u);
-            let above = dist(on, at) < 3.0 / u;
-            let way = if !above {
-                angle(on, at)
-            } else if let Some(c) = blast.filter(|&c| dist(c, at) > 0.5) {
-                angle(c, at)
-            } else if dist(me, at) > 1e-6 {
-                angle(me, at)
-            } else {
-                0.0
-            };
+            let (way, above) = driven(m, turn, h);
             Blow {
                 i,
                 of: hits.len(),
@@ -510,17 +570,18 @@ fn blows_of(d: &Draw, now: f64, turn: &Turn, hits: &[&Landed], me: P, u: f64) ->
                 above,
                 age: d.p - h.t,
                 now: now - h.t,
+                held: if (h.t - turn.t_one).abs() < 1e-6 {
+                    stop(turn, d.bar())
+                } else {
+                    0.0
+                },
                 slot: ((h.t - turn.t_one) / eighth).round().max(0.0) as usize,
                 force: (h.damage / 110.0).clamp(0.5, 1.6),
-                size: match h.damage / b.hp0.max(1.0) {
-                    _ if h.popped => Size::Big,
-                    share if share < 0.15 => Size::Small,
-                    share if share < 0.35 => Size::Middle,
-                    _ => Size::Big,
-                },
+                size: size_of(turn, h, b.hp0),
                 glass: lifted(d.color(b.side)),
                 friendly: h.friendly,
                 popped: h.popped,
+                last: h.popped && m.t_ko == Some(h.t),
                 shielded: h.shielded,
             }
         })
@@ -531,12 +592,10 @@ fn blows_of(d: &Draw, now: f64, turn: &Turn, hits: &[&Landed], me: P, u: f64) ->
 pub(super) fn late(d: &Draw, now: f64, k: usize, u: f64) -> Vec<Blow> {
     let m = d.m();
     let turn = &m.turns[k];
-    let Some(who) = turn.ball else { return Vec::new() };
-    let me = (m.balls[who].x / u, m.balls[who].y / u);
     let hits: Vec<&Landed> = (m.turns[k + 1..].iter().take(2))
         .flat_map(|later| later.hits.iter().filter(|h| h.from_turn == turn.n))
         .collect();
-    blows_of(d, now, turn, &hits, me, u)
+    blows_of(d, now, turn, &hits, u)
 }
 
 /// What flies in the turn `k`.
@@ -613,9 +672,9 @@ fn times(trace: &Trace, leaves: Leaves, total: f64, one: f64, bar: f64) -> (f64,
     }
 }
 
-/// What balls wear that the turn `k` gave them, from when it was given to [`ENDS_S`] after it ended, with when each was
-/// given it.
-pub(super) fn worn(d: &Draw, now: f64, k: usize, u: f64) -> Vec<(Worn, f64)> {
+/// What balls wear that the turn `k` gave them (by the show's special `level`, if by one), from when it was given to
+/// [`ENDS_S`] after it ended, with when each was given it.
+pub(super) fn worn(d: &Draw, now: f64, k: usize, level: Option<Level>, u: f64) -> Vec<(Worn, f64)> {
     let m = d.m();
     let turn = &m.turns[k];
     let (beat, side) = (d.bar() / 4.0, turn.side);
@@ -631,17 +690,25 @@ pub(super) fn worn(d: &Draw, now: f64, k: usize, u: f64) -> Vec<(Worn, f64)> {
             let b = &m.balls[st.ball];
             let w = Worn {
                 what,
+                level,
                 ball: st.ball,
                 at: (b.x / u, b.y / u),
                 age: d.p - st.t,
                 ended,
                 blow: end.and_then(|(_, way)| way),
+                left: end.map(|(t, _)| t - d.p).filter(|&s| s > 0.0),
+                balls: (m.balls.iter().enumerate())
+                    .filter(|(i, _)| d.pic.scene.lives.popped(*i, d.p).is_none_or(|t| t >= turn.t_one))
+                    .map(|(_, b)| (b.x / u, b.y / u))
+                    .collect(),
+                page: (PAGE_W / u, PAGE_H / u),
                 t: now,
                 beat,
                 b: (d.p - turn.t_one) / beat,
-                seed: m.seed ^ (u64::from(turn.n) * 131 + st.ball as u64),
+                seed: (m.seed ^ (u64::from(turn.n) * 131 + st.ball as u64)) & 0xFFFF_FFFF,
                 col: lifted(d.color(side)),
                 dark: d.pic.art.darks[side.index()].map(f64::from),
+                side: side.index(),
             };
             Some((w, st.t))
         })
@@ -676,7 +743,7 @@ fn ends(m: &Match, d: &Draw, k: usize, ball: usize, what: Wear, t0: f64) -> Opti
         Wear::Shield => by_status.map(|t| (t, hit(&|h| h.shielded).and_then(way))),
         _ => by_status.map(|t| (t, None)),
     };
-    let popped = (d.pic.scene.lives.popped(ball)).filter(|&t| t >= t0);
+    let popped = hit(&|h| h.popped).map(|h| h.t);
     match (end, popped) {
         (Some((t, _)), Some(pop)) if pop < t => Some((pop, None)),
         (None, Some(pop)) => Some((pop, None)),

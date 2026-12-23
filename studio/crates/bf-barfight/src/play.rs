@@ -2,24 +2,27 @@
 //! turn, into its record, a [`Match`].
 //!
 //! The seed's generator draws the balls' spots, then the cover, then the coin toss (side A opens where its draw is
-//! below 0.5), then each turn's brain its jitter, then each shot as it lands its spreads ([`SPREAD`]), one for each
-//! planned hit and then one for each left damage; nothing else draws. Each side's 1000 HP is split over its balls (the
-//! last takes what is left: 333, 333 and 334). The sides take turns from the opener, and turn `n`:
+//! below 0.5), then each turn's brain which of two ways as good it takes, then each shot as it lands its spreads
+//! ([`SPREAD`]), one for each planned hit (but the note that joins a chord, which is a share of them) and then one for each
+//! left damage; nothing else draws. Each side's 1000 HP is split over its balls (the last takes what is left: 333, 333
+//! and 334). The sides take turns from the opener, but ice steals one: the side that ices a ball shoots again at once.
+//! Turn `n`:
 //!
 //! 1. At its aim, the damage left on balls goes off, ball by ball in their order, each in the order it was left: a
-//!    hit of the turn it was left in by the ball that left it, landed as any hit lands ([`apply`]): a dome takes it
-//!    whole and breaks, it takes at most what the ball has, and a ball at 0 pops. Where it leaves a side with no ball,
-//!    the match ends there ([`Play::Over`]).
-//! 2. The side's shooter is its next ball in order from where its order stands, past popped balls and frozen ones,
-//!    which thaw. A side whose live balls are all frozen loses the turn ([`Play::Lost`]), and they all thaw.
+//!    hit of the turn it was left in by the ball that left it; an eighth later its ring reaches the team mates of that
+//!    ball whose edge is within [`BOMB_R`] of its middle, for half. Where it leaves a side with no ball, the match ends
+//!    there ([`Play::Over`]).
+//! 2. The side's shooter is its next ball in order from where its order stands, past popped balls.
 //! 3. The brain ([`decide`]) picks the shot, from the normal attack and the specials ready: the LV2 from the aim at
-//!    0:12 on and the LV3 from 0:24 on, each back on the side's second own turn after the one it fired it on (a lost
-//!    turn counts); the low special once a match, while the side's balls add up to under 250. Every number of the
-//!    shot is times the kit's power, the side's handicap, the fight's damage scale, [`scale`] and 0.6 where the
-//!    shooter is weakened, which spends its weakness.
-//! 4. The shot lands, on the eighths of the hit bar. Each hit, and each damage it leaves, is times a draw between
-//!    0.85 and 1.15. The hit that pops a side's last ball wins the match: nothing the shot would do after that eighth
-//!    happens.
+//!    0:08 on and the LV3 from 0:24 on, each back on the side's second own turn after the one it fired it on, and each at
+//!    most [`CHARGES`] times a match; the low special once a match, while the side's balls add up to under 250. Every
+//!    number of the shot is times the kit's power, the side's handicap, the fight's damage scale, [`scale`], how loud the
+//!    match is ([`LOUD`]) and 0.6 where the shooter is weakened, which spends its weakness.
+//! 4. The shot lands ([`apply`]), on the eighths of the hit bar. Each hit, and each damage it leaves, is times a draw
+//!    between 0.85 and 1.15. A shot on the ball the side's last shot hit rings after it: the chord ([`Chord`]). The hit
+//!    that leaves a side with no ball ends the match, and nothing lands after it: the shooter's own side may be the one,
+//!    where a dome throws the blow back.
+//! 5. At its end the domes of the side that did not shoot fold up, and what was iced before the turn thaws.
 //!
 //! A match that has had all the turns its clock holds ends with no winner.
 
@@ -29,22 +32,23 @@ use bf_core::fightfile::BALLS;
 use bf_core::rng::Generator;
 
 use crate::Side;
-use crate::brain::{Choice, decide, fired_as, ignores_aim};
+use crate::brain::{Choice, Turned, decide, fired_as, ignores_aim};
+use crate::cues;
 use crate::flight::Path;
 use crate::geom::dist;
-use crate::kit::{Form, Level, Special};
+use crate::kit::{Form, Level, Special, Trick};
 use crate::page::{BALL_R, CoverGrid, Owner, cover_pieces, spots};
 use crate::record::{Aim, BallInfo, Bite, Chord, Hit, HitKind, Mark, Match, Play, Status, Turn, Unlock, Write};
 use crate::setup::Setup;
-use crate::shot::{Planned, PlannedHit, Trace, share};
+use crate::shot::{Planned, PlannedBite, PlannedHit, Trace, facing, share, tune_chord};
 use crate::special::SpecialCtx;
 use crate::time::{Clock, HP_SIDE, LOW_UNDER, LV2_AT, LV3_AT, ko_mean};
-use crate::world::{BallState, StatusKind, World, apply};
+use crate::world::{BallState, Landed, StatusKind, World, apply, shells};
 
 /// Each team size's damage next to 3 a side's, the kits' reference (`TEAM[balls - 1]`), tuned in test matches
-/// (`examples/tune.rs`, Task 10): for each team size, the factor whose K.O.s fall most often on the clock's K.O. turn
-/// at the most bar counts and covers, the desk's cover first.
-pub const TEAM: [f64; 4] = [0.8, 1.05, 1.0, 1.05];
+/// (`examples/tune.rs`): for each team size, the factor whose K.O.s fall most often on the clock's K.O. turns at the most
+/// bar counts and covers, the desk's cover first.
+pub const TEAM: [f64; 4] = [0.74, 0.58, 0.58, 0.52];
 /// The turn the kits' numbers are made to K.O. on.
 const KO_TURN: f64 = 13.0;
 /// A weakened shooter's shot: this share of its numbers.
@@ -57,6 +61,17 @@ const RING: f64 = 12.0;
 pub const SPREAD: f64 = 0.15;
 /// The notes of a chord: a side's third shot in a row on one ball closes it.
 const CHORD: u8 = 3;
+/// How hard a turn's shot hits by how loud the match is at its aim ([`Turn::loud`]): *f*, *ff*, *fff*.
+pub const LOUD: [f64; 3] = [1.0, 1.25, 1.5];
+/// How often a side can fire its LV2, and its LV3, in a match: nobody sees the same show a third time.
+pub const CHARGES: u8 = 2;
+/// How far the ring of what goes off on a ball reaches, from its middle to a team mate's edge.
+const BOMB_R: f64 = 100.0;
+/// What the ring of what goes off does to each team mate it reaches: this share of it.
+const BOMB_RING: f64 = 0.5;
+/// Whether a side that pops an enemy ball shoots again at once, once in a row. The owner's word is asked for it, so it is
+/// off.
+const POP_SHOOTS_AGAIN: bool = false;
 
 /// The multiplier on every shot's numbers for a match on `clock` with `balls` a side: 13 (the kits' numbers are made for
 /// a K.O. on turn 13) over the mean of the clock's K.O. turns, times `TEAM[balls - 1]`, a team size outside 1 to 4
@@ -96,6 +111,8 @@ struct Fight<'s> {
     world: World,
     /// Side A's, then side B's.
     sides: [Team; 2],
+    /// The side whose turn is next, and whether it shoots again after its own.
+    next: (Side, bool),
     m: Match,
 }
 
@@ -107,8 +124,8 @@ struct Team {
     at: usize,
     /// How many turns of its own it has had, the one being played included.
     turns: u32,
-    /// The own turns it last fired its LV2 and its LV3 on.
-    fired: [Option<u32>; 2],
+    /// The own turns it last fired its LV2 and its LV3 on, and how often it has fired each.
+    fired: [(Option<u32>, u8); 2],
     /// Whether it has fired its low special.
     low_fired: bool,
     /// The last special it fired, as its kit has it (a copy is a copy).
@@ -117,15 +134,6 @@ struct Team {
     opened: bool,
     /// The ball it is hunting ([`Turn::chord`]).
     chord: Option<Chord>,
-}
-
-/// A hit of a plan as it lands: the hit (its place in the plan's hits), the HP it takes off, whether a dome took it
-/// and whether it popped its ball.
-struct Landed {
-    k: usize,
-    damage: f64,
-    shielded: bool,
-    popped: bool,
 }
 
 impl<'s> Fight<'s> {
@@ -145,6 +153,7 @@ impl<'s> Fight<'s> {
                 y: p.y,
                 hp: hp[usize::from(p.idx)],
                 hp0: hp[usize::from(p.idx)],
+                shells: shells(setup.bar.balls),
                 shield: false,
                 frozen: false,
                 weakened: false,
@@ -155,7 +164,7 @@ impl<'s> Fight<'s> {
             balls: (0..balls.len()).filter(|&i| balls[i].side == side).collect(),
             at: 0,
             turns: 0,
-            fired: [None; 2],
+            fired: [(None, 0); 2],
             low_fired: false,
             last: None,
             opened: false,
@@ -180,6 +189,7 @@ impl<'s> Fight<'s> {
                 cover: CoverGrid::from_pieces(&cover),
             },
             sides,
+            next: (opener, false),
             m: Match {
                 names: setup.names.clone(),
                 seed: setup.seed,
@@ -199,108 +209,170 @@ impl<'s> Fight<'s> {
 
     /// Plays turn `n` into the record: whether the match ended in it.
     fn turn(&mut self, n: u32) -> bool {
-        let clock = &self.setup.clock;
-        let side = if n % 2 == 1 {
-            self.m.opener
-        } else {
-            self.m.opener.other()
-        };
-        let mut turn = Turn::new(n, side, clock);
+        let (side, again) = self.next;
+        let mut turn = Turn::new(n, side, &self.setup.clock);
+        let iced: Vec<usize> = (0..self.world.balls.len())
+            .filter(|&i| self.world.balls[i].frozen)
+            .collect();
         let over = if let Some(loser) = self.go_off(&mut turn) {
             turn.play = Play::Over;
-            self.won(loser.other(), n, turn.t_aim);
+            let t = turn.hits.last().map_or(turn.t_aim, |h| h.t);
+            self.won(loser.other(), n, t);
             true
         } else {
             self.shoot(&mut turn)
         };
+        if !over {
+            self.fold(&mut turn, &iced);
+        }
         // a stable sort: what happened at one time stays in the order it happened
         turn.status.sort_by(|a, b| a.t.total_cmp(&b.t));
         turn.hp = self.world.balls.iter().map(|b| b.hp).collect();
         turn.chord = (self.sides[side.index()].chord).filter(|c| self.world.balls[c.ball].alive());
+        let iced = turn.status.iter().any(|s| s.what == StatusKind::Frozen);
+        let popped = POP_SHOOTS_AGAIN && !again && turn.hits.iter().any(|h| h.popped && !h.friendly);
+        self.next = if iced || popped {
+            (side, true)
+        } else {
+            (side.other(), false)
+        };
         self.m.turns.push(turn);
         over
+    }
+
+    /// The end of `turn` (step 5 of the module's notes): the domes of the side that did not shoot fold up, and the balls
+    /// `iced` before it thaw.
+    fn fold(&mut self, turn: &mut Turn, iced: &[usize]) {
+        for (i, b) in self.world.balls.iter_mut().enumerate() {
+            let dome = b.side != turn.side && mem::replace(&mut b.shield, false);
+            let ice = iced.contains(&i) && mem::replace(&mut b.frozen, false);
+            for what in [
+                dome.then_some(StatusKind::ShieldGone),
+                ice.then_some(StatusKind::Thawed),
+            ] {
+                if let (Some(what), true) = (what, b.alive()) {
+                    turn.status.push(Status {
+                        t: turn.t_end,
+                        ball: i,
+                        what,
+                    });
+                }
+            }
+        }
     }
 
     /// The damage left on balls goes off at the turn's aim (step 1 of the module's notes), into `turn`: the side left
     /// with no ball, where one is.
     fn go_off(&mut self, turn: &mut Turn) -> Option<Side> {
-        for i in 0..self.world.balls.len() {
+        let mut loser = None;
+        'all: for i in 0..self.world.balls.len() {
             for p in mem::take(&mut self.world.balls[i].pending) {
                 let ball = &self.world.balls[i];
                 if !ball.alive() {
                     // an earlier one popped it
                     break;
                 }
-                let (side, by_side) = (ball.side, self.world.balls[p.by].side);
+                let (side, middle) = (ball.side, [ball.x, ball.y]);
+                let blow = |slot, ball, damage, [x, y]: [f64; 2], kind| PlannedHit {
+                    slot,
+                    ball,
+                    damage,
+                    x,
+                    y,
+                    kind,
+                };
+                let mut hits = vec![blow(0, i, p.damage, middle, HitKind::GoesOff)];
+                for (j, mate) in self.world.balls.iter().enumerate() {
+                    let at = [mate.x, mate.y];
+                    if j != i && mate.side == side && dist(middle, at) - BALL_R <= BOMB_R {
+                        hits.push(blow(1, j, BOMB_RING * p.damage, facing(at, middle), HitKind::Ring));
+                    }
+                }
                 let plan = Planned {
-                    hits: vec![PlannedHit {
-                        slot: 0,
-                        ball: i,
-                        damage: p.damage,
-                        x: ball.x,
-                        y: ball.y,
-                        kind: HitKind::GoesOff,
-                    }],
+                    by: p.by,
+                    hits,
                     ..Planned::default()
                 };
                 let owner = Owner {
-                    side: by_side,
+                    side: self.world.balls[p.by].side,
                     turn: p.from_turn,
                     on_purpose: false,
                 };
-                let was = self.total(side);
+                let hp: Vec<f64> = self.world.balls.iter().map(|b| b.hp).collect();
                 let done = apply(&mut self.world, &plan, owner);
-                let shielded = done.status.contains(&(i, StatusKind::ShieldBroken));
-                turn.hits.push(Hit {
-                    t: turn.t_aim,
-                    ball: i,
-                    by: p.by,
-                    from_turn: p.from_turn,
-                    damage: done.dealt[0].1,
-                    friendly: by_side == side,
-                    popped: !done.popped.is_empty(),
-                    shielded,
-                    x: plan.hits[0].x,
-                    y: plan.hits[0].y,
-                    full: p.damage,
-                    kind: HitKind::GoesOff,
-                });
-                if shielded {
-                    turn.status.push(Status {
-                        t: turn.t_aim,
-                        ball: i,
-                        what: StatusKind::ShieldBroken,
-                    });
-                }
-                self.low_unlock(side, was, self.total(side), turn.t_aim);
-                if !self.world.balls.iter().any(|b| b.side == side && b.alive()) {
-                    return Some(side);
+                let from = (turn.t_aim, p.from_turn);
+                loser = self.landed(turn, &done.landed, hp, from, &done.status);
+                if loser.is_some() {
+                    break 'all;
                 }
             }
         }
-        None
+        // (a stable sort: the rings came after all that went off)
+        turn.hits.sort_by(|a, b| a.t.total_cmp(&b.t));
+        loser
     }
 
-    /// The side's shooter shoots (steps 2 to 4 of the module's notes), into `turn`: whether the shot won the match.
+    /// Writes the blows `landed` of the shot of the turn `from.1`, and what changed on balls with them, into `turn`, the
+    /// eighths counted from the time `from.0`; `hp` is every ball's before them. The side left with no ball, where one
+    /// is.
+    fn landed(
+        &mut self,
+        turn: &mut Turn,
+        landed: &[Landed],
+        mut hp: Vec<f64>,
+        from: (f64, u32),
+        status: &[(usize, StatusKind, u8)],
+    ) -> Option<Side> {
+        let eighth = self.setup.clock.bar / 8.0;
+        let at = |slot: u8| from.0 + f64::from(slot) * eighth;
+        let mut ko = None;
+        for l in landed {
+            let h = &l.hit;
+            let side = self.world.balls[h.ball].side;
+            let was = side_total(&self.world, &hp, side);
+            hp[h.ball] -= l.dealt;
+            self.low_unlock(side, was, side_total(&self.world, &hp, side), at(h.slot));
+            // whose blow it was: one a dome threw back is still the shooter's own
+            let shooters = if h.kind == HitKind::ThrownBack {
+                self.world.balls[l.by].side.other()
+            } else {
+                self.world.balls[l.by].side
+            };
+            turn.hits.push(Hit {
+                t: at(h.slot),
+                ball: h.ball,
+                by: l.by,
+                from_turn: from.1,
+                damage: l.dealt,
+                friendly: side == shooters,
+                popped: l.popped,
+                shielded: l.shielded,
+                x: h.x,
+                y: h.y,
+                full: h.damage,
+                kind: h.kind,
+            });
+            if l.popped && !(self.world.balls.iter().zip(&hp)).any(|(b, &hp)| b.side == side && hp > 0.0) {
+                ko = Some(side);
+            }
+        }
+        turn.status.extend(status.iter().map(|&(ball, what, slot)| Status {
+            t: at(slot),
+            ball,
+            what,
+        }));
+        ko
+    }
+
+    /// The side's shooter shoots (steps 2 to 4 of the module's notes), into `turn`: whether the shot ended the match.
     fn shoot(&mut self, turn: &mut Turn) -> bool {
         let team = &mut self.sides[turn.side.index()];
         team.turns += 1;
-        let (shooter, thawed) = team.take(&mut self.world);
-        for ball in thawed {
-            turn.status.push(Status {
-                t: turn.t_aim,
-                ball,
-                what: StatusKind::Thawed,
-            });
-        }
-        let Some(shooter) = shooter else {
-            // a lost turn
-            return false;
-        };
+        let shooter = team.take(&self.world);
         turn.ball = Some(shooter);
         let weakened = self.world.balls[shooter].weakened;
         let (plan, form) = self.pick(turn, shooter, weakened);
-        let won = self.land(turn, shooter, plan, form);
+        let over = self.land(turn, plan, form);
         if weakened {
             // the shot spent its weakness
             self.world.balls[shooter].weakened = false;
@@ -310,7 +382,7 @@ impl<'s> Fight<'s> {
                 what: StatusKind::Recovered,
             });
         }
-        won
+        over
     }
 
     /// The brain picks the shot of the ball `shooter` (step 3 of the module's notes), `weakened` or not: its play and
@@ -320,14 +392,20 @@ impl<'s> Fight<'s> {
         let kit = self.setup.kits[s];
         let avail = self.avail(side, turn.t_aim);
         let ctx = self.ctx(side);
-        let next = self.sides[s].peek(&self.world).filter(|&b| b != shooter);
+        let next = Some(self.sides[s].peek(&self.world)).filter(|&b| b != shooter);
         let weak = if weakened { WEAK } else { 1.0 };
         let dmg = kit.power
             * self.setup.handicap[s]
             * self.setup.dmg_scale
             * scale(&self.setup.clock, self.setup.bar.balls)
+            * LOUD[usize::from(turn.loud).min(LOUD.len() - 1)]
             * weak;
-        let decision = decide(&self.world, side, shooter, kit, &avail, dmg, &ctx, next, &mut self.rng);
+        let turned = Turned {
+            ctx: &ctx,
+            next,
+            chord: self.sides[s].chord,
+        };
+        let decision = decide(&self.world, side, shooter, kit, &avail, dmg, &turned, &mut self.rng);
         let (play, aimed, form) = match decision.choice {
             Choice::Shot { target, .. } => (Play::Shot, Some(target), None),
             Choice::Open { blocked, .. } => (Play::Open, Some(blocked), None),
@@ -358,26 +436,19 @@ impl<'s> Fight<'s> {
         (decision.planned, form)
     }
 
-    /// Lands `plan`, the shot of the ball `shooter` (step 4 of the module's notes), into `turn`, `form` the form of the
-    /// special it fired: whether it won the match.
-    fn land(&mut self, turn: &mut Turn, shooter: usize, mut plan: Planned, form: Option<Form>) -> bool {
+    /// Lands `plan`, the shot of `turn` (step 4 of the module's notes), into it, `form` the form of the special it fired:
+    /// whether it ended the match.
+    fn land(&mut self, turn: &mut Turn, mut plan: Planned, form: Option<Form>) -> bool {
         turn.forecast = turn.aim.as_ref().map(|aim| forecast(&self.world, &plan, aim.ball));
         // each hit's spread, then each left damage's, in the plan's order (the module's notes)
-        for h in &mut plan.hits {
+        for h in plan.hits.iter_mut().filter(|h| !matches!(h.kind, HitKind::Chord(_))) {
             h.damage *= self.rng.uniform(1.0 - SPREAD, 1.0 + SPREAD);
         }
+        tune_chord(&mut plan);
         for (_, p) in &mut plan.pending {
             p.damage *= self.rng.uniform(1.0 - SPREAD, 1.0 + SPREAD);
         }
         let (n, side, s) = (turn.n, turn.side, turn.side.index());
-        let clock = self.setup.clock;
-        // where it wins the match, what it would do after that eighth does not happen
-        let (mut landed, mut ko) = landings(&self.world, &plan);
-        if let Some(slot) = ko.map(|k| plan.hits[landed[k].k].slot)
-            && cut(&mut plan, slot)
-        {
-            (landed, ko) = landings(&self.world, &plan);
-        }
         let owner = Owner {
             side,
             turn: n,
@@ -388,89 +459,47 @@ impl<'s> Fight<'s> {
             let mut cover = self.world.cover.clone();
             turn.opened = plan.bites.iter().any(|b| cover.bite(b.x, b.y, b.r, owner) > 0);
         }
-        let hits_enemy = (landed.iter()).any(|l| self.world.balls[plan.hits[l.k].ball].side != side);
         // the holes as they were before this shot
-        turn.through_hole = hits_enemy && self.sides[s].opened && through_hole(&self.world.cover, &plan.traces, side);
+        let through = self.sides[s].opened && through_hole(&self.world.cover, &plan.traces, side);
 
-        let mut hp: Vec<f64> = self.world.balls.iter().map(|b| b.hp).collect();
+        let hp: Vec<f64> = self.world.balls.iter().map(|b| b.hp).collect();
         let done = apply(&mut self.world, &plan, owner);
-        // when each ball was first hit, and when a dome over it broke
-        let (mut first, mut broke) = (vec![None; hp.len()], vec![None; hp.len()]);
-        for l in &landed {
-            let h = &plan.hits[l.k];
-            debug_assert_eq!(l.damage, done.dealt[l.k].1, "the hits land as `apply` lands them");
-            let t = clock.eighth(n, h.slot);
-            let hit_side = self.world.balls[h.ball].side;
-            let was = side_total(&self.world, &hp, hit_side);
-            hp[h.ball] -= l.damage;
-            self.low_unlock(hit_side, was, side_total(&self.world, &hp, hit_side), t);
-            first[h.ball].get_or_insert(t);
-            if l.shielded {
-                broke[h.ball] = Some(t);
-            }
-            turn.hits.push(Hit {
-                t,
-                ball: h.ball,
-                by: shooter,
-                from_turn: n,
-                damage: l.damage,
-                friendly: hit_side == side,
-                popped: l.popped,
-                shielded: l.shielded,
-                x: h.x,
-                y: h.y,
-                full: h.damage,
-                kind: h.kind,
-            });
+        if let Some((_, slot)) = done.ko {
+            cut(&mut plan, slot);
         }
+        let from = (turn.t_one, n);
+        let loser = self.landed(turn, &done.landed, hp, from, &done.status);
+        turn.through_hole = through && turn.hits.iter().any(|h| h.from_turn == n && !h.friendly);
         self.sides[s].chord = self.chord_after(side, turn);
-        for &(ball, what) in &done.status {
-            let t = match what {
-                // domes go up before the hits
-                StatusKind::Shield => None,
-                StatusKind::ShieldBroken => broke[ball],
-                _ => first[ball],
-            };
-            turn.status.push(Status {
-                t: t.unwrap_or(turn.t_one),
-                ball,
-                what,
-            });
-        }
         self.sides[s].opened |= turn.opened;
-        // the side the K.O. left with no ball, and when
-        let ko = ko.map(|k| {
-            let h = &plan.hits[landed[k].k];
-            (self.world.balls[h.ball].side, clock.eighth(n, h.slot))
-        });
         self.write_down(turn, plan, form);
-        let Some((loser, t_ko)) = ko else {
+        let Some(loser) = loser else {
             return false;
         };
-        self.won(loser.other(), n, t_ko);
+        let t = turn.hits.last().map_or(turn.t_one, |h| h.t);
+        self.won(loser.other(), n, t);
         true
     }
 
-    /// The chord of `side` after its shot `turn`: a note more where the shot hit the chord's ball and left it in, the
-    /// third closing it; else a new one on the first enemy ball it hit and left in; the old one where it hit no enemy
-    /// ball. A blow a dome took hits nobody.
+    /// The chord of `side` after its shot `turn`: a note more where the shot itself hit the chord's ball and left it in,
+    /// the third closing it; else a new one on the first enemy ball it hit and left in; the old one where it hit no enemy
+    /// ball. A blow a dome took hits nobody, and what only flew on to a ball adds no note to its chord.
     fn chord_after(&self, side: Side, turn: &Turn) -> Option<Chord> {
         let old = self.sides[side.index()].chord;
-        let struck: Vec<usize> = (turn.hits.iter())
-            .filter(|h| h.from_turn == turn.n && h.damage > 0.0)
-            .map(|h| h.ball)
-            .filter(|&b| self.world.balls[b].side != side)
-            .collect();
-        if struck.is_empty() {
+        let struck = |h: &&Hit| h.from_turn == turn.n && h.damage > 0.0 && self.world.balls[h.ball].side != side;
+        if !turn.hits.iter().any(|h| struck(&h)) {
             return old;
         }
-        let mut in_play = struck.into_iter().filter(|&b| self.world.balls[b].alive());
+        let in_play = |h: &&Hit| struck(h) && self.world.balls[h.ball].alive();
+        let joined = |c: &Chord| {
+            (turn.hits.iter().filter(in_play)).any(|h| h.ball == c.ball && !matches!(h.kind, HitKind::FlyOn(_)))
+        };
         match old {
-            Some(c) if in_play.clone().any(|b| b == c.ball) => (c.notes + 1 < CHORD).then_some(Chord {
+            Some(c) if joined(&c) => (c.notes + 1 < CHORD).then_some(Chord {
                 notes: c.notes + 1,
                 ..c
             }),
-            _ => in_play.next().map(|ball| Chord { ball, notes: 1 }),
+            _ => (turn.hits.iter().find(in_play)).map(|h| Chord { ball: h.ball, notes: 1 }),
         }
     }
 
@@ -490,12 +519,15 @@ impl<'s> Fight<'s> {
                 .collect();
             return;
         }
+        // how long before it meets a ball a way from the shooter leaves
+        let flies = self.flies(turn, &plan);
         turn.bites = (plan.bites.iter())
             .map(|b| Bite {
-                t: clock.eighth(n, b.slot),
+                t: clock.eighth(n, b.slot) - passing(b) * flies,
                 x: b.x,
                 y: b.y,
                 r: b.r,
+                on_way: b.on_way.is_some(),
             })
             .collect();
         turn.bites.sort_by(|a, b| a.t.total_cmp(&b.t));
@@ -517,13 +549,30 @@ impl<'s> Fight<'s> {
         turn.traces = plan.traces;
     }
 
-    /// The side fired its special `sp` on the own turn it is playing: an LV2 or LV3 rests two own turns, the low
-    /// special is spent, and it is the side's last special.
+    /// How long the shot of `turn`, planned as `plan`, flies from its leaving to its first contact, in seconds: the time
+    /// the page shows it by ([`cues::leaves`]).
+    fn flies(&self, turn: &Turn, plan: &Planned) -> f64 {
+        let (own, enemy) = (self.setup.kits[turn.side.index()], turn.side.other().index());
+        // whose attack it shows, and which of the four: a kit has its specials in the levels' order
+        let (kit, attack) = match &turn.play {
+            Play::Special { level, .. } if own.specials[*level as usize].trick == Some(Trick::Copy) => {
+                let copied = self.sides[enemy].last.map_or(0, |last| last.level as usize + 1);
+                (self.setup.kits[enemy], copied)
+            }
+            Play::Special { level, .. } => (own, *level as usize + 1),
+            _ => (own, 0),
+        };
+        let flight = plan.traces.first().map_or(kit.attack.flight, |t| t.flight);
+        -cues::leaves(kit.fighter, attack, flight) * self.setup.clock.bar / 4.0
+    }
+
+    /// The side fired its special `sp` on the own turn it is playing: an LV2 or LV3 rests two own turns and has a charge
+    /// less, the low special is spent, and it is the side's last special.
     fn fired(&mut self, side: Side, sp: &'static Special) {
         let team = &mut self.sides[side.index()];
         match sp.level {
-            Level::Lv2 => team.fired[0] = Some(team.turns),
-            Level::Lv3 => team.fired[1] = Some(team.turns),
+            Level::Lv2 => team.fired[0] = (Some(team.turns), team.fired[0].1 + 1),
+            Level::Lv3 => team.fired[1] = (Some(team.turns), team.fired[1].1 + 1),
             Level::Low => team.low_fired = true,
         }
         team.last = Some(sp);
@@ -555,7 +604,7 @@ impl<'s> Fight<'s> {
     /// playing.
     fn avail(&self, side: Side, t_aim: f64) -> Vec<Level> {
         let team = &self.sides[side.index()];
-        let back = |fired: Option<u32>| fired.is_none_or(|j| team.turns >= j + 2);
+        let back = |(fired, times): (Option<u32>, u8)| times < CHARGES && fired.is_none_or(|j| team.turns >= j + 2);
         let mut levels = Vec::new();
         if t_aim >= LV2_AT && back(team.fired[0]) {
             levels.push(Level::Lv2);
@@ -573,18 +622,15 @@ impl<'s> Fight<'s> {
     /// enemy's last turn (the damage that went off at its aim included), hit by hit.
     fn ctx(&self, side: Side) -> SpecialCtx {
         let enemy = side.other();
-        let lost = (self.m.turns.iter().rev())
-            .find(|t| t.side == enemy)
-            .map(|t| {
-                (t.hits.iter())
-                    .filter(|h| h.damage > 0.0 && self.world.balls[h.ball].side == side)
-                    .map(|h| (h.ball, h.damage))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let last = self.m.turns.iter().rfind(|t| t.side == enemy);
+        let lost = (last.iter().flat_map(|t| &t.hits))
+            .filter(|h| h.damage > 0.0 && self.world.balls[h.ball].side == side)
+            .map(|h| (h.ball, h.damage))
+            .collect();
         SpecialCtx {
             enemy_last: self.sides[enemy.index()].last,
             lost_last_enemy_turn: lost,
+            enemy_shooter: last.and_then(|t| t.ball),
         }
     }
 
@@ -609,50 +655,41 @@ impl<'s> Fight<'s> {
 }
 
 impl Team {
-    /// The side's shooter for the turn it is playing, and the frozen balls passed over, which thaw: its next live
-    /// ball that is not frozen, from where its order stands, which moves on past it. `None` where every live ball is
-    /// frozen (they all thaw).
-    fn take(&mut self, world: &mut World) -> (Option<usize>, Vec<usize>) {
-        let n = self.balls.len();
-        let mut thawed = Vec::new();
-        for step in 0..n {
-            let place = (self.at + step) % n;
-            let i = self.balls[place];
-            let ball = &mut world.balls[i];
-            if !ball.alive() {
-                continue;
-            }
-            if ball.frozen {
-                ball.frozen = false;
-                thawed.push(i);
-                continue;
-            }
-            self.at = (place + 1) % n;
-            return (Some(i), thawed);
-        }
-        (None, thawed)
+    /// The side's shooter for the turn it is playing: its next live ball from where its order stands, which moves on past
+    /// it.
+    fn take(&mut self, world: &World) -> usize {
+        let i = self.peek(world);
+        let place = self.balls.iter().position(|&b| b == i).unwrap_or(0);
+        self.at = (place + 1) % self.balls.len();
+        i
     }
 
-    /// The ball that would shoot the side's next turn as `world` stands: its next live ball that is not frozen, from
-    /// where its order stands.
-    fn peek(&self, world: &World) -> Option<usize> {
+    /// The ball that would shoot the side's next turn as `world` stands: its next live ball from where its order stands.
+    ///
+    /// # Panics
+    /// When no ball of the side is left: the match is over then.
+    fn peek(&self, world: &World) -> usize {
         let n = self.balls.len();
         (0..n)
             .map(|step| self.balls[(self.at + step) % n])
-            .find(|&i| world.balls[i].alive() && !world.balls[i].frozen)
+            .find(|&i| world.balls[i].alive())
+            .expect("a live ball: the match is not over")
     }
 }
 
-/// What the hits `plan` lands on `ball` can take from it, least and most ([`Turn::forecast`]): their sum, but for the one
-/// a dome over it takes, times the ends of the spread.
+/// How much of its way to its first contact a shot still has before it when it tears the bite `b` in passing: 0 for a bite
+/// where it lands.
+fn passing(b: &PlannedBite) -> f64 {
+    b.on_way.map_or(0.0, |share| 1.0 - share)
+}
+
+/// What the hits `plan` lands on `ball` can take from it, least and most ([`Turn::forecast`]): their sum times the ends of
+/// the spread; nothing where a dome over it takes them.
 fn forecast(world: &World, plan: &Planned, ball: usize) -> [f64; 2] {
-    let mut dome = world.balls[ball].shield || plan.status.contains(&(ball, StatusKind::Shield));
-    let mut hits: Vec<&PlannedHit> = plan.hits.iter().filter(|h| h.ball == ball).collect();
-    hits.sort_by_key(|h| h.slot);
-    let sum: f64 = (hits.iter())
-        .filter(|_| !mem::replace(&mut dome, false))
-        .map(|h| h.damage)
-        .sum();
+    if world.balls[ball].shield && !plan.pierces {
+        return [0.0; 2];
+    }
+    let sum: f64 = plan.hits.iter().filter(|h| h.ball == ball).map(|h| h.damage).sum();
     [sum * (1.0 - SPREAD), sum * (1.0 + SPREAD)]
 }
 
@@ -664,73 +701,12 @@ fn side_total(world: &World, hp: &[f64], side: Side) -> f64 {
         .sum()
 }
 
-/// How the hits of `plan` would land on `world`, worked out as [`apply`] lands them: the plan's domes go up, then its
-/// hits land in slot order (the plan's order within a slot), a dome taking a hit whole and breaking, any other hit
-/// taking at most what its ball has. A hit on a ball that has popped does nothing and is left out. With the place
-/// among them of the hit that leaves a side with no ball, where one does.
-fn landings(world: &World, plan: &Planned) -> (Vec<Landed>, Option<usize>) {
-    let balls = &world.balls;
-    let mut hp: Vec<f64> = balls.iter().map(|b| b.hp).collect();
-    let mut shield: Vec<bool> = balls.iter().map(|b| b.shield).collect();
-    for &(i, what) in &plan.status {
-        if what == StatusKind::Shield && hp[i] > 0.0 {
-            shield[i] = true;
-        }
-    }
-    let mut order: Vec<usize> = (0..plan.hits.len()).collect();
-    order.sort_by_key(|&k| plan.hits[k].slot);
-    let (mut landed, mut ko) = (Vec::with_capacity(order.len()), None);
-    for k in order {
-        let i = plan.hits[k].ball;
-        if hp[i] <= 0.0 {
-            continue;
-        }
-        if mem::replace(&mut shield[i], false) {
-            landed.push(Landed {
-                k,
-                damage: 0.0,
-                shielded: true,
-                popped: false,
-            });
-            continue;
-        }
-        let damage = plan.hits[k].damage.min(hp[i]);
-        hp[i] -= damage;
-        let popped = hp[i] <= 0.0;
-        landed.push(Landed {
-            k,
-            damage,
-            shielded: false,
-            popped,
-        });
-        let side = balls[i].side;
-        if popped && ko.is_none() && !(0..balls.len()).any(|j| balls[j].side == side && hp[j] > 0.0) {
-            ko = Some(landed.len() - 1);
-        }
-    }
-    (landed, ko)
-}
-
-/// Cuts `plan` at the eighth `slot`, where it wins the match: its hits, bites and marks after it go, and so do its
-/// traces' contacts after it (a split's piece or a chain's jump whose contacts all came after it goes whole; the paths
-/// stay as they flew), and what it would do to a ball none of whose hits are left (a freeze, a weakening, damage left
-/// to go off); its domes and heals stay. Whether it cut anything: nothing where the plan does nothing after that
-/// eighth.
-fn cut(plan: &mut Planned, slot: u8) -> bool {
-    let after = plan.hits.iter().any(|h| h.slot > slot)
-        || plan.bites.iter().any(|b| b.slot > slot)
-        || plan.marks.iter().any(|m| m.slot > slot);
-    if !after {
-        return false;
-    }
-    let hit: Vec<usize> = plan.hits.iter().map(|h| h.ball).collect();
-    plan.hits.retain(|h| h.slot <= slot);
+/// Cuts `plan` at the eighth `slot`, where it ended the match, for the record: its bites and marks after it go, and so do
+/// its traces' contacts after it (a way from ball to ball whose contacts all came after it goes whole; the paths stay as
+/// they flew).
+fn cut(plan: &mut Planned, slot: u8) {
     plan.bites.retain(|b| b.slot <= slot);
     plan.marks.retain(|m| m.slot <= slot);
-    let gone = |ball: usize| hit.contains(&ball) && !plan.hits.iter().any(|h| h.ball == ball);
-    plan.status
-        .retain(|&(ball, what)| matches!(what, StatusKind::Shield | StatusKind::Healed(_)) || !gone(ball));
-    plan.pending.retain(|&(ball, _)| !gone(ball));
     let mut own = true;
     plan.traces.retain_mut(|tr| {
         let touched = !tr.contacts.is_empty();
@@ -738,7 +714,6 @@ fn cut(plan: &mut Planned, slot: u8) -> bool {
         // the shot's own way stays: it flew
         mem::replace(&mut own, false) || !touched || !tr.contacts.is_empty()
     });
-    true
 }
 
 /// Whether one of the ways `traces` flies through a hole `side` opened on purpose: a point of its path, up to its last

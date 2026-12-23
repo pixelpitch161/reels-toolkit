@@ -17,15 +17,13 @@
 //!   head drawn as its look's [`Trail`] in capsules of light ([`light_trail`]), thickening toward the head. A burst of
 //!   hits flies one glyph an eighth apart, each landing on its own hit's eighth. Once its way is done a head rests at
 //!   its end and fades from 0.05 s to 0.5 s, and the trail with the last head. Each head lights the page round it and
-//!   glows; so does each hit that lands, for half a second, throwing out nine sparks over 0.6 s ([`sparks`],
-//!   [`lights`]).
+//!   glows ([`lights`]). What a hit does to its ball is the strikes' ([`super::strike`]).
 
 use bf_barfight::kit::{Form, Landing, Trick};
 use bf_barfight::page::CoverPiece;
 use bf_barfight::{Match, Play, Turn};
 use bf_core::dmath;
 
-use super::balls::drawn_r;
 use super::bites::{self, Bites, Tear};
 use super::lit::{Emitter, HB, hash2, lifted};
 use super::looks::{self, Glyph, Pose, ShotLook, Trail, WHITE_HOT, capsule, light_glyph, light_ring};
@@ -303,17 +301,12 @@ const HEAD_GLOW: (f64, f64) = (1.4, 0.2);
 /// TRUMPET's 13); and how far apart they lie, trail units.
 const TRAIL_GLOW: f64 = 1.1;
 const TRAIL_GLOW_EVERY: f64 = 20.0;
-/// How long a hit's sparks fly, seconds; how many it throws; the turn from one to the next (radians); and their
+/// How long a splash's sparks fly, seconds; how many it throws; the turn from one to the next (radians); and their
 /// white (look spike 2's).
 const SPARK_S: f64 = 0.6;
 const SPARKS: u32 = 9;
 const SPARK_STEP: f64 = 0.7;
 const SPARK_WHITE: V3 = [255.0, 250.0, 230.0];
-/// How long a hit lights the page round it, and how long it flashes (seconds); its light's reach (page units) and
-/// strength, a share of its hitter's colour over 255 and a floor (look spike 2's).
-const HIT_LIGHT_S: f64 = 0.5;
-const HIT_FLASH_S: f64 = 0.2;
-const HIT_LIGHT: (f64, f64, f64) = (55.0, 0.35, 0.15);
 
 /// A way of the turn's shot at the picture's time, as its light draws it ([`flights`]).
 struct Flight {
@@ -414,16 +407,12 @@ fn old_flights(d: &Draw, k: usize, struck: &Struck) -> Vec<Flight> {
     if struck.draws(k) { Vec::new() } else { flights(d, k) }
 }
 
-/// The light of the turn `k`'s shots at the picture's time ([`flights`]), and its hits' sparks, added to `arr`: each
-/// way's trail ([`light_trail`]) up to behind its lead head, thinning over its last [`CLEAR`] head sizes as drawn; each
-/// head its glyph in light at its look's size (at its form's scale; a giant's is a big one, [`Pose::big`]) through the
-/// zoom, no smaller than through [`HEAD_Z`] ([`head_px`], [`Pose::of_shot`]); each hit's sparks for 0.6 s from its
-/// landing ([`sparks`]), in its hitter's colour.
-///
-/// What a show draws ([`Struck`]) is left out: the turn's ways if one draws the turn, a hit if one draws the turn it was
-/// shot in.
+/// The light of the turn `k`'s shots at the picture's time ([`flights`]), added to `arr`: each way's trail
+/// ([`light_trail`]) up to behind its lead head, thinning over its last [`CLEAR`] head sizes as drawn; each head its
+/// glyph in light at its look's size (at its form's scale; a giant's is a big one, [`Pose::big`]) through the zoom, no
+/// smaller than through [`HEAD_Z`] ([`head_px`], [`Pose::of_shot`]). A turn a show draws ([`Struck`]) is left out.
 pub(crate) fn fly(arr: &mut Img<f32>, d: &Draw, k: usize, struck: &Struck) {
-    let (m, z) = (d.m(), d.z());
+    let z = d.z();
     for f in old_flights(d, k, struck) {
         // trail units: page units for a shot of the spike's size, whose head is SPIKE_SIZE of them big
         let unit = f.size / SPIKE_SIZE;
@@ -441,13 +430,6 @@ pub(crate) fn fly(arr: &mut Img<f32>, d: &Draw, k: usize, struck: &Struck) {
             looks::light_posed(arr, f.look.glyph, Pose { big, ..pose }, f.col, h.fade);
         }
     }
-    for (i, h) in m.turns[k].hits.iter().enumerate() {
-        let age = d.p - h.t;
-        if (0.0..SPARK_S).contains(&age) && !struck.hits(&m.turns, h.from_turn) {
-            let col = lifted(d.color(m.balls[h.by].side));
-            sparks(arr, d.at(h.x, h.y), age, col, hit_seed(m, k, i), drawn_r(z));
-        }
-    }
 }
 
 /// The glow round a head drawn `size` pixels big at the screen point `c`, in its side's colour `col` made paler, as
@@ -462,26 +444,16 @@ pub(crate) fn head_glow(c: (f64, f64), size: f64, col: V3, k: f64) -> Glow {
     }
 }
 
-/// The light the turn `k`'s shots and hits give at the picture's time, at its own strength ([`super::lit::World::new`]
-/// makes it as strong as the mood's `glow_k`; look spike 2's but the head's glow): each head ([`flights`]) a light
-/// [`HB`] over it, reaching 45 units, its colour over 255 times 0.35 and 0.08 more, as much as it shows, added to
-/// `heads` (the paper eases it off, [`super::lit::BURN`]), and a glow round it 1.4 times its size as drawn
-/// ([`head_px`]) in its colour made paler, a fifth as strong as it shows ([`head_glow`]); along each trail a glow every
-/// 20 trail units, 1.1 times the shot's size, as strong as 0.22 times how near the head it lies; each hit for half a
-/// second a light [`HB`] over where it landed, reaching 55 units, its hitter's colour over 255 times 0.35 and 0.15
-/// more, fading as `(1 - age / 0.5)^2`, added to `emitters`, and for a fifth of a second a flash 1.5 drawn ball radii
-/// round and a white core 0.5 round, fading out. The glows go to `glows`.
+/// The light the turn `k`'s shots give at the picture's time, at its own strength ([`super::lit::World::new`] makes it
+/// as strong as the mood's `glow_k`; look spike 2's but the head's glow): each head ([`flights`]) a light [`HB`] over
+/// it, reaching 45 units, its colour over 255 times 0.35 and 0.08 more, as much as it shows, added to `heads` (the
+/// paper eases it off, [`super::lit::BURN`]), and a glow round it 1.4 times its size as drawn ([`head_px`]) in its
+/// colour made paler, a fifth as strong as it shows ([`head_glow`]); along each trail a glow every 20 trail units, 1.1
+/// times the shot's size, as strong as 0.22 times how near the head it lies. The glows go to `glows`.
 ///
 /// What a show draws is left out, as [`fly`] leaves it out.
-pub(crate) fn lights(
-    d: &Draw,
-    k: usize,
-    struck: &Struck,
-    heads: &mut Vec<Emitter>,
-    emitters: &mut Vec<Emitter>,
-    glows: &mut Vec<Glow>,
-) {
-    let (m, z) = (d.m(), d.z());
+pub(crate) fn lights(d: &Draw, k: usize, struck: &Struck, heads: &mut Vec<Emitter>, glows: &mut Vec<Glow>) {
+    let z = d.z();
     for f in old_flights(d, k, struck) {
         let size = f.size * z;
         let drawn = head_px(f.size, z);
@@ -517,44 +489,6 @@ pub(crate) fn lights(
             j += 1;
         }
     }
-    let rp = drawn_r(z);
-    for h in m.turns[k].hits.iter().filter(|h| !struck.hits(&m.turns, h.from_turn)) {
-        let age = d.p - h.t;
-        let col = lifted(d.color(m.balls[h.by].side));
-        if (0.0..HIT_LIGHT_S).contains(&age) {
-            let k = (1.0 - age / HIT_LIGHT_S) * (1.0 - age / HIT_LIGHT_S);
-            emitters.push(Emitter {
-                at: [h.x, h.y, HB],
-                rgb: col.map(|c| (c / 255.0 * HIT_LIGHT.1 + HIT_LIGHT.2) * k),
-                r: HIT_LIGHT.0,
-            });
-        }
-        if (0.0..HIT_FLASH_S).contains(&age) {
-            let (x, y) = d.at(h.x, h.y);
-            let kf = 1.0 - age / HIT_FLASH_S;
-            // look spike 2's 0.9 and 0.3 of Boxing's world unit at the ball's size ([`R_BALL`]): 1.5 and 0.5 radii
-            let ff = rp / R_BALL;
-            glows.push(Glow {
-                x,
-                y,
-                r: 0.9 * ff,
-                col: col.map(|c| c * 0.7 + 70.0),
-                inten: 0.40 * kf,
-            });
-            glows.push(Glow {
-                x,
-                y,
-                r: 0.3 * ff,
-                col: [255.0; 3],
-                inten: 0.35 * kf,
-            });
-        }
-    }
-}
-
-/// The seed of the turn `k`'s `i`th hit's sparks in the match `m`.
-fn hit_seed(m: &Match, k: usize, i: usize) -> u64 {
-    m.seed ^ ((k as u64) << 32) ^ (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
 /// The page point `s` page units along the trail `pts` (page points with how far along their way each lies, oldest
@@ -571,7 +505,7 @@ fn along(pts: &[([f64; 2], f64)], s: f64) -> [f64; 2] {
     }
 }
 
-/// A hit's sparks in light, added to `arr` (look spike 2's): `age` seconds after it landed on the screen point `at`,
+/// A splash's sparks in light, added to `arr` (look spike 2's): `age` seconds after it landed on the screen point `at`,
 /// for 0.6 s and never after, nine sparks flying out from it and fading, each a white capsule 0.8 pixels round in a
 /// halo of `col` 1.8 round; they fly as far from it as Boxing's do from its ball, for a ball drawn `rp` pixels round.
 /// Where they point turns with `seed`. Every time is in seconds, so a picture at any frame rate draws the same sparks
