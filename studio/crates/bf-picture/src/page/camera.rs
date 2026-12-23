@@ -195,15 +195,9 @@ pub(crate) fn landing(m: &Match, turn: &Turn) -> Option<[f64; 2]> {
         .or_else(|| turn.bites.iter().find(|b| b.t == turn.t_one).map(|b| [b.x, b.y]))
 }
 
-/// The turn of the K.O. of the match `m`, where it has one, and the winner the camera goes to after it: the ball whose
-/// blow popped the last one, or, where that ball is gone or is one of the losers' own, the nearest of the winners that
-/// still stands.
-pub(super) fn ko_by(m: &Match) -> Option<(&Turn, usize)> {
-    let k = ko(m)?;
-    Some((k.turn, k.winner))
-}
-
-/// The K.O.: its turn, when it landed, the ball it popped and the winner's ball that is shown after it.
+/// The K.O.: its turn, when it landed, the ball it popped and the winner's ball the camera goes to after it: the one whose
+/// blow popped the last ball, or, where that is gone or is one of the losers' own, the nearest of the winners that still
+/// stands.
 struct Ko<'m> {
     turn: &'m Turn,
     t: f64,
