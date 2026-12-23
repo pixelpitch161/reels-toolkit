@@ -2,7 +2,8 @@
 //!
 //! It won: the beaten enemy is a round black bomb with the last fold of the fuse on it. The Electric walks away from it, toward
 //! us, a step a beat; both its lenses show what happens behind it. It does not look. A few beats later it thinks that nobody
-//! sees it, and does; there is nothing any more; and then the last piece comes down on its head.
+//! sees it, and does; there is nothing any more; and then the last piece comes down on its head. It stays cool and nods along
+//! with its own solo.
 //!
 //! It lost: its neck lies on the floor, and its glasses come down on the winner's nose. Far away there is a flash, and it is four
 //! beats before anybody hears it.
@@ -136,6 +137,17 @@ impl Walk {
         mix2(self.me.0, self.me.1, self.along(t, beat).0)
     }
 
+    /// How deep it nods to the beat (0 to 1), from when its glasses have gleamed until its enemy is put together again.
+    fn nod(&self, t: f64, beat: f64) -> f64 {
+        let Some([_, _, c]) = self.won.looks else { return 0.0 };
+        let b = (t - c) / beat - 3.0;
+        if b < 0.0 || t >= self.till + 0.3 {
+            return 0.0;
+        }
+        let u = b.fract();
+        ss(0.0, 0.14, u) * (1.0 - ss(0.22, 0.8, u))
+    }
+
     /// How its ball is drawn, and where.
     pub(super) fn me(&self, t: f64, beat: f64) -> (W2, Ball) {
         let u = self.along(t, beat).1;
@@ -144,6 +156,7 @@ impl Walk {
         if let Some(l) = self.won.looks {
             b.off.1 -= 1.5 * spring(t - l[2], 6.0, 8.0) * f64::from(u8::from(t >= l[2]));
         }
+        b.off.1 -= 2.0 * self.nod(t, beat);
         (self.at(t, beat), b)
     }
 
@@ -204,7 +217,8 @@ pub(super) fn stance(s: &Scene<'_>, w: &Walk, out: &mut Stance) {
         let home = 1.0 - ss(w.till, w.till + 0.6, t);
         out.tilt = (-0.34 * away + 0.10 * spring(age, 4.0, 6.0)) * home;
         out.glasses = Glasses::On(4.0 * home);
-        out.neck += 0.22 * away * spring(age, 3.0, 4.5);
+        out.neck += 0.22 * away * spring(age, 3.0, 4.5) - 0.13 * away * w.nod(t, beat);
+        out.tilt -= 0.07 * away * w.nod(t, beat);
         out.glint = (0.75..1.1).contains(&age);
     }
 }
