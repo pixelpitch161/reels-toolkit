@@ -11,9 +11,13 @@
 //! - Its height is the mask box-blurred at a radius of 2 samples, twice; its soft copy, for the notes' shadows and
 //!   their ambient occlusion, at a radius of 5, three times. Each reads 0 to 1.
 //!
-//! [`Relief::new`] makes the printed mask and each step's samples once; [`Relief::at`] works a frame's [`Fields`] out
-//! inside the page rectangle the frame sees, padded by the blurs' reach. The blurs add whole numbers, so a frame's
-//! fields are the whole page's to the bit, whatever rectangle it asks for, in any order and on any thread.
+//! [`Relief::new`] makes the printed mask and each step's samples once. The cover changes only a few dozen times in a
+//! video, so [`Relief::at`] keeps the whole page's blurs of the last states it was asked for, and works them out anew
+//! only while a piece is being written, inside the page rectangle the frame sees, padded by the blurs' reach. The blurs
+//! add whole numbers, so a frame's fields are the whole page's to the bit, whatever rectangle it asks for, in any order
+//! and on any thread.
+
+use std::sync::{Arc, Mutex, PoisonError};
 
 use bf_barfight::Match;
 use bf_barfight::page::{BALL_R, CoverPiece, PAGE_H, PAGE_W};
@@ -26,11 +30,11 @@ use crate::config::ease;
 /// Samples a page unit.
 pub(crate) const FS: f64 = 2.0;
 /// How high the ink stands at its full height, in page units.
-pub(crate) const NOTE_H: f64 = 9.0;
+pub(crate) const NOTE_H: f64 = 8.5;
 /// How steeply the ink's normal leans for its height's slope.
-pub(crate) const BEVEL_K: f64 = 9.0;
-/// The ink's colour before light.
-pub(crate) const INK_ALB: [f64; 3] = [26.0, 22.0, 34.0];
+pub(crate) const BEVEL_K: f64 = 10.0;
+/// The ink's colour before light: black lacquer.
+pub(crate) const INK_ALB: [f64; 3] = [24.0, 17.0, 38.0];
 
 /// The page's samples across and down.
 const COLS: usize = (PAGE_W * FS) as usize;
@@ -43,6 +47,8 @@ const SOFT: (usize, usize) = (5, 3);
 const REACH: usize = SOFT.0 * SOFT.1;
 /// A full sample of ink.
 const FULL: u8 = 255;
+/// How many states of the whole page's blurs are kept: the frames of a video are drawn in order, a few at a time.
+const KEPT: usize = 3;
 /// A rest's glyph: its size, a share of the ball's radius (as [`super::balls`] draws it); its stroke's half width, a
 /// share of its size, and the half of its ink edge (page units).
 const REST_SIZE: f64 = 0.8;
@@ -138,6 +144,8 @@ pub(crate) struct Relief {
     rests: Vec<(f64, Runs)>,
     /// An eighth of a bar, in seconds: how long a piece takes to be written.
     eighth: f64,
+    /// The whole page's blurs in the last states a frame asked for ([`Relief::state`]).
+    kept: Mutex<Vec<(usize, Arc<Sums>)>>,
 }
 
 impl Relief {
@@ -182,27 +190,70 @@ impl Relief {
             steps,
             rests,
             eighth: m.clock.bar / 8.0,
+            kept: Mutex::new(Vec::new()),
         }
     }
 
     /// The fields of the relief at the picture's time `p` within the page rectangle `rect` (left, top, right and
     /// bottom, page units): the mask as the steps due by then left it, with the pieces being written and the rests
-    /// standing, and its height and soft copy, worked out within `rect` padded by the blurs' reach. They are the whole
-    /// page's within `rect`; outside it everything reads as bare paper.
+    /// standing, and its height and soft copy. They are the whole page's within `rect`; outside it everything reads as
+    /// bare paper.
     pub(crate) fn at(&self, p: f64, rect: [f64; 4]) -> Fields {
         let [x0, y0, x1, y1] = rect;
         let (x0, x1, y0, y1) = (x0.min(x1), x0.max(x1), y0.min(y1), y0.max(y1));
-        // the samples a lookup in the rectangle reads, and the mask the blurs need round them
+        // the samples a lookup in the rectangle reads
         let Some(valid) = cut(x0 * FS - 0.5, y0 * FS - 0.5, x1 * FS - 0.5, y1 * FS - 0.5) else {
             return Fields::empty();
         };
-        let near = [
-            valid[0].saturating_sub(REACH),
-            valid[1].saturating_sub(REACH),
-            (valid[2] + REACH).min(COLS),
-            (valid[3] + REACH).min(ROWS),
-        ];
-        Fields::of(valid, near, &self.mask(p, near))
+        let sums = match self.state(p) {
+            Some(state) => self.kept(state, p),
+            None => {
+                // the mask the blurs need round them
+                let near = [
+                    valid[0].saturating_sub(REACH),
+                    valid[1].saturating_sub(REACH),
+                    (valid[2] + REACH).min(COLS),
+                    (valid[3] + REACH).min(ROWS),
+                ];
+                Arc::new(Sums::of(near, &self.mask(p, near)))
+            }
+        };
+        Fields { valid, sums }
+    }
+
+    /// How many of the page's steps and rests are done at the picture's time `p`, which says all there is to know of the
+    /// cover while nothing is being written; `None` while a piece is.
+    fn state(&self, p: f64) -> Option<usize> {
+        let mut done = self.rests.iter().filter(|(t, _)| *t <= p).count();
+        for step in &self.steps {
+            match step {
+                Step::Tear { t, .. } if *t <= p => done += 1,
+                Step::Write { t, .. } if *t + self.eighth <= p => done += 1,
+                Step::Write { t, .. } if *t <= p => return None,
+                _ => {}
+            }
+        }
+        Some(done)
+    }
+
+    /// The whole page's blurs in the state `state` ([`Relief::state`]), which it has at the picture's time `p`: those
+    /// kept from a frame before, or worked out and kept.
+    fn kept(&self, state: usize, p: f64) -> Arc<Sums> {
+        let found = |kept: &[(usize, Arc<Sums>)]| kept.iter().find(|(k, _)| *k == state).map(|(_, s)| s.clone());
+        if let Some(sums) = found(&self.kept.lock().unwrap_or_else(PoisonError::into_inner)) {
+            return sums;
+        }
+        let page = [0, 0, COLS, ROWS];
+        let sums = Arc::new(Sums::of(page, &self.mask(p, page)));
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(sums) = found(&kept) {
+            return sums;
+        }
+        if kept.len() >= KEPT {
+            kept.remove(0);
+        }
+        kept.push((state, sums.clone()));
+        sums
     }
 
     /// The mask at the picture's time `p` within the box `near` (columns and rows, the first and one past the last),
@@ -278,7 +329,12 @@ fn rest_runs(cx: f64, cy: f64) -> Runs {
 pub(crate) struct Fields {
     /// The samples it answers for (columns and rows, the first and one past the last): the frame's rectangle.
     valid: [usize; 4],
-    /// The samples it holds: the ink near the valid ones, with the blurs' reach round it. Every other sample is 0.
+    sums: Arc<Sums>,
+}
+
+/// The mask of a stretch of the page and its blurs, as whole sums.
+struct Sums {
+    /// The samples it holds: the ink of the stretch, with the blurs' reach round it. Every other sample is 0.
     held: [usize; 4],
     mask: Vec<u8>,
     height: Vec<u32>,
@@ -290,11 +346,10 @@ pub(crate) struct Fields {
 const HEIGHT_FULL: f64 = 255.0 * 625.0;
 const SOFT_FULL: f64 = 255.0 * 1_771_561.0;
 
-impl Fields {
-    /// Fields that see no page: bare paper everywhere.
-    fn empty() -> Fields {
-        Fields {
-            valid: [0; 4],
+impl Sums {
+    /// No ink at all.
+    fn empty() -> Sums {
+        Sums {
             held: [0; 4],
             mask: Vec::new(),
             height: Vec::new(),
@@ -302,9 +357,9 @@ impl Fields {
         }
     }
 
-    /// The fields of `mask` (the samples of the box `near`, row by row) for the samples `valid`: the ink's box within
-    /// `near`, and the blurs over it and their reach (the samples past its edges 0, as past the page's).
-    fn of(valid: [usize; 4], near: [usize; 4], mask: &[u8]) -> Fields {
+    /// The blurs of `mask` (the samples of the box `near`, row by row): over the ink's box within `near` and their reach
+    /// round it (the samples past its edges 0, as past the page's).
+    fn of(near: [usize; 4], mask: &[u8]) -> Sums {
         let w = near[2] - near[0];
         // the box of the ink
         let (mut lo, mut hi) = ([usize::MAX; 2], [0; 2]);
@@ -315,10 +370,7 @@ impl Fields {
             }
         }
         if lo[0] == usize::MAX {
-            return Fields {
-                valid,
-                ..Fields::empty()
-            };
+            return Sums::empty();
         }
         let held = [
             (near[0] + lo[0]).saturating_sub(REACH).max(near[0]),
@@ -333,50 +385,64 @@ impl Fields {
             held_mask.extend_from_slice(&mask[at..at + hw]);
         }
         let wide: Vec<u32> = held_mask.iter().map(|&v| u32::from(v)).collect();
-        Fields {
-            valid,
+        Sums {
             held,
             height: blurred(&wide, hw, hh, HEIGHT),
             soft: blurred(&wide, hw, hh, SOFT),
             mask: held_mask,
         }
     }
+}
+
+impl Fields {
+    /// Fields that see no page: bare paper everywhere.
+    fn empty() -> Fields {
+        Fields {
+            valid: [0; 4],
+            sums: Arc::new(Sums::empty()),
+        }
+    }
 
     /// Whether the page point (`x`, `y`) is ink: the mask there, between its samples, half full or more.
     pub(crate) fn ink(&self, x: f64, y: f64) -> bool {
-        self.lerp(&self.mask, x, y) >= f64::from(FULL) / 2.0
+        self.lerp(&self.sums.mask, x, y) >= f64::from(FULL) / 2.0
     }
 
     /// How high the ink stands at the page point (`x`, `y`), from 0 to 1.
     pub(crate) fn height(&self, x: f64, y: f64) -> f64 {
-        self.lerp(&self.height, x, y) / HEIGHT_FULL
+        self.lerp(&self.sums.height, x, y) / HEIGHT_FULL
     }
 
     /// The soft copy of the ink at the page point (`x`, `y`), from 0 to 1: how much ink lies round it, the nearer the
     /// more.
     pub(crate) fn soft(&self, x: f64, y: f64) -> f64 {
-        self.lerp(&self.soft, x, y) / SOFT_FULL
+        self.lerp(&self.sums.soft, x, y) / SOFT_FULL
     }
 
     /// The samples `v` (of the held box, row by row) at the page point (`x`, `y`), between the four round it; 0 past
     /// the valid samples and the held ones.
     fn lerp<T: Copy + Into<f64>>(&self, v: &[T], x: f64, y: f64) -> f64 {
         let (fx, fy) = (x * FS - 0.5, y * FS - 0.5);
-        if !(fx.is_finite() && fy.is_finite()) {
+        let ([v0, w0, v1, w1], [h0, k0, h1, k1]) = (self.valid, self.sums.held);
+        // off all it answers for: nothing (and nothing for a point that is no number)
+        let (left, top) = (v0.max(h0) as f64 - 1.0, w0.max(k0) as f64 - 1.0);
+        let (right, foot) = (v1.min(h1) as f64, w1.min(k1) as f64);
+        if !(fx >= left && fy >= top && fx < right && fy < foot) {
             return 0.0;
         }
-        let (i, j) = (fx.floor(), fy.floor());
-        let (ax, ay) = (fx - i, fy - j);
-        let at = |i: f64, j: f64| -> f64 {
-            let inside = |n: f64, a: usize, b: usize| n >= a as f64 && n < b as f64;
-            let ([v0, w0, v1, w1], [h0, k0, h1, k1]) = (self.valid, self.held);
-            if !(inside(i, v0, v1) && inside(j, w0, w1) && inside(i, h0, h1) && inside(j, k0, k1)) {
+        // rounded down (a cast rounds toward 0)
+        let (i, j) = ((fx + 1.0) as usize, (fy + 1.0) as usize);
+        let (ax, ay) = (fx + 1.0 - i as f64, fy + 1.0 - j as f64);
+        // `i` and `j` count from one before the page's first sample
+        let at = |i: usize, j: usize| -> f64 {
+            let inside = |n: usize, a: usize, b: usize| n > a && n <= b;
+            if !(inside(i, v0.max(h0), v1.min(h1)) && inside(j, w0.max(k0), w1.min(k1))) {
                 return 0.0;
             }
-            v[(j as usize - k0) * (h1 - h0) + i as usize - h0].into()
+            v[(j - 1 - k0) * (h1 - h0) + i - 1 - h0].into()
         };
-        let top = at(i, j) * (1.0 - ax) + at(i + 1.0, j) * ax;
-        let bottom = at(i, j + 1.0) * (1.0 - ax) + at(i + 1.0, j + 1.0) * ax;
+        let top = at(i, j) * (1.0 - ax) + at(i + 1, j) * ax;
+        let bottom = at(i, j + 1) * (1.0 - ax) + at(i + 1, j + 1) * ax;
         top * (1.0 - ay) + bottom * ay
     }
 }

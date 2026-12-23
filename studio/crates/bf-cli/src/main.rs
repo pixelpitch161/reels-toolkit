@@ -639,6 +639,20 @@ pub(crate) mod bar_matches {
         ff.handicap = vec![1.0, 1.0];
         crate::bar_match(&ff, &path, seed, true).expect("CORNET against TUBA is fought")
     }
+
+    /// The first of the matches `of` makes, seed by seed, that is as `wanted`. (No seeds are pinned: they would change
+    /// with every number of the rules.)
+    pub fn first(of: fn(u64) -> Match, wanted: impl Fn(&Match) -> bool) -> Match {
+        (1..3000)
+            .map(of)
+            .find(wanted)
+            .expect("one of 3000 matches is like that")
+    }
+
+    /// Whether the damage left on a ball ended the match `m`, going off at a turn's aim.
+    pub fn went_off(m: &Match) -> bool {
+        m.turns.last().is_some_and(|t| t.play == bf_barfight::Play::Over)
+    }
 }
 
 #[cfg(test)]
