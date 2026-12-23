@@ -218,10 +218,15 @@ fn against(side: [&str; 2], foes: [&str; 2]) -> FightFile {
     ff
 }
 
-/// Two of `name` against two TUBAs, from the first seed where one of them plays `slot` and that hurts somebody, or plays it
-/// at all; and when it strikes, in seconds.
+/// Two of `name` against two TUBAs, or against others where they never play `slot`: see [`played_against`].
 fn played(name: &str, slot: Slot) -> Option<(FightFile, Match, f64)> {
-    let foe = if name == "TUBA" { "TROMBONE" } else { "TUBA" };
+    let mut foes = ["TUBA", "TROMBONE", "FLUTE"].into_iter().filter(|&foe| foe != name);
+    foes.find_map(|foe| played_against(name, foe, slot))
+}
+
+/// Two of `name` against two of `foe`, from the first seed where one of them plays `slot` and that hurts somebody, or plays
+/// it at all; and when it strikes, in seconds.
+fn played_against(name: &str, foe: &str, slot: Slot) -> Option<(FightFile, Match, f64)> {
     let ff = against([name; 2], [foe; 2]);
     let setup = Setup::from_fight_file(&ff, 0).expect("the set-up");
     let mut any = None;
