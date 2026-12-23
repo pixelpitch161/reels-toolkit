@@ -909,7 +909,9 @@ impl Look for BassDrumLook {
     }
 
     fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
-        self.kick.as_ref().map_or_else(Vec::new, |k| k.before_rings(p, f, depth))
+        self.kick
+            .as_ref()
+            .map_or_else(Vec::new, |k| k.before_rings(p, f, depth))
     }
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {

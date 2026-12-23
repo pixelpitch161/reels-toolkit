@@ -162,7 +162,6 @@ pub(super) struct Card {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Header {
     pub chip: f64,
-    pub from: W2,
     pub under: W2,
     pub boom: f64,
     /// The rest is there once it has come to the BOOM.
@@ -359,7 +358,6 @@ impl Show {
             }),
             "bdh_chip" => self.heads.push(Header {
                 chip: e.t,
-                from: at(3),
                 under: at(5),
                 boom: e.f(7),
                 hit: None,
@@ -497,12 +495,5 @@ impl Show {
     /// The penalty under way at `t`.
     pub fn penalty(&self, t: f64) -> Option<&Penalty> {
         self.pens.iter().find(|q| t >= q.t && t < q.end)
-    }
-
-    /// The header under way at `t`.
-    pub fn header(&self, t: f64) -> Option<&Header> {
-        self.heads
-            .iter()
-            .find(|h| t >= h.chip && t < h.hit.map_or(h.boom, |s| s.down))
     }
 }

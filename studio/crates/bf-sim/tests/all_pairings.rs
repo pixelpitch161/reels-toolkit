@@ -38,11 +38,12 @@ const ROPES: f64 = 3.0;
 /// one second; the longest of 96,000 fights was 18.
 const STAYS: usize = 30;
 /// The fighters with a move that takes them out over the ropes for longer: the stage dive, the wrecking ball's swing,
-/// the satellite, and the serpent's head round an enemy that stands at them.
-const GOES_OUT: [&str; 4] = ["TENOR SAX", "BARI SAX", "ALTO SAX", "OPHICLEIDE"];
+/// the satellite, the serpent's head round an enemy that stands at them, and the penalty taker's run-up.
+const GOES_OUT: [&str; 5] = ["TENOR SAX", "BARI SAX", "ALTO SAX", "OPHICLEIDE", "BASS DRUM"];
 /// The fighters with a move that takes their enemy out over the ropes, and for how many frames at most: the shredder has
-/// it for 2.4 beats, 51 frames at 84 bpm, and coughs it back into the ring.
-const TAKES_OUT: [(&str, usize); 1] = [("CONTRA-ALTO CLARINET", 55)];
+/// it for 2.4 beats, 51 frames at 84 bpm, and coughs it back into the ring; the goal's net stands behind the ropes, and
+/// holds it for a beat and a half.
+const TAKES_OUT: [(&str, usize); 2] = [("CONTRA-ALTO CLARINET", 55), ("BASS DRUM", 45)];
 
 fn roster() -> Vec<FighterCfg> {
     let mut all = parse_roster(include_str!("../../bf-content/data/roster.json")).expect("the roster loads");
@@ -91,9 +92,12 @@ fn sweep(edition: Option<i64>) {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(3);
+    // (while a fighter is being made: only its own pairings, and more seeds of them)
+    let only = std::env::var("ALL_PAIRINGS_ONLY").ok();
     let bpms = [120.0, 84.0, 174.0];
     let jobs: Vec<(usize, usize)> = (0..all.len())
         .flat_map(|a| (0..all.len()).map(move |b| (a, b)))
+        .filter(|&(a, b)| only.as_ref().is_none_or(|n| all[a].name == *n || all[b].name == *n))
         .collect();
     let next = AtomicUsize::new(0);
     let problems = Mutex::new(Vec::<String>::new());

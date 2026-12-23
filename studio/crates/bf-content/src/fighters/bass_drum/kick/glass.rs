@@ -140,7 +140,12 @@ pub(super) fn over(show: &Show, p: &PictureCtx, f: &FrameCtx<'_>, out: &mut Img<
         let r = RP + (0.92 * BIG - RP) * u * u;
         // out of the drum's way first, then at us
         let up = -46.0 * dmath::sin(PI * u);
-        ((from.0 + (AT.0 - from.0) * u, from.1 + (AT.1 - from.1) * u + up), r, r, 360.0 * u)
+        (
+            (from.0 + (AT.0 - from.0) * u, from.1 + (AT.1 - from.1) * u + up),
+            r,
+            r,
+            360.0 * u,
+        )
     } else {
         let dt = t - s.on;
         let flat = 0.13 * dmath::exp(-dt * 13.0) * dmath::cos(dt * 26.0);
@@ -149,11 +154,7 @@ pub(super) fn over(show: &Show, p: &PictureCtx, f: &FrameCtx<'_>, out: &mut Img<
         let pull = (3.0 * v).floor();
         let y = SLIDES * (pull + ss(0.35, 1.0, 3.0 * v - pull)).min(3.0) / 3.0;
         let long = 0.05 * dmath::sin(PI * (3.0 * v - pull)).max(0.0);
-        let (mut c, mut rx, mut ry) = (
-            (AT.0, AT.1 + y),
-            BIG * (1.05 + flat),
-            BIG * (0.97 - flat + long),
-        );
+        let (mut c, mut rx, mut ry) = ((AT.0, AT.1 + y), BIG * (1.05 + flat), BIG * (0.97 - flat + long));
         if t > s.drops {
             let st = &f.fs[k];
             let to = screen(f.cam, st.p, R + st.lift);
@@ -221,13 +222,21 @@ fn pressed(show: &Show, p: &PictureCtx, out: &mut Img<u8>, k: usize, c: P2, r: P
     }
     // the instrument, a size bigger each time it has grown by eight pixels
     let size = ((0.86 * r.0 / 8.0).round() * 8.0).clamp(16.0, 104.0);
-    let spr = render_sprite(&p.meshes[k], size as u32, p.view[k].0, p.view[k].2 + (roll / 15.0).round() * 15.0);
+    let spr = render_sprite(
+        &p.meshes[k],
+        size as u32,
+        p.view[k].0,
+        p.view[k].2 + (roll / 15.0).round() * 15.0,
+    );
     let (fx, fy) = (0.86 * r.0 / size, 0.86 * r.1 / size);
     let m = 0.5 * spr.w as f64;
     let (hx, hy) = ((m * fx).ceil() as i32, (m * fy).ceil() as i32);
     for y in -hy..=hy {
         for x in -hx..=hx {
-            let (u, v) = (((f64::from(x) + 0.5) / fx + m).floor(), ((f64::from(y) + 0.5) / fy + m).floor());
+            let (u, v) = (
+                ((f64::from(x) + 0.5) / fx + m).floor(),
+                ((f64::from(y) + 0.5) / fy + m).floor(),
+            );
             if u < 0.0 || v < 0.0 || u >= spr.w as f64 || v >= spr.h as f64 {
                 continue;
             }
@@ -238,7 +247,11 @@ fn pressed(show: &Show, p: &PictureCtx, out: &mut Img<u8>, k: usize, c: P2, r: P
             }
         }
     }
-    let goals = show.scores.iter().filter(|s| p.fx_clock(s.t) <= s.t && s.t < show.heads.iter().map(|h| h.boom).fold(0.0, f64::max)).count();
+    let goals = show
+        .scores
+        .iter()
+        .filter(|s| p.fx_clock(s.t) <= s.t && s.t < show.heads.iter().map(|h| h.boom).fold(0.0, f64::max))
+        .count();
     let inner = (r.0 - rim - 2.0, r.1 - rim - 2.0);
     let mut l = Lay::round(c, r.0 + 4.0, r.1 + 4.0);
     play::football(&mut l, c, goals, roll.to_radians(), r.0 / RP, (1.0, r.1 / r.0), 1.0);
@@ -258,9 +271,28 @@ fn pressed(show: &Show, p: &PictureCtx, out: &mut Img<u8>, k: usize, c: P2, r: P
 /// Three cracks from where they hit the glass to its edge, with a fork each.
 fn cracks(out: &mut Img<u8>, dt: f64, a: f64) {
     const WAYS: [&[P2]; 3] = [
-        &[(-52.0, -66.0), (-88.0, -84.0), (-104.0, -128.0), (-150.0, -146.0), (-172.0, -198.0), (-196.0, -210.0)],
-        &[(70.0, -46.0), (104.0, -88.0), (128.0, -86.0), (152.0, -132.0), (196.0, -150.0)],
-        &[(-60.0, 60.0), (-98.0, 74.0), (-116.0, 112.0), (-152.0, 118.0), (-196.0, 160.0)],
+        &[
+            (-52.0, -66.0),
+            (-88.0, -84.0),
+            (-104.0, -128.0),
+            (-150.0, -146.0),
+            (-172.0, -198.0),
+            (-196.0, -210.0),
+        ],
+        &[
+            (70.0, -46.0),
+            (104.0, -88.0),
+            (128.0, -86.0),
+            (152.0, -132.0),
+            (196.0, -150.0),
+        ],
+        &[
+            (-60.0, 60.0),
+            (-98.0, 74.0),
+            (-116.0, 112.0),
+            (-152.0, 118.0),
+            (-196.0, 160.0),
+        ],
     ];
     const FORKS: [&[P2]; 3] = [
         &[(-104.0, -128.0), (-92.0, -168.0), (-108.0, -196.0)],

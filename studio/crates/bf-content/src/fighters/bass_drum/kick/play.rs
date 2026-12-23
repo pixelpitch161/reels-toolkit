@@ -133,7 +133,9 @@ pub(super) fn enemy(show: &Show, st: &mut BallState, t: f64) {
 
 /// How far the enemy's instrument has tumbled round, in degrees.
 pub(super) fn tumble(show: &Show, t: f64) -> f64 {
-    let Some((dt, i)) = kicked(show, t, 0.75) else { return 0.0 };
+    let Some((dt, i)) = kicked(show, t, 0.75) else {
+        return 0.0;
+    };
     if show.height(1, t).is_none() {
         return 0.0;
     }
@@ -161,7 +163,13 @@ pub(super) fn bang(show: &Show, f: &FrameCtx<'_>, t: f64) -> Option<Lay> {
     l.poly(&star(c, 0.82 * out, 0.54 * out, 9, rot), YELLOW);
     if thin < 1.0 {
         // it opens from the middle
-        l.hole(&star(c, 0.98 * out * (1.0 - thin), 0.68 * out * (1.0 - thin), 9, rot + 0.2));
+        l.hole(&star(
+            c,
+            0.98 * out * (1.0 - thin),
+            0.68 * out * (1.0 - thin),
+            9,
+            rot + 0.2,
+        ));
     }
     Some(l)
 }
@@ -170,7 +178,11 @@ pub(super) fn bang(show: &Show, f: &FrameCtx<'_>, t: f64) -> Option<Lay> {
 pub(super) fn patches(show: &Show, f: &FrameCtx<'_>, foe: &BallState, t: f64) -> Option<Lay> {
     let goals = show.scores.iter().filter(|s| s.t <= t).count();
     // (a penalty makes a whole football of them)
-    let goals = if show.penalty(t).is_some_and(|q| t >= q.grass.0) { 3 } else { goals };
+    let goals = if show.penalty(t).is_some_and(|q| t >= q.grass.0) {
+        3
+    } else {
+        goals
+    };
     // (they fall off when both go home)
     if goals == 0 || t >= show.ends.home {
         return None;
@@ -183,7 +195,15 @@ pub(super) fn patches(show: &Show, f: &FrameCtx<'_>, foe: &BallState, t: f64) ->
     let turn = tumble(show, t).to_radians();
     let newest = show.scores.iter().rev().find(|s| s.t <= t).map_or(1.0, |s| t - s.t);
     let mut l = Lay::round(c, r * sx + 3.0, r * sy + 3.0);
-    football(&mut l, c, goals, turn, r / RP, (sx, sy), 1.0 + 0.9 * (1.0 - ss(0.0, 0.14, newest)));
+    football(
+        &mut l,
+        c,
+        goals,
+        turn,
+        r / RP,
+        (sx, sy),
+        1.0 + 0.9 * (1.0 - ss(0.0, 0.14, newest)),
+    );
     l.only_in(c, (r - 1.6) * sx, (r - 1.6) * sy);
     Some(l)
 }
@@ -221,7 +241,14 @@ pub(super) fn floor(show: &Show, f: &FrameCtx<'_>, t: f64, arr: &mut Img<f32>) {
         && t < p.kick + 0.5
         && show.act(t).what != Do::Air
     {
-        aim_line(f.cam, p.spot, p.aim, ss(p.plant - 0.05, p.plant + 0.2, t), 1.0 - ss(p.kick + 0.2, p.kick + 0.5, t), arr);
+        aim_line(
+            f.cam,
+            p.spot,
+            p.aim,
+            ss(p.plant - 0.05, p.plant + 0.2, t),
+            1.0 - ss(p.kick + 0.2, p.kick + 0.5, t),
+            arr,
+        );
     }
     for q in &show.plays {
         puff(f.cam, q.spot, t - q.plant, 0.8, arr);
@@ -300,10 +327,20 @@ fn slide_track(show: &Show, f: &FrameCtx<'_>, t: f64, arr: &mut Img<f32>) {
     }
     let back = [-a.way[0], -a.way[1]];
     let side = [-a.way[1], a.way[0]];
-    let fade = if a.what == Do::Knees { 1.0 - ss(0.6, 1.0, (t - a.t0) / (a.t1 - a.t0)) } else { 1.0 };
+    let fade = if a.what == Do::Knees {
+        1.0 - ss(0.6, 1.0, (t - a.t0) / (a.t1 - a.t0))
+    } else {
+        1.0
+    };
     let mut l = Lay::frame();
     for s in [-0.16, 0.16] {
-        let q = |x: f64| screen(f.cam, [me[0] + back[0] * x + side[0] * s, me[1] + back[1] * x + side[1] * s], 0.0);
+        let q = |x: f64| {
+            screen(
+                f.cam,
+                [me[0] + back[0] * x + side[0] * s, me[1] + back[1] * x + side[1] * s],
+                0.0,
+            )
+        };
         l.rod(q(0.1), q(far.min(1.8)), 1.8, 0.6, DUST);
     }
     l.edge(1, [110, 96, 150]);
@@ -320,7 +357,9 @@ pub(super) fn over(show: &Show, p: &PictureCtx, img: &mut Img<u8>, t: f64) {
 
 /// The orange streak of the boot's swing in the last pictures before the ball.
 pub(super) fn smear(show: &Show, f: &FrameCtx<'_>, t: f64, img: &mut Pic) {
-    let Some(k) = show.kicks.iter().find(|k| !k.over && t >= k.t - 0.07 && t < k.t + 0.07) else { return };
+    let Some(k) = show.kicks.iter().find(|k| !k.over && t >= k.t - 0.07 && t < k.t + 0.07) else {
+        return;
+    };
     let me = &f.fs[show.k];
     let c = screen(f.cam, me.p, R + me.lift);
     let w = heads(f.cam, k.at, k.way);
@@ -352,7 +391,11 @@ fn plate<S: Surface + ?Sized>(show: &Show, p: &PictureCtx, s: &mut S, t: f64) {
     let goals = show.scores.iter().rev().find(|m| m.t <= t);
     let n = goals.map_or(0, |m| m.n);
     let dt = goals.map_or(9.0, |m| t - m.t);
-    let hop = if dt < 0.24 { 5.0 * dmath::sin(PI * dt / 0.24) } else { 0.0 };
+    let hop = if dt < 0.24 {
+        5.0 * dmath::sin(PI * dt / 0.24)
+    } else {
+        0.0
+    };
     let home = show.ends.home;
     if t > home + 0.3 {
         return;
@@ -361,7 +404,15 @@ fn plate<S: Surface + ?Sized>(show: &Show, p: &PictureCtx, s: &mut S, t: f64) {
     let c = (PLATE.0, PLATE.1 - hop - 60.0 * (1.0 - there));
     let mut l = Lay::round(c, 62.0, 20.0);
     let rect = |l: &mut Lay, x: f64, y: f64, w: f64, h: f64, col: Rgb| {
-        l.poly(&[(c.0 + x, c.1 + y), (c.0 + x + w, c.1 + y), (c.0 + x + w, c.1 + y + h), (c.0 + x, c.1 + y + h)], col);
+        l.poly(
+            &[
+                (c.0 + x, c.1 + y),
+                (c.0 + x + w, c.1 + y),
+                (c.0 + x + w, c.1 + y + h),
+                (c.0 + x, c.1 + y + h),
+            ],
+            col,
+        );
     };
     rect(&mut l, -52.0, -13.0, 104.0, 26.0, INK);
     l.edge(1, [168, 168, 188]);

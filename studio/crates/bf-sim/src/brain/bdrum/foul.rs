@@ -208,7 +208,11 @@ pub fn step(f: &mut Fight, k: usize) {
             // the enemy hops to where there is room for the referee beside it, on the side away from the drum
             let lim = f.rules.a - radius(f, o);
             let foe = f.balls[o].p;
-            let hand = if geom::dot(geom::sub(foe, me), U2) >= 0.0 { 1.0 } else { -1.0 };
+            let hand = if geom::dot(geom::sub(foe, me), U2) >= 0.0 {
+                1.0
+            } else {
+                -1.0
+            };
             let side = |hand: f64| {
                 let spot = inside(foe, lim);
                 let mole = geom::add(spot, ud(BESIDE * hand, 0.12));

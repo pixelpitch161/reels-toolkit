@@ -47,9 +47,7 @@ pub struct Head {
 }
 
 /// When its parts begin, in beats.
-const PARTS: [f64; 10] = [
-    CHIP, STROLL, TOK[0], TOK[1], UNDER, BOOM, SPLAT, DROP, LAND, END,
-];
+const PARTS: [f64; 10] = [CHIP, STROLL, TOK[0], TOK[1], UNDER, BOOM, SPLAT, DROP, LAND, END];
 
 /// Whether the enemy is near enough for it to begin.
 pub fn near(f: &Fight, k: usize) -> bool {
@@ -62,7 +60,11 @@ pub fn start(f: &mut Fight, k: usize) {
     let (me, foe) = (f.balls[k].p, f.balls[o].p);
     let lim = f.rules.a - radius(f, k);
     // beside them on the screen, on the side it is on
-    let hand = if geom::dot(geom::sub(me, foe), super::U2) >= 0.0 { 1.0 } else { -1.0 };
+    let hand = if geom::dot(geom::sub(me, foe), super::U2) >= 0.0 {
+        1.0
+    } else {
+        -1.0
+    };
     let place = [hand, -hand]
         .map(|h| inside(geom::add(foe, ud(1.55 * h, 0.25)), lim))
         .into_iter()
@@ -92,13 +94,7 @@ pub fn start(f: &mut Fight, k: usize) {
     f.ev(
         "bdh_start",
         k as i64,
-        vec![
-            fv(place[0]),
-            fv(place[1]),
-            fv(foe[0]),
-            fv(foe[1]),
-            fv(t + CHIP * beat),
-        ],
+        vec![fv(place[0]), fv(place[1]), fv(foe[0]), fv(foe[1]), fv(t + CHIP * beat)],
     );
 }
 
@@ -128,19 +124,17 @@ pub fn step(f: &mut Fight, k: usize) {
             f.ev(
                 "bdh_chip",
                 k as i64,
-                vec![
-                    fv(foe[0]),
-                    fv(foe[1]),
-                    fv(s.under[0]),
-                    fv(s.under[1]),
-                    fv(at(BOOM)),
-                ],
+                vec![fv(foe[0]), fv(foe[1]), fv(s.under[0]), fv(s.under[1]), fv(at(BOOM))],
             );
             land_light(f, k, DMG_CHIP, "chip", foe);
         }
         1 => {
             // to beside the shadow, on the side it comes from, in no hurry
-            let side = if geom::dot(geom::sub(me, s.under), super::U2) >= 0.0 { 1.0 } else { -1.0 };
+            let side = if geom::dot(geom::sub(me, s.under), super::U2) >= 0.0 {
+                1.0
+            } else {
+                -1.0
+            };
             let to = inside(geom::add(s.under, ud(WAITS_AT * side, 0.1)), lim);
             act(f, k, Do::Stroll, t, at(THERE), unit(geom::sub(to, me)));
             go(f, k, Leg::floor(me, to, t, at(THERE), How::Even));

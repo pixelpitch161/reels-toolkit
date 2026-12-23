@@ -79,7 +79,10 @@ fn howl(dur: f64, hi: f64, lo: f64) -> Vec<f64> {
             let u = t / dur;
             // up a little first, then all the way down, and it wobbles with self-pity
             let slide = (1.0 - dmath::exp(-u * 3.4)) / (1.0 - dmath::exp(-3.4));
-            let f = hi * dmath::pow(lo / hi, slide) * (1.0 - 0.16 * dmath::exp(-t / 0.03)) * (1.0 + 0.022 * dmath::sin(2.0 * PI * 6.5 * t) * u);
+            let f = hi
+                * dmath::pow(lo / hi, slide)
+                * (1.0 - 0.16 * dmath::exp(-t / 0.03))
+                * (1.0 + 0.022 * dmath::sin(2.0 * PI * 6.5 * t) * u);
             ph += 2.0 * PI * f / SRF;
             // from "ah" to "oo"
             let (a, b) = (860.0 - 520.0 * u, 1350.0 - 640.0 * u);
@@ -235,7 +238,10 @@ impl Drum<'_, '_> {
         let r = self.part.root_of(self.ctx, t)?;
         let pcs = self.ctx.harmony.chord_pcs(self.ctx.harmony.chord_at(t)).map_err(bad)?;
         // the chord's tones from an octave over the root down
-        let tones: Vec<i32> = (lo..r + 12).rev().filter(|m| pcs.contains(&m.rem_euclid(12)) && *m < r + 10).collect();
+        let tones: Vec<i32> = (lo..r + 12)
+            .rev()
+            .filter(|m| pcs.contains(&m.rem_euclid(12)) && *m < r + 10)
+            .collect();
         let at = tones.iter().position(|&m| m == r).unwrap_or(0);
         let want = (at + i).saturating_sub(2).min(tones.len().saturating_sub(1));
         Ok(tones.get(want).copied().unwrap_or(r))
@@ -273,7 +279,11 @@ impl Drum<'_, '_> {
         // the crack of the boot
         let n = samples(0.09);
         let x = synth::bp(&synth::noise(seed + 3, n), 700.0, 3400.0, FILTER_O);
-        let crack = synth::tt(n).iter().zip(&x).map(|(&t, v)| v * dmath::exp(-t / 0.014)).collect();
+        let crack = synth::tt(n)
+            .iter()
+            .zip(&x)
+            .map(|(&t, v)| v * dmath::exp(-t / 0.014))
+            .collect();
         self.fx(crack, t, 0.42 * w, pan);
         Ok(())
     }
@@ -283,7 +293,11 @@ impl Drum<'_, '_> {
         let seed = noise_seed(H, t * 29.0)?;
         let n = samples(0.12);
         let x = synth::bp(&synth::noise(seed, n), 500.0, 5000.0, FILTER_O);
-        let flat = synth::tt(n).iter().zip(&x).map(|(&t, v)| v * dmath::exp(-t / 0.02) * 1.4).collect();
+        let flat = synth::tt(n)
+            .iter()
+            .zip(&x)
+            .map(|(&t, v)| v * dmath::exp(-t / 0.02) * 1.4)
+            .collect();
         self.fx(flat, t, 2.0 * w, pan);
         self.fx(synth::thud(0.22, 210.0, 70.0, seed + 1), t, 0.34 * w, pan);
         let m = self.note(t)?;
@@ -325,7 +339,12 @@ impl Drum<'_, '_> {
         let (t, beat) = (self.ctx.q16(e.t), self.ctx.show.grid.beat);
         let m = self.drum(t, 0)?;
         if sliding {
-            self.fx(drag(1.4 * beat, 26.0, noise_seed(H, t * 7.0)?), t, 0.36, self.part.pan());
+            self.fx(
+                drag(1.4 * beat, 26.0, noise_seed(H, t * 7.0)?),
+                t,
+                0.36,
+                self.part.pan(),
+            );
         } else {
             self.stroke(m, t, 0.38, TAP)?;
             self.stroke(m, t + 0.5 * beat, 0.42, TAP)?;
@@ -366,7 +385,12 @@ impl Drum<'_, '_> {
                 }
                 "bd_air" => {
                     // the KICK everybody waits for is not there: a hole, and it lands on its seat
-                    self.fx(synth::whoosh(0.32, 400.0, 1500.0, false, noise_seed(H, t)?), t, 0.13, me);
+                    self.fx(
+                        synth::whoosh(0.32, 400.0, 1500.0, false, noise_seed(H, t)?),
+                        t,
+                        0.13,
+                        me,
+                    );
                     let m = self.drum(t, 0)?;
                     self.stroke(m, t + beat, 0.5, TAP)?;
                     self.fx(tick(620.0, 5), t + 1.5 * beat, 0.2, me);
@@ -383,7 +407,12 @@ impl Drum<'_, '_> {
                     self.claps(t, n, step);
                 }
                 "bd_post" => {
-                    let tang = clank(62.0, noise_seed(H, t)?, 1.1, &[(1.0, 0.45), (2.76, 0.35), (5.4, 0.22), (8.93, 0.1)])?;
+                    let tang = clank(
+                        62.0,
+                        noise_seed(H, t)?,
+                        1.1,
+                        &[(1.0, 0.45), (2.76, 0.35), (5.4, 0.22), (8.93, 0.1)],
+                    )?;
                     self.fx(tang, t, 0.30, at(3));
                     self.stands(t + 0.04, 0.8, 0.24, Some(0.36))?;
                 }
@@ -399,7 +428,12 @@ impl Drum<'_, '_> {
                     self.fx(tick(410.0, 6), t, 0.42, me);
                     self.fx(synth::thud(0.12, 420.0, 250.0, 31), t, 0.34, me);
                     for j in 0..3 {
-                        self.fx(tick(1500.0 + 260.0 * f64::from(j), 7), t + s16 * f64::from(j + 2), 0.10, me);
+                        self.fx(
+                            tick(1500.0 + 260.0 * f64::from(j), 7),
+                            t + s16 * f64::from(j + 2),
+                            0.10,
+                            me,
+                        );
                     }
                 }
                 _ => {}
@@ -412,7 +446,11 @@ impl Drum<'_, '_> {
     fn foul(&mut self, mine: &[&Event]) -> Played {
         let beat = self.ctx.show.grid.beat;
         let me = self.part.pan();
-        let until = |t: f64, kinds: &[&str]| mine.iter().find(|q| q.t > t + 1e-6 && kinds.contains(&q.kind.as_str())).map(|q| q.t);
+        let until = |t: f64, kinds: &[&str]| {
+            mine.iter()
+                .find(|q| q.t > t + 1e-6 && kinds.contains(&q.kind.as_str()))
+                .map(|q| q.t)
+        };
         for e in mine {
             let t = self.ctx.q16(e.t);
             match e.kind.as_str() {
@@ -486,7 +524,9 @@ impl Drum<'_, '_> {
                     self.fx(up, t + 0.02, 0.10, me);
                     // the roll that grows under its waiting (when it comes to the blow)
                     let boom = e.f(7);
-                    let comes = mine[i..].iter().any(|q| q.kind == "bdh_boom" && (q.t - boom).abs() < 0.2);
+                    let comes = mine[i..]
+                        .iter()
+                        .any(|q| q.kind == "bdh_boom" && (q.t - boom).abs() < 0.2);
                     let from = boom - 2.0 * beat;
                     if comes && from > t {
                         let m = self.drum(from, 2)?;
@@ -508,7 +548,12 @@ impl Drum<'_, '_> {
                     let (a, b) = (self.drum(t, 3)?, self.drum(t, 1)?);
                     self.kick(a, t, 1.25, FREE, me)?;
                     self.stroke(b, t + 0.006, 0.6, FREE)?;
-                    self.fx(synth::whoosh((e.f(5) - e.t).clamp(0.08, 0.5), 400.0, 2400.0, true, 51), e.t, 0.2, 0.0);
+                    self.fx(
+                        synth::whoosh((e.f(5) - e.t).clamp(0.08, 0.5), 400.0, 2400.0, true, 51),
+                        e.t,
+                        0.2,
+                        0.0,
+                    );
                     if e.f(5) <= self.ctx.show.t_ko + 0.01 {
                         self.fx(splat(52), e.f(5), 0.62, 0.0);
                         self.fx(synth::thud(0.3, 240.0, 60.0, 53), e.f(5), 0.36, 0.0);
@@ -558,7 +603,12 @@ impl Drum<'_, '_> {
                     self.stroke(m, t, 0.62 + 0.12 * i as f64, 1.1 * beat)?;
                     let m = self.drum(t, i)?;
                     self.stroke(m, t - 0.5 * s16, 0.3, TAP)?;
-                    self.fx(clank(74.0 + 5.0 * i as f64, 66, 0.5, &[(1.0, 0.2), (2.76, 0.12), (5.4, 0.06)])?, t, 0.09, me);
+                    self.fx(
+                        clank(74.0 + 5.0 * i as f64, 66, 0.5, &[(1.0, 0.2), (2.76, 0.12), (5.4, 0.06)])?,
+                        t,
+                        0.09,
+                        me,
+                    );
                 }
                 // tip-tap ... and DOOM
                 "bds_plant" => {
@@ -625,7 +675,10 @@ impl Drum<'_, '_> {
 impl BassDrumSound {
     /// Whether it fights in its second form here.
     pub(super) fn kicks(&self, ctx: &MusicCtx) -> bool {
-        ctx.rec.events.iter().any(|e| e.kind == "bd_goal" && e.who() == Some(self.k))
+        ctx.rec
+            .events
+            .iter()
+            .any(|e| e.kind == "bd_goal" && e.who() == Some(self.k))
     }
 
     fn form2_pen<'a, 'c>(&'a self, ctx: &'a MusicCtx<'c>, mix: &'a mut Mix) -> Drum<'a, 'c> {
@@ -682,7 +735,12 @@ impl BassDrumSound {
         let me = self.pan();
         let m = d.drum(count[0], 2)?;
         d.stroke(m, count[0], 0.75, 0.6 * ctx.show.grid.beat)?;
-        d.fx(clank(55.0, 72, 0.9, &[(1.0, 0.3), (2.76, 0.25), (5.4, 0.15), (8.9, 0.07)])?, count[0], 0.11, 0.3);
+        d.fx(
+            clank(55.0, 72, 0.9, &[(1.0, 0.3), (2.76, 0.25), (5.4, 0.15), (8.9, 0.07)])?,
+            count[0],
+            0.11,
+            0.3,
+        );
         let f = ends::count_in(&count);
         d.falls(&f, 1, me)?;
         let m = d.drum(count[2], 1)?;
@@ -699,7 +757,11 @@ impl BassDrumSound {
     pub(super) fn hold_breath(&self, ctx: &MusicCtx, mix: &mut Mix) {
         let beat = ctx.show.grid.beat;
         let mine = self.form2_mine(ctx);
-        let next = |t: f64, kinds: &[&str]| mine.iter().find(|q| q.t > t && kinds.contains(&q.kind.as_str())).map(|q| q.t);
+        let next = |t: f64, kinds: &[&str]| {
+            mine.iter()
+                .find(|q| q.t > t && kinds.contains(&q.kind.as_str()))
+                .map(|q| q.t)
+        };
         let own = self.bus(ctx);
         let mut dips = Vec::new();
         for e in &mine {
@@ -754,13 +816,23 @@ impl BassDrumSound {
             for i in 0..turns {
                 let t = off + f64::from(i) * grid.beat;
                 let pan = if i % 2 == 0 { 0.35 } else { -0.35 };
-                d.fx(synth::whoosh(0.8 * grid.beat, 350.0, 1300.0, i % 2 == 0, 83 + i as u64), t, 0.12, pan);
+                d.fx(
+                    synth::whoosh(0.8 * grid.beat, 350.0, 1300.0, i % 2 == 0, 83 + i as u64),
+                    t,
+                    0.12,
+                    pan,
+                );
                 // it sounds like a bucket now
                 for (at, f) in [(0.0, 380.0), (0.5, 520.0), (0.75, 520.0)] {
                     d.fx(tick(f, 84), t + at * grid.beat, 0.2, 0.0);
                 }
             }
-            d.fx(synth::whoosh((back - toss).max(0.1), 500.0, 1900.0, true, 91), toss, 0.10, 0.0);
+            d.fx(
+                synth::whoosh((back - toss).max(0.1), 500.0, 1900.0, true, 91),
+                toss,
+                0.10,
+                0.0,
+            );
             d.fx(synth::thud(0.1, 460.0, 260.0, 92), back, 0.42, 0.0);
             let m = d.drum(back, 2)?;
             d.stroke(m, back, 0.5, 0.3)?;
@@ -783,7 +855,11 @@ impl BassDrumSound {
             d.fx(tick(1750.0, 13), up, 0.18, 0.0);
             let n = samples(0.12);
             let x = synth::bp(&synth::noise(96, n), 500.0, 5000.0, FILTER_O);
-            let flat = synth::tt(n).iter().zip(&x).map(|(&t, v)| v * dmath::exp(-t / 0.02) * 1.4).collect();
+            let flat = synth::tt(n)
+                .iter()
+                .zip(&x)
+                .map(|(&t, v)| v * dmath::exp(-t / 0.02) * 1.4)
+                .collect();
             d.fx(flat, slap, 0.42, 0.0);
             d.fx(synth::thud(0.22, 210.0, 70.0, 97), slap, 0.26, 0.0);
         }

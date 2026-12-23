@@ -100,14 +100,7 @@ pub fn step(f: &mut Fight, k: usize) {
             f.ev(
                 "bds_grass",
                 k as i64,
-                vec![
-                    fv(t),
-                    fv(at(OUTSIDE)),
-                    fv(SPOT[0]),
-                    fv(SPOT[1]),
-                    fv(foe[0]),
-                    fv(foe[1]),
-                ],
+                vec![fv(t), fv(at(OUTSIDE)), fv(SPOT[0]), fv(SPOT[1]), fv(foe[0]), fv(foe[1])],
             );
         }
         2 => {

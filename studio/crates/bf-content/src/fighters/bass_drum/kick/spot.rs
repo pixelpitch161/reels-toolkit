@@ -12,7 +12,7 @@ use bf_picture::scene::{A, R_BALL as R};
 
 use super::body::{RP, heads, screen};
 use super::goal::{HIGH, floor as at_goal};
-use super::lay::{INK, Lay, P2, Rgb, WHITE, star};
+use super::lay::{INK, Lay, Rgb, WHITE, star};
 use super::play::puff;
 use super::show::{Card, Penalty, Show, W2, ud};
 
@@ -62,7 +62,11 @@ pub(super) fn paint(show: &Show, c: &CanvasCtx<'_>, t: f64, col: &mut [V3], ic: 
         let arc = z > 0.95 && near(dmath::hypot(x, z - 0.35), 1.15);
         let spot = dmath::hypot(x - q.spot[0], z - q.spot[1]) < 0.13;
         let edge = near(x.abs(), 2.93) || near(z.abs(), 2.93);
-        let base = if box_big || box_small || arc || spot || edge { LINE } else { GRASS[stripe] };
+        let base = if box_big || box_small || arc || spot || edge {
+            LINE
+        } else {
+            GRASS[stripe]
+        };
         *px = base.map(|v| v * light);
     }
 }
@@ -92,7 +96,10 @@ pub(super) fn floor(show: &Show, f: &FrameCtx<'_>, t: f64, arr: &mut Img<f32>) {
 
 /// The referee, for the whistle.
 pub(super) fn referee(show: &Show, t: f64) -> Option<Card> {
-    let q = show.pens.iter().find(|q| t >= q.whistle - 0.06 && t < q.whistle + 2.0 * show.beat)?;
+    let q = show
+        .pens
+        .iter()
+        .find(|q| t >= q.whistle - 0.06 && t < q.whistle + 2.0 * show.beat)?;
     Some(Card {
         t: q.whistle,
         mole: ud(1.9, 0.7),
@@ -182,7 +189,9 @@ pub(super) fn bang(show: &Show, f: &FrameCtx<'_>, t: f64) -> Option<Lay> {
 
 /// Over the picture: the word, and the enemy as a speck over the stands.
 pub(super) fn over(show: &Show, p: &PictureCtx, f: &FrameCtx<'_>, img: &mut Pic, t: f64) {
-    let Some(q) = show.pens.iter().rev().find(|q| t >= q.whistle) else { return };
+    let Some(q) = show.pens.iter().rev().find(|q| t >= q.whistle) else {
+        return;
+    };
     let dt = t - q.whistle;
     if (0.0..1.6 * show.beat).contains(&dt) {
         let k = if dt < 0.05 { 5 } else { 4 };
@@ -192,7 +201,7 @@ pub(super) fn over(show: &Show, p: &PictureCtx, f: &FrameCtx<'_>, img: &mut Pic,
         l.ink(3).on(img, 1.0);
     }
     speck(show, p, f, q, img, t);
-    word(show, f, q, img, t);
+    word(f, q, img, t);
 }
 
 /// They are gone: smaller and smaller over the stands, and a last twinkle.
@@ -204,14 +213,24 @@ fn speck(show: &Show, p: &PictureCtx, f: &FrameCtx<'_>, q: &Penalty, img: &mut P
     let from = screen(f.cam, at_goal(1, 0.0, 0.5), 1.4);
     let to = (316.0, 116.0);
     let u = (dt / OVER).min(1.0);
-    let c = (from.0 + (to.0 - from.0) * u, from.1 + (to.1 - from.1) * u - 34.0 * dmath::sin(PI * u));
+    let c = (
+        from.0 + (to.0 - from.0) * u,
+        from.1 + (to.1 - from.1) * u - 34.0 * dmath::sin(PI * u),
+    );
     if dt < OVER {
         let r = RP * (1.0 - 0.88 * u);
         let mut l = Lay::round(c, r + 5.0, r + 5.0);
         l.disc(c, r, p.col[1 - show.k].map(|v| v.clamp(0.0, 255.0) as u8));
         l.disc(c, 0.78 * r, WHITE);
         for i in 0..5 {
-            super::play::patch(&mut l, c, 2.0 * PI * f64::from(i) / 5.0 + 9.0 * u, 0.8 * r, r / RP, (1.0, 1.0));
+            super::play::patch(
+                &mut l,
+                c,
+                2.0 * PI * f64::from(i) / 5.0 + 9.0 * u,
+                0.8 * r,
+                r / RP,
+                (1.0, 1.0),
+            );
         }
         l.only_in(c, r, r);
         l.ink(1).on(img, 1.0);
@@ -230,7 +249,7 @@ const SLOT: f64 = 36.0;
 const BALL: f64 = 66.0;
 
 /// G O O O _ A L, a letter on each stroke, and the hole in it for the enemy.
-fn word(show: &Show, f: &FrameCtx<'_>, q: &Penalty, img: &mut Pic, t: f64) {
+fn word(f: &FrameCtx<'_>, q: &Penalty, img: &mut Pic, t: f64) {
     if t < q.word {
         return;
     }

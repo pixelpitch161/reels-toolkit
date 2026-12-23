@@ -188,7 +188,8 @@ pub(super) fn read(show: &mut Show, p: &PictureCtx) {
         let w = won(p.t_hs, g.beat, g.t_glide);
         let there = fx(w.there);
         let way = [-last[0], -last[1]];
-        show.acts.push(act(Do::Fly, end, if w.shirt.is_some() { there } else { home }, way));
+        show.acts
+            .push(act(Do::Fly, end, if w.shirt.is_some() { there } else { home }, way));
         show.ends.ways = vec![
             (p.t_ko, p.t_ko + WALK, far(last, [0.0; 2])),
             (home, fx(g.t_rev), far([0.0; 2], corner)),
@@ -206,8 +207,14 @@ pub(super) fn read(show: &mut Show, p: &PictureCtx) {
                 // now to one side, now to the other
                 let way = if i % 2 == 0 { ud(1.0, 0.0) } else { ud(-1.0, 0.0) };
                 if i > 0 {
-                    show.acts.push(act(Do::Fine, fx(w.falls[i - 1].up), fx(w.falls[i - 1].up + g.beat), way));
-                    show.acts.push(act(Do::Tap, fx(w.falls[i - 1].up + g.beat), fx(q.down), way));
+                    show.acts.push(act(
+                        Do::Fine,
+                        fx(w.falls[i - 1].up),
+                        fx(w.falls[i - 1].up + g.beat),
+                        way,
+                    ));
+                    show.acts
+                        .push(act(Do::Tap, fx(w.falls[i - 1].up + g.beat), fx(q.down), way));
                 }
                 show.acts.push(act(Do::Topple, fx(q.down), fx(q.peek), way));
                 show.acts.push(act(Do::Peek, fx(q.peek), fx(q.up), way));
@@ -327,7 +334,11 @@ pub(super) fn undershirt(l: &mut Lay, c: P2, (rx, ry): P2, s: f64, deg: f64, fli
     // two happy eyes over the words
     for x in [-5.5, 5.5] {
         let y = -9.5 + 0.6 * dmath::sin(t * 9.0);
-        l.line(&b.all(&[(x - 2.8, y + 1.3), (x, y - 1.5), (x + 2.8, y + 1.3)]), 1.8 * s, INK);
+        l.line(
+            &b.all(&[(x - 2.8, y + 1.3), (x, y - 1.5), (x + 2.8, y + 1.3)]),
+            1.8 * s,
+            INK,
+        );
     }
     // (words are never drawn in a mirror; whole pixels while it stands)
     let w = Board::new((c.0.round(), c.1.round()), 1.0, if flip { -deg } else { deg }, false);
@@ -347,7 +358,10 @@ pub(super) fn skin(show: &Show, c: P2, s: f64, head: P2, t: f64) -> Option<Lay> 
         let (h, a) = hand(show, t);
         // it hangs after the hand, flat as a plate
         let lag = a - 0.55;
-        let at = (c.0 + s * (h.0 + 15.0 * dmath::cos(lag)), c.1 + s * (h.1 - 3.0 + 7.0 * dmath::sin(lag)));
+        let at = (
+            c.0 + s * (h.0 + 15.0 * dmath::cos(lag)),
+            c.1 + s * (h.1 - 3.0 + 7.0 * dmath::sin(lag)),
+        );
         let grow = ss(q.rip, q.rip + 0.12, t);
         (at, 0.35 * dmath::sin(a), 0.5, 0.7 + 0.3 * grow)
     } else {
@@ -358,7 +372,12 @@ pub(super) fn skin(show: &Show, c: P2, s: f64, head: P2, t: f64) -> Option<Lay> 
             from.0 + (c.0 - from.0) * u,
             from.1 + (c.1 - from.1) * u - 14.0 * s * dmath::sin(PI * u),
         );
-        (at, 0.5 * dmath::sin(u * 9.0), 0.5 + 0.45 * dmath::sin(u * 14.0).abs(), 1.0)
+        (
+            at,
+            0.5 * dmath::sin(u * 9.0),
+            0.5 + 0.45 * dmath::sin(u * 14.0).abs(),
+            1.0,
+        )
     };
     let (rx, ry) = (0.92 * head.0 * k, 0.92 * head.1 * k * flat);
     let mut l = Lay::round(at, 1.4 * rx + 8.0, 1.4 * rx + 8.0);
@@ -369,7 +388,10 @@ pub(super) fn skin(show: &Show, c: P2, s: f64, head: P2, t: f64) -> Option<Lay> 
             .map(|i| {
                 let a = TAU * f64::from(i) / 22.0;
                 let r = far * (1.0 + 0.07 * dmath::sin(5.0 * a + t * 21.0) + if i % 2 == 0 { 0.05 } else { -0.03 });
-                let (x, y) = (rx * r * dmath::cos(a), ry * r * dmath::sin(a) + 2.4 * dmath::sin(2.0 * a + t * 17.0));
+                let (x, y) = (
+                    rx * r * dmath::cos(a),
+                    ry * r * dmath::sin(a) + 2.4 * dmath::sin(2.0 * a + t * 17.0),
+                );
                 (at.0 + x * cs - y * sn, at.1 + x * sn + y * cs)
             })
             .collect()
@@ -379,7 +401,15 @@ pub(super) fn skin(show: &Show, c: P2, s: f64, head: P2, t: f64) -> Option<Lay> 
     l.poly(&edge(0.93), HEAD);
     // its face is still on it, and glad
     let mut f = Lay::round(at, rx, ry);
-    face(&mut f, at, 0.72 * s * flat.max(0.6), turn * 57.3, false, Mood::Joy, (0.0, 0.0));
+    face(
+        &mut f,
+        at,
+        0.72 * s * flat.max(0.6),
+        turn * 57.3,
+        false,
+        Mood::Joy,
+        (0.0, 0.0),
+    );
     l.lay(&f);
     Some(l)
 }
@@ -401,6 +431,10 @@ pub(super) fn off(show: &Show, foot: P2, t: f64) -> Option<(P2, f64)> {
     let u = (dt / 0.42).min(1.0);
     let floor = RP + 0.2 * UP;
     let y = foot.1 + (floor - foot.1) * u * u;
-    let hop = if dt > 0.42 { 5.0 * dmath::sin(PI * ((dt - 0.42) / 0.16).min(1.0)) } else { 0.0 };
+    let hop = if dt > 0.42 {
+        5.0 * dmath::sin(PI * ((dt - 0.42) / 0.16).min(1.0))
+    } else {
+        0.0
+    };
     Some(((foot.0 + 24.0 * u, y - hop), 180.0 + 110.0 * u))
 }

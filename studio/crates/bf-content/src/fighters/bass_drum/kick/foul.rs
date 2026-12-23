@@ -85,12 +85,20 @@ fn hand(m: P2, c: &Card, t: f64, side: f64) -> P2 {
     let rest = (m.0 + 17.0 * side, m.1 + 6.0);
     let high = (m.0 + 20.0 * side, m.1 - 30.0);
     let hit = (m.0 + 32.0 * side, m.1 - 8.0);
-    if swat > 0.0 { lerp(high, hit, swat) } else { lerp(rest, high, u) }
+    if swat > 0.0 {
+        lerp(high, hit, swat)
+    } else {
+        lerp(rest, high, u)
+    }
 }
 
 /// Which side of the mole the enemy is on.
 fn side(f: &FrameCtx<'_>, c: &Card) -> f64 {
-    if screen(f.cam, c.foe, 0.0).0 >= screen(f.cam, c.mole, 0.0).0 { 1.0 } else { -1.0 }
+    if screen(f.cam, c.foe, 0.0).0 >= screen(f.cam, c.mole, 0.0).0 {
+        1.0
+    } else {
+        -1.0
+    }
 }
 
 fn mole(f: &FrameCtx<'_>, c: &Card, t: f64) -> Lay {
@@ -101,7 +109,13 @@ fn mole(f: &FrameCtx<'_>, c: &Card, t: f64) -> Lay {
     // the hill, and the hole in it
     stamp(&mut l, g, 2, |l| {
         l.oval((g.0, g.1 + 2.0), 28.0 * hill, 11.0 * hill, 0.0, EARTH);
-        l.oval((g.0 - 15.0 * hill, g.1 - 1.0), 11.0 * hill, 7.0 * hill, 0.0, EARTH_LIGHT);
+        l.oval(
+            (g.0 - 15.0 * hill, g.1 - 1.0),
+            11.0 * hill,
+            7.0 * hill,
+            0.0,
+            EARTH_LIGHT,
+        );
         l.oval((g.0 + 16.0 * hill, g.1), 10.0 * hill, 7.0 * hill, 0.0, EARTH_DARK);
     });
     l.oval((g.0, g.1 - 1.0), 18.0 * hill, 6.5 * hill, 0.0, HOLE);
@@ -115,7 +129,15 @@ fn mole(f: &FrameCtx<'_>, c: &Card, t: f64) -> Lay {
     stamp(&mut b, m, 2, |l| {
         // the shirt, its collar
         l.oval((m.0, m.1 + 10.0), 14.5, 19.0, 0.0, SHIRT);
-        l.poly(&[(m.0 - 7.0, m.1 - 6.0), (m.0 + 7.0, m.1 - 6.0), (m.0 + 1.5, m.1 + 4.0), (m.0 - 1.5, m.1 + 4.0)], WHITE);
+        l.poly(
+            &[
+                (m.0 - 7.0, m.1 - 6.0),
+                (m.0 + 7.0, m.1 - 6.0),
+                (m.0 + 1.5, m.1 + 4.0),
+                (m.0 - 1.5, m.1 + 4.0),
+            ],
+            WHITE,
+        );
     });
     stamp(&mut b, m, 2, |l| {
         for e in [-1.0, 1.0] {
@@ -149,7 +171,11 @@ fn mole(f: &FrameCtx<'_>, c: &Card, t: f64) -> Lay {
                 let (x, y) = (dmath::cos(a) * s, dmath::sin(a));
                 let o = (q.0 + 12.0 * s, q.1 - 2.0);
                 let mut d = Lay::round(o, 26.0, 26.0);
-                d.line(&[(o.0 + 6.0 * x, o.1 + 6.0 * y), (o.0 + 15.0 * x, o.1 + 15.0 * y)], 2.6, [255, 232, 90]);
+                d.line(
+                    &[(o.0 + 6.0 * x, o.1 + 6.0 * y), (o.0 + 15.0 * x, o.1 + 15.0 * y)],
+                    2.6,
+                    [255, 232, 90],
+                );
                 d.edge(1, INK);
                 b.lay(&d);
             }
@@ -157,14 +183,30 @@ fn mole(f: &FrameCtx<'_>, c: &Card, t: f64) -> Lay {
     }
     // the other arm on its hip
     stamp(&mut b, m, 2, |l| {
-        l.line(&[(m.0 - 11.0 * s, m.1 + 2.0), (m.0 - 19.0 * s, m.1 + 7.0), (m.0 - 13.0 * s, m.1 + 12.0)], 7.0, SHIRT);
+        l.line(
+            &[
+                (m.0 - 11.0 * s, m.1 + 2.0),
+                (m.0 - 19.0 * s, m.1 + 7.0),
+                (m.0 - 13.0 * s, m.1 + 12.0),
+            ],
+            7.0,
+            SHIRT,
+        );
         l.oval((m.0 - 12.0 * s, m.1 + 12.0), 5.0, 4.4, 0.0, PAW);
     });
     b.above(g.1 + 1.0);
     l.lay(&b);
     // the near rim of the hill
     stamp(&mut l, g, 1, |l| {
-        l.arc((g.0, g.1 + 1.0), 20.0 * hill, 6.5 * hill, 0.12 * PI, 0.88 * PI, 5.0, EARTH);
+        l.arc(
+            (g.0, g.1 + 1.0),
+            20.0 * hill,
+            6.5 * hill,
+            0.12 * PI,
+            0.88 * PI,
+            5.0,
+            EARTH,
+        );
     });
     l
 }
@@ -211,27 +253,53 @@ fn card(f: &FrameCtx<'_>, c: &Card, foe: P2, t: f64) -> Option<Lay> {
         // it comes up from behind the mole, and trembles there with pride
         let y = (1.0 - grow) * 46.0;
         let tremble = 1.2 * dmath::sin((t - c.up) * 40.0) * dmath::exp(-(t - c.up).max(0.0) * 6.0) * 4.0;
-        ((held.0 + lean * 0.5 * s, held.1 + y), (7.0 + tremble) * s + lean * s, 0.35 + 0.65 * grow, 1.0)
+        (
+            (held.0 + lean * 0.5 * s, held.1 + y),
+            (7.0 + tremble) * s + lean * s,
+            0.35 + 0.65 * grow,
+            1.0,
+        )
     } else if t < c.slap {
         let q = lerp(held, foe, swat * swat);
-        ((q.0, q.1 - 16.0 * dmath::sin(PI * swat)), (7.0 + 40.0 * swat) * s, 1.0 - 0.35 * dmath::sin(PI * swat), 1.0)
+        (
+            (q.0, q.1 - 16.0 * dmath::sin(PI * swat)),
+            (7.0 + 40.0 * swat) * s,
+            1.0 - 0.35 * dmath::sin(PI * swat),
+            1.0,
+        )
     } else {
         // flat on them; then it is taken off by a corner
         let dt = t - c.slap;
         let off = ss(LIES, LIES + OFF, dt);
         let flat = 1.0 + 0.12 * dmath::exp(-dt * 16.0);
-        ((foe.0 + 30.0 * off * s, foe.1 - 46.0 * off), (-9.0 - 60.0 * off) * s, 0.9 / flat, flat * (1.0 - 0.9 * off))
+        (
+            (foe.0 + 30.0 * off * s, foe.1 - 46.0 * off),
+            (-9.0 - 60.0 * off) * s,
+            0.9 / flat,
+            flat * (1.0 - 0.9 * off),
+        )
     };
     let mut p = Lay::round(at, 0.8 * hi, 0.8 * hi);
     let thick = 5.0;
     p.poly(&corners((at.0, at.1 + thick), w * sx, hi, deg, sy), paint[1]);
     p.poly(&corners(at, w * sx, hi, deg, sy), paint[2]);
-    p.poly(&corners((at.0 + 1.6, at.1 + 1.8), w * sx - 5.0, hi - 5.0, deg, sy), paint[0]);
+    p.poly(
+        &corners((at.0 + 1.6, at.1 + 1.8), w * sx - 5.0, hi - 5.0, deg, sy),
+        paint[0],
+    );
     let dt = t - c.slap;
     if c.hit && (0.0..LIES).contains(&dt) {
         // somebody is under it
         p.arc((at.0, at.1 + 4.0), 23.0, 19.0, 1.06 * PI, 1.94 * PI, 4.0, paint[2]);
-        p.arc((at.0 + 1.0, at.1 + 6.0), 23.0, 19.0, 0.06 * PI, 0.94 * PI, 3.4, paint[1]);
+        p.arc(
+            (at.0 + 1.0, at.1 + 6.0),
+            23.0,
+            19.0,
+            0.06 * PI,
+            0.94 * PI,
+            3.4,
+            paint[1],
+        );
     }
     if t < c.slap + LIES + OFF {
         l.lay(&p.ink(3));
@@ -243,7 +311,7 @@ fn card(f: &FrameCtx<'_>, c: &Card, foe: P2, t: f64) -> Option<Lay> {
         for i in 0..10 {
             let a = PI * (0.1 + f64::from(i) / 5.0);
             let (x, y) = (dmath::cos(a), dmath::sin(a));
-            let far = 1.0 / ((x / (0.5 * w)).powi(2) + (y / (0.5 * hi)).powi(2)).sqrt() + go;
+            let far = 1.0 / dmath::hypot(x / (0.5 * w), y / (0.5 * hi)) + go;
             let e = |r: f64| (foe.0 + x * r, foe.1 + y * r);
             q.line(&[e(far), e(far + 15.0 * (1.0 - dt / 0.2) + 3.0)], 3.4, WHITE);
         }
@@ -272,7 +340,11 @@ fn cards(show: &Show, f: &FrameCtx<'_>, t: f64) -> Vec<Lay> {
     out(show, t)
         .filter_map(|c| {
             // (the one for itself comes when it lies there)
-            let (at, lift) = if c.mine || t >= c.slap { (c.foe, 0.0) } else { (foe.p, foe.lift) };
+            let (at, lift) = if c.mine || t >= c.slap {
+                (c.foe, 0.0)
+            } else {
+                (foe.p, foe.lift)
+            };
             card(f, c, screen(f.cam, at, R + lift), t)
         })
         .collect()
@@ -299,7 +371,9 @@ pub(super) fn over(show: &Show, f: &FrameCtx<'_>, img: &mut Pic, t: f64) {
 
 /// What the referee has to say to the drum when that is really hurt.
 fn get_up(show: &Show, f: &FrameCtx<'_>, img: &mut Pic, t: f64) {
-    let Some(c) = show.cards.iter().find(|c| c.mine && t >= c.up && t < c.gone) else { return };
+    let Some(c) = show.cards.iter().find(|c| c.mine && t >= c.up && t < c.gone) else {
+        return;
+    };
     let g = screen(f.cam, c.mole, 0.0);
     let x = g.0.clamp(48.0, W as f64 - 48.0);
     let y = g.1 + 26.0 - if t - c.up < 0.06 { 4.0 } else { 0.0 };
@@ -315,13 +389,19 @@ pub(super) fn covers(show: &Show, f: &FrameCtx<'_>, t: f64) -> Vec<usize> {
 
 /// OW!, once a beat, wherever it is just then, and each louder than the one before.
 fn howls(show: &Show, f: &FrameCtx<'_>, img: &mut Pic, t: f64) {
-    let Some(d) = show.dives.iter().rev().find(|d| d.t <= t) else { return };
+    let Some(d) = show.dives.iter().rev().find(|d| d.t <= t) else {
+        return;
+    };
     // (the harder it was touched, the less it says: a dive that nothing touched is the loudest)
     let first = if d.touched { 0 } else { 1 };
     for i in 0..3 {
         let from = d.ow + f64::from(i) * show.beat;
         let dt = t - from;
-        let more = if d.once { i == 0 } else { from <= d.lies - 0.3 * show.beat };
+        let more = if d.once {
+            i == 0
+        } else {
+            from <= d.lies - 0.3 * show.beat
+        };
         if !more || !(0.0..0.85 * show.beat).contains(&dt) {
             continue;
         }

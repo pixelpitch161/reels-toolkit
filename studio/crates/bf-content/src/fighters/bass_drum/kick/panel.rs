@@ -33,7 +33,10 @@ fn pose(i: usize) -> ([P2; 3], f64) {
         (whip[i], 0.0)
     } else {
         // it gives a little, and stays with its toe on them
-        (1.0, 9.0 * dmath::exp(-(x - HITS as f64) * 0.55) * dmath::sin((x - HITS as f64) * 1.7))
+        (
+            1.0,
+            9.0 * dmath::exp(-(x - HITS as f64) * 0.55) * dmath::sin((x - HITS as f64) * 1.7),
+        )
     };
     let mut a = lerp(drawn.0, there.0, u);
     a = (a.0 - 0.64 * back, a.1 + 0.77 * back);
@@ -55,7 +58,13 @@ pub(crate) fn draw(base: &mut RgbF, card: &Layout, i: usize) {
         let drift = (t - 0.86) * 36.0 * if lower { -1.0 } else { 1.0 };
         let (ox, oy) = ((d[0] * drift).round(), (d[1] * drift).round());
         // the upper half is the lower one turned half round
-        let at = |p: P2| if lower { (p.0 - ox, p.1 - oy) } else { (360.0 - p.0 - ox, 640.0 - p.1 - oy) };
+        let at = |p: P2| {
+            if lower {
+                (p.0 - ox, p.1 - oy)
+            } else {
+                (360.0 - p.0 - ox, 640.0 - p.1 - oy)
+            }
+        };
         let turn = if lower { 0.0 } else { 180.0 };
         let l = leg(i, at, turn);
         let mut only = Lay::frame();
@@ -101,7 +110,12 @@ fn leg(i: usize, at: impl Fn(P2) -> P2, turn: f64) -> Lay {
         // the swing's streaks behind the heel
         let w = [0.77, 0.64];
         for k in [-1.0, 0.0, 1.0] {
-            let q = |far: f64| at((p[2].0 - 30.0 - w[1] * far + 24.0 * k * w[0], p[2].1 + 26.0 + w[0] * far + 24.0 * k * w[1]));
+            let q = |far: f64| {
+                at((
+                    p[2].0 - 30.0 - w[1] * far + 24.0 * k * w[0],
+                    p[2].1 + 26.0 + w[0] * far + 24.0 * k * w[1],
+                ))
+            };
             l.line(&[q(14.0), q(64.0)], 4.0, WHITE);
         }
     }

@@ -208,7 +208,8 @@ impl Stance {
                     180.0 + 180.0 * ss(at + 0.12, 0.92, u)
                 };
                 s.deg = -turn;
-                s.lift = TALL + 0.75 * dmath::sin(PI * (u / 0.95).min(1.0)) - 0.35 * ss(0.0, at, u) * (1.0 - ss(0.6, 0.95, u));
+                s.lift = TALL + 0.75 * dmath::sin(PI * (u / 0.95).min(1.0))
+                    - 0.35 * ss(0.0, at, u) * (1.0 - ss(0.6, 0.95, u));
                 s.mood = Mood::Mad;
             }
             Do::Dazed => {
@@ -244,7 +245,11 @@ impl Stance {
             Do::Topple => {
                 // stiff as a board, over to one side, and it bounces once
                 let v = (dt / 0.26).clamp(0.0, 1.0);
-                let hop = if dt > 0.26 { dmath::sin(PI * ((dt - 0.26) / 0.16).min(1.0)) } else { 0.0 };
+                let hop = if dt > 0.26 {
+                    dmath::sin(PI * ((dt - 0.26) / 0.16).min(1.0))
+                } else {
+                    0.0
+                };
                 s.deg = -62.0 * v * v + 9.0 * hop;
                 s.lift = TALL * (1.0 - v * v) + 0.22 * hop;
                 s.mood = Mood::Ow;
@@ -265,7 +270,11 @@ impl Stance {
                 // over on its back in the air, and that is that
                 s.deg = -180.0 - 360.0 * (1.0 - ss(0.0, 0.42, dt));
                 s.lift = 0.0;
-                let b = if dt > 0.42 { (1.0 - (dt - 0.42) / 0.2).max(0.0) } else { 0.0 };
+                let b = if dt > 0.42 {
+                    (1.0 - (dt - 0.42) / 0.2).max(0.0)
+                } else {
+                    0.0
+                };
                 (s.sx, s.sy) = (1.0 + 0.2 * b, 1.0 - 0.26 * b);
                 s.mood = Mood::Hurt;
             }
@@ -319,7 +328,10 @@ pub(super) fn screen(cam: &Cam, q: W2, h: f64) -> P2 {
 
 /// The way `way` over the floor at `q` goes on the screen (length 1).
 pub(super) fn heads(cam: &Cam, q: W2, way: W2) -> P2 {
-    let (a, b) = (screen(cam, q, R), screen(cam, [q[0] + 0.5 * way[0], q[1] + 0.5 * way[1]], R));
+    let (a, b) = (
+        screen(cam, q, R),
+        screen(cam, [q[0] + 0.5 * way[0], q[1] + 0.5 * way[1]], R),
+    );
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let n = dmath::hypot(dx, dy);
     if n < 1e-6 { (1.0, 0.0) } else { (dx / n, dy / n) }
@@ -340,7 +352,10 @@ pub(super) fn flips(show: &Show, cam: &Cam, me: W2, foe: W2, t: f64) -> bool {
 pub(super) fn looks(p: &PictureCtx, show: &Show, stance: &Stance, t: f64) -> P2 {
     let cam = p.camera(t);
     let i = p.sim_i(t);
-    let (a, b) = (screen(&cam, p.run.p(i, show.k), R), screen(&cam, p.run.p(i, 1 - show.k), R));
+    let (a, b) = (
+        screen(&cam, p.run.p(i, show.k), R),
+        screen(&cam, p.run.p(i, 1 - show.k), R),
+    );
     let high = show.height(1, t).unwrap_or(0.0) * UP;
     let d = (b.0 - a.0, b.1 - high - a.1);
     let n = dmath::hypot(d.0, d.1).max(1.0);
@@ -452,11 +467,7 @@ impl Figure {
                 if whip > 0.0 {
                     // from behind it, down past the standing foot, to the ball
                     let low = (6.0, sole - 4.0);
-                    k.at = lerp(
-                        lerp(drawn.at, low, whip),
-                        lerp(low, strike.at, whip),
-                        whip,
-                    );
+                    k.at = lerp(lerp(drawn.at, low, whip), lerp(low, strike.at, whip), whip);
                     k.deg = drawn.deg + (strike.deg - drawn.deg) * whip;
                     k.k = 1.0 + (strike.k - 1.0) * whip;
                     k.hip = strike.hip.filter(|_| whip > 0.6);
@@ -565,7 +576,11 @@ impl Figure {
             }
             Do::Hurt | Do::Peek | Do::Topple => {
                 // one shin in both hands, the other leg out
-                let kick = if act.what == Do::Hurt { 5.0 * dmath::sin(t * 26.0) } else { 0.0 };
+                let kick = if act.what == Do::Hurt {
+                    5.0 * dmath::sin(t * 26.0)
+                } else {
+                    0.0
+                };
                 self.feet[1] = foot(40.0, -8.0, 60.0);
                 self.feet[1].knee = Some((26.0, 14.0));
                 self.feet[0] = foot(18.0 + kick, 34.0, 20.0);
@@ -698,10 +713,7 @@ impl Figure {
         self.feet[0].back = false;
         self.feet[1] = foot(23.0, 18.0, -58.0);
         self.feet[1].knee = Some((14.0, 11.0));
-        self.hands = [
-            Some(((-24.0, 14.0), Grip::Fist, true)),
-            None,
-        ];
+        self.hands = [Some(((-24.0, 14.0), Grip::Fist, true)), None];
     }
 
     /// The leg drawn back for a kick along `way` on the screen.
@@ -723,7 +735,11 @@ impl Figure {
         let w = (d.0 / n, d.1 / n);
         // the toe is 17 pixels from the ankle (of a boot of the usual size), the ball's edge a radius from its middle
         let far = (n - RP - 17.3 * k).clamp(24.0, most);
-        let mut f = foot(w.0 * dir * far, w.1 * far + 3.0, dmath::atan2(w.1, (w.0 * dir).max(0.05)) * 57.3 - 6.0);
+        let mut f = foot(
+            w.0 * dir * far,
+            w.1 * far + 3.0,
+            dmath::atan2(w.1, (w.0 * dir).max(0.05)) * 57.3 - 6.0,
+        );
         f.k = k;
         let hip = (w.0 * dir * HIP, w.1 * HIP);
         // (told on the screen, not in the leaning figure)
@@ -762,7 +778,11 @@ impl Figure {
         let knee = ft.knee.unwrap_or_else(|| bend(hip, ft.at));
         let pts = b.all(&[hip, knee, ft.at]);
         // (a giant boot has a giant's leg)
-        let fat = if ft.k > 1.5 { 0.6 + 0.58 * ft.k } else { 0.8 + 0.2 * ft.k };
+        let fat = if ft.k > 1.5 {
+            0.6 + 0.58 * ft.k
+        } else {
+            0.8 + 0.2 * ft.k
+        };
         let r = (60.0 + 40.0 * ft.k) * self.s;
         let mut s = Lay::round(self.c, r, r);
         sock(&mut s, &pts, 10.0 * self.s * fat, 7.0 * self.s * fat.max(1.0));
@@ -847,7 +867,7 @@ fn bend(hip: P2, ankle: P2) -> P2 {
 /// A sock with hoops along `p`, `w` wide, a hoop every `gap` pixels.
 pub(super) fn sock(l: &mut Lay, p: &[P2], w: f64, gap: f64) {
     l.line(p, w, SOCK);
-    let mut gone = 0.0;
+    let mut gone: f64 = 0.0;
     for q in p.windows(2) {
         let d = (q[1].0 - q[0].0, q[1].1 - q[0].1);
         let n = dmath::hypot(d.0, d.1);
@@ -855,7 +875,7 @@ pub(super) fn sock(l: &mut Lay, p: &[P2], w: f64, gap: f64) {
             continue;
         }
         let u = (d.0 / n, d.1 / n);
-        let mut x = (-gone as f64).rem_euclid(gap);
+        let mut x = (-gone).rem_euclid(gap);
         while x < n {
             let c = (q[0].0 + u.0 * x, q[0].1 + u.1 * x);
             let (h, t) = (0.5 * w, 0.24 * gap);
@@ -879,18 +899,52 @@ pub(super) fn boot(l: &mut Lay, b: &Board, gold: f64) {
     let [mid, dark, light] = std::array::from_fn(|i| mix(ORANGE[i], GOLD[i], gold));
     let mut po = |p: &[P2], c: Rgb| l.poly(&b.all(p), c);
     for a in [-6.0, 1.0, 11.0, 17.0] {
-        po(&[(a - 1.7, 13.0), (a + 1.7, 13.0), (a + 1.2, 17.0), (a - 1.2, 17.0)], STUD);
+        po(
+            &[(a - 1.7, 13.0), (a + 1.7, 13.0), (a + 1.2, 17.0), (a - 1.2, 17.0)],
+            STUD,
+        );
     }
-    po(&[(-8.0, 10.0), (20.0, 10.0), (22.0, 12.0), (20.0, 14.0), (-7.0, 14.0), (-9.0, 12.0)], WHITE);
     po(
-        &[(-7.0, -4.0), (5.0, -4.0), (9.0, 1.0), (17.0, 4.0), (22.0, 8.0), (22.0, 11.0), (-9.0, 11.0), (-9.0, 3.0)],
+        &[
+            (-8.0, 10.0),
+            (20.0, 10.0),
+            (22.0, 12.0),
+            (20.0, 14.0),
+            (-7.0, 14.0),
+            (-9.0, 12.0),
+        ],
+        WHITE,
+    );
+    po(
+        &[
+            (-7.0, -4.0),
+            (5.0, -4.0),
+            (9.0, 1.0),
+            (17.0, 4.0),
+            (22.0, 8.0),
+            (22.0, 11.0),
+            (-9.0, 11.0),
+            (-9.0, 3.0),
+        ],
         dark,
     );
     po(
-        &[(-7.0, -4.0), (5.0, -4.0), (9.0, 1.0), (17.0, 4.0), (21.0, 7.0), (20.0, 8.6), (6.0, 8.4), (-9.0, 8.0)],
+        &[
+            (-7.0, -4.0),
+            (5.0, -4.0),
+            (9.0, 1.0),
+            (17.0, 4.0),
+            (21.0, 7.0),
+            (20.0, 8.6),
+            (6.0, 8.4),
+            (-9.0, 8.0),
+        ],
         mid,
     );
-    po(&[(-7.0, -4.0), (-3.0, -4.0), (-4.0, 8.0), (-9.0, 8.0), (-9.0, 3.0)], dark);
+    po(
+        &[(-7.0, -4.0), (-3.0, -4.0), (-4.0, 8.0), (-9.0, 8.0), (-9.0, 3.0)],
+        dark,
+    );
     po(&[(7.0, 0.0), (17.0, 4.4), (20.0, 6.8), (14.0, 5.6), (6.0, 2.4)], light);
     for (x, y) in [(5.0, 0.0), (8.4, 2.0), (12.0, 3.6)] {
         let p = b.all(&[(x - 1.4, y + 2.6), (x + 1.0, y - 0.6)]);
@@ -913,7 +967,11 @@ pub(super) fn glove(l: &mut Lay, c: P2, s: f64, grip: Grip, left: bool, deg: f64
         Grip::Open => {
             l.disc(c, 5.6 * s, WHITE);
             for a in [-0.75, -0.2, 0.35] {
-                l.line(&b.all(&[(0.0, 0.0), (11.0 * dmath::sin(a), -11.0 * dmath::cos(a))]), 3.8 * s, WHITE);
+                l.line(
+                    &b.all(&[(0.0, 0.0), (11.0 * dmath::sin(a), -11.0 * dmath::cos(a))]),
+                    3.8 * s,
+                    WHITE,
+                );
             }
             l.line(&b.all(&[(0.0, 0.0), (9.5, 0.5)]), 3.6 * s, WHITE);
         }
@@ -948,11 +1006,21 @@ pub(super) fn face(l: &mut Lay, c: P2, s: f64, deg: f64, flip: bool, mood: Mood,
         Mood::Joy => {
             for sd in [-1.0, 1.0] {
                 let e = eye(sd);
-                line(l, &[(e.0 - 3.4, e.1 + 1.6), (e.0, e.1 - 1.8), (e.0 + 3.4, e.1 + 1.6)], 2.0, INK);
+                line(
+                    l,
+                    &[(e.0 - 3.4, e.1 + 1.6), (e.0, e.1 - 1.8), (e.0 + 3.4, e.1 + 1.6)],
+                    2.0,
+                    INK,
+                );
             }
             let m = mouth;
             l.poly(
-                &b.all(&[(m.0 - 6.5, m.1 - 3.0), (m.0 + 6.5, m.1 - 3.0), (m.0 + 4.0, m.1 + 2.6), (m.0 - 4.0, m.1 + 2.6)]),
+                &b.all(&[
+                    (m.0 - 6.5, m.1 - 3.0),
+                    (m.0 + 6.5, m.1 - 3.0),
+                    (m.0 + 4.0, m.1 + 2.6),
+                    (m.0 - 4.0, m.1 + 2.6),
+                ]),
                 MOUTH,
             );
         }
@@ -961,7 +1029,11 @@ pub(super) fn face(l: &mut Lay, c: P2, s: f64, deg: f64, flip: bool, mood: Mood,
                 let e = eye(sd);
                 line(
                     l,
-                    &[(e.0 + 3.2 * sd, e.1 - 3.2), (e.0 - 2.4 * sd, e.1), (e.0 + 3.2 * sd, e.1 + 3.2)],
+                    &[
+                        (e.0 + 3.2 * sd, e.1 - 3.2),
+                        (e.0 - 2.4 * sd, e.1),
+                        (e.0 + 3.2 * sd, e.1 + 3.2),
+                    ],
                     2.0,
                     INK,
                 );
@@ -985,13 +1057,23 @@ pub(super) fn face(l: &mut Lay, c: P2, s: f64, deg: f64, flip: bool, mood: Mood,
                 let e = eye(sd);
                 oval(l, (e.0, e.1 + 1.0), 2.9, 3.6, INK);
                 l.poly(
-                    &b.all(&[(e.0 - 4.0, e.1 - 4.0), (e.0 + 4.0, e.1 - 4.0), (e.0 + 4.0, e.1), (e.0 - 4.0, e.1)]),
+                    &b.all(&[
+                        (e.0 - 4.0, e.1 - 4.0),
+                        (e.0 + 4.0, e.1 - 4.0),
+                        (e.0 + 4.0, e.1),
+                        (e.0 - 4.0, e.1),
+                    ]),
                     HEAD,
                 );
                 line(l, &[(e.0 - 3.6, e.1 - 0.4), (e.0 + 3.6, e.1 - 0.4)], 1.8, INK);
             }
             let m = mouth;
-            line(l, &[(m.0 - 3.0, m.1 - 1.0), (m.0 + 3.0, m.1 - 2.0), (m.0 + 5.0, m.1 - 4.0)], 1.7, INK);
+            line(
+                l,
+                &[(m.0 - 3.0, m.1 - 1.0), (m.0 + 3.0, m.1 - 2.0), (m.0 + 5.0, m.1 - 4.0)],
+                1.7,
+                INK,
+            );
         }
         Mood::Oh => {
             for sd in [-1.0, 1.0] {
@@ -1006,11 +1088,26 @@ pub(super) fn face(l: &mut Lay, c: P2, s: f64, deg: f64, flip: bool, mood: Mood,
             for sd in [-1.0, 1.0] {
                 let e = eye(sd);
                 for (a, c) in [(-1.0, 1.0), (1.0, 1.0)] {
-                    line(l, &[(e.0 - 3.0 * a, e.1 - 3.0 * c), (e.0 + 3.0 * a, e.1 + 3.0 * c)], 2.0, INK);
+                    line(
+                        l,
+                        &[(e.0 - 3.0 * a, e.1 - 3.0 * c), (e.0 + 3.0 * a, e.1 + 3.0 * c)],
+                        2.0,
+                        INK,
+                    );
                 }
             }
             let m = mouth;
-            line(l, &[(m.0 - 5.0, m.1), (m.0 - 2.0, m.1 - 2.0), (m.0 + 1.0, m.1), (m.0 + 4.0, m.1 - 2.0)], 1.7, INK);
+            line(
+                l,
+                &[
+                    (m.0 - 5.0, m.1),
+                    (m.0 - 2.0, m.1 - 2.0),
+                    (m.0 + 1.0, m.1),
+                    (m.0 + 4.0, m.1 - 2.0),
+                ],
+                1.7,
+                INK,
+            );
         }
         Mood::Hurt => {
             for sd in [-1.0, 1.0] {

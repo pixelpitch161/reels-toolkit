@@ -4,7 +4,6 @@
 
 use bf_core::dmath;
 use bf_picture::bold::px::Surface;
-use bf_picture::camera::V3;
 use bf_picture::config::{H, W};
 use bf_picture::font;
 use bf_picture::raster::Frame;
@@ -70,7 +69,13 @@ impl Board {
 impl Lay {
     /// An empty layer of half-width `rx` and half-height `ry` round `c`.
     pub fn round(c: P2, rx: f64, ry: f64) -> Lay {
-        let safe = |v: f64| if v.is_finite() { v.clamp(-4000.0, 4000.0) } else { -4000.0 };
+        let safe = |v: f64| {
+            if v.is_finite() {
+                v.clamp(-4000.0, 4000.0)
+            } else {
+                -4000.0
+            }
+        };
         let (x0, y0) = ((safe(c.0) - rx).floor() as i32, (safe(c.1) - ry).floor() as i32);
         let (w, h) = ((2.0 * rx) as i32 + 2, (2.0 * ry) as i32 + 2);
         Lay {
@@ -265,7 +270,9 @@ impl Lay {
     pub fn edge(&mut self, n: i32, col: Rgb) {
         for _ in 0..n {
             let old = self.px.clone();
-            let has = |i: i32, j: i32| i >= 0 && j >= 0 && i < self.w && j < self.h && old[(j * self.w + i) as usize].is_some();
+            let has = |i: i32, j: i32| {
+                i >= 0 && j >= 0 && i < self.w && j < self.h && old[(j * self.w + i) as usize].is_some()
+            };
             let mut new = Vec::new();
             for j in 0..self.h {
                 for i in 0..self.w {
@@ -301,12 +308,6 @@ impl Lay {
         });
     }
 
-    pub fn recolour(&mut self, g: impl Fn(Rgb) -> Rgb) {
-        for c in self.px.iter_mut().flatten() {
-            *c = g(*c);
-        }
-    }
-
     fn each(&self, mut g: impl FnMut(i32, i32, Rgb)) {
         for j in 0..self.h {
             for i in 0..self.w {
@@ -330,11 +331,6 @@ impl Lay {
     /// Lays it on any picture, `a` of it (1 all).
     pub fn on<S: Surface + ?Sized>(&self, s: &mut S, a: f64) {
         self.each(|x, y, c| s.mix(x, y, c.map(f64::from), a));
-    }
-
-    /// Darkens what is under it to `k`.
-    pub fn dims<S: Surface + ?Sized>(&self, s: &mut S, k: f64) {
-        self.each(|x, y, _| s.dim(x, y, k));
     }
 
     /// The frame's pixels (`y * W + x`) it covers.
@@ -384,10 +380,6 @@ pub(super) fn star(c: P2, out: f64, inn: f64, n: usize, rot: f64) -> Vec<P2> {
             (c.0 + r * dmath::sin(a), c.1 - r * dmath::cos(a))
         })
         .collect()
-}
-
-pub(super) fn v3(c: Rgb) -> V3 {
-    c.map(f64::from)
 }
 
 pub(super) fn mix(a: Rgb, b: Rgb, u: f64) -> Rgb {

@@ -69,7 +69,8 @@ fn deep(cam: &Cam, st: &BallState) -> f64 {
 impl Kick {
     /// The second form's show for fighter `k`, if it fights in that form (EUPHONIUM copies the look for its own ball: not that).
     pub fn read(p: &PictureCtx, k: usize) -> Option<Kick> {
-        let mine = p.cfg[k].name == "BASS DRUM" && p.rec.events.iter().any(|e| e.kind == "bd_goal" && e.who() == Some(k));
+        let mine =
+            p.cfg[k].name == "BASS DRUM" && p.rec.events.iter().any(|e| e.kind == "bd_goal" && e.who() == Some(k));
         mine.then(|| Kick {
             show: Show::read(p, k),
             drums: Mutex::new(BTreeMap::new()),
@@ -91,7 +92,13 @@ impl Kick {
         all.entry((r, yaw, roll))
             .or_insert_with(|| {
                 let half = (f64::from(r) * 1.05).round() as u32;
-                let sprite = render_sprite_padded(super::look::nomallet(), r, HEAD_ON + f64::from(yaw), f64::from(roll), half);
+                let sprite = render_sprite_padded(
+                    super::look::nomallet(),
+                    r,
+                    HEAD_ON + f64::from(yaw),
+                    f64::from(roll),
+                    half,
+                );
                 let head = head_on(&sprite);
                 Drum {
                     sprite: Arc::new(sprite),
@@ -146,7 +153,11 @@ impl Kick {
 
     /// How the enemy's instrument is turned: it tumbles as it flies.
     pub fn roll(&self, kk: usize, t: f64) -> f64 {
-        if self.mine(kk) { 0.0 } else { play::tumble(&self.show, t) }
+        if self.mine(kk) {
+            0.0
+        } else {
+            play::tumble(&self.show, t)
+        }
     }
 
     fn figure(&self, f: &FrameCtx<'_>, t: f64) -> Figure {
@@ -295,7 +306,10 @@ impl Kick {
         let foe = &f.fs[1 - self.show.k];
         if foe.vis && !foe.shattered {
             let z = deep(f.cam, foe);
-            for l in [play::bang(&self.show, f, t), spot::bang(&self.show, f, t)].into_iter().flatten() {
+            for l in [play::bang(&self.show, f, t), spot::bang(&self.show, f, t)]
+                .into_iter()
+                .flatten()
+            {
                 out.push((z + 0.03, l));
             }
             if let Some(l) = play::patches(&self.show, f, foe, t) {
@@ -356,7 +370,11 @@ impl Kick {
         let deep = |back: bool| self.depth(f, st, g.stance.act.what, back);
         let mut out = Vec::new();
         let mut keep = |l: Lay, z: f64| {
-            out.extend(l.covers().into_iter().filter(|&i| depth.px(i % W, i / W)[0] >= z as f32 - 1e-3));
+            out.extend(
+                l.covers()
+                    .into_iter()
+                    .filter(|&i| depth.px(i % W, i / W)[0] >= z as f32 - 1e-3),
+            );
         };
         keep(self.body(&g, p, f, true), deep(true));
         keep(self.body(&g, p, f, false), deep(false));

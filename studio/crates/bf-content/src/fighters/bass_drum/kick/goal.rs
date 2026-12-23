@@ -96,10 +96,24 @@ impl GoalNow {
             }
         }
         for u in [a, b] {
-            l.poly(&[q(u, 0.0, 0.0), q(u, HIGH, 0.0), q(u, HIGH, DEEP * ROOF), q(u, 0.0, DEEP)], INSIDE);
+            l.poly(
+                &[
+                    q(u, 0.0, 0.0),
+                    q(u, HIGH, 0.0),
+                    q(u, HIGH, DEEP * ROOF),
+                    q(u, 0.0, DEEP),
+                ],
+                INSIDE,
+            );
         }
-        l.poly(&[q(a, 0.0, 0.0), q(b, 0.0, 0.0), q(b, 0.0, DEEP), q(a, 0.0, DEEP)], INSIDE);
-        l.poly(&[q(a, 0.0, 0.0), q(a, HIGH, 0.0), q(b, HIGH, 0.0), q(b, 0.0, 0.0)], INSIDE);
+        l.poly(
+            &[q(a, 0.0, 0.0), q(b, 0.0, 0.0), q(b, 0.0, DEEP), q(a, 0.0, DEEP)],
+            INSIDE,
+        );
+        l.poly(
+            &[q(a, 0.0, 0.0), q(a, HIGH, 0.0), q(b, HIGH, 0.0), q(b, 0.0, 0.0)],
+            INSIDE,
+        );
         let mut l = l.ink(2);
         for i in 0..=nu {
             let p: Vec<P2> = (0..=18).map(|j| self.net(cam, u_at(i), f64::from(j) / 18.0)).collect();
@@ -112,7 +126,11 @@ impl GoalNow {
         for u in [a, b] {
             for j in 1..6 {
                 let s = f64::from(j) / 6.0;
-                l.line(&[q(u, HIGH * s, 0.0), q(u, HIGH * s, DEEP * (1.0 - (1.0 - ROOF) * s))], 1.0, SIDE_NET);
+                l.line(
+                    &[q(u, HIGH * s, 0.0), q(u, HIGH * s, DEEP * (1.0 - (1.0 - ROOF) * s))],
+                    1.0,
+                    SIDE_NET,
+                );
             }
         }
         if let Some((u, h, r)) = self.hole {
@@ -133,7 +151,11 @@ impl GoalNow {
         l.line(&p, 4.4, POST);
         let mut l = l.ink(2);
         l.line(&[(p[0].0 + 1.4, p[0].1), (p[1].0 + 1.4, p[1].1 + 1.4)], 1.4, POST_SHADE);
-        l.line(&[(p[1].0 + 1.4, p[1].1 + 1.4), (p[2].0 - 1.0, p[2].1 + 1.4)], 1.4, POST_SHADE);
+        l.line(
+            &[(p[1].0 + 1.4, p[1].1 + 1.4), (p[2].0 - 1.0, p[2].1 + 1.4)],
+            1.4,
+            POST_SHADE,
+        );
         l.line(&[(p[2].0 + 1.4, p[2].1 + 1.0), (p[3].0 + 1.4, p[3].1)], 1.4, POST_SHADE);
         l
     }

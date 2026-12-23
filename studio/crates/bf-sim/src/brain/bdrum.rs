@@ -115,7 +115,7 @@ const SWING: f64 = 0.4;
 const SPOILS: f64 = 4.0;
 /// How often the enemy steps aside in time (never on the first kick, nor when the last one missed).
 const ASIDE: f64 = 0.14;
-/// How often it gets the enemy on the head after the post.
+/// How often it gets the enemy on the head after the post (never when the last one missed).
 const BONK: f64 = 0.33;
 /// The knocks: out of the net, off the ropes.
 const KNOCK_OUT: f64 = 0.5;
@@ -258,18 +258,29 @@ pub enum Answer {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Phase {
     /// It slides at them along `u`, until `t1` at the latest.
-    Slide { u: V2, t1: f64 },
+    Slide {
+        u: V2,
+        t1: f64,
+    },
     /// They are on their way to the spot, and it to its place; then its foot is planted.
     Trap,
     Plant,
     /// They fly.
     Flight,
     /// The net has them, from `t`.
-    Net { t: f64, scored: bool, out: bool },
+    Net {
+        t: f64,
+        scored: bool,
+        out: bool,
+    },
     /// They fly back from the post, to its boot at `t`.
-    Back { t: f64 },
+    Back {
+        t: f64,
+    },
     /// Over: it stands again at `t`.
-    Rest { t: f64 },
+    Rest {
+        t: f64,
+    },
 }
 
 /// One play: trap, plant, kick, answer.
@@ -574,7 +585,11 @@ fn next_beat(f: &Fight, k: usize, least: f64) -> f64 {
 /// Whether this form fires a special of this kind (its three are its own; it has no other). The roster keeps the kinds of
 /// its first form: HEARTBEAT is FOUL PLAY, DRUM ROLL is DRUM HEAD, 1812 OVERTURE is SUDDEN DEATH.
 pub fn takes(f: &Fight, k: usize, kind: &AbilityKind) -> bool {
-    on(f, k) && matches!(kind, AbilityKind::Heartbeat | AbilityKind::DrumRoll | AbilityKind::Cannons)
+    on(f, k)
+        && matches!(
+            kind,
+            AbilityKind::Heartbeat | AbilityKind::DrumRoll | AbilityKind::Cannons
+        )
 }
 
 /// Whether its special `ab` cannot start now, so that it waits for a later beat.
@@ -796,14 +811,20 @@ fn spots(f: &mut Fight, k: usize, end: usize) -> (V2, V2) {
             let place = geom::sub(spot, geom::scale(way, STAND_OFF));
             let over = (place[0].abs().max(place[1].abs()) - lim_me).max(0.0);
             // it shows best when the kick goes up the screen, and when the enemy is not kicked along the front ropes
-            let cost = far + 0.6 * geom::norm(geom::sub(place, me)) + 4.0 * over + 1.5 * (0.75 - geom::dot(way, out)).max(0.0);
+            let cost =
+                far + 0.6 * geom::norm(geom::sub(place, me)) + 4.0 * over + 1.5 * (0.75 - geom::dot(way, out)).max(0.0);
             if best.is_none_or(|(c, ..)| cost < c) {
                 best = Some((cost, spot, inside(place, lim_me)));
             }
         }
     }
     best.map_or_else(
-        || (inside(geom::scale(out, -0.2), lim), inside(geom::scale(out, -2.2), lim_me)),
+        || {
+            (
+                inside(geom::scale(out, -0.2), lim),
+                inside(geom::scale(out, -2.2), lim_me),
+            )
+        },
         |(_, spot, place)| (spot, place),
     )
 }
@@ -1028,7 +1049,14 @@ fn kick_drum(f: &mut Fight, k: usize, dt: f64, hurt: f64) {
             if !scored && t + 1e-9 >= t0 + beat {
                 let goals = f.brain.bdrum[k].goals;
                 f.ev("bd_score", k as i64, vec![iv(goals)]);
-                set(f, Phase::Net { t: t0, scored: true, out });
+                set(
+                    f,
+                    Phase::Net {
+                        t: t0,
+                        scored: true,
+                        out,
+                    },
+                );
             } else if !out && t + 1e-9 >= t0 + HOLD * beat {
                 let end = f.brain.bdrum[k].end;
                 let at = f.balls[o].p;
@@ -1041,7 +1069,14 @@ fn kick_drum(f: &mut Fight, k: usize, dt: f64, hurt: f64) {
                 leg.h = 1.0;
                 take(f, k, leg, true);
                 f.ev("bd_out", k as i64, vec![fv(at[0]), fv(at[1])]);
-                set(f, Phase::Net { t: t0, scored, out: true });
+                set(
+                    f,
+                    Phase::Net {
+                        t: t0,
+                        scored,
+                        out: true,
+                    },
+                );
             } else if out && t + 1e-9 >= t0 + (HOLD + SPIT) * beat {
                 let end = f.brain.bdrum[k].end;
                 release(f, k, geom::scale(OUT[end], -1.0), KNOCK_OUT);
@@ -1055,7 +1090,7 @@ fn kick_drum(f: &mut Fight, k: usize, dt: f64, hurt: f64) {
                 return;
             }
             let (me, foe) = (f.balls[k].p, f.balls[o].p);
-            if f.rng.random() < BONK {
+            if f.rng.random() < BONK && f.brain.bdrum[k].dry == 0 {
                 // on its head
                 f.damage(o, k, DMG_BONK, "bonk", me, 0);
                 f.ev("bd_bonk", k as i64, vec![fv(me[0]), fv(me[1])]);
@@ -1063,7 +1098,10 @@ fn kick_drum(f: &mut Fight, k: usize, dt: f64, hurt: f64) {
                 go(f, k, Leg::still(me, t));
                 let lim = f.rules.a - radius(f, o);
                 let side = if geom::dot(me, U2) > 0.0 { -1.6 } else { 1.6 };
-                let to = inside(geom::add(geom::add(me, geom::scale(U2, side)), geom::scale(D2, -0.5)), lim);
+                let to = inside(
+                    geom::add(geom::add(me, geom::scale(U2, side)), geom::scale(D2, -0.5)),
+                    lim,
+                );
                 let mut leg = Leg::floor(foe, to, t, t + beat, How::Even);
                 (leg.z0, leg.h) = (HEAD_Z, 0.5);
                 take(f, k, leg, false);
@@ -1148,7 +1186,13 @@ fn knows(f: &mut Fight, k: usize, p: &Play) {
                 k as i64,
                 vec![fv(foe[0]), fv(foe[1]), iv(end as i64), iv(goals)],
             );
-            let mut leg = Leg::floor(foe, geom::add(foe, geom::scale(OUT[end], NET)), t, t + 0.25 * beat, How::Out);
+            let mut leg = Leg::floor(
+                foe,
+                geom::add(foe, geom::scale(OUT[end], NET)),
+                t,
+                t + 0.25 * beat,
+                How::Out,
+            );
             (leg.z0, leg.z1) = (0.35, 0.25);
             take(f, k, leg, true);
             // on its knees along the floor
