@@ -39,12 +39,14 @@ a bad shot or a liar.
   stays down. The enemy does not. The bow comes back wider than the ring and rolls it into the corners, down-bow, up-bow,
   until it has learned: it bows, the bow passes over its head, silence, it stands up, proud. Nobody else does. WHACK. Miss:
   the Cello stands up to see why.
-- **LAST TRY, HONEST** (once below 250 HP, 17 beats). The smallest apple of the fight, plip. It swells, three thumps, until
+- **LAST TRY, HONEST** (once below 250 HP, 19 beats). The smallest apple of the fight, plip. It swells, three thumps, until
   nobody could miss it and the enemy lies flat under it. The Cello leans out over the ropes behind the biggest bow it has;
-  five cellos on one note; nothing. BULLSEYE! The galop at last, the crowd is up, the enemy hops about unhurt. The music
-  stops. The crosshair slides off the apple, down, on to the enemy, and stands dead still. The feather comes out of the hat.
-  DUM, the arrow. DUM, the far corner. DUM, the two halves clap shut on it. ON PURPOSE. From then on the fruit is a cherry.
-- **Win:** it bites into the apple, the worm too, the galop's last three notes, the tally stays (0/8). **Loss:** the string
+  five cellos on one note; nothing. BULLSEYE! The galop at last, the crowd is up, the enemy hops about unhurt, the board
+  turns to 1. The music stops, one step before its tune climbs, for a whole bar. The crosshair slides off the apple, down, on
+  to the enemy, and stands dead still. The feather comes out of the hat: it is an arrow, held up for all to see. Then the
+  three notes the tune still owes: DUM, the arrow. DUM, the far corner. DUM, the two halves clap shut on it. ON PURPOSE. From then on the fruit is a cherry.
+- **Win:** it bites into the apple, the worm too, the galop's last three notes, the tally stays (0/8; 1/8 if
+  the low special hit). **Loss:** the string
   snaps, the bow goes straight (a cello bow again), the hat falls, the fruit rolls over and plops on its own head.
 
 ## Facts

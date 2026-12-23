@@ -152,7 +152,7 @@ fn the_specials_run_to_their_ends() {
     for (i, start, end, how, beats) in [
         (0, "cea_start", "cea_end", "heart", (7.9, 9.0)),
         (1, "ceb_start", "ceb_end", "whack", (6.0, 13.0)),
-        (2, "cec_start", "cec_end", "halves", (16.9, 17.1)),
+        (2, "cec_start", "cec_end", "halves", (18.9, 19.1)),
     ] {
         let p = pair("TARGET DUMMY");
         let setup = rework(&p, 5);
