@@ -41,7 +41,7 @@ use crate::model::autopilot::{
     SelfStart, Stage, Trust, When,
 };
 use crate::model::draft::{DiveDraft, Draft, Kind, ShowChoices, Start};
-use crate::model::health::{Health, HealthBook};
+use crate::model::health::{self, Health, HealthBook};
 use crate::model::history::{History, RequestLink, VideoFacts};
 use crate::model::queue::{Hold, Job, JobState, Queue};
 use crate::model::requests::{Pair, RequestRow};

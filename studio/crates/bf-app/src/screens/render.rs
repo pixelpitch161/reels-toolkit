@@ -714,9 +714,8 @@ fn check_note(job: &Job, key: StepKey, line: Option<&StepLine>) -> String {
     }
 }
 
-/// A Stage Dive's beat grid line's note before its check has run: its steps, pushes and dives are what land on the
-/// beat (`bf_export`'s `pushes_on_grid`), not a Bar Fight's hits.
-pub const DIVE_GRID_NOTE: &str = "Every step, push and dive on its beat of the music";
+/// A Stage Dive's beat grid line's note before its check has run: what lands on the beat is not only its hits.
+pub const DIVE_GRID_NOTE: &str = "Every step and every hit on its beat of the music";
 
 /// One line of the check list, at least 26 tall: its icon and name, and its note under the name in small `MUTED`.
 /// To do: `MUTED` with a `FAINT` icon; in progress (and the line a job failed at): `TEXT_STRONG`; done: `TEXT`.

@@ -230,11 +230,11 @@ fn hp_left(s: &StoryView) -> String {
     format!("{} HP left", s.winner_hp.max(0.0).round())
 }
 
-/// A tile's K.O.: "K.O. 50.8 s", a Bar Fight's or a Stage Dive's "K.O. turn 13", or "no K.O.".
+/// A tile's K.O.: "K.O. 50.8 s", a Bar Fight's "K.O. turn 13", or "no K.O.".
 fn ko_words(s: &StoryView) -> String {
     match (s.t_ko.filter(|t| t.is_finite()), s.game, story::ko_turn(s)) {
         (None, ..) => "no K.O.".to_string(),
-        (Some(_), Game::BarFight | Game::StageDive, Some(n)) => format!("K.O. turn {n}"),
+        (Some(_), Game::BarFight, Some(n)) => format!("K.O. turn {n}"),
         (Some(t), ..) => format!("K.O. {t:.1} s"),
     }
 }
@@ -288,10 +288,7 @@ fn tile(
         let won = story.and_then(|s| Some((s.winner?, winner_words(s, names)?, s)));
         match won {
             Some((w, words, s)) => {
-                let colour = turn_strip::side_colors(s, colours, vm.roster.as_ref())
-                    .get(w)
-                    .copied()
-                    .unwrap_or(colours[0]);
+                let colour = turn_strip::side_color(s, w, colours, vm.roster.as_ref());
                 fighter_bar(ui, colour, 16.0);
                 plain(ui, RichText::new(words).font(strong()).color(TEXT_STRONG));
                 plain(ui, RichText::new(hp_left(s)).font(small()).color(MUTED));
@@ -352,7 +349,7 @@ fn tile(
         match s.game {
             Game::Boxing => ribbon::small(&mut c, s, colours, w, scale),
             Game::BarFight | Game::StageDive => {
-                let colours = turn_strip::side_colors(s, colours, vm.roster.as_ref());
+                let colours = turn_strip::turn_colors(s, colours, vm.roster.as_ref());
                 turn_strip::small(&mut c, s, &colours, w)
             }
         };

@@ -54,6 +54,8 @@ pub enum MatchAction {
     },
     Stage(StageAction),
     Build(BuildAction),
+    /// The fight goes on the stage the desk offers because its own does not do. Works while the sheet is closed too.
+    TakeOffer(StageChoice),
 }
 
 /// What the owner does about the stage.
@@ -108,7 +110,7 @@ pub enum BuildAction {
 }
 
 impl AppState {
-    /// One of the sheet's actions. Only a Stage Dive has the sheet, and only Open works while it is closed.
+    /// One of the sheet's actions. Only a Stage Dive has the sheet, and only Open and TakeOffer work while it is closed.
     pub(super) fn match_action(&mut self, action: MatchAction, fx: &mut Vec<Effect>) {
         if self.vm.draft.game != Game::StageDive {
             return;
@@ -121,11 +123,15 @@ impl AppState {
             self.vm.waiting = false;
             return;
         }
+        if let MatchAction::TakeOffer(stage) = action {
+            self.use_stage(stage);
+            return;
+        }
         let Some(sheet) = self.vm.desk.sheet.as_mut() else {
             return;
         };
         match action {
-            MatchAction::Open => {}
+            MatchAction::Open | MatchAction::TakeOffer(_) => {}
             // `settle` (at the end of `dispatch`) starts Find fights
             MatchAction::Done => self.vm.desk.sheet = None,
             MatchAction::Back => match &sheet.page {
@@ -246,7 +252,7 @@ impl AppState {
         let map = surprise(self.next_roll(), last.as_ref());
         StageChoice::Own(OwnStage {
             name: SURPRISE_NAME.to_string(),
-            rows: map.rows(),
+            rows: map.rows().to_vec(),
         })
     }
 
@@ -352,10 +358,11 @@ impl AppState {
         };
         match own {
             Some(own) => Builder::of(&own.name, map),
-            None => Builder {
-                was: None,
-                ..Builder::of(&self.vm.stages.free_name(), map)
-            },
+            None => {
+                let mut new = Builder::of(&self.vm.stages.free_name(), map);
+                new.was = None;
+                new
+            }
         }
     }
 
@@ -377,7 +384,7 @@ impl AppState {
             BuildAction::Name(name) => b.name = name,
             BuildAction::Save => {
                 b.lift();
-                let (name, was, rows) = (b.name.trim().to_string(), b.was.clone(), b.map().rows());
+                let (name, was, rows) = (b.name.trim().to_string(), b.was.clone(), b.map().rows().to_vec());
                 // (the page's Save is greyed out with the same words)
                 if b.problem(LEAST).is_some() || self.vm.stages.refused(&name, was.as_deref()).is_some() {
                     return;

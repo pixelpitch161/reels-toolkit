@@ -4,7 +4,7 @@
 //! Layout, in the window between the toolbar and the status bar: a bar 48 tall (the search "Search episodes", the
 //! chips "All {n}", "Not uploaded {n}", "Asked for {n}", "This week {n}", the game chips "Boxing", "Bar Fight" and
 //! "Stage Dive", and at the right the note that the episodes from before the app are here too); with Stage Dive on, a
-//! line (40 tall) of its match chips under it ("Stage Dive match": "1 v 1", "Squads", "Pairs", "Free for all"); the
+//! line (40 tall) of its kinds of fight under it ("Kind of fight": "One on one", "Teams", "Free For All"); the
 //! column names, the rows (48 tall: cover, pair,
 //! Mode (a Stage Dive's match under its name), winner and HP left, seed, arena · theme (a Bar Fight's theme only),
 //! made, asked, the Uploaded tick) and a line on how to reopen; the side panel (360 wide) at the right: cover, title, seed and date,
@@ -24,7 +24,7 @@ use egui::{
 use bf_core::fightfile::Game;
 
 use super::requests::{key_cap, now};
-use crate::model::draft::{GAMES, Kind, game_name};
+use crate::model::draft::{GAMES, Kind, game_name, kind_name};
 use crate::model::episodes::{EpisodeFilter, EpisodeRow, episodes, listed};
 use crate::model::history::FightRecord;
 use crate::state::episodes::{why_not_post, why_not_reopen};
@@ -58,7 +58,7 @@ const PROBLEM_H: f32 = 36.0;
 /// The line of Stage Dive's match chips under the bar, while its game chip is on.
 const MATCHES_H: f32 = 40.0;
 /// The words before the match chips.
-pub const MATCHES: &str = "Stage Dive match";
+pub const MATCHES: &str = "Kind of fight";
 const COLUMNS_H: f32 = 28.0;
 const HOW_H: f32 = 30.0;
 /// A row's height.
@@ -69,7 +69,7 @@ const COVER: egui::Vec2 = egui::Vec2::new(90.0, 160.0);
 /// The columns: cover, Fight, Mode, Winner, Seed, Arena · theme, Made, Asked; Uploaded takes the rest. Mode's room
 /// comes out of Fight, Arena · theme, Made and Asked, so Uploaded starts where it did before Mode (810 in), and its
 /// name and tick still fit the list at the smallest window. Mode is wide enough for the longest match words whole
-/// ("Free for all of 6"; a Stage Dive has no arena, so Arena · theme gave it the room).
+/// ("Free For All of 6"; a Stage Dive has no arena, so Arena · theme gave it the room).
 const COLUMNS: [(&str, f32); 9] = [
     ("", 40.0),
     ("Fight", 200.0),
@@ -81,16 +81,6 @@ const COLUMNS: [(&str, f32); 9] = [
     ("Asked", 60.0),
     ("Uploaded", 70.0),
 ];
-/// A match chip's words in Episodes' bar.
-fn kind_chip(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Duel => "1 v 1",
-        Kind::Squads => "Squads",
-        Kind::Pairs => "Pairs",
-        Kind::FreeForAll => "Free for all",
-    }
-}
-
 /// A fighter the roster does not know.
 const UNKNOWN: [u8; 3] = [0x80, 0x80, 0x80];
 
@@ -138,12 +128,15 @@ fn theme_words(vm: &ViewModel, theme: &str) -> String {
         .unwrap_or_else(|| wording::display_name(theme).replace('_', " "))
 }
 
-/// "Main Event, Purple · Big top", from what is known; a Bar Fight has no arena: "Big top".
+/// "Main Event, Purple · Big top", from what is known; a Bar Fight has no arena: "Big top"; a Stage Dive its stage: "The
+/// pit · Big top".
 fn show_words(vm: &ViewModel, row: &EpisodeRow, record: Option<&FightRecord>) -> String {
     let mood = record.and_then(|f| f.video.as_ref()).and_then(|v| v.mood.clone());
     let venue = row.venue.as_deref().filter(|_| row.game == Game::Boxing);
+    let stage = (row.dive.as_ref()).filter(|d| row.game == Game::StageDive && !d.stage.is_empty());
     let parts: Vec<String> = [
         venue.map(|v| arena_words(v, mood.as_deref())),
+        stage.map(|d| d.stage.clone()),
         row.theme.as_deref().map(|t| theme_words(vm, t)),
     ]
     .into_iter()
@@ -256,7 +249,7 @@ pub fn show(ui: &mut Ui, vm: &ViewModel, out: &mut Vec<Action>) {
         plain(&mut strip, RichText::new(MATCHES).font(small()).color(MUTED));
         for kind in Kind::ALL {
             let on = view.kind == Some(kind);
-            if buttons::toggle(&mut strip, kind_chip(kind), on).clicked() {
+            if buttons::toggle(&mut strip, kind_name(kind), on).clicked() {
                 out.push(Action::FilterEpisodeKind((!on).then_some(kind)));
             }
         }
@@ -414,7 +407,7 @@ fn episode_row(ui: &mut Ui, vm: &ViewModel, row: &EpisodeRow, chosen: bool, out:
                     .color(colour),
             );
         });
-        // a Stage Dive's match under its game: "Stage Dive", "Squads 3 v 3"
+        // a Stage Dive's match under its game: "Stage Dive", "Teams 3 v 3"
         cell(cells, mode_w, |ui| match &row.dive {
             Some(dive) if row.game == Game::StageDive => {
                 ui.vertical(|ui| {
@@ -735,7 +728,7 @@ mod tests {
                 words.push(match_words(kind, &vec![1; heads]));
             }
         }
-        assert!(words.contains(&"Free for all of 6".to_string()));
+        assert!(words.contains(&"Free For All of 6".to_string()));
         for w in words {
             let width = ctx.fonts_mut(|f| f.layout_no_wrap(w.clone(), small(), MUTED)).size().x;
             assert!(width + 8.0 <= mode_w, "{w:?} is {width:.1} wide, Mode {mode_w}");
@@ -766,7 +759,7 @@ mod tests {
                 "Stage Dive",
             ]
             .into();
-            let chips = Kind::ALL.map(kind_chip);
+            let chips = Kind::ALL.map(kind_name);
             for words in bar.into_iter().chain(chips).chain([MATCHES]) {
                 let (x0, x1) = (find(words).1, find(words).2);
                 assert!(

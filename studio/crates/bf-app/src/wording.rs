@@ -57,6 +57,30 @@ pub const EVERY_SPOT: &str = "Pick a fighter for every spot.";
 /// What a fight file of the first Stage Dive is answered with.
 pub const FIRST_DIVE: &str = "This is a fight of the old Stage Dive. Its rules are gone, so it can't be played any more.";
 
+/// More than one of the instrument with this roster name: "Flutes", "Bari saxes", "Drums".
+pub fn several(name: &str) -> String {
+    let one = display_name(name);
+    let lower = one.to_lowercase();
+    if ["ss", "x", "sh", "ch"].iter().any(|end| lower.ends_with(end)) {
+        format!("{one}es")
+    } else if lower.ends_with('s') {
+        one
+    } else {
+        format!("{one}s")
+    }
+}
+
+/// A side of a fight by its fighters' roster names: "Flute" alone, "Flutes" for a team of them, "Flute's team" for a
+/// mixed one.
+pub fn side_name(side: &[impl AsRef<str>]) -> String {
+    match side {
+        [] => String::new(),
+        [one] => display_name(one.as_ref()),
+        [first, rest @ ..] if rest.iter().all(|n| n.as_ref() == first.as_ref()) => several(first.as_ref()),
+        [first, ..] => format!("{}'s team", display_name(first.as_ref())),
+    }
+}
+
 /// Several as one says them: "Flute", "Flute and Tuba", "Flute, Tuba and Harp".
 pub fn list(names: &[&str]) -> String {
     match names {

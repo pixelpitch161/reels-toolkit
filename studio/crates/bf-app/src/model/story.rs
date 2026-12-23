@@ -5,6 +5,8 @@ use bf_dive::record::{Match, Play};
 use bf_story::TurnMark;
 use bf_story::stage_dive::{self, Facts, Mark, Tag};
 
+use crate::wording;
+
 /// The first use of an ability in a fight.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AbilityMark {
@@ -38,6 +40,58 @@ impl Told {
             bar: m.clock.bar,
             fighters: m.fighters.iter().map(|f| (f.name.clone(), f.side)).collect(),
         }
+    }
+
+    /// What fighter `f` is called: "Flute", or "Flute 2" where more of them fight.
+    pub fn name_of(&self, f: usize) -> String {
+        let Some((key, _)) = self.fighters.get(f) else {
+            return String::new();
+        };
+        let name = wording::display_name(key);
+        let same = |i: &usize| self.fighters[*i].0 == *key;
+        if (0..self.fighters.len()).filter(same).count() < 2 {
+            return name;
+        }
+        format!("{name} {}", (0..=f).filter(same).count())
+    }
+
+    /// A turn in words: who hit whom and how hard, and who went out: "Tuba's OOMPAH hits Flute for 240 and Harp for 120.
+    /// Harp is out."
+    pub fn turn_words(&self, m: &Mark) -> String {
+        let who = self.name_of(m.who);
+        let list = |hits: &[String]| wording::list(&hits.iter().map(String::as_str).collect::<Vec<_>>());
+        let by_it = |h: &&(usize, u32, Option<usize>)| h.2 == Some(m.who);
+        let hits: Vec<String> = (m.hurt.iter().filter(by_it))
+            .map(|h| format!("{} for {}", self.name_of(h.0), h.1))
+            .collect();
+        let mut words = match (m.play, m.name) {
+            (Play::Move(_), Some(name)) if hits.is_empty() => format!("{who} plays {name}."),
+            (Play::Move(_), Some(name)) => format!("{who}'s {name} hits {}.", list(&hits)),
+            (Play::Missed, _) => format!("{who} misses a turn."),
+            _ => format!("{who} moves."),
+        };
+        // (what somebody else left on the floor went off meanwhile)
+        for (whom, dmg, _) in m.hurt.iter().filter(|h| !by_it(h)) {
+            words.push_str(&format!(" {} loses {dmg}.", self.name_of(*whom)));
+        }
+        if !m.outs.is_empty() {
+            let outs: Vec<String> = m.outs.iter().map(|&f| self.name_of(f)).collect();
+            let are = if outs.len() == 1 { "is" } else { "are" };
+            words.push_str(&format!(" {} {are} out.", list(&outs)));
+        }
+        words
+    }
+
+    /// The turn that is played at `t` seconds of the video.
+    pub fn turn_at(&self, t: f64) -> Option<&Mark> {
+        self.marks.iter().find(|m| (m.from..m.from + self.bar).contains(&t))
+    }
+
+    /// How many of `side`'s fighters are still in at the end.
+    pub fn standing(&self, side: usize) -> usize {
+        (self.fighters.iter().zip(&self.facts.fighters))
+            .filter(|((_, s), sums)| usize::from(*s) == side && sums.out.is_none())
+            .count()
     }
 }
 

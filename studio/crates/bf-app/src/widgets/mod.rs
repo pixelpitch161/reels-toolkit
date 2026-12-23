@@ -6,4 +6,5 @@ pub mod pixel;
 pub mod ribbon;
 pub mod slider;
 pub mod stage_map;
+pub mod stage_paint;
 pub mod turn_strip;

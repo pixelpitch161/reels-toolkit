@@ -91,10 +91,12 @@ fn why_not(draft: &Draft) -> Option<String> {
 fn of_dials(draft: &Draft, setup: &Setup, dials: Dials) -> DiveBalance {
     let words = trouble(&dials).map(|t| match t {
         Trouble::Unfair { side } => {
-            let wins = dials.form.wins.get(usize::from(side)).copied().unwrap_or(0.0);
+            let side = usize::from(side);
+            let names: Vec<&str> = setup.sides.get(side).into_iter().flatten().map(|kit| kit.key).collect();
+            let wins = dials.form.wins.get(side).copied().unwrap_or(0.0);
             format!(
                 "Not fair here: {} would win {} of 100.",
-                side_name(setup, side.into()),
+                wording::side_name(&names),
                 (100.0 * wins).round() as u32
             )
         }
@@ -112,18 +114,6 @@ fn of_dials(draft: &Draft, setup: &Setup, dials: Dials) -> DiveBalance {
         offer: None,
         seconds: 0.0,
     }
-}
-
-/// A side as the desk calls it: "Flute" for a team of one instrument too, "Flute and Tuba" for a mixed one.
-fn side_name(setup: &Setup, side: usize) -> String {
-    let mut names: Vec<String> = Vec::new();
-    for kit in setup.sides.get(side).into_iter().flatten() {
-        let name = wording::display_name(kit.key);
-        if !names.contains(&name) {
-            names.push(name);
-        }
-    }
-    wording::list(&names.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
 /// The draft's match on another stage, its start settled there.

@@ -22,7 +22,7 @@ use egui::{
 
 use crate::model::health::line;
 use crate::model::requests::{
-    Extra, Pair, RequestKind, RequestRow, RequestState, can_start, dive_refusal, split_fight, state_of,
+    AskedKind, Pair, RequestKind, RequestRow, RequestState, can_start, dive_refusal, split_fight, state_of,
 };
 use crate::state::requests::{RequestFilter, ago};
 use crate::state::{Action, ViewModel};
@@ -164,13 +164,16 @@ fn ask_words(vm: &ViewModel, row: &RequestRow, ask: &crate::model::requests::Ask
     if let (Some(side), Some(names)) = (ask.pick, sides(vm, row))
         && let Some((name, _)) = names.get(side)
     {
-        match &row.extra {
-            // a pick of a team is its side: the lead and the partner
-            Extra::Partners(partners) => {
-                text.push_str(&format!(" · picks {name} and {}", shown(vm, &partners[side])));
-            }
-            Extra::None | Extra::Others(_) => text.push_str(&format!(" · picks {name}")),
-        }
+        // a pick of a mixed team is everybody in it
+        let mates: &[String] = match &row.extra.fight {
+            AskedKind::Teams { mates, .. } => &mates[side],
+            _ => &[],
+        };
+        let team: Vec<String> = std::iter::once(name.clone())
+            .chain(mates.iter().map(|mate| shown(vm, mate)))
+            .collect();
+        let team: Vec<&str> = team.iter().map(String::as_str).collect();
+        text.push_str(&format!(" · picks {}", wording::list(&team)));
     }
     text
 }
@@ -385,7 +388,7 @@ fn head_words(ui: &mut Ui, vm: &ViewModel, row: &RequestRow, open: bool) {
         let left_w = (w - right_w - 12.0).max(0.0);
         ui.allocate_ui_with_layout(vec2(left_w, 18.0), Layout::left_to_right(Align::Center), |ui| {
             ui.set_min_width(left_w);
-            match sides(vm, row).filter(|_| row.extra == Extra::None) {
+            match sides(vm, row).filter(|_| row.extra.is_none()) {
                 Some([(a, ca), (b, cb)]) => {
                     fighter_bar(ui, ca, 14.0);
                     plain(ui, RichText::new(a).font(name_font.clone()).color(name_colour));

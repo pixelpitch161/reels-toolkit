@@ -8,8 +8,8 @@
 //! Layout, inside the workspace: 20 at the top and 32 at the sides, in one scroll area. The plan: the request rows on
 //! the left (55 % of the width; each pair's row has its Boxing / Bar Fight / Stage Dive switch, "Made as", before how
 //! many ask; it does not turn to a game that has no moves for the pair), how far it may go, when it renders, Start and
-//! Start by itself on the right; under both the run plan (a Bar Fight's Arena and Mood cells a dash; a Stage Dive's
-//! match chip in its Arena cell, its Mood a dash), its house rules and their table when open. Running: a header with
+//! Start by itself on the right; under both the run plan (a Bar Fight's Arena and Mood cells a dash; a Stage Dive's its
+//! kind of fight and its stage), its house rules and their table when open. Running: a header with
 //! the start time, a progress bar, one row per pair with its four steps, then when it renders, Review and Stop the run.
 //! The summary: one card per video, the things for you, the requests answered and the next run.
 
@@ -21,10 +21,9 @@ use egui::{
 };
 
 use crate::model::View;
-use crate::model::autopilot::fill_name;
 use crate::model::autopilot::{
-    CHIP_FILLS, FIND_SEEDS_RANGE, FindLimits, MatchChip, PairShow, Phase, PostRule, Rule, Run, RunPair, SelfStart,
-    Stage, Trust, When, card_key, clock_words, post_words, run_card_key,
+    FIND_SEEDS_RANGE, FindLimits, MatchChip, PairShow, Phase, PostRule, Rule, Run, RunPair, SelfStart, Stage, Trust,
+    When, card_key, clock_words, post_words,
 };
 use crate::model::draft::{
     DiveDraft, GAMES, Kind, MOOD_NAMES, VENUE_NAMES, game_name, game_tempo, mood_name, venue_name,
@@ -32,6 +31,7 @@ use crate::model::draft::{
 use crate::model::health::{self, Health};
 use crate::model::history::FightRecord;
 use crate::model::requests::{RequestKind, split_fight};
+use crate::model::stages::{MENU, StageChoice};
 use crate::model::take::Frame;
 use crate::state::autopilot::{AutopilotAction, Cell, CellKind, PlanView};
 use crate::state::review::PairTakes;
@@ -1000,11 +1000,11 @@ fn plan_row(
         CARD_THUMB,
         &format!("Title card of {title}"),
     );
-    // a Bar Fight has no arena or mood: a dash in each; a Stage Dive its match chip in the arena's place
-    match (show.game, show.dive) {
+    // a Bar Fight has no arena or mood: a dash in each; a Stage Dive its kind of fight and its stage in their places
+    match (show.game, &show.dive) {
         (Game::StageDive, Some(chip)) => {
-            match_chip(vm, fighters, &title, chip, &mut child(2), out);
-            plain(&mut child(3), RichText::new("—").font(body()).color(MUTED));
+            fight_kind(fighters, &title, chip, &mut child(2), out);
+            fight_stage(vm, fighters, &title, chip, &mut child(3), out);
         }
         (Game::Boxing, _) => arena_and_mood(i, &title, show, child, out),
         _ => {
@@ -1048,47 +1048,65 @@ fn plan_row(
     }
 }
 
-/// The match chip of a Stage Dive pair (design 8.6, AP4): it shows the kind its videos are made as ("Squads 3 v 3",
-/// with the fill for a kind that has places: "Pairs 2 v 2 · Same family"); its menu lists each kind with its health,
-/// the ones that can't be made greyed out, then the two fills.
-fn match_chip(vm: &ViewModel, fighters: &[String; 2], title: &str, chip: MatchChip, c: &mut Ui, out: &mut Vec<Action>) {
-    let names = pair_names(fighters, None);
-    let words = |kind: Kind| DiveDraft::rolled(kind, chip.fill, 0).match_words();
-    let mut items: Vec<(String, bool)> = (Kind::ALL.iter())
-        .map(|&kind| {
-            let h = vm.kind_health(fighters, kind, chip.fill);
-            let fair = !matches!(h, Health::CantMake { .. } | Health::NotInApp { .. });
-            (
-                format!("{} · {}", words(kind), health::line(&h, [&names[0], &names[1]])),
-                fair,
-            )
-        })
-        .collect();
-    items.extend(CHIP_FILLS.map(|fill| (format!("Fill: {}", fill_name(fill)), true)));
-    let value = match chip.kind {
-        Kind::Duel | Kind::Squads => words(chip.kind),
-        Kind::Pairs | Kind::FreeForAll => format!("{} · {}", words(chip.kind), fill_name(chip.fill)),
-    };
+/// The kind of fight a Stage Dive pair's video is ("Teams 3 v 3"), to choose.
+fn fight_kind(fighters: &[String; 2], title: &str, chip: &MatchChip, c: &mut Ui, out: &mut Vec<Action>) {
+    let names: Vec<String> = Kind::ALL.iter().map(|&kind| of_kind(kind).words()).collect();
     let chosen = Kind::ALL.iter().position(|&k| k == chip.kind).unwrap_or(0);
     let w = c.available_width().min(200.0);
-    let picked = buttons::dropdown_greyed(c, &format!("Match for {title}"), &value, &items, chosen, w);
-    let fighters = fighters.clone();
-    match picked {
-        Some(k) if k < Kind::ALL.len() => push(
+    if let Some(i) = buttons::dropdown(c, &format!("Kind of fight for {title}"), &names, chosen, w)
+        && i != chosen
+    {
+        let fighters = fighters.clone();
+        push(
             out,
             AutopilotAction::SetMatchKind {
                 fighters,
-                kind: Kind::ALL[k],
+                kind: Kind::ALL[i],
             },
-        ),
-        Some(k) => push(
-            out,
-            AutopilotAction::SetMatchFill {
-                fighters,
-                fill: CHIP_FILLS[k - Kind::ALL.len()],
-            },
-        ),
-        None => {}
+        );
+    }
+}
+
+/// A new match of `kind`, as the autopilot makes them.
+fn of_kind(kind: Kind) -> DiveDraft {
+    DiveDraft {
+        kind,
+        ..DiveDraft::default()
+    }
+}
+
+/// The first line of a pair's stages: the app chooses.
+const ANY_STAGE: &str = "Any stage that fits";
+
+/// The stage a Stage Dive pair's video is on, to choose: any that fits (the one the app rolled shows as "Any: The pit"), a
+/// ready one or one of the user's own; those too small for its fight are greyed out.
+fn fight_stage(
+    vm: &ViewModel,
+    fighters: &[String; 2],
+    title: &str,
+    chip: &MatchChip,
+    c: &mut Ui,
+    out: &mut Vec<Action>,
+) {
+    let own = vm.stages.stages.iter().cloned().map(StageChoice::Own);
+    let stages: Vec<StageChoice> = MENU.iter().map(|&(key, _)| StageChoice::of_key(key)).chain(own).collect();
+    let heads = of_kind(chip.kind).heads();
+    let items: Vec<(String, bool)> = std::iter::once((ANY_STAGE.to_string(), true))
+        .chain(stages.iter().map(|s| (s.name().to_string(), s.takes(heads))))
+        .collect();
+    let (value, chosen) = if chip.any {
+        (format!("Any: {}", chip.stage.name()), 0)
+    } else {
+        let at = stages.iter().position(|s| *s == chip.stage);
+        (chip.stage.name().to_string(), at.map_or(usize::MAX, |i| i + 1))
+    };
+    let w = c.available_width().min(200.0);
+    if let Some(i) = buttons::dropdown_greyed(c, &format!("Stage for {title}"), &value, &items, chosen, w)
+        && i != chosen
+    {
+        let fighters = fighters.clone();
+        let stage = i.checked_sub(1).map(|i| stages[i].clone());
+        push(out, AutopilotAction::SetMatchStage { fighters, stage });
     }
 }
 
@@ -1685,7 +1703,7 @@ fn video_card(ui: &mut Ui, vm: &ViewModel, run: &Run, i: usize, width: f32, toda
     boxed(ui, width, 14.0, |ui| {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
-            let key = run_card_key(pair);
+            let key = card_key(&pair.fighters, &pair.show);
             let size = if width < 420.0 { CARD * 0.75 } else { CARD };
             title_card(
                 ui,
