@@ -15,7 +15,7 @@ use bf_content::build_bar_picture_with;
 use bf_core::fightfile::FightFile;
 use bf_picture::config::FPS;
 use bf_picture::img::Rgb8;
-use bf_picture::page::strike::{LAST, Show, Shows};
+use bf_picture::page::strike::{LAST, Show, Shows, luma};
 use bf_picture::page::{BarPicture, shot_head};
 use rayon::prelude::*;
 
@@ -31,6 +31,8 @@ pub struct Checked {
     /// How long a frame with the show takes next to the same one without it: on average, and at its slowest with where
     /// that was. Nothing for a check that was not asked for it.
     pub cost: Option<(f64, f64, String)>,
+    /// The most the whole picture's brightness moves from one frame to the next, levels of 255, and where; as `cost`.
+    pub step: Option<(f64, String)>,
     /// What is wrong, a line each: none for a show that holds up.
     pub faults: Vec<String>,
 }
@@ -38,6 +40,10 @@ pub struct Checked {
 /// The most a frame may take with a show, next to the same frame without it, on average and at its slowest.
 pub const MEAN: f64 = 1.5;
 pub const SLOWEST: f64 = 2.0;
+
+/// The most the mean brightness of the whole picture moves from one frame to the next, levels of 255: more is a flash,
+/// and this mode has none.
+pub const STEP: f64 = 8.0;
 
 /// How big the balls are close up, pixels.
 const CLOSE: f64 = 28.0;
@@ -60,7 +66,7 @@ struct Case {
 }
 
 /// Checks the attacks that the show of the fighter `name` draws (none of a stub's), drawing every `every`th frame (1 for
-/// all of them); `cost` for what it costs too, which takes a while longer.
+/// all of them); `cost` for what it costs and whether the whole picture flashes too, which takes a while longer.
 ///
 /// # Errors
 /// If its matches cannot be played or drawn.
@@ -96,6 +102,12 @@ pub fn check_show(name: &str, show: &'static Show, every: usize, cost: bool) -> 
         all.frames += p.frames;
         all.faults.extend(p.faults);
         costs.extend(p.cost);
+        if p.step
+            .as_ref()
+            .is_some_and(|s| all.step.as_ref().is_none_or(|a| s.0 > a.0))
+        {
+            all.step = p.step;
+        }
     }
     if let Some(top) = costs.iter().max_by(|a, b| a.1.total_cmp(&b.1)) {
         let mean = costs.iter().map(|c| c.0).sum::<f64>() / costs.len() as f64;
@@ -254,8 +266,45 @@ fn go_through(c: &Case, every: usize, cost: bool) -> Checked {
             Ok(bare) => out.cost = Some(costs(c, &bare, turn, beat)),
             Err(e) => out.faults.push(format!("{}: {e}", c.name)),
         }
+        let (step, b) = steps(c, turn, beat);
+        let place = format!("{}, {b:.1} beats from its hit", c.name);
+        if step > STEP {
+            out.faults.push(format!(
+                "{place}: the whole picture flashes, by {step:.1} levels of 255 in one frame (at most {STEP})"
+            ));
+        }
+        out.step = Some((step, place));
     }
     out
+}
+
+/// The most the mean brightness of the whole picture moves from one frame of the turn's video to the next, levels of
+/// 255, and how many beats from the hit that is.
+fn steps(c: &Case, turn: &Turn, beat: f64) -> (f64, f64) {
+    let fps = f64::from(FPS);
+    let frames = (turn.t_aim * fps).ceil() as usize..=((turn.t_one + LAST * beat) * fps) as usize;
+    let mean = |t: f64| {
+        let img = c.pic.look_at(t, c.pic.camera(t));
+        let all: f64 = (img.data.as_chunks::<3>().0.iter())
+            .map(|&px| luma(px.map(f64::from)))
+            .sum();
+        all / (img.w * img.h) as f64
+    };
+    let (mut worst, mut last) = ((0.0, 0.0), mean(turn.t_aim));
+    // every other frame, and the one between them where anything happens
+    for t in frames.step_by(2).map(|f| f as f64 / fps) {
+        let now = mean(t);
+        let mut step = (now - last).abs();
+        if step > STEP / 4.0 || turn.hits.iter().any(|h| (t - h.t).abs() < 3.0 / fps) {
+            let between = mean(t - 1.0 / fps);
+            step = (between - last).abs().max((now - between).abs());
+        }
+        if step > worst.0 {
+            worst = (step, (t - turn.t_one) / beat);
+        }
+        last = now;
+    }
+    worst
 }
 
 /// How big a part of what lies round the struck ball the frame of its hit changes from the one before, and whether that
@@ -348,13 +397,17 @@ mod tests {
 
     use super::*;
 
-    /// What the check says of a show whose ordinary attack is drawn by `draw`, without the shared hits.
-    fn faults(draw: fn(&mut Fx, &Strike)) -> String {
-        let show: &'static Show = Box::leak(Box::new(Show {
+    /// A show whose ordinary attack is drawn by `draw`, without the shared hits.
+    fn show(draw: fn(&mut Fx, &Strike)) -> &'static Show {
+        Box::leak(Box::new(Show {
             ordinary: Act::new(draw).hit(Hit::NONE),
             ..Show::STUB
-        }));
-        let found = check_show("CORNET", show, 5, false).expect("its matches play");
+        }))
+    }
+
+    /// What the check says of it.
+    fn faults(draw: fn(&mut Fx, &Strike)) -> String {
+        let found = check_show("CORNET", show(draw), 5, false).expect("its matches play");
         assert!(found.frames > 100, "{} frames", found.frames);
         found.faults.join("\n")
     }
@@ -386,6 +439,26 @@ mod tests {
     fn a_hit_nobody_draws_is_found() {
         let said = faults(|fx, s| fx.star(up(s.me, MID), 1.0, WHITE, 0.05, s.seed));
         assert!(said.contains("nothing happens on ball"), "{said}");
+    }
+
+    #[test]
+    fn a_flash_of_the_whole_picture_is_found() {
+        let step = |draw| {
+            let mut cases = Vec::new();
+            find("CORNET", show(draw), true, 3, &mut cases).expect("its matches play");
+            let c = cases.iter().find(|c| c.first).expect("a plain hit");
+            let m = c.pic.record();
+            steps(c, &m.turns[c.k], m.clock.bar / 4.0).0
+        };
+        let calm = step(sound);
+        assert!(calm < STEP, "{calm}");
+        let bright = step(|fx, s| {
+            sound(fx, s);
+            if (0.0..0.2).contains(&s.now) {
+                fx.lit(up(s.me, 6.0), WHITE, 12.0, 60.0);
+            }
+        });
+        assert!(bright > STEP, "{bright}");
     }
 
     #[test]

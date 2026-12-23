@@ -632,6 +632,8 @@ fn licks(fx: &mut Fx, s: &Strike) {
 
 /// How long the beam stands, beats.
 const BURNS: f64 = 2.5;
+/// How long before the one it leaves the bell, seconds.
+const LEAVES: f64 = 0.075;
 
 fn high_c(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
@@ -651,9 +653,18 @@ fn high_c(fx: &mut Fx, s: &Strike) {
             let d = f64::from(i) * step + run;
             pen.line(polar(muzzle, way, d), polar(muzzle, way, d + 0.7), 0.13, GOLD, 0.9);
         }
-        return;
     }
-    beam(fx, s, muzzle, end, way);
+    if let Some(head) = head(s, shot, muzzle) {
+        beam(fx, s, muzzle, polar(muzzle, way, head), way, head < dist(muzzle, end));
+    }
+}
+
+/// How far from `from` the note has got: it leaves the bell a moment before the one, is on the ball on it, and goes on
+/// to the page's edge while the picture stands still.
+fn head(s: &Strike, shot: &Shot, from: P) -> Option<f64> {
+    let run = seg(s.now, -LEAVES, 0.0);
+    let (ball, edge) = (dist(from, shot.at(1.0).0), dist(from, shot.end()));
+    (run > 0.0).then(|| (ball * eo(run) + 200.0 * s.now.max(0.0)).min(edge))
 }
 
 /// The ball as the note itself: its ledger lines slam in under it a beat each, and it stands higher on every one.
@@ -758,8 +769,9 @@ fn big_bell(fx: &mut Fx, s: &Strike, way: f64) -> P {
     at
 }
 
-/// The note: a bar of white fire from `from` to `to`, its edges torn into flames that run out along it.
-fn beam(fx: &mut Fx, s: &Strike, from: P, to: P, way: f64) {
+/// The note: a bar of white fire from `from` to `to`, its edges torn into flames that run out along it; `runs` while it
+/// is still on its way to the page's edge, a round white head on it.
+fn beam(fx: &mut Fx, s: &Strike, from: P, to: P, way: f64, runs: bool) {
     let left = 1.0 - ei(s.on(BURNS - 0.35, BURNS + 0.25));
     if left > 0.02 {
         // it swells again on every eighth
@@ -786,7 +798,10 @@ fn beam(fx: &mut Fx, s: &Strike, from: P, to: P, way: f64) {
                 let own = 1.0 + 0.6 * wild * rnd2(flick * 3 + (up_ > 0.0) as u64, u64::from(i));
                 let open = lerp(0.62, 1.0, seg(f64::from(i), 0.0, 4.0));
                 let x = (f64::from(i) + if i.is_multiple_of(2) { 0.75 } else { 0.0 }) * l / f64::from(n);
-                (x.min(l), up_ * w * k * tooth * own * open)
+                let x = x.min(l);
+                // its head is round while it runs
+                let blunt = if runs { seg(l - x, 0.0, 1.5) } else { 1.0 };
+                (x, up_ * w * k * tooth * own * open * (blunt * (2.0 - blunt)).sqrt())
             };
             let mut pts: Vec<P> = (0..=n).map(|i| edge(1.0, i)).collect();
             pts.extend((0..=n).rev().map(|i| edge(-1.0, i)));
@@ -808,10 +823,12 @@ fn beam(fx: &mut Fx, s: &Strike, from: P, to: P, way: f64) {
                 );
             }
         }
+        // (five lights along it, each as strong as its part of it is long)
+        let part = (l / 14.0).min(1.0);
         for i in 0..5 {
             let p = along(from, to, (f64::from(i) + 0.5) / 5.0);
-            fx.lit(up(p, 2.0), GOLD, 1.7 * left, 4.2);
-            fx.glow(up(p, 2.0), 3.4, GOLD, 0.16 * left);
+            fx.lit(up(p, 2.0), GOLD, 1.7 * left * part, 4.2);
+            fx.glow(up(p, 2.0), 3.4, GOLD, 0.16 * left * part);
         }
         let lane = s.age;
         fx.embers(
@@ -868,8 +885,10 @@ fn beam(fx: &mut Fx, s: &Strike, from: P, to: P, way: f64) {
 /// What the high C leaves: a trench burnt through the paper to its edge.
 fn trench(fx: &mut Fx, s: &Strike) {
     let Some(shot) = s.shots.first() else { return };
-    let (from, to) = (polar(s.me, s.way, 2.4), shot.end());
-    let l = dist(from, to);
+    let from = polar(s.me, s.way, 2.4);
+    // (it burns as the note passes)
+    let Some(l) = head(s, shot, from) else { return };
+    let to = polar(from, s.way, l);
     let ragged = |w: f64, seed: u64| -> Vec<P> {
         let n = (l / 0.55).ceil().max(2.0) as u32;
         let edge = |side: f64| {

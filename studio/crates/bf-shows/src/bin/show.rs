@@ -60,7 +60,7 @@ const HELP: &str = "show FIGHTER [options]
   show FIGHTER --told           says what the show of each attack is told: what flies, when it leaves and lands, what it
                                 hits, in beats from the hit and in balls (with --attack, --end, --balls ... as above)
   show FIGHTER --check          goes through every frame of its attacks, however they end, on both sides, and says what
-                                is wrong and what the show costs
+                                is wrong, what the show costs and whether it flashes
   show --verbs [--out FOLDER]   every verb a show is drawn with, a picture each (/tmp/shows/verbs)
 ";
 
@@ -188,6 +188,11 @@ fn checked(name: &str) -> Result<(), String> {
     if let Some((mean, top, at)) = &found.cost {
         say(format!(
             "a frame takes {mean:.2} times as long as without the show, at the slowest {top:.2} times ({at})"
+        ));
+    }
+    if let Some((step, at)) = &found.step {
+        say(format!(
+            "the whole picture gets brighter or darker by at most {step:.1} levels of 255 from one frame to the next ({at})"
         ));
     }
     for fault in &found.faults {
