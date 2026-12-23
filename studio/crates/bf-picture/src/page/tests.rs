@@ -5,17 +5,16 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
 
-use bf_barfight::kit::{Form, KITS, Kit, kit};
-use bf_barfight::page::{BALL_R, PAGE_H, PAGE_W, PieceKind};
-use bf_barfight::{Match, Play, Setup, Side, Turn, run};
+use bf_barfight::kit::{KITS, Kit, kit};
+use bf_barfight::page::{BALL_R, PieceKind};
+use bf_barfight::{Match, Setup, run};
 use bf_core::fightfile::BarSettings;
 use bf_core::turns::Clock;
 
-use super::camera::{WHOLE, Z_KO, landing, lands, to_page, to_screen};
+use super::camera::{WHOLE, landing, lands, to_page, to_screen};
 use super::*;
 use crate::boxlook::BallArt;
-use crate::boxlook::text::PANEL_EDGE;
-use crate::config::{FPS, H, NF, SAFE, W};
+use crate::config::{FPS, H, NF, W};
 use crate::look::DefaultLook;
 use crate::sprite::{Face, Mesh};
 use crate::ui::{Kind, Noted};
@@ -92,23 +91,6 @@ pub(super) fn name(m: &Match) -> String {
         "{} v {} ({} bars, seed {})",
         m.names[0], m.names[1], m.clock.bars, m.seed
     )
-}
-
-/// The ball whose hit popped the match's last ball (for a K.O. at the aim, the ball that left the damage), and the
-/// K.O.'s time and turn.
-pub(super) fn ko_shooter(m: &Match) -> Option<(usize, f64, &Turn)> {
-    let (t_ko, n) = (m.t_ko?, m.ko_turn?);
-    let turn = m.turns.iter().find(|turn| turn.n == n)?;
-    let by = (turn.hits.iter().rev())
-        .find(|h| h.popped && h.t == t_ko)
-        .map(|h| h.by)
-        .or(turn.ball)?;
-    Some((by, t_ko, turn))
-}
-
-/// The turns of the match in which a ball shot (not a lost turn, nor a K.O. at the aim).
-pub(super) fn turn_shots(m: &Match) -> impl Iterator<Item = &Turn> {
-    (m.turns.iter()).filter(|turn| turn.ball.is_some() && turn.play != Play::Over)
 }
 
 /// The art the tests draw with: plain discs, in the mood a Bar Fight is drawn in.

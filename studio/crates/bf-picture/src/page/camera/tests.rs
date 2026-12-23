@@ -258,10 +258,9 @@ fn the_pictures_hold_what_they_must() {
 }
 
 /// The camera never cuts, never moves off the music's grid and never moves with the beat: every glide starts and ends on
-/// an eighth, but the punch, a sixteenth long on a blow; between the glides the picture creeps in and does nothing else; and
-/// the last bar takes it back to the picture the video opened on.
+/// an eighth, but the punch, a sixteenth long on a blow; between the glides the picture creeps in and does nothing else.
 #[test]
-fn it_glides_on_the_grid_and_comes_home() {
+fn it_glides_on_the_grid_and_never_whips() {
     for m in many() {
         let (keys, eighth) = (cam_plan(&m), m.clock.bar / 8.0);
         let on_grid = |t: f64| (t / eighth - (t / eighth).round()).abs() < 1e-6;
@@ -277,14 +276,9 @@ fn it_glides_on_the_grid_and_comes_home() {
                 assert!(on_grid(a.t) && (on_grid(b.t) || punch), "{} is off the grid", what());
             }
         }
-        // (a K.O. in the last bar leaves no time to go home gently)
-        let end = f64::from(m.clock.bars) * m.clock.bar;
-        if m.t_ko.is_none_or(|t| t < end - m.clock.bar) {
-            for w in frames(&keys, 0.0, 60.99).collect::<Vec<_>>().windows(2) {
-                let by = way_px(w[0].1, w[1].1);
-                assert!(by < 30.0, "{}: {by:.0} px in the frame at {}", name(&m), w[1].0);
-            }
+        for w in frames(&keys, 0.0, 60.99).collect::<Vec<_>>().windows(2) {
+            let by = way_px(w[0].1, w[1].1);
+            assert!(by < 30.0, "{}: {by:.0} px in the frame at {}", name(&m), w[1].0);
         }
-        assert_eq!(cam_at(&keys, 0.0), cam_at(&keys, 60.99), "{}: the loop", name(&m));
     }
 }

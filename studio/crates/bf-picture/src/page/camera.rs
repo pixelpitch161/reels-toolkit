@@ -9,8 +9,8 @@
 //!   little inside the hit stop ([`picture_time`]) and stays, creeping in by a hair, while the blow has its effect.
 //!
 //! The fewer balls still stand, the closer it comes. At the K.O. it is on the last ball as that goes, stays two beats
-//! on the empty place, glides to the winner and creeps in on it till the last bar, which takes it back to the opening:
-//! the video loops.
+//! on the empty place, glides to the winner and creeps in on it till the last bar, in which the next fight's bill lies
+//! on the opening picture ([`super::cards::Times::room`]): the video loops.
 //!
 //! One function finds every picture ([`solve`]): what must be whole in the free part of the screen ([`FREE`]: clear of
 //! the top bar, the caption and the phone's buttons), what the picture is about and where on the screen that belongs,
@@ -266,8 +266,11 @@ pub(crate) fn framed_plan(m: &Match) -> (Vec<CamKey>, Vec<Framed>) {
             plan.turn(k);
         }
     }
-    plan.ko();
-    plan.close();
+    if m.t_ko.is_some() {
+        plan.ko();
+    } else {
+        plan.no_ko();
+    }
     (plan.keys, plan.framed)
 }
 
@@ -1075,7 +1078,7 @@ impl<'m> Plan<'m> {
             self.glide(t, t + self.bar / 16.0, view);
         }
         // it stays two beats on the empty place, and arrives at the winner on the victory's one if that comes later
-        let (back, _) = self.back();
+        let end = self.last_bar();
         let on_beat = (t / beat - 1e-6).ceil() * beat;
         let victory = victory_bar(t, &m.clock) as f64 * self.bar;
         let there = (on_beat + 4.0 * beat).max(victory);
@@ -1087,9 +1090,9 @@ impl<'m> Plan<'m> {
             zoom: (Z_WINNER.0, 1.2),
             ..Picture::default()
         });
-        let Some(come) = come.filter(|_| there + beat <= back) else {
-            // too late for the winner: the camera goes back to the opening from here
-            self.stand(t + self.bar / 16.0, back, on);
+        let Some(come) = come.filter(|_| there + beat <= end) else {
+            // too late for the winner: the camera stays
+            self.stand(t + self.bar / 16.0, end, on);
             return;
         };
         let glide = if self.eighths(way_px(view, come), HURRIED.1) > 4.0 {
@@ -1100,7 +1103,7 @@ impl<'m> Plan<'m> {
         let leave = there - glide * beat;
         self.stand(t + self.bar / 16.0, leave, on);
         self.glide(leave, there, come);
-        self.go(there, back, closer(come, ball, Z_WINNER.1 / come.2), true);
+        self.go(there, end, closer(come, ball, Z_WINNER.1 / come.2), true);
     }
 
     /// When the picture of the turn's own hit stands.
@@ -1108,42 +1111,32 @@ impl<'m> Plan<'m> {
         (self.framed.iter().find(|f| self.m.turns[f.turn].n == turn.n)).map_or(f64::NEG_INFINITY, |f| f.hit)
     }
 
-    /// When the camera goes back to the opening picture, and when it is there: over the last bar's first three beats. After a
-    /// K.O. in that bar it stays two beats where there is the time, but goes as soon as the blow has landed where the end is
-    /// two beats away.
-    fn back(&self) -> (f64, f64) {
-        let (end, beat) = (f64::from(self.m.clock.bars) * self.bar, self.beat);
-        let ko = self.m.t_ko.unwrap_or(0.0);
-        let leave = (self.eighth(ko + 2.0 * beat).max(end - self.bar))
-            .min(end - 2.0 * beat)
-            .max(self.eighth(ko + beat / 4.0));
-        let there = (leave + 3.0 * beat).min(end - beat / 2.0).max(leave + beat / 2.0);
-        (leave, there)
+    /// When the last bar starts: the next fight's bill has the screen from then on.
+    fn last_bar(&self) -> f64 {
+        f64::from(self.m.clock.bars.saturating_sub(1)) * self.bar
     }
 
-    /// A match that ends without a K.O. shows everybody who still stands; the last bar goes back to the opening.
-    fn close(&mut self) {
-        let (leave, there) = self.back();
-        if self.m.t_ko.is_none()
-            && let Some(turn) = self.m.turns.last()
-            && turn.t_end + 3.0 * self.beat < leave
-        {
-            let left: Vec<Circle> = (0..self.m.balls.len())
-                .filter(|&b| turn.hp.get(b).is_none_or(|&hp| hp > 0.0))
-                .map(|b| [self.m.balls[b].x, self.m.balls[b].y, ROUND])
-                .collect();
-            let on = middle(&left);
-            let all = solve(&Picture {
-                whole: &left,
-                about: on,
-                ..Picture::default()
-            });
-            if let Some(all) = all {
-                self.glide(turn.t_end, turn.t_end + 2.0 * self.beat, all);
-                self.stand(turn.t_end + 2.0 * self.beat, leave, on);
-            }
+    /// A match that ends without a K.O. shows everybody who still stands.
+    fn no_ko(&mut self) {
+        let (m, end, beat) = (self.m, self.last_bar(), self.beat);
+        let Some(turn) = m.turns.last().filter(|turn| turn.t_end + 3.0 * beat < end) else {
+            return;
+        };
+        let left: Vec<Circle> = (0..m.balls.len())
+            .filter(|&b| turn.hp.get(b).is_none_or(|&hp| hp > 0.0))
+            .map(|b| [m.balls[b].x, m.balls[b].y, ROUND])
+            .collect();
+        let on = middle(&left);
+        let all = solve(&Picture {
+            whole: &left,
+            about: on,
+            ..Picture::default()
+        });
+        if let Some(all) = all {
+            let there = turn.t_end + 2.0 * beat;
+            self.glide(turn.t_end, there, all);
+            self.stand(there, end, on);
         }
-        self.glide(leave, there, self.opening);
     }
 }
 
