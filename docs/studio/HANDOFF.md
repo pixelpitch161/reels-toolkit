@@ -1678,12 +1678,47 @@ smashed guitar are form 1's, grown up, and so are the four names.
 - **It never speaks**, and nothing is written but the move names.
 - **Fights with everything in them:** `fights/dev/bold_electric2.toml` (v CORNET, won) and `bold_electric2_loss.toml` (v OBOE: the glasses
   land on the winner).
-- **Balance.** `ballfight pairs --only ELECTRIC --dmg 0.45 --seeds 8`: it wins 63%, 5% end without a K.O., K.O. at 38 s,
-  5.0 hits in 10 s, no shut-outs, at `TUNE` 4.0 and `FRAIL` 1.32 (the reworked TRUMPET, FLUGELHORN and DRUMS are in). BASS FLUTE, CLARINET, OBOE and VIOLA beat it
+- **Balance.** `ballfight pairs --only ELECTRIC --dmg 0.45 --seeds 8`: it wins 63%, 4% end without a K.O., K.O. at 38 s,
+  5.0 hits in 10 s, no shut-outs, at `TUNE` 4.0 and `FRAIL` 1.32 (the reworked TRUMPET, FLUGELHORN, DRUMS and CONTRABASS CLARINET are in). BASS FLUTE, CLARINET, OBOE and VIOLA beat it
   every time (and 94% of the fights with the VIOLA end without a K.O. at even settings, 44% with the OBOE); 14 fighters never do.
   `ballfight balance` evens VIOLA (46%), CLARINET (45%) and the old TRUMPET (58%); OBOE ends at 40% and BASS FLUTE at 61%, a hair outside.
 - **Arenas.** `ballfight arenas` on four fights: no moment fails in any of the 17. A nearly black floor has no light to take away, so
   there the box's landing place is lit instead of shaded, its dents have a lit lip and the light of GUITAR SMASH hangs in the air (`HAZE`).
+
+### The Contrabass Clarinet, the tugboat (reworked, Dec 23, second batch of ten)
+
+Design: `2026-12-23-contrabass-clarinet-rework-design.md` (THE TUGBOAT; no pick rounds: five designers, two rounds, and
+all five came back with the tug on their own). A small stubborn boat tows something out of a fog behind the far post, and
+every shove that lands hauls it a step nearer. `latest_form("CONTRABASS CLARINET")` is 2, so a new fight in the app gets
+the tug; a fight with `forms = [1, n]`, or without `rework`, is the foghorn it always was, byte for byte.
+
+- **The engine** is `bf-sim/src/brain/cbclar.rs` (its feet, its rudder, what it holds, the hooks) and
+  `brain/cbclar/{shove,mine,kraken,liner}.rs` (TUG LIFE, one bar; OH BUOY; SHIP AHOY; BIGGER BOAT). `TUNE` scales every
+  damage number, `FRAIL` every hit on it. Beats are counted from the fight's first (`zero`); the specials start on the
+  first beat of a bar.
+- **The names.** The specials show as OH BUOY, SHIP AHOY and BIGGER BOAT from form 2 on (`bf_core::roster::shown_move`);
+  the roster keeps form 1's.
+- **The events** start with `kc_`, `kcm_` (the mine), `kcf_` (the kraken) and `kcs_` (the ship); the design's table says
+  what each carries. Hits: `bomp`, `rope_trip`, `mine_touch`, `mine`, `kraken_slap`, `kraken_slam`, `tink`, `stem`,
+  `anchor`, `bow_wave`.
+- **The picture** is `bf-content/src/fighters/contrabass_clarinet/form2/`: `show.rs` reads the whole fight into what is
+  seen when, `mod.rs` places the tug, the enemy and the shake, `scene.rs` draws in depth order; `tug.rs` (a low-poly
+  solid at any heading), `rope.rs`, `fog.rs`, `water.rs`, `mine.rs`, `kraken.rs`, `ship.rs` and `panel.rs` (the VS card)
+  are the parts, `sheets.rs` draws each on a sheet (`cargo test … sheets -- --ignored`).
+- **The lights keep the secret.** The fog shows lights only, one more a step; steel is seen in BIGGER BOAT, or after a
+  win if BIGGER BOAT never came. After a loss the rope drags the tug away stern first and one white light is left.
+- **The sound** is `sound_form2.rs` and `sound_noises.rs`: *Drunken Sailor* in the fight's key, a line for every shove
+  that lands, the same line again after a miss; *up she rises* is the ship's. Theme that suits it: `sea_shanty`, dorian.
+  Nobody has listened to it yet.
+- **It never speaks**, and nothing is written in the ring: toots, puffs and lights say it.
+- **A shove that was broken off before its touch is owed** on the next free beat (`Shove::touched_nobody`): the UKULELE's
+  wave picks the tug up on the first beat after its toot in every bar, and it landed nothing in half of those fights.
+- **Fights with everything in them:** `fights/dev/contrabass_clarinet_tug.toml` (v VIOLIN: the four moves, a win at
+  46.6 s); with `--seed 108` the same fight is lost.
+- **Balance.** `ballfight pairs --only "CONTRABASS CLARINET" --dmg 0.45 --seeds 12`: it wins 58%, 5% end without a K.O.
+  (VIOLA, SOPRANO SAX and OBOE, which do that with everybody), K.O. at 35 s, at `TUNE` 2.15 and `FRAIL` 1.75. The CLARINET,
+  the SUB-CONTRABASS SAX and the UKULELE beat it every time at even corners. `ballfight balance` evens the UKULELE (48%),
+  CLARINET (51%), CELLO (43%), VIBRAPHONE (52%), BARI SAX (54%), VIOLA (53%) and SOPRANO SAX (54%).
 
 ### The Drums, reworked (Dec 23, second batch of ten): THE WIND-UP DRUMMER
 
