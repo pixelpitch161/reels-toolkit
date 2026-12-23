@@ -324,9 +324,9 @@ impl Plan {
             // (one instrument, one note: what it was playing waits for the next beat)
             self.dip(Who::Foe, (t, t + 0.75 * self.f.q), 0.0, (0.012, 0.1));
         }
-        self.its("blow", t, foley::blow(big, seed_at(t)), 0.42 + 0.2 * big);
+        self.its("blow", t, foley::blow(big, seed_at(t)), 0.50 + 0.25 * big);
         self.rings();
-        self.its("rope", t + 0.004, foley::rope(f64::from(into(m, (41, 53))), 1.0), 0.26);
+        self.its("rope", t + 0.004, foley::rope(f64::from(into(m, (41, 53))), 1.0), 0.32);
         self.rings();
     }
 }
