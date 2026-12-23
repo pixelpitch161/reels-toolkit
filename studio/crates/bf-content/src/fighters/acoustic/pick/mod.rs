@@ -24,6 +24,7 @@ mod guitar;
 mod kit;
 mod lost;
 mod man;
+mod poster;
 mod smash;
 mod tuning;
 
@@ -33,6 +34,7 @@ use grip::Press;
 use kit::ss;
 use lost::Lost;
 use man::Man;
+pub(super) use poster::posters;
 use smash::Smash;
 use tuning::Tuning;
 

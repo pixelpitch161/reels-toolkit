@@ -22,12 +22,13 @@ use bf_core::roster::{AbilityKind, FighterCfg, WeaponCfg};
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{BAYER, FPS, H, W, ss};
 use bf_picture::fx::{Emit, Mark, MarkKind};
-use bf_picture::img::Img;
+use bf_picture::img::{Img, RgbF};
 use bf_picture::look::{CanvasCtx, DefaultLook, FrameCtx, Fx, Look, Payload, Phase, Pic};
 use bf_picture::raster::Frame;
 use bf_picture::ring::state::BallState;
 use bf_picture::ring::{PictureCtx, layer_blend, screen};
 use bf_picture::scene::{self, R_BALL as R};
+use bf_picture::title::layout::Layout;
 use bf_picture::ui::DrawLog;
 use bf_picture::{np, pil};
 
@@ -452,6 +453,11 @@ impl AcousticLook {
 }
 
 impl Look for AcousticLook {
+    /// The second form's posters on the wood of its panel.
+    fn title_deco(&self, side: usize, _card: &Layout) -> Option<(RgbF, Img<f64>)> {
+        self.form2.as_ref().map(|_| pick::posters(side))
+    }
+
     fn shards(&self) -> Vec<String> {
         if self.form2.is_some() {
             return pick::PickLook::shards();
