@@ -125,7 +125,7 @@ target", there is no idea yet. The eight that are drawn:
 | TUBA, The bell | a blast round the target | Three gulps of air and it blows its own bell off, which tolls on whom it hits. |
 | OOMPAH | two shots | In a felt hat it throws a full stein (oom) and a pretzel (pah). |
 | BRASS WALL | a dome over every ball of its side | A bank vault locks round each of them, wedge by wedge, and spins its wheel. |
-| SUBSONIC | it hits every enemy ball | It pumps the page like a loudspeaker until the paper is water. A whale answers, and its tail tosses the balls. |
+| SUBSONIC | it hits every enemy ball | It pumps the page like a loudspeaker until the paper is water. A whale answers under every ball and blows it off its back. |
 
 ![TRUMPET's show](trumpet.png)
 

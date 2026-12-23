@@ -8,7 +8,7 @@
 //! What is drawn: it takes three gulps of air and blows its own bell off, clapper and all, which tolls on whom it hits;
 //! in a felt hat it throws a full stein (oom) and a pretzel (pah); riveted brass plates lock round its side's balls and
 //! stand until a blow bursts them; and it pumps the page like a loudspeaker, a note so low that only whales hear it: the
-//! paper under every enemy ball turns to water, and a whale's tail comes up and tosses it.
+//! paper under every enemy ball turns to water, and a whale comes up under it and blows it off its back.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, bump, cos, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin, smooth,
@@ -763,24 +763,32 @@ fn speaker(fx: &mut Fx, s: &Strike) {
 }
 
 /// The page turned to water under an enemy's ball. What answers a note so low is a whale: its shadow comes up under the
-/// ball, and on the hit its tail breaks out of the page and tosses the ball.
+/// ball, on the hit its back breaks out of the page, and what it blows off throws the ball up.
 fn whale(fx: &mut Fx, s: &Strike, b: &Blow) {
     let col = if b.friendly { hex(0xff5a5a) } else { WATER };
     let age = b.age;
     let seed = s.seed + b.ball as u64 * 17;
-    let r = 3.0 * eio(seg(age, -1.5, -0.3)) * (1.0 - eio(seg(age, 1.0, 1.9)));
+    let r = 3.15 * eio(seg(age, -1.5, -0.3)) * (1.0 - eio(seg(age, 1.0, 1.9)));
     if r > 0.05 {
         pool(fx, s, b, r, col);
     }
-    // its tail: upright on the screen, leaning a little
-    let lean = 0.32 * rnd2(seed, 3);
-    if (-1.0..-0.05).contains(&age) {
-        let near = seg(age, -1.0, -0.05);
-        let k = 0.3 + 0.75 * ei(near);
-        let shape: Vec<P> = (fluke().iter())
-            .map(|p| Place::facing(up(b.at, 0.0), lean).point((p.0 * k, p.1 * k)))
-            .collect();
-        fx.paper().poly(&shape, hex(0x0a1236), 0.35 + 0.5 * near);
+    // it swims away from the shooter, as a rule along the page: the next ball stands above or below
+    let way = s.way + 0.35 * rnd2(seed, 3);
+    let (near, deep) = (seg(age, -1.1, -0.02), seg(age, 0.42, 1.0));
+    if near > 0.0 && deep < 1.0 {
+        // its shadow in the deep: up under the ball, and down again
+        let k = if age < 0.0 {
+            0.35 + 0.6 * ei(near)
+        } else {
+            0.7 - 0.4 * deep
+        };
+        let from = polar(b.at, way, -1.6 * (1.0 - eo(near)) + 0.7 * deep);
+        let place = Place::along(up(from, 0.0), way + 0.12 * sin(3.0 * s.t) * (1.0 - near));
+        let a = (0.3 + 0.55 * near) * (1.0 - deep);
+        for shape in whale_shapes() {
+            let pts: Vec<P> = shape.iter().map(|p| place.point((p.0 * k, p.1 * k))).collect();
+            fx.paper().poly(&pts, hex(0x0a1236), a);
+        }
     }
     if age < 0.0 {
         // the ball bobs on the water, and is lifted by the swell before it
@@ -794,9 +802,8 @@ fn whale(fx: &mut Fx, s: &Strike, b: &Blow) {
             },
         );
     }
-    let out = seg(age, -0.05, 0.0);
-    if out > 0.0 {
-        tail(fx, b, lean, out, col, seed);
+    if age >= 0.0 {
+        breach(fx, b, way, col, seed);
     }
     if age < 0.0 {
         return;
@@ -855,91 +862,121 @@ fn pool(fx: &mut Fx, s: &Strike, b: &Blow, r: f64, col: Col) {
     }
 }
 
-/// The outline of a whale's tail as it is known: its stock toward the bottom, its two flukes spread to both sides, the
-/// notch between them at the top.
-fn fluke() -> Vec<P> {
-    let ahead = smooth(
+/// The outlines of a whale as it is known from above, its nose at 3 and its tail at -3: its two flippers swept back, and
+/// its body with the broad head and the two flukes, the notch between them.
+fn whale_shapes() -> [Vec<P>; 3] {
+    let side = smooth(
         &[
-            (0.42, -3.0),
-            (0.32, -2.0),
-            (0.42, -1.35),
-            (0.95, -0.98),
-            (1.75, -0.55),
-            (2.55, 0.12),
-            (3.15, 1.12),
+            (3.0, 0.0),
+            (2.94, 0.78),
+            (2.5, 1.36),
+            (1.6, 1.68),
+            (0.5, 1.66),
+            (-0.6, 1.34),
+            (-1.4, 0.8),
+            (-1.9, 0.36),
+            (-2.05, 0.42),
+            (-2.25, 1.0),
+            (-2.75, 1.7),
+            (-3.15, 2.05),
         ],
         3,
     );
-    let behind = smooth(
-        &[
-            (3.15, 1.12),
-            (2.5, 0.92),
-            (1.8, 0.86),
-            (1.1, 1.08),
-            (0.45, 1.24),
-            (0.0, 0.7),
-        ],
-        3,
-    );
-    let half: Vec<P> = ahead.into_iter().chain(behind.into_iter().skip(1)).collect();
-    let other: Vec<P> = half.iter().rev().skip(1).map(|p| (-p.0, p.1)).collect();
-    half.into_iter().chain(other).collect()
+    let behind = smooth(&[(-3.15, 2.05), (-3.2, 1.3), (-3.3, 0.6), (-2.85, 0.0)], 3);
+    let half: Vec<P> = side.into_iter().chain(behind.into_iter().skip(1)).collect();
+    let other: Vec<P> = half.iter().rev().skip(1).map(|p| (p.0, -p.1)).collect();
+    let flipper = |k: f64| {
+        let pts = [
+            (1.45, 1.2),
+            (1.15, 2.0),
+            (0.5, 2.65),
+            (-0.35, 3.0),
+            (-0.75, 2.85),
+            (-0.45, 2.35),
+            (0.1, 1.85),
+            (0.3, 1.2),
+        ];
+        smooth(&pts, 3).into_iter().map(|p| (p.0, k * p.1)).collect()
+    };
+    [flipper(1.0), flipper(-1.0), half.into_iter().chain(other).collect()]
 }
 
-/// The tail out of the water by `out` (0 to 1) in its foam, `b` the blow it deals: it lifts the ball, tips up and slides
-/// back into the deep.
-fn tail(fx: &mut Fx, b: &Blow, lean: f64, out: f64, col: Col, seed: u64) {
+/// The whale out of the water, swimming `way`, `b` the blow it deals: its back under the ball in a ring of foam, its
+/// spout, and it is gone again.
+fn breach(fx: &mut Fx, b: &Blow, way: f64, col: Col, seed: u64) {
     let age = b.age;
-    let foam = 1.0 - ei(seg(age, 0.12, 0.5));
+    let foam = 1.0 - ei(seg(age, 0.2, 0.62));
     if foam > 0.03 {
-        let wide = (2.6 + 1.2 * eo(age / 0.2 + 0.25)) * out * (0.55 + 0.45 * foam);
-        // (round, so that the tail alone has points; dark water inside its ring, for the tail to stand out from)
+        let wide = (3.1 + 0.9 * eo(age / 0.2 + 0.25)) * (0.6 + 0.4 * foam);
+        // (bright water inside its ring, for the dark whale to stand out from)
         let edge = |k: f64, inner: f64, n: u64| -> Vec<P> {
-            let mut pts = jagged((0.0, 0.0), wide * k, 12, inner, 0.45, 0.3, seed + n);
+            let mut pts = jagged((0.0, 0.0), wide * k, 14, inner, 0.4, 0.3, seed + n);
             pts.push(pts[0]);
             smooth(&pts, 3)
         };
         let mut t = Tool::new(Place::facing(up(b.at, 0.3), 0.0));
-        t.slab(&edge(1.0, 0.86, 0), WHITE)
-            .slab(&edge(0.88, 0.88, 1), mix(col, WHITE, 0.6))
+        t.slab(&edge(1.0, 0.88, 0), WHITE)
+            .slab(&edge(0.9, 0.9, 1), mix(col, WHITE, 0.7))
             .flat()
-            .slab(&edge(0.78, 0.92, 2), mix(DEEP, col, 0.35))
+            .slab(&edge(0.82, 0.93, 2), mix(col, WHITE, 0.3))
             .flat();
         fx.tool(t);
     }
-    for i in 0..8u64 {
+    for i in 0..9u64 {
         // spray rolling off it
-        let an = (i as f64 + 0.6 * rnd(seed, 60 + i)) * TAU / 8.0;
+        let an = (i as f64 + 0.6 * rnd(seed, 60 + i)) * TAU / 9.0;
         let u = seg(age, -0.03, 0.6 + 0.15 * rnd(seed, 70 + i));
-        let at = polar(b.at, an, 2.2 + (1.4 + 0.6 * rnd(seed, 80 + i)) * eo(u));
+        let at = polar(b.at, an, 2.9 + (1.2 + 0.6 * rnd(seed, 80 + i)) * eo(u));
         fx.puff(up(at, 0.45), 0.62, mix(WHITE, col, 0.05), u, seed + i);
     }
-    let (rise, dive) = (eo(seg(age, 0.0, 0.22)), eio(seg(age, 0.24, 0.62)));
-    if dive >= 1.0 {
-        return;
+    let dive = eio(seg(age, 0.34, 0.66));
+    if dive < 1.0 {
+        back(fx, b, way, dive);
     }
-    let k = (0.8 + 0.2 * out) * (1.0 + 0.1 * rise - 0.25 * dive);
-    let down = polar(b.at, lean + PI / 2.0, 2.4 * dive);
-    let place = Place::facing(up(down, LOW + 0.8 * rise * (1.0 - dive)), lean).scaled(k, k * (1.0 - 0.85 * dive));
-    let skin = hex(0x4a6db4);
+    // its spout, under the ball it throws up
+    let spray = mix(col, WHITE, 0.62);
+    fx.crown(
+        up(b.at, LOW + 0.9),
+        1.5 + 0.7 * eo(age / 0.25),
+        seg(b.now, -0.03, 0.62),
+        spray,
+        seed + 5,
+    );
+}
+
+/// The whale's back as it lies in the water, `dive` of it under again: nose first.
+fn back(fx: &mut Fx, b: &Blow, way: f64, dive: f64) {
+    let k = 1.0 + 0.05 * bump(seg(b.age, 0.0, 0.3)) - 0.36 * dive;
+    let skin = mix(hex(0x3f62b4), hex(0x16286c), 0.75 * dive);
+    let (line, pale) = (mix(skin, INK, 0.5), mix(skin, WHITE, 0.55));
+    let place = Place::along(up(polar(b.at, way, 0.7 * dive), LOW), way).scaled(k, k);
     let mut t = Tool::new(place);
-    t.slab(&fluke(), skin);
-    for side in [-1.0, 1.0] {
-        // its pale marks, as every whale has its own, and the ribs under its skin
-        let patch: Vec<P> = [(1.15, -0.42), (1.75, -0.1), (2.4, 0.5), (1.8, 0.42), (1.25, 0.5)]
-            .map(|(x, y)| (side * (x + 0.12 * rnd2(seed, 90)), y + 0.1 * rnd2(seed, 91)))
-            .to_vec();
-        t.slab(&patch, hex(0xdfe9ff)).flat();
-        t.taper(
-            &[(side * 0.35, -0.9), (side * 1.3, -0.3), (side * 2.5, 0.62)],
-            0.09,
-            0.03,
-            mix(skin, INK, 0.45),
-        )
-        .flat();
+    let [left, right, body] = whale_shapes();
+    t.slab(&left, skin).slab(&right, skin).slab(&body, skin);
+    // the lip round its broad head, the ridges on its nose, the line down its back with the little fin, its pale spots
+    let lip: Vec<P> = (-8..=8)
+        .map(|i| {
+            let an = f64::from(i) * 0.17;
+            (1.35 + 1.36 * cos(an), 1.34 * sin(an))
+        })
+        .collect();
+    t.taper(&lip, 0.08, 0.08, line).flat();
+    for y in [-0.24, 0.24] {
+        t.taper(&[(2.45, 0.5 * y), (1.2, y)], 0.06, 0.1, pale).flat();
     }
-    t.taper(&[(0.0, -2.6), (0.0, 0.2)], 0.1, 0.04, mix(skin, INK, 0.45))
+    t.taper(&[(-1.0, 0.0), (-2.5, 0.0)], 0.12, 0.05, line).flat();
+    t.slab(&[(-1.15, 0.0), (-1.75, 0.16), (-1.68, 0.0), (-1.75, -0.16)], line)
         .flat();
+    for (x, y, r) in [(-0.95, 0.6, 0.12), (-1.25, 0.36, 0.07), (-1.05, -0.62, 0.09)] {
+        t.oval((x, y), r, r, pale).flat();
+    }
+    for y in [-1.0, 1.0] {
+        // the leading edge of a fluke, and an eye
+        t.taper(&[(-2.2, 0.2 * y), (-2.9, 1.5 * y)], 0.09, 0.03, line).flat();
+        t.oval((1.8, 1.4 * y), 0.21, 0.21, WHITE)
+            .oval((1.86, 1.44 * y), 0.1, 0.1, INK)
+            .flat();
+    }
     fx.tool(t);
 }
 
