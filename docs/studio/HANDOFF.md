@@ -1669,7 +1669,7 @@ the toy; a fight with `forms = [1, n]`, or without `rework`, is the Drums it alw
 - **The sound** is `sound/windup.rs`, `sound/windup/` and `sound/toybox.rs` (the toy kit, the key's ratchet, the spring, the clapping crowd).
 - **It never speaks**, nothing is written but the banners, and no sound is a voice.
 - **Fights with everything in them:** `fights/dev/drums_windup.toml` (won, K.O. by the giant's cymbals) and `drums_windup_lost.toml`.
-- **Balance.** `ballfight pairs --only DRUMS --dmg 0.45 --seeds 6`: it wins 60%, 5% end without a K.O., the K.O. at 36 s on average, at `TUNE` 3.05 and `FRAIL` 1.4. ALTO CLARINET, BARI SAX, BASS FLUTE,
+- **Balance.** `ballfight pairs --only DRUMS --dmg 0.45 --seeds 6`: it wins 61%, 5% end without a K.O., the K.O. at 36 s on average, at `TUNE` 3.05 and `FRAIL` 1.4. ALTO CLARINET, BARI SAX, BASS FLUTE,
   CLARINET, CONTRA-ALTO CLARINET, FLUTE, OBOE and TRUMPET beat it (nearly) every time. Auto-balance evens the CLARINET (51%, handicaps 2.7 and 0.38), the OBOE (47%) and the
   VIOLA (45%); the TURNTABLES (form 1) stay at 61%.
 
