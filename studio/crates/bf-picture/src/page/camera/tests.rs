@@ -153,7 +153,8 @@ impl Seen {
                 self.cut
                     .push(format!("{}: turn {n} ({play:?}) shows {what} {far:.0} px out", name(m)));
             }
-            if let ([one], false) = (&on[..], ko) {
+            // (an attack with a second act shares its picture with that)
+            if let ([one], false, None) = (&on[..], ko, acts::of(m, f.turn)) {
                 self.off.push(off(hit, [m.balls[*one].x, m.balls[*one].y]));
             }
             let start = cam_at(&keys, turn.t_aim);
@@ -171,10 +172,12 @@ impl Seen {
             }
         }
         if let Some(Ko { t, last, .. }) = ko(m) {
-            let (at, v) = (
-                [m.balls[last].x, m.balls[last].y],
-                cam_at(&keys, t + m.clock.bar / 16.0),
-            );
+            // (after a blow on the last ball but one the camera may come in on the last one's empty place only under K.O.!:
+            // within three beats)
+            let at = [m.balls[last].x, m.balls[last].y];
+            let (_, v) = frames(&keys, t, t + 6.0 / 8.0 * m.clock.bar + 0.05)
+                .min_by(|a, b| off(a.1, at).total_cmp(&off(b.1, at)))
+                .expect("a frame after the K.O.");
             self.kos.push(BALL_R * v.2);
             self.ko_off.push(off(v, at));
             let gone = (frames(&keys, t, 60.9)).find(|&(_, v)| {
@@ -281,4 +284,99 @@ fn it_glides_on_the_grid_and_never_whips() {
             assert!(by < 30.0, "{}: {by:.0} px in the frame at {}", name(&m), w[1].0);
         }
     }
+}
+
+/// How many pixels of a ball's rim may be out of the free part of the screen as a blow lands on it: a ball in the page's
+/// corner cannot come farther in.
+const A_HAIR: f64 = 6.0;
+
+/// No blow lands where nobody sees it: every ball a hit lands on is whole in the free part of the screen as it lands and
+/// for an eighth after it (or until the K.O.), whichever turn's shot it was and however late in its turn.
+#[test]
+fn no_blow_lands_out_of_sight() {
+    let mut lost = Vec::new();
+    let mut blows = 0;
+    for m in many() {
+        let keys = cam_plan(&m);
+        for turn in &m.turns {
+            for h in &turn.hits {
+                blows += 1;
+                let ball = [m.balls[h.ball].x, m.balls[h.ball].y, BALL_R];
+                let until = m.t_ko.unwrap_or(f64::INFINITY);
+                let far = [0.0, 0.5, 1.0].map(|k| out(cam_at(&keys, (h.t + k * m.clock.bar / 8.0).min(until)), ball));
+                let far = far.into_iter().fold(0.0, f64::max);
+                if far > A_HAIR {
+                    let ko = m.t_ko.map_or(f64::INFINITY, |ko| (ko - h.t) / m.clock.bar * 8.0);
+                    lost.push(format!(
+                        "{} ({} a side, {} bars): turn {} ({:?}), the blow at {:.2} ({:?}, {:.1} eighths after its one, the K.O. {ko:.1} after it) is {far:.0} px out",
+                        name(&m),
+                        m.settings.balls,
+                        m.clock.bars,
+                        turn.n,
+                        turn.play,
+                        h.t,
+                        h.kind,
+                        (h.t - turn.t_one) / m.clock.bar * 8.0,
+                    ));
+                }
+            }
+        }
+    }
+    println!("{} of {blows} blows out of sight\n{}", lost.len(), lost.join("\n"));
+    assert!(lost.is_empty(), "{} of {blows} blows land out of sight", lost.len());
+}
+
+/// Every attack that wants more of the camera than its blow gets it: in real matches, one to four a side, what its row of
+/// [`acts::ACTS`] names is in the picture over the beats it names, from the frame the camera can be there on.
+#[test]
+fn every_second_act_is_seen() {
+    let mut told = Vec::new();
+    for (i, act) in acts::ACTS.iter().enumerate() {
+        let me = KITS.iter().find(|kit| kit.fighter == act.fighter).expect("a fighter");
+        let (mut turns, mut seen, mut all) = (0, 0, 0);
+        for n in 0..40 {
+            let foe = &KITS[(7 * n + 3 * i + 5) % KITS.len()];
+            let setup = Setup {
+                names: [me, foe].map(|kit| kit.fighter.to_string()),
+                kits: [me, foe],
+                bar: BarSettings {
+                    balls: (n % 4) as u8 + 1,
+                    ..BarSettings::DEFAULT
+                },
+                clock: clock_at([118.0, 96.0, 172.0, 140.0][n / 4 % 4]),
+                handicap: [1.0, 1.0],
+                dmg_scale: 1.0,
+                seed: 500 + n as u64,
+            };
+            if foe.fighter == me.fighter || turns >= 12 {
+                continue;
+            }
+            let m = run(&setup, true);
+            let (keys, beat) = (cam_plan(&m), m.clock.bar / 4.0);
+            for (k, turn) in m.turns.iter().enumerate() {
+                if acts::of(&m, k) != Some(act) {
+                    continue;
+                }
+                turns += 1;
+                let b = &m.balls[turn.ball.expect("a shooter")];
+                let blow = blows(turn).map(|h| h.t).fold(turn.t_one, f64::max);
+                for (t, view) in frames(&keys, turn.t_one + act.from * beat, turn.t_one + act.to * beat) {
+                    let there = match act.round([b.x, b.y]) {
+                        Some([x, y, r]) => {
+                            let (x, y) = to_screen(view, x, y);
+                            clear(x, y, r * view.2)
+                        }
+                        None => to_screen(view, b.x, PAGE_H).1 <= FREE[3] + 14.0,
+                    };
+                    // (a blow in that time has the picture first, and the camera needs a beat to come)
+                    let free = t < turn.t_one || act.from < 1.0 || t > blow + 1.5 * beat;
+                    all += usize::from(free);
+                    seen += usize::from(free && there);
+                }
+            }
+        }
+        told.push(format!("{act:?}: {turns} turns, {seen} of {all} frames"));
+        assert!(turns >= 3 && seen as f64 >= 0.8 * all as f64, "{}", told.join("\n"));
+    }
+    println!("{}", told.join("\n"));
 }
