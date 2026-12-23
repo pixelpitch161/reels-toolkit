@@ -72,11 +72,11 @@ const GLIDE: f64 = 2.2;
 /// How many turns one view may stay.
 const STAYS: usize = 3;
 /// The fastest a point of the stage goes over the screen in a glide, pixels in a thirtieth of a second; and on the way to
-/// the winners, and back from them to the line-up.
+/// the winners, and back from them behind the line-up card where the last bar is long enough.
 const FASTEST: f64 = 5.0;
 const TO_WINNERS: f64 = 9.0;
 /// But the way to the winners takes no longer than this, in seconds, and they are up close for this long at least, in beats.
-const LONGEST: f64 = 3.0;
+const LONGEST: f64 = 2.2;
 const LOOK: f64 = 2.0;
 /// How long somebody's hit is in view before it lands and after what it does, and somebody on the crowd's hands, in beats.
 const BEFORE: f64 = 1.0;
@@ -122,7 +122,7 @@ const LOWER: f64 = 0.6;
 /// Somebody else out of the picture, or cut by its edge; the same for a square that lights up; no room for the wall's words.
 const FIGHTER: (f64, f64) = (9.0, 15.0);
 const SQUARE: (f64, f64) = (2.0, 1.0);
-const NO_NAME: f64 = 26.0;
+const NO_NAME: f64 = 120.0;
 const NO_WALL: f64 = 5.0;
 /// Something that must be in the picture and is not.
 const MISSED: f64 = 300.0;
@@ -130,8 +130,10 @@ const MISSED: f64 = 300.0;
 const MOVE: f64 = 12.0;
 const PACE: f64 = 5.0;
 const TOO_FAST: f64 = 2000.0;
-/// How often a glide is looked at for what it loses ([`Why::price`]).
+/// How often a glide is looked at for what it loses ([`Why::price`]), and what it costs that a name stands without the wall
+/// behind it at one look.
 const LOOKS: i32 = 10;
+const NAME_LOST: f64 = 50.0;
 
 /// A view: the floor point it looks at and the game's zoom.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -683,6 +685,11 @@ impl<'a> Film<'a> {
         }
     }
 
+    /// Whether a name stands on the wall or before it at any time between `t.0` and `t.1`.
+    fn named(&self, t: (f64, f64)) -> bool {
+        self.named.iter().any(|n| n.0 < t.1 && n.1 > t.0)
+    }
+
     /// Everything that must be in the picture between `seen.0` and `seen.1`, wherever it goes; and whoever is knocked out,
     /// between `outs.0` and `outs.1`.
     fn must(&self, seen: (f64, f64), outs: (f64, f64)) -> Vec<(Body, f64)> {
@@ -725,7 +732,7 @@ impl<'a> Film<'a> {
                 rather.push((q, SQUARE));
             }
         }
-        let named = self.named.iter().any(|n| n.0 < held.1 && n.1 > held.0);
+        let named = self.named(held);
         let about = (!whole.is_empty()).then(|| {
             let across = |b: &Body| b.x;
             let p = (
@@ -756,6 +763,9 @@ impl<'a> Film<'a> {
     /// and from when until when it goes best.
     fn glide(&self, p: &(Shot, Lens), q: &(Shot, Lens), g: &Gap) -> (f64, (f64, f64)) {
         let until = g.lands.map_or(g.to, |l| l.1.max(g.to));
+        let wall = self.geo.wall();
+        let foot = |v: &(Shot, Lens)| v.1.at(wall.y - v.0.y, wall.h0).1;
+        let feet = (foot(p), foot(q));
         let price = |way: (f64, f64)| {
             let mut cost = 0.0;
             if p.0 != q.0 {
@@ -770,6 +780,9 @@ impl<'a> Film<'a> {
                 let t = lerp(g.from, until, f64::from(k) / f64::from(LOOKS));
                 let u = ((t - way.0) / (way.1 - way.0)).clamp(0.0, 1.0);
                 let e = u * u * (3.0 - 2.0 * u);
+                if lerp(feet.0, feet.1, e) < TOP_BAR + WALL_SHOWN - 0.5 && self.named((t, t)) {
+                    cost += NAME_LOST;
+                }
                 for n in self.needs.iter().filter(|n| n.t.0 <= t && t <= n.t.1) {
                     let (b, foot) = self.body(n, t);
                     let seen = |(shot, lens): &(Shot, Lens)| {
@@ -869,14 +882,14 @@ impl<'a> Film<'a> {
                 let mut views = vec![(wish.price(self.geo, whole), whole)];
                 // the best one for the turns themselves, one that has whoever is knocked out before and after them in view too, and
                 // one that has everything there; moved aside or a little further off than the whole stage where it must be
-                let view = |seen: (f64, f64), outs: (f64, f64)| {
-                    let wish = self.wish(held, seen, outs, z);
+                let best = |wish: Wish| {
                     let beside = |w: Wish| {
                         let (z, least) = (1.0, FAR);
                         best_view(self.geo, &Wish { z, least, ..w })
                     };
                     best_view(self.geo, &wish).or_else(|| beside(wish))
                 };
+                let view = |seen: (f64, f64), outs: (f64, f64)| best(self.wish(held, seen, outs, z));
                 let (before, after) = (gaps[first].lands.is_some(), gaps[last + 1].lands.is_some());
                 let more = [
                     view(held, held),
@@ -884,6 +897,16 @@ impl<'a> Film<'a> {
                     after.then(|| view(held, (held.0, round.1))).flatten(),
                     (before && after).then(|| view(held, round)).flatten(),
                     view(round, round),
+                    // (the wall behind a name that stands as it comes or goes)
+                    (self.named(round) && !self.named(held))
+                        .then(|| {
+                            let wall = (WALL_SHOWN, NO_NAME);
+                            best(Wish {
+                                wall,
+                                ..self.wish(held, held, held, z)
+                            })
+                        })
+                        .flatten(),
                 ];
                 for (_, shot) in more.into_iter().flatten() {
                     if !views.iter().any(|v| v.1 == shot) {
@@ -1106,7 +1129,6 @@ pub fn cam_plan(cues: &Cues, geo: &Geo) -> Vec<CamKey> {
         let p = Shot { x: p.x, y: p.y, z: p.z };
         fastest(geo, p, q, 1.0) / TO_WINNERS
     };
-    let mut leaves = last_bar;
     if let (Some(end), Some(&at)) = (gaps.last(), keys.last()) {
         let winners = film.standing();
         if winners.is_empty() || end.from >= last_bar {
@@ -1118,26 +1140,17 @@ pub fn cam_plan(cues: &Cues, geo: &Geo) -> Vec<CamKey> {
             // (with no time to look at them it stays where it is)
             if to <= latest + 1e-6 {
                 go(&mut keys, end.from, to, close);
-                let far = CamKey::stop(last_bar, film.back(close, &winners, last_bar - to));
-                leaves = (last_bar + 3.5 * beat - takes(&far, whole))
-                    .max(to + LOOK * beat)
-                    .min(last_bar);
                 if let Some(k) = keys.last_mut() {
                     k.flows = true;
                 }
-                keys.push(CamKey::stop(leaves, film.back(close, &winners, leaves - to)));
+                keys.push(CamKey::stop(last_bar, film.back(close, &winners, last_bar - to)));
             }
         }
     }
-    // (there before the video ends, for the loop)
-    let from = keys.last().map_or(leaves, |k| k.t.max(leaves));
-    let to = keys.last().map_or(0.0, |k| takes(k, whole));
-    go(
-        &mut keys,
-        from,
-        (from + to).max(last_bar + 2.5 * beat).min(last_bar + 3.5 * beat),
-        whole,
-    );
+    // behind the line-up card, and there before the video ends, for the loop
+    let long = keys.last().map_or(0.0, |k| takes(k, whole));
+    let to = last_bar + long.clamp(2.5 * beat, 3.5 * beat);
+    go(&mut keys, last_bar, to, whole);
     keys.dedup_by(|b, a| b.t <= a.t);
     keys
 }
@@ -1453,16 +1466,14 @@ mod tests {
         );
     }
 
-    /// Nothing on the screen moves faster than the limit but as the camera closes in on the winners and goes back to the
-    /// line-up, one glide is over before the next begins, and the video ends as it starts. (A fight that isn't decided in
-    /// time is never filmed: it may hurry home.)
+    /// Nothing on the screen moves faster than the limit but as the camera closes in on the winners and, behind the line-up
+    /// card, goes back from them; one glide is over before the next begins, and the video ends as it starts.
     #[test]
     fn the_camera_is_calm() {
         let (mut glides, mut turns, mut bad) = (0, 0, Vec::new());
         for f in fights() {
             let ko = f.cues.ko().map_or(f64::INFINITY, |o| o.lands);
             let end = ko.min(f.last_bar());
-            let late = ko > KO_WINDOW.1 + 1.0;
             let moves: Vec<_> = f
                 .keys
                 .windows(2)
@@ -1471,8 +1482,13 @@ mod tests {
             for w in &moves {
                 let [p, q] = [w[0], w[1]].map(|k| Shot { x: k.x, y: k.y, z: k.z });
                 let pace = fastest(&f.geo, p, q, w[1].t - w[0].t);
-                let most = if w[0].t < end { FASTEST } else { 15.0 };
-                if pace > most + 1e-6 && !(late && w[0].t >= end) {
+                let most = match w[0].t {
+                    t if t < end => FASTEST,
+                    // (a fight that isn't decided in time is never filmed: it may hurry to its winners)
+                    t if t < f.last_bar() - 1e-6 && ko <= KO_WINDOW.1 + 1.0 => 15.0,
+                    _ => f64::INFINITY,
+                };
+                if pace > most + 1e-6 {
                     bad.push(format!("{} at {:.2}: {pace:.1} px a frame", f.name, w[0].t));
                 }
             }
@@ -1489,6 +1505,32 @@ mod tests {
         eprintln!("{glides} glides in {turns} turns");
         none_of("not calm", &bad, glides);
         assert!(glides * 4 > turns && glides < turns, "{glides} glides in {turns} turns");
+    }
+
+    /// A special's name never stands over the boards: the strip of the LED wall it needs under the top bar is in the picture
+    /// from its turn's start until it goes.
+    #[test]
+    fn names_have_the_wall_behind_them() {
+        let (mut all, mut bad) = (0, Vec::new());
+        for f in fights() {
+            let (beat, wall) = (f.cues.beat(), f.geo.wall());
+            let end = f.cues.ko().map_or(f.last_bar(), |o| o.lands.min(f.last_bar()));
+            for a in f.cues.acts.iter().filter(|a| matches!(a.plays, Plays::Special { .. })) {
+                let (from, until) = (a.t_one - 3.0 * beat, (a.t_one + NAMED * beat).min(end));
+                let times = (0..).map(|k| from + f64::from(k) / 15.0).take_while(|&t| t < until);
+                let shown = times.map(|t| {
+                    let (shot, lens) = f.at(t);
+                    lens.at(wall.y - shot.y, wall.h0).1 - TOP_BAR
+                });
+                let least = shown.fold(f64::INFINITY, f64::min);
+                all += 1;
+                if least < WALL_SHOWN - 1.0 {
+                    bad.push(format!("{} at {:.2}: {least:.0} px of the wall", f.name, a.t_one));
+                }
+            }
+        }
+        none_of("names over the boards", &bad, all);
+        assert!(all > 300, "{all}");
     }
 
     /// Nobody looks tiny on the big field: at most hits a ball in its middle is no smaller than on the plain 7 x 7 seen whole.
