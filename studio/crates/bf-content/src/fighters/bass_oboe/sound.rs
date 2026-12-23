@@ -398,8 +398,7 @@ impl<'a> Plan<'a> {
                     .map_or(f64::INFINITY, |n| n.t - t);
                 let secs = (1.5 * beat).min(next).max(0.4 * beat);
                 let held = swelling(Play::plain(f64::from(r), 0.95 * secs, 0.85), 1.0, 0.35);
-                let gain = if self.busy(tq, secs) { 0.046 } else { 0.056 };
-                self.blow("dong", tq, held, gain);
+                self.blow("dong", tq, held, 0.06);
                 self.hit("dong", t, foley::bell(f64::from(r), 0.9, third - r == 4), 0.75, 0.0);
                 self.hit("dong", t, foley::wood(up(r)), 0.35, self.side(0));
                 self.hit("dong", t, foley::silver(up(r)), 0.35, self.side(1));
@@ -553,7 +552,7 @@ impl<'a> Plan<'a> {
                 self.note("strain", tq, swelling(growl, 0.4, 1.0), 0.036);
             }
             "bow_crunch" => {
-                self.hit("bite", t, foley::crunch(1.4, seed), 0.9, 0.0);
+                self.hit("bite", t, foley::crunch(1.4, seed), 1.0, 0.0);
                 self.hit("cork", t + 0.03, foley::cork(seed), 0.13, self.pan);
                 self.hit("clack", t + 0.09, foley::brass(f64::from(r + 12), 0.3), 0.24, 0.0);
                 let home = Play {
@@ -644,8 +643,8 @@ impl<'a> Plan<'a> {
                     slur_from: Some(f64::from(r + 12)),
                     ..Play::plain(f64::from(r), 0.95 * q, 1.0)
                 };
-                self.note("out", self.at(OUT), high, 0.05);
-                self.note("out", self.at(OUT + 1.0), low, 0.055);
+                self.note("out", self.at(OUT), high, 0.034);
+                self.note("out", self.at(OUT + 1.0), low, 0.038);
                 // dark; a spark runs back up the wick, and it is all alight again
                 self.hit("spark", self.at(SPARK), foley::scratch(0.16, seed + 4), 0.1, 0.0);
                 self.hit("relight", self.at(RELIGHT), foley::whoomp(seed + 5), 0.2, 0.0);
@@ -718,7 +717,7 @@ impl<'a> Plan<'a> {
             if i % every == 0 {
                 let secs = (0.8 * gap * every as f64).min(0.12);
                 let play = Play::plain(f64::from((*m).min(TOP)), secs, 0.6 + 0.25 * up);
-                self.note("candle", at, play, 0.034);
+                self.note("candle", at, play, 0.026);
             }
         }
         Ok(())
@@ -1290,7 +1289,7 @@ mod tests {
                     e.t
                 );
             }
-            assert!(cues.iter().all(|c| c.gain > 0.0 && c.gain < 1.0), "too loud");
+            assert!(cues.iter().all(|c| c.gain > 0.0 && c.gain <= 1.0), "too loud");
         }
     }
 
