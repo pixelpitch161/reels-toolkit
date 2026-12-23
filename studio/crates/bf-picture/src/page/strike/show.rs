@@ -130,14 +130,14 @@ fn show_of(shows: Shows, m: &Match, k: usize) -> Option<(&'static Show, Option<L
 }
 
 /// The act that plays along where the turn `k` of the match `m` fires the enemy's last special back: the copying special's
-/// own, which goes over the enemy's (a disguise for the time it plays the enemy).
-fn copier(shows: Shows, m: &Match, k: usize) -> Option<&'static Act> {
+/// own, which goes over the enemy's (a disguise for the time it plays the enemy), and its level.
+fn copier(shows: Shows, m: &Match, k: usize) -> Option<(&'static Act, Level)> {
     let turn = &m.turns[k];
     let Play::Special { level, .. } = &turn.play else {
         return None;
     };
     m.fired(k).filter(|f| f.of != turn.side)?;
-    Some(shows.0[turn.side.index()].act(Some(*level)))
+    Some((shows.0[turn.side.index()].act(Some(*level)), *level))
 }
 
 /// Everything the shows of the picture draw in the frame `d`, which the video has at its time `now`, the page's lamp
@@ -194,8 +194,10 @@ pub(crate) fn gather(d: &Draw, now: f64, lamp: (f64, f64)) -> Struck {
             }
         }
         // who fires the enemy's special back plays its own act over it
-        if let Some(own) = copier(shows, m, k).filter(|own| own.drawn() && (b < LAST || own.marks.is_some()))
-            && let Some(s) = scene::strike(d, now, k, u)
+        if let Some((own, level)) = copier(shows, m, k)
+            && own.drawn()
+            && (b < LAST || own.marks.is_some())
+            && let Some(s) = scene::strike(d, now, k, Some(level), u)
         {
             (fx.solid, fx.turn) = (1.0, k);
             if let Some(marks) = own.marks.filter(|_| b >= 0.0) {

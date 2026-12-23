@@ -237,8 +237,8 @@ They leave at -2 (straight, boomerang), -2.5 (curve, bank), -3 (wave path, steps
 | Trick | 4 | LIGHTS OUT, 33 CENTIMETRES, YOUR OWN SIZE: a shot. REWIND: only HP that comes back, `given: Healed` | LIGHTS OUT has the lamp in its own hand: `fx.dim(1.0)` puts it out. |
 | Cover | 1 | A shot, and three walls before its own balls | |
 
-IDENTITY CRISIS (EUPHONIUM's LV3) fires the enemy's last special back and is drawn by the enemy's show. Its own act is only seen
-when there is nothing to copy.
+IDENTITY CRISIS (EUPHONIUM's LV3) fires the enemy's last special back and is drawn by the enemy's show, its marks too. Its own
+act is called with the same turn and goes over it, for the whole turn: a disguise.
 
 A wave has no shot to follow, so here are its bones:
 

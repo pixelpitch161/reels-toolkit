@@ -61,14 +61,15 @@ const BURN: Col = hex(0x4a2a12);
 
 // ---- What all four are made of
 
-/// A comic book's explosion at `at`, `r` from its middle to its longest points: a crooked star with an ink edge in three flat
+/// A comic book's explosion at `at`, `r` from its middle to its longest points, `age` seconds after it went off (on the
+/// video's clock: it plays while the picture stands still): a crooked star with an ink edge in three flat
 /// layers that jumps out, stands there, and shrinks away into lumps of smoke, dots of print round it. It lies under the
 /// balls.
 fn kaboom(fx: &mut Fx, at: P, r: f64, age: f64, seed: u64) {
     if !(0.0..1.1).contains(&age) || !fx.seen(at, 1.7 * r) {
         return;
     }
-    // (more than half of it is there on the blow itself, where the picture stands still)
+    // (more than half of it is there with the blow itself)
     let grown = 0.62 + 0.38 * pop(seg(age, 0.0, 0.08)) + 0.05 * seg(age, 0.1, 0.4);
     let gone = ei(seg(age, 0.36, 0.60));
     dots(&mut fx.paper(), at, r * grown, (1.0 - seg(age, 0.30, 0.85)).sqrt());
@@ -226,7 +227,7 @@ fn human_cannonball(fx: &mut Fx, s: &Strike) {
             fx.streaks(at, points, 3.4 * left, 0.7, WHITE, 0.8 * left);
         }
     } else {
-        kaboom(fx, along(touch, s.aim.unwrap_or(touch), 0.4), 2.7, s.age, s.seed);
+        kaboom(fx, along(touch, s.aim.unwrap_or(touch), 0.4), 2.7, s.now, s.seed);
         gives_up(fx, s, touch, way);
         fx.scorch(touch, 1.7, 0.5 * (1.0 - s.on(2.4, 3.8)), s.seed);
     }
@@ -852,7 +853,7 @@ fn blown(fx: &mut Fx, s: &Strike, bomb: &Bomb) {
         fx,
         along(body, bomb.before, 0.45),
         if bomb.i == 2 { 3.2 } else { 2.3 },
-        age,
+        if bomb.lands == 0.0 { s.now } else { age },
         seed,
     );
     fx.chips(
@@ -871,7 +872,7 @@ fn blown(fx: &mut Fx, s: &Strike, bomb: &Bomb) {
         let to = (bomb.feet.0, bomb.feet.1 - 0.60 * bomb.k);
         let p = along(from, to, u);
         let high = 4.0 * u * (1.0 - u);
-        let turned = -bomb.dir * TAU * 2.0 * u + if b > 0.0 { 0.12 } else { 0.0 } * bomb.dir;
+        let turned = bomb.dir * (0.12 - 2.0 * TAU * u);
         let place =
             Place::facing(up((p.0, p.1 - 2.6 * high), MID + 3.0 * high), turned).scaled(bomb.dir * bomb.k, bomb.k);
         shako(fx, place, (0.0, -0.4), bomb.k, bomb.i == 2, s.t);
@@ -1085,16 +1086,16 @@ fn glasses(fx: &mut Fx, s: &Strike) {
     let mut pen = fx.paper();
     for x in [-1.0, 1.0] {
         let tash = [(0.04, -0.48), (0.42, -0.63), (0.82, -0.53), (1.12, -0.20)].map(|p| at((x * p.0, p.1)));
-        pen.stroke(&smooth(&tash, 4), 0.21, 0.05, hex(0x2a1a16), 1.0);
+        pen.stroke(&smooth(&tash, 4), 0.38, 0.12, hex(0x2a1a16), 1.0);
         let brow = [(x * 0.12, 0.56), (x * 0.52, 0.72), (x * 0.92, 0.50)].map(at);
-        pen.stroke(&brow, 0.13, 0.08, hex(0x2a1a16), 1.0);
+        pen.stroke(&brow, 0.26, 0.17, hex(0x2a1a16), 1.0);
         pen.disc(at((x * 0.44, 0.06)), 0.41, INK, 1.0);
         pen.disc(at((x * 0.44, 0.06)), 0.28, hex(0xcfe6ea), 1.0);
     }
-    pen.line(at((-0.12, 0.12)), at((0.12, 0.12)), 0.08, INK, 1.0);
+    pen.line(at((-0.12, 0.12)), at((0.12, 0.12)), 0.14, INK, 1.0);
     let nose = [(0.0, 0.06), (0.02, -0.22), (0.0, -0.38)].map(at);
-    pen.stroke(&nose, 0.17, 0.31, INK, 1.0);
-    pen.stroke(&nose, 0.12, 0.25, hex(0xf4a48e), 1.0);
+    pen.stroke(&nose, 0.30, 0.58, INK, 1.0);
+    pen.stroke(&nose, 0.20, 0.46, hex(0xf4a48e), 1.0);
 }
 
 // ---- NOT A TUBA: five toy tubas with fuses
@@ -1136,7 +1137,7 @@ fn not_a_tuba(fx: &mut Fx, s: &Strike) {
         } else if Some(shot.i) == dud {
             fizzles(fx, s, shot, seed);
         } else {
-            kaboom(fx, end, 2.35, s.age, seed + 3);
+            kaboom(fx, end, 2.35, s.now, seed + 3);
             fx.scorch(end, 1.5, 0.45, seed);
         }
     }

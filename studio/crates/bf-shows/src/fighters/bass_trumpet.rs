@@ -562,7 +562,7 @@ fn lane(s: &Strike, shot: &Shot) -> Lane {
         .filter(|q| (across(q), q.i) < (across(shot), shot.i))
         .count() as f64;
     let mid = 0.5 * (s.shots.len() as f64 - 1.0);
-    let from = off(s.me, ahead, 2.7f64.min(0.4 * dist(s.me, touch)), 2.4 * (rank - mid));
+    let from = off(s.me, ahead, 3.0f64.min(0.4 * dist(s.me, touch)), 2.7 * (rank - mid));
     let way = angle(from, touch);
     let meets = (dist(from, touch) - LANCE).max(0.6);
     Lane {
@@ -682,7 +682,8 @@ fn herald(fx: &mut Fx, s: &Strike) {
         .fold(0.0, f64::max);
     if out > 0.05 {
         let x1 = (0.9 + 1.1 * out + 0.2 * calls) * out.min(1.0);
-        let mut t = Tool::new(Place::along(up(s.me, MID + 0.3), ahead));
+        // (under the riders, so that the one in the middle is seen whole)
+        let mut t = Tool::new(Place::along(up(s.me, LOW - 0.05), ahead));
         t.bell(0.35, x1, 0.24, (0.95 + 0.15 * calls) * out, 0.75, hex(0xd9912f));
         t.bar(x1 - 0.8, -0.44 * out, x1 - 0.66, 0.44 * out, PALE).metal();
         fx.tool(t);
