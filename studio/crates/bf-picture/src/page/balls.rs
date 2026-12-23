@@ -188,13 +188,13 @@ pub(crate) struct PageBall {
 }
 
 /// Every ball standing on the page at the frame's picture time, in ball order: on the page ([`super::cards::on_page`]:
-/// landed from the line-up card, not yet flown back to it) and not popped. The one list the balls, their shadows
+/// landed from the fight bill) and not popped. The one list the balls, their shadows
 /// ([`super::lit::World`]), and the sights read.
 pub(crate) fn on_page(d: &Draw) -> Vec<PageBall> {
     let (p, r) = (d.p, drawn_r(d.z()));
     let lives = &d.pic.scene.lives;
     (d.m().balls.iter().enumerate())
-        .filter(|&(i, _)| super::cards::on_page(d.pic, i, p) && lives.popped(i).is_none_or(|t| p < t))
+        .filter(|&(i, _)| super::cards::on_page(d.pic, p) && lives.popped(i).is_none_or(|t| p < t))
         .map(|(i, b)| PageBall {
             ball: i,
             side: b.side,
@@ -370,7 +370,7 @@ pub(crate) fn pops(img: &mut Rgb8, d: &Draw) {
     for (i, ball) in m.balls.iter().enumerate() {
         let Some(t) = lives
             .popped(i)
-            .filter(|&t| p >= t && super::cards::on_page(d.pic, i, p))
+            .filter(|&t| p >= t && super::cards::on_page(d.pic, p))
         else {
             continue;
         };
