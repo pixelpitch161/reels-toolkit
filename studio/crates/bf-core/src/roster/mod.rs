@@ -491,6 +491,11 @@ pub const CONSTELLATION: &str = "CONSTELLATION";
 pub const SATELLITE: &str = "SATELLITE";
 pub const LAST_DANCE: &str = "LAST DANCE";
 
+/// The names the TIMPANI's three specials are shown by from its second form on (its rework, Dec 23, 2026, the flying
+/// saucer): they took the places of PEDAL SLIDE, CROSS-STICKING and FULL SET, whose roster names stay form 1's.
+pub const HOLY_COW: &str = "HOLY COW";
+pub const CROP_CIRCLE: &str = "CROP CIRCLE";
+pub const MOTHERSHIP: &str = "MOTHERSHIP";
 /// The names the HARP's three specials are shown by from its second form on (its rework, Dec 23, 2026): the harp seal
 /// bent into a harp, the ring folded into an envelope and the orca took the places of PLUCK, ANGEL WINGS and
 /// 47 STRINGS, whose roster names stay form 1's.
@@ -507,6 +512,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("ALTO SAX", "OCTAVE KEY") if form >= 2 => CONSTELLATION,
         ("ALTO SAX", "ALTISSIMO") if form >= 2 => SATELLITE,
         ("ALTO SAX", "ENCORE") if form >= 2 => LAST_DANCE,
+        ("TIMPANI", "PEDAL SLIDE") if form >= 2 => HOLY_COW,
+        ("TIMPANI", "CROSS-STICKING") if form >= 2 => CROP_CIRCLE,
+        ("TIMPANI", "FULL SET") if form >= 2 => MOTHERSHIP,
         ("HARP", "PLUCK") if form >= 2 => HARP_SEAL,
         ("HARP", "ANGEL WINGS") if form >= 2 => SEALED,
         ("HARP", "47 STRINGS") if form >= 2 => ORCA_STRA,

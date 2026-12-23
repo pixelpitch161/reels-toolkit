@@ -571,7 +571,10 @@ impl<'a> Fight<'a> {
         if v.shadow > 0.0 || v.smashed > 0.0 || v.swan.is_some() || v.dive.is_some() {
             return false;
         }
-        if crate::brain::bflute::aloft(self, vic) || crate::brain::glockenspiel::hushed(self, vic) {
+        if crate::brain::bflute::aloft(self, vic)
+            || crate::brain::glockenspiel::hushed(self, vic)
+            || crate::brain::timpani::beyond(self, vic)
+        {
             return false;
         }
         if self.balls[vic].shield > 0.0 {
