@@ -3,7 +3,7 @@
 //! the fifth), and the light, a soft roll that slides from the root up to the fifth, with a breath of nothing before the
 //! drop. The cow moos: it lies in the kettles' own range.
 //!
-//! HOLY COW: two gulps, the knocks inside, and MOO? in the enemy's own voice on a cow's curve; hoofs. CROP CIRCLE: the
+//! HOLY COW: two gulps, the knocks inside, and a moo on the enemy's own instrument, on a cow's curve; hoofs. CROP CIRCLE: the
 //! pen is a roll whose note goes up and down as the enemy does on the picture. MOTHERSHIP: the timpani solo from the
 //! start of Strauss's *Also sprach Zarathustra*, root, fifth, octave, da-DAAA, and the four great strokes. What it wins
 //! with is that too; when it loses, a dropped lid spins down, and one last tap: tik.
@@ -662,7 +662,7 @@ impl TimpaniSound {
         Ok(())
     }
 
-    /// The silences: before MOO?, the beat the legs hang still, and before the great fall.
+    /// The silences: before the enemy's moo, the beat the legs hang still, and before the great fall.
     pub(super) fn form2_hush(&self, ctx: &MusicCtx, mix: &mut Mix) {
         let beat = ctx.show.grid.beat;
         let mine = self.saucer_events(ctx);

@@ -1251,7 +1251,9 @@ without pick rounds. `latest_form("TIMPANI")` is 2, so a new fight in the app ge
   (`tk_pose`). Everything is laid on `kit::Sheet`s, whole pixels with one ink outline. The drum is a real solid
   (`craft::Drum`, a ray per pixel), so it tips, swells and shows its hatch. `beats.rs` repeats the engine's beats; its
   test holds the two together.
-- **The sound** is `sound_form2.rs`; `Sound::play_with` lends it the enemy's voice for MOO?.
+- **The sound** is `sound_form2.rs`; `Sound::play_with` lends it the enemy's instrument for the moo in HOLY COW.
+- **Nobody speaks** in its attacks: no bubbles, no written lines (Aedan, Dec 23: "I don't want the fighters to 'speak' during
+  their attacks or moves").
 - **Near-black floors** (`PictureCtx::dark_floor`) swallow a shadow: there its shadows are pale pools and its dents have a
   light edge.
 - **Balance.** `TUNE` 2.4 and `FRAIL` 2.0: `ballfight pairs --only TIMPANI --dmg 0.45 --seeds 12` gives 61% wins over the 59

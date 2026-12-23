@@ -14,7 +14,7 @@ timpani solo there is belongs to outer space: the start of Strauss's *Also sprac
 - It plays what you see: a mallet comes down on its own skin for every BOM, the light is a roll.
 - **One cow**, black and white, with a yellow bell. In the video's first frame the saucer has it half stolen; the bell for the fight rings and it
   has to let go. From then on the cow stands in the ring and chews, is shoved about, tips over and slides like a curling stone, and is taken along.
-- The only words in the ring are MOO?
+- Nobody speaks: no speech bubbles and no written lines in its attacks (Aedan, Dec 23). The cow only moos.
 - Colour as before: silver (178, 184, 196), dark (92, 98, 112); design TI11. Its things are copper, cream, amber lamps and one mint light.
 
 ## Approaches weighed
@@ -42,8 +42,8 @@ An enemy that a move of its own drives cannot be lifted: the saucer sits down on
 ## 2. LV2 special: HOLY COW, 8 beats (PEDAL SLIDE's place)
 
 The enemy goes up; the saucer rears up and shows its hatch; the enemy goes in, then the cow does. The hull bulges from inside, twice. Out falls
-the sum: a cow whose belly is the enemy's glass ball. It lands on four feet, looks down at itself, looks at us: MOO?, in the enemy's own
-instrument's voice on a cow's curve. Then its own bell rings, it takes fright and gallops into the ropes and back across the ring into the others,
+the sum: a cow whose belly is the enemy's glass ball. It lands on four feet, looks down at itself, looks at us and moos: a note of the enemy's own
+instrument, bent on a cow's curve. Then its own bell rings, it takes fright and gallops into the ropes and back across the ring into the others,
 where the costume bursts at its zip and the real cow climbs out, chewing.
 
 ## 3. LV3 special: CROP CIRCLE, 8 beats (CROSS-STICKING's place)
@@ -79,7 +79,7 @@ The video's last second is its first picture again, the cow in the light, so it 
 
 Four drums tuned to the chord that runs: root, fifth, octave, tenth. The BOM is the root and its octave with a thump of the floor, the ram is
 the fifth. The moo is a buzz through a mouth that opens from *mm* to *oo*, up a fifth and sagging; it lies in the drums' own range. The band falls
-silent before MOO?, while the legs hang still, and before the enemy comes down out of the sky.
+silent before the enemy's moo, while the legs hang still, and before the enemy comes down out of the sky.
 
 ## 7. The VS card
 

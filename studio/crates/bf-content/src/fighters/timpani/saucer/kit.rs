@@ -5,7 +5,6 @@
 use bf_core::dmath::{self, PI, TAU};
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{H, W};
-use bf_picture::font;
 use bf_picture::img::Img;
 use bf_picture::ring::state::BallState;
 use bf_picture::scene::{R_BALL as R, to_world};
@@ -363,29 +362,6 @@ impl Sheet {
             }
             for (x, y) in edge {
                 self.set(x, y, col);
-            }
-        }
-    }
-
-    /// Words in the kit's letters, `sc` pixels to a letter's pixel, their middle at `c`, in `ink`.
-    pub(super) fn words(&mut self, words: &str, c: P2, sc: i64, ink: V3) {
-        let n = words.chars().count() as i64;
-        let (w, h) = (6 * sc * n - sc, 7 * sc);
-        let (x0, y0) = (
-            (c.0 - w as f64 / 2.0).round() as i64,
-            (c.1 - h as f64 / 2.0).round() as i64,
-        );
-        for (i, ch) in words.chars().enumerate() {
-            let Some(g) = font::glyph(ch) else { continue };
-            for (gy, row) in g.iter().enumerate() {
-                for (gx, _) in row.iter().enumerate().filter(|(_, on)| **on) {
-                    let (x, y) = (x0 + (i as i64 * 6 + gx as i64) * sc, y0 + gy as i64 * sc);
-                    for oy in 0..sc {
-                        for ox in 0..sc {
-                            self.set(x + ox, y + oy, ink);
-                        }
-                    }
-                }
             }
         }
     }

@@ -1,5 +1,5 @@
 //! HOLY COW: the saucer rears up and shows us its hatch, the enemy goes in, the cow goes in, the hull bulges, and out
-//! falls the sum: a cow whose belly is the enemy's glass ball. It stands there. MOO? Then its own bell frightens it and
+//! falls the sum: a cow whose belly is the enemy's glass ball. It stands there and moos. Then its own bell frightens it and
 //! it gallops into the ropes, and across the ring into the others, where the costume splits along its zip.
 
 use bf_core::dmath::{self, PI, TAU};
@@ -9,7 +9,7 @@ use bf_picture::ring::state::BallState;
 use super::cow::{Costume, Cow, Gait, Pose as Stance};
 use super::craft::{star, tipped};
 use super::flight::{CLODS, Craft, bits, shade};
-use super::kit::{INK, Layer, P2, Sheet, across, arch, between, ease, ease_out, part, rnd, spot};
+use super::kit::{INK, Layer, Sheet, across, arch, ease, ease_out, part, rnd, spot};
 use super::scene::Scene;
 use super::track::{Holy, Track, holy as at};
 
@@ -136,6 +136,10 @@ fn costume(s: &Scene, q: &Holy, u: f64) -> Costume {
         // four feet on the floor, and it gives at the knees
         let x = (u - at::OUT) * beat;
         c.flat = 1.0 - 0.26 * dmath::cos(x * 20.0) * dmath::exp(-x * 9.0);
+        if c.moo {
+            // its whole body heaves with the moo
+            c.flat += 0.14 * dmath::sin((u - at::MOO) / 0.55 * PI);
+        }
         if u >= 5.5 {
             // its bell rings
             c.bell = dmath::sin(s.t * 38.0);
@@ -241,7 +245,7 @@ pub(super) fn floor(s: &Scene, sh: &mut Sheet) {
     }
 }
 
-/// Dust, stars, cloth and what it says.
+/// Dust, stars, cloth and the bell.
 pub(super) fn marks(s: &Scene, sh: &mut Sheet) {
     let Some(q) = s.tr.holies.iter().rev().find(|q| q.t <= s.t) else {
         return;
@@ -294,12 +298,6 @@ pub(super) fn marks(s: &Scene, sh: &mut Sheet) {
         top.outline(1, INK);
         sh.put(&top);
     }
-    if (at::MOO..at::RUN).contains(&u) && q.broke.is_none_or(|b| s.t < b) {
-        let c = costume(s, q, u);
-        let dir = if c.left { -1.0 } else { 1.0 };
-        let mouth = (c.c.0 + dir * 40.0 * c.size, c.c.1 - 62.0 * c.size);
-        moo(sh, mouth, dir, ease_out(part(u, at::MOO, at::MOO + 0.16)));
-    }
     if (5.5..at::RUN).contains(&u) && q.broke.is_none_or(|b| s.t < b) {
         // the bell that frightens it
         let c = costume(s, q, u);
@@ -316,43 +314,4 @@ pub(super) fn marks(s: &Scene, sh: &mut Sheet) {
             sh.seg(p, e, 2.0, [255.0, 220.0, 90.0]);
         }
     }
-}
-
-/// A bubble with its one line, its tail at the mouth.
-fn moo(sh: &mut Sheet, mouth: P2, dir: f64, open: f64) {
-    const WHITE: V3 = [255.0, 255.0, 255.0];
-    let (w, h) = (39.0 * open, 16.0 * open);
-    let c = (
-        (mouth.0 + dir * 24.0).clamp(24.0 + 39.0, 332.0 - 39.0),
-        (mouth.1 - 28.0).max(118.0),
-    );
-    let mut b = Sheet::new();
-    let pts: Vec<P2> = [
-        (-w + 5.0, -h),
-        (w - 5.0, -h),
-        (w, -h + 5.0),
-        (w, h - 5.0),
-        (w - 5.0, h),
-        (-w + 5.0, h),
-        (-w, h - 5.0),
-        (-w, -h + 5.0),
-    ]
-    .iter()
-    .map(|q| (c.0 + q.0, c.1 + q.1))
-    .collect();
-    b.poly(&pts, WHITE);
-    let foot = (c.0 - dir * 12.0 * open, c.1 + h - 2.0);
-    b.poly(
-        &[
-            (foot.0 - 8.0, foot.1),
-            (foot.0 + 8.0, foot.1),
-            between(foot, mouth, 0.9),
-        ],
-        WHITE,
-    );
-    b.outline(2, INK);
-    if open > 0.9 {
-        b.words("MOO?", c, 2, INK);
-    }
-    sh.put(&b);
 }

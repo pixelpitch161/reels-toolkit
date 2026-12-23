@@ -18,7 +18,7 @@ use super::{
 use crate::fight::rewinding;
 use crate::geom::{self, V2};
 
-/// Beats from its start: the enemy is in, the cow is in, the bulges, they are out, it says its line, it runs, the ropes,
+/// Beats from its start: the enemy is in, the cow is in, the bulges, they are out, it moos, it runs, the ropes,
 /// the other ropes.
 pub const GULP: f64 = 1.0;
 pub const COW: f64 = 2.0;

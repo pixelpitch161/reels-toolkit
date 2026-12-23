@@ -11,7 +11,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
            out of the light.",
     abilities: [
         "Holy cow: the enemy goes up into the hatch, then the cow does too, and what falls out is one cow with the \
-         enemy inside; it says MOO?, bolts into the ropes and bursts at the seams",
+         enemy inside; its own bell scares it, it bolts into the ropes and bursts at the seams",
         "Crop circle: wheat grows over the floor and the saucer mows a picture into it with the enemy for a pencil: \
          a smiley with a grin that ends in the ropes, or a landing pad, and then it lands",
         "Mothership: it calls its mother, a drum as wide as the ring; the enemy is bounced on her skin by two giant \
