@@ -574,6 +574,7 @@ is the maths library's last places).
 | Ca1 | CONTRA-ALTO CLARINET | cylinder, the folded metal "paperclip" (Leblanc's), a fifth under the bass clarinet: a reed a little softer than the bass clarinet's, a metal bell with a small ring at 1.8 kHz (2026-12-22, built without a round: Aedan judges it by ear) | no vibrato | deep and hollow, leaner and brighter than Cc1 |
 | Cc1 | CONTRABASS CLARINET | cylinder, a softer reed (0.55) and a lower bell (550 Hz) | no vibrato | deep and round |
 | Ob1 | OBOE | narrow cone, the French oboe | vibrato 16 cents at 5.4 Hz | nasal and bright, strong overtones from 1 to 2 kHz |
+| Hb1 | BASS OBOE | narrow cone twice the oboe's length, a crook, a closed bulb bell: tone holes cutting off at 730 Hz, a reed that takes much air at a gentle push (2026-12-22, built without a round: Aedan judges it by ear) | vibrato 17 cents at 4.7 Hz, coming in after 0.34 s | dark and round over a hollow bottom, two bands near 850 and 1930 Hz |
 | Bn1 | BASSOON | wide cone with its bocal, the German (Heckel) bassoon | vibrato 15 cents at 5 Hz | warm and round, reedy |
 | Cf2 | CONTRABASSOON | the same, rougher: a looser reed, a lower bell (420 Hz), a strong bocal and a formant at 1.2 kHz | vibrato 12 cents at 4.6 Hz | rough and buzzy, easiest to hear on small speakers |
 | Bp1 | BAGPIPES | the Highland chanter, loud and bright, its drones on A2 and A3 | no vibrato; the high-G grace before a plain note | the Highland pipe, at A440 |
@@ -654,6 +655,15 @@ over 150 Hz, so a phone plays it. In tune within 5 cents from D flat 1 to B flat
 the saxophones, the slap tongue and the subtone too (it is also played with a single-reed mouthpiece). Its room is 2.7
 s, 14.5 LU under, from 125 Hz up. Left for Aedan's ear: how loud the rattle is (`clap`), how far the roar goes
 (`steep`), and whether it should sit nearer the bassoons (a narrower cone) or the bass sax.
+The BASS OBOE (Hb1, 2026-12-22) came after the round too: built from how the instrument works, an octave under the oboe
+and between the English horn and the bassoon in darkness (over B2 to F5 the middle of its sound lies near 620 Hz; the
+English horn's near 720 to 740, the bassoon's near 480). The tongue leaves its wide reed gently, so a note comes in
+softly (within 3 dB of its held level after about 70 ms on the lowest, 35 to 60 on the others). Its bore's resonances
+are broad and weaken upwards, so the register is even within about 3 dB, 4.5 at the hardest breath. Its crook's
+resonance is small on purpose: a tall one (its first build had 3.5) takes a hard-blown or accented note up an octave or
+a twelfth. Its vibrato is the lip's, which bends the note its full 17 cents; the oboe's, the English horn's and the
+bassoons' is the breath's, heard at about a third of theirs. `reed.rs` holds it in tune from B2 to F5 at both sample
+rates, unbroken by a hard accent, even, and between its two sisters in brightness.
 
 Checked against the sketch: the sketch's own lines through the port's line kernel (correlation 1.000000, the contrabass
 clarinet 0.99999; relative error under 5e-4, the contrabass clarinet 4e-3), and each fighter's riff of the listening
@@ -661,9 +671,9 @@ round, played a note at a time, within 2 dB in every octave but where the sketch
 to note: the bassoon's octaves under 250 Hz 7 to 9 dB under the sketch's, the contrabassoon's 7 to 14 (its middle 2 to
 3, its top 6 to 7), the tenor's 62 to 125 Hz 3.7 (`bf-harness/tests/engine2_built.rs`,
 `tests/reference/reed_riffs.txt`). The engine's own checks in `reed.rs`: in tune at two sample rates, a harder breath
-louder (the alto's, tenor's and bari's reeds, already beating, and the bagpipe's bag no quieter) and no darker, every
-technique and stop finite, heard and its own, joins without a click or a gap, repeats, odd asks finite, every note
-ending quietly, the bagpipe's grace and drones, the accordion's banks, and the line kernel.
+louder (the alto's, tenor's, bari's and bass oboe's reeds, already beating, and the bagpipe's bag no quieter) and no
+darker, every technique and stop finite, heard and its own, joins without a click or a gap, repeats, odd asks finite,
+every note ending quietly, the bagpipe's grace and drones, the accordion's banks, and the line kernel.
 
 ### Licences
 
@@ -933,6 +943,140 @@ joining without a click, the ram's odd harmonics, the voice beside a sung note.
 
 Left for a listening round: how loud the breath should be beside the tone, the depth of the flutter, and whether the
 rams want more of the room.
+## The vibraphone (fighter VIBRAPHONE)
+
+The 60th fighter's instrument, a three-octave concert vibraphone (F3 to F6), built on December 22, 2026 from how it
+works, without a listening round (for Aedan to judge by ear, as the voice was). It is the struck-body engine's second
+bar instrument (`bf-sound/src/voice/engine2/struck.rs`, `BarParts::VB1`): the marimba's bar, mallet, tube and bow with
+other numbers, and what only a vibraphone has (`VibesParts`): the motor, the pedal, the dragged bend, the harmonic.
+The marimba has none of these and is the same to the bit as before.
+
+### Working parts
+
+- **The bar.** Aluminium, its underside arched so that its first three ways of bending stand at 1 : 4 : 10 of the
+  note. Metal loses very little inside itself, so a bar hung at its still points rings for many seconds. Two papers
+  give numbers: a suspended aluminium bar at 168.7 Hz lost 0.0426% a cycle [2] (about 15 s to 60 dB down, worked out
+  from it), and a vibraphone's C4 and E4 fell as far in about 6 and 8 s (worked out from the decay rates in [1]). [1]
+  also puts the second way at 4 times the note, more than 10 dB under it on a single stroke.
+- **The mallet.** Cord or yarn wound on a rubber core: a soft, round start with no wood in it, so no knock.
+- **The tube.** A quarter-wave tube closed at the bottom under every bar, tuned to the note. It takes the bar's energy
+  and gives it to the air.
+- **The motor.** A disc on a shaft through the mouth of every tube; one motor turns them all. As the discs shut the
+  tubes and open them the note comes and goes in waves. It is a wave of loudness and colour, not of pitch: only the
+  fundamental goes through the tube, so the overtones ring on straight over it.
+- **The pedal.** A long felt bar presses on the ends of all the bars; the pedal lifts it off. Up, a note stops as it
+  is let go, down, everything rings.
+- **The hands.** Four mallets, two in each hand. A mallet head laid on a ringing bar stops it; one pressed into the
+  bar as it strikes is a dead stroke; a hard one pressed at the bar's still point and dragged towards its middle makes
+  the bar sink up to a half step (it can only sink: an upward bend is a bent bar let back up). A bass bow drawn across
+  the bar's end makes it sing. A finger on the bar's middle leaves only the way that stands still there: the harmonic,
+  two octaves up.
+
+### How it is played
+
+Every technique, as the engine plays it (asked for as in `voice-engine-2-playing.md`, "The vibraphone's techniques"):
+strength and accents, soft, medium and hard mallets, where the bar is struck, the motor at any speed and depth or
+standing still, the pedal down, up, half way and lifted at a moment, dead strokes, a mallet or a hand stopping the
+bar, the bend, the scoop, rolls, flams, drags, the bow, the harmonic, the shaft's click. Chords are notes at once, all
+on one motor.
+
+The fighter's own part under Composed (`composer2/idiom/struck.rs`): cool at first, the motor slow (3.6 waves a
+second), the long notes and the chords under the other's tune ringing, soft mallets every other phrase; then rolled
+chords, a phrase's last note sinking a half step and the motor at its own speed; by the K.O. hard mallets, octaves,
+dead strokes for the short notes and a quicker motor (6). A heavy hit is four hard mallets at once. Its moves play the
+bars by themselves (`fighters/vibraphone/bars.rs`).
+
+### The built engine (Vb1)
+
+- **The ring** (to 60 dB under its start, the motor off, the pedal down): 12.2 s at F3, 9.4 at C4, 6.7 at A4, 6.0 at
+  C5, 3.8 at C6, 3.2 at F6. The second way rings about a quarter as long (3.1 to 0.8 s), the third a tenth. Every bar
+  is within 1.3 cents. A note is worked out for at most 12 s.
+- **The tone** at a medium stroke, 30 ms in: the second way 9 dB under the note at F3, 12 at C4, 17 at C5, 34 at C6;
+  the third 28 dB under at F3 and 37 at C4, none to speak of from A4 up. Soft mallets take 5 (F3) to 23 dB (C6) off
+  the second way, hard ones add 1 to 8. The start takes 12 ms at F3 and 2 to 3 ms on the top bars.
+- **The level** over the first 0.3 s stays within 1.4 dB from F3 to F6.
+- **The motor** by itself: 4.6 waves a second, 3.5 dB deep at the bottom to 4.6 at the top. Asked for 25 cents, the
+  discs shut the tubes at every wave: 7.6 to 9.8 dB. The overtones move under 0.1 dB, and the pitch is pulled by at
+  most 1.5 cents. Every stroke starts just before the tubes are full open, so that the strike itself is full; a
+  chord's notes wave together.
+- **The pedal's felt** takes the note 40 dB down in 0.18 s at F3, 0.12 at C5, 0.09 at F6; a mallet laid on the bar
+  takes 0.12 to 0.06 s. A half pedal lies between the felt and the free bar.
+- **The bend** follows the asked curve down to exactly a half step and stops there, however far it is asked. The
+  dragging mallet takes the overtones away within a tenth to a quarter of a second, and the note fades faster under it
+  (at C4 some 5 dB lower than the free bar 0.6 s after the drag begins, 10 dB after 1.5 s).
+- **The bow** is heard (20 dB under its full tone) after 0.18 to 0.37 s and within 6 dB of it after 0.3 to 0.48 s. It
+  sings nearly the note alone, a few cents flat on the lowest bars (6 at F3, 3 at C4), as a pressed bow does, and
+  rings on when the bow leaves the bar.
+- **A roll** keeps within about 2 dB either way: a mallet that lands on the ringing bar hushes it a little first.
+  (Without that, each stroke met the ringing bar at a chance point of its swing, and a roll came and went by 15 dB.)
+- Left aside, as on the marimba: `slur_from`, `tie`, `sostenuto`, `soft`, `expression`.
+
+Its checks in `struck.rs`: in tune, the ring against the marimba's, the levels across the range, the motor's rate and
+depth, its overtone and its pitch, one motor under every bar, the pedal down, up, lifted and half way, every way of
+stopping the bar, the bend's reach and its darkening, the bow's start, swell and ring, the harmonic, even rolls,
+mallets and spots, no click and nothing folded over at any stop, bend, wave or cut (over 15 kHz the sound stays more
+than 85 dB under its peak from 0.2 s on). `engine2_built.rs` checks the fighter's own.
+
+Left for a listening round: how deep and how fast the motor turns by itself, how long the bars ring, and how hard the
+medium mallets are.
+
+### Sources
+
+1. "Discussions of sound characteristics of vibraphone by different playing techniques" (National Pingtung University
+   of Science and Technology, ICSV),
+   <https://val.npust.edu.tw/wp-content/uploads/2021/11/259-ICSV-Discussions-of-Sound-Characteristics-of-Vibraphone-by-Different-Playing-Techniques.pdf>.
+2. A study of a bar and its resonator tube (Acústica 2022, Elche, ID-187): the damping of a suspended aluminium bar
+   and of its tube, <https://www.sea-acustica.es/archivo/congresos/Elche22/ID-187.pdf>.
+
+No measurement of a motor's depth in dB was found: how deep it waves is a choice inside what the tube can give.
+
+### Licences
+
+Nothing recorded ships.
+
+## The glockenspiel (fighter GLOCKENSPIEL)
+
+Built for the 58th fighter (2026-12-22) on the marimba's engine (`bf-sound/src/voice/engine2/struck.rs`) from how a steel
+bar works, without a listening round (for Aedan to judge by ear). The marimba plays the same to the bit as before.
+
+### Working parts
+
+- **The bar.** Steel, 30 x 9 mm, F5 26 cm long, C8 10.5 cm. It is not carved underneath as a marimba's is, so its bending
+  ways stay where a plain bar has them, 1 : 2.756 : 5.404 : 8.933 of its note, a little lower on the short bars, which are
+  thick for their length. None of them is an octave or a fifth: that is the "ting". Its two twisting ways lie at about 4.4
+  and 8.8 times the note.
+- **Its ring.** Steel hardly loses sound inside: F5 rings 6.5 s, C6 5, C7 2.9, C8 1.8 (to -60 dB; our choice, no published
+  times were found). The higher ways die in 0.18, 0.07 and 0.03 of that: a ting, then a pure tone.
+- **The ball.** Hard and light, on a thin shaft: hard plastic (18 g, touching for 0.17 ms), brass (22 g, 0.06 ms), rubber
+  (24 g, 0.4 ms). A softer ball stays longer on the bar and leaves the high ways out.
+- **The case.** No tubes: the bars lie on felt over a shallow wooden case, whose two lowest ways (430 and 817 Hz) give
+  each stroke a soft knock 11 to 14 dB under the note, so it is not thin.
+
+### The built engine (Gk1)
+
+`StruckParts::GK1`: the marimba's `BarParts` with a `steel: Some(Steel { .. })` (the ratios, the thick short bars, the
+case, the hand's damp), no tube and no wood knock. Each stroke has its own spot near the bar's middle, where the second way
+hardly moves, so its sparkle differs from stroke to stroke (13 dB over six strokes), and its own strength and hand, as Mc's.
+The room is light (2.2 s, 13 LU under, nothing under 500 Hz), and its notes go into the part's tone stage at 0.35 of their
+level, as the marimba's do, so no strike is squeezed. Only on steel: `Muted` is a cloth on the bars, `pedals.lift` a pedal's
+felt, `vibrato` a hand waved over the bar.
+
+What it keeps to: a phone's speaker makes steel sharp from 2.5 kHz up, so its tune lives on F5 to A6 (`idiom/struck.rs`) and
+higher notes are single sparks.
+
+Its checks: `struck.rs` (in tune, a ting and then a pure ring, a harder ball brighter, cloth, hand, pedal and dead stroke
+stopping it, the vibrato of loudness, every technique and mallet finite and heard), `engine2_built.rs` (its riff in
+`tests/reference/struck_riffs.txt` within 2 dB of the balance it was built with, in tune across its register, every
+technique changing the note, not shrill).
+
+Left for a listening round: how bright the plain ball is, how long the bars ring under a full band, how much case.
+
+### Sources
+
+- Fletcher and Rossing, *The Physics of Musical Instruments* (1998), chapters 2 and 19: a plain bar's ways, mallets.
+- HyperPhysics, "Glockenspiel", https://hyperphysics.gsu.edu/hbase/Music/glock.html
+- Vienna Symphonic Library, "Glockenspiel", https://vsl.co.at/en/Glockenspiel/Mallets (mallets, damping, vibrato)
+- The ratios of the short bars: our own thick-beam sums.
 
 ## The voice (fighter VOICE)
 

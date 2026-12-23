@@ -140,6 +140,22 @@ pub fn on_knock(f: &mut Fight, vic: usize, k: f64) -> f64 {
     k * KNOCK_X
 }
 
+/// Fighter `vic` is thrown by something that sets its flight itself and does not go through [`Fight::knock`] (BASS OBOE's
+/// clock hands): it starts the other's exchange (GP1) and arms the rope slam (GP3), as a heavy knock does, at most once
+/// every [`FLY_BEATS`].
+pub fn flung(f: &mut Fight, vic: usize) {
+    if !f.brain.on {
+        return;
+    }
+    let (t, gap) = (f.t, FLY_BEATS * f.rules.beat);
+    let p = &mut f.brain.pacing;
+    if t - p.t_flown[vic] < gap {
+        return;
+    }
+    p.t_flown[vic] = t;
+    p.slam_armed[vic] = true;
+}
+
 /// [`Fight::damage`] tells of a landed hit of `d` HP by `att`, of kind `kind`.
 pub fn on_hit(f: &mut Fight, att: usize, d: f64, kind: &str) {
     if !f.brain.on {
@@ -264,7 +280,8 @@ pub fn holds_special(f: &mut Fight, k: usize, slot: Slot) -> bool {
         return false;
     }
     let ab = slot.of(f.balls[k].cfg);
-    if !lands_near(&ab.kind) {
+    // (the second form's TROMBONE goes to its enemy, or gets it, itself)
+    if !lands_near(&ab.kind) || super::acoustic::on(f, k) || super::trombone::on(f, k) {
         return false;
     }
     let t = f.t;

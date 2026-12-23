@@ -111,9 +111,9 @@ pub struct State {
     pub full: [bool; 2],
 }
 
-/// Fighter `k`'s weapon is this kind.
+/// Fighter `k`'s weapon is this kind (the Timpani's second form has no kettles on the floor: `crate::brain::timpani`).
 pub fn is(f: &Fight, k: usize) -> bool {
-    matches!(f.balls[k].cfg.weapon, WeaponCfg::Kettles(_))
+    matches!(f.balls[k].cfg.weapon, WeaponCfg::Kettles(_)) && !crate::brain::timpani::on(f, k)
 }
 
 /// Kettles can be in the ring.

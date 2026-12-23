@@ -89,6 +89,34 @@ impl Cam {
         }
     }
 
+    /// This camera, tipped ([`crate::look::Look::tip`]): turned round the line of sight, moved on the picture, and swung up
+    /// or down round what it looks at.
+    pub fn tipped(&self, tip: &crate::look::Tip) -> Cam {
+        let mut cam = self.clone();
+        cam.cx += tip.dx;
+        cam.cy += tip.dy;
+        if tip.pitch != 0.0 {
+            // round its own right-hand axis, through the target
+            let (c, s) = (dmath::cos(radians(tip.pitch)), dmath::sin(radians(tip.pitch)));
+            let [right, up, fwd] = cam.m;
+            let far = v3::dot(v3::sub(cam.target, cam.pos), fwd);
+            let up2 = v3::add(v3::scale(up, c), v3::scale(fwd, s));
+            let fwd2 = v3::add(v3::scale(fwd, c), v3::scale(v3::neg(up), s));
+            cam.m = [right, up2, fwd2];
+            // (the target stays where it was on the picture)
+            let off = v3::sub(cam.target, v3::add(cam.pos, v3::scale(fwd, far)));
+            cam.pos = v3::sub(v3::sub(cam.target, off), v3::scale(fwd2, far));
+        }
+        if tip.roll != 0.0 {
+            let (c, s) = (dmath::cos(radians(tip.roll)), dmath::sin(radians(tip.roll)));
+            let [right, up, fwd] = cam.m;
+            let r2 = v3::add(v3::scale(right, c), v3::scale(up, s));
+            let u2 = v3::add(v3::scale(v3::neg(right), s), v3::scale(up, c));
+            cam.m = [r2, u2, fwd];
+        }
+        cam
+    }
+
     /// `cam.view`: the unit vector from the scene toward the camera, `-M[2]`.
     pub fn view(&self) -> V3 {
         v3::neg(self.m[2])

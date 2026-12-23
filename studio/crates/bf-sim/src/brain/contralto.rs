@@ -254,6 +254,11 @@ pub fn hauls(f: &Fight, k: usize) -> bool {
     on(f, k) && matches!(f.brain.contralto[k].mode, Mode::Taut { .. } | Mode::Yank { .. })
 }
 
+/// Whether fighter `k` sits on the end of its chain and waits for the enemy to run: it can be taken from there.
+pub fn sits(f: &Fight, k: usize) -> bool {
+    on(f, k) && matches!(f.brain.contralto[k].mode, Mode::Sit { .. })
+}
+
 /// Whether something of its own, or of the other fighter's, drives fighter `o` so that nothing else may take hold
 /// of it: grabbed or pinned, in a hop, a step, a strut, a dive or a flight, anchored, smashed or rewinding.
 fn driven(f: &Fight, o: usize) -> bool {
@@ -306,7 +311,7 @@ fn ready(f: &mut Fight, k: usize) {
 }
 
 /// Whether a special of its is under way.
-fn special(s: &State) -> bool {
+pub(super) fn special(s: &State) -> bool {
     s.stamp.is_some() || s.meeting.is_some() || s.shredder.is_some()
 }
 

@@ -275,11 +275,14 @@ pub fn play_written(ctx: &MusicCtx, sounds: [&dyn Sound; 2], mix: &mut Mix) -> P
 }
 
 /// Plays the winner's written victory solo onto the solo bus, up to the reassemble. Nothing for a winner the
-/// composer did not write.
+/// composer did not write, or one that plays its own ([`Sound::own_solo`]).
 ///
 /// # Errors
 /// As [`MusicCtx::note_played`].
 pub fn play_solo(ctx: &MusicCtx, winner: &dyn Sound, mix: &mut Mix) -> Played {
+    if winner.own_solo(ctx) {
+        return Ok(());
+    }
     let Some(part) = ctx.written.as_ref().and_then(|w| w.parts.get(winner.name(ctx))) else {
         return Ok(());
     };

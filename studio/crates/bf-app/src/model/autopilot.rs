@@ -1035,9 +1035,9 @@ mod tests {
                 fighters("HORN", "TROMBONE"),
             ),
             row(
-                "Marimba vs Vibraphone",
+                "Marimba vs Xylophone",
                 RequestKind::NotInApp,
-                Pair::Missing(s("Vibraphone")),
+                Pair::Missing(s("Xylophone")),
             ),
             row(
                 "Bari Sax vs Bass Sax",
@@ -1053,7 +1053,7 @@ mod tests {
             "French Horn vs Trombone" => Health::CantMake {
                 reason: s("No test fight ends between 49 and 53 s."),
             },
-            "Marimba vs Vibraphone" => Health::NotInApp { name: s("Vibraphone") },
+            "Marimba vs Xylophone" => Health::NotInApp { name: s("Xylophone") },
             _ => Health::Fair { left_share: 0.47 },
         };
         let plan = plan_rows(
@@ -1070,7 +1070,7 @@ mod tests {
                 "Flute vs French Horn",
                 "Alto Sax vs French Horn",
                 "French Horn vs Trombone",
-                "Marimba vs Vibraphone",
+                "Marimba vs Xylophone",
                 "Bari Sax vs Bass Sax"
             ]
         );
@@ -1093,7 +1093,7 @@ mod tests {
         assert_eq!(plan[3].why.as_deref(), Some("No test fight ends between 49 and 53 s."));
         assert!(!plan[4].tickable);
         assert_eq!(plan[4].fighters, None);
-        assert_eq!(plan[4].why.as_deref(), Some("Vibraphone isn't a fighter yet."));
+        assert_eq!(plan[4].why.as_deref(), Some("Xylophone isn't a fighter yet."));
         assert!(plan[0].tickable && plan[0].why.is_none());
     }
 

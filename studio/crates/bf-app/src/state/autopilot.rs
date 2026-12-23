@@ -1426,11 +1426,11 @@ mod tests {
         let plan = PlanView {
             rows: vec![
                 row(0, "Flute vs Tuba", Some(["FLUTE", "TUBA"])),
-                row(2, "Marimba vs Vibraphone", None),
+                row(2, "Marimba vs Xylophone", None),
                 row(3, "Cornet vs Trumpet", Some(["CORNET", "TRUMPET"])),
                 row(5, "Alto Sax vs Clarinet", Some(["ALTO_SAX", "CLARINET"])),
             ],
-            ticked: ["Alto Sax vs Clarinet", "Flute vs Tuba", "Marimba vs Vibraphone"]
+            ticked: ["Alto Sax vs Clarinet", "Flute vs Tuba", "Marimba vs Xylophone"]
                 .map(str::to_string)
                 .into(),
             added: vec![["PIANO".to_string(), "ORGAN".to_string()]],

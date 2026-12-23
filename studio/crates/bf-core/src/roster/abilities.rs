@@ -23,6 +23,7 @@ pub mod clamp;
 pub mod company_front;
 pub mod constrict;
 pub mod copy;
+pub mod counting_sheep;
 pub mod dead_stroke;
 pub mod derby;
 pub mod detune;
@@ -47,6 +48,7 @@ pub mod full_house;
 pub mod full_set;
 pub mod great_serpent;
 pub mod greatest_hits;
+pub mod happy_returns;
 pub mod hatchling;
 pub mod headstock;
 pub mod heartbeat;
@@ -56,9 +58,12 @@ pub mod horns_up;
 pub mod hot_pipes;
 pub mod inversion;
 pub mod joke;
+pub mod joust;
 pub mod lash;
+pub mod last_grain;
 pub mod last_laugh;
 pub mod lights_out;
+pub mod magic_bells;
 pub mod magnet;
 pub mod melody;
 pub mod meteor;
@@ -83,6 +88,7 @@ pub mod record;
 pub mod rewind;
 pub mod rhapsody;
 pub mod rimshot;
+pub mod ring_the_bell;
 pub mod river;
 pub mod runoff;
 pub mod runway;
@@ -111,15 +117,18 @@ pub mod suspension;
 pub mod sustain;
 pub mod swan;
 pub mod sweep;
+pub mod sweet_dreams;
 pub mod take_a_number;
 pub mod take_wing;
 pub mod tapping;
+pub mod the_works;
 pub mod tilt;
 pub mod tiny;
 pub mod tremolo;
 pub mod twin;
 pub mod up_and_away;
 pub mod valkyrie_ride;
+pub mod vibe_check;
 pub mod vibrato;
 pub mod water_key;
 pub mod whip;
@@ -420,6 +429,24 @@ pub enum AbilityKind {
     Amber,
     /// `meteor`: SARRUSOPHONE's METEOR SNACK (a Studio kind).
     Meteor,
+    /// `magic_bells`: GLOCKENSPIEL's MAGIC BELLS (a Studio kind).
+    MagicBells,
+    /// `joust`: GLOCKENSPIEL's JOUST (a Studio kind).
+    Joust,
+    /// `ring_the_bell`: GLOCKENSPIEL's RING THE BELL (a Studio kind).
+    RingTheBell,
+    /// `the_works`: BASS OBOE's THE WORKS (a Studio kind).
+    TheWorks,
+    /// `happy_returns`: BASS OBOE's HAPPY RETURNS (a Studio kind).
+    HappyReturns,
+    /// `last_grain`: BASS OBOE's THE LAST GRAIN (a Studio kind).
+    LastGrain,
+    /// `counting_sheep`: VIBRAPHONE's COUNTING SHEEP (a Studio kind).
+    CountingSheep,
+    /// `vibe_check`: VIBRAPHONE's VIBE CHECK (a Studio kind).
+    VibeCheck,
+    /// `sweet_dreams`: VIBRAPHONE's SWEET DREAMS (a Studio kind).
+    SweetDreams,
     /// A kind the engine has not ported yet, or a ported kind with an option it has not ported, written
     /// `kind+option` (OBOE's `"wave+detune"`).
     Unsupported(String),
@@ -668,6 +695,24 @@ pub enum AbilitySettings {
     Amber(amber::AmberCfg),
     /// Kind `meteor`.
     Meteor(meteor::MeteorCfg),
+    /// Kind `magic_bells`.
+    MagicBells(magic_bells::MagicBellsCfg),
+    /// Kind `joust`.
+    Joust(joust::JoustCfg),
+    /// Kind `ring_the_bell`.
+    RingTheBell(ring_the_bell::RingTheBellCfg),
+    /// Kind `the_works`.
+    TheWorks(the_works::TheWorksCfg),
+    /// Kind `happy_returns`.
+    HappyReturns(happy_returns::HappyReturnsCfg),
+    /// Kind `last_grain`.
+    LastGrain(last_grain::LastGrainCfg),
+    /// Kind `counting_sheep`.
+    CountingSheep(counting_sheep::CountingSheepCfg),
+    /// Kind `vibe_check`.
+    VibeCheck(vibe_check::VibeCheckCfg),
+    /// Kind `sweet_dreams`.
+    SweetDreams(sweet_dreams::SweetDreamsCfg),
 }
 
 impl AbilityKind {
@@ -800,6 +845,15 @@ impl AbilityKind {
             AbilityKind::Hatchling => "hatchling",
             AbilityKind::Amber => "amber",
             AbilityKind::Meteor => "meteor",
+            AbilityKind::MagicBells => "magic_bells",
+            AbilityKind::Joust => "joust",
+            AbilityKind::RingTheBell => "ring_the_bell",
+            AbilityKind::TheWorks => "the_works",
+            AbilityKind::HappyReturns => "happy_returns",
+            AbilityKind::LastGrain => "last_grain",
+            AbilityKind::CountingSheep => "counting_sheep",
+            AbilityKind::VibeCheck => "vibe_check",
+            AbilityKind::SweetDreams => "sweet_dreams",
             AbilityKind::Unsupported(kind) => kind.split('+').next().unwrap_or(kind),
         }
     }
@@ -932,6 +986,15 @@ impl AbilityKind {
             "hatchling" if hatchling::PORTED => AbilityKind::Hatchling,
             "amber" if amber::PORTED => AbilityKind::Amber,
             "meteor" if meteor::PORTED => AbilityKind::Meteor,
+            "magic_bells" if magic_bells::PORTED => AbilityKind::MagicBells,
+            "joust" if joust::PORTED => AbilityKind::Joust,
+            "ring_the_bell" if ring_the_bell::PORTED => AbilityKind::RingTheBell,
+            "the_works" if the_works::PORTED => AbilityKind::TheWorks,
+            "happy_returns" if happy_returns::PORTED => AbilityKind::HappyReturns,
+            "last_grain" if last_grain::PORTED => AbilityKind::LastGrain,
+            "counting_sheep" if counting_sheep::PORTED => AbilityKind::CountingSheep,
+            "vibe_check" if vibe_check::PORTED => AbilityKind::VibeCheck,
+            "sweet_dreams" if sweet_dreams::PORTED => AbilityKind::SweetDreams,
             other => AbilityKind::Unsupported(other.to_string()),
         }
     }
@@ -1063,6 +1126,15 @@ impl AbilityKind {
             AbilityKind::Hatchling => hatchling::REQUIRED,
             AbilityKind::Amber => amber::REQUIRED,
             AbilityKind::Meteor => meteor::REQUIRED,
+            AbilityKind::MagicBells => magic_bells::REQUIRED,
+            AbilityKind::Joust => joust::REQUIRED,
+            AbilityKind::RingTheBell => ring_the_bell::REQUIRED,
+            AbilityKind::TheWorks => the_works::REQUIRED,
+            AbilityKind::HappyReturns => happy_returns::REQUIRED,
+            AbilityKind::LastGrain => last_grain::REQUIRED,
+            AbilityKind::CountingSheep => counting_sheep::REQUIRED,
+            AbilityKind::VibeCheck => vibe_check::REQUIRED,
+            AbilityKind::SweetDreams => sweet_dreams::REQUIRED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1196,6 +1268,15 @@ impl AbilityKind {
             AbilityKind::Hatchling => hatchling::ALLOWED,
             AbilityKind::Amber => amber::ALLOWED,
             AbilityKind::Meteor => meteor::ALLOWED,
+            AbilityKind::MagicBells => magic_bells::ALLOWED,
+            AbilityKind::Joust => joust::ALLOWED,
+            AbilityKind::RingTheBell => ring_the_bell::ALLOWED,
+            AbilityKind::TheWorks => the_works::ALLOWED,
+            AbilityKind::HappyReturns => happy_returns::ALLOWED,
+            AbilityKind::LastGrain => last_grain::ALLOWED,
+            AbilityKind::CountingSheep => counting_sheep::ALLOWED,
+            AbilityKind::VibeCheck => vibe_check::ALLOWED,
+            AbilityKind::SweetDreams => sweet_dreams::ALLOWED,
             AbilityKind::Unsupported(_) => &[],
         }
     }
@@ -1335,6 +1416,15 @@ fn settings(e: &Entry, prefix: &str, kind: &AbilityKind, ab: &Json) -> Result<Ab
         AbilityKind::Hatchling => AbilitySettings::Hatchling(hatchling::parse(e, prefix, ab)?),
         AbilityKind::Amber => AbilitySettings::Amber(amber::parse(e, prefix, ab)?),
         AbilityKind::Meteor => AbilitySettings::Meteor(meteor::parse(e, prefix, ab)?),
+        AbilityKind::MagicBells => AbilitySettings::MagicBells(magic_bells::parse(e, prefix, ab)?),
+        AbilityKind::Joust => AbilitySettings::Joust(joust::parse(e, prefix, ab)?),
+        AbilityKind::RingTheBell => AbilitySettings::RingTheBell(ring_the_bell::parse(e, prefix, ab)?),
+        AbilityKind::TheWorks => AbilitySettings::TheWorks(the_works::parse(e, prefix, ab)?),
+        AbilityKind::HappyReturns => AbilitySettings::HappyReturns(happy_returns::parse(e, prefix, ab)?),
+        AbilityKind::LastGrain => AbilitySettings::LastGrain(last_grain::parse(e, prefix, ab)?),
+        AbilityKind::CountingSheep => AbilitySettings::CountingSheep(counting_sheep::parse(e, prefix, ab)?),
+        AbilityKind::VibeCheck => AbilitySettings::VibeCheck(vibe_check::parse(e, prefix, ab)?),
+        AbilityKind::SweetDreams => AbilitySettings::SweetDreams(sweet_dreams::parse(e, prefix, ab)?),
     })
 }
 
@@ -1467,6 +1557,15 @@ pub(crate) fn kind_check(e: &Entry, prefix: &str, ab: &AbilityCfg) -> Result<(),
         AbilityKind::Hatchling => hatchling::check(e, prefix, ab),
         AbilityKind::Amber => amber::check(e, prefix, ab),
         AbilityKind::Meteor => meteor::check(e, prefix, ab),
+        AbilityKind::MagicBells => magic_bells::check(e, prefix, ab),
+        AbilityKind::Joust => joust::check(e, prefix, ab),
+        AbilityKind::RingTheBell => ring_the_bell::check(e, prefix, ab),
+        AbilityKind::TheWorks => the_works::check(e, prefix, ab),
+        AbilityKind::HappyReturns => happy_returns::check(e, prefix, ab),
+        AbilityKind::LastGrain => last_grain::check(e, prefix, ab),
+        AbilityKind::CountingSheep => counting_sheep::check(e, prefix, ab),
+        AbilityKind::VibeCheck => vibe_check::check(e, prefix, ab),
+        AbilityKind::SweetDreams => sweet_dreams::check(e, prefix, ab),
     }
 }
 

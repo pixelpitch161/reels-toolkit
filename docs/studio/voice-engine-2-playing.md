@@ -15,8 +15,9 @@ octobass are the bowed-string engine (Vn3, Va3, Vc1, Cb1, Oc2); since stage 4 th
 saxophones, the clarinet, bass clarinet and contrabass clarinet, the oboe, the bassoon and contrabassoon, the bagpipes
 and the accordion are the reed engine (Ss2, As2, Ts2, Bs2, Cl1, Bc1, Cc1, Ob1, Bn1, Cf2, Bp1, Ac1). The winds (reeds,
 brass and flutes) share one set of ways to play (below, "The winds' ways"); each wind family's table comes with its
-engine. Since stage 6a the marimba is the struck-body engine (Ma1; Mc since stage 6e); the bars and drums share the
-strikers' ways (below). The snare drum, the bass drum, the DRUMS kit and the timpani keep the sound they have today
+engine. Since stage 6a the marimba is the struck-body engine (Ma1; Mc since stage 6e), and since 2026-12-22 the
+glockenspiel (Gk1) and the vibraphone (Vb1); the bars and drums share the strikers' ways (below). The snare drum, the
+bass drum, the DRUMS kit and the timpani keep the sound they have today
 (Aedan, 2026-12-01), and since stage 6d play every technique on it (below, "Today's drums").
 
 The engines work one note at a time at any sample rate, so the same notes could later be played by a plugin.
@@ -43,7 +44,7 @@ The engines work one note at a time at any sample rate, so the same notes could 
 | `expression` | A volume pedal over the note, 0 shut to 1 open, with no new start. | no | the swell box: shut is 24 dB quieter and much darker |
 | `position` | Where a plucked string is plucked, as a part of the string from the bridge (0.5 the middle); on a struck bar or head, where it is struck, 0 the centre to 1 the edge. | no | no |
 | `string` | Which string a fretted note is played on, from 0 (a guitar's low E, a ukulele's high G). | no | no |
-| `mallet` | What a bar, a drum or a cymbal is struck with (yarn, felt, a beater, a stick, a brush, the hand); none is the player's usual. | no | no |
+| `mallet` | What a bar, a drum or a cymbal is struck with (yarn, rubber, plastic, brass, felt, a beater, a stick, a brush, the hand); none is the player's usual. | no | no |
 
 The plucked strings take `midi`, `dur`, `vel`, `accent`, `slur_from`, `bend`, `vibrato`, `mute`, `technique`,
 `position` and `string` (below); the rest they leave aside. The bowed strings take those and `swell`, `expression`
@@ -180,7 +181,7 @@ tongue never touches the reed.
 | Fall, doit | `bend` from the note's end (`at` = `dur`) | the pitch drops (or rises) as the breath goes, over `over` |
 | Scoop | `scoop` | starts so many cents off (under it when negative), stays `at`, reaches the note over `over` |
 | Swell, sforzando | `swell` | the breath changes over the note (a sforzando: an accent with a swell from 1 down) |
-| Vibrato | `vibrato` | the jaw rocks the pitch, so many cents, so many times a second, coming in after `wait` and growing over 0.3 s (held to 400 cents and 20 Hz); `None` is the player's own (the saxophones 15 to 18 cents at 4.8 to 5.8 Hz, the oboe 16 at 5.4, the bassoons 15 and 12; the clarinets, the bagpipe and the accordion none), 0 cents none at all |
+| Vibrato | `vibrato` | the jaw rocks the pitch, so many cents, so many times a second, coming in after `wait` and growing over 0.3 s (held to 400 cents and 20 Hz); `None` is the player's own (the saxophones 15 to 18 cents at 4.8 to 5.8 Hz, the oboe 16 at 5.4, the bass oboe 17 at 4.7, the bassoons 15 and 12; the clarinets, the bagpipe and the accordion none), 0 cents none at all |
 | Tongue stop, staccato | `mute = Choked` or `Clipped` | the tongue lands back on the reed at the note's end |
 | Growl | `technique = Growl` | the throat growls into the tone: a rough buzz (97 Hz) through the breath |
 | Hummed note | `technique = Sung(n)` | the voice hums n semitones from the note into the instrument, beating against it |
@@ -200,6 +201,10 @@ growl on the root and its slaps under its fighter's WHACKs.
 
 CONTRA-ALTO CLARINET (Ca1) plays every clarinet technique above: no vibrato unless asked for, its harmonics the odd ones
 (`Harmonic(3)`, `Harmonic(5)`), its slap the short notes once a fight has warmed up.
+
+BASS OBOE (Hb1) plays every double reed's technique above (no subtone or slap: it has no single reed to damp or slap):
+its own vibrato is slow (4.7 Hz) and waits 0.34 s, so its sheet asks for no other; its long tune notes start with the
+soft tongue. Its top F is slow to speak when very soft (0.4 s at a strength of 0.05, 0.1 s from 0.25).
 
 BASS SAX (Bx1) plays every saxophone technique above: its vibrato 14 cents at 4.3 Hz, its growl's buzz at 82 Hz, its
 harmonics (`Harmonic(2)`, `Harmonic(3)`) the altissimo.
@@ -312,6 +317,60 @@ its own (its spot, strength and hand a little different each time, on the same b
 
 A four-mallet chord is notes at once with `together`.
 
+## The glockenspiel's techniques
+
+The struck-body engine with steel bars (GLOCKENSPIEL Gk1, since the Glockenspiel's build of 2026-12-22) takes the
+strikers' fields below, and two more that only steel has a use for (`pedals.lift`, `vibrato`). Every stroke is its own,
+as the marimba's.
+
+| Technique | Ask for it with | What the engine does |
+|---|---|---|
+| Plain stroke | `Play::plain` | a hard plastic ball: a ting, then a pure tone that rings for seconds whatever `dur` says (6.5 s on F5, 1.8 s on C8) |
+| Strength, accent | `vel`, `accent` | the ball's speed: louder is brighter |
+| Ball | `mallet = Rubber`, `Plastic`, `Brass` | soft and round, hardly any ting; the plain one; a spark on top. The other mallets work too (yarn a dull bell, a stick, the hand) |
+| Where it is struck | `position` 0 to 1 | the bar's middle (purest) to its end (more ting) |
+| Damped by the hand | `mute = Choked` | stopped at the end of `dur` (0.12 s to -60 dB) |
+| Shortest | `mute = Clipped` | stopped 20 ms after the stroke |
+| A cloth on the bars | `mute = Muted` | a music box: the note dies at once (0.3 s to -60 dB) |
+| The damper pedal | `pedals.lift` | the bar rings until the pedal comes up at that time, then its felt stops it (0.25 s) |
+| Dead stroke | `technique = DeadStroke` | the ball left lying on the bar: a clack with the note in it |
+| Roll | `technique = Roll` held for `dur`, `swell` | 9 to 13 strokes a second, the bar ringing on under them |
+| Vibrato | `vibrato` | a hand waved over the bar: the loudness wavers, not the pitch (40 cents asked is the deepest) |
+| Shaft click | `technique = Shaft` | the stick's shaft on the bar's edge: a tick |
+| Bowed bar | `technique = Bowed` held for `dur` | the note alone, held; it speaks in about 0.4 s |
+
+Trills, double stops, four-ball chords, grace notes, clusters and glissandos are notes in a row or at once.
+
+## The vibraphone's techniques
+
+The struck-body engine again (VIBRAPHONE Vb1), with a motor and a pedal. No two repeats are copies.
+
+| Technique | Ask for it with | What the engine does |
+|---|---|---|
+| Plain stroke | `Play::plain` | a medium cord mallet strikes the bar a little off its middle; the bar rings under its turning motor until the note ends, then the pedal's felt stops it (0.1 to 0.2 s) |
+| Strength, accent | `vel`, `accent` | the mallet's speed (a full accent 40% faster): louder is brighter |
+| Mallets | `mallet` | `SoftYarn` round and dark, `MediumYarn` (none asked), `HardYarn` bright; any other striker's works too |
+| Where it is struck | `position` 0 to 1 | the bar's middle (its overtone left out) to its end (thin); none: the player's usual spot |
+| Motor | `vibrato` | the discs turn `hz` times a second and shut the tubes the more the more `cents` (25: all the way, about 8 dB); it waves the loudness and the colour, not the pitch. None asked: its own, slow and gentle (4.6 a second, about 4 dB). `cents` or `hz` 0: the motor stands still. `wait`: it is switched on that late and spins up. The fastest is 12 |
+| Pedal down | `pedals.sustain = 1.0` (0.9 and up) | the felt stays off: the bar rings its own time (12 s at F3, 6 at C5, 3 at F6) |
+| Pedal up at a moment | `pedals.lift = Some(s)` | the felt lands `s` seconds into the note, but not before `dur` |
+| Half pedal | `pedals.sustain` between 0 and 0.9 | the felt brushes the bar from the note's end on: it dies between stopped and ringing |
+| Stopped by a mallet | `mute = Choked` | the other mallet laid on the bar at the end of `dur` |
+| Shortest | `mute = Clipped` | stopped 20 ms after the stroke |
+| A hand on the bar | `mute = Muted` (or any other mute) | the bar struck under the hand: a short, dull note |
+| Dead stroke | `technique = DeadStroke` | the mallet pressed into the bar: a note of about a tenth of a second |
+| Bend | `bend` down (`cents` to -100) | a hard mallet dragged along the ringing bar: the pitch sinks as asked, a half step at most, and the note darkens and fades a little |
+| Bend up, scoop | `bend` up (to 100), `scoop` | the bar is struck with the mallet already on it, bent down, and let back up: `bend` starts on `midi` and ends over it, `scoop` ends on `midi` |
+| Roll | `technique = Roll` held for `dur`, `swell` | two mallets alternating, 8 to 11 strokes a second, the bar ringing on under them |
+| Flam, drag | `technique = Flam`, `Drag` | one or two soft strokes on the note's start, the main one 28 or 62 ms after it (as on the drums) |
+| Bowed bar | `technique = Bowed` held for `dur` (`vel` the bow's speed, `swell`) | nearly the note alone, out of nothing: it speaks in 0.2 to 0.4 s, swells, and rings on under the pedal when the bow leaves |
+| Harmonic | `technique = Harmonic(4)` (any number) | a finger on the bar's middle, struck at its end: a glassy note two octaves up |
+| Shaft click | `technique = Shaft` | the mallet's shaft on the bar's edge: a dry click |
+
+A chord is notes at once with `together`; ask for the same `vibrato` on each and they wave as one, as one motor turns
+under every bar. A move that strikes one bar many times, or needs a motor that speeds up, uses `struck::note_with`
+(`More`: a `Motor` of its own and a list of strokes on the one ringing bar).
+
 ## The voice's techniques
 
 The sung engine (VOICE Vo1, since the Voice's build of 2026-12-18) is a singer built from how a voice works: the
@@ -385,18 +444,20 @@ made of single notes.
 
 ## The strikers' ways
 
-The bars and drums (MARIMBA, TIMPANI, SNARE DRUM, BASS DRUM and the DRUMS kit) are asked with the same fields. A
-striker takes the ones its players have and leaves the rest (a marimba has no rimshot, a bass drum no snares); each
-fighter's own table follows (the marimba's above, the four drums' below).
+The bars and drums (MARIMBA, GLOCKENSPIEL, VIBRAPHONE, TIMPANI, SNARE DRUM, BASS DRUM and the DRUMS kit) are asked with
+the same fields. A striker takes the ones its players have and leaves the rest (a marimba has no rimshot, a bass drum no
+snares); each fighter's own table follows (the three bar instruments' above, the four drums' below).
 
 | Technique | Ask for it with |
 |---|---|
 | A stroke, its strength, an accent | `vel`, `accent`; a ghost note is a very soft `vel` |
-| Mallet, stick, beater, brush, hand | `mallet`: `SoftYarn`, `MediumYarn`, `HardYarn`, `Rubber` (bars); `TimpaniSoft`, `TimpaniGeneral`, `TimpaniHard`, `TimpaniWood`; `Stick`, `Brush`; `KickFelt`, `KickPlastic`, `KickWood`; `ConcertBass` (lambswool), `MarchingBass` (hard felt); `Hand` |
+| Mallet, stick, beater, brush, hand | `mallet`: `SoftYarn`, `MediumYarn`, `HardYarn`, `Rubber`, `Plastic`, `Brass` (bars); `TimpaniSoft`, `TimpaniGeneral`, `TimpaniHard`, `TimpaniWood`; `Stick`, `Brush`; `KickFelt`, `KickPlastic`, `KickWood`; `ConcertBass` (lambswool), `MarchingBass` (hard felt); `Hand` |
 | Where it is struck | `position`: 0 the centre (a bar's middle, a head's centre) to 1 the edge (a bar's end, near a head's rim) |
 | Roll (single strokes), a rolled chord | `technique = Roll` held for `dur`, `swell` for a crescendo or fade, `together` for the chord's notes |
 | Dead stroke, buried kick | `technique = DeadStroke`: the mallet, stick or beater left on the bar or head |
-| Muffled, étouffé, coperti | `mute = Muted`: a hand, knee or cloth on the head as it is struck |
+| Muffled, étouffé, coperti | `mute = Muted`: a hand, knee or cloth on the head (or a cloth on a glockenspiel's bars) as it is struck |
+| A pedal's felt (glockenspiel) | `pedals.lift`: when it comes up |
+| A hand waved over the bar (glockenspiel) | `vibrato` |
 | Damped after the stroke, a cymbal grabbed | `mute = Choked`: stopped at the end of `dur` |
 | As short as it goes | `mute = Clipped` |
 | Pedal glissando (timpani), a roll with a glide | `bend` (with `technique = Roll` for a glissando roll) |
@@ -413,8 +474,11 @@ fighter's own table follows (the marimba's above, the four drums' below).
 | Bark (hi-hat opened and closed) | `technique = HatOpen` with `mute = Choked` and a short `dur` |
 | Ride bell | `technique = Bell` |
 | Crash choked | `mute = Choked` |
-| Shaft click (marimba) | `technique = Shaft` |
-| Bowed bar (marimba) | `technique = Bowed` held for `dur` |
+| Shaft click (the bars) | `technique = Shaft` |
+| Bowed bar (the bars) | `technique = Bowed` held for `dur` |
+| Motor (vibraphone) | `vibrato`: the discs in its tubes, so many waves a second, the deeper the more cents |
+| Pedal (vibraphone) | `pedals.sustain`, `pedals.lift`: the felt off the bars |
+| A mallet dragged on the bar (vibraphone) | `bend`, `scoop`: a half step at most |
 
 Rudiments (paradiddles, ratamacues), fills, four-mallet patterns, heel-toe and double-pedal kicks, cross-sticking
 between drums and a glissando across the bars are the composition system's, made of single notes.
@@ -531,6 +595,9 @@ closed hat about 15 dB under, the ride's bow 13, half open 12, open 9, the bell 
   a `swell` from halfway (or 0.6) through the stops to the full set.
 - The marimba fighter's TREMOLO passes `technique = Roll` on its line's note and its fifth, DEAD STROKE's pin
   `technique = DeadStroke`, a long solo note a `Roll` after its first stroke.
+- The vibraphone fighter's written part passes its motor on every note (`vibrato` of 10 cents, 3.6 to 6 waves a second
+  as the fight heats up), the pedal under its chords and long notes, soft and hard mallets, `Choked` and `DeadStroke`
+  for its short notes and a `bend` of a half step.
 - The snare drum, the bass drum, the kit and the timpani pass only plain notes: their fights play their voices as
   today, byte for byte.
 - Every note's loudness at its `vel` is the old voice's at that velocity (matched once per voice from 0.1 to 1, in

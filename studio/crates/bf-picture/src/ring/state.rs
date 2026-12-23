@@ -431,7 +431,7 @@ impl PictureCtx {
                 st.sx = Some(sx);
                 st.sy = Some(sy);
             }
-            if t >= self.t_ko && k == self.lose {
+            if t >= self.t_ko && k == self.lose && !self.looks.get(self.win).is_some_and(|l| l.takes_ko()) {
                 st.glow = 1.0;
                 st.glow_np = false;
             }
@@ -508,6 +508,12 @@ impl PictureCtx {
         let (dx, dy) = self.shk.offset(t);
         cam.cx += dx;
         cam.cy += dy;
+        // (opt-in) a look tips the whole picture
+        for (k, look) in self.looks.iter().enumerate() {
+            if let Some(tip) = look.tip(self, t).filter(|_| !self.fx_muted[k]) {
+                cam = cam.tipped(&tip);
+            }
+        }
         cam
     }
 

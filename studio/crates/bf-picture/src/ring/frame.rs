@@ -232,6 +232,15 @@ fn lay_back(arr: &mut Img<f32>, kept: &[(usize, [f32; 3], f32)]) {
     }
 }
 
+/// Lets only `1 - away` of what was laid over `clear` since be seen ([`crate::look::Look::away`]).
+fn thin_out(img: &mut Img<f64>, clear: Option<Img<f64>>, away: f64) {
+    if let Some(clear) = clear {
+        for (v, c) in img.data.iter_mut().zip(&clear.data) {
+            *v += (c - *v) * away;
+        }
+    }
+}
+
 /// `tuple(col)` as the colour of a glow.
 fn glow(fr: &mut Frame, s: (f64, f64), r: f64, col: V3, inten: f64) {
     fr.glow(s.0, s.1, r, col, inten);
@@ -375,6 +384,16 @@ impl Picture {
         fr.set_array(&arr, Some(&depth));
         p.arena(&mut fr, &cam, &l, t, &fs);
         stage!(Stage::Arena, StagePic::U8(fr.pil), Some(fr.dep));
+        // (opt-in) what a look puts in the arena's place
+        let mut away = 0.0f64;
+        for (k, look) in p.looks.iter().enumerate() {
+            if let Some(gone) = look.away(p, t).filter(|_| !p.fx_muted[k]) {
+                away = away.max(gone.clamp(0.0, 1.0));
+                let (mut arr, depth) = (fr.array(), fr.depth());
+                look.behind_ring(p, &fc, &mut arr);
+                fr.set_array(&arr, Some(&depth));
+            }
+        }
         // ---------------- ring skirt (front sides only face the camera)
         p.skirt(&mut fr, &cam, &l);
         stage!(Stage::Skirt, StagePic::U8(fr.pil), Some(fr.dep));
@@ -471,7 +490,13 @@ impl Picture {
             }
             lay_back(&mut arr, &kept);
         }
+        let kept = if t >= p.t_hs && p.looks[p.lose].shards_behind() {
+            keep_ball(&arr, &drawn, p.win)
+        } else {
+            Vec::new()
+        };
         p.draw_shards(&mut arr, &cam, t);
+        lay_back(&mut arr, &kept);
         if p.bold {
             p.bold_rope_sparks(&mut arr, &cam, t);
         }
@@ -495,7 +520,7 @@ impl Picture {
             arr = new;
         }
         // the countdown's spot in the ring
-        let cs = cam.wp(&[[0.0, 0.3, 0.0]])[0];
+        let cs = cam.wp(&[super::hud::COUNT_AT])[0];
         stage!(Stage::Particles, StagePic::F32(arr), Some(depth));
         fr.set_array(&arr, Some(&depth));
         // ---------------- lens (focus locked on the ring), glows, the spot beam, bloom, grade
@@ -541,7 +566,7 @@ impl Picture {
                 look.glows(p, &fc, &mut fr, &drawn);
             }
         }
-        if p.venue.is_some() {
+        if p.venue.is_some() && away < 1.0 {
             p.venue_glows(&mut fr, &cam, t);
         }
         for ei in p.events_between(t - 0.15, t, &["hit"]) {
@@ -557,7 +582,7 @@ impl Picture {
             }
         }
         let pk = p.p_ko[p.lose];
-        if p.t_ko <= t && t < p.t_hs + 0.25 {
+        if p.t_ko <= t && t < p.t_hs + 0.25 && !p.looks[p.win].takes_ko() {
             let s = cam.wp(&[scene::to_world(pk[0], pk[1], R)])[0];
             let k = 0.9 * (1.0 - ss(p.t_ko, p.t_hs + 0.25, t));
             glow(&mut fr, s, 46.0, [255.0, 240.0, 220.0], k);
@@ -568,15 +593,19 @@ impl Picture {
         }
         stage!(Stage::Glows, StagePic::from(&img), None);
         // the spot's beam: a soft wedge of light from the can down to the pool
-        let beam_k = (0.10 + 0.04 * wk) * p.venue.as_ref().map_or(1.0, |v| v.pal.beam);
+        let beam_k = (0.10 + 0.04 * wk) * p.venue.as_ref().map_or(1.0, |v| v.pal.beam) * (1.0 - away);
         let tint = p.venue.as_ref().map_or([255.0, 246.0, 230.0], |v| v.pal.beam_tint);
         let mut img64 = img.to_f64();
         drop(img);
-        let beam = spot_beam(&mut img64, &cam, spot, aim, scene::spot_cos().0, beam_k, tint);
-        report.hull_errors += beam.hull_errors;
-        report.hull_fallbacks += beam.hull_fallbacks;
-        if p.venue.is_some() {
+        if away < 1.0 {
+            let beam = spot_beam(&mut img64, &cam, spot, aim, scene::spot_cos().0, beam_k, tint);
+            report.hull_errors += beam.hull_errors;
+            report.hull_fallbacks += beam.hull_fallbacks;
+        }
+        if p.venue.is_some() && away < 1.0 {
+            let clear = (away > 0.0).then(|| img64.clone());
             p.venue_air(&mut img64, &cam, t);
+            thin_out(&mut img64, clear, away);
         }
         // img = grade(bloom(np.clip(img, 0, 255), thr=225, k=0.22), contrast=0.18, sat=1.18)
         for v in &mut img64.data {
@@ -598,10 +627,14 @@ impl Picture {
             post::top_scrim(0.45, 100.0, 90.0),
         );
         for (i, c) in img64.data.iter_mut().enumerate() {
-            *c = crate::np::clip(*c * vig.data[i / 3] * scrim.data[i / 3], 0.0, 255.0);
+            // (what is in the arena's place has its own light: half the hall's darkness at the edges)
+            let dark = vig.data[i / 3] * scrim.data[i / 3];
+            *c = crate::np::clip(*c * (dark + (1.0 - dark) * 0.5 * away), 0.0, 255.0);
         }
-        if p.venue.is_some() {
+        if p.venue.is_some() && away < 1.0 {
+            let clear = (away > 0.0).then(|| img64.clone());
             p.venue_front(&mut img64, &cam, t);
+            thin_out(&mut img64, clear, away);
             for c in img64.data.iter_mut() {
                 *c = crate::np::clip(*c, 0.0, 255.0);
             }
@@ -646,11 +679,17 @@ impl Picture {
             }
         }
         // ---------------- UI: countdown, HP numbers in the balls, fight HUD, captions
-        p.countdown(&mut out, &mut log, t, cs, self.counts_inside);
+        p.countdown(&mut out, &mut log, t, cs);
         stage!(Stage::Countdown, StagePic::U8(out), None);
         // the title card covers the HUD: skip it
         let card_closed = self.card.door_offset(t) == 0.0;
         p.draw_ui(&mut out, &mut log, t, &fs, &drawn, card_closed);
+        // the looks' overlays over all of that (opt-in `over_ui`)
+        for (k, look) in p.looks.iter().enumerate() {
+            if !p.fx_muted[k] {
+                look.over_ui(p, &mut out, &mut log, &fc, &drawn);
+            }
+        }
         stage!(Stage::Hud, StagePic::U8(out), None);
         // the VS title card, over everything
         self.card.draw_logged(&mut out, &mut log, t);
@@ -683,7 +722,7 @@ impl Picture {
     /// reach out of it (into the apps' buttons, as FIGHT! does at 138 BPM) is drawn smaller, or moved in. The
     /// render turns this on only when the safe-zone check fails, so a video that passes is drawn as before.
     pub fn keep_counts_inside(&mut self) {
-        self.counts_inside = true;
+        self.p.counts_inside = true;
     }
 
     /// Leaves fighter `k`'s own effects out of every frame (its canvas marks, lights, items in the air, effects

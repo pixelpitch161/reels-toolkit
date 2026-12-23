@@ -253,7 +253,7 @@ pub const DEAD_AIR_CHARGE: Charge = Charge {
 pub const FOLLOW_PACE: f64 = 1.8;
 
 /// The starter rows, in roster order.
-pub const ROWS: [Starter; 58] = [
+pub const ROWS: [Starter; 61] = [
     keep("PIANO", Heavy, 1.0, 0.0, 2.8),
     hunt("DRUMS", Middle, 1.0, 0.0, 1.3, Cost::None),
     circle("VIOLIN", Light, 1.0, 1.9),
@@ -324,6 +324,12 @@ pub const ROWS: [Starter; 58] = [
     circle(super::alto_clarinet::NAME, Middle, 1.0, 2.3),
     // a rework fighter from the start: it walks in strides of its own (`super::sarrus`), this row only its class
     circle(super::sarrus::NAME, Heavy, 1.0, 1.9),
+    // a rework fighter from the start: a hopper, its weapon moves it (`super::glockenspiel`), this row only its class
+    circle(super::glockenspiel::NAME, Light, 1.0, 1.9),
+    // a rework fighter from the start: it stands and steps on the beat (`super::boboe`), this row only its class
+    circle(super::boboe::NAME, Middle, 1.0, 1.75),
+    // a rework fighter from the start: its footwork is its own (`super::vibraphone::want`), this row only its class
+    circle(super::vibraphone::NAME, Middle, 1.0, 2.6),
     Starter {
         name: "TARGET DUMMY",
         class: Middle,
@@ -350,8 +356,18 @@ pub fn latest_form(name: &str) -> i64 {
         "FLUTE" => super::flute::FORM,
         "HORN" => super::horn::FORM,
         "VIOLIN" => super::violin::FORM,
+        "TROMBONE" => super::trombone::FORM,
         "PICCOLO" => super::piccolo::FORM,
         "ALTO SAX" => super::alto::FORM,
+        "UKULELE" => super::ukulele::FORM,
+        "CONTRABASSOON" => super::cfagott::FORM,
+        "TENOR SAX" => super::tenor::FORM,
+        "CELLO" => super::cello::FORM,
+        super::bdrum::NAME => super::bdrum::FORM,
+        "BARITONE HORN" => super::baritone::FORM,
+        "TIMPANI" => super::timpani::FORM,
+        "HARP" => super::harp::FORM,
+        "ACOUSTIC" => super::acoustic::FORM,
         _ => 1,
     }
 }
@@ -429,6 +445,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
         let v = View::of(f, k);
         return blocks::circle(&v, d, f.brain.minds[k].jink.1);
     }
+    if let Some(w) = super::acoustic::sneaks(f, k, &v) {
+        return w;
+    }
     if let Some(w) = super::tuba::want(f, k, &v) {
         return w;
     }
@@ -474,7 +493,31 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
     if let Some(w) = super::alto::want(f, k, &v) {
         return w;
     }
+    if let Some(w) = super::acoustic::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::tenor::want(f, k, &v) {
+        return w;
+    }
     if let Some(w) = super::contralto::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::cello::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::bdrum::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::vibraphone::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::ukulele::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::baritone::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::trombone::want(f, k, &v) {
         return w;
     }
     if pacing::dead_air(f) {

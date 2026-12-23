@@ -602,6 +602,20 @@ impl FightFile {
         is_rework(self.pair_rules.get("rework"))
     }
 
+    /// Fighter `k`'s form in a fight of this file, as the engine's rules give it ([`crate::recording::Recording::form`]).
+    pub fn form(&self, k: usize) -> i64 {
+        if !self.reworked() {
+            return 0;
+        }
+        match self.pair_rules.get("forms") {
+            Some(Value::List(forms)) => match forms.get(k) {
+                Some(Value::Int(f)) => *f,
+                _ => 1,
+            },
+            _ => 1,
+        }
+    }
+
     /// What every hit-point figure a person sees is multiplied by: 10 for a rework fight (1000 HP, the engine
     /// keeps its own units), else 1.
     pub fn hp_shown(&self) -> f64 {

@@ -149,7 +149,7 @@ pub(super) fn star(cv: &mut Canvas, c: (f64, f64), r: f64, n: usize, rot: f64, c
 
 /// A comic word round `c`, `sc` px a dot of the font, from `top` to `low` in colour, leaning `slant`; it stays on the
 /// screen.
-pub(super) fn word(c: (f64, f64), s: &str, sc: i32, top: Rgb, low: Rgb, slant: f64) -> Canvas {
+pub(crate) fn word(c: (f64, f64), s: &str, sc: i32, top: Rgb, low: Rgb, slant: f64) -> Canvas {
     let n = s.chars().count() as i32;
     let (w, h) = ((6 * n - 1) * sc, 7 * sc);
     let (hw, hh) = (f64::from(w) / 2.0 + 6.0, f64::from(h) / 2.0 + 5.0);

@@ -74,13 +74,33 @@ static ACOUSTIC: Idiom = Idiom {
     heavy_hit: &[Way::Roll, Way::Pluck(Picked)],
     restrike: 0.7,
     reads: Reads {
-        plain_hits: &["rake"],
-        lights: &["rake"],
-        moves: &[("CAPO", 0.0), ("FINGERPICK", 0.0), ("BIG STRUM", 0.0)],
+        // (its second form's: a guitar comes down, is strummed on whoever wears it, and flies into the ropes)
+        plain_hits: &["rake", "smash", "strum", "sling", "rope_slam", "toy", "sock"],
+        lights: &["rake", "ag_strum"],
+        // the second form's show as JUST TUNING, PRESS F and LOST PICK, and make their own room as they come (below)
+        moves: &[
+            ("CAPO", 0.0),
+            ("FINGERPICK", 0.0),
+            ("BIG STRUM", 0.0),
+            ("JUST TUNING", 0.0),
+            ("PRESS F", 0.0),
+            ("LOST PICK", 0.0),
+        ],
         // BIG STRUM's sweep rings for about a second
         sounds: &[("sweep", 1.2)],
-        // FINGERPICK: each whip is a picked note of its own, an eighth long
-        beats: &[("whip", 0.5)],
+        // FINGERPICK: each whip is a picked note of its own, an eighth long. The second form: the crack of a guitar and
+        // the strums on it, the sentence nobody finishes; the peg from THOCK to OK, ONE MORE and PLING; the F, wrong and
+        // right; the whole of LOST PICK, for its silence is the point of it
+        beats: &[
+            ("whip", 0.5),
+            ("ag_smash", 0.9),
+            ("ag_strum", 0.4),
+            ("ag_say", 1.6),
+            ("agt_peg", 3.6),
+            ("agt_more", 3.2),
+            ("agf_fall", 3.6),
+            ("agl_go", 14.0),
+        ],
     },
     aside: &[WHICH_STRING, CLIPPED],
 };
@@ -242,11 +262,27 @@ static UKULELE: Idiom = Idiom {
     heavy_hit: &[Way::Roll, Way::Pluck(Picked)],
     restrike: 0.7,
     reads: Reads {
-        plain_hits: &["surf"],
+        // form 1's waves; form 2's board, its waves' lips, the ropes
+        plain_hits: &["surf", "nose", "axe", "falls", "foam", "tail", "rope_slam", "board"],
         lights: &["surf"],
-        moves: &[("CHUNK", 0.3), ("SPEED STRUM", 0.3), ("UKE-NADO", 1.0)],
+        // (form 2's specials make their own room as they come, below)
+        moves: &[
+            ("CHUNK", 0.3),
+            ("SPEED STRUM", 0.3),
+            ("UKE-NADO", 1.0),
+            ("FACEPALM", 1.0),
+            ("FLOOR IS LAVA", 1.0),
+            ("HANG TEN", 1.0),
+        ],
         sounds: &[],
-        beats: &[],
+        // form 2 plays its fight itself, on the beat: every wave from the paddling to the ropes; the palm tree's four notches,
+        // the hand and the coconut; the lava; the whole of HANG TEN
+        beats: &[
+            ("uk_wave", 6.0),
+            ("ukp_start", 9.0),
+            ("ukl_start", 12.0),
+            ("ukt_start", 21.5),
+        ],
     },
     aside: &[WHICH_STRING, CLIPPED],
 };
@@ -293,11 +329,27 @@ static HARP: Idiom = Idiom {
     heavy_hit: &[Way::Roll, Way::Octave],
     restrike: 0.7,
     reads: Reads {
-        plain_hits: &["string"],
-        lights: &["string"],
-        moves: &[("PLUCK", 0.6), ("ANGEL WINGS", 0.5), ("47 STRINGS", 1.6)],
+        plain_hits: &["string", "slap", "slap2"],
+        lights: &["string", "hp_slide"],
+        // the reworked Harp's (its second form, the harp seal) show as HARP SEAL, SEALED and ORCA-STRA; how long they
+        // sound is below, in beats
+        moves: &[
+            ("PLUCK", 0.6),
+            ("ANGEL WINGS", 0.5),
+            ("47 STRINGS", 1.6),
+            ("HARP SEAL", 1.0),
+            ("SEALED", 1.0),
+            ("ORCA-STRA", 1.0),
+        ],
         sounds: &[],
-        beats: &[],
+        // from the slap to the end of the catch's phrase of "Over the Waves"; the bow; the specials, silences and all
+        beats: &[
+            ("hp_slap", 1.75),
+            ("hp_bow", 2.0),
+            ("hpb_bend", 8.0),
+            ("hpc_start", 12.0),
+            ("hpd_start", 16.0),
+        ],
     },
     aside: &[
         ("Hammer", OPEN),

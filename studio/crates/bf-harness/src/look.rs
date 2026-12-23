@@ -24,7 +24,7 @@ use bf_picture::hull::{self, HullCall};
 use bf_picture::img::{Img, RgbF};
 use bf_picture::lighting::Lights;
 use bf_picture::look::{
-    BallSprite, CanvasCtx, DefaultLook, DrawnBall, FrameCtx, Fx, GlassPx, Look, Payload, Phase, Pic, Spark, Tint,
+    BallSprite, CanvasCtx, DefaultLook, DrawnBall, FrameCtx, Fx, GlassPx, Look, Payload, Phase, Pic, Spark, Tint, Tip,
 };
 use bf_picture::raster::Frame;
 use bf_picture::ring::ropes::RopeEv;
@@ -145,6 +145,12 @@ impl Look for Spy {
     fn title_pattern_frame(&self, base: &mut RgbF, card: &Layout, i: usize, n: usize) {
         self.inner.title_pattern_frame(base, card, i, n);
     }
+    fn title_own_panel(&self) -> bool {
+        self.inner.title_own_panel()
+    }
+    fn form(&mut self, form: i64) {
+        self.inner.form(form);
+    }
     fn title_name_colour(&self) -> Option<[f64; 3]> {
         self.inner.title_name_colour()
     }
@@ -156,6 +162,12 @@ impl Look for Spy {
     }
     fn own_confetti(&self) -> bool {
         self.inner.own_confetti()
+    }
+    fn takes_ko(&self) -> bool {
+        self.inner.takes_ko()
+    }
+    fn squeezes_sprite(&self, p: &PictureCtx, k: usize, st: &BallState, t: f64) -> bool {
+        self.inner.squeezes_sprite(p, k, st, t)
     }
     fn setup(&mut self, p: &PictureCtx, k: usize) {
         self.k = k;
@@ -272,6 +284,18 @@ impl Look for Spy {
     fn canvas_after(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         self.note("canvas_after");
         self.inner.canvas_after(p, ic, c);
+    }
+    fn crowd_wave(&self, p: &PictureCtx, t: f64, at: (f64, f64)) -> Option<(f64, f64)> {
+        self.inner.crowd_wave(p, t, at)
+    }
+    fn tip(&self, p: &PictureCtx, t: f64) -> Option<Tip> {
+        self.inner.tip(p, t)
+    }
+    fn away(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        self.inner.away(p, t)
+    }
+    fn behind_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+        self.inner.behind_ring(p, f, arr);
     }
     fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         self.note("canvas_overlay");

@@ -32,7 +32,7 @@ use crate::ring::state::{BallState, Wave};
 use crate::sprite::Mesh;
 use crate::title::GLASS;
 use crate::title::layout::Layout;
-use crate::ui::DrawLog;
+use crate::ui::{DrawLog, HudPart, HudSide};
 
 /// The phase `fighter(k, t)` is in when it calls [`Look::state`]: Python's `'rev'`, `'fight'` and `'tail'`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,6 +153,16 @@ pub struct CanvasCtx<'a> {
     pub ys: &'a [usize],
     /// The screen column of each canvas pixel.
     pub xs: &'a [usize],
+}
+
+/// How the camera is tipped ([`Look::tip`]): the picture turns (degrees, + the left side up) and moves (pixels, right and
+/// down), and the ring's far corner goes down towards us (degrees, +) round the ring's middle.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Tip {
+    pub roll: f64,
+    pub dx: f64,
+    pub dy: f64,
+    pub pitch: f64,
 }
 
 /// What a painter item carries from [`Look::items_ball`] or [`Look::items_free`] to [`Look::draw_item`].
@@ -281,6 +291,18 @@ pub trait Look: Send + Sync {
     /// can move) implements that one instead.
     fn title_pattern(&self, base: &mut RgbF) {}
 
+    /// Opt-in: its panel is its own ([`Look::title_pattern_with`]) even if the card has a pattern for the fighter's
+    /// name. TROMBONE: its second form has another panel than its first, which the card has built in.
+    fn title_own_panel(&self) -> bool {
+        false
+    }
+
+    /// Opt-in: pictures on one of the bold card's balls, over the words and everything else. `side` is its own panel
+    /// (0 the top left), `card` the card's layout. TROMBONE: its brush paints a moustache on the enemy.
+    fn title_sticker(&self, side: usize, card: &Layout) -> Option<crate::title::Sticker> {
+        None
+    }
+
     /// The colour its name, HP bar and level pips take on the HUD, for a fighter whose own colour is too dark to
     /// read there (SUB-CONTRABASS SAX's pitch black); `None`: its roster colour.
     fn hud_colour(&self) -> Option<[f64; 3]> {
@@ -310,6 +332,13 @@ pub trait Look: Send + Sync {
     /// over the whole card and its opacity (one channel). The bold card draws it on each door's half, under the
     /// balls and the words. `side` is its panel (0 the top left), `card` the card's layout. `None`: nothing.
     fn title_deco(&self, side: usize, card: &Layout) -> Option<(RgbF, Img<f64>)> {
+        None
+    }
+
+    /// Opt-in: what its big ball on the bold VS card wears, for a ball of radius `r` pixels on side `side`: two RGBA
+    /// pictures, square, with the ball's middle in their middle, drawn behind the ball and in front of it wherever it flies.
+    /// TENOR SAX: the goose.
+    fn title_worn(&self, side: usize, r: f64) -> Option<[Img<u8>; 2]> {
         None
     }
 
@@ -364,6 +393,11 @@ pub trait Look: Send + Sync {
     /// the picture's model. A look that draws the instrument itself (its own sprite, close-up or copies) takes
     /// the design here.
     fn wear(&mut self, design: u32, painted: Option<&Mesh>) {}
+
+    /// The form the fight file has this fighter fight in ([`bf_core::fightfile::FightFile::form`]: 1, the first, where
+    /// it names none; 0 without the rework): called once, right after [`Look::wear`], for what is drawn before there is
+    /// a fight to read (the VS card).
+    fn form(&mut self, form: i64) {}
 
     /// `title_closeup(r)`: the look's own close-up sprite for the VS card, RGBA and square, for a ball of radius
     /// `r` pixels; `None` (the default) for the fighter's model.
@@ -480,6 +514,19 @@ pub trait Look: Send + Sync {
         false
     }
 
+    /// Whether it draws the K.O. itself when it wins: then the loser does not shatter (no glass, none of its parts, no
+    /// spray and no burst of its colour), and this look shows the loser's end from its own [`Look::state`] in
+    /// [`Phase::Tail`], where the ring has the loser shattered and unseen until the glide home.
+    fn takes_ko(&self) -> bool {
+        false
+    }
+
+    /// Whether fighter `k`'s instrument is squeezed as its ball is (`st.sx`, `st.sy`). Otherwise it keeps its shape
+    /// and sticks out of a ball that is squashed flat or pressed thin.
+    fn squeezes_sprite(&self, _p: &PictureCtx, _k: usize, _st: &BallState, _t: f64) -> bool {
+        false
+    }
+
     /// `ko_fx(pos)`: its K.O. spray (it lost): particles from where it shattered.
     fn ko_fx(&self, p: &PictureCtx, fx: &mut Fx, pos: V3) {
         // self.P.PA.emit(self.P.T_KO, pos, 'sparks', n=30, spread=180, speed=(0.8, 2.2))
@@ -507,6 +554,12 @@ pub trait Look: Send + Sync {
     /// frame (world x and z).
     fn shadows(&self, p: &PictureCtx, st: &BallState, spot: V3) -> Vec<Vec<(f64, f64)>> {
         Vec::new()
+    }
+
+    /// Opt-in: whether ball `kk` throws no shadow of its own on the canvas, because this look carries it high above something that
+    /// throws one. HARP: its ball on the seal's nose.
+    fn shadeless(&self, p: &PictureCtx, kk: usize, st: &BallState) -> bool {
+        false
     }
 
     /// `shadows_free(F, spot)`: extra casters after both balls (things it left on the canvas).
@@ -634,6 +687,12 @@ pub trait Look: Send + Sync {
         0.0
     }
 
+    /// Opt-in: side banners (N4) for a move that is no special, `(from, to, name)`: none by default. BASS DRUM: KICK DRUM, its standard
+    /// attack, is named once, at the first kick.
+    fn bold_banners_more(&self, p: &PictureCtx) -> Vec<(f64, f64, String)> {
+        Vec::new()
+    }
+
     /// Opt-in: the name its own hit `e` shows over its number, as HN2 names a rope slam (a name wins over ROPE
     /// SLAM when the two land together). SOPRILLO SAX: 33 CENTIMETRES' tally, which throws the enemy into a rope.
     fn hit_name(&self, p: &PictureCtx, e: &Event) -> Option<&'static str> {
@@ -665,6 +724,12 @@ pub trait Look: Send + Sync {
     /// Opt-in (Studio): whether a splinter of the loser's at `at` (in the world) is not drawn at `t`, because this look
     /// has put something over the ring that hides it.
     fn hides_shard(&self, p: &PictureCtx, cam: &Cam, at: V3, t: f64) -> bool {
+        false
+    }
+
+    /// Opt-in (Studio): whether its shatter parts pass behind the winner's ball and lie behind it. The usual splinters are
+    /// small enough to go over it; bars and tubes are not. VIBRAPHONE.
+    fn shards_behind(&self) -> bool {
         false
     }
 
@@ -744,6 +809,39 @@ pub trait Look: Send + Sync {
         None
     }
 
+    // ------------------------------------------------------------ what a fighter takes off the screen itself
+    // TENOR SAX's goose (2026-12-23): letters out of the big words, the other fighter's name and health bar, the
+    // numbers over its own ball. Each default changes nothing.
+
+    /// Opt-in: the letter (from 0) that is missing at `t` from a big word of the show, `FIGHT!` or `K.O.`; the others
+    /// stay where they are. TENOR SAX: the goose has it.
+    fn word_gap(&self, p: &PictureCtx, word: &str, t: f64) -> Option<usize> {
+        None
+    }
+
+    /// Opt-in: draws a part of the OTHER fighter's side of the fight HUD itself, right when it is due: true, and
+    /// nothing else is drawn there. (The ability list comes over it, the bold effects' jolts move it.) TENOR SAX: the
+    /// name and the bar it has been at.
+    fn foe_hud(&self, p: &PictureCtx, img: &mut Img<u8>, part: HudPart, at: &HudSide<'_>, t: f64) -> bool {
+        false
+    }
+
+    /// Opt-in: the other fighter's health bar is not in its place at `t`, so the bold effects crack and break nothing
+    /// there. TENOR SAX: the goose has pulled it off.
+    fn foe_bar_off(&self, p: &PictureCtx, t: f64) -> bool {
+        false
+    }
+
+    /// Opt-in: when the number over its own ball whose first hit landed at `t0` is gone at once: until then it shows at
+    /// full strength, from then on not at all. `None`: it fades as every number does. TENOR SAX: it falls to the floor.
+    fn ends_number(&self, p: &PictureCtx, t0: f64) -> Option<f64> {
+        None
+    }
+
+    /// Opt-in: the frame in bytes with the count-in, the HUD and the captions on it, before the VS card. TENOR SAX: the
+    /// goose's neck, over the words and the score board.
+    fn over_ui(&self, p: &PictureCtx, img: &mut Img<u8>, log: &mut DrawLog, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {}
+
     // ------------------------------------------------------------ VIOLA's opt-ins (plan m4 Task 11)
     // Three more of #42's layers no hook above can express (`picture_patches.py`, its VIOLA section). Each default
     // changes nothing.
@@ -752,6 +850,40 @@ pub trait Look: Send + Sync {
     /// opt-in). The crowd takes the largest of the looks' laughs (from 0): heads bob, bodies rock and lean, brighter,
     /// every third one's arms up. VIOLA: VIOLA JOKE's laugh.
     fn crowd_laugh(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        None
+    }
+
+    /// Opt-in `numbers_low()`: the numbers of the blows it lands stand beside the ball at its own height, not over it
+    /// (default `false`). For a look that puts something on top of the enemy's ball. The reworked CELLO: the fruit.
+    fn numbers_low(&self, p: &PictureCtx) -> bool {
+        false
+    }
+
+    /// Opt-in `crowd_bow(t)`: how deep the whole crowd bows at `t` (0..1), and stays down, or `None` (the default). The
+    /// reworked CELLO: TAKE A BOW.
+    fn crowd_bow(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        None
+    }
+
+    /// Opt-in `crowd_wave(t, at)`: how far up whoever sits at `at` (on the picture) is at `t`, in pixels, and how much more
+    /// light falls on them (0: none), for a crowd that does the wave; `None`: they do as they like. The reworked UKULELE.
+    fn crowd_wave(&self, p: &PictureCtx, t: f64, at: (f64, f64)) -> Option<(f64, f64)> {
+        None
+    }
+
+    /// Opt-in `tip(t)`: how the whole picture is tipped at `t`, the ring with it ([`Tip`]), or `None` (the default). The
+    /// reworked UKULELE: the ring is a surfboard.
+    fn tip(&self, p: &PictureCtx, t: f64) -> Option<Tip> {
+        None
+    }
+
+    /// Opt-in `behind_ring(F, arr)`: draws over the arena and its floor before the ring itself is drawn, on the `float32`
+    /// frame. The reworked UKULELE: a sea all round.
+    fn behind_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {}
+
+    /// Whether [`Look::behind_ring`] draws anything at `t` (the frame is handed over only then), and how much of what the
+    /// arena has in the air is gone with it, 0 to 1: its beams, its smoke, what hangs from its ceiling.
+    fn away(&self, p: &PictureCtx, t: f64) -> Option<f64> {
         None
     }
 

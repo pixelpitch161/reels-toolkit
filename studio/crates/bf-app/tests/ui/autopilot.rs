@@ -198,7 +198,7 @@ fn an_uneven_request_says_why_and_a_cant_make_has_no_box() {
     assert_eq!(uneven.accesskit_node().toggled(), Some(Toggled::False));
     assert!(has(&harness, "Uneven · French Horn wins 63%"));
     assert!(has_text(&harness, "Tick it to make it anyway"));
-    for fight in ["French Horn vs Trombone", "Marimba vs Vibraphone"] {
+    for fight in ["French Horn vs Trombone", "Marimba vs Xylophone"] {
         assert!(has(&harness, fight), "{fight} is listed");
         assert!(
             harness

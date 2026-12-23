@@ -77,12 +77,16 @@ fn the_wind_up_of_a_tell_is_drawn() {
 
 /// `left` against `right` in the bold look as a new fight, each in its newest form: the first seed with a K.O.
 fn newest(left: &str, right: &str) -> (FightFile, Recording) {
+    in_forms(left, right, [left, right].map(bf_sim::brain::starter::latest_form))
+}
+
+/// As [`newest`], with the fighters in the forms `forms`.
+fn in_forms(left: &str, right: &str, forms: [i64; 2]) -> (FightFile, Recording) {
     let mut ff = bf_content::starter(left, right).expect("a starter");
     ff.picture.effects = "bold".into();
-    let form = |n: &str| Value::Int(bf_sim::brain::starter::latest_form(n));
     ff.pair_rules.insert("rework".into(), Value::Int(1));
     ff.pair_rules
-        .insert("forms".into(), Value::List(vec![form(left), form(right)]));
+        .insert("forms".into(), Value::List(forms.map(Value::Int).to_vec()));
     let base = bf_sim::setup_from(&ff, bf_content::roster(), 0).expect("a set-up");
     let rec = (1..60)
         .map(|seed| bf_sim::run(&Setup { seed, ..base.clone() }, true).expect("the fight runs"))
@@ -131,7 +135,13 @@ fn the_second_edition_of_the_ground_rules_is_drawn_as_the_first() {
 #[test]
 fn a_hits_number_does_not_jump_between_two_frames() {
     for (left, right) in [("SOPRILLO SAX", "SOUSAPHONE"), ("BASS DRUM", "CELLO"), ("TUBA", "OBOE")] {
-        let (ff, rec) = newest(left, right);
+        // the BASS DRUM and the CELLO as they were when this pair was picked: in their second forms they land a dozen
+        // hits in all, each shown, which is too few for this test
+        let (ff, rec) = if left == "BASS DRUM" {
+            in_forms(left, right, [1, 1])
+        } else {
+            newest(left, right)
+        };
         let pic = build_picture(Arc::new(rec), &ff).expect("the picture builds");
         let ctx = pic.ctx();
         // the numbers of frame `f`, each with its box and its ball's place on the screen
