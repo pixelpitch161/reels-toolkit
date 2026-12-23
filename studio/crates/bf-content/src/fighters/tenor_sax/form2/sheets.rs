@@ -6,7 +6,7 @@
 use bf_core::dmath::{PI, sin};
 
 use super::goose::{Foot, Mood, P2, Part, Pose, Small, carry, feather, goose_small, gosling, neck_only};
-use super::loot::{Cut, Thing, chips, gum, swoosh};
+use super::loot::{Cut, Thing, chips, gum};
 use crate::fighters::sarrusophone::canvas::{Canvas, Rgb, mix};
 
 const FLOORS: [Rgb; 3] = [[120, 96, 190], [232, 240, 250], [12, 12, 20]];
@@ -207,7 +207,6 @@ fn stills() {
             brow: 1.0,
             ..Pose::default()
         };
-        swoosh(cv, (175.0, 398.0), (76.0, 116.0), 2.1, 0.10, GREEN);
         goose(cv, &put(blow, 165.0, 415.0), Some((number(34), 0.0)));
     });
 }

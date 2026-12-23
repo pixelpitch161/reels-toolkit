@@ -23,7 +23,8 @@ pub mod look;
 mod meteor;
 pub mod personality;
 mod poses;
-mod props;
+/// Its comic words are drawn by TENOR SAX's second form too.
+pub(crate) mod props;
 mod rig;
 pub mod sound;
 pub(crate) mod track;

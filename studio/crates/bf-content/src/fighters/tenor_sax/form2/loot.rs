@@ -8,7 +8,7 @@
 use bf_core::dmath;
 use bf_picture::font;
 
-use super::ink::{Ink, OUT, P2, add, cubic, dice, dir, flat, len, lerp, mul, rod, smooth, sub, turned};
+use super::ink::{OUT, P2, add, cubic, dice, dir, flat, len, lerp, mul, rod, smooth, sub, turned};
 use crate::fighters::sarrusophone::canvas::{Canvas, Rgb, mix};
 
 /// How much of the health bar is there.
@@ -730,28 +730,4 @@ pub(super) fn gum(cv: &mut Canvas, from: P2, to: P2, sag: f64, thin: f64, col: R
             .collect();
         rod(cv, &pts, &rad, tone, OUT);
     }
-}
-
-/// The smear of a swing round `c`: a crescent from angle `from` (its thin tail) to `to` (its broad front), between the
-/// radii `r`, with a streak of the loot's colour in it.
-pub(super) fn swoosh(cv: &mut Canvas, c: P2, r: (f64, f64), from: f64, to: f64, col: Rgb) {
-    const N: i32 = 26;
-    let ink = Ink::new(0.0);
-    // every band is a share of the crescent's own width, so they all run out into its tail together
-    let mut band = |a: f64, b: f64, tail: f64, tone: Rgb, out: Option<Rgb>| {
-        let at = |u: f64, v: f64| {
-            let w = (r.1 - r.0) * (u * (1.3 - 0.3 * u * u)).min(1.0);
-            // the front is round
-            let lead = 0.10 * (1.0 - (2.0 * v - 1.0) * (2.0 * v - 1.0));
-            add(c, mul(dir(lerp(from, to, u * (1.0 + lead))), r.1 - w * (1.0 - v)))
-        };
-        let along = |i: i32| lerp(tail, 1.0, f64::from(i) / f64::from(N));
-        let mut p: Vec<P2> = (0..=N).map(|i| at(along(i), b)).collect();
-        p.extend((1..4).map(|i| at(1.0, lerp(b, a, f64::from(i) / 4.0))));
-        p.extend((0..=N).rev().map(|i| at(along(i), a)));
-        flat(cv, &p, tone, out);
-    };
-    band(0.0, 1.0, 0.0, ink.white[0], Some(ink.out));
-    band(0.0, 0.42, 0.10, ink.white[1], None);
-    band(0.62, 0.86, 0.16, legible(col), None);
 }
