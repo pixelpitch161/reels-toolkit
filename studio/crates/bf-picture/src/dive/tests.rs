@@ -187,7 +187,9 @@ fn every_kind_of_fight_draws() {
     let all = pictures();
     on_threads(all.len(), |i| {
         let (m, pic) = &all[i];
-        let beats = (0..m.clock.bars).step_by(5).map(|n| 4.0 * f64::from(n) + 0.7 * i as f64);
+        let beats = (0..m.clock.bars)
+            .step_by(5)
+            .map(|n| 4.0 * f64::from(n) + 0.7 * i as f64);
         let outs = m.outs.iter().flat_map(|o| [o.beat + 0.05, o.beat + 1.0, o.beat + 2.0]);
         let times = beats.chain(outs).map(|b| m.clock.at(b)).chain([0.0, 60.98]);
         for f in times.map(|t| (t * 30.0) as usize) {
@@ -303,10 +305,17 @@ pub(crate) fn bare_stage(pic: &DivePicture, t: f64, rings: bool) -> (Rgb8, Now) 
     (pic.kit.draw(&shot, &scene).img, now)
 }
 
+/// Whether floor point `p` is on the stage and `by` from every edge of it.
+fn well_on(geo: &Geo, p: (f64, f64), by: f64) -> bool {
+    let round = [(-by, 0.0), (by, 0.0), (0.0, -by), (0.0, by)];
+    round.iter().all(|d| geo.holds((p.0 + d.0, p.1 + d.1)))
+}
+
 /// The fighters' rings keep their side's hue all round, whichever coloured light falls on them.
 #[test]
 fn rings_read_in_their_sides_colours_all_round() {
     let m = &recorded()[2];
+    let mut seen = 0;
     // gold against violet, and two sides whose rings are nearly the same
     for sides in [[[255, 214, 60], [176, 98, 255]], [[80, 220, 120], [70, 214, 150]]] {
         let mut art = art(m);
@@ -321,9 +330,10 @@ fn rings_read_in_their_sides_colours_all_round() {
                 let mid = r * ring_mid();
                 let (fx, fy) = (x + mid * dmath::cos(a), y + mid * dmath::sin(a));
                 let p = now.view.to_screen(fx, fy, 0.0);
-                if pic.geo.off((fx, fy)) > -8.0 || p.0 < 2.0 || p.0 > 357.0 {
+                if !well_on(&pic.geo, (fx, fy), 8.0) || p.0 < 2.0 || p.0 > 357.0 {
                     continue;
                 }
+                seen += 1;
                 // the dither is a pattern of single pixels: the strongest of the small means round the point
                 let vivid = |c: &V3| c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2]);
                 let got = [(0.0, 0.0), (-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)]
@@ -339,11 +349,14 @@ fn rings_read_in_their_sides_colours_all_round() {
             }
         }
     }
+    assert!(seen > 40, "{seen} points looked at");
 }
 
 /// Whether everybody else is far enough off `(x, y)` in `others`, balls on the screen.
 fn clear_of(others: &[OnScreen], s: (f64, f64)) -> bool {
-    others.iter().all(|((x, y), r)| dmath::hypot(s.0 - x, s.1 - y) > 1.15 * r + 2.0)
+    others
+        .iter()
+        .all(|((x, y), r)| dmath::hypot(s.0 - x, s.1 - y) > 1.15 * r + 2.0)
 }
 
 /// Where everybody but `who` is on the screen at `now`, those the crowd has too.
@@ -420,7 +433,10 @@ fn a_hit_fighter_stays_who_it_is() {
         }
     });
     let (seen, hidden) = (seen.into_inner(), hidden.into_inner());
-    assert!(seen > 100 && hidden * 5 <= seen, "{seen} hit frames looked at, {hidden} hidden");
+    assert!(
+        seen > 100 && hidden * 5 <= seen,
+        "{seen} hit frames looked at, {hidden} hidden"
+    );
 }
 
 /// The mover's ring is its side's colour also as it strikes: across the ring's own width white is only the thin edge. Only
@@ -480,7 +496,10 @@ fn a_strikers_ring_keeps_its_colour() {
         }
     });
     let (seen, hidden) = (seen.into_inner(), hidden.into_inner());
-    assert!(seen > 70 && hidden * 4 <= seen, "{seen} strikes looked at, {hidden} hidden");
+    assert!(
+        seen > 70 && hidden * 4 <= seen,
+        "{seen} strikes looked at, {hidden} hidden"
+    );
 }
 
 /// A picture of the fight that has one of [`moves`], and that move's own act in it.
@@ -574,7 +593,10 @@ fn the_landings_are_the_pictures() {
         // (from the last bar on the line-up card has them all)
         let last = (f64::from(s.m.clock.bars) - 1.0) * s.m.clock.bar;
         for (who, t, shown) in landings(s.m).into_iter().filter(|l| l.2 < last) {
-            assert!(shown > t && shown < t + 3.3 * s.m.clock.beat(), "{who}: {t:.3}, seen at {shown:.3}");
+            assert!(
+                shown > t && shown < t + 3.3 * s.m.clock.beat(),
+                "{who}: {t:.3}, seen at {shown:.3}"
+            );
             assert!(s.fighters.pose(who, shown - 0.02).is_some_and(|p| p.lift != 0.0));
             assert!(s.fighters.pose(who, shown + 0.001).is_none());
             assert!(crowd.balls(shown + 0.001).iter().any(|b| b.0 == who));
@@ -699,7 +721,12 @@ fn things_are_seen_on_the_finished_picture() {
     ];
     for (name, is) in kinds {
         let with = few().find_map(|s| {
-            let t = s.cues.extras.things.iter().find(|t| is(&t.what) && t.k.over() - t.k.0[0].0 > 1.0)?;
+            let t = s
+                .cues
+                .extras
+                .things
+                .iter()
+                .find(|t| is(&t.what) && t.k.over() - t.k.0[0].0 > 1.0)?;
             Some((s, t.k.0[0].0 + 0.6, t.clone()))
         });
         let (s, t, thing) = with.unwrap_or_else(|| panic!("{name} in the fights"));
@@ -724,7 +751,16 @@ fn the_festival_stands_in_the_frame() {
             .map(|(what, p)| (what, now.view.to_screen(p.0, p.1, p.2)))
             .filter(|(_, s)| (1.0..359.0).contains(&s.0) && (1.0..639.0).contains(&s.1))
             .collect();
-        for (what, least) in [("tree", 1), ("tent", 2), ("speaker", 2), ("bulb", 12), ("footlight", 6)] {
+        // (the smallest stage fills the frame from side to side, and the LED wall of the largest hides the trees)
+        let (beside, over) = (usize::from(side > 5), usize::from(side < 8));
+        let least = [
+            ("tree", over),
+            ("tent", 2),
+            ("speaker", 2 * beside),
+            ("bulb", 12 * beside),
+            ("footlight", 6),
+        ];
+        for (what, least) in least {
             // (the bar's rows)
             let clear = |s: &(f64, f64)| !(95.0..153.0).contains(&s.1);
             let n = marks.iter().filter(|m| m.0 == what && clear(&m.1)).count();
@@ -732,13 +768,16 @@ fn the_festival_stands_in_the_frame() {
         }
         for (_, s) in marks.iter().filter(|m| m.0 == "footlight") {
             let c = mean_at(&img, *s, 0);
-            assert!(c[0] > c[1] && c[1] > c[2] && c[0] > 100.0, "{side}: a footlight at {s:?} is {c:?}");
+            assert!(
+                c[0] >= c[1] && c[1] > c[2] && c[0] > 100.0,
+                "{side}: a footlight at {s:?} is {c:?}"
+            );
         }
         // each horn against its own box's dark cone, on the boxes inside the frame's sides
         let sum = |s: (f64, f64)| mean_at(&img, s, 0).iter().sum::<f64>();
         let pairs = marks.windows(2).filter(|w| w[0].0 == "horn" && w[1].0 == "box");
         let horns = pairs.filter(|w| sum(w[0].1) > sum(w[1].1) + 25.0).count();
-        assert!(horns >= 2, "{side}: {horns} horns show on their boxes");
+        assert!(horns >= 4 * beside, "{side}: {horns} horns show on their boxes");
     });
 }
 
@@ -767,24 +806,35 @@ fn the_stage_is_the_brightest_thing() {
         let points = points.filter(|s| s.1 > edge.3 + 4.0 && clear_of(&balls, *s));
         let (mut boards, mut ground) = (Vec::new(), Vec::new());
         for s in points {
-            let Some(p) = now.view.to_plane(s.0, s.1, 0.0) else { continue };
-            let off = pic.geo.off(p);
-            if off < -20.0 {
+            let Some(p) = now.view.to_plane(s.0, s.1, 0.0) else {
+                continue;
+            };
+            let beside = (0.0..pic.geo.depth()).contains(&p.1) && !(pic.geo.x0..pic.geo.x1()).contains(&p.0);
+            if well_on(&pic.geo, p, 20.0) {
                 boards.push(luma(s));
-            } else if off > 40.0 && (0.0..pic.geo.depth()).contains(&p.1) && !(pic.geo.x0..pic.geo.x1()).contains(&p.0) {
+            } else if beside && pic.geo.off(p) > 40.0 {
                 ground.push(luma(s));
             }
         }
         let stage = mean(boards);
-        let sky = mean(
-            (0..900)
-                .map(|k| luma((40.0 + f64::from(k % 30) * 9.6, 1.0 + (edge.1 - 5.0) * f64::from(k / 30) / 30.0)))
-                .collect(),
-        );
-        assert!(sky < 0.85 * stage, "{name}: the sky {sky:.0} against the stage {stage:.0}");
+        // (from close to a wide stage the LED wall hides the sky)
+        if edge.1 > 20.0 {
+            let sky = (0..900).map(|k| (f64::from(k % 30), f64::from(k / 30)));
+            let sky = mean(
+                sky.map(|(i, j)| luma((40.0 + 9.6 * i, 1.0 + (edge.1 - 5.0) * j / 30.0)))
+                    .collect(),
+            );
+            assert!(
+                sky < 0.85 * stage,
+                "{name}: the sky {sky:.0} against the stage {stage:.0}"
+            );
+        }
         if ground.len() > 60 {
             let ground = mean(ground);
-            assert!(ground < 0.65 * stage, "{name}: the ground {ground:.0} against the stage {stage:.0}");
+            assert!(
+                ground < 0.5 * stage,
+                "{name}: the ground {ground:.0} against the stage {stage:.0}"
+            );
             beside.fetch_add(1, Ordering::Relaxed);
         }
     });

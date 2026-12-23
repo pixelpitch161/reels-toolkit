@@ -205,7 +205,7 @@ impl FloorMarks {
                 // side by side they are one wall: along its row, or from the back to the front
                 let beside = |dc: i8, dr: i8| {
                     let sq = Sq::new(w.sq.c + dc, w.sq.r + dr);
-                    self.walls.iter().any(|o| *o == Wall { sq, ..*w })
+                    self.walls.contains(&Wall { sq, ..*w })
                 };
                 let across = beside(-1, 0) || beside(1, 0) || !(beside(0, -1) || beside(0, 1));
                 let joined = match across {

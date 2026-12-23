@@ -1416,8 +1416,13 @@ impl Festival {
 
 #[cfg(test)]
 mod tests {
+    use super::super::geo::tests::all;
+    use super::super::tests::plain_ball;
     use super::*;
     use crate::boxlook::fx::sky_wall;
+    use crate::boxlook::{Drawn, DrawnBall, Hooks, Kit, PostNow, Rig, Shot};
+    use crate::config::SAFE;
+    use bf_core::grid::Grid;
 
     /// The sky drawn by the row is the kit's own, pixel for pixel, and the field hides every row it leaves out.
     #[test]
@@ -1449,6 +1454,123 @@ mod tests {
                         "{n}: the field under the sky at {at:?}: {field:?}"
                     );
                 }
+            }
+        }
+    }
+
+    /// The stage alone, as the kit draws it: the place, its boards and the LED wall at rest.
+    struct Alone<'a> {
+        place: &'a Festival,
+        sheet: &'a Sheet,
+        led: &'a Led,
+        show: &'a ShowNow,
+    }
+
+    impl Hooks for Alone<'_> {
+        fn backdrop(&self, arr: &mut Img<f32>, _: &mut Img<f32>, view: &View) {
+            self.place.backdrop(arr, view);
+        }
+
+        fn surface(&self, key: u32, px: &SurfacePx<'_>, out: &mut SurfaceOut<'_>) {
+            match key {
+                STAGE => self.sheet.fill(px, out),
+                _ => self.place.field(px, out),
+            }
+        }
+
+        fn items(&self, _: &View) -> Vec<Item> {
+            self.place.items()
+        }
+
+        fn draw_item(&self, item: &Item, fr: &mut Frame, view: &View, _: &Rig) {
+            self.place.draw_item(item.key, fr, view, self.show, self.led, 0.5);
+        }
+
+        fn glows(&self, fr: &mut Frame, view: &View, _: &[DrawnBall]) {
+            self.place.glows(fr, view, 0.5);
+        }
+
+        fn air(&self, img: &mut Img<f64>, view: &View) {
+            self.place.air(img, view, self.show, 3.0);
+        }
+    }
+
+    /// Every stage there is and one's own at the limits stand in the frame, whole and from near: each square is lit boards,
+    /// each gap a dark hole beside them, and the stage's edge glows along the crowd.
+    #[test]
+    fn every_stage_is_drawn_as_its_map_says() {
+        for (name, geo) in all() {
+            let (place, mut sheet) = (Festival::new(&geo), Sheet::boards(&geo));
+            place.draw_rims(&mut sheet, 0.5);
+            let sides = [[255, 214, 60], [176, 98, 255]];
+            let kit = Kit::new(
+                geo.floor_spec(),
+                Grid::new(118.0),
+                vec![plain_ball([200; 3])],
+                Geo::options(),
+            )
+            .unwrap();
+            let led = Led::rest(&geo, 3.0, 0.5, sides.map(|c: [u8; 3]| c.map(f64::from)));
+            let (x, y, _) = geo.whole();
+            let show = ShowNow::new(&kit, &geo, sides, 3.0, 0.5, led.mean(), (x, 0.5 * geo.depth()));
+            let surfaces = place.surfaces();
+            let drawn = |at: (f64, f64, f64)| {
+                let view = geo.view(at, (0.0, 0.0));
+                let shot = Shot {
+                    t: 3.0,
+                    view: view.clone(),
+                    rig: show.rig.clone(),
+                    surfaces: &surfaces,
+                    solids: place.solids(),
+                    people: &[],
+                    crowd: Default::default(),
+                    balls: &[],
+                    shatters: &[],
+                    sparks: &[],
+                    flares: None,
+                    particles: None,
+                    bursts: None,
+                    fringes: &[],
+                    post: PostNow::default(),
+                };
+                let scene = Alone {
+                    place: &place,
+                    sheet: &sheet,
+                    led: &led,
+                    show: &show,
+                };
+                let Drawn { img, .. } = kit.draw(&shot, &scene);
+                (img, view)
+            };
+            let side = geo.x1() - geo.x0;
+            for at in [
+                (x, y, 1.0),
+                (geo.x0, y, 0.9),
+                (geo.x0 + 0.8 * side, 0.7 * geo.depth(), 2.0),
+            ] {
+                let (img, view) = drawn(at);
+                // the mean light of a few pixels round floor point `p`, if the frame shows it
+                let light = |p: (f64, f64)| {
+                    let (sx, sy) = view.to_screen(p.0, p.1, 0.0);
+                    let inside =
+                        (4.0..W as f64 - 4.0).contains(&sx) && (TOP_BAR + 4.0..f64::from(SAFE.3)).contains(&sy);
+                    inside.then(|| {
+                        let px = (0..25).map(|i| img.px(sx as usize + i % 5 - 2, sy as usize + i / 5 - 2));
+                        px.flatten().map(|&v| f64::from(v)).sum::<f64>() / 75.0
+                    })
+                };
+                let cells = (0..geo.rows).flat_map(|r| (0..geo.cols).map(move |c| (i32::from(c), i32::from(r))));
+                let (on, off): (Vec<_>, Vec<_>) = cells.partition(|&(c, r)| geo.on(c, r));
+                let lights = |q: &[(i32, i32)]| -> Vec<f64> {
+                    let mid = q.iter().map(|&(c, r)| geo.tc(f64::from(c), f64::from(r)));
+                    mid.filter_map(light).collect()
+                };
+                let least = lights(&on).into_iter().fold(f64::INFINITY, f64::min);
+                let most = lights(&off).into_iter().fold(0.0, f64::max);
+                assert!(
+                    least > 40.0 && least > most + 5.0,
+                    "{name} at {at:.1?}: boards {least:.0}, gaps {most:.0}"
+                );
             }
         }
     }

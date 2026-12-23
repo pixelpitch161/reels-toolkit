@@ -184,11 +184,7 @@ mod tests {
                 let mut fx = Fx::new(&mut sheet, &st.geo, Vec::new());
                 draw(&mut fx, &scene, p, sp, t);
                 let struck = fx.done();
-                let now = [
-                    lit(&flat_sheet(&sheet, &st.geo)),
-                    struck.air.len(),
-                    struck.lights.len(),
-                ];
+                let now = [lit(&flat_sheet(&sheet, &st.geo)), struck.air.len(), struck.lights.len()];
                 most = std::array::from_fn(|i| most[i].max(now[i]));
                 if shows(&most) {
                     break;
@@ -242,7 +238,10 @@ mod tests {
         few()
             .flat_map(|st| {
                 let pw = Powers::new(&st.cues, &st.geo, &st.places);
-                let its = pw.plays().iter().filter(|p| p.special.is_some_and(|sp| sp.form == form));
+                let its = pw
+                    .plays()
+                    .iter()
+                    .filter(|p| p.special.is_some_and(|sp| sp.form == form));
                 its.map(|p| (st, p.clone())).collect::<Vec<_>>()
             })
             .collect()
@@ -469,7 +468,10 @@ mod tests {
                 let early = start.map(|t| t + if form == Form::EveryEnemy { 0.015 } else { 0.06 });
                 // (one that goes along with whom it pushes is on its way by then)
                 let stands = |t: f64| {
-                    let (at, stood) = (st.fighters.ball(p.who, t)?, st.geo.ball_at(s.from.c.into(), s.from.r.into()));
+                    let (at, stood) = (
+                        st.fighters.ball(p.who, t)?,
+                        st.geo.ball_at(s.from.c.into(), s.from.r.into()),
+                    );
                     (dmath::hypot(at.0.0 - stood.0, at.0.1 - stood.1) < 5.0).then(|| flat_ball(at))
                 };
                 let me = early.and_then(stands);
@@ -488,13 +490,22 @@ mod tests {
         let mut seen = 0;
         for (st, p) in plays_of(Form::Drop).into_iter().take(12) {
             for &q in &p.marked {
-                let on = |s: &'_ Strike| s.hits.iter().find(|h| h.at == q && h.after == 0.0).map(|h| (s.t, h.who));
+                let on = |s: &'_ Strike| {
+                    s.hits
+                        .iter()
+                        .find(|h| h.at == q && h.after == 0.0)
+                        .map(|h| (s.t, h.who))
+                };
                 // (the thing comes down with the last hit there, after the blasts before it)
                 let Some((t, who)) = p.strikes.iter().rev().find_map(on) else {
                     continue;
                 };
                 let (all, _) = in_ring_colour(st, who, t + 0.15, None);
-                assert!(all > 40, "{:?} at {t:.2}: {all} px in its target's ring colour", p.special);
+                assert!(
+                    all > 40,
+                    "{:?} at {t:.2}: {all} px in its target's ring colour",
+                    p.special
+                );
                 seen += 1;
             }
         }

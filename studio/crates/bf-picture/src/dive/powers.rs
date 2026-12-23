@@ -695,9 +695,9 @@ pub(super) fn slide_s(n: usize, beat: f64) -> f64 {
 pub(super) fn reached(from: Sq, to: Sq) -> Vec<Sq> {
     let n = (to.c - from.c).abs().max((to.r - from.r).abs());
     match Dir::of(from, to) {
-        Some(d) if to.c - from.c == d.dc() * n && to.r - from.r == d.dr() * n => {
-            (1..=n).map(|k| Sq::new(from.c + d.dc() * k, from.r + d.dr() * k)).collect()
-        }
+        Some(d) if to.c - from.c == d.dc() * n && to.r - from.r == d.dr() * n => (1..=n)
+            .map(|k| Sq::new(from.c + d.dc() * k, from.r + d.dr() * k))
+            .collect(),
         _ => vec![to],
     }
 }
@@ -1034,9 +1034,9 @@ mod tests {
                 who: 1,
                 at: Sq::new(4, 1),
                 dir: Some(Dir::E),
-                    len: 3,
+                len: 3,
                 path: Vec::new(),
-                    wall: false,
+                wall: false,
                 slide: 0.0,
                 after: 0.0,
             }],
@@ -1066,9 +1066,9 @@ mod tests {
                     who: 1,
                     at: Sq::new(2, 2),
                     dir: Some(d),
-                            len: 1,
+                    len: 1,
                     path: Vec::new(),
-                            wall: false,
+                    wall: false,
                     slide: 0.0,
                     after: 0.0,
                 })

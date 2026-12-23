@@ -1795,9 +1795,9 @@ fn noise(fx: &mut Fx, w: &Wave, col: V3) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dive::arts::{ARTS, Form as Kind};
     use crate::dive::geo::Geo;
     use crate::dive::sheet::Sheet;
-    use crate::dive::arts::{ARTS, Form as Kind};
     use bf_dive::kit::{Slot, kit};
 
     /// A wave over a stage of seven squares, going `way`, `age` after its strike.

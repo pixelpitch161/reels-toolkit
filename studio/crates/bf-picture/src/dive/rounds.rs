@@ -1212,7 +1212,8 @@ pub(super) fn spin(fx: &mut Fx, scene: &Scene, s: &Strike, look: Look, age: f64,
     // which way: from the first hit's move round the middle
     let cw = s.hits.first().is_none_or(|h| {
         let (vc, vr) = (i32::from(h.at.c - s.from.c), i32::from(h.at.r - s.from.r));
-        h.dir.is_none_or(|d| vc * i32::from(d.dr()) - vr * i32::from(d.dc()) >= 0)
+        h.dir
+            .is_none_or(|d| vc * i32::from(d.dr()) - vr * i32::from(d.dc()) >= 0)
     });
     let turn = if cw { 1.0 } else { -1.0 };
     if look.motif == Motif::Record {

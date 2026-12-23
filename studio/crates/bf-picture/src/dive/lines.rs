@@ -40,10 +40,12 @@ fn cobra_path(scene: &Scene, from: Sq, h: &Hit) -> Vec<(f64, f64)> {
         return vec![me, to];
     }
     let corner = h.dir.and_then(|d| {
-        (1..8).map(|k| Sq::new(h.at.c - d.dc() * k, h.at.r - d.dr() * k)).find(|q| {
-            let (c, r) = (q.c - from.c, q.r - from.r);
-            (c, r) != (0, 0) && (c == 0 || r == 0 || c.abs() == r.abs())
-        })
+        (1..8)
+            .map(|k| Sq::new(h.at.c - d.dc() * k, h.at.r - d.dr() * k))
+            .find(|q| {
+                let (c, r) = (q.c - from.c, q.r - from.r);
+                (c, r) != (0, 0) && (c == 0 || r == 0 || c.abs() == r.abs())
+            })
     });
     match corner {
         Some(q) => vec![me, scene.at(q), to],

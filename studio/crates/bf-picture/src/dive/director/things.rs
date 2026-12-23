@@ -294,7 +294,10 @@ impl Show<'_> {
                     if let Some(j) = open.iter().position(|o| o.who == *by && o.what == what) {
                         let o = open.remove(j);
                         // (with its fighter, or with the one it is on)
-                        let with = played[..i].iter().rev().take_while(|b| b.sn == e.sn && b.beat == e.beat);
+                        let with = played[..i]
+                            .iter()
+                            .rev()
+                            .take_while(|b| b.sn == e.sn && b.beat == e.beat);
                         let out = with
                             .filter_map(|b| match b.what {
                                 What::Out { who, .. } if !booms => Some(who),

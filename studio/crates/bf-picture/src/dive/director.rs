@@ -320,7 +320,9 @@ impl<'m> Show<'m> {
             self.brings(me, one, move_art, &log, &blows, &stood, &mut does);
         }
         let first = does.iter().map(|d| d.struck.min(d.t)).fold(one, f64::min);
-        let start = walked.first().map_or(first - RING_ON.1, |s| s.t.1.min(first) - RING_ON.0);
+        let start = walked
+            .first()
+            .map_or(first - RING_ON.1, |s| s.t.1.min(first) - RING_ON.0);
         let before = self.acts.last().map_or(f64::NEG_INFINITY, |a| a.t_one + ONE_AT_A_TIME);
         self.acts.push(Act {
             sn: turn.sn,
@@ -363,7 +365,10 @@ impl<'m> Show<'m> {
                 What::Block { who, by, .. } if by == me && who != me => (who, 0),
                 _ => continue,
             };
-            match blows.iter_mut().find(|b| b.who == who && (b.beat - e.beat).abs() < 1e-6) {
+            match blows
+                .iter_mut()
+                .find(|b| b.who == who && (b.beat - e.beat).abs() < 1e-6)
+            {
                 Some(b) => b.dmg += dmg,
                 None => blows.push(Blow {
                     who,
@@ -569,7 +574,11 @@ impl<'m> Show<'m> {
             });
         }
         // (a wave is struck on its beat, whenever it gets to somebody)
-        let struck = if t > b.beat + 1e-6 && b.beat >= one - 1e-6 { b.beat } else { shows };
+        let struck = if t > b.beat + 1e-6 && b.beat >= one - 1e-6 {
+            b.beat
+        } else {
+            shows
+        };
         Some(Deed {
             t: shows,
             struck,
@@ -646,7 +655,10 @@ impl<'m> Show<'m> {
         let gap = self.gap_for(from, hit_from.unwrap_or((from.0 - 0.5, from.1 - 1.0)));
         let right = if gap.0 > from.0 { 1.0 } else { -1.0 };
         // (it slides to the end of its way first, faster than others do)
-        let slides = self.tracks[who].legs.last().map_or(t, |l| l.t.0 + SLIDES * (l.t.1 - l.t.0));
+        let slides = self.tracks[who]
+            .legs
+            .last()
+            .map_or(t, |l| l.t.0 + SLIDES * (l.t.1 - l.t.0));
         let leaves = slides.max(t + LEAVES);
         let way = (leaves, (t + LANDS).max(leaves + FLIES));
         let (_, lands) = self.jump(who, way, gap, false, |from| Jump {
@@ -687,7 +699,14 @@ impl<'m> Show<'m> {
                 if self.geo.on(c, r) || r >= h && beside {
                     continue;
                 }
-                let x = f64::from(c) + if c >= w { 0.35 } else if c < 0 { -0.35 } else { 0.0 };
+                let x = f64::from(c)
+                    + if c >= w {
+                        0.35
+                    } else if c < 0 {
+                        -0.35
+                    } else {
+                        0.0
+                    };
                 let y = f64::from(r) + if r >= h { 0.35 } else { 0.1 };
                 let (gx, gy) = (x - q.0, y - q.1);
                 let d = dmath::hypot(gx, gy);

@@ -411,11 +411,7 @@ fn hive(fx: &mut Fx, s: &Shown) {
         let way = if dmath::sin(a) > 0.0 { -1.0 } else { 1.0 };
         let mut one = Tool::new(Place::facing(q, 0.0));
         one.slab(
-            &[
-                (-1.0 * way * u, 2.0 * u),
-                (-7.0 * way * u, 9.0 * u),
-                (3.0 * way * u, 8.0 * u),
-            ],
+            &[(-way * u, 2.0 * u), (-7.0 * way * u, 9.0 * u), (3.0 * way * u, 8.0 * u)],
             [226.0, 240.0, 250.0],
         )
         .oval((0.0, 0.0), 7.4 * u, 4.8 * u, GOLD)
@@ -586,6 +582,12 @@ mod tests {
         Geo::of(&StageMap::parse(&vec!["#".repeat(w.into()); h.into()]).unwrap())
     }
 
+    /// The whole of `geo`, as the line-up shows it.
+    fn whole(geo: &Geo) -> View {
+        let (x, y, _) = geo.whole();
+        geo.view((x, y, 1.0), (0.0, 0.0))
+    }
+
     /// The smallest and the largest stages there are.
     fn stages() -> [Geo; 4] {
         [(5, 5), (7, 7), LARGEST[0], LARGEST[1]].map(full)
@@ -661,7 +663,7 @@ mod tests {
     fn every_sign_and_thing_shows_on_every_size_of_stage() {
         let mut tiny = Vec::new();
         for geo in stages() {
-            let (view, bare) = (geo.view(geo.whole(), (0.0, 0.0)), Sheet::boards(&geo));
+            let (view, bare) = (whole(&geo), Sheet::boards(&geo));
             let all =
                 (on_a_ball().into_iter().map(|w| (true, w))).chain(on_the_floor().into_iter().map(|w| (false, w)));
             for (on, what) in all {
@@ -683,7 +685,7 @@ mod tests {
     fn what_floats_over_a_head_keeps_off_its_health_bar() {
         let mut in_it = Vec::new();
         for geo in stages() {
-            let (view, bare) = (geo.view(geo.whole(), (0.0, 0.0)), Sheet::black(&geo));
+            let (view, bare) = (whole(&geo), Sheet::black(&geo));
             for what in on_a_ball().iter().take(7) {
                 let low = |i: u32| {
                     let s = there(&geo, &view, what, true, 0.7 * f64::from(i) + 0.1);
@@ -703,7 +705,7 @@ mod tests {
     #[test]
     fn a_block_of_ice_bursts_when_it_is_over() {
         let geo = full((6, 6));
-        let (view, bare) = (geo.view(geo.whole(), (0.0, 0.0)), Sheet::black(&geo));
+        let (view, bare) = (whole(&geo), Sheet::black(&geo));
         let ice = |k: f64, over: f64| {
             let s = Shown {
                 k,

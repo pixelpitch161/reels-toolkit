@@ -461,6 +461,9 @@ impl Track {
     }
 }
 
+/// From when until when somebody goes: who, and where to, or with whom it changes places.
+type Way = ((f64, f64), usize, Result<P3, usize>);
+
 /// Every fighter's track through what `cues` play.
 fn tracks(cues: &Cues, geo: &Geo) -> Vec<Track> {
     let stand = |(c, r): (f64, f64)| {
@@ -475,7 +478,7 @@ fn tracks(cues: &Cues, geo: &Geo) -> Vec<Track> {
         })
         .collect();
     // who goes where, or changes places with whom
-    let mut ways: Vec<((f64, f64), usize, Result<P3, usize>)> = Vec::new();
+    let mut ways: Vec<Way> = Vec::new();
     for a in &cues.acts {
         ways.extend(a.steps.iter().map(|s| (s.t, a.who, Ok(on(s.to)))));
         for d in &a.does {
@@ -1279,8 +1282,9 @@ mod tests {
     use bf_dive::play::run;
     use bf_dive::record::Match;
     use bf_dive::setup::{Pick, Setup};
-    use bf_dive::stage::{LARGEST, READY, StageMap};
+    use bf_dive::stage::READY;
 
+    use super::super::geo::tests::own;
     use super::*;
 
     /// What the picture plays of `m`.
@@ -1307,8 +1311,7 @@ mod tests {
         }
     }
 
-    /// Fights of every kind, on every ready stage, the plain ones and the largest of one's own, at slow, usual and fast
-    /// tempos.
+    /// Fights of every kind, on every ready stage, the plain one and one's own at the limits, at slow, usual and fast tempos.
     fn fights() -> &'static [Filmed] {
         static ALL: OnceLock<Vec<Filmed>> = OnceLock::new();
         ALL.get_or_init(|| {
@@ -1320,12 +1323,8 @@ mod tests {
                 (MatchKind::FreeForAll, vec![1; 6]),
                 (MatchKind::Teams, vec![3, 3]),
             ];
-            let own = LARGEST.map(|(w, h)| {
-                let rows = vec!["#".repeat(usize::from(w)); usize::from(h)];
-                Pick::Own(StageMap::parse(&rows).unwrap())
-            });
             let stages: Vec<Pick> = (READY.iter().map(|r| Pick::Ready(r.key)))
-                .chain(own)
+                .chain(own().into_iter().map(Pick::Own))
                 .chain([Pick::Plain])
                 .collect();
             let mut out = Vec::new();
@@ -1428,13 +1427,19 @@ mod tests {
             for o in f.cues.outs.iter().filter(|o| o.lands < f.last_bar()) {
                 all += 1;
                 let b = Body::ball(tracks[o.who].at(o.lands));
-                if !shows(&f.at(o.lands), &b, LOW_FOOT) {
+                let view = f.at(o.lands);
+                if !shows(&view, &b, LOW_FOOT) {
+                    let s = view.1.stood(&b, view.0.y);
+                    let over = ((b.x - view.0.x).abs() - s.whole) * s.px;
                     bad.push(format!(
-                        "{} at {:.2}: {} {b:.0?}, {:.2?}",
+                        "{} at {:.2}: {} at {:.0?}, {over:.0} px over the side, rows {:.0} to {:.0}, {:.2?}",
                         f.name,
                         o.lands,
                         o.who,
-                        f.at(o.lands).0
+                        (b.x, b.y),
+                        s.top,
+                        s.foot,
+                        view.0
                     ));
                 }
             }

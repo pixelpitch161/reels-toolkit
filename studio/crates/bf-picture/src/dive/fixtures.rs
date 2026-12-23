@@ -5,9 +5,9 @@ use std::sync::{Arc, OnceLock};
 use bf_core::rng::Generator;
 use bf_dive::clock::Clock;
 use bf_dive::kit::KITS;
+use bf_dive::kit::Slot;
 use bf_dive::lineup::{Kind, Start};
 use bf_dive::record::Match;
-use bf_dive::kit::Slot;
 use bf_dive::record::Play;
 use bf_dive::setup::{Pick, Setup};
 use bf_dive::stage::{StageMap, that_fit};
@@ -78,7 +78,9 @@ fn own(i: usize) -> Pick {
         // one square at each end, bridges to them
         2 => &[".######.", "########", "#=####=#", "########", ".######."],
         3 => &["#..####..#", "==######==", "#..####..#", "...####...", "....=....."],
-        _ => &["####....", "###=....", "########", "########", "....=###", "....####", "....=...", "....####"],
+        _ => &[
+            "####....", "###=....", "########", "########", "....=###", "....####", "....=...", "....####",
+        ],
     };
     Pick::Own(StageMap::parse(rows).expect("a stage"))
 }
@@ -133,7 +135,14 @@ pub(crate) fn staged(m: &'static Match) -> Staged {
 /// The six recorded fights, [`many`] and [`everywhere`], staged.
 pub(crate) fn all() -> &'static [Staged] {
     static ALL: OnceLock<Vec<Staged>> = OnceLock::new();
-    ALL.get_or_init(|| recorded().iter().chain(many()).chain(everywhere()).map(staged).collect())
+    ALL.get_or_init(|| {
+        recorded()
+            .iter()
+            .chain(many())
+            .chain(everywhere())
+            .map(staged)
+            .collect()
+    })
 }
 
 /// Every eighth of [`all`], for what takes longer to look at.
@@ -161,7 +170,9 @@ pub(crate) fn moves() -> &'static [(&'static str, Slot, &'static Staged, u32)] {
                 };
                 let mut played = turns().filter(|(s, a)| its(s, a.sn));
                 let hits = played.clone().find(|(_, a)| a.does.iter().any(|d| hits(&d.what)));
-                let (s, a) = hits.or_else(|| played.next()).unwrap_or_else(|| panic!("{name} {slot:?}"));
+                let (s, a) = hits
+                    .or_else(|| played.next())
+                    .unwrap_or_else(|| panic!("{name} {slot:?}"));
                 (name, slot, s, a.sn)
             })
             .collect()

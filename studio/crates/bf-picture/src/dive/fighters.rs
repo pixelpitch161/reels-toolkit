@@ -217,7 +217,13 @@ impl Fighters {
                 list[i - 1].t1 = list[i - 1].t1.min(list[i].t0);
             }
         }
-        let gone = |f: usize| cues.extras.carries.iter().find(|c| c.who == f).and_then(|c| c.way.first());
+        let gone = |f: usize| {
+            cues.extras
+                .carries
+                .iter()
+                .find(|c| c.who == f)
+                .and_then(|c| c.way.first())
+        };
         let mut fs = Fighters {
             geo: *geo,
             beat,
@@ -338,7 +344,11 @@ impl Fighters {
 
     /// What fighter `f`'s life adds to its ball at `t`, in pose `p`: nothing on its way into the crowd.
     fn living(&self, f: usize, t: f64, p: &Pose) -> Living {
-        if p.lift < 0.0 { Living::default() } else { self.life.at(f, t) }
+        if p.lift < 0.0 {
+            Living::default()
+        } else {
+            self.life.at(f, t)
+        }
     }
 
     /// Fighter `f`'s ball at `t` as [`Fighters::ball3`], lifted as it is drawn.
@@ -369,7 +379,11 @@ impl Fighters {
                 let (a, b, e) = (sq_f(*a), sq_f(*b), ease(u));
                 Pose {
                     // (it stands on the boards again once it is there)
-                    lift: if u < 1.0 { 9.0 * self.geo.k() * dmath::sin(u * dmath::PI) } else { 0.0 },
+                    lift: if u < 1.0 {
+                        9.0 * self.geo.k() * dmath::sin(u * dmath::PI)
+                    } else {
+                        0.0
+                    },
                     ..stand((lerp(a.0, b.0, e), lerp(a.1, b.1, e)))
                 }
             }
@@ -383,7 +397,11 @@ impl Fighters {
             How::Arc { from, to, lift, turns } => {
                 let (a, b, e) = (sq_f(*from), sq_f(*to), ease(u));
                 Pose {
-                    lift: if u < 1.0 { lift * ch * dmath::sin(u * dmath::PI) } else { 0.0 },
+                    lift: if u < 1.0 {
+                        lift * ch * dmath::sin(u * dmath::PI)
+                    } else {
+                        0.0
+                    },
                     angle: turns * dmath::TAU * u,
                     grounded: *lift == 0.0,
                     ..stand((lerp(a.0, b.0, e), lerp(a.1, b.1, e)))
@@ -702,7 +720,10 @@ mod tests {
                     core += u32::from(ball.tint.is_some_and(|t| t[0] > TINT) && alone);
                     let (sx, sy) = ball.squash.unwrap_or((1.0, 1.0));
                     let small = 0.88 - 1e-9..=1.12 + 1e-9;
-                    assert!(small.contains(&sx) && small.contains(&sy), "{who} at {now:.2}: {sx:.2}, {sy:.2}");
+                    assert!(
+                        small.contains(&sx) && small.contains(&sy),
+                        "{who} at {now:.2}: {sx:.2}, {sy:.2}"
+                    );
                     seen += 1;
                 }
                 assert!(core <= 2, "{core} frames of core flash");

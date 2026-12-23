@@ -10,12 +10,21 @@ use super::{ONE_AT_A_TIME, near};
 /// Which fight, for a failure's words.
 fn of(s: &Staged) -> String {
     let m = s.m;
-    format!("{:?} of {} seed {} at {:.0} bpm", m.kind, m.fighters.len(), m.seed, m.clock.bpm)
+    format!(
+        "{:?} of {} seed {} at {:.0} bpm",
+        m.kind,
+        m.fighters.len(),
+        m.seed,
+        m.clock.bpm
+    )
 }
 
 /// The fights that are won at least a bar before the line-up comes back: no other is ever made into a video.
 fn made() -> impl Iterator<Item = &'static Staged> {
-    let in_time = |s: &&Staged| s.m.ko().is_some_and(|o| o.beat <= 4.0 * (f64::from(s.m.clock.bars) - 2.0));
+    let in_time = |s: &&Staged| {
+        s.m.ko()
+            .is_some_and(|o| o.beat <= 4.0 * (f64::from(s.m.clock.bars) - 2.0))
+    };
     all().iter().filter(in_time)
 }
 
@@ -34,23 +43,44 @@ fn every_strike_lands_on_its_beat() {
         let (m, beat) = (s.m, s.m.clock.beat());
         for turn in m.turns.iter().filter(|t| matches!(t.play, Play::Move(_))) {
             let what = format!("{} turn {}", of(s), turn.sn);
-            let act = s.cues.acts.iter().find(|a| a.sn == turn.sn).unwrap_or_else(|| panic!("{what}: an act"));
+            let act = s
+                .cues
+                .acts
+                .iter()
+                .find(|a| a.sn == turn.sn)
+                .unwrap_or_else(|| panic!("{what}: an act"));
             assert_eq!(act.who, turn.who);
-            assert!(same(act.t_one, m.clock.at(turn.hit())), "{what}: struck at {}", act.t_one);
+            assert!(
+                same(act.t_one, m.clock.at(turn.hit())),
+                "{what}: struck at {}",
+                act.t_one
+            );
             assert!(act.t_start < act.t_one, "{what}: starts at {}", act.t_start);
             struck += 1;
             // the steps
             let log = || m.log.iter().filter(|e| e.sn == turn.sn);
             let steps: Vec<(f64, Sq)> = log()
                 .filter_map(|e| match e.what {
-                    What::Move { who, to, how: Way::Step } if who == turn.who && e.beat < turn.hit() => Some((m.clock.at(e.beat), to)),
+                    What::Move {
+                        who,
+                        to,
+                        how: Way::Step,
+                    } if who == turn.who && e.beat < turn.hit() => Some((m.clock.at(e.beat), to)),
                     _ => None,
                 })
                 .collect();
-            assert_eq!(steps.iter().map(|s| s.1).collect::<Vec<_>>(), act.steps.iter().map(|s| s.to).collect::<Vec<_>>(), "{what}");
+            assert_eq!(
+                steps.iter().map(|s| s.1).collect::<Vec<_>>(),
+                act.steps.iter().map(|s| s.to).collect::<Vec<_>>(),
+                "{what}"
+            );
             let mut free = f64::NEG_INFINITY;
             for (step, (t, _)) in act.steps.iter().zip(&steps) {
-                assert!(step.t.0 >= free - 1e-6 && step.t.1 > step.t.0 && step.t.1 < act.t_one, "{what}: {:?}", act.steps);
+                assert!(
+                    step.t.0 >= free - 1e-6 && step.t.1 > step.t.0 && step.t.1 < act.t_one,
+                    "{what}: {:?}",
+                    act.steps
+                );
                 free = step.t.1;
                 stepped += 1;
                 moved += usize::from(!same(step.t.1, *t));
@@ -58,17 +88,32 @@ fn every_strike_lands_on_its_beat() {
             // the hits
             for e in log() {
                 let who = match e.what {
-                    What::Hurt { who, by: Some(by), from: Cause::Hit | Cause::Flam, .. } if by == turn.who && who != by => who,
+                    What::Hurt {
+                        who,
+                        by: Some(by),
+                        from: Cause::Hit | Cause::Flam,
+                        ..
+                    } if by == turn.who && who != by => who,
                     What::Block { who, by, .. } if by == turn.who && who != by => who,
                     _ => continue,
                 };
                 let (t, shows) = (m.clock.at(e.beat), s.cues.shows(who, m.clock.at(e.beat)));
                 let on = |d: &&super::Deed| match &d.what {
-                    Did::Hit { who: w, .. } | Did::Threw { who: w, .. } | Did::Swapped(w) => *w == who && same(d.t, shows),
+                    Did::Hit { who: w, .. } | Did::Threw { who: w, .. } | Did::Swapped(w) => {
+                        *w == who && same(d.t, shows)
+                    }
                     _ => false,
                 };
-                assert!(act.does.iter().any(|d| on(&d)), "{what}: the hit on {who} at beat {} shows at {shows:.3}: {:?}", e.beat, act.does);
-                assert!(shows >= t - 1e-6 && shows < t + 1.3 * beat, "{what}: on {who} at {t:.3} shows at {shows:.3}");
+                assert!(
+                    act.does.iter().any(|d| on(&d)),
+                    "{what}: the hit on {who} at beat {} shows at {shows:.3}: {:?}",
+                    e.beat,
+                    act.does
+                );
+                assert!(
+                    shows >= t - 1e-6 && shows < t + 1.3 * beat,
+                    "{what}: on {who} at {t:.3} shows at {shows:.3}"
+                );
                 late += usize::from(shows > t + 1e-6);
             }
             for d in &act.does {
@@ -79,11 +124,18 @@ fn every_strike_lands_on_its_beat() {
         for w in s.cues.acts.windows(2) {
             assert!(w[0].t_one < w[1].t_one);
             let first = w[1].does.iter().map(|d| d.struck).fold(w[1].t_one, f64::min);
-            assert!(w[1].t_start >= w[0].t_one + ONE_AT_A_TIME * beat - 1e-6 || w[1].t_start >= first - 0.13 * beat, "{}", of(s));
+            assert!(
+                w[1].t_start >= w[0].t_one + ONE_AT_A_TIME * beat - 1e-6 || w[1].t_start >= first - 0.13 * beat,
+                "{}",
+                of(s)
+            );
         }
     }
     eprintln!("{struck} strikes, {stepped} steps, {moved} on another beat, {late} hits shown later");
-    assert!(struck > 9000 && moved * 25 < stepped, "{struck} strikes, {moved} of {stepped} steps moved");
+    assert!(
+        struck > 9000 && moved * 25 < stepped,
+        "{struck} strikes, {moved} of {stepped} steps moved"
+    );
 }
 
 /// Everybody gets to every square the record has it on, in that order, and is there when it goes on from it; nobody ever
@@ -118,7 +170,10 @@ fn everybody_ends_where_the_record_has_it() {
                     continue;
                 }
                 let t = m.clock.at(next) - 0.95 * beat;
-                let pose = s.fighters.pose(f, t).unwrap_or_else(|| panic!("{}: {f} at beat {next}", of(s)));
+                let pose = s
+                    .fighters
+                    .pose(f, t)
+                    .unwrap_or_else(|| panic!("{}: {f} at beat {next}", of(s)));
                 assert!(
                     (pose.c - f64::from(on[i].1.c)).abs() < 1e-6 && (pose.r - f64::from(on[i].1.r)).abs() < 1e-6,
                     "{}: fighter {f} before beat {next} is at {:?}, not on {:?}",
@@ -139,7 +194,12 @@ fn everybody_ends_where_the_record_has_it() {
                     let far = (a.0 - b.0).abs().max((a.1 - b.1).abs());
                     let limit = if in_no_time(m, f, t) { f64::INFINITY } else { 0.62 };
                     quickest = quickest.max(if limit.is_finite() { far } else { 0.0 });
-                    assert!(far <= limit, "{}: fighter {f} jumps {far:.2} squares at {t:.3} (beat {:.2})", of(s), t / beat);
+                    assert!(
+                        far <= limit,
+                        "{}: fighter {f} jumps {far:.2} squares at {t:.3} (beat {:.2})",
+                        of(s),
+                        t / beat
+                    );
                 }
                 was = now;
             }
@@ -183,13 +243,26 @@ fn who_is_out_is_in_the_crowds_hands() {
         assert_eq!(s.cues.outs.len(), m.outs.len(), "{}", of(s));
         for o in &m.outs {
             outs += 1;
-            let (x, what) = (s.cues.out(o.who).expect("its exit"), format!("{}: {} out at {}", of(s), o.who, o.beat));
+            let (x, what) = (
+                s.cues.out(o.who).expect("its exit"),
+                format!("{}: {} out at {}", of(s), o.who, o.beat),
+            );
             assert_eq!(x.by, o.by, "{what}");
             let t = m.clock.at(o.beat);
-            assert!(x.t >= t - 1e-6 && x.t <= t + 1.3 * beat && x.lands > x.t && x.lands < x.t + 2.0 * beat, "{what}: {x:?}");
-            assert!(s.fighters.pose(o.who, x.lands - 0.01).is_some_and(|p| !p.grounded), "{what} still flies");
+            assert!(
+                x.t >= t - 1e-6 && x.t <= t + 1.3 * beat && x.lands > x.t && x.lands < x.t + 2.0 * beat,
+                "{what}: {x:?}"
+            );
+            assert!(
+                s.fighters.pose(o.who, x.lands - 0.01).is_some_and(|p| !p.grounded),
+                "{what} still flies"
+            );
             let to = s.fighters.pose(o.who, x.lands - 1e-6).expect("a pose");
-            assert!(!s.geo.holds(s.geo.tc(to.c, to.r)), "{what}: lands on the stage at {:?}", (to.c, to.r));
+            assert!(
+                !s.geo.holds(s.geo.tc(to.c, to.r)),
+                "{what}: lands on the stage at {:?}",
+                (to.c, to.r)
+            );
             for t in [x.lands + 1e-6, x.lands + 1.0, 60.9] {
                 assert!(s.fighters.pose(o.who, t).is_none(), "{what}: stands at {t}");
             }
@@ -198,23 +271,44 @@ fn who_is_out_is_in_the_crowds_hands() {
                 let held = crowd.balls(t).iter().filter(|b| b.0 == o.who).count();
                 assert_eq!(held, usize::from(t > x.lands && t < last), "{what}: held at {t}");
             }
-            assert!(crowd.balls(x.lands - 0.05).iter().all(|b| b.0 != o.who), "{what}: held before it lands");
+            assert!(
+                crowd.balls(x.lands - 0.05).iter().all(|b| b.0 != o.who),
+                "{what}: held before it lands"
+            );
             // nothing of it but that
             for thing in s.cues.extras.things.iter().filter(|t| on(t, o.who)) {
                 let until = thing.k.over();
-                let flares = matches!(thing.what, Kind::Burst | Kind::Sparks | Kind::Ring | Kind::Glow | Kind::Stars);
-                assert!(until <= x.t + if flares { 1.4 } else { 0.5 } * beat, "{what} at {:.3}: {thing:?}", x.t);
+                let flares = matches!(
+                    thing.what,
+                    Kind::Burst | Kind::Sparks | Kind::Ring | Kind::Glow | Kind::Stars
+                );
+                assert!(
+                    until <= x.t + if flares { 1.4 } else { 0.5 } * beat,
+                    "{what} at {:.3}: {thing:?}",
+                    x.t
+                );
             }
             for a in &s.cues.acts {
-                let last = a.steps.iter().map(|s| s.t.1).fold(if a.plays == Plays::Nothing { 0.0 } else { a.t_one }, f64::max);
+                let last = a
+                    .steps
+                    .iter()
+                    .map(|s| s.t.1)
+                    .fold(if a.plays == Plays::Nothing { 0.0 } else { a.t_one }, f64::max);
                 assert!(a.who != o.who || last <= x.t + 1e-6, "{what}: plays until {last}");
                 let its = |d: &&super::Deed| matches!(&d.what, Did::Hit { who, .. } | Did::Threw { who, .. } | Did::Swapped(who) if *who == o.who);
-                assert!(a.does.iter().filter(its).all(|d| d.t <= x.t + 1e-6), "{what}: hit again");
+                assert!(
+                    a.does.iter().filter(its).all(|d| d.t <= x.t + 1e-6),
+                    "{what}: hit again"
+                );
             }
         }
         if let Some(side) = m.winner {
             let left = s.places.on_stage(60.0);
-            assert!(!left.is_empty() && left.iter().all(|&(f, _)| m.fighters[f].side == side), "{}: {left:?}", of(s));
+            assert!(
+                !left.is_empty() && left.iter().all(|&(f, _)| m.fighters[f].side == side),
+                "{}: {left:?}",
+                of(s)
+            );
         }
     }
     assert!(outs > 900, "{outs} outs");
@@ -252,9 +346,15 @@ fn says(s: &Staged, f: usize, sign: Sign, t: f64) -> f64 {
         Sign::Hug => thing(|k| matches!(k, Kind::Glow)),
         Sign::Small => {
             let sizes = e.sizes.iter().filter(|z| z.0 == f);
-            sizes.map(|z| if z.1.at(t) < 0.95 { 1.0 } else { 0.0 }).fold(0.0, f64::max)
+            sizes
+                .map(|z| if z.1.at(t) < 0.95 { 1.0 } else { 0.0 })
+                .fold(0.0, f64::max)
         }
-        Sign::Mark => e.spots.iter().map(|x| x.k.at(t) * f64::from(at(s, f, t, (x.x.at(t), x.y.at(t))))).fold(0.0, f64::max),
+        Sign::Mark => e
+            .spots
+            .iter()
+            .map(|x| x.k.at(t) * f64::from(at(s, f, t, (x.x.at(t), x.y.at(t)))))
+            .fold(0.0, f64::max),
         Sign::Skank => {
             let Some(pose) = s.fighters.pose(f, t) else { return 0.0 };
             let beside = |q: Sq| (f64::from(q.c) - pose.c).abs().max((f64::from(q.r) - pose.r).abs()) < 1.6;
@@ -266,7 +366,11 @@ fn says(s: &Staged, f: usize, sign: Sign, t: f64) -> f64 {
 
 /// 1 when fighter `f` is at `(c, r)` at `t`.
 fn at(s: &Staged, f: usize, t: f64, (c, r): (f64, f64)) -> u8 {
-    u8::from(s.fighters.pose(f, t).is_some_and(|p| (p.c - c).abs() < 0.2 && (p.r - r).abs() < 0.2))
+    u8::from(
+        s.fighters
+            .pose(f, t)
+            .is_some_and(|p| (p.c - c).abs() < 0.2 && (p.r - r).abs() < 0.2),
+    )
 }
 
 /// Every sign the record puts on somebody is seen on it all the while, and is gone when the record ends it.
@@ -294,8 +398,16 @@ fn every_sign_shows_until_it_goes() {
             }
             let what = format!("{}: {sign:?} on {who} from beat {} to {until}", of(s), e.beat);
             // (some take a moment to come up)
-            for b in [0.6, 1.5, 4.0, 9.0].map(|d| e.beat + d).into_iter().filter(|&b| b < until - 0.05) {
-                assert!(says(s, who, sign, b * beat) > 0.3, "{what}: at beat {b} it shows {}", says(s, who, sign, b * beat));
+            for b in [0.6, 1.5, 4.0, 9.0]
+                .map(|d| e.beat + d)
+                .into_iter()
+                .filter(|&b| b < until - 0.05)
+            {
+                assert!(
+                    says(s, who, sign, b * beat) > 0.3,
+                    "{what}: at beat {b} it shows {}",
+                    says(s, who, sign, b * beat)
+                );
             }
             // gone soon after, unless it has come up again
             // (other things light the edges of squares too)
@@ -345,10 +457,24 @@ fn everything_set_up_ends() {
         }
         let cells = e.cells.iter().map(|c| (&c.k, c.sq));
         for (k, sq) in cells {
-            assert!(k.over() <= end + 0.6 * beat && k.0.windows(2).all(|w| w[0].0 <= w[1].0), "{}: {sq:?} {k:?}", of(s));
-            assert!(s.geo.on(i32::from(sq.c), i32::from(sq.r)), "{}: {sq:?} is lit off the stage", of(s));
+            assert!(
+                k.over() <= end + 0.6 * beat && k.0.windows(2).all(|w| w[0].0 <= w[1].0),
+                "{}: {sq:?} {k:?}",
+                of(s)
+            );
+            assert!(
+                s.geo.on(i32::from(sq.c), i32::from(sq.r)),
+                "{}: {sq:?} is lit off the stage",
+                of(s)
+            );
         }
-        for (a, b, q) in e.walls.iter().map(|w| (w.t.0, w.t.1, w.sq)).chain(e.wet.iter().copied()).chain(e.holes.iter().copied()) {
+        for (a, b, q) in e
+            .walls
+            .iter()
+            .map(|w| (w.t.0, w.t.1, w.sq))
+            .chain(e.wet.iter().copied())
+            .chain(e.holes.iter().copied())
+        {
             assert!(a < b && b <= end + 1e-6, "{}: {q:?} from {a} to {b}", of(s));
         }
         let mut log: Vec<_> = m.log.iter().collect();
@@ -365,12 +491,20 @@ fn everything_set_up_ends() {
                     is(&t.what)
                         && match &t.at {
                             Place::On(f) => Some(*f) == on,
-                            Place::At(c, r) => at.is_some_and(|q| near((c.at(x.beat * beat), r.at(x.beat * beat))) == q),
+                            Place::At(c, r) => {
+                                at.is_some_and(|q| near((c.at(x.beat * beat), r.at(x.beat * beat))) == q)
+                            }
                         }
                 });
                 its.map(|t| t.k.clone()).collect::<Vec<_>>()
             };
-            let cells = |of: &dyn Fn(Sq) -> bool| e.cells.iter().filter(|c| of(c.sq)).map(|c| c.k.clone()).collect::<Vec<_>>();
+            let cells = |of: &dyn Fn(Sq) -> bool| {
+                e.cells
+                    .iter()
+                    .filter(|c| of(c.sq))
+                    .map(|c| c.k.clone())
+                    .collect::<Vec<_>>()
+            };
             let (name, keys) = match what {
                 Plant::Pop { on } => ("pop", thing(|k| matches!(k, Kind::Plunger), Some(*on), None)),
                 Plant::Chord { on } => ("chord", thing(|k| matches!(k, Kind::Chord), Some(*on), None)),
@@ -393,12 +527,19 @@ fn everything_set_up_ends() {
             }
             let shows = |b: f64| keys.iter().map(|k| k.at(b * beat)).fold(0.0, f64::max);
             let what = format!("{}: the {name} of {by} from beat {} to {until}", of(s), x.beat);
-            for b in [0.8, 2.0, 6.0].map(|d| x.beat + d).into_iter().filter(|&b| b < until - 0.1) {
+            for b in [0.8, 2.0, 6.0]
+                .map(|d| x.beat + d)
+                .into_iter()
+                .filter(|&b| b < until - 0.1)
+            {
                 assert!(shows(b) > 0.3, "{what} shows {} at {b}", shows(b));
             }
             // (its own things: of a cell more may be lit by something else)
             if matches!(name, "pop" | "chord" | "coil" | "kettle" | "hive" | "spout") {
-                let its: Vec<_> = keys.iter().filter(|k| k.0[0].0 <= (x.beat + 1.0) * beat && k.over() > x.beat * beat).collect();
+                let its: Vec<_> = keys
+                    .iter()
+                    .filter(|k| k.0[0].0 <= (x.beat + 1.0) * beat && k.over() > x.beat * beat)
+                    .collect();
                 // (what is left at the K.O. goes once that one is in the crowd)
                 let late = if ends.is_some() { 1.0 } else { 3.0 };
                 assert!(its.iter().any(|k| k.over() <= (until + late) * beat), "{what}: {its:?}");
@@ -422,11 +563,17 @@ fn every_move_is_staged() {
         let (a, b) = (act.t_start - 1e-6, act.t_one + 2.0 * beat);
         let e = &s.cues.extras;
         let starts = |t: f64| (a..b).contains(&t);
-        let does = act.does.iter().any(|d| hits(&d.what) || !matches!(d.what, Did::Marked(_)));
+        let does = act
+            .does
+            .iter()
+            .any(|d| hits(&d.what) || !matches!(d.what, Did::Marked(_)));
         let more = e.things.iter().any(|t| starts(t.k.0[0].0)) || e.cells.iter().any(|c| starts(c.k.0[0].0));
         let ways = e.jumps.iter().any(|j| j.who == act.who && starts(j.t.0));
         if !(does || more || ways) {
-            empty.push(format!("{name} {slot:?} ({})", bf_dive::record::move_name(m, act.who, slot)));
+            empty.push(format!(
+                "{name} {slot:?} ({})",
+                bf_dive::record::move_name(m, act.who, slot)
+            ));
         }
     }
     assert!(empty.is_empty(), "nothing shows of {empty:?}");
