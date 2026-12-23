@@ -208,7 +208,7 @@ pub enum Command {
     },
     /// Draw the page a Bar Fight of `draft`'s settings and pair is fought on with `seed`, before its first turn (design
     /// 8.2): the page as printed, its cover in ink, each side's balls on their spots in its colour. One
-    /// `Event::PagePreview`, 360 x 320.
+    /// `Event::PagePreview`, 360 x 196.
     PagePreview {
         r#gen: Gen,
         draft: Draft,

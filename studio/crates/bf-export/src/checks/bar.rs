@@ -5,7 +5,7 @@
 //! | Check | Passes when |
 //! | --- | --- |
 //! | [`hits_on_grid`] | every hit lands on the beat grid: a shot's on the one or an eighth note of its turn's hit bar, damage left in an earlier turn on its turn's aim |
-//! | [`ko_in_window`] | the K.O. counts between 0:49 and 0:53 (on the one of its turn, as the story counts it) |
+//! | [`ko_in_window`] | the K.O. counts between 0:48.5 and 0:53.5 (on the one of its turn, as the story counts it) |
 //!
 //! Both read the match alone and only take notes: a render cannot change a match, so a fail says what is off, and
 //! the video is made anyway ([`super::never_stop`]). The shared checks run on the page and the sound as on a boxing
@@ -100,7 +100,7 @@ pub fn hits_on_grid(m: &Match) -> CheckResult {
     CheckResult::new(GRID, worst.is_none(), summary, &numbers)
 }
 
-/// The K.O.-window check: the K.O. of the match `m` counts between 0:49 and 0:53 ([`KO_WINDOW`], both ends in), at
+/// The K.O.-window check: the K.O. of the match `m` counts between 0:48.5 and 0:53.5 ([`KO_WINDOW`], both ends in), at
 /// the time the story counts it ([`bf_story::bar_story`]: the one of its turn, or its aim where damage left earlier
 /// made the K.O. there). Notes only.
 ///

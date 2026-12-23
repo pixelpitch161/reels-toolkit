@@ -1,0 +1,661 @@
+//! When the thing of each of the 200 attacks leaves and on which beats its wind-up strikes: the table behind
+//! [`super::leaves`] and [`super::gestures`], fighter by fighter in the kits' order. The beats are those of the shows'
+//! designs and of the strikes that sound with them; an attack whose design gives its thing no time of its own leaves
+//! by its path.
+
+use super::{A1, A1N, A2, A2N, A3, A3N, A4, A4N, Row, Wind};
+
+/// The table: a row a fighter.
+#[rustfmt::skip]
+pub(super) const WINDS: [Row; 50] = [
+    Row {
+        fighter: "TRUMPET",
+        winds: [
+            // Valve combo
+            Wind::from(&[A1, A2, A3], A4),
+            // FANFARE
+            Wind::from(&[A1, A2, A3, A4], A4),
+            // DOUBLE TONGUE
+            Wind::from(&[A1, A3, A3N], A4N),
+            // HIGH C
+            Wind::from(&[A1], A4N),
+        ],
+    },
+    Row {
+        fighter: "CORNET",
+        winds: [
+            // Plunger mute
+            Wind::from(&[A1, A2, A3], A4),
+            // WA-WA
+            Wind::from(&[A1, A1N, A2, A2N], A4),
+            // DERBY HAT
+            Wind::from(&[A2, A3], A4),
+            // STOP-TIME
+            Wind::from(&[A1, A2, A3, A4], A4),
+        ],
+    },
+    Row {
+        fighter: "FLUGELHORN",
+        winds: [
+            // Wingbeat
+            Wind::from(&[A1, A2, A3], A4),
+            // FLANKING CALL
+            Wind::from(&[A1, A2], A4),
+            // FEATHER SHOWER
+            Wind::from(&[A1, A3], A4N),
+            // TAKE WING
+            Wind::from(&[A1], A4N),
+        ],
+    },
+    Row {
+        fighter: "BASS TRUMPET",
+        winds: [
+            // Hammer throw
+            Wind::from(&[A1, A2, A3], A4),
+            // VALKYRIE RIDE
+            Wind::from(&[A1, A2, A3], A4),
+            // SHIELD CHARGE
+            Wind::from(&[A1, A2, A3, A4], A4N),
+            // SPLITTING THE ANVIL
+            Wind::from(&[A2, A3], A4N),
+        ],
+    },
+    Row {
+        fighter: "MELLOPHONE",
+        winds: [
+            // Slapback
+            Wind::from(&[A2, A3], A3N),
+            // HORNS UP
+            Wind::from(&[A1, A2, A3], A4),
+            // PRESS BOX
+            Wind::from(&[A1, A1N, A2, A2N, A3], A4N),
+            // STADIUM ECHO
+            Wind::from(&[A1, A2, A3, A4], A4N),
+        ],
+    },
+    Row {
+        fighter: "HORN",
+        winds: [
+            // Flamethrower
+            Wind::from(&[A2, A3], A4),
+            // STOPPED HORN
+            Wind::from(&[A1, A2, A3, A4], A4),
+            // HORN RIP
+            Wind::from(&[A2, A4], A4N),
+            // FLASHOVER
+            Wind::from(&[A1, A3], A4N),
+        ],
+    },
+    Row {
+        fighter: "TROMBONE",
+        winds: [
+            // Slide lance
+            Wind::from(&[A2, A3], A4N),
+            // SAD TROMBONE
+            Wind::from(&[A1, A2, A3, A4], A4N),
+            // POWER SLIDE
+            Wind::from(&[A2, A3], A4N),
+            // PEDAL TONE
+            Wind::from(&[A2, A3, A4], A4N),
+        ],
+    },
+    Row {
+        fighter: "TUBA",
+        winds: [
+            // The bell
+            Wind::from(&[A2N, A3, A4], A4),
+            // OOMPAH
+            Wind::from(&[A1, A2], A4),
+            // BRASS WALL
+            Wind::from(&[A1, A2, A3, A4], A4),
+            // SUBSONIC
+            Wind::from(&[A1, A2, A3], A4N),
+        ],
+    },
+    Row {
+        fighter: "EUPHONIUM",
+        winds: [
+            // Bell mortar
+            Wind::from(&[A2, A3], A3),
+            // MARCHING ORDERS
+            Wind::from(&[A1, A2, A3], A3),
+            // IDENTITY CRISIS
+            Wind::by_path(&[A1, A2]),
+            // NOT A TUBA
+            Wind::from(&[A2, A3], A4),
+        ],
+    },
+    Row {
+        fighter: "BARITONE HORN",
+        winds: [
+            // Triad
+            Wind::from(&[A1, A2, A3], A4N),
+            // INVERSION
+            Wind::from(&[A1, A2, A3], A4N),
+            // SUSPENSION
+            Wind::from(&[A1], A4),
+            // NOT A EUPHONIUM
+            Wind::from(&[A2, A3, A4], A4N),
+        ],
+    },
+    Row {
+        fighter: "SOUSAPHONE",
+        winds: [
+            // Drill set
+            Wind::from(&[A1, A2, A3], A4),
+            // HORN FLASH
+            Wind::from(&[A1, A2, A3], A4),
+            // DOUBLE TIME
+            Wind::from(&[A1, A2, A3, A3N, A4], A4N),
+            // COMPANY FRONT
+            Wind::from(&[A1, A2, A3], A4N),
+        ],
+    },
+    Row {
+        fighter: "OPHICLEIDE",
+        winds: [
+            // Keyed serpent
+            Wind::from(&[A1, A2, A2N], A3),
+            // SHED SKIN
+            Wind::from(&[A1, A2, A3], A4),
+            // CONSTRICT
+            Wind::from(&[A1, A2, A3], A4),
+            // THE SERPENT
+            Wind::from(&[A1, A2, A4], A4),
+        ],
+    },
+    Row {
+        fighter: "FLUTE",
+        winds: [
+            // Crystal cobra
+            Wind::by_path(&[A1]),
+            // FLUTTER TONGUE
+            Wind::by_path(&[A1, A2, A3]),
+            // SNAKE DANCE
+            Wind::by_path(&[A1]),
+            // PICCOLO
+            Wind::by_path(&[A1, A2, A3]),
+        ],
+    },
+    Row {
+        fighter: "PICCOLO",
+        winds: [
+            // Piercing note
+            Wind::from(&[A1, A1N, A2], A2N),
+            // TRILL
+            Wind::by_path(&[A1, A2, A3]),
+            // OVER THE BAND
+            Wind::by_path(&[A1, A2, A3]),
+            // GLASS SHATTER
+            Wind::by_path(&[A1]),
+        ],
+    },
+    Row {
+        fighter: "CLARINET",
+        winds: [
+            // Twelfth jump
+            Wind::from(&[A1], A2),
+            // SQUEAK
+            Wind::by_path(&[A1, A1N, A2, A3, A3N]),
+            // CLARION
+            Wind::by_path(&[A1, A2]),
+            // RHAPSODY
+            Wind::by_path(&[A1]),
+        ],
+    },
+    Row {
+        fighter: "BASS CLARINET",
+        winds: [
+            // Endpin anchor
+            Wind::by_path(&[A1, A2]),
+            // SLAP TONGUE
+            Wind::from(&[A1, A2, A3], A4N),
+            // MULTIPHONICS
+            Wind::by_path(&[A1, A2, A3]),
+            // LIGHTS OUT
+            Wind::by_path(&[A1, A2, A3]),
+        ],
+    },
+    Row {
+        fighter: "CONTRABASS CLARINET",
+        winds: [
+            // Foghorn
+            Wind::by_path(&[A1]),
+            // FOG BANK
+            Wind::by_path(&[A1, A2, A3]),
+            // MOTORBOAT
+            Wind::by_path(&[A1, A2, A3]),
+            // SHIP’S HORN
+            Wind::from(&[A1, A1N, A2, A2N, A4], A3),
+        ],
+    },
+    Row {
+        fighter: "OBOE",
+        winds: [
+            // Tuning A
+            Wind::by_path(&[A1]),
+            // DOUBLE REED
+            Wind::by_path(&[A1, A2, A3]),
+            // ENDLESS NOTE
+            Wind::by_path(&[A1]),
+            // ILL WIND
+            Wind::by_path(&[A1]),
+        ],
+    },
+    Row {
+        fighter: "ENGLISH HORN",
+        winds: [
+            // The swan
+            Wind::by_path(&[A1]),
+            // RIVER OF TUONELA
+            Wind::by_path(&[A1]),
+            // STILL WATER
+            Wind::by_path(&[A1]),
+            // NEITHER ENGLISH NOR A HORN
+            Wind::by_path(&[A2, A3]),
+        ],
+    },
+    Row {
+        fighter: "BASSOON",
+        winds: [
+            // Tiptoe
+            Wind::from(&[A1], A2),
+            // STACCATO
+            Wind::by_path(&[A1, A2]),
+            // BOCAL HOOK
+            Wind::by_path(&[A1]),
+            // MOUNTAIN KING
+            Wind::by_path(&[A1]),
+        ],
+    },
+    Row {
+        fighter: "CONTRABASSOON",
+        winds: [
+            // U-bend
+            Wind::from(&[A1], A2),
+            // WATER KEY
+            Wind::by_path(&[A1]),
+            // HOT PIPES
+            Wind::by_path(&[A1, A2, A3]),
+            // FIVE AND A HALF METRES
+            Wind::by_path(&[A1]),
+        ],
+    },
+    Row {
+        fighter: "BAGPIPES",
+        winds: [
+            // Bag inflate
+            Wind::by_path(&[A1, A1N, A2]),
+            // WAR CRY
+            Wind::by_path(&[A1, A2, A3, A4]),
+            // HIGHLAND FLING
+            Wind::by_path(&[A1, A2]),
+            // BAG BURST
+            Wind::by_path(&[A1, A2, A3]),
+        ],
+    },
+    Row {
+        fighter: "SOPRANO SAX",
+        winds: [
+            // Hornet swarm
+            Wind::from(&[A1], A2),
+            // KICK THE HIVE
+            Wind::from(&[A1, A2, A3], A3),
+            // BUZZ OFF
+            Wind::from(&[A2, A3], A3),
+            // QUEEN
+            Wind::from(&[A1, A2], A3N),
+        ],
+    },
+    Row {
+        fighter: "ALTO SAX",
+        winds: [
+            // Spotlight solo
+            Wind::from(&[A1], A3),
+            // CONSTELLATION
+            Wind::from(&[A2, A3], A4),
+            // SATELLITE
+            Wind::from(&[A2, A3, A4], A4),
+            // LAST DANCE
+            Wind::by_path(&[A1, A2, A3]),
+        ],
+    },
+    Row {
+        fighter: "TENOR SAX",
+        winds: [
+            // Crowd pleaser
+            Wind::from(&[A1, A2], A4),
+            // WALK THE BAR
+            Wind::from(&[A1, A2], A3),
+            // SUBTONE
+            Wind::from(&[A1], A3N),
+            // STAGE DIVE
+            Wind::by_path(&[A1]),
+        ],
+    },
+    Row {
+        fighter: "BARI SAX",
+        winds: [
+            // Wrecking ball
+            Wind::from(&[A1, A2], A3),
+            // GROWL
+            Wind::from(&[A1, A2], A3N),
+            // SKANK
+            Wind::by_path(&[A1, A2, A3]),
+            // CABLE SNAP
+            Wind::from(&[A1, A2, A3, A4], A4),
+        ],
+    },
+    Row {
+        fighter: "BASS SAX",
+        winds: [
+            // Pad bumpers
+            Wind::from(&[A1], A3),
+            // FLIPPERS
+            Wind::by_path(&[A2, A2N]),
+            // MULTIBALL
+            Wind::from(&[A1, A3], A3),
+            // TILT
+            Wind::from(&[A1, A2, A3], A3),
+        ],
+    },
+    Row {
+        fighter: "SOPRILLO SAX",
+        winds: [
+            // Run rings (live wire)
+            Wind::from(&[A1], A3),
+            // YOUR OWN SIZE
+            Wind::from(&[A1, A2, A3], A4),
+            // SMALL WORLD
+            Wind::by_path(&[A1, A2, A3, A4]),
+            // 33 CENTIMETRES
+            Wind::by_path(&[A1, A3]),
+        ],
+    },
+    Row {
+        fighter: "SUB-CONTRABASS SAX",
+        winds: [
+            // 26 Hertz (lacquer)
+            Wind::from(&[A1, A2], A2N),
+            // 13 METRES
+            Wind::from(&[A1, A3], A3),
+            // WORLD RECORD
+            Wind::from(&[A1, A2, A3, A4], A4),
+            // 164 YEARS
+            Wind::from(&[A2, A3, A4], A4),
+        ],
+    },
+    Row {
+        fighter: "VIOLIN",
+        winds: [
+            // Bow blade
+            Wind::from(&[A1], A4),
+            // PIZZICATO
+            Wind::from(&[A1, A2], A4N),
+            // TREMOLO
+            Wind::from(&[A1, A3], A4),
+            // SCREECH
+            Wind::by_path(&[A1, A4]),
+        ],
+    },
+    Row {
+        fighter: "VIOLA",
+        winds: [
+            // Counting rests
+            Wind::from(&[A1, A2], A4),
+            // DOUBLE STOP
+            Wind::by_path(&[A1, A2]),
+            // MELODY AT LAST
+            Wind::from(&[A1], A3),
+            // VIOLA JOKE
+            Wind::from(&[A2, A3, A4], A4N),
+        ],
+    },
+    Row {
+        fighter: "CELLO",
+        winds: [
+            // The embrace
+            Wind::by_path(&[A1, A2, A3]),
+            // VIBRATO
+            Wind::from(&[A1, A2, A3], A4),
+            // PRELUDE
+            Wind::by_path(&[A1]),
+            // SWAN SONG
+            Wind::by_path(&[A1]),
+        ],
+    },
+    Row {
+        fighter: "CONTRABASS",
+        winds: [
+            // Walking bass
+            Wind::by_path(&[A1]),
+            // SLAP BASS
+            Wind::by_path(&[A1]),
+            // DOUBLE TIME
+            Wind::by_path(&[A1, A2, A2N]),
+            // THE ELEPHANT
+            Wind::by_path(&[A1, A2, A3]),
+        ],
+    },
+    Row {
+        fighter: "OCTOBASS",
+        winds: [
+            // Lever punch
+            Wind::from(&[A2, A3], A4),
+            // FOOT PEDAL
+            Wind::by_path(&[A1]),
+            // SEVEN LEVERS
+            Wind::by_path(&[A1]),
+            // BELOW HEARING
+            Wind::from(&[A2], A3),
+        ],
+    },
+    Row {
+        fighter: "HARP",
+        winds: [
+            // The strings
+            Wind::from(&[A1, A2], A4),
+            // PLUCK
+            Wind::by_path(&[A1]),
+            // ANGEL WINGS
+            Wind::by_path(&[A1]),
+            // 47 STRINGS
+            Wind::by_path(&[A1]),
+        ],
+    },
+    Row {
+        fighter: "UKULELE",
+        winds: [
+            // Surf’s up
+            Wind::by_path(&[A1]),
+            // CHUNK
+            Wind::from(&[A2, A3], A4),
+            // SPEED STRUM
+            Wind::from(&[A1, A2, A3], A4),
+            // UKE-NADO
+            Wind::from(&[A1, A2], A3),
+        ],
+    },
+    Row {
+        fighter: "ACOUSTIC",
+        winds: [
+            // Six-string rake
+            Wind::from(&[A1, A1N, A2, A2N, A3, A3N], A4),
+            // CAPO
+            Wind::from(&[A2, A3, A4], A4),
+            // FINGERPICK
+            Wind::from(&[A1, A2, A3], A4N),
+            // BIG STRUM
+            Wind::from(&[A1, A2], A3),
+        ],
+    },
+    Row {
+        fighter: "ELECTRIC",
+        winds: [
+            // Lightning riff
+            Wind::from(&[A1, A2, A3], A4N),
+            // DISTORTION
+            Wind::from(&[A1, A2, A3, A4], A4N),
+            // TAPPING
+            Wind::from(&[A1], A2),
+            // GUITAR SMASH
+            Wind::from(&[A1, A2, A3], A4N),
+        ],
+    },
+    Row {
+        fighter: "BASS GUITAR",
+        winds: [
+            // Pick toss
+            Wind::from(&[A1, A2], A3N),
+            // FRET SLIDE
+            Wind::from(&[A1, A1N, A2, A2N, A3, A3N, A4], A4N),
+            // HEADSTOCK SWING
+            Wind::from(&[A1, A2], A4N),
+            // SLINGSHOT
+            Wind::from(&[A1, A3], A4N),
+        ],
+    },
+    Row {
+        fighter: "DRUMS",
+        winds: [
+            // Drumhead rings
+            Wind::from(&[A1, A2, A3, A4], A4),
+            // DRUM ROLL
+            Wind::from(&[A1, A3], A4),
+            // CRASH CYMBAL
+            Wind::from(&[A1, A1N, A2, A2N], A3),
+            // DOUBLE KICK
+            Wind::from(&[A1, A2, A3, A4], A3),
+        ],
+    },
+    Row {
+        fighter: "SNARE DRUM",
+        winds: [
+            // Paradiddle
+            Wind::from(&[A1, A2, A3], A3N),
+            // FLAM
+            Wind::from(&[A1, A2, A3], A3N),
+            // RIMSHOT
+            Wind::from(&[A1, A3], A2),
+            // BUZZ ROLL
+            Wind::from(&[A1], A4),
+        ],
+    },
+    Row {
+        fighter: "BASS DRUM",
+        winds: [
+            // Steamroller
+            Wind::from(&[A1, A2, A3], A3N),
+            // HEARTBEAT
+            Wind::from(&[A1, A2, A3, A4], A2),
+            // DRUM ROLL
+            Wind::from(&[A1, A2, A3, A4], A4),
+            // 1812 OVERTURE
+            Wind::from(&[A1], A4),
+        ],
+    },
+    Row {
+        fighter: "TIMPANI",
+        winds: [
+            // Two kettles
+            Wind::from(&[A1, A2, A3, A4], A4),
+            // PEDAL SLIDE
+            Wind::from(&[A1, A2, A3, A4], A2),
+            // CROSS-STICKING
+            Wind::from(&[A1, A2, A3], A4),
+            // FULL SET
+            Wind::from(&[A1, A2, A3, A4], A3),
+        ],
+    },
+    Row {
+        fighter: "MARIMBA",
+        winds: [
+            // Mallet run
+            Wind::from(&[A1, A2, A3], A3N),
+            // TREMOLO
+            Wind::from(&[A1, A2, A3], A4),
+            // DEAD STROKE
+            Wind::from(&[A1, A2], A2),
+            // FIVE OCTAVES
+            Wind::from(&[A1, A2, A3], A3),
+        ],
+    },
+    Row {
+        fighter: "PIANO",
+        winds: [
+            // Piano roll
+            Wind::from(&[A2], A3),
+            // SUSTAIN
+            Wind::from(&[A1, A2, A3], A2),
+            // GLISSANDO
+            Wind::from(&[A2, A3], A4),
+            // 88 KEYS
+            Wind::from(&[A1, A2, A3], A4N),
+        ],
+    },
+    Row {
+        fighter: "ORGAN",
+        winds: [
+            // The pipes
+            Wind::from(&[A1, A2, A3], A3N),
+            // CATHEDRAL
+            Wind::from(&[A1, A2, A3], A3),
+            // PULL ALL STOPS
+            Wind::from(&[A1, A2, A3, A4], A4),
+            // TOCCATA
+            Wind::from(&[A1], A2),
+        ],
+    },
+    Row {
+        fighter: "ACCORDION",
+        winds: [
+            // Bellows bite
+            Wind::from(&[A1, A2], A2N),
+            // POLKA
+            Wind::from(&[A1, A2, A3], A4),
+            // SQUEEZEBOX
+            Wind::from(&[A1, A2, A3, A4], A3),
+            // FULL BELLOWS
+            Wind::from(&[A1, A2], A3),
+        ],
+    },
+    Row {
+        fighter: "SYNTH",
+        winds: [
+            // Patch cables
+            Wind::from(&[A1, A2, A3], A4),
+            // LFO
+            Wind::from(&[A1, A2, A3, A4], A2),
+            // SAWTOOTH
+            Wind::from(&[A1, A2, A3, A4], A2),
+            // WHITE NOISE
+            Wind::from(&[A1, A2], A3),
+        ],
+    },
+    Row {
+        fighter: "TURNTABLES",
+        winds: [
+            // The ring is the record
+            Wind::from(&[A1, A2, A3, A4], A4),
+            // SCRATCH
+            Wind::from(&[A1, A2, A3], A2),
+            // REWIND
+            Wind::from(&[A1, A2], A4),
+            // BASS DROP
+            Wind::from(&[A1, A2, A3], A4N),
+        ],
+    },
+    Row {
+        fighter: "VOICE",
+        winds: [
+            // Karaoke line
+            Wind::from(&[A1], A2),
+            // DOO-WOP
+            Wind::by_path(&[A2, A4]),
+            // WORD STEPS
+            Wind::by_path(&[A1, A2, A3]),
+            // MIC DROP
+            Wind::by_path(&[A1]),
+        ],
+    },
+];
