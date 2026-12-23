@@ -4,7 +4,7 @@
 //! The music reads a match as it reads a boxing fight ([`BarSound`]): a recording of boxing's shape (each side's HP,
 //! a tenth of its total so 1000 reads as boxing's 100, at every frame from the first aim to the K.O.; a `hit` event
 //! for every hit of one side on the other; the `ko` event), a show whose times are the match's (its clock's bars,
-//! the fight from the first aim in bar 1, the two victory bars after the K.O., timed by [`victory_bar`] as the winner
+//! the fight from the first aim, the clock's first bar after its lead-in, the two victory bars after the K.O., timed by [`victory_bar`] as the winner
 //! card is) and the turns ([`BarScore`]). Every time and the tempo come from the match's clock, never from the fight
 //! file's tempo, which the clock was snapped from.
 //!
@@ -19,9 +19,9 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use bf_barfight::kit::{Form, Landing, Level};
+use bf_barfight::time::{VICTORY_BARS, ko_turns, victory_bar};
 use bf_barfight::world::StatusKind;
-use bf_barfight::time::{VICTORY_BARS, victory_bar};
-use bf_barfight::{BarError, Match, Play, Setup, Side};
+use bf_barfight::{BarError, HitKind, Match, Play, Setup, Side};
 use bf_core::event::{Event, Value};
 use bf_core::fightfile::{FightFile, Game};
 use bf_core::grid::Grid;
@@ -40,9 +40,6 @@ use crate::registry::name_status;
 use crate::soundtrack::{SoundBuild, make_parts, panic_text, player, theme_of};
 use crate::themes::{self, Theme};
 use crate::{composed_parts, composer2};
-
-/// When the match gets loud, seconds: the turns that aim from here on play at 1, from the second on at 2.
-const LOUD_AT: [f64; 2] = [34.0, 42.0];
 
 /// The instruments whose blow is a light tap, and those whose blow has a boom under it ([`Weight`]); every other's is
 /// a middling one. By the instrument, so that a harp and a tuba are never one sound.
@@ -109,7 +106,7 @@ impl BarSound {
                 "the match has no K.O., so it has no soundtrack; fight another seed".to_string(),
             ));
         };
-        let mut grid = Grid::with_fight_bar(m.clock.bpm, fight_bar(m));
+        let mut grid = Grid::with_fight_bar(m.clock.bpm, m.clock.lead as usize);
         if grid.n_bars != m.clock.bars as usize || (grid.bar - m.clock.bar).abs() > 1e-9 {
             return Err(ContentError::Sound(format!(
                 "the match's clock ({} bars of {:.4} s) is not a video's at its tempo ({} of {:.4} s)",
@@ -147,24 +144,13 @@ impl BarSound {
     }
 }
 
-/// The bar the match's music fights from: the first turn's aim (0 where the video starts in it, 1 where the line-up has
-/// a bar of its own before it).
-fn fight_bar(m: &Match) -> usize {
-    m.turns.first().map_or(1, |t| bar_of(m, t.t_aim))
-}
-
-/// The bar of the clock of `m` that starts at `t`.
-fn bar_of(m: &Match, t: f64) -> usize {
-    (t / m.clock.bar).round().max(0.0) as usize
-}
-
 /// The turns of the match `m` as the score reads them (its `victory` is left to [`BarSound::of`]).
 ///
 /// The line-up is each ball's side in the order the balls take their turns: the opening side's first, then turn
 /// and turn about. A turn's ramp is its place on the technique ramp: 0 at the first turn, rising to 1 at the
-/// third-to-last turn before the first turn of the K.O. window (`clock.ko_turns()[0]`), then 1 through the K.O.
+/// third-to-last turn before the first turn of the K.O. window ([`ko_turns`]), then 1 through the K.O.
 pub fn bar_score(m: &Match) -> BarScore {
-    let ramp = |n: u32| match m.clock.ko_turns().first() {
+    let ramp = |n: u32| match ko_turns(&m.clock).first() {
         // turn `first - 3` is the third-to-last before the window: (n - 1) / (first - 4) reaches 1 there
         Some(&first) if first > 4 => (f64::from(n.saturating_sub(1)) / f64::from(first - 4)).clamp(0.0, 1.0),
         _ => 1.0,
@@ -194,7 +180,7 @@ pub fn bar_score(m: &Match) -> BarScore {
             };
             BarTurn {
                 side: t.side.index() as u8,
-                aim_bar: bar_of(m, t.t_aim),
+                aim_bar: m.clock.aim_bar(t.n) as usize,
                 level,
                 // the first special of its level on a side, and every last resort
                 event: level == Some(3)
@@ -207,7 +193,7 @@ pub fn bar_score(m: &Match) -> BarScore {
                 }),
                 tail: call.as_ref().map_or(Tail::Dry, tail),
                 blows: blows(m, t, call.as_ref()),
-                loud: LOUD_AT.iter().filter(|&&at| t.t_aim >= at - 1e-6).count() as u8,
+                loud: t.loud,
                 ramp: ramp(t.n),
             }
         })
@@ -245,21 +231,29 @@ fn blows(m: &Match, t: &bf_barfight::Turn, call: Option<&Call>) -> Vec<Blow> {
     let side = |ball: usize| m.balls.get(ball).map_or(t.side, |b| b.side).index() as u8;
     let mut out: Vec<Blow> = Vec::new();
     for h in &t.hits {
-        let left = h.from_turn != t.n;
-        let force = if left { Force::GoesOff } else { Force::Again };
+        // (a record written before the kinds were kept has the turn alone to tell what was left earlier)
+        let force = if h.from_turn == t.n { force(h.kind) } else { Force::GoesOff };
+        // a blow thrown back is struck by the side whose dome threw it
+        let by = match h.kind {
+            HitKind::ThrownBack => 1 - side(h.ball),
+            _ => side(h.by),
+        };
         let blow = match out.iter_mut().find(|b| same(b.t, h.t)) {
             Some(b) => b,
             None => {
                 out.push(Blow {
                     t: h.t,
                     force,
-                    by: side(h.by),
+                    by,
                     pops: 0,
                     dome: true,
                 });
                 out.last_mut().expect("just pushed")
             }
         };
+        if strength(force) > strength(blow.force) {
+            (blow.force, blow.by) = (force, by);
+        }
         blow.pops += u8::from(h.popped);
         blow.dome &= h.shielded;
     }
@@ -282,12 +276,37 @@ fn blows(m: &Match, t: &bf_barfight::Turn, call: Option<&Call>) -> Vec<Blow> {
         });
     }
     out.sort_by(|a, b| a.t.total_cmp(&b.t));
-    // the shot's first blow on a ball is the blow; a thing that sticks saves half of it up
+    // the shot's first blow on a ball is the blow, whatever reached the ball; a thing that sticks saves half of it up
     let sticks = call.is_some_and(|c| tail(c) == Tail::Ticks);
-    if let Some(first) = out.iter_mut().find(|b| b.force == Force::Again) {
+    let own = |b: &&mut Blow| !matches!(b.force, Force::GoesOff | Force::Cover);
+    if let Some(first) = out.iter_mut().find(own) {
         first.force = if sticks { Force::Sticks } else { Force::Full };
     }
     out
+}
+
+/// What a hit is to the ear, by why the ball was hit; the first of a shot is its full blow.
+fn force(kind: HitKind) -> Force {
+    match kind {
+        HitKind::Own | HitKind::Piece | HitKind::Glance | HitKind::Jump | HitKind::ThrownBack => Force::Again,
+        HitKind::Ring | HitKind::Splash => Force::Rolling,
+        HitKind::FlyOn(_) => Force::FlyOn,
+        HitKind::Chord(notes) => Force::Together(notes),
+        HitKind::GoesOff => Force::GoesOff,
+    }
+}
+
+/// Which of the hits that land at one moment gives the blow its sound: the highest.
+fn strength(force: Force) -> u8 {
+    match force {
+        Force::Full => 6,
+        Force::Again => 5,
+        Force::FlyOn => 4,
+        Force::Together(_) => 3,
+        Force::GoesOff => 2,
+        Force::Rolling | Force::Sticks => 1,
+        Force::Cover => 0,
+    }
 }
 
 /// The small moments of the match `m`: specials that are ready, balls that freeze and thaw, and the lead changing
@@ -493,7 +512,7 @@ fn band(theme: &Theme, ff: &FightFile) -> Result<Box<dyn Bed>, ContentError> {
 pub fn bar_opening(m: &Match, ff: &FightFile) -> Result<OpeningTimes, ContentError> {
     let theme = bar_theme(ff)?;
     let bed = band(theme, ff)?;
-    let grid = Grid::with_fight_bar(m.clock.bpm, fight_bar(m));
+    let grid = Grid::with_fight_bar(m.clock.bpm, m.clock.lead as usize);
     let clock = composer2::performer::Clock {
         s16: grid.s16,
         swung: &|s| bed.swung(s),
@@ -622,7 +641,7 @@ pub(crate) mod tests {
     pub(crate) fn ko_match(ff: &FightFile, from: u64) -> Match {
         (from..from + 200)
             .map(|seed| bar_match(ff, seed).expect("a Bar Fight"))
-            .find(|m| m.ko_turn.is_some_and(|n| m.clock.ko_turns().contains(&n)))
+            .find(|m| m.ko_turn.is_some_and(|n| ko_turns(&m.clock).contains(&n)))
             .expect("a K.O. in the window within 200 seeds")
     }
 

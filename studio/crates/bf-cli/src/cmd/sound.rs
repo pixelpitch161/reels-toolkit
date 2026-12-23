@@ -273,7 +273,7 @@ fn blows_line(heard: &BarHeard) -> String {
 }
 
 /// A Bar Fight's K.O. as `sound` reports it, or None where the match `m` has none: its line ("the K.O. of turn 13
-/// counts at 52.87 s, landed at 53.37 s: inside the K.O. window (49 to 53 s)") and its keys of the JSON (`ko_turn`,
+/// counts at 52.87 s, landed at 53.37 s: inside the K.O. window (48.5 to 53.5 s)") and its keys of the JSON (`ko_turn`,
 /// `t_ko`, `t_ko_landed`, `ko_window` and `in_ko_window`). The turn is the one the fight cards name
 /// ([`crate::ko_turn`]); the K.O. counts when the story counts it ([`bf_story::bar_story`], as the render's
 /// K.O.-window check does: on the one of its turn, or at the aim where damage left earlier went off and made it), and
@@ -358,7 +358,7 @@ mod tests {
     #[test]
     fn a_bar_fights_ko_is_judged_by_when_it_counts() {
         let window = |counts: f64, landed: f64, place: &str| {
-            format!("counts at {counts:.2} s, landed at {landed:.2} s: {place} the K.O. window (49 to 53 s)")
+            format!("counts at {counts:.2} s, landed at {landed:.2} s: {place} the K.O. window (48.5 to 53.5 s)")
         };
         // CORNET's damage left on a ball in turn 13 goes off at turn 14's aim, 51.47 s, and makes the K.O. there: it
         // counts then, inside the window, and it is turn 13's, whose shot left the damage
@@ -370,12 +370,12 @@ mod tests {
             "seed 171's K.O. goes off at turn 14's aim"
         );
         let aim = m.clock.t_aim(14);
-        assert!((49.0..=53.0).contains(&aim), "{aim}");
+        assert!((48.5..=53.5).contains(&aim), "{aim}");
         let (line, keys) = ko_report(&m).expect("a K.O.");
         assert_eq!(line, format!("the K.O. of turn 13 {}", window(aim, aim, "inside")));
         assert_eq!(
             keys,
-            json!({"ko_turn": 13, "t_ko": aim, "t_ko_landed": aim, "ko_window": [49.0, 53.0], "in_ko_window": true})
+            json!({"ko_turn": 13, "t_ko": aim, "t_ko_landed": aim, "ko_window": [48.5, 53.5], "in_ko_window": true})
         );
         // the sample's seed 75: the K.O. counts on turn 13's one, inside the window, though its last pop lands two
         // eighths later, after it
@@ -390,7 +390,7 @@ mod tests {
         assert_eq!(line, format!("the K.O. of turn 13 {}", window(one, landed, "inside")));
         assert_eq!(
             keys,
-            json!({"ko_turn": 13, "t_ko": one, "t_ko_landed": landed, "ko_window": [49.0, 53.0], "in_ko_window": true})
+            json!({"ko_turn": 13, "t_ko": one, "t_ko_landed": landed, "ko_window": [48.5, 53.5], "in_ko_window": true})
         );
         // seed 3's counts on turn 12's one, before the window, though its last pop lands inside it; seed 12's on turn
         // 14's one, after it
@@ -410,7 +410,7 @@ mod tests {
             );
         }
         assert!(
-            (49.0..=53.0).contains(&sample(3).t_ko.expect("a K.O.")),
+            (48.5..=53.5).contains(&sample(3).t_ko.expect("a K.O.")),
             "seed 3's pop lands in the window"
         );
         // a seed with no K.O. has no report

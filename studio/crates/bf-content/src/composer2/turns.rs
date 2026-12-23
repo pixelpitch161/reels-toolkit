@@ -103,9 +103,10 @@ pub fn write_turns(
         backing: [None, None],
     };
     let mut parts = writer::write_parts(&brief);
-    // only the shooter's side, in its own turn's bars (the opening, VS too, ends in the opening bar)
+    // only the shooter's side, in its own turn's bars; the opening (VS too) has the video's first bar to itself, so the
+    // first turn's tune starts in its hit bar
     for (k, part) in parts.iter_mut().enumerate() {
-        part.retain(|n| plan.tune(bar_of(n.s)) == Some(k));
+        part.retain(|n| bar_of(n.s) > 0 && plan.tune(bar_of(n.s)) == Some(k));
     }
     let clock = Clock { s16: grid.s16, swung };
     let team = |k: usize| score.lineup.iter().filter(|&&side| usize::from(side) == k).count();
@@ -512,7 +513,7 @@ mod tests {
         let m = ko_match(&ff, 1);
         let mut sound = BarSound::of(&m).expect("the match's sound");
         let ko_turn = m.ko_turn.expect("a K.O. turn");
-        let first = m.clock.ko_turns()[0];
+        let first = bf_barfight::time::ko_turns(&m.clock)[0];
         let opener = sound.score.lineup[0];
         let aims = |n: u32| (m.clock.t_aim(n) / m.clock.bar).round() as usize;
         let side = |n: u32| if n % 2 == 1 { opener } else { 1 - opener };

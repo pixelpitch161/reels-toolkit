@@ -231,15 +231,6 @@ fn write(state: &mut Vec<Spot>, d: &Draw, piece: &CoverPiece, turn: usize) {
     });
 }
 
-/// The special the turn fired, by its kit: `None` for any other play.
-pub(crate) fn special_of(m: &Match, turn: &Turn) -> Option<&'static bf_barfight::kit::Special> {
-    let Play::Special { level, .. } = &turn.play else {
-        return None;
-    };
-    let kit = bf_barfight::kit::kit(&m.names[turn.side.index()])?;
-    kit.specials.iter().find(|s| s.level == *level)
-}
-
 /// The turn's special's form (for a copy, the form it fired back): `None` for any other play.
 pub(crate) fn form_of(turn: &Turn) -> Option<Form> {
     match &turn.play {
@@ -248,24 +239,10 @@ pub(crate) fn form_of(turn: &Turn) -> Option<Form> {
     }
 }
 
-/// The rule the turn's trick bent: `None` for any other play (a copy fires what it copied, not a trick).
+/// The rule the turn's trick bent: `None` for any other play. A copy bent the rule of the trick it copied
+/// ([`Match::fired`]).
 pub(crate) fn trick_of(m: &Match, turn: &Turn) -> Option<Trick> {
-    (form_of(turn) == Some(Form::Trick))
-        .then(|| special_of(m, turn).and_then(|s| s.trick))
-        .flatten()
-}
-
-/// Whether the turn fired its fighter's normal attack: a shot, an opening shot, or the shot a shield or a cover fires.
-pub(super) fn fires_attack(turn: &Turn) -> bool {
-    matches!(
-        turn.play,
-        Play::Shot
-            | Play::Open
-            | Play::Special {
-                form: Form::Shield | Form::Cover,
-                ..
-            }
-    )
+    m.fired(turn.index()).and_then(|f| f.special.trick)
 }
 
 /// How big the turn's shots fly next to the fighter's own: a giant three times, the small pieces of a swarm, many shots
@@ -384,7 +361,7 @@ fn flights(d: &Draw, k: usize) -> Vec<Flight> {
             _ if from_hit && chained => Trail::Chain,
             other => other,
         };
-        let copies = if i == 0 && fires_attack(turn) {
+        let copies = if i == 0 && m.fires_attack(turn.index()) {
             look.count.max(1)
         } else {
             1

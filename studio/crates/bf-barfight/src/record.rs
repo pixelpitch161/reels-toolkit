@@ -6,6 +6,9 @@
 //!
 //! The search's record (`run(.., false)`) is the same but for what only the picture draws: its traces keep their
 //! contacts and no path, and it lists no bites, writes or marks. A story judged from either is the same.
+//!
+//! What a turn fired and where its blows land is asked of the record through [`crate::read`], not worked out again.
+//! A field added since the first records says in its notes what an older record reads as.
 
 use bf_core::fightfile::BarSettings;
 use serde::{Deserialize, Serialize};
@@ -14,7 +17,7 @@ use crate::Side;
 use crate::kit::{Form, Level};
 use crate::page::CoverPiece;
 use crate::shot::Trace;
-use crate::time::Clock;
+use crate::time::{Clock, loud_at};
 use crate::world::StatusKind;
 
 /// A whole match, from the line-up to the K.O. (or to the clock's last turn).
@@ -64,18 +67,18 @@ pub struct BallInfo {
     pub hp0: f64,
 }
 
-/// One turn: two bars. It aims in bar `2n` and its first hit lands on the one of bar `2n + 1`.
+/// One turn: two bars, the bar it aims in and the bar it hits in, whose one its first hit lands on.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Turn {
     /// Its number, from 1.
     pub n: u32,
-    /// Whose turn it is: the opener's on odd turns.
+    /// Whose turn it is.
     pub side: Side,
     /// The ball that shot: `None` where the side lost the turn or the match ended at its aim.
     pub ball: Option<usize>,
-    /// When it aims: the start of bar `2n`, where the damage left on balls goes off.
+    /// When it aims: the start of its aim bar, where the damage left on balls goes off.
     pub t_aim: f64,
-    /// When its first hit lands: the one of bar `2n + 1`.
+    /// When its first hit lands: the one of its hit bar.
     pub t_one: f64,
     /// When it ends, where the next turn aims.
     pub t_end: f64,
@@ -103,6 +106,58 @@ pub struct Turn {
     pub opened: bool,
     /// Whether the shot flew through a hole its side opened on purpose in an earlier turn and hit an enemy ball.
     pub through_hole: bool,
+    /// The least and the most HP the shot can take from the ball aimed at in this turn, before its blows' spread is
+    /// drawn: the sum of its planned blows there times `1 - SPREAD` and `1 + SPREAD` ([`crate::play::SPREAD`]), what a
+    /// dome will take left out, never capped at what the ball has. At or above the ball's HP, the least pops it for
+    /// certain and the most may. `None` where nothing was aimed at, and in a record written before it was kept.
+    #[serde(default)]
+    pub forecast: Option<[f64; 2]>,
+    /// How loud the match is at the turn's aim: 0 *f*, 1 *ff*, 2 *fff* ([`crate::time::loud_at`]). 0 in a record written
+    /// before it was kept.
+    #[serde(default)]
+    pub loud: u8,
+    /// The ball the side is hunting after the turn, and how many of its shots in a row hit it: the next one there adds a
+    /// note to the chord. It stands until the side's next turn, while its ball is in the match. `None` where the side
+    /// hunts none, and in a record written before it was kept.
+    #[serde(default)]
+    pub chord: Option<Chord>,
+}
+
+impl Turn {
+    /// Turn `n` of `side` on `clock` with nothing in it yet: the turn a side loses.
+    pub fn new(n: u32, side: Side, clock: &Clock) -> Turn {
+        Turn {
+            n,
+            side,
+            ball: None,
+            t_aim: clock.t_aim(n),
+            t_one: clock.t_one(n),
+            t_end: clock.t_end(n),
+            play: Play::Lost,
+            aim: None,
+            traces: Vec::new(),
+            hits: Vec::new(),
+            bites: Vec::new(),
+            writes: Vec::new(),
+            marks: Vec::new(),
+            status: Vec::new(),
+            hp: Vec::new(),
+            opened: false,
+            through_hole: false,
+            forecast: None,
+            loud: loud_at(clock.t_aim(n)),
+            chord: None,
+        }
+    }
+}
+
+/// A side's chord: shots of its own turns, one after the other, on one enemy ball.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Chord {
+    /// The ball.
+    pub ball: usize,
+    /// How many shots in a row have hit it, 1 or 2: the third closes the chord.
+    pub notes: u8,
 }
 
 /// What the shooter did with its turn.
@@ -141,7 +196,7 @@ pub struct Aim {
 }
 
 /// A hit on a ball.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Hit {
     /// When it landed: an eighth of its turn's hit bar, or the turn's aim for damage left earlier going off.
     pub t: f64,
@@ -163,6 +218,40 @@ pub struct Hit {
     pub x: f64,
     /// Where it landed, down the page.
     pub y: f64,
+    /// What the blow was worth: the HP it takes off a ball that has them, so `damage` on any ball it does not pop, more
+    /// on one it pops, and what it would have done where a dome took it. A pop shows this number. 0 in a record written
+    /// before it was kept.
+    #[serde(default)]
+    pub full: f64,
+    /// Why the ball was hit. [`HitKind::Own`] in a record written before it was kept.
+    #[serde(default)]
+    pub kind: HitKind,
+}
+
+/// Why a ball was hit: what every show, the band and the story tell a blow by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HitKind {
+    /// The shot itself: the ball it was aimed at, or met first, or a special struck by itself.
+    #[default]
+    Own,
+    /// The blast round the ball the shot hit reached it.
+    Ring,
+    /// One of the pieces a splitting shot broke into.
+    Piece,
+    /// The shot went on to it past the ball it hit before.
+    Glance,
+    /// A chain jumped to it.
+    Jump,
+    /// A crash's splash.
+    Splash,
+    /// What was left of a blow that popped the ball given here flew on to it.
+    FlyOn(usize),
+    /// The note that joins a chord: the side's second or third shot in a row on this ball (2 or 3).
+    Chord(u8),
+    /// A dome threw the blow back at its shooter.
+    ThrownBack,
+    /// Damage left on it earlier went off (a sticky shot's, a trap's).
+    GoesOff,
 }
 
 /// A bite out of the cover: every cover cell whose middle lies within `r` of (`x`, `y`) opens.
