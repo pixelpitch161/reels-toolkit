@@ -99,6 +99,11 @@ impl Layer {
         }
     }
 
+    /// Leaves `a` of it.
+    pub(super) fn fade(&mut self, a: f64) {
+        self.px.data.iter_mut().for_each(|v| *v *= a as f32);
+    }
+
     /// Lays it on anything where it was painted.
     pub(super) fn put<S: Surface + ?Sized>(&self, s: &mut S) {
         for (i, p) in self.px.data.chunks(4).enumerate().filter(|(_, p)| p[3] > 0.0) {
