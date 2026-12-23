@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use bf_barfight::time::ko_turns;
 use bf_barfight::{Match, Play, Turn};
 use bf_content::bar_match;
 use bf_picture::img::Rgb8;
@@ -79,7 +80,7 @@ fn run() -> Result<(), String> {
         None => {
             let mut found = None;
             turns::matches(&ff, 2000, |m, _| {
-                if m.ko_turn.is_some_and(|n| m.clock.ko_turns().contains(&n)) {
+                if m.ko_turn.is_some_and(|n| ko_turns(&m.clock).contains(&n)) {
                     found = Some(Arc::clone(m));
                 }
                 found.is_some()

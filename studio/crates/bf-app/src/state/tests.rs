@@ -2542,12 +2542,13 @@ fn game_change_redescribes() {
     assert!(sent(&fx).is_empty(), "{fx:?}");
 }
 
-/// A Bar Fight is never 25 bars, where no turn's first hit lands in the K.O. window (`bf_core::turns::fit_bars`): the
-/// desk's 25 bars is the 26-bar fight (the tempo slider stays where the owner left it), a typed tempo goes to the
-/// nearest bar count a Bar Fight is played at, and a file whose tempo snaps to 25 bars opens at the bar count the game
-/// plays it at. Boxing keeps its 25 bars.
+/// A Bar Fight is never played at 30 bars, where only one side could land the K.O. (`bf_barfight::time::fit_bars`): the
+/// desk's 30 bars is the 31-bar fight (the tempo slider stays where the owner left it), a typed tempo goes to the
+/// nearest bar count a Bar Fight is played at, and a file whose tempo snaps to 30 bars opens at the bar count the game
+/// plays it at. Boxing keeps its 30 bars.
 #[test]
-fn bar_fight_avoids_25_bars() {
+fn bar_fight_avoids_30_bars() {
+    use bf_barfight::time::{clock_at, ko_turns};
     use bf_core::turns::Clock;
 
     use crate::engine::convert::{draft_of, fight_file};
@@ -2555,42 +2556,39 @@ fn bar_fight_avoids_25_bars() {
 
     let mut s = ready();
     regame(&mut s, |d| d.game = Game::BarFight);
-    s.dispatch(Action::SetBars(26));
+    s.dispatch(Action::SetBars(31));
     let before = s.generation();
-    let fx = s.dispatch(Action::SetBars(25));
-    assert_eq!(s.vm.draft.bars, 25);
-    assert_eq!(s.generation(), before, "the 26-bar fight still");
+    let fx = s.dispatch(Action::SetBars(30));
+    assert_eq!(s.vm.draft.bars, 30);
+    assert_eq!(s.generation(), before, "the 31-bar fight still");
     assert!(sent(&fx).is_empty(), "{fx:?}");
     let d = s.vm.draft.clone();
-    assert_eq!((d.game_bars(), d.tempo_bpm()), (26, tempo_of(&d, 26)));
+    assert_eq!((d.game_bars(), d.tempo_bpm()), (31, tempo_of(&d, 31)));
     for bars in 24..=44 {
-        let ff = fight_file(&Draft { bars, ..d.clone() }).expect("a Bar Fight");
-        let clock = Clock::of_tempo(ff.tempo_bpm);
-        assert_eq!(clock.bars, if bars == 25 { 26 } else { bars });
-        assert!(!clock.ko_turns().is_empty(), "{bars} bars");
+        let draft = Draft { bars, ..d.clone() };
+        let ff = fight_file(&draft).expect("a Bar Fight");
+        let clock = clock_at(ff.tempo_bpm);
+        assert_eq!(clock.bars, draft.game_bars(), "the desk and the game agree at {bars}");
+        assert!(!ko_turns(&clock).is_empty(), "{bars} bars");
     }
-    // 24 bars is 94.4 bpm and 26 bars 102.3
-    assert_eq!(nearest_bars(&d, (24, 42), 97.0), 24);
-    assert_eq!(nearest_bars(&d, (24, 42), 99.0), 26);
-    // bf-barfight plays a 25-bar tempo at 24 bars below the 25-bar tempo (98.36 bpm), else at 26
+    // 30 bars is 118.03 bpm and 31 bars 121.97: a typed 118 bpm is played at 31, as a file of that tempo is
+    assert_eq!(nearest_bars(&d, (24, 42), 118.0), 31);
     let mut file = fight_file(&d).expect("a Bar Fight");
-    for (tempo, bars) in [(98.0, 24), (98.5, 26)] {
-        file.tempo_bpm = tempo;
-        assert_eq!(draft_of(&file, &file.to_toml()).bars, bars, "{tempo} bpm");
-    }
+    file.tempo_bpm = 118.0;
+    assert_eq!(draft_of(&file, &file.to_toml()).bars, 31);
 
     let boxing = Draft {
         game: Game::Boxing,
         ..d
     };
-    assert_eq!((boxing.game_bars(), nearest_bars(&boxing, (24, 42), 99.0)), (25, 25));
-    assert_eq!(Clock::of_tempo(fight_file(&boxing).expect("boxing").tempo_bpm).bars, 25);
-    (file.tempo_bpm, file.game, file.bar) = (98.0, Game::Boxing, BarSettings::DEFAULT);
-    assert_eq!(draft_of(&file, &file.to_toml()).bars, 25);
+    assert_eq!((boxing.game_bars(), nearest_bars(&boxing, (24, 42), 118.0)), (30, 30));
+    assert_eq!(Clock::of_tempo(fight_file(&boxing).expect("boxing").tempo_bpm).bars, 30);
+    (file.tempo_bpm, file.game, file.bar) = (118.0, Game::Boxing, BarSettings::DEFAULT);
+    assert_eq!(draft_of(&file, &file.to_toml()).bars, 30);
     regame(&mut s, |d| d.game = Game::Boxing);
     let before = s.generation();
-    s.dispatch(Action::SetBars(26));
-    assert_eq!(s.generation(), before + 1, "in boxing 25 and 26 bars are two fights");
+    s.dispatch(Action::SetBars(31));
+    assert_eq!(s.generation(), before + 1, "in boxing 30 and 31 bars are two fights");
 }
 
 /// The Mode row (design 8.1): flipping the game starts Balance and Find fights over for the game chosen. The handicap

@@ -16,6 +16,7 @@
 
 use std::sync::OnceLock;
 
+use bf_barfight::time::ko_turns;
 use bf_barfight::{Match, Side};
 use bf_core::dmath;
 use bf_core::roster::team_name;
@@ -244,7 +245,7 @@ impl Bill {
             names,
             inks: light,
             foot: if n == 4 { LONG_FOOT } else { EDGES[3] } + down,
-            numbered: m.clock.ko_turns().len() > 1,
+            numbered: ko_turns(&m.clock).len() > 1,
             painted: OnceLock::new(),
             before: OnceLock::new(),
         }

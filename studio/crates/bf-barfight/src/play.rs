@@ -34,18 +34,18 @@ use crate::flight::Path;
 use crate::geom::dist;
 use crate::kit::{Form, Level, Special};
 use crate::page::{BALL_R, CoverGrid, Owner, cover_pieces, spots};
-use crate::record::{Aim, BallInfo, Bite, Hit, Mark, Match, Play, Status, Turn, Unlock, Write};
+use crate::record::{Aim, BallInfo, Bite, Chord, Hit, HitKind, Mark, Match, Play, Status, Turn, Unlock, Write};
 use crate::setup::Setup;
 use crate::shot::{Planned, PlannedHit, Trace, share};
 use crate::special::SpecialCtx;
-use crate::time::{Clock, HP_SIDE, LOW_UNDER, LV2_AT, LV3_AT};
+use crate::time::{Clock, HP_SIDE, LOW_UNDER, LV2_AT, LV3_AT, ko_mean};
 use crate::world::{BallState, StatusKind, World, apply};
 
 /// Each team size's damage next to 3 a side's, the kits' reference (`TEAM[balls - 1]`), tuned in test matches
 /// (`examples/tune.rs`, Task 10): for each team size, the factor whose K.O.s fall most often on the clock's K.O. turn
 /// at the most bar counts and covers, the desk's cover first.
 pub const TEAM: [f64; 4] = [0.8, 1.05, 1.0, 1.05];
-/// The turn the kits' numbers are made to K.O. on: at 30 bars, the clock's K.O. turn.
+/// The turn the kits' numbers are made to K.O. on.
 const KO_TURN: f64 = 13.0;
 /// A weakened shooter's shot: this share of its numbers.
 const WEAK: f64 = 0.6;
@@ -55,13 +55,15 @@ const RING: f64 = 12.0;
 /// `1 + SPREAD` as the shot lands; the brain plans with the numbers before the draw. So the turns a side needs to
 /// pop a ball are no longer the same whole number in every match of a set-up (the balance's response is smooth).
 pub const SPREAD: f64 = 0.15;
+/// The notes of a chord: a side's third shot in a row on one ball closes it.
+const CHORD: u8 = 3;
 
-/// The multiplier on every shot's numbers for a match on `clock` with `balls` a side: `13 / clock.ko_mean()` (the
-/// kits' numbers are made for a K.O. on turn 13, at 30 bars) times `TEAM[balls - 1]`, a team size outside 1 to 4
+/// The multiplier on every shot's numbers for a match on `clock` with `balls` a side: 13 (the kits' numbers are made for
+/// a K.O. on turn 13) over the mean of the clock's K.O. turns, times `TEAM[balls - 1]`, a team size outside 1 to 4
 /// counting as the nearer end.
 pub fn scale(clock: &Clock, balls: u8) -> f64 {
     let n = usize::from(balls.clamp(BALLS.0, BALLS.1));
-    KO_TURN / clock.ko_mean() * TEAM[n - 1]
+    KO_TURN / ko_mean(clock) * TEAM[n - 1]
 }
 
 /// Plays the match `setup` makes: its record, with what only the picture draws (the traces' paths, the bites, the
@@ -113,6 +115,8 @@ struct Team {
     last: Option<&'static Special>,
     /// Whether it has opened cover on purpose.
     opened: bool,
+    /// The ball it is hunting ([`Turn::chord`]).
+    chord: Option<Chord>,
 }
 
 /// A hit of a plan as it lands: the hit (its place in the plan's hits), the HP it takes off, whether a dome took it
@@ -155,6 +159,7 @@ impl<'s> Fight<'s> {
             low_fired: false,
             last: None,
             opened: false,
+            chord: None,
         };
         let sides = [team(Side::A), team(Side::B)];
         let info = (balls.iter())
@@ -200,25 +205,7 @@ impl<'s> Fight<'s> {
         } else {
             self.m.opener.other()
         };
-        let mut turn = Turn {
-            n,
-            side,
-            ball: None,
-            t_aim: clock.t_aim(n),
-            t_one: clock.t_one(n),
-            t_end: clock.t_end(n),
-            play: Play::Lost,
-            aim: None,
-            traces: Vec::new(),
-            hits: Vec::new(),
-            bites: Vec::new(),
-            writes: Vec::new(),
-            marks: Vec::new(),
-            status: Vec::new(),
-            hp: Vec::new(),
-            opened: false,
-            through_hole: false,
-        };
+        let mut turn = Turn::new(n, side, clock);
         let over = if let Some(loser) = self.go_off(&mut turn) {
             turn.play = Play::Over;
             self.won(loser.other(), n, turn.t_aim);
@@ -229,6 +216,7 @@ impl<'s> Fight<'s> {
         // a stable sort: what happened at one time stays in the order it happened
         turn.status.sort_by(|a, b| a.t.total_cmp(&b.t));
         turn.hp = self.world.balls.iter().map(|b| b.hp).collect();
+        turn.chord = (self.sides[side.index()].chord).filter(|c| self.world.balls[c.ball].alive());
         self.m.turns.push(turn);
         over
     }
@@ -251,6 +239,7 @@ impl<'s> Fight<'s> {
                         damage: p.damage,
                         x: ball.x,
                         y: ball.y,
+                        kind: HitKind::GoesOff,
                     }],
                     ..Planned::default()
                 };
@@ -273,6 +262,8 @@ impl<'s> Fight<'s> {
                     shielded,
                     x: plan.hits[0].x,
                     y: plan.hits[0].y,
+                    full: p.damage,
+                    kind: HitKind::GoesOff,
                 });
                 if shielded {
                     turn.status.push(Status {
@@ -370,6 +361,7 @@ impl<'s> Fight<'s> {
     /// Lands `plan`, the shot of the ball `shooter` (step 4 of the module's notes), into `turn`, `form` the form of the
     /// special it fired: whether it won the match.
     fn land(&mut self, turn: &mut Turn, shooter: usize, mut plan: Planned, form: Option<Form>) -> bool {
+        turn.forecast = turn.aim.as_ref().map(|aim| forecast(&self.world, &plan, aim.ball));
         // each hit's spread, then each left damage's, in the plan's order (the module's notes)
         for h in &mut plan.hits {
             h.damage *= self.rng.uniform(1.0 - SPREAD, 1.0 + SPREAD);
@@ -427,8 +419,11 @@ impl<'s> Fight<'s> {
                 shielded: l.shielded,
                 x: h.x,
                 y: h.y,
+                full: h.damage,
+                kind: h.kind,
             });
         }
+        self.sides[s].chord = self.chord_after(side, turn);
         for &(ball, what) in &done.status {
             let t = match what {
                 // domes go up before the hits
@@ -454,6 +449,29 @@ impl<'s> Fight<'s> {
         };
         self.won(loser.other(), n, t_ko);
         true
+    }
+
+    /// The chord of `side` after its shot `turn`: a note more where the shot hit the chord's ball and left it in, the
+    /// third closing it; else a new one on the first enemy ball it hit and left in; the old one where it hit no enemy
+    /// ball. A blow a dome took hits nobody.
+    fn chord_after(&self, side: Side, turn: &Turn) -> Option<Chord> {
+        let old = self.sides[side.index()].chord;
+        let struck: Vec<usize> = (turn.hits.iter())
+            .filter(|h| h.from_turn == turn.n && h.damage > 0.0)
+            .map(|h| h.ball)
+            .filter(|&b| self.world.balls[b].side != side)
+            .collect();
+        if struck.is_empty() {
+            return old;
+        }
+        let mut in_play = struck.into_iter().filter(|&b| self.world.balls[b].alive());
+        match old {
+            Some(c) if in_play.clone().any(|b| b == c.ball) => (c.notes + 1 < CHORD).then_some(Chord {
+                notes: c.notes + 1,
+                ..c
+            }),
+            _ => in_play.next().map(|ball| Chord { ball, notes: 1 }),
+        }
     }
 
     /// Puts what the shot drew into `turn`: its traces, and where the record keeps them, its bites, writes and marks
@@ -623,6 +641,19 @@ impl Team {
             .map(|step| self.balls[(self.at + step) % n])
             .find(|&i| world.balls[i].alive() && !world.balls[i].frozen)
     }
+}
+
+/// What the hits `plan` lands on `ball` can take from it, least and most ([`Turn::forecast`]): their sum, but for the one
+/// a dome over it takes, times the ends of the spread.
+fn forecast(world: &World, plan: &Planned, ball: usize) -> [f64; 2] {
+    let mut dome = world.balls[ball].shield || plan.status.contains(&(ball, StatusKind::Shield));
+    let mut hits: Vec<&PlannedHit> = plan.hits.iter().filter(|h| h.ball == ball).collect();
+    hits.sort_by_key(|h| h.slot);
+    let sum: f64 = (hits.iter())
+        .filter(|_| !mem::replace(&mut dome, false))
+        .map(|h| h.damage)
+        .sum();
+    [sum * (1.0 - SPREAD), sum * (1.0 + SPREAD)]
 }
 
 /// The HP `side`'s balls add up to in `hp` (every ball's, in their order).
