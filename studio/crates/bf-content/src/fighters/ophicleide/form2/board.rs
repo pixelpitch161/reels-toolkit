@@ -26,7 +26,7 @@ const CUBE: f64 = 0.4;
 const TALL: f64 = 34.0;
 /// How many steps the brass takes from the dark first square to the light last one.
 const SHADES: i32 = 24;
-const GREEN: [Rgb; 5] = [[18, 32, 24], [34, 62, 42], [44, 80, 50], [52, 94, 58], [118, 176, 92]];
+const GREEN: [Rgb; 5] = [[18, 32, 24], [36, 78, 46], [50, 104, 58], [62, 124, 68], [128, 192, 98]];
 
 /// Where the board lies: the screen place of the corner that square (0, 0) touches, and the steps from one square to the next along
 /// `u` and along `v`.

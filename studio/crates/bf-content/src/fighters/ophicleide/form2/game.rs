@@ -175,7 +175,7 @@ pub(super) fn dress(s: &Shot<'_>, q: &Game, set: &mut Set) {
         go(v, 0.0, 0.4) * (0.6 + 0.4 * go(v, AT_US - 0.1, AT_US + 0.2)) * up * (1.0 - go(x, BITES, BITES + 0.3))
     });
     if dark > 0.0 {
-        let num = whole(100.0 - 48.0 * dark) as u32;
+        let num = whole(100.0 - 40.0 * dark) as u32;
         set.floor
             .recolour(|_, _, c| c.map(|v| (u32::from(v) * num / 100) as u8));
     }
