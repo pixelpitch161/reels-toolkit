@@ -1,8 +1,7 @@
-//! The flea's drawing kit: shapes as masks that are outlined and shaded the same way everywhere, limbs, sprites
-//! (`sprites.txt`), words. Everything draws straight on the picture: what lies in front of what is the painter's order
-//! ([`super`]).
+//! The drawing kit of the surfing Ukulele: shapes as masks that are outlined and shaded the same way everywhere, and sprites
+//! (`sprites.txt`). Everything draws straight on the picture: what lies in front of what is the painter's order ([`super`]).
 //!
-//! The light comes from the top left: a shape's shade is a hard step on its lower right. Outlines are a dark plum.
+//! The light comes from the top left: a shape's shade is a hard step on its lower right. Outlines are navy.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -10,7 +9,6 @@ use std::sync::OnceLock;
 use bf_core::dmath::{self, TAU};
 use bf_picture::camera::{Cam, V3};
 use bf_picture::config::{H, W};
-use bf_picture::font;
 use bf_picture::img::Img;
 
 #[path = "../../horn/vfx.rs"]
@@ -22,23 +20,19 @@ pub(in crate::fighters::ukulele) use vfx::rnd;
 pub(super) type P2 = (f64, f64);
 pub(super) type W2 = [f64; 2];
 
-pub(super) const INK: V3 = [34.0, 16.0, 30.0];
-pub(super) const WHITE: V3 = [255.0, 255.0, 250.0];
-/// Ukulele pink: its light, itself, its shade. Everything that hurts is in it.
-pub(super) const ROSE: V3 = [255.0, 204.0, 222.0];
+/// The outline: navy.
+pub(super) const INK: V3 = [8.0, 26.0, 58.0];
+pub(super) const WHITE: V3 = [252.0, 252.0, 246.0];
+/// Ukulele pink: its light, itself, its shade.
+pub(super) const ROSE: V3 = [255.0, 196.0, 216.0];
 pub(super) const PINK: V3 = [255.0, 138.0, 178.0];
-pub(super) const PLUM: V3 = [198.0, 76.0, 124.0];
-/// Cream and its shade: frets, shoes, fur.
-pub(super) const CREAM: V3 = [252.0, 238.0, 208.0];
-pub(super) const CREAM_D: V3 = [212.0, 186.0, 146.0];
-/// Koa: its light, itself, its shade.
-pub(super) const KOA_L: V3 = [226.0, 162.0, 92.0];
-pub(super) const KOA: V3 = [186.0, 112.0, 56.0];
-pub(super) const KOA_D: V3 = [126.0, 68.0, 34.0];
-pub(super) const GOLD: V3 = [255.0, 206.0, 72.0];
-pub(super) const GOLD_D: V3 = [180.0, 122.0, 36.0];
-pub(super) const RED: V3 = [220.0, 46.0, 52.0];
-pub(super) const RED_D: V3 = [144.0, 26.0, 40.0];
+pub(super) const PLUM: V3 = [212.0, 84.0, 136.0];
+/// Koa: its light, itself, its shade, its rim; the pale stringer.
+pub(super) const KOA_L: V3 = [234.0, 164.0, 92.0];
+pub(super) const KOA: V3 = [206.0, 128.0, 62.0];
+pub(super) const KOA_D: V3 = [150.0, 84.0, 40.0];
+pub(super) const RIM: V3 = [70.0, 34.0, 16.0];
+pub(super) const CREAM: V3 = [255.0, 226.0, 150.0];
 
 pub(super) fn mix(a: V3, b: V3, u: f64) -> V3 {
     std::array::from_fn(|c| a[c] + (b[c] - a[c]) * u)
@@ -511,32 +505,27 @@ pub(super) fn sprite(name: &str) -> &'static Sprite {
         .unwrap_or_else(|| panic!("no sprite {name} in sprites.txt"))
 }
 
-/// A sprite letter's colour (the enemy's own tones are not among them: no sprite here wears its fur).
+/// A sprite letter's colour.
 fn ink_of(l: u8) -> V3 {
     match l {
-        b'K' => KOA,
-        b'k' => KOA_D,
-        b'L' => KOA_L,
-        b'C' => CREAM,
-        b'c' => CREAM_D,
         b'P' => PINK,
         b'p' => PLUM,
-        b'q' => ROSE,
-        b'R' => RED,
-        b'r' => RED_D,
-        b'Y' => GOLD,
-        b'y' => GOLD_D,
-        b'S' => [244.0, 186.0, 146.0],
-        b's' => [206.0, 136.0, 104.0],
-        b'T' => [246.0, 190.0, 84.0],
-        b't' => [104.0, 54.0, 26.0],
-        b'M' => [58.0, 30.0, 30.0],
+        b'L' => ROSE,
         b'W' => WHITE,
-        b'w' => [206.0, 210.0, 224.0],
-        b'G' => [166.0, 214.0, 96.0],
-        b'g' => [120.0, 170.0, 70.0],
-        b'B' => [70.0, 58.0, 72.0],
-        b'b' => [44.0, 34.0, 48.0],
+        b'R' => [240.0, 112.0, 48.0],
+        b'r' => [186.0, 62.0, 30.0],
+        b'S' => [240.0, 212.0, 156.0],
+        b's' => [190.0, 142.0, 92.0],
+        b'B' => [140.0, 86.0, 46.0],
+        b'b' => [94.0, 54.0, 30.0],
+        b'T' => [186.0, 128.0, 74.0],
+        b'G' => [70.0, 186.0, 96.0],
+        b'g' => [36.0, 122.0, 72.0],
+        b'l' => [156.0, 226.0, 120.0],
+        b'k' => [58.0, 50.0, 64.0],
+        b'A' => [255.0, 150.0, 70.0],
+        b'a' => [204.0, 88.0, 44.0],
+        b'Y' => [255.0, 210.0, 130.0],
         _ => INK,
     }
 }
@@ -585,66 +574,7 @@ impl Sprite {
     }
 }
 
-// ------------------------------------------------------------------ words, sparks, dust
-
-/// How wide a text is.
-pub(super) fn text_w(s: &str, sc: f64) -> f64 {
-    (6 * s.chars().count()) as f64 * sc - sc
-}
-
-/// The font's letter, but a D with feet: the font's own reads as an O once it is drawn big with an edge round it.
-fn letter(ch: char) -> Option<[[bool; 5]; 7]> {
-    if ch == 'D' {
-        let bar = [true, true, true, true, false];
-        let side = [false, true, false, false, true];
-        return Some([bar, side, side, side, side, side, bar]);
-    }
-    font::glyph(ch)
-}
-
-/// A word in solid letters: `col` (its upper and its lower half) with a dark edge and a pale one round that, its middle at
-/// `c`, `cell` pixels a font pixel, each letter off its place by what `lift` says (pixels), kept on the picture.
-pub(super) fn word(pen: &mut Pen<'_>, s: &str, c: P2, cell: f64, col: [V3; 2], lift: impl Fn(usize) -> P2) {
-    if cell <= 0.05 {
-        return;
-    }
-    let e = (cell / 2.0).max(1.0) + 1.0;
-    let (w, h) = (text_w(s, cell), 7.0 * cell);
-    let keep = |v: f64, half: f64, most: f64| v.clamp(half.min(most / 2.0), (most - half).max(most / 2.0));
-    let c = (
-        keep(c.0, w / 2.0 + e + 1.0, W as f64),
-        keep(c.1, h / 2.0 + e + 1.0, H as f64),
-    );
-    let (x0, y0) = ((c.0 - w / 2.0).round(), (c.1 - h / 2.0).round());
-    let mut cells: Vec<(f64, f64, usize)> = Vec::new();
-    for (i, ch) in s.chars().enumerate() {
-        let Some(g) = letter(ch) else { continue };
-        let by = lift(i);
-        for (gy, row) in g.iter().enumerate() {
-            for (gx, &on) in row.iter().enumerate() {
-                if on {
-                    let x = x0 + (i as f64 * 6.0 + gx as f64) * cell + by.0;
-                    cells.push((x, y0 + gy as f64 * cell + by.1, gy));
-                }
-            }
-        }
-    }
-    for (g, over) in [(e + 1.0, Some(CREAM)), (e, Some(INK)), (0.0, None)] {
-        for &(x, y, row) in &cells {
-            let col = over.unwrap_or(if row < 3 { col[0] } else { col[1] });
-            for yy in (y - g).round() as i64..(y + cell + g).round() as i64 {
-                for xx in (x - g).round() as i64..(x + cell + g).round() as i64 {
-                    pen.dot(xx, yy, col, 1.0);
-                }
-            }
-        }
-    }
-}
-
-/// Letters that hang still.
-pub(super) fn still(_: usize) -> P2 {
-    (0.0, 0.0)
-}
+// ------------------------------------------------------------------ sparks, dust
 
 /// An impact's star: `n` points round `c`, `r0` to `r1` pixels, turned by `th`, its heart white.
 #[allow(clippy::too_many_arguments)]

@@ -1,4 +1,4 @@
-//! One frame as the flea's picture sees it ([`Scene`]), and how a ball is drawn beyond where the fight has it ([`Ball`]).
+//! One frame as the surfing Ukulele's picture sees it ([`Scene`]), and how a ball is drawn beyond where the fight has it ([`Ball`]).
 
 use bf_core::dmath;
 use bf_picture::camera::Cam;
@@ -7,7 +7,6 @@ use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
 use super::ink::{P2, W2, deep, ppu, px};
-use super::mutt::Coat;
 use super::story::Story;
 
 const S2: f64 = std::f64::consts::FRAC_1_SQRT_2;
@@ -16,8 +15,8 @@ pub(super) const U2: W2 = [S2, -S2];
 pub(super) const D2: W2 = [S2, S2];
 /// A ball's radius on the picture without its health ring, about; one ring unit across; one up.
 pub(super) const BALL: f64 = 22.0;
-const ACROSS: f64 = 36.0;
-const UP: f64 = 18.0;
+pub(super) const ACROSS: f64 = 36.0;
+pub(super) const UP: f64 = 18.0;
 
 pub(super) fn add(a: W2, b: W2) -> W2 {
     [a[0] + b[0], a[1] + b[1]]
@@ -101,23 +100,26 @@ impl Ball {
 /// One frame.
 pub(super) struct Scene<'a> {
     pub(super) p: &'a PictureCtx,
-    pub(super) f: &'a FrameCtx<'a>,
+    /// The frame; none while only a ball is asked for.
+    pub(super) f: Option<&'a FrameCtx<'a>>,
+    pub(super) cam: &'a Cam,
     /// The Ukulele's side; the enemy's is `1 - k`.
     pub(super) k: usize,
     pub(super) t: f64,
     pub(super) beat: f64,
     pub(super) st: &'a Story,
-    pub(super) coat: &'a Coat,
     /// Both on the floor (ring frame) and how high, as drawn.
     pub(super) me: W2,
     pub(super) foe: W2,
     pub(super) me_z: f64,
     pub(super) foe_z: f64,
+    /// After the K.O.: how it ends.
+    pub(super) end: Option<super::finale::End<'a>>,
 }
 
 impl<'a> Scene<'a> {
     pub(super) fn cam(&self) -> &'a Cam {
-        self.f.cam
+        self.cam
     }
 
     /// The middle of its own ball on the picture; the enemy's.
@@ -144,7 +146,9 @@ impl<'a> Scene<'a> {
 
     /// How deep ball `kk` is painted.
     pub(super) fn ball_deep(&self, kk: usize) -> f64 {
-        let st = &self.f.fs[kk];
+        let Some(st) = self.f.map(|f| &f.fs[kk]) else {
+            return 0.0;
+        };
         self.deep(st.p, st.paint_h.unwrap_or(R + st.lift)) - st.air_bias
     }
 

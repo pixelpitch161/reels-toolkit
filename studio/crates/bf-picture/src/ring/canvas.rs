@@ -210,24 +210,17 @@ impl PictureCtx {
         } else {
             [0.0; 3]
         };
-        // (a look may have bent it: its top is off its place, its foot is not)
-        let lean = self
-            .looks
-            .iter()
-            .map(|l| l.post_lean(self, corner, t))
-            .find(|&b| b != [0.0; 2]);
-        let at = |c: &V3| -> V3 {
-            let by = lean.map_or([0.0; 2], |b| b.map(|v| v * c[1] / scene::POST_H));
-            [c[0] + shift[0] + by[0], c[1] + shift[1], c[2] + shift[2] + by[1]]
-        };
         for f in &self.scene.posts[corner] {
             let ctr = v3::mean(&f.q);
             if v3::dot(f.n, v3::sub(cam.pos, ctr)) > 0.0 {
                 let cc = shade(l, &[f.n], &[ctr], &[f.col], None, 0.6, 0.0, 5.0)[0];
-                if shift == [0.0; 3] && lean.is_none() {
+                if shift == [0.0; 3] {
                     fr.poly(cam, &f.q, cc, true);
                 } else {
-                    let q: Vec<V3> = f.q.iter().map(at).collect();
+                    let q: Vec<V3> =
+                        f.q.iter()
+                            .map(|c| [c[0] + shift[0], c[1] + shift[1], c[2] + shift[2]])
+                            .collect();
                     fr.poly(cam, &q, cc, true);
                 }
             }

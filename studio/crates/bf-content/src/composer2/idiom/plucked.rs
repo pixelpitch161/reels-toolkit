@@ -242,29 +242,26 @@ static UKULELE: Idiom = Idiom {
     heavy_hit: &[Way::Roll, Way::Pluck(Picked)],
     restrike: 0.7,
     reads: Reads {
-        // form 1's waves; form 2's bites, the enemy's own paw and what it flies into, the strummed bar's thumps
-        plain_hits: &["surf", "bite", "scratch", "rope_slam", "thump"],
+        // form 1's waves; form 2's board, its waves' lips, the ropes
+        plain_hits: &["surf", "nose", "axe", "falls", "foam", "tail", "rope_slam", "board"],
         lights: &["surf"],
         // (form 2's specials make their own room as they come, below)
         moves: &[
             ("CHUNK", 0.3),
             ("SPEED STRUM", 0.3),
             ("UKE-NADO", 1.0),
-            ("FETCH!", 1.0),
-            ("FLEA CIRCUS", 1.0),
-            ("BLESS YOU", 1.0),
+            ("FACEPALM", 1.0),
+            ("FLOOR IS LAVA", 1.0),
+            ("HANG TEN", 1.0),
         ],
         sounds: &[],
-        // form 2, the jumping flea, plays its fight itself, a note a beat: MY DOG HAS FLEAS from the leap to the kick, the
-        // flight, the strummed bar; the stick's three swings and their silences; the whole circus; the whole sneeze
+        // form 2 plays its fight itself, on the beat: every wave from the paddling to the ropes; the palm tree's four notches,
+        // the hand and the coconut; the lava; the whole of HANG TEN
         beats: &[
-            ("uk_leap", 1.0),
-            ("uk_bite", 2.0),
-            ("uk_kick", 1.9),
-            ("uk_perch", 3.4),
-            ("ukf_start", 9.0),
-            ("ukc_start", 13.0),
-            ("ukb_start", 16.0),
+            ("uk_wave", 6.0),
+            ("ukp_start", 9.0),
+            ("ukl_start", 12.0),
+            ("ukt_start", 21.5),
         ],
     },
     aside: &[WHICH_STRING, CLIPPED],

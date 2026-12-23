@@ -14,7 +14,7 @@ use bf_picture::config::{H, W, ss};
 use bf_picture::fx::{Emit, Mark, MarkKind};
 use bf_picture::img::Img;
 use bf_picture::lighting::shade;
-use bf_picture::look::{CanvasCtx, DefaultLook, DrawnBall, FrameCtx, Fx, Look, Payload, Phase, Pic};
+use bf_picture::look::{CanvasCtx, DefaultLook, DrawnBall, FrameCtx, Fx, Look, Payload, Phase, Pic, Tip};
 use bf_picture::raster::Frame;
 use bf_picture::ring::state::{BallState, Wave};
 use bf_picture::ring::{PictureCtx, layer_blend, screen};
@@ -27,9 +27,9 @@ use super::state::{self, Spout, Surf};
 /// The same moves with the bold effects.
 #[path = "bold.rs"]
 mod bold;
-/// Its second form, THE JUMPING FLEA.
-#[path = "flea/mod.rs"]
-pub(super) mod flea;
+/// Its second form: it surfs everything.
+#[path = "form2/mod.rs"]
+pub(super) mod form2;
 
 /// `WATER`: deep, mid, lite, foam, streak.
 const DEEP: V3 = [40.0, 128.0, 170.0];
@@ -299,7 +299,7 @@ enum Item {
 #[derive(Debug, Default)]
 pub struct UkuleleLook {
     /// The second form's picture, when the fight is one of its.
-    flea: Option<Box<flea::Flea>>,
+    surfer: Option<Box<form2::Surfer>>,
     /// The form it fights in, as the fight file has it (0: nobody has said).
     form: i64,
     /// The roster numbers its bold moves read, from `setup_as`'s `cfg`.
@@ -361,16 +361,16 @@ impl UkuleleLook {
 impl Look for UkuleleLook {
     fn shards(&self) -> Vec<String> {
         let old: &[(&str, usize)] = &[("string", 4), ("top", 6), ("side", 2), ("fret", 3)];
-        self.flea
+        self.surfer
             .as_ref()
-            .map_or(old, |_| &flea::finale::PARTS)
+            .map_or(old, |_| &form2::finale::PARTS)
             .iter()
             .flat_map(|&(kind, n)| std::iter::repeat_n(kind.to_string(), n))
             .collect()
     }
 
     fn shards_behind(&self) -> bool {
-        self.flea.is_some()
+        self.surfer.is_some()
     }
 
     fn spark_big(&self) -> &[&str] {
@@ -382,7 +382,7 @@ impl Look for UkuleleLook {
     }
 
     fn fringe_hits(&self) -> &[&str] {
-        if self.flea.is_some() {
+        if self.surfer.is_some() {
             &["cannon", "sneeze"]
         } else {
             &["surf", "spout"]
@@ -402,19 +402,19 @@ impl Look for UkuleleLook {
         self.form = form;
     }
 
-    /// The flea has a fence of its own to hang its sign on.
+    /// Its second form has a sea of its own.
     fn own_panel(&self) -> bool {
         self.form >= 2
     }
 
     fn title_pattern(&self, base: &mut bf_picture::img::RgbF) {
         if self.own_panel() {
-            flea::panel::draw(base, 0);
+            form2::panel::draw(base, 0);
         }
     }
 
     fn title_pattern_frames(&self) -> usize {
-        if self.own_panel() { flea::panel::FRAMES } else { 0 }
+        if self.own_panel() { form2::panel::FRAMES } else { 0 }
     }
 
     fn title_pattern_frame(
@@ -424,7 +424,7 @@ impl Look for UkuleleLook {
         i: usize,
         _: usize,
     ) {
-        flea::panel::draw(base, i);
+        form2::panel::draw(base, i);
     }
 
     fn setup(&mut self, p: &PictureCtx, k: usize) {
@@ -433,8 +433,8 @@ impl Look for UkuleleLook {
 
     fn setup_as(&mut self, p: &PictureCtx, k: usize, cfg: &FighterCfg) {
         self.k = k;
-        self.flea = flea::Flea::read(p, k);
-        if self.flea.is_some() {
+        self.surfer = form2::Surfer::read(p, k);
+        if self.surfer.is_some() {
             return;
         }
         self.nums = bold::Nums::of(cfg);
@@ -453,8 +453,8 @@ impl Look for UkuleleLook {
 
     /// The uke rides its wave: lifted on the crest, glowing.
     fn state(&self, p: &PictureCtx, kk: usize, st: &mut BallState, t: f64, phase: Phase, gl: f64) {
-        if let Some(fl) = &self.flea {
-            return fl.state(p, kk, st, t, phase, gl);
+        if let Some(sf) = &self.surfer {
+            return sf.state(p, kk, st, t, phase, gl);
         }
         if p.bold {
             return self.bold_state(p, kk, st, t, phase);
@@ -474,30 +474,26 @@ impl Look for UkuleleLook {
     }
 
     fn ball(&self, p: &PictureCtx, kk: usize, _st: &BallState, t: f64, glass: [f64; 3], roll: f64) -> ([f64; 3], f64) {
-        match &self.flea {
-            Some(fl) => (glass, fl.roll(p, kk, t, roll)),
+        match &self.surfer {
+            Some(sf) => (glass, sf.roll(p, kk, t, roll)),
             None => (glass, roll),
         }
     }
 
-    fn post_lean(&self, p: &PictureCtx, corner: usize, t: f64) -> [f64; 2] {
-        self.flea.as_ref().map_or([0.0; 2], |fl| fl.post_lean(p, corner, t))
-    }
-
     fn before_rings(&self, p: &PictureCtx, f: &FrameCtx<'_>, depth: &Img<f32>) -> Vec<usize> {
-        self.flea.as_ref().map_or(Vec::new(), |fl| fl.before_rings(p, f, depth))
+        self.surfer.as_ref().map_or(Vec::new(), |sf| sf.before_rings(p, f, depth))
     }
 
     fn rope(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
-        match &self.flea {
-            Some(fl) => fl.rope(e).or_else(|| DefaultLook.rope(p, e)),
+        match &self.surfer {
+            Some(sf) => sf.rope(e).or_else(|| DefaultLook.rope(p, e)),
             None => DefaultLook.rope(p, e),
         }
     }
 
     fn shake(&self, p: &PictureCtx, e: &Event) -> Option<f64> {
-        if let Some(fl) = &self.flea {
-            return fl.shake(e).or_else(|| DefaultLook.shake(p, e));
+        if let Some(sf) = &self.surfer {
+            return sf.shake(e).or_else(|| DefaultLook.shake(p, e));
         }
         match how(e) {
             "surf" => Some(1.2),
@@ -675,15 +671,45 @@ impl Look for UkuleleLook {
         out
     }
 
+    fn away(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        self.surfer.as_ref().and_then(|sf| sf.at_sea(p, t))
+    }
+
+    fn behind_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+        if let Some(sf) = &self.surfer {
+            sf.behind_ring(p, f, arr);
+        }
+    }
+
+    fn tip(&self, p: &PictureCtx, t: f64) -> Option<Tip> {
+        self.surfer.as_ref().and_then(|sf| sf.tip(p, t))
+    }
+
+    fn crowd_wave(&self, p: &PictureCtx, t: f64, at: (f64, f64)) -> Option<(f64, f64)> {
+        self.surfer.as_ref().and_then(|sf| sf.crowd_wave(p, t, at))
+    }
+
+    fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
+        if let Some(sf) = &self.surfer {
+            sf.canvas_paint(p, col, ic, c);
+        }
+    }
+
+    fn over_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, _: &mut Frame, arr: &mut Img<f32>, _: &mut Img<f32>) {
+        if let Some(sf) = &self.surfer {
+            sf.over_ring(p, f, arr);
+        }
+    }
+
     fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
-        if let Some(fl) = &self.flea {
-            fl.canvas_overlay(p, f, arr);
+        if let Some(sf) = &self.surfer {
+            sf.canvas_overlay(p, f, arr);
         }
     }
 
     fn items_free(&self, p: &PictureCtx, f: &FrameCtx<'_>) -> Vec<(f64, Payload)> {
-        if let Some(fl) = &self.flea {
-            return fl.items(p, f);
+        if let Some(sf) = &self.surfer {
+            return sf.items(p, f);
         }
         if p.bold {
             return self.bold_items_free(p, f);
@@ -707,8 +733,8 @@ impl Look for UkuleleLook {
     }
 
     fn draw_item(&self, p: &PictureCtx, f: &FrameCtx<'_>, fr: &mut Frame, payload: &Payload) {
-        if let Some(fl) = &self.flea {
-            return fl.draw(p, f, fr, payload);
+        if let Some(sf) = &self.surfer {
+            return sf.draw(p, f, fr, payload);
         }
         if p.bold {
             return self.bold_draw_item(p, f, fr, payload);
@@ -748,7 +774,7 @@ impl Look for UkuleleLook {
         size: f64,
         curl: f64,
     ) {
-        if self.flea.is_some() && flea::finale::part(arr, cam, kind, pos, rot) {
+        if self.surfer.is_some() && form2::finale::part(arr, cam, kind, pos, rot) {
             return;
         }
         let (sx, sz) = (pos[0], pos[2]);
@@ -823,20 +849,20 @@ impl Look for UkuleleLook {
 
     // ------------------------------------------------------------ the bold effects
     fn canvas(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
-        if p.bold && self.flea.is_none() {
+        if p.bold && self.surfer.is_none() {
             self.bold_canvas(p, ic, c);
         }
     }
 
     fn canvas_wave(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>, w: &Wave) {
-        if p.bold && self.flea.is_none() {
+        if p.bold && self.surfer.is_none() {
             self.bold_canvas_wave(p, ic, c, w);
         }
     }
 
     fn after_grade(&self, p: &PictureCtx, img: &mut Pic, f: &FrameCtx<'_>, drawn: &[DrawnBall]) {
-        if let Some(fl) = &self.flea {
-            fl.after_grade(p, img, f, drawn);
+        if let Some(sf) = &self.surfer {
+            sf.after_grade(p, img, f, drawn);
         } else if p.bold {
             self.bold_after_grade(p, img, f, drawn);
         }

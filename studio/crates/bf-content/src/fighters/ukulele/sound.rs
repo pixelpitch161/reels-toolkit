@@ -202,7 +202,7 @@ impl Sound for UkuleleSound {
 
     /// The A minor shape rung out high, then an up-strum (`main()`'s title strum).
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
-        if form2::is_flea(ctx, self.k) {
+        if form2::surfs(ctx, self.k) {
             return form2::title_blast(ctx, mix, self.k, &self.bus(ctx), t);
         }
         let hits = match ctx.ff.music.title_hits.get(self.name(ctx)) {
@@ -232,7 +232,7 @@ impl Sound for UkuleleSound {
     }
 
     fn count_in(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
-        if form2::is_flea(ctx, self.k) {
+        if form2::surfs(ctx, self.k) {
             return form2::count_in(ctx, mix, self.k, &self.bus(ctx));
         }
         let bus = self.bus(ctx);
@@ -250,7 +250,7 @@ impl Sound for UkuleleSound {
     }
 
     fn play(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
-        if form2::is_flea(ctx, self.k) {
+        if form2::surfs(ctx, self.k) {
             return form2::play(ctx, mix, self.k, &self.bus(ctx));
         }
         let k = self.k;
@@ -392,7 +392,7 @@ impl Sound for UkuleleSound {
 
     /// The flea's silences: the band stops where the joke is that nothing comes.
     fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
-        if form2::is_flea(ctx, self.k) {
+        if form2::surfs(ctx, self.k) {
             return form2::give_way(ctx, mix, self.k, &self.bus(ctx));
         }
         Ok(())
@@ -400,12 +400,12 @@ impl Sound for UkuleleSound {
 
     /// The flea plays its own tune when it has won: the dog on the picture plays the last note of it.
     fn own_solo(&self, ctx: &MusicCtx) -> bool {
-        form2::is_flea(ctx, self.k)
+        form2::surfs(ctx, self.k)
     }
 
     /// The four strings snapping, top to bottom, and the little body cracking.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
-        if form2::is_flea(ctx, self.k) {
+        if form2::surfs(ctx, self.k) {
             return form2::fall_apart(ctx, mix, self.k);
         }
         let t_hs = ctx.show.t_hs;
@@ -425,7 +425,7 @@ impl Sound for UkuleleSound {
     }
 
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
-        if form2::is_flea(ctx, self.k) {
+        if form2::surfs(ctx, self.k) {
             return form2::stinger(ctx, mix, self.k, tw);
         }
         let ch = self.shape_at(ctx, 0.0)?;
@@ -441,7 +441,7 @@ impl Sound for UkuleleSound {
 
     /// The fight file's solo: a chord is a strum (up on the off-beats), a number a picked note.
     fn solo(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t0: f64) -> Played {
-        if form2::is_flea(ctx, self.k) {
+        if form2::surfs(ctx, self.k) {
             return form2::solo(ctx, mix, self.k, t0);
         }
         // written by the composer: the player plays the solo
@@ -469,7 +469,7 @@ impl Sound for UkuleleSound {
     }
 
     fn reassemble(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
-        if form2::is_flea(ctx, self.k) {
+        if form2::surfs(ctx, self.k) {
             return form2::reassemble(ctx, mix, self.k);
         }
         let grid = &ctx.show.grid;

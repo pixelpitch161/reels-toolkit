@@ -8,7 +8,7 @@ use bf_core::dmath::{self, PI, TAU};
 use bf_sound::SRF;
 use bf_sound::synth;
 
-use super::super::look::flea::rnd;
+use super::super::look::form2::rnd;
 use super::strings::add;
 
 /// What every sound here peaks at.
