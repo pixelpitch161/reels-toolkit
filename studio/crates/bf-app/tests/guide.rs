@@ -177,6 +177,11 @@ fn every_quoted_label_is_in_the_app() {
     ] {
         shown.extend(wording::texts(&wording::showing(vm)));
     }
+    // Stage Dive: its setup sheet and its stage menu, over the desk.
+    use bf_app::fixtures::dive;
+    for vm in [dive::teams(), dive::stages()] {
+        shown.extend(wording::texts(&wording::showing(vm)));
+    }
     let missing: Vec<&String> = quoted
         .iter()
         .filter(|q| !shown.iter().any(|t| t.contains(q.as_str())))
@@ -208,6 +213,7 @@ fn the_guide_is_about_the_desk() {
         "Updating",
         "Keys",
         "The autopilot",
+        "Stage Dive",
     ] {
         assert!(headings.iter().any(|h| h == name), "a section {name:?} in {headings:?}");
     }
@@ -278,7 +284,8 @@ fn no_command_lines() {
 fn the_guide_is_short() {
     let html = page();
     let words = plain(body(&html)).split_whitespace().count();
-    assert!(words <= 1850, "{words} words");
+    // (1850 for Boxing's desk alone, before Stage Dive's section)
+    assert!(words <= 2000, "{words} words");
 }
 
 #[test]

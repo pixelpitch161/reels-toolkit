@@ -9,7 +9,8 @@
 //! - The rows are read against the roster, so a list that comes before the roster is shown once it arrives.
 //! - `StartRequest` opens a new draft for a request: the one picking its pair makes (`request_draft`), with the
 //!   request's handles, comment, pick and count, at the handicap its pair's health check found (`health.rs`).
-//!   `NextRequest` starts the first open one whose pair is in the app and is not Can't make.
+//!   A request that asks for a Stage Dive (teams, a Free For All, a stage) starts as one instead (`dive_request`).
+//!   `NextRequest` starts the first open one that can start and is not Can't make.
 //!   Whether a request is open, made or done follows the history (`model::requests::state_of`).
 
 use std::fmt;
@@ -21,9 +22,12 @@ use bf_core::fightfile::{BarSettings, Game};
 use super::fight::{first_bass_of, pair_start};
 use super::{AppState, Effect};
 use crate::model::Notice;
-use crate::model::draft::{Draft, Request};
+use crate::model::draft::{DiveDraft, Draft, Kind, Request};
 use crate::model::history::History;
-use crate::model::requests::{Pair, RequestKind, RequestRow, RequestState, check_list, parse_requests, state_of};
+use crate::model::requests::{
+    AskedKind, Extra, Pair, RequestKind, RequestRow, RequestState, can_start, check_list, parse_requests, state_of,
+};
+use crate::model::stages::StageChoice;
 
 /// How often the list is fetched again, in seconds.
 pub const REFRESH_EVERY: u64 = 1_800;
@@ -76,7 +80,8 @@ pub fn filter_of(row: &RequestRow, history: &History) -> RequestFilter {
 }
 
 /// Whether `row` matches the search `needle` (any case): a part of its fight as written, of a fighter's roster or
-/// shown name, or of a handle (with or without its "@"). An empty search matches every row.
+/// shown name (everybody a Stage Dive request names), or of a handle (with or without its "@"). An empty
+/// search matches every row.
 pub fn matches_search(row: &RequestRow, needle: &str) -> bool {
     let needle = needle.trim().to_lowercase();
     if needle.is_empty() {
@@ -85,7 +90,7 @@ pub fn matches_search(row: &RequestRow, needle: &str) -> bool {
     let bare = needle.trim_start_matches('@');
     let mut words: Vec<String> = vec![row.fight.to_lowercase()];
     if let Pair::Fighters(pair) = &row.pair {
-        for name in pair {
+        for name in pair.iter().chain(&row.extra.names()) {
             words.push(name.to_lowercase());
             words.push(crate::wording::display_name(name).to_lowercase());
         }
@@ -375,6 +380,9 @@ impl AppState {
         };
         d.bass = first_bass_of(roster, &d);
         let notice = pair_start(roster, &mut d);
+        // a Stage Dive keeps its kind, its numbers and its stage, and nobody of the fight before
+        d.dive.new_pair(pair, &self.pool(), d.music_seed);
+        d.dive.settle(d.music_seed);
         // a new video: Settings' show choices, and a rematch's look (US21)
         self.rematch_look(&mut d);
         (d, notice)
@@ -391,9 +399,11 @@ impl AppState {
         d
     }
 
-    /// `StartRequest(i)`: a new draft for row `i` when its two fighters are in the app (two different ones): the
-    /// request names the row's fight, every handle, the example comment (else the first ask's words) and its pick,
-    /// and how many asked. The row is the one open in the drawer, and the Requests drawer closes over the fights.
+    /// `StartRequest(i)`: a new draft for row `i` when it can start (`can_start`: two different fighters in the app,
+    /// and for a Stage Dive request nothing `dive_refusal` names): the request names the row's fight, every handle,
+    /// the example comment (else the first ask's words) and its pick, and how many asked. A Stage Dive request sets
+    /// the desk to the match it asks for (`dive_request`). The row is the one open in the drawer, and the Requests
+    /// drawer closes over the fights.
     pub(super) fn start_request(&mut self, i: usize, fx: &mut Vec<Effect>) {
         let Some(row) = self.vm.requests.rows.get(i).cloned() else {
             return;
@@ -401,13 +411,23 @@ impl AppState {
         let Pair::Fighters(pair) = &row.pair else {
             return;
         };
-        if pair[0] == pair[1] || self.vm.roster.is_none() {
+        if !can_start(&row, self.vm.roster.as_ref()) || self.vm.roster.is_none() {
             return;
         }
         // in the desk's game, with its settings
         let (mut draft, notice) = self.paired_draft(pair, self.vm.draft.game);
-        // A pair this version checked starts at the handicap found, with its figures when fed the same (`health.rs`).
-        let checked = self.checked_start(pair, &draft);
+        let checked = if row.extra.is_none() {
+            // A pair this version checked starts at the handicap found, with its figures when fed the same
+            // (`health.rs`).
+            self.checked_start(pair, &draft)
+        } else {
+            let roll = self.next_roll();
+            dive_request(&mut draft, &row.extra, &self.pool(), roll);
+            None
+        };
+        if draft.game == Game::StageDive && row.extra.stage.is_none() {
+            self.new_stage(&mut draft.dive);
+        }
         if let Some((handicap, _)) = &checked {
             draft.handicap = *handicap;
         }
@@ -427,17 +447,46 @@ impl AppState {
         }
     }
 
-    /// `NextRequest`: starts the first request, in the list's order, that is open, whose pair is in the app and that
-    /// this version's health check does not call Can't make.
+    /// `NextRequest`: starts the request the To post panel names as next (`post::next_request`), if there is one.
     pub(super) fn next_request(&mut self, fx: &mut Vec<Effect>) {
-        let history = &self.vm.history;
-        let next = self.vm.requests.rows.iter().position(|row| {
-            matches!(&row.pair, Pair::Fighters(p) if p[0] != p[1])
-                && state_of(row, history) == RequestState::Open
-                && !self.cant_make(row)
-        });
-        if let Some(i) = next {
+        if let Some(i) = super::post::next_request(&self.vm) {
             self.start_request(i, fx);
         }
     }
+}
+
+/// What the Stage Dive request `extra` asks for, on `draft`: Stage Dive with no handicap, the kind of fight it names (for
+/// one that names none, One on one or Teams as `draft` has them), the fighters it names, and its stage. Whoever a Free For
+/// All still needs comes from `pool`, by the dice of `roll`.
+pub(super) fn dive_request(draft: &mut Draft, extra: &Extra, pool: &[String], roll: u64) {
+    if extra.is_none() {
+        return;
+    }
+    draft.game = Game::StageDive;
+    draft.handicap = [1.0, 1.0];
+    let (pair, d) = (&draft.fighters, &mut draft.dive);
+    d.new_pair(pair, &[], roll);
+    match &extra.fight {
+        AskedKind::Any if d.kind == Kind::FreeForAll => d.kind = Kind::Teams,
+        AskedKind::Any => {}
+        AskedKind::Duel => d.kind = Kind::Duel,
+        AskedKind::Teams { a_side, mates } => {
+            d.kind = Kind::Teams;
+            d.a_side = *a_side;
+            d.mates = mates.clone();
+        }
+        AskedKind::FreeForAll(others) => {
+            d.kind = Kind::FreeForAll;
+            d.players = match others.len() {
+                0 => DiveDraft::default().players,
+                n => u8::try_from(n + 2).unwrap_or(u8::MAX),
+            };
+            d.others = others.clone();
+        }
+    }
+    if let Some(key) = extra.stage {
+        d.stage = StageChoice::of_key(key);
+    }
+    d.fill_up(pair, pool, roll);
+    d.settle(roll);
 }

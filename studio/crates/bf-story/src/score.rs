@@ -88,7 +88,7 @@ fn past(x: f64, limit: f64, above: bool) -> String {
 
 /// [`past`] from `fewest` decimals: `x` written with `fewest` decimals, or more when that would round it onto the
 /// right side of its limit.
-fn past_from(x: f64, limit: f64, above: bool, fewest: usize) -> String {
+pub(crate) fn past_from(x: f64, limit: f64, above: bool, fewest: usize) -> String {
     for digits in fewest..=17 {
         let text = format!("{x:.digits$}");
         let shown: f64 = text.parse().unwrap_or(x);

@@ -3,16 +3,20 @@
 //! A Bar Fight (`game = "bar_fight"`) is the match of the seed, read and judged against Bar Fight's beat sheet
 //! (`bf_story::bar`), its turns drawn as a text turn strip ([`turn_strip`]); `--rec` reads boxing recordings and is
 //! refused for it.
+//!
+//! A Stage Dive file plays the seed's match and judges it by what Find fights asks of a Stage Dive
+//! (`bf_story::stage_dive`); the text ends with its turn strip.
 
 use std::path::PathBuf;
 
 use bf_barfight::Match;
 use bf_core::fightfile::{FightFile, Game};
 use bf_core::recording::Recording;
-use bf_story::{BarSheet, BeatSheet, Story, Verdict, score, story};
+use bf_story::{BarSheet, BeatSheet, Story, Verdict, score, stage_dive as dive_story, story};
 use serde_json::{Value, json};
 
-use crate::{Ctx, Done, Fail, fighters, load_fight, num, say, say_json, secs, seed_of, stopped, the_fight};
+use crate::cmd::dive;
+use crate::{Ctx, Done, Fail, fighters, load_game, num, say, say_json, secs, seed_of, stopped, the_fight};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -27,10 +31,11 @@ pub struct Args {
 }
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
-    let ff = load_fight(&a.fight)?;
+    let ff = load_game(&a.fight)?;
     match ff.game {
         Game::Boxing => boxing(a, ctx, &ff),
         Game::BarFight => bar_fight(a, ctx, &ff),
+        Game::StageDive => stage_dive(a, ctx, &ff),
     }
 }
 
@@ -68,6 +73,23 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
         say_json(&bar_story_json(&c.story, &c.verdict, &ff.fighters, &sheet));
     } else {
         for line in bar_story_lines(&c.story, &c.verdict, &m, &sheet) {
+            say(&line);
+        }
+    }
+    Ok(())
+}
+
+/// `story` of a Stage Dive: the match of the seed, judged as Find fights judges it, with its turn strip.
+fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
+    dive::no_recording(&a.fight, a.rec.as_deref())?;
+    let seed = seed_of(ff, &a.fight, a.seed)?;
+    let m = dive::play(ff, &a.fight, seed)?;
+    stopped(ctx, "the story")?;
+    let c = dive_story::judge(&m, &dive_story::Sheet::new());
+    if ctx.json {
+        say_json(&dive::story_json(&c, Some(&m), ff));
+    } else {
+        for line in dive::story_lines(&c, &m, ff) {
             say(&line);
         }
     }
@@ -320,7 +342,7 @@ mod tests {
     #[test]
     fn the_turn_strip_draws_each_turn() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fights/bar/trumpet_vs_tuba.toml");
-        let ff = load_fight(&path).expect("the sample loads");
+        let ff = crate::load_fight(&path).expect("the sample loads");
         let m = crate::bar_match(&ff, &path, 7, false).expect("the sample is fought");
         let mut st = bf_story::bar_story(&m);
         let mark = |side: u8, damage: f64, pops: u8| bf_story::TurnMark {

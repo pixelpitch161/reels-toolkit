@@ -628,11 +628,12 @@ fn line_of(ui: &mut Ui, words: impl Into<String>, font: FontId, colour: Color32,
 // 4. When the K.O. lands
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The seconds whose bars are lighter, and the window in words: the beat sheet's; in a Bar Fight its own, whose K.O.s
-/// count at one time a turn: the seconds in which a turn of this fight lands a K.O. inside it.
+/// The seconds whose bars are lighter, and the window in words: the beat sheet's, which is Boxing's and Stage Dive's; in
+/// a Bar Fight its own, whose K.O.s count at one time a turn: the seconds in which a turn of this fight lands a K.O.
+/// inside it.
 fn window(draft: &Draft) -> (Vec<u32>, &'static str) {
     match draft.game {
-        Game::Boxing => ((49..=52).collect(), "49 to 53 s"),
+        Game::Boxing | Game::StageDive => ((49..=52).collect(), "49 to 53 s"),
         Game::BarFight => {
             let clock = clock_of(draft.game_bars());
             let seconds = ko_turns(&clock).into_iter().map(|n| clock.t_one(n) as u32);

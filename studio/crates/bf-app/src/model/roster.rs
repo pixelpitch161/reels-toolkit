@@ -314,12 +314,10 @@ const HOME_BONUS: u32 = 100;
 impl Roster {
     /// Those of `fighters` that `game` has no moves for, left first, each once. A name the roster lacks is not among
     /// them: a lost fighter is another matter, and has its own words.
-    pub fn without_moves(&self, fighters: &[String; 2], game: Game) -> Vec<&RosterEntry> {
-        let [left, right] = fighters;
-        [Some(left), Some(right).filter(|name| *name != left)]
-            .into_iter()
-            .flatten()
-            .filter_map(|name| self.fighters.iter().find(|f| f.name == *name))
+    pub fn without_moves(&self, fighters: &[String], game: Game) -> Vec<&RosterEntry> {
+        (fighters.iter().enumerate())
+            .filter(|(i, name)| !fighters[..*i].contains(name))
+            .filter_map(|(_, name)| self.fighters.iter().find(|f| f.name == *name))
             .filter(|f| !f.has_moves(game))
             .collect()
     }

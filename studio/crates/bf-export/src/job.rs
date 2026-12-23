@@ -285,8 +285,8 @@ type SoundMade = Result<(Soundtrack, Vec<Fixed>), ExportError>;
 /// checked ([`sound_checks`]), in the closure given to `check`. That closure gives `None` when the soundtrack could not
 /// be built or `cancel` was set, which stops the frames too ([`crate::checks::check_frames`]): the build runs to its
 /// end, and from there on `cancel` is looked at all the way ([`fix_sound_until`]). Gives what `check` gave, the
-/// soundtrack and its fixes. A Bar Fight's fix and
-/// checks of the sound are its own, in [`sound_beside_with`].
+/// soundtrack and its fixes. A Bar Fight's and a Stage Dive's fix and checks of the sound are their own, in
+/// [`sound_beside_with`].
 ///
 /// # Errors
 /// Why the soundtrack could not be made (before anything `check` says of it), then `check`'s own error.

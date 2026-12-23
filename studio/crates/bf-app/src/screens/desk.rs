@@ -15,6 +15,9 @@
 //! A drawer (`DeskView::drawer`) is an `Area` 810 wide over the right panel, from the toolbar to the status bar, its
 //! body drawn by the drawer's slot (`requests::show`, `post::show`, `queue_drawer::show`). A scrim covers the rest
 //! of the stage, the right panel and the timeline from the recipe's edge; a click on it closes the drawer.
+//!
+//! A Stage Dive's setup sheet (`DeskView::sheet`) is drawn by `match_sheet::show` over the whole desk between the
+//! toolbar and the status bar, with its own scrim.
 
 use egui::accesskit::Role;
 use egui::{
@@ -27,7 +30,8 @@ use crate::model::desk::{Drawer, RecipeRow, RightPanel};
 use crate::model::requests::{Pair, RequestState, state_of};
 use crate::model::shortlist::SearchState;
 use crate::screens::{
-    autopilot, cards, episodes, more, post, queue_drawer, recipe, requests, review, settings, shell, stage, timeline,
+    autopilot, cards, episodes, match_sheet, more, post, queue_drawer, recipe, requests, review, settings, shell,
+    stage, timeline,
 };
 use crate::state::{Action, ViewModel};
 use crate::theme::{
@@ -223,6 +227,11 @@ pub fn show(
         drawer_frame(ui.ctx(), vm, which, rect, scrim, out);
         rect
     });
+    // A Stage Dive's setup sheet, over the desk between the toolbar and the status bar.
+    if vm.desk.sheet.is_some() {
+        let full = Rect::from_min_max(pos2(toolbar.min.x, below_top.max.y), pos2(toolbar.max.x, status.min.y));
+        match_sheet::show(ui.ctx(), vm, full, out);
+    }
     // A request row dragged out of the drawer starts when it is dropped on the recipe.
     if vm.desk.drawer == Some(Drawer::Requests) && !theatre {
         requests::take_dropped_request(ui, recipe, out);
@@ -336,7 +345,10 @@ pub fn background_line(vm: &ViewModel) -> String {
     }
     let health = &vm.health;
     if health.running.is_some() {
-        if health.running_game == vm.draft.game && health.total > 0 {
+        // counted when it is one of the desk's checks: its game's, or a Stage Dive request's match
+        let counted =
+            health.running_game == crate::model::health::checked_game(vm.draft.game) || health.running_dive.is_some();
+        if counted && health.total > 0 {
             let at = (health.done + 1).min(health.total);
             parts.push(format!("Checking request health {at} of {}", health.total));
         } else {
@@ -546,7 +558,8 @@ const WALL_KEYS: [(Key, crate::state::review::WallAction); 9] = {
 /// also left to any other focused control (a button Tab moved to clicks on Enter). Esc and Ctrl+Enter act from a
 /// text field as well. A letter with Ctrl held is not the letter's key.
 ///
-/// Outside the desk only R, P and Q act: they open their drawer on the desk. On Review the wall's keys act too
+/// While Stage Dive's setup sheet shows, only Esc acts (the sheet's Done). Outside the desk only R, P and Q act: they
+/// open their drawer on the desk. On Review the wall's keys act too
 /// ([`WALL_KEYS`]), never while a text field has the keyboard. The rest are the desk's alone (Episodes handles its
 /// own Enter).
 pub fn keys(ctx: &Context, vm: &ViewModel, out: &mut Vec<Action>) {
@@ -568,6 +581,13 @@ pub fn keys(ctx: &Context, vm: &ViewModel, out: &mut Vec<Action>) {
                 }
             }
         });
+        return;
+    }
+    if vm.desk.sheet.is_some() {
+        // Stage Dive's setup sheet covers the desk: its keys do not reach the desk behind it, Escape is its Done
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            out.push(Action::Escape);
+        }
         return;
     }
     ctx.input_mut(|i| {
@@ -627,7 +647,7 @@ mod tests {
                 events,
                 ..RawInput::default()
             };
-            let _ = ctx.run_ui(input, |ui| {
+            let mut full = ctx.run_ui(input, |ui| {
                 if let Some(out) = out.as_mut() {
                     keys(ui.ctx(), vm, out);
                 }
@@ -636,6 +656,7 @@ mod tests {
                     response.request_focus();
                 }
             });
+            full.textures_delta.clear();
         };
         draw(None, Vec::new());
         draw(None, Vec::new());
@@ -697,6 +718,19 @@ mod tests {
             press(&vm, Key::X).is_empty(),
             "a key the desk does not use does nothing"
         );
+    }
+
+    /// While Stage Dive's setup sheet shows, the desk's keys do not reach the desk behind it: Escape alone acts (the
+    /// sheet's Done).
+    #[test]
+    fn only_escape_acts_while_the_sheet_shows() {
+        let mut vm = fixtures::desk::vm();
+        vm.desk.sheet = Some(crate::model::desk::MatchSheet::default());
+        for key in [Key::R, Key::P, Key::Q, Key::N, Key::H, Key::F, Key::S, Key::Enter] {
+            assert!(press(&vm, key).is_empty(), "{key:?} acted behind the sheet");
+        }
+        assert!(pressed(&vm, Modifiers::COMMAND, Key::Enter, false).is_empty());
+        assert_eq!(press(&vm, Key::Escape), [Action::Escape]);
     }
 
     #[test]

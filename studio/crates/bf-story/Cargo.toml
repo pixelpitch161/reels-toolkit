@@ -9,6 +9,7 @@ publish.workspace = true
 bf-barfight.workspace = true
 bf-core.workspace = true
 bf-sim.workspace = true
+bf-dive.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]

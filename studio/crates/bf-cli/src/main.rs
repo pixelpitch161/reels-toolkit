@@ -31,6 +31,7 @@ mod cmd {
     pub mod balance;
     pub mod bench;
     pub mod check;
+    pub mod dive;
     pub mod frame;
     pub mod hash;
     pub mod lab;
@@ -296,21 +297,52 @@ pub fn note(text: &str) {
 
 // ---------------------------------------------------------------- inputs
 
-/// The fight file at `path`, read, parsed and checked against what this app has (its game's moves for both fighters,
-/// the fighters, the theme, the chords, the parts in the score), with its text. Every command reads its fight file here.
+/// The fight file at `path`, read, parsed and checked against what this app has (its game's moves for its fighters, the
+/// fighters, the theme, the chords, the parts in the score), with its text. Every command reads its fight file here, or
+/// with [`read_fight`] and its game's own check.
 pub fn load_fight_text(path: &Path) -> Result<(FightFile, String), Fail> {
+    let (ff, text) = read_fight(path)?;
+    content_checked(&ff, path)?;
+    Ok((ff, text))
+}
+
+/// Checks a fight file read with [`read_fight`] as [`load_fight_text`] does.
+pub fn content_checked(ff: &FightFile, path: &Path) -> Done {
+    bf_content::check_moves(ff)
+        .and_then(|()| bf_content::validate(ff))
+        .map_err(|e| Fail(format!("{}: {e}.", path.display())))
+}
+
+/// The fight file at `path`, read and parsed but not yet checked against what this app has, with its text.
+pub fn read_fight(path: &Path) -> Result<(FightFile, String), Fail> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| Fail(format!("the fight file {} cannot be read ({e}).", path.display())))?;
     let ff = FightFile::parse(&text).map_err(|e| Fail(format!("{}: {e}.", path.display())))?;
-    bf_content::check_moves(&ff)
-        .and_then(|()| bf_content::validate(&ff))
-        .map_err(|e| Fail(format!("{}: {e}.", path.display())))?;
     Ok((ff, text))
 }
 
 /// [`load_fight_text`] without the text.
 pub fn load_fight(path: &Path) -> Result<FightFile, Fail> {
     load_fight_text(path).map(|(ff, _)| ff)
+}
+
+/// The fight file at `path`, read, parsed and checked as its game is, with its text: a boxing fight and a Bar Fight
+/// as [`load_fight_text`] checks them (against what this app has, music included), a Stage Dive with
+/// [`cmd::dive::checked`] (the fight file's own checks, with this app's fighter names). What the commands that play
+/// every game read.
+pub fn load_game_text(path: &Path) -> Result<(FightFile, String), Fail> {
+    let (ff, text) = read_fight(path)?;
+    if ff.game == Game::StageDive {
+        cmd::dive::checked(&ff, path)?;
+    } else {
+        content_checked(&ff, path)?;
+    }
+    Ok((ff, text))
+}
+
+/// [`load_game_text`] without the text.
+pub fn load_game(path: &Path) -> Result<FightFile, Fail> {
+    load_game_text(path).map(|(ff, _)| ff)
 }
 
 /// Refuses the Bar Fight `ff` (read from `path`) for `command`, which works on boxing fights alone, in one line: a
@@ -320,6 +352,10 @@ pub fn boxing_only(ff: &FightFile, path: &Path, command: &str) -> Done {
         Game::Boxing => Ok(()),
         Game::BarFight => Err(Fail(format!(
             "{} is a Bar Fight, and ballfight {command} works on boxing fights only.",
+            path.display()
+        ))),
+        Game::StageDive => Err(Fail(format!(
+            "{} is a Stage Dive, and ballfight {command} works on boxing fights only.",
             path.display()
         ))),
     }

@@ -34,6 +34,7 @@
 
 pub mod bar;
 pub mod blow;
+pub mod dive;
 mod error;
 mod events;
 mod fx;

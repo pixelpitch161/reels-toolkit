@@ -6,15 +6,20 @@
 //! soundtrack and its page, with the checks of a boxing video, then the beat grid and the K.O. window; its `--json`
 //! also names the game. As for boxing, the soundtrack is checked as it is built, before the fixes the render makes.
 //! `--rec`, which reads a boxing recording, is refused for a Bar Fight.
+//!
+//! A Stage Dive file is played from its seed and gets the checks its render runs (`bf_export::dive_pre_render`:
+//! safe zone, levels, loudness, every hit on the beat, the K.O. in its window, the picture and the music on the same
+//! ending, the loop's picture and sound).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use bf_core::fightfile::{FightFile, Game};
-use bf_export::{BandPlan, CheckResult, pre_render};
+use bf_export::{BandPlan, CheckResult, dive_pre_render, pre_render};
 use serde_json::{Value, json};
 
-use crate::{Ctx, Done, Fail, load_fight, need_ko, note, num, say, say_json, seed_of, the_fight};
+use crate::cmd::dive;
+use crate::{Ctx, Done, Fail, load_fight, need_ko, note, num, read_fight, say, say_json, seed_of, the_fight};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -29,6 +34,9 @@ pub struct Args {
 }
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
+    if read_fight(&a.fight)?.0.game == Game::StageDive {
+        return run_dive(a, ctx);
+    }
     let ff = load_fight(&a.fight)?;
     if ff.game == Game::BarFight {
         return bar_fight(a, ctx, &ff);
@@ -46,6 +54,25 @@ pub fn run(a: &Args, ctx: &Ctx) -> Done {
     let results = pre_render(&pic, &st, show, &plan, ctx.workers, ctx.cancel)
         .ok_or_else(|| Fail::new("the checks were stopped (Ctrl+C)."))?;
     told(ctx, rec.seed, &results, None)
+}
+
+/// A Stage Dive file's checks: the match of the seed, checked as its render checks it.
+fn run_dive(a: &Args, ctx: &Ctx) -> Done {
+    let (ff, _) = read_fight(&a.fight)?;
+    dive::no_recording(&a.fight, a.rec.as_deref())?;
+    dive::checked(&ff, &a.fight)?;
+    let seed = seed_of(&ff, &a.fight, a.seed)?;
+    let m = dive::play(&ff, &a.fight, seed)?;
+    dive::won(&m)?;
+    note(&format!(
+        "check: building the soundtrack, then drawing and measuring on {} threads",
+        ctx.workers
+    ));
+    let results = dive_pre_render(&ff, &Arc::new(m), ctx.workers, ctx.cancel).map_err(|e| match e {
+        bf_export::ExportError::Cancelled(_) => Fail::new("the checks were stopped (Ctrl+C)."),
+        e => Fail(format!("{}: {e}", a.fight.display())),
+    })?;
+    told(ctx, seed, &results, None)
 }
 
 /// `ballfight check` of a Bar Fight file: the checks of a Bar Fight video on the match of its seed (`--seed`, else

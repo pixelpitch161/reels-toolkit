@@ -19,6 +19,7 @@ use egui::{
 };
 
 use super::autopilot::{pair_names, pair_title, tag};
+use super::cards::winner_words;
 use super::requests::key_cap;
 use crate::model::View;
 use crate::model::autopilot::{Run, RunPair, Stage};
@@ -283,15 +284,13 @@ fn tile(
             .rect_stroke(cap, RADIUS, Stroke::new(1.0, TEXT), StrokeKind::Inside);
         ui.painter()
             .galley((cap.center() - galley.size() / 2.0).round(), galley, TEXT);
-        match story.and_then(|s| Some((s.winner.filter(|w| *w < 2)?, s))) {
-            Some((w, s)) => {
-                fighter_bar(ui, colours[w], 16.0);
-                plain(
-                    ui,
-                    RichText::new(format!("{} wins", names[w]))
-                        .font(strong())
-                        .color(TEXT_STRONG),
-                );
+        // a Stage Dive's winners as its result words name them, in their side's colour
+        let won = story.and_then(|s| Some((s.winner?, winner_words(s, names)?, s)));
+        match won {
+            Some((w, words, s)) => {
+                let colour = turn_strip::side_color(s, w, colours, vm.roster.as_ref());
+                fighter_bar(ui, colour, 16.0);
+                plain(ui, RichText::new(words).font(strong()).color(TEXT_STRONG));
                 plain(ui, RichText::new(hp_left(s)).font(small()).color(MUTED));
             }
             None => {
@@ -345,11 +344,14 @@ fn tile(
                     .color(MUTED),
             );
         });
-        // the lead curve, or a Bar Fight's turn strip
+        // the lead curve, or a Bar Fight's or a Stage Dive's turn strip
         let w = c.available_width();
         match s.game {
             Game::Boxing => ribbon::small(&mut c, s, colours, w, scale),
-            Game::BarFight => turn_strip::small(&mut c, s, colours, w),
+            Game::BarFight | Game::StageDive => {
+                let colours = turn_strip::turn_colors(s, colours, vm.roster.as_ref());
+                turn_strip::small(&mut c, s, &colours, w)
+            }
         };
     } else {
         c.add_space(24.0 + 28.0 + 8.0);

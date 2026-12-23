@@ -397,6 +397,8 @@ impl<'a> SoundBuild<'a> {
                 .iter()
                 .map(|(b, sp)| (b.to_string(), *sp))
                 .collect(),
+            others: Vec::new(),
+            still: Vec::new(),
         })
     }
 }

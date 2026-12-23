@@ -11,6 +11,7 @@
 //! The Classic arrangement reads none of this. A Bar Fight's turns are written by [`turns`] with the same plan,
 //! writer and performer, one side's tune at a time.
 
+pub mod dive;
 pub mod fight_map;
 pub mod guide;
 pub mod idiom;

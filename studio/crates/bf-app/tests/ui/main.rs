@@ -27,6 +27,7 @@ mod settings;
 mod shell;
 mod small_window;
 mod smoke;
+mod stage_dive;
 mod theme;
 mod timeline;
 mod wording;

@@ -773,7 +773,7 @@ fn clear_before_scan(
 /// A fight file's text read and checked as the engine reads it: parsed, then checked against what this app has
 /// (the fighters, the theme and its chords). The error is the engine's own text (`field: message`).
 fn checked(text: &str) -> Result<FightFile, String> {
-    let ff = FightFile::parse(text).map_err(|e| e.to_string())?;
+    let ff = super::convert::read_fight(text)?;
     bf_content::validate(&ff).map_err(|e| e.to_string())?;
     Ok(ff)
 }
@@ -791,12 +791,7 @@ fn summary(text: &str) -> Result<FightSummary, String> {
         post: Some(post_texts(&ff)),
         fight: Some(FolderFight {
             fighters: names.clone(),
-            details: crate::model::history::FightDetails {
-                tempo_bpm: ff.tempo_bpm,
-                theme: ff.music.theme.clone(),
-                handicap: ff.handicap.clone(),
-                game: ff.game,
-            },
+            details: crate::model::history::FightDetails::of(&ff),
             venue: ff.picture.venue.clone(),
             mood: (ff.picture.venue == bf_core::fightfile::VENUES[1]).then(|| ff.picture.venue_mood.clone()),
         }),
@@ -848,7 +843,7 @@ where
         move |ctx| {
             let answer = match read() {
                 Ok((ff, text)) => Event::FightOpened {
-                    draft: draft_of(&ff, &text),
+                    draft: Box::new(draft_of(&ff, &text)),
                     title: title_of(&ff),
                 },
                 Err(text) => problem(text),

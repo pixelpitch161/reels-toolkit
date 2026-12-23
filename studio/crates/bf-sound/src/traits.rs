@@ -27,6 +27,7 @@ use bf_core::recording::Array;
 
 use crate::mix::Mix;
 use crate::music::bar::BarScore;
+use crate::music::dive::DiveScore;
 use crate::music::{ColourArgs, MusicCtx, MusicError};
 use crate::voice::engine2::play::Play;
 
@@ -573,6 +574,17 @@ pub trait Bed: Send + Sync {
         Err(MusicError::new(
             "bar fight",
             "this band plays boxing only: a Bar Fight needs its theme's Composed arrangement",
+        ))
+    }
+
+    /// Stage Dive ([`crate::music::dive`]): the band's part under the whole match `score`, from the opening to the end
+    /// of the video. Default: refused in plain words; the layered beds of the Composed arrangement play it, written
+    /// once in `LayeredBed`.
+    fn play_dive(&self, ctx: &MusicCtx, mix: &mut Mix, score: &DiveScore) -> Played {
+        let _ = (ctx, mix, score);
+        Err(MusicError::new(
+            "stage dive",
+            "this band plays boxing only: a Stage Dive needs its theme's Composed arrangement",
         ))
     }
 }

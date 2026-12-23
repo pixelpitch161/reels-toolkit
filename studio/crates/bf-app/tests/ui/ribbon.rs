@@ -48,6 +48,7 @@ fn story() -> StoryView {
         lc_t: vec![15.0],
         game: bf_core::fightfile::Game::Boxing,
         turns: Vec::new(),
+        dive: None,
     }
 }
 

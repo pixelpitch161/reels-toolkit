@@ -57,11 +57,6 @@ impl OpeningFx {
     pub(crate) fn pinned(&self) -> bool {
         self.together() && !self.comment.is_empty()
     }
-
-    /// The requester's comment as it is drawn (empty without one).
-    pub(crate) fn comment(&self) -> &str {
-        &self.comment
-    }
 }
 
 /// How far up the opening's plates are at `t` (negative: up): they hop on every beat and settle; still from FIGHT!.
@@ -180,7 +175,7 @@ fn heart<S: Surface + ?Sized>(s: &mut S, x: i32, y: i32, col: V3, a: f64) {
 /// The requester's comment as a chat comment with its centre at `c`, in `a`: a dark card, an avatar with the
 /// handle's first letter in the colour of the requester's pick, the handle, a heart with how many asked, the
 /// comment, and the pick on a pill in its fighter's colour. Its box, or `None` without a requester. (Bar Fight's
-/// line-up card pins it too.)
+/// and Stage Dive's line-up cards pin it too.)
 pub(crate) fn chat_card<S: Surface + ?Sized>(s: &mut S, fx: &OpeningFx, c: (i32, i32), a: f64) -> Option<[i32; 4]> {
     let handle = fx.handle()?;
     let ch = Chat::of(fx)?;

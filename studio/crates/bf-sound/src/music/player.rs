@@ -45,7 +45,7 @@ const FIRM: f64 = 0.95;
 /// How far over a fighter's usual level its bus may stand, dB.
 pub const OVER: f64 = 3.0;
 /// The victory solo's level over the fight's tune notes, as a factor (the solo stands alone over a lighter band).
-const SOLO: f64 = 1.2;
+pub const SOLO: f64 = 1.2;
 /// Under this pitch a note keeps its fundamental as its tone thins (a bass line's `colour`).
 const LOW: f64 = 55.0;
 
@@ -283,18 +283,28 @@ pub fn play_solo(ctx: &MusicCtx, winner: &dyn Sound, mix: &mut Mix) -> Played {
     if winner.own_solo(ctx) {
         return Ok(());
     }
-    let Some(part) = ctx.written.as_ref().and_then(|w| w.parts.get(winner.name(ctx))) else {
+    play_solo_on(ctx, winner, "solo", 0.0, mix)
+}
+
+/// Plays `s`'s written victory solo onto `bus` at `pan`, up to the reassemble, as [`play_solo`] plays the winner's
+/// onto the solo bus (a Stage Dive's winning side plays its victory each instrument on its own bus). Nothing for a
+/// part the composer wrote no solo for.
+///
+/// # Errors
+/// As [`MusicCtx::note_played`].
+pub fn play_solo_on(ctx: &MusicCtx, s: &dyn Sound, bus: &str, pan: f64, mix: &mut Mix) -> Played {
+    let Some(part) = ctx.written.as_ref().and_then(|w| w.parts.get(s.name(ctx))) else {
         return Ok(());
     };
     let end = ctx.show.grid.t_reassemble - 0.05;
     let notes: Vec<WrittenNote> = part.solo.iter().filter(|n| n.t <= end).cloned().collect();
     play_part(
         ctx,
-        winner,
+        s,
         &notes,
-        "solo",
-        0.0,
-        winner.written_gain() * SOLO,
+        bus,
+        pan,
+        s.written_gain() * SOLO,
         false,
         part.own_levels,
         mix,
@@ -316,6 +326,37 @@ pub fn play_strikes(ctx: &MusicCtx, s: &dyn Sound, notes: &[StrikeNote], bus: &s
         let pan = (s.written_pan() + n.pan).clamp(-1.0, 1.0);
         let note = std::slice::from_ref(&n.note);
         play_part(ctx, s, note, bus, pan, s.written_gain(), false, own_levels, mix)?;
+    }
+    Ok(())
+}
+
+/// Plays `notes` in the voice `pp` of the instrument `name` (a Stage Dive's instrument beyond the pair, which has no
+/// part of its own) onto the bus `at.0` at pan `at.1` and gain `at.2`: each note levelled as [`sounded`] levels it
+/// (at its voice's own level when `own_levels`: a drum's strokes), at its `db`, one note at a time where `name` sounds
+/// one at a time. Played as written: nothing of the fight's treatment (no line override, no detune, no health's
+/// tone, which a Stage Dive has none of).
+///
+/// # Errors
+/// As [`sounded`].
+pub fn play_voice(
+    ctx: &MusicCtx,
+    name: &str,
+    pp: &str,
+    notes: &[WrittenNote],
+    at: (&str, f64, f64),
+    own_levels: bool,
+    mix: &mut Mix,
+) -> Played {
+    let (bus, pan, gain) = at;
+    let one = ctx.one_voice(name);
+    for n in notes {
+        let (x, level) = if own_levels {
+            (ctx.note_played(pp, &n.play, n.cap)?, 1.0)
+        } else {
+            sounded(ctx, pp, &n.play, n.cap)?
+        };
+        let g = gain * level * dmath::pow(10.0, n.db / 20.0);
+        mix.note(bus, &Sig::Mono(x.to_vec()), n.t, g, pan, one);
     }
     Ok(())
 }

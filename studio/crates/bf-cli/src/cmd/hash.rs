@@ -6,6 +6,9 @@
 //! A Bar Fight's line is `left right seed winner t_ko n_turns hash`: the winner as its side's index (A 0, B 1), the
 //! time of the hit that popped the last ball, and the hash of the match's JSON, the whole record `sim --out` writes
 //! (the first 16 hex digits of its SHA-256).
+//!
+//! A Stage Dive file gives `left right seed winner t_ko n_turns hash` for each seed, the winner as the side's number
+//! and the hash over the match's JSON (as `sim --out` writes it).
 
 use std::path::PathBuf;
 
@@ -13,7 +16,8 @@ use bf_barfight::Side;
 use bf_core::fightfile::{FightFile, Game};
 use serde_json::{Value, json};
 
-use crate::{Ctx, Done, load_fight, match_hash, match_json, num, say, say_json, stopped};
+use crate::cmd::dive;
+use crate::{Ctx, Done, load_game, match_hash, match_json, num, say, say_json, stopped};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -37,10 +41,11 @@ fn seed_list(text: &str) -> Result<Seeds, String> {
 }
 
 pub fn run(a: &Args, ctx: &Ctx) -> Done {
-    let ff = load_fight(&a.fight)?;
+    let ff = load_game(&a.fight)?;
     match ff.game {
         Game::Boxing => boxing(a, ctx, &ff),
         Game::BarFight => bar_fight(a, ctx, &ff),
+        Game::StageDive => stage_dive(a, ctx, &ff),
     }
 }
 
@@ -111,6 +116,43 @@ fn bar_fight(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
     }
     if ctx.json {
         say_json(&json!({"game": Game::BarFight.word(), "fighters": ff.fighters, "fights": fights}));
+    }
+    Ok(())
+}
+
+/// A Stage Dive file's replay lines: each seed's match, hashed over its JSON.
+fn stage_dive(a: &Args, ctx: &Ctx, ff: &FightFile) -> Done {
+    let mut fights: Vec<Value> = Vec::new();
+    for &seed in &a.seeds.0 {
+        stopped(ctx, "the hashing")?;
+        let m = dive::play(ff, &a.fight, seed)?;
+        let hash = dive::match_hash(&m)?;
+        if ctx.json {
+            fights.push(json!({
+                "seed": seed,
+                "winner": m.winner,
+                "t_ko": m.t_ko().map(num),
+                "turns": m.turns.len(),
+                "hash": hash,
+            }));
+        } else {
+            say(&format!(
+                "{} {} {seed} {} {} {} {hash}",
+                ff.fighters[0],
+                ff.fighters[1],
+                or_dash(m.winner.map(|w| w.to_string())),
+                or_dash(m.t_ko().map(|t| t.to_string())),
+                m.turns.len(),
+            ));
+        }
+    }
+    if ctx.json {
+        say_json(&json!({
+            "game": Game::StageDive.word(),
+            "fighters": ff.fighters,
+            "sides": ff.dive.sides,
+            "fights": fights
+        }));
     }
     Ok(())
 }

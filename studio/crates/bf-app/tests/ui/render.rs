@@ -219,6 +219,38 @@ fn a_bar_fight_videos_check_list_is_its_own() {
     assert!(!has(&harness, "Focus"));
 }
 
+/// A Stage Dive video's check list is its own as well (Ruling 82): no Focus or Flashes line, and the beat grid (its
+/// steps, pushes and dives on the beat) and the K.O. window, as a Bar Fight's
+/// (`a_bar_fight_videos_check_list_is_its_own`).
+#[test]
+fn a_stage_dive_videos_check_list_is_its_own() {
+    let _gpu = gpu();
+    let mut vm = render::vm();
+    let job = vm
+        .queue
+        .jobs
+        .iter_mut()
+        .find(|j| j.id == ALTO)
+        .expect("a waiting video");
+    job.spec.facts = Some(VideoFacts {
+        game: bf_core::fightfile::Game::StageDive,
+        ..Default::default()
+    });
+    vm.selected_job = Some(ALTO);
+    let harness = showing(REF, vm);
+    for words in [
+        "Beat grid",
+        bf_app::screens::render::DIVE_GRID_NOTE,
+        "K.O. window",
+        "The K.O. counts between 0:49 and 0:53",
+    ] {
+        assert!(has(&harness, words), "{words}");
+    }
+    for words in ["Focus", "Flashes", "Every hit on its beat of the music"] {
+        assert!(!has(&harness, words), "{words}");
+    }
+}
+
 #[test]
 fn add_to_queue_pushes() {
     let _gpu = gpu();

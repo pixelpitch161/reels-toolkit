@@ -20,6 +20,9 @@
 //! fight's last frame and its first can still be far apart, and their result is what has the loop point joined
 //! (`crate::fix`).
 //!
+//! Stage Dive's own checks (the K.O. window, every hit on the beat, the same ending in the picture, its loudness and
+//! levels) are in [`dive`].
+//!
 //! Every check returns a [`CheckResult`] and never panics on its input: silence, no frames, a sample that is
 //! not a number or a soundtrack too short to measure give a failed result whose `summary` says in one plain
 //! sentence what is wrong and what to change.
@@ -47,6 +50,7 @@ use bf_sound::wav::sample_i16;
 
 pub mod band;
 pub mod bar;
+pub mod dive;
 pub mod evenout;
 pub mod flash;
 pub mod focus;

@@ -366,7 +366,8 @@ fn a_mode_without_moves_says_so_and_changes_nothing() {
     assert!(seed.is_some() && fights > 0);
     let mut harness = slot_harness((1000.0, 836.0), vm, recipe_and_panel);
     harness.run();
-    harness.get_by_label("Bar Fight").click();
+    // (no switch offers Bar Fight yet, so it is turned to as an opened Bar Fight's file would)
+    harness.state_mut().state.dispatch(Action::SetGame(Game::BarFight));
     harness.run();
     let sentence = "Trombone has no Bar Fight shots yet, so it cannot play a Bar Fight. Pick another fighter, or set \
                     the Mode to Boxing.";
@@ -388,8 +389,9 @@ fn a_mode_without_moves_says_so_and_changes_nothing() {
     assert_eq!((vm.draft.seed, vm.shortlist.rows.len()), (seed, fights));
 }
 
-/// The Mode row (design 8.1): a switch between the games. A flip sets the game; the Page row takes Show's place, the
-/// Fighters row gains Balls a side, and the Mode row stays open to flip back.
+/// The Mode row (design 8.1): a switch between the games the app offers. A flip sets the game, its rows take Show's
+/// place, and the Mode row stays open to flip back. Bar Fight is not offered yet (`model::draft::OFFERED`); on a desk
+/// that stands at it all the same, the switch shows it, the Page row is there, and the Fighters row has Balls a side.
 #[test]
 fn the_mode_row_switches_the_game() {
     let _gpu = gpu();
@@ -397,12 +399,16 @@ fn the_mode_row_switches_the_game() {
     open(&mut harness, RecipeRow::Mode);
     assert!(has(&harness, recipe_screen::MODE_LINE));
     assert!(has(&harness, "Boxing") && has(&harness, "Show") && !has(&harness, "Page"));
-    harness.get_by_label("Bar Fight").click();
+    assert!(!has(&harness, "Bar Fight"), "not offered yet");
+    harness.get_by_label("Stage Dive").click();
     harness.run();
-    assert!(harness.state().log.contains(&Action::SetGame(Game::BarFight)));
-    assert_eq!(harness.state().state.vm.draft.game, Game::BarFight);
-    assert!(has(&harness, "Page") && !has(&harness, "Show"));
+    assert!(harness.state().log.contains(&Action::SetGame(Game::StageDive)));
+    assert_eq!(harness.state().state.vm.draft.game, Game::StageDive);
+    assert!(has(&harness, "Match") && !has(&harness, "Show") && !has(&harness, "Bar Fight"));
     assert_eq!(harness.state().state.vm.desk.open, Some(RecipeRow::Mode));
+    harness.state_mut().state.dispatch(Action::SetGame(Game::BarFight));
+    harness.run();
+    assert!(has(&harness, "Page") && has(&harness, "Bar Fight") && has(&harness, "Stage Dive"));
     open(&mut harness, RecipeRow::Fighters);
     assert!(
         has(&harness, "Flute vs Trombone · 3 a side"),

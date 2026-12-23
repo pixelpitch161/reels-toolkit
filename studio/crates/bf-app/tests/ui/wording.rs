@@ -20,8 +20,8 @@ use crate::common::{REF, app_harness, gpu, wgpu_setup};
 /// the fight"), "HUD" ("Captions and HUD clear of the apps' buttons"), the toolbar button "Update" and the seed
 /// search's button "Stop" ("runs until you press Stop"). Then the programs and places the update and removal texts
 /// name (plan M6, Task 13): "Git" and "Rust" ("because Git (or Rust) is not installed") and the Start menu ("its Start menu and desktop shortcuts").
-/// A name of two words or more lets each of its words keep its capitals ("BAR FIGHT", "Bar Fight").
-const NAMES: [&str; 49] = [
+/// A name of two words or more lets each of its words keep its capitals ("BAR FIGHT", "Bar Fight", "STAGE DIVE").
+const NAMES: [&str; 51] = [
     "LU",
     "HUD",
     "Update",
@@ -74,7 +74,10 @@ const NAMES: [&str; 49] = [
     // The second game (Bar Fight design 8.6): "BAR FIGHT" on the line-up card and in titles, "Bar Fight" in the app.
     "BAR FIGHT",
     "Bar Fight",
-    // The first game by its name, beside the second ("Boxing only for now"), and the recipe rows that a line sends the
+    // The third game (Stage Dive design 8.7): "STAGE DIVE" on the line-up card and in titles, "Stage Dive" in the app.
+    "STAGE DIVE",
+    "Stage Dive",
+    // The first game by its name, beside the others ("Boxing only for now"), and the recipe rows that a line sends the
     // owner to ("set the Mode to Boxing", "Type a name in Fighters to find one").
     "Boxing",
     "Mode",
