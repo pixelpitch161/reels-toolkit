@@ -1256,7 +1256,11 @@ without `rework`, is the Harp it always was (the strings on the floor).
   (`WAVES`). A fatter seal has more low strings under the same notes, never higher ones. In SEALED and ORCA-STRA the band falls away
   (`give_way`, `silences`): while the letter is gone, when the fin stops, after the gulp. The line under the ice (`DEEP`) is our own,
   in the manner of Saint-Saens' "Aquarium" (1886), not a quotation. Test: `bf-content/tests/harp_part.rs`, on made-up moves.
-@@BALANCE@@
+- **Balance (ground rule 9).** `ballfight pairs --only "HARP" --dmg 0.45 --seeds 12`: 62% wins, 4% of the fights end without a K.O.,
+  median K.O. 35 s. The new fighters and reworks beat it (Bass Drum, Oboe, Contra-alto Clarinet, Trombone nearly always), the
+  starters lose to it. `ballfight balance` makes the hardest pairs even (Vibraphone, Contra-alto Clarinet, Trombone, Viola, Piano: 49 to
+  52%); only the starter Bass Drum stays at 35%. What makes that possible is dice: `WILD` and `TAME` on every hit, `APPETITE` on all
+  the hits of a fight, and `BLUBBER`, which takes most of what a single hit has over 6 hit points.
 
 ### The try-out workbench (for the next fighters' pages)
 
