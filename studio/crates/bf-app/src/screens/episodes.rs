@@ -2,9 +2,9 @@
 //! its filters and search, and a side panel for the selected fight.
 //!
 //! Layout, in the window between the toolbar and the status bar: a bar 48 tall (the search "Search episodes", the
-//! chips "All {n}", "Not uploaded {n}", "Asked for {n}", "This week {n}", the game chips "Boxing" and "Stage Dive"
-//! ("Bar Fight" between them once there is such a video, `model::draft::OFFERED`), and at the right the note that the
-//! episodes from before the app are here too); with Stage Dive on, a line (40 tall) of its kinds of fight under it ("Kind of fight": "One on one", "Teams", "Free For All"); the
+//! chips "All {n}", "Not uploaded {n}", "Asked for {n}", "This week {n}", the game chips "Boxing", "Bar Fight" and
+//! "Stage Dive" (`model::draft::OFFERED`), and at the right the note that the episodes from before the app are here
+//! too); with Stage Dive on, a line (40 tall) of its kinds of fight under it ("Kind of fight": "One on one", "Teams", "Free For All"); the
 //! column names, the rows (48 tall: cover, pair,
 //! Mode (a Stage Dive's match under its name), winner and HP left, seed, arena · theme (a Bar Fight's theme only),
 //! made, asked, the Uploaded tick) and a line on how to reopen; the side panel (360 wide) at the right: cover, title, seed and date,
@@ -743,25 +743,23 @@ mod tests {
     fn the_match_chips_fit_at_1440_and_1280() {
         let (mut vm, _) = drawers::episodes();
         vm.episodes.game = Some(Game::StageDive);
-        let mut with_bar = vm.clone();
-        let mut video = (with_bar.history.fights.iter_mut()).find_map(|f| f.video.as_mut());
-        video.as_mut().expect("a video").game = Game::BarFight;
-        let sizes = [(1440.0, 836.0), (1280.0, 736.0)];
-        for (vm, size) in [&vm, &with_bar].into_iter().flat_map(|vm| sizes.map(|size| (vm, size))) {
+        for size in [(1440.0, 836.0), (1280.0, 736.0)] {
             let right = size.0 - SIDE_W - PAD;
             let ctx = context();
             set_now(&ctx, drawers::NOW);
-            let nodes = drawn(&ctx, vm, size);
+            let nodes = drawn(&ctx, &vm, size);
             let find = |words: &str| {
                 (nodes.iter().find(|n| n.0 == words)).unwrap_or_else(|| panic!("{words:?} at {size:?}: {nodes:?}"))
             };
-            let mut bar = vec!["Search episodes", "All 31", "This week 4", "Boxing", "Stage Dive"];
-            // Bar Fight's chip is there only once there is a video of it (the app does not offer it yet)
-            let bar_fight = std::ptr::eq(vm, &with_bar);
-            assert_eq!(nodes.iter().any(|n| n.0 == "Bar Fight"), bar_fight, "at {size:?}");
-            if bar_fight {
-                bar.push("Bar Fight");
-            }
+            let bar: Vec<&str> = [
+                "Search episodes",
+                "All 31",
+                "This week 4",
+                "Boxing",
+                "Bar Fight",
+                "Stage Dive",
+            ]
+            .into();
             let chips = Kind::ALL.map(kind_name);
             for words in bar.into_iter().chain(chips).chain([MATCHES]) {
                 let (x0, x1) = (find(words).1, find(words).2);

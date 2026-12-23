@@ -6,7 +6,7 @@
 //! pushes `Action::Autopilot(..)` and `Action::Go(View::Review)`; the run itself is `state::autopilot`'s.
 //!
 //! Layout, inside the workspace: 20 at the top and 32 at the sides, in one scroll area. The plan: the request rows on
-//! the left (55 % of the width; each pair's row has its Boxing / Stage Dive switch, "Made as", before how
+//! the left (55 % of the width; each pair's row has its Boxing / Bar Fight / Stage Dive switch, "Made as", before how
 //! many ask; it does not turn to a game that has no moves for the pair), how far it may go, when it renders, Start and
 //! Start by itself on the right; under both the run plan (a Bar Fight's Arena and Mood cells a dash; a Stage Dive's its
 //! kind of fight and its stage), its house rules and their table when open. Running: a header with
@@ -64,7 +64,7 @@ const PAD_X: f32 = 32.0;
 const PAD_TOP: i8 = 20;
 const GAP: f32 = 32.0;
 const ROW_H: f32 = 50.0;
-/// The room at a request row's right for how many ask, and the width of its Boxing / Stage Dive switch.
+/// The room at a request row's right for how many ask, and the width of its Boxing / Bar Fight / Stage Dive switch.
 const COUNT_W: f32 = 72.0;
 const SWITCH_W: f32 = 222.0;
 const PLAN_ROW_H: f32 = 104.0;

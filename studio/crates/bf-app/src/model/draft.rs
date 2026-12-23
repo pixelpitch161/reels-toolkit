@@ -699,14 +699,13 @@ pub fn new_venue_mood() -> String {
 /// each `match` on [`Game`] (its name, its recipe rows, the bars it is played at, ...).
 pub const GAMES: [Game; 3] = [Game::Boxing, Game::BarFight, Game::StageDive];
 
-/// The games the app's switches offer (the recipe's Mode row, an autopilot row, the episodes' chips). Bar Fight is not
-/// among them yet: Aedan wants it better before it is in the app (Dec 23, 2026: "Don't merge", of its pull request
-/// #124). Its code came along with Stage Dive's, which is built on it. Once he says yes to Bar Fight, it is one more
-/// entry here and nothing else.
-pub const OFFERED: [Game; 2] = [Game::Boxing, Game::StageDive];
+/// The games the app's switches offer (the recipe's Mode row, an autopilot row, the episodes' chips). A game that is in
+/// the code before it is ready is left out here and nowhere else, as Bar Fight was while only Stage Dive was in the
+/// build branch (Dec 23, 2026); on Bar Fight's own branch it is offered.
+pub const OFFERED: [Game; 3] = [Game::Boxing, Game::BarFight, Game::StageDive];
 
 /// What a switch shows while it stands at `current`: the games offered ([`OFFERED`]), and `current` itself if it is not
-/// one of them (a fight file made as a Bar Fight, opened on the desk), so the switch never stands at nothing.
+/// one of them (a fight file of a game left out, opened on the desk), so the switch never stands at nothing.
 pub fn offered(current: Game) -> Vec<Game> {
     let mut games = GAMES.to_vec();
     games.retain(|game| OFFERED.contains(game) || *game == current);
