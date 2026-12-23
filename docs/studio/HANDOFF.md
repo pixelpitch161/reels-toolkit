@@ -1623,7 +1623,8 @@ byte for byte.
 - **New hooks**, off by default: `Look::over_title` (something over the finished VS card), `Look::card_yaw` (the way its instrument is turned there).
 - **The ends.** Won: it comes up to the glass and hugs the video: a bar each of hugging, stroking a crease flat, rocking, clapping the video shut and
   pulling it out as a row of paper dolls of itself, patting us on the back (`when::Bar`). Lost: one groan, two pats, and its limp arms round the winner, who
-  slips up out of them; after a late K.O. (from about 47 s on, where Auto-balance puts it) no pats, the arms at once. If the winner makes a picture of the loser's end itself (`takes_ko`), that one is shown.
+  slips up out of them; after a late K.O. (from about 47 s on, where Auto-balance puts it) no pats, the arms at once. If the winner makes a picture of the
+  loser's end itself (`takes_ko`), that one is shown.
 - **The sound** is `form2_sound.rs` and `form2_sound/`: *Korobeiniki* (Russian folk song, 1861, public domain), a line a clap, the fourth line on the enemy
   in his own voice; a tune stops one note short and the rope is the last note.
 - **It never speaks**, and nothing is written but the move names.
@@ -1633,8 +1634,8 @@ byte for byte.
   Clarinet, Cornet, Drums, Flugelhorn, Flute, Oboe, Piano, Trumpet, Tuba, Ukulele, Viola): 45 to 59% wins, K.O. at 50 s. It holds its enemy for 32% of a
   fight in the middle, 43% in one of ten.
 - **Checked.** `ballfight arenas` in all 17 arenas, `specials --only ACCORDION`, the lib tests of the four crates, all of bf-sim's and bf-content's other tests, clippy.
-  Red on Linux only, and red without this fighter: the last-bit comparisons with Python (rake, sprite, title, organ, `libm_kinds`, `dmath_bits`),
-  `replay::hashes_are_stable`, drill's `the_footfalls_...`, `golden_frames`. Form 1's hashes and frames were compared with the build branch's program: the
+  Red in the cloud (Linux), all in code this rework does not touch: the comparisons with Python that differ in the last bit (rake, sprite, title, organ,
+  `libm_kinds`, `dmath_bits`), and the known `replay::hashes_are_stable`, drill's `the_footfalls_...` and `golden_frames`. Form 1's hashes and frames were compared with the build branch's program: the
   same. Not run: bf-app's tests. Nobody has listened to it by ear.
 - **Seen, not fixed:** a shot of the reworked PICCOLO that is in the air at the K.O. stays where it is as a white glow until the video is over.
 - **Dev fights:** `fights/dev/accordion_hug.toml` (won, v the Bassoon) and `accordion_hug_lost.toml` (v the Bari Sax, Colosseum).
