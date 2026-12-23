@@ -438,3 +438,49 @@ pub(super) fn off(show: &Show, foot: P2, t: f64) -> Option<(P2, f64)> {
     };
     Some(((foot.0 + 24.0 * u, y - hop), 180.0 + 110.0 * u))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_is_up_again_before_the_bell() {
+        let f = count_in(&[1.7, 2.1, 2.5, 3.4]);
+        assert!(f.down >= 2.1 && f.down < f.peek && f.peek < f.up && f.up < 3.4, "{f:?}");
+    }
+
+    #[test]
+    fn whatever_is_left_of_the_video_the_ends_fit_into_it() {
+        // from a K.O. two seconds before the end of the video to one in its first ten, at slow and quick tempos
+        for bpm in [84.0, 120.0, 174.0] {
+            let (beat, home) = (60.0 / bpm, 58.0);
+            for i in 0..100 {
+                let t = 10.0 + 0.48 * f64::from(i);
+                let w = won(t, beat, home);
+                let mut last = w.there;
+                if let Some(s) = w.shirt {
+                    assert!(
+                        s[0] > w.there && s[0] < s[1] && s[1] < s[2] && s[2] < home,
+                        "{t}: {s:?}"
+                    );
+                    last = s[1];
+                } else {
+                    assert!(w.falls.is_empty(), "it falls over once it has its shirt off");
+                }
+                for f in &w.falls {
+                    assert!(
+                        f.down > last && f.down < f.peek && f.peek < f.up && f.up <= home,
+                        "{t}: {f:?}"
+                    );
+                    last = f.up;
+                }
+                let l = lost(t, beat, home);
+                if let Some(c) = l.card {
+                    assert!(c[0] > t && c[0] < c[1] && c[1] < c[2] && c[2] < home);
+                }
+                assert!(l.boot.is_none_or(|b| b > t && b < home && l.card.is_some()));
+            }
+        }
+        assert!(won(40.0, 0.43, 58.0).falls.len() > 1, "it goes on falling over");
+    }
+}
