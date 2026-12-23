@@ -104,6 +104,7 @@ fighters! {
     "BASS SAX" => bass_sax,
     "ENGLISH HORN" => english_horn,
     "TARGET DUMMY" => target_dummy,
+    "BASS OBOE" => bass_oboe,
     "VOICE" => voice,
     "BASS RECORDER" => bass_recorder,
     "BASS FLUTE" => bass_flute,

@@ -988,6 +988,22 @@
    "idiom": "mallets"
   },
   {
+   "name": "BASS OBOE",
+   "color": [20, 20, 128],
+   "dark": [8, 8, 64],
+   "corner": "red",
+   "view": [0, 16, 0],
+   "weapon": {"kind": "closing_time", "style": "closing_time", "name": "CLOSING TIME"},
+   "abilities": {
+    "unlock1": {"name": "THE WORKS", "kind": "the_works", "every_bars": 5},
+    "unlock2": {"name": "HAPPY RETURNS", "kind": "happy_returns", "every_bars": 6},
+    "low": {"name": "THE LAST GRAIN", "kind": "last_grain"}
+   },
+   "pp": "BASS OBOE",
+   "register": [47, 77],
+   "idiom": "nasal"
+  },
+  {
    "name": "VIBRAPHONE",
    "color": [244, 184, 160],
    "dark": [138, 90, 78],

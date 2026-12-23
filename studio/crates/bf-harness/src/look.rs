@@ -157,6 +157,12 @@ impl Look for Spy {
     fn own_confetti(&self) -> bool {
         self.inner.own_confetti()
     }
+    fn takes_ko(&self) -> bool {
+        self.inner.takes_ko()
+    }
+    fn squeezes_sprite(&self, p: &PictureCtx, k: usize, st: &BallState, t: f64) -> bool {
+        self.inner.squeezes_sprite(p, k, st, t)
+    }
     fn setup(&mut self, p: &PictureCtx, k: usize) {
         self.k = k;
         self.note("setup");

@@ -125,7 +125,12 @@ pub struct Venue {
     pub mood: Mood,
     /// How dark its floor is ([`Venue::darkness`]).
     pub dark: f64,
+    /// Whether its floor is a pale one ([`Venue::paleness`]).
+    pub pale: bool,
 }
+
+/// The brightness ([`Venue::paleness`]) from which a floor is a pale one.
+const PALE: f64 = 122.0;
 
 pub fn mix(a: V3, b: V3, k: f64) -> V3 {
     std::array::from_fn(|c| a[c] + (b[c] - a[c]) * k)
@@ -499,26 +504,38 @@ impl Venue {
             props,
             mood: if kind == Kind::Main { mood } else { Mood::Purple },
             dark: 0.0,
+            pale: false,
         };
         v.main_moods();
         v.dark = v.darkness();
+        v.pale = v.paleness() >= PALE;
         v
     }
 
     /// How dark the floor is: 0 a mid-toned or bright one, 1 a near-black one (the Neon Grid's, the Rock
     /// Festival's, the Main Event's in black and gold), by the mean of the canvas.
     fn darkness(&self) -> f64 {
+        let mean = self.mean(|c| c.iter().sum::<f64>() / 3.0);
+        // 27, 37 and 51 are the three; the next is the Jazz Club's 70, then 95 and over
+        ((75.0 - mean) / 20.0).clamp(0.0, 1.0)
+    }
+
+    /// How bright the floor looks: the mean of the canvas, green counting most.
+    fn paleness(&self) -> f64 {
+        self.mean(|c| 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2])
+    }
+
+    /// The mean of `of` over the canvas.
+    fn mean(&self, of: impl Fn(V3) -> f64) -> f64 {
         const SIDE: i32 = 10;
         let mut sum = 0.0;
         for i in -SIDE..=SIDE {
             for j in -SIDE..=SIDE {
                 let at = |v: i32| A * f64::from(v) / f64::from(SIDE);
-                sum += self.canvas(at(i), at(j), 0.0).iter().sum::<f64>() / 3.0;
+                sum += of(self.canvas(at(i), at(j), 0.0));
             }
         }
-        let mean = sum / f64::from((2 * SIDE + 1) * (2 * SIDE + 1));
-        // 27, 37 and 51 are the three; the next is the Jazz Club's 70, then 95 and over
-        ((75.0 - mean) / 20.0).clamp(0.0, 1.0)
+        sum / f64::from((2 * SIDE + 1) * (2 * SIDE + 1))
     }
 
     /// Whether this is the Main Event (its picks MR1 MB1 MK1 MK2 MM1 MM2 are always on there).
@@ -1519,6 +1536,21 @@ mod tests {
         for w in &VENUE_MOODS {
             let d = dark(Kind::Main, Mood::from_word(w));
             assert_eq!(d, if *w == "black_gold" { 1.0 } else { 0.0 }, "{w}");
+        }
+    }
+
+    /// The floors a pale effect is lost on.
+    #[test]
+    fn the_pale_floors_are_the_bright_ones() {
+        let col = [[200.0, 80.0, 40.0], [40.0, 80.0, 200.0]];
+        let pale = |kind: Kind, mood: Mood| Venue::new(kind, mood, col).pale;
+        let bright = ["fiesta_plaza", "friday_night_lights", "colosseum", "ice_rink"];
+        for w in &VENUES[1..] {
+            let kind = Kind::from_word(w).expect("an arena");
+            assert_eq!(pale(kind, Mood::Purple), bright.contains(w), "{w}");
+        }
+        for w in &VENUE_MOODS {
+            assert_eq!(pale(Kind::Main, Mood::from_word(w)), *w == "classic_boxing", "{w}");
         }
     }
 }

@@ -61,6 +61,7 @@ pub mod alto_clarinet;
 pub mod baritone_horn;
 pub mod bass_flute;
 pub mod bass_guitar;
+pub mod bass_oboe;
 pub mod bass_sax;
 pub mod cimbasso;
 pub mod contra_alto_clarinet;
@@ -104,7 +105,7 @@ pub const OLDER: [&str; 10] = [
 
 /// The fighters made from scratch in the Studio (no Python kit reference; `data/roster_new.json`), each with its
 /// folder here.
-pub const NEW: [&str; 29] = [
+pub const NEW: [&str; 30] = [
     "CORNET",
     "CONTRABASS CLARINET",
     "MARIMBA",
@@ -133,6 +134,7 @@ pub const NEW: [&str; 29] = [
     "ALTO CLARINET",
     "SARRUSOPHONE",
     "GLOCKENSPIEL",
+    "BASS OBOE",
     "VIBRAPHONE",
 ];
 
@@ -242,6 +244,7 @@ pub fn entry(fighter: &str) -> Option<Entry> {
         "ENGLISH HORN" => entry!(english_horn),
         "SUB-CONTRABASS SAX" => entry!(sub_contrabass_sax),
         "TARGET DUMMY" => entry!(target_dummy),
+        "BASS OBOE" => entry!(bass_oboe),
         "VOICE" => entry!(voice),
         "BASS RECORDER" => entry!(bass_recorder),
         "CIMBASSO" => entry!(cimbasso),

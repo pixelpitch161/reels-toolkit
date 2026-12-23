@@ -1126,6 +1126,89 @@ pub fn sarrusophone(base: &mut RgbF) {
     });
 }
 
+/// BASS OBOE: rows of small clocks whose two hands are the instrument taken apart: the long one the body with its keys
+/// and its bulb bell, the short one the crook, curled over at its end like a question mark, with the reed in it. From clock to clock
+/// the hands close: ten past ten, five past eleven, twelve.
+pub fn bass_oboe(base: &mut RgbF) {
+    const CELL: f64 = 92.0;
+    const RIM: f64 = 37.7;
+    shade(base, |x, y, _| {
+        let row = (y / CELL).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { CELL / 2.0 };
+        let col = ((x + ox) / CELL).floor();
+        let (gx, gy) = (
+            (((x + ox) / CELL).fract() - 0.5) * CELL,
+            ((y / CELL).fract() - 0.5) * CELL,
+        );
+        let r = dmath::hypot(gx, gy);
+        // how far the hands stand off twelve
+        let half = [0.98, 0.50, 0.0][(col as i64 + row as i64).rem_euclid(3) as usize];
+        // what of the hands is at a point: how much it is lit
+        let hands = |gx: f64, gy: f64| -> Option<f64> {
+            let (sa, ca) = (dmath::sin(half), dmath::cos(half));
+            // the long hand on the right, out along it and across it (below zero on the side the light is on)
+            let (u, v) = (gx * sa - gy * ca, gx * ca + gy * sa);
+            // the body, the bulb, the lip
+            let wide = if u < 21.0 {
+                1.5 + u * 0.045
+            } else {
+                let k = (u - 26.5) / 6.2;
+                (1.0 - k * k).max(0.0).sqrt() * 5.6
+            };
+            if (30.6..33.0).contains(&u) && v.abs() < 3.2 {
+                return Some(0.42);
+            }
+            if (0.0..30.6).contains(&u) && v.abs() < wide.max(2.4 * f64::from(u8::from(u > 5.0))) {
+                // its keys, three and three
+                let key = (u - 7.0) / 4.0;
+                if u < 20.0 && v.abs() < 1.0 && key.fract() < 0.5 && key > 0.0 {
+                    return Some(0.46);
+                }
+                return Some(if v < -0.2 { 0.27 } else { 0.17 });
+            }
+            // the short hand on the left, across it away from the long one
+            let (u, w) = (-gx * sa - gy * ca, -(gx * ca - gy * sa));
+            let stem = (0.0..15.0).contains(&u) && w.abs() < 1.3;
+            // the curl, over the top and down again to the reed
+            let (cu, cw) = (u - 15.0, w - 5.4);
+            let curl = cu >= 0.0 && (dmath::hypot(cu, cw) - 5.4).abs() < 1.3;
+            let reed = (10.0..15.0).contains(&u) && (w - 10.8).abs() < 1.3;
+            (stem || curl || reed).then_some(if reed && u < 12.5 { 0.20 } else { 0.34 })
+        };
+        if r < 3.6 {
+            return (1.0, if gx + gy < 0.0 { 0.42 } else { 0.28 });
+        }
+        if let Some(lift) = hands(gx, gy) {
+            return (1.0, lift);
+        }
+        // the hands' shadow on the dial
+        if r < RIM - 3.0 && hands(gx - 1.6, gy - 2.2).is_some() {
+            return (0.62, 0.0);
+        }
+        // the rim, lit from the upper left, and its shadow on the wall
+        if (RIM - 2.4..RIM).contains(&r) {
+            return (1.0, 0.13 - 0.05 * (gx + gy) / RIM);
+        }
+        if r >= RIM {
+            let fall = dmath::hypot(gx - 2.0, gy - 2.6);
+            return if fall < RIM { (0.72, 0.0) } else { (1.0, 0.0) };
+        }
+        // the twelve hours inside it: a bar at every third, a dot at the others
+        let hour = (dmath::atan2(gx, -gy) / (dmath::PI / 6.0)).round();
+        let (sa, ca) = (dmath::sin(hour * dmath::PI / 6.0), dmath::cos(hour * dmath::PI / 6.0));
+        let (out, off) = (gx * sa - gy * ca, (gx * ca + gy * sa).abs());
+        let mark = if (hour as i64).rem_euclid(3) == 0 {
+            off < 1.3 && (27.5..RIM - 4.2).contains(&out)
+        } else {
+            dmath::hypot(out - 31.6, off) < 1.25
+        };
+        if mark {
+            return (1.0, 0.17);
+        }
+        (0.88, 0.0)
+    });
+}
+
 /// The shade of a nightcap at `(u, v)` from the middle of its brim, `w` half as wide as the head it sits on: a cream
 /// brim, a striped cone that falls over to the right and a bobble on its tip.
 fn nightcap(u: f64, v: f64, w: f64) -> Option<(f64, f64)> {

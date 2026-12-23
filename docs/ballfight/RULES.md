@@ -126,6 +126,7 @@ styles, ready for crossovers and a tournament bracket.
 | BASS FLUTE (Studio, Dec 22) | rain cobalt | (0, 88, 232) | | BASS TROMBONE (Studio, Dec 22) | moonstone | (216, 252, 240) |
 | ALTO CLARINET (Studio, Dec 22) | bottle green | (8, 76, 56) | | VIBRAPHONE (Studio, Dec 22) | rose gold | (244, 184, 160) |
 | SARRUSOPHONE (Studio, Dec 22) | fern green | (92, 134, 0) | | GLOCKENSPIEL (Studio, Dec 22) | Bavarian blue | (0, 160, 200) |
+| BASS OBOE (Studio, Dec 22) | midnight blue | (20, 20, 128) | | | | |
 
   Spares (Cello, later fighters): pick a colour clearly apart from all of these and add it here.
 - **Fighters:** first named = left corner (screen left), second = right. Weapon scaling: every landed hit grows the
