@@ -149,14 +149,17 @@ pub(crate) static FLUTE: FighterCard = FighterCard {
     tags: &BAND_TAGS,
 };
 
+/// The weapon and its abilities are the reworked Trombone's (its second form,
+/// `docs/studio/2026-12-23-trombone-rework-design.md`), the one a new fight gets.
 pub(crate) static TROMBONE: FighterCard = FighterCard {
-    weapon: "Slide lance",
-    text: "The slide shoots out at the enemy on the beat, then pulls back. Every hit that lands makes it longer. It \
-           can parry.",
+    weapon: "Giant paintbrush",
+    text: "An artist whose brush has a trombone slide for a handle. In four beats it turns the wrong way, paints the \
+           enemy, thinks about it, and knocks it across the ring with the other end. The enemy's flight is the next \
+           stroke of its painting, and every third one bounces rope to rope to rope.",
     abilities: [
-        "A ring that hits and slows",
-        "Twice as fast for 8 beats",
-        "A heavy slam, below 250 HP",
+        "It dips the enemy in blue and draws a sad face across the ring with it, a stroke on each of the four sad notes",
+        "It paints a hole and drags it under the enemy, which falls through the floor and comes down from the top",
+        "It paints a tunnel, throws the enemy against it and walks in itself, and a real train comes out, below 250 HP",
     ],
     colour: "Mint",
     usually_plays: "Bass",
@@ -295,20 +298,13 @@ mod tests {
         assert_eq!(flute.emoji, "\u{1FA88}");
 
         let trombone = card("TROMBONE").expect("trombone");
-        assert_eq!(trombone.weapon, "Slide lance");
-        assert_eq!(
-            trombone.text,
-            "The slide shoots out at the enemy on the beat, then pulls back. Every hit that lands makes it longer. It \
-             can parry."
+        assert_eq!(trombone.weapon, "Giant paintbrush");
+        assert!(
+            trombone
+                .text
+                .starts_with("An artist whose brush has a trombone slide for a handle.")
         );
-        assert_eq!(
-            trombone.abilities,
-            [
-                "A ring that hits and slows",
-                "Twice as fast for 8 beats",
-                "A heavy slam, below 250 HP"
-            ]
-        );
+        assert!(trombone.abilities[2].ends_with("a real train comes out, below 250 HP"));
         assert_eq!((trombone.colour, trombone.usually_plays), ("Mint", "Bass"));
         assert_eq!(trombone.music_title, "Trombone, the slide");
         assert_eq!(

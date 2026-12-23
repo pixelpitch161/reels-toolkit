@@ -472,11 +472,33 @@ static TROMBONE: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Growl), Way::Scoop(-400.0)],
     restrike: 0.7,
     reads: Reads {
-        plain_hits: &["blade"],
+        plain_hits: &["blade", "splat", "bonk", "rope_slam", "clip"],
         lights: &["thrust"],
-        moves: &[("SAD TROMBONE", 1.5), ("POWER SLIDE", 0.5), ("PEDAL TONE", 1.0)],
+        // (LOOK DOWN and JUST PAINT are its second form's: their own events say how long)
+        moves: &[
+            ("SAD TROMBONE", 1.5),
+            ("POWER SLIDE", 0.5),
+            ("PEDAL TONE", 1.0),
+            ("LOOK DOWN", 0.3),
+            ("JUST PAINT", 0.3),
+        ],
         sounds: &[("slam", 0.5)],
-        beats: &[],
+        // the second form, THE ARTIST: from the wrong turn to the BONK, and the growl the enemy flies on; what a plate
+        // says; the sad face; the hole, the fall and the THUD; the canvas and the train
+        beats: &[
+            ("tb_wind", 2.98),
+            ("tb_look", 1.05),
+            ("tb_bonk", 1.6),
+            ("tb_says", 1.2),
+            ("tba_start", 8.2),
+            ("tbb_start", 4.6),
+            ("tbb_under", 3.0),
+            ("tbb_oh", 3.2),
+            ("tbb_fall", 2.0),
+            ("tbb_pull", 2.1),
+            ("tbb_thud", 1.6),
+            ("tbc_start", 15.8),
+        ],
     },
     aside: &[
         (
