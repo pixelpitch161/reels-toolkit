@@ -4,7 +4,7 @@
 //! The music reads a match as it reads a boxing fight ([`BarSound`]): a recording of boxing's shape (each side's HP,
 //! a tenth of its total so 1000 reads as boxing's 100, at every frame from the first aim to the K.O.; a `hit` event
 //! for every hit of one side on the other; the `ko` event), a show whose times are the match's (its clock's bars,
-//! the fight from the first aim in bar 1, the two victory bars after the K.O., timed by [`victory_bar`] as the winner
+//! the fight from the first aim, the clock's first bar after its lead-in, the two victory bars after the K.O., timed by [`victory_bar`] as the winner
 //! card is) and the turns ([`BarScore`]). Every time and the tempo come from the match's clock, never from the fight
 //! file's tempo, which the clock was snapped from.
 //!
@@ -17,7 +17,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use bf_barfight::kit::Level;
-use bf_barfight::time::{VICTORY_BARS, victory_bar};
+use bf_barfight::time::{VICTORY_BARS, ko_turns, victory_bar};
 use bf_barfight::{BarError, Match, Play, Setup, Side};
 use bf_core::event::{Event, Value};
 use bf_core::fightfile::{FightFile, Game};
@@ -36,9 +36,6 @@ use crate::registry::name_status;
 use crate::soundtrack::{SoundBuild, make_parts, panic_text, player, theme_of};
 use crate::themes::{self, Theme};
 use crate::{composed_parts, composer2};
-
-/// The bar the match's music fights from: the first turn's aim. Bar 0 is the opening, under the line-up card.
-pub const FIGHT_BAR: usize = 1;
 
 /// What the music reads of a match: a recording of boxing's shape, the show and the turns.
 #[derive(Clone, Debug)]
@@ -59,7 +56,7 @@ impl BarSound {
                 "the match has no K.O., so it has no soundtrack; fight another seed".to_string(),
             ));
         };
-        let mut grid = Grid::with_fight_bar(m.clock.bpm, FIGHT_BAR);
+        let mut grid = Grid::with_fight_bar(m.clock.bpm, m.clock.lead as usize);
         if grid.n_bars != m.clock.bars as usize || (grid.bar - m.clock.bar).abs() > 1e-9 {
             return Err(ContentError::Sound(format!(
                 "the match's clock ({} bars of {:.4} s) is not a video's at its tempo ({} of {:.4} s)",
@@ -95,9 +92,9 @@ impl BarSound {
 ///
 /// The line-up is each ball's side in the order the balls take their turns: the opening side's first, then turn
 /// and turn about. A turn's ramp is its place on the technique ramp: 0 at the first turn, rising to 1 at the
-/// third-to-last turn before the first turn of the K.O. window (`clock.ko_turns()[0]`), then 1 through the K.O.
+/// third-to-last turn before the first turn of the K.O. window ([`ko_turns`]), then 1 through the K.O.
 pub fn bar_score(m: &Match) -> BarScore {
-    let ramp = |n: u32| match m.clock.ko_turns().first() {
+    let ramp = |n: u32| match ko_turns(&m.clock).first() {
         // turn `first - 3` is the third-to-last before the window: (n - 1) / (first - 4) reaches 1 there
         Some(&first) if first > 4 => (f64::from(n.saturating_sub(1)) / f64::from(first - 4)).clamp(0.0, 1.0),
         _ => 1.0,
@@ -117,7 +114,7 @@ pub fn bar_score(m: &Match) -> BarScore {
         .iter()
         .map(|t| BarTurn {
             side: t.side.index() as u8,
-            aim_bar: (2 * t.n).saturating_sub(1) as usize,
+            aim_bar: m.clock.aim_bar(t.n) as usize,
             special: matches!(t.play, Play::Special { .. }),
             hits: t.hits.iter().map(|h| h.t).collect(),
             pops: t.hits.iter().filter(|h| h.popped).map(|h| h.t).collect(),
@@ -298,7 +295,7 @@ fn band(theme: &Theme, ff: &FightFile) -> Result<Box<dyn Bed>, ContentError> {
 pub fn bar_opening(m: &Match, ff: &FightFile) -> Result<OpeningTimes, ContentError> {
     let theme = bar_theme(ff)?;
     let bed = band(theme, ff)?;
-    let grid = Grid::with_fight_bar(m.clock.bpm, FIGHT_BAR);
+    let grid = Grid::with_fight_bar(m.clock.bpm, m.clock.lead as usize);
     let clock = composer2::performer::Clock {
         s16: grid.s16,
         swung: &|s| bed.swung(s),
