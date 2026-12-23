@@ -1502,7 +1502,7 @@ ten reworks of Dec 23, Boxing only. He has lost his pick, it must be in one of h
 - **The sound** is `sound/pick.rs` and `sound/wood.rs`: before he has his pick every note of his written part is a bare thumb over the
   neck, after it a pick by the bridge (`written_note`). TOCK means "here is the pick" and is used for nothing else. The times of the
   ending are in `ending.rs`, which picture and sound share.
-- **Balance** (`ballfight pairs --only ACOUSTIC --dmg 0.45 --seeds 4`): 54% wins, 3% without a K.O., K.O. after 40 s, with `TUNE` 2.1 and
+- **Balance** (`ballfight pairs --only ACOUSTIC --dmg 0.45 --seeds 4`): 52% wins, 2% without a K.O., K.O. after 39 s, with `TUNE` 2.1 and
   `FRAIL` 1.7. The quick hitters beat him nearly every time (Clarinet, Drums, Trombone, Trumpet, Oboe), the big slow ones lose. The
   dev fights are `fights/dev/rework_acoustic.toml` and `rework_acoustic_low.toml`.
 
@@ -1575,6 +1575,38 @@ word *ukulele* means) was turned down by the owner, who had liked the old theme,
 - **Checked.** `ballfight arenas` on Ukulele v Trumpet: 12 moments in 17 looks, none where the effects do not read. Dev fights:
   `fights/dev/bold_ukulele2.toml` (won, all four moves, a wipeout, the ripple's K.O.) and `bold_ukulele2_loss.toml`.
 
+### The Trumpet, reworked (Dec 23, one of the second ten)
+
+Design: `2026-12-23-trumpet-rework-design.md`. Five designers, two rounds, one kit: **THE ROYAL TREATMENT**. A herald honours its enemy, and every
+honour flattens it. `latest_form("TRUMPET")` is 2; a fight with `forms = [1, n]`, or without `rework`, is the old Trumpet (three pistons, HIGH C),
+the same byte for byte. The BASS TRUMPET and the CORNET are other fighters and untouched.
+
+- **What it is:** the yellow ball with a white ostrich feather, a long straight trumpet with a banner, and three valves that end in white gloves.
+  Its habit: it bows before it has looked whether it hit. Its thing: carpets, always heavy ROLLS, never waving cloth (that is the Baritone Horn's).
+- **The engine** is `bf-sim/src/brain/trumpet.rs` (RED CARPET: thump, kick, bowl, ta, ta, TAAA; every second time it uses an old carpet that still
+  lies there: pulls it away, or rolls the enemy up in it) and `brain/trumpet/{knight,guard,crown}.rs`; tests in `trumpet/tests.rs`. Events: `tp_`,
+  `tpa_`, `tpb_`, `tpc_`, each described at the head of its file. `tp_pose` comes 30 times a second and says what both are doing and how high
+  they are: the picture and the sound work from that. One die is rolled for a whole phrase (`TUNE`, `FRAIL` at the head of the file).
+- **The names.** The specials show as KNIGHTY KNIGHT (FANFARE), GUARD OF HONOR (DOUBLE TONGUE) and IF THE CROWN FITS (HIGH C) from form 2 on
+  (`bf_core::roster::shown_move`).
+- **The picture** is `bf-content/src/fighters/trumpet/herald.rs` (who stands in front of whom; the look's hooks) and `herald/`: `act.rs` is what a
+  move has to say of itself (`Act`: how the balls are drawn, what the gloves do, what lies on the floor, which solids stand in the ring), one file per
+  move (`rugs.rs`, `knight.rs`, `guard.rs`, `crown.rs`), `solid.rs` the solids, `gear.rs` the flat things, `stamp.rs` (strokes with ink round them,
+  laid in by depth), `weave.rs` the carpets on the floor, `worn.rs` what the enemy has been honoured with, `finale.rs` the ends, `card.rs` the VS card.
+- **The ends.** Won: a carpet over the loser, a tiny bald king who takes his crown back and disappears in it, and a crown on two feet that walks off the
+  ring and then round it. Lost: its trumpet plays two cracked notes, the winner's own instrument plays the third, and two gloves crown the winner; if
+  the winner makes a picture of the loser's end itself (`takes_ko`), only the crown comes. `trumpet/when.rs` has the times of both for
+  picture and sound.
+- **The sound** is `herald_sound.rs` and `herald_sound/`. One tune for the whole fight, a bite at a time: the prelude of Charpentier's *Te Deum* (1690s,
+  public domain), written from memory and checked against nothing. It goes on only when a TAAA lands; mi, re, DO are kept for the crown.
+- **It never speaks**, and nothing is written but the move names.
+- **Balance (ground rule 9).** `ballfight pairs --only TRUMPET --dmg 0.45 --seeds 12`: 58% wins, 3% of the fights end without a K.O., median
+  K.O. 38 s, no shut-outs. Clarinet, Oboe and Piccolo always beat it, Bass Flute, Drums, Ukulele and the new Flugelhorn nearly always; 14 fighters never do. The Viola
+  is the one pair that seldom ends at even settings (83% without a K.O.). `ballfight balance` made all eleven one-sided pairs even that were
+  tried: Clarinet, Drums, Oboe, Piccolo, Ukulele, Flugelhorn, Viola, Piano, Voice, Soprillo Sax, Tuba.
+- **Checked.** `ballfight arenas` on Trumpet v Horn: 33 moments in 17 arenas, none where the effects do not read. Dev fights: `fights/dev/bold_trumpet2.toml` (won v the HORN, all four moves; the last blow on the crown is
+  the K.O.) and `bold_trumpet2_loss.toml` (lost v the OBOE).
+
 ### The try-out workbench (for the next fighters' pages)
 
 A fighter's ideas are built as real fights before the owner picks. What is shared and stays:
@@ -1591,6 +1623,38 @@ A fighter's ideas are built as real fights before the owner picks. What is share
   code, codes and unpicked looks are deleted (the Tuba's, the Euphonium's, the Flute's, the French Horn's and the
   Violin's were, Dec 9; the Piccolo's, Dec 10; the Alto Sax's, Dec 11; the Bass Trumpet's, Dec 13; the Voice's,
   Dec 18).
+
+### The Flugelhorn, reworked (Dec 23, second batch of ten): THE MOTH
+
+Design: `2026-12-23-flugelhorn-rework-design.md` (five designers, two rounds, no pick rounds; four of the five came to the
+moth on their own: *Fluegel* is a wing). It has nothing against its enemy: it wants the lamp, and its enemy is wearing it.
+`latest_form("FLUGELHORN")` is 2, so a new fight in the app gets the moth; a fight with `forms = [1, n]`, or without
+`rework`, is the Flugelhorn it always was (WINGBEAT), byte for byte.
+
+- **The engine** is `bf-sim/src/brain/flugel.rs` (LAMP: the ladder amber, yellow, white, dark; its holds, the hooks) and
+  `brain/flugel/{thread,glow,moon}.rs` (LOOSE THREAD, GLOW UP, BIG LAMP). A bar is an attack: CLICK on the first beat, the
+  head on the glass on the fourth. The ladder only climbs when an attack lands. `TUNE` scales every damage number, `FRAIL`
+  every hit on it; one roll of the dice a whole attack, one a fight.
+- **Kept from its lamp.** An enemy that takes it along in every bar (the UKULELE's waves) was never hit: the moth lost 88%
+  and stood idle for eleven seconds. Now a lamp that was broken off is owed (`State::kept`): as soon as it is free it goes
+  at once, one beat from click to hit.
+- **The names.** The specials show as LOOSE THREAD, GLOW UP and BIG LAMP from form 2 on (`bf_core::roster::shown_move`);
+  the roster keeps form 1's.
+- **The picture** is `bf-content/src/fighters/flugelhorn/form2/`: `act.rs` is what every move implements, `moth.rs` and
+  `body.rs` the moth (a plush toy: never a skull, never a bug's belly), `lamp.rs` the shade its enemy wears and the light on
+  the floor, `bar.rs` the standard attack, `thread.rs`, `glow.rs`, `moon.rs` the specials, `finale.rs` both ends, `card.rs` the
+  VS card; its panel is `flugelhorn_moth` in `shared/panels.rs`. The shade sits on top of whatever the enemy wears, and never
+  covers its rim or its number.
+- **The light on the floor** dims the rest of the ring only a little (`Lamp::paint`): a dark ring cannot be seen on a black floor,
+  and the every-arena check says so. On black floors the pool is amber, because white light on black is only grey.
+- **The sound** is `sound_form2.rs`: *Pop Goes the Weasel* (in print by 1853), a line a bar; the horn leaves out the note of the hit
+  and the enemy's glass plays it; the POP is the pop. `ending.rs` has the times of both endings, for the picture and the sound alike.
+- **It never speaks**, and nothing is written but the banners. The light in the winner's eyes is the viewer's phone.
+- **Fights with everything in them:** `fights/dev/flugelhorn_moth.toml` (v VIOLIN: the whole ladder, a loose contact, the post, all
+  three specials, K.O. by the falling moon) and `flugelhorn_moth_lost.toml` (v EUPHONIUM: the drinking glass).
+- **Balance.** `ballfight pairs --only FLUGELHORN --dmg 0.45 --seeds 12`: it wins 60%, 4% end without a K.O., K.O. at 39 s, at `TUNE`
+  2.36 and `FRAIL` 1.6. CLARINET, CONTRABASS, DRUMS, OBOE, ORGAN, SNARE DRUM and TUBA beat it every time; Auto-balance evens the DRUMS (56%) and the VIOLA
+  (55%), and brings the reworked UKULELE to 60%. The TURNTABLES (form 1) stay at 75%: they lose to nearly every reworked fighter.
 
 ## The arenas (Dec 9)
 
