@@ -439,7 +439,10 @@ impl Run {
 
 /// A ring lying flat: `w` pixels thick.
 fn hoop(arr: &mut Img<f32>, c: P2, rx: f64, ry: f64, w: f64, col: V3) {
-    let inner = |r: f64| ((r - w).max(0.0) / r).powi(2);
+    let inner = |r: f64| {
+        let u = (r - w).max(0.0) / r;
+        u * u
+    };
     let (o, i) = (inner(rx + 1.0), inner(rx));
     round(c, rx + 1.0, ry + 1.0, |x, y, d| {
         if d >= (o - 0.12).max(0.0) {
