@@ -119,16 +119,18 @@ impl Second {
         let st = &f.fs[self.k];
         let q = [*st.extra.get(AT[0])?, *st.extra.get(AT[1])?];
         let boat = self.boat(p, f.cam, f.t, q);
+        // (folded up it hangs on its rope all the same)
+        let packet = super::folded(st).then(|| px(f.cam, st.p, R + st.lift));
         let foe = &f.fs[1 - self.k];
         let foe_h = foe.paint_h.unwrap_or(R + foe.lift);
         let foe_deep = f.cam.depth(&[bf_picture::scene::to_world(foe.p[0], foe.p[1], foe_h)])[0] - foe.air_bias;
         Some(Now {
             deep: depth(f.cam, boat.map_or(q, |b| b.at)),
             foe_deep,
-            rope: self.tow(f, boat.as_ref()),
+            rope: self.tow(f, boat.as_ref(), packet),
             arms: self.arms(f),
             anchor: self.anchor(f),
-            boat: boat.map(|b| (b, b.tug.draw())),
+            boat: boat.filter(|_| packet.is_none()).map(|b| (b, b.tug.draw())),
         })
     }
 
@@ -417,7 +419,8 @@ impl Second {
     }
 
     /// The rope from the tug's stern over the post into the fog. While it lies round somebody's feet it is on the floor instead.
-    fn tow(&self, f: &FrameCtx<'_>, boat: Option<&Boat>) -> Canvas {
+    /// `tied`: where it is tied, if that is not the stern.
+    fn tow(&self, f: &FrameCtx<'_>, boat: Option<&Boat>, tied: Option<P2>) -> Canvas {
         let s = &self.show;
         let mut cv = Canvas::screen();
         let Some(b) = boat.filter(|b| !b.in_fog) else { return cv };
@@ -441,7 +444,8 @@ impl Second {
             .map(|q| (r - q.0) / 0.35)
             .find(|u| (0.0..1.0).contains(u));
         let post = px(f.cam, POST, POST_TOP);
-        rope::tow(&mut cv, b.tug.places().stern, post, sag, 1.0 - 6.0 * slack, bulge, f.t);
+        let stern = tied.unwrap_or_else(|| b.tug.places().stern);
+        rope::tow(&mut cv, stern, post, sag, 1.0 - 6.0 * slack, bulge, f.t);
         cv
     }
 
