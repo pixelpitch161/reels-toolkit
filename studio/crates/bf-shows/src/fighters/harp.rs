@@ -10,7 +10,7 @@
 //! - LV3, SEALED (shield): every ball of its side goes into an envelope. Golden wax drips on the enemy, drop by drop, and
 //!   the seal that is pressed into it is the seal: it falls out of the sky on its belly.
 //! - LOW, ORCA-STRA (wave): it sits on an ice floe and a black fin goes round it. It throws its fish to the other side,
-//!   and a whole row of orcas swims after it.
+//!   and a whole row of orcas swims after it. One comes back with the fish in its mouth.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, angle, bump, dist, ei, eio, eo, fade, lerp, off, polar, pop, rnd, rnd2, seg, sin, smooth, turn,
@@ -645,10 +645,10 @@ fn strings(fx: &mut Fx, s: &Strike, all: &[(&Shot, f64)], o: P, k: f64) {
         let pts: Vec<(P, f64)> = (0..=12)
             .map(|j| {
                 let v = f64::from(j) / 6.0 - 1.0;
-                (off(c, s.way, belly * (1.0 - v * v), v * long), 0.075)
+                (off(c, s.way, belly * (1.0 - v * v), v * long), 0.09)
             })
             .collect();
-        fx.band(MID + 0.2, pts, col, 0.6, true, 1.0);
+        fx.band(LOW + 0.6, pts, col, 0.15, true, 1.0);
     }
 }
 
@@ -1077,6 +1077,23 @@ fn orca_stra(fx: &mut Fx, s: &Strike) {
         );
     }
     waves(fx, s, d, ahead);
+    // one of them comes back past him, the fish in its mouth: that was all they wanted
+    let u = s.on(1.9, 3.95);
+    if u > 0.0 && u < 1.0 {
+        let c = s.blows.first().map_or(s.to, |b| b.at);
+        let y = c.1 + if c.1 > 0.62 * s.page.1 { -2.75 } else { 2.75 };
+        let nose = (c.0 + d * lerp(9.0, -16.0, u), y);
+        let way = ahead + PI + 0.06 * sin(12.0 * s.t);
+        orca(fx, nose, way, 0.8, 12.0 * s.t, LOW + 0.35, 0.0);
+        herring(
+            fx,
+            polar(nose, way, 0.12),
+            LOW + 0.9,
+            way + PI / 2.0,
+            1.15,
+            0.5 * sin(16.0 * s.t),
+        );
+    }
     // he is tossed from nose to nose, as they do with seals
     for b in s.blows.iter().filter(|b| b.landed() && !b.popped && !b.shielded) {
         let u = seg(b.age, 0.0, 0.8);
@@ -1111,8 +1128,9 @@ fn waves(fx: &mut Fx, s: &Strike, d: f64, ahead: f64) {
     let far = wet.iter().map(|p| (p.0 - middle).abs()).fold(0.0, f64::max);
     if far > 0.05 && a > 0.0 {
         let mut area = wet.clone();
-        area.extend(wet.iter().rev().map(|&(x, y)| {
-            let behind = ((x - middle) * d - 7.5).max(0.0) + 0.5 * sin(1.3 * y + 3.0 * s.t);
+        area.extend((0..=90).rev().map(|i| {
+            let y = -3.2 + 0.4 * f64::from(i);
+            let behind = ((s.front(y, SPEED) - middle) * d - 7.5).max(0.0) + 0.5 * sin(1.3 * y + 3.0 * s.t);
             (middle + d * behind, y)
         }));
         fx.stain().poly(&area, SEA, 0.62 * a);
