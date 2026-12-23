@@ -142,6 +142,7 @@ impl Hooks for BarWorld<'_, '_> {
         w.backdrop(arr);
         strike::litter::under(arr, w);
         strike::under(arr, w);
+        strike::signs::under(arr, w);
         balls::draw(arr, w);
         strike::on_balls(arr, w);
     }

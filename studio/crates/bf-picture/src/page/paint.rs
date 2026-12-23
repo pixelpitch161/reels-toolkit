@@ -775,6 +775,7 @@ pub(super) fn page_glass<S: Surface + ?Sized>(
             cracks: &[],
             faded: 0.0,
             frozen: 0.0,
+            gold: 0.0,
             room: 1.0,
             t,
         },

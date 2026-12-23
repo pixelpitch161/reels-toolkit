@@ -17,7 +17,7 @@
 //! - [`strike`]: how a fighter's own show draws its attacks, in place of what `shots` and `specials` draw by form.
 //! - `mat`, `glass`, `pose` and `spill`: the square mat each ball stands on, its band the ball's HP; the ball itself, a
 //!   glass of its side's drink with the instrument in it; how it stands (it leans, kicks, hops, is pressed and knocked);
-//!   and the drink it has lost, soaked into the page.
+//!   and the drink it has lost, soaked into the page. `hops`: the notes that jump as a blow's ring reaches them.
 //! - `relief`: the cover in relief at the picture's time (printed, bitten, written and the popped balls' rests), the
 //!   ink the lit page stands up, bevels and casts shadows from.
 //! - `mood`, `lamp` and `lit`: the light the page is drawn in ([`Mood`], [`MOOD`]), what the lamp does over a match, and
@@ -69,6 +69,7 @@ mod bites;
 pub mod camera;
 mod cards;
 mod glass;
+mod hops;
 mod hud;
 mod lamp;
 mod letters;

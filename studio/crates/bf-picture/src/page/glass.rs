@@ -11,7 +11,7 @@ use bf_core::dmath;
 
 use super::balls::Took;
 use super::lit::{lifted, luma};
-use super::strike::geom::{TAU, rnd};
+use super::strike::geom::{TAU, len, rnd};
 use super::strike::{INK, WHITE, mix};
 use crate::boxlook::BallArt;
 use crate::camera::V3;
@@ -105,7 +105,7 @@ impl Drawn {
             Drawn {
                 img,
                 mid: ((x0 + x1) as f64 / 2.0, (y0 + y1) as f64 / 2.0),
-                per_r: (w.max(h) / FIT.0).max(w.hypot(h) / FIT.1),
+                per_r: (w.max(h) / FIT.0).max(len(w, h) / FIT.1),
             }
         })
     }
@@ -251,9 +251,10 @@ pub(crate) struct Glass<'a> {
     pub white: f64,
     /// The cracks in it: lines from corner to corner, radii from its middle.
     pub cracks: &'a [Vec<(f64, f64)>],
-    /// How much colour it has lost, and how far it is frozen, 0 to 1.
+    /// How much colour it has lost, how far it is frozen, and how far its rim has turned to the winners' gold, 0 to 1.
     pub faded: f64,
     pub frozen: f64,
+    pub gold: f64,
     /// How lit the room is, 0 to 1: a lights-out dims a glass, the lamp's pool does not.
     pub room: f64,
     /// The time, seconds, for what rises in the drink.
@@ -264,6 +265,8 @@ pub(crate) struct Glass<'a> {
 pub(crate) const FADED: V3 = [140.0, 134.0, 140.0];
 /// The ice over a frozen drink.
 const ICE: V3 = [206.0, 236.0, 255.0];
+/// The rim of a winner's glass.
+const GOLD: V3 = [244.0, 180.0, 44.0];
 
 /// Draws the glass `g` over what `arr` holds.
 pub(crate) fn paint(arr: &mut Img<f32>, g: &Glass) {
@@ -278,7 +281,7 @@ pub(crate) fn paint(arr: &mut Img<f32>, g: &Glass) {
     let (xa, ya, nx, ny) = (xa as usize, ya as usize, (xb - xa) as usize, (yb - ya) as usize);
     let px = (r / NOMINAL).max(0.8);
     let fade = |c: V3| mix(mix(c, FADED, 0.7 * g.faded), ICE, 0.45 * g.frozen);
-    let col = fade(g.col);
+    let col = mix(fade(g.col), GOLD, g.gold);
     let liq = fade(drink(g.col));
     // (in a light side's drink an instrument is told by a dark line, unless it is a dark one itself)
     let over = g.instrument.tone - lstar(liq);
@@ -339,7 +342,7 @@ pub(crate) fn paint(arr: &mut Img<f32>, g: &Glass) {
         for i in 0..nx {
             let (x, y) = mid(i, j);
             let (ex, ey) = plain(x, y);
-            let far = ex.hypot(ey);
+            let far = len(ex, ey);
             if far > 1.0 {
                 // one line of ink round it
                 if (far - 1.0) * thin <= px.max(1.0) {

@@ -16,7 +16,7 @@
 //!   [`Fx::hole`]); what soaks into it ([`Fx::stain`]); paint on it ([`Fx::paper`]); light on the page ([`Fx::light`]);
 //!   things in the air under the balls; the balls; things in the air over them; glows. Within a pass things lie in the
 //!   order they are drawn. A strike's light ([`Fx::lit`], [`Fx::flash`]) falls on the paper, the notes and the balls.
-//! - **What every hit has in common**, on a ball ([`land`]) and on a note that stops a shot, is drawn for every show by
+//! - **What every hit has in common**, on a ball ([`land`]) and on a note that it tears, is drawn for every show by
 //!   [`hit`]; an act says how much of it it wants ([`Hit`]).
 //! - The shows themselves are not here: they are content (`bf-shows`), and a match is given its two fighters' as a
 //!   [`Shows`] in its art. A fighter without one is drawn by its shots' forms, as before.
@@ -32,6 +32,7 @@ mod pen;
 mod plot;
 mod scene;
 mod show;
+pub(crate) mod signs;
 mod struck;
 #[cfg(test)]
 mod tests;
@@ -48,9 +49,11 @@ pub use self::scene::{Blow, Given, On, Shot, Size, Spot, Stand, Strike, Wall, We
 pub use self::show::{Act, Show, Shows};
 pub use self::tool::{Place, Tool};
 pub use crate::camera::V3 as Col;
+pub use bf_barfight::HitKind;
 
 pub(crate) use self::air::Eye;
 pub(crate) use self::fx::Struck;
+pub(crate) use self::hit::{DOME, ring_reach};
 pub(crate) use self::scene::{driven, size_of};
 pub(crate) use self::show::gather;
 pub(crate) use self::struck::{DESK, alone, on_balls, over, under};

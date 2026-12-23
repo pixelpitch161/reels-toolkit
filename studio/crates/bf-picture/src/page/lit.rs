@@ -14,18 +14,20 @@
 //!   and scorched, and marked ([`Unlit`]); its edge is bevelled. The cover stands on it in relief ([`super::relief`]):
 //!   its ink raised to its height, its normal leaning down its slope, glossy, singed near the bites, with a dark line
 //!   round it and, where its rim faces a light, a lit one; on the paper round it its shadow, cast away from the lamp,
-//!   and its ambient occlusion. A fresh bite's ember adds its light on its rim ([`World::embers`]). Off the page lies
-//!   the counter ([`Ground`]). The balls float [`HB`] over the paper: each casts a soft shadow away from the lamp, held
-//!   close under it, and darkens the page round its middle ([`World::ball_shade`]), on the paper and the ink.
+//!   and its ambient occlusion. A note that a blow has tossed is looked up where it came from ([`Hops`]), its shadow
+//!   stays on the paper; paper that a show moves brings its print with it and lies in the light of the place it is at. A
+//!   fresh bite's ember adds its light on its rim ([`World::embers`]). Off the page lies the counter ([`Ground`]). The
+//!   balls float [`HB`] over the paper: each casts a soft shadow away from the lamp, held close under it, and darkens the
+//!   page round its middle ([`World::ball_shade`]), on the paper and the ink.
 //!   However many lights meet on it, the paper never burns white ([`knee`]).
 //! - [`World::over_world`]: what is drawn over the page and the balls, its light added, what is solid of it mixed in:
-//!   each turn's special's sight ([`specials::sights`]), what the balls wear ([`balls::states`]), then the shots each
+//!   each turn's special's sight ([`specials::sights`]), what the balls wear ([`strike::signs`]), then the shots each
 //!   turn's special drops ([`specials::drops`]) and its other shots ([`super::shots::fly`]).
 //! - [`World::glows`]: the glows the page files.
 //!
-//! The kit runs the stages as its hooks ([`super::world`]): the backdrop under the glass balls it draws, what lives on
-//! the page over them, `over_world`, the glows, then Boxing's bloom, grade, vignette (the mood's) and top scrim. What the
-//! balls lose ([`super::strike::litter`]) goes between them: what lies on the page under the balls, what flies over them.
+//! The kit runs the stages as its hooks ([`super::world`]): the backdrop, on it the balls, what lives on the page over
+//! them, `over_world`, the glows, then Boxing's bloom, grade, vignette (the mood's) and top scrim. What the balls lose
+//! ([`super::strike::litter`]) goes between them: what lies on the page under the balls, what flies over them.
 //!
 //! A side's colour drawn as light or as words is [`lifted`] first: raised to luma 110 at the least, its hue kept, so a
 //! near-black side still shoots light.
@@ -65,6 +67,7 @@ use bf_core::dmath;
 use super::balls::{self, PageBall};
 use super::bites::{self, EMBER_S, SINGED_INK};
 use super::camera::to_page;
+use super::hops::Hops;
 use super::lamp::Lamp;
 use super::mat::{self, Mat};
 use super::place::{Ground, Stands};
@@ -267,7 +270,7 @@ impl<'a> World<'a> {
                 let (x, y) = middle(sx, sy);
                 if on_page(x, y) && !stands.hides(sx, sy) && !unlit.covered(sx, sy) {
                     let (bx, by) = swell(sx, sy).map_or((0.0, 0.0), |s| s.by);
-                    inked[sy * W + sx] = on_page(x + bx, y + by) && unlit.fields.ink(x + bx, y + by);
+                    inked[sy * W + sx] = on_page(x + bx, y + by) && unlit.inked(x + bx, y + by).is_some();
                 }
             }
         }
@@ -297,18 +300,32 @@ impl<'a> World<'a> {
                 } else if on > 0.0 {
                     let swell = swell(sx, sy);
                     let (bx, by) = swell.map_or((0.0, 0.0), |s| s.by);
+                    // (nothing comes from outside the picture: there the paper shows its own print)
                     let (px, py) = match swell {
-                        Some(_) => (moved(sx, bx * view.2, W), moved(sy, by * view.2, H)),
+                        Some(_) => from_there(sx, sy, bx * view.2, by * view.2).unwrap_or((sx, sy)),
                         None => (sx, moved(sy, -strings.by(x, y) * view.2, H)),
                     };
                     // (what a mat covers there does not show here)
                     let (px, py) = if unlit.covered(px, py) { (sx, sy) } else { (px, py) };
                     let q = ((x + bx).clamp(0.0, PAGE_W - 1e-6), (y + by).clamp(0.0, PAGE_H - 1e-6));
                     col = if ink {
-                        self.ink(&unlit.fields, q, unlit.ink(px, py), shade, beside(sx, sy, false))
+                        // (one in the air is lit where it is, and shaped as where it came from)
+                        let from = unlit.inked(q.0, q.1).unwrap_or(q);
+                        let (ix, iy) = (
+                            moved(px, (from.0 - q.0) * view.2, W),
+                            moved(py, (from.1 - q.1) * view.2, H),
+                        );
+                        self.ink(
+                            &unlit.fields,
+                            (x, y),
+                            from,
+                            unlit.ink(ix, iy),
+                            shade,
+                            beside(sx, sy, false),
+                        )
                     } else {
                         let a = unlit.paper.px(px, py);
-                        let lit = self.paper(&unlit.fields, q, [a[0], a[1], a[2]].map(f64::from), shade);
+                        let lit = self.paper(&unlit.fields, (x, y), q, [a[0], a[1], a[2]].map(f64::from), shade);
                         let lit = stands.wet(x, y, self.starred(x, y, lit));
                         lit.map(|c| if beside(sx, sy, true) { c * OUTLINE } else { c })
                     };
@@ -403,7 +420,7 @@ impl<'a> World<'a> {
     /// What is drawn over the page and the balls, into `arr` (0 to 255 a channel before the clip): its light is added,
     /// what is solid of it (a dome's glass, ice, a cover's fog, a charge's glyph, a big shot) mixed in over what lies
     /// there. It is each turn still on the page's special's sight ([`specials::sights`]), what each ball standing on
-    /// the page wears ([`balls::states`]), then the shots each turn's special drops ([`specials::drops`]) and its
+    /// the page wears ([`strike::signs`]), then the shots each turn's special drops ([`specials::drops`]) and its
     /// other shots ([`shots::fly`]): a shot in the air is nearer the camera than the balls and their domes.
     pub(crate) fn over_world(&self, arr: &mut Img<f32>) {
         let d = self.d;
@@ -411,7 +428,7 @@ impl<'a> World<'a> {
         for k in d.turns().filter(old) {
             specials::sights(arr, self, k);
         }
-        balls::states(arr, self, &self.balls);
+        strike::signs::over(arr, self);
         for k in d.turns() {
             if old(&k) {
                 specials::drops(arr, self, k);
@@ -527,18 +544,18 @@ impl<'a> World<'a> {
         (light.map(|v| v * room), l, open)
     }
 
-    /// The paper at the page point (`x`, `y`), its colour before light `alb`, the relief's fields `f` standing on it:
-    /// lit, its edge bevelled, in the notes' shadow (their soft copy looked up toward the key as far as their height
-    /// throws it), the balls' ([`World::ball_shade`]) and what stands on the counter's (`shade`), and the darker of their
-    /// ambient occlusions.
-    fn paper(&self, f: &Fields, (x, y): (f64, f64), alb: [f64; 3], shade: f64) -> [f64; 3] {
+    /// The paper at the page point (`x`, `y`), its colour before light `alb`, the relief's fields `f` standing on it at
+    /// `from` (another point where the paper has been moved): lit, its edge bevelled, in the notes' shadow (their soft
+    /// copy looked up toward the key as far as their height throws it), the balls' ([`World::ball_shade`]) and what
+    /// stands on the counter's (`shade`), and the darker of their ambient occlusions.
+    fn paper(&self, f: &Fields, (x, y): (f64, f64), from: (f64, f64), alb: [f64; 3], shade: f64) -> [f64; 3] {
         let (dx, dy) = (self.key[0] - x, self.key[1] - y);
         let dk = (dx * dx + dy * dy).sqrt().max(1e-6);
         let off = self.thrown(dk);
-        let soft = f.soft(x + dx / dk * off, y + dy / dk * off);
+        let soft = f.soft(from.0 + dx / dk * off, from.1 + dy / dk * off);
         let shadow = ((soft - SHADOW.2) * SHADOW.3).clamp(0.0, 1.0);
         let (ball, ball_ao) = self.ball_shade(x, y, 0.0);
-        let ao = (AO * f.soft(x, y)).max(ball_ao);
+        let ao = (AO * f.soft(from.0, from.1)).max(ball_ao);
         let shadow = shadow.max(ball).max(shade).max(self.shaded(x, y));
         let (light, heads, _, _) = self.light([x, y, 0.0], bevel(x, y), shadow, ao);
         eased(alb, light, heads)
@@ -605,16 +622,24 @@ impl<'a> World<'a> {
         }
     }
 
-    /// The raised ink at the page point (`x`, `y`), its colour before light `alb`, the relief's fields `f` holding it:
-    /// standing at its height, its normal leaning down its slope (the bevel), lit in the balls' shade (their occlusion
-    /// a share [`INK_AO`] as deep) and that of what stands on the counter (`shade`), with the key's gloss as the eye sees
-    /// it and each side light's coloured rim; and where it is the ink's last pixel (`rim`), a lit line where it faces the
-    /// lamp or a side light.
-    fn ink(&self, f: &Fields, (x, y): (f64, f64), alb: [f64; 3], shade: f64, rim: bool) -> [f64; 3] {
+    /// The raised ink at the page point (`x`, `y`), its colour before light `alb`, the relief's fields `f` holding it at
+    /// `from` (another point where the paper has been moved, or a note is in the air): standing at its height, its
+    /// normal leaning down its slope (the bevel), lit in the balls' shade (their occlusion a share [`INK_AO`] as deep)
+    /// and that of what stands on the counter (`shade`), with the key's gloss as the eye sees it and each side light's
+    /// coloured rim; and where it is the ink's last pixel (`rim`), a lit line where it faces the lamp or a side light.
+    fn ink(
+        &self,
+        f: &Fields,
+        (x, y): (f64, f64),
+        (fx, fy): (f64, f64),
+        alb: [f64; 3],
+        shade: f64,
+        rim: bool,
+    ) -> [f64; 3] {
         let m = &self.mood;
-        let z = NOTE_H * f.height(x, y).max(LOW);
-        let gx = (f.height(x + SLOPE, y) - f.height(x - SLOPE, y)) / (2.0 * SLOPE);
-        let gy = (f.height(x, y + SLOPE) - f.height(x, y - SLOPE)) / (2.0 * SLOPE);
+        let z = NOTE_H * f.height(fx, fy).max(LOW);
+        let gx = (f.height(fx + SLOPE, fy) - f.height(fx - SLOPE, fy)) / (2.0 * SLOPE);
+        let gy = (f.height(fx, fy + SLOPE) - f.height(fx, fy - SLOPE)) / (2.0 * SLOPE);
         let n = norm3([-BEVEL_K * gx, -BEVEL_K * gy, 1.0]);
         let q = [x, y, z];
         let (shadow, ao) = self.ball_shade(x, y, z);
@@ -722,7 +747,7 @@ pub(crate) fn lamp(dim: f64) -> f64 {
 }
 
 /// How strong the light is on the glass balls in a lights-out's dark `dim` ([`super::world`] dims them), and on what
-/// stands on them that is not light itself, a dome's glass and a frozen ball's ice ([`balls::states`]): `1 - 0.5 dim`.
+/// stands on them that is not light itself, a dome's glass and a frozen ball's ice ([`strike::signs`]): `1 - 0.5 dim`.
 pub(crate) fn glass_lamp(dim: f64) -> f64 {
     1.0 - GLASS_DIM * dim
 }
@@ -802,8 +827,9 @@ pub(crate) struct Unlit {
     paper: Rgb8,
     /// What the page's steps left: the ink's singe.
     page: Settled,
-    /// The cover's relief over the page the frame reads.
+    /// The cover's relief over the page the frame reads, and its notes that are in the air.
     fields: Fields,
+    hops: Hops,
     /// The pixels a ball's mat covers: what is printed there does not show.
     mats: Vec<bool>,
 }
@@ -827,6 +853,7 @@ impl Unlit {
             paper,
             page,
             fields: scene.relief.at(w.d.p, w.seen()),
+            hops: Hops::new(w.d, w.now),
             mats,
         }
     }
@@ -834,6 +861,11 @@ impl Unlit {
     /// Whether a ball's mat covers the screen pixel (`sx`, `sy`).
     fn covered(&self, sx: usize, sy: usize) -> bool {
         self.mats[sy * W + sx]
+    }
+
+    /// Where the raised ink stands that shows at the page point (`x`, `y`), if any does ([`Hops::ink`]).
+    fn inked(&self, x: f64, y: f64) -> Option<(f64, f64)> {
+        self.hops.ink(&self.fields, x, y)
     }
 
     /// The ink's colour before light at the screen pixel (`sx`, `sy`): [`INK_ALB`], singed as far as the bites singed
@@ -847,6 +879,12 @@ impl Unlit {
 /// The column (or row) `by` pixels from `s`, on a picture `n` across (or down).
 fn moved(s: usize, by: f64, n: usize) -> usize {
     (s as f64 + 0.5 + by).clamp(0.0, n as f64 - 1.0) as usize
+}
+
+/// The screen pixel `bx` across and `by` down from (`sx`, `sy`); `None` where that lies outside the picture.
+fn from_there(sx: usize, sy: usize, bx: f64, by: f64) -> Option<(usize, usize)> {
+    let (x, y) = (sx as f64 + 0.5 + bx, sy as f64 + 0.5 + by);
+    ((0.0..W as f64).contains(&x) && (0.0..H as f64).contains(&y)).then_some((x as usize, y as usize))
 }
 
 /// Whether the page point (`x`, `y`) lies on the page.

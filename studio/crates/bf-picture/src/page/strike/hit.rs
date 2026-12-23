@@ -7,7 +7,7 @@
 //!
 //! How big all this is goes by how much of a ball the blow takes ([`Size`]) and by the special that dealt it, which has
 //! one frame of ink behind its star. A hit on a ball of the shooter's own side is red all through; one on a dome is ice
-//! ([`on_dome`]); one that a note takes is ink ([`blocked`]); the one that pops a ball bursts it ([`burst_open`]). An
+//! ([`on_dome`]); a note that is torn throws ink ([`tears`]); the one that pops a ball bursts it ([`burst_open`]). An
 //! [`Act`](super::Act) says how much of each part its hits have ([`Hit`]): all of it, less of it, or none where the show
 //! draws the whole of it itself.
 
@@ -16,11 +16,12 @@ use bf_core::dmath;
 use super::air::{INK, WHITE, heats, mix};
 use super::burst::{self, Star};
 use super::fx::{DUST, FRIENDLY, Fx, Pose, SCRAP, torn, up};
-use super::geom::{P, PI, TAU, ei, eo, off, polar, rnd, seg, sin};
+use super::geom::{P, PI, TAU, dist, ei, eo, off, polar, rnd, seg, sin};
 use super::scene::{Blow, On, Shot, Size};
 use super::{LOW, MID, Place, Strike};
 use crate::camera::V3;
 use crate::config::ss;
+use bf_barfight::HitKind;
 use bf_barfight::kit::Level;
 
 /// How a show's hits look: how much of each part of the shared hit they have (1 is the shared hit's own).
@@ -30,7 +31,7 @@ pub struct Hit {
     pub star: f64,
     /// The light on the page and the shock ring.
     pub light: f64,
-    /// How many chips fly off a note that takes the shot. (What a ball loses, its glass and its drink, always flies.)
+    /// How many chips fly off a note that the shot tears. (What a ball loses, its glass and its drink, always flies.)
     pub chips: f64,
     /// How much dust it throws up.
     pub dust: f64,
@@ -113,14 +114,26 @@ const TINT: (f64, f64, f64) = (0.62, 0.05, 0.45);
 /// How long the ball that struck its own side's and the one it struck are ringed in red, seconds, and how long the ring
 /// is there and gone.
 const BLINKS: (f64, f64) = (0.62, 0.0834);
-/// The frame of ink behind a special's star: how long, seconds, how far out, how many rays; and the last pop's rays.
-const NIGHT: (f64, f64, u32, u32) = (0.034, 5.0, 22, 24);
+/// The note that joins a chord on a ball: how much later each of its rings starts, how long it runs and how far, and how
+/// long the ball trembles and how far (seconds, balls).
+const CHORD: (f64, f64, f64, f64, f64) = (0.06, 0.34, 2.5, 0.20, 0.09);
+/// The frame of ink behind a special's star and behind the last pop's: how long, seconds; and for each how far out, in
+/// pixels of the screen, and how many rays. It goes by the screen, not by the ball: however near the camera is, the
+/// whole picture darkens by less than what would be a flash (8 levels, the last pop's 18).
+const NIGHT_S: f64 = 0.034;
+const NIGHT: (f64, u32) = (84.0, 22);
+const LAST_NIGHT: (f64, u32) = (118.0, 24);
+/// From where on, of the star's radius, its rays show.
+const NIGHT_FROM: f64 = 0.7;
 /// The heats of the match's last pop: the winners' gold.
 const GOLD: [V3; 3] = [[206.0, 120.0, 8.0], [255.0, 206.0, 70.0], WHITE];
 /// The heats of a blow on a dome: ice.
 const ICE: [V3; 3] = [[56.0, 146.0, 214.0], [168.0, 226.0, 255.0], WHITE];
-/// The heats of a blow that a note takes: ink and white.
+/// The heats of what a note throws off: ink and white.
 const BLACK: [V3; 3] = [[74.0, 62.0, 84.0], [206.0, 196.0, 198.0], WHITE];
+/// What a note that a shot tears through throws off: the radius of its star of ink, balls, how many chips of ink and
+/// scraps of paper, and how long they fly, seconds.
+const TORN: (f64, f64, f64, f64) = (0.72, 7.0, 4.0, 0.6);
 /// How far a dome's rim stands from its ball's middle: over the whole mat.
 pub(crate) const DOME: f64 = 1.80;
 
@@ -133,6 +146,10 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
     if !b.landed() || !(0.0..LASTS_S).contains(&b.now) {
         return;
     }
+    // (what the rules add to a turn is no show's to leave out: a chord's note, what flies on of a popped ball, a shot
+    // thrown back)
+    let added = matches!(b.kind, HitKind::Chord(_) | HitKind::FlyOn(_) | HitKind::ThrownBack);
+    let hit = if added { &Hit::FULL } else { hit };
     if b.shielded {
         on_dome(fx, s, b, hit);
         return;
@@ -140,8 +157,21 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
     let size = b.size as usize;
     let k = shared(s, b) * special(s);
     let seed = seed_of(s, b);
-    let heat = if b.last { GOLD } else { heats(colour(s, b, hit.col)) };
+    let heat = match b.kind {
+        _ if b.last => GOLD,
+        // (it left the dome that threw it back in ice)
+        HitKind::ThrownBack => ICE,
+        _ => heats(colour(s, b, hit.col)),
+    };
     let free = b.now - b.held;
+    if let HitKind::Chord(notes) = b.kind {
+        chord(fx, b, notes, hit, &heat);
+        if b.popped {
+            rings(fx, s, b, k, &heat, free);
+            burst_open(fx, b, free, seed);
+        }
+        return;
+    }
     // (what comes later in the bar has no standstill: its star starts on its second drawing)
     let t = if b.held > 0.0 { b.now } else { b.now + burst::DRAWN[0] };
     let plain = match (b.popped, b.last) {
@@ -156,9 +186,9 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
     };
     let first = b.i == 0 && b.held > 0.0;
     if hit.star > 0.0 {
-        if first && b.now < NIGHT.0 && (s.level.is_some() || b.last) {
-            let rays = if b.last { NIGHT.3 } else { NIGHT.2 };
-            fx.night(touch, NIGHT.1, 1.15 * star, rays, &heat, seed + 40);
+        if first && b.now < NIGHT_S && (s.level.is_some() || b.last) {
+            let night = if b.last { LAST_NIGHT } else { NIGHT };
+            fx.night(touch, night, NIGHT_FROM * star, &heat, seed + 40);
         }
         fx.burst(
             LOW,
@@ -187,6 +217,7 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
         fx.flash(up(touch, 1.9), heat[1], 0.9 * hit.light, 1.5 + plain, b.now);
         if free > 0.0 {
             rings(fx, s, b, k * hit.light.min(1.4).sqrt(), &heat, free);
+            runs_on(fx, s, b, &heat, free);
         }
     }
     if hit.dust > 0.0 {
@@ -218,24 +249,29 @@ pub fn land(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
     }
 }
 
+/// How far out the ring of a blow of the size `size` runs, balls: that of one that pops its ball, or that is the match's
+/// last, runs farther.
+pub(crate) fn ring_reach(size: Size, popped: bool, last: bool) -> f64 {
+    match (popped, last) {
+        (true, true) => POP_RINGS.1,
+        (true, false) => POP_RINGS.0,
+        _ => RINGS[size as usize],
+    }
+}
+
 /// The ring that runs out over the page from the ball the blow `b` struck, `free` seconds after it was let go, `k`
 /// times as far as the blow's size says; a big blow's has a second one in it, a popped ball's is its own colour, and the
 /// paper shivers under it.
 fn rings(fx: &mut Fx, s: &Strike, b: &Blow, k: f64, heat: &[V3; 3], free: f64) {
     let own = heats(b.glass);
+    let reach = ring_reach(b.size, b.popped, b.last);
     let (runs, reach, wide, heat, inner) = match (b.popped, b.last) {
-        (true, true) => (RUNS.2, POP_RINGS.1, (3.0, 8.0), heat, Some((0.60, 0.10, 3.4))),
-        (true, false) => (RUNS.1, POP_RINGS.0, (1.6, 5.0), &own, Some((0.60, 0.10, 3.4))),
+        (true, true) => (RUNS.2, reach, (3.0, 8.0), heat, Some((0.60, 0.10, 3.4))),
+        (true, false) => (RUNS.1, reach, (1.6, 5.0), &own, Some((0.60, 0.10, 3.4))),
         _ => {
             let big = b.size == Size::Big;
             let wide = (1.4, if big { 5.75 } else { 4.6 });
-            (
-                RUNS.0,
-                RINGS[b.size as usize] * k,
-                wide,
-                heat,
-                big.then_some((0.62, 0.12, 3.0)),
-            )
+            (RUNS.0, reach * k, wide, heat, big.then_some((0.62, 0.12, 3.0)))
         }
     };
     let thin = if b.held > 0.0 { 1.0 } else { LATER };
@@ -268,6 +304,59 @@ fn rings(fx: &mut Fx, s: &Strike, b: &Blow, k: f64, heat: &[V3; 3], free: f64) {
     let shiver = if b.last { 0.30 } else { 0.17 };
     if b.size > Size::Small || s.level.is_some() {
         fx.ripple(b.at, out + 0.35, 0.7, 1.5, shiver * thin * (1.0 - u));
+    }
+}
+
+/// The ring of the blow `b` running on, thin, to the balls its blast reaches: it is at the farthest of them as it strikes
+/// them, `free` seconds after the ball it left was let go.
+fn runs_on(fx: &mut Fx, s: &Strike, b: &Blow, heat: &[V3; 3], free: f64) {
+    let blast = |o: &&Blow| matches!(o.kind, HitKind::Ring | HitKind::Splash);
+    let due = |o: &&Blow| blast(o) && o.slot > b.slot;
+    let Some(slot) = s.blows.iter().filter(due).map(|o| o.slot).min() else {
+        return;
+    };
+    // (of a burst only its last shot has it)
+    let later = |o: &Blow| !blast(&o) && o.slot < slot && (o.slot, o.i) > (b.slot, b.i);
+    if blast(&b) || s.blows.iter().any(later) {
+        return;
+    }
+    let far = (s.blows.iter().filter(due))
+        .map(|o| dist(o.at, b.at) - 1.0)
+        .fold(0.0, f64::max);
+    let long = (slot - b.slot) as f64 * 0.5 * s.beat - b.held;
+    let u = free / long.max(0.05);
+    if u < 1.0 {
+        fx.wave(b.at, 1.25 + (far - 1.25).max(0.0) * u, 3.0 / 26.0, heat, 0.9 - 0.3 * u);
+    }
+}
+
+/// The note that joins a chord on its ball as the blow `b`, the second or the third (`notes`) there: nothing flew at the
+/// ball, it rings in its glass. Its rings run out, one for each note, its drink jumps ([`super::litter`]) and it trembles;
+/// it has no star.
+fn chord(fx: &mut Fx, b: &Blow, notes: u8, hit: &Hit, heat: &[V3; 3]) {
+    let (late, runs, far, shakes, wide) = CHORD;
+    if hit.light > 0.0 {
+        for i in 0..notes.clamp(2, 3) {
+            let u = (b.now - late * f64::from(i)) / runs;
+            if (0.0..1.0).contains(&u) {
+                let w = (1.2 + 4.0 * (1.0 - u)) / 26.0;
+                fx.wave(b.at, 1.0 + (far - 1.0) * eo(u), w, heat, 1.0 - 0.9 * ss(0.55, 1.0, u));
+            }
+        }
+        let glow = 0.7 * TINT.0 * hit.light.min(1.4) * (1.0 - ss(TINT.1, TINT.2, b.now));
+        fx.tint(b.at, (0.9, far), mix(heat[1], heat[0], 0.35), glow);
+        fx.flash(up(b.at, 1.9), heat[1], 0.5 * hit.light, far, b.now);
+    }
+    if hit.jolt > 0.0 && !b.popped && b.now < shakes {
+        let k = 1.0 - b.now / shakes;
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (wide * k * sin(TAU * 15.0 * b.now), 0.0),
+                white: 0.4 * k,
+                ..Pose::REST
+            },
+        );
     }
 }
 
@@ -367,6 +456,7 @@ fn on_dome(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
     if hit.light > 0.0 {
         let glow = 0.5 * TINT.0 * hit.light * (1.0 - ss(TINT.1, TINT.2, b.now));
         fx.tint(touch, (0.6, 2.8), ICE[1], glow);
+        fx.flash(up(touch, 1.9), ICE[1], 0.6 * hit.light, 2.6, b.now);
         let u = free / RUNS.0;
         if (0.0..1.0).contains(&u) {
             let w = (1.4 + 4.6 * (1.0 - u)) / 26.0;
@@ -390,7 +480,8 @@ fn on_dome(fx: &mut Fx, s: &Strike, b: &Blow, hit: &Hit) {
 }
 
 /// What a shot that a note stops does to the note, as much as `hit` says: a star of ink and white behind it, chips of
-/// ink and scraps of paper, no colour on the page: the note took it, and nobody is hurt.
+/// ink and scraps of paper, no colour on the page: the note took it, and nobody is hurt. (Only in a record of the old
+/// rules: today a shot tears through and flies on, [`tears`].)
 pub(super) fn blocked(fx: &mut Fx, s: &Strike, shot: &Shot, hit: &Hit) {
     let held = if shot.i == 0 { s.held } else { 0.0 };
     let now = s.now - (s.age - shot.age);
@@ -445,6 +536,35 @@ pub(super) fn blocked(fx: &mut Fx, s: &Strike, shot: &Shot, hit: &Hit) {
         SCRAP,
         seed + 3,
     );
+}
+
+/// What a note throws off where a shot tore through it on its way `way`, at the page point `at` (balls) `age` seconds
+/// ago, as much as `hit` says: a small star of ink, chips of it thrown on, scraps of the paper. The shot flies on.
+pub(super) fn tears(fx: &mut Fx, at: P, way: f64, age: f64, hit: &Hit, seed: u64) {
+    let (star, chips, scraps, long) = TORN;
+    if !(0.0..long).contains(&age) {
+        return;
+    }
+    if hit.star > 0.0 {
+        fx.burst(
+            LOW,
+            Star {
+                at,
+                r: star * hit.star,
+                heat: BLACK,
+                spikes: SPIKES[0],
+                way,
+                t: age + burst::DRAWN[0],
+                round: false,
+                cut: None,
+                seed,
+            },
+        );
+    }
+    let n = (chips * hit.chips).round() as u64;
+    fx.chips(up(at, 0.6), Some(way), age, long, n, 7.5, BLACK[0], seed + 1);
+    let n = (scraps * hit.dust).round() as u64;
+    fx.scraps(up(at, 0.5), age, long, n, 5.0, SCRAP, seed + 2);
 }
 
 /// The blow's own number, for what chance decides.
