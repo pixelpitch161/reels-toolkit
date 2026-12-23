@@ -664,6 +664,9 @@ pub struct Shares {
     /// Whether the shares are fair: two sides each 40 to 60 percent, a Free For All each within 7 points of an even
     /// share (`1/k` of `k` fighters). Never fair when no match ended by K.O.
     pub fair: bool,
+    /// How many of the matches fit the beat sheet ([`DiveSheet::new`]). 0 of a few hundred says that the search will
+    /// look long for a fight, or in vain.
+    pub fits: u64,
 }
 
 /// How far a share may be past a band's edge and still count as in it: a share is a ratio of counts, and `0.25 -
@@ -685,7 +688,7 @@ pub fn fair_shares(per_side: &[f64], ffa: bool) -> bool {
 }
 
 /// Plays the set-up from each seed of `seeds` (unrecorded) on `workers` threads (0 counts as 1; the shares do not
-/// depend on it) and counts each side's wins. `cancel` is tested before every match: `Halt::Cancelled` when it was
+/// depend on it) and counts each side's wins and the matches that fit the beat sheet. `cancel` is tested before every match: `Halt::Cancelled` when it was
 /// set first. An empty range, or a match that broke off (a panic, caught), is `Halt::Failed` with the reason.
 pub fn dive_shares(setup: &Setup, seeds: Range<u64>, workers: usize, cancel: &AtomicBool) -> Result<Shares, Halt> {
     let count = seeds.end.saturating_sub(seeds.start);
@@ -696,15 +699,20 @@ pub fn dive_shares(setup: &Setup, seeds: Range<u64>, workers: usize, cancel: &At
         )));
     }
     let k = setup.sides.len();
+    let sheet = DiveSheet::new();
     let mut wins = vec![0u64; k];
-    let mut n = 0u64;
+    let (mut n, mut fits) = (0u64, 0u64);
     let end = run_seeds(
         seeds.start,
         Some(count),
         workers,
-        &|seed| Ok(run(&setup.with_seed(seed), false).winner),
-        &mut |_, winner: Option<u8>| {
+        &|seed| {
+            let m = run(&setup.with_seed(seed), false);
+            Ok((m.winner, judge_dive(&m, &sheet).verdict.fits))
+        },
+        &mut |_, (winner, fit): (Option<u8>, bool)| {
             n += 1;
+            fits += u64::from(fit);
             if let Some(w) = winner.and_then(|w| wins.get_mut(usize::from(w))) {
                 *w += 1;
             }
@@ -727,6 +735,7 @@ pub fn dive_shares(setup: &Setup, seeds: Range<u64>, workers: usize, cancel: &At
         per_side,
         no_ko: (n - decided) as f64 / n as f64,
         fair,
+        fits,
     })
 }
 

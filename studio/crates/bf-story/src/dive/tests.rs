@@ -722,6 +722,15 @@ fn shares_fair_band() {
         .filter(|&s| run(&squads.with_seed(s), false).winner.is_some())
         .count();
     assert_eq!(one.per_side[0], won as f64 / ko as f64);
+    let fits = (1..41)
+        .filter(|&s| {
+            fight_dive(&squads.with_seed(s), &DiveSheet::new())
+                .unwrap()
+                .verdict
+                .fits
+        })
+        .count();
+    assert_eq!(one.fits, fits as u64);
 
     let ffa = Setup::new(
         Kind::FreeForAll,
@@ -770,6 +779,7 @@ fn setup_of(kind: Kind, sides: &[&[&str]], start: Formation, squares: Option<Vec
 /// Shares that say `per_side` won, the rest of the matches decided.
 fn shares(per_side: &[f64]) -> Shares {
     Shares {
+        fits: 0,
         per_side: per_side.to_vec(),
         no_ko: 0.0,
         fair: fair_shares(per_side, false),

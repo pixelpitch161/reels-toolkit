@@ -178,6 +178,7 @@ mod tests {
             per_side,
             no_ko: 0.0,
             fair: false,
+            fits: 0,
         }
     }
 
@@ -277,6 +278,7 @@ mod tests {
             per_side: vec![0.0, 0.0],
             no_ko: 1.0,
             fair: false,
+            fits: 0,
         };
         assert_eq!(
             why_not(Kind::Duel, &none, true, false),
