@@ -11,7 +11,7 @@ use bf_core::dmath::{self, PI};
 use bf_core::event::Value;
 
 use super::{
-    TUNE, U2, after_special, angle, carry_me, clamp, fs, gripped, inside, lerp, release, seen_at, set_down, smooth, sway, take,
+    U2, after_special, angle, carry_me, clamp, fs, gripped, inside, lerp, might, release, seen_at, set_down, smooth, sway, take,
     torn_off,
 };
 use crate::fight::{Fight, radius};
@@ -168,7 +168,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         let foe = f.balls[o].p;
         let hit = |f: &mut Fight, at: V2, dmg: f64, how: &str| {
             let dmg = dmg * sway(f);
-            f.damage(k, o, dmg * TUNE, how, at, 0);
+            f.damage(k, o, dmg * might(f, k), how, at, 0);
         };
         match what {
             "end" => {

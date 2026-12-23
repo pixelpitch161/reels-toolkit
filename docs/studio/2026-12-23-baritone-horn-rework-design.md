@@ -42,8 +42,9 @@ C is 1 (a short pass, 4 beats from crash to crash), 2 (the first pass) or 4 (a l
 the lane, on the side away from the camera, so that cloth and enemy are in front of him. The lane is the best of 24
 directions (2 to 3.2 units; across the screen; a short walk for him; another rope than last time).
 
-**The ladder** (a rung for every clean pass; POINT TAKEN jumps to rung 6, LOVE AT FIRST SIGHT to rung 10; after rung 12 it
-starts again at 1):
+**The ladder** (a rung for every clean pass; after rung 12 it starts again at 1). The specials move it on, so that a fight of
+40 seconds sees the whole of it: after POINT TAKEN it is at least on rung 5, after LOVE AT FIRST SIGHT on rung 8 (the chain),
+from rung 9 it mostly goes straight to 11, and the second POINT TAKEN goes to rung 12: the tables turn just before the end.
 
 | Rung | C | Cape | New on the enemy | Him |
 |---|---|---|---|---|
@@ -56,7 +57,7 @@ starts again at 1):
 | 7 | 4 | train, dragged on the floor | costume slipped upside down, bell on top | back turned |
 | 8 | 0 | fan | straight off the rope again (a link: 2 beats crash to crash); the crash knocks the costume straight | still back turned |
 | 9 | 0 | hammock | no call: straight at HIM | cape out at the last moment |
-| 10 | 4 | train | a lick stripe and one daisy, horns 32 px | strolls off |
+| 10 | 2 | train | a lick stripe and one daisy, horns 32 px | strolls off |
 | 11 | 1 | washing line: hung on the rope | sniffs it, then goes; the rope throws it out again | leans on the rope and applauds |
 | 12 | 1 | fan, hammock, none | a link of two, and then at HIM: he is **tossed**, his rose flies off | he had it coming |
 
@@ -66,6 +67,8 @@ starts again at 1):
 - **Hugger** (the enemy under 1.6 units at the call): he whirls, the cape a fan: a small hit and a push, and then the call.
 - **Its own dash at him** needs no call: the cape is out, and the pass hits half as hard again.
 - One small rose falls on the canvas for every clean pass.
+- A bullfighter has good days and bad ones: one die at the start of the fight makes all his hits up to a quarter harder or
+  softer, and the hits on him the other way round. It is what makes one-sided pairs possible to even out.
 
 ## POINT TAKEN (level 2, 7 beats from an even beat)
 

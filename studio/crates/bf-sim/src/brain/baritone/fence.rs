@@ -10,7 +10,7 @@ use bf_core::dmath::PI;
 use bf_core::event::Value;
 
 use super::{
-    TUNE, after_special, angle, carry_me, clamp, far, fs, gripped, inside, iv, lerp, out_by, release, seen_at, set_down, smooth, sway,
+    after_special, angle, carry_me, clamp, far, fs, gripped, inside, iv, lerp, might, out_by, release, seen_at, set_down, smooth, sway,
     take, torn_off, turned,
 };
 use crate::fight::{Fight, radius};
@@ -214,7 +214,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             "thunk" => {
                 f.ev(&kind, k as i64, fs(&s.c));
                 let dmg = DMG_THUNK * sway(f);
-                f.damage(k, o, dmg * TUNE, "thunk", s.c, 0);
+                f.damage(k, o, dmg * might(f, k), "thunk", s.c, 0);
             }
             "crack" | "rotor" => f.ev(&kind, k as i64, fs(&s.stuck)),
             "snap" => f.ev(&kind, k as i64, fs(&[s.q[0], s.q[1], HIGH])),
@@ -222,7 +222,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
                 f.brain.baritone[k].foe_z = 0.0;
                 f.ev(&kind, k as i64, fs(&s.q));
                 let dmg = DMG_BONK * sway(f);
-                f.damage(k, o, dmg * TUNE, "bonk", s.q, 0);
+                f.damage(k, o, dmg * might(f, k), "bonk", s.q, 0);
             }
             _ => f.ev(&kind, k as i64, Vec::<Value>::new()),
         }

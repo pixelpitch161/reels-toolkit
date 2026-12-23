@@ -76,9 +76,10 @@ const LEASH_S: f64 = 0.6;
 /// Seconds of daze given each step while the enemy is carried whole.
 const DAZE: f64 = 0.05;
 
-/// Balance: see the numbers in `docs/studio/HANDOFF.md`. Every damage number times [`TUNE`], every hit on it times [`FRAIL`].
-pub(crate) const TUNE: f64 = 2.35;
-pub(crate) const FRAIL: f64 = 2.8;
+/// Balance: see the numbers in `docs/studio/HANDOFF.md`. Every damage number times [`TUNE`], every hit on it times [`FRAIL`],
+/// each a little more or less by how good a day it is ([`might`], [`skin`]).
+pub(crate) const TUNE: f64 = 2.25;
+pub(crate) const FRAIL: f64 = 2.4;
 /// What is left of a hit on him in a special: nobody aims at an audience.
 const STAGED: f64 = 0.35;
 const DMG_YANK: f64 = 1.5;
@@ -91,6 +92,8 @@ const DMG_HORNED: f64 = 5.0;
 const EAGER: f64 = 1.5;
 /// How much harder or softer a hit can come out ([`sway`]).
 const SWAY: f64 = 0.4;
+/// A bullfighter has good days and bad ones: how much more his hits count on the best, and how much less hits on him.
+const DAY: (f64, f64) = (0.25, 0.25);
 
 const S2: f64 = std::f64::consts::FRAC_1_SQRT_2;
 /// Across the screen, left to right, on the floor (ring frame), and toward the camera.
@@ -213,6 +216,8 @@ pub struct State {
     next: i64,
     /// Calls spoilt since the last pass that went as it should.
     spoilt: i64,
+    /// How good a day it is, from -1 to 1.
+    day: f64,
     /// Its own dice for the next lane, from -1 to 1: no two fights of the same two go alike.
     taste: f64,
     /// Where the enemy last hit the ropes.
@@ -469,6 +474,8 @@ pub fn hold(f: &mut Fight) {
             if !own && far(ball.p, pin.p) > 1e-6 {
                 pin.whole = true;
             }
+            // (whatever its own move that ends meanwhile says)
+            ball.carried = true;
             ball.p = pin.p;
             let n = geom::norm(ball.v);
             if n > 1e-9 {
@@ -491,9 +498,10 @@ fn ready(f: &mut Fight, k: usize) {
     }
     let seen = f.events.len();
     let to = geom::sub(f.balls[1 - k].p, f.balls[k].p);
-    let (taste, me) = (f.rng.uniform(-1.0, 1.0), f.balls[k].p);
+    let (day, taste, me) = (f.rng.uniform(-1.0, 1.0), f.rng.uniform(-1.0, 1.0), f.balls[k].p);
     let s = &mut f.brain.baritone[k];
     s.ready = true;
+    s.day = day;
     s.rung = 1;
     s.taste = taste;
     s.seen = seen;
@@ -716,7 +724,7 @@ fn call(f: &mut Fight, k: usize, kb: i64, c: i64) {
     if near && f.t - f.brain.baritone[k].t_whirl > 3.0 * f.rules.beat {
         f.brain.baritone[k].t_whirl = f.t;
         let at = f.balls[o].p;
-        let hit = free(f, o) && f.damage(k, o, DMG_WHIRL * TUNE, "whirl", at, 0);
+        let hit = free(f, o) && f.damage(k, o, DMG_WHIRL * might(f, k), "whirl", at, 0);
         if hit {
             f.knock(o, gap, 0.5);
         }
@@ -1061,8 +1069,18 @@ fn hurt(f: &mut Fight, k: usize) -> f64 {
         .sum();
     f.brain.baritone[k].seen = f.events.len();
     // (counted before the fight's handicaps and his own frailty, or a balanced fight would spoil more calls)
-    let scale = f.rules.dmg_scale * f.rules.dmg_side.map_or(1.0, |side| side[1 - k]) * FRAIL;
+    let scale = f.rules.dmg_scale * f.rules.dmg_side.map_or(1.0, |side| side[1 - k]) * skin(f, k);
     if scale > 1e-9 { sum / scale } else { sum }
+}
+
+/// What each of its damage numbers counts today.
+fn might(f: &Fight, k: usize) -> f64 {
+    TUNE * (1.0 + DAY.0 * f.brain.baritone[k].day)
+}
+
+/// What each hit on him counts today.
+fn skin(f: &Fight, k: usize) -> f64 {
+    FRAIL * (1.0 - DAY.1 * f.brain.baritone[k].day)
 }
 
 /// How hard a crash comes out: its own dice. Without them every fight of a pair ends much alike, and the app's Auto-balance
@@ -1202,7 +1220,7 @@ fn moment(f: &mut Fight, k: usize, p: &Pass, at: f64) -> bool {
         data.push(iv(p.rung));
         f.ev("bh_yank", k as i64, data);
         let dmg = DMG_YANK * eager * sway(f);
-        f.damage(k, o, dmg * TUNE, "yank", l.a, 0);
+        f.damage(k, o, dmg * might(f, k), "yank", l.a, 0);
         if p.rung >= 3 {
             f.brain.baritone[k].bell = true;
         }
@@ -1230,7 +1248,7 @@ fn crash(f: &mut Fight, k: usize, p: &Pass, out: V2, eager: f64) {
         _ => (DMG_ALONE, "crash"),
     };
     let dmg = dmg * eager * sway(f);
-    f.damage(k, o, dmg * TUNE, how, l.e, 0);
+    f.damage(k, o, dmg * might(f, k), how, l.e, 0);
     let s = &mut f.brain.baritone[k];
     s.foe_z = 0.0;
     s.foe_does = 0;
@@ -1433,11 +1451,8 @@ fn pose(f: &mut Fight, k: usize) {
 pub fn step(f: &mut Fight, k: usize, dt: f64) {
     ready(f, k);
     f.balls[k].resting = true;
-    f.balls[k].guard = if special(&f.brain.baritone[k]) {
-        FRAIL * STAGED
-    } else {
-        FRAIL
-    };
+    let staged = if special(&f.brain.baritone[k]) { STAGED } else { 1.0 };
+    f.balls[k].guard = skin(f, k) * staged;
     let hurt = hurt(f, k);
     if f.winner.is_none() {
         fence::step(f, k);

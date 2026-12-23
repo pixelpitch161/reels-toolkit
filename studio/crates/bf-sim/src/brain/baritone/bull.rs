@@ -12,7 +12,7 @@ use bf_core::dmath::{self, PI};
 use bf_core::event::Value;
 
 use super::{
-    TUNE, U2, after_special, angle, carry_me, clamp, dirv, far, fs, gripped, inside, iv, lerp, release, seen_at, set_down, smooth,
+    U2, after_special, angle, carry_me, clamp, dirv, far, fs, gripped, inside, iv, lerp, might, release, seen_at, set_down, smooth,
     sway, take, torn_off,
 };
 use crate::fight::{Fight, radius};
@@ -336,12 +336,12 @@ pub(super) fn step(f: &mut Fight, k: usize, dt: f64) {
             "slurp" => {
                 f.ev("bhl_slurp", k as i64, fs(&foe));
                 let dmg = DMG_SLURP * sway(f);
-                f.damage(k, o, dmg * TUNE, "slurp", foe, 0);
+                f.damage(k, o, dmg * might(f, k), "slurp", foe, 0);
             }
             "sit" => {
                 f.ev("bhl_sit", k as i64, fs(&foe));
                 let dmg = DMG_WHUMP * sway(f);
-                f.damage(k, o, dmg * TUNE, "whump", foe, 0);
+                f.damage(k, o, dmg * might(f, k), "whump", foe, 0);
             }
             "thump" | "heart" | "hoof" | "wiggle" => f.ev(&format!("bhl_{what}"), k as i64, vec![iv(i)]),
             _ => f.ev(&format!("bhl_{what}"), k as i64, Vec::<Value>::new()),

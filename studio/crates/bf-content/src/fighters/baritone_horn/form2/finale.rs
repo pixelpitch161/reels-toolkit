@@ -46,7 +46,6 @@ pub(super) fn roses(p: &PictureCtx, k: usize) -> Vec<Rose> {
 /// The bull that comes back to a Baritone who won: where it is and what it does. Whoever draws the bull asks this in its own
 /// layers (its move has to last beyond the K.O. for it: [`super::act::Act::lasts`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[allow(dead_code)] // (the bull's own move draws it)
 pub(super) struct Guest {
     /// Where its middle is, and which way its nose points (the angle in the ring frame: towards him).
     pub(super) at: W2,
@@ -58,7 +57,6 @@ pub(super) struct Guest {
 }
 
 /// See [`Guest`]: `None` until it is seen, and whenever he lost.
-#[allow(dead_code)]
 pub(super) fn guest(s: &Scene<'_>) -> Option<Guest> {
     let age = s.t - s.p.t_ko;
     if s.p.win != s.k || age < 1.2 {
