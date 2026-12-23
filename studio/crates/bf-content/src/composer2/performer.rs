@@ -44,6 +44,9 @@ impl Clock<'_> {
     }
 }
 
+/// How deep a vibraphone's motor waves the part's notes, as a vibrato in cents: about as deep as it turns by itself.
+const MOTOR_CENTS: f64 = 10.0;
+
 /// The strengths a written note is played at: a backing note, a plain note, a hit's push, a heavy hit.
 pub const STRENGTHS: [f64; 4] = [0.6, 0.75, 0.9, 1.0];
 
@@ -240,6 +243,14 @@ impl Stage<'_> {
             }));
         }
         out
+    }
+
+    /// How fast the motor turns at sixteenth `s`, waves a second (the newest level's), where the sheet has one.
+    fn motor(&self, s: i64) -> Option<f64> {
+        self.uses(self.level(s)).iter().find_map(|u| match u.way {
+            Way::Motor(hz) => Some(hz),
+            _ => None,
+        })
     }
 
     fn fits(&self, notes: &[Work], i: usize, on: Fits) -> bool {
@@ -583,6 +594,8 @@ impl Stage<'_> {
             for way in &w.ways {
                 match *way {
                     Way::Slur | Way::Staccato | Way::Roll | Way::Octave | Way::Trem | Way::Coupler => {}
+                    // (under every note: below)
+                    Way::Motor(_) => {}
                     Way::Glide => {
                         play.bend = Some(Bend {
                             cents: 0.0,
@@ -704,6 +717,15 @@ impl Stage<'_> {
                     }
                 }
             }
+            // a vibraphone's one motor turns under every bar: a struck-again and a heavy note wave with the others
+            let motor = self.motor(w.s);
+            if let Some(hz) = motor {
+                play.vibrato = Some(Vibrato {
+                    cents: MOTOR_CENTS,
+                    hz,
+                    wait: 0.0,
+                });
+            }
             // a kit's pieces are told apart by their numbers when the stroke is a stick's
             if self.sheet.kit().is_some_and(|kit| kit.stick) && play.mallet.is_none() {
                 play.mallet = Some(Mallet::Stick);
@@ -784,6 +806,7 @@ impl Stage<'_> {
             if let Some(g) = grace {
                 let mut first = Play::plain(f64::from(g), glen, STRENGTHS[0]);
                 first.tie = true;
+                first.vibrato = play.vibrato.filter(|_| motor.is_some());
                 first.mute = match play.mute {
                     Mute::Choked | Mute::Plunger => Mute::Open,
                     m => m,
@@ -825,7 +848,9 @@ impl Stage<'_> {
             let beside = |midi: i32, play: &Play| {
                 let mut p = play.clone();
                 p.midi = f64::from(midi) + (play.midi - play.midi.round());
-                (p.slur_from, p.bend, p.scoop, p.vibrato, p.tie) = (None, None, None, None, false);
+                (p.slur_from, p.bend, p.scoop, p.tie) = (None, None, None, false);
+                // (the motor is every bar's; a finger's, a lip's or a breath's vibrato is one note's)
+                p.vibrato = play.vibrato.filter(|_| motor.is_some());
                 if matches!(p.technique, Technique::Harmonic(_) | Technique::Hammer) {
                     p.technique = Technique::Normal;
                 }
@@ -1307,6 +1332,7 @@ mod tests {
             ["DRUMS", "TRUMPET"],
             ["SNARE DRUM", "BASS DRUM"],
             ["MARIMBA", "TIMPANI"],
+            ["GLOCKENSPIEL", "BASS TRUMPET"],
         ] {
             for seed in 1u64..=4 {
                 let c = case(names, 30, seed, &GENERAL);
@@ -1328,10 +1354,11 @@ mod tests {
                                 .filter_map(|n| n.play.mallet)
                                 .collect()
                         };
-                        if names[k] == "MARIMBA" || names[k] == "TIMPANI" {
+                        if matches!(names[k], "MARIMBA" | "GLOCKENSPIEL" | "TIMPANI") {
                             let (early, late) = (mallets(a, a + (z - a) / 3.0), mallets(z - (z - a) / 3.0, z + 1.0));
                             let (soft, hard) = match names[k] {
                                 "MARIMBA" => (Mallet::SoftYarn, Mallet::HardYarn),
+                                "GLOCKENSPIEL" => (Mallet::Rubber, Mallet::Brass),
                                 _ => (Mallet::TimpaniSoft, Mallet::TimpaniHard),
                             };
                             assert!(
@@ -1378,6 +1405,72 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The vibraphone: one motor under every note, slow at first and faster by the K.O., its chords ringing under the
+    /// pedal, soft mallets early and hard ones late, a mallet stopping its short notes, and a bar bent by no more than a
+    /// half step.
+    #[test]
+    fn a_vibraphone_waves_rings_and_bends() {
+        let (mut bent, mut heavy, mut dead) = (0, 0, 0);
+        for guide in [&GENERAL, &JAZZ] {
+            for seed in 1u64..=4 {
+                let c = case(["VIBRAPHONE", "TRUMPET"], 40, seed, guide);
+                let [part, other] = played(&c, guide, seed);
+                assert!(part.len() > 50, "{} notes", part.len());
+                let (a, z) = (c.map.t_fight, c.map.t_end);
+                let turns = |from: f64, to: f64| -> Vec<f64> {
+                    part.iter()
+                        .filter(|n| from <= n.t && n.t < to)
+                        .map(|n| n.play.vibrato.expect("the motor turns under every note"))
+                        .inspect(|v| assert!(v.cents == MOTOR_CENTS && v.wait == 0.0))
+                        .map(|v| v.hz)
+                        .collect()
+                };
+                let (early, late) = (turns(a, a + (z - a) / 4.0), turns(z - (z - a) / 4.0, z + 1.0));
+                assert!(early.iter().all(|hz| *hz == 3.6), "{early:?}");
+                assert!(late.iter().all(|hz| *hz == 6.0), "{late:?}");
+                // (nobody else's part gets one)
+                assert!(
+                    other
+                        .iter()
+                        .all(|n| n.kind != NoteKind::Chord || n.play.vibrato.is_none())
+                );
+                for n in &part {
+                    assert!((53.0..=89.0).contains(&n.play.midi), "{n:?}");
+                    bent += usize::from(n.play.bend.is_some_and(|b| b.cents.abs() == 100.0));
+                    assert!(n.play.bend.is_none_or(|b| b.cents.abs() <= 100.0));
+                    heavy += usize::from(n.kind == NoteKind::Heavy);
+                    dead += usize::from(n.play.technique == Technique::DeadStroke);
+                }
+                // the chords under the other's tune ring under the pedal (one a hit of its own cuts short is plain)
+                let chords: Vec<&WrittenNote> = part
+                    .iter()
+                    .filter(|n| n.kind == NoteKind::Chord && n.play.together > 1)
+                    .collect();
+                let rung = chords.iter().filter(|n| n.play.pedals.sustain == 1.0).count();
+                assert!(
+                    chords.len() > 8 && 2 * rung >= chords.len(),
+                    "{rung} of {}",
+                    chords.len()
+                );
+                // (a heavy hit is struck hard whenever it lands)
+                let mallets = |from: f64, to: f64, m: Mallet| {
+                    part.iter()
+                        .filter(|n| n.play.vel < 1.0)
+                        .any(|n| from <= n.t && n.t < to && n.play.mallet == Some(m))
+                };
+                let third = (z - a) / 3.0;
+                assert!(mallets(a, a + third, Mallet::SoftYarn) && !mallets(a, a + third, Mallet::HardYarn));
+                assert!(
+                    mallets(z - third, z + 1.0, Mallet::HardYarn) && !mallets(z - third, z + 1.0, Mallet::SoftYarn)
+                );
+            }
+        }
+        assert!(
+            bent > 4 && heavy > 4 && dead > 4,
+            "{bent} bent, {heavy} heavy, {dead} dead"
+        );
     }
 
     #[test]

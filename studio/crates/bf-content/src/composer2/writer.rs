@@ -2199,6 +2199,7 @@ pub(crate) mod tests {
             (["TURNTABLES", "DRUMS"], &GENERAL),
             (["SYNTH", "TURNTABLES"], &JAZZ),
             (["TIMPANI", "TRUMPET"], &JAZZ),
+            (["VIBRAPHONE", "TRUMPET"], &JAZZ),
         ] {
             for seed in 1u64..=4 {
                 let c = case(names, 30, seed, guide);
@@ -2210,7 +2211,9 @@ pub(crate) mod tests {
                     if names[k] == "TIMPANI" {
                         assert!(parts[k].iter().any(|n| n.kind == Kind::Bass));
                     }
-                    if names[k] == "MARIMBA" || names[k] == "TURNTABLES" && names[1 - k] != "DRUMS" {
+                    if ["MARIMBA", "VIBRAPHONE"].contains(&names[k])
+                        || names[k] == "TURNTABLES" && names[1 - k] != "DRUMS"
+                    {
                         assert!(parts[k].iter().any(|n| n.kind == Kind::Chord));
                     }
                 }

@@ -12,6 +12,7 @@ use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
+use bf_core::event::Value;
 use bf_core::fightfile::FightFile;
 use bf_core::recording::Recording;
 use bf_core::roster::FighterCfg;
@@ -50,6 +51,17 @@ pub(crate) fn fighter(name: &str, k: usize, design: u32) -> Result<(&'static Fig
     Ok((cfg, mesh))
 }
 
+/// The form `ff` has the fighter of corner `k` fight in: 1, the first, where its rules name none.
+fn form_of(ff: &FightFile, k: usize) -> i64 {
+    match ff.pair_rules.get("forms") {
+        Some(Value::List(forms)) => match forms.get(k) {
+            Some(Value::Int(form)) => *form,
+            _ => 1,
+        },
+        _ => 1,
+    }
+}
+
 /// The two fighters of `show` as `ff` has them drawn: each one's roster entry, its model and its look, wearing
 /// the colour design `picture.designs` names for its corner.
 #[allow(clippy::type_complexity)]
@@ -62,6 +74,7 @@ fn cast(
     let mut looks = [look_for(&show.names[0]), look_for(&show.names[1])];
     for (k, look) in looks.iter_mut().enumerate() {
         crate::designs::dress(look.as_mut(), &show.names[k], d[k]);
+        look.form(form_of(ff, k));
     }
     Ok(([cfg0, cfg1], [mesh0, mesh1], looks))
 }

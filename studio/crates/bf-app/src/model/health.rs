@@ -83,7 +83,7 @@ fn percent(share: f64) -> i64 {
 
 /// The health as one line: "Fair · Flute 47% / Tuba 53%", "Fair · each 21% to 29%" (a Stage Dive Free For All),
 /// "Uneven · Tuba wins 63%", "Can't make · {reason}",
-/// "Not in the app · Vibraphone", "Checking", "Not checked yet". `names` are the two fighters' shown names.
+/// "Not in the app · Xylophone", "Checking", "Not checked yet". `names` are the two fighters' shown names.
 pub fn line(h: &Health, names: [&str; 2]) -> String {
     match h {
         Health::Unchecked => "Not checked yet".to_string(),
@@ -344,11 +344,11 @@ mod tests {
         assert_eq!(
             line(
                 &Health::NotInApp {
-                    name: "Vibraphone".to_string()
+                    name: "Xylophone".to_string()
                 },
                 names
             ),
-            "Not in the app · Vibraphone"
+            "Not in the app · Xylophone"
         );
         assert_eq!(line(&Health::Checking, names), "Checking");
         assert_eq!(line(&Health::Unchecked, names), "Not checked yet");
@@ -455,7 +455,7 @@ mod tests {
     fn a_request_shows_its_pairs_health() {
         use crate::model::requests::parse_requests;
         let (rows, _) = parse_requests(
-            r#"{"requests":[{"fight":"Flute vs Tuba"},{"fight":"Marimba vs Vibraphone"}]}"#,
+            r#"{"requests":[{"fight":"Flute vs Tuba"},{"fight":"Marimba vs Xylophone"}]}"#,
             &sample::roster(),
         )
         .unwrap();

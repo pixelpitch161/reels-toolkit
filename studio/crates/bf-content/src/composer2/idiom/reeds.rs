@@ -59,6 +59,7 @@ pub(super) static SHEETS: &[&Idiom] = &[
     &CONTRABASS_CLARINET,
     &OBOE,
     &ENGLISH_HORN,
+    &BASS_OBOE,
     &BASSOON,
     &CONTRABASSOON,
     &SARRUSOPHONE,
@@ -250,9 +251,18 @@ static TENOR_SAX: Idiom = Idiom {
     heavy_hit: &[Way::Tech(Growl), Way::Scoop(-280.0), Way::Fall(-550.0)],
     restrike: 0.7,
     reads: Reads {
-        plain_hits: &["throw", "honk"],
-        lights: &["throw", "pose"],
-        moves: &[("WALK THE BAR", 0.0), ("SUBTONE", 0.0), ("STAGE DIVE", 0.0)],
+        // the first form's crowd; the second form's goose, whose blows are `whack` and whose looks and pulls are light
+        plain_hits: &["throw", "honk", "whack", "pop", "bar"],
+        lights: &["throw", "pose", "tn_stare", "tn_pop"],
+        // the second form's show as MY KIDS!, DO NOT FEED and MINE NOW
+        moves: &[
+            ("WALK THE BAR", 0.0),
+            ("SUBTONE", 0.0),
+            ("STAGE DIVE", 0.0),
+            ("MY KIDS!", 0.0),
+            ("DO NOT FEED", 0.0),
+            ("MINE NOW", 0.0),
+        ],
         sounds: &[
             ("hush", 1.5),
             ("subtone", 0.5),
@@ -260,6 +270,12 @@ static TENOR_SAX: Idiom = Idiom {
             ("dive", 0.8),
             ("dive_launch", 0.4),
             ("dive_land", 0.6),
+            // the goose's own great honks, and the bar that comes off its screws
+            ("tn_bang", 0.5),
+            ("tn_ram", 0.5),
+            ("tn_scatter", 0.7),
+            ("tn_rip", 0.5),
+            ("tn_letgo", 0.5),
         ],
         beats: &[],
     },
@@ -776,6 +792,66 @@ static ENGLISH_HORN: Idiom = Idiom {
         KEY_CLICK,
         AIR_TONE,
         OVERBLOWN,
+        (
+            "Growl",
+            "special moves only: a growl chokes a double reed; its roughness is the flutter (its squawk is a move's)",
+        ),
+    ],
+};
+
+static BASS_OBOE: Idiom = Idiom {
+    name: "BASS OBOE",
+    tune: (52, 69),
+    top: 77,
+    centre: 59,
+    backing: Backing::Held,
+    back: (47, 57),
+    fastest: 0.10,
+    breath: Some(2.5),
+    light: &[
+        on(Way::Slur, Joined),
+        on(Way::Swell, LongBacking),
+        on(Way::Tongue(SoftTongue), Fits::Backing),
+        // (its long tune notes start softly too, while the fight is still quiet)
+        only(Way::Tongue(SoftTongue), LongTune),
+        only(Way::Tongue(Breath), LongBacking),
+        on(Way::Stop, Short),
+    ],
+    middle: &[
+        on(Way::Tongue(BackTongue), Run),
+        on(Way::Scoop(-100.0), Peak),
+        on(Way::Fall(-200.0), PhraseEnd),
+        on(Way::Doit(100.0), PhraseEnd),
+    ],
+    heavy: &[
+        on(Way::Tech(Flutter), LongTune),
+        on(Way::Scoop(-150.0), PhraseStart),
+        on(Way::Tech(Shake), Peak),
+        on(Way::Bend(-50.0), LongTune),
+        on(Way::Sforzando, LongBacking),
+    ],
+    // (as the oboe: no flutter on the hit's short note, it takes longer to speak than the note lasts)
+    heavy_hit: &[Way::Scoop(-200.0), Way::Fall(-300.0)],
+    restrike: 0.7,
+    reads: Reads {
+        plain_hits: &["hand", "clap", "boink"],
+        lights: &["bo_tick"],
+        moves: &[("THE WORKS", 0.0), ("HAPPY RETURNS", 0.0), ("THE LAST GRAIN", 0.0)],
+        sounds: &[],
+        beats: &[("bow_start", 6.0), ("bor_start", 7.0), ("bog_start", 9.0)],
+    },
+    aside: &[
+        NO_SUBTONE,
+        NO_SLAP,
+        NO_SMEAR,
+        SUNG,
+        KEY_CLICK,
+        AIR_TONE,
+        OVERBLOWN,
+        (
+            "Vibrato",
+            "every held note has the player's own already, slow and late; the one a sheet asks for is faster and sooner",
+        ),
         (
             "Growl",
             "special moves only: a growl chokes a double reed; its roughness is the flutter (its squawk is a move's)",

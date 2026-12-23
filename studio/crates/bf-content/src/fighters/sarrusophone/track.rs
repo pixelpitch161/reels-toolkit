@@ -14,7 +14,7 @@ use super::poses as ps;
 use super::rig::{IDLE, Pose, Skin, TAIL_MAX, rad};
 
 /// A point on the floor, in ring units.
-pub(super) type W2 = [f64; 2];
+pub(crate) type W2 = [f64; 2];
 
 /// Moments a second.
 pub(super) const HZ: f64 = 60.0;
@@ -31,8 +31,8 @@ const HASTE: f64 = 0.13;
 const LIFT: f64 = 0.42;
 /// Across the screen and toward the camera, on the floor.
 const S2: f64 = std::f64::consts::FRAC_1_SQRT_2;
-pub(super) const U: W2 = [S2, -S2];
-pub(super) const D: W2 = [S2, S2];
+pub(crate) const U: W2 = [S2, -S2];
+pub(crate) const D: W2 = [S2, S2];
 /// Beats a stomp's shake of the body lasts, and how low it goes.
 const DIP: f64 = 0.17;
 
@@ -159,26 +159,26 @@ fn wrap(a: f64) -> f64 {
 }
 
 /// The angle on the drawing (0 to the right, a quarter turn away from the viewer) of a direction on the floor.
-pub(super) fn drawn(th: f64) -> f64 {
+pub(crate) fn drawn(th: f64) -> f64 {
     let v = [dmath::cos(th), dmath::sin(th)];
     dmath::atan2(-(v[0] * D[0] + v[1] * D[1]), v[0] * U[0] + v[1] * U[1])
 }
 
 /// The way on the floor of an angle on the drawing.
-pub(super) fn way(yaw: f64) -> W2 {
+pub(crate) fn way(yaw: f64) -> W2 {
     let (c, s) = (dmath::cos(yaw), dmath::sin(yaw));
     [U[0] * c - D[0] * s, U[1] * c - D[1] * s]
 }
 
 /// A facing that keeps side-on enough to be read.
 #[derive(Clone, Copy, Debug)]
-struct Prof {
-    at: f64,
-    right: bool,
+pub(crate) struct Prof {
+    pub at: f64,
+    pub right: bool,
 }
 
 impl Prof {
-    fn new(a: f64) -> Prof {
+    pub fn new(a: f64) -> Prof {
         let right = dmath::cos(a) >= 0.0;
         let mut p = Prof { at: a, right };
         p.at = p.aim(a);
@@ -201,7 +201,7 @@ impl Prof {
         }
     }
 
-    fn step(&mut self, a: f64, dt: f64, rate: f64) {
+    pub fn step(&mut self, a: f64, dt: f64, rate: f64) {
         let to = self.aim(a);
         let mut d = wrap(to - self.at);
         // across the front rather than round the back, so its face is seen to turn

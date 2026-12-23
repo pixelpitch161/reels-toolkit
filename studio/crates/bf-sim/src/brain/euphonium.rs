@@ -170,6 +170,13 @@ pub struct State {
     corner: usize,
 }
 
+impl State {
+    /// Whether the switch is called and the two are about to change places.
+    pub(super) fn switching(&self) -> bool {
+        self.switch.is_some()
+    }
+}
+
 fn fv(x: f64) -> Value {
     Value::Float(x)
 }

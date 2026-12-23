@@ -305,7 +305,7 @@ fn the_plan_ticks_the_top_three_fair_requests() {
             .starts_with("Uneven")
     );
     assert!(!row("French Horn vs Trombone").tickable, "can't make");
-    assert!(!row("Marimba vs Vibraphone").tickable, "not in the app");
+    assert!(!row("Marimba vs Xylophone").tickable, "not in the app");
     // The owner's ticks stand when the rows are read again.
     act(
         &mut s,
@@ -1200,7 +1200,7 @@ fn a_pair_with_no_fit_goes_to_the_summary_and_the_run_goes_on() {
     let mut book = s.vm.autopilot.book.clone();
     let r = book.run.as_mut().unwrap();
     r.pairs[0].stage = Stage::Waiting;
-    r.pairs[0].fighters[1] = w("VIBRAPHONE");
+    r.pairs[0].fighters[1] = w("XYLOPHONE");
     let mut s2 = ready_with(roster());
     test_clock(&mut s2, now());
     s2.set_autopilot_book(book);
@@ -1208,7 +1208,7 @@ fn a_pair_with_no_fit_goes_to_the_summary_and_the_run_goes_on() {
     assert_eq!(
         stage(&s2, 0),
         Stage::Failed {
-            reason: w("Vibraphone is no longer a fighter in the app.")
+            reason: w("Xylophone is no longer a fighter in the app.")
         }
     );
     assert_eq!(found_pairs(&fx), [1]);

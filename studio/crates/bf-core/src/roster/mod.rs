@@ -23,6 +23,7 @@ pub mod striker;
 pub use abilities::{AbilityCfg, AbilityKind, AbilitySettings, SlowCfg};
 pub use blade::{BladeCfg, BladeMode, MAX_FRETS0};
 pub use kinds::bumpers::BumpersCfg;
+pub use kinds::closing_time::ClosingTimeCfg;
 pub use kinds::falling_set::FallingSetCfg;
 pub use kinds::hammer_throw::HammerThrowCfg;
 pub use kinds::hertz::HertzCfg;
@@ -32,9 +33,11 @@ pub use kinds::paperclips::PaperclipsCfg;
 pub use kinds::pick::PickCfg;
 pub use kinds::playback::PlaybackCfg;
 pub use kinds::plunger::PlungerCfg;
+pub use kinds::ricochet::RicochetCfg;
 pub use kinds::rings::RingsCfg;
 pub use kinds::seats::SeatsCfg;
 pub use kinds::serpent::SerpentCfg;
+pub use kinds::sleepwalk::SleepwalkCfg;
 pub use kinds::sticks::SticksCfg;
 pub use kinds::swarm::SwarmCfg;
 pub use kinds::tombstone::TombstoneCfg;
@@ -155,7 +158,7 @@ pub const OLDER_ABILITY_KINDS: [(&str, bool); 9] = [
 
 /// The weapon kinds of the fighters made from scratch in the Studio (no Python kit reference), each with its module's
 /// `PORTED`, as [`OLDER_WEAPON_KINDS`].
-pub const NEW_WEAPON_KINDS: [(&str, bool); 26] = [
+pub const NEW_WEAPON_KINDS: [(&str, bool); 29] = [
     ("plunger", kinds::plunger::PORTED),
     ("mallets", kinds::mallets::PORTED),
     ("swarm", kinds::swarm::PORTED),
@@ -180,12 +183,15 @@ pub const NEW_WEAPON_KINDS: [(&str, bool); 26] = [
     ("tombstone", kinds::tombstone::PORTED),
     ("seats", kinds::seats::PORTED),
     ("trex", kinds::trex::PORTED),
+    ("ricochet", kinds::ricochet::PORTED),
+    ("closing_time", kinds::closing_time::PORTED),
+    ("sleepwalk", kinds::sleepwalk::PORTED),
     ("pick", kinds::pick::PORTED),
     ("triad", kinds::triad::PORTED),
 ];
 
 /// The ability kinds of the fighters made from scratch in the Studio, each with its module's `PORTED`.
-pub const NEW_ABILITY_KINDS: [(&str, bool); 71] = [
+pub const NEW_ABILITY_KINDS: [(&str, bool); 80] = [
     ("derby", abilities::derby::PORTED),
     ("stoptime", abilities::stoptime::PORTED),
     ("tremolo", abilities::tremolo::PORTED),
@@ -257,6 +263,15 @@ pub const NEW_ABILITY_KINDS: [(&str, bool); 71] = [
     ("hatchling", abilities::hatchling::PORTED),
     ("amber", abilities::amber::PORTED),
     ("meteor", abilities::meteor::PORTED),
+    ("magic_bells", abilities::magic_bells::PORTED),
+    ("joust", abilities::joust::PORTED),
+    ("ring_the_bell", abilities::ring_the_bell::PORTED),
+    ("the_works", abilities::the_works::PORTED),
+    ("happy_returns", abilities::happy_returns::PORTED),
+    ("last_grain", abilities::last_grain::PORTED),
+    ("counting_sheep", abilities::counting_sheep::PORTED),
+    ("vibe_check", abilities::vibe_check::PORTED),
+    ("sweet_dreams", abilities::sweet_dreams::PORTED),
 ];
 
 /// One fighter's roster entry.
@@ -398,6 +413,12 @@ pub enum WeaponCfg {
     Seats(kinds::seats::SeatsCfg),
     /// Kind `trex` (SARRUSOPHONE's STOMP STOMP CHOMP, a Studio kind), typed by `roster::kinds::trex`.
     Trex(kinds::trex::TrexCfg),
+    /// Kind `ricochet` (GLOCKENSPIEL's RICOCHET, a Studio kind), typed by `roster::kinds::ricochet`.
+    Ricochet(kinds::ricochet::RicochetCfg),
+    /// `closing_time`: the two hands of a clock (BASS OBOE).
+    ClosingTime(kinds::closing_time::ClosingTimeCfg),
+    /// Kind `sleepwalk` (VIBRAPHONE's SLEEPWALK, a Studio kind), typed by `roster::kinds::sleepwalk`.
+    Sleepwalk(kinds::sleepwalk::SleepwalkCfg),
     /// Kind `pick` (BASS GUITAR's PICK TOSS, a Studio kind), typed by `roster::kinds::pick`.
     Pick(kinds::pick::PickCfg),
     /// Kind `triad` (BARITONE HORN's TRIAD, a Studio kind), typed by `roster::kinds::triad`.
@@ -469,6 +490,41 @@ pub const FLASHOVER: &str = "FLASHOVER";
 pub const CONSTELLATION: &str = "CONSTELLATION";
 pub const SATELLITE: &str = "SATELLITE";
 pub const LAST_DANCE: &str = "LAST DANCE";
+/// The CELLO's three from its second form on (its roster keeps VIBRATO, PRELUDE and SWAN SONG).
+pub const LOVE_AT_FIRST_SHOT: &str = "LOVE AT FIRST SHOT";
+pub const TAKE_A_BOW: &str = "TAKE A BOW";
+pub const LAST_TRY: &str = "LAST TRY, HONEST";
+
+/// The names the TENOR SAX's three specials are shown by from its second form on (its rework, Dec 23, 2026: a goose):
+/// they took the places of WALK THE BAR, SUBTONE and STAGE DIVE, whose roster names stay form 1's.
+pub const MY_KIDS: &str = "MY KIDS!";
+pub const DO_NOT_FEED: &str = "DO NOT FEED";
+pub const MINE_NOW: &str = "MINE NOW";
+
+/// The names the BASS DRUM's three specials are shown by from its second form on (its rework, Dec 23, 2026: the KICK
+/// drum kicks): the diver with his referee, the header and the penalty took the places of HEARTBEAT, DRUM ROLL and 1812
+/// OVERTURE, whose roster names stay form 1's.
+pub const FOUL_PLAY: &str = "FOUL PLAY";
+pub const DRUM_HEAD: &str = "DRUM HEAD";
+pub const SUDDEN_DEATH: &str = "SUDDEN DEATH";
+
+/// The names the BARITONE HORN's three specials are shown by from its second form on (its rework, Dec 23, 2026: THE
+/// TOREADOR); the roster's INVERSION, SUSPENSION and NOT A EUPHONIUM stay form 1's.
+pub const POINT_TAKEN: &str = "POINT TAKEN";
+pub const LOVE_AT_FIRST_SIGHT: &str = "LOVE AT FIRST SIGHT";
+pub const THE_ROSE: &str = "THE ROSE";
+
+/// The names the TIMPANI's three specials are shown by from its second form on (its rework, Dec 23, 2026, the flying
+/// saucer): they took the places of PEDAL SLIDE, CROSS-STICKING and FULL SET, whose roster names stay form 1's.
+pub const HOLY_COW: &str = "HOLY COW";
+pub const CROP_CIRCLE: &str = "CROP CIRCLE";
+pub const MOTHERSHIP: &str = "MOTHERSHIP";
+/// The names the HARP's three specials are shown by from its second form on (its rework, Dec 23, 2026): the harp seal
+/// bent into a harp, the ring folded into an envelope and the orca took the places of PLUCK, ANGEL WINGS and
+/// 47 STRINGS, whose roster names stay form 1's.
+pub const HARP_SEAL: &str = "HARP SEAL";
+pub const SEALED: &str = "SEALED";
+pub const ORCA_STRA: &str = "ORCA-STRA";
 
 /// The name the move `name` of the fighter `fighter` is shown by in its form `form` (a fight's `forms` entry; 0 or
 /// 1 for a fighter as it was): the roster's, unless a rework renamed it. Every `ability` and `setup` event of a
@@ -479,6 +535,24 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("ALTO SAX", "OCTAVE KEY") if form >= 2 => CONSTELLATION,
         ("ALTO SAX", "ALTISSIMO") if form >= 2 => SATELLITE,
         ("ALTO SAX", "ENCORE") if form >= 2 => LAST_DANCE,
+        ("TENOR SAX", "WALK THE BAR") if form >= 2 => MY_KIDS,
+        ("TENOR SAX", "SUBTONE") if form >= 2 => DO_NOT_FEED,
+        ("TENOR SAX", "STAGE DIVE") if form >= 2 => MINE_NOW,
+        ("CELLO", "VIBRATO") if form >= 2 => LOVE_AT_FIRST_SHOT,
+        ("CELLO", "PRELUDE") if form >= 2 => TAKE_A_BOW,
+        ("CELLO", "SWAN SONG") if form >= 2 => LAST_TRY,
+        ("BASS DRUM", "HEARTBEAT") if form >= 2 => FOUL_PLAY,
+        ("BASS DRUM", "DRUM ROLL") if form >= 2 => DRUM_HEAD,
+        ("BASS DRUM", "1812 OVERTURE") if form >= 2 => SUDDEN_DEATH,
+        ("BARITONE HORN", "INVERSION") if form >= 2 => POINT_TAKEN,
+        ("BARITONE HORN", "SUSPENSION") if form >= 2 => LOVE_AT_FIRST_SIGHT,
+        ("BARITONE HORN", "NOT A EUPHONIUM") if form >= 2 => THE_ROSE,
+        ("TIMPANI", "PEDAL SLIDE") if form >= 2 => HOLY_COW,
+        ("TIMPANI", "CROSS-STICKING") if form >= 2 => CROP_CIRCLE,
+        ("TIMPANI", "FULL SET") if form >= 2 => MOTHERSHIP,
+        ("HARP", "PLUCK") if form >= 2 => HARP_SEAL,
+        ("HARP", "ANGEL WINGS") if form >= 2 => SEALED,
+        ("HARP", "47 STRINGS") if form >= 2 => ORCA_STRA,
         _ => name,
     }
 }
@@ -698,6 +772,11 @@ impl Entry<'_> {
             "tombstone" if kinds::tombstone::PORTED => Ok(WeaponCfg::Tombstone(kinds::tombstone::parse(self, w)?)),
             "seats" if kinds::seats::PORTED => Ok(WeaponCfg::Seats(kinds::seats::parse(self, w)?)),
             "trex" if kinds::trex::PORTED => Ok(WeaponCfg::Trex(kinds::trex::parse(self, w)?)),
+            "ricochet" if kinds::ricochet::PORTED => Ok(WeaponCfg::Ricochet(kinds::ricochet::parse(self, w)?)),
+            "closing_time" if kinds::closing_time::PORTED => {
+                Ok(WeaponCfg::ClosingTime(kinds::closing_time::parse(self, w)?))
+            }
+            "sleepwalk" if kinds::sleepwalk::PORTED => Ok(WeaponCfg::Sleepwalk(kinds::sleepwalk::parse(self, w)?)),
             "pick" if kinds::pick::PORTED => Ok(WeaponCfg::Pick(kinds::pick::parse(self, w)?)),
             "triad" if kinds::triad::PORTED => Ok(WeaponCfg::Triad(kinds::triad::parse(self, w)?)),
             _ => Ok(WeaponCfg::Unsupported(kind)),
@@ -820,6 +899,9 @@ impl FighterCfg {
             WeaponCfg::Tombstone(w) => kinds::tombstone::check(&e, w)?,
             WeaponCfg::Seats(w) => kinds::seats::check(&e, w)?,
             WeaponCfg::Trex(w) => kinds::trex::check(&e, w)?,
+            WeaponCfg::Ricochet(w) => kinds::ricochet::check(&e, w)?,
+            WeaponCfg::ClosingTime(w) => kinds::closing_time::check(&e, w)?,
+            WeaponCfg::Sleepwalk(w) => kinds::sleepwalk::check(&e, w)?,
             WeaponCfg::Pick(w) => kinds::pick::check(&e, w)?,
             WeaponCfg::Triad(w) => kinds::triad::check(&e, w)?,
             WeaponCfg::Unsupported(_) => {}
@@ -919,6 +1001,9 @@ impl WeaponCfg {
             WeaponCfg::Tombstone(w) => return kinds::tombstone::main16(w),
             WeaponCfg::Seats(w) => return kinds::seats::main16(w),
             WeaponCfg::Trex(w) => return kinds::trex::main16(w),
+            WeaponCfg::Ricochet(w) => return kinds::ricochet::main16(w),
+            WeaponCfg::ClosingTime(w) => return kinds::closing_time::main16(w),
+            WeaponCfg::Sleepwalk(w) => return kinds::sleepwalk::main16(w),
             WeaponCfg::Pick(w) => return kinds::pick::main16(w),
             WeaponCfg::Triad(w) => return kinds::triad::main16(w),
             WeaponCfg::Unsupported(_) => return None,
@@ -991,6 +1076,9 @@ impl WeaponCfg {
             WeaponCfg::Tombstone(w) => kinds::tombstone::ball_start(w),
             WeaponCfg::Seats(w) => kinds::seats::ball_start(w),
             WeaponCfg::Trex(w) => kinds::trex::ball_start(w),
+            WeaponCfg::Ricochet(w) => kinds::ricochet::ball_start(w),
+            WeaponCfg::ClosingTime(w) => kinds::closing_time::ball_start(w),
+            WeaponCfg::Sleepwalk(w) => kinds::sleepwalk::ball_start(w),
             WeaponCfg::Pick(w) => kinds::pick::ball_start(w),
             WeaponCfg::Triad(w) => kinds::triad::ball_start(w),
             WeaponCfg::Unsupported(_) => BallStart::default(),
@@ -1054,6 +1142,9 @@ impl WeaponCfg {
             WeaponCfg::Tombstone(_) => "tombstone",
             WeaponCfg::Seats(_) => "seats",
             WeaponCfg::Trex(_) => "trex",
+            WeaponCfg::Ricochet(_) => "ricochet",
+            WeaponCfg::ClosingTime(_) => "closing_time",
+            WeaponCfg::Sleepwalk(_) => "sleepwalk",
             WeaponCfg::Pick(_) => "pick",
             WeaponCfg::Triad(_) => "triad",
             WeaponCfg::Unsupported(kind) => kind,

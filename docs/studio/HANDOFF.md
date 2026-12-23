@@ -17,11 +17,11 @@ guide (`guide\index.html` in the program folder, written with the app's own pict
 Update button in the toolbar, then "Build version X", then "Restart now", and "Go back" to the version before.
 Removal is a button in Settings; it keeps settings, the queue, logs and every video.
 
-**What it can make.** Any of the 3,192 pairings (57 fighters, each against each of the other 56, either side), on any
+**What it can make.** Any of the 3,540 pairings (60 fighters, each against each of the other 59, either side), on any
 theme the pair is offered: pick the two fighters, balance, pick a seed from the shortlist with its picture and
 sound, choose the music, and render a checked 61 s video with its cover and caption into `Videos\BALLFIGHT`.
 
-**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 57 names,
+**The roster** (counted from the registry: `bf_content::registry::PORTED` holds 60 names,
 `bf_content::themes::PORTED_THEMES` 62).
 
 - **The 20 kit fighters are exact** against the Python kit: ACOUSTIC, ALTO SAX, BASS CLARINET, BASS DRUM, BASSOON,
@@ -30,7 +30,7 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
 - **The 10 older fighters were ported "close enough for the eye test"**, as the owner decided on Nov 14: ACCORDION,
   BAGPIPES, BARI SAX, DRUMS, HARP, SYNTH, TURNTABLES, UKULELE, VIOLA, VIOLIN. They fight, look and sound like
   themselves, but are not checked bit for bit against their old episodes. Each starts on its own home theme.
-- **The 27 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 22), each with its own move set and VS
+- **The 29 Studio fighters** were designed in the Studio itself (Nov 16 to Dec 22), each with its own move set and VS
   card: CORNET, CONTRABASS CLARINET, MARIMBA, PICCOLO, SOPRANO SAX, MELLOPHONE, TIMPANI, CONTRABASSOON, FLUGELHORN,
   SNARE DRUM, OCTOBASS, BASS GUITAR, OPHICLEIDE, BARITONE HORN, BASS SAX (these three arrived in version 1.10.0,
   Dec 2), ENGLISH HORN (Dec 3, `docs/superpowers/specs/2026-12-03-english-horn-fighter-design.md`), SUB-CONTRABASS SAX (Dec 9,
@@ -39,8 +39,9 @@ sound, choose the music, and render a checked 61 s video with its cover and capt
   (Dec 22, see "The Bass Recorder" there), CONTRA-ALTO CLARINET (Dec 22, see "The Contra-alto Clarinet" there),
   CIMBASSO (Dec 22, see "The Cimbasso" there), BASS FLUTE (Dec 22, see "The Bass Flute" there), BASS TROMBONE (Dec 22, see
   "The Bass Trombone" there), ALTO CLARINET (Dec 22, see "The Alto Clarinet" there), SARRUSOPHONE (Dec 22, see "The
-  Sarrusophone" there). HORN is shown as FRENCH HORN and VOICE as MIC (`bf_core::roster::shown_name`; their roster keys
-  stay HORN and VOICE).
+  Sarrusophone" there), GLOCKENSPIEL (Dec 22, see "The Glockenspiel" there), BASS OBOE (Dec 22, see "The Bass Oboe"
+  there), VIBRAPHONE (Dec 22, see "The Vibraphone" there). HORN is shown as FRENCH HORN and VOICE as MIC
+  (`bf_core::roster::shown_name`; their roster keys stay HORN and VOICE).
 - **The 14 kit themes are exact**: baroque storm, big top, bossa noir, brass trailer, dark disco, dark drumline, dark
   tango, heist, horror trap, hot jazz, mambo, prog duel, second line, stadium rock.
 - **The 12 older themes were ported the same way, by eye and ear**: Balkan fire, brass house, dark breakbeat, drift
@@ -994,7 +995,131 @@ form; everything it does is its brain file. Boxing only.
   it is frail, every hit on it counting 1.4 times (`FRAIL`). `ballfight pairs --only SARRUSOPHONE --dmg 0.45 --seeds 12`:
   62%, none without a K.O., the K.O. at 33 s on average. ALTO SAX, BASS DRUM, BASS RECORDER, CLARINET,
   CONTRA-ALTO CLARINET, FLUTE, ORGAN and TROMBONE beat it nearly every time.
-- **The Classic sound lock** gained SARRUSOPHONE v PIANO (the list wraps round to its first name).
+- **The Classic sound lock** gained SARRUSOPHONE v PIANO; since the Glockenspiel it is SARRUSOPHONE v GLOCKENSPIEL.
+
+### The Glockenspiel, the twelfth fighter born reworked (Dec 22)
+
+Another of the ten the owner asked for without pick rounds: four designers wrote a kit each, criticised each other's and
+voted, two critics judged the merged one, and a fresh critic and a fresh code reader went over the first whole video. Design:
+`2026-12-22-glockenspiel-design.md`. One small, pretty tap on steel, and something far too big happens to you: a ball with a
+mallet (a blue and white barber's pole, a round brass head) that does the deed in all four moves. One form; everything it
+does is its brain file. Boxing only.
+
+- **The engine** is `bf-sim/src/brain/glockenspiel.rs` with `glockenspiel/bells.rs`, `joust.rs` and `tower.rs` (tests in
+  `glockenspiel/tests.rs`): RICOCHET (steel bars tip up on the cue, it flies off one after the other, mirror-true, a ting on
+  each beat, and its mallet strikes the enemy on the downbeat; a phrase comes from the front, from behind after a false
+  DODGE, as a rally off two bars, or off every bar still lying there; an enemy that touches ringing steel is stung; one that
+  stepped aside is caught off one more bar), MAGIC BELLS (as in Mozart's Magic Flute: three bells put red shoes on the enemy
+  that dance it to the ropes, off them, and kick it), JOUST (Munich's town-hall clock: two passes on wind-up horses, the lance
+  bends and shatters, LOSES DAILY SINCE 1908) and RING THE BELL (under 250 HP: a glockenspiel on end as a strongman tower; the
+  enemy flies up seven notes of the scale and hangs one short, a polite tap brings the bell down on it). The bars are laid by a
+  search (`plan`) over where the ball can bounce. It is a hopper that flies its own lines (`Ball::air`), so it never clashes.
+- **What it must keep.** One special at a time with four beats between (`BREATH`); a special waits while the enemy cannot be
+  taken hold of (`taken`, also while a Euphonium changes places); an enemy nothing can touch is not struck (`gone`); bars never
+  lie on each other (`APART`, `LYING`); the enemy sees the last leg early enough to step aside, or not at all (`SEEN`).
+- **It has dice of its own, and nobody may keep it from playing.** Until its bars' spots and its hits were drawn from the
+  fight's seed (`cue`, `SWING`), 11 of its 57 pairs ended nearly alike on every seed and could not be balanced; now none. A
+  special that is due but cannot start holds up one beat only (`hoped`; the Bassoon once froze it for 11 s), a hopping Bassoon
+  is caught as it leaves the floor (`hops`), an enemy leaning on it is tapped away (`shove`), and after six beats without a hit
+  it digs in (`GRIT`, `FIRM`). Tests: `nobody_keeps_it_from_acting`, `no_two_fights_are_alike`.
+- **The picture** is `bf-content/src/fighters/glockenspiel/`: `look.rs` hands each move to its own files (list in `mod.rs`).
+  Every picture reads the fight's events; `stick.rs` is the mallet, whose blows are planned from them so the head is on the bar
+  or on the enemy in the very frame of the sound. A win: a clock house rises and its rooster crows three times. A loss: the bars
+  fall flat, a motif slows down and never lands. The VS-card panel is its own (`panel.rs`), the mallets play a tune on it.
+- **The sound** is `sound.rs` and `sound/specials.rs` on its own voice, Gk1 on the struck engine
+  (`voice-engine-2-instruments.md`), built without a listening round and waiting for the owner's ear. Its Composer 2 sheet is
+  `mallets` in `composer2/idiom/struck.rs`.
+- **Balance.** `TUNE` 1.2 (all its damage) and `FRAIL` 2.25 (every hit on it counts that many times; in RING THE BELL half).
+  `ballfight pairs --only GLOCKENSPIEL --dmg 0.45 --seeds 12`: 60%, 2% without a K.O., the K.O. at 40 s on average. ALTO SAX,
+  BASS DRUM, SOPRILLO SAX, TROMBONE, VIOLIN and VOICE beat it every time, CONTRABASS, FLUTE, HORN, PICCOLO and SUB-CONTRABASS
+  SAX nearly; the app's own balance step evens every pair of its.
+- **The Classic sound lock** gained SARRUSOPHONE v GLOCKENSPIEL.
+
+### The Bass Oboe, the thirteenth fighter born reworked (Dec 22)
+
+Another of the ten the owner asked for without pick rounds: four designers and a critic, three rounds. Design:
+`docs/superpowers/specs/2026-12-22-bass-oboe-fighter-design.md`. Its one famous solo is Holst's *Saturn, the Bringer of
+Old Age*, so it ages its enemy: the health the enemy has lost is its age, a year for every hundredth, and at a hundred
+it falls to ash. One form; everything it does is its brain file. Boxing only.
+
+- **The engine** is `bf-sim/src/brain/boboe.rs` with `boboe/closing.rs`, `works.rs`, `returns.rs` and `grain.rs` (tests
+  beside each): CLOSING TIME (the instrument comes apart into the two hands of a clock, body and crook, which close
+  round the enemy a beat at a time: TICK, TOCK, and DONG squeezes it out like a pip; the hands are solid and every touch
+  is aimed to land on the grid; a hard hit knocks the clock back, KCOT; from age 60 a clap can catch the beard, and the
+  enemy comes back on it a beat later, BOINK), THE WORKS (level 2: the canvas opens on two brass gears, the beard goes
+  in tooth by tooth, CRUNCH, and the instrument is the lever that turns them), HAPPY RETURNS (level 3: a birthday cake
+  with a candle for every ten years; it blows them out, they relight, and the whole cake goes up) and THE LAST GRAIN
+  (under 250 HP: old Saturn's hands put the enemy in an hourglass, turn it, and the last grain falls in silence). The
+  specials go one at a time, start on a clap or between two loops, and carry the enemy themselves (`seize`, `carry`,
+  `release`); while they do, the enemy's own special waits (`holds`). They wait while the SOPRILLO SAX has the ring
+  drawn in (`cramped`). Its steps and throws vary with the fight's own dice (`SWAY`, `SHORT`, `SLANT`, `FLING`,
+  `BREATH`, `SLIP`, `ROLL`, `BRITTLE`), so that Auto-balance can even a pairing. Its roster kinds carry only names;
+  every number is a constant in the brain files, and the picture and the sound work everything out from the moves' own
+  events (`bo_*`, `bow_*`, `bor_*`, `bog_*`).
+- **The picture** is `bf-content/src/fighters/bass_oboe/`: `look.rs` hands every hook to the parts `age.rs` (beard,
+  cracked glass, dust, ash), `closing.rs` (`clock.rs` draws the hands, `dial.rs` the face), `works.rs` (`pit.rs`),
+  `returns.rs` (`cake.rs`, `fire.rs`) and `grain.rs` (`hourglass.rs`, `hands.rs`, `dunes.rs`; the dunes stay on the
+  floor to the end). It brought two opt-in look hooks: `takes_ko` (the loser is not burst, it falls to ash and the beard
+  stays on the heap) and `squeezes_sprite` (the ball squeezed flat between the wheels). Its VS-card panel is a wall of
+  clocks closing on twelve (`shared/panels.rs`). Model: `scripts/models/bass_oboe_model.py`, from six real photos
+  (`reference/models/bass_oboe`).
+- **The sound** is `sound.rs` and `sound/foley.rs` on its own voice, Hb1 on the reed engine
+  (`voice-engine-2-instruments.md`), built without a listening round and waiting for the owner's ear.
+- **Balance.** Every hit of its own is multiplied by `TUNE`, every hit on it counts 1.85 times (`FRAIL`). `ballfight
+  pairs --only "BASS OBOE" --dmg 0.45 --seeds 12`: 62%, 1% without a K.O., the K.O. at 35 s on average. ALTO SAX, BARI
+  SAX, CLARINET, CONTRABASS, EUPHONIUM, FLUTE, HORN, ORGAN, PICCOLO, TROMBONE, VIOLIN and VOICE beat it nearly every
+  time.
+- **The Classic sound lock** gained BASS OBOE v PIANO; since the Vibraphone it is BASS OBOE v VIBRAPHONE.
+
+### The Vibraphone, the fourteenth fighter born reworked (Dec 22)
+
+Another of the ten the owner asked for without pick rounds: six designers drafted fifteen kits, voted twice and refined
+the winner in three rounds. Design: `2026-12-22-vibraphone-design.md`. It is the Sandman, the calmest thing in the ring:
+two yarn mallets, a striped nightcap on one of them, wool slippers, and one law, whoever wears the cap is asleep. One
+form; everything it does is its brain file. Boxing only.
+
+- **The engine** is `bf-sim/src/brain/vibraphone.rs` with `vibraphone/sheep.rs`, `plate.rs` and `dream.rs` (tests in
+  `vibraphone/tests.rs`). SLEEPWALK: a road of metal bars rolls out under the enemy, the cap flies on to it, and it hops down
+  the bars asleep, a bar an eighth, into the club, which comes round in three ways (`Swing`: flat, golf, nail). The enemy's
+  weapon does not sleep, unless it moves the feet: every solid hit pops a z (`Z_HURT`), and the third wakes it and puts the
+  Vibraphone to sleep. It learns from that: until a swing hits, the next sleeper has one z more for every time (`DEEPER`), so an
+  enemy that never stops hitting (TROMBONE) wakes twice in a row at most. COUNTING SHEEP: the yarn balls at the ropes are sheep, one a beat on to the enemy's head, and the last
+  is a wolf that fetches the enemy to the Vibraphone's feet. VIBE CHECK: the floor is a metal plate, the Vibraphone bows its
+  edge from the left post, and only the lines of the sand (the real figures of a square plate, `Figure`) are safe; the enemy runs for
+  them (`plate::run`), and misreads one in a few. SWEET DREAMS (under 250 HP): five huge bars under a night sky, and the enemy
+  on the end of the stick plays *Shave and a Haircut* with its head; no blow before the last can knock it out. Its roster
+  kinds (`sleepwalk`, `counting_sheep`, `vibe_check`, `sweet_dreams`) carry only names; every number is a constant in the brain
+  files, and the picture and the sound work from the moves' own events (`vb_*`, `vs_*`, `vp_*`, `vd_*`, listed at the top of each file).
+- **Whoever it carries.** `hold` runs after every weapon of a step and puts the sleeper (and, in the plate and the dream, the
+  Vibraphone) back where the move has it, so a hopper, a walker or a roller sleeps with its weapon (`Pin::whole`); an
+  enemy that is let go catches up with a move of its own no faster than `LEASH`. A CELLO that falls asleep, or gets a
+  sheep on its head, lets go (`hands_off`), a special waits while a TUBA draws breath or a CELLO reaches (`reaching`), and a
+  mere hold ends no special any more (`torn_off`). Its stroll has its own dice (`mood`). `nobody_stays_asleep` and
+  `a_hold_breaks_no_special_off` hold all that.
+- **The picture** is `bf-content/src/fighters/vibraphone/`: `act.rs` has the trait `Act`, and each move is one (`road.rs`,
+  `sheep.rs`, `plate.rs`, `dream.rs`, `finale.rs`, with their parts in the folders of the same names); `draw.rs` and `sprites.txt` are the
+  kit, `hands.rs` the mallets, the cap and the slippers. The plate's sand is a real field of grains that the figure pulls in
+  (`plate/sand.rs`), and the dream's ripple bends floor, ropes and balls together (`dream/sky.rs`). Its things keep one
+  palette in every arena, with a light rim on dark floors. A win: a spiral turns in its glass and on the floor, WHEN YOU WAKE UP
+  YOU WILL WATCH THIS AGAIN. A loss: the shimmer of a dream starts and stops dead, and it lies there in bars, tubes and yarn. It
+  brought one opt-in look hook, `shards_behind` (a broken ball's pieces are drawn under the other ball). Its VS-card panel
+  is a flock in nightcaps over a row of bars (`shared/panels.rs`).
+- **The sound** is `sound.rs` and `sound/` on its own voice, Vb1 on the struck engine (`voice-engine-2-instruments.md`: bars tuned
+  1 : 4 : 10, the motor's discs, the pedal, a dragged bend, the bow), built without a listening round and waiting for the owner's
+  ear. The walk plays a phrase of the bar's own chord and stops one note short, and the SMACK is that note; the numbers of
+  each sheep is lower than the last; the bow's strokes are the plate's own modes; the band stops for the tune. The tune is a
+  rude insult in Mexico: `COUNTDOWN` in `sound/dream.rs` is a countdown that can replace it (`TUNE_OF` in the brain's `dream.rs` has
+  to change with it). The road's notes are written twice, in `road/lane.rs` and `sound/road.rs`: change both. Its Composer 2 sheet is
+  in `composer2/idiom/struck.rs`.
+- **The model** (`scripts/models/vibraphone_model.py`, photos and notes in `reference/models/vibraphone/`) was made from nine
+  Commons photos.
+- **Balance.** Its hits are the design's times 2.65 (`TUNE`) and it is frail, every hit on it counting 1.5 times (`FRAIL`).
+  `ballfight pairs --only VIBRAPHONE --dmg 0.45 --seeds 12`: 61%, 2% without a K.O., the K.O. at 40 s on average. CLARINET,
+  DRUMS, FLUTE, OBOE, PICCOLO, SNARE DRUM, TROMBONE and TRUMPET beat it (nearly) every time: many quick
+  hits wake the sleeper. Nearly every second SWEET DREAMS ends the fight on its last note. No two swings, bites and heaves are
+  equally hard (`SWAY`): without those dice Auto-balance found no even handicap against OCTOBASS, SNARE DRUM and TUBA.
+- **The Classic sound lock** gained BASS OBOE v VIBRAPHONE (the Bass Oboe's partner moved from the PIANO to it). That line in `golden/classic-windows.txt` was written on Linux: if
+  `classic_golden` asks for another on the PC, write that.
 
 ### The French Horn, the fourth reworked fighter (Dec 9)
 
@@ -1116,6 +1241,201 @@ in the app gets the reworked Alto; a fight with `forms = [1, n]`, or without `re
 - **Balance (ground rule 9).** `ballfight pairs --only "ALTO SAX" --dmg 0.45 --seeds 6`: it wins 63% of its K.O.
   fights at `TUNE` 0.56 (12 seeds 62%; untuned 96%), and 71% of its fights end without a K.O. The band is steep
   (0.6 77%, 0.55 58%). The Clarinet, Soprillo, Trombone, Violin, Bari Sax and Bass Drum beat it nearly every time.
+
+### The Tenor Sax, the eighth reworked fighter (Dec 23)
+
+Design: `2026-12-23-tenor-sax-rework-design.md` (THE GOOSE; no pick rounds: five designers drafted, voted and refined
+it). The horn that honks takes things off the screen and hits you with them: its own damage numbers, the letters of the
+enemy's name, the enemy's health bar. `latest_form("TENOR SAX")` is 2, so a new fight in the app gets the goose; a fight
+with `forms = [1, n]`, or without `rework`, is the Tenor it always was (the crowd that throws tomatoes).
+
+- **The engine** is `bf-sim/src/brain/tenor.rs` (FINDERS KEEPERS, its footwork and the hooks) and
+  `brain/tenor/{kids,bread,mine,names}.rs` (the three specials, and the table of what every name becomes letter by
+  letter; their state is inside `f.brain.tenor`). It takes the crowd's step (`schedule.rs` asks `crowd::plays`), the three
+  abilities (`abilities/mod.rs`) and the footwork (`starter.rs`) only when `tenor::on` says so. The enemy's specials wait
+  while it pulls at them or is at the ropes (`tenor::holds`).
+- **What a number says is what it costs.** `tenor::exact` divides the scale, the handicaps, a guard and a detune out again.
+  Every other hit goes through `tenor::dice`, so that seeds differ.
+- **The names.** The three specials show as MY KIDS!, DO NOT FEED and MINE NOW from form 2 on
+  (`bf_core::roster::shown_move`); the roster keeps form 1's names.
+- **Nobody speaks** (the owner, Dec 23): no written or spoken words from the goose, the goslings or the flock; they only
+  honk and peep in the sound. BONK! and SPROING! are the noises of the health bar. The sign on the ropes always reads the
+  same, and lacks one more bite each time.
+- **The events** all start with `tn_`; the design's table says what each carries. Hits: `whack` (sub: the number), `pop`,
+  `ram`, `peck`, `crumb`, `bar`, `snap`.
+- **The picture** is `bf-content/src/fighters/tenor_sax/form2/`, bold look only, and the VS card's panel is
+  `panels::goose` in `fighters/shared/panels.rs`. **The sound** is `sound_form2.rs`: a honk of two syllables that breaks on
+  the very frame of the blow, and *Go Tell Aunt Rhody*, a line for every stolen letter, which it never finishes. Theme that
+  suits it: `boogie_shuffle`, A flat mixolydian, 126 bpm. Nobody has listened to it yet.
+- **New `Look` hooks**, which do nothing unless a look answers them (76 frames of four fights without the goose are
+  byte-identical with and without them): `word_gap` (a letter of FIGHT! or K.O. is gone), `foe_hud` and `foe_bar_off` (it draws the enemy's
+  name and health bar itself), `ends_number` (a damage number does not fade, it falls), `over_ui` (paints over the
+  words and the score board) and `title_worn` (what its ball wears on the VS card). `PictureCtx::number_spot` says where a damage
+  number stands, `PictureCtx::count_letter` where a letter of the big words is.
+- **Balance (ground rule 9).** `ballfight pairs --only "TENOR SAX" --dmg 0.45 --seeds 12`: it wins 61% of its K.O. fights
+  at `TUNE` 1.05, `FRAIL` 1.55 and `DICE` 0.5; 2% of its fights end without a K.O., the K.O. comes at 36 s on average. At
+  x0.4 60% (6% without a K.O.), at x0.6 58% (28 s). CLARINET, DRUMS, TROMBONE and the reworked TIMPANI beat it every
+  time; it beats 14 every time (among them ACCORDION, CELLO, MELLOPHONE, PIANO, SOUSAPHONE and SYNTH). Auto-balance evens
+  the most one-sided pairs (CLARINET 53%, TROMBONE 50%, TIMPANI 47%, PIANO 47%, median K.O. 49 to 51 s).
+- **Lessons.** A test that steps `Schedule` itself must look for the K.O. itself: that is in `schedule::run`, and without it
+  every fight goes on below zero and the measurement is worthless. To raise both what it deals and what it takes makes
+  fewer one-sided pairs than to raise either. A fighter that stops for every knock does nothing for a quarter of a
+  fight against CELLO or TURNTABLES: let it go on with what it does while it slides. A special that must not be pulled apart
+  sets `walking` beside `carried`: knocks, pipes and the CELLO's arms then leave it alone. The CONTRA-ALTO CLARINET's
+  shredder holds everybody beyond the ropes: only a ball that nobody holds has to be inside.
+- **To measure it again:** `cargo test --release -p bf-sim --lib brain::tenor::tests::whole_fights -- --ignored --nocapture`
+  prints a line per opponent (`TN_ONLY="CELLO,TUBA"`, `TN_SEEDS=6`); `where_its_time_goes` and `what_stops_it` beside it.
+
+### The Cello, reworked: William Tell (Dec 23)
+
+One of the ten Boxing reworks of 2026-12-23 (no pick rounds: a brainstorm among subagents, a critic, merge only on the
+owner's okay). Design: `2026-12-23-cello-rework-design.md`. An archer with a cello bow: it aims at the fruit on the enemy's
+head all fight long, hits the enemy every time and plays innocent. It never speaks (the owner, Dec 23: no fighter says
+anything in its attacks): `Manner` in `form2/shot.rs` has the three things it does with its hat instead.
+`latest_form("CELLO")` is 2, so a new fight in the app gets it; a fight with `forms = [1, n]`, or without `rework`, is
+the Cello it always was.
+
+- **The engine** is `bf-sim/src/brain/cello.rs` (HOLD STILL: the plant, the locked line, the arrow, the nail in the ropes,
+  the run round the ring; and who holds whom) and `brain/cello/{love,bow,last}.rs` (the three specials), tests in
+  `brain/cello/tests.rs`. Its events (`ce_`, `cea_`, `ceb_`, `cec_`) are described at the top of the four files; `ce_pose`,
+  30 a second, tells the picture what it holds and what the enemy does. **The names** LOVE AT FIRST SHOT, TAKE A BOW and
+  LAST TRY, HONEST come from `shown_move`.
+- **The picture** is `bf-content/src/fighters/cello/form2.rs` (`Tell`, who is in front of whom) and `form2/`: `act.rs` (what
+  every move can answer: a ball's shape, what is in its hands, where the fruit is), `kit.rs` (bow, arrow, sprites from
+  `sprites.txt`), one file for each move, `finale.rs` for the end. `look.rs` hands every hook on to it in form 2.
+- **The sound** is `cello/sound/` (`desk.rs` puts loudness, silences and rests in one place; the galop and the dawn of
+  Rossini's overture are written out from memory in `last.rs`). It is measured, nobody has listened to it by ear yet.
+- **Times that are written down twice:** the beats of LAST TRY, HONEST (`BULL`, `CUT`, `DUM`) stand in the engine's, the
+  picture's and the sound's `last.rs`, those of TAKE A BOW in three `bow.rs`, the bites of the end in `form2/finale.rs` and
+  `sound/ends.rs`. Change them together.
+- **New opt-in hooks:** `Look::crowd_bow` (the whole crowd bows, and is lit while it does) and `Look::numbers_low` (the
+  numbers of its blows stand beside the ball at the ball's height, since there is a fruit over it). The defaults change
+  nothing.
+- **A K.O. blow's event can be a hair later than the K.O.** (an event's time is rounded), so it was missing from the picture
+  that stands still; `Tell::of` puts such events on the K.O.
+- **A fight that ends without a winner so far:** `won` in `bf-picture/src/ring/state.rs` asks `get`, or a look that asks who
+  won before the K.O. cannot be drawn.
+- **Balance (ground rule 9)** at `dmg_scale` 0.45 against all 60, 24 seeds a corner: it wins 66% at `TUNE` 2.15 and
+  `FRAIL` 1.75, 4% end without a K.O., 41 s of fight. The Clarinet, Horn, Oboe, Tuba, Violin and Sub-contrabass Sax beat it
+  nearly always, 20 others lose nearly always; a damage handicap evened out every one of the 59 pairs (40 to 57%, with the
+  Timpani still in its first form).
+- **Dev fights:** `fights/dev/cello_tell.toml` (v ALTO SAX, all four moves, the arrow that goes up, K.O. on the last DUM),
+  `cello_tell_low.toml` (the enemy survives LAST TRY, HONEST, then the cherry), `cello_tell_kiss.toml` (LOVE AT FIRST SHOT
+  misses, the post kisses).
+
+### The Bass Drum, reworked (Dec 23)
+
+One of the ten reworks the owner asked for without pick rounds. Design: `2026-12-23-bass-drum-rework-design.md`. In a drum kit the bass
+drum is the KICK drum, so it kicks, and the enemy is the ball: a great shot that falls over when nobody touches it. `latest_form("BASS
+DRUM")` is 2, so a new fight in the app gets it; a fight with `forms = [1, n]`, or without `rework`, is the steamroller it always was.
+
+- **The engine** is `bf-sim/src/brain/bdrum.rs` (KICK DRUM: trap, plant, kick, and the answer: goal, post, wide; the hooks) and
+  `brain/bdrum/{foul,head,penalty}.rs` (the three specials; tests in `bdrum/tests.rs`). Whoever it takes along is on a `Leg` and
+  `Ball::carried`: `bdrum::hold` puts them there after every step, whatever their own weapon did. In SUDDEN DEATH it stands outside the
+  ropes on purpose, and the net of its goal holds the enemy behind them (`GOES_OUT` and `TAKES_OUT` in `tests/all_pairings.rs`;
+  `ALL_PAIRINGS_ONLY="BASS DRUM"` runs only one fighter's pairs of that test, with many more seeds in the same time).
+- **It never speaks** (Aedan, Dec 23: "I don't want the fighters to speak during their attacks or moves"): no word that somebody says, no sound that is
+  a voice. He kept GOOOAL. A look can name a move that is no special on its side's banner: `Look::bold_banners_more` (KICK DRUM, once).
+- **The names.** The specials show as FOUL PLAY, DRUM HEAD and SUDDEN DEATH from form 2 on (`bf_core::roster::shown_move`).
+- **The picture** is `bf-content/src/fighters/bass_drum/kick/`: `show.rs` reads the events into plain facts, `lay.rs` is a small pixel
+  canvas with an outline (`ink`) that everything is drawn on, `body.rs` the legs, boots, gloves and the face on its skin, and a file for
+  each place: `goal`, `play`, `foul`, `glass`, `spot`, `ends` (before the bell and after the K.O.), `panel` (the VS card). `ends` holds the
+  times of both ends as plain functions, which the sound uses too.
+- **The sound** is `sound_form2.rs`, on the voice it had. Every stroke is choked after its time, so the groove "tip-tap, DOOM, KICK" can be
+  heard, and has a slap and a knock a phone can play. `give_way` silences the band in SUDDEN DEATH's still beat.
+- **Balance.** `ballfight pairs --only "BASS DRUM" --dmg 0.45 --seeds 8`: 60%, none without a K.O., the K.O. at 36 s on average.
+  TROMBONE, ALTO SAX and FLUTE beat it nearly every time; Auto-balance makes those fights even.
+
+### The Timpani, reworked (Dec 23)
+
+Design: `2026-12-23-timpani-rework-design.md`. THE FLYING SAUCER: a UFO that came for a cow. One of the ten boxing reworks made
+without pick rounds. `latest_form("TIMPANI")` is 2, so a new fight in the app gets the reworked Timpani; a fight with
+`forms = [1, n]`, or without `rework`, is the Timpani it always was (the two kettles).
+
+- **The engine** is `bf-sim/src/brain/timpani.rs` (ABDUCTION, the loop of one bar, its hooks; tests in
+  `brain/timpani/tests.rs`) and `brain/timpani/{cow,holy,crop,mother}.rs` (the cow and the three specials; their state
+  is inside `f.brain.timpani`). `TUNE` scales every damage number, `FRAIL` what it takes. `timpani::holds` keeps the
+  enemy's specials waiting while one of its own runs; `timpani::beyond` says when nothing reaches it.
+- **The names.** The specials show as HOLY COW, CROP CIRCLE and MOTHERSHIP from form 2 on (`bf_core::roster::shown_move`);
+  the roster keeps form 1's.
+- **The picture** is `bf-content/src/fighters/timpani/saucer/` (its `mod.rs` says which file draws what), bold look only,
+  drawn from the `tk_`, `tkb_`, `tkc_` and `tkd_` events. The engine tells it 30 times a second how high everything is
+  (`tk_pose`). Everything is laid on `kit::Sheet`s, whole pixels with one ink outline. The drum is a real solid
+  (`craft::Drum`, a ray per pixel), so it tips, swells and shows its hatch. `beats.rs` repeats the engine's beats; its
+  test holds the two together.
+- **The sound** is `sound_form2.rs`; `Sound::play_with` lends it the enemy's instrument for the moo in HOLY COW.
+- **Nobody speaks** in its attacks: no bubbles, no written lines (Aedan, Dec 23: "I don't want the fighters to 'speak' during
+  their attacks or moves").
+- **Near-black floors** (`PictureCtx::dark_floor`) swallow a shadow: there its shadows are pale pools and its dents have a
+  light edge.
+- **Balance.** `TUNE` 2.4 and `FRAIL` 2.0: `ballfight pairs --only TIMPANI --dmg 0.45 --seeds 12` gives 61% wins over the 59
+  others, 3% without a K.O., K.O. at 39 s. The Cimbasso lands nothing on it in 17 of 24 fights, the Bari Sax in 3. Every
+  hit has dice (42% either way), so Auto-balance has something to work with: of its 12 most one-sided pairs 11 end
+  within 40 to 60%, the Electric Guitar at 62%.
+
+### The Baritone Horn's rework (Dec 23)
+
+Design: `2026-12-23-baritone-horn-rework-design.md` (THE TOREADOR), one of the ten Boxing reworks the owner asked for on
+Dec 23, built without pick rounds: five designers in two rounds chose it. OLÉ! (the enemy gallops through a cape and
+crashes into the ropes by itself, on a ladder of twelve passes), POINT TAKEN for INVERSION, LOVE AT FIRST SIGHT for
+SUSPENSION, THE ROSE for NOT A EUPHONIUM. `latest_form("BARITONE HORN")` is 2, so a new fight in the app gets the
+reworked Baritone; a fight with `forms = [1, n]`, or without `rework`, is the Baritone it always was (the triads).
+
+- **The engine** is `bf-sim/src/brain/baritone.rs` (the pass, its ladder, the leash and the hooks; tests in
+  `brain/baritone/tests.rs`) and `brain/baritone/{fence,bull,rose}.rs` (the three specials; their state is inside
+  `f.brain.baritone`). It takes the triads' step, the three abilities and the footwork only when `baritone::on` says so.
+  `TUNE` scales its damage, `FRAIL` what it takes, and `DAY` is one die a fight (a good day or a bad one, up to a quarter
+  both ways): without it a one-sided pair ended the same way on every seed and Auto-balance had nothing to hold on to.
+- **Leading both fighters.** It moves the enemy and itself along paths. When another fighter's move leads one of the two
+  as well (SYNTH's cable, a Vibraphone's sleepwalker, a second Baritone), the pass breaks off, or its own move lets go:
+  `lost`, `reaching`, `stands` and the two leashes in `baritone.rs`. A new fighter that carries the enemy should be tried
+  against it for jumps.
+- **The names.** Shown from form 2 on by `bf_core::roster::shown_move`, the low move included; the roster keeps form 1's.
+- **The picture** is `bf-content/src/fighters/baritone_horn/form2/`, bold look only, drawn from the `bh_`, `bhp_`,
+  `bhl_` and `bhr_` events alone (every field is in the design). THE ROSE shows the boards under the canvas; they are
+  darker where the arena's own floor is brown (`canvas.rs::bare`), or the Jazz Club would swallow them. Its VS panel is
+  `shared/panels.rs::baritone_cape`, and its name is rose (gold for its WINS!), only from form 2 on.
+- **The sound** is `sound_form2.rs` and `sound_form2/`: the horn plays the refrain of the Toreador's song (Bizet, 1875,
+  so free to use) in the fight's key and stops one note short; the crash is that note. The band steps back while it does.
+  The stands clap, gasp and laugh; nobody shouts or writes a word (Dec 23: no fighter speaks during its attacks or moves).
+- **Balance (ground rule 9).** `ballfight pairs --only "BARITONE HORN" --dmg 0.45 --seeds 12`: it wins 64% of its fights at
+  `TUNE` 2.25 and `FRAIL` 2.4, 2% end without a K.O., the K.O. comes at 36.5 s. The Violin (4%), the Bass Recorder, the
+  Clarinet, the Oboe and the Snare Drum (21%) beat it most; Auto-balance evens the Violin, the Trombone, the Piano and
+  the Voice to between 50 and 56%.
+
+### The Harp, reworked (Dec 23, one of ten)
+
+Design: `2026-12-23-harp-rework-design.md`. The owner asked for ten reworks without pick rounds; four designers drafted twelve
+kits, voted and refined one. **The harp seal**: a grown harp seal balances the harp's glass ball on its nose, and the ball must
+never fall. Its one number is the fish in its belly: every hit earns one, every fish makes it rounder, and in ORCA-STRA it pays an
+orca with all of them. `latest_form("HARP")` is 2, so a new fight in the app gets the seal; a fight with `forms = [1, n]`, or
+without `rework`, is the Harp it always was (the strings on the floor).
+
+- **The engine** is `bf-sim/src/brain/harp.rs` (its state, how it takes and puts down an enemy, when a special may start; tests in
+  `brain/harp/tests.rs`) and `brain/harp/{glissando,strings,letter,orca}.rs` (the attack and the three specials). Its place is the
+  point on the floor under the seal's nose, also while its ball is up. `TUNE` scales every damage number, `FRAIL` what it takes.
+- **The names.** The specials show as HARP SEAL (PLUCK), SEALED (ANGEL WINGS) and ORCA-STRA (47 STRINGS) from form 2 on
+  (`bf_core::roster::shown_move`); the roster keeps form 1's names.
+- **The picture** is `bf-content/src/fighters/harp/form2.rs` (what goes on the floor, before and behind the balls) and `form2/`
+  (`show.rs` turns the events into scenes, `acts.rs` what the seal does on which beat, `seal.rs` the seal and its poses, `letter.rs`
+  the envelope, `orca.rs` the ice and the orca, `canvas.rs`), drawn from the `hp_`, `hpb_`, `hpc_` and `hpd_` events (the design's
+  section 8 lists their data). A new `Look` hook, `shadeless`: a ball high in the air throws no shadow of its own, the look draws it.
+- **It never speaks** (the owner, Dec 23: no fighter "speaks" during its attacks or moves). The bark and the hiccup had a word each and
+  the hiccup a small voice; all gone. What is still written are two noises things make, TWANG! (a string) and SPLAT! (the wax).
+- **The VS card.** `form2/panel.rs`: the seal holds up the card's big ball from an ice floe. `Look::form` (the same hook as the
+  Ukulele's rework has) tells a look its form before the first frame, so form 1 keeps the plain card.
+- **The sound** is `sound_form2.rs`, all of it from those events. Every catch (*tink*) is a harp harmonic on the next strong note of
+  "Over the Waves" (Rosas, 1888), re-barred to four; the tune runs on from bar to bar, and a hiccup makes it begin again
+  (`WAVES`). A fatter seal has more low strings under the same notes, never higher ones. In SEALED and ORCA-STRA the band falls away
+  (`give_way`, `silences`): while the letter is gone, when the fin stops, after the gulp. The line under the ice (`DEEP`) is our own,
+  in the manner of Saint-Saens' "Aquarium" (1886), not a quotation. Test: `bf-content/tests/harp_part.rs`, on made-up moves.
+- **Balance (ground rule 9).** `ballfight pairs --only "HARP" --dmg 0.45 --seeds 12`: 62% wins, 4% of the fights end without a K.O.,
+  median K.O. 35 s. The new fighters and reworks beat it (Bass Drum, Oboe, Contra-alto Clarinet, Trombone nearly always), the
+  starters lose to it. `ballfight balance` makes the hardest pairs even (Vibraphone, Contra-alto Clarinet, Trombone, Viola, Piano: 49 to
+  52%); only the starter Bass Drum stays at 35%. What makes that possible is dice: `WILD` and `TAME` on every hit, `APPETITE` on all
+  the hits of a fight, and `BLUBBER`, which takes most of what a single hit has over 6 hit points.
+- **Checked.** `ballfight arenas` on Harp v Trumpet (seed 325): 21 frames in 17 arenas, none where the effects do not read; the ice
+  rink is the weakest for ORCA-STRA, its floor is ice already. Dev fights: `fights/dev/bold_harp2*.toml`.
 
 ### The try-out workbench (for the next fighters' pages)
 

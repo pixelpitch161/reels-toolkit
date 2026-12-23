@@ -1,23 +1,33 @@
-//! The strikers' sheets: MARIMBA against "The marimba's techniques" of the playing guide, TIMPANI, SNARE DRUM, BASS
-//! DRUM and the DRUMS kit against their tables under "Today's drums".
+//! The strikers' sheets: MARIMBA, GLOCKENSPIEL and VIBRAPHONE against their tables of the playing guide, TIMPANI, SNARE
+//! DRUM, BASS DRUM and the DRUMS kit against theirs under "Today's drums".
 //!
-//! A marimba plays the chord under the other fighter's tune, four mallets at once, and the timpani a bass line on
-//! its kettles. The three drums have no tune to write: each plays a groove under the other fighter's tune (its
-//! [`Kit`]) and a rhythmic phrase on its own turns, bent onto its hits as any tune is. Their strokes keep the
-//! balance their voices have (a ghost note is quiet because it is struck softly), so the player does not level them.
+//! A marimba plays the chord under the other fighter's tune, four mallets at once, a vibraphone lets it ring under
+//! its pedal and its motor, and the timpani play a bass line on their kettles. A glockenspiel backs with a music box,
+//! broken chords under a cloth, and has its tune on the high bars. The three drums have no tune to write:
+//! each plays a groove under the other fighter's tune (its [`Kit`]) and a rhythmic phrase on its own turns, bent onto
+//! its hits as any tune is. Their strokes keep the balance their voices have (a ghost note is quiet because it is
+//! struck softly), so the player does not level them.
 //!
 //! After Aedan's rule for the organ and the piano (2026-12-03: an instrument plays what sounds like itself), the
-//! ways that turn a striker into something else are set aside: the marimba's bowed bar and shaft click, the
-//! timpani's harmonic and dead centre, a snare with its snares off, sticks on a bass drum's hoop.
+//! ways that turn a striker into something else are set aside: a bar's bow and shaft click, the vibraphone's and the
+//! timpani's harmonics, the timpani's dead centre, a snare with its snares off, sticks on a bass drum's hoop.
 
-use bf_sound::voice::engine2::play::{Mallet, Technique};
+use bf_sound::voice::engine2::play::{Mallet, Mute, Technique};
 
 use super::super::fight_map::Reads;
 use super::Fits::{self, LongTune, Peak, PhraseEnd, PhraseStart, Short};
 use super::{Backing, Idiom, Kit, Way, on, only};
 
 /// Every striker's sheet.
-pub(super) static SHEETS: &[&Idiom] = &[&MARIMBA, &TIMPANI, &DRUMS, &SNARE_DRUM, &BASS_DRUM];
+pub(super) static SHEETS: &[&Idiom] = &[
+    &MARIMBA,
+    &GLOCKENSPIEL,
+    &TIMPANI,
+    &DRUMS,
+    &SNARE_DRUM,
+    &BASS_DRUM,
+    &VIBRAPHONE,
+];
 
 static MARIMBA: Idiom = Idiom {
     name: "MARIMBA",
@@ -83,6 +93,73 @@ static MARIMBA: Idiom = Idiom {
     ],
 };
 
+static GLOCKENSPIEL: Idiom = Idiom {
+    name: "GLOCKENSPIEL",
+    // F5 to A6: above that a phone makes steel sharp
+    tune: (77, 93),
+    top: 108,
+    centre: 84,
+    // a music box under the other's tune
+    backing: Backing::Arp,
+    back: (77, 89),
+    fastest: 0.06,
+    breath: None,
+    light: &[
+        // rubber balls early, every other phrase; a cloth lies on the bars while it backs
+        only(Way::Mallet(Mallet::Rubber), Fits::Tune),
+        only(Way::Mute(Mute::Muted), Fits::Backing),
+        on(Way::Stop, Short),
+    ],
+    middle: &[
+        // steel rings by itself: a roll is for a long note only
+        on(Way::Tech(Technique::Roll), LongTune),
+        on(Way::Roll, PhraseStart),
+        on(Way::Octave, Peak),
+        // a hand waved over the last note
+        on(Way::Vibrato(20.0), PhraseEnd),
+    ],
+    heavy: &[
+        on(Way::Mallet(Mallet::Brass), Fits::Tune),
+        on(Way::Octave, LongTune),
+        on(Way::Tech(Technique::DeadStroke), Short),
+        on(Way::Roll, PhraseEnd),
+    ],
+    heavy_hit: &[Way::Octave, Way::Roll],
+    restrike: 0.6,
+    reads: Reads {
+        // a phrase's hit; each bar it flies off on the way there rings by itself
+        plain_hits: &["ricochet"],
+        lights: &["gr_ting"],
+        // its specials are scenes of their own, with their own tunes: it rests through them
+        moves: &[("MAGIC BELLS", 0.0), ("JOUST", 0.0), ("RING THE BELL", 0.0)],
+        sounds: &[],
+        beats: &[("gm_start", 9.0), ("gj_start", 10.5), ("gh_start", 9.0)],
+    },
+    aside: &[
+        (
+            "Where it is struck",
+            "left at the player's usual spot: the bar's end is thin and sharp, and its middle loses the ting",
+        ),
+        (
+            "Shaft",
+            "left to its moves: a dry click with hardly a note in it, the ticking of JOUST's clockwork",
+        ),
+        (
+            "Bowed",
+            "left out: a bowed bar is a held whistle that takes half a second to speak",
+        ),
+        (
+            "Pedal",
+            "its notes ring on by themselves until the chord changes, and the part lifts the pedal there",
+        ),
+        ("As short as it goes", "the dead stroke is its short note"),
+        (
+            "Mallets of yarn, felt, wood, the hand",
+            "left out: too soft to make steel speak, or a rattle on it",
+        ),
+    ],
+};
+
 static TIMPANI: Idiom = Idiom {
     name: "TIMPANI",
     tune: (40, 52),
@@ -115,10 +192,23 @@ static TIMPANI: Idiom = Idiom {
     reads: Reads {
         plain_hits: &["kettle"],
         lights: &["kettle_boom"],
-        // PEDAL SLIDE's glissando lasts as long as the slide; FULL SET is a fanfare of five strokes
-        moves: &[("PEDAL SLIDE", 1.2), ("FULL SET", 0.0), ("CROSS-STICKING", 0.0)],
+        // PEDAL SLIDE's glissando lasts as long as the slide; FULL SET is a fanfare of five strokes. The second form's
+        // specials are scenes of their own, with their own strokes: it rests through them
+        moves: &[
+            ("PEDAL SLIDE", 1.2),
+            ("FULL SET", 0.0),
+            ("CROSS-STICKING", 0.0),
+            ("HOLY COW", 0.0),
+            ("CROP CIRCLE", 0.0),
+            ("MOTHERSHIP", 0.0),
+        ],
         sounds: &[("pedal_slide", 1.2)],
-        beats: &[("full_set", 1.25)],
+        beats: &[
+            ("full_set", 1.25),
+            ("tkb_start", 8.0),
+            ("tkc_start", 8.0),
+            ("tkd_start", 14.0),
+        ],
     },
     aside: &[
         (
@@ -404,12 +494,27 @@ static BASS_DRUM: Idiom = Idiom {
     heavy_hit: &[],
     restrike: 0.8,
     reads: Reads {
-        plain_hits: &["roll"],
+        plain_hits: &["roll", "trap", "kick", "net", "post", "wide", "bicycle", "bonk"],
         lights: &[],
-        // HEARTBEAT is two booms; DRUM ROLL thunders for its bar; 1812 OVERTURE's cannons play its hymn
-        moves: &[("HEARTBEAT", 0.6), ("DRUM ROLL", 2.0), ("1812 OVERTURE", 3.0)],
+        // HEARTBEAT is two booms; DRUM ROLL thunders for its bar; 1812 OVERTURE's cannons play its hymn. (Its second form: how
+        // long FOUL PLAY, DRUM HEAD and SUDDEN DEATH last is in beats, below)
+        moves: &[
+            ("HEARTBEAT", 0.6),
+            ("DRUM ROLL", 2.0),
+            ("1812 OVERTURE", 3.0),
+            ("FOUL PLAY", 0.0),
+            ("DRUM HEAD", 0.0),
+            ("SUDDEN DEATH", 0.0),
+        ],
         sounds: &[],
-        beats: &[],
+        // the second form is the groove itself: tip-tap, DOOM, the KICK, and what comes of it
+        beats: &[
+            ("bd_tap", 3.0),
+            ("bd_slide", 3.0),
+            ("bdf_start", 7.0),
+            ("bdh_start", 8.0),
+            ("bds_start", 15.0),
+        ],
     },
     aside: &[
         (
@@ -431,5 +536,110 @@ static BASS_DRUM: Idiom = Idiom {
             "Kick beaters, wood, yarn, the hand",
             "left out: the felt mallets are its sound; the soft and the marching felt are on the sheet",
         ),
+    ],
+};
+
+static VIBRAPHONE: Idiom = Idiom {
+    name: "VIBRAPHONE",
+    tune: (60, 84),
+    top: 89,
+    centre: 72,
+    // four mallets, the pedal down: three bars ring together under the other's tune, as heavy as a piano's chord
+    backing: Backing::Chords {
+        voices: 3,
+        spread_ms: 0,
+        strum: false,
+        under: 2,
+    },
+    back: (53, 72),
+    fastest: 0.05,
+    breath: None,
+    light: &[
+        // cool: the motor slow, the long notes and the chords ringing, soft mallets every other phrase
+        on(Way::Motor(3.6), Fits::Tune),
+        on(Way::Pedal(1.0), LongTune),
+        on(Way::Pedal(1.0), Fits::Backing),
+        only(Way::Mallet(Mallet::SoftYarn), Fits::Tune),
+        // a short note is stopped by the other mallet
+        on(Way::Stop, Short),
+    ],
+    middle: &[
+        on(Way::Motor(4.6), Fits::Tune),
+        on(Way::Roll, PhraseStart),
+        // a hard mallet dragged on the ringing bar: the phrase's last note sinks a half step
+        on(Way::Bend(-100.0), PhraseEnd),
+        on(Way::Octave, Peak),
+    ],
+    heavy: &[
+        on(Way::Motor(6.0), Fits::Tune),
+        on(Way::Mallet(Mallet::HardYarn), Fits::Tune),
+        on(Way::Tech(Technique::DeadStroke), Short),
+        on(Way::Octave, LongTune),
+        on(Way::Roll, PhraseEnd),
+        // struck bent and let up into the note
+        on(Way::BendUp(100.0), PhraseStart),
+    ],
+    // four hard mallets at once (no octave: under the low chords the instrument has no bar for it)
+    heavy_hit: &[Way::Mallet(Mallet::HardYarn), Way::Roll],
+    restrike: 0.7,
+    reads: Reads {
+        // SLEEPWALK: a step on a bar of the road, the SMACK and the ropes after it, the jab as it fetches its cap
+        plain_hits: &["walkstep", "smack", "rope_slam", "jab"],
+        lights: &[],
+        // the sheep's boings, the plate's strokes and the dream's tune make their own room as they come (below)
+        moves: &[("COUNTING SHEEP", 1.0), ("VIBE CHECK", 1.0), ("SWEET DREAMS", 1.0)],
+        sounds: &[],
+        // the road's phrase from its first bar to the SMACK, and the flight that plays it backwards to the ropes; the
+        // sheep and the wolf's leap, the bite and its shakes, the trot home and the pat; the whole plate, whose three
+        // long notes are a line of their own, and its verdict; the whole dream, for its two silences are part of the
+        // joke
+        beats: &[
+            ("vb_road", 4.0),
+            ("vb_smack", 2.0),
+            ("vs_start", 6.0),
+            ("vs_bite", 2.0),
+            ("vb_fetch", 2.5),
+            ("vp_start", 10.0),
+            ("vp_verdict", 2.0),
+            ("vb_tune", 14.0),
+        ],
+    },
+    aside: &[
+        (
+            "Half pedal",
+            "left out: the felt is off the bars or on them; half way it only blurs the note into the next chord",
+        ),
+        (
+            "Where it is struck",
+            "left at the player's usual spot: the bar's end is thin, and its middle loses the overtone that makes it \
+             ring like metal",
+        ),
+        (
+            "Roll",
+            "left out: a marimba must roll to hold a note; a vibraphone's bar rings on by itself, and waves",
+        ),
+        (
+            "Shaft",
+            "left out: a dry click with hardly a note in it does not sound like a vibraphone",
+        ),
+        (
+            "Bowed",
+            "left to VIBE CHECK, its own special move: in a line the bow speaks too late, and swells like a glass",
+        ),
+        (
+            "Harmonic",
+            "left out: two octaves over the note, thin and unlike itself",
+        ),
+        (
+            "Mute Muted",
+            "the hand's damping is on the sheet as the short stopped note",
+        ),
+        ("As short as it goes", "the dead stroke is its short note"),
+        ("Scoop", "on the sheet as the bend let up into a phrase's first note"),
+        (
+            "Flam",
+            "left out: on bars a stroke before the beat is a grace note, which the line already has",
+        ),
+        ("Drag", "left out with the flam"),
     ],
 };

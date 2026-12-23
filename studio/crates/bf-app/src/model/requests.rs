@@ -731,7 +731,7 @@ mod tests {
         }
         assert_eq!(roster_name("bari-sax", &r).as_deref(), Some("BARI SAX"));
         assert_eq!(roster_name("Bass clarinet", &r).as_deref(), Some("BASS CLARINET"));
-        assert_eq!(roster_name("Vibraphone", &r), None);
+        assert_eq!(roster_name("Xylophone", &r), None);
         assert_eq!(roster_name("Sax", &r), None, "the retired sax is no fighter");
         assert_eq!(roster_name("", &r), None);
         // A fighter the roster shows disabled is not one to fight with.
@@ -796,7 +796,7 @@ mod tests {
              "asks":[{"platform":"IG","handle":"@sample_three","said":"bari wins","pick":"bari sax"}]},
             {"kind":"New","people":1},
             {"fight":"  ","kind":"New"},
-            {"fight":"Marimba vs Vibraphone","kind":"Not in app yet","people":3},
+            {"fight":"Marimba vs Xylophone","kind":"Not in app yet","people":3},
             {"fight":"Everyone vs the band director","kind":"Other idea"},
             {"fight":"Flute vs Tuba","people":"three"},
             {"fight":"Battle royale","kind":"other ideas"}
@@ -808,7 +808,7 @@ mod tests {
             fights,
             [
                 "Bari Sax v. Tuba",
-                "Marimba vs Vibraphone",
+                "Marimba vs Xylophone",
                 "Everyone vs the band director",
                 "Battle royale"
             ],
@@ -821,7 +821,7 @@ mod tests {
         );
         assert_eq!(rows[0].asks[0].pick, Some(0));
         assert_eq!(rows[1].kind, RequestKind::NotInApp);
-        assert_eq!(rows[1].pair, Pair::Missing("Vibraphone".to_string()));
+        assert_eq!(rows[1].pair, Pair::Missing("Xylophone".to_string()));
         assert_eq!(rows[2].kind, RequestKind::OtherIdea);
         assert_eq!(rows[2].pair, Pair::Missing("Everyone".to_string()));
         assert_eq!(rows[2].people, 0, "no count and no asks");
@@ -1090,9 +1090,9 @@ mod tests {
     /// half is not in the app either.
     #[test]
     fn a_pick_that_names_neither_fighter_is_no_pick() {
-        let json = r#"{"requests":[{"fight":"Flute vs Vibraphone","asks":[
+        let json = r#"{"requests":[{"fight":"Flute vs Xylophone","asks":[
             {"handle":"@sample_one","pick":"Kazoo"},
-            {"handle":"@sample_two","pick":"vibraphone"},
+            {"handle":"@sample_two","pick":"xylophone"},
             {"handle":"@sample_three","pick":"FLUTE"},
             {"handle":"@sample_four","pick":""}
         ]}]}"#;

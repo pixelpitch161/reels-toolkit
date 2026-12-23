@@ -26,6 +26,10 @@ use bf_sound::voice::engine2::play::{Bend, Mute, Play, Technique};
 use super::state;
 use super::voice::{Art, note_48k};
 
+/// The second form's part (THE TOREADOR); what is in this file is the first form's.
+#[path = "sound_form2.rs"]
+mod form2;
+
 /// The name the part's errors carry.
 const H: &str = "BARITONE HORN";
 
@@ -270,6 +274,9 @@ impl Sound for BaritoneHornSound {
 
     /// Its three notes under the VS card, then the chord.
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
+        if self.is_form2(ctx) {
+            return self.form2_title(ctx, mix, t);
+        }
         let (bus, pan) = (self.bus(ctx), self.pan());
         let tones = self.triad(ctx, 0.0)?;
         let s16 = ctx.show.grid.s16;
@@ -283,6 +290,9 @@ impl Sound for BaritoneHornSound {
 
     /// The count: the root, the third and the fifth, then the whole chord into the fight.
     fn count_in(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.is_form2(ctx) {
+            return self.form2_count(ctx, mix);
+        }
         let (bus, pan) = (self.bus(ctx), self.pan());
         let grid = &ctx.show.grid;
         let tones = self.triad(ctx, grid.bar)?;
@@ -295,6 +305,9 @@ impl Sound for BaritoneHornSound {
     }
 
     fn play(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.is_form2(ctx) {
+            return self.form2_line(ctx, mix);
+        }
         let k = self.k;
         let (bus, pan) = (self.bus(ctx), self.pan());
         let (s16, beat, t_ko) = (ctx.show.grid.s16, ctx.show.grid.beat, ctx.show.t_ko);
@@ -451,8 +464,19 @@ impl Sound for BaritoneHornSound {
         Ok(())
     }
 
+    /// The second form's moves, when all the fight's notes are in the mix: everything gives way to them.
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        if self.is_form2(ctx) {
+            return self.form2_fight(ctx, mix);
+        }
+        Ok(())
+    }
+
     /// The horn comes apart: its three notes fall off one by one, the last falling away.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.is_form2(ctx) {
+            return self.form2_fall(ctx, mix);
+        }
         let t0 = ctx.show.t_hs;
         let (bus, pan) = (self.bus(ctx), self.pan());
         let [r, third, fifth] = self.triad(ctx, t0)?;
@@ -467,6 +491,9 @@ impl Sound for BaritoneHornSound {
 
     /// The winner's stinger: up its three notes and the chord held.
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
+        if self.is_form2(ctx) {
+            return self.form2_wins(ctx, mix, tw);
+        }
         let tones = self.triad(ctx, 0.0)?;
         let s16 = ctx.show.grid.s16;
         for (j, m) in tones.into_iter().enumerate() {
@@ -509,6 +536,9 @@ impl Sound for BaritoneHornSound {
 
     /// Its caps come home: the three notes, softly, one a sixteenth after another.
     fn reassemble(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.is_form2(ctx) {
+            return self.form2_whole(ctx, mix);
+        }
         let grid = &ctx.show.grid;
         let tones = self.triad(ctx, grid.t_reassemble)?;
         let t = ctx.q16(grid.t_reassemble);

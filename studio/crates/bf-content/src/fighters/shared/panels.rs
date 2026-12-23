@@ -329,6 +329,70 @@ pub fn baritone_horn(base: &mut RgbF) {
     });
 }
 
+/// BARITONE HORN in its second form: the cape. Wine cloth hangs over the panel in tiers of soft folds, each tier with a
+/// scalloped gold hem and a row of studs above it, and on every tier falls the shadow of a pair of horns.
+pub fn baritone_cape(base: &mut RgbF) {
+    const TIER: f64 = 330.0;
+    const FOLD: f64 = 118.0;
+    const GOLD: [f64; 3] = [246.0, 190.0, 66.0];
+    for y in 0..base.h {
+        for x in 0..base.w {
+            let (fx, fy) = (x as f64, y as f64);
+            // the folds: they lean, and sway a little on their way down
+            let row = |fy: f64| (fy / TIER).floor();
+            let fold = |fy: f64| {
+                let lean = fx + 0.16 * fy + 9.0 * dmath::sin(fy / 71.0) + 47.0 * row(fy);
+                (lean / FOLD).rem_euclid(1.0)
+            };
+            // how far below its tier's hem a point is: the hem hangs in scallops, lowest where a fold is fullest
+            let u0 = fold(fy);
+            let hem = TIER - 40.0 + 15.0 * dmath::sin(dmath::PI * u0);
+            let down = fy - row(fy) * TIER;
+            let (u, under) = if down < hem {
+                (u0, 0.0)
+            } else {
+                (fold(fy + TIER), down - hem)
+            };
+            // round and lit from the left, with a sharp crease where two folds meet
+            let mut mul = 0.80 + 0.30 * dmath::sin(dmath::PI * u) - 0.16 * u;
+            let mut lift = if (0.20..0.27).contains(&u) { 0.05 } else { 0.0 };
+            if u < 0.03 {
+                mul *= 0.72;
+            }
+            // the shadow under the hem above
+            if under > 0.0 {
+                mul *= 0.52 + 0.48 * (under / 46.0).min(1.0);
+                lift = 0.0;
+            }
+            let above = hem - down;
+            // the horns' shadow in the middle of the tier: a crescent on a small head with two ears
+            let (hx, hy) = (
+                (fx + 150.0 * row(fy)).rem_euclid(300.0) - 150.0,
+                down - (TIER - 40.0) * 0.55,
+            );
+            let horn = dmath::hypot(hx, hy + 30.0) < 58.0 && dmath::hypot(hx, hy + 47.0) > 53.0 && hy > -62.0;
+            let head = dmath::hypot(hx / 19.0, (hy - 38.0) / 24.0) < 1.0;
+            let ears = dmath::hypot((hx.abs() - 29.0) / 14.0, (hy - 32.0 + 0.3 * (hx.abs() - 29.0)) / 6.0) < 1.0;
+            if above > 30.0 && (horn || head || ears) {
+                mul *= 0.66;
+                lift = 0.0;
+            }
+            let px = base.px_mut(x, y);
+            for v in px.iter_mut() {
+                *v = *v * mul + 255.0 * lift;
+            }
+            // the gold hem, lit along its upper edge, and the studs
+            let stud = dmath::hypot((u0 * 6.0).fract() * FOLD / 6.0 - FOLD / 12.0, above - 27.0) < 3.4;
+            if (0.0..15.0).contains(&above) || stud {
+                let k = 0.62 + 0.42 * dmath::sin(dmath::PI * u0) + if above > 11.5 && !stud { 0.22 } else { 0.0 };
+                for (v, g) in px.iter_mut().zip(GOLD) {
+                    *v = (g * k * 0.86).min(255.0);
+                }
+            }
+        }
+    }
+}
+
 /// ENGLISH HORN: the black river of Tuonela. Slow ripples run across the panel in long bands, each with a lit crest,
 /// and white swans glide along them, one to a band (staggered), each a small body with its neck curved up.
 pub fn english_horn(base: &mut RgbF) {
@@ -1123,6 +1187,303 @@ pub fn sarrusophone(base: &mut RgbF) {
             return (0.9, 0.0);
         }
         (1.0 - 0.035 * layer.floor(), 0.0)
+    });
+}
+
+/// TENOR SAX's second form, THE GOOSE: the round signs of a park, a slice of bread crossed out, row over row, and over all of
+/// them, straight across, the webbed prints of somebody who cannot read.
+pub fn goose(base: &mut RgbF) {
+    const W: f64 = 176.0;
+    const H: f64 = 158.0;
+    const R: f64 = 50.0;
+    const STEP: f64 = 58.0;
+    const ROW: f64 = 158.0;
+    /// How far `(u, v)` is outside a slice of bread round the origin (below zero: in it).
+    fn slice(u: f64, v: f64) -> f64 {
+        let crumb = (u.abs() - 15.0).max((v - 4.0).abs() - 17.0);
+        let top = dmath::hypot((u.abs() - 9.0) / 1.15, v + 13.0) - 11.0;
+        crumb.min(top)
+    }
+    /// How far `(u, v)` is outside a print whose heel is at the origin, its toes along u.
+    fn print(u: f64, v: f64) -> f64 {
+        let (r, a) = (dmath::hypot(u, v), dmath::atan2(v, u));
+        // three toes with a web between them, each bay a little hollow
+        const SPREAD: f64 = 0.62;
+        let toe = |i: f64| {
+            let (s, c) = (dmath::sin(i * SPREAD), dmath::cos(i * SPREAD));
+            let (along, off) = (u * c + v * s, (v * c - u * s).abs());
+            let over = (along - 31.0).max(0.0).max(-along);
+            dmath::hypot(over, off) - 3.1
+        };
+        let toes = toe(-1.0).min(toe(0.0)).min(toe(1.0));
+        let bay = (a.abs() - SPREAD / 2.0).abs() / (SPREAD / 2.0);
+        let web = if a.abs() < SPREAD {
+            r - (21.0 + 7.0 * bay * bay)
+        } else {
+            f64::MAX
+        };
+        toes.min(web)
+    }
+    let (s, c) = (dmath::sin(-0.36), dmath::cos(-0.36));
+    shade(base, |x, y, _| {
+        // the prints, over everything
+        let (along, v) = (x * c + y * s, y * c - x * s);
+        let row = (v / ROW).floor();
+        let along = along + 23.0 * row;
+        let step = (along / STEP).floor();
+        let side = if step as i64 % 2 == 0 { 13.0 } else { -13.0 };
+        let (u, w) = ((along / STEP - step) * STEP - 12.0, (v / ROW - row - 0.5) * ROW - side);
+        // it toes in, as geese do
+        let turn = -0.012 * side;
+        let d = print(u + turn * w, w - turn * u);
+        if d < 0.0 {
+            return if d > -1.5 { (0.36, 0.0) } else { (0.46, 0.0) };
+        }
+        if d < 1.6 && u + w > 8.0 {
+            return (1.0, 0.24);
+        }
+        // the signs
+        let line = (y / H).floor();
+        let shift = if line as i64 % 2 == 0 { 0.0 } else { W / 2.0 };
+        let (gx, gy) = ((((x + shift) / W).fract() - 0.5) * W, ((y / H).fract() - 0.5) * H);
+        let r = dmath::hypot(gx, gy);
+        if r < R {
+            if r > R - 8.5 {
+                return (1.0, if gx + gy < 0.0 { 0.25 } else { 0.19 });
+            }
+            if (gx - gy).abs() < 5.9 {
+                return (1.0, 0.23);
+            }
+            let b = slice(gx, gy);
+            if b < 0.0 {
+                return if b > -3.4 { (1.0, 0.07) } else { (1.0, 0.15) };
+            }
+            return (0.72, 0.0);
+        }
+        // its shadow on the wall
+        if dmath::hypot(gx - 4.0, gy - 5.0) < R {
+            return (0.76, 0.0);
+        }
+        (1.0, 0.0)
+    });
+}
+
+/// BASS OBOE: rows of small clocks whose two hands are the instrument taken apart: the long one the body with its keys
+/// and its bulb bell, the short one the crook, curled over at its end like a question mark, with the reed in it. From clock to clock
+/// the hands close: ten past ten, five past eleven, twelve.
+pub fn bass_oboe(base: &mut RgbF) {
+    const CELL: f64 = 92.0;
+    const RIM: f64 = 37.7;
+    shade(base, |x, y, _| {
+        let row = (y / CELL).floor();
+        let ox = if row as i64 % 2 == 0 { 0.0 } else { CELL / 2.0 };
+        let col = ((x + ox) / CELL).floor();
+        let (gx, gy) = (
+            (((x + ox) / CELL).fract() - 0.5) * CELL,
+            ((y / CELL).fract() - 0.5) * CELL,
+        );
+        let r = dmath::hypot(gx, gy);
+        // how far the hands stand off twelve
+        let half = [0.98, 0.50, 0.0][(col as i64 + row as i64).rem_euclid(3) as usize];
+        // what of the hands is at a point: how much it is lit
+        let hands = |gx: f64, gy: f64| -> Option<f64> {
+            let (sa, ca) = (dmath::sin(half), dmath::cos(half));
+            // the long hand on the right, out along it and across it (below zero on the side the light is on)
+            let (u, v) = (gx * sa - gy * ca, gx * ca + gy * sa);
+            // the body, the bulb, the lip
+            let wide = if u < 21.0 {
+                1.5 + u * 0.045
+            } else {
+                let k = (u - 26.5) / 6.2;
+                (1.0 - k * k).max(0.0).sqrt() * 5.6
+            };
+            if (30.6..33.0).contains(&u) && v.abs() < 3.2 {
+                return Some(0.42);
+            }
+            if (0.0..30.6).contains(&u) && v.abs() < wide.max(2.4 * f64::from(u8::from(u > 5.0))) {
+                // its keys, three and three
+                let key = (u - 7.0) / 4.0;
+                if u < 20.0 && v.abs() < 1.0 && key.fract() < 0.5 && key > 0.0 {
+                    return Some(0.46);
+                }
+                return Some(if v < -0.2 { 0.27 } else { 0.17 });
+            }
+            // the short hand on the left, across it away from the long one
+            let (u, w) = (-gx * sa - gy * ca, -(gx * ca - gy * sa));
+            let stem = (0.0..15.0).contains(&u) && w.abs() < 1.3;
+            // the curl, over the top and down again to the reed
+            let (cu, cw) = (u - 15.0, w - 5.4);
+            let curl = cu >= 0.0 && (dmath::hypot(cu, cw) - 5.4).abs() < 1.3;
+            let reed = (10.0..15.0).contains(&u) && (w - 10.8).abs() < 1.3;
+            (stem || curl || reed).then_some(if reed && u < 12.5 { 0.20 } else { 0.34 })
+        };
+        if r < 3.6 {
+            return (1.0, if gx + gy < 0.0 { 0.42 } else { 0.28 });
+        }
+        if let Some(lift) = hands(gx, gy) {
+            return (1.0, lift);
+        }
+        // the hands' shadow on the dial
+        if r < RIM - 3.0 && hands(gx - 1.6, gy - 2.2).is_some() {
+            return (0.62, 0.0);
+        }
+        // the rim, lit from the upper left, and its shadow on the wall
+        if (RIM - 2.4..RIM).contains(&r) {
+            return (1.0, 0.13 - 0.05 * (gx + gy) / RIM);
+        }
+        if r >= RIM {
+            let fall = dmath::hypot(gx - 2.0, gy - 2.6);
+            return if fall < RIM { (0.72, 0.0) } else { (1.0, 0.0) };
+        }
+        // the twelve hours inside it: a bar at every third, a dot at the others
+        let hour = (dmath::atan2(gx, -gy) / (dmath::PI / 6.0)).round();
+        let (sa, ca) = (dmath::sin(hour * dmath::PI / 6.0), dmath::cos(hour * dmath::PI / 6.0));
+        let (out, off) = (gx * sa - gy * ca, (gx * ca + gy * sa).abs());
+        let mark = if (hour as i64).rem_euclid(3) == 0 {
+            off < 1.3 && (27.5..RIM - 4.2).contains(&out)
+        } else {
+            dmath::hypot(out - 31.6, off) < 1.25
+        };
+        if mark {
+            return (1.0, 0.17);
+        }
+        (0.88, 0.0)
+    });
+}
+
+/// The shade of a nightcap at `(u, v)` from the middle of its brim, `w` half as wide as the head it sits on: a cream
+/// brim, a striped cone that falls over to the right and a bobble on its tip.
+fn nightcap(u: f64, v: f64, w: f64) -> Option<(f64, f64)> {
+    if !(-1.3 * w..2.6 * w).contains(&u) || !(-2.4 * w..1.5 * w).contains(&v) {
+        return None;
+    }
+    let tip = (2.05 * w, -0.15 * w);
+    let bobble = dmath::hypot(u - tip.0, v - tip.1);
+    if bobble < 0.42 * w {
+        return Some(if bobble < 0.3 * w { (1.0, 0.42) } else { (1.0, 0.3) });
+    }
+    // the brim
+    if v.abs() < 0.24 * w && u.abs() < 1.14 * w {
+        return Some(if v < 0.06 * w { (1.0, 0.42) } else { (1.0, 0.28) });
+    }
+    if v > 0.0 && u < w {
+        return None;
+    }
+    // the cone: round slices along a bend, each smaller than the last
+    let mut hit = None;
+    for i in 0..=22 {
+        let t = f64::from(i) / 22.0;
+        let q = 1.0 - t;
+        let c = (
+            2.0 * q * t * 0.35 * w + t * t * tip.0,
+            2.0 * q * t * -2.6 * w + t * t * tip.1,
+        );
+        if dmath::hypot(u - c.0, v - c.1) < w * (0.14 + 0.86 * dmath::pow(q, 0.9)) {
+            hit = Some(t);
+        }
+    }
+    hit.map(|t| {
+        if ((t * 6.0).floor() as i64) % 2 == 0 {
+            (1.0, 0.2)
+        } else {
+            (0.62, 0.0)
+        }
+    })
+}
+
+/// Whether `(u, v)` is on a letter Z of side `s` with its middle at the origin, its strokes `t` thick.
+fn zed(u: f64, v: f64, s: f64, t: f64) -> bool {
+    let h = s / 2.0;
+    if u.abs() > h || v.abs() > h {
+        return false;
+    }
+    v < -h + t || v > h - t || (u + v).abs() < t * 0.8
+}
+
+/// VIBRAPHONE: counting sheep. Row over row of its bars on their cords, and over every row the sheep jump, fast asleep in
+/// their nightcaps: balls of its mallets' yarn, one rising, one at the top, one coming down.
+pub fn vibraphone(base: &mut RgbF) {
+    const W: f64 = 138.0;
+    const H: f64 = 122.0;
+    /// A sheep at `(u, v)` from the middle of its fleece.
+    fn sheep(u: f64, v: f64) -> Option<(f64, f64)> {
+        if let Some(c) = nightcap(u - 28.0, v + 15.0, 8.5) {
+            return Some(c);
+        }
+        // the face, its eye shut
+        let (hu, hv) = ((u - 29.0) / 9.5, (v + 4.0) / 11.5);
+        if hu * hu + hv * hv < 1.0 {
+            let lid = v > -6.0 && (2.2..4.2).contains(&dmath::hypot(u - 32.0, v + 6.0));
+            return Some(if lid { (1.0, 0.34) } else { (0.46, 0.0) });
+        }
+        // the fleece: a wound ball of yarn with a woolly edge
+        let r = dmath::hypot(u / 1.2, v);
+        let puff = 19.0 + 4.6 * dmath::cos(4.5 * dmath::atan2(v, u / 1.2)).abs();
+        if r < puff {
+            if r > puff - 2.4 {
+                return Some((1.0, 0.44));
+            }
+            let wind = if u + v * 0.6 > 0.0 { u * 0.8 - v } else { u + v * 0.8 };
+            return Some(if (wind / 6.0).rem_euclid(1.0) < 0.22 {
+                (1.0, 0.15)
+            } else {
+                (1.0, 0.29)
+            });
+        }
+        // the legs, thrown out before and behind
+        let down = v - 18.0;
+        let leg = |foot: f64, lean: f64| (u - foot - lean * down).abs() < 2.3;
+        let legs =
+            (0.0..15.0).contains(&down) && (leg(-16.0, -0.7) || leg(-7.0, -0.6) || leg(8.0, 0.6) || leg(16.0, 0.7));
+        legs.then_some((0.46, 0.0))
+    }
+    shade(base, |x, y, _| {
+        let row = (y / H).floor();
+        let xs = x + 52.0 + 60.0 * row;
+        let (cell, a) = ((xs / W).floor(), (xs / W).fract() * W);
+        let v = (y / H).fract() * H;
+        // rising, at the top, coming down
+        let phase = (cell as i64 + row as i64).rem_euclid(3) as usize;
+        let (drop, lean): (f64, f64) = [(5.0, -0.3), (0.0, -0.04), (5.0, 0.26)][phase];
+        let (su, sv) = (a - 58.0, v - 42.0 - drop);
+        let (sl, cl) = (dmath::sin(lean), dmath::cos(lean));
+        if let Some(c) = sheep(su * cl + sv * sl, sv * cl - su * sl) {
+            return c;
+        }
+        // z z z, over its nose wherever that is
+        for (i, size) in [7.0, 9.5, 12.0].into_iter().enumerate() {
+            let i = i as f64;
+            if zed(
+                a - 112.0 - 24.0 * sl.max(0.0) - 5.0 * i,
+                v - 38.0 - drop - 24.0 * sl + 13.0 * i,
+                size,
+                2.2,
+            ) {
+                return (1.0, 0.32);
+            }
+        }
+        // the bars it jumps, lowest under the jump, on their cord
+        const BAR: f64 = W / 6.0;
+        let (b, k) = ((a / BAR).fract() * BAR - BAR / 2.0, (a / BAR).floor());
+        let top = 72.0 + 12.0 * (1.0 - ((k - 2.5) / 2.5).abs());
+        if b.abs() < 9.5 && (top..117.0).contains(&v) {
+            if dmath::hypot(b, v - 101.0) < 2.2 {
+                return (0.56, 0.0);
+            }
+            if b < -7.6 || v < top + 1.9 {
+                return (1.0, 0.36);
+            }
+            if b > 7.6 || v > 115.0 {
+                return (0.8, 0.0);
+            }
+            // a sheen aslant over the metal
+            let sheen = (v + b * 0.8 + 9.0 * k).rem_euclid(48.0);
+            return if sheen < 8.0 { (1.0, 0.26) } else { (1.0, 0.13) };
+        }
+        if (v - 101.0).abs() < 1.4 {
+            return (1.0, 0.22);
+        }
+        (0.8, 0.0)
     });
 }
 

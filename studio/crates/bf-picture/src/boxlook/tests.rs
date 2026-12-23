@@ -909,7 +909,19 @@ fn a_kit_ball_is_boxings_ball_at_the_same_centre_and_radius() {
             // Boxing's paint with Boxing's hooks (its looks and its own sprite cache)
             let mut boxing = Frame::new(f.options().bg);
             let (mut arr, mut dep) = (boxing.array(), boxing.depth());
-            paint(&mut arr, &mut dep, &gb, &mut BoxingGlass { p, k, st: &st, t });
+            let squash = gb.squash;
+            paint(
+                &mut arr,
+                &mut dep,
+                &gb,
+                &mut BoxingGlass {
+                    p,
+                    k,
+                    st: &st,
+                    t,
+                    squash,
+                },
+            );
             boxing.set_array(&arr, Some(&dep));
             // the kit's, at the same centre, radius, depth and yaw
             let (yc, sw, _) = p.view[k];

@@ -118,7 +118,19 @@ impl PictureCtx {
             sink,
             air_bias: st.air_bias,
         };
-        paint(arr, dep, &ball, &mut BoxingGlass { p: self, k, st, t })
+        let squash = ball.squash;
+        paint(
+            arr,
+            dep,
+            &ball,
+            &mut BoxingGlass {
+                p: self,
+                k,
+                st,
+                t,
+                squash,
+            },
+        )
     }
 }
 
@@ -128,6 +140,8 @@ pub(crate) struct BoxingGlass<'p> {
     pub k: usize,
     pub st: &'p BallState,
     pub t: f64,
+    /// The ball's squash ([`GlassBall::squash`]), for the looks that squeeze their instrument with it.
+    pub squash: Option<(f64, f64)>,
 }
 
 impl<'p> GlassHooks<'p> for BoxingGlass<'p> {
@@ -142,13 +156,20 @@ impl<'p> GlassHooks<'p> for BoxingGlass<'p> {
         // the instrument
         let (yc, sw, _) = p.view[k];
         let yaw = yc + sw * dmath::sin(1.25 * st.p[0] + 0.45 * st.p[1]);
-        match p.looks[k].ball_sprite(p, k, st, t, rp, yaw) {
+        let mut its = match p.looks[k].ball_sprite(p, k, st, t, rp, yaw) {
             Some(o) => o,
             None => BallSprite {
                 sprite: p.sprite(k, rp * p.looks[k].sprite_k(), yaw, roll),
                 tint: None,
             },
+        };
+        // (opt-in `squeezes_sprite`) squeezed with the ball
+        if let Some((sx, sy)) = self.squash
+            && p.looks.iter().any(|l| l.squeezes_sprite(p, k, st, t))
+        {
+            its.sprite = Arc::new(squeezed(&its.sprite, sx, sy));
         }
+        its
     }
 
     fn lits(&mut self) -> Vec<Tint<'p>> {
@@ -189,7 +210,7 @@ pub(crate) struct GlassBall {
 /// What [`paint`] asks while it draws a ball, in this order: `glass_px` for every pixel of its inside; `sprite`
 /// once; `lits` once, when the sprite is square RGBA and some of it is on the frame; `after_sprite` once (between
 /// the instrument and the rim). Boxing's order of its looks' hooks: `ball_glass`; `ball_sprite` (else the cached
-/// sprite); `ball_lit`; `ball_after_sprite`.
+/// sprite); `squeezes_sprite`; `ball_lit`; `ball_after_sprite`.
 pub(crate) trait GlassHooks<'a> {
     /// A look's change to the inner glass at one pixel of the inside (Boxing: every look's `ball_glass`).
     fn glass_px(&mut self, px: &GlassPx, inner: &mut [f64; 3]);
@@ -404,6 +425,24 @@ pub(crate) fn paint(
         }
     }
     (s, rp)
+}
+
+/// The square sprite `spr` made `sx` times as wide and `sy` times as high about its middle, pixel for pixel.
+fn squeezed(spr: &Img<u8>, sx: f64, sy: f64) -> Img<u8> {
+    let n = spr.h as f64;
+    // (odd as every sprite is, so that its middle stays a pixel)
+    let m = ((n * sx.max(sy)).ceil() as usize) | 1;
+    let mut out = Img::new(m, m, 4);
+    let from = |i: usize, k: f64| ((i as f64 + 0.5 - 0.5 * m as f64) / k.max(1e-3) + 0.5 * n).floor();
+    for y in 0..m {
+        for x in 0..m {
+            let (u, v) = (from(x, sx), from(y, sy));
+            if u >= 0.0 && v >= 0.0 && u < n && v < n {
+                out.px_mut(x, y).copy_from_slice(spr.px(u as usize, v as usize));
+            }
+        }
+    }
+    out
 }
 
 /// One sample of `lit = sub[..., :3].astype(np.float32) * (1.06 + 0.3 * glow)` for a Python-float `glow`: numpy keeps

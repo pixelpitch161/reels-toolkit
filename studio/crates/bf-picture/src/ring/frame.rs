@@ -471,7 +471,13 @@ impl Picture {
             }
             lay_back(&mut arr, &kept);
         }
+        let kept = if t >= p.t_hs && p.looks[p.lose].shards_behind() {
+            keep_ball(&arr, &drawn, p.win)
+        } else {
+            Vec::new()
+        };
         p.draw_shards(&mut arr, &cam, t);
+        lay_back(&mut arr, &kept);
         if p.bold {
             p.bold_rope_sparks(&mut arr, &cam, t);
         }
@@ -495,7 +501,7 @@ impl Picture {
             arr = new;
         }
         // the countdown's spot in the ring
-        let cs = cam.wp(&[[0.0, 0.3, 0.0]])[0];
+        let cs = cam.wp(&[super::hud::COUNT_AT])[0];
         stage!(Stage::Particles, StagePic::F32(arr), Some(depth));
         fr.set_array(&arr, Some(&depth));
         // ---------------- lens (focus locked on the ring), glows, the spot beam, bloom, grade
@@ -557,7 +563,7 @@ impl Picture {
             }
         }
         let pk = p.p_ko[p.lose];
-        if p.t_ko <= t && t < p.t_hs + 0.25 {
+        if p.t_ko <= t && t < p.t_hs + 0.25 && !p.looks[p.win].takes_ko() {
             let s = cam.wp(&[scene::to_world(pk[0], pk[1], R)])[0];
             let k = 0.9 * (1.0 - ss(p.t_ko, p.t_hs + 0.25, t));
             glow(&mut fr, s, 46.0, [255.0, 240.0, 220.0], k);
@@ -646,11 +652,17 @@ impl Picture {
             }
         }
         // ---------------- UI: countdown, HP numbers in the balls, fight HUD, captions
-        p.countdown(&mut out, &mut log, t, cs, self.counts_inside);
+        p.countdown(&mut out, &mut log, t, cs);
         stage!(Stage::Countdown, StagePic::U8(out), None);
         // the title card covers the HUD: skip it
         let card_closed = self.card.door_offset(t) == 0.0;
         p.draw_ui(&mut out, &mut log, t, &fs, &drawn, card_closed);
+        // the looks' overlays over all of that (opt-in `over_ui`)
+        for (k, look) in p.looks.iter().enumerate() {
+            if !p.fx_muted[k] {
+                look.over_ui(p, &mut out, &mut log, &fc, &drawn);
+            }
+        }
         stage!(Stage::Hud, StagePic::U8(out), None);
         // the VS title card, over everything
         self.card.draw_logged(&mut out, &mut log, t);
@@ -683,7 +695,7 @@ impl Picture {
     /// reach out of it (into the apps' buttons, as FIGHT! does at 138 BPM) is drawn smaller, or moved in. The
     /// render turns this on only when the safe-zone check fails, so a video that passes is drawn as before.
     pub fn keep_counts_inside(&mut self) {
-        self.counts_inside = true;
+        self.p.counts_inside = true;
     }
 
     /// Leaves fighter `k`'s own effects out of every frame (its canvas marks, lights, items in the air, effects

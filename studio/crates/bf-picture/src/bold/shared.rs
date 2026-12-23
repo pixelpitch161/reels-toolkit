@@ -300,6 +300,18 @@ impl Shared {
                 });
             }
         }
+        for (who, look) in looks.iter().enumerate() {
+            for (t0, t1, name) in look.bold_banners_more(p) {
+                s.banners.push(Banner {
+                    t0,
+                    t1,
+                    t_in: t0,
+                    who,
+                    name,
+                    low: false,
+                });
+            }
+        }
         s.banners.sort_by(|a, b| a.t0.total_cmp(&b.t0));
         for k in 0..2 {
             s.haste[k] = stretches(p, "HA", k);

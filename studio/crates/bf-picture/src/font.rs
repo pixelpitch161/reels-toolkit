@@ -146,6 +146,17 @@ pub fn text_mask(s: &str, scale: u32) -> Img<u8> {
     m
 }
 
+/// Wipes letter `i` (from 0) out of a [`text_mask`] of this scale; the others stay where they are.
+pub fn blank(m: &mut Img<u8>, i: usize, scale: u32) {
+    let adv = ADV as usize * scale as usize;
+    let (x0, x1) = ((i * adv).min(m.w), ((i + 1) * adv).min(m.w));
+    for y in 0..m.h {
+        for x in x0..x1 {
+            m.px_mut(x, y)[0] = 0;
+        }
+    }
+}
+
 /// `dilate(m, r)`: the mask grown by `r` pixels in every direction (a square brush), on a canvas `2 r` wider and
 /// higher: the pixel `(x, y)` of `m` lands on `(x + r, y + r)`. The Python default is `r = 1`.
 pub fn dilate(m: &Img<u8>, r: u32) -> Img<u8> {

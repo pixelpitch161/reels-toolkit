@@ -6,11 +6,11 @@ use bf_picture::img::Img;
 use bf_picture::raster::Frame;
 
 /// A colour, 0 to 255.
-pub(super) type Rgb = [u8; 3];
+pub(crate) type Rgb = [u8; 3];
 
 /// A window of pixels, each empty or a colour; `x0`, `y0` is the frame pixel of its top left one.
 #[derive(Clone, Debug)]
-pub(super) struct Canvas {
+pub(crate) struct Canvas {
     pub x0: i32,
     pub y0: i32,
     pub w: i32,
@@ -238,7 +238,7 @@ impl Canvas {
 }
 
 /// `a` turned toward `b` by `u` (0 to 1).
-pub(super) fn mix(a: Rgb, b: Rgb, u: f64) -> Rgb {
+pub(crate) fn mix(a: Rgb, b: Rgb, u: f64) -> Rgb {
     let u = u.clamp(0.0, 1.0);
     std::array::from_fn(|i| (f64::from(a[i]) + (f64::from(b[i]) - f64::from(a[i])) * u).round() as u8)
 }

@@ -120,7 +120,7 @@ impl PictureCtx {
             }
         }
         let pk = self.p_ko[self.lose];
-        if self.t_ko <= t && t < self.t_hs + 0.3 {
+        if self.t_ko <= t && t < self.t_hs + 0.3 && !self.looks[self.win].takes_ko() {
             let s = cam.wp(&[scene::to_world(pk[0], pk[1], R)])[0];
             img.fringe(s.0, s.1, 34.0, 3.0, 1.0 - ss(self.t_hs, self.t_hs + 0.3, t));
         }

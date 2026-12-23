@@ -79,12 +79,15 @@ pub(super) fn fx_build(p: &PictureCtx, fx: &mut Fx) {
     for (t, who) in caps {
         fx.mo.add(t, who as i64, p.col[who], 1.0);
     }
-    let pk = p.p_ko[p.lose];
-    let pos = scene::to_world(pk[0], pk[1], R);
-    fx.bu.add(p.t_ko, pos, p.col[p.lose], 2.0, None, true);
-    fx.fl
-        .add(p.t_ko, pos, p.fl_col[p.lose].map(|c| c * 0.9), 2.4, 1.1, 0.03, 0.6, 0.0);
-    p.looks[p.lose].ko_fx(p, fx, pos);
+    // (opt-in takes_ko) the winner's look shows the loser's end itself
+    if !p.looks[1 - p.lose].takes_ko() {
+        let pk = p.p_ko[p.lose];
+        let pos = scene::to_world(pk[0], pk[1], R);
+        fx.bu.add(p.t_ko, pos, p.col[p.lose], 2.0, None, true);
+        fx.fl
+            .add(p.t_ko, pos, p.fl_col[p.lose].map(|c| c * 0.9), 2.4, 1.1, 0.03, 0.6, 0.0);
+        p.looks[p.lose].ko_fx(p, fx, pos);
+    }
     for l in &p.looks {
         l.fx_end(p, fx);
     }

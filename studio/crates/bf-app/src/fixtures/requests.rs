@@ -75,17 +75,17 @@ pub const SAMPLE: &str = r#"{
       "notes": "Made once."
     },
     {
-      "fight": "Marimba vs Vibraphone",
+      "fight": "Marimba vs Xylophone",
       "kind": "Not in app yet",
       "people": 3,
       "asks": [
-        { "platform": "IG", "handle": "@sample_mallets", "said": "marimba vs vibraphone, mallet war" },
-        { "platform": "IG", "handle": "@sample_pitpercussion", "said": "add the vibraphone" },
+        { "platform": "IG", "handle": "@sample_mallets", "said": "marimba vs xylophone, mallet war" },
+        { "platform": "IG", "handle": "@sample_pitpercussion", "said": "add the xylophone" },
         { "platform": "IG", "handle": "@sample_keyboardperc", "said": "vibes vs marimba please" }
       ],
       "last_asked": "2026-12-05",
-      "example": "marimba vs vibraphone, mallet war",
-      "notes": "Vibraphone is not in the app yet."
+      "example": "marimba vs xylophone, mallet war",
+      "notes": "Xylophone is not in the app yet."
     },
     {
       "fight": "Marimba vs Snare Drum",
