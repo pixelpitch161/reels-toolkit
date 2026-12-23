@@ -6,7 +6,8 @@
 //!   starfish, or two soles.
 
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, along_path, bump, ei, eio, eo, fade, lerp, polar, pop, rnd, seg, sin, smooth,
+    P, PI, TAU, along, along_path, angle, bump, curve, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, seg, sin,
+    smooth, turn,
 };
 use bf_picture::page::strike::{
     Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, Place, Pose, Show, Strike, Tool, hex, up,
@@ -15,6 +16,7 @@ use bf_picture::page::strike::{
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(surfs_up).hit(SPLASH),
+    lv2: Act::new(facepalm).marks(hand_print).hit(SLAP),
     ..Show::STUB
 };
 
@@ -23,6 +25,14 @@ const SPLASH: Hit = Hit {
     star: 0.0,
     light: 0.4,
     dust: 0.0,
+    ..Hit::FULL
+};
+
+/// Leaves, not dust; the star is under the hand.
+const SLAP: Hit = Hit {
+    star: 0.9,
+    light: 0.6,
+    dust: 0.3,
     ..Hit::FULL
 };
 
@@ -655,5 +665,399 @@ fn breaks(fx: &mut Fx, s: &Strike, b: &Blow) {
         fx.paper()
             .ring(b.at, r, 0.28 * (1.0 - u), INK, 0.6)
             .ring(b.at, r, 0.2 * (1.0 - u), FOAM, 1.0);
+    }
+}
+
+// ---- FACEPALM
+
+const TRUNK: Col = hex(0xb4703c);
+const TRUNK_LO: Col = hex(0x8a4f28);
+const SAND: Col = hex(0xf2d488);
+const LEAF: Col = hex(0x35a04a);
+const LEAF_HI: Col = hex(0x74cf56);
+const LEAF_LO: Col = hex(0x1c6e3c);
+const HUSK: Col = hex(0x7d4a26);
+const HUSK_LO: Col = hex(0x3a1e12);
+
+/// The beats it hauls the tree back on, a notch each, and when it lets go.
+const HAULS: [f64; 3] = [-3.0, -2.0, -1.0];
+const LETS_GO: f64 = -0.5;
+/// When the leash has it off its feet, when it sits down under the tree, and when the last coconut finds it there.
+const YANKED: f64 = -0.3;
+const SITS: f64 = 0.95;
+const OWN: f64 = 3.0;
+/// When the tree stands again, when it folds its fingers, and when it is gone.
+const STANDS: f64 = 0.9;
+const GREETS: f64 = 1.9;
+const SINKS: f64 = 3.5;
+/// How long its trunk is.
+const TALL: f64 = 5.4;
+
+/// How the crown is: 0 a palm tree's, 1 an open hand's.
+#[derive(Clone, Copy)]
+struct Crown {
+    /// Where the trunk ends, and which way it points there.
+    at: P,
+    way: f64,
+    hand: f64,
+    /// How far the three middle fingers are folded, 0 to 1: at 1 it greets as surfers do.
+    folds: f64,
+    size: f64,
+}
+
+/// A palm leaf from `base`, setting out at the angle `an`, bending by `droop` over its length `long`, `wide` to each
+/// side; the more `finger` it is, the smoother its edge and the rounder its tip.
+#[allow(clippy::too_many_arguments)] // a leaf's own numbers
+fn frond(t: &mut Tool, base: P, an: f64, droop: f64, long: f64, wide: f64, finger: f64, col: Col) {
+    const N: i32 = 9;
+    let mut rib = vec![base];
+    for i in 0..N {
+        let a = an + droop * (f64::from(i) + 0.5) / f64::from(N);
+        let p = rib[i as usize];
+        rib.push(polar(p, a, long / f64::from(N)));
+    }
+    // its edge is torn into teeth that point to its tip
+    let side = |k: f64| -> Vec<P> {
+        let mut out = Vec::new();
+        for i in 0..N {
+            let u = f64::from(i) / f64::from(N);
+            let a = an + droop * u;
+            let leaf = (1.0 - u * u * u) * (0.6 + 0.8 * u.min(0.5));
+            let w = wide * lerp(leaf, (1.0 - u * u * u * u * u * u * u).sqrt(), finger);
+            let p = rib[i as usize];
+            out.push(off(p, a, 0.0, lerp(0.74, 0.88, finger) * k * w));
+            out.push(off(p, a, 0.8 * long / f64::from(N), k * w));
+        }
+        out
+    };
+    let mut pts = side(1.0);
+    pts.push(rib[N as usize]);
+    pts.extend(side(-1.0).into_iter().rev());
+    t.slab(&pts, col);
+    t.taper(&rib[1..N as usize], 0.06, 0.03, LEAF_HI).flat();
+}
+
+impl Crown {
+    /// Its parts, on the page itself.
+    fn draw(&self, t: &mut Tool, dir: f64) {
+        let (h, k) = (self.hand, self.size);
+        let at = |x: f64, y: f64| off(self.at, self.way, k * x, k * y * dir);
+        // the ones at the back, which a hand has no use for
+        if h < 1.0 {
+            for (an, droop) in [(-2.35, -0.9), (2.35, 0.9), (0.5, 0.7), (-0.5, -0.7)] {
+                let long = 2.0 * k * (1.0 - h);
+                frond(t, self.at, self.way + dir * an, dir * droop, long, 0.42 * k * (1.0 - h), 0.0, LEAF_LO);
+            }
+        }
+        // the hand's own middle, which is no part of a tree
+        if h > 0.0 {
+            let m = |x: f64, y: f64| at(h * x, h * y);
+            t.slab(
+                &[
+                    m(-0.15, -0.36),
+                    m(0.35, -0.78),
+                    m(1.15, -0.86),
+                    m(1.35, -0.40),
+                    m(1.35, 0.40),
+                    m(1.15, 0.86),
+                    m(0.40, 0.72),
+                    m(-0.15, 0.36),
+                ],
+                LEAF,
+            );
+            // (two creases)
+            t.taper(&[m(0.98, -0.62), m(0.74, -0.1), m(0.86, 0.46)], 0.05, 0.05, LEAF_LO).flat();
+            t.taper(&[m(0.72, -0.60), m(0.50, -0.1), m(0.12, 0.12)], 0.05, 0.05, LEAF_LO).flat();
+        }
+        // five leaves, five fingers: the thumb first
+        let tree = [(-1.75, -1.15), (-0.95, -0.85), (0.0, 0.25), (0.95, 0.85), (1.75, 1.15)];
+        let hand = [(-1.2, 0.5, 1.5), (-0.34, 0.0, 1.7), (-0.10, 0.0, 2.0), (0.14, 0.0, 1.9), (0.42, 0.0, 1.5)];
+        let roots = [(0.45, -0.62), (1.08, -0.68), (1.22, -0.23), (1.20, 0.24), (1.04, 0.70)];
+        for i in 0..5 {
+            let (a, d) = (lerp(tree[i].0, hand[i].0, h), lerp(tree[i].1, hand[i].1, h));
+            let fold = if (1..4).contains(&i) { self.folds } else { -0.22 * self.folds };
+            let long = lerp(2.45, hand[i].2, h) * (1.0 - 0.72 * fold.max(0.0)) * (1.0 - 0.6 * fold.min(0.0));
+            let a = a + if i == 0 { -0.35 * self.folds } else if i == 4 { 0.45 * self.folds } else { 0.0 };
+            let base = at(h * roots[i].0, h * roots[i].1);
+            frond(t, base, self.way + dir * a, dir * d, k * long, lerp(0.46, 0.33, h) * k, h, LEAF);
+        }
+    }
+
+    /// The outline of its hand, for its shadow and its print.
+    fn shape(&self, dir: f64) -> Vec<Vec<P>> {
+        let k = self.size;
+        let at = |x: f64, y: f64| off(self.at, self.way, k * x, k * y * dir);
+        let bar = |p: P, a: f64, long: f64, w: f64| -> Vec<P> {
+            let an = self.way + dir * a;
+            let q = polar(p, an, k * long);
+            let mut out = vec![off(p, an, 0.0, k * w), off(q, an, -0.25 * k, 0.9 * k * w)];
+            out.extend([off(q, an, 0.0, 0.4 * k * w), off(q, an, 0.0, -0.4 * k * w)]);
+            out.extend([off(q, an, -0.25 * k, -0.9 * k * w), off(p, an, 0.0, -k * w)]);
+            out
+        };
+        vec![
+            vec![at(-0.1, -0.3), at(0.35, -0.7), at(1.2, -0.8), at(1.3, 0.0), at(1.2, 0.8), at(0.4, 0.65), at(-0.1, 0.3)],
+            bar(at(0.42, -0.55), -1.02, 1.35, 0.24),
+            bar(at(1.05, -0.55), -0.30, 1.7, 0.23),
+            bar(at(1.15, -0.18), -0.09, 1.95, 0.23),
+            bar(at(1.15, 0.22), 0.11, 1.85, 0.23),
+            bar(at(1.05, 0.58), 0.33, 1.45, 0.22),
+        ]
+    }
+}
+
+/// A coconut round `at`, turned by `turn`: its three dark dots are a startled face.
+fn coconut(fx: &mut Fx, at: P, h: f64, turn: f64, k: f64) {
+    if k < 0.05 {
+        return;
+    }
+    let mut t = Tool::new(Place::facing(up(at, h), turn).scaled(k, k));
+    t.dot((0.0, 0.0), 0.62, HUSK);
+    for (x, y, r) in [(-0.2, 0.16, 0.10), (0.2, 0.16, 0.10), (0.0, -0.16, 0.13)] {
+        t.dot((x, y), r, HUSK_LO).flat();
+    }
+    fx.tool(t);
+}
+
+/// A coconut on its way from `from` down on the ball at `at`, where it lands `age` seconds from now or ago after
+/// `flies` seconds in the air; it jumps off to one side and lies there.
+#[allow(clippy::too_many_arguments)] // a throw's own numbers
+fn falls_on(fx: &mut Fx, s: &Strike, from: P, at: P, age: f64, flies: f64, side: f64, seed: u64) {
+    if age < -flies {
+        return;
+    }
+    let head = (at.0, at.1 - 0.55);
+    if age < 0.0 {
+        let u = 1.0 + age / flies;
+        fx.paper().disc(at, 0.4 + 0.6 * u, INK, 0.3 * u);
+        coconut(fx, along(from, head, u), MID + 0.6 + 5.0 * bump(u.sqrt()), side * 6.0 * (1.0 - u), 1.0);
+        return;
+    }
+    let u = seg(age, 0.0, 1.5 * s.beat);
+    let far = 2.7 + 0.8 * rnd(seed, 3);
+    let hop = if u < 0.6 { 2.4 * bump(u / 0.6) } else { 0.6 * bump((u - 0.6) / 0.4) };
+    let p = (head.0 + side * far * eo(u), head.1 + 2.0 * u - 0.8 * bump(seg(u, 0.0, 0.6)));
+    let h = 0.3 + hop.max(MID * (1.0 - seg(u, 0.1, 0.5)));
+    coconut(fx, p, h, side * 9.0 * eo(u), 1.0 - ei(s.on(3.7, 4.3)));
+}
+
+/// Where its foot is, for the ball at `e`, and where its crown is when it stands, is hauled back, and slaps.
+struct Palm {
+    foot: P,
+    stands: P,
+    hauled: P,
+    slaps: P,
+}
+
+impl Palm {
+    fn by(e: P, dir: f64) -> Palm {
+        let foot = (e.0 - 4.1 * dir, e.1 + 2.7);
+        Palm {
+            foot,
+            stands: (foot.0, foot.1 - TALL),
+            hauled: (foot.0 - 4.0 * dir, foot.1 - 2.0),
+            slaps: (e.0 - 2.75 * dir, e.1 - 1.15),
+        }
+    }
+
+    /// The trunk's line to a crown at `c`: up out of the ground, then over.
+    fn trunk(&self, c: P, grown: f64) -> Vec<P> {
+        let up = (self.foot.0, self.foot.1 - 0.72 * TALL * grown);
+        curve(self.foot, up, c, 12)
+    }
+
+    fn slap(&self, e: P) -> Crown {
+        Crown {
+            at: self.slaps,
+            way: angle(self.slaps, (e.0, e.1 - 0.1)),
+            hand: 1.0,
+            folds: 0.0,
+            size: 1.0,
+        }
+    }
+}
+
+fn facepalm(fx: &mut Fx, s: &Strike) {
+    let Some(shot) = s.shots.first() else { return };
+    let hit = s.blows.iter().find(|b| b.kind == HitKind::Own);
+    let e = hit.map_or(shot.at(1.0).0, |b| b.at);
+    let dir = if e.0 >= s.me.0 { 1.0 } else { -1.0 };
+    let palm = Palm::by(e, dir);
+    // where the crown is
+    let grown = pop(s.on(-4.0, -3.5)) * (1.0 - ei(s.on(SINKS, SINKS + 0.6)));
+    let notch: f64 = HAULS.iter().map(|&b| pop(s.on(b, b + 0.3))).sum::<f64>() / 3.0;
+    let top = (palm.stands.0, palm.foot.1 - TALL * grown);
+    let (mut c, mut hand) = (top, 0.0);
+    let mut folds = 0.0;
+    if s.b < LETS_GO {
+        c = curve_at(top, (palm.foot.0 - 3.0 * dir, palm.stands.1 + 0.3), palm.hauled, notch);
+        hand = 0.35 * s.on(-2.0, LETS_GO);
+    } else if s.b < 0.0 {
+        let u = ei(s.on(LETS_GO, 0.0));
+        c = curve_at(palm.hauled, (palm.foot.0 - 0.8 * dir, palm.stands.1 - 2.6), palm.slaps, u);
+        hand = 0.35 + 0.65 * u;
+    } else {
+        let u = s.on(0.4, STANDS);
+        let sways = 1.5 * dir * ring(s.since(STANDS), 2.6, 1.2);
+        let greets = 0.55 * sin(TAU * (s.b - GREETS)) * bump(s.on(GREETS, SINKS));
+        c = along(palm.slaps, (top.0 + sways + greets, top.1), eio(u));
+        hand = 1.0;
+        folds = pop(s.on(GREETS - 0.35, GREETS));
+    }
+    let trunk = palm.trunk(c, grown.max(0.01));
+    let n = trunk.len();
+    let mut way = angle(trunk[n - 3], trunk[n - 1]);
+    if s.b >= LETS_GO && s.b < STANDS {
+        let u = if s.b < 0.0 { ei(s.on(LETS_GO, 0.0)) } else { 1.0 - eio(s.on(0.4, STANDS)) };
+        way = turn(way, palm.slap(e).way, u);
+    }
+    // its shadow lies on the enemy already: a hand
+    let locks = s.on(-2.6, -1.0) * (1.0 - s.on(-0.1, 0.1));
+    if locks > 0.0 {
+        for part in in_its_palm(e, dir, 2.3 - 0.8 * locks).shape(dir) {
+            fx.paper().poly(&part, INK, 0.30 * locks);
+        }
+    }
+    let over = s.b >= -0.25 && s.b < 0.6;
+    let mut t = Tool::new(Place::page(LOW - 0.1));
+    // (the island it grows on)
+    t.oval((palm.foot.0, palm.foot.1 + 0.12), 1.55 * grown.min(1.0), 0.52 * grown.min(1.0), SAND);
+    t.taper(&trunk, 0.44, 0.27, TRUNK);
+    for i in (1..n - 1).step_by(2) {
+        let a = angle(trunk[i - 1], trunk[i + 1]);
+        let r = lerp(0.44, 0.27, i as f64 / n as f64);
+        t.taper(&[off(trunk[i], a, 0.0, 0.9 * r), off(trunk[i], a, 0.0, -0.9 * r)], 0.045, 0.045, TRUNK_LO)
+            .flat();
+    }
+    fx.tool(t);
+    let crown = Crown {
+        at: c,
+        way,
+        hand,
+        folds,
+        size: grown.clamp(0.0, 1.1),
+    };
+    let h = if over { MID + 0.5 } else { LOW + 0.1 };
+    let mut t = Tool::new(Place::page(h));
+    crown.draw(&mut t, dir);
+    // two coconuts hang where the leaves begin, until the slap throws them off
+    if s.b < 0.0 {
+        for y in [-0.34, 0.34] {
+            t.dot(off(c, way, 0.05, y), 0.34 * crown.size, HUSK);
+        }
+    }
+    if crown.size > 0.05 {
+        fx.tool(t);
+    }
+    if s.b < -3.3 {
+        fx.dust(palm.foot, 1.6, s.since(-4.0) / 0.5, s.seed + 1);
+        fx.cracks(palm.foot, 1.5, 7, s.on(-4.0, -3.7), 0.8, s.seed);
+    }
+    if s.b >= LETS_GO && s.b < 0.0 {
+        let u = s.on(LETS_GO, 0.0);
+        fx.blade(up(palm.foot, LOW), TALL + 1.2, -0.5 * PI - 1.1 * dir, -0.5 * PI + dir * (-1.1 + 1.6 * u), 1.5, FOAM, 0.55);
+    }
+    // it hauls at its leash, further back each time
+    let hauls_at = (s.me.0 - 1.35 * dir * notch, s.me.1 - 0.9);
+    let mut r = Rider::on(along(s.me, hauls_at, eo(s.on(-3.95, -3.6))), dir);
+    if s.b < LETS_GO {
+        let tug = HAULS.iter().map(|&b| fade(s.since(b), 0.3)).fold(0.0, f64::max);
+        r.legs = lerp(-0.7, 0.45, eo(s.on(-3.95, -3.6))) - 0.2 * tug;
+        r.left = pop(s.on(-3.9, -3.5));
+        r.pitch = 0.12 + 0.15 * notch + 0.16 * tug;
+    } else {
+        // and it has forgotten whose foot the leash is tied to
+        let sits = (palm.foot.0 - 1.5 * dir, palm.foot.1 - 0.95);
+        r.left = 0.0;
+        let u = s.on(YANKED, SITS);
+        r.at = along(hauls_at, sits, eio(u));
+        r.lift = 3.4 * bump(u);
+        r.pitch = 0.27 * (1.0 - u) - TAU * eio(u);
+        r.kick = 0.26 * sin(s.t * 30.0) * bump(u);
+        r.legs = lerp(0.45, -0.05, u);
+        fx.dust((sits.0, sits.1 + 1.0), 1.8, s.since(SITS) / 0.45, s.seed + 6);
+        let hurt = s.since(OWN);
+        let squash = -0.25 * fade(s.since(SITS), 0.35) - 0.34 * fade(hurt, 0.45);
+        fx.pose(s.who, Pose { squash, way: 0.5 * PI, ..Pose::REST });
+        let runs = s.on(OWN + 0.35, 4.3);
+        if runs > 0.0 {
+            r.at = along(sits, s.me, eio(runs));
+            r.dir = -dir;
+            r.legs = lerp(0.35, -0.7, ei(runs));
+            r.kick = 0.24 * sin(s.t * 40.0);
+        }
+        if s.b >= SITS {
+            falls_on(fx, s, c, sits, hurt, 0.7 * s.beat, -dir, s.seed + 71);
+        }
+        // its board stays where it was
+        let mut t = Tool::new(Place::facing(up(hauls_at, LOW), 0.0).scaled(dir, 1.0));
+        board(&mut t, (0.2, -1.6), 1.0);
+        t.shrink(1.0 - ei(s.on(0.6, 1.4)));
+        fx.tool(t);
+    }
+    let ankle = Place::facing(up(r.at, 0.0), -r.pitch * r.dir).point((0.5 * r.dir, -1.0 - r.legs));
+    let out = eo(s.on(-3.5, -3.05));
+    let slack = s.on(SITS, SITS + 0.6);
+    if out > 0.0 && slack < 1.0 {
+        let q = along(ankle, c, out * (1.0 - ei(slack)));
+        let sag = 1.6 * (1.0 - s.on(-3.1, -2.8)) * bump(out) + 0.8 * s.on(LETS_GO, YANKED) * (1.0 - s.on(YANKED, 0.0)) + slack;
+        let mid = (0.5 * (ankle.0 + q.0), 0.5 * (ankle.1 + q.1) + sag);
+        let line: Vec<(P, f64)> = curve(ankle, mid, q, 10).into_iter().map(|p| (p, 0.12)).collect();
+        fx.pipe(LOW + 0.2, &line, PINK, 0.2);
+        if out >= 1.0 && s.b < SITS {
+            // it goes round the crown twice
+            let mut t = Tool::new(Place::page(LOW + 0.25));
+            for x in [-0.16, 0.12] {
+                t.taper(&[off(c, way, x, 0.42), off(c, way, x, -0.42)], 0.11, 0.11, PINK);
+            }
+            fx.tool(t);
+        }
+    }
+    r.draw(fx, s);
+    // the slap
+    if s.b < 0.0 && s.b > -2.2 {
+        if let Some(b) = hit {
+            let shakes = 0.07 * s.on(-2.2, -1.0) * sin(s.t * 60.0);
+            fx.pose(b.ball, Pose { off: (shakes, 0.0), ..Pose::REST });
+        }
+    }
+    fx.scraps(up(e, MID + 1.0), s.now, 1.4, 16, 8.0, LEAF, s.seed + 4);
+    for (i, b) in s.blows.iter().enumerate() {
+        let own = b.kind == HitKind::Own;
+        if (own && b.slot > 0) || b.kind == HitKind::Ring {
+            let side = if b.at.0 + 0.3 * rnd(s.seed, 20 + i as u64) >= e.0 { 1.0 } else { -1.0 };
+            let flies = 0.5 * b.slot as f64 * s.beat;
+            let side = if own { dir } else { side };
+            falls_on(fx, s, palm.slaps, b.at, b.age, flies, side, s.seed + 30 + i as u64);
+        }
+    }
+}
+
+/// An open hand of the size `size` flat on the page, the ball at `e` in the middle of its palm: the shadow that lies on
+/// it before, and the print it stands in after.
+fn in_its_palm(e: P, dir: f64, size: f64) -> Crown {
+    let way = if dir > 0.0 { 0.42 } else { PI - 0.42 };
+    Crown {
+        at: polar(e, way, -0.75 * size),
+        way,
+        hand: 1.0,
+        folds: 0.0,
+        size,
+    }
+}
+
+/// The point `u` along the bent line from `a` by `b` to `c`.
+fn curve_at(a: P, b: P, c: P, u: f64) -> P {
+    along(along(a, b, u), along(b, c, u), u)
+}
+
+/// A green hand on the page, where it slapped.
+fn hand_print(fx: &mut Fx, s: &Strike) {
+    let Some(b) = s.blows.iter().find(|b| b.kind == HitKind::Own) else { return };
+    let dir = if b.at.0 >= s.me.0 { 1.0 } else { -1.0 };
+    let a = 0.55 * eo(s.now / 0.15);
+    let mut pen = fx.stain();
+    for part in in_its_palm(b.at, dir, 1.5).shape(dir) {
+        pen.poly(&part, LEAF_LO, a);
     }
 }
