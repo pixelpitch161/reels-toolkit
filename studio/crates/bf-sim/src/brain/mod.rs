@@ -24,6 +24,7 @@ pub mod boboe;
 pub mod btrombone;
 pub mod btrumpet;
 pub mod cello;
+pub mod cfagott;
 pub mod cimbasso;
 pub mod contralto;
 pub mod euphonium;
@@ -212,6 +213,8 @@ pub struct State {
     pub baritone: [baritone::State; 2],
     /// What an ALTO SAX in its second form remembers, per fighter, with its specials.
     pub alto: [alto::State; 2],
+    /// What a CONTRABASSOON in its second form remembers, per fighter, with its specials.
+    pub cfagott: [cfagott::State; 2],
     /// The second form's TENOR SAX ([`tenor`]).
     pub tenor: [tenor::State; 2],
     /// What a BASS DRUM in its second form remembers, per fighter, with its specials.
@@ -261,6 +264,7 @@ impl State {
             cello: [cello::State::default(), cello::State::default()],
             baritone: [baritone::State::default(), baritone::State::default()],
             alto: [alto::State::default(), alto::State::default()],
+            cfagott: [cfagott::State::default(), cfagott::State::default()],
             tenor: [tenor::State::default(), tenor::State::default()],
             bdrum: [bdrum::State::default(), bdrum::State::default()],
             timpani: [timpani::State::default(), timpani::State::default()],
