@@ -17,6 +17,7 @@ use bf_sound::voice::Voice;
 pub mod card;
 pub mod look;
 pub mod personality;
+pub(crate) mod saucer;
 pub mod sound;
 pub mod state;
 pub mod voice;

@@ -24,8 +24,14 @@ fn roster() -> Vec<FighterCfg> {
 
 /// A new fight of `pair` under edition `n`: each fighter in its newest form, hits that make it last.
 fn setup<'a>(n: i64, pair: [&'a FighterCfg; 2], bpm: f64, seed: u64) -> Setup<'a> {
+    let forms = pair.map(|f| latest_form(&f.name));
+    in_forms(n, pair, forms, bpm, seed)
+}
+
+/// [`setup`] with the fighters in the forms `forms`: for a fight found by its seed, which a newer form would change.
+fn in_forms<'a>(n: i64, pair: [&'a FighterCfg; 2], forms: [i64; 2], bpm: f64, seed: u64) -> Setup<'a> {
     let mut rules = Rules::new(bpm, 3.5);
-    let forms = pair.map(|f| Value::Int(latest_form(&f.name)));
+    let forms = forms.map(Value::Int);
     let rework = BTreeMap::from([
         ("rework".to_string(), Value::Int(n)),
         ("forms".to_string(), Value::List(forms.to_vec())),
@@ -356,13 +362,16 @@ fn a_fighter_that_cannot_move_is_not_pressed_out_through_the_ropes() {
         (frames > 30).then(|| format!("{}: {frames} frames, {furthest:.1} from the middle", named(s)))
     };
     let planted = |n: i64| against_all(n, &["BASS SAX"], 12, |s, k| said(s, k).into_iter().collect());
-    // the serpent does it once in some 3,000 fights
+    // the serpent does it once in some 3,000 fights, these two found with everyone in their first form
     let all = roster();
     let fighter = |name: &str| all.iter().find(|f| f.name == name).expect("a fighter");
     let bound = |n: i64| {
         [("BASSOON", 100.0, 39), ("TIMPANI", 132.0, 101)]
             .into_iter()
-            .filter_map(|(held, bpm, seed)| said(&setup(n, [fighter(held), fighter("OPHICLEIDE")], bpm, seed), 0))
+            .filter_map(|(held, bpm, seed)| {
+                let pair = [fighter(held), fighter("OPHICLEIDE")];
+                said(&in_forms(n, pair, [1, 1], bpm, seed), 0)
+            })
             .collect::<Vec<String>>()
     };
     assert_eq!((planted(2), bound(2)), (vec![], vec![]));
