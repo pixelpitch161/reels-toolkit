@@ -1,23 +1,22 @@
 //! The stands: everybody at once, each a throat of their own ([`super::tools::throat`]) with a pitch and a place of their own.
+//! They clap, gasp and laugh; they never say a word.
 
 use bf_core::dmath;
 use bf_sound::SRF;
 
-use super::tools::{Mouth, Word, dice, len, throat};
+use super::tools::{Mouth, Word, click, dice, lay, len, throat};
 
 /// Left and right.
 pub(super) type Wide = Vec<[f64; 2]>;
 
-/// "oh", "l", "eh", "ooh".
+/// "oh", "ooh".
 const O: Mouth = [470.0, 860.0, 2500.0];
-const L: Mouth = [350.0, 1150.0, 2600.0];
-const E: Mouth = [500.0, 1900.0, 2600.0];
 const U: Mouth = [330.0, 760.0, 2300.0];
 
 /// How many different throats a crowd is made of: the rest are the same ones from somewhere else, a moment later.
 const THROATS: usize = 12;
 
-/// `n` people saying what `word` says for one of them (its number and four dice), the late ones up to `late` seconds late.
+/// `n` people doing what `word` does for one of them (its number and four dice), the late ones up to `late` seconds late.
 fn everybody(n: usize, late: f64, seed: u64, word: impl Fn(usize, &[f64]) -> Vec<f64>) -> Wide {
     let own: Vec<Vec<f64>> = (0..n.min(THROATS))
         .map(|j| word(j, &dice(seed + 100 * j as u64, 4)))
@@ -46,32 +45,26 @@ fn pitch(j: usize, d: f64) -> f64 {
     if j % 3 == 2 { 215.0 + 90.0 * d } else { 118.0 + 72.0 * d }
 }
 
-/// "O-LÉ!": the LÉ begins `o` seconds in and lasts `le`.
-pub(super) fn ole(n: usize, o: f64, le: f64, seed: u64) -> Wide {
+/// They clap: `n` pairs of hands, the first time all at once, then each at a pace of its own, fewer and fewer, for `secs`.
+/// (Nobody says a word: no fighter's moves have anybody speak.)
+pub(super) fn applause(n: usize, secs: f64, seed: u64) -> Wide {
     everybody(n, 0.05, seed, |j, d| {
-        let f = pitch(j, d[0]);
-        let secs = o + le * (0.85 + 0.3 * d[1]);
-        let at = o / secs;
-        throat(
-            &Word {
-                secs,
-                hz: &[(0.0, 0.8 * f), (at, 0.95 * f), (at + 0.16, 1.32 * f), (1.0, 0.86 * f)],
-                mouth: &[(0.0, O), (0.7 * at, O), (0.95 * at, L), (at + 0.07, E), (1.0, E)],
-                loud: &[
-                    (0.0, 0.0),
-                    (0.25 * at, 0.55),
-                    (0.8 * at, 0.5),
-                    (0.95 * at, 0.25),
-                    (at + 0.05, 1.0),
-                    (0.7, 0.7),
-                    (1.0, 0.0),
-                ],
-                breath: 0.6,
-                rough: 0.03,
-                top: 3600.0,
-            },
-            seed + 1000 + j as u64,
-        )
+        let own = seed + 5000 + 40 * j as u64;
+        let pace = 0.12 + 0.07 * d[0];
+        let mut x = vec![0.0; len(secs)];
+        let mut t = 0.0;
+        for i in 0..40 {
+            let u = t / secs;
+            if u > 0.75 + 0.2 * d[1] {
+                break;
+            }
+            // (flat hands and hollow ones)
+            let (lo, hi) = (420.0 + 380.0 * d[2], 1700.0 + 1300.0 * d[3]);
+            let one = click(lo, hi, 0.009, own + i);
+            lay(&mut x, &one, t, if i == 0 { 1.0 } else { 0.62 * (1.0 - u) });
+            t += pace * (0.9 + 0.2 * dice(own + 20 + i, 1)[0]);
+        }
+        x
     })
 }
 
@@ -133,7 +126,7 @@ pub(super) fn laugh(n: usize, ha: f64, seed: u64) -> Wide {
         );
         let mut x = Vec::new();
         for i in 0..times {
-            super::tools::lay(&mut x, &one, step * f64::from(i), dmath::pow(0.82, f64::from(i)));
+            lay(&mut x, &one, step * f64::from(i), dmath::pow(0.82, f64::from(i)));
         }
         x
     })
@@ -143,20 +136,20 @@ pub(super) fn laugh(n: usize, ha: f64, seed: u64) -> Wide {
 mod tests {
     use super::*;
 
-    /// They all say it, from everywhere, and the LÉ is louder than the O and begins when it should.
+    /// They clap together once, from everywhere, and it dies away by itself.
     #[test]
-    fn the_stands_say_ole_together() {
-        let (o, le) = (0.18, 0.6);
-        let x = ole(24, o, le, 5);
+    fn the_stands_clap() {
+        let x = applause(24, 0.8, 5);
         assert!(x.iter().flatten().all(|v| v.is_finite()));
         let rms = |a: f64, b: f64, c: usize| {
             let y = &x[(a * SRF) as usize..(b * SRF) as usize];
             (y.iter().map(|v| v[c] * v[c]).sum::<f64>() / y.len() as f64).sqrt()
         };
         for c in 0..2 {
-            assert!(rms(o + 0.05, o + 0.25, c) > 1.5 * rms(0.02, o - 0.02, c), "ear {c}");
+            assert!(rms(0.0, 0.08, c) > 1.5 * rms(0.2, 0.4, c), "ear {c}");
+            assert!(rms(0.2, 0.4, c) > 1.5 * rms(0.7, 0.8, c), "ear {c}");
         }
-        assert!(x[0][0].abs() < 0.01 && x[x.len() - 1][1].abs() < 0.01);
+        assert!(x[x.len() - 1][1].abs() < 0.01);
         for y in [ooh(18, 0.9, 3), aww(14, 0.9, 3), laugh(16, 0.17, 3)] {
             let top = y.iter().flatten().fold(0.0f64, |m, v| m.max(v.abs()));
             assert!((top - 1.0).abs() < 1e-9);

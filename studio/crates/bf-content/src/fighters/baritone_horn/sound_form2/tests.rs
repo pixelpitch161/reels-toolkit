@@ -200,7 +200,7 @@ fn a_pass_is_a_bar_and_the_enemy_has_the_last_note() {
                 "{key} {mode} {n}"
             );
             assert!((55..=88).contains(&midi(owed[0])), "on its own instrument");
-            assert_eq!(named(&p, "ole").filter(|c| c.t >= t).count(), 1);
+            assert_eq!(named(&p, "clap").filter(|c| c.t >= t).count(), 1);
         }
     }
 }

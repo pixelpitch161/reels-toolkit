@@ -3,7 +3,6 @@
 use bf_core::event::Event;
 use bf_picture::camera::V3;
 use bf_picture::img::Img;
-use bf_picture::look::DrawnBall;
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
@@ -101,8 +100,6 @@ pub(super) struct Ole {
     pub(super) cape: Cape,
     temper: Temper,
     roses: Vec<Rose>,
-    /// When the crowd says it, and on which side of the picture.
-    oles: Vec<(f64, f64)>,
     /// He is thrown: from when, from where, to where, till when.
     tosses: Vec<Toss>,
     /// His rose, when he lost.
@@ -190,21 +187,6 @@ impl Act for Ole {
                 if let Some(q) = self.passes.last_mut() {
                     q.crash = Some(e.t);
                 }
-            }
-            "bh_ole" => {
-                let side = self
-                    .passes
-                    .iter()
-                    .rev()
-                    .find_map(|q| q.crash.and(q.lock))
-                    .map_or(1.0, |l| {
-                        if l.e[0] * RIGHT[0] + l.e[1] * RIGHT[1] >= 0.0 {
-                            1.0
-                        } else {
-                            -1.0
-                        }
-                    });
-                self.oles.push((e.t, side));
             }
             "bh_rose" => self.roses.push(Rose {
                 t: e.t,
@@ -458,15 +440,6 @@ impl Act for Ole {
 
     fn shadows(&self, s: &Scene<'_>) -> Vec<[V3; 4]> {
         self.cape.at(s.t).map_or_else(Vec::new, |n| n.casts())
-    }
-
-    fn after(&self, s: &Scene<'_>, arr: &mut Img<f32>, _drawn: &[DrawnBall]) {
-        if s.t >= s.p.t_ko {
-            return;
-        }
-        if let Some(&(t, side)) = self.oles.iter().rev().find(|o| s.t >= o.0) {
-            floor::word(s, t, side, arr);
-        }
     }
 
     fn shake(&self, e: &Event) -> Option<f64> {

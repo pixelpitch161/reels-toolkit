@@ -435,11 +435,10 @@ fn crash(p: &mut Plan, s: &Pass, bar: usize, t: f64, post: bool) {
         clonk(p, t + 0.86 * q, 5, 0.08);
     }
     if let Some(ole) = s.ole {
-        // (the stands are fuller every time; the LÉ is on the beat)
-        let o = (0.36 * q).min(0.17);
-        let n = 12 + 2 * s.rung.clamp(1, 12) as usize;
-        let x = crowd::ole(n, o, 0.62, 600 + s.rung as u64);
-        p.stands("ole", ole - o, x, 0.42 + 0.02 * s.rung.clamp(1, 12) as f64);
+        // (the stands are fuller every time)
+        let fuller = s.rung.clamp(1, 12);
+        let x = crowd::applause(12 + 2 * fuller as usize, 0.8, 600 + s.rung as u64);
+        p.stands("clap", ole, x, 0.58 + 0.02 * fuller as f64);
     }
     if s.rung == 11 {
         for j in 0..7 {

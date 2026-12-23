@@ -25,6 +25,9 @@ EUPHONIUM) stays as it was for the fights that have it; the roster keeps those n
 
 ## OLÉ!
 
+The name is on the banner only. Nobody says anything during a move: Aedan, Dec 23, "I don't want the fighters to 'speak' during
+their attacks or moves". A written and a shouted OLÉ! were in the first build and are gone.
+
 One pass is one bar; every crash lands on beat 1 or 3. In beats from LOCK (always an even beat of the fight):
 
 | Beat | | |
@@ -36,7 +39,7 @@ One pass is one bar; every crash lands on beat 1 or 3. In beats from LOCK (alway
 | 1.5 | **YANK** | the cloth has held it on an arc round him (0, 45 or 90 degrees), and lets it go. Hit 1 |
 | 2 | **CRASH** | the ropes, on the missing note. Hit 2. In a corner post: DONG, the horns stick and twang |
 | 2.25 | **FREE** | it shakes its head |
-| 3 | **OLÉ!** | the crowd |
+| 3 | **APPLAUSE** | the stands clap (no word, written or shouted) |
 
 C is 1 (a short pass, 4 beats from crash to crash), 2 (the first pass) or 4 (a long one, 8 beats). He stands 1.45 units beside
 the lane, on the side away from the camera, so that cloth and enemy are in front of him. The lane is the best of 24
@@ -113,7 +116,7 @@ from rung 9 it mostly goes straight to 11, and the second POINT TAKEN goes to ru
 | 8 | the missing note: **BLOOM**, a rose of 236 by 185 pixels, the enemy in its heart, two green leaves, him between them. Held a full beat: no number, no word, no spark on it |
 | 9 | the petals snap shut like a fist |
 | 9.25 | and spit it out |
-| 9.5 | the far post (130). OLÉ! |
+| 9.5 | the far post (130). Applause |
 | 10.5 | over. The canvas lies back creased, wine with a gold border, to the end of the video |
 
 ## The ends

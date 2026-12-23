@@ -1,14 +1,13 @@
-//! What a pass leaves in the ring: the crash in the ropes with its stars, the DONG of a corner post, the crowd's OLÉ! one beat later,
-//! and the small roses that fall from the stands and stay on the floor.
+//! What a pass leaves in the ring: the crash in the ropes with its stars, a corner post that rings, and
+//! the small roses that fall from the stands and stay on the floor.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_picture::camera::V3;
-use bf_picture::font;
 use bf_picture::img::Img;
 use bf_picture::scene::{POST, POST_H};
 
 use super::act::Scene;
-use super::draw::{GOLD, INK, P2, W2, WHITE, lerp, lerp_p, polar, pop, put, px, rnd, round, ss};
+use super::draw::{GOLD, INK, P2, W2, WHITE, lerp, lerp_p, polar, put, px, rnd, round};
 use super::ole::Pass;
 use super::temper::{give, points, star, stroke};
 use super::wear::{lying_rose, small_rose};
@@ -169,62 +168,4 @@ pub(super) fn rope_give(q: &Pass, side: usize, y: f64, t: f64, u: &[f64], disp: 
         let k = (v - along) / 0.17;
         *d += deep * dmath::exp(-k * k);
     }
-}
-
-/// OLÉ! out of the stands on the side the crash was, a letter after the other, small: the crowd says it, not the ring.
-pub(super) fn word(s: &Scene<'_>, at: f64, side: f64, arr: &mut Img<f32>) {
-    let age = s.t - at;
-    let long = 1.35 * s.beat;
-    if !(0.0..long).contains(&age) {
-        return;
-    }
-    let (cx, y0) = (180.0 + side * 118.0, 146.0);
-    let turn = side * 0.30;
-    const TEXT: [char; 4] = ['O', 'L', 'E', '!'];
-    for (i, ch) in TEXT.into_iter().enumerate() {
-        let a = age - 0.045 * i as f64;
-        if a <= 0.0 {
-            continue;
-        }
-        let up = pop(a / 0.16);
-        let off = ss(long - 0.16, long, age);
-        // a wave goes through it, as through a crowd
-        let wave = 2.4 * dmath::sin(TAU * (a * 2.2 - 0.12));
-        let x = (i as f64 - 1.5) * 13.0;
-        let p = (
-            cx + x * dmath::cos(turn),
-            y0 + x * dmath::sin(turn) + 12.0 * (1.0 - up) - wave + 10.0 * off,
-        );
-        if up * (1.0 - off) > 0.35 {
-            letter(arr, ch, p, i == 2);
-        }
-    }
-}
-
-/// One letter two pixels thick, gold on ink; `acute` puts its accent on.
-fn letter(arr: &mut Img<f32>, ch: char, c: P2, acute: bool) {
-    let Some(rows) = font::glyph(ch) else { return };
-    let (x0, y0) = ((c.0 - 5.0).round() as i64, (c.1 - 7.0).round() as i64);
-    let mut on: Vec<(i64, i64)> = Vec::new();
-    for (y, row) in rows.iter().enumerate() {
-        for (x, _) in row.iter().enumerate().filter(|b| *b.1) {
-            on.push((x as i64, y as i64));
-        }
-    }
-    if acute {
-        on.extend([(3, -3), (2, -2)]);
-    }
-    let mut each = |grow: i64, dy: i64, col: &dyn Fn(i64) -> V3| {
-        for &(x, y) in &on {
-            for v in -grow..2 + grow {
-                for u in -grow..2 + grow {
-                    let y = y * 2 + v;
-                    put(arr, x0 + x * 2 + u, y0 + y + dy, col(y), 1.0);
-                }
-            }
-        }
-    };
-    each(1, 1, &|_| INK);
-    each(1, 0, &|_| INK);
-    each(0, 0, &|y| if y < 5 { GOLD[4] } else { GOLD[3] });
 }

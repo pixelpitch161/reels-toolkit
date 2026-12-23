@@ -397,8 +397,7 @@ fn rose(p: &mut Plan, s: &Scene) {
     }
     if let Some(t) = s.at("ole") {
         // (not over the DONG)
-        let (o, t) = ((0.36 * q).min(0.17), t.max(post + 0.75 * q));
-        p.stands("ole", t - o, crowd::ole(36, o, 0.85, 141), 0.36);
+        p.stands("clap", t.max(post + 0.75 * q), crowd::applause(36, 1.1, 141), 0.66);
     }
 }
 

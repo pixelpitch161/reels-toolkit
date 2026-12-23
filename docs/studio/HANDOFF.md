@@ -1258,6 +1258,7 @@ reworked Baritone; a fight with `forms = [1, n]`, or without `rework`, is the Ba
   `shared/panels.rs::baritone_cape`, and its name is rose (gold for its WINS!), only from form 2 on.
 - **The sound** is `sound_form2.rs` and `sound_form2/`: the horn plays the refrain of the Toreador's song (Bizet, 1875,
   so free to use) in the fight's key and stops one note short; the crash is that note. The band steps back while it does.
+  The stands clap, gasp and laugh; nobody shouts or writes a word (Dec 23: no fighter speaks during its attacks or moves).
 - **Balance (ground rule 9).** `ballfight pairs --only "BARITONE HORN" --dmg 0.45 --seeds 12`: it wins 64% of its fights at
   `TUNE` 2.25 and `FRAIL` 2.4, 2% end without a K.O., the K.O. comes at 36.5 s. The Violin (4%), the Bass Recorder, the
   Clarinet, the Oboe and the Snare Drum (21%) beat it most; Auto-balance evens the Violin, the Trombone, the Piano and
