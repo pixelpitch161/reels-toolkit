@@ -23,6 +23,7 @@ mod can;
 mod cones;
 mod dad;
 mod gear;
+mod grandma;
 mod hung;
 /// The Vibraphone's drawing kit: places on the picture, eases, chance.
 #[path = "../vibraphone/draw.rs"]
@@ -44,6 +45,7 @@ use can::{Can, On, Paper, Seen};
 use cones::Cones;
 use dad::Dad;
 use gear::Held;
+use grandma::GrandmasTurn;
 use hung::Hung;
 use kit::{lerp, lerp2, pop, ss};
 use standard::Standard;
@@ -84,6 +86,7 @@ pub(super) struct Party {
     hung: Hung,
     standard: Standard,
     your_turn: YourTurn,
+    grandma: GrandmasTurn,
 }
 
 impl Party {
@@ -103,9 +106,10 @@ impl Party {
             me.hung.read(e);
             me.standard.read(e);
             me.your_turn.read(e);
+            me.grandma.read(e);
         }
         me.dad.finish(&me.poses, p.show.grid.t_reassemble);
-        let acts: [&mut dyn Act; 2] = [&mut me.standard, &mut me.your_turn];
+        let acts: [&mut dyn Act; 3] = [&mut me.standard, &mut me.your_turn, &mut me.grandma];
         for a in acts {
             a.finish(p, k, &me.poses);
         }
@@ -113,8 +117,8 @@ impl Party {
     }
 
     /// Its turns, in the order they are asked.
-    fn all(&self) -> [&dyn Act; 2] {
-        [&self.standard, &self.your_turn]
+    fn all(&self) -> [&dyn Act; 3] {
+        [&self.standard, &self.your_turn, &self.grandma]
     }
 
     /// The turns that are on at `t`: from the bell until the hit that ends the fight, and then as long as each needs to clear

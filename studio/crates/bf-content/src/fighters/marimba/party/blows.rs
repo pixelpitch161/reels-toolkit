@@ -35,13 +35,27 @@ pub(super) const SLIDER: i64 = 12;
 pub(super) const WRAP: i64 = 20;
 pub(super) const OWN_FACE: i64 = 21;
 pub(super) const OWN_HEAD: i64 = 22;
+pub(super) const GRANDMA: i64 = 23;
 pub(super) const POSTS: i64 = 24;
+pub(super) const SLIPPER: i64 = 25;
+pub(super) const CORNER: i64 = 26;
 
 /// Whether it is a full whack on the enemy.
 pub(super) fn on_enemy(what: i64) -> bool {
     matches!(
         what,
-        ENEMY | BURST | BACKHAND | OPEN_EYES | OFF_ROPE | SLIDER | OWN_FACE | OWN_HEAD | POSTS
+        ENEMY
+            | BURST
+            | BACKHAND
+            | OPEN_EYES
+            | OFF_ROPE
+            | SLIDER
+            | OWN_FACE
+            | OWN_HEAD
+            | POSTS
+            | GRANDMA
+            | SLIPPER
+            | CORNER
     )
 }
 
@@ -112,6 +126,8 @@ impl Hits {
                 self.dents.push((e.t, 0.17));
                 self.tap(e.t, [e.f(4), e.f(5)], 11.0);
             }
+            // (the mallet flies by the Dad: nobody has whacked him)
+            "mb_dad" if matches!(e.i(6), 1 | 2) => self.tap(e.t, [e.f(4), e.f(5)], 25.0),
             "mb_burst" => self.bursts.push(e.t),
             "mb_slam" => {
                 self.dents.push((e.t, 0.3));
@@ -133,6 +149,7 @@ impl Hits {
         let (dent, n, fast) = match b.what {
             BURST => (0.62, 54, 5.2),
             OWN_HEAD => (0.66, 34, 3.6),
+            GRANDMA => (0.8, 70, 5.4),
             WRAP => (0.24, 0, 0.0),
             w if on_enemy(w) => (0.46, 14, 2.6),
             ABOVE => (0.2, 9, 1.8),
@@ -240,6 +257,14 @@ impl Hits {
     /// enemy flies out of a burst's.
     pub(super) fn star_depth(&self, s: &Scene<'_>) -> f64 {
         let near = s.depth(0).min(s.depth(1)) - 0.045;
+        if self
+            .whacks
+            .iter()
+            .any(|b| b.what == GRANDMA && (0.0..0.6).contains(&(s.t - b.t)))
+        {
+            // (it goes round and round the beam: nothing may hide that)
+            return s.depth(1 - s.k) + 0.04;
+        }
         match last(&self.whacks, s.t, |b| b.t) {
             Some(b) if s.t < b.t + marks::STAR + 0.1 && b.what != FOUR => {
                 if b.what == BURST && s.t > b.t + 0.1 {
@@ -268,6 +293,8 @@ impl Hits {
             POST => s.px(b.at, 0.8 * POST_H),
             OWN_HEAD => return back_of_head(s, b.t, 20.0),
             DAD => s.px(b.at, 0.9),
+            SLIPPER | CORNER => return s.px(b.at, DOWN),
+            GRANDMA => return s.px(b.at, DOWN + q.foe_z),
             FLOOR => s.px(b.at, 0.1),
             _ => s.px(s.was(1 - s.k, b.t), DOWN + q.foe_z),
         };
@@ -285,6 +312,8 @@ impl Hits {
             let r = match b.what {
                 BURST => 62.0,
                 OWN_HEAD => 50.0,
+                GRANDMA => 66.0,
+                SLIPPER => 44.0,
                 WRAP => 22.0,
                 OWN_FACE => 30.0,
                 w if on_enemy(w) => 38.0,
@@ -305,7 +334,7 @@ impl Hits {
                     sd,
                 );
             }
-            if b.what == BURST {
+            if matches!(b.what, BURST | GRANDMA) {
                 // a second one opens out of the first
                 marks::impact(on, c, 1.25 * r, (age - 0.09).min(age), sd + 1);
             }
@@ -335,6 +364,7 @@ impl Hits {
                 FLOOR => (14, 1.35, 1.6),
                 BURST => (20, 2.3, 3.0),
                 OWN_HEAD => (16, 1.7, 2.2),
+                GRANDMA => (20, 2.1, 3.2),
                 ABOVE => (12, 1.3, 1.3),
                 w if on_enemy(w) => (11, 1.3, 1.5),
                 _ => (0, 0.0, 0.0),

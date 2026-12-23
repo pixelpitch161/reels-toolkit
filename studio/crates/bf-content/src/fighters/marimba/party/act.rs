@@ -22,7 +22,6 @@ use super::kit::{P2, W2, deep, lerp, lerp2, ppu, px};
 pub(super) const IDLE: i64 = 0;
 pub(super) const NO_PEEKING: i64 = 1;
 pub(super) const YOUR_TURN: i64 = 2;
-#[allow(dead_code)]
 pub(super) const GRANDMAS_TURN: i64 = 3;
 #[allow(dead_code)]
 pub(super) const EVERYBODYS_TURN: i64 = 4;
