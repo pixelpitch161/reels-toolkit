@@ -598,8 +598,11 @@ fx.paper().poly(&star(2.1), INK, 1.0).poly(&star(1.9), RED, 1.0);
   a whole may get brighter or darker by at most 8 levels of 255 from one frame to the next (`--check` says it). A big light grows
   over three or four frames; a long one runs out with the thing that gives it, as HIGH C's beam does. A show cannot move the
   camera, and it should not feel as if it did.
-- No words, no names, no numbers. The page has the special's name and the damage; the owner wants no landing words and no name
-  tags.
+- **Nobody speaks.** The owner, on 23 December: "I don't want the fighters to "speak" during their attacks or moves." So no
+  speech bubble, no written line, no spoken or shouted word, no stamp, sign or tag with letters on it: say it with a picture
+  (ENGLISH HORN's stamps are a cup of tea and a curled horn, each crossed out). Only MIC keeps the words it sings, because he
+  picked them himself.
+- No names, no numbers either. The page has the special's name and the damage.
 - No ring, ropes, crowd, stage or lamps of a hall. This is a page of music on a desk: things fall on it, grow out of it, are
   printed on it.
 - No red light or red star for a blow at the enemy: red says "that was one of its own".

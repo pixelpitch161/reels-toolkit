@@ -109,7 +109,7 @@ const AIM_CONE: [f64; 5] = [105.0, 16.0, 0.82, 0.82, 1.25];
 /// round it.
 const HIT_CONE: [[f64; 5]; 2] = [[112.0, 26.0, 0.88, 0.88, 1.25], [98.0, 28.0, 0.76, 0.82, 1.34]];
 /// How much of the night's own light the darkest cones leave outside them, a special's and the K.O.'s: the paper and the
-/// hands there stay readable in violet, however little of the lamp they get.
+/// glasses there stay readable in violet, however little of the lamp they get.
 const NIGHT: f64 = 0.95;
 /// What a cone opens to once the blow has had its effect, and when it starts to and how long it takes (seconds after the
 /// turn's last hit, r02 3.8).

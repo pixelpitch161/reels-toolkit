@@ -1,74 +1,28 @@
 //! What stands and lies along the counter's front, before the page: where each thing has its place, and the drawing of
-//! them, the nearest first. The places are always the same; who sits there tonight (whose skin and sleeve a hand has)
-//! and what is in the glasses goes by the match's seed.
+//! them, the nearest first. The places are always the same; what is in the glasses goes by the match's seed.
 
 use super::super::lit::{World, hash2};
-use super::hands::{Hand, Pose, Sleeve};
 use super::life::Life;
 use super::small::Small;
 use super::spill::Spill;
-use super::{Cam, Layer, Rgb, SMALL, glasses, hands, hx, small};
+use super::{Cam, Layer, Rgb, SMALL, glasses, hx, small};
 use bf_core::dmath;
 
-/// The regulars' hands, from the middle of the counter outward.
-pub(super) const HANDS: [Hand; 5] = [
-    Hand {
-        at: (420.0, 860.0),
-        turn: 0.12,
-        left: true,
-        skin: 0,
-        pose: Pose::Rest,
-        sleeve: Sleeve::Plaid([hx(0xA8_1E_30), hx(0x4A_10_20), hx(0xFF_B0_50)]),
-        ring: false,
-        watch: false,
-    },
-    Hand {
-        at: (712.0, 886.0),
-        turn: -0.05,
-        left: false,
-        skin: 2,
-        pose: Pose::Rest,
-        sleeve: Sleeve::Plain(hx(0x2C_46_78), hx(0x3A_5A_94), Some(hx(0xE0_A0_40)), None),
-        ring: true,
-        watch: false,
-    },
-    Hand {
-        at: (1028.0, 866.0),
-        turn: -0.16,
-        left: false,
-        skin: 1,
-        pose: Pose::Flat,
-        sleeve: Sleeve::Plain(hx(0xE8_E0_E8), hx(0xFF_F6_E8), None, Some(hx(0xFF_C8_40))),
-        ring: false,
-        watch: true,
-    },
-    Hand {
-        at: (84.0, 868.0),
-        turn: 0.10,
-        left: false,
-        skin: 3,
-        pose: Pose::Flat,
-        sleeve: Sleeve::Striped(hx(0xF4_EA_D8), hx(0x24_38_6E)),
-        ring: false,
-        watch: false,
-    },
-    Hand {
-        at: (1428.0, 872.0),
-        turn: -0.10,
-        left: true,
-        skin: 0,
-        pose: Pose::Rest,
-        sleeve: Sleeve::Plain(hx(0x14_7A_6A), hx(0x1C_A0_8A), Some(hx(0xFF_E0_8A)), None),
-        ring: false,
-        watch: false,
-    },
-];
-/// How far down its arm a hand's elbow lies: the arm darkens toward it as the light there does.
-const ELBOW: f64 = 280.0;
 /// The mugs: where each stands and how its handle is turned from the left.
-const MUGS: [((f64, f64), f64); 2] = [((556.0, 852.0), 0.5), ((1312.0, 850.0), dmath::PI - 0.4)];
+const MUGS: [((f64, f64), f64); 4] = [
+    ((556.0, 852.0), 0.5),
+    ((1312.0, 850.0), dmath::PI - 0.4),
+    ((1012.0, 850.0), dmath::PI + 0.35),
+    ((98.0, 850.0), -0.3),
+];
 /// The short glasses: where each stands.
-pub(super) const SHORTS: [(f64, f64); 3] = [(916.0, 844.0), (208.0, 846.0), (1142.0, 846.0)];
+pub(super) const SHORTS: [(f64, f64); 5] = [
+    (916.0, 844.0),
+    (208.0, 846.0),
+    (1142.0, 846.0),
+    (712.0, 848.0),
+    (412.0, 846.0),
+];
 /// The light the lamp throws through a drink onto the wood beside it: where it lies from the glass, its half axes, how
 /// strong it is, and its colour in a mug and in a short glass.
 const THROUGH: ((f64, f64), (f64, f64), f64) = ((10.0, -19.0), (40.0, 26.0), 0.5);
@@ -101,17 +55,6 @@ const SMALLS: [(Small, (f64, f64), f64); 15] = [
 pub(super) fn draw(layer: &mut Layer, cam: &Cam, w: &World, life: &Life, spill: Option<&Spill>) {
     let seed = w.d.m().seed;
     let tint = |at: (f64, f64)| w.tint(at.0 / SMALL, at.1 / SMALL);
-    for (i, place) in HANDS.iter().enumerate() {
-        let guest = &HANDS[tonight(seed, i, HANDS.len())];
-        let hand = Hand {
-            skin: guest.skin,
-            sleeve: guest.sleeve,
-            ..*place
-        };
-        let (does, up) = life.hand(i);
-        let on = (&tint(hand.at), &tint((hand.at.0, hand.at.1 + ELBOW)));
-        hands::draw(layer, cam, &hand, does, up, on);
-    }
     for (at, turn) in MUGS {
         glasses::mug(layer, cam, at, 0.0, turn, &tint(at), life.drift());
     }

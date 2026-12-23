@@ -486,8 +486,6 @@ impl<'a> World<'a> {
             }
         }
         Tint {
-            from: norm3(sub3(self.key, q)),
-            pool,
             amb,
             key: self.mood.key.map(|c| c * pool * cone),
         }
@@ -712,10 +710,6 @@ fn lights(d: &Draw, standing: &[PageBall], dim: f64, struck: &Struck) -> (Vec<Em
 /// The light on a thing as a painter takes it ([`World::tint`]).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Tint {
-    /// Where the lamp's light comes from, a unit vector.
-    pub from: [f64; 3],
-    /// How much of the lamp reaches it, 0 to 1.
-    pub pool: f64,
     /// The colour of the room round it, and that of the lamp on it: multipliers a channel.
     pub amb: [f64; 3],
     pub key: [f64; 3],

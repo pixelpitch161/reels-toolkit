@@ -1,18 +1,17 @@
 //! The place round the page (r01 3.3 to 3.6): the counter of a soda bar at closing time, seen from straight above. The
-//! page of music lies on its varnished boards; behind it stand the bottles, before it glasses, coins, caps, a die and
-//! the regulars' hands, along its front edge a brass lip and a tube of neon, half in each side's colour, and below that
-//! the floor in the dark with the stools.
+//! page of music lies on its varnished boards; behind it stand the bottles, before it glasses, coins, caps and a die,
+//! along its front edge a brass lip and a tube of neon, half in each side's colour, and below that the floor in the
+//! dark with the empty stools. Nobody is seen there: the owner wants no hands.
 //!
 //! - [`Stands`] draws what stands and lies on the counter, before anything else of the frame, front to back, each pixel
 //!   once; and the shadows it throws. The lit page pass ([`World::backdrop`]) takes those pixels as they are and lights
 //!   the others: the page itself, and off it the [`Ground`]: the wall, the boards, the sheets under the page, the
 //!   counter's edge and the floor.
-//! - What stands is no picture laid on: a bottle or a glass is a solid ([`turned`]), a hand a height field ([`hands`]),
-//!   leaning away from the frame's middle as the near camera sees it, lit from the lamp in a few tones ([`tone`]), with a
-//!   dark outline.
-//! - Nothing stands dead: the hands drum and the drinks ring on the beat, and a blow has the small things hop ([`life`]).
-//!   At the K.O. a glass goes over and its fizz runs out over the page ([`spill`]), and the regulars slam theirs down
-//!   round the winner ([`cheers`]).
+//! - What stands is no picture laid on: a bottle or a glass is a solid ([`turned`]), leaning away from the frame's
+//!   middle as the near camera sees it, lit from the lamp in a few tones ([`tone`]), with a dark outline.
+//! - Nothing stands dead: the drinks ring on the beat, and a blow has the small things hop ([`life`]). At the K.O. a
+//!   glass goes over and its fizz runs out over the page ([`spill`]), and four full ones come sliding down the counter
+//!   to the winner ([`cheers`]).
 //!
 //! Lengths here are the look critic's own: half a page unit each ([`SMALL`]), a height up from the counter. He painted
 //! them for a camera half as near, so everything has the size on the screen that he gave it.
@@ -25,7 +24,6 @@ mod cheers;
 mod front;
 mod glasses;
 mod ground;
-mod hands;
 mod life;
 mod motes;
 mod small;
@@ -38,7 +36,7 @@ mod wood;
 pub(super) use self::ground::Ground;
 pub(super) use self::motes::motes;
 
-/// Whether the counter is a bar's: with its bottles, glasses, small things, hands, stools and the tube along its edge.
+/// Whether the counter is a bar's: with its bottles, glasses, small things, stools and the tube along its edge.
 /// Without them it is a bare counter, and everything else about the light and the page stays as it is.
 pub(crate) const BAR: bool = true;
 

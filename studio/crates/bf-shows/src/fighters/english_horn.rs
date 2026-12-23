@@ -6,7 +6,8 @@
 //!   glides on; each cygnet gives it a peck in passing.
 //! - LV2, RIVER OF TUONELA (wave): a dark river flows across the enemy side.
 //! - LV3, STILL WATER (trap): a still pool forms under a ball and bursts next turn.
-//! - LOW, NEITHER ENGLISH NOR A HORN (crash): stamps, then a drop from above on one ball.
+//! - LOW, NEITHER ENGLISH NOR A HORN (crash): a wooden stamp prints what it is not, in pictures: a cup of tea crossed
+//!   out, a curled horn crossed out. Then its own black bell takes aim and stamps the ball: a seal with swans round it.
 
 use bf_picture::page::strike::geom::{
     P, PI, TAU, along, along_path, angle, bump, cos, dist, ei, eio, eo, lerp, off, polar, pop, ring, rnd, rnd2, seg,
@@ -1026,156 +1027,133 @@ fn tides(fx: &mut Fx, s: &Strike) {
 
 // ---- NEITHER ENGLISH NOR A HORN
 
-/// The strokes a stamp's letter is cut in, in a box from (0, 0) at its top left to (1, 1).
-fn letter(c: char) -> &'static [&'static [P]] {
-    match c {
-        'A' => &[&[(0.0, 1.0), (0.5, 0.0), (1.0, 1.0)], &[(0.2, 0.64), (0.8, 0.64)]],
-        'B' => &[&[
-            (0.7, 0.48),
-            (0.95, 0.25),
-            (0.7, 0.0),
-            (0.0, 0.0),
-            (0.0, 1.0),
-            (0.72, 1.0),
-            (1.0, 0.75),
-            (0.72, 0.48),
-            (0.0, 0.48),
-        ]],
-        'E' => &[
-            &[(0.95, 0.0), (0.0, 0.0), (0.0, 1.0), (0.95, 1.0)],
-            &[(0.0, 0.5), (0.75, 0.5)],
-        ],
-        'G' => &[&[
-            (1.0, 0.18),
-            (0.75, 0.0),
-            (0.25, 0.0),
-            (0.0, 0.25),
-            (0.0, 0.75),
-            (0.25, 1.0),
-            (0.75, 1.0),
-            (1.0, 0.8),
-            (1.0, 0.55),
-            (0.6, 0.55),
-        ]],
-        'H' => &[
-            &[(0.0, 0.0), (0.0, 1.0)],
-            &[(1.0, 0.0), (1.0, 1.0)],
-            &[(0.0, 0.5), (1.0, 0.5)],
-        ],
-        'I' => &[&[(0.5, 0.0), (0.5, 1.0)]],
-        'L' => &[&[(0.1, 0.0), (0.1, 1.0), (0.95, 1.0)]],
-        'N' => &[&[(0.0, 1.0), (0.0, 0.0), (1.0, 1.0), (1.0, 0.0)]],
-        'O' => &[&[
-            (0.25, 0.0),
-            (0.75, 0.0),
-            (1.0, 0.25),
-            (1.0, 0.75),
-            (0.75, 1.0),
-            (0.25, 1.0),
-            (0.0, 0.75),
-            (0.0, 0.25),
-            (0.25, 0.0),
-        ]],
-        'R' => &[
-            &[
-                (0.0, 1.0),
-                (0.0, 0.0),
-                (0.72, 0.0),
-                (1.0, 0.25),
-                (0.72, 0.5),
-                (0.0, 0.5),
-            ],
-            &[(0.5, 0.5), (1.0, 1.0)],
-        ],
-        'S' => &[&[
-            (1.0, 0.16),
-            (0.75, 0.0),
-            (0.25, 0.0),
-            (0.0, 0.22),
-            (0.25, 0.47),
-            (0.75, 0.53),
-            (1.0, 0.78),
-            (0.75, 1.0),
-            (0.25, 1.0),
-            (0.0, 0.84),
-        ]],
-        'T' => &[&[(0.0, 0.0), (1.0, 0.0)], &[(0.5, 0.0), (0.5, 1.0)]],
-        _ => &[],
-    }
-}
-
 /// Where the last stamp comes down: on the ball it hits.
 fn middle(s: &Strike) -> P {
     s.blows.first().map_or(s.spot(), |b| b.at)
 }
 
-/// The two square stamps: what each says in its two rows, where it comes down, and how it is turned.
-fn squares(s: &Strike) -> [([&'static str; 2], P, f64); 2] {
+/// What the wooden stamp says it is not, without a word: each a small picture, crossed out.
+#[derive(Clone, Copy)]
+enum Not {
+    /// English: a cup of tea.
+    Tea,
+    /// A horn: one curled up, with its bell.
+    Horn,
+}
+
+/// The wooden stamp's two prints: what each says, where it comes down, and how it is turned.
+fn squares(s: &Strike) -> [(Not, P, f64); 2] {
     let aim = s.aim.unwrap_or(s.to);
     let at = |u: f64, y: f64| {
         let p = along(s.me, aim, u);
-        (p.0, (p.1 + y).clamp(2.6, s.page.1 - 2.6))
+        (p.0, (p.1 + y).clamp(2.8, s.page.1 - 2.8))
     };
-    [
-        (["NOT", "ENGLISH"], at(0.44, -2.6), -0.14),
-        (["NOT A", "HORN"], at(0.48, 2.6), 0.1),
-    ]
+    [(Not::Tea, at(0.42, -2.7), -0.14), (Not::Horn, at(0.5, 2.7), 0.1)]
 }
 /// When each comes down, beats from the one.
 const DOWN: [f64; 2] = [-3.0, -2.0];
-/// When the square stamp is out of the picture again.
+/// When the wooden stamp is out of the picture again.
 const LEFT: f64 = DOWN[1] + 1.2;
-/// Half how wide and how high the square stamps are.
-const SQUARE: P = (3.9, 1.75);
+/// Half how wide and how high the wooden stamp is.
+const SQUARE: P = (2.6, 2.4);
+/// The black ink the two pictures are printed in; what crosses them out is red ([`STAMP`]).
+const BLACK: Col = hex(0x2a1f33);
 
-/// The prints there are by now: the two squares, and the seal round the ball.
+/// A cup of tea on its saucer, steaming, or a curled horn, in a box from -1.3 to 1.3 that `q` lays on the page.
+fn picture(pen: &mut bf_picture::page::strike::Pen<'_>, what: Not, turned: f64, q: impl Fn(f64, f64) -> P) {
+    let a = 0.9;
+    match what {
+        Not::Tea => {
+            let bowl: Vec<P> = smooth(
+                &[
+                    (-1.05, -0.28),
+                    (-0.98, 0.25),
+                    (-0.62, 0.72),
+                    (0.02, 0.78),
+                    (0.4, 0.62),
+                    (0.7, 0.2),
+                    (0.76, -0.28),
+                ],
+                4,
+            )
+            .into_iter()
+            .map(|p| q(p.0, p.1))
+            .collect();
+            pen.poly(&bowl, BLACK, a)
+                .arc(q(0.8, 0.1), 0.36, 0.2, turned - 1.45, turned + 1.5, BLACK, a)
+                .line(q(-1.3, 1.02), q(1.0, 1.02), 0.2, BLACK, a);
+            for x in [-0.6, -0.12, 0.36] {
+                let steam: Vec<P> = smooth(&[(x, -0.5), (x + 0.16, -0.78), (x - 0.1, -1.02), (x + 0.06, -1.32)], 4)
+                    .into_iter()
+                    .map(|p| q(p.0, p.1))
+                    .collect();
+                pen.stroke(&steam, 0.15, 0.06, BLACK, a);
+            }
+        }
+        Not::Horn => {
+            pen.ring(q(-0.15, 0.0), 0.68, 0.24, BLACK, a);
+            // the pipe with its mouthpiece, over the top; and the bell, out of the bottom of the curl
+            pen.stroke(&[q(-0.1, -0.68), q(-0.8, -0.72), q(-1.24, -0.86)], 0.22, 0.14, BLACK, a)
+                .disc(q(-1.28, -0.88), 0.15, BLACK, a);
+            let bell = [(-0.15, 0.68), (0.4, 0.62), (0.78, 0.36), (1.12, -0.06)].map(|p| q(p.0, p.1));
+            pen.stroke(&smooth(&bell, 4), 0.24, 0.62, BLACK, a)
+                .line(q(0.68, -0.4), q(1.46, 0.18), 0.17, BLACK, a);
+        }
+    }
+}
+
+/// How many swans swim round the seal, and how far out.
+const SWANS: (u32, f64) = (8, 2.3);
+
+/// The prints there are by now: the two pictures crossed out, and the seal round the ball.
 fn prints(fx: &mut Fx, s: &Strike) {
-    for ((words, c, turned), down) in squares(s).into_iter().zip(DOWN) {
+    for ((what, c, turned), down) in squares(s).into_iter().zip(DOWN) {
         if s.b < down {
             continue;
         }
         let q = |x: f64, y: f64| off(c, turned, x, y);
         let mut pen = fx.paper();
-        let (w, h) = (SQUARE.0 - 0.3, SQUARE.1 - 0.25);
-        let frame = [q(-w, -h), q(w, -h), q(w, h), q(-w, h), q(-w, -h)];
-        pen.stroke(&frame, 0.17, 0.17, STAMP, 0.85);
-        for (row, word) in words.into_iter().enumerate() {
-            let n = word.chars().count() as f64;
-            let (step, size) = (0.94, (0.68, 1.05));
-            let y = -1.2 + 1.35 * row as f64;
-            for (i, l) in word.chars().enumerate() {
-                let x = (i as f64 - 0.5 * n) * step + 0.5 * (step - size.0);
-                for line in letter(l) {
-                    let pts: Vec<P> = line.iter().map(|p| q(x + p.0 * size.0, y + p.1 * size.1)).collect();
-                    pen.stroke(&pts, 0.23, 0.23, STAMP, 0.88);
-                }
-            }
-        }
+        picture(&mut pen, what, turned, |x, y| q(1.05 * x, 1.05 * y));
+        // (the sign everybody reads as no)
+        pen.ring(c, 1.98, 0.32, STAMP, 0.9)
+            .line(q(-1.36, 1.36), q(1.36, -1.36), 0.32, STAMP, 0.9);
     }
     if s.b < 0.0 {
         return;
     }
-    // what it is, all round the ball, like a notary's seal
+    // what it is, all round the ball, like a notary's seal: a swan
     let c = middle(s);
     let mut pen = fx.paper();
-    pen.ring(c, 3.15, 0.2, STAMP, 0.88).ring(c, 1.55, 0.12, STAMP, 0.88);
-    let words = "ALTO OBOE ALTO OBOE ";
-    let n = words.chars().count() as f64;
-    for (i, l) in words.chars().enumerate() {
-        let an = -PI + (i as f64 + 0.5) * TAU / n;
-        // (a letter stands on the inner ring, its head outward)
-        let q = |x: f64, y: f64| polar(c, an + (x - 0.5) * 0.24, lerp(2.86, 1.86, y));
-        for line in letter(l) {
-            let pts: Vec<P> = line.iter().map(|p| q(p.0, p.1)).collect();
-            pen.stroke(&pts, 0.19, 0.19, STAMP, 0.88);
-        }
-        if l == ' ' {
-            pen.disc(q(0.5, 0.5), 0.16, STAMP, 0.88);
-        }
+    pen.ring(c, 3.12, 0.2, STAMP, 0.88).ring(c, 1.55, 0.12, STAMP, 0.88);
+    for i in 0..36 {
+        let an = f64::from(i) * TAU / 36.0;
+        pen.poly(
+            &[polar(c, an - 0.05, 3.2), polar(c, an, 3.48), polar(c, an + 0.05, 3.2)],
+            STAMP,
+            0.88,
+        );
+    }
+    let (n, far) = SWANS;
+    for i in 0..n {
+        let an = -PI / 2.0 + f64::from(i) * TAU / f64::from(n);
+        // (each swims after the one before it, its head outward)
+        let q = |x: f64, y: f64| polar(c, an + x / far, far - y);
+        let way = an + PI / 2.0;
+        pen.oval(q(-0.08, 0.2), 0.52, 0.27, way, STAMP, 0.9)
+            .poly(&[q(-0.4, 0.3), q(-0.82, -0.12), q(-0.3, 0.0)], STAMP, 0.9)
+            .stroke(
+                &smooth(&[q(0.3, 0.16), q(0.52, -0.06), q(0.4, -0.3), q(0.5, -0.52)], 3),
+                0.17,
+                0.12,
+                STAMP,
+                0.9,
+            )
+            .disc(q(0.52, -0.52), 0.12, STAMP, 0.9)
+            .stroke(&[q(0.56, -0.52), q(0.84, -0.44)], 0.11, 0.03, STAMP, 0.9);
     }
 }
 
-/// A square rubber stamp seen from above, its rubber down, at `at`, turned by `turned`.
+/// The square rubber stamp seen from above, its rubber down, at `at`, turned by `turned`.
 fn square_stamp(fx: &mut Fx, at: P3, turned: f64, k: f64) {
     let (w, h) = SQUARE;
     let mut t = Tool::new(Place::facing(at, turned).scaled(k, k));
@@ -1190,23 +1168,23 @@ fn square_stamp(fx: &mut Fx, at: P3, turned: f64, k: f64) {
             hex(0xe3a558),
         )
         .flat();
-    for i in 0..4 {
-        let y = lerp(-0.7, 0.7, f64::from(i) / 3.0) * h;
+    for i in 0..5 {
+        let y = lerp(-0.76, 0.76, f64::from(i) / 4.0) * h;
         t.taper(&[(-w + 0.4, y), (w - 0.4, y + 0.08)], 0.04, 0.04, hex(0xb3702f))
             .flat();
     }
-    // the plate that says what it says, and the turned knob one holds it by
-    t.slab(
-        &[(-w + 0.45, -0.5), (-1.75, -0.5), (-1.75, 0.5), (-w + 0.45, 0.5)],
-        hex(0xf0cf6a),
-    )
-    .metal();
-    t.oval((0.45, 0.0), 1.42, 1.42, hex(0x7c4420))
-        .oval((0.45, 0.05), 1.12, 1.12, hex(0xa8602c))
+    // the turned knob one holds it by, and a brass corner on each side
+    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+        let p = |a: f64, b: f64| (x * (w - a), y * (h - b));
+        t.slab(&[p(0.0, 0.0), p(0.75, 0.0), p(0.0, 0.75)], hex(0xf0cf6a))
+            .metal();
+    }
+    t.oval((0.0, 0.0), 1.42, 1.42, hex(0x7c4420))
+        .oval((0.0, 0.05), 1.12, 1.12, hex(0xa8602c))
         .flat()
-        .oval((0.45, 0.1), 0.78, 0.78, hex(0xc67c3e))
+        .oval((0.0, 0.1), 0.78, 0.78, hex(0xc67c3e))
         .flat()
-        .oval((0.1, 0.45), 0.3, 0.2, hex(0xf6cf96))
+        .oval((-0.35, 0.45), 0.3, 0.2, hex(0xf6cf96))
         .flat();
     fx.tool(t);
 }
