@@ -954,6 +954,22 @@
    "pp": "ALTO CLARINET",
    "register": [43, 72],
    "idiom": "chalumeau"
+  },
+  {
+   "name": "SARRUSOPHONE",
+   "color": [92, 134, 0],
+   "dark": [36, 60, 4],
+   "corner": "red",
+   "view": [0, 16, 0],
+   "weapon": {"kind": "trex", "style": "trex", "name": "STOMP STOMP CHOMP"},
+   "abilities": {
+    "unlock1": {"name": "BABY TEETH", "kind": "hatchling", "every_bars": 5},
+    "unlock2": {"name": "STUCK IN AMBER", "kind": "amber", "every_bars": 6},
+    "low": {"name": "METEOR SNACK", "kind": "meteor"}
+   },
+   "pp": "SARRUSOPHONE",
+   "register": [25, 49],
+   "idiom": "bass"
   }
  ]
 }
