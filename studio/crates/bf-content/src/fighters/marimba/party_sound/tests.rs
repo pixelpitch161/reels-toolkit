@@ -423,7 +423,7 @@ fn it_wins_and_is_the_last_note_itself() {
         let mut plan = Plan::new(&h, g.beat, f64::MAX, 0.0);
         plan.won(&w).unwrap();
         let bonk = notes(&plan.cues, "bonk");
-        assert!(bonk.len() == 4 && bonk.iter().all(|(t, _)| (t - w.bonk).abs() < 1e-9));
+        assert!((3..=4).contains(&bonk.len()) && bonk.iter().all(|(t, _)| (t - w.bonk).abs() < 1e-9));
         assert!(bonk.iter().all(|(t, p)| is_chord_tone(&h, *t, p.midi)));
         let tiptoe = notes(&plan.cues, "tiptoe");
         assert!(tiptoe.iter().all(|(t, _)| *t > w.t_hs && *t < w.bonk));

@@ -270,19 +270,24 @@ impl Plan<'_> {
         .flatten()
         .collect();
         // everybody waits for it, whether it finds anybody or not
-        let slides = within.iter().any(|n| n.kind == "mb_slide" && int(n, 3) == 0);
+        let slides = within
+            .iter()
+            .find(|n| n.kind == "mb_slide" && int(n, 3) == 0)
+            .map(|n| n.t);
         for (i, &(w, hit)) in hits.iter().enumerate() {
-            if hit >= 0 && !slides && w > t0 + 0.2 * beat {
-                let (held, secs) = match kind {
-                    _ if hit == what::BURST => (HELD_LONG, BREATH),
-                    OPEN => (HELD, 0.75 * BREATH),
-                    // (one breath for all four)
-                    FOUR if i == 0 => (HELD, BREATH),
-                    FOUR => (HELD, w - hits[i - 1].0),
-                    _ => (HELD, BREATH),
-                };
-                self.breath(w, held, secs);
+            if hit < 0 || w <= t0 + 0.2 * beat {
+                continue;
             }
+            let (held, secs) = match kind {
+                _ if hit == what::BURST => (HELD_LONG, BREATH),
+                OPEN => (HELD, 0.75 * BREATH),
+                // (one breath for all four)
+                FOUR if i > 0 => (HELD, w - hits[i - 1].0),
+                _ => (HELD, BREATH),
+            };
+            // (nobody knows that it will slide)
+            let room = slides.filter(|t| *t < w).map_or(secs, |t| w - t);
+            self.breath(w, held, secs.min(room).max(0.05));
         }
         if kind == FOUR {
             // four sticks out of the bag
