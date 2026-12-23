@@ -22,14 +22,9 @@ use bf_picture::page::strike::{
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(kick).marks(pitch).hit(THUD),
-    lv2: Act::new(foul).marks(molehill).hit(THUD),
-    lv3: Act::new(dribble).hit(THUD),
-    low: Act::new(kick_ups).marks(studs).hit(Hit {
-        star: 0.6,
-        light: 0.2,
-        dust: 0.0,
-        ..Hit::FULL.in_col(SHOE_HI)
-    }),
+    lv2: Act::new(foul).marks(molehill).hit(KICKED),
+    lv3: Act::new(dribble).hit(KICKED),
+    low: Act::new(kick_ups).marks(studs).hit(KICKED),
     wears: None,
 };
 
@@ -38,6 +33,14 @@ const THUD: Hit = Hit {
     light: 0.25,
     dust: 0.4,
     ..Hit::FULL.in_col(SHOE_HI)
+};
+
+/// The specials' hits: they draw their own star ([`stars`]), for the shared one of a special has a frame of ink behind it.
+const KICKED: Hit = Hit {
+    star: 0.0,
+    light: 0.2,
+    dust: 0.0,
+    ..THUD
 };
 
 const SHOE: Col = hex(0xff7a1e);
@@ -72,6 +75,13 @@ fn struck(shot: &Shot) -> P {
         0.45
     };
     polar(touch, way, deep)
+}
+
+/// A star at every blow, where `at` says it lands; under the balls, where it hides nobody.
+fn stars(fx: &mut Fx, s: &Strike, r: f64, at: impl Fn(&Blow) -> P) {
+    for q in s.blows.iter().filter(|q| q.landed()) {
+        fx.star(up(at(q), LOW), r, SHOE_HI, q.now, s.seed + q.i as u64);
+    }
 }
 
 /// The beat a blow lands on.
@@ -571,11 +581,15 @@ fn foul(fx: &mut Fx, s: &Strike) {
             .flat();
         fx.tool(t);
     }
+    stars(fx, s, 1.5, |q| {
+        if beat_of(q) > 0.0 {
+            polar(q.at, away, 1.0)
+        } else {
+            q.rim
+        }
+    });
     // the victim: off its feet, and then this
     let Some(first) = s.blows.first() else { return };
-    for q in s.blows.iter().filter(|q| q.ball != first.ball) {
-        fx.star(up(q.rim, MID + 1.0), 1.2, SHOE_HI, q.now, s.seed + q.i as u64);
-    }
     let popped = s.blows.iter().any(|q| q.popped && b >= beat_of(q));
     if b < 0.0 || popped || s.blows.iter().any(|q| q.shielded) {
         return;
@@ -723,6 +737,7 @@ fn dribble(fx: &mut Fx, s: &Strike) {
         }
         football(fx, up(p, h), if idle { 0.0 } else { heading }, rolled, 0.55 * show);
     }
+    stars(fx, s, 1.5, |q| q.rim);
     // the two boots after it, whose turn it is swinging through
     let body = {
         let (a, _) = way.at((b - 0.1).min(slips));
@@ -818,10 +833,7 @@ fn kick_ups(fx: &mut Fx, s: &Strike) {
         let q = along(start, stand, land);
         fx.dust((q.0, q.1 + 1.0), 1.0, (hops * u).fract(), s.seed + (hops * u) as u64);
     }
-    // whoever else is hit gets the clods
-    for q in s.blows.iter().filter(|q| Some(q.ball) != ball) {
-        fx.star(up(q.rim, MID + 1.0), 1.3, SHOE_HI, q.now, s.seed + q.i as u64);
-    }
+    stars(fx, s, 1.5, |q| (q.at.0, q.at.1 + 0.95));
     let (Some(ball), true) = (ball, b >= 0.0 && b < pops && !domed) else {
         return;
     };

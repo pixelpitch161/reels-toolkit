@@ -35,7 +35,7 @@ pub const SHOW: Show = Show {
         ..Hit::FULL.in_col(PINK)
     }),
     low: Act::new(buzz_roll).marks(sawn_out).hit(Hit {
-        star: 0.45,
+        star: 0.0,
         light: 0.25,
         dust: 0.0,
         ..Hit::FULL.in_col(PINK)
@@ -1217,6 +1217,10 @@ fn saw(fx: &mut Fx, at: P, h: f64, r: f64, way: f64, side: f64, turned: f64, out
 fn buzz_roll(fx: &mut Fx, s: &Strike) {
     let k = cut(s);
     let r = k.r - 0.95;
+    for q in s.blows.iter().filter(|q| q.landed()) {
+        // (the shared star of a special has a frame of ink behind it: a flash)
+        fx.star(up(q.rim, MID + 1.0), 1.0, PINK, q.now, s.seed + q.i as u64);
+    }
     fx.no_ring();
     rolls(fx, s, r);
     // the piece of page inside: it shakes as it is cut round, then hangs by nothing; then it drops

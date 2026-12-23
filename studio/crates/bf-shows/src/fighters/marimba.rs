@@ -966,6 +966,10 @@ fn dead_stroke(fx: &mut Fx, s: &Strike) {
                 1.0 - u,
             );
         }
+        if s.age >= 0.0 && q.popped {
+            // (one boop too many)
+            fx.star(up((touch.0, c.1 - 0.75), MID + 1.0), 1.3, YARN_HI, s.age, s.seed);
+        }
         if s.age >= 0.0 && !q.popped && !q.shielded {
             fx.pose(
                 q.ball,

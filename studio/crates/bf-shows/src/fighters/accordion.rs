@@ -23,21 +23,13 @@ use bf_picture::page::strike::{
 /// The show.
 pub const SHOW: Show = Show {
     ordinary: Act::new(bellows_bite).hit(BITE),
-    lv2: Act::new(polka).marks(footprints).hit(Hit {
-        star: 0.6,
-        light: 0.25,
-        ..Hit::FULL.in_col(PEARL_HI)
-    }),
+    lv2: Act::new(polka).marks(footprints).hit(BITE),
     lv3: Act::new(squeezebox).hit(BITE),
-    low: Act::new(full_bellows).marks(loops).hit(Hit {
-        star: 0.4,
-        light: 0.2,
-        dust: 0.0,
-        ..Hit::FULL.in_col(PEARL_HI)
-    }),
+    low: Act::new(full_bellows).marks(loops).hit(BITE),
     wears: Some(ruffed),
 };
 
+// (no shared star: a special's has a frame of ink behind it, and nothing here is that grim)
 const BITE: Hit = Hit {
     star: 0.0,
     light: 0.25,
@@ -74,27 +66,37 @@ fn rot(o: P, a: f64, p: P) -> P {
 }
 
 /// The caterpillar's way over the page: the shot's own without its waves (a worm has no elbows), and in the end straight
-/// at what it bites, whose middle is `c`, the way `way`.
+/// at what it bites, whose middle is `c`, the way `way`; that last stretch begins `far` from there.
 struct Creep<'a> {
     shot: &'a Shot,
     c: P,
     way: f64,
+    far: f64,
 }
+
+/// How long its last, straight stretch is, how far before the shot's end its head stops, and how far that is from the
+/// middle of what it bites.
+const STRAIGHT: f64 = 3.4;
+const STOPS: f64 = 0.7;
+const REACH: f64 = 1.7;
 
 impl Creep<'_> {
     fn of(shot: &Shot) -> Creep<'_> {
         let c = struck(shot);
+        let from = calm(shot, shot.len - STRAIGHT);
         Creep {
             shot,
             c,
-            way: angle(calm(shot, shot.len - 3.4), c),
+            way: angle(from, c),
+            far: dist(from, c).max(REACH + 0.8),
         }
     }
 
     fn point(&self, d: f64) -> P {
-        let len = self.shot.len;
-        let straight = polar(self.c, self.way, d - len - 1.0);
-        along(calm(self.shot, d), straight, eio(seg(d, len - 3.4, len - 1.1)))
+        let begins = self.shot.len - STRAIGHT;
+        let to_go = (self.shot.len - STOPS - d) / (STRAIGHT - STOPS);
+        let straight = polar(self.c, self.way, -(REACH + (self.far - REACH) * to_go));
+        along(calm(self.shot, d), straight, eio(seg(d, begins, begins + 2.0)))
     }
 
     /// The point `d` balls along it, and the way it runs there.
@@ -279,7 +281,7 @@ fn caterpillar(fx: &mut Fx, s: &Strike, noble: bool) {
     let in_way = creep.way;
     let leaves = s.b - shot.gone / s.beat;
     // how far its mouth has come along the shot's way: an inchworm's pace, a stretch on every beat
-    let halt = shot.len - 0.42;
+    let halt = shot.len + 0.05;
     let u = s.on(leaves, 0.0);
     let inch = 0.42 * sin(TAU * b) * bump(u).min(0.4) / 0.4;
     let looks_out = 1.5 * pop(s.on(-3.9, -3.55)) - 0.35 * bump(s.on(-3.3, leaves));
@@ -639,8 +641,8 @@ fn polka(fx: &mut Fx, s: &Strike) {
     // what it does to the enemy
     let Some(first) = s.blows.first() else { return };
     // (whoever else a shot strays to gets a peck too)
-    for q in s.blows.iter().filter(|q| q.ball != first.ball) {
-        fx.star(up(q.rim, MID + 1.0), 1.2, PEARL_HI, q.now, s.seed + q.i as u64);
+    for q in s.blows.iter().filter(|q| q.landed()) {
+        fx.star(up(q.rim, LOW), 1.35, PEARL_HI, q.now, s.seed + q.i as u64);
     }
     let gone = s.blows.iter().any(|q| q.popped && b >= 0.5 * q.slot as f64);
     if gone || b < 0.0 || s.blows.iter().any(|q| q.shielded) {
@@ -726,7 +728,25 @@ fn collar(fx: &mut Fx, at: (P, f64), r: (f64, f64), n: u32, turned: f64, long: i
 
 /// How wide the ruff is, breathing in time.
 fn ruff_wide(beats: f64) -> f64 {
-    2.02 + 0.16 * cos(TAU * beats / 2.0)
+    2.36 + 0.15 * cos(TAU * beats / 2.0)
+}
+
+/// The ruff itself. It lies on the page and the ball's mat lies on it, so that one can go on reading off its edge how
+/// much the ball has left: `wide` across at most, turned by `turned`; `long` is how much of that it is at an angle.
+fn ruff(fx: &mut Fx, c: P, wide: f64, turned: f64, long: impl Fn(f64) -> f64) {
+    const N: u32 = 48;
+    let edge = |i: u32| {
+        let a = turned + f64::from(i) * TAU / f64::from(N);
+        (a, wide * long(a) * if i.is_multiple_of(2) { 1.0 } else { 0.94 })
+    };
+    let rim: Vec<P> = (0..N).map(|i| polar(c, edge(i).0, edge(i).1 + 0.09)).collect();
+    let mut pen = fx.paper();
+    pen.poly(&rim, PEARL, 1.0);
+    for i in 0..N {
+        let ((a0, r0), (a1, r1)) = (edge(i), edge(i + 1));
+        let col = if i.is_multiple_of(2) { PLEAT } else { PLEAT_LO };
+        pen.poly(&[c, polar(c, a0, r0), polar(c, a1, r1)], col, 1.0);
+    }
 }
 
 /// LV3: the ruffs, and a noble caterpillar.
@@ -734,39 +754,17 @@ fn squeezebox(fx: &mut Fx, s: &Strike) {
     for g in s.given.iter().filter(|g| g.what == Wear::Shield && g.age < 0.0) {
         // a strip of bellows runs once round the ball, and is let out
         let u = eio(s.on(-3.7, -2.6));
-        let wide = lerp(1.3, ruff_wide(s.b), pop(s.on(-2.6, -2.2)));
+        let wide = lerp(1.9, ruff_wide(s.b), pop(s.on(-2.6, -2.2)));
         if u > 0.0 && fx.seen(g.at, 3.0) {
             let start = -PI / 2.0;
             let open = |a: f64| {
                 let round = (a - start).rem_euclid(TAU) / TAU;
                 if round <= u + 1e-9 { 1.0 } else { 0.0 }
             };
-            let r0 = 0.9;
-            if u >= 1.0 {
-                collar(fx, (g.at, LOW), (r0, wide), 22, 0.0, |_| 1.0);
-            } else {
+            ruff(fx, g.at, wide, 0.0, open);
+            if u < 1.0 {
                 let mut t = Tool::new(Place::page(LOW));
-                let n = 44;
-                for i in 0..n {
-                    let (a0, a1) = (
-                        start + f64::from(i) * TAU / f64::from(n),
-                        start + f64::from(i + 1) * TAU / f64::from(n),
-                    );
-                    if open(a1 - 1e-6) > 0.0 {
-                        let col = if i % 2 == 0 { PLEAT } else { PLEAT_LO };
-                        t.slab(
-                            &[
-                                polar(g.at, a0, r0),
-                                polar(g.at, a0, wide),
-                                polar(g.at, a1, wide),
-                                polar(g.at, a1, r0),
-                            ],
-                            col,
-                        );
-                    }
-                }
-                let a = start + u * TAU;
-                t.dot(polar(g.at, a, 1.12), 0.2, IVORY);
+                t.dot(polar(g.at, start + u * TAU, 1.7), 0.24, IVORY);
                 fx.tool(t);
             }
         }
@@ -781,7 +779,7 @@ fn ruffed(fx: &mut Fx, w: &Worn) {
     }
     let beats = w.t / w.beat;
     let Some(e) = w.ended else {
-        collar(fx, (w.at, LOW), (0.9, ruff_wide(w.b)), 22, 0.0, |_| 1.0);
+        ruff(fx, w.at, ruff_wide(w.b), 0.0, |_| 1.0);
         let shine = 0.5 + 0.5 * cos(TAU * beats / 2.0);
         fx.ring3(up(w.at, MID + 0.2), 1.1, 0.05, PEARL_HI, 0.35 + 0.3 * shine);
         return;
@@ -793,20 +791,12 @@ fn ruffed(fx: &mut Fx, w: &Worn) {
     let gone = ei(seg(e, 0.5, 1.05));
     let near = |a: f64| cos(a - into).max(0.0);
     if gone < 1.0 {
-        let at = (w.at.0, w.at.1 + 1.4 * gone);
-        let long = |a: f64| 1.0 - 0.45 * pressed * near(a) + 0.7 * shot * near(a) * near(a);
-        collar(
-            fx,
-            (at, LOW),
-            (0.9 * (1.0 - gone), 2.05 * (1.0 - gone)),
-            22,
-            1.4 * gone,
-            long,
-        );
+        let long = |a: f64| 1.0 - 0.4 * pressed * near(a) + 0.7 * shot * near(a) * near(a);
+        ruff(fx, w.at, 2.4 * (1.0 - gone), 1.4 * gone, long);
     }
     let u = seg(e, 0.12, 0.6);
     if u > 0.0 && u < 1.0 {
-        let mouth = polar(w.at, into, 2.2);
+        let mouth = polar(w.at, into, 2.5);
         fx.blast(up(mouth, MID + 0.4), into, 5.0, 0.55, WHITE, u, 9);
         for i in 0..5u64 {
             let a = into + 0.38 * rnd2(w.seed, i);
