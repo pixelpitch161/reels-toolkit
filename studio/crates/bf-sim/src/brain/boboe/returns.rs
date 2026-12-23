@@ -102,7 +102,7 @@ pub fn start(f: &mut Fight, k: usize) {
     // (the ring is a square on its corner: far out to the side there is less room up and down)
     let lim = f.rules.a - radius(f, k) - 1e-3;
     let x = at[0] + side * MARK[0];
-    let room = lim * std::f64::consts::SQRT_2 - x.abs();
+    let room = (lim * std::f64::consts::SQRT_2 - x.abs()).max(0.0);
     let mark = from_screen(x, (at[1] - MARK[1]).clamp(-room, room));
     let run = reach(cake, way, f.rules.a - radius(f, o) - 0.05);
     let ropes = geom::add(cake, geom::scale(way, reach(cake, way, f.rules.a)));

@@ -162,3 +162,32 @@ fn it_lets_go_when_it_is_broken_off() {
 fn a_candle_for_every_ten_years() {
     assert_eq!([0.0, 36.0, 40.0, 41.0, 57.0, 100.0].map(candles), [4, 4, 4, 5, 6, 9]);
 }
+
+#[test]
+fn it_waits_for_the_ropes_to_be_back() {
+    // the SOPRILLO SAX's SMALL WORLD draws the ring in: a special of ours has no room there and comes afterwards
+    for k in 0..2 {
+        let p = pair(k, "SOPRILLO SAX");
+        let mut setup = testing::bare_setup(&p, 3);
+        setup
+            .rules
+            .apply(&BTreeMap::from([("rework".to_string(), Value::Int(2))]))
+            .unwrap();
+        let mut f = testing::fight(&setup, false);
+        let mut sched = Schedule::new(&mut f);
+        sched.step(&mut f);
+        let ab = &p[k].unlock2;
+        while !super::super::closing::between(&f, k) || !super::super::takeable(&f, 1 - k) {
+            sched.step(&mut f);
+        }
+        assert!(!super::super::taken(&f, k, ab));
+        let full = f.rules.a;
+        f.rules.a = 1.85;
+        assert!(super::super::taken(&f, k, ab));
+        assert!(!super::super::due(&f, k));
+        // and one that is started all the same stands inside the ropes
+        start(&mut f, k);
+        assert!(f.brain.boboe[k].returns.is_some());
+        f.rules.a = full;
+    }
+}

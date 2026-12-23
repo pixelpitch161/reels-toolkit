@@ -37,8 +37,8 @@ pub const X: V2 = [std::f64::consts::FRAC_1_SQRT_2, -std::f64::consts::FRAC_1_SQ
 pub const Z: V2 = [std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2];
 
 /// The balance: what every hit of its own is multiplied by, and how much of a hit lands on it (it is frail).
-pub(crate) const TUNE: f64 = 0.45;
-const FRAIL: f64 = 1.75;
+pub(crate) const TUNE: f64 = 0.30;
+const FRAIL: f64 = 1.85;
 /// Seconds one step of its footwork takes, and the furthest it goes.
 pub const STEP_SECS: f64 = 0.10;
 /// The boost above which it has lost its footing and takes no step.
@@ -61,6 +61,8 @@ struct Walk {
 #[derive(Clone, Debug, Default)]
 pub struct State {
     ready: bool,
+    /// The ring's half side as the fight began.
+    ring: f64,
     /// The step under way.
     walk: Option<Walk>,
     /// The last decade whose bell has rung.
@@ -190,6 +192,12 @@ pub(super) fn hindered(f: &Fight, k: usize) -> bool {
     b.held || b.grabbed || b.pinned || b.smashed > 0.0 || rewinding(f, k) || stunned(f, k)
 }
 
+/// Whether the enemy has drawn the ring in (the SOPRILLO SAX's SMALL WORLD): there is no room for its cake, its wheels
+/// or its hourglass until the ropes are back.
+fn cramped(f: &Fight, k: usize) -> bool {
+    f.rules.a < f.brain.boboe[k].ring - 1e-6
+}
+
 /// Whether its special `ab` cannot start now, so it waits for a later beat: another is under way, the hands are out
 /// (it starts between two loops, or on the beat they clap shut), the enemy cannot be taken hold of, or the special
 /// itself is waiting for its moment.
@@ -209,6 +217,7 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
     over || special(f, k)
         || !closing::between(f, k)
         || hindered(f, k)
+        || cramped(f, k)
         || !takeable(f, 1 - k)
         || match ab.kind {
             AbilityKind::TheWorks => works::waits(f, k),
@@ -220,7 +229,7 @@ pub fn taken(f: &Fight, k: usize, ab: &AbilityCfg) -> bool {
 /// Whether one of its specials is due and could start on this beat but for the hands: the clock does not open again
 /// before it. THE WORKS while it waits for a clean clap is not: only the clock can give it one.
 pub(super) fn due(f: &Fight, k: usize) -> bool {
-    if hindered(f, k) || !takeable(f, 1 - k) {
+    if hindered(f, k) || cramped(f, k) || !takeable(f, 1 - k) {
         return false;
     }
     let b = &f.balls[k];
@@ -259,6 +268,7 @@ fn ready(f: &mut Fight, k: usize) {
     }
     f.balls[k].hopper = true;
     f.brain.boboe[k].ready = true;
+    f.brain.boboe[k].ring = f.rules.a;
 }
 
 /// Starts one step of its footwork to `to` (kept inside the ropes), over `secs`.
