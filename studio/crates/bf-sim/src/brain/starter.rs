@@ -359,6 +359,7 @@ pub fn latest_form(name: &str) -> i64 {
         "TROMBONE" => super::trombone::FORM,
         "PICCOLO" => super::piccolo::FORM,
         "ALTO SAX" => super::alto::FORM,
+        "CONTRABASSOON" => super::cfagott::FORM,
         "TENOR SAX" => super::tenor::FORM,
         "CELLO" => super::cello::FORM,
         super::bdrum::NAME => super::bdrum::FORM,

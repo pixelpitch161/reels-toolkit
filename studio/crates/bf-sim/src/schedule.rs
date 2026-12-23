@@ -548,6 +548,8 @@ impl Schedule {
                     if !crate::brain::harp::on(fight, k) {
                         trap::beat(fight, k, self.kb);
                     }
+                } else if crate::brain::cfagott::on(fight, k) {
+                    crate::brain::cfagott::beat(fight, k, self.kb);
                 } else if plumbing::is(fight, k) {
                     // CONTRABASSOON's U-BEND (made in the Studio): a pipe on its beats
                     plumbing::beat(fight, k, self.kb);
@@ -937,6 +939,9 @@ impl Schedule {
             if crate::brain::vibraphone::on(fight, k) {
                 crate::brain::vibraphone::step(fight, k, dt);
             }
+            if crate::brain::cfagott::on(fight, k) {
+                crate::brain::cfagott::step(fight, k, dt);
+            }
             if crate::brain::tenor::on(fight, k) {
                 crate::brain::tenor::step(fight, k, dt);
             }
@@ -1234,6 +1239,8 @@ impl Schedule {
         // whatever else has pushed it, an enemy that a GLOCKENSPIEL's special carries is where the special has it
         crate::brain::glockenspiel::keep(fight);
 
+        // and whoever a CONTRABASSOON has in its wrench, its pipe or its bowl is there
+        crate::brain::cfagott::keep(fight);
         // the same for a HARP's (form 2), and for the seal itself in a special of its own
         crate::brain::harp::keep(fight);
 

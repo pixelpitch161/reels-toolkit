@@ -508,6 +508,13 @@ pub const FOUL_PLAY: &str = "FOUL PLAY";
 pub const DRUM_HEAD: &str = "DRUM HEAD";
 pub const SUDDEN_DEATH: &str = "SUDDEN DEATH";
 
+/// The names the CONTRABASSOON's three specials are shown by from its second form on (its rework, Dec 23, 2026: the
+/// plumber): the fishbowl, the blocked pipe and the flush took the places of WATER KEY, HOT PIPES and FIVE AND A HALF
+/// METRES, whose roster names stay form 1's.
+pub const FISHBOWL: &str = "FISHBOWL";
+pub const THERES_YOUR_PROBLEM: &str = "THERE'S YOUR PROBLEM";
+pub const ROYAL_FLUSH: &str = "ROYAL FLUSH";
+
 /// The names the BARITONE HORN's three specials are shown by from its second form on (its rework, Dec 23, 2026: THE
 /// TOREADOR); the roster's INVERSION, SUSPENSION and NOT A EUPHONIUM stay form 1's.
 pub const POINT_TAKEN: &str = "POINT TAKEN";
@@ -546,6 +553,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("ALTO SAX", "OCTAVE KEY") if form >= 2 => CONSTELLATION,
         ("ALTO SAX", "ALTISSIMO") if form >= 2 => SATELLITE,
         ("ALTO SAX", "ENCORE") if form >= 2 => LAST_DANCE,
+        ("CONTRABASSOON", "WATER KEY") if form >= 2 => FISHBOWL,
+        ("CONTRABASSOON", "HOT PIPES") if form >= 2 => THERES_YOUR_PROBLEM,
+        ("CONTRABASSOON", "FIVE AND A HALF METRES") if form >= 2 => ROYAL_FLUSH,
         ("TENOR SAX", "WALK THE BAR") if form >= 2 => MY_KIDS,
         ("TENOR SAX", "SUBTONE") if form >= 2 => DO_NOT_FEED,
         ("TENOR SAX", "STAGE DIVE") if form >= 2 => MINE_NOW,

@@ -14,6 +14,10 @@ use bf_sound::music::{MusicCtx, MusicError, Samples, event_is_str, event_number}
 use bf_sound::synth::{self, THUD_SEED, clip};
 use bf_sound::traits::{Bed, Played, Sound};
 
+/// Its second form, the plumber, and what that makes besides notes.
+mod form2;
+mod plumbing;
+
 /// The name the part's errors carry.
 const H: &str = "CONTRABASSOON";
 
@@ -151,6 +155,9 @@ impl Sound for ContrabassoonSound {
 
     /// A low chord stab with a clank on top.
     fn title_blast(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, t: f64) -> Played {
+        if self.plumber(ctx) {
+            return self.named(ctx, mix, t);
+        }
         let bus = self.bus(ctx);
         let ch = self.first_chord(ctx)?;
         for (j, &m) in self.tones(ctx, ch, 34, 58)?.iter().take(3).enumerate() {
@@ -177,6 +184,9 @@ impl Sound for ContrabassoonSound {
     }
 
     fn play(&self, ctx: &MusicCtx, _bed: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.plumber(ctx) {
+            return self.works(ctx, mix);
+        }
         let k = self.k;
         let bus = self.bus(ctx);
         let grid = &ctx.show.grid;
@@ -273,8 +283,19 @@ impl Sound for ContrabassoonSound {
         Ok(())
     }
 
+    /// The plumber's silences ([`form2`]).
+    fn give_way(&self, ctx: &MusicCtx, mix: &mut Mix) -> Played {
+        if self.plumber(ctx) {
+            return self.makes_way(ctx, mix);
+        }
+        Ok(())
+    }
+
     /// Its pipes clanking down, one after another.
     fn fall_apart(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.plumber(ctx) {
+            return self.beaten(ctx, mix);
+        }
         let bus = self.bus(ctx);
         let t_hs = ctx.show.t_hs;
         for j in 0..6 {
@@ -293,6 +314,9 @@ impl Sound for ContrabassoonSound {
 
     /// A low chord, rolled.
     fn stinger(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix, tw: f64) -> Played {
+        if self.plumber(ctx) {
+            return self.proud(ctx, mix);
+        }
         let ch = self.first_chord(ctx)?;
         let s16 = ctx.show.grid.s16;
         for (j, &m) in self.tones(ctx, ch, 34, 60)?.iter().take(4).enumerate() {
@@ -332,6 +356,14 @@ impl Sound for ContrabassoonSound {
             let tj = ctx.q16(grid.t_reassemble + (grid.t_glide - grid.t_reassemble) * j as f64 / n);
             let x = self.reed(ctx, m, 0.7, 0.12)?;
             mix.place(&bus, &Sig::Mono(x), tj, 0.24, 0.0);
+        }
+        Ok(())
+    }
+
+    /// The plumber's last job, when all the music of the end is there.
+    fn last_bar(&self, ctx: &MusicCtx, _: &dyn Bed, mix: &mut Mix) -> Played {
+        if self.plumber(ctx) {
+            return self.flushed(ctx, mix);
         }
         Ok(())
     }
