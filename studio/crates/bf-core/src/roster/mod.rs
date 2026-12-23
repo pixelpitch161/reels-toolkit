@@ -491,6 +491,12 @@ pub const CONSTELLATION: &str = "CONSTELLATION";
 pub const SATELLITE: &str = "SATELLITE";
 pub const LAST_DANCE: &str = "LAST DANCE";
 
+/// The names the BARITONE HORN's three specials are shown by from its second form on (its rework, Dec 23, 2026: THE
+/// TOREADOR); the roster's INVERSION, SUSPENSION and NOT A EUPHONIUM stay form 1's.
+pub const POINT_TAKEN: &str = "POINT TAKEN";
+pub const LOVE_AT_FIRST_SIGHT: &str = "LOVE AT FIRST SIGHT";
+pub const THE_ROSE: &str = "THE ROSE";
+
 /// The name the move `name` of the fighter `fighter` is shown by in its form `form` (a fight's `forms` entry; 0 or
 /// 1 for a fighter as it was): the roster's, unless a rework renamed it. Every `ability` and `setup` event of a
 /// fight carries this name.
@@ -500,6 +506,9 @@ pub fn shown_move<'a>(fighter: &str, form: i64, name: &'a str) -> &'a str {
         ("ALTO SAX", "OCTAVE KEY") if form >= 2 => CONSTELLATION,
         ("ALTO SAX", "ALTISSIMO") if form >= 2 => SATELLITE,
         ("ALTO SAX", "ENCORE") if form >= 2 => LAST_DANCE,
+        ("BARITONE HORN", "INVERSION") if form >= 2 => POINT_TAKEN,
+        ("BARITONE HORN", "SUSPENSION") if form >= 2 => LOVE_AT_FIRST_SIGHT,
+        ("BARITONE HORN", "NOT A EUPHONIUM") if form >= 2 => THE_ROSE,
         _ => name,
     }
 }
