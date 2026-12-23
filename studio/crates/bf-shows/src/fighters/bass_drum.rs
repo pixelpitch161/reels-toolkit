@@ -24,7 +24,7 @@ pub const SHOW: Show = Show {
     ordinary: Act::new(kick).marks(pitch).hit(THUD),
     lv2: Act::new(foul).marks(molehill).hit(KICKED),
     lv3: Act::new(dribble).hit(KICKED),
-    low: Act::new(kick_ups).marks(studs).hit(KICKED),
+    low: Act::new(kick_ups).marks(studs).hit(Hit { star: 0.0, ..KICKED }),
     wears: None,
 };
 
@@ -35,9 +35,9 @@ const THUD: Hit = Hit {
     ..Hit::FULL.in_col(SHOE_HI)
 };
 
-/// The specials' hits: they draw their own star ([`stars`]), for the shared one of a special has a frame of ink behind it.
+/// The specials' hits. (The LOW kicks from below: its stars are its own, under the ball.)
 const KICKED: Hit = Hit {
-    star: 0.0,
+    star: 1.0,
     light: 0.2,
     dust: 0.0,
     ..THUD
@@ -581,13 +581,6 @@ fn foul(fx: &mut Fx, s: &Strike) {
             .flat();
         fx.tool(t);
     }
-    stars(fx, s, 1.5, |q| {
-        if beat_of(q) > 0.0 {
-            polar(q.at, away, 1.0)
-        } else {
-            q.rim
-        }
-    });
     // the victim: off its feet, and then this
     let Some(first) = s.blows.first() else { return };
     let popped = s.blows.iter().any(|q| q.popped && b >= beat_of(q));
@@ -737,7 +730,6 @@ fn dribble(fx: &mut Fx, s: &Strike) {
         }
         football(fx, up(p, h), if idle { 0.0 } else { heading }, rolled, 0.55 * show);
     }
-    stars(fx, s, 1.5, |q| q.rim);
     // the two boots after it, whose turn it is swinging through
     let body = {
         let (a, _) = way.at((b - 0.1).min(slips));

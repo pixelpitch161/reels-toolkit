@@ -26,7 +26,7 @@ use bf_picture::page::strike::{
 pub const SHOW: Show = Show {
     ordinary: Act::new(drumhead_rings).hit(BONK),
     lv2: Act::new(drum_roll).marks(prints).hit(Hit::NONE),
-    lv3: Act::new(crash_cymbal).marks(crescents).hit(Hit { star: 0.0, ..BONK }),
+    lv3: Act::new(crash_cymbal).marks(crescents).hit(Hit { star: 1.0, ..BONK }),
     low: Act::new(double_kick).marks(skin_print).hit(Hit {
         star: 0.0,
         light: 0.35,
@@ -862,7 +862,7 @@ fn crash_cymbal(fx: &mut Fx, s: &Strike) {
         }
     }
     for q in s.blows.iter().filter(|q| q.landed()) {
-        // (the shared star of a special has a frame of ink behind it: a flash)
+        // (over the cymbal, which covers the shared one)
         fx.star(up(q.rim, MID + 1.0), 1.5, s.col, q.now, s.seed + q.i as u64);
     }
     let Some(shot) = s.shots.first() else { return };

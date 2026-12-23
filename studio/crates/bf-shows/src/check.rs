@@ -31,8 +31,9 @@ pub struct Checked {
     /// How long a frame with the show takes next to the same one without it: on average, and at its slowest with where
     /// that was. Nothing for a check that was not asked for it.
     pub cost: Option<(f64, f64, String)>,
-    /// The most the whole picture's brightness moves from one frame to the next, levels of 255, and where; as `cost`.
-    pub step: Option<(f64, String)>,
+    /// The most the whole picture's brightness moves from one frame to the next next to what it may there, levels of 255,
+    /// and where; as `cost`.
+    pub step: Option<(Step, String)>,
     /// What is wrong, a line each: none for a show that holds up.
     pub faults: Vec<String>,
 }
@@ -42,8 +43,24 @@ pub const MEAN: f64 = 1.5;
 pub const SLOWEST: f64 = 2.0;
 
 /// The most the mean brightness of the whole picture moves from one frame to the next, levels of 255: more is a flash,
-/// and this mode has none.
+/// and this mode has none; and as the match's last pop bursts, for a beat, whose light may fill the room.
 pub const STEP: f64 = 8.0;
+pub const LAST_POP: f64 = 18.0;
+
+/// A step of the whole picture's brightness from one frame to the next, levels of 255: how big it is, and the most it may
+/// be there ([`STEP`], [`LAST_POP`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Step {
+    pub by: f64,
+    pub most: f64,
+}
+
+impl Step {
+    /// How big it is next to what it may be: above 1 it is a flash.
+    pub fn share(&self) -> f64 {
+        self.by / self.most
+    }
+}
 
 /// How big the balls are close up, pixels.
 const CLOSE: f64 = 28.0;
@@ -110,7 +127,7 @@ pub fn check_show(name: &str, show: &'static Show, every: usize, cost: bool) -> 
         costs.extend(p.cost);
         if p.step
             .as_ref()
-            .is_some_and(|s| all.step.as_ref().is_none_or(|a| s.0 > a.0))
+            .is_some_and(|s| all.step.as_ref().is_none_or(|a| s.0.share() > a.0.share()))
         {
             all.step = p.step;
         }
@@ -276,9 +293,10 @@ fn go_through(c: &Case, every: usize, cost: bool) -> Checked {
         }
         let (step, b) = steps(c, turn, beat);
         let place = format!("{}, {b:.1} beats from its hit", c.name);
-        if step > STEP {
+        if step.share() > 1.0 {
             out.faults.push(format!(
-                "{place}: the whole picture flashes, by {step:.1} levels of 255 in one frame (at most {STEP})"
+                "{place}: the whole picture flashes, by {:.1} levels of 255 in one frame (at most {})",
+                step.by, step.most
             ));
         }
         out.step = Some((step, place));
@@ -286,11 +304,12 @@ fn go_through(c: &Case, every: usize, cost: bool) -> Checked {
     out
 }
 
-/// The most the mean brightness of the whole picture moves from one frame of the turn's video to the next, levels of
-/// 255, and how many beats from the hit that is. The two are looked at through the later one's camera: a camera on its
-/// way over the page changes how bright the picture is too, and that is no flash.
-fn steps(c: &Case, turn: &Turn, beat: f64) -> (f64, f64) {
+/// The most the mean brightness of the whole picture moves from one frame of the turn's video to the next, next to what
+/// it may there, and how many beats from the hit that is. The two are looked at through the later one's camera: a camera
+/// on its way over the page changes how bright the picture is too, and that is no flash.
+fn steps(c: &Case, turn: &Turn, beat: f64) -> (Step, f64) {
     let fps = f64::from(FPS);
+    let last_pop = |t: f64| (c.pic.record().t_ko).is_some_and(|ko| (ko..ko + beat).contains(&t));
     let frames = (turn.t_aim * fps).ceil() as usize..=((turn.t_one + LAST * beat) * fps) as usize;
     let mean = |t: f64, camera: f64| {
         let img = c.pic.look_at(t, c.pic.camera(camera));
@@ -299,7 +318,8 @@ fn steps(c: &Case, turn: &Turn, beat: f64) -> (f64, f64) {
             .sum();
         all / (img.w * img.h) as f64
     };
-    let (mut worst, mut last) = ((0.0, 0.0), mean(turn.t_aim, turn.t_aim));
+    let none = Step { by: 0.0, most: STEP };
+    let (mut worst, mut last) = ((none, 0.0), mean(turn.t_aim, turn.t_aim));
     // every other frame, and from each to the next where anything happens
     for t in frames.step_by(2).map(|f| f as f64 / fps) {
         let now = mean(t, t);
@@ -308,7 +328,11 @@ fn steps(c: &Case, turn: &Turn, beat: f64) -> (f64, f64) {
             let (one, two) = (t - 1.0 / fps, t - 2.0 / fps);
             step = (now - mean(one, t)).abs().max((mean(one, one) - mean(two, one)).abs());
         }
-        if step > worst.0 {
+        let step = Step {
+            by: step,
+            most: if last_pop(t) { LAST_POP } else { STEP },
+        };
+        if step.share() > worst.0.share() {
             worst = (step, (t - turn.t_one) / beat);
         }
         last = now;
@@ -457,7 +481,7 @@ mod tests {
             find("CORNET", show(draw), true, 3, &mut cases).expect("its matches play");
             let c = cases.iter().find(|c| c.first).expect("a plain hit");
             let m = c.pic.record();
-            steps(c, &m.turns[c.k], m.clock.bar / 4.0).0
+            steps(c, &m.turns[c.k], m.clock.bar / 4.0).0.by
         };
         let calm = step(sound);
         assert!(calm < STEP, "{calm}");

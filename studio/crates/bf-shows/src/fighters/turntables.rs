@@ -28,7 +28,6 @@ pub const SHOW: Show = Show {
     lv2: Act::new(scratch).marks(scratched).hit(Hit { star: 0.0, ..SAWN }),
     lv3: Act::new(rewind).marks(stamped).hit(Hit { star: 0.0, ..SAWN }),
     low: Act::new(bass_drop).marks(grooves).hit(Hit {
-        star: 0.0,
         light: 0.8,
         dust: 0.0,
         chips: 0.6,
@@ -516,7 +515,7 @@ fn scratch(fx: &mut Fx, s: &Strike) {
     let c = s.blows.first().map_or(s.to, |b| b.at);
     let hue = s.blows.first().map_or(ACID, |b| colour(s, b, Some(ACID)));
     for q in s.blows.iter().filter(|q| q.landed()) {
-        // (the shared star of a special has a frame of ink behind it: a flash)
+        // (over the record, which covers the shared one)
         fx.star(up(q.rim, MID + 1.0), 1.3, hue, q.now, s.seed + q.i as u64);
     }
     let turned = scratching(s);

@@ -29,7 +29,7 @@ mod fx;
 mod hit;
 pub(crate) mod litter;
 mod pen;
-mod plot;
+pub(crate) mod plot;
 mod scene;
 mod show;
 pub(crate) mod signs;

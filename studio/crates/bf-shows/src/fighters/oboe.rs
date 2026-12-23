@@ -25,7 +25,7 @@ use bf_picture::page::strike::{
 pub const SHOW: Show = Show {
     ordinary: Act::new(tuning_a).hit(CLACK),
     lv2: Act::new(double_reed).marks(cut_open).hit(SNIPPED),
-    lv3: Act::new(endless_note).marks(peeled).hit(SAWN),
+    lv3: Act::new(endless_note).marks(peeled).hit(SAWN).cold(),
     low: Act::new(ill_wind).marks(sprayed).hit(SNEEZED),
     wears: Some(caught_it),
 };

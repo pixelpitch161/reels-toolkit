@@ -25,12 +25,8 @@ pub const SHOW: Show = Show {
         dust: 0.8,
         ..Hit::FULL
     }),
-    lv2: Act::new(horns_up).marks(laundry).hit(Hit {
-        star: 0.0,
-        dust: 1.0,
-        ..Hit::FULL
-    }),
-    lv3: Act::new(press_box).marks(album).hit(Hit { star: 0.0, ..Hit::FULL }),
+    lv2: Act::new(horns_up).marks(laundry),
+    lv3: Act::new(press_box).marks(album),
     low: Act::new(stadium_echo).marks(prints).hit(Hit {
         star: 0.0,
         dust: 1.4,
@@ -448,7 +444,6 @@ fn roll_up(fx: &mut Fx, at: P3, ang: f64, i: usize, k: f64) {
 }
 
 fn horns_up(fx: &mut Fx, s: &Strike) {
-    stars(fx, s, 0.95);
     let aim = s.way;
     let lands: Vec<f64> = s.shots.iter().map(|shot| s.b - shot.age / s.beat).collect();
     let last = lands.last().copied().unwrap_or(0.0) - SHOOTS;
@@ -657,8 +652,8 @@ fn laundry(fx: &mut Fx, s: &Strike) {
     }
 }
 
-/// The star of every blow, `r` in radius: the show's own, because the shared one of a special comes with a frame of ink, and
-/// the page must not flash.
+/// The star of every blow of the wave, `r` in radius: the show's own, under the hands, for the shared one lies over those that
+/// have not clapped yet.
 fn stars(fx: &mut Fx, s: &Strike, r: f64) {
     for b in &s.blows {
         // (on a dome it stands on the dome, in ice)
@@ -689,7 +684,6 @@ fn whose(s: &Strike, shot: &Shot, n: usize) -> usize {
 }
 
 fn press_box(fx: &mut Fx, s: &Strike) {
-    stars(fx, s, 1.1);
     let n = s.shots.len().max(CAMERAS);
     for i in 0..n {
         let taken = s.shots.iter().find(|o| whose(s, o, n) == i);
