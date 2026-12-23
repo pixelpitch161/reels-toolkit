@@ -17,8 +17,8 @@
 
 use bf_barfight::kit::Level;
 use bf_picture::page::strike::geom::{
-    P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin, smooth,
-    turn,
+    P, PI, TAU, along, angle, bump, cos, dist, ei, eio, eo, fade, lerp, off, polar, pop, ring, rnd, rnd2, seg, sin,
+    smooth, turn,
 };
 use bf_picture::page::strike::{
     Act, Blow, Col, Fx, Hit, HitKind, INK, LOW, MID, On, P3, Place, Pose, Shot, Show, Strike, Tool, WHITE, Wear, Worn,
@@ -36,6 +36,7 @@ pub const SHOW: Show = Show {
     }),
     low: Act::new(last_try).marks(cider).hit(Hit {
         star: 0.0,
+        light: 0.35,
         jolt: 0.3,
         dust: 1.4,
         ..Hit::FULL
@@ -64,7 +65,9 @@ const BARK: Col = hex(0x7a4a26);
 /// Points of a thing's own page, moved to `o` and turned by `a` there.
 fn put(o: P, a: f64, pts: &[P]) -> Vec<P> {
     let (c, s) = (cos(a), sin(a));
-    pts.iter().map(|p| (o.0 + p.0 * c - p.1 * s, o.1 + p.0 * s + p.1 * c)).collect()
+    pts.iter()
+        .map(|p| (o.0 + p.0 * c - p.1 * s, o.1 + p.0 * s + p.1 * c))
+        .collect()
 }
 
 /// The fletching at the end of a shaft that runs from `o` along `a` on the page of `t`, `k` big.
@@ -95,45 +98,69 @@ fn hat(fx: &mut Fx, at: P3, dir: f64, roll: f64, k: f64) {
     if k <= 0.03 {
         return;
     }
-    let mut t = Tool::new(Place::facing(at, roll).scaled(1.22 * k * dir, 1.22 * k));
-    vanes(&mut t, (-0.98, 1.02), -0.95, 0.86 * k.min(1.0));
+    let mut t = Tool::new(Place::facing(at, roll).scaled(1.3 * k * dir, 1.3 * k));
+    // the feather, tucked under the band behind
+    t.rod((-0.3, 0.3), (-0.86, 1.02), 0.05 * k, SHAFT);
+    vanes(&mut t, (-0.8, 0.94), -0.92, 0.66);
+    let felt = mix(FELT, INK, 0.12);
     t.slab(
         &smooth(
             &[
-                (-0.55, 0.2),
-                (-0.47, 0.66),
-                (-0.2, 1.06),
-                (0.06, 0.9),
-                (0.3, 0.86),
-                (0.44, 0.5),
-                (0.54, 0.18),
+                (-0.62, 0.16),
+                (-0.56, 0.62),
+                (-0.36, 1.14),
+                (-0.1, 1.3),
+                (0.12, 1.08),
+                (0.34, 1.0),
+                (0.5, 0.6),
+                (0.62, 0.14),
             ],
             3,
         ),
         FELT,
     )
-    .slab(&[(-0.2, 1.02), (0.02, 0.9), (0.12, 0.5), (0.04, 0.5)], mix(FELT, INK, 0.45))
+    .slab(
+        &smooth(
+            &[
+                (-0.1, 1.28),
+                (0.06, 1.1),
+                (0.16, 0.62),
+                (0.02, 0.5),
+                (-0.02, 0.9),
+                (-0.1, 1.28),
+            ],
+            3,
+        ),
+        mix(FELT, INK, 0.5),
+    )
     .flat()
     .slab(
-        &[(-0.56, 0.18), (-0.54, 0.44), (-0.05, 0.36), (0.47, 0.42), (0.55, 0.16), (0.0, 0.08)],
+        &[
+            (-0.63, 0.14),
+            (-0.6, 0.44),
+            (-0.05, 0.36),
+            (0.55, 0.42),
+            (0.63, 0.12),
+            (0.0, 0.04),
+        ],
         BAND,
     )
     .slab(
         &smooth(
             &[
-                (-0.98, 0.42),
-                (-0.72, 0.17),
-                (-0.1, 0.2),
-                (0.5, 0.2),
-                (1.02, -0.14),
-                (0.45, -0.17),
-                (-0.15, -0.12),
-                (-0.7, -0.13),
-                (-0.98, 0.42),
+                (-1.12, 0.46),
+                (-0.84, 0.16),
+                (-0.1, 0.18),
+                (0.58, 0.18),
+                (1.24, -0.16),
+                (0.5, -0.2),
+                (-0.15, -0.14),
+                (-0.8, -0.16),
+                (-1.12, 0.46),
             ],
             3,
         ),
-        mix(FELT, INK, 0.12),
+        felt,
     );
     fx.tool(t);
 }
@@ -211,24 +238,46 @@ fn bow(fx: &mut Fx, grip: P3, way: f64, pull: f64, hum: f64, k: f64) {
     let stick: Vec<P> = (0..=14).map(|i| on(f64::from(i) / 7.0 - 1.0)).collect();
     t.taper(&stick, 0.2 * k, 0.15 * k, WOOD);
     // its silver winding, its pointed head, its frog with the pearl eye and the silver button
-    t.taper(&[on(-0.13), on(0.0), on(0.13)], 0.235 * k, 0.235 * k, STEEL).metal();
+    t.taper(&[on(-0.13), on(0.0), on(0.13)], 0.235 * k, 0.235 * k, STEEL)
+        .metal();
     t.slab(
         &put(
             tip,
             lean(1.0),
-            &[(-0.2, -0.13), (0.42, -0.1), (0.36, 0.14), (0.16, 0.42), (0.0, 0.42), (-0.02, 0.14)],
+            &[
+                (-0.2, -0.13),
+                (0.42, -0.1),
+                (0.36, 0.14),
+                (0.16, 0.42),
+                (0.0, 0.42),
+                (-0.02, 0.14),
+            ],
         ),
         WOOD,
     );
     t.slab(
-        &put(frog, lean(-1.0), &[(-0.16, 0.08), (0.62, 0.08), (0.52, 0.56), (-0.02, 0.56)]),
+        &put(
+            frog,
+            lean(-1.0),
+            &[(-0.16, 0.08), (0.62, 0.08), (0.52, 0.56), (-0.02, 0.56)],
+        ),
         EBONY,
     );
-    t.slab(&put(frog, lean(-1.0), &[(0.58, 0.04), (0.8, 0.04), (0.72, 0.6), (0.5, 0.6)]), STEEL)
-        .metal();
+    t.slab(
+        &put(frog, lean(-1.0), &[(0.58, 0.04), (0.8, 0.04), (0.72, 0.6), (0.5, 0.6)]),
+        STEEL,
+    )
+    .metal();
     t.dot(put(frog, lean(-1.0), &[(0.24, 0.32)])[0], 0.12 * k, WHITE).flat();
-    t.slab(&put(frog, lean(-1.0), &[(-0.42, -0.17), (-0.14, -0.2), (-0.14, 0.2), (-0.42, 0.17)]), STEEL)
-        .metal();
+    t.slab(
+        &put(
+            frog,
+            lean(-1.0),
+            &[(-0.42, -0.17), (-0.14, -0.2), (-0.14, 0.2), (-0.42, 0.17)],
+        ),
+        STEEL,
+    )
+    .metal();
     fx.tool(t);
 }
 
@@ -264,9 +313,9 @@ impl Fruit {
     /// Where its worm lives, from its middle (up is up).
     fn hole(self) -> P {
         match self {
-            Fruit::Apple => (0.5, 0.02),
-            Fruit::Pineapple => (0.42, -0.2),
-            Fruit::Melon => (0.62, 0.1),
+            Fruit::Apple => (0.5, -0.2),
+            Fruit::Pineapple => (0.42, -0.1),
+            Fruit::Melon => (0.78, 0.1),
         }
     }
 }
@@ -280,50 +329,110 @@ fn apple_line(squeeze: f64) -> Vec<P> {
                 let d = (a - to + PI).rem_euclid(TAU) - PI;
                 (1.0 - (d / wide).abs()).max(0.0)
             };
-            let r = 1.0 + 0.05 * cos(2.0 * a) - 0.24 * eio(near(PI / 2.0, 0.62)) - 0.13 * eio(near(1.5 * PI, 0.42))
+            let r = 1.0 + 0.04 * cos(2.0 * a) - 0.24 * eio(near(PI / 2.0, 0.6)) - 0.1 * eio(near(1.5 * PI, 0.42))
                 + 0.05 * sin(a);
-            (r * cos(a) * squeeze, r * sin(a))
+            (r * cos(a) * squeeze, 1.04 * r * sin(a))
         })
         .collect()
 }
 
-/// The fruit with its middle at `at`, turned by `roll`, `k` big, pressed flat by `flat` as it lands.
-fn fruit(fx: &mut Fx, f: Fruit, at: P3, roll: f64, k: f64, flat: f64) {
+/// The shade on an apple's lower right: a sickle along its outline, from its point `from` (of forty) on.
+fn apple_shade(from: i32) -> Vec<P> {
+    let line = apple_line(1.0);
+    let n = line.len() as i32;
+    let at = |i: i32| line[i.rem_euclid(n) as usize];
+    let edge = (from..=3).map(|i| (at(i).0 * 0.985, at(i).1 * 0.985));
+    let inner = (from..=3).rev().map(|i| {
+        let k = 0.985 - 0.3 * bump(f64::from(i + 13) / 16.0);
+        (at(i).0 * k, at(i).1 * k)
+    });
+    edge.chain(inner).collect()
+}
+
+/// The fruit with its middle at `at`, turned by `roll`, `k` big, pressed flat by `flat` as it lands; its worm's hole on the
+/// side `d` (1 right, -1 left).
+fn fruit(fx: &mut Fx, f: Fruit, at: P3, d: f64, roll: f64, k: f64, flat: f64) {
     if k <= 0.03 {
         return;
     }
     let mut t = Tool::new(Place::facing(at, roll).scaled(k * (1.0 + 0.3 * flat), k * (1.0 - 0.35 * flat)));
     match f {
         Fruit::Apple => {
-            t.taper(&smooth(&[(0.0, 0.62), (0.03, 0.95), (0.16, 1.24)], 3), 0.075 * k, 0.1 * k, BARK);
+            t.taper(
+                &smooth(&[(0.0, 0.62), (0.03, 0.95), (0.16, 1.24)], 3),
+                0.075 * k,
+                0.1 * k,
+                BARK,
+            );
             t.slab(
-                &smooth(&[(0.08, 0.9), (0.3, 1.3), (0.72, 1.42), (1.05, 1.3), (0.8, 1.0), (0.42, 0.86), (0.08, 0.9)], 3),
+                &smooth(
+                    &[
+                        (0.08, 0.9),
+                        (0.3, 1.3),
+                        (0.72, 1.42),
+                        (1.05, 1.3),
+                        (0.8, 1.0),
+                        (0.42, 0.86),
+                        (0.08, 0.9),
+                    ],
+                    3,
+                ),
                 LEAF,
             );
             t.slab(&apple_line(1.0), APPLE)
-                .slab(&smooth(&[(0.72, 0.5), (0.78, 0.0), (0.42, -0.62), (0.9, -0.35), (0.96, 0.2), (0.72, 0.5)], 3), mix(APPLE, INK, 0.3))
+                .slab(&apple_shade(-13), mix(APPLE, INK, 0.28))
                 .flat()
                 .oval((-0.42, 0.4), 0.19, 0.27, mix(APPLE, WHITE, 0.8))
                 .flat();
         }
         Fruit::Pineapple => {
-            for (a, long) in [(-0.95, 0.8), (0.95, 0.8), (-0.55, 1.05), (0.55, 1.05), (-0.2, 1.25), (0.22, 1.2)] {
-                let leaf = put((0.0, 0.7), -a, &[(-0.2, 0.0), (-0.16, 0.5 * long), (0.0, long), (0.16, 0.5 * long), (0.2, 0.0)]);
+            for (a, long) in [
+                (-0.95, 0.8),
+                (0.95, 0.8),
+                (-0.55, 1.05),
+                (0.55, 1.05),
+                (-0.2, 1.25),
+                (0.22, 1.2),
+            ] {
+                let leaf = put(
+                    (0.0, 0.7),
+                    -a,
+                    &[
+                        (-0.2, 0.0),
+                        (-0.16, 0.5 * long),
+                        (0.0, long),
+                        (0.16, 0.5 * long),
+                        (0.2, 0.0),
+                    ],
+                );
                 t.slab(&leaf, mix(LEAF, INK, if a.abs() > 0.8 { 0.25 } else { 0.05 }));
             }
             t.oval((0.0, -0.05), 0.84, 1.0, hex(0xf3a81c));
-            for i in -2..=2 {
-                let x = 0.36 * f64::from(i);
-                let half = (1.0 - (x / 0.9) * (x / 0.9)).max(0.0).sqrt();
+            for i in -3..=3 {
+                // (lines across it at a slant, both ways, from skin to skin)
+                let x = 0.34 * f64::from(i);
                 for dir in [-1.0, 1.0] {
-                    let (p, q) = ((x - 0.4 * half * dir, -0.05 - 0.8 * half), (x + 0.4 * half * dir, -0.05 + 0.8 * half));
-                    t.rod(p, q, 0.035 * k, hex(0xb8620c)).flat();
+                    let on = |v: f64| (x + 0.5 * v * dir, -0.05 + v);
+                    let inside = |v: f64| {
+                        let p = on(v);
+                        dist((0.0, 0.0), (p.0 / 0.76, v / 0.9)) < 1.0
+                    };
+                    let mut line = (-18..=18).map(|n| 0.05 * f64::from(n)).filter(|v| inside(*v));
+                    if let Some(first) = line.next() {
+                        let last = line.last().unwrap_or(first);
+                        t.rod(on(first), on(last), 0.035 * k, hex(0xb8620c)).flat();
+                    }
                 }
             }
             t.oval((-0.36, 0.38), 0.12, 0.2, hex(0xffe08a)).flat();
         }
         Fruit::Melon => {
-            t.taper(&smooth(&[(0.0, 1.1), (-0.05, 1.34), (0.14, 1.5)], 3), 0.09 * k, 0.07 * k, BARK);
+            t.taper(
+                &smooth(&[(0.0, 1.1), (-0.05, 1.34), (0.14, 1.5)], 3),
+                0.09 * k,
+                0.07 * k,
+                BARK,
+            );
             t.oval((0.0, 0.0), 1.42, 1.26, hex(0x58b03c));
             for (x, w) in [(-1.05, 0.1), (-0.58, 0.15), (0.0, 0.17), (0.58, 0.15), (1.05, 0.1)] {
                 let line: Vec<P> = (0..=8)
@@ -339,18 +448,18 @@ fn fruit(fx: &mut Fx, f: Fruit, at: P3, roll: f64, k: f64, flat: f64) {
         }
     }
     let hole = f.hole();
-    t.oval(hole, 0.17, 0.17, hex(0x4a0f18)).flat();
+    t.oval((d * hole.0, hole.1), 0.2, 0.2, hex(0x3c0d14)).flat();
     fx.tool(t);
 }
 
 /// The sight on what it aims at: a hoop and four lines in, `r` round.
 fn sight(fx: &mut Fx, at: P, r: f64, col: Col, a: f64) {
     let h = MID + 0.9;
-    fx.ring3(up(at, h), r, 0.13, col, a);
+    fx.ring3(up(at, h), r, 0.1, col, a);
     for i in 0..4 {
         let way = f64::from(i) * PI / 2.0;
-        let line = vec![(polar(at, way, r + 0.42), 0.09), (polar(at, way, r - 0.42), 0.09)];
-        fx.band(h, line, col, 0.3, true, a);
+        let line = vec![(polar(at, way, r + 0.36), 0.075), (polar(at, way, r - 0.36), 0.075)];
+        fx.band(h, line, col, 0.2, true, a);
     }
 }
 
@@ -358,6 +467,9 @@ fn sight(fx: &mut Fx, at: P, r: f64, col: Col, a: f64) {
 
 /// Where the grip of its bow is, from the middle of its ball.
 const GRIP: f64 = 1.45;
+/// When its arrows leave the bow, in beats: an ordinary one, Cupid's, and the last one (as in the table of the winds).
+const LOOSE: [f64; 3] = [-1.0, -2.0, -2.0];
+const WORM: Col = hex(0xd3e04e);
 
 /// How far it has drawn its bow in the wind-up of an ordinary shot: three pulls, one on each beat.
 fn drawn(s: &Strike) -> f64 {
@@ -373,58 +485,281 @@ fn hold_still(fx: &mut Fx, s: &Strike) {
         way: s.way,
         head: Head::Steel,
     };
-    archer(fx, s, shot.gone, &steel);
+    archer(fx, s, s.since(LOOSE[0]), &steel);
     let what = Fruit::of(s.seed);
     let (touch, end) = shot.at(1.0);
     let target = s.aim.unwrap_or(touch);
-    let hit = s.blows.first().filter(|b| b.landed());
     // the fruit comes down on its head, and stays there whatever happens
-    let falls = seg(s.b, -4.0, -3.5);
     let foot = 0.93 + what.foot();
-    let scared = s.on(-3.0, -2.6) * (1.0 - s.on(-2.1, -2.0));
-    let shake = (0.055 * scared * sin(s.t * 62.0), 0.0);
     if s.b < 0.0 {
+        let falls = seg(s.b, -4.0, -3.5);
+        let scared = s.on(-3.0, -2.6) * (1.0 - s.on(-2.1, -2.0));
+        let shake = 0.055 * scared * sin(s.t * 62.0);
         let land = fade(s.since(-3.5), 0.22);
-        let at = (target.0 + shake.0, target.1 - foot + 0.3 * land - 7.0 * (1.0 - ei(falls)));
+        let at = (target.0 + shake, target.1 - foot + 0.3 * land - 7.0 * (1.0 - ei(falls)));
         if falls > 0.0 {
-            fruit(fx, what, up(at, MID + 0.3), 0.6 * (1.0 - falls) * dir + 0.05 * shake.0, 1.0, land);
+            let roll = 0.6 * (1.0 - falls) * dir + 0.05 * shake;
+            fruit(fx, what, up(at, MID + 0.3), -dir, roll, 1.0, land);
         }
-        if s.shots.first().is_some_and(|x| x.on == On::Ball || x.on == On::Dome) {
-            fx.pose(
-                ball_at(s, target).unwrap_or(s.who),
-                Pose { off: shake, squash: -0.16 * land, way: PI / 2.0, ..Pose::REST },
-            );
+        if let Some(i) = ball_at(s, target) {
+            let still = Pose {
+                off: (shake, 0.0),
+                squash: -0.16 * land,
+                way: PI / 2.0,
+                ..Pose::REST
+            };
+            fx.pose(i, still);
         }
         // the sight: wide and unsteady, nearer on every beat, and then quite still
         let step = eo(s.on(-3.5, -3.2)) + eo(s.on(-3.0, -2.7)) + eo(s.on(-2.5, -2.2));
-        let r = lerp(4.4, 1.3, step / 3.0);
+        let r = lerp(4.4, 1.35, step / 3.0);
         let wild = 0.55 * (1.0 - s.on(-2.6, -2.1)) * s.on(-3.6, -3.4);
         let c = (
             target.0 + wild * sin(s.t * 9.0),
             target.1 - foot + wild * cos(s.t * 7.3),
         );
         let still = s.on(-2.1, -2.0);
-        sight(fx, c, r, mix(s.col, WHITE, 0.25 + 0.5 * still), s.on(-3.6, -3.4));
-        if shot.flies() {
-            let (tip, way) = shot.at(shot.u);
+        sight(
+            fx,
+            c,
+            r,
+            mix(s.col, WHITE, 0.2 + 0.35 * still),
+            s.on(-3.6, -3.4) * (1.0 - s.on(-0.5, -0.2)),
+        );
+        if s.b >= LOOSE[0] {
+            let (tip, way) = shot.at(s.on(LOOSE[0], 0.0));
             fx.streaks(up(off(tip, way, -LONG, 0.0), MID), way, 3.0, 0.7, WHITE, 0.9);
             arrow(fx, up(tip, MID + 1.2), way, LONG, 1.0, Head::Steel);
         }
         return;
     }
-    // it is in the enemy
-    let stays = shot.on == On::Ball && s.given.iter().any(|g| g.what == Wear::Left);
-    let _ = (hit, stays, end);
-    let hum = 0.16 * ring(s.now, 8.0, 0.9);
+    // and the arrow is in the enemy
+    let popped = s.blows.first().is_some_and(|b| b.landed() && b.popped);
+    let near = shot.on == On::Ball && !popped && dist(touch, target) < 1.6;
     let u = seg(s.age, 0.02, 1.0 * s.beat);
-    let at = (target.0, target.1 - foot - 2.2 * bump(u));
-    fruit(fx, what, up(at, MID + 0.3 + 1.5 * bump(u)), dir * TAU * eio(u), 1.0, fade(s.age - s.beat, 0.2));
-    arrow(fx, up(touch, MID + 0.6), end + hum, LONG - 0.9, 1.0, Head::Buried);
+    let heave = 0.5 * eo(s.on(3.0, 3.14)) - 0.2 * eio(s.on(3.26, 3.46)) + 0.7 * eo(s.on(3.5, 3.64));
+    let heave = if near { heave * (1.0 - s.on(4.0, 4.06)) } else { 0.0 };
+    let down = if popped { 0.9 * ei(u) } else { 0.0 };
+    let at = (target.0, target.1 - foot + down - 2.2 * bump(u));
+    let land = fade(s.age - s.beat, 0.2);
+    let lean = -dir * 0.16 * heave;
+    fruit(
+        fx,
+        what,
+        up(at, MID + 0.3 + 1.5 * bump(u)),
+        -dir,
+        dir * TAU * eio(u) + lean,
+        1.0,
+        land + 0.2 * heave,
+    );
+    // it hums; a spring once it is in, a wobble at every heave
+    let hum = 0.16 * ring(s.now, 8.0, 0.9);
+    let back = 0.26 * heave;
+    if shot.on == On::Dome {
+        // it breaks its nose on a dome, and tumbles away
+        let u = seg(s.now, 0.0, 0.9);
+        let p = off(touch, end, -3.4 * eo(u), 0.0);
+        if u < 1.0 {
+            arrow(
+                fx,
+                up((p.0, p.1 - 2.4 * bump(u)), MID + 1.0 + 3.0 * bump(u)),
+                end + dir * 9.0 * u,
+                LONG,
+                1.0 - ei(u),
+                Head::Steel,
+            );
+        }
+    } else if popped {
+        // nobody there any more: it drops, and lies on the mat
+        let u = eo(s.on(0.05, 0.6));
+        let p = off(touch, end, 0.7 * u, 0.0);
+        arrow(
+            fx,
+            up(p, lerp(MID + 0.6, LOW, u)),
+            turn(end, 0.12 + if dir > 0.0 { 0.0 } else { PI }, u),
+            LONG,
+            1.0,
+            Head::Steel,
+        );
+    } else if near && s.b >= 4.0 {
+        let u = s.on(4.0, 4.5);
+        let p = polar(touch, end, -3.0 * eo(u));
+        arrow(
+            fx,
+            up((p.0, p.1 - 1.6 * bump(u)), MID + 1.8),
+            end - dir * 5.0 * u,
+            LONG,
+            1.0,
+            Head::Steel,
+        );
+        fx.splash(
+            up(touch, MID + 0.8),
+            Some(end + PI),
+            s.since(4.0),
+            0.45,
+            9,
+            5.5,
+            mix(s.col, WHITE, 0.3),
+            s.seed + 5,
+        );
+    } else {
+        arrow(
+            fx,
+            up(polar(touch, end, -back), MID + 0.6),
+            end + hum,
+            LONG - 0.9 + 0.7 * back,
+            1.0,
+            Head::Buried,
+        );
+    }
+    if near {
+        if let Some(i) = ball_at(s, target) {
+            if heave > 0.0 {
+                let tug = Pose {
+                    off: polar((0.0, 0.0), end, -0.7 * back),
+                    squash: 0.8 * back,
+                    way: end,
+                    ..Pose::REST
+                };
+                fx.pose(i, tug);
+            }
+        }
+    }
+    // and it has a worm
+    let hole = what.hole();
+    let hole = put(at, lean, &[(-dir * hole.0, -hole.1)])[0];
+    let tale = Tale {
+        hole,
+        rim: polar(touch, end, -back),
+        end,
+        near,
+        heave,
+    };
+    worm(fx, s, &tale);
+}
+
+/// What the worm in the fruit has to do with.
+struct Tale {
+    /// Where it lives, on the page.
+    hole: P,
+    /// Where the arrow is in the enemy, and its way in.
+    rim: P,
+    end: f64,
+    /// It can reach it.
+    near: bool,
+    /// How hard it pulls, 0 to 1.
+    heave: f64,
+}
+
+/// The worm: on the beat and a half it looks out of its hole, looks round, sees the arrow, winds itself round it twice, and
+/// heaves on three and on three and a half; on the next one the arrow is out, and so is the worm.
+fn worm(fx: &mut Fx, s: &Strike, w: &Tale) {
+    let out = pop(s.on(1.4, 1.62));
+    if out <= 0.02 {
+        return;
+    }
+    let dir = s.dir();
+    let shaft = |d: f64| polar(w.rim, w.end, -d);
+    // the shaft's side the worm comes from
+    let n = {
+        let a = w.end + PI / 2.0;
+        let to = (w.hole.0 - shaft(1.3).0, w.hole.1 - shaft(1.3).1);
+        if cos(a) * to.0 + sin(a) * to.1 >= 0.0 {
+            a
+        } else {
+            a + PI
+        }
+    };
+    let (sees, winds) = if w.near {
+        (eio(s.on(2.0, 2.35)), eo(s.on(2.4, 2.75)))
+    } else {
+        (0.0, 0.0)
+    };
+    let lets_go = s.on(4.0, 4.12);
+    let (sees, winds) = (sees * (1.0 - lets_go), winds * (1.0 - s.on(4.0, 4.02)));
+    // its head: over its hole, then by the shaft, then behind its own two coils, thrown back as it heaves
+    let nod = 0.12 * sin(TAU * s.b) * (1.0 - sees);
+    let peeks = (w.hole.0 - dir * 0.75 * out + nod, w.hole.1 - 1.0 * out - 0.3 * lets_go);
+    let by = polar(shaft(1.15), n, 0.75);
+    let pulls = polar(polar(shaft(2.05), n, 0.85), w.end, -0.4 * w.heave);
+    let head = along(along(peeks, by, sees), pulls, winds);
+    let first = polar(w.hole, if dir > 0.0 { PI + 0.25 } else { -0.25 }, 0.5 * out);
+    let ink = |t: &mut Tool, line: &[P]| {
+        for i in (2..line.len().saturating_sub(1)).step_by(3) {
+            let a = angle(line[i - 1], line[i + 1]) + PI / 2.0;
+            t.taper(
+                &[polar(line[i], a, 0.17), polar(line[i], a, -0.17)],
+                0.03,
+                0.03,
+                mix(WORM, INK, 0.38),
+            )
+            .flat();
+        }
+    };
+    let mut t = Tool::new(Place::page(MID + 1.5));
+    if winds < 0.05 {
+        let mid = along(first, head, 0.55);
+        let mid = (mid.0 - dir * 0.16 * (1.0 - sees), mid.1 + 0.22 * (1.0 - sees));
+        let line = smooth(&[w.hole, first, mid, head], 5);
+        t.taper(&line, 0.2, 0.24, WORM);
+        ink(&mut t, &line);
+    } else {
+        // from its hole to the shaft, round it twice, and up again
+        let start = polar(shaft(0.95), n, 0.26);
+        let mid = along(first, start, 0.5);
+        let slack = 0.3 * (1.0 - w.heave);
+        let line = smooth(&[w.hole, first, polar(mid, n, slack), start], 5);
+        t.taper(&line, 0.2, 0.2, WORM);
+        ink(&mut t, &line);
+        for i in 0..3 {
+            let d = 0.95 + 0.42 * f64::from(i);
+            let k = seg(winds, 0.25 * f64::from(i), 0.25 * f64::from(i) + 0.4);
+            if k > 0.0 {
+                let (p, q) = (polar(shaft(d), n, 0.27), polar(shaft(d + 0.2), n, -0.27));
+                t.taper(&[p, along(p, q, k)], 0.19, 0.19, WORM);
+            }
+        }
+        let neck = smooth(&[polar(shaft(1.95), n, 0.1), polar(shaft(2.1), n, 0.45), head], 4);
+        t.taper(&neck, 0.2, 0.24, WORM);
+    }
+    // its head, its eyes: they look at the arrow, and are shut tight as it heaves
+    let shut = seg(w.heave, 0.3, 0.6);
+    t.dot(head, 0.4, WORM);
+    let look = if w.near && s.b < 4.0 {
+        let a = angle(head, shaft(0.6));
+        let round = (cos(5.0 * s.b), 0.0);
+        let to = (cos(a), sin(a));
+        along(round, to, s.on(1.85, 2.0))
+    } else if w.near {
+        (0.0, -0.6)
+    } else {
+        let a = angle(head, w.rim);
+        (cos(a), sin(a))
+    };
+    for d in [-1.0, 1.0] {
+        let e = (head.0 + 0.23 * d, head.1 - 0.24);
+        if shut > 0.5 {
+            t.dot(e, 0.22, WORM);
+            let tight = [
+                (e.0 + 0.13 * d, e.1 - 0.1),
+                (e.0 - 0.1 * d, e.1),
+                (e.0 + 0.13 * d, e.1 + 0.1),
+            ];
+            t.taper(&tight, 0.04, 0.04, INK).flat();
+        } else {
+            t.dot(e, 0.27, INK).flat();
+            t.dot(e, 0.22, WHITE).flat();
+            t.dot((e.0 + 0.09 * look.0, e.1 + 0.09 * look.1), 0.11, INK).flat();
+        }
+    }
+    fx.tool(t);
 }
 
 /// The ball that stands at `at`.
 fn ball_at(s: &Strike, at: P) -> Option<usize> {
-    (s.foes.iter().chain(&s.mates)).find(|f| dist(f.at, at) < 0.3).map(|f| f.ball)
+    (s.foes.iter().chain(&s.mates))
+        .find(|f| dist(f.at, at) < 0.3)
+        .map(|f| f.ball)
 }
 
 /// How it stands as it shoots.
@@ -501,7 +836,8 @@ fn heart(fx: &mut Fx, at: P3, r: f64, roll: f64, col: Col) {
     let mut t = Tool::new(Place::facing(at, roll));
     t.slab(&heart_line((0.0, 0.0), r, 0.0), col);
     if r > 0.25 {
-        t.oval((-0.42 * r, 0.42 * r), 0.17 * r, 0.22 * r, mix(col, WHITE, 0.75)).flat();
+        t.oval((-0.42 * r, 0.42 * r), 0.17 * r, 0.22 * r, mix(col, WHITE, 0.75))
+            .flat();
     }
     fx.tool(t);
 }
@@ -516,7 +852,11 @@ fn swoon(shot: &Shot, u: f64) -> (P, f64) {
     let at = |u: f64| {
         // it takes its time, and rushes at the end
         let v = seg(u, 0.0, 1.0);
-        let along_ = if v < 0.78 { 0.62 * v / 0.78 } else { lerp(0.62, 1.0, ei(seg(v, 0.78, 1.0)).max(seg(v, 0.78, 1.0) * 0.6)) };
+        let along_ = if v < 0.78 {
+            0.62 * v / 0.78
+        } else {
+            lerp(0.62, 1.0, ei(seg(v, 0.78, 1.0)).max(seg(v, 0.78, 1.0) * 0.6))
+        };
         let (p, _) = shot.at(along_);
         let l = seg(v, 0.3, 0.72);
         let turn_ = TAU * eio(l);
@@ -536,14 +876,15 @@ fn love(fx: &mut Fx, s: &Strike) {
         way: s.way,
         head: Head::Heart(0.4 * grown - 0.35 + 0.22 * thump),
     };
-    archer(fx, s, shot.gone, &sweet);
+    archer(fx, s, s.since(LOOSE[1]), &sweet);
     if s.b < 0.0 {
-        if shot.flies() {
-            let (tip, way) = swoon(shot, shot.u);
+        if s.b >= LOOSE[1] {
+            let gone = s.on(LOOSE[1], 0.0);
+            let (tip, way) = swoon(shot, gone);
             // small hearts come out of it all the way
             for i in 0..9u64 {
                 let born = i as f64 / 9.0;
-                let age = (shot.u - born) * (shot.gone / shot.u.max(1e-6));
+                let age = (gone - born) * 2.0 * s.beat;
                 if !(0.0..0.75).contains(&age) {
                     continue;
                 }
@@ -571,14 +912,27 @@ fn love(fx: &mut Fx, s: &Strike) {
         }
         let a = TAU * (i as f64 + 0.5 * rnd(s.seed, 20 + i)) / 9.0;
         let p = polar(s.blows.first().map_or(touch, |b| b.at), a, 1.0 + 3.0 * eo(u));
-        heart(fx, up(p, MID + 1.0 + bump(u)), 0.5 * (1.0 - ei(u)), 0.5 * rnd2(s.seed, 30 + i), PINK);
+        heart(
+            fx,
+            up(p, MID + 1.0 + bump(u)),
+            0.5 * (1.0 - ei(u)),
+            0.5 * rnd2(s.seed, 30 + i),
+            PINK,
+        );
     }
     let stays = shot.on == On::Ball && s.given.iter().any(|g| g.what == Wear::Left);
     let hum = 0.16 * ring(s.now, 8.0, 0.9);
     let pulled = s.on(4.0, 4.45);
     if stays && pulled < 1.0 {
         let p = polar(touch, end, -3.5 * eo(pulled));
-        arrow(fx, up(p, MID + 0.6), end + hum + 5.0 * pulled, LONG - 0.9, 1.0, Head::Buried);
+        arrow(
+            fx,
+            up(p, MID + 0.6),
+            end + hum + 5.0 * pulled,
+            LONG - 0.9,
+            1.0,
+            Head::Buried,
+        );
     }
 }
 
@@ -602,22 +956,39 @@ fn cactus(fx: &mut Fx, at: P3, side: f64, lean: f64, k: f64, flat: f64, hug: f64
     if k <= 0.03 {
         return;
     }
-    let place = |h: f64| Place::facing(up((at.0, at.1), h), lean).scaled(side * k * (1.0 + 0.2 * flat), k * (1.0 - 0.25 * flat));
+    let place = |h: f64| {
+        Place::facing(up((at.0, at.1), h), lean).scaled(side * k * (1.0 + 0.2 * flat), k * (1.0 - 0.25 * flat))
+    };
     let mut t = Tool::new(place(at.2));
     // its far arm, its body, its flower, its pot
     let green = CACTUS;
     let far = smooth(&[(-0.4, 1.75), (-1.0, 1.78), (-1.18, 2.1), (-1.16, 2.75)], 4);
     t.taper(&far, 0.3 * k, 0.28 * k, green);
     t.taper(&[(0.0, 0.9), (0.0, 2.0), (0.0, 3.15)], 0.66 * k, 0.6 * k, green);
-    for x in [-0.3, 0.02, 0.33] {
-        t.taper(&[(x, 1.0), (0.94 * x, 2.4), (0.7 * x, 3.4)], 0.035 * k, 0.03 * k, mix(green, INK, 0.4)).flat();
+    for x in [-0.24, 0.26] {
+        t.taper(
+            &[(x, 1.0), (0.96 * x, 2.4), (0.7 * x, 3.5)],
+            0.035 * k,
+            0.03 * k,
+            mix(green, INK, 0.42),
+        )
+        .flat();
     }
-    for (i, (x, y)) in [(-0.46, 1.3), (-0.14, 1.7), (0.2, 1.25), (0.48, 1.6), (-0.42, 2.1), (0.18, 2.2), (-0.16, 2.65), (0.44, 2.6), (0.1, 3.1), (-1.16, 2.3), (-1.0, 1.85)]
-        .into_iter()
-        .enumerate()
-    {
-        let d = if i % 2 == 0 { 0.12 } else { -0.1 };
-        t.taper(&[(x - d, y - 0.1), (x, y), (x + d, y + 0.12)], 0.03 * k, 0.03 * k, hex(0xf8f3c8)).flat();
+    // its needles, in pairs, a V each
+    for (x, y) in [
+        (-0.46, 1.5),
+        (0.02, 1.75),
+        (0.5, 1.5),
+        (-0.44, 2.3),
+        (0.02, 2.55),
+        (0.46, 2.3),
+        (0.0, 3.2),
+        (-1.17, 2.35),
+    ] {
+        for d in [-0.11, 0.11] {
+            t.taper(&[(x, y - 0.08), (x + d, y + 0.1)], 0.03 * k, 0.02 * k, hex(0xfdf6c4))
+                .flat();
+        }
     }
     for i in 0..5 {
         let a = TAU * f64::from(i) / 5.0 + 0.3;
@@ -635,7 +1006,13 @@ fn cactus(fx: &mut Fx, at: P3, side: f64, lean: f64, k: f64, flat: f64, hug: f64
     t.taper(&smooth(&arm, 4), 0.3 * k, 0.28 * k, green);
     for i in [1usize, 2, 3] {
         let p = arm[i];
-        t.taper(&[(p.0 - 0.1, p.1 - 0.08), (p.0 + 0.1, p.1 + 0.1)], 0.03 * k, 0.03 * k, hex(0xf8f3c8)).flat();
+        t.taper(
+            &[(p.0 - 0.1, p.1 - 0.08), (p.0 + 0.1, p.1 + 0.1)],
+            0.03 * k,
+            0.03 * k,
+            hex(0xf8f3c8),
+        )
+        .flat();
     }
     fx.tool(t);
 }
@@ -663,14 +1040,20 @@ fn in_love(fx: &mut Fx, w: &Worn) {
         None => near * come * 0.9 + 0.0 * hugs,
         Some(g) => lerp(near * 0.52, near, eo(seg(g, 0.0, 0.05))) * hugs - 0.5 * bump(seg(g, 0.3, 0.6)),
     };
-    let hop = [1.5, 2.0, 2.5, 3.0, 3.5].map(|b| bump(seg(since(b), 0.0, 0.2))).into_iter().sum::<f64>();
+    let hop = [1.5, 2.0, 2.5, 3.0, 3.5]
+        .map(|b| bump(seg(since(b), 0.0, 0.2)))
+        .into_iter()
+        .sum::<f64>();
     let gasp = bump(seg(since(1.25), 0.0, 0.25));
     let left = gone.map_or(1.0, |g| 1.0 - ei(seg(g, 0.95, 1.2)));
     let shake = gone.map_or(0.0, |g| 0.09 * fade(g, 0.8) * sin(w.t * 75.0));
     fx.pose(
         w.ball,
         Pose {
-            off: (off_ * side + shake, -0.22 * hop - 0.5 * gasp * f64::from(u8::from(gone.is_none()))),
+            off: (
+                off_ * side + shake,
+                -0.22 * hop - 0.5 * gasp * f64::from(u8::from(gone.is_none())),
+            ),
             roll: 10.0 * side * hop,
             squash: 0.1 * gasp - gone.map_or(0.0, |g| 0.22 * fade(g, 0.25)),
             way: if gone.is_some() { 0.0 } else { PI / 2.0 },
@@ -695,7 +1078,13 @@ fn in_love(fx: &mut Fx, w: &Worn) {
     let specs = pop(seg(since(0.45), 0.0, 0.2)) * gone.map_or(1.0, |g| 1.0 - seg(g, 0.3, 0.45));
     let big = 1.0 + 0.35 * gasp + 0.12 * badum((w.age / w.beat).fract() * w.beat);
     for x in [-0.4, 0.4] {
-        heart(fx, up((me.0 + x + 0.1 * side, me.1 - 0.3 - 0.5 * gasp), MID + 0.8), 0.4 * specs * big, 0.0, PINK);
+        heart(
+            fx,
+            up((me.0 + x + 0.1 * side, me.1 - 0.3 - 0.5 * gasp), MID + 0.8),
+            0.4 * specs * big,
+            0.0,
+            PINK,
+        );
     }
     // hearts rise from it on the beats
     if gone.is_none() {
@@ -709,7 +1098,13 @@ fn in_love(fx: &mut Fx, w: &Worn) {
                 me.0 + 0.5 * rnd2(w.seed, i) + 0.25 * sin(7.0 * age + i as f64),
                 me.1 - 1.1 - 1.9 * u,
             );
-            heart(fx, up(p, MID + 0.7), 0.34 * pop(seg(u, 0.0, 0.2)) * (1.0 - ei(seg(u, 0.6, 1.0))), 0.2 * sin(6.0 * age), PINK);
+            heart(
+                fx,
+                up(p, MID + 0.7),
+                0.34 * pop(seg(u, 0.0, 0.2)) * (1.0 - ei(seg(u, 0.6, 1.0))),
+                0.2 * sin(6.0 * age),
+                PINK,
+            );
         }
     }
     if let Some(g) = gone {
@@ -724,23 +1119,27 @@ fn in_love(fx: &mut Fx, w: &Worn) {
                 fx.band(MID + 0.9, line, hex(0xfdf6c4), 0.0, true, 1.0);
             }
         }
-        fx.star(up((me.0 + 0.9 * side, me.1), MID + 1.4), 1.7, hex(0xb7e35a), g, w.seed);
         // a broken heart
         let u = seg(g, 0.3, 1.1);
         if u > 0.0 && u < 1.0 {
             for d in [-1.0, 1.0] {
-                let p = (me.0 + d * (0.3 + 1.1 * u), me.1 - 2.2 + 3.4 * u * u - 1.2 * bump(u));
-                let mut t = Tool::new(Place::facing(up(p, MID + 1.3), d * 1.6 * u));
+                let p = (me.0 + d * (0.12 + 0.8 * u), me.1 - 2.2 + 3.0 * u * u - 1.0 * bump(u));
+                let mut t = Tool::new(Place::facing(up(p, MID + 1.3), d * 0.7 * u));
                 // half its outline, and the jagged line it broke along
-                let whole = heart_line((0.0, 0.0), 0.95, 0.0);
-                let mut line: Vec<P> = if d > 0.0 { whole[..=14].to_vec() } else { whole[14..].to_vec() };
-                let mut break_ = vec![(0.14, -0.5), (-0.12, -0.15), (0.16, 0.12)];
+                const R: f64 = 0.95;
+                let whole = heart_line((0.0, 0.0), R, 0.0);
+                let mut line: Vec<P> = if d > 0.0 {
+                    whole[..=14].to_vec()
+                } else {
+                    whole[14..].to_vec()
+                };
+                let mut break_ = vec![(0.2, -0.5), (-0.2, -0.2), (0.2, 0.1)];
                 if d < 0.0 {
                     break_.reverse();
                     line.push(whole[0]);
                 }
                 line.extend(break_);
-                t.slab(&line, ROSE);
+                t.slab(&line, mix(PINK, ROSE, 0.5));
                 t.shrink(1.0 - ei(seg(u, 0.6, 1.0)));
                 fx.tool(t);
             }
@@ -754,33 +1153,48 @@ fn in_love(fx: &mut Fx, w: &Worn) {
 const PAST: f64 = 1.5;
 /// How far beside the way to a ball the great bow's stick runs as it strikes that ball's rim, balls.
 const GRAZE: f64 = 1.5;
+/// How high it goes over everybody.
+const OVER: f64 = MID + 1.4;
 
 /// The great bow on its back: it turns round `mid`, its pointed end at the angle `ang` and `long` balls away, the frog as far
 /// on the other side. The stick lies ahead as it swings to `lead` (1 clockwise, -1 against it).
 fn great_bow(fx: &mut Fx, mid: P3, ang: f64, long: f64, lead: f64, k: f64) {
+    // (as big at every height)
+    let f = Place::page(mid.2).x.0 / Place::page(OVER).x.0;
     if k <= 0.02 {
         return;
     }
     // (its own page is laid by hand: no mirroring as it turns)
     let (c, s) = (cos(ang), sin(ang));
-    let place = Place { at: mid, x: (c, s), y: (-s * lead, c * lead) };
+    let place = Place {
+        at: mid,
+        x: (c * f, s * f),
+        y: (-s * lead * f, c * lead * f),
+    };
     let mut t = Tool::new(place);
     let (hair, stick) = (-0.62, 0.3);
     let from = -long;
     t.bar(from + 1.9, hair - 0.24, long - 0.5, hair + 0.2, HAIR);
-    t.bar(from + 1.9, hair - 0.1, long - 0.5, hair - 0.03, mix(HAIR, INK, 0.25)).flat();
-    t.taper(&[(from, stick), (0.0, stick - 0.1), (long - 0.9, stick)], 0.4, 0.34, WOOD);
-    // the pointed end: the stick bends over to the hair, with an ivory plate at its nose
+    t.bar(from + 1.9, hair - 0.1, long - 0.5, hair - 0.03, mix(HAIR, INK, 0.25))
+        .flat();
+    t.taper(
+        &[(from, stick), (0.0, stick - 0.1), (long - 0.9, stick)],
+        0.4 * f,
+        0.34 * f,
+        WOOD,
+    );
+    // the pointed end: the stick bends down to the hair, an ivory plate under its nose
     t.slab(
         &smooth(
             &[
                 (long - 1.6, stick + 0.33),
-                (long - 0.5, stick + 0.4),
-                (long + 0.35, stick + 0.12),
-                (long + 0.42, -0.35),
-                (long + 0.3, -0.95),
-                (long - 0.35, -1.0),
-                (long - 0.45, -0.4),
+                (long - 0.6, stick + 0.4),
+                (long + 0.16, stick + 0.24),
+                (long + 0.52, -0.1),
+                (long + 0.46, -0.55),
+                (long + 0.4, -0.9),
+                (long - 0.4, -0.9),
+                (long - 0.46, -0.45),
                 (long - 0.9, stick - 0.3),
                 (long - 1.6, stick - 0.33),
             ],
@@ -788,16 +1202,22 @@ fn great_bow(fx: &mut Fx, mid: P3, ang: f64, long: f64, lead: f64, k: f64) {
         ),
         WOOD,
     );
-    t.bar(long + 0.2, -1.05, long + 0.5, -0.3, CREAM);
+    t.bar(long - 0.5, -1.14, long + 0.5, -0.86, CREAM);
     // the frog: ebony, a pearl eye, silver at both ends
     t.slab(
-        &[(from + 0.5, stick - 0.3), (from + 2.6, stick - 0.3), (from + 2.35, -1.25), (from + 0.75, -1.25)],
+        &[
+            (from + 0.5, stick - 0.3),
+            (from + 2.6, stick - 0.3),
+            (from + 2.35, -1.25),
+            (from + 0.75, -1.25),
+        ],
         EBONY,
     );
-    t.dot((from + 1.5, -0.62), 0.33, WHITE).flat();
-    t.dot((from + 1.44, -0.56), 0.2, hex(0xffd3e4)).flat();
+    t.dot((from + 1.5, -0.62), 0.33 * f, WHITE).flat();
+    t.dot((from + 1.44, -0.56), 0.2 * f, hex(0xffd3e4)).flat();
     t.bar(from + 2.35, -1.1, from + 2.85, stick - 0.25, STEEL).metal();
-    t.bar(from - 0.45, stick - 0.45, from + 0.4, stick + 0.45, STEEL).metal();
+    t.bar(from - 0.45, stick - 0.45, from + 0.4, stick + 0.45, STEEL)
+        .metal();
     // the silver winding of the stick
     for i in 0..5 {
         let x = from + 3.3 + 0.32 * f64::from(i);
@@ -820,11 +1240,12 @@ fn take_a_bow(fx: &mut Fx, s: &Strike) {
     let rest = ((up_ - to + PI).rem_euclid(TAU) - PI) * dir;
     let hit = -graze;
     let nod = |b: f64| bump(s.on(b, b + 0.75));
-    let swing = if s.b < -0.5 {
+    let swing = if s.b < -0.8 {
         // upright on its back; it tips with every polite bow, and leans back for the great one
-        rest + 0.2 * nod(-3.0) - 0.16 * nod(-2.0) - 0.3 * eio(s.on(-1.1, -0.55)) + 0.02 * sin(TAU * 0.5 * s.b)
+        rest + 0.2 * nod(-3.0) - 0.16 * nod(-2.0) - 0.3 * eio(s.on(-1.3, -0.85)) + 0.02 * sin(TAU * 0.5 * s.b)
     } else if s.b < 0.0 {
-        lerp(rest - 0.3, hit, ei(s.on(-0.5, 0.0)).max(0.0))
+        let u = s.on(-0.8, 0.0);
+        lerp(rest - 0.3, hit, u * u)
     } else if s.b < 0.75 {
         hit + 0.62 * eo(s.on(0.0, 0.6))
     } else if s.b < 1.5 {
@@ -839,7 +1260,7 @@ fn take_a_bow(fx: &mut Fx, s: &Strike) {
     let on = eo(s.on(-4.0, -3.5));
     let gone = ei(s.on(3.6, 4.2));
     let slid = 30.0 * (1.0 - on) - 34.0 * gone;
-    let bows = [nod(-3.0), nod(-2.0), bump(s.on(-0.5, 0.6)), bump(s.on(1.7, 2.6))];
+    let bows = [nod(-3.0), nod(-2.0), bump(s.on(-0.7, 0.6)), bump(s.on(1.6, 2.6))];
     let deep = bows.into_iter().fold(0.0, f64::max);
     let mid = polar(s.me, ang, -slid);
     fx.pose(
@@ -853,14 +1274,22 @@ fn take_a_bow(fx: &mut Fx, s: &Strike) {
         },
     );
     if gone < 1.0 {
-        great_bow(fx, up(mid, MID + 1.4), ang, long, dir, 1.0);
+        // (what it has struck flies up, and it goes on under it)
+        let under = (s.b > 0.0 && s.age > 0.0 && s.b < 0.75) || (s.b > 2.03 && s.b < 2.75);
+        great_bow(fx, up(mid, if under { LOW } else { OVER }), ang, long, dir, 1.0);
     }
     // the hat comes off with every bow
     let k = pop(s.on(-4.0, -3.7)) * (1.0 - ei(s.on(3.8, 4.1)));
     let tip = nod(-3.0).max(nod(-2.0));
     hat(
         fx,
-        up((s.me.0 + (0.4 * deep + 1.1 * tip) * dir, s.me.1 - 0.72 + 0.3 * deep - 0.55 * tip), MID + 2.0),
+        up(
+            (
+                s.me.0 + (0.4 * deep + 1.1 * tip) * dir,
+                s.me.1 - 0.72 + 0.3 * deep - 0.55 * tip,
+            ),
+            MID + 2.0,
+        ),
         dir,
         (0.35 * deep + 0.45 * tip) * dir,
         k,
@@ -870,12 +1299,9 @@ fn take_a_bow(fx: &mut Fx, s: &Strike) {
         let u = s.on(b0, b1);
         (u > 0.0 && u < 1.0).then_some((from, till, 1.0 - u))
     };
-    for (from, till, a) in [
-        sweep(-0.4, 0.45, rest - 0.3, hit),
-        sweep(1.72, 2.45, hit - 0.75, hit),
-    ]
-    .into_iter()
-    .flatten()
+    for (from, till, a) in [sweep(-0.55, 0.45, rest - 0.3, hit), sweep(1.72, 2.45, hit - 0.75, hit)]
+        .into_iter()
+        .flatten()
     {
         let now = swing.min(till + 0.6);
         let (a0, a1) = (to + dir * lerp(from, now, 0.45), to + dir * now);
@@ -884,13 +1310,24 @@ fn take_a_bow(fx: &mut Fx, s: &Strike) {
         }
     }
     // everybody else bows as it comes over them
-    for b in s.foes.iter().chain(&s.mates).filter(|b| b.ball != s.who && dist(b.at, target) > 0.3) {
+    for b in s
+        .foes
+        .iter()
+        .chain(&s.mates)
+        .filter(|b| b.ball != s.who && dist(b.at, target) > 0.3)
+    {
         let off_ = ((angle(s.me, b.at) - ang + PI).rem_euclid(TAU) - PI).abs() * dist(s.me, b.at);
         let duck = 1.0 - seg(off_, 0.6, 3.0);
         if duck > 0.0 && dist(s.me, b.at) < long + 1.0 {
             fx.pose(
                 b.ball,
-                Pose { off: (0.0, 0.3 * duck), squash: -0.34 * duck, way: PI / 2.0, size: 1.0 - 0.08 * duck, ..Pose::REST },
+                Pose {
+                    off: (0.0, 0.3 * duck),
+                    squash: -0.34 * duck,
+                    way: PI / 2.0,
+                    size: 1.0 - 0.08 * duck,
+                    ..Pose::REST
+                },
             );
         }
     }
@@ -898,7 +1335,9 @@ fn take_a_bow(fx: &mut Fx, s: &Strike) {
         struck(fx, s, b, dir, to);
     }
     // between the blows: it has learned, and ducks; then it comes up again, relieved
-    let Some(b) = s.blows.first().filter(|b| b.landed() && !b.popped) else { return };
+    let Some(b) = s.blows.first().filter(|b| b.landed() && !b.popped) else {
+        return;
+    };
     let duck = eo(s.on(0.72, 0.88)) * (1.0 - eo(s.on(1.35, 1.5)));
     let proud = pop(s.on(1.4, 1.62)) * (1.0 - s.on(1.98, 2.0));
     fx.pose(
@@ -918,13 +1357,17 @@ fn struck(fx: &mut Fx, s: &Strike, b: &Blow, dir: f64, to: f64) {
     let down = to + dir * PI / 2.0;
     let rim = polar(b.at, down, -0.95);
     let col = colour(s, b, None);
-    fx.star(up(rim, MID + 0.2), 2.5, col, b.now, s.seed + b.i as u64);
+    fx.star(up(rim, LOW), 2.4, col, b.now, s.seed + b.i as u64);
     if b.popped || b.shielded {
         return;
     }
     let free = (b.now - b.held).max(0.0);
     let u = seg(free, 0.0, 0.85 * s.beat);
-    let out = if free > 0.0 { eo(seg(u, 0.0, 0.4)) * (1.0 - eio(seg(u, 0.45, 1.0))) } else { 0.0 };
+    let out = if free > 0.0 {
+        eo(seg(u, 0.0, 0.4)) * (1.0 - eio(seg(u, 0.45, 1.0)))
+    } else {
+        0.0
+    };
     let high = if b.i > 0 { 3.2 } else { 1.0 };
     fx.pose(
         b.ball,
@@ -945,39 +1388,74 @@ fn struck(fx: &mut Fx, s: &Strike, b: &Blow, dir: f64, to: f64) {
 
 /// How big the apple is that it hits at last: its half width, balls.
 const HOUSE: f64 = 3.7;
-const FLESH: Col = hex(0xfdf0c8);
+const FLESH: Col = hex(0xf6e6b4);
 
 /// One half of the great apple, its middle at `at`, lying on the side `d` (-1 left, 1 right), its cut face turned to the eye
-/// by `open` (0 edge-on, 1 wide open), leaning by `lean`.
-fn half(fx: &mut Fx, at: P3, d: f64, open: f64, lean: f64, k: f64) {
+/// by `open` (0 edge-on, 1 wide open), its back turned from the light by `dusk`; `hole` where the worm lives.
+fn half(fx: &mut Fx, at: P3, d: f64, hole: bool, open: f64, dusk: f64, k: f64) {
     if k <= 0.03 {
         return;
     }
-    let mut t = Tool::new(Place::facing(at, lean).scaled(d * k, k));
+    let mut t = Tool::new(Place::facing(at, 0.3 * d * open).scaled(d * k, k));
     let line = apple_line(1.0);
-    let back = 1.0 - 0.35 * open;
-    let face = 0.02 + 0.72 * open;
-    // the skin's round back outside, the cut face inside
-    let skin: Vec<P> = line.iter().map(|p| (if p.0 > 0.0 { p.0 * back } else { p.0 * face }, p.1)).collect();
-    t.slab(&skin, APPLE);
-    if open > 0.08 {
-        let cut = |r: f64| -> Vec<P> { line.iter().map(|p| (p.0 * face * r, p.1 * r)).collect() };
-        t.slab(&cut(0.97), mix(FLESH, APPLE, 0.35)).flat();
-        t.slab(&cut(0.88), FLESH);
-        // its core with two pips
-        let core: Vec<P> = (0..24)
-            .map(|i| {
-                let a = TAU * f64::from(i) / 24.0;
-                (0.34 * face * cos(a), 0.44 * sin(a) + 0.02)
-            })
-            .collect();
-        t.slab(&core, mix(FLESH, hex(0xc9b05a), 0.45)).flat();
-        for y in [-0.12, 0.16] {
-            t.oval((0.13 * face, y), 0.075 * face, 0.13, hex(0x54240f)).flat();
-        }
-        t.taper(&[(0.0, 0.7), (0.0, 0.45)], 0.03 * k, 0.02 * k, BARK).flat();
+    let face = 0.004 + 0.82 * open;
+    // the skin's round back outside, the cut turned to the eye
+    let skin: Vec<P> = line
+        .iter()
+        .map(|p| (if p.0 > 0.0 { p.0 } else { p.0 * face }, p.1))
+        .collect();
+    if d > 0.0 {
+        t.taper(&[(0.0, 0.7), (0.02, 1.2)], 0.06 * k, 0.09 * k, BARK);
+        let leaf = [
+            (0.04, 0.94),
+            (0.24, 1.26),
+            (0.56, 1.34),
+            (0.86, 1.22),
+            (0.6, 1.0),
+            (0.3, 0.88),
+            (0.04, 0.94),
+        ];
+        t.slab(&smooth(&leaf, 3), LEAF);
+    }
+    let back = mix(APPLE, INK, 0.16 * dusk);
+    t.slab(&skin, back);
+    if d < 0.0 {
+        let shine = mix(APPLE, WHITE, 0.8 - 0.5 * dusk);
+        t.oval((0.42 + 0.3 * open, 0.4), 0.19 * (1.0 - 0.6 * open), 0.27, shine)
+            .flat();
     } else {
-        t.oval((0.5, 0.45), 0.12, 0.22, mix(APPLE, WHITE, 0.7)).flat();
+        t.slab(&apple_shade(-9), mix(back, INK, 0.22)).flat();
+    }
+    if hole {
+        t.oval((0.5 + 0.35 * open, -0.2), 0.2 * (1.0 - 0.6 * open), 0.2, hex(0x3c0d14))
+            .flat();
+    }
+    if open > 0.012 {
+        let cut: Vec<P> = line.iter().map(|p| (p.0 * face * 0.93, p.1 * 0.94)).collect();
+        t.slab(&cut, FLESH).flat();
+        // its core, drawn as thin as a pencil's line, and two pips in it
+        let core = |r: f64| -> Vec<P> {
+            let half = [
+                (0.0, 0.42),
+                (0.2, 0.2),
+                (0.24, -0.08),
+                (0.0, -0.42),
+                (-0.24, -0.08),
+                (-0.2, 0.2),
+                (0.0, 0.42),
+            ];
+            smooth(&half, 3)
+                .iter()
+                .map(|p| (p.0 * face * r, p.1 * r + 0.02))
+                .collect()
+        };
+        t.slab(&core(1.0), mix(FLESH, hex(0xb98a3a), 0.6)).flat();
+        t.slab(&core(0.84), mix(FLESH, WHITE, 0.3)).flat();
+        for x in [-0.1, 0.1] {
+            let pip = [(x, 0.17), (x + 0.07, 0.0), (x, -0.12), (x - 0.07, 0.0), (x, 0.17)];
+            let pip: Vec<P> = smooth(&pip, 3).iter().map(|p| (p.0 * face, p.1)).collect();
+            t.slab(&pip, hex(0x54240f)).flat();
+        }
     }
     fx.tool(t);
 }
@@ -992,7 +1470,7 @@ fn last_try(fx: &mut Fx, s: &Strike) {
     let first = angle(s.me, head);
     let up_ = -PI / 2.0;
     let way = turn(first, up_, eio(s.on(-3.3, -2.35)));
-    let gone = s.since(-2.0);
+    let gone = s.since(LOOSE[2]);
     let great = Archer {
         k: 1.55,
         way,
@@ -1007,11 +1485,24 @@ fn last_try(fx: &mut Fx, s: &Strike) {
         let tremble = 0.05 * sin(s.t * 60.0) * s.on(-1.2, -0.6);
         let y = head.1 - 6.0 * (1.0 - ei(fall)) - 9.0 * leaps * leaps;
         if fall > 0.0 {
-            fruit(fx, Fruit::Apple, up((head.0 + tremble, y), MID + 0.4), 0.3 * dir * leaps, small, fade(s.since(-3.5), 0.18));
+            // (behind the great one, not before it)
+            let h = if leaps > 0.2 { LOW - 0.2 } else { MID + 0.4 };
+            fruit(
+                fx,
+                Fruit::Apple,
+                up((head.0 + tremble, y), h),
+                -dir,
+                0.3 * dir * leaps,
+                small,
+                fade(s.since(-3.5), 0.18),
+            );
         }
         // the sight finds it, holds it, and is taken away from it upward
         let away = ei(s.on(-3.0, -2.3));
-        let c = (head.0 + 0.4 * sin(s.t * 8.0) * (1.0 - s.on(-3.4, -3.1)), head.1 - 16.0 * away);
+        let c = (
+            head.0 + 0.4 * sin(s.t * 8.0) * (1.0 - s.on(-3.4, -3.1)),
+            head.1 - 16.0 * away,
+        );
         let r = lerp(3.4, 0.95, eo(s.on(-3.7, -3.2)));
         if away < 1.0 {
             sight(fx, c, r, mix(s.col, WHITE, 0.4), s.on(-3.7, -3.5));
@@ -1027,7 +1518,14 @@ fn last_try(fx: &mut Fx, s: &Strike) {
         // everybody looks up; a single leaf comes down first
         let look = eio(s.on(-1.9, -1.6)) * (1.0 - s.on(-0.3, 0.0));
         if let Some(i) = ball_at(s, target) {
-            fx.pose(i, Pose { off: (tremble, -0.1 * look), roll: -28.0 * dir * look, ..Pose::REST });
+            fx.pose(
+                i,
+                Pose {
+                    off: (tremble, -0.1 * look),
+                    roll: -28.0 * dir * look,
+                    ..Pose::REST
+                },
+            );
         }
         let l = s.on(-1.75, -0.5);
         if l > 0.0 && l < 1.0 {
@@ -1036,14 +1534,36 @@ fn last_try(fx: &mut Fx, s: &Strike) {
                 lerp(target.1 - 9.0, target.1 - 1.2, l),
             );
             let mut t = Tool::new(Place::facing(up(p, MID + 1.0), 0.9 * cos(2.6 * TAU * l)));
-            t.slab(&smooth(&[(-0.6, 0.0), (-0.2, 0.32), (0.35, 0.28), (0.75, 0.05), (0.3, -0.2), (-0.2, -0.22), (-0.6, 0.0)], 3), LEAF);
-            t.taper(&[(-0.55, 0.0), (0.4, 0.05)], 0.035, 0.02, mix(LEAF, INK, 0.4)).flat();
+            t.slab(
+                &smooth(
+                    &[
+                        (-0.6, 0.0),
+                        (-0.2, 0.32),
+                        (0.35, 0.28),
+                        (0.75, 0.05),
+                        (0.3, -0.2),
+                        (-0.2, -0.22),
+                        (-0.6, 0.0),
+                    ],
+                    3,
+                ),
+                LEAF,
+            );
+            t.taper(&[(-0.55, 0.0), (0.4, 0.05)], 0.035, 0.02, mix(LEAF, INK, 0.4))
+                .flat();
             fx.tool(t);
         }
         // its shadow grows
         let dark = ei(s.on(-1.5, 0.0));
         if dark > 0.0 {
-            fx.paper().oval((target.0, target.1 + 0.3), 3.4 * (0.25 + 0.75 * dark), 2.6 * (0.25 + 0.75 * dark), 0.0, INK, 0.55 * dark.sqrt());
+            fx.paper().oval(
+                (target.0, target.1 + 0.3),
+                3.4 * (0.25 + 0.75 * dark),
+                2.6 * (0.25 + 0.75 * dark),
+                0.0,
+                INK,
+                0.55 * dark.sqrt(),
+            );
         }
     }
     let base = (target.0, target.1 + 0.05);
@@ -1059,7 +1579,7 @@ fn last_try(fx: &mut Fx, s: &Strike) {
             let y = -19.0 * (1.0 - falls * falls);
             let at = spot(y);
             skewer(fx, at, 0.22 * dir + if dir > 0.0 { PI } else { 0.0 });
-            fruit(fx, Fruit::Apple, up(at, LOW), 0.0, HOUSE, -0.12 * falls);
+            fruit(fx, Fruit::Apple, up(at, LOW), -dir, 0.0, HOUSE, -0.12 * falls);
             fx.streaks(up((at.0, at.1 - HOUSE), LOW), PI / 2.0, 7.0, 2.4 * HOUSE, WHITE, 0.8);
         }
         return;
@@ -1074,7 +1594,7 @@ fn last_try(fx: &mut Fx, s: &Strike) {
         let flat = 0.2 * fade(s.age, 0.22);
         let at = spot(0.3 * flat * HOUSE);
         skewer(fx, at, 0.22 * dir + if dir > 0.0 { PI } else { 0.0 });
-        fruit(fx, Fruit::Apple, up(at, LOW), quake * 0.3, HOUSE, flat);
+        fruit(fx, Fruit::Apple, up(at, LOW), -dir, quake * 0.3, HOUSE, flat);
         // a crack runs down it
         let run = s.on(0.45, 0.85);
         if run > 0.0 {
@@ -1094,19 +1614,43 @@ fn last_try(fx: &mut Fx, s: &Strike) {
     } else if shut > 0.0 {
         let u = seg(split, 0.0, 0.42);
         let open = ei(u) + 0.06 * bump(seg(split, 0.42, 0.62));
+        // the arrow is left lying across the mat, under them
+        let a = 0.22 * dir * (1.0 - open) + if dir > 0.0 { PI } else { 0.0 };
+        let lies = (base.0, lerp(base.1 - 0.86 * HOUSE, base.1 + 0.2, open));
+        let tip = polar(lies, a, 1.36 * HOUSE);
+        if shut > 0.9 {
+            arrow_big(fx, up(tip, LOW - 0.1), a, 2.75 * HOUSE);
+        }
         for d in [-1.0, 1.0] {
-            let at = (base.0 + d * lerp(0.05, 3.1, open), base.1 - 0.86 * HOUSE + 2.55 * open);
-            half(fx, up(at, LOW), d, open, d * 0.42 * open, HOUSE * lerp(1.0, 0.86, open) * shut);
+            let at = (base.0 + d * lerp(0.05, 2.75, open), base.1 - 0.86 * HOUSE + 2.6 * open);
+            half(
+                fx,
+                up(at, LOW),
+                d,
+                d == -dir,
+                open,
+                s.on(1.0, 1.14),
+                HOUSE * lerp(1.0, 0.74, open) * shut,
+            );
         }
         if split > 0.42 {
             for d in [-1.0, 1.0] {
-                fx.dust((base.0 + 3.6 * d, base.1 + 1.6), 2.4, seg(split, 0.42, 1.1), s.seed + 11);
+                fx.dust(
+                    (base.0 + 3.6 * d, base.1 + 1.6),
+                    2.4,
+                    seg(split, 0.42, 1.1),
+                    s.seed + 11,
+                );
             }
         }
     }
     if let Some(b) = hit.filter(|b| !b.popped && !b.shielded) {
         // flat as a pancake under it, till it falls apart
-        let flat = if split < 0.0 { 1.0 } else { 1.0 - eo(seg(split, 0.1, 0.3)) };
+        let flat = if split < 0.0 {
+            1.0
+        } else {
+            1.0 - eo(seg(split, 0.1, 0.3))
+        };
         let spring = ring(split - 0.12, 4.5, 0.7);
         fx.pose(
             b.ball,
@@ -1121,13 +1665,18 @@ fn last_try(fx: &mut Fx, s: &Strike) {
     // and here is the small one again: plip, on its head, and nothing has happened to it
     if back > 0.0 && shut > 0.0 {
         let popped = hit.is_some_and(|b| b.popped);
-        let seat = if popped { (target.0, target.1 - 0.88 * small + 0.5) } else { head };
+        let seat = if popped {
+            (target.0, target.1 - 0.88 * small + 0.5)
+        } else {
+            head
+        };
         let land = fade(s.since(2.25), 0.2);
         let hop = 0.5 * bump(s.on(2.25, 2.6));
         fruit(
             fx,
             Fruit::Apple,
             up((seat.0, seat.1 - 11.0 * (1.0 - ei(back)) - hop), MID + 0.5),
+            -dir,
             dir * TAU * (1.0 - back),
             small * shut,
             land,
@@ -1142,7 +1691,8 @@ fn arrow_big(fx: &mut Fx, tip: P3, way: f64, long: f64) {
     t.rod((-long, 0.0), (-1.0, 0.0), 0.26, SHAFT);
     vanes(&mut t, (-long + 0.8, 0.0), 0.0, K);
     t.rod((-long - 0.1, 0.0), (-long + 0.2, 0.0), 0.34, EBONY);
-    t.slab(&[(0.0, 0.0), (-1.6, 0.82), (-1.15, 0.0), (-1.6, -0.82)], STEEL).metal();
+    t.slab(&[(0.0, 0.0), (-1.6, 0.82), (-1.15, 0.0), (-1.6, -0.82)], STEEL)
+        .metal();
     fx.tool(t);
 }
 
@@ -1158,6 +1708,7 @@ fn cider(fx: &mut Fx, s: &Strike) {
     fx.stain().poly(&line, hex(0xe8b04a), 0.4 * a);
     fx.press(&line, 0.5 * a);
     for d in [-1.0, 1.0] {
-        fx.paper().oval((c.0 + 3.6 * d, c.1 + 1.1), 0.2, 0.32, 0.4 * d, hex(0x4a2410), 0.9 * a);
+        fx.paper()
+            .oval((c.0 + 3.6 * d, c.1 + 1.1), 0.2, 0.32, 0.4 * d, hex(0x4a2410), 0.9 * a);
     }
 }
