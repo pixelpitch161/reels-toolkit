@@ -115,6 +115,10 @@ impl Look for VibraphoneLook {
             .collect()
     }
 
+    fn shards_behind(&self) -> bool {
+        true
+    }
+
     fn setup(&mut self, p: &PictureCtx, k: usize) {
         self.setup_as(p, k, &p.cfg[k]);
     }
@@ -206,6 +210,7 @@ impl Look for VibraphoneLook {
 
     fn hides_hp(&self, p: &PictureCtx, kk: usize, t: f64) -> bool {
         self.acts(p, t).any(|a| a.hides_hp(Self::clock(p, t), kk == self.k))
+            || kk == self.k && finale::hides_hp(p, self.k, t)
     }
 
     fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
@@ -216,6 +221,7 @@ impl Look for VibraphoneLook {
         for a in self.acts(p, c.t) {
             a.paint(p, self.k, col, ic, &now);
         }
+        finale::paint(p, self.k, col, c);
     }
 
     fn canvas_hidden(&self, p: &PictureCtx, c: &CanvasCtx<'_>) -> bool {

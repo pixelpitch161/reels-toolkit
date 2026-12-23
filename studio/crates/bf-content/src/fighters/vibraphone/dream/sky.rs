@@ -355,8 +355,7 @@ fn twinkle(arr: &mut Img<f32>, (x, y): (i64, i64), s: &Star, a: f64) {
     }
 }
 
-/// The shimmer: every row of the ring's picture slides to and fro, a wave that runs down it, softly in and softly out. The
-/// balls stay as they are.
+/// The shimmer as it falls asleep and as it wakes, softly in and softly out. The balls stay as they are.
 pub(super) fn wave(r: &Run, t: f64, arr: &mut Img<f32>, balls: &[(P2, f64)]) {
     let b = r.beats(t);
     let sleep = ss(0.0, 0.7, b) * (1.0 - ss(2.1, 3.0, b));
@@ -370,6 +369,12 @@ pub(super) fn wave(r: &Run, t: f64, arr: &mut Img<f32>, balls: &[(P2, f64)]) {
         // the motor starts from standstill
         (6.0 * sleep, 0.45 * b * b)
     };
+    ripple(arr, amp, run, balls);
+}
+
+/// The dream's shimmer: every row of the ring's picture slides to and fro by up to `amp` pixels, a wave that has run down it
+/// `run` times, round the `balls` (their middles and radii).
+pub(in super::super) fn ripple(arr: &mut Img<f32>, amp: f64, run: f64, balls: &[(P2, f64)]) {
     if amp < 0.4 {
         return;
     }

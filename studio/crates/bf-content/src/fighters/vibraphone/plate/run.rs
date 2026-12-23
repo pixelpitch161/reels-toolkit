@@ -238,7 +238,7 @@ impl Run {
 
     /// The verdict: what it says, and where there is room for it.
     fn verdict(&self, p: &PictureCtx, foe: &dyn Fn(f64) -> W2) -> Word {
-        let passed = self.heaves.iter().filter(|h| h.how > 0).count();
+        let passed = self.heaves.iter().filter(|h| matches!(h.how, 1 | 2)).count();
         let cam = p.camera(self.b(10.0));
         let text = ["NO VIBES", "BAD VIBES", "OK VIBES", "GOOD VIBES"][passed.min(3)];
         // the side of the middle that the enemy is not on, while it is to be read

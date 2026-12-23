@@ -386,7 +386,13 @@ impl Picture {
             }
             lay_back(&mut arr, &kept);
         }
+        let kept = if t >= p.t_hs && p.looks[p.lose].shards_behind() {
+            keep_ball(&arr, &drawn, p.win)
+        } else {
+            Vec::new()
+        };
         p.draw_shards(&mut arr, &cam, t);
+        lay_back(&mut arr, &kept);
         if p.bold {
             p.bold_rope_sparks(&mut arr, &cam, t);
         }

@@ -332,7 +332,7 @@ fn heave(f: &mut Fight, k: usize, s: &mut Plate, i: usize) {
     let up = driven(f, o) && !rolls;
     let mut to = p;
     let how = if s.slipped {
-        s.passed += 1;
+        // (no vibration, nothing passed)
         3
     } else if up {
         s.passed += 1;

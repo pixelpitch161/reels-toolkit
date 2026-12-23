@@ -28,6 +28,7 @@ use super::draw::{BLUSH, CREAM, P2, RING, pop, px, spring, ss, text_w, word};
 use super::hands::Hands;
 use run::{Run, WORDS};
 use sky::Sky;
+pub(super) use sky::ripple;
 
 /// Where the tune's words are written: high up in the dark.
 const LINE_Y: f64 = 70.0;
