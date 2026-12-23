@@ -28,7 +28,7 @@ const SILENT: f64 = -40.0;
 /// How long the start and the end of the fight are that are weighed against each other, seconds.
 const STRETCH: f64 = 15.0;
 /// How much of two strikes is compared, seconds.
-const ALIKE: f64 = 0.4;
+pub(crate) const ALIKE: f64 = 0.4;
 
 /// One turn's blow as it came out.
 #[derive(Clone, Debug, PartialEq)]
@@ -115,6 +115,11 @@ fn inner(x: &[[f64; 2]], y: &[[f64; 2]]) -> f64 {
     x.iter().zip(y).map(|(a, b)| a[0] * b[0] + a[1] * b[1]).sum()
 }
 
+/// How far `x` and `y` are the same sound: 1 is the same samples, however loud.
+pub(crate) fn same(x: &[[f64; 2]], y: &[[f64; 2]]) -> f64 {
+    inner(x, y).abs() / (inner(x, x) * inner(y, y)).sqrt()
+}
+
 /// How the soundtrack `st` of the match `m` under `ff` came out.
 ///
 /// # Errors
@@ -189,7 +194,7 @@ pub fn bar_heard(m: &Match, ff: &FightFile, st: &Soundtrack) -> Result<BarHeard,
     let mut alike: Option<Alike> = None;
     for (i, (n, _, x)) in cut.iter().enumerate() {
         for (o, _, y) in &cut[i + 1..] {
-            let by = inner(x, y).abs() / (inner(x, x) * inner(y, y)).sqrt();
+            let by = same(x, y);
             if alike.as_ref().is_none_or(|a| by > a.by) {
                 alike = Some(Alike { turns: [*n, *o], by });
             }
