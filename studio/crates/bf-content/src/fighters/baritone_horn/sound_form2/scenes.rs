@@ -295,8 +295,9 @@ fn bull(p: &mut Plan, s: &Scene) {
                 bend: slide(-60.0, 0.5 * q, 0.5 * q),
                 ..plain(p.for_foe(key.at(3)), 1.05 * q, 0.95)
             };
-            p.cue("owed", sit, By::Foe(play, 1100.0), 2.4, -p.f.pan);
+            p.cue("owed", sit, By::Foe(play, 1100.0), 2.4 * p.f.foe_gain(), -p.f.pan);
             p.rings();
+            p.dip(Who::Foe, (sit, sit + 0.75 * q), 0.0, (0.012, 0.1));
         }
         p.its("whump", sit, foley::whump(113), 0.95);
         p.rings();
@@ -410,7 +411,7 @@ fn everybody(p: &mut Plan, key: super::tune::Key, t: f64, shut: f64) {
         swell: swell(0.75, 1.0, 0.8 * long),
         ..plain(m, long, vel)
     };
-    p.foe("owed", t, big(p.for_foe(key.at(3)), 0.95), 2.0);
+    p.foe("owed", t, big(p.for_foe(key.at(3)), 0.95), 2.0 * p.f.foe_gain());
     p.band("bloom", t, &TUBA, big(key.at(1) + low, 0.95), 1.4, 0.0);
     p.band("bloom", t, &TUBA, big(key.at(5) + low, 0.9), 0.9, 0.0);
     p.horn("bloom", t, big(key.at(3), 1.0), 1.7);

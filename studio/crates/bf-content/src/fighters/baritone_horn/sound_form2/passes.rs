@@ -244,7 +244,7 @@ fn run(p: &mut Plan, s: &Pass, bar: usize) {
     if s.rung == 11 {
         // the tune is the bell's
         for &(b, step, _) in REFRAIN[bar].notes {
-            clonk(p, s.lock + b * q, step, 0.34);
+            clonk(p, s.lock + b * q, step, 0.60);
         }
     }
     if s.how == 2 {

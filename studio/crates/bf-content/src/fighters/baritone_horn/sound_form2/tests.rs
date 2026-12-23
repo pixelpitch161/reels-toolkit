@@ -16,6 +16,7 @@ fn facts(key: &str, mode: &str) -> Facts {
         t_ko: 1e3,
         won: true,
         foe: (55, 88),
+        drum: false,
         pan: -0.35,
     }
 }

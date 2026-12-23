@@ -25,6 +25,7 @@ use bf_sound::voice::engine2::{self, Instrument};
 
 use super::super::voice::Art;
 use super::BaritoneHornSound;
+use crate::composed_parts::UNPITCHED;
 
 #[path = "sound_form2/crowd.rs"]
 mod crowd;
@@ -57,6 +58,12 @@ const THIRD: f64 = 0.33;
 const FOE: f64 = 0.10;
 /// How much of a beat is the crash's alone.
 const ALONE: f64 = 0.25;
+/// What the picture does after he has won (`form2/finale.rs`): so many roses fall, from when after the K.O., how far apart; and
+/// when the bull has lain down beside him.
+const ROSES: u32 = 18;
+const ROSES_FROM: f64 = 1.5 + 0.35;
+const ROSES_EACH: f64 = 0.17;
+const LIES: f64 = 3.3;
 
 /// Who a dip is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,8 +135,17 @@ struct Facts {
     won: bool,
     /// The lowest and the highest note of the enemy's instrument.
     foe: (i32, i32),
+    /// It is a drum and the like: its long note is a roll, which is all noise.
+    drum: bool,
     /// His side.
     pan: f64,
+}
+
+impl Facts {
+    /// How loud the enemy's notes are, as a gain: a roll goes through everything.
+    fn foe_gain(&self) -> f64 {
+        if self.drum { 0.5 } else { 1.0 }
+    }
 }
 
 /// The part as it is written.
@@ -301,10 +317,12 @@ impl Plan {
         if !last {
             let play = Play {
                 accent: 0.8,
-                ..plain(self.for_foe(m), secs, 0.95)
+                ..plain(self.for_foe(m), if self.f.drum { 0.6 * secs } else { secs }, 0.95)
             };
-            self.foe("owed", t, play, 1.7 + 0.5 * big);
+            self.foe("owed", t, play, self.f.foe_gain() * (1.7 + 0.5 * big));
             self.rings();
+            // (one instrument, one note: what it was playing waits for the next beat)
+            self.dip(Who::Foe, (t, t + 0.75 * self.f.q), 0.0, (0.012, 0.1));
         }
         self.its("blow", t, foley::blow(big, seed_at(t)), 0.42 + 0.2 * big);
         self.rings();
@@ -347,7 +365,8 @@ fn home(p: &mut Plan, t: f64, end: f64) {
         swell: swell(1.0, 0.45, secs),
         ..plain(m, secs, vel)
     };
-    p.foe("home", t, dying(p.for_foe(key.at(1)), long, 0.95), 1.9);
+    let its = if p.f.drum { long.min(0.8 * q) } else { long };
+    p.foe("home", t, dying(p.for_foe(key.at(1)), its, 0.95), 1.9 * p.f.foe_gain());
     p.rings();
     let low = key.home_from(36);
     p.band("home", t, &TUBA, dying(low, long, 0.9), 1.3, 0.0);
@@ -400,6 +419,7 @@ impl BaritoneHornSound {
             t_ko: ctx.show.t_ko,
             won: ctx.show.win == self.k,
             foe: ctx.voices[self.enemy()].register(),
+            drum: UNPITCHED.contains(&ctx.cfg[self.enemy()].pp.as_str()),
             pan: self.pan(),
         }
     }
@@ -467,17 +487,19 @@ impl BaritoneHornSound {
     fn form2_sound(&self, ctx: &MusicCtx, mix: &mut Mix, cues: &[Cue], own: &str) -> Played {
         // (a bar comes round again and again: what his band has played once it plays the same)
         let mut kept: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+        // (the Classic arrangement is a smaller band: things are as much smaller)
+        let things = if ctx.engine2_of(super::H).is_none() { 0.72 } else { 1.0 };
         for c in cues {
             let (x, bus) = match &c.by {
                 By::Stands(x) => {
                     let mut x = x.clone();
-                    x.iter_mut().flatten().for_each(|v| *v *= c.gain);
+                    x.iter_mut().flatten().for_each(|v| *v *= things * c.gain);
                     mix.place("fx", &Sig::Stereo(cut_wide(x, c.stop - c.t)), c.t, 1.0, 0.0);
                     continue;
                 }
                 By::Thing(x) => {
                     let x = tools::upto(x.clone(), c.stop - c.t, 0.03);
-                    mix.place("fx", &Sig::Mono(x), c.t, c.gain, c.pan);
+                    mix.place("fx", &Sig::Mono(x), c.t, things * c.gain, c.pan);
                     continue;
                 }
                 By::Horn(play) => (self.form2_horn(ctx, play)?, own.to_string()),
@@ -505,13 +527,13 @@ impl BaritoneHornSound {
             if loud < 1e-9 {
                 continue;
             }
-            // (a drum's voice is all blow and no note: as loud as a singer's it would be a cannon)
+            // (a drum's voice is all blow: as loud as a singer's it would be a cannon)
             let sings = match c.by {
-                By::Foe(..) => 0.4 + 0.6 * (loudest(&x, 0.3) / loudest(&x, 0.05).max(1e-9)).clamp(0.0, 1.0),
+                By::Foe(..) => (loudest(&x, 0.3) / loudest(&x, 0.05).max(1e-9)).clamp(0.35, 1.0),
                 _ => 1.0,
             };
             let peak = x.iter().fold(1e-9f64, |m, v| m.max(v.abs()));
-            let g = (c.gain * sings * NOTE / loud).min(PEAK / peak);
+            let g = (c.gain * NOTE / loud).min(PEAK / peak) * sings;
             let x = tools::upto(x, c.stop - c.t, 0.03);
             mix.place(&bus, &Sig::Mono(x), c.t, g, c.pan);
         }
@@ -623,12 +645,13 @@ impl BaritoneHornSound {
                 p.band("cadence", tw + b * q, &HORN, soft(under, long * q), 0.55, 0.0);
             }
             p.thing("cadence", tw + 1.0 * q, foley::castanet(false, 11), 0.08);
-            p.thing(
-                "content",
-                tw + 1.4 * q,
-                foley::moo(f64::from(into(key.at(5), (41, 52))), 1.0, 13),
-                0.09,
-            );
+            // (the picture's: the stands throw roses, and the bull comes back and lies down beside him)
+            for j in 0..ROSES {
+                let t = t_ko + ROSES_FROM + ROSES_EACH * f64::from(j);
+                p.thing("rose", t, foley::rustle(0.12, 19 + u64::from(j)), 0.02);
+            }
+            let m = f64::from(into(key.at(5), (41, 52)));
+            p.thing("content", t_ko + LIES, foley::moo(m, 1.0, 13), 0.12);
         })
     }
 
