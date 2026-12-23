@@ -1,10 +1,11 @@
 //! The drawing kit of the ACOUSTIC's second form: the Vibraphone's primitives ([`draw`]), and on top of them what this one needs of its own:
-//! stamps (a small picture drawn off to the side, so that outlines can be grown round it), its sprites, tags, words and bubbles.
+//! stamps (a small picture drawn off to the side, so that outlines can be grown round it), its sprites, tags and words, and
+//! the signs with which nobody has to say anything: a gleam, a start, a drop of sweat.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use bf_core::dmath;
+use bf_core::dmath::{self, PI};
 use bf_picture::camera::V3;
 use bf_picture::config::{H, W};
 use bf_picture::font;
@@ -480,56 +481,114 @@ pub(super) fn word(arr: &mut Img<f32>, s: &str, c: P2, sx: f64, sy: f64, col: [V
     st.lay(arr, a);
 }
 
-/// A speech bubble of `lines`, its middle at `c`, its tail towards `tip` (a mouth); `u`: from 0 to 1 it pops up.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn bubble(arr: &mut Img<f32>, lines: &[&str], c: P2, tip: P2, sc: f64, u: f64, a: f64) {
-    let k = pop(u);
-    if k <= 0.15 || a <= 0.01 {
+/// A gleam at `c`: four points that shoot out and are gone (`u` from 0 to 1), `r` pixels long at most.
+pub(super) fn gleam(arr: &mut Img<f32>, c: P2, r: f64, u: f64) {
+    if !(0.0..1.0).contains(&u) {
         return;
     }
-    let tw = lines.iter().map(|l| text_w(l, sc)).fold(0.0, f64::max);
-    let n = lines.len() as f64;
-    let (hw, hh) = (tw / 2.0 + 3.0 * sc, (n * 9.0 * sc - 2.0 * sc) / 2.0 + 2.5 * sc);
-    let c = keep(c, (hw + 3.0, hh + 3.0));
-    let c = (c.0.round(), c.1.round());
-    let (hw, hh) = ((hw * k.min(1.12)).round(), (hh * k.min(1.12)).round());
-    let far = dist(c, tip);
-    let mut st = Stamp::new(c, hw + 6.0 + far, hh + 6.0 + far);
-    let r = 2.0 * sc;
-    let body = st.mask(|x, y| {
-        let (dx, dy) = ((x - c.0).abs(), (y - c.1).abs());
-        let (ex, ey) = ((dx - (hw - r)).max(0.0), (dy - (hh - r)).max(0.0));
-        dx < hw && dy < hh && ex * ex + ey * ey < r * r
-    });
-    // the tail: a wedge from the bubble's edge towards the mouth
-    let to = ((tip.0 - c.0) / far.max(1.0), (tip.1 - c.1) / far.max(1.0));
-    let len = (hh.min(hw) + 5.0 * sc + 6.0).min(far - 2.0).max(0.0);
-    let tail = st.mask(|x, y| {
-        let (dx, dy) = (x - c.0, y - c.1);
-        let u = dx * to.0 + dy * to.1;
-        let v = -dx * to.1 + dy * to.0;
-        u > 0.0 && u < len && v.abs() < (1.0 - u / len.max(1.0)) * 5.0 * sc
-    });
-    let all = body.or(&tail);
-    st.paint(&all.grow(2), OUT);
-    st.paint(&all, PAPER[0]);
-    let low = all.cut(&{
-        let mut up = all.clone();
-        let k = 2 * st.w;
-        up.on.drain(..k.min(up.on.len()));
-        up.on.resize(all.on.len(), false);
-        up
-    });
-    st.paint(&low, PAPER[1]);
-    st.lay(arr, a);
-    if u > 0.45 {
-        for (i, l) in lines.iter().enumerate() {
-            let at = (
-                (c.0 - text_w(l, sc) / 2.0).round(),
-                (c.1 - (n * 9.0 * sc - 2.0 * sc) / 2.0 + i as f64 * 9.0 * sc).round(),
-            );
-            print(arr, l, at, sc, OUT, a);
+    let far = r * dmath::sin(PI * u);
+    let th = 0.5 * u - 0.25;
+    for (edge, col) in [(2.6, OUT), (0.0, WHITE)] {
+        for i in 0..4 {
+            let a = th + f64::from(i) * PI / 2.0;
+            // (up and down it is longer)
+            let far = far * if i % 2 == 1 { 1.0 } else { 0.7 };
+            for (from, to, w) in [(0.0, 0.45, 4.0), (0.3, 1.0, 1.7)] {
+                line(arr, polar(c, a, from * far), polar(c, a, to * far), w + edge, col, 1.0);
+            }
         }
+    }
+}
+
+/// Somebody has seen something: five strokes fly off the head of the ball at `c`, `r` its radius with the ring; `u` from 0 to 1.
+pub(super) fn startle(arr: &mut Img<f32>, c: P2, r: f64, u: f64) {
+    if !(0.0..1.0).contains(&u) {
+        return;
+    }
+    let out = 1.0 - (1.0 - (u / 0.3).min(1.0)).powi(2);
+    let left = 1.0 - ss(0.7, 1.0, u);
+    for (edge, col) in [(3.2, OUT), (0.0, YELLOW[0])] {
+        for i in -2..=2 {
+            let a = -PI / 2.0 + 0.42 * f64::from(i);
+            let long = (if i % 2 == 0 { 20.0 } else { 14.0 }) * left;
+            let from = r + 9.0 + 7.0 * out;
+            line(
+                arr,
+                polar(c, a, from),
+                polar(c, a, from + long * out.max(0.2)),
+                3.4 + edge,
+                col,
+                if left > 0.05 { 1.0 } else { 0.0 },
+            );
+        }
+    }
+}
+
+/// A string gets up at `from` and bends over to point at `to` from the `side` (+1: from the right), its end an arrow's head; `u`: how far it has
+/// got up, `jab`: how near it pokes, both 0 to 1.
+pub(super) fn pointer(arr: &mut Img<f32>, from: P2, to: P2, side: f64, u: f64, jab: f64) {
+    if u < 0.05 {
+        return;
+    }
+    // it comes down on it slantwise
+    let way = (-side * 0.78, 0.62);
+    let gap = 15.0 + 15.0 * (1.0 - jab) + 40.0 * (1.0 - u);
+    let tip = (to.0 - way.0 * gap, to.1 - way.1 * gap);
+    let over = dist(from, tip).max(30.0);
+    let (a, b) = (
+        (from.0, from.1 - 0.75 * over * u),
+        (tip.0 - way.0 * 0.5 * over, tip.1 - way.1 * 0.5 * over),
+    );
+    let at = |v: f64| {
+        let w = 1.0 - v;
+        let k = [w * w * w, 3.0 * w * w * v, 3.0 * w * v * v, v * v * v];
+        let p = |f: fn(P2) -> f64| k[0] * f(from) + k[1] * f(a) + k[2] * f(b) + k[3] * f(tip);
+        (p(|q| q.0), p(|q| q.1))
+    };
+    let ang = dmath::atan2(way.1, way.0);
+    for (edge, col) in [(3.0, OUT), (0.0, CREAM)] {
+        let n = 18;
+        for i in 0..n {
+            let v = |i: i32| u * f64::from(i) / f64::from(n);
+            line(arr, at(v(i)), at(v(i + 1)), 2.6 + edge, col, 1.0);
+        }
+        if u > 0.9 {
+            for bend in [2.45, -2.45] {
+                line(arr, tip, polar(tip, ang + bend, 12.0), 3.2 + edge, col, 1.0);
+            }
+        }
+    }
+}
+
+/// A drop of sweat at `c`, `k` times its size.
+pub(super) fn sweat(arr: &mut Img<f32>, c: P2, k: f64) {
+    for (more, col) in [(1.6, OUT), (0.0, [120.0, 200.0, 250.0])] {
+        let r = 4.6 * k;
+        for y in (c.1 - 3.0 * r).floor() as i64..=(c.1 + 2.0 * r).ceil() as i64 {
+            for x in (c.0 - 2.0 * r).floor() as i64..=(c.0 + 2.0 * r).ceil() as i64 {
+                let (dx, dy) = (x as f64 + 0.5 - c.0, y as f64 + 0.5 - c.1);
+                // round below, a point above
+                let w = if dy > 0.0 {
+                    (r * r - dy * dy).max(0.0).sqrt()
+                } else {
+                    r * (1.0 + dy / (2.3 * r)).max(0.0)
+                };
+                let within = |m: f64| dx.abs() < w + m && dy < r + m && dy > -2.3 * r - m;
+                if w + more > 0.0 && within(more) {
+                    let shine = more == 0.0 && dx < -0.2 * r && dy > -0.2 * r;
+                    put(arr, x, y, if shine { WHITE } else { col }, 1.0);
+                }
+            }
+        }
+    }
+}
+
+/// How a head turns that says no, `u` from 0 to 1: -1 to 1, twice there and back.
+pub(super) fn no(u: f64) -> f64 {
+    if (0.0..1.0).contains(&u) {
+        dmath::sin(2.0 * dmath::TAU * u) * (1.0 - 0.45 * u)
+    } else {
+        0.0
     }
 }
 

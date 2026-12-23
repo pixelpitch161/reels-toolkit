@@ -1241,10 +1241,14 @@ ten reworks of Dec 23, Boxing only. He has lost his pick, it must be in one of h
 `latest_form("ACOUSTIC")` is 2, so a new fight in the app gets it; `forms = [1, n]`, or no `rework`, is the six-string rake it always was.
 
 - **The moves.** SMASH HIT (every 8 beats: a guitar with a price tag comes down over the enemy, who WEARS it; something falls out,
-  `NOPE.`, two strums on it, then by the neck into the ropes), JUST TUNING for CAPO (a tuning peg in the enemy's side: SHARP, FLAT, OK,
-  ONE MORE, PLING), PRESS F for FINGERPICK (the floor is a guitar's neck, a giant hand takes a true F: buzz, then clean), LOST PICK for BIG
+  he shakes his head, two strums on it, then by the neck into the ropes), JUST TUNING for CAPO (a tuning peg in the enemy's side: SHARP, FLAT, OK,
+  he walks off, comes back for one more, PLING), PRESS F for FINGERPICK (the floor is a guitar's neck, a giant hand takes a true F: buzz, then clean), LOST PICK for BIG
   STRUM (the enemy is shaken out of a giant guitar with hundreds of picks; he finds his; one real strum). After LOST PICK he has his
   pick: no more searching, four strums a guitar, another sound. The names are shown from form 2 on (`bf_core::roster::shown_move`).
+- **Nobody speaks** (the owner's rule of Dec 23 for every fighter: no speech bubbles, no lines during attacks or moves). The joke is told
+  with movement: he looks left and right for the pick, shakes his head at what falls out, the pick gleams above him; the enemy points at it
+  with a broken string of the guitar it wears; whoever loses points with a broken neck. What is written is no speech: price tags, the
+  tuner's SHARP, FLAT and OK, sound words (BOING, PLING), the LOST posters.
 - **The engine** is `bf-sim/src/brain/acoustic.rs` and `brain/acoustic/{smash,tuning,grip,lost}.rs` (tests in `tests.rs`), asked for
   by `acoustic::on` at the usual places (schedule, abilities, starter's footwork, `brain::sneaks` for the enemy's tiptoe). A ball he
   carries, or himself, is where he puts it after every step (`hold`). He may hold the enemy a third of the fight at most (`HELD_WAIT`,

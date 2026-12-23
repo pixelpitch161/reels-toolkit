@@ -1,5 +1,5 @@
 //! JUST TUNING on the picture: a chrome peg in the enemy's side like a wind-up key. One crank and it is a needle (SHARP), one back and it is a
-//! pancake (FLAT), a hair up and it is OK; he turns round, it tiptoes off, he comes back for ONE MORE.
+//! pancake (FLAT), a hair up and it is OK; he walks off, it tiptoes away, he stops dead, the peg gleams, and he comes back for one more.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Event;
@@ -9,8 +9,8 @@ use bf_picture::scene::R_BALL as R;
 
 use super::act::{Act, Ball, Pose, Scene};
 use super::kit::{
-    GREEN, Lay, OUT, P2, RING, W2, YELLOW, bubble, hp_number, hp_ring, lerp, line, polar, pop, ppu, px, rnd, spring,
-    sprite, ss, star, word,
+    GREEN, Lay, OUT, P2, RING, W2, YELLOW, gleam, hp_number, hp_ring, lerp, line, polar, pop, ppu, px, rnd, spring,
+    sprite, ss, star, startle, word,
 };
 
 /// A needle's and a pancake's glass, against a round one's: across and down.
@@ -205,6 +205,12 @@ impl Act for Tuning {
             let mut b = Ball::up(pose.me_z);
             // he leans into every crank
             b.turn = -g.side() * 0.25 * g.turned(t, self.beat);
+            if let Some(tm) = g.more.filter(|m| t >= *m && g.back.is_none_or(|q| t < q)) {
+                // he stops dead, and looks over his shoulder
+                let w = spring(t - tm, 4.0, 8.0);
+                b = b.squash(1.0 + 0.14 * w, 1.0 - 0.14 * w);
+                b = b.head(-g.side() * ss(0.15, 0.35, (t - tm) / self.beat));
+            }
             return Some(b);
         }
         let (tp, _, hit) = g.peg?;
@@ -359,20 +365,14 @@ impl Act for Tuning {
             ][i as usize];
             word(arr, txt, (foot.0, foot.1 + 40.0), kx * k, ky * k, col, a);
         }
-        if let Some(tm) = g.more {
+        if let Some(tm) = g.more
+            && inside
+        {
+            // what he looks at, and what the enemy thinks of it
             let age = (t - tm) / self.beat;
-            if (0.0..1.6).contains(&age) {
-                let rr = s.ball_r(s.me);
-                bubble(
-                    arr,
-                    &["ONE MORE."],
-                    (me.0, me.1 - rr - 48.0),
-                    (me.0, me.1 - 0.4 * rr),
-                    2.0,
-                    (age / 0.25).clamp(0.0, 1.0),
-                    1.0 - ss(1.45, 1.6, age),
-                );
-            }
+            let edge = r * st.scale * sx + RING;
+            gleam(arr, (c.0 + side * (edge + 34.0), c.1 - 8.0), 30.0, (age - 0.25) / 0.7);
+            startle(arr, c, r * sy + RING, (age - 0.5) / 0.9);
         }
         if let Some((tl, from, _)) = g.pling {
             let age = t - tl;

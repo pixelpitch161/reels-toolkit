@@ -106,7 +106,7 @@ struct Worn {
     neck: f64,
     strums: usize,
     dropped: bool,
-    /// The enemy begins its sentence in this one; it has.
+    /// The enemy points at the pick in this one; it has.
     tells: bool,
     told: bool,
     /// He goes for its neck, from there.
@@ -567,7 +567,7 @@ fn drop_out(f: &mut Fight, k: usize) {
         geom::add(foe, geom::scale(dirv(ang(geom::sub(me, foe)) + turn), d)),
         f.rules.a - 0.45,
     );
-    // the fourth time the enemy has learned the game, and says it
+    // the fourth time the enemy has learned the game, and shakes its head itself
     let who = i64::from(sm.hits == 4 && what != NOTHING);
     f.ev(
         "ag_drop",

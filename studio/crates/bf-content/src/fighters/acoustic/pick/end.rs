@@ -1,7 +1,7 @@
 //! The end of a fight. He won: one perfect chord, a bow, and the pick slips: the very same arc as at the start, into his own guitar, PLINK. He
-//! looks at us; he turns the guitar upside down and shakes it, and out comes everything but the pick. (If he never found it, the beaten enemy first
-//! finishes its sentence: `-HEAD.`) He lost: his guitar and his sandals fly, and the pick lands, the same arc again, on the WINNER's head, who
-//! notices nothing.
+//! looks at us; he turns the guitar upside down and shakes it, and out comes everything but the pick. (If he never found it, he first
+//! looks for it once more, on the floor, and it slides off his head.) He lost: his guitar and his sandals fly, and the pick lands, the same arc
+//! again, on the WINNER's head, who notices nothing, however hard the broken neck points at it.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_picture::camera::Cam;
@@ -11,22 +11,23 @@ use bf_picture::look::DrawnBall;
 use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
-use super::act::Scene;
+use super::act::{Scene, turn};
 use super::guitar::{HOLE, Lie, PIECES, SUNBURST, piece};
 use super::kit::{
-    CREAM, Lay, OUT, P2, PICKS, W2, YELLOW, arc, bubble, dist, lerp, lerp_p, line, pick_px, pop, ppu, put, px, rnd,
-    shadow, spring, sprite, ss, star, word,
+    CREAM, Lay, OUT, P2, PICKS, W2, YELLOW, arc, dist, gleam, lerp, lerp_p, line, pick_px, polar, pop, ppu, put, px,
+    rnd, shadow, spring, sprite, ss, star, startle, sweat, word,
 };
 use super::man::{HIGH, Man, OFF, TILT};
 use crate::fighters::acoustic::ending::{
-    BOW, CHORD, EACH, Ending, FLIES, LATE, PLINK, SAYS, SEES, SHAKE, SLIDES, SLIP, THINGS, TURN,
+    BENDS, BOW, CHORD, EACH, Ending, FLIES, LATE, LOOKS, PLINK, SEES, SHAKE, SLIDES, SLIP, THINGS, TURN,
 };
 
 /// His shatter parts, and how many of each.
 const PARTS: [(&str, usize); 2] = [("string", 4), ("sandal", 2)];
 
 pub(super) fn parts() -> Vec<String> {
-    (0..PIECES)
+    // (the head and the neck stay whole: with them he points)
+    (2..PIECES)
         .map(|i| format!("wood{i}"))
         .chain((0..6).map(|i| format!("pick{i}")))
         .chain(
@@ -121,7 +122,17 @@ impl End {
         if let Some((n, r)) = End::shake(b).filter(|q| self.fits(q.0)) {
             sq += 0.13 * spring(r * self.beat, 6.0, 8.0) * if n == 0 { 1.3 } else { 1.0 };
         }
-        (0.7 * bow, 1.0 + sq, 1.0 - sq)
+        let mut roll = 0.7 * bow;
+        if !self.found && b < 0.0 {
+            // where is it? Left, right, and then right down to the floor
+            let q = b + LATE;
+            let [l, r] = LOOKS;
+            let look = -ss(l - 0.12, l + 0.12, q) + 2.0 * ss(r - 0.12, r + 0.12, q) - ss(BENDS - 0.3, BENDS, q);
+            let bend = ss(BENDS, BENDS + 0.5, q) * (1.0 - ss(SEES - 0.1, SEES + 0.1, q));
+            roll += 0.55 * look + 0.95 * bend;
+            sq += 0.15 * bend;
+        }
+        (roll, 1.0 + sq, 1.0 - sq)
     }
 
     /// How he holds his guitar at beat `b`, his ball at `c`, `k` the size of things there.
@@ -187,49 +198,25 @@ impl End {
         let (_, _, sy) = self.moves(t);
         let hand = |l: &Lie| l.p(56.0, 3.0);
         if !self.found && b < 0.0 {
-            // it is still on his head: the enemy finishes its sentence
+            // it is still on his head while he looks for it, and it goes when he bends down
             let q = b + LATE;
             let seat = End::seat(ball, sy, ring);
-            let foe = px(s.cam(), s.p.p_ko[1 - s.k], 0.1);
-            if (SAYS..SLIDES + 0.3).contains(&q) {
-                let lines: &[&str] = if self.began {
-                    &["-HEAD."]
-                } else {
-                    &["IT'S ON", "YOUR HEAD."]
-                };
-                let side = if foe.0 > c.0 { 1.0 } else { -1.0 };
-                bubble(
-                    arr,
-                    lines,
-                    (foe.0 + side * 14.0, foe.1 - 40.0),
-                    foe,
-                    2.0,
-                    ((q - SAYS) / 0.35).min(1.0),
-                    1.0 - ss(SLIDES + 0.1, SLIDES + 0.3, q),
-                );
-            }
             let l = self.lie(c, k, 0.0);
             let to = (c.0 + 0.62 * ball.rp, c.1 + 0.4 * ball.rp);
             let (at, th) = if q < SLIDES {
-                (seat, TILT)
+                let u = ss(BENDS, SLIDES, q);
+                ((seat.0 + 8.0 * u, seat.1 + 2.0 * u), TILT + 0.3 * u)
             } else if q < SEES {
                 let u = q - SLIDES;
-                (lerp_p(seat, to, u * u), lerp(TILT, PI - 0.3, u))
+                let from = (seat.0 + 8.0, seat.1 + 2.0);
+                (lerp_p(from, to, u * u), lerp(TILT + 0.3, PI - 0.3, u))
             } else {
                 (lerp_p(to, hand(&l), ss(LATE - 0.5, LATE, q)), PI - 0.3)
             };
             up.draw(arr, at, &Lay { th, ..Lay::default() });
-            if (SEES..LATE - 0.2).contains(&q) {
-                bubble(
-                    arr,
-                    &["OH."],
-                    (c.0, c.1 - ball.rp - 42.0),
-                    (c.0, c.1 - 0.4 * ball.rp),
-                    4.0,
-                    ((q - SEES) / 0.2).min(1.0),
-                    1.0 - ss(LATE - 0.4, LATE - 0.2, q),
-                );
-            }
+            gleam(arr, (at.0 + 5.0, at.1 - 5.0), 22.0, (q - LOOKS[1] - 0.2) / 0.7);
+            startle(arr, c, ball.rp, (q - SEES) / 1.3);
+            gleam(arr, (at.0 + 5.0, at.1 - 5.0), 26.0, (q - SEES - 0.1) / 0.8);
             return;
         }
         if b < 0.0 {
@@ -349,16 +336,14 @@ impl End {
                     1.0 - ss(TURN - 1.2, TURN - 0.6, b),
                 );
             }
-            // a full beat: he looks at us
-            if (PLINK + 0.7..TURN).contains(&b) {
-                bubble(
+            // a full beat: he looks at us, and sweats
+            let u = (b - PLINK - 0.6) / (TURN - PLINK - 0.6);
+            if (0.0..1.0).contains(&u) {
+                let r = ball.rp;
+                sweat(
                     arr,
-                    &["..."],
-                    (c.0 - 34.0, c.1 - ball.rp - 26.0),
-                    (c.0 - 8.0, c.1 - 0.5 * ball.rp),
-                    2.0,
-                    ((b - PLINK - 0.7) / 0.3).min(1.0),
-                    1.0 - ss(TURN - 0.2, TURN, b),
+                    (c.0 - 0.72 * r - 4.0 * u, c.1 - 0.72 * r + 0.9 * r * u * u),
+                    1.3 * ss(0.0, 0.12, u) * (1.0 - ss(0.88, 1.0, u)).max(0.05),
                 );
             }
         }
@@ -485,27 +470,48 @@ impl End {
                 },
             );
         }
-        // he tries to tell it: shorter every time
+        self.points(s, arr, ball, seat);
+    }
+
+    /// What is left of his guitar's neck gets up out of the wreck and points at the pick on the winner: three jabs, then two, then one, then it only
+    /// lifts its head.
+    fn points(&self, s: &Scene<'_>, arr: &mut Img<f32>, ball: &DrawnBall, seat: P2) {
+        let t = s.f.t;
         let floor = px(s.cam(), s.p.p_ko[s.k], 0.1);
-        for (i, lines) in [&["IT'S ON", "YOUR-"][..], &["ON YOUR-"], &["YOUR-"], &["..."]]
-            .into_iter()
-            .enumerate()
-        {
-            let Some(q) = self
-                .tries(i)
-                .map(|a| (t - a) / self.beat)
-                .filter(|q| (0.0..3.0).contains(q))
-            else {
+        let side = if floor.0 > ball.s.0 { 1.0 } else { -1.0 };
+        let near = (62.0 - dist(floor, ball.s)).max(0.0);
+        let base = (floor.0 + side * near, floor.1 + 4.0);
+        let k = 1.15 * ball.rp / 21.0 * (1.0 - ss(self.till, self.till + 0.35, t));
+        if k < 0.1 {
+            return;
+        }
+        let flat = if side > 0.0 { 0.14 } else { PI - 0.14 };
+        let to = dmath::atan2(seat.1 - base.1, seat.0 - base.0);
+        let (mut up, mut jab) = (0.0, 0.0);
+        for i in 0..4 {
+            let Some(q) = self.tries(i).map(|a| (t - a) / self.beat) else {
                 continue;
             };
             // up, and it falls flat again
-            let drop = ss(2.3, 2.9, q);
-            let side = if floor.0 > ball.s.0 { 1.0 } else { -1.0 };
-            let mut c = (floor.0 + side * 12.0, floor.1 - 44.0 + 34.0 * drop * drop);
-            if dist(c, ball.s) < 58.0 {
-                c.0 += side * 40.0;
+            let high = if i == 3 { 0.35 } else { 1.0 };
+            up += high * ss(-0.45, -0.05, q) * (1.0 - ss(2.2, 2.6, q).powi(2));
+            for j in 0..3 - i.min(3) {
+                let v = (q - 0.5 * j as f64) / 0.5;
+                if (0.0..1.0).contains(&v) {
+                    jab = dmath::sin(PI * v.sqrt());
+                    gleam(arr, (seat.0 + 5.0, seat.1 - 5.0), 22.0, v);
+                }
             }
-            bubble(arr, lines, c, floor, 2.0, (q / 0.35).min(1.0), 1.0 - ss(2.7, 2.95, q));
         }
+        // it comes down with the rest first
+        let fell = ((t - self.hs) / 0.55).clamp(0.0, 1.0);
+        let base = (base.0, base.1 - 60.0 * dmath::sin(PI * fell));
+        let ang = turn(flat, to, up) + side * TAU * (1.0 - fell);
+        let at = polar(base, ang, 9.0 * jab);
+        if up < 0.3 {
+            shadow(arr, (base.0 + side * 28.0 * k, floor.1 + 9.0), 30.0 * k, 4.0, 0.3);
+        }
+        piece(arr, &SUNBURST, 1, polar(at, ang, 16.0 * k), ang + PI, k);
+        piece(arr, &SUNBURST, 0, polar(at, ang, 42.0 * k), ang, k);
     }
 }

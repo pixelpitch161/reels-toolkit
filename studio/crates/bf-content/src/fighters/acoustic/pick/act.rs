@@ -98,6 +98,8 @@ pub(super) struct Ball {
     pub(super) scale: f64,
     /// Where it is drawn on the floor, if not where the fight has it.
     pub(super) at: Option<W2>,
+    /// How far to the picture's right of there (ring units).
+    pub(super) aside: f64,
 }
 
 impl Ball {
@@ -111,6 +113,16 @@ impl Ball {
             near: if lift > 0.02 { 0.6 } else { 0.0 },
             scale: 1.0,
             at: None,
+            aside: 0.0,
+        }
+    }
+
+    /// Its head turned: -1 as far to the left of the picture as it goes, 1 to the right.
+    pub(super) fn head(self, way: f64) -> Ball {
+        Ball {
+            turn: self.turn + 0.7 * way,
+            aside: self.aside + 0.15 * way,
+            ..self
         }
     }
 

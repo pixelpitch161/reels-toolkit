@@ -10,6 +10,11 @@ Aedan asked for no pick rounds: five designers (a guitarist, a fight designer, a
 kits, criticised each other's and voted; a judge who had written nothing scored them. All six voted for this man. A third round went
 over the winner. Their papers: `/mnt/project-files/ballfight-studio/acoustic-rework/brainstorm/`.
 
+**Nobody speaks.** Aedan, Dec 23, after the first version: "I don't want the fighters to "speak" during their attacks or moves." The first
+version had speech bubbles (NOPE., ONE MORE., OH., the enemy's unfinished IT'S ON YOUR-). They are gone; this paper describes what took
+their place: looking about, shaking a head, pointing, and a gleam on the pick. What is still written is no speech: price tags, the tuner's
+SHARP, FLAT and OK, sound words, the LOST posters.
+
 ## Approaches weighed
 
 1. **WHERE'S MY PICK?** (chosen). One want, one running joke, and the enemy is what he breaks the guitars on. Trade-off: many props.
@@ -26,11 +31,13 @@ ways fell: bending the rake's state machine (nothing of it is left), and a new r
 
 The tan ball with the guitar in it; on top a flat RED PICK (the only red thing he owns), a hand's breadth off the middle and crooked, so
 that he is a man with something on his head and not a ring with a ruby. White socks in leather sandals. During the count-in he strums
-once, the pick flies up, turns over twice, and sticks on his own head. FIGHT! `WHERE'S MY PICK?`
+once, the pick flies up, turns over twice, and sticks on his own head. FIGHT! He looks left, he
+looks right, left again, and the pick gleams above him.
 
 Reminders of the joke, one per third of the fight and no more: once around bar 7 the pick is knocked off and lands on his head again
 (the same arc); with the third guitar he sees himself in the gold, straightens the pick like a hat, and the enemy, who has watched him,
-starts to tell him (`IT'S ON YOUR-`); then nothing until `OH.`
+points at it: a broken string of the guitar it wears gets up, bends over and pokes three times, and he slings it away just then. Then nothing
+until he finds it.
 
 ## 1. SMASH HIT, the standard attack: a loop of 8 beats
 
@@ -39,7 +46,7 @@ starts to tell him (`IT'S ON YOUR-`); then nothing until `OH.`
 | 0 | The next guitar comes out from behind his back, its price tag swinging. |
 | 1 to 2.75 | Up over his head; a guitar-shaped shadow with a light rim on the floor follows the enemy, on a leash of 0.65 units once it is announced, and locks a quarter beat before the hit. |
 | 3 | **SMASH**: the enemy's ball goes through the lower bout and WEARS the guitar. Further than 2.9 units: a LOB, end over end. |
-| 3.5 | One small thing falls out. Both look at it. `NOPE.` |
+| 3.5 | One small thing falls out. Not the pick: he shakes his head, and the pick up there gleams. (The fourth time the enemy shakes its own.) |
 | 4 to 6 | Worn: the enemy runs and fights on, a little slower, the neck trailing behind it. Two strums on the guitar it wears (at 5 and 5.5). |
 | 6 | He takes it by the neck. |
 | 6.5 to 7.25 | He swings it round and lets go. |
@@ -58,7 +65,7 @@ After the low special he has his pick and does not search any more: no tags, not
 
 A chrome tuning peg goes into the enemy's side like a wind-up key. Crank: `SHARP`, a needle. Crank back: `FLAT`, a pancake. Always in this
 order: sharp, then flat, then up to pitch is how a string is tuned. A hair up: `OK`. He nods and walks away; the enemy tiptoes off behind
-his back. He stops. `ONE MORE.` He comes back, cranks, and it snaps: PLING, off into the ropes.
+his back. He stops dead, looks over his shoulder, the peg gleams, the enemy starts. He comes back, cranks, and it snaps: PLING, off into the ropes.
 
 ## 3. PRESS F (level 3; form 1's FINGERPICK)
 
@@ -71,8 +78,8 @@ turn apart, never mirrored.
 ## 4. LOST PICK (below 250 HP, once; form 1's BIG STRUM)
 
 His biggest guitar slides in under the enemy, hole up; it falls in, PLOP. He picks the guitar up by the neck and shakes it like a salt cellar: a coin; the
-other sock; one BLUE pick, `NOPE.` Neck down, up again, a slap, and everything comes out: hundreds of picks and the enemy in the middle. All
-colours but red. He sags, and the red one slides off his head and stands in the heap. Nothing moves, no sound. `OH.` One real strum: the picks rise and
+other sock; one BLUE pick: he shakes his head. Neck down, up again, a slap, and everything comes out: hundreds of picks and the enemy in the middle. All
+colours but red. He sags, and the red one slides off his head and stands in the heap. Nothing moves, no sound. He sees it. One real strum: the picks rise and
 hang still in two rings, all points at the enemy; they go in, low string to high.
 
 From the PLOP to the last wave he takes a tenth of every hit, and only the picks may finish the fight.
@@ -84,8 +91,9 @@ His panel is the wooden one he always had, with posters all over it: `LOST`, a p
 ## The end
 
 He wins with the pick found: one perfect chord, a bow, and the pick slips, the same arc as at the start, into his own guitar. PLINK. He
-looks at us. He turns the guitar upside down. He wins without having found it: the beaten enemy finishes its sentence, `-HEAD.` He loses: the pick flies up, the same arc, and sticks on the
-WINNER's head, which celebrates without noticing; he lifts himself, `IT'S ON YOUR-`, and drops.
+looks at us. He turns the guitar upside down. He wins without having found it: he looks left, right, bends down to the floor, and it slides off his head before his eyes. He loses: the pick flies up, the same arc, and sticks on the
+WINNER's head, which celebrates without noticing; the broken neck of his guitar gets up out of the wreck,
+points at it three times, twice, once, and drops.
 
 ## Rules that must hold
 

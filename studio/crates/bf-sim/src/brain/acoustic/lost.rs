@@ -3,9 +3,9 @@
 //! own head.
 //!
 //! Beats: 0 the giant guitar slides in on its back, 1 it tips and the enemy slides towards its hole, 2 PLOP; he picks it up by
-//! the neck; 3 a coin, 4 the other sock, 5 a blue pick, `NOPE.`; 6 the neck goes down, 6.5 up with a slap, 7 the enemy lies in a
+//! the neck; 3 a coin, 4 the other sock, 5 a blue pick, he shakes his head; 6 the neck goes down, 6.5 up with a slap, 7 the enemy lies in a
 //! heap of picks; 8.5 he sags, 9 the red one slides down his face, 9.5 it stands in the heap: nothing moves; 10.5
-//! `OH.`; 12 one real strum: the picks rise and hang still, all points at the enemy; 14 they go in, string by string; 15 it is over,
+//! he sees it; 12 one real strum: the picks rise and hang still, all points at the enemy; 14 they go in, string by string; 15 it is over,
 //! and he has his pick.
 //!
 //! On the picture the guitar stands upright, so everybody is where the picture needs him on the floor: the hole at the ring's

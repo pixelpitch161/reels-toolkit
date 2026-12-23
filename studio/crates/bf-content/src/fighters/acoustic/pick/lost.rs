@@ -1,6 +1,6 @@
 //! LOST PICK on the picture: his biggest guitar slides in under the enemy, who falls into its hole; he shakes it out like a salt cellar: a coin,
-//! the other sock, a blue pick (`NOPE.`), then hundreds of picks, and the red one slides off his own head. `OH.` One real strum, and all of
-//! them point at the enemy.
+//! the other sock, a blue pick (he shakes his head), then hundreds of picks, and the red one slides off his own head. He sees it. One real
+//! strum, and all of them point at the enemy.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Event;
@@ -13,8 +13,8 @@ use bf_picture::scene::R_BALL as R;
 use super::act::{Act, Ball, Pose, Scene, turn};
 use super::guitar::{HOLE, Lie, SUNBURST};
 use super::kit::{
-    CREAM, Lay, OUT, P2, PICKS, W2, arc, bubble, deep, dist, hp_number, lerp, lerp_p, line, pick_px, polar, put, px,
-    rnd, shadow, spring, sprite, ss, star,
+    CREAM, Lay, OUT, P2, PICKS, W2, arc, deep, dist, gleam, hp_number, lerp, lerp_p, line, no, pick_px, polar, put, px,
+    rnd, shadow, spring, sprite, ss, star, startle,
 };
 use super::man::Man;
 
@@ -28,10 +28,13 @@ const LAND: f64 = 7.0;
 const SAG: f64 = 8.5;
 const SLIDE: f64 = 9.0;
 const TOCK: f64 = 9.5;
-const OH: f64 = 10.5;
+const SEES: f64 = 10.5;
 const STRUM: f64 = 12.0;
 const WAVES: f64 = 14.0;
 const NEXT: f64 = 0.125;
+/// The blue pick is not his: from when he shakes his head, and for how long.
+const NO: f64 = SHAKES[2] + 0.4;
+const NOING: f64 = 0.8;
 /// How long the heap stays when it is over.
 const STAYS: f64 = 5.0;
 /// The guitar: its size against the others', and its hole's radius (its own pixels).
@@ -252,7 +255,7 @@ impl Lost {
         let t0 = g.red.filter(|r| s.t >= *r)?;
         let (_, _, heap) = g.go?;
         let b = SLIDE + (s.t - t0) / self.beat;
-        if b >= OH + 1.0 {
+        if b >= SEES + 1.0 {
             return None;
         }
         let me = s.me_px();
@@ -275,11 +278,11 @@ impl Lost {
                 false,
             ));
         }
-        if b < OH + 0.35 {
+        if b < SEES + 0.35 {
             let w = 0.35 * spring(s.t - t0 - (TOCK - SLIDE) * self.beat, 9.0, 9.0);
             return Some((stands, 0.12 + w, true));
         }
-        let u = ss(OH + 0.35, OH + 1.0, b);
+        let u = ss(SEES + 0.35, SEES + 1.0, b);
         let hand = Man::hand(s);
         Some((arc(stands, hand, 46.0, u), lerp(0.12, 0.12 + TAU + PI, u), false))
     }
@@ -331,6 +334,13 @@ impl Lost {
         }
         out.sort_by(|a, b| a.0.1.total_cmp(&b.0.1));
         out
+    }
+
+    /// How far the pick's gleam on his head is, 0 to 1.
+    pub(super) fn gleams(&self, t: f64) -> Option<f64> {
+        let g = self.now(t).filter(|g| g.on(t) && g.go.is_some())?;
+        let u = (g.b(t, self.beat) - NO - 0.45) / 0.8;
+        (0.0..1.0).contains(&u).then_some(u)
     }
 
     /// Whether the giant guitar is out or he hangs on it.
@@ -397,16 +407,17 @@ impl Act for Lost {
                 q.near = 5.0;
                 if b < SLAP {
                     q.lift += (0.25 - dy / TALL) * ss(PLOP, PLOP + 0.7, b);
+                    q = q.head(no((b - NO) / NOING));
                 }
             }
-            if (SAG..OH).contains(&b) {
+            if (SAG..SEES).contains(&b) {
                 let u = ss(SAG, SAG + 0.4, b);
                 q = q.squash(1.0 + 0.16 * u, 1.0 - 0.16 * u);
-            } else if (OH..OH + 1.0).contains(&b) {
+            } else if (SEES..SEES + 1.0).contains(&b) {
                 // he sees it
-                let w = spring((b - OH) * self.beat, 4.0, 7.0);
+                let w = spring((b - SEES) * self.beat, 4.0, 7.0);
                 q = q.squash(1.0 - 0.14 * w, 1.0 + 0.16 * w);
-                q.lift += 0.5 * dmath::sin(PI * ((b - OH) / 0.5).min(1.0));
+                q.lift += 0.5 * dmath::sin(PI * ((b - SEES) / 0.5).min(1.0));
             } else if (STRUM..STRUM + 1.0).contains(&b) {
                 let w = spring((b - STRUM) * self.beat, 3.0, 7.0);
                 q = q.squash(1.0 + 0.16 * w, 1.0 - 0.18 * w);
@@ -601,19 +612,6 @@ impl Act for Lost {
                 star(arr, c, 0.5 * far, far, 9, u, 41, [255.0, 244.0, 200.0]);
             }
         }
-        if (SHAKES[2] + 0.45..SHAKES[2] + 1.35).contains(&b) {
-            let side = if me.0 > 180.0 { -1.0 } else { 1.0 };
-            let u = ((b - SHAKES[2] - 0.45) / 0.2).min(1.0);
-            bubble(
-                arr,
-                &["NOPE."],
-                (me.0 + side * 74.0, me.1 - 8.0),
-                (me.0 + side * 0.5 * r, me.1),
-                2.0,
-                u,
-                1.0 - ss(SHAKES[2] + 1.25, SHAKES[2] + 1.35, b),
-            );
-        }
         if let Some((c, th, stands)) = self.red_one(s, g) {
             if stands {
                 shadow(arr, (c.0 + 2.0, c.1 + 12.0), 8.0, 3.0, 0.4);
@@ -632,17 +630,10 @@ impl Act for Lost {
                 star(arr, c, 16.0, 32.0, 6, u, 3, [255.0, 240.0, 220.0]);
             }
         }
-        if (OH..OH + 1.3).contains(&b) {
-            let c = (me.0, me.1 - r - 44.0);
-            bubble(
-                arr,
-                &["OH."],
-                c,
-                (me.0, me.1 - 0.4 * r),
-                4.0,
-                ((b - OH) / 0.2).min(1.0),
-                1.0 - ss(OH + 1.2, OH + 1.3, b),
-            );
+        // he sees it
+        startle(arr, me, r, (b - SEES) / 1.2);
+        if let Some((c, _, true)) = self.red_one(s, g) {
+            gleam(arr, (c.0 + 6.0, c.1 - 7.0), 28.0, (b - SEES + 0.65) / 0.65);
         }
         if let Some(ts) = g.strum {
             // one real chord goes out over the ring

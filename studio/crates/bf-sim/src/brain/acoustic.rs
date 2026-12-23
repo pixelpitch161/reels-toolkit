@@ -8,9 +8,9 @@
 //!
 //! - **SMASH HIT** ([`smash`]), the standard attack, a loop of eight beats: the next guitar comes out, dearer than the
 //!   last; its shadow follows the enemy, locks, and the enemy's ball goes through it and WEARS it. Something small
-//!   falls out (`NOPE.`), he strums the guitar the enemy is wearing, takes it by the neck and slings it into the ropes.
-//! - **JUST TUNING** ([`tuning`], level 2, form 1's CAPO): a tuning peg in the enemy's side. Sharp, flat, `OK`. `ONE
-//!   MORE.` PLING.
+//!   falls out (not the pick: he shakes his head), he strums the guitar the enemy is wearing, takes it by the neck and slings it into the ropes.
+//! - **JUST TUNING** ([`tuning`], level 2, form 1's CAPO): a tuning peg in the enemy's side. Sharp, flat, `OK`.
+//!   He walks off, stops, comes back for one more. PLING.
 //! - **PRESS F** ([`grip`], level 3, form 1's FINGERPICK): the floor is a guitar's neck and a giant hand takes the F
 //!   chord on it.
 //! - **LOST PICK** ([`lost`], below a quarter of his health, form 1's BIG STRUM): he shakes his biggest guitar out, with
@@ -24,8 +24,8 @@
 //! Events, all of fighter `k`: `ag_pose` (30 a second: see [`pose`]), `ag_guitar` (guitar number, its tag, when it
 //! comes down, 1 for a long wind-up, 1 the first time of that tag, the misses before it), `ag_wait` (it comes down then instead), `ag_spot` (x, y, when it lands, 1 for a
 //! lob), `ag_lock` (from x, y, stand x, y, spot x, y, when it lands, 1 for a lob), `ag_smash` (tag, spot x, y, 1 if it
-//! hit, 1 for a lob, the neck's direction, guitar number), `ag_drop` (what falls out, from x, y, to x, y, who says
-//! NOPE), `ag_strum` (which, of how many, the enemy's x, y, 1 with the pick), `ag_say` (0: the enemy begins its sentence), `ag_grab`
+//! hit, 1 for a lob, the neck's direction, guitar number), `ag_drop` (what falls out, from x, y, to x, y, who shakes
+//! his head), `ag_strum` (which, of how many, the enemy's x, y, 1 with the pick), `ag_say` (0: the enemy points at the pick), `ag_grab`
 //! (from x, y), `ag_sling` (middle x, y, from angle, to angle, let go at, slam at, rope x, y), `ag_burst` (x, y, the way
 //! it flew x, y, tag), `ag_off` (x, y, why: 0 called off, 1 it falls off, 2 shaken off), `ag_knock` (the pick is
 //! knocked off his head and lands on it again). The specials' events are listed in their files. Hits: `smash`, `strum`,
@@ -54,7 +54,7 @@ const NAME: &str = "ACOUSTIC";
 /// The balance: every damage number of this form times [`TUNE`]; how much of a hit lands on him ([`FRAIL`]).
 pub(crate) const TUNE: f64 = 2.1;
 pub(crate) const FRAIL: f64 = 1.7;
-/// What is left of a hit on him while his giant guitar is in play (nobody should die in the middle of a sentence).
+/// What is left of a hit on him while his giant guitar is in play (nobody should die in the middle of a joke).
 const GUARDED: f64 = 0.1;
 /// How far a heavy hit's strength goes either way: his own dice, without which Auto-balance finds no handicap that
 /// makes some pairs even.

@@ -131,7 +131,13 @@ impl PickLook {
         self.all()
             .iter()
             .find_map(|a| a.ball(p, t, own, &pose))
-            .unwrap_or_else(|| Ball::up(if own { pose.me_z } else { pose.foe_z }))
+            .unwrap_or_else(|| {
+                if own {
+                    Ball::up(pose.me_z).head(self.man.looks(t))
+                } else {
+                    Ball::up(pose.foe_z)
+                }
+            })
     }
 
     /// How deep ball `kk` is painted.
@@ -178,6 +184,8 @@ impl PickLook {
         if let Some(q) = b.at {
             st.p = q;
         }
+        let aside = b.aside * std::f64::consts::FRAC_1_SQRT_2;
+        st.p = [st.p[0] + aside, st.p[1] - aside];
         if b.near > 0.0 {
             st.paint_h = Some(R);
         }
@@ -295,9 +303,10 @@ impl PickLook {
             a.top(&s, &mut arr);
         }
         if f.t < p.t_hs {
-            self.man.pick(&s, &mut arr, self.smash.preens(t));
+            let gleams = [self.man.gleams(t), self.smash.gleams(t), self.lost.gleams(t)];
+            self.man
+                .pick(&s, &mut arr, self.smash.preens(t), gleams.into_iter().flatten().next());
             self.man.holds(&s, &mut arr, self.smash.stroke(t));
-            self.man.asks(&s, &mut arr);
         } else {
             self.end.draw(&s, &mut arr, drawn);
         }

@@ -2,8 +2,8 @@
 //! lost his pick; the moment he has it again he plays all six strings, hard, by the bridge ([`technique`]). One sound says where the pick is, and
 //! nothing else ever makes it: TOCK.
 //!
-//! Broken things go down in pitch, never up. Who speaks, speaks on its own instrument: the enemy's `IT'S ON YOUR-` is 5, 4, 2 of the scale in the
-//! enemy's voice, and the 1 is still missing at the end of the fight. SMASH HIT is a crack, the box and the song's chord sagging; each price has its
+//! Broken things go down in pitch, never up. Nobody says a word: whoever looks about, shakes his head or
+//! points gets a short note of his own instrument for each move of it. SMASH HIT is a crack, the box and the song's chord sagging; each price has its
 //! own strings. JUST TUNING is a note of the ENEMY's, wound up, let down and tuned until it stops beating. PRESS F is a true F, dead under the barre
 //! first and then clean. LOST PICK has the longest silence of the fight in it, and after it one real strum.
 //!
@@ -269,8 +269,8 @@ impl Desk<'_, '_> {
         }
     }
 
-    /// "Nuh-uh": 5 and 1, short and low.
-    fn nope(&mut self, t: f64, foe: bool) -> Played {
+    /// Somebody shakes his head: 5 and 1, short and low.
+    fn no(&mut self, t: f64, foe: bool) -> Played {
         let half = 0.32 * self.beat;
         for (j, step) in [4usize, 0].into_iter().enumerate() {
             let at = t + j as f64 * half;
@@ -285,13 +285,12 @@ impl Desk<'_, '_> {
         Ok(())
     }
 
-    /// `IT'S ON YOUR-`: 5, 4, 2, half a beat each, in the enemy's voice; the first `n` of them; with `home` the 1 at last.
-    fn sentence(&mut self, t: f64, each: f64, home: bool) -> Played {
+    /// The enemy points at the pick, three jabs `each` seconds apart: 5, 4, 2 of the scale, in the enemy's voice.
+    fn jabs(&mut self, t: f64, each: f64) -> Played {
         let s = self.foe_scale(t)?;
-        for (j, step) in [4usize, 3, 1, 0].into_iter().enumerate().take(if home { 4 } else { 3 }) {
-            let last = home && j == 3;
-            let x = self.foe(s[step], each * if last { 2.2 } else { 0.85 }, 0.85)?;
-            self.say_at(x, t + j as f64 * each, if last { 1.2 } else { 1.0 }, -self.pan);
+        for (j, step) in [4usize, 3, 1].into_iter().enumerate() {
+            let x = self.foe(s[step], 0.5 * each, 0.85)?;
+            self.say_at(x, t + j as f64 * each, 1.0, -self.pan);
         }
         Ok(())
     }
@@ -425,7 +424,7 @@ impl AcousticSound {
         hush(mix, &dips, &["fx"]);
         hush(mix, &all, &[]);
         let mut d = self.desk(ctx, mix, t_ko + 0.01);
-        self.asks(&mut d)?;
+        self.looks(&mut d)?;
         for i in 0..mine.0.len() {
             smash(&mut d, &mine, i)?;
             tuning(&mut d, &mine, i)?;
@@ -494,9 +493,9 @@ impl AcousticSound {
         (dips, all)
     }
 
-    /// `WHERE'S MY PICK?`, the bare thumb for the first time: 1 1 1 5, and the last one goes up like a question.
-    fn asks(&self, d: &mut Desk) -> Played {
-        let t = d.ctx.show.grid.t_fight + 0.75 * d.beat;
+    /// He looks left, right, left, and up (`pick/man.rs`), the bare thumb for the first time: 1 1 1 5, and the last one is bent up.
+    fn looks(&self, d: &mut Desk) -> Played {
+        let t = d.ctx.show.grid.t_fight + ending::FIRST_LOOK * d.beat;
         let s = d.scale(t, 48)?;
         for (j, step) in [0usize, 0, 0, 4].into_iter().enumerate() {
             let up = (j == 3).then_some(Bend {
@@ -542,7 +541,7 @@ impl AcousticSound {
             // up it goes, and it lands on the winner
             d.turns(e.hs, e.hs + ending::FLIES);
             d.tock(e.hs + ending::FLIES);
-            // he tries to tell, on his own strings: one word less every time
+            // his broken neck points, on his own strings: one jab less every time
             for i in 0..ending::TRIES {
                 let Some(t) = e.tries(i) else { break };
                 let s = d.scale(t, 50)?;
@@ -583,8 +582,12 @@ impl AcousticSound {
         let mut d = self.desk(ctx, mix, f64::MAX);
         d.bus = "solo".into();
         if !e.found {
-            // the enemy finishes its sentence: the note that has been missing since the middle of the fight
-            d.sentence(late(ending::SAYS), 0.3 * beat, true)?;
+            // he looks left and right, and down on the floor
+            let s = d.scale(late(0.0), 48)?;
+            for (at, step) in ending::LOOKS.into_iter().chain([ending::BENDS]).zip([4usize, 2, 0]) {
+                let x = d.string(s[step], 0.35 * beat, 0.85, THUMB, None)?;
+                d.say(x, late(at), 1.2);
+            }
             d.fx(wood::squeak(0.8 * beat, 1900.0, 1200.0, 61), late(ending::SLIDES), 0.12);
         }
         let t = e.at(ending::CHORD);
@@ -698,9 +701,9 @@ fn smash(d: &mut Desk, mine: &Mine, i: usize) -> Played {
             if let Some(x) = name.and_then(|n| wood::thing(n, seed)) {
                 d.fx(x, t + 0.9 * beat, 0.55);
             }
-            // (the picture says it 1.35 beats after the blow)
+            // (the picture shakes a head 1.1 beats after the blow)
             let blow = mine.0[..i].iter().rfind(|q| q.kind == "ag_smash").map_or(t, |q| q.t);
-            d.nope(blow + 1.4 * beat, e.i(8) != 0)?;
+            d.no(blow + 1.15 * beat, e.i(8) != 0)?;
         }
         "ag_strum" => {
             let pick = e.i(7) != 0;
@@ -744,7 +747,7 @@ fn smash(d: &mut Desk, mine: &Mine, i: usize) -> Played {
             // (a loose brace rattles)
             d.fx(wood::buzz(0.05, 190.0, seed), t + 0.01, 0.12);
         }
-        "ag_say" => d.sentence(t, 0.5 * beat, false)?,
+        "ag_say" => d.jabs(t, 0.5 * beat)?,
         "ag_grab" => d.fx(wood::squeak(0.13, 1500.0, 2900.0, seed), t, 0.3),
         "ag_sling" => {
             let secs = (e.f(8) - t).clamp(0.2, 1.6);
@@ -831,7 +834,7 @@ fn tuning(d: &mut Desk, mine: &Mine, i: usize) -> Played {
             d.say_at(wood::upto(x, secs, 0.08), t, 1.1, -d.pan);
             d.fx(wood::ratchet(4, turn * beat, 300 + 10 * which.unsigned_abs()), t, 0.4);
         }
-        // ONE MORE.
+        // he stops, and thinks of one more
         "agt_more" => {
             let s = d.scale(t, 43)?;
             for (j, step) in [0usize, 4].into_iter().enumerate() {
@@ -943,7 +946,7 @@ fn lost(d: &mut Desk, mine: &Mine, i: usize) -> Played {
                 d.fx(x, t + 0.8 * beat, 0.6);
             }
             if which == 2 {
-                d.nope(t + 0.5 * beat, false)?;
+                d.no(t + 0.5 * beat, false)?;
             }
         }
         "agl_slap" => {

@@ -11,8 +11,8 @@ use bf_picture::scene::R_BALL as R;
 use super::act::{Act, Ball, Pose, Scene, floor_ang, turn};
 use super::guitar::{Guitar, LEN, Lie, MID, PIECES, piece};
 use super::kit::{
-    CREAM, GREEN, Lay, OUT, P2, Stamp, W2, WHITE, YELLOW, arc, bubble, deep, dirv, lerp, lerp_p, line, mix, pop, puff,
-    px, rnd, shadow, spring, sprite, ss, star, tag, word,
+    CREAM, GREEN, Lay, OUT, P2, Stamp, W2, WHITE, YELLOW, arc, deep, dirv, lerp, lerp_p, line, mix, no, pointer, pop,
+    puff, px, rnd, shadow, spring, sprite, ss, star, tag, word,
 };
 
 /// The price tags, by the engine's numbers.
@@ -36,6 +36,13 @@ const GNOME: usize = 3;
 const SHADOW: f64 = 2.0;
 /// Beats a thing lies about, and a guitar's pieces.
 const LIES: f64 = 9.0;
+/// It was not the pick: from when after the blow somebody shakes his head, and for how long (beats).
+const NO: f64 = 1.1;
+const NOING: f64 = 0.95;
+/// How long the enemy points at it, with a broken string, and how often it jabs, a jab every so many beats.
+const POINTS: f64 = 1.7;
+const JABS: usize = 3;
+const JAB: f64 = 0.5;
 
 /// The swing's lock: where he leaps from and to, and the spot.
 #[derive(Clone, Copy, Debug)]
@@ -66,10 +73,11 @@ struct Go {
     t_hit: f64,
     lock: Option<Lock>,
     blow: Option<Blow>,
-    /// What falls out: when, which, from, to, and whether the enemy says it.
+    /// What falls out: when, which, to, and whether it is the enemy who shakes its head.
     drop: Option<(f64, usize, W2, bool)>,
     strums: Vec<f64>,
-    say: Option<f64>,
+    /// The enemy begins to point at the pick.
+    points: Option<f64>,
     /// He slings it from then until he lets go.
     sling: Option<(f64, f64)>,
     burst: Option<(f64, W2, W2)>,
@@ -249,6 +257,50 @@ impl Smash {
         }
     }
 
+    /// How the head is turned of who looks at what fell out: his (`own`) or the enemy's.
+    fn shakes_head(&self, g: &Go, t: f64, own: bool) -> f64 {
+        match (g.blow, g.drop) {
+            (Some(b), Some((_, _, _, foe))) if own != foe => no(((t - b.t) / self.beat - NO) / NOING),
+            _ => 0.0,
+        }
+    }
+
+    /// How far the pick's gleam is (0 to 1): when it was not in this guitar either, and whenever the enemy points at it.
+    pub(super) fn gleams(&self, t: f64) -> Option<f64> {
+        let g = self.now(t)?;
+        let since = |a: f64, len: f64| Some((t - a) / (len * self.beat)).filter(|u| (0.0..1.0).contains(u));
+        if let Some(a) = g.points {
+            return (0..JABS).find_map(|i| since(a + JAB * i as f64 * self.beat, JAB));
+        }
+        let b = g.blow.filter(|b| b.hit && g.drop.is_some())?;
+        since(b.t + (NO + 0.7 * NOING) * self.beat, 0.8)
+    }
+
+    /// A broken string of the guitar the enemy wears gets up and points at the pick: there, there, there!
+    fn point(&self, s: &Scene<'_>, g: &Go, arr: &mut Img<f32>) {
+        let Some(a) = g.points else { return };
+        let b = (s.t - a) / s.beat;
+        // (when he slings it, the string lets go)
+        let until = g.sling.map_or(POINTS, |q| ((q.0 - a) / s.beat + 0.2).min(POINTS));
+        let there = ss(-0.4, -0.05, b) * (1.0 - ss(until - 0.25, until, b));
+        let jab = (0..JABS)
+            .map(|i| (b - JAB * i as f64) / JAB)
+            .filter(|v| (0.0..1.0).contains(v))
+            .map(|v| dmath::sin(PI * v.sqrt()))
+            .sum();
+        let (me, c) = (s.me_px(), s.foe_px());
+        let pick = (me.0, me.1 - s.ball_r(s.me) - 8.0);
+        let side = if c.0 >= pick.0 { 1.0 } else { -1.0 };
+        pointer(
+            arr,
+            (c.0 + side * 4.0, c.1 - s.ball_r(s.foe) + 6.0),
+            pick,
+            side,
+            there,
+            jab,
+        );
+    }
+
     /// How far the worn guitar's strings swing.
     fn sounds(g: &Go, t: f64) -> f64 {
         let last = g.strums.iter().rfind(|q| **q <= t);
@@ -339,7 +391,7 @@ impl Act for Smash {
                     blow: None,
                     drop: None,
                     strums: Vec::new(),
-                    say: None,
+                    points: None,
                     sling: None,
                     burst: None,
                     off: None,
@@ -388,7 +440,7 @@ impl Act for Smash {
             }
             "ag_say" => {
                 if let Some(g) = self.last() {
-                    g.say = Some(e.t);
+                    g.points = Some(e.t);
                 }
             }
             "ag_sling" => {
@@ -435,7 +487,7 @@ impl Act for Smash {
             if g.held(t)
                 && let Some(q) = g.lock.filter(|q| t >= q.t)
             {
-                // he stretches into it
+                // he stretches into the blow
                 let u = ((t - q.t) / (g.t_hit - q.t).max(1e-6)).clamp(0.0, 1.0);
                 return Some(
                     Ball::up(pose.me_z).squash(1.0 - 0.1 * dmath::sin(PI * u), 1.0 + 0.12 * dmath::sin(PI * u)),
@@ -447,7 +499,8 @@ impl Act for Smash {
                 let w = spring(t - q, 4.0, 12.0);
                 return Some(Ball::up(pose.me_z).squash(1.0 + 0.09 * w, 1.0 - 0.1 * w));
             }
-            return None;
+            let way = self.shakes_head(g, t, true);
+            return (way != 0.0).then(|| Ball::up(pose.me_z).head(way));
         }
         if !g.worn(t) {
             return None;
@@ -457,7 +510,7 @@ impl Act for Smash {
             let w = spring(t - q.t, 5.0, 11.0);
             b = b.squash(1.0 + 0.1 * w, 1.0 - 0.14 * w);
         }
-        Some(b)
+        Some(b.head(self.shakes_head(g, t, false)))
     }
 
     fn layers(&self, s: &Scene<'_>) -> Vec<(f64, u32)> {
@@ -654,6 +707,7 @@ impl Act for Smash {
                 star(arr, c, 34.0 * k, far * k, n, u, g.n as u64 * 31, [255.0, 244.0, 200.0]);
             }
         }
+        self.point(s, g, arr);
         // what bounced: the word, below the spot
         let was = self.all.iter().rfind(|q| q.t0 < g.t0 - 1e-6);
         for q in was.into_iter().chain([g]) {
@@ -672,7 +726,6 @@ impl Act for Smash {
                 word(arr, "TINK", (c.0, c.1 + 34.0), kk, kk, GREEN, a);
             }
         }
-        self.talk(s, g, arr);
     }
 
     fn lasts(&self) -> f64 {
@@ -870,60 +923,6 @@ impl Smash {
                     3.5 * (1.0 - v),
                     [196.0, 200.0, 214.0],
                     0.9,
-                );
-            }
-        }
-    }
-
-    /// `NOPE.`, and what the enemy tries to tell him.
-    fn talk(&self, s: &Scene<'_>, g: &Go, arr: &mut Img<f32>) {
-        if let (Some(b), Some((_, _, _, foe))) = (g.blow, g.drop.filter(|d| s.t >= d.0)) {
-            let at = (s.t - b.t) / s.beat;
-            if (1.35..2.75).contains(&at) && g.drop.is_some() {
-                let (c, r) = if foe {
-                    (s.foe_px(), s.ball_r(s.foe))
-                } else {
-                    (s.me_px(), s.ball_r(s.me))
-                };
-                let side = if c.0 > 180.0 { -1.0 } else { 1.0 };
-                let u = ((at - 1.35) / 0.3).clamp(0.0, 1.0);
-                bubble(
-                    arr,
-                    &["NOPE."],
-                    (c.0 + side * 34.0, c.1 - r - 34.0),
-                    (c.0 + side * 4.0, c.1 - 0.3 * r),
-                    2.0,
-                    u,
-                    1.0 - ss(2.6, 2.75, at),
-                );
-            }
-        }
-        if let Some(t) = g.say {
-            let b = (s.t - t) / s.beat;
-            if (0.0..3.0).contains(&b) {
-                // it is flung away in the middle of the word: the bubble stays where it was
-                let until = g.sling.map_or(f64::INFINITY, |q| q.0);
-                let (c, r) = if s.t < until {
-                    (s.foe_px(), s.ball_r(s.foe))
-                } else {
-                    let q = s.p.run.p(s.p.sim_i(until), 1 - s.k);
-                    (px(s.cam(), q, R), s.ball_r(q))
-                };
-                let lines: &[&str] = if b < 0.5 {
-                    &["IT'S"]
-                } else if b < 1.0 {
-                    &["IT'S ON"]
-                } else {
-                    &["IT'S ON", "YOUR-"]
-                };
-                bubble(
-                    arr,
-                    lines,
-                    (c.0, c.1 - r - 46.0),
-                    (c.0, c.1 - 0.4 * r),
-                    2.0,
-                    0.6 + b.min(0.4),
-                    1.0 - ss(2.7, 3.0, b),
                 );
             }
         }

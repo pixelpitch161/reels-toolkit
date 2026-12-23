@@ -1,4 +1,5 @@
-//! The man himself: a red pick on his head, white socks in sandals under him, and what he says about the pick.
+//! The man himself: a red pick on his head, white socks in sandals under him, and how he looks for the pick everywhere but there. Nobody says a
+//! word in this form: he looks about, he shakes his head, and the pick gleams.
 
 use bf_core::dmath::{self, PI, TAU};
 use bf_core::event::Event;
@@ -7,7 +8,8 @@ use bf_picture::ring::PictureCtx;
 use bf_picture::scene::R_BALL as R;
 
 use super::act::Scene;
-use super::kit::{Lay, P2, RING, W2, bubble, lerp_p, ppu, px, spring, sprite, ss, star};
+use super::kit::{Lay, P2, RING, W2, gleam, lerp_p, ppu, px, spring, sprite, ss, star};
+use crate::fighters::acoustic::ending::FIRST_LOOK;
 
 /// How far off the middle of his head it sits (pixels) and how crooked (radians).
 pub(super) const OFF: f64 = 8.0;
@@ -73,8 +75,23 @@ impl Man {
         (c.0 + OFF * sx, c.1 - r * sy - ring - 0.5 * h + SUNK - 0.6)
     }
 
-    /// The pick on his head.
-    pub(super) fn pick(&self, s: &Scene<'_>, arr: &mut Img<f32>, preen: f64) {
+    /// Which way he looks right after the bell, -1 (left) to 1: left, right, left. The part plucks a note for each, half a beat apart.
+    pub(super) fn looks(&self, t: f64) -> f64 {
+        let b = (t - self.bell) / self.beat - FIRST_LOOK;
+        [(0.0, -1.0), (0.5, 2.0), (1.0, -2.0), (1.5, 1.0)]
+            .into_iter()
+            .map(|(at, by)| by * ss(at - 0.12, at + 0.12, b))
+            .sum()
+    }
+
+    /// He has looked everywhere, and there it gleams (0 to 1).
+    pub(super) fn gleams(&self, t: f64) -> Option<f64> {
+        let u = ((t - self.bell) / self.beat - FIRST_LOOK - 1.4) / 0.8;
+        (0.0..1.0).contains(&u).then_some(u)
+    }
+
+    /// The pick on his head; `shines`: how far its gleam is.
+    pub(super) fn pick(&self, s: &Scene<'_>, arr: &mut Img<f32>, preen: f64, shines: Option<f64>) {
         let t = s.f.t;
         if !self.wears(s.t) {
             return;
@@ -162,6 +179,9 @@ impl Man {
                 [255.0, 240.0, 200.0],
             );
         }
+        if let Some(u) = shines {
+            gleam(arr, (seat.0 + 5.0, seat.1 - 5.0), 22.0, u);
+        }
     }
 
     /// Socks and sandals.
@@ -213,27 +233,6 @@ impl Man {
                 },
             );
         }
-    }
-
-    /// `WHERE'S MY PICK?`, right after the bell.
-    pub(super) fn asks(&self, s: &Scene<'_>, arr: &mut Img<f32>) {
-        let b = (s.f.t - self.bell) / self.beat;
-        // (the word FIGHT! has the middle of the picture for a moment)
-        if !(0.5..3.0).contains(&b) {
-            return;
-        }
-        let c = s.me_px();
-        let r = s.ball_r(s.me);
-        let side = if c.0 > 180.0 { -1.0 } else { 1.0 };
-        bubble(
-            arr,
-            &["WHERE'S MY", "PICK?"],
-            (c.0 + side * 30.0, c.1 + r + 44.0),
-            (c.0 + side * 0.3 * r, c.1 + 0.5 * r),
-            2.0,
-            ((b - 0.5) / 0.35).clamp(0.0, 1.0),
-            1.0 - ss(2.8, 3.0, b),
-        );
     }
 
     /// Where his playing hand is.

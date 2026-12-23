@@ -4,6 +4,10 @@
 use bf_core::event::Event;
 use bf_core::show::Show;
 
+/// Before all that, right after the bell: beats until he looks left, then right, left and up, a look every half beat. (Until then the word FIGHT!
+/// has the middle of the picture.)
+pub(super) const FIRST_LOOK: f64 = 1.9;
+
 /// Seconds from the end of the K.O.'s freeze until he stands in the middle with his guitar.
 const READY: f64 = 1.7;
 /// Beats from then on: the chord, the bow, the pick slips, it is in, he turns the guitar over, the first shake, one shake to the next.
@@ -14,8 +18,10 @@ pub(super) const PLINK: f64 = 4.8;
 pub(super) const TURN: f64 = 7.0;
 pub(super) const SHAKE: f64 = 8.5;
 pub(super) const EACH: f64 = 2.5;
-/// Beats before all that if the pick is still on his head: the enemy says it, it slides, he sees it.
-pub(super) const SAYS: f64 = 0.5;
+/// Beats before all that if the pick is still on his head: he looks left and right for it, bends down to look on the floor, it slides off, he
+/// sees it.
+pub(super) const LOOKS: [f64; 2] = [0.4, 1.0];
+pub(super) const BENDS: f64 = 1.7;
 pub(super) const SLIDES: f64 = 2.5;
 pub(super) const SEES: f64 = 3.5;
 pub(super) const LATE: f64 = 5.5;
@@ -31,8 +37,8 @@ pub(super) const THINGS: [&str; 9] = [
     "plant",
     "gnome",
 ];
-/// He lost: how long the pick flies to the winner's head (seconds), and beats from there until he tries to tell it, from one try to the next, and
-/// how many tries there are.
+/// He lost: how long the pick flies to the winner's head (seconds), and beats from there until what is left of his guitar points at it, from
+/// one try to the next, and how many tries there are: the first with three jabs, every other with one less.
 pub(super) const FLIES: f64 = 1.5;
 pub(super) const TELLS: f64 = 2.0;
 pub(super) const AGAIN: f64 = 9.0;
@@ -49,8 +55,6 @@ pub(super) struct Ending {
     pub(super) won: bool,
     /// He had found the pick.
     pub(super) found: bool,
-    /// The enemy had begun to tell him.
-    pub(super) began: bool,
     /// The K.O.'s freeze is over; when he begins; when everything comes back together, and is back.
     pub(super) hs: f64,
     pub(super) from: f64,
@@ -67,7 +71,6 @@ impl Ending {
         Ending {
             won: k == show.win,
             found,
-            began: has(&|e| e.kind == "ag_say"),
             hs: show.t_hs,
             from: show.t_hs + READY + if found { 0.0 } else { LATE * beat },
             till: show.grid.t_reassemble,
@@ -91,7 +94,7 @@ impl Ending {
         self.at(SHAKE + EACH * n as f64 + 1.2) < self.till
     }
 
-    /// When try `i` to tell the winner begins, if there is time for it.
+    /// When try `i` to show the winner begins, if there is time for it.
     pub(super) fn tries(&self, i: usize) -> Option<f64> {
         let t = self.hs + FLIES + (TELLS + AGAIN * i as f64) * self.beat;
         (i < TRIES && t + 3.0 * self.beat < self.till).then_some(t)
@@ -101,6 +104,12 @@ impl Ending {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn he_has_looked_before_it_slides() {
+        let order = [LOOKS[0], LOOKS[1], BENDS, SLIDES, SEES, LATE];
+        assert!(order.is_sorted(), "{order:?}");
+    }
 
     #[test]
     fn a_shake_or_a_try_needs_its_time() {

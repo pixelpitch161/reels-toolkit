@@ -13,7 +13,7 @@ pub static CARD: Option<FighterCard> = Some(FighterCard {
            while the enemy wears it, grabs the neck and slings them into the ropes. Every guitar has another price tag \
            and another way to break, something falls out of every one, and it is never the pick.",
     abilities: [
-        "Just tuning: a peg goes into the glass and the string tunes the enemy up, down and just right, then ONE MORE \
+        "Just tuning: a peg goes into the glass and the string tunes the enemy up, down and just right, then one more \
          turn, and it snaps",
         "Press F: a giant hand holds the enemy down on the fretboard, but the first finger of an F chord never sits \
          right, until it does",

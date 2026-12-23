@@ -1,7 +1,7 @@
 //! JUST TUNING, the ACOUSTIC's level 2 special from its second form on (form 1's CAPO): he winds the enemy up.
 //!
 //! Beats: 0 he leaps to the enemy's side, 1 THOCK, a tuning peg in it, 2 SHARP (a needle), 3 FLAT (a pancake), 4 `OK`: he nods
-//! and walks away, and the enemy tiptoes off behind his back; 5.5 he stops, `ONE MORE.`; 6.5 he leaps back to the peg, 7 he
+//! and walks away, and the enemy tiptoes off behind his back; 5.5 he stops: one more; 6.5 he leaps back to the peg, 7 he
 //! cranks, 8 PLING: it snaps, 9 the ropes. (Sharp first, then flat, then up to pitch: that is how a string is tuned.)
 //!
 //! Events: `agt_go` (from x, y, the spot x, y, when, which try), `agt_peg` (the enemy's x, y, his side of it on the picture, +1
