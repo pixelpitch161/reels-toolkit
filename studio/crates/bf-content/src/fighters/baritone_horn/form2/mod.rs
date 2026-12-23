@@ -14,6 +14,9 @@ use bf_picture::scene::{R_BALL as R, to_world};
 use bf_picture::ui::DrawLog;
 
 mod act;
+mod beast;
+mod bits;
+mod body;
 mod bull;
 mod cape;
 mod cloth;
