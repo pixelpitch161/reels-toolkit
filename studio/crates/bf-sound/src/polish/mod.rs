@@ -398,6 +398,9 @@ fn mastered(mix: &Mix, levels: &Levels, plan: &Plan, detail: bool, late: Option<
         blows::lay_on(&mut m, &mut stems, strikes, plan, late, place, room_gain);
     }
     let mut each: Vec<&mut Vec<[f64; 2]>> = stems.values_mut().collect();
+    if late.is_some() {
+        loud::hold_between(&mut m, &mut each, loud::TARGET, loud::PEAK);
+    }
     let reached = loud::to_target(&mut m, &mut each, loud::TARGET, loud::PEAK);
     (
         Soundtrack { master: m, stems },

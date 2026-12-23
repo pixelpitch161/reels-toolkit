@@ -96,6 +96,33 @@ pub fn to_target_until(
     Some(now)
 }
 
+/// How far under the bar [`hold_between`] holds the tops, dB, and how often it goes over the mix.
+const UNDER: f64 = 0.05;
+const TURNS: usize = 3;
+
+/// The mix `x` brought to `lufs` with every true peak held under `peak` dB where it stands, and each of `stems` under the
+/// same gains. For a mix with single blows far over it: what the limiter has flattened rises between the samples, and
+/// [`to_target`] would turn the whole video down for the highest of them. After this it finds next to nothing to do.
+pub fn hold_between(x: &mut [[f64; 2]], stems: &mut [&mut Vec<[f64; 2]>], lufs: f64, peak: f64) {
+    for _ in 0..TURNS {
+        let g = heard::gain(lufs - heard::integrated(x));
+        for f in x.iter_mut() {
+            *f = f.map(|v| v * g);
+        }
+        let tops: Vec<[f64; 2]> = heard::tops(x).into_iter().map(|t| [t; 2]).collect();
+        let curve = limit::curve(&tops, heard::gain(peak - UNDER));
+        if let Some(curve) = &curve {
+            limit::apply(x, curve);
+        }
+        for stem in stems.iter_mut() {
+            for (i, f) in stem.iter_mut().enumerate() {
+                let k = g * curve.as_ref().and_then(|c| c.get(i)).copied().unwrap_or(1.0);
+                *f = f.map(|v| v * k);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,6 +162,26 @@ mod tests {
             assert_eq!(r.lufs, heard::integrated(&x));
             assert_eq!(x, stem, "level {level}");
         }
+    }
+
+    /// A blow far over the song it falls in, flattened as the limiter flattens it, takes nothing off the song: it is held
+    /// between the samples where it stands.
+    #[test]
+    fn a_blow_turns_nothing_else_down() {
+        let mut x = song(0.02);
+        let at = x.len() / 2;
+        for (i, f) in x[at..at + 9600].iter_mut().enumerate() {
+            // a wave whose tops fall between the samples
+            let v = 1.4 * dmath::sin(PI / 2.0 * i as f64 + PI / 4.0);
+            *f = [v.clamp(-1.0, 1.0); 2];
+        }
+        let mut stem = x.clone();
+        hold_between(&mut x, &mut [&mut stem], TARGET, PEAK);
+        let held = x.clone();
+        let r = to_target(&mut x, &mut [&mut stem], TARGET, PEAK);
+        assert!((r.lufs - TARGET).abs() <= WITHIN && r.true_peak <= PEAK, "{r:?}");
+        assert_eq!(x, held, "there was something left to do: {r:?}");
+        assert_eq!(x, stem);
     }
 
     /// Asked before and after each time it measures the mix, the work ends at the look that says stop; asked and never

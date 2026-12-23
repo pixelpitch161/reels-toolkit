@@ -299,7 +299,18 @@ impl Figures<'_> {
     fn ways(&self, call: Option<&Call>) -> Vec<Way> {
         let hit = self.sheet.heavy_hit.to_vec();
         let attack = call.map_or(0, |c| c.shown.attack);
-        if attack == 0 || self.sheet.kit().is_some() {
+        if let Some(kit) = self.sheet.kit() {
+            // (a drum of one head has one note: its ordinary blow is a plain stroke, or it would be a special's; and a drum
+            // holds a note by rolling it)
+            let one = kit.heavy.is_none() && kit.fills.iter().all(|&p| p == kit.down);
+            let held = matches!(call.and_then(|c| c.form), Some(Form::BigRing | Form::Beam));
+            return match self.shaking().filter(|_| held) {
+                Some(roll) => vec![roll],
+                None if one && attack == 0 => Vec::new(),
+                None => hit,
+            };
+        }
+        if attack == 0 {
             return hit;
         }
         let mut showy: Vec<Way> = Vec::new();
@@ -868,7 +879,7 @@ mod tests {
         };
         let one = (AIM + 1) as f64 * bar;
         let blows = (0..beats.len().clamp(1, 6)).map(|i| Blow {
-            t: one + i as f64 * bar / 8.0,
+            t: one + beats.get(i).map_or(0.0, |b| f64::from(b.0)) * bar / 8.0,
             force: if i == 0 { Force::Full } else { Force::Again },
             ..Blow::default()
         });
