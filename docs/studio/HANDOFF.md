@@ -1775,7 +1775,8 @@ Marimba it always was (the mallets off the ropes), byte for byte.
   `bold_marimba2_loss.toml` (v ORGAN).
 - **Balance.** `TUNE` 2.15 and `FRAIL` 1.45: 64% wins over all 59 opponents at hits x0.45 (16 fights each), 3% without a K.O., the K.O. at 38 s. At
   x0.45 it never beats the CLARINET, the CONTRA-ALTO CLARINET, the TIMPANI and the UKULELE, and about 19 opponents never beat it. Auto-balance evens the
-  one-sided pairs tried: CLARINET [1.31, 0.44], CONTRA-ALTO CLARINET [0.73, 0.45], PIANO [0.55, 0.78], BASS SAX [0.61, 1.75].
+  one-sided pairs tried: CLARINET [1.31, 0.44], CONTRA-ALTO CLARINET [0.73, 0.45], PIANO [0.55, 0.78], BASS SAX [0.61, 1.75],
+  TIMPANI [1.27, 0.57], UKULELE [1.96, 0.48] (22% without a K.O.).
 - **Arenas.** `ballfight arenas` on the fight v BASSOON, 27 frames: no moment fails in any of the 17.
 
 ## The arenas (Dec 9)
