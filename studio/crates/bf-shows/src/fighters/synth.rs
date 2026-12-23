@@ -728,10 +728,11 @@ fn screensaver(fx: &mut Fx, s: &Strike) {
     }
     let live = s.b >= 0.0 && s.b < 3.0;
     let col = wall_colour(s.b);
-    // every wall lights the whole screen up in its colour, and gives the case a knock
-    let lit = |last: f64| WALLS.iter().map(|&w| fade(s.since(w), last)).fold(0.0, f64::max);
+    // every wall lights the whole screen up in its colour (the corner less: it has a light of its own), and gives the case
+    // a knock
+    let lit = WALLS.iter().map(|&w| fade(s.since(w), 0.24)).fold(0.0, f64::max);
     let glass = if live && hit.is_some() {
-        mix(NIGHT, col, 0.3 * lit(0.24))
+        mix(NIGHT, col, if s.b < 2.0 { 0.3 } else { 0.1 } * lit)
     } else {
         NIGHT
     };
@@ -858,7 +859,7 @@ fn screensaver(fx: &mut Fx, s: &Strike) {
             LEMON,
             1.0 - u * u,
         );
-        fx.flash(up(corner, 2.0), LEMON, 0.8, 4.0, party);
+        fx.flash(up(corner, 2.0), LEMON, 0.6, 4.0, party);
     }
     // what hits somebody else (the ball is gone): a spark out of the screen
     for shot in s.shots.iter().filter(|x| x.i > 0 && x.on == On::Ball && x.flies()) {
@@ -1091,7 +1092,7 @@ fn bounces(s: &Strike, b: &Blow, i: usize, t: f64) -> P {
     const G: f64 = 46.0;
     const LEFT: f64 = 0.80;
     let floor = s.page.1 - 1.1;
-    let vx = s.dir() * if i % 2 == 0 { 5.2 } else { -6.4 } * (1.0 + 0.2 * rnd2(s.seed, i as u64));
+    let vx = s.dir() * if i.is_multiple_of(2) { 5.2 } else { -6.4 } * (1.0 + 0.2 * rnd2(s.seed, i as u64));
     let (mut y, mut v, mut left) = (b.at.1, -9.0 - 3.0 * rnd(s.seed, 8 + i as u64), t);
     for _ in 0..12 {
         // when it is at the floor next
