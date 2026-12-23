@@ -1744,13 +1744,16 @@ fn calf(fx: &mut Fx, s: &Strike, by: P) {
     let n = clock(s);
     let grass = beside(s, by);
     tuft(fx, s, grass, pop(s.on(-4.0, -3.75)) * (1.0 - ei(s.on(3.9, 4.3))));
-    if n > CALF.1 {
+    if n > CALF.1 + 0.3 {
         return;
     }
     let mouth = (grass.0, grass.1 - 11.0);
-    let shines = eo(seg(n, CALF.0 - 0.45, CALF.0 - 0.2)) * (1.0 - seg(n, CALF.1 - 0.12, CALF.1));
+    let shines = eo(seg(n, CALF.0 - 0.45, CALF.0 - 0.2)) * (1.0 - eio(seg(n, CALF.1 - 0.3, CALF.1 + 0.3)));
     light(fx, s, mouth, (grass.0, grass.1 + 0.9), 1.9, shines);
     let u = seg(n, CALF.0, CALF.1);
+    if u >= 1.0 {
+        return;
+    }
     let starts = (s.foes.iter().enumerate())
         .map(|(i, f)| bump(seg(n, back_at(s, f.ball, i), back_at(s, f.ball, i) + 0.3)))
         .fold(0.0, f64::max);
