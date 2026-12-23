@@ -21,6 +21,7 @@ pub mod arena;
 pub mod ball;
 pub mod canvas;
 pub mod effects;
+mod entrance;
 pub mod floor_fx;
 pub mod frame;
 pub mod hud;

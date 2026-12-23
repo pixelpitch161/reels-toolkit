@@ -70,9 +70,20 @@ pub enum Mood {
     IceBlue,
     BlackGold,
     Classic,
+    WinterGala,
 }
 
 impl Mood {
+    /// Every mood, in the order of [`bf_core::fightfile::VENUE_MOODS`].
+    pub const ALL: [Mood; 6] = [
+        Mood::Purple,
+        Mood::RedHot,
+        Mood::IceBlue,
+        Mood::BlackGold,
+        Mood::Classic,
+        Mood::WinterGala,
+    ];
+
     /// The mood a fight file's `picture.venue_mood` names; Purple for any other word.
     pub fn from_word(word: &str) -> Mood {
         match word {
@@ -80,6 +91,7 @@ impl Mood {
             "ice_blue" => Mood::IceBlue,
             "black_gold" => Mood::BlackGold,
             "classic_boxing" => Mood::Classic,
+            "winter_gala" => Mood::WinterGala,
             _ => Mood::Purple,
         }
     }
@@ -551,6 +563,7 @@ impl Venue {
             Mood::IceBlue => Some(([4.0, 18.0, 40.0], [190.0, 236.0, 255.0])),
             Mood::BlackGold => Some(([12.0, 10.0, 6.0], [250.0, 214.0, 140.0])),
             Mood::Classic => Some(([20.0, 12.0, 8.0], [236.0, 214.0, 180.0])),
+            Mood::WinterGala => Some(([10.0, 16.0, 44.0], [232.0, 242.0, 255.0])),
         }
     }
 
