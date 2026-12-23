@@ -359,6 +359,7 @@ pub fn latest_form(name: &str) -> i64 {
         "PICCOLO" => super::piccolo::FORM,
         "ALTO SAX" => super::alto::FORM,
         "TENOR SAX" => super::tenor::FORM,
+        "BARITONE HORN" => super::baritone::FORM,
         "TIMPANI" => super::timpani::FORM,
         _ => 1,
     }
@@ -489,6 +490,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
         return w;
     }
     if let Some(w) = super::vibraphone::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::baritone::want(f, k, &v) {
         return w;
     }
     if pacing::dead_air(f) {
