@@ -64,7 +64,7 @@ pub(super) fn play(d: &mut Desk, e: &Event, of: &[&Event], end: f64) -> Result<(
         return Ok(());
     };
     let t = near(at(3.0), kick.t);
-    drum(d, t, by, 0.72, false)?;
+    drum(d, t, by, 0.62, false)?;
     d.fx(reed::whump(seed_at(t)), t, 0.4);
     if at(4.0) < end {
         d.fx(body::wood(50.0), at(4.0), 0.8);
@@ -84,7 +84,8 @@ pub(super) fn play(d: &mut Desk, e: &Event, of: &[&Event], end: f64) -> Result<(
         let seed = seed_at(t);
         if c.i(4) == 1 {
             home(d, t, 1.0, 4)?;
-            d.fx(body::crunch(1.0, seed), t, 0.5);
+            d.fx(body::crunch(1.0, seed), t, 0.55);
+            d.dip_slow(t, (t + 0.5 * beat).min(end), 0.5, 0.001, 0.1);
             // the two halves of the shell
             for (b, m, pan) in [(0.25, 64.0, -0.5), (0.5, 60.0, 0.5)] {
                 if t + b * beat < end {
@@ -94,10 +95,10 @@ pub(super) fn play(d: &mut Desk, e: &Event, of: &[&Event], end: f64) -> Result<(
             continue;
         }
         let x = d.reed(&hard(Slap, low(d) + f64::from(DOWN[j.min(1)]), 0.35 * beat), 0.6 * beat)?;
-        d.own(x, t, [0.72, 0.84][j.min(1)]);
+        d.own(x, t, [0.5, 0.58][j.min(1)]);
         d.fx(body::cracks(0.15, 5, seed), t, 0.5);
         d.fx(reed::snap(1.0, seed), t, 0.46);
-        d.fx(body::boom(0.2, 150.0, 60.0, seed), t, 0.5);
+        d.fx(body::boom(0.2, 150.0, 60.0, seed), t, 0.4);
         if let Some(next) = cracks.get(j + 1) {
             d.dip_slow(t + 0.3 * beat, next.t, BITES, 0.1 * beat, 0.01);
             if next.i(4) == 1 && next.t - t < 1.5 * beat {

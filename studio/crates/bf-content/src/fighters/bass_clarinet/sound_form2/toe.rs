@@ -6,25 +6,26 @@
 
 use bf_core::event::Event;
 use bf_sound::music::MusicError;
-use bf_sound::voice::engine2::play::Technique::{Flutter, Normal, Slap, Subtone};
+use bf_sound::voice::engine2::play::Technique::{Normal, Slap, Subtone};
 
 use super::STARTS;
 use super::desk::{Desk, Mine, first, grow, hard, light, seed_at, slide, upto, waver};
-use super::tune::{CUT_OFF, QUESTION, RUN, ask, click, high, home, low, runs};
+use super::tune::{CUT_OFF, LONGER, QUESTION, RUN, ask, click, high, home, low, runs};
 use crate::fighters::alto_clarinet::sound::foley as reed;
 use crate::fighters::bass_oboe::sound::foley as body;
 
-/// How long before the blow the question begins, and the answer, in beats.
+/// How long before the blow the question begins, in beats.
 const ASKS: f64 = 4.0;
-const ANSWERS: f64 = 1.0;
+/// How long the tutu is over its head, in beats.
+const BLIND: f64 = 1.5;
 /// The band under the question and under the answer: whoever has notes, and the drums. Then under the blow, and while it
 /// holds its pose.
 const LISTENS: (f64, f64) = (0.42, 0.85);
 const WAITS: (f64, f64) = (0.28, 0.5);
 const HITS: f64 = 0.55;
 const POSES: f64 = 0.25;
-/// How loud the first, the second and the third TOCK are.
-const TOCKS: [f64; 3] = [0.5, 0.33, 0.22];
+/// How loud the first, the second and the third TOCK are: the enemy's note, and the wood.
+const TOCKS: [(f64, f64); 3] = [(0.36, 0.55), (0.28, 0.4), (0.2, 0.28)];
 /// The figures.
 const LEAP: i64 = 1;
 const BOW: i64 = 2;
@@ -72,15 +73,20 @@ pub(super) fn play(d: &mut Desk, mine: &Mine) -> Result<(), MusicError> {
             "bc_layer" => layer(d, e),
             "bc_frill" => d.fx(body::sand(0.14, 0.8, 0.0, seed_at(e.t)), e.t, 0.3),
             "bc_wound" => {
-                let x = d.reed(&light(Flutter, low(d) + 7.0, 0.22 * d.beat, 0.95), 0.3 * d.beat)?;
-                d.own(x, e.t, 0.34);
+                // it is wound up: a tooth for every turn it is going to make
+                let turns = e.i(3).clamp(1, 4) as usize;
+                let x = body::ratchet(0.07 * (turns + 1) as f64, turns + 1, 55.0, true);
+                d.fx(x, e.t, 0.3);
             }
             "bc_rope" => {
                 let seed = seed_at(e.t);
                 d.fx_at(body::boom(0.16, 170.0, 85.0, seed), e.t, 0.32, -d.pan);
                 d.fx_at(body::creak(0.3 * d.beat, 44.0, 16.0, 420.0, seed), e.t, 0.14, -d.pan);
             }
-            "bc_fall" if e.i(3) == 0 => home(d, e.t, 0.92, poses.at(e.t).1)?,
+            "bc_fall" if e.i(3) == 0 => {
+                home(d, e.t, 0.85, poses.at(e.t).1)?;
+                d.dip_slow(e.t, e.t + 0.4 * d.beat, HITS, 0.001, 0.1);
+            }
             "bc_fall" => d.fx(reed::whump(seed_at(e.t)), e.t, 0.5),
             "bcc_end" | "bcn_end" | "bct_end" | "bc_off" => free = free.max(e.t),
             _ => {}
@@ -97,29 +103,49 @@ fn attack(d: &mut Desk, e: &Event, of: &[&Event], until: f64, free: f64, poses: 
     let bar = e.i(9).clamp(0, 3) as usize;
     let stop = of
         .iter()
-        .find(|e| e.kind == "bc_off" || (e.kind == "bc_layer" && e.i(8) == 1))
+        .find(|e| e.kind == "bc_off")
         .map_or(until, |e| e.t)
         .min(until);
     let figure = first(of, "bc_figure");
     let due = figure.map_or(hoped, |f| f.f(7));
-    // it asks
-    let from = hoped - ASKS * beat;
-    let answers = (due - ANSWERS * beat).min(stop);
+    let run = Run::of(figure, due, beat);
+    let answers = run.t0.min(stop);
+    // it asks. If the tutu goes over its head it stops where it is, and asks the rest when it can see again; if the
+    // enemy is not there yet, it asks the last bit once more
+    let blind = first(of, "bc_layer").filter(|e| e.i(8) == 1).map(|e| e.t);
+    let sees = blind.map_or(f64::MIN, |t| t + BLIND * beat);
+    let hides = blind.unwrap_or(f64::MAX);
     let layers = poses.at(peg).1;
-    let mut asked = f64::MAX;
+    let mut notes: Vec<(f64, i32, f64)> = Vec::new();
     for &(b, by, long) in QUESTION[bar] {
-        let t = from + b * beat;
+        let early = hoped + (b - ASKS) * beat;
+        if early < hides {
+            notes.push((early, by, (long * beat).min(hides - early)));
+        }
+        let late = due + (b - ASKS) * beat;
+        if late > sees && blind.is_some() {
+            notes.push((late, by, long * beat));
+        }
+    }
+    if let (None, Some(&(_, by, _))) = (blind, QUESTION[bar].last()) {
+        let mut t = hoped - beat;
+        while t < answers - 0.75 * beat {
+            notes.push((t, by, 0.4 * beat));
+            t += beat;
+        }
+    }
+    let mut asked = f64::MAX;
+    for (t, by, long) in notes {
         // (what does not fit is left out at the front)
-        if t < free + 0.1 * beat || t > stop - 0.05 {
+        if t < free + 0.1 * beat || t > answers - 0.05 {
             continue;
         }
         asked = asked.min(t);
-        ask(d, t, by, long * beat, 0.37)?;
+        let long = long.min(answers - t);
+        ask(d, t, by, long, 0.37)?;
         if layers >= 3 {
-            let x = d.reed(
-                &light(Normal, high(d) - 12.0 + f64::from(by), 0.6 * long * beat, 0.7),
-                long * beat,
-            )?;
+            let p = light(Normal, high(d) - 12.0 + f64::from(by), 0.6 * long, 0.7);
+            let x = d.reed(&p, long + 0.05)?;
             d.beside(x, t, 0.1, -d.pan);
         }
     }
@@ -130,13 +156,15 @@ fn attack(d: &mut Desk, e: &Event, of: &[&Event], until: f64, free: f64, poses: 
         d.fx(body::boom(0.12, 190.0, 90.0, seed_at(peg)), peg, 0.3);
         click(d, peg, 0, 0.6)?;
     }
-    d.listen(asked, answers, LISTENS, 0.3 * beat, 0.02);
+    d.listen(asked, answers.min(hides), LISTENS, 0.3 * beat, 0.02);
+    if blind.is_some() {
+        d.listen(sees, answers, LISTENS, 0.3 * beat, 0.02);
+    }
     let Some(figure) = figure.filter(|f| f.t < stop) else {
         d.rest(asked, stop);
         return Ok(stop.min(hoped));
     };
-    let turns = figure.i(4);
-    if turns < 3 {
+    if figure.i(4) < 3 {
         // the peg slides out: it goes up
         for b in [1.5, 1.25] {
             let t = due - b * beat;
@@ -146,9 +174,9 @@ fn attack(d: &mut Desk, e: &Event, of: &[&Event], until: f64, free: f64, poses: 
         }
     }
     let end = due.min(stop);
-    answer(d, due, end, figure.i(3))?;
+    answer(d, &run, end, figure.i(3))?;
     for e in of.iter().filter(|e| e.kind == "bc_early") {
-        early(d, e, due)?;
+        early(d, e, &run)?;
     }
     d.listen(answers, end, WAITS, 0.1 * beat, 0.004);
     if let Some(e) = first(of, "bc_hit") {
@@ -182,10 +210,35 @@ fn steps(d: &mut Desk, from: f64, to: f64, layers: i64, poses: &Poses) -> Result
     Ok(())
 }
 
-/// The answer to the blow at `due`: the leg comes round, and the run comes down with it. Everything is over at `end`.
-fn answer(d: &mut Desk, due: f64, end: f64, figure: i64) -> Result<(), MusicError> {
+/// The answer: the notes it comes down on, from when, and how long each is.
+struct Run {
+    notes: &'static [i32],
+    t0: f64,
+    secs: f64,
+}
+
+impl Run {
+    /// The answer to the blow at `due`. One turn, or two, is a beat, and its four notes; three and four turns take a
+    /// quarter of a beat more each, and a kick on the way always has a note of its own.
+    fn of(figure: Option<&Event>, due: f64, beat: f64) -> Run {
+        let turns = figure.filter(|f| f.i(3) == 0).map_or(1, |f| f.i(4));
+        let (notes, beats): (&[i32], f64) = match turns {
+            3 => (&LONGER, 1.25),
+            4.. => (&RUN, 1.5),
+            _ => (&RUN, 1.0),
+        };
+        Run {
+            notes,
+            t0: due - beats * beat,
+            secs: beats * beat / notes.len() as f64,
+        }
+    }
+}
+
+/// The leg comes round, and the run comes down with it. Everything is over at `end`.
+fn answer(d: &mut Desk, run: &Run, end: f64, figure: i64) -> Result<(), MusicError> {
     let beat = d.beat;
-    let t = due - ANSWERS * beat;
+    let t = run.t0;
     let m = low(d);
     match figure {
         LEAP => {
@@ -208,8 +261,9 @@ fn answer(d: &mut Desk, due: f64, end: f64, figure: i64) -> Result<(), MusicErro
             }
         }
         _ => {
-            runs(d, t, &RUN, 0.25 * beat, (0.34, 0.5), end)?;
-            let x = body::air(beat, 300.0, 1400.0, true, seed_at(t));
+            runs(d, t, run.notes, run.secs, (0.34, 0.5), end)?;
+            let long = run.secs * run.notes.len() as f64;
+            let x = body::air(long, 300.0, 1400.0, true, seed_at(t));
             d.fx_until(x, t, 0.22, end);
         }
     }
@@ -217,17 +271,16 @@ fn answer(d: &mut Desk, due: f64, end: f64, figure: i64) -> Result<(), MusicErro
 }
 
 /// The shoe meets somebody on an early turn: that note of the run is slapped.
-fn early(d: &mut Desk, e: &Event, due: f64) -> Result<(), MusicError> {
-    let quarter = 0.25 * d.beat;
-    let j = ((e.t - (due - ANSWERS * d.beat)) / quarter).round().clamp(0.0, 3.0);
-    let t = near(due - ANSWERS * d.beat + j * quarter, e.t);
-    let x = d.reed(
-        &hard(Slap, low(d) + f64::from(RUN[j as usize]), 0.2 * d.beat),
-        0.3 * d.beat,
-    )?;
+fn early(d: &mut Desk, e: &Event, run: &Run) -> Result<(), MusicError> {
+    let last = run.notes.len().max(1) - 1;
+    let j = ((e.t - run.t0) / run.secs).round().clamp(0.0, last as f64);
+    let t = near(run.t0 + j * run.secs, e.t);
+    let by = run.notes.get(j as usize).copied().unwrap_or(0);
+    let long = 0.9 * run.secs;
+    let x = d.reed(&hard(Slap, low(d) + f64::from(by), long), long + 0.05)?;
     d.own(x, t, 0.62);
-    d.fx(reed::whump(seed_at(t)), t, 0.32);
-    d.fx(body::boom(0.14, 180.0, 90.0, seed_at(t)), t, 0.36);
+    d.fx(reed::whump(seed_at(t)), t, 0.36);
+    d.fx(body::boom(0.14, 180.0, 90.0, seed_at(t)), t, 0.4);
     Ok(())
 }
 
@@ -242,20 +295,24 @@ fn hits(d: &mut Desk, e: &Event, of: &[&Event], t: f64, until: f64) -> Result<f6
     // the tutu settles
     d.fx(body::sand(0.3, 0.5, 0.0, seed_at(t)), t + 0.1, 0.12);
     let bar = e.i(19).clamp(0, 3) as usize;
-    let mut back = e.f(16);
+    // (when it will be back is what the shoe and the ropes said; the event itself comes with the next step of the fight)
+    let mut backs = vec![e.f(16)];
+    backs.extend(of.iter().filter(|e| e.kind == "bc_rope").map(|e| e.f(6)));
     let mut last = t + 0.6 * beat;
     let mut first_tock = f64::MAX;
     for (j, tock) in of.iter().filter(|e| e.kind == "bc_tock").enumerate() {
-        let at = near(back, tock.t);
+        let at = backs
+            .iter()
+            .copied()
+            .find(|b| (b - tock.t).abs() < 0.06)
+            .unwrap_or(tock.t);
         first_tock = first_tock.min(at);
         last = at + 0.4 * beat;
-        let loud = TOCKS[j.min(2)];
+        let (loud, wood) = TOCKS[j.min(2)];
         let x = d.enemy(high(d) + f64::from(CUT_OFF[bar]), 0.22 * beat)?;
         d.foe(x, at, loud);
-        d.fx_at(body::wood(60.0), at, 1.1 * loud, -d.pan);
-        d.fx_at(body::boom(0.14, 200.0, 95.0, seed_at(at)), at, 0.9 * loud, -d.pan);
-        // (when it should be here again: as long there as back)
-        back = 2.0 * tock.f(8) - tock.t;
+        d.fx_at(body::wood(60.0), at, wood, -d.pan);
+        d.fx_at(body::boom(0.14, 200.0, 95.0, seed_at(at)), at, 0.8 * wood, -d.pan);
     }
     let holds = first_tock.min(t + beat).min(until);
     d.dip_slow(t, (t + 0.25 * beat).min(until), HITS, 0.001, 0.02);
@@ -278,13 +335,13 @@ fn misses(d: &mut Desk, e: &Event, of: &[&Event], t: f64, until: f64) -> Result<
         d.fx(body::boink(64.0, 57.0), t, 0.3);
         return Ok((t + 0.5 * beat).min(until));
     }
-    let after = (t + 0.5 * beat).min(until);
+    let falls = first(of, "bc_fall").map_or(over, |e| e.t).min(over);
+    let after = (t + 0.5 * beat).min(until).min(falls);
     d.dip(t, after, 0.0);
     let m = low(d);
     match what {
         0 => {
             // round and round on the same notes, slower and slower and out of tune
-            let falls = first(of, "bc_fall").map_or(over, |e| e.t).min(over);
             let (mut at, mut long, mut j) = (after, 0.16 * beat, 0);
             while at + 0.6 * long < falls && j < 24 {
                 let by = f64::from(RUN[j % 4]);
@@ -297,12 +354,12 @@ fn misses(d: &mut Desk, e: &Event, of: &[&Event], t: f64, until: f64) -> Result<
             }
         }
         1 => {
-            // the peg slides away under it, a click at a time, and the last note goes with it
-            let secs = (over - after).max(0.1);
-            d.fx_until(body::ratchet(secs, 9, 62.0, false), after, 0.3, over);
+            // the peg slides away under it, a click at a time, and the last note goes with it, until it sits
+            let secs = (falls - after).max(0.1);
+            d.fx_until(body::ratchet(secs, 7, 62.0, false), after, 0.34, falls);
             let p = slide(grow(light(Normal, m + 2.0, secs, 0.8), 1.0, 0.15), -170.0, secs);
             let x = d.reed(&p, secs + 0.05)?;
-            d.own_until(x, after, 0.32, over);
+            d.own_until(x, after, 0.32, falls);
         }
         _ => {
             // the split
@@ -326,6 +383,26 @@ fn layer(d: &mut Desk, e: &Event) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A kick on the way comes on a note of the run, however often it turns.
+    #[test]
+    fn every_turn_begins_on_a_note() {
+        use bf_core::event::{Event, Value};
+        for (turns, beats) in [(2, 1.0), (3, 1.25), (4, 1.5)] {
+            let e = Event {
+                t: 0.0,
+                kind: "bc_figure".to_string(),
+                fields: vec![Value::Int(0), Value::Int(0), Value::Int(turns)],
+            };
+            let run = Run::of(Some(&e), 10.0, 0.5);
+            let long = run.secs * run.notes.len() as f64;
+            assert!((long - beats * 0.5).abs() < 1e-9 && (run.t0 + long - 10.0).abs() < 1e-9);
+            for j in 1..turns {
+                let kick = j as f64 * long / turns as f64 / run.secs;
+                assert!((kick - kick.round()).abs() < 1e-9, "{turns} turns, kick {j}");
+            }
+        }
+    }
 
     #[test]
     fn a_blow_that_comes_as_planned_is_on_the_beat() {

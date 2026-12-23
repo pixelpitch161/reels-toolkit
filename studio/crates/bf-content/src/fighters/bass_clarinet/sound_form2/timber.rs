@@ -44,15 +44,13 @@ pub(super) fn play(d: &mut Desk, e: &Event, of: &[&Event], end: f64) -> Result<(
     d.rest(start, (over + 4.0 * beat).min(end));
     // the light; the pot
     d.fx(body::wood(60.0), start, 0.26);
-    let mut t = start + 2.0 * beat;
-    while t < t0 - 0.5 * beat && t < end {
-        // (it waits for the enemy)
-        d.fx(reed::tink(), t, 0.16);
-        t += 2.0 * beat;
+    for e in of.iter().filter(|e| e.kind == "bct_wait" && e.t < end) {
+        // (it waits for the enemy, on one toe)
+        d.fx(reed::tink(), e.t, 0.2);
     }
     for e in of.iter().filter(|e| e.kind == "bct_grow" && e.t < end) {
         let which = e.i(3).clamp(1, 3);
-        let t = near(at(which as f64), e.t);
+        let t = near(start + which as f64 * beat, e.t);
         for &(b, by, long) in BAR[which as usize - 1] {
             ask(d, t + b * beat, by, long * beat, 0.42)?;
         }

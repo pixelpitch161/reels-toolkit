@@ -44,6 +44,8 @@ pub(super) const CUT_OFF: [i32; 4] = [2, -2, -4, -5];
 /// The answer, half steps over the low home: 5, 4, 3, 2 of the minor scale, and what the longest run has before them.
 pub(super) const RUN: [i32; 4] = [7, 5, 3, 2];
 pub(super) const ABOVE: [i32; 4] = [14, 12, 10, 8];
+/// The answer to three turns: two notes for each.
+pub(super) const LONGER: [i32; 6] = [10, 8, 7, 5, 3, 2];
 
 /// The home of the question, of the answer, and the low one under it.
 pub(super) fn high(d: &Desk) -> f64 {
@@ -109,11 +111,14 @@ pub(super) fn home(d: &mut Desk, t: f64, loud: f64, deep: i64) -> Result<(), Mus
     let x = d.reed(&hard(Slap, m, 0.6 * beat), 0.6 * beat + 0.15)?;
     d.own(x, t, loud);
     let x = d.reed(&hard(Growl, m - 12.0, 0.7 * beat), 0.7 * beat + 0.15)?;
-    d.beside(x, t, 0.55 * loud, 0.0);
+    d.beside(x, t, 0.8 * loud, 0.0);
+    // (a slap is short: this is what is left of it when the slap is over)
+    let x = d.reed(&hard(Growl, m, 0.6 * beat), 0.6 * beat + 0.15)?;
+    d.beside(x, t, 0.5 * loud, d.pan);
     d.fx(pp::to_48k(&slap(pp::midi_hz(m), 1.0, DUR)), t, 0.6 * loud);
     let deep = deep.clamp(1, 4) as f64;
     let chest = pp::midi_hz(m);
-    d.fx_at(body::boom(0.4, 2.0 * chest, chest, seed), t, 0.8 * loud, 0.0);
+    d.fx_at(body::boom(0.4, 2.0 * chest, chest, seed), t, 0.75 * loud, 0.0);
     let floor = pp::midi_hz(m - 12.0);
     d.fx_at(
         body::boom(0.3 + 0.09 * deep, 2.4 * floor, floor, seed + 1),

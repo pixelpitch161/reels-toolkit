@@ -44,7 +44,7 @@ fn steps(d: &mut Desk, t0: f64, beats: &[f64], end: f64, loud: f64) -> Result<()
 fn leaps(d: &mut Desk, t0: f64, of: &[&Event], end: f64) -> Result<(), MusicError> {
     let beat = d.beat;
     let at = |b: f64| t0 + b * beat;
-    steps(d, t0, &[0.0, 0.5, 1.0, 1.5, 2.0, 2.25, 2.5, 2.75], end, 0.5)?;
+    steps(d, t0, &[0.0, 0.5, 1.0, 1.5, 2.0, 2.25, 2.5, 2.75], end, 0.8)?;
     // off
     let caught = first(of, "bcc_catch").filter(|e| e.t < end);
     let t4 = caught.map_or(at(4.0), |e| near(at(4.0), e.t)).min(end);
@@ -133,7 +133,7 @@ fn lifts(d: &mut Desk, t0: f64, of: &[&Event], end: f64) -> Result<(), MusicErro
     let beat = d.beat;
     let at = |b: f64| t0 + b * beat;
     let m = low(d);
-    steps(d, t0, &[0.0, 0.5, 1.0, 1.5], end, 0.42)?;
+    steps(d, t0, &[0.0, 0.5, 1.0, 1.5], end, 0.7)?;
     let worked = first(of, "bcc_catch").is_some_and(|e| e.i(3) == 1);
     // up, and prouder and prouder
     let flowers = at(4.0).min(end);
