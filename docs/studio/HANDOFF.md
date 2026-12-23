@@ -1261,6 +1261,36 @@ without pick rounds. `latest_form("TIMPANI")` is 2, so a new fight in the app ge
   hit has dice (42% either way), so Auto-balance has something to work with: of its 12 most one-sided pairs 11 end
   within 40 to 60%, the Electric Guitar at 62%.
 
+### The Baritone Horn's rework (Dec 23)
+
+Design: `2026-12-23-baritone-horn-rework-design.md` (THE TOREADOR), one of the ten Boxing reworks the owner asked for on
+Dec 23, built without pick rounds: five designers in two rounds chose it. OLÉ! (the enemy gallops through a cape and
+crashes into the ropes by itself, on a ladder of twelve passes), POINT TAKEN for INVERSION, LOVE AT FIRST SIGHT for
+SUSPENSION, THE ROSE for NOT A EUPHONIUM. `latest_form("BARITONE HORN")` is 2, so a new fight in the app gets the
+reworked Baritone; a fight with `forms = [1, n]`, or without `rework`, is the Baritone it always was (the triads).
+
+- **The engine** is `bf-sim/src/brain/baritone.rs` (the pass, its ladder, the leash and the hooks; tests in
+  `brain/baritone/tests.rs`) and `brain/baritone/{fence,bull,rose}.rs` (the three specials; their state is inside
+  `f.brain.baritone`). It takes the triads' step, the three abilities and the footwork only when `baritone::on` says so.
+  `TUNE` scales its damage, `FRAIL` what it takes, and `DAY` is one die a fight (a good day or a bad one, up to a quarter
+  both ways): without it a one-sided pair ended the same way on every seed and Auto-balance had nothing to hold on to.
+- **Leading both fighters.** It moves the enemy and itself along paths. When another fighter's move leads one of the two
+  as well (SYNTH's cable, a Vibraphone's sleepwalker, a second Baritone), the pass breaks off, or its own move lets go:
+  `lost`, `reaching`, `stands` and the two leashes in `baritone.rs`. A new fighter that carries the enemy should be tried
+  against it for jumps.
+- **The names.** Shown from form 2 on by `bf_core::roster::shown_move`, the low move included; the roster keeps form 1's.
+- **The picture** is `bf-content/src/fighters/baritone_horn/form2/`, bold look only, drawn from the `bh_`, `bhp_`,
+  `bhl_` and `bhr_` events alone (every field is in the design). THE ROSE shows the boards under the canvas; they are
+  darker where the arena's own floor is brown (`canvas.rs::bare`), or the Jazz Club would swallow them. Its VS panel is
+  `shared/panels.rs::baritone_cape`, and its name is rose (gold for its WINS!), only from form 2 on.
+- **The sound** is `sound_form2.rs` and `sound_form2/`: the horn plays the refrain of the Toreador's song (Bizet, 1875,
+  so free to use) in the fight's key and stops one note short; the crash is that note. The band steps back while it does.
+  The stands clap, gasp and laugh; nobody shouts or writes a word (Dec 23: no fighter speaks during its attacks or moves).
+- **Balance (ground rule 9).** `ballfight pairs --only "BARITONE HORN" --dmg 0.45 --seeds 12`: it wins 64% of its fights at
+  `TUNE` 2.25 and `FRAIL` 2.4, 2% end without a K.O., the K.O. comes at 36.5 s. The Violin (4%), the Bass Recorder, the
+  Clarinet, the Oboe and the Snare Drum (21%) beat it most; Auto-balance evens the Violin, the Trombone, the Piano and
+  the Voice to between 50 and 56%.
+
 ### The Harp, reworked (Dec 23, one of ten)
 
 Design: `2026-12-23-harp-rework-design.md`. The owner asked for ten reworks without pick rounds; four designers drafted twelve
