@@ -1471,7 +1471,7 @@ fn dropped(fx: &mut Fx, s: &Strike, c: P, head: P3) {
     );
     if (0.0..0.6).contains(&slap) {
         fx.dust(tail, 1.6, slap / 0.6, s.seed + 11);
-        fx.ripple(tail, 14.0 * slap, 1.4, 2.0, 0.25 * fade(slap, 0.5));
+        fx.ripple(tail, 14.0 * slap, 1.4, 2.0, 0.25 * fade(slap, 0.26));
     }
     // and it howls: jagged rings, higher than anyone can bear
     let since = s.since(HOWLS);
