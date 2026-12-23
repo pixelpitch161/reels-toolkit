@@ -55,6 +55,8 @@ pub struct Love {
     from: V2,
     me: V2,
     in_love: Option<bool>,
+    /// Whom the post kisses after a miss: 0 the enemy, 1 the Cello, 2 nobody.
+    kissed: i64,
     done: usize,
 }
 
@@ -86,6 +88,7 @@ pub(super) fn start(f: &mut Fight, k: usize) {
         from: foe,
         me: f.balls[k].p,
         in_love: None,
+        kissed: 2,
         done: 0,
     };
     let foot = love.foot(lim);
@@ -194,6 +197,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
             } else {
                 2
             };
+            l.kissed = whom;
             f.ev(
                 "cea_kiss",
                 k as i64,
@@ -205,9 +209,9 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         if l.done == 0 && s + 1e-9 >= KISS {
             l.done = 1;
             let foe = f.balls[o].p;
-            if geom::norm(geom::sub(foe, foot)) < LIPS + 1.0 && !super::gone(f, o) {
+            if l.kissed == 0 && !super::gone(f, o) {
                 super::blow(f, k, DMG_KISS, "kiss", foe, false);
-            } else if geom::norm(geom::sub(f.balls[k].p, foot)) < LIPS {
+            } else if l.kissed == 1 {
                 let b = &mut f.balls[k];
                 b.stun = b.stun.max(0.8 * beat);
             }
