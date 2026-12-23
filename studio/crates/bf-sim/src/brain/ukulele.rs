@@ -79,8 +79,16 @@ pub const PEDALS: [f64; 5] = [0.0, 0.5, 1.0, 1.5, 2.0];
 const HEAVY: f64 = 7.0;
 /// Its strum bar: beats, and what the hand does (0 down, 1 up, 2 a chunk, 3 it stops in the air); and the same when it
 /// comes to the ropes late (the enemy on its back took the bar's first beats).
-pub const STRUM: [(f64, i64); 6] = [(0.0, 0), (1.0, 0), (1.5, 1), (2.0, 3), (2.5, 1), (3.0, 2)];
-pub const STRUM_LATE: [(f64, i64); 5] = [(2.0, 0), (2.5, 3), (3.0, 0), (3.25, 1), (3.5, 2)];
+pub const STRUM: [(f64, i64); 7] = [
+    (0.0, 0),
+    (1.0, 0),
+    (1.5, 1),
+    (2.0, 0),
+    (2.5, 3),
+    (3.0, 0),
+    (3.5, 2),
+];
+pub const STRUM_LATE: [(f64, i64); 4] = [(2.0, 0), (2.5, 3), (3.0, 0), (3.5, 2)];
 /// Bars of the standard attack between two of its earned specials.
 const BETWEEN: i64 = 3;
 /// An enemy that was let go in the middle of a move of its own catches up with that move no faster than this (ring units
@@ -105,6 +113,9 @@ const DMG_SLAM: f64 = 3.0;
 const DMG_THUMP: f64 = 0.3;
 /// How much harder or softer a hit can come out ([`sway`]).
 const SWAY: f64 = 0.35;
+
+/// On one leg it hops: how much of its own way the enemy makes while its other leg is up (a jump is a jump).
+const HOBBLE: f64 = 0.3;
 
 /// How the enemy scratches, by the lumps it has.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -199,8 +210,9 @@ struct Itch {
     side: f64,
     body: Body,
     half: bool,
-    /// Whether the leg is up already.
+    /// Whether the leg is up already, and where the enemy was a step ago since then.
     cocked: bool,
+    was: V2,
 }
 
 /// What it is doing.
@@ -894,6 +906,7 @@ fn land_on(f: &mut Fight, k: usize, t1: f64, free: bool) {
         body,
         half: free,
         cocked: false,
+        was: p,
     });
     carry_me(f, k, p, TOP);
     f.ev(
@@ -934,17 +947,18 @@ fn kick(f: &mut Fight, k: usize, i: Itch) {
     }
     let from = f.balls[o].p;
     let lim = f.rules.a - radius(f, o);
-    let u = way_out(f, k, Some(i.side < 0.0));
-    let n = {
+    let mut u = way_out(f, k, Some(i.side < 0.0));
+    if to_rope(from, u, lim) < 0.5 * ROOM {
+        u = way_out(f, k, None);
+    }
+    {
         let s = &mut f.brain.ukulele[k];
         s.kicks += 1;
         s.thrown = false;
         if !i.half {
             s.lumps = if i.body == Body::Back { 0 } else { s.lumps + 1 };
         }
-        s.kicks
-    };
-    let _ = n;
+    }
     if i.body == Body::Two {
         // the short kick, inward; the big one half a beat later, the other way
         let back = geom::scale(u, -SHORT.min(to_rope(from, geom::scale(u, -1.0), lim)));
@@ -1006,6 +1020,7 @@ fn fling(f: &mut Fight, k: usize, t0: f64, u: V2, body: Body, half: bool, foot: 
         body,
         half,
         cocked: true,
+        was: from,
     };
     paw(f, k, from, u, i, foot, t1, to);
     f.damage(k, o, dmg, "scratch", from, 0);
@@ -1114,6 +1129,7 @@ fn travel(f: &mut Fight, k: usize) {
                     body: Body::Back,
                     half: false,
                     cocked: true,
+                    was: from,
                 };
                 paw(f, k, from, u, i, 0, last, to);
                 let s = &mut f.brain.ukulele[k];
@@ -1207,8 +1223,25 @@ fn act(f: &mut Fight, k: usize, hurt: f64) {
         }
         if !i.cocked && t + 1e-9 >= i.t - beat {
             i.cocked = true;
+            // (it hops over when the enemy has walked to the ropes on the side the kick would go)
+            let there = way_out(f, k, Some(i.side < 0.0));
+            let lim = f.rules.a - radius(f, o);
+            if i.body != Body::Back && to_rope(f.balls[o].p, there, lim) < 1.5 * ROOM {
+                let u = way_out(f, k, None);
+                i.side = if geom::dot(u, U2) > 0.0 { -1.0 } else { 1.0 };
+                f.brain.ukulele[k].side = i.side;
+            }
+            i.was = f.balls[o].p;
             f.brain.ukulele[k].itch = Some(i);
             f.ev("uk_cock", k as i64, vec![iv(i.side as i64), iv(i.body.code()), fv(i.t)]);
+        }
+        if i.cocked && i.body != Body::Back && free(f, k) && f.brain.ukulele[k].foe.is_none() {
+            let gap = geom::sub(f.balls[o].p, i.was);
+            if geom::norm(gap) < 0.3 {
+                f.balls[o].p = geom::add(i.was, geom::scale(gap, HOBBLE));
+            }
+            i.was = f.balls[o].p;
+            f.brain.ukulele[k].itch = Some(i);
         }
         if i.body != Body::Back && t + 1e-9 >= i.t {
             kick(f, k, i);
