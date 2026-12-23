@@ -414,7 +414,11 @@ impl Look for UkuleleLook {
     }
 
     fn title_pattern_frames(&self) -> usize {
-        if self.title_own_panel() { form2::panel::FRAMES } else { 0 }
+        if self.title_own_panel() {
+            form2::panel::FRAMES
+        } else {
+            0
+        }
     }
 
     fn title_pattern_frame(

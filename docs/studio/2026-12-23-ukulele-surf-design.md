@@ -98,4 +98,11 @@ yellow cracks, no foam.
 ## Hooks it adds to the picture kit (off for everybody else)
 
 `Look::crowd_wave` (who in the stands is up, and how far), `Look::tip` (the camera rolls and shifts: the ring banks), and
-from the first version `Look::form`, `Look::own_panel`, `Sound::own_solo`.
+from the first version `Look::form`, `Sound::own_solo` (and the build branch's `Look::title_own_panel`).
+
+## As built
+
+- An enemy that has hold of the Ukulele does not call the wave off: it comes without a rider, weaker, and washes the hands off.
+- The mode where the enemy surfs by accident was left out. In are five toes over the nose, the coconut on the first wave after a
+  FACEPALM and the crab on its burnt stump after FLOOR IS LAVA.
+- Two more hooks: `Look::behind_ring` (the sea all round) and `Look::away` (how much of the arena's smoke and beams is gone).

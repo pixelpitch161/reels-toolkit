@@ -193,7 +193,7 @@ pub(super) fn step(f: &mut Fight, k: usize) {
         3 => {
             // weightless, then down hard
             let u = clamp((since - TOP - 0.5) / (BOTTOM - TOP - 0.5), 0.0, 1.0);
-            f.brain.ukulele[k].foe_z = 1.3 * dmath::sin(dmath::PI * u.powi(2));
+            f.brain.ukulele[k].foe_z = 1.3 * dmath::sin(dmath::PI * u * u);
             take(f, k, d.from);
             if due(BOTTOM) {
                 f.brain.ukulele[k].foe_z = 0.0;
