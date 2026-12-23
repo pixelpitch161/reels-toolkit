@@ -24,7 +24,7 @@ use bf_picture::hull::{self, HullCall};
 use bf_picture::img::{Img, RgbF};
 use bf_picture::lighting::Lights;
 use bf_picture::look::{
-    BallSprite, CanvasCtx, DefaultLook, DrawnBall, FrameCtx, Fx, GlassPx, Look, Payload, Phase, Pic, Spark, Tint,
+    BallSprite, CanvasCtx, DefaultLook, DrawnBall, FrameCtx, Fx, GlassPx, Look, Payload, Phase, Pic, Spark, Tint, Tip,
 };
 use bf_picture::raster::Frame;
 use bf_picture::ring::ropes::RopeEv;
@@ -284,6 +284,18 @@ impl Look for Spy {
     fn canvas_after(&self, p: &PictureCtx, ic: &mut [V3], c: &CanvasCtx<'_>) {
         self.note("canvas_after");
         self.inner.canvas_after(p, ic, c);
+    }
+    fn crowd_wave(&self, p: &PictureCtx, t: f64, at: (f64, f64)) -> Option<(f64, f64)> {
+        self.inner.crowd_wave(p, t, at)
+    }
+    fn tip(&self, p: &PictureCtx, t: f64) -> Option<Tip> {
+        self.inner.tip(p, t)
+    }
+    fn away(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        self.inner.away(p, t)
+    }
+    fn behind_ring(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
+        self.inner.behind_ring(p, f, arr);
     }
     fn canvas_overlay(&self, p: &PictureCtx, f: &FrameCtx<'_>, arr: &mut Img<f32>) {
         self.note("canvas_overlay");

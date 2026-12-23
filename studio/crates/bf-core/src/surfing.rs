@@ -289,9 +289,12 @@ fn spaced(part: Part) -> [(f64, f64); N] {
     })
 }
 
+/// A cross-section: its back, its top, its lip and its face, each as [`N`] points.
+pub type Section = [[(f64, f64); N]; 4];
+
 /// The cross-section at a stage (0 to 3), its four parts one after the other.
-pub fn section(stage: f64) -> [[(f64, f64); N]; 4] {
-    static ALL: std::sync::OnceLock<[[[(f64, f64); N]; 4]; 4]> = std::sync::OnceLock::new();
+pub fn section(stage: f64) -> Section {
+    static ALL: std::sync::OnceLock<[Section; 4]> = std::sync::OnceLock::new();
     let all = ALL.get_or_init(|| std::array::from_fn(|s| std::array::from_fn(|p| spaced(STAGES[s][p]))));
     let s = clamp(stage, 0.0, 3.0);
     let i = (s.floor() as usize).min(2);

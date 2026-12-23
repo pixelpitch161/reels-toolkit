@@ -95,7 +95,7 @@ fn trunk(s: &Scene<'_>, d: &Palm) -> (Vec<P2>, f64) {
         let a = b * 1.62;
         let far = TALL * up;
         let side = if me.0 < foot.0 { -1.0 } else { 1.0 };
-        let back = (me.0 - foot.0).abs().max(40.0).min(96.0) / 96.0;
+        let back = (me.0 - foot.0).abs().clamp(40.0, 96.0) / 96.0;
         (
             foot.0 + side * far * dmath::sin(a) * (0.72 + 0.28 * back),
             foot.1 - far * (0.16 + 0.84 * dmath::cos(a)) + 0.3 * (me.1 - foot.1) * b,
