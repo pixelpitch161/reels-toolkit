@@ -235,7 +235,13 @@ pub(crate) fn over(arr: &mut Img<f32>, w: &World) {
             trap(arr, &of, shown, (now - t0, t1 - t0), col, beat);
         }
         if let Some((up, cracks)) = domed(w, of.ball) {
-            dome(arr, of.c, DOME * of.scale.rp * (0.6 + 0.4 * ease(up)), of.scale.line, of.scale.room);
+            dome(
+                arr,
+                of.c,
+                DOME * of.scale.rp * (0.6 + 0.4 * ease(up)),
+                of.scale.line,
+                of.scale.room,
+            );
             if let Some(way) = cracks {
                 crazed(arr, of.c, DOME * of.scale.rp, of.scale.line, way, seed);
             }
@@ -309,7 +315,13 @@ fn spark(arr: &mut Img<f32>, c: S, r: f64, scale: Scale) {
         return;
     }
     let pts: Vec<S> = (0..8)
-        .map(|i| polar(c, PI / 4.0 * f64::from(i) - PI / 2.0, if i % 2 == 0 { r } else { 0.36 * r }))
+        .map(|i| {
+            polar(
+                c,
+                PI / 4.0 * f64::from(i) - PI / 2.0,
+                if i % 2 == 0 { r } else { 0.36 * r },
+            )
+        })
         .collect();
     solid(arr, &pts, GOLD, scale.line);
     plot::disc(arr, c, 0.26 * r, WHITE, 1.0);
@@ -337,7 +349,16 @@ fn clink(arr: &mut Img<f32>, w: &World, all: &[Of]) {
                 let an = TAU * f64::from(n) / 6.0 + 0.4;
                 let at = polar(m, an, (6.0 + 20.0 * eo(u)) * a.k());
                 let r = 2.8 * a.k() * (1.0 - 0.6 * u);
-                drop(arr, at, 0.0, r, an, 1.3, if n % 2 == 0 { a.col } else { b.col }, a.scale);
+                drop(
+                    arr,
+                    at,
+                    0.0,
+                    r,
+                    an,
+                    1.3,
+                    if n % 2 == 0 { a.col } else { b.col },
+                    a.scale,
+                );
             }
             spark(arr, m, 11.0 * a.k() * (1.0 - 0.8 * ss(0.2, 1.0, u)), a.scale);
         }
@@ -476,7 +497,10 @@ fn block(arr: &mut Img<f32>, of: &Of, shown: f64) {
     let c = of.c;
     // (paler up on the left, where the light falls on it, and thin over the ball's middle, so that its instrument reads)
     on.tint(arr, [222.0, 244.0, 255.0].map(|c| c * room), |x, y| {
-        let (dx, dy) = ((f64::from(x) + 0.5 - c.0) / of.scale.rp, (f64::from(y) + 0.5 - c.1) / of.scale.rp);
+        let (dx, dy) = (
+            (f64::from(x) + 0.5 - c.0) / of.scale.rp,
+            (f64::from(y) + 0.5 - c.1) / of.scale.rp,
+        );
         let lit = if dx + dy < -0.7 { 0.22 } else { 0.0 };
         (0.20 + 0.16 * ss(0.3, 1.0, len(dx, dy)) + lit) * shown
     });
@@ -530,7 +554,9 @@ fn fermata(arr: &mut Img<f32>, c: S, k: f64, room: f64) {
     if k < 0.2 {
         return;
     }
-    let bow: Vec<S> = (0..=12).map(|i| polar(c, PI + PI * f64::from(i) / 12.0, 12.5 * k)).collect();
+    let bow: Vec<S> = (0..=12)
+        .map(|i| polar(c, PI + PI * f64::from(i) / 12.0, 12.5 * k))
+        .collect();
     let dot = [c, c];
     sign(arr, &[(&bow, 4.2 * k), (&dot, 5.4 * k)], HOLD, k, room);
 }
@@ -589,7 +615,12 @@ fn weak(arr: &mut Img<f32>, of: &Of, shown: f64, t: f64, beat: f64) {
         .collect();
     sign(
         arr,
-        &[(&stem, 4.4 * size), (&foot, 2.4 * size), (&head, 2.4 * size), (&bowl, 3.6 * size)],
+        &[
+            (&stem, 4.4 * size),
+            (&foot, 2.4 * size),
+            (&head, 2.4 * size),
+            (&bowl, 3.6 * size),
+        ],
         INK,
         size,
         room,
@@ -605,7 +636,13 @@ fn trap(arr: &mut Img<f32>, of: &Of, shown: f64, (t, long): (f64, f64), col: V3,
         let left = (1.0 - t / long).clamp(0.0, 1.0);
         let n = (30.0 * left).ceil() as u32;
         let pts: Vec<S> = (0..=n)
-            .map(|i| polar(of.c, -PI / 2.0 + TAU * left * f64::from(i) / f64::from(n.max(1)), FUSE * of.scale.rp))
+            .map(|i| {
+                polar(
+                    of.c,
+                    -PI / 2.0 + TAU * left * f64::from(i) / f64::from(n.max(1)),
+                    FUSE * of.scale.rp,
+                )
+            })
             .collect();
         for (wide, tone) in [(4.4 * k + 2.0 * of.scale.line, INK), (4.4 * k, col.map(|c| c * room))] {
             for q in pts.windows(2) {
@@ -631,7 +668,13 @@ fn trap(arr: &mut Img<f32>, of: &Of, shown: f64, (t, long): (f64, f64), col: V3,
     if on {
         plot::disc(arr, c, 5.5 * size, mix(INK, HOT, if last { 1.0 } else { 0.6 }), 1.0);
     }
-    plot::disc(arr, at(-2.6, -3.0), 2.0 * size, [150.0, 140.0, 170.0].map(|c| c * room), 1.0);
+    plot::disc(
+        arr,
+        at(-2.6, -3.0),
+        2.0 * size,
+        [150.0, 140.0, 170.0].map(|c| c * room),
+        1.0,
+    );
     let flick = (t * 15.0) as u64;
     let fire = Star {
         at: (0.0, 0.0),
@@ -654,7 +697,16 @@ fn sweat(arr: &mut Img<f32>, of: &Of, beats: f64) {
         let grows = ss(0.0, 0.3, u) * (1.0 - ss(0.88, 1.0, u));
         if grows > 0.2 {
             let at = of.at(x + 7.0 * u * u, y + 15.0 * u * u);
-            drop(arr, at, 0.0, r * of.k() * grows, PI / 2.0 - 0.3, 1.35, [150.0, 205.0, 240.0], of.scale);
+            drop(
+                arr,
+                at,
+                0.0,
+                r * of.k() * grows,
+                PI / 2.0 - 0.3,
+                1.35,
+                [150.0, 205.0, 240.0],
+                of.scale,
+            );
         }
     }
 }
@@ -691,7 +743,16 @@ fn pour(arr: &mut Img<f32>, of: &Of, t: f64, level: f64) {
             let a = -2.75 + 0.6 * f64::from(i);
             let u = (4.0 * t + 0.37 * f64::from(i)).rem_euclid(1.0);
             let at = of.at(cos(a) * (5.0 + 17.0 * u), surface - 2.0 + sin(a) * 26.0 * u * (1.4 - u));
-            drop(arr, at, 0.0, 2.7 * k * (1.0 - 0.4 * u), a, 1.3, mix(of.col, WHITE, 0.2), of.scale);
+            drop(
+                arr,
+                at,
+                0.0,
+                2.7 * k * (1.0 - 0.4 * u),
+                a,
+                1.3,
+                mix(of.col, WHITE, 0.2),
+                of.scale,
+            );
         }
         let ring = [of.at(-9.0, surface), of.at(9.0, surface)];
         plot::line(arr, ring[0], ring[1], (2.4 * k).max(1.0), pale, 1.0);

@@ -618,6 +618,8 @@ fn rest(age: f64, beat: f64) -> f64 {
 mod tests {
     use std::sync::Arc;
 
+    use bf_barfight::Status;
+
     use super::super::tests::{MATCHES, art, name, picture_of};
     use super::*;
 
@@ -683,26 +685,20 @@ mod tests {
     /// A ball that a rewind brings back stands again, in a glass without a crack, with something in it.
     #[test]
     fn a_ball_brought_back_has_a_new_glass() {
-        let mut back = 0;
-        for m in MATCHES.iter() {
-            let lives = Lives::new(m);
-            for st in m.turns.iter().flat_map(|t| &t.status) {
-                if !matches!(st.what, StatusKind::Returned(_)) {
-                    continue;
-                }
-                let before = st.t - 1e-3;
-                assert!(!lives.stands(st.ball, before), "{}: it is gone till then", name(m));
-                assert!(
-                    lives.stands(st.ball, st.t) && lives.marks(st.ball, st.t).is_empty(),
-                    "{}: ball {} at {}",
-                    name(m),
-                    st.ball,
-                    st.t
-                );
-                assert!(lives.level(st.ball, st.t + POURS).0 > 0.0, "{}", name(m));
-                back += 1;
-            }
-        }
-        assert!(back > 0, "nobody is brought back in the sample");
+        // the sample's first ball that pops before the end, brought back two turns later with half its HP
+        let (mut m, k, ball) = (MATCHES.iter())
+            .find_map(|m| {
+                let popped = |t: &bf_barfight::Turn| t.hits.iter().find(|h| h.popped).map(|h| h.ball);
+                let (k, ball) = (m.turns.iter().enumerate()).find_map(|(k, t)| Some((k, popped(t)?)))?;
+                (k + 2 < m.turns.len()).then(|| (m.clone(), k, ball))
+            })
+            .expect("a pop before the end");
+        let (t, what) = (m.turns[k + 2].t_one, StatusKind::Returned(m.balls[ball].hp0 / 2.0));
+        m.turns[k + 2].status.push(Status { t, ball, what });
+        let lives = Lives::new(&m);
+        assert!(!lives.stands(ball, t - 1e-3) && lives.stands(ball, t), "{}", name(&m));
+        assert!(!lives.marks(ball, t - 1e-3).is_empty() && lives.marks(ball, t).is_empty());
+        let level = lives.level(ball, t + POURS).0;
+        assert!((level - 0.5).abs() < 1e-9, "{}: {level} full", name(&m));
     }
 }

@@ -325,7 +325,17 @@ fn flung(arr: &mut Img<f32>, w: &World, scale: Scale) {
                 if v > 0.0 {
                     let turn = 9.0 * v + i as f64;
                     let seed = f.seed + i as u64;
-                    slab(arr, at(v), 0.5 * scale.rp, r * scale.rp, turn, cold, seed, scale.line, scale.room);
+                    slab(
+                        arr,
+                        at(v),
+                        0.5 * scale.rp,
+                        r * scale.rp,
+                        turn,
+                        cold,
+                        seed,
+                        scale.line,
+                        scale.room,
+                    );
                 }
             }
             continue;
@@ -345,7 +355,17 @@ fn flung(arr: &mut Img<f32>, w: &World, scale: Scale) {
             let on = polar(at(u), TAU * (i as f64 + r(0)) / 3.0, 0.30 * scale.rp);
             let (turn, size) = (TAU * r(1) + 6.0 * u, (0.12 + 0.07 * r(2)) * scale.rp);
             let col = mix(wet, WHITE, 0.45);
-            slab(arr, on, high(u) + 0.2 * scale.rp, size, turn, col, f.seed + i, scale.line, scale.room);
+            slab(
+                arr,
+                on,
+                high(u) + 0.2 * scale.rp,
+                size,
+                turn,
+                col,
+                f.seed + i,
+                scale.line,
+                scale.room,
+            );
         }
     }
 }

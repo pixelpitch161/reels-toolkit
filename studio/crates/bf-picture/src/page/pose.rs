@@ -107,7 +107,8 @@ const CHEER: (f64, f64, f64) = (0.35, 0.19, 0.23);
 const HOP_S: f64 = 0.32;
 /// How far the struck ball's mates start.
 const START: f64 = 0.19;
-/// A ball that a note has saved from the shot meant for it hops: so long after, seconds, so high, for so long.
+/// A ball that a note has saved from the shot meant for it (in a record of the old rules) hops: so long after, seconds,
+/// so high, for so long.
 const PHEW: (f64, f64, f64) = (0.20, 0.25, 0.26);
 /// How long before a blow a ball stands still, seconds, how long it takes to come to rest after it, and how far it
 /// draws back from it just before.

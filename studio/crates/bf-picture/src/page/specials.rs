@@ -43,11 +43,11 @@ use bf_core::rng::Generator;
 
 use super::balls::{self, PageBall, drawn_r};
 use super::camera::to_page;
-use super::lit::{self, Emitter, HB, World, glass_lamp, lamp, lifted, vnoise};
 use super::glass::NOMINAL;
+use super::lit::{self, Emitter, HB, World, glass_lamp, lamp, lifted, vnoise};
 use super::looks::{self, ICE, INK_COL, Pose, WHITE_HOT, capsule, light_posed, light_ring, shine};
-use super::strike::{DOME, signs};
 use super::shots::{CLEAR, Settled, THIN, TRAIL_BACK, form_of, head_glow, head_px, span, sparks, trick_of};
+use super::strike::{DOME, signs};
 use super::{Draw, ShotLook, lengths, point_along, way_flown};
 use crate::bold::px;
 use crate::camera::V3;

@@ -7,7 +7,7 @@
 //!
 //! How big all this is goes by how much of a ball the blow takes ([`Size`]) and by the special that dealt it, which has
 //! one frame of ink behind its star. A hit on a ball of the shooter's own side is red all through; one on a dome is ice
-//! ([`on_dome`]); one that a note takes is ink ([`blocked`]); the one that pops a ball bursts it ([`burst_open`]). An
+//! ([`on_dome`]); a note that is torn throws ink ([`tears`]); the one that pops a ball bursts it ([`burst_open`]). An
 //! [`Act`](super::Act) says how much of each part its hits have ([`Hit`]): all of it, less of it, or none where the show
 //! draws the whole of it itself.
 
@@ -129,7 +129,7 @@ const NIGHT_FROM: f64 = 0.7;
 const GOLD: [V3; 3] = [[206.0, 120.0, 8.0], [255.0, 206.0, 70.0], WHITE];
 /// The heats of a blow on a dome: ice.
 const ICE: [V3; 3] = [[56.0, 146.0, 214.0], [168.0, 226.0, 255.0], WHITE];
-/// The heats of a blow that a note takes: ink and white.
+/// The heats of what a note throws off: ink and white.
 const BLACK: [V3; 3] = [[74.0, 62.0, 84.0], [206.0, 196.0, 198.0], WHITE];
 /// What a note that a shot tears through throws off: the radius of its star of ink, balls, how many chips of ink and
 /// scraps of paper, and how long they fly, seconds.
@@ -271,13 +271,7 @@ fn rings(fx: &mut Fx, s: &Strike, b: &Blow, k: f64, heat: &[V3; 3], free: f64) {
         _ => {
             let big = b.size == Size::Big;
             let wide = (1.4, if big { 5.75 } else { 4.6 });
-            (
-                RUNS.0,
-                reach * k,
-                wide,
-                heat,
-                big.then_some((0.62, 0.12, 3.0)),
-            )
+            (RUNS.0, reach * k, wide, heat, big.then_some((0.62, 0.12, 3.0)))
         }
     };
     let thin = if b.held > 0.0 { 1.0 } else { LATER };

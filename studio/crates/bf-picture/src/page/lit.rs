@@ -310,8 +310,18 @@ impl<'a> World<'a> {
                     col = if ink {
                         // (one in the air is lit where it is, and shaped as where it came from)
                         let from = unlit.inked(q.0, q.1).unwrap_or(q);
-                        let (ix, iy) = (moved(px, (from.0 - q.0) * view.2, W), moved(py, (from.1 - q.1) * view.2, H));
-                        self.ink(&unlit.fields, (x, y), from, unlit.ink(ix, iy), shade, beside(sx, sy, false))
+                        let (ix, iy) = (
+                            moved(px, (from.0 - q.0) * view.2, W),
+                            moved(py, (from.1 - q.1) * view.2, H),
+                        );
+                        self.ink(
+                            &unlit.fields,
+                            (x, y),
+                            from,
+                            unlit.ink(ix, iy),
+                            shade,
+                            beside(sx, sy, false),
+                        )
                     } else {
                         let a = unlit.paper.px(px, py);
                         let lit = self.paper(&unlit.fields, (x, y), q, [a[0], a[1], a[2]].map(f64::from), shade);

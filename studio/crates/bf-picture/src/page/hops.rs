@@ -114,7 +114,8 @@ impl Hops {
             }
         }
         // (what stood here and is in the air is not here)
-        let left = |p: P| self.up.iter().any(|h| within(&h.home, p)) && !self.still.iter().any(|q| q.contains(p.0, p.1));
+        let left =
+            |p: P| self.up.iter().any(|h| within(&h.home, p)) && !self.still.iter().any(|q| q.contains(p.0, p.1));
         (f.ink(x, y) && !left((x, y))).then_some((x, y))
     }
 
@@ -211,8 +212,16 @@ pub(crate) fn torn(d: &Draw, k: usize) -> Vec<(P, f64, f64)> {
     let turn = &m.turns[k];
     let holes = |b: &&Bite| b.on_way && b.r >= HOLE;
     let mut out = Vec::new();
-    for b in turn.bites.iter().filter(holes).filter(|b| (0.0..1.0).contains(&(d.p - b.t))) {
-        let notes = m.cover.iter().chain(m.turns.iter().flat_map(|t| &t.writes).map(|w| &w.piece));
+    for b in turn
+        .bites
+        .iter()
+        .filter(holes)
+        .filter(|b| (0.0..1.0).contains(&(d.p - b.t)))
+    {
+        let notes = m
+            .cover
+            .iter()
+            .chain(m.turns.iter().flat_map(|t| &t.writes).map(|w| &w.piece));
         let Some(home) = notes.map(boxed).find(|home| within(home, (b.x, b.y))) else {
             continue;
         };

@@ -33,7 +33,7 @@ pub enum On {
     Ball,
     /// The dome of a ball, which takes it whole and breaks.
     Dome,
-    /// A note, which it is stopped by and bites.
+    /// A note, which it is stopped by and bites: only in a record of the old rules, today no note stops a shot.
     Note,
     /// The bare page: nothing stopped it.
     Page,
