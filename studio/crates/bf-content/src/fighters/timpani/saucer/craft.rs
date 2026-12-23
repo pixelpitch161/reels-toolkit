@@ -281,8 +281,9 @@ impl Drum {
                 .iter()
                 .map(|&(turn, far)| {
                     // (roughly where on the bowl this pixel is)
-                    let g = dmath::cos(dmath::atan2(w0, u0) - turn);
-                    far * (g.max(0.0)).powi(4)
+                    let near = dmath::cos(dmath::atan2(w0, u0) - turn).max(0.0);
+                    let near = near * near;
+                    far * (near * near)
                 })
                 .sum::<f64>();
         let (qa, qb) = (vu * vu + vw * vw + vh * vh, uu * vu + ww * vw + hh * vh);
