@@ -1234,6 +1234,43 @@ in the app gets the reworked Alto; a fight with `forms = [1, n]`, or without `re
   fights at `TUNE` 0.56 (12 seeds 62%; untuned 96%), and 71% of its fights end without a K.O. The band is steep
   (0.6 77%, 0.55 58%). The Clarinet, Soprillo, Trombone, Violin, Bari Sax and Bass Drum beat it nearly every time.
 
+### The Cello, reworked: William Tell (Dec 23)
+
+One of the ten Boxing reworks of 2026-12-23 (no pick rounds: a brainstorm among subagents, a critic, merge only on the
+owner's okay). Design: `2026-12-23-cello-rework-design.md`. An archer with a cello bow: it aims at the fruit on the enemy's
+head all fight long, hits the enemy every time and plays innocent. It never speaks (the owner, Dec 23: no fighter says
+anything in its attacks): `Manner` in `form2/shot.rs` has the three things it does with its hat instead.
+`latest_form("CELLO")` is 2, so a new fight in the app gets it; a fight with `forms = [1, n]`, or without `rework`, is
+the Cello it always was.
+
+- **The engine** is `bf-sim/src/brain/cello.rs` (HOLD STILL: the plant, the locked line, the arrow, the nail in the ropes,
+  the run round the ring; and who holds whom) and `brain/cello/{love,bow,last}.rs` (the three specials), tests in
+  `brain/cello/tests.rs`. Its events (`ce_`, `cea_`, `ceb_`, `cec_`) are described at the top of the four files; `ce_pose`,
+  30 a second, tells the picture what it holds and what the enemy does. **The names** LOVE AT FIRST SHOT, TAKE A BOW and
+  LAST TRY, HONEST come from `shown_move`.
+- **The picture** is `bf-content/src/fighters/cello/form2.rs` (`Tell`, who is in front of whom) and `form2/`: `act.rs` (what
+  every move can answer: a ball's shape, what is in its hands, where the fruit is), `kit.rs` (bow, arrow, sprites from
+  `sprites.txt`), one file for each move, `finale.rs` for the end. `look.rs` hands every hook on to it in form 2.
+- **The sound** is `cello/sound/` (`desk.rs` puts loudness, silences and rests in one place; the galop and the dawn of
+  Rossini's overture are written out from memory in `last.rs`). It is measured, nobody has listened to it by ear yet.
+- **Times that are written down twice:** the beats of LAST TRY, HONEST (`BULL`, `CUT`, `DUM`) stand in the engine's, the
+  picture's and the sound's `last.rs`, those of TAKE A BOW in three `bow.rs`, the bites of the end in `form2/finale.rs` and
+  `sound/ends.rs`. Change them together.
+- **New opt-in hooks:** `Look::crowd_bow` (the whole crowd bows, and is lit while it does) and `Look::numbers_low` (the
+  numbers of its blows stand beside the ball at the ball's height, since there is a fruit over it). The defaults change
+  nothing.
+- **A K.O. blow's event can be a hair later than the K.O.** (an event's time is rounded), so it was missing from the picture
+  that stands still; `Tell::of` puts such events on the K.O.
+- **A fight that ends without a winner so far:** `won` in `bf-picture/src/ring/state.rs` asks `get`, or a look that asks who
+  won before the K.O. cannot be drawn.
+- **Balance (ground rule 9)** at `dmg_scale` 0.45 against all 60, 24 seeds a corner: it wins 66% at `TUNE` 2.15 and
+  `FRAIL` 1.75, 4% end without a K.O., 41 s of fight. The Clarinet, Horn, Oboe, Tuba, Violin and Sub-contrabass Sax beat it
+  nearly always, 20 others lose nearly always; a damage handicap evened out every one of the 59 pairs (40 to 57%, with the
+  Timpani still in its first form).
+- **Dev fights:** `fights/dev/cello_tell.toml` (v ALTO SAX, all four moves, the arrow that goes up, K.O. on the last DUM),
+  `cello_tell_low.toml` (the enemy survives LAST TRY, HONEST, then the cherry), `cello_tell_kiss.toml` (LOVE AT FIRST SHOT
+  misses, the post kisses).
+
 ### The Bass Drum, reworked (Dec 23)
 
 One of the ten reworks the owner asked for without pick rounds. Design: `2026-12-23-bass-drum-rework-design.md`. In a drum kit the bass

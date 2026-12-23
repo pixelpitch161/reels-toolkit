@@ -22,7 +22,7 @@ use bf_sound::synth;
 use bf_sound::traits::{Bed, Played, Sound};
 use bf_sound::voice::engine2::play::{Bend, Mute, Play, Swell, Technique, Vibrato};
 
-mod foley;
+pub(crate) mod foley;
 
 /// The name the part's errors carry.
 const H: &str = "ALTO CLARINET";
