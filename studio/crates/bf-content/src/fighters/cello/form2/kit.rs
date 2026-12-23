@@ -421,7 +421,8 @@ impl Bow {
         }
     }
 
-    fn long(&self) -> f64 {
+    /// How long its stick is drawn.
+    pub(super) fn long(&self) -> f64 {
         self.size.long * self.k
     }
 

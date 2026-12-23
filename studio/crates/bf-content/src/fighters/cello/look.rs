@@ -857,6 +857,10 @@ impl Look for CelloLook {
         self.form2.as_ref().and_then(|tell| tell.crowd_bow(p, t))
     }
 
+    fn crowd_laugh(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        self.form2.as_ref().and_then(|tell| tell.crowd_up(p, t))
+    }
+
     fn canvas_paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
         if let Some(tell) = &self.form2 {
             tell.paint(p, col, ic, c);

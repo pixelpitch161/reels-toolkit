@@ -114,8 +114,27 @@ impl Tell {
             .unwrap_or_else(|| Ball::up(if own { pose.me_z } else { pose.foe_z }))
     }
 
+    /// The last moment of the fight, seen by the camera of `s`: what the end starts from.
+    fn then<'a>(&self, s: &Scene<'a>) -> Scene<'a> {
+        let (me, foe) = (s.p.fighter(self.k, s.p.t_ko), s.p.fighter(1 - self.k, s.p.t_ko));
+        Scene {
+            t: s.p.t_ko,
+            me: me.p,
+            foe: foe.p,
+            me_z: me.lift,
+            foe_z: foe.lift,
+            ..*s
+        }
+    }
+
     fn hands(&self, s: &Scene<'_>) -> Hands {
-        self.first(|a| a.hands(s)).unwrap_or_else(|| shot::Shots::walk(s))
+        let fight = |s: &Scene<'_>| self.first(|a| a.hands(s)).unwrap_or_else(|| shot::Shots::walk(s));
+        if self.finale.age(s.f.t).is_none() {
+            return fight(s);
+        }
+        let then = self.then(s);
+        let kind = self.fruit(&then).map_or(0, |f| f.kind);
+        self.finale.holds(s, &then, fight(&then), kind)
     }
 
     fn fruit(&self, s: &Scene<'_>) -> Option<Fruit> {
@@ -132,10 +151,18 @@ impl Tell {
             // whoever won was in the air: it comes down, it does not drop out of the picture
             let b = self.ball_at(p, kk, p.t_ko);
             let left = 1.0 - ss(p.t_hs, p.t_hs + 0.5, t);
+            st.p = [st.p[0] + b.off[0] * left, st.p[1] + b.off[1] * left];
             st.lift = st.lift.max(b.lift * left);
             st.sx = Some(1.0 + (b.sx - 1.0) * left);
             st.sy = Some(1.0 + (b.sy - 1.0) * left);
             return;
+        }
+        if phase == Phase::Tail
+            && let Some(b) = self.finale.ball(t, kk == self.k)
+        {
+            st.p = [st.p[0] + b.off[0], st.p[1] + b.off[1]];
+            st.sx = Some(b.sx);
+            st.sy = Some(b.sy);
         }
         if phase != Phase::Fight {
             return;
@@ -196,6 +223,18 @@ impl Tell {
         (deep > 0.0).then_some(deep)
     }
 
+    pub(super) fn crowd_up(&self, p: &PictureCtx, t: f64) -> Option<f64> {
+        if t < p.show.grid.t_fight || t >= p.t_hs {
+            return None;
+        }
+        let high = self
+            .all()
+            .iter()
+            .map(|a| a.crowd_up(Self::clock(p, t)))
+            .fold(0.0, f64::max);
+        (high > 0.0).then_some(high)
+    }
+
     pub(super) fn paint(&self, p: &PictureCtx, col: &mut [V3], ic: &[V3], c: &CanvasCtx<'_>) {
         if c.t < p.show.grid.t_fight {
             return;
@@ -221,7 +260,7 @@ impl Tell {
                 items.push((d, Box::new(Item::Act(i, layer))));
             }
         }
-        if f.fs[self.k].vis {
+        if f.fs[self.k].vis || self.finale.strewn(f.t) {
             let d = Self::depth(f.cam, &f.fs[self.k]);
             items.push((d + 0.02, Box::new(Item::Hands(false))));
             items.push((d - 0.02, Box::new(Item::Hands(true))));
@@ -298,10 +337,12 @@ impl Tell {
         let back = s.foe_px().1 < s.me_px().1;
         for own in [!back, back] {
             if own {
-                if let Some(hat) = h.hat.filter(|_| f.fs[self.k].vis) {
+                if let Some(hat) = h.hat.filter(|_| f.fs[self.k].vis || self.finale.strewn(f.t)) {
                     shot::draw_hat(&mut arr, &hat);
                 }
-            } else if let Some(fruit) = self.fruit(&s) {
+            } else if self.finale.age(f.t).is_none()
+                && let Some(fruit) = self.fruit(&s)
+            {
                 shot::draw_fruit(&mut arr, &fruit);
             }
         }
@@ -310,6 +351,11 @@ impl Tell {
         }
         for a in self.all() {
             a.top(&s, &mut arr);
+        }
+        if self.finale.age(f.t).is_some() {
+            // (its hands and its fruit in the end are the end's own)
+            let was = self.fruit(&self.then(&s));
+            self.finale.over(&s, &h, was, &mut arr);
         }
         for (a, b) in arr.data.iter().zip(&mut img.data) {
             // (a cast stops at 0 and 255 by itself)

@@ -281,6 +281,11 @@ pub(super) trait Act: Send + Sync {
         0.0
     }
 
+    /// How high the crowd jumps for joy at `t`, from 0 to 1.
+    fn crowd_up(&self, t: f64) -> f64 {
+        0.0
+    }
+
     /// How far the rope on side `s` of the ring hangs out at `t`, at height `y`, along it at each `u` (0 to 1): adds to `disp`.
     fn rope_give(&self, p: &PictureCtx, s: usize, y: f64, t: f64, u: &[f64], disp: &mut [f64]) {}
 }

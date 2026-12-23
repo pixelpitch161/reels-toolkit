@@ -165,6 +165,8 @@ pub(super) struct Shots {
     beat: f64,
     side: usize,
     cherries: usize,
+    /// When its last try was over: from then on the fruit is a cherry.
+    cherry: Option<f64>,
     ko: f64,
 }
 
@@ -258,7 +260,8 @@ impl Shots {
                 at: (c.0, c.1 - s.ball_r(s.me) + 2.0),
                 th: (0.0009 * v.0).clamp(-0.25, 0.25) + 0.04 * dmath::sin(TAU * s.t / s.beat),
                 left: f < 0.0,
-                feather: true,
+                // (its second arrow is gone when the fruit has become a cherry)
+                feather: s.pose.fruit != 3,
                 k: (1.0, 1.0),
             }),
         }
@@ -810,6 +813,8 @@ impl Act for Shots {
                     shadow: None,
                     down: None,
                 };
+                // (an arrow that goes up is an arrow shot)
+                self.board.push((t + 0.05, 0, self.board.last().map_or(0, |b| b.2) + 1));
                 if let Some(s) = self.last() {
                     s.up = Some(u);
                 }
@@ -858,6 +863,9 @@ impl Act for Shots {
                 if let Some(s) = self.specials.last_mut() {
                     s.1 = t;
                 }
+                if e.kind == "cec_end" {
+                    self.cherry = Some(t);
+                }
             }
             "cec_bull" => self.board.push((t, 1, self.board.last().map_or(0, |b| b.2) + 1)),
             _ => {}
@@ -886,7 +894,18 @@ impl Act for Shots {
             before: None,
         };
         self.tosses.push(on);
+        // (the big apple has taken the fruit of before with it)
+        let cherry = self.cherry.map(|t| Toss {
+            t,
+            there: t + 0.8 * b,
+            kind: 3,
+            before: None,
+        });
         for s in &self.shots {
+            if let Some(c) = cherry.filter(|c| on.kind != 3 && c.t <= s.t0) {
+                on = c;
+                self.tosses.push(on);
+            }
             if s.fruit != on.kind {
                 let there = s.t0 - 0.55 * b;
                 on = Toss {
@@ -898,6 +917,10 @@ impl Act for Shots {
                 self.tosses.push(on);
             }
         }
+        self.tosses.extend(cherry.filter(|_| on.kind != 3));
+        // the end has its own say on the board
+        let (_, hits, tries) = self.board.last().copied().unwrap_or_default();
+        self.board.extend(super::finale::board(p, k, hits, tries));
     }
 
     fn ball(&self, _p: &PictureCtx, t: f64, own: bool, pose: &Pose) -> Option<Ball> {
