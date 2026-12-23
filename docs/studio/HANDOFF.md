@@ -1679,7 +1679,7 @@ smashed guitar are form 1's, grown up, and so are the four names.
 - **Fights with everything in them:** `fights/dev/bold_electric2.toml` (v CORNET, won) and `bold_electric2_loss.toml` (v OBOE: the glasses
   land on the winner).
 - **Balance.** `ballfight pairs --only ELECTRIC --dmg 0.45 --seeds 8`: it wins 63%, 5% end without a K.O., K.O. at 38 s,
-  5.0 hits in 10 s, no shut-outs, at `TUNE` 4.0 and `FRAIL` 1.32 (the reworked TRUMPET and FLUGELHORN are in). BASS FLUTE, CLARINET, OBOE and VIOLA beat it
+  5.0 hits in 10 s, no shut-outs, at `TUNE` 4.0 and `FRAIL` 1.32 (the reworked TRUMPET, FLUGELHORN and DRUMS are in). BASS FLUTE, CLARINET, OBOE and VIOLA beat it
   every time (and 94% of the fights with the VIOLA end without a K.O. at even settings, 44% with the OBOE); 14 fighters never do.
   `ballfight balance` evens VIOLA (46%), CLARINET (45%) and the old TRUMPET (58%); OBOE ends at 40% and BASS FLUTE at 61%, a hair outside.
 - **Arenas.** `ballfight arenas` on four fights: no moment fails in any of the 17. A nearly black floor has no light to take away, so
