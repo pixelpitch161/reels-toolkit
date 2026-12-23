@@ -67,7 +67,7 @@ pub(super) fn bolt_ink(pen: &mut Pen<'_>, pts: &[P2], w: &[f64], branches: &[Lim
             let side = (l[i].0 - r[i].0) * 0.8 + (l[i].1 - r[i].1) * 0.6 > 0.0;
             let (a, b) = if side { (&l, &r) } else { (&r, &l) };
             let to = |j: usize| (a[j].0 + (b[j].0 - a[j].0) * STRIP, a[j].1 + (b[j].1 - a[j].1) * STRIP);
-            faces.push((vec![a[i], a[i + 1], to(i + 1), to(i)], (i + start) % 2 == 0));
+            faces.push((vec![a[i], a[i + 1], to(i + 1), to(i)], (i + start).is_multiple_of(2)));
         }
     }
     let m = Mask::polys(&all, 0.42);
@@ -359,7 +359,7 @@ pub(super) fn fuse_line(foot: P2, folds: f64, high: f64, amp: f64, lean: f64) ->
         let side = if i % 2 == 1 { 1.0 } else { -1.0 };
         let dy = if i == 0 {
             0.0
-        } else if i % 2 == 0 {
+        } else if i.is_multiple_of(2) {
             0.28 * high
         } else {
             -0.1 * high

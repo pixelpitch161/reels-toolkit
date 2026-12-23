@@ -206,7 +206,7 @@ impl Fine {
                 }
             }
             xs.sort_by(f64::total_cmp);
-            for ab in xs.chunks_exact(2) {
+            for ab in xs.as_chunks::<2>().0 {
                 let (a, b) = (
                     (ab[0] - 0.5).ceil().max(0.0) as i64,
                     (ab[1] - 0.5).ceil().min(w as f64) as i64,

@@ -96,7 +96,7 @@ impl Man {
         if p.t_ko.is_finite() {
             // (from where both are drawn in the last moment)
             let from = [k, 1 - k].map(|kk| m.ball_at(p, kk, p.t_ko).place(p.p_ko[kk]));
-            m.end = End::plan(p, k, from, m.at(p, p.t_ko, |s| wait::soot(s)));
+            m.end = End::plan(p, k, from, m.at(p, p.t_ko, wait::soot));
         }
         m.cable = Cable::of(p, k, &m.st, m.end.as_ref());
         m.st.bolts.extend(m.end.as_ref().and_then(End::bolt));
@@ -306,7 +306,7 @@ impl Man {
                 .filter(|_| t < p.show.grid.t_reassemble)
                 .map_or(0.0, |w| w.soot(t, self.st.beat));
         }
-        self.at(p, t, |s| wait::soot(s))
+        self.at(p, t, wait::soot)
     }
 
     /// The enemy's glass goes black from below.
@@ -354,7 +354,7 @@ impl Man {
         if kk != self.k || t < p.show.grid.t_fight || t >= p.show.grid.t_glide {
             return;
         }
-        let st = self.at(p, t, |s| man::stance(s));
+        let st = self.at(p, t, man::stance);
         man::on_ball(arr, &st, c, r);
     }
 

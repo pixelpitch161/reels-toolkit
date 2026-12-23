@@ -59,7 +59,7 @@ pub(super) fn foe(s: &Scene<'_>, mut ball: Ball) -> Ball {
     let Some((q, b)) = s.st.legs(s.t) else { return ball };
     match s.st.pose(s.t).does {
         does::BETWEEN => {
-            ball.off.0 += if s.tick() % 2 == 0 { 1.5 } else { -1.5 };
+            ball.off.0 += if s.tick().is_multiple_of(2) { 1.5 } else { -1.5 };
         }
         does::SAT_ON => {
             let age = q.sit.map_or(0.0, |x| s.t - x.0);

@@ -241,7 +241,7 @@ fn caught(f: &mut Fight, k: usize, q: &mut Square, b: f64, hurt: f64) {
         q.from = f.balls[k].p;
     }
     // the Electric: onto the box, a hop, the switch, off it again to its side
-    if b >= cube::HOP && b < cube::OFF {
+    if (cube::HOP..cube::OFF).contains(&b) {
         let u = clamp((b - cube::HOP) / (cube::ON - cube::HOP), 0.0, 1.0);
         carry_me(f, k, lerp(q.from, q.c, thunder::ease(u, 0.0, 1.0)));
         let jump = clamp((b - 2.55) / (cube::CLICK - 2.55), 0.0, 1.0);

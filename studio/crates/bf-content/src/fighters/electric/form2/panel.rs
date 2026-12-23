@@ -63,7 +63,13 @@ fn alone(w: usize, h: usize, draw: impl Fn(&mut Pen<'_>)) -> (Img<f32>, Vec<f32>
     // (on black and on white: what is the same on both is covered)
     let (mut black, white) = (on(0.0), on(255.0));
     let mut a = Vec::with_capacity(w * h);
-    for (b, w) in black.data.chunks_exact_mut(3).zip(white.data.chunks_exact(3)) {
+    for (b, w) in black
+        .data
+        .as_chunks_mut::<3>()
+        .0
+        .iter_mut()
+        .zip(white.data.as_chunks::<3>().0)
+    {
         let v = (1.0 - (w[1] - b[1]) / 255.0).clamp(0.0, 1.0);
         if v > 0.0 {
             b.iter_mut().for_each(|c| *c /= v);
@@ -77,7 +83,14 @@ fn alone(w: usize, h: usize, draw: impl Fn(&mut Pen<'_>)) -> (Img<f32>, Vec<f32>
 fn picture(n: usize, draw: impl Fn(&mut Pen<'_>)) -> Img<u8> {
     let (rgb, a) = alone(n, n, draw);
     let mut out: Img<u8> = Img::new(n, n, 4);
-    for ((o, c), a) in out.data.chunks_exact_mut(4).zip(rgb.data.chunks_exact(3)).zip(a) {
+    for ((o, c), a) in out
+        .data
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(rgb.data.as_chunks::<3>().0)
+        .zip(a)
+    {
         for i in 0..3 {
             o[i] = c[i].clamp(0.0, 255.0) as u8;
         }
