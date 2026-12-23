@@ -860,7 +860,6 @@ struct Crown {
 /// A palm leaf from `base`, setting out at the angle `an`, bending by `droop` over its length `long`, `wide` to each
 /// side; the more `finger` it is, the smoother its edge and the rounder its tip.
 #[allow(clippy::too_many_arguments)] // a leaf's own numbers
-#[allow(clippy::too_many_arguments)] // a leaf's own numbers
 fn frond(t: &mut Tool, base: P, an: f64, droop: f64, long: f64, wide: f64, finger: f64, col: Col) {
     const N: i32 = 9;
     let mut rib = vec![base];
@@ -1097,28 +1096,19 @@ fn facepalm(fx: &mut Fx, s: &Strike) {
     let grown = pop(s.on(-4.0, -3.5)) * (1.0 - ei(s.on(SINKS, SINKS + 0.6)));
     let notch: f64 = HAULS.iter().map(|&b| pop(s.on(b, b + 0.3))).sum::<f64>() / 3.0;
     let top = (palm.stands.0, palm.foot.1 - TALL * grown);
-    let (mut c, mut hand) = (top, 0.0);
-    let mut folds = 0.0;
-    if s.b < LETS_GO {
-        c = curve_at(top, (palm.foot.0 - 3.0 * dir, palm.stands.1 + 0.3), palm.hauled, notch);
-        hand = 0.35 * s.on(-2.0, LETS_GO);
+    let (c, hand, folds) = if s.b < LETS_GO {
+        let c = curve_at(top, (palm.foot.0 - 3.0 * dir, palm.stands.1 + 0.3), palm.hauled, notch);
+        (c, 0.35 * s.on(-2.0, LETS_GO), 0.0)
     } else if s.b < 0.0 {
         let u = ei(s.on(LETS_GO, 0.0));
-        c = curve_at(
-            palm.hauled,
-            (palm.foot.0 - 0.8 * dir, palm.stands.1 - 2.6),
-            palm.slaps,
-            u,
-        );
-        hand = 0.35 + 0.65 * u;
+        let over = (palm.foot.0 - 0.8 * dir, palm.stands.1 - 2.6);
+        (curve_at(palm.hauled, over, palm.slaps, u), 0.35 + 0.65 * u, 0.0)
     } else {
-        let u = s.on(0.4, STANDS);
         let sways = 1.5 * dir * ring(s.since(STANDS), 2.6, 1.2);
         let greets = 0.55 * sin(TAU * (s.b - GREETS)) * bump(s.on(GREETS, SINKS));
-        c = along(palm.slaps, (top.0 + sways + greets, top.1), eio(u));
-        hand = 1.0;
-        folds = pop(s.on(GREETS - 0.35, GREETS));
-    }
+        let c = along(palm.slaps, (top.0 + sways + greets, top.1), eio(s.on(0.4, STANDS)));
+        (c, 1.0, pop(s.on(GREETS - 0.35, GREETS)))
+    };
     let trunk = palm.trunk(c, grown.max(0.01));
     let n = trunk.len();
     let mut way = angle(trunk[n - 3], trunk[n - 1]);
@@ -1261,17 +1251,15 @@ fn facepalm(fx: &mut Fx, s: &Strike) {
     }
     r.draw(fx, s);
     // the slap
-    if s.b < 0.0 && s.b > -2.2 {
-        if let Some(b) = hit {
-            let shakes = 0.07 * s.on(-2.2, -1.0) * sin(s.t * 60.0);
-            fx.pose(
-                b.ball,
-                Pose {
-                    off: (shakes, 0.0),
-                    ..Pose::REST
-                },
-            );
-        }
+    if let Some(b) = hit.filter(|_| s.b < 0.0 && s.b > -2.2) {
+        let shakes = 0.07 * s.on(-2.2, -1.0) * sin(s.t * 60.0);
+        fx.pose(
+            b.ball,
+            Pose {
+                off: (shakes, 0.0),
+                ..Pose::REST
+            },
+        );
     }
     fx.scraps(up(e, MID + 1.0), s.now, 1.4, 16, 8.0, LEAF, s.seed + 4);
     for (i, b) in s.blows.iter().enumerate() {
@@ -2040,7 +2028,7 @@ fn hang_ten(fx: &mut Fx, s: &Strike) {
             fx.pose(
                 foe.ball,
                 Pose {
-                    off: (0.0, -1.0 * k * bump(u)),
+                    off: (0.0, -k * bump(u)),
                     lift: 4.2 * k * bump(u),
                     roll: 20.0 * dir * sin(TAU * u),
                     ..Pose::REST
