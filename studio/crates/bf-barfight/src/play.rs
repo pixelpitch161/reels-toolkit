@@ -48,7 +48,7 @@ use crate::world::{BallState, Landed, StatusKind, World, apply, shells};
 /// Each team size's damage next to 3 a side's, the kits' reference (`TEAM[balls - 1]`), tuned in test matches
 /// (`examples/tune.rs`): for each team size, the factor whose K.O.s fall most often on the clock's K.O. turns at the most
 /// bar counts and covers, the desk's cover first.
-pub const TEAM: [f64; 4] = [0.74, 0.58, 0.58, 0.52];
+pub const TEAM: [f64; 4] = [0.61, 0.58, 0.58, 0.52];
 /// The turn the kits' numbers are made to K.O. on.
 const KO_TURN: f64 = 13.0;
 /// A weakened shooter's shot: this share of its numbers.
