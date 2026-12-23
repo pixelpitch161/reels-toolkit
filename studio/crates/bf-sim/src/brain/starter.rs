@@ -365,6 +365,7 @@ pub fn latest_form(name: &str) -> i64 {
         "BARITONE HORN" => super::baritone::FORM,
         "TIMPANI" => super::timpani::FORM,
         "HARP" => super::harp::FORM,
+        "ACOUSTIC" => super::acoustic::FORM,
         _ => 1,
     }
 }
@@ -442,6 +443,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
         let v = View::of(f, k);
         return blocks::circle(&v, d, f.brain.minds[k].jink.1);
     }
+    if let Some(w) = super::acoustic::sneaks(f, k, &v) {
+        return w;
+    }
     if let Some(w) = super::tuba::want(f, k, &v) {
         return w;
     }
@@ -485,6 +489,9 @@ pub fn want(f: &mut Fight, k: usize) -> Want {
         return w;
     }
     if let Some(w) = super::alto::want(f, k, &v) {
+        return w;
+    }
+    if let Some(w) = super::acoustic::want(f, k, &v) {
         return w;
     }
     if let Some(w) = super::tenor::want(f, k, &v) {
